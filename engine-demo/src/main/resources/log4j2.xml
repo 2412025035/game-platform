@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  engine-demo 自带的日志配置：让「单独起一个引擎进程」（com.zyd.game.engine.demo.RunEngine）
+  开箱就能看到日志。
+
+  为什么必须随模块提供一份：engine 只用 SLF4J 门面，绑定与配置都由运行方提供。
+  没有绑定时的现象很隐蔽 —— EngineLogger.ensureInit() 抛 "Init Engine Logger fail!"，
+  而这条消息本身也被 NOP logger 吞掉，使用者只看到 "引擎启动失败（见上方日志）"，
+  上方却什么都没有（2026-10-20 实测踩到）。
+
+  改之前必读（engine 模块文档 §十七）：
+  - 日志器名是【写死的前缀】com.zyd.game.engine 加 .default / .shutdown / .monitor，
+    不是按包名推导。改 logger 的 name 匹配不到就等于没配。
+  - traceId / sessionKey / msgType 是链路字段的契约名（日志收集端按这三个名字取）。
+    本配置用 %notEmpty{...} 只在字段存在时才打印，避免每行多三段空括号。
+  - 生产请用 -Dlog4j.configurationFile=<你的配置> 覆盖本文件（本文件是控制台友好的演示配置）。
+-->
+<Configuration status="WARN">
+
+    <Appenders>
+        <Console name="Console" target="SYSTEM_OUT">
+            <PatternLayout
+                    pattern="%d{HH:mm:ss.SSS} %-5level [%t] %logger{30}%notEmpty{ [trace=%X{traceId}]}%notEmpty{ [sess=%X{sessionKey}]}%notEmpty{ [msg=%X{msgType}]} - %msg%n"/>
+        </Console>
+    </Appenders>
+
+    <Loggers>
+        <!-- 引擎自己的三个日志器（名字是契约，见文件头）。 -->
+        <Logger name="com.zyd.game.engine.default" level="info" additivity="false">
+            <AppenderRef ref="Console"/>
+        </Logger>
+        <Logger name="com.zyd.game.engine.shutdown" level="info" additivity="false">
+            <AppenderRef ref="Console"/>
+        </Logger>
+        <Logger name="com.zyd.game.engine.monitor" level="info" additivity="false">
+            <AppenderRef ref="Console"/>
+        </Logger>
+
+        <!-- 框架噪音压到 WARN：Netty 的 DEBUG 在压测里会淹掉引擎自己的行。 -->
+        <Logger name="io.netty" level="warn"/>
+
+        <Root level="warn">
+            <AppenderRef ref="Console"/>
+        </Root>
+    </Loggers>
+
+</Configuration>

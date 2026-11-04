@@ -1,0 +1,250 @@
+# ============================================================
+# 传输引擎列表 —— 每个条目是一个【监听端点】（引擎 + 端口），可以同时启用多个
+#
+# 归属：本文件只放 transportEngines 这一段（归属表见 config/EngineConfigFile.java）。
+# 覆盖：在工作区目录放一个同名 transport.yaml 即可只覆盖这一段。
+#
+# 不配置（或列表为空）= 单个 TCP 引擎，端口取 engine.yaml 的 tcpServerPort
+# （与改造前的行为一致，保持向后兼容）。
+#
+# 配了【真的会按类名创建】（2026-10-13 起）：TransportManager 按全限定类名反射创建，
+# 该类必须是 AbstractTransportEngine 的子类，且有公开的
+# (GameServerEngine, TransportEndpoint) 构造器。
+# 配错时启动期直接抛异常并报出【第几项 + 类名 + 根因】，不会静默回退到 TCP。
+#
+# 两条必须显式满足的约束（都在启动期校验，不留到 Netty 的 bind）：
+#   port 必填：不会替你回落到 tcpServerPort —— 两个端点抢同一个端口只会在 bind 时报
+#             Address already in use，那个报错看不出是配置问题。
+#             0 是合法值 = 由 OS 分配临时端口（本地起服务 / 用例用）。
+#   端口不能重复：一个端口只能绑一个引擎，重复会在启动期指名是第几项重复。
+#
+# 同时启用 TCP 与 WebSocket（两个协议各绑各的端口）：
+# transportEngines:
+#   - className: "com.zyd.game.engine.transport.tcp.TCPNettyEngine"
+#     port: 61234
+#   - className: "com.zyd.game.engine.transport.websocket.WebSocketNettyEngine"
+#     port: 61235
+#
+# className 可省略 = 默认 TCP：
+# transportEngines:
+#   - port: 61234
+#
+# ------------------------------------------------------------
+# TLS（加密）—— 【默认关闭】，逐端点配置
+# ------------------------------------------------------------
+# 【约定】不写 tls 块 = 该端点跑明文。加密相关的能力一律默认关闭（TLS / mTLS /
+# 将来的 UDP AEAD 都是这样）：默认值必须是"不加密也能跑"，否则升级一次部署就会因为
+# "少配一个键"而起不来。
+#
+# 写了 tls 块 = 该端点加密，且【没有"配了 TLS 实际跑明文"这条路径】：
+# certFile / keyFile 缺失、不存在、不可读都会在【启动期】抛异常并指名是哪个端点的哪个键。
+# 所以这里没有 enabled 开关 —— 少一个旋钮，配置就只有一种解释。
+#
+# 证书格式是 PEM（证书链 + PKCS#8 私钥两个文件）：
+#   certFile：证书链。CA 签发的 server.crt，或自签证书；可含多段 -----BEGIN CERTIFICATE-----。
+#   keyFile ：私钥。必须是 PKCS#8（-----BEGIN PRIVATE KEY-----）。
+#             若手上是 PKCS#1（-----BEGIN RSA PRIVATE KEY-----），先转换：
+#               openssl pkcs8 -topk8 -nocrypt -in old.key -out server.key
+#   keyPassword：私钥口令。不写 = 私钥未加密（最常见的 PEM 形状）。
+#
+# 【H5 / 浏览器的证书故事，配之前必读】
+#   - 页面在 HTTPS 下时 ws:// 会被浏览器的 mixed-content 规则拦掉，H5 必须走 wss://
+#     （也就是 WebSocket 端点 + 这里的 tls 块）。
+#   - 自签证书在浏览器里【直接失败】：WebSocket 的证书校验不给"继续访问"的机会。
+#     所以自签只能给原生客户端 / JDK 客户端 / 压测工具用；
+#     生产必须是【受信任 CA 签发、且域名匹配】的证书（域名不匹配同样直接失败）。
+#   - 浏览器不能开原始 UDP：H5 的低延迟通道不是 UDP/KCP，而是 WebSocket（TLS）或
+#     将来的 WebTransport(QUIC)。
+#
+# 加密端点（wss）示例 —— 与明文端点可以同时存在，各绑各的端口：
+# transportEngines:
+#   - port: 61234
+#   - className: "com.zyd.game.engine.transport.websocket.WebSocketNettyEngine"
+#     port: 61235
+#     tls:
+#       certFile: "conf/certs/server.crt"
+#       keyFile: "conf/certs/server.key"
+#
+# mTLS（双向认证，客户端也要出示证书）—— 默认【不做】，只在写 clientAuth 时生效：
+#   clientAuth    ：none（默认）/ optional / require。require = 没有客户端证书连不上，
+#                   适合 admin / 运维通道（比"账号密码 + IP 白名单"更难伪造）。
+#   trustCertFile ：签发客户端证书的 CA 证书。clientAuth 非 none 时【必填】——
+#                   不填会启动期失败，而不是退回默认信任库（那等于信任一堆无关的公共 CA）。
+#     tls:
+#       certFile: "conf/certs/server.crt"
+#       keyFile: "conf/certs/server.key"
+#       clientAuth: require
+#       trustCertFile: "conf/certs/client-ca.crt"
+#
+# ------------------------------------------------------------
+# UDP（裸 UDP）—— 只有 UdpNettyEngine 端点能配这一段
+# ------------------------------------------------------------
+# className 写 com.zyd.game.engine.transport.udp.UdpNettyEngine 才是 UDP 端点。
+# 【裸 UDP 是明文、且不可靠】：不重传、不排序、没有拥塞控制，也没有 KCP 那层可靠层
+# （要可靠有序请用下面的 KCP 端点，它是另一条独立端点）。浏览器【连不上】它 —— H5 的
+# 实时通道只能走 WebSocket（wss），浏览器侧将来唯一的 UDP 是 WebTransport/QUIC。
+# 所以"要支持 H5"不是选 UDP 的理由。
+# 它的用途是"追速度的那条路"：局域网实时同步、压测基线。
+#
+# 会话模型与 TCP 不同：一个对端地址（host:port）= 一个会话，一条 DatagramChannel 服务
+# 【全部】对端。所以裸 UDP 【没有"断开"这个信号】，会话回收只靠空闲检测
+# （engine.yaml 的 session.idleStartTimeS / idleKickoutTimeS，与 TCP 同一套配置，
+# 没有 UDP 专属的回收配置键）。
+#
+# 【分帧约定】一个数据报必须落在帧边界上：可以装 1..N 条完整帧，但不能有半截帧 ——
+# 出现半截帧会【丢弃这个数据报并计数】（droppedMalformedDatagrams），【不关会话】：
+# 字节不跨数据报留存（累积器就是数据报本身），所以"丢弃"就是完整的处置，下一个数据报
+# 从干净的边界开始。理由：裸 UDP 会丢包，丢一个数据报就会让之后所有字节错位（静默乱码），
+# 所以不能像 TCP 那样"等下一个数据报补齐"。客户端必须保证"一条消息不跨数据报"。
+# 【为什么"不关会话"是安全要求】UDP 的源地址可以伪造，而会话由源地址决定 ——
+# 若一条坏数据报就能关会话，任何人都能一条包踢掉任意在线玩家（见 engine 文档 §二十·八）。
+#
+# maxDatagramBytes：单个数据报的接收上限（字节）。不写 = 自动 =
+#   4 + engine.yaml 的 tcpInByteNumLimit（一个合法最大帧 = 4 字节长度 + 1 字节类型 + 消息体）。
+# 小于这个自动值会在【启动期】失败并点名这两个键 —— 小于它必然截断合法消息，
+# 而截断是静默的（内核把数据报截断，Netty 不报错，表现是"发大消息的对端被当成半截帧丢弃"）。
+# 注意：自动值跟着 tcpInByteNumLimit 走，而随包发布的模板里那个键是 65536 ——
+# 于是"自动"意味着每次读都分配 64KB。公网部署建议显式配一个接近路径 MTU 的值
+# （1200~1400），局域网压测可以放大。
+#
+# 配在 TCP / WebSocket 端点上会在【启动期失败】（udp 块只对 UDP 端点有意义，
+# 静默忽略就是"配了不生效"）。
+#
+# 【tls 块不能配在 UDP 端点上】—— 会【启动期失败】。TLS 只在 TCP / WebSocket 上生效
+# （裸 UDP 的加密是"AEAD over KCP"，尚未实现），而 SslContext 照样会被建出来，
+# 于是静默忽略的表现是"以为加密了、其实在传明文"（端口开着、包也能收发，从外部看不出）。
+#
+# claimTimeoutMS：「登录后必须在多久内完成 UDP 认领」（毫秒），不写 = 5000。
+#   【它管两件事，而且是同一个值】① 认领凭证的有效期；② 未认领会话的回收超时。
+#   两者语义相同（"登录到认领之间的窗口"），所以只有一个键 —— 分成两个键必然有人只配一个，
+#   而漏配的那个不会有任何报错。配成非正数会在【启动期失败】并点名这个键：
+#   静默按 5000 跑会让这条安全参数看起来生效了、实际宽了 5 秒。
+#   【该配多少：由客户端的重试预算决定，不是由网络延迟决定】（2026-10-20 实测）
+#   判据：claimTimeoutMS >= 认领重试次数 x 单次等待上限。默认客户端形状是
+#   "最多 3 次认领帧、每次等 3s" => 预算 9s => 配 10s（5s 不够）。
+#   实测（16 连接、UDP pingpong、--timeout=3000）：
+#     20% 丢包 + 5000  -> 6 次 EXPIRED、平均 1.44 轮 / 2.94 帧（要重新登录换票）
+#     20% 丢包 + 10000 -> 0 次 EXPIRED、1.06 轮 / 1.44 帧
+#     20% 丢包 + 30000 -> 与 10000 逐项相同（够用之后再配大没有额外收益）
+#     10% 及以下丢包   -> 5000 就够（0 次 EXPIRED）
+#   所以：公网/弱网配 10s 起（按客户端实际重试预算算），别默认配 30s ——
+#   配大了的代价是"伪造源地址的人能占更久的未认领会话"。
+#   完整表格与读法见 platform/windowbench/docs/04-own-engine-baseline.md 十一·二·四。
+#   认领的协议形状见 platform/engine/docs/udp-session-claim.md。
+#
+# 【Linux-only 的两个内核能力（默认关闭）】—— 2026-10-27 实现，已在 WSL(Ubuntu, kernel 6.18) 上实测
+# reusePort: true —— 允许【同一端口绑多条 DatagramChannel】（SO_REUSEPORT）。
+#   用途：一条 DatagramChannel 只有一个 EventLoop 线程在读，单端点的收包上限就被一个线程钉住；
+#   开之后可以起多个【同端口】的端点，内核按四元组分流，于是"一个端口吃多核"，而【客户端不需要知道】。
+#   这是"多端点（不同端口）"之外的另一条路：多端点要求客户端分片或改配置，本选项对客户端透明。
+#   【与端口冲突校验的关系】默认两个端点不能同端口；只有【同端口的所有端点】都写了
+#   reusePort: true 才放行（只写一个的话第二个 bind 仍然失败，而那时报错指向网络层）。
+# gro: true —— 开启内核的 UDP_GRO（Linux 4.18+）：一次读调用返回多个数据报。
+#   用途：不开时每个数据报一次 syscall，收包线程大量时间花在内核边界上；开之后内核把同一批
+#   到达的数据报聚合，Netty 会还原成多个 DatagramPacket ——【上层仍是"一个数据报一条消息"】，
+#   协议不用改。实测（WSL）：该选项被接受（isUdpGro=true），且 20 个背靠背数据报仍是 20 条
+#   （UdpGroDatagramCountTest，不丢不合并）。"内核真的聚合了"没法在用例里稳定复现，属压测范畴。
+# 【两个都是 Linux-only】配了却跑不上 epoll（Windows / 缺原生库）会【启动期失败】并点名端点与键：
+#   静默忽略会让"我开了 reusePort"变成一句假前提，而表现只是"还是只有一个线程在收"。
+#   （recvmmsg / sendmmsg 不用配：Netty 的 epoll 传输在支持的平台上自己就用它们。）
+#
+# 一个 UDP 端点（显式配接收上限与认领窗口）：
+# transportEngines:
+#   - className: "com.zyd.game.engine.transport.udp.UdpNettyEngine"
+#     port: 61236
+#     udp:
+#       maxDatagramBytes: 1400
+#       claimTimeoutMS: 5000
+#
+# 同端口多 Channel（一个端口吃多核，客户端只认 61236）—— 仅 Linux/epoll：
+# transportEngines:
+#   - className: "com.zyd.game.engine.transport.udp.UdpNettyEngine"
+#     port: 61236
+#     udp:
+#       reusePort: true
+#   - className: "com.zyd.game.engine.transport.udp.UdpNettyEngine"
+#     port: 61236
+#     udp:
+#       reusePort: true
+#
+# 三条传输同时服务（TCP + WebSocket + UDP，各绑各的端口，共享同一组 event loop）：
+# transportEngines:
+#   - port: 61234
+#   - className: "com.zyd.game.engine.transport.websocket.WebSocketNettyEngine"
+#     port: 61235
+#   - className: "com.zyd.game.engine.transport.udp.UdpNettyEngine"
+#     port: 61236
+#
+# ------------------------------------------------------------
+# KCP（可靠有序的 UDP）—— 只有 KcpNettyEngine 端点能配这一段
+# ------------------------------------------------------------
+# className 写 com.zyd.game.engine.transport.kcp.KcpNettyEngine 才是 KCP 端点。
+# 【用途】帧同步（要求"所有客户端看到同一帧、且按序"）；裸 UDP 用于状态同步
+# （最新优先，丢了就丢了）。两条通道可以同时存在，各绑各的端口。
+# 【仍是明文】tls 块配在 KCP 端点上会【启动期失败】：TLS 只在 TCP/WS 上生效，
+# KCP 的加密是 AEAD over KCP（尚未实现）。按全仓约定加密默认关闭。
+# 【浏览器连不上】与裸 UDP 相同（H5 只能走 WebSocket/wss）。
+# 【会话模型】(对端地址, conv) = 一个会话。客户端每次 send 必须正好是一条引擎帧
+# （[4字节长度][1字节类型][消息体]）—— KCP 负责可靠有序，不负责帮你分帧。
+# 【必须认领】与裸 UDP 共用同一套认领凭证：凭证由可靠通道（TCP/WS）的业务登录签发，
+# 客户端把 22 字节认领帧作为【第一条 KCP 消息】发出；未认领会话只放行认领帧。
+#
+# kcp 块（不写 = 全部用默认值；下面列的是默认值）：
+#   mtu                  单个 KCP 分段的 MTU，默认 1400，允许 [50, 1500]。
+#                        它同时决定 DatagramChannel 的接收缓冲。
+#   nodelay              0=普通（RTO 下限 100ms）/ 1=无延迟（30ms）/ 2=更激进，默认 1。
+#   interval             内部刷新间隔（毫秒），默认 10，允许 [10, 5000]。
+#   fastResend           快速重传阈值，默认 2（0 = 关闭）。
+#   noCongestionControl  1=关闭拥塞控制（帧同步常用），默认 1；0=启用。
+#   sndWnd / rcvWnd      发送/接收窗口（分段数），默认 128 / 128；rcvWnd 下限 128。
+#   claimTimeoutMS       认领窗口（毫秒），默认 5000，语义与 udp.claimTimeoutMS 相同。
+#   reusePort            true = 允许同端口绑多条 DatagramChannel（SO_REUSEPORT），默认不写=关闭。
+#                        与 --kcp-endpoints 的区别：那个开的是"多个【不同端口】"的端点（客户端要分别连），
+#                        本键开的是"多个端点【同端口】"（内核分流，客户端只认一个端口）。
+#                        仅 Linux/epoll；配了却跑不上 epoll 会启动期失败。
+#                        【没有 gro】KCP 状态机按数据报边界推进，GRO 聚合路径未实测，不给它开口子。
+# 任一项越界都会在【启动期失败】并点名端点与键（KCP 内部会静默夹到合法区间，
+# 静默改变行为正是这条校验要挡住的东西）。
+#
+# 【加密（AEAD over KCP）—— 默认关闭】
+# 不写 aead 块 = 明文。写了就必须生效：缺 key / hex 非法 / 长度不是 32 字节 / keyId 非正数
+# 都会在【启动期失败】并点名 kcp.aead.key —— 绝不静默退回明文（那等于"以为加密了、其实在传明文"）。
+#   key   ：32 字节密钥的 hex（64 个字符，不要 0x 前缀、不要空格）。
+#   keyId ：线上明文头里的密钥标识（默认 1）。将来"登录成功后在 TLS 通道上下发会话密钥"时，
+#           每条会话的密钥会有自己的 keyId；现在只配 PSK 时它只是"这把钥匙的编号"。
+#   perSessionKeys：true = 登录时按「PSK + 登录凭证」派生每条会话专用密钥（见 KcpSessionKeys），
+#           客户端用同一套算法得到同一把钥匙；PSK 仍保留为兜底。需要同时配 key（PSK 是派生的根）。
+#           默认 false = 所有会话共用 PSK。注意：派生密钥只在可靠通道（TLS）下才真正提升安全性；
+#           明文 TCP 上凭证可能被旁观，但旁观者仍需 PSK 才能派生。
+# 线上格式：[1字节版本][4字节keyId][12字节nonce][密文][16字节GCM tag] —— 每个数据报多 33 字节。
+# 因此启用 AEAD 时 kcp.mtu 必须 <= 1467（mtu + 33 <= 1500），否则启动期失败。
+# 重放不由 AEAD 处理（KCP 自己按 sn 去重/丢旧包）；身份与一次性边界由认领凭证负责。
+#
+# 一个 KCP 端点：
+# transportEngines:
+#   - className: "com.zyd.game.engine.transport.kcp.KcpNettyEngine"
+#     port: 61237
+#     kcp:
+#       mtu: 1400
+#       interval: 10
+#       fastResend: 2
+#       noCongestionControl: 1
+#       sndWnd: 128
+#       rcvWnd: 128
+#       claimTimeoutMS: 5000
+#       # 加密（可选；删掉这一段 = 明文）：
+#       # aead:
+#       #   key: "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+#       #   keyId: 1
+#       #   perSessionKeys: true
+#
+# 四条传输同时服务（TCP + WebSocket + 裸 UDP + KCP）：
+# transportEngines:
+#   - port: 61234
+#   - className: "com.zyd.game.engine.transport.websocket.WebSocketNettyEngine"
+#     port: 61235
+#   - className: "com.zyd.game.engine.transport.udp.UdpNettyEngine"
+#     port: 61236
+#   - className: "com.zyd.game.engine.transport.kcp.KcpNettyEngine"
+#     port: 61237
+# ============================================================

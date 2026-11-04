@@ -1,0 +1,166 @@
+package com.zyd.game.engine.demo;
+
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+
+import com.zyd.game.engine.GameServerEngine;
+import com.zyd.game.engine.config.SystemPropertyKeys;
+import com.zyd.game.engine.transport.AbstractTransportEngine;
+
+/**
+ * <b>单独起一个引擎进程</b>的入口 —— 我加它是为了让"压测端与被测端分进程 / 分机器"成为可能。
+ *
+ * <h2>我为什么需要它</h2>
+ * 自有引擎基准 {@code windowbench/tools/RunOwnEngineBaseline} 默认把被测引擎起在<b>自己的 JVM 里</b>
+ * （{@code new GameServerEngine(); engine.start()}），于是压测线程与被测线程
+ * <b>抢同一批 CPU、共享同一个堆</b> —— 高连接档下"客户端饱和"与"服务端饱和"分不开，
+ * 而那正是我当时最想回答的问题。而 {@code platform/} 里此前<b>没有任何 main 能起引擎</b>
+ * （engine-demo 里只有 admin 客户端），所以那条路根本走不通 —— 我不是"顺手补个入口"，
+ * 是不补它就没法把两边的 CPU 分开。
+ * <p>
+ * 有了本类：B 机跑本类，A 机跑
+ * {@code RunOwnEngineBaseline --engine=external --host=<B> --port=<p>}。
+ * 只有一台机器时我也用它（两个 JVM，各自堆、各自线程），但那样<b>网络仍是回环</b>，
+ * 广域网的代价测不到 —— 这一点我写进了使用手册的"已知边界"，免得数字被误用。
+ *
+ * <h2>用法</h2>
+ * <pre>
+ * java -cp &lt;engine + engine-demo + 依赖&gt; com.zyd.game.engine.demo.RunEngine [--seconds=N]
+ * </pre>
+ * 引擎的配置与 proto 资源路径<b>只来自系统属性</b>（与启动脚本一致，见 {@link SystemPropertyKeys}）：
+ * <pre>
+ * -Dcom.zyd.game.engine.configPath=&lt;配置目录&gt;
+ * -Dcom.zyd.game.engine.workspaceConfigPath=&lt;工作区 yaml&gt;
+ * -Dcom.zyd.game.engine.protoDescSetPath=&lt;描述符集目录或 .ds&gt;
+ * -Dcom.zyd.game.engine.protoMappingPath=&lt;cmd 映射目录或 xml&gt;
+ * </pre>
+ * 后两个<b>没配就是启动期失败</b>（见 engine 模块文档 §八·8）。本类<b>不</b>替它们兜底、
+ * 也不补默认值：失败原样抛出，异常消息里已经指名缺哪个键。
+ *
+ * <h2>我让它做什么 / 不做什么</h2>
+ * <ul>
+ * <li><b>做</b>：{@code new GameServerEngine()} → {@code start()} → 打印每个传输引擎<b>实际</b>绑到的
+ * 端口（配置里写 {@code 0} 时只有 {@code getBoundPort()} 能回答）→ 阻塞，直到 Ctrl+C
+ * （shutdown hook 里优雅关闭并等待终止）或 {@code --seconds} 到点。</li>
+ * <li><b>不做</b>：我不让它写配置、改系统属性、生成 proto 夹具 —— 那些是"启动引擎的一方"的责任。
+ * 我这样切是因为：一旦让压测端替引擎决定前提，"引擎侧的前提"就变成了压测端的私货，
+ * 报告里的数字也就没有明确的适用前提了。</li>
+ * </ul>
+ *
+ * <h2>为什么这里直写 {@code System.out}（我确认过不是漏改）</h2>
+ * 本类有两条<b>给脚本解析的</b>输出，属于仓库约定的例外之一（协议/数据通道）：
+ * <ul>
+ * <li>{@code [RunEngine] READY <引擎类名>=<端口>} —— 压测端/脚本靠它拿到"引擎到底绑在哪个端口"，
+ * 而框架日志走 appender（生产里可能落文件），脚本不能依赖它；</li>
+ * <li>启动前那几行"配置来源" —— 发生在日志设施可用<b>之前</b>（{@code GameServerEngine.start()}
+ * 里的 {@code LOGGING} 阶段才建日志器），这时没有任何日志出口可用。</li>
+ * </ul>
+ * 其余信息（监听地址、启动失败堆栈）我仍然交给引擎自己的日志出口。
+ *
+ * <h2>并发约定</h2>
+ * 单线程 main：启动 → 打印 → 等在 {@link CountDownLatch} 上；关闭只发生在 shutdown hook 线程里
+ * （{@code GameServerEngine.shutdown()} 自身幂等，重复调用无副作用）。本类不持有可变共享状态。
+ */
+public final class RunEngine {
+
+    /**
+     * 给脚本解析的就绪行前缀。我把它写成常量而不是散在代码里：改动它等于改协议
+     * （压测端与部署脚本都按这一行抓端口），所以要让它显眼、只有一个出处。
+     */
+    static final String READY_PREFIX = "[RunEngine] READY ";
+
+    private RunEngine() {
+    }
+
+    /**
+     * 启动入口。
+     * <p>
+     * 我只接受 {@code --seconds=<n>}（0 或缺省 = 一直跑，等 Ctrl+C）与 {@code --help}：
+     * 其余参数一律报错退出，而不是"忽略不认识的参数"—— 后者会让"我明明传了 --port"
+     * 变成一次静默的空跑，而本类的全部价值就是"引擎真的按你说的起了"。
+     *
+     * @param args 命令行参数
+     */
+    public static void main(String[] args) throws Exception {
+        int seconds = parseSeconds(args);
+        printConfigSources();
+
+        GameServerEngine engine = new GameServerEngine();
+        engine.start();
+        if (!engine.isRunning()) {
+            // 我在这里显式收口启动失败：否则调用方会以为"引擎在跑、只是连不上"，跑去查网络 ——
+            // 我踩过同一形状的坑（日志绑定缺失，失败原因被 NOP logger 吞掉），所以宁可多打一行。
+            System.err.println("[RunEngine] 引擎启动失败（见上方日志）：本次不监听任何端口，退出码 1。");
+            System.exit(1);
+        }
+        for (AbstractTransportEngine transport : engine.getTransportManager().getTransportEngines()) {
+            System.out.println(READY_PREFIX + transport.getClass().getSimpleName() + "="
+                    + transport.getBoundPort());
+        }
+        System.out.println("[RunEngine] 引擎已启动（配置目录见上方）。Ctrl+C 优雅关闭"
+                + (seconds > 0 ? "；--seconds=" + seconds + " 到点也会自行关闭。" : "。"));
+
+        if (seconds > 0) {
+            Thread.sleep(TimeUnit.SECONDS.toMillis(seconds));
+            System.out.println("[RunEngine] --seconds=" + seconds + " 到点，主动优雅关闭…");
+            engine.shutdown();
+            System.out.println("[RunEngine] 引擎已终止：" + engine.awaitServerShutdown(30, TimeUnit.SECONDS));
+            return;
+        }
+
+        // 一直跑：等 Ctrl+C。我用闩而不是靠"非 daemon 线程还活着"，是为了让"什么时候退出"是显式的 ——
+        // 靠线程存活判断时，任何一处忘了停的线程都会让进程永远不退，而那种问题只能靠 kill -9 收场。
+        CountDownLatch stopped = new CountDownLatch(1);
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+            System.out.println("[RunEngine] 收到关闭信号，优雅关闭引擎…");
+            engine.shutdown();
+            boolean terminated;
+            try {
+                terminated = engine.awaitServerShutdown(30, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                // 我恢复中断标志：shutdown hook 里被中断说明 JVM 正在强退，
+                // 吞掉它会让"没关干净"这件事没有任何痕迹（与 engine 内部关闭路径同一条约定）。
+                Thread.currentThread().interrupt();
+                System.err.println("[RunEngine] 等待引擎终止时被中断：" + e);
+                terminated = false;
+            }
+            System.out.println("[RunEngine] 引擎已终止：" + terminated);
+            stopped.countDown();
+        }, "run-engine-shutdown"));
+        stopped.await();
+    }
+
+    private static void printConfigSources() {
+        System.out.println("[RunEngine] 配置来源（引擎只读系统属性，未配的走引擎默认值）：");
+        printProperty(SystemPropertyKeys.CONFIG_PATH);
+        printProperty(SystemPropertyKeys.WORKSPACE_CONFIG_PATH);
+        printProperty(SystemPropertyKeys.PROTO_DESCRIPTOR_SET_PATH);
+        printProperty(SystemPropertyKeys.PROTO_MAPPING_PATH);
+    }
+
+    private static void printProperty(String key) {
+        String value = System.getProperty(key);
+        System.out.println("[RunEngine]   " + key + "="
+                + (value == null || value.isBlank() ? "<未配>" : value));
+    }
+
+    private static int parseSeconds(String[] args) {
+        int seconds = 0;
+        for (String arg : args) {
+            if ("--help".equals(arg)) {
+                System.out.println("用法：RunEngine [--seconds=<n>]");
+                System.out.println("  --seconds=<n>  跑满 n 秒后自行优雅关闭（0 或缺省 = 一直跑，等 Ctrl+C）");
+                System.out.println("引擎配置与 proto 资源路径由系统属性提供，见本类 javadoc。");
+                System.exit(0);
+            }
+            if (!arg.startsWith("--seconds=")) {
+                throw new IllegalArgumentException("只支持 --seconds=<n> 或 --help，收到：" + arg);
+            }
+            seconds = Integer.parseInt(arg.substring("--seconds=".length()).trim());
+            if (seconds < 0) {
+                throw new IllegalArgumentException("--seconds 不能为负：" + seconds);
+            }
+        }
+        return seconds;
+    }
+}

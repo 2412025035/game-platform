@@ -1,0 +1,209 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.zyd.game</groupId>
+        <artifactId>platform</artifactId>
+        <version>1.0.0</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+
+    <artifactId>engine</artifactId>
+    <packaging>jar</packaging>
+
+    <name>engine</name>
+    <description>游戏服务器引擎（自有）：传输层、会话、扩展、消息处理与请求串行化。</description>
+
+    <!-- groupId / version / maven.compiler.release / 源码编码 / 插件版本 / 依赖版本
+         全部继承父 pom（platform）。本 pom 只保留"这个模块自己怎么构建"的部分。 -->
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-source-plugin</artifactId>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-javadoc-plugin</artifactId>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+            </plugin>
+        </plugins>
+    </build>
+
+    <dependencies>
+        <!--
+          Actor 运行时（底层架构包，独立模块 com.zyd.game:actor-virtual）。
+          为什么要抽成独立模块：它是"谁都可以依赖、它不依赖谁"的底层设施，
+          而它曾经是本模块里的一份源码副本，并且反过来 import 了本模块的 EngineLogger ——
+          底层依赖上层，这个包就永远无法被别的项目复用。
+          抽出后 actor 只依赖 slf4j；本模块提供它需要的 actor/actor_runtime.xml
+          （actor 模块刻意不带那份配置，避免同名资源两份只有一个生效，见其模块文档）。
+
+          日志名变化（改日志配置时注意）：actor 的日志器名从 com.zyd.game.engine.default
+          变成了 com.zyd.game.actor.default，应用的日志配置要覆盖 com.zyd.game.actor，
+          否则 actor 的日志会静默落到 root 的默认级别上。
+        -->
+        <dependency>
+            <groupId>com.zyd.game</groupId>
+            <artifactId>actor-virtual</artifactId>
+        </dependency>
+
+        <!--
+          引擎契约层（独立模块 com.zyd.game:engine-api）：消息模型与抽象、会话/传输/处理器的
+          抽象、扩展点注解、协议常量、事件总线、日志出口、异常、字节缓冲。
+
+          为什么拆出来：业务方"写一条消息 / 写一个扩展"只需要契约，不该被迫带上本模块的
+          全部实现与依赖（Netty 传输、HTTP 编解码、YAML 配置解析）。
+          依赖方向是单向的：engine-api **不依赖** actor 与本模块；本模块对它 transitive
+          （api 的类型出现在本模块的公开签名里，例如 Session / MyByteBuffer / MessageTypes）。
+        -->
+        <dependency>
+            <groupId>com.zyd.game</groupId>
+            <artifactId>engine-api</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>junit</groupId>
+            <artifactId>junit</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!--
+          protobuf-java：**主代码**就在用（message/MessageUtil 直接用
+          MessageOrBuilder / TextFormat），所以这里是 compile 作用域、不是 test。
+          按约定要显式声明 —— 实测踩到过：把这一条误写成 test 作用域之后，
+          MessageUtil 立刻编译失败（找不到符号 com.google.protobuf.MessageOrBuilder），
+          而报错指向的是"协议库"，看不出是"作用域写错了"。
+          版本由父 pom 统一（3.21.12，与 protobuf-java-util 严格同版本；为什么是 3.21.12 见父 pom 那段注释）。
+          用例侧另外要用 DescriptorProtos 现场构造描述符集（见 CmdPbWireFormatTest），
+          compile 作用域已覆盖。
+          （2026-10-26：它原来是经 protobuf3-wrapper 传递进来的，那个构件已由自有模块 proto 顶替。）
+        -->
+        <dependency>
+            <groupId>com.google.protobuf</groupId>
+            <artifactId>protobuf-java</artifactId>
+        </dependency>
+
+        <!--
+          gson：**主代码**在用（Constant / PingPongRequest_FromJson / PingPongResponse_ToJson
+          直接用 JsonObject / JsonElement / JsonParser），所以显式声明，不靠 protobuf-java-util 传递。
+
+          为什么要显式（2026-11-02 实测）：protobuf 从 3.10.0 升到 3.21.12 时，它传递的 gson
+          从 2.8.5 变成 2.8.9 —— 而 **gson 从 2.8.6 起自带 module-info.class**，
+          于是 JPMS 模块名从「按文件名推导的 `gson`」变成「显式声明的 `com.google.gson`」。
+          后果是 `module-info.java` 的 `requires gson;` 报 **「找不到模块: gson」**，
+          而报错点落在 module-info 上，与「依赖没下下来」长得一模一样。
+          显式声明 + 父 pom 管版本之后，这个升级就是可见的一步，不再是传递依赖的副作用。
+        -->
+        <dependency>
+            <groupId>com.google.code.gson</groupId>
+            <artifactId>gson</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.slf4j</groupId>
+            <artifactId>slf4j-api</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.slf4j</groupId>
+            <artifactId>slf4j-simple</artifactId>
+            <scope>test</scope>
+        </dependency>
+
+        <!--
+          dom4j 用于解析扩展/消息处理器配置。版本由父 pom 统一到 2.1.4。
+          1.6.x 属废弃分支（官方已改名到 org.dom4j），不要再回退。
+
+          历史上这条注释还写着"旧构件 utils 会传递引入 dom4j 1.6.1，靠父 pom
+          的 dependencyManagement 才能压住" —— 那个依赖已在 2026-10-26 删除（无许可证），
+          压力源随之消失；但规则本身仍然有效：自有模块只引 2.1.4 这一份。
+        -->
+        <dependency>
+            <groupId>org.dom4j</groupId>
+            <artifactId>dom4j</artifactId>
+        </dependency>
+
+        <!--
+          协议层（自有，com.zyd.game:proto）：本模块直接用它的描述符池、cmd 映射池与
+          ProtobufMessage（CmdPbMessageHandler / CmdPbMessageMapping / AbstractCmdPbRequest）。
+          它顶替了原来的 protobuf3-wrapper + message-api（2026-10-26 删除：无许可证、私有仓库）。
+          版本由父 pom 统一（与 engine-api、windowbench 同一份，避免同 JVM 里两套编解码）。
+        -->
+        <dependency>
+            <groupId>com.zyd.game</groupId>
+            <artifactId>protobuf-support</artifactId>
+        </dependency>
+
+        <!--
+          Netty：**不能再用 netty-all**。4.1.70 起 netty-all 只是一个约 4.3 KB 的空壳，
+          改版本号会让 classpath 上一个 Netty 类都没有（详见父 pom 的说明）。
+          版本与 epoll classifier 都由父 pom 统一。
+        -->
+        <dependency>
+            <groupId>io.netty</groupId>
+            <artifactId>netty-common</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.netty</groupId>
+            <artifactId>netty-buffer</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.netty</groupId>
+            <artifactId>netty-transport</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.netty</groupId>
+            <artifactId>netty-codec</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.netty</groupId>
+            <artifactId>netty-codec-http</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.netty</groupId>
+            <artifactId>netty-handler</artifactId>
+        </dependency>
+        <!--
+          为什么必须显式带 epoll 的原生库：
+          AbstractTransportEngine 用 Epoll.isAvailable() 判断，可用就上 EpollEventLoopGroup，
+          否则退回 NioEventLoopGroup。原生库不在 classpath 时**不会报错**，只是静默退回 NIO ——
+          表现为"功能都对、生产吞吐和连接数悄悄变差"，是最难发现的一类回归。
+          classifier 必须与父 pom dependencyManagement 里的那条**完全一致**（含 classifier），
+          否则管理不生效、版本回落到未管理；用属性引用同一个值就是为了避免两处漂移。
+        -->
+        <dependency>
+            <groupId>io.netty</groupId>
+            <artifactId>netty-transport-native-epoll</artifactId>
+            <classifier>${netty.epoll.classifier}</classifier>
+        </dependency>
+
+        <dependency>
+            <groupId>com.zyd.game</groupId>
+            <artifactId>base-util</artifactId>
+            <!--
+              底层通用工具（字符串判空 / MD5 / 前置校验），零第三方依赖。
+
+              它替代了原来这里的 旧构件 utils（2026-10-26 删除）。理由不只是
+              「依赖不好看」：那个构件在 pom 里没有 <licenses> 段，按著作权默认规则等于
+              不可再分发；而本模块实际只用到其中三个方法（MD5 / 字符串判空 / 前置校验），
+              其余能力从未被调用，
+              却经传递依赖把监控、容器运行时、JSON、指标、打包等一整条栈带进了 classpath。
+
+              顺带解决的另一个问题：utils 会传递引入 dom4j:dom4j 1.6.1，而本模块直接依赖
+              org.dom4j:dom4j 2.1.4 —— 两个 groupId 不同、包名相同，父 pom 的
+              dependencyManagement 只能压住其中一个，实际生效的那份由 classpath 顺序决定。
+              删掉 utils 之后这个"两份实现"的隐患从源头消失了，所以原来那条
+              <exclusion> 也一并删除。
+            -->
+        </dependency>
+        <dependency>
+            <groupId>org.yaml</groupId>
+            <artifactId>snakeyaml</artifactId>
+        </dependency>
+    </dependencies>
+
+</project>

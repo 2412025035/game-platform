@@ -1,0 +1,41 @@
+# ============================================================
+# 消息处理器工厂 —— 处理器表 + 管理通道（admin）
+#
+# 归属：本文件放 messageHandlerFactory / admin（归属表见 config/EngineConfigFile.java）。
+# 覆盖：在工作区目录放一个同名 handler.yaml 即可只覆盖其中任意一段（按键覆盖）。
+#
+# ★ 处理器表本身由**代码**决定（handler/EMessageHandler 枚举）：哪些 type、各用哪个类，
+#   加一族就是"写一个处理器类 + 加一行枚举"，不需要改配置。
+#   ★ 这里只覆盖**载荷格式** requestMsgInputType（0=protobuf，非 0=JSON）—— 这个是真需要的：
+#     压测端把 PING_PONG(3) 改成 JSON 输入，因为 protobuf 形态需要描述符产物。
+#   ★ 不要在这里写 clazz：那个字段**不生效**（配了会打一条 WARN 指名 type）。
+#     过去模板里列过它，让人以为"改配置就能换处理器" —— 属于"配了不生效"，已删。
+# ============================================================
+
+# messageHandlerFactory:
+#   handlers:
+#     - type: 1
+#       requestMsgInputType: 0
+#     - type: 2
+#       requestMsgInputType: 0
+#     - type: 3
+#       requestMsgInputType: 1
+#     - type: 4
+#       requestMsgInputType: 0
+
+# ---- 管理通道（GM / admin）----
+# 两个通道**各自独立**，且都 **fail-closed**：没配齐 = 该通道禁用（不是"放开所有"）。
+# 普通 admin：accessibleIpRegex + user + password 三者全配齐才启用；缺一个一律拒绝。
+# superAdmin：superUserMd5 + superPasswordMd5 两者全配齐才启用。
+#   ★ 这里比对的是 **MD5 十六进制串**（小写），不是明文口令。
+#   ★ 2026-10-13 之前 superAdmin 的凭据是**硬编码在源码里的两个 MD5**（能绕过 IP 白名单、
+#     还能执行 shutdown / reload_*），而普通 admin 的三个键**根本读不到**。
+#     现在两者都由本段驱动；源码里已无任何凭据。
+#   ★ 带反斜杠的正则请用**单引号**：YAML 双引号里 `\.` 是非法转义，会直接
+#     报 "Failed to load yaml config"（实测踩到）。
+# admin:
+#   accessibleIpRegex: '^127\.0\.0\.1$|^10\.0\.0\..*$'
+#   user: 'gm'
+#   password: 'change-me'
+#   superUserMd5: ''
+#   superPasswordMd5: ''

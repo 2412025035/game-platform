@@ -1,0 +1,269 @@
+package com.zyd.game.engine.session;
+import com.zyd.game.engine.api.session.SessionIdentifier;
+import com.zyd.game.engine.api.session.SessionCloseReason;
+import com.zyd.game.engine.api.session.SessionCloseEvent;
+import com.zyd.game.engine.api.session.SessionIdleEvent;
+
+import com.zyd.game.engine.api.event.EventBus;
+import com.zyd.game.engine.api.core.Command;
+import com.zyd.game.engine.api.core.LifecycleStage;
+import com.zyd.game.engine.api.log.EngineLogger;
+import com.zyd.game.engine.api.log.LogContext;
+import com.zyd.game.engine.GameServerEngine;
+import com.zyd.game.engine.api.constants.ConfigConst;
+import com.zyd.game.engine.api.exception.IllegalSessionIdException;
+import com.zyd.game.engine.session.SessionScheduler.SessionScheduleCommand;
+import com.zyd.game.engine.session.SessionScheduler.SessionScheduleType;
+import io.netty.buffer.ByteBuf;
+
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
+
+/**
+ * 会话管理器抽象基类，实现 {@link ISessionManager} 接口。
+ * <p>
+ * 核心职责：
+ * <ul>
+ *   <li>会话注册与查找：维护 sessionId → SessionImpl 的映射</li>
+ *   <li>会话关闭：标记 willClose → 发布 SessionCloseEvent → 从 Channel 关闭</li>
+ *   <li>空闲检测：通过 {@link SessionScheduler} 定时扫描并踢出空闲会话</li>
+ *   <li>消息发送：按 sessionId 查找会话并写出消息</li>
+ * </ul>
+ * <p>
+ * 作为 {@link Command} 参与服务器生命周期，启动时注册定时任务，关闭时清理所有会话。
+ * <p>
+ * 子类实现：{@code TcpSessionManager}（TCP）与 {@code WebSocketSessionManager}（WebSocket）。
+ * 它们是包内可见类型，无法用 {@code @see} 链接，故以文本形式给出。
+ *
+ * @see ISessionManager
+ * @see SessionImpl
+ */
+public abstract class SessionManager extends Command implements ISessionManager {
+
+    private final GameServerEngine server;
+    private final NewSessionHandler newSessionHandler;
+    private final SessionScheduler sessionScheduler;
+    private final CloseSessionHandler closeSessionHandler;
+    private final ConcurrentHashMap<Integer, SessionImpl> registeredSessionMap;
+    //
+    private Future<?> checkSessionStateFuture;
+
+	protected SessionManager(GameServerEngine server) {
+        this.server = server;
+        this.newSessionHandler = new NewSessionHandler(server);
+        this.sessionScheduler = new SessionScheduler(server);
+        this.closeSessionHandler = new CloseSessionHandler(sessionScheduler);
+        this.registeredSessionMap = new ConcurrentHashMap<>();
+    }
+
+    /**
+     * 会话管理器属于传输层阶段。
+     * <p>
+     * 注意它并不由命令链调度：{@code AbstractTransportEngine} 在启动时手工调用
+     * {@code sessionManager.execute()}。所以这里返回的阶段只用于表达"它属于哪一批资源"，
+     * 真正决定它何时启动的是那个调用点。
+     */
+    @Override
+    public LifecycleStage stage() {
+        return LifecycleStage.TRANSPORT;
+    }
+
+    @Override
+    protected void _executeOnce() throws Throwable {
+        sessionScheduler.execute();
+        this.checkSessionStateFuture = sessionScheduler.schedule(new SessionScheduleCommand(SessionScheduleType.WithFixedDelay, getProcessSessionJob(),
+                ConfigConst.SESSION_PROCESS_TASK_SCHEDULER_INIT_DELAY_MS, ConfigConst.SESSION_PROCESS_TASK_SCHEDULER_PERIOD_MS, TimeUnit.MILLISECONDS));
+    }
+
+    @Override
+    protected void _rollbackOnce() {
+        Future<?> future = this.checkSessionStateFuture;
+        if (future != null) future.cancel(false);
+		handleCloseAllSession();
+        //
+        sessionScheduler.rollback();
+    }
+
+	private void handleCloseAllSession() {
+		try {
+			for (SessionImpl session : this.registeredSessionMap.values()) {
+				closeSessionAsync(session, SessionCloseReason.SERVER_CLOSED, 0);
+			}
+			closeSession();
+		} catch (Throwable t) {
+			EngineLogger.defaultLog.error("<SessionManager> handleSessionAfterRollBack occur error", t);
+		}
+	}
+
+	@Override
+	public SessionImpl getSessionImpl(SessionIdentifier identifier) {
+		SessionImpl sessionImpl = this.registeredSessionMap.get(identifier.getSessionIdKey());
+		return sessionImpl != null && sessionImpl.identifierEquals(identifier) ? sessionImpl : null;
+	}
+
+    @Override
+    public boolean checkSession(SessionImpl session) {
+        return newSessionHandler.checkSession(session);
+    }
+
+    /**
+     * 从会话表里摘掉一个会话。
+     * <p>
+     * <b>为什么没有返回值</b>：唯一的调用点（{@code closeSession()}）只关心"摘掉"，
+     * 它自己已经持有那个 {@code SessionImpl}（在 {@code task.sessionImpl} 里），
+     * 拿回被移除的对象没有任何用途。过去返回 {@code SessionImpl} 而无人使用 ——
+     * 那是"看起来像 API、其实没人要"的返回值，删掉它才读得出调用点的真实意图。
+     */
+    private void removeSessionImpl(Integer sessionIdKey) {
+        registeredSessionMap.remove(sessionIdKey);
+    }
+
+	@Override
+	public int getRegisteredSessionCount() {
+        return registeredSessionMap.size();
+    }
+
+	@Override
+	public int getCloseSessionCount() {
+        return this.closeSessionHandler.getCloseSessionCount();
+    }
+
+	@Override
+	public void closeSessionAsync(SessionIdentifier identifier, String reason, int delayMs) {
+        SessionImpl sessionImpl = getSessionImpl(identifier);
+        closeSessionAsync(sessionImpl, reason, delayMs);
+    }
+
+    @Override
+    public void closeSessionAsync(SessionImpl sessionImpl, String reason, int delayMs) {
+        this.closeSessionHandler.addSessionCloseTaskAsyn(sessionImpl, reason, delayMs);
+    }
+
+    @Override
+    public void sendResponseToSession(ByteBuf byteBuf, SessionIdentifier recipient, Byte messageType, Consumer<Boolean> listener) {
+        SessionImpl sessionImpl = getSessionImpl(recipient);
+		if (sessionImpl == null || sessionImpl.isClosed()) {
+            //这里的手动释放很重要
+            byteBuf.release();
+            return;
+        }
+        if (!sessionImpl.writeOutByteBuf(byteBuf, listener)) {
+            //这里很重要，对于无法顺利发送的消息，需要手动release
+            byteBuf.release();
+        }
+    }
+
+    @Override
+    public void addSessionImpl(SessionImpl session) {
+        SessionImpl elderSession = registeredSessionMap.putIfAbsent(session.getSessionIdKey(), session);
+        if (elderSession != null) {
+            throw new IllegalSessionIdException(String.format("<SessionManager> session id(%d) already be used!", session.getSessionIdKey()));
+        }
+    }
+
+    /**
+     * 会话成功关闭后的回调；默认什么都不做。
+     * <p>
+     * <b>为什么需要它</b>（2026-10-14 晚加 UDP）：{@code registeredSessionMap} 是按
+     * {@code sessionIdKey} 索引的，而 UDP 还需要一张<b>对端地址 → 会话</b>的表才能把入站数据报
+     * 归到某个会话上。那张表属于 UDP 的会话管理器，但"会话被关掉了"这件事发生在<b>这里</b>
+     * （空闲踢人 / 关服 / 读异常三条路径最终都走到 {@code closeSession()}）——
+     * 不给一个钩子的话，UDP 只能自己再挂一个定时任务去扫，或者干脆让那张表泄漏。
+     * <p>
+     * 调用时机：会话已从 {@code registeredSessionMap} 摘掉、计数已归还之后。
+     * 此时 {@code sessionImpl} 已经 {@code closed}，回调里只应做"清理自己的索引"，不要再读写它。
+     *
+     * @param sessionImpl 刚关闭的会话
+     */
+    protected void onSessionClosed(SessionImpl sessionImpl) {
+    }
+
+    /**
+     * "未通过验证的会话"在本管理器的<b>存活上限</b>（毫秒）；默认取
+     * {@code session.validateTimeoutMS}。
+     * <p>
+     * <b>为什么是可覆写的钩子</b>（2026-10-15 加 UDP 认领）：{@link SessionIdlePolicy} 的
+     * 第一条分支（"未验证且超过超时 → 关会话"）在 UDP 端点上的语义是"<b>未认领会话的回收超时</b>"，
+     * 取值必须来自 {@code udp.claimTimeoutMS}。而 {@code SessionIdlePolicy} 是包内可见的
+     * {@code final} class，{@code transport.udp} 里的类<b>连类型名都写不出来</b>
+     * （与 {@code TransportEventLoopGroups} 同一个坑）—— 所以覆写点只能返回一个 {@code long}，
+     * 由本类在 {@code session} 包里建策略。
+     * <p>
+     * <b>只影响"未验证"那一条分支</b>：已认领（已验证）的会话走空闲起始 / 空闲踢出，
+     * 那两项仍然共用配置里的值 —— 也就是说 UDP 端点<b>不会</b>因此更早踢掉活跃玩家。
+     * <p>
+     * <b>它是每端点一个的</b>：{@code SessionManager} 每个传输引擎一个实例，
+     * 所以同一个引擎上"UDP 用 claimTimeoutMS、TCP 用 validateTimeoutMS"是天然成立的。
+     *
+     * @return 正数（毫秒）
+     */
+    protected long validateTimeoutMS() {
+        return server.getConfig().getSessionValidateTimeoutMS();
+    }
+
+    private Runnable getProcessSessionJob() {
+        return () -> {
+            checkSessionState();
+            closeSession();
+        };
+    }
+
+    private void checkSessionState() {        SessionIdlePolicy policy = SessionIdlePolicy.fromConfig(server, validateTimeoutMS());
+        EventBus sessionCommonEventBus = server.getEventBusProvider().getSessionCommonEventBus();
+        // 整轮用同一个时间基准：否则同一轮里先判定的会话与后判定的会话判据不同
+        long now = System.nanoTime();
+        for (SessionImpl sessionImpl : registeredSessionMap.values()) {
+            // 单个会话的判定独立兜异常。原实现整轮共用一个 try，
+            // 一个会话抛异常会让本轮后面的会话全部漏检（表现是"踢下线时快时慢"且没有规律）。
+            // 另外逐会话挂上会话键：这条路径由定时器驱动、没有 traceId，
+            // 但"谁被踢下线"必须能在日志收集端查出来（见 LogContext）。
+            LogContext.Snapshot previous = LogContext.setSession(sessionImpl.getSessionIdKey());
+            try {
+                SessionIdlePolicy.Decision decision = policy.evaluate(sessionImpl, now);
+                if (decision.needClose()) {
+                    closeSessionHandler.addSessionCloseTask(sessionImpl, decision.closeReason());
+                    continue;
+                }
+                for (int i = 0; i < decision.idleEventCount(); i++) {
+                    sessionCommonEventBus.post(new SessionIdleEvent(sessionImpl));
+                }
+            } catch (Throwable t) {
+                EngineLogger.defaultLog.error("<SessionManager> check session state error, sessionId={}", sessionImpl.getSessionIdKey(), t);
+            } finally {
+                LogContext.restore(previous);
+            }
+        }
+    }
+
+    private void closeSession() {
+        try {
+            EventBus sessionCommonEventBus = server.getEventBusProvider().getSessionCommonEventBus();
+            NewSessionHandler newSessionHandler = this.newSessionHandler;
+            for (SessionCloseTask task : closeSessionHandler.getSessionCloseTaskList()) {
+                SessionImpl sessionImpl = task.sessionImpl;
+                // 同 checkSessionState：关服 / 踢人这类日志必须带上会话键，
+                // 否则收集端只看到"close failed{}"，查不出是哪个会话
+                LogContext.Snapshot previous = LogContext.setSession(sessionImpl.getSessionIdKey());
+                try {
+                    if (sessionImpl.close(task.reason)) {
+                        removeSessionImpl(sessionImpl.getSessionIdKey());
+                        onSessionClosed(sessionImpl);
+                        newSessionHandler.descreaseIPAndChannelCounter(sessionImpl.getIP());
+                        sessionCommonEventBus.post(new SessionCloseEvent(sessionImpl, task.reason));
+                    } else {
+                        EngineLogger.defaultLog.error("<SessionManager> close failed{}", sessionImpl);
+                    }
+                } catch (Throwable t) {
+                    EngineLogger.defaultLog.error("<SessionManager> close session error, IP:{}", task.sessionImpl.getIP(), t);
+                } finally {
+                    LogContext.restore(previous);
+                }
+            }
+        } catch (Throwable t) {
+            EngineLogger.defaultLog.error("<SessionManager> closeSession occur error", t);
+        }
+    }
+
+}

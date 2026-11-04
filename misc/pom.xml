@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.zyd.game</groupId>
+        <artifactId>platform</artifactId>
+        <version>1.0.0</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+
+    <artifactId>misc</artifactId>
+    <packaging>jar</packaging>
+
+    <name>misc</name>
+    <description>公共领域层（自有）：区服目录、战区规则与已发布快照、查询与发布契约。</description>
+
+    <!--
+      ## 为什么要有这个模块（2026-11-02 建，任务书 §8.2 / M02）
+
+      游戏服、跨服、GM 三个角色都要回答同一类问题：「某个 zoneId 属于哪个战区」。
+      以前这件事散在玩法代码里（`zz.*`，未迁入），每个进程各自算、各自缓存 ——
+      于是同一时刻三个角色可能给出不同答案，而且没人能说清「当前用的是哪个版本」。
+
+      本模块把那件事收成**纯计算 + 不可变快照**：输入是显式的目录版本与规则，输出带版本身份与摘要。
+      它**不是**新的引擎、**不是**新的存储、也**不是**跨进程通信（那是 `server-rpc`，见任务书 §10）。
+
+      ## 依赖为什么是零第三方（测试除外）
+
+      本模块会被游戏服、跨服、GM 同时依赖。它一旦引入某个库，三个角色就都继承那个库 ——
+      这正是「Misc 变成第二个全局门面」的起点。所以：
+        - 不引 protobuf（查询与发布契约是 Java 类型，跨进程编码属 RPC 层的事）；
+        - 不引日志框架（纯计算不该有日志出口；失败用异常，且异常里带可定位信息）；
+        - 不引任何 DB / Redis / 引擎构件（§8.2 的验收就是「查询夹具的 classpath 不含 mainserver、旧引擎」）。
+      需要哈希时用 JDK 的 MessageDigest，见 WarZoneDigest 的说明。
+
+      ## 边界（越界就是设计退化）
+
+        - 不持有在线 User / Session / 在线表 / DB / Redis 对象；
+        - 不创建静态单例去偷偷连存储：仓储与通信适配器由**组合根**注入；
+        - 类型里不出现 System.currentTimeMillis()：所有「当前时间」都是显式参数
+          （basisMs / atMs），否则用例只能靠 sleep 或等到真实某一秒。
+    -->
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-source-plugin</artifactId>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-javadoc-plugin</artifactId>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+            </plugin>
+        </plugins>
+    </build>
+
+    <dependencies>
+        <!-- 只用于测试。生产代码不依赖任何第三方：见上方「依赖为什么是零第三方」。 -->
+        <dependency>
+            <groupId>junit</groupId>
+            <artifactId>junit</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+</project>

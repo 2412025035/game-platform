@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.zyd.game</groupId>
+        <artifactId>platform</artifactId>
+        <version>1.0.0</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+
+    <artifactId>engine-api</artifactId>
+    <packaging>jar</packaging>
+
+    <name>engine-api</name>
+    <description>引擎契约层（自有）：消息模型、会话/传输/处理器/扩展的抽象与常量。</description>
+
+    <!-- groupId / version / maven.compiler.release / 源码编码 / 插件版本 / 依赖版本
+         全部继承父 pom（platform）。本 pom 只保留"这个模块自己怎么构建"的部分。 -->
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-source-plugin</artifactId>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-javadoc-plugin</artifactId>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+            </plugin>
+        </plugins>
+    </build>
+
+    <dependencies>
+        <!--
+          本模块是"契约层"：只放**不依赖引擎运行时**的东西 —— 消息模型与抽象、会话/传输/处理器的
+          抽象、扩展点注解、协议常量、事件总线、日志出口、异常、字节缓冲。
+
+          **边界判据（改本模块前必读）**：一个类能不能放进本模块，只看一条 ——
+          "它是否引用了引擎运行时（GameServerEngine / SessionImpl / TransportManager / EngineConfig ...）"。
+          引用了就不行：契约层一旦反向依赖实现层，本模块就无法再被"只想写业务扩展"的消费方
+          单独依赖，拆模块的收益归零。需要"服务器上下文"时用本模块的 ServerContext 接口，由运行时实现。
+
+          **为什么不按原版的"零协议依赖"来做**：原版 engine-api 的依赖只有 dom4j + utils，
+          因为它的消息模型是与 protobuf 无关的抽象；本引擎的消息模型**本身就是 protobuf 的**
+          （Request/Response 的载荷是 ProtobufMessage），所以本模块必然带 protobuf ——
+          这是既成事实，不是遗漏。要变成"零协议依赖"得重写消息模型（那是另一个量级的改动）。
+        -->
+
+        <!--
+          Netty：MyByteBuffer（编解码用的字节缓冲）与 message.Response（写帧头）出现在公开签名里，
+          所以是 compile 作用域 + 模块描述符里的 requires transitive。
+          只用 netty-buffer / netty-common：传输/HTTP/WebSocket 那些属于运行时。
+          版本由父 pom 统一（4.1.139.Final）。
+        -->
+        <dependency>
+            <groupId>io.netty</groupId>
+            <artifactId>netty-buffer</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.netty</groupId>
+            <artifactId>netty-common</artifactId>
+        </dependency>
+
+        <!--
+          日志门面：log.EngineLogger 是本模块的日志出口（三个预定义 Logger + 可用性校验）。
+          注意日志器名是**冻结字符串**（com.zyd.game.engine.default 等）——
+          改日志配置时按那些名字匹配，挪包/改模块名都不影响它。
+        -->
+        <dependency>
+            <groupId>org.slf4j</groupId>
+            <artifactId>slf4j-api</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.slf4j</groupId>
+            <artifactId>slf4j-simple</artifactId>
+            <scope>test</scope>
+        </dependency>
+
+        <!--
+          protobuf-java：message.MessageUtil 直接用 MessageOrBuilder / TextFormat，
+          所以是 compile 作用域、不是 test（这条在 engine 模块踩过：误写成 test 会以
+          "找不到符号 com.google.protobuf.MessageOrBuilder" 的形式失败，报错指向协议库，
+          看不出是作用域写错）。版本由父 pom 统一（3.21.12，理由见父 pom）。
+        -->
+        <dependency>
+            <groupId>com.google.protobuf</groupId>
+            <artifactId>protobuf-java</artifactId>
+        </dependency>
+
+        <!--
+          协议层（自有，com.zyd.game:proto）：契约层的 CmdPayloadFormat / CmdPbRequest /
+          ServerContext.sendCmdPbResponse 的公开签名里都有它的类型
+          （Message / ProtobufMessage），所以是 compile 作用域、模块描述符里 requires transitive。
+
+          它顶替了原来这里的 protobuf3-wrapper + message-api（2026-10-26 删除：
+          两者都没有声明许可证，且只发布在私有仓库，外部开发者无法构建）。
+          本模块**只**用它们的两个类型与三个工厂方法，其余能力（魔法编码、哈希消息、
+          文本/JSON 打印开关）从未被调用，所以替换面很小。
+        -->
+        <dependency>
+            <groupId>com.zyd.game</groupId>
+            <artifactId>protobuf-support</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>junit</groupId>
+            <artifactId>junit</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+</project>

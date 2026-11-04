@@ -1,0 +1,17 @@
+# ============================================================
+# 扩展工厂 —— 扩展表 + 扩展观察者
+#
+# 归属：本文件只放 extensionFactory 这一段（归属表见 config/EngineConfigFile.java）。
+# 覆盖：在工作区目录放一个同名 extension.yaml 即可只覆盖这一段。
+#
+# 扩展由类名反射创建（无参构造），类名写错时失败发生在启动期，报错里带 id 与类名。
+# ============================================================
+
+# extensionFactory:
+#   observer:
+#     className: "com.example.MyExtensionObserver"
+#   extensions:
+#     - id: -1
+#       className: "com.example.extension.AdminExtension"
+#     - id: 0
+#       className: "com.example.extension.UserExtension"

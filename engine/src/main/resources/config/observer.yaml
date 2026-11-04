@@ -1,0 +1,15 @@
+# ============================================================
+# 服务端观察者 —— 引擎唯一的生命周期扩展点
+#
+# 归属：本文件只放 serverObserver 这一段（归属表见 config/EngineConfigFile.java）。
+# 覆盖：在工作区目录放一个同名 observer.yaml 即可只覆盖这一段。
+#
+# 类的无参构造必须可用；四个钩子（beforeServerStart / onServerInit /
+# onServerDestroy / afterServerStop）都可不实现，时点见
+# observer/ServerObserver.java 的类注释。
+# 也可以用代码注册多个：GameServerEngine.addServerObserver(...)
+# （配置里这个总是排在所有代码注册的之后）。
+# ============================================================
+
+# serverObserver:
+#   className: "com.example.MyServerObserver"

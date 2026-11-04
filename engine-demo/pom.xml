@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.zyd.game</groupId>
+        <artifactId>platform</artifactId>
+        <version>1.0.0</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+
+    <artifactId>engine-demo</artifactId>
+
+    <name>engine-demo</name>
+    <description>引擎的示例与联调客户端：演示扩展、消息处理器与最小客户端。</description>
+
+    <!--
+      groupId / version / maven.compiler.release / 源码编码 / 插件版本 全部继承父 pom。
+      这一行原来是不写的，后果实测过：Maven 用它的默认编译目标（编出 major 52 = Java 8），
+      于是同一个仓库里几个自有模块的字节码版本不一致 —— 而且**不报错**，
+      只在查字节码时才发现（表现是"这个模块用不了 9 以上的 API"）。
+    -->
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+            </plugin>
+        </plugins>
+    </build>
+
+    <dependencies>
+        <dependency>
+            <groupId>com.zyd.game</groupId>
+            <artifactId>engine</artifactId>
+        </dependency>
+        <!--
+          gson：主代码在用（{@code dev/SimpleWebSocketClient} 用 JsonObject 拼握手/帧载荷），
+          所以显式声明，不靠 engine → protobuf-support → protobuf-java-util 的传递链。
+          2026-11-02 实测：protobuf 3.10.0 → 3.21.12 把传递的 gson 从 2.8.5 带到 2.8.9，
+          而 gson 2.8.6 起自带 module-info.class，模块名从 `gson` 变成 `com.google.gson` ——
+          module-info 里的 `requires transitive gson;` 直接报「找不到模块: gson」。
+        -->
+        <dependency>
+            <groupId>com.google.code.gson</groupId>
+            <artifactId>gson</artifactId>
+        </dependency>
+        <!--
+          日志绑定：engine 只用 SLF4J 门面，绑定由运行方提供。本模块是"能单独起一个引擎进程"的
+          入口（{@code RunEngine}），所以必须自带一份，否则开箱即失败：
+          EngineLogger.ensureInit() 在 isErrorEnabled() 为 false 时抛
+          "Init Engine Logger fail!"，而 NOP logger 会把这条消息也吞掉 ——
+          使用者只看到"引擎启动失败（见上方日志）"，上方却什么都没有（2026-10-20 实测）。
+          log4j2 而不是 slf4j-simple：仓库约定的链路字段（traceId/sessionKey/msgType）只有
+          真正支持 MDC 的绑定才能在收集端取到（见 engine 文档 §十七）。
+        -->
+        <dependency>
+            <groupId>org.apache.logging.log4j</groupId>
+            <artifactId>log4j-slf4j-impl</artifactId>
+            <scope>runtime</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.apache.logging.log4j</groupId>
+            <artifactId>log4j-core</artifactId>
+            <scope>runtime</scope>
+        </dependency>
+        <!--
+          只给 LoggingBindingTest 用：它守着"上面那两个 runtime 依赖不能掉"（掉了 RunEngine 就
+          变成「启动失败、上方无日志」）。不要把它当成本模块的通用测试依赖。
+        -->
+        <dependency>
+            <groupId>junit</groupId>
+            <artifactId>junit</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+</project>
