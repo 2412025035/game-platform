@@ -1,0 +1,83 @@
+package com.zyd.game.actor.pool;
+
+import com.zyd.game.actor.pool.internal.ActorManager;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Actor 运行时的<b>只读观测出口</b>。我只暴露读数，不提供任何"改"的入口。
+ * <p>
+ * 为什么单独一个类而不是把方法加在 {@link ActorManager} 上：{@code ActorManager} 是包内实现
+ * （不声明 public，避免业务绕过模块契约直接提交）。监控/运维只需要"看"，不需要"改"，
+ * 因此把只读能力单独暴露在 public 门面上 —— 权限边界与代码可见性边界就一致了。
+ * <p>
+ * 用法示例（定时任务里采样）：
+ * <pre>{@code
+ * for (ActorRuntimeStats stats : ActorRuntimeMonitor.snapshot()) {
+ *     if (stats.rejectedSubmissions() > 0 || stats.passivationFailures() > 0) {
+ *         MainLogger.defaultLog.warn("<ActorMonitor> {}", stats.summary());
+ *     }
+ * }
+ * }</pre>
+ */
+public final class ActorRuntimeMonitor {
+
+    private ActorRuntimeMonitor() {
+    }
+
+    /**
+     * 采集所有已创建档位的运行态快照。我只遍历已创建的档位：未创建的不该被顺手拉起来。
+     * <p>
+     * 未被创建过的档位不会出现在结果里；已关闭的档位会带 {@code shutdown=true}
+     * （其计数是关闭前的累计值，便于排查"关闭前发生了什么"）。
+     */
+    public static List<ActorRuntimeStats> snapshot() {
+        return new ArrayList<>(ActorManager.INSTANCE.stats());
+    }
+
+    /**
+     * 采集单个档位的快照。我让"未创建"返回 {@code null} 而不是空对象：调用方能分清"没有"和"有但全 0"。
+     */
+    public static ActorRuntimeStats snapshot(ActorRuntimeProfile profile) {
+        for (ActorRuntimeStats stats : snapshot()) {
+            if (stats.profile() == profile) {
+                return stats;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * 采集<b>按模块</b>的并发额度快照。我按已注册模块逐条给，读的人不必自己对着配置拼。
+     * <p>
+     * 与 {@link #snapshot()} 的分工：那个是"整个档位怎么了"（邮箱数、ready 队列、拒绝总数），
+     * 这个是"<b>哪个模块</b>拿到了多少额度、用了多少"。
+     * 调窗口/分配额度时先看后者：一个模块长期贴着额度说明它需要更多，
+     * 远低于额度说明瓶颈不在额度 —— 只看档位合计是分不出来的。
+     * <p>
+     * 用法示例（压测收尾或定时任务里采样）：
+     * <pre>{@code
+     * for (ModulePermitStats stats : ActorRuntimeMonitor.modulePermitSnapshot()) {
+     *     MainLogger.defaultLog.info("<ActorMonitor> {}", stats.summary());
+     * }
+     * }</pre>
+     *
+     * @return 每个已注册模块一条；没有注册任何模块时为空列表
+     */
+    public static List<ModulePermitStats> modulePermitSnapshot() {
+        return new ArrayList<>(ActorManager.INSTANCE.modulePermitStats());
+    }
+
+    /**
+     * 取单个模块的额度快照。我让"未注册"返回 {@code null}：写错模块名时能当场看出来。
+     */
+    public static ModulePermitStats modulePermitSnapshot(String module) {
+        for (ModulePermitStats stats : modulePermitSnapshot()) {
+            if (stats.module().equals(module)) {
+                return stats;
+            }
+        }
+        return null;
+    }
+}

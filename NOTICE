@@ -1,0 +1,44 @@
+platform - game server engine and capacity benchmark
+Copyright (C) 2026 zyd
+
+This product is dual-licensed:
+
+  * GNU Affero General Public License, version 3 (AGPL-3.0) -- the default.
+    Full text: LICENSE in this directory.
+
+  * A commercial license, for organizations that cannot accept the AGPL-3.0
+    obligations (in particular section 13, Remote Network Interaction).
+    See COMMERCIAL-LICENSE.md.
+
+You may use this product under either one, at your option.
+
+--------------------------------------------------------------------------------
+Third-party attribution notices
+--------------------------------------------------------------------------------
+
+1. KCP (Java port)
+
+   platform/engine/src/main/java/com/zyd/game/engine/transport/kcp/internal/
+
+   This product includes a Java port of KCP, originally developed by
+   Lin Wei (skywind3000).
+
+   Copyright (c) 2017 Lin Wei (skywind3000 at gmail.com)
+   Upstream: https://github.com/skywind3000/kcp
+   Licensed under the MIT License.
+
+   The copyright and permission notice is retained in the header of the ported
+   source files (Kcp.java, KcpSegment.java). The full MIT license text and the
+   upstream commit hash are recorded in THIRD-PARTY-LICENSES.md.
+
+2. Binary dependencies
+
+   This source tree does not bundle third-party binaries. Each dependency's
+   license is declared in its own POM/JAR and summarized in
+   THIRD-PARTY-LICENSES.md. Two notes worth knowing before redistributing:
+
+   - MySQL Connector/J is GPL-2.0 with the FOSS exception and is deliberately
+     NOT a dependency of this project; it is provided by the deployer at runtime
+     (see platform/docs/user-guide.md).
+   - Vendored source code (currently only KCP) is registered in
+     THIRD-PARTY-LICENSES.md; add an entry there when you vendor anything.

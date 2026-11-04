@@ -1,0 +1,688 @@
+# 使用手册（面向使用者）
+
+> **这份文档写给谁**：要用这套引擎的人 ——
+> ① 集成方（写客户端、连引擎）；② 运维（部署、改配置、排障）；③ 压测（量承载量）。
+>
+> **不写给谁**：改引擎内部的人。内部实现、取舍理由、并发约定在
+> `platform/engine/docs/`（引擎）与 `platform/windowbench/docs/`（压测工具）里；
+> 本手册只讲「怎么用 + 为什么这样用 + 看到这个现象该改什么」。
+>
+> 文中所有命令都在本仓库实测过（2026-10-20，Windows / JDK 25 / 回环）。
+> 路径以仓库根 `<repo>` 为例，换成你自己的路径即可。
+
+---
+
+## 0. 先看这一页：六条硬事实
+
+这六条是"不知道就会卡住"的部分，其余都可以按需查。
+
+| # | 事实 | 不知道的后果 |
+|---|---|---|
+| 1 | **引擎只用 SLF4J 门面，日志绑定由你提供** | 启动失败，而且失败原因被 NOP logger 吞掉：只看到"引擎启动失败"，上方一行日志都没有 |
+| 2 | **配置路径只来自系统属性**（不从 classpath 猜） | 改了 `config/engine.yaml` 却不生效 —— 因为你改的不是引擎在读的那份 |
+| 3 | **配了就必须生效**：`tls` / `kcp.aead` / `perSessionKeys` 缺键一律**启动期失败** | 不会有"以为加密了、其实明文"这条路径，但会"少配一个键就起不来" |
+| 4 | **UDP / KCP 是两条通道**：可靠通道（TCP/WS）登录发凭证 → 数据通道认领 | 不做认领，数据通道上连心跳都收不到（引擎整包丢弃） |
+| 5 | **帧格式 `[4字节长度][1字节类型][消息体]`**（长度 = 类型+消息体，大端） | 长度算错 → 半截帧 → 数据报被丢弃并计数 |
+| 6 | **浏览器连不上裸 UDP / KCP**（H5 只能走 WebSocket/wss） | 把"支持 H5"当成选 UDP 的理由，做完发现前端用不了 |
+
+---
+
+## 1. 三条上手路径
+
+### 路径 A：先看到数字（一条命令，不需要准备任何东西）
+
+压测工具会**自己写配置、自己生成 proto 夹具、自己在进程内起引擎**，所以这条路径零前置。
+
+```bash
+cd platform/windowbench
+mvn -q test-compile                                    # 只需要编译一次
+mvn -q dependency:build-classpath -Dmdep.outputFile=cp.txt
+
+# PowerShell
+java -cp "target/test-classes;target/classes;$(Get-Content cp.txt -Raw)" `
+     com.zyd.game.windowbench.tools.RunOwnEngineBaseline `
+     --mode=pingpong --transport=tcp --conns=4 --duration=5 --warmup=2 --repeat=3
+
+# bash / Git Bash
+java -cp "target/test-classes:target/classes:$(cat cp.txt)" \
+     com.zyd.game.windowbench.tools.RunOwnEngineBaseline \
+     --mode=pingpong --transport=tcp --conns=4 --duration=5 --warmup=2 --repeat=3
+```
+
+**你会看到**（实测，4 连接 / 3 次重复）：
+
+```
+  conns=4 → 吞吐中位 56414 次往返/秒（极差 …），p50 …us，p99 …us，失败=0
+留底完成：.../windowbench/results/2026-10-20_xxxxxx-own-engine-pingpong-tcp
+```
+
+> **这个 5.6 万是"串行模型"的数字，不是引擎上限**：默认 `--in-flight=1`（发一条等一条），
+> 吞吐被物理钉在 `1/RTT`。同一台机器加 `--in-flight=16` 能到 **24.6 万**（详见 §6.4）。
+
+**结果在哪**：`platform/windowbench/results/<时间戳>-<模式>-<链路>/`，其中
+`engine-config/` 是这一轮**真实用过**的引擎配置 —— 可以直接拷走当你自己的配置模板（见 §2.2）。
+
+### 路径 B：要一个自己的引擎进程（推荐给要接客户端的人）
+
+用 `engine-demo` 里的 `RunEngine`（它就是"单独起一个引擎"的入口），然后让压测端连它：
+
+```bash
+# 1) 编译 + 取 classpath（一次性）
+cd platform
+mvn -q -pl engine-demo -am install -DskipTests
+cd engine-demo
+mvn -q dependency:build-classpath -Dmdep.outputFile=cp.txt
+
+# 2) 起引擎（下面 4 个 -D 的含义见 §2.3）
+java -Dcom.zyd.game.engine.configPath=/path/to/config \
+     -Dcom.zyd.game.engine.workspaceConfigPath=/path/to/config/workspace.yaml \
+     -Dcom.zyd.game.engine.protoDescSetPath=/path/to/config/proto \
+     -Dcom.zyd.game.engine.protoMappingPath=/path/to/config/proto \
+     -cp "target/classes;$(Get-Content cp.txt -Raw)" \
+     com.zyd.game.engine.demo.RunEngine
+```
+
+**你会看到**（实测）：
+
+```
+[RunEngine] READY TCPNettyEngine=58052
+[RunEngine] 引擎已启动（配置目录见上方）。Ctrl+C 优雅关闭。
+```
+
+`READY` 行是**给脚本解析的**：`[RunEngine] READY <引擎类名>=<实际端口>`。
+配置里把 `port` 写成 `0`（让 OS 分配）时，只有这一行能告诉你端口是多少。
+
+```bash
+# 3) 让压测端连它（--engine=external 表示"引擎已在别处跑着"）
+cd platform/windowbench
+java -cp "target/test-classes;target/classes;$(Get-Content cp.txt -Raw)" \
+     com.zyd.game.windowbench.tools.RunOwnEngineBaseline \
+     --engine=external --host=127.0.0.1 --port=58052 \
+     --mode=pingpong --conns=2 --duration=3 --warmup=1
+```
+
+实测输出：`22366 次往返/秒，p50=70us，p99=415us，失败=0`。
+
+> **这是"分不了机器"时的替代方案**：压测端与被测端在**两个 JVM**里（各自堆、各自线程），
+> 数字不再被"两边抢同一批 CPU"污染；但网络仍是回环（不丢包、不排队、RTT≈0），
+> 所以**看不到广域网的代价**。要模拟弱网请用 `--loss`（§6.2）。
+
+### 路径 C：压真实业务服
+
+`windowbench` 的 **fleet（舰队）模式**压的是真实 上游工程 语义的游戏服（登录、业务码都是那套）。
+对着本仓库的自有引擎**跑不通**（自有引擎没有那些业务处理器），所以：
+
+```bash
+cd platform/windowbench
+java -cp "..." com.zyd.game.windowbench.cli.FleetMain \
+     --host=10.0.0.5 --port=9100 --zone=1 --players=100 --script=idle --duration=30
+```
+
+选项表与脚本语义见 `platform/windowbench/docs/02-fleet-load.md`。
+只想确认"工具链本身是对的"时，用 `RunFleetAgainstStub`（自带桩服务器，不依赖任何外部设施）。
+
+#### 路径 C 的数据库：`--zone=auto` 需要你自己提供 JDBC 驱动
+
+`--zone=auto` 会去 `resource` 库的 `ZoneConfig` 表查"这台服服务哪些 zone"（连接信息来自
+`msWorkspaceConfig.xml` 的 `Resource_URL` / `Resource_User` / `Resource_Password`）。
+这条路径**需要 JDBC 驱动，而本工程不打包它**。
+
+| 项 | 结论 |
+|---|---|
+| 为什么不在依赖里 | MySQL Connector/J 是 **GPL-2.0 + FOSS 例外**。打进发行包等于让每个拿到包的人承担一次 GPL 再分发义务，而本工程整体是 **AGPL-3.0（双许可，见 `COMMERCIAL-LICENSE.md`）**，两者是否兼容需逐版本确认 |
+| 本工程依赖什么 | 只有 JDK 的 `java.sql`（`DriverManager`）。驱动**由运行方提供**，与 SLF4J 绑定同一个模式（§2.5） |
+| 本机/IDE 怎么跑通 | `mvn -Pmysql-driver ...`（见 `windowbench/pom.xml` 里该 profile 的注释），或把驱动 jar 加进 `-cp` |
+| 发行包怎么跑通 | 把 `mysql-connector-j-*.jar` 放进 `<发行根>/lib/`（启动脚本把 `lib/*` 整体加进 classpath） |
+| 忘了放会怎样 | 直接报 **"classpath 上没有能处理该 URL 的 JDBC 驱动"**，并给出上面两条办法。**不会**说成"网络/密码问题"（这条由 `ZoneResolverDriverTest` 守着） |
+| 不想碰数据库 | 显式给 `--zone=<id>`，完全跳过自动解析 |
+| 口令是密文怎么办 | `Resource_CipherPwd=true` 时口令是 DES 密文，需要 `-Dwindowbench.workspace.cipherKey=<密钥>`；**本工具不再内置密钥**（那是目标系统的密钥），不传就明确报错。也可以把配置改成明文（`Resource_CipherPwd=false`） |
+
+**选哪个驱动**（你自己的业务侧也要用库时，同样适用）：
+
+| 驱动 | 许可 | 取舍 |
+|---|---|---|
+| `com.mysql:mysql-connector-j`（8.0.31 起的新坐标；旧坐标 `mysql:mysql-connector-java`） | GPL-2.0 + FOSS 例外 | 官方、兼容性最好。**不要打进你的发行包**；作为使用方自备的运行时依赖，GPL 义务落在部署方，这是最干净的用法 |
+| `org.mariadb.jdbc:mariadb-java-client` | **LGPL-2.1** | 与 MySQL 服务器线协议兼容。若你的合规清单禁 GPL，这是替代方案；代价是认证插件/边缘特性要自己验证 |
+
+**连接池**：用 **HikariCP**（`com.zaxxer:HikariCP`，Apache-2.0），不要用 c3p0
+（LGPL-2.1 / EPL-1.0 双许可）—— 后者是上一版借来的 `dbconnector` 带进来的，已经随它一起删掉了。
+池是**你的业务侧**的选择，`platform` 不替你决定：本工程的库只依赖 `java.sql`，
+所以换池不需要改本工程的任何代码。
+
+---
+
+## 2. 起一个引擎（详细）
+
+### 2.1 你需要准备什么
+
+| 东西 | 必需 | 说明 |
+|---|---|---|
+| JDK 25 | ✅ | 编译目标是 25（父 pom 的 `maven.compiler.release`） |
+| `base-util` + `protobuf-support` + `engine` + `engine-api` + `actor-virtual` jar | ✅ | `mvn -pl engine-demo -am install` 会装进本地仓库。`base-util` 是最底层的工具包（零第三方依赖），`proto` 是协议层（描述符池 / cmd 映射 / 动态消息），`engine` 依赖它们 |
+| **SLF4J 绑定** | ✅ | 例如 log4j2（`log4j-api` + `log4j-core` + `log4j-slf4j-impl`）。`engine-demo` 已自带，见 §2.5 |
+| 配置目录 | ✅ | 至少 `engine.yaml`；多端点要 `transport.yaml`；心跳用 JSON 要 `handler.yaml` |
+| proto 描述符集 + cmd 映射 | ✅ | `protoDescSetPath` / `protoMappingPath`，**没配就是启动期失败** |
+| 工作区目录 | ✅ | 存 `port.txt` / `pid.txt`（"避免重复启动"用），由 `workspaceConfigPath` 的父目录决定 |
+
+### 2.2 最小配置示例（可以直接抄）
+
+`config/engine.yaml`：
+
+```yaml
+# 监听地址（不写 = 0.0.0.0）
+host: "0.0.0.0"
+# 只有在没配 transport.yaml 的 transportEngines 时才用这个端口；写 0 = OS 分配
+tcpServerPort: 61234
+# 单个上行帧的长度上限（字节）
+tcpInByteNumLimit: 65536
+tcpMaxConnLimitPerIP: 1000000000
+tcpTotalMaxConnLimit: 10000
+
+session:
+  validateTimeoutMS: 60000     # 登录校验窗口
+  idleStartTimeS: 7200         # 空闲多久开始发空闲事件
+  idleEventPeriodMS: 60000     # 空闲事件的周期
+  idleKickoutTimeS: 10800      # 空闲多久踢掉
+
+print:
+  output: true                 # 每条响应的 debug 日志
+  pingPongOutput: false        # 心跳的 debug 日志（压测时务必 false）
+```
+
+`config/handler.yaml`（只在你需要"心跳用 JSON"时才需要；默认是 protobuf）：
+
+```yaml
+messageHandlerFactory:
+  handlers:
+    - type: 3
+      requestMsgInputType: 1     # 0=protobuf，非 0=JSON
+```
+
+> **更省事的做法**：随便跑一次路径 A，把 `results/<时间戳>-.../engine-config/` 整个目录拷走 ——
+> 里面有 `engine.yaml` / `transport.yaml` / `handler.yaml` / `proto/`，是**实测能跑起来**的那一份。
+
+### 2.3 系统属性（引擎只认这四个 + 一个日志配置）
+
+| 系统属性 | 默认 | 作用 | 配错的后果 |
+|---|---|---|---|
+| `com.zyd.game.engine.configPath` | `./config/` | 配置目录 | 读不到就是全默认值（可能起在 61234） |
+| `com.zyd.game.engine.workspaceConfigPath` | `./config/workspace.yaml` | **它的父目录 = 工作区目录**：同名文件覆盖配置目录、`port.txt`/`pid.txt` 写在这里 | 目录不存在 → `FileNotFoundException: .\config\port.txt`，启动失败 |
+| `com.zyd.game.engine.protoDescSetPath` | 无 | protobuf 描述符集（`.ds` 文件或目录） | **没配 = 启动期失败** |
+| `com.zyd.game.engine.protoMappingPath` | 无 | cmd ↔ 消息类的映射 xml（或目录） | **没配 = 启动期失败** |
+| `log4j.configurationFile` | classpath 里的 `log4j2.xml` | 日志配置 | 配了但文件不存在 → log4j2 报错并退回默认（只有 ERROR） |
+
+### 2.4 启动日志怎么读
+
+```
+09:42:44.582 INFO  [main] com.zyd.game.engine.default - <TCPNettyEngine> listening on /[0:0:0:0:0:0:0:0]:50809 (明文)
+[RunEngine] READY TCPNettyEngine=50809
+```
+
+- `listening on ... (明文)` / `(TLS)`：这是**每个端点实际绑到的地址**。写了 `tls` 块就会是 `(TLS)`；
+  如果这里是 `(明文)` 而你配了 TLS —— 说明那段没落在**这个端点**上（见 §3.3）。
+- **`<TransportEventLoopGroups> … （epoll=true/false …）`**：这一行决定"跑的是 Linux 原生传输还是 NIO"。
+  **Windows 上 `epoll=false` 是正常的**；**Linux 上出现 `epoll=false` 必须查** ——
+  说明 epoll 原生库没加载上（最常见原因：`netty.epoll.classifier` 是 `linux-x86_64`
+  而生产是 aarch64），此时功能正常但吞吐/延迟都更差，且**不会报错**。
+- `READY` 行：脚本用它拿端口。
+- 启动期失败一定伴随 `ERROR ... server start error.` + 堆栈，**先看堆栈第一行的异常类型**（§7 有对照表）。
+
+**关闭**：`Ctrl+C`（走 shutdown hook 优雅关闭），或启动时给 `--seconds=<n>` 到点自关。
+关闭日志顺序固定：`shutting down actor runtime` → `before/after extensions destroy` → `shutdown over!`。
+
+### 2.5 日志绑定（必须自己提供）
+
+引擎**只用 SLF4J 门面**，绑定由运行方给。没有绑定的现象：
+
+```
+[RunEngine] 引擎启动失败（见上方日志）：本次不监听任何端口，退出码 1。
+```
+
+而"上方日志"是**空的** —— 因为 `EngineLogger.ensureInit()` 抛出的
+`Init Engine Logger fail!` 本身也要经过那个（NOP）日志器。
+
+`engine-demo` 已经自带 log4j2 绑定与 `log4j2.xml`（控制台、INFO 级、Netty 压到 WARN）。
+**你自己部署时**至少要把这三样放进 classpath：
+
+```
+log4j-api-2.17.2.jar  log4j-core-2.17.2.jar  log4j-slf4j-impl-2.17.2.jar
+```
+
+或者用 `slf4j-simple`（更小，但链路字段 `traceId` / `sessionKey` / `msgType` 取不到 ——
+它的 MDC 是空实现，启动时会打一条 WARN 提示你）。
+
+> **日志器名是契约**：`com.zyd.game.engine.default` / `.shutdown` / `.monitor`。
+> 你写 `log4j2.xml` 时按这三个名字配 logger，**不要**按包名猜（`com.zyd.game.engine.*` 是错的）。
+
+---
+
+## 3. 配置速查
+
+### 3.1 五个文件谁管什么（以及覆盖顺序）
+
+| 文件 | 管什么 |
+|---|---|
+| `engine.yaml` | 网络、会话、打印、IP 黑白名单 |
+| `transport.yaml` | 传输端点列表（TCP / WebSocket / UDP / KCP，含 TLS 与各自的子块） |
+| `handler.yaml` | 处理器表的**载荷格式**、管理通道（admin） |
+| `extension.yaml` | 扩展表 + 扩展观察者 |
+| `observer.yaml` | 服务端观察者（生命周期钩子） |
+
+**加载顺序**（后者按键覆盖前者，**键出现才生效**）：
+
+1. 配置目录（`configPath`）下的这 5 个文件；
+2. **工作区目录**（`workspaceConfigPath` 的父目录）下的**同名**文件 —— 只想覆盖端口就放一个只写 `tcpServerPort` 的 `engine.yaml`；
+3. `workspace.yaml`（旧版单文件覆盖，仍生效但会告警，建议改用第 2 种）。
+
+把某段写到"不属于它"的文件里**仍然会生效**，但会打一条告警指名该挪到哪个文件。
+
+### 3.2 `engine.yaml` 键表
+
+| 键 | 默认 | 说明 |
+|---|---|---|
+| `host` | `0.0.0.0` | 监听地址 |
+| `tcpServerPort` | — | **只在没配 `transportEngines` 时**生效；配了端点列表后这个键不生效（会告警） |
+| `tcpInByteNumLimit` | — | 单个上行帧长度上限；UDP 的接收缓冲默认 = `4 + 它` |
+| `tcpMaxConnLimitPerIP` | — | 单 IP 连接上限 |
+| `tcpTotalMaxConnLimit` | — | 总连接上限 |
+| `enableXtPBResponseWithSeq` | `false` | 响应是否带序号（与客户端约定一致才行） |
+| `ipWhiteFile` / `ipBlockFile` | 不配 = 空名单 | 相对**工作区目录**；每行一个 IP，段写 `192.168.1.1-3`（不是 `1.1-1.3`） |
+| `session.validateTimeoutMS` | — | 登录校验窗口 |
+| `session.idleStartTimeS` / `idleEventPeriodMS` / `idleKickoutTimeS` | — | 空闲检测三段（UDP/KCP 的会话回收**也走这套**，没有专属键） |
+| `print.output` / `print.pingPongOutput` | — | 只影响 debug 日志 |
+
+### 3.3 `transport.yaml`：端点与子块
+
+```yaml
+transportEngines:
+  - className: "com.zyd.game.engine.transport.tcp.TCPNettyEngine"          # 可省略 = TCP
+    port: 61234
+  - className: "com.zyd.game.engine.transport.websocket.WebSocketNettyEngine"
+    port: 61235
+  - className: "com.zyd.game.engine.transport.udp.UdpNettyEngine"
+    port: 61236
+    udp:
+      maxDatagramBytes: 1400
+      claimTimeoutMS: 5000
+  - className: "com.zyd.game.engine.transport.kcp.KcpNettyEngine"
+    port: 61237
+    kcp:
+      mtu: 1400
+      interval: 10
+      aead:
+        key: "…64 个 hex 字符…"
+        keyId: 7
+        perSessionKeys: true
+```
+
+**端点表的两条硬约束**（都在启动期校验）：
+
+- `port` **必填**，不会回落到 `tcpServerPort`；`0` = OS 分配（本地调试常用）。
+- 端口不能重复（一个端口只能绑一个引擎）；重复会指名是第几项。
+
+**`tls` 子块**（TCP / WebSocket 端点才认；配在 UDP / KCP 上**启动期失败**）：
+
+| 键 | 默认 | 说明 |
+|---|---|---|
+| `certFile` | — | 证书链（PEM），必填 |
+| `keyFile` | — | 私钥（PEM，**必须是 PKCS#8**：`-----BEGIN PRIVATE KEY-----`） |
+| `keyPassword` | 不写 = 私钥未加密 | |
+| `clientAuth` | `none` | `none` / `optional` / `require`（mTLS） |
+| `trustCertFile` | — | 签发客户端证书的 CA；`clientAuth != none` 时**必填** |
+
+PKCS#1 私钥先转换：`openssl pkcs8 -topk8 -nocrypt -in old.key -out server.key`
+
+**`udp` 子块**（只对 UDP 端点有意义；配在别的端点上启动期失败）：
+
+| 键 | 默认 | 说明 |
+|---|---|---|
+| `maxDatagramBytes` | `4 + tcpInByteNumLimit` | 单个数据报接收上限。配小了**静默截断**大消息，建议公网 1200~1400 |
+| `claimTimeoutMS` | `5000` | 认领凭证有效期 **同时**是未认领会话的回收超时。**配多少由客户端的重试预算决定**：`≥ 认领重试次数 × 单次等待上限`（默认 3×3s=9s → 配 **10000**）。实测 20% 丢包下 5s 会出现 `EXPIRED`（多一轮重新登录），10s 与 30s 都是 0 次 —— 够用后再配大没有收益，反而延长"伪造源地址可占用的未认领会话" |
+
+**`kcp` 子块**（只对 KCP 端点有意义）：
+
+| 键 | 默认 | 范围 | 说明 |
+|---|---|---|---|
+| `mtu` | `1400` | `[50,1500]` | 单个 KCP 分段上限，同时决定接收缓冲；开 AEAD 时须 `mtu + 33 <= 1500`（即 ≤1467） |
+| `nodelay` | `1` | `0/1/2` | 0=普通（RTO 下限 100ms）、1=无延迟（30ms）、2=更激进 |
+| `interval` | `10` | `[10,5000]` | 内部刷新间隔（毫秒） |
+| `fastResend` | `2` | `0`=关闭 | 快速重传阈值 |
+| `noCongestionControl` | `1` | `0/1` | 帧同步通常关掉拥塞控制 |
+| `sndWnd` / `rcvWnd` | `128/128` | `rcvWnd >= 128` | 窗口（分段数） |
+| `claimTimeoutMS` | `5000` | 正数 | 与 `udp.claimTimeoutMS` 同语义 |
+
+**`kcp.aead` 子块**（默认关闭；写了就必须生效）：
+
+| 键 | 默认 | 说明 |
+|---|---|---|
+| `key` | — | **32 字节密钥的 hex（64 字符）**，不要 `0x`、不要空格 |
+| `keyId` | `1` | 线上明文头里的密钥标识，正整数 |
+| `perSessionKeys` | `false` | `true` = 每条会话用「PSK + 登录凭证」派生的密钥（客户端必须做同样的事） |
+
+线上格式：`[1字节版本][4字节keyId][12字节nonce][密文][16字节 GCM tag]`，**每个数据报多 33 字节**。
+
+### 3.4 `handler.yaml` / `extension.yaml` / `observer.yaml`
+
+`handler.yaml`：
+
+```yaml
+messageHandlerFactory:
+  handlers:
+    - type: 3                  # 1=ADMIN 2=CmdPb(无序号) 3=PING_PONG 4=CmdPb(带序号)
+      requestMsgInputType: 1   # 0=protobuf，非 0=JSON
+
+admin:                         # 两个通道各自独立，且都 fail-closed（没配齐 = 禁用）
+  accessibleIpRegex: '^127\.0\.0\.1$'
+  user: 'gm'
+  password: 'change-me'
+  superUserMd5: ''             # 比对的是 MD5 十六进制串（小写），不是明文
+  superPasswordMd5: ''
+```
+
+- **不要写 `clazz`**：处理器类由代码里的枚举决定，配了会打 WARN 且不生效。
+- 带反斜杠的正则请用**单引号**（YAML 双引号里 `\.` 是非法转义，会直接报 `Failed to load yaml config`）。
+
+`extension.yaml` / `observer.yaml`：都是"按类名反射创建（无参构造）"，类名写错 = 启动期失败并带 id 与类名。
+
+```yaml
+extensionFactory:
+  observer:
+    className: "com.example.MyExtensionObserver"
+  extensions:
+    - id: -1
+      className: "com.example.extension.AdminExtension"
+```
+
+```yaml
+serverObserver:
+  className: "com.example.MyServerObserver"
+```
+
+---
+
+## 4. 常见任务
+
+| 我要… | 怎么做 | 怎么确认生效 |
+|---|---|---|
+| 换端口 | 改 `transportEngines[].port`（或没配端点时的 `tcpServerPort`） | 启动日志 `listening on …:<端口>` |
+| 同时开多条传输 | 在 `transportEngines` 里加多项（各绑各的端口） | 启动日志每个端点一行；`READY` 行每个引擎一行 |
+| 回退到单个 TCP | 删掉 `transport.yaml` 里的 `transportEngines` 段 | 启动日志只剩一个 `TCPNettyEngine` |
+| 开 TLS | 在端点里加 `tls:` 块（`certFile` + `keyFile`） | 日志里该端点写 `(TLS)`；用明文客户端连会握手失败 |
+| 开 mTLS | `tls.clientAuth: require` + `trustCertFile` | 无客户端证书的握手失败 |
+| 开 UDP | 加 `UdpNettyEngine` 端点；客户端**必须**先认领（§5.3） | 日志 `<UdpInboundHandler> UDP 会话认领成功（…）` |
+| 开 KCP | 加 `KcpNettyEngine` 端点；客户端**必须**先认领 | 日志 `<KcpInboundHandler> … KCP 会话认领成功（sessionId=…）` |
+| 给 KCP 加密 | 加 `kcp.aead.key`（+ 可选 `keyId`） | 启动日志 `加密=AEAD/AES-256-GCM（keyId=…，全局 PSK）` |
+| 每会话密钥 | `kcp.aead.perSessionKeys: true`（客户端同步开） | 启动日志 `…（keyId=…，每会话密钥：PSK 只作 HKDF 的根…）` |
+| 心跳走 JSON | `handler.yaml` 里 `type: 3` → `requestMsgInputType: 1` | 客户端发 protobuf 心跳会解不开（反之亦然） |
+| 放大帧长上限 | `tcpInByteNumLimit`（UDP 还要同步 `maxDatagramBytes`） | 发一条接近上限的消息，看是否还能收到 |
+| 只覆盖端口不改原文件 | 工作区目录放一个只写端口的 `engine.yaml` / `transport.yaml` | 启动日志里的端口是新值 |
+
+---
+
+## 5. 客户端接入（线上契约）
+
+### 5.1 帧格式（三种传输共用）
+
+```
++----------------+----------+------------------+
+| 4 字节长度(大端) | 1 字节类型 |      消息体       |
++----------------+----------+------------------+
+长度 = 类型 + 消息体 的字节数（不含这 4 字节本身）
+```
+
+| 类型 | 含义 | 消息体 |
+|---|---|---|
+| `1` | ADMIN | 管理命令（admin 通道，需配凭据） |
+| `2` | CmdPb（无序号） | protobuf 字节，cmd 由映射 xml 决定 |
+| `3` | PING_PONG | 默认 protobuf；`requestMsgInputType != 0` 时是 JSON `{"clientTimestamp":<double>}` |
+| `4` | CmdPb（带序号） | 与 `enableXtPBResponseWithSeq` 配套 |
+
+心跳响应会**回显** `clientTimestamp`，并带上 `serverTimestamp`（毫秒）。
+
+### 5.2 三种传输的分帧差异（最容易踩的地方）
+
+| 传输 | 分帧 | 一条消息能不能跨包 | 会话身份 |
+|---|---|---|---|
+| TCP / WebSocket | 长度前缀 | **能**（内核按字节流拼） | 连接本身 |
+| 裸 UDP | 长度前缀，但**一条消息必须落在一个数据报内** | **不能**；出现半截帧 → **丢弃该数据报并计数**（不关会话） | **源地址**（host:port） |
+| KCP | 一次 `send` 正好一帧（KCP 负责可靠有序，不负责帮你分帧） | 不能（一条 KCP 消息 = 一条帧） | **（源地址, conv）** |
+
+KCP 的 `conv` 是 **32 位非零整数，由客户端自己选**：同一客户端进程内不重复即可
+（服务端按"源地址 + conv"区分会话）。
+
+### 5.3 UDP / KCP 的认领（必须做）
+
+```
+① 客户端在【可靠通道】(TCP/WS) 上完成业务登录
+② 服务端在登录响应里给出 16 字节凭证（由你的业务代码从 ServerContext 取）
+③ 客户端在【数据通道】上发的第一条消息 = 认领帧：
+   [4字节长度=18][101][版本=1][16字节凭证]        共 22 字节，独占一个数据报 / 一条 KCP 消息
+④ 服务端回：[4字节长度=2][102][结果码]            共 6 字节
+   0=OK  1=BAD_TOKEN  2=EXPIRED  3=ALREADY_USED  4=BAD_VERSION
+```
+
+- **未认领的会话只放行认领帧**，其他一律丢弃（连心跳都不通）。
+- `2=EXPIRED` 说明凭证过期（TTL = `udp/kcp.claimTimeoutMS`，默认 5s）→ **重新登录**，不要重放同一张票。
+- `3=ALREADY_USED` 在"重试"场景里通常等于成功（上一次的应答丢了）。
+- 可靠通道断开 → 它签发的凭证作废，对应的数据通道会话一起关闭。所以**登录用的 TCP 要一直连着**。
+
+### 5.4 开了每会话密钥（`perSessionKeys`）时客户端要做什么
+
+1. 从登录响应拿到 16 字节凭证；
+2. 用同一套算法派生会话密钥：
+   `PRK = HMAC-SHA256(PSK, 凭证)`，`OKM = HMAC-SHA256(PRK, "kcp-aead-v1" || 0x01)`，
+   keyId 也由同一规则派生（细节见 `platform/engine/docs/03-config-and-transport.md` 二十二·八）；
+3. **在发出第一个数据报之前**把 KCP 连接的密钥换掉
+   （换晚了 = 首个数据报用 PSK 加密，而服务端只认派生钥匙 → 认领永远超时）；
+4. 换钥匙前把"用旧钥匙加密的在途数据报"收干净，否则旧钥匙的 ACK 会被当成"解不开"。
+
+> 参考实现：`platform/windowbench/src/test/java/.../tools/RunOwnEngineBaseline.java`
+> 里的 `claimSession`（登录 → 派生 → `rekey` → 发认领帧）。
+
+---
+
+## 6. 压测怎么用（`RunOwnEngineBaseline`）
+
+### 6.1 三种模式，数字**不可混比**
+
+| 模式 | 负载 | 主要指标 | 别拿它和谁比 |
+|---|---|---|---|
+| `pingpong` | 一请求一响应（心跳载荷） | 往返/秒 + RTT | 不要和 `lane` 比（`lane` 每条都过一次泳道） |
+| `lane` | 一请求一响应，**过 `SessionRequestLane`** | 往返/秒 + RTT | 同上；它量的是"泳道值多少钱" |
+| `broadcast` | 服务端按 `--frame-rate` 推帧，客户端只收 | 帧/秒 + 丢帧率 + 单向帧延迟 | **不要**和往返/秒比（完全不同口径） |
+
+`broadcast` 还有两种语义（`--semantics`）：
+`state` = 状态同步（最新优先、不补帧，丢了就丢了）；
+`frame` = 帧同步（可靠有序、缺帧发 NACK 补发）。
+
+### 6.2 常用命令
+
+```bash
+# 进程内，TCP，4 连接，3 次重复（做基线建议 repeat>=3）
+... --mode=pingpong --transport=tcp --conns=4 --duration=5 --warmup=2 --repeat=3
+
+# 逐档位扫描
+... --mode=pingpong --transport=tcp --sweep=8,32,128 --duration=10
+
+# 进程外（引擎已在别处跑着）
+... --engine=external --host=127.0.0.1 --port=58052 --claim-port=58053 --transport=udp ...
+
+# 注入丢包（只对 udp / kcp 有意义；--loss=0 是"代理开销"对照组）
+... --mode=pingpong --transport=udp --loss=5 --conns=4 --duration=10
+
+# 广播 + 帧同步语义 + 10% 丢包
+... --mode=broadcast --transport=kcp --semantics=frame --frame-rate=20 --loss=10 --conns=4
+
+# KCP 加密（不给 key 就是明文）
+... --transport=kcp --kcp-aead-key=<64个hex> --kcp-aead-key-id=7
+# 每会话密钥（必须与 key 一起用）
+... --transport=kcp --kcp-aead-key=<64个hex> --kcp-aead-per-session=true
+```
+
+### 6.3 选项表
+
+| 选项 | 默认 | 说明 |
+|---|---|---|
+| `--mode=pingpong\|lane\|broadcast` | `pingpong` | 负载模式 |
+| `--transport=tcp\|udp\|kcp` | `tcp` | 链路 |
+| `--engine=in-process\|external` | `in-process` | 被测端位置 |
+| `--host` / `--port` | `127.0.0.1` / 进程内自选 | `external` 时 `--port` **必填** |
+| `--claim-port` | 进程内自选 | UDP/KCP 的**可靠通道**端口；`external` 时必填 |
+| `--claim-timeout-ms` | 不给 = 引擎默认 5000 | 写进引擎配置的 `claimTimeoutMS`（仅 udp/kcp）。弱网建议 10000 |
+| `--kcp-mtu` / `--kcp-interval` / `--kcp-fast-resend` / `--kcp-nodelay` | 不给 = 引擎默认 | 仅 `--transport=kcp`。工具**解析一次、两处共用**（客户端与引擎配置同源）；给了非 kcp 链路会直接失败 |
+| `--in-flight` | `1` | 每条连接**同时**保持几条请求在途（仅 tcp/kcp）。>1 时吞吐不再被 `1/RTT` 钉住，p99 含排队时间；`windows.tsv` 的 note 列会写 `in-flight=N` |
+| `--kcp-endpoints` | `1` | 写 N 个 KCP 端点并按 `connIndex % N` 分散（仅 kcp）。每个端点 = 一个独立 EventLoop 线程，是"单端点上限 ≈ 一个线程"的配置级解法；暂不支持与 `--loss` 同用 |
+| `--conns` / `--sweep` | `32` | 单档连接数 / 多档扫描 |
+| `--duration` / `--warmup` / `--repeat` | `10` / `2` / `1` | 每档测量秒数 / 预热秒数 / 重复次数 |
+| `--payload` | `64` | 载荷字节数 |
+| `--inByteNumLimit` | `65536` | 引擎上行帧长上限（UDP 接收缓冲 = 4 + 它） |
+| `--timeout` | `3000` | 单次往返超时（毫秒） |
+| `--loss` | 不给 = 不起代理 | 双向丢包率（%）；出现即起代理，`0` 是代理开销对照组 |
+| `--semantics=state\|frame` | `state` | 仅 `broadcast` |
+| `--frame-rate` | `20` | 仅 `broadcast`，服务端推帧 Hz |
+| `--kcp-aead-key` / `--kcp-aead-key-id` | 不给 = 明文 | 仅 `--transport=kcp` |
+| `--kcp-aead-per-session` | `false` | 仅 kcp + 有 key；客户端侧开关 |
+
+### 6.4 结果文件怎么读
+
+一次运行 = 一个目录 `results/<时间戳>-<模式>-<链路>/`：
+
+| 文件 | 内容 |
+|---|---|
+| `meta.txt` | 时间、**完整命令行**（密钥已脱敏为 `****`）、机器、JVM、被测端位置 |
+| `report.txt` / `report.html` | 完整控制台输出 / 自包含 HTML（列注解取自 `MetricGlossary`，**推荐看它**） |
+| `windows.tsv` | 每个连接档位每次重复一行（pingpong / lane） |
+| `broadcast.tsv` | 每个窗口一行（broadcast，**与 windows.tsv 分开**） |
+| `steps.tsv` / `results.tsv` | 分步与汇总（机器可读） |
+| `conclusion.txt` | 结论 + **适用前提** |
+| `engine-config/` | 这一轮真实用过的引擎配置 + proto 夹具 |
+
+跨运行汇总：`results/windows-history.tsv` / `broadcast-history.tsv`（`transport` 列区分
+`tcp` / `udp` / `kcp` / `kcp+aead` / `kcp+aead-session`）。
+
+**三个最容易读错的地方**：
+
+1. **先看离散度，再看差异**：同一档位 `--repeat` 之间的极差，就是这台机器能分辨的最小差异；
+   两个配置的差异小于它，就不能说"改参数有效"。
+2. **`errors>0` 的档位不能当承载量**（失败被算成"没完成"，吞吐被低估）；
+   UDP 上 `errors` 是**丢包计数**（链路特性，不代表服务端故障），KCP 上才是"重传也救不回来"。
+3. **`engineSessions=-1`** 表示读不到引擎内部计数（`--engine=external` 的正常现象），不是 0。
+
+**吞吐的分母是"配置的测量时长"，不含建连/认领**（2026-10-20 起）：每条连接在"自己准备好之后"
+才跑满 `--duration`，所以准备动作（UDP/KCP 的认领、丢包时的重试）不计入分母。
+`report.txt` 里会打一行 `认领：成功 N / 失败 M；EXPIRED E 次；平均 R 轮 / F 帧；窗口外耗时 Xms`——
+**`平均轮次` 与 `EXPIRED` 是调 `claimTimeoutMS` 的因变量**（"成功/失败"看不出差别，重试总能救回来）。
+
+**`--in-flight=1` 的吞吐是"模型下限"，不是引擎上限**（2026-10-20 实测）：串行"发一条等一条"
+把每条连接的吞吐钉在 `1/RTT`。同一台机器、4 连接、64B 载荷：
+
+| 在途 | TCP | KCP |
+|---|---|---|
+| 1 | 71 241 往返/秒 | 24 082 |
+| 16 | **245 998**（×3.5，p50 55→319us） | 24 752（**几乎不涨**，p50 162→2 559us） |
+
+两条推论：① 要回答"引擎能扛多少"必须给 `--in-flight>1`；② **KCP 上加在途只买到延迟、
+买不到吞吐**（换 `interval=20` 也一样），所以别指望用它压高并发请求-响应。
+另外**流水线能藏住重传**：串行 KCP + 5% 丢包只有 1.1k，在途 16 + 5% 丢包是 27.5k
+（比串行无丢包还高，代价是 p99 36.9ms）—— **丢包的代价取决于并发度**。
+
+**为什么 KCP 加在途无效（已坐实，容量规划必读）**：KCP 端点**只绑一个 `DatagramChannel`**，
+而 KCP 状态只能在它的 EventLoop 上访问 —— 入站、重传推进、响应写出全在**一个 worker 线程**上。
+实测：`--conns=1 --in-flight=16` 就是 24 700 往返/秒，`--conns=32` 仍是 22 279（延迟 607us → 21 503us）；
+32 条连接的认领日志**全部来自 `[Nio--WorkerEventLoop--0]`**；JFR 8 秒只采到约 134 个 CPU 样本
+（不是算力不足，是单线程串行）。**要更高吞吐只有两条路**：① 配**多个 KCP 端点**（各自独立
+EventLoop，配置级）；② 会话处理 offload 到线程池（引擎侧改造，未做）。
+→ **KCP 适合帧同步，不适合高并发请求-响应**（后者走 TCP 或裸 UDP）。
+
+---
+
+## 7. 排障（症状 → 原因 → 动作）
+
+| 症状 | 最可能的原因 | 动作 |
+|---|---|---|
+| 启动失败，且**上方一行日志都没有** | 没有 SLF4J 绑定 | 把 log4j2 三件套（或 `slf4j-simple`）放进 classpath |
+| `FileNotFoundException: .\config\port.txt` | 没配 `workspaceConfigPath`，默认工作区目录 `./config` 不存在 | 加 `-Dcom.zyd.game.engine.workspaceConfigPath=<dir>/workspace.yaml` |
+| 启动报缺 proto 描述符/映射 | 两个 proto 系统属性没配 | 配 `protoDescSetPath` / `protoMappingPath` |
+| 改了配置但没生效 | 改的不是引擎在读的那份 | 看启动日志里的 `configPath`；注意"工作区目录同名文件"会覆盖 |
+| `tcpServerPort` 改了没用 | 配了 `transportEngines`，端口由端点决定 | 改端点的 `port`（日志里会有告警指名这一点） |
+| 启动报端口重复 / 端口非法 | 两个端点同端口，或端点没写 `port` | 按报错里的"第几项"改 |
+| 配了 TLS，日志却写 `(明文)` | `tls` 块没落在该端点下（缩进/层级错） | 对照 3.3 的缩进；配错键会启动期失败，不会静默 |
+| 浏览器连不上 | 裸 UDP / KCP 浏览器不支持 | H5 用 WebSocket（`wss://`） |
+| UDP/KCP 上所有请求都超时 | 没认领 / 认领失败 | 查认领应答码（5.3）；确认"登录用的 TCP 还连着" |
+| 认领返回 `2`（EXPIRED） | 凭证过期（默认 5s），而客户端一轮重试预算超过了它 | 按 `claimTimeoutMS ≥ 重试次数 × 单次等待上限` 调大（默认形状 → 10s），或重新登录 |
+| 认领返回 `1`（BAD_TOKEN） | 凭证不是这条可靠通道签发的 / 用错了通道 | 认领必须发生在**将要承载流量的那条数据通道**上 |
+| UDP 大消息收不到、小消息正常 | 超过 `maxDatagramBytes`（内核截断，静默） | 调大 `maxDatagramBytes`（或让客户端别发那么大） |
+| KCP 加密后认领永远超时 | 两端 `aead` 配置不一致（key / keyId / perSessionKeys） | 两端逐项对齐；看启动日志里的 `加密=…` 那半句 |
+| 每会话密钥下认领超时 | 客户端没换钥匙 / 换晚了 / 服务端没开 `perSessionKeys` | 见 5.4 的四步 |
+| 压测吞吐忽高忽低 | 没做重复（`--repeat=1`）或机器有负载 | `--repeat=3` 看极差；关掉同机其它负载 |
+| `errors>0` 且 note 里有超时 | 端口/地址不对，或引擎没起 | 先看 `windows.tsv` 的 `note` 列首例原因 |
+
+---
+
+## 8. 已知边界（别指望它们）
+
+- **Windows（开发）与 Linux（生产）的数字不可比**：传输实现由 Netty 可用性决定 ——
+  Linux 用 epoll（原生），Windows 用 NIO。启动日志的 `<TransportEventLoopGroups> …（epoll=true/false …）`
+  那一行就是判据，`false` 时会带原因（**Linux 上这一条是 WARN**，上线后 grep `WARN.*epoll` 应零命中）。
+  压测留底的 `meta.txt` 里也写了 `传输实现=…`。
+  跨环境只能比"形状"（随连接数/在途/端点数的趋势），不能比绝对值。
+- **Linux 上线的第一步不是起引擎，是自检**（不需要 Linux 开发机，也不需要先起引擎）：
+  ```bash
+  java -cp "<engine + engine-demo + 依赖>" com.zyd.game.engine.demo.CheckPlatform
+  ```
+  它会说清"跑 epoll 还是 NIO、为什么、classpath 里的原生库是哪个架构、要不要改 classifier"，
+  **Linux 上跑不上 epoll 时退出码是 1** —— 部署脚本可以直接据此拦下来。
+- **只有 Linux 才有的三样能力**：`SO_REUSEPORT`（同端口多 Channel）、UDP GSO/GRO、`recvmmsg` ——
+  **2026-10-27 已实现**（`udp.reusePort` / `kcp.reusePort` / `udp.gro`），并在 WSL 上实测：
+  两个 UDP 端点绑同一端口成功、`UdpTransportRoundTripTest` 16 条在 epoll 上全绿。
+  **配置了却跑不上 epoll 会启动失败**（不会静默忽略）。细节见
+  `engine/docs/03-config-and-transport.md` §二十三·二。
+  仍然成立的一句：**"Windows 上调出来的单线程上限"不是 Linux 的上限**（epoll + 批处理会更高）。
+- **单机回环测不出广域网的代价**。回环不丢包、不排队、RTT≈0；KCP 的补帧代价 ≈ 一个 RTT，
+  所以在回环上 KCP 与裸 UDP 的差别只有"确认/窗口/定时器"的固定开销（实测慢约 30%）。
+  要弱网结论：用 `--loss` 注入丢包（本仓库已做），或在内核层做延迟（Windows 上要第三方工具）。
+- **KCP 端点的吞吐上限是"一个线程"**（2026-10-20 实测）：单端口 KCP 在本机约 **22~25k 往返/秒**，
+  且**与连接数、在途条数无关**（`--conns=1 --in-flight=16` 就是 24 700，`--conns=32` 仍 22 279）。
+  机制：KCP 端点只绑一个 `DatagramChannel`，而 KCP 状态只能在它的 EventLoop 上访问 ——
+  入站、重传、响应写出全在一个 worker 线程（32 条连接的认领日志全部来自 `Nio--WorkerEventLoop--0`）。
+  **要更高吞吐需配多个 KCP 端点**（各自独立 EventLoop）；会话处理 offload 未做。
+  选型含义：**KCP 适合帧同步，不适合高并发请求-响应**（后者用 TCP 或裸 UDP）。
+  **多端点实测有效**（2026-10-20）：请求-响应 1→2→4 端点 = 21.9k → 40.2k → 63.4k 往返/秒
+  （同机共享 CPU，倍数是 1.83×/2.90×，应读作"至少"）；**推送 单端点 ~61k 帧/秒**，
+  2 端点就撑住 100 连接 × 800Hz（p50 639us）。
+  **容量换算：20Hz 帧同步下单端点约 3 000 客户端、4 端点约 12 000**；
+  但**别用饱和吞吐当运营值**（单端点 800Hz 时 p50 已 69ms、p99 3.3s）。
+  压测端用 `--kcp-endpoints=N` 量扩容比（暂不支持与 `--loss` 同用）。
+- **分进程 ≠ 分机器**。`--engine=external` + `RunEngine` 解决了"两边抢同一批 CPU"，
+  但没有跨机器的网络路径。没有第二台机器时，这是能做到的最好近似。
+- **裸 UDP 没有加密**。KCP 有 AEAD；裸 UDP 只有认领凭证（防伪造源地址），内容仍是明文。
+- **KCP 的 AEAD 不做重放窗口**（靠 KCP 自己的 sn 去重）；一次性边界由认领凭证负责。
+- **每会话密钥只在 TLS 可靠通道下才真正加固**：明文 TCP 上凭证可能被旁观，
+  但旁观者仍需 PSK 才能派生。
+- **`claimTimeoutMS` 默认 5s 在 ≥20% 丢包下偏紧**（实测 20% 丢包会出现 `EXPIRED`、多一轮重新登录）；
+  但**判据不是"网络延迟"，而是"客户端一轮认领的重试预算"**：
+  `claimTimeoutMS ≥ 认领重试次数 × 单次等待上限`（默认 3 × 3s = 9s → 配 **10s**）。
+  实测 10s 与 30s 效果逐项相同 —— **别默认配 30s**，配大了会让"伪造源地址的人"
+  能占更久的未认领会话（它同时是安全参数）。
+- **fleet 模式只压真实 上游工程 业务服**，对着自有引擎跑不通（没有那些业务处理器）。
+- **`fastResend` 只在"一条消息跨多个分段"时才有可测效果**：64B 载荷（单分段）下 0/2/5 完全相同，
+  因为快速重传靠"后到的 ACK 跳过某个分段"触发，而串行请求-响应同一时刻只有一个分段在途。
+  把载荷放大到跨分段（`--payload=4000 --kcp-mtu=1400` = 3 段/条）后差异立刻出现：
+  5% 丢包下 `fastResend=2` 比 `0` **+15% 吞吐、p99 低 19%**；10% 丢包下 **+22% / −24%**；
+  而 `5` 反而更差（重传放大，−21%）。**默认 2 就是最优，别关也别往大调。**
+- **本仓库不是 git 仓库**：改动只在工作区，没有回滚点 —— 改配置/代码前自己备份。
+
+---
+
+## 附：相关文档在哪
+
+| 想了解 | 看 |
+|---|---|
+| 引擎内部结构、生命周期、并发约定 | `platform/engine/docs/02-architecture.md` |
+| 传输与配置的**设计取舍**（为什么这样配） | `platform/engine/docs/03-config-and-transport.md` |
+| 协议层、日志链路字段 | `platform/engine/docs/04-protocol-and-logging.md` |
+| 踩过的坑（改代码前必读） | `platform/engine/docs/05-pitfalls.md` |
+| 压测工具的测量口径与陷阱 | `platform/windowbench/docs/03-results-and-config.md` |
+| 自有引擎基准的全部细节 | `platform/windowbench/docs/04-own-engine-baseline.md` |
+| 舰队（fleet）模式 | `platform/windowbench/docs/02-fleet-load.md` |
+| 第三方许可（KCP 是 MIT 移植） | `../THIRD-PARTY-LICENSES.md`（在 `platform/` 下；仓库根其它目录不适用本许可） |

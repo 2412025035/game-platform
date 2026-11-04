@@ -1,0 +1,153 @@
+# platform —— 自有引擎与压测工具
+
+本目录是**作者自有、长期维护**的模块（`server/` 下的 `上游*` 不属于本工程，最终会被移除）。
+
+| 模块 | 是什么 | 什么时候看它 |
+|---|---|---|
+| `base-util` | 最底层的通用工具（`com.zyd.game:base-util`，包 `com.zyd.game.base.util`）：字符串判空、MD5、前置校验、**结构化日志的形状**（`Logs` / `LogSink` / `LogLevel`，只定义事件名与字段，不输出）。**零第三方依赖**，只用 JDK | 要判空/摘要/参数校验；想知道「日志为什么是 event + 字段，而不是拼字符串」 |
+| `protobuf-support` | 协议层（`com.zyd.game:protobuf-support`，包 `com.zyd.game.protobuf.support`）：描述符池、cmd 映射池、动态 protobuf 消息、JSON 载荷 | 要理解"cmd 怎么变成一条消息"；为什么不再依赖 `protobuf3-wrapper` |
+| `misc` | **领域公共库**（`com.zyd.game:misc`，包 `com.zyd.game.misc`，**零第三方依赖**）：区服目录、战区规则与预览、不可变已发布快照、发布/查询契约、周期发布、刷新与就绪判定（`warzone.sync`）。**不启引擎、不连库、不读时钟** | 要知道"活动分组怎么算""节点怎么知道有新版本""为什么某个活动被 NOT_READY 拦住" |
+| `rpc-core` | 跨进程调用的**传输底座**（`com.zyd.game:rpc-core`，包 `com.zyd.game.rpc.core`）：`.ds` → 描述符、方法构造、起服务（含拦截器）、连通道与 deadline。**零业务消息** | 要加一个新的服务器间协议面；排查 gRPC 握手/超时 |
+| `server-rpc` | **服务器间互调协议面**（`com.zyd.game:server-rpc`，包 `com.zyd.game.rpc.warzone`）：战区的查询与发布（`warzone.proto` 唯一权威，Java 侧不生成 message 类）；另有 `com.zyd.game.rpc.warzone.store` 的战区 **JDBC 存储实现**（`JdbcWarZoneStore`，实现 `WarZoneRepository` + `WarZoneQuery`），以及 `com.zyd.game.rpc.warzone.publish` 的**发布角色组合根** `WarZonePublishRole`（存储 + 调度 + 协议面 + 日志出口的装配，是唯一同时认识这几层的类）。**只对内**，明文默认；**不声明 JDBC 驱动**（GPL，由部署方提供） | 要跨进程查/发战区；要起发布角色；改协议前先读它自己的 `README.md`（`.ds` 必须一起重生成） |
+| `jdbc-support` | **自有的 JDBC 薄封装**（`com.zyd.game:jdbc-support`，包 `com.zyd.game.jdbc`）：取连接、参数绑定、结果映射、事务回调、异常翻译。**零第三方依赖**（只用 `java.sql`），不做连接池/ORM/动态 SQL | 要写存储适配器；想知道「事务为什么必须用回调拿 `Tx`」 |
+| `actor-virtual` | 底层 Actor 运行时（`com.zyd.game:actor-virtual`，包 `com.zyd.game.actor`）—— **虚拟线程版**。谁都可以依赖它，它不依赖谁 | 要理解"请求怎么被串行化" |
+| `actor-pool` | 同一套 Actor 运行时的**线程池版**（`com.zyd.game:actor-pool`，包 `com.zyd.game.actor.pool`）：只有 mailbox 的执行载体不同（固定平台线程池，窗口被池大小封顶） | 需要固定平台线程数、不想让 actor 占虚拟线程时 |
+| `engine-api` | 契约层：消息模型与抽象、会话/传输/处理器抽象、扩展点、日志出口 | 要写扩展、处理器、客户端 |
+| `engine` | 引擎本体：传输（TCP / WebSocket / UDP / KCP）、会话、配置、请求链路 | 要部署、改配置、排障 |
+| `engine-demo` | 示例扩展 + **可单独起引擎的入口** `RunEngine` | 要在本机起一个引擎进程 |
+| `mainserver` | 游戏服**基础架构层**（`com.zyd.game:mainserver`，包 `com.zyd.game.gameserver`）：配置/常量/日志/调度/监控/DAO/Redis/ID/计数器/对象存储/热更/事件总线/在线用户/区服。**不含任何玩法业务**；入口 `ServerLauncher` 支持 `--engine=mixed`（缺省，借来的 `MixedServer`）与 `--engine=own`（`platform/engine`），**两种引擎都能跑通登录与管理通道**，缺省仍是借来的（切换需确认）。借来构件的清单与替换顺序见该模块自己的 `docs/borrowed-dependencies.md`；自有引擎怎么部署见 `mainserver/docs/own-engine-deployment.md` | 要建一个新的游戏服；想知道还差哪些替换才能独立交付；想试自有引擎部署 |
+| `windowbench` | 压测工具（承载量、Actor 窗口、自有引擎基准） | 要量"能扛多少" |
+
+---
+
+## 1. 我要做什么 → 看哪份文档
+
+| 我要… | 看 |
+|---|---|
+| **把引擎跑起来 / 接客户端 / 改配置 / 排障 / 压测** | **`docs/user-guide.md`（使用手册，先看这份）** |
+| 改引擎内部（结构、生命周期、并发约定） | `engine/copilot-instructions.md` → `engine/docs/01..06` |
+| 改压测工具 | `windowbench/copilot-instructions.md` → `windowbench/docs/01..05` |
+| 改 Actor 运行时（虚拟线程版） | `actor-virtual/copilot-instructions.md` |
+| 改 Actor 运行时（线程池版） | `actor-pool/copilot-instructions.md` |
+| 改游戏服基础架构 / 查借来依赖的替换顺序 | `mainserver/docs/borrowed-dependencies.md`（迁移边界 + 78 个借来包的优先级） |
+| 改战区规则 / 发布 / 节点刷新 | `misc/src/main/java/com/zyd/game/misc/warzone/sync/package-info.java`（拉取与就绪判定）+ `server-rpc/README.md`（协议面与 `.ds` 重生成） |
+| **建库 / 查表结构 / 初始化数据库** | 建表 SQL 在 **`db/`**（`00-` 建库 / `10-` platform 自己的表 / `90-` 借来工程本地镜像）；清单、库组、初始化与校验步骤在 **`docs/database-schema.md`** |
+| **把 mainserver 部署到自有引擎上（`--engine=own`）** | `mainserver/docs/own-engine-deployment.md`（五个 yaml + 七个 `-D` + 判据 + 回滚） |
+| 知道第三方代码从哪来、什么许可 | `THIRD-PARTY-LICENSES.md`（本目录下；KCP 是 MIT 移植） |
+| 要分发、要合规审查 | `LICENSE`（AGPL-3.0 全文）+ `NOTICE`（归属声明）+ `COMMERCIAL-LICENSE.md`（何时要付费）+ `CLA.md`（贡献者）+ `THIRD-PARTY-LICENSES.md`（都在本目录） |
+
+---
+
+## 0. 许可：AGPL-3.0 + 商业授权（双许可）
+
+> **范围：只有本目录（`platform/`）适用这套许可。** 仓库根下其它目录（`server/` 等）是为参考
+> 而放入的第三方代码，版权归各自作者，**不受本许可约束**。所以许可文件都放在本目录里，
+> 而不是仓库根。
+
+**目标：个人/小团队免费，企业付费。** Apache-2.0 做不到这件事——它一旦授权出去就收不回来。
+所以换成**双许可**：
+
+| | AGPL-3.0（默认，免费） | 商业授权（付费） |
+|---|---|---|
+| 能否闭源 | ❌ | ✅ |
+| 通过网络提供服务时 | ❌ 必须向用户提供对应源码（第 13 条） | ✅ 无义务 |
+| 谁适合 | 个人、研究、开源项目、能接受开源义务的团队 | 商业产品、需保密的私有改造 |
+
+**为什么是 AGPL 而不是 GPL**：本项目的形态是**服务端引擎**——企业把它部署在自己机器上、
+通过**网络**给玩家服务。GPL 的触发条件是"分发"，SaaS 不分发，等于白送；
+AGPL 第 13 条把"通过网络提供服务"也算进来，这才有客观的付费触发条件。
+
+**为什么仍然算开源**：AGPL-3.0 是 OSI 认证许可，可以正当称"开源"；PolyForm / BSL 那类
+只能叫 source-available，很多渠道与社区直接排斥。
+
+**代价（写下来，避免后来者以为没权衡）**：很多企业法务直接禁用 AGPL，这部分客户会**流失**
+而不是转化成付费客户；个人用户改了代码并对外提供服务同样要开源；社区贡献会变少。
+
+**四条硬约束**（改依赖 / 收贡献前必读）：
+
+| 约束 | 说明 / 典型陷阱 |
+|---|---|
+| 依赖必须与 **AGPL-3.0** 兼容 | Apache-2.0 / MIT / BSD-3-Clause 可以；**GPL-2.0-only 不行**（这正是当初必须删掉 GPL-2.0 的 MySQL 驱动的原因） |
+| 新增依赖前确认它有 `<licenses>` | **没有声明许可证 = 默认保留所有权利 = 不可再分发**。已删掉的 `上游通用库:*` 与 `com.上游.protocol:*` 就是这一类 |
+| **外部贡献必须签 `CLA.md`** | 双许可的前提是"版权人能把同一份代码按商业条款再授权"。一旦有人按 AGPL 贡献而没签 CLA，那段代码就**永远**不能用于商业授权（DCO 不够） |
+| JDBC 驱动仍然不打包 | MySQL Connector/J 是 GPL-2.0 + FOSS 例外；是否覆盖 AGPL 需逐版本确认 → 维持"部署方自备"（`windowbench` 的 `mysql-driver` profile、`docs/user-guide.md`） |
+
+`<licenses>` 只写在父 `pom.xml` 一处（Maven 继承给全部 13 个模块，改一处不会漂移），
+里面同时列了 AGPL-3.0 与"Commercial License (by request)"两条。
+
+> **分发时这几份要一起给**：`LICENSE` + `NOTICE` + `COMMERCIAL-LICENSE.md`
+> （+ `THIRD-PARTY-LICENSES.md`）。AGPL-3.0 第 4/5 条要求接收方拿到许可证副本；
+> MIT 要求保留 KCP 的版权与许可声明。
+
+> **部署成对外服务时**（这是 AGPL 与其它开源许可最大的差别）：AGPL-3.0 第 13 条要求
+> 你向**通过网络与它交互的用户**提供**对应源码**（含你的修改）。做不到，就需要商业授权。
+
+
+> **文档的分工**（别混）：`docs/user-guide.md` 是**使用**手册（怎么用、看到什么现象改什么）；
+> 各模块的 `copilot-instructions.md` + `docs/` 是**开发**文档（为什么这样实现、不变量、踩过的坑）；
+> 源码里的 javadoc 是**就近**说明（某个类/方法的边界）。三者不重复：同一件事只写一处。
+
+---
+
+## 2. 构建（一条命令）
+
+**前置**：JDK 25（父 pom 的 `maven.compiler.release` 是 25）。
+
+```bash
+cd platform
+mvn -B install
+```
+
+构建顺序由 `pom.xml` 的 `<modules>` 决定：
+`base-util → protobuf-support → actor-virtual → actor-pool → engine-api → engine → engine-demo → mainserver → windowbench`。
+
+> **`mainserver` 有一个前置**：它仍依赖若干**借来的构件**，这些构件由仓库根的 `server/`
+> 聚合工程构建。所以本地仓库里必须先有它们（先在 `server/` 下 `mvn install`）——
+> `mvn -o` 不会去下载，缺了会报「Could not resolve dependencies」而不是编译错误。
+> 具体清单与替换优先级见 `mainserver/docs/borrowed-dependencies.md`。
+
+> **改 `actor-virtual` / `actor-pool` 之后必须重装 `engine`**：`engine` 依赖的是本地仓库里的
+> `com.zyd.game:actor-virtual` jar，不是源码。只重建 `engine` 的话跑的是旧 jar ——
+> 现象是"改了没生效"，而构建输出全是 SUCCESS。
+> `cd platform && mvn -B install` 会按顺序处理，所以用聚合构建就不会踩到。
+> （`engine` 只依赖 `actor-virtual`；`actor-pool` 目前没有生产消费方。）
+
+---
+
+## 3. 最短的上手路径
+
+```bash
+# ① 先看到数字（零前置：压测工具自己写配置、自己起引擎）
+cd windowbench
+mvn -q test-compile
+mvn -q dependency:build-classpath -Dmdep.outputFile=cp.txt
+java -cp "target/test-classes;target/classes;$(Get-Content cp.txt -Raw)" `
+     com.zyd.game.windowbench.tools.RunOwnEngineBaseline `
+     --mode=pingpong --transport=tcp --conns=4 --duration=5 --warmup=2 --repeat=3
+
+# ② 起一个自己的引擎进程
+cd ../engine-demo
+mvn -q dependency:build-classpath -Dmdep.outputFile=cp.txt
+java -Dcom.zyd.game.engine.configPath=<配置目录> `
+     -Dcom.zyd.game.engine.workspaceConfigPath=<配置目录>/workspace.yaml `
+     -Dcom.zyd.game.engine.protoDescSetPath=<proto 目录> `
+     -Dcom.zyd.game.engine.protoMappingPath=<proto 目录> `
+     -cp "target/classes;$(Get-Content cp.txt -Raw)" `
+     com.zyd.game.engine.demo.RunEngine
+```
+
+细节（配置键表、认领协议、排障表、已知边界）全在 **`docs/user-guide.md`**。
+第 ① 步跑出来的 `results/<时间戳>-.../engine-config/` 是**实测能跑起来**的配置，
+可以直接拷走当模板。
+
+---
+
+## 4. 三条最容易踩的坑
+
+1. **日志绑定必须由运行方提供**（引擎只用 SLF4J 门面）。没有绑定时的现象是
+   "引擎启动失败，但上方一行日志都没有" —— 因为失败消息本身也被 NOP logger 吞掉了。
+   `engine-demo` 已自带 log4j2，并由 `LoggingBindingTest` 守着（含"依赖被降成 test 作用域"这种
+   "测试绿、运行时炸"的退化）。
+2. **配置路径只来自系统属性**，不从 classpath 猜。改了不生效时先看启动日志里打出来的 `configPath`。
+3. **UDP / KCP 是两条通道**：可靠通道（TCP/WS）登录拿凭证 → 数据通道认领。
+   不做认领，数据通道上连心跳都收不到（引擎整包丢弃）。

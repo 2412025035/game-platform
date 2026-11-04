@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.zyd.game</groupId>
+        <artifactId>platform</artifactId>
+        <version>1.0.0</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+
+    <artifactId>base-util</artifactId>
+    <packaging>jar</packaging>
+
+    <name>base-util</name>
+    <description>最底层的通用工具（字符串、摘要、前置校验）：零第三方依赖，只用 JDK。</description>
+
+    <!--
+      groupId / version / maven.compiler.release / 源码编码 / 插件版本 / 依赖版本
+      全部继承父 pom（platform）。本 pom 只保留"这个模块自己怎么构建"的部分。
+
+      ## 为什么要有这个模块（2026-10-26 建）
+
+      直接原因：engine 与 windowbench 原来分别依赖借来的
+      旧构件 utils 与 旧构件 dbconnector，
+      而这两个构件（连同它们传递进来的监控、JDBC 监控、MySQL 驱动）
+      都没有声明许可证。没有许可证等于默认保留所有权利，也就是不可再分发 ——
+      对「platform 商用开源」是硬阻断。实际用到的功能只有四个：
+      字符串判空、MD5、前置校验、DES 解口令。
+
+      为什么抽成独立模块而不是塞进 engine：它的定位与 actor 一致 ——
+      「谁都可以依赖它，它不依赖谁」。放进 engine 会让 windowbench（一个只压测 actor 的工具）
+      被迫依赖 engine 的整条栈（Netty 传输 / HTTP 编解码 / YAML 配置解析），
+      而 windowbench 的主代码刻意保持零 engine 依赖（见其 pom 里 engine 的 test 作用域说明）。
+
+      ## 为什么一个第三方依赖都不引（这是本模块唯一的硬约束）
+
+      1. 这是全仓最底层，任何传递依赖都会被所有上层模块继承 —— 加一个 jar
+         就是给所有消费方加一份被迫接受的依赖与一份许可证义务；
+      2. 本模块的存在理由就是减少许可证义务，引入第三方等于自我否定；
+      3. 现有实现全部可由 JDK 直接覆盖：java.security.MessageDigest（MD5）、
+         javax.crypto（DES）、CharSequence 判空。
+      判据：mvn -pl base-util dependency:tree 的输出里，除 junit（test）外不应有任何一行。
+    -->
+
+    <build>
+        <plugins>
+            <!-- 只声明、不写版本也不写配置：版本与配置（UTF-8 / release）来自父 pom 的
+                 pluginManagement。这里声明它的唯一意思是「本模块要发 sources 与 javadoc」。 -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-source-plugin</artifactId>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-javadoc-plugin</artifactId>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+            </plugin>
+        </plugins>
+    </build>
+
+    <dependencies>
+        <!--
+          唯一的依赖，且只在 test 作用域。主代码（src/main）不允许 import 任何非 JDK 类型 ——
+          上面那段注释里的硬约束就是靠这一条落地的：主代码能编译，说明它真的只用 JDK。
+        -->
+        <dependency>
+            <groupId>junit</groupId>
+            <artifactId>junit</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+</project>

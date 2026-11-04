@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.zyd.game</groupId>
+        <artifactId>platform</artifactId>
+        <version>1.0.0</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+
+    <artifactId>actor-virtual</artifactId>
+    <packaging>jar</packaging>
+
+    <name>actor-virtual</name>
+    <description>
+        Actor 运行时（底层架构包）—— 虚拟线程版。模块额度、按 key 串行、邮箱回收、生命周期策略与观测面。
+        定位是"谁都可以依赖它，它不依赖谁"：只依赖 slf4j 门面，不依赖任何上层引擎。
+        包名仍是 com.zyd.game.actor（artifact 改名只影响依赖坐标，不影响 import）；
+        线程池版是同级的 actor-pool（包 com.zyd.game.actor.pool）。
+    </description>
+
+    <!-- groupId / version / maven.compiler.release / 源码编码 / 插件版本 / 依赖版本
+         全部继承父 pom（platform）。本 pom 只保留"这个模块自己怎么构建"的部分：
+         依赖清单 + 插件启停。 -->
+
+    <build>
+        <plugins>
+            <!-- 只声明、不写版本也不写配置：版本与配置（UTF-8 / release）来自父 pom 的
+                 pluginManagement。这里声明它的唯一意思是"本模块要发 sources 与 javadoc"。 -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-source-plugin</artifactId>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-javadoc-plugin</artifactId>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <executions>
+                    <!-- 主执行：观测面保持生产默认（关）。
+                         ModulePermitGateTest 有一条用例专门守"关着的时候热路径上连原子写都不做"，
+                         它和下面那批需要观测开启的用例在同一个 JVM 里互相矛盾，所以必须分两个 JVM 跑。 -->
+                    <execution>
+                        <id>default-test</id>
+                        <configuration>
+                            <excludes>
+                                <exclude>**/ModulePermitReporterTest.java</exclude>
+                            </excludes>
+                        </configuration>
+                    </execution>
+                    <!-- 第二个 JVM：只跑额度上报那批用例，并显式打开观测面。
+                         它们的断言（denied / peak / inFlight）在观测关闭时恒为 0 —— 那种"绿"没有意义，
+                         所以这个开关不是"为了跑绿"，而是这些用例的前提条件。 -->
+                    <execution>
+                        <id>observation-enabled-test</id>
+                        <goals>
+                            <goal>test</goal>
+                        </goals>
+                        <configuration>
+                            <includes>
+                                <include>**/ModulePermitReporterTest.java</include>
+                            </includes>
+                            <systemPropertyVariables>
+                                <com.zyd.game.actor.observe>true</com.zyd.game.actor.observe>
+                            </systemPropertyVariables>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
+
+    <dependencies>
+        <!-- 唯一的编译期依赖。本模块刻意不引入任何其它东西：
+             它是底层架构包，多一个依赖就多一份"消费方被迫接受"的传递依赖。 -->
+        <dependency>
+            <groupId>org.slf4j</groupId>
+            <artifactId>slf4j-api</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>junit</groupId>
+            <artifactId>junit</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.slf4j</groupId>
+            <artifactId>slf4j-simple</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+</project>

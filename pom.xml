@@ -1,0 +1,648 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+
+    <modelVersion>4.0.0</modelVersion>
+
+    <groupId>com.zyd.game</groupId>
+    <artifactId>platform</artifactId>
+    <version>1.0.0</version>
+    <packaging>pom</packaging>
+
+    <name>platform</name>
+    <description>
+        自有平台模块的父工程（底层架构包 + 引擎 + 示例 + 压测工具）。
+    </description>
+
+    <!--
+      ================================================================================
+      许可证：AGPL-3.0 + 商业授权（双许可，2026-10-27 定；前一天曾是 Apache-2.0）
+      ================================================================================
+
+      目标：**个人/小团队免费，企业付费**。Apache-2.0 做不到这件事 —— 它一旦授权出去
+      就收不回来，任何企业都能永久免费商用。要"能收费"，只能靠 copyleft 制造付费动机，
+      或者用非 OSI 的自定义许可（PolyForm 一类）。这里选前者。
+
+      ## 为什么是 AGPL-3.0（而不是 GPL-3.0）
+
+      本项目的形态是**服务端引擎**：企业把它部署在自己机器上、通过**网络**给玩家提供服务。
+      GPL-3.0 的触发条件是"分发"，而 SaaS 不分发 —— 用 GPL 等于白送。
+      AGPL-3.0 第 13 条（Remote Network Interaction）把"通过网络提供服务"也算进来：
+      企业要么公开自己那份修改，要么买商业授权。这是唯一有**客观触发条件**的收费依据。
+
+      ## 为什么仍然算"开源"
+
+      AGPL-3.0 是 OSI 认证许可，可以正当地称"开源"。这与 PolyForm / BSL 那类
+      "source-available" 有本质区别：后者不能叫开源，很多渠道与社区直接排斥。
+
+      ## 代价（写在这里，避免后来者误以为没权衡过）
+
+      - 很多企业法务**直接禁用 AGPL**，连评估都不做 —— 这部分客户会流失，
+        而不是转化成付费客户；
+      - 个人用户也不是"随便用"：改了并通过网络提供服务，同样要公开修改；
+      - 社区贡献会变少（有专利/法务顾虑的人不来）。
+
+      ## 四条硬约束（改依赖 / 收贡献前必读）
+
+      1. **依赖必须与 AGPL-3.0 兼容**：Apache-2.0 / MIT / BSD-3-Clause 可以（单向兼容）；
+         **GPL-2.0-only 不行**（GPLv2 与 AGPLv3 不兼容）—— 这正是当初必须删掉
+         GPL-2.0 的 mysql 驱动的原因；
+      2. **新增依赖前确认它的 <licenses> 存在**：没有声明许可证 = 默认保留所有权利 =
+         不可再分发。上游通用库:* 与 com.example.protocol:* 就是因此删除的；
+      3. **必须持有全部版权才能卖商业授权**：外部贡献一律走 CLA（见 CLA.md）。
+         一旦有人按 AGPL 贡献而没签 CLA，这份代码就再也无法用于商业授权；
+      4. **JDBC 驱动仍然不打包**：MySQL Connector/J 是 GPL-2.0 + FOSS 例外，
+         是否覆盖 AGPL 需要逐个版本确认，所以维持"由部署方自备"（见 windowbench 的
+         mysql-driver profile 与 docs/user-guide.md）。
+
+      ## 文件分工
+
+      <licenses> 段写在父 pom 一处即可：Maven 继承给全部子模块（7 个模块的有效 pom
+      都带同一条声明，改一处、不会漂移）。
+      **许可范围只有 platform/ 这个目录**：LICENSE 是 AGPL-3.0 全文，NOTICE 是归属声明
+      （含 KCP 的 MIT 声明），COMMERCIAL-LICENSE.md 说明什么情况要付费，
+      CLA.md 是贡献者协议，THIRD-PARTY-LICENSES.md 登记以源码形式纳入的第三方代码。
+      仓库根下其它目录（server/ 等）是为参考而放入的第三方代码，版权归各自作者，
+      **不在本许可范围内** —— 所以这些文件都放在 platform/ 而不是仓库根。
+    -->
+    <licenses>
+        <license>
+            <name>GNU Affero General Public License v3.0</name>
+            <url>https://www.gnu.org/licenses/agpl-3.0.txt</url>
+            <distribution>repo</distribution>
+            <comments>Dual-licensed: AGPL-3.0 for everyone, or a commercial license for
+                organizations that cannot accept AGPL obligations (see COMMERCIAL-LICENSE.md).
+                AGPL-3.0 section 13 (Remote Network Interaction) is what makes the paid tier
+                meaningful for a server-side product. Full text: LICENSE in this directory.</comments>
+        </license>
+        <license>
+            <name>Commercial License (by request)</name>
+            <distribution>manual</distribution>
+            <comments>Alternative to AGPL-3.0 for commercial/production use without the
+                source-disclosure obligation. Requires a signed agreement with the copyright
+                holder; see COMMERCIAL-LICENSE.md in this directory.</comments>
+        </license>
+    </licenses>
+
+    <!--
+      本 pom 同时是**聚合**与**父 pom**（各子模块写 <parent> 指向它）。三件事：
+      1. IDEA 只导入一个入口。过去 actor / engine / engine-demo 各自不在任何聚合里，
+         每加一个模块都要手动在 IDEA 里 "Add as Maven Project" 一次 —— 漏了就表现为
+         "IDEA 识别不到这个模块"（2026-10-09 实际踩到：actor 抽出来后 IDEA 看不到它）。
+      2. 构建顺序由 Maven 推导，不再靠人记。engine 依赖的是**本地仓库里的** actor jar，
+         只重建 engine 会跑到旧 actor，而构建输出全是 SUCCESS。
+      3. 把"哪些模块是自有的"从文档里的一句话变成**机器可读的事实**。
+         将来删 server/ 时，判断依据是"不在本 pom 的 modules 里"，而不是靠记忆。
+
+      ## 什么放这里，什么留在子模块里（这条边界是有意划的）
+
+      放这里：**"跨模块必须一致"的东西**
+        - 编译目标与源码编码（不一致的表现是同一个仓库里字节码版本不同，且不报错）；
+        - 自有模块之间的版本引用（子模块用 project.version 引彼此，改版本只改一处）；
+        - 共有第三方依赖的**版本**（见 dependencyManagement）；
+        - 构建插件的**版本**（不钉版本的后果是"构建结果取决于本机仓库里恰好有哪个版本"）。
+
+      留在子模块里：**"读一个 pom 就能知道它怎么构建"的那部分**
+        - 依赖清单（谁依赖谁、为什么依赖，理由写在依赖旁边）；
+        - 插件的**启停**（例如 windowbench 不发 sources/javadoc，它就不声明那两个插件）。
+
+      也就是说：版本由父层统一，**选择由子层显式**。父 pom 里没有 dependencies 段，
+      避免"任何模块都被塞进一份它不需要的依赖"。
+
+      ## 已知的一处"不能写成字面量"的地方
+
+      1. Netty 的 epoll 原生库必须带 classifier，且 classifier 不能为空，
+         所以用 netty.epoll.classifier 属性在两处引用同一个值。
+
+      （原文还有一条"protobuf3-wrapper 统一钉 1.1.6"：那两个构件已在 2026-10-26 删除，
+      由自有模块 com.zyd.game:proto 顶替，理由见 dependencyManagement。）
+    -->
+
+    <modules>
+        <!-- 顺序即依赖顺序：base-util（最底，零第三方依赖）→ proto（协议层，只依赖 protobuf）
+             → actor-virtual（虚拟线程版，底层，不依赖任何自有模块）
+             → actor-pool（线程池版，同样不依赖任何自有模块）→ engine-api（契约）→ engine → engine-demo -->
+        <module>base-util</module>
+        <!-- misc：公共领域层（区服目录 / 战区规则 / 已发布快照 / 发布契约）。
+             与 base-util 同一层级：零第三方依赖、不依赖任何自有模块、谁都可以依赖它。
+             目前还没有模块依赖它（游戏服 / 跨服 / GM 的接入在 W01 之后），
+             但它必须先在聚合里，否则 `mvn install` 根本不会构建它。 -->
+        <module>misc</module>
+        <!-- jdbc-support：自有的 JDBC 薄封装（零第三方依赖，只用 java.sql）。
+             server-rpc 的 `com.zyd.game.rpc.warzone.store` 用它写 WarZoneRepository 的 MySQL 实现，
+             所以必须排在 server-rpc 之前。 -->
+        <module>jdbc-support</module>
+        <!-- rpc-core：跨进程调用的传输底座（gRPC + 描述符加载），**不含业务消息**。
+             server-rpc：服务器间互调协议面（战区的查询与发布），只对内。
+              server-rpc 依赖 rpc-core、misc 与 jdbc-support，排在它们之后（它同时装战区的协议面与 JDBC 存储实现）。 -->
+        <module>rpc-core</module>
+        <module>server-rpc</module>
+        <module>protobuf-support</module>
+        <module>actor-virtual</module>
+        <module>actor-pool</module>
+        <module>engine-api</module>
+        <module>engine</module>
+        <module>engine-demo</module>
+        <!-- mainserver：从 上游业务服工程 迁入的基础架构层（不含玩法业务）。
+             它依赖 engine，所以必须排在 engine 之后；它不依赖 windowbench，排在前面即可。 -->
+        <module>mainserver</module>
+        <!-- windowbench：自有压测工具，不依赖上游工程（见其 pom 注释） -->
+        <module>windowbench</module>
+    </modules>
+
+    <properties>
+        <!--
+          目标 JDK 25（LTS）。写在这里而不是各模块里：四个模块必须同一个字节码版本，
+          否则"某个模块用不了 9 以上的 API"这类问题只在查字节码时才发现，而且不报错。
+          用 release 而不是 source/target：release 会按目标版本的 API 做校验，
+          source/target 不会（可能编出目标版本里没有的方法）。
+          实测：本工程代码在 release 21 下即可编译通过，定 25 是为了给
+          "actor 作为共享底层包"留出最大的消费者面。
+        -->
+        <maven.compiler.release>25</maven.compiler.release>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+
+        <!--
+          Netty 版本集中一处。升级前必读下面 netty-transport-native-epoll 处的注释：
+          4.1.70 起 netty-all 是空壳，直接改 netty-all 的版本号会让 classpath 上一个 Netty 类都没有。
+        -->
+        <netty.version>4.1.139.Final</netty.version>
+        <!--
+          epoll 原生库的 classifier。**不能省**：原生库不在 classpath 时 Epoll.isAvailable()
+          只是静默返回 false，引擎悄悄退回 NIO —— 功能都对，生产吞吐与连接数变差，不报错。
+          用属性而不是字面量，是因为它要在 dependencyManagement 与模块依赖两处出现，
+          两处不一致时 Maven 的匹配（键里含 classifier）会失配，
+          症状是"依赖明明声明了却没生效"，而 Maven 只给一条 warning。
+        -->
+        <netty.epoll.classifier>linux-x86_64</netty.epoll.classifier>
+
+        <slf4j.version>1.7.36</slf4j.version>
+        <log4j2.version>2.17.2</log4j2.version>
+        <!--
+          gRPC 版本集中一处（RPC02 实验后的可行组合，见任务书 §10.6.1）：
+          **gRPC 1.62.2 + protobuf 3.21.12 + netty 4.1.139**。
+
+          为什么不是更低的版本：gRPC ≤ 1.34 的 `GrpcHttp2HeadersUtils`（继承 netty 的
+          `AbstractHttp2Headers`）没有实现 `iterator()`，而 netty 4.1.139 的
+          `DefaultHttp2ConnectionDecoder.onHeadersRead` 会遍历 headers —— 服务端抛
+          `UnsupportedOperationException`，客户端只看到 `UNKNOWN`（2026-11-02 五组 loopback 实测）。
+
+          为什么 netty 用本工程的 4.1.139 而不是 gRPC 自己声明的：gRPC 1.62.2 声明 4.1.100，
+          而本工程已被 Netty CVE 评估推到 4.1.139；组合实测通过（RPC02 案例 06）。
+          升级 gRPC 前先看它的最低 netty 要求，别把 netty 降回去。
+        -->
+        <grpc.version>1.62.2</grpc.version>
+        <!--
+          用例依赖显式钉版本，不要靠传递依赖决定 junit 版本。
+          实测踩到（2026-09-20）：某模块的用例用了 Assert.assertThrows（JUnit 4.13 才有），
+          IDE / 手工 classpath 上先命中 4.13.2 → 全绿；mvn package 走 4.12 →
+          测试编译失败（找不到符号: 静态 assertThrows），整个模块构建中断。
+          所以：**不要用 4.13+ 才有的 API**（assertThrows / ThrowingRunnable）。
+        -->
+        <junit.version>4.12</junit.version>
+    </properties>
+
+    <!--
+      只管理"版本"，不引入"依赖"：本段之外没有 dependencies 段。
+      子模块仍然要自己写 dependency（带理由注释），只是可以不写 version。
+      好处是"某模块到底依赖了什么"看它自己的 pom 就够，不必回头翻父 pom。
+    -->
+    <dependencyManagement>
+        <dependencies>
+            <!-- ================= 自有模块之间互引 ================= -->
+            <!--
+              用 project.version 而不是写死 1.0.0：改版本时只改本 pom 一处，
+              不会出现"engine 引 actor 1.0.0，而 actor 已经发到 1.0.1"这种错配
+              （那种错配的表现是运行时 NoSuchMethodError，而不是构建失败）。
+            -->
+            <dependency>
+                <groupId>com.zyd.game</groupId>
+                <artifactId>base-util</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.zyd.game</groupId>
+                <artifactId>misc</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.zyd.game</groupId>
+                <artifactId>rpc-core</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.zyd.game</groupId>
+                <artifactId>server-rpc</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.zyd.game</groupId>
+                <artifactId>jdbc-support</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.zyd.game</groupId>
+                <artifactId>protobuf-support</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.zyd.game</groupId>
+                <artifactId>actor-virtual</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.zyd.game</groupId>
+                <artifactId>actor-pool</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.zyd.game</groupId>
+                <artifactId>engine-api</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.zyd.game</groupId>
+                <artifactId>engine</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.zyd.game</groupId>
+                <artifactId>mainserver</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.zyd.game</groupId>
+                <artifactId>windowbench</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+
+            <!-- ================= 共有第三方 ================= -->
+
+            <!--
+              Netty：**不能再用 netty-all**。
+              事实（2026-10-06 实测 Maven Central 上各版本的 jar 大小）：
+                netty-all 4.1.39 / 4.1.52 / 4.1.60 / 4.1.65 / 4.1.68  -> 约 4.0-4.5 MB，真 uber jar
+                netty-all 4.1.70 起                                    -> 约 4.3 KB，只剩 9 个条目
+              也就是说"把 netty-all 的版本号从 4.1.39 改成 4.1.139"这个最自然的做法，
+              结果是 **classpath 上一个 Netty 类都没有**，报错会是满屏"找不到符号 io.netty.*"，
+              而 pom 里那行看起来完全正常。
+              所以显式声明真正用到的模块（清单由 engine + engine-demo 的 io.netty.* 导入反推得到：
+              buffer / channel+bootstrap / channel.epoll / channel.nio /
+              handler.codec.http / handler.ssl / handler.stream / util）。
+            -->
+            <dependency>
+                <groupId>io.netty</groupId>
+                <artifactId>netty-common</artifactId>
+                <version>${netty.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.netty</groupId>
+                <artifactId>netty-buffer</artifactId>
+                <version>${netty.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.netty</groupId>
+                <artifactId>netty-transport</artifactId>
+                <version>${netty.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.netty</groupId>
+                <artifactId>netty-codec</artifactId>
+                <version>${netty.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.netty</groupId>
+                <artifactId>netty-codec-http</artifactId>
+                <version>${netty.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.netty</groupId>
+                <artifactId>netty-handler</artifactId>
+                <version>${netty.version}</version>
+            </dependency>
+            <!--
+              原生库必须带 classifier（linux-x86_64，与升级前的 netty-all 4.1.39 行为一致：
+              那一版只带 x86_64 一份原生库，4.1.52 才加上 aarch_64）。
+              若将来要部署到 ARM，需再加一条带 linux-aarch_64 的同样依赖。
+              注意 classifier 也参与 dependencyManagement 的匹配键：
+              子模块声明时必须同样带这个 classifier（建议引 netty.epoll.classifier），
+              漏了就是"管理不生效、版本回落到未管理"，而 Maven 只给一条 warning。
+            -->
+            <dependency>
+                <groupId>io.netty</groupId>
+                <artifactId>netty-transport-native-epoll</artifactId>
+                <version>${netty.version}</version>
+                <classifier>${netty.epoll.classifier}</classifier>
+            </dependency>
+
+            <dependency>
+                <groupId>org.slf4j</groupId>
+                <artifactId>slf4j-api</artifactId>
+                <version>${slf4j.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.slf4j</groupId>
+                <artifactId>slf4j-simple</artifactId>
+                <version>${slf4j.version}</version>
+            </dependency>
+
+            <!--
+              诊断日志：windowbench 直接依赖 log4j2，不走 SLF4J 门面。
+              为什么：压测工具需要确定的日志行为，走门面等于"日志去哪由 classpath 装配顺序决定"。
+            -->
+            <dependency>
+                <groupId>org.apache.logging.log4j</groupId>
+                <artifactId>log4j-api</artifactId>
+                <version>${log4j2.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.logging.log4j</groupId>
+                <artifactId>log4j-core</artifactId>
+                <version>${log4j2.version}</version>
+            </dependency>
+            <!--
+              log4j2 的 SLF4J 绑定：engine 只用 SLF4J 门面（engine-api 里 slf4j-api），
+              绑定必须由【运行方】提供。engine-demo 是可单独起引擎的入口，它需要这一份 ——
+              没有绑定时 EngineLogger.ensureInit() 抛 "Init Engine Logger fail!"，
+              而这条消息本身也被 NOP logger 吞掉（现象：只打印"引擎启动失败"，没有任何原因）。
+            -->
+            <dependency>
+                <groupId>org.apache.logging.log4j</groupId>
+                <artifactId>log4j-slf4j-impl</artifactId>
+                <version>${log4j2.version}</version>
+            </dependency>
+
+            <dependency>
+                <groupId>junit</groupId>
+                <artifactId>junit</artifactId>
+                <version>${junit.version}</version>
+            </dependency>
+
+            <!--
+              dom4j 用 org.dom4j 这个 groupId（2.x）。**不要**回退到 dom4j:dom4j 1.6.x：
+              借来的 业务服工程 同时把 org.dom4j:dom4j:2.1.4 与 dom4j:dom4j:1.6.1
+              放进了 classpath（同一个 org.dom4j 包由两个 jar 提供），那是借来代码里的既有问题；
+              本工程只用 2.1.4 这一份，不要在自有模块里再引入 1.6.x 扩大这个问题。
+              注意：这里曾经必须靠本处的 dependencyManagement 压住
+              旧构件 utils 传递进来的 dom4j 1.6.1 —— 那个构件已在 2026-10-26 删除
+              （无许可证，不可再分发），压力源随之消失。但规则本身仍然有效：
+              自有模块只引 2.1.4 这一份。
+            -->
+            <dependency>
+                <groupId>org.dom4j</groupId>
+                <artifactId>dom4j</artifactId>
+                <version>2.1.4</version>
+            </dependency>
+
+            <!--
+              旧协议库 protobuf3-wrapper 与 message-api 已在此处**删除**（2026-10-26）。
+
+              为什么删：两个构件的 pom 里**没有 <licenses> 段**（没有许可证 = 默认保留所有权利 =
+              不可再分发），而且只发布在私有仓库 —— 外部开发者 clone 本仓库后根本无法构建。
+              对「platform 商用开源」这是最后一个硬依赖阻断。
+
+              替代物是自有模块 com.zyd.game:protobuf-support（见上方自有模块互引与
+              platform/protobuf-support/pom.xml；2026-10-27 由 `proto` 改名 ——
+              原名容易被读成"放 .proto 源文件的目录"，而本模块一个 .proto 都没有，
+              且与发行包里 `proto/` 资源目录同名）。
+              它按本工程实际用到的语义重写，**没有**复制旧实现里从未被调用的部分
+              （MagicProto3、HashProtobufMessage、ProtobufConstant 的三个系统属性开关、
+              SupportMagicMessageCreator / SPI 注册）。
+
+              线格式没有变：载荷仍是标准 protobuf 二进制或标准 protobuf JSON，
+              帧头仍在 engine-api 的 CmdWireMode / CmdPayloadFormat 里（本次未改动）。
+              判据：engine 的 CmdPbWireFormatTest（逐字节断言）与 windowbench 的
+              EngineWireCompatibilityTest / PbCodecTest（两套实现互解）重写后必须仍然全绿。
+
+              **不要**因为"某天要兼容老服务端"把这两个 jar 加回来：
+              真需要互操作时，正确做法是在 engine 侧保留一份能解析老字节的实现，
+              而不是把无许可证的构件重新放进依赖树。
+            -->
+            <!--
+              protobuf-java：协议层（com.zyd.game:proto）与 engine 的字节级线格式用例都要用
+              （DynamicMessage / DescriptorProtos / TextFormat）。
+              版本显式钉在这里，不靠传递依赖决定 —— "IDE 里能编译、mvn 编不过"就是这么来的。
+              3.21.12 与 protobuf-java-util 严格同版本：两者是同一套生成代码的两个 artifact，
+              版本错配会以 NoSuchMethodError 的形式在运行期出现。
+
+              ## 为什么是 3.21.12（DEP02 第一组，2026-11-02）
+
+              原来钉的是 3.10.0。改到 3.21.12 是因为它挡着 gRPC（RPC02）：gRPC 1.62.2 需要
+              protobuf ≥ 3.21。但**不能取 3.x 的最后一个版本 3.25.x**，实测原因：
+
+              - **3.22–3.25 删掉了 MANIFEST 里的 `Automatic-Module-Name: com.google.protobuf`**
+                （只剩 `Bundle-SymbolicName`）。没有它，JPMS 用**文件名**推导模块名
+                （`protobuf-java-3.25.3.jar` → `protobuf.java`），于是 `protobuf-support` 的
+                `module-info.java` 里 `requires com.google.protobuf;` 直接报
+                **「找不到模块: com.google.protobuf」** —— 报错点在 module-info，与「依赖没下下来」极像。
+                3.10.0 / 3.21.12 / 4.28.3 都有这个名字，3.22.5 / 3.23.4 / 3.24.4 / 3.25.x 都没有。
+              - **3.21.12 已实测**：`protobuf-support` 编译通过 + 32 个用例全绿；
+                与 gRPC 1.62.2 + netty 4.1.139 的组合通过（RPC02 案例 06）。
+              证据：`platform/results/2026-11-02_DEP02/`（隔离工程逐版本编译）、
+              `platform/results/2026-11-02_RPC02/`（五组 loopback 矩阵）。
+
+              ## 生成代码不需要同步换 protoc
+
+              protobuf 的跨版本保证是「运行库 ≥ 生成代码的版本」，同主版本内成立。
+              现有生成物由 protoc 3.10.0 产出，跑在 3.21.12 运行库上是被支持的方向；
+              真要重新生成时用 protoc 3.21.12（见 `mainserver/docs/proto-codegen.md`）。
+            -->
+            <dependency>
+                <groupId>com.google.protobuf</groupId>
+                <artifactId>protobuf-java</artifactId>
+                <version>3.21.12</version>
+            </dependency>
+            <!--
+              protobuf-java-util：JsonFormat（JSON 载荷格式的解析与打印）。
+              只在 com.zyd.game:proto 内部使用，但版本同样在这里统一 —— 它必须与 protobuf-java
+              同版本，两处各自写版本号迟早会漂移。
+              注意它会传递引入 guava / gson（Apache-2.0），这是 JSON 打印的固有依赖。
+            -->
+            <dependency>
+                <groupId>com.google.protobuf</groupId>
+                <artifactId>protobuf-java-util</artifactId>
+                <version>3.21.12</version>
+            </dependency>
+            <!--
+              gson：engine 与 engine-demo 的主代码直接用（JsonObject / JsonParser），
+              同时它是 protobuf-java-util 的传递依赖。两件事叠加起来必须在这里统一钉版本：
+
+              **gson 2.8.6 起自带 module-info.class**，JPMS 模块名从「按文件名推导的 `gson`」
+              变成「显式声明的 `com.google.gson`」。所以「谁把 gson 带上来的、带的是哪一版」
+              会直接决定 `module-info.java` 里该写哪个名字 —— 这不是可以留给传递依赖决定的事。
+              实测（2026-11-02，protobuf 3.10.0 → 3.21.12）：传递的 gson 从 2.8.5 变成 2.8.9，
+              于是 engine 的 `requires gson;` 报「找不到模块: gson」。判据是用 JDK 的 jar 工具
+              看模块描述符（describe module）：2.8.5 → 无 module-info（自动模块 `gson`）；
+              2.8.6 / 2.8.9 / 2.10.1 → `com.google.gson`。
+
+              钉 2.8.9 而不是最新：它就是 protobuf-java-util 3.21.12 自己声明的那一版，
+              升级 gson 是另一件事（要单独验证 JsonParser 的 API 变化），不混在这一批里。
+            -->
+            <dependency>
+                <groupId>com.google.code.gson</groupId>
+                <artifactId>gson</artifactId>
+                <version>2.8.9</version>
+            </dependency>
+
+            <!--
+              gRPC：只有 rpc-core / server-rpc 用（服务器间互调）。版本理由见 <properties> 里的 grpc.version。
+              这里只钉**直接依赖**这四个；grpc-core / grpc-util / grpc-context / perfmark 等
+              由它们传递进来 —— 把传递依赖也钉死会让「gRPC 自己换了内部结构」变成我们的构建失败，
+              而那种失败与我们的代码无关。
+            -->
+            <dependency>
+                <groupId>io.grpc</groupId>
+                <artifactId>grpc-api</artifactId>
+                <version>${grpc.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.grpc</groupId>
+                <artifactId>grpc-stub</artifactId>
+                <version>${grpc.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.grpc</groupId>
+                <artifactId>grpc-protobuf</artifactId>
+                <version>${grpc.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.grpc</groupId>
+                <artifactId>grpc-netty</artifactId>
+                <version>${grpc.version}</version>
+            </dependency>
+
+            <!--
+              旧构件 utils 与 dbconnector 已在此处**删除**（2026-10-26）。
+
+              为什么删：这两个构件（连同它们传递进来的监控、容器运行时、JDBC 监控、
+              MySQL 驱动与连接池）在 pom 里**没有 <licenses> 段**。
+              没有许可证 = 默认保留所有权利 = 不可再分发，对「platform 开源 + 商业授权」是硬阻断；
+              其中 mysql-connector-java:5.1.34 还是 GPL-2.0（带 FOSS 例外），
+              而 GPLv2-only 与本工程的 AGPL-3.0 不兼容。
+
+              实际用到的功能只有四个方法，已由自有模块 base-util 覆盖：
+                - 字符串判空（旧实现的 isEmpty 语义）→ com.zyd.game.base.util.Strings.isEmpty
+                - MD5（旧实现的不补零写法）        → com.zyd.game.base.util.Digests.md5UnpaddedHex
+                - 前置校验（旧实现的条件/空值校验）→ com.zyd.game.base.util.Preconditions.*
+                - 口令解密（windowbench 用）       → windowbench 内的 WorkspacePasswordCipher
+                  （DES 解密，JDK javax.crypto 实现）
+
+              顺手去掉的传递栈（engine 的 classpath 上原本都在）：
+              监控上报（prometheus simpleclient）、容器运行时、JSON 库、指标库、
+              打包库、commons-*、snakeyaml。
+              判据：mvn -pl engine dependency:tree 里不再出现 上游通用库。
+
+              **不要**因为「某天要用 zip / JSON / 监控上报」把它们加回来：
+              那些能力要么用 JDK 自带的，要么单独引入一个许可证明确的库（Apache-2.0 / MIT），
+              并在这里写明它替代了哪一段。
+            -->
+
+            <dependency>
+                <groupId>org.yaml</groupId>
+                <artifactId>snakeyaml</artifactId>
+                <version>2.2</version>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+
+    <build>
+        <!--
+          插件**版本**（以及"所有模块都该有的那点配置"）在这里统一；
+          插件**是否启用**由子模块自己声明 —— 只有声明在 plugins 里的插件才会被绑定执行，
+          只写在 pluginManagement 里的不会跑。所以下面这份 pluginManagement
+          不是"省掉子模块的声明"，而是"让子模块的声明不可能写错版本"。
+        -->
+        <pluginManagement>
+            <plugins>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-compiler-plugin</artifactId>
+                    <version>3.13.0</version>
+                    <!-- 不写 release 配置：maven.compiler.release 属性已由编译器插件自动读取。
+                         两个地方都写反而会出现"改了属性没生效"的困惑。 -->
+                </plugin>
+
+                <!-- 显式钉住 surefire 版本：不钉就用 Maven 自带默认版本，
+                     而该版本可能不在本机离线仓库里，mvn test 会直接失败。 -->
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-surefire-plugin</artifactId>
+                    <version>3.2.5</version>
+                </plugin>
+
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-source-plugin</artifactId>
+                    <version>2.4</version>
+                    <executions>
+                        <execution>
+                            <id>attach-sources</id>
+                            <phase>verify</phase>
+                            <goals>
+                                <goal>jar-no-fork</goal>
+                            </goals>
+                        </execution>
+                    </executions>
+                </plugin>
+
+                <!--
+                  为什么必须升级插件（原来 2.10.1，2015 年的版本）：
+                  它驱动不了 JDK 25 的 javadoc，执行时抛
+                  MavenReportException: Error while creating archive: Exit code: 1，
+                  而旧配置里写的是 failOnError=false —— 于是
+                  **构建照样 BUILD SUCCESS，却不再重新生成 javadoc jar**，
+                  发布出去的 javadoc.jar 一直是上一次成功的旧内容
+                  （实测：jar/pom/sources 都已更新到 10-06，javadoc jar 还停在 09-23）。
+                  这种"产物静默过期"比构建失败难查得多：pom 里写着发布 javadoc，
+                  拿到 jar 的人以为文档与代码一致。
+
+                  所以这里同时做两件事：
+                  1. 插件升到 3.12.0（支持 JDK 25）；
+                  2. **不写 failOnError=false**（保持默认 true）—— 失败就让它可见。
+                  若将来 javadoc 报错挡住了构建，请修文档或显式评估后加 doclint 配置，
+                  不要退回 failOnError=false：那等于把"文档过期"重新变成静默问题。
+                -->
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-javadoc-plugin</artifactId>
+                    <version>3.12.0</version>
+                    <configuration>
+                        <charset>UTF-8</charset>
+                        <docencoding>UTF-8</docencoding>
+                        <encoding>UTF-8</encoding>
+                        <release>${maven.compiler.release}</release>
+                        <!--
+                          显式声明这两项，是为了让"校验结果与输出"不随调用方式变化：
+                          实测 2026-10-10 —— 生命周期里的 javadoc:jar（attach-javadocs）
+                          会打出 doclint 告警，而单独跑 mvn javadoc:jar 时看不到它们
+                          （插件 jar goal 的 quiet 默认值与 javadoc goal 不同）。
+                          写法警告不失败（failOnError 只针对错误），但"有时看不到"等于没有校验。
+
+                          doclint 取值 all,-missing 是**有意的范围决定**（2026-10-10 实测后定的）：
+                          加上 missing 组时全仓 1309 条告警，构成是
+                          no comment 546 / no @return 363 / no @param 303 / no @throws ~40 /
+                          其它（默认构造、无主描述）~50 —— 全部是"文档写得全不全"，
+                          不是"文档对不对"。批量补只会产出"复述代码"的注释，而本仓库的约定是
+                          注释写为什么、不复述代码在做什么（见 .github/copilot-instructions.md §一）。
+                          关掉 missing 之后，真正会被判错的那些仍然守着：
+                          reference（{@link} 指向不存在的类型）、html（标签不配对）、
+                          syntax、accessibility —— 这三类错误会让构建失败。
+                          判据：mvn -o -pl <模块> javadoc:jar 的告警条数（当前应为 0）。
+                          要重新收紧时把 -missing 去掉，并按模块逐个补文档。
+                        -->
+                        <doclint>all,-missing</doclint>
+                        <quiet>false</quiet>
+                    </configuration>
+                    <executions>
+                        <execution>
+                            <id>attach-javadocs</id>
+                            <goals>
+                                <goal>jar</goal>
+                            </goals>
+                        </execution>
+                    </executions>
+                </plugin>
+            </plugins>
+        </pluginManagement>
+    </build>
+
+</project>

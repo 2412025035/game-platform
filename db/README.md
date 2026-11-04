@@ -1,0 +1,60 @@
+# platform/db —— 建表 SQL 的专门目录
+
+> **规则（2026-11-03 用户定）**：`platform` 相关的建表 SQL **一律放本目录**，不要写进 Markdown。
+> 改表 = 改这里的 `.sql` + 改 `../docs/database-schema.md` 的清单，两处必须同时改。
+> 规则原文见 `.github/copilot-instructions.md` §八。
+
+## 目录约定
+
+| 文件 | 内容 | 性质 |
+|---|---|---|
+| `00-create-databases.sql` | `platform` 自己的库（`platform_warzone`，`utf8mb4` + `utf8mb4_bin`） | **交付物** |
+| `10-platform-warzone.sql` | `platform` 自己的表：`warzone_revision` / `warzone_publication` / `warzone_publication_zone` / `warzone_publication_resource` | **交付物**；实现见 `../server-rpc` 的 `com.zyd.game.rpc.warzone.store`（`JdbcWarZoneStore`） |
+| `90-borrowed-schema-mirror.sql` | 借来工程各库中 **`platform` 代码实际读写的 19 张表**的当前结构镜像（库名已去掉 `pjc5` 前缀） | **本地开发用，不是交付物**（版权归原作者；权威来源 `server/db/**`） |
+
+**为什么借来工程那份也放这里、但标注「不是交付物」**：本地要跑起来必须有这些表，而
+`server/db/**` 是 883 个版本目录的迁移链（初始 `CREATE` + 若干 `ALTER`），直接照着建会缺列
+（实例：`userdata` 的 `IdCard` / `LatestDeviceInfo` / `SdkUserId` 都是后加的）。镜像文件是
+「合并后的当前结构」，只服务于本地联调；**分发时不要带上它**。
+
+## 命名（2026-11-03 用户定）
+
+- **物理库名不带 `pjc5`**，也不加别的项目前缀：`user` / `account` / `channel` / `zone` / `config` /
+  `warzone` / `userlog` / `zonelog` / `resource`；
+- `platform` 自己的库叫 `platform_warzone`（与借来的 `warzone` 区分）；
+- **表名沿用原名**（`userdata` / `account` / `c_counter` …）：它们本来就没有 `pjc5`，且被 SQL 字符串写死；
+- **迁移链文件名仍是 `pjc5_<family>.sql`**：那是借来工程仓库里的真名，只用于「哪个文件对应哪个库」，
+  改它等于改别人的仓库。
+
+库组常量（`DbNames.USER` 等）不变 —— 代码按库组取连接，物理库名由部署方在 `db` 定义里映射，
+所以改库名不需要改 Java 代码。
+
+## 执行顺序
+
+```powershell
+$mysql = 'G:\mysql-5.7.44-winx64\bin\mysql.exe'
+$cnf   = "$env:LOCALAPPDATA\mysql-client.cnf"     # 仓库之外，见 ../docs/database-schema.md §5
+foreach ($f in Get-ChildItem 'G:\c5001D_JDK21\platform\db' -Filter '*.sql' | Sort-Object Name) {
+  & cmd /c "`"$mysql`" --defaults-extra-file=`"$cnf`" < `"$($f.FullName)`""
+  if ($LASTEXITCODE -ne 0) { throw "执行失败：$($f.Name)" }
+}
+```
+
+文件名前缀就是执行顺序：`00` 建库 → `10` platform 自己的表 → `90` 本地镜像。
+所有语句都是幂等的（`CREATE ... IF NOT EXISTS`），可以重复跑。
+
+**已验证（2026-11-03，改名后重跑）**：三个文件在本机 MySQL 5.7.44 上依次执行，退出码均为 0，
+建出 9 个库 / 22 张表（`user` 6 / `account` 6 / `channel` 2 / `zone` 2 / `config` 2 / `warzone` 1 /
+`userlog` 1 / `zonelog` 1 / `platform_warzone` 1）；`userdata` 的
+`IdCard` / `LatestDeviceInfo` / `SdkUserId` / `PackageId(varchar 50)` 齐全。
+日志：`../results/2026-11-03_DB-schema/02-renamed-and-verified.log`。
+
+> 执行时发现一处**原迁移脚本建不出来**：`business_open_record` 把可空列放进主键
+> （MySQL `ERROR 1171`）。`90-` 里已补成 `NOT NULL` 并注明差异，见 `../docs/database-schema.md` §6。
+
+## 写这里的 SQL 时
+
+- 只写 **DDL**；`UPDATE` / `DELETE` / 数据初始化**不要**放这里（会重复执行、会改已有数据）；
+- 口令、连接串里的账号、密文**一律不进仓库**（用 `--defaults-extra-file`，见文档 §5）；
+- 表结构改动的**理由**写在 `../docs/database-schema.md`（为什么这么设计、失效条件），
+  不要把长篇说明塞进 `.sql` 注释 —— 但每条「不这么写会静默出错」的约束要留在建表语句旁边。

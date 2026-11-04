@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.zyd.game</groupId>
+        <artifactId>platform</artifactId>
+        <version>1.0.0</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+
+    <artifactId>actor-pool</artifactId>
+    <packaging>jar</packaging>
+
+    <name>actor-pool</name>
+    <description>
+        Actor 运行时（底层架构包）—— 线程池版。调度结构、策略、回收、观测、有状态 actor 与 actor-virtual 一致，
+        唯一差异是 mailbox 的执行载体：这里是固定大小的共享平台线程池（见 ActorControlPlane），
+        那边是虚拟线程。包 com.zyd.game.actor.pool；配置资源是 actor-pool/actor_runtime.xml。
+    </description>
+
+    <!-- groupId / version / maven.compiler.release / 源码编码 / 插件版本 / 依赖版本
+         全部继承父 pom（platform）。本 pom 只保留"这个模块自己怎么构建"的部分：
+         依赖清单 + 插件启停。 -->
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-source-plugin</artifactId>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-javadoc-plugin</artifactId>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <executions>
+                    <!-- 与 actor-virtual 同一个理由：观测面必须"主执行关、上报那批开"，
+                         两者在同一个 JVM 里互相矛盾（详见 actor-virtual/pom.xml 的注释）。 -->
+                    <execution>
+                        <id>default-test</id>
+                        <configuration>
+                            <excludes>
+                                <exclude>**/ModulePermitReporterTest.java</exclude>
+                            </excludes>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>observation-enabled-test</id>
+                        <goals>
+                            <goal>test</goal>
+                        </goals>
+                        <configuration>
+                            <includes>
+                                <include>**/ModulePermitReporterTest.java</include>
+                            </includes>
+                            <systemPropertyVariables>
+                                <com.zyd.game.actor.pool.observe>true</com.zyd.game.actor.pool.observe>
+                            </systemPropertyVariables>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
+
+    <dependencies>
+        <!-- 与 actor-virtual 一样：编译期只依赖 slf4j 门面，不引入任何自有模块。 -->
+        <dependency>
+            <groupId>org.slf4j</groupId>
+            <artifactId>slf4j-api</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>junit</groupId>
+            <artifactId>junit</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.slf4j</groupId>
+            <artifactId>slf4j-simple</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+</project>
