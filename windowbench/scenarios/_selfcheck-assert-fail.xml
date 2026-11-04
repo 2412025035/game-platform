@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  ============================================================================
+  断言失败路径自检
+
+  用途：确认三件事都成立，而不是靠读代码相信它
+    1) 断言失败会精确报出「哪个 run、哪个窗口、实际值、期望值」；
+    2) onFail=continue 时【不会提前中断】，后续步骤照跑；
+    3) 结束时退出码为 2（便于流水线做门禁），且失败明细进了 conclusion.txt / steps.tsv。
+
+  预期结果：本场景【故意必败】（吞吐不可能超过 1000 万），
+  所以正常运行时应当看到 1 条断言失败、第二步仍然执行、进程退出码 2。
+  ============================================================================
+-->
+<Scenario name="断言失败自检" onFail="continue">
+
+    <defaults profile="GLOBAL" io="10"/>
+
+    <phase name="第一步：必然失败的断言">
+        <run command="single" window="64" messages="3000"/>
+        <!-- 吞吐不可能达到 1000 万，用 min（"至少要达到"）必然失败 -->
+        <expect metric="throughput" min="10000000"/>
+        <!-- 这条应当通过：即使有断言失败，后面的断言仍会继续求值 -->
+        <expect metric="rejected" equals="0"/>
+    </phase>
+
+    <phase name="第二步：失败之后仍然继续执行">
+        <echo>能打印这一行，就说明 onFail=continue 生效（没有被提前中断）</echo>
+        <run command="single" window="64" messages="3000"/>
+        <expect metric="rejected" equals="0"/>
+    </phase>
+
+</Scenario>

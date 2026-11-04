@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  模块额度建议的输入清单（advise 命令）：每个 <Module> 是一个要被建议的 actor 模块。
+
+  跑法（在 windowbench 目录下，参数名见下文的 advise 说明）：
+    java -cp target\classes com.zyd.game.windowbench.ClasspathLauncher single advise ^
+         targets/example-modules.xml
+
+  注意：XML 注释里不能出现连续两个减号（命令行选项的写法），所以本文件里的示例只用
+  "advise 说明"这类文字引用参数名；这是 XML 的语法限制，不是笔误。
+
+  输出的三样东西：
+    1. 建议额度表（模块 / 目标QPS / 理论额度 / 实测拐点 / 建议额度 / 负载性质）；
+    2. 全局检查（建议额度之和 与 窗口 的关系、单模块上限是否截断）；
+    3. 可直接粘贴进 actor_runtime.xml 的 <Module .../> 片段。
+
+  重要前提（不满足时数字不可用）：
+    - totalQps 与各模块 qps/weight 必须来自业务埋点或线上统计，不是压测端猜的；
+    - 建议来自"单模块独立实测"，没有计入模块之间的窗口挤占 ——
+      所以"建议额度之和 不超过 窗口"必须人工满足（报告里会算给你看）。
+-->
+<Modules totalQps="20000" safety="25" window="512" permits="1,4,16,64,0">
+
+    <!--
+      name          必填：模块名，必须与模块入口登记的模块名完全一致
+                    （例如 SwornActorKey.MODULE_USER 的值；写错的表现是"覆盖没生效，额度还是默认值"）
+      qps           该模块的目标到达率（消息/秒）；也可以用 weight="0.6" 表示占总量 60%
+      adapterClass  驱动该模块的适配器类名（也可以写 adapterSource 指向源码）
+                    不写适配器 = 用内置模拟负载，只验证流程，数值不代表该业务模块
+      window        可选：该模块扫描用的窗口（不写则用 <Modules window="...">）
+      permits       可选：该模块扫描的额度档位（0 = 不限制）
+    -->
+
+    <!-- 例：高频、每条极短的模块（积分账）—— 额度需求由 λ × S 决定 -->
+    <!-- <Module name="sworn_user" qps="12000"
+                adapterClass="com.example.MyActorLoad"/> -->
+
+    <!-- 例：中频、每条含一次 DB 往返的模块 -->
+    <!-- <Module name="sworn_team" qps="6000" permits="1,8,32,128,0"/> -->
+
+    <!-- 演练/自检：不写适配器就用内置模拟负载（只验证工具链，不代表业务模块的真实额度需求） -->
+    <Module name="windowbench" qps="2000"/>
+
+</Modules>

@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.zyd.game</groupId>
+        <artifactId>platform</artifactId>
+        <version>1.0.0</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+
+    <artifactId>rpc-core</artifactId>
+    <packaging>jar</packaging>
+
+    <name>rpc-core</name>
+    <description>跨进程调用的传输底座（gRPC + 描述符加载）：不含任何业务消息。</description>
+
+    <!--
+      ## 为什么底座独立成模块（2026-11-03）
+
+      它原本住在业务协议模块里。那样做的后果是：将来出现第二种调用形态（例如 §10.4 的「可丢事件」）
+      时，它为了复用底座必须依赖那个模块，于是顺带拿到了对方的业务协议面 —— 可见性被稀释一次，
+      而且这种稀释是「为了复用一个 150 行的工具」发生的，不值得。
+
+      独立之后，业务协议模块（server-rpc）与将来的其它形态都只依赖本模块，彼此不牵连。
+
+      ## 这里为什么一个业务消息都没有（这是它唯一的硬约束）
+
+      加一个 message 进来，所有依赖它的模块就都认识那个领域了。判据：
+      `mvn -o -pl rpc-core dependency:tree` 里除 gRPC/protobuf/junit 之外不应有任何一行，
+      本模块的 `src/main` 里不应出现 `com.zyd.game.misc` 之类的领域类型。
+
+      ## 没有 module-info（与 mainserver 同一个理由）
+
+      gRPC 1.62.2 的 jar 全是自动模块，模块名由**文件名**推导（grpc.netty 等）。
+      gson 在 DEP02 落地时刚证明过：小版本升级就能让模块名从 gson 变成 com.google.gson。
+      给一个依赖 20 多个第三方 jar、且名字都不由我们控制的模块写 module-info，
+      等于给一堆会变的字符串写永久契约。等上游发布真正的 module-info.class 再写。
+    -->
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-source-plugin</artifactId>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-javadoc-plugin</artifactId>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+            </plugin>
+        </plugins>
+    </build>
+
+    <dependencies>
+        <!-- 版本由父 pom 统一（grpc.version），见父 pom 里「为什么是 1.62.2 + netty 4.1.139」。 -->
+        <dependency>
+            <groupId>io.grpc</groupId>
+            <artifactId>grpc-api</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.grpc</groupId>
+            <artifactId>grpc-stub</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.grpc</groupId>
+            <artifactId>grpc-protobuf</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.grpc</groupId>
+            <artifactId>grpc-netty</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.google.protobuf</groupId>
+            <artifactId>protobuf-java</artifactId>
+        </dependency>
+    </dependencies>
+
+</project>

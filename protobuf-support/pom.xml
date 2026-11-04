@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.zyd.game</groupId>
+        <artifactId>platform</artifactId>
+        <version>1.0.0</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+
+    <artifactId>protobuf-support</artifactId>
+    <packaging>jar</packaging>
+
+    <name>protobuf-support</name>
+    <description>协议层（自有）：描述符池、cmd 映射池、动态 protobuf 消息与 JSON 载荷。</description>
+
+    <!--
+      groupId / version / maven.compiler.release / 源码编码 / 插件版本 / 依赖版本
+      全部继承父 pom（platform）。本 pom 只保留"这个模块自己怎么构建"的部分。
+
+      ## 为什么要有这个模块（2026-10-26 建）
+
+      它顶替借来的 旧协议库 protobuf3-wrapper 1.1.6 与 message-api 1.0.9。
+      那两个构件在 pom 里**没有 <licenses> 段**（等于不可再分发），而且只发布在私有仓库上 ——
+      外部开发者 clone 本仓库后根本无法构建。对「platform 商用开源」这是最后一个硬阻断。
+
+      它**不是**对第三方代码的复制，而是按本工程实际用到的语义重写：协议层的实质只有四件事，
+      每一件都由 JDK 与 protobuf 官方 API 直接支撑（原实现的类清单里有一半在本工程从未被调用，
+      例如 MagicProto3 / HashProtoMessage / ProtobufConstant 的三个系统属性开关）。
+
+      ## 线格式没有变（这是重写的前提，不是期望）
+
+      本模块只负责「按描述符读写 protobuf 消息」，不定义帧头：
+        - 帧头（长度 / msgType / cmd 前缀宽度 / 序号）在 engine-api 的 CmdWireMode 与
+          CmdPayloadFormat 里，本次没有改动；
+        - 载荷就是 protobuf 的标准二进制（DynamicMessage.writeTo）或标准 protobuf JSON
+          （JsonFormat 的同一套打印器配置）。
+      判据：engine 的 CmdPbWireFormatTest（逐字节断言帧体）与 windowbench 的
+      EngineWireCompatibilityTest / PbCodecTest（两套独立实现互解）在重写后必须仍然全绿。
+
+      ## 依赖为什么只有三个
+
+        - protobuf-java      ：DynamicMessage / Descriptor / TextFormat（BSD-3-Clause）；
+        - protobuf-java-util ：JsonFormat（JSON 载荷格式要用，BSD-3-Clause）；
+        - slf4j-api          ：描述符集解析失败的日志出口（MIT）。
+      三者许可证都是宽松型，可商用、可再分发。**不要**往这里加"顺手好用"的库：
+      本模块被 engine-api 传递依赖，也就是被所有消费方继承（同 base-util 的理由）。
+    -->
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-source-plugin</artifactId>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-javadoc-plugin</artifactId>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+            </plugin>
+        </plugins>
+    </build>
+
+    <dependencies>
+        <!-- DynamicMessage / Descriptor / TextFormat。出现在公开签名里（toDynamicMessage 的返回类型）。 -->
+        <dependency>
+            <groupId>com.google.protobuf</groupId>
+            <artifactId>protobuf-java</artifactId>
+        </dependency>
+
+        <!--
+          JsonFormat：JSON 载荷格式（CmdPayloadFormat.JSON）的解析与打印。
+          为什么必须与旧实现用同一个打印器配置：JSON 载荷的字节会进帧体，
+          换一个配置（例如不 includingDefaultValueFields）会让"服务端认、压测端不认"，
+          而两边都不会报错 —— 只会读到缺字段的消息。
+        -->
+        <dependency>
+            <groupId>com.google.protobuf</groupId>
+            <artifactId>protobuf-java-util</artifactId>
+        </dependency>
+
+        <!-- 描述符集解析失败的日志出口。本模块刻意不绑具体日志实现（由运行方提供）。 -->
+        <dependency>
+            <groupId>org.slf4j</groupId>
+            <artifactId>slf4j-api</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>junit</groupId>
+            <artifactId>junit</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.slf4j</groupId>
+            <artifactId>slf4j-simple</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+</project>

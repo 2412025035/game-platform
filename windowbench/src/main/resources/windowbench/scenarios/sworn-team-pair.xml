@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  多玩家交互：结义 2 人队闭环（A 建队 → B 申请 → A 同意）。
+
+  为什么选"申请"这条路而不是"邀请"：
+    邀请路径是 80_16 拿推荐 → 80_14 邀请 → 80_9 同意，它要求队长知道【队员的 userId】，
+    而 80_16 的推荐列表由服务端规则给出，压测端指定不了具体是谁 —— 没法编排"指定的 A 和 B"。
+    申请路径只需要队长知道【自己的队号】（从 80_0 读得到），队员拿这个队号去申请即可。
+
+  跑法（不需要游戏服，用桩服务器）：
+    java @target\fleet-pair-stub.txt
+  真实服的跑法：把 RunFleet 的 host/port/zone 换成真实值，并把 players 取成偶数。
+
+  注意：XML 注释里不能出现连续两个减号，所以本文件里的选项名一律不写前导减号。
+
+  ── 两个角色的分工 ────────────────────────────────────────────────────────
+  leader（组内第 1 人，序号 % 2 == 0）：
+    prepare → 清残留队 → 建队 → 等队生效 → 读自己的队号 → 发布队号 → 等队员申请并同意
+  member（组内第 2 人）：
+    prepare → 清残留队 → 取队号 → 申请加入 → 等自己真的进队
+
+  ── 三个关键前提（不满足的话表现是"某一半玩家掉队"）──────────────────────
+  1. 队员也必须满足结义门槛：服务端 80_15 的第一条守卫就是 hadOpen(SWORN_FRIENDSHIP)，
+     不满足直接回 176012。所以两个角色都要 sworn-prepare（或账号事先用 qualify 选项养好）。
+  2. 队员必须先清掉自己的残留队：它若还在一个【2 人】队里，80_15 会回 176004；
+     只有 1 人队才放行。sworn-quit-team-if-any 就是干这个的（不在队里也不算失败）。
+  3. 80_2 的响应里【没有】队号（只有 resultConst + changeSetId），
+     队号要从 80_0 的 swornTeamId（int64）读 —— 所以必须用 storeLong 而不是 store：
+     store 走的是 getInt，读 int64 会静默截断，截断后的队号看起来仍然"像个正常数字"。
+-->
+<player-script name="sworn-team-pair"
+               description="多玩家交互：A 建队 → B 申请加入 → A 同意（结义 2 人队闭环），之后两人一起跑读型稳态">
+
+    <!-- 每 2 人一组：组内第 1 人是 leader、第 2 人是 member。按序号确定，所以可复现。 -->
+    <group size="2"/>
+
+    <setup>
+        <when role="leader">
+            <sworn-prepare/>
+            <sworn-quit-team-if-any/>
+            <sworn-create-team/>
+            <sworn-await-usable/>
+            <!-- 队号在这里：80_2 的响应里没有它，必须另读一次 80_0。 -->
+            <send cmd="80_0" expect="resultConst" expectValue="1" storeLong="teamId=swornTeamId"/>
+            <!-- 发布给同组的 member（key 默认 ${group}，所以只会被同组取到）。 -->
+            <publish channel="teamId" value="${teamId}"/>
+            <!-- 等 member 申请并同意；内部轮询 80_13，轮询不计指标、80_8 计入。 -->
+            <sworn-accept-join/>
+        </when>
+
+        <when role="member">
+            <sworn-prepare/>
+            <sworn-quit-team-if-any/>
+            <!-- 等同组 leader 发布队号；等不到就抛"编排前提不成立"，不会无限等。 -->
+            <take channel="teamId" into="teamId" timeoutMs="30000"/>
+            <send cmd="80_15" expect="resultConst" expectValue="1">
+                <param name="requestTeamId" type="long" value="${teamId}"/>
+            </send>
+            <!--
+              等自己真的进队：80_8 的成功路径在生产是【异步】的（走跨服 RMI 回调），
+              响应只代表"受理"。不等就会在稳态里读到 176005（USER_NOT_IN_TEAM）而掉队。
+              用通用的 send + retryOn 而不是写死一个 sleep：等待上限写在 XML 里，
+              读的人一眼能看到"最多等 6 秒"，而且重试的探测请求不计入业务指标。
+            -->
+            <send cmd="80_0" expect="resultConst" expectValue="1"
+                  retryOn="176005" retries="30" intervalMs="200"/>
+        </when>
+    </setup>
+
+    <!--
+      两人都进队之后，一起跑读型稳态。前两条两人都发，第三条只有队长能发。
+
+      为什么 80_16 必须限定角色（2026-09-23 在正式服实测踩到）：
+        SwornHandler.getRecommendSwornUsers 的第一条守卫就是
+        swornTeamInfo.getTeamMasterId() != user.getId() → 176007 USER_NOT_TEAM_MASTER。
+        不限定角色时，3 个 member 全部在稳态第一轮拿到 176007 而掉队 ——
+        报告表现为"中途退出 3 个玩家"、稳态起点只有 3/6 在线，
+        而失败原因那行只写着 cmd=80_16, resultConst=176007，
+        看不出"这是编排让非队长发了队长专属请求"。
+
+      代价（读报告时必须知道）：两个角色的请求密度不再相等 ——
+        队长每轮 3 条、队员每轮 2 条。这是业务事实（拉可邀请成员列表本来就是队长的动作），
+        不是为了对齐数字而人为补请求；稳态段的吞吐是两人合计值。
+    -->
+    <steady>
+        <send cmd="80_0" expect="resultConst" expectValue="1"/>
+        <send cmd="80_4" expect="resultConst" expectValue="1">
+            <param name="start" type="int" value="0"/>
+            <param name="end" type="int" value="20"/>
+        </send>
+        <when role="leader">
+            <send cmd="80_16" expect="resultConst" expectValue="1" expectIfPresent="true">
+                <param name="requireNum" type="int" value="10"/>
+                <param name="isBuddy" type="bool" value="false"/>
+            </send>
+        </when>
+    </steady>
+
+</player-script>

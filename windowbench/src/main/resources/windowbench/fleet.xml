@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  压测舰队配置：压谁、压多少、怎么压。
+
+  这份文件是"整体业务场景压测"的入口。单模块 Actor 窗口测试（single/sweep/calibrate）
+  不需要它 —— 那套只用进程内的 Actor 框架，不与游戏服通信。
+
+  用法：
+    java -cp <cp> com.zyd.game.windowbench.cli.FleetMain
+  或在 IDE 里直接运行 tools/RunFleet（不用记命令行）。
+-->
+<fleet name="local-server">
+
+  <!--
+    目标网关。
+      transport : 载体（当前游戏服是 websocket）。换协议只改这里，脚本与指标不受影响。
+      host/port : 写 auto 就从业务服的 src/main/config/msWorkspaceConfig.xml
+                  的 Host + TCPSeverPort 读。为什么不写死：那份文件才是"这个进程在服务谁"的
+                  唯一权威来源，抄一遍就会漂移，而抄错的表现是"连上了但登录被拒"，
+                  排查方向会被带到完全无关的地方。
+                  本机该文件当前是 <Host>127.0.0.1</Host> + <TCPSeverPort>60201</TCPSeverPort>。
+                  注意同文件里的 RMIPort 60211 不是业务端口，别连错。
+                  要连别的环境（桩服务器、远程服）就在命令行覆盖 host/port（见 README 的命令示例），
+                  显式值永远优先。
+      path      : 固定 /ws（gameclient 用的就是 ws://<ip>:<port>/ws）。
+      ioThreads : Netty 事件循环线程数。压测端是纯 I/O 等待型，线程数与连接数无关，
+                  开多了只会增加上下文切换；2 够用。
+  -->
+  <gateway transport="websocket" host="auto" port="auto" path="/ws" ioThreads="2"/>
+
+  <!--
+    登录参数。
+      accountPrefix : 账号名前缀。实际账号取决于有没有开账号池（见下）：
+                      - 不开池（默认）：前缀-运行戳-序号，每轮新号，靠"名字不同"避免重复登录被拒；
+                      - 开池：前缀-000001 起的固定号，跨轮次复用，
+                        靠"同号不并发发放 + 归还后过冷却期"避免重复登录被拒。
+                      两条路线选一条：开了池就别再指望 runTag 来防重号。
+      accountPoolFile   : 账号池文件（TSV，工具自己维护）。留空 = 不用池。
+                      要先跑一次 provision（见 FleetMain 的用法说明）补号，
+                      否则跑起来会报"账号池不够用"。
+      accountCooldownMs : 池内账号归还后多久才可再次发放（默认 30000）。
+                      目的是等服务端把上一个会话清掉，不然同一账号会撞 2006 自我顶号。
+      maxConcurrentLogins : 登录在途数上限（默认 8，0 = 不限）。
+                      这是登录风暴的真正闸门：loginStaggerMs 只管起点间隔，
+                      而单次登录要 1~2 秒，100ms 错峰跑 100 个玩家仍有约 20 个在途，
+                      服务端登录限流直接打满（2056 登录繁忙）。
+      loginRetryCooldownMs : 登录失败后重试同一账号前的最小间隔（默认 5000）。
+                      登录超时不等于服务端没办成：立刻重试会把已经登上的号顶下线（2006）。
+      zoneId        : 服编号（注意不是服外显编号）。压测用 TestLoginReq(0_0)，
+                      它只需要 account + zoneId + clientVersion，不依赖登录服签发的 sessionId。
+                      写 auto 则用 host:port 反查 resource 库 ZoneConfig.HostPort4MainServer
+                      （本机 127.0.0.1:60201 上是 zone 18 zone-a / 19 zone-b）。
+                      为什么不写死：zoneId 不能猜 —— 猜错的表现同样是"登录被业务拒绝"，
+                      和"服务端扛不住"完全一样。第一版写死 1001，2 个玩家 4 次登录全失败。
+                      同一 host:port 挂多个 zone 时取 ZoneId 最小的那个；
+                      要压另一个就用 zone 选项显式指定，list-zones 可以列出全部并标出本机。
+                      压测机与游戏服不同机时：三个值都用命令行显式给（host/port/zone），
+                      不要用 auto —— auto 要读游戏服那台机器上的 msWorkspaceConfig.xml。
+  -->
+  <login zoneId="auto" accountPrefix="bench" clientVersion="1.0.0-bench"
+         timeoutMs="10000" loginTimeoutMs="15000"
+         maxConcurrentLogins="8" loginRetryCooldownMs="5000"
+         accountPoolFile="" accountCooldownMs="30000"/>
+
+  <!--
+    运行参数。
+      players              : 虚拟玩家数。从小的开始逐档往上加，找第一个"不干净"的点。
+      script               : 玩家行为脚本。可选 idle / sworn-info / sworn-read
+                             （见 Scripts.catalog()）。
+      durationSeconds      : 稳态持续时长。
+      iterationsPerPlayer  : >0 表示每玩家跑固定轮数后收工（用于短促的定向测试），
+                             0 表示按 durationSeconds 跑满。
+      loginStaggerMs       : 登录错峰间隔。>0 模拟玩家陆续上线；
+                             0 就是"登录风暴"，专门用来量连接建立与登录的峰值能力。
+                             注意它只管<b>起点</b>间隔，管不住"同时几个登录在途"：
+                             那个由 login/maxConcurrentLogins 控制，两个一起用才拦得住登录风暴。
+      thinkTimeMs          : 每轮脚本之间的间隔。给服务端喘息时间；
+                             容量上限测试里填 0。
+      threads              : 0 用虚拟线程（推荐，几千玩家也没问题）；
+                             >0 用固定平台线程池（用来排除虚拟线程自身的干扰）。
+      reconnect            : 连接失败/断连时是否重试。断连次数本身是重要指标。
+  -->
+  <run players="200" script="sworn-read" durationSeconds="30"
+       iterationsPerPlayer="0" loginStaggerMs="5" thinkTimeMs="0"
+       threads="0" reconnect="true" maxReconnectAttempts="3"/>
+
+  <!-- 结果落盘目录（相对当前工作目录）。每轮都会留底，便于跨轮次对比。 -->
+  <results directory="results"/>
+</fleet>

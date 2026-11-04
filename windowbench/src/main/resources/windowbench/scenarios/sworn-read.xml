@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  结义界面读型稳态（XML 编排版）—— 与内置脚本 sworn-read 行为等价。
+
+  它同时是"怎么用编排选项"的示例：
+    RunFleet 加一个 scenario=<本文件> 参数即可跑（细节见 FleetMain 的类注释）。
+
+  注意：XML 注释里不能出现连续两个减号，写命令行选项时最容易踩 ——
+  所以本文件里的选项名一律不写前导减号。
+
+  两段的分工（写错了会表现为"第一轮大面积失败"，看起来像服务端坏了）：
+    <setup>   登录后只跑一次：建队 + 等它生效。建队是写操作，第二次做会被服务端拒绝。
+    <steady>  每轮都跑：才是真正被计量的负载。
+
+  cmd 与返回码（与 Scripts 里的常量一致，改一处要改两处 —— 所以内置脚本仍在，
+  这个文件只用于"想换顺序/换参数又不想改代码"的场合）：
+    80_0   结义信息（轻读）      resultConst=1 成功
+    80_4   分片小队榜（重读）    resultConst=1 成功
+    80_16  可邀请成员            成功路径不写 resultConst，所以用 expectIfPresent
+-->
+<player-script name="sworn-read-xml"
+               description="结义界面读型稳态（XML 编排）：建队 → 80_0 → 80_4 → 80_16，末尾补 10 条轻读">
+
+    <setup>
+        <!-- 建队：换名重试、等业务开放、清理上一轮残留队伍都在原语内部完成 -->
+        <sworn-create-team/>
+        <!-- 建队是异步的，响应只代表"受理"；不等就读 80_0 会拿到 176005 -->
+        <sworn-await-usable/>
+    </setup>
+
+    <steady>
+        <send cmd="80_0" expect="resultConst" expectValue="1"/>
+
+        <send cmd="80_4" expect="resultConst" expectValue="1">
+            <param name="start" type="int" value="0"/>
+            <param name="end" type="int" value="20"/>
+        </send>
+
+        <!--
+          80_16 的成功路径不写 resultConst（只有失败路径才写），
+          所以必须用 expectIfPresent：字段缺失算成功、在场且不等于成功值才算失败。
+          用 expect 的后果实测过：10 个玩家的 80_16 全被判成 resultConst=0 业务失败，
+          业务成功率掉到 66.7%，看起来像服务端坏了。
+        -->
+        <send cmd="80_16" expect="resultConst" expectValue="1" expectIfPresent="true">
+            <param name="requireNum" type="int" value="10"/>
+            <param name="isBuddy" type="bool" value="false"/>
+        </send>
+
+        <!--
+          轻读突发：串行客户端的请求密度 = 1 / Σ(每轮各条延迟)，重复整轮提不了密度，
+          只有在重请求之后跟一串轻请求才提得上去（实测 1.92 → 7.38 请求/秒）。
+          注意这几条只压到读模型，一条消息都不会进 Actor 模块。
+        -->
+        <sworn-burst times="10"/>
+    </steady>
+
+</player-script>

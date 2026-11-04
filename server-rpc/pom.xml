@@ -1,0 +1,126 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.zyd.game</groupId>
+        <artifactId>platform</artifactId>
+        <version>1.0.0</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+
+    <artifactId>server-rpc</artifactId>
+    <packaging>jar</packaging>
+
+    <name>server-rpc</name>
+    <description>服务器间互调协议面（当前含战区的查询与发布）：只对内，不对外。</description>
+
+    <!--
+      ## 定位：**只对内**（2026-11-03 用户确认）
+
+      除 mainserver、将来的 SDK / 登录模块这类对外入口之外，本工程的模块之间是**内部互调**。
+      所以本模块不需要为「外部客户端」保留跨语言 / 跨版本的长期兼容承诺 ——
+      两侧总是同一个发布版本一起上线。对外的那几条链路另行设计，不在本模块范围。
+
+      这条前提解释了几件事：
+        - 明文传输是默认（内网），要 TLS 的部署自己开；
+        - 不需要对外发布 .proto 给第三方；
+        - 「谁能发布」是**部署与运行期**的问题，不是编译期边界（见下）。
+
+      ## 为什么查询与发布放在同一个模块
+
+      曾经拆成 rpc-query / rpc-publish 两个 artifact，用 classpath 保证「引了读面的进程调不到写」。
+      用户判断「模块不是拆分越多越好」，且本层只对内，于是合并回一个模块：
+      战区的查询与发布本来就是同一份协议、同一批类型、同一份描述符，拆开的唯一收益是编译期不可见，
+      代价是多一个只有两个类的 artifact 和一套重复的 pom/README/测试夹具。
+
+      **合并后「唯一写入资格」靠运行期三条，不再靠 classpath**：
+        1. **服务端只 bind 它该提供的服务** —— 写服务只挂在受控发布角色上；
+           没挂的进程收到写调用会得到 UNIMPLEMENTED（`PublishExposureTest` 钉住这条）；
+        2. **存储侧乐观锁**（`expectedRevision`）与幂等（先判幂等再判修订号）；
+        3. 需要更强保证时用 `RpcServer.startWithInterceptors(...)` 加 operator 鉴权。
+      这三条写在 `README.md` §3，改这块前先读它。
+
+      ## 为什么没有 module-info（与 mainserver 同一个理由）
+
+      gRPC 1.62.2 的 jar 全是自动模块，模块名由**文件名**推导（grpc.netty 等）。
+      gson 在 DEP02 落地时刚证明过：小版本升级就能让模块名从 gson 变成 com.google.gson。
+      给一个依赖 20 多个第三方 jar、且名字都不由我们控制的模块写 module-info，
+      等于给一堆会变的字符串写永久契约。等上游发布真正的 module-info.class 再写。
+    -->
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-source-plugin</artifactId>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-javadoc-plugin</artifactId>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+            </plugin>
+        </plugins>
+    </build>
+
+    <dependencies>
+        <!-- 传输底座：描述符加载、方法构造、起服务、连通道、deadline。 -->
+        <dependency>
+            <groupId>com.zyd.game</groupId>
+            <artifactId>rpc-core</artifactId>
+        </dependency>
+        <!-- 领域层：战区快照、查询与发布契约。本模块只调用它们。 -->
+        <dependency>
+            <groupId>com.zyd.game</groupId>
+            <artifactId>misc</artifactId>
+        </dependency>
+        <!-- 自有的 JDBC 薄封装：`com.zyd.game.rpc.warzone.store` 用它写 WarZoneRepository 的 MySQL 实现。
+             零第三方依赖（只用 java.sql），**不含 JDBC 驱动** —— 驱动由部署方提供（GPL-2.0 不进本工程）。 -->
+        <dependency>
+            <groupId>com.zyd.game</groupId>
+            <artifactId>jdbc-support</artifactId>
+        </dependency>
+        <!-- 结构化日志的公共层（事件名 + 字段，零第三方依赖）：`...warzone.publish.LogSinkTickSink`
+             用它把调度结果变成监控大板能聚合的形状。真正的输出（log4j2/slf4j）由组合根实现 LogSink。 -->
+        <dependency>
+            <groupId>com.zyd.game</groupId>
+            <artifactId>base-util</artifactId>
+        </dependency>
+        <!-- 结构化日志的现成出口 `Slf4jLogSink`：只依赖门面（slf4j-api），绑定由运行方提供。
+             为什么放在本模块而不是 base-util：base-util 是零第三方依赖的最底层，
+             一旦引 slf4j 就把门面传染给所有上层；这里已经是组合根所在，引门面是合理的。
+             没有绑定时的表现是「静默落到 NOP」—— 排查先查绑定，见 Slf4jLogSink 的 javadoc。 -->
+        <dependency>
+            <groupId>org.slf4j</groupId>
+            <artifactId>slf4j-api</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.google.protobuf</groupId>
+            <artifactId>protobuf-java</artifactId>
+        </dependency>
+        <!-- gRPC 的具体 artifact 由 rpc-core 传递进来（api/stub/protobuf/netty），
+             但本模块直接用到 api / stub / protobuf，所以按「直接用的就显式声明」写出来。 -->
+        <dependency>
+            <groupId>io.grpc</groupId>
+            <artifactId>grpc-api</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.grpc</groupId>
+            <artifactId>grpc-stub</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.grpc</groupId>
+            <artifactId>grpc-protobuf</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>junit</groupId>
+            <artifactId>junit</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+</project>
