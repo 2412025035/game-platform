@@ -7,7 +7,12 @@
 --   warzone_publication_zone    版本内的服归属（按 zoneId 反查走索引）
 --   warzone_publication_resource 版本内每个战区涉及的合服单元
 --
--- 状态：**草案，尚未接线**。表结构已经定下来是因为它约束了实现：
+-- 六张表（2026-11-04 加后两张）：
+--   warzone_rule                每一期「发不发、按什么规则排」的登记行（三态：EXPLICIT / OPEN_TIME_GROUPED / NOT_SCHEDULED）
+--   warzone_rule_group          EXPLICIT 类型的手排分组（一个服一行）
+--
+-- 状态：**前四张已接线**（`JdbcWarZoneStore`，真实库 10 条用例）；后两张 2026-11-04 接线
+-- （`JdbcWarZoneRuleSource`）。表结构已经定下来是因为它约束了实现：
 --   * 版本号由存储分配（不是 JVM 计数器）；
 --   * 「先判幂等、再判乐观锁」需要 Digest 与 Revision 同时可读；
 --   * 发布记录要能回答「谁改的、改了什么、结果如何」（任务书 §8.4）。
@@ -94,3 +99,52 @@ CREATE TABLE IF NOT EXISTS `warzone_publication_resource` (
   PRIMARY KEY (`Purpose`, `SnapshotVersion`, `GroupIndex`, `ResourceId`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin
   COMMENT='版本内每个战区涉及的合服单元';
+
+-- ---------------------------------------------------------------------
+-- 规则登记：每一期「发不发、按什么规则排」
+--
+-- 为什么需要这张表：`PeriodicPublisher` 每一轮都要回答「这一期该发吗」，
+-- 而答案有**三种**，混成两种就会把运营的正常安排当成故障：
+--   EXPLICIT          手排：分组由 warzone_rule_group 给出（活动是运营定的，算不出来）
+--   OPEN_TIME_GROUPED 按开服天数自动分组（参数全在这张表里）
+--   NOT_SCHEDULED     **本期明确不开** —— 合法情况（循环时间类活动、本期停开），
+--                     不是「配置缺失」，所以不能报警；行不存在才是 `Missing`（该告警）。
+-- 判定口径见 `misc` 的 `RuleLookup`：`Found` / `NotScheduled` / `Missing`。
+--
+-- 为什么把「不开」做成一行而不是「不建行」：**空白的语义是「还没人填」还是「确定不填」，
+-- 从表里看不出来**。做成显式一行之后，「漏配」与「有意不开」在库里可区分，
+-- 前者能告警、后者能静默跳过 —— 这正是 2026-11-04 用户拍板的口径。
+-- ---------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `warzone_rule` (
+  `Purpose`          VARCHAR(32)     NOT NULL COMMENT '用途（ranking / cross_event …）',
+  `PeriodKey`        VARCHAR(32)     NOT NULL COMMENT '周期标识，例如 2026-11-03（与发布记录同口径）',
+  `RuleType`         VARCHAR(24)     NOT NULL COMMENT 'EXPLICIT / OPEN_TIME_GROUPED / NOT_SCHEDULED',
+  `RuleVersion`      BIGINT UNSIGNED NOT NULL DEFAULT 1 COMMENT '规则版本（进 digest）：同一期改了内容必须 +1，否则幂等判定会把新内容当成重发',
+  `GroupSize`        INT             NULL COMMENT 'OPEN_TIME_GROUPED：每组几个合服单元',
+  `MinOpenDays`      INT             NULL COMMENT 'OPEN_TIME_GROUPED：开服满几天才可入选',
+  `RemainderPolicy`  VARCHAR(16)     NULL COMMENT 'OPEN_TIME_GROUPED：REJECT（末组不足即拒绝）/ DROP（排除并逐个标出）',
+  `IncludedStatuses` VARCHAR(64)     NULL COMMENT 'OPEN_TIME_GROUPED：逗号分隔的 ZoneStatus（OPEN / CLOSED / MAINTENANCE），空 = 不选任何服',
+  `Note`             VARCHAR(255)    NULL COMMENT '人读的说明：NOT_SCHEDULED 的「为什么不开」、或这期规则是谁为什么改的',
+  `UpdatedBy`        VARCHAR(64)     NOT NULL DEFAULT '' COMMENT '最后改这一行的人（账号/工单号）；空串表示不知道，不编造',
+  `UpdatedAtMs`      BIGINT          NOT NULL DEFAULT 0 COMMENT '最后修改时刻',
+  PRIMARY KEY (`Purpose`, `PeriodKey`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin
+  COMMENT='战区规则登记：每期一行，三态（手排 / 按开服天数 / 明确不开）';
+
+-- ---------------------------------------------------------------------
+-- 手排分组：EXPLICIT 类型的成员
+--
+-- 为什么用 `Position` 而不是「按 ZoneId 排序还原」：手排的**组内顺序**是运营排的
+-- （种子/顺位可能按它取），用 ZoneId 排序会把顺序改掉而没人发现。
+-- 主键含 `Position` 也顺手挡住「同一组同一个位置填了两个服」。
+-- ---------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `warzone_rule_group` (
+  `Purpose`          VARCHAR(32)     NOT NULL,
+  `PeriodKey`        VARCHAR(32)     NOT NULL,
+  `GroupIndex`       INT             NOT NULL COMMENT '组序号，从 0 开始',
+  `Position`         INT             NOT NULL COMMENT '组内顺位，从 0 开始',
+  `ZoneId`           INT             NOT NULL,
+  PRIMARY KEY (`Purpose`, `PeriodKey`, `GroupIndex`, `Position`),
+  KEY `Idx_Rule_Zone` (`Purpose`, `PeriodKey`, `ZoneId`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin
+  COMMENT='EXPLICIT 规则的手排分组（一个服一行）';

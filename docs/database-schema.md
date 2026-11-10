@@ -10,15 +10,16 @@
 |---|---|
 | `base-util` / `protobuf-support` / `actor-*` / `engine*` / `windowbench` | **零**（不连库，也不声明驱动） |
 | `misc` | **零**（设计约束：只用 `java.base`；`MiscClasspathIsolationTest` 断言 classpath 上没有 mysql 驱动） |
-| `rpc-core` / `server-rpc` | **零**（只传数据；`WarZoneRepository` 是契约，实现在各角色组合根） |
+| `rpc-core` | **零**（只传数据，不碰库） |
+| `server-rpc` | **读写 `platform_warzone`**（`store.JdbcWarZoneStore` / `store.JdbcWarZoneRuleSource`），**只读**资源库的 `ZoneConfig` / `ZoneResource`（`store.JdbcZoneDirectorySource`）；驱动由部署方提供，**不进 pom** |
 | `mainserver` | **通过借来的 `dbconnector` 读写外部库**（库组见 §3）；本工程没有自己的建库脚本 |
 
 所以本文件覆盖两类库表：
 
 1. **借来工程的库**（我们不拥有，但 `mainserver` 必须读写）：结构镜像在
    `platform/db/90-borrowed-schema-mirror.sql`，权威来源是 `server/db/**` 的迁移链；
-2. **`platform` 将要新建的表**（战区发布记录）：`platform/db/10-platform-warzone.sql`，
-   **尚未接线**（RPC03 剩余项 ②/③）。
+2. **`platform` 自己的表**（战区发布记录 + 每期规则）：`platform/db/10-platform-warzone.sql`，
+   **已接线**（`server-rpc` 的 `store` 包，真实库 23 条用例）。
 
 ## 2. 本机实例（不写口令）
 
@@ -117,6 +118,36 @@ DDL 全部在 `platform/db/` 下；这里只记「哪张表、干什么、谁在
 
 由 `server/db/20200217_182115/resource_struct.sql`（结构）+ `resource_data.sql`（数据）+ 后续版本维护。
 `mainserver` 只通过 `ResourceRoot` 读配置，**不建表、不写**。要重建就按 §5 应用整条迁移链。
+
+### 4.6 `platform_warzone`（**`platform` 自己的库**，2026-11-04 起已接线）
+
+| 表 | 用途 | 谁在用 |
+|---|---|---|
+| `warzone_revision` | 每个用途一行的版本分配 + 并发串行化定位行 | `JdbcWarZoneStore` |
+| `warzone_publication` | 每次成功发布一行（不可变：操作来源 / 差异 / 生效区间 / 是否强改） | `JdbcWarZoneStore` |
+| `warzone_publication_zone` | 版本内的服归属（按 `zoneId` 反查走索引） | `JdbcWarZoneStore` |
+| `warzone_publication_resource` | 版本内每个战区涉及的合服单元 | `JdbcWarZoneStore` |
+| `warzone_rule` | 每期一行：`EXPLICIT` / `OPEN_TIME_GROUPED` / `NOT_SCHEDULED`（三态） | `JdbcWarZoneRuleSource` |
+| `warzone_rule_group` | `EXPLICIT` 的手排分组（含组内 `Position`） | `JdbcWarZoneRuleSource` |
+
+DDL 出处：`platform/db/10-platform-warzone.sql`。设计理由（为什么「不开」要写成一行、
+为什么成员不塞 JSON 列、为什么版本号由存储分配）写在该文件的注释里。
+
+### 4.7 资源库里 `platform` **只读**的两张表（借来的结构）
+
+| 表 | 用途 | 谁在用 |
+|---|---|---|
+| `ZoneConfig` | 区服定义（`ZoneId` / `Name` / `ZoneResourceId` / `OpenDateTime` / `IsUsing` / 运行起止） | `JdbcZoneDirectorySource` |
+| `ZoneResource` | 合服单元（`ZoneResourceId` / `ZoneDbName` …） | `JdbcZoneDirectorySource` |
+
+权威结构在 `server/db/20200217_182115/resource_struct.sql`（+ 后续 ALTER）。
+**这两张表没有镜像到 `platform/db/90-`**，原因是 `ZoneConfig` 有**动态列** `HostPort4<用途>`
+（按用途一列、列名不固定），任何镜像都不忠实 —— 与其给一份「看起来像真的」结构，
+不如只写清「我们读了哪几列」。真实库用例用独立夹具库 `platform_test_zone`
+（`platform/db/95-test-fixture-zone-directory.sql`，只含被读取的列），**不碰 `resource`**。
+
+`ZoneResource.ZoneDbName` 被当作 `ZoneDefinition.isolationKey`（隔离域）：不同区服库 = 不同隔离域，
+`WarZonePartitionCalculator` 用它挡住「一个战区混了两个隔离域」。
 
 ## 5. 初始化步骤
 

@@ -12,5 +12,10 @@
  *
  * <p><b>线程归属</b>：驱动不创建也不关闭线程池，executor 由组合根给。发布角色常驻多久、用几个线程、
  * 关服时怎么等，都属于部署；驱动只负责「取消自己的调度」。
+ *
+ * <p><b>进程入口</b>：{@link com.zyd.game.rpc.warzone.publish.WarZonePublishProcess} 是发布角色的
+ * 常驻进程入口（读配置 → 装配 {@code WarZonePublishRole} → 等信号 → 逆序关闭），
+ * 配置键表与退出码见 {@code server-rpc/README.md} 第 7 节。它只服务发布角色；
+ * 游戏服 / 跨服 / GM 三个消费者角色的入口挂在各自的进程里（游戏服挂引擎扩展，GM 挂管理通道命令）。
  */
 package com.zyd.game.rpc.warzone.publish;

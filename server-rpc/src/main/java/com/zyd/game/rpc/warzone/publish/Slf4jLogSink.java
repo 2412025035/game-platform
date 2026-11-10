@@ -5,6 +5,7 @@ import java.util.Objects;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.helpers.NOPLogger;
 
 import com.zyd.game.base.util.LogLevel;
 import com.zyd.game.base.util.LogSink;
@@ -29,11 +30,33 @@ import com.zyd.game.base.util.Logs;
  * <p><b>边界（踩到会以为是本类坏了）</b>：slf4j 1.7 在<b>没有绑定</b>时静默落到 NOP logger
  * （只在启动时打一行警告）。所以「日志没出来」先查运行方有没有放绑定
  * （log4j-slf4j-impl / logback / slf4j-simple），不要先怀疑本类或事件名。
+ * 常驻进程可以用 {@link #bindingPresent()} 在启动期就把这件事判掉，而不是等出事才发现日志是空的。
  */
 public final class Slf4jLogSink implements LogSink {
 
     /** 全模块共用的 logger 名；改它等于改运维侧「按 logger 抓这条曲线」的配置。 */
     public static final String LOGGER_NAME = "com.zyd.game.structured";
+
+    /**
+     * 运行方是否装了 slf4j 绑定（没有绑定时 slf4j 1.7 落到 NOP，所有日志被静默丢弃）。
+     *
+     * <p><b>为什么要有这个判据</b>：{@link WarZonePublishProcess} 是常驻进程，它唯一的观测出口
+     * 就是结构化日志。没有绑定时进程照样能发布、也照样「看起来正常」，但 tick 日志、告警、
+     * 失败计数一条都出不来 —— 出事时没有任何线索。启动期判掉比事后查「为什么日志是空的」便宜。
+     *
+     * <p><b>判据只有一条</b>：{@link LoggerFactory} 给出的实现不是 {@link NOPLogger}。
+     * 不看 {@code isInfoEnabled()}：真实的绑定也可能按配置关掉 INFO，那属于部署方的选择，不是「没有绑定」。
+     *
+     * @return {@code true} = 有绑定
+     */
+    public static boolean bindingPresent() {
+        return isBound(LoggerFactory.getLogger(LOGGER_NAME));
+    }
+
+    /** 单独暴露判据本身，用例才能两条分支都覆盖（不依赖测试 classpath 上有没有绑定）。 */
+    static boolean isBound(Logger logger) {
+        return !(logger instanceof NOPLogger);
+    }
 
     private final Logger logger;
 

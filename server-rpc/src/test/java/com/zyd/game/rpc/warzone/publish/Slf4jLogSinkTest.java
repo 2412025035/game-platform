@@ -1,6 +1,7 @@
 package com.zyd.game.rpc.warzone.publish;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
@@ -55,6 +56,22 @@ public class Slf4jLogSinkTest {
 
         assertNull("关掉的级别不该去格式化字段（否则每轮 tick 都白付一次 toString）", value.toStringCalls);
         assertTrue("关掉的级别不该调用输出方法，实际：" + logger.calls(), logger.calls().isEmpty());
+    }
+
+    /**
+     * 绑定判据的两条分支：NOP 就是「没有绑定」，任何真绑定都不是。
+     *
+     * <p>判据本身错了的后果很隐蔽：{@code WarZonePublishProcess} 会据此拒绝启动。
+     * 判宽了（把 NOP 当成有绑定）→ 进程跑起来但日志全丢；判严了（把真绑定当成 NOP）→ 起不来。
+     */
+    @Test
+    public void isBoundShouldRejectNopAndAcceptRealLoggers() {
+        assertFalse("NOP logger 必须判成「没有绑定」",
+                Slf4jLogSink.isBound(org.slf4j.helpers.NOPLogger.NOP_LOGGER));
+        assertTrue("真实 logger 必须判成「有绑定」",
+                Slf4jLogSink.isBound(new RecordingLogger(true).proxy()));
+        assertTrue("surefire 的 test 作用域里放了 slf4j-simple，本模块用例应能看到绑定",
+                Slf4jLogSink.bindingPresent());
     }
 
     // ------------------------------------------------------------------ 替身

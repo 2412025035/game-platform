@@ -9,8 +9,9 @@
 | 文件 | 内容 | 性质 |
 |---|---|---|
 | `00-create-databases.sql` | `platform` 自己的库（`platform_warzone`，`utf8mb4` + `utf8mb4_bin`） | **交付物** |
-| `10-platform-warzone.sql` | `platform` 自己的表：`warzone_revision` / `warzone_publication` / `warzone_publication_zone` / `warzone_publication_resource` | **交付物**；实现见 `../server-rpc` 的 `com.zyd.game.rpc.warzone.store`（`JdbcWarZoneStore`） |
+| `10-platform-warzone.sql` | `platform` 自己的表：`warzone_revision` / `warzone_publication` / `warzone_publication_zone` / `warzone_publication_resource` / `warzone_rule` / `warzone_rule_group` | **交付物**；实现见 `../server-rpc` 的 `com.zyd.game.rpc.warzone.store`（`JdbcWarZoneStore` / `JdbcWarZoneRuleSource`） |
 | `90-borrowed-schema-mirror.sql` | 借来工程各库中 **`platform` 代码实际读写的 19 张表**的当前结构镜像（库名已去掉 `pjc5` 前缀） | **本地开发用，不是交付物**（版权归原作者；权威来源 `server/db/**`） |
+| `95-test-fixture-zone-directory.sql` | 夹具库 `platform_test_zone` 的 `ZoneConfig` / `ZoneResource`（**只含 `JdbcZoneDirectorySource` 读取的列**，不是镜像） | **只在真实库用例里用**；用例只在自己建的库里增删行，不碰 `resource` |
 
 **为什么借来工程那份也放这里、但标注「不是交付物」**：本地要跑起来必须有这些表，而
 `server/db/**` 是 883 个版本目录的迁移链（初始 `CREATE` + 若干 `ALTER`），直接照着建会缺列
@@ -40,8 +41,11 @@ foreach ($f in Get-ChildItem 'G:\c5001D_JDK21\platform\db' -Filter '*.sql' | Sor
 }
 ```
 
-文件名前缀就是执行顺序：`00` 建库 → `10` platform 自己的表 → `90` 本地镜像。
+文件名前缀就是执行顺序：`00` 建库 → `10` platform 自己的表 → `90` 本地镜像 → `95` 夹具。
 所有语句都是幂等的（`CREATE ... IF NOT EXISTS`），可以重复跑。
+
+`95-` 只有在要跑真实库用例时才需要（`JdbcZoneDirectorySourceTest` 会自己执行它）。
+它建的是**独立夹具库** `platform_test_zone`，与 `resource` 无关 —— 不要把它当成资源库的结构镜像。
 
 **已验证（2026-11-03，改名后重跑）**：三个文件在本机 MySQL 5.7.44 上依次执行，退出码均为 0，
 建出 9 个库 / 22 张表（`user` 6 / `account` 6 / `channel` 2 / `zone` 2 / `config` 2 / `warzone` 1 /

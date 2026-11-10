@@ -260,8 +260,8 @@ mvn -B -o -pl mainserver dependency:build-classpath "-Dmdep.outputFile=target\cp
 |---|---|---|---|---|
 | 1 | `UserPropKey`/`ZoneResourcePropKey` 的 372 个零引用常量 | 库里属性表实际出现过的 key；外部玩法模块的引用清单 | `SELECT DISTINCT PropKey FROM <属性表>`（真实库只读）；向外部模块负责人要枚举引用清单 | S02 裁剪 |
 | 2 | `UserMark` 是否保留 | `UserMarkBatch` 是否出现在生产配置；`needUpdateUserMark` 的真实数据来源 | 看生产 `config` 目录 + 库里 `UserMark` 表 | `define` 包去留（§3.2） |
-| 3 | 防沉迷 | 业务/合规结论：是否需要 | 产品确认；不需要则删除接口与字段读取 | 交付清单 |
-| 4 | 作弊名单 | 是否有登录拦截需求 | 产品确认；要就接线，不要就删命令 | §3.4 |
+| 3 | 防沉迷 | **用户 2026-11-10 拍板：入口保留、暂不实现**（「防止登录这种设计要留足入口管线」）。现状两把独立开关：踢人调度读公共配置 `EnableAddictionManager`（默认关，管线通但默认不启用）；业务闸门 `UserService.enableAntiAddiction` 硬编码 `false`（`isForbiddenByAddiction` / `getIncomeDamageRate4Addiction` 恒「不限制」）。两处 javadoc 已写明「保留但不实现 + 实现时先统一开关」 | 实现时（版署版）再定：是否限制收入/伤害、踢人算不算限制；**先统一成一把开关**再补判据 | 交付清单 |
+| 4 | 作弊名单 | 是否有登录拦截需求。**2026-11-09 核查**：`AdminHandler_CheatUser` 能增 / 删 / 清 / 列，但 `UserService.isCheatUser` 在本模块**零调用**（消费点不在这里 —— 本模块没有战斗逻辑，名单大概是给别的进程用的） | 产品确认：登录或进入玩法时是否要拦作弊名单？要 → 接线；不要 → 删命令（否则 GM 加了没有任何效果） | §3.4 |
 | 5 | `expr.conditional` 的函数名是否被外部配置使用 | 生产配置/配置表里的表达式文本 | `grep -r "minGuarantee\|period(" <配置目录>`；DB 配置表 `LIKE` 查询 | §3.3 删除 |
 | 6 | `shell` / `adjust_request_worker_size` 的消费方与权限 | 运维脚本清单、admin 端口暴露范围 | 运维确认 | §3.5 保留理由 |
 | 7 | `ObjectStorageProvider` 的 6 个 getter 是否被外部用 | 外部模块清单 | 同上 | §3.6 |

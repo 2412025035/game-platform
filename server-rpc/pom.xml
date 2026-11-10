@@ -121,6 +121,14 @@
             <artifactId>junit</artifactId>
             <scope>test</scope>
         </dependency>
+        <!-- 日志绑定只给用例：`WarZonePublishProcess` 启动期会拒绝「没有 slf4j 绑定」的运行
+             （没有绑定时 tick 日志与告警全部进 NOP），所以它的子进程用例必须带一个真绑定。
+             生产侧仍由部署方提供绑定（log4j-slf4j-impl / logback），本模块只依赖门面。 -->
+        <dependency>
+            <groupId>org.slf4j</groupId>
+            <artifactId>slf4j-simple</artifactId>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 
 </project>

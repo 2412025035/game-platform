@@ -13,13 +13,8 @@ import javax.sql.DataSource;
 import com.zyd.game.base.util.LogLevel;
 import com.zyd.game.base.util.LogSink;
 import com.zyd.game.base.util.Logs;
-import com.zyd.game.misc.warzone.PartitionPlan;
-import com.zyd.game.misc.warzone.WarZonePartitionCalculator;
-import com.zyd.game.misc.warzone.WarZoneRule;
 import com.zyd.game.misc.warzone.publish.PeriodicPublisher;
 import com.zyd.game.misc.warzone.publish.PublicationSchedule;
-import com.zyd.game.misc.warzone.publish.PublishMode;
-import com.zyd.game.misc.warzone.publish.PublishResult;
 import com.zyd.game.misc.warzone.publish.WarZonePublicationService;
 import com.zyd.game.misc.warzone.publish.WarZoneRuleSource;
 import com.zyd.game.misc.zone.ZoneDirectorySnapshot;
@@ -145,7 +140,17 @@ public final class WarZonePublishRole implements AutoCloseable {
                     Logs.fields("purpose", config.purpose(), "grpcPort", -1,
                             "tickIntervalMs", config.tickIntervalMs()));
         }
-        driver.start();
+        try {
+            driver.start();
+        } catch (RuntimeException e) {
+            // 启动中途失败要把已经起的那半截收回去：否则端口一直被占着，而 started 仍是 false，
+            // close() 只关线程池、不关服务端 —— 表现是「启动失败后重试一直报端口占用」。
+            if (rpcServer != null) {
+                rpcServer.close();
+                rpcServer = null;
+            }
+            throw e;
+        }
         started = true;
         return port;
     }
@@ -201,18 +206,6 @@ public final class WarZonePublishRole implements AutoCloseable {
 
     /** 发布服务：预览走计算器、发布走仓储（与人工路径共用同一个入口，见任务书 §8.4）。 */
     private WarZonePublicationService publicationService() {
-        return new WarZonePublicationService() {
-            @Override
-            public PartitionPlan preview(WarZoneRule rule, ZoneDirectorySnapshot directory, long basisMs) {
-                return WarZonePartitionCalculator.plan(rule, directory, basisMs);
-            }
-
-            @Override
-            public PublishResult publish(String purpose, PartitionPlan plan, long effectiveFromMs,
-                                         long effectiveToMs, long expectedRevision, String operator,
-                                         PublishMode mode) {
-                return store.append(purpose, plan, effectiveFromMs, effectiveToMs, expectedRevision, operator, mode);
-            }
-        };
+        return new StoreBackedPublicationService(store);
     }
 }

@@ -19,5 +19,9 @@
  * {@code WarZonePublishClient}（客户端由调用方创建/关闭，同一进程可能共用）；
  * 传输故障（{@code UNAVAILABLE} / {@code DEADLINE_EXCEEDED}）一律照常抛
  * {@code StatusRuntimeException}，<b>不</b>折成「没发布」—— 两者处置完全不同。
+ *
+ * <p><b>唯一的例外是 {@link WarZoneCrossServerModule}</b>：它<b>持有</b>客户端，因为它同时回答
+ * 「谁创建」「钉版本失败时谁关」「关闭时先关谁」——这三件事角色本身有意不做（角色不持有连接）。
+ * 跨服进程目前还不存在，所以这里只提供「装配 + 生命周期」，进程入口等进程形态定了再写。
  */
 package com.zyd.game.rpc.warzone.consumer;

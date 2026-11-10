@@ -417,6 +417,56 @@ serverObserver:
 | 放大帧长上限 | `tcpInByteNumLimit`（UDP 还要同步 `maxDatagramBytes`） | 发一条接近上限的消息，看是否还能收到 |
 | 只覆盖端口不改原文件 | 工作区目录放一个只写端口的 `engine.yaml` / `transport.yaml` | 启动日志里的端口是新值 |
 
+### 4.1 起一个战区发布进程（`server-rpc`）
+
+发布角色的常驻入口是 `com.zyd.game.rpc.warzone.publish.WarZonePublishProcess`（一个 `main`）：
+读一份 properties → 装配存储 / 规则 / 区服目录 / 调度 / gRPC → 等信号关闭。
+
+```powershell
+java -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 `
+     -cp "<server-rpc + 依赖 + MySQL 驱动 + 日志绑定>" `
+     com.zyd.game.rpc.warzone.publish.WarZonePublishProcess --config=<properties 文件>
+```
+
+- **键表、退出码、`--seconds` 冒烟用法、关闭顺序**：`server-rpc/README.md` §7.1（唯一出处）。
+- **人工发布**（活动临时开 / 内容修正）：同一个可执行文件加 `--manual-publish --operator=<账号或工单号>`
+  （可选 `--from-ms` / `--to-ms` / `--expected-revision` / `--force`），写完即退出；
+  退出码 `0` = 写入或幂等命中，`3` = 冲突（重读修订号或加 `--force`），`1` = 被拒/失败。
+  细节与已知限制见 `server-rpc/README.md` §7.2。
+- 判据：stdout 出现 `[WarZonePublish] READY purpose=… grpcPort=…`；Ctrl+C（或 `--seconds` 到点）后出现
+  `[WarZonePublish] STOPPED purpose=… tickCount=… failedTickCount=0`。
+- 三个启动期硬检查：**没有 slf4j 绑定 / 驱动不在 classpath / 两个库连不上** 一律拒绝启动（退出码 1）——
+  不会出现「进程在跑，但日志、告警、失败一条都看不到」。
+
+**游戏服侧怎么接**（消费这些快照）：加
+`-Dcom.zyd.game.warzone.gameConfigPath=<warzone-game.properties>`（不设 = 不启用战区模块），
+键表与判据见 `mainserver/docs/own-engine-deployment.md` §4.1。
+判据：启动日志出现 `event=warzone.game.module.started ... ready=true`；`ready=false` 时进程仍然可用，
+但业务起活动前必须先问 `readiness(now)`。
+
+**运维怎么看战区状态**：管理通道命令 `warzone_status`（只读）。未启用时明确回 `warzone.enabled:false`；
+远端查询失败回 `EXCEPTION` 并带原因 —— 网络故障不会被显示成「还没发布」。
+
+**跨服进程**：`com.zyd.game.rpc.crossserver.CrossServerProcess`（形态类似 mainserver，但不对接游戏用户）：
+钉死一个战区版本，处理来自 mainserver 的跨服请求，按路由交给处理器后带回结果。
+协议分两层 —— **通用互调**（`peer.proto`：操作名 + 上下文 + 字节负载，不含业务字段；方向无关）
+与**可插拔路由**（`CrossServerRouter`：当前是按战区，将来可按渠道 / 战场 / 自定义键）。
+配置键、退出码与结论表见 `server-rpc/README.md` §10（通用互调层见 §10.1）。
+
+**游戏服侧怎么发跨服调用**：加 `-Dcom.zyd.game.crossserver.clientConfigPath=<crossserver-client.properties>`
+（不设 = 不启用，只打一行 INFO）。键表：`purpose`（必填，须与跨服进程一致）/ `host` / `port`（必填）/
+`deadlineMs`（默认 5000）。业务侧按用途从 `CrossServerRuntime.current(purpose)` 取到网关，再用
+`CrossServerGateway.call(version, zoneId, operation, payload)`；
+**它不做自动重试**（跨服操作可能不幂等），传输故障照常抛，业务结论走返回的 `Status`。
+
+**游戏服怎么被调（入站方向）**：加 `-Dcom.zyd.game.peer.serviceConfigPath=<peer-service.properties>`
+（不设 = 不接受互调调用），键只有一个：`listenPort`（必填；`0` = 系统分配，只用于用例与本地调试）。
+业务操作在引擎初始化期间用 `PeerOperations.registerContract(契约接口, 本地实现, codec 表)` 登记
+（契约就是接口，操作名 = `@PeerContract` 前缀 + 方法名；也可以直接 `register(名字, 处理器)`）——
+服务启动后登记会抛（晚登记不会生效，对端只会看到 `UNSUPPORTED`）。
+排障：向该端口发 `peer.info`，返回 `operations=…;port=…`（实际生效的操作与端口）。
+契约层与调用方写法见 `server-rpc/README.md` §10.2。
+
 ---
 
 ## 5. 客户端接入（线上契约）
