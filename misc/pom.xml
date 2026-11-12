@@ -14,7 +14,7 @@
     <packaging>jar</packaging>
 
     <name>misc</name>
-    <description>公共领域层（自有）：区服目录、战区规则与已发布快照、查询与发布契约。</description>
+    <description>公共领域层（自有）：区服目录、战区规则与已发布快照、查询与发布契约，以及跨角色共享的线上契约常量（Redis key 拼装与前缀、配置库键名、表达式构建器类型号、防沉迷口径）。</description>
 
     <!--
       ## 为什么要有这个模块（2026-11-02 建，任务书 §8.2 / M02）
@@ -61,6 +61,17 @@
     </build>
 
     <dependencies>
+        <!--
+          自有 JDBC 薄封装：只用于 `misc.config` 读两张配置表（CommonConfig / PackageStateConfig）。
+
+          为什么是它而不是借来的 dbconnector：dbconnector 没有 licenses 声明（T06 正在退出），
+          而 jdbc-support 自身只依赖 java.sql —— 引它不会给 misc 带来任何第三方依赖。
+          注意本模块仍然**不持有连接**：连接由组合根建好 DataSource 再传进来。
+        -->
+        <dependency>
+            <groupId>com.zyd.game</groupId>
+            <artifactId>jdbc-support</artifactId>
+        </dependency>
         <!-- 只用于测试。生产代码不依赖任何第三方：见上方「依赖为什么是零第三方」。 -->
         <dependency>
             <groupId>junit</groupId>

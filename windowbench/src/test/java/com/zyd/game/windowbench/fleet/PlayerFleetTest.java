@@ -368,12 +368,21 @@ public class PlayerFleetTest {
      * 判据来自<b>实测</b>的登录铺开时间（第一个到最后一个玩家登录完成的间隔），
      * 而不是"配置里写了 20ms"。这条不成立的话，"慢启动测稳态"的整套方法论就失效了
      * —— 测出来的会是登录风暴，而不是承载量。
+     *
+     * <p><b>容差为什么按比例而不是固定毫秒</b>（2026-11-10）：{@code span} 是
+     * 「最后一个登录完成 − 第一个登录完成」。机器满载时<b>第一个</b>登录本身会被延迟，
+     * 于是 span 变小 —— 实测在整棵聚合构建（14 个模块并行占用 CPU）时得到 172ms，
+     * 而标称 180ms，差 8ms。原来固定容忍 5ms，于是这条在满载下红、单独跑绿（344/344）。
+     * 给 20% 的容差覆盖这种「首个登录被延迟」的抖动；真正区分「错峰有没有生效」的是
+     * {@link #zeroStaggerShouldBeMuchFasterThanStaggered()}（错峰 span 要比风暴 span 大 3 倍以上），
+     * 这条只兜住「错峰被配成 10 倍小」这类量级错误。
      */
     @Test(timeout = 180_000L)
     public void loginStaggerShouldActuallySpreadPlayers() throws Exception {
         int players = 10;
         long staggerMs = 20;
         long expectedSpread = staggerMs * (players - 1);
+        long minimumSpread = expectedSpread * 4 / 5;
         try (StubGameServer server = StubGameServer.swornOk(codec)) {
             FleetConfig config = FleetConfig.loadDefault()
                     .withPlayers(players)
@@ -391,8 +400,9 @@ public class PlayerFleetTest {
             }
 
             assertEquals("全部玩家都应登录成功", players, server.connections());
-            assertTrue("登录铺开时间应至少 " + expectedSpread + "ms（含错峰），实测 " + span + "ms",
-                    span >= expectedSpread - 5);   // 容忍节拍器的亚毫秒抖动
+            assertTrue("登录铺开时间应接近 " + expectedSpread + "ms（错峰生效），实测 " + span
+                            + "ms（下限 " + minimumSpread + "ms）",
+                    span >= minimumSpread);
         }
     }
 

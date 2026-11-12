@@ -24,7 +24,7 @@
 | `src/main/java/com/zyd/game/rpc/warzone/consumer/` | 消费者侧三个角色：`WarZoneGameServerRole` / `WarZoneCrossServerRole` / `WarZoneGmRole`（见 §8），以及**跨服的装配与生命周期** `WarZoneCrossServerModule`（见 §8.1） |
 | `src/main/java/com/zyd/game/rpc/warzone/store/` | 真实数据源（用 `../jdbc-support` 写 SQL）：`JdbcWarZoneStore`（发布记录，实现 `WarZoneRepository` + `WarZoneQuery`）、`JdbcWarZoneRuleSource`（每期规则，三态）、`JdbcZoneDirectorySource`（资源库 → `ZoneDirectorySnapshot`）。表结构见 `../db/` |
 | `src/main/java/com/zyd/game/rpc/peer/` | **通用互调层**（方向无关）：`PeerProto` / `PeerMethods` / `PeerCall` / `PeerResult` / `PeerStatus` / `PeerCallReply` / `PeerCallHandler` / `PeerCallRejectedException` / `PeerMaps` / `PeerCallServer` / `PeerCallClient`（见 §10.1） |
-| `src/main/java/com/zyd/game/rpc/crossserver/` | **跨服 = 通用互调 + 可插拔路由**：`CrossServerRouter`（接口）/ `WarZoneCrossServerRouter`（按战区）/ `CrossServerRouting`（把业务处理器包成带路由的互调处理器）/ `CrossServerClient`（带类型的门面）/ `CrossServerHandler`（业务操作）/ `CrossServerProcess` + `CrossServerProcessConfig`（见 §10） |
+| `src/main/java/com/zyd/game/rpc/crossserver/` | **跨服 = 通用互调 + 可插拔路由**：`CrossServerRouter`（接口）/ `WarZoneCrossServerRouter`（按战区）/ `CrossServerRouting`（把业务处理器包成带路由的互调处理器）/ `CrossServerContracts`（契约实现 → 带路由的处理器）/ `CrossServerOperations`（**处理器登记点**）/ `CrossServerClient`（带类型的门面）/ `CrossServerHandler`（业务操作）/ `CrossServerProcess` + `CrossServerProcessConfig`（见 §10） |
 
 **为什么查询与发布在同一个模块**：曾经拆成 `rpc-query` / `rpc-publish` 用 classpath 保证
 「引了读面的进程调不到写」。本层只对内，而战区本来就是同一份协议 / 同一批类型 / 同一份描述符，
@@ -428,11 +428,35 @@ java -cp "<server-rpc + 依赖 + 日志绑定>" `
 传输故障（`UNAVAILABLE` / `DEADLINE_EXCEEDED`）**照常抛** `StatusRuntimeException` —— 它是「没拿到结论」，
 与上面这些「拿到了结论」在重试与告警上完全不同。
 
-**业务操作怎么接**：实现 `CrossServerHandler`（一个操作一个实现，输入里带着**已经算好的**
-`CrossServerRouter.Route`：分片号 + 回填元信息 + 领域附加对象；处理器不要再自己算路由 ——
-两处算法一漂移就会出现「路由到这里、按另一个组的规则结算」），然后
-`CrossServerRouting.wrap(router, handlers)` 交给 `PeerCallServer`。本进程目前只注册内置诊断操作
-`warzone.info`（返回 `zone=…;group=…;version=…;period=…`）。
+**业务操作怎么接（2026-11-10 起有登记点）**：业务模块自己写一个 `main` —— **先登记、再转调**
+`CrossServerProcess.main(args)`（public 入口，进程参数与退出码都不变）：
+
+```java
+public static void main(String[] args) {
+    // 推荐：契约层（接口即协议），一个接口方法一个操作
+    CrossServerOperations.registerContract(SettleContract.class, new SettleImpl(), SettleCodec.ALL);
+    // 或字节层：自己解负载，输入里带已经算好的 Route
+    // CrossServerOperations.register("settle.reward", call -> ...);
+    CrossServerProcess.main(args);
+}
+```
+
+三种写法各有位置：
+- **契约层**（推荐）：`@PeerContract` 接口 + `PeerMethodCodec`，适配由 `CrossServerContracts.adapt` 完成 ——
+  调用方可以原样用 `PeerRemotes.remote(契约, 客户端, codecs)`，不需要知道对端是跨服进程；
+- **字节层** `CrossServerHandler`：输入里带着**已经算好的** `CrossServerRouter.Route`（分片号 + 回填元信息 +
+  领域附加对象）。处理器**不要再自己算路由** —— 两处算法一漂移就会出现「路由到这里、按另一个组的规则结算」。
+  需要把 group / period 回显出来的**诊断类**操作用这条（契约层拿不到 Route，见 §10.2 的理由）；
+- 内置诊断操作 `warzone.info`（返回 `zone=…;group=…;version=…;period=…`）由进程自己加，**不经过登记表**。
+
+**登记表的三个约束**（与 `mainserver` 的 `PeerOperations` 完全同构）：
+同名操作拒绝（谁生效取决于登记顺序）；端口起来之后 `seal()` → 再登记抛
+（晚登记**不会生效**，对端只看到 `UNSUPPORTED`，与「根本没写这个操作」无法区分）；
+关闭后 `unseal()` → 允许重启重新登记。按契约登记是**先整体校验再登记**（不留半个契约）。
+`READY` 行末尾的 `operations=…` 列出实际生效的操作 —— 排障先看它。
+
+**为什么不按配置类名反射加载**：登记是编译期就能查的事（契约、codec、实现类型）；反射加载会把
+「类名写错」推迟到运行期，失败信息只剩一条 `ClassNotFoundException`。
 
 **换一种路由规则不改协议**：换一个 `CrossServerRouter` 实现即可（按战区 / 渠道 / 战场 / 自定义键）。
 `CrossServerRoutingTest` 用一条**与战区无关**的规则（按 `shard` 上下文键分组）跑完整 loopback，
@@ -512,12 +536,12 @@ public interface WarZoneQueryContract {
 ## 11. 未做
 
 - Redis 侧存储：只做了 MySQL。
-- **跨服业务**：进程入口、通用互调层与可插拔路由都已就绪（§10 / §10.1）；`mainserver` 侧的
-  两个方向也都通了 —— 出站是 `crossserver.CrossServerGateway`（配置键 `purpose` / `host` / `port` /
-  `deadlineMs`，业务按用途从 `CrossServerRuntime.current(purpose)` 取），入站是
-  `peer.PeerService`（配置键 `listenPort`，业务操作在引擎初始化期间用 `PeerOperations.register` 登记，
-  启动后登记会抛）。还缺的是**业务处理器**与「哪类用户请求算跨服、失败怎么处置
-  （重试 / 拒绝 / 告警）」的业务口径。
+- **跨服业务**：进程入口、通用互调层、可插拔路由与**处理器登记点**都已就绪（§10 / §10.1 /
+  `CrossServerOperations`）；`mainserver` 侧的两个方向也都通了 —— 出站是
+  `crossserver.CrossServerGateway`（配置键 `purpose` / `host` / `port` / `deadlineMs`，
+  业务按用途从 `CrossServerRuntime.current(purpose)` 取），入站是 `peer.PeerService`
+  （配置键 `listenPort`，业务操作在引擎初始化期间用 `PeerOperations.register` 登记，启动后登记会抛）。
+  还缺的是**业务处理器**与「哪类用户请求算跨服、失败怎么处置（重试 / 拒绝 / 告警）」的业务口径。
 - **人工发布没有管理通道入口**：命令行模式已就绪（§7.2），但发布进程没有网络管理口 ——
   谁有权限、怎么鉴权、审计落到哪要先定。从游戏服的会话通道发布被**有意排除**（那等于给「谁能改战区」
   开第二个口子）。
