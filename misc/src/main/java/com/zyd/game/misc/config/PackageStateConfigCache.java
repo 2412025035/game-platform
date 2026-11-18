@@ -10,7 +10,7 @@ import java.util.concurrent.locks.ReentrantLock;
 /**
  * <b>包状态配置缓存</b>：{@code PackageStateConfig} 表的只读快照（{@code envId_packageId_version → 配置}），带周期刷新。
  *
- * <p><b>只有 {@code IsUsing = 1} 的行进缓存</b>（与借来实现一致）。所以"查不到"有两种含义：
+ * <p><b>只有 {@code IsUsing = 1} 的行进缓存</b>（与外部实现一致）。所以"查不到"有两种含义：
  * 这条配置不存在，<b>或者</b>它存在但没启用 —— 调用方拿到的都是 {@code null}。
  * 排查时先看表里那一行是不是 {@code IsUsing=0}，别直接怀疑缓存没刷新。
  *
@@ -90,7 +90,7 @@ public final class PackageStateConfigCache {
         reloadLock.lock();
         try {
             cancelHandleQuietly();
-            this.reloadHandle = scheduler.scheduleAtFixedRate(this::reloadQuietly, periodSeconds);
+            this.reloadHandle = scheduler.scheduleWithFixedDelay(this::reloadQuietly, periodSeconds);
         } finally {
             reloadLock.unlock();
         }

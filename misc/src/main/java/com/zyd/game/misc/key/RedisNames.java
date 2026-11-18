@@ -1,12 +1,11 @@
 package com.zyd.game.misc.key;
 
 /**
- * <b>Redis 逻辑库名</b>：自有实现，取代借来的
- * {@code com.cokutau.game.pjc5.misc.constant.RedisNames}（2026-11-11）。
+ * <b>Redis 逻辑库名</b>：自有实现（2026-11-11）。
  *
  * <p>这六个字符串是<b>Redis key 的第一段</b>（{@code counter:...} / {@code rank:...}），
  * 改一个就意味着「线上已有的计数/排行读不到」—— 那是静默的数据分裂，不会报错。
- * 所以值必须与借来版逐字节一致，校验见 {@code BorrowedConstantParityTest}。
+ * 所以值必须与线上既有名字逐字节一致；形状由 {@code ConstsShapeTest} 固定住。
  */
 public class RedisNames {
 

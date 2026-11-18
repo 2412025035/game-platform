@@ -41,20 +41,39 @@ public final class DriverManagerDataSource implements DataSource {
 
     private final String password;
 
+    private final String catalog;
+
     /**
      * @param url      JDBC URL（含库名与参数）
      * @param user     数据库账号
      * @param password 数据库口令（明文；只用于建连接，不进 {@link #toString()}）
      */
     public DriverManagerDataSource(String url, String user, String password) {
+        this(url, user, password, null);
+    }
+
+    /**
+     * 带库名（{@code catalog}）的版本：连接建好后先 {@code setCatalog}。
+     *
+     * <p><b>为什么需要它</b>：库里登记的连接串常常只有主机与端口（库名在「逻辑库 → 物理库」的
+     * 映射表里，例如外部 {@code dbconnector} 的 {@code PhysicalDbDefine.realName}），
+     * 而 MySQL 在 URL 不带库名时执行 {@code SELECT ... FROM CommonConfig} 会回
+     * {@code errorCode=1046 No database selected}（2026-11-13 在本仓库实测，见
+     * {@code platform-results/2026-11-13_zone-startup-summary/}）。外部的 {@code ConnPoolDb#getConnection(int)}
+     * 也是这么做的（{@code javap} 实测：{@code ConnPool.setCatalog(realName)}），这里对齐同一语义。
+     *
+     * @param catalog 要切到的库名；{@code null} 表示不改，由 {@code url} 决定（与旧行为一致）
+     */
+    public DriverManagerDataSource(String url, String user, String password, String catalog) {
         this.url = Objects.requireNonNull(url, "url");
         this.user = Objects.requireNonNull(user, "user");
         this.password = Objects.requireNonNull(password, "password");
+        this.catalog = catalog;
     }
 
     @Override
     public Connection getConnection() throws SQLException {
-        return DriverManager.getConnection(url, user, password);
+        return applyCatalog(DriverManager.getConnection(url, user, password));
     }
 
     /**
@@ -65,7 +84,31 @@ public final class DriverManagerDataSource implements DataSource {
      */
     @Override
     public Connection getConnection(String username, String passwd) throws SQLException {
-        return DriverManager.getConnection(url, username, passwd);
+        return applyCatalog(DriverManager.getConnection(url, username, passwd));
+    }
+
+    /**
+     * 切库；切不到就<b>关掉连接并抛</b>。
+     *
+     * <p>为什么不吞掉异常继续返回连接：那条连接要么连在 {@code url} 指定的库上、要么根本没库，
+     * 于是后续查询读到的是<b>另一个库的数据</b>或直接 1046 —— 两种都比「建连接失败」难查得多，
+     * 而且错误位置离真正原因（库名配错）很远。
+     */
+    private Connection applyCatalog(Connection connection) throws SQLException {
+        if (catalog == null) {
+            return connection;
+        }
+        try {
+            connection.setCatalog(catalog);
+            return connection;
+        } catch (SQLException e) {
+            try {
+                connection.close();
+            } catch (SQLException closeFailure) {
+                e.addSuppressed(closeFailure);
+            }
+            throw e;
+        }
     }
 
     @Override
@@ -113,6 +156,7 @@ public final class DriverManagerDataSource implements DataSource {
     /** 口令打成 {@code ***}：本对象常被顺手打进日志或异常消息。 */
     @Override
     public String toString() {
-        return "DriverManagerDataSource[url=" + url + ", user=" + user + ", password=***]";
+        return "DriverManagerDataSource[url=" + url + ", user=" + user
+                + (catalog == null ? "" : ", catalog=" + catalog) + ", password=***]";
     }
 }

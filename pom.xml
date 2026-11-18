@@ -50,9 +50,12 @@
          不可再分发。上游通用库:* 与 com.example.protocol:* 就是因此删除的；
       3. **必须持有全部版权才能卖商业授权**：外部贡献一律走 CLA（见 CLA.md）。
          一旦有人按 AGPL 贡献而没签 CLA，这份代码就再也无法用于商业授权；
-      4. **JDBC 驱动仍然不打包**：MySQL Connector/J 是 GPL-2.0 + FOSS 例外，
-         是否覆盖 AGPL 需要逐个版本确认，所以维持"由部署方自备"（见 windowbench 的
-         mysql-driver profile 与 docs/user-guide.md）。
+      4. **JDBC 驱动默认打包 MariaDB Connector/J（LGPL-2.1）**，**不打包 MySQL Connector/J**。
+         理由：MySQL 驱动是 GPL-2.0 + FOSS 例外 —— 以 AGPL 分发时 8.0.x 的 Universal FOSS Exception
+         覆盖得住，但那条例外明确不覆盖「与非 FOSS 软件一起分发」，即商业授权版不能带它；
+         LGPL-2.1 两种授权下都能随包分发。
+         **仍然支持换成 MySQL 原生驱动部署**：把 jar 放进发行根 `lib/`、把 `Resource_Driver`
+         改成 `com.mysql.cj.jdbc.Driver` 即可（URL 不用动，见 dependencyManagement 里那条注释的实测）。
 
       ## 文件分工
 
@@ -131,6 +134,12 @@
              server-rpc 的 `com.zyd.game.rpc.warzone.store` 用它写 WarZoneRepository 的 MySQL 实现，
              所以必须排在 server-rpc 之前。 -->
         <module>jdbc-support</module>
+        <!-- jdbc-pool：自有的连接池装配（HikariCP）+ 启动期驱动体检。
+             与 jdbc-support 分开是有意的：那边定位「零第三方依赖、只用 java.sql」，
+             而连接池必然拖进 HikariCP 与 commons-beanutils，合成一个模块会让
+             「只想写两条 SQL」的模块也被迫带上一个连接池。
+             它不依赖任何 com.cokutau 构件（不可再分发的那些），装配层由 mainserver 承担。 -->
+        <module>jdbc-pool</module>
         <!-- rpc-core：跨进程调用的传输底座（gRPC + 描述符加载），**不含业务消息**。
              server-rpc：服务器间互调协议面（战区的查询与发布），只对内。
               server-rpc 依赖 rpc-core、misc 与 jdbc-support，排在它们之后（它同时装战区的协议面与 JDBC 存储实现）。 -->
@@ -177,6 +186,15 @@
 
         <slf4j.version>1.7.36</slf4j.version>
         <log4j2.version>2.17.2</log4j2.version>
+        <!--
+          连接池版本集中一处（jdbc-pool 与 mainserver 都引用）。
+          2.7.2 是离线仓库里唯一的版本；外部 dbconnector 声明的是 4.0.3，
+          升到 4.x 需要联网下载，属单独的升级任务（升之前先确认它的 Java 8+ 要求
+          与 Maven 坐标变化：4.x 起 artifactId 仍是 HikariCP，但不再传递 slf4j）。
+        -->
+        <hikaricp.version>2.7.2</hikaricp.version>
+        <!-- 连接池属性注入（把配置表里的键按 setter 名写进 HikariConfig）。Apache-2.0。 -->
+        <commons.beanutils.version>1.9.2</commons.beanutils.version>
         <!--
           gRPC 版本集中一处（RPC02 实验后的可行组合，见任务书 §10.6.1）：
           **gRPC 1.62.2 + protobuf 3.21.12 + netty 4.1.139**。
@@ -237,6 +255,11 @@
             <dependency>
                 <groupId>com.zyd.game</groupId>
                 <artifactId>jdbc-support</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.zyd.game</groupId>
+                <artifactId>jdbc-pool</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
@@ -346,6 +369,23 @@
             </dependency>
 
             <!--
+              连接池：jdbc-pool 与 mainserver 都引用，版本在这里钉一处。
+              为什么用 HikariCP 而不是 c3p0：外部 dbconnector 的配置表里
+              connPoolClassName 默认就指向 Hikari 实现，换别的池要同时改部署数据。
+            -->
+            <dependency>
+                <groupId>com.zaxxer</groupId>
+                <artifactId>HikariCP</artifactId>
+                <version>${hikaricp.version}</version>
+            </dependency>
+            <!-- 把配置表里的连接池参数按 setter 名写进 HikariConfig（jdbc-pool 用）。 -->
+            <dependency>
+                <groupId>commons-beanutils</groupId>
+                <artifactId>commons-beanutils</artifactId>
+                <version>${commons.beanutils.version}</version>
+            </dependency>
+
+            <!--
               诊断日志：windowbench 直接依赖 log4j2，不走 SLF4J 门面。
               为什么：压测工具需要确定的日志行为，走门面等于"日志去哪由 classpath 装配顺序决定"。
             -->
@@ -437,8 +477,8 @@
                 3.10.0 / 3.21.12 / 4.28.3 都有这个名字，3.22.5 / 3.23.4 / 3.24.4 / 3.25.x 都没有。
               - **3.21.12 已实测**：`protobuf-support` 编译通过 + 32 个用例全绿；
                 与 gRPC 1.62.2 + netty 4.1.139 的组合通过（RPC02 案例 06）。
-              证据：`platform/results/2026-11-02_DEP02/`（隔离工程逐版本编译）、
-              `platform/results/2026-11-02_RPC02/`（五组 loopback 矩阵）。
+              证据：`platform-results/2026-11-02_DEP02/`（隔离工程逐版本编译）、
+              `platform-results/2026-11-02_RPC02/`（五组 loopback 矩阵）。
 
               ## 生成代码不需要同步换 protoc
 
@@ -540,6 +580,32 @@
                 <groupId>org.yaml</groupId>
                 <artifactId>snakeyaml</artifactId>
                 <version>2.2</version>
+            </dependency>
+
+            <!--
+              JDBC 驱动：<b>默认打包 MariaDB Connector/J（LGPL-2.1）</b>。
+
+              为什么是它而不是 MySQL Connector/J：MySQL 驱动是 GPL-2.0 + FOSS 例外。
+              以 AGPL 分发时 8.0.x 的 Universal FOSS Exception 覆盖得住（它认「任何 OSI 认可 /
+              FSF 自由许可」），但那条例外明确不覆盖「与非 FOSS 软件一起分发」——
+              也就是**商业授权版不能带它**。而 MariaDB 驱动是 LGPL-2.1，与 AGPL-3.0 兼容，
+              两种授权下都能随包分发（见 platform/README.md §0 的四条硬约束）。
+
+              与 MySQL 服务器的兼容性（2026-11-17 实测，MySQL 5.7.44）：
+                - {@code jdbc:mysql://host:3306/db?permitMysqlScheme=true} → 可连（驱动自报 MySQL 5.7.44）；
+                - {@code jdbc:mariadb://host:3306/db}                     → 可连；
+                - 不带 {@code permitMysqlScheme} 的 {@code jdbc:mysql://}  → "No suitable driver"（3.x 起拒收该前缀）。
+              所以部署配置里 URL 要带 {@code permitMysqlScheme=true}；MySQL 驱动**忽略**这个未知参数
+              （同一 URL 实测两边都能连），于是「换驱动」只改 {@code Resource_Driver} 一个键。
+
+              替换部署：把驱动 jar 放进发行根 {@code lib/}，把 {@code Resource_Driver} 改成
+              {@code com.mysql.cj.jdbc.Driver}，URL 不用动。见 docs/user-guide.md §驱动 与
+              mainserver/docs/own-engine-deployment.md。
+            -->
+            <dependency>
+                <groupId>org.mariadb.jdbc</groupId>
+                <artifactId>mariadb-java-client</artifactId>
+                <version>3.4.1</version>
             </dependency>
         </dependencies>
     </dependencyManagement>

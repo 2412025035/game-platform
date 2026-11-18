@@ -5,6 +5,7 @@
 /engine-api/target/
 /engine-demo/target/
 /jdbc-support/target/
+/jdbc-pool/target/
 /mainserver/target/
 /misc/target/
 /protobuf-support/target/

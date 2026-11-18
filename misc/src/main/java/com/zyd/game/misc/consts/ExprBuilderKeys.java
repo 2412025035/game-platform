@@ -1,15 +1,13 @@
 package com.zyd.game.misc.consts;
 
 /**
- * <b>表达式构建器的类型键</b>：自有实现，取代借来的
- * {@code com.cokutau.game.pjc5.misc.constant.ExprBuilderKeys}（2026-11-11）。
+ * <b>表达式构建器的类型键</b>：自有实现（2026-11-11）。
  *
- * <p><b>值是从借来构件的常量池逐个抄出来的，一个都不能改</b>：它们是配置表里
- * {@code exprBuilder} 的类型号，改了等于把配置指向另一个构建器。数值本身没有语义
- * （{@code "42"} 是空洞，借来版就没有），所以不要「顺手重排」。
+ * <p><b>一个都不能改</b>：它们是配置表里 {@code exprBuilder} 的类型号，
+ * 改了等于把配置指向另一个构建器。数值本身没有语义
+ * （{@code "42"} 是空洞，线上既有配置里就没有），所以不要「顺手重排」。
  *
- * <p>校验方式见 {@code BorrowedConstantParityTest}：反射逐个比对自有类与借来类的
- * {@code public static final String} 字段，值不等就失败。借来构件删掉时那个用例一起删。
+ * <p>值必须与线上既有类型号逐字节一致；形状由 {@code ConstsShapeTest} 固定住。
  */
 public class ExprBuilderKeys {
 

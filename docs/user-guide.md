@@ -121,31 +121,146 @@ java -cp "..." com.zyd.game.windowbench.cli.FleetMain \
 选项表与脚本语义见 `platform/windowbench/docs/02-fleet-load.md`。
 只想确认"工具链本身是对的"时，用 `RunFleetAgainstStub`（自带桩服务器，不依赖任何外部设施）。
 
-#### 路径 C 的数据库：`--zone=auto` 需要你自己提供 JDBC 驱动
+#### 路径 C 的数据库：`--zone=auto` 用的 JDBC 驱动
 
-`--zone=auto` 会去 `resource` 库的 `ZoneConfig` 表查"这台服服务哪些 zone"（连接信息来自
+`--zone=auto` 会去 `resource` 库的 `ZoneConfig` 表查「这台服服务哪些 zone」（连接信息来自
 `msWorkspaceConfig.xml` 的 `Resource_URL` / `Resource_User` / `Resource_Password`）。
-这条路径**需要 JDBC 驱动，而本工程不打包它**。
+
+**默认驱动是 MariaDB Connector/J（LGPL-2.1），随包分发**（2026-11-17 起）。
+MySQL Connector/J 仍然支持，但要**由部署方自备**（它是 GPL-2.0，不能被商业授权版携带）。
 
 | 项 | 结论 |
 |---|---|
-| 为什么不在依赖里 | MySQL Connector/J 是 **GPL-2.0 + FOSS 例外**。打进发行包等于让每个拿到包的人承担一次 GPL 再分发义务，而本工程整体是 **AGPL-3.0（双许可，见 `COMMERCIAL-LICENSE.md`）**，两者是否兼容需逐版本确认 |
-| 本工程依赖什么 | 只有 JDK 的 `java.sql`（`DriverManager`）。驱动**由运行方提供**，与 SLF4J 绑定同一个模式（§2.5） |
-| 本机/IDE 怎么跑通 | `mvn -Pmysql-driver ...`（见 `windowbench/pom.xml` 里该 profile 的注释），或把驱动 jar 加进 `-cp` |
-| 发行包怎么跑通 | 把 `mysql-connector-j-*.jar` 放进 `<发行根>/lib/`（启动脚本把 `lib/*` 整体加进 classpath） |
-| 忘了放会怎样 | 直接报 **"classpath 上没有能处理该 URL 的 JDBC 驱动"**，并给出上面两条办法。**不会**说成"网络/密码问题"（这条由 `ZoneResolverDriverTest` 守着） |
+| 默认带什么 | `org.mariadb.jdbc:mariadb-java-client`（LGPL-2.1，与 AGPL-3.0 兼容）。发行包的 `lib/` 里就有它 |
+| 为什么默认不是 MySQL 驱动 | MySQL Connector/J 是 **GPL-2.0 + FOSS 例外**。以 AGPL 分发时 8.0.x 的 Universal FOSS Exception 覆盖得住，但那条例外**明确不覆盖「与非 FOSS 软件一起分发」**——即商业授权版不能带它 |
+| 换回 MySQL 原生驱动 | 把 `mysql-connector-j-*.jar` 放进 `<发行根>/lib/`，再把**两处**驱动类名改成 `com.mysql.cj.jdbc.Driver`（见下一节「驱动类名出现在两处」）。URL 不用动 |
+| 本机/IDE 怎么跑通 | 默认即可（驱动已打包）；要用 MySQL 驱动就 `mvn -Pmysql-driver ...`（见 `windowbench/pom.xml` 里该 profile 的注释） |
+| 忘了放驱动会怎样 | 直接报 **「classpath 上没有能处理该 URL 的 JDBC 驱动」**，并给出上面两条办法。**不会**说成「网络/密码问题」（这条由 `ZoneResolverDriverTest` 守着） |
 | 不想碰数据库 | 显式给 `--zone=<id>`，完全跳过自动解析 |
 | 口令是密文怎么办 | `Resource_CipherPwd=true` 时口令是 DES 密文，需要 `-Dwindowbench.workspace.cipherKey=<密钥>`；**本工具不再内置密钥**（那是目标系统的密钥），不传就明确报错。也可以把配置改成明文（`Resource_CipherPwd=false`） |
+
+**先澄清一个因果**（不然容易以为「要先连库才知道驱动」）：**没有循环**。
+`Resource_Driver`（**文件**）是连 resource 库之前唯一能读的东西，它必须与 classpath 上的驱动匹配；
+`ResourceConf.Driver`（**表**）只在**已经连上 resource 库之后**才被读，用来开各个业务库。
+所以顺序是「先文件、后表」两级，切换驱动时两处都要改。
+
+**驱动名出现在两处，切换时两处都要改**（这是实测踩到的）：
+
+| 位置 | 作用 | MariaDB | MySQL |
+|---|---|---|---|
+| `msWorkspaceConfig.xml` 的 `Resource_Driver` | 连 **resource 库**（读 `ResourceConf` 表） | `org.mariadb.jdbc.Driver` | `com.mysql.cj.jdbc.Driver` |
+| **resource 库 `ResourceConf` 表的 `Driver` 列** | 连**每个业务库**（gmlog / stat / user …） | `org.mariadb.jdbc.Driver` | `com.mysql.cj.jdbc.Driver` |
+
+只改第一处、第二处仍是 MySQL 时的现象：基础设施第 1 段失败，日志是
+`Failed to load driver class com.mysql.cj.jdbc.Driver from HikariConfig class classloader`
+（Hikari 拿 `ResourceConf.Driver` 去加载，而 classpath 上只有 MariaDB 驱动）。
+所以切换驱动 = **改配置键 + 一条 `UPDATE ResourceConf SET Driver='org.mariadb.jdbc.Driver'`**
+（这条 SQL 用任意 mysql / mariadb 客户端执行即可，**不需要应用先起来**）。
+
+**能不能让库里干脆不写驱动名？现在不行，但这是正确的方向**（2026-11-17 实测）：
+
+| 做法 | 实测结果 |
+|---|---|
+| Hikari **完全不调** `setDriverClassName`（让 JDBC 4 `DriverManager` 按 URL 自动发现） | ✅ 成功：classpath 上只有 MariaDB 驱动也能连 MySQL 5.7.44，`getDriverName()` 显示 `MariaDB Connector/J` |
+| `driverClassName = ""`（把那一列改成空串） | ❌ `Failed to load driver class `（空串不被当 null） |
+| `driverClassName = null` | ❌ `NullPointerException` |
+
+也就是说：**「库里不写驱动名」需要连接池装配配合**（`driver` 为空/缺失时干脆不调那个 setter）。
+
+### 已经提供：`OwnConnPool`（自有连接池，驱动无关）
+
+连接池分两层，**装配逻辑在公共模块，适配层在游戏服**：
+
+| 层 | 位置 | 是什么 |
+|---|---|---|
+| 装配逻辑 | `platform/jdbc-pool`（`com.zyd.game:jdbc-pool`，包 `com.zyd.game.jdbc.pool`） | `HikariPools` 建池 + `DriverPreflight` 体检。**不依赖任何外部构件**，游戏服 / 跨服 / 压测都能用 |
+| 适配层 | `mainserver` 的 `com.zyd.game.gameserver.db.OwnConnPool` | 把外部 `ConnPoolInfo` 翻译成 `HikariPools` 的入参。外部 `ConnPoolProvider` 按类名反射创建它，所以这个类名是部署数据里要填的那个 |
+
+`OwnConnPool` 的行为与外部 `HikariCPConnPool` 一致，只有驱动那一处不同（三种情况）：
+
+| 资源库 `ResourceConf.Driver` | `OwnConnPool` 的行为 |
+|---|---|
+| 空 / NULL | **不指定**驱动，走 JDBC 4 按 URL 自动发现 |
+| 非空且 classpath 上能加载 | 照旧指定（尊重显式配置） |
+| 非空但 classpath 上加载不到 | **不指定**并记一条 WARN（「改为按 URL 自动发现」）—— 这就是「换驱动只换 jar」 |
+
+**宽容的边界：URL 必须有人认领**。上面第 3 条只对「有别的驱动能处理这个 URL」有效。
+反例是 **JDBC 监控开关**：`ResourceConf` 里 `ConfType='db'`、`ConfKey='enableJdbcMonitor'` 为 true 时，外部
+`MasterSlaveConnPool` 会把驱动固定成 `com.p6spy.engine.spy.P6SpyDriver`、URL 换成
+`jdbc:p6spy:...`；**P6Spy 不在 classpath 时没有任何驱动认领那个前缀**。
+此时若还「不指定驱动」，池会**建成功**、然后每次取连接都 `No suitable driver`（启动正常、业务全挂）。
+所以 `HikariPools` 在建池期多做一次判定（`checkUrlServable`），没人认领就**当场失败**并指名 URL 与驱动。
+
+| 现象 | 含义 |
+|---|---|
+| 启动时抛「当前 classpath 上没有任何 JDBC 驱动能处理这个 URL」 | 驱动 jar 没放，或 `enableJdbcMonitor=true` 但 P6Spy 没放。按错误信息里的两条修法处理 |
+| 启动正常、第一次查询报 `No suitable driver` | 说明连的是**外部** `HikariCPConnPool`（`connPoolClassName` 还没改成 `OwnConnPool`），它不认驱动列为空 |
+
+**怎么让它生效**（一次性，之后驱动与库配置彻底解耦）。**注意配置的真实形状**
+（2026-11-17 在资源库上核对过）：它不是某个 JSON 列，而是 `ResourceConf` 表的**一行**：
+
+```sql
+-- 改之前
+SELECT ConfType, ConfScopes, AppScopes, ConfKey, ConfValue FROM ResourceConf
+ WHERE ConfType = 'connPool' AND ConfKey = 'connPoolClassName';
+-- connPool | %/%/% | % | connPoolClassName | com.cokutau.common.dbconnector.HikariCPConnPool
+
+UPDATE ResourceConf SET ConfValue = 'com.zyd.game.gameserver.db.OwnConnPool'
+ WHERE ConfType = 'connPool' AND ConfKey = 'connPoolClassName';
+```
+
+> 为什么不能自动生效：外部 `ConnPoolProvider` 是按 `ConnPoolInfo.className`
+> （= 上面那一行）反射创建的，而这个值在数据库里。代码侧能做的只有
+> 「体检 + 指名修法」，见下一节。
+
+**配套：业务库 URL 要带 `permitMysqlScheme=true`**。`ConfType='db'`、`ConfKey='url'` 那一行是
+URL 模板（含 `${IP}` / `${Port}` 占位）。classpath 上只有 MariaDB 驱动时，模板不带这个参数会让
+`checkUrlServable` 当场失败（这是正确行为：没人认领 `jdbc:mysql:` 前缀）。MySQL 驱动忽略该参数，
+所以加上它对「换回 MySQL」零影响：
+
+```sql
+UPDATE ResourceConf SET ConfValue = CONCAT(ConfValue, '&permitMysqlScheme=true')
+ WHERE ConfType = 'db' AND ConfKey = 'url' AND ConfValue NOT LIKE '%permitMysqlScheme%';
+```
+
+**启动期体检（已内置）**：`DbConfigInitial` 在建连接池<b>之前</b>调
+`DbDriverPreflight.report(...)`（游戏服的翻译层）→ `jdbc-pool` 的 `DriverPreflight`，
+把「驱动列在当前 classpath 上加载不到」的库一次性列出来，并按**当前装配状态**给修法：
+还没换成 `OwnConnPool` 时提示「怎么换」；已经换了则说明「这些连接仍会建立，剩下的只是配置漂移」。
+判据：日志里出现 `<DriverPreflight> 有 N 个驱动类在当前 classpath 上加载不到`。
+
+**还没做的**：外部 `dbconnector` 全量自有化（`Db` / `DbCommands` / `DbResource` 那一整套）。
+在那之前 `OwnConnPool` 只替换「连接池」这一层，装配仍走外部 `DbManager`。
+
+**URL 写法（两边通用）**：保留 `jdbc:mysql://` 前缀，但**必须带 `permitMysqlScheme=true`**：
+
+```
+jdbc:mysql://<host>:3306/<db>?permitMysqlScheme=true
+```
+
+- MariaDB 3.x 驱动：不带这个参数会拒收 `jdbc:mysql:` 前缀（报 `No suitable driver found`）；
+- MySQL 8 驱动：**忽略**这个未知参数（同一 URL 实测两边都能连），所以切回 MySQL 时 URL 不用改。
+
+也可以用 `jdbc:mariadb://<host>:3306/<db>`，但那样切回 MySQL 就要改 URL —— 不推荐。
+
+**兼容性实测（2026-11-17，MySQL 5.7.44）**：
+
+| 组合 | 结果 |
+|---|---|
+| `org.mariadb.jdbc.Driver` + `jdbc:mysql://...?permitMysqlScheme=true`（`DriverManager`） | 通过，自报 `MySQL 5.7.44` |
+| 同上，走 **HikariCP 2.7.2**（本工程实际用的池） | 通过，`SELECT VERSION()` → `5.7.44` |
+| `org.mariadb.jdbc.Driver` + `jdbc:mysql://...`（**不带** permitMysqlScheme） | 失败：`No suitable driver found` |
+| `com.mysql.cj.jdbc.Driver` + 同一 URL（带 permitMysqlScheme） | 通过（未知参数被忽略） |
 
 **选哪个驱动**（你自己的业务侧也要用库时，同样适用）：
 
 | 驱动 | 许可 | 取舍 |
 |---|---|---|
+| `org.mariadb.jdbc:mariadb-java-client` | **LGPL-2.1** | 与 MySQL 服务器线协议兼容；与 AGPL-3.0 兼容，两种授权下都能随包分发。**默认选它**。代价：极少数 MySQL 专属特性/认证插件要自己验证 |
 | `com.mysql:mysql-connector-j`（8.0.31 起的新坐标；旧坐标 `mysql:mysql-connector-java`） | GPL-2.0 + FOSS 例外 | 官方、兼容性最好。**不要打进你的发行包**；作为使用方自备的运行时依赖，GPL 义务落在部署方，这是最干净的用法 |
-| `org.mariadb.jdbc:mariadb-java-client` | **LGPL-2.1** | 与 MySQL 服务器线协议兼容。若你的合规清单禁 GPL，这是替代方案；代价是认证插件/边缘特性要自己验证 |
 
 **连接池**：用 **HikariCP**（`com.zaxxer:HikariCP`，Apache-2.0），不要用 c3p0
-（LGPL-2.1 / EPL-1.0 双许可）—— 后者是上一版借来的 `dbconnector` 带进来的，已经随它一起删掉了。
+（LGPL-2.1 / EPL-1.0 双许可）—— 后者是上一版外部的 `dbconnector` 带进来的，已经随它一起删掉了。
 池是**你的业务侧**的选择，`platform` 不替你决定：本工程的库只依赖 `java.sql`，
 所以换池不需要改本工程的任何代码。
 
@@ -198,7 +313,7 @@ messageHandlerFactory:
       requestMsgInputType: 1     # 0=protobuf，非 0=JSON
 ```
 
-> **更省事的做法**：随便跑一次路径 A，把 `results/<时间戳>-.../engine-config/` 整个目录拷走 ——
+> **更省事的做法**：随便跑一次路径 A，把 `platform-results/<时间戳>-.../engine-config/` 整个目录拷走 ——
 > 里面有 `engine.yaml` / `transport.yaml` / `handler.yaml` / `proto/`，是**实测能跑起来**的那一份。
 
 ### 2.3 系统属性（引擎只认这四个 + 一个日志配置）
@@ -595,7 +710,7 @@ KCP 的 `conv` 是 **32 位非零整数，由客户端自己选**：同一客户
 
 ### 6.4 结果文件怎么读
 
-一次运行 = 一个目录 `results/<时间戳>-<模式>-<链路>/`：
+一次运行 = 一个目录 `platform-results/<时间戳>-<模式>-<链路>/`：
 
 | 文件 | 内容 |
 |---|---|
@@ -607,7 +722,7 @@ KCP 的 `conv` 是 **32 位非零整数，由客户端自己选**：同一客户
 | `conclusion.txt` | 结论 + **适用前提** |
 | `engine-config/` | 这一轮真实用过的引擎配置 + proto 夹具 |
 
-跨运行汇总：`results/windows-history.tsv` / `broadcast-history.tsv`（`transport` 列区分
+跨运行汇总：`platform-results/windows-history.tsv` / `broadcast-history.tsv`（`transport` 列区分
 `tcp` / `udp` / `kcp` / `kcp+aead` / `kcp+aead-session`）。
 
 **三个最容易读错的地方**：

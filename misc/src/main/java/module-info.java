@@ -37,6 +37,13 @@
  *       Redis key 的拼装规则与前缀、配置库键名、表达式构建器类型号、防沉迷口径。
  *       它们不属于任何单个服的业务，复制会漂移、反向依赖会破坏依赖方向，所以放公共层。
  *       两个包都只用 {@code java.base}，<b>没有给本模块引入 requires</b>。</li>
+ *   <li>{@code time}（2026-11-12 新增）—— <b>时间参数</b>（{@code TimeParam} / {@code TimeParamKey} /
+ *       {@code TimeParamProvider}）：区服、合服单元、用户都要提供同一组上下文时间点，
+ *       而时间表达式只认识"参数表"。同样只用 {@code java.base}。</li>
+ *   <li>{@code objectstorage}（2026-11-18 新增）—— <b>对象存储</b>：把一整块 Java 对象
+ *       按 {@code (id, key)} 序列化进数据库 blob 列。放公共层是因为它是<b>跨进程的字节契约</b>：
+ *       游戏服、跨服、发布进程各写一份就会「读不出对方写的字节」。连接由组合根给
+ *       （只认 {@code DataSource}），本模块不建池。</li>
  * </ul>
  *
  * @see com.zyd.game.misc.key
@@ -61,6 +68,8 @@ module com.zyd.game.misc {
     exports com.zyd.game.misc.key;
     exports com.zyd.game.misc.consts;
     exports com.zyd.game.misc.config;
+    exports com.zyd.game.misc.time;
+    exports com.zyd.game.misc.objectstorage;
     exports com.zyd.game.misc.zone;
     exports com.zyd.game.misc.warzone;
     exports com.zyd.game.misc.warzone.publish;

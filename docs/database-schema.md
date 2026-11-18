@@ -1,7 +1,7 @@
 # 数据库结构与初始化（**索引与流程**）
 
 > **表结构不写在这份文件里**：建表 SQL 全部在 `platform/db/`（`00-` 建库 → `10-` platform 自己的表 →
-> `90-` 借来工程的本地镜像）。这份文件负责回答**为什么**、**谁在用**、**怎么初始化**、**怎么校验**。
+> `90-` 外部工程的本地镜像）。这份文件负责回答**为什么**、**谁在用**、**怎么初始化**、**怎么校验**。
 > 规则见 `.github/copilot-instructions.md` §八。
 
 ## 1. 先看清一件事：`platform` 目前**不拥有**任何正在使用的数据库
@@ -12,14 +12,19 @@
 | `misc` | **零**（设计约束：只用 `java.base`；`MiscClasspathIsolationTest` 断言 classpath 上没有 mysql 驱动） |
 | `rpc-core` | **零**（只传数据，不碰库） |
 | `server-rpc` | **读写 `platform_warzone`**（`store.JdbcWarZoneStore` / `store.JdbcWarZoneRuleSource`），**只读**资源库的 `ZoneConfig` / `ZoneResource`（`store.JdbcZoneDirectorySource`）；驱动由部署方提供，**不进 pom** |
-| `mainserver` | **通过借来的 `dbconnector` 读写外部库**（库组见 §3）；本工程没有自己的建库脚本 |
+| `mainserver` | **通过外部的 `dbconnector` 读写外部库**（库组见 §3）；本工程没有自己的建库脚本 |
 
 所以本文件覆盖两类库表：
 
-1. **借来工程的库**（我们不拥有，但 `mainserver` 必须读写）：结构镜像在
-   `platform/db/90-borrowed-schema-mirror.sql`，权威来源是 `server/db/**` 的迁移链；
+1. **外部工程的库**（我们不拥有，但 `mainserver` 必须读写）：结构镜像在
+   `platform/db/90-external-schema-mirror.sql`，权威来源是 `server/db/**` 的迁移链；
 2. **`platform` 自己的表**（战区发布记录 + 每期规则）：`platform/db/10-platform-warzone.sql`，
    **已接线**（`server-rpc` 的 `store` 包，真实库 23 条用例）。
+
+**本地开发的资源库完全在本机**（2026-11-17 起）：`resource` 库由
+`server/db/**` 的迁移链在本机建出来，再套一层 `platform/db/92-local-resource-overlay.sql`
+指向 `127.0.0.1`。一条命令的做法见 §5.0；实测见 `platform-results/2026-11-17_local-resource-db/`。
+使用期留下的教训写在那份 README 里（共享库上「改一行配置」不是本地动作）。
 
 ## 2. 本机实例（不写口令）
 
@@ -27,14 +32,12 @@
 |---|---|
 | 实例 | 本机已装 MySQL **5.7.44**，`G:\mysql-5.7.44-winx64`，Windows 服务名 `MySQL`，端口 `3306` |
 | 客户端 | `G:\mysql-5.7.44-winx64\bin\mysql.exe`、`mysqldump.exe` |
-| 口令 | **不在仓库里**。用 `--defaults-extra-file` 指向仓库之外的文件（§5）。`msWorkspaceConfig.xml` 里的 `Resource_Password` 是借来工程的密文，由 `dbconnector` 按自己的规则解密，**不要抄进新代码** |
+| 口令 | **不在仓库里**。用 `--defaults-extra-file` 指向仓库之外的文件（§5）。`msWorkspaceConfig.xml` 里的 `Resource_Password` 是外部工程的密文，由 `dbconnector` 按自己的规则解密，**不要抄进新代码** |
 | 驱动 | `com.mysql.cj.jdbc.Driver`（部署方提供；**GPL-2.0，不进本工程依赖**，见 `THIRD-PARTY-LICENSES.md`） |
 
-> **本机实例不是迁移前的真实库**（2026-11-03 实测）：它里面只有 `db_cggame` / `library` 两个业务库，
-> **没有**这些业务库（`user` / `account` / …）。探针用的真实库在部署环境里（`msWorkspaceConfig.xml` 的 `RESOURCE` 组指向
-> `10.10.11.231`，其余库组的映射由部署方 resource 根目录提供）。
-> 所以本机实例的用途是**验证建表脚本**（`db/*.sql`），不要拿它当「线上库的副本」做结构比对 ——
-> 要比对得连部署环境那台。
+> **本机实例现在就是完整的开发库**（2026-11-17 起）：资源库与业务库都在本机，
+> 由 `db/*.sql` 与迁移链建出来（§5.0）。此前它还只是「验证建表脚本」用的空壳（只有 `db_cggame` / `library`），
+> 那种状态下**不要**拿它当「线上库的副本」做结构比对；现在本地就是唯一开发环境，不需要再连任何外部实例。
 
 ## 3. 库组（`com.cokutau.common.dbconnector.DbNames`）
 
@@ -61,10 +64,10 @@
 
 | 对象 | 命名 | 说明 |
 |---|---|---|
-| 物理库 | `user` / `account` / `channel` / `zone` / `config` / `warzone` / `userlog` / `zonelog` / `resource` | **不带 `pjc5` 前缀**（那是借来工程的产品名），也不加别的项目前缀 —— 直接按库组语义命名 |
-| `platform` 自己的库 | `platform_warzone` | 与借来的 `warzone` 库区分：同名会让人以为它是借来工程的 |
-| 表名 | 沿用借来工程原名（`userdata` / `account` / `c_counter` …） | 表名本来就没有 `pjc5`，且**被 SQL 字符串写死**，不改 |
-| 迁移链文件名 | 仍是 `pjc5_<family>.sql` | 那是借来工程仓库里的真名，改它等于改别人的仓库；它只用于「哪个文件对应哪个库」 |
+| 物理库 | `user` / `account` / `channel` / `zone` / `config` / `warzone` / `userlog` / `zonelog` / `resource` | **不带 `pjc5` 前缀**（那是外部工程的产品名），也不加别的项目前缀 —— 直接按库组语义命名 |
+| `platform` 自己的库 | `platform_warzone` | 与外部的 `warzone` 库区分：同名会让人以为它是外部工程的 |
+| 表名 | 沿用外部工程原名（`userdata` / `account` / `c_counter` …） | 表名本来就没有 `pjc5`，且**被 SQL 字符串写死**，不改 |
+| 迁移链文件名 | 仍是 `pjc5_<family>.sql` | 那是外部工程仓库里的真名，改它等于改别人的仓库；它只用于「哪个文件对应哪个库」 |
 
 库组常量（`DbNames.USER` 等）不变：代码按库组取连接，物理库名由部署方映射 —— 所以改库名**不需要改代码**，
 只需要在部署方的 `db` 定义里把物理库名对上。
@@ -80,6 +83,7 @@ DDL 全部在 `platform/db/` 下；这里只记「哪张表、干什么、谁在
 | `userdata` | 用户主表（`LatestLoginTime`/`LatestLogoutTime`/`LatestDeviceInfo`/`AddictionSeconds`/`IsAssistAccount`/`IdCard`/`SdkUserId`） | `UserDAO` | `20200220_184517` + `20201029_143500` + `20210424_195322` + `20211019_150724` + `20260511_183107` |
 | `useronlinerecord` | 每天每用户在线秒数（注销时累加） | `UserOnlineRecordDAO` | `20200220_184517` + `20220424_175901`（`armyId`） |
 | `userloginrecord` | 登录记录位图（按 `LoginIndex` 分片，位或累加） | `UserLoginRecordDAO` | `20200220_184517` |
+| `userplaystate` | 玩家的游玩状态（防沉迷时长 / 限时活动）；登录校验会读 | `OwnerPlayStates` / `UserData` | `20200220_184517` |
 | `business_open_record` | 玩法开服记录（**只读**，按 `LatestLoginTime>=?` 筛） | `UserDAO` | `20211207_154800`（**原脚本不可执行**，见 §6） |
 | `c_usercounter` | 用户级计数器（主键列 `UserId`） | `CounterProvider` | `20200219_184053` |
 | `os_userobjectstorage` | 用户级对象存储 | `objectstorage` | `20200219_184053` |
@@ -112,7 +116,7 @@ DDL 全部在 `platform/db/` 下；这里只记「哪张表、干什么、谁在
 | `c_zonecounter` / `os_zoneobjectstorage` | 区服级计数 / 对象存储 | `CounterProvider`、`objectstorage` | `20200219_184053` |
 | `ZonePlatformOnlineLog<日期>` | 区服在线日志，**运行期自动建表**（`utf8`，不是 `utf8mb4`） | `ZonePlatformOnlineLogWriter`（`ZONE_LOG` 组） | 代码内 `CREATE TABLE IF NOT EXISTS` |
 | `c_counter` / `os_objectstorage` | 通用计数 / 对象存储 | `CounterProvider`、`objectstorage` | `20200219_184053` |
-| `c_warzonecounter` | 战区级计数（借来工程的战区玩法，与 `misc.warzone` 无关） | `CounterProvider` | `20201218_135500` |
+| `c_warzonecounter` | 战区级计数（外部工程的战区玩法，与 `misc.warzone` 无关） | `CounterProvider` | `20201218_135500` |
 
 ### 4.5 `resource`（库组 `RESOURCE`，只读）
 
@@ -133,25 +137,70 @@ DDL 全部在 `platform/db/` 下；这里只记「哪张表、干什么、谁在
 DDL 出处：`platform/db/10-platform-warzone.sql`。设计理由（为什么「不开」要写成一行、
 为什么成员不塞 JSON 列、为什么版本号由存储分配）写在该文件的注释里。
 
-### 4.7 资源库里 `platform` **只读**的两张表（借来的结构）
+### 4.7 资源库里 `platform` **只读**的表（外部的结构）
 
 | 表 | 用途 | 谁在用 |
 |---|---|---|
 | `ZoneConfig` | 区服定义（`ZoneId` / `Name` / `ZoneResourceId` / `OpenDateTime` / `IsUsing` / 运行起止） | `JdbcZoneDirectorySource` |
 | `ZoneResource` | 合服单元（`ZoneResourceId` / `ZoneDbName` …） | `JdbcZoneDirectorySource` |
+| `CommonConfig` | 公共配置（`Name` PK / `Value`） | `misc.config.CommonConfigCache`（游戏服 `ConfigCaches.common()`） |
+| `PackageStateConfig` | 包状态配置（10 列，`IsUsing` 是 `tinyint`） | `misc.config.PackageStateConfigCache`（游戏服 `ConfigCaches.packageState()`） |
 
 权威结构在 `server/db/20200217_182115/resource_struct.sql`（+ 后续 ALTER）。
-**这两张表没有镜像到 `platform/db/90-`**，原因是 `ZoneConfig` 有**动态列** `HostPort4<用途>`
+**这四张表没有镜像到 `platform/db/90-`**，原因是 `ZoneConfig` 有**动态列** `HostPort4<用途>`
 （按用途一列、列名不固定），任何镜像都不忠实 —— 与其给一份「看起来像真的」结构，
-不如只写清「我们读了哪几列」。真实库用例用独立夹具库 `platform_test_zone`
-（`platform/db/95-test-fixture-zone-directory.sql`，只含被读取的列），**不碰 `resource`**。
+不如只写清「我们读了哪几列」。真实库用例用独立夹具库：
+`platform_test_zone`（`platform/db/95-test-fixture-zone-directory.sql`，战区目录用）、
+`platform_test_config`（`platform/db/96-test-fixture-config-cache.sql`，配置缓存用，**只含 10 列**）、
+`platform_test_zone_runtime`（`platform/db/97-test-fixture-zone-runtime.sql`，**运行期区服配置全列**
+含 `HostPort4<用途>` 动态列，另有旧库形态 `ZoneConfigLegacy` 验证缺列回落）。
+三个夹具库都**不碰 `resource`**。
+
+`PackageStateConfig` 的 `IsUsing` 是 `tinyint(4)`：JDBC 取字符串得到 `"1"`，
+所以自有的 `PackageStateConfig.parseUsing` 把 `"1"` / `"true"` 认成 true ——
+**不要**改成 `Boolean.parseBoolean`（那会让所有行都进不了缓存，且不报错）。
 
 `ZoneResource.ZoneDbName` 被当作 `ZoneDefinition.isolationKey`（隔离域）：不同区服库 = 不同隔离域，
 `WarZonePartitionCalculator` 用它挡住「一个战区混了两个隔离域」。
 
 ## 5. 初始化步骤
 
-### 5.1 本地开发：直接执行 `platform/db/` 下的 SQL
+### 5.0 一条命令建好本地库（**含资源库**，2026-11-17 起）
+
+资源库（`resource`）此前依赖一台外部实例。依赖外部有两类代价：改动不可控（改一行影响别人，
+且改完要还回去）、也不可复现（机器不在手上就查不了「本地为什么起不来」）。现在本机自建：
+
+```powershell
+$env:JAVA_HOME='C:\Users\dell\.jdks\ms-25.0.4.1'
+cd platform
+mvn -B -o -q -pl mainserver dependency:build-classpath -Dmdep.outputFile=target\cp.txt -Dmdep.includeScope=test
+$env:JAVA_HOME\bin\java.exe @results\2026-11-17_local-resource-db\init-args.txt
+```
+
+`LocalResourceDbInitializer` 依次执行：
+
+| 步骤 | 输入 | 结果 |
+|---|---|---|
+| 1 | `server/db/20200217_182115/resource_struct.sql` | `resource` 库 22 张表的初始结构 |
+| 2 | `server/db/20200217_182115/resource_data.sql` | 基线配置（`ResourceConf` / `LogicDbSource` / `RedisSource` / `IdGenerator*`） |
+| 3 | `server/db/<时间戳>/pjc5_resource.sql` × 32 | 后续 `ALTER` 与增量配置 |
+| 4 | `platform/db/92-local-resource-overlay.sql` | 指向 `127.0.0.1`、本地库名、`OwnConnPool`、本地区服 18 |
+| 5 | `-Dplatform.db.properties`（仓库外） | 填 `PhysicalDbSource` 的账号（**口令不落仓库**） |
+| 6 | `platform/db/00-` / `10-` / `90-` | 建业务库（`user` / `account` / … / `platform_warzone`） |
+
+**两个必须知道的细节**：
+
+- **只接受本机地址**。工具会 `DROP DATABASE`，非 `127.0.0.1` / `localhost` 一律拒绝
+  （要远端必须显式 `--allow-remote`）—— 这是「误指向共享库不可恢复」的护栏；
+- **重放迁移链时增量脚本的 `INSERT` 会被改写成 `INSERT IGNORE`**。迁移链是「每个版本目录跑一次」的，
+  从零重放会撞上同一个键插两次（实测 `thingTransferStation`）。**生产不要用这个工具建库**，
+  按 5.3 逐目录应用。
+
+判据：`INIT_OK`，且 `resourceconf` / `logicdbsource` / `physicaldbsource` / `zoneconfig` 行数非零、
+`connPoolClassName=com.zyd.game.gameserver.db.OwnConnPool`。实测输出见
+`platform-results/2026-11-17_local-resource-db/init.log`。
+
+### 5.1 只建业务库：直接执行 `platform/db/` 下的 SQL
 
 ```powershell
 $mysql = 'G:\mysql-5.7.44-winx64\bin\mysql.exe'
@@ -184,7 +233,7 @@ default-character-set=utf8mb4
 ```powershell
 $dbRoot = 'G:\c5001D_JDK21\server\db'
 # 目录名是 yyyyMMdd_HHmmss，字符串排序即时间顺序；文件名 pjc5_<family>.sql 决定目标库
-# （**文件名是借来工程的真名，保留 pjc5**；目标库名已按本项目约定去掉前缀，见 §3.1）
+# （**文件名是外部工程的真名，保留 pjc5**；目标库名已按本项目约定去掉前缀，见 §3.1）
 Get-ChildItem $dbRoot -Directory | Sort-Object Name | ForEach-Object {
   Get-ChildItem $_.FullName -Filter '*.sql' | ForEach-Object {
     $db = switch -Regex ($_.Name) {
@@ -208,7 +257,7 @@ Get-ChildItem $dbRoot -Directory | Sort-Object Name | ForEach-Object {
 
 > **本节的命令已在本机 MySQL 5.7.44 上实际跑过**（2026-11-03）：`db/*.sql` 三个文件退出码都是 0，
 > 建出 9 个库 / 22 张表；`userdata` 的关键列 4 行齐全且 `PackageId` 是 `varchar(50)`。
-> 日志：`results/2026-11-03_DB-schema/01-apply-and-verify.log`。
+> 日志：`platform-results/2026-11-03_DB-schema/01-apply-and-verify.log`。
 
 ```sql
 -- 1) 每个库至少要有这几张表；少了说明某个版本的迁移没应用
@@ -247,7 +296,7 @@ SELECT column_name, column_type FROM information_schema.columns
   否则报「表不存在」，而错误信息只带表名。
 - **迁移链最晚到 `20260911_154500`**（883 个版本目录）。本文件与 `90-` 镜像只覆盖 `platform` 代码
   实际读写的表；要全库结构就按 §5.3 应用整条链再 `mysqldump`。
-- **借来工程的库不属于本工程许可范围**：`90-` 是本地联调镜像，**不要当交付物分发**。
+- **外部工程的库不属于本工程许可范围**：`90-` 是本地联调镜像，**不要当交付物分发**。
 
 ## 7. `platform` 自己的表
 
@@ -299,7 +348,7 @@ SQL 之上的连接/绑定/映射/事务由 `platform/jdbc-support`（自有薄�
 它先对已存在的行加共享锁（唯一键检查），随后 `SELECT ... FOR UPDATE` 要把同一行升级成排他锁 ——
 两个并发发布会互相等对方的共享锁，MySQL 直接报 `ERROR 1213 Deadlock`。
 改成「无副作用的 upsert」（`ON DUPLICATE KEY UPDATE UpdatedAtMs = UpdatedAtMs`），
-一次就拿到排他锁，后来的事务在第一步排队。证据：`results/2026-11-03_RPC03-store/03-*.log`。
+一次就拿到排他锁，后来的事务在第一步排队。证据：`platform-results/2026-11-03_RPC03-store/03-*.log`。
 
 ## 8. 改表流程
 

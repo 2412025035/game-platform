@@ -81,15 +81,16 @@
 `ActorObservationTest` / `ActorMailboxBackpressureTest`，共 **17 条**），
 并把 `Throws` 的 javadoc、`ActorRuntimeFactory` 的一处 `{@link}` 措辞、测试里的 import 顺序对齐。
 
-### 三·一、反方向（pool → virtual）的 3 项已回迁（2026-10-21）
+### 三·一、反方向（pool → virtual）的 4 项已回迁（2026-10-21 起，2026-11-13 补第 4 项）
 
-这 3 项都**与执行载体无关**，是"池版先踩到、但两边都成立"的写法，因此回迁给 `actor-virtual`：
+这 4 项都**与执行载体无关**，是"池版先踩到、但两边都成立"的写法，因此回迁给 `actor-virtual`：
 
 | 项 | 池版原写法 | 为什么两边都该这样 |
 |---|---|---|
 | `ActorPassivationSemanticsTest` | 先 `waitUntil(destroyCalls >= iterations)` 再断言"恰好一次"，并留 200ms 观察期 | `onDestroy` 是投递到执行器**异步**执行的，虚拟线程同样异步 —— 原来"派发返回后立刻断言"是构造上的竞态（V1 实测 8 次运行 0 次失败，只是概率低）。等待 + 观察期反而**加强**了"多调用一次"的检出 |
 | `ActorManagerRoutingTest` | 走 `ActorRuntimeFactory.resolveWindow`（生产 javadoc 声明的唯一入口） | 原写法自己拼 `resolveMaxConcurrentTasks`，只拿得到 `Common` 级倍数与默认下界；一旦某档位配了 `windowFactor` / `minWindowFactor` 覆盖，用例算出的窗口就和实际不一致 |
 | `ActorModuleRebindGuardTest` | `discarded += …` + 以 `orphanMailboxCount() > 0` 为循环条件 | 原写法以"本次返回 0"为条件、且丢掉部分成功的计数；新写法与 API 契约（"未成功的稍后可再调一次"）一致，并把根因（shutdownModule 的 20ms 补投落在 passivation 退避边界上）写进注释 |
+| `ActorScheduleFailureTest`（2026-11-13） | 读并发许可前先 `assertPermitsReturnedTo(4)`（`waitUntil` 轮询到 4，20 秒上限） | `permits.release()` 在 `runMailbox` 的 `finally` 里，**消息执行完、future 已完成之后**才跑 —— 所以"future 已完成"不等于"许可已还"，立刻读会读到少一个的中间态。实测：全聚合满载构建里 `expected:<4> but was:<3>`，而单独跑该用例 4/4 全绿。等待不削弱断言：真泄漏永远回不到 4，20 秒后照样失败并打印当时的实际值（敏感性验证：把目标改成 3 → 20.21 秒后失败） |
 
 **判据**：差异是否由"执行载体"引起。是 → 留在 `TEST_DIFFERENCES`（例如 `ActorRuntimeWindowSizingTest` 的封顶用例、
 `ActorRuntimeConfigTestAccess` 的两个池专属校验）；不是 → 两边必须逐字相同，`ActorParityWithVirtualTest` 会强制这一点。

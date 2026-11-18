@@ -1,16 +1,13 @@
 package com.zyd.game.misc.key;
 
 /**
- * <b>计数器 key 前缀</b>：自有实现（2026-11-11），取代借来的
- * {@code com.cokutau.game.pjc5.misc.constant.CounterKeys}。
+ * <b>计数器 key 前缀</b>：自有实现（2026-11-11）。
  *
- * <p><b>只收录本模块真正用到的 5 个前缀</b>（借来版有 ~60 个，其余在本模块零引用）。
- * 前缀值是 Redis key 的第一段，<b>必须与借来版逐字节一致</b>：
+ * <p><b>只收录本模块真正用到的 5 个前缀</b>。
+ * 前缀值是 Redis key 的第一段，<b>必须与线上既有前缀逐字节一致</b>：
  * 抄错一个数字就意味着「线上已有的计数读不到」，而且不会报错。
- * 值是通过反射调借来版 {@code key()} 取出来的，不是手抄；
- * 校验见 {@code BorrowedConstantParityTest#counterKeysMatchBorrowed}。
  *
- * <p><b>要新增前缀时</b>：从借来版取真实值（`KeyBuilder.key()`），再补进本类与比对用例 ——
+ * <p><b>要新增前缀时</b>：取线上真实前缀，再补进本类 ——
  * 不要按顺序猜数字（{@code 0 / 2 / 64 / 153 / 244} 之间没有规律）。
  *
  * <p><b>边界</b>：这里只有前缀与拼接，不含任何业务语义；键的维度（userId / idCard / 日期）

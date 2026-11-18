@@ -1,25 +1,32 @@
 package com.zyd.game.misc.consts;
 
 /**
- * <b>公共配置的键名</b>：自有实现（2026-11-12），取代借来的
- * {@code com.cokutau.game.pjc5.misc.config.CommonConfigKeys}。
+ * <b>公共配置的键名</b>：自有实现（2026-11-12）。
  *
  * <p><b>这些字符串是数据库里的键</b>（表 {@code CommonConfig}，库组 {@code resource}），
- * 不是内部常量：改一个字符，读到的就是"不存在" → 落到代码里的默认值 →
- * 表现为"配了没生效"，而日志一条都不报。所以值必须与借来版逐字节一致，
- * 校验见 {@code BorrowedConstantParityTest#commonConfigKeysMatchBorrowed}。
+ * 不是内部常量：改一个字符，读到的就是「不存在」→ 落到代码里的默认值 →
+ * 表现为「配了没生效」，而日志一条都不报。所以值必须与线上既有键名逐字节一致。
  *
- * <p><b>大小写是不统一的，不要"顺手统一"</b>：借来版就是
+ * <p><b>大小写是不统一的，不要「顺手统一」</b>：线上既有键名就是
  * {@code IdCardValidatorURL} / {@code EnableAddictionManager}（首字母大写）与
- * {@code gameId} / {@code defaultEnv}（小驼峰）混用。它们是数据库里已有的键名，
- * 按风格统一等于把所有配置改成"读不到"。
+ * {@code gameId} / {@code defaultEnv}（小驼峰）混用。
+ * 按风格统一等于把所有配置改成「读不到」。
  *
- * <p><b>只收录本模块真正用到的 14 个键</b>（借来版有 50+）。新增时从借来版取真实值
- * （反射调 {@code getKey()}），再补进本类与比对用例。
+ * <p><b>只收录本模块真正用到的 15 个键</b>。新增时必须取线上真实键名（不要按风格猜），
+ * 再补进本类。
  *
  * <p><b>并发</b>：{@link CommonConfigKey} 不可变，常量在类初始化时建好，可安全共享。
  */
 public final class CommonConfigKeys {
+
+    /**
+     * 心跳 / 区服状态写库用内存库组（{@code DbNames.MEMORY}）而不是资源库组（缺省 false）。
+     *
+     * <p>语义与外部 {@code HeartbeatDbManager} 一致：{@code true} → {@code MEMORY}，
+     * 否则 → {@code RESOURCE}。改动它等于改「ZonePlatformState / 区服心跳写到哪个库」，
+     * 部署方要同时确认那个库组存在。
+     */
+    public static final CommonConfigKey ENABLE_MEMORY_DB_KEY = new CommonConfigKey("enableMemoryDb");
 
     /** 事件监控采样间隔（{@code -1} 表示不采样）。 */
     public static final CommonConfigKey MAIN_SERVER_EVENT_MONITOR_SAMPLE_INTERNAL =
@@ -70,7 +77,7 @@ public final class CommonConfigKeys {
 
     /**
      * 一个配置键。<b>只包装字符串</b>，不做 trim / 大小写归一 / 前缀拼接 ——
-     * 借来版就是这样，任何"顺手规整"都会让键名与数据库对不上。
+     * 外部实现就是这样，任何"顺手规整"都会让键名与数据库对不上。
      */
     public static final class CommonConfigKey {
 

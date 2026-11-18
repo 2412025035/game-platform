@@ -1,16 +1,14 @@
 package com.zyd.game.misc.key;
 
 /**
- * <b>计数器 key 的构造器</b>：自有实现（2026-11-11），不再依赖借来的
- * {@code com.cokutau.common.utils.KuArrayUtil} / {@code KuStringUtil}，也不再引用
- * {@code com.cokutau.game.pjc5.misc.constant.KeyBuilder}。
+ * <b>计数器 key 的构造器</b>：自有实现（2026-11-11），零第三方依赖（只用 JDK）。
  *
  * <p><b>为什么必须逐字节一致</b>：它拼出来的是 Redis 计数器 key，形如
  * {@code 2_dot_<身份证>}、{@code 244_<userId>}。拼错一个分隔符或顺序，写入与读取就落在两个不同的键上
- * —— 计数看起来「归零」，而两条日志都不报错。所以语义按借来版反编译结果 1:1 复刻，
- * 并由 {@code BorrowedConstantParityTest} 用相同入参比对两者的输出。
+ * —— 计数看起来「归零」，而两条日志都不报错。所以语义按线上既有 key 格式 1:1 复刻，
+ * 并由 {@code KeyBuilderTest} 用相同入参固定住输出。
  *
- * <p><b>语义</b>（与借来版一致）：
+ * <p><b>语义</b>（与线上既有格式一致）：
  * <ul>
  *   <li>构造：{@code args} 为空 → 前缀就是 {@code keyPrefix}；否则 {@code keyPrefix + 分隔符 + join(args)}；</li>
  *   <li>{@link #buildKey(Object...)}：无参 → 返回前缀；有参 → {@code 前缀 + (分隔符 + 每个参数)}；</li>
@@ -21,7 +19,7 @@ package com.zyd.game.misc.key;
  * 常量都是 {@code static final}，在类初始化时建好。
  *
  * <p><b>边界</b>：只拼字符串，<b>不做</b>校验、不转义、不加命名空间前缀。参数里的 {@code null}
- * 会拼成 {@code "null"}（与借来版一致），由调用方保证参数非空。
+ * 会拼成 {@code "null"}（与外部实现一致），由调用方保证参数非空。
  */
 public final class KeyBuilder {
 

@@ -79,10 +79,23 @@
             <artifactId>misc</artifactId>
         </dependency>
         <!-- 自有的 JDBC 薄封装：`com.zyd.game.rpc.warzone.store` 用它写 WarZoneRepository 的 MySQL 实现。
-             零第三方依赖（只用 java.sql），**不含 JDBC 驱动** —— 驱动由部署方提供（GPL-2.0 不进本工程）。 -->
+             零第三方依赖（只用 java.sql），**不含 JDBC 驱动**。 -->
         <dependency>
             <groupId>com.zyd.game</groupId>
             <artifactId>jdbc-support</artifactId>
+        </dependency>
+        <!--
+          JDBC 驱动：发布进程（`WarZonePublishProcess`）要连库，所以默认随包带一个。
+          选 MariaDB Connector/J 的理由见父 pom 的 dependencyManagement（LGPL-2.1，两种授权下都能分发）。
+
+          换成 MySQL 原生驱动：把 `com.mysql.cj.jdbc.Driver` 的 jar 放进发行根 `lib/`，
+          并把启动参数 driver 的值改成它（命令行选项名见 WarZonePublishProcess 的用法说明）——
+          URL 不用动（`permitMysqlScheme=true` 会被 MySQL 驱动忽略）。
+        -->
+        <dependency>
+            <groupId>org.mariadb.jdbc</groupId>
+            <artifactId>mariadb-java-client</artifactId>
+            <scope>runtime</scope>
         </dependency>
         <!-- 结构化日志的公共层（事件名 + 字段，零第三方依赖）：`...warzone.publish.LogSinkTickSink`
              用它把调度结果变成监控大板能聚合的形状。真正的输出（log4j2/slf4j）由组合根实现 LogSink。 -->

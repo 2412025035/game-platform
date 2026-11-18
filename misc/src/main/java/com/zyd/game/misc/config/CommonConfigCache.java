@@ -11,8 +11,8 @@ import java.util.concurrent.locks.ReentrantLock;
 /**
  * <b>公共配置缓存</b>：{@code CommonConfig} 表的只读快照（键 → 字符串），带周期刷新。
  *
- * <p><b>语义逐条对齐借来实现</b>（{@code com.cokutau.game.pjc5.misc.config.CommonConfigCache}），
- * 因为线上配置就是按这套语义读的，改一处就会变成"配了没生效"：
+ * <p><b>语义必须与线上既有配置读取口径逐条一致</b>，因为线上配置就是按这套语义读的，
+ * 改一处就会变成「配了没生效」：
  * <ul>
  *   <li>{@link #getValueAsString(String)}（无默认值）：键不存在时<b>抛</b>
  *       {@link IllegalArgumentException}，消息里带键名 —— 静默返回 {@code null} 会让空指针出现在很远的地方；</li>
@@ -41,9 +41,9 @@ import java.util.concurrent.locks.ReentrantLock;
 public final class CommonConfigCache {
 
     /**
-     * 表名与列名与借来实现一致（列顺序决定 {@link ConfigRowSource} 的返回值顺序）。
+     * 表名与列名与外部实现一致（列顺序决定 {@link ConfigRowSource} 的返回值顺序）。
      *
-     * <p><b>表名大小写不要改</b>：借来版写的是 {@code CommonConfig}，线上部署按这个跑通了；
+     * <p><b>表名大小写不要改</b>：外部实现写的是 {@code CommonConfig}，线上部署按这个跑通了；
      * Linux 上 {@code lower_case_table_names=0} 时表名区分大小写，改成小写会让查询直接报"表不存在"。
      */
     public static final String SELECT_ALL_SQL = "SELECT Name, Value FROM CommonConfig";
@@ -113,7 +113,7 @@ public final class CommonConfigCache {
         reloadLock.lock();
         try {
             cancelHandleQuietly();
-            this.reloadHandle = scheduler.scheduleAtFixedRate(this::reloadQuietly, periodSeconds);
+            this.reloadHandle = scheduler.scheduleWithFixedDelay(this::reloadQuietly, periodSeconds);
         } finally {
             reloadLock.unlock();
         }
@@ -192,7 +192,7 @@ public final class CommonConfigCache {
     /**
      * 布尔配置：<b>只认 {@code "true"}</b>（忽略大小写），其余一律 {@code false}。
      *
-     * <p>这是借来实现的语义，也是本类最容易被误读的一条：写 {@code "1"} / {@code "yes"} / {@code "on"}
+     * <p>这是外部实现的语义，也是本类最容易被误读的一条：写 {@code "1"} / {@code "yes"} / {@code "on"}
      * 都等于 {@code false}，而且没有任何日志。要"更宽容"必须先确认线上配置里没有这些写法。
      */
     public boolean getValueAsBoolean(String key, boolean defaultValue) {

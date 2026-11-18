@@ -3,23 +3,22 @@ package com.zyd.game.misc.consts;
 import java.util.concurrent.TimeUnit;
 
 /**
- * <b>防沉迷常量</b>：自有实现，取代借来的
- * {@code com.cokutau.game.pjc5.misc.constant.AddictionConst}（2026-11-11）。
+ * <b>防沉迷常量</b>：自有实现（2026-11-11）。
  *
- * <p><b>每个值都必须与借来版逐字节一致</b>，因为它们是线上口径而不是内部约定：
+ * <p><b>每个值都必须与线上既有口径逐字节一致</b>，因为它们不是内部约定：
  * <ul>
  *   <li>{@code START_ADDICTION_HOUR} / {@code END_ADDICTION_HOUR}（22 / 8）—— 未成年人禁玩时段，
  *       与政策口径绑定；</li>
  *   <li>{@code CHECK_PERIOD_S}（180 秒）—— 同时也是 {@code UserAddictionKickOutScheduler} 的
  *       {@code @KuSchedule(period=...)}，改它等于改判定粒度；</li>
- *   <li>{@code NAME_ENCRYPT_KEY}（{@code "pjc5"}）—— 身份证姓名的加密密钥，<b>改了就读不出已存的数据</b>。
+ *   <li>{@code NAME_ENCRYPT_KEY} —— 身份证姓名的加密密钥，<b>改了就读不出已存的数据</b>（值见常量本身）。
  *       它不是可以随手轮换的配置项：轮换要先写迁移；</li>
  *   <li>{@code UN_AUTH_USER_MAX_EXPERIENCE_TIME_MS} / {@code FACILITY_EXPR_PERIOD_MS} —— 未实名用户的
  *       体验时长与设备维度的统计周期。</li>
  * </ul>
  *
- * <p>校验方式见 {@code BorrowedConstantParityTest}：反射逐个比对自有类与借来类的
- * {@code public static final} 字段值。借来构件删掉时那个用例一起删。
+ * <p>校验方式见 {@code LegacyConstantParityTest}：反射逐个比对自有类与外部类的
+ * {@code public static final} 字段值。外部构件删掉时那个用例一起删。
  *
  * <p><b>注意</b>：本模块的防沉迷功能当前<b>不启用</b>（两道开关都默认关，见
  * {@code UserService#initEnableAntiAddiction()} 与

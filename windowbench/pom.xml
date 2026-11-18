@@ -226,30 +226,41 @@
             <artifactId>slf4j-simple</artifactId>
             <scope>test</scope>
         </dependency>
+
+        <!--
+          <b>默认 JDBC 驱动：MariaDB Connector/J（LGPL-2.1）</b>。
+
+          为什么默认带它（2026-11-17 起）：zone 自动解析（zone=auto）要连库，默认不带驱动的话
+          「拿到包先跑一遍」这一步必然失败，而失败信息是 "classpath 上没有能处理该 URL 的 JDBC 驱动"。
+          MariaDB 驱动与 AGPL-3.0 兼容（LGPL-2.1），两种授权下都能随包分发。
+          MySQL Connector/J（GPL-2.0 + FOSS 例外）不进默认依赖 —— 它不能被商业授权版携带。
+
+          作用域 runtime：本模块只用 JDK 的 java.sql（DriverManager），不编译期引用驱动类。
+          要换成 MySQL 原生驱动，用下面的 mysql-driver profile（见它自己的注释）。
+        -->
+        <dependency>
+            <groupId>org.mariadb.jdbc</groupId>
+            <artifactId>mariadb-java-client</artifactId>
+            <scope>runtime</scope>
+        </dependency>
     </dependencies>
     <!--
       ==================================================================================
-      可选 profile：mysql-driver —— 让 zone 自动解析（zone=auto）在本机跑通
+      可选 profile：mysql-driver —— 把驱动换成 MySQL Connector/J
       ==================================================================================
 
       注意：XML 注释里不能出现连续两个减号，所以本文提到的命令行选项一律省略前导的减号。
 
-      为什么默认关闭：MySQL Connector/J 是 **GPL-2.0 + FOSS 例外**（8.0.16 的 pom 原文：
-      "The GNU General Public License, v2 with FOSS exception"）。把它写进默认依赖，
-      每个构建本工程的人、每个拿到发行包的人都会在依赖树里看到一份 GPL 构件，
-      而本工程整体的许可是 AGPL-3.0（双许可，见 COMMERCIAL-LICENSE.md）—— 合规扫描会直接标红，
-      且分发时要额外解释。
-      所以：**驱动由使用方自备**，本工程只依赖 JDK 的 java.sql（DriverManager）。
-      这与本工程对 SLF4J 的做法一致（engine 只依赖 slf4j-api，绑定由运行方提供）。
+      什么时候用：目标库是 MySQL 8，且想用官方驱动（认证插件 caching_sha2_password 支持最完整）；
+      或者你的合规清单允许 GPL-2.0（FOSS 例外），并且**不以商业授权版分发**。
 
-      什么时候用：本机/IDE 里要跑 zone 自动解析，且不想手工拼 classpath。
-
-      怎么用（命令行里的 -P 与 -D 照常写，这里只是注释里不能写两个减号）：
+      怎么用（命令行里的 P 与 D 照常写，这里只是注释里不能写两个减号）：
         mvn -o -Pmysql-driver -pl windowbench test
         mvn -o -Pmysql-driver -pl windowbench exec:java
 
-      发行包怎么用：把 mysql-connector-j-*.jar 放进 发行根/lib/
-      （启动脚本把 lib/* 整体加进 classpath），不要指望 profile 帮你打包。
+      发行包怎么用：把 mysql-connector-j-*.jar 放进 发行根/lib/（启动脚本把 lib/* 整体加进 classpath），
+      并确保 URL 里的 `permitMysqlScheme` 参数存在也无妨 —— MySQL 驱动会忽略这个未知参数
+      （2026-11-17 实测：同一个 jdbc:mysql:// 带该参数，MySQL 8.0.16 与 MariaDB 3.4.1 都能连）。
 
       版本说明：8.0.16 是本机离线仓库里最新的 mysql:mysql-connector-java。
       8.0.31 起官方改了坐标（com.mysql:mysql-connector-j），能联网时优先升到新版：

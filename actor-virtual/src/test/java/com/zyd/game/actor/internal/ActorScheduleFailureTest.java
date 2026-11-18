@@ -47,7 +47,7 @@ public class ActorScheduleFailureTest {
         CompletableFuture<Integer> future = runtime.submit(actorId, (ActorMessage<Integer>) () -> 1);
 
         assertTrue("持续被拒绝时必须让调用方拿到异常，而不是无限自旋等待", waitCompletedExceptionally(future, 20L));
-        assertEquals("失败路径必须归还并发许可（不得泄漏）", 4, ActorRuntimeTestSupport.availablePermitsOf(runtime));
+        assertPermitsReturnedTo(4);
         String state = ActorRuntimeTestSupport.describeMailbox(ActorRuntimeTestSupport.mailboxMapOf(runtime).get(actorId));
         assertTrue("邮箱不得被卡在 running=true：" + state, state.contains("running=false"));
         // 观测面拆成协作者后，这条计数走的是"runtime → 观测面"的转发路径：
@@ -68,7 +68,7 @@ public class ActorScheduleFailureTest {
         CompletableFuture<Integer> future = runtime.submit(actorId, (ActorMessage<Integer>) () -> 1);
 
         assertTrue("抛 Error 时同样不能让消息悬挂", waitCompletedExceptionally(future, 20L));
-        assertEquals("抛 Error 时不得泄漏并发许可", 4, ActorRuntimeTestSupport.availablePermitsOf(runtime));
+        assertPermitsReturnedTo(4);
         String state = ActorRuntimeTestSupport.describeMailbox(ActorRuntimeTestSupport.mailboxMapOf(runtime).get(actorId));
         assertTrue("邮箱不得被卡在 running=true：" + state, state.contains("running=false"));
         assertTrue("抛 Error 的失败同样要计入快照，实际=" + runtime.stats().scheduleFailures(),
@@ -87,7 +87,27 @@ public class ActorScheduleFailureTest {
 
         assertEquals("偶发失败必须自愈：消息最终要被执行",
                 42, future.get(20L, TimeUnit.SECONDS).intValue());
-        assertEquals("成功路径不应留下许可占用", 4, ActorRuntimeTestSupport.availablePermitsOf(runtime));
+        assertPermitsReturnedTo(4);
+    }
+
+    /**
+     * 等并发许可归还到 {@code expected}，再断言「没有泄漏」。
+     *
+     * <p><b>为什么不能直接读</b>：{@code permits.release()} 在 {@code runMailbox} 的 {@code finally} 里，
+     * 也就是<b>消息执行完、future 已完成后</b>才执行。所以「future 已完成」不等于「许可已还」——
+     * 立刻读会读到还少一个的中间态。实测：全聚合满载构建里
+     * {@code expected:<4> but was:<3>}（2026-11-13，单独跑 4/4 全绿）。
+     *
+     * <p>等待<b>不会削弱</b>断言：真泄漏的话它永远回不到 {@code expected}，20 秒后照样失败，
+     * 而失败信息里带着当时的实际值。这与 {@code ActorPassivationSemanticsTest} 的处置同一套路
+     * （见本模块 {@code copilot-instructions.md} 的「构造上的竞态」一节）。
+     */
+    private void assertPermitsReturnedTo(int expected) {
+        int actual = ActorRuntimeTestSupport.availablePermitsOf(runtime);
+        assertTrue("并发许可的归还在消息结束之后，必须等它回来：等 20 秒仍是 " + actual
+                + "（期望 " + expected + "）= 许可泄漏",
+                ActorRuntimeTestSupport.waitUntil(
+                        () -> ActorRuntimeTestSupport.availablePermitsOf(runtime) == expected, 20L));
     }
 
     private ActorRuntime newRuntime() {
