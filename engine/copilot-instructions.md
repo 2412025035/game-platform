@@ -46,7 +46,7 @@
 - **JDK 25（LTS）**：编译目标由**自有父 pom `platform/pom.xml`** 的 `maven.compiler.release` 属性
   **统一下发**（值为 25），engine 的 pom 里**不写**这一项 —— 四个自有模块必须同一个字节码版本，
   写在各模块里就会出现"改了一个忘了另一个"，而且**不报错**，只在查字节码时才发现。
-  **例外**：借来的 `server/pom.xml` 下的 4 个用 Spring 的模块
+  **例外**：外部的 `server/pom.xml` 下的 4 个用 Spring 的模块
   （`上游某模块`、`上游某模块`、`上游某模块`、`上游某模块`）
   在各自 pom 里把 release 覆盖成 **11** —— Spring Boot 2.3.4 内部 shaded 的 ASM（来自 spring-core 5.2.9）
   只认到 Java 13 字节码，实测 major 61(17)/65(21)/69(25) 一律抛

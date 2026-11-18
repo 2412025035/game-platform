@@ -322,7 +322,7 @@ JPMS 禁止的是**模块**环，不是**包**环。上面那张双向依赖表�
 **顺带回答一个常见直觉**：线程池版（常驻平台线程）**不比** per-task 虚拟线程快（2.21M vs 4.45M）；
 它存在的理由是**资源可预测**（有界平台线程 + 窗口封顶），不是吞吐。
 
-留底：`results/2026-11-10_actor-throughput-decomposition/worker-vs-per-task.tsv`。
+留底：`platform-results/2026-11-10_actor-throughput-decomposition/worker-vs-per-task.tsv`。
 
 #### `vt` 与 `direct` 为什么差 5 倍：**虚拟线程投递是每次 +173ns 的固定成本**（2026-11-10）
 
@@ -345,7 +345,7 @@ mount/unmount continuation、VT 终止与完成通知。
 **这条同时解释了"常驻 worker 为什么更慢"**：队列 + park/unpark 是<b>另一种</b>付同样的
 "交给别的线程"成本的方式，而且更贵（实测 +200ns 以上）。
 
-留底：`results/2026-11-10_actor-throughput-decomposition/vt-fixed-overhead.tsv`。
+留底：`platform-results/2026-11-10_actor-throughput-decomposition/vt-fixed-overhead.tsv`。
 
 #### 为什么不能把 `direct` 当优化目标（2026-11-10，回答"企业为什么不用 direct"）
 
@@ -412,7 +412,7 @@ actor 越少越快 —— 正是"排队 → 一次时间片吃掉多条"的摊�
 所以它的上限就是 dispatcher 单线程 —— 与 KCP 端点"一个 EventLoop 线程"是同一类结构限制。
 要突破只能**增加 dispatcher 数量**（多端点/多 runtime 分片），不是加窗口或加在途。
 
-留底：`results/2026-11-10_actor-throughput-decomposition/spread-vs-single-actors.tsv`、
+留底：`platform-results/2026-11-10_actor-throughput-decomposition/spread-vs-single-actors.tsv`、
 `spread-drivers-sweep.tsv`。
 
 #### 容量换算：dispatcher 单线程能承接多少玩家（2026-11-10 实测 + 换算）
@@ -453,7 +453,7 @@ actor 越少越快 —— 正是"排队 → 一次时间片吃掉多条"的摊�
 - 这些数是<b>空消息体 + 回环</b>下测的，且是"每消息一次调度事件"的形状。
   批量/推送场景（`single` 形状）上限更高（≈2.0M/s），但那条路要求"同一 actor 高在途"。
 
-留底：`results/2026-11-10_actor-throughput-decomposition/dispatcher-capacity-players.tsv`、
+留底：`platform-results/2026-11-10_actor-throughput-decomposition/dispatcher-capacity-players.tsv`、
 `window-vs-dispatcher.tsv`。
 
 #### 帧同步（推送形状）的容量：**瓶颈在传输，不在 actor 调度**（2026-11-10）
@@ -596,9 +596,9 @@ RoomEntry.submit(room.key(), r -> r.broadcast(frame));    // 扇出发生在同�
 判据改用"把那段循环原样跑一遍、不序列化不写出"的隔离档（同一份工具里两档都在，
 输出里分别叫「分组开销对照」与「分组循环单独计时」）。
 
-留底：`results/2026-11-10_actor-throughput-decomposition/frame-sync-capacity.tsv` 与
+留底：`platform-results/2026-11-10_actor-throughput-decomposition/frame-sync-capacity.tsv` 与
 `fanout-cost.tsv`（含前提、复现命令、易误读说明，见同目录 `meta.txt`）。
-分组那一档的留底：`results/2026-10-26_fanout-grouping/`（`grouping-engines1.tsv` /
+分组那一档的留底：`platform-results/2026-10-26_fanout-grouping/`（`grouping-engines1.tsv` /
 `grouping-engines2.tsv` / `meta.txt`，含"三张表各自量什么"与"为什么不能用相减"）。
 
 ## 五、公开 API 边界靠用例冻结，不靠人记得

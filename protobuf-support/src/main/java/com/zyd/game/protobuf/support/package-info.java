@@ -16,7 +16,7 @@
  * 发行包里的 {@code proto/} 是<b>数据</b>（描述符与映射）。两处不再同名。
  *
  * <h2>这个包替换了什么</h2>
- * 它替换了借来的 {@code 旧协议库 protobuf3-wrapper} 与 {@code message-api}
+ * 它替换了外部的 {@code 旧协议库 protobuf3-wrapper} 与 {@code message-api}
  * （两者都没有声明许可证，且只发布在私有仓库 —— 外部开发者 clone 本仓库后无法构建）。
  * 替换的是<b>归属</b>，不是线格式：载荷仍是标准 protobuf 二进制或标准 protobuf JSON，
  * 帧头仍由 {@code engine-api} 的 {@code CmdWireMode} / {@code CmdPayloadFormat} 决定。

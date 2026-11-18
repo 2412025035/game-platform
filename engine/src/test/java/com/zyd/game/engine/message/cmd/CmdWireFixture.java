@@ -21,7 +21,7 @@ import com.google.protobuf.DescriptorProtos.FileDescriptorSet;
  * 里抽出来，让"字节级线格式用例"与"端到端用例"用同一份协议）。
  *
  * <h2>为什么自建而不是用仓库里的真实产物</h2>
- * 真实的 {@code .ds} / {@code proto_mapping.xml} 是借来的 {@code 业务服工程} 的构建产物
+ * 真实的 {@code .ds} / {@code proto_mapping.xml} 是外部的 {@code 业务服工程} 的构建产物
  * （见 {@code proto/} 与 {@code server/} 下的 generate-sources）：既不在 classpath 上，
  * 也不该让自有模块的用例去依赖一个"最终会被删掉的模块"的输出。
  * 自建夹具覆盖的是<b>同一套解析路径</b>（{@code ProtobufDescriptorPool} +

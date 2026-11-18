@@ -22,14 +22,14 @@ import java.util.Set;
  *
  * <p><b>解析</b>：配置里是分隔字符串（历史格式用 {@code "#"}，见 {@link #parse}）。
  * 空串 / {@code null} 解析成空集合；分隔符两侧的空项被忽略（{@code "a##b"} 等价于 {@code "a#b"}）——
- * 与借来实现一致，别"顺手改成严格模式"：配置里确实存在多余分隔符。
+ * 与外部实现一致，别"顺手改成严格模式"：配置里确实存在多余分隔符。
  *
  * <p><b>相等性</b>：按集合内容比较（不是按引用），因为它是配置快照的一部分 ——
  * 刷新后内容没变时，调用方可以据此跳过重建。
  */
 public final class TagsConfig {
 
-    /** 借来实现用的分隔符；改它等于让线上配置全部解析成空集合。 */
+    /** 外部实现用的分隔符；改它等于让线上配置全部解析成空集合。 */
     public static final String SEPARATOR = "#";
 
     private static final TagsConfig EMPTY = new TagsConfig(

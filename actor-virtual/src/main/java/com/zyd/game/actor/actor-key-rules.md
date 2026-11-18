@@ -294,7 +294,7 @@ ActorRuntimeSettings  不可变参数集（原 13 参构造方法的替代）
         - 压力通道 = 只看 preset：压力阈值的 `100` **不是"关闭"而是"只在完全饱和时触发"**
           （`permitUsagePercent >= 100` 确实会发生），所以它的"关掉"只能由 preset 表达
     - **压力通道的实测口径与决策**（2026-09-24，实测台 `ActorRecyclePressureBench`，
-      数据在 `results/2026-09-24_182022-recycle-pressure/`，分析见 `actor-stateful-design.md` §25.11）：
+      数据在 `platform-results/2026-09-24_182022-recycle-pressure/`，分析见 `actor-stateful-design.md` §25.11）：
         - 它表达的是"系统忙"，与"某些 actor 空闲"只是**弱相关**：
           候选都忙时 `pressure=2 / scanned=1479 / recycled=0`（生产参数、12 核、窗口 64、中位数 of 3）；
           混合负载（56 忙 + 8 空闲候选）下它把回收从 30038ms 提前到 10045ms

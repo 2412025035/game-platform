@@ -6,7 +6,7 @@
  * 放在 {@code jdbc-support} 更不行 —— 那是"只做 JDBC 操作"的薄封装，不认识"配置"这个领域概念。
  *
  * <p><b>为什么这个包要 {@code requires com.zyd.game.jdbc}</b>：数据访问复用<b>自有</b>
- * {@code jdbc-support}，而不是借来的 {@code dbconnector}（T06 正在退出后者）。
+ * {@code jdbc-support}，而不是外部的 {@code dbconnector}（T06 正在退出后者）。
  * 这让 {@code misc} 从"零 {@code requires}"变成"只 {@code requires} 自有模块"，
  * 但<b>零第三方依赖</b>这条没变（{@code jdbc-support} 自身也只依赖 {@code java.sql}）。
  * {@code MiscClasspathIsolationTest} 仍然绿 —— 它守的是"classpath 上不出现引擎/驱动/协议库"，
@@ -21,7 +21,7 @@
  *   <li>刷新失败时"保留旧快照"这件事不会与连接生命周期纠缠。</li>
  * </ul>
  *
- * <p><b>语义必须与借来实现一致的地方</b>（改了就变成"配了没生效"，且不报错）：
+ * <p><b>语义必须与外部实现一致的地方</b>（改了就变成"配了没生效"，且不报错）：
  * <ul>
  *   <li>{@code getValueAsString(key)} 无默认值时，键不存在<b>抛异常</b>而不是返回 {@code null}；</li>
  *   <li>{@code getValueAsBoolean} <b>只认 {@code "true"}</b>，{@code "1"} / {@code "yes"} 都是 {@code false}；</li>
@@ -32,11 +32,11 @@
  *
  * <p><b>调度不引第三方</b>：周期刷新走本包定义的 {@link com.zyd.game.misc.config.ReloadScheduler} 端口，
  * 由组合根适配（游戏服把 {@code SchedulerManager.Schedulor} 包一层）。
- * 直接依赖现成的调度接口会把借来的 {@code utils} 引进公共层，破坏零第三方约束。
+ * 直接依赖现成的调度接口会把外部的 {@code utils} 引进公共层，破坏零第三方约束。
  *
- * <p><b>失效条件</b>：借来的 {@code pjc5-misc} 彻底退出后，{@code mainserver} 里那条
- * {@code BorrowedConstantParityTest} 与本包无关（它比的是常量），无需改动；
- * 但 {@code HeartbeatDbManager}（心跳库选择）仍在借来构件里 —— 它返回借来的 {@code Db}，
- * 且被借来的 {@code KuRMIFacade} 消费，所以它<b>不能</b>在这里重实现，要等 RMI 那一层退出。
+ * <p><b>失效条件</b>：外部构件彻底退出后，{@code mainserver} 里那条
+ * {@code LegacyConstantParityTest} 与本包无关（它比的是常量），无需改动；
+ * 但 {@code HeartbeatDbManager}（心跳库选择）仍在外部构件里 —— 它返回外部的 {@code Db}，
+ * 且被外部的 {@code KuRMIFacade} 消费，所以它<b>不能</b>在这里重实现，要等 RMI 那一层退出。
  */
 package com.zyd.game.misc.config;

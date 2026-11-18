@@ -162,7 +162,7 @@ opens com.zyd.game.engine.demo.extension to com.zyd.game.engine;
 
 | 警告 | 含义 | 处置 |
 |---|---|---|
-| `Can't extract module name from container-runtime-1.0.5.jar: Module '上游通用库.utils' is already on the module path!` | `utils` 与 `container-runtime` 两个 jar 都声明了 `Automatic-Module-Name: 上游通用库.utils`，模块路径上重名 → Maven 丢掉后者 | **已消失（2026-10-26）**：这两个 jar 都是 `旧构件 utils` 的传递依赖，而那个依赖已删除（未声明许可证）。若这条警告再次出现，说明有人把借来的通用库加回来了 —— 不要"顺手忽略"，先看为什么 |
+| `Can't extract module name from container-runtime-1.0.5.jar: Module '上游通用库.utils' is already on the module path!` | `utils` 与 `container-runtime` 两个 jar 都声明了 `Automatic-Module-Name: 上游通用库.utils`，模块路径上重名 → Maven 丢掉后者 | **已消失（2026-10-26）**：这两个 jar 都是 `旧构件 utils` 的传递依赖，而那个依赖已删除（未声明许可证）。若这条警告再次出现，说明有人把外部的通用库加回来了 —— 不要"顺手忽略"，先看为什么 |
 | `Required filename-based automodules detected: [protobuf3-wrapper-1.1.6.jar, gson-2.8.5.jar, message-api-1.0.9.jar]` | 这三个 jar 没有 `Automatic-Module-Name`，模块名由**文件名**推导（`protobuf3.wrapper` / `gson` / `message.api`） | 记在心里：**改这三个 jar 的文件名或版本号会影响 `requires` 的名字**（失败是响亮的构建错误，不是静默） |
 
 ### 十二·五、用例仍在 classpath 上跑，无需配置
@@ -244,11 +244,11 @@ actor 6 处**纯 javadoc**、`.idea/workspace.xml` 4 处 IDE 状态）；3 个�
 **失效条件**：等引擎真的要对外发布、且日志器名/属性键也需要统一口径时，
 再按"加别名 + 弃用告警 + 一个过渡期"的方式改那两类字符串，不要直接改。
 
-### 十四·二、借来的协议族前缀 `Xt*` → 按"它是什么"命名成 `Cmd*` / `CmdPb*`（2026-10-20）
+### 十四·二、外部的协议族前缀 `Xt*` → 按"它是什么"命名成 `Cmd*` / `CmdPb*`（2026-10-20）
 
 **触发条件**：`handler/xt`、`message/xt`、`api/message/xt` 三个包与 38 个类型都带着 `Xt` 前缀，
 而**这个前缀在仓库里没有任何文档含义** —— 它和已经清掉的 `MS` 前缀同类，
-是借来那套产品的协议族名。比 `MS` 更糟的是：`MS` 至少能猜出是两个英文词的缩写，`Xt` 连猜都猜不出。
+是外部那套产品的协议族名。比 `MS` 更糟的是：`MS` 至少能猜出是两个英文词的缩写，`Xt` 连猜都猜不出。
 
 **我为什么按 `Cmd` 命名**（读代码才知道，不是猜的）：这一族类型的本质是
 **「带命令字（cmd）的消息」** —— `CmdRequest`/`CmdResponse` 是在 `Request`/`Response` 上加 cmd；
@@ -291,7 +291,7 @@ actor 6 处**纯 javadoc**、`.idea/workspace.xml` 4 处 IDE 状态）；3 个�
 
 **另外**：`windowbench` 的 `Backdoor.java` 里保留了一个**上游方法名**（`sendXtResponse`）作为注释：
 它说明"这条命令号是照着服务端哪个方法复刻的"。注释里的历史名不算违规（判据见
-`PackageStructureTest` 的 `noOwnSourceKeepsTheBorrowedProductNamePrefix` javadoc），
+`PackageStructureTest` 的 `noOwnSourceKeepsTheLegacyProductNamePrefix` javadoc），
 所以没有跟着改名 —— 改了反而看不出对应关系。
 
 ### 十四·一、`MS*` 类名前缀 → 按"它是什么"命名（2026-10-14）
@@ -349,7 +349,7 @@ actor 6 处**纯 javadoc**、`.idea/workspace.xml` 4 处 IDE 状态）；3 个�
 两者一旦漂移，现象是"启动日志说有一个调度线程、jstack 里找不到它"，而且不报错。
 **处置**：钉成一个 `public static final String THREAD_NAME`，javadoc 里写明它就是记账名。
 
-**守卫**：`PackageStructureTest.noOwnSourceKeepsTheBorrowedProductNamePrefix` ——
+**守卫**：`PackageStructureTest.noOwnSourceKeepsTheLegacyProductNamePrefix` ——
 ① 文件名与类型声明（`class|interface|enum|record`）不得以 `MS` + 大写字母开头；
 ② **字符串字面量**不得以 `MS-` 开头（注释里提到历史名不算违规，那是"它当时叫什么"的事实）。
 覆盖**全部 5 个自有模块**的 main+test（actor / engine / engine-api / engine-demo / windowbench）——
@@ -365,7 +365,7 @@ actor 6 处**纯 javadoc**、`.idea/workspace.xml` 4 处 IDE 状态）；3 个�
 **验证**：`mvn -B install` = BUILD SUCCESS · **6 模块**全 SUCCESS ·
 **422 用例全绿**（actor 12 + engine-api **18** + engine **103** + windowbench 289，跳过 1）。
 
-**失效条件**：无 —— 这条是永久命名规则（借来的产品名不该出现在自有代码的类型名与运行时字符串里）。
+**失效条件**：无 —— 这条是永久命名规则（外部的产品名不该出现在自有代码的类型名与运行时字符串里）。
 唯一要跟着更新的是覆盖范围：**新增自有模块时，把它的源码根加进 `PackageStructureTest.SCOPES`**。
 
 ---

@@ -301,7 +301,7 @@ public final class SwornTeamOps {
      * {@code SwornGlobalRMIServiceImpl.processUserCreateSwornTeamAsync} <b>从不调用</b>
      * {@code notifySwornTeamCreated}（全仓零调用点），主服侧 {@code Majesty.swornTeamId}
      * 恒为 0，{@code 176005} 是恒定的。证据见
-     * {@code results/2026-09-20_130000-server-defect-sworn-create-no-notify/README.md}。
+     * {@code platform-results/2026-09-20_130000-server-defect-sworn-create-no-notify/README.md}。
      * <p>
      * <b>那个缺陷已经修好</b>：{@code SwornGlobalRMIServiceImpl:232} 现在会回调
      * {@code notifySwornTeamCreated}。2026-09-29 00:38 单玩家实测（账号 {@code swprobe1}、

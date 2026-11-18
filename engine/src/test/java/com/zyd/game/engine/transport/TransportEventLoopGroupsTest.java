@@ -166,7 +166,7 @@ public class TransportEventLoopGroupsTest {
      * <p>
      * 这是"epoll vs NIO"对照实验的<b>对照组开关</b>：要回答"epoll 快多少"，必须同一内核下
      * 只换实现。没有它就只能拿"Windows/NIO"与"Linux/epoll"相减，而那量的是虚拟化差别
-     * （实测踩到：35 197 vs 27 161 往返/秒，见 {@code results/2026-10-27_wsl-epoll-correctness/}）。
+     * （实测踩到：35 197 vs 27 161 往返/秒，见 {@code platform-results/2026-10-27_wsl-epoll-correctness/}）。
      * <p>
      * 判据在两种平台上都成立：Windows 上本来就没有 epoll，这条退化成"auto 也是 NIO"；
      * Linux 上才是真对照（否则两者都是 epoll，开关等于没写）。

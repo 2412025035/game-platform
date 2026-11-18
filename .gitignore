@@ -1,19 +1,18 @@
-/actor-pool/target/
-/actor-virtual/target/
-/base-util/target/
-/engine/target/
-/engine-api/target/
-/engine-demo/target/
-/jdbc-support/target/
-/jdbc-pool/target/
-/mainserver/target/
-/misc/target/
-/protobuf-support/target/
-/rpc-core/target/
-/server-rpc/target/
-/windowbench/target/
-/windowbench/loads/
-/windowbench/accounts/
-/windowbench/results/
-/results
-target-full-install.log
+# 构建产物
+target/
+
+# 本地归档目录：已移到平级的私有仓库 platform-results/
+# 这里再排除一次，防止误提交（万一有残留目录）
+results/
+
+# IDE / 系统
+.idea/
+*.iml
+*.ipr
+*.iws
+.DS_Store
+Thumbs.db
+
+# 本地临时文件
+*.log
+hs_err_pid*.log

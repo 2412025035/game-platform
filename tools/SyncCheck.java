@@ -35,13 +35,25 @@ import java.util.stream.Stream;
  *   <li><b>内容不同</b> —— 两边都有但内容不一样：覆盖没成功，或目标端有本地改动</li>
  * </ul>
  *
+ * <p><b>两组目录一起核对</b>（2026-11-18 起）：
+ * <ol>
+ *   <li><b>工程树</b> —— {@code --source} 与 {@code --target} 指向的两个工程根目录。
+ *       {@code results/} 与 {@code windowbench/results/} 属于<b>本地归档</b>，已从工程树
+ *       拆出（见下一项），所以默认排除，既不算孤儿也不会被同步删掉。</li>
+ *   <li><b>results 归档</b> —— 与工程树<b>平级</b>的 {@code platform-results} 目录。
+ *       它不再放在工程根下，因此单独作为一组比对：默认源
+ *       {@code <源工程父目录>/platform-results}、目标 {@code <目标工程父目录>/platform-results}。
+ *       两边都不存在时跳过；用 {@code --no-results} 可显式关掉。</li>
+ * </ol>
+ *
  * <p>比较前把 CRLF 归一化为 LF（避免行尾差异造成假阳性），二进制文件按原始字节比较。
  *
  * <p><b>运行</b>（单文件源码启动，无需编译、不参与 Maven 构建；需 JDK 18+）：
  * <pre>
  *   java tools/SyncCheck.java
  *   java tools/SyncCheck.java --source=D:\other\platform --fail-on-diff
- *   java tools/SyncCheck.java --target G:\platform --exclude-dir docs
+ *   java tools/SyncCheck.java --results-target=G:\platform-results
+ *   java tools/SyncCheck.java --no-results
  * </pre>
  *
  * <p>退出码：{@code 0} 一致（或存在差异但未加 {@code --fail-on-diff}）；
@@ -54,19 +66,27 @@ public final class SyncCheck {
 
     private static final String DEFAULT_SOURCE = "G:\\c5001D_JDK21\\platform";
 
+    /** 从工程树拆出的归档目录名：与工程根平级，不再参与工程树的比对。 */
+    private static final String RESULTS_ARCHIVE_NAME = "platform-results";
+
+    /** 工程树里属于本地归档的目录名，默认排除（既不算孤儿，也不会被同步删掉）。 */
     private static final List<String> DEFAULT_EXCLUDE_DIRS =
             List.of(".git", "target", ".idea", "out", "loads", "accounts", "results");
 
     private static final List<String> DEFAULT_EXCLUDE_FILES = List.of("*.iml");
 
-    /** 只应存在于目标的本地文件：单独列出，但不计入差异（含本程序自身）。 */
+    /**
+     * 本地文件：只应存在于目标，且<b>内容也不比对</b>（含本程序自身）。
+     * 源端若也有同名文件（例如它自己的 {@code .gitignore}），仍然按本地文件处理。
+     */
     private static final List<String> DEFAULT_IGNORE_ONLY_IN_TARGET =
             List.of(".gitignore", "tools/SyncCheck.java", "tools/sync-check.ps1");
 
     private static final int BINARY_PROBE_BYTES = 8192;
 
-    private static final Set<String> KNOWN_OPTIONS =
-            Set.of("--source", "--target", "--exclude-dir", "--exclude-file", "--fail-on-diff");
+    private static final Set<String> KNOWN_OPTIONS = Set.of(
+            "--source", "--target", "--exclude-dir", "--exclude-file", "--fail-on-diff",
+            "--results", "--no-results", "--results-source", "--results-target");
 
     private SyncCheck() {
     }
@@ -95,51 +115,61 @@ public final class SyncCheck {
         Path source = resolveDirectory(config.source, "源");
         Path target = resolveDirectory(config.target, "目标");
 
-        List<String> sourceFiles = listRelativeFiles(source, config);
-        List<String> targetFiles = listRelativeFiles(target, config);
-
-        Set<String> sourceSet = new LinkedHashSet<>(sourceFiles);
-        Set<String> targetSet = new LinkedHashSet<>(targetFiles);
-
-        Set<String> onlyTarget = new TreeSet<>();
-        Set<String> ignored = new TreeSet<>();
-        for (String file : targetFiles) {
-            if (sourceSet.contains(file)) {
-                continue;
-            }
-            if (config.ignoreOnlyInTarget.contains(file)) {
-                ignored.add(file);
-            } else {
-                onlyTarget.add(file);
-            }
-        }
-
-        Set<String> onlySource = new TreeSet<>();
-        for (String file : sourceFiles) {
-            if (!targetSet.contains(file)) {
-                onlySource.add(file);
-            }
-        }
-
-        Set<String> changed = new TreeSet<>();
-        for (String file : sourceFiles) {
-            if (!targetSet.contains(file)) {
-                continue;
-            }
-            if (!hash(source.resolve(file)).equals(hash(target.resolve(file)))) {
-                changed.add(file);
-            }
-        }
-
-        out.println("源  ：" + source + " (" + sourceFiles.size() + " 个文件)");
-        out.println("目标：" + target + " (" + targetFiles.size() + " 个文件)");
+        Comparison project = compare(source, target, config);
+        out.println("[工程树]");
+        out.println("  源  ：" + source + " (" + project.sourceFiles.size() + " 个文件)");
+        out.println("  目标：" + target + " (" + project.targetFiles.size() + " 个文件)");
         out.println();
-        printSection(out, "[仅目标存在·孤儿，通常应删除]", onlyTarget);
-        printSection(out, "[仅源存在·漏拷]", onlySource);
-        printSection(out, "[内容不同·覆盖失败或有本地改动]", changed);
-        printSection(out, "[已忽略·本地文件]", ignored);
+        printSection(out, "[仅目标存在·孤儿，通常应删除]", project.onlyTarget);
+        printSection(out, "[仅源存在·漏拷]", project.onlySource);
+        printSection(out, "[内容不同·覆盖失败或有本地改动]", project.changed);
+        printSection(out, "[已忽略·本地文件]", project.ignored);
 
-        int diffCount = onlyTarget.size() + onlySource.size() + changed.size();
+        int diffCount = project.diffCount();
+        int staleResults = 0;
+
+        if (config.resultsEnabled) {
+            Path resultsSource = config.resultsSource != null
+                    ? resolveOptionalDirectory(config.resultsSource)
+                    : optionalChild(source.getParent(), RESULTS_ARCHIVE_NAME);
+            Path resultsTarget = config.resultsTarget != null
+                    ? resolveOptionalDirectory(config.resultsTarget)
+                    : optionalChild(target.getParent(), RESULTS_ARCHIVE_NAME);
+
+            out.println();
+            out.println("[results 归档]");
+            if (resultsSource == null && resultsTarget == null) {
+                out.println("  两侧都没有 " + RESULTS_ARCHIVE_NAME + "，跳过");
+            } else if (resultsSource == null || resultsTarget == null) {
+                out.println("  源  ：" + (resultsSource == null ? "（不存在）" : resultsSource.toString()));
+                out.println("  目标：" + (resultsTarget == null ? "（不存在）" : resultsTarget.toString()));
+                String missingSide = resultsSource == null ? "源" : "目标";
+                Path expected = resultsSource == null
+                        ? (source.getParent() == null ? null : source.getParent().resolve(RESULTS_ARCHIVE_NAME))
+                        : (target.getParent() == null ? null : target.getParent().resolve(RESULTS_ARCHIVE_NAME));
+                out.println("  ⚠ " + missingSide + "侧缺少 " + RESULTS_ARCHIVE_NAME
+                        + (expected == null ? "" : "（期望 " + expected + "）") + "，归档没有同步");
+                diffCount++;
+            } else {
+                Comparison results = compare(resultsSource, resultsTarget, config);
+                out.println("  源  ：" + resultsSource + " (" + results.sourceFiles.size() + " 个文件)");
+                out.println("  目标：" + resultsTarget + " (" + results.targetFiles.size() + " 个文件)");
+                out.println();
+                printSection(out, "[仅目标存在·孤儿，通常应删除]", results.onlyTarget);
+                printSection(out, "[仅源存在·漏拷]", results.onlySource);
+                printSection(out, "[内容不同·覆盖失败或有本地改动]", results.changed);
+                printSection(out, "[已忽略·本地文件]", results.ignored);
+                diffCount += results.diffCount();
+            }
+
+            staleResults = countInTreeResults(target);
+            if (staleResults > 0) {
+                out.println();
+                out.println("  ⚠ 工程树里仍有 results/（" + staleResults + " 个文件）：归档已拆到平级的 "
+                        + RESULTS_ARCHIVE_NAME + "，这个目录应移出工程根");
+            }
+        }
+
         out.println();
         if (diffCount == 0) {
             out.println("结果：一致");
@@ -147,6 +177,54 @@ public final class SyncCheck {
         }
         out.println("结果：不一致（" + diffCount + " 处）");
         return config.failOnDiff ? 1 : 0;
+    }
+
+    /** 比对一个目录对，产出四类清单；调用方决定怎么打印、怎么计入总数。 */
+    private static Comparison compare(Path source, Path target, Config config) throws IOException {
+        Comparison result = new Comparison(source, target);
+        result.sourceFiles = listRelativeFiles(source, config);
+        result.targetFiles = listRelativeFiles(target, config);
+
+        Set<String> sourceSet = new LinkedHashSet<>(result.sourceFiles);
+        Set<String> targetSet = new LinkedHashSet<>(result.targetFiles);
+
+        for (String file : result.targetFiles) {
+            if (sourceSet.contains(file)) {
+                continue;
+            }
+            if (config.ignoreOnlyInTarget.contains(file)) {
+                result.ignored.add(file);
+            } else {
+                result.onlyTarget.add(file);
+            }
+        }
+
+        for (String file : result.sourceFiles) {
+            if (!targetSet.contains(file)) {
+                result.onlySource.add(file);
+            }
+        }
+
+        for (String file : result.sourceFiles) {
+            if (!targetSet.contains(file) || config.ignoreOnlyInTarget.contains(file)) {
+                continue;
+            }
+            if (!hash(source.resolve(file)).equals(hash(target.resolve(file)))) {
+                result.changed.add(file);
+            }
+        }
+        return result;
+    }
+
+    /** 工程树里残留的 {@code results/} 文件数：它已被拆出，留着只说明还没搬走。 */
+    private static int countInTreeResults(Path target) throws IOException {
+        Path inTree = target.resolve("results");
+        if (!Files.isDirectory(inTree)) {
+            return 0;
+        }
+        try (Stream<Path> stream = Files.walk(inTree)) {
+            return (int) stream.filter(Files::isRegularFile).count();
+        }
     }
 
     /** 支持 {@code --key=value} 与 {@code --key value} 两种写法，重复的键收成多值。 */
@@ -188,7 +266,8 @@ public final class SyncCheck {
     }
 
     private static boolean isFlag(String key) {
-        return "--fail-on-diff".equals(key) || "--help".equals(key) || "-h".equals(key);
+        return "--fail-on-diff".equals(key) || "--help".equals(key) || "-h".equals(key)
+                || "--results".equals(key) || "--no-results".equals(key);
     }
 
     private static Path resolveDirectory(String path, String role) throws IOException {
@@ -197,6 +276,21 @@ public final class SyncCheck {
             throw new IOException(role + "目录不存在：" + dir);
         }
         return dir;
+    }
+
+    /** 归档目录允许不存在（首次还没建），返回 null 表示这一侧没有。 */
+    private static Path resolveOptionalDirectory(String path) {
+        Path dir = Paths.get(path).toAbsolutePath().normalize();
+        return Files.isDirectory(dir) ? dir : null;
+    }
+
+    /** 同上，但由父目录 + 名字推出；父目录为空或子目录不存在时返回 null。 */
+    private static Path optionalChild(Path parent, String name) {
+        if (parent == null) {
+            return null;
+        }
+        Path child = parent.resolve(name);
+        return Files.isDirectory(child) ? child : null;
     }
 
     private static List<String> listRelativeFiles(Path root, Config config) throws IOException {
@@ -261,25 +355,51 @@ public final class SyncCheck {
 
     private static void printSection(PrintStream out, String title, Set<String> items) {
         if (items.isEmpty()) {
-            out.println(title + " 0");
+            out.println("  " + title + " 0");
             return;
         }
-        out.println(title + " " + items.size());
+        out.println("  " + title + " " + items.size());
         for (String item : items) {
-            out.println("    " + item);
+            out.println("      " + item);
         }
     }
 
     private static String usage() {
         return String.join(System.lineSeparator(),
                 "用法：java tools/SyncCheck.java [选项]",
-                "  --source=<路径>       源工程根目录，默认 " + DEFAULT_SOURCE,
-                "  --target=<路径>       目标工程根目录，默认当前工作目录",
-                "  --exclude-dir=<名字>  追加排除的目录名，可重复",
-                "  --exclude-file=<通配> 追加排除的文件名通配，可重复",
-                "  --fail-on-diff        存在差异时以退出码 1 结束（可作提交前钩子）",
-                "  --help                打印本帮助",
+                "  --source=<路径>          源工程根目录，默认 " + DEFAULT_SOURCE,
+                "  --target=<路径>          目标工程根目录，默认当前工作目录",
+                "  --exclude-dir=<名字>     追加排除的目录名（默认已排除 results/target/.git/.idea 等），可重复",
+                "  --exclude-file=<通配>    追加排除的文件名通配（默认 *.iml），可重复",
+                "  --results                核对平级的 results 归档（默认自动：任一侧存在就核对）",
+                "  --no-results             不核对 results 归档",
+                "  --results-source=<路径>  results 归档的源，默认 <源工程父目录>/" + RESULTS_ARCHIVE_NAME,
+                "  --results-target=<路径>  results 归档的目标，默认 <目标工程父目录>/" + RESULTS_ARCHIVE_NAME,
+                "  --fail-on-diff           存在差异时以退出码 1 结束（可作提交前钩子）",
+                "  --help                   打印本帮助",
                 "注：--key value 与 --key=value 两种写法都支持。");
+    }
+
+    /** 一次比对的结果：源/目标文件清单，以及四类差异。 */
+    private static final class Comparison {
+
+        private final Path source;
+        private final Path target;
+        private List<String> sourceFiles = List.of();
+        private List<String> targetFiles = List.of();
+        private final Set<String> onlyTarget = new TreeSet<>();
+        private final Set<String> ignored = new TreeSet<>();
+        private final Set<String> onlySource = new TreeSet<>();
+        private final Set<String> changed = new TreeSet<>();
+
+        private Comparison(Path source, Path target) {
+            this.source = source;
+            this.target = target;
+        }
+
+        private int diffCount() {
+            return onlyTarget.size() + onlySource.size() + changed.size();
+        }
     }
 
     private static final class Config {
@@ -290,6 +410,9 @@ public final class SyncCheck {
         private final List<PathMatcher> excludeFileMatchers = new ArrayList<>();
         private final Set<String> ignoreOnlyInTarget = new LinkedHashSet<>(DEFAULT_IGNORE_ONLY_IN_TARGET);
         private boolean failOnDiff;
+        private boolean resultsEnabled = true;
+        private String resultsSource;
+        private String resultsTarget;
 
         private Config() {
             for (String pattern : DEFAULT_EXCLUDE_FILES) {
@@ -312,6 +435,18 @@ public final class SyncCheck {
                 for (String pattern : options.get("--exclude-file")) {
                     config.excludeFileMatchers.add(glob(pattern));
                 }
+            }
+            if (options.containsKey("--results")) {
+                config.resultsEnabled = true;
+            }
+            if (options.containsKey("--no-results")) {
+                config.resultsEnabled = false;
+            }
+            if (options.containsKey("--results-source")) {
+                config.resultsSource = last(options, "--results-source");
+            }
+            if (options.containsKey("--results-target")) {
+                config.resultsTarget = last(options, "--results-target");
             }
             config.failOnDiff = options.containsKey("--fail-on-diff");
             return config;

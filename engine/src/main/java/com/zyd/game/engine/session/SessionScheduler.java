@@ -33,7 +33,7 @@ class SessionScheduler extends Command {
 	 *
 	 * <p>
 	 * 命名风格 {@code <模块>-<用途>}，与 actor 的 {@code actor-module-permit-reporter} 一致；
-	 * 历史上前缀是借来的产品名 {@code MS-}，与自有代码无关。
+	 * 历史上前缀是外部的产品名 {@code MS-}，与自有代码无关。
 	 */
 	public static final String THREAD_NAME = "engine-session-scheduler";
 

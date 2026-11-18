@@ -17,7 +17,7 @@ import com.zyd.game.windowbench.cli.SingleRunMain;
  *   <li>改下面的 {@link #ARGS}（一个字符串数组，元素就是命令行的参数）；</li>
  *   <li>点 Run / Debug。</li>
  * </ol>
- * 结果同样会留底到 {@code results/}，与命令行运行完全一致。
+ * 结果同样会留底到 {@code platform-results/}，与命令行运行完全一致。
  *
  * <h2>classpath 要求</h2>
  * 本类是<b>进程内</b>执行，运行它的 classpath 必须包含本模块的依赖

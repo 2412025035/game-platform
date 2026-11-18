@@ -42,7 +42,7 @@ public final class OwnEngineLaneProtocol {
      * 本夹具使用的 cmd。
      * <p>
      * 刻意不用真实产物里的 {@code 0_0} / {@code 0_1}：那两个 cmd 在仓库真实映射里有主，
-     * 借用它们会让基准与真实产物耦合（见类注释）。
+     * 使用它们会让基准与真实产物耦合（见类注释）。
      */
     public static final String CMD = "B_1";
 

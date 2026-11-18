@@ -34,7 +34,7 @@
 | `loads/required-jars.txt` | 必需 jar 清单（数据文件，换版本只改它） | `ClasspathAssembler` |
 | `scenarios/` | 场景脚本样本（含 `_selfcheck-assert-fail.xml` 这条故意必败的自检） | `scenario --file=` |
 | `targets/example-modules.xml` | `advise` 的模块清单样本 | `single advise --targets=` |
-| `results/` | 运行留底：每次运行一个目录（meta / report / results.tsv / conclusion / report.html）+ 跨运行汇总 TSV | 人看（规则见 §三） |
+| `platform-results/` | 运行留底：每次运行一个目录（meta / report / results.tsv / conclusion / report.html）+ 跨运行汇总 TSV | 人看（规则见 §三） |
 | `docs/` | 本模块的主题文档（§二–§十一 拆出来的 5 个文件） | 人看 |
 | `target/` | Maven 产物，**可随时删**（不要往里放手工文件，也不要把它当留底） | — |
 

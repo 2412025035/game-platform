@@ -10,6 +10,15 @@
       仅源存在    —— 源里有、目标里没有：漏拷
       内容不同    —— 两边都有但内容不一样：覆盖没成功（或目标有本地改动）
 
+    两组目录一起核对（2026-11-18 起）：
+
+      1. 工程树       —— Source 与 Target 指向的两个工程根目录。results/ 与
+                         windowbench/results/ 属于本地归档，已从工程树拆出，
+                         所以默认排除：既不算孤儿，也不会被同步删掉。
+      2. results 归档 —— 与工程树平级的 platform-results 目录，单独作为一组比对。
+                         默认源 <源工程父目录>/platform-results、目标
+                         <目标工程父目录>/platform-results；两侧都不存在时跳过。
+
     比较前把 CRLF 归一化为 LF，避免行尾差异造成假阳性；二进制文件按原始字节比较。
 
 .PARAMETER Source
@@ -19,13 +28,22 @@
     目标工程根目录，默认是本脚本所在目录的上一级。
 
 .PARAMETER ExcludeDirs
-    按目录名排除（任意层级匹配），默认排除构建产物与 IDE 状态。
+    按目录名排除（任意层级匹配），默认排除构建产物、IDE 状态与本地归档 results。
 
 .PARAMETER ExcludeFiles
     按文件名通配符排除（任意层级匹配）。
 
 .PARAMETER IgnoreOnlyInTarget
-    只应存在于目标的本地文件：会被单独列出，但不计入差异。
+    本地文件：只应存在于目标，且内容也不比对（源端若有同名文件同样按本地文件处理）。
+
+.PARAMETER ResultsSource
+    results 归档的源，默认 <Source 的父目录>/platform-results。
+
+.PARAMETER ResultsTarget
+    results 归档的目标，默认 <Target 的父目录>/platform-results。
+
+.PARAMETER NoResults
+    不核对 results 归档。
 
 .PARAMETER FailOnDiff
     有差异时以退出码 1 结束（可用于提交前钩子）。
@@ -35,6 +53,9 @@
 
 .EXAMPLE
     .\tools\sync-check.ps1 -Source 'D:\other\platform' -FailOnDiff
+
+.EXAMPLE
+    .\tools\sync-check.ps1 -NoResults
 #>
 [CmdletBinding()]
 param(
@@ -42,11 +63,17 @@ param(
     [string]$Target = '',
     [string[]]$ExcludeDirs = @('.git', 'target', '.idea', 'out', 'loads', 'accounts', 'results'),
     [string[]]$ExcludeFiles = @('*.iml'),
-    [string[]]$IgnoreOnlyInTarget = @('.gitignore', 'tools/sync-check.ps1'),
+    [string[]]$IgnoreOnlyInTarget = @('.gitignore', 'tools/sync-check.ps1', 'tools/SyncCheck.java'),
+    [string]$ResultsSource = '',
+    [string]$ResultsTarget = '',
+    [switch]$NoResults,
     [switch]$FailOnDiff
 )
 
 $ErrorActionPreference = 'Stop'
+
+# 从工程树拆出的归档目录名：与工程根平级，不再参与工程树的比对。
+$ResultsArchiveName = 'platform-results'
 
 # $PSScriptRoot 在参数默认值求值阶段可能尚未就绪，放到这里解析。
 if (-not $Target) {
@@ -104,6 +131,58 @@ function Get-ContentHash {
     }
 }
 
+function Write-Section {
+    param([string]$Title, [string[]]$Items)
+    if ($Items.Count -eq 0) {
+        Write-Output "  $Title 0"
+        return
+    }
+    Write-Output "  $Title $($Items.Count)"
+    foreach ($i in $Items) { Write-Output "      $i" }
+}
+
+# 比对一个目录对，返回四类清单与差异总数。
+function Compare-Tree {
+    param([string]$SrcRoot, [string]$DstRoot)
+
+    $srcFiles = @(Get-RelativeFiles -Root $SrcRoot)
+    $dstFiles = @(Get-RelativeFiles -Root $DstRoot)
+
+    $srcSet = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
+    foreach ($f in $srcFiles) { [void]$srcSet.Add($f) }
+    $dstSet = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
+    foreach ($f in $dstFiles) { [void]$dstSet.Add($f) }
+
+    # 忽略清单统一用反斜杠比较，避免 / 与 \ 写法差异导致漏匹配。
+    $ignoreList = @($IgnoreOnlyInTarget | ForEach-Object { $_ -replace '/', '\' })
+
+    $onlyDstRaw = @($dstFiles | Where-Object { -not $srcSet.Contains($_) } | Sort-Object)
+    $ignored = @($onlyDstRaw | Where-Object { $ignoreList -contains $_ })
+    $onlyDst = @($onlyDstRaw | Where-Object { $ignoreList -notcontains $_ })
+    $onlySrc = @($srcFiles | Where-Object { -not $dstSet.Contains($_) } | Sort-Object)
+
+    $changed = New-Object 'System.Collections.Generic.List[string]'
+    foreach ($f in $srcFiles) {
+        if (-not $dstSet.Contains($f)) { continue }
+        if ($ignoreList -contains $f) { continue }
+        if ((Get-ContentHash (Join-Path $SrcRoot $f)) -ne (Get-ContentHash (Join-Path $DstRoot $f))) {
+            $changed.Add($f)
+        }
+    }
+
+    return [PSCustomObject]@{
+        SrcRoot     = $SrcRoot
+        DstRoot     = $DstRoot
+        SrcCount    = $srcFiles.Count
+        DstCount    = $dstFiles.Count
+        OnlyDst     = $onlyDst
+        OnlySrc     = $onlySrc
+        Changed     = $changed.ToArray()
+        Ignored     = $ignored
+        DiffCount   = $onlyDst.Count + $onlySrc.Count + $changed.Count
+    }
+}
+
 if (-not (Test-Path -LiteralPath $Source -PathType Container)) {
     throw "源目录不存在：$Source"
 }
@@ -114,50 +193,63 @@ if (-not (Test-Path -LiteralPath $Target -PathType Container)) {
 $srcRoot = (Resolve-Path -LiteralPath $Source).Path.TrimEnd('\')
 $dstRoot = (Resolve-Path -LiteralPath $Target).Path.TrimEnd('\')
 
-$srcFiles = @(Get-RelativeFiles -Root $srcRoot)
-$dstFiles = @(Get-RelativeFiles -Root $dstRoot)
+$project = Compare-Tree -SrcRoot $srcRoot -DstRoot $dstRoot
+Write-Output '[工程树]'
+Write-Output "  源  ：$srcRoot ($($project.SrcCount) 个文件)"
+Write-Output "  目标：$dstRoot ($($project.DstCount) 个文件)"
+Write-Output ''
+Write-Section '[仅目标存在·孤儿，通常应删除]' $project.OnlyDst
+Write-Section '[仅源存在·漏拷]' $project.OnlySrc
+Write-Section '[内容不同·覆盖失败或有本地改动]' $project.Changed
+Write-Section '[已忽略·本地文件]' $project.Ignored
 
-$srcSet = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
-foreach ($f in $srcFiles) { [void]$srcSet.Add($f) }
-$dstSet = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
-foreach ($f in $dstFiles) { [void]$dstSet.Add($f) }
+$diffCount = $project.DiffCount
+$staleResults = 0
 
-$onlyDst = @($dstFiles | Where-Object { -not $srcSet.Contains($_) } | Sort-Object)
-$onlySrc = @($srcFiles | Where-Object { -not $dstSet.Contains($_) } | Sort-Object)
-# 忽略清单统一用反斜杠比较，避免 / 与 \ 写法差异导致漏匹配。
-$ignoreList = @($IgnoreOnlyInTarget | ForEach-Object { $_ -replace '/', '\' })
-$ignored = @($onlyDst | Where-Object { $ignoreList -contains $_ })
-$onlyDst = @($onlyDst | Where-Object { $ignoreList -notcontains $_ })
+if (-not $NoResults) {
+    $resSrc = if ($ResultsSource) { $ResultsSource } else { Join-Path (Split-Path -Parent $srcRoot) $ResultsArchiveName }
+    $resDst = if ($ResultsTarget) { $ResultsTarget } else { Join-Path (Split-Path -Parent $dstRoot) $ResultsArchiveName }
 
-$changed = New-Object 'System.Collections.Generic.List[string]'
-foreach ($f in $srcFiles) {
-    if (-not $dstSet.Contains($f)) { continue }
-    if ((Get-ContentHash (Join-Path $srcRoot $f)) -ne (Get-ContentHash (Join-Path $dstRoot $f))) {
-        $changed.Add($f)
+    $resSrcOk = Test-Path -LiteralPath $resSrc -PathType Container
+    $resDstOk = Test-Path -LiteralPath $resDst -PathType Container
+
+    Write-Output ''
+    Write-Output '[results 归档]'
+    if (-not $resSrcOk -and -not $resDstOk) {
+        Write-Output "  两侧都没有 $ResultsArchiveName，跳过"
+    }
+    elseif (-not $resSrcOk -or -not $resDstOk) {
+        Write-Output "  源  ：$(if ($resSrcOk) { $resSrc } else { '（不存在）' })"
+        Write-Output "  目标：$(if ($resDstOk) { $resDst } else { '（不存在）' })"
+        $missingSide = if (-not $resSrcOk) { '源' } else { '目标' }
+        $expected = if (-not $resSrcOk) { $resSrc } else { $resDst }
+        Write-Output "  ⚠ ${missingSide}侧缺少 $ResultsArchiveName（期望 $expected），归档没有同步"
+        $diffCount++
+    }
+    else {
+        $results = Compare-Tree -SrcRoot $resSrc -DstRoot $resDst
+        Write-Output "  源  ：$resSrc ($($results.SrcCount) 个文件)"
+        Write-Output "  目标：$resDst ($($results.DstCount) 个文件)"
+        Write-Output ''
+        Write-Section '[仅目标存在·孤儿，通常应删除]' $results.OnlyDst
+        Write-Section '[仅源存在·漏拷]' $results.OnlySrc
+        Write-Section '[内容不同·覆盖失败或有本地改动]' $results.Changed
+        Write-Section '[已忽略·本地文件]' $results.Ignored
+        $diffCount += $results.DiffCount
+    }
+
+    # 工程树里残留的 results/：它已被拆出，留着只说明还没搬走。
+    $inTreeResults = Join-Path $dstRoot 'results'
+    if (Test-Path -LiteralPath $inTreeResults -PathType Container) {
+        $staleResults = @(Get-ChildItem -LiteralPath $inTreeResults -Recurse -File -ErrorAction SilentlyContinue).Count
+        if ($staleResults -gt 0) {
+            Write-Output ''
+            Write-Output "  ⚠ 工程树里仍有 results/（$staleResults 个文件）：归档已拆到平级的 $ResultsArchiveName，这个目录应移出工程根"
+        }
     }
 }
 
-Write-Output "源  ：$srcRoot ($($srcFiles.Count) 个文件)"
-Write-Output "目标：$dstRoot ($($dstFiles.Count) 个文件)"
-Write-Output ""
-
-function Write-Section {
-    param([string]$Title, [string[]]$Items)
-    if ($Items.Count -eq 0) {
-        Write-Output "$Title 0"
-        return
-    }
-    Write-Output "$Title $($Items.Count)"
-    foreach ($i in $Items) { Write-Output "    $i" }
-}
-
-Write-Section '[仅目标存在·孤儿，通常应删除]' $onlyDst
-Write-Section '[仅源存在·漏拷]' $onlySrc
-Write-Section '[内容不同·覆盖失败或有本地改动]' $changed.ToArray()
-Write-Section '[已忽略·本地文件]' $ignored
-
-$diffCount = $onlyDst.Count + $onlySrc.Count + $changed.Count
-Write-Output ""
+Write-Output ''
 if ($diffCount -eq 0) {
     Write-Output '结果：一致'
     exit 0

@@ -17,7 +17,7 @@ import java.nio.file.Path;
  * 加一份同构的 cmd 映射 XML。
  *
  * <h2>为什么要自己造一份，而不是用仓库里的真实产物</h2>
- * 真实的 {@code .ds} / {@code proto_mapping.xml} 是借来的 上游工程 模块的构建产物，
+ * 真实的 {@code .ds} / {@code proto_mapping.xml} 是外部的 上游工程 模块的构建产物，
  * 既不在 classpath 上，也不该让自有模块的用例去依赖一个"最终会被删掉"的模块的输出。
  * 自建夹具覆盖的是<b>同一套解析路径</b>，但离线可跑、结果确定。
  *

@@ -68,7 +68,7 @@ public class GameServerEngine implements ServerContext {
 	 * <p>
 	 * <b>为什么值得钉成常量</b>：整条命令链的回滚与 {@link ServerObserver#afterServerStop}
 	 * 都在这条线程上执行，排查"关服卡住"时要靠它从 jstack / 线程转储里认出这条路径，
-	 * 所以 javadoc 里会引用它 —— 两处字面量迟早漂移（历史上前缀还是借来的产品名 {@code MS-}）。
+	 * 所以 javadoc 里会引用它 —— 两处字面量迟早漂移（历史上前缀还是外部的产品名 {@code MS-}）。
 	 */
 	private static final String SHUTDOWN_THREAD_NAME = "engine-shutdown";
 

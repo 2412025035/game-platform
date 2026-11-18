@@ -35,7 +35,7 @@ import io.netty.buffer.Unpooled;
  * 从日志上完全看不出是哪一层写错了。所以这里把 4 种组合的<b>完整字节</b>钉死。
  *
  * <h2>为什么自己造协议而不是用仓库里真实的那份</h2>
- * 真实的 {@code .ds} / {@code proto_mapping.xml} 是借来的 {@code 业务服工程} 的构建产物，
+ * 真实的 {@code .ds} / {@code proto_mapping.xml} 是外部的 {@code 业务服工程} 的构建产物，
  * 既不在 classpath 上、也不该让自有模块的用例去依赖一个"最终会被删掉的模块"的输出。
  * 这里用 {@code protobuf-java} 现场构造一份最小描述符集（两个消息、各两个字段），
  * 覆盖的是<b>同一套解析路径</b>（{@code ProtobufDescriptorPool} + {@code ProtobufMappingPool}），

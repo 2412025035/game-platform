@@ -37,7 +37,7 @@ public class EventBusProvider {
 		 * <b>它只是一个标签，不是跨进程契约</b>（2026-10-14 核实）：{@link EventBus} 把 id 存进
 		 * 私有字段，<b>全仓没有任何读取点</b>（无 getter，也没有"按名字找总线"的注册表），
 		 * 订阅是按 <b>bus 对象</b>登记的（{@code registerByReflection} 只读方法参数类型）。
-		 * 所以改它不会影响任何订阅关系 —— 历史上前缀是借来的产品名 {@code MS-}，与自有代码无关。
+		 * 所以改它不会影响任何订阅关系 —— 历史上前缀是外部的产品名 {@code MS-}，与自有代码无关。
 		 */
 		public static final String SESSION_COMMON = "engine-session-common-event-bus";
 	}

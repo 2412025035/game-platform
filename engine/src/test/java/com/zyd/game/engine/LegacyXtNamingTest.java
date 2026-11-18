@@ -16,11 +16,11 @@ import java.util.stream.Stream;
 import org.junit.Test;
 
 /**
- * <b>借来的协议族前缀 {@code Xt} 不许再回到源码里</b>（2026-10-20 改名后加的守卫）。
+ * <b>外部的协议族前缀 {@code Xt} 不许再回到源码里</b>（2026-10-20 改名后加的守卫）。
  *
  * <h2>我为什么加这条</h2>
  * {@code Xt} 没有任何文档含义 —— 它和已被清掉的 {@code MS} 前缀一样，
- * 是借来那套产品的名字。我把这一族按"它是什么"改成了 {@code Cmd} / {@code CmdPb}：
+ * 是外部那套产品的名字。我把这一族按"它是什么"改成了 {@code Cmd} / {@code CmdPb}：
  * 它们的本质是「带命令字（cmd）的消息」，而 {@code Pb} 只是载荷实现之一（另一个是 JSON）。
  * <p>
  * 但改名会<b>回流</b>：复制粘贴旧代码、从上游压测工具抄一段、
@@ -35,13 +35,13 @@ import org.junit.Test;
  * 它的字段与 Bean 访问器都在 {@code EngineConfigYaml} 里，名字必须与键一致，所以那三处也一起白名单。
  *
  * <h2>扫描范围：排除 mainserver（消费方）与 results（证据/实验）</h2>
- * 2026-10-28 起本用例跳过 {@code platform/mainserver}：那个模块是**借来引擎的消费方**，
- * 它的 {@code msConfig.xml} 模板必须写借来的类名（{@code ...handler.xt.} 下那几个以旧前缀开头的类），
- * 而这些名字改不了、也不该改。守卫要守的是「engine / engine-api 自己的类型名不再用借来的前缀」，
+ * 2026-10-28 起本用例跳过 {@code platform/mainserver}：那个模块是**外部引擎的消费方**，
+ * 它的 {@code msConfig.xml} 模板必须写外部的类名（{@code ...handler.xt.} 下那几个以旧前缀开头的类），
+ * 而这些名字改不了、也不该改。守卫要守的是「engine / engine-api 自己的类型名不再用外部的前缀」，
  * 把消费方算进来只会逼人把必须写的配置字符串藏起来（例如拼接构造），那是把守卫做成摆设。
  * <p>
  * 2026-11-02 起还跳过 {@code platform/results}：那里是**证据与一次性实验**，不是模块源码。
- * 具体踩到：T05-D 的 {@code results/2026-10-30_T05-D/00-before/} 存的是「改动前」的源码快照
+ * 具体踩到：T05-D 的 {@code platform-results/2026-10-30_T05-D/00-before/} 存的是「改动前」的源码快照
  * （留着可还原），它故意保留旧名字，于是被这条守卫抓住 2 处、聚合构建一直红 ——
  * 而那段没人跑全量，所以三天后才发现。判据：守卫要守的是「还会被编译的源码」。
  *
@@ -59,7 +59,7 @@ import org.junit.Test;
  */
 public class LegacyXtNamingTest {
 
-    /** 借来的协议族前缀：`Xt` 后面跟标识符字符，或独立成词。 */
+    /** 外部的协议族前缀：`Xt` 后面跟标识符字符，或独立成词。 */
     private static final Pattern LEGACY_TOKEN = Pattern.compile("\\bXt[A-Za-z0-9_]");
 
     /**
@@ -75,7 +75,7 @@ public class LegacyXtNamingTest {
     private static final String FROZEN_CONFIG_KEY = "enableXtPBResponseWithSeq";
 
     @Test
-    public void noSourceUsesTheBorrowedXtPrefix() throws IOException {
+    public void noSourceUsesTheLegacyXtPrefix() throws IOException {
         Path platformRoot = findPlatformRoot();
         List<String> violations = new ArrayList<String>();
         boolean frozenKeySeen = false;
@@ -85,14 +85,14 @@ public class LegacyXtNamingTest {
         try (Stream<Path> stream = Files.walk(platformRoot)) {
             stream.filter(p -> p.toString().endsWith(".java"))
                     .filter(p -> !p.toString().contains("target"))
-                    // 排除 mainserver：它是**消费方**，配置里必须写借来引擎的类名
+                    // 排除 mainserver：它是**消费方**，配置里必须写外部引擎的类名
                     // （`...pb_protocol.handler.xt.` 下那几个以旧前缀开头的类），
                     // 那些名字不属于本工程、也改不了。把消费方排除掉，守卫才守得住它真正要守的东西：
-                    // engine / engine-api 自己的类型名不许再出现借来的前缀。
+                    // engine / engine-api 自己的类型名不许再出现外部的前缀。
                     // 2026-10-28 由 T02 的全栈夹具引入（它需要在 msConfig.xml 里注册 xt 协议）。
                     .filter(p -> !p.toString().contains("mainserver"))
-                    // 排除 results/：那里是**证据与一次性实验**，不是模块源码。
-                    // 具体踩到：T05-D 的 `results/2026-10-30_T05-D/00-before/` 存的是「改动前」的
+                    // 排除 platform-results/：那里是**证据与一次性实验**，不是模块源码。
+                    // 具体踩到：T05-D 的 `platform-results/2026-10-30_T05-D/00-before/` 存的是「改动前」的
                     // 源码快照（恢复用），它**故意**保留旧名字 —— 2026-11-02 跑聚合构建时被这条
                     // 守卫抓住 2 处，于是整个聚合构建红了三天没人发现（因为那段时间没人跑全量）。
                     // 判据：守卫要守的是「还会被编译的源码」；把证据目录算进来，只会逼人不敢留证据，
@@ -122,7 +122,7 @@ public class LegacyXtNamingTest {
         }
 
         if (!violations.isEmpty()) {
-            fail("源码里又出现了借来的协议族前缀 `Xt` / `XT_`（应按它是什么命名：Cmd / CmdPb）。\n"
+            fail("源码里又出现了外部的协议族前缀 `Xt` / `XT_`（应按它是什么命名：Cmd / CmdPb）。\n"
                     + "命中 " + violations.size() + " 处，前 10 处：\n  "
                     + String.join("\n  ", violations.subList(0, Math.min(10, violations.size())))
                     + "\n白名单只有 YAML 配置键 " + FROZEN_CONFIG_KEY + "（见本用例的类注释）。");

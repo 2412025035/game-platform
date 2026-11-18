@@ -17,10 +17,10 @@
  *
  * <p><b>改这些值的后果</b>：前缀或分隔符错一个字符，读写就落在两个不同的键上 ——
  * 计数看起来「归零」、排行看起来「清空」，而两条日志都不报错。所以它们都有
- * {@code BorrowedConstantParityTest}（在 {@code mainserver} 的测试树里）用反射逐项比对
- * 「自有实现 vs 借来实现」，直到借来的构件彻底退出。
+ * {@code LegacyConstantParityTest}（在 {@code mainserver} 的测试树里）用反射逐项比对
+ * 「自有实现 vs 外部实现」，直到外部的构件彻底退出。
  *
- * <p><b>失效条件</b>：借来的 {@code pjc5-misc} 从依赖树移除后，那条比对用例会因为
+ * <p><b>失效条件</b>：外部构件从依赖树移除后，那条比对用例会因为
  * {@code Class.forName} 失败而红 —— 届时把用例一起删掉即可（它存在的唯一目的就是证明"抄对了"）。
  */
 package com.zyd.game.misc.key;

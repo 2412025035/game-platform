@@ -67,7 +67,7 @@ PB 版用 `getSerializedSize()`、JSON 版用 `bytes.length`，任何一处改�
 `DescriptorProtos` **现场构造**一份最小 `FileDescriptorSet` + 一份同构的 `proto_mapping.xml`
 （默认写到 `target/xt-wire-fixture/`，也可写到任意临时目录），再喂给真实的
 `ProtobufDescriptorPool` / `ProtobufMappingPool`。走的是同一条解析路径，但离线可跑、结果确定。
-**不使用**仓库里借来的 `业务服工程` 构建产物（那些 `.ds` / `proto_mapping.xml` 不在
+**不使用**仓库里外部的 `业务服工程` 构建产物（那些 `.ds` / `proto_mapping.xml` 不在
 classpath 上，而且不该让自有模块依赖一个"最终会被删掉的模块"的输出）。
 
 它有三个使用者，覆盖"字节级 → 装池 → 端到端"三段：

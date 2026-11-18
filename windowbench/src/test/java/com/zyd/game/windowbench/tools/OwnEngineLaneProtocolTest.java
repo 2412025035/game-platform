@@ -106,7 +106,7 @@ public class OwnEngineLaneProtocolTest {
                 OwnEngineLaneProtocol.REQUEST_CLASS);
         assertEquals(OwnEngineLaneProtocol.PACKAGE + ".BenchLaneResponse",
                 OwnEngineLaneProtocol.RESPONSE_CLASS);
-        assertTrue("cmd 不能是真实产物里的 0_0/0_1（借用会覆盖真实映射，见类注释）",
+        assertTrue("cmd 不能是真实产物里的 0_0/0_1（使用会覆盖真实映射，见类注释）",
                 !OwnEngineLaneProtocol.CMD.equals("0_0") && !OwnEngineLaneProtocol.CMD.equals("0_1"));
     }
 

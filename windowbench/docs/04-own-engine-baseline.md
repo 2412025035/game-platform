@@ -81,7 +81,7 @@ engine 的 `createReq`。
 
 ## 十一、自有引擎基准：`tools/RunOwnEngineBaseline`（2026-10-12）
 
-**它解决什么**：`results/` 过去一直是空的 —— 按根文件 §四"任何基准/压测都必须落盘留底"，
+**它解决什么**：`platform-results/` 过去一直是空的 —— 按根文件 §四"任何基准/压测都必须落盘留底"，
 自有引擎一份实测留底都没有。这个入口把**自有引擎**在本进程内拉起来，用两种负载之一压一轮并落盘。
 
 **怎么跑**（test 作用域，engine 是 test 依赖；构建产物路径，不是源码）：
@@ -144,17 +144,17 @@ java -Dstdout.encoding=UTF-8 -cp "target\test-classes;target\classes;<cp-test.tx
   `RunEngine` 一个 JVM、压测端另一个 JVM（各自堆、各自线程），网络仍是回环。
   实测 `--engine=external --transport=tcp --conns=2 --duration=3 --warmup=1`
   → **22 366 往返/秒、p50 70us、p99 415us、失败 0**（留底
-  `results/2026-10-20_094539-own-engine-pingpong-tcp`）。
+  `platform-results/2026-10-20_094539-own-engine-pingpong-tcp`）。
   **读法**：2 连接 / 3 秒 / 单次重复，**不是容量结论**，它证明的是"这条路真的能跑通"；
   跨机器的网络代价仍测不到（回环不丢包、不排队、RTT≈0），要弱网只能靠 `--loss`（§十一·三）。
 - **`lane` 模式的外部引擎侧 classpath 必须含本模块的 `test-classes`**：回包的
   `OwnEngineLaneExtension` 在那里（工具会把这句打进报告）。`pingpong` 没有这个要求。
 - **退出码**：前提没满足（引擎起不来 / 连不上 / `--engine=external` 忘了 `--port`）时**退出码 1**，
-  且留底里已写明"本次不构成基准结论" —— 脚本据此判断，不要看 `results/` 有没有新目录。
+  且留底里已写明"本次不构成基准结论" —— 脚本据此判断，不要看 `platform-results/` 有没有新目录。
 - **实测（2026-10-14，本机 12 核，两个进程）**：`--engine=external --mode=lane --conns=4 --duration=5`
   → 36 997 往返/秒、`errors=0`（每条请求都跨进程走完 TCP → 泳道 → 扩展 → 回包），
   两侧夹具 SHA256 逐字节相同；同参数 `in-process` 是 41 782 往返/秒。留底见
-  `results/2026-10-14_151708-own-engine-lane`（external）与 `..._152018-own-engine-pingpong`（in-process）。
+  `platform-results/2026-10-14_151708-own-engine-lane`（external）与 `..._152018-own-engine-pingpong`（in-process）。
   **这两组数只用来证明"模式能跑通"，不是容量结论**（4 连接、5 秒、单次重复）。
 
 **它测什么、刻意不测什么**（读数字前必须知道）：
@@ -176,13 +176,13 @@ WebSocket 端点（自有引擎的 `WebSocketNettyEngine` 要用**舰队模式**
 读数完全一样，会被读成"额度没拦过"（假结论）。开销是每 60 秒一行日志。
 
 **留底**（每次运行一个目录，全部自动生成）：
-`results/<时间戳>-own-engine-<mode>-<transport>/` 下 `meta.txt`（时间/命令/参数/机器/JVM）、
+`platform-results/<时间戳>-own-engine-<mode>-<transport>/` 下 `meta.txt`（时间/命令/参数/机器/JVM）、
 `report.txt`（完整控制台，stdout+stderr 双写）、`report.html`（自包含，列注解取自
 `MetricGlossary`）、`windows.tsv`（每个连接档位每次重复一行）、`steps.tsv`、
 `conclusion.txt`（结论 + 适用前提）、`engine-config/`（**本次用的引擎配置**，含
 `engine.yaml` / `handler.yaml`，UDP 还有 `transport.yaml`，lane 模式还有 `extension.yaml`
 与 `proto/` 夹具）；
-另有跨运行汇总 `results/windows-history.tsv`。列名在 `MetricGlossary.OWN_ENGINE_ENTRIES` 里，
+另有跨运行汇总 `platform-results/windows-history.tsv`。列名在 `MetricGlossary.OWN_ENGINE_ENTRIES` 里，
 **新增列必须同时登记**，否则报告里那一列没有注解（`HtmlReportTest` 对 actor 表就是这么守的）。
 
 ### 十一·一、`--mode=lane`：过泳道的负载怎么造（2026-10-12）
@@ -196,7 +196,7 @@ WebSocket 端点（自有引擎的 `WebSocketNettyEngine` 要用**舰队模式**
 **为什么自建夹具而不是用业务服工程的真实产物**：
 ① 基准要自包含 —— 真实产物由会被移除的 `业务服工程` 的 generate-sources 产出，
 把基准绑上去等于"自有引擎能跑多少"取决于一个待删模块构建过没有；
-② 两个 proto 池是**进程级单例**，若借用真实 cmd（`0_0`）就得覆盖真实映射（污染同 JVM 的其它用例，
+② 两个 proto 池是**进程级单例**，若使用真实 cmd（`0_0`）就得覆盖真实映射（污染同 JVM 的其它用例，
 见 §八·一）。夹具用真实产物里不存在的 `B_1` 就避开了这个两难。
 为此 `PbCodec` 加了 `load(dir, mapping, requiredCmd)` 重载（原版把自检 cmd 写死成 `0_0`），
 两参数版行为不变。
@@ -212,7 +212,7 @@ WebSocket 端点（自有引擎的 `WebSocketNettyEngine` 要用**舰队模式**
 **判据**：挑"能持续回包"的路径当负载；只看"它走不走泳道"不够。
 
 **实测（2026-10-12，12 核 / JDK 25.0.4.1，同进程；6 档 × 3 次 × 30s，留底
-`results/2026-10-12_193025-own-engine-lane/`）**：
+`platform-results/2026-10-12_193025-own-engine-lane/`）**：
 
 | conns | 吞吐中位 | 重复极差 | p50 | p99 | `denied`（累计） |
 |---|---|---|---|---|---|
@@ -240,7 +240,7 @@ WebSocket 端点（自有引擎的 `WebSocketNettyEngine` 要用**舰队模式**
 只抬额度会让 1~3 核机器启动即失败 —— 报 `module permit exceeds runtime window`）。
 改完用**发布配置**（无影子文件）复跑同一档位：64 → **159 330**、96 → **162 654**，
 `denied` 归零、0 失败，日志里额度显示 `256(default(Common))`
-（留底 `results/2026-10-13_091527-own-engine-lane/`）。
+（留底 `platform-results/2026-10-13_091527-own-engine-lane/`）。
 **所以现在这条基准的 64/96 档不再受额度限制**；表里 37 331 / 33 910 两个数是**改之前**的历史值，
 留着是为了说明"塌方长什么样"。机制与调参判据见 `platform/engine/copilot-instructions.md` §三。
 
@@ -272,7 +272,7 @@ WebSocket 端点（自有引擎的 `WebSocketNettyEngine` 要用**舰队模式**
 → 当时写"饱和点 48~64；128 是真退化（−39%）"。
 
 **第三轮**（6 档 × 3 次，`--duration=30 --warmup=5 --repeat=3`，**actor 观测关**，
-留底 `results/2026-10-12_173816-own-engine-pingpong/`）：
+留底 `platform-results/2026-10-12_173816-own-engine-pingpong/`）：
 
 | conns | 吞吐中位 | 重复极差 | rtt p50 | p99 |
 |---|---|---|---|---|
@@ -287,8 +287,8 @@ WebSocket 端点（自有引擎的 `WebSocketNettyEngine` 要用**舰队模式**
 
 **第四轮 = 配对基线（两种模式同参数各跑一轮，`--duration=30 --warmup=5 --repeat=3`，
 **actor 观测开**）**：
-留底 `results/2026-10-12_193025-own-engine-lane/`（lane）与
-`results/2026-10-12_194849-own-engine-pingpong/`（pingpong）。
+留底 `platform-results/2026-10-12_193025-own-engine-lane/`（lane）与
+`platform-results/2026-10-12_194849-own-engine-pingpong/`（pingpong）。
 
 | conns | pingpong 吞吐中位（极差） | lane 吞吐中位（极差） | lane / pingpong |
 |---|---|---|---|
@@ -326,7 +326,7 @@ WebSocket 端点（自有引擎的 `WebSocketNettyEngine` 要用**舰队模式**
   **2026-10-14 起工具已支持分开**（`--engine=external` + `--host/--port`，见本节开头的表），
   本机两个进程已实测跑通；**真·分机器**只差第二台机器（当前只有一台，故此项仍待办）——
   届时在 B 机跑 `engine-demo` 的 `RunEngine`、在 A 机跑 `--engine=external --host=<B>` 即可。
-- 跨运行对比用 `results/windows-history.tsv`（`mode` 列区分两种负载，**不要跨 mode 混算中位**）。
+- 跨运行对比用 `platform-results/windows-history.tsv`（`mode` 列区分两种负载，**不要跨 mode 混算中位**）。
 - **观测开关不改变 pingpong 的量级**：第三轮（观测关）与第四轮（观测开）的 pingpong 平台期
   都在 145k~150k（观测只多一行 60 秒日志），所以这两轮可以放在一起看。
 
@@ -354,9 +354,9 @@ WebSocket 端点（自有引擎的 `WebSocketNettyEngine` 要用**舰队模式**
 处置（本轮做的，可复用）：① 工具在跑之前比对历史表表头，不一致就打 WARN 并给出建议
 （`warnIfHistorySchemaChanged`，不自动改文件 —— 那是改历史留底，得由人决定）；
 ② 人工把旧行**改名归档**（本轮两次：加 `repeat` 时归档
-`results/windows-history-2026-10-12-pre-repeat-schema.tsv`（11 列 7 行），
+`platform-results/windows-history-2026-10-12-pre-repeat-schema.tsv`（11 列 7 行），
 加 `mode`/`laneRejected`/`laneDenied` 时归档
-`results/windows-history-2026-10-12-pre-mode-schema.tsv`（12 列 15 行）；
+`platform-results/windows-history-2026-10-12-pre-mode-schema.tsv`（12 列 15 行）；
 现行表重写表头后与新列对齐（15 列））。
 **判据**：追加型汇总表改 schema 时，必须"归档旧文件 + 校验新表每行列数一致"，不要就地混写。
 **推论**：加列是有成本的（要归档一次），所以列要一次想清；但**"两种负载混在一张表里却看不出来源"
@@ -377,11 +377,11 @@ WebSocket 端点（自有引擎的 `WebSocketNettyEngine` 要用**舰队模式**
 | 32 | 187 686 | 156us | 45 796 | 700us |
 | 64 | 177 972 | 351us | 44 626 | 1 407us |
 
-留底：`results/2026-10-15_134729-own-engine-pingpong-udp`（32 连接）、
+留底：`platform-results/2026-10-15_134729-own-engine-pingpong-udp`（32 连接）、
 `..._135304-own-engine-pingpong-udp`（32 连接 + `--inByteNumLimit=1400`）、
 `..._134821-own-engine-pingpong-tcp`（32 连接 TCP），以及 1 / 64 连接各两轮。
-跨运行汇总 `results/windows-history.tsv` **从 16 列起**（新增 `transport` 列）；15 列的旧行归档在
-`results/windows-history-2026-10-15-pre-transport-schema.tsv`（按本文件末节的判据做的人工归档）。
+跨运行汇总 `platform-results/windows-history.tsv` **从 16 列起**（新增 `transport` 列）；15 列的旧行归档在
+`platform-results/windows-history-2026-10-15-pre-transport-schema.tsv`（按本文件末节的判据做的人工归档）。
 
 **三条结论（每条都写了判据，别只记数字）**：
 
@@ -487,9 +487,9 @@ UDP 的 `errors` 是**丢包计数**（超时记一次失败后**继续压** —
 
 | 组合 | 吞吐（往返/秒） | p50 | errors | 留底 |
 |---|---|---|---|---|
-| `pingpong + udp` | 29 653 | 107us | 0 | `results/2026-10-16_114340-own-engine-pingpong-udp` |
-| `lane + udp` | 23 504 | 140us | 0 | `results/2026-10-16_114409-own-engine-lane-udp` |
-| `pingpong + tcp`（回归） | 56 414 | 64us | 0 | `results/2026-10-16_114433-own-engine-pingpong-tcp` |
+| `pingpong + udp` | 29 653 | 107us | 0 | `platform-results/2026-10-16_114340-own-engine-pingpong-udp` |
+| `lane + udp` | 23 504 | 140us | 0 | `platform-results/2026-10-16_114409-own-engine-lane-udp` |
+| `pingpong + tcp`（回归） | 56 414 | 64us | 0 | `platform-results/2026-10-16_114433-own-engine-pingpong-tcp` |
 引擎侧日志可核对认领真的发生了：
 `<UdpInboundHandler> 来自 /127.0.0.1:xxxxx 的 UDP 会话认领成功（sessionId=…，归属可靠会话 sessionId=…）`
 ——**"归属可靠会话"那一列就是 TCP 登录那条会话**，也就是"两条通道同时存在"的直接证据。
@@ -509,11 +509,11 @@ UDP 的 `errors` 是**丢包计数**（超时记一次失败后**继续压** —
 
 | 模式 | 吞吐（往返/秒） | p50 | errors | 留底 |
 |---|---|---|---|---|
-| `--engine=external --transport=udp --claim-port=<tcp>` | 26 467 | 119us | 0 | `results/2026-10-19_091010-own-engine-pingpong-udp` |
-| `--engine=in-process --transport=udp`（同日同档位回归） | 21 185 | 140us | 0 | `results/2026-10-19_090904-own-engine-pingpong-udp` |
+| `--engine=external --transport=udp --claim-port=<tcp>` | 26 467 | 119us | 0 | `platform-results/2026-10-19_091010-own-engine-pingpong-udp` |
+| `--engine=in-process --transport=udp`（同日同档位回归） | 21 185 | 140us | 0 | `platform-results/2026-10-19_090904-own-engine-pingpong-udp` |
 
 **怎么跑外部模式**（实测可用的一套命令，两个进程）：
-1. 先用进程内模式跑一轮，拿到它写出的 `results/<时间戳>-.../engine-config/`（自包含：
+1. 先用进程内模式跑一轮，拿到它写出的 `platform-results/<时间戳>-.../engine-config/`（自包含：
    `engine.yaml` / `transport.yaml`（两个端点）/ `handler.yaml` / `extension.yaml` / `proto/`）。
 2. 起被测引擎：`java -Dcom.zyd.game.engine.configPath=<那个目录> … -cp <含 windowbench
    test-classes 的 classpath> com.zyd.game.engine.demo.RunEngine --seconds=90`
@@ -682,11 +682,11 @@ KCP 是"复制 + 投递到 EventLoop"，复制完必须自己 `release()` ——
 守卫：`KcpTransportRoundTripTest.writingAResponseReleasesTheBufferItCopies`（确定性断言 refCnt）。
 
 **留底**：
-- `results/2026-10-17_134300-own-engine-pingpong-kcp/`（**这一轮有 LEAK**，保留作为缺陷现场）
-- `results/2026-10-17_134714-own-engine-pingpong-kcp/`（修好后）
-- `results/2026-10-17_134754-own-engine-broadcast-kcp/`（0% 丢包）
-- `results/2026-10-17_134829-own-engine-broadcast-kcp/`（10% 丢包）
-- `results/windows-history.tsv` 与 `broadcast-history.tsv` 的 `transport=kcp` 行。
+- `platform-results/2026-10-17_134300-own-engine-pingpong-kcp/`（**这一轮有 LEAK**，保留作为缺陷现场）
+- `platform-results/2026-10-17_134714-own-engine-pingpong-kcp/`（修好后）
+- `platform-results/2026-10-17_134754-own-engine-broadcast-kcp/`（0% 丢包）
+- `platform-results/2026-10-17_134829-own-engine-broadcast-kcp/`（10% 丢包）
+- `platform-results/windows-history.tsv` 与 `broadcast-history.tsv` 的 `transport=kcp` 行。
 ### 十一·二·四、认领窗口（`claimTimeoutMS`）的调参实测：5s 在 20% 丢包下太紧（2026-10-20）
 
 **问题**：`udp/kcp.claimTimeoutMS` 默认 **5000ms**，它同时是「认领凭证有效期」与「未认领会话的
@@ -726,7 +726,7 @@ KCP 是"复制 + 投递到 EventLoop"，复制完必须自己 `release()` ——
 `窗口外耗时` 是 16 条连接里**最慢那条**的建连 + 认领耗时，噪声很大（同一格重复会差 2~3 倍），
 不要拿它比 5s 与 30s；比"平均轮次 / 平均帧数"。
 
-**留底**：`results/claim-window-matrix.tsv`（12 行，机器可读）+ 每次运行各自的目录
+**留底**：`platform-results/claim-window-matrix.tsv`（12 行，机器可读）+ 每次运行各自的目录
 （`meta.txt` 里有 `--claim-timeout-ms`，`engine-config/transport.yaml` 里有写进去的 `claimTimeoutMS`）。
 
 **顺带修掉的两个测量缺陷（都会让"准备动作"污染结论，2026-10-20）**：
@@ -781,7 +781,7 @@ KCP 是"复制 + 投递到 EventLoop"，复制完必须自己 `release()` ——
 这正是"可靠有序"在串行请求-响应模型上的价格，与裸 UDP 的"丢一次永久失败"是两种代价。
 真实帧同步是"服务端定时推、客户端只收"，不会出现"每个往返都可能丢一次"的形状。
 
-**留底**：`results/kcp-param-matrix.tsv`（10 行）+ 每次运行各自的目录
+**留底**：`platform-results/kcp-param-matrix.tsv`（10 行）+ 每次运行各自的目录
 （`engine-config/transport.yaml` 里写着这一轮真正生效的 `mtu` / `nodelay` / `interval` / `fastResend`）。
 
 #### 补测：把载荷放大到跨分段，`fastResend` 立刻可测（2026-10-20 晚）
@@ -808,7 +808,7 @@ KCP 是"复制 + 投递到 EventLoop"，复制完必须自己 `release()` ——
 3. **调大（=5）反而更差**（5% 丢包下 569 vs 722，−21%）：多余的快速重传会抢走带宽，
    这是"重传放大"的经典形状。**不要往 5 调。**
 
-**留底**：`results/kcp-fastresend-multiseg.tsv`（7 行）+ 各自运行目录。
+**留底**：`platform-results/kcp-fastresend-multiseg.tsv`（7 行）+ 各自运行目录。
 
 > **顺便记住这个方法论**：判断"某个参数有没有用"之前，先问"**我的负载形状能不能触发它的机制**"。
 > 同一份代码、同一个参数，64B 载荷下"完全无效"，4000B 载荷下"+22%"。差别不在参数，在**在途分段数**。
@@ -825,7 +825,7 @@ KCP 是"复制 + 投递到 EventLoop"，复制完必须自己 `release()` ——
 **裸 UDP 被挡在参数校验里**：它的乱序/丢包会让"响应按发送顺序回来"这个假设失效，
 那种"最新优先"语义由 `--mode=broadcast --semantics=state` 表达。
 
-**实测**（`results/in-flight-matrix.tsv`，4 连接、5s、repeat=2、pingpong、64B）：
+**实测**（`platform-results/in-flight-matrix.tsv`，4 连接、5s、repeat=2、pingpong、64B）：
 
 | 在途 | TCP 吞吐（极差%） | TCP p50 / p99 | KCP 吞吐（极差%） | KCP p50 / p99 |
 |---|---|---|---|---|
@@ -852,7 +852,7 @@ KCP 是"复制 + 投递到 EventLoop"，复制完必须自己 `release()` ——
    **判据：丢包的代价取决于并发度，不是丢包率一个数能概括的。**
    → 帧同步/状态同步该用"多条在途 + 允许个别补发"，而不是"一问一答"。
 
-**留底**：`results/in-flight-matrix.tsv`（12 行）+ 各自运行目录。
+**留底**：`platform-results/in-flight-matrix.tsv`（12 行）+ 各自运行目录。
 
 > **口径提醒**：`--in-flight>1` 与 `=1` 的**吞吐不可直接比**（前者含并发，后者被 1/RTT 钉住）。
 > 报告里会打一行说明这一点，`windows.tsv` 的 `note` 列也会写 `in-flight=N`（看列先看它）。
@@ -934,7 +934,7 @@ KCP 是"复制 + 投递到 EventLoop"，复制完必须自己 `release()` ——
    而 2 端点同样负载 p50 只有 639us。**判据：不要用"饱和吞吐"当运营值**，
    用"p99 还稳得住"的那一档（本例是 ≤400Hz×100 或 2 端点×800Hz）。
 
-**留底**：`results/kcp-endpoints-matrix.tsv`、`results/kcp-push-ceiling.tsv` + 各自运行目录。
+**留底**：`platform-results/kcp-endpoints-matrix.tsv`、`platform-results/kcp-push-ceiling.tsv` + 各自运行目录。
 
 > **2026-10-27 已实现（WSL 实测通过）**：`SO_REUSEPORT`（`udp.reusePort` / `kcp.reusePort`，
 > 同端口多 Channel，客户端只认一个端口）与"分段合并减少 syscall"（`udp.gro` = UDP_GRO）。
@@ -954,7 +954,7 @@ KCP 是"复制 + 投递到 EventLoop"，复制完必须自己 `release()` ——
 >
 > **要性能结论必须在原生 Linux**（裸机或能直通网卡的机器）上量。
 > 保留的证据（含"为什么不能这么比"的推导）：
-> `results/2026-10-27_wsl-epoll-correctness/meta.txt`（**该目录不提供任何性能结论**）。
+> `platform-results/2026-10-27_wsl-epoll-correctness/meta.txt`（**该目录不提供任何性能结论**）。
 >
 > **本文件其余所有吞吐数字仍是在 Windows/NIO 上量的**，同样不能与 epoll 环境直接比较。
 >
@@ -972,7 +972,7 @@ KCP 是"复制 + 投递到 EventLoop"，复制完必须自己 `release()` ——
 > → **epoll 只高 3.3%，小于重复极差 ⇒ 在 WSL2 上没有可测差别**（瓶颈是虚拟化网络栈，
 > 不是传输实现）。
 > **所以这两个数字只用来证明"WSL 量不出性能"，不是性能结论** ——
-> 见本节开头那条规则。完整推导见 `results/2026-10-27_wsl-epoll-correctness/meta.txt`。
+> 见本节开头那条规则。完整推导见 `platform-results/2026-10-27_wsl-epoll-correctness/meta.txt`。
 >
 > **同一台 WSL 上 TCP 链路的两档对照（同日 14:16）** —— 保留下来是为了说明"连趋势都不可信"：
 >
@@ -1053,7 +1053,7 @@ p50 从 69ms 涨到 1.6s 就是这么来的。
 
 两次负结果之后仍然留着一条待办「`KcpOutput` 从每段一次改成按包缓冲」。动手前先量了现状
 （`com.zyd.game.engine.transport.kcp.tools.KcpDatagramPackingReport`，留底
-`results/2026-10-23_124639-kcp-datagram-packing/`）：
+`platform-results/2026-10-23_124639-kcp-datagram-packing/`）：
 
 | 场景 | 消息数 | 数据报 | 分段 | 数据报/消息 | 平均段/报 |
 |---|---|---|---|---|---|
@@ -1072,7 +1072,7 @@ p50 从 69ms 涨到 1.6s 就是这么来的。
 吞吐测不出差异（4 连接 × 5s × 3 次重复：延后 22 242 / 立刻 21 845 往返/秒，在噪声内），
 所以这条改动的价值是**线上少一个数据报 + 少一次 syscall**，不是吞吐。
 退回原行为：`-Dcom.zyd.game.engine.kcp.flushAfterInput=true`。
-留底 `results/2026-10-23_124639-kcp-datagram-packing/ack-piggyback-comparison.tsv`；
+留底 `platform-results/2026-10-23_124639-kcp-datagram-packing/ack-piggyback-comparison.tsv`；
 细节见 `platform/engine/docs/03-config-and-transport.md` 二十二·九。
 
 ### 十一·三、丢包代理（`--loss`）：5% 丢包让串行往返崩塌 332 倍 —— 以及为什么这个模型对 UDP 不公平（2026-10-15）
@@ -1100,8 +1100,8 @@ UDP 上丢一个数据报 = 网络丢了一个包，而 TCP 上丢一段字节�
 | 经代理、丢包 **0%** | 29 551 | 927us | 1 407us | 0 |
 | 经代理、丢包 **5%** | **89** | 287us | 2 175~9 727us | 384 |
 
-留底：`results/2026-10-15_*_own-engine-pingpong-udp`（`--loss` 的几轮）、
-`results/windows-history.tsv`（16 列，含 `transport`）。
+留底：`platform-results/2026-10-15_*_own-engine-pingpong-udp`（`--loss` 的几轮）、
+`platform-results/windows-history.tsv`（16 列，含 `transport`）。
 
 **三条结论**：
 

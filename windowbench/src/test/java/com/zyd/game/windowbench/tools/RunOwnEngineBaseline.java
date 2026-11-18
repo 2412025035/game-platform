@@ -133,7 +133,7 @@ import java.util.concurrent.atomic.AtomicReference;
  * {@code meta.txt}（元信息）/ {@code report.txt}（完整控制台）/ {@code report.html}（自包含报告，
  * 列注解取自 {@code MetricGlossary}）/ {@code windows.tsv}（每个连接档位一行，机器可读，
  * 含 {@code transport} 列）/ {@code steps.tsv} / {@code conclusion.txt}（结论 + 适用前提），
- * 另有跨运行汇总 {@code results/windows-history.tsv}。引擎的运行期配置写在 {@code engine-config/} 里，
+ * 另有跨运行汇总 {@code platform-results/windows-history.tsv}。引擎的运行期配置写在 {@code engine-config/} 里，
  * 与结果同目录 —— 这样"当时用的是哪份配置"不用猜。
  *
  * <h2>用法</h2>
@@ -3143,7 +3143,7 @@ public final class RunOwnEngineBaseline {
      * <b>为什么需要这个开关</b>：要回答"epoll 比 NIO 快多少"，必须<b>同一内核、同一网络栈</b>下
      * 只换实现。2026-10-27 实测踩到反例：拿 Windows/NIO 的 35 197 往返/秒 与 WSL2/epoll 的
      * 27 161 相减，得到的"epoll 更慢"完全是虚拟化网络栈的差别 —— 那组数字不能相减
-     * （见 {@code results/2026-10-27_wsl-epoll-correctness/}）。有了这个开关就能在同一台 Linux 上跑两遍。
+     * （见 {@code platform-results/2026-10-27_wsl-epoll-correctness/}）。有了这个开关就能在同一台 Linux 上跑两遍。
      * <p>
      * <b>外部模式直接拒绝</b>：实现由<b>对方那个引擎</b>决定，本工具改不了它。
      * 静默接受会让「我这次是 epoll 档」变成一句假前提 —— 与 {@code --claim-port} 同一条判据。
@@ -3379,7 +3379,7 @@ public final class RunOwnEngineBaseline {
     }
 
     /**
-     * 找本模块目录（结果要落在<b>本副本</b>的 {@code results/} 下）。
+     * 找本模块目录（结果要落在<b>本副本</b>的 {@code platform-results/} 下）。
      * <p>
      * <b>不要用 {@code RunFleetAgainstStub.locateModuleDir()}</b>：它按字面量 {@code 原版压测工具}
      * 往上找，会命中别人的模块目录，于是结果被写到别的模块去。

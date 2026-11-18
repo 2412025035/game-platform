@@ -26,7 +26,7 @@ import java.util.List;
  * 真实承载量必须在真实游戏服上测（把 {@link RunFleet} 的 {@code --host/--port} 换掉）。
  *
  * <h2>用法</h2>
- * 在 IDE 里直接 Run 本类。结果落在 {@code results/<时间戳>-fleet/}。
+ * 在 IDE 里直接 Run 本类。结果落在 {@code platform-results/<时间戳>-fleet/}。
  */
 public final class RunFleetAgainstStub {
 
@@ -129,7 +129,7 @@ public final class RunFleetAgainstStub {
      * <b>为什么按"包路径"找而不是按目录名找</b>（2026-10-12 修）：原版按字面量
      * {@code 原版压测工具} 往上找，而自有副本的目录名是 {@code windowbench} ——
      * 于是会一路找到<b>别的模块目录</b>，
-     * 结果被写到原版的 {@code results/} 下，本副本的 {@code results/} 永远是空的。
+     * 结果被写到原版的 {@code platform-results/} 下，本副本的 {@code platform-results/} 永远是空的。
      * 这种"结果落到别的模块"不会报错，只会让人下次找不到文件。
      * 判据：用 {@code src/main/java/<本模块包路径>} 是否存在来认模块，两份副本都能各自命中自己。
      */

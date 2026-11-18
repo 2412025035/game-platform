@@ -23,7 +23,7 @@ import java.util.Map;
  * <p>
  * 每次运行生成一个目录，内容如下：
  * <pre>
- * results/2026-09-16_153000-sweep/
+ * platform-results/2026-09-16_153000-sweep/
  *     meta.txt        运行元信息（时间、命令、参数、机器、JVM、日志设施）
  *     report.txt      完整控制台输出（stdout + stderr 的副本）
  *     report.html     给人看的自包含报告（指标逐列注解 + 结论 + 适用前提 + 词典 + 跨运行趋势）
@@ -36,7 +36,7 @@ import java.util.Map;
  * 没跑到那一步就不该有（{@code report.html} 在 {@link #close} 时生成，因此<b>硬退出
  * （{@code System.exit}）之前的正常结束都会有它</b>）。
  * <p>
- * 另外维护一个跨运行的汇总文件 {@code results/history.tsv}：
+ * 另外维护一个跨运行的汇总文件 {@code platform-results/history.tsv}：
  * 每次运行追加一行摘要，用来观察"换了配置/换了版本之后容量怎么变"。
  * <p>
  * 实现方式是把 {@link System#out} 换成"双写"流（控制台 + 文件），因此<b>不需要在每个打印点埋点</b> ——

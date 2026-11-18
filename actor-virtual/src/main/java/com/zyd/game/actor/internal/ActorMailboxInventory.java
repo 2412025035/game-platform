@@ -44,7 +44,7 @@ import java.util.concurrent.locks.LockSupport;
 public final class ActorMailboxInventory {
 
     /**
-     * actorId → 邮箱的运行态索引。它由 runtime 拥有，我只借用引用、不改归属。
+     * actorId → 邮箱的运行态索引。它由 runtime 拥有，我只使用引用、不改归属。
      */
     private final Map<String, ActorMailbox> mailboxMap;
     /**

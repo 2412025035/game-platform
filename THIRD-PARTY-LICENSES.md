@@ -28,19 +28,19 @@
 > 有意的临时状态，**不是**回归：该模块是从上游业务服工程迁入的基础架构层，
 > 而它的 268 个 java 文件（266 个源文件 + 2 个 `package-info`）直接依赖 20 多个
 > 「没有声明许可证」的构件（清单见
-> `mainserver/docs/borrowed-dependencies.md`；这些构件不在本工程**其它**模块的依赖里，
+> `mainserver/docs/external-dependencies.md`；这些构件不在本工程**其它**模块的依赖里，
 > 只在 mainserver 这一处）。
 >
 > 判据：**`mainserver` 的产物在完成替换前不可对外分发**。要分发必须二选一：
-> 完成 `mainserver/docs/borrowed-dependencies.md` §2.1–§2.4 的替换，
+> 完成 `mainserver/docs/external-dependencies.md` §2.1–§2.4 的替换，
 > 或者把这些构件的许可证逐个核实并登记进本文件（「未知」不等于「没有」——
 > 私有仓库里的 jar 也可能带许可证文件，只是没写进 pom）。
 > 内部开发与本机验证不受此限。
 >
 > **2026-10-28 T00 的可复核证据**（把「未知」收窄到具体范围）：
 > <ul>
-> <li>抽样的 19 个借来构件，本地仓库里的 pom **全部没有 `<licenses>` 段**；</li>
-> <li>借来的那几个构件（`utils` / 旧引擎 / 上游基础框架工程 / `protobuf3-wrapper`）的 jar 内
+> <li>抽样的 19 个外部构件，本地仓库里的 pom **全部没有 `<licenses>` 段**；</li>
+> <li>外部的那几个构件（`utils` / 旧引擎 / 上游基础框架工程 / `protobuf3-wrapper`）的 jar 内
 > **没有 LICENSE / NOTICE / COPYING 条目**；`server/` 根目录也没有 LICENSE 文件；</li>
 > <li>迁入源码本身来自无许可证的上游业务服工程，因此**不能**对外声明这部分源码
 > 属于本工程的 AGPL/商业授权 —— 需权利人确认后才谈得上分发；</li>

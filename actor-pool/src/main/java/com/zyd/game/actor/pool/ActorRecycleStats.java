@@ -37,7 +37,7 @@ package com.zyd.game.actor.pool;
  *           要"更早回收"应先调小扫描节拍（与负载形状无关），
  *           要"触发即有用"则改判据（例如"回收候选占比 / 邮箱数上限"）。
  *           实测台与全部数据见 {@code actor-stateful-design.md} §25.11 与
- *           {@code results/2026-09-24_182022-recycle-pressure/}。</td></tr>
+ *           {@code platform-results/2026-09-24_182022-recycle-pressure/}。</td></tr>
  *   <tr><td>{@code triggeredByTick} 在涨而 {@code scannedMailboxes} 不涨</td>
  *       <td>触发到了但<b>没扫成</b>：看扫描互斥/时间预算/回收线程是否被别的 runtime 占满
  *           （控制面定时池只有 2 个线程，服务所有 runtime）</td></tr>

@@ -20,7 +20,7 @@
    `EngineWebSocketRoundTripTest` ×1）把"两端跑在同一条 TCP 上"钉住；
    坑与判据见 `copilot-instructions.md` §八；
 6. **自有引擎基准入口 `tools/RunOwnEngineBaseline`**：把 `com.zyd.game:engine` 在本进程内拉起来
-   跑一轮心跳负载，结果落到 `results/`；用法与实测数字见 `copilot-instructions.md` §十一；
+   跑一轮心跳负载，结果落到 `platform-results/`；用法与实测数字见 `copilot-instructions.md` §十一；
 7. **压测端支持 `wss`**：`client/WebSocketTransport` 提供 `Factory.withSslContext(...)` 与
    `Factory.insecureClientContext()`（只给自签证书的测试服用）。**加密默认关闭**，且
    "地址写 `wss://` 却没给上下文"（或反过来）会**直接失败**，不会静默压一条明文链路；
@@ -624,7 +624,7 @@ peakRunning / cpuPercent / completed / mailboxes / window`。
 **注意**：改的是跨服服与主服两个进程，**必须重启对应进程**再验证；
 第一次验证就是因为运行中的进程没加载修复版 class 而得到假阴性。
 完整诊断过程（含"怎么区分 ①lambda 没跑 / ②回调没发出 / ③回调到了没生效"）见
-`results/2026-09-20_130000-server-defect-sworn-create-no-notify/README.md`。
+`platform-results/2026-09-20_130000-server-defect-sworn-create-no-notify/README.md`。
 
 残留的 1% 业务失败（`80_0 176005`，10/984）是**预期**的：每玩家建队后的第一次 `80_0`
 落在"跨服服通知还没到主服"的窗口内，`awaitTeamUsable` 重试后成功。
@@ -870,7 +870,7 @@ java -cp <classpath> ...tools.RunFleetAgainstStub --sweep=30,120,480 --script=sw
 （`176012` 是 `SwornResultConst.BUSINESS_NOT_OPEN`「未开放」，
 即这台服的结义模块没开 —— 报告里直接看得到，不用再去翻服务端代码。）
 
-跨运行汇总：`results/fleet-history.tsv`（逐档位）与 `results/capacity-history.tsv`（逐次扫描）。
+跨运行汇总：`platform-results/fleet-history.tsv`（逐档位）与 `platform-results/capacity-history.tsv`（逐次扫描）。
 用来观察"改了配置 / 换了版本之后承载力怎么变"。
 
 `fleet-history.tsv` 最后一列"判定"有**三种**取值，别把它们当成同一个意思：

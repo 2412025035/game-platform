@@ -70,7 +70,7 @@ public class PackageStructureTest {
      *
      * <p>
      * 为什么连 actor / windowbench / engine-demo 一起扫：这条规则是"自有代码的类型名不得带
-     * 借来的产品名前缀"，而"自有"的边界就是 {@code platform/} 下的模块，不是"engine 一个模块"。
+     * 外部的产品名前缀"，而"自有"的边界就是 {@code platform/} 下的模块，不是"engine 一个模块"。
      * 被改掉的那批类里 {@code EngineLogger} 在 engine-api —— 只扫 engine 会漏掉它，
      * 这正是"覆盖范围写窄了"的实例。
      */
@@ -257,7 +257,7 @@ public class PackageStructureTest {
 
     /**
      * 全仓不得再出现旧包名前缀 —— 2026-10-12 包名统一成 {@code com.zyd.game.engine}；
-     * 2026-10-27 又把最后一批"借来的名字"清掉（日志器名前缀与 4 个系统属性键也从旧前缀
+     * 2026-10-27 又把最后一批"外部的名字"清掉（日志器名前缀与 4 个系统属性键也从旧前缀
      * 改成了 {@code com.zyd.game.engine.*}），所以<b>白名单为空</b>：任何位置出现旧前缀都是残留。
      *
      * <p>
@@ -315,10 +315,10 @@ public class PackageStructureTest {
     }
 
     /**
-     * 自有代码的类型名不得再带借来的产品名前缀：{@code MS}（两个英文词的缩写）与 {@code Ku}（借来那套的类名前缀）。
+     * 自有代码的类型名不得再带外部的产品名前缀：{@code MS}（两个英文词的缩写）与 {@code Ku}（外部那套的类名前缀）。
      *
      * <p>
-     * <b>触发条件</b>：{@code platform/} 是从借来的工程里长出来的，包名早已改成
+     * <b>触发条件</b>：{@code platform/} 是从外部的工程里长出来的，包名早已改成
      * {@code com.zyd.game.engine}，但类名还留着一批 {@code MS*} 前缀 ——
      * 2026-10-14 一次改完：{@code MSConfig} 是配置组件却看不出"配什么"，
      * {@code MSHelper} 只剩一个"从 Channel 取客户端 IP"的方法，{@code MSLogo} 是启动横幅。
@@ -333,7 +333,7 @@ public class PackageStructureTest {
      *
      * <p>
      * <b>运行时字符串也一起查（2026-10-14 补上）</b>：{@code MS-} 开头的<b>字符串字面量</b>
-     * 同样不许出现 —— 线程名与事件总线 id 曾带着借来的产品名前缀
+     * 同样不许出现 —— 线程名与事件总线 id 曾带着外部的产品名前缀
      * （{@code MS-ShutdownThread} / {@code MS-SessionScheduler} / {@code MS-SessionCommonEventBus}），
      * 现在的风格是 {@code <模块>-<用途>}：{@code engine-shutdown} /
      * {@code engine-session-scheduler} / {@code engine-session-common-event-bus}。
@@ -352,7 +352,7 @@ public class PackageStructureTest {
      * <b>并发约定</b>：只读源码文件，JUnit 默认单线程。
      */
     @Test
-    public void noOwnSourceKeepsTheBorrowedProductNamePrefix() throws IOException {
+    public void noOwnSourceKeepsTheLegacyProductNamePrefix() throws IOException {
         Pattern declaration = Pattern.compile(
                 "(?m)^\\s*(?:public\\s+|protected\\s+|private\\s+|static\\s+|final\\s+|abstract\\s+)*"
                         + "(?:class|interface|enum|record)\\s+((?:MS|Ku)[A-Z]\\w*)");
@@ -383,7 +383,7 @@ public class PackageStructureTest {
             String relative = platformDir.relativize(file).toString().replace('\\', '/');
             String fileName = file.getFileName().toString();
             if (!fileName.equals("package-info.java") && fileName.matches("(MS|Ku)[A-Z].*\\.java")) {
-                problems.add(relative + "：文件名本身带借来的前缀（MS / Ku）");
+                problems.add(relative + "：文件名本身带外部的前缀（MS / Ku）");
             }
             String text = new String(Files.readAllBytes(file), StandardCharsets.UTF_8);
             Matcher matcher = declaration.matcher(text);
@@ -398,7 +398,7 @@ public class PackageStructureTest {
             }
         }
         if (!problems.isEmpty()) {
-            fail("以下自有代码仍带借来的产品名前缀（MS / Ku）：" + System.lineSeparator()
+            fail("以下自有代码仍带外部的产品名前缀（MS / Ku）：" + System.lineSeparator()
                     + "  " + String.join(System.lineSeparator() + "  ", problems) + System.lineSeparator()
                     + "判据：MS / Ku 在本仓库自有代码里没有信息量 —— 类型名要自己说清是什么"
                     + "（EngineConfig / ChannelIpHelper / StartupBanner / EventBus），"

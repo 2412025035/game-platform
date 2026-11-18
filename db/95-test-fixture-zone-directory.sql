@@ -1,11 +1,11 @@
 -- =====================================================================
 -- **仅用于本地/CI 的真实库用例**：`JdbcZoneDirectorySourceTest` 的夹具结构
 --
--- 这不是「借来工程结构的镜像」，也**不要**在生产执行。它只建出
+-- 这不是「外部工程结构的镜像」，也**不要**在生产执行。它只建出
 -- `JdbcZoneDirectorySource` 实际读取的那几个列，用来验证「资源库 → ZoneDirectorySnapshot」
 -- 这条映射（含三态状态映射与内容哈希版本）。
 --
--- 权威结构在借来工程的迁移链里：`server/db/20200217_182115/resource_struct.sql`。
+-- 权威结构在外部工程的迁移链里：`server/db/20200217_182115/resource_struct.sql`。
 -- 差异必须知道：
 --   * 真实 `ZoneConfig` 还有 `ZoneDisplayId` / `EnableLimitRegister` / `CurRegisterCount` /
 --     `MaxRegisterCount` / `MaxOnlineCount` / `DisplayStartDateTime` / `DisplayEndDateTime` /

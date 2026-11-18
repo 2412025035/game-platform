@@ -123,7 +123,7 @@ public final class SingleRunMain {
             printDefaultRunNotice(command, options);
         }
 
-        // 留底：整个运行的 stdout/stderr 都会落到 results/<时间戳>-<命令>/report.txt，
+        // 留底：整个运行的 stdout/stderr 都会落到 platform-results/<时间戳>-<命令>/report.txt，
         // 这样结论可回看、可对比，而不是只在控制台停留一次。
         Path resultsRoot = options.containsKey("out")
                 ? Path.of(options.get("out"))
@@ -195,7 +195,7 @@ public final class SingleRunMain {
                   --help                  打印本说明
 
                 结果：每个窗口一行（window/cpu%/吞吐/服务时长/排队/端到端/在管峰值/拒绝数），
-                      并写进 results/<时间戳>-<命令>/（meta/report/results.tsv/steps.tsv/conclusion/report.html）。
+                      并写进 platform-results/<时间戳>-<命令>/（meta/report/results.tsv/steps.tsv/conclusion/report.html）。
                 退出码：0 正常；1 失败（会打印异常链、出错位置与"怎么调整"）；2 场景断言未通过。
                 """);
     }

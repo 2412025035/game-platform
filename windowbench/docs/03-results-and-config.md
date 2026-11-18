@@ -8,7 +8,7 @@
 任何基准/压测的执行都要写文件，不能只打印到控制台。理由：结论要能回看、能对比、
 能作为配置决策的依据；控制台输出会随会话消失。
 
-一次运行 = 一个目录（`results/<时间戳>-<命令>/`），至少包含：
+一次运行 = 一个目录（`platform-results/<时间戳>-<命令>/`），至少包含：
 
 | 文件 | 内容 | 为什么单独一份 |
 |---|---|---|
@@ -20,9 +20,9 @@
 | `conclusion.txt` | 结论 + 断言明细 + **适用前提与已知局限** | 数字脱离前提就会被误用 |
 
 另外维护跨运行汇总：
-- `results/history.tsv` —— Actor 窗口/场景类结果（`results.tsv` 的同构累积）
-- `results/fleet-history.tsv` —— 舰队压测每轮一行（玩家数/吞吐/分位延迟/超时/断连/判定）
-- `results/capacity-history.tsv` —— 每次扫描的承载量结论（实测边界/退化起点/建议承载量）
+- `platform-results/history.tsv` —— Actor 窗口/场景类结果（`results.tsv` 的同构累积）
+- `platform-results/fleet-history.tsv` —— 舰队压测每轮一行（玩家数/吞吐/分位延迟/超时/断连/判定）
+- `platform-results/capacity-history.tsv` —— 每次扫描的承载量结论（实测边界/退化起点/建议承载量）
 
 **趋势类表必须带上"测的是什么负载"**：`history.tsv` 的 `profile`（档位）与 `adapter`
 （真实适配器类名 / `内置模拟负载`）两列是**必需**的，由 `PlanFactory.profileName()` /
@@ -280,7 +280,7 @@ javadoc -Xdoclint:all,-missing -quiet -encoding UTF-8 \
    同时确认**服读的到底是哪个文件**：`ServerLauncherTest` 设 `OTHER_CONFIG_PATH`，
    再叠加 IDE 的工作目录才决定最终路径（实测 `../common_conf` + 工作目录 `server/业务服工程`
    → 读的是 `server/common_conf`，不是 `target/generated-sources` 那份）。
-2. **改前备份两处**：就地 `配置文件.YYYYMMDD-bak` + 留底目录 `results/<时间戳>-<改动名>/<配置文件>.orig`；
+2. **改前备份两处**：就地 `配置文件.YYYYMMDD-bak` + 留底目录 `platform-results/<时间戳>-<改动名>/<配置文件>.orig`；
    并做校验：逐行 diff 只应有一行不同、XML 能解析。
 3. **留底写清五件事**：改了什么、为什么、依据（文件:行）、影响面、**还原命令**；
    验证判据与实测结果写进同一个目录的 `conclusion.txt`。
@@ -296,9 +296,9 @@ javadoc -Xdoclint:all,-missing -quiet -encoding UTF-8 \
 （那是破坏现场；正确做法是记录状态、由人决定何时重启）。
 判断"当前跑着的服加载的是哪一版"最省事的办法：看进程启动时间与配置文件的修改时间谁更晚。
 
-实例（可当模板）：`results/2026-09-18_122500-sworn183-open-condition/`、
-`results/2026-09-18_124700-sworn-create-team-condition/`（后者含"四层门槛逐层实测"的完整记录）；
-**还原留底**：`results/2026-09-20_113827-server-config-restore/README.md`
+实例（可当模板）：`platform-results/2026-09-18_122500-sworn183-open-condition/`、
+`platform-results/2026-09-18_124700-sworn-create-team-condition/`（后者含"四层门槛逐层实测"的完整记录）；
+**还原留底**：`platform-results/2026-09-20_113827-server-config-restore/README.md`
 （两处一起还原，含三方 SHA256 与"需重启才生效"的说明）。
 
 **失效条件**（2026-09-20 已把原因钉死，此条取代早先"等跨服服版本对齐"的猜测）：
@@ -354,7 +354,7 @@ javadoc -Xdoclint:all,-missing -quiet -encoding UTF-8 \
 
 > **2026-09-22 更新**：下面"最值得先查的两条"里的**第 2 条已证伪**（`999_0` 是生效的），
 > 第 1 条**已证实**（`999_4` 回成功码但进度没落地）。取证见
-> `results/2026-09-22_102800-open-item-176012-log-forensics/README.md`。原文保留在下方，便于对照。
+> `platform-results/2026-09-22_102800-open-item-176012-log-forensics/README.md`。原文保留在下方，便于对照。
 
 **什么时候会遇到**：`--sweep` 或 `--players=30` 跑 `sworn-ready` 时，少数玩家在 `80_2` 上收到
 `176012`（`BUSINESS_NOT_OPEN`）后中途退出，整档被判成**前提类退化**，扫描因此停在 30 档。

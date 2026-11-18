@@ -1,9 +1,9 @@
 -- =====================================================================
--- 借来工程各库表的「当前结构」镜像（**本地开发/联调用，不是交付物**）
+-- 外部工程各库表的「当前结构」镜像（**本地开发/联调用，不是交付物**）
 --
--- **库名已去掉借来工程的 `pjc5` 前缀**（2026-11-03 用户定）：`user` / `account` / `channel` /
+-- **库名已去掉外部工程的 `pjc5` 前缀**（2026-11-03 用户定）：`user` / `account` / `channel` /
 -- `zone` / `config` / `warzone` / `userlog` / `zonelog` / `resource`。
--- 迁移链的**文件名**仍然是 `pjc5_<family>.sql`（借来工程的真名），**不要跟着改** ——
+-- 迁移链的**文件名**仍然是 `pjc5_<family>.sql`（外部工程的真名），**不要跟着改** ——
 -- 文件名只用于「哪个文件对应哪个库」，改它等于改别人的仓库。
 -- 库组名（`DbNames.USER` 等）也不受影响：代码按库组取连接，物理库名由部署方映射。
 --
@@ -15,7 +15,7 @@
 -- 只照初始 CREATE 建库会缺列（实例：userdata 的 IdCard / LatestDeviceInfo / SdkUserId 都是后加的，
 -- PackageId 还被从 INT 改成 VARCHAR(50)），报错出现在「字段不存在」这种与建库无关的位置。
 --
--- 版权：这些表属于借来工程，版权归各自作者；本文件只是为了本地能跑起来，
+-- 版权：这些表属于外部工程，版权归各自作者；本文件只是为了本地能跑起来，
 --       **不要**当作本工程的交付物分发，也不要把 server/db/** 的迁移脚本复制进来。
 --
 -- 用法：本地联调时一次性建出（幂等）。生产环境请按 docs/database-schema.md §5 应用整条迁移链。
@@ -63,7 +63,8 @@ CREATE TABLE IF NOT EXISTS `userdata` (
   PRIMARY KEY (`UserId`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- 出处：20200220_184517 + 20220424_175901(armyId)
+-- 出处：20200220_184517
+-- 在线时长记录（登录 / 下线时写）
 CREATE TABLE IF NOT EXISTS `useronlinerecord` (
   `UserId`        BIGINT(20) UNSIGNED NOT NULL,
   `Date`          DATE NOT NULL,
@@ -71,6 +72,20 @@ CREATE TABLE IF NOT EXISTS `useronlinerecord` (
   `LoginCount`    INT(10) UNSIGNED NOT NULL DEFAULT '0',
   `armyId`        BIGINT(20) NULL DEFAULT NULL,
   PRIMARY KEY (`UserId`, `Date`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+-- 出处：20200220_184517
+-- 玩家的「游玩状态」（如防沉迷时长、限时活动状态）。登录校验会读它：
+-- `SELECT *,NOW() NowTime FROM UserPlayState WHERE UserId=?`。
+-- 早先这份镜像漏了这张表，症状是登录直接回 `resultConst=2003 登陆异常`，
+-- 而真正的错在日志里：`Table 'user.userplaystate' doesn't exist`（2026-11-17 本地联调实测）。
+CREATE TABLE IF NOT EXISTS `userplaystate` (
+  `UserId`    BIGINT(20) UNSIGNED NOT NULL,
+  `PlayState` SMALLINT(5) UNSIGNED NOT NULL,
+  `IsForever` TINYINT(3) UNSIGNED NOT NULL,
+  `StartTime` DATETIME NOT NULL,
+  `EndTime`   DATETIME NOT NULL,
+  PRIMARY KEY (`UserId`, `PlayState`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
 -- 出处：20200220_184517
@@ -248,7 +263,7 @@ CREATE TABLE IF NOT EXISTS `os_objectstorage` (
 
 -- ---------------------------------------------------------------------
 -- warzone（库组 WARZONE）
--- 注意：这个库是借来工程的战区玩法数据，与本工程 misc.warzone（活动分组）无关。
+-- 注意：这个库是外部工程的战区玩法数据，与本工程 misc.warzone（活动分组）无关。
 -- 出处：20201218_135500
 -- ---------------------------------------------------------------------
 USE `warzone`;

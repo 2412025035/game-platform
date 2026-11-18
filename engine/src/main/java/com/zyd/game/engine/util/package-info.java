@@ -21,6 +21,6 @@
  *
  * <p>
  * <b>已知缺口</b>：{@code ChannelIpHelper.checkIPString} 不做正则校验，IPv6 地址会被截断到 15 字符 ——
- * 借来的原实现如此，改它会改日志内容，需单独决策（见 {@code ChannelIpHelper} 的类注释）。
+ * 外部的原实现如此，改它会改日志内容，需单独决策（见 {@code ChannelIpHelper} 的类注释）。
  */
 package com.zyd.game.engine.util;

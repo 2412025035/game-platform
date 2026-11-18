@@ -54,7 +54,7 @@
      还必须同时看到**吞吐仍随额度上升**。2026-09-21 实测：三个模块在额度放到窗口上限（512）时
      `denied` 仍是 19 / 2 / 29（从未归零），而吞吐已经到顶（再加无收益）。
      两者不一致时**以吞吐为准**，`denied` 用来解释"为什么还没到平台期"。
-     详见 §二·四·一 与 `results/2026-09-21_1712-module-permit-analysis/README.md`。
+     详见 §二·四·一 与 `platform-results/2026-09-21_1712-module-permit-analysis/README.md`。
    - **额度有富余、可以调小** → 看 **`peak`**（本周期最高在管数，`ModulePermitGate` 记录，
      上报后清零）：`denied` 恒 0 且 `peak >= 1` 且 `peak * 2 <= permit` 才支持调小。
    - `denied` 恒 0 但 `usage` 贴顶 → **先确认吞吐是否已到平台期**（也可能下游到顶了，加额度只会让排队更长）。
@@ -79,7 +79,7 @@
 
 2. **压测推算（需要每模块的 λ，来自业务埋点或线上统计）**：`advise` 扫额度拐点 + Little's Law。
    注意 `advise` **不猜 λ**：清单里没给 λ 时它只能跑内置模拟负载，
-   那种数字只反映框架调度能力（`results/2026-09-20_113303-advise/` 就是这种，
+   那种数字只反映框架调度能力（`platform-results/2026-09-20_113303-advise/` 就是这种，
    模块名是 `hot`/`mid`/`cold`），**不能用于真实业务模块**。
 
 **产出端（压测工程侧）**：`ClasspathLauncher single advise --targets=<模块清单.xml>`
@@ -164,7 +164,7 @@
 **触发条件**：要给 `actor_runtime.xml` 写 `<Module>`，或者想调 `windowFactor`，
 或者看到 `denied > 0` 就准备加大额度。
 
-**完整报告**：`results/2026-09-21_1712-module-permit-analysis/README.md`
+**完整报告**：`platform-results/2026-09-21_1712-module-permit-analysis/README.md`
 （含原始表 `permit-curve.tsv`、运行元信息 `meta.txt`、局限清单、复现步骤）。
 下面只留结论与判据。
 
@@ -399,7 +399,7 @@ java @target\arg-fleet.txt --script=sworn-write --players=200 --duration=180
 报告里的失败原因现在会直接给出这条判据（见下），不用再去翻日志猜。
 
 完整诊断（含 2026-09-18 当时踩过的五层）见
-`results/2026-09-18_124700-sworn-create-team-condition/conclusion.txt`。
+`platform-results/2026-09-18_124700-sworn-create-team-condition/conclusion.txt`。
 
 **报告侧已经改成能自己指认这个成因**（2026-09-29）：`awaitTeamUsable` 用尽重试时，
 异常消息里直接写"若所有玩家都这样，先看服务端 error 日志有没有
@@ -488,7 +488,7 @@ java @target\gate-global-args.txt    # = moduleGate --adapterClass=…SwornGloba
 而那正是"平台期在窗口还是在下游"分不清的那个坑。`source` 同样必要：
 它区分 `permit=N` 是"特意配的"（`override(<Module>)`）还是"没配过、继承 Common"（`default(Common)`）。
 
-**证据**：`results/2026-09-21_*-moduleGate/`（`results.tsv` + `report.txt` + `report.html`）；
+**证据**：`platform-results/2026-09-21_*-moduleGate/`（`results.tsv` + `report.txt` + `report.html`）；
 `BenchResultTest#targetModulePermitSummarySurvivesRoundTrip` /
 `#targetModulePermitSummaryIsEmptyWhenAbsent`（守"这一段能穿过父子编解码、缺失时返回空串而不是 null"）。
 
@@ -590,8 +590,8 @@ java @target\fleet-list-commands.txt        # 列出全部原语（清单来自�
 （同一份代码紧接着复跑两次都通过）。判读方式：**先复跑**；两次以上复跑都失败才当回归。
 修的方向是放宽阈值或改成"相对错峰间隔的比例"，但那会削弱它的判别力，所以暂时保留原阈值。
 
-**证据**：`results/2026-09-22_180509-fleet/`（XML 编排跑桩，30/30 在线、业务成功率 100%、
-125801.5 请求/秒）与 `results/2026-09-22_181117-fleet/`（内置 `sworn-read` 跑桩，
+**证据**：`platform-results/2026-09-22_180509-fleet/`（XML 编排跑桩，30/30 在线、业务成功率 100%、
+125801.5 请求/秒）与 `platform-results/2026-09-22_181117-fleet/`（内置 `sworn-read` 跑桩，
 125613.7 请求/秒）；`OK (240 tests)`；doclint 输出 0 行。
 
 **第二个飘的方法（2026-10-16 发现，2026-10-19 定位并修掉）：`PlayerFleetTest#idleScriptShouldHoldConnectionsWithoutSpinning`**
@@ -767,7 +767,7 @@ java @target\fleet-pair-stub.txt     # 有状态桩，不需要游戏服；结�
   业务成功率 100%、超时/断连 0/0、判定干净。
 - `OK (261 tests)`；doclint 输出 0 行。
 
-**证据**：`results/2026-09-22_225958-fleet/`。
+**证据**：`platform-results/2026-09-22_225958-fleet/`。
 
 **两条敏感性验证（1:1 命中，都实际跑过）**
 
@@ -822,10 +822,10 @@ if (swornTeamInfo.getTeamMasterId() != user.getId()) {
 | 会合点 | 发布 3 / 取走 3 / 等超时 0 | 发布 3 / 取走 3 / 等超时 0 |
 | 判定 | 不干净（中途退出 3） | **干净** |
 
-**留底**：`results/2026-09-23_110612-fleet/`（改前）、`results/2026-09-23_111159-fleet/`（改后）。
+**留底**：`platform-results/2026-09-23_110612-fleet/`（改前）、`platform-results/2026-09-23_111159-fleet/`（改后）。
 
 **顺带验证到的一件事**：`createTeam` 对 `176004` 的"退掉残留再试一次"在正式服真的生效 ——
-30 档 `sworn-read`（`results/2026-09-23_105738-fleet/`）里 30 个号全是上一轮留下的 1 人队，
+30 档 `sworn-read`（`platform-results/2026-09-23_105738-fleet/`）里 30 个号全是上一轮留下的 1 人队，
 第一发 `80_2` 全部回 `176004`，清理重试后**全部成功**（峰值在线 30/30、无掉队）。
 注意**它仍被计成 30 次业务失败**（`业务成功率 99.852%`）—— 这个数是"账号池复用"的产物，
 不是服务端拒绝；读这个报告时不要把它当容量信号。

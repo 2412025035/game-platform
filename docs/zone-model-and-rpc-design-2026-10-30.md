@@ -7,7 +7,7 @@
 
 | 项 | 本轮结论 |
 |---|---|
-| 新模块 | 建议 `platform/misc`（`com.zyd.game:misc`，包 `com.zyd.game.misc.zone`），只依赖 JDK + `base-util`。**不**依赖 engine/engine-api/mainserver/借来构件 |
+| 新模块 | 建议 `platform/misc`（`com.zyd.game:misc`，包 `com.zyd.game.misc.zone`），只依赖 JDK + `base-util`。**不**依赖 engine/engine-api/mainserver/外部构件 |
 | 与 RPC 的关系 | `misc` 只放领域模型与契约；gRPC 端点在 `platform/server-rpc`（RPC02 再建）。`misc` **不**依赖 gRPC |
 | 与旧库的关系 | 旧库的 `Host:Port` 判本机、`zoneResourceId` 合服映射**只作为兼容适配的输入**，不进入新模型的身份定义 |
 | 本轮不做的 | 不实现算法、不建模块、不改 `msConfig.xml`、不碰 `User`/`Session`/DB |
@@ -169,9 +169,9 @@ public interface WarZonePublicationService {
 | 1 | `RMIProvider.registerForAllZone(REMOTE_ZONE_EVENT, …)` | 唯一调用点在 `rmi/RemoteZoneEventService.init()` | **无**（`dispatchEvent` 零调用方；`init()` 本身也**零调用方**） | 该服务**从未注册**（见下方「关键发现」） | **命令（跨区服事件）**，当前**未接线** | `ZoneEventService.SendEvent(zoneId, eventType, payload, commandId)`；入站后投递到目标 zone 的唯一所有者，响应只表示「已接受」 |
 | 2 | `RemoteZoneEventService.dispatchEvent` | 同上（本地/远程二选一） | 无 | 本地直调 `RemoteZoneEventRMIServiceImpl`；远程走 `RemoteZoneEventRMIClientGroup`（心跳库寻址） | **命令** | 同一个 `SendEvent`；**本地与远程走同一入口**，禁止「远程有序、本地旁路」 |
 | 3 | `RMIProvider` 服务端注册（`newDbHeartbeatRMIServer`） | `RMIProvider.register(...)`：`KuRMIFacade.bind` + 心跳库写 | — | **端口被占 → 启动失败**（`ExportException: Port already in use`） | **服务发现** | `NodeRef` 的来源适配器；gRPC 不自带服务发现 |
-| 4 | `RMIClientGroup`（心跳库寻址 + 代理缓存） | 借来的 `RemoteZoneEventRMIClientGroup`；**我们自己的 `RMIClientGroup` 零引用** | 无 | 查不到 → 返回替身对象（失败延后到调用） | **服务发现 + 客户端缓存** | `server-rpc` 的地址解析 + 每节点 Channel 复用；**删除我们那份重复实现**（S02） |
+| 4 | `RMIClientGroup`（心跳库寻址 + 代理缓存） | 外部的 `RemoteZoneEventRMIClientGroup`；**我们自己的 `RMIClientGroup` 零引用** | 无 | 查不到 → 返回替身对象（失败延后到调用） | **服务发现 + 客户端缓存** | `server-rpc` 的地址解析 + 每节点 Channel 复用；**删除我们那份重复实现**（S02） |
 | 5 | `UserService.runJobGlobal` → `MyRequestExecutor.sendJob2UserGlobal` → `UserSerializableRunnable` | `user/UserService:379`（**本仓库零调用方**） | 无 | 原注释承认可能丢任务；`canDrop` 由业务给 | **不可丢任务（若纳入交付）** | 持久化 outbox + 幂等 inbox；gRPC 只作投递通道 |
-| 6 | `DefaultUserJobClientRMIRegisterFacade.register` | 由**借来的 userjob 客户端** `UserJobSessionRMIServiceImpl._init()` 调；客户端由 `MyRequestExecutor` 装配（`MyRequestExecutor:64`） | 间接（借来链路） | 注册失败 → **启动失败**（实测见下） | **服务发现/注册** | 随 T05-E 一起退出；新方案用 `server-rpc` 的节点注册 |
+| 6 | `DefaultUserJobClientRMIRegisterFacade.register` | 由**外部的 userjob 客户端** `UserJobSessionRMIServiceImpl._init()` 调；客户端由 `MyRequestExecutor` 装配（`MyRequestExecutor:64`） | 间接（外部链路） | 注册失败 → **启动失败**（实测见下） | **服务发现/注册** | 随 T05-E 一起退出；新方案用 `server-rpc` 的节点注册 |
 | 7 | 区服心跳写库（`ZoneManager.heartBeat` → `ZoneLoader.keepHeartbeat`） | 每 `heartbeatPeriodMS` | 是（在线人数/状态） | 失败只记 ERROR，不影响主流程 | **可丢事件（周期上报）** | 先保留直连 DB；若要 RPC 化，走 `ReportNodeStatus`（幂等、可丢） |
 | 8 | 区服重载/全局区服监听（`GlobalZoneManager` 的 reload 调度） | 每 60s | 是 | 失败记日志，保留旧值 | **查询 + 本地缓存** | 目录查询 `GetDirectory`（带 `directoryVersion`） |
 
@@ -180,7 +180,7 @@ public interface WarZonePublicationService {
 - 本仓库**运行时真正 bind 的 RMI 服务只有一个**：userjob 客户端的踢人回调
   （`UserJobSessionRMIServiceImpl._init()` → `DefaultUserJobClientRMIRegisterFacade.register()` →
   `RMIProvider.register()` → `KuRMIFacade.bind`）。证据：
-  `results/2026-10-29_startup-failure/03-mode-rmi.log` 的异常栈
+  `platform-results/2026-10-29_startup-failure/03-mode-rmi.log` 的异常栈
   （`SimpleRMIServer.bind` ← `HeartbeatRMIServer.bind` ← `RMIProvider.register` ←
   `DefaultUserJobClientRMIRegisterFacade.register` ← `UserJobSessionRMIServiceImpl._init`），
   被代理对象的方法签名是 `kickOutJobSessionRemotely` / `kickOutCallback`。

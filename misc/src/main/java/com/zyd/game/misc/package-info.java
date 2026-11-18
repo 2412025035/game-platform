@@ -6,8 +6,8 @@
  * （{@link com.zyd.game.misc.warzone}）。它不是引擎、不是存储、也不是通信层。
  *
  * <p><b>为什么单独一个模块而不是塞进 mainserver</b>：mainserver 是「游戏服基础架构层」，
- * 它依赖借来的引擎与 userjob；跨服与 GM 不需要那些东西。若把战区模型放进 mainserver，
- * 跨服与 GM 就必须继承整套借来依赖 —— 而任务书 §8.2 的验收恰恰是
+ * 它依赖外部的引擎与 userjob；跨服与 GM 不需要那些东西。若把战区模型放进 mainserver，
+ * 跨服与 GM 就必须继承整套外部依赖 —— 而任务书 §8.2 的验收恰恰是
  * 「查询夹具的 classpath 不含 mainserver、旧引擎仍能运行」。
  *
  * <p><b>依赖方向</b>（必须保持单向）：

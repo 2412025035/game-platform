@@ -143,7 +143,7 @@ public final class CliFailure {
      * 本工具自身类的包前缀。
      * <p>
      * <b>为什么从自身包名推导，而不是写死一个字符串</b>：这里原本写的是
-     * {@code "com.example."}（本工具从借来的代码复制过来时用的命名空间）。
+     * {@code "com.example."}（本工具从外部的代码复制过来时用的命名空间）。
      * 2026-10-09 把包名改成 {@code com.zyd.game.windowbench} 之后，这个字符串没有跟着改，
      * 于是"栈顶是 JDK 帧、调用方是我们自己"这条判定永远为假 ——
      * 表现是一条用例失败（{@code CliFailureTest.jdkInternalFailureFromOurCodeMustBeReportedAsHarnessBug}），

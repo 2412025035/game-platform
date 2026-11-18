@@ -125,7 +125,7 @@ mvn -B -o -pl server-rpc test        # 106 条（6 跳过）：Proto 5 / 查询 
 而不是「没发布」、服务端重启后客户端能重新同步到同一份权威摘要。
 子进程 classpath 取自 `surefire.test.class.path`（**不要**用 `java.class.path`，那是 surefire 的 booter jar）。
 
-刷新链的判据与敏感性验证见 `../results/2026-11-03_RPC03-refresh/`。
+刷新链的判据与敏感性验证见 `platform-results/2026-11-03_RPC03-refresh/`。
 
 ## 7. 发布角色（组合根）
 
@@ -262,7 +262,7 @@ java -cp "<server-rpc + 依赖 + MySQL 驱动>" `
 一次性命令行由**操作系统级访问权**（能读到配置与库口令的人）授权，操作者必须显式给 `--operator`。
 将来做管理通道时，它调的还是这几个方法。
 
-证据：`../results/2026-11-05_warzone-publish-process/`（真进程 + 真库 + 真端口，7 条进程用例、
+证据：`platform-results/2026-11-05_warzone-publish-process/`（真进程 + 真库 + 真端口，7 条进程用例、
 4 次 1:1 敏感性验证）。
 
 ## 8. 消费者三个角色（组合根）
@@ -375,7 +375,7 @@ module.close();                                    // 只关通道；钉死的�
 **空目录直接抛 `ZoneDirectoryException`**：空快照发布出去就是「所有服都不在任何战区」，
 从外部看只是「战区没了」，查不出是连错库还是表被清过。
 
-证据：真实库 13 条（规则 8 / 目录 5）+ 三次 1:1 敏感性，见 `../results/2026-11-04_warzone-sources/`。
+证据：真实库 13 条（规则 8 / 目录 5）+ 三次 1:1 敏感性，见 `platform-results/2026-11-04_warzone-sources/`。
 
 ## 10. 跨服进程（`CrossServerProcess`，2026-11-05；2026-11-09 改为「通用互调 + 可插拔路由」）
 
@@ -526,7 +526,7 @@ public interface WarZoneQueryContract {
 把「发起服」塞进固定 context，会让同一个代理不能服务多个服。
 注意它**绕过战区的版本校验**（版本要由契约自己带），所以战区语义的调用仍应走 `CrossServerClient.call`。
 
-证据：`PeerContractsTest` 8 + `PeerContractEndToEndTest` 6（真 loopback，`results/2026-11-09_peer-routing-refactor/` §6）。
+证据：`PeerContractsTest` 8 + `PeerContractEndToEndTest` 6（真 loopback，`platform-results/2026-11-09_peer-routing-refactor/` §6）。
 
 **关闭顺序**：先关 gRPC（不再接新调用）再关模块（释放查询通道）。反过来的话，
 正在处理的请求会在路由阶段撞上一个已关闭的客户端。

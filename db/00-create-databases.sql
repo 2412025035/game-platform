@@ -2,7 +2,7 @@
 -- platform 自己拥有的库：建库语句
 --
 -- 规则：platform 自己的库表，建表 SQL 一律放 platform/db/（见 README.md 与
--- .github/copilot-instructions.md §八）。借来工程的各业务库（user / account / …）不在这里建，
+-- .github/copilot-instructions.md §八）。外部工程的各业务库（user / account / …）不在这里建，
 -- 它们由 server/db/** 的迁移链维护（见 ../docs/database-schema.md §5）。
 --
 -- 字符集为什么是 utf8mb4 + utf8mb4_bin：

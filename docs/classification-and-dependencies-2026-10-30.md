@@ -53,7 +53,7 @@ mvn -B -o -pl mainserver dependency:build-classpath "-Dmdep.outputFile=target\cp
 | `engine-api` | 68 | 引擎对外契约（含帧头 `CmdWireMode` / `CmdPayloadFormat`） | **保留**（字节契约，改前必读模块文档） |
 | `engine` | 132 | 自有引擎实现 | **保留**（主目标） |
 | `engine-demo` | 24 | 示例 handler/extension + 独立入口 `RunEngine` | **保留**（压测端与被测端分进程要用） |
-| `mainserver` | 310 | 从上游迁入的基础架构层（借来构件在此模块内） | **迁移中**：借来构件退出（T06）、业务链路迁到自有引擎（T05-B/C/D） |
+| `mainserver` | 310 | 从上游迁入的基础架构层（外部构件在此模块内） | **迁移中**：外部构件退出（T06）、业务链路迁到自有引擎（T05-B/C/D） |
 | `windowbench` | 102 | 压测工具（自有副本） | **保留** |
 
 ### 2.2 分类口径（先定判据，再下结论）
@@ -85,11 +85,11 @@ mvn -B -o -pl mainserver dependency:build-classpath "-Dmdep.outputFile=target\cp
 | `expr.conditional` | 8 | 条件表达式函数（概率/保底/周期/互斥） | **删除候选**（§3.3）：`ConditionalExprFuncProvider` 无人实例化、`ConditionalExpression` 零引用 |
 | `id` | 2 | ID 生成 | 保留 |
 | `log` | 15 | 异步日志写入（配置链第 8 段） | 保留 |
-| `monitor` | 7 | 监控门面 + 统计上报 | **删除 4 个 + 保留 3 个**（§3.1）：`RuntimeStatsReportService`/`V2`/`RuntimeStatReporterJob`/`Log4j2StatHelper` 无消费者；保留 `ServerEngineMonitorFacade`（SPI）、`BorrowedMonitorStack`、`package-info` |
+| `monitor` | 7 | 监控门面 + 统计上报 | **删除 4 个 + 保留 3 个**（§3.1）：`RuntimeStatsReportService`/`V2`/`RuntimeStatReporterJob`/`Log4j2StatHelper` 无消费者；保留 `ServerEngineMonitorFacade`（SPI）、`MonitorStack`、`package-info` |
 | `objectstorage` | 2 | `ObjectStorageProvider`（第 5 段） | **保留但登记「无业务消费」**（§3.6）：`getZoneDbObjectStorage()` 等 6 个方法零调用 |
 | `redis` | 4 | `RedisProvider`（第 3 段） | 保留（R00 已改成状态判定） |
 | `reload` | 4 | `ReloadManager` / `ReloadTag` | 保留（`DbConfigInitial`、`RedisProvider` 注册） |
-| `rmi` | 5 | `RMIProvider` + 两个 `StatInvokeBehavior` 实现 + `RemoteZoneEvent*` + `RMIClientGroup` | 保留 `RMIProvider`（T06 退出）；删两个 `StatInvokeBehavior` 实现与 `RMIClientGroup`（均零引用，后者与借来的 `RemoteZoneEventRMIClientGroup` 重复）；`RemoteZoneEventService` 的 `init()`/`dispatchEvent` **本仓库零调用方** → 属待核查（见 `zone-model-and-rpc-design-2026-10-30.md` §3.1） |
+| `rmi` | 5 | `RMIProvider` + 两个 `StatInvokeBehavior` 实现 + `RemoteZoneEvent*` + `RMIClientGroup` | 保留 `RMIProvider`（T06 退出）；删两个 `StatInvokeBehavior` 实现与 `RMIClientGroup`（均零引用，后者与外部的 `RemoteZoneEventRMIClientGroup` 重复）；`RemoteZoneEventService` 的 `init()`/`dispatchEvent` **本仓库零调用方** → 属待核查（见 `zone-model-and-rpc-design-2026-10-30.md` §3.1） |
 | `scheduler` | 9 | 调度（第 6 段） | 保留 |
 | `user` | 80 | 用户/会话/在线表/离线缓存/userjob 客户端 | **保留 + 分批迁移**（T05-B/C/D）；`UserMark*` 与防沉迷见 §3.4 |
 | `util` | 36 | 通用工具 | 保留；逐项迁往 `base-util` 属 S02 |
@@ -105,7 +105,7 @@ mvn -B -o -pl mainserver dependency:build-classpath "-Dmdep.outputFile=target\cp
 | `CBZZ` / `HLG` 等玩法缩写 | 9 / 5 处 | 无含义的领域标识 | 随所属玩法一起判定（§3.7），**不单独改名为 Generic** |
 | `UserPropKey` / `ZoneResourcePropKey` | 254 / 140 常量；**372 个零代码引用** | 见 `02-propkey-usage.tsv` | 待核查（§3.7） |
 | `ArmyId` 写 0 的兼容行为 | 1 处（`UserDAO`） | 兼容旧表 | **保留并登记**；删列/改语义另立迁移方案 |
-| 借来构件的版权/许可声明 | 19 个构件无 `<licenses>` | `THIRD-PARTY-LICENSES.md` | **不得当噪声删除**；`mainserver` 产物在替换完成前不可分发 |
+| 外部构件的版权/许可声明 | 19 个构件无 `<licenses>` | `THIRD-PARTY-LICENSES.md` | **不得当噪声删除**；`mainserver` 产物在替换完成前不可分发 |
 
 ## 3. S01：七类候选逐项核查
 
@@ -120,7 +120,7 @@ mvn -B -o -pl mainserver dependency:build-classpath "-Dmdep.outputFile=target\cp
 | 保持什么状态 | 一个 `Future<?> future`（未 `init` 时为 null）；无持久状态 |
 | 谁负责销毁 | 两个类都**有** `destroy()`（`future.cancel(false)`），但同样没人调用 —— 因为 `init()` 就没被调用过 |
 | 失败后果 | 无（不运行就没有失败面） |
-| 结论 | **删除 4 个类**（`RuntimeStatsReportService`、`RuntimeStatsReportServiceV2`、`RuntimeStatReporterJob`、`Log4j2StatHelper`）+ **删除 2 个零引用实现**（`MySimpleStatInvokeBehavior`、`MyComplexStatInvokeBehavior`）+ **删除 `rmi/RMIClientGroup`**（零引用，与借来的 `RemoteZoneEventRMIClientGroup` 重复）+ 清 `RMIProvider` 的未使用 import。**保留** `ServerEngineMonitorFacade`（`ServiceLoader` 注册的 `IMonitorFacade`，`SchedulerFactory` 在用）与 `BorrowedMonitorStack`（R00 新增） |
+| 结论 | **删除 4 个类**（`RuntimeStatsReportService`、`RuntimeStatsReportServiceV2`、`RuntimeStatReporterJob`、`Log4j2StatHelper`）+ **删除 2 个零引用实现**（`MySimpleStatInvokeBehavior`、`MyComplexStatInvokeBehavior`）+ **删除 `rmi/RMIClientGroup`**（零引用，与外部的 `RemoteZoneEventRMIClientGroup` 重复）+ 清 `RMIProvider` 的未使用 import。**保留** `ServerEngineMonitorFacade`（`ServiceLoader` 注册的 `IMonitorFacade`，`SchedulerFactory` 在用）与 `MonitorStack`（R00 新增） |
 | 反射/SPI 核查 | `META-INF/services` 只有 `IMonitorFacade` 一条；两个统计类没有 `<className>` 配置引用 |
 | 验收 | 删除后 `mvn -B -o -pl mainserver test` 62 绿；`MigrationBoundaryTest` / `PackageInfoCoverageTest` 绿；`grep -r RuntimeStatsReportService` 无残留；`monitor` 包 `package-info` 同步改写 |
 | 风险 | 「有人靠反射按类名调它」的可能是**已被证伪**的（无 SPI/无配置键）；但删除前仍应 `grep` 一次运维脚本目录（`server/` 之外的本机脚本不在仓库里，属外部风险） |
@@ -145,9 +145,9 @@ mvn -B -o -pl mainserver dependency:build-classpath "-Dmdep.outputFile=target\cp
 | 何时触发 | 从不（没有 provider 就没有表达式函数表） |
 | 保持什么状态 | 无 |
 | 谁负责销毁 | 无 |
-| 失败后果 | **危险的不是删掉，而是留着**：如果外部配置写了 `minGuarantee(...)` 这类函数名，解析时会走「未知函数」分支（取决于借来 `utils` 的表达式引擎行为），而不是明确报错 |
-| 结论 | **已删除（2026-11-02，S02）**。删除前核对了三件事：① 本模块零引用（只有包内自引 + `PackageInfoCoverageTest.PENDING` 一条）；② **原版里它只是 `zz.thing.expr.ThingExprOpProvider` 的基类**（`server/pjc5-mainserver` 实测），而 `zz.thing` 属玩法、未迁入 —— 也就是说它的唯一使用者在迁移时就被去掉了；③ 生产配置目录里没有任何 `random(` / `mutex(` / `minGuarantee(` / `period(` / `zonePeriod(` 出现。顺带收益：`com.cokutau.common.utils.eval`（借来的表达式引擎）在本模块**只被这个包用**，删掉即整包不再引用 |
-| 验收 | 8 个文件删除（快照在 `platform/results/2026-11-02_S02-cleanup/10-before-expr/`，含 SHA256）+ `PackageInfoCoverageTest.PENDING` 同步去掉那一项（守卫会抓「登记了但包不存在」）+ `mvn clean test` 112/2 + 两条端到端探针。**「删后遇未知函数要明确失败」这条仍成立**：将来谁要接表达式，拿到的是借来表达式引擎的「未知函数」报错，而不是 null |
+| 失败后果 | **危险的不是删掉，而是留着**：如果外部配置写了 `minGuarantee(...)` 这类函数名，解析时会走「未知函数」分支（取决于外部 `utils` 的表达式引擎行为），而不是明确报错 |
+| 结论 | **已删除（2026-11-02，S02）**。删除前核对了三件事：① 本模块零引用（只有包内自引 + `PackageInfoCoverageTest.PENDING` 一条）；② **原版里它只是 `zz.thing.expr.ThingExprOpProvider` 的基类**（`server/pjc5-mainserver` 实测），而 `zz.thing` 属玩法、未迁入 —— 也就是说它的唯一使用者在迁移时就被去掉了；③ 生产配置目录里没有任何 `random(` / `mutex(` / `minGuarantee(` / `period(` / `zonePeriod(` 出现。顺带收益：`com.cokutau.common.utils.eval`（外部的表达式引擎）在本模块**只被这个包用**，删掉即整包不再引用 |
+| 验收 | 8 个文件删除（快照在 `platform-results/2026-11-02_S02-cleanup/10-before-expr/`，含 SHA256）+ `PackageInfoCoverageTest.PENDING` 同步去掉那一项（守卫会抓「登记了但包不存在」）+ `mvn clean test` 112/2 + 两条端到端探针。**「删后遇未知函数要明确失败」这条仍成立**：将来谁要接表达式，拿到的是外部表达式引擎的「未知函数」报错，而不是 null |
 
 ### 3.4 `UserMark*` / 实名防沉迷 / 机器人 / 作弊名单
 
@@ -159,7 +159,7 @@ mvn -B -o -pl mainserver dependency:build-classpath "-Dmdep.outputFile=target\cp
 | 防沉迷 `UserService.isEnableAntiAddiction` | `UserService` 内部两处（`247`/`259`）；`initEnableAntiAddiction()` 恒 `false`（原实现整段注释） | **订正（2026-11-02）：原版就是这样**（`server/pjc5-mainserver` 同一行 `return false;`，注释里读的是 `ServerEngine.instance.getConfigValueByKey("EnableAntiAddiction")`，注释原话「默认不开启，目前只有版署版才要加防沉迷」）。**这是产品决定，不是迁移丢失**。要开启时把注释恢复即可 —— 本模块那份已改成读 `AppConfig`，可直接用 |
 | 机器人 `AdminHandler_InitRobot` | `AdminExtension` 注册 | **保留**（形状正确：明确回 `UNSUPPORTED` 并指名缺 `zz.heroteam.robot`，`AdminHandler_InitRobotTest` 守着） |
 | 作弊名单 `UserService.isCheatUser` | **零调用方**（`addCheatUserIds`/`clearCheatUserIds` 只被 `AdminHandler_CheatUser` 调） | **订正（2026-11-02）：原版同样零调用**（`server/pjc5-mainserver` 也只有定义）。所以「能加不能生效」是**原版既有行为**，不是迁移丢的。封禁的真实入口在 GM 侧（加 id + 立即踢人）；是否要在登录路径拦截需要产品确认，**本模块不擅自加** |
-| 实名 `idcard`（借来构件） | `UserDAO`/`UserData` 的 `idCard`/`sdkUserId` 字段 | 保留（字段是持久化契约）；构件替换属 T06 |
+| 实名 `idcard`（外部构件） | `UserDAO`/`UserData` 的 `idCard`/`sdkUserId` 字段 | 保留（字段是持久化契约）；构件替换属 T06 |
 
 ### 3.5 `AdminHandler_Shell` 与动态改 worker
 
@@ -237,22 +237,22 @@ mvn -B -o -pl mainserver dependency:build-classpath "-Dmdep.outputFile=target\cp
 | `org.dom4j:dom4j` | 2.1.4 | engine | engine（XML/YAML 配置解析） | BSD 风格 | **2.2.0** | **暂缓** | 先排除 1.6.1（§4.2），再评估 2.2.0 | 2.2.0 变更点未查；回退=父 pom |
 | `snakeyaml` | 2.2 | engine | engine（yaml 配置） | Apache-2.0 | **2.7** | **可升（低风险，DEP02 第三批）** | **2.7** | 解析规则/默认值需回归 `EngineConfig` 用例；回退=父 pom |
 | `HikariCP` | 2.7.2 | mainserver | `dbconnector` 的 `HikariCPConnPool` | Apache-2.0 | **7.1.0** | **待 T06** | 不单独升：`dbconnector` 期望 4.0.3 的 API；换连接池属存储适配器替换 | 升到 4.x/5.x 需先确认 `dbconnector` 的调用面；回退=改回 2.7.2（本地仓库已有） |
-| `commons-lang3 3.3.2` / `commons-io 2.4` / `commons-codec 1.10` / `commons-collections 3.2.1` | 传递 | `utils` 等借来构件 | 借来代码 | Apache-2.0 | 未查 | **随 T06 退出** | — | `commons-collections 3.2.1` 有已知反序列化风险，但**只被借来代码用**；不单独升级 |
-| `fastjson 1.2.72` | 传递 | `utils` | 借来代码 | Apache-2.0 | 未查 | **随 T06 退出** | — | 同上 |
-| `poi 3.11` / `micrometer 1.10.5` / `zip4j 2.6.4` | 传递 | `kumisc` / `utils` | 借来代码 | Apache-2.0 | 未查 | **随 T06 退出** | — | 同上 |
+| `commons-lang3 3.3.2` / `commons-io 2.4` / `commons-codec 1.10` / `commons-collections 3.2.1` | 传递 | `utils` 等外部构件 | 外部代码 | Apache-2.0 | 未查 | **随 T06 退出** | — | `commons-collections 3.2.1` 有已知反序列化风险，但**只被外部代码用**；不单独升级 |
+| `fastjson 1.2.72` | 传递 | `utils` | 外部代码 | Apache-2.0 | 未查 | **随 T06 退出** | — | 同上 |
+| `poi 3.11` / `micrometer 1.10.5` / `zip4j 2.6.4` | 传递 | `kumisc` / `utils` | 外部代码 | Apache-2.0 | 未查 | **随 T06 退出** | — | 同上 |
 | `mysql-connector-java 8.0.16` | 传递 | `redismoudle` | 运行期 | **GPL-2.0 + FOSS 例外** | — | **不得随产物分发** | 部署方自备（已有策略） | 见 `THIRD-PARTY-LICENSES.md` |
-| 19 个 `com.cokutau.*` 借来构件 | 见 pom | 直接声明 | mainserver | **未声明** | — | **T06 退出** | — | 产物在替换前不可对外分发 |
+| 19 个 `com.cokutau.*` 外部构件 | 见 pom | 直接声明 | mainserver | **未声明** | — | **T06 退出** | — | 产物在替换前不可对外分发 |
 | Maven 插件（compiler/surefire/jar/source/javadoc） | 见父 pom | 父 pom | 全部 | — | 未查 | **DEP03 随 T07 一起看** | — | 一次只升一类，别让失败来源混在一起 |
 
 ### 4.4 DEP02 批次建议（顺序按任务书默认优先级）
 
 | 批次 | 组 | 为什么排这里 | 前置 |
 |---|---|---|---|
-| 1 | ~~**protobuf 3.10.0 → 3.25.9**~~ → **实际是 3.21.12（2026-11-02 已落地）** | 它挡着 gRPC（RPC02）。**本行的 3.25.9 已被证伪**：3.22–3.25 删掉了 `Automatic-Module-Name`，`protobuf-support` 的 `module-info` 会编译失败 | 已跑：`mvn -B -o install` 聚合 1278 用例全绿 + 线格式四条守卫全绿；见 `platform-refactor-plan.md` §11.3.1 与 `results/2026-11-02_DEP02/landing.md` |
+| 1 | ~~**protobuf 3.10.0 → 3.25.9**~~ → **实际是 3.21.12（2026-11-02 已落地）** | 它挡着 gRPC（RPC02）。**本行的 3.25.9 已被证伪**：3.22–3.25 删掉了 `Automatic-Module-Name`，`protobuf-support` 的 `module-info` 会编译失败 | 已跑：`mvn -B -o install` 聚合 1278 用例全绿 + 线格式四条守卫全绿；见 `platform-refactor-plan.md` §11.3.1 与 `platform-results/2026-11-02_DEP02/landing.md` |
 | 2 | **slf4j 1.7.36 → 2.0.20 + log4j2 2.17.2 → 2.26.1** | 与运行期日志链/监控改造耦合；2.17.2 之后的修复值得拿 | `LoggingBindingTest` 必须在；换绑定后确认不是 NOP logger |
 | 3 | **junit 4.12 → 4.13.2 + snakeyaml 2.2 → 2.7** | 低风险维护升级，能顺手解除父 pom 里那条 API 限制 | 聚合全量用例跑一遍（2026-10-28 实测 1101 条，之后有新增） |
 | 4 | Netty 4.1.139 → 4.2.x | 4.1.x 序列到 4.1.139 为止（Central metadata 之后就是 4.2.0.Alpha1），但 4.2 是**小版本**升级，影响面大 | 先读 4.2 的 breaking changes；`TransportManager`/epoll classifier/UDP/KCP 全套回归 + windowbench 对比 |
-| — | HikariCP、dom4j 2.2.0、借来构件的传递依赖 | 都取决于 T06/存储适配器替换 | 不单独排期 |
+| — | HikariCP、dom4j 2.2.0、外部构件的传递依赖 | 都取决于 T06/存储适配器替换 | 不单独排期 |
 
 ## 5. 待核查（每项写清「缺什么证据、怎么取」）
 

@@ -15,7 +15,7 @@
 | `util/YamlHelperTest`（6） | "键出现才覆盖"、嵌套按键合并、**未知键 → 绑定失败并给出该层合法键**、文件缺失=未配 |
 | `util/YamlHelperUnknownKeyTest`（6） | **未知键的递归检出**：顶层 / 嵌套映射 / 列表元素 / 列表元素里的嵌套映射各自能报出正确路径（`session.idleKickoutTimeSS`、`transportEngines[0].prot`、`transportEngines[0].tls.certFiel`）、合法配置不误报、`Map` 字段不下钻。见 §三 的"未知键"段（含 3 条 1:1 敏感性验证；"真的会抛"由 `YamlHelperTest` 那条守） |
 | `core/CommandSingleUseTest`（4） | `Command` 的 execute/rollback 单次语义、"没执行过就回滚是空操作"、"回滚后不能再执行"（= 引擎不可重启的底层依据） |
-| `PackageStructureTest`（6） | **结构守卫**：每个包有 `package-info.java`、`module-info` 的 exports 与源码一致、包依赖不得有双向边（`DECLARED_CYCLES` 已清空）、门面包只有组合根、**不得再出现旧包名前缀（点号与斜杠两种写法都查，白名单为空）**、**自有代码的类型名与字符串字面量都不得带借来的产品名前缀 `MS`（覆盖全部 5 个自有模块）** —— 见 §十三 / §十四 / §十四·一 |
+| `PackageStructureTest`（6） | **结构守卫**：每个包有 `package-info.java`、`module-info` 的 exports 与源码一致、包依赖不得有双向边（`DECLARED_CYCLES` 已清空）、门面包只有组合根、**不得再出现旧包名前缀（点号与斜杠两种写法都查，白名单为空）**、**自有代码的类型名与字符串字面量都不得带外部的产品名前缀 `MS`（覆盖全部 5 个自有模块）** —— 见 §十三 / §十四 / §十四·一 |
 | `observer/ServerObserverManagerTest`（4） | 合并后的唯一生命周期扩展点：四个钩子各自时点、配置创建的那个排在最后、链外两个钩子逆序、未配置时"不登记也不抛"、链内按观察者粒度配对、**启动失败时 `beforeServerStart` 仍配一个 `afterServerStop`**（2026-10-12 新增） |
 | `UnconfiguredComponentsTest`（2） | **"未配置任何可选段落时组件仍能构造/初始化"**：守住两个"任何配置都启动不了"的阻塞（见 §八·8）；不启动整条链（那会绑端口并关掉进程级 actor runtime） |
 | `config/IPListConfigWiringTest`（2） | IP 黑白名单的**配置接线**：配了 ipWhiteFile/ipBlockFile 时单条 IP 与按八位组的段都命中、两个名单互不污染、没配时为空且不去读名为 null 的文件（见 §八·10） |

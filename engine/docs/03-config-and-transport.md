@@ -923,7 +923,7 @@ keyId = 前 4 字节(HMAC-SHA256(PRK, "keyid:" + n)) & 0x7FFFFFFF
   差异在重复极差（±5%~19%）内；`--in-flight=16` 同档（22 284 vs 21 420）。
   代价是纯 ACK 场景确认最多晚一个 `kcp.interval`（默认 10ms；RTO 最小值 100ms，留有余量）。
   **退回原行为**：`-Dcom.zyd.game.engine.kcp.flushAfterInput=true`（开关只影响 ACK 何时出门，
-  不改协议语义）。留底：`results/2026-10-23_124639-kcp-datagram-packing/`
+  不改协议语义）。留底：`platform-results/2026-10-23_124639-kcp-datagram-packing/`
   （`packing.tsv` / `packing-defer.tsv` / `ack-piggyback-comparison.tsv`）。
 
 **复现**：

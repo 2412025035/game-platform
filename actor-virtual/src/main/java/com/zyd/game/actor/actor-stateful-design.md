@@ -1993,8 +1993,8 @@ java -Dstdout.encoding=UTF-8 -cp <classpath> \
      --seconds=10 --window=64 --actors=128 --io=10 --repeat=3 --out=results
 ```
 
-留底：`results/2026-09-24_182022-recycle-pressure/`（meta.txt / results.tsv / report.txt /
-conclusion.txt）+ 跨运行汇总 `results/history.tsv`。
+留底：`platform-results/2026-09-24_182022-recycle-pressure/`（meta.txt / results.tsv / report.txt /
+conclusion.txt）+ 跨运行汇总 `platform-results/history.tsv`。
 
 **实测数据（12 核；窗口 64、128 actor、10ms 模拟 IO、节拍 1s；中位数 of 3）**
 
