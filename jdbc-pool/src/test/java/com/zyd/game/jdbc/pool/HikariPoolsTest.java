@@ -32,8 +32,8 @@ import com.zaxxer.hikari.HikariConfig;
  * 「没有驱动认领该 URL 前缀」时当场失败 —— 否则宽容会退化成「池建成功、每次取连接都失败」。
  *
  * <h2>为什么不连真库</h2>
- * 连真库的那条在 {@code mainserver} 的 {@code OwnConnPoolTest}（需要
- * {@code -Dplatform.db.properties}，缺省跳过）。本用例只测「配置决策」，不需要任何驱动，
+ * 连真库的那条在 {@code mainserver} 的 {@code DbManagerTest} / {@code JdbcDbTest}（需要
+ * {@code -Dplatform.resource.db.properties}，缺省跳过）。本用例只测「配置决策」，不需要任何驱动，
  * 所以它在本模块的普通构建里一定跑得到 —— 判据不能只存在于需要外部环境的用例里。
  *
  * <h2>敏感性（1:1）</h2>

@@ -1,0 +1,320 @@
+# 退出 `dbconnector`：切片计划（2026-11-19）
+
+> 本文是 `docs/dependency-exit.md` §2 第 1 行（`dbconnector`）的**施工计划**。
+> 结论先说：这**不是**「换 13 个类」，而是把「数据库访问层」整体换成自有实现 ——
+> 配置树、连接路由（含分片）、查询门面、资源库读取、口令解密。按 5 片推进，每片都要能编译、
+> 能回滚、能跑全量用例 + 端到端探针。
+
+## 0. 一句话状态
+
+| 项 | 现状 |
+|---|---|
+| 依赖 | `com.cokutau.common:dbconnector:1.2.25`（无 `<licenses>` 声明 → 发行阻断） |
+| 规模（实测 2026-11-19） | 平台代码里 **101 处引用 / 45 个文件**，涉及 13 个类型 |
+| 能否小步替换 | **不能**（见 §2 的两处硬耦合）；只能按 §4 的片整体推进 |
+| 已有地基 | `jdbc-support`（查询/映射/事务回调）、`jdbc-pool`（HikariCP 建池）都已就位 |
+| **进度** | **S1–S4 已完成**：`db/crypto` + `db/conf` + `db/config` + `db/group` + `db/runtime`；主源码树零 `dbconnector` 引用，编译作用域已删依赖（仅留 `test` 给三条 parity 用例）。下一步 S5：端到端探针 + 证据落盘 |
+
+## 1. 实测盘点（2026-11-19，`platform/**/*.java`）
+
+| 类型 | 引用次数 | 说明 |
+|---|---|---|
+| `Db` | 27 | 查询门面（`executeCommand` / `executeQueryObject*` / `getMasterDbCommands`） |
+| `DbManager` | 17 | 进程级单例：`init(DbResource)` / `getDb` / `getDbGroup` / `destroy` |
+| `DbNames` | 13 | 库组别名常量（`resource` / `config` / `user` / `zone` / …） |
+| `DbGroup` | 11 | 库组：`getDefaultDb` / `getDb(shardingId)` / `getDbs(regex)` |
+| `ResultSetConvertor` | 10 | 单行/多行转换（继承 commons-dbutils 的 `ResultSetHandler`） |
+| `DbCommands` | 5 | `Db` 的父接口 |
+| `DbResource` | 4 | 资源库配置树的入口（`reload()` 之后产出 `DbGroupInfo` 集合） |
+| `ConnPoolInfo` | 4 | 建池参数（className / driver / url / user / password / properties） |
+| `SimpleDb` | 3 | 单连接 `Db` 实现（无池） |
+| `RowVisitor` | 2 | 逐行回调 |
+| `DbInfo` / `DbGroupInfo` | 2 / 2 | 配置树中间节点 |
+| `ConnPool` | 1 | 连接池端口 |
+
+**用不到的能力**（本工程 0 次调用，移植时可先不做）：`executeQueryTable`（`ArrayTable`/`Table`/`Row`）、
+`getTransactionDbCommands`、`DbGroup.getDb(long)` / `getDb(Object)` / `getDbs(regex)` 的直接调用、
+`DbManager.walkMonitor`、`DbManager.reload`。
+
+## 2. 两处「不能单独切」的硬耦合（决定切片边界）
+
+1. **`ResultSetConvertor` 的两个 `ResultSetHandler` 字段是包私有的**（`firstRow2Object` /
+   `rowByRow2ObjectList`），被 `AbstractDbCommands` 直接使用。所以在 `Db` 还是外部类型时，
+   **自有 `ResultSetConvertor` 传不进去**（参数类型不兼容）。
+2. **`DbResource` 的构造器参数是 `com.cokutau.common.resource.ResourceRoot`**，而
+   `ResourceRoot` / `ResourceConf` / `PwdCryptHelper` **与 `dbconnector` 在同一个 jar 里**
+   （`jar tf` 实测）。所以自有 `ResourceRoot` 也进不去 `DbResource`。
+
+**结论**：`Db` 门面、`ResultSetConvertor`、`ResourceRoot` 三者必须与 `DbResource` 同片替换。
+这也是为什么 `docs/dependency-exit.md` 把它标成「中高」而不是「低」——难度不在行数。
+
+## 3. 顺带要退的：`com.cokutau.common.resource`（同一个 jar）
+
+| 类 | platform 里的引用 | 备注 |
+|---|---|---|
+| `ResourceRoot` | 3 个文件（`MyResourceRoot` / `RedisConfigLoader` / `ConfigCaches`） | `createInstance(appScopes, driver, url, user, password, cipherPwd)` |
+| `ResourceConf` | 1 个文件（`RedisConfigLoader`） | 按「精确行优先、通配行兜底、appScope 过滤」查 `resourceconf` 表 |
+| `PwdCryptHelper` / `CryptUtil` | 0 处直接引用（**由 `dbconnector` 内部调用**） | **口令解密**：`PhysicalDbSource.AccountLevelN` 里是加密串 |
+| `Scopes` / `Resource` / `IResourceConfGetter` | 0 处 | 内部使用 |
+
+**最大的单点风险是口令解密**：算法必须与外部实现**逐字节一致**，否则现象是「连不上库 / 账号密码错」，
+而错误信息看起来完全不像「解密算法不同」。
+
+**做法（S1 的第一件事）**：写一条**解密对照用例** —— 同一段密文，外部 `PwdCryptHelper` 与自有实现
+必须得到同一明文；再补一条「用解密后的口令真的能连上本机库」。这条用例不通过，S1 不许开始。
+
+## 4. 切片（每片都能编译 + 回滚）
+
+| 片 | 内容 | 验收标准 |
+|---|---|---|
+| **S1** | 自有 `resource` 包：`ResourceRoot` / `ResourceConf` / `Scopes` / `PwdCryptHelper`（+ `CryptUtil`） | 解密对照用例通过；`resourceconf` 查询对照（同一组键，外部与自有结果相同）；全量用例绿 |
+| **S2** | 自有配置树：`DbResource` → `DbGroupInfo` → `DbInfo` → `ConnPoolInfo`（含 `LogicDbSource` / `PhysicalDbSource` 读取、`${IP}`/`${Port}` 替换、`accountLevel` 选账号） | **对照用例**：同一份资源库，自有树与外部 `DbResource` 的「库组 / 库 / 池参数」逐项相等（口令只比「解密后相等」，不打印） |
+| **S3** | 自有运行期：`ConnPool`（建在 `jdbc-pool` 的 Hikari 上）+ `Db` / `DbCommands` / `DbGroup` / `DbManager` | 三种库组实现可用（见 §5）；`jdbc-support` 的查询/映射复用；`DbManager` 生命周期用例（init/destroy 幂等、重复 init 抛） |
+| **S4** | 45 个文件的 import 切到自有包；`pom.xml` 删 `dbconnector` | `mvn -o -pl mainserver dependency:tree` 里没有 `com.cokutau.common:dbconnector`；全量用例绿 |
+| **S5** | 端到端 + 落盘留底 | `ServerLauncherProbe` → `LAUNCHER_OK`；真实库用例（`-Dplatform.db.properties`）绿；证据进 `platform-results/<时间戳>-dbconnector-own/` |
+
+**顺序不能改**：S1 的解密不通过，S2 的池参数就是错的；S2 的对照不过，S3 的路由没有可信输入。
+
+## 5. 必须实现的三种库组（实测自基线 `resource_data.sql`）
+
+| 库组 | 实现类 | 分治策略 |
+|---|---|---|
+| `%`（默认）/ `memory` / `platform` | `SingleDbGroup` | 一个库 |
+| `sdk` / `zone` / `zonelog` | `IdSingleDbGroup` | 按 id 区段选一个库 |
+| `account` / `user` / `userlog` | `IdSegmentHashDbGroup` | 先分段再哈希 |
+
+对应配置键：`dbGroupClassName` / `availableIdRanges` / `segmentedStep` / `hashDivisor`。
+**这三个实现的选库算法必须写成对照用例**（同一 id → 外部实现与自有实现必须选到同一个库名），
+否则「玩家数据写进了别的库」这种缺陷在生产上只会表现为「查不到数据」。
+
+## 6. 风险登记
+
+| 风险 | 触发条件 | 处置 |
+|---|---|---|
+| 口令解密不一致 | 密文算法细节（填充、编码）没对齐 | S1 的对照用例；失败现象是「账号密码错」，别去查网络 |
+| 选库算法不一致 | `IdSegmentHashDbGroup` 的哈希/取模细节没对齐 | S3 的对照用例（同一 id → 同一库名） |
+| `enableJdbcMonitor` 打开 | 本工程已退 `jdbcmonitor`/`p6spy` | 自有实现遇到 `enableJdbcMonitor=true` **启动期失败**并指名库组（与 `jdbc-pool` 的 `HikariPools.checkUrlServable` 同一口径） |
+| 主从 | 基线 `enableMasterSlave` 默认 true，但 `connPoolInfos` 只有主库 | 先按「只连主库」实现；遇到多池配置再按 §3 的方式显式失败 |
+| 事务 | 游戏服约定不开显式事务；GM/离线路径可能用 | S3 前先 `grep` `setAutoCommit` / `commit` / `rollback`（当前 `mainserver` 为 0 处） |
+
+## 7. 现在就能做的第一件事
+
+**S1 的解密对照用例**（不改生产代码）：
+1. 从资源库取一条 `PhysicalDbSource.AccountLevelN`（本机库可用）；
+2. 用外部 `PwdCryptHelper.decryptPassword(cipher, true)` 得到明文 A；
+3. 把算法抄进自有实现（或先写一个空壳），断言得到同一明文；
+4. 再用 A 连一次本机库，`SELECT 1`。
+
+这条用例一旦写出来，「算法抄错」就不再是风险，而是一个能复现的红灯。
+
+## 8. S1 第 1 步已落地（2026-11-19 01:50）
+
+| 产物 | 内容 |
+|---|---|
+| `mainserver/.../db/crypto/PwdCrypt.java` | DES/ECB/PKCS5Padding + 大写十六进制；密钥 `~!c@o#k$u%t^a&u*`；不打印口令 |
+| `mainserver/.../db/crypto/PwdCryptTest.java` | 5 条：4 组「密文 → 明文」向量（旧实现生成）、小写密文、加密回同一向量、往返、坏密文响亮失败 |
+
+**向量（旧实现在本机生成，已钉进用例）**：
+
+```
+pwd123           → EC425483A4A4C2F5
+Abc_9876         → DA17E72D2F599B8672CB5BF29218B40E
+x                → 08F2CC72AE4A5449
+0123456789abcdef → EF6B8FA5F842C2BCFE97F77109D5C6B572CB5BF29218B40E
+```
+
+**实测**：`mvn -o -pl mainserver test -Dtest=PwdCryptTest` → `Tests run: 5, Failures: 0, Errors: 0`。
+这说明自有实现与旧实现**逐字节一致**，「解密算法抄错」这个风险已经关掉。
+
+**下一步（S1 剩余）**：把 `ResourceRoot` / `ResourceConf` / `Scopes` 也做成自有实现，
+并用「同一组键、同一份资源库 → 同一结果」的对照用例守住（`ResourceConf` 的优先级规则
+是「精确行优先、通配行兜底、appScope 过滤」，抄错的表现是「读到别人的配置」）。
+
+## 9. S1 第 2 步已落地（2026-11-19 09:30）
+
+| 产物 | 内容 |
+|---|---|
+| `mainserver/.../db/conf/Scopes.java` | 「范围」键：{@code max2self}（最宽→自身）/ {@code self2max}（自身→最宽）+ 尾部通配裁剪 |
+| `mainserver/.../db/conf/ScopedConf.java` | 纯解析（不读表）：`ConfRow`（一行原始列）→ `getConfMap` / `getConfStringValue` / `getConfBooleanValue` / `getConfIntegerValue` |
+| `mainserver/.../db/conf/ScopedConfParityTest.java` | 4 条：规则断言、应用范围怪癖、尾部通配、**与外部 `ResourceConf` 的逐项对照**（用 `Proxy` 造假 `Db`/`ResultSet`，不需要连库） |
+
+**对照规模**：3 组 appScopes × 3 个 ConfType × 6 种查询范围 × 4 个 key × 2 个默认值
+= **432 次** `getConfStringValue` 比较 + 54 次 `getConfMap` 比较，全部相等。
+
+**顺带查明并修复了一个真缺陷**（用户 2026-11-19 追问「这个怪癖合理吗」后确认：不合理）：
+
+- **外部实现的行为**：把「行 {@code ConfScopes} + 行 {@code AppScopes}」拼成一个元组再**按长度逐位**比较，
+  查找时只从右往左放宽 —— 于是「{@code ConfScopes} 全通配 + {@code AppScopes} 具体」这种行
+  （基线里 7 行全是这个形状）**永远命中不了**，{@code AppScopes} 这一列等于完全无效。
+- **后果（实测数据）**：基线里唯一一条 {@code AppScopes=mainserver} 的行是
+  `db / %/% / mainserver / enableJdbcMonitor = true`，而本项目的 `Resource_AppScopes` 就是 `mainserver`
+  —— 也就是这行配置**一直是死的**。
+- **本实现改成**：应用范围作为**独立过滤维度**（前缀匹配 + 行内通配匹配任意值 + 具体优先于通配），
+  配置范围仍按原来的优先级规则解析。**这是有意与外部实现不同**，不是抄漏。
+
+> **已按 ② 处理（2026-11-19）**：`DbMonitorPreflight` 在**建池之前**检查每个库的
+> `enableJdbcMonitor`，缺 `p6spy` 就抛异常并**指名库组 / 库**，消息里给出两条修法；
+> 已接进 `DbConfigInitial.initial()`（`DbDriverPreflight` 之后、`DbManager.init` 之前）。
+> 同时把本机配置改对：`platform/db/92-local-resource-overlay.sql` 新增 6b 段，
+> 把 `enableJdbcMonitor` 置 `false`（幂等 UPDATE；本机库实测已是 `false`，`UPDATED_ROWS=0`）。
+>
+> **p6spy 的定位（用户 2026-11-19 补充）**：它是**开发期**的 SQL 排查工具（打印真正执行的 SQL 与耗时），
+> **不是运行期能力**。所以策略是：共享 / 生产配置保持 `false`；只有本机排查时才临时把 jar 加进 classpath
+> （不要进发行包）。校验的措辞与用例都按这个定位写。
+>
+> **现状**：那行今天仍然是「死的」（应用范围修复还没接到外部实现），所以探针照旧 `LAUNCHER_OK`；
+> S4 一旦接上，若配置还是 `true`，启动会立刻失败并指出是哪一行 —— 这就是想要的信号。
+> 用例：`DbMonitorPreflightTest` 4 条（关着放行 / 开着有能力放行 / 开着没能力指名库组 / 探测不抛）。
+
+**实测**：`ScopedConfParityTest` 6/0/0（其中「与外部实现对照」只覆盖 {@code AppScopes=%} 的行，
+共 4 组 appScopes × 3 类型 × 6 范围 × 4 key × 2 默认值，全部相等；应用范围那组断言的是修复后的行为）。
+
+**S1 剩下的最后一块**：`ResourceRoot`（它持有 `Db`，与 S3 的 `Db` 门面绑在一起）——
+按 §2 的耦合分析，它必须与 S2/S3 同片，不能单独做。所以下一步是 **S2（配置树）**。
+
+## 10. S2 已落地：配置树（2026-11-19 11:30）
+
+| 产物 | 内容 |
+|---|---|
+| `db/config/ConnPoolSpec` | 建池参数（className / driver / url / user / **已解密口令** / 属性）；`toString()` 不打印口令 |
+| `db/config/DbSpec` | 逻辑库（aliasName / realName / 三个开关 / 连接池列表，第 0 个是主库） |
+| `db/config/DbGroupSpec` | 库组（实现类名 / 组名 / 组级属性 / 成员库） |
+| `db/config/ResourceDbConfigLoader` | 读 `resourceconf` + `LogicDbSource` + `PhysicalDbSource`，装配成树；口令用 `PwdCrypt` 解密；最后跑 `DbMonitorPreflight` |
+| `db/config/ResourceDbConfigLoaderTest` | **与外部 `DbResource` 逐项对照**（真实资源库）：库组集合、实现类、组属性、每个库的 alias/realName/三个开关、每个池的 className/driver/url/user/**解密后口令**/属性 —— 全部相等 |
+
+**对照怎么跑**（缺省跳过，不污染常规构建）：
+
+```powershell
+# 属性文件指向**资源库**（不是业务库），至少要有 url/user/password
+mvn -o -pl mainserver test -Dtest=ResourceDbConfigLoaderTest `
+    "-Dplatform.resource.db.properties=%TEMP%\resource-db.properties"
+```
+
+**与外部实现的两处有意差异**（写在加载器类注释里）：
+1. **单行解析失败直接抛**（外部是 try/catch 跳过那一行并记 ERROR）—— 坏掉的那行对应的库本来就用不了，
+   跳过只会把失败推到「用到它的时候」；抛出的消息带库组与库别名；
+2. **加载完成后跑 `DbMonitorPreflight`**（外部没有）—— 配置说开 p6spy 而 jar 不在时，在加载期就失败。
+
+**实测**：`ResourceDbConfigLoaderTest` 4/0/0（真实资源库）；`mainserver` **361 / 0 / 0 / 9 跳过**；
+`attach-javadocs` 0 error / 0 warning。
+
+**下一步（S3）**：建池（`jdbc-pool` 的 Hikari）+ 三种库组选库算法
+（`SingleDbGroup` / `IdSingleDbGroup` / `IdSegmentHashDbGroup`）+ `Db`/`DbCommands`/`DbGroup`/`DbManager`。
+S3 的验收里要加一条「同一 id → 外部实现与自有实现选到同一个库名」的对照用例。
+
+## 11. S3 第 1 片已落地：选库算法（2026-11-19 12:10）
+
+| 产物 | 内容 |
+|---|---|
+| `db/group/DbSelector` | 三种策略：`SingleDbGroup`（唯一库）/ `IdSingleDbGroup`（`index = id - 1`）/ `IdSegmentHashDbGroup`（`index = id / step`、`hash = id % step % divisor`，按 `availableIdRanges` 过滤） |
+| `db/group/DbSelectorParityTest` | **与外部三种库组逐 id 对照**：12 个 id（含 0 / -1 两个异常路径）× 全部库组；另外比「库集合」与「正则过滤」 |
+
+**怎么造外部库组（不连库）**：`DbGroupFactory.createDbConnGroup(DbGroupInfo, ArrayList<Db>)` 是包私有的，
+用反射调用；`Db` 用 `SimpleDb` 占位（构造时不连库）。所以对照**不需要数据库连接**，只需要资源库里的配置。
+
+**失败语义与外部一致**（这几条容易「顺手改好」然后改坏）：
+`id <= 0` → `IllegalArgumentException`；id 不在 `availableIdRanges` → `IllegalArgumentException`；
+id 合法但库没登记 → **返回 `null`**（不是抛）。`null` 是合法结果，调用方必须判空。
+
+**实测**：`DbSelectorParityTest` 3/0/0（真实资源库）；`mainserver` **362 / 0 / 0 / 10 跳过**；
+`attach-javadocs` 0 error / 0 warning。
+
+**S3 剩余**：建池（Hikari）+ `Db`/`DbCommands`（`executeCommand` / `executeQueryObject*`）+
+`DbGroup`（包一层 `DbSelector`）+ `DbManager`（`init` / `getDb` / `getDbGroup` / `destroy`）。
+
+## 12. S3 第 2 片已落地：建池与查询门面（2026-11-19 15:40）
+
+| 产物 | 内容 |
+|---|---|
+| `db/runtime/RowVisitor` | 逐行回调（`visit(ResultSet)`）；与外部同名接口同语义，但**不继承** commons-dbutils |
+| `db/runtime/ResultSetConvertor` | 单行/多行转换；继承关系从「外部 `ResultSetHandler`」改成「自有抽象类 + 两个常量 `OBJECT_ARRAY` / `SINGLE_COLUMN`」—— 这正是 §2 第 1 处硬耦合的解 |
+| `db/runtime/Db` | 查询门面：`executeCommand`（1 / 带参 / 批量）、`executeQuery`（1 / visitor / 带参 visitor）、`executeQueryObject`（单行 / 带参）、`executeQueryObjectList`（多行 / 带参） |
+| `db/runtime/JdbcDb` | 池上的 `Db`：每方法借还连接（try-with-resources），SQL 异常一律转 `IllegalStateException` 并带上 SQL 前 200 字符 |
+| `db/runtime/DbGroup` + `GroupedDbGroup` | `getDefaultDb` / `getDb(long)` 包一层 `DbSelector`；**返回 `null` 是合法结果**（沿用 §11 的失败语义） |
+| `db/runtime/DbManager` | 进程级单例：`init(List<DbGroupSpec>)` 建池并登记、`getDb` / `getDbGroup` / `getDbNameList` / `getDbGroupNameList`、`destroy()` |
+| `db/runtime/JdbcDbTest` | 8 条：命令/查询/带参/visitor/多行/异常路径；`@Before` 清表（**同一张表被多条用例共用，方法顺序不定**） |
+| `db/runtime/DbManagerTest` | 6 条：配置树 → 建池 → 选库 → 发 SQL；`catalog` 下发；未知名字抛 `IllegalStateException`；重复 `init` 抛 |
+
+**`catalog` 这一行是必须的**：基线 `resourceconf` 里的 `db` 类 `url` 是
+`jdbc:mysql://${IP}:${Port}/?useLocalSessionState=...` —— **不带库名**（实测本机资源库该行确实以 `/?` 结尾）。
+所以建池时必须把 `realName` 作为 Hikari 的 `catalog` 下发（`properties.putIfAbsent("catalog", db.realName())`），
+否则连接上没有任何「当前库」。
+
+**敏感性验证（1:1，实测）**：把 `DbManager.createDb` 的 `properties.putIfAbsent("catalog", ...)` 删掉，
+`DbManagerTest.defaultDbIsSelected` 红：`expected:<resource> but was:<null>`。
+
+**顺带纠正一个假断言**：最初这条用例写的是 `db.executeQuery("SELECT 1") == 1` —— 注入缺陷后**仍然全绿**。
+原因是 `SELECT 1` **不需要任何库**，连上服务器就能返回一行，它根本测不到 `catalog`。
+真正能测的是 `SELECT DATABASE()`：没下发 `catalog` 时返回 `null`。
+`defaultDbCanQuery` 保留（它证明池能连上），但它的断言消息改成了「池子能连上并跑通一条 SQL」，
+不再声称自己覆盖了库名。
+
+**实测**：`JdbcDbTest` 8/0/0、`DbManagerTest` 6/0/0（真实资源库 + 真实业务库）；
+`mvn -o -pl misc,mainserver install` → `misc` **170 / 0 / 0 / 1 跳过**、`mainserver` **413 / 0 / 0 / 1 跳过**；
+`attach-javadocs` 0 error / 0 warning。
+
+**下一步（S4）**：45 个文件把 `com.cokutau.common.dbconnector.*` 的 import 切到 `db/runtime/*`；
+`MyResourceRoot` 改自有实现（持有 `DataSource` 而非外部 `Db`）；删 `mainserver/pom.xml` 的 `dbconnector`；
+确认 `com.cokutau.*` 从 14 降到 4。**切换时要盯两件事**：
+① `enableJdbcMonitor=true` 会真的生效（本机已是 `false`，但基线数据是 `true`）；
+② `DbGroup#getDb` 可能返回 `null`，历史代码有直接解引用。
+
+## 13. S4 已落地：主源码切完、依赖降到 test 作用域（2026-11-19 18:20）
+
+### 13.1 补的自有类型（都不是照抄，是「换掉更好」）
+
+| 新增 / 改动 | 为什么 |
+|---|---|
+| `db/DbNames` | 外部同名类的 11 个常量照抄（值一个都不能改 —— 它们是资源库里的 `GroupName` / `AliasName`）。**顺带删掉 `constant/DbNamesConst`**：那是个 `public class DbNamesConst extends DbNames {}` 的空子类，唯一作用就是「继承静态常量」，属于纯噪声；`UserDAO` 的 5 处改成 `DbNames.USER` |
+| `db/conf/ScopedConf#load(Jdbc, appScopes, table)` | 配置表不止 `resourceconf` 一张（Redis 的在 `RedisResourceConf`，列名与语义相同）。原来每个消费方各写一遍 SELECT，退出外部构件时就成了两处要同步改的 SQL。表名按 `[A-Za-z0-9_]+` 校验后再拼（挡住「以后有人把配置值传进来」） |
+| `db/runtime/DbManager#getInstance` | 原来叫 `instance()`，只有我自己的用例在用；外部同名方法有 43 处调用。**改名对齐外部**，43 处一行不改 |
+| `DbGroup#getDb(Object)` / `GroupedDbGroup` 实现 | `AbstractDAO.getDb(S extends Comparable)` 的实参是泛型，编译期只能解析到 `getDb(Object)`。外部语义实测（`javap -c`）：`null` → NPE、非 `Number` → `IllegalArgumentException`、`Number` → `longValue()` 再走 `getDb(long)` |
+| `db/runtime/ResultSetConvertor` 的 `STRING/OBJECT/INTEGER/LONG/SHORT` | 业务代码用到这四个常量；与外部同名同语义 |
+
+### 13.2 删掉的东西（不是移植，是「不需要了」）
+
+| 删除 | 为什么不需要 |
+|---|---|
+| `db/OwnConnPool` + `OwnConnPoolTest` | 它的全部存在理由就是「外部 `ConnPoolProvider` 按 `connPoolClassName` 反射创建它」。现在建池固定走 `DbManager.createDb` + `jdbc-pool`，没有反射入口了。删掉之后 `connPoolClassName` 这一列**不参与建池**（配置里写什么都不影响），这一点已写进 `ResourceDbConfigLoader` 的常量注释 |
+| `db/DbDriverPreflight` 的两套提示语 → 一套 | 见该类 javadoc：两套提示存在的理由是「配置指向 OwnConnPool / 不指向它」是两个真实状态；`OwnConnPool` 删了之后只剩一种状态，两套里必然有一套是假信息 |
+| `SimpleDb`（不移植） | 外部 `SimpleDb` 就是「给定 driver/url/user/password 的 `Db`」。自有 `JdbcDb` 本来就是「一个 `DataSource` + 一组查询方法」，配上 `DriverManagerDataSource` 就是同一个东西 —— 再写一个类只是把 8 个方法复制一遍。4 个用例文件改成 `new JdbcDb(name, new DriverManagerDataSource(url, user, password))`。**顺带去掉 `driver` 参数**：`DriverManagerDataSource` 按 JDBC 4 自动发现，保留一个「传了也不生效」的参数就是下一处假配置 |
+| `constant/DbNamesConst` | 见上表 |
+
+### 13.3 `MyResourceRoot` 重写
+
+原来只有一句 `ResourceRoot.createInstance(...)`（外部构件）。现在自有：读 `Resource_*` 六项 →
+`PwdCrypt` 解口令 → 建 `Jdbc` + `appScopes`。两处行为变化（都写进了类注释）：
+1. **缺 `Resource_URL` / `Resource_User` 时类初始化直接抛**并指名缺哪个键 —— 不静默降级成「内存里没有配置」；
+2. **`Resource_Driver` 不再读**：连接走 `DriverManagerDataSource`，驱动由 JDBC 4 按 URL 前缀发现
+   （与 `jdbc-pool` 的 `HikariPools` 同一个决定）。所以这一项**配了也不生效**，`DbDriverPreflight`
+   会把它作为「配置漂移」报一条 WARN。
+
+### 13.4 三个 parity 用例：为什么保留参照物
+
+`ScopedConfParityTest` / `ResourceDbConfigLoaderTest` / `DbSelectorParityTest` 的**参照物就是外部实现**
+（配置优先级 432 次查找、配置树 4 项字段、三种选库算法 12 个 id × 全部库组）。删掉参照物，这三条守卫
+就只剩「自己和自己比」——看起来还是绿的，但证明力归零。
+
+所以 `dbconnector` **从编译作用域降到 `test` 作用域**：
+- test 作用域**不进产物**，「无 `<licenses>` 声明 → 不可再分发」这条发行阻断已解除（那正是它当初被列为退出目标的唯一原因）；
+- **代价（必须知道）**：`mvn test` 仍要能解析到这个构件；外部开发者拿不到时这三条会以「找不到符号」失败。
+  所以它**仍然是待还的债**；
+- **还债方式**（S5 之后）：把三条用例改成 golden 向量 —— 用外部实现跑一遍，把答案固化成期望值表，
+  然后删掉整个 `<dependency>` 块。判据：删依赖后三条用例仍绿，且改动任何一条算法会让它们红；
+- **在那之前**：不要把任何主源码改回 import 外部类型 —— 那会让这条 test 依赖重新变成编译依赖，
+  而 `dependency:tree` 的 compile 作用域里看不出来。
+
+### 13.5 实测
+
+| 项 | 结果 |
+|---|---|
+| 主源码 `dbconnector` 引用 | **0**（`mainserver/src/main` 下 `Select-String dbconnector` 只剩注释里的历史叙述与配置值字符串） |
+| 编译作用域 `com.cokutau.*` | `utils:1.0.126` + `kumonitor-core:1.0.3` 两个（`dependency:tree -Dscope=compile`） |
+| `mvn -o -pl misc,mainserver install` | **BUILD SUCCESS**；`misc` **170/0/0/1 跳过**、`mainserver` **412/0/0/1 跳过** |
+| `attach-javadocs` | 0 error / 0 warning |
+
+**下一步（S5）**：端到端 `ServerLauncherProbe` → `LAUNCHER_OK`（真实资源库 + 真实业务库 + Redis），
+证据落 `platform-results/<时间戳>-dbconnector-own/`。**要盯的三件事**：
+① `enableJdbcMonitor` 现在由自有 `ScopedConf` 判定，`AppScopes` 列真的生效了（本机库已是 `false`）；
+② `DbGroup#getDb` 可能返回 `null`，历史代码有直接解引用；
+③ `Resource_Driver` 不再生效，日志里那条「驱动列与 classpath 不一致」的 WARN 是预期的。

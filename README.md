@@ -20,6 +20,7 @@
 |---|---|---|
 | `base-util` | 最底层的通用工具（`com.zyd.game:base-util`，包 `com.zyd.game.base.util`）：字符串判空、MD5、前置校验、**结构化日志的形状**（`Logs` / `LogSink` / `LogLevel`，只定义事件名与字段，不输出）。**零第三方依赖**，只用 JDK | 要判空/摘要/参数校验；想知道「日志为什么是 event + 字段，而不是拼字符串」 |
 | `protobuf-support` | 协议层（`com.zyd.game:protobuf-support`，包 `com.zyd.game.protobuf.support`）：描述符池、cmd 映射池、动态 protobuf 消息、JSON 载荷 | 要理解"cmd 怎么变成一条消息"；为什么不再依赖 `protobuf3-wrapper` |
+| `proto/`（目录，**不是** Maven 模块） | 自有 `.proto` 的**单一出处**（`warzone.proto` / `peer.proto`）；产出的 `.ds` 仍放在消费模块的 `src/main/resources/` 里入库。仓库根的 `proto/` 是外部工程的检出，与本目录无关 | 要改服务器间协议；想知道「`.proto` 为什么不放在 `server-rpc` 里」 |
 | `misc` | **领域公共库**（`com.zyd.game:misc`，包 `com.zyd.game.misc`，**零第三方依赖**）：区服目录、战区规则与预览、不可变已发布快照、发布/查询契约、周期发布、刷新与就绪判定（`warzone.sync`）、**跨角色共享的线上契约常量**（`key`：Redis key 拼装与前缀；`consts`：配置库键名、表达式构建器类型号、防沉迷口径）、**配置缓存**（`config`：`CommonConfig` / `PackageStateConfig` 的只读快照 + 周期刷新；只认 `ConfigRowSource` 端口，**连接由组合根注入、本模块不持有连接**），以及**时间参数**（`time`：`TimeParam` / `TimeParamKey` / `TimeParamProvider`，表达式求值需要的上下文时间点）。**不启引擎、不读时钟** | 要知道"活动分组怎么算""节点怎么知道有新版本""为什么某个活动被 NOT_READY 拦住""配置键/Redis 前缀到底叫什么""配置缓存多久刷新一次""时间表达式要哪些上下文时间" |
 | `rpc-core` | 跨进程调用的**传输底座**（`com.zyd.game:rpc-core`，包 `com.zyd.game.rpc.core`）：`.ds` → 描述符、方法构造、起服务（含拦截器）、连通道与 deadline。**零业务消息** | 要加一个新的服务器间协议面；排查 gRPC 握手/超时 |
 | `server-rpc` | **服务器间互调协议面**（`com.zyd.game:server-rpc`，包 `com.zyd.game.rpc.warzone`）：战区的查询与发布（`warzone.proto` 唯一权威，Java 侧不生成 message 类）；另有 `com.zyd.game.rpc.warzone.store` 的**真实数据源**（`JdbcWarZoneStore` 发布记录、`JdbcWarZoneRuleSource` 每期规则三态、`JdbcZoneDirectorySource` 资源库→区服目录，表结构见 `db/`），以及 `publish/` 的**发布角色组合根** `WarZonePublishRole` 与**常驻进程入口** `WarZonePublishProcess`（读 properties → 装配 → 等信号关闭）与 `consumer/` 的**三个消费者角色**；另有 `com.zyd.game.rpc.peer` 的**通用互调层**（操作名 + 上下文 + 字节负载，不含业务字段）与 `com.zyd.game.rpc.crossserver` 的**跨服 = 通用互调 + 可插拔路由**（`CrossServerRouter` / `WarZoneCrossServerRouter` / `CrossServerProcess`：钉死战区版本、按路由分发、把结果带回 mainserver）。**只对内**，明文默认；**不声明 JDBC 驱动**（GPL，由部署方提供） | 要跨进程查/发战区；要起发布角色或游戏服/跨服/GM 的查询侧；改协议前先读它自己的 `README.md`（`.ds` 必须一起重生成） |
@@ -48,6 +49,7 @@
 | 改 Actor 运行时（线程池版） | `actor-pool/copilot-instructions.md` |
 | 改游戏服基础架构 / 查外部依赖的替换顺序 | `mainserver/docs/external-dependencies.md`（迁移边界 + 78 个外部包的优先级） |
 | 改战区规则 / 发布 / 节点刷新 | `misc/src/main/java/com/zyd/game/misc/warzone/sync/package-info.java`（拉取与就绪判定）+ `server-rpc/README.md`（协议面与 `.ds` 重生成） |
+| **改服务器间协议（`.proto`）** | **`proto/README.md`**（`.proto` 的单一出处与重生成命令）+ 消费模块自己的 README（`.ds` 必须一起重生成） |
 | **建库 / 查表结构 / 初始化数据库** | 建表 SQL 在 **`db/`**（`00-` 建库 / `10-` platform 自己的表 / `90-` 外部工程本地镜像）；清单、库组、初始化与校验步骤在 **`docs/database-schema.md`** |
 | **把 mainserver 部署到自有引擎上（`--engine=own`）** | `mainserver/docs/own-engine-deployment.md`（五个 yaml + 七个 `-D` + 判据 + 回滚） |
 | **起一个生产 mainserver 进程** | `mainserver/src/main/dist/mainserver.bat` / `.sh`（部署根布局、环境变量、`--engine=` 与 `MS_ENGINE` 都写在脚本头部；说明见 `own-engine-deployment.md` §5） |

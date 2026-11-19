@@ -44,9 +44,12 @@
 > **没有 LICENSE / NOTICE / COPYING 条目**；`server/` 根目录也没有 LICENSE 文件；</li>
 > <li>迁入源码本身来自无许可证的上游业务服工程，因此**不能**对外声明这部分源码
 > 属于本工程的 AGPL/商业授权 —— 需权利人确认后才谈得上分发；</li>
-> <li>MySQL 驱动（GPL-2.0 + FOSS 例外）**在 mainserver 的运行期 classpath 上**
+> <li>MySQL 驱动（GPL-2.0 + FOSS 例外）**当时在 mainserver 的运行期 classpath 上**
 > （`mysql-connector-java 8.0.16`，经 `redismoudle` 传递）。与下文「本工程刻意不打包」
-> 不冲突（自有模块确实没打包），但 mainserver 的产物连同依赖一起分发时就会带上它。</li>
+> 不冲突（自有模块确实没打包），但 mainserver 的产物连同依赖一起分发时就会带上它。
+> **2026-11-18 已消除**：`redismoudle` 退出后 `mysql-connector-java` 不再出现在
+> `mainserver` 的依赖树里（`mvn dependency:tree` 实测），运行期驱动改为
+> MariaDB Connector/J 3.4.1（LGPL-2.1）。</li>
 > </ul>
 
 > **MySQL 驱动：本工程刻意不打包（2026-10-26）**：MySQL Connector/J 是
@@ -117,3 +120,22 @@ SOFTWARE.
    专利主张，但这是与 Apache-2.0 的实质差异，对外发行前应让法务确认。
 4. **不要混入 Apache-2.0 的移植**：例如 `beykery/jkcp` 是 Apache-2.0，义务不同
    （要 NOTICE 文件）。本仓库只采用 MIT 上游的 C 源作为参照。
+
+---
+
+## 2. Jedis —— `redis.clients:jedis` 2.7.2
+
+| 项 | 内容 |
+|---|---|
+| 上游 | <https://github.com/redis/jedis>（2.7.2 时代的仓库是 `xetorthio/jedis`） |
+| 构件 | `redis.clients:jedis:2.7.2`；pom 里声明 `<licenses><license><name>MIT</name>` |
+| 许可 | **MIT** |
+| 版权 | 见上游 `LICENSE.txt`。**构件 jar 内没有 LICENSE 条目** —— 分发时要自行附上上游许可全文 |
+| 本仓库位置 | `mainserver/pom.xml` 的 compile 依赖（2026-11-18 起**直接声明**；此前经外部 Redis 客户端模块传递） |
+| 为什么固定在 2.7.2 | 退出外部模块前 classpath 上实际解析到的版本。升版本要单独评估 `ShardedJedis` / `JedisPool` 的 API 与超时行为（`JedisPool` 没有 soTimeout 参数，见 `JedisRedisNode` 的类注释） |
+| 传递依赖 | `org.apache.commons:commons-pool2`（Apache-2.0） |
+
+**合规要点**：MIT 的唯一硬性义务是「保留版权声明与许可文本」—— 分发 jar / 安装包时把
+上游 `LICENSE.txt` 一起带上（放进发行包的 `licenses/` 或 `META-INF/`）。
+**不要**把 Jedis 源码拷进本仓库：那会把 MIT 的声明义务带进自有源文件头，而本仓库的约定是
+`.java` 不加逐文件许可证头（见 `README.md` §0 与 `copilot-instructions.md` 的四条硬约束）。

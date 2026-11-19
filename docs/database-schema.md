@@ -184,7 +184,7 @@ $env:JAVA_HOME\bin\java.exe @results\2026-11-17_local-resource-db\init-args.txt
 | 1 | `server/db/20200217_182115/resource_struct.sql` | `resource` 库 22 张表的初始结构 |
 | 2 | `server/db/20200217_182115/resource_data.sql` | 基线配置（`ResourceConf` / `LogicDbSource` / `RedisSource` / `IdGenerator*`） |
 | 3 | `server/db/<时间戳>/pjc5_resource.sql` × 32 | 后续 `ALTER` 与增量配置 |
-| 4 | `platform/db/92-local-resource-overlay.sql` | 指向 `127.0.0.1`、本地库名、`OwnConnPool`、本地区服 18 |
+| 4 | `platform/db/92-local-resource-overlay.sql` | 指向 `127.0.0.1`、本地库名、连接池类名、本地区服 18 |
 | 5 | `-Dplatform.db.properties`（仓库外） | 填 `PhysicalDbSource` 的账号（**口令不落仓库**） |
 | 6 | `platform/db/00-` / `10-` / `90-` | 建业务库（`user` / `account` / … / `platform_warzone`） |
 
@@ -196,8 +196,9 @@ $env:JAVA_HOME\bin\java.exe @results\2026-11-17_local-resource-db\init-args.txt
   从零重放会撞上同一个键插两次（实测 `thingTransferStation`）。**生产不要用这个工具建库**，
   按 5.3 逐目录应用。
 
-判据：`INIT_OK`，且 `resourceconf` / `logicdbsource` / `physicaldbsource` / `zoneconfig` 行数非零、
-`connPoolClassName=com.zyd.game.gameserver.db.OwnConnPool`。实测输出见
+判据：`INIT_OK`，且 `resourceconf` / `logicdbsource` / `physicaldbsource` / `zoneconfig` 行数非零。
+（2026-11-19 起 `connPoolClassName` 这一列**不参与建池**，所以不再拿它的值当判据 ——
+判据要看「能不能真的建池并发一条 SQL」，见 `DbManagerTest`。）实测输出见
 `platform-results/2026-11-17_local-resource-db/init.log`。
 
 ### 5.1 只建业务库：直接执行 `platform/db/` 下的 SQL

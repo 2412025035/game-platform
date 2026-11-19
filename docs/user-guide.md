@@ -139,79 +139,53 @@ MySQL Connector/J 仍然支持，但要**由部署方自备**（它是 GPL-2.0�
 | 不想碰数据库 | 显式给 `--zone=<id>`，完全跳过自动解析 |
 | 口令是密文怎么办 | `Resource_CipherPwd=true` 时口令是 DES 密文，需要 `-Dwindowbench.workspace.cipherKey=<密钥>`；**本工具不再内置密钥**（那是目标系统的密钥），不传就明确报错。也可以把配置改成明文（`Resource_CipherPwd=false`） |
 
-**先澄清一个因果**（不然容易以为「要先连库才知道驱动」）：**没有循环**。
-`Resource_Driver`（**文件**）是连 resource 库之前唯一能读的东西，它必须与 classpath 上的驱动匹配；
-`ResourceConf.Driver`（**表**）只在**已经连上 resource 库之后**才被读，用来开各个业务库。
-所以顺序是「先文件、后表」两级，切换驱动时两处都要改。
+**驱动怎么选（2026-11-19 起，比上一版简单）**：连接**不再依赖任何一处配置里的驱动名** ——
+文件里的 `Resource_Driver` **不再被读**（自有 `MyResourceRoot` 用 `DriverManagerDataSource`），
+表里的 `ResourceConf.Driver` 只当**建议值**：加载得到就照它指定，加载不到就**不指定**并交给
+JDBC 4 按 URL 前缀自动发现（同时记一条 WARN）。
 
-**驱动名出现在两处，切换时两处都要改**（这是实测踩到的）：
+| 位置 | 现在的作用 | 改错了会怎样 |
+|---|---|---|
+| `msWorkspaceConfig.xml` 的 `Resource_Driver` | **不生效**（保留只为兼容旧配置） | 什么也不会发生；`DbDriverPreflight` 会把「驱动列与 classpath 不一致」报成一条 WARN |
+| resource 库 `ResourceConf` 表的 `Driver` 列 | **建议值**：能加载就指定，加载不到就自动发现 | 加载不到时只多一条 WARN，连接照样建得起来 |
 
-| 位置 | 作用 | MariaDB | MySQL |
-|---|---|---|---|
-| `msWorkspaceConfig.xml` 的 `Resource_Driver` | 连 **resource 库**（读 `ResourceConf` 表） | `org.mariadb.jdbc.Driver` | `com.mysql.cj.jdbc.Driver` |
-| **resource 库 `ResourceConf` 表的 `Driver` 列** | 连**每个业务库**（gmlog / stat / user …） | `org.mariadb.jdbc.Driver` | `com.mysql.cj.jdbc.Driver` |
+所以**换驱动 = 只换 jar**，配置两处都不用改（2026-11-17 实测：classpath 上只有 MariaDB 驱动也能连
+MySQL 5.7.44，`getDriverName()` 显示 `MariaDB Connector/J`）。
 
-只改第一处、第二处仍是 MySQL 时的现象：基础设施第 1 段失败，日志是
-`Failed to load driver class com.mysql.cj.jdbc.Driver from HikariConfig class classloader`
-（Hikari 拿 `ResourceConf.Driver` 去加载，而 classpath 上只有 MariaDB 驱动）。
-所以切换驱动 = **改配置键 + 一条 `UPDATE ResourceConf SET Driver='org.mariadb.jdbc.Driver'`**
-（这条 SQL 用任意 mysql / mariadb 客户端执行即可，**不需要应用先起来**）。
+**唯一仍然必须有人认领 URL 的情形是 JDBC 监控**：`enableJdbcMonitor=true` 时旧实现会把驱动换成
+`com.p6spy.engine.spy.P6SpyDriver`、URL 换成 `jdbc:p6spy:...`，而 `p6spy` 已随 `jdbcmonitor` 退出。
+本工程现在的处置是**启动期硬失败并指名库组/库**（`DbMonitorPreflight`，在建池之前），
+而不是「池建成功、每次取连接才 `No suitable driver`」。
+注意：`p6spy` 是**开发期**的 SQL 排查工具，不是运行期能力 —— 共享 / 生产配置保持 `false`。
 
-**能不能让库里干脆不写驱动名？现在不行，但这是正确的方向**（2026-11-17 实测）：
+### 连接池：自有装配（`jdbc-pool` + `db.runtime`）
 
-| 做法 | 实测结果 |
-|---|---|
-| Hikari **完全不调** `setDriverClassName`（让 JDBC 4 `DriverManager` 按 URL 自动发现） | ✅ 成功：classpath 上只有 MariaDB 驱动也能连 MySQL 5.7.44，`getDriverName()` 显示 `MariaDB Connector/J` |
-| `driverClassName = ""`（把那一列改成空串） | ❌ `Failed to load driver class `（空串不被当 null） |
-| `driverClassName = null` | ❌ `NullPointerException` |
-
-也就是说：**「库里不写驱动名」需要连接池装配配合**（`driver` 为空/缺失时干脆不调那个 setter）。
-
-### 已经提供：`OwnConnPool`（自有连接池，驱动无关）
-
-连接池分两层，**装配逻辑在公共模块，适配层在游戏服**：
+连接池与数据库访问层**全是自有的**（2026-11-19 起不再依赖外部 `dbconnector`）：
 
 | 层 | 位置 | 是什么 |
 |---|---|---|
 | 装配逻辑 | `platform/jdbc-pool`（`com.zyd.game:jdbc-pool`，包 `com.zyd.game.jdbc.pool`） | `HikariPools` 建池 + `DriverPreflight` 体检。**不依赖任何外部构件**，游戏服 / 跨服 / 压测都能用 |
-| 适配层 | `mainserver` 的 `com.zyd.game.gameserver.db.OwnConnPool` | 把外部 `ConnPoolInfo` 翻译成 `HikariPools` 的入参。外部 `ConnPoolProvider` 按类名反射创建它，所以这个类名是部署数据里要填的那个 |
+| 配置树 | `mainserver` 的 `db.config` / `db.conf` / `db.crypto` | 读资源库三张表 → 不可变配置树；口令解密；配置优先级解析 |
+| 建池与门面 | `mainserver` 的 `db.runtime` | `DbManager` 按配置树建池、`DbGroup` 按分片键选库、`Db` 发 SQL |
 
-`OwnConnPool` 的行为与外部 `HikariCPConnPool` 一致，只有驱动那一处不同（三种情况）：
+**配置里有一列现在不参与建池**：`ResourceConf` 里 `ConfType='connPool'`、`ConfKey='connPoolClassName'`
+那一行（历史上指向外部 `HikariCPConnPool` 或本工程曾经的 `OwnConnPool`）。现在建池固定走
+`DbManager` + `jdbc-pool`，**改它不会有任何效果**；`OwnConnPool` 这个类也已删除。
+留着这一行不会报错，只是没有读者。
 
-| 资源库 `ResourceConf.Driver` | `OwnConnPool` 的行为 |
+**驱动那一列的三态行为**（`HikariPools.applyDriverIfUsable`，2026-11-17 实测）：
+
+| 资源库 `ResourceConf.Driver` | 行为 |
 |---|---|
 | 空 / NULL | **不指定**驱动，走 JDBC 4 按 URL 自动发现 |
 | 非空且 classpath 上能加载 | 照旧指定（尊重显式配置） |
 | 非空但 classpath 上加载不到 | **不指定**并记一条 WARN（「改为按 URL 自动发现」）—— 这就是「换驱动只换 jar」 |
 
 **宽容的边界：URL 必须有人认领**。上面第 3 条只对「有别的驱动能处理这个 URL」有效。
-反例是 **JDBC 监控开关**：`ResourceConf` 里 `ConfType='db'`、`ConfKey='enableJdbcMonitor'` 为 true 时，外部
-`MasterSlaveConnPool` 会把驱动固定成 `com.p6spy.engine.spy.P6SpyDriver`、URL 换成
-`jdbc:p6spy:...`；**P6Spy 不在 classpath 时没有任何驱动认领那个前缀**。
-此时若还「不指定驱动」，池会**建成功**、然后每次取连接都 `No suitable driver`（启动正常、业务全挂）。
-所以 `HikariPools` 在建池期多做一次判定（`checkUrlServable`），没人认领就**当场失败**并指名 URL 与驱动。
-
-| 现象 | 含义 |
-|---|---|
-| 启动时抛「当前 classpath 上没有任何 JDBC 驱动能处理这个 URL」 | 驱动 jar 没放，或 `enableJdbcMonitor=true` 但 P6Spy 没放。按错误信息里的两条修法处理 |
-| 启动正常、第一次查询报 `No suitable driver` | 说明连的是**外部** `HikariCPConnPool`（`connPoolClassName` 还没改成 `OwnConnPool`），它不认驱动列为空 |
-
-**怎么让它生效**（一次性，之后驱动与库配置彻底解耦）。**注意配置的真实形状**
-（2026-11-17 在资源库上核对过）：它不是某个 JSON 列，而是 `ResourceConf` 表的**一行**：
-
-```sql
--- 改之前
-SELECT ConfType, ConfScopes, AppScopes, ConfKey, ConfValue FROM ResourceConf
- WHERE ConfType = 'connPool' AND ConfKey = 'connPoolClassName';
--- connPool | %/%/% | % | connPoolClassName | com.cokutau.common.dbconnector.HikariCPConnPool
-
-UPDATE ResourceConf SET ConfValue = 'com.zyd.game.gameserver.db.OwnConnPool'
- WHERE ConfType = 'connPool' AND ConfKey = 'connPoolClassName';
-```
-
-> 为什么不能自动生效：外部 `ConnPoolProvider` 是按 `ConnPoolInfo.className`
-> （= 上面那一行）反射创建的，而这个值在数据库里。代码侧能做的只有
-> 「体检 + 指名修法」，见下一节。
+反例是 **JDBC 监控开关**：`enableJdbcMonitor=true` 时旧实现会把驱动固定成
+`com.p6spy.engine.spy.P6SpyDriver`、URL 换成 `jdbc:p6spy:...`；**P6Spy 不在 classpath 时
+没有任何驱动认领那个前缀**。本工程的处置是启动期硬失败并指名库组/库（见下一节），
+所以不会出现「池建成功、每次取连接才 `No suitable driver`」。
 
 **配套：业务库 URL 要带 `permitMysqlScheme=true`**。`ConfType='db'`、`ConfKey='url'` 那一行是
 URL 模板（含 `${IP}` / `${Port}` 占位）。classpath 上只有 MariaDB 驱动时，模板不带这个参数会让
@@ -223,14 +197,17 @@ UPDATE ResourceConf SET ConfValue = CONCAT(ConfValue, '&permitMysqlScheme=true')
  WHERE ConfType = 'db' AND ConfKey = 'url' AND ConfValue NOT LIKE '%permitMysqlScheme%';
 ```
 
-**启动期体检（已内置）**：`DbConfigInitial` 在建连接池<b>之前</b>调
-`DbDriverPreflight.report(...)`（游戏服的翻译层）→ `jdbc-pool` 的 `DriverPreflight`，
-把「驱动列在当前 classpath 上加载不到」的库一次性列出来，并按**当前装配状态**给修法：
-还没换成 `OwnConnPool` 时提示「怎么换」；已经换了则说明「这些连接仍会建立，剩下的只是配置漂移」。
-判据：日志里出现 `<DriverPreflight> 有 N 个驱动类在当前 classpath 上加载不到`。
+**启动期两道体检（已内置，顺序不能换）**：`DbConfigInitial` 读一次配置树，然后
 
-**还没做的**：外部 `dbconnector` 全量自有化（`Db` / `DbCommands` / `DbResource` 那一整套）。
-在那之前 `OwnConnPool` 只替换「连接池」这一层，装配仍走外部 `DbManager`。
+1. `DbDriverPreflight.report(groups)` → `jdbc-pool` 的 `DriverPreflight`：把「驱动列在当前 classpath
+   上加载不到」的库一次性列出来，并说明「这些连接仍会建立，剩下的只是配置漂移」。
+   判据：日志里出现 `<DriverPreflight> 有 N 个驱动类在当前 classpath 上加载不到`；
+2. `DbMonitorPreflight`（在 `ResourceDbConfigLoader` 末尾，仍早于建池）：`enableJdbcMonitor=true`
+   就**直接失败**并指名库组 / 库 —— 因为 `jdbcmonitor` / `p6spy` 已退出，这个开关**没有任何实现**。
+   判据：错误信息里带库组名与库别名，而不是「没有任何驱动能处理这个 URL」。
+
+**还没做的**：三条 parity 用例仍以外部 `dbconnector` 作参照物（所以它留在 `test` 作用域）。
+计划是改成 golden 向量后彻底删掉，见 `docs/dbconnector-exit-plan.md` §13.4。
 
 **URL 写法（两边通用）**：保留 `jdbc:mysql://` 前缀，但**必须带 `permitMysqlScheme=true`**：
 

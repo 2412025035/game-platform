@@ -88,7 +88,7 @@ mvn -B -o -pl mainserver dependency:build-classpath "-Dmdep.outputFile=target\cp
 | `monitor` | 7 | 监控门面 + 统计上报 | **删除 4 个 + 保留 3 个**（§3.1）：`RuntimeStatsReportService`/`V2`/`RuntimeStatReporterJob`/`Log4j2StatHelper` 无消费者；保留 `ServerEngineMonitorFacade`（SPI）、`MonitorStack`、`package-info` |
 | `objectstorage` | 2 | `ObjectStorageProvider`（第 5 段） | **保留但登记「无业务消费」**（§3.6）：`getZoneDbObjectStorage()` 等 6 个方法零调用 |
 | `redis` | 4 | `RedisProvider`（第 3 段） | 保留（R00 已改成状态判定） |
-| `reload` | 4 | `ReloadManager` / `ReloadTag` | 保留（`DbConfigInitial`、`RedisProvider` 注册） |
+| `reload` | 4 | `ReloadManager` / `ReloadTag` | ~~保留~~ → **2026-11-18 整体删除**（`kureload` / `kumisc` 一起退出；见 `docs/dependency-exit.md` 第 1 节与第 6 节） |
 | `rmi` | 5 | `RMIProvider` + 两个 `StatInvokeBehavior` 实现 + `RemoteZoneEvent*` + `RMIClientGroup` | 保留 `RMIProvider`（T06 退出）；删两个 `StatInvokeBehavior` 实现与 `RMIClientGroup`（均零引用，后者与外部的 `RemoteZoneEventRMIClientGroup` 重复）；`RemoteZoneEventService` 的 `init()`/`dispatchEvent` **本仓库零调用方** → 属待核查（见 `zone-model-and-rpc-design-2026-10-30.md` §3.1） |
 | `scheduler` | 9 | 调度（第 6 段） | 保留 |
 | `user` | 80 | 用户/会话/在线表/离线缓存/userjob 客户端 | **保留 + 分批迁移**（T05-B/C/D）；`UserMark*` 与防沉迷见 §3.4 |
@@ -126,6 +126,12 @@ mvn -B -o -pl mainserver dependency:build-classpath "-Dmdep.outputFile=target\cp
 | 风险 | 「有人靠反射按类名调它」的可能是**已被证伪**的（无 SPI/无配置键）；但删除前仍应 `grep` 一次运维脚本目录（`server/` 之外的本机脚本不在仓库里，属外部风险） |
 
 ### 3.2 `define` 与 `reload`
+
+> **2026-11-18 更新：本节 `reload` 那一半的结论已被推翻。** `reload` 包整体删除 ——
+> `ReloadManager` / `ReloadCommonStrategy` / `@KuReload` / `ReloadKey` 全删，GM 命令 `reload` /
+> `print_reload` 一起删。原因：表驱动自动重载**从未启动**（`ReloadManager.initial()` 全仓零调用），
+> 只剩手动命令；而 `kureload` 没有 `<licenses>` 声明（发行阻断）。`define` 那一半已按本节结论执行
+> （2026-11-02 删除）。重做计划见 `docs/dependency-exit.md` 第 6 节「热更待重新设计」。
 
 | 项 | 结论依据 |
 |---|---|

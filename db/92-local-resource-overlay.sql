@@ -16,18 +16,22 @@
 -- =====================================================================
 
 -- ---------------------------------------------------------------------
--- 1) 连接池换成自有实现（`OwnConnPool`），池名一起去掉外部的类名
---    为什么：`OwnConnPool` 在驱动列缺失/加载不到时按 URL 自动发现，本地只装 MariaDB 驱动即可。
+-- 1) 连接池类名 / 池名（**2026-11-19 起不参与建池**）
+--    建池固定走 `DbManager` + `jdbc-pool`（HikariCP），`connPoolClassName` 这一列没有读者了。
+--    这里仍然写一次，是因为本地库是从基线数据灌出来的：留着外部类名会让人以为
+--    「还要去改它才生效」。写成自有名字只是为了读起来一致 —— 改不改都不影响行为。
 -- ---------------------------------------------------------------------
-UPDATE `resourceconf` SET `ConfValue` = 'com.zyd.game.gameserver.db.OwnConnPool'
+UPDATE `resourceconf` SET `ConfValue` = 'com.zyd.game.gameserver.db.runtime.DbManager'
  WHERE `ConfType` = 'connPool' AND `ConfKey` = 'connPoolClassName';
 
-UPDATE `resourceconf` SET `ConfValue` = 'OwnConnPool'
+UPDATE `resourceconf` SET `ConfValue` = 'own'
  WHERE `ConfType` = 'connPool' AND `ConfKey` = 'poolName';
 
 -- ---------------------------------------------------------------------
 -- 2) 驱动列留空 + URL 带 permitMysqlScheme
---    驱动列留空 = 完全交给 JDBC 4 自动发现（本地 classpath 上是 MariaDB Connector/J）；
+--    驱动列留空 = 完全交给 JDBC 4 自动发现（本地 classpath 上是 MariaDB Connector/J）。
+--    2026-11-19 起即使留空以外的值写错也不会失败：`HikariPools.applyDriverIfUsable`
+--    在加载不到时不指定驱动、只记 WARN。留空仍然是最干净的状态。
 --    URL 必须带 permitMysqlScheme=true，否则 MariaDB 3.x 拒收 jdbc:mysql: 前缀，
 --    HikariPools#checkUrlServable 会当场失败。
 -- ---------------------------------------------------------------------
@@ -42,6 +46,12 @@ UPDATE `resourceconf` SET `ConfValue` = CONCAT(`ConfValue`, '&permitMysqlScheme=
 --    基线数据里 mainserver 是 true。打开后外部 MasterSlaveConnPool 会把驱动换成
 --    `com.p6spy.engine.spy.P6SpyDriver`、URL 换成 `jdbc:p6spy:...`，而 P6Spy 需要自己的
 --    spy.properties 才工作 —— 本地联调不需要它，关掉以减少一个变量。
+--
+--    **p6spy 是开发期的 SQL 排查工具**（打印真正执行的 SQL 与耗时），不是运行期能力：
+--    共享 / 生产配置里这一项应保持 `false`；只有本机排查时才临时把 jar 加进 classpath
+--    （`jdbcmonitor` / `p6spy` 都没有 licenses 声明，不能进发行包）。
+--    判据（2026-11-19 起）：自有实现在启动期会硬失败并指名库组/库（`DbMonitorPreflight`），
+--    所以这行如果还是 true，本地起服务会直接起不来 —— 那是期望的响亮失败，不是回归。
 -- ---------------------------------------------------------------------
 UPDATE `resourceconf` SET `ConfValue` = 'false'
  WHERE `ConfType` = 'db' AND `ConfKey` = 'enableJdbcMonitor';
