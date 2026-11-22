@@ -62,22 +62,50 @@
 
     <dependencies>
         <!--
-          自有 JDBC 薄封装：只用于 `misc.config` 读两张配置表（CommonConfig / PackageStateConfig）。
+          数据访问层（自有）：`misc.config` 读两张配置表（CommonConfig / PackageStateConfig），
+          `misc.objectstorage` 读写对象存储表。包名是 `com.zyd.game.jdbc`。
 
-          为什么是它而不是借来的 dbconnector：dbconnector 没有 licenses 声明（T06 正在退出），
-          而 jdbc-support 自身只依赖 java.sql —— 引它不会给 misc 带来任何第三方依赖。
+          为什么依赖它而不是借来的 dbconnector：dbconnector 没有 licenses 声明，已完全退出；
+          data-support 的依赖都是许可证兼容的（HikariCP / commons-beanutils / Jedis / slf4j，见其 pom）。
           注意本模块仍然**不持有连接**：连接由组合根建好 DataSource 再传进来。
         -->
         <dependency>
             <groupId>com.zyd.game</groupId>
-            <artifactId>jdbc-support</artifactId>
+            <artifactId>data-support</artifactId>
         </dependency>
-        <!-- 只用于测试。生产代码不依赖任何第三方：见上方「依赖为什么是零第三方」。 -->
+        <!-- 只用于测试（FakeConfigRowSource 等）。 -->
         <dependency>
             <groupId>junit</groupId>
             <artifactId>junit</artifactId>
             <scope>test</scope>
         </dependency>
     </dependencies>
+
+    <profiles>
+        <!--
+          `real-db-tests`：把 JDBC 驱动放进**测试**作用域，让真实库用例能跑。
+
+          为什么做成 profile 而不是普通 test 依赖：本模块的 `MiscClasspathIsolationTest`
+          用「类找不到」证明「运行期没有 JDBC 驱动」——那是 GM 查询进程不该被拖成半个游戏服的一条边界。
+          surefire 里测试作用域与运行期作用域是同一条 classpath，装了驱动那条守卫就量不出区别了。
+          所以默认 classpath 保持干净，要跑真实库用例时显式开这个 profile。
+
+          用法（本机 MySQL + 仓库外的 properties，见 docs/database-schema.md §校验）：
+            mvn -o -Preal-db-tests -pl misc test -Dplatform.db.properties=<仓库外的 properties>
+
+          驱动是 MariaDB Connector/J（LGPL-2.1，与 AGPL-3.0 兼容，版本由父 pom 管）；
+          MySQL Connector/J 是 GPL-2.0 + FOSS 例外，商业授权版不能带，所以**永远不**出现在这里。
+        -->
+        <profile>
+            <id>real-db-tests</id>
+            <dependencies>
+                <dependency>
+                    <groupId>org.mariadb.jdbc</groupId>
+                    <artifactId>mariadb-java-client</artifactId>
+                    <scope>test</scope>
+                </dependency>
+            </dependencies>
+        </profile>
+    </profiles>
 
 </project>

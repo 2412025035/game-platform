@@ -21,7 +21,7 @@
 | 构件 | 原来是谁带进来的 | 怎么退的 | 为什么安全 |
 |---|---|---|---|
 | `com.cokutau.common:kurmi` 1.0.32 | mainserver 直接声明 | 删掉该依赖 | 远程对象（RMI）那套已整体删除，源码零引用 |
-| `com.cokutau.common:kudao` 1.0.37 | mainserver 直接声明 | 删掉该依赖 | 源码零引用（数据访问走自有 `jdbc-support`） |
+| `com.cokutau.common:kudao` 1.0.37 | mainserver 直接声明 | 删掉该依赖 | 源码零引用（数据访问走自有 `data-support`） |
 | `com.cokutau.game:jdbcmonitor` 1.0.2 | `dbconnector` 传递 | 在 `kumisc` 上加 `<exclusion>`（**必须写在 kumisc 上**：它用版本范围声明 dbconnector，写在 dbconnector 上的排除不生效） | 只在 `enableJdbcMonitor=true` 时被反射用上；**p6spy 是开发期的 SQL 排查工具，不是运行期能力**，共享/生产配置保持 `false`。**2026-11-19 起** `DbMonitorPreflight` 会在启动期硬失败并指名库组/库，不再依赖「默认关」 |
 | `com.cokutau.protocol:message-api` 1.0.9 | mainserver 直接声明 | 删掉该依赖 | 只有 `Message` 一个类型，换成自有的 `com.zyd.game.protobuf.support.Message`（同名同语义，含 `entrySet` / `putAll` / `putValue`） |
 | `com.cokutau.protocol:protobuf3-wrapper` 1.1.6 | mainserver 直接声明 | 删掉该依赖 | 只有 `ProtobufMessage.create()` 一处调用，换成自有 `Message.create()` |
@@ -30,8 +30,8 @@
 | `com.cokutau.counter:counterfacade` 1.0.27 | mainserver 直接声明 | 删掉依赖；自有 `counter` 包（`Counter` 端口 + `DbCounter`） | 自增是**单条 SQL**（`INSERT ... ON DUPLICATE KEY UPDATE Counter = IF(过期,0,Counter) + VALUES(Counter)`），过期即归零；从启动链摘掉改惰性（原先 `AccountDAO` 类初始化就取计数器，与 `initial()` 的先后取决于类加载顺序） |
 | `com.cokutau.common:kumisc` 1.3.51 | mainserver 直接声明 | ID 生成 → 自有 `id` 包；`DestructService` → 删；`ReloadCommonStrategy` → 删 | 自毁倒计时**零回调注册**（触发后什么也不做）；reload v1 的**表驱动自动重载从未启动**（`ReloadManager.initial()` 没被调用），只剩手动 GM 命令。两者都删掉，理由见 §6 |
 | `com.cokutau.common:kureload` 1.1.4 | mainserver 直接声明 | 随 reload 框架一起删 | 它的全部用处就是给 `ReloadManager` 做「tag → 可执行体」的注册表（含 `@KuReload` 注解反射） |
-| `com.cokutau.nosql:redismoudle` 1.0.35 | mainserver 直接声明 | 删掉依赖；自有 `redis` 包（`RedisNode` / `JedisRedisNode` / `RedisManager` / `RedisConfigLoader`），底层直接用 Jedis 2.7.2（MIT） | 配置来源不变（`RedisSource` 表 + `redisresourceconf`，**2026-11-19 起由自有 `ScopedConf` 读**），节点表与连接池改成自有。**连带收益**：`mysql-connector-java 8.0.16`（GPL-2.0）不再经它传递进 mainserver 的运行期 classpath。证据：`platform-results/2026-11-18_redis-own-client/`（`LAUNCHER_OK`，6 个节点全部建池成功） |
-| `com.cokutau.common:dbconnector` 1.2.25 | mainserver 直接声明 | **编译作用域删掉**；自有 `db` 包（`conf` / `crypto` / `config` / `group` / `runtime` / `DbNames`）。它同时带进来的 `com.cokutau.common.resource`（`ResourceRoot` / `ResourceConf`）一起换掉 | 主源码树**零** `dbconnector` 引用（判据：`mainserver/src/main` 下 `Select-String dbconnector` 只命中注释里的历史叙述与配置值字符串）。**为什么还留 `test` 作用域**：三条 parity 用例（`ScopedConfParityTest` / `ResourceDbConfigLoaderTest` / `DbSelectorParityTest`）的参照物就是外部实现，删掉参照物就只剩自己和自己比；test 作用域不进产物，所以「无 licenses → 不可再分发」这条发行阻断已解除。还债方式见 `docs/dbconnector-exit-plan.md` §13 |
+| `com.cokutau.nosql:redismoudle` 1.0.35 | mainserver 直接声明 | 删掉依赖；自有客户端层（**2026-11-19 并入数据层 `platform/data-support`**，包 `com.zyd.game.redis`：`RedisNode` / `JedisRedisNode` / `RedisManager` / `RedisLock`），配置读取留在 mainserver（`redis.RedisConfigLoader`）；底层直接用 Jedis 2.7.2（MIT） | 配置来源不变（`RedisSource` 表 + `redisresourceconf`，**2026-11-19 起由自有 `ScopedConf` 读**），节点表与连接池改成自有。**连带收益**：`mysql-connector-java 8.0.16`（GPL-2.0）不再经它传递进 mainserver 的运行期 classpath。证据：`platform-results/2026-11-18_redis-own-client/`（`LAUNCHER_OK`，6 个节点全部建池成功） |
+| `com.cokutau.common:dbconnector` 1.2.25 | mainserver 直接声明 | **编译与 test 作用域都已删除**；自有 `db` 包（`conf` / `crypto` / `config` / `group` / `runtime` / `DbNames`）。它同时带进来的 `com.cokutau.common.resource`（`ResourceRoot` / `ResourceConf`）一起换掉 | 主源码树**零** `dbconnector` 引用（判据：`mainserver/src/main` 下 `Select-String dbconnector` 只命中注释里的历史叙述与配置值字符串）。三条 parity 用例的参照物已改成 **golden 向量**（`src/test/resources/golden/*.tsv`），所以 `mvn test` 也不再需要这个构件；生成方式与失效条件见 `docs/dbconnector-exit-plan.md` §15 |
 
 **协议层这两个退掉的连带收益**：`compat/EnginePbResponseSender` 里那层
 「外部消息 → 自有消息」的逐字段拷贝**删掉了** —— 两边现在同一套类型，拷贝没有意义，
@@ -39,47 +39,55 @@
 
 **`jdbcmonitor` 的代价（必须知道）**：一起带进来的 `p6spy` 也没了。若有人把 `enableJdbcMonitor`
 打开，外部实现会把驱动换成 `com.p6spy.engine.spy.P6SpyDriver`、URL 换成 `jdbc:p6spy:...`，
-而这两个构件都不在 classpath —— 此时 `jdbc-pool` 的 `HikariPools.checkUrlServable` 会在
+而这两个构件都不在 classpath —— 此时 `data-support` 的 `HikariPools.checkUrlServable` 会在
 **建池期**抛「没有任何驱动能处理这个 URL」，不会静默降级。要用这个功能就把两者加回来。
 
-**结果**：`com.cokutau.*` 从 **14 → 3**（编译作用域只剩 `utils` / `kumonitor-core`，以及 `utils` 传递的
-`container-runtime` 一类；`mvn -pl mainserver dependency:tree -Dscope=compile` 实测）；
-`mainserver` **412/0/0/1 跳过**用例绿（带真实库属性）+ javadoc 0 error / 0 warning。
+**结果**：`com.cokutau.*` 从 **14 → 0**（2026-11-19：`utils` 与 `kumonitor-core` 也已退出，
+`mvn -pl mainserver dependency:tree` 实测无任何 `com.cokutau` 构件）；
+`mainserver` **405/0/0/0** 用例绿（带真实库属性）+ javadoc 0 error / 0 warning。
 
-## 2. 还剩 2 个：谁在用、换什么
+## 2. 最后两个（`utils` / `kumonitor-core`）已于 2026-11-19 退出
 
-「引用」= `platform/**/*.java` 里对该包 `import` 与使用点的行数（2026-11-18 实测，
-总命中 275 行 / 122 个文件）。
+原来这一节列的是「还剩 2 个：谁在用、换什么」。现在两个都没了，保留替换对照：
 
-| # | 构件 | 引用（文件/行） | 用到的类 | 替换目标 | 难度 |
-|---|---|---|---|---|---|
-| 0 | `com.cokutau.common:utils` 1.0.126 | 65 / 108 | 29 个：`Ku*Util`（字符串/数字/日期/集合/加密/前置校验）、`FIFOCache`+`RemoveReason`、`KuEventBus`+`KuSubscribe(r)`、`IOperatorMonitor`+`HistogramMonitorKey`+`MonitorSingletonHolder`、`IKuScheduleManagement`+`KuSchedule*`、`SubstitutableText`+`SubstituteContext`、`KuThreadFactory` | `base-util`（判空/摘要/前置校验**已就位**）+ `engine` 的监控出口 + `mainserver/scheduler`（自有调度已有雏形） | **高**（面最宽，得拆成 5 个子项：工具/缓存/事件总线/监控/调度） |
-| 1 | `com.cokutau.common:kumonitor-core` 1.0.3 | 2 / 3 | 只有 `KuMonitorFacade` | `engine` 的监控出口 —— **但它出现在 `utils` 的 `MonitorSingletonHolderInfo` 里**，随 `utils` 一起换 | 中（与 `utils` 绑定） |
+| 外部能力 | 原类型 | 自有替代（位置） | 语义要点 |
+|---|---|---|---|
+| 字符串工具 | `KuStringUtil`（继承 commons-lang3） | `base-util` 的 `Strings`（`split` / `join` / `split2List` / `splitToLongs` / `splitToInts` / `equals`） | `split` 按字符集合、相邻分隔符折叠、不 trim；`split2List` 按正则且保留空项；`splitToLongs` 跳过非法项 |
+| 日期工具 | `KuDateUtil` | `base-util` 的 `Dates`（`toDate` / `todayDate` / `formatYMD` / `formatYMDHMS` / `parseYMD` / `parseYMDHMS`） | 模式串与「按天取整」口径集中一处；解析失败返回 `null`，年份 1000–9999 之外也返回 `null` |
+| 集合 / 数字 / 前置校验 | `KuCollectionUtil` / `KuNumberUtil` / `KuPreconditionUtil` | `base-util` 的 `Collects` / `Numbers` / `Preconditions`（后者原本就有） | `Numbers.toLongOrZero` 名字里写明「失败返回 0」 |
+| DES 加解密 | `KuCryptUtil.decrypt(byte[],byte[])` | `base-util` 的 `DesCrypt` | DES/ECB/PKCS5，密钥由调用方给（web Cookie 的 `E_KEY`） |
+| 文本模板 | `SubstitutableText` + `SubstituteContext` | `base-util` 的 `Templates.render(text, map)` | 只做 `${name}` 替换；**缺失原样保留**（静默替换成空会建出名字为空的表） |
+| 线程工厂 | `KuThreadFactory` | `base-util` 的 `Threads.namedFactory` | 线程名 `前缀-N`，非守护 |
+| FIFO 缓存 | `FIFOCache` / `RemoveReason` / `RemoveCallback` | `base-util` 的 `FifoCache` / `RemoveReason` / `RemoveCallback` | 三条淘汰路径（过期 / 容量挤出 / 显式移除）回调原因分开；内部 `ReentrantLock` |
+| 事件总线 | `KuEventBus` / `KuSubscribe` / 反射注册 | `mainserver` 的 `event.LocalEventBus` + `@Subscribe` | 只保留同步分发 + 反射注册；优先级降序、同优先级按类名方法名排序；单个处理器异常不中断分发 |
+| 调度器 | `IKuScheduleManagement` / `KuJobContext` / `KuScheduleType` / `MonitoredKuScheduleManagement` / `KuScheduleMonitor(Context)` | `mainserver` 的 `ScheduleManagement` / `JobContext` / `ScheduleType` / `SimpleScheduleManagement` / `MonitoredScheduleManagement` / `ScheduleMonitor` / `ScheduleMonitorContext` | `ScheduledThreadPoolExecutor`；监控四钩子包在任务体外（异常路径也计时）；5 参 `JobContext` 的 jobType 为 `null`（按类名生成监控键） |
+| 监控栈 | `MonitorSingletonHolder` / `IOperatorMonitor` / `HistogramMonitorKey` / `KuMonitorFacade` | **删除**（`MonitorStack` 与其用例一并删除） | 外部监控栈在自有引擎下从未装配；唯一使用者是「它装没装」这个判定本身 |
 
-**读法**：难度低 ≠ 立刻可做。剩下的两个都在启动链上，**每换一个都要跑一遍端到端探针**
-（`ServerLauncherProbe` → `LAUNCHER_OK`）。
+**读法**：难度低 ≠ 立刻可做。这些都在启动链上，**每换一个都要跑一遍端到端探针**
+（`ServerLauncherProbe` → `LAUNCHER_OK`）。本次最后一次全量构建 + 探针见
+`platform-results/2026-11-19_dbconnector-own/`（同一套证据目录，探针在 `utils` 退出后复跑）。
 
-> **2026-11-19 更正**：`dbconnector` 已从本表移出 —— 生产代码零引用，
-> **编译作用域**只剩 `utils` 与 `kumonitor-core` 两个（`mvn -pl mainserver dependency:tree
-> -Dscope=compile` 实测）。它现在留在 **`test` 作用域**，唯一原因是三条 parity 用例
-> （`ScopedConfParityTest` / `ResourceDbConfigLoaderTest` / `DbSelectorParityTest`）
-> 的参照物就是外部实现；那是「换实现后行为没变」的可执行证据，删掉参照物就只剩自己和自己比。
-> 判据与还债方式见 `docs/dbconnector-exit-plan.md` §13。
+> **2026-11-19 更正（第二次）**：`dbconnector` 已**完全退出** —— 生产代码零引用，
+> 三条 parity 用例的参照物改成 golden 向量（`mainserver/src/test/resources/golden/*.tsv`），
+> **test 作用域的 `<dependency>` 也已删除**。现在本表只剩 `utils` 与 `kumonitor-core` 两个，
+> 判据：`mvn -pl mainserver dependency:tree` 里 `com.cokutau.*` 只有这两条。
+> 见 `docs/dbconnector-exit-plan.md` §15。
 >
 > **2026-11-18 更正**：本节原来还列了一行 `protobuf3-wrapper`（「低」）与一行 `redismoudle`（「中」），
 > 两者都已在 §1 里退掉 —— 同一份清单里不能既写「已退」又写「还剩」。
 > 判据：§1 的十一个 + 本节两行 + 已移出的 `dbconnector` = 原来的 14 个。
 
-## 3. 建议顺序（2026-11-19 更新：前四步已完成）
+## 3. 建议顺序（2026-11-19 更新：五步全部完成）
 
 1. ~~`counterfacade`~~ —— **已完成**（§1：自有 `counter` 包，`Counter` + `DbCounter`）；
 2. ~~`kumisc` + `kureload`~~ —— **已完成**（§1：ID 生成换自有 `id` 包，`DestructService` 与 reload v1
    直接删；「热更」以后怎么做见 §6）；
 3. ~~`redismoudle`~~ —— **已完成**（§1：自有 `redis` 包 + Jedis 2.7.2 直连）；
-4. ~~`dbconnector`~~ —— **已完成**（自有 `db` 包：`conf` / `crypto` / `config` / `group` / `runtime`；
-   见 `docs/dbconnector-exit-plan.md` §13）；
-5. **`utils` + `kumonitor-core` 一起换**（`KuMonitorFacade` 出现在 `utils` 的
-   `MonitorSingletonHolderInfo` 里），拆成 5 个子项：工具 → 缓存 → 事件总线 → 监控 → 调度。
+4. ~~`dbconnector`~~ —— **已完成（含 test 作用域）**：自有 `db` 包（`conf` / `crypto` / `config` / `group` / `runtime`），
+   三条 parity 用例改成 golden 向量后**连 test 依赖也删掉了**（见 `docs/dbconnector-exit-plan.md` §13–§15）；
+5. ~~`utils` + `kumonitor-core`~~ —— **已完成（2026-11-19）**：工具/缓存/事件总线/调度/监控
+   全部换成自有实现（`base-util` + `mainserver` 的 `event` / `scheduler` / `monitor`），
+   外部监控栈的「装没装」判定（`MonitorStack`）随它一起删除。对照表见 §2。
 
 ## 4. 判据
 
@@ -117,8 +125,16 @@
 | 区服热更 | **60 秒**（固定延迟） | `zone/GlobalZoneManager#startReloadZoneScheduler`（`ZoneManager` 里传 60） | 区服列表：配置一致的保留同一实例，变了的重建 |
 | 启动期配置快照 | 一次 | `config/AppConfig#reload()` | `<KeyValueBatch>` 文件配置，**只在启动期**调用 |
 
-**没有的**：GM 侧「立即重载」入口（已随 v1 删除）、文件级热更（proto 描述符 / 常量 / 脚本）、
-跨进程通知（一个服改了配置让别的服也刷）。
+**没有的**：跨进程通知（一个服改了配置让别的服也刷）。
+**已有的两条手动入口**：GM `reload_config`（2026-11-19 新增，见 §6.5）—— 只重读两张配置表，
+不是旧 `reload` 的「重载所有注册对象」；引擎 admin `reload_proto`（`AdminMessageHandler`）——
+重载全部处理器的资源，CmdPb 族真正干活的是描述符池与 cmd 映射池（见 §6.6）。
+
+> **更正（2026-11-20）**：本节曾写「没有文件级热更（proto 描述符 / 常量 / 脚本）」，那是**错的**。
+> proto 描述符与 cmd 映射的重载路径一直存在：`reload_proto` → `MessageHandlerFactory.reload()` →
+> `CmdPbMessageHandler.reloadResource()` → 两个池各自 `loadFiles`。真正缺的不是"重载"，
+> 是**重载的结果没人看得见**（应答恒为 `SUCCESS`）与**两个池语义相反带来的不一致没人报**。
+> 常量/枚举仍要重启（编译进 class），见 §6.6 的清单。
 
 ### 6.3 重新设计前必须先回答的五个问题
 
@@ -141,6 +157,261 @@
   并留下**可断言**的信号（轮数 / 失败计数 / 就绪日志），否则会重复 v1 的问题。
 - 改动落在 `mainserver/config`、`mainserver/zone` 与 `misc/config` 三处时，
   对应的 `package-info` 与本文第 6.2 节要一起更新（三处各写一份必然漂移）。
+
+### 6.5 第一阶段已落地（2026-11-19）：先把「看得见」补上
+
+按 §6.3 的五个问题，先做了不依赖新协议的那一半 —— **周期刷新 + 手动刷新 + 可观测性**，
+常量 / proto 描述符 / 跨进程广播明确<b>不在本阶段</b>。
+
+| 问题 | 本阶段的答案 |
+|---|---|
+| 触发源 | **周期轮询（30 秒）+ GM `reload_config`**。手动触发是「命令表一行 + 实现」：`AdminHandler_ReloadConfig`，只调 `ConfigCaches.reloadNow()`，与周期刷新走同一条路径 |
+| 范围 | **两张配置表**（`CommonConfig` / `PackageStateConfig`）与区服热更（已有 60 秒）。常量/枚举与 proto 描述符<b>仍要重启</b> —— 没有清单就不做，避免「能热但没人用」 |
+| 失败语义 | 保持旧快照（`misc.config` 既有语义）+ **失败计数** + `lastReloadFailure`；手动刷新时失败回 `EXECUTE_FAIL`，正文带「哪一张失败 + 原因 + 两个缓存的状态」 |
+| 可观测性 | 两个缓存各加 `rounds` / `failures` / `lastFinishedAtMS` / `lastFailure`（`status()` 一行串）；GM `print_info` 新增 `configReload:` 一行；**失败计数变化时由状态上报任务打一条 WARN**（只在变化时打，不刷屏）。**判据**：`rounds` 不涨 = 周期任务停了；`failures` 涨 = 一直在失败 |
+| 跨进程 | **不做**：各服各自轮询（现状）。要广播时走 `server-rpc`，属下一阶段 |
+
+**不变量由谁保证**：
+- 周期任务不重叠：`CommonConfigCache` / `PackageStateConfigCache` 的 `ReentrantLock`（手动刷新与周期刷新共用）；
+- 失败后旧值仍可读：`reload()` 只在成功时整体替换 `volatile snapshot`，失败分支不动它；
+- 计数准确：`reloadCount` 在<b>进入</b> `reload()` 时 +1（失败也算一轮），`reloadFailureCount` 只在失败分支 +1。
+
+**判据（实测）**：`misc` **172/0/0/1 跳过**（新增两条计数器用例）、`mainserver` **405/0/0/0**；
+GM 命令表 13 条（`ClientEntryPointsTest` 覆盖）；探针 `print_info` 的应答里能看到 `configReload:` 行。
+
+**下一阶段**：见 §6.6（proto 热更的清单 + 「让它说真话」已落地）；仍未做的是跨进程广播
+与「把 `failures` 接到监控出口」（目前只在计数变化时打 WARN，没有指标后端）。
+
+### 6.6 第二阶段（2026-11-20）：先出清单，再让已经能热的东西说真话
+
+§6.3 的问题 2 要的是一份**清单**，不是一套机制 —— 没有清单就会做出一套「能热但没人用」的东西。
+逐项结论与依据：
+
+| 项 | 现状 | 结论 | 依据 |
+|---|---|---|---|
+| `CommonConfig` / `PackageStateConfig` 两张表 | 30 秒周期 + GM `reload_config` | **已热**（第一阶段） | §6.5 |
+| 区服列表 | 60 秒周期 | **已热** | `GlobalZoneManager#startReloadZoneScheduler`（`ZoneManager` 传 60） |
+| proto 描述符 + cmd 映射 | 引擎 admin `reload_proto` → `MessageHandlerFactory.reload()` → `CmdPbMessageHandler.reloadResource()` | **已热**，本次补两处（见下） | `AdminMessageHandler#handleReloadProto` |
+| `<KeyValueBatch>`（`msConfig.xml` / `msWorkspaceConfig.xml`） | `AppConfig.reload()` 只在启动期与用例里调 | **不做** | 见下 |
+| 常量 / 枚举 | `static final`，编译进 class | **不做** | 见下 |
+| 跨进程广播（一个服改了让别的服也刷） | 各服各自轮询 | **不做**（下一阶段，走 `server-rpc`） | §6.3 问题 5 |
+
+**本次补的两处**（都不是"加一条热更机制"，而是"让已经能热的东西说真话"）：
+
+1. **重载失败可见**。`MessageHandlerFactory.reload()` 由 `void` 改为返回
+   `ResourceReloadReport`（参与个数 + 失败明细），`reload_proto` 按 `isSuccess()` 回
+   `SUCCESS` / `EXECUTE_FAIL`，正文即 `handlers=N failures=M [type=…: 根因]`。
+   改动前应答**恒为** `SUCCESS`：协议文件坏了、一条都没装上，GM 看到的仍是 `SUCCESS`，
+   只能翻日志；而日志里那两条 `reload requestHandler type=N suc!` 也分不清「重载成功」
+   与「这个处理器本来就没有资源要重载」（基类 `MessageHandler.reloadResource()` 是空实现）。
+   一个处理器失败**不会**让其余处理器不重载（与 `ProtobufDescriptorPool`「单个 .ds 解析失败只记日志」
+   同一条取舍），失败只是被**收集**而不是被吞掉。
+2. **一致性自检**。`ProtoResourceConsistency.check()` 数「映射表里有多少条 cmd 指向不存在的消息」。
+   根因是两个池的重载语义**相反**：描述符池整体替换、映射池累积（`ProtobufMappingPool` 类注释已写明）。
+   协议里删掉一个消息后重载，映射仍指着它，而**两个池都报"加载成功"**；症状要等第一条该 cmd 的请求
+   进来才出现（cmd 查得到类名、建消息报 type not exist），排查方向通常会被引到"协议版本不对"。
+   `CmdPbMessageHandler.reloadResource()` 在重载后立刻调它，`dangling>0` 打一条 WARN
+   （条数 + 前 5 条样例 + 处置办法）。
+   **只告警不清理**：自动删掉会让「映射表比协议旧」这个部署错误被悄悄修好，下次改协议仍然踩同一脚。
+
+**为什么 `AppConfig` 不做热更**：它的快照本身可以整体替换（`volatile` 指向不可变 Map，
+装载失败时旧快照不动），但**读它派生的消费者**（`HostPortConfig`、资源库连接、传输端口……）
+都在启动期缓存了结果。运行时换快照只会得到「一半生效」—— 那种状态比「必须重启」难查得多。
+所以结论是：改 `msConfig.xml` 仍需重启，`AppConfig.reload()` 保持「启动期 / 夹具」用途
+（类注释里那条「只允许在启动期、没有并发读时调用」的约束不变）。
+
+**为什么常量/枚举不做热更**：它们是 `static final`、编译进 class 文件；不重启只能靠类重载
+（换 ClassLoader），而本工程到处是进程级单例（配置缓存、连接池、Actor 运行时、两个 proto 池），
+类重载会让同一类型出现两份，`instanceof` 与单例判等立刻失效。代价远大于收益。
+失效条件：若哪天真的需要「改常量不重启」，正确做法是把那个常量搬进 `CommonConfig` 表
+（已有热更路径），而不是做类重载。
+
+**判据（实测 2026-11-20）**：
+- `protobuf-support` **33/0/0/0**：新增 `ProtoResourceConsistencyTest` —— 夹具装好后 `dangling=0`；
+  再追加一份指向 `test.proto.Gone` 的映射后 `dangling=2`（同一份 XML 里 req / resp 各一条），
+  样例带方向与 cmd。
+- `engine` **273/0/0/2 跳过**：新增 `MessageHandlerFactoryReloadReportTest` 3 条
+  （全部成功 / 一个失败其余照旧重载且摘要带 type 与根因 / 处理器表未建时返回空报告）；
+  `CmdPbProtoPathRequiredTest` 的「配齐路径 → 重载安全」现在断言 `report.isSuccess()`
+  与 `handlers=N`（N>0），不再只断言"没抛异常"。
+- **敏感性验证（1:1）**：把 `failures.add(...)` 注释掉 →
+  `oneFailureIsCollectedAndOthersStillReload` 报 `expected:<1> but was:<0>`；
+  把一致性判断改成 `if (true)` → `ProtoResourceConsistencyTest` 报 1 条失败。两处均已还原并重编重跑。
+- **端到端（探针，2026-11-20）**：`OwnEngineLoginProbe --flow=admin` 里连发两次 `reload_proto`，
+  两次都是 `resultCode=1 desc=handlers=4 failures=0`，且两次的 `handlers` 相同 ——
+  说明重载把两个池整体换掉之后仍然可用（第一次没有留下半装状态）。
+  服务端日志同步显示 4 个处理器逐个 `reload requestHandler type=1..4 suc!`；
+  **没有** `dangling>0` 的 WARN（一致性自检读到 0 条）。整轮判据 `OWN_ENGINE_LOGIN_OK`。
+  同一轮里 `reload_config` 之后 `print_info` 的 `configReload:common[rounds=]` 从 1 涨到 2。
+  留底：`platform-results/2026-11-20_hot-reload-proto/`（README + 两次探针日志 + argfile，含复跑命令与「怎么读」）。
+
+**仍未做（下一阶段）**：
+1. **跨进程广播**：多开时一个服改了配置，其余服仍要等各自 30 秒轮询。走 `server-rpc` 已有通道。
+   用户 2026-11-20 已把方向定为「配置带版本」，所以广播的产物应该是**版本变化**而不是「重载」。
+2. **把 `failures` 接到监控出口**：现在只有「计数变化时打一条 WARN」这一个信号，
+   没有指标后端（`EngineCounterSink` 是空实现，见其类注释）。
+
+**补记：`reload_proto` 不需要往 `AdminSupport` 加方法（2026-11-20 更正一条旧结论）**
+GM 工具发的是**引擎 admin 通道**（`AdminRequest`），而 `reload_proto` 由
+`AdminMessageHandler#_handleRequest` 的 `switch` **直接处理、不投事件总线**
+（`shutdown` / `stop` / `reload_ip_block_file` / `reload_ip_white_file` 四条同理）。
+所以它根本不经过 `AdminCommandDispatcher`，也不需要往 `AdminSupport` 端口加方法 ——
+探针（走的就是这条通道）已经敲通，见上面那条端到端判据。
+当初判成「敲不到」的原因是把「命令表里没有它」当成了「通道里没有它」；
+判据应该是**从客户端发一条看应答**，而不是读服务端的命令注册表。
+
+### 6.7 热更的完整链路（2026-11-20 用户定）：刷新 → 踢人 → 重连拿新版本
+
+用户把链路定成三步，本片落地了前两步，第三步（客户端拿新版本）还缺握手协议：
+
+| 步 | 做什么 | 现状 |
+|---|---|---|
+| 1 | **通知进程获取新配置、刷新进程内缓存** | **已做**：`reload_config`（两张表）+ 30 秒周期；`reload_proto`（协议资源） |
+| 2 | **让在线用户退出游戏**，重连时才会去拿新版本 | **已做**：`reload_config kick` —— 刷新成功后把在线用户全部踢下线（`config_updated` + 「游戏配置已更新，请重新登录获取最新内容。」） |
+| 3 | 客户端重连时**带上自己缓存的版本**，服务端比对后才下发新内容 | **服务端侧已就绪**：玩法配置进进程内版本缓存（`GameplayConfigCache`，随 `reload_config` / 30 秒周期刷新）+ GM `config_version` 能查各族版本；**客户端协议未定**（cmd 与载荷属于外部工程的 `.proto`，本工程不维护），所以「比对后下发」这一段还没接 |
+
+**第 3 步为什么只做了服务端侧**：新增一条客户端命令要改外部工程的 `.proto` 并重新生成 `.ds`
+（`proto_desc_set` / `proto_mapping`），那不是本仓库的产物。在协议定下来之前，先把
+「服务端认为的版本是多少」变成可查的（`config_version`），比先发明一条只有服务端认识的线上命令安全得多 ——
+否则客诉「我拿到的是旧配置」时，仍然分不清是客户端没更新、服务端没刷、还是发布没生效。
+
+**为什么第 2 步必须存在**（而不是「刷了缓存就行」）：玩家对象里的属性是从旧配置派生的
+（缓存表、派生值、战斗参数……）。只刷新进程缓存而不踢人，会让同一条会话里同时存在
+「旧派生值」与「新配置」——这种状态既不能靠日志发现，也不能靠重连修复，只能靠重启。
+
+**第 1、2 步的顺序是硬要求**：先刷新、再踢人。反过来的话玩家重连进来时进程里还是旧配置，
+这次发布等于没生效，而运维看到的是「命令成功了、人也掉了」，于是他会再发一次，
+把刚重连回来的人又踢一遍。刷新失败时**不踢**（回 `EXECUTE_FAIL` 并说明原因）。
+
+**为什么 `kick` 不是默认行为**：30 秒周期刷新走同一条缓存路径，若「刷新即踢人」，
+就会每 30 秒把全服踢一次。踢人只能由人显式触发。
+
+**被配置更新踢下线的人，用户对象不再复用**（`setUnreusable()`，与管理员踢人同一条）：
+对象里的状态是按旧配置算出来的，放进离线缓存被下次登录复用就会带着旧派生值上线。
+对照 `kickOutUser4ZoneDestroy`：那是受控关服、配置没变，所以刻意保留复用。
+
+**判据（实测 2026-11-20）**：
+- 用例 `AdminHandler_ReloadConfigTest` 7 条：不带参数只刷新不踢、带 `kick` 先刷新后踢、
+  参数大小写与空格容错、**刷新失败不踢**、踢人失败仍回刷新摘要、其它参数不触发踢人、
+  一条命令只回一条应答。
+- 敏感性验证（1:1）：在刷新失败的 `catch` 里加一次 `kickAllOnlineUsers()` →
+  只有 `reloadFailureMustNotKick` 红；还原后 7 条全绿。
+- 端到端（`ServerLauncherProbe`，2026-11-20）：登录保持连接 → `reload_config` 轮数 1→2 →
+  `reload_config kick` 回 `commonKeys=23 … kicked=1` → `LAUNCHER_KICK_CLOSED true` → `LAUNCHER_OK`。
+  服务端日志同步：`kickOutPrompt=游戏配置已更新，请重新登录获取最新内容。 closeReason=config_updated`，
+  客户端收到 `CmdPbWithoutSeqResponse[cmd=0_A, msg=reason: "游戏配置已更新…"]`，
+  随后 `closing session … reason=config_updated` / `session closed … isSuc=true`。
+  留底：`platform-results/2026-11-20_hot-reload-kick/`。
+- 玩法配置进缓存后同一条探针再跑两遍（2026-11-20）：
+  - **配了库**（`-Dcom.zyd.game.gameplayConfig.dbProperties=…`）：启动日志
+    `gameplayFamilies=1`；`reload_config` 回 `gameplayFamilies=1`；
+    `config_version` 回 `gameplayConfig=families=1` + `family=probe_reward version=1 rows=2 operator=probe`；
+    `reload_config kick` 仍 `kicked=1` 且 `LAUNCHER_KICK_CLOSED true`；`LAUNCHER_OK`。
+  - **没配库**（默认部署）：`gameplayFamilies=disabled`、`gameplayConfig=disabled（没有配置 …）`，
+    其余判据不变 —— 证明「没启用」不会把启动或刷新搞挂。
+  留底：`platform-results/2026-11-20_gameplay-config-cache/`。
+
+#### 6.7b 跨进程广播（2026-11-20）：让「刷新了配置」这件事走出本进程
+
+多服部署下，一个服改完配置、其余服不知道 —— 各自的 30 秒周期会让集群在**最多 30 秒**里
+跑着两套配置，而两边日志都正常。广播就是把「我刷新了」显式告诉其余服。
+
+**三条设计（用户 2026-11-20 拍板）**：
+
+1. **广播的产物是「版本变化」，不是「重载」**：接收方按版本比对、只在新版本时重读。
+   **已落地**（2026-11-20）：版本用**内容指纹**表达（见下），接收方比对后决定要不要重读、要不要踢人；
+   与「客户端握手按版本号比对」是同一思路的两处应用（客户端那一步仍卡在外部 `.proto`）。
+2. **星形扇出**：只有发起方扇出，接收方只刷新、**不再转发** —— 结构上不可能成环，
+   不需要跳数上限，也不需要「谁是上游」这种状态。代价是发起方要知道全部对端。
+3. **`requestId` 去重**：重试与运维连点会让同一次广播被投递两次，不去重的后果是
+   **把人踢两遍**（第二遍踢的是刚重连回来的玩家），而日志里一切正常。去重表容量 64、溢出丢最旧。
+
+**实现（`mainserver/.../peer/` 四个新类 + 一处接线）**：
+
+| 类 | 职责 |
+|---|---|
+| `ReloadBroadcastConfig` | 独立 properties（`peers` / `deadlineMs` / `token`）；不设 `-Dcom.zyd.game.peer.reloadBroadcastConfigPath` = 不启用；配了就必须生效（一次报全部问题）；**`peers` 可空 = 叶子节点（只收不发）** |
+| `ReloadBroadcast` | 出站扇出；`PeerCaller` 接口把 gRPC 换掉以便用例；`Outcome` 逐台结论 + `summary()` / `detail()`；不重试；每次广播**现取**配置指纹 |
+| `PeerReloadOperation` | 入站操作 `reload.config`：口令 → `requestId` → 去重 → **指纹比对** → 刷新 → `kick=true` 时再踢；**不转发** |
+| `ReloadBroadcastRuntime` | 进程级持有者（`install` / `current` / `uninstall`），理由同 `CrossServerRuntime`：GM 处理器拿不到扩展实例 |
+| `ConfigFingerprint`（`config` 包） | 把三份已加载快照压成一行 `common=… packageState=… gameplay=…`（每段 SHA-256 前 16 hex） |
+| `EngineRuntimeExtension` | `startPeerService()` 里**先登记操作再起服务**（服务定义在启动时固定，之后登记只会让对端看到 `UNSUPPORTED`）；`stopPeerService()` 里先 `uninstall()` |
+
+**版本比对为什么用「内容指纹」而不是「版本号」**：两张借来的表（`CommonConfig` / `PackageStateConfig`）
+**没有版本列**，玩法配置虽有版本但只覆盖它自己。用版本号只能覆盖三分之一，剩下两张表改了
+广播会认为「没变」而**永远不刷**。内容指纹把三份都覆盖：发起方刚重读过，它的快照就是库里的当前内容；
+接收方快照与之**逐字节相同** ⇒ 不需要再读，结论是确定的，不需要时间戳或「谁先谁后」。
+拼接前**逐项排序**（`Map` 迭代顺序与 `TagsConfig` 的 `Set` 顺序跨进程不保证一致）——
+不排序的表现是「内容一样、指纹不同」，于是每次广播都重读，而没有任何报错。
+
+**为什么入站登记不能以 `peers` 非空为前提**（2026-11-20 实测踩到）：星形扇出里绝大多数节点是叶子，
+它们没有理由配 `peers`。第一版实现把「有 peers」当成「接受入站」的前提，于是叶子节点的
+`operations` 只有 `peer.info`，发起方拿到 `UNSUPPORTED` —— 那个响应与「根本没写这个操作」长得一样。
+现在「配了文件 = 参与广播网络」，`peers` 只决定要不要扇出。
+
+**GM 入口**：`reload_config broadcast`（可与 `kick` 组合）。顺序是
+**本地刷新 → 扇出 → 本地踢人**；刷新失败就不扇出（本地都没刷上却让对端刷了，
+集群会长期不一致，而两边日志都写着成功）。任一步失败都把已完成的部分回出去。
+
+**为什么版本比对只作用在接收方**：发起方是本机的显式运维动作（人就在这台服上），
+`reload_config kick` 的语义一直是「刷了就踢」；接收方是**被动通知**，没有人在那台服上做决定，
+所以它按内容决定要不要动作。这个不对称是有意的。
+
+**三条红线**：
+
+- **接收方绝不转发**：这是防环的全部实现。要加「中转」必须先加跳数上限。
+- **`token` 默认不配、配了必须校验**：互调层本身没有鉴权（`PeerCallServer` 无拦截器，内网信任），
+  `token` 是唯一收窄手段。不配是为了不让升级卡住，生产多服部署建议配。
+- **一台失败不等于整体失败**：逐台给结论。折成一个布尔值，运维只能整批重试 ——
+  而那会把已刷新的服再刷一遍。
+
+**判据（实测 2026-11-20）**：
+
+- 用例 52 条：`ReloadBroadcastConfigTest` 11（缺键/未知键/`host:port` 形式/端口越界/去重/
+  `deadlineMs` 正整数/一次报全/未配置为空/文件缺失带路径/**没有 peers = 叶子节点合法**/
+  **写了 peers 却无有效项要报错**）、
+  `ReloadBroadcastTest` 8（逐台结论、一次广播同一 `requestId` 且两次不同、`kick` 透传、
+  口令配了才带、清单为空不发请求、**指纹随广播带出且每次现取**）、
+  `PeerReloadOperationTest` 12（默认不踢、先刷新再踢、口令三态、缺 `requestId`、
+  重复 `requestId` 不刷不踢、不同 id 各刷一次、刷新失败不踢、`Target` 只有三个方法=不转发、
+  **指纹相同 → 不刷不踢**、**指纹不同 → 刷**、**没带指纹 → 一律刷**）、
+  `ConfigFingerprintTest` 7（顺序无关、值/版本/using/标签变化都要变、`disabled` ≠ 空、
+  纯函数、每段 16 hex）、
+  `AdminHandler_ReloadConfigTest` 14（未配置回 `17` + `disabled`、**叶子节点也回 `disabled`**、
+  逐台结论进应答、单台失败仍回刷新摘要、`kick+broadcast` 顺序与 `kick` 透传、参数大小写、
+  **`unchanged` 是正常结论回 `SUCCESS`**）。
+- 敏感性验证（1:1，10 次注入，每次只红对应断言）：
+  去掉去重 → `duplicateRequestIdMustNotReloadOrKickAgain`；
+  入站改成先踢后刷 → `shouldKickAfterReloadWhenAsked` + `reloadFailureMustNotKick`；
+  未配置广播当成功 → `broadcastWithoutConfigurationMustSayDisabled`；
+  本地踢人提到扇出之前 → `kickAndBroadcastShouldRunReloadThenBroadcastThenLocalKick`；
+  `requestId` 写成常量 → `shouldUseOneRequestIdPerBroadcastAndADifferentOneNextTime`；
+  去掉端口越界校验 → `shouldRejectMalformedPeersNamingTheOffendingEntry`；
+  `broadcastToPeers(kick→false)` → `kickAndBroadcastShouldRunReloadThenBroadcastThenLocalKick`；
+  **去掉指纹比对 → `shouldSkipReloadAndKickWhenTheFingerprintMatches`**；
+  **指纹不排序 → `shouldIgnoreInsertionOrder`**；
+  **指纹构造时取一次 → `shouldReadTheFingerprintPerBroadcastInsteadOfOnceAtConstruction`**；
+  **去掉叶子节点分支 → `leafNodeMustReportDisabledInsteadOfPretendingToBroadcast`**。
+- 端到端（`ServerLauncherProbe`，2026-11-20）：
+  - **不配广播**（默认部署）：`reload_config broadcast` 回 `17`，正文是
+    `commonKeys=23 … broadcast=disabled（本进程没配置广播，只刷了自己；要广播请设 …）` ——
+    本地刷新照常生效，只是没扇出；`LAUNCHER_OK`。
+  - **配了广播（同一进程自指）**：启动日志 `配置刷新广播已启用：peers=1（发起方：会扇出）`、
+    `event=peer.service.started … operations=peer.info,reload.config`；
+    两次 `reload_config broadcast` 都 `ok=1 failed=0`，逐台明细是 `ok 127.0.0.1:39601 unchanged …`；`LAUNCHER_OK`。
+  - **两个进程（本机，真跨进程）**：B 是叶子（`peers=0`、`token` 必填、`operations=peer.info,reload.config`），
+    A 是发起方（`peers=127.0.0.1:39602`）。在 B 启动后发布一版新的玩法配置（`version 7 → 8`），
+    再让 A `reload_config broadcast`：
+    - A：`peers=1 ok=1 failed=0`，明细里带 B 回的刷新摘要；
+    - B 的日志：`<PeerReloadOperation> reload.config requestId=… 已刷新：…（本进程 fingerprint
+      … gameplay=e53825e88049500f → gameplay=bb800e6f0a570743）` —— **版本变了才重读**；
+    - A 的第二次广播：`ok=1 failed=0` + `ok 127.0.0.1:39602 unchanged …`，B 的日志是
+      `内容未变，跳过刷新` —— **内容没变不重读、不踢人**；
+    - B 的 `config_version` 最后是 `family=probe_reward version=8`，`LAUNCHER_OK`。
+  留底：`platform-results/2026-11-20_reload-broadcast/`（单进程两条路径）与
+  `platform-results/2026-11-20_reload-broadcast-2proc/`（两进程，含两份探针日志与发布日志）。
+
+
 
 
 

@@ -764,6 +764,23 @@ inFlight）在观测关闭时**恒为 0** —— 同一个 JVM 里这两批不�
 - 新增"防回归"用例要做**敏感性验证**（临时还原缺陷确认用例真的失败）；
   注意**还原源码 ≠ 还原 class** —— 用 `Copy-Item` 还原会保留旧时间戳，
   使 `.class` 比 `.java` 新、Maven 跳过重编译，从而得到**假结论**（详见根文件 §五）。
+
+### 六·五、全量构建时 `ActorStatefulTest` 会**假红**（2026-11-20 实测）
+
+**现象**：`mvn -o install` 跑到 `actor-virtual` 时，
+`ActorStatefulTest.shouldSerializeStateMutationWithoutBusinessLocks` 失败，用例耗时 **30.15s**，
+失败点是 `assertTrue(finished.await(30, TimeUnit.SECONDS))`。
+
+**触发条件**：13 模块全量构建（`windowbench` 的压测用例与 `engine` 的端到端用例同时在跑），CPU 被压满；
+用例本身是「4 线程各投 500 条 `incrementSlowly()` 消息，等 30 秒收工」。
+
+**判据**：**单跑该用例是不是绿**。
+实测 `mvn -o -pl actor-virtual test -Dtest=ActorStatefulTest` → 9/0/0（两个 execution 都绿），
+随后全量重跑 → 13 模块 BUILD SUCCESS。
+
+**做法**：看到这条红先单跑确认，再重跑全量；**不要**把 `await(30s)` 调大或去掉 ——
+那样会让「串行化被破坏、消息真的卡住」这种真缺陷也变成假绿。
+证据：`platform-results/2026-11-20_reload-broadcast/full-build-attempt1-flaky-actor.log`（红）与 `full-build.log`（绿）。
 ## 九、两条"读数会骗人"的地方（2026-10-20 补用例时实测确认）
 
 ### 九·一、观测关闭时 `peakInFlight()` 恒为 0

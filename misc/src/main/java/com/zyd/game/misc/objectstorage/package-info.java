@@ -31,7 +31,9 @@
  * 这与本模块其它存储端口（{@code misc.config.ConfigRowSource}）是同一套做法。
  *
  * <p><b>依赖方向</b>：只依赖 {@code java.base}、{@code java.sql} 与自有模块
- * {@code com.zyd.game.jdbc}；<b>零第三方依赖</b>（与整个 {@code misc} 一致）。
+ * {@code com.zyd.game.data}（包 {@code com.zyd.game.jdbc}）。
+ * 该模块会带来 HikariCP / Jedis / slf4j —— 这是 {@code misc} 作为多角色共用模块的有意取舍，
+ * 但引擎 / 传输 / 协议库仍然不允许进本模块（见 {@code MiscClasspathIsolationTest}）。
  *
  * <p><b>并发</b>：{@link ObjectSerializer} 无可变状态；{@link JdbcObjectStorage} 只读配置字段，
  * 连接的生命周期由 {@code DataSource} 与 {@code Jdbc} 负责。

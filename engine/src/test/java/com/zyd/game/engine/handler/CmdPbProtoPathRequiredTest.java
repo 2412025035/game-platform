@@ -125,7 +125,10 @@ public class CmdPbProtoPathRequiredTest {
         assertNotNull("配齐路径后带序号 CmdPb 处理器必须被创建",
                 factory.getCmdPbWithSeqMessageHandler());
         // 管理命令（AdminMessageHandler）走的就是这条热重载路径
-        factory.reload();
+        ResourceReloadReport report = factory.reload();
+        assertTrue("配齐路径时重载必须全部成功，实际=" + report.summary(), report.isSuccess());
+        assertTrue("摘要要报出参与的处理器个数（GM 看到的是这一行）：" + report.summary(),
+                report.summary().startsWith("handlers=") && !report.summary().contains("handlers=0"));
         // 两个进程级池里必须真的查得到夹具的条目（否则"配齐了"只是"没抛异常"）
         CmdWireFixture.requireLoaded();
         factory.rollback();

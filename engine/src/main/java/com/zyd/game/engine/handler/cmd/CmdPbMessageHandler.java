@@ -7,7 +7,9 @@ import com.zyd.game.engine.GameServerEngine;
 import com.zyd.game.engine.api.message.cmd.CmdResponse;
 import com.zyd.game.engine.api.handler.MessageAsynHandler;
 import com.zyd.game.engine.config.SystemPropertyKeys;
+import com.zyd.game.engine.api.log.EngineLogger;
 import com.zyd.game.engine.util.PathHelper;
+import com.zyd.game.protobuf.support.ProtoResourceConsistency;
 import com.zyd.game.protobuf.support.ProtobufDescriptorPool;
 import com.zyd.game.protobuf.support.ProtobufMappingPool;
 
@@ -68,10 +70,28 @@ public abstract class CmdPbMessageHandler<REQ, RESP extends CmdResponse> extends
 		reloadResource();
 	}
 
+	/**
+	 * 重载描述符集与映射表，然后立刻做一次一致性自检。
+	 *
+	 * <p><b>为什么要自检</b>：两个池的重载语义相反（描述符整体替换、映射累积），
+	 * 协议里删掉一个消息后重载，映射会指向不存在的类型，而<b>两个池都报"加载成功"</b> ——
+	 * 症状要等到那条 cmd 的请求进来才出现。这里在重载后立刻把不一致打成 WARN，
+	 * 让它在部署当时就可见（见 {@link ProtoResourceConsistency}）。
+	 *
+	 * <p><b>为什么只告警不清理</b>：清理会让"映射表比协议旧"这个部署错误被悄悄修好，
+	 * 下一次改协议仍然踩同一脚。
+	 */
 	@Override
 	public void reloadResource() {
 		ProtobufDescriptorPool.instance.loadFiles(protoDescSetPath);
 		ProtobufMappingPool.instance.loadFiles(protoMappingPath);
+		ProtoResourceConsistency.Report report = ProtoResourceConsistency.check();
+		if (report.danglingCount() > 0) {
+			EngineLogger.defaultLog.warn("<CmdPbMessageHandler> 协议资源已重载，但映射表里有 {} 条 cmd "
+					+ "指向不存在的消息（描述符池是整体替换、映射池是累积，协议删了消息而映射还留着）：{}。"
+					+ "这些 cmd 的请求会报 type not exist；处理办法是重新生成映射表，不要指望重载能清掉它们。",
+					report.danglingCount(), report.summary());
+		}
 	}
 
 	/**

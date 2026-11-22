@@ -6,7 +6,8 @@ import java.util.List;
 import com.zyd.game.jdbc.Jdbc;
 
 /**
- * {@link ConfigRowSource} 的 JDBC 实现：用自有 {@code jdbc-support} 执行 SQL，逐列按字符串取。
+ * {@link ConfigRowSource} 的 JDBC 实现：用自有数据层（{@code data-support}，包 {@code com.zyd.game.jdbc}）
+ * 执行 SQL，逐列按字符串取。
  *
  * <p><b>为什么所有列都取字符串</b>：配置表里的类型五花八门（{@code int} / {@code varchar} / {@code tinyint}），
  * 而缓存最终都存成"键 → 字符串"。统一按字符串取，可以让"库里是 {@code 1} 还是 {@code true}"这件事

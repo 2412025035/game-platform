@@ -143,6 +143,21 @@ javadoc 里"会长期占用窗口与**工作线程**"（虚拟线程版是"与 *
 本模块的 `ActorRuntimeConfigTestAccess` 多两个方法（`validateSharedWorkerPoolSize` /
 `validateSharedWorkerQueueCapacity`），因为这两个键是线程池版独有的。
 
+### 四·一、全量构建时两个"等 30 秒"的用例会**假红**（2026-11-20 实测）
+
+**现象**：`mvn -o install`（13 模块全量）跑到本模块时
+`ActorStatefulTest.shouldSerializeStateMutationWithoutBusinessLocks`（`assertTrue(finished.await(30, SECONDS))` 超时，
+用例耗时 35.19s）与 `ActorShutdownPassivationTest.shouldPassivateAfterBusyWorkWhenShutdownStartsWhileActorIsBusy`
+（`expected:<1> but was:<0>`）失败；单跑这两个类 12/0/0 全绿，重跑全量即绿。
+
+**触发条件**：全量构建时 `engine` 的端到端用例与 `windowbench` 的压测用例同时在跑，CPU 被压满。
+与 `actor-virtual` 的同一现象（见那边的 §六·五）同源：**等待类断言在满载机器上不可靠**。
+
+**做法**：看到这两条红先单跑确认，再重跑全量；**不要**调大 `await(30s)` 或把 passivation 的等待改成"多等一会儿" ——
+那样会让「串行化被破坏、消息真的卡住」这种真缺陷也变成假绿。
+证据：`platform-results/2026-11-20_reload-broadcast-2proc/full-build-attempt1-flaky-actor-pool.log`（红）
+与同目录 `full-build.log`（绿）。
+
 ## 五、配置：`actor-pool/actor_runtime.xml` 由消费方提供
 
 与 `actor-virtual` 同一个设计：本模块**不带**生产配置，`src/test/resources/actor-pool/actor_runtime.xml`

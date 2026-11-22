@@ -131,7 +131,7 @@ SOFTWARE.
 | 构件 | `redis.clients:jedis:2.7.2`；pom 里声明 `<licenses><license><name>MIT</name>` |
 | 许可 | **MIT** |
 | 版权 | 见上游 `LICENSE.txt`。**构件 jar 内没有 LICENSE 条目** —— 分发时要自行附上上游许可全文 |
-| 本仓库位置 | `mainserver/pom.xml` 的 compile 依赖（2026-11-18 起**直接声明**；此前经外部 Redis 客户端模块传递） |
+| 本仓库位置 | `data-support/pom.xml` 的 compile 依赖（2026-11-19 起与 JDBC / 连接池合并在该数据层模块；`mainserver` 仍直接声明，探针要直接 new `Jedis` 发 PING）。此前经外部 Redis 客户端模块传递 |
 | 为什么固定在 2.7.2 | 退出外部模块前 classpath 上实际解析到的版本。升版本要单独评估 `ShardedJedis` / `JedisPool` 的 API 与超时行为（`JedisPool` 没有 soTimeout 参数，见 `JedisRedisNode` 的类注释） |
 | 传递依赖 | `org.apache.commons:commons-pool2`（Apache-2.0） |
 

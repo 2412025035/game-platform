@@ -157,6 +157,44 @@ public class CommonConfigCacheTest {
         assertNull("下一次成功之后失败记录要清掉，否则健康检查永远报红", cache.lastReloadFailure());
     }
 
+    /**
+     * 轮数 / 失败数 / 结束时刻 —— 「热更到底在不在跑」的唯一判据（GM {@code print_info} 读的就是它）。
+     *
+     * <p><b>为什么这条值得单独测</b>：v1 热更的教训是「跑没跑看不出来，于是没人敢信」。
+     * 计数器如果只加在成功分支上，会得到「一直失败但轮数不动」的假象；只加在失败分支上则相反。
+     *
+     * <p><b>敏感性（1:1）</b>：把 {@code reload()} 开头的 {@code reloadCount.incrementAndGet()} 删掉 →
+     * 这条红；把失败分支的 {@code reloadFailureCount.incrementAndGet()} 删掉 → 失败计数那段红。
+     */
+    @Test
+    public void reloadCountersTrackAttemptsAndFailures() {
+        FakeConfigRowSource source = sourceWith(null, Arrays.asList(row("a", "1")));
+        CommonConfigCache cache = new CommonConfigCache(source);
+        assertEquals("未刷新过：轮数 0", 0L, cache.getReloadCount());
+        assertEquals("未刷新过：失败 0", 0L, cache.getReloadFailureCount());
+        assertEquals("未刷新过：没有结束时刻", 0L, cache.getLastReloadFinishedAtMS());
+
+        cache.reload();
+        assertEquals("一次成功算一轮", 1L, cache.getReloadCount());
+        assertEquals(0L, cache.getReloadFailureCount());
+        assertTrue("成功后要记结束时刻", cache.getLastReloadFinishedAtMS() > 0L);
+        assertTrue("状态串要带轮数与失败数：" + cache.status(),
+                cache.status().contains("rounds=1") && cache.status().contains("failures=0"));
+
+        source.failWith(new IllegalStateException("boom"));
+        try {
+            cache.reload();
+            fail("刷新失败必须抛");
+        } catch (IllegalStateException expected) {
+            // 预期
+        }
+        assertEquals("失败也算一轮（否则「一直在失败」看起来像「没在跑」）", 2L, cache.getReloadCount());
+        assertEquals(1L, cache.getReloadFailureCount());
+        assertTrue("状态串要带最近失败类型：" + cache.status(),
+                cache.status().contains("failures=1")
+                        && cache.status().contains("lastFailure=IllegalStateException"));
+    }
+
     @Test
     public void reloadRejectsMalformedRowsWithoutLosingSnapshot() {
         FakeConfigRowSource source = sourceWith(null, Arrays.asList(row("a", "1")));

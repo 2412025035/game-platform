@@ -11,17 +11,16 @@
  * 也不认识任何存储或通信构件。存储适配器与通信适配器由各角色的组合根提供，
  * 由组合根去 {@code requires} 本模块，而不是反过来。
  *
- * <h2>为什么这里没有第三方 requires</h2>
- * 一个第三方 {@code requires} 都没有，意味着本模块的业务代码只用 {@code java.base} 与<b>自有模块</b>。
- * 这是任务书 §8.2 的验收条件之一：查询夹具的 classpath 不含 mainserver、旧引擎与旧公共库
- * 也能运行，且不启动监听端口、不初始化用户、不要求游戏服资源库凭据。
- * 一旦有人往这里加第三方依赖，会先在模块描述符上看到「这里原本只有自有模块」，
- * 而不是在 pom 里悄悄多出一行 —— 那行会被游戏服、跨服、GM 三个角色同时继承。
+ * <h2>为什么这里只有自有 requires</h2>
+ * 本模块的业务代码只用 {@code java.base} 与<b>自有模块</b>。这不是「零第三方依赖」的洁癖，
+ * 而是为了守住一条真实的边界：<b>查询夹具（GM）不要求游戏服资源库凭据、也不启动引擎</b>。
+ * 一旦有人往这里加引擎 / 传输 / 日志实现 / 协议库，这条边界就会在「GM 进程连不上库」时
+ * 以很难归因的方式失效（见 {@code MiscClasspathIsolationTest} 的禁用清单）。
  *
- * <p><b>2026-11-12 唯一的自有依赖</b>：{@code com.zyd.game.jdbc}（{@code jdbc-support}），
- * 只给 {@code misc.config} 读配置表用。它是自有模块、只依赖 {@code java.sql}，
- * 所以"零第三方"这条没变；{@code MiscClasspathIsolationTest} 仍然绿。
- * 连接由组合根给，本模块<b>不持有连接</b>。
+ * <p><b>数据访问是例外，且是显式依赖</b>：{@code misc.config} 与 {@code misc.objectstorage}
+ * 要读写表，所以 {@code requires com.zyd.game.data}（JDBC 薄封装 + 连接池 + Redis 客户端）。
+ * 它带来 HikariCP / Jedis / slf4j 三个第三方构件 —— 这是有意的：misc 是游戏服 / GM / 跨服 /
+ * 战斗服共用的模块，数据访问是这些角色共同的能力。连接仍由组合根注入，本模块**不持有连接**。
  *
  * <h2>四个包为什么这样分</h2>
  * <ul>
@@ -44,6 +43,10 @@
  *       按 {@code (id, key)} 序列化进数据库 blob 列。放公共层是因为它是<b>跨进程的字节契约</b>：
  *       游戏服、跨服、发布进程各写一份就会「读不出对方写的字节」。连接由组合根给
  *       （只认 {@code DataSource}），本模块不建池。</li>
+ *   <li>{@code gameplayconfig}（2026-11-20 新增）—— <b>玩法配置的版本与内容</b>：让客户端只比版本、
+ *       不必每次登录拉全量。与 {@code config} 分开是因为那两张表是<b>借来的</b>（列由外部迁移链维护、
+ *       我们只能读），而玩法配置是 platform 自己的表、必须走发布。读与写分成两个接口，
+ *       理由同 {@code warzone} 与 {@code warzone.publish}：游戏服的组合根只引只读那个。</li>
  * </ul>
  *
  * @see com.zyd.game.misc.key
@@ -52,22 +55,24 @@
  * @see com.zyd.game.misc.warzone
  * @see com.zyd.game.misc.warzone.publish
  * @see com.zyd.game.misc.warzone.sync
+ * @see com.zyd.game.misc.gameplayconfig
  */
 module com.zyd.game.misc {
 
-    /** 自有 JDBC 薄封装（只依赖 java.sql）：仅供 {@code misc.config} 读配置表。 */
-    requires com.zyd.game.jdbc;
+    /** 数据访问层（JDBC 薄封装 + 连接池 + Redis）：供 {@code misc.config} / {@code misc.objectstorage} / {@code misc.gameplayconfig}。 */
+    requires com.zyd.game.data;
 
     /**
-     * JDK 模块，不是第三方：{@code misc.config} 的 {@code JdbcConfigRowSource} 要读
-     * {@code ResultSet} 的列元数据（{@code getMetaData().getColumnCount()}），
-     * 这样调用方只写 SQL、不必额外报列数。零第三方依赖这条不受影响。
+     * JDK 模块，不是第三方：{@code misc.objectstorage} 直接用 {@code java.sql} 类型
+     * （{@code Blob} / {@code ResultSet}），{@code misc.config} 的 {@code JdbcConfigRowSource}
+     * 要读 {@code ResultSet} 的列元数据（{@code getMetaData().getColumnCount()}）。
      */
     requires java.sql;
 
     exports com.zyd.game.misc.key;
     exports com.zyd.game.misc.consts;
     exports com.zyd.game.misc.config;
+    exports com.zyd.game.misc.gameplayconfig;
     exports com.zyd.game.misc.time;
     exports com.zyd.game.misc.objectstorage;
     exports com.zyd.game.misc.zone;

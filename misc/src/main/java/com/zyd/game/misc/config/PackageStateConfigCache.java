@@ -43,6 +43,17 @@ public final class PackageStateConfigCache {
 
     private volatile RuntimeException lastReloadFailure;
 
+    /** 刷新次数（含失败）—— 「轮数不涨」就是热更停了。 */
+    private final java.util.concurrent.atomic.AtomicLong reloadCount =
+            new java.util.concurrent.atomic.AtomicLong();
+
+    /** 刷新失败次数。 */
+    private final java.util.concurrent.atomic.AtomicLong reloadFailureCount =
+            new java.util.concurrent.atomic.AtomicLong();
+
+    /** 最近一次刷新结束的时刻（成功或失败都更新）。 */
+    private volatile long lastReloadFinishedAtMS;
+
     private volatile ReloadScheduler.Handle reloadHandle;
 
     public PackageStateConfigCache(ConfigRowSource rowSource) {
@@ -57,6 +68,7 @@ public final class PackageStateConfigCache {
      */
     public int reload() {
         reloadLock.lock();
+        reloadCount.incrementAndGet();
         try {
             Map<String, PackageStateConfig> loaded = new TreeMap<String, PackageStateConfig>();
             List<List<String>> rows = rowSource.query(SELECT_ALL_SQL);
@@ -74,8 +86,10 @@ public final class PackageStateConfigCache {
             return loaded.size();
         } catch (RuntimeException e) {
             this.lastReloadFailure = e;
+            reloadFailureCount.incrementAndGet();
             throw e;
         } finally {
+            lastReloadFinishedAtMS = System.currentTimeMillis();
             reloadLock.unlock();
         }
     }
@@ -126,6 +140,30 @@ public final class PackageStateConfigCache {
 
     public RuntimeException lastReloadFailure() {
         return lastReloadFailure;
+    }
+
+    /** 刷新次数（含失败）。 */
+    public long getReloadCount() {
+        return reloadCount.get();
+    }
+
+    /** 刷新失败次数。 */
+    public long getReloadFailureCount() {
+        return reloadFailureCount.get();
+    }
+
+    /** 最近一次刷新结束的时刻（毫秒，成功或失败都更新）；从未刷新过为 0。 */
+    public long getLastReloadFinishedAtMS() {
+        return lastReloadFinishedAtMS;
+    }
+
+    /** 一行状态串（与 {@link CommonConfigCache#status()} 同格式）。 */
+    public String status() {
+        RuntimeException failure = lastReloadFailure;
+        return "rounds=" + reloadCount.get()
+                + " failures=" + reloadFailureCount.get()
+                + " lastFinishedAtMS=" + lastReloadFinishedAtMS
+                + (failure == null ? "" : " lastFailure=" + failure.getClass().getSimpleName());
     }
 
     /**

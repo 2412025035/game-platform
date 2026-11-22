@@ -78,11 +78,11 @@
             <groupId>com.zyd.game</groupId>
             <artifactId>misc</artifactId>
         </dependency>
-        <!-- 自有的 JDBC 薄封装：`com.zyd.game.rpc.warzone.store` 用它写 WarZoneRepository 的 MySQL 实现。
-             零第三方依赖（只用 java.sql），**不含 JDBC 驱动**。 -->
+        <!-- 数据访问层（自有）：`com.zyd.game.rpc.warzone.store` 用它写 WarZoneRepository 的 MySQL 实现。
+             包名是 `com.zyd.game.jdbc`；**不含 JDBC 驱动**。 -->
         <dependency>
             <groupId>com.zyd.game</groupId>
-            <artifactId>jdbc-support</artifactId>
+            <artifactId>data-support</artifactId>
         </dependency>
         <!--
           JDBC 驱动：发布进程（`WarZonePublishProcess`）要连库，所以默认随包带一个。

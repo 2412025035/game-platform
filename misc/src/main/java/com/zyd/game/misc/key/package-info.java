@@ -5,7 +5,7 @@
  * 游戏服写、GM/统计读，或者反过来。放在某一个服的包里，另一个角色要么复制一份（必然漂移），
  * 要么反向依赖那个服（依赖方向就坏了）。放在公共层，谁都能用、且只有一份定义。
  *
- * <p><b>零第三方依赖</b>：本包只用 {@code java.base}（{@code String}/{@code StringBuilder}），
+ * <p><b>只用 JDK</b>：本包只用 {@code java.base}（{@code String}/{@code StringBuilder}），
  * 所以 {@code misc} 模块"没有 {@code requires}"这条约束仍然成立。
  *
  * <p><b>三个类各管一件事</b>：

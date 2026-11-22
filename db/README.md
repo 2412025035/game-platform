@@ -8,8 +8,9 @@
 
 | 文件 | 内容 | 性质 |
 |---|---|---|
-| `00-create-databases.sql` | `platform` 自己的库（`platform_warzone`，`utf8mb4` + `utf8mb4_bin`） | **交付物** |
+| `00-create-databases.sql` | `platform` 自己的库（`platform_warzone` / `platform_config`，`utf8mb4` + `utf8mb4_bin`） | **交付物** |
 | `10-platform-warzone.sql` | `platform` 自己的表：`warzone_revision` / `warzone_publication` / `warzone_publication_zone` / `warzone_publication_resource` / `warzone_rule` / `warzone_rule_group` | **交付物**；实现见 `../server-rpc` 的 `com.zyd.game.rpc.warzone.store`（`JdbcWarZoneStore` / `JdbcWarZoneRuleSource`） |
+| `11-platform-config.sql` | `platform` 自己的表：`gameplay_config_version`（每族一行的当前版本）/ `gameplay_config`（每族每版本的键值） | **交付物**；实现见 `../misc` 的 `com.zyd.game.misc.gameplayconfig`（`JdbcGameplayConfigStore` / `JdbcGameplayConfigPublisher`） |
 | `90-external-schema-mirror.sql` | 外部工程各库中 **`platform` 代码实际读写的表**的当前结构镜像（库名已去掉 `pjc5` 前缀） | **本地开发用，不是交付物**（版权归原作者；权威来源 `server/db/**`） |
 | `92-local-resource-overlay.sql` | **资源库的本地化覆盖**：把物理库 / 逻辑库 / Redis / 连接池实现指向本机，并给出本地区服与合服单元 | **本地开发用，不是交付物**；唯一「本地怎么配」的出处。执行者见 `../mainserver/.../dev/LocalResourceDbInitializer` |
 | `95-test-fixture-zone-directory.sql` | 夹具库 `platform_test_zone` 的 `ZoneConfig` / `ZoneResource`（**只含 `JdbcZoneDirectorySource` 读取的列**，不是镜像） | **只在真实库用例里用**；用例只在自己建的库里增删行，不碰 `resource` |

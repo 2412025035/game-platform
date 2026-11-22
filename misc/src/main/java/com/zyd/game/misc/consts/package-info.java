@@ -15,7 +15,7 @@
  *       其中 {@code NAME_ENCRYPT_KEY} 与已存的加密姓名绑定，<b>不能随手轮换</b>）。</li>
  * </ul>
  *
- * <p><b>零第三方依赖</b>：只用 {@code java.base}，所以 {@code misc} 的"没有 {@code requires}"仍成立。
+ * <p><b>只用 JDK</b>：本包只用 {@code java.base}，不给 {@code misc} 增加任何 {@code requires}。
  *
  * <p><b>加新常量前先问三件事</b>：① 这个值是"外部真相"（配置库/协议/政策）还是内部约定？
  * 只有前者才放这里；② 能不能从外部构件里取真实值（反射调 getter）而不是手抄；

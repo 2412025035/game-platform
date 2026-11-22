@@ -125,24 +125,19 @@
              → actor-virtual（虚拟线程版，底层，不依赖任何自有模块）
              → actor-pool（线程池版，同样不依赖任何自有模块）→ engine-api（契约）→ engine → engine-demo -->
         <module>base-util</module>
-        <!-- misc：公共领域层（区服目录 / 战区规则 / 已发布快照 / 发布契约）。
-             与 base-util 同一层级：零第三方依赖、不依赖任何自有模块、谁都可以依赖它。
-             目前还没有模块依赖它（游戏服 / 跨服 / GM 的接入在 W01 之后），
-             但它必须先在聚合里，否则 `mvn install` 根本不会构建它。 -->
+        <!-- misc：公共领域层（区服目录 / 战区规则 / 已发布快照 / 发布契约 / 配置缓存端口 / 时间参数）。
+             游戏服 / GM / 跨服 / 战斗服共用；它依赖数据层（配置缓存与对象存储要读写表），
+             但**不认识** engine / actor / mainserver。 -->
         <module>misc</module>
-        <!-- jdbc-support：自有的 JDBC 薄封装（零第三方依赖，只用 java.sql）。
-             server-rpc 的 `com.zyd.game.rpc.warzone.store` 用它写 WarZoneRepository 的 MySQL 实现，
-             所以必须排在 server-rpc 之前。 -->
-        <module>jdbc-support</module>
-        <!-- jdbc-pool：自有的连接池装配（HikariCP）+ 启动期驱动体检。
-             与 jdbc-support 分开是有意的：那边定位「零第三方依赖、只用 java.sql」，
-             而连接池必然拖进 HikariCP 与 commons-beanutils，合成一个模块会让
-             「只想写两条 SQL」的模块也被迫带上一个连接池。
-             它不依赖任何 com.cokutau 构件（不可再分发的那些），装配层由 mainserver 承担。 -->
-        <module>jdbc-pool</module>
+        <!-- data-support：数据访问层（JDBC 薄封装 + 连接池装配 + Redis 客户端）。
+             2026-11-19 由 jdbc-support / jdbc-pool / redis-support 合并成一个模块：
+             三者都是数据层操作，拆开会让每个消费方声明三行依赖、IDE 模块树拉成一长串。
+             **包名不变**（com.zyd.game.jdbc / .jdbc.pool / .redis），消费方只改 artifactId。
+             它不依赖任何 com.cokutau 构件；装配层（读资源库、建池、生命周期）由 mainserver 承担。 -->
+        <module>data-support</module>
         <!-- rpc-core：跨进程调用的传输底座（gRPC + 描述符加载），**不含业务消息**。
              server-rpc：服务器间互调协议面（战区的查询与发布），只对内。
-              server-rpc 依赖 rpc-core、misc 与 jdbc-support，排在它们之后（它同时装战区的协议面与 JDBC 存储实现）。 -->
+              server-rpc 依赖 rpc-core、misc 与 data-support，排在它们之后（它同时装战区的协议面与 JDBC 存储实现）。 -->
         <module>rpc-core</module>
         <module>server-rpc</module>
         <module>protobuf-support</module>
@@ -195,6 +190,17 @@
         <hikaricp.version>2.7.2</hikaricp.version>
         <!-- 连接池属性注入（把配置表里的键按 setter 名写进 HikariConfig）。Apache-2.0。 -->
         <commons.beanutils.version>1.9.2</commons.beanutils.version>
+        <!--
+          Redis 客户端版本集中一处（redis-support 与 mainserver 都引用）。
+          MIT；与 AGPL-3.0 + 商业双许可兼容。2.7.2 的理由见 dependencyManagement 里的注释。
+        -->
+        <jedis.version>2.7.2</jedis.version>
+        <!--
+          字符串/数组/数字工具（Apache-2.0）。mainserver 的 util 包直接用它；
+          此前靠外部 utils 传递进来，2026-11-19 退出后显式声明。
+          3.3.2 是外部 utils 传递时的实际解析版本，不跟着升级（升版本属单独任务）。
+        -->
+        <commons.lang3.version>3.3.2</commons.lang3.version>
         <!--
           gRPC 版本集中一处（RPC02 实验后的可行组合，见任务书 §10.6.1）：
           **gRPC 1.62.2 + protobuf 3.21.12 + netty 4.1.139**。
@@ -254,12 +260,7 @@
             </dependency>
             <dependency>
                 <groupId>com.zyd.game</groupId>
-                <artifactId>jdbc-support</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.zyd.game</groupId>
-                <artifactId>jdbc-pool</artifactId>
+                <artifactId>data-support</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
@@ -383,6 +384,25 @@
                 <groupId>commons-beanutils</groupId>
                 <artifactId>commons-beanutils</artifactId>
                 <version>${commons.beanutils.version}</version>
+            </dependency>
+
+            <!-- 字符串/数组/数字工具（mainserver 的 util 包直接用它）。 -->
+            <dependency>
+                <groupId>org.apache.commons</groupId>
+                <artifactId>commons-lang3</artifactId>
+                <version>${commons.lang3.version}</version>
+            </dependency>
+
+            <!--
+              Redis 客户端：redis-support（公共层）与 mainserver（探针直接发 PING）都引用，
+              版本在这里钉一处。刻意保持 2.7.2：那是退出外部 redismoudle 时 classpath 上
+              实际解析到的版本；升版本是另一件事（ShardedJedis / JedisPool 的 API 与
+              读超时行为都要重新评估，见 redis-support 的 JedisRedisNode 注释）。
+            -->
+            <dependency>
+                <groupId>redis.clients</groupId>
+                <artifactId>jedis</artifactId>
+                <version>${jedis.version}</version>
             </dependency>
 
             <!--

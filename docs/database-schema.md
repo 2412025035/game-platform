@@ -9,7 +9,7 @@
 | 模块 | 与数据库的关系 |
 |---|---|
 | `base-util` / `protobuf-support` / `actor-*` / `engine*` / `windowbench` | **零**（不连库，也不声明驱动） |
-| `misc` | **零**（设计约束：只用 `java.base`；`MiscClasspathIsolationTest` 断言 classpath 上没有 mysql 驱动） |
+| `misc` | **读 `platform_config`**（`gameplayconfig.JdbcGameplayConfigStore`，只读接口）与**写同一个库**（`JdbcGameplayConfigPublisher`，受控发布角色用）；连接由组合根注入，**本模块不建池、不声明驱动**（真实库用例要走 `-Preal-db-tests` 才把驱动放进测试作用域） |
 | `rpc-core` | **零**（只传数据，不碰库） |
 | `server-rpc` | **读写 `platform_warzone`**（`store.JdbcWarZoneStore` / `store.JdbcWarZoneRuleSource`），**只读**资源库的 `ZoneConfig` / `ZoneResource`（`store.JdbcZoneDirectorySource`）；驱动由部署方提供，**不进 pom** |
 | `mainserver` | **通过外部的 `dbconnector` 读写外部库**（库组见 §3）；本工程没有自己的建库脚本 |
@@ -18,8 +18,9 @@
 
 1. **外部工程的库**（我们不拥有，但 `mainserver` 必须读写）：结构镜像在
    `platform/db/90-external-schema-mirror.sql`，权威来源是 `server/db/**` 的迁移链；
-2. **`platform` 自己的表**（战区发布记录 + 每期规则）：`platform/db/10-platform-warzone.sql`，
-   **已接线**（`server-rpc` 的 `store` 包，真实库 23 条用例）。
+2. **`platform` 自己的表**：`platform/db/10-platform-warzone.sql`（战区发布记录 + 每期规则，
+   **已接线**，`server-rpc` 的 `store` 包，真实库 23 条用例）与
+   `platform/db/11-platform-config.sql`（玩法配置的版本与内容，2026-11-20 加，见 §4.6b / §7.1）。
 
 **本地开发的资源库完全在本机**（2026-11-17 起）：`resource` 库由
 `server/db/**` 的迁移链在本机建出来，再套一层 `platform/db/92-local-resource-overlay.sql`
@@ -136,6 +137,30 @@ DDL 全部在 `platform/db/` 下；这里只记「哪张表、干什么、谁在
 
 DDL 出处：`platform/db/10-platform-warzone.sql`。设计理由（为什么「不开」要写成一行、
 为什么成员不塞 JSON 列、为什么版本号由存储分配）写在该文件的注释里。
+
+### 4.6b `platform_config`（**`platform` 自己的库**，2026-11-20 加）
+
+玩法配置的「版本登记 + 内容」。目的是让客户端只比版本，不必每次登录都拉全量：
+客户端存 `(族, 版本)`，登录时报上来，一致就不下发内容。
+
+| 表 | 用途 | 谁在用 |
+|---|---|---|
+| `gameplay_config_version` | 每族一行：当前生效版本 + 内容摘要 + 谁改的 + 改了什么 | `JdbcGameplayConfigStore`（读）/ `JdbcGameplayConfigPublisher`（写） |
+| `gameplay_config` | 每族每版本一套键值（`Family` / `Version` / `ConfigKey` / `Value`） | 同上 |
+
+DDL 出处：`platform/db/11-platform-config.sql`（**建库语句在 `00-create-databases.sql`**）。
+四条设计约束写在该文件的注释里，这里只列判据：
+- **版本与内容同库同事务**：分开提交会出现「版本涨了、内容还是旧的」，客户端会认为自己是新的、永远不再拉；
+- **版本号由存储分配**（`SELECT ... FOR UPDATE` 后 +1），不靠 JVM 计数器；
+- **幂等优先**：内容摘要与当前版本相同就<b>不写库、不涨版本号</b>（顺序写反了，重试会把版本号一路涨上去）；
+- **空族一律拒绝**：发布一个空族等于把玩法配置清空，而它的表现是「线上玩法突然什么都不给」。
+
+旧版本的行<b>不删</b>：客户端可能还在用旧版本，回滚也不用重新导入；代价是表随发布次数增长，
+清理按 `PublishedAtMs` 归档，属运维动作（不在写入路径上做删除）。
+
+读侧在 `misc` 的 `com.zyd.game.misc.gameplayconfig`（`GameplayConfigStore`，游戏服/GM/跨服/战斗服共用），
+写侧是同一个包里的 `GameplayConfigPublisher`（受控发布角色用，**游戏服不要调**）。
+
 
 ### 4.7 资源库里 `platform` **只读**的表（外部的结构）
 
@@ -303,7 +328,7 @@ SELECT column_name, column_type FROM information_schema.columns
 
 DDL：`platform/db/10-platform-warzone.sql`（**四张表**）。实现：`platform/server-rpc` 的
 `com.zyd.game.rpc.warzone.store.JdbcWarZoneStore`（同时实现 `WarZoneRepository` 与 `WarZoneQuery`），
-SQL 之上的连接/绑定/映射/事务由 `platform/jdbc-support`（自有薄封装，零第三方依赖）提供。
+SQL 之上的连接/绑定/映射/事务由 `platform/data-support` 的 `com.zyd.game.jdbc`（自有数据层）提供。
 
 | 表 | 作用 |
 |---|---|
@@ -350,6 +375,47 @@ SQL 之上的连接/绑定/映射/事务由 `platform/jdbc-support`（自有薄�
 两个并发发布会互相等对方的共享锁，MySQL 直接报 `ERROR 1213 Deadlock`。
 改成「无副作用的 upsert」（`ON DUPLICATE KEY UPDATE UpdatedAtMs = UpdatedAtMs`），
 一次就拿到排他锁，后来的事务在第一步排队。证据：`platform-results/2026-11-03_RPC03-store/03-*.log`。
+
+### 7.1 `platform_config`（玩法配置的版本登记 + 内容，2026-11-20）
+
+DDL：`platform/db/11-platform-config.sql`（建库语句在 `00-create-databases.sql`）。表结构与清单见 §4.6b。
+实现：`platform/misc` 的 `com.zyd.game.misc.gameplayconfig` ——
+`JdbcGameplayConfigStore`（只读，游戏服 / GM / 跨服 / 战斗服共用）与
+`JdbcGameplayConfigPublisher`（写，受控发布角色用）。
+
+四条实现约束（写错不会报错，只会让版本号与内容对不上）：
+
+1. **版本与内容同一次事务提交**。分开提交会出现「版本已经涨了、内容还是旧的」，
+   而客户端只比版本号 —— 它会认为自己是新的，**永远**不再拉内容。
+2. **版本号在事务内分配**：`SELECT Version ... FOR UPDATE` 之后 +1。JVM 计数器重启归零，
+   会让两份不同内容自称同一版本。
+3. **先判幂等、再分配版本号**：内容摘要（`GameplayConfigDigest`）与当前版本相同就
+   **不写库、不涨版本号**。顺序写反了，「写库成功但应答丢失」的重试会把版本号一路涨上去，
+   每涨一次所有客户端都要白拉一遍。
+4. **空族一律拒绝**（`IllegalArgumentException`，消息里说清为什么）。发布一个空族等于把这一族清空，
+   而它的表现是「线上玩法突然什么都不给」——那通常是发布脚本读错了文件。
+
+**`INSERT IGNORE` 那个坑在这里的处置**（同 §7 末尾那条实测）：本表把「保证版本行存在」
+做成**事务外的单条 upsert**（`ON DUPLICATE KEY UPDATE Version = Version`），
+锁在语句结束即释放，随后的 `FOR UPDATE` 只做排他锁、不做锁升级 ——
+既不会死锁，也不会像 `INSERT IGNORE` 那样把共享锁带进事务。用例
+`concurrentPublishOfSameFamilyGetsDistinctVersions`（4 个线程并发发布同族）守着这条。
+
+**校验**（真实库，驱动只在测试作用域）：
+
+```powershell
+mvn -o -Preal-db-tests -pl misc test -Dplatform.db.properties=<仓库外的 properties>
+```
+
+它会自己建夹具库 `platform_test_gameplayconfig`（执行的就是 `db/11-platform-config.sql`，
+`USE` 换成夹具库），**不会**碰生产库。判据：`JdbcGameplayConfigStoreTest` 7 条 +
+`GameplayConfigDigestDiffTest` 7 条全绿（2026-11-20 实测 `OK (14 tests)`）。
+
+**游戏服侧怎么接**（2026-11-20）：`mainserver` 的 `GameplayConfigCache` 只缓存<b>每族的当前版本</b>
+（内容按需按版本号读库），随 `reload_config` 与 30 秒周期一起刷新；GM `config_version` 可查。
+启用方式是 `-Dcom.zyd.game.gameplayConfig.dbProperties=<仓库外的 properties>`（**不设 = 不启用**，
+`reload_config` / `config_version` 会明确写 `disabled`）。键名与校验见 `GameplayConfigDb`
+（配了就必须生效：缺键/拼错一律启动期失败）。
 
 ## 8. 改表流程
 

@@ -158,19 +158,27 @@ MySQL 5.7.44，`getDriverName()` 显示 `MariaDB Connector/J`）。
 而不是「池建成功、每次取连接才 `No suitable driver`」。
 注意：`p6spy` 是**开发期**的 SQL 排查工具，不是运行期能力 —— 共享 / 生产配置保持 `false`。
 
-### 连接池：自有装配（`jdbc-pool` + `db.runtime`）
+### 连接池：自有装配（`data-support` + `db.runtime`）
 
 连接池与数据库访问层**全是自有的**（2026-11-19 起不再依赖外部 `dbconnector`）：
 
 | 层 | 位置 | 是什么 |
 |---|---|---|
-| 装配逻辑 | `platform/jdbc-pool`（`com.zyd.game:jdbc-pool`，包 `com.zyd.game.jdbc.pool`） | `HikariPools` 建池 + `DriverPreflight` 体检。**不依赖任何外部构件**，游戏服 / 跨服 / 压测都能用 |
+| 装配逻辑 | `platform/data-support`（`com.zyd.game:data-support`，包 `com.zyd.game.jdbc.pool`） | `HikariPools` 建池 + `DriverPreflight` 体检。**不依赖任何外部构件**，游戏服 / 跨服 / 压测都能用 |
 | 配置树 | `mainserver` 的 `db.config` / `db.conf` / `db.crypto` | 读资源库三张表 → 不可变配置树；口令解密；配置优先级解析 |
 | 建池与门面 | `mainserver` 的 `db.runtime` | `DbManager` 按配置树建池、`DbGroup` 按分片键选库、`Db` 发 SQL |
 
+**多个逻辑库共用一个连接池（2026-11-19 修正）**：`DbManager` 按 `ConnPoolSpec` 的**值**去重
+（与外部 `ConnPoolProvider` 按 `ConnPoolInfo` 去重同语义）。基线里 14 个逻辑库全部指向同一个物理库，
+所以只建 **1 个**池；库名在**每次借连接**时 `setCatalog` 下发（不是写进池配置 —— 池是共用的，
+写进去就变成「谁最后建池谁决定库名」）。判据：启动日志里
+`<DbManager> 库组已就绪：groups=[...] dbs=[...] pools=1`；若 `pools` 等于库数，
+说明去重失效（实测启动期 14 × `minimumIdle=20` = 280 条连接，超过 MySQL 默认
+`max_connections=200`，日志 60 条 `Too many connections`）。
+
 **配置里有一列现在不参与建池**：`ResourceConf` 里 `ConfType='connPool'`、`ConfKey='connPoolClassName'`
 那一行（历史上指向外部 `HikariCPConnPool` 或本工程曾经的 `OwnConnPool`）。现在建池固定走
-`DbManager` + `jdbc-pool`，**改它不会有任何效果**；`OwnConnPool` 这个类也已删除。
+`DbManager` + `data-support` 的 `HikariPools`，**改它不会有任何效果**；`OwnConnPool` 这个类也已删除。
 留着这一行不会报错，只是没有读者。
 
 **驱动那一列的三态行为**（`HikariPools.applyDriverIfUsable`，2026-11-17 实测）：
@@ -199,7 +207,7 @@ UPDATE ResourceConf SET ConfValue = CONCAT(ConfValue, '&permitMysqlScheme=true')
 
 **启动期两道体检（已内置，顺序不能换）**：`DbConfigInitial` 读一次配置树，然后
 
-1. `DbDriverPreflight.report(groups)` → `jdbc-pool` 的 `DriverPreflight`：把「驱动列在当前 classpath
+1. `DbDriverPreflight.report(groups)` → `data-support` 的 `DriverPreflight`：把「驱动列在当前 classpath
    上加载不到」的库一次性列出来，并说明「这些连接仍会建立，剩下的只是配置漂移」。
    判据：日志里出现 `<DriverPreflight> 有 N 个驱动类在当前 classpath 上加载不到`；
 2. `DbMonitorPreflight`（在 `ResourceDbConfigLoader` 末尾，仍早于建池）：`enableJdbcMonitor=true`
@@ -240,6 +248,25 @@ jdbc:mysql://<host>:3306/<db>?permitMysqlScheme=true
 （LGPL-2.1 / EPL-1.0 双许可）—— 后者是上一版外部的 `dbconnector` 带进来的，已经随它一起删掉了。
 池是**你的业务侧**的选择，`platform` 不替你决定：本工程的库只依赖 `java.sql`，
 所以换池不需要改本工程的任何代码。
+
+### Redis：自有客户端（`data-support` 的 `redis` 包 + `redis` 装配层）
+
+Redis 客户端**全是自有的**（2026-11-18 退出外部 `redismoudle`；2026-11-19 客户端层抽到公共模块）：
+
+| 层 | 位置 | 是什么 |
+|---|---|---|
+| 客户端 | `platform/data-support`（`com.zyd.game:data-support`，包 `com.zyd.game.redis`） | 节点表（`RedisManager`）、连接池（`JedisRedisNode`）、六条命令（`RedisNode`）、跨进程锁（`RedisLock`）。只认 `RedisNodeSpec`，**不认识配置来源**，别的角色也能用 |
+| 配置读取 | `mainserver` 的 `redis.RedisConfigLoader` | 读 `RedisSource` + `redisresourceconf`（按用途 / 节点名查池参数）。多地址与 `IsStartReadFromSlave=true` **启动期失败** |
+| 生命周期 | `mainserver` 的 `redis.RedisProvider` | 启动建池、关服关闭；把「用途 → 节点」暴露给区服 |
+
+**必须知道的三件事**：
+
+- 只实现六条命令（`get/set/del/incr/expire/mset`）。要加就在 `RedisNode` 上加，
+  **不要**在调用点自己借连接（那会让连接泄漏与超时口径各写一份）；
+- 只支持**单实例**：`Urls` 配多个地址会启动期失败 —— 悄悄只连第一个会让键落到别的分片、
+  读不到旧数据，而现象只是「缓存不命中 / 锁不住」；
+- 日志器名随模块搬家变了：`RedisManager` 现在用 `com.zyd.game.redis.RedisManager`
+  （原 `com.zyd.game.gameserver.log.default`）。按旧日志器名调级别的 log4j2 配置要同步改。
 
 ---
 
@@ -561,6 +588,120 @@ java -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 `
 
 ---
 
+### 4.2 GM / 管理命令（admin 通道）
+
+**先开通道**：`handler.yaml` 的 `admin` 块（键表见 §3.4）。没配齐就是**禁用**（fail-closed），
+启动日志会出现一条 `<AdminMessageHandler> admin.superUserMd5 / admin.superPasswordMd5 未配齐…已禁用` ——
+这条 WARN 不影响普通 admin，只影响 superAdmin 通道。
+
+**帧格式**（唯一权威出处是 `mainserver` 的 `AdminClient` 类注释，那里逐字段写清了长度前缀）：
+请求 `[4 字节总长][1 字节类型=1][1 字节 len][user][1 字节 len][password][2 字节 len][cmd][4 字节参数个数][每条 4 字节 len + 内容]`；
+应答 `[4 字节总长][1 字节类型][4 字节结果码][4 字节 len][描述]`。**总长不含那 4 字节长度本身、含类型字节**。
+
+**结果码**（`AdminResultCode`，两套引擎取值相同，是线上契约）：
+`1` 成功 / `11` IP 不允许 / `12` 用户不存在 / `13` 密码不对 / `14` 未知命令 /
+`15` 不支持 / `16` 参数有误 / `17` 执行失败 / `18` 执行错误 / `19` 异常。
+
+**命令分两类，走的是同一个通道**：
+
+| 谁处理 | 命令 | 说明 |
+|---|---|---|
+| **引擎**（`AdminMessageHandler` 的 `switch`，**不投事件总线**） | `shutdown`、`stop`、`reload_ip_block_file`、`reload_ip_white_file`、`reload_proto` | 这几条**不在**业务命令表里，但客户端发过来就能用 |
+| **业务**（`AdminCommandDispatcher`，14 条） | `print_admin`、`kick_out_user`、`print_user`、`print_offlineUser`、`remove_offline_user`、`cheat_user`、`copyright`、`shell`、`adjust_request_worker_size`、`print_info`、`reload_config`、`config_version`、`init_robot`、`warzone_status` | 由扩展 `EngineAdminExtension` 建表并分派；`print_admin` 会打印当前全部命令 |
+
+> 判据：**「命令表里没有」不等于「不能用」**。`reload_proto` 就是例子 —— 引擎在投事件总线之前
+> 已经把它处理掉了。要确认一条命令能不能用，从客户端发一条看应答，别读服务端的注册表。
+
+**热更相关的三条**：
+
+| 我要… | 命令 | 怎么确认生效 |
+|---|---|---|
+| 改完 `CommonConfig` / `PackageStateConfig` 不想等 30 秒 | `reload_config` | 应答正文 `commonKeys=N packageStateRows=M status=common[...] packageState[...]`；随后 `print_info` 里 `configReload:common[rounds=]` 的轮数**必须比之前大** |
+| 改完配置还要**让在线玩家退出**、重连时拿新内容 | `reload_config kick` | 应答在刷新摘要后面多一段 `kicked=N`；玩家客户端收到「游戏配置已更新，请重新登录获取最新内容。」后断线，服务端日志 `closeReason=config_updated` |
+| 换协议文件（`.ds` / 映射表）不重启 | `reload_proto` | 应答 `handlers=N failures=0`；有失败时回 `17` 并把 `type=…: 根因` 带在正文里 |
+| 看热更到底跑了多少轮、失败几次 | `print_info` | 正文有 `configReload:common[rounds=R failures=F lastFinishedAtMS=…] packageState[...] gameplayConfig[...]`；失败计数变化时会额外打一条 WARN |
+| 看玩法配置各族的当前版本 | `config_version [族名]` | 配了库回 `gameplayConfig=families=N` + 每族一行 `family=… version=… rows=… operator=…`；没配库回 `gameplayConfig=disabled` 并给出该设的 `-D` |
+| 一个服改完配置，**让其余服也刷** | `reload_config broadcast`（可与 `kick` 组合） | 应答在刷新摘要后面接 `broadcast=requestId=… peers=N ok=N failed=N` + 逐台一行 `ok/FAIL <host:port> <结论>`；对端内容没变时那一行是 `ok … unchanged common=…`（不重读、不踢人）；**没配置广播时回 `17` + `broadcast=disabled`**（不会假装成功） |
+
+**跨进程广播怎么启用**（默认关闭，单服部署不用配）：两份 properties 都放仓库外。
+
+1. 本进程要能被调进来 —— `-Dcom.zyd.game.peer.serviceConfigPath=<文件>`，内容只有 `listenPort=<端口>`
+   （`0` = 系统分配，仅本地调试；端口必须只对内网开放，互调层本身没有鉴权）；
+2. 广播参与与收件人清单 —— `-Dcom.zyd.game.peer.reloadBroadcastConfigPath=<文件>`，键三个：
+   `peers`（**可选**，逗号分隔的 `host:port`，重复项自动去重）、`deadlineMs`（缺省 2000）、
+   `token`（可选，**生产多服建议配**：配了之后对端只接受带同口令的调用）。
+
+- **配了这个文件 = 参与广播网络**（会接受别人的通知）；`peers` 只决定**要不要扇出**。
+  星形扇出里绝大多数节点是**叶子**：只配 `token`、不配 `peers`，它们只被通知、不通知别人。
+  叶子节点的启动日志写 `peers=0（叶子节点：只接受通知，不扇出）`；
+  在叶子上敲 `reload_config broadcast` 会回 `17` + `broadcast=disabled（配置里没有 peers…）`。
+- **扇出是星形**：只有发起方通知对端，接收方刷新完就结束、**不再转发** —— 所以结构上不可能成环。
+  代价是发起方要知道全部对端；那份清单本来就是部署方手里的东西。
+- **逐台给结论，不是「一台失败整体失败」**：三台里挂一台，另外两台已经刷新了。
+  折成一个布尔值，运维只能整批重试 —— 而那会把已刷新的服再刷一遍。
+- **按内容指纹比对：内容一样就不重读、也不踢人**。发起方把自己的配置指纹（`common=… packageState=…
+  gameplay=…`，由三份已加载快照算出）随广播带过去；接收方比对：
+  - **相同** → 回 `unchanged common=…`，不刷新、不踢人（运维连点两次不会把全服踢两遍）；
+  - **不同或没带** → 正常刷新（`kick=true` 再踢人）。
+  两张借来的配置表没有版本列，所以「版本」只能用**内容**定义：两边加载到的内容一样就是同一个版本。
+- **`requestId` 去重**：同一次广播的重试与连点不会把配置刷两遍、人踢两遍（去重表容量 64，溢出丢最旧的）。
+  对端回 `duplicate requestId=…` 就是「这条已经处理过」。
+- **顺序**：本地刷新 → 扇出 → 本地踢人；刷新失败就**不扇出**（本地都没刷上却让对端刷了，
+  集群会长期不一致，而两边日志都写着成功）。
+- **`token` 是唯一的收窄手段**：不配 = 任何能连到该端口的人都能让这台服刷新并踢人。
+
+**发一版玩法配置**（运维工具，不启动引擎；库连接同样用 `-Dcom.zyd.game.gameplayConfig.dbProperties`）：
+
+```
+java -Dcom.zyd.game.gameplayConfig.dbProperties=<文件> \
+     com.zyd.game.gameserver.dev.GameplayConfigPublishProbe \
+     --family=probe_reward --entries=reward.daily=120,reward.weekly=700 --operator=<谁>
+```
+
+它只写库（整族换版，内容与当前版本相同则不写、不涨版本号，打印 `PUBLISH_UNCHANGED`），
+**不刷新任何进程内缓存** —— 发布之后要么等 30 秒周期，要么在目标服上敲 `reload_config broadcast`。
+这个分工是有意的：发布是受控角色的动作，刷新是游戏服的动作。
+
+**玩法配置库（`platform_config`）怎么启用**：放一份 properties 在仓库外，用
+`-Dcom.zyd.game.gameplayConfig.dbProperties=<文件>` 指过去（**不设 = 不启用**，
+`reload_config` 与 `config_version` 都会明确写 `disabled`）。键只有四个：
+`url` / `user` / `password` 必填，`driver` 可选。表结构见 `db/11-platform-config.sql`。
+
+- **配了就必须生效**：文件读不了、缺键、键名拼错一律**启动期失败**并指名是哪个键 ——
+  静默退回「不启用」会让运维以为玩法配置在热更，实际从来没读过。
+- **版本缓存随 `reload_config` 一起刷**（同一个 30 秒周期、同一条命令）。玩法配置刷新失败
+  **也算整体失败**，于是 `reload_config kick` 不会踢人 —— 否则玩家重连后拿到的还是旧玩法。
+- **只缓存版本、不缓存内容**：版本是小表（每族一行），内容按需按版本号去库取；
+  旧版本的行不会被删，所以读到的永远是那一版的完整内容。
+
+- **`kick` 的顺序是「先刷新、再踢人」**，而且**刷新失败时不踢**（回 `17` 并说明原因）——
+  反过来的话玩家重连进来时进程里还是旧配置，这次发布等于没生效，而运维只看到「命令成功、人也掉了」。
+- **`kick` 不是默认行为**：30 秒的周期刷新走同一条缓存路径，若「刷新即踢人」，那就会每 30 秒把全服踢一次。
+  踢人只能由人显式触发。
+- **`kicked=N` 是「真的被这次命令关掉的会话数」**：已在关闭中的用户不重复计数；
+  玩家客户端先收到一条踢下线通知（`0_A`），100ms 后才断链（`UserConst.KICK_OUT_DELAY_MS`），
+  所以「回包成功」与「连接已断」之间有一个很短的间隔 —— 探针就是按这个等它关的。
+- **被配置更新踢下线的人，用户对象不再复用**（与管理员踢人同一条）：对象里的状态是按旧配置派生的，
+  放进离线缓存被下次登录复用，就会带着旧派生值上线。对照：区服关闭是受控关服、配置没变，所以刻意保留复用。
+
+- **`reload_proto` 连发两次是安全的**（两次都应是 `handlers=N failures=0` 且 `N` 相同）——
+  重载会把描述符池与映射池整体换掉，不会留下半装状态。
+- **映射表指向不存在的消息时只告警不清理**：重载后 `CmdPbMessageHandler` 会做一致性自检，
+  `dangling>0` 打一条 WARN（条数 + 前 5 条样例）。这条 WARN 的意思是「协议删了消息、映射没跟着改」，
+  症状要等第一条该 cmd 的请求进来才出现（报 type not exist）—— 别去查「协议版本不对」。
+- **明确不热的**：`msConfig.xml` / `msWorkspaceConfig.xml`（`AppConfig` 的消费者在启动期缓存了派生值，
+  运行期换快照只会得到「一半生效」）、常量与枚举（`static final`，只能靠类重载，会让进程级单例失效）。
+  改这两类**必须重启**。
+- **周期刷新仍在**：两张配置表 30 秒、区服列表 60 秒。跨进程广播要**显式**触发
+  （`reload_config broadcast`）—— 多开时其余服不会自己知道；没配广播就是各自等自己那一轮。
+
+**怎么自测这条通道**：跑 `mainserver` 的 `com.zyd.game.gameserver.dev.OwnEngineLoginProbe --flow=admin`
+（参数与另两个探针一致：`--source-config-dir` / `--proto-root` / `--work-dir` / `--port` / `--zone`）。
+它一次覆盖「回包 + 计数 + 未知命令回 `15` + 不支持的能力回 `17` + 两次 `reload_proto` + `reload_config` 轮数上涨」，
+最后打一行 `OWN_ENGINE_LOGIN_OK`。
+
+---
+
 ## 5. 客户端接入（线上契约）
 
 ### 5.1 帧格式（三种传输共用）
@@ -758,6 +899,16 @@ EventLoop，配置级）；② 会话处理 offload 到线程池（引擎侧改�
 | 每会话密钥下认领超时 | 客户端没换钥匙 / 换晚了 / 服务端没开 `perSessionKeys` | 见 5.4 的四步 |
 | 压测吞吐忽高忽低 | 没做重复（`--repeat=1`）或机器有负载 | `--repeat=3` 看极差；关掉同机其它负载 |
 | `errors>0` 且 note 里有超时 | 端口/地址不对，或引擎没起 | 先看 `windows.tsv` 的 `note` 列首例原因 |
+| GM 命令回了 `15` | 命令字拼错，或该命令在业务命令表里不存在 | 发 `print_admin` 看当前全部命令；`reload_proto` / `shutdown` 这类由**引擎**直接处理，不在那张表里 |
+| GM 通道完全没回包（客户端一直转圈） | 没装 `EngineAdminExtension`，或装了两次 | 启动日志应有 `<EngineAdminExtension> 管理通道已就绪，共 N 条命令`；装两次会记 `extension init error` 并跳过建表 |
+| GM 连上就被断开 | 来源 IP 不在 `admin.accessibleIpRegex` 里（回 `11` 后关会话） | 按部署拓扑改正则；本机调试用 `^127\.0\.0\.1$` |
+| `reload_config` 回 `17` | 两张表里至少一张重读失败（库连不上 / 表被改坏） | 正文直接写着是哪一张 + 原因 + 两个缓存状态；旧快照保持不变，业务不受影响 |
+| `reload_proto` 回 `17` | 有处理器重载失败（`.ds` 或映射表坏了） | 正文是 `handlers=N failures=M [type=…: 根因]`；按 type 去查那个处理器的 proto 路径 |
+| `reload_config broadcast` 回 `17` 且正文有 `broadcast=disabled` | 本进程没配 `-Dcom.zyd.game.peer.reloadBroadcastConfigPath`（或配了但文件里没有 `peers`） | 这是**如实回报**（本地刷新已生效，只是没扇出）。要广播就补 `peers`；叶子节点（只被通知）忽略即可 |
+| `reload_config broadcast` 回 `17` 且逐台明细里有 `FAIL` | 那一台连不上 / 口令不对（`BAD_TOKEN`）/ 对端刷新失败 | 按明细里那台的原因处理，然后**只补那几台**（重发整批会把已刷的服再刷一遍） |
+| 对端明细是 `ok … unchanged` | 对端加载到的内容与你一样（同一个版本） | 这是**正常结论**，不是失败：它没有重读、也没有踢人。要确认对端真的换了内容，看它的日志 `<PeerReloadOperation> … 已刷新（本进程 fingerprint A → B）` |
+| 发起方回 `ok=0 failed=1` 且原因是 `transport=UNAVAILABLE` | 对端进程不在 / 端口不对 / 对端刚关服 | 先确认对端在监听（`event=peer.service.started`），再确认 `peers` 里的端口是**互调端口**而不是游戏端口 |
+| 日志出现 `dangling>0` 的 WARN | 协议删了消息、映射表没跟着改（两个池的重载语义相反：描述符整体替换、映射累积） | 补映射或删映射后重新 `reload_proto`；**不会自动清理**，别指望它自己好 |
 
 ---
 

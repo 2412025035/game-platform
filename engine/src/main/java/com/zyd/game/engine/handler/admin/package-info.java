@@ -14,5 +14,7 @@
  * <p>
  * <b>边界</b>：本包可以调用 {@code MessageHandlerFactory.reload()} 做运行时重载 ——
  * 该方法的可见性是为这条调用放宽的（见 {@code handler} 的包注释）。
+ * 重载的应答码<b>必须</b>取自返回的 {@code ResourceReloadReport}（{@code reload_proto} 已如此）：
+ * 恒回 {@code SUCCESS} 会让"资源全坏"看起来与"全部装上"一样。
  */
 package com.zyd.game.engine.handler.admin;

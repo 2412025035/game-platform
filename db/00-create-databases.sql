@@ -16,3 +16,10 @@
 CREATE DATABASE IF NOT EXISTS `platform_warzone`
   DEFAULT CHARACTER SET utf8mb4
   COLLATE utf8mb4_bin;
+
+-- 玩法配置（2026-11-20 加）：版本登记与内容同库，理由见 11-platform-config.sql 的头部注释。
+-- 与 platform_warzone 分开是因为它们的生命周期不同：战区数据随活动迭代，玩法配置随版本发布，
+-- 备份/回滚的粒度也不同。
+CREATE DATABASE IF NOT EXISTS `platform_config`
+  DEFAULT CHARACTER SET utf8mb4
+  COLLATE utf8mb4_bin;

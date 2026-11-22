@@ -25,6 +25,13 @@ import com.zyd.game.misc.zone.ZoneStatus;
  * <p><b>它守的是什么退化</b>：有人为了「省事」在本模块里 import 一个引擎类型
  * （典型是复用某个 Zone 枚举或某个工具类），misc 从此把整条引擎栈带进 GM 查询进程，
  * 而 §8.2 的「GM 不要求游戏服资源库凭据」也随之失效。本用例会在那一步直接红。
+ *
+ * <p><b>数据层的例外（2026-11-19）</b>：misc 现在显式依赖 {@code com.zyd.game.data}
+ * （JDBC 薄封装 + 连接池 + Redis 客户端），所以 {@code redis.clients.jedis.Jedis} 与
+ * {@code com.zaxxer.hikari.HikariDataSource} 会在 classpath 上 —— 这是有意允许的，
+ * 因为 misc 是游戏服 / GM / 跨服 / 战斗服共用的模块，数据访问是它们共同的能力。
+ * 仍然<b>不允许</b>的是「引擎 / 传输 / 日志实现 / 协议库 / JDBC 驱动」：
+ * 那些会把 GM 查询进程拖成半个游戏服，而它们与数据访问无关。
  */
 public class MiscClasspathIsolationTest {
 
@@ -35,7 +42,6 @@ public class MiscClasspathIsolationTest {
             "org.apache.logging.log4j.Logger",
             "com.google.protobuf.Message",
             "org.apache.kafka.clients.producer.KafkaProducer",
-            "redis.clients.jedis.Jedis",
             "com.mysql.cj.jdbc.Driver",
     };
 
@@ -46,7 +52,8 @@ public class MiscClasspathIsolationTest {
             try {
                 Class.forName(name, false, loader);
                 fail("misc 的运行期 classpath 上出现了 " + name
-                        + "：本模块只允许 JDK（见 module-info 的说明），出现它意味着依赖从别处传进来了");
+                        + "：本模块只允许 JDK、自有 data-support 与 junit（见 module-info 的说明），"
+                        + "出现它意味着引擎/传输/协议栈从别处传进来了");
             } catch (ClassNotFoundException expected) {
                 // 预期：这正是「没有那条依赖」的证据
             }

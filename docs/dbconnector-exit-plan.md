@@ -12,8 +12,9 @@
 | 依赖 | `com.cokutau.common:dbconnector:1.2.25`（无 `<licenses>` 声明 → 发行阻断） |
 | 规模（实测 2026-11-19） | 平台代码里 **101 处引用 / 45 个文件**，涉及 13 个类型 |
 | 能否小步替换 | **不能**（见 §2 的两处硬耦合）；只能按 §4 的片整体推进 |
-| 已有地基 | `jdbc-support`（查询/映射/事务回调）、`jdbc-pool`（HikariCP 建池）都已就位 |
-| **进度** | **S1–S4 已完成**：`db/crypto` + `db/conf` + `db/config` + `db/group` + `db/runtime`；主源码树零 `dbconnector` 引用，编译作用域已删依赖（仅留 `test` 给三条 parity 用例）。下一步 S5：端到端探针 + 证据落盘 |
+| 已有地基 | `data-support`（JDBC 查询/映射/事务回调 + HikariCP 建池）已就位 |
+| **进度** | **S1–S5 已完成（2026-11-19）**：`db/crypto` + `db/conf` + `db/config` + `db/group` + `db/runtime`；主源码树零 `dbconnector` 引用；**连 test 作用域也已删除**（三条 parity 改成 golden 向量，见 §15）。端到端探针 `LAUNCHER_OK` + 证据落盘（见 §14）。**S5 顺带修掉一个 S3/S4 引入的行为回退**：连接池去重（14 个逻辑库共用 1 个池）与库名按借连接下发 |
+| 剩余债 | **无**（`dbconnector` 已从本模块的依赖树里完全消失；下一片是 `utils` + `kumonitor-core`） |
 
 ## 1. 实测盘点（2026-11-19，`platform/**/*.java`）
 
@@ -69,7 +70,7 @@
 |---|---|---|
 | **S1** | 自有 `resource` 包：`ResourceRoot` / `ResourceConf` / `Scopes` / `PwdCryptHelper`（+ `CryptUtil`） | 解密对照用例通过；`resourceconf` 查询对照（同一组键，外部与自有结果相同）；全量用例绿 |
 | **S2** | 自有配置树：`DbResource` → `DbGroupInfo` → `DbInfo` → `ConnPoolInfo`（含 `LogicDbSource` / `PhysicalDbSource` 读取、`${IP}`/`${Port}` 替换、`accountLevel` 选账号） | **对照用例**：同一份资源库，自有树与外部 `DbResource` 的「库组 / 库 / 池参数」逐项相等（口令只比「解密后相等」，不打印） |
-| **S3** | 自有运行期：`ConnPool`（建在 `jdbc-pool` 的 Hikari 上）+ `Db` / `DbCommands` / `DbGroup` / `DbManager` | 三种库组实现可用（见 §5）；`jdbc-support` 的查询/映射复用；`DbManager` 生命周期用例（init/destroy 幂等、重复 init 抛） |
+| **S3** | 自有运行期：`ConnPool`（建在 `data-support` 的 Hikari 上）+ `Db` / `DbCommands` / `DbGroup` / `DbManager` | 三种库组实现可用（见 §5）；`jdbc-support` 的查询/映射复用；`DbManager` 生命周期用例（init/destroy 幂等、重复 init 抛） |
 | **S4** | 45 个文件的 import 切到自有包；`pom.xml` 删 `dbconnector` | `mvn -o -pl mainserver dependency:tree` 里没有 `com.cokutau.common:dbconnector`；全量用例绿 |
 | **S5** | 端到端 + 落盘留底 | `ServerLauncherProbe` → `LAUNCHER_OK`；真实库用例（`-Dplatform.db.properties`）绿；证据进 `platform-results/<时间戳>-dbconnector-own/` |
 
@@ -198,7 +199,7 @@ mvn -o -pl mainserver test -Dtest=ResourceDbConfigLoaderTest `
 **实测**：`ResourceDbConfigLoaderTest` 4/0/0（真实资源库）；`mainserver` **361 / 0 / 0 / 9 跳过**；
 `attach-javadocs` 0 error / 0 warning。
 
-**下一步（S3）**：建池（`jdbc-pool` 的 Hikari）+ 三种库组选库算法
+**下一步（S3）**：建池（`data-support` 的 Hikari）+ 三种库组选库算法
 （`SingleDbGroup` / `IdSingleDbGroup` / `IdSegmentHashDbGroup`）+ `Db`/`DbCommands`/`DbGroup`/`DbManager`。
 S3 的验收里要加一条「同一 id → 外部实现与自有实现选到同一个库名」的对照用例。
 
@@ -286,7 +287,7 @@ id 合法但库没登记 → **返回 `null`**（不是抛）。`null` 是合法
 `PwdCrypt` 解口令 → 建 `Jdbc` + `appScopes`。两处行为变化（都写进了类注释）：
 1. **缺 `Resource_URL` / `Resource_User` 时类初始化直接抛**并指名缺哪个键 —— 不静默降级成「内存里没有配置」；
 2. **`Resource_Driver` 不再读**：连接走 `DriverManagerDataSource`，驱动由 JDBC 4 按 URL 前缀发现
-   （与 `jdbc-pool` 的 `HikariPools` 同一个决定）。所以这一项**配了也不生效**，`DbDriverPreflight`
+   （与 `data-support` 的 `HikariPools` 同一个决定）。所以这一项**配了也不生效**，`DbDriverPreflight`
    会把它作为「配置漂移」报一条 WARN。
 
 ### 13.4 三个 parity 用例：为什么保留参照物
@@ -301,8 +302,8 @@ id 合法但库没登记 → **返回 `null`**（不是抛）。`null` 是合法
   所以它**仍然是待还的债**；
 - **还债方式**（S5 之后）：把三条用例改成 golden 向量 —— 用外部实现跑一遍，把答案固化成期望值表，
   然后删掉整个 `<dependency>` 块。判据：删依赖后三条用例仍绿，且改动任何一条算法会让它们红；
-- **在那之前**：不要把任何主源码改回 import 外部类型 —— 那会让这条 test 依赖重新变成编译依赖，
-  而 `dependency:tree` 的 compile 作用域里看不出来。
+- **2026-11-19 已还完**：见 §15（golden 文件在 `mainserver/src/test/resources/golden/`，
+  `<dependency>` 已删除）。
 
 ### 13.5 实测
 
@@ -318,3 +319,128 @@ id 合法但库没登记 → **返回 `null`**（不是抛）。`null` 是合法
 ① `enableJdbcMonitor` 现在由自有 `ScopedConf` 判定，`AppScopes` 列真的生效了（本机库已是 `false`）；
 ② `DbGroup#getDb` 可能返回 `null`，历史代码有直接解引用；
 ③ `Resource_Driver` 不再生效，日志里那条「驱动列与 classpath 不一致」的 WARN 是预期的。
+
+## 14. S5 已落地：端到端 + 证据落盘（2026-11-19 17:05）
+
+### 14.1 端到端（生产入口 `ServerLauncher.launch("--engine=own")`）
+
+| 判据 | 结果 |
+|---|---|
+| `LAUNCHER_OWN` / `PORT_READY` | true / true |
+| `LAUNCHER_LOGIN` | `resultConst=1 userId=180011` |
+| `LAUNCHER_ADMIN`（`print_info`） | `resultCode=1`，正文含 `userOnlineCount` |
+| `LAUNCHER_SHUTDOWN` + `PORT_CLOSED` | `resultCode=1` / true |
+| 基础设施生命周期 | `INFRA_INIT_COMPLETED 1` / `INFRA_INIT_FAILED 0` / `INFRA_DESTROY_COMPLETED 1` |
+| 总判据 | **`LAUNCHER_OK`** |
+
+运行期 classpath：`mvn -o -pl mainserver dependency:build-classpath -Dmdep.outputFile=target/cp-s5.txt -Dmdep.pathSeparator=; -DincludeScope=runtime`
+（**属性名是 `includeScope`，不是 `mdep.includeScope`**）。实测 86 个条目，
+`com.cokutau.*` 只剩 `utils` + `kumonitor-core`，**`dbconnector` 不在其中**。
+
+**这回答了 §0.7 的疑点**：之前 `cp-s5.txt` 里出现 `dbconnector` 是**属性名写错**
+（`mdep.includeScope` 被忽略 → 插件按默认 `test` 作用域输出，于是 junit / dbconnector / c3p0 / dbutils 全在），
+不是编译路径漏网。
+
+### 14.2 顺带修掉一个 S3/S4 引入的行为回退：连接池去重 + 库名按借连接下发
+
+**现象**（第一次 S5 探针）：`LAUNCHER_OK`，但启动期日志有 **60 条 `Too many connections`**；
+`HikariDataSource - Starting...` 出现 **14 次**。对照 2026-11-18 的探针日志：**1 次**。
+
+**根因**：`DbManager` 按「逻辑库」各建一个池。基线 14 个逻辑库全部指向同一个物理库 `rds001`，
+池参数 `minimumIdle=20` → 启动期同时拉起 280 条连接，超过 MySQL 默认 `max_connections=200`。
+外部实现不是这样：`ConnPoolProvider` 用 `Map<ConnPoolInfo, ConnPool>` **按值去重**
+（`javap` 实测 `ConnPoolInfo` 重写了 `equals`/`hashCode`），14 个逻辑库共用 **1 个**池；
+库名由 `ConnPoolDb#getConnection` 在**每次借连接**时 `setCatalog(realName)` 下发
+（`javap -c` 实测），不是写进池配置。
+
+**修复**：
+
+| 改动 | 内容 |
+|---|---|
+| `ConnPoolSpec` | 增加 `equals`/`hashCode`（值语义 = 去重键；口令参与比较但不打印） |
+| `DbManager` | 池表改为 `Map<ConnPoolSpec, HikariDataSource>`；不再往池属性里塞 `catalog`；新增 `getPoolCount()` / `getPoolCreateCount()` 诊断；启动日志带 `pools=N` |
+| `JdbcDb` | 新增 `catalog` 字段与三参构造；每次 `borrow()` 后 `setCatalog`，失败先归还连接再抛 |
+
+**判据**：
+
+- `DbManagerTest` 新增两条：`identicalPoolSpecsShareOnePool`（`getPoolCreateCount()==1`）、
+  `sharedPoolStillSelectsEachLogicalCatalog`（resource / config / user 三个库各自 `SELECT DATABASE()` 正确）；
+- **敏感性验证（1:1）**：把 `createDb` 的 `pools.get(pool)` 改成 `null`（= 每个逻辑库新建池）→
+  `expected:<1> but was:<14>` 红；还原后清 `target/classes` 重跑绿；
+- **端到端复测**：`Starting...` 1 次、`Too many connections` 0 条、`pools=1`、`LAUNCHER_OK`。
+
+### 14.3 `ResourceDbProbe --redis`（S5 的另一条路径）
+
+`RedisConfigLoader` 从外部 `ResourceConf` 换成了自有 `ScopedConf`（读 `RedisResourceConf` 表），
+这条路径之前只有通用 `ScopedConfParityTest` 覆盖。实测：
+`REDIS nodes=6`，6 个节点（battle / cache / counter / map / rank / session）全部
+`reachable=true ping=PONG`；同时 `ZONES count=1`（zoneId=18）。
+
+### 14.4 实测汇总
+
+| 项 | 结果 |
+|---|---|
+| 全量构建 | `mvn -o install`（**13 个模块**，含合并后的 `data-support`）**BUILD SUCCESS** |
+| `mainserver` 用例 | **405 / 0 / 0 / 0**（2 条 Redis 用例随客户端层移到 `data-support`；三条 parity 改成 golden 后由 13 条变 11 条；`MonitorStackTest` 3 条随外部监控栈删除） |
+| `data-support` 用例 | **33 / 0 / 0 / 1 跳过**（跳过的是需要真 Redis 的往返用例） |
+| javadoc（`attach-javadocs`） | 0 error / 0 warning |
+| 端到端 | `LAUNCHER_OK`（见 14.1）；`pools=1`、`Too many connections` 0 条 |
+| 运行期 `com.cokutau.*` | `utils` + `kumonitor-core` 两个（`dbconnector` 已不在运行期 classpath） |
+
+### 14.5 证据
+
+`platform-results/2026-11-19_dbconnector-own/`（私有仓库）：
+
+| 文件 | 内容 |
+|---|---|
+| `probe-args.txt` | 探针完整 argfile（**classpath 用正斜杠**：argfile 里 `\` 是转义符，反斜杠路径会被吃掉） |
+| `probe-out.log` | 修复后的探针完整输出（UTF-8）：`pools=1`、`LAUNCHER_OK` |
+| `probe-out-before-pool-fix.log` | 修复前的输出（14 个池、60 条 `Too many connections`）—— 对照用 |
+| `resourcedb-probe-args.txt` / `resourcedb-probe-out.log` | `ResourceDbProbe --resources --redis` 的 argfile 与输出 |
+| `README.md` | 结论、读法、复现命令 |
+
+## 15. 还债：三条 parity 改成 golden 向量，`dbconnector` 从 test 作用域也删掉（2026-11-19）
+
+### 15.1 改了什么
+
+| 用例 | 改前（参照物） | 改后（golden） |
+|---|---|---|
+| `ScopedConfParityTest` | 实时 `new ResourceConf(...)` + Proxy 假 `Db`/`ResultSet`（432 次单值 + 54 次整表） | `src/test/resources/golden/scoped-conf.tsv`：**108 个整表 + 864 个单值**，逐行比对 |
+| `ResourceDbConfigLoaderTest` | 实时 `new DbResource(...)`，逐项比库组/库/池 | `golden/resource-db.tsv`：14 组 / 14 库 / 14 池的 className、realName、三个开关、url、user、属性；**不含口令**（只断言非空） |
+| `DbSelectorParityTest` | 实时反射 `DbGroupFactory.createDbConnGroup` + 真实资源库 | `golden/db-selector.tsv`：BASE（基线资源库）+ **SYN（手工构造的三种形状，不依赖任何库）** |
+
+SYN 段是这次新增的：三种库组各构造一份**多库**输入（`synsingle` 1 个库、`synzone` 4 个库按 id、
+`synuser` 4 个库分段+哈希），把 `id-1` 与 `id%step%divisor` 的分支覆盖到 —— 只靠基线（每个组 1 个库）
+是测不出算法细节的。
+
+### 15.2 怎么重新生成（唯一权威做法）
+
+生成器**不留在仓库里**（它要外部构件才能跑），重建时写一个临时 JUnit 用例：
+
+1. `ScopedConf`：同一批 `ConfRow` → `new ResourceConf(app, stubDb(rows), "ResourceConf")`，
+   遍历 (dataset × appScopes × type × scopes × key × default)，输出 `MAP`/`VAL` 两种行；
+2. `DbSelector`：真实资源库用 `new DbResource(ResourceRoot.createInstance(...))`；
+   合成用例用反射构造 `DbGroupInfo` / `DbInfo` / `MasterSlaveInfo`（构造器都是包私有），
+   再反射调 `DbGroupFactory.createDbConnGroup`。**库组名必须是库别名的前缀**
+   （`synzone` 的库叫 `synzone_0`…，否则 `IdSingleDbGroup` 构造器里 `substring` 越界）；
+3. `ResourceDbConfigLoader`：`new DbResource(ResourceRoot.createInstance(...))`，逐组/库/池输出。
+4. 输出到 `mainserver/target/golden/*.tsv`，复制到 `mainserver/src/test/resources/golden/`。
+
+### 15.3 判据（都实测）
+
+- 删掉 `<dependency>dbconnector</dependency>` 后三条用例仍绿：**11 / 0 / 0**；
+- **敏感性（1:1）**，三个算法各注入一次，三条用例分别红：
+  - `ScopedConf#getConfValue` 的 `self2max()` → `max2self()`：`expected:<[3]00> but was:<[1]00>`；
+  - `DbSelector` 的 `id - 1` → `id`：`synzone` 默认库 `synzone_0` → `synzone_1`；
+  - `ResourceDbConfigLoader` 的 db 作用域 `[组, 别名]` → `[别名, 组]`：库组实现类 / 池字段对不上。
+- 每次注入后都**删 `target/classes` 重编译**。本次第一次注入把 `SENSITIVITY` 写进了代码中间，
+  编译失败、用例根本没跑 —— 差点得到「注入不生效」的假结论（判据是编译退出码，不是「测试全绿」）。
+
+### 15.4 失效条件
+
+- 配置解析语义变了（新增优先级维度）→ 重新生成 `scoped-conf.tsv`；
+- 基线资源库（`platform/db/90-*.sql` / `92-local-*.sql`）变了 → 重新生成 `resource-db.tsv`
+  与 `db-selector.tsv` 的 BASE 段；
+- 选库公式变了 → 重新生成 `db-selector.tsv`。
+- 反过来：**不要为了「让它绿」去改 golden**。golden 是外部实现的答案快照，
+  改它等于改事实来源；先确认是「实现错了」还是「外部本来就那样」。

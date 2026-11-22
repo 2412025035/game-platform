@@ -10,6 +10,7 @@ import com.zyd.game.engine.api.session.SessionCloseReason;
 import com.zyd.game.engine.api.message.MessageCreator;
 import com.zyd.game.engine.config.EngineConfigYaml;
 import com.zyd.game.engine.message.admin.AdminMessageCreator;
+import com.zyd.game.engine.handler.ResourceReloadReport;
 import com.zyd.game.engine.api.message.admin.AdminRequest;
 import com.zyd.game.engine.api.message.admin.AdminResponse;
 
@@ -154,9 +155,23 @@ public class AdminMessageHandler extends MessageAsynHandler<AdminRequest, AdminR
 		}
 	}
 
+    /**
+     * {@code reload_proto}：重载全部处理器的协议资源（CmdPb 族真正干活的是
+     * {@code ProtobufDescriptorPool} + {@code ProtobufMappingPool}）。
+     *
+     * <p><b>应答按真实结果给</b>（2026-11-20 改）：过去这里无条件回 {@code SUCCESS}，
+     * 于是"协议文件坏了、一个都没装上"与"全部装上"在 GM 眼里一模一样 ——
+     * 而这两种情况下一条 CmdPb 请求的结果完全不同（后者正常、前者全部报 type not exist）。
+     * 现在失败回 {@link AdminResultCode#EXECUTE_FAIL}，正文是
+     * {@link ResourceReloadReport#summary()}（参与个数 + 失败明细）。
+     */
     private void handleReloadProto(Session recipient) {
-		engine.getMessageHandlerFactory().reload();
-		sendAdminResponse(recipient, AdminResultCode.SUCCESS, "SUCCESS");
+		ResourceReloadReport report = engine.getMessageHandlerFactory().reload();
+		if (report.isSuccess()) {
+			sendAdminResponse(recipient, AdminResultCode.SUCCESS, report.summary());
+		} else {
+			sendAdminResponse(recipient, AdminResultCode.EXECUTE_FAIL, report.summary());
+		}
     }
 
     /**

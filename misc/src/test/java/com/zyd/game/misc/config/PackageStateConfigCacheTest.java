@@ -263,4 +263,36 @@ public class PackageStateConfigCacheTest {
         assertFalse("using 不同就是不相等", one.equals(other));
         assertTrue("toString 带主键，排障时能直接定位", one.toString().contains("1_100_1.0.0"));
     }
+
+    /**
+     * 轮数 / 失败数 —— 与 {@code CommonConfigCache} 同一口径（GM {@code print_info} 会读两边的状态串）。
+     *
+     * <p>敏感性：删掉 {@code reload()} 里的 {@code reloadCount.incrementAndGet()} → 这条红。
+     */
+    @Test
+    public void reloadCountersTrackAttemptsAndFailures() {
+        FakeConfigRowSource source = sourceWith(null,
+                Collections.singletonList(usingRow(1, "100", "1.0.0")));
+        PackageStateConfigCache cache = new PackageStateConfigCache(source);
+        assertEquals(0L, cache.getReloadCount());
+        assertEquals(0L, cache.getReloadFailureCount());
+
+        cache.reload();
+        assertEquals(1L, cache.getReloadCount());
+        assertEquals(0L, cache.getReloadFailureCount());
+        assertTrue("成功后要记结束时刻", cache.getLastReloadFinishedAtMS() > 0L);
+
+        source.failWith(new IllegalStateException("boom"));
+        try {
+            cache.reload();
+            fail("刷新失败必须抛");
+        } catch (IllegalStateException expected) {
+            // 预期
+        }
+        assertEquals("失败也算一轮", 2L, cache.getReloadCount());
+        assertEquals(1L, cache.getReloadFailureCount());
+        assertTrue("状态串要带最近失败类型：" + cache.status(),
+                cache.status().contains("failures=1")
+                        && cache.status().contains("lastFailure=IllegalStateException"));
+    }
 }

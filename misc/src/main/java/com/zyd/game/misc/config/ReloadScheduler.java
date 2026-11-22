@@ -5,7 +5,7 @@ package com.zyd.game.misc.config;
  *
  * <p><b>为什么不用现成的调度接口</b>：本仓库现成的 {@code IKuScheduleManagement} 来自外部工具库
  * （{@code utils} 构件）。如果 {@code misc} 直接依赖它，就把外部构件引进了公共层 ——
- * 而 {@code misc} 的约束是<b>零第三方依赖</b>（见 {@code misc/pom.xml} 与
+ * 而 {@code misc} 的约束是<b>公共层不认识引擎与角色</b>（见 {@code misc/pom.xml} 与
  * {@code MiscClasspathIsolationTest}）。所以这里定义一个最小端口，由<b>组合根</b>适配：
  * 游戏服把 {@code SchedulerManager.Schedulor} 包一层，其它角色（发布进程 / GM）可以给
  * {@code ScheduledExecutorService} 的适配，或者干脆不调度、只在收到管理命令时手动 {@code reload()}。

@@ -56,6 +56,17 @@ public final class CommonConfigCache {
 
     private volatile RuntimeException lastReloadFailure;
 
+    /** 刷新次数（含失败）。{@link #reload()} 每次进入就 +1 —— 它是「热更到底在不在跑」的判据。 */
+    private final java.util.concurrent.atomic.AtomicLong reloadCount =
+            new java.util.concurrent.atomic.AtomicLong();
+
+    /** 刷新失败次数。与 {@link #lastReloadFailure()} 配合：一个是累计量，一个是最近原因。 */
+    private final java.util.concurrent.atomic.AtomicLong reloadFailureCount =
+            new java.util.concurrent.atomic.AtomicLong();
+
+    /** 最近一次刷新结束的时刻（成功或失败都更新）。 */
+    private volatile long lastReloadFinishedAtMS;
+
     private volatile ReloadScheduler.Handle reloadHandle;
 
     public CommonConfigCache(ConfigRowSource rowSource) {
@@ -70,6 +81,7 @@ public final class CommonConfigCache {
      */
     public int reload() {
         reloadLock.lock();
+        reloadCount.incrementAndGet();
         try {
             Map<String, String> loaded = new TreeMap<String, String>();
             List<List<String>> rows = rowSource.query(SELECT_ALL_SQL);
@@ -92,8 +104,10 @@ public final class CommonConfigCache {
             return loaded.size();
         } catch (RuntimeException e) {
             this.lastReloadFailure = e;
+            reloadFailureCount.incrementAndGet();
             throw e;
         } finally {
+            lastReloadFinishedAtMS = System.currentTimeMillis();
             reloadLock.unlock();
         }
     }
@@ -156,6 +170,35 @@ public final class CommonConfigCache {
     /** 最近一次刷新的失败原因；最近一次成功之后就是 {@code null}。给健康检查/日志用。 */
     public RuntimeException lastReloadFailure() {
         return lastReloadFailure;
+    }
+
+    /** 刷新次数（含失败）。周期任务每跑一轮 +1 —— 「轮数不涨」就是热更停了。 */
+    public long getReloadCount() {
+        return reloadCount.get();
+    }
+
+    /** 刷新失败次数。 */
+    public long getReloadFailureCount() {
+        return reloadFailureCount.get();
+    }
+
+    /** 最近一次刷新结束的时刻（毫秒，成功或失败都更新）；从未刷新过为 0。 */
+    public long getLastReloadFinishedAtMS() {
+        return lastReloadFinishedAtMS;
+    }
+
+    /**
+     * 一行状态串（GM {@code print_info} 与 {@code reload_config} 用）。
+     *
+     * <p><b>为什么要有它</b>：v1 热更的教训是「跑没跑看不出来，于是没人敢信」。这行把
+     * 轮数 / 失败数 / 最近失败类型放在一起，GM 一眼就能判断是「没跑」「跑了但一直失败」还是「正常」。
+     */
+    public String status() {
+        RuntimeException failure = lastReloadFailure;
+        return "rounds=" + reloadCount.get()
+                + " failures=" + reloadFailureCount.get()
+                + " lastFinishedAtMS=" + lastReloadFinishedAtMS
+                + (failure == null ? "" : " lastFailure=" + failure.getClass().getSimpleName());
     }
 
     public String getValueAsString(String key) {

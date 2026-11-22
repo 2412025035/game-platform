@@ -27,5 +27,10 @@
  * <p>
  * <b>边界</b>：{@code reload()} 是给管理命令用的运行时重载入口，已放宽为 {@code public}
  * （调用方 {@code AdminMessageHandler} 在子包）。处理器必须可重入地处理"资源被换掉"这件事。
+ * <p>
+ * <b>重载的结果必须回给 GM，而不是只进日志</b>（2026-11-20）：{@code reload()} 返回
+ * {@link com.zyd.game.engine.handler.ResourceReloadReport}，命令按它决定
+ * {@code SUCCESS} / {@code EXECUTE_FAIL}。过去它返回 {@code void}、应答恒为 {@code SUCCESS}，
+ * 于是「协议资源全坏了」与「全部装上」在 GM 眼里一模一样。
  */
 package com.zyd.game.engine.handler;
