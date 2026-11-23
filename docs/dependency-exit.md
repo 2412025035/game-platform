@@ -268,12 +268,13 @@ GM 工具发的是**引擎 admin 通道**（`AdminRequest`），而 `reload_prot
 |---|---|---|
 | 1 | **通知进程获取新配置、刷新进程内缓存** | **已做**：`reload_config`（两张表）+ 30 秒周期；`reload_proto`（协议资源） |
 | 2 | **让在线用户退出游戏**，重连时才会去拿新版本 | **已做**：`reload_config kick` —— 刷新成功后把在线用户全部踢下线（`config_updated` + 「游戏配置已更新，请重新登录获取最新内容。」） |
-| 3 | 客户端重连时**带上自己缓存的版本**，服务端比对后才下发新内容 | **服务端侧已就绪**：玩法配置进进程内版本缓存（`GameplayConfigCache`，随 `reload_config` / 30 秒周期刷新）+ GM `config_version` 能查各族版本；**客户端协议未定**（cmd 与载荷属于外部工程的 `.proto`，本工程不维护），所以「比对后下发」这一段还没接 |
+| 3 | 客户端重连时**带上自己缓存的版本**，服务端比对后才下发新内容 | **已做（2026-11-23）**：协议放本工程自有协议面（`platform/proto/config_handshake.proto`，cmd `90_1_0`，包 `platform.cs.config`），服务端 `ConfigHandshakeListeners`，mock 客户端 `ConfigHandshakeClient`；端到端探针已跑通（见 §6.7a） |
 
-**第 3 步为什么只做了服务端侧**：新增一条客户端命令要改外部工程的 `.proto` 并重新生成 `.ds`
-（`proto_desc_set` / `proto_mapping`），那不是本仓库的产物。在协议定下来之前，先把
-「服务端认为的版本是多少」变成可查的（`config_version`），比先发明一条只有服务端认识的线上命令安全得多 ——
-否则客诉「我拿到的是旧配置」时，仍然分不清是客户端没更新、服务端没刷、还是发布没生效。
+**为什么第 3 步当初只做了服务端侧**（历史，已被 §6.7a 取代）：新增一条客户端命令原本要改外部工程的
+`.proto` 并重新生成 `.ds`（`proto_desc_set` / `proto_mapping`），那不是本仓库的产物。
+当时的判断是「在协议定下来之前，先把『服务端认为的版本是多少』变成可查的（`config_version`）」——
+这一步做对了：它让客诉「我拿到的是旧配置」在协议落地之前就能拆成「客户端没更新 / 服务端没刷 / 发布没生效」。
+最终的做法是**把协议定义挪进本工程**（`platform/proto/`），而不是等外部工程排期。
 
 **为什么第 2 步必须存在**（而不是「刷了缓存就行」）：玩家对象里的属性是从旧配置派生的
 （缓存表、派生值、战斗参数……）。只刷新进程缓存而不踢人，会让同一条会话里同时存在
@@ -311,6 +312,62 @@ GM 工具发的是**引擎 admin 通道**（`AdminRequest`），而 `reload_prot
     其余判据不变 —— 证明「没启用」不会把启动或刷新搞挂。
   留底：`platform-results/2026-11-20_gameplay-config-cache/`。
 
+#### 6.7a 客户端握手（2026-11-23）：把协议定义挪进本工程，不再等外部 `.proto`
+
+用户 2026-11-23 拍板：**协议定义放 `platform/proto/`**（自有协议面，不碰外部工程），**mock 客户端自己写**。
+于是「热更第 3 步」从「卡在外部工程排期」变成一次普通的协议落地。
+
+| 文件 | 内容 |
+|---|---|
+| `platform/proto/config_handshake.proto`（新） | `ConfigVersionEntry` / `ConfigHandshakeRequest` / `ConfigEntry` / `ConfigFamilyPayload` / `ConfigHandshakeResponse`，包 `platform.cs.config` |
+| `platform/proto/ds/config_handshake.ds`（新，构建产物入库） | `protoc` 26.1 生成；重跑字节不变（SHA256 `15BEAC6F…D004`） |
+| `platform/proto/mapping/config_handshake.xml`（新） | cmd `90_1_0` → req/resp；外部映射里 `90_*` 为 0 条（实测），属于本工程自留段 |
+| `engine/.../handler/cmd/CmdPbMessageHandler.java` | 两个 `-D` 支持 `;` 多路径；**必须一次性 `loadFiles`**（描述符池整体替换） |
+| `mainserver/.../config/GameplayConfigCache.java` | `snapshot(family)` → `ContentSnapshot(version, entries)`：版本与内容同源 |
+| `mainserver/.../config/ConfigHandshakeListeners.java`（新） | `@ListenCmdPbRequest("90_1_0")`；四条比对规则 + `disabled` / `notInitialized` 两个状态串 |
+| `mainserver/.../dev/ConfigHandshakeClient.java`（新） | mock 客户端：自己从 `.ds` 建 `FileDescriptor`（不能用进程级描述符池，否则同 JVM 时会冲掉外部描述符） |
+| `mainserver/.../dev/OwnEngineWorkDir.java` | `applySystemProperties(workDir, protoRoot, extraProtoDir)`：把 `<extra>/ds`、`<extra>/mapping` 追加到两个 `-D` |
+| `mainserver/.../dev/ServerLauncherProbe.java` | `--extra-proto=`、`--handshake-ds=`；判据 `LAUNCHER_CONFIG_HANDSHAKE_FIRST/SECOND`（没配玩法配置库时打 `_DISABLED`） |
+
+**四条比对规则**（少一条就会出现「客户端永远拿不到新内容」或「每次白拉一整族」）：
+
+1. 客户端报了、服务端有、版本相同 → 进 `consistent`，不下发内容，**也不读库**（一致是常态）；
+2. 客户端报了、服务端有、版本不同 → 整族下发服务端当前版本（整族，不做差量）；
+3. 客户端报了、**服务端没有这一族** → 下发 `version=0` 的空内容，让客户端清缓存；
+4. 客户端**没报**、服务端有 → 也下发（新增一族时老客户端才收得到）。
+
+**为什么版本号必须与内容同源**：下发用的是 `snapshot(family)` 的一次读取。若先取版本、再读内容，
+两次之间正好发布，就会把**新内容标成旧版本号** —— 客户端按版本号缓存，标错的表现是
+「它以为自己是最新的，永远不再拉」，而服务端日志一切正常。
+
+**判据（2026-11-23 实测）**：
+
+- 用例 21 条全绿：`CmdPbSplitPathsTest`(6) / `ConfigHandshakeListenersTest`(7) / `GameplayConfigCacheTest`(8)；
+  6 次 1:1 注入各只红对应断言（分隔符改逗号 → 4 条红；不忽略空段 → 2 条红；
+  去掉规则 3 / 规则 4 / 版本比对恒真 / 恒假 / `snapshot` 按错版本读 / 不判「未发布」 → 各只红对应用例）。
+- 端到端（`ServerLauncherProbe` + `probe_reward` 一族）：
+  `LAUNCHER_CONFIG_HANDSHAKE_FIRST status=families=1 consistent=0 payloads=1 … payloads={probe_reward=9}`；
+  第二次（上报 9）`LAUNCHER_CONFIG_HANDSHAKE_SECOND status=families=1 consistent=1 payloads=0 consistent=[probe_reward]`；
+  第三次（上报**过时**的 8）`LAUNCHER_CONFIG_HANDSHAKE_THIRD … payloads={probe_reward=9} reported={probe_reward=8}`
+  —— 这一条是规则 2 的端到端判据，与第二次互为反面；
+  最后 `LAUNCHER_OK`。
+- 真发布一轮（2026-11-23 12:24）：独立进程 `GameplayConfigPublishProbe` 把 `probe_reward` 从 v9 发到 v10
+  （`reward.daily` 200 → 250），新起探针拿到 v10，客户端报 v9 → 收到 v10 的**新内容**
+  （`reward.daily=250`）。证明「版本变了内容也变了」，不是版本号空转。
+- 规则 3 端到端（2026-11-23 12:37）：临时族 `probe_ghost` 发布后，在探针 hold 期间删掉它的两行，
+  等一轮 30 秒刷新把缓存丢掉，独立客户端报 `probe_ghost=1` → 回
+  `status=families=2 … payloads={probe_ghost=0, probe_reward=10}`、
+  `HANDSHAKE_PAYLOAD family=probe_ghost version=0 entries={}`。
+  即「服务端已经没有这一族 → 让客户端清缓存」，且同批的 `probe_reward` 不受影响。
+
+**踩到的两个坑**（都已解决）：
+
+- **映射 XML 被写坏**：一次写文件把某个中文字符截断、**吃掉了紧跟的 `"`**，报错是
+  「`<` 是无效的特性字符 第16行」—— 看起来像 XML 结构错，其实是字符被截断。
+- **只 `compile` 了 engine 没 `install`**：探针 classpath 用的是本地仓库里的 `engine-1.0.0.jar`，
+  于是跑的还是不支持 `;` 多路径的旧 jar —— 整串 `a;b` 被当成一个路径，两个池都空，
+  症状是 `NOT EXIST cmd2Msg mapping! cmd=0_0`。改 engine 后必须 `mvn install` 再跑探针。
+
 #### 6.7b 跨进程广播（2026-11-20）：让「刷新了配置」这件事走出本进程
 
 多服部署下，一个服改完配置、其余服不知道 —— 各自的 30 秒周期会让集群在**最多 30 秒**里
@@ -320,7 +377,7 @@ GM 工具发的是**引擎 admin 通道**（`AdminRequest`），而 `reload_prot
 
 1. **广播的产物是「版本变化」，不是「重载」**：接收方按版本比对、只在新版本时重读。
    **已落地**（2026-11-20）：版本用**内容指纹**表达（见下），接收方比对后决定要不要重读、要不要踢人；
-   与「客户端握手按版本号比对」是同一思路的两处应用（客户端那一步仍卡在外部 `.proto`）。
+   与「客户端握手按版本号比对」是同一思路的两处应用（客户端那一步 2026-11-23 已落地，见 §6.7a）。
 2. **星形扇出**：只有发起方扇出，接收方只刷新、**不再转发** —— 结构上不可能成环，
    不需要跳数上限，也不需要「谁是上游」这种状态。代价是发起方要知道全部对端。
 3. **`requestId` 去重**：重试与运维连点会让同一次广播被投递两次，不去重的后果是
@@ -356,6 +413,43 @@ GM 工具发的是**引擎 admin 通道**（`AdminRequest`），而 `reload_prot
 **为什么版本比对只作用在接收方**：发起方是本机的显式运维动作（人就在这台服上），
 `reload_config kick` 的语义一直是「刷了就踢」；接收方是**被动通知**，没有人在那台服上做决定，
 所以它按内容决定要不要动作。这个不对称是有意的。
+
+#### 6.7c 逐台结论与超时（2026-11-23 实测，WSL + `tc netem`）
+
+跨主机验证之后又补了两件真跨机才会遇到的问题（环境与日志见
+`platform-results/2026-11-23_broadcast-timeout-and-perpeer/`）：
+
+**① 一台失败不拖垮整批**：A 配两台对端（一台活着、一台没人监听），
+`peers=2 ok=1 failed=1`，明细逐台给出原因。运维据此**只补那几台**，不必整批重发。
+
+**② `deadlineMs` 必须覆盖握手，不是一次 RTT**：`grpcCaller` 每次广播新建连接，
+单次调用要付 TCP 握手 + HTTP/2 settings + 一次请求响应 ≈ **3–5 个 RTT**。实测：
+
+| 链路延迟 | `deadlineMs` | 结果 |
+|---|---|---|
+| 0 | 2000 | ok |
+| 400ms | 2000 | **失败**（1.97s，卡在握手后） |
+| 400ms | 8000 | ok |
+| 2500ms | 5000 | **失败**（4.97s，握手还没走完） |
+
+含义：默认 2000 只适合 RTT ≲ 100ms 的内网；跨机按 `≥ 8 × RTT` 估。
+**不要**为跨机把默认值调大 —— 内网里 2 秒足够，调大只会让「真挂了的对端」拖慢整批。
+
+**③ 「FAIL」不等于「没执行」**：400ms 延迟 + 2 秒 deadline 那一轮，A 报
+`FAIL … DEADLINE_EXCEEDED`，而 B 的日志里**同一条 `requestId`** 是 `内容未变，跳过刷新` ——
+对端做完了、应答没在 deadline 内回来。这正是 `requestId` 去重的理由：带同一个 id 重试只会回
+`duplicate`，不会把配置刷两遍、人踢两遍。（当前 GM 命令每次生成新 id，所以「整批重发」仍会再刷一次 ——
+逐台结论就是为了避免整批重发。）
+
+**④ 对端冻结 / 被杀 / 重启（2026-11-23 补测，`platform-results/2026-11-23_broadcast-peer-death/`）**：
+
+| 对端状态 | 发起方看到的 |
+|---|---|
+| `kill -STOP`（冻结，端口仍 LISTEN） | `DEADLINE_EXCEEDED`（到点）；恢复后**对端日志里一条都没有** —— 请求根本没发出去（gRPC 连服务端 SETTINGS 都收不到） |
+| `kill -9`（进程消失，端口关闭） | 同样 `DEADLINE_EXCEEDED` —— **与「链路慢」不可区分**（Windows→WSL 的 NAT 对未监听端口不回 RST） |
+| 重启后 | 下一次广播 `ok=1 unchanged` —— **自动收敛**，接收方不落盘任何广播状态 |
+
+所以判据只有两条：**同一批里其它对端是否成功** + **对端日志里有没有这条 `requestId`**。
 
 **三条红线**：
 
@@ -408,8 +502,16 @@ GM 工具发的是**引擎 admin 通道**（`AdminRequest`），而 `reload_prot
     - A 的第二次广播：`ok=1 failed=0` + `ok 127.0.0.1:39602 unchanged …`，B 的日志是
       `内容未变，跳过刷新` —— **内容没变不重读、不踢人**；
     - B 的 `config_version` 最后是 `family=probe_reward version=8`，`LAUNCHER_OK`。
-  留底：`platform-results/2026-11-20_reload-broadcast/`（单进程两条路径）与
-  `platform-results/2026-11-20_reload-broadcast-2proc/`（两进程，含两份探针日志与发布日志）。
+  - **跨主机（Windows ↔ WSL2，2026-11-20 追加）**：A 在 Windows、B 在 WSL2（独立 IP `172.25.204.174`、
+    独立 TCP 栈），**两边共享同一个 MySQL 与同一个 Redis**（都在 WSL 里；Windows 上的库与缓存一行没动）。
+    A 广播到 `172.25.204.174:39602` → `peers=1 ok=1 failed=0`；B 的日志
+    `已刷新：…（本进程 fingerprint … gameplay=bb800e6f0a570743 → cc9bf6d066bb7c37）`（版本 8 → 9）；
+    第二次广播 `unchanged` + B `内容未变，跳过刷新`；B 的 `config_version` 到 `version=9`；两边 `LAUNCHER_OK`。
+    **局限**：同一台物理机（共享时钟/CPU/磁盘），默认 RTT≈0.1ms。慢网与超时**已用 `tc netem` 补测**，
+    见 §6.7c（逐台结论 + `deadlineMs` 取值 + 「FAIL 不等于没执行」）。
+  留底：`platform-results/2026-11-20_reload-broadcast/`（单进程两条路径）、
+  `platform-results/2026-11-20_reload-broadcast-2proc/`（两进程，同机）、
+  `platform-results/2026-11-20_reload-broadcast-wsl/`（**跨主机**：环境搭建步骤、9 条坑、复跑时序）。
 
 
 

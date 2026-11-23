@@ -34,6 +34,18 @@ import com.zyd.game.protobuf.support.ProtobufMappingPool;
  * 那比"起不来"难查得多。</li>
  * </ul>
  *
+ * <p>
+ * <b>每个属性可以用 {@code ;} 给多个路径（2026-11-23 加）</b>：外部工程产出的协议资源
+ * 与本工程自有的协议资源（{@code platform/proto/} 下的 {@code .ds} 与映射 {@code .xml}）
+ * 放在不同目录，而两边都要能被 CmdPb 解析到。
+ * <ul>
+ *   <li>多个路径必须<b>一次性</b>交给同一次 {@code loadFiles} 调用：描述符池是
+ *       <b>整体替换</b>语义（每次调用都会丢掉上一批），分两次调用的表现是"先加载的协议消失、
+ *       映射还在"，症状是 {@code cmd 查得到类名、建消息却报 type not exist}；</li>
+ *   <li>分隔符只用 {@code ;}，不用 {@code ,}：Windows 的路径里逗号比斜杠常见得多；</li>
+ *   <li>空段（{@code a;;b}、首尾多写的分号）会被忽略，不算配置错误。</li>
+ * </ul>
+ *
  * @param <REQ>  请求类型
  * @param <RESP> 响应类型（必须是 {@link CmdResponse} 的子类）
  * @see CmdPbWithSeqMessageHandler
@@ -83,8 +95,10 @@ public abstract class CmdPbMessageHandler<REQ, RESP extends CmdResponse> extends
 	 */
 	@Override
 	public void reloadResource() {
-		ProtobufDescriptorPool.instance.loadFiles(protoDescSetPath);
-		ProtobufMappingPool.instance.loadFiles(protoMappingPath);
+		// 多个路径必须一次性交给同一次 loadFiles：描述符池是整体替换语义，
+		// 分两次调用的表现是「先加载的协议消失、映射还在」（见类注释）。
+		ProtobufDescriptorPool.instance.loadFiles(splitPaths(protoDescSetPath));
+		ProtobufMappingPool.instance.loadFiles(splitPaths(protoMappingPath));
 		ProtoResourceConsistency.Report report = ProtoResourceConsistency.check();
 		if (report.danglingCount() > 0) {
 			EngineLogger.defaultLog.warn("<CmdPbMessageHandler> 协议资源已重载，但映射表里有 {} 条 cmd "
@@ -92,6 +106,28 @@ public abstract class CmdPbMessageHandler<REQ, RESP extends CmdResponse> extends
 					+ "这些 cmd 的请求会报 type not exist；处理办法是重新生成映射表，不要指望重载能清掉它们。",
 					report.danglingCount(), report.summary());
 		}
+	}
+
+	/**
+	 * 把一个（可能是多路径的）配置值拆成路径数组。
+	 *
+	 * <p>分隔符只用 {@code ;}：Windows 的路径里逗号比斜杠常见得多，用逗号拆会把
+	 * {@code D:\a,b\x.ds} 拆坏。空段忽略 —— 首尾多写一个分号不该让服务起不来。
+	 *
+	 * @return 至少一个元素（调用方已在构造期校验过非空；这里只负责拆分与去空白）
+	 */
+	static String[] splitPaths(String raw) {
+		if (raw == null) {
+			return new String[0];
+		}
+		List<String> paths = new ArrayList<String>(2);
+		for (String part : raw.split(";")) {
+			String trimmed = part.trim();
+			if (!trimmed.isEmpty()) {
+				paths.add(trimmed);
+			}
+		}
+		return paths.toArray(new String[0]);
 	}
 
 	/**

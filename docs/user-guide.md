@@ -649,6 +649,58 @@ java -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 `
 - **顺序**：本地刷新 → 扇出 → 本地踢人；刷新失败就**不扇出**（本地都没刷上却让对端刷了，
   集群会长期不一致，而两边日志都写着成功）。
 - **`token` 是唯一的收窄手段**：不配 = 任何能连到该端口的人都能让这台服刷新并踢人。
+- **`deadlineMs` 要覆盖「握手」，不是一次 RTT**：每次广播**新建连接**，单次调用要付
+  TCP 握手 + HTTP/2 settings + 一次请求响应 ≈ **3–5 个 RTT**。实测（Windows↔WSL2 + `tc netem`）：
+  400ms 延迟时 `deadlineMs=2000` **失败**、8000 成功；2500ms 延迟时 5000 仍失败。
+  默认 2000 只适合 RTT ≲ 100ms 的内网；跨机部署按 `≥ 8 × RTT` 估。**不要**因此调大默认值 ——
+  内网里 2 秒足够，调大只会让「真挂了的对端」拖慢整批。
+- **「FAIL」不等于「没执行」，但也可能真的没执行**：两种超时在发起方看起来**完全一样**
+  （都是 `DEADLINE_EXCEEDED`），只有对端日志能区分：
+  - 对端日志**有**这条 `requestId` → 已执行，应答丢了（实测：400ms 延迟 + 2 秒 deadline，
+    A 报超时而 B 的日志是 `内容未变，跳过刷新`）。重发同一 id 会被去重；
+  - 对端日志**没有**这条 `requestId` → 请求**根本没离开发起方**（实测：对端进程被 `kill -STOP`
+    冻结时，gRPC 连 HTTP/2 的 SETTINGS 都收不到，请求压根没发出去）。重发是安全的。
+- **两种失败形态不要混淆**：端口没人监听可能表现为 `DEADLINE_EXCEEDED`（连接一直挂着 ——
+  Windows→WSL 的 NAT 对未监听端口不回 RST）也可能表现为 `UNAVAILABLE`（连接被拒）。
+  要判断「是对端挂了还是链路慢」，看**同一批里其它对端是否成功**，再看**对端日志**。
+- **对端重启后自动收敛**：接收方不落盘任何广播状态，它要做的只有「按库重读一遍」。
+  实测 `kill -9` 对端 → 重启 → 下一次广播就是 `ok=1 unchanged`，不需要人工补数据。
+
+**客户端握手（热更第 3 步，cmd `90_1_0`）**：前两步（刷新缓存 / 让在线玩家退出）之后，客户端重连时
+上报本地各族版本，服务端只下发不一致的族。协议定义在 `platform/proto/config_handshake.proto`，
+**不进外部工程**（`90_*` 前缀在外部映射里为 0 条，属于本工程自留段）。
+
+- **上行**：`ConfigHandshakeRequest{ entries[{family, version}] }` —— 一次报全部族；
+  `version=0` 表示「我没有任何一版」。
+- **下行**：`ConfigHandshakeResponse{ consistent[{family, version}], payloads[{family, version, entries[{key,value}]}], status }`。
+- **四条比对规则**（少一条就会出现「客户端永远拿不到新内容」或「每次白拉一整族」）：
+  1. 版本相同 → 进 `consistent`，**不下发内容、也不读库**（一致是常态，白读一次库就是每连接一次往返）；
+  2. 版本不同 → 整族下发服务端当前版本（**整族，不做差量**：族还很小，差量会把「版本↔内容」变成补丁链）；
+  3. 客户端报了、服务端没有这一族 → 下发 `version=0` 的空内容，让客户端**清掉本地缓存**
+     （否则服务端删掉一族之后，客户端永远带着一份已经不存在的配置）；
+  4. 客户端没报、服务端有 → **也下发**（新增一族时老客户端才收得到）。
+- **版本号与内容必须同源**：下发用的是 `GameplayConfigCache.snapshot(family)` 的一次读取结果。
+  先取版本再读内容是两次读取，中间正好发布就会把**新内容标成旧版本号** —— 客户端按版本号缓存，
+  标错的表现是「它以为自己是最新的，永远不再拉」，而服务端日志一切正常。
+- **`status` 是给人看的**：`families=N consistent=M payloads=K`；没配玩法配置库是 `disabled`，
+  配置链还没起来是 `notInitialized`（两者都不下发，但含义不同，客户端不该把前者当后者）。
+- **服务端挂载**：引擎的 `-Dcom.zyd.game.engine.protoDescSetPath` / `-Dcom.zyd.game.engine.protoMappingPath`
+  各用 `;` 追加 `platform/proto/ds` 与 `platform/proto/mapping`（两个路径必须一次性交给同一次加载）。
+- **mock 客户端**（验协议用，不依赖外部工程）：
+
+```
+java -cp <mainserver 运行期 classpath> com.zyd.game.gameserver.dev.ConfigHandshakeClient \
+     --host=127.0.0.1 --port=60431 \
+     --ds=G:/c5001D_JDK21/platform/proto/ds/config_handshake.ds \
+     --client=probe_reward=0
+```
+
+  第一次（`--client=probe_reward=0`）会收到整族内容；把回包里的版本号带上再连一次
+  （`--client=probe_reward=9`）应当只回 `consistent`；再报一个**过时**版本（例如 `8`）应当整族下发当前版本 ——
+  这三条分别对应「客户端什么都没有」「已是最新」「还停在旧版本」，最后一条才是热更真正的路径。
+  报一个**服务端已经没有**的族（例如服务端删掉一族之后）会回 `version=0` + 空内容，客户端据此清本地缓存。
+  探针侧对应 `--extra-proto=<platform/proto>` + `--handshake-ds=<.../config_handshake.ds>`，
+  判据行是 `LAUNCHER_CONFIG_HANDSHAKE_FIRST` / `_SECOND` / `_THIRD`（没配玩法配置库时打 `_DISABLED`）。
 
 **发一版玩法配置**（运维工具，不启动引擎；库连接同样用 `-Dcom.zyd.game.gameplayConfig.dbProperties`）：
 
@@ -909,6 +961,9 @@ EventLoop，配置级）；② 会话处理 offload 到线程池（引擎侧改�
 | 对端明细是 `ok … unchanged` | 对端加载到的内容与你一样（同一个版本） | 这是**正常结论**，不是失败：它没有重读、也没有踢人。要确认对端真的换了内容，看它的日志 `<PeerReloadOperation> … 已刷新（本进程 fingerprint A → B）` |
 | 发起方回 `ok=0 failed=1` 且原因是 `transport=UNAVAILABLE` | 对端进程不在 / 端口不对 / 对端刚关服 | 先确认对端在监听（`event=peer.service.started`），再确认 `peers` 里的端口是**互调端口**而不是游戏端口 |
 | 日志出现 `dangling>0` 的 WARN | 协议删了消息、映射表没跟着改（两个池的重载语义相反：描述符整体替换、映射累积） | 补映射或删映射后重新 `reload_proto`；**不会自动清理**，别指望它自己好 |
+| 配置握手（cmd `90_1_0`）回 `status=disabled` | 本服没配 `-Dcom.zyd.game.gameplayConfig.dbProperties`（默认部署） | 这是**如实回报**：本服没有玩法配置。要启用就配库，不是故障 |
+| 配置握手回 `status=notInitialized` | 配置链还没起来（握手来得太早，或单测里没跑配置链） | 看启动日志 `ConfigCaches 配置缓存已就绪`；客户端稍后重试即可，别把它当成 `disabled` |
+| 配置握手连不上 / 服务端报 `NOT EXIST cmd2Msg mapping! cmd=0_0` | 引擎的 `-D…protoDescSetPath` / `-D…protoMappingPath` 没把 `platform/proto/ds`、`platform/proto/mapping` 追加进去（或用了没 `install` 的旧 engine jar） | 两个路径用 `;` 追加、**一次性**加载；改 engine 后先 `mvn install` 再跑（探针用的是本地仓库里的 jar） |
 
 ---
 

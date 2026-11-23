@@ -1,0 +1,21 @@
+
+Õ
+config_handshake.protoplatform.cs.config"F
+ConfigVersionEntry
+family (	Rfamily
+version (Rversion"Z
+ConfigHandshakeRequest@
+entries (2&.platform.cs.config.ConfigVersionEntryRentries"5
+ConfigEntry
+key (	Rkey
+value (	Rvalue"‚
+ConfigFamilyPayload
+family (	Rfamily
+version (Rversion9
+entries (2.platform.cs.config.ConfigEntryRentries"¾
+ConfigHandshakeResponseF
+
+consistent (2&.platform.cs.config.ConfigVersionEntryR
+consistentC
+payloads (2'.platform.cs.config.ConfigFamilyPayloadRpayloads
+status (	Rstatusbproto3
