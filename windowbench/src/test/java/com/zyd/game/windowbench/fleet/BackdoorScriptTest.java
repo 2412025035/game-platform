@@ -2,6 +2,7 @@ package com.zyd.game.windowbench.fleet;
 
 import com.zyd.game.windowbench.client.GameServerConnection;
 import com.zyd.game.windowbench.client.PbCodec;
+import com.zyd.game.windowbench.client.ProtoFixtures;
 import com.zyd.game.windowbench.client.StubGameServer;
 import com.zyd.game.windowbench.client.TransportSelector;
 import com.zyd.game.windowbench.fleet.script.BuiltinScripts;
@@ -10,6 +11,7 @@ import com.zyd.game.windowbench.fleet.sworn.SwornProtocol;
 import com.zyd.game.windowbench.fleet.sworn.SwornTeamOps;
 import com.zyd.game.windowbench.fleet.sworn.TeamNameGenerator;
 import com.zyd.game.protobuf.support.ProtobufMessage;
+import org.junit.BeforeClass;
 import org.junit.Test;
 
 import java.net.URI;
@@ -46,6 +48,11 @@ public class BackdoorScriptTest {
      * 复刻就得有用例钉住，否则服务端一改编码，这里会静默错。
      * 已知锚点：{@code 1#3 → 100103}（结义 183 的 {@code chapterOpenId=61} 要求）。
      */
+    @BeforeClass
+    public static void assumeProtoAssets() {
+        ProtoFixtures.assumeProtoAssetsAvailable();
+    }
+
     @Test
     public void gateIdEncodingMatchesServerConvention() {
         assertEquals("1#3 → 100000 + 1×100 + 3", 100103, Backdoor.gateIdOf(1, 3));

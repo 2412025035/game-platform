@@ -1,6 +1,7 @@
 package com.zyd.game.windowbench.fleet.cmd;
 
 import com.zyd.game.windowbench.client.PbCodec;
+import com.zyd.game.windowbench.client.ProtoFixtures;
 import com.zyd.game.windowbench.client.StubGameServer;
 import com.zyd.game.windowbench.fleet.FleetConfig;
 import com.zyd.game.windowbench.fleet.FleetRun;
@@ -9,6 +10,7 @@ import com.zyd.game.windowbench.fleet.Scripts;
 import com.zyd.game.windowbench.fleet.script.BuiltinScripts;
 import com.zyd.game.windowbench.fleet.sworn.SwornProtocol;
 import com.zyd.game.protobuf.support.ProtobufMessage;
+import org.junit.BeforeClass;
 import org.junit.Test;
 
 import java.util.List;
@@ -44,6 +46,11 @@ public class CommandScenarioTest {
      * 所以线上应该看到：探测 1（176012）→ 探测 2（176012）→ 探测 3（成功，提前收）→ 收尾 1 条。
      * 共 4 条请求，其中只有 1 条计入业务指标。
      */
+    @BeforeClass
+    public static void assumeProtoAssets() {
+        ProtoFixtures.assumeProtoAssetsAvailable();
+    }
+
     @Test
     public void retryProbesAreNotCountedButTheFinalRequestIs() throws Exception {
         PbCodec codec = PbCodec.load();

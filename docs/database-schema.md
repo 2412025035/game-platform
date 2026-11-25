@@ -162,6 +162,33 @@ DDL 出处：`platform/db/11-platform-config.sql`（**建库语句在 `00-create
 写侧是同一个包里的 `GameplayConfigPublisher`（受控发布角色用，**游戏服不要调**）。
 
 
+### 4.6c `platform_item`（**`platform` 自己的库**，2026-11-24 加）
+
+通用物品系统的持有表。货币与道具共用一张：`(UserId, ItemType, DefineId)` 唯一，
+`Amount` 是持有量。
+
+| 表 | 用途 | 谁在用 |
+|---|---|---|
+| `user_item` | 每个用户每个物品一行：数量 + 最后变更时间 | `misc` 的 `com.zyd.game.misc.item.JdbcItemStore` |
+
+DDL 出处：`platform/db/12-platform-item.sql`。四条设计约束：
+
+- **单条 SQL 增减**：增加用 `INSERT ... ON DUPLICATE KEY UPDATE Amount = Amount + VALUES(Amount)`，
+  扣减用 `UPDATE ... WHERE Amount >= ?`（`affectedRows=0` = 不足）。**不要**写成「先查再 set」——
+  并发下会互相覆盖，表现是「发的东西少了」而没有任何报错；
+- **不用显式事务**（游戏服约定）：单个物品的增减是原子的；**一次变更里的多个物品不是**，
+  中途库故障会半成功。需要原子性的业务必须设计成单条 SQL；
+- **`ItemType` 是存储契约**：`currency`（货币）/ `prop`（道具），值与外部
+  `MaterialType.CURRENCY` / `MaterialType.PROP` 一致。改名等于让已有行读不到，而不会报错；
+- **定义不在这张表里**：`DefineId` 指向配置（`ItemCatalog` 的提供方），本库不存定义，
+  所以没有外键 —— 跨库外键本来就不可用。
+
+`ItemType` 的命名约定：`Item` 是**统称**，种类是 `CURRENCY` / `PROP`；
+不要再出现 `ItemType.ITEM`（`Item(ItemType.ITEM)` 无法区分统称与某一类）。
+
+表里没有「幂等键」：可靠发放要求业务行与幂等键落在**同一条 SQL**，
+见 `docs/reliable-delivery-design-2026-11-24.md`；`ItemService` 本身不幂等。
+
 ### 4.7 资源库里 `platform` **只读**的表（外部的结构）
 
 | 表 | 用途 | 谁在用 |

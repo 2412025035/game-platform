@@ -83,6 +83,7 @@ public class EngineWebSocketRoundTripTest {
 
     @BeforeClass
     public static void loadRealProto() {
+        ProtoFixtures.assumeProtoAssetsAvailable();
         codec = PbCodec.load();
     }
 

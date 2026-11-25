@@ -620,6 +620,7 @@ java -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 `
 | 改完配置还要**让在线玩家退出**、重连时拿新内容 | `reload_config kick` | 应答在刷新摘要后面多一段 `kicked=N`；玩家客户端收到「游戏配置已更新，请重新登录获取最新内容。」后断线，服务端日志 `closeReason=config_updated` |
 | 换协议文件（`.ds` / 映射表）不重启 | `reload_proto` | 应答 `handlers=N failures=0`；有失败时回 `17` 并把 `type=…: 根因` 带在正文里 |
 | 看热更到底跑了多少轮、失败几次 | `print_info` | 正文有 `configReload:common[rounds=R failures=F lastFinishedAtMS=…] packageState[...] gameplayConfig[...]`；失败计数变化时会额外打一条 WARN |
+| 看调度器的计数（提交 / 完成 / 耗时 / 异步延迟） | `print_info` | 正文有 `counters.seriesCount:N` + 每序列一行 `counters.SchedulerStatus\|<调度器>\|<作业类型>\|<指标>:值`；`counters.dropped` 只在有丢弃时出现（序列超上限或键非法） |
 | 看玩法配置各族的当前版本 | `config_version [族名]` | 配了库回 `gameplayConfig=families=N` + 每族一行 `family=… version=… rows=… operator=…`；没配库回 `gameplayConfig=disabled` 并给出该设的 `-D` |
 | 一个服改完配置，**让其余服也刷** | `reload_config broadcast`（可与 `kick` 组合） | 应答在刷新摘要后面接 `broadcast=requestId=… peers=N ok=N failed=N` + 逐台一行 `ok/FAIL <host:port> <结论>`；对端内容没变时那一行是 `ok … unchanged common=…`（不重读、不踢人）；**没配置广播时回 `17` + `broadcast=disabled`**（不会假装成功） |
 
@@ -666,8 +667,38 @@ java -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 `
 - **对端重启后自动收敛**：接收方不落盘任何广播状态，它要做的只有「按库重读一遍」。
   实测 `kill -9` 对端 → 重启 → 下一次广播就是 `ok=1 unchanged`，不需要人工补数据。
 
+**跨进程踢人（`kick_out_user`，RPC04 第一条链路）**：默认关闭，单服部署不用配。
+
+- `kick_out_user *|all` = **这台服上的所有人**，只走本地、不扇出（与改造前一致）。
+  要「让所有服的人都掉线」用 `reload_config kick`（广播链路）—— 两条命令各管一件事。
+- `kick_out_user <userId0[,userId1...]> [提示文案]` = **按用户投递**：本地优先，本地没有才按
+  `-Dcom.zyd.game.peer.userCallConfigPath=<文件>` 里的 `peers` **顺序**逐个问；第一个回「踢到了」
+  的就是目标，后面的不再问（按用户投递不维护「用户在哪台机器」的位置表）。
+- 配置键四个：`peers`（可选，逗号分隔的 `host:port`，**顺序就是询问顺序**，重复项自动去重）、
+  `deadlineMs`（缺省 2000，**每台**的超时；最坏耗时 ≈ 候选数 × 该值）、
+  `token`（可选；配了之后入站校验、出站携带）、
+  `zonePeers`（可选，`zoneId=host:port`，逗号分隔，一个区只能配一台）。
+  只配 `token` = 只校验入站、不向外问。
+- **路由怎么选**：配了 `zonePeers` 时，先读登录时写进 Redis 的当前位置（`sloc_`）→ 直接问该区那一台；
+  查不到位置才退回 `peers` 按顺序问。知道区号但 `zonePeers` 没配它 → 回 `NO_ROUTE`（改配置，不要重发）。
+  没配 `zonePeers` 时就是「按 `peers` 顺序逐个问」。
+- 应答**逐用户**一行：`userId=… requestId=… kicked=… reason=… detail=…`，
+  汇总行 `total=… kicked=… offline=… noRoute=… failed=…`；有 `noRoute` 或 `failed` 时结果码是 `17`。
+  - `USER_OFFLINE` = 本地与所有候选都**明确**说「不在我这」；
+  - `NO_ROUTE` = **路由解析失败**（知道用户在哪个区，但 `zonePeers` 没配那个区；或查不到位置又没有候选）。
+    这是配置问题，重发不会变好 —— 按 `detail` 补 `zonePeers` / `peers`；
+  - `FAILED` = 至少一台**没给出结论**（连不上 / 超时 / 口令不对 / 对方仍在执行）。
+    它**不是**「不在线」；重发是安全的（接收方按 `requestId` 去重，已定案的会重放原结论）。
+- **`DUPLICATE` 只表示「对方还在执行、尚未定案」**：去重表现在记录的是**结论**，
+  已完成的重试重放 `OK` / `USER_OFFLINE`。把它当成功会让「第一次其实没踢成」的重试报成功。
+- **重发与核对**：接收方按 `requestId` 去重，重试必须复用同一个 id。GM 每次执行生成新 id
+  （一批里**按用户派生**，否则第二个用户会被对端判成重复而不执行）。要核对「到底执行没有」，
+  拿应答里的 `requestId` 去搜对端日志：有它 = 请求到了；没有 = 请求没发出去（或没到）。
+- **口令**：不配 = 任何能连到互调端口的人都能踢人（与跨服互调同级别，内网信任）。
+  生产多服**建议配**，两端一致；不匹配回 `REJECTED/BAD_TOKEN`（不是成功，也不是「对端坏了」）。
+
 **客户端握手（热更第 3 步，cmd `90_1_0`）**：前两步（刷新缓存 / 让在线玩家退出）之后，客户端重连时
-上报本地各族版本，服务端只下发不一致的族。协议定义在 `platform/proto/config_handshake.proto`，
+上报本地各族版本，服务端只下发不一致的族。协议定义在 `platform/proto/config_handshake/config_handshake.proto`，
 **不进外部工程**（`90_*` 前缀在外部映射里为 0 条，属于本工程自留段）。
 
 - **上行**：`ConfigHandshakeRequest{ entries[{family, version}] }` —— 一次报全部族；
@@ -685,13 +716,14 @@ java -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 `
 - **`status` 是给人看的**：`families=N consistent=M payloads=K`；没配玩法配置库是 `disabled`，
   配置链还没起来是 `notInitialized`（两者都不下发，但含义不同，客户端不该把前者当后者）。
 - **服务端挂载**：引擎的 `-Dcom.zyd.game.engine.protoDescSetPath` / `-Dcom.zyd.game.engine.protoMappingPath`
-  各用 `;` 追加 `platform/proto/ds` 与 `platform/proto/mapping`（两个路径必须一次性交给同一次加载）。
+  各用 `;` 追加 `platform/proto/config_handshake/ds` 与 `platform/proto/config_handshake/mapping`
+ （两个路径必须一次性交给同一次加载）。
 - **mock 客户端**（验协议用，不依赖外部工程）：
 
 ```
 java -cp <mainserver 运行期 classpath> com.zyd.game.gameserver.dev.ConfigHandshakeClient \
      --host=127.0.0.1 --port=60431 \
-     --ds=G:/c5001D_JDK21/platform/proto/ds/config_handshake.ds \
+     --ds=G:/c5001D_JDK21/platform/proto/config_handshake/ds/config_handshake.ds \
      --client=probe_reward=0
 ```
 
@@ -699,7 +731,7 @@ java -cp <mainserver 运行期 classpath> com.zyd.game.gameserver.dev.ConfigHand
   （`--client=probe_reward=9`）应当只回 `consistent`；再报一个**过时**版本（例如 `8`）应当整族下发当前版本 ——
   这三条分别对应「客户端什么都没有」「已是最新」「还停在旧版本」，最后一条才是热更真正的路径。
   报一个**服务端已经没有**的族（例如服务端删掉一族之后）会回 `version=0` + 空内容，客户端据此清本地缓存。
-  探针侧对应 `--extra-proto=<platform/proto>` + `--handshake-ds=<.../config_handshake.ds>`，
+  探针侧对应 `--extra-proto=<platform/proto/config_handshake>` + `--handshake-ds=<.../config_handshake.ds>`，
   判据行是 `LAUNCHER_CONFIG_HANDSHAKE_FIRST` / `_SECOND` / `_THIRD`（没配玩法配置库时打 `_DISABLED`）。
 
 **发一版玩法配置**（运维工具，不启动引擎；库连接同样用 `-Dcom.zyd.game.gameplayConfig.dbProperties`）：
@@ -958,12 +990,16 @@ EventLoop，配置级）；② 会话处理 offload 到线程池（引擎侧改�
 | `reload_proto` 回 `17` | 有处理器重载失败（`.ds` 或映射表坏了） | 正文是 `handlers=N failures=M [type=…: 根因]`；按 type 去查那个处理器的 proto 路径 |
 | `reload_config broadcast` 回 `17` 且正文有 `broadcast=disabled` | 本进程没配 `-Dcom.zyd.game.peer.reloadBroadcastConfigPath`（或配了但文件里没有 `peers`） | 这是**如实回报**（本地刷新已生效，只是没扇出）。要广播就补 `peers`；叶子节点（只被通知）忽略即可 |
 | `reload_config broadcast` 回 `17` 且逐台明细里有 `FAIL` | 那一台连不上 / 口令不对（`BAD_TOKEN`）/ 对端刷新失败 | 按明细里那台的原因处理，然后**只补那几台**（重发整批会把已刷的服再刷一遍） |
+| `kick_out_user <id>` 回 `offline=1` 而玩家其实在线 | 该用户不在本服，且 `peers`/`zonePeers` 里没有他所在的服（或没配 `-Dcom.zyd.game.peer.userCallConfigPath`） | 补配置；单服部署这是正确结论（只有这一台） |
+| `kick_out_user <id>` 回 `noRoute=1` 且 `reason=NO_ROUTE` | **路由解析失败**：`detail` 里的 `UNKNOWN_LOCATION` = 查不到位置且没配 `peers`；`zoneId=N 没有配对端` = `zonePeers` 漏了这个区 | 按 `detail` 补配置后重发。这是配置问题，**重发原命令不会变好**。核对位置：`redis-cli get sloc_<userId>` |
+| `kick_out_user` 逐用户 `reason=FAILED` | 至少一台候选没给结论（连不上 / 超时 / 口令不对 / 对方仍在执行） | 看 `detail` 里的 peer；用应答里的 `requestId` 搜对端日志，区分「没发出」与「执行了但应答丢了」 |
+| 对端回 `BAD_TOKEN` | 两端 `token` 不一致，或发起方没配 | 对齐 `-Dcom.zyd.game.peer.userCallConfigPath` 里的 `token`；这是拒绝，**不等于**人不在线 |
 | 对端明细是 `ok … unchanged` | 对端加载到的内容与你一样（同一个版本） | 这是**正常结论**，不是失败：它没有重读、也没有踢人。要确认对端真的换了内容，看它的日志 `<PeerReloadOperation> … 已刷新（本进程 fingerprint A → B）` |
 | 发起方回 `ok=0 failed=1` 且原因是 `transport=UNAVAILABLE` | 对端进程不在 / 端口不对 / 对端刚关服 | 先确认对端在监听（`event=peer.service.started`），再确认 `peers` 里的端口是**互调端口**而不是游戏端口 |
 | 日志出现 `dangling>0` 的 WARN | 协议删了消息、映射表没跟着改（两个池的重载语义相反：描述符整体替换、映射累积） | 补映射或删映射后重新 `reload_proto`；**不会自动清理**，别指望它自己好 |
 | 配置握手（cmd `90_1_0`）回 `status=disabled` | 本服没配 `-Dcom.zyd.game.gameplayConfig.dbProperties`（默认部署） | 这是**如实回报**：本服没有玩法配置。要启用就配库，不是故障 |
 | 配置握手回 `status=notInitialized` | 配置链还没起来（握手来得太早，或单测里没跑配置链） | 看启动日志 `ConfigCaches 配置缓存已就绪`；客户端稍后重试即可，别把它当成 `disabled` |
-| 配置握手连不上 / 服务端报 `NOT EXIST cmd2Msg mapping! cmd=0_0` | 引擎的 `-D…protoDescSetPath` / `-D…protoMappingPath` 没把 `platform/proto/ds`、`platform/proto/mapping` 追加进去（或用了没 `install` 的旧 engine jar） | 两个路径用 `;` 追加、**一次性**加载；改 engine 后先 `mvn install` 再跑（探针用的是本地仓库里的 jar） |
+| 配置握手连不上 / 服务端报 `NOT EXIST cmd2Msg mapping! cmd=0_0` | 引擎的 `-D…protoDescSetPath` / `-D…protoMappingPath` 没把 `platform/proto/config_handshake/ds`、`.../mapping` 追加进去（或用了没 `install` 的旧 engine jar） | 两个路径用 `;` 追加、**一次性**加载；改 engine 后先 `mvn install` 再跑（探针用的是本地仓库里的 jar） |
 
 ---
 

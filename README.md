@@ -118,13 +118,19 @@ cd platform
 mvn -B install
 ```
 
-构建顺序由 `pom.xml` 的 `<modules>` 决定：
-`base-util → protobuf-support → actor-virtual → actor-pool → engine-api → engine → engine-demo → mainserver → windowbench`。
+实际构建顺序（Maven 按模块间依赖拓扑排序；`<modules>` 的声明顺序只是初始顺序）：
+`base-util → data-support → misc → rpc-core → server-rpc → protobuf-support → actor-virtual → actor-pool → engine-api → engine → engine-demo → mainserver → windowbench`。
 
-> **`mainserver` 有一个前置**：它仍依赖若干**外部的构件**，这些构件由仓库根的 `server/`
-> 聚合工程构建。所以本地仓库里必须先有它们（先在 `server/` 下 `mvn install`）——
-> `mvn -o` 不会去下载，缺了会报「Could not resolve dependencies」而不是编译错误。
-> 具体清单与替换优先级见 `mainserver/docs/external-dependencies.md`。
+> **不再需要先构建仓库根的 `server/`**（2026-11-23 实测）：外部构件（`com.cokutau.*`）已于
+> 2026-11-17/19 全部退出，`platform/` 的聚合构建只依赖公共库（HikariCP / Jedis / log4j / Netty / gRPC 等）。
+> 把 `platform/` 源码复制到**没有 `server/` 兄弟目录**的位置跑 `mvn -o install` → BUILD SUCCESS，
+> 证据见 `platform-results/2026-11-23_t07-no-server/`。
+> `server/` 现在只是**参考代码**（不属于本工程、也不在 AGPL 范围内）。
+>
+> **唯一的例外是 `windowbench` 的 9 个用例类**：它们要读外部业务服工程生成的
+> `target/generated-sources/proto_desc_set`（不在任何 jar 里）。纯 `platform/` 检出时这些类
+> **显式跳过**（`Assume`，报告里记为 skipped）；要用完整验证时
+> `-Dwindowbench.proto.descSet=<目录>` 指过去。见 `windowbench/docs/05-build-and-parity.md`。
 
 > **改 `actor-virtual` / `actor-pool` 之后必须重装 `engine`**：`engine` 依赖的是本地仓库里的
 > `com.zyd.game:actor-virtual` jar，不是源码。只重建 `engine` 的话跑的是旧 jar ——

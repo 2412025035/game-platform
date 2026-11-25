@@ -218,6 +218,20 @@ public class JdbcWarZoneStoreTest {
         assertEquals("其余服照常路由", 0, store.warZoneOf(purpose, BASIS, 1).groupIndex());
     }
 
+    /**
+     * <b>并发发布绝不能分配同一个版本号</b>。
+     *
+     * <p>三种结果都是合法的（2026-11-23 修：原先只认前两种，第三种被当成失败 → 全量构建偶发红）：
+     * <ol>
+     *   <li><b>发布成功</b>：版本号由存储分配，互不重复；</li>
+     *   <li><b>修订号冲突</b>：调用方带来的 {@code expectedRevision} 已经过期（返回值里 {@code published=false}）；</li>
+     *   <li><b>{@code from} 单调性拒绝</b>（{@code IllegalArgumentException}）：另一个线程先用<b>更晚的</b>
+     *       {@code from} 发布成功，本线程的 {@code from} 就变成「不晚于上一版本」了。这是存储的硬规则
+     *       （同一时刻或更早会让 {@code snapshotFor} 在该时刻有两个答案），<b>不是缺陷</b>；
+     *       4 个线程的 {@code from} 各不相同，谁先落地由调度决定，所以这条必然偶发。</li>
+     * </ol>
+     * 判据因此是：**除第 3 种以外的异常一律算失败**；且至少要有一条成功（否则这条用例什么都没验证）。
+     */
     @Test
     public void concurrentPublishesShouldNeverAllocateTheSameVersion() throws Exception {
         String purpose = newPurpose();
@@ -225,6 +239,7 @@ public class JdbcWarZoneStoreTest {
         CountDownLatch start = new CountDownLatch(1);
         CountDownLatch done = new CountDownLatch(threads);
         AtomicInteger published = new AtomicInteger();
+        AtomicInteger rejectedByFromOrdering = new AtomicInteger();
         List<Long> versions = Collections.synchronizedList(new ArrayList<>());
         List<Throwable> failures = Collections.synchronizedList(new ArrayList<>());
 
@@ -242,6 +257,15 @@ public class JdbcWarZoneStoreTest {
                         published.incrementAndGet();
                         versions.add(result.snapshotVersion());
                     }
+                } catch (IllegalArgumentException e) {
+                    // 也是预期结果：另一个线程先用**更晚的** from 发布成功，本线程的 from 就变成
+                    // 「不晚于上一版本」了 —— 存储的单调性规则（同一时刻/更早会让 snapshotFor
+                    // 在该时刻有两个答案）。只在**消息不是这条规则**时才记为失败。
+                    if (String.valueOf(e.getMessage()).contains("新版本生效起点必须晚于上一版本")) {
+                        rejectedByFromOrdering.incrementAndGet();
+                    } else {
+                        failures.add(e);
+                    }
                 } catch (Throwable e) {
                     failures.add(e);
                 } finally {
@@ -252,13 +276,47 @@ public class JdbcWarZoneStoreTest {
         }
         start.countDown();
         assertTrue("并发发布必须在 30s 内结束", done.await(30, java.util.concurrent.TimeUnit.SECONDS));
-        assertTrue("并发发布不应抛异常，实际：" + failures, failures.isEmpty());
+        assertTrue("并发发布不应抛异常（from 单调性拒绝除外），实际：" + failures, failures.isEmpty());
+        assertTrue("至少要有一次发布成功，否则这条用例什么都没验证（from 单调性拒绝 "
+                        + rejectedByFromOrdering.get() + " 次）",
+                published.get() >= 1);
 
         assertEquals("成功的版本号不能重复（版本号由存储分配）", published.get(),
                 (int) versions.stream().distinct().count());
         assertEquals("修订号必须等于成功次数", published.get(), store.currentRevision(purpose));
         assertEquals("最新版本号必须等于成功次数", published.get(),
                 store.latest(purpose).orElseThrow().snapshotVersion());
+    }
+
+    /**
+     * <b>生效起点必须晚于上一版本</b>（确定性用例，2026-11-23 加）。
+     *
+     * <p>为什么单独一条：并发用例里这条规则只在「后发起的线程 {@code from} 更早、且它读到的
+     * revision 恰好已经是最新」时才触发 —— 是竞态，不能指望它稳定覆盖（实测 5 次单跑全绿，
+     * 全量构建里偶发一次）。这里按顺序构造：先发 {@code BASIS+3d}，再用**正确的** revision
+     * 发 {@code BASIS+1d}。
+     *
+     * <p>规则本身是硬要求：同一时刻或更早会让 {@code snapshotFor} 在该时刻有两个答案
+     * （旧版本还在生效，新版本也声称已生效）。
+     */
+    @Test
+    public void publishingAnEarlierEffectiveTimeIsRejected() {
+        String purpose = newPurpose();
+        PublishResult first = append(purpose, plan(purpose, "2026-11-06",
+                List.of(List.of(1), List.of(2, 3, 4)), BASIS + 3 * DAY), BASIS + 3 * DAY, -1L, 0L);
+        assertTrue("第一条发布必须成功：" + first.reason(), first.published());
+
+        try {
+            append(purpose, plan(purpose, "2026-11-04",
+                    List.of(List.of(1), List.of(2, 3, 4)), BASIS + DAY), BASIS + DAY, -1L,
+                    store.currentRevision(purpose));
+            fail("生效起点早于上一版本必须被拒绝（否则 snapshotFor 在该时刻有两个答案）");
+        } catch (IllegalArgumentException expected) {
+            assertTrue("拒绝原因要能定位到规则本身，实际：" + expected.getMessage(),
+                    String.valueOf(expected.getMessage()).contains("新版本生效起点必须晚于上一版本"));
+        }
+        assertEquals("被拒绝的发布不能留下任何痕迹", 1L, store.currentRevision(purpose));
+        assertEquals(1L, store.latest(purpose).orElseThrow().snapshotVersion());
     }
 
     @Test

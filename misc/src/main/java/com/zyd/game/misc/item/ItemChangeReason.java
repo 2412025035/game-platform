@@ -1,0 +1,61 @@
+package com.zyd.game.misc.item;
+
+/**
+ * <b>物品变更原因</b>：写进日志与变更集，用来回答「这笔是怎么来的」。
+ *
+ * <h2>为什么是字符串而不是数字</h2>
+ * 参考实现用一整张 int 常量表，查一条日志要先反查数字含义。这里的值直接出现在
+ * 日志与排障输出里，<b>可读</b>优先；跨进程契约也不需要额外维护一份数字对照表。
+ *
+ * <h2>格式是契约</h2>
+ * 大写 + 下划线。校验在 {@link #requireValid(String)}：拼错的原因会让统计口径分裂
+ * （{@code GM_GRANT} 与 {@code gmGrant} 变成两个序列），而它不会报错。
+ *
+ * <p><b>只增不改</b>：已有的值可能出现在历史日志与统计里。
+ */
+public final class ItemChangeReason {
+
+    /** GM / 运营后台手动发放。 */
+    public static final String GM_GRANT = "GM_GRANT";
+
+    /** GM / 运营后台手动扣减。 */
+    public static final String GM_REDUCE = "GM_REDUCE";
+
+    /** 任务或活动奖励（由玩法侧发起）。 */
+    public static final String ACTIVITY_REWARD = "ACTIVITY_REWARD";
+
+    /** 消费（购买、升级等）。 */
+    public static final String CONSUME = "CONSUME";
+
+    /** 系统补偿。 */
+    public static final String COMPENSATION = "COMPENSATION";
+
+    /** 转移（转给另一个用户）。 */
+    public static final String TRANSFER = "TRANSFER";
+
+    private ItemChangeReason() {
+    }
+
+    /**
+     * 校验原因是否合法。
+     *
+     * @throws IllegalArgumentException 空、含非法字符、首尾空白
+     */
+    public static String requireValid(String reason) {
+        if (reason == null || reason.isBlank()) {
+            throw new IllegalArgumentException("变更原因不能为空：没有原因的变更在排障时无法归因");
+        }
+        if (!reason.equals(reason.trim())) {
+            throw new IllegalArgumentException("变更原因首尾不能有空白：「" + reason + "」");
+        }
+        for (int i = 0; i < reason.length(); i++) {
+            char c = reason.charAt(i);
+            boolean ok = (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
+            if (!ok) {
+                throw new IllegalArgumentException("变更原因只能是大写字母 / 数字 / 下划线（实际「" + reason
+                        + "」）：拼错会让统计口径分裂，而它不会报错");
+            }
+        }
+        return reason;
+    }
+}

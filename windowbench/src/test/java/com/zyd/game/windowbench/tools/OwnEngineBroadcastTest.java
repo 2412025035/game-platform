@@ -46,7 +46,8 @@ import com.zyd.game.windowbench.client.PbCodec;
  * </ul>
  *
  * <h2>怎么做到"确定性丢帧"</h2>
- * 回环上不丢包，所以这里<b>不制造丢包</b>，而是<b>直接发一条针对旧序号的 NACK</b>
+ * 回环上正常情况下不丢包（满负载时可能丢在 socket 缓冲，见订阅用例的缺口上限），
+ * 所以这里<b>不制造丢包</b>，而是<b>直接发一条针对旧序号的 NACK</b>
  * （{@code fromSeq=1, toSeq=2}）—— 服务端应当把第 1、2 帧从环形缓冲里补发过来。
  * 这测的是"补帧这条路真的能走通"，而不是"丢包率准不准"（后者由基准的 {@code --loss} 覆盖）。
  *
@@ -65,6 +66,15 @@ public class OwnEngineBroadcastTest {
 
     /** 载荷字节数（填充串长度）。 */
     private static final int PAYLOAD_BYTES = 32;
+
+    /**
+     * 0.6 秒内允许的序号缺口上限。
+     *
+     * <p>裸 UDP 在客户端线程被调度器挤开时会丢在 socket 缓冲里（全量构建 13 模块并行时实测出现过一次）。
+     * 服务端序号不连续是缺陷，但那种缺陷会产生大量缺口；留 2 帧的余量既不掩盖缺陷，也不让用例
+     * 变成「CPU 有多空」的断言。补帧能力由另一条 NACK 用例单独验证。
+     */
+    private static final int MAX_GAPS = 2;
 
     private static String[] savedProperties;
     private static GameServerEngine engine;
@@ -181,6 +191,12 @@ public class OwnEngineBroadcastTest {
      * <p>
      * 判据里的"帧数"取一个下界（{@code 帧率 × 0.4s}）而不是精确值：定时器与 JVM 调度都有抖动，
      * 精确断言会让用例变成"偶发失败"，而这里要守的是"服务端真的在按帧率推"，不是"调度有多准"。
+     * <p>
+     * <b>序号为什么是「严格递增 + 缺口上限」而不是逐帧 +1</b>（2026-11-23 修）：这条链路是<b>裸 UDP</b>，
+     * 客户端线程被调度器挤开时 datagram 会丢在 socket 缓冲里 —— 全量构建时实测出现过一次
+     * {@code expected:<4> but was:<5>}（13 个模块并行，读线程被挂起）。逐帧 +1 断言于是变成
+     * "CPU 有多空"的断言。服务端序号<b>不连续</b>才是缺陷，而那种缺陷会表现为大量缺口，
+     * 所以这里守：① 严格递增（绝不重排）；② 0.6 秒内缺口 ≤ {@value #MAX_GAPS} 帧。
      */
     @Test
     public void subscribingYieldsMonotonicFramesWithServerTimestamps() throws Exception {
@@ -191,9 +207,14 @@ public class OwnEngineBroadcastTest {
             long deadline = System.nanoTime() + 600_000_000L;   // 收 0.6 秒
             long lastSeq = firstSeq - 1;
             int frames = 0;
+            int gaps = 0;
             while (System.nanoTime() < deadline) {
                 BroadcastFrame frame = receiveFrame(client);
-                assertEquals("序号必须逐帧 +1（回环上不丢包）", lastSeq + 1, frame.seq);
+                assertTrue("序号必须严格递增（回环 UDP 在 CPU 争用下可能丢帧，但绝不重排）："
+                        + lastSeq + " → " + frame.seq, frame.seq > lastSeq);
+                if (frame.seq != lastSeq + 1) {
+                    gaps++;
+                }
                 assertTrue("帧延迟必须为正（sentAtNanos 是服务端发出时刻）：" + frame.latencyMicros,
                         frame.latencyMicros >= 0);
                 assertTrue("帧延迟不该超过 1 秒（超过说明 sentAtNanos 被截断或时钟不同源）："
@@ -205,6 +226,8 @@ public class OwnEngineBroadcastTest {
             int minimum = FRAME_RATE_HZ * 4 / 10;   // 0.4s 的帧数
             assertTrue("0.6 秒内至少该收到 " + minimum + " 帧（" + FRAME_RATE_HZ + "Hz），实际 " + frames,
                     frames >= minimum);
+            assertTrue("0.6 秒内缺口必须 ≤ " + MAX_GAPS + " 帧（回环 UDP 在满负载下会丢在 socket 缓冲；"
+                    + "缺口更多说明服务端序号不连续），实际 " + gaps + "/" + frames, gaps <= MAX_GAPS);
             assertTrue("前提：这条会话必须是已认领的", session.isValidated());
         }
     }

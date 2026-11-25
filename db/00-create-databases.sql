@@ -23,3 +23,10 @@ CREATE DATABASE IF NOT EXISTS `platform_warzone`
 CREATE DATABASE IF NOT EXISTS `platform_config`
   DEFAULT CHARACTER SET utf8mb4
   COLLATE utf8mb4_bin;
+
+-- 通用物品系统的持有表（2026-11-24 加）：见 12-platform-item.sql。
+-- 单独一个库而不是塞进 platform_config：物品是<b>高频写入</b>的玩家数据，
+-- 与「随版本发布、低频写」的玩法配置混在一个库里，备份/回滚/权限都会互相牵制。
+CREATE DATABASE IF NOT EXISTS `platform_item`
+  DEFAULT CHARACTER SET utf8mb4
+  COLLATE utf8mb4_bin;

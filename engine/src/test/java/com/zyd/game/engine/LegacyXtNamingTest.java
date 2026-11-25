@@ -133,19 +133,33 @@ public class LegacyXtNamingTest {
                 frozenKeySeen);
     }
 
-    /** 从本模块目录往上找 {@code platform/pom.xml}（用例运行目录是模块根）。 */
+    /**
+     * 从本模块目录往上找 platform 根（用例运行目录是模块根）。
+     *
+     * <p><b>按结构识别，不按目录名</b>（2026-11-23 修）：过去要求目录名叫 {@code platform}，
+     * 于是把检出改名（例如 {@code platform-main}）会让这条守卫用例直接抛异常 ——
+     * 而 T07 的「独立交付」恰恰允许换个目录名。现在的判据是「有 pom.xml，且 engine/ 与
+     * base-util/ 子模块也在」——这三个同时存在才可能是本工程的聚合根。
+     */
     private static Path findPlatformRoot() {
         Path cursor = Path.of("").toAbsolutePath();
         for (Path p = cursor; p != null; p = p.getParent()) {
-            if (Files.isRegularFile(p.resolve("platform").resolve("pom.xml"))) {
-                return p.resolve("platform");
+            Path sibling = p.resolve("platform");
+            if (isPlatformRoot(sibling)) {
+                return sibling;
             }
-            if (Files.isRegularFile(p.resolve("pom.xml")) && p.getFileName() != null
-                    && "platform".equals(p.getFileName().toString())) {
+            if (isPlatformRoot(p)) {
                 return p;
             }
         }
-        throw new IllegalStateException("找不到 platform 目录（从 " + cursor + " 往上找都没有 pom.xml）");
+        throw new IllegalStateException("找不到 platform 目录（从 " + cursor + " 往上找都没有"
+                + "「pom.xml + engine/pom.xml + base-util/pom.xml」的聚合根）");
+    }
+
+    private static boolean isPlatformRoot(Path dir) {
+        return Files.isRegularFile(dir.resolve("pom.xml"))
+                && Files.isRegularFile(dir.resolve("engine").resolve("pom.xml"))
+                && Files.isRegularFile(dir.resolve("base-util").resolve("pom.xml"));
     }
 
     private static int lineOf(String text, int offset) {

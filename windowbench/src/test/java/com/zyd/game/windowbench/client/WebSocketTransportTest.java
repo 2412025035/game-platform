@@ -38,6 +38,7 @@ public class WebSocketTransportTest {
 
     @BeforeClass
     public static void setUp() {
+        ProtoFixtures.assumeProtoAssetsAvailable();
         codec = PbCodec.load();
         // 2 个 I/O 线程服务全部连接：压测端是纯等待型负载，线程数由共享事件循环组决定，
         // 不由连接数决定。

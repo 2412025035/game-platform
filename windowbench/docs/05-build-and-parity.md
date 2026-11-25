@@ -20,6 +20,24 @@
 `ClasspathLauncher` 只给**子进程**加这两个参数，自己的输出仍走当前 `System.out`，
 不加会出现"子进程报告正常、启动器那几行乱码"。
 
+### 用例需要外部工程生成的 proto 产物；纯 `platform/` 检出时它们显式跳过（2026-11-23）
+
+`windowbench` 的 9 个用例类（`client/PbCodecTest`、`EngineWireCompatibilityTest`、
+`EngineWebSocketRoundTripTest`、`WebSocketTransportTest`、`fleet/BackdoorScriptTest`、
+`fleet/cmd/{CommandScenarioTest,CrossPlayerScenarioTest}`、`fleet/PlayerFleet{Test,LoginStormTest}`）
+要读 `target/generated-sources/proto_desc_set` —— 它由**外部业务服工程**的 `generate-sources`
+产出，**不在任何 jar 里**。
+
+- **生产路径**（压测端）：`ProtoAssets.descriptorSetDir()` 找不到仍然**硬失败** ——
+  缺协议没法压测，静默跳过只会让人以为「压测跑通了」；
+- **用例**：`ProtoFixtures.assumeProtoAssetsAvailable()` 用 JUnit `Assume` → 缺产物时整类记为
+  **skipped**（报告里看得见），有产物的开发环境里照常执行；要用完整验证时
+  `-Dwindowbench.proto.descSet=<目录>` 指过去。
+
+判据：正常树 `mvn -o -pl windowbench test` 仍是 344 个用例 / 1 skipped；只有 `platform/`
+的检出里这 9 个类 skipped、其余全绿（T07「无 server 可构建」，见
+`platform-results/2026-11-23_t07-no-server/`）。
+
 ### 手工跑 `target\*.txt`（argfile）时，CWD 必须与 argfile 的写法匹配
 
 **现象**（2026-09-28 实测）：`cd target` 后跑 `java @junit-args.txt`，得到

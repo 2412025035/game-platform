@@ -18,8 +18,16 @@
    `MessageAsynHandler` 后，反序列化从 IO 线程移进了 lane。后果：畸形 admin 包从
    "IO 线程抛异常 → `exceptionCaught` 关会话"变成"lane 内被捕获并记日志、会话不关"，
    与 CmdPb 异步处理器一致。
-3. **`AdminMessageHandler.isSuperAdministrator(AdminRequest, Session)` 的 `session` 形参未使用**；
-   `ConfigConst` 里另有若干常量全仓零引用。
+3. ~~**`AdminMessageHandler.isSuperAdministrator(AdminRequest, Session)` 的 `session` 形参未使用**；
+   `ConfigConst` 里另有若干常量全仓零引用。~~ **已于 2026-11-23 收口**：
+   - 形参已经不存在（方法签名只剩 `AdminRequest`）；
+   - `ConfigConst` 删掉 8 个零引用常量（旧读循环 / 旧轮询状态检测的遗留：
+     `MAX_READ/WRITE_TIMES_PER_SESSION_ONCE`、`TCP_REQUEST_TMP_BUFFER_SIZE`、
+     `NEW_CONN_BUFFER_*`、`ADMIN_RESPONSE_BYTE_BUFFER_INIT_LENGTH`、
+     `SESSION_STATE_CHECK_SCHEDULER_*`）；
+   - **新增守卫** `ConfigConstNoDeadEntriesTest`：`ConfigConst` 的每个 public static 常量
+     都必须在 `platform/**` 的源码里有调用点（1:1 敏感性验证：加一个没人用的常量 → 用例点名它）。
+     注意该用例的注释里**不能写具体常量名当例子** —— 扫描会把注释也算成引用（实测踩到一次）。
    ~~`getTCPChannelWriteWorkersNum()` / `getTCPChannelWriteQueueLength()` /
    `enablePrintValidInput()` / `enablePrintDropInput()`~~ **已于 2026-10-13 删除**：
    这四个访问器**零调用点**，而对应的键（`tcpChannelWriteWorkersNum` / `tcpChannelWriteQueueLength` /

@@ -39,15 +39,7 @@ public final class ProtoAssets {
      * 描述符集合目录（含 {@code .ds} 文件）。
      */
     public static Path descriptorSetDir() {
-        String override = System.getProperty(PROP_DESC_SET);
-        if (override != null && !override.isEmpty()) {
-            return Paths.get(override).toAbsolutePath().normalize();
-        }
-        Path fromDistribution = DistributionLayout.find(DistributionLayout.PROTO_DESC_SET);
-        if (fromDistribution != null) {
-            return fromDistribution;
-        }
-        Path found = ArtifactLocator.searchUpwards(DESC_SET_RELATIVE);
+        Path found = findDescriptorSetDir();
         if (found == null) {
             throw new IllegalStateException("找不到 proto 描述符集合；从 " + Paths.get("").toAbsolutePath()
                     + " 向上没有找到任一模块下的 " + DESC_SET_RELATIVE
@@ -56,6 +48,33 @@ public final class ProtoAssets {
                     + "。请先构建产出 proto 的工程，或用 -D" + PROP_DESC_SET + "=<目录> 指定");
         }
         return found;
+    }
+
+    /**
+     * 描述符集合是否可用（<b>不抛异常</b>）。
+     *
+     * <p><b>为什么需要它</b>：这份产物由<b>外部业务服工程</b>生成，不在任何 jar 里 ——
+     * 纯 {@code platform/} 检出（没有那个工程的 {@code target/}）时它不存在。
+     * 依赖它的用例应当<b>显式跳过</b>（{@code Assume}），而不是让整个构建红在一片
+     * 「找不到 proto 描述符集合」上：那会把「缺外部产物」与「代码坏了」混成同一件事。
+     *
+     * <p>生产路径（压测端）仍走 {@link #descriptorSetDir()} 的<b>硬失败</b> ——
+     * 压测端找不到协议就没法工作，静默跳过只会让人以为「压测跑通了」。
+     */
+    public static boolean isDescriptorSetAvailable() {
+        return findDescriptorSetDir() != null;
+    }
+
+    private static Path findDescriptorSetDir() {
+        String override = System.getProperty(PROP_DESC_SET);
+        if (override != null && !override.isEmpty()) {
+            return Paths.get(override).toAbsolutePath().normalize();
+        }
+        Path fromDistribution = DistributionLayout.find(DistributionLayout.PROTO_DESC_SET);
+        if (fromDistribution != null) {
+            return fromDistribution;
+        }
+        return ArtifactLocator.searchUpwards(DESC_SET_RELATIVE);
     }
 
     /**

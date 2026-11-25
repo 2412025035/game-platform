@@ -1,0 +1,192 @@
+package com.zyd.game.misc.item;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.UUID;
+
+/**
+ * <b>一次物品变更</b>：给某个用户的一批物品增减，带原因、变更集 id 与状态机。
+ *
+ * <h2>状态机为什么必须存在</h2>
+ * 参考实现把「校验」与「执行」拆成两步，中间如果调用方又改了这批物品，
+ * 校验就白做了。这里用 {@code NEW → VALIDATED → FINISHED} 单向状态：
+ * <ul>
+ *   <li>执行前必须是 {@code VALIDATED}（挡住「跳过校验直接写」）；</li>
+ *   <li>只能 {@code finish} 一次（挡住「同一批执行两遍」）；</li>
+ *   <li>校验后不允许再追加物品（{@link #items()} 返回不可变副本）。</li>
+ * </ul>
+ *
+ * <h2>为什么同一批里要合并同一物品</h2>
+ * 一次奖励里写了两次同一个道具是常见配置。如果不合并，各自看都没超上限，
+ * 合起来就超了 —— 那正是「上限看起来生效、实际被绕过」的形态。
+ * 合并用 {@link Math#addExact}，溢出抛异常而不是变成负数。
+ *
+ * <h2>并发</h2>
+ * <b>本类不是线程安全的</b>：一次变更必须在该用户的串行上下文里使用。
+ */
+public final class ItemChangeContext {
+
+    /** 变更阶段。 */
+    public enum State {
+        /** 刚构造，还没校验。 */
+        NEW,
+        /** 已全部校验通过，可以执行。 */
+        VALIDATED,
+        /** 已执行完成，不能再执行。 */
+        FINISHED
+    }
+
+    private final long userId;
+
+    private final String reason;
+
+    private final String changeSetId;
+
+    private final List<Item> items;
+
+    private State state = State.NEW;
+
+    private ItemChangeContext(long userId, String reason, String changeSetId, List<Item> items) {
+        if (userId <= 0) {
+            throw new IllegalArgumentException("userId 必须为正：" + userId);
+        }
+        this.userId = userId;
+        this.reason = ItemChangeReason.requireValid(reason);
+        this.changeSetId = changeSetId == null || changeSetId.isBlank()
+                ? UUID.randomUUID().toString()
+                : changeSetId;
+        this.items = List.copyOf(items);
+        if (this.items.isEmpty()) {
+            throw new IllegalArgumentException("一次变更至少要有一件物品（空变更只会白走一趟校验）");
+        }
+    }
+
+    /**
+     * 构造一次变更，自动生成变更集 id。
+     *
+     * @param userId 目标用户
+     * @param reason 变更原因（见 {@link ItemChangeReason}）
+     * @param items  物品（至少一件）
+     */
+    public static ItemChangeContext of(long userId, String reason, List<Item> items) {
+        return new ItemChangeContext(userId, reason, null, items);
+    }
+
+    /**
+     * 构造一次变更，显式指定变更集 id。
+     *
+     * <p><b>什么时候要显式给</b>：调用方已有请求 id / 批次 id 时，用它把这次变更与
+     * 请求日志、GM 应答串起来；否则一个自动生成的 UUID 也能用，只是少一条关联线索。
+     */
+    public static ItemChangeContext of(long userId, String reason, String changeSetId, List<Item> items) {
+        return new ItemChangeContext(userId, reason, changeSetId, items);
+    }
+
+    public long userId() {
+        return userId;
+    }
+
+    public String reason() {
+        return reason;
+    }
+
+    public String changeSetId() {
+        return changeSetId;
+    }
+
+    /** 原始物品（不可变）。 */
+    public List<Item> items() {
+        return items;
+    }
+
+    public State state() {
+        return state;
+    }
+
+    /**
+     * <b>按「类型 + 定义 id」合并后的物品</b>：校验与执行都用这一份。
+     *
+     * @throws ArithmeticException 同一物品的累计数量溢出 {@code long}
+     */
+    public List<Item> mergedItems() {
+        Map<ItemType, Map<Integer, Long>> merged = new LinkedHashMap<>();
+        for (Item item : items) {
+            Map<Integer, Long> byId = merged.computeIfAbsent(item.type(), t -> new LinkedHashMap<>());
+            long total = Math.addExact(byId.getOrDefault(item.defineId(), 0L), item.amount());
+            byId.put(item.defineId(), total);
+        }
+        List<Item> result = new ArrayList<>();
+        for (Map.Entry<ItemType, Map<Integer, Long>> byType : merged.entrySet()) {
+            for (Map.Entry<Integer, Long> byId : byType.getValue().entrySet()) {
+                result.add(Item.of(byType.getKey(), byId.getKey(), byId.getValue()));
+            }
+        }
+        return result;
+    }
+
+    /** 供 {@code ItemService} 校验前调用。 */
+    void checkBeforeValidate() {
+        if (state != State.NEW) {
+            throw new IllegalStateException("这次变更已经" + describe(state) + "，不能再次校验：changeSetId="
+                    + changeSetId);
+        }
+    }
+
+    /** 供 {@code ItemService} 校验通过后调用。 */
+    void setValidated() {
+        if (state != State.NEW) {
+            throw new IllegalStateException("状态机只能 NEW → VALIDATED：当前 " + state);
+        }
+        state = State.VALIDATED;
+    }
+
+    /** 供 {@code ItemService} 执行前调用。 */
+    void checkBeforeExecute() {
+        if (state != State.VALIDATED) {
+            throw new IllegalStateException("执行前必须先校验通过（当前 " + describe(state)
+                    + "）：跳过校验直接写会让「上限 / 不足」失效，changeSetId=" + changeSetId);
+        }
+    }
+
+    /** 供 {@code ItemService} 执行完成后调用。 */
+    void setFinished() {
+        if (state != State.VALIDATED) {
+            throw new IllegalStateException("只能 VALIDATED → FINISHED：当前 " + state);
+        }
+        state = State.FINISHED;
+    }
+
+    private static String describe(State state) {
+        return switch (state) {
+            case NEW -> "校验过";
+            case VALIDATED -> "校验通过但还没执行";
+            case FINISHED -> "执行完成";
+        };
+    }
+
+    @Override
+    public String toString() {
+        return "ItemChangeContext[userId=" + userId + " reason=" + reason + " changeSetId=" + changeSetId
+                + " state=" + state + " items=" + items.size() + "]";
+    }
+
+    @Override
+    public boolean equals(Object other) {
+        if (this == other) {
+            return true;
+        }
+        if (!(other instanceof ItemChangeContext that)) {
+            return false;
+        }
+        return userId == that.userId && reason.equals(that.reason) && changeSetId.equals(that.changeSetId)
+                && items.equals(that.items);
+    }
+
+    @Override
+    public int hashCode() {
+        return Objects.hash(userId, reason, changeSetId, items);
+    }
+}

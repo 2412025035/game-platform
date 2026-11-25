@@ -210,20 +210,30 @@ public final class CommentStyleReport {
         return total == 0 ? "n/a" : String.format(Locale.ROOT, "%.1f%%", part * 100.0 / total);
     }
 
-    /** 从当前目录往上找 {@code platform/pom.xml}；找不到就报错（我不猜路径，猜错会静默跑空）。 */
+    /**
+     * 从当前目录往上找 platform 根；找不到就报错（不猜路径，猜错会静默跑空）。
+     *
+     * <p>按结构识别（{@code pom.xml} + {@code engine/} + {@code base-util/}），不要求目录名是
+     * {@code platform} —— 检出可以改名（2026-11-23）。
+     */
     private static Path locatePlatformDir() {
         Path cursor = Path.of("").toAbsolutePath();
         for (Path p = cursor; p != null; p = p.getParent()) {
             Path candidate = p.resolve("platform");
-            if (Files.isRegularFile(candidate.resolve("pom.xml"))) {
+            if (isPlatformRoot(candidate)) {
                 return candidate;
             }
-            if (Files.isRegularFile(p.resolve("pom.xml")) && p.getFileName() != null
-                    && "platform".equals(p.getFileName().toString())) {
+            if (isPlatformRoot(p)) {
                 return p;
             }
         }
         throw new IllegalArgumentException("找不到 platform 目录：请用 --root=<platform 路径> 指定"
-                + "（我不猜路径 —— 猜错会让这个工具安静地报 0 个文件）");
+                + "（不猜路径 —— 猜错会让这个工具安静地报 0 个文件）");
+    }
+
+    private static boolean isPlatformRoot(Path dir) {
+        return Files.isRegularFile(dir.resolve("pom.xml"))
+                && Files.isRegularFile(dir.resolve("engine").resolve("pom.xml"))
+                && Files.isRegularFile(dir.resolve("base-util").resolve("pom.xml"));
     }
 }

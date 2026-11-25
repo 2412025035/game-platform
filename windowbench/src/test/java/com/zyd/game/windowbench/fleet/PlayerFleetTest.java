@@ -1,6 +1,7 @@
 package com.zyd.game.windowbench.fleet;
 
 import com.zyd.game.windowbench.client.PbCodec;
+import com.zyd.game.windowbench.client.ProtoFixtures;
 import com.zyd.game.windowbench.client.StubGameServer;
 import com.zyd.game.windowbench.fleet.script.BuiltinScripts;
 import com.zyd.game.windowbench.fleet.sworn.SwornProtocol;
@@ -43,12 +44,16 @@ public class PlayerFleetTest {
 
     @BeforeClass
     public static void loadProto() {
+        ProtoFixtures.assumeProtoAssetsAvailable();
         codec = PbCodec.load();
     }
 
     @AfterClass
     public static void report() {
-        System.out.println("[PlayerFleetTest] proto 描述符: " + codec.descriptorSetDir());
+        // codec 为 null = 前置的「外部 proto 产物缺失」假设让整个类跳过（见 loadProto）。
+        if (codec != null) {
+            System.out.println("[PlayerFleetTest] proto 描述符: " + codec.descriptorSetDir());
+        }
     }
 
     /**

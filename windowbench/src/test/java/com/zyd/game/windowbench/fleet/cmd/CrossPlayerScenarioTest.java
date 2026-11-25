@@ -1,6 +1,7 @@
 package com.zyd.game.windowbench.fleet.cmd;
 
 import com.zyd.game.windowbench.client.PbCodec;
+import com.zyd.game.windowbench.client.ProtoFixtures;
 import com.zyd.game.windowbench.client.StubGameServer;
 import com.zyd.game.windowbench.fleet.FleetConfig;
 import com.zyd.game.windowbench.fleet.FleetRun;
@@ -9,6 +10,7 @@ import com.zyd.game.windowbench.fleet.RendezvousStat;
 import com.zyd.game.windowbench.fleet.Scripts;
 import com.zyd.game.windowbench.fleet.script.BuiltinScripts;
 import com.zyd.game.windowbench.fleet.sworn.SwornProtocol;
+import org.junit.BeforeClass;
 import org.junit.Test;
 
 import java.nio.file.Files;
@@ -46,6 +48,11 @@ public class CrossPlayerScenarioTest {
     /** 示例编排文件：4 个玩家 = 2 组，两个角色都跑完 setup 后一起跑读型稳态。 */
     private static final Path EXAMPLE =
             Path.of("src", "main", "resources", "windowbench", "scenarios", "sworn-team-pair.xml");
+
+    @BeforeClass
+    public static void assumeProtoAssets() {
+        ProtoFixtures.assumeProtoAssetsAvailable();
+    }
 
     @Test
     public void exampleScenarioFormsPairsAndStaysClean() throws Exception {

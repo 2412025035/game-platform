@@ -268,7 +268,7 @@ GM 工具发的是**引擎 admin 通道**（`AdminRequest`），而 `reload_prot
 |---|---|---|
 | 1 | **通知进程获取新配置、刷新进程内缓存** | **已做**：`reload_config`（两张表）+ 30 秒周期；`reload_proto`（协议资源） |
 | 2 | **让在线用户退出游戏**，重连时才会去拿新版本 | **已做**：`reload_config kick` —— 刷新成功后把在线用户全部踢下线（`config_updated` + 「游戏配置已更新，请重新登录获取最新内容。」） |
-| 3 | 客户端重连时**带上自己缓存的版本**，服务端比对后才下发新内容 | **已做（2026-11-23）**：协议放本工程自有协议面（`platform/proto/config_handshake.proto`，cmd `90_1_0`，包 `platform.cs.config`），服务端 `ConfigHandshakeListeners`，mock 客户端 `ConfigHandshakeClient`；端到端探针已跑通（见 §6.7a） |
+| 3 | 客户端重连时**带上自己缓存的版本**，服务端比对后才下发新内容 | **已做（2026-11-23）**：协议放本工程自有协议面（`platform/proto/config_handshake/config_handshake.proto`，cmd `90_1_0`，包 `platform.cs.config`），服务端 `ConfigHandshakeListeners`，mock 客户端 `ConfigHandshakeClient`；端到端探针已跑通（见 §6.7a） |
 
 **为什么第 3 步当初只做了服务端侧**（历史，已被 §6.7a 取代）：新增一条客户端命令原本要改外部工程的
 `.proto` 并重新生成 `.ds`（`proto_desc_set` / `proto_mapping`），那不是本仓库的产物。
@@ -319,9 +319,9 @@ GM 工具发的是**引擎 admin 通道**（`AdminRequest`），而 `reload_prot
 
 | 文件 | 内容 |
 |---|---|
-| `platform/proto/config_handshake.proto`（新） | `ConfigVersionEntry` / `ConfigHandshakeRequest` / `ConfigEntry` / `ConfigFamilyPayload` / `ConfigHandshakeResponse`，包 `platform.cs.config` |
-| `platform/proto/ds/config_handshake.ds`（新，构建产物入库） | `protoc` 26.1 生成；重跑字节不变（SHA256 `15BEAC6F…D004`） |
-| `platform/proto/mapping/config_handshake.xml`（新） | cmd `90_1_0` → req/resp；外部映射里 `90_*` 为 0 条（实测），属于本工程自留段 |
+| `platform/proto/config_handshake/config_handshake.proto`（新） | `ConfigVersionEntry` / `ConfigHandshakeRequest` / `ConfigEntry` / `ConfigFamilyPayload` / `ConfigHandshakeResponse`，包 `platform.cs.config` |
+| `platform/proto/config_handshake/ds/config_handshake.ds`（新，构建产物入库） | `protoc` 26.1 生成；重跑字节不变（SHA256 `15BEAC6F…`） |
+| `platform/proto/config_handshake/mapping/config_handshake.xml`（新） | cmd `90_1_0` → req/resp；外部映射里 `90_*` 为 0 条（实测），属于本工程自留段 |
 | `engine/.../handler/cmd/CmdPbMessageHandler.java` | 两个 `-D` 支持 `;` 多路径；**必须一次性 `loadFiles`**（描述符池整体替换） |
 | `mainserver/.../config/GameplayConfigCache.java` | `snapshot(family)` → `ContentSnapshot(version, entries)`：版本与内容同源 |
 | `mainserver/.../config/ConfigHandshakeListeners.java`（新） | `@ListenCmdPbRequest("90_1_0")`；四条比对规则 + `disabled` / `notInitialized` 两个状态串 |

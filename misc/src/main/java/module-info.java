@@ -73,6 +73,7 @@ module com.zyd.game.misc {
     exports com.zyd.game.misc.consts;
     exports com.zyd.game.misc.config;
     exports com.zyd.game.misc.gameplayconfig;
+    exports com.zyd.game.misc.item;
     exports com.zyd.game.misc.time;
     exports com.zyd.game.misc.objectstorage;
     exports com.zyd.game.misc.zone;
