@@ -50,6 +50,66 @@ public class ItemCatalogFileTest {
     }
 
     @Test
+    public void parsesOverflowAndStorageOptions() {
+        ItemCatalog catalog = ItemCatalogFile.parse(List.of(
+                "prop.201=100,true,overflow=mail",
+                "prop.202=100,true,overflow=reject",
+                "prop.203=100,true,overflow=convert,target=currency.2,ratio=10",
+                "prop.204=100,true,storage=ledger",
+                "prop.205=100,true"), SOURCE);
+
+        assertEquals(ItemOverflowPolicy.MAIL,
+                catalog.define(ItemType.PROP, 201).orElseThrow().overflow().policy());
+        assertEquals(ItemOverflowPolicy.REJECT,
+                catalog.define(ItemType.PROP, 202).orElseThrow().overflow().policy());
+
+        ItemOverflowRule convert = catalog.define(ItemType.PROP, 203).orElseThrow().overflow();
+        assertEquals(ItemOverflowPolicy.CONVERT, convert.policy());
+        assertEquals(ItemType.CURRENCY, convert.target().type());
+        assertEquals(2, convert.target().defineId());
+        assertEquals(10L, convert.ratio());
+
+        assertEquals("storage=ledger 必须读出来（否则流水形态会按单行处理）",
+                ItemStorageMode.LEDGER, catalog.define(ItemType.PROP, 204).orElseThrow().storage());
+
+        ItemDefine plain = catalog.define(ItemType.PROP, 205).orElseThrow();
+        assertEquals("不写可选键时的默认存储形态", ItemStorageMode.ROW, plain.storage());
+        assertEquals("不写可选键时的默认溢出策略", ItemOverflowPolicy.CLAMP, plain.overflow().policy());
+    }
+
+    @Test
+    public void unknownOptionalKeyIsReportedWithLineNumber() {
+        try {
+            ItemCatalogFile.parse(List.of("prop.301=100,true,overflowd=mail"), SOURCE);
+            fail("拼错的可选键必须报错：静默忽略会让「配了邮件」变成截断");
+        } catch (IllegalArgumentException e) {
+            assertTrue("要报行号：" + e.getMessage(), e.getMessage().contains("第 1 行"));
+            assertTrue("要列出已知键：" + e.getMessage(), e.getMessage().contains("overflow"));
+        }
+    }
+
+    @Test
+    public void convertWithoutTargetOrRatioIsReported() {
+        try {
+            ItemCatalogFile.parse(List.of("prop.302=100,true,overflow=convert"), SOURCE);
+            fail("convert 缺 target/ratio 必须报错");
+        } catch (IllegalArgumentException e) {
+            assertTrue(e.getMessage().contains("convert"));
+        }
+    }
+
+    @Test
+    public void overflowOptionOnUnlimitedDefineIsReported() {
+        // 不限上限就不会溢出：配了策略等于「以为配了、其实用不上」，必须在启动期报出来。
+        try {
+            ItemCatalogFile.parse(List.of("currency.3=0,true,overflow=mail"), SOURCE);
+            fail("不限上限却配溢出策略必须报错");
+        } catch (IllegalArgumentException e) {
+            assertTrue(e.getMessage().contains("没有上限"));
+        }
+    }
+
+    @Test
     public void duplicateDefineIsRejected() {
         try {
             ItemCatalogFile.parse(List.of(

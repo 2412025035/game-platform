@@ -34,6 +34,7 @@
 `--engine=mixed` 会被明确拒绝；回滚是「用旧部署」（原 jar + `msadmin.bat`，未改动）。
 外部构件的清单与替换顺序见该模块自己的 `docs/external-dependencies.md`；部署见 `mainserver/docs/own-engine-deployment.md`（§6 讲回滚与外部路径的退出进度）；**战区消费侧**（`warzone` 包：把发布快照拉进本地缓存，由引擎级组合根 `runtime.EngineRuntimeExtension` 起停（跨服调用见 `crossserver.CrossServerGateway`，同样默认关闭），默认关闭）见同一文档 §4.1 | 要建一个新的游戏服；想知道还差哪些替换才能独立交付；想试自有引擎部署 |
 | `windowbench` | 压测工具（承载量、Actor 窗口、自有引擎基准） | 要量"能扛多少" |
+| `gm` | **GM 管理端**（`com.zyd.game:gm`，包 `com.zyd.game.gm`）：独立进程，Spring Boot 4.2 + JDK 25。管操作员身份、权限范围、工具页面、预览审批与操作记录；**没有用户库存的写权限**（写侧在 `mainserver`，见 `docs/platform-refactor-plan.md` 13.1 / 13.4）。**它不继承本父 pom**（Boot 4.2 要求 slf4j 2.x，与本父 pom 钉的 1.7.36 混搭会在启动期崩），代价与守卫见 `gm/pom.xml` 顶部注释 | 要加管理页面、操作审批、审计；想知道「GM 为什么不叫 mainserver 的一个 handler」 |
 
 ---
 
@@ -50,6 +51,8 @@
 | 改战区规则 / 发布 / 节点刷新 | `misc/src/main/java/com/zyd/game/misc/warzone/sync/package-info.java`（拉取与就绪判定）+ `server-rpc/README.md`（协议面与 `.ds` 重生成） |
 | **改服务器间协议（`.proto`）** | **`proto/README.md`**（`.proto` 的单一出处与重生成命令）+ 消费模块自己的 README（`.ds` 必须一起重生成） |
 | **建库 / 查表结构 / 初始化数据库** | 建表 SQL 在 **`db/`**（`00-` 建库 / `10-` platform 自己的表 / `90-` 外部工程本地镜像）；清单、库组、初始化与校验步骤在 **`docs/database-schema.md`** |
+| 规划自有 GM 模块（尚未新增） | `docs\platform-refactor-plan.md` §13：独立管理应用、权限/审计、RPC 与分阶段交付 |
+| 物品共享模型、用户归属与可靠写入 | `docs\generic-item-system-2026-11-24.md`；`misc` 共享定义/值对象，游戏服拥有库存，GM/跨服不直写；投递语义见 `docs\reliable-delivery-design-2026-11-24.md` |
 | **把 mainserver 部署到自有引擎上（`--engine=own`）** | `mainserver/docs/own-engine-deployment.md`（五个 yaml + 七个 `-D` + 判据 + 回滚） |
 | **起一个生产 mainserver 进程** | `mainserver/src/main/dist/mainserver.bat` / `.sh`（部署根布局、环境变量、`--engine=` 与 `MS_ENGINE` 都写在脚本头部；说明见 `own-engine-deployment.md` §5） |
 | **把缺省运行入口切到自有引擎（T05）** | `mainserver/docs/own-engine-switch-checklist.md`（切换前 6 条验证 + 两处改动 + 一行回滚） |
@@ -119,7 +122,7 @@ mvn -B install
 ```
 
 实际构建顺序（Maven 按模块间依赖拓扑排序；`<modules>` 的声明顺序只是初始顺序）：
-`base-util → data-support → misc → rpc-core → server-rpc → protobuf-support → actor-virtual → actor-pool → engine-api → engine → engine-demo → mainserver → windowbench`。
+`base-util → data-support → misc → rpc-core → server-rpc → protobuf-support → actor-virtual → actor-pool → engine-api → engine → engine-demo → mainserver → windowbench → gm`。
 
 > **不再需要先构建仓库根的 `server/`**（2026-11-23 实测）：外部构件（`com.cokutau.*`）已于
 > 2026-11-17/19 全部退出，`platform/` 的聚合构建只依赖公共库（HikariCP / Jedis / log4j / Netty / gRPC 等）。

@@ -151,6 +151,11 @@
         <module>mainserver</module>
         <!-- windowbench：自有压测工具，不依赖上游工程（见其 pom 注释） -->
         <module>windowbench</module>
+        <!-- gm：GM 管理端（独立进程）。它**不继承本父 pom**，而是以 Spring Boot 4.2 为父
+             （理由与代价见 gm/pom.xml 顶部注释：本父 pom 的 slf4j 1.7 / log4j2 2.17 钉值
+             与 Boot 4.2 混搭会在启动期崩）。放在聚合里是为了「一条 mvn install 构建全部」，
+             而不是为了共用版本；因此 gm 的 version 必须与本 pom 一致，有守卫用例守着。 -->
+        <module>gm</module>
     </modules>
 
     <properties>

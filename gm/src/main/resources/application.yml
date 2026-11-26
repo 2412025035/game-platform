@@ -1,0 +1,69 @@
+# GM 进程配置。
+#
+# 只写「不配也必须能起来」的键：所有键都有可用默认值或明确的占位符，
+# 缺配置的表现必须是启动失败并指名是哪一项，而不是静默降级成明文/无认证。
+# 管理端的默认姿态是「只监听本机」—— 远程暴露必须由部署方显式改 server.address，
+# 并在受控 TLS 入口之后（见 docs/platform-refactor-plan.md 13.4）。
+
+server:
+  # 默认只监听回环地址：管理端直接对外等于把后门挂在公网。
+  # 部署到受控管理网络时改成对应的管理网卡地址。
+  address: ${GM_BIND_ADDRESS:127.0.0.1}
+  port: ${GM_PORT:17000}
+  shutdown: graceful
+
+spring:
+  application:
+    name: gm
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+
+# Maven 资源过滤注入，不要手改成本地值：它是「这个进程跑的是哪个构建」的唯一来源。
+gm:
+  version: @project.version@
+
+  # 操作员表。**故意不配**：管理端不提供「无认证」模式，缺这个键时进程会拒绝启动
+  # （异常里会指名缺哪个键）。配置形态如下，password 必须是 GmPasswordHash 生成的整串摘要：
+  #
+  # security:
+  #   operators:
+  #     - username: ops
+  #       password: "{bcrypt}$2a$10$...."
+  #       roles:
+  #         - GM_VIEWER
+  #
+  # 明文与 {noop} 都会被拒绝：配置会进入部署包、备份与日志粘贴。
+  # 摘要怎么生成见 gm/README.md 的「生成口令摘要」（发布件是 fat jar，不能用 -cp 直接调）。
+  #
+  # 物品查询：GM 只问一台游戏服（当前接的那台），不维护候选清单与路由 —— 那是所有者的职责。
+  # 不配 host 时物品接口回 503 ITEM_PEER_NOT_CONFIGURED（不是空背包）。
+  item:
+    peer:
+      host: ${GM_ITEM_PEER_HOST:}
+      port: ${GM_ITEM_PEER_PORT:0}
+      deadlineMs: ${GM_ITEM_PEER_DEADLINE_MS:2000}
+      # 对端配了 userCall.token 时必须一致，否则对端会回 BAD_TOKEN
+      token: ${GM_ITEM_PEER_TOKEN:}
+
+  # 审计：默认开启，每条请求一行，写进 GM 自己的管理库（platform_gm）。
+  # 关掉要显式配 enabled=false，启动日志会留一条 WARN —— 关审计等于放弃追责能力。
+  # 连接信息走环境变量，口令不进仓库（这是红线）。
+  audit:
+    enabled: ${GM_AUDIT_ENABLED:true}
+    jdbc:
+      url: ${GM_AUDIT_DB_URL:}
+      username: ${GM_AUDIT_DB_USER:}
+      password: ${GM_AUDIT_DB_PASSWORD:}
+      # 留空按 URL 自动发现。仓库不声明 GPL 的 MySQL 驱动，由部署方放进发行根。
+      driver: ${GM_AUDIT_DB_DRIVER:}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        # 只暴露健康检查：其余端点会泄漏环境细节或允许改运行状态，需要时再按需开启并配认证。
+        include: health
+  endpoint:
+    health:
+      # 不展示组件明细：明细里有数据库地址这类拓扑信息，排查走日志。
+      show-details: never

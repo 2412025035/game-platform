@@ -30,3 +30,11 @@ CREATE DATABASE IF NOT EXISTS `platform_config`
 CREATE DATABASE IF NOT EXISTS `platform_item`
   DEFAULT CHARACTER SET utf8mb4
   COLLATE utf8mb4_bin;
+
+-- GM 管理端（2026-11-25 加）：见 13-platform-gm.sql。
+-- 单独一个库：它存的是「谁在什么时候做了什么」这类证据，
+-- 与玩家数据（platform_item）和版本化配置（platform_config）的生命周期、保留期、
+-- 备份策略都不同；把证据和业务数据放一个库，备份一次就会把两者绑在一起。
+CREATE DATABASE IF NOT EXISTS `platform_gm`
+  DEFAULT CHARACTER SET utf8mb4
+  COLLATE utf8mb4_bin;

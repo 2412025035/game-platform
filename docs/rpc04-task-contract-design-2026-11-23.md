@@ -255,7 +255,8 @@ B 的 `userCall` 只配 `token` 当叶子）：
 - B：同一条 `requestId` 的日志 `已踢下线：userId=…`，随后 `LAUNCHER_TARGET_KICK_CLOSED true`；
 - 两边 `LAUNCHER_OK`。
 
-证据：`platform-results/2026-11-24_rpc04-outbound/`（`07` / `08` / `config/`）。
+证据：`platform-results/2026-11-24_rpc04-outbound/`（`01`–`08` 为用例与构建日志；
+**两进程现场输出当时没有落盘，事后无法恢复**，这条结论目前只有下方叙述，重跑才能复核）。
 这次验证踩到一条 Windows 坑：60441 被某进程的**出站连接**当成源端口占用，
 表现是 `BindException: Address already in use` 而 `Get-NetTCPConnection -State Listen` 看不到任何人；
 探针端口改用 16041–16043 后正常。
@@ -282,7 +283,8 @@ B 的 `userCall` 只配 `token` 当叶子）：
 A 读 `sloc_180021` → zone 18 → `127.0.0.1:16043` → `kicked=true detail=127.0.0.1:16043`；
 B 侧 `已踢下线` + `LAUNCHER_TARGET_KICK_CLOSED true`；离线 id → `noRoute=1` + 结果码 `17`。
 **`peers` 为空是这条证据的关键**：不走位置查询只可能回 `USER_OFFLINE`。
-证据：`platform-results/2026-11-24_rpc04-outbound/11` / `12`。
+证据：`platform-results/2026-11-24_rpc04-outbound/06-route-tests.log` 与 `07-sensitivity-route.log`；
+两进程现场同上（未落盘）。
 
 **本片的坑**：B 的 `--hold-seconds=120` 在两次工具调用之间就到期了，A 查位置时它已下线并删了
 `sloc_`，于是被判成 `UNKNOWN_LOCATION` —— 看起来像读取坏了，其实是目标不在线。跨调用编排要给足

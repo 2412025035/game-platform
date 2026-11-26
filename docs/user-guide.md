@@ -784,6 +784,70 @@ java -Dcom.zyd.game.gameplayConfig.dbProperties=<文件> \
 它一次覆盖「回包 + 计数 + 未知命令回 `15` + 不支持的能力回 `17` + 两次 `reload_proto` + `reload_config` 轮数上涨」，
 最后打一行 `OWN_ENGINE_LOGIN_OK`。
 
+### 4.3 GM 管理端（独立进程，`platform/gm`）
+
+**这不是上面那条 admin 通道**，两者不要混：admin 通道是游戏服内部的一条 TCP 协议，
+面向运维脚本；GM 是独立进程（Spring Boot），面向人，管操作员身份、权限范围与操作记录。
+两条入口将来调用同一套应用服务，不各写一份踢人/物品规则。
+
+```powershell
+# 起进程（默认只监听回环）。注意：不配操作员会拒绝启动
+java -jar gm-1.0.0.jar `
+  "--gm.security.operators[0].username=ops" `
+  "--gm.security.operators[0].password={bcrypt}$2a$10$...." `
+  "--gm.security.operators[0].roles[0]=GM_VIEWER"
+
+# 健康探针免认证；业务接口要凭据
+curl.exe http://127.0.0.1:17000/actuator/health
+curl.exe -u ops:你的口令 http://127.0.0.1:17000/api/gm/info
+```
+
+**口令摘要怎么生成**（发布件是 Spring Boot fat jar，`java -cp gm.jar` 找不到入口类）：
+
+```powershell
+java -Dloader.main=com.zyd.game.gm.tools.GmPasswordHash `
+     -cp gm-1.0.0.jar org.springframework.boot.loader.launch.PropertiesLauncher '你的口令'
+# -> {bcrypt}$2a$10$....   （整串含 {bcrypt} 原样填进配置）
+```
+
+配置键：
+
+| 键 | 默认 | 说明 |
+|---|---|---|
+| `GM_BIND_ADDRESS` | `127.0.0.1` | 监听地址。**默认只监听回环**：管理端直接对外等于把后门挂在公网；远程暴露必须显式改，并放在受控 TLS 入口之后 |
+| `GM_PORT` | `17000` | 监听端口 |
+| `gm.security.operators[*].username` | **无默认** | 操作员；**缺整组配置进程拒绝启动**（fail-closed，不存在「无认证」模式） |
+| `gm.security.operators[*].password` | **无默认** | 只接受 `{bcrypt}$2a$...`；明文与 `{noop}` 都在启动期被拒 |
+| `gm.security.operators[*].roles` | **无默认** | 角色名**不带 `ROLE_` 前缀**（框架自动补）；当前只定义 `GM_VIEWER`（全局只读） |
+| `GM_AUDIT_ENABLED` | `true` | 是否记审计。关掉等于放弃追责能力，启动日志留 WARN |
+| `GM_AUDIT_DB_URL` | **无默认** | GM 管理库（`platform_gm`）JDBC URL；`enabled=true` 时缺它就**拒绝启动** |
+| `GM_AUDIT_DB_USER` / `GM_AUDIT_DB_PASSWORD` | — | 库账号；口令只用环境变量注入，不进仓库 |
+| `GM_AUDIT_DB_DRIVER` | 空 | 驱动类名；留空按 URL 自动发现（仓库不声明 GPL 的 MySQL 驱动） |
+
+**审计**：每条请求一行写进 `platform_gm`.`gm_audit_log`，**被拒绝的请求也记**
+（连续 401 是爆破、连续 403 是越权试探）。审计过滤器在 Basic 认证之前 ——
+放到之后会漏掉口令错误的 401。失败政策有两条方向相反的规则：缺配置拒绝启动，
+运行期写库失败只告警。细节与实测见 `gm/README.md` 的「审计」一节。
+
+**接口现状**：`/api/gm/info`（构建与运行环境）、`/api/gm/audit`（操作记录查询）、
+`/api/gm/users/{userId}/items`（用户物品快照，经 RPC 问游戏服），都要 `GM_VIEWER`。
+未实现的接口返回 404，未登记的路径返回 403（默认 `denyAll`，新增能力必须显式登记）。
+遇到 401 先看凭据，遇到 403 先看角色与路径登记 —— 两者含义不同。
+
+物品查询的三条失败（回 **503 + 原因码**，绝不回空列表）：
+`ITEM_PEER_NOT_CONFIGURED`（没配 `gm.item.peer.host`）、`ITEM_PEER_UNREACHABLE`（连不上/超时）、
+`ITEM_PEER_REJECTED`（对端拒绝，例如它没配物品库或口令不对）。空 `rows` 只表示
+「这个用户没有物品行」，**不代表**用户不存在、也不代表查询失败。
+
+审计查询参数：`operator` / `outcome` / `fromMs` / `toMs` / `limit`（上限 200）/
+`offset`；默认最近 24 小时，跨度上限 31 天，越界回 400。详见 `gm/README.md` 的「审计查询」。
+
+GM 没有任何业务写能力：用户库存的写权限在 `mainserver`，GM 要经 `server-rpc` 请求，
+且有权限与审批前提（见 `platform-refactor-plan.md` §13）。
+
+> GM 不继承 platform 父 pom（Boot 4.2 要求 slf4j 2.x，与父 pom 的 1.7.36 混搭会在启动期崩）。
+> 代价是 GM 的 `version` 必须与父 pom 一致，有守卫用例；细节见 `gm/README.md` 与 `gm/pom.xml` 注释。
+
 ---
 
 ## 5. 客户端接入（线上契约）

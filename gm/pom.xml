@@ -1,0 +1,132 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  GM：独立运行的管理应用（操作员身份、权限、预览审批、操作记录与页面）。
+
+  ## 为什么 parent 是 spring-boot-starter-parent 而不是 platform
+
+  实测（证据：platform-results/2026-11-25_springboot-gm-probe/）：
+  platform 父 pom 把 slf4j-api 钉在 1.7.36、log4j2 钉在 2.17.2，而 Spring Boot 4.2
+  要求 slf4j 2.x；子模块导入 Boot BOM 不会覆盖父层钉值，解析出
+  log4j-api 2.17.2 与 log4j-to-slf4j 2.26.1 的混搭，启动期直接
+  NoClassDefFoundError: Could not initialize class org.apache.logging.log4j.status.StatusLogger
+  （不是编译失败，是运行期崩）。
+
+  另一条路是逐个覆盖 slf4j / log4j2 / snakeyaml / junit 的版本属性，并把 log4j2 与 slf4j
+  抬到所有既有模块共用的新版本 —— 那是引擎与压测工具一起承担的升级。GM 只是新增模块，
+  没有理由让它们跟着冒险。
+
+  ## 代价（改这里之前先读）
+
+  1. GM 的第三方版本由 Boot 父层治理，platform 父层不再管它。反过来说：不要在这里
+     再单独钉第三方版本（除 Boot 没管到的），否则版本又散成两处。
+  2. GM 引用自有模块用 project.version，所以本 pom 的 version 必须与 platform 父 pom
+     一致（当前都是 1.0.0）。不一致的表现是构建期「找不到 com.zyd.game:xxx:1.0.1」，
+     守卫用例见 GmVersionAlignmentTest。
+  3. 本模块不加 module-info.java：Spring Boot 与 JPMS 组合需要成片的 opens/requires，
+     而 GM 不向其它模块导出任何包，module-path 上零收益；其它模块的 module-info
+     只在 module-path 生效，GM 走 classpath 不受影响。
+-->
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-parent</artifactId>
+        <version>4.2.0</version>
+        <relativePath/>
+    </parent>
+
+    <groupId>com.zyd.game</groupId>
+    <artifactId>gm</artifactId>
+    <version>1.0.0</version>
+    <packaging>jar</packaging>
+
+    <name>gm</name>
+    <description>
+        GM 管理端：操作员身份与权限、工具页面、预览与审批、操作审计。
+        用户库存的写权限不在本模块（见 docs/platform-refactor-plan.md 13.1 / 13.4）。
+    </description>
+
+    <properties>
+        <!-- 编译目标只在 Boot 父层定义（它把 maven.compiler.release 从 java.version 推出）。
+             这里不要再写 maven.compiler.release：与 release 并存时只有一个生效，而且不报错。 -->
+        <java.version>25</java.version>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
+    </properties>
+
+    <dependencies>
+        <!-- Web 与 JSON：GM 的 HTTP API 与同源轻量页面。浏览器不直接连游戏服内部端口。 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-web</artifactId>
+        </dependency>
+
+        <!-- 就绪与存活探针：部署侧要靠它判断 GM 能不能接流量。
+             不能用「页面打得开」代替 —— 页面打得开不代表 RPC 通道可用。 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-actuator</artifactId>
+        </dependency>
+
+        <!-- 认证与授权：管理端不能自己拼一套会话/口令校验。
+             **fail-closed**：没配操作员就拒绝启动，不存在「先上来再说」的默认账号
+             （见 docs/platform-refactor-plan.md 13.4）。 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-security</artifactId>
+        </dependency>
+
+        <!-- 数据访问层（JDBC 薄封装 + 连接池装配）。GM 只用它连**自己的**管理库
+             （platform_gm：审计 / 审批 / 操作记录），不连用户库 —— 用户数据只经 RPC 取。
+             这条边界在 docs/platform-refactor-plan.md §13.1 里画过：gm → data-support 允许，
+             gm → mainserver/engine 不允许。 -->
+        <dependency>
+            <groupId>com.zyd.game</groupId>
+            <artifactId>data-support</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+
+        <!-- JDBC 驱动：MariaDB Connector/J（LGPL-2.1，可随 AGPL 分发）。
+             与 mainserver 同一个选择；不能用 MySQL Connector/J（GPL-2.0 + FOSS 例外）。
+             连 MySQL 服务器时 URL 要带 permitMysqlScheme=true（见 db/README.md）。 -->
+        <dependency>
+            <groupId>org.mariadb.jdbc</groupId>
+            <artifactId>mariadb-java-client</artifactId>
+            <scope>runtime</scope>
+        </dependency>
+
+        <!-- 进程间契约与客户端：GM 查用户物品时请求**用户所有者**，不直连玩家库。
+             server-rpc 只带契约、codec 与通用互调层，不带 mainserver 的实现
+             （依赖方向见 docs/platform-refactor-plan.md §13.1）。 -->
+        <dependency>
+            <groupId>com.zyd.game</groupId>
+            <artifactId>server-rpc</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <!-- 共享领域模型：物品种类/持有量的类型在 misc，两侧用同一份，避免各写一套枚举。 -->
+        <dependency>
+            <groupId>com.zyd.game</groupId>
+            <artifactId>misc</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <!-- 可执行 jar：GM 是独立进程，部署件只有一份，不靠外部 classpath 拼装。 -->
+            <plugin>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-maven-plugin</artifactId>
+            </plugin>
+        </plugins>
+    </build>
+</project>

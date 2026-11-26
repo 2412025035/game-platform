@@ -1,0 +1,169 @@
+package com.zyd.game.gm;
+
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.Base64;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.security.crypto.factory.PasswordEncoderFactories;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+
+/**
+ * GM 的 HTTP 面与认证面验收。
+ *
+ * <p><b>为什么用真端口 + HttpClient 而不是 MockMvc</b>：Spring Boot 4.2 的
+ * {@code spring-boot-test-autoconfigure:4.2.0} 里只剩 {@code jdbc} 与 {@code json} 两个包，
+ * {@code @AutoConfigureMockMvc} 不再随 starter-test 出现。走真 TCP 同时验证了
+ * 端口绑定、MVC 映射、Jackson 序列化（Boot 4 用 Jackson 3）与 Security 过滤器链 ——
+ * 这四条里任何一条坏了，页面/脚本都会以「接口没反应」的形式失败。
+ *
+ * <p><b>认证面重点测拒绝路径</b>：能登录只是必要条件。这里逐条断言
+ * 「不带凭据 401」「有身份但没角色 403」「登录了但访问未登记路径 403」。
+ * 权限体系的失效通常不是「该进的进不来」，而是「不该进的进来了」。
+ *
+ * <p>凭据由 {@link #credentials} 生成，不落盘：bcrypt 摘要带随机盐，
+ * 写死一份就会在用例里留下可复用的材料。
+ */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+class GmApplicationTest {
+
+    private static final String VIEWER_USER = "viewer";
+    private static final String VIEWER_PASSWORD = "viewer-pass";
+
+    /** 有身份但没有只读角色：用来证明「登录成功」不等于「能看数据」。 */
+    private static final String NOROLE_USER = "norole";
+    private static final String NOROLE_PASSWORD = "norole-pass";
+
+    private static final PasswordEncoder ENCODER = PasswordEncoderFactories.createDelegatingPasswordEncoder();
+
+    @LocalServerPort
+    private int port;
+
+    @DynamicPropertySource
+    static void credentials(DynamicPropertyRegistry registry) {
+        registry.add("gm.security.operators[0].username", () -> VIEWER_USER);
+        registry.add("gm.security.operators[0].password", () -> ENCODER.encode(VIEWER_PASSWORD));
+        registry.add("gm.security.operators[0].roles[0]", () -> "GM_VIEWER");
+        registry.add("gm.security.operators[1].username", () -> NOROLE_USER);
+        registry.add("gm.security.operators[1].password", () -> ENCODER.encode(NOROLE_PASSWORD));
+        registry.add("gm.security.operators[1].roles[0]", () -> "NOT_A_REAL_ROLE");
+        // 本类验的是认证与路由，不验审计落库：审计默认开启且缺库就拒绝启动，
+        // 若在这里开起来，整类用例就会依赖一台 MySQL。审计的行为由 AuditFilterTest 覆盖，
+        // SQL 由 JdbcAuditStoreTest 覆盖，端到端由 platform-results 里的真进程记录覆盖。
+        registry.add("gm.audit.enabled", () -> "false");
+    }
+
+    @Test
+    void healthIsReachableWithoutCredentials() throws Exception {
+        // 部署侧要在没有口令的环境里判断进程活没活。这条放行是刻意的，不是漏配。
+        Response response = get("/actuator/health", null, null);
+
+        assertStatus(200, response, "/actuator/health 必须免认证");
+        assertContains(response.body, "\"status\":\"UP\"", "健康状态");
+    }
+
+    @Test
+    void infoRequiresAuthentication() throws Exception {
+        assertStatus(401, get("/api/gm/info", null, null), "不带凭据");
+    }
+
+    @Test
+    void infoRejectsWrongPassword() throws Exception {
+        assertStatus(401, get("/api/gm/info", VIEWER_USER, "wrong-pass"), "口令错误");
+    }
+
+    @Test
+    void infoRejectsOperatorWithoutViewerRole() throws Exception {
+        // 认证通过但授权不足时是 403 而不是 401：若这里是 401，浏览器会一直弹口令框，
+        // 运维会以为口令错了，实际是角色没配。
+        assertStatus(403, get("/api/gm/info", NOROLE_USER, NOROLE_PASSWORD), "没有 GM_VIEWER 角色");
+    }
+
+    @Test
+    void servesGmInfoToViewer() throws Exception {
+        Response response = get("/api/gm/info", VIEWER_USER, VIEWER_PASSWORD);
+
+        assertStatus(200, response, "只读角色访问 /api/gm/info");
+        assertContains(response.body, "\"name\":\"gm\"", "应用名");
+        assertContains(response.body, "\"version\":\"1.0.0\"", "构建版本（由 Maven 资源过滤注入）");
+        assertContains(response.body, "\"jdk\":\"25", "JDK 版本必须是 25");
+        assertContains(response.body, "\"springVersion\":\"7.", "Spring Framework 必须是 7.x");
+        assertContains(response.body, "\"slf4jVersion\":\"2.", "SLF4J 必须是 2.x");
+    }
+
+    @Test
+    void unknownApiPathIsAuthorizedThenNotFound() throws Exception {
+        // /api/** 由角色规则放行，所以「接口不存在」表现为 404 而不是 403。
+        // 这条断言把两件事分开：授权看的是路径前缀，接口存不存在是 MVC 的事。
+        assertStatus(404, get("/api/gm/not-registered", VIEWER_USER, VIEWER_PASSWORD), "未实现的接口");
+    }
+
+    @Test
+    void unregisteredPathOutsideApiIsDenied() throws Exception {
+        // anyRequest().denyAll() 的作用在这里体现：新增能力必须显式登记路径与角色，
+        // 否则哪怕带着合法凭据也进不去。这条同时守住「不要为了省事把默认改成 authenticated()」。
+        assertStatus(403, get("/internal/whatever", VIEWER_USER, VIEWER_PASSWORD), "未登记路径");
+    }
+
+    @Test
+    void auditQueryDoesNotExistWhenAuditIsDisabled() throws Exception {
+        // 本类刻意关掉审计（见 credentials 的注释）。此时既没有审计库也没有查询接口，
+        // 访问得到 404 —— 意思是「这个部署没开审计」，不是「接口写错了」。
+        // 这条同时守住「审计开关必须同时作用于写入与查询」，否则会出现一张永远为空的表。
+        assertStatus(404, get("/api/gm/audit", VIEWER_USER, VIEWER_PASSWORD), "审计关闭时的查询接口");
+    }
+
+    @Test
+    void itemQueryRequiresAuthentication() throws Exception {
+        assertStatus(401, get("/api/gm/users/7/items", null, null), "物品查询不带凭据");
+    }
+
+    @Test
+    void itemQueryReportsNotConfiguredInsteadOfEmptyBag() throws Exception {
+        // 本类没有配 gm.item.peer（单测不起游戏服）。此时必须回 503 + 原因码，
+        // 不能回 {"rows":[]} —— 空列表在业务上表示「这个玩家没有物品」。
+        Response response = get("/api/gm/users/7/items", VIEWER_USER, VIEWER_PASSWORD);
+
+        assertStatus(503, response, "未配置对端时的物品查询");
+        assertContains(response.body, "ITEM_PEER_NOT_CONFIGURED", "原因码");
+    }
+
+    private Response get(String path, String user, String password) throws Exception {
+        HttpRequest.Builder builder = HttpRequest.newBuilder()
+                .uri(URI.create("http://127.0.0.1:" + port + path))
+                .timeout(Duration.ofSeconds(10))
+                .GET();
+        if (user != null) {
+            String raw = user + ":" + password;
+            builder.header("Authorization", "Basic "
+                    + Base64.getEncoder().encodeToString(raw.getBytes(StandardCharsets.UTF_8)));
+        }
+        HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
+        HttpResponse<String> response = client.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+        return new Response(response.statusCode(), response.body());
+    }
+
+    private record Response(int status, String body) {
+    }
+
+    private static void assertStatus(int expected, Response response, String what) {
+        if (expected != response.status) {
+            throw new AssertionError(what + "：期望 " + expected + "，实际 " + response.status
+                    + "，body=" + response.body);
+        }
+    }
+
+    private static void assertContains(String body, String expected, String what) {
+        if (!body.contains(expected)) {
+            throw new AssertionError(what + " 期望包含 " + expected + "，实际 body=" + body);
+        }
+    }
+}

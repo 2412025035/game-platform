@@ -1,39 +1,29 @@
 /**
- * <b>通用物品系统</b>：货币与道具的持有、发放、扣减、转移。
+ * <b>物品的共享模型</b>：类型、定义、数量、结果码，以及定义文件的解析。
  *
- * <h2>在模块图中的位置</h2>
- * 本包属于公共领域层（{@code misc}），供游戏服、GM、跨服共用：
+ * <h2>这里有什么、没有什么</h2>
  * <ul>
- *   <li>只认 {@code userId}，<b>不认识</b> engine / actor / mainserver 的 {@code User} / 单例；</li>
- *   <li>存储只认 {@code data-support} 的 {@link com.zyd.game.jdbc.Jdbc}，连接由组合根给；</li>
- *   <li>不建池、不声明驱动、不引日志实现。</li>
+ *   <li>有：{@code Item}（类型 + 定义 id + 数量）、{@code ItemType}、{@code ItemDefine}、
+ *       {@code ItemCatalog} 及文件加载、{@code ItemHolding}（只读持有量）、
+ *       {@code ItemResult}（业务结果码）、{@code ItemChangeReason}（变更原因）；</li>
+ *   <li><b>没有</b>：用户库存的仓储（{@code ItemStore}）、写服务、{@code ItemChangeContext}
+ *       —— 它们在 {@code com.zyd.game.gameserver.user.item}，只有拥有该用户的那台游戏服能装配。</li>
  * </ul>
  *
- * <h2>为什么它是「通用」的</h2>
- * 参考外部工程的做法（{@code zz.thing} / {@code zz.material}）：用一个统一抽象
- * （物品 = 类型 + 定义 id + 数量）承载货币、道具、经验，让<b>一次变更</b>可以同时包含多种物品，
- * 并在<b>写之前</b>把整批校验完。这样「发 100 金币 + 5 个道具」不会出现「金币到了、道具没到」。
+ * <h2>为什么这么分</h2>
+ * 「物品是什么」是所有角色都要知道的事实：GM 要展示定义与持有、跨服要结算、游戏服要发放。
+ * 但「谁能改某个人的库存」不是共享能力 —— 两个进程各自持有一个仓储实现，就能各自通过上限校验
+ * 再一起把数量写超，而两边日志都显示成功。所以本包只放不可变描述与纯计算，
+ * 状态写入留在状态所有者那里。
  *
- * <h2>边界（缺一条就会变成玩法模块）</h2>
- * <ul>
- *   <li><b>不做</b>袋子 / 随机 / 保底 —— 那是玩法与运营配置；</li>
- *   <li><b>不做</b>溢出转邮件 —— 超出上限整笔拒绝，转成什么由业务决定；</li>
- *   <li><b>不做</b>幂等 —— 可靠发放要求「业务行 + 幂等键落在同一条 SQL」，
- *       见 {@code docs/reliable-delivery-design-2026-11-24.md}；</li>
- *   <li><b>不做</b>用户级锁 —— 调用方必须在该用户的串行上下文里执行。</li>
- * </ul>
+ * <h2>物品的粒度</h2>
+ * 只承载「同一 id + 一个数量」能描述完的东西（货币、道具）。武将、装备实例这类
+ * 每件都有独立属性的事物有自己的领域模型，不进这里 —— 混进来会让「数量」失去意义。
  *
- * <h2>与外部参考实现的对应</h2>
- * <table><caption>概念对照</caption>
- *   <tr><th>外部</th><th>本包</th><th>差异</th></tr>
- *   <tr><td>{@code Thing}</td><td>{@link com.zyd.game.misc.item.Item}</td>
- *       <td>只做可累加持有物，不含武将/装备实例</td></tr>
- *   <tr><td>{@code ThingContext}</td><td>{@link com.zyd.game.misc.item.ItemChangeContext}</td>
- *       <td>用 {@code userId} 而不是 {@code User}；状态机保留</td></tr>
- *   <tr><td>{@code ThingService}</td><td>{@link com.zyd.game.misc.item.ItemService}</td>
- *       <td>同样「先校验后执行」；删掉邮件补发（属玩法）</td></tr>
- *   <tr><td>{@code ThingOpReason}</td><td>{@link com.zyd.game.misc.item.ItemChangeReason}</td>
- *       <td>字符串常量（可读），带格式校验</td></tr>
- * </table>
+ * <h2>定义从哪来</h2>
+ * {@link com.zyd.game.misc.item.ItemCatalogFile} 读一份版本化的纯文本定义（逐行解析、
+ * 报行号、挡重复）。换成数据库实现时只需替换 {@code ItemCatalog}，
+ * 调用方与写侧都不用动。
  */
 package com.zyd.game.misc.item;
+

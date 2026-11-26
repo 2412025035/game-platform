@@ -164,30 +164,60 @@ DDL 出处：`platform/db/11-platform-config.sql`（**建库语句在 `00-create
 
 ### 4.6c `platform_item`（**`platform` 自己的库**，2026-11-24 加）
 
-通用物品系统的持有表。货币与道具共用一张：`(UserId, ItemType, DefineId)` 唯一，
-`Amount` 是持有量。
+通用物品原型的持有表。货币与道具共用一张：`(UserId, ItemType, DefineId)` 唯一，
+`Amount` 是持有量。**当前有适配器与用例，尚未接入 mainserver 的用户生命周期。**
+用户库存的权威写入应归属于游戏服，不因数据在独立库就允许 GM 或跨服直接更新。
 
-| 表 | 用途 | 谁在用 |
+| 表 | 用途 | 当前代码与迁移方向 |
 |---|---|---|
-| `user_item` | 每个用户每个物品一行：数量 + 最后变更时间 | `misc` 的 `com.zyd.game.misc.item.JdbcItemStore` |
+| `user_item` | 每个用户每个物品一行：数量 + 最后变更时间 | 适配器 `mainserver` 的 `com.zyd.game.gameserver.user.item.JdbcItemStore`（ITEM01 已从 `misc` 迁入）；仓储接口同包 `ItemStore`，只有游戏服组合根能装配 |
 
-DDL 出处：`platform/db/12-platform-item.sql`。四条设计约束：
+DDL 出处：`platform\db\12-platform-item.sql`，建库在 `00-create-databases.sql`。
+当前结构的能力与边界：
 
 - **单条 SQL 增减**：增加用 `INSERT ... ON DUPLICATE KEY UPDATE Amount = Amount + VALUES(Amount)`，
   扣减用 `UPDATE ... WHERE Amount >= ?`（`affectedRows=0` = 不足）。**不要**写成「先查再 set」——
   并发下会互相覆盖，表现是「发的东西少了」而没有任何报错；
 - **不用显式事务**（游戏服约定）：单个物品的增减是原子的；**一次变更里的多个物品不是**，
-  中途库故障会半成功。需要原子性的业务必须设计成单条 SQL；
-- **`ItemType` 是存储契约**：`currency`（货币）/ `prop`（道具），值与外部
-  `MaterialType.CURRENCY` / `MaterialType.PROP` 一致。改名等于让已有行读不到，而不会报错；
-- **定义不在这张表里**：`DefineId` 指向配置（`ItemCatalog` 的提供方），本库不存定义，
-  所以没有外键 —— 跨库外键本来就不可用。
+  中途库故障会半成功；上限与持久幂等也没有在当前提交边界得到完整保证；
+- **`ItemType` 是存储契约**：`currency`（货币）/ `prop`（道具）；改名需要数据迁移，
+  不能只改枚举字面量让已有行读不到；
+- **定义不在持有表里**：当前有 `ItemCatalogFile` 文件加载器，没有 `item_define` 表。
+  配置发布与版本语义见物品设计，不在这里重复维护。
 
-`ItemType` 的命名约定：`Item` 是**统称**，种类是 `CURRENCY` / `PROP`；
-不要再出现 `ItemType.ITEM`（`Item(ItemType.ITEM)` 无法区分统称与某一类）。
+物品系统的目标边界与原子持久化实验见 `generic-item-system-2026-11-24.md` §1、§5；
+可靠命令见 `reliable-delivery-design-2026-11-24.md`。**本次只是规划，没有更改现有 DDL。**
+未来的新修订/幂等结构必须在存储方案通过后同时更新 SQL 与本清单，不把原型的逐项增减
+宣称为已具备可靠发放；也不在 GM 中直接装配这份仓储作为捷径。
 
-表里没有「幂等键」：可靠发放要求业务行与幂等键落在**同一条 SQL**，
-见 `docs/reliable-delivery-design-2026-11-24.md`；`ItemService` 本身不幂等。
+### 4.6d `platform_gm`（**`platform` 自己的库**，2026-11-25 加）
+
+GM 管理端自己的库：**只存「谁在什么时候做了什么」这类证据**，不存任何玩家数据。
+玩家库存、会话、区服状态仍由游戏服回答，GM 经 RPC 请求，不直连用户库。
+
+| 表 | 用途 | 当前代码 |
+|---|---|---|
+| `gm_audit_log` | 每条 HTTP 请求一行：操作员、方法、路径、状态、结论、耗时、来源地址 | `gm` 的 `com.zyd.game.gm.audit.JdbcAuditStore`（只写）；查询直接查库，接口未开 |
+
+DDL 出处：`platform\db\13-platform-gm.sql`，建库在 `00-create-databases.sql`。
+结构上的几个约定（读这两列之前先看这里）：
+
+- **`OccurredAtMs` 是 BIGINT 毫秒**，不是 `DATETIME`：与 `user_item.UpdatedAtMs` 同一口径，
+  不受服务器时区与 session `time_zone` 影响。要人类可读就在查询里
+  `FROM_UNIXTIME(OccurredAtMs/1000)`，不要在写入端转换；
+- **`Path` 不含查询串**：查询串可能带 token 或用户输入，复制进长期保留的表等于新开一个泄漏面；
+- **`Operator` 未认证时固定写 `-`**，不是 `NULL`：要能区分「不知道是谁」与「字段没写」；
+- **`Outcome` 把 401 与 403 分开**：401 连续出现是口令爆破，403 连续出现是越权试探，
+  并成 `CLIENT_ERROR` 会让这两类信号都需要回读状态码才能分辨；
+- **只增不改**：应用层没有 UPDATE/DELETE 入口。保留期与归档由部署方按 `Idx_Time` 处理，
+  DDL 里不做数据清理，测试代码也不删自己写的行（不给这张表做「应用层可删除」的示范）。
+
+**失败政策（两条方向相反，别记混）**：开了审计却没有 `gm.audit.jdbc.url` → **拒绝启动**
+（「以为在记、其实没记」比不记更危险）；运行期写库失败 → **WARN + 照常响应**
+（库挂了的时候更需要能问「我连的是哪个构建」）。写操作上线后要拆开：写操作必须
+「先审计落盘、再执行」（见 `platform-refactor-plan.md` §13.4）。
+
+证据：`platform-results/2026-11-25_gm03-audit/`（含真库端到端与 1:1 位置敏感性验证）。
 
 ### 4.7 资源库里 `platform` **只读**的表（外部的结构）
 
