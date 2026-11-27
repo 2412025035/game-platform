@@ -67,6 +67,12 @@ module com.zyd.game.misc {
     /** 数据访问层（JDBC 薄封装 + 连接池 + Redis）：供 {@code misc.config} / {@code misc.objectstorage} / {@code misc.gameplayconfig}。 */
     requires com.zyd.game.data;
 
+    /** 配置表契约（字段声明 / 表描述符 / 类型文法）：{@code misc.config.jsonl} 按它校验产物。 */
+    requires com.zyd.game.config.schema;
+
+    /** JSONL 解析。gson 2.8.6 起自带 module-info，模块名是 {@code com.google.gson}（不是按文件名推导的 gson）。 */
+    requires com.google.gson;
+
     /**
      * JDK 模块，不是第三方：{@code misc.objectstorage} 直接用 {@code java.sql} 类型
      * （{@code Blob} / {@code ResultSet}），{@code misc.config} 的 {@code JdbcConfigRowSource}
@@ -77,6 +83,7 @@ module com.zyd.game.misc {
     exports com.zyd.game.misc.key;
     exports com.zyd.game.misc.consts;
     exports com.zyd.game.misc.config;
+    exports com.zyd.game.misc.config.jsonl;
     exports com.zyd.game.misc.gameplayconfig;
     exports com.zyd.game.misc.item;
     exports com.zyd.game.misc.time;

@@ -6,6 +6,10 @@ import java.util.Map;
 
 import com.zyd.game.rpc.peer.PeerCallClient;
 import com.zyd.game.rpc.peer.PeerCallReply;
+import com.zyd.game.rpc.peer.PeerStatus;
+import com.zyd.game.rpc.useritem.ItemGrantCodec;
+import com.zyd.game.rpc.useritem.ItemGrantReply;
+import com.zyd.game.rpc.useritem.ItemGrantRequest;
 import com.zyd.game.rpc.useritem.ItemSnapshotCodec;
 import com.zyd.game.rpc.useritem.ItemSnapshotReply;
 import com.zyd.game.rpc.useritem.ItemSnapshotRequest;
@@ -24,7 +28,7 @@ import com.zyd.game.rpc.useritem.UserItemCalls;
  *
  * <p><b>并发</b>：无状态（每次调用自建客户端），可被并发使用。
  */
-public final class PeerUserItemClient implements UserItemClient {
+public final class PeerUserItemClient implements UserItemClient, UserItemGrantClient {
 
     private final String host;
 
@@ -35,6 +39,8 @@ public final class PeerUserItemClient implements UserItemClient {
     private final String token;
 
     private final ItemSnapshotCodec codec = new ItemSnapshotCodec();
+
+    private final ItemGrantCodec grantCodec = new ItemGrantCodec();
 
     /**
      * @param host       对端地址
@@ -81,5 +87,55 @@ public final class PeerUserItemClient implements UserItemClient {
             rows.add(new UserItemView.Row(row.type().storageName(), row.defineId(), row.amount()));
         }
         return new UserItemView(snapshot.userId(), snapshot.source(), snapshot.readAtMs(), rows);
+    }
+
+    /**
+     * 发放物品。
+     *
+     * <p><b>两种失败必须分开</b>：
+     * <ul>
+     *   <li>对端回了应答（含被业务拒绝）→ 正常返回，由 {@link GmItemGrantView#outcome()} 表达；</li>
+     *   <li>没拿到应答（连不上、超时、握手失败）→ 抛 {@code ITEM_PEER_UNREACHABLE}。
+     *       这时请求<b>可能已经到达</b>，上游要记成「未定案」，按原 {@code commandId} 再查，
+     *       不能换 id 重发。</li>
+     * </ul>
+     * 对端在传输层明确拒绝（{@code BAD_REQUEST} / {@code BAD_TOKEN} /
+     * {@code ITEM_SERVICE_NOT_AVAILABLE}）归到 {@code ITEM_PEER_REJECTED}：那几种拒绝都发生在
+     * 业务之前，确定没有执行。
+     */
+    @Override
+    public GmItemGrantView grant(String commandId, long userId, String reason, String operator,
+                                 List<GmItemCommand.Row> items) {
+        List<ItemGrantRequest.Row> rows = new ArrayList<>(items.size());
+        for (GmItemCommand.Row row : items) {
+            rows.add(new ItemGrantRequest.Row(row.type(), row.defineId(), row.amount()));
+        }
+        byte[] payload = grantCodec.encodeRequest(new Object[] {
+                new ItemGrantRequest(commandId, userId, reason, operator, rows)});
+        Map<String, String> context = token.isEmpty() ? Map.of() : Map.of("token", token);
+        PeerCallReply reply;
+        try (PeerCallClient client = PeerCallClient.connect(host, port, deadlineMs)) {
+            reply = client.call(UserItemCalls.OPERATION_GRANT, context, payload);
+        } catch (Exception e) {
+            throw new UserItemUnavailableException(UserItemUnavailableException.REASON_UNREACHABLE,
+                    "连不上用户所有者 " + host + ":" + port + "（" + e.getMessage()
+                            + "）；请求可能已到达，按原 commandId 再查，不要换 id 重发", e);
+        }
+        if (!reply.ok()) {
+            // 必须按结论分开：REJECTED / INVALID_ARGUMENT / UNSUPPORTED 都发生在业务之前
+            // （确定没执行）；FAILED 是「对端执行时抛了异常」，请求已经到达，可能已经执行。
+            // 把后者说成「没执行」会让上游换 id 重发 → 重复发放。
+            if (reply.status() == PeerStatus.FAILED) {
+                throw new UserItemUnavailableException(UserItemUnavailableException.REASON_PEER_FAILED,
+                        "对端执行发放时失败（" + reply.message() + "）：结果未知，按原 commandId 重查，"
+                                + "不要换 id 重发", null);
+            }
+            throw new UserItemUnavailableException(UserItemUnavailableException.REASON_REJECTED,
+                    "对端在业务之前拒绝：" + reply.status() + " " + reply.reason() + " " + reply.message(),
+                    null);
+        }
+        ItemGrantReply decoded = (ItemGrantReply) grantCodec.decodeReply(reply.payload());
+        return new GmItemGrantView(decoded.commandId(), decoded.outcome(), decoded.resultCode(),
+                decoded.message());
     }
 }

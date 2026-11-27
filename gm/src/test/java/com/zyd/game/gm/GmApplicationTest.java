@@ -42,6 +42,10 @@ class GmApplicationTest {
     private static final String NOROLE_USER = "norole";
     private static final String NOROLE_PASSWORD = "norole-pass";
 
+    /** 有写角色（同时给只读角色，运维一般两样都要）：用来证明「只读不能发东西」。 */
+    private static final String OPERATOR_USER = "ops";
+    private static final String OPERATOR_PASSWORD = "ops-pass";
+
     private static final PasswordEncoder ENCODER = PasswordEncoderFactories.createDelegatingPasswordEncoder();
 
     @LocalServerPort
@@ -55,6 +59,10 @@ class GmApplicationTest {
         registry.add("gm.security.operators[1].username", () -> NOROLE_USER);
         registry.add("gm.security.operators[1].password", () -> ENCODER.encode(NOROLE_PASSWORD));
         registry.add("gm.security.operators[1].roles[0]", () -> "NOT_A_REAL_ROLE");
+        registry.add("gm.security.operators[2].username", () -> OPERATOR_USER);
+        registry.add("gm.security.operators[2].password", () -> ENCODER.encode(OPERATOR_PASSWORD));
+        registry.add("gm.security.operators[2].roles[0]", () -> "GM_VIEWER");
+        registry.add("gm.security.operators[2].roles[1]", () -> "GM_OPERATOR");
         // 本类验的是认证与路由，不验审计落库：审计默认开启且缺库就拒绝启动，
         // 若在这里开起来，整类用例就会依赖一台 MySQL。审计的行为由 AuditFilterTest 覆盖，
         // SQL 由 JdbcAuditStoreTest 覆盖，端到端由 platform-results 里的真进程记录覆盖。
@@ -136,11 +144,49 @@ class GmApplicationTest {
         assertContains(response.body, "ITEM_PEER_NOT_CONFIGURED", "原因码");
     }
 
+    @Test
+    void grantIsNotOpenToReadOnlyOperators() throws Exception {
+        // 「只读角色」如果也能发东西，这个名字就名不副实，审计里也分不出谁能改资产。
+        assertStatus(401, post("/api/gm/item-commands", null, null, grantBody()), "发放不带凭据");
+        assertStatus(403, post("/api/gm/item-commands", VIEWER_USER, VIEWER_PASSWORD, grantBody()),
+                "只有 GM_VIEWER 不能发放");
+        assertStatus(403, post("/api/gm/item-commands/whatever/retry", VIEWER_USER, VIEWER_PASSWORD, ""),
+                "只有 GM_VIEWER 不能重试");
+    }
+
+    @Test
+    void grantWithOperatorRoleReportsMissingStoreInsteadOfPretending() throws Exception {
+        // 本类关掉了审计（因此没有管理库）：受理意图无处落盘时必须回 503，
+        // 而不是「受理成功」—— 后者会让一笔资产变更没有任何记录。
+        Response response = post("/api/gm/item-commands", OPERATOR_USER, OPERATOR_PASSWORD, grantBody());
+
+        assertStatus(503, response, "没有管理库时的发放");
+        assertContains(response.body, "ITEM_COMMAND_STORE_NOT_CONFIGURED", "原因码");
+    }
+
+    private static String grantBody() {
+        return "{\"userId\":7,\"reason\":\"GM_GRANT\","
+                + "\"items\":[{\"type\":\"currency\",\"defineId\":1,\"amount\":500}]}";
+    }
+
     private Response get(String path, String user, String password) throws Exception {
         HttpRequest.Builder builder = HttpRequest.newBuilder()
                 .uri(URI.create("http://127.0.0.1:" + port + path))
                 .timeout(Duration.ofSeconds(10))
                 .GET();
+        return send(builder, user, password);
+    }
+
+    private Response post(String path, String user, String password, String body) throws Exception {
+        HttpRequest.Builder builder = HttpRequest.newBuilder()
+                .uri(URI.create("http://127.0.0.1:" + port + path))
+                .timeout(Duration.ofSeconds(10))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body == null ? "" : body));
+        return send(builder, user, password);
+    }
+
+    private static Response send(HttpRequest.Builder builder, String user, String password) throws Exception {
         if (user != null) {
             String raw = user + ":" + password;
             builder.header("Authorization", "Basic "

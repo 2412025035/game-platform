@@ -9,7 +9,7 @@
 1. **RPC04 的原始前提已经不成立**：`UserSerializableRunnable`、`MyRequestExecutor`、
    `DefaultLocalJobConsumeService`、`closeJobSession` 在 `platform/**` 的 `.java` 里
    **代码引用为 0**（只剩历史注释与 package-info 的说明）。也就是说：**当前没有任何远程用户任务**。
-2. 现有任务投递全是**进程内**：`UserTaskDispatch.post(userId, job)` 的链路是
+2. 现有任务投递全是**进程内**：`UserSerialDispatch.post(userId, work)` 的链路是
    「该用户的 actor（首选）→ 该会话的 lane（回落）→ 返回失败码」。
 3. **但跨进程任务是确定要有的**（用户 2026-11-23：「一定会有跨进程任务」）——
    所以 RPC04 不是「前提消失」，而是「**契约要随第一个真实调用方一起落地**」：
@@ -33,13 +33,13 @@
 
 | 入口 | 位置 | 调用点 |
 |---|---|---|
-| `UserTaskDispatch.post(userId, Runnable)` | `user/UserTaskDispatch.java` | `UserService.runIfOnline*` 的唯一出口 |
+| `UserSerialDispatch.post(userId, Runnable)` | `user/UserSerialDispatch.java` | `UserService.runIfOnline*` 的唯一出口 |
 | `UserService.runIfOnlineInCurrentProcess` / `InZoneResource` / `InZone` | `user/UserService.java:392-402` | 无直接调用点（供外部调用） |
 | `UserService.runIfOnline(Long, Function, Consumer)` / `runIfOnlineOrOffline` | `user/UserService.java:404-431` | `ZoneOpenDayScheduler:70`（开服天数变化） |
 | `UserService.runIfOnline(Long, Consumer<User>)` / `(Long, LocalUserJob)` | `user/UserService.java:436-447` | `UserOnlineRecord:69`（在线记录） |
 | `LocalUserJob` + `LocalUserJob4User` + `SimpleCannotDropLocalUserJob` | `user/job/` | 只被上面两个 `runIfOnline` 重载使用 |
 
-**投递语义（现状）**：`UserTaskDispatch.post` 返回 `SUCCESS` 只代表**已入队**（不保证已执行）；
+**投递语义（现状）**：`UserSerialDispatch.post` 返回 `SUCCESS` 只代表**已入队**（不保证已执行）；
 actor 与 lane 都不可用时返回 `EXCEPTION` 并打 WARN（不静默丢弃）。失败后的处置由调用方决定
 （`runIfOnlineOrOffline` 会把「投不出去」交给 `offlineExecutor`）。
 
@@ -90,7 +90,7 @@ actor 与 lane 都不可用时返回 `EXCEPTION` 并打 WARN（不静默丢弃�
 
 - 调用方生成 `requestId`，接收方按容量 64 的 FIFO 去重（与 `PeerReloadOperation` 同一套）；
 - 超时/失败由调用方决定是否重试；重试必须**复用同一个 `requestId`**；
-- **不承诺**「重启不丢」：进程重启后未投出的任务就丢了（这与当前进程内 `UserTaskDispatch`
+- **不承诺**「重启不丢」：进程重启后未投出的任务就丢了（这与当前进程内 `UserSerialDispatch`
   的语义一致 —— 它也只保证「已入队」）。
 
 **将来若要持久化（至少一次）**，改动面要提前说清：① `requestId` 要落盘（去重表要能重启恢复）；
@@ -187,7 +187,7 @@ actor 与 lane 都不可用时返回 `EXCEPTION` 并打 WARN（不静默丢弃�
 |---|---|---|
 | 有类型操作 + 状态码 | `server-rpc` 的 `peer.contract`（`@PeerContract` / `PeerMethodCodec` / `PeerResult`） | 直接复用 |
 | 去重 | `PeerReloadOperation` 的 64 容量 FIFO | 复制同一模式 |
-| 进程内按用户串行 | `UserTaskDispatch`（actor → lane） | 直接复用 |
+| 进程内按用户串行 | `UserSerialDispatch`（actor → lane） | 直接复用 |
 | 跨服路由 | `CrossServerRouter` / `WarZoneCrossServerRouter` | 直接复用 |
 | 「超时 ≠ 未执行」 | `docs/dependency-exit.md` §6.7c（广播实测） | 判据照抄 |
 

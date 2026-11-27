@@ -162,27 +162,51 @@ DDL 出处：`platform/db/11-platform-config.sql`（**建库语句在 `00-create
 写侧是同一个包里的 `GameplayConfigPublisher`（受控发布角色用，**游戏服不要调**）。
 
 
-### 4.6c `platform_item`（**`platform` 自己的库**，2026-11-24 加）
+### 4.6c `platform_item`（**`platform` 自己的库**，2026-11-24 加；2026-11-26 按用户定案调整）
 
-通用物品原型的持有表。货币与道具共用一张：`(UserId, ItemType, DefineId)` 唯一，
-`Amount` 是持有量。**当前有适配器与用例，尚未接入 mainserver 的用户生命周期。**
+通用物品原型的表。**余额表是权威，流水表只做审计，命令表做判重**（2026-11-26 用户定案）：
+`user_item` 回答「现在有多少」，`user_item_ledger` 回答「这条命令当时改了什么、为什么」，
+`user_item_command` 回答「这条命令做过没有、结果是什么」。
+**当前有适配器与用例，尚未接入 mainserver 的用户生命周期。**
 用户库存的权威写入应归属于游戏服，不因数据在独立库就允许 GM 或跨服直接更新。
 
 | 表 | 用途 | 当前代码与迁移方向 |
 |---|---|---|
-| `user_item` | 每个用户每个物品一行：数量 + 最后变更时间 | 适配器 `mainserver` 的 `com.zyd.game.gameserver.user.item.JdbcItemStore`（ITEM01 已从 `misc` 迁入）；仓储接口同包 `ItemStore`，只有游戏服组合根能装配 |
+| `user_item` | **权威余额**：每个用户每个物品一行（数量 + 最后变更时间） | 适配器 `mainserver` 的 `com.zyd.game.gameserver.user.item.JdbcItemStore`（ITEM01 已从 `misc` 迁入）；读路径与上限校验都看它 |
+| `user_item_ledger` | **审计流水**：唯一键 `(CommandId, ItemType, DefineId)`，`Delta` 可正可负，带 `PayloadDigest` 与 `Reason` | 适配器同包 `JdbcItemAuditStore`（只 `record` 追加）；**只追加、不汇总、不压缩、不清理**；哪些物品要记由 `ItemDefine.storage = ledger` 声明 |
+| `user_item_command` | **命令记录（判重与结果）**：主键 `CommandId`，存请求载荷摘要、结果码、结果详情、发生时间 | 适配器同包 `JdbcItemCommandRecordStore`（`find` 判重 / `record` 追加，只记成功）；**按时间清理**，保留窗口必须覆盖「客户端/上游会重试的那段时间」 |
 
 DDL 出处：`platform\db\12-platform-item.sql`，建库在 `00-create-databases.sql`。
 当前结构的能力与边界：
 
-- **单条 SQL 增减**：增加用 `INSERT ... ON DUPLICATE KEY UPDATE Amount = Amount + VALUES(Amount)`，
+- **余额单条 SQL 增减**：增加用 `INSERT ... ON DUPLICATE KEY UPDATE Amount = Amount + VALUES(Amount)`，
   扣减用 `UPDATE ... WHERE Amount >= ?`（`affectedRows=0` = 不足）。**不要**写成「先查再 set」——
   并发下会互相覆盖，表现是「发的东西少了」而没有任何报错；
-- **不用显式事务**（游戏服约定）：单个物品的增减是原子的；**一次变更里的多个物品不是**，
-  中途库故障会半成功；上限与持久幂等也没有在当前提交边界得到完整保证；
-- **`ItemType` 是存储契约**：`currency`（货币）/ `prop`（道具）；改名需要数据迁移，
-  不能只改枚举字面量让已有行读不到；
+- **流水与余额是两条语句，没有事务**（游戏服约定）：顺序是「判重」→ 写余额 →
+  追加流水 → 记命令记录。失败窗口是「余额已改、记录缺失」（账少一条，钱没少）；
+  反过来先记账再写余额会留下「账有、钱没到」而重试被挡住 → **漏发**。
+  **三者不一致时不自动裁决**：以谁为准由写这段代码的人按业务判断；
+- **流水不是余额**：读路径只读 `user_item`。不要用流水算余额，也不要「压缩」流水；
+- **判重看命令表，不看流水**（2026-11-26 补）：流水只覆盖 `storage = ledger` 的物品，
+  纯余额形态（`storage = balance`）在流水里一行都没有 —— 用流水判重会漏掉这类命令。
+  因此判重依据是 `user_item_command`：同 `commandId` 同载荷 = 做过 → 返回原结果并跳过余额写入；
+  同键不同载荷 → `ItemCommandConflictException`；
+- **上限只能写前算**（读余额 + 本次增量）：**同一进程内**由 `UserItemWriteGate` 串行化后
+  可以守住（2026-11-27 实测：8 线程 × 25 次对同一用户发上限 100 的物品 → 成功 **100**、
+  余额 100、命令记录 100；去掉串行化同一用例得到 **104**）；**跨进程**同时写同一用户仍可被打破
+  （切服/移交要先夺权）。
+  闸门的路径是：在线投给该用户自己的 Actor，离线按 userId 加锁（256 片 `ReentrantLock`）；
+  在线但 Actor 收不下（邮箱满/关闭中）时报「忙」而**不**就地执行 —— 就地执行会与排在
+  Actor 里的写并发。闸门超时抛 `ItemWriteUnknownException`（结果未知，按原 `commandId` 重查）；
+- **`ItemType` 是存储契约**：`currency`（货币）/ `prop`（道具）；改名需要数据迁移；
 - **定义不在持有表里**：当前有 `ItemCatalogFile` 文件加载器，没有 `item_define` 表。
+- **写缓存 + 批量刷库（2026-11-26 已接运行期）**：`BufferedItemStore` / `BufferedItemAuditStore` /
+  `BufferedItemCommandRecordStore` 把余额、流水、命令记录攒在内存，`ItemWriteBuffer.flush()`
+  按「余额 → 命令记录 → 流水」批量写。这个顺序与写路径一致（先让判重依据落地，再补审计）。
+  读 = 库 + 未落盘。`EngineRuntimeExtension` 每 1 秒刷一次、关服时再刷一次。
+  代价是**进程崩溃会丢未刷库的变更**（1 秒的窗口）。
+  **GM 发放是例外（2026-11-27）**：`user.item.grant` 在回 `COMMITTED` 前同步刷一次库，
+  刷失败就抛（GM 记「未定案」）—— 频率低、每笔要能追责，值得那一次往返。
   配置发布与版本语义见物品设计，不在这里重复维护。
 
 物品系统的目标边界与原子持久化实验见 `generic-item-system-2026-11-24.md` §1、§5；
@@ -198,6 +222,27 @@ GM 管理端自己的库：**只存「谁在什么时候做了什么」这类证
 | 表 | 用途 | 当前代码 |
 |---|---|---|
 | `gm_audit_log` | 每条 HTTP 请求一行：操作员、方法、路径、状态、结论、耗时、来源地址 | `gm` 的 `com.zyd.game.gm.audit.JdbcAuditStore`（只写）；查询直接查库，接口未开 |
+| `gm_item_command` | **物品发放的受理意图 + 推进状态 + 结果**（2026-11-27 加）：主键 `CommandId`，存规范化载荷、载荷摘要、状态、结果码、派发次数与时刻 | `gm` 的 `com.zyd.game.gm.user.JdbcGmItemCommandStore`（`find` / `insert` / `claimForDispatch` / `finish` / `findUnfinished`），状态机在 `GmItemGrantService` |
+
+`gm_item_command` 的几条边界（读这张表之前先看）：
+
+- **它不是玩家库存**：GM 只记录「谁批的、批了什么、推进到哪」；库存的权威在游戏服的
+  `user_item`，两者不一致时以游戏服为准。GM 不直连用户库，写入经 `user.item.grant`；
+- **受理先于派发**：状态 `ACCEPTED` 的行代表「已授权、尚未证明库存提交」。管理库不可用时
+  **不派发**（发出去的东西必须能追溯），接口回 503 并给原因码 `ITEM_COMMAND_STORE_NOT_CONFIGURED`；
+- **`ItemsText` 是规范化文本**（`type:defineId:amount;...`，已排序、同键行已合并），不是 JSON：
+  它只服务「重启后按原样重放」。`PayloadDigest` 是它的 sha256（含 userId 与 reason），
+  「同一个 `CommandId` 换了内容」必须被拒；
+- **派发权是条件 UPDATE**（`ACCEPTED` / `UNKNOWN` / 租约过期的 `PROCESSING` → `PROCESSING`），
+  两个操作员同时点重试只有一方领到。租约 60 秒；过期可被重新领取，但**不证明**旧执行者已停 ——
+  最终防重复靠游戏服按 `CommandId` 判重；
+- **状态迁移**：`ACCEPTED → PROCESSING → COMMITTED / REJECTED / UNKNOWN`；
+  `UNKNOWN` 可再推进；`COMMITTED` / `REJECTED` / `EXPIRED` / `CANCELLED` 是终态。
+  `UNKNOWN`（超时/连接中断）**不能**当「确定没执行」；
+- **启动不自动重放**：`findUnfinished` 只列出待处理命令（`ACCEPTED` / `PROCESSING` / `UNKNOWN`），
+  推进由人按原身份触发。自动重放会替运维做「这笔奖励该不该发」的判断；
+- **保留期由部署方定**：已定案的行可归档后删除（按 `Idx_Status_Time`）；未定案的行删掉就丢了
+  「已受理」这件事，不要清理。
 
 DDL 出处：`platform\db\13-platform-gm.sql`，建库在 `00-create-databases.sql`。
 结构上的几个约定（读这两列之前先看这里）：
@@ -467,6 +512,16 @@ mvn -o -Preal-db-tests -pl misc test -Dplatform.db.properties=<仓库外的 prop
 它会自己建夹具库 `platform_test_gameplayconfig`（执行的就是 `db/11-platform-config.sql`，
 `USE` 换成夹具库），**不会**碰生产库。判据：`JdbcGameplayConfigStoreTest` 7 条 +
 `GameplayConfigDigestDiffTest` 7 条全绿（2026-11-20 实测 `OK (14 tests)`）。
+
+**`-Dplatform.db.properties` 指向哪个库，取决于模块怎么用那个 URL**（2026-11-27 实测踩到）：
+
+- **自己换库名**的用例（`mainserver` 的物品表、`misc` 的玩法配置、`server-rpc` 的夹具库）
+  只要账号能建库，URL 指向哪个库都行 —— 它们会把库名换成 `platform_test_*` 再执行建表脚本；
+- **原样使用**的用例（`server-rpc` 的 `TestDatabases.platform()`：战区的 `warzone_rule*` /
+  `warzone_publication*`）**必须让 URL 直接指向 `platform_warzone`**。指向 `platform_config` 时的
+  报错是「Table 'platform_config.warzone_rule' doesn't exist」，看起来像「没建表」，
+  实际是 properties 文件拿错了 —— 本机两份文件分别是 `%TEMP%\platform.db.properties`（平台库）
+  与 `%TEMP%\warzone-db.properties`（`platform_warzone`），别混用。
 
 **游戏服侧怎么接**（2026-11-20）：`mainserver` 的 `GameplayConfigCache` 只缓存<b>每族的当前版本</b>
 （内容按需按版本号读库），随 `reload_config` 与 30 秒周期一起刷新；GM `config_version` 可查。

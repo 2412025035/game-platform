@@ -517,6 +517,28 @@ serverObserver:
   className: "com.example.MyServerObserver"
 ```
 
+### 3.5 游戏服的 JSONL 配置（`com.zyd.game.jsonlConfigDir`，可选）
+
+`mainserver` 的货币等配置由导表工具生成 `.jsonl`，启动时读一次 —— 与上面引擎的 5 个 yaml 无关。
+
+| 项 | 内容 |
+|---|---|
+| 系统属性 | `-Dcom.zyd.game.jsonlConfigDir=<目录>`；**不设 = 不加载**（老部署件里没有这些产物） |
+| 目录内容 | `<表名>.jsonl` + `manifest.jsonl`（sha256），两者必须一起部署；当前是 `currency.jsonl` + `stuff.jsonl` |
+| 配了但不对 | 启动失败并指名文件 / 行号 / 列名（不会跳过坏行；清单里少一张表也失败） |
+| 判据 | 启动日志 `<JsonlConfigInitial> 已装载 currency 188 行、stuff 15 行` |
+
+装载后这两张表就是**物品定义的来源**：货币的「物品上限」→ 持有上限（0 或没配 = 不限）；
+材料没有持有上限列（它的「堆叠上限」是背包格子怎么装），所以按不限处理。
+物品**写**服务还要另配物品库（`-Dcom.zyd.game.itemStoreConfigPath`）；两者都在才装配，
+缺哪个启动日志会写「物品写服务不可用：缺什么」。装配成功后互调操作 `user.item.grant` 才登记
+（命令身份由调用方生成并携带，服务端只校验与判重）；没装配时该操作不存在，
+对端拿到的是 `UNSUPPORTED` 而不是「被业务拒绝」。
+装配后物品变更先进内存、每 1 秒批量刷库（关服再刷一次）——**进程崩溃会丢最多 1 秒的变更**。
+
+产物怎么生成、为什么只校验业务需要的字段，见
+`mainserver/docs/own-engine-deployment.md` §4.4 与 `docs/config-strategy.md` §8.2。
+
 ---
 
 ## 4. 常见任务
@@ -818,7 +840,7 @@ java -Dloader.main=com.zyd.game.gm.tools.GmPasswordHash `
 | `GM_PORT` | `17000` | 监听端口 |
 | `gm.security.operators[*].username` | **无默认** | 操作员；**缺整组配置进程拒绝启动**（fail-closed，不存在「无认证」模式） |
 | `gm.security.operators[*].password` | **无默认** | 只接受 `{bcrypt}$2a$...`；明文与 `{noop}` 都在启动期被拒 |
-| `gm.security.operators[*].roles` | **无默认** | 角色名**不带 `ROLE_` 前缀**（框架自动补）；当前只定义 `GM_VIEWER`（全局只读） |
+| `gm.security.operators[*].roles` | **无默认** | 角色名**不带 `ROLE_` 前缀**（框架自动补）；`GM_VIEWER` = 全局只读，`GM_OPERATOR` = 可发起物品发放（`/api/gm/item-commands`）。只读角色**不能**发放，运维要两样都配 |
 | `GM_AUDIT_ENABLED` | `true` | 是否记审计。关掉等于放弃追责能力，启动日志留 WARN |
 | `GM_AUDIT_DB_URL` | **无默认** | GM 管理库（`platform_gm`）JDBC URL；`enabled=true` 时缺它就**拒绝启动** |
 | `GM_AUDIT_DB_USER` / `GM_AUDIT_DB_PASSWORD` | — | 库账号；口令只用环境变量注入，不进仓库 |
@@ -839,11 +861,29 @@ java -Dloader.main=com.zyd.game.gm.tools.GmPasswordHash `
 `ITEM_PEER_REJECTED`（对端拒绝，例如它没配物品库或口令不对）。空 `rows` 只表示
 「这个用户没有物品行」，**不代表**用户不存在、也不代表查询失败。
 
+**物品发放**（`/api/gm/item-commands`，2026-11-27 加）：GM 只受理与推进，
+真正的库存写入由游戏服的 `user.item.grant` 完成。受理前先写意图
+（`platform_gm`.`gm_item_command`，含完整载荷与摘要），**管理库不可用就不派发**。
+
+| 方法 / 路径 | 作用 |
+|---|---|
+| `POST /api/gm/item-commands` | 受理并尝试派发。体：`{"userId":7,"reason":"GM_GRANT","items":[{"type":"currency","defineId":1,"amount":500}]}`。**不含 `commandId` 与 `operator`**：前者由服务端生成一次，后者取自认证会话 |
+| `GET /api/gm/item-commands/{commandId}` | 按身份查结果 |
+| `POST /api/gm/item-commands/{commandId}/retry` | 按原身份推进。终态不重发；`PROCESSING` 且租约（60 秒）未过期也不重发 |
+| `GET /api/gm/item-commands?limit=100` | 列出未定案的命令（启动恢复看这里，**不自动重放**） |
+
+返回体的 `status` 是推进状态：`ACCEPTED`（已受理未派发）、`PROCESSING`、
+`COMMITTED`（已提交）、`REJECTED`（确定没执行，**不重试**）、`UNKNOWN`
+（没拿到结论，按原 `commandId` 再查/重试 —— 换 id 重发会重复发放）。
+业务拒绝是 **HTTP 200 + `status=REJECTED`**，不是 4xx/5xx；只有参数非法（400）与
+依赖不可用（503，原因码含 `ITEM_COMMAND_STORE_NOT_CONFIGURED` / `ITEM_PEER_*`）才是错误状态。
+
 审计查询参数：`operator` / `outcome` / `fromMs` / `toMs` / `limit`（上限 200）/
 `offset`；默认最近 24 小时，跨度上限 31 天，越界回 400。详见 `gm/README.md` 的「审计查询」。
 
-GM 没有任何业务写能力：用户库存的写权限在 `mainserver`，GM 要经 `server-rpc` 请求，
-且有权限与审批前提（见 `platform-refactor-plan.md` §13）。
+GM 没有直接写玩家库存的能力：库存的写权限在 `mainserver`，GM 要经 `server-rpc` 请求
+（`user.item.grant`），且有权限与审批前提（见 `platform-refactor-plan.md` §13）。
+GM 自己只写管理库（`platform_gm`）：审计日志与发放命令的受理状态。
 
 > GM 不继承 platform 父 pom（Boot 4.2 要求 slf4j 2.x，与父 pom 的 1.7.36 混搭会在启动期崩）。
 > 代价是 GM 的 `version` 必须与父 pom 一致，有守卫用例；细节见 `gm/README.md` 与 `gm/pom.xml` 注释。
@@ -1036,6 +1076,7 @@ EventLoop，配置级）；② 会话处理 offload 到线程池（引擎侧改�
 | 启动报缺 proto 描述符/映射 | 两个 proto 系统属性没配 | 配 `protoDescSetPath` / `protoMappingPath` |
 | 改了配置但没生效 | 改的不是引擎在读的那份 | 看启动日志里的 `configPath`；注意"工作区目录同名文件"会覆盖 |
 | `tcpServerPort` 改了没用 | 配了 `transportEngines`，端口由端点决定 | 改端点的 `port`（日志里会有告警指名这一点） |
+| 设了 `-Dcom.zyd.game.jsonlConfigDir` 但启动失败 | 目录里缺 `manifest.jsonl`、产物被手改过（sha256 不符）、或某行不满足业务规则 | 按消息里的路径 / 行号 / 列名处理；产物重新导一次，**清单与产物一起拷**（见 3.5） |
 | 启动报端口重复 / 端口非法 | 两个端点同端口，或端点没写 `port` | 按报错里的"第几项"改 |
 | 配了 TLS，日志却写 `(明文)` | `tls` 块没落在该端点下（缩进/层级错） | 对照 3.3 的缩进；配错键会启动期失败，不会静默 |
 | 浏览器连不上 | 裸 UDP / KCP 浏览器不支持 | H5 用 WebSocket（`wss://`） |

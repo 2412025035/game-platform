@@ -43,6 +43,15 @@ public class GmSecurityConfig {
     /** 只读角色：能看用户、库存与配置，不能改任何东西。 */
     public static final String ROLE_VIEWER = "GM_VIEWER";
 
+    /**
+     * 写入角色：能发起物品发放（{@code /api/gm/item-commands}）。
+     *
+     * <p><b>为什么单开一个角色</b>：只读角色能改资产，「只读」这个名字就名不副实，
+     * 而审计里也分不出「谁只会看、谁能发东西」。运维需要同时看到发放结果时，
+     * 给同一个操作员配 {@code GM_VIEWER} + {@code GM_OPERATOR} 两个角色即可。
+     */
+    public static final String ROLE_OPERATOR = "GM_OPERATOR";
+
     private static final Logger log = LoggerFactory.getLogger(GmSecurityConfig.class);
 
     @Bean
@@ -89,6 +98,10 @@ public class GmSecurityConfig {
                         .requestMatchers("/actuator/health").permitAll()
                         // 错误转发要放行，否则真实的 500 会被翻译成 403，排查方向会被带偏。
                         .requestMatchers("/error").permitAll()
+                        // 发放（写）必须单独声明：放在 /api/** 之后就会被「只读角色也能写」盖掉。
+                        // 顺序在这里有意义 —— 先匹配到的规则生效。
+                        .requestMatchers("/api/gm/item-commands", "/api/gm/item-commands/**")
+                        .hasRole(ROLE_OPERATOR)
                         .requestMatchers("/api/**").hasRole(ROLE_VIEWER)
                         .anyRequest().denyAll())
                 .httpBasic(Customizer.withDefaults());

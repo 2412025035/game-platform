@@ -1220,7 +1220,7 @@ windowbench/
 
 **许可证文件也要随包发出**：`LICENSE` + `NOTICE` + `COMMERCIAL-LICENSE.md` + `THIRD-PARTY-LICENSES.md`
 （AGPL-3.0 要求接收方拿到许可证副本；MIT 要求保留 KCP 的版权声明）。
-本工程自身的许可是 **AGPL-3.0 + 商业授权（双许可）**，判据与四条硬约束见 `platform/README.md` §0，
+本工程自身的许可是 **AGPL-3.0 + 商业授权（双许可）**，判据与四条硬约束见 `platform/README.md` 的「许可」一节，
 什么时候要付费见 `platform/COMMERCIAL-LICENSE.md`。
 注意 `lib/` 里**不会有** MySQL 驱动 —— 它由使用者自备（见 10.4）。
 

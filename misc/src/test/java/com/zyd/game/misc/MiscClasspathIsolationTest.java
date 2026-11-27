@@ -32,6 +32,11 @@ import com.zyd.game.misc.zone.ZoneStatus;
  * 因为 misc 是游戏服 / GM / 跨服 / 战斗服共用的模块，数据访问是它们共同的能力。
  * 仍然<b>不允许</b>的是「引擎 / 传输 / 日志实现 / 协议库 / JDBC 驱动」：
  * 那些会把 GM 查询进程拖成半个游戏服，而它们与数据访问无关。
+ *
+ * <p><b>配置读取的例外（2026-11-26）</b>：misc 新增了 JSONL 配置读取器，
+ * 因此显式依赖自有 {@code com.zyd.game.config.schema}（描述符 / 问题模型）与
+ * {@code com.google.gson}（逐行解析 JSONL）。两者都只做内存解析，
+ * 不引入传输、线程与连接池，所以上面的隔离结论不受影响。
  */
 public class MiscClasspathIsolationTest {
 
@@ -52,7 +57,8 @@ public class MiscClasspathIsolationTest {
             try {
                 Class.forName(name, false, loader);
                 fail("misc 的运行期 classpath 上出现了 " + name
-                        + "：本模块只允许 JDK、自有 data-support 与 junit（见 module-info 的说明），"
+                        + "：本模块只允许 JDK、自有 data-support / config-schema 与 junit、gson"
+                        + "（见 module-info 的说明），"
                         + "出现它意味着引擎/传输/协议栈从别处传进来了");
             } catch (ClassNotFoundException expected) {
                 // 预期：这正是「没有那条依赖」的证据

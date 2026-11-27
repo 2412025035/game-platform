@@ -1,6 +1,8 @@
--- GM 的审计表（platform 自有库）。
+-- GM 自己的库（platform_gm）：
+--   1) gm_audit_log    —— 每条 HTTP 请求一行的审计证据（只增不改）；
+--   2) gm_item_command —— 物品发放的**受理意图 + 推进状态 + 结果**（2026-11-27 加）。
 --
--- 设计要点：
+-- 设计要点（gm_audit_log）：
 --   1) 一条请求一行（含被拒绝的请求）：401/403 才是最该看的 —— 连续 401 是口令爆破，
 --      连续 403 是有人在试探自己也进不去的接口。只记成功请求等于把这两类信号丢掉；
 --   2) 时间用 BIGINT 毫秒而不是 DATETIME：与 user_item 的 UpdatedAtMs 同一口径，
@@ -31,3 +33,53 @@ CREATE TABLE IF NOT EXISTS `gm_audit_log` (
   KEY `Idx_Operator_Time` (`Operator`, `OccurredAtMs`),
   KEY `Idx_Time` (`OccurredAtMs`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='GM 操作审计：每条请求一行，只增不改';
+
+-- 物品发放的受理状态（2026-11-27 加）。
+--
+-- 为什么这张表存在（不是「多记一份日志」）：
+--   GM 受理与玩家库存提交是两个确认点（见 docs/reliable-delivery-design-2026-11-24.md §1）。
+--   GM 侧必须能回答「这条命令授权时到底要发什么、推进到哪、结果是什么」——
+--   只记一条摘要或只写审计日志，进程重启后都无法重放，于是「已受理」这件事就丢了。
+--
+-- 与 user_item_command 的分工（别混）：
+--   * 本表在 GM 库，回答「谁批的、批了什么、推进到哪」；
+--   * user_item_command 在游戏服，回答「这条命令在库存侧做过没有」。
+--   两张表都写不代表存在共同事务；防重复的最终依据仍是游戏服那一侧。
+--
+-- 设计要点：
+--   1) CommandId 是主键，由 GM 在受理时生成一次：重试与恢复都复用它。
+--      换 id 重发 = 换一条命令，游戏服的判重查不到记录 → 会重复发放；
+--   2) ItemsText 存**完整意图**（规范化文本 {@code type:defineId:amount;...}，已排序并合并同键行），
+--      不是只存摘要：只有摘要的记录在重启后无法重放（设计文档 §3.1 的硬要求）。
+--      不用 JSON：这条路径不需要可扩展结构，而引入序列化库/格式版本换来的只是更多失效方式；
+--      种类名受 {@code [a-z][a-z0-9_]*} 约束，{@code :} 与 {@code ;} 因此是安全分隔符；
+--   3) PayloadDigest 是意图摘要（sha256 hex，排序后拼接，与顺序无关）：
+--      「同一个 CommandId 换了内容」必须被拒，而不是按新内容执行；
+--   4) Status 的取值与迁移见 gm 模块的 GmItemCommandStatus；PROCESSING 用
+--      DispatchedAtMs 做租约，过期可被重新领取（旧执行者是否真停不保证，
+--      最终防重复靠游戏服侧按 CommandId 判重）；
+--   5) 时间用 BIGINT 毫秒（与 user_item / gm_audit_log 同一口径），不受时区影响；
+--   6) 不存任何玩家库存：GM 只经 RPC 请求用户所有者，不直连用户库。
+--
+-- 读写方：gm 模块的 com.zyd.game.gm.user.JdbcGmItemCommandStore。
+-- 保留期由部署方按 Idx_Status_Time 决定（已定案的命令可归档后删除），本脚本不做清理。
+
+CREATE TABLE IF NOT EXISTS `gm_item_command` (
+  `CommandId`      VARCHAR(64)  NOT NULL COMMENT '命令身份；受理时生成一次，重试/恢复复用',
+  `Operator`       VARCHAR(64)  NOT NULL COMMENT '发起（并批准）这次发放的操作员登录名',
+  `UserId`         BIGINT       NOT NULL COMMENT '目标用户',
+  `Reason`         VARCHAR(32)  NOT NULL COMMENT '变更原因（ItemChangeReason 常量）',
+  `ItemsText`      TEXT         NOT NULL COMMENT '完整意图（规范化文本 type:defineId:amount;...，已排序合并），重启后可重放',
+  `PayloadDigest`  CHAR(64)     NOT NULL COMMENT '意图摘要（sha256 hex，排序后拼接，与书写顺序无关）',
+  `Status`         VARCHAR(16)  NOT NULL COMMENT 'ACCEPTED / PROCESSING / COMMITTED / REJECTED / UNKNOWN / EXPIRED / CANCELLED',
+  `ResultCode`     VARCHAR(32)  NULL COMMENT '业务结论码（游戏服回的 resultCode，例如 SUCCESS / EXCEED_LIMIT）',
+  `ResultDetail`   VARCHAR(512) NULL COMMENT '人读说明；不含凭据与完整载荷',
+  `AttemptCount`   INT          NOT NULL DEFAULT 0 COMMENT '已派发次数（含恢复后的重试）',
+  `CreatedAtMs`    BIGINT       NOT NULL COMMENT '受理时刻（写意图那一刻，不是派发时刻）',
+  `UpdatedAtMs`    BIGINT       NOT NULL COMMENT '最后一次状态变化时刻',
+  `DispatchedAtMs` BIGINT       NULL COMMENT '最近一次派发时刻；PROCESSING 的租约按它算',
+  `FinishedAtMs`   BIGINT       NULL COMMENT '定案时刻（COMMITTED / REJECTED / EXPIRED / CANCELLED）',
+  PRIMARY KEY (`CommandId`),
+  KEY `Idx_Status_Time` (`Status`, `UpdatedAtMs`),
+  KEY `Idx_User_Time` (`UserId`, `CreatedAtMs`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='GM 物品发放：受理意图 + 推进状态 + 结果（不是玩家库存）';

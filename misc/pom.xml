@@ -73,6 +73,32 @@
             <groupId>com.zyd.game</groupId>
             <artifactId>data-support</artifactId>
         </dependency>
+        <!--
+          配置契约（字段声明 / 表描述符 / 问题 / 类型文法）。**零第三方依赖**的自有模块。
+
+          读侧只用它的 **ConfigProblem**（一条问题的形状：文件 / 表 / 行 / 列 / 值 / 期望），
+          用不到描述符与 FieldSpec：服务器的校验规则由消费方在 fromJson 里写
+          （「读什么就校验什么」，见 docs/config-strategy.md §8.2 / §14.4），
+          描述符是**写侧**用来校验 Excel 的。字段名在读侧是重复写的字符串，这是有意的取舍 ——
+          让服务器在启动期去解析描述符文件，等于给它加一个它不需要的文件依赖。
+        -->
+        <dependency>
+            <groupId>com.zyd.game</groupId>
+            <artifactId>config-schema</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <!--
+          JSONL 产物的解析（`misc.config.jsonl`）。Apache-2.0，版本由父 pom 统一钉（2.8.9）。
+
+          为什么允许它进本模块：`misc` 的隔离约束禁的是「引擎 / 传输 / 日志实现 / 协议库 / JDBC 驱动」，
+          gson 是纯 Java 的 JSON 库，不碰 I/O、不碰网络、不需要凭据 —— 不破坏
+          「GM 查询进程不要求资源库凭据、也不启动引擎」这条边界（见 MiscClasspathIsolationTest）。
+          自己手写 JSON 解析看似省一个依赖，但转义与 Unicode 的边角写错一次就是静默的数据损坏。
+        -->
+        <dependency>
+            <groupId>com.google.code.gson</groupId>
+            <artifactId>gson</artifactId>
+        </dependency>
         <!-- 只用于测试（FakeConfigRowSource 等）。 -->
         <dependency>
             <groupId>junit</groupId>

@@ -29,15 +29,42 @@ public class GmItemConfig {
                         "本进程未配置游戏服地址（gm.item.peer.host），无法查询用户物品", null);
             };
         }
+        return new PeerUserItemClient(peer.host().trim(), requirePort(peer), deadlineOf(peer), peer.token());
+    }
+
+    /**
+     * 发放出口。
+     *
+     * <p>与查询分开装配（两个接口），未配置时给出「明确报未配置」的占位实现：
+     * 受理意图会先落库（{@code ACCEPTED}），派发时才回 503 并把命令记成
+     * {@code REJECTED}（确定没执行）—— 运维配好地址后可以用<b>新的</b>命令重发，
+     * 因为旧的这条确实一个字节都没发出去。
+     */
+    @Bean
+    public UserItemGrantClient userItemGrantClient(GmItemProperties properties) {
+        GmItemProperties.Peer peer = properties == null ? null : properties.peer();
+        if (peer == null || peer.host() == null || peer.host().isBlank()) {
+            return (commandId, userId, reason, operator, items) -> {
+                throw new UserItemUnavailableException(UserItemUnavailableException.REASON_NOT_CONFIGURED,
+                        "本进程未配置游戏服地址（gm.item.peer.host），无法发放物品", null);
+            };
+        }
+        return new PeerUserItemClient(peer.host().trim(), requirePort(peer), deadlineOf(peer), peer.token());
+    }
+
+    private static int requirePort(GmItemProperties.Peer peer) {
         Integer port = peer.port();
         if (port == null || port <= 0 || port > 65535) {
             throw new IllegalStateException("gm.item.peer.port 非法：" + port
                     + "（配了 host 就必须给出有效的互调端口；" + UserItemUnavailableException.REASON_NOT_CONFIGURED
                     + " 那条路径只用于「整条配置都没写」）");
         }
-        long deadline = peer.deadlineMs() == null || peer.deadlineMs() <= 0
+        return port;
+    }
+
+    private static long deadlineOf(GmItemProperties.Peer peer) {
+        return peer.deadlineMs() == null || peer.deadlineMs() <= 0
                 ? GmItemProperties.DEFAULT_DEADLINE_MS
                 : peer.deadlineMs();
-        return new PeerUserItemClient(peer.host().trim(), port, deadline, peer.token());
     }
 }

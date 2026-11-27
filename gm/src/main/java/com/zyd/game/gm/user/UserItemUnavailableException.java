@@ -24,6 +24,21 @@ public class UserItemUnavailableException extends RuntimeException {
     /** 对端明确拒绝（例如它没配物品库、口令不对）：需要看对端的配置。 */
     public static final String REASON_REJECTED = "ITEM_PEER_REJECTED";
 
+    /**
+     * 对端<b>执行时抛了异常</b>（{@code PeerStatus.FAILED}）：请求已经到达，可能已经执行。
+     *
+     * <p><b>为什么不能并进 {@link #REASON_REJECTED}</b>：那个原因码的含义是「确定没执行」，
+     * 而上游对「确定没执行」的动作是「归档 + 换新命令重发」。把执行失败说成没执行，
+     * 同一笔奖励就会发两次。这里必须走「未定案」：按原 {@code commandId} 重查。
+     */
+    public static final String REASON_PEER_FAILED = "ITEM_PEER_FAILED";
+
+    /**
+     * 本进程没有可用的<b>管理库</b>（{@code gm.audit.jdbc.url} 缺失，或 {@code gm_item_command}
+     * 建表没跑）：这是「受理意图无处落盘」，必须拒绝发放 —— 发出去的东西无法追溯。
+     */
+    public static final String REASON_STORE_NOT_CONFIGURED = "ITEM_COMMAND_STORE_NOT_CONFIGURED";
+
     private final String reason;
 
     public UserItemUnavailableException(String reason, String message, Throwable cause) {

@@ -151,6 +151,18 @@
         <module>mainserver</module>
         <!-- windowbench：自有压测工具，不依赖上游工程（见其 pom 注释） -->
         <module>windowbench</module>
+        <!-- config-schema：配置表的契约（字段声明 / 表 schema / 一条问题），**零第三方依赖**。
+             写侧（config-export，工具）与读侧（misc，服务器加载器）都要用它 ——
+             契约放工具里会让服务器依赖工具，放 misc 里会让工具背上 Hikari/Jedis，
+             所以独立成一个「谁都可以依赖它」的底层模块（与 base-util 同一定位）。 -->
+        <module>config-schema</module>
+        <!-- config-export：策划配置的校验与预览工具（独立进程，**不进任何服务端运行时**）。
+             它不依赖任何自有模块（除 config-schema），所以位置不影响构建顺序。
+             为什么没有 module-info：POI 的传递链是 7 个自动模块（poi / poi.ooxml /
+             org.apache.xmlbeans / commons.compress / ...），名字全部由文件名推导 ——
+             改一次 POI 版本就可能让 requires 报"找不到模块"。本模块是被命令行调用的工具，
+             永远不出现在任何消费方的 module path 上，描述符买不到任何东西。 -->
+        <module>config-export</module>
         <!-- gm：GM 管理端（独立进程）。它**不继承本父 pom**，而是以 Spring Boot 4.2 为父
              （理由与代价见 gm/pom.xml 顶部注释：本父 pom 的 slf4j 1.7 / log4j2 2.17 钉值
              与 Boot 4.2 混搭会在启动期崩）。放在聚合里是为了「一条 mvn install 构建全部」，
@@ -186,6 +198,14 @@
 
         <slf4j.version>1.7.36</slf4j.version>
         <log4j2.version>2.17.2</log4j2.version>
+        <!--
+          导表工具（config-export）读 xlsx 用。Apache-2.0，与 AGPL-3.0 + 商业双许可兼容，
+          归属登记在 THIRD-PARTY-LICENSES.md。
+          钉 5.2.2 而不是更新的版本：本机仓库里已经有 5.2.2 与它需要的
+          poi-ooxml-lite 5.2.2 / xmlbeans 5.0.3，升版本要先联网把整条传递链拉下来。
+          它只被 config-export（一个独立工具，不进任何服务端运行时）使用。
+        -->
+        <poi.version>5.2.2</poi.version>
         <!--
           连接池版本集中一处（jdbc-pool 与 mainserver 都引用）。
           2.7.2 是离线仓库里唯一的版本；外部 dbconnector 声明的是 4.0.3，
@@ -443,6 +463,20 @@
             </dependency>
 
             <!--
+              读 xlsx（导表工具专用）。用 poi-ooxml 而不是 poi-ooxml-schemas：
+              后者是 3.x/4.x 的旧坐标，5.x 起由 poi-ooxml-lite 承载（体积小一个数量级）。
+              它会传递带来 commons-compress / commons-collections4 / commons-io / log4j-api /
+              SparseBitSet / commons-math3 / curvesapi。**log4j-api 由本文件的 log4j2.version
+              压到 2.17.2**（POI 自己声明的更高），否则同一个 log4j-api 会出现两个版本，
+              而这类冲突只在运行期表现为某个类找不到。
+            -->
+            <dependency>
+                <groupId>org.apache.poi</groupId>
+                <artifactId>poi-ooxml</artifactId>
+                <version>${poi.version}</version>
+            </dependency>
+
+            <!--
               dom4j 用 org.dom4j 这个 groupId（2.x）。**不要**回退到 dom4j:dom4j 1.6.x：
               借来的 业务服工程 同时把 org.dom4j:dom4j:2.1.4 与 dom4j:dom4j:1.6.1
               放进了 classpath（同一个 org.dom4j 包由两个 jar 提供），那是借来代码里的既有问题；
@@ -614,7 +648,7 @@
               以 AGPL 分发时 8.0.x 的 Universal FOSS Exception 覆盖得住（它认「任何 OSI 认可 /
               FSF 自由许可」），但那条例外明确不覆盖「与非 FOSS 软件一起分发」——
               也就是**商业授权版不能带它**。而 MariaDB 驱动是 LGPL-2.1，与 AGPL-3.0 兼容，
-              两种授权下都能随包分发（见 platform/README.md §0 的四条硬约束）。
+              两种授权下都能随包分发（见 platform/README.md 的「许可」一节）。
 
               与 MySQL 服务器的兼容性（2026-11-17 实测，MySQL 5.7.44）：
                 - {@code jdbc:mysql://host:3306/db?permitMysqlScheme=true} → 可连（驱动自报 MySQL 5.7.44）；

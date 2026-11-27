@@ -19,18 +19,37 @@ public final class UserItemCalls {
     /** 操作名：{@code user.item.snapshot}。 */
     public static final String OPERATION = PeerContracts.operationOf(UserItemContract.class, "snapshot");
 
+    /** 操作名：{@code user.item.grant}（ITEM04 的写入口）。 */
+    public static final String OPERATION_GRANT =
+            PeerContracts.operationOf(UserItemGrantContract.class, "grant");
+
     /** 方法名（绑定 codec 的键，必须与契约里的方法名一致）。 */
     public static final String METHOD_SNAPSHOT = "snapshot";
+
+    /** 方法名：发放。 */
+    public static final String METHOD_GRANT = "grant";
 
     private UserItemCalls() {
     }
 
     /**
-     * 服务端绑定时用的编解码表。
+     * 快照操作绑定时用的编解码表。
+     *
+     * <p>与 {@link #grantCodecs()} 分开：{@code PeerBindings.bind} 要求 codec 表与契约方法
+     * <b>完全一致</b>，多一条会抛（「codec 对应的契约方法不存在」）。
      *
      * @return 方法名 → codec 的不可变映射
      */
     public static Map<String, PeerMethodCodec> codecs() {
         return Map.of(METHOD_SNAPSHOT, new ItemSnapshotCodec());
+    }
+
+    /**
+     * 发放操作绑定时用的编解码表（理由见 {@link #codecs()}）。
+     *
+     * @return 方法名 → codec 的不可变映射
+     */
+    public static Map<String, PeerMethodCodec> grantCodecs() {
+        return Map.of(METHOD_GRANT, new ItemGrantCodec());
     }
 }

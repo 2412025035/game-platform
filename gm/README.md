@@ -35,12 +35,17 @@ GM 管理端。**独立进程**，Spring Boot 4.2 + JDK 25。
   （只读、有边界：默认最近 24 小时、`limit` 上限 200、跨度上限 31 天）；
 - **用户物品快照**：`GET /api/gm/users/{userId}/items` —— 经 `user.item.snapshot` 问
   **用户所有者**（游戏服），GM 不连玩家库；拿不到时回 503 + 原因码，**绝不回空列表**；
+- **物品发放（2026-11-27）**：`POST /api/gm/item-commands` 受理并尝试派发，
+  `GET /api/gm/item-commands/{commandId}` 查结果，`POST .../{commandId}/retry` 按原身份推进，
+  `GET /api/gm/item-commands` 列出未定案命令。受理意图先落 `platform_gm`.`gm_item_command`
+  （完整载荷 + 摘要 + 状态），管理库不可用就**不派发**（503）；真正的库存写入在游戏服；
 - **口令摘要生成工具** `com.zyd.game.gm.tools.GmPasswordHash`；
-- 47 条用例：审计写入 10 + 查询参数 7 + 控制器 6 + 真库审计 4 + HTTP/认证面 8 +
-  操作员表拒绝路径 9 + 摘要工具 2 + 版本对齐守卫 1。
+- 89 条用例（2026-11-27）：审计写入 10 + 查询参数 7 + 控制器 6 + 真库审计 4 + HTTP/认证面 10 +
+  操作员表拒绝路径 9 + 摘要工具 2 + 版本对齐守卫 1 + 物品查询 4 + 发放命令 6 + 意图文本 5 +
+  受理状态机 11 + 发放接口 7 + 真库命令表 7。
 
-**未完成**：权限范围（按区服/环境细分）、表单登录与 CSRF、审批与写意图、
-用户的库存查询（等 ITEM02 的 RPC）、导出。
+**未完成**：权限范围（按区服/环境细分，当前发放与查询同属 `GM_VIEWER`）、表单登录与 CSRF、
+审批流（当前「调用者即批准人」）、导出。
 
 ## 生成口令摘要
 
@@ -92,7 +97,7 @@ curl.exe -u ops:你的口令 http://127.0.0.1:17000/api/gm/info
 | `gm.security.operators` | **无默认** | 操作员表；**缺这项进程拒绝启动**（fail-closed） |
 | `gm.security.operators[*].username` | — | 登录名，不允许重复 |
 | `gm.security.operators[*].password` | — | 只接受 `{bcrypt}$2a$...` 摘要；明文与 `{noop}` 都会被拒 |
-| `gm.security.operators[*].roles` | — | 角色名，**不写 `ROLE_` 前缀**（框架会自动补）。当前只定义 `GM_VIEWER` |
+| `gm.security.operators[*].roles` | — | 角色名，**不写 `ROLE_` 前缀**（框架会自动补）。`GM_VIEWER` = 只读；`GM_OPERATOR` = 可发起物品发放（`/api/gm/item-commands`）。只读角色**不能**发放 |
 | `GM_AUDIT_ENABLED` | `true` | 是否记审计。关掉等于放弃追责能力，启动日志会留一条 WARN |
 | `GM_AUDIT_DB_URL` | **无默认** | GM 管理库（`platform_gm`）的 JDBC URL；`enabled=true` 时缺它就**拒绝启动** |
 | `GM_AUDIT_DB_USER` / `GM_AUDIT_DB_PASSWORD` | — | 库账号。**口令不进仓库**，只用环境变量 |
