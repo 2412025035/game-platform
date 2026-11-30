@@ -1,0 +1,65 @@
+package com.zyd.game.gm.mail;
+
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+
+import com.zaxxer.hikari.HikariDataSource;
+import com.zyd.game.gm.user.GmItemScopePolicy;
+import com.zyd.game.jdbc.Jdbc;
+import com.zyd.game.jdbc.pool.HikariPools;
+import com.zyd.game.misc.id.LocalIdGenerator;
+import com.zyd.game.misc.mail.JdbcMailboxStore;
+import com.zyd.game.misc.mail.MailboxStore;
+
+/**
+ * 邮件的装配：<b>只在 {@code gm.mail.enabled=true} 时才创建</b>。
+ *
+ * <p><b>为什么默认不装配</b>：与「加密能力默认关闭」同一条 —— 少配一个键不该让进程起不来。
+ * 未开启时接口也不注册，请求得到 404（明确说「没有这个功能」），
+ * 而不是「接口在、只是静默不写库」。
+ *
+ * <p><b>开启后缺 {@code gm.mail.jdbc.url} 直接失败</b>：见 {@link #gmMailDataSource}。
+ *
+ * <p><b>为什么不复用审计库的连接池</b>：邮件在 {@code platform_mail}、审计在 {@code platform_gm}，
+ * 是两个库、两套保留期。共用一个池等于把「按时间清理邮件」与「证据表」绑在一起。
+ */
+@Configuration
+@EnableConfigurationProperties(GmMailProperties.class)
+@ConditionalOnProperty(name = "gm.mail.enabled", havingValue = "true")
+public class GmMailConfig {
+
+    /**
+     * 邮件库连接池。
+     *
+     * @throws IllegalStateException 开了邮件功能却没有 {@code gm.mail.jdbc.url}
+     */
+    @Bean(destroyMethod = "close")
+    public HikariDataSource gmMailDataSource(GmMailProperties properties) {
+        GmMailProperties.Jdbc jdbc = properties.jdbc();
+        if (jdbc == null || jdbc.url() == null || jdbc.url().isBlank()) {
+            throw new IllegalStateException(
+                    "已开启 GM 邮件（gm.mail.enabled=true），但没有配置 gm.mail.jdbc.url。"
+                            + "没有库就没法写邮件，而「GM 显示已发送、玩家收不到」是最难查的一类问题："
+                            + "要么配好 platform_mail 库（见 db/14-platform-mail.sql），"
+                            + "要么显式设置 gm.mail.enabled=false");
+        }
+        return HikariPools.create(jdbc.url(), jdbc.username(), jdbc.password(), jdbc.driver(),
+                null, "gm-mail");
+    }
+
+    @Bean
+    public MailboxStore mailboxStore(HikariDataSource gmMailDataSource) {
+        return new JdbcMailboxStore(new Jdbc(gmMailDataSource));
+    }
+
+    @Bean
+    public GmMailService gmMailService(MailboxStore mailboxStore, GmMailProperties properties,
+                                       GmItemScopePolicy scopePolicy) {
+        // id 在应用侧生成：自增主键会强迫「插入后立刻回读 id」，那条写入就没法进入批量刷库。
+        // 节点号来自配置，同一环境内每个 GM 进程必须不同（否则偶发撞号）。
+        return new GmMailService(mailboxStore, new LocalIdGenerator(properties.nodeId()),
+                scopePolicy, properties.mailboxLimit());
+    }
+}

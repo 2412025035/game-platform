@@ -139,6 +139,28 @@ public class FlushRegistryTest {
     }
 
     @Test
+    public void eachModuleKeepsItsOwnInterval() {
+        // 「按各小模块的频度自由调」是这套抽象的核心诉求：两个模块同时在册，
+        // 一个 500ms、一个 2000ms —— 谁到点谁刷，互不牵连。
+        params.put("item.flushIntervalMs", "500");
+        params.put("mail.flushIntervalMs", "2000");
+        FakeTarget item = new FakeTarget("item", 1);
+        FakeTarget mail = new FakeTarget("mail", 1);
+        FlushRegistry registry = registry().register(item).register(mail);
+
+        now.addAndGet(500L);
+        registry.tick();
+        assertEquals("item 到点，刷一次", 1, item.flushAttempts);
+        assertEquals("mail 未到点，不刷", 0, mail.flushAttempts);
+
+        item.pending = 1;
+        now.addAndGet(1_500L);   // 距上次 tick 2000ms：mail 到点，item 也到点
+        registry.tick();
+        assertEquals("item 再次到点", 2, item.flushAttempts);
+        assertEquals("mail 到点，刷一次", 1, mail.flushAttempts);
+    }
+
+    @Test
     public void failureIsCountedAndDoesNotStopOtherModules() {
         FakeTarget bad = new FakeTarget("item", 2);
         bad.failure = new IllegalStateException("库连不上");

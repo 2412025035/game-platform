@@ -84,8 +84,23 @@ common_conf/               ← 产物（currency.jsonl / stuff.jsonl / manifest.
 **推荐：用 config-studio（本地页面，2026-11-27）**
 
 ```powershell
-java -cp "<config-export 的 classpath>" com.zyd.game.config.export.ConfigStudioMain --root=platform\export
+# 在仓库任意位置执行。脚本自己找 JDK 25+ 与 Maven，首次会构建 config-schema + config-export
+platform\start-config-studio.cmd
 # 浏览器打开 http://127.0.0.1:8765/ → 选择目录 → 勾选工作簿 → 校验 / 导出
+```
+
+常用参数（都可省略）：`-Port 9000`、`-Root <描述符目录>`、`-NoBrowser`、
+`-SkipBuild`（不构建，直接用上次的 `target\classes`）、`-WithTests`（构建时跑用例）。
+
+**页面会记住最近用过的目录**：下拉框里直接选，不用每次重选；最近用的排最前，最多 10 个，
+「移除」按钮可以删掉。记忆存在 `~/.config-studio/roots.json`（用户目录，不进仓库），
+换浏览器、清缓存、`mvn clean` 都不丢；位置可用 `--state=<文件>` 改。
+
+脚本等价于下面这条命令（手动跑时用得到；classpath 用
+`mvn -pl config-export dependency:build-classpath -Dmdep.outputFile=target\studio-cp.txt` 生成）：
+
+```powershell
+java -cp "<config-export 的 classpath>" com.zyd.game.config.export.ConfigStudioMain --port=8765 --root=platform\export
 ```
 
 - **描述符目录在页面里点选**（服务端目录浏览），不用手填路径；

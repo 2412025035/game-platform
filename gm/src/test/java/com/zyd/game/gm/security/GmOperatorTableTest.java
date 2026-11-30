@@ -107,6 +107,6 @@ class GmOperatorTableTest {
     }
 
     private static GmSecurityProperties.Operator operator(String username, String password, String... roles) {
-        return new GmSecurityProperties.Operator(username, password, List.of(roles));
+        return new GmSecurityProperties.Operator(username, password, List.of(roles), null);
     }
 }

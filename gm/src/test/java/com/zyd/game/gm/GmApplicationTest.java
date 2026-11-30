@@ -159,6 +159,18 @@ class GmApplicationTest {
     }
 
     @Test
+    void mailEndpointsDoNotExistWhenMailIsDisabled() throws Exception {
+        // 邮件默认关闭（gm.mail.enabled=false）。此时路径不存在 → 404，意思是
+        // 「这个部署没开邮件」，而不是「接口写错了」。这条守住「关着就不能静默收下请求」：
+        // 若接口在、只是不写库，GM 页面会显示「已发送」而玩家永远收不到。
+        assertStatus(404, get("/api/gm/mails?userId=1", VIEWER_USER, VIEWER_PASSWORD), "邮件关闭时的查询");
+        assertStatus(404, post("/api/gm/mails", OPERATOR_USER, OPERATOR_PASSWORD,
+                "{\"userId\":1,\"type\":\"COMPENSATION\",\"title\":\"t\",\"reason\":\"COMPENSATION\","
+                        + "\"attachments\":[{\"type\":\"currency\",\"defineId\":1,\"amount\":1}]}"),
+                "邮件关闭时的发送");
+    }
+
+    @Test
     void itemQueryRequiresAuthentication() throws Exception {
         assertStatus(401, get("/api/gm/users/7/items", null, null), "物品查询不带凭据");
     }

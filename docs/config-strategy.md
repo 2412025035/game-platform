@@ -395,10 +395,11 @@ heroTalent.jsonl  100 个武将 × 每个 8 个天赋   = 800 行
 结构契约（读侧只用它的 `ConfigProblem` 形状）。把业务规则写进公共描述符，结果是「改一条业务规则要动所有人共用的文件」，
 而且写侧会开始校验服务器根本不关心的东西。
 
-**跨表规则落在哪（2026-11-27 已建骨架）**：`mainserver` 的
-`com.zyd.game.gameserver.config.jsonl.ConfigCrossTableChecks` —— 在「整批表读完、还没安装」
+**跨表规则落在哪（2026-11-27 建骨架，2026-11-30 拆成「通用框架 + 领域规则」）**：`mainserver` 的
+`com.zyd.game.gameserver.config.jsonl.JsonlCrossTableChecks` 是通用框架 —— 在「整批表读完、还没安装」
 这一步跑（`JsonlConfigInitial.loadAll`），失败则启动失败且**一张表都不装**。
-加一条规则 = 实现 `Rule` 并放进 `RULES`，不用改调用方。
+规则由各领域的 `JsonlTableProvider#rules()` 声明（物品的在 `module.item.ItemIdOverlapRule`），
+加一条规则 = 实现 `Rule` 并在对应 provider 里登记，不用改公共框架。
 
 当前实际生效的只有一条：**同一 `ItemType` 下各来源表的定义 id 不重叠**。
 它在今天的真实数据上**恒真**（currency→CURRENCY、stuff→PROP，类型不同），守的是
@@ -657,6 +658,15 @@ npm run build      # 产物写到 ../src/main/resources/studio/，提交它
 **入口**：`java -cp "<config-export 的 classpath>" com.zyd.game.config.export.ConfigStudioMain
 --port=8765 --root=platform\export`（默认只监听 127.0.0.1；端口与 gm 的 17000 错开）。
 
+**一键启动**：`platform\start-config-studio.cmd`（自动定位 JDK 25+ 与 Maven、构建
+`config-schema` + `config-export` 后起服务；描述符根默认 `platform/export`，
+产物按规则推导为 `platform/common_conf`）。
+
+**目录记忆**（2026-11-30 用户定）：页面用下拉框保留最近用过的描述符目录（最多 10 个，
+最近用的排最前，可移除），存在 `~/.config-studio/roots.json`，所以关掉服务再开不用重选。
+端点：`GET /api/roots`、`POST /api/roots?path=`、`DELETE /api/roots?path=`；位置用 `--state=` 改。
+用例：`ConfigStudioMainTest` 的「目录记忆」三条。
+
 **多工作簿必须合成一份清单**：`ConfigExporter.exportAll` 把选中的工作簿产物全部写完后
 **只写一份** `manifest.jsonl`，并保留「本次没重导、但目录里仍存在」的产物条目；
 目录里被删掉的产物不会留在清单里（自愈）。否则加载期会报「清单里少一张表」。
@@ -805,15 +815,15 @@ TSV 因为制表符就是空白，默认 word-diff 即可逐字段高亮。
 | Excel 读取（`XlsxSheetSource`） | **已建**（POI 5.2.2）：整数/小数/日期/布尔/空串 vs 空格子/公式/合并单元格都有用例 |
 | 产物写出（`JsonlWriter` / `ManifestWriter` / `ConfigExporter`） | **已建**：12 条产物规范逐条有用例；确定性（两次导出字节相同）已验证 |
 | `misc` 的 JSONL 读取（目标形状） | **已建（2026-11-26）**：`JsonlTable`（读取契约 + `keyOf`）/ `JsonlReader`（读取 + 业务校验同一趟、一次报全）/ `LoadedTable`（行 + 主键索引）/ `ConfigRowException`（带列名与实际值）/ `ConfigLoadException` / `JsonlManifest`（sha256 完整性）；**18 条用例**（`JsonlReaderTest` 10 + `JsonlManifestTest` 8） |
-| 前两张表（`mainserver` 接 `currency` + `stuff`） | **已建（2026-11-26）**：`com.zyd.game.gameserver.config.jsonl` 的 `CurrencyConfig` / `StuffConfig`（只收服务器用到的字段）、`CurrencyTable` / `StuffTable`（业务规则写在 `fromJson`）、`CurrencyCatalog` / `StuffCatalog`（只读快照，共用 `TableHolder`）、`JsonRowValues`（取值 + 整数/范围检查）、`JsonlConfigInitial`（启动链一步，`-Dcom.zyd.game.jsonlConfigDir`，默认关闭；两阶段装载）；**30 条用例**（`CurrencyTableTest` 13 + `StuffTableTest` 8 + `JsonlConfigInitialTest` 9）；真实产物端到端已验证 |
-| 物品定义桥（`JsonlItemCatalog`） | **已建（2026-11-26）**：把上面两张表接成 `misc.item.ItemCatalog`，`UserItemService` 直接可用。只映射已确认语义：货币的「物品上限」→ `maxAmount`（0 = 不限），材料**没有**持有上限列 → `maxAmount=0`（**不拿单格堆叠上限取代**）；类型之间不串；查不到返回空、配置没装载抛；**9 条用例** |
+| 前两张表（`mainserver` 接 `currency` + `stuff`） | **已建（2026-11-26；2026-11-30 按物品类型分包）**：物品模块 `com.zyd.game.gameserver.module.item` 下，`currency` 包放 `CurrencyConfig` / `CurrencyTable` / `CurrencyCatalog` / `CurrencyItemSource`，`stuff` 包放同类内容；通用机制（`JsonRowValues` / `TableHolder` / `JsonlConfigInitial` / `JsonlCrossTableChecks` / `JsonlTableProvider`）在 `com.zyd.game.gameserver.config.jsonl`。启动链一步（`-Dcom.zyd.game.jsonlConfigDir`，默认关闭；两阶段装载）；**30 条用例**（`CurrencyTableTest` 13 + `StuffTableTest` 8 + `JsonlConfigInitialTest` 9）；真实产物端到端已验证 |
+| 物品定义桥（`module.item.JsonlItemCatalog`） | **已建（2026-11-26；2026-11-30 移到 `module.item`）**：把上面两张表接成 `misc.item.ItemCatalog`，`UserItemService` 直接可用。只映射已确认语义：货币的「物品上限」→ `maxAmount`（0 = 不限），材料**没有**持有上限列 → `maxAmount=0`（**不拿单格堆叠上限取代**）；类型之间不串；查不到返回空、配置没装载抛；**9 条用例** |
 | 物品写服务装配（`UserItemRuntime`） | **已建（2026-11-26）**：`mainserver` 的 `user.item` 包。可用 = 物品库已配置 **且** JSONL 配置已装载（缺哪个由 `unavailableReason()` 说清并写进启动日志）；**写入口（2026-11-27 已开放）**：可用时登记互调操作 `user.item.grant`，不可用时不登记（对端看到 `UNSUPPORTED`，不是「被业务拒绝」）；**8 条用例** |
 | `config-studio` 可视化 | **已建（2026-11-27）**：`ConfigStudioService` + `ConfigStudioMain`（JDK HttpServer，不引 Boot）+ 前端 Vue 3.5.13 / Element Plus 2.8.8 / Vite 5.4.11（产物提交在 `src/main/resources/studio/`）；**26 条用例**（服务 6 + HTTP 10 + 多工作簿 5 + 前端产物守卫 4 + 另 1 条） |
 | 运营参数落库生成器（`ParamPublish*`） | **已建（2026-11-27，只有 base 写入）**：`ParamRow` / `ParamOverride` / `ParamPublishPlan` / `ParamPublishPlanner` / `ParamSnapshots` / `ParamPublishMain`；**16 条用例**（planner 11 + CLI 5）；真库端到端已验证（见 §10）。**未建**：GM 写路径 |
 | 运营参数读取（`misc.configparam`） | **已建（2026-11-27）**：`ConfigParamStore` / `JdbcConfigParamStore` / `ConfigParamMerger` / `ConfigParamBase` / `ConfigParamOverride` / `ConfigParamValue`；**16 条用例**（合并 7 + 真库 9，真库实测全绿）。**未接**：游戏服的消费方 |
 | 运营参数覆盖写入（`misc.configparam.publish`） | **已建（2026-11-27）**：`ConfigParamOverrideWriter` / `JdbcConfigParamOverrideWriter`（先撤销旧的、再插入，同一事务；撤销不删行）；**7 条真库用例** |
 | GM 运营参数接口（`gm.configparam`） | **已建（2026-11-27）**：`GET`（`GM_VIEWER`）/ `PUT` / `DELETE`（`GM_OPERATOR`）；白名单、到期上限、失败码映射；**18 条用例** + `GmApplicationTest` 2 条；界面第 5 个页面「运营参数」；**默认关闭** |
-| 游戏服运营参数（`mainserver` 的 `config` 包） | **已建（2026-11-27）**：`GameParamDb` / `GameParams` / `GameParamCache`，挂进 `ConfigCaches`（状态进 `reload_config`）；**20 条用例** + 真库探针实测。**第一个业务消费方（2026-11-29）**：刷库节奏 |
+| 游戏服运营参数（`mainserver` 的 `module.activity.config` 包） | **已建（2026-11-27；2026-11-30 移到活动模块）**：`GameParamDb` / `GameParams` / `GameParamCache`，挂进 `ActivityConfigCaches`（状态进 `reload_config` / `print_info`）；**20 条用例** + 真库探针实测。**第一个业务消费方（2026-11-29）**：刷库节奏 |
 | 通用 write-behind 抽象（`misc.writebehind`） | **已建（2026-11-29）**：`FlushTarget` / `FlushPolicy` / `FlushRegistry` / `FlushSpill` / `FlushParamSource` / `FlushNotice`；**25 条用例**。游戏服侧 `ItemFlushTarget`（7 条用例）+ `FlushRuntime`（状态进 `print_info` / `reload_config`）+ 关服排空与落盘兜底 |
 | `export/README.md` 登记表 | **已建（2026-11-26）**：13 个产物的登记表（工作簿 / Sheet / 产物 / 主键 / id 段 / owner / 父键 / 状态）+ 写侧与读侧的用法 |
 | 各表 schema 声明 | `export/物品/item.prop.table.xml` 已建（工作簿级描述符：基础货币 → `currency`、材料 → `stuff`，实测通过）；其余 11 个产物待建。`碎片` 被数据挡住：39 列里第 20~22 列没有表头却有数据（工具按「有数据但没声明」拦下），要先在 Excel 里清掉这三列 |
@@ -996,14 +1006,14 @@ public record LoadedTable<T>(String tableName, List<T> rows, Map<String, T> byKe
 `JsonlManifest`；`JsonlReaderTest` 10 条 + `JsonlManifestTest` 8 条。
 原来的「结构闸门」（按描述符做类型 / 必填 / 枚举 / 未声明键检查）已删除 —— 那些检查属于写侧。
 
-**前两个真实消费方**：`mainserver` 的 `com.zyd.game.gameserver.config.jsonl`：
-`CurrencyConfig` / `StuffConfig`（只收服务器用到的字段）、`CurrencyTable` / `StuffTable`
-（业务规则写在 `fromJson` 里）、`CurrencyCatalog` / `StuffCatalog`（只读快照，共用
-`TableHolder`）、`JsonRowValues`（取值与整数/范围检查）、`JsonlConfigInitial`
-（启动链一步，`-Dcom.zyd.game.jsonlConfigDir`，默认关闭；**两阶段装载**：
-先全部读完再逐个安装，任何一张失败都不会留下半装载）。用例 30 条。
+**前两个真实消费方**：`mainserver` 的物品模块（2026-11-30 按物品类型分包）——
+`module.item.currency` 放 `CurrencyConfig` / `CurrencyTable` / `CurrencyCatalog` / `CurrencyItemSource`，
+`module.item.stuff` 放同类内容；通用机制在 `config.jsonl`：`JsonRowValues`（取值与整数/范围检查）、
+`TableHolder`（表快照）、`JsonlConfigInitial`（启动链一步，`-Dcom.zyd.game.jsonlConfigDir`，默认关闭；
+**两阶段装载**：先全部读完再逐个安装，任何一张失败都不会留下半装载）。
+用例 30 条。
 
-另外 `JsonlItemCatalog` 把这两张表接成 `misc.item.ItemCatalog`（9 条用例）：
+另外 `module.item.JsonlItemCatalog` 把这两张表接成 `misc.item.ItemCatalog`（9 条用例）：
 货币的「物品上限」→ `ItemDefine.maxAmount`（0 = 不限），材料没有持有上限列 → `maxAmount=0`
 （**不拿单格堆叠上限取代**）。`UserItemService` 的 `catalog` 参数直接传
 `JsonlItemCatalog.INSTANCE` 即可 —— 上限校验就来自这里。
@@ -1058,5 +1068,5 @@ public record LoadedTable<T>(String tableName, List<T> rows, Map<String, T> byKe
     `misc.configparam`（`override ?? base` 合并）→ `misc.configparam.publish`（覆盖写入，
     先撤销旧的再插入、同一事务）→ GM 的 `/api/gm/config-params` 三接口 + 界面第 5 个页面 →
     **游戏服侧** `GameParamDb` / `GameParams` / `GameParamCache`（`-Dcom.zyd.game.params.dbProperties`，
-    默认不启用，挂进 `ConfigCaches`，状态出现在 `reload_config` 应答里）。
+    默认不启用，挂进 `ActivityConfigCaches`，状态出现在 `reload_config` / `print_info` 应答里）。
     **剩下**：还没有业务决策读这些参数（需要一个产品决定）。

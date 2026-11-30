@@ -82,6 +82,32 @@ public final class Jdbc {
         }
     }
 
+    /**
+     * 执行一条 {@code INSERT} 并返回它产生的自增主键（{@code SELECT LAST_INSERT_ID()}）。
+     *
+     * <p><b>为什么必须是单独一个方法</b>：{@code LAST_INSERT_ID()} 是<b>连接级</b>状态。
+     * 「先 {@link #update}、再 {@link #queryLong} 查 {@code LAST_INSERT_ID()}」用的是两个
+     * 不同连接（本类每次调用借一次连接），后一个连接上这个值是 <b>0</b> ——
+     * 实测（2026-11-30）：{@code JdbcMailboxStore.insert} 就这么写过，插入成功但返回
+     * {@code MailId=0}，而 {@code gm_mail.MailId} 是自增主键，于是「邮件写了、拿不到 id」。
+     * 那种错误不会抛异常，只会让调用方以为「没写进去」并重发一次。
+     *
+     * <p><b>不需要显式事务</b>：两次调用在同一条自动提交连接上顺序执行，
+     * {@code LAST_INSERT_ID()} 取的是<b>本连接最近一次</b>插入的自增值，不会被别的连接干扰。
+     *
+     * @param sql  带占位符的 INSERT
+     * @param args 按位置绑定的参数
+     * @return 自增主键；驱动/表不支持时返回 0（调用方应当把它当失败）
+     */
+    public long insertAndReturnId(String sql, Object... args) {
+        try (Connection connection = dataSource.getConnection()) {
+            Sql.update(connection, sql, args);
+            return Sql.queryLong(connection, "SELECT LAST_INSERT_ID()", new Object[0]).orElse(0L);
+        } catch (SQLException e) {
+            throw translate(sql, e);
+        }
+    }
+
     public int[] batch(String sql, List<Object[]> batchArgs) {
         try (Connection connection = dataSource.getConnection()) {
             return Sql.batch(connection, sql, batchArgs);

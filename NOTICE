@@ -31,7 +31,22 @@ Third-party attribution notices
    source files (Kcp.java, KcpSegment.java). The full MIT license text and the
    upstream commit hash are recorded in THIRD-PARTY-LICENSES.md.
 
-2. Binary dependencies
+2. Vue and Element Plus (bundled frontend)
+
+   platform/config-export/frontend/  ->  platform/config-export/src/main/resources/studio/
+   platform/gm/frontend/             ->  platform/gm/src/main/resources/static/
+
+   This product includes a build of Vue 3.5.13 and Element Plus 2.8.8.
+
+   Vue: Copyright (c) 2018-present, Yuxi (Evan) You and Vue contributors
+   Element Plus: Copyright (c) 2020-present Element Plus
+   Both are licensed under the MIT License.
+
+   The build output is minified and carries no comments, so the copyright and
+   permission notice is retained here and in THIRD-PARTY-LICENSES.md (section 3),
+   which ships with this product. The MIT license text is reproduced there.
+
+3. Binary dependencies
 
    This source tree does not bundle third-party binaries. Each dependency's
    license is declared in its own POM/JAR and summarized in
@@ -40,5 +55,6 @@ Third-party attribution notices
    - MySQL Connector/J is GPL-2.0 with the FOSS exception and is deliberately
      NOT a dependency of this project; it is provided by the deployer at runtime
      (see platform/docs/user-guide.md).
-   - Vendored source code (currently only KCP) is registered in
-     THIRD-PARTY-LICENSES.md; add an entry there when you vendor anything.
+   - Source-form third-party code is registered in THIRD-PARTY-LICENSES.md:
+     currently the KCP Java port (section 1) and the bundled Vue / Element Plus
+     builds (section 3). Add an entry there when you vendor or bundle anything.

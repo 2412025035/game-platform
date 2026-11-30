@@ -24,33 +24,24 @@
 > <code>WorkspacePasswordCipherTest</code> 的固定向量守着。</li>
 > </ul>
 
-> **`platform/mainserver` 目前把上面那几个构件又引回来了（2026-10-28）** —— 这是已知的、
-> 有意的临时状态，**不是**回归：该模块是从上游业务服工程迁入的基础架构层，
-> 而它的 268 个 java 文件（266 个源文件 + 2 个 `package-info`）直接依赖 20 多个
-> 「没有声明许可证」的构件（清单见
-> `mainserver/docs/external-dependencies.md`；这些构件不在本工程**其它**模块的依赖里，
-> 只在 mainserver 这一处）。
+> **`platform/mainserver` 的旧构件已全部退出（2026-11-19，取代下面这段历史记录）**：
+> 2026-10-28 曾有 20 多个「没有声明许可证」的外部构件被临时引回该模块，当时的判据是
+> 「替换完成前产物不可对外分发」。**该状态已经结束**：`mvn -pl mainserver dependency:tree`
+> 实测 `com.cokutau.*` 归零，`utils` / `dbconnector` / `protobuf3-wrapper` / `message-api` /
+> `redismoudle` / `kumisc` / `counterfacade` / `idcard` / `objectstorage` 等全部退出，
+> 由自有模块（`base-util` / `data-support` / `protobuf-support` / `misc`）顶替。
+> 明细与逐条替换理由见 `docs/dependency-exit.md`（那份是当前状态的唯一出处）。
 >
-> 判据：**`mainserver` 的产物在完成替换前不可对外分发**。要分发必须二选一：
-> 完成 `mainserver/docs/external-dependencies.md` §2.1–§2.4 的替换，
-> 或者把这些构件的许可证逐个核实并登记进本文件（「未知」不等于「没有」——
-> 私有仓库里的 jar 也可能带许可证文件，只是没写进 pom）。
-> 内部开发与本机验证不受此限。
->
-> **2026-10-28 T00 的可复核证据**（把「未知」收窄到具体范围）：
+> **仍然有效的两条**：
 > <ul>
-> <li>抽样的 19 个外部构件，本地仓库里的 pom **全部没有 `<licenses>` 段**；</li>
-> <li>外部的那几个构件（`utils` / 旧引擎 / 上游基础框架工程 / `protobuf3-wrapper`）的 jar 内
-> **没有 LICENSE / NOTICE / COPYING 条目**；`server/` 根目录也没有 LICENSE 文件；</li>
-> <li>迁入源码本身来自无许可证的上游业务服工程，因此**不能**对外声明这部分源码
-> 属于本工程的 AGPL/商业授权 —— 需权利人确认后才谈得上分发；</li>
-> <li>MySQL 驱动（GPL-2.0 + FOSS 例外）**当时在 mainserver 的运行期 classpath 上**
-> （`mysql-connector-java 8.0.16`，经 `redismoudle` 传递）。与下文「本工程刻意不打包」
-> 不冲突（自有模块确实没打包），但 mainserver 的产物连同依赖一起分发时就会带上它。
-> **2026-11-18 已消除**：`redismoudle` 退出后 `mysql-connector-java` 不再出现在
-> `mainserver` 的依赖树里（`mvn dependency:tree` 实测），运行期驱动改为
-> MariaDB Connector/J 3.4.1（LGPL-2.1）。</li>
+> <li>迁入的<b>源码</b>若源自无许可证的上游工程，那部分不能对外声明属于本工程的 AGPL/商业授权 ——
+> 现状：`mainserver` 的主源码树已无任何 `com.cokutau.*` import，构建也不再需要那些构件；</li>
+> <li>新增依赖前必须确认它声明了 `<licenses>`（见 `pom.xml` 顶部的四条硬约束）。</li>
 > </ul>
+>
+> **历史证据（保留，勿据此判断现状）**：2026-10-28 T00 抽样 19 个外部构件，本地仓库里的 pom
+> **全部没有 `<licenses>` 段**；那些 jar 内也**没有 LICENSE / NOTICE / COPYING 条目**。
+> 这正是它们必须被替换的原因，而不是它们仍在 classpath 上的证据。
 
 > **MySQL 驱动：本工程刻意不打包（2026-10-26）**：MySQL Connector/J 是
 > **GPL-2.0 + FOSS 例外**。把驱动放进依赖或发行包，等于让每个拿到产物的人承担一次
@@ -123,17 +114,19 @@ SOFTWARE.
 
 ---
 
-## 2. Jedis —— `redis.clients:jedis` 2.7.2
+## 2. Jedis —— `redis.clients:jedis` 5.2.0
 
 | 项 | 内容 |
 |---|---|
 | 上游 | <https://github.com/redis/jedis>（2.7.2 时代的仓库是 `xetorthio/jedis`） |
-| 构件 | `redis.clients:jedis:2.7.2`；pom 里声明 `<licenses><license><name>MIT</name>` |
+| 构件 | `redis.clients:jedis:5.2.0`；pom 里声明 `<licenses><license><name>MIT</name>` |
 | 许可 | **MIT** |
 | 版权 | 见上游 `LICENSE.txt`。**构件 jar 内没有 LICENSE 条目** —— 分发时要自行附上上游许可全文 |
 | 本仓库位置 | `data-support/pom.xml` 的 compile 依赖（2026-11-19 起与 JDBC / 连接池合并在该数据层模块；`mainserver` 仍直接声明，探针要直接 new `Jedis` 发 PING）。此前经外部 Redis 客户端模块传递 |
-| 为什么固定在 2.7.2 | 退出外部模块前 classpath 上实际解析到的版本。升版本要单独评估 `ShardedJedis` / `JedisPool` 的 API 与超时行为（`JedisPool` 没有 soTimeout 参数，见 `JedisRedisNode` 的类注释） |
-| 传递依赖 | `org.apache.commons:commons-pool2`（Apache-2.0） |
+| 版本沿革 | 2026-11-19 退出外部模块时用 2.7.2（classpath 上实际解析到的版本）；**2026-11-30 升到 5.2.0**（DEP02 第 3 组），理由：2.7.2 是 2015 年的版本、早已停止维护 |
+| 升级时必须同步改的两处 | ① **模块名**：2.7.2 按文件名推导成 `jedis`，5.2.0 的 manifest 声明 `Automatic-Module-Name: redis.clients.jedis`（`data-support/module-info.java` 的 `requires` 要改）；② **`ShardedJedis` / `JedisShardInfo` / `ShardedJedisPool` 在 5.x 已被删除**，而原实现为了拿「读超时」正用着它们 —— 改成 `JedisPool` + `DefaultJedisClientConfig`（同时给 `connectionTimeoutMillis` 与 `socketTimeoutMillis`），超时语义不变 |
+| 传递依赖 | `org.apache.commons:commons-pool2`（Apache-2.0；5.2.0 带 2.12.0）、`org.slf4j:slf4j-api`（1.7.36，与父 pom 钉值一致） |
+| 怎么验证 | `JedisRedisNodeTest` 默认连**本机 RESP 替身**（`RespServerDouble`，随机端口）跑六条命令往返 + `mset` 空 Map 拒绝；传 `-Dplatform.redis.endpoint=host:port` 时改连真 Redis（两者互补，不互相替代）。1:1 敏感性：把 `mset` 的键值顺序对调 → 该用例红 |
 
 **合规要点**：MIT 的唯一硬性义务是「保留版权声明与许可文本」—— 分发 jar / 安装包时把
 上游 `LICENSE.txt` 一起带上（放进发行包的 `licenses/` 或 `META-INF/`）。
@@ -153,5 +146,45 @@ SOFTWARE.
 | 本仓库位置（产物，已提交） | `config-export/src/main/resources/studio/`、`gm/src/main/resources/static/`（`index.html` + `assets/index-<hash>.js|css` + `build-info.json`） |
 | 为什么提交构建产物 | 使用方（策划 / 部署机）没有 node；`mvn install` 也**不允许**依赖 node。代价是「改了源码忘了构建」，由 `StudioBundleTest` / `GmBundleTest` 的源码哈希守卫兜住 |
 | 为什么不是二进制依赖 | 前端库最终以**打包后的 JS/CSS** 进入本仓库，属于「源码形式纳入」的第三方代码，所以按本表登记 |
-| 合规要点 | 打包会压缩掉注释，MIT 要求的「保留版权声明」由**本文件**承担（随仓库与发行包一起分发）；升级时更新本表版本号，并在两处 `package.json` 里钉住同一版本 |
+| 合规要点 | 打包会压缩掉注释，MIT 要求的「保留版权声明」由**本文件**承担（随仓库、jar 的 `META-INF/` 与发行包一起分发）；升级时更新本表版本号，并在两处 `package.json` 里钉住同一版本 |
 | 升级方式 | 改 `package.json` → `npm install` → `npm run build` → 提交 `package-lock.json` 与产物；两个 Bundle 守卫会验证产物与源码一致 |
+
+许可全文（两者相同，各自的版权行都必须保留）：
+
+```
+MIT License
+
+Copyright (c) 2018-present, Yuxi (Evan) You and Vue contributors
+Copyright (c) 2020-present Element Plus
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+**合规要点（升级前端依赖前必读）**：
+
+1. **声明必须随产物走**：产物已压缩去注释，本文件就是 MIT 声明的唯一载体。
+   `gm` / `config-export` 构建时由 `maven-resources-plugin` 把 `LICENSE`、`NOTICE`、
+   本文件、`COMMERCIAL-LICENSE.md` 复制进 jar 的 `META-INF/`；`windowbench` 发行包由
+   assembly 复制到包根。**新增含前端的模块时照此办理**，否则单独分发该 jar 就缺声明。
+2. **只做 npm 依赖，不拷源码**：把 Vue 源码拷进自有 `.vue` / `.js` 会把 MIT 的逐文件
+   声明义务带进来；本仓库约定自有源文件不加许可证头。
+3. **升级要三处一致**：`package.json` 版本、`package-lock.json`、本表版本号；
+   两个 Bundle 守卫会验证产物与源码哈希一致。
+4. **对外提供 Web UI 时**：浏览器下载的 JS 也是一份副本，建议在页面提供「开源许可」
+   入口，指向本文件与源码获取方式（AGPL §13 的源码提供义务也可在这里给出口）。

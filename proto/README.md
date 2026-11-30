@@ -20,10 +20,14 @@ proto/
 │   └── warzone.proto                     # 定义（.ds 在 server-rpc 里）
 ├── peer/
 │   └── peer.proto                        # 定义（.ds 在 server-rpc 里）
-└── config_handshake/
-    ├── config_handshake.proto            # 定义
-    ├── ds/config_handshake.ds            # 产物：多方共用，故留在协议目录里
-    └── mapping/config_handshake.xml      # 产物：引擎 CmdPb 的 cmd → 消息映射
+├── config_handshake/
+│   ├── config_handshake.proto            # 定义
+│   ├── ds/config_handshake.ds            # 产物：多方共用，故留在协议目录里
+│   └── mapping/config_handshake.xml      # 产物：引擎 CmdPb 的 cmd → 消息映射
+└── mail/
+    ├── mail.proto                        # 定义（玩家侧：列表 / 标记已读 / 领取）
+    ├── ds/mail.ds
+    └── mapping/mail.xml
 ```
 
 两条摆放判据：
@@ -34,16 +38,17 @@ proto/
   服务端（`mainserver`）与 mock 客户端（`ConfigHandshakeClient`，可独立进程）用，放任何一边
   都会让另一边去「借」，于是留在 `config_handshake/` 下。
 
-**`config_handshake/` 是一个可直接交给引擎的目录**：引擎的两个 `-D` 各取它下面的 `ds/` 与
+**`config_handshake/` 与 `mail/` 是可直接交给引擎的目录**：引擎的两个 `-D` 各取它下面的 `ds/` 与
 `mapping/`（见 `OwnEngineWorkDir.applySystemProperties` 与探针的 `--extra-proto=`），
-所以「一个协议面一个目录」同时也是运行期的加载单元：
+所以「一个协议面一个目录」同时也是运行期的加载单元。多个协议面用 `;` 分隔：
 
 ```
--Dcom.zyd.game.engine.protoDescSetPath=<外部>/proto_desc_set;<...>/proto/config_handshake/ds
--Dcom.zyd.game.engine.protoMappingPath=<外部>/proto_mapping;<...>/proto/config_handshake/mapping
+-Dcom.zyd.game.engine.protoDescSetPath=<外部>/proto_desc_set;<...>/proto/config_handshake/ds;<...>/proto/mail/ds
+-Dcom.zyd.game.engine.protoMappingPath=<外部>/proto_mapping;<...>/proto/config_handshake/mapping;<...>/proto/mail/mapping
 ```
 
 两个路径必须**一次性**交给同一次 `loadFiles`（描述符池是整体替换语义，见 `CmdPbMessageHandler`）。
+探针的 `--extra-proto=` 支持 `;` 分隔多个目录（2026-11-30 起），只有一个协议面时照旧写一个路径。
 
 ## 文件清单
 
@@ -52,6 +57,7 @@ proto/
 | 战区 | `warzone/warzone.proto` | `server-rpc`（查询 + 发布，两个 service） | `server-rpc/src/main/resources/rpc/warzone/warzone.ds` |
 | 互调 | `peer/peer.proto` | `server-rpc`（操作名 + 上下文 + 字节负载） | `server-rpc/src/main/resources/rpc/peer/peer.ds` |
 | 配置握手 | `config_handshake/config_handshake.proto` | `mainserver` 服务端 + `ConfigHandshakeClient` | `config_handshake/ds/config_handshake.ds` + `config_handshake/mapping/config_handshake.xml` |
+| 玩家邮箱 | `mail/mail.proto` | `mainserver`（`MailListeners`）+ 游戏客户端（外部工程） | `mail/ds/mail.ds` + `mail/mapping/mail.xml` |
 
 ## 生成链：Java 侧不生成 message 类
 
@@ -72,6 +78,10 @@ D:\protoc\bin\protoc.exe --proto_path=../proto/peer --include_imports `
 # 在 platform/proto 下执行（config_handshake：产物与定义同目录）
 D:\protoc\bin\protoc.exe --proto_path=config_handshake --include_imports `
     --descriptor_set_out=config_handshake/ds/config_handshake.ds config_handshake.proto
+
+# 同上（mail：玩家邮箱的三条命令）
+D:\protoc\bin\protoc.exe --proto_path=mail --include_imports `
+    --descriptor_set_out=mail/ds/mail.ds mail.proto
 ```
 
 判据：同一条命令重跑，`.ds` 字节不变（2026-11-23 目录整理时三份都实测字节一致：
@@ -85,4 +95,8 @@ D:\protoc\bin\protoc.exe --proto_path=config_handshake --include_imports `
 - 字段号冻结：滚动重启期间新旧版本会并存，改号等于改线格式。
 - 这些协议**只对内**（本工程模块之间），不承诺跨语言 / 跨版本兼容，见 `server-rpc/README.md` §1。
 - 新增协议面时：建一个同名目录放 `.proto`；产物按上面两条判据选位置；在消费模块的 README 里登记。
-  新增的 cmd 号要避开外部映射已用段（`config_handshake` 用 `90_1_0`，实测外部映射里 `90_*` 为 0 条）。
+  新增的 cmd 号要避开外部映射已用段（`90_*` 实测在外部映射里 0 条，是本工程自留段：
+  `90_1_0` = 配置握手，`90_2_0/1/2` = 邮箱列表/标记已读/领取）。
+- `mail/` 的三条是**玩家侧**命令，改它们等于改线上契约：`MailProtoContractTest`（`mainserver`）
+  把「cmd 常量 ↔ 映射表 ↔ `.ds` 的字段名与字段号」三份真相钉在一起 ——
+  改了 `.proto` 忘记重跑 `protoc`、或改了 cmd 常量忘记改映射表，这条用例会红。

@@ -37,4 +37,16 @@ public class GmItemCommandConfig {
     public GmItemGrantService gmItemGrantService(GmItemCommandStore store, UserItemGrantClient client) {
         return new GmItemGrantService(store, client);
     }
+
+    /**
+     * 发放范围校验（白名单）。
+     *
+     * <p>依赖 {@code GmOperatorTable} 而不是 {@code GmSecurityProperties}：校验发生在
+     * {@code GmOperatorTable.from} 之后，种类名/defineId 的形态已经在启动期规范化过，
+     * 这里不需要再判一次 —— 两份判断迟早会分叉。
+     */
+    @Bean
+    public GmItemScopePolicy gmItemScopePolicy(com.zyd.game.gm.security.GmOperatorTable table) {
+        return new GmItemScopePolicy(table);
+    }
 }

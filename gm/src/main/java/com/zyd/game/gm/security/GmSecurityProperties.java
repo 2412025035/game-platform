@@ -7,8 +7,13 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 /**
  * 操作员表：谁可以进 GM、以什么角色进。
  *
- * <p><b>配置键</b>：{@code gm.security.operators[*].{username,password,roles}}。
+ * <p><b>配置键</b>：{@code gm.security.operators[*].{username,password,roles,scope}}。
  * 示例见 {@code application.yml} 的注释块与 {@code gm/README.md}。
+ *
+ * <p><b>{@code scope} 是什么</b>：把「这个操作员能发哪些物品」从全局 {@code GM_OPERATOR}
+ * 收窄成白名单（{@link ItemScope}）。不配 = 不限制（与「加密能力默认关闭」同一个取舍：
+ * 升级一次部署不该因为少配一个键就不能用）。配了就必须生效 ——
+ * 拒绝发生在 GM 端、受理之前，见 {@code GmItemScopePolicy}。
  *
  * <p><b>为什么口令只收摘要</b>：{@code password} 必须是带编码前缀的摘要
  * （例如 {@code {bcrypt}$2a$...}），明文会在启动校验阶段被拒。
@@ -31,11 +36,41 @@ public record GmSecurityProperties(List<Operator> operators) {
     /**
      * 单个操作员。
      *
+     * <p><b>只有一个构造器（record 规范构造器）</b>：Spring Boot 绑定
+     * {@code gm.security.operators[i].*} 时按规范构造器做「按名绑定」；
+     * 多加一个便捷构造器会让它认不出该怎么构造，报
+     * {@code The elements [gm.security.operators[0].username, ...] were left unbound}
+     * —— 报错点在「绑定」，看起来像配置写错了（2026-11-30 实测踩到）。
+     *
      * @param username 登录名；不允许为空或重复（重复会让「谁做的」这个问题没有答案）
      * @param password 带编码前缀的口令摘要，不接受明文
      * @param roles    角色名，不带 {@code ROLE_} 前缀（框架会自动补，写成 {@code ROLE_X} 会变成两个前缀）
+     * @param scope    物品发放范围；{@code null} 视同 {@link ItemScope#UNRESTRICTED}
      */
-    public record Operator(String username, String password, List<String> roles) {
+    public record Operator(String username, String password, List<String> roles, ItemScope scope) {
+
+        public Operator {
+            // 不配 scope = 不限制（与「加密能力默认关闭」同一取舍：少配一个键不该让进程起不来）。
+            scope = scope == null ? ItemScope.UNRESTRICTED : scope;
+        }
+    }
+
+    /**
+     * <b>物品发放范围</b>：谁能发什么。
+     *
+     * <p>两个维度各自独立生效：{@code itemTypes} 非空就限制种类，{@code defineIds} 非空就限制定义 id；
+     * 两者都空（或整个 {@code scope} 不配）= 不限制。
+     *
+     * <p><b>为什么是「白名单」而不是「黑名单」</b>：黑名单只能挡住已知的东西，
+     * 而运营最常做的事是「新加一个道具」—— 新道具默认变成可发，正是要避免的方向。
+     *
+     * @param itemTypes 允许的物品种类（{@code currency} / {@code prop} …）；空 = 不限
+     * @param defineIds 允许的定义 id；空 = 不限
+     */
+    public record ItemScope(List<String> itemTypes, List<Integer> defineIds) {
+
+        /** 不限范围（供代码里显式表达「这个操作员可以发任何物品」）。 */
+        public static final ItemScope UNRESTRICTED = new ItemScope(List.of(), List.of());
     }
 
     /**

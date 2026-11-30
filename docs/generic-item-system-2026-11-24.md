@@ -10,8 +10,15 @@
 材料没有这一列 → 不限）；`UserItemRuntime` 把 `UserItemService` 装配进运行期，
 **可用 = 物品库已配置 且 JSONL 配置已装载**。
 
-**2026-11-27 补充**：写入口已开放（ITEM04 的服务端与 GM 侧都落地）——
-游戏服登记互调操作 `user.item.grant`（命令身份由调用方携带，服务端只校验形态与判重；
+**2026-11-30 补充（包结构）**：物品相关的东西不再挤在 `config/jsonl` 一个包里。`mainserver`
+新增一级目录 `module`，物品模块在 `com.zyd.game.gameserver.module.item`，按物品类型分包：
+`currency`（货币的定义 / 读取契约 / Catalog / 定义来源）与 `stuff`（材料同类内容）；
+跨类型的抽象与装配（`JsonlItemCatalog` / `ItemJsonlTables` / `ItemIdOverlapRule` /
+`JsonlItemCatalog.Source`）在模块根包。通用 JSONL 读取机制（`JsonlConfigInitial` /
+`JsonlTableProvider` / `JsonlCrossTableChecks` / `TableHolder` / `JsonRowValues`）留在
+`config.jsonl`，不认识任何具体物品。物品库写侧仍在 `user.item`（所有权边界不变）。
+
+**2026-11-27 补充**：写入口已开放（ITEM04 的服务端与 GM 侧都落地）——游戏服登记互调操作 `user.item.grant`（命令身份由调用方携带，服务端只校验形态与判重；
 业务拒绝走应答、只有部署故障才抛），GM 侧有受理状态机（`platform_gm.gm_item_command`，
 先落意图再派发，`UNKNOWN` 按原身份推进）。仍未做：审批流、游戏服侧的「库存与命令结果
 同一原子边界」（当前是单条多行 INSERT + 逐项余额）、并发上限的实测判据。

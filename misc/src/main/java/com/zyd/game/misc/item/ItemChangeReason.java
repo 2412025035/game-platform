@@ -30,6 +30,16 @@ public final class ItemChangeReason {
     /** 系统补偿。 */
     public static final String COMPENSATION = "COMPENSATION";
 
+    /**
+     * 玩家<b>领取邮件附件</b>（2026-11-30 加）。
+     *
+     * <p><b>为什么不复用 {@link #GM_GRANT} 或 {@link #COMPENSATION}</b>：邮件领取的
+     * 触发者是<b>玩家</b>而不是 GM，统计「GM 发了多少 / 玩家领了多少」时这两件事必须分开 ——
+     * 混成一个原因之后，只能靠翻 {@code user_item_command.CommandId} 的前缀
+     * （{@code mail:}）反推，而那是一次没写在契约里的隐式约定。
+     */
+    public static final String MAIL_CLAIM = "MAIL_CLAIM";
+
     /** 转移（转给另一个用户）。 */
     public static final String TRANSFER = "TRANSFER";
 

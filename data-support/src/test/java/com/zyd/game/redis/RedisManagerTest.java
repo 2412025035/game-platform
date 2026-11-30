@@ -75,10 +75,16 @@ public class RedisManagerTest {
 
     @Test
     public void closedNodeRejectsFurtherCommands() {
-        List<redis.clients.jedis.JedisShardInfo> shards = new ArrayList<>();
-        shards.add(new redis.clients.jedis.JedisShardInfo("127.0.0.1", 1, 100));
+        // 只构造池、不建连（redis 惰性连接），所以指向一个不存在的端口也能测「关闭后拒绝命令」。
+        redis.clients.jedis.JedisPoolConfig config = new redis.clients.jedis.JedisPoolConfig();
+        redis.clients.jedis.DefaultJedisClientConfig clientConfig =
+                redis.clients.jedis.DefaultJedisClientConfig.builder()
+                        .connectionTimeoutMillis(100)
+                        .socketTimeoutMillis(100)
+                        .build();
         JedisRedisNode node = new JedisRedisNode("unit_test_closed",
-                new redis.clients.jedis.ShardedJedisPool(new redis.clients.jedis.JedisPoolConfig(), shards));
+                new redis.clients.jedis.JedisPool(config,
+                        new redis.clients.jedis.HostAndPort("127.0.0.1", 1), clientConfig));
         node.close();
         node.close(); // 幂等
         try {

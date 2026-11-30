@@ -48,7 +48,8 @@ import com.zyd.game.misc.zone.ZoneStatus;
  *
  * <p><b>为什么不是「跑一遍 mvn test 就必然执行」</b>：本模块的 pom 里没有 JDBC 驱动
  * （MySQL Connector/J 是 GPL-2.0，与本工程许可不兼容），驱动由部署方提供。所以这组用例
- * 用 {@code -Dplatform.db.properties=<仓库外的 properties>} 显式开启，缺省<b>跳过</b>而不是失败 ——
+ * 用 {@code -Dwarzone.db.properties=<仓库外的 properties>}（或回退的 {@code -Dplatform.db.properties}）
+ * 显式开启，缺省<b>跳过</b>而不是失败 ——
  * 否则任何没装库的机器上 `mvn -o install` 都会红，而那不是代码问题。
  *
  * <p><b>它钉住的不是 SQL 语法，而是三条契约</b>：
@@ -71,21 +72,12 @@ public class JdbcWarZoneStoreTest {
 
     @BeforeClass
     public static void openDatabase() {
-        String path = System.getProperty("platform.db.properties");
-        Assume.assumeTrue("未提供 -Dplatform.db.properties，跳过真实库用例", path != null && !path.isBlank());
-        Assume.assumeTrue("properties 文件不存在：" + path, Files.isRegularFile(Path.of(path)));
-        properties = new Properties();
-        try (InputStream in = Files.newInputStream(Path.of(path))) {
-            properties.load(in);
-        } catch (IOException e) {
-            Assume.assumeNoException("读不了 properties：" + path, e);
-        }
-        try {
-            Class.forName(properties.getProperty("driver", "com.mysql.cj.jdbc.Driver"));
-        } catch (ClassNotFoundException e) {
-            Assume.assumeNoException("JDBC 驱动不在 classpath（本模块不声明驱动依赖）", e);
-        }
-        dataSource = new DriverManagerDataSource(properties);
+        // 统一走 TestDatabases：它负责「warzone.db.properties 优先、platform.db.properties 回退」。
+        // 本类过去自己读 platform.db.properties，于是那份文件一旦指向 platform_config，
+        // 这里 13 条真库用例就会报「Table platform_config.warzone_revision doesn't exist」——
+        // 看起来像建表脚本坏了，实际只是属性指向错了（2026-11-30 实测）。
+        properties = TestDatabases.properties();
+        dataSource = TestDatabases.platform();
     }
 
     @Before

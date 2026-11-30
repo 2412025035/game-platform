@@ -562,6 +562,39 @@ java -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 -cp <misc+data-support+驱�
 产物怎么生成、为什么只校验业务需要的字段，见
 `mainserver/docs/own-engine-deployment.md` §4.4 与 `docs/config-strategy.md` §8.2。
 
+### 3.6 玩家邮箱（`com.zyd.game.mailStoreConfigPath`，可选）
+
+奖励邮件的**读侧**在游戏服：GM 发信只往 `platform_mail`（`db/14-platform-mail.sql`）写一行，
+玩家点「领取」时才真正把物品加进库存。**默认不配 = 玩家侧邮箱不可用**，
+三条命令都回 `status=mailDisabled`（不是「命令不存在」，那看起来像配置错误）。
+
+| 项 | 内容 |
+|---|---|
+| 系统属性 | `-Dcom.zyd.game.mailStoreConfigPath=<文件>`；**不设 = 不启用邮箱** |
+| 文件内容 | `url` 必填，`user` / `password` / `driver` 可选（与物品库同一份解析口径）；配了但文件不存在或没 `url` = **启动失败** |
+| 还要什么 | 物品写服务必须可用（物品库 `-Dcom.zyd.game.itemStoreConfigPath` + JSONL 配置）——领取要发物品，缺它邮箱装配不上，启动日志写原因 |
+| 判据 | 启动日志 `<EngineRuntimeExtension> 邮箱已启用（玩家侧 cmd 90_2_0 / 90_2_1 / 90_2_2 …）` |
+
+**客户端契约**（定义在 `platform/proto/mail/mail.proto`，`.ds` 与映射表同目录）：
+
+| cmd | 上行 | 下行 | 说明 |
+|---|---|---|---|
+| `90_2_0` | `MailListRequest{limit}` | `MailListResponse{mails,unclaimed,status}` | 返回未撤回、未过期的邮件（已领取的仍返回）；`limit<=0` 用服务端默认 50 |
+| `90_2_1` | `MailReadRequest{mailIds}` | `MailReadResponse{updated,unclaimed,status}` | 只记**首次**已读时间，重复标记幂等 |
+| `90_2_2` | `MailClaimRequest{mailId}` | `MailClaimResponse{outcome,granted,status}` | `outcome` ∈ `CLAIMED` / `NOT_CLAIMABLE` / `NOT_FOUND` / `GRANT_REJECTED` |
+
+三条都要在**登录后**（会话已验证）才有效，且都在该会话的串行上下文中执行 ——
+这就是「同一玩家同时只跑一次领取」的保证，服务层不再自己加锁。
+
+**领取的两种崩溃窗口**：服务端是「先发物品、后标记已领取」。反过来（先标记）在标记成功、
+发放前崩溃会变成「邮件显示已领、物品从没到账」且**不可自愈**；现在这个顺序下重试会被
+`user_item_command` 的 `mail:<MailId>` 判重挡掉，物品不会重复、结果自愈。
+代价：极端情况下玩家会看到一次「CLAIMED 但 granted 为空」（物品早已到账），这是正确行为。
+
+GM 侧的发信/撤回/查询接口见 `gm/README.md`（`/api/gm/mails`，默认关闭）。
+表结构、三条时间戳（已读 / 已领取 / 已撤回）为什么独立、以及清理口径见
+`docs/database-schema.md` §4.6f。
+
 ---
 
 ## 4. 常见任务
@@ -777,6 +810,8 @@ java -cp <mainserver 运行期 classpath> com.zyd.game.gameserver.dev.ConfigHand
   这三条分别对应「客户端什么都没有」「已是最新」「还停在旧版本」，最后一条才是热更真正的路径。
   报一个**服务端已经没有**的族（例如服务端删掉一族之后）会回 `version=0` + 空内容，客户端据此清本地缓存。
   探针侧对应 `--extra-proto=<platform/proto/config_handshake>` + `--handshake-ds=<.../config_handshake.ds>`，
+  多个自有协议面用 `;` 分隔（例如再挂 `platform/proto/mail`）：
+  `--extra-proto=<...>\config_handshake;<...>\mail`。
   判据行是 `LAUNCHER_CONFIG_HANDSHAKE_FIRST` / `_SECOND` / `_THIRD`（没配玩法配置库时打 `_DISABLED`）。
 
 **发一版玩法配置**（运维工具，不启动引擎；库连接同样用 `-Dcom.zyd.game.gameplayConfig.dbProperties`）：

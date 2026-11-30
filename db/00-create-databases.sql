@@ -38,3 +38,12 @@ CREATE DATABASE IF NOT EXISTS `platform_item`
 CREATE DATABASE IF NOT EXISTS `platform_gm`
   DEFAULT CHARACTER SET utf8mb4
   COLLATE utf8mb4_bin;
+
+-- 奖励邮件（2026-11-30 加）：见 14-platform-mail.sql。
+-- **不再塞进 platform_item**：邮件有独立的保留期与清理策略（过期邮件要按时间删/归档），
+-- 而 user_item 是权威资产、永远不能按时间清。两套生命周期放一个库，会让清理脚本很危险。
+-- 也不放进 platform_gm：邮件是<b>玩家的业务数据</b>（玩家要读、要领），
+-- 而 platform_gm 存的是 GM 侧证据（审计、命令受理），保留期与访问方都不同。
+CREATE DATABASE IF NOT EXISTS `platform_mail`
+  DEFAULT CHARACTER SET utf8mb4
+  COLLATE utf8mb4_bin;

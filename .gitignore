@@ -17,6 +17,10 @@ Thumbs.db
 *.log
 hs_err_pid*.log
 
-# 前端依赖与构建产物（gm/frontend、config-export/frontend）
-node_modules/
-frontend/dist/
+# 导表产物写在 platform/common_conf/（与描述符目录 platform/export/ 同级），
+# 随仓库提交：服务端读的就是这一份，重导一次逐字节相同（sha256 不变）。
+# 旧规则 config/out/ 已随 2026-11-29 的目录调整移除。
+
+
+# 前端依赖（构建机本地；产物已提交：config-export/src/main/resources/studio/、gm/src/main/resources/static/）
+**/frontend/node_modules/

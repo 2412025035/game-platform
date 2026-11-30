@@ -48,6 +48,39 @@
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
             </plugin>
+
+            <!-- 本 jar 内含 Vue / Element Plus 的打包 JS（studio/assets/），两者都是 MIT。
+                 MIT 要求副本里保留版权与许可声明，而构建产物已压缩去注释 —— 所以把仓库根的
+                 许可文件复制进 META-INF/，让单独分发本 jar 时声明随包走。
+                 不用 <resources> 覆盖默认配置：那会顶掉 src/main/resources 的默认资源目录。 -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-resources-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>copy-license-notices</id>
+                        <phase>process-resources</phase>
+                        <goals>
+                            <goal>copy-resources</goal>
+                        </goals>
+                        <configuration>
+                            <outputDirectory>${project.build.outputDirectory}/META-INF</outputDirectory>
+                            <overwrite>true</overwrite>
+                            <resources>
+                                <resource>
+                                    <directory>${project.basedir}/..</directory>
+                                    <includes>
+                                        <include>LICENSE</include>
+                                        <include>NOTICE</include>
+                                        <include>THIRD-PARTY-LICENSES.md</include>
+                                        <include>COMMERCIAL-LICENSE.md</include>
+                                    </includes>
+                                </resource>
+                            </resources>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
         </plugins>
     </build>
 

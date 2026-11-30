@@ -1,0 +1,89 @@
+package com.zyd.game.misc.mail;
+
+import java.util.List;
+import java.util.Optional;
+
+/**
+ * <b>邮箱仓储（端口）</b>：写邮件、列邮件、标已读、领取、撤回。
+ *
+ * <h2>为什么写（GM）与读（玩家）共用同一个端口</h2>
+ * 两侧读写的是同一张 {@code gm_mail}、同一套状态判据（未过期 / 未领取 / 未撤回）。
+ * 拆成两个接口会让「能不能领」在两处各写一遍，而那种漂移的表现是
+ * <b>界面显示能领、点下去报错</b>（或者反过来，明明能领却灰着）。
+ * 访问控制的边界在<b>进程</b>上（GM 进程只有写与查询，游戏服才有领取路径），
+ * 不在接口上 —— 用编译期接口去挡运行期同库访问，挡不住，只会让人误以为挡住了。
+ *
+ * <h2>状态迁移只能通过这里</h2>
+ * {@link #markRead} / {@link #claim} / {@link #withdraw} 都返回 {@code boolean}：
+ * {@code false} 表示<b>条件不满足</b>（已领过、已撤回、已过期），不是异常。
+ * 调用方必须把 {@code false} 当成正常结果处理（并发重复领取、过期后领取都会走到这里）。
+ *
+ * <p><b>并发</b>：实现必须线程安全；状态迁移必须用条件 UPDATE 闭合
+ * （「先查再改」在并发下会让两方都认为自己成功）。
+ */
+public interface MailboxStore {
+
+    /**
+     * 写一封邮件（id 由调用方在应用侧生成）。
+     *
+     * <p><b>为什么参数是 {@link Mail} 而不是 {@link MailDraft}、返回值不是 id</b>：
+     * {@code MailId} 不是自增的（自增会强迫「插入后立刻回读 id」，于是这条写入就没法进
+     * 定时批量刷库）。id 在插入前就已知，所以这里既不接收草稿取 id、也不返回任何东西 ——
+     * 这条方法天然可以被「攒一批再刷」的实现替换。
+     *
+     * @param mail 已带 id 的邮件（{@link MailDraft#withId(long)} 生成）
+     * @throws IllegalArgumentException id 已存在（同 id 重复插入是调用方 bug，不该静默覆盖）
+     */
+    void insert(Mail mail);
+
+    /**
+     * 玩家可见的邮件（<b>未撤回、未过期</b>），按发送时刻倒序。
+     *
+     * <p>已领取的<b>仍然显示</b>（玩家要能看到自己领过什么），过期与撤回的不显示。
+     *
+     * @param userId 收件人
+     * @param nowMs  当前时刻（判定过期）
+     * @param limit  最多返回几封（{@code <=0} 表示用默认值）
+     */
+    List<Mail> listVisible(long userId, long nowMs, int limit);
+
+    /**
+     * 未领取且未过期的邮件数（邮箱上限用）。
+     *
+     * <p><b>这是体验保护而不是安全边界</b>：MySQL 5.7 无法用部分索引表达
+     * 「只统计未领取」，并发发送时允许轻微超出上限。
+     */
+    int countUnclaimed(long userId, long nowMs);
+
+    /** 按身份查一封（GM 侧查询与重试用）。 */
+    Optional<Mail> find(long mailId);
+
+    /**
+     * 标记已读（幂等：已读过再标一次返回 {@code true} 且不改时间）。
+     *
+     * @return {@code false} 表示邮件不存在、不属于该用户、或已撤回
+     */
+    boolean markRead(long mailId, long userId, long nowMs);
+
+    /**
+     * 领取：条件 UPDATE（未领取 + 未撤回 + 未过期）。
+     *
+     * <p><b>为什么必须是条件 UPDATE</b>：并发的两次领取都要先判断「能不能领」，
+     * 若判断与写入分开，两方都会通过判断、各加一次物品。
+     * 条件 UPDATE 让数据库串行化这一步，成功的那一方才去发物品。
+     *
+     * @return {@code true} = 本次领取抢到了（调用方可以发物品）；
+     *         {@code false} = 已领过 / 已撤回 / 已过期 / 不存在
+     */
+    boolean claim(long mailId, long userId, long nowMs);
+
+    /**
+     * 撤回：条件 UPDATE（未领取 + 未撤回）。
+     *
+     * <p>类型层面的「能不能撤回」由 {@link MailType#withdrawable()} 判（GM 侧先查再调）。
+     * 这里只管<b>状态</b>：已领取或已撤回的邮件返回 {@code false}。
+     *
+     * @return {@code true} = 本次撤回了
+     */
+    boolean withdraw(long mailId, long nowMs);
+}

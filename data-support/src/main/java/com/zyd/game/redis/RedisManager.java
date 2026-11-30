@@ -1,6 +1,6 @@
 package com.zyd.game.redis;
 
-import java.util.ArrayList;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -9,9 +9,10 @@ import java.util.concurrent.locks.ReentrantLock;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import redis.clients.jedis.DefaultJedisClientConfig;
+import redis.clients.jedis.HostAndPort;
+import redis.clients.jedis.JedisPool;
 import redis.clients.jedis.JedisPoolConfig;
-import redis.clients.jedis.JedisShardInfo;
-import redis.clients.jedis.ShardedJedisPool;
 
 /**
  * 本进程的 Redis 节点表：<b>按别名建池、按名取节点</b>。
@@ -63,7 +64,7 @@ public final class RedisManager {
                 throw new IllegalArgumentException("<RedisManager> specs 不能为 null");
             }
             for (RedisNodeSpec spec : specs) {
-                ShardedJedisPool pool = createPool(spec);
+                JedisPool pool = createPool(spec);
                 RedisNode previous = nodes.put(spec.name(), new JedisRedisNode(spec.name(), pool));
                 if (previous != null) {
                     previous.close();
@@ -93,7 +94,7 @@ public final class RedisManager {
 
     /** 已登记的节点别名（诊断用，顺序不保证）。 */
     public List<String> getRedisNameList() {
-        return new ArrayList<>(nodes.keySet());
+        return new java.util.ArrayList<>(nodes.keySet());
     }
 
     /** 关闭全部节点并清空表。<b>幂等</b>。 */
@@ -114,18 +115,36 @@ public final class RedisManager {
         }
     }
 
-    private static ShardedJedisPool createPool(RedisNodeSpec spec) {
+    /**
+     * 按规格建一个<b>单实例</b>连接池。
+     *
+     * <p><b>为什么用 {@link JedisPool} + {@link DefaultJedisClientConfig}</b>：
+     * 2.7.2 时代 {@code JedisPool} 没有读超时参数，只能用单分片 {@code ShardedJedisPool}
+     * 借 {@code JedisShardInfo} 带上 {@code SoTimeout}；jedis 5.x 把 {@code ShardedJedis*}
+     * 整套删了，而 {@link DefaultJedisClientConfig} 同时提供
+     * {@code connectionTimeoutMillis} 与 {@code socketTimeoutMillis}
+     * —— 于是<b>两个超时都能按配置原样生效</b>，语义与替换前一致：
+     * <ul>
+     *   <li>{@code connectionTimeoutMillis} ← {@link RedisNodeSpec#connectionTimeoutMs()}；</li>
+     *   <li>{@code socketTimeoutMillis} ← {@link RedisNodeSpec#soTimeoutMs()}（<b>不是</b>用一个默认 2 秒顶上）。</li>
+     * </ul>
+     * 这两条必须显式传：只传一个或不传，jedis 会退回默认值，而默认值与资源库里配的
+     * 4000ms 不同 —— 表现是「Redis 慢一点就从成功变超时」，配置上却看不出差别。
+     *
+     * <p><b>池参数</b>：{@code maxTotal} / {@code maxIdle} / {@code maxWait} / {@code testOnBorrow}
+     * 一一对应 {@link RedisNodeSpec}。{@code commons-pool2 2.12} 用
+     * {@link Duration} 表达等待上限（{@code setMaxWaitMillis} 已废弃）。
+     */
+    private static JedisPool createPool(RedisNodeSpec spec) {
         JedisPoolConfig config = new JedisPoolConfig();
         config.setMaxTotal(spec.maxTotal());
         config.setMaxIdle(spec.maxIdle());
-        config.setMaxWaitMillis(spec.maxWaitMillis());
+        config.setMaxWait(Duration.ofMillis(spec.maxWaitMillis()));
         config.setTestOnBorrow(spec.testOnBorrow());
-        // 用 JedisShardInfo 带上「连接超时 + 读超时」：JedisPool 的构造器没有 soTimeout，
-        // 见 JedisRedisNode 的类注释（那里写了为什么不能用 JedisPool）。
-        JedisShardInfo shardInfo = new JedisShardInfo(spec.host(), spec.port(), spec.connectionTimeoutMs());
-        shardInfo.setSoTimeout(spec.soTimeoutMs());
-        List<JedisShardInfo> shards = new ArrayList<>(1);
-        shards.add(shardInfo);
-        return new ShardedJedisPool(config, shards);
+        DefaultJedisClientConfig clientConfig = DefaultJedisClientConfig.builder()
+                .connectionTimeoutMillis(spec.connectionTimeoutMs())
+                .socketTimeoutMillis(spec.soTimeoutMs())
+                .build();
+        return new JedisPool(config, new HostAndPort(spec.host(), spec.port()), clientConfig);
     }
 }

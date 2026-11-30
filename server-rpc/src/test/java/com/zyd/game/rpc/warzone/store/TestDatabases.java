@@ -15,7 +15,8 @@ import javax.sql.DataSource;
 import org.junit.Assume;
 
 /**
- * 真实库用例的共用前置：读 {@code -Dplatform.db.properties}、装驱动、造 {@link DataSource}。
+ * 真实库用例的共用前置：读 {@code -Dwarzone.db.properties}（回退到 {@code -Dplatform.db.properties}）、
+ * 装驱动、造 {@link DataSource}。
  *
  * <p><b>为什么缺省跳过而不是失败</b>：本模块 pom 里没有 JDBC 驱动（MySQL Connector/J 是 GPL-2.0，
  * 与本工程许可不兼容），驱动由部署方提供。若这些用例缺省就红，任何没装库的机器上
@@ -24,6 +25,16 @@ import org.junit.Assume;
  * <p><b>为什么 {@code Assume} 写在 helper 里也有效</b>：{@code Assume} 抛的是
  * {@code AssumptionViolatedException}，从 {@code @BeforeClass} 调用时会让整个类被标记为 skipped，
  * 与写在测试类里等价。
+ *
+ * <p><b>为什么有专用的 {@code warzone.db.properties}（2026-11-30 修）</b>：本模块与
+ * {@code mainserver} / {@code misc} 曾共用一个 {@code platform.db.properties}，但两者指向
+ * <b>不同的库</b>（这里要 {@code platform_warzone}，那里要 {@code platform_config}）。
+ * 后果实测：把该属性指向 config 库后，本模块 23 条真库用例报
+ * {@code Table 'platform_config.warzone_rule' doesn't exist} —— 看起来像建表脚本坏了，
+ * 实际只是属性指向错了；而把指向改成 warzone 库，`mainserver` 的真库用例又会反过来红。
+ * 也就是说<b>「一条命令跑全量带真库测试」根本做不到</b>。
+ * 现在：优先读 {@code warzone.db.properties}，没设则回退到 {@code platform.db.properties}
+ * （保留老用法，不让已有脚本失效）。
  *
  * <p>属性键（都在仓库之外的文件里，见 {@code platform/docs/database-schema.md} §5）：
  * {@code url} / {@code user} / {@code password} / {@code driver}，指向 {@code platform_warzone}；
@@ -35,7 +46,11 @@ import org.junit.Assume;
  */
 public final class TestDatabases {
 
-    private static final String PROPERTY = "platform.db.properties";
+    /** 专用属性：指向 {@code platform_warzone}。 */
+    public static final String PROPERTY_WARZONE = "warzone.db.properties";
+
+    /** 兼容属性：旧脚本仍传这一个，但它的 url 必须指向 warzone 库。 */
+    public static final String PROPERTY_LEGACY = "platform.db.properties";
 
     /** 测试库名，与 {@code platform/db/95-test-fixture-zone-directory.sql} 保持一致。 */
     public static final String FIXTURE_DATABASE = "platform_test_zone";
@@ -52,8 +67,10 @@ public final class TestDatabases {
         if (properties != null) {
             return properties;
         }
-        String path = System.getProperty(PROPERTY);
-        Assume.assumeTrue("未提供 -D" + PROPERTY + "，跳过真实库用例", path != null && !path.isBlank());
+        String propertyName = resolvePropertyName();
+        String path = System.getProperty(propertyName);
+        Assume.assumeTrue("未提供 -D" + PROPERTY_WARZONE + "（或回退的 -D" + PROPERTY_LEGACY
+                + "），跳过真实库用例", path != null && !path.isBlank());
         Assume.assumeTrue("properties 文件不存在：" + path, Files.isRegularFile(Path.of(path)));
         Properties loaded = new Properties();
         try (InputStream in = Files.newInputStream(Path.of(path))) {
@@ -68,6 +85,17 @@ public final class TestDatabases {
         }
         properties = loaded;
         return properties;
+    }
+
+    /**
+     * 选哪个属性名：{@code warzone.db.properties} 优先，未设时回退到 {@code platform.db.properties}。
+     *
+     * <p>回退不是"兼容过去"的临时代码，而是<b>避免静默跳过</b>：老脚本只传后者时若不回退，
+     * 这些用例会全部被 {@code Assume} 跳过、报告看起来"通过"，而实际上一条真库断言都没跑。
+     */
+    private static String resolvePropertyName() {
+        String dedicated = System.getProperty(PROPERTY_WARZONE);
+        return dedicated != null && !dedicated.isBlank() ? PROPERTY_WARZONE : PROPERTY_LEGACY;
     }
 
     /** 指向 {@code platform_warzone}（发布记录 + 规则）。 */

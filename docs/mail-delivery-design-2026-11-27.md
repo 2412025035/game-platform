@@ -1,10 +1,25 @@
 # 奖励邮件：把 GM 直发改成「写邮件 + 玩家领取」（2026-11-27）
 
-**状态：⏸ 待定（2026-11-27 用户定：先不实施）。**
+**状态：🚧 实施中（2026-11-30 用户定：现在做；原「⏸ 待定」作废）。**
 
-**为什么待定**：这条线已经拓展得比原规划大得多，而原规划（配置表迁移链、跨表业务校验、
-枚举别名、可视化、发布落库）本身还没做完。邮件系统要新开一个库、一套领取链路和一组业务规则
-（§7 那张表全都还没定），现在推广会让两边的进度都变慢。
+**已完成（2026-11-30）**：
+- DDL：`platform/db/14-platform-mail.sql`（`gm_mail`）+ `00-create-databases.sql` 加 `platform_mail` 库；
+  本机 MySQL 5.7 两遍退出码 0，15 列齐全。
+- 共享层 `misc.mail`：`MailType`（SYSTEM / ACTIVITY / COMPENSATION）、
+  `MailAttachment` / `MailAttachments`（`type:defineId:amount;…` 与 `gm_item_command.ItemsText` 同格式）、
+  `Mail`（`claimableAt` 唯一判据）、`MailDraft`、`MailboxStore` + `JdbcMailboxStore`。
+- 游戏服 `MailboxService`（列表 / 已读 / 领取）：**先发物品、后标记已领取**，
+  命令身份 `mail:<MailId>`，判重由 `user_item_command` 闭合。
+- 用例：`misc` 的 `MailModelTest` 10 条 + `JdbcMailboxStoreTest` 7 条（真库，含 8 线程并发领取只成功一次）；
+  `mainserver` 的 `MailboxServiceTest` 7 条（真库：幂等、崩溃自愈、并发、过期、别人的邮件、无附件公告）。
+- 顺带修掉一个真实缺陷：`LAST_INSERT_ID()` 是连接级状态，`Jdbc` 每次调用借新连接 →
+  新增 `Jdbc.insertAndReturnId(...)`（同连接内 INSERT + 取自增），已写进根规则。
+
+**未完成**：GM 侧写邮件接口与页面、`platform/proto` 邮件消息 + 游戏服 handler、`database-schema.md` 清单更新。
+
+**为什么当初待定**：这条线已经拓展得比原规划大得多，而原规划（配置表迁移链、跨表业务校验、
+枚举别名、可视化、发布落库）本身还没做完。邮件系统要新开一个库、一套领取链路和一组业务规则，
+现在推广会让两边的进度都变慢。
 
 **重启条件**（满足任一条再回到本文）：
 
@@ -125,7 +140,13 @@ GM 侧要回答的问题从「发到了没有」变成「邮件写进去没有�
 
 ## 8. 验收判据（实现时用）
 
-1. 同一封邮件并发领取 8 次 → 物品只加一次，8 次都返回成功（重放）；
+1. ~~同一封邮件并发领取 8 次 → 物品只加一次，8 次都返回成功（重放）~~
+   **（2026-11-30 实测修正）**：8 次里 **1 次 `CLAIMED`、7 次 `NOT_CLAIMABLE`，物品只加一次**。
+   原因：领取必须在用户串行上下文（Actor / 写闸门）里跑，串行之后第二次就已经看到
+   「已领取」，直接返回 `NOT_CLAIMABLE` —— 比"7 次重放成功"更诚实（玩家会被告知已经领过）。
+   同时实测：**若绕过串行上下文**并发调 `UserItemService.grant`（同一 `commandId`），
+   `JdbcItemCommandRecordStore` 会抛「命令记录被写入了两次」—— 那是它刻意保留的
+   并发暴露机制，不是缺陷。所以「并发安全」的前提是串行化，不是判重能替代的。
 2. 领取过程中杀掉进程（发完、标记前）→ 重启后再领 → 判重命中、物品不重复；
 3. 过期邮件不可领取（条件 UPDATE 与发放前都拦）；
 4. 邮箱满时发送失败并回明确原因（不静默丢）；

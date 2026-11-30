@@ -42,6 +42,8 @@ public class ConfigStudioMainTest {
 
     private Path root;
 
+    private Path stateFile;
+
     private final HttpClient client = HttpClient.newHttpClient();
 
     @Before
@@ -51,7 +53,9 @@ public class ConfigStudioMainTest {
         Files.writeString(item.resolve("currency.table.xml"), DESCRIPTOR, StandardCharsets.UTF_8);
         ConfigStudioService service = new ConfigStudioService(workbook -> List.of(
                 TestDescriptors.table("基础货币", new String[]{"编号", "名字"}, new String[]{"1101001", "铜钱"})));
-        server = ConfigStudioMain.start(0, service, root);
+        // 记忆文件必须落在临时目录：默认位置是用户目录，用例不能去写它。
+        stateFile = root.resolve("roots.json");
+        server = ConfigStudioMain.start(0, service, root, new RootsStore(stateFile));
     }
 
     @After
@@ -75,6 +79,11 @@ public class ConfigStudioMainTest {
         return client.send(HttpRequest.newBuilder(uri(path))
                         .header("Content-Type", "text/plain; charset=utf-8")
                         .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8)).build(),
+                HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+    }
+
+    private HttpResponse<String> delete(String path) throws Exception {
+        return client.send(HttpRequest.newBuilder(uri(path)).DELETE().build(),
                 HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
     }
 
@@ -161,10 +170,31 @@ public class ConfigStudioMainTest {
         HttpResponse<String> response = get("/api/scan?root=" + encodeURI(root.toString()));
 
         assertEquals(200, response.statusCode());
-        String expectedOut = root.resolveSibling("common_conf").toAbsolutePath().normalize().toString()
+        String expectedOut = root.resolve("common_conf").toAbsolutePath().normalize().toString()
                 .replace("\\", "\\\\");
         assertTrue("scan 要告诉页面产物目录在哪：" + response.body(),
                 response.body().contains("\"out\":\"" + expectedOut + "\""));
+    }
+
+    /**
+     * 2026-11-30 实测的错法：把描述符根选成 {@code platform}（{@code export} 的上一级）时，
+     * 旧实现退回「根的同级」，产物被推到 {@code G:\c5001D_JDK21\common_conf} —— 跑到工程外面，
+     * 而服务端读的是 {@code platform/common_conf}，页面却显示成功。
+     * 现在没有 {@code export} 锚点时落在所选目录下，所以「选 platform」与「选 platform/export」
+     * 得到同一个产物目录。
+     */
+    @Test
+    public void 没有export锚点时产物落在所选目录下而不是上一级() {
+        Path platform = root.resolve("platform");
+        Path export = platform.resolve("export");
+        Path expected = platform.resolve("common_conf").toAbsolutePath().normalize();
+
+        assertEquals("选 platform 时产物不能跑到它的上一级", expected,
+                ConfigStudioMain.derivedOut(platform));
+        assertEquals("选 platform/export 时以 export 为锚点，结果必须与上面相同", expected,
+                ConfigStudioMain.derivedOut(export));
+        assertEquals("选 platform/export/物品 时同样以 export 为锚点", expected,
+                ConfigStudioMain.derivedOut(export.resolve("物品")));
     }
 
     /**
@@ -181,6 +211,63 @@ public class ConfigStudioMainTest {
 
         assertEquals(expected, ConfigStudioMain.derivedOut(exportRoot.resolve("物品")));
         assertEquals(expected, ConfigStudioMain.derivedOut(exportRoot));
+    }
+
+    /**
+     * 目录记忆（2026-11-30 用户要求）：下拉框保留多个目录，最近用的排最前；
+     * 关掉服务再开还在（落在文件里，不是内存），并且可以移除。
+     */
+    @Test
+    public void 目录记忆按最近使用排序并能移除() throws Exception {
+        Path first = root.resolve("export");
+        Path second = root.resolve("export").resolve("物品");
+
+        assertEquals(200, post("/api/roots?path=" + encodeURI(first.toString()), "").statusCode());
+        HttpResponse<String> added = post("/api/roots?path=" + encodeURI(second.toString()), "");
+        assertEquals(200, added.statusCode());
+        assertEquals(List.of(normalize(second), normalize(first)), rootsOf(added));
+
+        // 再用一次第一个 → 移到最前，这就是页面默认选中的「上次用的那个」
+        HttpResponse<String> again = post("/api/roots?path=" + encodeURI(first.toString()), "");
+        assertEquals(List.of(normalize(first), normalize(second)), rootsOf(again));
+
+        // 重启（新建一个 store 读同一个文件）后记忆还在
+        assertEquals(List.of(normalize(first), normalize(second)),
+                new RootsStore(stateFile).roots());
+
+        HttpResponse<String> removed = delete("/api/roots?path=" + encodeURI(first.toString()));
+        assertEquals(200, removed.statusCode());
+        assertEquals(List.of(normalize(second)), rootsOf(removed));
+    }
+
+    @Test
+    public void 目录记忆最多保留十个且去重() throws IOException {
+        RootsStore store = new RootsStore(root.resolve("cap-roots.json"));
+        for (int i = 0; i < 12; i++) {
+            store.remember(root.resolve("dir" + i));
+        }
+        assertEquals(10, store.roots().size());
+        assertEquals(normalize(root.resolve("dir11")), store.first());
+
+        store.remember(root.resolve("dir11"));
+        assertEquals("重复记住同一个目录不该新增一条", 10, store.roots().size());
+    }
+
+    @Test
+    public void 目录记忆缺参数是400() throws Exception {
+        assertEquals(400, post("/api/roots", "").statusCode());
+    }
+
+    private static String normalize(Path path) {
+        return path.toAbsolutePath().normalize().toString();
+    }
+
+    private static List<String> rootsOf(HttpResponse<String> response) {
+        com.google.gson.JsonObject json =
+                com.google.gson.JsonParser.parseString(response.body()).getAsJsonObject();
+        List<String> values = new java.util.ArrayList<>();
+        json.getAsJsonArray("roots").forEach(item -> values.add(item.getAsString()));
+        return values;
     }
 
     @Test

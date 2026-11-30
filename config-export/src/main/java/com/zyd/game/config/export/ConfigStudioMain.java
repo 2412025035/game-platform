@@ -32,11 +32,15 @@ import java.util.Map;
  * <h2>端点</h2>
  * <ul>
  *   <li>{@code GET /} —— 页面（{@code studio/index.html}）；</li>
+ *   <li>{@code GET /api/roots} —— 目录记忆（最近用过的在前）+ 上次用的那个；</li>
+ *   <li>{@code POST /api/roots?path=<目录>} —— 记住一个目录（移到最前，最多 10 个）；</li>
+ *   <li>{@code DELETE /api/roots?path=<目录>} —— 忘掉一个目录；</li>
  *   <li>{@code GET /api/scan?root=<描述符目录>} —— 列出工作簿；</li>
  *   <li>{@code POST /api/check} —— 校验，请求体是描述符路径（一行一个）；</li>
- *   <li>{@code POST /api/export?root=<描述符根>} —— 校验并导出到该根的同级 {@code common_conf}，请求体同上。</li>
+ *   <li>{@code POST /api/export?root=<描述符根>} —— 校验并导出到该根推导出的 {@code common_conf}，请求体同上。</li>
  * </ul>
- * 请求体用纯文本（一行一个路径）而不是 JSON：本模块没有 JSON 库，手写解析器换不来任何东西。
+ * 请求体用纯文本（一行一个路径）而不是 JSON：HTTP 面只有几种形状，手写解析器比引一个 JSON 绑定更省。
+ * （目录记忆的文件读写用了 gson —— 那是模块已有依赖，见 {@link RootsStore}。）
  *
  * <h2>失败语义</h2>
  * <b>校验不通过</b>是正常结果：HTTP 200 + {@code ok:false} + 问题清单（页面要展示它）。
@@ -64,10 +68,22 @@ public final class ConfigStudioMain {
         Path defaultRoot = options.containsKey("root") ? Path.of(options.get("root"))
                 : Path.of("config");
 
+        // 目录记忆：默认落在用户目录，--state 可以改到别处（用例必须显式给，否则会写用户目录）。
+        Path stateFile = options.containsKey("state") ? Path.of(options.get("state"))
+                : RootsStore.defaultFile();
+        RootsStore roots = new RootsStore(stateFile);
+        if (java.nio.file.Files.isDirectory(defaultRoot)) {
+            try {
+                roots.remember(defaultRoot);
+            } catch (IOException e) {
+                System.err.println("记不住描述符目录（" + defaultRoot + "）：" + e.getMessage());
+            }
+        }
+
         ConfigStudioService service = new ConfigStudioService();
         HttpServer server;
         try {
-            server = start(port, service, defaultRoot);
+            server = start(port, service, defaultRoot, roots);
         } catch (IOException e) {
             System.err.println("起不了本地服务（端口 " + port + " 被占用？）：" + e.getMessage()
                     + "；用 --port=<其它端口> 换一个");
@@ -76,8 +92,11 @@ public final class ConfigStudioMain {
 
         String url = "http://127.0.0.1:" + server.getAddress().getPort() + "/";
         System.out.println("config-studio 已启动：" + url);
-        System.out.println("描述符目录默认：" + defaultRoot.toAbsolutePath().normalize()
-                + "（产物目录自动推导为它下面的 out/）");
+        System.out.println("描述符目录默认：" + defaultRoot.toAbsolutePath().normalize());
+        System.out.println("产物目录（自动推导）："
+                + derivedOut(defaultRoot).toAbsolutePath().normalize());
+        System.out.println("目录记忆：" + stateFile.toAbsolutePath().normalize()
+                + "（页面下拉框里的「最近用过的目录」）");
         System.out.println("关闭：Ctrl+C");
         if (!options.containsKey("no-browser")) {
             openBrowser(url);
@@ -105,22 +124,38 @@ public final class ConfigStudioMain {
      * @param port        端口；{@code 0} = 由系统分配（用例用）
      * @param service     业务层
      * @param defaultRoot 页面默认的描述符目录（产物目录由它推导，见 {@link #derivedOut}）
+     * @param roots       目录记忆；<b>用例必须传临时文件</b>，否则会写进用户目录
      * @return 已启动的服务（调用方负责 {@code stop(0)}）
      */
-    static HttpServer start(int port, ConfigStudioService service, Path defaultRoot)
+    static HttpServer start(int port, ConfigStudioService service, Path defaultRoot, RootsStore roots)
             throws IOException {
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", port), 0);
-        server.createContext("/", exchange -> handle(exchange, service, defaultRoot));
+        server.createContext("/", exchange -> handle(exchange, service, defaultRoot, roots));
         server.setExecutor(java.util.concurrent.Executors.newFixedThreadPool(4));
         server.start();
         return server;
     }
 
-    private static void handle(HttpExchange exchange, ConfigStudioService service, Path defaultRoot)
+    private static void handle(HttpExchange exchange, ConfigStudioService service, Path defaultRoot,
+                               RootsStore roots)
             throws IOException {
         try {
             String path = exchange.getRequestURI().getPath();
             Map<String, String> query = query(exchange.getRequestURI().getRawQuery());
+            if ("GET".equals(exchange.getRequestMethod()) && "/api/roots".equals(path)) {
+                send(exchange, 200, "application/json; charset=utf-8", rootsJson(roots, defaultRoot));
+                return;
+            }
+            if ("POST".equals(exchange.getRequestMethod()) && "/api/roots".equals(path)) {
+                roots.remember(requiredPath(query, "path"));
+                send(exchange, 200, "application/json; charset=utf-8", rootsJson(roots, defaultRoot));
+                return;
+            }
+            if ("DELETE".equals(exchange.getRequestMethod()) && "/api/roots".equals(path)) {
+                roots.forget(requiredPath(query, "path"));
+                send(exchange, 200, "application/json; charset=utf-8", rootsJson(roots, defaultRoot));
+                return;
+            }
             if ("GET".equals(exchange.getRequestMethod()) && ("/".equals(path) || "/index.html".equals(path))) {
                 sendResource(exchange, "/studio/index.html");
                 return;
@@ -177,6 +212,36 @@ public final class ConfigStudioMain {
             throw new IllegalArgumentException("没有选中任何工作簿（请求体里没有描述符路径）");
         }
         return descriptors;
+    }
+
+    /** 目录记忆的 HTTP 形状：{@code {"current": "...", "roots": ["最近", "更早", ...]}}。 */
+    private static String rootsJson(RootsStore roots, Path defaultRoot) {
+        List<String> saved = roots.roots();
+        String current = roots.first();
+        if (current == null) {
+            // 没有记忆时退回启动参数给的那个；它不存在就留空，让页面提示「先选目录」，
+            // 而不是先报一句「目录不存在」让人以为工具坏了。
+            Path normalized = defaultRoot.toAbsolutePath().normalize();
+            current = java.nio.file.Files.isDirectory(normalized) ? normalized.toString() : "";
+        }
+        StringBuilder json = new StringBuilder();
+        json.append("{\"current\":").append(quote(current)).append(",\"roots\":[");
+        for (int i = 0; i < saved.size(); i++) {
+            if (i > 0) {
+                json.append(',');
+            }
+            json.append(quote(saved.get(i)));
+        }
+        return json.append("]}").toString();
+    }
+
+    /** 必填的路径参数；缺了就是 400（页面会显示一行错误，而不是静默用默认值）。 */
+    private static Path requiredPath(Map<String, String> query, String key) {
+        String text = query.get(key);
+        if (text == null || text.isBlank()) {
+            throw new IllegalArgumentException("缺少参数：" + key);
+        }
+        return Path.of(text);
     }
 
     private static Map<String, String> query(String rawQuery) {
@@ -246,7 +311,13 @@ public final class ConfigStudioMain {
      * {@code *.table.xml}，目录选择器还会提示「这个目录下有 N 个描述符，可以直接用」）。
      * 那时「根的同级」= {@code platform/export/common_conf} —— 与 {@code platform/common_conf}
      * 是两个目录，两个都显示成功，服务端却只读其中一个。所以往上找最近的 {@code export}，
-     * 以它为锚点；找不到（用例里的临时目录、或用户选了别处的根）就退回「根的同级」。
+     * 以它为锚点。
+     *
+     * <h2>为什么找不到 {@code export} 锚点时落在「根目录下」而不是「根的同级」</h2>
+     * 2026-11-30 修正：原来退回 {@code root 的同级}，于是把描述符根选成 {@code platform}
+     * 时产物被推到 {@code G:\c5001D_JDK21\common_conf} —— 跑到了工程目录外面，
+     * 而服务端读的是 {@code platform/common_conf}。产物目录必须落在所选目录之内，
+     * 否则「选错一层」的代价是文件跑到仓库外面，从页面上看不出来。
      *
      * <h2>为什么不是每个 owner 目录一个产物目录</h2>
      * 服务端只读<b>一个</b>目录（{@code -Dcom.zyd.game.jsonlConfigDir}）。
@@ -260,7 +331,7 @@ public final class ConfigStudioMain {
                 return current.resolveSibling("common_conf");
             }
         }
-        return dir.resolveSibling("common_conf");
+        return dir.resolve("common_conf");
     }
 
     /**

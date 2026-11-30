@@ -38,6 +38,7 @@ import com.zyd.game.misc.warzone.publish.WarZoneRuleSource;
 import com.zyd.game.misc.zone.ZoneDirectorySnapshot;
 import com.zyd.game.rpc.warzone.publish.LogSinkTickSink;
 import com.zyd.game.rpc.warzone.publish.WarZonePublishRole;
+import com.zyd.game.rpc.warzone.store.TestDatabases;
 
 /**
  * <b>发布角色的组合根端到端</b>（真实 MySQL，缺省跳过）：装配 → 首轮发布 → 查询 → 关闭。
@@ -59,21 +60,11 @@ public class WarZonePublishRoleTest {
 
     @BeforeClass
     public static void openDatabase() {
-        String path = System.getProperty("platform.db.properties");
-        Assume.assumeTrue("未提供 -Dplatform.db.properties，跳过真实库用例", path != null && !path.isBlank());
-        Assume.assumeTrue("properties 文件不存在：" + path, Files.isRegularFile(Path.of(path)));
-        properties = new Properties();
-        try (InputStream in = Files.newInputStream(Path.of(path))) {
-            properties.load(in);
-        } catch (IOException e) {
-            Assume.assumeNoException("读不了 properties：" + path, e);
-        }
-        try {
-            Class.forName(properties.getProperty("driver", "com.mysql.cj.jdbc.Driver"));
-        } catch (ClassNotFoundException e) {
-            Assume.assumeNoException("JDBC 驱动不在 classpath", e);
-        }
-        dataSource = new DriverManagerDataSource(properties);
+        // 统一走 TestDatabases（warzone.db.properties 优先、platform.db.properties 回退）：
+        // 本类原先自己读 platform.db.properties，于是拿不到专用属性时整类被静默跳过 ——
+        // 「跳过」在报告里和「通过」长得几乎一样，而这里跑的是真实发布链路。
+        properties = TestDatabases.properties();
+        dataSource = TestDatabases.platform();
     }
 
     @Before

@@ -37,6 +37,10 @@ body { margin: 0; background: var(--studio-bg); }
 .actions { display: flex; gap: 8px; }
 .actions .el-button { flex: 1; margin-left: 0; }
 
+.root-row { display: flex; gap: 8px; width: 100%; }
+.root-row .el-button { margin-left: 0; }
+.root-select { flex: 1; min-width: 0; }
+
 .wb { display: flex; gap: 8px; padding: 8px 0; border-bottom: 1px dashed var(--studio-border); }
 .wb:last-child { border-bottom: none; }
 .wb-body { flex: 1; min-width: 0; }

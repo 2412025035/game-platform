@@ -113,6 +113,19 @@ java -Dcom.zyd.game.engine.configPath=<配置目录> \
 
 完整说明见使用手册。
 
+### 启动导表页面（config-studio）
+
+```powershell
+cd platform
+.\start-config-studio.cmd
+```
+
+脚本自己找 JDK 25+ 与 Maven、构建 `config-schema` + `config-export`（默认跳过用例），
+然后起服务并打开 <http://127.0.0.1:8765/>。描述符根默认 `platform/export`，
+产物自动写到 `platform/common_conf`（与 `export/` 同级）。页面会记住最近用过的目录
+（`~/.config-studio/roots.json`），关掉再开不用重选。常用参数：
+`-Port 9000`、`-Root <描述符目录>`、`-NoBrowser`、`-SkipBuild`、`-WithTests`。
+
 ## 文档
 
 | 文档 | 内容 |

@@ -266,9 +266,7 @@ DDL 出处：`platform\db\13-platform-gm.sql`，建库在 `00-create-databases.s
 
 证据：`platform-results/2026-11-25_gm03-audit/`（含真库端到端与 1:1 位置敏感性验证）。
 
-### 4.6e `platform_config` 的运营参数两张表（2026-11-27 加，DDL 在 `11-platform-config.sql`）
-
-运营参数（活动开关、消耗、概率这类「策划随时要改、又不能发版」的键）拆成**两张表、各自一个写者**：
+### 4.6e `platform_config` 的运营参数两张表（2026-11-27 加，DDL 在 `11-platform-config.sql`）运营参数（活动开关、消耗、概率这类「策划随时要改、又不能发版」的键）拆成**两张表、各自一个写者**：
 
 | 表 | 写者 | 用途 |
 |---|---|---|
@@ -291,6 +289,51 @@ DDL 出处：`platform\db\13-platform-gm.sql`，建库在 `00-create-databases.s
 **实测**（2026-11-27，本机 MySQL 5.7.44）：`11-platform-config.sql` 连跑两遍退出码都是 0
 （幂等），`platform_config` 现有 4 张表，`config_override` 的 10 列与类型/可空性/默认值全部符合预期
 （`ExpireAtMs` 的 `column_default` 为 `NULL`，即无默认值）。
+
+### 4.6f `platform_mail`（**`platform` 自己的库**，2026-11-30 加，DDL 在 `14-platform-mail.sql`）
+
+奖励邮件：**GM 写邮件 → 玩家在游戏内读 / 领取**。GM 不再当场改库存，
+所以「钱动了」与「命令做过了」不再是两条必须同时成立的 SQL —— 写邮件是**单行 INSERT**，
+领取时才走已有的发放路径（命令身份 `mail:<MailId>`，判重由 `user_item_command` 闭合）。
+
+| 表 | 用途 | 当前代码 |
+|---|---|---|
+| `gm_mail` | 一封邮件一行：类型、标题/正文、规范化附件文本、发送人、原因、发送/过期/已读/已领/撤回时刻 | `misc` 的 `com.zyd.game.misc.mail.JdbcMailboxStore`（写 + 读 + 状态迁移）；GM 侧 `com.zyd.game.gm.mail.GmMailService`，游戏服侧 `com.zyd.game.gameserver.user.mail.MailboxService` |
+
+`gm_mail` 的几条边界（读这张表之前先看）：
+
+- **不是玩家库存**：附件只是「待领清单」，真正加物品在领取时写 `user_item`。
+  两表不在一个事务里，也不需要 —— 领取的判重靠 `user_item_command` 的 `mail:<MailId>`；
+- **`MailId` 不是自增**（2026-11-30 用户定）：自增会强迫「插入后立刻回读 id」
+  （`LAST_INSERT_ID()` 是连接级状态，用连接池时极易拿到 0），那条写入就进不了定时批量刷库。
+  id 由 `misc` 的 `com.zyd.game.misc.id.LocalIdGenerator` 在应用侧生成
+  （41 位毫秒 + 10 位节点 + 12 位序列）；**同一环境内每个进程的 `node-id` 必须不同**。
+  多进程写同一张表时改用号段发号（`DbIdGenerator`）或 Redis `INCRBY` 预取；
+- **三个时间戳彼此独立**：`ReadAtMs`（看过没有）、`ClaimedAtMs`（领过没有）、
+  `WithdrawnAtMs`（撤回没有）。「已读」不等于「已领取」，「已领取」也不等于「已读」，
+  合成一个状态列会让这三种问题互相冒充；
+- **能否领取 = 三者全空 + 未过期**（`Mail.claimableAt`）。库里再用条件 UPDATE 兜一次
+  （并发时只有一方成功）。两处口径必须一致，否则会出现「界面说能领、点下去报错」；
+- **领取顺序是先发物品、后标记**：反过来崩溃会「邮件显示已领、物品没到账」，不可自愈；
+  先发后标记崩溃后玩家再点一次，命令判重挡住重复发放、然后标记，可自愈；
+- **能按时间清理**（与 `user_item` 最大的区别）：过期邮件由部署方按 `Idx_User_Expire` 归档/删除，
+  本脚本不做清理。三种类型的默认过期：`SYSTEM` 30 天、`ACTIVITY` 7 天、`COMPENSATION` 30 天；
+- **撤回只对未领取生效**，且 `SYSTEM` 类型不允许撤回（撤回公告等于篡改内容）。
+
+**谁来连这个库**（两个进程、两个配置键，别配混）：
+
+| 进程 | 配置键 | 干什么 |
+|---|---|---|
+| `gm` | `gm.mail.jdbc.url/user/password`（`gm.mail.enabled=true` 才生效） | 发信 / 撤回 / 查询；只写 `gm_mail` |
+| `mainserver` | 文件 `-Dcom.zyd.game.mailStoreConfigPath`（`url` 必填，`user`/`password`/`driver` 可选） | 玩家侧列表 / 标记已读 / 领取 |
+
+`mainserver` 侧**另外要求物品写服务可用**（`-Dcom.zyd.game.itemStoreConfigPath` + JSONL 配置）——
+领取要发物品，缺它邮箱装配不上（启动日志写原因，三条命令回 `status=mailDisabled`）。
+侧别细节见 `platform/docs/user-guide.md` §3.6 与 `mainserver/docs/own-engine-deployment.md` §4.5。
+
+**实测**（2026-11-30，本机 MySQL 5.7.44）：`00-create-databases.sql` 与 `14-platform-mail.sql`
+连跑两遍退出码都是 0（幂等），`gm_mail` 共 15 列；已有旧表（带 `AUTO_INCREMENT`）执行一次
+`ALTER TABLE gm_mail MODIFY MailId BIGINT NOT NULL` 即可。
 
 ### 4.7 资源库里 `platform` **只读**的表（外部的结构）
 
@@ -551,7 +594,31 @@ mvn -o -Preal-db-tests -pl misc test -Dplatform.db.properties=<仓库外的 prop
   实际是 properties 文件拿错了 —— 本机两份文件分别是 `%TEMP%\platform.db.properties`（平台库）
   与 `%TEMP%\warzone-db.properties`（`platform_warzone`），别混用。
 
-**游戏服侧怎么接**（2026-11-20）：`mainserver` 的 `GameplayConfigCache` 只缓存<b>每族的当前版本</b>
+**2026-11-30 修：`server-rpc` 改用专用属性 `-Dwarzone.db.properties`**（未设时回退到
+`platform.db.properties`）。原因：同一个属性名被两个模块按**不同库**使用，
+导致**一条命令跑不全量带真库测试** —— 指向 config 库时 `server-rpc` 23 条真库用例报
+「Table 'platform_config.warzone_rule' doesn't exist」，指向 warzone 库时 `mainserver` / `misc`
+的真库用例反过来红。现在的判据是**一条命令**：
+
+```powershell
+mvn -o install -Preal-db-tests `
+  -Dplatform.db.properties=%TEMP%\platform.db.properties `
+  -Dwarzone.db.properties=%TEMP%\warzone-db.properties  `
+  -Dgm.db.properties=%TEMP%\gm-db.properties
+```
+
+**`-Preal-db-tests` 不能省**（2026-11-30 实测）：`misc` 的 `pom.xml` 把 JDBC 驱动放在该 profile 的
+测试作用域里（MySQL Connector/J 是 GPL-2.0，不能进默认依赖）。省掉它时 `misc` 是
+**268 条 / 6 skipped**，加上才是 **291 条 / 0 skipped** —— 差的 23 条正是真库断言，
+而「跳过」在报告里看着和「通过」几乎一样。
+
+实测（2026-11-30，一条命令）：`server-rpc` 由「207 条 / 23 errors」变为 **207 条 / 0 失败 / 0 跳过**
+（此前 `WarZonePublishRoleTest` 与 `JdbcWarZoneStoreTest` 各自读旧属性，一个被静默跳过、
+一个连错库），全量 17/17 `BUILD SUCCESS`。
+**这属于「跳过看起来像通过」的典型形态**：真库断言一条没跑，报告却是绿的。
+
+**游戏服侧怎么接**（2026-11-20；2026-11-30 移到活动模块 `module.activity.config`）：
+`mainserver` 的 `GameplayConfigCache` 只缓存<b>每族的当前版本</b>
 （内容按需按版本号读库），随 `reload_config` 与 30 秒周期一起刷新；GM `config_version` 可查。
 启用方式是 `-Dcom.zyd.game.gameplayConfig.dbProperties=<仓库外的 properties>`（**不设 = 不启用**，
 `reload_config` / `config_version` 会明确写 `disabled`）。键名与校验见 `GameplayConfigDb`
@@ -580,11 +647,13 @@ DDL：`platform/db/11-platform-config.sql` 末尾（表结构与四条硬规则�
   另加 `GmApplicationTest` 2 条（关闭时 404、只读角色不能 PUT/DELETE）。
   界面：GM 管理端第 5 个页面「运营参数」。
   写侧实现在 `misc` 的 `configparam.publish`（`ConfigParamOverrideWriter`，7 条真库用例）。
-- **游戏服侧已接（2026-11-27）**：`mainserver` 的 `com.zyd.game.gameserver.config` 新增
+- **游戏服侧已接（2026-11-27；2026-11-30 移到活动模块）**：`mainserver` 的
+  `com.zyd.game.gameserver.module.activity.config` 新增
   `GameParamDb`（连接配置，`-Dcom.zyd.game.params.dbProperties`，**默认不启用**、配了就必须生效、
   显式加载 `driver` 并指名类名）/ `GameParams`（不可变快照 + 类型化取值）/ `GameParamCache`
-  （启动加载 + 30 秒周期刷新 + **失败保留旧快照** + 状态串）。挂进 `ConfigCaches`：
-  `reload_config` 与 `print_info` 的应答里多了 `params[env=… keys=N rounds=… failures=…]`。
+  （启动加载 + 30 秒周期刷新 + **失败保留旧快照** + 状态串）。挂进 `ActivityConfigCaches`：
+  `print_info` 多了 `activityConfig: gameplayConfig[...] params[env=… keys=N rounds=… failures=…]` 一行，
+  `reload_config` 的应答里带上活动配置的刷新摘要。
   **20 条用例**（`GameParamsTest` 8 + `GameParamCacheTest` 4 + `GameParamDbTest` 8）。
   两次 1:1 敏感性：失败时清空快照 → `failedReloadKeepsThePreviousSnapshot` 红；
   类型不对静默退回默认值 → `badNumberIsLoud` 红。

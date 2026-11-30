@@ -26,8 +26,10 @@ import org.springframework.security.core.userdetails.UserDetails;
  *
  * @param users 已构造好的用户，交给 {@code InMemoryUserDetailsManager}
  * @param roles 全部出现过的角色名（只用于启动日志，让人一眼看出「这套配置能干什么」）
+ * @param scopes 操作员 → 物品发放范围（未配置的操作员为 {@link GmSecurityProperties.ItemScope#UNRESTRICTED}）
  */
-public record GmOperatorTable(List<UserDetails> users, Set<String> roles) {
+public record GmOperatorTable(List<UserDetails> users, Set<String> roles,
+                              java.util.Map<String, GmSecurityProperties.ItemScope> scopes) {
 
     /**
      * 校验并构造。
@@ -57,6 +59,7 @@ public record GmOperatorTable(List<UserDetails> users, Set<String> roles) {
         Set<String> seen = new HashSet<>();
         Set<String> roles = new LinkedHashSet<>();
         List<UserDetails> users = new ArrayList<>(operators.size());
+        java.util.Map<String, GmSecurityProperties.ItemScope> scopes = new java.util.LinkedHashMap<>();
         for (GmSecurityProperties.Operator operator : operators) {
             String username = operator.username() == null ? "" : operator.username().trim();
             if (username.isEmpty()) {
@@ -101,7 +104,52 @@ public record GmOperatorTable(List<UserDetails> users, Set<String> roles) {
                     .password(password)
                     .roles(operatorRoles.toArray(String[]::new))
                     .build());
+            scopes.put(username, normalizeScope(username, operator.scope()));
         }
-        return new GmOperatorTable(List.copyOf(users), Set.copyOf(roles));
+        return new GmOperatorTable(List.copyOf(users), Set.copyOf(roles),
+                java.util.Collections.unmodifiableMap(scopes));
+    }
+
+    /**
+     * 校验并规范化发放范围：种类名必须是小写形态（与 {@code ItemType.storageName} 一致），
+     * defineId 必须为正。
+     *
+     * <p><b>为什么这里要拒绝而不是「悄悄忽略写错的项」</b>：白名单里写错一个种类名，
+     * 静默忽略会让这条限制<b>变成永不匹配</b>——操作员什么都发不了，或者（更糟）
+     * 白名单因此只剩空集合而被当成「不限制」。两种结果都和配置者的意图相反。
+     */
+    private static GmSecurityProperties.ItemScope normalizeScope(
+            String username, GmSecurityProperties.ItemScope scope) {
+        if (scope == null) {
+            return GmSecurityProperties.ItemScope.UNRESTRICTED;
+        }
+        List<String> types = new ArrayList<>();
+        if (scope.itemTypes() != null) {
+            for (String type : scope.itemTypes()) {
+                String trimmed = type == null ? "" : type.trim();
+                if (trimmed.isEmpty()) {
+                    throw new IllegalStateException("操作员 " + username + " 的 scope.itemTypes 里有空值");
+                }
+                if (!trimmed.matches("[a-z][a-z0-9_]*")) {
+                    throw new IllegalStateException("操作员 " + username + " 的 scope.itemTypes 里「" + trimmed
+                            + "」形态非法（需要 [a-z][a-z0-9_]*，与 ItemType.storageName 一致）");
+                }
+                types.add(trimmed);
+            }
+        }
+        List<Integer> defineIds = new ArrayList<>();
+        if (scope.defineIds() != null) {
+            for (Integer defineId : scope.defineIds()) {
+                if (defineId == null || defineId <= 0) {
+                    throw new IllegalStateException("操作员 " + username
+                            + " 的 scope.defineIds 里有非正整数：" + defineId);
+                }
+                defineIds.add(defineId);
+            }
+        }
+        if (types.isEmpty() && defineIds.isEmpty()) {
+            return GmSecurityProperties.ItemScope.UNRESTRICTED;
+        }
+        return new GmSecurityProperties.ItemScope(List.copyOf(types), List.copyOf(defineIds));
     }
 }

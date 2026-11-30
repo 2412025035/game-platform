@@ -207,25 +207,61 @@
         -->
         <poi.version>5.2.2</poi.version>
         <!--
-          连接池版本集中一处（jdbc-pool 与 mainserver 都引用）。
-          2.7.2 是离线仓库里唯一的版本；外部 dbconnector 声明的是 4.0.3，
-          升到 4.x 需要联网下载，属单独的升级任务（升之前先确认它的 Java 8+ 要求
-          与 Maven 坐标变化：4.x 起 artifactId 仍是 HikariCP，但不再传递 slf4j）。
+          连接池版本集中一处（data-support 的 HikariPools 与 mainserver 的 DbManager 都引用）。
+
+          **2026-11-30 由 2.7.2 升到 6.3.3**（DEP02 第 2 组）。2.7.2 是 2017 年的版本，
+          早已不再维护。选择 6.3.x 而不是 7.x 的理由：6.x 的 Java 基线是 11，7.x 抬到 17；
+          本工程虽在 25 上，但 6.x 已包含全部安全与稳定性修复，升级幅度更小、行为差异更少。
+
+          升级时**必须同时改 module-info**：2.7.2 是自动模块（名字由文件名推导成 `HikariCP`），
+          6.3.3 带 `module-info.class`、模块名是 `<b>com.zaxxer.hikari</b>`。
+          核对办法（注意本段是 XML 注释，不能写连续减号的命令行开关）：
+          用 JDK 的 jar 工具以 describe-module 方式读该 jar，输出第一行就是模块名。
+
+          slf4j 兼容性已核对（这是最容易踩的地方）：5.x / 6.x 的 pom 里 `slf4j.version` 都是
+          **1.7.36**，与本工程的钉值一致 —— 所以**不需要**连带升级 slf4j / log4j2。
+          （若将来升到依赖 slf4j 2.x 的版本，则会与 `log4j-slf4j-impl 2.17` 绑定不兼容，
+          `Logger` 找不到新 API 时会抛 NoSuchMethodError，且报错点在第一次打日志处。）
+
+          已核对的调用面（全部是 HikariCP 2→6 未变更的 API）：
+          `HikariConfig` 的 setJdbcUrl / setUsername / setPassword / setDriverClassName /
+          getPoolName / setPoolName，`new HikariDataSource(HikariConfig)`，`close()`，
+          `getPoolName()`（关服日志用）。装配细节见 `HikariPools`。
         -->
-        <hikaricp.version>2.7.2</hikaricp.version>
-        <!-- 连接池属性注入（把配置表里的键按 setter 名写进 HikariConfig）。Apache-2.0。 -->
-        <commons.beanutils.version>1.9.2</commons.beanutils.version>
+        <hikaricp.version>6.3.3</hikaricp.version>
         <!--
-          Redis 客户端版本集中一处（redis-support 与 mainserver 都引用）。
-          MIT；与 AGPL-3.0 + 商业双许可兼容。2.7.2 的理由见 dependencyManagement 里的注释。
+          连接池属性注入（把配置表里的键按 setter 名写进 HikariConfig）。Apache-2.0。
+          2026-11-30 由 1.9.2 升到 1.9.4（DEP02 第 1 组）：1.9.2 存在
+          CVE-2019-10086（`BeanUtils.populate` 与 `PropertyUtils` 的类加载器相关缺陷）
+          与 CVE-2014-0114（`class` 属性可被利用）。本工程只调 `BeanUtils.populate`
+          做「按 setter 名灌连接池参数」，1.9.4 的同名 API 签名与行为不变，可直接替换。
         -->
-        <jedis.version>2.7.2</jedis.version>
+        <commons.beanutils.version>1.9.4</commons.beanutils.version>
         <!--
-          字符串/数组/数字工具（Apache-2.0）。mainserver 的 util 包直接用它；
-          此前靠外部 utils 传递进来，2026-11-19 退出后显式声明。
-          3.3.2 是外部 utils 传递时的实际解析版本，不跟着升级（升版本属单独任务）。
+          Redis 客户端版本集中一处（data-support 的 redis 包与 mainserver 探针都引用）。
+          MIT；与 AGPL-3.0 + 商业双许可兼容。
+
+          **2026-11-30 由 2.7.2 升到 5.2.0**（DEP02 第 3 组）。2.7.2 是 2015 年的版本，
+          早已停止维护。这次不是"只改版本号"，有两处必须同步改（改漏都在编译期报错，
+          但报错位置很误导）：
+          <ul>
+            <li><b>模块名变了</b>：2.7.2 的自动模块名由文件名推导成 `jedis`，5.2.0 的 manifest
+                声明了 `Automatic-Module-Name: redis.clients.jedis`
+                —— `data-support/module-info.java` 的 `requires` 要跟着改；</li>
+            <li><b>{@code ShardedJedis} / {@code JedisShardInfo} / {@code ShardedJedisPool}
+                在 5.x 已被删除</b>（实测 `jedis-5.2.0.jar` 里没有这三个类）。
+                原实现为了拿到「读超时」才用单分片 {@code ShardedJedisPool}
+                （2.7.2 的 {@code JedisPool} 没有 soTimeout 参数）；5.x 的
+                {@code DefaultJedisClientConfig} 同时提供
+                {@code connectionTimeoutMillis} 与 {@code socketTimeoutMillis}，
+                所以改成 {@code JedisPool} + 显式 client config，<b>超时语义不变</b>
+                （连接超时 = 配置的 ConnectionTimeout，读超时 = 配置的 SoTimeout）。</li>
+          </ul>
+          slf4j 已核对：5.2.0 的 pom 声明 `slf4j.version=1.7.36`，与本工程钉值一致，
+          不需要连带升级。它同时带 `commons-pool2 2.12.0`（Apache-2.0）。
+          装配细节见 `data-support` 的 `RedisManager` / `JedisRedisNode`。
         -->
-        <commons.lang3.version>3.3.2</commons.lang3.version>
+        <jedis.version>5.2.0</jedis.version>
         <!--
           gRPC 版本集中一处（RPC02 实验后的可行组合，见任务书 §10.6.1）：
           **gRPC 1.62.2 + protobuf 3.21.12 + netty 4.1.139**。
@@ -245,9 +281,14 @@
           实测踩到（2026-09-20）：某模块的用例用了 Assert.assertThrows（JUnit 4.13 才有），
           IDE / 手工 classpath 上先命中 4.13.2 → 全绿；mvn package 走 4.12 →
           测试编译失败（找不到符号: 静态 assertThrows），整个模块构建中断。
-          所以：**不要用 4.13+ 才有的 API**（assertThrows / ThrowingRunnable）。
+
+          **2026-11-30 升到 4.13.2**（DEP02 第 1 组）：4.12 已停止维护，且 4.13 修了
+          `assertEquals(Object,Object)` 在数组上的语义与若干 runner 缺陷。升级后
+          `assertThrows` / `ThrowingRunnable` 可用了 —— 但**新写的用例仍不必刻意去用**：
+          本仓库的失败断言风格是「fail(...) + 具体消息」，换风格没有收益。
+          仍保留的一条纪律：**版本只在父 pom 钉一处**，模块不写 version。
         -->
-        <junit.version>4.12</junit.version>
+        <junit.version>4.13.2</junit.version>
     </properties>
 
     <!--
@@ -404,25 +445,32 @@
                 <artifactId>HikariCP</artifactId>
                 <version>${hikaricp.version}</version>
             </dependency>
-            <!-- 把配置表里的连接池参数按 setter 名写进 HikariConfig（jdbc-pool 用）。 -->
+            <!--
+              把配置表里的连接池参数按 setter 名写进 HikariConfig（data-support 的 HikariPools 用）。
+              2026-11-30 升 1.9.2 → 1.9.4（CVE-2019-10086 / CVE-2014-0114）；
+              调用点只有 `BeanUtils.populate`，签名与行为不变。
+            -->
             <dependency>
                 <groupId>commons-beanutils</groupId>
                 <artifactId>commons-beanutils</artifactId>
                 <version>${commons.beanutils.version}</version>
             </dependency>
 
-            <!-- 字符串/数组/数字工具（mainserver 的 util 包直接用它）。 -->
-            <dependency>
-                <groupId>org.apache.commons</groupId>
-                <artifactId>commons-lang3</artifactId>
-                <version>${commons.lang3.version}</version>
-            </dependency>
+            <!--
+              **commons-lang3 已于 2026-11-30 移除（零消费方）**：DEP01 核查发现全仓
+              `src/main` 与 `src/test` 都没有 `org.apache.commons.lang3.*` 的 import ——
+              `base-util` 的 `Strings` 只是**按 commons-lang3 的语义自己实现**（注释里提到
+              它，但代码不依赖它），此前管理这个版本是「外部 utils 传递进来」的遗留。
+              留一条**没有消费方的版本声明**的坏处是：它会让下一个人以为存在这个依赖，
+              并且升级时会为一个不存在的调用点做兼容性评估。
+              重启条件：真有模块需要它时，按「新增依赖必须声明 `<licenses>`」重新引入
+              （commons-lang3 是 Apache-2.0，合规上没问题）。
+            -->
 
             <!--
-              Redis 客户端：redis-support（公共层）与 mainserver（探针直接发 PING）都引用，
-              版本在这里钉一处。刻意保持 2.7.2：那是退出外部 redismoudle 时 classpath 上
-              实际解析到的版本；升版本是另一件事（ShardedJedis / JedisPool 的 API 与
-              读超时行为都要重新评估，见 redis-support 的 JedisRedisNode 注释）。
+              Redis 客户端：data-support 的 redis 包与 mainserver（探针直接发 PING）都引用，
+              版本在父 pom 的属性里钉一处（见 `jedis.version` 的注释，含 2.7.2 → 5.2.0 的两处
+              必须同步改：模块名、`ShardedJedis*` 已删）。
             -->
             <dependency>
                 <groupId>redis.clients</groupId>
@@ -692,6 +740,15 @@
                     <groupId>org.apache.maven.plugins</groupId>
                     <artifactId>maven-surefire-plugin</artifactId>
                     <version>3.2.5</version>
+                </plugin>
+
+                <!-- 发行物里的 AGPL / MIT 声明：子模块用 copy-resources 把仓库根的
+                     LICENSE / NOTICE / THIRD-PARTY-LICENSES.md / COMMERCIAL-LICENSE.md
+                     复制进 jar 的 META-INF/。版本必须钉住，理由同 surefire。 -->
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-resources-plugin</artifactId>
+                    <version>3.3.1</version>
                 </plugin>
 
                 <plugin>

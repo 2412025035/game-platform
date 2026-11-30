@@ -82,7 +82,7 @@
 1. ~~`counterfacade`~~ —— **已完成**（§1：自有 `counter` 包，`Counter` + `DbCounter`）；
 2. ~~`kumisc` + `kureload`~~ —— **已完成**（§1：ID 生成换自有 `id` 包，`DestructService` 与 reload v1
    直接删；「热更」以后怎么做见 §6）；
-3. ~~`redismoudle`~~ —— **已完成**（§1：自有 `redis` 包 + Jedis 2.7.2 直连）；
+3. ~~`redismoudle`~~ —— **已完成**（§1：自有 `redis` 包 + Jedis 直连；客户端在 2026-11-30 由 2.7.2 升到 5.2.0）；
 4. ~~`dbconnector`~~ —— **已完成（含 test 作用域）**：自有 `db` 包（`conf` / `crypto` / `config` / `group` / `runtime`），
    三条 parity 用例改成 golden 向量后**连 test 依赖也删掉了**（见 `docs/dbconnector-exit-plan.md` §13–§15）；
 5. ~~`utils` + `kumonitor-core`~~ —— **已完成（2026-11-19）**：工具/缓存/事件总线/调度/监控
@@ -165,7 +165,7 @@
 
 | 问题 | 本阶段的答案 |
 |---|---|
-| 触发源 | **周期轮询（30 秒）+ GM `reload_config`**。手动触发是「命令表一行 + 实现」：`AdminHandler_ReloadConfig`，只调 `ConfigCaches.reloadNow()`，与周期刷新走同一条路径 |
+| 触发源 | **周期轮询（30 秒）+ GM `reload_config`**。手动触发是「命令表一行 + 实现」：`AdminHandler_ReloadConfig`，调 `ConfigCaches.reloadNow()` 与 `ActivityConfigCaches.reloadNow()`，与周期刷新走同一条路径 |
 | 范围 | **两张配置表**（`CommonConfig` / `PackageStateConfig`）与区服热更（已有 60 秒）。常量/枚举与 proto 描述符<b>仍要重启</b> —— 没有清单就不做，避免「能热但没人用」 |
 | 失败语义 | 保持旧快照（`misc.config` 既有语义）+ **失败计数** + `lastReloadFailure`；手动刷新时失败回 `EXECUTE_FAIL`，正文带「哪一张失败 + 原因 + 两个缓存的状态」 |
 | 可观测性 | 两个缓存各加 `rounds` / `failures` / `lastFinishedAtMS` / `lastFailure`（`status()` 一行串）；GM `print_info` 新增 `configReload:` 一行；**失败计数变化时由状态上报任务打一条 WARN**（只在变化时打，不刷屏）。**判据**：`rounds` 不涨 = 周期任务停了；`failures` 涨 = 一直在失败 |
@@ -323,7 +323,7 @@ GM 工具发的是**引擎 admin 通道**（`AdminRequest`），而 `reload_prot
 | `platform/proto/config_handshake/ds/config_handshake.ds`（新，构建产物入库） | `protoc` 26.1 生成；重跑字节不变（SHA256 `15BEAC6F…`） |
 | `platform/proto/config_handshake/mapping/config_handshake.xml`（新） | cmd `90_1_0` → req/resp；外部映射里 `90_*` 为 0 条（实测），属于本工程自留段 |
 | `engine/.../handler/cmd/CmdPbMessageHandler.java` | 两个 `-D` 支持 `;` 多路径；**必须一次性 `loadFiles`**（描述符池整体替换） |
-| `mainserver/.../config/GameplayConfigCache.java` | `snapshot(family)` → `ContentSnapshot(version, entries)`：版本与内容同源 |
+| `mainserver/.../module/activity/config/GameplayConfigCache.java` | `snapshot(family)` → `ContentSnapshot(version, entries)`：版本与内容同源 |
 | `mainserver/.../config/ConfigHandshakeListeners.java`（新） | `@ListenCmdPbRequest("90_1_0")`；四条比对规则 + `disabled` / `notInitialized` 两个状态串 |
 | `mainserver/.../dev/ConfigHandshakeClient.java`（新） | mock 客户端：自己从 `.ds` 建 `FileDescriptor`（不能用进程级描述符池，否则同 JVM 时会冲掉外部描述符） |
 | `mainserver/.../dev/OwnEngineWorkDir.java` | `applySystemProperties(workDir, protoRoot, extraProtoDir)`：把 `<extra>/ds`、`<extra>/mapping` 追加到两个 `-D` |

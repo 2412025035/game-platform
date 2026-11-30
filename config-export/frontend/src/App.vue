@@ -1,8 +1,9 @@
 <script setup>
-import { computed, reactive, ref } from "vue";
+import { computed, onMounted, reactive, ref } from "vue";
 import { ElMessage } from "element-plus";
 
 const root = ref(null);
+const roots = ref([]);
 const out = ref(null);
 const workbooks = ref([]);
 const selected = ref(new Set());
@@ -96,8 +97,69 @@ function openPicker() {
 function confirmPicker() {
   root.value = picker.path;
   picker.open = false;
-  scan();
+  rememberRoot(root.value)
+    .then(() => scan())
+    .catch((e) => setStatus(e.message, "error"));
 }
+
+/**
+ * 目录记忆：页面打开时取「上次用的那个」并直接扫描，用户不用每次重选。
+ * 记忆在服务端（~/.config-studio/roots.json），换浏览器、清缓存都还在。
+ */
+async function loadRoots() {
+  try {
+    const data = await jsonOrError(await fetch("/api/roots"));
+    roots.value = data.roots || [];
+    if (!root.value) {
+      root.value = data.current || null;
+    }
+    if (root.value) {
+      await scan();
+    } else {
+      setStatus("先选一个描述符目录", "info");
+    }
+  } catch (e) {
+    setStatus(e.message, "error");
+  }
+}
+
+async function rememberRoot(path) {
+  const data = await jsonOrError(await fetch("/api/roots?path=" + encodeURIComponent(path), {
+    method: "POST",
+  }));
+  roots.value = data.roots || [];
+}
+
+async function forgetRoot() {
+  if (!root.value) {
+    return;
+  }
+  busy.value = true;
+  try {
+    const data = await jsonOrError(await fetch("/api/roots?path=" + encodeURIComponent(root.value), {
+      method: "DELETE",
+    }));
+    roots.value = data.roots || [];
+    // 删到空时不要回落到「启动参数给的目录」—— 用户刚把它移除了，再显示出来会让人以为没删掉。
+    root.value = roots.value.length ? data.current || null : null;
+    workbooks.value = [];
+    selected.value = new Set();
+    checkReport.value = null;
+    exportReport.value = null;
+    out.value = null;
+    if (root.value) {
+      await scan();
+    } else {
+      setStatus("已移除，选一个目录继续", "info");
+    }
+  } catch (e) {
+    setStatus(e.message, "error");
+  } finally {
+    busy.value = false;
+  }
+}
+
+onMounted(loadRoots);
 
 async function postDescriptors(url) {
   const list = Array.from(selected.value);
@@ -188,12 +250,15 @@ function workbookBadge(wb) {
             <template #header><span class="panel-title">数据源</span></template>
             <el-form label-position="top">
               <el-form-item label="描述符目录">
-                <el-input :model-value="root || ''" readonly placeholder="点「选择…」挑目录">
-                  <template #append>
-                    <el-button @click="openPicker">选择…</el-button>
-                  </template>
-                </el-input>
-                <div class="hint">放 <code>*.table.xml</code> 的目录，例如 <code>platform/export</code></div>
+                <div class="root-row">
+                  <el-select v-model="root" class="root-select" placeholder="选一个记住的目录"
+                             @change="scan">
+                    <el-option v-for="item in roots" :key="item" :label="item" :value="item" />
+                  </el-select>
+                  <el-button @click="openPicker">选择…</el-button>
+                  <el-button :disabled="!root || busy" @click="forgetRoot">移除</el-button>
+                </div>
+                <div class="hint">记住最近用过的目录（存在用户目录，不用每次重选）；放 <code>*.table.xml</code> 的目录，例如 <code>platform/export</code></div>
               </el-form-item>
               <el-form-item label="产物目录（自动推导）">
                 <el-input :model-value="out || ''" readonly placeholder="随描述符目录自动推导" />

@@ -45,12 +45,18 @@ public class GmItemCommandController {
 
     private final GmItemGrantService service;
 
-    public GmItemCommandController(GmItemGrantService service) {
+    private final GmItemScopePolicy scopePolicy;
+
+    public GmItemCommandController(GmItemGrantService service, GmItemScopePolicy scopePolicy) {
         this.service = service;
+        this.scopePolicy = scopePolicy;
     }
 
     /**
      * 受理并尝试派发一次发放。
+     *
+     * <p><b>顺序</b>：先过发放范围（白名单），再受理。越权必须在产生副作用之前变成 403 ——
+     * 先受理再拒，会在库里留下一条「已受理但注定越权」的命令，运维看到的是「一直 UNKNOWN」。
      *
      * @param request        目标用户、原因、物品
      * @param authentication 当前认证（操作员由它产生）
@@ -61,8 +67,9 @@ public class GmItemCommandController {
         if (request == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "缺少请求体");
         }
-        return service.submit(requireOperator(authentication), request.userId(), request.reason(),
-                request.items());
+        String operator = requireOperator(authentication);
+        scopePolicy.check(operator, request.items());
+        return service.submit(operator, request.userId(), request.reason(), request.items());
     }
 
     /** 按命令身份查结果。 */
@@ -77,9 +84,15 @@ public class GmItemCommandController {
      *
      * <p>终态命令直接返回、不会重发；{@code PROCESSING} 且租约未过期时也不会重发 ——
      * 返回的是「别人正在推进」。这两条都由 {@link GmItemGrantService#dispatch} 保证。
+     *
+     * <p><b>为什么重试也要过范围校验</b>：重试推进的是<b>一条已经存在的命令</b>。
+     * 只校验新请求时，低权限操作员只要知道 {@code commandId} 就能推进高权限命令 ——
+     * 限制等于没有。所以这里用那条命令自己的 items 过一遍白名单。
      */
     @PostMapping("/{commandId}/retry")
-    public GmItemCommand retry(@PathVariable("commandId") String commandId) {
+    public GmItemCommand retry(@PathVariable("commandId") String commandId, Authentication authentication) {
+        String operator = requireOperator(authentication);
+        service.find(commandId).ifPresent(command -> scopePolicy.check(operator, command.items()));
         return service.dispatch(commandId);
     }
 
@@ -106,6 +119,18 @@ public class GmItemCommandController {
     public ResponseEntity<GmUserItemController.UserItemError> badRequest(IllegalArgumentException e) {
         return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                 .body(new GmUserItemController.UserItemError("BAD_REQUEST", e.getMessage()));
+    }
+
+    /**
+     * 越权 → 403（请求本身没问题，是操作员的范围不允许）。
+     *
+     * <p>不并进 400：客户端与运维看到 403 才会去改授权，看到 400 只会去改请求。
+     * 也不并进 503（那是依赖不可用）。
+     */
+    @ExceptionHandler(GmItemScopeException.class)
+    public ResponseEntity<GmUserItemController.UserItemError> scopeDenied(GmItemScopeException e) {
+        return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                .body(new GmUserItemController.UserItemError(e.reasonCode(), e.getMessage()));
     }
 
     /**

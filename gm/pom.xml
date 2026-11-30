@@ -127,6 +127,41 @@
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-maven-plugin</artifactId>
             </plugin>
+
+            <!-- 本 jar 内含 Vue / Element Plus 的打包 JS（static/assets/），两者都是 MIT。
+                 MIT 要求副本里保留版权与许可声明，而构建产物已压缩去注释 —— 所以把仓库根的
+                 许可文件复制进 META-INF/（Boot repackage 会把 META-INF/ 保留在 jar 根，
+                 即 META-INF/NOTICE 这类标准位置）。
+                 必须用 copy-resources 而不是 <resources>：后者会覆盖 Boot 父 pom 的资源
+                 过滤配置，application.yml 里的 @project.version@ 就不会被替换了。 -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-resources-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>copy-license-notices</id>
+                        <phase>process-resources</phase>
+                        <goals>
+                            <goal>copy-resources</goal>
+                        </goals>
+                        <configuration>
+                            <outputDirectory>${project.build.outputDirectory}/META-INF</outputDirectory>
+                            <overwrite>true</overwrite>
+                            <resources>
+                                <resource>
+                                    <directory>${project.basedir}/..</directory>
+                                    <includes>
+                                        <include>LICENSE</include>
+                                        <include>NOTICE</include>
+                                        <include>THIRD-PARTY-LICENSES.md</include>
+                                        <include>COMMERCIAL-LICENSE.md</include>
+                                    </includes>
+                                </resource>
+                            </resources>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
         </plugins>
     </build>
 </project>
