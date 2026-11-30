@@ -5,7 +5,7 @@
 
 ## 八、已知未完成 / 待决事项
 
-1. ~~**`ThreadUsageTracker` 的口径**~~ **已于 2026-11-10 收口（仓库侧）**：
+1. ~~**`ThreadUsageTracker` 的口径**~~ **已于 2026-11-10 收尾（仓库侧）**：
    输出改成三行结构 —— ① `平台线程规模（这是线程数，不是并发上限）：JVM 当前平台线程 N 个…`；
    ② 每个登记组件一行；③ 指路到真正的并发读数（`ActorRuntimeMonitor.snapshot()` /
    `modulePermitSnapshot()`、`TransportManager` 的连接数与 EventLoop 线程数），并说明
@@ -19,7 +19,7 @@
    "IO 线程抛异常 → `exceptionCaught` 关会话"变成"lane 内被捕获并记日志、会话不关"，
    与 CmdPb 异步处理器一致。
 3. ~~**`AdminMessageHandler.isSuperAdministrator(AdminRequest, Session)` 的 `session` 形参未使用**；
-   `ConfigConst` 里另有若干常量全仓零引用。~~ **已于 2026-11-23 收口**：
+   `ConfigConst` 里另有若干常量全仓零引用。~~ **已于 2026-11-23 收尾**：
    - 形参已经不存在（方法签名只剩 `AdminRequest`）；
    - `ConfigConst` 删掉 8 个零引用常量（旧读循环 / 旧轮询状态检测的遗留：
      `MAX_READ/WRITE_TIMES_PER_SESSION_ONCE`、`TCP_REQUEST_TMP_BUFFER_SIZE`、
@@ -129,11 +129,11 @@
    没有内容的异常。这次的处置是**启动期失败并点名缺哪个键**（而不是"未配置也要能过"）：
    这两个路径是 CmdPb 的**前置条件**（启动脚本本来就要注入，见 windowbench 的
    `RunOwnEngineBaseline`），静默跳过会让服务端起得来、却处理不了任何 CmdPb 请求 —— 那比
-   "起不来"难查得多。顺带把反射包装拆开（`createInstance` 里 catch `InvocationTargetException`
+   "起不来"难查得多。顺带把反射包装拆分（`createInstance` 里 catch `InvocationTargetException`
    并带上"哪个 type / 哪个处理器类 + 根因"）。
    守卫：`handler/CmdPbProtoPathRequiredTest`（3 条，见 §七）。
    **正面证据**：配齐路径之后这条链路真的能用 —— `transport/CmdPbEndToEndRoundTripTest`
-   用一份自建夹具（`CmdWireFixture`）发一条真实 CmdPb 请求并逐字节断言响应。
+   用一份自建测试样例（`CmdWireFixture`）发一条真实 CmdPb 请求并逐字节断言响应。
 
 9. ~~**`AdminMessageHandler` 有一条硬编码凭据的 superAdmin 通道**~~ **已于 2026-10-13 修掉
    （用户拍板 fail-closed）**：

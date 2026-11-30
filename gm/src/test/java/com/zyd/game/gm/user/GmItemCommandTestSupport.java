@@ -1,0 +1,117 @@
+package com.zyd.game.gm.user;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+/**
+ * 受理状态机用例的共用替身（服务用例与控制器用例都从这里取）。
+ *
+ * <p>{@link FakeStore} 的语义刻意对齐 {@link JdbcGmItemCommandStore} 的三条语句：
+ * 「可派发」= {@code ACCEPTED} / {@code UNKNOWN} / 租约过期的 {@code PROCESSING}，
+ * 领取后 {@code AttemptCount} +1。替身与真实现分歧的话，用例会给出偏乐观的结论。
+ */
+final class GmItemCommandTestSupport {
+
+    private GmItemCommandTestSupport() {
+    }
+
+    static GmItemCommand.Row row(String type, int defineId, long amount) {
+        return new GmItemCommand.Row(type, defineId, amount);
+    }
+
+    static List<GmItemCommand.Row> oneRow() {
+        return List.of(row("currency", 1, 500));
+    }
+
+    /** 内存存储。 */
+    static final class FakeStore implements GmItemCommandStore {
+
+        final Map<String, GmItemCommand> rows = new LinkedHashMap<>();
+
+        final Map<String, Long> dispatchedAt = new LinkedHashMap<>();
+
+        final List<String> log = new ArrayList<>();
+
+        @Override
+        public Optional<GmItemCommand> find(String commandId) {
+            return Optional.ofNullable(rows.get(commandId));
+        }
+
+        @Override
+        public void insert(GmItemCommand command) {
+            log.add("insert:" + command.status());
+            if (rows.putIfAbsent(command.commandId(), command) != null) {
+                throw new IllegalStateException("主键冲突：" + command.commandId());
+            }
+        }
+
+        @Override
+        public boolean claimForDispatch(String commandId, long nowMs, long leaseMs) {
+            GmItemCommand command = rows.get(commandId);
+            if (command == null) {
+                return false;
+            }
+            boolean claimable = command.status() == GmItemCommandStatus.ACCEPTED
+                    || command.status() == GmItemCommandStatus.UNKNOWN
+                    || (command.status() == GmItemCommandStatus.PROCESSING
+                    && dispatchedAt.getOrDefault(commandId, Long.MAX_VALUE) < nowMs - leaseMs);
+            if (!claimable) {
+                return false;
+            }
+            log.add("claim");
+            dispatchedAt.put(commandId, nowMs);
+            rows.put(commandId, new GmItemCommand(command.commandId(), command.operator(), command.userId(),
+                    command.reason(), command.items(), command.payloadDigest(),
+                    GmItemCommandStatus.PROCESSING, command.resultCode(), command.resultDetail(),
+                    command.attemptCount() + 1, command.createdAtMs(), nowMs));
+            return true;
+        }
+
+        @Override
+        public void finish(String commandId, GmItemCommandStatus status, String resultCode,
+                           String resultDetail, long nowMs) {
+            log.add("finish:" + status);
+            GmItemCommand command = rows.get(commandId);
+            rows.put(commandId, new GmItemCommand(command.commandId(), command.operator(), command.userId(),
+                    command.reason(), command.items(), command.payloadDigest(), status, resultCode,
+                    resultDetail, command.attemptCount(), command.createdAtMs(), nowMs));
+        }
+
+        @Override
+        public List<GmItemCommand> findUnfinished(int limit) {
+            return rows.values().stream()
+                    .filter(command -> !command.isFinal())
+                    .limit(limit)
+                    .toList();
+        }
+    }
+
+    /** 记录调用的对端；下一次的结论由用例摆好。 */
+    static final class FakeClient implements UserItemGrantClient {
+
+        final List<String> calls = new ArrayList<>();
+
+        final List<Long> users = new ArrayList<>();
+
+        GmItemGrantView next = new GmItemGrantView("cmd-1", GmItemGrantView.OUTCOME_COMMITTED,
+                "SUCCESS", "");
+
+        RuntimeException nextError;
+
+        @Override
+        public GmItemGrantView grant(String commandId, long userId, String reason, String operator,
+                                     List<GmItemCommand.Row> items) {
+            calls.add(commandId);
+            users.add(userId);
+            if (nextError != null) {
+                RuntimeException error = nextError;
+                nextError = null;
+                throw error;
+            }
+            return next;
+        }
+    }
+}

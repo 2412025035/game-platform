@@ -155,7 +155,7 @@ public class WarZonePublishRoleTest {
         }
     }
 
-    // ------------------------------------------------------------------ 夹具
+    // ------------------------------------------------------------------ 测试样例
 
     private WarZonePublishRole.Config config(String purpose, int grpcPort) {
         return new WarZonePublishRole.Config(purpose, ZoneOffset.UTC, 1, 3 * DAY, DAY, TICK_INTERVAL_MS, grpcPort);

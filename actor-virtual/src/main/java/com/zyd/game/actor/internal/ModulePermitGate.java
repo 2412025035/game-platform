@@ -73,7 +73,7 @@ public final class ModulePermitGate {
         }
         if (ActorObservation.ENABLED) {
             // 我只有拿到许可后才算 inUse：失败路径上 availablePermits()==0，拿它算会得出错的在管数。
-            // 算出来的 inUse 恰好等于 max，会把峰值虚高到额度上限，让报告显示"额度一直吃满"。
+            // 算出来的 inUse 恰好等于 max，会把峰值虚高到额度上限，让报告显示"额度一直占满"。
             int inUse = maxConcurrentTasks - semaphore.availablePermits();
             peakInFlight.accumulateAndGet(inUse, PEAK_MAX);
         }

@@ -1,0 +1,72 @@
+# 开发索引（改什么 → 读哪里）
+
+> 这份文档面向**要改这套代码的人**：每个模块的详细定位、每个改动方向的入口文档、文档分工。
+> 只想把它跑起来 / 接客户端 / 改配置 / 排障 / 压测，看 `docs/user-guide.md`；
+> 想了解工程定位、设计理念与技术亮点，看 `../README.md`。
+
+## 1. 模块详细清单（是什么 + 什么时候看它）
+
+| 模块 | 是什么 | 什么时候看它 |
+|---|---|---|
+| `base-util` | 最底层的通用工具（`com.zyd.game:base-util`，包 `com.zyd.game.base.util`）：字符串判空、MD5、前置校验、**结构化日志的形状**（`Logs` / `LogSink` / `LogLevel`，只定义事件名与字段，不输出）。**零第三方依赖**，只用 JDK | 要判空/摘要/参数校验；想知道「日志为什么是 event + 字段，而不是拼字符串」 |
+| `config-schema` | **配置契约**（`com.zyd.game:config-schema`，包 `com.zyd.game.config.schema`）：`FieldSpec` / `SheetDescriptor` / `TableDescriptor` / `TypeText` / `ConfigProblem`（含 `Severity`）/ `DescriptorParser`。**零第三方依赖**（只 `requires java.xml`）。**写侧**（导表工具）用它校验 Excel 并导出；**读侧只用 `ConfigProblem`**（一条问题的形状）—— 服务器的校验规则由消费方在读取时给（见 `docs/config-strategy.md` §8.2） | 要加/改配置表的字段与类型；想知道「为什么类型只写一处、Excel 只填数据」 |
+| `config-export` | **导表工具**（`com.zyd.game:config-export`，包 `com.zyd.game.config.export`）：读 xlsx（POI 5.2.2）→ 按描述符校验 → 导出 `<表名>.jsonl` + `manifest.jsonl`；命令行入口 `ConfigExportMain`。**不带 `module-info`**（理由见其 pom），**任何服务端模块都不得依赖它**（会把 POI + xmlbeans 约 15 MB 带进运行时） | 要跑一次导出、看校验报告、加一种字段类型 |
+| `protobuf-support` | 协议层（`com.zyd.game:protobuf-support`，包 `com.zyd.game.protobuf.support`）：描述符池、cmd 映射池、动态 protobuf 消息、JSON 载荷 | 要理解「cmd 怎么变成一条消息」；为什么不再依赖外部协议封装 |
+| `proto/`（目录，**不是** Maven 模块） | 自有 `.proto` 的**单一出处**（`warzone.proto` / `peer.proto`）；产出的 `.ds` 仍放在消费模块的 `src/main/resources/` 里入库。仓库根的 `proto/` 是外部工程的检出，与本目录无关 | 要改服务器间协议；想知道「`.proto` 为什么不放在 `server-rpc` 里」 |
+| `misc` | **领域公共库**（`com.zyd.game:misc`，包 `com.zyd.game.misc`）：区服目录、战区规则与预览、不可变已发布快照、发布/查询契约、周期发布、刷新与就绪判定（`warzone.sync`）、**跨角色共享的线上契约常量**（`key`：Redis key 拼装与前缀；`consts`：配置库键名、表达式构建器类型号、防沉迷口径）、**配置缓存**（`config`：`CommonConfig` / `PackageStateConfig` 的只读快照 + 周期刷新；只认 `ConfigRowSource` 端口，**连接由组合根注入、本模块不持有连接**）、**JSONL 配置读取**（`config.jsonl`：逐行解析 + 建主键索引；业务校验由消费方在读取时给，见 `docs/config-strategy.md` §8.2 / §14.4），以及**时间参数**（`time`：`TimeParam` / `TimeParamKey` / `TimeParamProvider`，表达式求值需要的上下文时间点），以及**玩法配置的版本与内容**（`gameplayconfig`：`GameplayConfigStore` 只读、`GameplayConfigPublisher` 整族换版；版本号由存储分配，客户端只比版本）。依赖数据层 `data-support`（读写配置表与对象存储），**不认识** engine / actor / mainserver。**不启引擎、不读时钟** | 要知道「活动分组怎么算」「节点怎么知道有新版本」「为什么某个活动被 NOT_READY 拦住」「配置键/Redis 前缀到底叫什么」「配置缓存多久刷新一次」「时间表达式要哪些上下文时间」「客户端怎么判断玩法配置要不要重新拉」 |
+| `rpc-core` | 跨进程调用的**传输底座**（`com.zyd.game:rpc-core`，包 `com.zyd.game.rpc.core`）：`.ds` → 描述符、方法构造、起服务（含拦截器）、连通道与 deadline。**零业务消息** | 要加一个新的服务器间协议面；排查 gRPC 握手/超时 |
+| `server-rpc` | **服务器间互调协议面**（`com.zyd.game:server-rpc`，包 `com.zyd.game.rpc.warzone`）：战区的查询与发布（`warzone.proto` 唯一权威，Java 侧不生成 message 类）；另有 `com.zyd.game.rpc.warzone.store` 的**真实数据源**（`JdbcWarZoneStore` 发布记录、`JdbcWarZoneRuleSource` 每期规则三态、`JdbcZoneDirectorySource` 资源库→区服目录，表结构见 `db/`），以及 `publish/` 的**发布角色组合根** `WarZonePublishRole` 与**常驻进程入口** `WarZonePublishProcess`（读 properties → 装配 → 等信号关闭）与 `consumer/` 的**三个消费者角色**；另有 `com.zyd.game.rpc.peer` 的**通用互调层**（操作名 + 上下文 + 字节负载，不含业务字段）与 `com.zyd.game.rpc.crossserver` 的**跨服 = 通用互调 + 可插拔路由**（`CrossServerRouter` / `WarZoneCrossServerRouter` / `CrossServerProcess`：固定战区版本、按路由分发、把结果带回 mainserver）。**只对内**，明文默认；**不声明 JDBC 驱动**（GPL，由部署方提供） | 要跨进程查/发战区；要起发布角色或游戏服/跨服/GM 的查询侧；改协议前先读它自己的 `README.md`（`.ds` 必须一起重生成） |
+| `data-support` | **数据访问层**（`com.zyd.game:data-support`，模块名 `com.zyd.game.data`）：JDBC 薄封装（`com.zyd.game.jdbc`：连接、参数绑定、结果映射、事务回调）、连接池装配与驱动体检（`com.zyd.game.jdbc.pool`：`HikariPools` + `DriverPreflight`）、Redis 客户端（`com.zyd.game.redis`：节点表 / 单分片池 / 六条命令 / 跨进程锁）。依赖 HikariCP / commons-beanutils / Jedis / slf4j，**不依赖任何外部构件**。核心行为：驱动类名缺失或加载不到时不强制指定（JDBC 4 自动发现），但没有驱动认领 URL 前缀时当场失败；Redis 只支持单实例，多地址启动期失败。**不认识任何配置来源**（资源库 / XML / 命令行），连接与节点规格由调用方传入。2026-11-19 由 `jdbc-support` / `jdbc-pool` / `redis-support` 合并 —— 三者都是数据层操作，拆分会让每个消费方声明三行依赖 | 要写存储适配器、配连接池、接 Redis；想知道「事务为什么必须用回调拿 `Tx`」「换驱动只换 jar」「Redis 超时为什么和配置不一样」 |
+| `actor-virtual` | 底层 Actor 运行时（`com.zyd.game:actor-virtual`，包 `com.zyd.game.actor`）—— **虚拟线程版**。谁都可以依赖它，它不依赖谁 | 要理解「请求怎么被串行化」 |
+| `actor-pool` | 同一套 Actor 运行时的**线程池版**（`com.zyd.game:actor-pool`，包 `com.zyd.game.actor.pool`）：只有 mailbox 的执行载体不同（固定平台线程池，窗口被池大小封顶） | 需要固定平台线程数、不想让 actor 占虚拟线程时 |
+| `engine-api` | 契约层：消息模型与抽象、会话/传输/处理器抽象、扩展点、日志出口 | 要写扩展、处理器、客户端 |
+| `engine` | 引擎本体：传输（TCP / WebSocket / UDP / KCP）、会话、配置、请求链路 | 要部署、改配置、排障 |
+| `engine-demo` | 示例扩展 + **可单独起引擎的入口** `RunEngine` | 要在本机起一个引擎进程 |
+| `mainserver` | 游戏服**基础架构层**（`com.zyd.game:mainserver`，包 `com.zyd.game.gameserver`）：配置/常量/日志/调度/监控/DAO/Redis/ID/计数器/对象存储/热更/事件总线/在线用户/区服。**不含任何玩法业务**；入口 `ServerLauncher` **只有自有引擎**（`platform/engine`）：外部引擎路径已于 2026-11-16 下线，`--engine=mixed` 会被明确拒绝；回滚是「用旧部署」（原 jar + `msadmin.bat`，未改动）。外部构件的清单与替换顺序见该模块自己的 `docs/external-dependencies.md`；部署见 `mainserver/docs/own-engine-deployment.md`（§6 讲回滚与外部路径的退出进度）；**战区消费侧**（`warzone` 包：把发布快照拉进本地缓存，由引擎级组合根 `runtime.EngineRuntimeExtension` 起停（跨服调用见 `crossserver.CrossServerGateway`，同样默认关闭），默认关闭）见同一文档 §4.1 | 要建一个新的游戏服；想知道还差哪些替换才能独立交付；想试自有引擎部署 |
+| `windowbench` | 压测工具（承载量、Actor 窗口、自有引擎基准） | 要量「能扛多少」 |
+| `gm` | **GM 管理端**（`com.zyd.game:gm`，包 `com.zyd.game.gm`）：独立进程，Spring Boot 4.2 + JDK 25。管操作员身份、权限范围、工具页面、预览审批与操作记录；**没有用户库存的写权限**（写侧在 `mainserver`，见 `docs/platform-refactor-plan.md` 13.1 / 13.4）。**它不继承本父 pom**（Boot 4.2 要求 slf4j 2.x，与本父 pom 钉的 1.7.36 混搭会在启动期崩），代价与守卫见 `gm/pom.xml` 顶部注释 | 要加管理页面、操作审批、审计；想知道「GM 为什么不叫 mainserver 的一个 handler」 |
+
+## 2. 我要做什么 → 看哪份文档
+
+| 我要… | 看 |
+|---|---|
+| **把引擎跑起来 / 接客户端 / 改配置 / 排障 / 压测** | **`docs/user-guide.md`（使用手册，先看这份）** |
+| 改引擎内部（结构、生命周期、并发约定） | `engine/copilot-instructions.md` → `engine/docs/01..06` |
+| 改压测工具 | `windowbench/copilot-instructions.md` → `windowbench/docs/01..05` |
+| 改 Actor 运行时（虚拟线程版） | `actor-virtual/copilot-instructions.md` |
+| 改 Actor 运行时（线程池版） | `actor-pool/copilot-instructions.md` |
+| 改游戏服基础架构 / 查外部依赖的替换顺序 | `mainserver/docs/external-dependencies.md`（迁移边界 + 78 个外部包的优先级） |
+| 改战区规则 / 发布 / 节点刷新 | `misc/src/main/java/com/zyd/game/misc/warzone/sync/package-info.java`（拉取与就绪判定）+ `server-rpc/README.md`（协议面与 `.ds` 重生成） |
+| **改服务器间协议（`.proto`）** | **`proto/README.md`**（`.proto` 的单一出处与重生成命令）+ 消费模块自己的 README（`.ds` 必须一起重生成） |
+| **建库 / 查表结构 / 初始化数据库** | 建表 SQL 在 **`db/`**（`00-` 建库 / `10-` platform 自己的表 / `90-` 外部工程本地镜像）；清单、库组、初始化与校验步骤在 **`docs/database-schema.md`** |
+| 规划自有 GM 模块（尚未新增） | `docs\platform-refactor-plan.md` §13：独立管理应用、权限/审计、RPC 与分阶段交付 |
+| 物品共享模型、用户归属与可靠写入 | `docs\generic-item-system-2026-11-24.md`；`misc` 共享定义/值对象，游戏服拥有库存，GM/跨服不直写；投递语义见 `docs\reliable-delivery-design-2026-11-24.md` |
+| **加/改策划配置表（物品、武将、掉落…），或决定某份配置该放文件还是数据库** | **`docs/config-strategy.md`**（三层分法、Excel 表头约定、拆分粒度、校验清单、产物规范）+ **`export/README.md`**（登记表：工作簿 → 产物 → id 段 → owner；描述符怎么写、怎么跑）；服务端怎么接：`-Dcom.zyd.game.jsonlConfigDir`，见 `mainserver/docs/own-engine-deployment.md` §4.4 |
+| **把 mainserver 部署到自有引擎上（`--engine=own`）** | `mainserver/docs/own-engine-deployment.md`（五个 yaml + 七个 `-D` + 判据 + 回滚） |
+| **起一个生产 mainserver 进程** | `mainserver/src/main/dist/mainserver.bat` / `.sh`（部署根布局、环境变量、`--engine=` 与 `MS_ENGINE` 都写在脚本头部；说明见 `own-engine-deployment.md` §5） |
+| **把缺省运行入口切到自有引擎（T05）** | `mainserver/docs/own-engine-switch-checklist.md`（切换前 6 条验证 + 两处改动 + 一行回滚） |
+| 知道第三方代码从哪来、什么许可 | `THIRD-PARTY-LICENSES.md`（本目录下；KCP 是 MIT 移植） |
+| 要分发、要合规审查 | `LICENSE`（AGPL-3.0 全文）+ `NOTICE`（归属声明）+ `COMMERCIAL-LICENSE.md`（何时要付费）+ `CLA.md`（贡献者）+ `THIRD-PARTY-LICENSES.md`（都在本目录） |
+
+## 3. 文档分工（别混）
+
+- `docs/user-guide.md`：**使用**手册 —— 怎么用、看到什么现象改什么。
+- 各模块 `copilot-instructions.md` + `docs/`：**开发**文档 —— 为什么这样实现、不变量、踩过的坑。
+- 源码 javadoc：**就近**说明 —— 某个类/方法的边界。
+
+三者不重复：同一件事只写一处。
+
+## 4. 构建与验证注意
+
+- **聚合构建**：`cd platform && mvn -B install`（JDK 25）。Maven 按模块依赖拓扑排序，
+  `<modules>` 的声明顺序只是初始顺序。
+- **改 `actor-virtual` / `actor-pool` 后必须重装 `engine`**：`engine` 依赖本地仓库里的
+  `com.zyd.game:actor-virtual` jar，不是源码。只重建 `engine` 会继续跑旧 jar ——
+  现象是「改了没生效」，而构建输出全是 SUCCESS。用聚合构建即可避免。
+- **`windowbench` 有 9 个用例类依赖外部工程生成的 `target/generated-sources/proto_desc_set`**
+  （不在任何 jar 里）。纯 `platform/` 检出时这些类显式跳过（`Assume`，报告记为 skipped）；
+  需要完整验证时用 `-Dwindowbench.proto.descSet=<目录>` 指定，见 `windowbench/docs/05-build-and-parity.md`。
+- **不需要先构建仓库根的 `server/`**（2026-11-23 实测）：外部私有构件已于 2026-11-17/19 全部退出，
+  把 `platform/` 复制到没有 `server/` 兄弟目录的位置跑 `mvn -o install` 仍 BUILD SUCCESS，
+  证据见 `platform-results/2026-11-23_t07-no-server/`。`server/` 只是参考代码。
+

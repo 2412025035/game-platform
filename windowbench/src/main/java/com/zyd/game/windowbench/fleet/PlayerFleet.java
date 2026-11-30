@@ -13,6 +13,8 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
+import java.util.Queue;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -75,7 +77,7 @@ public final class PlayerFleet implements AutoCloseable {
     private final PbCodec codec;
     private final PlayerScript script;
     private final FleetMetrics metrics = new FleetMetrics();
-    private final List<VirtualPlayer> players = Collections.synchronizedList(new ArrayList<>());
+    private final Queue<VirtualPlayer> players = new ConcurrentLinkedQueue<>();
     private final AtomicBoolean stopped = new AtomicBoolean(false);
     private final AtomicInteger connectedPlayers = new AtomicInteger();
     /**
@@ -88,7 +90,7 @@ public final class PlayerFleet implements AutoCloseable {
     private final AtomicLong totalReconnects = new AtomicLong();
     /**
      * 第一个/最后一个玩家登录完成的时刻。用来验证"错峰"真的生效 ——
-     * 光看"配置里写了 20ms"不算数，必须看到实测的铺开时间。
+     * 光看"配置里写了 20ms"不算数，必须看到实测的爬坡时间。
      */
     private final AtomicLong firstLoginNanos = new AtomicLong(0);
     private final AtomicLong lastLoginNanos = new AtomicLong(0);
@@ -204,9 +206,7 @@ public final class PlayerFleet implements AutoCloseable {
             throw e;
         }
 
-        // 登录错峰的"发令枪"：每 loginStaggerMs 放行一个玩家。
-        // 用虚拟线程承载玩家的同时用一个平台线程做节拍器，节拍精度要求很低（毫秒级无妨）。
-        final Object pacerLock = new Object();
+        // 登录错峰的"发令枪"：每 loginStaggerMs 放行一个玩家，通过 AtomicLong.getAndAdd 无锁分配时间槽。
         final AtomicLong pacerDeadline = new AtomicLong(System.nanoTime());
 
         executor = config.threads() > 0
@@ -230,7 +230,7 @@ public final class PlayerFleet implements AutoCloseable {
             final int playerIndex = index;
             executor.execute(() -> {
                 try {
-                    pace(pacerLock, pacerDeadline, playerIndex);
+                    pace(pacerDeadline, playerIndex);
                     runOnePlayer(runTag, playerIndex);
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
@@ -288,16 +288,12 @@ public final class PlayerFleet implements AutoCloseable {
      * 用统一的截止时间而不是"每个玩家自己 sleep 一段"，这样即使调度有延迟，
      * 第 N 个玩家的开跑时刻也不会累积漂移成 {@code N × 实际调度开销}。
      */
-    private void pace(Object lock, AtomicLong nextSlot, int index) throws InterruptedException {
+    private void pace(AtomicLong nextSlot, int index) throws InterruptedException {
         long staggerMs = config.loginStaggerMs();
         if (staggerMs <= 0) {
             return;
         }
-        long targetNanos;
-        synchronized (lock) {
-            targetNanos = nextSlot.get();
-            nextSlot.addAndGet(TimeUnit.MILLISECONDS.toNanos(staggerMs));
-        }
+        long targetNanos = nextSlot.getAndAdd(TimeUnit.MILLISECONDS.toNanos(staggerMs));
         long waitNanos = targetNanos - System.nanoTime();
         if (waitNanos > 0) {
             TimeUnit.NANOSECONDS.sleep(waitNanos);
@@ -348,7 +344,7 @@ public final class PlayerFleet implements AutoCloseable {
             }
             counted = true;
             // 上手动作只做一次（例如结义脚本要先建队）。放在 run 循环之前：
-            // 它不是"每一轮都该发生的事"，塞进 run() 第二轮就会回"已在队伍中"。
+            // 它不是"每一轮都该发生的事"，写入 run() 第二轮就会回"已在队伍中"。
             script.onLoggedIn(player);
             runScriptRounds(player);
         } catch (InterruptedException e) {
@@ -586,10 +582,7 @@ public final class PlayerFleet implements AutoCloseable {
      * 它自己按 {@code markSteadyFrom} 的边界分桶。
      */
     private void mergePlayerLatency() {
-        List<VirtualPlayer> snapshot;
-        synchronized (players) {
-            snapshot = new ArrayList<>(players);
-        }
+        List<VirtualPlayer> snapshot = new ArrayList<>(players);
         for (VirtualPlayer player : snapshot) {
             metrics.mergeLatency(player.latency());
             metrics.mergeSteadyLatency(player.steadyLatency());
@@ -597,7 +590,7 @@ public final class PlayerFleet implements AutoCloseable {
     }
 
     /**
-     * 记录一次登录完成，用于统计"登录铺开时间"。
+     * 记录一次登录完成，用于统计"登录爬坡时间"。
      */
     private void recordLoginCompletion() {
         long now = System.nanoTime();

@@ -29,7 +29,7 @@ public final class CrossServerWarZoneView {
     /**
      * @param query           数据来源（只在构造时用一次）
      * @param purpose         用途
-     * @param snapshotVersion 要钉死的版本号
+     * @param snapshotVersion 要固定的版本号
      * @throws IllegalStateException 该版本不存在（不能退化成「用最新版本」——
      *         那会让「按版本启动」变成「按当前启动」）
      */
@@ -41,12 +41,12 @@ public final class CrossServerWarZoneView {
                         + "否则按版本启动会变成按当前启动"));
     }
 
-    /** 钉死的版本号。 */
+    /** 固定的版本号。 */
     public long snapshotVersion() {
         return snapshot.snapshotVersion();
     }
 
-    /** 钉死版本的摘要（跨进程比对用；不符就是两侧数据不同，见任务书 §8.5）。 */
+    /** 固定版本的摘要（跨进程比对用；不符就是两侧数据不同，见任务书 §8.5）。 */
     public String digest() {
         return snapshot.digest();
     }

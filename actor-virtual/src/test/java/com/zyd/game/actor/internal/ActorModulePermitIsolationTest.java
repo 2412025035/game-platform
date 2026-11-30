@@ -13,7 +13,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import static org.junit.Assert.assertTrue;
 
 /**
- * F1 回归：<b>等模块许可的邮箱不得占着并发窗口许可</b>（否则热点模块会把窗口吃满，饿死其它模块）。
+ * F1 回归：<b>等模块许可的邮箱不得占着并发窗口许可</b>（否则热点模块会把窗口占满，饿死其它模块）。
  * <p>
  * 缺陷场景（修复前实测 848ms）：窗口=2、模块 M 与模块 N 的模块许可各 1。
  * <ol>

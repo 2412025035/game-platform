@@ -24,12 +24,12 @@ import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertTrue;
 
 /**
- * 端到端守<b>多玩家交互</b>：A 建队 → B 申请加入 → A 同意，跑在<b>有状态</b>的桩上。
+ * 端到端守<b>多玩家交互</b>：A 建队 → B 申请加入 → A 同意，跑在<b>有状态</b>的替身上。
  *
  * <h2>这些用例要证明的三件事</h2>
  * <ol>
  *   <li><b>闭环真的发生了</b>：不是"两条请求都回了成功"，而是"B 的队号变成了 A 的队号"。
- *       后者只有从桩的<b>状态</b>里才能看出来 —— 断言"返回码是 1"在
+ *       后者只有从替身的<b>状态</b>里才能看出来 —— 断言"返回码是 1"在
  *       "B 申请了一个别的队"时也会通过；</li>
  *   <li><b>配对是确定的</b>：第 k 组只会和第 k 组配上（同组 key），
  *       所以"谁和谁一队"由序号决定、可复现，容量结论里不多一个随机变量；</li>
@@ -76,7 +76,7 @@ public class CrossPlayerScenarioTest {
                     run.isClean());
             assertFalse("没有会合点等超时", run.rendezvousWaitedOut());
 
-            // ---- 闭环真的发生了：从桩的状态里看，而不是从返回码 ----
+            // ---- 闭环真的发生了：从替身的状态里看，而不是从返回码 ----
             Map<Long, List<Long>> teams = server.swornTeams();
             assertEquals("4 个玩家 / 每组 2 人 = 2 个队", 2, teams.size());
             teams.values().forEach(members ->

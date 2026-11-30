@@ -7,34 +7,22 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
-import java.io.IOException;
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.sql.Connection;
-import java.sql.SQLException;
-import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Properties;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
-import javax.sql.DataSource;
-
-import org.junit.Assume;
 import org.junit.Before;
 import org.junit.BeforeClass;
 import org.junit.Test;
 
-import com.zyd.game.jdbc.DriverManagerDataSource;
 import com.zyd.game.jdbc.Jdbc;
+import com.zyd.game.misc.PlatformConfigFixture;
 
 /**
  * <b>真实数据库上的发布与读取契约</b>：验证 {@code db/11-platform-config.sql} 的两张表
@@ -44,10 +32,10 @@ import com.zyd.game.jdbc.Jdbc;
  * {@code GameplayConfigDigestDiffTest} 只证明「摘要与差异算得对」。列名写错、主键少一列、
  * {@code ON DUPLICATE KEY UPDATE} 没生效这些都不会编译失败，只会让发布「看起来成功但读不到」。
  *
- * <h2>为什么用真实建表脚本而不是另写一份夹具</h2>
- * 这两张表是 <b>platform 自己的</b>，所以夹具直接用 {@code db/11-platform-config.sql}：
- * 脚本里加一列而用例没跟上时，这里会立刻红 —— 另写一份夹具则会出现「夹具是新的、线上脚本是旧的」
- * 这种最难查的漂移。脚本里的 {@code USE platform_config} 会被替换成夹具库，
+ * <h2>为什么用真实建表脚本而不是另写一份测试样例</h2>
+ * 这两张表是 <b>platform 自己的</b>，所以测试样例直接用 {@code db/11-platform-config.sql}：
+ * 脚本里加一列而用例没跟上时，这里会立刻红 —— 另写一份测试样例则会出现「测试样例是新的、线上脚本是旧的」
+ * 这种最难查的漂移。脚本里的 {@code USE platform_config} 会被替换成测试库，
  * 用例<b>不会</b>碰生产库。
  *
  * <h2>为什么缺省跳过</h2>
@@ -57,25 +45,17 @@ import com.zyd.game.jdbc.Jdbc;
  */
 public class JdbcGameplayConfigStoreTest {
 
-    private static final String PROPERTY = "platform.db.properties";
-
-    /** 夹具库名：与生产库 {@code platform_config} 分开，用例只在自己建的库里增删行。 */
+    /** 测试库名：与生产库 {@code platform_config} 分开，用例只在自己建的库里增删行。 */
     private static final String FIXTURE_DATABASE = "platform_test_gameplayconfig";
-
-    /** 建表脚本：与 {@code platform/db/} 下的文件保持一致（这是唯一的结构来源）。 */
-    private static final String SCHEMA_SCRIPT = "11-platform-config.sql";
 
     private static Jdbc jdbc;
 
     @BeforeClass
     public static void openDatabase() {
-        Properties properties = loadProperties();
-        String url = properties.getProperty("url");
-        String user = properties.getProperty("user");
-        String password = properties.getProperty("password");
-        ensureFixtureSchema(new DriverManagerDataSource(url, user, password));
-        DataSource dataSource = new DriverManagerDataSource(withDatabase(url, FIXTURE_DATABASE), user, password);
-        jdbc = new Jdbc(dataSource);
+        // 建库 + 执行建表脚本的动作与运营参数那组用例共用（PlatformConfigFixture）：
+        // 两处各抄一份的代价不是重复本身，而是「一边跑、一边被 Assume 静默跳过」——
+        // 跳过在报告里看起来和「通过」差不多。
+        jdbc = PlatformConfigFixture.open(FIXTURE_DATABASE);
     }
 
     @Before
@@ -240,97 +220,5 @@ public class JdbcGameplayConfigStoreTest {
             assertTrue("消息里要指名问题项（" + expectedFragment + "）：" + expected.getMessage(),
                     expected.getMessage().contains(expectedFragment));
         }
-    }
-
-    private static Properties loadProperties() {
-        String path = System.getProperty(PROPERTY);
-        Assume.assumeTrue("未提供 -D" + PROPERTY + "，跳过真实库用例", path != null && !path.isBlank());
-        Assume.assumeTrue("properties 文件不存在：" + path, Files.isRegularFile(Path.of(path)));
-        Properties properties = new Properties();
-        try (InputStream in = Files.newInputStream(Path.of(path))) {
-            properties.load(in);
-        } catch (IOException e) {
-            Assume.assumeNoException("读不了 properties：" + path, e);
-        }
-        try {
-            Class.forName(properties.getProperty("driver", "com.mysql.cj.jdbc.Driver"));
-        } catch (ClassNotFoundException e) {
-            Assume.assumeNoException("JDBC 驱动不在 classpath（本模块不声明驱动依赖）", e);
-        }
-        return properties;
-    }
-
-    /** 把 JDBC URL 里的库名换掉（{@code jdbc:mysql://host:port/db?params} → 换成夹具库）。 */
-    private static String withDatabase(String url, String database) {
-        if (url == null || url.isEmpty()) {
-            throw new IllegalStateException("<JdbcGameplayConfigStoreTest> properties 里没有 url");
-        }
-        int slash = url.lastIndexOf('/');
-        int query = url.indexOf('?', slash);
-        String suffix = query < 0 ? "" : url.substring(query);
-        return url.substring(0, slash + 1) + database + suffix;
-    }
-
-    /**
-     * 建夹具库并执行 {@code platform/db/11-platform-config.sql} 的建表语句，幂等。
-     *
-     * <p>脚本里的 {@code USE} 一律跳过，改由连接自身的库（夹具库）决定目标 ——
-     * 这样脚本可以继续给运维直接执行，用例也不必再维护第二份 DDL。
-     */
-    private static void ensureFixtureSchema(DataSource base) {
-        String script;
-        try {
-            script = Files.readString(schemaScript(), StandardCharsets.UTF_8);
-        } catch (IOException e) {
-            throw new IllegalStateException("读不了建表脚本：" + schemaScript(), e);
-        }
-        try (Connection connection = base.getConnection();
-             Statement statement = connection.createStatement()) {
-            statement.execute("CREATE DATABASE IF NOT EXISTS `" + FIXTURE_DATABASE
-                    + "` DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_bin");
-            statement.execute("USE `" + FIXTURE_DATABASE + "`");
-            for (String raw : script.split(";")) {
-                String trimmed = stripComments(raw);
-                if (trimmed.isEmpty() || trimmed.toUpperCase(java.util.Locale.ROOT).startsWith("USE ")) {
-                    continue;
-                }
-                statement.execute(trimmed);
-            }
-        } catch (SQLException e) {
-            throw new IllegalStateException("建夹具库失败（检查 properties 指向的账号是否有 CREATE 权限）", e);
-        }
-    }
-
-    /**
-     * 建表脚本的路径：用例既可能从 {@code platform/} 跑（IDE、手工 java），
-     * 也可能从 {@code platform/misc/} 跑（Maven 模块目录），两种都要能找到 ——
-     * 只认一种的结果是另一种下整类被静默跳过，而那种现象看起来像「全绿」。
-     */
-    private static Path schemaScript() {
-        Path cwd = Path.of(System.getProperty("user.dir", ".")).toAbsolutePath().normalize();
-        List<Path> candidates = new ArrayList<Path>();
-        candidates.add(cwd.resolve("db").resolve(SCHEMA_SCRIPT));
-        candidates.add(cwd.resolve("..").resolve("db").resolve(SCHEMA_SCRIPT));
-        candidates.add(cwd.resolve("misc").resolve("..").resolve("db").resolve(SCHEMA_SCRIPT));
-        for (Path candidate : candidates) {
-            Path normalized = candidate.normalize();
-            if (Files.isRegularFile(normalized)) {
-                return normalized;
-            }
-        }
-        throw new IllegalStateException("找不到建表脚本 " + SCHEMA_SCRIPT + "，试过：" + candidates);
-    }
-
-    /** 去掉行注释与空行：脚本是给人读的，直接用 JDBC 执行要先把注释剥掉。 */
-    private static String stripComments(String raw) {
-        StringBuilder builder = new StringBuilder();
-        for (String line : raw.split("\\R")) {
-            String trimmed = line.trim();
-            if (trimmed.isEmpty() || trimmed.startsWith("--")) {
-                continue;
-            }
-            builder.append(line).append('\n');
-        }
-        return builder.toString().trim();
     }
 }

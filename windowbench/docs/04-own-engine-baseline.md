@@ -23,16 +23,16 @@
 **判据（改动后必看）**：改 `client/MessageCodec` 的帧布局、或改 engine 的
 `AbstractCmdPb*` / `CmdPayloadFormat`，这两条必须一起跑 —— 只跑本模块的自洽用例会漏。
 
-### 八·一、自建 proto 夹具会**污染进程级池**，进而打挂别人的用例（2026-10-10 踩到）
+### 八·一、自建 proto 测试样例会**污染进程级池**，进而打挂别人的用例（2026-10-10 踩到）
 
 **触发条件**：给兼容用例自建一份"最小描述符集 + 映射 XML"（engine 的
-`CmdPbWireFormatTest` 就是这么做），再喂给 `ProtobufDescriptorPool` / `ProtobufMappingPool`。
+`CmdPbWireFormatTest` 就是这么做），再传给 `ProtobufDescriptorPool` / `ProtobufMappingPool`。
 
 **后果**：这两个池是**进程级单例**，且**行为不对称** —— 实测：描述符池会被后一次
 `loadFiles` **替换**，而映射池**保留**旧条目。于是自建的 `cmd` 留在映射池里、
 它的描述符却没了，`PbCodecTest` 的"池里每个 cmd 都必须查得到类"这条不变量当场失败
 （报错是 `message type(windowbench.wire.fixture.TestRequest) not exist!`，
-看起来像"夹具的 proto 写错了"，实际是**别人的用例**被打挂）。
+看起来像"测试样例的 proto 写错了"，实际是**别人的用例**被打挂）。
 
 **做法**：兼容用例只加载**仓库里真实的那两份产物**（`PbCodec.load()`，与 `PbCodecTest` 同口径），
 不要往池里塞自建条目。真实协议本来就是这两条用例该覆盖的对象。
@@ -153,7 +153,7 @@ java -Dstdout.encoding=UTF-8 -cp "target\test-classes;target\classes;<cp-test.tx
   且留底里已写明"本次不构成基准结论" —— 脚本据此判断，不要看 `platform-results/` 有没有新目录。
 - **实测（2026-10-14，本机 12 核，两个进程）**：`--engine=external --mode=lane --conns=4 --duration=5`
   → 36 997 往返/秒、`errors=0`（每条请求都跨进程走完 TCP → 泳道 → 扩展 → 回包），
-  两侧夹具 SHA256 逐字节相同；同参数 `in-process` 是 41 782 往返/秒。留底见
+  两侧测试样例 SHA256 逐字节相同；同参数 `in-process` 是 41 782 往返/秒。留底见
   `platform-results/2026-10-14_151708-own-engine-lane`（external）与 `..._152018-own-engine-pingpong`（in-process）。
   **这两组数只用来证明"模式能跑通"，不是容量结论**（4 连接、5 秒、单次重复）。
 
@@ -166,7 +166,7 @@ java -Dstdout.encoding=UTF-8 -cp "target\test-classes;target\classes;<cp-test.tx
 | `pingpong`（默认） | `PING_PONG(3)` + JSON | **不过**（心跳处理器有意同步处理） | 传输层这一层能跑多少（上界） |
 | `lane` | `CmdPbWithoutSeq(2)` + 真 protobuf，由自带扩展回 `value+1` | **过**（`MessageAsynHandler` → `SessionRequestLane`） | 每条请求都过一次泳道要付多少 |
 
-两者都**不含**：protobuf 的真实业务 schema（lane 用自建夹具）、DB/Redis/RMI 与业务逻辑、
+两者都**不含**：protobuf 的真实业务 schema（lane 用自建测试样例）、DB/Redis/RMI 与业务逻辑、
 WebSocket 端点（自有引擎的 `WebSocketNettyEngine` 要用**舰队模式**去压 —— 见 §二·一·2）。
 所以它回答"引擎**连接 + 单条消息处理**这一层能跑多少"，
 **不是**"整服能承载多少玩家"。
@@ -181,23 +181,23 @@ WebSocket 端点（自有引擎的 `WebSocketNettyEngine` 要用**舰队模式**
 `MetricGlossary`）、`windows.tsv`（每个连接档位每次重复一行）、`steps.tsv`、
 `conclusion.txt`（结论 + 适用前提）、`engine-config/`（**本次用的引擎配置**，含
 `engine.yaml` / `handler.yaml`，UDP 还有 `transport.yaml`，lane 模式还有 `extension.yaml`
-与 `proto/` 夹具）；
+与 `proto/` 测试样例）；
 另有跨运行汇总 `platform-results/windows-history.tsv`。列名在 `MetricGlossary.OWN_ENGINE_ENTRIES` 里，
 **新增列必须同时登记**，否则报告里那一列没有注解（`HtmlReportTest` 对 actor 表就是这么守的）。
 
 ### 十一·一、`--mode=lane`：过泳道的负载怎么造（2026-10-12）
 
-**负载形状**：`OwnEngineLaneProtocol`（自建 protobuf 夹具，cmd `B_1`，
+**负载形状**：`OwnEngineLaneProtocol`（自建 protobuf 测试样例，cmd `B_1`，
 `BenchLaneRequest{int32 value, string filler}` 上行、`BenchLaneResponse{int32 value}` 下行）
 + `OwnEngineLaneExtension`（`@ListenCmdPbRequest(B_1)`，回 `value+1`）。
 链路：`CmdPbWithoutSeqMessageHandler → SessionRequestLane.submitCritical → 会话 actor 邮箱 →
 反序列化 → CmdRequestDispatcher → 扩展方法 → 序列化 → 回包`。
 
-**为什么自建夹具而不是用业务服工程的真实产物**：
+**为什么自建测试样例而不是用业务服工程的真实产物**：
 ① 基准要自包含 —— 真实产物由会被移除的 `业务服工程` 的 generate-sources 产出，
 把基准绑上去等于"自有引擎能跑多少"取决于一个待删模块构建过没有；
 ② 两个 proto 池是**进程级单例**，若使用真实 cmd（`0_0`）就得覆盖真实映射（污染同 JVM 的其它用例，
-见 §八·一）。夹具用真实产物里不存在的 `B_1` 就避开了这个两难。
+见 §八·一）。测试样例用真实产物里不存在的 `B_1` 就避开了这个两难。
 为此 `PbCodec` 加了 `load(dir, mapping, requiredCmd)` 重载（原版把自检 cmd 写死成 `0_0`），
 两参数版行为不变。
 
@@ -461,14 +461,14 @@ UDP 的 `errors` 是**丢包计数**（超时记一次失败后**继续压** —
 由 `UdpLink.close()` 一起关 —— 与真实客户端同形（玩家登录后 TCP 一直连着）。
 **判据一句话**：UDP 基准的可靠通道生命周期必须 **≥** 被测 UDP 连接的生命周期。
 
-**为什么凭证走 hex 字符串而不是 `bytes` 字段**：客户端要把它**原样**塞进认领帧，hex 是双射
+**为什么凭证走 hex 字符串而不是 `bytes` 字段**：客户端要把它**原样**写入认领帧，hex 是双射
 （16 字节 ↔ 32 字符）且不依赖"这个包装库的 `getValue` 到底返回什么类型" ——
 后者的代价是"认领永远 BAD_TOKEN"，而两端看起来都正常。
 
 **票必须绑到引擎里"真实存在"的会话上（2026-10-16 D5 之后的新约束）**：登记表在认领时会拿绑定去问
 "签发这张票的可靠会话还在不在"，而引擎在**每个已认领会话的业务数据报**上也会再查一次 ——
 所以"编造一个 `SessionIdentifier` 去领票"这条老写法（测试树里图省事用过）现在会拿到
-`EXPIRED`，就算硬塞进去，那条会话的第一个业务数据报也会被丢并关掉。
+`EXPIRED`，就算硬写进去，那条会话的第一个业务数据报也会被丢并关掉。
 **测试树的对应改法**（`client/UdpTransportTest.claim(...)`）：本用例的引擎只配了 UDP 端点、
 没有可靠通道，所以它先发一个**形状不完整**的数据报把服务端会话建出来（会话由源地址建立），
 用 `UdpSessionManager.sessionFor(peer)` 拿到句柄、再拿它去 `issue(...)`。

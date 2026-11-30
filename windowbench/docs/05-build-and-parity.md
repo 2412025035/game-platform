@@ -38,6 +38,37 @@
 的检出里这 9 个类 skipped、其余全绿（T07「无 server 可构建」，见
 `platform-results/2026-11-23_t07-no-server/`）。
 
+#### 补丁（2026-11-30）：机制覆盖不再依赖外部产物，由自建夹具保证
+
+上面那条留下了一个**真实的覆盖漏洞**：纯 `platform/` 检出时这 9 个类全 skipped，
+于是 `PbCodec` 的编码/解码/缓冲复用/失败快速**零覆盖** —— 改坏了也没人发现
+（T07 的判据是「无外部产物时可构建」，但「可构建 + 零覆盖」不叫交付）。
+
+现在按用途分成两类，**类别写在类名与 javadoc 里**：
+
+| 类别 | 用例 | 依赖 | 何时执行 |
+|---|---|---|---|
+| **机制** | `client/PbCodecMechanicsTest`（10 条） | 自建夹具 `client/CodecMechanicsProtocol` | **永远执行** |
+| **契约** | 上表那 9 个类 | 外部业务服的 `proto_desc_set` | 有产物时执行，否则 skipped |
+
+- 夹具用 `DescriptorProtos` **在代码里现造** `.ds` 与 `proto_mapping.xml`
+  （不是提交二进制文件：二进制进仓库就没人敢改，diff 也不可读）；
+- 包名与 cmd 前缀刻意与真实协议区分（`bench.codec.fixture` / `9_0`、`9_A`），
+  避免与进程级池里的真实类型/cmd 撞名；
+- **为什么机制用例单独一个 JVM**：`ProtobufDescriptorPool` 是「整表替换」、
+  `ProtobufMappingPool` 是「累积」。机制用例用自己的夹具替换描述符池后，
+  同 JVM 里后续跑真实契约用例时映射池里已含夹具 cmd、描述符池里却没有夹具类型，
+  报错是「message type bench.codec.fixture.X not exist」——看起来像协议坏了。
+  所以 `pom.xml` 里用第二个 surefire execution（`codec-mechanics`，`reuseForks=false`）
+  给它独立 fork：**池是进程级单例，隔离方式就该与 JVM 对齐**。
+  另外两个"修法"都不合适 —— 让映射池支持替换会改变生产语义（多文件累积是文档化行为），
+  让契约用例跳过查不到类型的 cmd 等于把真守卫改弱；
+- **1:1 敏感性验证**（2026-11-30）：删掉 `PbCodec.encode` 里的 `sink.reset()` →
+  `encodesDeterministically` / `encodesEmptyMessageToZeroBytes` /
+  `reusedBufferDoesNotLeakPreviousMessage` 三条变红；恢复后 10/10 全绿。
+
+判据：`mvn -pl windowbench test` → 默认执行 **344/0/0/1**，`codec-mechanics` **10/0/0/0**。
+
 ### 手工跑 `target\*.txt`（argfile）时，CWD 必须与 argfile 的写法匹配
 
 **现象**（2026-09-28 实测）：`cd target` 后跑 `java @junit-args.txt`，得到

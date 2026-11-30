@@ -298,7 +298,7 @@ public final class FanOutCostReport {
         return sb.toString();
     }
 
-    /** 与 {@link #groupOnce} 同形的查表，但<b>不</b>建命中名单：用来把"查表"与"建名单"拆开。 */
+    /** 与 {@link #groupOnce} 同形的查表，但<b>不</b>建命中名单：用来把"查表"与"建名单"拆分。 */
     private static int countHits(List<ISessionManager> managers, List<SessionIdentifier> recipients) {
         int hits = 0;
         for (ISessionManager manager : managers) {

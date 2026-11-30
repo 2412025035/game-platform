@@ -28,7 +28,7 @@ import java.util.Map;
  * <h2>XXE 防护（按不可信输入处理）</h2>
  * 这些文件虽然是"自己人写的"，但仍按不可信输入处理：禁用 DOCTYPE 就从根上
  * 断掉"读本地文件 / 发外部请求"这一类问题，且不依赖具体解析器实现。
- * {@code ACCESS_EXTERNAL_*} 是第二道防线（个别老解析器不认识，故单独兜住）。
+ * {@code ACCESS_EXTERNAL_*} 是第二道防线（个别老解析器不认识，故单独保底）。
  */
 public final class SecureXml {
 

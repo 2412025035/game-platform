@@ -15,7 +15,7 @@ import com.zyd.game.misc.zone.ZoneDirectorySnapshot;
 import com.zyd.game.misc.zone.ZoneStatus;
 
 /**
- * 任务书 §8.2 的验收：<b>查询夹具的 classpath 不含 mainserver、旧引擎与旧公共库也能运行</b>，
+ * 任务书 §8.2 的验收：<b>查询测试样例的 classpath 不含 mainserver、旧引擎与旧公共库也能运行</b>，
  * 且不启动监听端口、不初始化用户、不要求游戏服资源库凭据。
  *
  * <p><b>为什么用「类找不到」来断言 classpath</b>：这是唯一能在用例里直接验证「依赖真的没有」

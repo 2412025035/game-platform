@@ -5,7 +5,7 @@
 
 ## 二、三个模式，三个入口，不要互相混
 本工程有三个**互相独立**的运行模式。新增功能时先想清楚它属于哪一个，
-**不要把编排逻辑塞进单次模式，也不要让单次模式承担流程**。
+**不要把编排逻辑写入单次模式，也不要让单次模式承担流程**。
 
 | | 单次命令模式 | 场景编排模式 | **舰队压测模式** |
 |---|---|---|---|
@@ -137,7 +137,7 @@ FleetMain.resolveTarget → ServerWorkspace（读 xml）+ ZoneResolver（查 res
 本机 `127.0.0.1:60201` 上挂的是 zone **18 / 19**，1001 不在表里。
 
 **显式值永远优先**（`withTarget` / `withZoneId` 会清掉 auto 标记），
-所以桩服务器（端口随机）与远程服不受影响 —— `RunFleetAgainstStub` 显式传 `--host/--port/--zone`。
+所以替身服务器（端口随机）与远程服不受影响 —— `RunFleetAgainstStub` 显式传 `--host/--port/--zone`。
 `auto` 的代价是要能连上 resource 库；读不到会明确抛错并给出显式参数的绕行办法，
 **不允许静默猜一个值**。排查用 `FleetMain --list-zones`。
 
@@ -207,9 +207,9 @@ FleetMain.resolveTarget → ServerWorkspace（读 xml）+ ZoneResolver（查 res
    要排除虚拟线程的影响时用 `threads` 配置退回固定线程池。
 5. **错峰登录必须真的错峰**：`loginStaggerMs`。几百个玩家同一瞬间建连，
    测的是"接受连接的队列长度"，不是稳态承载量。两种模式都有用但**不能混着看**。
-   判据用 `PlayerFleet.loginSpanMillis()` 的**实测**铺开时间。
+   判据用 `PlayerFleet.loginSpanMillis()` 的**实测**爬坡时间。
 6. **空转保护**：脚本一轮没发出任何请求时（例如 `idle`）必须让步，
-   否则几十个玩家会把 CPU 吃满，让压测机上的其它玩家和它们的测量一起失真。
+   否则几十个玩家会把 CPU 占满，让压测机上的其它玩家和它们的测量一起失真。
 
 ### 失败必须分类
 
@@ -220,7 +220,7 @@ FleetMain.resolveTarget → ServerWorkspace（读 xml）+ ZoneResolver（查 res
 **失败原因的去重键必须"跨玩家稳定"**（2026-09-29 实测踩到）：`FleetMetrics` 用**原因文本**做去重键，
 所以异常消息里**不能带易变数据**（账号、时间戳、序号）。带上的后果是每个玩家都算一条新原因：
 `sworn-write` 20 玩家一轮，同一成因（建队后一直回 `176005`）被记成 **20 条一模一样的行**，
-把 `MAX_FAILURE_SAMPLES`(20) 的样本上限吃满，而真正要看的"哪个 cmd / 哪种成因"反而被淹没。
+把 `MAX_FAILURE_SAMPLES`(20) 的样本上限占满，而真正要看的"哪个 cmd / 哪种成因"反而被淹没。
 
 做法：
 - 脚本抛异常时**账号只进日志**（`LOG.warn` 里逐玩家可见），消息里不带；
@@ -234,7 +234,7 @@ FleetMain.resolveTarget → ServerWorkspace（读 xml）+ ZoneResolver（查 res
 
 ---
 
-## 二·三、舰队压测的验证方式：桩服务器
+## 二·三、舰队压测的验证方式：替身服务器
 
 `StubGameServer`（test 源码）是**真的 WebSocket 服务端 + 真的协议帧 + 真的 Protobuf**，
 只是业务应答由用例指定。它的价值：

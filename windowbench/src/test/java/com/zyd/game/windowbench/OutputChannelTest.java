@@ -77,7 +77,7 @@ public class OutputChannelTest {
      * （解码成 {@code U+FEFF}），严格解码放行，但 {@code javac -encoding UTF-8} 会直接失败：
      * <pre>{@code Scripts.java:1: 错误: 非法字符: '\ufeff'}</pre>
      * 实测踩到过：用 PowerShell 的 {@code Set-Content -Encoding UTF8}
-     * （Windows PowerShell 5.1 默认<b>带</b> BOM）回写一个源文件，编译就整体挂掉。
+     * （Windows PowerShell 5.1 默认<b>带</b> BOM）回写一个源文件，编译就整体崩溃。
      * 更阴的是它会让"敏感性验证"给出假通过 —— 编译失败后 {@code target/classes} 里还是旧类，
      * 用例照样"全绿"，于是以为缺陷没被用例覆盖，其实是根本没编译进去。
      */

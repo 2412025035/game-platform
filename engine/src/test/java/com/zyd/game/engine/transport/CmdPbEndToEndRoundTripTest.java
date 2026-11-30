@@ -39,11 +39,11 @@ import com.zyd.game.engine.transport.tcp.TCPNettyEngine;
  * <ul>
  * <li><b>覆盖</b>：TCP 上发一条<b>无序号 Protobuf</b> 扩展消息（{@code type=2}），
  * 经泳道（{@code SessionRequestLane} → 会话 actor）分发到
- * {@link CmdPbEndToEndExtension}，收到<b>逐字节钉死</b>的响应帧；
+ * {@link CmdPbEndToEndExtension}，收到<b>逐字节固定</b>的响应帧；
  * 同一连接上连发两条不同 {@code value}，证明响应确实是<b>针对这一条请求</b>生成的。</li>
  * <li><b>不覆盖</b>：整条引擎命令链（{@code engine.start()}）、带序号（{@code type=4}）与
  * JSON 载荷的组合（那 4 种组合由 {@code CmdPbWireFormatTest} 逐字节守着）、
- * 真实业务 schema（夹具是自建的，见 {@link CmdWireFixture}）。</li>
+ * 真实业务 schema（测试样例是自建的，见 {@link CmdWireFixture}）。</li>
  * </ul>
  *
  * <p>
@@ -106,7 +106,7 @@ public class CmdPbEndToEndRoundTripTest {
         Path baseDir = Files.createTempDirectory("xtpb-e2e-base");
         Path workspaceDir = Files.createTempDirectory("xtpb-e2e-workspace");
         Path protoDir = Files.createTempDirectory("xtpb-e2e-proto");
-        // 真的夹具（描述符集 + cmd 映射）—— 这就是启动脚本要注入的"proto 资源路径"的内容
+        // 真的测试样例（描述符集 + cmd 映射）—— 这就是启动脚本要注入的"proto 资源路径"的内容
         CmdWireFixture.write(protoDir);
         Files.writeString(baseDir.resolve("transport.yaml"), String.join("\n",
                 "transportEngines:",

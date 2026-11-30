@@ -304,7 +304,7 @@ YAML 配置解析）。拆出契约层后，扩展编译期只需要 `engine-api
    `CmdPayloadFormat` / `CmdPbRequest` 里的 `ProtobufMessage`）。
    这是"消息模型本身就是 protobuf 的"这一既成事实的延续，不是遗漏。
    （2026-10-26 之前这里写的是两个第三方依赖 `message.api` / `protobuf3.wrapper`：
-   那两个构件没有声明许可证、且只发布在私有仓库，已由自有模块 proto 顶替。）
+   那两个构件没有声明许可证、且只发布在私有仓库，已由自有模块 proto 取代。）
 7. **运行时的具体处理器保留 `GameServerEngine` 字段**：契约基类只持有 `ServerContext`，
    而 `CmdPb*` / `Admin` 处理器要读配置、取分发器、关会话、重载处理器 —— 它们在
    构造器里另存一个强类型 `engine` 引用（`CmdPbMessageHandler.engine` / `AdminMessageHandler.engine`），

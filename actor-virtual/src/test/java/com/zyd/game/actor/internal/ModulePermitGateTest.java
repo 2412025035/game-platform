@@ -15,7 +15,7 @@ import org.junit.Test;
  *
  * <h2>我为什么补这条</h2>
  * 这个类是全模块"背压"的最后一道闸 —— 它错了的表现不是崩溃，而是
- * <b>要么并发打穿（额度形同虚设）、要么被静默钉死（denied 一直涨、吞吐上不去）</b>，
+ * <b>要么并发突破（额度形同虚设）、要么被静默限制住（denied 一直涨、吞吐上不去）</b>，
  * 两种都很难从现象反推。而在我补之前，actor 模块 52 个类只有 12 条用例，
  * <b>额度这条路径一条都没测</b>。
  *
@@ -50,7 +50,7 @@ public class ModulePermitGateTest {
         assertEquals("生效额度必须逐字等于构造参数（不再被窗口收敛）", permit, gate.maxConcurrentTasks());
     }
 
-    /** 释放之后必须能再申请到 —— 否则额度是"一次性"的，跑一轮就永久钉死。 */
+    /** 释放之后必须能再申请到 —— 否则额度是"一次性"的，跑一轮就永久限制住。 */
     @Test
     public void releaseMakesThePermitAvailableAgain() {
         ModulePermitGate gate = new ModulePermitGate(1);

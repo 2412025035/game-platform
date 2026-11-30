@@ -77,7 +77,7 @@ import com.zyd.game.engine.transport.udp.UdpClaimRegistry;
  *
  * <h2>并发约定</h2>
  * 单线程：引擎在自己的 EventLoop 上跑，客户端在这个线程上阻塞收发。
- * 与 {@code KcpTransportRoundTripTest} 同一套夹具，只是多了计数。
+ * 与 {@code KcpTransportRoundTripTest} 同一套测试样例，只是多了计数。
  */
 public final class KcpDatagramPackingReport {
 
@@ -224,7 +224,7 @@ public final class KcpDatagramPackingReport {
         return stats.row("D 裸 KCP：收 " + messages + " 报后 flush 一次（ACK）", messages);
     }
 
-    // ------------------------------------------------------------------ 引擎夹具
+    // ------------------------------------------------------------------ 引擎测试样例
 
     private static EngineHolder startEngine() throws Throwable {
         String originalConfigPath = System.getProperty(SystemPropertyKeys.CONFIG_PATH);
@@ -345,7 +345,7 @@ public final class KcpDatagramPackingReport {
 
     // ------------------------------------------------------------------ 客户端
 
-    /** 一个 UDP 端口 + 一条 KCP 连接；收到的每个数据报都先数分段，再喂给 KCP。 */
+    /** 一个 UDP 端口 + 一条 KCP 连接；收到的每个数据报都先数分段，再传给 KCP。 */
     private static final class Peer implements AutoCloseable {
 
         private final DatagramSocket socket;

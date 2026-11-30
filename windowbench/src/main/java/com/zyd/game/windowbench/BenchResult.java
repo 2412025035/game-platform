@@ -85,7 +85,7 @@ public record BenchResult(
             "e2eP50ms", "e2eP99ms", "e2eMaxMs", "peakRunning", "cpuMax", "mailboxes", "serviceTiming");
 
     /**
-     * 错误信息里带上原始行（便于定位），但截断，避免把整段 runtime 快照塞进日志。
+     * 错误信息里带上原始行（便于定位），但截断，避免把整段 runtime 快照写入日志。
      */
     private static final int RAW_LINE_LIMIT = 240;
 
@@ -265,7 +265,7 @@ public record BenchResult(
     /**
      * 服务时长中位数（毫秒）—— {@code calibrate} 用它换算窗口。
      * <p>
-     * 用 P50 而不是均值：均值会被少数长尾拉高，进而把窗口算大；
+     * 用 P50 而不是均值：均值会被少数长耗时请求拉高，进而把窗口算大；
      * P50 代表"典型一条消息占窗口多久"，更贴近容量规划要的那个数。
      */
     public double serviceMedianMs() {

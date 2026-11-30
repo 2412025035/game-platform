@@ -6,7 +6,7 @@ package com.zyd.game.windowbench.fleet.sworn;
  * <h2>为什么单独一个类</h2>
  * 这些值被四种东西共用：脚本（{@code fleet.script} 里的 {@code SwornReadScript} 等）、
  * 业务原语（{@code fleet.sworn} 里的 {@code SwornTeamOps} / {@code SwornShopOps}）、
- * 桩服务器（测试树）与用例。
+ * 替身服务器（测试树）与用例。
  * 混在脚本类里时，"这条命令号是从哪查来的"要翻一个 1200 行的文件才能找到；
  * 单独放一处之后，改协议只需要看这一个文件。
  * <p>

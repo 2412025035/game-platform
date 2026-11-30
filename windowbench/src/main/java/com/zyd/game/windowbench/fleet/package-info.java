@@ -26,7 +26,7 @@
  * <h2>边界</h2>
  * <p>
  * 本包依赖 {@code client}（真实连接）与通用层，<b>不依赖</b> {@code cli}；
- * 内置脚本与命令树分别在 {@code fleet.script} / {@code fleet.cmd}，业务协议夹具在 {@code fleet.sworn}。
+ * 内置脚本与命令树分别在 {@code fleet.script} / {@code fleet.cmd}，业务协议测试样例在 {@code fleet.sworn}。
  * 配置一律 XML（不写 properties），理由见模块文档：键有层级、需要注释、要能整体 diff。
  */
 package com.zyd.game.windowbench.fleet;

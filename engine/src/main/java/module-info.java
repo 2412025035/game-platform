@@ -42,7 +42,7 @@ module com.zyd.game.engine {
      * 协议层（自有，{@code com.zyd.game.protobuf.support}）：描述符池、cmd 映射池与 ProtobufMessage
      * 出现在本模块的公开签名上（{@code AbstractCmdPbRequest#getProtobufMessage} 等），故 transitive。
      * <p>
-     * 它顶替了原来的 {@code protobuf3.wrapper} + {@code message.api}（2026-10-26 删除：
+     * 它取代了原来的 {@code protobuf3.wrapper} + {@code message.api}（2026-10-26 删除：
      * 两者都没有声明许可证，且只发布在私有仓库）。
      */
     requires transitive com.zyd.game.protobuf.support;

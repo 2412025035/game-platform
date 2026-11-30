@@ -208,7 +208,7 @@ cd platform && mvn -pl windowbench -am install -DskipTests
 # 模式3：先只校验配置（不建任何连接）—— 最省事的第一次运行
 java -cp <完整 classpath> ...cli.FleetMain --dry-run
 
-# 模式3：对着桩服务器演练（不依赖任何外部设施，自己起桩服务器）
+# 模式3：对着替身服务器演练（不依赖任何外部设施，自己起替身服务器）
 java -cp <完整 classpath> ...tools.RunFleetAgainstStub --sweep=30,120,480 --duration=8
 
 # 模式3：压真实游戏服，逐档位找承载边界
@@ -753,7 +753,7 @@ ZoneId   Name             外显编号   启用    在线上限   挂载地址
 `1001` 不存在于这张表里。同一个 `host:port` 挂多个 zone 时 `auto` 取 `ZoneId` 最小的那个，
 要压另一个用 `--zone=<id>`。
 
-**显式值永远优先**，所以连桩服务器（端口随机）与连远程服不受影响 ——
+**显式值永远优先**，所以连替身服务器（端口随机）与连远程服不受影响 ——
 `tools/RunFleetAgainstStub` 就是显式传 `--host/--port/--zone`。
 
 **代价**：`auto` 需要能连上 resource 库（本机是 `<db-host>:3306/resource`）
@@ -829,7 +829,7 @@ java -cp <完整 classpath> com.zyd.game.windowbench.cli.FleetMain ^
 
 ### 7.6 没有真实游戏服也能跑（演练）
 
-`tools/RunFleetAgainstStub` **自己把桩服务器起起来**，不依赖任何外部设施：
+`tools/RunFleetAgainstStub` **自己把替身服务器起起来**，不依赖任何外部设施：
 
 ```bash
 java -cp <classpath> ...tools.RunFleetAgainstStub --sweep=30,120,480 --script=sworn-read --duration=8
@@ -838,7 +838,7 @@ java -cp <classpath> ...tools.RunFleetAgainstStub --sweep=30,120,480 --script=sw
 它是**真的 WebSocket 服务端 + 真的协议帧 + 真的 Protobuf**，只是业务应答由用例指定。
 它验证协议、编解码、连接层状态机、舰队编排、指标与报告 —— 除了"真实业务耗时"以外的每一层。
 
-⚠ 桩服务器回一条只要几百微秒，所以它跑出来的吞吐**不代表真实承载量**。
+⚠ 替身服务器回一条只要几百微秒，所以它跑出来的吞吐**不代表真实承载量**。
 它的价值是让"协议对不对、脚本通不通"和"服务器扛不扛得住"这两个完全不同的问题分开排查。
 
 ### 7.7 留底
@@ -901,7 +901,7 @@ java -cp <classpath> ...tools.RunFleetAgainstStub --sweep=30,120,480 --script=sw
 ### 8.0 按模块分配额度：取值来自线上观测，不要猜
 
 窗口是**全局**闸门；`<Module maxConcurrentTasks="..."/>` 是**按模块**闸门。
-后者写小了会让该模块的吞吐被**静默钉死**（不报错，只是慢），写大了白占窗口与内存 ——
+后者写小了会让该模块的吞吐被**静默固定**（不报错，只是慢），写大了白占窗口与内存 ——
 所以它的数值必须来自数据，不能照抄示例。
 
 **数据从哪来（不需要先知道 λ）**：框架会周期性打印每个模块的额度使用情况，
@@ -921,12 +921,12 @@ java -cp <classpath> ...tools.RunFleetAgainstStub --sweep=30,120,480 --script=sw
 
 | 观测到的 | 结论 | 动作 |
 |---|---|---|
-| `denied > 0` 持续出现 | 额度**不够**，吞吐被它钉死 | 加大该模块的 `maxConcurrentTasks` |
+| `denied > 0` 持续出现 | 额度**不够**，吞吐被它固定 | 加大该模块的 `maxConcurrentTasks` |
 | `denied` 恒为 0、`usage` 低 | 额度有富余 | 调小，把余量让给别的模块 |
 | `denied` 恒为 0、`usage` 贴顶 | 额度在临界，**原因未定** | 先确认吞吐是否已到平台期；也可能下游（DB/RPC）到顶，此时加额度只会让排队更长 |
 
 为什么是 `denied` 而不是 `usage`：`denied` 只在**确实拿不到额度**时 +1，是精确信号；
-`usage` 是采样值，分不清"这个模块只是忙"和"它被额度钉死了"。
+`usage` 是采样值，分不清"这个模块只是忙"和"它被额度限制住了"。
 
 **另外**：模块名写错时覆盖会**静默失效**（回退到 `Common.moduleMaxConcurrentTasks`），
 所以框架会把"配了但没有任何模块登记"的名字**告警一次** —— 看到它就去核对模块名。
@@ -1116,7 +1116,7 @@ java -cp windowbench\target\classes com.zyd.game.windowbench.ClasspathLauncher ^
 |---|---|
 | `cli.FleetMain` | **舰队压测入口**：解析参数、逐档位扫描、渲染承载量结论、留底 |
 | `tools/RunFleet` | **IDE 入口（舰队）**：参数写成常量，点 Run 即可 |
-| `tools/RunFleetAgainstStub` | **IDE 入口（桩服务器演练）**：自己起桩服务器，不依赖任何外部设施 |
+| `tools/RunFleetAgainstStub` | **IDE 入口（替身服务器演练）**：自己起替身服务器，不依赖任何外部设施 |
 | `client/Transport` | **载体接口**（可替换）：只认 `byte[]`，不认识任何协议细节 |
 | `client/TransportFactory` | 载体工厂 SPI：持有跨连接共享的资源（事件循环组） |
 | `client/TransportSelector` | 按名字选载体（`websocket` / …）；换协议的唯一落点 |
@@ -1126,7 +1126,7 @@ java -cp windowbench\target\classes com.zyd.game.windowbench.ClasspathLauncher ^
 | `client/PbCodec` | **业务编码层**：cmd ↔ Protobuf 类名、消息 ↔ 字节 |
 | `client/ProtoAssets` | 定位 proto 产物（`.ds` 描述符集合 / `proto_mapping.xml`） |
 | `client/GameServerConnection` | 载体 + 消息层 + 请求响应关联 + 超时 + 断连失败；`open(factory)` 免接线顺序出错 |
-| `client/StubGameServer`（test） | 桩游戏服：真 WebSocket + 真协议 + 真 Protobuf，业务应答可编程 |
+| `client/StubGameServer`（test） | 替身游戏服：真 WebSocket + 真协议 + 真 Protobuf，业务应答可编程 |
 | `fleet/FleetConfig` | 舰队配置（XML）+ 覆盖入口 + 开跑前的校验 |
 | `fleet/PlayerScript` / `fleet/Scripts` | 玩家脚本 SPI 与内置脚本（`idle` / `sworn-info` / `sworn-read`） |
 | `fleet/VirtualPlayer` | 一个虚拟玩家：连接 + 登录 + 业务请求 + 采点 |

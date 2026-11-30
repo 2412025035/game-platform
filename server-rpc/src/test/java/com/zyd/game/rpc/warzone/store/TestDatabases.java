@@ -31,16 +31,16 @@ import org.junit.Assume;
  *
  * <p><b>为什么是 public</b>：同一份前置现在有两个包要用 —— {@code ...warzone.store} 的真实数据源用例
  * 与 {@code ...warzone.publish} 的发布进程用例（它要起真进程、连真库）。复制一份会让
- * 「夹具库名」「驱动怎么装」在两处各自漂移，而漂移的表现是「一边全绿、另一边静默跳过」。
+ * 「测试库名」「驱动怎么装」在两处各自漂移，而漂移的表现是「一边全绿、另一边静默跳过」。
  */
 public final class TestDatabases {
 
     private static final String PROPERTY = "platform.db.properties";
 
-    /** 夹具库名，与 {@code platform/db/95-test-fixture-zone-directory.sql} 保持一致。 */
+    /** 测试库名，与 {@code platform/db/95-test-fixture-zone-directory.sql} 保持一致。 */
     public static final String FIXTURE_DATABASE = "platform_test_zone";
 
-    /** 夹具脚本文件名，与 {@code platform/db/95-test-fixture-zone-directory.sql} 保持一致。 */
+    /** 建表脚本文件名，与 {@code platform/db/95-test-fixture-zone-directory.sql} 保持一致。 */
     private static final String FIXTURE_SCRIPT = "95-test-fixture-zone-directory.sql";
 
     private static Properties properties;
@@ -75,14 +75,14 @@ public final class TestDatabases {
         return dataSource("url", "platform_warzone");
     }
 
-    /** 指向夹具库 {@code platform_test_zone}：URL 由 {@code url} 换库名得到，不会碰到真实资源库。 */
+    /** 指向测试库 {@code platform_test_zone}：URL 由 {@code url} 换库名得到，不会碰到真实资源库。 */
     public static DataSource fixtureSchema() {
         Properties props = properties();
         return new SimpleDataSource(withDatabase(props.getProperty("url"), FIXTURE_DATABASE),
                 props.getProperty("user"), props.getProperty("password"));
     }
 
-    /** 建夹具结构（执行 {@code platform/db/95-test-fixture-zone-directory.sql}），幂等。 */
+    /** 建测试样例结构（执行 {@code platform/db/95-test-fixture-zone-directory.sql}），幂等。 */
     public static void ensureFixtureSchema() throws SQLException {
         Path script = fixtureScript();
         String sql;

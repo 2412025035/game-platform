@@ -17,8 +17,8 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * 不能只是「有个开关」。
  *
  * @param enabled   是否记录审计；默认 {@code true}
- * @param skipPaths 不记录审计的路径前缀；默认只有健康探针。
- *                  健康探针由部署系统高频调用，记进去只会把真正的信号淹掉
+ * @param skipPaths 不记录审计的路径前缀；默认是健康探针与前端静态资源
+ *                  （见 {@link #DEFAULT_SKIP_PATHS}）
  * @param jdbc      管理库连接信息；{@code enabled=true} 时必填
  */
 @ConfigurationProperties("gm.audit")
@@ -39,8 +39,21 @@ public record GmAuditProperties(boolean enabled, List<String> skipPaths, Jdbc jd
     public record Jdbc(String url, String username, String password, String driver) {
     }
 
-    /** 默认跳过路径：健康探针。 */
-    public static final List<String> DEFAULT_SKIP_PATHS = List.of("/actuator/health");
+    /**
+     * 默认不记审计的路径前缀。
+     *
+     * <p><b>为什么把静态资源排除</b>（2026-11-27 加界面后实测）：页面每次加载都会请求
+     * {@code /assets/index-*.js} 与 {@code .css}，不排除的话审计表里每次刷新多两行，
+     * 而它们不携带任何「谁做了什么」的信息 —— 审计是证据，不能被噪音淹掉。
+     *
+     * <p><b>为什么 {@code /} 不排除</b>：它代表「有人打开了管理端」，是唯一能看出
+     * 「谁在用这个后台」的信号；排除它就等于放弃这条线索。它一次加载只有一行，不是噪音。
+     *
+     * <p>注意这里按<b>前缀</b>匹配（{@link com.zyd.game.gm.audit.AuditFilter#shouldNotFilter}），
+     * 所以不能加 {@code "/"} —— 那会把所有路径都跳过。
+     */
+    public static final List<String> DEFAULT_SKIP_PATHS =
+            List.of("/actuator/health", "/assets/", "/index.html", "/favicon.ico");
 
     public GmAuditProperties {
         skipPaths = (skipPaths == null || skipPaths.isEmpty()) ? DEFAULT_SKIP_PATHS : List.copyOf(skipPaths);

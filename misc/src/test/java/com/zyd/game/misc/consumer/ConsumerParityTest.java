@@ -24,7 +24,7 @@ import com.zyd.game.misc.zone.ZoneDirectorySnapshot;
 import com.zyd.game.misc.zone.ZoneStatus;
 
 /**
- * 三类角色消费夹具的验收（任务书 §8.2）：<b>同一版本在三个消费者中得到相同的成员、
+ * 三类角色消费样例的验收（任务书 §8.2）：<b>同一版本在三个消费者中得到相同的成员、
  * 反向索引和内容摘要</b>，且各自的「拿快照方式」差异被显式表达。
  *
  * <p>三条角色特有的行为各有一条用例守着，因为它们正是「同一版本给出不同答案」的来源：
@@ -118,7 +118,7 @@ public class ConsumerParityTest {
         }
     }
 
-    // ------------------------------------------------------------------ 跨服：钉死版本并拒绝错版本
+    // ------------------------------------------------------------------ 跨服：固定版本并拒绝错版本
 
     @Test
     public void crossServerShouldPinVersionAndRejectMismatch() {

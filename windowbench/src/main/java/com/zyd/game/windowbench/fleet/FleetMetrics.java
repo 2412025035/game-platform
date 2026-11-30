@@ -69,7 +69,7 @@ public final class FleetMetrics {
      * <p>
      * 为什么必须记：只有"失败 N 次"而没有原因，等于没有信息 —— 压测报告会变成
      * "不干净，请自查"。而且失败原因往往只有少数几种（端口错、业务码拒绝、协议不匹配），
-     * 记前若干条加上去重就够定位了。限量是为了防止一次几十万次失败把内存吃满。
+     * 记前若干条加上去重就够定位了。限量是为了防止一次几十万次失败把内存占满。
      */
     private static final int MAX_FAILURE_SAMPLES = 20;
     private final java.util.Set<String> failureSamples = java.util.concurrent.ConcurrentHashMap.newKeySet();
@@ -226,7 +226,7 @@ public final class FleetMetrics {
      * 这是压测工程最容易被忽略、代价却最大的一环：只有"失败 N 次"而没有原因，
      * 报告就变成"不干净，请自查"。而失败原因通常只有少数几种（端口错、zoneId 不匹配、
      * 业务码拒绝、协议对不上），记前若干条去重样本就能直接定位。
-     * 有上限是为了防止几十万次失败把内存吃满。
+     * 有上限是为了防止几十万次失败把内存占满。
      */
     public void recordFailureCause(Throwable cause) {
         if (cause == null || failureSampleCount.get() >= MAX_FAILURE_SAMPLES) {
@@ -423,7 +423,7 @@ public final class FleetMetrics {
      * <p>
      * 为什么用快照相减而不是每段各自一套计数器：计数器在采集路径上是热路径
      * （{@link LongAdder} 的加和是几十纳秒级），让每个玩家每次请求都去判断"现在属于哪一段"
-     * 会把测量开销塞进被测路径。快照相减把这段开销挪到了窗口边界上，只发生两次。
+     * 会把测量开销写入被测路径。快照相减把这段开销挪到了窗口边界上，只发生两次。
      */
     public Counters counters() {
         return new Counters(attempts.sum(), successes.sum(), timeouts.sum(), disconnects.sum(),

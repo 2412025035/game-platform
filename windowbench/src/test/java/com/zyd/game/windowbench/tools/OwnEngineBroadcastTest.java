@@ -93,7 +93,7 @@ public class OwnEngineBroadcastTest {
         Path baseDir = Files.createTempDirectory("wb-broadcast-base");
         Path workspaceDir = Files.createTempDirectory("wb-broadcast-workspace");
         Path protoDir = baseDir.resolve("proto");
-        // 两套夹具写进同一个目录：认领（可靠通道登录）与广播（订阅/推帧/补帧）。
+        // 两套测试样例写进同一个目录：认领（可靠通道登录）与广播（订阅/推帧/补帧）。
         OwnEngineClaimProtocol.writeFixture(protoDir);
         OwnEngineBroadcastProtocol.writeFixture(protoDir);
 

@@ -79,7 +79,7 @@ public class LogSinkTickSinkTest {
         assertTrue(LogSinkTickSink.EVENT_FAILED.matches("[a-z][a-z0-9]*(\\.[a-z0-9]+)*"));
     }
 
-    // ------------------------------------------------------------------ 夹具
+    // ------------------------------------------------------------------ 测试样例
 
     private static TickReport report(TickReport.PeriodDecision... decisions) {
         return new TickReport(NOW, List.of(decisions));

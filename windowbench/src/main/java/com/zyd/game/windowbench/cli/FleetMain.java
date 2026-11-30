@@ -34,7 +34,7 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * <b>舰队压测</b>的命令行入口：连真实（或桩）游戏服，压 N 个虚拟玩家。
+ * <b>舰队压测</b>的命令行入口：连真实（或替身）游戏服，压 N 个虚拟玩家。
  * <p>
  * 这是压测工程的"第三套模式"，与另外两套分工明确：
  * <table border="1">
@@ -85,7 +85,7 @@ import java.util.Map;
  * {@code --zone=auto} 用该 {@code host:port} 反查 resource 库的 {@code ZoneConfig}。
  * 为什么要这么做：手工填错 zoneId 的表现是"连上了、握手成功、然后登录被业务拒绝"，
  * 与"服务端撑不住"看起来一模一样（第一次压本机服时填了 1001，实际是 18/19，
- * 表现为 2 个玩家 4 次登录全失败）。显式写死的值永远优先，所以连桩服务器不受影响。
+ * 表现为 2 个玩家 4 次登录全失败）。显式写死的值永远优先，所以连替身服务器不受影响。
  *
  * <h2>压测机与游戏服分离（独立压测机）</h2>
  * 压测端<b>不需要</b>和游戏服在同一台机器上。反过来讲，两者同机时压测端自己的开销
@@ -270,7 +270,7 @@ public final class FleetMain {
      *   <li>{@code zoneId="auto"} → 用上面得到的 {@code host:port} 查 resource 库的
      *       {@code ZoneConfig.HostPort4MainServer}。</li>
      * </ol>
-     * 显式写死的值永远优先 —— 连桩服务器/连别的环境时不受影响。
+     * 显式写死的值永远优先 —— 连替身服务器/连别的环境时不受影响。
      */
     private static Resolution resolveTarget(FleetConfig config, Map<String, String> options) {
         boolean needHost = config.isHostAuto() || config.isPortAuto();

@@ -164,7 +164,7 @@ public class ActorManagerRoutingTest {
      * 超预算时必须让人一眼看出"该降哪个"或"窗口要抬到多少"。
      * <p>
      * 用例同时守住边界：{@code Σ == 窗口} 必须<b>被接受</b>（每个模块仍受自己额度限制，
-     * 所以"某模块吃满窗口"在有两个模块时依然不可能发生）。
+     * 所以"某模块占满窗口"在有两个模块时依然不可能发生）。
      */
     @Test(timeout = 30_000L)
     public void shouldRejectModulePermitBudgetOverflow() {

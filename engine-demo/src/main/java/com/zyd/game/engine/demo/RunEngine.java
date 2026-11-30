@@ -42,7 +42,7 @@ import com.zyd.game.engine.transport.AbstractTransportEngine;
  * <li><b>做</b>：{@code new GameServerEngine()} → {@code start()} → 打印每个传输引擎<b>实际</b>绑到的
  * 端口（配置里写 {@code 0} 时只有 {@code getBoundPort()} 能回答）→ 阻塞，直到 Ctrl+C
  * （shutdown hook 里优雅关闭并等待终止）或 {@code --seconds} 到点。</li>
- * <li><b>不做</b>：我不让它写配置、改系统属性、生成 proto 夹具 —— 那些是"启动引擎的一方"的责任。
+ * <li><b>不做</b>：我不让它写配置、改系统属性、生成 proto 测试样例 —— 那些是"启动引擎的一方"的责任。
  * 我这样切是因为：一旦让压测端替引擎决定前提，"引擎侧的前提"就变成了压测端的私货，
  * 报告里的数字也就没有明确的适用前提了。</li>
  * </ul>
@@ -88,7 +88,7 @@ public final class RunEngine {
         GameServerEngine engine = new GameServerEngine();
         engine.start();
         if (!engine.isRunning()) {
-            // 我在这里显式收口启动失败：否则调用方会以为"引擎在跑、只是连不上"，跑去查网络 ——
+            // 我在这里显式统一处理启动失败：否则调用方会以为"引擎在跑、只是连不上"，跑去查网络 ——
             // 我踩过同一形状的坑（日志绑定缺失，失败原因被 NOP logger 吞掉），所以宁可多打一行。
             System.err.println("[RunEngine] 引擎启动失败（见上方日志）：本次不监听任何端口，退出码 1。");
             System.exit(1);

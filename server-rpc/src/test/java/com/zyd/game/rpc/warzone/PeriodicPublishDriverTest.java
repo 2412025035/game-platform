@@ -135,7 +135,7 @@ public class PeriodicPublishDriverTest {
         assertEquals(INTERVAL_MS, driver.intervalMs());
     }
 
-    // ------------------------------------------------------------------ 夹具
+    // ------------------------------------------------------------------ 测试样例
 
     private PeriodicPublishDriver newDriver(PeriodicPublisher publisher, CountingSink sink) {
         PeriodicPublishDriver driver = new PeriodicPublishDriver(executor, publisher, INTERVAL_MS,

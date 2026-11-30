@@ -14,7 +14,7 @@
 > **不在本列但容易混淆的两处**（2026-10-26）：
 > <ul>
 > <li><code>platform/base-util</code> 与 <code>platform/protobuf-support</code> 是**自有的重写**，
-> 不是第三方代码的移植：它们顶替了 <code>旧构件 utils</code> /
+> 不是第三方代码的移植：它们取代了 <code>旧构件 utils</code> /
 > <code>dbconnector</code> / <code>protobuf3-wrapper</code> / <code>message-api</code>
 > 这几个**没有声明许可证**的构件，但代码是按本工程实际用到的语义重新实现的
 > （只依赖 JDK 与 protobuf 官方 API），没有复制它们的实现；</li>
@@ -139,3 +139,19 @@ SOFTWARE.
 上游 `LICENSE.txt` 一起带上（放进发行包的 `licenses/` 或 `META-INF/`）。
 **不要**把 Jedis 源码拷进本仓库：那会把 MIT 的声明义务带进自有源文件头，而本仓库的约定是
 `.java` 不加逐文件许可证头（见 `README.md` 的「许可」一节与 `copilot-instructions.md` 的四条硬约束）。
+
+---
+
+## 3. 前端 —— Vue 3.5.13 + Element Plus 2.8.8（打包进构建产物）
+
+| 项 | 内容 |
+|---|---|
+| 上游 | <https://github.com/vuejs/core>（Vue 3.5.13）、<https://github.com/element-plus/element-plus>（Element Plus 2.8.8） |
+| 许可 | 两者都是 **MIT** |
+| 版权 | Vue：Copyright (c) 2018-present, Yuxi (Evan) You and Vue contributors；Element Plus：Copyright (c) 2020-present Element Plus |
+| 本仓库位置（源码） | `config-export/frontend/`（config-studio）、`gm/frontend/`（GM 管理端）；`package.json` 钉死版本 |
+| 本仓库位置（产物，已提交） | `config-export/src/main/resources/studio/`、`gm/src/main/resources/static/`（`index.html` + `assets/index-<hash>.js|css` + `build-info.json`） |
+| 为什么提交构建产物 | 使用方（策划 / 部署机）没有 node；`mvn install` 也**不允许**依赖 node。代价是「改了源码忘了构建」，由 `StudioBundleTest` / `GmBundleTest` 的源码哈希守卫兜住 |
+| 为什么不是二进制依赖 | 前端库最终以**打包后的 JS/CSS** 进入本仓库，属于「源码形式纳入」的第三方代码，所以按本表登记 |
+| 合规要点 | 打包会压缩掉注释，MIT 要求的「保留版权声明」由**本文件**承担（随仓库与发行包一起分发）；升级时更新本表版本号，并在两处 `package.json` 里钉住同一版本 |
+| 升级方式 | 改 `package.json` → `npm install` → `npm run build` → 提交 `package-lock.json` 与产物；两个 Bundle 守卫会验证产物与源码一致 |

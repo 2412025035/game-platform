@@ -25,7 +25,7 @@ public record ItemSnapshotReply(long userId, String source, long readAtMs, List<
     /** 数据来源：持久化。 */
     public static final String SOURCE_STORE = "store";
 
-    /** 单次快照的行数上限：防止一个异常用户把应答撑爆（解码端按它校验，不只靠服务端自觉）。 */
+    /** 单次快照的行数上限：防止一个异常用户让应答过大（解码端按它校验，不只靠服务端自觉）。 */
     public static final int MAX_ROWS = 4096;
 
     public ItemSnapshotReply {

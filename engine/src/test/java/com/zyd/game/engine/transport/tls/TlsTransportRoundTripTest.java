@@ -123,7 +123,7 @@ public class TlsTransportRoundTripTest {
         tlsTcpPort = boundPort(plainAndTlsEngine, 1);
         wssPort = boundPort(plainAndTlsEngine, 2);
 
-        // 引擎 B：wss + clientAuth=require，信任夹具里的客户端自签证书（它自己就是信任锚）。
+        // 引擎 B：wss + clientAuth=require，信任测试样例里的客户端自签证书（它自己就是信任锚）。
         mtlsEngine = startEngine(String.join("\n",
                 "transportEngines:",
                 "  - className: \"" + WebSocketNettyEngine.class.getName() + "\"",

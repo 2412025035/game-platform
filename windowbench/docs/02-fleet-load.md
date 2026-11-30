@@ -36,7 +36,7 @@
   **这行日志是"按模块分配"唯一的现场证据**：`effective != requested` 现在只可能来自代码里写死的额度，
   不再可能来自窗口。
 
-**取值从哪来（这是 `<Module>` 唯一容易做错的一步）**：额度写小了会让该模块吞吐被**静默钉死**
+**取值从哪来（这是 `<Module>` 唯一容易做错的一步）**：额度写小了会让该模块吞吐被**静默固定**
 （不报错，只是慢）；写大了白占窗口。所以**不要照抄任何示例数字**，必须来自下面两条路之一。
 
 1. **线上观测（推荐，不需要猜 λ）**：框架现在会周期性打印每个模块的额度使用情况
@@ -65,14 +65,14 @@
    实测 `inFlight=3` 而 **`peak=200`**：按瞬时值会把 200 的并发需求读成 3（差 66 倍）。
    在那之前还踩过一次更直接的：`sworn-write` 让 5 个玩家建队/退队 37 轮、服务端真的
    创建出了 `UserSwornTeamActor`，而当分钟的 `inFlight` 仍是 0 —— 当时的误判方向是
-   "脚本没打到模块"，实际是**采样点落空**。`usage` 同样分不清"这个模块只是忙"和"它被额度钉死了"。
+   "脚本没打到模块"，实际是**采样点落空**。`usage` 同样分不清"这个模块只是忙"和"它被额度限制住了"。
    （这段的实现与并发约定在 `server/上游基础框架工程的 copilot-instructions.md` §四，两处不重复。）
 
    **`peak=0` 不能解释成"额度配大了"**：它有两种来源 —— "真没流量"与"有流量但从不并发"，
    只有后者支持调小。所以上报里的调小建议带 `peak >= 1` 前置条件；看到 `peak=0` 先问
    "这个模块这一轮到底有没有被压过"。
    `denied` 是**精确**信号（只在 `tryAcquireModulePermit()` 失败时 +1，热路径零开销）；
-   `usage` 是采样值，分不清"这个模块只是忙"和"它被额度钉死了" —— 这就是过去
+   `usage` 是采样值，分不清"这个模块只是忙"和"它被额度限制住了" —— 这就是过去
    `modulePermitSnapshot()` 虽然实现了却定不出值的原因（而且**生产代码里零调用**，
    观测出口只存在于压测工程里）。
    模块名写错时覆盖会静默失效，所以框架会把"配了但没有任何模块登记"的名字**告警一次**。
@@ -405,7 +405,7 @@ java @target\arg-fleet.txt --script=sworn-write --players=200 --duration=180
 异常消息里直接写"若所有玩家都这样，先看服务端 error 日志有没有
 `Can't find method ... processUserCreateSwornTeamAsync` —— 那说明主服 RMI 连到了远端跨服"。
 同时**账号不再进异常消息**（只进日志）：`FleetMetrics` 用原因文本做去重键，
-消息里带 account 会让 20 个玩家刷出 20 条一模一样的行，把样本上限吃满。
+消息里带 account 会让 20 个玩家刷出 20 条一模一样的行，把样本上限占满。
 `FleetMetrics.normalizeForDedup` 再兜一层（把 `account=`/`userId=` 换成占位符），
 让"报告可读"不依赖每个脚本作者都记得那条约定。
 
@@ -461,7 +461,7 @@ java @target\gate-global-args.txt    # = moduleGate --adapterClass=…SwornGloba
 
 **同理别看 `usage`**：它是收尾时刻的瞬时采样，收尾时在途必然接近 0 ——
 实测每一档 `usage=0%` 而 `peak=permit`（512 档 `usage=0%, peak=512`）。
-只看 `usage` 会把"额度一直吃满"读成"额度有富余"。
+只看 `usage` 会把"额度一直占满"读成"额度有富余"。
 
 **三条必须一起看的限定（否则这些数字会被误用）**：
 
@@ -503,7 +503,7 @@ java @target\gate-global-args.txt    # = moduleGate --adapterClass=…SwornGloba
 **做法**：把"一个虚拟玩家能做的事"拆成**原语（命令）**，用 XML 把它们排起来。
 
 ```
-java @target\fleet-scenario-stub.txt        # 对着桩跑一遍（无需游戏服）
+java @target\fleet-scenario-stub.txt        # 对着替身跑一遍（无需游戏服）
 java @target\fleet-list-commands.txt        # 列出全部原语（清单来自注册表，不会与实现漂移）
 ```
 
@@ -586,12 +586,12 @@ java @target\fleet-list-commands.txt        # 列出全部原语（清单来自�
 
 ### 八、已知飘用例：`PlayerFleetTest#loginStaggerShouldActuallySpreadPlayers`
 
-断言"登录铺开时间 ≥ 180ms（含错峰）"。**2026-09-22 实测**在机器有负载时得到 **173ms**
+断言"登录爬坡时间 ≥ 180ms（含错峰）"。**2026-09-22 实测**在机器有负载时得到 **173ms**
 （同一份代码紧接着复跑两次都通过）。判读方式：**先复跑**；两次以上复跑都失败才当回归。
 修的方向是放宽阈值或改成"相对错峰间隔的比例"，但那会削弱它的判别力，所以暂时保留原阈值。
 
-**证据**：`platform-results/2026-09-22_180509-fleet/`（XML 编排跑桩，30/30 在线、业务成功率 100%、
-125801.5 请求/秒）与 `platform-results/2026-09-22_181117-fleet/`（内置 `sworn-read` 跑桩，
+**证据**：`platform-results/2026-09-22_180509-fleet/`（XML 编排跑替身，30/30 在线、业务成功率 100%、
+125801.5 请求/秒）与 `platform-results/2026-09-22_181117-fleet/`（内置 `sworn-read` 跑替身，
 125613.7 请求/秒）；`OK (240 tests)`；doclint 输出 0 行。
 
 **第二个飘的方法（2026-10-16 发现，2026-10-19 定位并修掉）：`PlayerFleetTest#idleScriptShouldHoldConnectionsWithoutSpinning`**
@@ -626,7 +626,7 @@ java @target\fleet-list-commands.txt        # 列出全部原语（清单来自�
 `PlayerScriptXmlTest.java:426` 与 `CrossPlayerScenarioTest.java:41` 都用
 `Path.of("src", "main", "resources", "windowbench", "scenarios", "sworn-team-pair.xml")`。
 
-**后果**：改完 XML 只跑"冒烟"（打桩 / 打真实服）**不能**证明用例还过 ——
+**后果**：改完 XML 只跑"冒烟"（用替身 / 打真实服）**不能**证明用例还过 ——
 `PlayerScriptXmlTest` 会断言脚本名，`CrossPlayerScenarioTest` 还会对这个文件做
 字符串替换（`.replace("name=\"sworn-team-pair\"", ...)`）生成多档位版本；
 改了 XML 里的一段结构，可能把那些替换与断言一起改坏。
@@ -656,7 +656,7 @@ java @target\fleet-list-commands.txt        # 列出全部原语（清单来自�
 **跑法**
 
 ```
-java @target\fleet-pair-stub.txt     # 有状态桩，不需要游戏服；结果里能看见"每队几人"
+java @target\fleet-pair-stub.txt     # 有状态替身，不需要游戏服；结果里能看见"每队几人"
 ```
 
 示例编排：`src\main\resources\windowbench\scenarios\sworn-team-pair.xml`。
@@ -756,14 +756,14 @@ java @target\fleet-pair-stub.txt     # 有状态桩，不需要游戏服；结�
 
 - `RendezvousTest`（9 条）：**key 不串**（第 1 组取不到第 0 组的值 —— 串组时每条请求都会成功，
   是最难查的一类）、有界等待、计数、重置不清队列、积压视图。
-- `CrossPlayerScenarioTest`（5 条）：闭环真的发生（**从桩的状态断言"B 的队号变成 A 的队号"**，
+- `CrossPlayerScenarioTest`（5 条）：闭环真的发生（**从替身的状态断言"B 的队号变成 A 的队号"**，
   而不是断言返回码 —— 后者在"B 申请了别的队"时也会通过）、
   配对按序号确定且两遍一致、等超时判成前提问题而不是容量问题、
   落单队长发布不算失败、**多档位不串档**。
 - `PlayerScriptXmlTest` 扩展：`<group>` 解析与校验、未知角色报错、
   守卫内的 cmd 仍进计划、`timeoutMs` 必填。
 - 端到端（`java @target\fleet-pair-stub.txt`）：6 玩家 → **3 个队、每队 2 人**
-  （桩打印 `成员数分布 {2=3}`）、会合点 发布 3 / 取走 3 / 等超时 0、
+  （替身打印 `成员数分布 {2=3}`）、会合点 发布 3 / 取走 3 / 等超时 0、
   业务成功率 100%、超时/断连 0/0、判定干净。
 - `OK (261 tests)`；doclint 输出 0 行。
 
@@ -842,7 +842,7 @@ if (swornTeamInfo.getTeamMasterId() != user.getId()) {
 |---|---|---|---|
 | `--accountPool` + `--accountCooldownMs` | 账号复用（不再每轮造新号） | 账号带**一次性状态**（每日一次进度、残留队伍） | 取不到号 → 报告里"取不到账号" |
 | `--maxConcurrentLogins` | 登录风暴（同时几百条建连） | **换来单次登录延迟**（8→24：p95 3.4s→6.6s）；吞吐只 +50~70% | **10 秒内登录数**（`idle` 实测 69~72 → 103~123），见下 |
-| `--rampUp` | 把"登录铺开"与"稳态承载"分开出数 | 口径变化 ⇒ **跨轮次比较前必须对齐** | 报告里"起点在线 x/y" |
+| `--rampUp` | 把"登录爬坡"与"稳态承载"分开出数 | 口径变化 ⇒ **跨轮次比较前必须对齐** | 报告里"起点在线 x/y" |
 | `--burst` | 请求密度（串行客户端唯一能提密度的办法） | 只压读模型，**不进 Actor 模块** | 单玩家密度（请求/秒） |
 | `--qualify` | 把"等前提生效"挪到压测之前 | 养成要时间（60 个号 45 秒） | 压测里 `176012` 应为 0 |
 | `TCPMaxConnLimitPerIP` | **不是开关，是天花板** | 超限**完全静默**（日志里一个字都没有） | 峰值在线"恰好"等于某个整数 |
@@ -875,7 +875,7 @@ if (swornTeamInfo.getTeamMasterId() != user.getId()) {
   | 8 | 72 / 69 | 1048 / 1114 ms | 0 |
   | 24 | 123 / 103 | 1835 / 1769 ms | 0 |
 
-  ⇒ **`8` 不是"在防一个 8 的硬上限"，它把登录吞吐钉在 ~7/s**。要快速铺开大档位（128/300+）
+  ⇒ **`8` 不是"在防一个 8 的硬上限"，它把登录吞吐钉在 ~7/s**。要快速爬坡大档位（128/300+）
   就抬到 24（10 秒内多上 50 个号）；但 `gate=24` 的登录 p95 已到 6.5s，而请求超时是 10s，
   **不建议再往上抬**。只要"单次登录延迟"这个指标干净就保持 8。
 - **账号带一次性状态**（复用号会撞）：`sworn-write` 每轮消耗"当天没用过"的号
@@ -892,7 +892,7 @@ if (swornTeamInfo.getTeamMasterId() != user.getId()) {
 `target\_lb1.._lb4.txt`（idle，错峰 30ms，**量吞吐用这一组**）、
 `target\_lw1/_lw2.txt`（`sworn-write`，与旧结论同配置）。
 
-### 二、`--rampUp`：把"登录铺开"与"稳态承载"分成两段出数
+### 二、`--rampUp`：把"登录爬坡"与"稳态承载"分成两段出数
 
 **触发条件**：任何一轮压测。缺省是 **auto = 登录错峰 × 玩家数**。
 
@@ -1089,12 +1089,12 @@ if (swornTeamInfo.getTeamMasterId() != user.getId()) {
    否则 javac 报"文件不存在"）；
 2. 全量用例 `OK (N tests)`；
 3. **doclint 输出 0 行**（用的是 `target\javadoc-args2.txt`，**不是** `javadoc-args.txt`）；
-4. 桩上两个冒烟：`java @target\fleet-scenario-stub.txt`（30 档干净）与
+4. 替身上两个冒烟：`java @target\fleet-scenario-stub.txt`（30 档干净）与
    `java @target\fleet-pair-stub.txt`（3 队、发布 3 / 取走 3 / 等超时 0）；
 5. `--list-scripts` 5 个、`--list-commands` 14 条。
 
 **2026-09-23 实测**：以上五项全绿（`OK (100 tests)` + `OK (268 tests)`；doclint exit 0 / 0 行；
-桩上 30 档干净、多玩家 3 队且会合点 `发布 3 / 取走 3 / 等超时 0`）。
+替身上 30 档干净、多玩家 3 队且会合点 `发布 3 / 取走 3 / 等超时 0`）。
 吞吐这类数字每轮都不同，**不要拿它当判据** —— 判据是"干净"与"计数自洽"。
 
 ---

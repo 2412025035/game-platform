@@ -11,7 +11,7 @@
 
 | 位置 | 原写法 | 改成 | 为什么 |
 |---|---|---|---|
-| `util/CopyAndClearList`（5 个方法） | `synchronized` | `ReentrantLock` | **真互斥**：`list` 的引用与内容都要保护，且"复制+清空"必须是**一个**临界区（拆开就静默丢任务）。锁可重入，故 `getCopyListAndClear()` 能在持锁下调用 `clearLocked()`（该方法约定"调用方已持锁"、自身不加锁，把持锁边界写进方法名）。 |
+| `util/CopyAndClearList`（5 个方法） | `synchronized` | `ReentrantLock` | **真互斥**：`list` 的引用与内容都要保护，且"复制+清空"必须是**一个**临界区（拆分就静默丢任务）。锁可重入，故 `getCopyListAndClear()` 能在持锁下调用 `clearLocked()`（该方法约定"调用方已持锁"、自身不加锁，把持锁边界写进方法名）。 |
 | `extension/listen/CmdRequestDispatcher.addListeners` | `synchronized` | `ReentrantLock` | 序列化注册批次，让日志顺序与写入顺序一致；**不**提供"批次对 `dispatch` 原子可见"——`dispatch` 刻意无锁（跑在 actor 串行上下文）。契约仍是"只在启动期注册"。 |
 | `GameServerEngine.isRunning` | 字段用 `volatile`（**不**用锁） | 同上 | **不缺互斥**：`isRunning` 只有"启动流程写一次、`isRunning()` 无锁读"这一种访问形态，没有"读-改-写"或跨字段不变量，并发结果就是"最后写入胜出"，与串行一致。**缺的是可见性**：`isRunning()` 是给外部（健康检查、运维脚本）看的，不能要求调用方先拿 `mainLock`；若字段不是 `volatile`，读者没有任何 happens-before 可依赖，可能长期看到 `false`。注意它**不能**和 `isTerminated` 一起无锁读 —— 那两个字段之间有关系（"未运行且已终止"才允许启动），必须一起在 `mainLock` 下判断。 |
 

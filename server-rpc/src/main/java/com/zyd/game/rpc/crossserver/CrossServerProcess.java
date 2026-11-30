@@ -17,13 +17,13 @@ import com.zyd.game.rpc.warzone.publish.Slf4jLogSink;
  * <b>跨服进程入口</b>：形态类似 mainserver，但<b>不对接游戏用户</b> —— 没有会话、没有登录，
  * 只处理来自 mainserver 的跨服请求。
  *
- * <p><b>它做什么</b>：读配置 → 按钉死的版本拉一次战区快照（{@link WarZoneCrossServerModule}）→
+ * <p><b>它做什么</b>：读配置 → 按固定的版本拉一次战区快照（{@link WarZoneCrossServerModule}）→
  * 用 {@link CrossServerRouting} 把业务处理器包成带路由的互调处理器、交给 {@link PeerCallServer} 起 gRPC
  * → 等信号 → 逆序关闭。<b>业务操作由 {@link CrossServerOperations} 在启动前登记</b>
  * （业务模块自己写一个 {@code main}：先登记、再转调本类的 {@code main}），本类只额外加一个诊断操作
  * {@value #OPERATION_INFO}。登记表在端口起来之后封存（晚登记不会生效，见该类 javadoc）。
  *
- * <p><b>为什么「钉死版本」是启动参数而不是运行时协商</b>：跨服一旦按某个版本开局，就不该在运行中换版本 ——
+ * <p><b>为什么「固定版本」是启动参数而不是运行时协商</b>：跨服一旦按某个版本开局，就不该在运行中换版本 ——
  * 换了会出现「上半场按 A 版本匹配、下半场按 B 版本发奖」，而两边都不报错。要换版本就重启进程，
  * 那是一个可见的决定。
  *

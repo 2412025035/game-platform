@@ -19,7 +19,7 @@ GM 管理端。**独立进程**，Spring Boot 4.2 + JDK 25。
 管理面的故障域必须与玩家面分开：GM 页面报错、重启、被扫描都不该影响登录与战斗。
 反过来，GM 停机时玩家照常上线，只是没人能管理 —— 这是可接受的降级。
 
-## 当前状态（GM01 + 认证，2026-11-25）
+## 当前状态（GM01 + 认证，2026-11-25；**界面 2026-11-27**）
 
 已完成：
 
@@ -39,13 +39,35 @@ GM 管理端。**独立进程**，Spring Boot 4.2 + JDK 25。
   `GET /api/gm/item-commands/{commandId}` 查结果，`POST .../{commandId}/retry` 按原身份推进，
   `GET /api/gm/item-commands` 列出未定案命令。受理意图先落 `platform_gm`.`gm_item_command`
   （完整载荷 + 摘要 + 状态），管理库不可用就**不派发**（503）；真正的库存写入在游戏服；
+- **运营参数（2026-11-27）**：`GET /api/gm/config-params?table=` 看 base 与覆盖（`GM_VIEWER`），
+  `PUT /api/gm/config-params/{table}/{key}` 设覆盖、`DELETE .../{table}/{key}` 撤销（`GM_OPERATOR`）。
+  只写 `platform_config`.`config_override`，**base 归导出流程**；写要过 `gm.params.hotfix-keys`
+  白名单（不在里面回 403 并说明「该键由导出管，需发版」）；覆盖必须带到期时刻（默认 24 小时、
+  最长 30 天）；撤销不删行。**默认关闭**（`gm.params.enabled=false`），关着时接口不存在（404）；
 - **口令摘要生成工具** `com.zyd.game.gm.tools.GmPasswordHash`；
-- 89 条用例（2026-11-27）：审计写入 10 + 查询参数 7 + 控制器 6 + 真库审计 4 + HTTP/认证面 10 +
+- **管理界面（2026-11-27）**：Vue 3.5.13 + Element Plus 2.8.8（Vite 构建，产物提交在
+  `src/main/resources/static/`，**`mvn install` 不依赖 node**）。五个页面：概览 / 操作记录 /
+  用户物品 / 物品发放（含「按命令 id 查询与重试」和「未定案清单」）/ 运营参数（base → 覆盖 →
+  谁/为什么/何时到期，白名单外的键按钮禁用并说明原因）。**页面外壳要求
+  `GM_VIEWER`**：导航到 `/` 时浏览器弹 Basic 口令框，之后同源的 `/api` 调用自动带凭据 ——
+  若把 `/` 设成 permitAll，页面能开但每个 `fetch` 都 401，而 fetch 的 401 不会弹框；
+- 125 条用例（2026-11-27）：审计写入 11 + 查询参数 7 + 控制器 6 + 真库审计 4 + HTTP/认证面 16 +
   操作员表拒绝路径 9 + 摘要工具 2 + 版本对齐守卫 1 + 物品查询 4 + 发放命令 6 + 意图文本 5 +
-  受理状态机 11 + 发放接口 7 + 真库命令表 7。
+  受理状态机 12 + 发放接口 7 + 真库命令表 7 + **运营参数 18** + **前端产物守卫 4**。
 
-**未完成**：权限范围（按区服/环境细分，当前发放与查询同属 `GM_VIEWER`）、表单登录与 CSRF、
-审批流（当前「调用者即批准人」）、导出。
+**改界面时**（产物已提交，构建链不在 Maven 生命周期里）：
+
+```powershell
+cd platform\gm\frontend
+npm install      # 首次
+npm run build    # 产物写到 ../src/main/resources/static/，一起提交
+```
+
+改了 `frontend/src` 忘了 `npm run build`，`GmBundleTest` 会红（按内容哈希比对）；
+删过资源文件后还要删 `gm/target/classes/static`（Maven 只复制不删除，残留会被打进 jar）。
+
+**未完成**：权限范围（按区服/环境细分，当前发放与查询同属 `GM_VIEWER`/`GM_OPERATOR`）、
+表单登录与 CSRF（当前是 Basic + 无状态会话，所以 `csrf().disable()` 是对的）、审批流、导出。
 
 ## 生成口令摘要
 
@@ -106,6 +128,14 @@ curl.exe -u ops:你的口令 http://127.0.0.1:17000/api/gm/info
 | `GM_ITEM_PEER_PORT` | `0` | 对端互调端口；配了 host 就必须有效，否则启动报错 |
 | `GM_ITEM_PEER_DEADLINE_MS` | `2000` | 单次查询超时；不提供「无限等」 |
 | `GM_ITEM_PEER_TOKEN` | 空 | 出站口令；对端配了 `userCall.token` 时必须一致（否则对端回 `BAD_TOKEN`） |
+| `GM_PARAMS_ENABLED` | `false` | 是否启用运营参数管理。**关着时接口不存在（404）** |
+| `GM_PARAMS_ENV` | **无默认** | 环境名（`config_param.Env`）；启用时必填 |
+| `GM_PARAMS_DB_URL` | **无默认** | `platform_config` 库的 JDBC URL；启用时缺它就**拒绝启动** |
+| `GM_PARAMS_DB_USER` / `GM_PARAMS_DB_PASSWORD` | — | 库账号。**口令不进仓库**，只用环境变量 |
+| `GM_PARAMS_DB_DRIVER` | 空 | 驱动类名；留空按 URL 自动发现 |
+| `GM_PARAMS_HOTFIX_KEYS` | 空（**一个都不许改**） | 允许 GM 热改的键，逗号分隔，形如 `activity.openCost` 或 `item.flushIntervalMs`。空 = 所有写请求 403 |
+| `GM_PARAMS_DEFAULT_EXPIRE_MS` | `86400000`（24 小时） | 请求没给到期时刻时用多久 |
+| `GM_PARAMS_MAX_EXPIRE_MS` | `2592000000`（30 天） | 到期时刻上限。没有上限时「临时」覆盖可以写成 100 年后到期 |
 | `gm.version` | 由 Maven 资源过滤注入 | 构建版本，**不要手改**；它是「这个进程跑的是哪个构建」的唯一来源 |
 
 ## 审计
@@ -123,6 +153,14 @@ curl.exe -u ops:你的口令 http://127.0.0.1:17000/api/gm/info
 
 审计过滤器在 **Basic 认证之前**：放到之后会漏掉口令错误的 401（那是爆破信号）。
 实测证据与 1:1 注入验证见 `platform-results/2026-11-25_gm03-audit/`。
+
+**静态资源不进审计**（`GmAuditProperties.DEFAULT_SKIP_PATHS`）：`/assets/`、`/index.html`、
+`/favicon.ico` 被排除，**`/` 保留**。理由不是"省行数"：一次页面加载会带 3 条
+`index.html` + `index-*.js` + `index-*.css`，而它们不携带任何「谁做了什么」的信息，
+审计是证据，不能被噪音淹掉。`/` 之所以保留，是因为它代表「有人打开了管理端」——
+那是唯一能看出「谁在用这个后台」的信号，一次加载只有一行。
+守卫用例 `AuditFilterTest.skipsStaticAssetsButNotThePageItself`（1:1：还原默认值 → 该条红，
+消息「静态资源不该进审计：3」）。
 
 已知边界：`ClientIp` 记的是 `getRemoteAddr()`，反向代理后是**代理地址**。
 要拿到真实 IP 必须显式配置「信任哪些代理」再解析 `X-Forwarded-For` ——
@@ -149,6 +187,47 @@ curl.exe -u ops:口令 "http://127.0.0.1:17000/api/gm/audit?operator=ops&outcome
 
 审计关掉（`GM_AUDIT_ENABLED=false`）时本接口**不存在**，访问得到 404 ——
 那表示「这个部署没开审计」，不是接口写错。
+
+## 运营参数
+
+`config_param`（base，**只由导出流程写**）与 `config_override`（GM 的临时覆盖）合成生效值：
+`生效值 = override ?? base`。口径见 `docs/config-strategy.md` §9，表结构见
+`docs/database-schema.md` §4.6e，读取侧实现见 `misc` 的 `com.zyd.game.misc.configparam`。
+
+```powershell
+# 看参数（GM_VIEWER）：base → 覆盖 → 谁/为什么/何时到期
+curl.exe -u viewer:口令 "http://127.0.0.1:17000/api/gm/config-params?table=activity"
+
+# 设覆盖（GM_OPERATOR）；不给 expireAtMs 就是 24 小时
+curl.exe -u ops:口令 -X PUT -H "Content-Type: application/json" `
+  -d '{\"value\":\"180\",\"reason\":\"工单 A-1\"}' `
+  "http://127.0.0.1:17000/api/gm/config-params/activity/openCost"
+
+# 撤销（回到 base，行保留）
+curl.exe -u ops:口令 -X DELETE "http://127.0.0.1:17000/api/gm/config-params/activity/openCost"
+```
+
+四条规则（都由工具强制，不靠自觉）：
+
+| 规则 | 行为 | 为什么 |
+|---|---|---|
+| 写要过白名单 | 不在 `gm.params.hotfix-keys` → **403** + `HOTFIX_NOT_ALLOWED`，消息里列出允许改的键 | 「哪些参数能热改」是策划的决定；默认放行等于让 GM 能改任何参数 |
+| 撤销不看白名单 | 永远允许 | 撤销只会让参数回到 base，风险是负的；键被移出白名单后禁止撤销，等于让旧覆盖永远生效 |
+| 到期时刻必填（可缺省 24h）且 ≤ 30 天 | 越界 → **400** | 「永不到期」正是这一列要防的事；没有上限时「临时」覆盖可以写成 100 年后到期 |
+| 撤销不删行 | `IsActive=0` | 覆盖表是「谁在什么时候改过什么」的记录，删行等于销毁证据 |
+
+**失败码**：403 = 不该由 GM 改；400 = 参数非法（值缺失 / 到期越界 / 原因超 255 字符）；
+404 = 撤销时本来就没有生效覆盖（幂等，但要让人知道「没改到」）；
+404（GET/PUT 整条路径）= 这个部署没开参数管理。
+
+**实测（2026-11-27，真 fat jar + 真库）**：`dev` 环境有一条 base `activity.openCost=200`，
+白名单只放 `activity.openCost`：
+- 无凭据 GET → **401**；带凭据 GET → `effectiveValue=200, overridden=false`；
+- PUT `{"value":"180","reason":"e2e"}` → 返回 `effectiveValue=180, overridden=true, operator=ops`，
+  `expireAtMs` = 现在 +24h；
+- PUT 到白名单外的 `activity.dropRate` → **403**，消息带「当前允许热改的键：[activity.openCost]」；
+- DELETE → 回到 `effectiveValue=200, overridden=false`；再 DELETE → **404**；
+- 库里最后是 **1 行** `IsActive=0`（撤销不删行）。
 
 ## 与 platform 父 pom 的关系（改 pom 前必读）
 

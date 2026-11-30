@@ -11,7 +11,7 @@
  *   <li><b>服务端</b>：业务实现接口（纯业务，不认识网络）；</li>
  *   <li><b>调用方</b>：<b>另一份实现</b>（{@code PeerRemotes.remote(...)} 生成的代理，或手写的
  *       {@code XxxRemote implements Xxx}，后者用 {@link com.zyd.game.rpc.peer.contract.PeerCalls#call}）。
- *       把网络逻辑塞进业务类，会让「这段代码在本地跑还是在远端跑」从类型上看不出来 ——
+ *       把网络逻辑写入业务类，会让「这段代码在本地跑还是在远端跑」从类型上看不出来 ——
  *       而这两件事的失败语义（本地调用不会超时、不会 UNAVAILABLE）完全不同。</li>
  * </ul>
  *

@@ -4,6 +4,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * <b>脚本注册表</b>：按名字取脚本、列出全部脚本。本类<b>只有表</b>，不含任何业务逻辑，
@@ -31,7 +32,7 @@ import java.util.Set;
  *
  * <h2>登录不在这里</h2>
  * 登录由 {@link PlayerFleet} 统一执行并单独统计（登录延迟与业务延迟混在一起会互相掩盖）。
- * 要压"登录吞吐"用舰队的连接更替模式，而不是把登录塞进脚本。
+ * 要压"登录吞吐"用舰队的连接更替模式，而不是把登录写入脚本。
  *
  * <h2>文档上也别反向引用</h2>
  * 包依赖是单向的：{@code fleet} 是最底层（引擎只认名字），上面依次是
@@ -42,14 +43,14 @@ import java.util.Set;
  * 虽然能让 doclint 通过，却等于把反向依赖写进了文档 —— 同样不要做。
  *
  * <h2>并发约定</h2>
- * 注册表用 {@code synchronized} 方法保护（本模块禁止 {@code synchronized} <b>块</b>，
- * 但这里是"只在启动阶段写、之后只读"的小表，与 {@link PlayerFleet} 的热路径无关）。
+ * 注册表用显式 {@link ReentrantLock} 保护（遵循模块禁用 {@code synchronized} 约定）。
  * {@link #byName} / {@link #names} / {@link #catalog} 会在报告渲染时被主线程调用，
  * 而 {@code register} 只在启动阶段被调用 —— 所以不存在"压测中改表"的情形。
  */
 public final class Scripts {
 
     private static final Map<String, PlayerScript> REGISTRY = new LinkedHashMap<>();
+    private static final ReentrantLock LOCK = new ReentrantLock();
 
     private Scripts() {
     }
@@ -60,12 +61,17 @@ public final class Scripts {
      * 同一个实例重复注册是<b>允许</b>的（返回原实例）：这是 {@code BuiltinScripts.install()}
      * 能幂等调用的前提；只有"同名但不同实例"才算冲突。
      */
-    public static synchronized PlayerScript register(PlayerScript script) {
-        PlayerScript previous = REGISTRY.putIfAbsent(script.name(), script);
-        if (previous != null && previous != script) {
-            throw new IllegalStateException("脚本名重复: " + script.name());
+    public static PlayerScript register(PlayerScript script) {
+        LOCK.lock();
+        try {
+            PlayerScript previous = REGISTRY.putIfAbsent(script.name(), script);
+            if (previous != null && previous != script) {
+                throw new IllegalStateException("脚本名重复: " + script.name());
+            }
+            return script;
+        } finally {
+            LOCK.unlock();
         }
-        return script;
     }
 
     /**
@@ -73,24 +79,39 @@ public final class Scripts {
      *
      * @throws IllegalArgumentException 名字不存在（错误里列出可用名字，避免让人去猜）
      */
-    public static synchronized PlayerScript byName(String name) {
-        PlayerScript script = REGISTRY.get(name);
-        if (script == null) {
-            throw new IllegalArgumentException("没有名为 '" + name + "' 的脚本；可用: " + String.join(", ", names()));
+    public static PlayerScript byName(String name) {
+        LOCK.lock();
+        try {
+            PlayerScript script = REGISTRY.get(name);
+            if (script == null) {
+                throw new IllegalArgumentException("没有名为 '" + name + "' 的脚本；可用: " + String.join(", ", names()));
+            }
+            return script;
+        } finally {
+            LOCK.unlock();
         }
-        return script;
     }
 
-    public static synchronized Set<String> names() {
-        return new LinkedHashSet<>(REGISTRY.keySet());
+    public static Set<String> names() {
+        LOCK.lock();
+        try {
+            return new LinkedHashSet<>(REGISTRY.keySet());
+        } finally {
+            LOCK.unlock();
+        }
     }
 
     /**
      * 列出全部脚本（名字 + 用途），给命令行与报告用。
      */
-    public static synchronized Map<String, String> catalog() {
-        Map<String, String> out = new LinkedHashMap<>();
-        REGISTRY.forEach((name, script) -> out.put(name, script.description()));
-        return out;
+    public static Map<String, String> catalog() {
+        LOCK.lock();
+        try {
+            Map<String, String> out = new LinkedHashMap<>();
+            REGISTRY.forEach((name, script) -> out.put(name, script.description()));
+            return out;
+        } finally {
+            LOCK.unlock();
+        }
     }
 }

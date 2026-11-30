@@ -147,7 +147,7 @@ public class KcpTest {
     /** 乱序 + 重复送达：接收端按 sn 缓存、按序交付。 */
     @Test
     public void deliversInOrderWhenDatagramsArriveOutOfOrderAndDuplicated() {
-        // 小 MTU：让 20 条消息真的落进多个数据报（默认 1400 会把它们全塞进一个，
+        // 小 MTU：让 20 条消息真的落进多个数据报（默认 1400 会把它们全写入一个，
         // 那样“倒序送达”无从谈起，用例的前提断言会直接失败 —— 实测踩到）。
         a.setMtu(200);
         b.setMtu(200);

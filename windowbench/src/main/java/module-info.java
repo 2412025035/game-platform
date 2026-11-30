@@ -30,7 +30,7 @@ module com.zyd.game.windowbench {
     requires transitive com.zyd.game.protobuf.support;
     requires com.google.protobuf;
 
-    /** 载体：WebSocket 客户端与桩服务端。{@code netty-handler} 提供 {@code wss} 的 {@code SslContext}。 */
+    /** 载体：WebSocket 客户端与替身服务端。{@code netty-handler} 提供 {@code wss} 的 {@code SslContext}。 */
     requires io.netty.buffer;
     requires io.netty.codec;
     requires io.netty.codec.http;

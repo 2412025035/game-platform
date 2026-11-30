@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.locks.ReentrantLock;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -40,6 +41,9 @@ public final class RedisManager {
 
     private final Map<String, RedisNode> nodes = new ConcurrentHashMap<>();
 
+    /** 串行化 {@link #init} 与 {@link #shutdown}，避免初始化建池与关服清表交叉；遵循模块禁用 {@code synchronized} 约定。 */
+    private final ReentrantLock lifecycleLock = new ReentrantLock();
+
     private RedisManager() {
     }
 
@@ -52,18 +56,23 @@ public final class RedisManager {
      *
      * @throws IllegalStateException 建池失败（地址不可用等）—— 由 Jedis 抛出，原样上抛让启动失败
      */
-    public synchronized void init(List<RedisNodeSpec> specs) {
-        if (specs == null) {
-            throw new IllegalArgumentException("<RedisManager> specs 不能为 null");
-        }
-        for (RedisNodeSpec spec : specs) {
-            ShardedJedisPool pool = createPool(spec);
-            RedisNode previous = nodes.put(spec.name(), new JedisRedisNode(spec.name(), pool));
-            if (previous != null) {
-                previous.close();
+    public void init(List<RedisNodeSpec> specs) {
+        lifecycleLock.lock();
+        try {
+            if (specs == null) {
+                throw new IllegalArgumentException("<RedisManager> specs 不能为 null");
             }
+            for (RedisNodeSpec spec : specs) {
+                ShardedJedisPool pool = createPool(spec);
+                RedisNode previous = nodes.put(spec.name(), new JedisRedisNode(spec.name(), pool));
+                if (previous != null) {
+                    previous.close();
+                }
+            }
+            LOG.info("<RedisManager> Redis 节点已就绪：nodes={}", nodes.keySet());
+        } finally {
+            lifecycleLock.unlock();
         }
-        LOG.info("<RedisManager> Redis 节点已就绪：nodes={}", nodes.keySet());
     }
 
     /**
@@ -88,16 +97,21 @@ public final class RedisManager {
     }
 
     /** 关闭全部节点并清空表。<b>幂等</b>。 */
-    public synchronized void shutdown() {
-        for (RedisNode node : nodes.values()) {
-            try {
-                node.close();
-            } catch (RuntimeException e) {
-                // 关服路径：一个节点关失败不能挡住其它节点，但必须留下线索。
-                LOG.warn("<RedisManager> 关闭 Redis 节点失败：node={}", node, e);
+    public void shutdown() {
+        lifecycleLock.lock();
+        try {
+            for (RedisNode node : nodes.values()) {
+                try {
+                    node.close();
+                } catch (RuntimeException e) {
+                    // 关服路径：一个节点关失败不能挡住其它节点，但必须留下线索。
+                    LOG.warn("<RedisManager> 关闭 Redis 节点失败：node={}", node, e);
+                }
             }
+            nodes.clear();
+        } finally {
+            lifecycleLock.unlock();
         }
-        nodes.clear();
     }
 
     private static ShardedJedisPool createPool(RedisNodeSpec spec) {

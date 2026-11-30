@@ -35,7 +35,7 @@ import io.netty.handler.ssl.SslContext;
  * {@link #illegalClientAuthFailsVisibly} 失败。
  *
  * <p>
- * <b>并发约定</b>：JUnit 默认单线程；本类不碰系统属性、不起引擎，证书夹具由
+ * <b>并发约定</b>：JUnit 默认单线程；本类不碰系统属性、不起引擎，证书测试样例由
  * {@link TlsTestFixture} 在首次访问时生成一次。
  */
 public class TlsContextFactoryTest {

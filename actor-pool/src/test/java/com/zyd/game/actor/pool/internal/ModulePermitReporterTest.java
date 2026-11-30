@@ -32,8 +32,8 @@ import static org.junit.Assert.assertTrue;
  * <ul>
  *   <li>{@link ActorRuntimeMonitor#modulePermitSnapshot()} 已经实现，但<b>生产代码里零调用</b> ——
  *       观测出口只存在于压测工程，线上拿不到数据；</li>
- *   <li>{@code inFlight} 快照分不清"这个模块只是忙"和"它被额度钉死了"，
- *       而 {@code <Module>} 定错的后果是吞吐被静默钉死（不报错）。</li>
+ *   <li>{@code inFlight} 快照分不清"这个模块只是忙"和"它被额度限制住了"，
+ *       而 {@code <Module>} 定错的后果是吞吐被静默限制住（不报错）。</li>
  * </ul>
  * 所以这里守两件事：<b>被额度挡回去的次数真的被数出来</b>（精确信号），
  * 以及<b>上报文本的判据与措辞</b>（人照着它去改配置）。

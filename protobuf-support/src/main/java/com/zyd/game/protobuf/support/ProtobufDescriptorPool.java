@@ -16,6 +16,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * protobuf <b>描述符池</b>：把 {@code .ds}（{@code FileDescriptorSet}）解析成可用的
@@ -43,7 +44,7 @@ import java.util.Map;
  * 其中只有消息能通过 {@link #getDescriptor(String)} 取（其余类型返回 {@code null}）。
  *
  * <p>
- * 并发约定：{@code loadFiles} 用 {@code synchronized} 串行化，读路径通过
+ * 并发约定：{@code loadFiles} 用显式 {@link ReentrantLock} 串行化，读路径通过
  * {@code volatile} 换整张表 —— 读到的永远是某一次加载的<b>完整</b>结果，不会看到半张表。
  * 热重载期间到达的请求可能读到旧表或新表，两者都自洽。
  */
@@ -56,6 +57,9 @@ public final class ProtobufDescriptorPool {
 
     private volatile Map<String, GenericDescriptor> genericDescriptorMap = Collections.emptyMap();
 
+    /** 串行化 {@link #loadFiles} 的文件解析与整表发布，读路径无锁。 */
+    private final ReentrantLock loadLock = new ReentrantLock();
+
     private ProtobufDescriptorPool() {
     }
 
@@ -64,18 +68,23 @@ public final class ProtobufDescriptorPool {
      *
      * @param fileNames 可以是<b>目录</b>（递归扫描其中的 {@code .ds}），也可以是具体的 {@code .ds} 文件
      */
-    public synchronized void loadFiles(String... fileNames) {
+    public void loadFiles(String... fileNames) {
         if (fileNames == null) {
             return;
         }
-        Map<String, FileDescriptorProto> fileDescriptorProtoMap = new HashMap<>();
-        Map<String, FileDescriptor> fileDescriptorMap = new HashMap<>();
-        Map<String, GenericDescriptor> newGenericDescriptorMap = new HashMap<>();
-        for (String fileName : fileNames) {
-            collectFileDescriptorProtos(fileName, fileDescriptorProtoMap);
-            buildAll(fileDescriptorProtoMap, fileDescriptorMap, newGenericDescriptorMap);
+        loadLock.lock();
+        try {
+            Map<String, FileDescriptorProto> fileDescriptorProtoMap = new HashMap<>();
+            Map<String, FileDescriptor> fileDescriptorMap = new HashMap<>();
+            Map<String, GenericDescriptor> newGenericDescriptorMap = new HashMap<>();
+            for (String fileName : fileNames) {
+                collectFileDescriptorProtos(fileName, fileDescriptorProtoMap);
+                buildAll(fileDescriptorProtoMap, fileDescriptorMap, newGenericDescriptorMap);
+            }
+            this.genericDescriptorMap = newGenericDescriptorMap;
+        } finally {
+            loadLock.unlock();
         }
-        this.genericDescriptorMap = newGenericDescriptorMap;
     }
 
     private void collectFileDescriptorProtos(String fileName, Map<String, FileDescriptorProto> target) {

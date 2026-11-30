@@ -132,7 +132,7 @@ public class YamlHelperUnknownKeyTest {
         assertTrue("Map 字段的内容不参与未知键判定。实际：" + unknown, unknown.isEmpty());
     }
 
-    /** 夹具：只有一个 {@code Map} 字段，用来守住"不往 Map 里下钻"。 */
+    /** 测试样例：只有一个 {@code Map} 字段，用来守住"不往 Map 里下钻"。 */
     public static class MapFieldFixture {
         private Map<String, Object> extras;
 

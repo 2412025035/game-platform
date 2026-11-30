@@ -10,7 +10,7 @@ import com.zyd.game.rpc.peer.PeerCallRejectedException;
 import com.zyd.game.rpc.warzone.consumer.WarZoneCrossServerModule;
 
 /**
- * <b>按战区路由</b>：用跨服进程钉死的那份战区快照，把「发起服」解析成「战区组」。
+ * <b>按战区路由</b>：用跨服进程固定的那份战区快照，把「发起服」解析成「战区组」。
  *
  * <p><b>上下文键（调用方必须给）</b>：{@code purpose}（用途）、{@code zone_id}（发起服）、
  * 可选 {@code snapshot_version}（调用方钉的版本；{@code 0} = 不校验）。
@@ -18,7 +18,7 @@ import com.zyd.game.rpc.warzone.consumer.WarZoneCrossServerModule;
  * <p><b>三种拒绝</b>（原因码原样回给调用方）：
  * <ul>
  *   <li>{@code INVALID_ARGUMENT}：缺 {@code purpose} / {@code zone_id}，或用途与本进程不一致；</li>
- *   <li>{@code VERSION_MISMATCH}：调用方钉的版本 ≠ 本进程钉死的（<b>不自动跟随</b> ——
+ *   <li>{@code VERSION_MISMATCH}：调用方钉的版本 ≠ 本进程固定的（<b>不自动跟随</b> ——
  *       同一活动跨版本且两边都不报错，是最难查的形态）；</li>
  *   <li>{@code NO_ROUTE}：该服在本版本被排除（合法结果，不是错误）。</li>
  * </ul>

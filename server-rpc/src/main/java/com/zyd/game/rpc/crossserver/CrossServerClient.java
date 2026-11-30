@@ -145,7 +145,7 @@ public final class CrossServerClient implements AutoCloseable {
      * 一次调用的结论。
      *
      * @param status          结论
-     * @param snapshotVersion 服务端实际使用的版本（{@code VERSION_MISMATCH} 时是它的钉死版本）
+     * @param snapshotVersion 服务端实际使用的版本（{@code VERSION_MISMATCH} 时是它的固定版本）
      * @param groupIndex      路由到的战区组；{@code -1} = 没有路由
      * @param payload         处理器返回的负载（非 {@code OK} 时为空数组）
      * @param message         人可读说明（失败时必填）

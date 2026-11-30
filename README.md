@@ -120,6 +120,7 @@ java -Dcom.zyd.game.engine.configPath=<配置目录> \
 | `docs/user-guide.md` | 使用手册：配置、接入、排障、压测 |
 | `docs/development-index.md` | 开发索引：模块详细定位与「改什么读哪份文档」 |
 | `docs/config-strategy.md` | 配置表设计与导表流程 |
+| `export/README.md` | 导表目录：工作簿 + 描述符（`platform/export/`）、产物（`platform/common_conf/`）、登记表与怎么跑 |
 | `docs/database-schema.md` | 数据库结构与初始化 |
 | 各模块 `README.md` / `docs/` | 模块级说明与实现细节 |
 

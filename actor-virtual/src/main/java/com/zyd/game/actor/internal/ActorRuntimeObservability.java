@@ -124,7 +124,7 @@ public final class ActorRuntimeObservability {
      * <p>
      * 语义：只在 {@code ActorMailbox#tryAcquireModulePermit()} 失败时 +1，因此它是
      * "额度不够"的<b>精确</b>证据 —— 比 {@code inFlight} 快照可靠
-     * （快照分不清"只是忙"和"被额度钉死"）。
+     * （快照分不清"只是忙"和"被额度限制住"）。
      * <p>
      * 调用方是 {@code ActorManager#modulePermitStats()}（只读路径），
      * 所以这里<b>不能</b>顺带创建 runtime 或模块，纯读。

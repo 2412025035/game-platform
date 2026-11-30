@@ -478,8 +478,8 @@
 
             <!--
               dom4j 用 org.dom4j 这个 groupId（2.x）。**不要**回退到 dom4j:dom4j 1.6.x：
-              借来的 业务服工程 同时把 org.dom4j:dom4j:2.1.4 与 dom4j:dom4j:1.6.1
-              放进了 classpath（同一个 org.dom4j 包由两个 jar 提供），那是借来代码里的既有问题；
+              外部业务服工程同时把 org.dom4j:dom4j:2.1.4 与 dom4j:dom4j:1.6.1
+              放进了 classpath（同一个 org.dom4j 包由两个 jar 提供），那是外部代码里的既有问题；
               本工程只用 2.1.4 这一份，不要在自有模块里再引入 1.6.x 扩大这个问题。
               注意：这里曾经必须靠本处的 dependencyManagement 压住
               旧构件 utils 传递进来的 dom4j 1.6.1 —— 那个构件已在 2026-10-26 删除

@@ -30,7 +30,7 @@ import static com.zyd.game.actor.ActorRuntimeConfig.RECYCLE_TRIGGER_ATTR;
  * <b>为什么从 {@link ActorRuntimeConfig} 拆出来</b>：那个类此前同时承担两件事 ——
  * "把 XML 读成强类型配置（含默认值回退与加载期校验）"和"作为不可变的配置模型被查询"。
  * 前者是 ~350 行 DOM 代码，只在启动期跑一次；后者被运行期反复调用。
- * 拆开之后，{@code ActorRuntimeConfig} 只剩"模型 + 访问器"，读它的人不必翻过 DOM 细节。
+ * 拆分之后，{@code ActorRuntimeConfig} 只剩"模型 + 访问器"，读它的人不必翻过 DOM 细节。
  *
  * <h2>与 {@link ActorRuntimeConfig} 的边界</h2>
  * <ul>

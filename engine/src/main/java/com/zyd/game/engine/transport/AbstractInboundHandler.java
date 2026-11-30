@@ -122,7 +122,7 @@ public abstract class AbstractInboundHandler<I> extends SimpleChannelInboundHand
      * <b>TCP / WebSocket 用本方法</b>：字节流可以断在任何位置，所以必须<b>跨消息累积</b>
      * （半个帧留在会话的 {@code InByteBuffer} 里等下一段）。<b>UDP 不用它</b> —— 用
      * {@link #dispatchFramesOnly}：裸 UDP 上"跨数据报累积"既是错的（丢一个数据报就让之后
-     * 所有字节错位），也是危险的（伪造源地址可以把字节塞进别人的累积器，见 D8）。
+     * 所有字节错位），也是危险的（伪造源地址可以把字节写入别人的累积器，见 D8）。
      *
      * @param server      运行时门面（取 {@code tcpInByteNumLimit} 与处理器表）
      * @param logTag      诊断标签
@@ -151,7 +151,7 @@ public abstract class AbstractInboundHandler<I> extends SimpleChannelInboundHand
      * <p>
      * <b>为什么 UDP 不能复用 {@link #feedAndDispatch}</b>（这是本方法存在的全部理由）：
      * 那条路径把字节喂进<b>会话级</b>的持久累积器。而 UDP 会话由<b>源地址</b>决定、源地址可伪造 ——
-     * 于是任何人都能把几个字节塞进<b>别人</b>的累积器，受害者下一个合法数据报就会拼出一个
+     * 于是任何人都能把几个字节写入<b>别人</b>的累积器，受害者下一个合法数据报就会拼出一个
      * 半截帧/错位帧。旧实现的处置是"半截帧 → 关会话"，等于<b>一条坏数据报就能踢掉任意玩家</b>
      * （engine 文档 §二十·八，两条路径都能被触发）。
      * <p>

@@ -27,7 +27,7 @@ import io.netty.channel.epoll.Epoll;
  * <p>
  * 这是 {@code udp.gro} 唯一能证伪的东西。它的风险不是"选项不生效"（那由
  * {@code DatagramSocketOptionTest} 在配置层挡住），而是<b>生效之后读出来的形状变了</b>：
- * 内核把同一批到达的数据报聚合起来，Netty 再拆开 —— 若某处拆错了，表现就是
+ * 内核把同一批到达的数据报聚合起来，Netty 再拆分 —— 若某处拆错了，表现就是
  * "客户端发了 5 条，服务端只处理了 1 条"，而<b>没有任何报错</b>。
  *
  * <h2>判据为什么用 {@code droppedUnclaimedDatagrams()}</h2>
@@ -48,7 +48,7 @@ import io.netty.channel.epoll.Epoll;
  */
 public class UdpGroDatagramCountTest {
 
-    /** 一次发多少个数据报。取 20：足够大到"合并了会立刻看出来"，又小到不会撑爆回环缓冲。 */
+    /** 一次发多少个数据报。取 20：足够大到"合并了会立刻看出来"，又小到不会压垮回环缓冲。 */
     private static final int DATAGRAMS = 20;
 
     /** 心跳的消息类型（协议里的 1 字节类型字段）；未认领会话会被整包丢弃并计数。 */

@@ -73,7 +73,7 @@ public class ActorSubjectOnlineTransitionTest {
         assertTrue("预热后两个邮箱都应就位",
                 ActorRuntimeTestSupport.waitUntil(() -> mailboxes.size() == 2, 5L));
 
-        // ① 对照：一开始就离线的主体，其 actor 必须被收掉 —— 证明扫描与接线都真的在工作。
+        // ① 对照：一开始就离线的主体，其 actor 必须被释放 —— 证明扫描与接线都真的在工作。
         //    没有这一条，"在线的不被收"可能只是因为"谁都没被收"（接线根本没接上）。
         assertTrue("离线主体的 actor 必须被回收（否则这条用例证明不了任何事）",
                 ActorRuntimeTestSupport.waitUntil(() -> !mailboxes.containsKey(offlineActor), WAIT_SECONDS));

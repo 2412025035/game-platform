@@ -20,7 +20,7 @@ public final class EffectiveWindows {
     }
 
     /**
-     * 计算「被新版本顶替的上一版本」应结束在什么时刻。
+     * 计算「被新版本取代的上一版本」应结束在什么时刻。
      *
      * @param previousFromMs 上一版本的生效起点（必须已有上一版本才调用）
      * @param newFromMs      新版本的生效起点

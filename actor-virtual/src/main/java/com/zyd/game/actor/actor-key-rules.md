@@ -20,7 +20,7 @@
 | **内部实现**   | `ActorRuntime` / `ActorMailbox` / `ActorManager` / `PendingItem`+实现 / `ActorRuntimeSettings` / `ActorRuntimeDefaults` / `ActorControlPlane` / `ActorRecycleTriggerPolicy` / `ActorRecycleTriggerState` | 包内可见（default），**改动不保证兼容**，业务不要直接引用                       |
 | 业务动作       | `ModuleActorEntry#ensureRegistered()`（显式/重复登记，幂等）/ `#shutdownModule()`（卸载：注销 + 摘除邮箱）                                                                                                                   | 启动/下线路径显式调用，不依赖"谁先碰到入口类"；具体模块类常再包一层 `bootstrap()` 便于业务调用 |
 
-职责划分（原来全部堆在 `ActorRuntime` 一个类里，现已拆开）：
+职责划分（原来全部堆在 `ActorRuntime` 一个类里，现已拆分）：
 
 ```
 ActorManager        按 actorId 的 module 路由到 runtime；模块登记 + 模块级并发许可
@@ -92,7 +92,7 @@ ActorRuntimeSettings  不可变参数集（原 13 参构造方法的替代）
     - **actor 的身份维度必须与"状态的归属"一致**：
         - 判定依据是**持久化主键 / 数据归属**，不是"业务上跟谁相关"
         - 反例：结义积分写的是 `c_usercounter`（主键 UserId），却把 actor 建成
-          `sworn:team:<teamId>` —— 会把同队所有玩家的增量塞进同一个 mailbox（热点 +
+          `sworn:team:<teamId>` —— 会把同队所有玩家的增量写入同一个 mailbox（热点 +
           串行范围远大于必要），粒度与落库粒度不匹配
         - 正解：`sworn:user:<userId>`，一个玩家一个 actor，与持久化维度对齐
         - 模块级约束见上文"一个 module 只能有一个入口类、一种 actor 类型"
@@ -119,7 +119,7 @@ ActorRuntimeSettings  不可变参数集（原 13 参构造方法的替代）
       单模块上限就是窗口本身（允许占满，但占满就等于挤掉同档位其它模块）
     - 为什么不再收敛：收敛是"悄悄改掉你配的值"，出问题时报告里写的和实际生效的不是一个数；
       改成预算校验后，"配了 2000 实际只有 512"这类幽灵不可能再出现（要么生效，要么启动失败）
-    - **额度本身是一道独立闸门，不能只提窗口不提它**：额度 = 8 时单模块吞吐被钉死在
+    - **额度本身是一道独立闸门，不能只提窗口不提它**：额度 = 8 时单模块吞吐被限制在
       `额度 / 单条等待时长`（10ms 往返 → 约 700 msg/s），此时把窗口配到 1024 也毫无提升
       （实测窗口 32 / 256 / 1024 三个值均为 ~700 msg/s）。因此 `Common.moduleMaxConcurrentTasks` 必须与窗口一起放大
     - 默认档位：窗口 = `核数 × max(windowFactor, 32)`；`Common.moduleMaxConcurrentTasks` 决定各模块额度，
@@ -128,7 +128,7 @@ ActorRuntimeSettings  不可变参数集（原 13 参构造方法的替代）
     - 同一 module 被不同额度重复注册时保留首次额度并打印告警，不再出现“后注册者静默覆盖”
     - **许可的粒度是"一整片"（一次 `runMailbox`），不是"单条消息"**：dispatcher 在取到窗口许可
       **之前**先非阻塞地拿模块许可，拿不到就退让 `MODULE_PERMIT_RETRY_PARK_MS`(1ms) 后**入 ready 队尾**轮转。
-      因此"等模块许可的邮箱不占窗口"，热点模块无法把窗口吃满（修复前实测：窗口 2、模块许可 1 时，
+      因此"等模块许可的邮箱不占窗口"，热点模块无法把窗口占满（修复前实测：窗口 2、模块许可 1 时，
       另一模块的首条消息要等 848ms；修复后 1ms）。
     - 语义影响：同一模块的两个邮箱不再交替执行同一片里的不同消息；单 actor 的串行语义不受影响
       （跨 actor 本来就没有顺序保证）。回归用例 `ActorModulePermitIsolationTest`。

@@ -22,8 +22,8 @@ import org.junit.Test;
  *   <li>虚拟线程版没有 {@code sharedWorkerPoolSize}，窗口 = 核数 × windowFactor，所以
  *       {@code windowFactor} 拼错常常自己就炸了（1 核机器上额度 &gt; 窗口 → 启动失败）；</li>
  *   <li>池版窗口 = {@code min(核数 × windowFactor, sharedWorkerPoolSize)}，多了一个<b>封顶键</b>：
- *       任一键拼错都会被另一个键吸收掉差异 —— 启动成功、日志干净、只是窗口更小。
- *       表现是<b>吞吐被静默钉死</b>（不报错、只是慢），比崩溃难查得多。</li>
+ *       任一键拼错都会被另一个键吸收差异 —— 启动成功、日志干净、只是窗口更小。
+ *       表现是<b>吞吐被静默限制住</b>（不报错、只是慢），比崩溃难查得多。</li>
  * </ul>
  * 所以本类额外覆盖两条池版独有的键，以及一条"把档位键写到 Common 上"的真实误用。
  * <p>

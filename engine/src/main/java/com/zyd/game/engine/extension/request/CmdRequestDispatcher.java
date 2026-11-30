@@ -36,7 +36,7 @@ public class CmdRequestDispatcher {
 	 * 用 {@link ConcurrentHashMap} 而不是 {@code HashMap}：注册发生在启动期
 	 * （{@code Extension#setServerContext} → {@code ExtensionManager#addListeners}），
 	 * 而 {@link #dispatch} 在 actor 串行上下文（另一个线程）里读。过去靠"启动线程先于 lane 线程"
-	 * 这条<b>隐式</b> happens-before 兜住，属于碰巧安全；一旦有人在运行期热加监听器
+	 * 这条<b>隐式</b> happens-before 保证，属于碰巧安全；一旦有人在运行期热加监听器
 	 * （{@code ExtensionManager#addListeners} 是 public），{@code HashMap} 的并发读写在扩容期
 	 * 会丢数据甚至死循环。
 	 * <p>

@@ -108,7 +108,7 @@ public final class GameServerConnection implements AutoCloseable {
     }
 
     /**
-     * 建立连接。连接成功后收到的字节会自动喂给解码器。
+     * 建立连接。连接成功后收到的字节会自动传给解码器。
      */
     public void connect() throws Exception {
         requireTransport().connect();
@@ -261,7 +261,7 @@ public final class GameServerConnection implements AutoCloseable {
             current.close();
         }
         // 把所有在途请求失败掉：否则调用方会一直等到自己的超时，
-        // 压测里表现为"关服后大量虚拟玩家挂住"。
+        // 压测里表现为"关服后大量虚拟玩家阻塞"。
         IllegalStateException cause = new IllegalStateException("连接已关闭");
         pending.values().forEach(queue -> queue.forEach(future -> future.completeExceptionally(cause)));
         pending.clear();

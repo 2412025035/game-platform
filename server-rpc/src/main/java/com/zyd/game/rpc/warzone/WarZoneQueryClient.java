@@ -56,7 +56,7 @@ public final class WarZoneQueryClient implements AutoCloseable {
         return snapshotReply(channel.call(WarZoneMethods.GET_SNAPSHOT, request));
     }
 
-    /** 取指定版本（跨服/延迟启动的活动钉死版本时用）。 */
+    /** 取指定版本（跨服/延迟启动的活动固定版本时用）。 */
     public SnapshotReply snapshotOfVersion(String purpose, long snapshotVersion) {
         Descriptors.Descriptor descriptor = WarZoneProto.getSnapshotRequest();
         DynamicMessage request = DynamicMessage.newBuilder(descriptor)

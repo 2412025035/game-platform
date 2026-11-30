@@ -217,7 +217,7 @@ GM 命令表 13 条（`ClientEntryPointsTest` 覆盖）；探针 `print_info` �
 **为什么 `AppConfig` 不做热更**：它的快照本身可以整体替换（`volatile` 指向不可变 Map，
 装载失败时旧快照不动），但**读它派生的消费者**（`HostPortConfig`、资源库连接、传输端口……）
 都在启动期缓存了结果。运行时换快照只会得到「一半生效」—— 那种状态比「必须重启」难查得多。
-所以结论是：改 `msConfig.xml` 仍需重启，`AppConfig.reload()` 保持「启动期 / 夹具」用途
+所以结论是：改 `msConfig.xml` 仍需重启，`AppConfig.reload()` 保持「启动期 / 测试样例」用途
 （类注释里那条「只允许在启动期、没有并发读时调用」的约束不变）。
 
 **为什么常量/枚举不做热更**：它们是 `static final`、编译进 class 文件；不重启只能靠类重载
@@ -227,7 +227,7 @@ GM 命令表 13 条（`ClientEntryPointsTest` 覆盖）；探针 `print_info` �
 （已有热更路径），而不是做类重载。
 
 **判据（实测 2026-11-20）**：
-- `protobuf-support` **33/0/0/0**：新增 `ProtoResourceConsistencyTest` —— 夹具装好后 `dangling=0`；
+- `protobuf-support` **33/0/0/0**：新增 `ProtoResourceConsistencyTest` —— 测试样例装好后 `dangling=0`；
   再追加一份指向 `test.proto.Gone` 的映射后 `dangling=2`（同一份 XML 里 req / resp 各一条），
   样例带方向与 cmd。
 - `engine` **273/0/0/2 跳过**：新增 `MessageHandlerFactoryReloadReportTest` 3 条
@@ -394,7 +394,7 @@ GM 工具发的是**引擎 admin 通道**（`AdminRequest`），而 `reload_prot
 | `ConfigFingerprint`（`config` 包） | 把三份已加载快照压成一行 `common=… packageState=… gameplay=…`（每段 SHA-256 前 16 hex） |
 | `EngineRuntimeExtension` | `startPeerService()` 里**先登记操作再起服务**（服务定义在启动时固定，之后登记只会让对端看到 `UNSUPPORTED`）；`stopPeerService()` 里先 `uninstall()` |
 
-**版本比对为什么用「内容指纹」而不是「版本号」**：两张借来的表（`CommonConfig` / `PackageStateConfig`）
+**版本比对为什么用「内容指纹」而不是「版本号」**：两张既有配置表（`CommonConfig` / `PackageStateConfig`）
 **没有版本列**，玩法配置虽有版本但只覆盖它自己。用版本号只能覆盖三分之一，剩下两张表改了
 广播会认为「没变」而**永远不刷**。内容指纹把三份都覆盖：发起方刚重读过，它的快照就是库里的当前内容；
 接收方快照与之**逐字节相同** ⇒ 不需要再读，结论是确定的，不需要时间戳或「谁先谁后」。

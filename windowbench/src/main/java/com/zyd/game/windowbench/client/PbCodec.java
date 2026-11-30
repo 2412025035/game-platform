@@ -79,10 +79,10 @@ public final class PbCodec {
     /**
      * 加载 proto 描述符与 cmd 映射，并校验<b>指定的</b>那个 cmd 真的查得到。
      * <p>
-     * 为什么要这个重载：自检 cmd 不能写死成 {@code 0_0}。自建夹具（例如
+     * 为什么要这个重载：自检 cmd 不能写死成 {@code 0_0}。自建测试样例（例如
      * {@code tools/RunOwnEngineBaseline} 的泳道负载）用的 cmd 与仓库里真实产物无关，
-     * 而两个池都是<b>进程级单例</b> —— 用 {@code 0_0} 去自检会逼着夹具覆盖真实的
-     * {@code 0_0} 映射（那会污染同 JVM 的其它用例），或者逼着夹具去加载整份真实产物
+     * 而两个池都是<b>进程级单例</b> —— 用 {@code 0_0} 去自检会逼着测试样例覆盖真实的
+     * {@code 0_0} 映射（那会污染同 JVM 的其它用例），或者逼着测试样例去加载整份真实产物
      * （那基准就不再自包含了）。所以把"用哪个 cmd 自检"交给调用方。
      *
      * @param descriptorSetDir 描述符集合目录（递归读取其中的 {@code .ds} 文件）
@@ -172,7 +172,7 @@ public final class PbCodec {
     }
 
     /**
-     * 按 cmd 解析一条到达的请求（用于桩服务器与回放）。
+     * 按 cmd 解析一条到达的请求（用于替身服务器与回放）。
      */
     public ProtobufMessage decodeRequest(String cmd, byte[] payload) {
         return ProtobufMessage.create(requestClass(cmd), payload);

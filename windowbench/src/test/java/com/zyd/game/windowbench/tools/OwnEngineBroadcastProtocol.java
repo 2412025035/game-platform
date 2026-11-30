@@ -11,7 +11,7 @@ import com.google.protobuf.DescriptorProtos.FileDescriptorProto;
 import com.google.protobuf.DescriptorProtos.FileDescriptorSet;
 
 /**
- * 自有引擎基准用的<b>广播（帧同步 / 状态同步）</b>协议夹具：订阅、服务端推帧、补帧请求。
+ * 自有引擎基准用的<b>广播（帧同步 / 状态同步）</b>协议测试样例：订阅、服务端推帧、补帧请求。
  *
  * <h2>为什么需要这一套（用户 2026-10-19 拍板的方向）</h2>
  * 现有两种模式（{@code pingpong} / {@code lane}）都是"<b>一请求一响应、串行等</b>"，
@@ -48,7 +48,7 @@ import com.google.protobuf.DescriptorProtos.FileDescriptorSet;
  * <h2>为什么自建而不是复用真实产物</h2>
  * 与 {@link OwnEngineLaneProtocol} / {@link OwnEngineClaimProtocol} 同一个理由：
  * 基准要自包含，而真实产物由不属于自有工程的模块产出。
- * cmd 用 {@code B_3}/{@code B_4}/{@code B_5}，与泳道夹具 {@code B_1}、认领夹具 {@code B_2} 并列，
+ * cmd 用 {@code B_3}/{@code B_4}/{@code B_5}，与泳道测试样例 {@code B_1}、认领测试样例 {@code B_2} 并列，
  * 三者可以同时加载（不同包名、不同 {@code .ds} 文件）。
  */
 public final class OwnEngineBroadcastProtocol {
@@ -104,7 +104,7 @@ public final class OwnEngineBroadcastProtocol {
     /** 补帧请求：帧同步语义下客户端发现序号缺口时发它。 */
     public static final String NACK_CMD = "B_5";
 
-    /** 夹具的 protobuf 包名。 */
+    /** 测试样例的 protobuf 包名。 */
     public static final String PACKAGE = "bench.broadcast";
 
     public static final String SUBSCRIBE_REQUEST_CLASS = PACKAGE + ".BenchSubscribeRequest";
@@ -150,7 +150,7 @@ public final class OwnEngineBroadcastProtocol {
     }
 
     /**
-     * 把夹具写进目录（幂等：同名文件直接覆盖）。
+     * 把测试样例写进目录（幂等：同名文件直接覆盖）。
      *
      * @param dir 目标目录；不存在时创建
      * @return 写好的描述符集合文件路径（给日志与断言用）

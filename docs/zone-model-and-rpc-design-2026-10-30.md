@@ -214,13 +214,13 @@ public interface WarZonePublicationService {
 | 2 | `remainderPolicy` 默认值 | 影响成员，属业务口径 | 业务确认（建议默认 `REJECT`） |
 | 3 | 发布记录存哪（现有配置存储？新表？） | 需要 DBA/运维结论 | M02 前确认；本文档只要求「存储侧版本比较」 |
 | 4 | gRPC/protoc/protobuf 版本组合 | 需要联网实验 | RPC02：先做 `grpc-netty-shaded` + 独立 JVM 往返 + 与玩家协议同进程共存 |
-| 5 | 节点发现是否沿用心跳库 | 需要运维结论 | RPC02 之后；先做静态节点表夹具 |
+| 5 | 节点发现是否沿用心跳库 | 需要运维结论 | RPC02 之后；先做静态节点表测试样例 |
 | 6 | 调用频率与失败率 | 本仓库无消费者，测不到 | 见 §3.1 的三条补证路径 |
 
 ## 5. 与后续任务的接口
 
-- **M02**：按 §1.3 建 `platform/misc`，先只做 `ZoneDefinition`/`ZoneDirectorySnapshot`/`WarZoneQuery` 的只读实现 + 三类消费夹具（游戏服/跨服/GM），
-  验收：夹具 classpath **不含** mainserver、旧引擎、旧公共库，不启监听端口。
+- **M02**：按 §1.3 建 `platform/misc`，先只做 `ZoneDefinition`/`ZoneDirectorySnapshot`/`WarZoneQuery` 的只读实现 + 三类消费样例（游戏服/跨服/GM），
+  验收：测试样例 classpath **不含** mainserver、旧引擎、旧公共库，不启监听端口。
 - **W02/W03**：按 §2 实现两种策略 + 预览 + 发布；W03 的周期任务与人工发布共用 §2.5 的入口。
 - **RPC02**：只做通信底座（两个独立 JVM 往返、超时/过载/关闭），**不改用户注册主链**。
 - **RPC03**：落地 `GetDirectory` / `GetWarZoneSnapshot` / `PublishWarZoneVersion`。

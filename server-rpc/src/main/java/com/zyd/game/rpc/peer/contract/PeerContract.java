@@ -21,7 +21,7 @@ import java.lang.annotation.Target;
  * <ul>
  *   <li>服务端：业务实现这个接口，用 {@link PeerBindings#bind} 把方法表交给 {@code PeerCallServer}；</li>
  *   <li>调用方：<b>另写一个实现类</b>（远端 stub），用 {@link PeerCalls#call} 发请求、把负载交给
- *       {@link PeerMethodCodec} 解回来 —— 不把网络逻辑塞进业务类。</li>
+ *       {@link PeerMethodCodec} 解回来 —— 不把网络逻辑写入业务类。</li>
  * </ul>
  */
 @Retention(RetentionPolicy.RUNTIME)

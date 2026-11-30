@@ -161,7 +161,7 @@ public class UdpTransportRoundTripTest {
         Path baseDir = Files.createTempDirectory("engine-udp-base");
         Path workspaceDir = Files.createTempDirectory("engine-udp-workspace");
         Path protoDir = Files.createTempDirectory("engine-udp-proto");
-        // 真的 proto 夹具（不是空目录）：处理器表执行时会启动 CmdPb 处理器，
+        // 真的 proto 测试样例（不是空目录）：处理器表执行时会启动 CmdPb 处理器，
         // 而它们要读 proto 资源路径（没配就是启动期失败）。
         CmdWireFixture.write(protoDir);
         Files.writeString(baseDir.resolve("engine.yaml"), String.join("\n",

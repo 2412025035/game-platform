@@ -6,6 +6,7 @@ import java.util.Objects;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Supplier;
 
 import javax.sql.DataSource;
@@ -96,6 +97,9 @@ public final class WarZonePublishRole implements AutoCloseable {
     private final ScheduledExecutorService scheduler;
     private final PeriodicPublishDriver driver;
 
+    /** 互斥 {@link #start()} 与 {@link #close()}，避免重复起停与端口泄漏。 */
+    private final ReentrantLock lifecycleLock = new ReentrantLock();
+
     private RpcServer rpcServer;
     private boolean started;
 
@@ -122,37 +126,42 @@ public final class WarZonePublishRole implements AutoCloseable {
      *
      * @return 实际监听的端口；未启动 gRPC 时为 {@code -1}
      */
-    public synchronized int start() {
-        if (started) {
-            return rpcServer == null ? -1 : rpcServer.port();
-        }
-        int port = -1;
-        if (config.grpcPort() > 0) {
-            rpcServer = RpcServer.start(config.grpcPort(),
-                    new WarZoneQueryService(store).bind(),
-                    new WarZonePublishService(publicationService()).bind());
-            port = rpcServer.port();
-            logSink.log(LogLevel.INFO, "warzone.role.started",
-                    Logs.fields("purpose", config.purpose(), "grpcPort", port,
-                            "tickIntervalMs", config.tickIntervalMs()));
-        } else {
-            logSink.log(LogLevel.INFO, "warzone.role.started",
-                    Logs.fields("purpose", config.purpose(), "grpcPort", -1,
-                            "tickIntervalMs", config.tickIntervalMs()));
-        }
+    public int start() {
+        lifecycleLock.lock();
         try {
-            driver.start();
-        } catch (RuntimeException e) {
-            // 启动中途失败要把已经起的那半截收回去：否则端口一直被占着，而 started 仍是 false，
-            // close() 只关线程池、不关服务端 —— 表现是「启动失败后重试一直报端口占用」。
-            if (rpcServer != null) {
-                rpcServer.close();
-                rpcServer = null;
+            if (started) {
+                return rpcServer == null ? -1 : rpcServer.port();
             }
-            throw e;
+            int port = -1;
+            if (config.grpcPort() > 0) {
+                rpcServer = RpcServer.start(config.grpcPort(),
+                        new WarZoneQueryService(store).bind(),
+                        new WarZonePublishService(publicationService()).bind());
+                port = rpcServer.port();
+                logSink.log(LogLevel.INFO, "warzone.role.started",
+                        Logs.fields("purpose", config.purpose(), "grpcPort", port,
+                                "tickIntervalMs", config.tickIntervalMs()));
+            } else {
+                logSink.log(LogLevel.INFO, "warzone.role.started",
+                        Logs.fields("purpose", config.purpose(), "grpcPort", -1,
+                                "tickIntervalMs", config.tickIntervalMs()));
+            }
+            try {
+                driver.start();
+            } catch (RuntimeException e) {
+                // 启动中途失败要把已经起的那半截收回去：否则端口一直被占着，而 started 仍是 false，
+                // close() 只关线程池、不关服务端 —— 表现是「启动失败后重试一直报端口占用」。
+                if (rpcServer != null) {
+                    rpcServer.close();
+                    rpcServer = null;
+                }
+                throw e;
+            }
+            started = true;
+            return port;
+        } finally {
+            lifecycleLock.unlock();
         }
-        started = true;
-        return port;
     }
 
     /** 手动触发一轮（运维命令用；与调度共用同一路径）。 */
@@ -175,21 +184,26 @@ public final class WarZonePublishRole implements AutoCloseable {
     }
 
     @Override
-    public synchronized void close() {
-        if (!started) {
+    public void close() {
+        lifecycleLock.lock();
+        try {
+            if (!started) {
+                shutdownExecutors();
+                return;
+            }
+            started = false;
+            driver.close();
+            if (rpcServer != null) {
+                rpcServer.close();
+                rpcServer = null;
+            }
             shutdownExecutors();
-            return;
+            logSink.log(LogLevel.INFO, "warzone.role.stopped",
+                    Logs.fields("purpose", config.purpose(), "tickCount", driver.tickCount(),
+                            "failedTickCount", driver.failedTickCount()));
+        } finally {
+            lifecycleLock.unlock();
         }
-        started = false;
-        driver.close();
-        if (rpcServer != null) {
-            rpcServer.close();
-            rpcServer = null;
-        }
-        shutdownExecutors();
-        logSink.log(LogLevel.INFO, "warzone.role.stopped",
-                Logs.fields("purpose", config.purpose(), "tickCount", driver.tickCount(),
-                        "failedTickCount", driver.failedTickCount()));
     }
 
     private void shutdownExecutors() {

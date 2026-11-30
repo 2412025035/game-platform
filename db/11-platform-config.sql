@@ -53,3 +53,63 @@ CREATE TABLE IF NOT EXISTS `gameplay_config` (
   PRIMARY KEY (`Family`, `Version`, `ConfigKey`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin
   COMMENT='玩法配置内容（每族每版本一套）；当前生效版本见 gameplay_config_version';
+
+-- =====================================================================
+-- 运营参数：base 与 override 分表，各自只有一个写者
+--
+-- 为什么两张表而不是一张表加「来源」列：
+--   写者不同 = 生命周期不同。base 由导出流程整批覆盖（带批次号），
+--   override 由 GM 单点设置（带操作员、原因、到期时刻）。
+--   混在一张表里，「这一行为什么是这个值」只能靠列的组合去猜，
+--   而猜错的表现就是「我导了库怎么没生效」。
+--
+-- 四条硬规则（工具强制，不靠自觉）：
+--   1. config_param 只由导出流程写；GM 对它只读；
+--   2. GM 只能改 schema 标了 hotfix=true 的键，没标的拒绝并说明「该键由导出管，需发版」；
+--   3. override 必须有到期时刻（默认 24 小时）或显式撤销（IsActive 置 0）；
+--   4. 导出时必须报告「本次改动的键里，有几个当前被 override 遮蔽」。
+--
+-- 生效值 = override ?? base，读取侧两条查询在内存合并。
+--
+-- 同一 (Env, TableName, ParamKey) 同时最多一条 IsActive=1：
+--   MySQL 5.7 没有部分索引，这条由 GM 的写入路径保证（新增前先把旧的置 0），
+--   越界了用文件末尾的校验 SQL 查出来。
+--
+-- 幂等：本文件可以重复执行。
+-- =====================================================================
+
+CREATE TABLE IF NOT EXISTS `config_param` (
+  `Env`         VARCHAR(16)  NOT NULL COMMENT '环境（dev/test/prod）；同一条键在不同环境是不同行',
+  `TableName`   VARCHAR(64)  NOT NULL COMMENT '所属配置表（逻辑名，与描述符里的 Sheet/@table 一致）',
+  `ParamKey`    VARCHAR(128) NOT NULL COMMENT '参数键（表内唯一）',
+  `ParamValue`  TEXT         NOT NULL COMMENT '值（一律字符串；类型由读取方解释，存储层不猜）',
+  `Version`     BIGINT       NOT NULL DEFAULT 0 COMMENT '导出批次号：由导出流程整批分配，不按行自增（按行自增会让「同一批」无法识别）',
+  `UpdatedAtMs` BIGINT       NOT NULL DEFAULT 0 COMMENT '写入时刻（epoch 毫秒）',
+  PRIMARY KEY (`Env`, `TableName`, `ParamKey`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin
+  COMMENT='运营参数的 base 值：只由导出流程写（GM 只读）';
+
+CREATE TABLE IF NOT EXISTS `config_override` (
+  `Id`          BIGINT       NOT NULL AUTO_INCREMENT COMMENT '覆盖项 id；撤销 = 置 IsActive=0，不删行（删了就没法回答「谁在什么时候改过」）',
+  `Env`         VARCHAR(16)  NOT NULL COMMENT '环境',
+  `TableName`   VARCHAR(64)  NOT NULL COMMENT '所属配置表',
+  `ParamKey`    VARCHAR(128) NOT NULL COMMENT '参数键',
+  `ParamValue`  TEXT         NOT NULL COMMENT '覆盖值',
+  `Operator`    VARCHAR(64)  NOT NULL COMMENT '操作员（GM 账号）',
+  `Reason`      VARCHAR(255) NOT NULL DEFAULT '' COMMENT '为什么改（工单号/说明）；允许空串，但不鼓励',
+  `CreatedAtMs` BIGINT       NOT NULL DEFAULT 0 COMMENT '创建时刻（epoch 毫秒）',
+  `ExpireAtMs`  BIGINT       NOT NULL COMMENT '到期时刻（epoch 毫秒）；不给默认值 —— 「永不到期」必须是显式写下的数，不能是漏填',
+  `IsActive`    TINYINT      NOT NULL DEFAULT 1 COMMENT '1 = 生效；0 = 已撤销或已到期',
+  PRIMARY KEY (`Id`),
+  KEY `idx_override_lookup` (`Env`, `TableName`, `ParamKey`, `IsActive`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin
+  COMMENT='运营参数的 GM 覆盖：只由 GM 写，必须有到期时刻';
+
+-- 校验 SQL（部署后跑一次；两条都应为 0 行）
+--   1) 同一键出现多条生效覆盖 —— 说明 GM 写入路径漏了「先把旧的置 0」：
+--      SELECT Env, TableName, ParamKey, COUNT(*) AS ActiveCount
+--        FROM config_override WHERE IsActive = 1
+--       GROUP BY Env, TableName, ParamKey HAVING COUNT(*) > 1;
+--   2) 已过期但仍标生效 —— 说明到期清理没跑（读取侧应按 ExpireAtMs 判定，不依赖这一列）：
+--      SELECT Id, Env, TableName, ParamKey, ExpireAtMs
+--        FROM config_override WHERE IsActive = 1 AND ExpireAtMs <= UNIX_TIMESTAMP() * 1000;

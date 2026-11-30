@@ -67,7 +67,7 @@ import com.zyd.game.engine.config.EngineConfigYaml;
  */
 public class TransportManager extends ListCommand {
     /**
-     * 认领窗口的建议下限（毫秒）。判据来自实测，不是拍脑袋：
+     * 认领窗口的建议下限（毫秒）。判据来自实测，不是凭猜测：
      * {@code claimTimeoutMS} 必须大于"客户端一轮认领的重试预算"（常见 3 次 × 3s = 9s），
      * 取 10s = 9s 预算 + 1s 余量。20% 丢包下实测：5s → 6 次 EXPIRED，10s → 0 次。
      * <p>
@@ -461,7 +461,7 @@ public class TransportManager extends ListCommand {
 	/**
 	 * 认领窗口是否低于建议下限（纯函数，便于用例直接断言阈值语义）。
 	 * <p>
-	 * 判据来自实测而非拍脑袋：{@code claimTimeoutMS} 必须大于"客户端一轮认领的重试预算"，
+	 * 判据来自实测而非凭猜测：{@code claimTimeoutMS} 必须大于"客户端一轮认领的重试预算"，
 	 * 而压测端与常见客户端是 3 次 × 3s = 9s；5s 在 20% 丢包下会稳定撞 EXPIRED。
 	 * 取 10s 作为下限（9s 预算 + 1s 余量）。
 	 *

@@ -15,7 +15,7 @@ import com.zyd.game.actor.internal.ModulePermitReporter;
  *       只报数字不报来源，看的人会把"没配过"误读成"配好了"；</li>
  *   <li>"额度到底在拦还是没拦住"：{@code deniedAcquires} 是<b>精确</b>答案 ——
  *       它只在拿不到额度时 +1，所以两次采样之间增加 N 次就等于"被额度挡回去 N 次"。
- *       只看 {@code inFlight} 快照分不清"这个模块只是忙"和"它被额度钉死了"；
+ *       只看 {@code inFlight} 快照分不清"这个模块只是忙"和"它被额度限制住了"；
  *       而 {@code peakInFlight} 补上另一半：它回答"这个模块这段时间<b>最多</b>同时用到几个额度"，
  *       是"额度该配多大"的直接依据（见 {@link ModulePermitGate} 的类注释）；</li>
  *   <li>"模块之间是否互相挤占"：{@code inFlight} 只统计本模块占用的额度，
@@ -46,7 +46,7 @@ public record ModulePermitStats(
         long deniedAcquires
 ) {
     /**
-     * 一行摘要。我让它带 denied（精确计数）：只看 usage 分不清"忙"和"被额度钉死"。
+     * 一行摘要。我让它带 denied（精确计数）：只看 usage 分不清"忙"和"被额度限制住"。
      */
     public String summary() {
         return "module=" + module

@@ -23,9 +23,9 @@ import com.zyd.game.rpc.warzone.WarZoneQueryService;
 /**
  * 跨服用例共用的输入：一份「两个服同属一组」的已发布快照 + 只读它的查询服务。
  *
- * <p><b>为什么不用 {@code com.zyd.game.rpc.warzone} 测试树里的夹具</b>：那是包内可见的
+ * <p><b>为什么不用 {@code com.zyd.game.rpc.warzone} 测试树里的测试样例</b>：那是包内可见的
  * （{@code TestWarZoneStore} / {@code WarZoneFixtures}），跨包用不了；为了让它们可见而改可见性，
- * 会让「测试夹具的边界」变得随意。这里只造跨服用例真正需要的那一份，代价是 40 行。
+ * 会让「测试样例的边界」变得随意。这里只造跨服用例真正需要的那一份，代价是 40 行。
  */
 final class CrossServerTestFixtures {
 

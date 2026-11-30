@@ -16,7 +16,7 @@
 
 | 文件 | 覆盖的章节 | 什么时候读 |
 |---|---|---|
-| `docs/01-principles-and-modes.md` | §二、§二·一、§二·二、§二·三、§二·五 | 选模式、看与游戏服通信的硬事实、测量口径、桩服务器、XML 配置 |
+| `docs/01-principles-and-modes.md` | §二、§二·一、§二·二、§二·三、§二·五 | 选模式、看与游戏服通信的硬事实、测量口径、替身服务器、XML 配置 |
 | `docs/02-fleet-load.md` | §二·四、§二·四·一、§二·六–§二·十 | 调 Actor 额度、写型脚本、玩家编排、多玩家交互、五个开关、包结构 |
 | `docs/03-results-and-config.md` | §三–§六（含 §六·一–§六·四） | 留底、指标、生产差异、临时放宽、结义/队名等原版历史 |
 | `docs/04-own-engine-baseline.md` | §八、§十一（含 §十一·一–§十一·三） | 跑自有引擎基准：pingpong / lane / broadcast、UDP/KCP、丢包、AEAD |

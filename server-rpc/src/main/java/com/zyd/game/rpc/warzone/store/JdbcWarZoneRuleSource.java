@@ -40,7 +40,7 @@ import com.zyd.game.misc.zone.ZoneStatus;
  *
  * <p><b>读不用事务</b>：单条查询，且规则表由人改、不在发布事务里改 ——
  * 读到「改了一半」的窗口只有一种：{@code warzone_rule} 已更新而 {@code warzone_rule_group} 还没写完。
- * 这种情况靠 {@code RuleVersion} 收口（改分组时必须同时把版本 +1），不是靠事务；
+ * 这种情况靠 {@code RuleVersion} 收尾（改分组时必须同时把版本 +1），不是靠事务；
  * 反过来给每次读取包事务会在每轮 tick 上多两个往返，收益为零。
  *
  * <p><b>并发</b>：本类无状态（只持有一个 {@link Jdbc}），可多线程共享。

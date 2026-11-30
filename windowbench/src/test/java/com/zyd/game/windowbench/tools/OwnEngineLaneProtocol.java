@@ -24,7 +24,7 @@ import com.google.protobuf.DescriptorProtos.FileDescriptorSet;
  * 取决于一个会被删掉的模块构建过没有；</li>
  * <li><b>两个池是进程级单例</b>：若复用真实产物的 cmd（例如 {@code 0_0}），要么覆盖真实映射
  * （污染同 JVM 的其它用例，见 {@code platform/windowbench/copilot-instructions.md} §八·一），
- * 要么把整份真实产物加载进来。自建夹具用一个真实产物里<b>不存在</b>的 cmd
+ * 要么把整份真实产物加载进来。自建测试样例用一个真实产物里<b>不存在</b>的 cmd
  * （{@link #CMD} = {@code B_1}）就避开了这个两难。</li>
  * </ul>
  * 代价是"这条链路的编解码不是真实业务的 schema"—— 但本基准要测的是<b>链路形状</b>
@@ -34,19 +34,19 @@ import com.google.protobuf.DescriptorProtos.FileDescriptorSet;
  * 描述符集合是 {@code FileDescriptorSet} 的序列化字节（扩展名 {@code .ds}）；
  * 映射是 {@code protobuf-mapping} 插件格式的 XML。两者都由引擎的
  * {@code ProtobufDescriptorPool.loadFiles} / {@code ProtobufMappingPool.loadFiles} 读取 ——
- * 即引擎侧<b>不做任何特殊处理</b>，所以这份夹具跑通的路径与真实产物完全一致。
+ * 即引擎侧<b>不做任何特殊处理</b>，所以这份测试样例跑通的路径与真实产物完全一致。
  */
 public final class OwnEngineLaneProtocol {
 
     /**
-     * 本夹具使用的 cmd。
+     * 本测试样例使用的 cmd。
      * <p>
      * 刻意不用真实产物里的 {@code 0_0} / {@code 0_1}：那两个 cmd 在仓库真实映射里有主，
      * 使用它们会让基准与真实产物耦合（见类注释）。
      */
     public static final String CMD = "B_1";
 
-    /** 夹具的 protobuf 包名。 */
+    /** 测试样例的 protobuf 包名。 */
     public static final String PACKAGE = "bench.lane";
 
     /** 上行消息类名（{@code ProtobufMessage.create} 与映射池用的都是这个全名）。 */
@@ -78,7 +78,7 @@ public final class OwnEngineLaneProtocol {
     }
 
     /**
-     * 把夹具写进目录（幂等：同名文件直接覆盖）。
+     * 把测试样例写进目录（幂等：同名文件直接覆盖）。
      *
      * @param dir 目标目录；不存在时创建
      * @return 写好的描述符集合文件路径（引擎侧读的是目录，这个返回值主要给日志与断言用）

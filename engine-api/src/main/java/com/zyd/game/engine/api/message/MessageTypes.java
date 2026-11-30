@@ -21,7 +21,7 @@ package com.zyd.game.engine.api.message;
  * {@code engine-demo} 的演示消息用到，{@code UDP_CLAIM} / {@code UDP_CLAIM_ACK} 则是
  * <b>会话层</b>的握手，由 {@code UdpInboundHandler} 在通用分帧<b>之前</b>处理
  * （它<b>不进</b> {@code EMessageHandler} 那张处理器表 —— 那张表是按 byte 索引、
- * 长度 = 最大类型 + 1，把 101 塞进去会白撑 97 个空槽，而放外面则连类型都不用注册）。
+ * 长度 = 最大类型 + 1，把 101 写进去会白撑 97 个空槽，而放外面则连类型都不用注册）。
  * <p>
  * <b>我要求业务消息类型不要取 100 以上的值</b>：那一整段留给引擎自己，撞了就得换线格式。
  *

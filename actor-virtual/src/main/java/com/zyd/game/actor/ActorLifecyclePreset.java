@@ -33,7 +33,7 @@ public enum ActorLifecyclePreset implements ActorLifecyclePolicy {
      */
     IDLE_5_MIN(Duration.ofMinutes(5)),
     /**
-     * 空闲 30 分钟回收。我给低频玩法留的档位：回收掉能省内存，但重新加载不该太频繁。
+     * 空闲 30 分钟回收。我给低频玩法留的档位：回收能省内存，但重新加载不该太频繁。
      */
     IDLE_30_MIN(Duration.ofMinutes(30)),
     /**

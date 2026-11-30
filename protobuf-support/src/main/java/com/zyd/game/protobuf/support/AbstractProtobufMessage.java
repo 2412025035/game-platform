@@ -10,7 +10,7 @@ import java.util.List;
  * 它们只是"调父类 + 返回 this"，子类没有理由重写。更重要的是：一旦某个子类重写
  * {@code putInt} 而忘了走 {@link #putValue(String, Object)}，描述符校验、枚举按编号转换、
  * 嵌套消息转换就全被绕过了 —— 而现象是"字段写进去了、序列化出来却没有"。
- * 用 {@code final} 把这条路径钉死。
+ * 用 {@code final} 把这条路径固定。
  *
  * <h2>为什么 {@code toString()} 固定成 {@code toString(false)}</h2>
  * {@code toString()} 被用在日志与错误消息里（例如 {@code CmdPayloadFormat} 的

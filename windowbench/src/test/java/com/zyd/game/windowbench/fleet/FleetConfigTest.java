@@ -29,7 +29,7 @@ public class FleetConfigTest {
     /**
      * 默认配置文件（{@code windowbench/fleet.xml}）必须能加载，且脚本名必须存在。
      * <p>
-     * 这条也是"仓库里那份配置没有腐化"的守门测试：改了脚本名却忘了改配置，会在这里失败。
+     * 这条也是"仓库里那份配置没有腐化"的守护测试：改了脚本名却忘了改配置，会在这里失败。
      * <p>
      * 默认目标刻意全是 {@code auto}（host/port/zoneId）：抄 {@code msWorkspaceConfig.xml}
      * 就会漂移，而抄错 zoneId 的表现是"连上了但登录被业务拒绝" ——
@@ -57,8 +57,8 @@ public class FleetConfigTest {
      * <ol>
      *   <li>{@code auto} 被识别成"待解析"，而不是当成 0/非法值当场拒绝；</li>
      *   <li>大小写不敏感（配置里写 {@code AUTO} 也算）；</li>
-     *   <li>显式值能覆盖 {@code auto} —— 连桩服务器与连远程服全靠这一条，
-     *       桩服务器的端口是随机分配的，永远不可能写进配置文件。</li>
+     *   <li>显式值能覆盖 {@code auto} —— 连替身服务器与连远程服全靠这一条，
+     *       替身服务器的端口是随机分配的，永远不可能写进配置文件。</li>
      * </ol>
      */
     @Test
@@ -343,7 +343,7 @@ public class FleetConfigTest {
     }
 
     /**
-     * 把一段片段塞进一个带默认元素的最小合法配置里解析。
+     * 把一段片段写入一个带默认元素的最小合法配置里解析。
      */
     private static FleetConfig parse(String fragment) throws Exception {
         return writeAndLoad("<?xml version=\"1.0\" encoding=\"UTF-8\"?><fleet name=\"t\">"

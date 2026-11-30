@@ -5,7 +5,7 @@
  * <p>
  * {@link com.zyd.game.windowbench.fleet.sworn.SwornProtocol} 是命令号与返回码的<b>单一来源</b>：
  * 脚本（{@code fleet.script}）、业务原语（{@code SwornTeamOps} / {@code SwornShopOps}）、
- * 桩服务器与用例四处共用。混在脚本类里时，「这条命令号是从哪查来的」要翻一个上千行的文件才找得到。
+ * 替身服务器与用例四处共用。混在脚本类里时，「这条命令号是从哪查来的」要翻一个上千行的文件才找得到。
  * <p>
  * 其余类型：{@link com.zyd.game.windowbench.fleet.sworn.SwornReadPath} 是只读链路，
  * {@link com.zyd.game.windowbench.fleet.sworn.AccountQualifier} 判定账号是否满足业务前提，

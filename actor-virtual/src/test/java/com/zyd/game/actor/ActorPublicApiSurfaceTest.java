@@ -21,7 +21,7 @@ import java.util.regex.Pattern;
 import org.junit.Test;
 
 /**
- * 公开 API 边界冻结用例。我把导出包的 public 类型集合钉死，好让"不小心漏成 public"在构建期失败。
+ * 公开 API 边界冻结用例。我把导出包的 public 类型集合固定，好让"不小心漏成 public"在构建期失败。
  * <h2>为什么需要它</h2>
  * 本模块 50 个类分两处：对外 API 在 {@code com.zyd.game.actor}，实现在
  * {@code com.zyd.game.actor.internal}。两个包之间的边界<b>由 JPMS 强制</b>
@@ -30,7 +30,7 @@ import org.junit.Test;
  * <p>
  * 但模块系统管不住<b>"导出包里的 public 类型集合"</b>：把一个内部类挪回导出包、
  * 或往导出包里新增一个 public 类型，模块系统都不会拦 —— 那是"公开面变大"，
- * 不是"读到了不该读的包"。所以这里仍要把导出包的 public 顶层类型集合<b>钉死</b>：
+ * 不是"读到了不该读的包"。所以这里仍要把导出包的 public 顶层类型集合<b>固定</b>：
  * 新增或删除一个 public 类型，必须显式改这份清单。
  * 于是"不小心漏成 public"会在构建期失败，并被要求<b>显式决定</b>：
  * 要么它确实是对外 API（加进清单，并同步写进 {@code package-info.java}），要么保持包内可见。
@@ -185,7 +185,7 @@ public class ActorPublicApiSurfaceTest {
 	 * 判据是"按名字扫声明行"的<b>启发式</b>（不解析 Java 语法）：只看以 {@code public} /
 	 * {@code protected} 开头、且不是注释的行。它可能漏报（跨行声明的类型名落在第二行），
 	 * 但不会误报成"没问题" —— 漏报的那部分由 {@code moduleDescriptorExportsOnlyThePublicPackage}
-	 * 与外部消费方的编译失败兜住。
+	 * 与外部消费方的编译失败拦截。
 	 */
 	@Test
 	public void exportedMembersMustNotExposeInternalTypes() throws IOException {

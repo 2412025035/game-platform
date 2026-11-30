@@ -13,7 +13,7 @@ import com.zyd.game.engine.api.log.LogContext;
  * 日志出口必须在最低层（{@code util} / {@code config} / {@code core} 都要打日志），
  * 而 {@link Command} 在 {@code core}。两者合在一个类，一拆包就是
  * {@code log -> core}（继承）与 {@code core -> log}（Command 出错要打日志）的双向依赖，
- * 也就是包级循环。拆开之后依赖是单向的：{@code core -> log}。
+ * 也就是包级循环。拆分之后依赖是单向的：{@code core -> log}。
  *
  * <p>
  * <b>阶段</b>：{@link LifecycleStage#LOGGING} —— 必须排在所有会打日志的命令之前，

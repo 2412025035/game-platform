@@ -19,7 +19,7 @@ import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
 /**
- * 连接层回归：用内存回环载体 + 一个"桩服务器"把请求/响应关联、超时、断连、粘包/半包
+ * 连接层回归：用内存回环载体 + 一个"替身服务器"把请求/响应关联、超时、断连、粘包/半包
  * 全部验证掉 —— <b>不需要真实游戏服</b>。
  * <p>
  * 这正是"载体可替换"设计的收益：把最容易出错的状态机逻辑（超时、断连、配对）
@@ -28,7 +28,7 @@ import static org.junit.Assert.fail;
 public class GameServerConnectionTest {
 
     /**
-     * 桩服务器：与客户端对着同一套 {@link MessageCodec}，行为完全由用例控制。
+     * 替身服务器：与客户端对着同一套 {@link MessageCodec}，行为完全由用例控制。
      */
     private static final class StubServer implements Transport.ByteSink {
         private final MessageCodec.Decoder decoder = new MessageCodec.Decoder();
@@ -91,7 +91,7 @@ public class GameServerConnectionTest {
     }
 
     /**
-     * 建一条"客户端 ↔ 桩服务器"的回环连接。
+     * 建一条"客户端 ↔ 替身服务器"的回环连接。
      * <p>
      * 客户端必须先建出来才能拿到它的字节入口（{@code onBytes}），因此用 holder 数组中转 ——
      * 这类"回调互指"的接线是测试里唯一有点绕的地方。
@@ -121,9 +121,9 @@ public class GameServerConnectionTest {
     }
 
     /**
-     * 半包：桩服务器按 3 字节一片投递，连接层必须仍然能正确解析。
+     * 半包：替身服务器按 3 字节一片投递，连接层必须仍然能正确解析。
      * <p>
-     * 真实网络下高频小包必然被拆开，这条不通过的话线上会看到大量"协议错位"。
+     * 真实网络下高频小包必然被拆分，这条不通过的话线上会看到大量"协议错位"。
      */
     @Test(timeout = 30_000L)
     public void shouldSurviveSplitDelivery() throws Exception {
@@ -136,7 +136,7 @@ public class GameServerConnectionTest {
     }
 
     /**
-     * 服务器不回：必须<b>超时</b>，而不是永久挂住。
+     * 服务器不回：必须<b>超时</b>，而不是永久阻塞。
      * <p>
      * 压测里最常见的事故就是"cmd 写错、服务端没注册"；没有超时的话虚拟玩家会静默挂死，
      * 表现为"承载量上不去"却查不出原因。
@@ -198,7 +198,7 @@ public class GameServerConnectionTest {
     /**
      * 关连接时所有在途请求必须立刻失败，而不是让调用方等到自己的超时。
      * <p>
-     * 否则关服/断线时会有成百上千个虚拟玩家同时挂住，压测进程迟迟退不出来。
+     * 否则关服/断线时会有成百上千个虚拟玩家同时阻塞，压测进程迟迟退不出来。
      */
     @Test(timeout = 30_000L)
     public void shouldFailPendingRequestsOnClose() throws Exception {
@@ -234,7 +234,7 @@ public class GameServerConnectionTest {
         for (int i = 0; i < binary.length; i++) {
             binary[i] = (byte) i;
         }
-        // 桩服务器会加 "resp:" 前缀，所以只断言"服务器收到的载荷逐字节一致"
+        // 替身服务器会加 "resp:" 前缀，所以只断言"服务器收到的载荷逐字节一致"
         Frame response = client.request("0_2", binary, Duration.ofSeconds(5));
         assertEquals(5 + binary.length, response.payloadLength());
         assertArrayEquals(binary,

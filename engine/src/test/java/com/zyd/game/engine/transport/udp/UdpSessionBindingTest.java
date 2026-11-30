@@ -66,7 +66,7 @@ import com.zyd.game.engine.transport.TransportManager;
  * 就是 {@code sessionIdKey}）。所以第二条用例先往"可靠会话"的通道上塞一个阻塞任务，
  * 再关那条会话：会话本身被正常关闭、从会话表里摘掉，而<b>事件排在阻塞任务后面</b> ——
  * 于是"归属已经没了、事件还没被执行"这个状态可以被确定地观察到。
- * <b>阻塞任务必须在 {@code finally} 里放行</b>：那条通道是进程级的，留着会挂住后续用例。
+ * <b>阻塞任务必须在 {@code finally} 里放行</b>：那条通道是进程级的，留着会阻塞后续用例。
  *
  * <h2>敏感性验证（1:1，实测）</h2>
  * <ul>
@@ -123,7 +123,7 @@ public class UdpSessionBindingTest {
         Path baseDir = Files.createTempDirectory("engine-binding-base");
         Path workspaceDir = Files.createTempDirectory("engine-binding-workspace");
         Path protoDir = Files.createTempDirectory("engine-binding-proto");
-        // 真的 proto 夹具（不是空目录）：心跳处理器要经 CmdPb 编解码往返一次。
+        // 真的 proto 测试样例（不是空目录）：心跳处理器要经 CmdPb 编解码往返一次。
         CmdWireFixture.write(protoDir);
         Files.writeString(baseDir.resolve("engine.yaml"), String.join("\n",
                 "host: \"127.0.0.1\"",

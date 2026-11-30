@@ -107,7 +107,7 @@ public class CmdPbProtoPathRequiredTest {
     /**
      * 配齐 → 正常启动；管理命令走的热重载路径也必须安全。
      * <p>
-     * 这里用的是<b>真的</b>夹具（{@link CmdWireFixture}：描述符集 + cmd 映射），不是空目录 ——
+     * 这里用的是<b>真的</b>测试样例（{@link CmdWireFixture}：描述符集 + cmd 映射），不是空目录 ——
      * 空目录只能证明"加载这一跳不抛异常"，证明不了路径被真的用上。装池后显式自检，
      * 把"配齐了"从"没抛异常"变成"池里真的查得到"。
      */
@@ -129,7 +129,7 @@ public class CmdPbProtoPathRequiredTest {
         assertTrue("配齐路径时重载必须全部成功，实际=" + report.summary(), report.isSuccess());
         assertTrue("摘要要报出参与的处理器个数（GM 看到的是这一行）：" + report.summary(),
                 report.summary().startsWith("handlers=") && !report.summary().contains("handlers=0"));
-        // 两个进程级池里必须真的查得到夹具的条目（否则"配齐了"只是"没抛异常"）
+        // 两个进程级池里必须真的查得到测试样例的条目（否则"配齐了"只是"没抛异常"）
         CmdWireFixture.requireLoaded();
         factory.rollback();
     }

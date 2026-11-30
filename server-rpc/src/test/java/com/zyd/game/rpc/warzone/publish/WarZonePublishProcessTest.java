@@ -45,14 +45,14 @@ import com.zyd.game.rpc.warzone.store.TestDatabases;
  *
  * <p><b>为什么必须起真进程</b>：{@link WarZonePublishProcess} 的全部价值就是「谁在何时 start/close」。
  * 在同一个 JVM 里调 {@code run(...)} 测不到三件事：退出码真的交给操作系统、shutdown hook 真的会跑、
- * 进程在 {@code --seconds} 到点后真的退得掉（非 daemon 线程忘了停时进程会挂住 —— 那种问题
+ * 进程在 {@code --seconds} 到点后真的退得掉（非 daemon 线程忘了停时进程会阻塞 —— 那种问题
  * 只能靠 kill -9 收场，而单测里永远看不见）。
  *
  * <p><b>哪些用例不需要库</b>：用法错误（缺 {@code --config}、不认识的参数、文件不存在、配置非法）
  * 与「没有日志绑定就拒绝启动」都在连库之前就返回，所以它们在任何机器上都跑。
  *
  * <p><b>真库那条用例缺省跳过</b>（需要 {@code -Dplatform.db.properties}，见 {@link TestDatabases}）。
- * 它只碰两类库：{@code platform_warzone} 里自己建的 purpose 行，以及<b>夹具库</b>
+ * 它只碰两类库：{@code platform_warzone} 里自己建的 purpose 行，以及<b>测试库</b>
  * {@code platform_test_zone} —— 不会碰真实资源库（交接文件坑 128）。
  */
 public class WarZonePublishProcessTest {
@@ -203,7 +203,7 @@ public class WarZonePublishProcessTest {
      * <b>真进程：起 → 发布 → 对外可查 → 到点自己关</b>。
      *
      * <p>这条用例把「组合根在用例里能装配」升级成「进程能按配置跑起来」：
-     * 规则从 {@code warzone_rule} 读、目录从夹具库读、发布进 {@code platform_warzone}、
+     * 规则从 {@code warzone_rule} 读、目录从测试库读、发布进 {@code platform_warzone}、
      * 查询走真实 gRPC 端口。{@code --seconds} 到点后必须自己退出（退出码 0）并打出 STOPPED 行。
      */
     @Test
@@ -261,7 +261,7 @@ public class WarZonePublishProcessTest {
      *   <li>带 {@code --force} 才允许替换已发布内容，并产生新版本。</li>
      * </ol>
      *
-     * <p><b>为什么发的是「下一期」而不是「当前期」</b>：夹具库的目录快照是<b>此刻</b>才创建的，
+     * <p><b>为什么发的是「下一期」而不是「当前期」</b>：测试库的目录快照是<b>此刻</b>才创建的，
      * 而当前周期的计算基准（周期起点）早于它 —— {@code WarZonePartitionCalculator} 会以
      * {@code BASIS_TIME_INVALID} 拒绝（「不能拿此刻才读到的目录去回算一个已经开始的周期」）。
      * 这条规则对自动调度与人工发布是同一个，所以这里用 {@code --from-ms=<下一期起点>}。
@@ -321,7 +321,7 @@ public class WarZonePublishProcessTest {
         assertEquals("强改必须产生新版本", firstVersion + 1, maxVersion(warzone));
     }
 
-    // ------------------------------------------------------------------ 夹具
+    // ------------------------------------------------------------------ 测试样例
 
     /** 规则按周期登记：进程每一轮 tick 会看「当前」与「下一个」两个周期，两个都要有规则。 */
     private void seedRules(DataSource warzone) {
@@ -344,7 +344,7 @@ public class WarZonePublishProcessTest {
         }
     }
 
-    /** 夹具库只放两个 OPEN 服，且同属一个合服单元（显式名单要求覆盖全部 OPEN 服）。 */
+    /** 测试库只放两个 OPEN 服，且同属一个合服单元（显式名单要求覆盖全部 OPEN 服）。 */
     private static void seedDirectory(DataSource fixture) {
         Jdbc jdbc = new Jdbc(fixture);
         jdbc.update("DELETE FROM ZoneConfig");

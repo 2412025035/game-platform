@@ -24,7 +24,7 @@ import com.zyd.game.rpc.peer.contract.PeerMethodCodec;
  * <p><b>路由结果为什么不传给实现</b>：{@link CrossServerRouter.Route} 决定的是<b>这次调用由哪个分片实例处理</b>，
  * 不是「业务要做什么」—— 业务需要的输入（例如 zoneId）本来就由调用方放在参数里。
  * 只有诊断类操作（要把 group / period 回显出来）才需要 route，那类操作继续用字节层的
- * {@link CrossServerHandler}（它能读到 {@code call.route()}），不要为了它们把 Route 塞进契约 ——
+ * {@link CrossServerHandler}（它能读到 {@code call.route()}），不要为了它们把 Route 写入契约 ——
  * 那会让同一个接口在调用方那边多出一个自己填不了、只能传 {@code null} 的参数。
  *
  * <p><b>失败语义与直接实现 {@link CrossServerHandler} 完全一致</b>：实现抛

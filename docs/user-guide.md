@@ -31,7 +31,7 @@
 
 ### 路径 A：先看到数字（一条命令，不需要准备任何东西）
 
-压测工具会**自己写配置、自己生成 proto 夹具、自己在进程内起引擎**，所以这条路径零前置。
+压测工具会**自己写配置、自己生成 proto 测试样例、自己在进程内起引擎**，所以这条路径零前置。
 
 ```bash
 cd platform/windowbench
@@ -119,7 +119,7 @@ java -cp "..." com.zyd.game.windowbench.cli.FleetMain \
 ```
 
 选项表与脚本语义见 `platform/windowbench/docs/02-fleet-load.md`。
-只想确认"工具链本身是对的"时，用 `RunFleetAgainstStub`（自带桩服务器，不依赖任何外部设施）。
+只想确认"工具链本身是对的"时，用 `RunFleetAgainstStub`（自带替身服务器，不依赖任何外部设施）。
 
 #### 路径 C 的数据库：`--zone=auto` 用的 JDBC 驱动
 
@@ -520,11 +520,13 @@ serverObserver:
 ### 3.5 游戏服的 JSONL 配置（`com.zyd.game.jsonlConfigDir`，可选）
 
 `mainserver` 的货币等配置由导表工具生成 `.jsonl`，启动时读一次 —— 与上面引擎的 5 个 yaml 无关。
+工作簿与描述符在 `platform/export/`，产物在 `platform/common_conf/`（同级的兄弟目录）。
 
 | 项 | 内容 |
 |---|---|
 | 系统属性 | `-Dcom.zyd.game.jsonlConfigDir=<目录>`；**不设 = 不加载**（老部署件里没有这些产物） |
 | 目录内容 | `<表名>.jsonl` + `manifest.jsonl`（sha256），两者必须一起部署；当前是 `currency.jsonl` + `stuff.jsonl` |
+| 从哪来 | `platform/export/物品/item.prop.table.xml` + 同目录的 `物品表.xlsx` → 导出到 `platform/common_conf/` |
 | 配了但不对 | 启动失败并指名文件 / 行号 / 列名（不会跳过坏行；清单里少一张表也失败） |
 | 判据 | 启动日志 `<JsonlConfigInitial> 已装载 currency 188 行、stuff 15 行` |
 
@@ -534,7 +536,28 @@ serverObserver:
 缺哪个启动日志会写「物品写服务不可用：缺什么」。装配成功后互调操作 `user.item.grant` 才登记
 （命令身份由调用方生成并携带，服务端只校验与判重）；没装配时该操作不存在，
 对端拿到的是 `UNSUPPORTED` 而不是「被业务拒绝」。
-装配后物品变更先进内存、每 1 秒批量刷库（关服再刷一次）——**进程崩溃会丢最多 1 秒的变更**。
+装配后物品变更先进内存、按间隔批量刷库 ——**进程崩溃会丢「间隔 + 节拍」内的变更**（默认 1.2 秒）；
+**正常关服不会丢**：关服时在 8 秒预算内反复重试排空，仍不行就落盘到工作目录的
+`item-flush-spill.jsonl`，下次启动自动补写（补写成功才删文件）。
+
+刷库节奏是通用抽象（`misc.writebehind`）：固定 200ms 节拍 + 每个模块自己的间隔
+（运营参数 **`<模块>.flushIntervalMs`**，物品是 `item.flushIntervalMs`，默认 1000、允许 200~10000 毫秒），
+**可热改**：改库后最多 30 秒、或在目标服敲 `reload_config` 立刻生效，不用重启。
+新增模块只需实现 `FlushTarget`，节奏、失败告警、关服兜底都是共享的。
+细节、日志口径与 `print_info` 的 `flush:` 行见 `mainserver/docs/own-engine-deployment.md`。
+
+**崩溃窗口只读对账（离线 CLI，2026-11-30 新增）**：异常崩溃或巡检时比对 GM 库的 `gm_item_command` 与游戏服的 `user_item_command`/`user_item_ledger`，只读不改库，报告落盘为 `reconcile.tsv` + `summary.txt`（退出码 `0`=全部对齐、`1`=发现缺失/未决/异常、`2`=参数或连接错误）：
+
+```powershell
+java -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 -cp <misc+data-support+驱动 classpath> `
+  com.zyd.game.misc.item.reconcile.ItemCrashWindowReconcileMain `
+  --gm-db=gm-db.properties `
+  --item-db=item-db.properties `
+  --window-minutes=60 `
+  --out=reconcile-out
+```
+
+（也支持 `--since-ms=<ms> --until-ms=<ms>` 显式指定闭区间时间戳；只允许对 `retrySafeWithSameId=true` 的命令按**原 `commandId`** 重试，对 `ANOMALY_LEDGER_WITHOUT_COMMAND` / `MISMATCH_*` 严禁盲目重试。）
 
 产物怎么生成、为什么只校验业务需要的字段，见
 `mainserver/docs/own-engine-deployment.md` §4.4 与 `docs/config-strategy.md` §8.2。
@@ -589,7 +612,7 @@ java -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 `
 远端查询失败回 `EXCEPTION` 并带原因 —— 网络故障不会被显示成「还没发布」。
 
 **跨服进程**：`com.zyd.game.rpc.crossserver.CrossServerProcess`（形态类似 mainserver，但不对接游戏用户）：
-钉死一个战区版本，处理来自 mainserver 的跨服请求，按路由交给处理器后带回结果。
+固定一个战区版本，处理来自 mainserver 的跨服请求，按路由交给处理器后带回结果。
 协议分两层 —— **通用互调**（`peer.proto`：操作名 + 上下文 + 字节负载，不含业务字段；方向无关）
 与**可插拔路由**（`CrossServerRouter`：当前是按战区，将来可按渠道 / 战场 / 自定义键）。
 配置键、退出码与结论表见 `server-rpc/README.md` §10（通用互调层见 §10.1）。
@@ -666,7 +689,7 @@ java -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 `
   gameplay=…`，由三份已加载快照算出）随广播带过去；接收方比对：
   - **相同** → 回 `unchanged common=…`，不刷新、不踢人（运维连点两次不会把全服踢两遍）；
   - **不同或没带** → 正常刷新（`kick=true` 再踢人）。
-  两张借来的配置表没有版本列，所以「版本」只能用**内容**定义：两边加载到的内容一样就是同一个版本。
+  两张既有配置表没有版本列，所以「版本」只能用**内容**定义：两边加载到的内容一样就是同一个版本。
 - **`requestId` 去重**：同一次广播的重试与连点不会把配置刷两遍、人踢两遍（去重表容量 64，溢出丢最旧的）。
   对端回 `duplicate requestId=…` 就是「这条已经处理过」。
 - **顺序**：本地刷新 → 扇出 → 本地踢人；刷新失败就**不扇出**（本地都没刷上却让对端刷了，
@@ -773,6 +796,55 @@ java -Dcom.zyd.game.gameplayConfig.dbProperties=<文件> \
 `reload_config` 与 `config_version` 都会明确写 `disabled`）。键只有四个：
 `url` / `user` / `password` 必填，`driver` 可选。表结构见 `db/11-platform-config.sql`。
 
+**运营参数（`config_param` / `config_override`）怎么启用**：同一个库，但**另一份 properties**、
+另一个开关 —— 只关心其中一个的部署不该被迫配另一个：
+
+```
+# 仓库外的 params-db.properties（键名与玩法配置库一致，多一个必填的 env）
+url=jdbc:mysql://127.0.0.1:3306/platform_config?permitMysqlScheme=true
+user=<部署方提供的用户>
+password=<部署方提供的口令>
+env=prod
+driver=org.mariadb.jdbc.Driver
+```
+
+```
+java -Dcom.zyd.game.params.dbProperties=<文件> ...   # 不设 = 不启用
+```
+
+- **`env` 必填**：`config_param` 的主键第一列是 `Env`，不配只能靠猜，而猜错的表现是
+  「读到另一个环境的值」或「一个键都没有」；
+- **配了就必须生效**：文件读不了、缺键、键名写错、驱动类不在 classpath —— 一律**启动期失败**
+  并指名是哪个键/哪个类；
+- 启动日志里 `params=N` 表示读到几个键，`params=disabled` 表示没启用；
+- `reload_config` 的应答里有 `params[env=… keys=N rounds=… failures=…]`；
+  刷新失败**保留上一版快照**（玩法不该因为一次库抖动就换行为），失败计数与原因都在状态里；
+- 取值口径：`生效值 = override ?? base`；**键不存在 → 用代码里的默认值**（所以不配参数时
+  行为与加参数之前完全一致）；**键存在但类型不对 → 抛**（消息带 `表.键=实际值`），
+  不静默退回默认值 —— 那会让「配了没生效」变成猜谜；
+- 改值不用重启：等 30 秒周期，或在目标服上敲 `reload_config`。
+
+**第一个真正被业务读的键（2026-11-29）：`item.flushIntervalMs`**
+
+| 项 | 值 |
+|---|---|
+| 作用 | 物品写缓存多久批量刷一次库；它同时是「进程崩溃最多丢多久的变更」 |
+| 默认 | `1000`（毫秒）—— 与引入参数之前的行为一致 |
+| 允许 | `200` ~ `10000`；越界**夹住**并记一条 WARN（不静默按越界值执行） |
+| 生效方式 | 调度器固定 200ms 节拍，每轮读快照判断该不该刷 → 改值后最多等一次参数刷新，或 `reload_config` 立刻生效 |
+| 怎么让 GM 能改 | 必须进 `gm.params.hotfix-keys`，例如 `GM_PARAMS_HOTFIX_KEYS=item.flushIntervalMs` |
+| 值不是整数时 | **降级成默认值 + 一条 WARN**（同一个坏值只记一次），不抛 |
+| 关服时 | 8 秒预算内**反复重试**排空；仍失败则落盘 `item-flush-spill.jsonl`，下次启动自动补写（补写成功才删文件） |
+| 怎么查现在是多少 | `print_info` 的 `flush:` 行；`reload_config` 应答末尾的 `flush[…]`；间隔变化时会打一条 INFO |
+
+刷库节奏是**通用抽象**（`misc.writebehind`）：新增模块只要实现 `FlushTarget`
+（多少条待落库 / 怎么刷 / 怎么快照），节奏、失败告警、关服兜底、状态上报都是共享的。
+每个模块的键都是 `<模块名>.flushIntervalMs`。
+
+**为什么这里「坏值不抛」而别处抛**：这个读发生在周期任务里，抛出去会让这一轮刷库被跳过；
+连续抛就是**永不刷库**（条目全留在内存里，内存涨、崩溃丢全部）。丢的是玩家资产，不是一条配置 ——
+失败后果不对称，所以降级。这与 `GameParams` 的「类型不对就抛」不矛盾：那条口径针对一次性决策。
+
 - **配了就必须生效**：文件读不了、缺键、键名拼错一律**启动期失败**并指名是哪个键 ——
   静默退回「不启用」会让运维以为玩法配置在热更，实际从来没读过。
 - **版本缓存随 `reload_config` 一起刷**（同一个 30 秒周期、同一条命令）。玩法配置刷新失败
@@ -856,6 +928,12 @@ java -Dloader.main=com.zyd.game.gm.tools.GmPasswordHash `
 未实现的接口返回 404，未登记的路径返回 403（默认 `denyAll`，新增能力必须显式登记）。
 遇到 401 先看凭据，遇到 403 先看角色与路径登记 —— 两者含义不同。
 
+**界面（2026-11-27 加）**：浏览器打开 `http://127.0.0.1:17000/`，会先弹 HTTP Basic 口令框
+（页面外壳也要求 `GM_VIEWER` —— 这样同源的 `/api` 调用才会自动带凭据）。
+四个页面：概览、操作记录（可筛选/翻页）、用户物品（按 userId 查快照）、物品发放
+（发起 + 按命令 id 查询/重试 + 未定案清单）。前端是 Vue + Element Plus，
+**构建产物提交在仓库里**，`mvn install` 不需要 node；改界面见 `gm/README.md`。
+
 物品查询的三条失败（回 **503 + 原因码**，绝不回空列表）：
 `ITEM_PEER_NOT_CONFIGURED`（没配 `gm.item.peer.host`）、`ITEM_PEER_UNREACHABLE`（连不上/超时）、
 `ITEM_PEER_REJECTED`（对端拒绝，例如它没配物品库或口令不对）。空 `rows` 只表示
@@ -873,8 +951,10 @@ java -Dloader.main=com.zyd.game.gm.tools.GmPasswordHash `
 | `GET /api/gm/item-commands?limit=100` | 列出未定案的命令（启动恢复看这里，**不自动重放**） |
 
 返回体的 `status` 是推进状态：`ACCEPTED`（已受理未派发）、`PROCESSING`、
-`COMMITTED`（已提交）、`REJECTED`（确定没执行，**不重试**）、`UNKNOWN`
+`COMMITTED`（**已在游戏服内存中生效**）、`REJECTED`（确定没执行，**不重试**）、`UNKNOWN`
 （没拿到结论，按原 `commandId` 再查/重试 —— 换 id 重发会重复发放）。
+`COMMITTED` 不等于「已写进库」：物品写走游戏服自己的批量刷库节奏（默认 1 秒），
+进程崩溃最多丢「刷库间隔 + 节拍」内的变更（正常关服不丢，见 `mainserver/docs/own-engine-deployment.md`）。
 业务拒绝是 **HTTP 200 + `status=REJECTED`**，不是 4xx/5xx；只有参数非法（400）与
 依赖不可用（503，原因码含 `ITEM_COMMAND_STORE_NOT_CONFIGURED` / `ITEM_PEER_*`）才是错误状态。
 
@@ -1026,7 +1106,7 @@ KCP 的 `conv` 是 **32 位非零整数，由客户端自己选**：同一客户
 | `broadcast.tsv` | 每个窗口一行（broadcast，**与 windows.tsv 分开**） |
 | `steps.tsv` / `results.tsv` | 分步与汇总（机器可读） |
 | `conclusion.txt` | 结论 + **适用前提** |
-| `engine-config/` | 这一轮真实用过的引擎配置 + proto 夹具 |
+| `engine-config/` | 这一轮真实用过的引擎配置 + proto 测试样例 |
 
 跨运行汇总：`platform-results/windows-history.tsv` / `broadcast-history.tsv`（`transport` 列区分
 `tcp` / `udp` / `kcp` / `kcp+aead` / `kcp+aead-session`）。

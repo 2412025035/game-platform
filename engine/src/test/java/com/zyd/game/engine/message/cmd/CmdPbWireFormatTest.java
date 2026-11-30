@@ -32,7 +32,7 @@ import io.netty.buffer.Unpooled;
  * </ul>
  * 两个轴组合出 4 种线格式。这 4 种的<b>帧内字段顺序、长度前缀宽度、总长度字段的算法</b>
  * 只要有一处变化，线上就不再互通，而且症状是"对方解析出乱码或直接断开"，
- * 从日志上完全看不出是哪一层写错了。所以这里把 4 种组合的<b>完整字节</b>钉死。
+ * 从日志上完全看不出是哪一层写错了。所以这里把 4 种组合的<b>完整字节</b>固定。
  *
  * <h2>为什么自己造协议而不是用仓库里真实的那份</h2>
  * 真实的 {@code .ds} / {@code proto_mapping.xml} 是外部的 {@code 业务服工程} 的构建产物，
@@ -49,7 +49,7 @@ import io.netty.buffer.Unpooled;
  */
 public class CmdPbWireFormatTest {
 
-	/** 夹具定义只有一处（{@link CmdWireFixture}），这里保留短名以免动到下面所有断言。 */
+	/** 测试样例定义只有一处（{@link CmdWireFixture}），这里保留短名以免动到下面所有断言。 */
 	private static final String REQ_CLASS = CmdWireFixture.REQUEST_CLASS;
 	private static final String RESP_CLASS = CmdWireFixture.RESPONSE_CLASS;
 	private static final String CMD = CmdWireFixture.CMD;
@@ -66,8 +66,8 @@ public class CmdPbWireFormatTest {
 
 	@BeforeClass
 	public static void installFixtureProtocol() throws IOException {
-		// 夹具只定义一次（CmdWireFixture），写完直接装池；装不上会在 loadIntoPools 里自检失败，
-		// 否则后面每条断言都会因为"查不到类名"而失败，看起来像协议问题、实际是夹具没装上。
+		// 测试样例只定义一次（CmdWireFixture），写完直接装池；装不上会在 loadIntoPools 里自检失败，
+		// 否则后面每条断言都会因为"查不到类名"而失败，看起来像协议问题、实际是测试样例没装上。
 		CmdWireFixture.loadIntoPools(CmdWireFixture.writeDefault());
 	}
 
@@ -175,7 +175,7 @@ public class CmdPbWireFormatTest {
 				wireBytes(withoutSeqResponse(false)));
 	}
 
-	// ================= 夹具 =================
+	// ================= 测试样例 =================
 
 	private static CmdPbResponse withSeqResponse(boolean protobuf) {
 		CmdPbResponse response = new CmdPbWithSeqMessageCreator(protobuf).createResp();

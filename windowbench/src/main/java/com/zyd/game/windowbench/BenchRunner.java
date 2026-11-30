@@ -320,7 +320,7 @@ public final class BenchRunner {
 
         private static Sampler start(com.zyd.game.actor.ActorRuntimeProfile profile) {
             Sampler sampler = new Sampler(profile);
-            // 先读一次打底：getProcessCpuLoad 首次调用没有基线，必然返回 -1；
+            // 先读一次做预热：getProcessCpuLoad 首次调用没有基线，必然返回 -1；
             // 不预热的话，跑得短的场景一个有效样本都拿不到。
             sampler.processCpuLoad();
             // 负载开始前先建好 runtime 并读一次，避免第一条样本落在"还没建 runtime"的时候。

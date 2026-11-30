@@ -13,7 +13,7 @@
  *
  * <h2>为什么这里只有自有 requires</h2>
  * 本模块的业务代码只用 {@code java.base} 与<b>自有模块</b>。这不是「零第三方依赖」的洁癖，
- * 而是为了守住一条真实的边界：<b>查询夹具（GM）不要求游戏服资源库凭据、也不启动引擎</b>。
+ * 而是为了守住一条真实的边界：<b>查询测试样例（GM）不要求游戏服资源库凭据、也不启动引擎</b>。
  * 一旦有人往这里加引擎 / 传输 / 日志实现 / 协议库，这条边界就会在「GM 进程连不上库」时
  * 以很难归因的方式失效（见 {@code MiscClasspathIsolationTest} 的禁用清单）。
  *
@@ -52,6 +52,22 @@
  *       不必每次登录拉全量。与 {@code config} 分开是因为那两张表只读、列由既有迁移链维护，
  *       而玩法配置是 platform 自己的表、必须走发布。读与写分成两个接口，
  *       理由同 {@code warzone} 与 {@code warzone.publish}：游戏服的组合根只引只读那个。</li>
+ *   <li>{@code configparam}（2026-11-27 新增）—— <b>运营参数的只读读取</b>（{@code config_param} 的 base +
+ *       {@code config_override} 的临时覆盖，合并成生效值）。与 {@code gameplayconfig} 分开：
+ *       那一族是「按版本下发给客户端」的玩法配置，这一族是「运维随时改、不必发版」的参数，
+ *       两者的失效判据完全不同（版本号 vs 到期时刻），混在一起会让刷新时机只能取其中一个。
+ *       本包<b>只读</b>：写 base 的是导出流程，写覆盖的是 GM 的接口。</li>
+ *   <li>{@code configparam.publish}（2026-11-27 新增）—— <b>运营参数覆盖的写入</b>
+ *       （{@code config_override}）。与 {@code configparam} 分开的理由同
+ *       {@code warzone} 与 {@code warzone.publish}：游戏服只需要读，让它在编译期就拿不到
+ *       写覆盖的能力，比靠评审盯「别调这个方法」可靠。</li>
+ *   <li>{@code writebehind}（2026-11-29 新增）—— <b>通用的「攒内存 + 批量落库」抽象</b>：
+ *       固定节拍 + 每模块自己的间隔（运营参数可热改）+ 失败/积压告警 + 关服带重试排空 +
+ *       落盘兜底与启动补写。抽出来是因为「每个模块各写一份定时刷」会让节奏硬编码、
+ *       日志格式各不相同、兜底有的有有的没有，而运维要按同一套判据看它们。</li>
+ *   <li>{@code item.reconcile}（2026-11-30 新增）—— <b>物品崩溃窗口的只读对账 CLI</b>：
+ *       离线比对 GM {@code gm_item_command} 与游戏服 {@code user_item_command}/{@code user_item_ledger}，
+ *       落盘 {@code reconcile.tsv} 与 {@code summary.txt}，绝不自动改库或补发。</li>
  * </ul>
  *
  * @see com.zyd.game.misc.key
@@ -61,6 +77,10 @@
  * @see com.zyd.game.misc.warzone.publish
  * @see com.zyd.game.misc.warzone.sync
  * @see com.zyd.game.misc.gameplayconfig
+ * @see com.zyd.game.misc.configparam
+ * @see com.zyd.game.misc.configparam.publish
+ * @see com.zyd.game.misc.writebehind
+ * @see com.zyd.game.misc.item.reconcile
  */
 module com.zyd.game.misc {
 
@@ -85,7 +105,11 @@ module com.zyd.game.misc {
     exports com.zyd.game.misc.config;
     exports com.zyd.game.misc.config.jsonl;
     exports com.zyd.game.misc.gameplayconfig;
+    exports com.zyd.game.misc.configparam;
+    exports com.zyd.game.misc.configparam.publish;
+    exports com.zyd.game.misc.writebehind;
     exports com.zyd.game.misc.item;
+    exports com.zyd.game.misc.item.reconcile;
     exports com.zyd.game.misc.time;
     exports com.zyd.game.misc.objectstorage;
     exports com.zyd.game.misc.zone;

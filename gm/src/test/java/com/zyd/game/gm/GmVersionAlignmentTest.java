@@ -43,7 +43,7 @@ class GmVersionAlignmentTest {
                     + "；本用例假定 surefire 的工作目录是模块根目录");
         }
         DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
-        // 关闭外部实体：pom 里没有 DTD，解析器不应去访问网络（离线构建时那会挂住）。
+        // 关闭外部实体：pom 里没有 DTD，解析器不应去访问网络（离线构建时那会阻塞）。
         factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
         Document document = factory.newDocumentBuilder().parse(pom);
         Element project = document.getDocumentElement();

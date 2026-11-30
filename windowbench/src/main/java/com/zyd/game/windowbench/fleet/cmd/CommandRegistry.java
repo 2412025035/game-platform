@@ -131,7 +131,7 @@ public final class CommandRegistry {
         return java.util.Collections.unmodifiableMap(new LinkedHashMap<>(summaries));
     }
 
-    /** 多行文本形式的名字+说明，便于塞进异常消息。 */
+    /** 多行文本形式的名字+说明，便于写入异常消息。 */
     public String catalogText() {
         StringBuilder out = new StringBuilder();
         new TreeSet<>(factories.keySet()).forEach(name ->

@@ -33,9 +33,9 @@ import io.netty.buffer.Unpooled;
  *
  * <p>所以这里不用"编了解、解了编"，而是<b>拿对方的实现去跑自己的字节</b>：
  * <ul>
- *   <li>上行：windowbench {@code MessageCodec.encode} 产出的帧，喂给 engine 真实的
+ *   <li>上行：windowbench {@code MessageCodec.encode} 产出的帧，传给 engine 真实的
  *       {@link CmdPbWithoutSeqMessageCreator}，断言 cmd / 消息类型 / 载荷字段都读得出来；</li>
- *   <li>下行：engine 真实的 {@code CmdPbResponse.getData} 写出的帧，喂给 windowbench 真实的
+ *   <li>下行：engine 真实的 {@code CmdPbResponse.getData} 写出的帧，传给 windowbench 真实的
  *       {@link MessageCodec.Decoder}，断言 cmd / 载荷都读得出来。</li>
  * </ul>
  * 两条都断言到"语义"（proto 字段值），而不只是"字节长度对"。
@@ -46,7 +46,7 @@ import io.netty.buffer.Unpooled;
  * {@code createReq}。所以本用例剥掉的字节数与真实服务端完全一致 ——
  * 少剥或多剥一个字节都会在这里失败。
  *
- * <h2>为什么用真实 proto 产物而不是自建夹具</h2>
+ * <h2>为什么用真实 proto 产物而不是自建测试样例</h2>
  * 与 {@link PbCodecTest} 同一个理由：这一层唯一的价值就是"字节和线上一致"，假映射只能证明
  * 代码能跑通。另外还有一条硬理由：{@code ProtobufDescriptorPool} / {@code ProtobufMappingPool}
  * 是<b>进程级单例</b>，往映射池里塞自建条目会破坏 {@code PbCodecTest} 的

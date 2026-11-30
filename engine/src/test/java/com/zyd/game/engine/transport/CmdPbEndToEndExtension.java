@@ -20,7 +20,7 @@ import com.zyd.game.engine.message.cmd.CmdWireFixture;
  *
  * <p>
  * <b>回 {@code +1} 而不是原样回显</b>：原样回显时，客户端把上一条的响应当成这一条的也看不出来
- * （同一连接上连发两条不同值就能分辨）。这与 windowbench 泳道夹具的判据一致。
+ * （同一连接上连发两条不同值就能分辨）。这与 windowbench 泳道测试样例的判据一致。
  *
  * <p>
  * <b>构造器签名由框架定死</b>：{@code ExtensionManager.createExtensionInstance} 取的是

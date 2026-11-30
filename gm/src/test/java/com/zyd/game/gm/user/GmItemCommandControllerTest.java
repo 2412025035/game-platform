@@ -1,0 +1,128 @@
+package com.zyd.game.gm.user;
+
+import static com.zyd.game.gm.user.GmItemCommandTestSupport.oneRow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.util.List;
+import java.util.concurrent.atomic.AtomicLong;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.AuthorityUtils;
+import org.springframework.web.server.ResponseStatusException;
+
+/**
+ * 发放入口的三条边界：操作员来自认证会话、业务拒绝是 200、依赖不可用是 503。
+ *
+ * <p>最要紧的一条是<b>操作员不能来自请求体</b>：请求体里的身份不可信，
+ * 记错了就等于「审计里写着某人批的，而其实不是他」。
+ */
+class GmItemCommandControllerTest {
+
+    private final GmItemCommandTestSupport.FakeStore store = new GmItemCommandTestSupport.FakeStore();
+
+    private final GmItemCommandTestSupport.FakeClient client = new GmItemCommandTestSupport.FakeClient();
+
+    private final AtomicLong now = new AtomicLong(1_000_000L);
+
+    private GmItemCommandController controller() {
+        return new GmItemCommandController(
+                new GmItemGrantService(store, client, now::get, () -> "cmd-1", 60_000L));
+    }
+
+    private static UsernamePasswordAuthenticationToken alice() {
+        return new UsernamePasswordAuthenticationToken("alice", "n/a",
+                AuthorityUtils.createAuthorityList("ROLE_GM"));
+    }
+
+    @Test
+    void grantUsesOperatorFromAuthentication() {
+        GmItemCommand view = controller().grant(new GmItemGrantRequest(7L, "GM_GRANT", oneRow()), alice());
+
+        assertEquals(GmItemCommandStatus.COMMITTED, view.status());
+        assertEquals("alice", view.operator(), "操作员必须来自认证会话");
+        assertEquals("cmd-1", view.commandId());
+        assertEquals(7L, client.users.get(0));
+    }
+
+    @Test
+    void anonymousOrMissingAuthenticationIsForbidden() {
+        AnonymousAuthenticationToken anonymous = new AnonymousAuthenticationToken("key", "anonymousUser",
+                AuthorityUtils.createAuthorityList("ROLE_ANONYMOUS"));
+
+        ResponseStatusException anonymousError = assertThrows(ResponseStatusException.class,
+                () -> controller().grant(new GmItemGrantRequest(7L, "GM_GRANT", oneRow()), anonymous));
+        assertEquals(403, anonymousError.getStatusCode().value());
+
+        ResponseStatusException missingError = assertThrows(ResponseStatusException.class,
+                () -> controller().grant(new GmItemGrantRequest(7L, "GM_GRANT", oneRow()), null));
+        assertEquals(403, missingError.getStatusCode().value());
+
+        assertTrue(client.calls.isEmpty(), "没有操作员就不该派发");
+    }
+
+    @Test
+    void businessRejectionIsNotAnHttpError() {
+        client.next = new GmItemGrantView("cmd-1", GmItemGrantView.OUTCOME_REJECTED, "EXCEED_LIMIT",
+                "超出持有上限：currency:1x500");
+
+        GmItemCommand view = controller().grant(new GmItemGrantRequest(7L, "GM_GRANT", oneRow()), alice());
+
+        assertEquals(GmItemCommandStatus.REJECTED, view.status(), "业务拒绝是正常结论，不是 4xx/5xx");
+        assertEquals("EXCEED_LIMIT", view.resultCode());
+    }
+
+    @Test
+    void unavailableStoreBecomes503() {
+        GmItemCommandController controller = new GmItemCommandController(
+                new GmItemGrantService(new UnavailableGmItemCommandStore(), client, now::get,
+                        () -> "cmd-1", 60_000L));
+
+        UserItemUnavailableException error = assertThrows(UserItemUnavailableException.class,
+                () -> controller.grant(new GmItemGrantRequest(7L, "GM_GRANT", oneRow()), alice()));
+        ResponseEntity<GmUserItemController.UserItemError> response = controller.unavailable(error);
+
+        assertEquals(503, response.getStatusCode().value(), "依赖不可用是 503，不是 500");
+        assertEquals(UserItemUnavailableException.REASON_STORE_NOT_CONFIGURED, response.getBody().reason());
+        assertTrue(response.getBody().message().contains("管理库"), response.getBody().message());
+    }
+
+    @Test
+    void invalidRequestBecomes400() {
+        ResponseEntity<GmUserItemController.UserItemError> response =
+                controller().badRequest(new IllegalArgumentException("发放数量必须为正：0"));
+
+        assertEquals(400, response.getStatusCode().value());
+        assertEquals("BAD_REQUEST", response.getBody().reason());
+    }
+
+    @Test
+    void unknownCommandIs404AndRetryDelegates() {
+        GmItemCommandController controller = controller();
+
+        ResponseStatusException notFound = assertThrows(ResponseStatusException.class,
+                () -> controller.find("nope"));
+        assertEquals(404, notFound.getStatusCode().value());
+
+        controller.grant(new GmItemGrantRequest(7L, "GM_GRANT", oneRow()), alice());
+        assertEquals("cmd-1", controller.retry("cmd-1").commandId());
+        assertEquals(1, client.calls.size(), "已提交的命令重试不会重发");
+    }
+
+    @Test
+    void unfinishedListsAcceptedCommands() {
+        client.nextError = new UserItemUnavailableException(
+                UserItemUnavailableException.REASON_UNREACHABLE, "超时", null);
+        GmItemCommandController controller = controller();
+        controller.grant(new GmItemGrantRequest(7L, "GM_GRANT", oneRow()), alice());
+
+        List<GmItemCommand> pending = controller.unfinished(10);
+
+        assertEquals(1, pending.size(), "未定案的命令要能被恢复流程看到");
+        assertEquals(GmItemCommandStatus.UNKNOWN, pending.get(0).status());
+    }
+}

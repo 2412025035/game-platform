@@ -22,11 +22,11 @@ import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Supplier;
 
 /**
- * 单个 actor 的邮箱。我把"有界队列 + 串行执行状态 + 背压 + 回收/passivation 状态"都放在这一个类里 —— 它们被 5 条路径共享，拆开反而更容易漏同步。
+ * 单个 actor 的邮箱。我把"有界队列 + 串行执行状态 + 背压 + 回收/passivation 状态"都放在这一个类里 —— 它们被 5 条路径共享，拆分反而更容易漏同步。
  * <p>
  * 为什么单独成类：{@link ActorRuntime} 的职责是"跨 actor 的调度"（ready 队列、并发窗口、dispatcher、
  * 回收扫描），而邮箱的职责是"单个 actor 的串行与背压"。两者原来挤在一个 2000+ 行的类里，
- * 阅读时必须来回跳；拆开后各自只关心自己的不变量。
+ * 阅读时必须来回跳；拆分后各自只关心自己的不变量。
  * <p>
  * 与调度器的关系：邮箱<b>不自己调度</b>，需要调度时通过 {@code owner} 回调
  * （{@link ActorRuntime#scheduleMailbox}），需要最终摘除时回调 {@link ActorRuntime#tryRemoveMailbox}。
@@ -324,7 +324,7 @@ public final class ActorMailbox {
      * 非阻塞获取模块级并发许可。我用非阻塞：拿不到就让位，不在 dispatcher 线程上等。
      * <p>
      * 由 dispatcher 在取到窗口许可<b>之前</b>调用：拿不到就说明该模块正在跑的邮箱已达额度，
-     * 此时不能占着窗口许可干等（那会让热点模块把整个窗口吃满，导致其它模块的消息排队）。
+     * 此时不能占着窗口许可干等（那会让热点模块把整个窗口占满，导致其它模块的消息排队）。
      *
      * @return true 表示已持有（或该邮箱未绑定模块许可）
      */

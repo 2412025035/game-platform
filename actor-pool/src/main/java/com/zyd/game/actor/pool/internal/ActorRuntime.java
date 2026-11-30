@@ -219,7 +219,7 @@ public class ActorRuntime implements AutoCloseable, ActorMailboxInventoryPort, A
      * 拆出去的理由见 {@link ActorRuntimeObservability}：按项目既有判据逐个候选过一遍后，
      * 它是唯一"只碰计数器"的簇 —— 每个计数只被 1~2 个方法引用、彼此不构成不变量；
      * 而本类其余部分（窗口、两条队列、dispatcher 自愈、关闭编排）的状态被多条路径共享，
-     * 拆开只会把不变量切碎。
+     * 拆分只会把不变量切碎。
      * <p>
      * 本类通过实现 {@link ActorRuntimeObservabilityPort}（<b>7 个成员</b>）把只读读数提供回去；
      * <b>{@code recycledMailboxes} 刻意留在本类</b>（它是回收面状态，不是观测计数），
@@ -740,7 +740,7 @@ public class ActorRuntime implements AutoCloseable, ActorMailboxInventoryPort, A
      * 避免四份几乎相同的循环各自漂移（例如某个分支漏了重试上限）。
      * <p>
      * <b>收尾动作由调用方决定</b>：本方法只负责重试并把结果原样返回（{@code null} = 重试耗尽），
-     * 因为"抛异常还是写 future"取决于调用方是否有返回值 —— 把这层判断塞进本方法就得靠隐式标记
+     * 因为"抛异常还是写 future"取决于调用方是否有返回值 —— 把这层判断写入本方法就得靠隐式标记
      * （例如按传入的方法名字符串分支），那正是要避免的约定。
      *
      * @param attempt 单次入队动作：返回 {@code null} 表示邮箱已退休需重试；抛异常表示背压拒绝等快速失败
@@ -930,7 +930,7 @@ public class ActorRuntime implements AutoCloseable, ActorMailboxInventoryPort, A
                 mailbox.clearEnqueued();
                 // 我先取<b>模块许可</b>（非阻塞）、再取窗口许可：顺序反了会让模块额度形同虚设。
                 // 反过来写会让"等模块许可的邮箱"占着一个窗口许可干等 —— 热点模块额度大到接近窗口时，
-                // 热点模块可以有"窗口/2 个正在跑 + 窗口/2 个在等"的邮箱，正好吃满窗口，
+                // 热点模块可以有"窗口/2 个正在跑 + 窗口/2 个在等"的邮箱，正好占满窗口，
                 // 其它模块的消息全部排队（实测：窗口 2、模块许可 1 时，另一个模块的消息要等 848ms，
                 // 即等到热点模块的慢消息结束）。因此拿不到模块许可时<b>不占窗口</b>，让回队尾轮转。
                 if (!mailbox.tryAcquireModulePermit()) {
@@ -962,7 +962,7 @@ public class ActorRuntime implements AutoCloseable, ActorMailboxInventoryPort, A
                 }
                 ActorLog.defaultLog.warn("<ActorRuntime> dispatcher interrupted while active");
             } catch (Throwable t) {
-                // 我在这里兜住所有异常，防止 dispatcher 线程因未捕获异常退出。
+                // 我在这里捕获所有异常，防止 dispatcher 线程因未捕获异常退出。
                 ActorLog.defaultLog.error("<ActorRuntime> dispatcher loop failure", t);
             }
         }

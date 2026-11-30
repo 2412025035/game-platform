@@ -10,6 +10,7 @@ import java.util.Collections;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * <b>cmd → 消息全限定名</b> 的映射池：解析 {@code proto_mapping.xml}（由协议构建产物生成）。
@@ -70,6 +71,9 @@ public final class ProtobufMappingPool {
 
     private volatile Map<ProtobufMappingType, Map<String, String>> typeToCmd2Msg = Collections.emptyMap();
 
+    /** 串行化 {@link #loadFiles} 的复制-替换写入，读路径无锁读 {@code volatile} 整表。 */
+    private final ReentrantLock loadLock = new ReentrantLock();
+
     private ProtobufMappingPool() {
     }
 
@@ -78,24 +82,29 @@ public final class ProtobufMappingPool {
      *
      * @param fileNames 可以是<b>目录</b>（递归扫描其中的 {@code .xml}），也可以是具体的 xml 文件
      */
-    public synchronized void loadFiles(String... fileNames) {
+    public void loadFiles(String... fileNames) {
         if (fileNames == null) {
             return;
         }
-        Map<ProtobufMappingType, Map<String, String>> newTypeToCmd2Msg = new EnumMap<>(ProtobufMappingType.class);
-        Map<ProtobufMappingType, Map<String, String>> oldTypeToCmd2Msg = this.typeToCmd2Msg;
-        for (ProtobufMappingType type : ProtobufMappingType.values()) {
-            Map<String, String> cmd2Msg = new HashMap<>();
-            Map<String, String> oldCmd2Msg = oldTypeToCmd2Msg.get(type);
-            if (oldCmd2Msg != null) {
-                cmd2Msg.putAll(oldCmd2Msg);
+        loadLock.lock();
+        try {
+            Map<ProtobufMappingType, Map<String, String>> newTypeToCmd2Msg = new EnumMap<>(ProtobufMappingType.class);
+            Map<ProtobufMappingType, Map<String, String>> oldTypeToCmd2Msg = this.typeToCmd2Msg;
+            for (ProtobufMappingType type : ProtobufMappingType.values()) {
+                Map<String, String> cmd2Msg = new HashMap<>();
+                Map<String, String> oldCmd2Msg = oldTypeToCmd2Msg.get(type);
+                if (oldCmd2Msg != null) {
+                    cmd2Msg.putAll(oldCmd2Msg);
+                }
+                newTypeToCmd2Msg.put(type, cmd2Msg);
             }
-            newTypeToCmd2Msg.put(type, cmd2Msg);
+            for (String fileName : fileNames) {
+                ProtoFiles.forEachFile(new File(fileName), file -> loadFile(file, newTypeToCmd2Msg));
+            }
+            this.typeToCmd2Msg = newTypeToCmd2Msg;
+        } finally {
+            loadLock.unlock();
         }
-        for (String fileName : fileNames) {
-            ProtoFiles.forEachFile(new File(fileName), file -> loadFile(file, newTypeToCmd2Msg));
-        }
-        this.typeToCmd2Msg = newTypeToCmd2Msg;
     }
 
     /**

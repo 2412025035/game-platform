@@ -17,7 +17,7 @@ public enum ActorRuntimeProfile {
      */
     GLOBAL,
     /**
-     * sworn 等热点模块使用的隔离 runtime。我给它单独一档，是为了让热点模块吃满自己的窗口而不影响全局。
+     * sworn 等热点模块使用的隔离 runtime。我给它单独一档，是为了让热点模块占满自己的窗口而不影响全局。
      */
     SWORN
 }

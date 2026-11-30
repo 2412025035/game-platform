@@ -57,7 +57,7 @@ public class ActorModuleConfigAuditWiringTest {
         Path baseDir = Files.createTempDirectory("engine-audit-base");
         Path workspaceDir = Files.createTempDirectory("engine-audit-workspace");
         Path protoDir = Files.createTempDirectory("engine-audit-proto");
-        // 真的 proto 夹具：处理器表执行时会启动 CmdPb 处理器，它们要读 proto 资源路径。
+        // 真的 proto 测试样例：处理器表执行时会启动 CmdPb 处理器，它们要读 proto 资源路径。
         CmdWireFixture.write(protoDir);
         Files.writeString(baseDir.resolve("engine.yaml"), String.join("\n",
                 "host: \"127.0.0.1\"",

@@ -62,10 +62,10 @@ PB 版用 `getSerializedSize()`、JSON 版用 `bytes.length`，任何一处改�
 （`找不到符号 com.google.protobuf.MessageOrBuilder`），而报错指向的是"协议库"，
 看不出是作用域问题。用例侧的 `CmdWireFixture` 也用它（现场构造描述符集），compile 已覆盖。
 
-**用例怎么做到自包含**：引擎测试树里有一份**唯一的**自建协议夹具 `CmdWireFixture`
+**用例怎么做到自包含**：引擎测试树里有一份**唯一的**自建协议测试样例 `CmdWireFixture`
 （`src/test/java/com/zyd/game/engine/message/xt/CmdWireFixture.java`）：用 `protobuf-java` 的
 `DescriptorProtos` **现场构造**一份最小 `FileDescriptorSet` + 一份同构的 `proto_mapping.xml`
-（默认写到 `target/xt-wire-fixture/`，也可写到任意临时目录），再喂给真实的
+（默认写到 `target/xt-wire-fixture/`，也可写到任意临时目录），再传给真实的
 `ProtobufDescriptorPool` / `ProtobufMappingPool`。走的是同一条解析路径，但离线可跑、结果确定。
 **不使用**仓库里外部的 `业务服工程` 构建产物（那些 `.ds` / `proto_mapping.xml` 不在
 classpath 上，而且不该让自有模块依赖一个"最终会被删掉的模块"的输出）。
@@ -73,7 +73,7 @@ classpath 上，而且不该让自有模块依赖一个"最终会被删掉的模
 它有三个使用者，覆盖"字节级 → 装池 → 端到端"三段：
 `CmdPbWireFormatTest`（4 种线格式的完整字节）、`handler/CmdPbProtoPathRequiredTest`
 （配齐路径 → 装池成功）、`transport/CmdPbEndToEndRoundTripTest`（真实 socket 一条 CmdPb 往返）。
-**改夹具就是改这三条的共同输入**，所以定义只留一处。
+**改测试样例就是改这三条的共同输入**，所以定义只留一处。
 
 ### 十一·一、客户端侧**不复用**这两个类（2026-10-10 核查，回答"windowbench 是否与 engine 共用"）
 
@@ -112,7 +112,7 @@ engine 用例里的 `CmdPbWireFormatTest.withoutSeqFrame` = `putPrefixedString(c
 `client/EngineWireCompatibilityTest`（4 条：字节双向 × 帧格式轴两个取值）
 与 `client/EngineWebSocketRoundTripTest`（1 条：真实 WebSocket 一跳，真客户端 + 照抄本模块
 `WebSocketChannelInitializer` 的管线，最后一环用 engine 真实编解码）。
-踩到的两个坑（自建 proto 夹具污染进程级池、WS 帧内容是 direct buffer 被
+踩到的两个坑（自建 proto 测试样例污染进程级池、WS 帧内容是 direct buffer 被
 `MyByteBuffer.array()` 拒绝）写在 `platform/windowbench/copilot-instructions.md` §八 —— 只写一处。
 
 ---
@@ -271,7 +271,7 @@ direct buffer 也更多 —— 那是客户端发了数据的口径）。
    `new File(null)` → NPE，报错里看不出是"少配了一个系统属性"。~~ **已于 2026-10-14 修**：
    改为**启动期失败并列出缺的键**（同时拆掉反射包装，否则消息为 null）——
    见 §八·8 的"第三个同类阻塞"，守卫是 `handler/CmdPbProtoPathRequiredTest`（3 条）。
-   用例里的 proto 路径**不再指向空目录**，改用自建夹具 `CmdWireFixture` 并断言池里真的查得到；
+   用例里的 proto 路径**不再指向空目录**，改用自建测试样例 `CmdWireFixture` 并断言池里真的查得到；
    正面证据是 `transport/CmdPbEndToEndRoundTripTest`（真实 socket 一条 CmdPb 往返，见 §十一）。
 2. `sendResponse` 在"一个引擎都没有"时会把响应**静默丢掉**（写多引擎用例时实测踩到：
    用例自己 `new` 了一个 `TransportManager`，而回包走的是引擎持有的那个实例，于是客户端什么都收不到）。

@@ -380,7 +380,7 @@ public class JdbcWarZoneStoreTest {
         return store.append(purpose, plan, effectiveFromMs, effectiveToMs, expectedRevision, "gm#test",
                 PublishMode.NORMAL);
     }
-    // ------------------------------------------------------------------ 夹具
+    // ------------------------------------------------------------------ 测试样例
 
     private String newPurpose() {
         String purpose = "t" + System.nanoTime() % 100_000_000L;

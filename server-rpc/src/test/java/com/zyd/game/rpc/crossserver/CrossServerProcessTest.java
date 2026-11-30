@@ -203,7 +203,7 @@ public class CrossServerProcessTest {
         assertTrue("关闭之后必须解封（允许重启后重新登记）", !CrossServerOperations.sealed());
     }
 
-    // ------------------------------------------------------------------ 夹具
+    // ------------------------------------------------------------------ 测试样例
 
     private static Result runInProcess(String... args) {
         ByteArrayOutputStream out = new ByteArrayOutputStream();

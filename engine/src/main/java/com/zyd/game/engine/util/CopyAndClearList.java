@@ -25,7 +25,7 @@ import java.util.concurrent.locks.ReentrantLock;
  *   <li><b>哪两条路径互斥</b>：生产者（{@link #add} / {@link #addAll}）、
  *       消费者（{@link #getCopyListAndClear}）、观测者（{@link #size}）三者两两互斥。</li>
  *   <li><b>为什么不能无锁</b>：{@code getCopyListAndClear()} 必须把"复制"和"清空"
- *       做成一个不可分割的步骤。若拆开（先复制、后清空，各自加锁），
+ *       做成一个不可分割的步骤。若拆分（先复制、后清空，各自加锁），
  *       两次调用之间进入的元素会既没被复制、又被清掉 —— 表现为<b>静默丢任务</b>；
  *       反过来若"先清空后复制"，同一元素会出现在两个批次里 —— 表现为<b>重复关闭会话</b>。
  *       两者都不报错，只在压力下偶发，所以这里必须是真互斥。</li>

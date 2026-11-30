@@ -57,6 +57,29 @@ gm:
       # 留空按 URL 自动发现。仓库不声明 GPL 的 MySQL 驱动，由部署方放进发行根。
       driver: ${GM_AUDIT_DB_DRIVER:}
 
+  # 运营参数管理：**默认关闭**（关着时接口不存在，访问得到 404）。
+  # 与审计的方向相反，因为后果不同：审计关掉是「没留痕」，这里关掉只是「少一个页面」。
+  # 启用时 jdbc.url 与 env 都必须配 —— 缺一个就启动失败（半可用会读到空环境，
+  # 页面显示「一个参数都没有」，人第一反应是「导出没生效」）。
+  #
+  # hotfix-keys 是**白名单**：只有列在这里的「表.键」才允许 GM 热改，空 = 一个都不许改。
+  # 默认放行等于让 GM 能改任何参数，而「哪些能热改」是策划的决定，不该由代码默认。
+  params:
+    enabled: ${GM_PARAMS_ENABLED:false}
+    env: ${GM_PARAMS_ENV:}
+    jdbc:
+      url: ${GM_PARAMS_DB_URL:}
+      username: ${GM_PARAMS_DB_USER:}
+      password: ${GM_PARAMS_DB_PASSWORD:}
+      driver: ${GM_PARAMS_DB_DRIVER:}
+    # 逗号分隔，例如 activity.openCost,activity.dropRate
+    hotfix-keys: ${GM_PARAMS_HOTFIX_KEYS:}
+    # 请求里没给到期时刻时用多久（毫秒）：默认 24 小时
+    default-expire-ms: ${GM_PARAMS_DEFAULT_EXPIRE_MS:86400000}
+    # 到期时刻上限（毫秒）：默认 30 天。没有上限时「临时」覆盖可以写成 100 年后到期，
+    # 于是它等价于永久的第二套配置 —— 那正是这一列要防的事。
+    max-expire-ms: ${GM_PARAMS_MAX_EXPIRE_MS:2592000000}
+
 management:
   endpoints:
     web:

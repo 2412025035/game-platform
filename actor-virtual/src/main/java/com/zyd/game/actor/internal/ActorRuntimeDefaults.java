@@ -23,7 +23,7 @@ public final class ActorRuntimeDefaults {
      */
     public static final long READY_QUEUE_POLL_TIMEOUT_MS = 200L;
     /**
-     * 自动推导并发窗口时的"每核倍数下界"。我加下界是因为纯按核数推导会把 IO 型玩法钉死。
+     * 自动推导并发窗口时的"每核倍数下界"。我加下界是因为纯按核数推导会把 IO 型玩法限制住。
      * <p>
      * 为什么需要下界：窗口的正确口径是 Little's Law —— {@code 窗口 ≈ 目标吞吐 × 单条消息等待时长}，
      * 与核数无关；而业务消息以 DB/Redis/RPC 等待为主（非 CPU 密集），10ms 的往返下

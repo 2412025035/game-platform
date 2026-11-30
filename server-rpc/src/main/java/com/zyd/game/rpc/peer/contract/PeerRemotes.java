@@ -50,7 +50,7 @@ public final class PeerRemotes {
      *
      * <p><b>什么时候需要它</b>：对端按上下文做路由 / 校验时（例如跨服进程要 {@code purpose} /
      * {@code zone_id}）。约定是：<b>连接级、调用方级不变的元信息放 context；按调用变化的字段放方法参数</b>
-     * （由 codec 编码进负载）。反过来把「发起服」塞进固定 context，会让同一个代理不能服务多个服。
+     * （由 codec 编码进负载）。反过来把「发起服」写入固定 context，会让同一个代理不能服务多个服。
      *
      * @param contract 契约接口（必须标 {@link PeerContract}）
      * @param client   已连接的客户端

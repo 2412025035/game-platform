@@ -83,7 +83,7 @@ import java.util.concurrent.atomic.AtomicReference;
  * 因此任何机器上都能复现同一份负载。
  *
  * <p>
- * <b>{@code --mode=lane} 的负载是什么</b>：一条真 protobuf 的 CmdPb 请求（自建夹具
+ * <b>{@code --mode=lane} 的负载是什么</b>：一条真 protobuf 的 CmdPb 请求（自建测试样例
  * {@link OwnEngineLaneProtocol}，cmd {@code B_1}），由基准自带的
  * {@link OwnEngineLaneExtension} 回一条 {@code value + 1} 的响应。选它而不是"随便找条现有消息"的理由：
  * <ul>
@@ -91,7 +91,7 @@ import java.util.concurrent.atomic.AtomicReference;
  *     一步都不少；</li>
  * <li>响应值是"请求值 + 1"，所以压测端能断言"这条响应确实是引擎针对<b>这一条</b>请求生成的"，
  *     而不是收到了别的字节；断言失败计入 {@code errors} 并在留底里给出首例原因；</li>
- * <li>夹具是自建的（不读 {@code 上游工程} 的生成产物），所以本基准在任何机器上都能复现。</li>
+ * <li>测试样例是自建的（不读 {@code 上游工程} 的生成产物），所以本基准在任何机器上都能复现。</li>
  * </ul>
  * <b>为什么不用 admin 通道当泳道负载</b>（2026-10-12 实测后放弃）：admin 处理器确实走泳道，
  * 但它的拒绝分支会顺手 {@code closeSessionAsyn(ILLEGAL_ADMIN)} —— 实测每连接约 10 条请求就被断连
@@ -102,7 +102,7 @@ import java.util.concurrent.atomic.AtomicReference;
  * <ul>
  * <li><b>业务逻辑与下游</b>：没有 DB/Redis/RMI，业务方法只做一次 {@code value+1}（lane 模式测到的是
  *     "进泳道 → 反序列化 → 分发 → 回包"的固定开销，不是某条业务消息的处理时长）；</li>
- * <li><b>真实业务的 schema</b>：泳道模式的 protobuf 是自建夹具（两个字段），不是线上消息
+ * <li><b>真实业务的 schema</b>：泳道模式的 protobuf 是自建测试样例（两个字段），不是线上消息
  *     —— 字段越多、嵌套越深，序列化开销越大；</li>
  * <li><b>WebSocket 载体</b>：本工具只有裸 TCP 与裸 UDP 两条链路（{@code --transport}）。
  *     引擎侧的 WebSocket 端点（{@code WebSocketNettyEngine}）不在本基准里 ——
@@ -113,7 +113,7 @@ import java.util.concurrent.atomic.AtomicReference;
  * <h2>两种被测端位置（{@code --engine}）</h2>
  * <ul>
  * <li>{@code --engine=in-process}（默认）：本工具在<b>自己的 JVM 里</b>启动引擎
- *     （{@code new GameServerEngine(); engine.start()}），负责挑端口、写引擎配置、生成夹具，
+ *     （{@code new GameServerEngine(); engine.start()}），负责挑端口、写引擎配置、生成测试样例，
  *     并能读引擎内部计数（会话数、actor 额度/背压）。<b>代价</b>：压测线程与被测线程抢同一批 CPU、
  *     共享同一个堆，所以高连接档下"客户端饱和"与"服务端饱和"<b>分不开</b>；</li>
  * <li>{@code --engine=external --host=&lt;地址&gt; --port=&lt;端口&gt;}：引擎<b>已经在别处</b>跑着
@@ -469,7 +469,7 @@ public final class RunOwnEngineBaseline {
      *
      * <p>
      * <b>两种链路的数字不可直接混比</b>（与"两种 mode 不可混比"同一个道理）：UDP 上没有重传，
-     * 一次丢包就是一次永久失败；TCP 上丢包由内核重传兜住、只表现为延迟尖刺。
+     * 一次丢包就是一次永久失败；TCP 上丢包由内核重传保底、只表现为延迟尖刺。
      * 口径差别写在 {@link Link#continueAfterTimeout()} 与报告结论里。
      */
     private enum TransportKind {
@@ -656,7 +656,7 @@ public final class RunOwnEngineBaseline {
      * <p>
      * 用静态字段而不是一路传参：本工具<b>一个进程只跑一种模式一次</b>（main 的用法就是这样），
      * 而 {@link LoadMode} 是枚举、拿不到实例字段。把它传进 {@code drive} 会多一条参数链，
-     * 却换不到任何隔离收益。值为 {@code null} 时说明"泳道模式忘了加载夹具"，
+     * 却换不到任何隔离收益。值为 {@code null} 时说明"泳道模式忘了加载测试样例"，
      * 这种情况会以一条明确的失败原因暴露（见 {@code LoadMode.failureReason}）。
      */
     private static PbCodec laneCodec;
@@ -678,7 +678,7 @@ public final class RunOwnEngineBaseline {
      * <b>客户端与服务端必须同源</b>：引擎按 {@code transportEngines[].kcp} 建会话，客户端必须用
      * <b>同一组</b>参数建 {@link KcpConnection}（尤其是 {@code mtu} —— 它同时是引擎的接收缓冲上限，
      * 客户端发得比它大就会被截断成半截分段，现象是"发了但服务端永远收不齐"）。
-     * 所以这里只解析一次，然后<b>同时</b>喂给 {@link KcpLink} 和写进留底配置。
+     * 所以这里只解析一次，然后<b>同时</b>传给 {@link KcpLink} 和写进留底配置。
      * <p>
      * 与 {@link #kcpAead} 同一个理由用静态字段（一个进程只跑一轮）。
      */
@@ -759,10 +759,10 @@ public final class RunOwnEngineBaseline {
     private static PbCodec claimCodec;
 
     /**
-     * 广播夹具的编解码器（{@code --mode=broadcast} 才加载）。
+     * 广播测试样例的编解码器（{@code --mode=broadcast} 才加载）。
      * <p>
      * 与 {@link #claimCodec} / {@code laneCodec} 同一个理由：{@link PbCodec#load} 会
-     * <b>替换</b>进程级的 {@code ProtobufDescriptorPool}，所以一次运行只加载一种夹具的映射
+     * <b>替换</b>进程级的 {@code ProtobufDescriptorPool}，所以一次运行只加载一种测试样例的映射
      * （广播模式本来也不需要泳道/认领的编解码器之外的东西 —— 认领那套仍然要，见下）。
      */
     private static PbCodec broadcastCodec;
@@ -864,7 +864,7 @@ public final class RunOwnEngineBaseline {
         if (mode == LoadMode.BROADCAST) {
             if (!transport.isDatagram()) {
                 // 广播模型的核心是"帧会丢、丢了由下一帧覆盖（或补发）"。TCP 上丢帧不可能发生
-                // （内核重传兜住），于是丢帧率恒 0、补帧恒 0 —— 那测出来的不是"可靠有多贵"，
+                // （内核重传保底），于是丢帧率恒 0、补帧恒 0 —— 那测出来的不是"可靠有多贵"，
                 // 而是"TCP 有多可靠"（已知）。静默允许它会让两种语义的对比失去意义。
                 throw new IllegalArgumentException("--mode=broadcast 只支持 --transport=udp 或 kcp："
                         + "这个模型要测的是「数据报会丢」，而 TCP 的内核重传会让丢帧率恒为 0 —— "
@@ -1052,7 +1052,7 @@ public final class RunOwnEngineBaseline {
                 applyEngineSystemProperties(configDir, protoDir, mode);
             }
             if (mode == LoadMode.LANE) {
-                // 客户端与服务端共用同一份夹具：本基准两端同进程，两个池都是进程级单例，
+                // 客户端与服务端共用同一份测试样例：本基准两端同进程，两个池都是进程级单例，
                 // 所以这里加载一次，引擎侧读的是同一份文件（路径由系统属性给它）。
                 laneCodec = PbCodec.load(protoDir, protoDir.resolve(OwnEngineLaneProtocol.MAPPING_FILE),
                         OwnEngineLaneProtocol.CMD);
@@ -1062,7 +1062,7 @@ public final class RunOwnEngineBaseline {
             }
             if (transport.usesClaim()) {
                 if (mode == LoadMode.BROADCAST) {
-                    // 广播模式需要【两套】夹具：认领（可靠通道登录）+ 广播（订阅/推帧/补帧）。
+                    // 广播模式需要【两套】测试样例：认领（可靠通道登录）+ 广播（订阅/推帧/补帧）。
                     // 必须一次加载完：`loadFiles` 会**替换**进程级池，分两次 load 会让先加载的那套
                     // 查不到类（现象是"认领永远 BAD_TOKEN"或"帧解不开"，而两边都不报错）。
                     // 把目录同时当映射路径传：池会递归读目录里的所有 .xml（见 PbCodec.load 的 javadoc）。
@@ -1200,7 +1200,7 @@ public final class RunOwnEngineBaseline {
                 engine = new GameServerEngine();
                 engine.start();
                 if (!engine.isRunning()) {
-                    // 启动失败必须显式收口：否则后面的数字全是 0，看起来像"服务器扛不住"。
+                    // 启动失败必须显式统一处理：否则后面的数字全是 0，看起来像"服务器扛不住"。
                     Report.line("[FAIL] 引擎启动失败（见上方日志）；本次不产出任何数字。");
                     recorder.writeConclusion("引擎启动失败，本次运行不构成基准结论。",
                             List.of("先看 report.txt 里 <GameServerEngine> server start error. 的堆栈"));
@@ -1215,7 +1215,7 @@ public final class RunOwnEngineBaseline {
                 // 由第一个窗口的 errors/note 回答可达性 —— 并在报告里写明这件事。
                 boolean reachable = transport.isDatagram() || canConnect(host, port, timeoutMs);
                 if (!reachable) {
-                    // 与"启动失败"同样的收口：连不上时跑完一轮只会得到一堆失败，
+                    // 与"启动失败"同样的收尾：连不上时跑完一轮只会得到一堆失败，
                     // 而"errors>0 的吞吐不能当承载量"这条判据要求先排除掉前提问题。
                     Report.line("[FAIL] 连不上外部引擎 " + host + ":" + port + "；本次不产出任何数字。");
                     recorder.writeConclusion("外部引擎不可达，本次运行不构成基准结论。",
@@ -2390,7 +2390,7 @@ public final class RunOwnEngineBaseline {
 
         @Override
         public void close() {
-            // 先关可靠通道（它一关，引擎侧那条 UDP 会话会跟着被收掉），再关本连接 ——
+            // 先关可靠通道（它一关，引擎侧那条 UDP 会话会跟着被释放），再关本连接 ——
             // 反过来也行（关 UDP 不影响 TCP），但这个顺序让"关的过程"与"真实的玩家下线"同形。
             if (reliableLink != null) {
                 reliableLink.close();
@@ -2964,14 +2964,14 @@ public final class RunOwnEngineBaseline {
      * <p>
      * 四个关键点：① {@code handler.yaml} 把 {@code PING_PONG(3)} 的输入类型改成 JSON
      * （默认是 protobuf，那需要描述符产物），并显式写出 CmdPb(2)/ADMIN(1) 的输入类型；
-     * ② 会话空闲时间放长，避免长跑时被空闲策略踢掉；③ 泳道模式额外写一份自建 proto 夹具与
+     * ② 会话空闲时间放长，避免长跑时被空闲策略踢掉；③ 泳道模式额外写一份自建 proto 测试样例与
      * {@code extension.yaml}（按类名点名 {@link OwnEngineLaneExtension}）；
-     * ④ <b>UDP 模式写两个端点</b>（TCP 可靠通道 + UDP 被测链路）与"测试登录"那套夹具/扩展
+     * ④ <b>UDP 模式写两个端点</b>（TCP 可靠通道 + UDP 被测链路）与"测试登录"那套测试样例/扩展
      * （见 {@link OwnEngineClaimProtocol}）。
      *
      * @param port         UDP 模式的<b>被测</b>端口（UDP）；TCP 模式就是那个唯一的 TCP 端口
      * @param claimTcpPort UDP 模式的可靠通道端口（TCP）；TCP 模式传 -1（用不到）
-     * @return proto 描述符/映射所在目录（有夹具的模式是夹具目录；心跳+TCP 模式是一个空目录 ——
+     * @return proto 描述符/映射所在目录（有测试样例的模式是测试样例目录；心跳+TCP 模式是一个空目录 ——
      *         引擎要求"路径已配"，空目录满足这一点，只是没有任何消息可解析，心跳不碰 CmdPb）
      */
     private static Path writeEngineConfig(Path configDir, int port, int claimTcpPort, LoadMode mode,
@@ -3081,19 +3081,19 @@ public final class RunOwnEngineBaseline {
         Files.createDirectories(protoDir);
         List<String> extensionClasses = new ArrayList<>();
         if (mode == LoadMode.LANE) {
-            // 泳道模式：自建夹具 + 按类名点名扩展。心跳模式不写泳道扩展 —— 那份配置里没有泳道
+            // 泳道模式：自建测试样例 + 按类名点名扩展。心跳模式不写泳道扩展 —— 那份配置里没有泳道
             // 监听器，也就不会有人以为"心跳也走业务分发"。
             OwnEngineLaneProtocol.writeFixture(protoDir);
             extensionClasses.add(OwnEngineLaneExtension.class.getName());
         }
         if (transport.usesClaim()) {
-            // UDP / KCP 模式必须有"测试登录"这条可靠通道：夹具与扩展与泳道那套并列
+            // UDP / KCP 模式必须有"测试登录"这条可靠通道：测试样例与扩展与泳道那套并列
             // （不同 cmd、不同包名，可以同时加载）。
             OwnEngineClaimProtocol.writeFixture(protoDir);
             extensionClasses.add(OwnEngineClaimExtension.class.getName());
         }
         if (mode == LoadMode.BROADCAST) {
-            // 广播模式：服务端按帧率推帧的那套夹具与扩展（推帧、订阅、补帧）。
+            // 广播模式：服务端按帧率推帧的那套测试样例与扩展（推帧、订阅、补帧）。
             OwnEngineBroadcastProtocol.writeFixture(protoDir);
             extensionClasses.add(OwnEngineBroadcastExtension.class.getName());
         }
@@ -3116,7 +3116,7 @@ public final class RunOwnEngineBaseline {
      * 引擎只从系统属性读配置路径与 proto 路径（见 EngineConfig / SystemPropertyKeys）。
      *
      * @param protoDir proto 描述符/映射目录；心跳模式传的是空目录（CmdPb 处理器启动期会读它，
-     *                 实测空目录不抛），泳道模式传的是自建夹具目录
+     *                 实测空目录不抛），泳道模式传的是自建测试样例目录
      */
     private static void applyEngineSystemProperties(Path configDir, Path protoDir, LoadMode mode) {
         System.setProperty(SystemPropertyKeys.CONFIG_PATH, configDir.toString());
@@ -3228,7 +3228,7 @@ public final class RunOwnEngineBaseline {
      * <p>
      * <b>为什么必须单独写</b>：{@code windows.tsv} 的判据是"吞吐是否随连接数饱和、errors 是否为 0"，
      * 而广播的帧率<b>由服务端定时器决定</b>——"帧/秒 上不去"通常不是容量问题，
-     * 而是"帧率 × 连接数"这个理论上限就在那里。把两者塞进同一段结论，读的人必然误判。
+     * 而是"帧率 × 连接数"这个理论上限就在那里。把两者写入同一段结论，读的人必然误判。
      */
     private static String broadcastConclusion(EngineLocation location, List<String> notes) {
         return String.join("\n",

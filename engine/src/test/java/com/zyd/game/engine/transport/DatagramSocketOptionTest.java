@@ -171,7 +171,7 @@ public class DatagramSocketOptionTest {
         TransportManager.checkPorts(configured);
     }
 
-    // ===================== 夹具 =====================
+    // ===================== 测试样例 =====================
 
     /**
      * 一个 UDP 端点的 {@code transport.yaml}。
@@ -179,7 +179,7 @@ public class DatagramSocketOptionTest {
      * {@code extraUdpLines} 是 {@code udp:} 下的<b>额外键</b>（每行不带缩进，本方法统一加 6 空格）。
      * <b>为什么统一缩进</b>：第一版让调用方自己写缩进，结果 {@code reusePort} 落在了
      * {@code udp:} 的同级 —— 那会被"未知键 → 启动失败"挡下来，报错指向 endpoint 层，
-     * 与"没有 epoll"完全不是一件事（用例当时红了三条，全是夹具的锅）。
+     * 与"没有 epoll"完全不是一件事（用例当时红了三条，全是测试样例的锅）。
      * <p>
      * {@code maxDatagramBytes} 写 8192：自动值是 {@code 4 + tcpInByteNumLimit}，
      * 写小了会被"小于自动值必然截断"挡下来。

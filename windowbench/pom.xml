@@ -43,6 +43,47 @@
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
+                <executions>
+                    <!--
+                      默认执行：除「编码机制」外的全部用例。
+                      PbCodecMechanicsTest 被排除，原因见下一个 execution 的注释。
+                    -->
+                    <execution>
+                        <id>default-test</id>
+                        <configuration>
+                            <excludes>
+                                <exclude>**/PbCodecMechanicsTest.java</exclude>
+                            </excludes>
+                        </configuration>
+                    </execution>
+                    <!--
+                      「编码机制」用例单独起一个 JVM（2026-11-30）：PbCodec 依赖的两个池
+                      （ProtobufDescriptorPool / ProtobufMappingPool）都是**进程级单例**，
+                      而描述符池是「整表替换」、映射池是「累积」。机制用例会用自己的夹具
+                      替换描述符池，于是同一个 JVM 里后续跑到真实契约用例时，
+                      映射池里已经有夹具的命令、描述符池里却没有夹具的类型 ——
+                      报错是「message type bench.codec.fixture.X not exist」，
+                      看起来像协议坏了，实际只是执行顺序造成的池污染。
+
+                      两种修法都不合适：① 让映射池支持「替换」会改变生产语义
+                      （多文件累积加载是文档化的行为）；② 让契约用例跳过查不到类型的 cmd
+                      等于把真守卫改弱。所以这里用独立 fork —— 池的生命周期与 JVM 对齐，
+                      这才是与「进程级单例」相符的隔离方式。
+                    -->
+                    <execution>
+                        <id>codec-mechanics</id>
+                        <goals>
+                            <goal>test</goal>
+                        </goals>
+                        <configuration>
+                            <includes>
+                                <include>**/PbCodecMechanicsTest.java</include>
+                            </includes>
+                            <forkCount>1</forkCount>
+                            <reuseForks>false</reuseForks>
+                        </configuration>
+                    </execution>
+                </executions>
             </plugin>
         </plugins>
     </build>

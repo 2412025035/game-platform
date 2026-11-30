@@ -3,7 +3,7 @@
 > 本文件是 `../copilot-instructions.md` 的拆分（2026-10-17），正文与原文逐字一致，只加了这一行说明。
 > 章节号（§一、§二十·八 …）保持不变，便于原文里的交叉引用继续有效。
 
-## 五、配置：**5 个文件**按子系统拆开，各自可被同名工作区文件覆盖（2026-10-12）
+## 五、配置：**5 个文件**按子系统拆分，各自可被同名工作区文件覆盖（2026-10-12）
 
 **文件划分**（`config/EngineConfigFile.java` 是"哪个文件拥有哪些顶层键"的唯一来源）：
 
@@ -109,7 +109,7 @@ IDE 会把它们标成"从未使用"（约 25 条警告）—— **那是误报�
    同类问题还有上一条 §五 末尾列的 5 个 key。
 
 判据：**engine.yaml 只描述"引擎自己能配的东西"，而代码需要的 key 必须都能在
-`EngineConfigYaml` 里找到字段** —— 找不到就是缺口，不是"用默认值兜住"。
+`EngineConfigYaml` 里找到字段** —— 找不到就是缺口，不是"用默认值保底"。
 
 ## 十六、"配置接线"类缺陷：判据与查法（2026-10-13，R2 + R3 + R4 的共同主题）
 
@@ -231,7 +231,7 @@ ALPN：裸 TCP **不声明**（`TlsContextFactory.NO_ALPN`），`wss` 声明 `ht
    或把端点换成 TCP / WebSocket。
    **守卫**：`TransportEngineSelectionTest.tlsBlockOnAUdpEndpointFailsVisibly`
    （1:1 敏感性验证：删掉那段判断 → 引擎被正常创建，明文端点静默起来）。
-   **写这条用例的坑（实测）**：夹具必须用**真实可用的证书**（`TlsTestFixture.serverCert()`）——
+   **写这条用例的坑（实测）**：测试样例必须用**真实可用的证书**（`TlsTestFixture.serverCert()`）——
    否则先抛的是 `TlsContextFactory` 的"文件不存在"，即使守卫被删掉用例也会失败，
    判据就失效了（看起来"验证过了"，其实验的是另一条路径）。
 
@@ -247,7 +247,7 @@ ALPN：裸 TCP **不声明**（`TlsContextFactory.NO_ALPN`），`wss` 声明 `ht
 - 要把 PEM 装进 JSSE 客户端（例如自测脚本）：
   `keytool -importcert -alias server -file server.crt -keystore trust.p12 -storetype PKCS12 -storepass changeit`。
 
-### 十九·六、测试夹具：`transport/tls/TlsTestFixture`
+### 十九·六、测试样例：`transport/tls/TlsTestFixture`
 
 用例期用 `keytool` 现场生成一对自签证书（服务端 CN=localhost + SAN，客户端 CN=test-client），
 再把 PKCS12 里的私钥导出成 PKCS#8 PEM —— 也就是配置里那两个键指向的文件。
@@ -518,7 +518,7 @@ TCP/WS）与 `dispatchFramesOnly`（wrap 数据报本身 → UDP）都调同一�
 
 **D5 带来的连带约束（改测试/工具前必读）**：票必须绑到引擎里**真实存在**的会话上 ——
 "编造一个 `SessionIdentifier` 去领票"现在会拿到 `EXPIRED`（登记表会拿绑定去问
-"这条可靠会话还在不在"），就算硬塞进去，那条 UDP 会话的**第一个业务数据报**也会被丢弃并关掉。
+"这条可靠会话还在不在"），就算硬写进去，那条 UDP 会话的**第一个业务数据报**也会被丢弃并关掉。
 windowbench 的 `client/UdpTransportTest.claim(...)` 已改成"先发一个形状不完整的数据报把服务端
 会话建出来、拿它的句柄去领票"（见 windowbench 文档 §十一·二·一）。
 
@@ -612,7 +612,7 @@ UDP 没有自己的登录 —— 可靠通道才是玩家的**身份来源**。
   = 检查静默消失（fail-open），所以注入点只有一处、并由 `UdpSessionBindingTest` 守住。
 - **反向索引**（`UdpSessionManager.sessionByReliableSessionKey`）是**按 id** 的，
   所以"同一条可靠会话在同一端点上认领了多条 UDP 会话"时只保留最近绑定的那条 ——
-  事件这条加速路径会漏掉其余几条，**不变量不受影响**（使用前校验会兜住）。
+  事件这条加速路径会漏掉其余几条，**不变量不受影响**（使用前校验会拦截）。
   改绑（重新认领到新的可靠会话）时必须**先摘旧键**，否则旧会话关闭会把正在服务的会话误关。
 - **不做反向**：UDP 会话消失（空闲踢出 / 半截帧 / 换端口）不影响可靠会话 —— 玩家不该因此掉线。
 - **关闭要幂等**：会话可能已经被别的路径关掉（空闲踢出 / 使用前校验），所以事件处理里先
@@ -631,7 +631,7 @@ UDP 没有自己的登录 —— 可靠通道才是玩家的**身份来源**。
 - **复现"事件还没跑"**：会话事件与消息走**同一条 actor 通道**（`SessionRequestLane` 用的就是
   `sessionIdKey`），所以先往可靠会话的通道上塞一个阻塞任务、再关它 ——
   会话正常关闭并摘表，而事件排在阻塞任务后面。**阻塞任务必须在 `finally` 里放行**
-  （那条通道是进程级的，留着会挂住后续用例）；断言前再用 `awaitLaneBarrier` 等一个同通道的
+  （那条通道是进程级的，留着会阻塞后续用例）；断言前再用 `awaitLaneBarrier` 等一个同通道的
   屏障任务，确保"事件已经处理过"（否则断言会跑在事件之前 → 缺陷测不出来，
   这一条是实测踩到的：第一版没加屏障，注入"不摘旧键"竟然通过）。
 

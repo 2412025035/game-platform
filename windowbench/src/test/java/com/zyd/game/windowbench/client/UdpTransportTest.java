@@ -44,7 +44,7 @@ import com.zyd.game.engine.transport.udp.UdpSessionManager;
  * 所以这里用真实引擎 + 真实数据报验收。
  *
  * <h2>为什么走心跳（{@code PING_PONG}）而不是 CmdPb 泳道</h2>
- * 泳道负载要往<b>进程级</b>的 {@code ProtobufDescriptorPool} 里塞自建夹具，而那个池会被后一次
+ * 泳道负载要往<b>进程级</b>的 {@code ProtobufDescriptorPool} 里塞自建测试样例，而那个池会被后一次
  * {@code loadFiles} <b>替换</b> —— 同 JVM 的 {@code PbCodecTest}（"池里每个 cmd 都必须查得到类"）
  * 会因此失败（模块文档 §八·一 的坑，2026-10-10 实测踩到）。心跳载荷是 JSON、
  * 不需要任何 proto 定义，也就没有这个副作用；代价是<b>帧里没有 cmd 字段</b>，
@@ -440,7 +440,7 @@ public class UdpTransportTest {
      * （2026-10-16，D5 之后）：登记表会拿绑定去问"签发它的可靠会话还在不在"，
      * 而引擎在<b>每个已认领会话的业务数据报</b>上也会再查一次"归属还在不在" ——
      * 绑一个编造的标识符会让认领直接被拒（{@code EXPIRED}），
-     * 就算硬塞进去，那条会话的<b>第一个业务数据报</b>也会被丢弃并关掉。
+     * 就算硬写进去，那条会话的<b>第一个业务数据报</b>也会被丢弃并关掉。
      * <p>
      * 本用例的引擎<b>只配了 UDP 端点</b>，没有可靠通道，所以这里先发一个形状不完整的数据报
      * 把服务端会话建出来（会话由源地址建立），拿它当"可靠会话"用 ——
@@ -481,7 +481,7 @@ public class UdpTransportTest {
     /**
      * 认领帧：{@code [4字节长度=18][UDP_CLAIM=101][1字节版本=1][16字节 token]}，共 22 字节。
      * <p>
-     * 手写（引擎侧不产生认领帧 —— 它是客户端的东西），并在这里把长度钉死：
+     * 手写（引擎侧不产生认领帧 —— 它是客户端的东西），并在这里把长度固定：
      * 长度不对的表现是"服务端整包丢弃、客户端一直超时"，两边都不报错。
      */
     private static byte[] claimFrame(byte[] token) {
@@ -538,7 +538,7 @@ public class UdpTransportTest {
      * 它同时承担"帧对齐"的观测：每次回调（= 一个数据报）之后累积器必须为空，
      * 否则 {@link #datagramsWithLeftoverBytes()} 会 +1（见 {@link #oneDatagramIsExactlyOneFrame}）。
      * <p>
-     * <b>为什么要按类型分派、而不是把认领应答也塞进 {@code bodies}</b>：认领是每个连接
+     * <b>为什么要按类型分派、而不是把认领应答也写入 {@code bodies}</b>：认领是每个连接
      * <b>一次性</b>的准备动作，它那 6 字节的应答若留在 {@code bodies} 里，后面每个用例的
      * "读一条心跳响应"都会先读到它 —— 失败现象是"响应里没有 serverTimestamp"，
      * 看起来像服务端回错了东西。

@@ -96,7 +96,7 @@ public class UdpConfig {
      * <b>只在 Linux/epoll 上有效</b>；配了却跑不上 epoll 时<b>启动期失败</b>（与 {@link #reusePort} 同一条判据）。
      * <p>
      * <b>为什么 KCP 端点没有这个键</b>：KCP 的状态机对"一次读收到多少"敏感（它的
-     * {@code input} 按数据报边界推进），GRO 聚合虽然被 Netty 拆开了，但那条路径没有被本仓库
+     * {@code input} 按数据报边界推进），GRO 聚合虽然被 Netty 拆分了，但那条路径没有被本仓库
      * 实测过 —— 在没验证之前不给它开口子，比给了之后让人以为能用更安全。
      */
     private Boolean gro;

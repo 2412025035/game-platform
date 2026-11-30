@@ -14,7 +14,7 @@ import java.util.TreeSet;
  * 而那通常发生在已经出问题的时候。
  *
  * <p><b>为什么样例只留 5 个</b>：这一行会写进 {@code gameplay_config_version.DiffSummary}
- * （{@code VARCHAR(512)}）并出现在 GM 应答里。留全量会让「改了一个大表」的发布把这一行撑爆，
+ * （{@code VARCHAR(512)}）并出现在 GM 应答里。留全量会让「改了一个大表」的发布让这一行过大，
  * 而人真正要看的是「动了哪几类键」—— 具体条目去看内容本身。
  *
  * <p><b>键的排序</b>：样例按键升序取前 5 个（不是按 {@code HashMap} 的迭代顺序）——

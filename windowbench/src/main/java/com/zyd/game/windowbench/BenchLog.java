@@ -14,6 +14,7 @@ import org.apache.logging.log4j.core.config.builder.api.LayoutComponentBuilder;
 import org.apache.logging.log4j.core.config.builder.impl.BuiltConfiguration;
 
 import java.nio.charset.Charset;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * 压测工程的诊断日志出口：log4j2 + <b>异步</b> appender。
@@ -97,57 +98,64 @@ public final class BenchLog {
      *       所以要在 {@code ConsoleEncoding.apply()} <b>之后</b>初始化，并且把编码显式传给 layout。</li>
      * </ol>
      */
-    public static synchronized void init() {
-        if (initialized) {
-            return;
-        }
-        initialized = true;
+    private static final ReentrantLock INIT_LOCK = new ReentrantLock();
+
+    public static void init() {
+        INIT_LOCK.lock();
         try {
-            Charset consoleCharset = System.out.charset();
-            ConfigurationBuilder<BuiltConfiguration> builder = ConfigurationBuilderFactory.newConfigurationBuilder();
-            builder.setConfigurationName(CONFIG_NAME);
-            builder.setStatusLevel(Level.WARN);
+            if (initialized) {
+                return;
+            }
+            initialized = true;
+            try {
+                Charset consoleCharset = System.out.charset();
+                ConfigurationBuilder<BuiltConfiguration> builder = ConfigurationBuilderFactory.newConfigurationBuilder();
+                builder.setConfigurationName(CONFIG_NAME);
+                builder.setStatusLevel(Level.WARN);
 
-            LayoutComponentBuilder layout = builder.newLayout("PatternLayout")
-                    .addAttribute("pattern", PATTERN)
-                    .addAttribute("charset", consoleCharset);
-            AppenderComponentBuilder console = builder.newAppender("console", "Console")
-                    .addAttribute("target", ConsoleAppender.Target.SYSTEM_OUT)
-                    .addAttribute("follow", true)
-                    .add(layout);
+                LayoutComponentBuilder layout = builder.newLayout("PatternLayout")
+                        .addAttribute("pattern", PATTERN)
+                        .addAttribute("charset", consoleCharset);
+                AppenderComponentBuilder console = builder.newAppender("console", "Console")
+                        .addAttribute("target", ConsoleAppender.Target.SYSTEM_OUT)
+                        .addAttribute("follow", true)
+                        .add(layout);
 
-            // blocking=false：队列满时丢弃而不是等 —— 绝不让日志阻塞产生日志的线程（可能是被测路径）。
-            AppenderComponentBuilder async = builder.newAppender("async", "Async")
-                    .addAttribute("blocking", false)
-                    .addAttribute("ignoreExceptions", true)
-                    .addAttribute("shutdownTimeout", SHUTDOWN_WAIT_MS)
-                    // AsyncAppender 的不是"子 appender"而是"引用"：用 AppenderRef 组件指向上面那个
-                    // console（AppenderComponentBuilder 没有接受 AppenderRef 的 add 重载，必须走
-                    // ComponentBuilder#addComponent）。
-                    .addComponent(builder.newAppenderRef("console"));
-            builder.add(console);
-            builder.add(async);
-            builder.add(builder.newRootLogger(Level.INFO).add(builder.newAppenderRef("async")));
+                // blocking=false：队列满时丢弃而不是等 —— 绝不让日志阻塞产生日志的线程（可能是被测路径）。
+                AppenderComponentBuilder async = builder.newAppender("async", "Async")
+                        .addAttribute("blocking", false)
+                        .addAttribute("ignoreExceptions", true)
+                        .addAttribute("shutdownTimeout", SHUTDOWN_WAIT_MS)
+                        // AsyncAppender 的不是"子 appender"而是"引用"：用 AppenderRef 组件指向上面那个
+                        // console（AppenderComponentBuilder 没有接受 AppenderRef 的 add 重载，必须走
+                        // ComponentBuilder#addComponent）。
+                        .addComponent(builder.newAppenderRef("console"));
+                builder.add(console);
+                builder.add(async);
+                builder.add(builder.newRootLogger(Level.INFO).add(builder.newAppenderRef("async")));
 
-            // 用 reconfigure 而不是 initialize（2026-09-21 修，实测踩到）：
-            // log4j2 只要被<b>任何一次</b> LogManager.getLogger 调用过就会自动配置一次，
-            // 之后仅调 initialize 不足以保证我们这份配置生效 —— 现象是
-            // getAppender("async") 拿不到 AsyncAppender，于是 isAsync() 变 false，
-            // 但<b>没有任何报错</b>：压测照跑，只是日志变成同步的，
-            // 把日志 I/O 时间算进了被测路径（正是 BenchLogTest 要防的那件事）。
-            // 触发条件很常见：入口类自己带一个 `static final Logger = BenchLog.of(...)` 字段
-            // （类初始化发生在 main 之前），GenerateAdapterSkeleton 就是这个形状。
-            // reconfigure 的语义就是"立刻用这份配置替换现有配置"，与是否已自动配置无关。
-            var configuration = builder.build();
-            Configurator.reconfigure(configuration);
-            Object appender = ((LoggerContext) LogManager.getContext(false)).getConfiguration()
-                    .getAppender("async");
-            asyncAppender = appender instanceof AsyncAppender ? (AsyncAppender) appender : null;
-        } catch (RuntimeException | LinkageError e) {
-            asyncAppender = null;
-            // 用标准错误：此时日志设施正好是坏的那个，不能再依赖它。
-            System.err.println("[日志] 初始化 log4j2 异步 appender 失败，降级为默认日志行为: "
-                    + e.getClass().getSimpleName() + ": " + e.getMessage());
+                // 用 reconfigure 而不是 initialize（2026-09-21 修，实测踩到）：
+                // log4j2 只要被<b>任何一次</b> LogManager.getLogger 调用过就会自动配置一次，
+                // 之后仅调 initialize 不足以保证我们这份配置生效 —— 现象是
+                // getAppender("async") 拿不到 AsyncAppender，于是 isAsync() 变 false，
+                // 但<b>没有任何报错</b>：压测照跑，只是日志变成同步的，
+                // 把日志 I/O 时间算进了被测路径（正是 BenchLogTest 要防的那件事）。
+                // 触发条件很常见：入口类自己带一个 `static final Logger = BenchLog.of(...)` 字段
+                // （类初始化发生在 main 之前），GenerateAdapterSkeleton 就是这个形状。
+                // reconfigure 的语义就是"立刻用这份配置替换现有配置"，与是否已自动配置无关。
+                var configuration = builder.build();
+                Configurator.reconfigure(configuration);
+                Object appender = ((LoggerContext) LogManager.getContext(false)).getConfiguration()
+                        .getAppender("async");
+                asyncAppender = appender instanceof AsyncAppender ? (AsyncAppender) appender : null;
+            } catch (RuntimeException | LinkageError e) {
+                asyncAppender = null;
+                // 用标准错误：此时日志设施正好是坏的那个，不能再依赖它。
+                System.err.println("[日志] 初始化 log4j2 异步 appender 失败，降级为默认日志行为: "
+                        + e.getClass().getSimpleName() + ": " + e.getMessage());
+            }
+        } finally {
+            INIT_LOCK.unlock();
         }
     }
 

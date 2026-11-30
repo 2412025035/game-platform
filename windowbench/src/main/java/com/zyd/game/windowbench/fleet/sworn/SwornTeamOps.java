@@ -578,7 +578,7 @@ public final class SwornTeamOps {
      */
     public static void qualifyAccount(VirtualPlayer player, long openWaitBudgetMs) throws Exception {
         Backdoor.prepareSworn(player);
-        // 先清场：上一次准备/压测跑到一半挂掉时账号可能还留在队里，那样建队会拿到
+        // 先清场：上一次准备/压测跑到一半崩溃时账号可能还留在队里，那样建队会拿到
         // 176004 USER_ALREADY_IN_TEAM（实测 60 个号里绝大多数都是这个）。
         // 只发不校验（不在队里时必然被拒，返回码不固定），但**必须等它落地** ——
         // 退队是异步的（swornTeamId 经 RMI 回调归零），不等就建队等于没清。

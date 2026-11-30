@@ -121,7 +121,7 @@ public class AdminMessageHandler extends MessageAsynHandler<AdminRequest, AdminR
 		}
 		recipient.setValidated();
 		EngineLogger.defaultLog.info("Welcome administrator(user={},cmd={},args={},superAdmin={}).", request.getUser(), request.getCmd(), request.getCmdArgs(), request.isSuperAdministrator());
-		// 直接在 lane 的串行上下文里执行；异常在这里收口，避免一条坏命令把整个 actor 邮箱的
+		// 直接在 lane 的串行上下文里执行；异常在这里统一处理，避免一条坏命令把整个 actor 邮箱的
 		// 后续消息带停（框架本身也会兜底，但这里能带上 user/cmd/args 便于定位）。
 		try {
 			_handleRequest(request, recipient);

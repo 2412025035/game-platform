@@ -33,7 +33,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BiFunction;
 
 /**
- * 本地"桩游戏服"：真的 WebSocket 服务端 + 真的协议帧 + 真的 Protobuf，只是业务逻辑由测试指定。
+ * 本地"替身游戏服"：真的 WebSocket 服务端 + 真的协议帧 + 真的 Protobuf，只是业务逻辑由测试指定。
  * <p>
  * 为什么要造一个真的服务端（而不是继续用 {@link LoopbackTransport}）：
  * 回环载体验证的是"上层状态机对不对"，验证不了"<b>字节在最前面那一层有没有被 WS 改掉</b>" ——
@@ -51,11 +51,11 @@ public final class StubGameServer implements AutoCloseable {
      * 一条请求的上下文：<b>这条请求是谁发的</b>。
      *
      * <h2>为什么需要它</h2>
-     * 老的应答签名只有 {@code (cmd, request)} —— 对"所有玩家一视同仁"的桩够用，
+     * 老的应答签名只有 {@code (cmd, request)} —— 对"所有玩家一视同仁"的替身够用，
      * 但多玩家交互（A 建队 → B 加入）必须区分"这是 A 还是 B"：建队要记到 A 名下、
      * 申请要记到 B 名下、拉申请列表只有 A（队长）能拉到。
      * 不区分的话，两个玩家的请求会互相串（A 建的队被算到 B 头上），
-     * 而那种桩会"看起来通过"却验证不了任何东西。
+     * 而那种替身会"看起来通过"却验证不了任何东西。
      *
      * @param cmd     命令号
      * @param request 请求消息
@@ -67,7 +67,7 @@ public final class StubGameServer implements AutoCloseable {
     /**
      * 带上下文的应答逻辑。
      * <p>
-     * 与 {@link BiFunction} 版本并存而不是替换它：绝大多数桩不需要知道"谁发的"，
+     * 与 {@link BiFunction} 版本并存而不是替换它：绝大多数替身不需要知道"谁发的"，
      * 强制它们都写一遍 {@code ctx.request()} 只会增加噪声。
      */
     @FunctionalInterface
@@ -93,14 +93,14 @@ public final class StubGameServer implements AutoCloseable {
     /** 带上下文的应答逻辑；设了它就优先于 {@link #responder}。 */
     private volatile Responder contextualResponder;
     /**
-     * 账号 → userId 的稳定映射：多玩家交互的桩靠它区分"A 还是 B"。
+     * 账号 → userId 的稳定映射：多玩家交互的替身靠它区分"A 还是 B"。
      * <p>
      * 按<b>账号</b>而不是按连接分配：重连后同一个账号必须还是同一个 userId，
-     * 否则"重新登录的玩家"在桩里会变成另一个人，队伍归属就乱了。
+     * 否则"重新登录的玩家"在替身里会变成另一个人，队伍归属就乱了。
      */
     private final Map<String, Long> userIdByAccount = new ConcurrentHashMap<>();
     private final AtomicLong nextUserId = new AtomicLong(17_000_000L);
-    /** {@link #swornTeamPair} 用的有状态结义模型；别的桩是 null。 */
+    /** {@link #swornTeamPair} 用的有状态结义模型；别的替身是 null。 */
     private SwornTeamPairModel teamModel;
 
     /**
@@ -134,7 +134,7 @@ public final class StubGameServer implements AutoCloseable {
     }
 
     /**
-     * 建一个桩服务器，默认应答"登录成功"。
+     * 建一个替身服务器，默认应答"登录成功"。
      */
     public static StubGameServer loginOk(PbCodec codec) throws Exception {
         return new StubGameServer(codec, 0, DEFAULT_PATH, (cmd, request) -> {
@@ -146,18 +146,18 @@ public final class StubGameServer implements AutoCloseable {
     }
 
     /**
-     * 建一个"能应付结义模块业务消息"的桩服务器：登录 + 后门（999_0 / 999_4）+ 建队 + 三条结义读。
+     * 建一个"能应付结义模块业务消息"的替身服务器：登录 + 后门（999_0 / 999_4）+ 建队 + 三条结义读。
      * <p>
      * 用于压测舰队（{@code PlayerFleet}）的端到端验证 —— 舰队要跑真实脚本，
-     * 桩服务器就必须真的应答那些 cmd，否则测出来全是超时，验证不到任何东西。
+     * 替身服务器就必须真的应答那些 cmd，否则测出来全是超时，验证不到任何东西。
      * <p>
      * 建队（80_2）必须应答：{@code sworn-read} 在 {@code onLoggedIn} 里先建队，
-     * 桩服务器不回它的话，每个玩家都会在第一件事上超时。
+     * 替身服务器不回它的话，每个玩家都会在第一件事上超时。
      * <p>
      * 后门（{@link Backdoor#CMD_THING_ADD} / {@link Backdoor#CMD_MAIN_FB_CHANGE_PROGRESS}）
      * 也要应答：{@code sworn-ready} 在 {@code onLoggedIn} 里先养成账号。
-     * 桩服务器在这里只回"成功"，不校验参数内容 —— 参数正确性由
-     * {@code BackdoorScriptTest} 单独断言（那里直接检查桩收到的请求字段）。
+     * 替身服务器在这里只回"成功"，不校验参数内容 —— 参数正确性由
+     * {@code BackdoorScriptTest} 单独断言（那里直接检查替身收到的请求字段）。
      */
     public static StubGameServer swornOk(PbCodec codec) throws Exception {
         return new StubGameServer(codec, 0, DEFAULT_PATH, (cmd, request) -> {
@@ -193,9 +193,9 @@ public final class StubGameServer implements AutoCloseable {
     /**
      * 构造一条"登录成功"响应，并指定这个连接的用户 id。
      * <p>
-     * 多玩家交互的桩必须给不同玩家<b>不同的 userId</b>：服务端就是按 userId 区分"A 还是 B"的
-     * （建队记在谁名下、申请是谁提的、谁有资格当队长）。都回同一个 id 的桩会让
-     * "A 建的队"和"B 的申请"落成同一个人，于是那种桩能跑通却验证不了任何东西。
+     * 多玩家交互的替身必须给不同玩家<b>不同的 userId</b>：服务端就是按 userId 区分"A 还是 B"的
+     * （建队记在谁名下、申请是谁提的、谁有资格当队长）。都回同一个 id 的替身会让
+     * "A 建的队"和"B 的申请"落成同一个人，于是那种替身能跑通却验证不了任何东西。
      *
      * @param userId 本连接的用户 id（由 {@link #userIdOf} 按账号分配，重连后不变）
      */
@@ -219,7 +219,7 @@ public final class StubGameServer implements AutoCloseable {
      * 这个不一致实测让压测端把 10 个玩家的 {@code 80_16} 全判成业务失败（{@code resultConst=0}），
      * 业务成功率被压到 66.7%，看起来像服务端坏了。
      * <p>
-     * 所以桩服务器必须能复刻这个形状，否则压测端"只在字段在场时校验"的判定就没有用例守住。
+     * 所以替身服务器必须能复刻这个形状，否则压测端"只在字段在场时校验"的判定就没有用例守住。
      *
      * @param omitResultConst {@code true} 复刻成功路径（不写返回码）；{@code false} 写返回码
      * @param resultConst     仅在 {@code omitResultConst=false} 时使用（可用来模拟失败路径，如 176005）
@@ -261,12 +261,12 @@ public final class StubGameServer implements AutoCloseable {
      * <p>
      * <b>{@code 80_0} 也必须跟着回 {@code 176012}</b>（2026-09-23 改）：服务端
      * {@code getSwornInfo} 与建队走的是<b>同一个</b>开放条件（{@code LevelOpen} /
-     * {@code ChapterOpen}）。若桩只让 {@code 80_2} 失败而 {@code 80_0} 一律成功，
-     * 那么"先探测业务是否开放、再建队"的等待逻辑会被这个不一致的桩<b>绕过去</b> ——
+     * {@code ChapterOpen}）。若替身只让 {@code 80_2} 失败而 {@code 80_0} 一律成功，
+     * 那么"先探测业务是否开放、再建队"的等待逻辑会被这个不一致的替身<b>绕过去</b> ——
      * 用例看着绿，实际什么都没守住。
      * <p>
      * 队伍是<b>有状态</b>的：建队成功之后 {@code 80_0} 才回 {@code 1}（在队里），
-     * 否则回 {@code 176005}（不在队里）—— 这样 {@code awaitTeamUsable} 也能在同一个桩上跑通。
+     * 否则回 {@code 176005}（不在队里）—— 这样 {@code awaitTeamUsable} 也能在同一个替身上跑通。
      *
      * @param failTimes 前多少次"业务开放判定"回 {@code 176012}；用
      *                  {@code Integer.MAX_VALUE} 表示"永远不开放"
@@ -310,7 +310,7 @@ public final class StubGameServer implements AutoCloseable {
     }
 
     /**
-     * 只控制 {@code 80_0} 返回码<b>序列</b>的桩：用来验证"等待类"方法（
+     * 只控制 {@code 80_0} 返回码<b>序列</b>的替身：用来验证"等待类"方法（
      * {@code SwornTeamOps.awaitBusinessOpen} / {@code awaitTeamGone}）的
      * <b>报错文案</b>与"等不到就抛"的上界。
      * <p>
@@ -357,13 +357,13 @@ public final class StubGameServer implements AutoCloseable {
     }
 
     /**
-     * <b>有状态的"结义 2 人队"桩</b>：支持"A 建队 → B 申请 → A 同意"的完整闭环。
+     * <b>有状态的"结义 2 人队"替身</b>：支持"A 建队 → B 申请 → A 同意"的完整闭环。
      *
      * <h2>为什么必须是<b>有状态</b>的</h2>
      * 多玩家交互的验证点是"B 真的进了 A 的队"，而那件事只有<b>跨请求、跨连接</b>的状态
      * 才能表达：A 建队要记下队号与队长、B 的申请要挂到那个队上、A 拉申请列表要能拿到 B、
-     * A 同意之后 B 的队号才变成 A 的队号。无状态桩只能"每条都回成功"，
-     * 那种桩会让"B 申请了一个不存在的队"也通过 —— 验证不到任何东西。
+     * A 同意之后 B 的队号才变成 A 的队号。无状态替身只能"每条都回成功"，
+     * 那种替身会让"B 申请了一个不存在的队"也通过 —— 验证不到任何东西。
      *
      * <h2>复刻了哪些生产形状（不复刻的话用例会给出假结论）</h2>
      * <ul>
@@ -459,7 +459,7 @@ public final class StubGameServer implements AutoCloseable {
         private void quitTeam(RequestContext ctx, ProtobufMessage response) {
             Long teamId = teamIdByUser.remove(ctx.userId());
             if (teamId == null) {
-                // 不在队里时返回码不固定（真实服务端也不保证）—— 桩回"不在队里"即可，
+                // 不在队里时返回码不固定（真实服务端也不保证）—— 替身回"不在队里"即可，
                 // 压测端对这一步本来就是"只发不校验"。
                 response.putInt("resultConst", 176005);
                 return;
@@ -556,7 +556,7 @@ public final class StubGameServer implements AutoCloseable {
     }
 
     /**
-     * 结义小队的只读快照（队号 → 成员 userId 列表）。没建这个桩时返回空表。
+     * 结义小队的只读快照（队号 → 成员 userId 列表）。没建这个替身时返回空表。
      * <p>
      * 用例靠它断言"B 真的进了 A 的队"—— 这比断言"两条请求都返回 1"强得多：
      * 后者在"A 建了队、B 申请了<b>另一个</b>队"时也会通过。
@@ -587,7 +587,7 @@ public final class StubGameServer implements AutoCloseable {
     }
 
     /**
-     * 替换应答逻辑，并让应答能看到"这条请求是谁发的"（多玩家交互的桩需要）。
+     * 替换应答逻辑，并让应答能看到"这条请求是谁发的"（多玩家交互的替身需要）。
      * <p>
      * 两个 setter 是互斥的：后设置的那个生效。让它们同时生效（先试带上下文的、
      * 不认再回退）会让"用例想整体替换行为"变成一件不确定的事。
@@ -597,7 +597,7 @@ public final class StubGameServer implements AutoCloseable {
         this.responder = null;
     }
 
-    /** 本桩已分配的账号 → userId 映射（多玩家交互的用例断言"确实是两个不同的人"）。 */
+    /** 本替身已分配的账号 → userId 映射（多玩家交互的用例断言"确实是两个不同的人"）。 */
     public Map<String, Long> userIdByAccount() {
         return Map.copyOf(userIdByAccount);
     }
@@ -704,8 +704,8 @@ public final class StubGameServer implements AutoCloseable {
                 return;
             }
             // 登录是"这条连接是谁"的唯一来源：之后所有请求都靠它归属到某个用户。
-            // 放在这里而不是让每个桩自己解析账号：账号字段只出现在登录请求里，
-            // 而 80_x 的业务请求不带账号 —— 桩如果自己解析，就必须自己维护连接状态。
+            // 放在这里而不是让每个替身自己解析账号：账号字段只出现在登录请求里，
+            // 而 80_x 的业务请求不带账号 —— 替身如果自己解析，就必须自己维护连接状态。
             if (userId == 0 && PbCodec.CMD_TEST_LOGIN.equals(request.cmd())) {
                 userId = userIdOf(requestMsg.getString("account"));
             }

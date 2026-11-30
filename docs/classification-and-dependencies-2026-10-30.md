@@ -46,7 +46,7 @@ mvn -B -o -pl mainserver dependency:build-classpath "-Dmdep.outputFile=target\cp
 
 | 模块 | 文件 | 定位 | 结论 |
 |---|---|---|---|
-| `base-util` | 5 | 最底层工具（字符串/MD5/前置校验），零第三方依赖 | **保留**（已顶替无许可证的 `com.cokutau.common:utils`，但 mainserver 又把它引回来了，见 §4） |
+| `base-util` | 5 | 最底层工具（字符串/MD5/前置校验），零第三方依赖 | **保留**（已取代无许可证的 `com.cokutau.common:utils`，但 mainserver 又把它引回来了，见 §4） |
 | `protobuf-support` | 19 | 协议层：描述符池 / cmd 映射池 / 动态消息 / JSON 载荷 | **保留**；⚠ 任务书与根规则文件里写的是 `platform/proto` + `com.zyd.game.proto`，**实际目录是 `protobuf-support`、包名是 `com.zyd.game.protobuf.support`** —— 文档漂移，按源码为准 |
 | `actor-virtual` | 54 | 虚拟线程版 Actor | **保留** |
 | `actor-pool` | 54 | 线程池版 Actor（与上者同设计、不同执行载体，**互不依赖也不可互换**） | **保留**；T07 决定是否只留一套 |
@@ -74,13 +74,13 @@ mvn -B -o -pl mainserver dependency:build-classpath "-Dmdep.outputFile=target\cp
 | （根包） | 9 | `MyServerObserver` / `EngineServerObserver` / `InfrastructureBootstrap` / `MyResourceRoot` / `MyRequestExecutor` / `MySimpleStatInvokeBehavior` / `MyComplexStatInvokeBehavior` / `ServerLauncher` / `MyDestruct` | **改名 + 删除**：4 个 `My*` 是内部历史命名（S02 改名）；`MySimpleStatInvokeBehavior` / `MyComplexStatInvokeBehavior` / `MyDestruct` 零引用（§3.1、§3.5）→ 删除 |
 | `admin` | 18 | 14 个管理命令 + 分发（`AdminExtension`） | **保留**（`shell` 属高风险，§3.5）；`InitRobot` 已明确 `UNSUPPORTED` |
 | `annotation` | 4 | 注解 | 保留 |
-| `config` | 8 | `AppConfig`（应用侧配置）+ 9 段配置链的装配 | 保留（R00 已收口） |
+| `config` | 8 | `AppConfig`（应用侧配置）+ 9 段配置链的装配 | 保留（R00 已收尾） |
 | `constant` | 23 | `UserPropKey`(254 常量) / `ZoneResourcePropKey`(140) / 错误码等 | **待核查**（§3.7）：不能按零引用删，键是持久化标识 |
 | `container` | 5 | And/Or 条件容器 | 保留（`expr.conditional` 用它，见 §3.3） |
 | `counter` | 2 | `CounterProvider`（配置链第 4 段） | 保留 |
 | `dao` | 3 | 用户/在线记录 DAO | 保留 |
 | `define` | 15 | 配置定义/目录/加载/重载指示（~1400 行） | **待核查 + 收窄**（§3.2）：包外只有 `user/UserMarkConfig*` 在用 |
-| `dev` | 12 | 探针与夹具（`XtLoginProbe` 等） | 保留（验证工具）；**不得进发行包**（T07） |
+| `dev` | 12 | 探针与测试辅助（`XtLoginProbe` 等） | 保留（验证工具）；**不得进发行包**（T07） |
 | `event` / `event.user` / `event.zone` | 12/5/2 | 事件总线与采样监控 | 保留（`MyEventBusSampleIntervalSupplier` 零引用，§3.6） |
 | `expr.conditional` | 8 | 条件表达式函数（概率/保底/周期/互斥） | **删除候选**（§3.3）：`ConditionalExprFuncProvider` 无人实例化、`ConditionalExpression` 零引用 |
 | `id` | 2 | ID 生成 | 保留 |
@@ -160,7 +160,7 @@ mvn -B -o -pl mainserver dependency:build-classpath "-Dmdep.outputFile=target\cp
 | 子项 | 谁用 | 结论 |
 |---|---|---|
 | `UserMarkHandler.needUpdateUserMark` | `UserData:199`（**用户加载路径**）→ `UserMarkDao.needUpdate`（查库） | **live，保留** |
-| `UserMarkHandler.isAssistAccount` | `UserData:200` | **恒 `return false`**（方法体就一行，**原版同样如此** —— `server/pjc5-mainserver` 的 `UserMarkHandler` 也是这一行）。也就是说「小号判定」在原版就是**未实现的桩**，不是迁移丢的。注意别被 `UserMarkConfig.isAssistAccount(...)` 骗到：那个方法有真实规则逻辑，但**没有任何调用方** |
+| `UserMarkHandler.isAssistAccount` | `UserData:200` | **恒 `return false`**（方法体就一行，**原版同样如此** —— `server/pjc5-mainserver` 的 `UserMarkHandler` 也是这一行）。也就是说「小号判定」在原版就是**未实现的占位**，不是迁移丢的。注意别被 `UserMarkConfig.isAssistAccount(...)` 骗到：那个方法有真实规则逻辑，但**没有任何调用方** |
 | `UserMarkConfig` / `UserMarkConfigReader` / `UserMarkDefine` | `UserMarkConfigReader.getConfig()` **零调用方**；`UserMarkConfigReader.init()` 在 `UserModuleLifecycle` 里是注释状态 | **整条链是死代码**：配置从未加载、真实判定逻辑从未被调用。要它生效需要三步（接线 reader → handler 改调 `UserMarkConfig` → 提供 `usermark.xml`），属产品/玩法配置，**需产品确认规则文件来源**（S02 候选） |
 | 防沉迷 `UserService.isEnableAntiAddiction` | `UserService` 内部两处（`247`/`259`）；`initEnableAntiAddiction()` 恒 `false`（原实现整段注释） | **订正（2026-11-02）：原版就是这样**（`server/pjc5-mainserver` 同一行 `return false;`，注释里读的是 `ServerEngine.instance.getConfigValueByKey("EnableAntiAddiction")`，注释原话「默认不开启，目前只有版署版才要加防沉迷」）。**这是产品决定，不是迁移丢失**。要开启时把注释恢复即可 —— 本模块那份已改成读 `AppConfig`，可直接用 |
 | 机器人 `AdminHandler_InitRobot` | `AdminExtension` 注册 | **保留**（形状正确：明确回 `UNSUPPORTED` 并指名缺 `zz.heroteam.robot`，`AdminHandler_InitRobotTest` 守着） |
@@ -279,4 +279,4 @@ mvn -B -o -pl mainserver dependency:build-classpath "-Dmdep.outputFile=target\cp
 - **C02**：`My*` 改名、`getZoneResouceId` 改名；**先**在 S02 删干净，再改名，避免改完又删。
 - **DEP02**：按 §4.4 的批次；每批固定「升级前源码 + 依赖树」证据，回退方式写在提交说明里。
 - **T06**：`utils` 退出时连带解决 §4.2 的 dom4j 双版本；`mainserver` 产物在此之前不可分发。
-- **T07**：`dev` 包（探针/夹具）不得进发行包；`THIRD-PARTY-LICENSES.md` 的 19 个构件条目随替换更新。
+- **T07**：`dev` 包（探针/测试辅助）不得进发行包；`THIRD-PARTY-LICENSES.md` 的 19 个构件条目随替换更新。

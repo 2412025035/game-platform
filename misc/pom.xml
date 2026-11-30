@@ -65,7 +65,7 @@
           数据访问层（自有）：`misc.config` 读两张配置表（CommonConfig / PackageStateConfig），
           `misc.objectstorage` 读写对象存储表。包名是 `com.zyd.game.jdbc`。
 
-          为什么依赖它而不是借来的 dbconnector：dbconnector 没有 licenses 声明，已完全退出；
+          为什么依赖它而不是外部 dbconnector：dbconnector 没有 licenses 声明，已完全退出；
           data-support 的依赖都是许可证兼容的（HikariCP / commons-beanutils / Jedis / slf4j，见其 pom）。
           注意本模块仍然**不持有连接**：连接由组合根建好 DataSource 再传进来。
         -->

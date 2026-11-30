@@ -239,7 +239,7 @@ public class OwnEngineBroadcastExtension extends Extension {
      * 那时测出来的帧率取决于"第一帧有多慢"，与配置无关。
      * <p>
      * <b>线程名</b>带上模块名：这个线程会出现在线程转储里，叫 {@code pool-1-thread-1} 时
-     * 谁都不知道它是压测夹具起的。
+     * 谁都不知道它是压测测试样例起的。
      */
     private void startTicker(int rate) {
         ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor(runnable -> {
@@ -274,7 +274,7 @@ public class OwnEngineBroadcastExtension extends Extension {
             sendFrame(recipients, seq, sentAt);
         } catch (Throwable t) {
             // 定时任务里抛异常会让 scheduleAtFixedRate 永久停掉这个任务（JDK 的语义），
-            // 于是"广播停了"而压测端只看到"帧率变 0"。必须自己兜住并留下痕迹。
+            // 于是"广播停了"而压测端只看到"帧率变 0"。必须自己保底并留下痕迹。
             com.zyd.game.engine.api.log.EngineLogger.defaultLog.error(
                     "<OwnEngineBroadcastExtension> 推帧失败（定时任务继续，但这一帧丢了）", t);
         }

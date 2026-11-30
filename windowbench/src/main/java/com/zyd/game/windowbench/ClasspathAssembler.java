@@ -20,7 +20,7 @@ import java.util.stream.Stream;
  * <p>
  * 装配顺序（前面的生效，故顺序有意义）：
  * <ol>
- *   <li>{@code <modulesRoot>/*​/target/classes}：本项目各模块的编译产物（业务模块在这里）；</li>
+ *   <li>{@code <modulesRoot>/*}{@code /target/classes}：本项目各模块的编译产物（业务模块在这里）；</li>
  *   <li>{@link #REQUIRED_JARS_FILE 清单}里列出的 jar：被明确验证过的那一份依赖；</li>
  *   <li>Maven 仓库里其余 jar：补齐业务模块的传递依赖。</li>
  * </ol>

@@ -21,7 +21,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
 /**
- * 端到端守 {@link CommandScenario}：把编排好的玩家行为真的压到桩服务器上，
+ * 端到端守 {@link CommandScenario}：把编排好的玩家行为真的压到替身服务器上，
  * 然后断言"发出去的请求"与"记账口径"。
  *
  * <h2>为什么这些用例必须走真连接（而不是只测加载）</h2>
@@ -42,7 +42,7 @@ public class CommandScenarioTest {
     /**
      * 有 {@code retryOn} 时：探测不计指标，收尾固定一条计入指标。
      * <p>
-     * 桩服务器的行为是"前 2 次回 176012，之后回成功"，编排给 3 次重试预算，
+     * 替身服务器的行为是"前 2 次回 176012，之后回成功"，编排给 3 次重试预算，
      * 所以线上应该看到：探测 1（176012）→ 探测 2（176012）→ 探测 3（成功，提前收）→ 收尾 1 条。
      * 共 4 条请求，其中只有 1 条计入业务指标。
      */
@@ -159,7 +159,7 @@ public class CommandScenarioTest {
      * 取 {@code resultConst} 而不是某个业务字段：本用例要验的是"取数 + 插值"这条链路，
      * 用哪个字段都一样，而 {@code resultConst} 是所有响应都保证在场的那个 ——
      * 用业务字段会让用例因为"那个字段恰好不在这个响应里"而失败，
-     * 那是桩服务器的问题，不是编排层的问题。
+     * 那是替身服务器的问题，不是编排层的问题。
      */
     @Test
     public void storedVariableFeedsLaterParameters() throws Exception {

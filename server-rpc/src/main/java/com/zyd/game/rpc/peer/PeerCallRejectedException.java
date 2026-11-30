@@ -28,7 +28,7 @@ public class PeerCallRejectedException extends RuntimeException {
     /**
      * @param reason  机器可读的原因码
      * @param message 人可读说明
-     * @param context 随拒绝一起回填给调用方的元信息（例如「服务端钉死的版本」——
+     * @param context 随拒绝一起回填给调用方的元信息（例如「服务端固定的版本」——
      *                调用方要知道自己钉错了才有意义）
      */
     public PeerCallRejectedException(String reason, String message, java.util.Map<String, String> context) {

@@ -13,7 +13,7 @@ import java.util.Set;
  *
  * <h2>它能做什么、不能做什么</h2>
  * <ul>
- *   <li><b>能</b>：攒字段、{@code putAll} 搬运、{@code toString} 打印（日志上下文、测试夹具）；</li>
+ *   <li><b>能</b>：攒字段、{@code putAll} 搬运、{@code toString} 打印（日志上下文、测试样例）；</li>
  *   <li><b>不能</b>：序列化。{@link #getSerializedSize()} / {@link #writeTo(OutputStream)}
  *       抛 {@link UnsupportedOperationException} —— 没有描述符就没有字节布局，
  *       硬造一份"看起来能发"的字节只会让错误推迟到对端解析时才暴露。</li>

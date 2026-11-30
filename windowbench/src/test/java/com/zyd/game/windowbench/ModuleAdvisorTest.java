@@ -164,7 +164,7 @@ public class ModuleAdvisorTest {
      * 窗口装不下全部需求时：<b>先保“最低可用额度”（拐点），余量按需求比例分</b>，
      * 并且必须报出“谁被削到会排队”。
      * <p>
-     * 这是“哪些模块可以少给”的答案：不是拍脑袋排序，而是“低于拐点就掉容量，所以先保拐点”。
+     * 这是“哪些模块可以少给”的答案：不是凭猜测排序，而是“低于拐点就掉容量，所以先保拐点”。
      */
     @Test
     public void allocationKeepsMinimumPermitAndReportsCuts() {

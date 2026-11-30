@@ -22,7 +22,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * <p>
  * <b>为什么需要它</b>：{@code actor_runtime.xml} 的 {@code <Module name="..." maxConcurrentTasks="..."/>}
  * 是"按模块分配资源"的唯一手段，但要给某个模块定多少额度，必须有<b>运行数据</b>：
- * 额度给小了，这个模块的吞吐被钉死（而表现只是"慢"，不报错）；给大了，白占窗口与内存。
+ * 额度给小了，这个模块的吞吐被限制住（而表现只是"慢"，不报错）；给大了，白占窗口与内存。
  * 在这之前 {@link ActorRuntimeMonitor#modulePermitSnapshot()} 虽然已经实现了，但
  * <b>生产代码里没有任何地方调用它</b> —— 也就是说这个观测出口只存在于压测工程里，
  * 线上拿不到数据，于是 {@code <Module>} 只能靠猜。
@@ -49,7 +49,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * 两个容易读错的地方：
  * <ul>
  *   <li>判据是 {@code denied} 而不是 {@code usage}：{@code usage} 是采样值，
- *       分不清"这个模块只是忙"和"它被额度钉死了"；{@code denied} 只在<b>确实拿不到额度</b>时 +1，
+ *       分不清"这个模块只是忙"和"它被额度限制住了"；{@code denied} 只在<b>确实拿不到额度</b>时 +1，
  *       是精确信号（见 {@link ModulePermitStats#deniedAcquires()}）。</li>
  *   <li>判"富余"必须看 {@code peak}（区间高水位）而不是 {@code inFlight}（瞬时值），
  *       并且必须带上 {@code peak >= 1} 的前提：瞬时值低只说明"这一刻刚好不忙"。

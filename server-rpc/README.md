@@ -28,7 +28,7 @@
 
 **为什么查询与发布在同一个模块**：曾经拆成 `rpc-query` / `rpc-publish` 用 classpath 保证
 「引了读面的进程调不到写」。本层只对内，而战区本来就是同一份协议 / 同一批类型 / 同一份描述符，
-拆开只换来两个只有两个类的 artifact + 两套重复的 pom/README/夹具。代价见 §3。
+拆分只换来两个只有两个类的 artifact + 两套重复的 pom/README/测试样例。代价见 §3。
 
 **为什么是两个 service 而不是一个**：服务端可以只 bind 读服务，于是「这个进程不提供发布」
 在运行期是明确的 —— 对端拿到 `UNIMPLEMENTED`，而不是「被业务规则拒绝」。合并成一个之后，
@@ -115,7 +115,7 @@ mvn -B -o -pl server-rpc test        # 106 条（6 跳过）：Proto 5 / 查询 
 `JdbcZoneDirectorySourceTest` 5 / `WarZonePublishProcessTest` 1 条端到端）用
 `-Dplatform.db.properties=<仓库外的 properties>` 显式开启
 （属性文件含 `url`/`user`/`password`/`driver`，驱动不进 pom）。缺省**跳过而不是失败** —— 本机没起库时不该红。
-`JdbcZoneDirectorySourceTest` 与进程端到端只在自己建的夹具库 `platform_test_zone` 里增删行
+`JdbcZoneDirectorySourceTest` 与进程端到端只在自己建的测试库 `platform_test_zone` 里增删行
 （结构见 `../db/95-test-fixture-zone-directory.sql`），**不会**碰 `resource` 库。
 
 用例全部是**真实 netty loopback**（端口 `0` 由系统分配）：只测编解码会漏掉整条最容易坏的链路
@@ -274,7 +274,7 @@ java -cp "<server-rpc + 依赖 + MySQL 驱动>" `
 | 角色 | 需要什么 | 做法 | 关键判据 |
 |---|---|---|---|
 | `WarZoneGameServerRole` | 持续可用的本地副本 | 周期拉 `latest` 进 `WarZoneNodeCache`，业务只读本地 | 稳态下不产生额外 RPC；刷新失败不停摆 |
-| `WarZoneCrossServerRole` | 一个钉死的版本 | 启动时拉一次，之后拒绝任何别的版本 | 版本不符**抛**，不自动跟随 |
+| `WarZoneCrossServerRole` | 一个固定的版本 | 启动时拉一次，之后拒绝任何别的版本 | 版本不符**抛**，不自动跟随 |
 | `WarZoneGmRole` | 看得见的状态 | 直接把状态码折成 `Optional`；发布带 `expectedRevision` | 「没发布」是空值不是异常 |
 
 ```java
@@ -286,7 +286,7 @@ if (game.readiness(now).ready()) {
     WarZoneRef ref = game.warZoneOf(now, zoneId);    // 本地，不走网络
 }
 
-// 跨服：钉死版本，消息入口校验版本
+// 跨服：固定版本，消息入口校验版本
 WarZoneCrossServerRole cross = WarZoneCrossServerRole.pin(queryClient, "ranking", 17L, logSink);
 cross.verifyVersion(message.snapshotVersion());      // 不符抛 IllegalStateException
 WarZoneCrossServerRole.Route route = cross.route(zoneId);   // 带 snapshotVersion
@@ -306,7 +306,7 @@ gm.publishManual(operator, plan, fromMs, toMs, revision, force);
 敏感性验证：去掉这一步 → `gameServerRoleShouldPreloadTheNextPeriodBeforeItTakesEffect` 报
 `WarZoneNotPublishedException`，其余 10 条全绿（1:1）。
 
-**为什么不共享 `misc` 测试树里的那三个夹具**（`GameServerWarZoneView` / `CrossServerWarZoneView` /
+**为什么不共享 `misc` 测试树里的那三个测试样例**（`GameServerWarZoneView` / `CrossServerWarZoneView` /
 `GmWarZoneConsole`）：那三个跑在 `WarZoneQuery` 上，用来证明「同一份已发布版本、三种访问方式给出同一份答案」
 这件事与传输无关。产品侧共享它们会让那条证明退化成「同一份代码自己证明自己」。
 两边都不共享是**故意的**，见 `misc/src/test/.../consumer/package-info.java`。
@@ -322,7 +322,7 @@ WarZoneCrossServerModule module = WarZoneCrossServerModule.pin(
         new Slf4jLogSink());
 module.verifyVersion(message.snapshotVersion());   // 不符抛 IllegalStateException（不自动跟随）
 WarZoneCrossServerRole.Route route = module.route(zoneId);   // 带 snapshotVersion
-module.close();                                    // 只关通道；钉死的快照仍然可用
+module.close();                                    // 只关通道；固定的快照仍然可用
 ```
 
 - **两种失败必须分开**：版本不存在 / 用途从未发布 → `IllegalStateException`（配置错，改版本号）；
@@ -381,7 +381,7 @@ module.close();                                    // 只关通道；钉死的�
 ## 10. 跨服进程（`CrossServerProcess`，2026-11-05；2026-11-09 改为「通用互调 + 可插拔路由」）
 
 **形态（用户拍板）**：类似 `mainserver`，但**不对接游戏用户** —— 没有会话、没有登录。
-它处理的是来自 `mainserver` 的「涉及跨服 / 跨进程」的用户请求：按钉死的战区版本做路由，
+它处理的是来自 `mainserver` 的「涉及跨服 / 跨进程」的用户请求：按固定的战区版本做路由，
 交给注册的处理器执行，再把结果带回 `mainserver`。
 
 ```powershell
@@ -395,7 +395,7 @@ java -cp "<server-rpc + 依赖 + 日志绑定>" `
 |---|---|---|---|
 | `purpose` | 是 | — | 战区用途；一个进程只服务一个用途 |
 | `publishHost` / `publishPort` | 是 | — | 发布服务的 gRPC 地址（取战区快照） |
-| `pinnedVersion` | 是 | — | 要钉死的版本号（必须为正）。**不给默认值**：给「取最新」等于把「按版本启动」变成「按当前启动」 |
+| `pinnedVersion` | 是 | — | 要固定的版本号（必须为正）。**不给默认值**：给「取最新」等于把「按版本启动」变成「按当前启动」 |
 | `listenPort` | 是 | — | 本进程监听的 gRPC 端口；`0` = 系统分配（`READY` 行报实际端口） |
 | `deadlineMs` | 否 | `5000` | 单次 RPC 超时 |
 
@@ -417,7 +417,7 @@ java -cp "<server-rpc + 依赖 + 日志绑定>" `
 | 状态 / 原因码 | 含义 | 调用方该做什么 |
 |---|---|---|
 | `OK` | 处理器成功 | 用返回负载 |
-| `REJECTED` + `VERSION_MISMATCH` | 调用方钉的版本 ≠ 服务端钉死的 | **不要自动改用服务端版本重发**（那正是「同一活动跨版本」的来源）；响应 context 带回服务端的版本 |
+| `REJECTED` + `VERSION_MISMATCH` | 调用方钉的版本 ≠ 服务端固定的 | **不要自动改用服务端版本重发**（那正是「同一活动跨版本」的来源）；响应 context 带回服务端的版本 |
 | `REJECTED` + `NO_ROUTE` | 该服在本版本被排除 | 合法结果，**不要重试** |
 | `REJECTED` + `INVALID_ARGUMENT` | 缺 `purpose` / `zone_id`，或用途与本进程不一致 | 改配置或改请求 |
 | `UNSUPPORTED` | 本进程没注册这个操作 | 部署缺件 / 操作名拼错（消息里列出已知操作） |
@@ -524,7 +524,7 @@ public interface WarZoneQueryContract {
 **出站怎么用**：`CrossServerClient.peer()` 给出底层 `PeerCallClient`，于是
 `PeerRemotes.remote(契约, client.peer(), codecs, context)`。上下文约定：
 **连接级 / 调用方级不变的元信息放 context；按调用变化的字段放方法参数**（codec 编进负载）——
-把「发起服」塞进固定 context，会让同一个代理不能服务多个服。
+把「发起服」写入固定 context，会让同一个代理不能服务多个服。
 注意它**绕过战区的版本校验**（版本要由契约自己带），所以战区语义的调用仍应走 `CrossServerClient.call`。
 
 证据：`PeerContractsTest` 8 + `PeerContractEndToEndTest` 6（真 loopback，`platform-results/2026-11-09_peer-routing-refactor/` §6）。

@@ -323,7 +323,7 @@ PASSIVATE 消息的属性：`ActorMessageLevel.CRITICAL` + `ActorShutdownDisposi
 ### 保留（有意不拆）
 
 - `ActorRuntimeConfig`（587 行）：配置加载 + 读取 + 校验内聚在一个对象里，且大量是字段文档；
-  拆开会把 `SharedConfig`/`RuntimeProfileConfig` 两个嵌套配置模型变成跨文件引用，收益不抵改动面。
+  拆分会把 `SharedConfig`/`RuntimeProfileConfig` 两个嵌套配置模型变成跨文件引用，收益不抵改动面。
 - `ActorLifecyclePolicy`（361 行）：策略模型 + 模板工厂，职责单一。
 
 ### 验证
@@ -366,7 +366,7 @@ PASSIVATE 消息的属性：`ActorMessageLevel.CRITICAL` + `ActorShutdownDisposi
 | 2 | runtime **不可重启**：`active`/`shutdownStarted` 永久置位 | 当前没有"重新初始化"需求；如将来有，需要显式 `restart()` 语义（并明确 mailboxMap 与 actor 状态如何处理） | **仍成立**，但语义已经定死为"**重建而不是重启**"：`ActorManager` 发现映射里的 runtime 已关闭会**重建一个新实例接管**（见其类注释），重建后邮箱与 actor 状态为空 —— 所以不需要 `restart()`，也不要加 |
 | 3 | `dispatchLoop` 里"提交虚拟线程失败 → 重新入队"在**执行器已关闭**但 runtime 未关闭时可能反复重试 | 只会在 JVM 关闭阶段出现，且 `forceShutdown` 会先置 `active=false` 让循环退出；暂不加复杂度 | **已不成立**：`ActorRuntime#onScheduleFailure` 已有**放弃分支** —— 连续失败达到 `ActorRuntimeDefaults.SCHEDULE_FAILURE_TOLERANCE` 就 `failPendingForClosedRuntime()` + ERROR 日志（"give up scheduling mailbox (executor unavailable)"）。用例 `ActorScheduleFailureTest`（3 条）守着 |
 | 4 | 模块登记表没有注销能力（`registerModule` 只增不减） | 一个进程一套模块名，正常使用不构成问题；面向的是"动态卸载模块"这种尚未存在的需求 | **已不成立**：`ActorManager#unregisterModule(String, Class<?>)`（第 181 行）与 `discardModuleMailboxes(String)`（第 257 行）都在，登记表是 `ModuleRegistry`、存量邮箱盘点在 `ActorMailboxInventory`。用例 `ActorModuleUnregisterTest`（3 条）+ `ActorModuleRebindGuardTest`（4 条，含"卸载后禁止重新绑定，直到显式丢弃存量邮箱"） |
-| 5 | `ActorRuntimeConfig` 未拆分 | 配置加载 + 读取 + 校验内聚，拆开会把嵌套配置模型变成跨文件引用；收益不抵改动面（详见 §12） | **仍成立**。行数从写这条时的 587 变成 **525**（其它重构顺带瘦了），结论不变 |
+| 5 | `ActorRuntimeConfig` 未拆分 | 配置加载 + 读取 + 校验内聚，拆分会把嵌套配置模型变成跨文件引用；收益不抵改动面（详见 §12） | **仍成立**。行数从写这条时的 587 变成 **525**（其它重构顺带瘦了），结论不变 |
 
 ### 本轮全量验证
 
@@ -565,7 +565,7 @@ PASSIVATE 消息的属性：`ActorMessageLevel.CRITICAL` + `ActorShutdownDisposi
 
 - **根因**：模块许可原先在邮箱的执行循环里 `acquire`（发生在 dispatcher 已取到窗口许可之后）。
   当时的收敛机制（`moduleWindowDivisor = 2`）允许热点模块有"窗口/2 个在跑 + 窗口/2 个在等"，
-  把整个窗口吃满，其它模块的消息**只能等热点模块的慢消息结束**。
+  把整个窗口占满，其它模块的消息**只能等热点模块的慢消息结束**。
   （该收敛机制已于 2026-09-21 删除，换成预算校验，见 §24；本节的修复与它无关，仍然有效。）
 - **实证**：窗口 2、每模块许可 1 的探针场景下，修复前另一个模块的首条消息延迟 **848ms**，修复后 **1ms**。
 - **修法**：dispatcher 改为**先 `tryAcquireModulePermit()`（非阻塞）再取窗口许可**；拿不到就
@@ -690,7 +690,7 @@ PASSIVATE 消息的属性：`ActorMessageLevel.CRITICAL` + `ActorShutdownDisposi
 | 256 | 8 | 697 msg/s |
 | 1024 | 8 | 702 msg/s |
 
-**把窗口提到 1024 也毫无提升** —— 模块额度是独立闸门，单模块吞吐被钉死在 `额度 / 单条等待时长`。
+**把窗口提到 1024 也毫无提升** —— 模块额度是独立闸门，单模块吞吐被限制在 `额度 / 单条等待时长`。
 所以窗口与模块额度必须一起放大。旧配置 `moduleMaxConcurrentTasks=16` 在 8 核上被
 `moduleWindowDivisor=2` 收敛成 8，正是这个数把单模块钉在 ~700 msg/s。
 
@@ -943,7 +943,7 @@ scenario.withBody(() -> userDao.loadSwornTeam(teamId));   // 真实 DB 调用
 ```
 
 框架侧负责三次计时，业务不需要自己埋点。量出的 `svcP50us` 就是真实服务时长，
-再喂给 `calibrateWindow(targetQps, serviceMs, safetyPercent)` 换算窗口。
+再传给 `calibrateWindow(targetQps, serviceMs, safetyPercent)` 换算窗口。
 
 ### 21.7 实现细节（决定结果可信度）
 
@@ -952,8 +952,8 @@ scenario.withBody(() -> userDao.loadSwornTeam(teamId));   // 真实 DB 调用
 - **生命周期固定 `ALWAYS_ALIVE` + 固定周期触发**：不启动回收线程，避免回收扫描与控制面线程
   争抢 CPU 污染吞吐；
 - **开环灌入 + 三点计时**：一次性提交全部消息再等完成（饱和测试），排队如实计入；
-- **被拒绝的消息也要 `countDown`**：否则发生背压时等待会永久挂住；
-- **CPU 采样先"打底"再开线程**：`getProcessCpuLoad()` 首次调用必然返回 -1，
+- **被拒绝的消息也要 `countDown`**：否则发生背压时等待会永久阻塞；
+- **CPU 采样先"预热"再开线程**：`getProcessCpuLoad()` 首次调用必然返回 -1，
   不预热的话跑得短的场景一个有效样本都拿不到（报告里会显示 `n/a`）。
 
 ### 21.8 本轮验证
@@ -1136,7 +1136,7 @@ scenario.withBody(() -> userDao.loadSwornTeam(teamId));   // 真实 DB 调用
 
 **判据（下次遇到同类判断时直接用）**：
 要拆的代码如果只碰**一张**共享结构 → 可以拆；
-如果它的状态被**多条路径**共享、而正确性来自"路径之间的顺序" → 拆开只会把不变量切碎。
+如果它的状态被**多条路径**共享、而正确性来自"路径之间的顺序" → 拆分只会把不变量切碎。
 
 ---
 
@@ -1155,7 +1155,7 @@ scenario.withBody(() -> userDao.loadSwornTeam(teamId));   // 真实 DB 调用
    只会让人把结论归因到它身上。
 3. **它不能保证它想保证的东西**。它的意图是"单个热点模块吃不满整窗"，
    但真正保证这一点的应该是"额度之和 ≤ 窗口"，而不是"单模块 ≤ 窗口/2"。
-   两个模块各占窗口/2 仍然可以吃满整窗。
+   两个模块各占窗口/2 仍然可以占满整窗。
 4. **失败是静默的**。被收敛只打一条告警，配置与代码的矛盾要读日志才发现。
 5. **收敛发生在注册期，依赖"先登记档位再取许可"这个顺序**（旧 `ModuleActorEntry` 的隐式前提）。
 
@@ -1474,7 +1474,7 @@ ActorSubjectAlive.register(ActorScope.USER, userId -> UserService.instance.isOnl
   O(N) 只在**超容量时**发生（不是每轮），且可以复用现有时间预算的分段扫描；
   代价是"选出的 K 个"可能不是全局最久未用的（分片/分段导致）。
 
-**建议**：容量型是唯一能兜住"默认永久保活下内存单调增长"（§22.4 如实记录的那条）的机制，
+**建议**：容量型是唯一能限制住"默认永久保活下内存单调增长"（§22.4 如实记录的那条）的机制，
 但它应该**最后做**，且先只做"告警"（`mailboxCount > N` 就打 WARN）观察一段时间，
 有了真实分布再决定要不要精确 LRU。
 
@@ -1645,7 +1645,7 @@ argfile 里删掉登记，新增 `ActorLifecycleRules.java` 的登记 —— arg
 
 用例设计上的两个要点（否则用例守不住东西）：
 "事件触发必须立刻扫"用**纯压力触发 + 30s 扫描周期**构造 —— 周期通道一次都不会触发，
-所以"5s 内收掉"只可能来自事件通道；"立即扫描不得冒充节拍"用**全量混合 + 30s 周期**构造 ——
+所以"5s 内释放"只可能来自事件通道；"立即扫描不得冒充节拍"用**全量混合 + 30s 周期**构造 ——
 第一个节拍在 30s 之后，用例窗口内出现的任何 tick 计数都只可能来自缺陷。
 "读了几次"用假 `Port` 与计数用的 `Map` 直接数（`permitReads` / `queueReads` / `sizeReads`），
 并配"通道启用时必须真的读"的对照组 —— 只有前者时，"判定压根没接线"也会绿。
@@ -2058,7 +2058,7 @@ per-actor 空闲回收、且在意"空闲后多久被收" —— 那时先调小
 **怎么判的（可复现，两步）**
 
 1. 用 §四 的判据：要拆的代码如果只碰**一张**共享结构 → 可以拆；
-   如果它的状态被**多条路径**共享、而正确性来自"路径之间的顺序" → 拆开只会把不变量切碎。
+   如果它的状态被**多条路径**共享、而正确性来自"路径之间的顺序" → 拆分只会把不变量切碎。
 2. 机械统计两件事：**代码行数**（不是总行数），以及**每个候选字段被几个方法引用、这些方法跨几个关注点**
    （做法：先按大括号配平切出每个方法的行范围，再统计字段名在范围内的出现次数；
    注意多行签名的方法要按配平后的范围算，否则跨度会被高估 —— 第一次用"下一处 `) {`"估跨度时，
@@ -2082,7 +2082,7 @@ per-actor 空闲回收、且在意"空闲后多久被收" —— 那时先调小
 | 候选簇 | 字段共享实测 | 判定 |
 |---|---|---|
 | **观测面** → `ActorRuntimeObservability`：`rejectedSubmissions` / `scheduleFailures` / `passivationFailures` / `modulePermitDenied` / `recycledMailboxes` + `stats()` 组装 + `warnSlowSlices()` + 模块许可被拒统计 | 5 个计数器各只被 **1~2 个方法**引用；`stats()` 只读；`warnSlowSlices()` 只读遍历 `runningSlices` | **唯一够格的候选**。但 Port 要 8 个成员（`profile` / `mailboxCount` / `readyQueueDepth` / `overflowQueueDepth` / `runningSliceCount` / `runningSlices` / `recycleStats` / `isShutdown`）—— **正好压在 §四 的"超过 ~8 个成员就要重新想"上**；搬走约 150 行代码（含注释约 200 行） |
-| **关闭面** → `ActorRuntimeShutdown`：`accepting` / `active` / `shutdownStarted` / `mustConsumeInFlight` | `active` 被 **11 个方法**引用，横跨派发自愈 / 提交 / 执行 / 回收 / 关停 5 个关注点 | **不拆**：与 `MailboxPassivation` 同类（§23.4）—— 拆开就是把"阶段顺序"这条不变量切到两个文件里 |
+| **关闭面** → `ActorRuntimeShutdown`：`accepting` / `active` / `shutdownStarted` / `mustConsumeInFlight` | `active` 被 **11 个方法**引用，横跨派发自愈 / 提交 / 执行 / 回收 / 关停 5 个关注点 | **不拆**：与 `MailboxPassivation` 同类（§23.4）—— 拆分就是把"阶段顺序"这条不变量切到两个文件里 |
 | **调度 / 窗口面**：`permits` / `readyMailboxes` / `overflowMailboxes` / `maxConcurrentTasks` / `runningSlices` | `permits` 被 6 个方法引用（派发 / 执行 / 自续 / 观测）；两条队列各被 5~7 个 | **不拆**：它就是 runtime 的本体（`package-info` 把它定位成"编排者"） |
 | **dispatcher 自愈面**：`dispatcherExecutor` / `dispatcherThreadRef` / `dispatcherFutureRef` / `dispatcherSubmitting` / `dispatcherWatchdogFuture` / `scheduleFailureStreak` | 这些字段本身只被 2~4 个方法引用，但那些方法**同时**引用 `active` 与两条队列 | **不拆**：要跨类共享关闭状态 + 队列，**两条**共享结构（> §四 的"一张"） |
 | `ActorMailbox` → 慢片计时（`sliceStartedAtMillis` / `slowSliceWarnedAtMillis`） | 只被 4 个方法引用（干净小岛） | **不值**：2 字段约 50 行，形成不了独立职责 |

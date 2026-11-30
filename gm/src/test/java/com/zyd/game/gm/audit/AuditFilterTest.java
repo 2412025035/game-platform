@@ -95,6 +95,22 @@ class AuditFilterTest {
     }
 
     @Test
+    void skipsStaticAssetsButNotThePageItself() throws Exception {
+        // 加了界面之后：每次刷新都会请求 JS/CSS，它们不携带「谁做了什么」；
+        // 而 / 代表「有人打开了管理端」，是唯一能看出谁在用后台的信号，必须留下。
+        execute(filter(), request("/assets/index-abc.js", null), 200);
+        execute(filter(), request("/assets/index-abc.css", null), 200);
+        execute(filter(), request("/favicon.ico", null), 200);
+
+        assertTrue(store.entries.isEmpty(), "静态资源不该进审计：" + store.entries.size());
+
+        execute(filter(), request("/", null), 200);
+
+        assertEquals(1, store.entries.size(), "打开页面本身要记一条");
+        assertEquals("/", store.entries.get(0).path());
+    }
+
+    @Test
     void auditFailureDoesNotChangeResponse() throws Exception {
         authenticateAs("ops");
         AuditFilter broken = new AuditFilter(entry -> {

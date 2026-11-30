@@ -56,7 +56,7 @@ import io.netty.handler.stream.ChunkedWriteHandler;
  * 同一种 {@code CompositeByteBuf} 组帧。
  * <h2>为什么需要它</h2>
  * Netty 升级的风险几乎全在<b>行为</b>上（握手协商、HTTP 聚合与升级的衔接、帧的引用计数），
- * 编译与单元用例都碰不到。这条用例把"握手能成、二进制帧能原样往返"钉死。
+ * 编译与单元用例都碰不到。这条用例把"握手能成、二进制帧能原样往返"固定。
  */
 public class WebSocketUpgradeRoundTripTest {
 

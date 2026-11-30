@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.zyd.game</groupId>
+        <artifactId>platform</artifactId>
+        <version>1.0.0</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+
+    <artifactId>config-export</artifactId>
+    <packaging>jar</packaging>
+
+    <name>config-export</name>
+    <description>策划配置的校验与预览工具：读 xlsx、按表头 schema 校验、输出可定位的问题与表格预览。独立进程，不进任何服务端运行时。</description>
+
+    <!--
+      决策与依据见 platform/docs/config-strategy.md。这里只记录「构建上为什么长这样」。
+
+      ## 已经包含「写产物」（2026-11-26 更新）
+
+      产物格式（服务端 JSONL）已在 docs/config-strategy.md §12.1 定下，实现是
+      JsonlWriter / ManifestWriter / ConfigExporter，由 CLI 的输出目录参数触发导出。
+      **本模块仍然不得被任何服务端模块依赖**（见下面的硬约束）：服务端只读产物，不读 xlsx。
+
+      ## 为什么没有 module-info.java
+
+      POI 的传递链是 7 个自动模块（poi / poi.ooxml / org.apache.xmlbeans /
+      commons.compress / commons.io / log4j.api / SparseBitSet ...），模块名全部由
+      **文件名**推导。改一次 POI 版本就可能让 requires 报「找不到模块」——
+      而本模块是被命令行调用的工具，**永远不出现在任何消费方的 module path 上**，
+      描述符买不到任何东西，只买到一份会随依赖升级而失效的维护负担。
+      这与 gm 不带描述符是同一个判断：不是所有模块都值得 JPMS 化。
+
+      ## 硬约束：任何服务端模块不得依赖本模块
+
+      判据（可复核）：`mvn -pl mainserver,engine,gm dependency:tree` 里不应出现
+      `com.zyd.game:config-export`。理由：它会把 POI + xmlbeans（约 15 MB）与
+      log4j-api 带进服务端运行时，而服务端只需要读已经生成好的产物，不需要读 xlsx。
+    -->
+
+    <build>
+        <plugins>
+            <!-- 只声明、不写版本也不写配置：版本与配置来自父 pom 的 pluginManagement。 -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+            </plugin>
+        </plugins>
+    </build>
+
+    <dependencies>
+        <!--
+          契约模块（字段声明 / 表 schema / 一条问题 / 类型文法）。写侧与读侧共用同一份，
+          所以它单独成模块而不是塞在工具里 —— 理由见 config-schema/pom.xml 顶部注释。
+        -->
+        <dependency>
+            <groupId>com.zyd.game</groupId>
+            <artifactId>config-schema</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+
+        <!--
+          读 xlsx。用 poi-ooxml（含 poi-ooxml-lite），不用 poi-ooxml-schemas（3.x/4.x 的旧坐标）。
+          版本由父 pom 的 poi.version 统一钉住，本模块不写版本 —— 依赖版本只在一处定义。
+
+          许可证：Apache-2.0（poi 与 poi-ooxml 的 5.2.2 pom 都声明了 <licenses>，实测 2026-11-26），
+          与 AGPL-3.0 + 商业授权双许可兼容。
+
+          **不要排除 log4j-api**：POI 5.2.2 的 {@code IOUtils} 静态初始化直接引用
+          {@code LogManager}，排掉它会在 WorkbookFactory.create 里抛
+          NoClassDefFoundError: org/apache/logging/log4j/LogManager（实测）。
+          它缺 log4j-core 时会在启动往 stderr 打一行 "StatusLogger ... Using SimpleLogger"，
+          那行噪音由 ConfigExportMain 用 log4j2.loggerContextFactory=SimpleLoggerContextFactory 关掉
+          （实测：StatusLogger.level=OFF 与 status.logger.level=OFF 都关不掉，仍打 152 字节）。
+        -->
+        <dependency>
+            <groupId>org.apache.poi</groupId>
+            <artifactId>poi-ooxml</artifactId>
+        </dependency>
+
+        <!--
+          gson：运营参数的快照文件（params.jsonl / overrides.jsonl）按 JSONL 读写。
+
+          为什么用 JSONL 而不是 CSV/TSV：产物已经是 JSONL，参数快照与覆盖快照要和它同一种格式
+          （同一套「一行一条、键值显式」的读法），运维不必为这一处再记一种转义规则；
+          而且值里可能出现逗号、制表符、引号，CSV 的转义规则比 JSON 更容易写错。
+
+          版本由父 pom 的 dependencyManagement 统一钉住（2.8.9），本模块不写版本号。
+          许可证：Apache-2.0，与 AGPL-3.0 + 商业授权双许可兼容。
+        -->
+        <dependency>
+            <groupId>com.google.code.gson</groupId>
+            <artifactId>gson</artifactId>
+        </dependency>
+
+        <!-- 用例依赖显式钉版本（4.12，没有 assertThrows），不要靠传递依赖决定版本。 -->
+        <dependency>
+            <groupId>junit</groupId>
+            <artifactId>junit</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+</project>

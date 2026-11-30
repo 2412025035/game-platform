@@ -100,7 +100,7 @@ public final class FleetConfig {
      * 而稳态段里<b>继续登录的新人照常计入</b> —— 真实场景就是"登录与业务并存"，
      * 把后登录的玩家排除掉会得到一个现实里不存在的干净窗口。
      * <p>
-     * auto = {@code loginStaggerMs × players}：错峰铺开的理论时长，也就是"最后一个玩家
+     * auto = {@code loginStaggerMs × players}：错峰爬坡的理论时长，也就是"最后一个玩家
      * 有机会开始登录"的时刻。显式给 0 = 不分段（旧口径）。
      */
     private Duration rampUp;
@@ -456,7 +456,7 @@ public final class FleetConfig {
     }
 
     /**
-     * 设置爬坡段时长；{@code null} = 回到 auto（按错峰铺开时长推）。
+     * 设置爬坡段时长；{@code null} = 回到 auto（按错峰爬坡时长推）。
      */
     public FleetConfig withRampUp(Duration value) {
         this.rampUp = value;
@@ -697,7 +697,7 @@ public final class FleetConfig {
     /**
      * 爬坡段时长（见 {@link #rampUp} 字段）。auto 时按 {@code loginStaggerMs × players} 推。
      * <p>
-     * auto 之所以取"错峰铺开的理论时长"：那一刻是最后一个玩家<b>有机会开始登录</b>的时刻，
+     * auto 之所以取"错峰爬坡的理论时长"：那一刻是最后一个玩家<b>有机会开始登录</b>的时刻，
      * 也就是"启动段"在配置意义上的终点。它<b>不</b>保证所有人已经在线 ——
      * 实际登录耗时由服务端决定，所以报告里还要单独给"稳态起点在线数"。
      */

@@ -37,7 +37,7 @@ import java.util.concurrent.atomic.AtomicLong;
  *       （{@code readyQueueUsagePercent()} 会取 {@code LinkedBlockingDeque} 的锁），
  *       与"没有压力通道"相比吞吐差多少；</li>
  *   <li><b>收益</b>：混合负载（一部分 actor 持续有消息压满窗口 + 一部分 actor 空闲可回收）下，
- *       压力通道能不能让空闲 actor 比"只有 30s 节拍"更早被收掉。</li>
+ *       压力通道能不能让空闲 actor 比"只有 30s 节拍"更早被释放。</li>
  * </ul>
  * <p>
  * <b>为什么在模块内做，而不是用 原版压测工具</b>：这里测的全是框架内部量

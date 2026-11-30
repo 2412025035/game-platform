@@ -190,7 +190,7 @@ mvn -B install
 JPMS 禁止的是**模块**环，不是**包**环。上面那张双向依赖表（CORE ↔ CONF/OBS/PEND）
 在同一个 `.internal` 包内依然是双向的 —— 无所谓，它们在同一个包、同一个模块里。
 
-### 四·四、边界现在有机制兜住（不再只靠文档）
+### 四·四、边界现在有机制保底（不再只靠文档）
 
 - **机制**：`module-info.java` 的 `exports`。实测外部模块
   `import com.zyd.game.actor.internal.ActorManager` 会得到

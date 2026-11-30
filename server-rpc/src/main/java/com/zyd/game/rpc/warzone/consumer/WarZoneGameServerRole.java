@@ -7,6 +7,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.LongSupplier;
 
 import com.zyd.game.base.util.LogLevel;
@@ -107,6 +108,9 @@ public final class WarZoneGameServerRole implements AutoCloseable {
     private final AtomicLong refreshCount = new AtomicLong();
     private final AtomicLong failedRefreshCount = new AtomicLong();
 
+    /** 互斥 {@link #start()} 与 {@link #close()}，避免重复建调度器或关服竞态。 */
+    private final ReentrantLock lifecycleLock = new ReentrantLock();
+
     private ScheduledExecutorService scheduler;
     private ScheduledFuture<?> task;
     private boolean started;
@@ -134,24 +138,29 @@ public final class WarZoneGameServerRole implements AutoCloseable {
      * @return 本次同步刷新的结果；{@code outcome=FAILED} 不会抛 —— 网络暂时不通时角色仍然要起来，
      *         下一轮会重试。要区分「起不来」与「还没拉到」，看 {@link SyncReport#failed()}
      */
-    public synchronized SyncReport start() {
-        if (started) {
-            return refresh();
+    public SyncReport start() {
+        lifecycleLock.lock();
+        try {
+            if (started) {
+                return refresh();
+            }
+            started = true;
+            scheduler = Executors.newSingleThreadScheduledExecutor(runnable -> {
+                Thread thread = new Thread(runnable, "warzone-game-refresh");
+                thread.setDaemon(true);
+                return thread;
+            });
+            SyncReport first = refresh();
+            task = scheduler.scheduleWithFixedDelay(this::runOnce, config.refreshIntervalMs(),
+                    config.refreshIntervalMs(), TimeUnit.MILLISECONDS);
+            logSink.log(LogLevel.INFO, EVENT_STARTED, Logs.fields(
+                    "purpose", config.purpose(),
+                    "refreshIntervalMs", config.refreshIntervalMs(),
+                    "loadedVersion", loadedVersion()));
+            return first;
+        } finally {
+            lifecycleLock.unlock();
         }
-        started = true;
-        scheduler = Executors.newSingleThreadScheduledExecutor(runnable -> {
-            Thread thread = new Thread(runnable, "warzone-game-refresh");
-            thread.setDaemon(true);
-            return thread;
-        });
-        SyncReport first = refresh();
-        task = scheduler.scheduleWithFixedDelay(this::runOnce, config.refreshIntervalMs(),
-                config.refreshIntervalMs(), TimeUnit.MILLISECONDS);
-        logSink.log(LogLevel.INFO, EVENT_STARTED, Logs.fields(
-                "purpose", config.purpose(),
-                "refreshIntervalMs", config.refreshIntervalMs(),
-                "loadedVersion", loadedVersion()));
-        return first;
     }
 
     /**
@@ -245,30 +254,35 @@ public final class WarZoneGameServerRole implements AutoCloseable {
     }
 
     @Override
-    public synchronized void close() {
-        if (task != null) {
-            task.cancel(false);
-            task = null;
-        }
-        if (scheduler != null) {
-            scheduler.shutdown();
-            try {
-                if (!scheduler.awaitTermination(CLOSE_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
-                    scheduler.shutdownNow();
-                }
-            } catch (InterruptedException e) {
-                scheduler.shutdownNow();
-                Thread.currentThread().interrupt();
+    public void close() {
+        lifecycleLock.lock();
+        try {
+            if (task != null) {
+                task.cancel(false);
+                task = null;
             }
-            scheduler = null;
-        }
-        if (started) {
-            started = false;
-            logSink.log(LogLevel.INFO, EVENT_STOPPED, Logs.fields(
-                    "purpose", config.purpose(),
-                    "refreshCount", refreshCount.get(),
-                    "failedRefreshCount", failedRefreshCount.get(),
-                    "loadedVersion", loadedVersion()));
+            if (scheduler != null) {
+                scheduler.shutdown();
+                try {
+                    if (!scheduler.awaitTermination(CLOSE_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+                        scheduler.shutdownNow();
+                    }
+                } catch (InterruptedException e) {
+                    scheduler.shutdownNow();
+                    Thread.currentThread().interrupt();
+                }
+                scheduler = null;
+            }
+            if (started) {
+                started = false;
+                logSink.log(LogLevel.INFO, EVENT_STOPPED, Logs.fields(
+                        "purpose", config.purpose(),
+                        "refreshCount", refreshCount.get(),
+                        "failedRefreshCount", failedRefreshCount.get(),
+                        "loadedVersion", loadedVersion()));
+            }
+        } finally {
+            lifecycleLock.unlock();
         }
     }
 

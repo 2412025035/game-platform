@@ -69,7 +69,7 @@ public final class ActorControlPlane {
      *       dispatcher 线程）直接执行。这是有意的 —— 丢任务比排队更糟，而
      *       "让 dispatcher 执行"必须配合 {@code ActorRuntime#runMailbox} 里的
      *       "dispatcher 线程只跑一个时间片就回调度循环"保护，否则单个热点 actor
-     *       会把 dispatcher 钉死、饿死 ready 队列里的其它 actor；</li>
+     *       会把 dispatcher 占满、饿死 ready 队列里的其它 actor；</li>
      *   <li>线程是 daemon 且<b>永不关闭</b>：它是 JVM 级共享资源，
      *       单个 runtime 的 {@code shutdown()} 只停止自己的 dispatcher 与回收线程。</li>
      * </ul>

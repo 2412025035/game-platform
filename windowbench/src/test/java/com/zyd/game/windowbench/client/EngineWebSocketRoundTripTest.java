@@ -43,7 +43,7 @@ import io.netty.handler.stream.ChunkedWriteHandler;
  * "自有压测端 ↔ 自有引擎"的<b>真实 WebSocket 一跳</b>回归。
  *
  * <h2>与 {@link EngineWireCompatibilityTest} 的分工</h2>
- * 那条只比字节（把帧直接喂给对方的编解码器），不碰网络；这条把两边<b>真的接起来</b>：
+ * 那条只比字节（把帧直接传给对方的编解码器），不碰网络；这条把两边<b>真的接起来</b>：
  * 客户端是 windowbench 真实的 {@link GameServerConnection} + {@link WebSocketTransport}
  * （真握手、真分帧、真请求响应关联），服务端最后一环用 engine <b>真实的</b>
  * {@code CmdPbWithoutSeqMessageCreator} 解析请求、用真实的 {@code CmdPbResponse} 写回响应。

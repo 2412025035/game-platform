@@ -44,7 +44,7 @@ import com.zyd.game.jdbc.Jdbc;
  * 驱动由部署方提供。所以这组用例用 {@code -Dplatform.db.properties=<仓库外的 properties>} 显式开启；
  * 缺省 {@code Assume} 跳过，否则任何没装库的机器上 {@code mvn -o install} 都会红。
  *
- * <h2>只用夹具库 {@code platform_test_config}</h2>
+ * <h2>只用测试库 {@code platform_test_config}</h2>
  * 结构来自 {@code platform/db/96-test-fixture-config-cache.sql}（只含被测代码读取的列）。
  * 用例只在自己建的库里增删行，<b>不会</b>碰 {@code resource} 库 ——
  * 那台库在部署环境里是真数据，一行 {@code DELETE FROM CommonConfig} 就能让全部配置消失。
@@ -53,10 +53,10 @@ public class JdbcConfigRowSourceTest {
 
     private static final String PROPERTY = "platform.db.properties";
 
-    /** 夹具库名，与 {@code platform/db/96-test-fixture-config-cache.sql} 保持一致。 */
+    /** 测试库名，与 {@code platform/db/96-test-fixture-config-cache.sql} 保持一致。 */
     private static final String FIXTURE_DATABASE = "platform_test_config";
 
-    /** 夹具脚本文件名，与 {@code platform/db/} 下的文件保持一致。 */
+    /** 建表脚本文件名，与 {@code platform/db/} 下的文件保持一致。 */
     private static final String FIXTURE_SCRIPT = "96-test-fixture-config-cache.sql";
 
     private static DataSource dataSource;
@@ -69,7 +69,7 @@ public class JdbcConfigRowSourceTest {
         String url = properties.getProperty("url");
         String user = properties.getProperty("user");
         String password = properties.getProperty("password");
-        // 建库要用一条"已经存在"的库连接：夹具库还不存在时，直接连它会报 Unknown database。
+        // 建库要用一条"已经存在"的库连接：测试库还不存在时，直接连它会报 Unknown database。
         ensureFixtureSchema(new DriverManagerDataSource(url, user, password));
         dataSource = new DriverManagerDataSource(withDatabase(url, FIXTURE_DATABASE), user, password);
         jdbc = new Jdbc(dataSource);
@@ -188,7 +188,7 @@ public class JdbcConfigRowSourceTest {
         return properties;
     }
 
-    /** 把 JDBC URL 里的库名换掉（{@code jdbc:mysql://host:port/db?params} → 换成夹具库）。 */
+    /** 把 JDBC URL 里的库名换掉（{@code jdbc:mysql://host:port/db?params} → 换成测试库）。 */
     private static String withDatabase(String url, String database) {
         if (url == null || url.isEmpty()) {
             throw new IllegalStateException("<JdbcConfigRowSourceTest> properties 里没有 url");
@@ -199,7 +199,7 @@ public class JdbcConfigRowSourceTest {
         return url.substring(0, slash + 1) + database + suffix;
     }
 
-    /** 建夹具库与两张表（执行 {@code platform/db/96-test-fixture-config-cache.sql}），幂等。 */
+    /** 建测试库与两张表（执行 {@code platform/db/96-test-fixture-config-cache.sql}），幂等。 */
     private static void ensureFixtureSchema(DataSource base) {
         String sql;
         try {
@@ -221,7 +221,7 @@ public class JdbcConfigRowSourceTest {
     }
 
     /**
-     * 夹具脚本的路径：用例既可能从 {@code platform/} 跑（IDE、手工 java），
+     * 建表脚本的路径：用例既可能从 {@code platform/} 跑（IDE、手工 java），
      * 也可能从 {@code platform/misc/} 跑（Maven 模块目录），两种都要能找到 ——
      * 只认一种的结果是另一种下整类被静默跳过，而那种现象看起来像"全绿"。
      */
@@ -240,7 +240,7 @@ public class JdbcConfigRowSourceTest {
         throw new IllegalStateException("找不到夹具脚本 " + FIXTURE_SCRIPT + "，试过：" + candidates);
     }
 
-    /** 去掉行注释与空行：夹具脚本是给人读的，直接用 JDBC 执行要先把注释剥掉。 */
+    /** 去掉行注释与空行：建表脚本是给人读的，直接用 JDBC 执行要先把注释剥掉。 */
     private static String stripComments(String raw) {
         StringBuilder builder = new StringBuilder();
         for (String line : raw.split("\\R")) {

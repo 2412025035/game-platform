@@ -152,7 +152,11 @@ VALUES (?,?,?,?,?), (?,?,?,?,?)     -- 唯一键 (CommandId, ItemType, DefineId)
 判重 → 余额 → 流水 → 命令记录（只记成功），12 条服务层用例。
 **写缓存 + 定时批量刷库已接运行期**：`BufferedItemStore` / `BufferedItemAuditStore` /
 `BufferedItemCommandRecordStore` 攒内存，`ItemWriteBuffer.flush()` 按「余额 → 命令记录 → 流水」
-批量写，`EngineRuntimeExtension` 每 1 秒刷一次、关服再刷一次（14 条用例）。
+批量写，`EngineRuntimeExtension` 按间隔批量刷（14 条用例）。
+节奏自 2026-11-29 起由通用抽象 `misc.writebehind` 管理：固定 200ms 节拍 + 运营参数
+`item.flushIntervalMs`（默认 1000ms、可热改）；关服时 8 秒预算内重试排空，
+仍失败则落盘兜底并在下次启动补写（见 `docs/user-guide.md` 与
+`mainserver/docs/own-engine-deployment.md`）。
 **尚未接**：并发上限的实测判据、崩溃窗口的对账脚本。管理写入口（ITEM04）已于 2026-11-27 落地：
 游戏服登记 `user.item.grant`，GM 侧有受理状态机与 `platform_gm.gm_item_command`
 （先落意图 → 条件 UPDATE 领派发权 → 派发 → 写结果；`UNKNOWN` 按原身份推进）。

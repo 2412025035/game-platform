@@ -203,10 +203,12 @@ DDL 出处：`platform\db\12-platform-item.sql`，建库在 `00-create-databases
 - **写缓存 + 批量刷库（2026-11-26 已接运行期）**：`BufferedItemStore` / `BufferedItemAuditStore` /
   `BufferedItemCommandRecordStore` 把余额、流水、命令记录攒在内存，`ItemWriteBuffer.flush()`
   按「余额 → 命令记录 → 流水」批量写。这个顺序与写路径一致（先让判重依据落地，再补审计）。
-  读 = 库 + 未落盘。`EngineRuntimeExtension` 每 1 秒刷一次、关服时再刷一次。
-  代价是**进程崩溃会丢未刷库的变更**（1 秒的窗口）。
-  **GM 发放是例外（2026-11-27）**：`user.item.grant` 在回 `COMMITTED` 前同步刷一次库，
-  刷失败就抛（GM 记「未定案」）—— 频率低、每笔要能追责，值得那一次往返。
+  读 = 库 + 未落盘。`EngineRuntimeExtension` 按间隔批量刷（通用抽象 `misc.writebehind`：
+  固定 200ms 节拍 + 运营参数 `item.flushIntervalMs`，默认 1000ms、可热改），
+  关服时 8 秒预算内重试排空，仍失败则落盘 `item-flush-spill.jsonl` 并在下次启动补写。
+  代价是**进程崩溃会丢「间隔 + 节拍」内的变更**（默认 1.2 秒）；正常关服不丢。
+  **GM 发放也走这个节奏（2026-11-30 用户定）**：`user.item.grant` 不再在回 `COMMITTED` 前
+  同步刷库，`COMMITTED` 的含义是「已在内存中生效」；崩溃窗口由对账脚本覆盖，不靠同步刷。
   配置发布与版本语义见物品设计，不在这里重复维护。
 
 物品系统的目标边界与原子持久化实验见 `generic-item-system-2026-11-24.md` §1、§5；
@@ -259,10 +261,36 @@ DDL 出处：`platform\db\13-platform-gm.sql`，建库在 `00-create-databases.s
 
 **失败政策（两条方向相反，别记混）**：开了审计却没有 `gm.audit.jdbc.url` → **拒绝启动**
 （「以为在记、其实没记」比不记更危险）；运行期写库失败 → **WARN + 照常响应**
-（库挂了的时候更需要能问「我连的是哪个构建」）。写操作上线后要拆开：写操作必须
+（库挂了的时候更需要能问「我连的是哪个构建」）。写操作上线后要拆分：写操作必须
 「先审计落盘、再执行」（见 `platform-refactor-plan.md` §13.4）。
 
 证据：`platform-results/2026-11-25_gm03-audit/`（含真库端到端与 1:1 位置敏感性验证）。
+
+### 4.6e `platform_config` 的运营参数两张表（2026-11-27 加，DDL 在 `11-platform-config.sql`）
+
+运营参数（活动开关、消耗、概率这类「策划随时要改、又不能发版」的键）拆成**两张表、各自一个写者**：
+
+| 表 | 写者 | 用途 |
+|---|---|---|
+| `config_param` | **只有导出流程**（GM 只读） | base 值；带导出批次号 `Version` 与 `UpdatedAtMs` |
+| `config_override` | **只有 GM** | 临时覆盖；带 `Operator` / `Reason` / `ExpireAtMs`，撤销 = `IsActive=0`（不删行） |
+
+生效值 = `override ?? base`，读取侧两条查询在内存合并（`CommonConfigCache` 已是「读快照 + 失败保留旧值」）。
+
+**为什么不是一张表加「来源」列**：两个写者的生命周期不同 —— base 是整批覆盖，override 是单点、有到期。
+混在一起之后「这一行为什么是这个值」只能靠列的组合去猜，猜错的表现就是「我导了库怎么没生效」。
+
+四条硬规则（工具强制）：① base 只有一个写者；② GM 只能改 schema 标了 `hotfix=true` 的键；
+③ override 必须有 `ExpireAtMs`（**列上没有默认值**，「永不到期」必须是显式写下的数，不能是漏填）；
+④ 导出时必须报告被遮蔽的键。
+
+已知边界：**同一 `(Env, TableName, ParamKey)` 同时最多一条 `IsActive=1`**，而 MySQL 5.7 没有部分索引
+—— 这条由 GM 的写入路径保证（新增前先把旧的置 0），越界用 DDL 文件末尾的两条校验 SQL 查出来
+（都应为 0 行）。到期清理同理：读取侧按 `ExpireAtMs` 判定，不依赖 `IsActive` 被及时刷成 0。
+
+**实测**（2026-11-27，本机 MySQL 5.7.44）：`11-platform-config.sql` 连跑两遍退出码都是 0
+（幂等），`platform_config` 现有 4 张表，`config_override` 的 10 列与类型/可空性/默认值全部符合预期
+（`ExpireAtMs` 的 `column_default` 为 `NULL`，即无默认值）。
 
 ### 4.7 资源库里 `platform` **只读**的表（外部的结构）
 
@@ -276,12 +304,12 @@ DDL 出处：`platform\db\13-platform-gm.sql`，建库在 `00-create-databases.s
 权威结构在 `server/db/20200217_182115/resource_struct.sql`（+ 后续 ALTER）。
 **这四张表没有镜像到 `platform/db/90-`**，原因是 `ZoneConfig` 有**动态列** `HostPort4<用途>`
 （按用途一列、列名不固定），任何镜像都不忠实 —— 与其给一份「看起来像真的」结构，
-不如只写清「我们读了哪几列」。真实库用例用独立夹具库：
+不如只写清「我们读了哪几列」。真实库用例用独立测试库：
 `platform_test_zone`（`platform/db/95-test-fixture-zone-directory.sql`，战区目录用）、
 `platform_test_config`（`platform/db/96-test-fixture-config-cache.sql`，配置缓存用，**只含 10 列**）、
 `platform_test_zone_runtime`（`platform/db/97-test-fixture-zone-runtime.sql`，**运行期区服配置全列**
 含 `HostPort4<用途>` 动态列，另有旧库形态 `ZoneConfigLegacy` 验证缺列回落）。
-三个夹具库都**不碰 `resource`**。
+三个测试库都**不碰 `resource`**。
 
 `PackageStateConfig` 的 `IsUsing` 是 `tinyint(4)`：JDBC 取字符串得到 `"1"`，
 所以自有的 `PackageStateConfig.parseUsing` 把 `"1"` / `"true"` 认成 true ——
@@ -509,13 +537,13 @@ DDL：`platform/db/11-platform-config.sql`（建库语句在 `00-create-database
 mvn -o -Preal-db-tests -pl misc test -Dplatform.db.properties=<仓库外的 properties>
 ```
 
-它会自己建夹具库 `platform_test_gameplayconfig`（执行的就是 `db/11-platform-config.sql`，
-`USE` 换成夹具库），**不会**碰生产库。判据：`JdbcGameplayConfigStoreTest` 7 条 +
+它会自己建测试库 `platform_test_gameplayconfig`（执行的就是 `db/11-platform-config.sql`，
+`USE` 换成测试库），**不会**碰生产库。判据：`JdbcGameplayConfigStoreTest` 7 条 +
 `GameplayConfigDigestDiffTest` 7 条全绿（2026-11-20 实测 `OK (14 tests)`）。
 
 **`-Dplatform.db.properties` 指向哪个库，取决于模块怎么用那个 URL**（2026-11-27 实测踩到）：
 
-- **自己换库名**的用例（`mainserver` 的物品表、`misc` 的玩法配置、`server-rpc` 的夹具库）
+- **自己换库名**的用例（`mainserver` 的物品表、`misc` 的玩法配置、`server-rpc` 的测试库）
   只要账号能建库，URL 指向哪个库都行 —— 它们会把库名换成 `platform_test_*` 再执行建表脚本；
 - **原样使用**的用例（`server-rpc` 的 `TestDatabases.platform()`：战区的 `warzone_rule*` /
   `warzone_publication*`）**必须让 URL 直接指向 `platform_warzone`**。指向 `platform_config` 时的
@@ -528,6 +556,42 @@ mvn -o -Preal-db-tests -pl misc test -Dplatform.db.properties=<仓库外的 prop
 启用方式是 `-Dcom.zyd.game.gameplayConfig.dbProperties=<仓库外的 properties>`（**不设 = 不启用**，
 `reload_config` / `config_version` 会明确写 `disabled`）。键名与校验见 `GameplayConfigDb`
 （配了就必须生效：缺键/拼错一律启动期失败）。
+
+### 7.2 `platform_config` 的运营参数两张表（2026-11-27）
+
+DDL：`platform/db/11-platform-config.sql` 末尾（表结构与四条硬规则见 §4.6e）。
+状态说明，避免下一个人误以为已经能用：
+
+- **已做**：
+  - DDL（本机 MySQL 5.7.44 连跑两遍退出码 0，幂等）+ 本文件与 `docs/config-strategy.md` §9 的口径对齐；
+  - **导出侧写 base**：`config-export` 的 `ParamPublishMain` 生成只写 `config_param` 的增量 SQL，
+    并报告被 GM 覆盖遮蔽的键（`docs/config-strategy.md` §10 有用法、实测与三条边界）；
+  - **读取侧**（2026-11-27）：`misc` 的 `com.zyd.game.misc.configparam` ——
+    `ConfigParamStore`（只读）+ `JdbcConfigParamStore`（两条查询：本环境全部 base、本环境
+    `IsActive=1` 且未到期的覆盖）+ `ConfigParamMerger`（`override ?? base` 合并，纯函数）。
+    **16 条用例**（合并规则 7 + 真库 9，真库实测 2026-11-27 全绿）。
+    四条规则：覆盖优先、到期即失效（判据 `ExpireAtMs > now`，不看 `IsActive`）、
+    只有覆盖没有 base 的键也保留（GM 的动作必须立刻生效）、同一键两条生效覆盖直接抛。
+- **未做**：任何真正的消费方 —— 游戏服还没读这些参数。
+- **已完成（2026-11-27）**：GM 侧的读写接口 —— `platform/gm` 的 `com.zyd.game.gm.configparam`
+  （`GET /api/gm/config-params` 要 `GM_VIEWER`；`PUT` / `DELETE` 要 `GM_OPERATOR`），
+  写要过 `gm.params.hotfix-keys` 白名单、到期时刻默认 24 小时且上限 30 天、撤销不看白名单且不删行。
+  **默认关闭**（`gm.params.enabled=false`，关着时接口 404）。用例 18 条（服务层 11 + 控制器 7），
+  另加 `GmApplicationTest` 2 条（关闭时 404、只读角色不能 PUT/DELETE）。
+  界面：GM 管理端第 5 个页面「运营参数」。
+  写侧实现在 `misc` 的 `configparam.publish`（`ConfigParamOverrideWriter`，7 条真库用例）。
+- **游戏服侧已接（2026-11-27）**：`mainserver` 的 `com.zyd.game.gameserver.config` 新增
+  `GameParamDb`（连接配置，`-Dcom.zyd.game.params.dbProperties`，**默认不启用**、配了就必须生效、
+  显式加载 `driver` 并指名类名）/ `GameParams`（不可变快照 + 类型化取值）/ `GameParamCache`
+  （启动加载 + 30 秒周期刷新 + **失败保留旧快照** + 状态串）。挂进 `ConfigCaches`：
+  `reload_config` 与 `print_info` 的应答里多了 `params[env=… keys=N rounds=… failures=…]`。
+  **20 条用例**（`GameParamsTest` 8 + `GameParamCacheTest` 4 + `GameParamDbTest` 8）。
+  两次 1:1 敏感性：失败时清空快照 → `failedReloadKeepsThePreviousSnapshot` 红；
+  类型不对静默退回默认值 → `badNumberIsLoud` 红。
+  真库探针实测：`status=env=dev keys=2 rounds=1 failures=0`、`openCost=200`、`enabled=true`、
+  缺失键走默认值 42；再插一条 GM 覆盖（180）后重跑 → `openCost=180`（`override ?? base` 生效）。
+- **仍未做**：还没有任何**业务决策**读这些参数（现在只有 `reload_config` 状态与运维排查在用）。
+  下一个真实消费点需要一个产品决定（例如「GM 每日发放上限」或「物品写缓存刷库间隔」）。
 
 ## 8. 改表流程
 

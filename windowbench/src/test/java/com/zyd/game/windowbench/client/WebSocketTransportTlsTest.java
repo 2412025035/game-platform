@@ -20,11 +20,11 @@ import org.junit.Test;
  *
  * <h2>为什么单独一个文件而不是加进 {@code WebSocketTransportTest}</h2>
  * {@code WebSocketTransportTest} 守的是明文链路的常规行为；TLS 还要起 {@code SslHandler}、
- * 用自签证书夹具、并断言"握手之前的那几个字节"。两件事混在一个文件里会互相拖慢，
+ * 用自签证书测试样例、并断言"握手之前的那几个字节"。两件事混在一个文件里会互相拖慢，
  * 失败时也不容易一眼看出是链路问题还是证书问题。
  *
  * <h2>为什么不去压一条真实的 wss 链路</h2>
- * 那需要一份服务端证书，而压测端没有（也不该有）证书夹具 —— 证书夹具在 engine 的测试树里
+ * 那需要一份服务端证书，而压测端没有（也不该有）证书测试样例 —— 证书测试样例在 engine 的测试树里
  * （{@code TlsTestFixture}），而本模块对 engine 只有 {@code test} 作用域的<b>主 jar</b> 依赖，
  * 拿不到它的测试类（engine 不发布 test-jar）。所以这里守三件<b>压测端自己</b>能守的事：
  * <ul>

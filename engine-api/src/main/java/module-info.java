@@ -45,7 +45,7 @@ module com.zyd.game.engine.api {
      * 出现在 {@code ServerContext.sendCmdPbResponse}、{@code message.cmd.CmdPayloadFormat}、
      * {@code message.cmd.CmdPbRequest} 的公开签名里，所以是 transitive。
      * <p>
-     * 它顶替了原来的 {@code message.api} + {@code protobuf3.wrapper}（2026-10-26 删除：
+     * 它取代了原来的 {@code message.api} + {@code protobuf3.wrapper}（2026-10-26 删除：
      * 两者都没有声明许可证，且只发布在私有仓库）。
      */
     requires transitive com.zyd.game.protobuf.support;

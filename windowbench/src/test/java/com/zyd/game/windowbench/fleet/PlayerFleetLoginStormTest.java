@@ -41,7 +41,7 @@ public class PlayerFleetLoginStormTest {
     }
 
     /**
-     * 桩服务器的登录应答：{@code resultConst} 由调用方给，用来造"被拒"与"成功"两种形状。
+     * 替身服务器的登录应答：{@code resultConst} 由调用方给，用来造"被拒"与"成功"两种形状。
      */
     private static ProtobufMessage loginResponse(String cmd, int resultConst) {
         ProtobufMessage response = ProtobufMessage.create(codec.responseClass(cmd));
@@ -97,10 +97,10 @@ public class PlayerFleetLoginStormTest {
      * 所以 100ms 错峰跑 100 个玩家仍有约 20 个登录在途（服务端登录限流直接打满，
      * 回 {@code 2056 登录繁忙}）。
      * <p>
-     * 断言写成<b>正好等于 1</b> 而不是 {@code <= 1}：桩服务器有 2 个工作线程，
+     * 断言写成<b>正好等于 1</b> 而不是 {@code <= 1}：替身服务器有 2 个工作线程，
      * 上限失效时它能同时处理 2 个登录，观测到的峰值会是 2 —— 这条用例因此是可证伪的。
      * <p>
-     * 桩服务器在登录应答里 sleep 30ms，好让并发真的被观测到；不 sleep 的话
+     * 替身服务器在登录应答里 sleep 30ms，好让并发真的被观测到；不 sleep 的话
      * 几个登录几乎不重叠，上限有没有起作用看不出来。
      */
     @Test(timeout = 120_000L)

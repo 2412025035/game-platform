@@ -160,7 +160,7 @@
 
 ### 舰队压测模式
 
-- **桩服务器 vs 真实服**：桩服务器回一条只要几百微秒，跑出来的吞吐（本机 30 玩家可达
+- **替身服务器 vs 真实服**：替身服务器回一条只要几百微秒，跑出来的吞吐（本机 30 玩家可达
   11 万 请求/秒）**不代表真实承载量**，只用来确认工具链是对的；
 - **压测端也是被测对象的一部分**：虚拟线程调度、Netty 事件循环、直方图与计数都吃 CPU。
   压测机与游戏服同机时会互相影响 —— 要测服务端上限时尽量分机；
@@ -301,7 +301,7 @@ javadoc -Xdoclint:all,-missing -quiet -encoding UTF-8 \
 **还原留底**：`platform-results/2026-09-20_113827-server-config-restore/README.md`
 （两处一起还原，含三方 SHA256 与"需重启才生效"的说明）。
 
-**失效条件**（2026-09-20 已把原因钉死，此条取代早先"等跨服服版本对齐"的猜测）：
+**失效条件**（2026-09-20 已把原因固定，此条取代早先"等跨服服版本对齐"的猜测）：
 建队路径**不是版本不一致，是跨服服漏了一次回调** —— 见下一节。所以"等版本对齐"这个前提是错的，
 不要再照它等下去。配置放宽这一套流程仍然有效，但它解决不了这个缺陷。
 
@@ -407,7 +407,7 @@ javadoc -Xdoclint:all,-missing -quiet -encoding UTF-8 \
 
 而报错正文把人引向 `176013` 与 `USER_ALREADY_IN_TEAM` —— **方向完全错了**。
 
-**真因（读代码钉死的）**：`SwornHandler.getSwornInfo`（`SwornHandler.java:92-97`）
+**真因（读代码固定的）**：`SwornHandler.getSwornInfo`（`SwornHandler.java:92-97`）
 **先查业务开放，不开放就直接返回**，所以 `80_0` 的 `176012`
 **根本不反映"在不在队里"**。`awaitTeamGone` 只认 `176005`，于是把
 "前提还没生效"当成了"退队还没落地"，等满预算后抛出一条误导性的报错。
@@ -461,10 +461,10 @@ javadoc -Xdoclint:all,-missing -quiet -encoding UTF-8 \
 **敏感性验证 1:1**：把 `awaitTeamGone` 与 `createTeam` 临时还原成旧实现后，
 **正好这 4 条失败**（`awaitTeamGone*` 两条 + `createTeam*` 两条），恢复后哈希逐字节一致。
 
-**踩坑记录（桩也会骗人）**：`StubGameServer.swornCreateTeamOpensLate` 原来只让 `80_2` 回
-`176012`、而 `80_0` 一律回成功。加了"先探测业务开放"的逻辑之后，这个不一致的桩会
+**踩坑记录（替身也会骗人）**：`StubGameServer.swornCreateTeamOpensLate` 原来只让 `80_2` 回
+`176012`、而 `80_0` 一律回成功。加了"先探测业务开放"的逻辑之后，这个不一致的替身会
 **把等待逻辑整个绕过去**（`80_0` 说开放了 → 直接建队 → 又被拒），用例看着绿、实际什么都没守住。
-桩必须与真实服务端一致：**业务没开放时 `80_0` 同样回 `176012`**。
+替身必须与真实服务端一致：**业务没开放时 `80_0` 同样回 `176012`**。
 
 ## 六·一·三、日志取证：业务拒绝在 `debug`，服务端异常才在 `error`
 
@@ -593,7 +593,7 @@ IllegalStateException: 等待小队生效时拿到非预期返回码 176013（cm
   `DynamicMessageUtil.hasField`，语义是"该字段出现在报文字节里"，所以"没写"与"写了 0"能区分。
 - 回归用例成对：`PlayerFleetTest#recommendWithoutResultConstIsNotAFailure`（放宽缺失）
   与 `#recommendWithErrorResultConstIsStillAFailure`（守住在场即失败）；
-  桩服务器 `StubGameServer.swornRecommend(codec, omitResultConst, resultConst)` 复刻两种形状。
+  替身服务器 `StubGameServer.swornRecommend(codec, omitResultConst, resultConst)` 复刻两种形状。
   敏感性验证 1:1（还原成 `exchangeExpect` 后前者失败，报的正是真服那个现象）。
 
 **推广规则**：**校验返回码前先确认"这个命令的成功路径到底写不写返回码"**。
@@ -717,7 +717,7 @@ $cp = ($cp.Split(';') | Where-Object { $_ -notmatch ' ' }) -join ';'   # 剔掉�
 
 1. **proto 产物要随包发出，并且运行时能自己找到**。
    原版里它们由 `业务服工程` 的 `generate-sources` 生成；本副本没有那个生成步骤，
-   基准用的是自建夹具（`tools/OwnEngineLaneProtocol` / `OwnEngineClaimProtocol` /
+   基准用的是自建测试样例（`tools/OwnEngineLaneProtocol` / `OwnEngineClaimProtocol` /
    `OwnEngineBroadcastProtocol`，描述符集合与 cmd 映射都自包含）。无论哪种来源，
    它们都**不在本模块的 jar 里**，所以要随包发出并在运行时按路径找。
    所以 `DistributionLayout` 按**本类所在位置**（`CodeSource`）反推发行根 ——

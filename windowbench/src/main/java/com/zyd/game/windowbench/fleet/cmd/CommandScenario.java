@@ -173,7 +173,7 @@ public final class CommandScenario implements PlayerScript, RendezvousReporter {
     /**
      * 多行明细（压测计划里用）。
      * <p>
-     * 与 {@link #description()} 分开：那一行要能塞进报告的对齐列，必须是单行；
+     * 与 {@link #description()} 分开：那一行要能写入报告的对齐列，必须是单行；
      * 这里要的是"逐步可读"。两者都留着，是为了让"计划里写了什么"与
      * "报告里一句话说了什么"不会因为迁就排版而丢掉信息。
      */

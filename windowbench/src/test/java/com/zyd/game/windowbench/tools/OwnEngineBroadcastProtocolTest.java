@@ -21,7 +21,7 @@ import com.zyd.game.windowbench.client.PbCodec;
  *
  * <h2>它守的是什么</h2>
  * <ul>
- *   <li><b>夹具真的能被映射池认出来</b>：三个 cmd 的请求/响应类名都要查得到。
+ *   <li><b>测试样例真的能被映射池认出来</b>：三个 cmd 的请求/响应类名都要查得到。
  *       少一条的表现是"订阅/推帧/补帧其中一个永远超时"，而两侧都不报错
  *       （引擎只打一条 {@code NOT EXIST cmd2Msg mapping} 的 WARN）。</li>
  *   <li><b>帧体三个字段的读写是双射</b>：{@code seq} / {@code sentAtNanos} / {@code payloadBytes}
@@ -33,13 +33,13 @@ import com.zyd.game.windowbench.client.PbCodec;
  * </ul>
  *
  * <p>
- * <b>为什么这条用例值得单独存在</b>：夹具是"自建"的（不是真实产物），
+ * <b>为什么这条用例值得单独存在</b>：测试样例是"自建"的（不是真实产物），
  * 它的描述符与映射是手写的 —— 写错一个字段类型或漏一条映射，编译器不会管，
  * 运行时只表现为"某条路永远不通"。
  */
 public class OwnEngineBroadcastProtocolTest {
 
-    /** 夹具写进临时目录后，用一个真实的 {@link PbCodec} 加载（与运行时完全同一条路）。 */
+    /** 测试样例写进临时目录后，用一个真实的 {@link PbCodec} 加载（与运行时完全同一条路）。 */
     private static PbCodec loadFixture() throws Exception {
         Path dir = java.nio.file.Files.createTempDirectory("bench-broadcast-fixture");
         OwnEngineBroadcastProtocol.writeFixture(dir);
@@ -140,7 +140,7 @@ public class OwnEngineBroadcastProtocolTest {
         }
     }
 
-    /** 三个 cmd 互不相同，且与泳道/认领夹具不冲突（否则两套夹具会互相覆盖映射）。 */
+    /** 三个 cmd 互不相同，且与泳道/认领测试样例不冲突（否则两套测试样例会互相覆盖映射）。 */
     @Test
     public void cmdsDoNotCollideWithTheOtherFixtures() {
         List<String> cmds = List.of(OwnEngineBroadcastProtocol.SUBSCRIBE_CMD,

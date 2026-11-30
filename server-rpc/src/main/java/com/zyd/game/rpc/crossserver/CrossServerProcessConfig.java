@@ -20,7 +20,7 @@ import java.util.Set;
  * <p><b>定位</b>：内部实现，只被 {@link CrossServerProcess} 使用；单独成类是为了让
  * 「键名 / 默认值 / 校验」能被用例直接钉住 —— 这些配错的表现都是「进程起来了，但每个请求都失败」。
  *
- * <p><b>为什么钉死版本是必填</b>：跨服一旦按某个版本开局就不该换（换了就是「同一活动跨版本」）。
+ * <p><b>为什么固定版本是必填</b>：跨服一旦按某个版本开局就不该换（换了就是「同一活动跨版本」）。
  * 给它一个默认值（例如「取最新」）等于把「按版本启动」变成「按当前启动」，
  * 而那正是 `WarZoneCrossServerRole` 明确拒绝的退化。
  *
@@ -28,7 +28,7 @@ import java.util.Set;
  * <ul>
  *   <li>{@code purpose}（必填）—— 用途，必须与发布侧一致；一个进程只服务一个用途；</li>
  *   <li>{@code publishHost} / {@code publishPort}（必填）—— 发布服务的 gRPC 地址（取战区快照）；</li>
- *   <li>{@code pinnedVersion}（必填）—— 要钉死的版本号；必须为正；</li>
+ *   <li>{@code pinnedVersion}（必填）—— 要固定的版本号；必须为正；</li>
  *   <li>{@code listenPort}（必填）—— 本进程监听的 gRPC 端口；{@code 0} = 由系统分配（READY 行会报实际端口）；</li>
  *   <li>{@code deadlineMs}（默认 5000）—— 单次 RPC 超时。</li>
  * </ul>

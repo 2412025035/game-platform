@@ -75,7 +75,7 @@ public class OwnEngineClaimExtension extends Extension {
      * 客户端看到空凭证就是"这台服务器不提供 UDP 通道"，而不是"登录失败"。
      * <p>
      * <b>为什么凭证编成 hex</b>：见 {@link OwnEngineClaimProtocol} 的类注释 ——
-     * 客户端要把它原样塞进 22 字节的认领帧，hex 是双射且不依赖字节数组的读法。
+     * 客户端要把它原样写入 22 字节的认领帧，hex 是双射且不依赖字节数组的读法。
      *
      * @param cmd     命令号（由分发器传入，等于 {@link OwnEngineClaimProtocol#CMD}）
      * @param request 已反序列化的请求（字段 {@code value} 无用，只让包体非空）

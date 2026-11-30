@@ -89,7 +89,7 @@ public class LegacyXtNamingTest {
                     // （`...pb_protocol.handler.xt.` 下那几个以旧前缀开头的类），
                     // 那些名字不属于本工程、也改不了。把消费方排除掉，守卫才守得住它真正要守的东西：
                     // engine / engine-api 自己的类型名不许再出现外部的前缀。
-                    // 2026-10-28 由 T02 的全栈夹具引入（它需要在 msConfig.xml 里注册 xt 协议）。
+                    // 2026-10-28 由 T02 的全栈测试样例引入（它需要在 msConfig.xml 里注册 xt 协议）。
                     .filter(p -> !p.toString().contains("mainserver"))
                     // 排除 platform-results/：那里是**证据与一次性实验**，不是模块源码。
                     // 具体踩到：T05-D 的 `platform-results/2026-10-30_T05-D/00-before/` 存的是「改动前」的

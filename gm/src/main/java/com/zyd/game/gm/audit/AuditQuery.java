@@ -33,7 +33,7 @@ public record AuditQuery(
         int limit,
         int offset) {
 
-    /** 默认每页大小：够一次人工扫读，又不至于把响应撑爆。 */
+    /** 默认每页大小：够一次人工扫读，又不至于让响应过大。 */
     public static final int DEFAULT_LIMIT = 50;
 
     /** 每页上限。超过它说明需要的是导出，而不是翻页 —— 导出要单独设计（限速、落盘、审批）。 */

@@ -16,7 +16,7 @@ import static org.junit.Assert.assertNull;
  * <p>
  * 用<b>合成的目录树</b>测而不是打一个真发行包：真包依赖 Maven assembly 跑完，
  * 那样这条用例会变成"Maven 能不能用"的测试，而且失败时看不出是布局推错还是打包出错。
- * 合成树能把"bin / lib / target/classes 三种位置分别推出哪个根"逐个钉死。
+ * 合成树能把"bin / lib / target/classes 三种位置分别推出哪个根"逐个固定。
  * <p>
  * 三种位置都必须对，因为同一个类会以三种形态被加载：
  * <ul>

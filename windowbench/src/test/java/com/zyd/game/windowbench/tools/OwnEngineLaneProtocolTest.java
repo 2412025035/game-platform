@@ -23,17 +23,17 @@ import com.google.protobuf.DescriptorProtos.FileDescriptorProto;
 import com.google.protobuf.DescriptorProtos.FileDescriptorSet;
 
 /**
- * {@link OwnEngineLaneProtocol} 的夹具自检：<b>只校验产物本身，不往进程级池里加载</b>。
+ * {@link OwnEngineLaneProtocol} 的测试样例自检：<b>只校验产物本身，不往进程级池里加载</b>。
  *
  * <h2>为什么刻意不调 {@code ProtobufDescriptorPool.loadFiles}</h2>
- * 那两个池是<b>进程级单例</b>，一旦在本用例里加载自建夹具，同 JVM 的其它用例（例如
+ * 那两个池是<b>进程级单例</b>，一旦在本用例里加载自建测试样例，同 JVM 的其它用例（例如
  * {@code PbCodecTest} 的"池里每个 cmd 都必须查得到类"）就会受影响 ——
  * 这是仓库里实际踩过的坑（见 {@code copilot-instructions.md} §八·一）。
- * 所以这里只解析<b>字节/文本</b>：夹具"能不能被池子读进去"由基准的端到端运行证明
+ * 所以这里只解析<b>字节/文本</b>：测试样例"能不能被池子读进去"由基准的端到端运行证明
  * （它真的发出请求并收到 {@code value+1} 的响应），而那件事只有那个入口做得到。
  *
  * <h2>它守什么</h2>
- * 夹具是"基准能不能跑"的前置条件，坏了的表现是<b>服务端 warn 一句"NOT EXIST cmd2Msg mapping"
+ * 测试样例是"基准能不能跑"的前置条件，坏了的表现是<b>服务端 warn 一句"NOT EXIST cmd2Msg mapping"
  * 然后不回包</b>（客户端超时），而不是一条明确的错误 —— 那时人会去查"泳道是不是不通"，
  * 而真正坏掉的是描述符/映射。三条断言把这种误诊挡在前面：
  * <ul>
@@ -161,7 +161,7 @@ public class OwnEngineLaneProtocolTest {
         return (Element) nodes.item(0);
     }
 
-    /** 与 actor 的配置解析同款安全设置：禁 DTD 与外部实体（基准夹具也不该开这个口子）。 */
+    /** 与 actor 的配置解析同款安全设置：禁 DTD 与外部实体（基准测试样例也不该开这个口子）。 */
     private static Document parseXml(String xml) throws Exception {
         DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
         factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);

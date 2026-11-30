@@ -10,7 +10,7 @@
 |---|---|
 | `core/LifecycleStageOrderTest`（7） | 命令链按 `LifecycleStage` 排序（与书写位置无关）、回滚严格逆序、同阶段稳定排序、钩子里补的命令也参与排序、`resolvedCommandOrder()` 是只读快照 |
 | `session/SessionIdlePolicyTest`（9） | 空闲判定三条分支的优先级、事件补发与锚点结清 |
-| `message/xt/CmdPbWireFormatTest`（8） | 扩展 PB 消息族 **4 种线格式的完整字节**（帧内字段顺序 / cmd 前缀 / 总长度算法），自造最小描述符集（夹具 `CmdWireFixture`，全测试树唯一一份），见 §十一 |
+| `message/xt/CmdPbWireFormatTest`（8） | 扩展 PB 消息族 **4 种线格式的完整字节**（帧内字段顺序 / cmd 前缀 / 总长度算法），自造最小描述符集（测试样例 `CmdWireFixture`，全测试树唯一一份），见 §十一 |
 | `transport/CmdPbEndToEndRoundTripTest`（1） | **端到端**：真实 socket 发一条无序号 CmdPb 请求（`type=2`）→ 泳道 → 测试扩展 → 响应帧**逐字节**断言；同连接连发两条不同值，证明响应是按这一条请求生成的（见 §十一；1:1 敏感性验证：proto 路径指向空目录 → 读响应超时；扩展回常量 → 第 2 条断言 `expected:<42> but was:<8>`） |
 | `util/YamlHelperTest`（6） | "键出现才覆盖"、嵌套按键合并、**未知键 → 绑定失败并给出该层合法键**、文件缺失=未配 |
 | `util/YamlHelperUnknownKeyTest`（6） | **未知键的递归检出**：顶层 / 嵌套映射 / 列表元素 / 列表元素里的嵌套映射各自能报出正确路径（`session.idleKickoutTimeSS`、`transportEngines[0].prot`、`transportEngines[0].tls.certFiel`）、合法配置不误报、`Map` 字段不下钻。见 §三 的"未知键"段（含 3 条 1:1 敏感性验证；"真的会抛"由 `YamlHelperTest` 那条守） |
@@ -42,7 +42,7 @@ ull → 参数错误、派生确定性（见 §二十二·八） |
 | `transport/TransportManagerSendResponseTest`（2） | **`sendResponse` 在"没有引擎"时的两种处置**：不在命令链上的实例 → 抛并指路（`engine.getTransportManager()`）；链上实例但传输层未启动 → 只告警（合法中间状态）。见 §十八 的问题 2；1:1 敏感性验证：删掉 `server.getTransportManager() != this` 判断 → 第 1 条失败（本该抛却静默返回），第 2 条仍通过 |
 | `transport/TransportEventLoopGroupsTest`（5） | **共享 event loop 组的引用计数语义**：两次 `acquire()` 同实例、`release()` 一次不关组、最后一个 release 关组、归零后 acquire 拿到新实例（shutdown 过的组不能复用）、过期持有者 release 只告警不动新组（见 十八·一；1:1 敏感性验证：删掉 `if (refCount > 0) return;` → 第 2 条失败） |
 | `handler/MessageHandlerFactoryConfigTest`（5） | **处理器表的形状**：表由代码（`EMessageHandler`）决定、配置只能覆盖 `requestMsgInputType`、配了 `clazz` 也不生效（仍是内置类）、未知 type 不会追加一族（见 §八·8 / §十六，2026-10-13） |
-| `handler/CmdPbProtoPathRequiredTest`（3） | **CmdPb 的 proto 资源路径没配 → 启动期失败并点名缺的键**（两个都缺就列两个、只缺一个就列一个）、配齐后能启动且热重载安全；顺带守住"反射包装被拆开"（否则异常消息是 null）。见 §八·8 的"第三个同类阻塞"；1:1 敏感性验证：去掉校验调用 → 2 条报 NPE，去掉 `InvocationTargetException` 处理 → 2 条报 `InvocationTarget` |
+| `handler/CmdPbProtoPathRequiredTest`（3） | **CmdPb 的 proto 资源路径没配 → 启动期失败并点名缺的键**（两个都缺就列两个、只缺一个就列一个）、配齐后能启动且热重载安全；顺带守住"反射包装被拆分"（否则异常消息是 null）。见 §八·8 的"第三个同类阻塞"；1:1 敏感性验证：去掉校验调用 → 2 条报 NPE，去掉 `InvocationTargetException` 处理 → 2 条报 `InvocationTarget` |
 | `handler/admin/AdminMessageHandlerTest`（6） | **管理通道的两个开关都由配置驱动且都 fail-closed**：未配置 → 两通道都禁用（源码里的硬编码凭据已移除）、配了 → 只有完全匹配的凭据通过、只配一半 → 整条禁用、两通道独立、空串等价于没配（见 §八·9 / §十六，2026-10-13 新增） |
 | `handler/LaneRoutedHandlerContractTest`（4） | 结构约束：`handleRequest` 必须 final、Admin/CmdPb 必经 lane、PingPong 是显式例外 |
 | `util/CopyAndClearListTest`（3） | "复制+清空"必须原子（并发生产者下不丢不重）、空批次不可变、批次是私有副本 |
@@ -118,7 +118,7 @@ ull → 参数错误、派生确定性（见 §二十二·八） |
   每条都先确认看到了 `Compiling 116 source files`，且**还原后先删 `target/classes`/`target/test-classes`**。
   **2026-10-19（配置差集）**：删掉 `TransportManager.createTransportEngines` 里
   "`tls` 块 + UDP 端点 → 抛" 那段判断 → `tlsBlockOnAUdpEndpointFailsVisibly` 失败
-  （引擎被正常创建，**明文端点静默起来了**；这条用例的夹具必须用真实证书，
+  （引擎被正常创建，**明文端点静默起来了**；这条用例的测试样例必须用真实证书，
   否则先抛的是 `TlsContextFactory` 的"文件不存在"，判据就失效了 —— 实测踩到）。
   更早一轮已对 5 条用例做过（lane 串行、final handleRequest、空闲优先级、A3 两条合并语义）。
 

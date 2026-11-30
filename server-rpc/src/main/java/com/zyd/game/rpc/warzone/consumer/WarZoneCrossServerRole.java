@@ -13,9 +13,9 @@ import com.zyd.game.misc.warzone.WarZoneSnapshot;
 import com.zyd.game.rpc.warzone.WarZoneQueryClient;
 
 /**
- * <b>跨服角色的组合根</b>：启动时<b>钉死一个版本</b>，之后所有路由都带着这个版本号走。
+ * <b>跨服角色的组合根</b>：启动时<b>固定一个版本</b>，之后所有路由都带着这个版本号走。
  *
- * <p><b>为什么必须钉死</b>：跨服进程可能同时服务两个活动实例，而这两个实例各自钉了不同版本
+ * <p><b>为什么必须固定</b>：跨服进程可能同时服务两个活动实例，而这两个实例各自钉了不同版本
  * （一个按周一开局、一个按周四开局）。「当前版本」这个词在这里没有意义 ——
  * 只有「这条消息用的是哪个版本」。所以 {@link #route(int)} 的返回值里带版本号，
  * {@link #verifyVersion(long)} 用来拒绝错版本的消息。
@@ -50,7 +50,7 @@ public final class WarZoneCrossServerRole {
      *
      * @param client          数据来源（只在构造时用一次）
      * @param purpose         用途
-     * @param snapshotVersion 要钉死的版本号
+     * @param snapshotVersion 要固定的版本号
      * @param logSink         日志出口（钉版本这件事必须留痕：事后核对「跨服当时用的哪一版」只能靠它）
      * @throws IllegalStateException 该版本不存在 / 该用途从未发布过。
      *         <b>不退化成「用最新版本」</b> —— 那会让「按版本启动」变成「按当前启动」
@@ -85,17 +85,17 @@ public final class WarZoneCrossServerRole {
         return new WarZoneCrossServerRole(purpose, snapshot);
     }
 
-    /** 钉死的版本号。 */
+    /** 固定的版本号。 */
     public long snapshotVersion() {
         return snapshot.snapshotVersion();
     }
 
-    /** 钉死版本的周期键（日志 / 工单里定位「哪一期」）。 */
+    /** 固定版本的周期键（日志 / 工单里定位「哪一期」）。 */
     public String periodKey() {
         return snapshot.periodKey();
     }
 
-    /** 钉死版本的摘要（跨进程比对用；不符就是两侧数据不同，见任务书 §8.5）。 */
+    /** 固定版本的摘要（跨进程比对用；不符就是两侧数据不同，见任务书 §8.5）。 */
     public String digest() {
         return snapshot.digest();
     }
@@ -126,7 +126,7 @@ public final class WarZoneCrossServerRole {
     }
 
     /**
-     * 校验一条消息携带的版本与本角色钉死的版本是否一致。
+     * 校验一条消息携带的版本与本角色固定的版本是否一致。
      *
      * @throws IllegalStateException 不一致（带上两个版本号，便于定位是哪一侧拿错了）
      */

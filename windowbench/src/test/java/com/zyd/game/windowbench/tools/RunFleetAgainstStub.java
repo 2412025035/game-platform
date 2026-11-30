@@ -12,16 +12,16 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 对着<b>桩游戏服</b>跑一轮舰队压测 —— 无需真实游戏服就能把整套流程走通并留下结果。
+ * 对着<b>替身游戏服</b>跑一轮舰队压测 —— 无需真实游戏服就能把整套流程走通并留下结果。
  * <p>
  * 为什么需要一个单独的入口（而不是让人直接跑 {@link FleetMain}）：
- * 印证书面结论最怕的是"跑不起来所以没跑"。这个入口自己把桩服务器起起来，
+ * 印证书面结论最怕的是"跑不起来所以没跑"。这个入口自己把替身服务器起起来，
  * <b>不依赖任何外部设施</b>，所以在任何机器上、任何时候都能跑一遍并得到一份留底。
  * 它验证的是协议帧、Protobuf 编解码、连接层状态机、舰队编排、指标与报告 ——
  * 除了"真实业务耗时"以外的<b>每一层</b>。
  *
  * <h2>它验证不了什么（很重要）</h2>
- * 桩服务器回一条消息只要几百微秒，而真实服要查 DB/Redis、跑 Actor 业务逻辑。
+ * 替身服务器回一条消息只要几百微秒，而真实服要查 DB/Redis、跑 Actor 业务逻辑。
  * 所以这里跑出来的吞吐<b>不代表真实承载量</b>，只用来确认工具链本身是对的。
  * 真实承载量必须在真实游戏服上测（把 {@link RunFleet} 的 {@code --host/--port} 换掉）。
  *
@@ -46,9 +46,9 @@ public final class RunFleetAgainstStub {
     };
 
     /**
-     * 选择桩服务器的行为。
+     * 选择替身服务器的行为。
      * <p>
-     * 为什么需要它：多玩家交互（A 建队 → B 加入）只有在<b>有状态</b>的桩上才能验证 ——
+     * 为什么需要它：多玩家交互（A 建队 → B 加入）只有在<b>有状态</b>的替身上才能验证 ——
      * {@code swornOk} 是无状态的，它对"B 申请了一个不存在的队"也会回成功，
      * 于是演练看起来通过、实际什么都没验。
      * <p>
@@ -75,7 +75,7 @@ public final class RunFleetAgainstStub {
             }
         }
 
-        // 桩服务器在本进程内起，端口由系统分配，再通过 --host/--port 交给舰队。
+        // 替身服务器在本进程内起，端口由系统分配，再通过 --host/--port 交给舰队。
         try (StubGameServer server = startStub(stubKind)) {
             // 允许从命令行覆盖演练参数（例如 --sweep=30,150,600 做逐档位扫描），
             // 没给参数时用 ARGS 里的默认规模。
@@ -85,8 +85,8 @@ public final class RunFleetAgainstStub {
             effective.add("--port=" + server.port());
             effective.add("--path=" + StubGameServer.DEFAULT_PATH);
             // zoneId 必须显式给：fleet.xml 默认是 auto（查 resource 库），
-            // 而桩服务器的端口是随机分配的，库里当然查不到它 —— 不覆盖就会在开跑前报错。
-            // 桩服务器不回校验 zoneId（原样回显），所以填 1 就行。
+            // 而替身服务器的端口是随机分配的，库里当然查不到它 —— 不覆盖就会在开跑前报错。
+            // 替身服务器不回校验 zoneId（原样回显），所以填 1 就行。
             effective.add("--zone=1");
             effective.add("--results=" + results);
 
@@ -109,7 +109,7 @@ public final class RunFleetAgainstStub {
     }
 
     /**
-     * 按名字起桩服务器。
+     * 按名字起替身服务器。
      *
      * @param kind {@code swornOk}（无状态，默认）或 {@code swornTeamPair}（有状态，多玩家交互用）
      */

@@ -6,6 +6,7 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
@@ -98,9 +99,20 @@ public class GmSecurityConfig {
                         .requestMatchers("/actuator/health").permitAll()
                         // 错误转发要放行，否则真实的 500 会被翻译成 403，排查方向会被带偏。
                         .requestMatchers("/error").permitAll()
+                        // 页面外壳（Vue 构建产物）也要求只读角色：**导航到 / 时浏览器才会弹 Basic 口令框**。
+                        // 若把 / 设成 permitAll，页面能打开但每个 /api 调用都 401，而 fetch 的 401
+                        // 不会触发口令框 —— 界面会一直显示「未授权」，用户不知道该怎么办。
+                        .requestMatchers("/", "/index.html", "/assets/**", "/favicon.ico")
+                        .hasRole(ROLE_VIEWER)
                         // 发放（写）必须单独声明：放在 /api/** 之后就会被「只读角色也能写」盖掉。
                         // 顺序在这里有意义 —— 先匹配到的规则生效。
                         .requestMatchers("/api/gm/item-commands", "/api/gm/item-commands/**")
+                        .hasRole(ROLE_OPERATOR)
+                        // 运营参数的写同理：PUT / DELETE 要 GM_OPERATOR，GET 走下面的只读规则。
+                        // 只按路径声明（不分方法）会把「读」也抬成写权限，只读角色就看不到参数了。
+                        .requestMatchers(HttpMethod.PUT, "/api/gm/config-params/**")
+                        .hasRole(ROLE_OPERATOR)
+                        .requestMatchers(HttpMethod.DELETE, "/api/gm/config-params/**")
                         .hasRole(ROLE_OPERATOR)
                         .requestMatchers("/api/**").hasRole(ROLE_VIEWER)
                         .anyRequest().denyAll())

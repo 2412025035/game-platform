@@ -16,3 +16,7 @@ Thumbs.db
 # 本地临时文件
 *.log
 hs_err_pid*.log
+
+# 前端依赖与构建产物（gm/frontend、config-export/frontend）
+node_modules/
+frontend/dist/

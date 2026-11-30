@@ -16,6 +16,8 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
 /**
  * GM 的 HTTP 面与认证面验收。
  *
@@ -115,6 +117,33 @@ class GmApplicationTest {
     }
 
     @Test
+    void pageShellRequiresCredentialsSoTheBrowserPrompts() throws Exception {
+        // 页面外壳要求只读角色：**导航到 / 时浏览器才会弹 Basic 口令框**，
+        // 之后同源的 /api 调用才会自动带上凭据。若把 / 设成 permitAll，
+        // 页面能打开但每个 fetch 都 401，而 fetch 的 401 不会触发口令框。
+        assertStatus(401, get("/", null, null), "不带凭据访问页面");
+
+        Response page = get("/", VIEWER_USER, VIEWER_PASSWORD);
+        assertStatus(200, page, "只读角色访问页面");
+        assertContains(page.body, "/assets/", "页面要引用构建产物");
+        assertTrue(!page.body.contains("http://") && !page.body.contains("https://"),
+                "页面不允许引 CDN（离线机器上会变成白页）");
+    }
+
+    @Test
+    void builtAssetsAreServedToViewer() throws Exception {
+        Response page = get("/", VIEWER_USER, VIEWER_PASSWORD);
+        java.util.regex.Matcher matcher = java.util.regex.Pattern
+                .compile("(/assets/[^\"]+\\.js)").matcher(page.body);
+        assertTrue(matcher.find(), "页面里找不到脚本资源：" + page.body);
+
+        Response script = get(matcher.group(1), VIEWER_USER, VIEWER_PASSWORD);
+        assertStatus(200, script, "构建出来的脚本");
+        assertTrue(script.contentType.startsWith("text/javascript"),
+                "脚本要以 JS 类型返回，实际：" + script.contentType);
+    }
+
+    @Test
     void unregisteredPathOutsideApiIsDenied() throws Exception {
         // anyRequest().denyAll() 的作用在这里体现：新增能力必须显式登记路径与角色，
         // 否则哪怕带着合法凭据也进不去。这条同时守住「不要为了省事把默认改成 authenticated()」。
@@ -169,6 +198,31 @@ class GmApplicationTest {
                 + "\"items\":[{\"type\":\"currency\",\"defineId\":1,\"amount\":500}]}";
     }
 
+    @Test
+    void configParamsDoNotExistWhenDisabled() throws Exception {
+        // 本类没有配 gm.params.*（默认 enabled=false）。此时控制器不注册，访问得到 404 ——
+        // 意思是「这个部署没开参数管理」，不是路径写错。
+        // 这条守住「开关必须同时作用于装配与路由」：只关装配不关路由会得到一个 500。
+        assertStatus(404, get("/api/gm/config-params", VIEWER_USER, VIEWER_PASSWORD), "参数管理关闭时的接口");
+    }
+
+    @Test
+    void configParamWritesAreNotOpenToReadOnlyOperators() throws Exception {
+        // 读与写必须分成两个角色：只读角色能改参数，「只读」这个名字就名不副实。
+        // 这里断言的是**安全链规则**，与功能是否启用无关 —— 规则先于 MVC 生效，
+        // 所以即使接口没注册，只读角色也会在授权阶段被拒（403 而不是 404）。
+        assertStatus(401, put("/api/gm/config-params/activity/openCost", null, null, paramBody()),
+                "改参数不带凭据");
+        assertStatus(403, put("/api/gm/config-params/activity/openCost", VIEWER_USER, VIEWER_PASSWORD,
+                paramBody()), "只有 GM_VIEWER 不能改参数");
+        assertStatus(403, delete("/api/gm/config-params/activity/openCost", VIEWER_USER, VIEWER_PASSWORD),
+                "只有 GM_VIEWER 不能撤销覆盖");
+    }
+
+    private static String paramBody() {
+        return "{\"value\":\"180\",\"reason\":\"救火\"}";
+    }
+
     private Response get(String path, String user, String password) throws Exception {
         HttpRequest.Builder builder = HttpRequest.newBuilder()
                 .uri(URI.create("http://127.0.0.1:" + port + path))
@@ -186,6 +240,23 @@ class GmApplicationTest {
         return send(builder, user, password);
     }
 
+    private Response put(String path, String user, String password, String body) throws Exception {
+        HttpRequest.Builder builder = HttpRequest.newBuilder()
+                .uri(URI.create("http://127.0.0.1:" + port + path))
+                .timeout(Duration.ofSeconds(10))
+                .header("Content-Type", "application/json")
+                .PUT(HttpRequest.BodyPublishers.ofString(body == null ? "" : body));
+        return send(builder, user, password);
+    }
+
+    private Response delete(String path, String user, String password) throws Exception {
+        HttpRequest.Builder builder = HttpRequest.newBuilder()
+                .uri(URI.create("http://127.0.0.1:" + port + path))
+                .timeout(Duration.ofSeconds(10))
+                .DELETE();
+        return send(builder, user, password);
+    }
+
     private static Response send(HttpRequest.Builder builder, String user, String password) throws Exception {
         if (user != null) {
             String raw = user + ":" + password;
@@ -194,10 +265,11 @@ class GmApplicationTest {
         }
         HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
         HttpResponse<String> response = client.send(builder.build(), HttpResponse.BodyHandlers.ofString());
-        return new Response(response.statusCode(), response.body());
+        return new Response(response.statusCode(), response.body(),
+                response.headers().firstValue("Content-Type").orElse(""));
     }
 
-    private record Response(int status, String body) {
+    private record Response(int status, String body, String contentType) {
     }
 
     private static void assertStatus(int expected, Response response, String what) {

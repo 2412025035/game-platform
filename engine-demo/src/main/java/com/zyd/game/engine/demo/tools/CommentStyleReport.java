@@ -134,7 +134,7 @@ public final class CommentStyleReport {
      * 统计一个文件的注释块。
      * <p>
      * <b>我怎么切块</b>：{@code /** … *&#47;} 从开头到结尾算一块；连续的 {@code //} 行算一块
-     * （遇到非注释行收口）。这样"一块"对应"一段思路"，比按行数统计更接近
+     * （遇到非注释行结束）。这样"一块"对应"一段思路"，比按行数统计更接近
      * "这条约定要求改写的最小单位"—— 我关心的是"这段说清原因了没有"，不是"改了几行"。
      */
     private static FileStat analyze(Path root, Path file) throws IOException {
@@ -161,7 +161,7 @@ public final class CommentStyleReport {
                 inJavadoc = true;
                 current.append(line).append('\n');
                 if (line.contains("*/") && line.length() > 4) {
-                    // 我把"一行写完的 javadoc"单独收口：它没有后续行来触发收口，
+                    // 我把"一行写完的 javadoc"单独结束：它没有后续行来触发结束，
                     // 不在这里记一块就会整块漏统计（漏统计比多统计更坏，它让进度看起来比实际好）。
                     inJavadoc = false;
                     blocks++;
@@ -176,7 +176,7 @@ public final class CommentStyleReport {
                 current.append(line).append('\n');
                 continue;
             }
-            // 我在这里把攒着的 // 块收口：连续 // 算一块（遇到非注释行结束），
+            // 我在这里把攒着的 // 块结束：连续 // 算一块（遇到非注释行结束），
             // 这样"一块"对应"一段思路"，而不是"一行" —— 约定要求改写的最小单位是后者。
             if (current.length() > 0) {
                 blocks++;

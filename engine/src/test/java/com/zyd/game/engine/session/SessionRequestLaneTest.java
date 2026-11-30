@@ -13,7 +13,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.Test;
 
 /**
- * {@link SessionRequestLane} 的端到端用例（真实 actor runtime，不是打桩）。
+ * {@link SessionRequestLane} 的端到端用例（真实 actor runtime，不是用替身）。
  * <p>
  * 守住的是替代 {@code threadpool.MultiWorkers} 时立下的两条不变量：
  * <ol>

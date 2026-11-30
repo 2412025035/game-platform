@@ -21,7 +21,7 @@ import javax.net.ssl.SSLContext;
 import javax.net.ssl.TrustManagerFactory;
 
 /**
- * 引擎 TLS 用例的<b>自包含</b>证书夹具：用例期用 {@code keytool} 现场生成一对自签证书，
+ * 引擎 TLS 用例的<b>自包含</b>证书测试样例：用例期用 {@code keytool} 现场生成一对自签证书，
  * 并把 PKCS12 里的私钥导出成 PKCS#8 PEM —— 也就是 {@code transport.yaml} 里
  * {@code certFile} / {@code keyFile} 指向的那种文件。
  *
@@ -56,7 +56,7 @@ public final class TlsTestFixture {
     /** 证书有效期（天）。写得足够长，避免"某天起用例开始失败"这种最难查的失效。 */
     private static final int VALIDITY_DAYS = 3650;
 
-    /** keytool 的超时（秒）。超过就说明环境有问题，宁可失败也不要挂住。 */
+    /** keytool 的超时（秒）。超过就说明环境有问题，宁可失败也不要阻塞。 */
     private static final long KEYTOOL_TIMEOUT_SECONDS = 60;
 
     private TlsTestFixture() {
@@ -108,7 +108,7 @@ public final class TlsTestFixture {
      * "标准 TLS 客户端连得上"，也就更接近浏览器 —— Netty-to-Netty 时两边可能共享同一处
      * 错误理解（协议版本、ALPN、证书格式），于是"自己和自己握手成功"什么都证明不了。
      *
-     * @param trustServerCert {@code true} = 信任本夹具的服务端证书；
+     * @param trustServerCert {@code true} = 信任本测试样例的服务端证书；
      *                        {@code false} = 用默认信任库（必然不信任它 → 握手应失败）
      * @param clientKeyStore  客户端证书库（mTLS 用）；{@code null} = 不出示客户端证书
      */
@@ -127,7 +127,7 @@ public final class TlsTestFixture {
                 trust.setCertificateEntry(SERVER_ALIAS, readCertificate(serverCert()));
                 tmf.init(trust);
             } else {
-                // null = 用 JVM 默认信任库（公共 CA）。本夹具的证书是自签的，必然不在里面。
+                // null = 用 JVM 默认信任库（公共 CA）。本测试样例的证书是自签的，必然不在里面。
                 tmf.init((KeyStore) null);
             }
             SSLContext context = SSLContext.getInstance("TLS");

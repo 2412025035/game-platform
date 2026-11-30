@@ -80,7 +80,7 @@ public class MessageHandlerFactory extends Command {
 	/**
 	 * 反射创建单个处理器。
 	 * <p>
-	 * <b>为什么必须把 {@code InvocationTargetException} 拆开</b>：处理器的构造器里会做自己的前置校验
+	 * <b>为什么必须把 {@code InvocationTargetException} 拆分</b>：处理器的构造器里会做自己的前置校验
 	 * （例如 {@link com.zyd.game.engine.handler.cmd.CmdPbMessageHandler} 要求 proto 资源路径已由系统属性注入），
 	 * 而反射调用把构造器抛出的异常包成 {@code InvocationTargetException} ——
 	 * 它的 {@code getMessage()} 是 <b>null</b>，于是"少配了一个系统属性"在控制台上表现为

@@ -24,7 +24,7 @@ import java.util.Map;
  * （本机服长期是 128，三个模块一律 128），而模块之间的服务时长与到达率可以差一个数量级
  * —— 积分账（每玩家高频、每条极短）与队伍实体（低频、每条含 DB 往返）需要的额度完全不同。
  * 只给一个全局值时，唯一能做的事就是"把所有人一起调大/调小"，代价是内存与
- * 模块间隔离度（额度越大，单模块越可能吃满窗口）。
+ * 模块间隔离度（额度越大，单模块越可能占满窗口）。
  * <p>
  * <b>覆盖值只在模块以"按配置解析"声明额度时生效</b>：模块构造器传
  * {@link ModuleActorEntry#MODULE_PERMIT_FROM_CONFIG} 才读这里；模块在代码里写了显式数字时，
@@ -313,7 +313,7 @@ public final class ActorRuntimeConfig {
          */
         static final int DEFAULT_RECYCLE_COUNT_TRIGGER_MIN_GROWTH = 128;
         /**
-         * 数量触发默认冷却时间（毫秒）。我用它兜住"持续新建 actor 时不停扫描"。
+         * 数量触发默认冷却时间（毫秒）。我用它防止"持续新建 actor 时不停扫描"。
          */
         static final long DEFAULT_RECYCLE_COUNT_TRIGGER_COOLDOWN_MS = 120_000L;
         /**
@@ -399,7 +399,7 @@ public final class ActorRuntimeConfig {
          */
         private final int recycleCountTriggerMinGrowth;
         /**
-         * 数量触发冷却时间（毫秒）。我用它兜住持续新建 actor 时的扫描频率。
+         * 数量触发冷却时间（毫秒）。我用它防止持续新建 actor 时的扫描频率。
          */
         private final long recycleCountTriggerCooldownMs;
         /**

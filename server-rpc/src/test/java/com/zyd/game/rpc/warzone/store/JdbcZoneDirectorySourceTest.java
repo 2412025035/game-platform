@@ -28,7 +28,7 @@ import com.zyd.game.misc.zone.ZoneStatus;
  * <b>真实数据库上的区服目录用例</b>：{@link JdbcZoneDirectorySource} 把资源库的
  * {@code ZoneConfig} + {@code ZoneResource} 读成 {@link ZoneDirectorySnapshot}。
  *
- * <p><b>只用夹具库 {@code platform_test_zone}</b>：结构来自
+ * <p><b>只用测试库 {@code platform_test_zone}</b>：结构来自
  * {@code platform/db/95-test-fixture-zone-directory.sql}（只含被测代码读取的列）。
  * 用例只在自己建的库里增删行，**不会**碰 `resource` 库 —— 那台库在部署环境里是真数据，
  * 一个写错的 {@code DELETE FROM ZoneConfig} 就能把全部区服定义清掉。

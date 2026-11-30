@@ -10,7 +10,7 @@ import com.zyd.game.base.util.Logs;
 import com.zyd.game.rpc.warzone.WarZoneQueryClient;
 
 /**
- * <b>跨服角色的装配与生命周期</b>：把「查询客户端 + 钉死版本的跨服角色」装成一段可启停的东西。
+ * <b>跨服角色的装配与生命周期</b>：把「查询客户端 + 固定版本的跨服角色」装成一段可启停的东西。
  *
  * <p><b>与 {@link WarZoneCrossServerRole} 的分工</b>：角色只做「按版本查一次 → 之后只在内存里路由」，
  * 它<b>不持有连接</b>（javadoc 里写明了）。本类补上另一半：谁创建客户端、钉版本失败时谁来关它、
@@ -29,7 +29,7 @@ import com.zyd.game.rpc.warzone.WarZoneQueryClient;
  *       要查链路。<b>不折成前一种</b> —— 折了会让运维去改一个本来正确的版本号。</li>
  * </ul>
  *
- * <p><b>关闭之后钉死的快照仍然可用</b>：{@link #close()} 只释放通道（跨服做完在途工作可能还要用
+ * <p><b>关闭之后固定的快照仍然可用</b>：{@link #close()} 只释放通道（跨服做完在途工作可能还要用
  * 这份快照）。这是有意的：把「连接」与「数据」分开，关服不会让正在结算的那批消息突然找不到战区。
  *
  * <p><b>并发</b>：构造后不可变；{@link #close()} 可重复调用（{@link AtomicBoolean}）。
@@ -47,7 +47,7 @@ public final class WarZoneCrossServerModule implements AutoCloseable {
      * @param purpose       用途（必须与发布侧一致）
      * @param host          发布服务地址
      * @param port          发布服务 gRPC 端口
-     * @param pinnedVersion 要钉死的版本号（{@code > 0}；0 表示「由存储分配」，不是可钉的版本）
+     * @param pinnedVersion 要固定的版本号（{@code > 0}；0 表示「由存储分配」，不是可钉的版本）
      * @param deadlineMs    单次 RPC 超时
      */
     public record Config(String purpose, String host, int port, long pinnedVersion, long deadlineMs) {
@@ -93,7 +93,7 @@ public final class WarZoneCrossServerModule implements AutoCloseable {
     }
 
     /**
-     * 建客户端 → 按版本钉死 → 打一行装配日志。
+     * 建客户端 → 按版本固定 → 打一行装配日志。
      *
      * @param config  参数
      * @param logSink 日志出口（钉版本必须留痕：事后核对「跨服当时用的哪一版」只能靠它）
@@ -128,17 +128,17 @@ public final class WarZoneCrossServerModule implements AutoCloseable {
         return config;
     }
 
-    /** 钉死的版本号。 */
+    /** 固定的版本号。 */
     public long pinnedVersion() {
         return role.snapshotVersion();
     }
 
-    /** 钉死版本的周期键。 */
+    /** 固定版本的周期键。 */
     public String periodKey() {
         return role.periodKey();
     }
 
-    /** 钉死版本的摘要（跨进程比对用）。 */
+    /** 固定版本的摘要（跨进程比对用）。 */
     public String digest() {
         return role.digest();
     }
@@ -154,7 +154,7 @@ public final class WarZoneCrossServerModule implements AutoCloseable {
     }
 
     /**
-     * 校验消息携带的版本是否与本模块钉死的一致。
+     * 校验消息携带的版本是否与本模块固定的一致。
      *
      * @throws IllegalStateException 不一致（<b>不自动跟随</b>：同一活动跨版本且两边都不报错，是最难查的形态）
      */
@@ -167,7 +167,7 @@ public final class WarZoneCrossServerModule implements AutoCloseable {
         return role;
     }
 
-    /** 释放通道；<b>钉死的快照仍然可用</b>（在途工作还要用）。可重复调用。 */
+    /** 释放通道；<b>固定的快照仍然可用</b>（在途工作还要用）。可重复调用。 */
     @Override
     public void close() {
         if (!closed.compareAndSet(false, true)) {

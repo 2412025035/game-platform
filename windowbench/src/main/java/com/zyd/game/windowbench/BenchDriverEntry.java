@@ -5,6 +5,7 @@ import com.zyd.game.actor.ActorLifecyclePolicy;
 import com.zyd.game.actor.ModuleActorEntry;
 
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Supplier;
 
 /**
@@ -16,7 +17,7 @@ import java.util.function.Supplier;
  * 提交 → 模块登记 → 模块许可 → 邮箱 → dispatcher → 消息体。测出来的就是生产路径的能力。
  * <p>
  * 副作用（有意为之）：负载会经过真实的模块许可与邮箱容量两道闸门，
- * 所以 {@code moduleGate} 命令才能复现"窗口配很大但吞吐被模块额度钉死"的现象。
+ * 所以 {@code moduleGate} 命令才能复现"窗口配很大但吞吐被模块额度固定"的现象。
  * <p>
  * 一个 JVM 内只创建一次（构造即登记，重复登记会 fail-fast），因此档位与模块额度在
  * 进程启动时固定 —— 这也是"一个窗口一个子进程"的另一个原因。
@@ -33,6 +34,7 @@ public final class BenchDriverEntry extends ModuleActorEntry {
     public static final String ACTOR_TYPE = "load";
 
     private static volatile BenchDriverEntry instance;
+    private static final ReentrantLock INIT_LOCK = new ReentrantLock();
 
     /**
      * 本进程的运行参数：邮箱容量等钩子需要读它。
@@ -56,11 +58,14 @@ public final class BenchDriverEntry extends ModuleActorEntry {
         if (current != null) {
             return current;
         }
-        synchronized (BenchDriverEntry.class) {
+        INIT_LOCK.lock();
+        try {
             if (instance == null) {
                 instance = new BenchDriverEntry(plan);
             }
             return instance;
+        } finally {
+            INIT_LOCK.unlock();
         }
     }
 

@@ -11,16 +11,16 @@ import com.google.protobuf.DescriptorProtos.FileDescriptorProto;
 import com.google.protobuf.DescriptorProtos.FileDescriptorSet;
 
 /**
- * 自有引擎基准用的<b>"测试登录"</b>协议夹具：一条请求 + 一条带凭证的响应。
+ * 自有引擎基准用的<b>"测试登录"</b>协议测试样例：一条请求 + 一条带凭证的响应。
  *
  * <h2>它解决什么问题（D7）</h2>
  * UDP 通道在引擎侧是"<b>未认领就什么都不通</b>"（连心跳都被整包丢弃，见 engine 文档 §二十·九）。
  * 而凭证必须由<b>可靠通道</b>上的业务登录签发（{@code ServerContext.completeLogin}）。
- * 所以 UDP 基准必须先有一条可靠通道：本夹具就是那条通道上的"登录"消息 ——
+ * 所以 UDP 基准必须先有一条可靠通道：本测试样例就是那条通道上的"登录"消息 ——
  * 基准连上 TCP，发一条 {@link #CMD}，拿回 16 字节凭证（hex 字符串），再拿它去 UDP 上认领。
  *
  * <h2>为什么凭证用 hex 字符串而不是 {@code bytes} 字段</h2>
- * 客户端要把它原样塞进 22 字节的认领帧，所以"取出来的东西"必须与"线上字节"一致。
+ * 客户端要把它原样写入 22 字节的认领帧，所以"取出来的东西"必须与"线上字节"一致。
  * hex 是<b>双射</b>（16 字节 ↔ 32 个字符）且不依赖任何字节数组的读法 ——
  * 用 {@code bytes} 字段则要依赖"这个包装库的 {@code getValue} 到底返回什么类型"，
  * 而那个不确定性的代价是"认领永远 BAD_TOKEN"（两端看起来都正常）。
@@ -30,7 +30,7 @@ import com.google.protobuf.DescriptorProtos.FileDescriptorSet;
  * 与 {@link OwnEngineLaneProtocol} 同一个理由：基准要自包含，而真实产物由
  * {@code 上游业务服工程}（不属于自有工程、将来会被移除）的 generate-sources 产出。
  * 这里用一个真实产物里<b>不存在</b>的 cmd（{@link #CMD} = {@code B_2}），
- * 与泳道夹具的 {@code B_1} 并列，两者可以同时加载（不同包名、不同 {@code .ds} 文件）。
+ * 与泳道测试样例的 {@code B_1} 并列，两者可以同时加载（不同包名、不同 {@code .ds} 文件）。
  *
  * <h2>字节产物的形状与真实产物同构</h2>
  * 描述符集合是 {@code FileDescriptorSet} 的序列化字节（{@code .ds}），映射是
@@ -38,10 +38,10 @@ import com.google.protobuf.DescriptorProtos.FileDescriptorSet;
  */
 public final class OwnEngineClaimProtocol {
 
-    /** 本夹具使用的 cmd（与泳道夹具的 {@code B_1} 并列，互不冲突）。 */
+    /** 本测试样例使用的 cmd（与泳道测试样例的 {@code B_1} 并列，互不冲突）。 */
     public static final String CMD = "B_2";
 
-    /** 夹具的 protobuf 包名。 */
+    /** 测试样例的 protobuf 包名。 */
     public static final String PACKAGE = "bench.claim";
 
     /** 上行消息类名（{@code ProtobufMessage.create} 与映射池用的都是这个全名）。 */
@@ -69,7 +69,7 @@ public final class OwnEngineClaimProtocol {
     }
 
     /**
-     * 把夹具写进目录（幂等：同名文件直接覆盖）。
+     * 把测试样例写进目录（幂等：同名文件直接覆盖）。
      *
      * @param dir 目标目录；不存在时创建
      * @return 写好的描述符集合文件路径（引擎侧读的是目录，这个返回值主要给日志与断言用）

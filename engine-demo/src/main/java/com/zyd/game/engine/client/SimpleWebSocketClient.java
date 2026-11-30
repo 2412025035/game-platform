@@ -121,7 +121,7 @@ public class SimpleWebSocketClient implements AutoCloseable {
         // 我用 V13（RFC 6455）：引擎的 WebSocket 服务端按 V13 实现握手，
         // 客户端这边如果换成 V08/V00，握手会直接失败；而且 V00 不支持 ping，
         // 还得把 HttpResponseDecoder 换成 WebSocketHttpResponseDecoder —— 三处一起改才成立，
-        // 所以这里把版本钉死并写明连带影响，避免有人只改这一行。
+        // 所以这里把版本固定并写明连带影响，避免有人只改这一行。
         final WebSocketClientHandshaker handshaker = WebSocketClientHandshakerFactory.newHandshaker(
                 uri, WebSocketVersion.V13, null, false, EmptyHttpHeaders.INSTANCE, 1280000);
         final WebSocketClientHandler handler = new WebSocketClientHandler(this.receiveCallback, handshaker);

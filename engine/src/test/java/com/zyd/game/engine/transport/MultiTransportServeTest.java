@@ -140,7 +140,7 @@ public class MultiTransportServeTest {
         Path baseDir = Files.createTempDirectory("engine-multi-serve-base");
         Path workspaceDir = Files.createTempDirectory("engine-multi-serve-workspace");
         Path protoDir = Files.createTempDirectory("engine-multi-serve-proto");
-        // 指向一份【真的】proto 夹具（描述符集 + cmd 映射）而不是空目录：
+        // 指向一份【真的】proto 测试样例（描述符集 + cmd 映射）而不是空目录：
         // 空目录只能证明"加载这一跳不抛"，证明不了路径被真的用上（见 CmdWireFixture 的类注释）。
         CmdWireFixture.write(protoDir);
         Files.writeString(baseDir.resolve("transport.yaml"), String.join("\n",
@@ -161,7 +161,7 @@ public class MultiTransportServeTest {
         // 处理器表在构造期是 null、执行后才有（MessageHandlerFactory 是命令链上的一个 Command）。
         // 执行它会连带 start() 两个 CmdPb 处理器，而它们要读 proto 资源路径 —— 路径只来自系统属性
         // （见 CmdPbMessageHandler 的构造器注释：没配就是启动期失败，不再静默 NPE）。
-        // 本用例只用心跳（不碰 CmdPb），但配置仍指向真实夹具，保证"启动前置条件"是真的满足的。
+        // 本用例只用心跳（不碰 CmdPb），但配置仍指向真实测试样例，保证"启动前置条件"是真的满足的。
         System.setProperty(SystemPropertyKeys.PROTO_DESCRIPTOR_SET_PATH, protoDir.toString());
         System.setProperty(SystemPropertyKeys.PROTO_MAPPING_PATH, protoDir.toString());
         engine.getMessageHandlerFactory().execute();

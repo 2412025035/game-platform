@@ -10,7 +10,7 @@ import org.junit.Test;
  *
  * <h2>为什么这条必须有用例</h2>
  * 它是「外部协议资源 + 本工程自有协议资源同时生效」的唯一入口：两个 {@code -D} 各写多个
- * 路径，由这里拆开后<b>一次性</b>交给 {@code loadFiles}。拆错的两种表现都不会抛异常：
+ * 路径，由这里拆分后<b>一次性</b>交给 {@code loadFiles}。拆错的两种表现都不会抛异常：
  * <ul>
  *   <li>把整串当成一个路径 → 描述符池空、映射池空，症状是 {@code NOT EXIST cmd2Msg mapping! cmd=0_0}；</li>
  *   <li>按 {@code ,} 拆 → {@code D:\a,b\x.ds} 这种合法 Windows 路径被拆坏。</li>

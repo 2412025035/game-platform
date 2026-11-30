@@ -13,7 +13,7 @@ import org.junit.Test;
 import com.zyd.game.engine.api.log.LogContext;
 
 /**
- * 日志链路跨"引擎 → actor"这一跳的端到端用例（真实 actor runtime，不是打桩）。
+ * 日志链路跨"引擎 → actor"这一跳的端到端用例（真实 actor runtime，不是用替身）。
  *
  * <p>
  * <b>为什么必须有这一条</b>：{@code LogContextTest} 只证明 {@code wrap} 这个机制本身对，

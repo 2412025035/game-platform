@@ -22,7 +22,7 @@
 
       ## 为什么要有这个模块（2026-10-26 建）
 
-      它顶替借来的 旧协议库 protobuf3-wrapper 1.1.6 与 message-api 1.0.9。
+      它顶替外部的旧协议库 protobuf3-wrapper 1.1.6 与 message-api 1.0.9。
       那两个构件在 pom 里**没有 <licenses> 段**（等于不可再分发），而且只发布在私有仓库上 ——
       外部开发者 clone 本仓库后根本无法构建。对「platform 商用开源」这是最后一个硬阻断。
 

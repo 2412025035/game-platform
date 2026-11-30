@@ -283,7 +283,7 @@ public final class ZoneResolver {
     }
 
     /**
-     * {@code HostPort4MainServer} 是逗号分隔的列表，逐项拆开。
+     * {@code HostPort4MainServer} 是逗号分隔的列表，逐项拆分。
      */
     private static List<String> entries(Zone zone) {
         List<String> out = new ArrayList<>();

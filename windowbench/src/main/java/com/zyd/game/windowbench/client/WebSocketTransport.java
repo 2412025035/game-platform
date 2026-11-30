@@ -387,7 +387,7 @@ public final class WebSocketTransport implements Transport {
 
             @Override
             public void channelInactive(ChannelHandlerContext ctx) {
-                // 对端断开：把等待中的握手也失败掉，避免永久挂住。
+                // 对端断开：把等待中的握手也失败掉，避免永久阻塞。
                 if (handshake != null && !handshake.isDone()) {
                     handshake.setFailure(new IllegalStateException("连接在握手完成前被关闭"));
                 }

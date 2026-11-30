@@ -22,7 +22,7 @@ import java.net.URI;
  *
  * <h2>为什么是"工厂"而不是"构造函数"</h2>
  * 压测要开成千上万条连接，每条连接都自带线程池会把机器压垮。工厂的职责就是持有
- * <b>跨连接共享</b>的资源（事件循环组、缓冲区），并负责在关闭时把它们回收掉。
+ * <b>跨连接共享</b>的资源（事件循环组、缓冲区），并负责在关闭时把它们回收。
  */
 public interface TransportFactory extends AutoCloseable {
 

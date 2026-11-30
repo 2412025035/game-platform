@@ -13,7 +13,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.Test;
 
 /**
- * actor 运行时的端到端语义用例。我用真实 runtime 而不是打桩：串行与并行只有真跑才看得出来。
+ * actor 运行时的端到端语义用例。我用真实 runtime 而不是用替身：串行与并行只有真跑才看得出来。
  * <p>
  * 守的是这个框架对上层承诺的<b>两条核心不变量</b>：
  * <ol>
