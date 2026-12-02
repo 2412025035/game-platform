@@ -8,12 +8,15 @@
     为什么要"依次"而不是并行：GitHub 只是镜像，Gitee 才是主仓；Gitee 失败时
     不应该让两个远端出现分叉，所以这里一旦 Gitee 推送失败就立即中止。
 
+    脚本不绑定任何账号或仓库：GitHub 地址一律从 remote 推导，因此换仓库、
+    换账号、fork 之后都能直接用。
+
     脚本做的事：
       1. 校验当前目录是 Git 仓库，确定要推送的分支（默认当前分支）；
-      2. 若缺少 github 远端则自动添加（SSH 地址）；
+      2. 解析 github 远端地址（缺失时可用 -GitHubUrl 自动添加）；
       3. 提示未提交的改动（它们不会被推送，避免误会）；
       4. 推 Gitee -> 推 GitHub，网络类错误自动重试；
-      5. GitHub 的 SSH(22) 不通时自动回退到 HTTPS（依赖 gh 的凭据助手）；
+      5. GitHub 的 SSH(22) 不通时自动回退到 HTTPS（由 SSH 地址推导，依赖 gh 凭据助手）；
       6. 推送后用 ls-remote 比对本地与两个远端的提交号，打印汇总。
 
     不做的事：不自动提交、不改写历史、不强推（--force）、不动 tag（除非 -Tags）。
@@ -33,6 +36,9 @@
 .PARAMETER DryRun
     演练：只做 git push --dry-run，不真正写入远端。
 
+.PARAMETER GitHubUrl
+    仅在尚未配置 github 远端时使用，用于自动添加该远端。
+
 .PARAMETER Retries
     遇到网络类错误时每个目标的最大尝试次数，默认 3。
 
@@ -44,6 +50,9 @@
 
 .EXAMPLE
     .\sync-github.ps1 -SkipGitee -Branch master
+
+.EXAMPLE
+    .\sync-github.ps1 -GitHubUrl git@github.com:<user>/<repo>.git
 #>
 [CmdletBinding()]
 param(
@@ -53,6 +62,7 @@ param(
     [switch]$SkipGitee,
     [switch]$DryRun,
 
+    [string]$GitHubUrl,
     [int]$Retries = 3
 )
 
@@ -63,10 +73,8 @@ if (-not $env:GIT_SSH_COMMAND) {
     $env:GIT_SSH_COMMAND = 'ssh -o ConnectTimeout=15 -o ServerAliveInterval=10'
 }
 
-$GiteeRemote   = 'origin'
-$GitHubRemote  = 'github'
-$GitHubUrl     = 'git@github.com:2412025035/zyd-game.git'
-$GitHubHttpsUrl = 'https://github.com/2412025035/zyd-game.git'
+$GiteeRemote  = 'origin'
+$GitHubRemote = 'github'
 
 function Write-Step {
     param([string]$Text)
@@ -87,6 +95,24 @@ function Fail {
     param([string]$Text)
     Write-Host "    ✗ $Text" -ForegroundColor Red
     exit 1
+}
+
+function ConvertTo-HttpsUrl {
+    param([string]$Url)
+
+    if ($Url -match '^https?://') { return $Url }
+
+    if ($Url -match '^git@([^:]+):(.+)$') {
+        $hostName = $Matches[1]
+        $path = $Matches[2] -replace '\.git$', ''
+        return "https://$hostName/$path.git"
+    }
+    if ($Url -match '^ssh://[^@]+@([^/]+)/(.+)$') {
+        $hostName = $Matches[1]
+        $path = $Matches[2] -replace '\.git$', ''
+        return "https://$hostName/$path.git"
+    }
+    return $null
 }
 
 function Invoke-Push {
@@ -200,10 +226,19 @@ Write-Ok "目标：$branchName"
 
 $remotes = @(& git remote)
 if ($remotes -notcontains $GitHubRemote) {
+    if (-not $GitHubUrl) {
+        Fail "未找到 remote '$GitHubRemote'，请用 -GitHubUrl 指定（如 git@github.com:<user>/<repo>.git）。"
+    }
     Write-Note "未找到 remote '$GitHubRemote'，自动添加：$GitHubUrl"
     & git remote add $GitHubRemote $GitHubUrl
     if ($LASTEXITCODE -ne 0) { Fail "添加 remote '$GitHubRemote' 失败。" }
 }
+
+$GitHubRemoteUrl = @(& git remote get-url --push $GitHubRemote) | Select-Object -First 1
+if (-not $GitHubRemoteUrl) { Fail "无法解析 remote '$GitHubRemote' 的地址。" }
+$GitHubRemoteUrl = $GitHubRemoteUrl.Trim()
+$GitHubHttpsUrl = ConvertTo-HttpsUrl $GitHubRemoteUrl
+Write-Ok "GitHub 远端：$GitHubRemoteUrl"
 
 $dirty = @(& git status --porcelain)
 if ($dirty.Count -gt 0) {
@@ -234,11 +269,11 @@ $checks = @()
 if (-not $SkipGitee) {
     $checks += @{ Name = 'Gitee'; Urls = @((& git remote get-url --push $GiteeRemote).Trim()) }
 }
-$checks += @{ Name = 'GitHub'; Urls = @((& git remote get-url --push $GitHubRemote).Trim(), $GitHubHttpsUrl) }
+$checks += @{ Name = 'GitHub'; Urls = @($GitHubRemoteUrl, $GitHubHttpsUrl) }
 
 foreach ($check in $checks) {
     $sha = $null
-    foreach ($url in ($check.Urls | Select-Object -Unique)) {
+    foreach ($url in ($check.Urls | Where-Object { $_ } | Select-Object -Unique)) {
         $sha = Get-RemoteSha -Url $url -Ref "refs/heads/$branchName"
         if ($sha) { break }
     }
@@ -260,7 +295,9 @@ foreach ($check in $checks) {
 
 Write-Host ''
 Write-Host "  分支 $branchName @ $($localSha.Substring(0, 7))" -ForegroundColor White
-Write-Host '  GitHub: https://github.com/2412025035/zyd-game' -ForegroundColor DarkGray
+if ($GitHubHttpsUrl) {
+    Write-Host "  GitHub: $GitHubHttpsUrl" -ForegroundColor DarkGray
+}
 
 if ($mismatch) {
     Write-Host ''
