@@ -7,6 +7,8 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Base64;
+import java.util.List;
+import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -16,6 +18,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -48,6 +51,9 @@ class GmApplicationTest {
     private static final String OPERATOR_USER = "ops";
     private static final String OPERATOR_PASSWORD = "ops-pass";
 
+    /** 测试里登记的前端来源（真实部署时是 gm-web 的静态托管地址）。 */
+    private static final String ALLOWED_ORIGIN = "http://127.0.0.1:5173";
+
     private static final PasswordEncoder ENCODER = PasswordEncoderFactories.createDelegatingPasswordEncoder();
 
     @LocalServerPort
@@ -65,6 +71,9 @@ class GmApplicationTest {
         registry.add("gm.security.operators[2].password", () -> ENCODER.encode(OPERATOR_PASSWORD));
         registry.add("gm.security.operators[2].roles[0]", () -> "GM_VIEWER");
         registry.add("gm.security.operators[2].roles[1]", () -> "GM_OPERATOR");
+        // 前端独立部署后必须显式列出来源。这里放一个假的开发地址，
+        // 用来验证「预检放行 + 允许带凭据 + 未登记来源被拒」三条 CORS 行为。
+        registry.add("gm.security.cors.allowed-origins[0]", () -> ALLOWED_ORIGIN);
         // 本类验的是认证与路由，不验审计落库：审计默认开启且缺库就拒绝启动，
         // 若在这里开起来，整类用例就会依赖一台 MySQL。审计的行为由 AuditFilterTest 覆盖，
         // SQL 由 JdbcAuditStoreTest 覆盖，端到端由 platform-results 里的真进程记录覆盖。
@@ -117,30 +126,38 @@ class GmApplicationTest {
     }
 
     @Test
-    void pageShellRequiresCredentialsSoTheBrowserPrompts() throws Exception {
-        // 页面外壳要求只读角色：**导航到 / 时浏览器才会弹 Basic 口令框**，
-        // 之后同源的 /api 调用才会自动带上凭据。若把 / 设成 permitAll，
-        // 页面能打开但每个 fetch 都 401，而 fetch 的 401 不会触发口令框。
-        assertStatus(401, get("/", null, null), "不带凭据访问页面");
-
-        Response page = get("/", VIEWER_USER, VIEWER_PASSWORD);
-        assertStatus(200, page, "只读角色访问页面");
-        assertContains(page.body, "/assets/", "页面要引用构建产物");
-        assertTrue(!page.body.contains("http://") && !page.body.contains("https://"),
-                "页面不允许引 CDN（离线机器上会变成白页）");
+    void backendNoLongerServesTheConsolePage() throws Exception {
+        // 前端拆成独立部署件（gm-web）之后，本进程只有 /api 与健康探针。
+        // / 不再是「页面外壳」，也不该被隐式放行：它落到 anyRequest().denyAll() → 403
+        // （授权先于「有没有这个处理器」）。这条同时守住「不要把静态托管又塞回后端」。
+        assertStatus(403, get("/", VIEWER_USER, VIEWER_PASSWORD), "后端不再托管页面");
     }
 
     @Test
-    void builtAssetsAreServedToViewer() throws Exception {
-        Response page = get("/", VIEWER_USER, VIEWER_PASSWORD);
-        java.util.regex.Matcher matcher = java.util.regex.Pattern
-                .compile("(/assets/[^\"]+\\.js)").matcher(page.body);
-        assertTrue(matcher.find(), "页面里找不到脚本资源：" + page.body);
+    void corsPreflightAllowsConfiguredOrigin() throws Exception {
+        // 前端跨域发 Basic 凭据会先发预检（Authorization 是非简单头）。
+        // 预检必须 200 且回显具体来源 —— 回 * 在「允许凭据」下是无效的。
+        Response response = preflight("/api/gm/info", ALLOWED_ORIGIN);
 
-        Response script = get(matcher.group(1), VIEWER_USER, VIEWER_PASSWORD);
-        assertStatus(200, script, "构建出来的脚本");
-        assertTrue(script.contentType.startsWith("text/javascript"),
-                "脚本要以 JS 类型返回，实际：" + script.contentType);
+        assertStatus(200, response, "跨域预检");
+        assertEquals(ALLOWED_ORIGIN, response.header("Access-Control-Allow-Origin"), "预检要回显来源");
+        assertEquals("true", response.header("Access-Control-Allow-Credentials"), "预检要允许凭据");
+    }
+
+    @Test
+    void corsActualRequestCarriesAllowOrigin() throws Exception {
+        Response response = get("/api/gm/info", VIEWER_USER, VIEWER_PASSWORD, ALLOWED_ORIGIN);
+
+        assertStatus(200, response, "已登记来源的跨域请求");
+        assertEquals(ALLOWED_ORIGIN, response.header("Access-Control-Allow-Origin"), "实际请求也要回显来源");
+    }
+
+    @Test
+    void corsRejectsUnconfiguredOrigin() throws Exception {
+        // 没登记的来源一律拒绝：管理端的跨域放行必须是显式动作，不能靠「默认放行」。
+        Response response = get("/api/gm/info", VIEWER_USER, VIEWER_PASSWORD, "http://evil.example");
+
+        assertStatus(403, response, "未登记来源的跨域请求");
     }
 
     @Test
@@ -236,11 +253,29 @@ class GmApplicationTest {
     }
 
     private Response get(String path, String user, String password) throws Exception {
+        return get(path, user, password, null);
+    }
+
+    private Response get(String path, String user, String password, String origin) throws Exception {
         HttpRequest.Builder builder = HttpRequest.newBuilder()
                 .uri(URI.create("http://127.0.0.1:" + port + path))
                 .timeout(Duration.ofSeconds(10))
                 .GET();
+        if (origin != null) {
+            builder.header("Origin", origin);
+        }
         return send(builder, user, password);
+    }
+
+    private Response preflight(String path, String origin) throws Exception {
+        HttpRequest.Builder builder = HttpRequest.newBuilder()
+                .uri(URI.create("http://127.0.0.1:" + port + path))
+                .timeout(Duration.ofSeconds(10))
+                .header("Origin", origin)
+                .header("Access-Control-Request-Method", "GET")
+                .header("Access-Control-Request-Headers", "authorization")
+                .method("OPTIONS", HttpRequest.BodyPublishers.noBody());
+        return send(builder, null, null);
     }
 
     private Response post(String path, String user, String password, String body) throws Exception {
@@ -278,10 +313,19 @@ class GmApplicationTest {
         HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
         HttpResponse<String> response = client.send(builder.build(), HttpResponse.BodyHandlers.ofString());
         return new Response(response.statusCode(), response.body(),
-                response.headers().firstValue("Content-Type").orElse(""));
+                response.headers().firstValue("Content-Type").orElse(""), response.headers().map());
     }
 
-    private record Response(int status, String body, String contentType) {
+    private record Response(int status, String body, String contentType, Map<String, List<String>> headers) {
+
+        String header(String name) {
+            for (Map.Entry<String, List<String>> entry : headers.entrySet()) {
+                if (entry.getKey().equalsIgnoreCase(name)) {
+                    return entry.getValue().isEmpty() ? null : entry.getValue().get(0);
+                }
+            }
+            return null;
+        }
     }
 
     private static void assertStatus(int expected, Response response, String what) {

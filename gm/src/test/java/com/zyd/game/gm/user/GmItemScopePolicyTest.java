@@ -32,7 +32,8 @@ class GmItemScopePolicyTest {
 
     private static GmItemScopePolicy policy(GmSecurityProperties.ItemScope scope) {
         return new GmItemScopePolicy(GmOperatorTable.from(new GmSecurityProperties(
-                List.of(new GmSecurityProperties.Operator("alice", BCRYPT, List.of("GM_OPERATOR"), scope)))));
+                List.of(new GmSecurityProperties.Operator("alice", BCRYPT, List.of("GM_OPERATOR"), scope)),
+                GmSecurityProperties.Cors.NONE)));
     }
 
     private static GmItemCommand.Row row(String type, int defineId) {

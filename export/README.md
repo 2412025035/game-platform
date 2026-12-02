@@ -85,9 +85,13 @@ common_conf/               ← 产物（currency.jsonl / stuff.jsonl / manifest.
 
 ```powershell
 # 在仓库任意位置执行。脚本自己找 JDK 25+ 与 Maven，首次会构建 config-schema + config-export
-platform\start-config-studio.cmd
+platform\config-export\start-config-studio.cmd
 # 浏览器打开 http://127.0.0.1:8765/ → 选择目录 → 勾选工作簿 → 校验 / 导出
 ```
+
+**不想装 Maven**：用发行包 —— `mvn -pl config-export -am package` 产出
+`config-export/target/config-export-1.0.0-deploy.zip`，解压后双击 `bin\start-config-studio.cmd`
+（依赖已在 `lib\*.jar` 里，只需要 JDK 25+）。
 
 常用参数（都可省略）：`-Port 9000`、`-Root <描述符目录>`、`-NoBrowser`、
 `-SkipBuild`（不构建，直接用上次的 `target\classes`）、`-WithTests`（构建时跑用例）。

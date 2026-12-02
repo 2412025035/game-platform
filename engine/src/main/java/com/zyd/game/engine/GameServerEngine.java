@@ -73,8 +73,7 @@ public class GameServerEngine implements ServerContext {
 	private static final String SHUTDOWN_THREAD_NAME = "engine-shutdown";
 
 	/**
-	 * 契约层用的会话串行执行器：只入队、不阻塞，具体实现是
-	 * {@link SessionRequestLane#submitCritical}。
+	 * 契约层用的会话串行执行器：只入队、不阻塞
 	 * <p>
 	 * 用匿名类而不是方法引用（{@code SessionRequestLane::submitCritical}）：
 	 * 方法引用在<b>求值</b>时就可能触发 {@code SessionRequestLane} 的类初始化（连带 actor 登记），

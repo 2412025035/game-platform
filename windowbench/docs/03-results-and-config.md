@@ -701,19 +701,18 @@ $cp = ($cp.Split(';') | Where-Object { $_ -notmatch ' ' }) -join ';'   # 剔掉�
 
 ## 六·四、发行包：这个工具要能拷到别的机器（含 Linux）上跑
 
-**当前状态（2026-10-26）**：自有副本去掉了 assembly profile，`mvn package` **不再产出** dist
-（理由见 `pom.xml` 顶部第 4 条）。描述文件 `src/main/assembly/assembly.xml` 与启动脚本
-`src/main/dist/` 仍保留、由 `AssemblyDescriptorTest` 守着，所以恢复时不必重写。
-本节描述的是**恢复后的目标形态**。
+**当前状态（2026-12-01）**：发行包由 **`-Pdist`** 显式开启（`mvn -pl windowbench -Pdist -DskipTests package`），
+默认构建仍不产出 —— 它需要 proto 产物，而干净检出上没有。已在 WSL（真实 Linux 内核）验证：
+解压后脚本可执行、`fleet --dry-run` 正常、proto 按发行根定位成功；
+证据 `platform-results/2026-12-01_t08-wsl-correctness-and-dist/`。
 
-**什么时候会遇到**：不在 IDE 里用，而是 `mvn package` 打成包拷到别的机器（通常是 Linux）上跑。
+**什么时候会遇到**：不在 IDE 里用，而是 `mvn -Pdist package` 打成包拷到别的机器（通常是 Linux）上跑。
 
-**做法**：`mvn -pl windowbench -am package -DskipTests` 产出 `target/` 下的
-`windowbench-1.0.0-dist/`（目录）+ `.tar.gz` + `.zip`。布局与 `旧版压测工程` 一致：
+**做法**：产出 `target/` 下的 `windowbench-1.0.0-dist/`（目录）+ `.tar.gz` + `.zip`。布局：
 `bin/`（本模块 class）+ `lib/`（全部依赖）+ `proto/`（PB 产物）+ `scenarios/`、`targets/`
 + `config/` + `windowbench.sh`/`.bat`。详细用法见 README §10。
 
-**四条必须记住的**：
+**五条必须记住的**：
 
 1. **proto 产物要随包发出，并且运行时能自己找到**。
    原版里它们由 `业务服工程` 的 `generate-sources` 生成；本副本没有那个生成步骤，
@@ -736,7 +735,14 @@ $cp = ($cp.Split(';') | Where-Object { $_ -notmatch ' ' }) -join ';'   # 剔掉�
    - 启动脚本在位且真的被打进包；包内路径与 `DistributionLayout` 常量一致（打包侧与运行侧的接口）；
    - 必须产出 `tar.gz`：**zip 不保证保留 `.sh` 的可执行位**（Linux 上变 `Permission denied`），
      实测 tar.gz 里是 `-rwxr-xr-x`。
-4. **脚本只做"定位根 + 拼 classpath + 转发参数"**：参数解析与默认值全在 Java 里。
+4. **`.sh` 必须是 LF，否则 Linux 上根本起不来**（2026-12-01 实测，阻断级）：
+   CRLF 让 shebang 变成 `#!/bin/bash\r`，执行报
+   `bash: ./windowbench.sh: /bin/bash^M: bad interpreter: No such file or directory`，
+   而包内容、jar、权限位看起来全都正常。`platform/.gitattributes` 钉了 `*.sh text eol=lf`；
+   守卫是 `AssemblyDescriptorTest.linuxLaunchScriptUsesLfLineEndings`（按磁盘字节查 CR）。
+   **同一缺陷在 `mainserver/src/main/dist/mainserver.sh` 也存在过**（85 行全 CRLF），
+   由 `mainserver` 的 `SourceHygieneTest` 同口径守着。
+5. **脚本只做"定位根 + 拼 classpath + 转发参数"**：参数解析与默认值全在 Java 里。
    两边各写一份必然漂移（这里补了默认端口、那边没补，行为就不一样了）。
 
 **构建环境上的两个坑**（不是本模块的问题，但会挡住打包）：

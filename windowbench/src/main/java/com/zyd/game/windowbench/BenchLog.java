@@ -32,7 +32,7 @@ import java.util.concurrent.locks.ReentrantLock;
  * 丢弃是有代价的（少了几条日志），所以 {@link #init()} 会把最终配置打印出来，不让人误以为"日志是全的"。
  *
  * <h2>为什么不用 SLF4J</h2>
- * 本模块 classpath 上同时存在多个 SLF4J 绑定（logback / slf4j-simple / log4j-slf4j-impl …），
+ * 本模块 classpath 上同时存在多个 SLF4J 绑定（logback / slf4j-simple / log4j-slf4j2-impl …），
  * 走门面等于"日志去哪由装配顺序决定"。这里直接用 log4j2 API + 程序化配置，行为是确定的，
  * 也不需要额外的配置文件（配置就在代码里，随代码一起评审）。
  *

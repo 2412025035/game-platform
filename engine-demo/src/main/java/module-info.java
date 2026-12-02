@@ -30,6 +30,14 @@ module com.zyd.game.engine.demo {
     requires io.netty.common;
     requires io.netty.handler;
     requires io.netty.transport;
+    /**
+     * epoll 的 Java 类（{@code io.netty.channel.epoll.Epoll}，{@code CheckPlatform} 用它做部署自检）
+     * 在 netty 4.2 里位于 {@code netty-transport-classes-epoll} 模块。
+     * 4.1 时这条不需要显式声明（那个 jar 没有模块描述符、落在 classpath 上），
+     * 4.2 起它是真模块，不写这条就报「包 io.netty.channel.epoll 在模块
+     * io.netty.transport.classes.epoll 中可见，但本模块未读取它」。
+     */
+    requires io.netty.transport.classes.epoll;
     requires org.slf4j;
 
     exports com.zyd.game.engine.client;

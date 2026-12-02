@@ -68,6 +68,9 @@
  *   <li>{@code item.reconcile}（2026-11-30 新增）—— <b>物品崩溃窗口的只读对账 CLI</b>：
  *       离线比对 GM {@code gm_item_command} 与游戏服 {@code user_item_command}/{@code user_item_ledger}，
  *       落盘 {@code reconcile.tsv} 与 {@code summary.txt}，绝不自动改库或补发。</li>
+ *   <li>{@code mail.retention}（2026-12-02 新增）—— <b>邮件保留清理 CLI</b>：按「到期时刻」把过期很久的
+ *       {@code gm_mail} 行先归档成 TSV 再批量删除。默认 dry-run，只有 {@code --apply} 才删；
+ *       与 {@code item.reconcile} 相反 —— 它<b>会删</b>，但删的只是玩家再也看不到、领不到的行。</li>
  * </ul>
  *
  * @see com.zyd.game.misc.key
@@ -81,6 +84,7 @@
  * @see com.zyd.game.misc.configparam.publish
  * @see com.zyd.game.misc.writebehind
  * @see com.zyd.game.misc.item.reconcile
+ * @see com.zyd.game.misc.mail.retention
  */
 module com.zyd.game.misc {
 
@@ -111,6 +115,7 @@ module com.zyd.game.misc {
     exports com.zyd.game.misc.item;
     exports com.zyd.game.misc.item.reconcile;
     exports com.zyd.game.misc.mail;
+    exports com.zyd.game.misc.mail.retention;
     exports com.zyd.game.misc.id;
     exports com.zyd.game.misc.time;
     exports com.zyd.game.misc.objectstorage;

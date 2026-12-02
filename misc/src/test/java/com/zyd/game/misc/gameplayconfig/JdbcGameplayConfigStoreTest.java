@@ -25,7 +25,7 @@ import com.zyd.game.jdbc.Jdbc;
 import com.zyd.game.misc.PlatformConfigFixture;
 
 /**
- * <b>真实数据库上的发布与读取契约</b>：验证 {@code db/11-platform-config.sql} 的两张表
+ * <b>真实数据库上的发布与读取契约</b>：验证 {@code db/schema/11-platform-config.sql} 的两张表
  * 与 {@link JdbcGameplayConfigPublisher} / {@link JdbcGameplayConfigStore} 的 SQL 真的对得上。
  *
  * <h2>它补的是纯逻辑用例补不到的那一段</h2>
@@ -33,7 +33,7 @@ import com.zyd.game.misc.PlatformConfigFixture;
  * {@code ON DUPLICATE KEY UPDATE} 没生效这些都不会编译失败，只会让发布「看起来成功但读不到」。
  *
  * <h2>为什么用真实建表脚本而不是另写一份测试样例</h2>
- * 这两张表是 <b>platform 自己的</b>，所以测试样例直接用 {@code db/11-platform-config.sql}：
+ * 这两张表是 <b>platform 自己的</b>，所以测试样例直接用 {@code db/schema/11-platform-config.sql}：
  * 脚本里加一列而用例没跟上时，这里会立刻红 —— 另写一份测试样例则会出现「测试样例是新的、线上脚本是旧的」
  * 这种最难查的漂移。脚本里的 {@code USE platform_config} 会被替换成测试库，
  * 用例<b>不会</b>碰生产库。

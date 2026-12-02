@@ -180,7 +180,7 @@
         </dependency>
         <dependency>
             <groupId>io.netty</groupId>
-            <artifactId>netty-codec</artifactId>
+            <artifactId>netty-codec-base</artifactId>
         </dependency>
         <dependency>
             <groupId>io.netty</groupId>
@@ -320,6 +320,61 @@
                     <scope>runtime</scope>
                 </dependency>
             </dependencies>
+        </profile>
+
+        <!--
+          ============================================================================
+          发行包 profile：dist（2026-12-01 恢复，显式开启）
+          ============================================================================
+
+          为什么是 profile 而不是默认绑定 package：发行包需要 **proto 产物**
+          （描述符集合 + cmd 映射），它们由外部业务服工程的 generate-sources 产出，
+          不在任何 jar 里。默认绑定会让「只有 platform/ 的干净检出」一打包就失败，
+          而失败点在 assembly（构建最后一步），前面几分钟白等。
+
+          用法（在 platform 下）：
+            mvn -pl windowbench -Pdist -DskipTests package
+          产物：windowbench/target/windowbench-1.0.0-dist/{,tar.gz,zip}
+
+          默认从仓库内的业务服参考工程取 proto 产物；在别的检出里用属性覆盖：
+            mvn -pl windowbench -Pdist -DskipTests package
+                -DprotoDescSetDirectory=<目录> -DprotoMappingDirectory=<目录>
+
+          注意（踩过）：assembly 对不存在的 <fileSet><directory> 是**静默跳过**的 ——
+          包能打出来、只是少 proto/ 或启动脚本，没有任何警告。所以打包后要检查包内容，
+          AssemblyDescriptorTest 也守着目录存在性。
+          ============================================================================
+        -->
+        <profile>
+            <id>dist</id>
+            <properties>
+                <protoDescSetDirectory>../../server/pjc5-mainserver/target/generated-sources/proto_desc_set</protoDescSetDirectory>
+                <protoMappingDirectory>../../server/pjc5-mainserver/target/generated-sources/proto_mapping</protoMappingDirectory>
+            </properties>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-assembly-plugin</artifactId>
+                        <executions>
+                            <execution>
+                                <id>dist</id>
+                                <phase>package</phase>
+                                <goals>
+                                    <goal>single</goal>
+                                </goals>
+                                <configuration>
+                                    <descriptors>
+                                        <descriptor>src/main/assembly/assembly.xml</descriptor>
+                                    </descriptors>
+                                    <!-- 不 attach：发行包不是 Maven 构件，装进本地仓库没有意义 -->
+                                    <attach>false</attach>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
         </profile>
     </profiles>
 

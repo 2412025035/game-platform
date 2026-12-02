@@ -3,7 +3,7 @@
 **状态：🚧 实施中（2026-11-30 用户定：现在做；原「⏸ 待定」作废）。**
 
 **已完成（2026-11-30）**：
-- DDL：`platform/db/14-platform-mail.sql`（`gm_mail`）+ `00-create-databases.sql` 加 `platform_mail` 库；
+- DDL：`platform/db/schema/14-platform-mail.sql`（`gm_mail`）+ `00-create-databases.sql` 加 `platform_mail` 库；
   本机 MySQL 5.7 两遍退出码 0，15 列齐全。
 - 共享层 `misc.mail`：`MailType`（SYSTEM / ACTIVITY / COMPENSATION）、
   `MailAttachment` / `MailAttachments`（`type:defineId:amount;…` 与 `gm_item_command.ItemsText` 同格式）、
@@ -28,7 +28,7 @@
 3. 需要发「大批量、可撤回、有有效期」的奖励 —— 这几种用直发做不出来。
 
 **本文只作设计留档**：不改代码、不建表、不进 `database-schema.md` 的现行表清单。
-建表 SQL 落地时放 `platform/db/`，本文不维护第二份 DDL。
+建表 SQL 落地时放 `platform/db/schema/`，本文不维护第二份 DDL。
 
 ## 1. 为什么改
 

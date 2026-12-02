@@ -3,6 +3,7 @@ package com.zyd.game.windowbench;
 import org.junit.Assume;
 import org.junit.Test;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -49,8 +50,8 @@ public class AssemblyDescriptorTest {
      */
     private static final java.util.Map<String, String> PROPERTY_PATHS = java.util.Map.of(
             "${project.build.outputDirectory}", "target/classes",
-            "${protoDescSetDirectory}", "../business-server/target/generated-sources/proto_desc_set",
-            "${protoMappingDirectory}", "../business-server/target/generated-sources/proto_mapping");
+            "${protoDescSetDirectory}", "../../server/pjc5-mainserver/target/generated-sources/proto_desc_set",
+            "${protoMappingDirectory}", "../../server/pjc5-mainserver/target/generated-sources/proto_mapping");
 
     /**
      * 这些属性的目标目录由 {@code 业务服工程} 的构建产出，干净检出上还没有 ——
@@ -196,6 +197,39 @@ public class AssemblyDescriptorTest {
         assertTrue("必须产出 tar.gz —— zip 不保证保留 .sh 的可执行位，Linux 上会变成"
                 + "'Permission denied'", xml.contains("<format>tar.gz</format>"));
         assertTrue("也产出 zip，方便 Windows 上直接解压", xml.contains("<format>zip</format>"));
+    }
+
+    /**
+     * 发行包里的 Linux 启动脚本必须是 LF。
+     * <p>
+     * 触发条件：在 Windows 上编辑 {@code src/main/dist/*.sh}（编辑器默认 CRLF），再打包分发。
+     * 后果：shebang 变成 {@code #!/bin/bash\r}，Linux 上执行直接报
+     * {@code /bin/bash^M: bad interpreter: No such file or directory}；而包内容、jar、权限位
+     * 看起来全都正常 —— 2026-12-01 在 WSL 上实测踩到，才补上这条（见 {@code platform/.gitattributes}）。
+     */
+    @Test
+    public void linuxLaunchScriptUsesLfLineEndings() throws IOException {
+        Path dist = locateModuleRoot().resolve("src/main/dist");
+        List<Path> scripts = new ArrayList<>();
+        try (var walk = Files.walk(dist)) {
+            walk.filter(Files::isRegularFile)
+                    .filter(path -> path.getFileName().toString().endsWith(".sh"))
+                    .forEach(scripts::add);
+        }
+        assertTrue("src/main/dist 下必须有 .sh（否则这条守卫空转）: " + dist, !scripts.isEmpty());
+
+        List<String> withCr = new ArrayList<>();
+        for (Path script : scripts) {
+            for (byte b : Files.readAllBytes(script)) {
+                if (b == '\r') {
+                    withCr.add(script.getFileName().toString());
+                    break;
+                }
+            }
+        }
+        assertTrue("Linux 启动脚本不能含 CR：CRLF 会让 shebang 变成 /bin/bash\\r，"
+                + "执行时报 bad interpreter。用 LF 重存（git 侧见 platform/.gitattributes）：" + withCr,
+                withCr.isEmpty());
     }
 
     /**

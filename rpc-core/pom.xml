@@ -33,7 +33,7 @@
 
       ## 没有 module-info（与 mainserver 同一个理由）
 
-      gRPC 1.62.2 的 jar 全是自动模块，模块名由**文件名**推导（grpc.netty 等）。
+      gRPC 1.82.0 的 jar 全是自动模块，模块名由**文件名**推导（grpc.netty 等）。
       gson 在 DEP02 落地时刚证明过：小版本升级就能让模块名从 gson 变成 com.google.gson。
       给一个依赖 20 多个第三方 jar、且名字都不由我们控制的模块写 module-info，
       等于给一堆会变的字符串写永久契约。等上游发布真正的 module-info.class 再写。
@@ -57,7 +57,7 @@
     </build>
 
     <dependencies>
-        <!-- 版本由父 pom 统一（grpc.version），见父 pom 里「为什么是 1.62.2 + netty 4.1.139」。 -->
+        <!-- 版本由父 pom 统一（grpc.version），见父 pom 里「为什么是 1.82.0 + netty 4.1.139」。 -->
         <dependency>
             <groupId>io.grpc</groupId>
             <artifactId>grpc-api</artifactId>

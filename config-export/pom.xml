@@ -81,6 +81,36 @@
                     </execution>
                 </executions>
             </plugin>
+
+            <!--
+              发行包（2026-12-01）：target/config-export-<版本>-deploy/（目录）+ .zip + .tar.gz，
+              布局见 src/main/assembly/assembly.xml。给「不想装 Maven / 不碰源码」的使用者：
+              解压后双击 bin/start-config-studio.cmd 就能用。
+
+              版本显式写：父 pom 的 pluginManagement 里没有 assembly 插件（只有 compiler /
+              surefire / source / javadoc），与 gm 的写法一致。
+
+              必须在 package 阶段：它要拷 target/ 下已经打好的 jar 与依赖。
+            -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-assembly-plugin</artifactId>
+                <version>3.8.0</version>
+                <configuration>
+                    <descriptors>
+                        <descriptor>src/main/assembly/assembly.xml</descriptor>
+                    </descriptors>
+                </configuration>
+                <executions>
+                    <execution>
+                        <id>studio-deploy-kit</id>
+                        <phase>package</phase>
+                        <goals>
+                            <goal>single</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
         </plugins>
     </build>
 

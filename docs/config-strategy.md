@@ -3,7 +3,7 @@
 > 最后更新：2026-11-25（第二版：确定 JSONL、重排优先级为「书写易 > 读取易 > 落库易」、校验分两档、补实现设计）
 >
 > 这份文件回答**为什么这样分、改哪个维度会影响什么**。表结构与字段清单不写在这里
-> （见 `export/README.md` 的登记表与各表 schema 声明），建库 SQL 在 `platform/db/`。
+> （见 `export/README.md` 的登记表与各表 schema 声明），建库 SQL 在 `platform/db/schema/`。
 > 规则出处：`.github/copilot-instructions.md` §三（工具优先 Java）、§八（数据库与初始化）。
 >
 > **外部 `server/`（pjc5）与仓库根的 `export/`（旧导表工具与 476 个描述符）只作参考。**
@@ -38,7 +38,7 @@
 | D11 | 导出落库生成**增量 SQL**，工具不直连生产库 | **已定** | §10 |
 | D12 | 导出操作要可视化（`config-studio` 本地 Web，复用 gm 的 Boot 栈） | 方向**已定**，实现**待定** | §11 |
 | D13 | 服务端产物格式：**JSONL**（客户端产物仍为 JSON） | **已定（2026-11-25）** | §12.1 |
-| D14 | 嵌套的载体规则：数量 1 → 同行参数列，数量 N → 子表 | **已定（2026-11-25）**；战斗 AI 与技能效果两处待确认 | §12.4 |
+| D14 | 嵌套的载体规则：数量 1 → 同行参数列，数量 N → 子表 | **已定（2026-11-25）**；**技能效果已确认不需要第 4 层**（`battleSkillId` 是引用，2026-12-02 核对 `hero.xml`）；**战斗 AI 缺表**（本仓库无该配置，待产品/战斗策划提供） | §12.4 |
 | D15 | 工作簿规模上限（≤12 sheet / ≤5 万行） | 待验证 | §5 |
 | D16 | 值变换范围：只支持「同值不同写法」（默认值 / 枚举别名） | **已定**（2026-11-25），实现待定 | §4.4.1 |
 | D17 | 描述符持有 schema 与布局；Excel 只填数据 | **已定**，已实现（`TableDescriptor` / `SheetDescriptor` / `DescriptorParser` / `SchemaBinder`） | §4.2 / §14.3 |
@@ -658,9 +658,15 @@ npm run build      # 产物写到 ../src/main/resources/studio/，提交它
 **入口**：`java -cp "<config-export 的 classpath>" com.zyd.game.config.export.ConfigStudioMain
 --port=8765 --root=platform\export`（默认只监听 127.0.0.1；端口与 gm 的 17000 错开）。
 
-**一键启动**：`platform\start-config-studio.cmd`（自动定位 JDK 25+ 与 Maven、构建
+**一键启动**：`platform\config-export\start-config-studio.cmd`（自动定位 JDK 25+ 与 Maven、构建
 `config-schema` + `config-export` 后起服务；描述符根默认 `platform/export`，
 产物按规则推导为 `platform/common_conf`）。
+
+**发行包**（2026-12-01）：`mvn -pl config-export -am package` 产出
+`config-export/target/config-export-1.0.0-deploy.zip`（同目录还有 `-deploy/` 与 `.tar.gz`），
+布局见 `config-export/src/main/assembly/assembly.xml`，使用者说明见
+`config-export/src/main/dist/README.md`。包内 `bin/start-config-studio.cmd` 与源码树是
+**同一份脚本**：靠 `bin\` 的同级有没有 `lib\` 判断走发行包还是源码树布局。
 
 **目录记忆**（2026-11-30 用户定）：页面用下拉框保留最近用过的描述符目录（最多 10 个，
 最近用的排最前，可移除），存在 `~/.config-studio/roots.json`，所以关掉服务再开不用重选。
@@ -801,10 +807,23 @@ TSV 因为制表符就是空白，默认 word-diff 即可逐字段高亮。
 **层数**：由数据基数决定，不由偏好决定。但**每超过 3 层，要在 `export/README.md` 写一句
 「为什么不能再合并」**；没有这句理由的 4 层结构，通常是上一层的字段被误当成实体。
 
-**仍待确认的只有两处**（不影响其他 11 个子模块）：
+**两处的确认结果（2026-12-02 核对本仓库数据后）**：
 
-- [ ] 战斗 AI 的 phase 有几种、每种几个参数 → 决定它是「同行参数列」还是「按 phase 拆表」
-- [ ] 技能效果是否真的需要第 4 层（武将 → 技能 → 技能等级 → 效果）
+- [x] **技能效果不需要第 4 层**（证据：`server/common_conf/material/hero/hero.xml`）。
+  实际结构是三层：`Hero`（105 个）→ `HeroSkill`（按 `heroDefineId`，105 个）→
+  `HeroSkillUnit`（1145 行，含 `skillId` + `skillLevel` + `battleSkillId`）。
+  **效果不在武将配置里嵌套**：它是 `battleSkillId`（如 `351000102`）**引用**战斗侧的技能表 ——
+  按 D14 的形态分类属**形态 5（引用/外键）**，不是「深链子表」。
+  所以导出按三张表做：`hero` / `hero_skill`（按 heroDefineId 分组）/ `hero_skill_unit`；
+  效果表由战斗侧自己的表提供，**不要**为了「看起来完整」在武将配置里再嵌一层。
+- [ ] **战斗 AI 的 phase：本仓库没有这张表，暂时无法定**。
+  核对过三处：`server/common_conf/battle/` 只有 `pve_battle.xml`（整份文件只有
+  `root` / `Battle` / `Wave` 三种标签，是 battleId→waveId 的索引）与 `pve_battle_config.xml`
+  （同样的索引表）；`server/common_conf/robot/robot.xml` 是**机器人武将生成**（权重表）；
+  `pjc5-battleserver` 源码里没有 AI 相关类。
+  所以「phase 有几种、每种几个参数」**不是代码问题、是缺输入**：需要产品/战斗策划提供
+  那张表（或确认它在哪个工程里）。在此之前**不要**为它预设结构 —— 猜错的代价是
+  导出侧与战斗侧各写一套 phase 语义。
 
 ## 13. 实现状态
 

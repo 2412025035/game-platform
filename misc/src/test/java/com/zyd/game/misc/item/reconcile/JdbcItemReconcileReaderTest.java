@@ -34,7 +34,7 @@ import com.zyd.game.misc.PlatformConfigFixture;
 
 /**
  * {@link JdbcItemReconcileReader} 与 {@link ItemCrashWindowReconcileMain} 的真实 MySQL 端到端测试：
- * 用真实 DDL（{@code 12-platform-item.sql} + {@code 13-platform-gm.sql}）建独立测试库，
+ * 用真实 DDL（{@code schema/12-platform-item.sql} + {@code schema/13-platform-gm.sql}）建独立测试库，
  * 模拟对齐、崩溃窗口缺失、有流水无命令记录三种场景，验证只读对账与落盘退出码。
  */
 public class JdbcItemReconcileReaderTest {
@@ -222,11 +222,11 @@ public class JdbcItemReconcileReaderTest {
     }
 
     private static Path locateScript(String scriptName) {
-        Path direct = Path.of("db", scriptName);
+        Path direct = Path.of("db", "schema", scriptName);
         if (Files.isRegularFile(direct)) {
             return direct;
         }
-        Path parent = Path.of("..", "db", scriptName);
+        Path parent = Path.of("..", "db", "schema", scriptName);
         if (Files.isRegularFile(parent)) {
             return parent;
         }

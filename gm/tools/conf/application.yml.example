@@ -1,0 +1,77 @@
+# GM 部署配置（外部覆盖）。
+#
+# 用法：复制成 conf/application.yml 再填。启动脚本用
+#   --spring.config.additional-location=file:conf/
+# 加载它，优先级高于 jar 内 application.yml。这里只写「要覆盖的键」；
+# 监听地址、审计开关、物品对端、运营参数等键在 jar 内 yml 里有默认值与说明。
+#
+# 口令摘要怎么来：
+#   bin\gm-hash.bat <明文>      （Windows）
+#   bin/gm-hash.sh  <明文>      （Linux）
+# 输出整串（含 {bcrypt}）原样填进 password，不要只取 $2a$ 之后的部分。
+
+gm:
+  security:
+    # 操作员表：**必填**。缺这一项进程拒绝启动（fail-closed，不存在「无认证」模式）。
+    # 角色名不带 ROLE_ 前缀（框架自动补）：
+    #   GM_VIEWER   = 只读（概览 / 操作记录 / 用户物品 / 查询类）
+    #   GM_OPERATOR = 可发放物品、改运营参数、发/撤邮件
+    # 只读角色不能做写操作；运维通常两个都配。
+    operators:
+      - username: ops
+        password: "{bcrypt}$2a$10$REPLACE_WITH_GM_HASH_OUTPUT"
+        roles:
+          - GM_VIEWER
+          - GM_OPERATOR
+
+    # 跨域来源：前端（gm-web）与后端**不同来源**时才配。
+    # 同源部署（nginx 同一站点反代 /api）留空数组即可，这是推荐做法。
+    # 写完整来源（协议 + 主机 + 端口，不含路径），不能写 *（带凭据的跨域不接受通配）。
+    # 例：
+    #   allowed-origins:
+    #     - https://gm.example.com
+    cors:
+      allowed-origins: []
+
+# ---------------------------------------------------------------------------
+# 以下都是可选覆盖项，默认值见 jar 内 application.yml。取消注释再改。
+# ---------------------------------------------------------------------------
+
+# 监听地址：默认 127.0.0.1:17000。
+# 管理端直接对外等于把后门挂在公网；远程暴露必须放在受控 TLS 入口之后。
+# server:
+#   address: 127.0.0.1
+#   port: 17000
+
+# 审计库（platform_gm）。默认 enabled=true，开了就必须配库，缺 url 会拒绝启动。
+# 口令建议走环境变量，避免写进文件：
+#   GM_AUDIT_DB_URL / GM_AUDIT_DB_USER / GM_AUDIT_DB_PASSWORD
+# gm:
+#   audit:
+#     enabled: true
+#     jdbc:
+#       url: jdbc:mariadb://127.0.0.1:3306/platform_gm?permitMysqlScheme=true
+#       username: gm
+#       password: REPLACE_ME
+#       driver: ""
+
+# 物品查询对端（游戏服互调）。不配 host 时物品接口回 503 + 原因码（不是空背包）。
+# gm:
+#   item:
+#     peer:
+#       host: 127.0.0.1
+#       port: 0
+#       deadline-ms: 2000
+#       token: ""
+
+# 运营参数管理：默认关闭（关着时接口不存在，访问得到 404）。
+# 启用时 env 与 jdbc.url 都必须配；hotfix-keys 是允许 GM 热改的键白名单。
+# gm:
+#   params:
+#     enabled: false
+#     env: dev
+#     jdbc:
+#       url: jdbc:mariadb://127.0.0.1:3306/platform_config?permitMysqlScheme=true
+#       username: gm
+#       password: REPLACE_ME
+#     hotfix-keys: activity.openCost

@@ -86,7 +86,7 @@
           protobuf-java：message.MessageUtil 直接用 MessageOrBuilder / TextFormat，
           所以是 compile 作用域、不是 test（这条在 engine 模块踩过：误写成 test 会以
           "找不到符号 com.google.protobuf.MessageOrBuilder" 的形式失败，报错指向协议库，
-          看不出是作用域写错）。版本由父 pom 统一（3.21.12，理由见父 pom）。
+          看不出是作用域写错）。版本由父 pom 统一（4.36.2，理由见父 pom）。
         -->
         <dependency>
             <groupId>com.google.protobuf</groupId>

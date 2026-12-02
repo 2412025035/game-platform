@@ -962,8 +962,12 @@ java -cp "<engine + engine-demo + 依赖>" com.zyd.game.engine.demo.CheckPlatfor
 
 | 平台 | 实现 | 线程名 | 备注 |
 |---|---|---|---|
-| Linux（x86_64，原生库在 classpath） | `EpollEventLoopGroup` + `EpollDatagramChannel` / `EpollServerSocketChannel` | `Epoll--WorkerEventLoop-N` | 生产目标 |
-| Windows / macOS / Linux 缺原生库 | `NioEventLoopGroup` + `NioDatagramChannel` / `NioServerSocketChannel` | `Nio--WorkerEventLoop-N` | 开发机常态 |
+| Linux（x86_64，原生库在 classpath） | `MultiThreadIoEventLoopGroup` + `EpollIoHandler.newFactory()` + `EpollDatagramChannel` / `EpollServerSocketChannel` | `Epoll--WorkerEventLoop-N` | 生产目标 |
+| Windows / macOS / Linux 缺原生库 | `MultiThreadIoEventLoopGroup` + `NioIoHandler.newFactory()` + `NioDatagramChannel` / `NioServerSocketChannel` | `Nio--WorkerEventLoop-N` | 开发机常态 |
+
+> 2026-12-02：netty 4.2 里 `EpollEventLoopGroup` / `NioEventLoopGroup` 已标记 `@Deprecated`
+> （它们只是 `MultiThreadIoEventLoopGroup` 的薄包装），所以改用后者 + `IoHandler` 工厂。
+> 行为不变：同一组 `MultiThreadIoEventLoopGroup`、同样的线程名、同样的 `Epoll.isAvailable()` 判定。
 
 **启动日志第一行必须核对**（2026-10-20 起带原因，且**Linux 上是 WARN**）：
 

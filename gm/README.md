@@ -1,6 +1,8 @@
-# gm
+# gm（后端）
 
-GM 管理端。**独立进程**，Spring Boot 4.2 + JDK 25。
+GM 管理端**后端**。独立进程、纯 API，Spring Boot 4.2 + JDK 25。
+页面是同级的独立模块 [`gm-web`](../gm-web/README.md)（静态托管 / nginx），
+**前后端分离部署**：本进程不再托管 `/` 与 `/assets/**`。
 
 ## 定位
 
@@ -9,7 +11,8 @@ GM 管理端。**独立进程**，Spring Boot 4.2 + JDK 25。
 不直连用户库，也**没有用户物品库的写权限**。
 
 ```text
-浏览器 → gm（认证 / 权限 / 目标范围 / 预览审批 / 操作记录）
+浏览器 → gm-web（静态站点：登录表单 / 六个页面）
+        → gm（认证 / 权限 / 目标范围 / 预览审批 / 操作记录）
         → server-rpc（有类型契约）
         → mainserver（用户所有者 → 用户串行上下文 → 物品领域 → 持久化）
 ```
@@ -19,7 +22,20 @@ GM 管理端。**独立进程**，Spring Boot 4.2 + JDK 25。
 管理面的故障域必须与玩家面分开：GM 页面报错、重启、被扫描都不该影响登录与战斗。
 反过来，GM 停机时玩家照常上线，只是没人能管理 —— 这是可接受的降级。
 
-## 当前状态（GM01 + 认证，2026-11-25；**界面 2026-11-27**）
+## 为什么前端也拆出去（2026-11-30）
+
+页面与接口的发布节奏不同：改一个按钮不该重启管理进程，换一套接口也不该重新发前端。
+拆开后两边各自是独立部署件：
+
+| 模块 | 部署件 | 内容 |
+|---|---|---|
+| `gm`（本模块） | `gm-1.0.0.jar`（Boot fat jar） | `/api/**` + `/actuator/health` |
+| `gm-web` | `gm-web-1.0.0.jar` / `frontend/dist/`（静态站点） | 页面、登录表单、运行时配置 `config.js` |
+
+代价：跨域从「浏览器同源自动带 Basic 凭据」变成「前端自己收集凭据、后端显式放行来源」，
+见下面的「跨域」一节。
+
+## 当前状态（GM01 + 认证，2026-11-25；界面 2026-11-27；**前后端拆分 2026-11-30**）
 
 已完成：
 
@@ -56,38 +72,46 @@ GM 管理端。**独立进程**，Spring Boot 4.2 + JDK 25。
   开启后缺 `gm.mail.jdbc.url` 拒绝启动。`MailId` 由应用侧生成（`gm.mail.node-id`，
   **同一环境内每个进程必须不同**），不是数据库自增 —— 自增会强迫同步回读 id、无法批量刷库；
 - **口令摘要生成工具** `com.zyd.game.gm.tools.GmPasswordHash`；
-- **管理界面（2026-11-27）**：Vue 3.5.13 + Element Plus 2.8.8（Vite 构建，产物提交在
-  `src/main/resources/static/`，**`mvn install` 不依赖 node**）。五个页面：概览 / 操作记录 /
-  用户物品 / 物品发放（含「按命令 id 查询与重试」和「未定案清单」）/ 运营参数（base → 覆盖 →
-  谁/为什么/何时到期，白名单外的键按钮禁用并说明原因）。**页面外壳要求
-  `GM_VIEWER`**：导航到 `/` 时浏览器弹 Basic 口令框，之后同源的 `/api` 调用自动带凭据 ——
-  若把 `/` 设成 permitAll，页面能开但每个 `fetch` 都 401，而 fetch 的 401 不会弹框；
-- 125 条用例（2026-11-27）：审计写入 11 + 查询参数 7 + 控制器 6 + 真库审计 4 + HTTP/认证面 16 +
-  操作员表拒绝路径 9 + 摘要工具 2 + 版本对齐守卫 1 + 物品查询 4 + 发放命令 6 + 意图文本 5 +
-  受理状态机 12 + 发放接口 7 + 真库命令表 7 + **运营参数 18** + **前端产物守卫 4**。
+- **跨域（2026-11-30）**：`gm.security.cors.allowed-origins` 显式列出前端来源
+  （默认空 = 只接受同源 / 反向代理）；预检放行、允许 `Authorization` 头与凭据。
+  前端（`gm-web`）的登录表单按请求头发 Basic 凭据 —— 浏览器不再因为导航到本进程而弹口令框；
+- **后端用例 159 条（2026-12-01，其中 11 条需要真库的按条件跳过）**：审计写入 11 + 查询参数 7 +
+  控制器 6 + 真库审计 4（跳过）+ HTTP/认证/跨域面 19 + 操作员表拒绝路径 9 + 摘要工具 2 +
+  版本对齐守卫 1 + 物品查询 4 + 发放命令 6 + 意图文本 5 + 受理状态机 12 + 发放接口 7 +
+  真库命令表 7（跳过）+ 运营参数 18 + 邮件 8 + **部署包守卫 8** + **部署工具 11**。
+  **前端产物守卫 4 条在 `gm-web`**（源码与 `dist/` 的一致性、`config.js` 是否随产物发布）。
 
-**改界面时**（产物已提交，构建链不在 Maven 生命周期里）：
+**改界面时**（前端在 `gm-web`，产物已提交，构建链不在 Maven 生命周期里）：
 
 ```powershell
-cd platform\gm\frontend
+cd platform\gm-web\frontend
 npm install      # 首次
-npm run build    # 产物写到 ../src/main/resources/static/，一起提交
+npm run build    # 产物写到 ../dist/，一起提交
 ```
 
-改了 `frontend/src` 忘了 `npm run build`，`GmBundleTest` 会红（按内容哈希比对）；
-删过资源文件后还要删 `gm/target/classes/static`（Maven 只复制不删除，残留会被打进 jar）。
+改了 `frontend/src`（或 `public/`、`index.html`、`vite.config.mjs`）忘了 `npm run build`，
+`gm-web` 的 `GmWebBundleTest` 会红（按内容哈希比对）。部署见
+[`gm-web/README.md`](../gm-web/README.md)。
 
 **未完成**：权限范围（按区服/环境细分，当前发放与查询同属 `GM_VIEWER`/`GM_OPERATOR`）、
 表单登录与 CSRF（当前是 Basic + 无状态会话，所以 `csrf().disable()` 是对的）、审批流、导出。
 
 ## 生成口令摘要
 
-发布件是 Spring Boot fat jar，业务类在 `BOOT-INF/classes` 里，**`java -cp gm.jar` 找不到入口类**。
-实测可用的调用方式（`platform-results/2026-11-25_gm02-security/`）：
+部署包里用工具（推荐）：
+
+```powershell
+bin\gm-tool.bat hash 你的口令        # Linux: bin/gm-tool.sh hash 你的口令
+# -> {bcrypt}$2a$10$....
+```
+
+直接从仓库的 jar 调（不经过部署包）也可以。发布件是 Spring Boot fat jar，业务类在
+`BOOT-INF/classes` 里，**`java -cp gm.jar` 找不到入口类**；实测可用的调用方式
+（`platform-results/2026-11-25_gm02-security/`）：
 
 ```powershell
 java -Dloader.main=com.zyd.game.gm.tools.GmPasswordHash `
-     -cp gm-1.0.0.jar org.springframework.boot.loader.launch.PropertiesLauncher '你的口令'
+     -cp target/gm-1.0.0.jar org.springframework.boot.loader.launch.PropertiesLauncher '你的口令'
 # -> {bcrypt}$2a$10$....
 ```
 
@@ -96,16 +120,16 @@ java -Dloader.main=com.zyd.game.gm.tools.GmPasswordHash `
 ## 构建与运行
 
 ```powershell
-# 在 platform 下（聚合构建，一条命令构建全部）
+# 在 platform 下（聚合构建，一条命令构建全部；gm-web 与 gm 都会构建）
 mvn install
 
-# 只构建本模块
+# 只构建本模块（后端）；package 会额外产出部署包（见下一节）
 cd gm
-mvn install
+mvn package
 
 # 起进程（默认只监听 127.0.0.1:17000）
-# 注意：不配操作员会拒绝启动，先看下面「生成口令摘要」
-java -jar gm-1.0.0.jar `
+# 注意：不配操作员会拒绝启动，先看上面「生成口令摘要」
+java -jar target/gm-1.0.0.jar `
   "--gm.security.operators[0].username=ops" `
   "--gm.security.operators[0].password={bcrypt}$2a$10$...." `
   "--gm.security.operators[0].roles[0]=GM_VIEWER"
@@ -121,12 +145,90 @@ curl.exe http://127.0.0.1:17000/actuator/health
 curl.exe -u ops:你的口令 http://127.0.0.1:17000/api/gm/info
 ```
 
+## 部署包（真实部署用这个）
+
+脚本与模板统一放在模块根的 [`tools/`](tools/)（`tools/bin` 启动脚本、`tools/conf` 模板、
+`tools/nginx` 样例、`tools/README.md` 部署说明），`mvn package` 把它们映射进包里的
+`bin/` 与包根（描述文件 `src/main/assembly/assembly.xml`）：
+
+```text
+target/gm-1.0.0-deploy.zip        （也有 .tar.gz 与解压好的目录）
+  gm-deploy/
+    gm.jar                       后端 fat jar（固定名，脚本不依赖版本号）
+    bin/gm.bat   bin/gm.sh       起后端（薄脚本）
+    bin/gm-tool.bat  .sh         部署工具：init / hash / check
+    conf/application.yml.example 配置模板（手工维护时的参考）
+    web/                         前端静态站点（gm-web 的 dist）
+    nginx/gm.conf.example        同源站点样例
+    README.md                    部署说明
+    LICENSE / NOTICE / THIRD-PARTY-LICENSES.md / COMMERCIAL-LICENSE.md
+```
+
+两步（解压后）：
+
+```powershell
+# 1) 初始化：生成 {bcrypt} 摘要并写出 conf\application.yml（只做一次）
+#    口令含空格或 cmd 特殊字符（& | ^ < >）时用双引号括起来
+bin\gm-tool.bat init --password=你的口令
+
+# 2) 起进程
+bin\gm.bat
+```
+
+`gm-tool` 的其它用法：`init --cors-origin=...`（跨域部署）、
+`init --audit-url=... --audit-user=... --audit-password=...`（审计库）、
+`init --password-hash=...`（不传明文）、`hash <口令>`、`check`、`--force`。
+`init` 先用服务端同一套规则校验，再写文件 —— 「初始化成功」等于「进程起得来」；
+没给 `--audit-url` 时显式关闭审计并打 WARN（生产必须配）。
+细节见 [`tools/README.md`](tools/README.md)。
+
+脚本只做「定位部署根 → 拼 JVM 选项 → 交给 `java -jar gm.jar`」，
+配置一律走 `--spring.config.additional-location=file:conf/`；
+`.bat` 是纯 ASCII（cmd 按 OEM 代码页读，中文会毁掉脚本），`.sh` 是 LF。
+守卫用例 `DeployKitTest`（8 条）守着：描述文件引用的目录都存在、脚本确实来自 `tools/`
+且映射成 `bin/`、注释里没有 `--`、`.bat` 无中文、`.sh` 无 CRLF、启动脚本指向
+`gm.jar` 与 `conf/`、部署工具走 `GmDeploy` + `PropertiesLauncher`、
+配置模板是合法 YAML 且带操作员表与 CORS、nginx 样例反代 `/api`；
+`GmDeployTest`（11 条）守着 init/hash/check 的行为。
+
+部署包里的 `web/` 与 `gm-web` 是同一份产物：单机部署时一个包解压即用；
+前后端分开部署时把 `web/` 单独拷到静态托管机即可（见 [`gm-web/README.md`](../gm-web/README.md)）。
+
+## 前端怎么连上来（同源代理 vs 跨域）
+
+前端是独立部署件（`gm-web`），有两种接法，**优先第一种**：
+
+| 接法 | 前端 `config.js` | 后端 `GM_CORS_ALLOWED_ORIGINS` | 说明 |
+|---|---|---|---|
+| **同源（推荐）** | 留空 | 留空 | nginx 同一个站点：`/` 与 `/assets/**` 指向前端目录，`/api` 与 `/actuator` 反代到 `127.0.0.1:17000`。不需要跨域，也不需要放宽 CORS |
+| 跨域 | 后端完整来源，例如 `http://gm-api.example.com` | 前端的完整来源，例如 `https://gm.example.com` | 必须两边都配：只配一边的表现是「预检没有 ACAO 头」或「403 Invalid CORS request」 |
+
+跨域时浏览器会先发预检（前端用 `Authorization` 头带 Basic 凭据，那是非简单头）。
+后端只放行配置里列出的来源，**默认一个都不放行** —— 管理端不放宽边界是默认姿态。
+
+nginx 同源示例：
+
+```nginx
+server {
+  listen 443 ssl;
+  server_name gm.example.com;
+  root /srv/gm-web;            # gm-web 的 dist（或解压 gm-web-1.0.0.jar）
+  location / { try_files $uri $uri/ /index.html; }
+  location /api/      { proxy_pass http://127.0.0.1:17000; }
+  location /actuator/ { proxy_pass http://127.0.0.1:17000; }
+}
+```
+
+> 本进程**不再有 `/` 页面**：带凭据访问 `/` 会得到 403（`anyRequest().denyAll()`），
+> 这是刻意的，用来防止「把静态托管又塞回后端」。
+
 ## 配置键
 
 | 键 | 默认 | 说明 |
 |---|---|---|
 | `GM_BIND_ADDRESS` | `127.0.0.1` | 监听地址。**默认只监听回环**：管理端直接对外等于把后门挂在公网 |
 | `GM_PORT` | `17000` | 监听端口 |
+| `GM_CORS_ALLOWED_ORIGINS` | 空（**不放行任何跨域**） | 允许跨域访问的前端来源，逗号分隔，写完整来源（协议 + 主机 + 端口，不含路径），**不能写 `*`**（带凭据的跨域请求不接受通配）。留空 = 只接受同源 / 反向代理 |
 | `gm.security.operators` | **无默认** | 操作员表；**缺这项进程拒绝启动**（fail-closed） |
 | `gm.security.operators[*].username` | — | 登录名，不允许重复 |
 | `gm.security.operators[*].password` | — | 只接受 `{bcrypt}$2a$...` 摘要；明文与 `{noop}` 都会被拒 |
@@ -151,7 +253,7 @@ curl.exe -u ops:你的口令 http://127.0.0.1:17000/api/gm/info
 
 ## 审计
 
-每条请求一行写进 `platform_gm`.`gm_audit_log`（DDL：`db/13-platform-gm.sql`，
+每条请求一行写进 `platform_gm`.`gm_audit_log`（DDL：`db/schema/13-platform-gm.sql`，
 清单：`docs/database-schema.md` §4.6d）。**被拒绝的请求也记** —— 连续 401 是口令爆破，
 连续 403 是越权试探，只记成功请求等于把这两类信号丢掉。
 
@@ -165,13 +267,11 @@ curl.exe -u ops:你的口令 http://127.0.0.1:17000/api/gm/info
 审计过滤器在 **Basic 认证之前**：放到之后会漏掉口令错误的 401（那是爆破信号）。
 实测证据与 1:1 注入验证见 `platform-results/2026-11-25_gm03-audit/`。
 
-**静态资源不进审计**（`GmAuditProperties.DEFAULT_SKIP_PATHS`）：`/assets/`、`/index.html`、
-`/favicon.ico` 被排除，**`/` 保留**。理由不是"省行数"：一次页面加载会带 3 条
-`index.html` + `index-*.js` + `index-*.css`，而它们不携带任何「谁做了什么」的信息，
-审计是证据，不能被噪音淹掉。`/` 之所以保留，是因为它代表「有人打开了管理端」——
-那是唯一能看出「谁在用这个后台」的信号，一次加载只有一行。
-守卫用例 `AuditFilterTest.skipsStaticAssetsButNotThePageItself`（1:1：还原默认值 → 该条红，
-消息「静态资源不该进审计：3」）。
+**只跳过健康探针**（`GmAuditProperties.DEFAULT_SKIP_PATHS` = `/actuator/health`）。
+2026-11-30 前后端拆分后，页面与静态资源不再经过本进程，到达这里的请求都是接口调用，
+每一条都携带「谁做了什么」，不该再跳过。原来「打开页面」那条信号，现在体现为第一条
+API 调用（通常是 `GET /api/gm/info`），它同样落在审计里。
+守卫用例 `AuditFilterTest.skipsOnlyTheHealthProbe`（1:1：把 `/api/gm/info` 加回跳过列表 → 该条红）。
 
 已知边界：`ClientIp` 记的是 `getRemoteAddr()`，反向代理后是**代理地址**。
 要拿到真实 IP 必须显式配置「信任哪些代理」再解析 `X-Forwarded-For` ——
@@ -247,6 +347,9 @@ curl.exe -u ops:口令 -X DELETE "http://127.0.0.1:17000/api/gm/config-params/ac
 
 - platform 父 pom 钉 `slf4j-api 1.7.36` / `log4j2 2.17.2`，Boot 4.2 要求 slf4j 2.x，
   两者混搭在**启动期**崩（`NoClassDefFoundError: StatusLogger`），不是编译失败；
+  **2026-12-01 更新**：platform 已升到 `slf4j-api 2.0.20` + `log4j2 2.26.1`（与 Boot 4.2 对齐），
+  混搭障碍消失；GM 仍保持 Boot 父 pom（版本治理单一来源 + 回归要重做启动验证），
+  见 `pom.xml` 顶部的「2026-12-01 更新」段；
 - 因此 GM 的第三方版本由 Boot 父层治理；GM 里不要再单独钉第三方版本；
 - GM 引用自有模块用 `project.version`，所以 **GM 的 version 必须等于 platform 父 pom 的 version**
   （当前都是 `1.0.0`）。守卫：`GmVersionAlignmentTest`。
@@ -258,6 +361,7 @@ curl.exe -u ops:口令 -X DELETE "http://127.0.0.1:17000/api/gm/config-params/ac
 
 | 想知道什么 | 看哪里 |
 |---|---|
+| 前端怎么构建、怎么部署、运行时配置在哪 | [`gm-web/README.md`](../gm-web/README.md) |
 | GM 为什么这样切、与物品系统的边界 | `docs/platform-refactor-plan.md` §13 |
 | 物品系统六个写侧缺口与原子性门槛 | `docs/generic-item-system-2026-11-24.md` |
 | 框架兼容实验的过程与证据 | `platform-results/2026-11-25_springboot-gm-probe/` |

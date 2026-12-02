@@ -9,9 +9,10 @@ import com.zyd.game.engine.api.log.EngineLogger;
 import com.zyd.game.engine.config.SystemPropertyKeys;
 
 import io.netty.channel.EventLoopGroup;
+import io.netty.channel.MultiThreadIoEventLoopGroup;
 import io.netty.channel.epoll.Epoll;
-import io.netty.channel.epoll.EpollEventLoopGroup;
-import io.netty.channel.nio.NioEventLoopGroup;
+import io.netty.channel.epoll.EpollIoHandler;
+import io.netty.channel.nio.NioIoHandler;
 
 /**
  * <b>进程内共享</b>的一组 Netty event loop（1 个 boss + N 个 worker），带引用计数。
@@ -234,7 +235,7 @@ final class TransportEventLoopGroups {
 
     private void shutdown() {
         EngineLogger.shutdownLog.debug("<TransportEventLoopGroups> 最后一个使用者已归还，关闭共享 event loop 组");
-        shutdownOne(boss, "boss");
+        shutdownOne(boss, "MailStoreConfig");
         shutdownOne(worker, "worker");
     }
 
@@ -256,22 +257,22 @@ final class TransportEventLoopGroups {
         int threadNum = isBoss ? ConfigConst.NIO_EVENT_LOOP_BOSS_THREAD_NUM : ConfigConst.NIO_EVENT_LOOP_THREAD_NUM;
         String identifyKey = isBoss ? "Boss" : "Worker";
         if (isEpoll) {
-            return new EpollEventLoopGroup(threadNum, new ThreadFactory() {
+            return new MultiThreadIoEventLoopGroup(threadNum, new ThreadFactory() {
                 private final AtomicInteger counter = new AtomicInteger(0);
 
                 @Override
                 public Thread newThread(Runnable r) {
                     return new Thread(r, String.format("Epoll--%sEventLoop-%d", identifyKey, counter.getAndIncrement()));
                 }
-            });
+            }, EpollIoHandler.newFactory());
         }
-        return new NioEventLoopGroup(threadNum, new ThreadFactory() {
+        return new MultiThreadIoEventLoopGroup(threadNum, new ThreadFactory() {
             private final AtomicInteger counter = new AtomicInteger(0);
 
             @Override
             public Thread newThread(Runnable r) {
                 return new Thread(r, String.format("Nio--%sEventLoop--%d", identifyKey, counter.getAndIncrement()));
             }
-        });
+        }, NioIoHandler.newFactory());
     }
 }

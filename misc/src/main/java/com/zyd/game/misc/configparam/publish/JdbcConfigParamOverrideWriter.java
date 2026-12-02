@@ -4,7 +4,7 @@ import com.zyd.game.jdbc.Jdbc;
 
 /**
  * {@link ConfigParamOverrideWriter} 的 JDBC 实现：写 {@code platform_config} 库的
- * {@code config_override}（结构见 {@code db/11-platform-config.sql}）。
+ * {@code config_override}（结构见 {@code db/schema/11-platform-config.sql}）。
  *
  * <p><b>为什么这两条语句必须在一个事务里</b>：{@code override} 是「先把旧的置 0，再插新的」。
  * 分开执行时，中间崩溃会留下「旧的已撤销、新的没写进去」——该键静默回到 base 值，
@@ -13,7 +13,7 @@ import com.zyd.game.jdbc.Jdbc;
  *
  * <p><b>为什么不在 SQL 里用唯一索引挡住「两条生效覆盖」</b>：MySQL 5.7 没有部分索引
  * （只对 {@code IsActive = 1} 的行建唯一约束），所以这条约束只能靠写入路径保证。
- * 越界的检测手段是 {@code db/11-platform-config.sql} 末尾的校验 SQL。
+ * 越界的检测手段是 {@code db/schema/11-platform-config.sql} 末尾的校验 SQL。
  *
  * <p><b>并发</b>：{@link Jdbc} 无状态，本类只持有不可变字段，可共享。两个 GM 同时改同一个键时，
  * 两次事务会串行化到行锁上，结果是「后提交的那条生效、先提交的被撤销」——

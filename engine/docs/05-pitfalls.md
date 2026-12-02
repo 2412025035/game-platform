@@ -23,10 +23,12 @@
 
 ## 十、Netty：为什么不用 `netty-all`（升级前必读）
 
-**现状**：engine 用 **显式模块** `4.1.139.Final`（`<netty.version>` 属性集中一处），
+**现状**：engine 用 **显式模块** `4.2.20.Final`（`<netty.version>` 属性集中一处），
 清单由代码里实际用到的 `io.netty.*` 导入反推：
-`netty-common / netty-buffer / netty-transport / netty-codec / netty-codec-http / netty-handler`
+`netty-common / netty-buffer / netty-transport / netty-codec-base / netty-codec-http / netty-handler`
 \+ `netty-transport-native-epoll`（**必须带 `<classifier>linux-x86_64</classifier>`**）。
+**4.2 起 codec 类在 `netty-codec-base`**：`netty-codec` 只剩占位 jar（模块名 `io.netty.codec.unused`），
+而 `netty-codec-base` 的模块名仍是 `io.netty.codec` —— 所以 `module-info` 不用改，只换 artifact。
 
 ### 十·一、`netty-all` 从 4.1.70 起是空壳 —— 最自然的升级做法会炸
 
@@ -45,7 +47,9 @@
 ### 十·二、epoll 的原生库必须显式带上，否则静默退回 NIO
 
 `TransportEventLoopGroups`（2026-10-14 之前是 `AbstractTransportEngine`）用 `Epoll.isAvailable()` 判断，
-可用就上 `EpollEventLoopGroup`，否则退回 `NioEventLoopGroup`（判定与建组都在那一处，共享组只有一份判定）。
+可用就上 `MultiThreadIoEventLoopGroup(EpollIoHandler.newFactory())`，否则用
+`MultiThreadIoEventLoopGroup(NioIoHandler.newFactory())`
+（判定与建组都在那一处，共享组只有一份判定；2026-12-02 起不用 4.2 已废弃的 `EpollEventLoopGroup` / `NioEventLoopGroup`）。
 原生库不在 classpath 时**不报错**，
 只是静默退回 NIO —— 表现为"功能都对、生产吞吐与连接数悄悄变差"，是最难发现的一类回归。
 

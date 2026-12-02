@@ -6,7 +6,7 @@
  *
  * <p><b>依赖方向</b>：只依赖 {@code com.zyd.game.jdbc}（数据层）。<b>不</b>依赖
  * {@code config-export}（写侧工具）—— 读侧不读描述符、不需要 POI 与 gson；
- * 写侧也<b>不</b>依赖本包，两边唯一的共同点就是 {@code db/11-platform-config.sql} 里的表结构。
+ * 写侧也<b>不</b>依赖本包，两边唯一的共同点就是 {@code db/schema/11-platform-config.sql} 里的表结构。
  *
  * <p><b>边界</b>：
  * <ul>

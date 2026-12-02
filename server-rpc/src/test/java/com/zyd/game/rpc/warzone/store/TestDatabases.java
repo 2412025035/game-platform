@@ -52,10 +52,10 @@ public final class TestDatabases {
     /** 兼容属性：旧脚本仍传这一个，但它的 url 必须指向 warzone 库。 */
     public static final String PROPERTY_LEGACY = "platform.db.properties";
 
-    /** 测试库名，与 {@code platform/db/95-test-fixture-zone-directory.sql} 保持一致。 */
+    /** 测试库名，与 {@code platform/db/test-fixtures/95-test-fixture-zone-directory.sql} 保持一致。 */
     public static final String FIXTURE_DATABASE = "platform_test_zone";
 
-    /** 建表脚本文件名，与 {@code platform/db/95-test-fixture-zone-directory.sql} 保持一致。 */
+    /** 建表脚本文件名，与 {@code platform/db/test-fixtures/95-test-fixture-zone-directory.sql} 保持一致。 */
     private static final String FIXTURE_SCRIPT = "95-test-fixture-zone-directory.sql";
 
     private static Properties properties;
@@ -110,7 +110,7 @@ public final class TestDatabases {
                 props.getProperty("user"), props.getProperty("password"));
     }
 
-    /** 建测试样例结构（执行 {@code platform/db/95-test-fixture-zone-directory.sql}），幂等。 */
+    /** 建测试样例结构（执行 {@code platform/db/test-fixtures/95-test-fixture-zone-directory.sql}），幂等。 */
     public static void ensureFixtureSchema() throws SQLException {
         Path script = fixtureScript();
         String sql;
@@ -143,9 +143,9 @@ public final class TestDatabases {
         // 用例既可能从 platform/ 跑（IDE、手工 java），也可能从 platform/server-rpc/ 跑（Maven 模块目录），
         // 两种都要能找到 —— 只认一种的结果是另一种下整类被静默跳过，而那看起来像「全绿」。
         List<Path> candidates = List.of(
-                cwd.resolve("db").resolve(FIXTURE_SCRIPT),
-                cwd.resolve("..").resolve("db").resolve(FIXTURE_SCRIPT),
-                cwd.resolve("server-rpc").resolve("..").resolve("db").resolve(FIXTURE_SCRIPT));
+                cwd.resolve("db").resolve("test-fixtures").resolve(FIXTURE_SCRIPT),
+                cwd.resolve("..").resolve("db").resolve("test-fixtures").resolve(FIXTURE_SCRIPT),
+                cwd.resolve("server-rpc").resolve("..").resolve("db").resolve("test-fixtures").resolve(FIXTURE_SCRIPT));
         for (Path candidate : candidates) {
             if (Files.isRegularFile(candidate.normalize())) {
                 return candidate.normalize();

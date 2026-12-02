@@ -163,7 +163,12 @@
              改一次 POI 版本就可能让 requires 报"找不到模块"。本模块是被命令行调用的工具，
              永远不出现在任何消费方的 module path 上，描述符买不到任何东西。 -->
         <module>config-export</module>
-        <!-- gm：GM 管理端（独立进程）。它**不继承本父 pom**，而是以 Spring Boot 4.2 为父
+        <!-- gm-web：GM 管理端前端（独立部署的静态站点，Vue + Element Plus）。
+             构建产物 dist/ 提交在仓库里，本模块只做打包与「源码 ↔ 产物」一致性守卫，
+             **不调用 node**；与 gm 是同一套界面拆出来的两个部署件（见 gm-web/pom.xml）。 -->
+        <module>gm-web</module>
+        <!-- gm：GM 管理端后端（独立进程，**纯 API**；页面由 gm-web 单独托管）。
+             它**不继承本父 pom**，而是以 Spring Boot 4.2 为父
              （理由与代价见 gm/pom.xml 顶部注释：本父 pom 的 slf4j 1.7 / log4j2 2.17 钉值
              与 Boot 4.2 混搭会在启动期崩）。放在聚合里是为了「一条 mvn install 构建全部」，
              而不是为了共用版本；因此 gm 的 version 必须与本 pom 一致，有守卫用例守着。 -->
@@ -186,7 +191,7 @@
           Netty 版本集中一处。升级前必读下面 netty-transport-native-epoll 处的注释：
           4.1.70 起 netty-all 是空壳，直接改 netty-all 的版本号会让 classpath 上一个 Netty 类都没有。
         -->
-        <netty.version>4.1.139.Final</netty.version>
+        <netty.version>4.2.20.Final</netty.version>
         <!--
           epoll 原生库的 classifier。**不能省**：原生库不在 classpath 时 Epoll.isAvailable()
           只是静默返回 false，引擎悄悄退回 NIO —— 功能都对，生产吞吐与连接数变差，不报错。
@@ -196,16 +201,29 @@
         -->
         <netty.epoll.classifier>linux-x86_64</netty.epoll.classifier>
 
-        <slf4j.version>1.7.36</slf4j.version>
-        <log4j2.version>2.17.2</log4j2.version>
+        <!--
+          **日志栈（2026-12-01 成组升级，DEP02 第二批）**：
+          slf4j-api 1.7.36 → **2.0.20**、log4j2 2.17.2 → **2.26.1**，绑定构件同步换成
+          `log4j-slf4j2-impl`（slf4j 2.x 用 ServiceLoader 找绑定；`log4j-slf4j-impl` 是 1.7 的绑定，
+          放在 2.x 的 classpath 上**不会报错**，只会静默变成 NOP logger —— 那正是
+          `engine-demo` 的 `LoggingBindingTest` 守的东西）。
+          选 2.26.1 而不是某个中间版本：Spring Boot 4.2 的 `log4j-to-slf4j` 就是 2.26.1，
+          两边对齐后 `gm` 若将来回归 platform 父 pom 不会再现版本混搭（见 `gm/pom.xml` 顶部注释）。
+          回退 = 这三行（两个属性 + 绑定 artifactId）+ 两处绑定依赖。
+        -->
+        <slf4j.version>2.0.20</slf4j.version>
+        <log4j2.version>2.26.1</log4j2.version>
         <!--
           导表工具（config-export）读 xlsx 用。Apache-2.0，与 AGPL-3.0 + 商业双许可兼容，
           归属登记在 THIRD-PARTY-LICENSES.md。
-          钉 5.2.2 而不是更新的版本：本机仓库里已经有 5.2.2 与它需要的
-          poi-ooxml-lite 5.2.2 / xmlbeans 5.0.3，升版本要先联网把整条传递链拉下来。
-          它只被 config-export（一个独立工具，不进任何服务端运行时）使用。
+          **5.2.2 → 5.4.1（2026-12-01，DEP02 第五组）**：5.2.2 是本机仓库里当时唯一可用的版本，
+          升版本要联网把整条传递链（poi-ooxml-lite / xmlbeans / commons-compress / commons-io /
+          log4j-api）一起拉下来 —— 2026-12-01 实测 nexus 可达，`dependency:get` 拉全后 config-export
+          全量用例绿（含真实工作簿导出，产物 sha256 与基线一致）。
+          它只被 config-export（一个独立工具，不进任何服务端运行时）使用；
+          判据：`mvn -pl config-export test` + 聚合 `mvn install`。
         -->
-        <poi.version>5.2.2</poi.version>
+        <poi.version>5.4.1</poi.version>
         <!--
           连接池版本集中一处（data-support 的 HikariPools 与 mainserver 的 DbManager 都引用）。
 
@@ -218,10 +236,10 @@
           核对办法（注意本段是 XML 注释，不能写连续减号的命令行开关）：
           用 JDK 的 jar 工具以 describe-module 方式读该 jar，输出第一行就是模块名。
 
-          slf4j 兼容性已核对（这是最容易踩的地方）：5.x / 6.x 的 pom 里 `slf4j.version` 都是
-          **1.7.36**，与本工程的钉值一致 —— 所以**不需要**连带升级 slf4j / log4j2。
-          （若将来升到依赖 slf4j 2.x 的版本，则会与 `log4j-slf4j-impl 2.17` 绑定不兼容，
-          `Logger` 找不到新 API 时会抛 NoSuchMethodError，且报错点在第一次打日志处。）
+          slf4j 兼容性已核对（这是最容易踩的地方）：5.x / 6.x 的 pom 里 `slf4j.version` 声明的是
+          1.7.36，而本工程 2026-12-01 起钉 **2.0.20**。两者只用到 `Logger` 的基础方法
+          （info/warn/error/isXxxEnabled），2.0 对调用方是二进制兼容的，HikariCP 不需要换版本。
+          （绑定构件必须换成 `log4j-slf4j2-impl`，见下方日志段；旧的 1.7 绑定在 2.x 上会静默变 NOP。）
 
           已核对的调用面（全部是 HikariCP 2→6 未变更的 API）：
           `HikariConfig` 的 setJdbcUrl / setUsername / setPassword / setDriverClassName /
@@ -257,25 +275,28 @@
                 所以改成 {@code JedisPool} + 显式 client config，<b>超时语义不变</b>
                 （连接超时 = 配置的 ConnectionTimeout，读超时 = 配置的 SoTimeout）。</li>
           </ul>
-          slf4j 已核对：5.2.0 的 pom 声明 `slf4j.version=1.7.36`，与本工程钉值一致，
-          不需要连带升级。它同时带 `commons-pool2 2.12.0`（Apache-2.0）。
+          slf4j 已核对：5.2.0 的 pom 声明 `slf4j.version=1.7.36`，本工程钉 2.0.20；
+          它只用到 `Logger` 的基础方法，2.0 对调用方二进制兼容，不需要换 Jedis 版本。
+          它同时带 `commons-pool2 2.12.0`（Apache-2.0）。
           装配细节见 `data-support` 的 `RedisManager` / `JedisRedisNode`。
         -->
         <jedis.version>5.2.0</jedis.version>
         <!--
           gRPC 版本集中一处（RPC02 实验后的可行组合，见任务书 §10.6.1）：
-          **gRPC 1.62.2 + protobuf 3.21.12 + netty 4.1.139**。
+          **gRPC 1.84.1 + protobuf 4.36.2 + netty 4.2.20**（2026-12-01 DEP02 第八组）。
 
           为什么不是更低的版本：gRPC ≤ 1.34 的 `GrpcHttp2HeadersUtils`（继承 netty 的
-          `AbstractHttp2Headers`）没有实现 `iterator()`，而 netty 4.1.139 的
+          `AbstractHttp2Headers`）没有实现 `iterator()`，而 netty 的
           `DefaultHttp2ConnectionDecoder.onHeadersRead` 会遍历 headers —— 服务端抛
           `UnsupportedOperationException`，客户端只看到 `UNKNOWN`（2026-11-02 五组 loopback 实测）。
 
-          为什么 netty 用本工程的 4.1.139 而不是 gRPC 自己声明的：gRPC 1.62.2 声明 4.1.100，
-          而本工程已被 Netty CVE 评估推到 4.1.139；组合实测通过（RPC02 案例 06）。
-          升级 gRPC 前先看它的最低 netty 要求，别把 netty 降回去。
+          为什么是 1.84.1 而不是 1.82.0：1.83 起 `grpc-netty` 要求 **netty 4.2.x**
+          （1.83.0 → 4.2.15、1.84.1 → 4.2.16）。本轮把 netty 一起升到 **4.2.20**（同 4.2 线），
+          所以可以直接取 1.84.1；netty 4.2 的模块重排（`netty-codec` → `netty-codec-base`）
+          已在父 pom 的 netty 段说明。判据：server-rpc 全量（含 loopback）+ engine 传输用例
+          + windowbench 线格式用例 + 聚合构建。
         -->
-        <grpc.version>1.62.2</grpc.version>
+        <grpc.version>1.84.1</grpc.version>
         <!--
           用例依赖显式钉版本，不要靠传递依赖决定 junit 版本。
           实测踩到（2026-09-20）：某模块的用例用了 Assert.assertThrows（JUnit 4.13 才有），
@@ -394,9 +415,20 @@
                 <artifactId>netty-transport</artifactId>
                 <version>${netty.version}</version>
             </dependency>
+            <!--
+              **netty-codec-base，不是 netty-codec**（2026-12-01，netty 4.1 → 4.2）。
+
+              netty 4.2 把真正的编解码类（`io.netty.handler.codec.*`，含 `ByteToMessageDecoder`）
+              挪到了 **`netty-codec-base`**；`netty-codec` 只剩一个占位 jar（模块名甚至叫
+              `io.netty.codec.unused`，4.2.20 实测 12 个条目、没有任何 codec 类）。
+              两者**模块名都叫 `io.netty.codec`**（4.2 的 codec-base 里 module-info 就是这个名），
+              所以 engine 的 `module-info` 里 `requires io.netty.codec;` 不用改 —— 只换 artifact。
+              判据：`mvn -pl engine dependency:tree -Dincludes=io.netty:netty-codec*` 里
+              不能出现空的 `netty-codec`。
+            -->
             <dependency>
                 <groupId>io.netty</groupId>
-                <artifactId>netty-codec</artifactId>
+                <artifactId>netty-codec-base</artifactId>
                 <version>${netty.version}</version>
             </dependency>
             <dependency>
@@ -422,6 +454,26 @@
                 <artifactId>netty-transport-native-epoll</artifactId>
                 <version>${netty.version}</version>
                 <classifier>${netty.epoll.classifier}</classifier>
+            </dependency>
+
+            <!--
+              **netty-bom：把「gRPC 带进来的那几个 netty 模块」也钉到同一个版本**（2026-12-01）。
+
+              触发条件：gRPC 的 grpc-netty 会把 `netty-codec-http2` / `netty-handler-proxy` /
+              `netty-transport-native-unix-common` / `netty-codec-socks` 按**它自己声明的版本**
+              带进来（1.82.0 → 4.1.133；1.84.1 → 4.2.16），这四个**不在**上面的显式清单里，
+              于是解析出「本工程版本 + gRPC 版本」的混搭（2026-12-01 实测过 4.1.139 + 4.1.133 那种）。
+              后果：Netty 明确要求所有模块同版本，混搭在用到跨模块内部 API 时会抛
+              NoSuchMethodError / IllegalStateException，而且**可能只在某条 HTTP/2 路径上出现**。
+              做法：导入 netty-bom（同 ${netty.version}），一行覆盖全部 netty artifact；
+              上面那些显式条目保留（它们同时表达了「本工程直接用哪些模块」）。
+            -->
+            <dependency>
+                <groupId>io.netty</groupId>
+                <artifactId>netty-bom</artifactId>
+                <version>${netty.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
             </dependency>
 
             <dependency>
@@ -497,10 +549,14 @@
               绑定必须由【运行方】提供。engine-demo 是可单独起引擎的入口，它需要这一份 ——
               没有绑定时 EngineLogger.ensureInit() 抛 "Init Engine Logger fail!"，
               而这条消息本身也被 NOP logger 吞掉（现象：只打印"引擎启动失败"，没有任何原因）。
+
+              **必须是 `log4j-slf4j2-impl`**（slf4j 2.x 的绑定）。用旧的 `log4j-slf4j-impl`
+              不会编译失败，但 slf4j 2.x 根本不会加载它 → 静默退化成 NOP logger，
+              与"没有绑定"完全同形（2026-12-01 升级时由 LoggingBindingTest 守住）。
             -->
             <dependency>
                 <groupId>org.apache.logging.log4j</groupId>
-                <artifactId>log4j-slf4j-impl</artifactId>
+                <artifactId>log4j-slf4j2-impl</artifactId>
                 <version>${log4j2.version}</version>
             </dependency>
 
@@ -568,46 +624,43 @@
               protobuf-java：协议层（com.zyd.game:proto）与 engine 的字节级线格式用例都要用
               （DynamicMessage / DescriptorProtos / TextFormat）。
               版本显式钉在这里，不靠传递依赖决定 —— "IDE 里能编译、mvn 编不过"就是这么来的。
-              3.21.12 与 protobuf-java-util 严格同版本：两者是同一套生成代码的两个 artifact，
+              protobuf-java 与 protobuf-java-util 严格同版本：两者是同一套运行库的两个 artifact，
               版本错配会以 NoSuchMethodError 的形式在运行期出现。
 
-              ## 为什么是 3.21.12（DEP02 第一组，2026-11-02）
+              ## 为什么是 4.36.2（DEP02 第六组，2026-12-01）
 
-              原来钉的是 3.10.0。改到 3.21.12 是因为它挡着 gRPC（RPC02）：gRPC 1.62.2 需要
-              protobuf ≥ 3.21。但**不能取 3.x 的最后一个版本 3.25.x**，实测原因：
+              原来是 3.21.12（第一组的选择），因为它挡着 gRPC 1.62.2 且保留了 JPMS 模块名。
+              升到 4.x 的直接原因是 gRPC：**1.83 起要求 netty 4.2**（本工程钉 4.1.139），
+              而 1.82.0 要求 protobuf-java ≥ 3.25.8 —— 3.22–3.25 又**没有**
+              `Automatic-Module-Name`（3.21.12 与 4.28.3+ 才有），所以只能直接跳到 4.x。
+              实测 4.36.2 的 jar 声明 `Automatic-Module-Name: com.google.protobuf`（用 JDK 的 jar 工具以
+              describe-module 方式读，输出 `com.google.protobuf@4.36.2 automatic`），
+              `protobuf-support` 的 module-info 不用改。
 
-              - **3.22–3.25 删掉了 MANIFEST 里的 `Automatic-Module-Name: com.google.protobuf`**
-                （只剩 `Bundle-SymbolicName`）。没有它，JPMS 用**文件名**推导模块名
-                （`protobuf-java-3.25.3.jar` → `protobuf.java`），于是 `protobuf-support` 的
-                `module-info.java` 里 `requires com.google.protobuf;` 直接报
-                **「找不到模块: com.google.protobuf」** —— 报错点在 module-info，与「依赖没下下来」极像。
-                3.10.0 / 3.21.12 / 4.28.3 都有这个名字，3.22.5 / 3.23.4 / 3.24.4 / 3.25.x 都没有。
-              - **3.21.12 已实测**：`protobuf-support` 编译通过 + 32 个用例全绿；
-                与 gRPC 1.62.2 + netty 4.1.139 的组合通过（RPC02 案例 06）。
-              证据：`platform-results/2026-11-02_DEP02/`（隔离工程逐版本编译）、
-              `platform-results/2026-11-02_RPC02/`（五组 loopback 矩阵）。
+              ## 兼容性判据（已验）
 
-              ## 生成代码不需要同步换 protoc
-
-              protobuf 的跨版本保证是「运行库 ≥ 生成代码的版本」，同主版本内成立。
-              现有生成物由 protoc 3.10.0 产出，跑在 3.21.12 运行库上是被支持的方向；
-              真要重新生成时用 protoc 3.21.12（见 `mainserver/docs/proto-codegen.md`）。
+              本工程**没有任何 protobuf 生成类**：所有消息都是 `DynamicMessage` +
+              `Descriptors`（描述符来自 `.ds` 文件），用到的 API 在 3.x/4.x 都稳定。
+              4.x 对「运行库 ≥ 生成代码」的方向同样成立；现有 `.ds` 由 protoc 3.21 产出，
+              被 4.36.2 解析没有问题（`protobuf-support` 32 条字节级用例 + engine CmdPb 用例守住）。
+              真要重新生成描述符时 protoc 仍可用 3.21（见 `mainserver/docs/proto-codegen.md`）。
             -->
             <dependency>
                 <groupId>com.google.protobuf</groupId>
                 <artifactId>protobuf-java</artifactId>
-                <version>3.21.12</version>
+                <version>4.36.2</version>
             </dependency>
             <!--
               protobuf-java-util：JsonFormat（JSON 载荷格式的解析与打印）。
               只在 com.zyd.game:proto 内部使用，但版本同样在这里统一 —— 它必须与 protobuf-java
               同版本，两处各自写版本号迟早会漂移。
-              注意它会传递引入 guava / gson（Apache-2.0），这是 JSON 打印的固有依赖。
+              它自己声明 gson 2.8.9（与本工程的 gson 钉值一致）与 guava（Apache-2.0），
+              模块名 `com.google.protobuf.util` 保持不变（`protobuf-support` 的 requires 依赖它）。
             -->
             <dependency>
                 <groupId>com.google.protobuf</groupId>
                 <artifactId>protobuf-java-util</artifactId>
-                <version>3.21.12</version>
+                <version>4.36.2</version>
             </dependency>
             <!--
               gson：engine 与 engine-demo 的主代码直接用（JsonObject / JsonParser），
@@ -621,7 +674,8 @@
               看模块描述符（describe module）：2.8.5 → 无 module-info（自动模块 `gson`）；
               2.8.6 / 2.8.9 / 2.10.1 → `com.google.gson`。
 
-              钉 2.8.9 而不是最新：它就是 protobuf-java-util 3.21.12 自己声明的那一版，
+              钉 2.8.9 而不是最新：**protobuf-java-util 4.36.2 声明的就是 2.8.9**（2026-12-01 升级后
+              仍然一致，见它自己的 pom），所以这次 protobuf 大版本升级不需要连带升 gson。
               升级 gson 是另一件事（要单独验证 JsonParser 的 API 变化），不混在这一批里。
             -->
             <dependency>
@@ -683,10 +737,18 @@
               并在这里写明它替代了哪一段。
             -->
 
+            <!--
+              snakeyaml：**2.2 → 2.7（2026-12-01，DEP02 第四组）**。
+              只有 engine 的 YamlHelper 用它（SafeConstructor / Constructor(clazz, options) /
+              loadAs / dump / PropertyUtils），这些 API 在 2.x 内稳定；
+             模块名仍是 org.yaml.snakeyaml（engine 的 module-info 不用改）。
+              2.0 起默认不允许任意类型实例化（CVE-2022-1471 那类），2.7 只是同大版本的维护版。
+              判据：engine 全量用例 + 聚合 `mvn install`（javadoc 真生成、module-info 编译）。
+            -->
             <dependency>
                 <groupId>org.yaml</groupId>
                 <artifactId>snakeyaml</artifactId>
-                <version>2.2</version>
+                <version>2.7</version>
             </dependency>
 
             <!--
@@ -822,6 +884,18 @@
                             </goals>
                         </execution>
                     </executions>
+                </plugin>
+
+                <!--
+                  发行包（assembly）：版本只在这里管，模块只声明"用不用、怎么用"。
+                  目前唯一使用者是 windowbench 的 `dist` profile（显式开启）：
+                  发行包要把 PB 描述符集合一起打进去，而产物来自外部业务服工程的构建，
+                  默认绑定会让只有 platform/ 的干净检出在 package 最后一步失败。
+                -->
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-assembly-plugin</artifactId>
+                    <version>3.7.1</version>
                 </plugin>
             </plugins>
         </pluginManagement>

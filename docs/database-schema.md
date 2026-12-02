@@ -1,6 +1,6 @@
 # 数据库结构与初始化（**索引与流程**）
 
-> **表结构不写在这份文件里**：建表 SQL 全部在 `platform/db/`（`00-` 建库 → `10-` platform 自己的表 →
+> **表结构不写在这份文件里**：建表 SQL 全部在 `platform/db/schema/`（`00-` 建库 → `10-` platform 自己的表 →
 > `90-` 外部工程的本地镜像）。这份文件负责回答**为什么**、**谁在用**、**怎么初始化**、**怎么校验**。
 > 规则见 `.github/copilot-instructions.md` §八。
 
@@ -17,13 +17,13 @@
 所以本文件覆盖两类库表：
 
 1. **外部工程的库**（我们不拥有，但 `mainserver` 必须读写）：结构镜像在
-   `platform/db/90-external-schema-mirror.sql`，权威来源是 `server/db/**` 的迁移链；
-2. **`platform` 自己的表**：`platform/db/10-platform-warzone.sql`（战区发布记录 + 每期规则，
+   `platform/db/schema/90-external-schema-mirror.sql`，权威来源是 `server/db/**` 的迁移链；
+2. **`platform` 自己的表**：`platform/db/schema/10-platform-warzone.sql`（战区发布记录 + 每期规则，
    **已接线**，`server-rpc` 的 `store` 包，真实库 23 条用例）与
-   `platform/db/11-platform-config.sql`（玩法配置的版本与内容，2026-11-20 加，见 §4.6b / §7.1）。
+   `platform/db/schema/11-platform-config.sql`（玩法配置的版本与内容，2026-11-20 加，见 §4.6b / §7.1）。
 
 **本地开发的资源库完全在本机**（2026-11-17 起）：`resource` 库由
-`server/db/**` 的迁移链在本机建出来，再套一层 `platform/db/92-local-resource-overlay.sql`
+`server/db/**` 的迁移链在本机建出来，再套一层 `platform/db/schema/92-local-resource-overlay.sql`
 指向 `127.0.0.1`。一条命令的做法见 §5.0；实测见 `platform-results/2026-11-17_local-resource-db/`。
 使用期留下的教训写在那份 README 里（共享库上「改一行配置」不是本地动作）。
 
@@ -37,7 +37,7 @@
 | 驱动 | `com.mysql.cj.jdbc.Driver`（部署方提供；**GPL-2.0，不进本工程依赖**，见 `THIRD-PARTY-LICENSES.md`） |
 
 > **本机实例现在就是完整的开发库**（2026-11-17 起）：资源库与业务库都在本机，
-> 由 `db/*.sql` 与迁移链建出来（§5.0）。此前它还只是「验证建表脚本」用的空壳（只有 `db_cggame` / `library`），
+> 由 `db/schema/*.sql` 与迁移链建出来（§5.0）。此前它还只是「验证建表脚本」用的空壳（只有 `db_cggame` / `library`），
 > 那种状态下**不要**拿它当「线上库的副本」做结构比对；现在本地就是唯一开发环境，不需要再连任何外部实例。
 
 ## 3. 库组（`com.cokutau.common.dbconnector.DbNames`）
@@ -66,16 +66,43 @@
 | 对象 | 命名 | 说明 |
 |---|---|---|
 | 物理库 | `user` / `account` / `channel` / `zone` / `config` / `warzone` / `userlog` / `zonelog` / `resource` | **不带 `pjc5` 前缀**（那是外部工程的产品名），也不加别的项目前缀 —— 直接按库组语义命名 |
-| `platform` 自己的库 | `platform_warzone` | 与外部的 `warzone` 库区分：同名会让人以为它是外部工程的 |
+| `platform` 自己的库 | `platform_warzone` / `platform_config` / `platform_item` / `platform_gm` / `platform_mail` / `platform_zone` | 与外部同名库区分（如 `warzone`）：同名会让人以为它是外部工程的；每个库一套生命周期，见 §4.6 起 |
 | 表名 | 沿用外部工程原名（`userdata` / `account` / `c_counter` …） | 表名本来就没有 `pjc5`，且**被 SQL 字符串写死**，不改 |
 | 迁移链文件名 | 仍是 `pjc5_<family>.sql` | 那是外部工程仓库里的真名，改它等于改别人的仓库；它只用于「哪个文件对应哪个库」 |
 
 库组常量（`DbNames.USER` 等）不变：代码按库组取连接，物理库名由部署方映射 —— 所以改库名**不需要改代码**，
 只需要在部署方的 `db` 定义里把物理库名对上。
 
+### 3.2 连接池：懒建 + 云 RDS 推荐参数（2026-12-02）
+
+`DbManager`（`gameserver/db/runtime/DbManager`）**只在首次访问某个逻辑库时才建池**，启动期只登记元数据。
+理由：云 MySQL 的 `max_connections` 是硬配额，一个只承载部分合服单元的进程不应把配置里所有库的池都拉起来。
+
+| 事实 | 含义 / 判据 |
+|---|---|
+| 池按 `ConnPoolSpec`（url + 账号 + 口令 + 属性）去重 | 同一台物理实例上的多个逻辑库**共用 1 个池**；分散到不同实例则各自建池，无需改代码 |
+| `getRegisteredDbCount()` / `getActiveDbCount()` / `getPoolCount()` / `getPoolCreateCount()` | 四个诊断数字：登记数、已访问数、已建池数、历史建池次数。后两者在正确实现里应当相等 |
+| `closeUnusedPools(activeDbNames)` | 热迁移把单元迁走后释放云实例连接配额；**只传本进程仍承载的库别名** |
+
+**云 RDS 推荐池属性**（写在部署方资源库的 `connPool` 作用域里，键即 Hikari setter 名）：
+
+| 键 | 建议值 | 为什么 |
+|---|---|---|
+| `maxLifetime` | `1200000`（20 分钟） | 必须**低于**云实例的 `wait_timeout`，否则池里会留着服务端已掐断的连接，表现是偶发 `Communications link failure` |
+| `keepaliveTime` | `300000`（5 分钟） | 主动探活，避免闲置连接被中间网络设备静默丢弃 |
+| `minimumIdle` | 按实例配额压到最小（如 2~5） | 云实例 `max_connections` 是硬上限；懒建池已减少池数量，单池下限也要收着 |
+
+**JVM 参数**：`-Dsun.net.inetaddr.ttl=30` —— 云 HA 故障切换会把域名指向新 IP，
+默认 DNS 缓存可能长达 30 分钟，期间所有新连接都打到已下线的地址。
+
+**`setCatalog` 与云代理**：库名默认按每次借连接下发（`setCatalog`），但
+① 若连接当前库名已是目标库则跳过（省一次代理往返）；
+② 若 `ConnPoolSpec.url` 本身已带同一个库名（如 `jdbc:mysql://proxy:3306/user_z7`），则一次都不下发。
+遇到禁止跨库切 catalog 的代理时，运维给该库写带库名的独立 URL 即可绕过，**不需要改代码**。
+
 ## 4. 表清单（`platform` 代码实际读写的）
 
-DDL 全部在 `platform/db/` 下；这里只记「哪张表、干什么、谁在用、出自哪个迁移版本」。
+DDL 全部在 `platform/db/schema/` 下；这里只记「哪张表、干什么、谁在用、出自哪个迁移版本」。
 
 ### 4.1 `user`（库组 `USER` / `USER_LOG`）
 
@@ -135,7 +162,7 @@ DDL 全部在 `platform/db/` 下；这里只记「哪张表、干什么、谁在
 | `warzone_rule` | 每期一行：`EXPLICIT` / `OPEN_TIME_GROUPED` / `NOT_SCHEDULED`（三态） | `JdbcWarZoneRuleSource` |
 | `warzone_rule_group` | `EXPLICIT` 的手排分组（含组内 `Position`） | `JdbcWarZoneRuleSource` |
 
-DDL 出处：`platform/db/10-platform-warzone.sql`。设计理由（为什么「不开」要写成一行、
+DDL 出处：`platform/db/schema/10-platform-warzone.sql`。设计理由（为什么「不开」要写成一行、
 为什么成员不塞 JSON 列、为什么版本号由存储分配）写在该文件的注释里。
 
 ### 4.6b `platform_config`（**`platform` 自己的库**，2026-11-20 加）
@@ -148,7 +175,7 @@ DDL 出处：`platform/db/10-platform-warzone.sql`。设计理由（为什么「
 | `gameplay_config_version` | 每族一行：当前生效版本 + 内容摘要 + 谁改的 + 改了什么 | `JdbcGameplayConfigStore`（读）/ `JdbcGameplayConfigPublisher`（写） |
 | `gameplay_config` | 每族每版本一套键值（`Family` / `Version` / `ConfigKey` / `Value`） | 同上 |
 
-DDL 出处：`platform/db/11-platform-config.sql`（**建库语句在 `00-create-databases.sql`**）。
+DDL 出处：`platform/db/schema/11-platform-config.sql`（**建库语句在 `00-create-databases.sql`**）。
 四条设计约束写在该文件的注释里，这里只列判据：
 - **版本与内容同库同事务**：分开提交会出现「版本涨了、内容还是旧的」，客户端会认为自己是新的、永远不再拉；
 - **版本号由存储分配**（`SELECT ... FOR UPDATE` 后 +1），不靠 JVM 计数器；
@@ -176,8 +203,14 @@ DDL 出处：`platform/db/11-platform-config.sql`（**建库语句在 `00-create
 | `user_item_ledger` | **审计流水**：唯一键 `(CommandId, ItemType, DefineId)`，`Delta` 可正可负，带 `PayloadDigest` 与 `Reason` | 适配器同包 `JdbcItemAuditStore`（只 `record` 追加）；**只追加、不汇总、不压缩、不清理**；哪些物品要记由 `ItemDefine.storage = ledger` 声明 |
 | `user_item_command` | **命令记录（判重与结果）**：主键 `CommandId`，存请求载荷摘要、结果码、结果详情、发生时间 | 适配器同包 `JdbcItemCommandRecordStore`（`find` 判重 / `record` 追加，只记成功）；**按时间清理**，保留窗口必须覆盖「客户端/上游会重试的那段时间」 |
 
-DDL 出处：`platform\db\12-platform-item.sql`，建库在 `00-create-databases.sql`。
+DDL 出处：`platform\db\schema\12-platform-item.sql`，建库在 `00-create-databases.sql`。
 当前结构的能力与边界：
+
+- **可以挂到玩家库组（2026-12-01）**：物品库配置加 `dbGroup=<库组名>` 时，`user_item` 按
+  `userId` 落到工作区库组（通常是 `user`，即**玩家自己的库**），表随库走 ——
+  **每个玩家库都要建 `user_item`**；`user_item_ledger` / `user_item_command` 按 `CommandId` 查、
+  没有分片键，**留在单库**（配置里的 `url`）。部署步骤见
+  `mainserver/docs/own-engine-deployment.md` §4.4a；证据 `ItemShardRoutingViaResourceDbTest`；
 
 - **余额单条 SQL 增减**：增加用 `INSERT ... ON DUPLICATE KEY UPDATE Amount = Amount + VALUES(Amount)`，
   扣减用 `UPDATE ... WHERE Amount >= ?`（`affectedRows=0` = 不足）。**不要**写成「先查再 set」——
@@ -246,7 +279,7 @@ GM 管理端自己的库：**只存「谁在什么时候做了什么」这类证
 - **保留期由部署方定**：已定案的行可归档后删除（按 `Idx_Status_Time`）；未定案的行删掉就丢了
   「已受理」这件事，不要清理。
 
-DDL 出处：`platform\db\13-platform-gm.sql`，建库在 `00-create-databases.sql`。
+DDL 出处：`platform\db\schema\13-platform-gm.sql`，建库在 `00-create-databases.sql`。
 结构上的几个约定（读这两列之前先看这里）：
 
 - **`OccurredAtMs` 是 BIGINT 毫秒**，不是 `DATETIME`：与 `user_item.UpdatedAtMs` 同一口径，
@@ -266,7 +299,7 @@ DDL 出处：`platform\db\13-platform-gm.sql`，建库在 `00-create-databases.s
 
 证据：`platform-results/2026-11-25_gm03-audit/`（含真库端到端与 1:1 位置敏感性验证）。
 
-### 4.6e `platform_config` 的运营参数两张表（2026-11-27 加，DDL 在 `11-platform-config.sql`）运营参数（活动开关、消耗、概率这类「策划随时要改、又不能发版」的键）拆成**两张表、各自一个写者**：
+### 4.6e `platform_config` 的运营参数两张表（2026-11-27 加，DDL 在 `schema/11-platform-config.sql`）运营参数（活动开关、消耗、概率这类「策划随时要改、又不能发版」的键）拆成**两张表、各自一个写者**：
 
 | 表 | 写者 | 用途 |
 |---|---|---|
@@ -286,11 +319,11 @@ DDL 出处：`platform\db\13-platform-gm.sql`，建库在 `00-create-databases.s
 —— 这条由 GM 的写入路径保证（新增前先把旧的置 0），越界用 DDL 文件末尾的两条校验 SQL 查出来
 （都应为 0 行）。到期清理同理：读取侧按 `ExpireAtMs` 判定，不依赖 `IsActive` 被及时刷成 0。
 
-**实测**（2026-11-27，本机 MySQL 5.7.44）：`11-platform-config.sql` 连跑两遍退出码都是 0
+**实测**（2026-11-27，本机 MySQL 5.7.44）：`schema/11-platform-config.sql` 连跑两遍退出码都是 0
 （幂等），`platform_config` 现有 4 张表，`config_override` 的 10 列与类型/可空性/默认值全部符合预期
 （`ExpireAtMs` 的 `column_default` 为 `NULL`，即无默认值）。
 
-### 4.6f `platform_mail`（**`platform` 自己的库**，2026-11-30 加，DDL 在 `14-platform-mail.sql`）
+### 4.6f `platform_mail`（**`platform` 自己的库**，2026-11-30 加，DDL 在 `schema/14-platform-mail.sql`）
 
 奖励邮件：**GM 写邮件 → 玩家在游戏内读 / 领取**。GM 不再当场改库存，
 所以「钱动了」与「命令做过了」不再是两条必须同时成立的 SQL —— 写邮件是**单行 INSERT**，
@@ -316,8 +349,12 @@ DDL 出处：`platform\db\13-platform-gm.sql`，建库在 `00-create-databases.s
   （并发时只有一方成功）。两处口径必须一致，否则会出现「界面说能领、点下去报错」；
 - **领取顺序是先发物品、后标记**：反过来崩溃会「邮件显示已领、物品没到账」，不可自愈；
   先发后标记崩溃后玩家再点一次，命令判重挡住重复发放、然后标记，可自愈；
-- **能按时间清理**（与 `user_item` 最大的区别）：过期邮件由部署方按 `Idx_User_Expire` 归档/删除，
-  本脚本不做清理。三种类型的默认过期：`SYSTEM` 30 天、`ACTIVITY` 7 天、`COMPENSATION` 30 天；
+- **能按时间清理**（与 `user_item` 最大的区别）：过期邮件由离线 CLI
+  `com.zyd.game.misc.mail.retention.MailRetentionMain` 按 `Idx_Expire` 批量归档/删除
+  （默认 dry-run，`--archive-dir` 先写 TSV 再删）。**建表脚本本身不做清理**。
+  为什么需要单独的 `Idx_Expire`：`Idx_User_Expire` 的前缀是 `UserId`，全表按 `ExpireAtMs`
+  过滤用不上它（MySQL 5.7 没有 index skip scan），表一大每批 DELETE 都要扫全索引。
+  三种类型的默认过期：`SYSTEM` 30 天、`ACTIVITY` 7 天、`COMPENSATION` 30 天；
 - **撤回只对未领取生效**，且 `SYSTEM` 类型不允许撤回（撤回公告等于篡改内容）。
 
 **谁来连这个库**（两个进程、两个配置键，别配混）：
@@ -331,26 +368,95 @@ DDL 出处：`platform\db\13-platform-gm.sql`，建库在 `00-create-databases.s
 领取要发物品，缺它邮箱装配不上（启动日志写原因，三条命令回 `status=mailDisabled`）。
 侧别细节见 `platform/docs/user-guide.md` §3.6 与 `mainserver/docs/own-engine-deployment.md` §4.5。
 
-**实测**（2026-11-30，本机 MySQL 5.7.44）：`00-create-databases.sql` 与 `14-platform-mail.sql`
+**实测**（2026-11-30，本机 MySQL 5.7.44）：`schema/00-create-databases.sql` 与 `schema/14-platform-mail.sql`
 连跑两遍退出码都是 0（幂等），`gm_mail` 共 15 列；已有旧表（带 `AUTO_INCREMENT`）执行一次
 `ALTER TABLE gm_mail MODIFY MailId BIGINT NOT NULL` 即可。
+2026-12-02 新增清理索引 `Idx_Expire (ExpireAtMs)`：新库由建表脚本自带，
+已有库需执行一次 `ALTER TABLE gm_mail ADD INDEX Idx_Expire (ExpireAtMs)`
+（MySQL 5.7 没有 `ADD INDEX IF NOT EXISTS`，执行前先查 `information_schema.statistics`）。
+
+### 4.6g `platform_zone`（**`platform` 自己的库**，2026-12-02 加，DDL 在 `schema/15-platform-zone-seq.sql`）
+
+区服级**应用侧发号**。玩家 id 的规则是十进制区号前缀：
+
+```
+userId = originZoneId * 10_000_000 + seq        (originZoneId >= 1, 1 <= seq <= 9_999_999)
+originZoneId = userId / 10_000_000              (O(1) 反解，人眼可读：7 服第 123 号 = 70000123)
+```
+
+实现见 `gameserver/zone/config/ZoneUserIdCodec`（编码/解码，**越界抛异常、绝不进位到下一个区号**）。
+
+| 表 | 用途 | 当前代码 |
+|---|---|---|
+| `zone_user_seq` | 每个区号一行：`zone_id`（主键）+ `next_seq`（下一个可发的区内序号） | `gameserver/id/ZoneUserSeqGenerator` |
+
+`zone_user_seq` 的几条边界：
+
+- **不用 `AUTO_INCREMENT`**：玩家 id 必须在插入玩家行**之前**确定（它是 `user_z<zoneId>` 路由的输入，
+  也要写进跨服消息）。自增要求「先插入再回读 id」，而 `LAST_INSERT_ID()` 是连接级状态，
+  用连接池时极易拿到 0；
+- **号段批发 + 条件更新**：每进程按 `step`（默认 1000）批一段，
+  `UPDATE zone_user_seq SET next_seq = ? WHERE zone_id = ? AND next_seq = ?` 影响 0 行就重读重试。
+  崩溃只浪费未用完的那一段，**绝不重复发号**；
+- **溢出绝不串区**：段尾被截到 `9_999_999`；再要号抛 `IllegalStateException`。若直接加，
+  一个用满的区会把号发进下一个区的号段，表现是「两个区的玩家 id 混在一起」且没有日志；
+- **`platform_zone` 只放发号这类运行期状态**，不要往里塞玩家资产或 GM 证据（生命周期不同）。
+
+**玩家资产库的路由唯一真源**：`gameserver/zone/config/UserDbRouteTable`（挂在 `ZoneTopologySnapshot` 上）。
+`originZoneId -> user_z<originZoneId>`（默认命名，可显式覆盖），**覆盖含已合服老区**——
+合服后玩家表 0 迁移，老区玩家仍落 `user_z<老区号>`。单元全库列表
+（`userDbAliasesOfUnit`）= 该单元下属区号 + 已并入的老区，逐个查同一张映射再取并集，
+不再有 `UserDbRegexNames` 那种「正则猜库」的第二套说法。
+
+### 4.6h 四张玩家资产表的生产归属（2026-12-02）
+
+| 表 | DDL 出处 | 单库模式（默认） | 分片模式（`routingMode=zone-prefix`） |
+|---|---|---|---|
+| `user_item` | `schema/12-platform-item.sql` | `platform_item` | `user_z<originZoneId>` |
+| `user_item_ledger` | 同上 | `platform_item` | `user_z<originZoneId>` |
+| `user_item_command` | 同上 | `platform_item` | `user_z<originZoneId>` |
+| `gm_mail` | `schema/14-platform-mail.sql` | `platform_mail` | `user_z<originZoneId>` |
+
+- **路由唯一真源**：`gameserver/zone/config/UserDbRouteTable`（挂在 `ZoneTopologySnapshot` 上），
+  经 `gameserver/db/shard/ZoneUserShardRouter` 把 `userId` 解成 `user_z<originZoneId>.<table>`。
+  四张表**必须共用同一个路由**：各写一套的结果是「读 A 库、写 B 库」，两边日志都正常；
+- **`platform_item` / `platform_mail` 是本地单库开发的占位**：分片模式下这两个库不再被使用
+  （配置里 `url` 可以不配，本进程不为它们开池）。表结构（列/索引/唯一键）在两种模式下**完全相同**
+  —— 部署方把同一份 `CREATE TABLE` 在每个 `user_z*` 库上执行一遍即可；
+- **判重与查询必须带 `userId`**：`ItemCommandRecordStore.find(userId, commandId)`、
+  `MailboxStore.find(userId, mailId)`、`MailboxStore.withdraw(userId, mailId, nowMs)`。
+  没有 `userId` 的实现只能广播扫全库（`ShardedMailboxStore` 对旧方法**直接抛**）；
+- **合服零迁移**：7 服玩家永远落 `user_z7`（`originZoneId` 是 id 的前缀，不随合服改变）。
 
 ### 4.7 资源库里 `platform` **只读**的表（外部的结构）
 
 | 表 | 用途 | 谁在用 |
 |---|---|---|
 | `ZoneConfig` | 区服定义（`ZoneId` / `Name` / `ZoneResourceId` / `OpenDateTime` / `IsUsing` / 运行起止） | `JdbcZoneDirectorySource` |
-| `ZoneResource` | 合服单元（`ZoneResourceId` / `ZoneDbName` …） | `JdbcZoneDirectorySource` |
+| `ZoneResource` | 合服单元（`ZoneResourceId` / `ZoneDbName` / **`NodeId`** …） | `JdbcZoneDirectorySource` |
+| `nodeconfig` | **节点目录**（2026-12-02 加）：`NodeId` PK / `TcpHostPort`（客户端连）/ `PeerHostPort`（进程互调） | `gameserver/zone/config/NodeDirectory`（经 `ZoneLoader.loadNodeDirectory()`） |
 | `CommonConfig` | 公共配置（`Name` PK / `Value`） | `misc.config.CommonConfigCache`（游戏服 `ConfigCaches.common()`） |
 | `PackageStateConfig` | 包状态配置（10 列，`IsUsing` 是 `tinyint`） | `misc.config.PackageStateConfigCache`（游戏服 `ConfigCaches.packageState()`） |
 
+**归属列从 `ZoneConfig` 上移到 `ZoneResource.NodeId`（2026-12-02，DDL 在 `schema/16-platform-zone-node.sql`）**：
+「哪些区服属于本机」不再逐字比较 `Host:Port`，而是比较「区服所属单元的 `NodeId`」与本进程的
+`-Dcom.zyd.game.nodeId`。一个单元只有一行、一行只有一个 `NodeId`，所以「同单元拆进程」在 schema 层就不可能。
+`NodeId = 0` 表示还没回填，**永不属于任何节点**（fail-closed，启动摘要会点名）。
+
+- **`ZoneConfig.HostPort4<用途>` 两列已删除**（`HostPort4MainServer` / `HostPort4MainApp`）：
+  删列语句在 `92-local-resource-overlay.sql`（覆盖层总是第一个执行，先删列再插数据，顺序自洽；
+  若放在 `16-` 会与覆盖层的 INSERT 打架）。外部工程终将移除，这里不再保留兼容。
+- 本机地址（心跳 / 用户位置）仍由 `msWorkspaceConfig.xml` 的 `Host` + `TCPSeverPort` 给出（`LocalEndpoint`），
+  与归属解耦；客户端要连的地址来自 `nodeconfig.TcpHostPort`。
+
+
 权威结构在 `server/db/20200217_182115/resource_struct.sql`（+ 后续 ALTER）。
-**这四张表没有镜像到 `platform/db/90-`**，原因是 `ZoneConfig` 有**动态列** `HostPort4<用途>`
-（按用途一列、列名不固定），任何镜像都不忠实 —— 与其给一份「看起来像真的」结构，
+**这四张表没有镜像到 `platform/db/schema/90-`**，原因是 `ZoneConfig` 有**动态列** `HostPort4<用途>`
+（按用途一列、列名不固定；2026-12-02 起 `platform` 代码不再读它们），任何镜像都不忠实 —— 与其给一份「看起来像真的」结构，
 不如只写清「我们读了哪几列」。真实库用例用独立测试库：
-`platform_test_zone`（`platform/db/95-test-fixture-zone-directory.sql`，战区目录用）、
-`platform_test_config`（`platform/db/96-test-fixture-config-cache.sql`，配置缓存用，**只含 10 列**）、
-`platform_test_zone_runtime`（`platform/db/97-test-fixture-zone-runtime.sql`，**运行期区服配置全列**
+`platform_test_zone`（`platform/db/test-fixtures/95-test-fixture-zone-directory.sql`，战区目录用）、
+`platform_test_config`（`platform/db/test-fixtures/96-test-fixture-config-cache.sql`，配置缓存用，**只含 10 列**）、
+`platform_test_zone_runtime`（`platform/db/test-fixtures/97-test-fixture-zone-runtime.sql`，**运行期区服配置全列**
 含 `HostPort4<用途>` 动态列，另有旧库形态 `ZoneConfigLegacy` 验证缺列回落）。
 三个测试库都**不碰 `resource`**。
 
@@ -382,9 +488,9 @@ $env:JAVA_HOME\bin\java.exe @results\2026-11-17_local-resource-db\init-args.txt
 | 1 | `server/db/20200217_182115/resource_struct.sql` | `resource` 库 22 张表的初始结构 |
 | 2 | `server/db/20200217_182115/resource_data.sql` | 基线配置（`ResourceConf` / `LogicDbSource` / `RedisSource` / `IdGenerator*`） |
 | 3 | `server/db/<时间戳>/pjc5_resource.sql` × 32 | 后续 `ALTER` 与增量配置 |
-| 4 | `platform/db/92-local-resource-overlay.sql` | 指向 `127.0.0.1`、本地库名、连接池类名、本地区服 18 |
+| 4 | `platform/db/schema/92-local-resource-overlay.sql` | 指向 `127.0.0.1`、本地库名、连接池类名、本地区服 18 |
 | 5 | `-Dplatform.db.properties`（仓库外） | 填 `PhysicalDbSource` 的账号（**口令不落仓库**） |
-| 6 | `platform/db/00-` / `10-` / `90-` | 建业务库（`user` / `account` / … / `platform_warzone`） |
+| 6 | `platform/db/schema/` 下除 `92-` 外的建表脚本（`00-` / `10-`~`15-` / `90-`） | 建业务库（`user` / `account` / … / `platform_warzone` / `platform_zone`） |
 
 **两个必须知道的细节**：
 
@@ -399,12 +505,12 @@ $env:JAVA_HOME\bin\java.exe @results\2026-11-17_local-resource-db\init-args.txt
 判据要看「能不能真的建池并发一条 SQL」，见 `DbManagerTest`。）实测输出见
 `platform-results/2026-11-17_local-resource-db/init.log`。
 
-### 5.1 只建业务库：直接执行 `platform/db/` 下的 SQL
+### 5.1 只建业务库：直接执行 `platform/db/schema/` 下的 SQL
 
 ```powershell
 $mysql = 'G:\mysql-5.7.44-winx64\bin\mysql.exe'
 $cnf   = "$env:LOCALAPPDATA\mysql-client.cnf"     # 仓库之外，格式见 5.2
-foreach ($f in Get-ChildItem 'G:\c5001D_JDK21\platform\db' -Filter '*.sql' | Sort-Object Name) {
+foreach ($f in Get-ChildItem 'G:\c5001D_JDK21\platform\db\schema' -Filter '*.sql' | Sort-Object Name) {
   & cmd /c "`"$mysql`" --defaults-extra-file=`"$cnf`" < `"$($f.FullName)`""
   if ($LASTEXITCODE -ne 0) { throw "执行失败：$($f.Name)" }
 }
@@ -454,7 +560,7 @@ Get-ChildItem $dbRoot -Directory | Sort-Object Name | ForEach-Object {
 
 ### 5.4 校验（建完就跑，别只看「没报错」）
 
-> **本节的命令已在本机 MySQL 5.7.44 上实际跑过**（2026-11-03）：`db/*.sql` 三个文件退出码都是 0，
+> **本节的命令已在本机 MySQL 5.7.44 上实际跑过**（2026-11-03）：`db/schema/*.sql` 三个文件退出码都是 0，
 > 建出 9 个库 / 22 张表；`userdata` 的关键列 4 行齐全且 `PackageId` 是 `varchar(50)`。
 > 日志：`platform-results/2026-11-03_DB-schema/01-apply-and-verify.log`。
 
@@ -485,7 +591,7 @@ SELECT column_name, column_type FROM information_schema.columns
   `server/db/20211207_154800/pjc5_user.sql` 写的是可空列 + `PRIMARY KEY (UserId, BusinessId)`，
   MySQL 直接拒绝 `ERROR 1171 (42000): All parts of a PRIMARY KEY must be NOT NULL`。
   也就是说**按迁移链重建会在这里中断**（线上那张表要么是手工建的、要么从未建过）。
-  `db/90-` 里把这两列补成 `NOT NULL`（代码只做 `WHERE BusinessId=? AND UserId IN (...)` 的读，
+  `db/schema/90-` 里把这两列补成 `NOT NULL`（代码只做 `WHERE BusinessId=? AND UserId IN (...)` 的读，
   补 `NOT NULL` 不改变读语义），重建线上库前请先与真实库对一次。
 - **库组 → 物理库的映射不在仓库里**（§3），「本工程连的是哪台机器」只能问部署环境。
 - **字符集不统一**：绝大多数表是 `utf8mb4`，`c_warzonecounter` / `os_warzoneobjectstorage` 是 `utf8`，
@@ -499,7 +605,7 @@ SELECT column_name, column_type FROM information_schema.columns
 
 ## 7. `platform` 自己的表
 
-DDL：`platform/db/10-platform-warzone.sql`（**四张表**）。实现：`platform/server-rpc` 的
+DDL：`platform/db/schema/10-platform-warzone.sql`（**四张表**）。实现：`platform/server-rpc` 的
 `com.zyd.game.rpc.warzone.store.JdbcWarZoneStore`（同时实现 `WarZoneRepository` 与 `WarZoneQuery`），
 SQL 之上的连接/绑定/映射/事务由 `platform/data-support` 的 `com.zyd.game.jdbc`（自有数据层）提供。
 
@@ -551,7 +657,7 @@ SQL 之上的连接/绑定/映射/事务由 `platform/data-support` 的 `com.zyd
 
 ### 7.1 `platform_config`（玩法配置的版本登记 + 内容，2026-11-20）
 
-DDL：`platform/db/11-platform-config.sql`（建库语句在 `00-create-databases.sql`）。表结构与清单见 §4.6b。
+DDL：`platform/db/schema/11-platform-config.sql`（建库语句在 `00-create-databases.sql`）。表结构与清单见 §4.6b。
 实现：`platform/misc` 的 `com.zyd.game.misc.gameplayconfig` ——
 `JdbcGameplayConfigStore`（只读，游戏服 / GM / 跨服 / 战斗服共用）与
 `JdbcGameplayConfigPublisher`（写，受控发布角色用）。
@@ -580,7 +686,7 @@ DDL：`platform/db/11-platform-config.sql`（建库语句在 `00-create-database
 mvn -o -Preal-db-tests -pl misc test -Dplatform.db.properties=<仓库外的 properties>
 ```
 
-它会自己建测试库 `platform_test_gameplayconfig`（执行的就是 `db/11-platform-config.sql`，
+它会自己建测试库 `platform_test_gameplayconfig`（执行的就是 `db/schema/11-platform-config.sql`，
 `USE` 换成测试库），**不会**碰生产库。判据：`JdbcGameplayConfigStoreTest` 7 条 +
 `GameplayConfigDigestDiffTest` 7 条全绿（2026-11-20 实测 `OK (14 tests)`）。
 
@@ -626,7 +732,7 @@ mvn -o install -Preal-db-tests `
 
 ### 7.2 `platform_config` 的运营参数两张表（2026-11-27）
 
-DDL：`platform/db/11-platform-config.sql` 末尾（表结构与四条硬规则见 §4.6e）。
+DDL：`platform/db/schema/11-platform-config.sql` 末尾（表结构与四条硬规则见 §4.6e）。
 状态说明，避免下一个人误以为已经能用：
 
 - **已做**：
@@ -664,7 +770,7 @@ DDL：`platform/db/11-platform-config.sql` 末尾（表结构与四条硬规则�
 
 ## 8. 改表流程
 
-1. **建表 SQL**：改 `platform/db/` 下对应文件（幂等 DDL）；
+1. **建表 SQL**：改 `platform/db/schema/` 下对应文件（幂等 DDL）；退役脚本移到 `platform/db/history/<日期>/`；
 2. **本文件**：同步 §4 的清单（表、用途、谁在用、出处）与 §6 的边界；
 3. 若涉及 `platform` 自己的表：同时给 `WarZoneRepository` 实现与用例；
 4. 校验：§5.4 的两条 SQL 必须给出预期行数。

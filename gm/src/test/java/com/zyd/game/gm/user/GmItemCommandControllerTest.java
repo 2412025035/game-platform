@@ -42,7 +42,7 @@ class GmItemCommandControllerTest {
     private static GmItemScopePolicy unrestrictedPolicy() {
         return new GmItemScopePolicy(GmOperatorTable.from(new GmSecurityProperties(
                 List.of(new GmSecurityProperties.Operator("alice", "{bcrypt}$2a$10$placeholder",
-                        List.of("GM_OPERATOR"), null)))));
+                        List.of("GM_OPERATOR"), null)), GmSecurityProperties.Cors.NONE)));
     }
 
     /** 测试用：alice 只允许发 {@code prop} 种类、且 defineId 只允许 9001。 */
@@ -50,7 +50,8 @@ class GmItemCommandControllerTest {
         return new GmItemScopePolicy(GmOperatorTable.from(new GmSecurityProperties(
                 List.of(new GmSecurityProperties.Operator("alice", "{bcrypt}$2a$10$placeholder",
                         List.of("GM_OPERATOR"),
-                        new GmSecurityProperties.ItemScope(List.of("prop"), List.of(9001)))))));
+                        new GmSecurityProperties.ItemScope(List.of("prop"), List.of(9001)))),
+                GmSecurityProperties.Cors.NONE)));
     }
 
     private static UsernamePasswordAuthenticationToken alice() {

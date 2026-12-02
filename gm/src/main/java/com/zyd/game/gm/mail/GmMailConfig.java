@@ -42,7 +42,7 @@ public class GmMailConfig {
             throw new IllegalStateException(
                     "已开启 GM 邮件（gm.mail.enabled=true），但没有配置 gm.mail.jdbc.url。"
                             + "没有库就没法写邮件，而「GM 显示已发送、玩家收不到」是最难查的一类问题："
-                            + "要么配好 platform_mail 库（见 db/14-platform-mail.sql），"
+                            + "要么配好 platform_mail 库（见 db/schema/14-platform-mail.sql），"
                             + "要么显式设置 gm.mail.enabled=false");
         }
         return HikariPools.create(jdbc.url(), jdbc.username(), jdbc.password(), jdbc.driver(),

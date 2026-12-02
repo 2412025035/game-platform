@@ -422,9 +422,10 @@ public final class ConfigStudioMain {
             }
             byte[] bytes = in.readAllBytes();
             exchange.getResponseHeaders().set("Content-Type", contentType);
-            // 资源名带内容哈希（index-<hash>.js），可以长缓存；index.html 必须每次校验。
-            exchange.getResponseHeaders().set("Cache-Control",
-                    name.endsWith("index.html") ? "no-store" : "public, max-age=31536000, immutable");
+            // 资源名是固定的（config-studio.js / config-studio.css，见 vite.config.mjs），
+            // 没有内容哈希可当缓存键，所以一律 no-store：本地工具重下一次在 127.0.0.1 上是毫秒级，
+            // 换成长期缓存会让「改了前端重新构建」在浏览器里静默不生效（那是查起来最费劲的一类）。
+            exchange.getResponseHeaders().set("Cache-Control", "no-store");
             exchange.sendResponseHeaders(200, bytes.length);
             try (OutputStream out = exchange.getResponseBody()) {
                 out.write(bytes);

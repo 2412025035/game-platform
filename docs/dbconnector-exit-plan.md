@@ -156,7 +156,7 @@ x                → 08F2CC72AE4A5449
 > **已按 ② 处理（2026-11-19）**：`DbMonitorPreflight` 在**建池之前**检查每个库的
 > `enableJdbcMonitor`，缺 `p6spy` 就抛异常并**指名库组 / 库**，消息里给出两条修法；
 > 已接进 `DbConfigInitial.initial()`（`DbDriverPreflight` 之后、`DbManager.init` 之前）。
-> 同时把本机配置改对：`platform/db/92-local-resource-overlay.sql` 新增 6b 段，
+> 同时把本机配置改对：`platform/db/schema/92-local-resource-overlay.sql` 新增 6b 段，
 > 把 `enableJdbcMonitor` 置 `false`（幂等 UPDATE；本机库实测已是 `false`，`UPDATED_ROWS=0`）。
 >
 > **p6spy 的定位（用户 2026-11-19 补充）**：它是**开发期**的 SQL 排查工具（打印真正执行的 SQL 与耗时），
@@ -439,7 +439,7 @@ SYN 段是这次新增的：三种库组各构造一份**多库**输入（`synsi
 ### 15.4 失效条件
 
 - 配置解析语义变了（新增优先级维度）→ 重新生成 `scoped-conf.tsv`；
-- 基线资源库（`platform/db/90-*.sql` / `92-local-*.sql`）变了 → 重新生成 `resource-db.tsv`
+- 基线资源库（`platform/db/schema/90-*.sql` / `92-local-*.sql`）变了 → 重新生成 `resource-db.tsv`
   与 `db-selector.tsv` 的 BASE 段；
 - 选库公式变了 → 重新生成 `db-selector.tsv`。
 - 反过来：**不要为了「让它绿」去改 golden**。golden 是外部实现的答案快照，

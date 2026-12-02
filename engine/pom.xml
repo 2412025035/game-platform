@@ -79,7 +79,7 @@
           按约定要显式声明 —— 实测踩到过：把这一条误写成 test 作用域之后，
           MessageUtil 立刻编译失败（找不到符号 com.google.protobuf.MessageOrBuilder），
           而报错指向的是"协议库"，看不出是"作用域写错了"。
-          版本由父 pom 统一（3.21.12，与 protobuf-java-util 严格同版本；为什么是 3.21.12 见父 pom 那段注释）。
+          版本由父 pom 统一（4.36.2，与 protobuf-java-util 严格同版本；为什么是 4.36.2 见父 pom 那段注释）。
           用例侧另外要用 DescriptorProtos 现场构造描述符集（见 CmdPbWireFormatTest），
           compile 作用域已覆盖。
           （2026-10-26：它原来是经 protobuf3-wrapper 传递进来的，那个构件已由自有模块 proto 顶替。）
@@ -157,7 +157,7 @@
         </dependency>
         <dependency>
             <groupId>io.netty</groupId>
-            <artifactId>netty-codec</artifactId>
+            <artifactId>netty-codec-base</artifactId>
         </dependency>
         <dependency>
             <groupId>io.netty</groupId>

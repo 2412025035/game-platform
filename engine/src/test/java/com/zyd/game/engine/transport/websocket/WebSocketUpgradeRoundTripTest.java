@@ -27,7 +27,8 @@ import io.netty.channel.ChannelInitializer;
 import io.netty.channel.ChannelPromise;
 import io.netty.channel.EventLoopGroup;
 import io.netty.channel.SimpleChannelInboundHandler;
-import io.netty.channel.nio.NioEventLoopGroup;
+import io.netty.channel.MultiThreadIoEventLoopGroup;
+import io.netty.channel.nio.NioIoHandler;
 import io.netty.channel.socket.SocketChannel;
 import io.netty.channel.socket.nio.NioServerSocketChannel;
 import io.netty.channel.socket.nio.NioSocketChannel;
@@ -64,9 +65,9 @@ public class WebSocketUpgradeRoundTripTest {
 
 	@Test
 	public void handshakeSucceedsAndBinaryFrameRoundTrips() throws Exception {
-		EventLoopGroup boss = new NioEventLoopGroup(1);
-		EventLoopGroup worker = new NioEventLoopGroup(1);
-		EventLoopGroup clientGroup = new NioEventLoopGroup(1);
+		EventLoopGroup boss = new MultiThreadIoEventLoopGroup(1, NioIoHandler.newFactory());
+		EventLoopGroup worker = new MultiThreadIoEventLoopGroup(1, NioIoHandler.newFactory());
+		EventLoopGroup clientGroup = new MultiThreadIoEventLoopGroup(1, NioIoHandler.newFactory());
 		Channel server = null;
 		ClientHandler clientHandler = null;
 		try {

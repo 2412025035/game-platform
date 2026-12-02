@@ -104,13 +104,14 @@
   **静默忽略**，然后以 `No tests matching pattern` 失败）。
 - **手工 javac 验证**（比 Maven 快，且能在某个依赖尚未就绪时单独验证）：
   classpath 取 pom 声明的版本 —— Netty 的 **7 个显式模块**（`netty-common` / `netty-buffer` /
-  `netty-transport` / `netty-codec` / `netty-codec-http` / `netty-handler` +
-  `netty-transport-native-epoll` 的 `linux-x86_64` classifier，统一 `4.1.139.Final`，见 §十；
-  **没有 `netty-all` 了**）、`org/slf4j/slf4j-api/1.7.36`、`org/dom4j/dom4j/2.1.4`、
-  `org/yaml/snakeyaml/2.2`、`com/zyd/game/protobuf-support/1.0.0/protobuf-support-1.0.0.jar`（协议层，自有）、
+  `netty-transport` / **`netty-codec-base`**（4.2 起真正的 codec 类在这里；`netty-codec` 只剩空壳） /
+  `netty-codec-http` / `netty-handler` +
+  `netty-transport-native-epoll` 的 `linux-x86_64` classifier，统一 `4.2.20.Final`，见 §十；
+  **没有 `netty-all` 了**）、`org/slf4j/slf4j-api/2.0.20`、`org/dom4j/dom4j/2.1.4`、
+  `org/yaml/snakeyaml/2.7`、`com/zyd/game/protobuf-support/1.0.0/protobuf-support-1.0.0.jar`（协议层，自有）、
   `com/上游/common/utils/1.0.126`，另需
   **`com/zyd/game/actor/1.0.0/actor-1.0.0.jar`**（本模块已依赖它，漏了会满屏
-  "找不到符号 `com.zyd.game.actor.*`"）与 `protobuf-java/3.10.0`、`gson/2.8.6`、
+  "找不到符号 `com.zyd.game.actor.*`"）与 `protobuf-java/4.36.2`、`gson/2.8.9`、
   `commons-lang3/3.8.1`（后三者是**传递依赖**，engine 的 pom 没显式声明，手工拼 classpath 时容易漏）。
   2026-10-26 起 `protobuf3-wrapper` / `message-api` 已删除（无许可证 + 私有仓库），
   协议层由自有模块 `com.zyd.game:proto` 提供（它依赖 protobuf-java 与 protobuf-java-util）。

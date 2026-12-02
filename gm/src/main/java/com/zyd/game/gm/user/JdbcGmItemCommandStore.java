@@ -8,7 +8,7 @@ import java.util.Optional;
 import com.zyd.game.jdbc.Jdbc;
 
 /**
- * {@code gm_item_command} 的 JDBC 实现（{@code platform/db/13-platform-gm.sql}）。
+ * {@code gm_item_command} 的 JDBC 实现（{@code platform/db/schema/13-platform-gm.sql}）。
  *
  * <p>每条操作都是<b>一条语句</b>：GM 不持有显式事务（与游戏服同一取向，见
  * {@code docs/reliable-delivery-design-2026-11-24.md} §3.1）—— 需要原子性的地方用

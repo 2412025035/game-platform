@@ -10,7 +10,8 @@ import io.netty.channel.ChannelInitializer;
 import io.netty.channel.ChannelOption;
 import io.netty.channel.EventLoopGroup;
 import io.netty.channel.SimpleChannelInboundHandler;
-import io.netty.channel.nio.NioEventLoopGroup;
+import io.netty.channel.MultiThreadIoEventLoopGroup;
+import io.netty.channel.nio.NioIoHandler;
 import io.netty.channel.socket.SocketChannel;
 import io.netty.channel.socket.nio.NioSocketChannel;
 import io.netty.handler.codec.http.DefaultHttpHeaders;
@@ -176,7 +177,7 @@ public final class WebSocketTransport implements Transport {
 
         public Factory(java.net.URI target, int ioThreads, int maxFrameBytes) {
             this.target = target;
-            this.group = ioThreads > 0 ? new NioEventLoopGroup(ioThreads) : new NioEventLoopGroup();
+            this.group = ioThreads > 0 ? new MultiThreadIoEventLoopGroup(ioThreads, NioIoHandler.newFactory()) : new MultiThreadIoEventLoopGroup(NioIoHandler.newFactory());
             this.maxFrameBytes = maxFrameBytes;
         }
 

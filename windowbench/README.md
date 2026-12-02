@@ -12,8 +12,9 @@
 2. **没有现成的业务适配器**：业务负载适配器不随本模块分发。内置模拟负载可以直接点名
    `--adapterClass=com.zyd.game.windowbench.load.SyntheticLoad`；要压自己的业务模块，
    先用 `GenerateAdapterSkeleton` 生成适配器，或用 `--adapterSource`；
-3. **发行包不含 proto 产物**：描述符集合与 cmd 映射由业务服工程的 `generate-sources` 产出，
-   本模块按约定定位（见 `client/ProtoAssets`），发行包里用 `-Dwindowbench.proto.descSet` 指定；
+3. **proto 产物不在 jar 里**：描述符集合与 cmd 映射由业务服工程的 `generate-sources` 产出，
+   本模块按约定定位（见 `client/ProtoAssets`）—— 发行包（`-Pdist`）会把它们放进 `proto/`，
+   其余场景用 `-Dwindowbench.proto.descSet` / `-Dwindowbench.proto.mapping` 指定；
 4. **`module-info.java`**（模块名 `com.zyd.game.windowbench`，多一条 `requires java.compiler`
    给适配器源码就地编译用），见 `copilot-instructions.md` §九；
 5. **与自有引擎的线格式兼容用例**（`client` 包：`EngineWireCompatibilityTest` ×2 +
@@ -141,7 +142,7 @@ HTML 报告     : ...\results\2026-09-18_173250-sweep\report.html
   测出来的是"压测端写日志有多慢"。队列满时**丢弃而不是阻塞**，所以 `meta.txt` 会记下
   "日志设施 = 异步（blocking=false）"这一事实。
 - 走 log4j2 API 而**不走 SLF4J**：本模块 classpath 上同时存在多个 SLF4J 绑定
-  （logback / slf4j-simple / log4j-slf4j-impl…），走门面等于"日志去哪由装配顺序决定"。
+  （logback / slf4j-simple / log4j-slf4j2-impl…），走门面等于"日志去哪由装配顺序决定"。
 - 日志会跟随 `System.out` 的替换（`follow=true`），所以**子进程与父进程的日志都会进 `report.txt`**。
 - 想临时调级别：`-Dorg.apache.logging.log4j.simplelog.StatusLogger.level=...` 之类不适用
   （配置在代码里），需要改级别请改 `BenchLog`；需要完整调用栈用 `-Dwindowbench.stacktrace=true`。
@@ -1172,20 +1173,24 @@ cd platform && mvn -pl windowbench -am install -DskipTests
 
 ## 10. 打成发行包，拷到别的机器（含 Linux）
 
-> **当前状态（2026-10-26）：发行包默认不产出。** 自有副本去掉了 assembly profile
-> （理由见 `pom.xml` 顶部第 4 条：它要把协议描述符集合一起打包，而自有协议层还没有对应的
-> 生成步骤，指向一个不存在的目录只会让 `mvn install` 在 package 阶段失败）。
-> 描述文件 `src/main/assembly/assembly.xml` 与启动脚本 `src/main/dist/` **仍然保留并有用例守着**
-> （`AssemblyDescriptorTest`），所以恢复时不必重写。本节描述的是**恢复后的目标形态**。
+> **当前状态（2026-12-01）：发行包由 `-Pdist` 显式开启**，默认构建不产出
+> （理由：发行包要把协议描述符集合一起打包，而它们由外部业务服工程的 generate-sources 产出；
+> 默认绑定会让「只有 platform/ 的干净检出」一打包就在最后一步失败）。
+> 2026-12-01 已在 WSL（真实 Linux 内核）上验证过：解压后脚本可执行、proto 按发行根定位成功、
+> `fleet --dry-run` 正常；证据 `platform-results/2026-12-01_t08-wsl-correctness-and-dist/`。
 
-这个工具不只在 IDE 里用。`mvn package` 会产出一个自包含的发行包，
+这个工具不只在 IDE 里用。`mvn -Pdist package` 会产出一个自包含的发行包，
 解压后直接跑，**不需要仓库、不需要 Maven、不需要 IDE**。
 
 ### 10.1 构建
 
 ```bash
-mvn -pl windowbench -am package -DskipTests
+mvn -pl windowbench -Pdist -DskipTests package
 ```
+
+proto 产物默认取仓库内的业务服参考工程
+（`../../server/pjc5-mainserver/target/generated-sources/{proto_desc_set,proto_mapping}`）；
+别的检出用 `-DprotoDescSetDirectory=<目录> -DprotoMappingDirectory=<目录>` 覆盖。
 
 产物在 `windowbench/target/`：
 
@@ -1198,7 +1203,10 @@ mvn -pl windowbench -am package -DskipTests
 `-DskipTests` 只是跳过**执行**用例；测试仍然会**编译**。要连编译都跳过用
 `-Dmaven.test.skip=true`。
 
-跳过打包用 `-P '!build-windowbench-dist'`（打包要遍历全部依赖，CI 上不需要时不值得付这个时间）。
+**`.sh` 必须是 LF**：CRLF 会让 shebang 变成 `#!/bin/bash\r`，Linux 上直接报
+`bad interpreter: No such file or directory`（2026-12-01 在 WSL 实测踩到）。
+`platform/.gitattributes` 钉了 `*.sh text eol=lf`，
+`AssemblyDescriptorTest.linuxLaunchScriptUsesLfLineEndings` 在构建期检查磁盘字节。
 
 ### 10.2 包里有什么
 

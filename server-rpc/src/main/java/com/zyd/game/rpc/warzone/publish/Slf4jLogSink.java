@@ -29,7 +29,7 @@ import com.zyd.game.base.util.Logs;
  *
  * <p><b>边界（踩到会以为是本类坏了）</b>：slf4j 1.7 在<b>没有绑定</b>时静默落到 NOP logger
  * （只在启动时打一行警告）。所以「日志没出来」先查运行方有没有放绑定
- * （log4j-slf4j-impl / logback / slf4j-simple），不要先怀疑本类或事件名。
+ * （log4j-slf4j2-impl / logback / slf4j-simple），不要先怀疑本类或事件名。
  * 常驻进程可以用 {@link #bindingPresent()} 在启动期就把这件事判掉，而不是等出事才发现日志是空的。
  */
 public final class Slf4jLogSink implements LogSink {

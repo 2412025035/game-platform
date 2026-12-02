@@ -9,7 +9,7 @@ import io.netty.buffer.CompositeByteBuf;
 import io.netty.buffer.PooledByteBufAllocator;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.*;
-import io.netty.channel.nio.NioEventLoopGroup;
+import io.netty.channel.nio.NioIoHandler;
 import io.netty.channel.socket.SocketChannel;
 import io.netty.channel.socket.nio.NioSocketChannel;
 import io.netty.handler.codec.http.EmptyHttpHeaders;
@@ -29,7 +29,7 @@ import java.util.function.Consumer;
 public class SimpleWebSocketClient implements AutoCloseable {
 
     private final String url;
-    private EventLoopGroup group = new NioEventLoopGroup();
+    private EventLoopGroup group = new MultiThreadIoEventLoopGroup(NioIoHandler.newFactory());
     private Channel channel;
     private Consumer<MyByteBuffer> receiveCallback;
 

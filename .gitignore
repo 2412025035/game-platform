@@ -22,5 +22,7 @@ hs_err_pid*.log
 # 旧规则 config/out/ 已随 2026-11-29 的目录调整移除。
 
 
-# 前端依赖（构建机本地；产物已提交：config-export/src/main/resources/studio/、gm/src/main/resources/static/）
+# 前端依赖（构建机本地；产物已提交：config-export/src/main/resources/studio/、gm-web/dist/）
 **/frontend/node_modules/
+# 前端依赖（任意层级，构建机本地）
+node_modules/

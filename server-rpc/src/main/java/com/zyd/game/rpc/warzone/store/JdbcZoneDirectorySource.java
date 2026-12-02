@@ -24,7 +24,7 @@ import com.zyd.game.misc.zone.ZoneStatus;
  * 从<b>资源库</b>的 {@code ZoneConfig} + {@code ZoneResource} 读出全部区服与合服单元。
  *
  * <p><b>定位</b>：内部实现，由发布角色组合根装配（{@code WarZonePublishRole} 的第四个注入）。
- * 它读的是<b>外部工程的结构</b>（见 {@code platform/db/90-external-schema-mirror.sql} 的说明），
+ * 它读的是<b>外部工程的结构</b>（见 {@code platform/db/schema/90-external-schema-mirror.sql} 的说明），
  * 只读、不建表、不写。
  *
  * <p><b>为什么目录版本是「内容哈希」而不是「时间戳」或「自增」</b>：

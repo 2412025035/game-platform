@@ -32,7 +32,7 @@ import javax.sql.DataSource;
  *
  * <p><b>并发</b>：无状态，可共享（连接由 {@link DataSource} 提供）。
  */
-public final class Jdbc {
+public final class Jdbc implements SqlExecutor {
 
     private final DataSource dataSource;
 
@@ -40,6 +40,7 @@ public final class Jdbc {
         this.dataSource = Objects.requireNonNull(dataSource, "dataSource");
     }
 
+    @Override
     public <T> List<T> query(String sql, RowMapper<T> mapper, Object... args) {
         try (Connection connection = dataSource.getConnection()) {
             return Sql.query(connection, sql, mapper, args);
@@ -48,6 +49,7 @@ public final class Jdbc {
         }
     }
 
+    @Override
     public <T> Optional<T> queryOne(String sql, RowMapper<T> mapper, Object... args) {
         try (Connection connection = dataSource.getConnection()) {
             return Sql.queryOne(connection, sql, mapper, args);
@@ -57,6 +59,7 @@ public final class Jdbc {
     }
 
     /** 单列 {@code long}；没有行时为空（{@code COUNT(*)} 会返回 0，不会空）。 */
+    @Override
     public OptionalLong queryLong(String sql, Object... args) {
         try (Connection connection = dataSource.getConnection()) {
             return Sql.queryLong(connection, sql, args);
@@ -66,6 +69,7 @@ public final class Jdbc {
     }
 
     /** 单列字符串；没有行或该列为 NULL 时为空。 */
+    @Override
     public Optional<String> queryString(String sql, Object... args) {
         try (Connection connection = dataSource.getConnection()) {
             return Sql.queryString(connection, sql, args);
@@ -74,6 +78,7 @@ public final class Jdbc {
         }
     }
 
+    @Override
     public int update(String sql, Object... args) {
         try (Connection connection = dataSource.getConnection()) {
             return Sql.update(connection, sql, args);
@@ -108,6 +113,7 @@ public final class Jdbc {
         }
     }
 
+    @Override
     public int[] batch(String sql, List<Object[]> batchArgs) {
         try (Connection connection = dataSource.getConnection()) {
             return Sql.batch(connection, sql, batchArgs);

@@ -1014,6 +1014,18 @@ gRPC 默认没有 deadline，调用方必须设置；没有应用重试策略也
 
 **仍未覆盖**：跨机/跨进程（RPC03）、TLS/认证、升级后 `protobuf-support` 的兼容（DEP02）。
 
+> **2026-12-01 更新（DEP02 第七/八组，本节结论已被取代）**：
+> 组合现在是 **gRPC 1.84.1 + protobuf 4.36.2 + netty 4.2.20**。
+> 路径：1.83 起 `grpc-netty` 要求 netty 4.2（1.84.1 → 4.2.16），于是 netty 先升到 4.2.20；
+> 4.2 把真正的 codec 类挪到 `netty-codec-base`（`netty-codec` 只剩空壳、模块名
+> `io.netty.codec.unused`，而 `netty-codec-base` 的模块名仍是 `io.netty.codec`，
+> 所以 engine 的 `module-info` 不用改，只换 artifact）；protobuf 因 3.22–3.25 没有
+> `Automatic-Module-Name` 而直接升到 4.36.2。证据：server-rpc 185/0/0/6（含 loopback）、
+> engine 280/0/0/2、windowbench 355/0/0、mainserver 796/0/0/4、聚合 install SUCCESS；
+> **WSL 上重跑 Linux 专属用例**（`UdpReusePortBindTest` / `UdpGroDatagramCountTest` /
+> `TransportEventLoopGroupsTest` / `TcpFramingRoundTripTest`）14/0/0/1，日志 `epoll=true` ——
+> netty 4.2 的原生 epoll 在真实 Linux 内核上可用。
+
 ### 10.7 分步替换与验收
 
 | 任务 | 内容 | 验收/前置 |
@@ -1152,7 +1164,7 @@ XML 注释里不能出现连续两个减号，而 protoc 的选项全是那种�
   **两个设计点写进了代码注释**：① 目录版本取**内容哈希**（取时间戳会让每轮 tick 都成新摘要、
   同一期发很多版本；取自增会被重启归零），代价是它只能判等不能判新旧；② 状态只映射三态，
   **不猜 `MAINTENANCE`**（资源库没有那一列，猜错的后果是维护中的服被排进战区）。
-  表结构在 `platform/db/10-platform-warzone.sql`；测试库在 `platform/db/95-test-fixture-zone-directory.sql`
+  表结构在 `platform/db/schema/10-platform-warzone.sql`；测试库在 `platform/db/test-fixtures/95-test-fixture-zone-directory.sql`
   （只含被读取的列，**不是镜像** —— 真实 `ZoneConfig` 有动态列 `HostPort4<用途>`，镜像不忠实）。
   真实库 13 条（规则 8 / 目录 5）+ **三次 1:1 敏感性**；`server-rpc` **63 用例（4 跳过 = 4 组真实库类）**，
   带库跑 **23 条全绿**。见 `platform-results/2026-11-04_warzone-sources/`。
@@ -1736,7 +1748,11 @@ GM 停机不影响玩家登录与库存；游戏服不可达时 GM 明确显示�
 
 编译依赖指向 `server-rpc`、`misc`、所需 `data-support`；不依赖 `mainserver`、`engine`、
 `engine-api`、`windowbench` 的实现。传输依赖可由 RPC 模块传递，不能反向拖入游戏服运行时。
-未来前端复杂到确需独立构建/发布时才拆前端工程，第一版不新增成套 GM 子模块。
+原计划「未来前端复杂到确需独立构建/发布时才拆前端工程，第一版不新增成套 GM 子模块」；
+**2026-11-30 已拆分**：`gm`（后端，纯 API）与 `gm-web`（前端，独立部署的静态站点）两个模块。
+页面不再由后端托管，凭据由前端登录表单收集并按 `Authorization` 头发送；跨域来源由
+`gm.security.cors.allowed-origins` 显式放行（默认只接受同源 / 反向代理）。
+细节见 `gm/README.md` 与 `gm-web/README.md`。
 
 用成熟 Java Web 框架，而不是把游戏服 Netty handler 手写成 Web 权限系统。
 **已实测选定 Spring Boot 4.2.0（2026-11-19 GA）**，JDK 25.0.4.1 上通过兼容实验
@@ -1757,6 +1773,9 @@ GM 停机不影响玩家登录与库存；游戏服不可达时 GM 明确显示�
   修法只能是逐个覆盖 slf4j / log4j2 / snakeyaml / junit，而每新增一个 Boot 管理的构件都可能再撞一次；
 - 那条路还要把 log4j2 从 2.17.2 抬到 2.26.x、slf4j 从 1.7 抬到 2.0，代价由其余 13 个模块共同承担
   （含引擎与压测工具）。GM 是新增模块，没有理由让它们跟着冒险。
+  **2026-12-01：这笔代价已经付了**（platform 父 pom 现在就是 slf4j 2.0.20 + log4j2 2.26.1），
+  布局仍保持「GM 自带 Boot 父 pom」——理由变成「版本治理单一来源 + 回归要重做启动验证」，
+  不再是版本混搭。
 
 代价与约束（要写进 GM 的 pom 注释，不能只在文档里）：
 

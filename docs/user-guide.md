@@ -278,7 +278,7 @@ Redis 客户端**全是自有的**（2026-11-18 退出外部 `redismoudle`；202
 |---|---|---|
 | JDK 25 | ✅ | 编译目标是 25（父 pom 的 `maven.compiler.release`） |
 | `base-util` + `protobuf-support` + `engine` + `engine-api` + `actor-virtual` jar | ✅ | `mvn -pl engine-demo -am install` 会装进本地仓库。`base-util` 是最底层的工具包（零第三方依赖），`proto` 是协议层（描述符池 / cmd 映射 / 动态消息），`engine` 依赖它们 |
-| **SLF4J 绑定** | ✅ | 例如 log4j2（`log4j-api` + `log4j-core` + `log4j-slf4j-impl`）。`engine-demo` 已自带，见 §2.5 |
+| **SLF4J 绑定** | ✅ | 例如 log4j2（`log4j-api` + `log4j-core` + `log4j-slf4j2-impl`；slf4j 2.x 用这个绑定，旧的 `log4j-slf4j-impl` 会被静默忽略）。`engine-demo` 已自带，见 §2.5 |
 | 配置目录 | ✅ | 至少 `engine.yaml`；多端点要 `transport.yaml`；心跳用 JSON 要 `handler.yaml` |
 | proto 描述符集 + cmd 映射 | ✅ | `protoDescSetPath` / `protoMappingPath`，**没配就是启动期失败** |
 | 工作区目录 | ✅ | 存 `port.txt` / `pid.txt`（"避免重复启动"用），由 `workspaceConfigPath` 的父目录决定 |
@@ -364,7 +364,7 @@ messageHandlerFactory:
 **你自己部署时**至少要把这三样放进 classpath：
 
 ```
-log4j-api-2.17.2.jar  log4j-core-2.17.2.jar  log4j-slf4j-impl-2.17.2.jar
+log4j-api-2.26.1.jar  log4j-core-2.26.1.jar  log4j-slf4j2-impl-2.26.1.jar
 ```
 
 或者用 `slf4j-simple`（更小，但链路字段 `traceId` / `sessionKey` / `msgType` 取不到 ——
@@ -562,9 +562,28 @@ java -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 -cp <misc+data-support+驱�
 产物怎么生成、为什么只校验业务需要的字段，见
 `mainserver/docs/own-engine-deployment.md` §4.4 与 `docs/config-strategy.md` §8.2。
 
+**邮件保留清理（离线 CLI，2026-12-02 新增）**：`gm_mail` 里过期很久的邮件由运维按保留期清理。
+默认是 **dry-run**（只统计、不删任何行），确认后加 `--apply`；给 `--archive-dir` 时
+会把待删行先写成 TSV 再删（崩在中间也不会「行没了、记录也没有」）。
+只删「到期时刻 <= 现在 − 保留天数」的行，保留天数必须 >= 1：
+
+```powershell
+java -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 -cp <misc+data-support+驱动 classpath> `
+  com.zyd.game.misc.mail.retention.MailRetentionMain `
+  --db=mail-db.properties `
+  --older-than-days=30 `
+  --archive-dir=mail-archive `
+  --apply
+```
+
+（`--limit` 控制每批条数，默认 1000；`--user-id` 只清某个用户；`--now-ms` 用于演练/复现。
+退出码 `0`=成功（删 0 行也是成功）、`2`=参数/配置/执行错误。已有库要先补
+`Idx_Expire (ExpireAtMs)` 索引，步骤见 `docs/database-schema.md` §4.6f。
+classpath 里没有 SLF4J 绑定时会打印一条 `No SLF4J providers were found` 的 NOP 警告，不影响结果。）
+
 ### 3.6 玩家邮箱（`com.zyd.game.mailStoreConfigPath`，可选）
 
-奖励邮件的**读侧**在游戏服：GM 发信只往 `platform_mail`（`db/14-platform-mail.sql`）写一行，
+奖励邮件的**读侧**在游戏服：GM 发信只往 `platform_mail`（`db/schema/14-platform-mail.sql`）写一行，
 玩家点「领取」时才真正把物品加进库存。**默认不配 = 玩家侧邮箱不可用**，
 三条命令都回 `status=mailDisabled`（不是「命令不存在」，那看起来像配置错误）。
 
@@ -829,7 +848,7 @@ java -Dcom.zyd.game.gameplayConfig.dbProperties=<文件> \
 **玩法配置库（`platform_config`）怎么启用**：放一份 properties 在仓库外，用
 `-Dcom.zyd.game.gameplayConfig.dbProperties=<文件>` 指过去（**不设 = 不启用**，
 `reload_config` 与 `config_version` 都会明确写 `disabled`）。键只有四个：
-`url` / `user` / `password` 必填，`driver` 可选。表结构见 `db/11-platform-config.sql`。
+`url` / `user` / `password` 必填，`driver` 可选。表结构见 `db/schema/11-platform-config.sql`。
 
 **运营参数（`config_param` / `config_override`）怎么启用**：同一个库，但**另一份 properties**、
 另一个开关 —— 只关心其中一个的部署不该被迫配另一个：
@@ -913,11 +932,15 @@ java -Dcom.zyd.game.params.dbProperties=<文件> ...   # 不设 = 不启用
 它一次覆盖「回包 + 计数 + 未知命令回 `15` + 不支持的能力回 `17` + 两次 `reload_proto` + `reload_config` 轮数上涨」，
 最后打一行 `OWN_ENGINE_LOGIN_OK`。
 
-### 4.3 GM 管理端（独立进程，`platform/gm`）
+### 4.3 GM 管理端（`platform/gm` 后端 + `platform/gm-web` 前端，两个部署件）
 
 **这不是上面那条 admin 通道**，两者不要混：admin 通道是游戏服内部的一条 TCP 协议，
 面向运维脚本；GM 是独立进程（Spring Boot），面向人，管操作员身份、权限范围与操作记录。
 两条入口将来调用同一套应用服务，不各写一份踢人/物品规则。
+
+**前后端分离（2026-11-30）**：后端 `gm` 是纯 API（`gm-1.0.0.jar`），
+前端 `gm-web` 是独立静态站点（`gm-web-1.0.0.jar` / `frontend/dist/`）。
+后端**不再托管 `/` 与 `/assets/**`**；前端登录表单收集口令，按 `Authorization` 头逐请求发送。
 
 ```powershell
 # 起进程（默认只监听回环）。注意：不配操作员会拒绝启动
@@ -945,9 +968,10 @@ java -Dloader.main=com.zyd.game.gm.tools.GmPasswordHash `
 |---|---|---|
 | `GM_BIND_ADDRESS` | `127.0.0.1` | 监听地址。**默认只监听回环**：管理端直接对外等于把后门挂在公网；远程暴露必须显式改，并放在受控 TLS 入口之后 |
 | `GM_PORT` | `17000` | 监听端口 |
+| `GM_CORS_ALLOWED_ORIGINS` | 空（**不放行任何跨域**） | 前端独立部署在不同来源时，列出前端的完整来源（协议 + 主机 + 端口，不含路径），逗号分隔，**不能写 `*`**。留空 = 只接受同源 / 反向代理（推荐用 nginx 同源，见 `gm-web/README.md`） |
 | `gm.security.operators[*].username` | **无默认** | 操作员；**缺整组配置进程拒绝启动**（fail-closed，不存在「无认证」模式） |
 | `gm.security.operators[*].password` | **无默认** | 只接受 `{bcrypt}$2a$...`；明文与 `{noop}` 都在启动期被拒 |
-| `gm.security.operators[*].roles` | **无默认** | 角色名**不带 `ROLE_` 前缀**（框架自动补）；`GM_VIEWER` = 全局只读，`GM_OPERATOR` = 可发起物品发放（`/api/gm/item-commands`）。只读角色**不能**发放，运维要两样都配 |
+| `gm.security.operators[*].roles` | **无默认** | 角色名**不带 `ROLE_` 前缀**（框架自动补）；`GM_VIEWER` = 全局只读，`GM_OPERATOR` = 可发起物品发放（`/api/gm/item-commands`）与发/撤回邮件（`/api/gm/mails`）。只读角色**不能**发放，运维要两样都配（`GM_OPERATOR` **不隐含** `GM_VIEWER`：只配前者时连邮件列表都会 403） |
 | `GM_AUDIT_ENABLED` | `true` | 是否记审计。关掉等于放弃追责能力，启动日志留 WARN |
 | `GM_AUDIT_DB_URL` | **无默认** | GM 管理库（`platform_gm`）JDBC URL；`enabled=true` 时缺它就**拒绝启动** |
 | `GM_AUDIT_DB_USER` / `GM_AUDIT_DB_PASSWORD` | — | 库账号；口令只用环境变量注入，不进仓库 |
@@ -963,11 +987,33 @@ java -Dloader.main=com.zyd.game.gm.tools.GmPasswordHash `
 未实现的接口返回 404，未登记的路径返回 403（默认 `denyAll`，新增能力必须显式登记）。
 遇到 401 先看凭据，遇到 403 先看角色与路径登记 —— 两者含义不同。
 
-**界面（2026-11-27 加）**：浏览器打开 `http://127.0.0.1:17000/`，会先弹 HTTP Basic 口令框
-（页面外壳也要求 `GM_VIEWER` —— 这样同源的 `/api` 调用才会自动带凭据）。
-四个页面：概览、操作记录（可筛选/翻页）、用户物品（按 userId 查快照）、物品发放
-（发起 + 按命令 id 查询/重试 + 未定案清单）。前端是 Vue + Element Plus，
-**构建产物提交在仓库里**，`mvn install` 不需要 node；改界面见 `gm/README.md`。
+**界面（`gm-web`，2026-11-30 拆成独立模块）**：页面不再由后端提供。
+部署用后端模块产出的部署包（`mvn package` → `platform/gm/target/gm-1.0.0-deploy.zip`），
+包里已经带了 `web/`、启动脚本、配置模板与 nginx 样例：
+
+```powershell
+# 解压后两步
+bin\gm-tool.bat init --password=你的口令   # 1) 生成 {bcrypt} 摘要并写出 conf\application.yml（只做一次）
+bin\gm.bat                                 # 2) 起后端（默认 127.0.0.1:17000）
+```
+
+跨域部署加 `--cors-origin=前端来源`；有审计库加 `--audit-url=... --audit-user=... --audit-password=...`
+（不给就显式关闭审计并告警）。`bin\gm-tool.bat check` 检查部署布局与配置，
+`hash <口令>` 单独生成摘要，`--force` 覆盖已有配置。脚本与模板在模块根的 `platform/gm/tools/`。
+
+前端同源（推荐）：nginx 的 `root` 指向包里的 `web/`，`/api` 与 `/actuator/health`
+反代到 `127.0.0.1:17000`（样例 `nginx/gm.conf.example`）。前后端不同来源时，
+改 `web/config.js` 的 `window.__GM_API_BASE__` + 后端 `GM_CORS_ALLOWED_ORIGINS`，两边都要配。
+单独分发前端时：`cd /srv/gm-web ; jar xf gm-web-1.0.0.jar`。
+细节见 `gm/README.md` 的「部署包」与 `gm-web/README.md`。
+
+六个页面：概览、操作记录（可筛选/翻页）、用户物品（按 userId 查快照）、物品发放
+（发起 + 按命令 id 查询/重试 + 未定案清单）、运营参数、邮件（发信 / 按玩家查邮箱 / 撤回）。
+登录表单收集操作员口令，
+存 sessionStorage，按 `Authorization` 头逐请求发送；口令错误或凭据失效时自动回到登录页。
+前端是 Vue + Element Plus，**构建产物提交在仓库里**，`mvn install` 不需要 node。
+**前后端不同来源**时：改前端部署目录里的 `config.js`（`window.__GM_API_BASE__`）+
+后端 `GM_CORS_ALLOWED_ORIGINS`，两边都要配。细节见 `gm-web/README.md`。
 
 物品查询的三条失败（回 **503 + 原因码**，绝不回空列表）：
 `ITEM_PEER_NOT_CONFIGURED`（没配 `gm.item.peer.host`）、`ITEM_PEER_UNREACHABLE`（连不上/超时）、
@@ -1000,7 +1046,7 @@ GM 没有直接写玩家库存的能力：库存的写权限在 `mainserver`，G
 （`user.item.grant`），且有权限与审批前提（见 `platform-refactor-plan.md` §13）。
 GM 自己只写管理库（`platform_gm`）：审计日志与发放命令的受理状态。
 
-> GM 不继承 platform 父 pom（Boot 4.2 要求 slf4j 2.x，与父 pom 的 1.7.36 混搭会在启动期崩）。
+> GM 不继承 platform 父 pom（历史上是因为父 pom 钉 slf4j 1.7.36 / log4j2 2.17.2，与 Boot 4.2 的 slf4j 2.x 混搭会在启动期崩；2026-12-01 父 pom 已升到 slf4j 2.0.20 + log4j2 2.26.1，但 GM 仍由 Boot 父层治理版本 —— 回归要重做一次启动验证）。
 > 代价是 GM 的 `version` 必须与父 pom 一致，有守卫用例；细节见 `gm/README.md` 与 `gm/pom.xml` 注释。
 
 ---

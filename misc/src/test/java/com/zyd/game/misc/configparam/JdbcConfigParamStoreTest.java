@@ -19,7 +19,7 @@ import com.zyd.game.misc.PlatformConfigFixture;
 
 /**
  * <b>真实数据库上的运营参数读取</b>：验证 {@link JdbcConfigParamStore} 的 SQL 与
- * {@code db/11-platform-config.sql} 里的两张表真的对得上。
+ * {@code db/schema/11-platform-config.sql} 里的两张表真的对得上。
  *
  * <h2>它补的是纯逻辑用例补不到的那一段</h2>
  * {@code ConfigParamMergerTest} 只证明「合并规则对不对」。列名写错、{@code IsActive} 漏判、

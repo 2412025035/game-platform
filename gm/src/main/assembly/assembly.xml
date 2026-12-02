@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  GM 部署包布局（沿用 mainserver / windowbench 的约定，而不是另发明一套）：
+
+    gm-deploy/
+      gm.jar                      后端 fat jar（从 gm-1.0.0.jar 改名，脚本不依赖版本号）
+      bin/gm.bat  bin/gm.sh       起后端（薄脚本，只定位根目录并把参数转给 Java）
+      bin/gm-tool.bat  .sh        init / hash / check（部署工具，本体在 Java）
+      conf/application.yml.example 部署配置模板
+      web/                        前端静态站点（gm-web/dist，随包方便单机部署）
+      nginx/gm.conf.example       同源站点样例
+      README.md                   三步部署说明
+      LICENSE / NOTICE / THIRD-PARTY-LICENSES.md / COMMERCIAL-LICENSE.md
+
+  源码树里这些脚本与模板统一在模块根的 tools/ 下（不埋进 src/main/dist），
+  打包时由下面的 fileSet 映射到包里的 bin/ 与根目录。
+
+  为什么 web/ 也在这里：前端仍是**独立部署件**（可以单独拷到静态托管机），
+  但单机部署时一个包解压就能跑，省掉「再去找 gm-web 的产物」这一步。
+
+  formats 同时给 dir / zip / tar.gz：dir 便于本机检查，zip 给 Windows，
+  tar.gz 在 Linux 上能保留 .sh 的可执行位（zip 不一定）。
+
+  注意：本文件是 XML，注释里不能出现连续两个减号（会解析失败）。
+-->
+<assembly xmlns="http://maven.apache.org/plugins/maven-assembly-plugin/assembly/1.1.2"
+          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+          xsi:schemaLocation="http://maven.apache.org/plugins/maven-assembly-plugin/assembly/1.1.2 http://maven.apache.org/xsd/assembly-1.1.2.xsd">
+    <id>deploy</id>
+    <formats>
+        <format>dir</format>
+        <format>zip</format>
+        <format>tar.gz</format>
+    </formats>
+    <baseDirectory>gm-deploy</baseDirectory>
+
+    <files>
+        <!-- 用 destName 固定成 gm.jar：脚本里不出现版本号，升版本不用改脚本。 -->
+        <file>
+            <source>${project.build.directory}/${project.build.finalName}.jar</source>
+            <outputDirectory>.</outputDirectory>
+            <destName>gm.jar</destName>
+            <fileMode>0644</fileMode>
+        </file>
+    </files>
+
+    <fileSets>
+        <!-- 部署脚本统一放在模块根的 tools/（源码树里一眼能找到，不必进 src/main 深处找）。
+             打包时映射成包里的 bin/；内容是 ASCII 薄脚本，不做文本改写。 -->
+        <fileSet>
+            <directory>tools/bin</directory>
+            <outputDirectory>bin</outputDirectory>
+            <fileMode>0755</fileMode>
+        </fileSet>
+
+        <!-- 配置模板、nginx 样例、部署说明（tools/ 下除 bin/ 以外的内容）。 -->
+        <fileSet>
+            <directory>tools</directory>
+            <outputDirectory>.</outputDirectory>
+            <excludes>
+                <exclude>bin/**</exclude>
+            </excludes>
+            <fileMode>0644</fileMode>
+        </fileSet>
+
+        <!-- 前端静态站点：仓库里提交的构建产物，Maven 不调用 node。 -->
+        <fileSet>
+            <directory>../gm-web/dist</directory>
+            <outputDirectory>web</outputDirectory>
+            <fileMode>0644</fileMode>
+        </fileSet>
+
+        <!-- 许可与归属声明：AGPL-3.0 要求随分发提供许可证副本，MIT（Vue/Element Plus）
+             要求保留版权与许可声明。.. 是 platform 目录（本模块在 platform/gm 下）。 -->
+        <fileSet>
+            <directory>..</directory>
+            <outputDirectory>.</outputDirectory>
+            <includes>
+                <include>LICENSE</include>
+                <include>NOTICE</include>
+                <include>THIRD-PARTY-LICENSES.md</include>
+                <include>COMMERCIAL-LICENSE.md</include>
+            </includes>
+            <fileMode>0644</fileMode>
+        </fileSet>
+    </fileSets>
+</assembly>

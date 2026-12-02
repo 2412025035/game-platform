@@ -69,11 +69,27 @@
             <outputDirectory>targets</outputDirectory>
         </fileSet>
 
-        <!-- 启动脚本与说明（含空 config/ 的放置说明） -->
+        <!-- 启动脚本与说明（含空 config/ 的放置说明）。
+             拆成三条是为了权限：.sh 必须可执行（0755），.bat 与文档不该带执行位。
+             .bat 在 Linux 上不可执行也无所谓，但「脚本都带执行位」会让审计分不清哪个是入口。 -->
         <fileSet>
             <directory>src/main/dist</directory>
             <outputDirectory>.</outputDirectory>
+            <includes>
+                <include>*.sh</include>
+            </includes>
             <fileMode>0755</fileMode>
+        </fileSet>
+        <fileSet>
+            <directory>src/main/dist</directory>
+            <outputDirectory>.</outputDirectory>
+            <includes>
+                <include>*.bat</include>
+            </includes>
+        </fileSet>
+        <fileSet>
+            <directory>src/main/dist/config</directory>
+            <outputDirectory>config</outputDirectory>
         </fileSet>
 
         <!--

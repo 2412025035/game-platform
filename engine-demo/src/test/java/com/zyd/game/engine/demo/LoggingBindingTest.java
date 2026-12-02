@@ -46,7 +46,7 @@ import static org.junit.Assert.fail;
  * </ul>
  *
  * <h2>敏感性验证</h2>
- * ① 删掉 {@code log4j-slf4j-impl} 依赖 → 两条都失败；
+ * ① 删掉 {@code log4j-slf4j2-impl} 依赖 → 两条都失败；
  * ② 只把它改成 {@code <scope>test</scope>} → <b>只有</b>结构那条失败（这正是我加它的理由）。
  */
 public class LoggingBindingTest {
@@ -56,7 +56,7 @@ public class LoggingBindingTest {
     public void engineLoggerHasARealBinding() {
         ILoggerFactory factory = LoggerFactory.getILoggerFactory();
         assertNotNull("SLF4J 必须能拿到一个 ILoggerFactory（null 说明装配有问题）", factory);
-        assertFalse("当前绑定是 NOPLoggerFactory：本模块必须自带 log4j-slf4j-impl（或其它真实绑定），"
+        assertFalse("当前绑定是 NOPLoggerFactory：本模块必须自带 log4j-slf4j2-impl（或其它真实绑定），"
                         + "否则 RunEngine 会以「启动失败、上方无日志」的形式失败。实际绑定："
                         + factory.getClass().getName(),
                 factory.getClass().getName().endsWith("NOPLoggerFactory"));
@@ -97,7 +97,7 @@ public class LoggingBindingTest {
                     + "不要删掉这条断言");
         }
         Map<String, String> scopes = dependencyScopes(pom);
-        for (String artifact : List.of("log4j-slf4j-impl", "log4j-core")) {
+        for (String artifact : List.of("log4j-slf4j2-impl", "log4j-core")) {
             String scope = scopes.get(artifact);
             if (scope == null) {
                 fail("engine-demo/pom.xml 缺少 " + artifact + " 依赖：没有它 RunEngine 开箱即失败，"

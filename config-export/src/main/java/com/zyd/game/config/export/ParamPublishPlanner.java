@@ -152,7 +152,7 @@ public final class ParamPublishPlanner {
                 throw new IllegalArgumentException(
                         "同一键有两条生效覆盖：" + override.id() + "（操作员 " + clash.operator()
                                 + " 与 " + override.operator() + "）；"
-                                + "GM 写入路径应先撤销旧的，再用 db/11-platform-config.sql 末尾的校验 SQL 复查");
+                                + "GM 写入路径应先撤销旧的，再用 db/schema/11-platform-config.sql 末尾的校验 SQL 复查");
             }
         }
         return active;

@@ -55,8 +55,25 @@ public interface MailboxStore {
      */
     int countUnclaimed(long userId, long nowMs);
 
-    /** 按身份查一封（GM 侧查询与重试用）。 */
+    /**
+     * 按身份查一封（<b>只有 GM 侧的单库路径能用</b>）。
+     *
+     * @deprecated 没有 {@code userId} 就无法路由到分片。分片实现（{@code ShardedMailboxStore}）
+     *             对本方法直接抛 {@link UnsupportedOperationException}。
+     *             新代码用 {@link #find(long, long)}。
+     */
+    @Deprecated
     Optional<Mail> find(long mailId);
+
+    /**
+     * 按 {@code (userId, mailId)} 查一封。
+     *
+     * <p><b>为什么必须带 {@code userId}</b>：邮件按收件人分片（{@code user_z<originZoneId>}）。
+     * 只给 {@code mailId} 时，分片实现只能扫全部库，而扫描本身就把「查询」变成了全服操作。
+     *
+     * @return 邮件；不存在或不属于该用户时为空
+     */
+    Optional<Mail> find(long userId, long mailId);
 
     /**
      * 标记已读（幂等：已读过再标一次返回 {@code true} 且不改时间）。
@@ -84,6 +101,19 @@ public interface MailboxStore {
      * 这里只管<b>状态</b>：已领取或已撤回的邮件返回 {@code false}。
      *
      * @return {@code true} = 本次撤回了
+     * @deprecated 没有 {@code userId} 就无法路由到分片。分片实现对本方法直接抛
+     *             {@link UnsupportedOperationException}；新代码用 {@link #withdraw(long, long, long)}。
      */
+    @Deprecated
     boolean withdraw(long mailId, long nowMs);
+
+    /**
+     * 撤回（带收件人，分片安全）：条件 UPDATE（未领取 + 未撤回 + <b>属于该用户</b>）。
+     *
+     * <p>多出的 {@code AND UserId = ?} 不是为了更严格，而是分片必需：同一个 {@code MailId}
+     * 只在收件人所在的那个库里，路由错了会「撤回成功、但撤的是别的库里的同名 id」。
+     *
+     * @return {@code true} = 本次撤回了
+     */
+    boolean withdraw(long userId, long mailId, long nowMs);
 }

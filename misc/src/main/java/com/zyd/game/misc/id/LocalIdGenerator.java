@@ -36,8 +36,17 @@ public final class LocalIdGenerator implements IdGenerator {
     private final long nodeId;
     private final LongSupplier clockMs;
 
-    private final AtomicLong lastTimestamp = new AtomicLong(-1L);
-    private final AtomicLong lastSequence = new AtomicLong(0L);
+    /**
+     * 上一次发号的<b>单一状态字</b>：高 52 位是相对纪元的毫秒，低 12 位是序列号；
+     * {@code -1} 表示还没发过号。
+     *
+     * <p>时间戳与序列号必须放在同一个 {@link AtomicLong} 里一起 CAS。早先它们分成
+     * {@code lastTimestamp} / {@code lastSequence} 两个原子量：推进毫秒时先 CAS 时间戳、
+     * 再 {@code set(0)} 清序列号，而这两步之间别的线程可能已经在新毫秒上领走了序列号 1，
+     * 随后那次清 0 把它抹掉，下一次发号又给出序列号 1 —— 于是<b>撞号</b>。
+     * 实测（2026-12-02 全量回归）：8 线程 × 500 个、固定时钟，4000 个里撞了 3 个。
+     */
+    private final AtomicLong state = new AtomicLong(-1L);
 
     /**
      * @param nodeId  节点号（0~1023），同一环境内每个进程必须不同
@@ -59,31 +68,32 @@ public final class LocalIdGenerator implements IdGenerator {
     @Override
     public long next() {
         while (true) {
-            long last = lastTimestamp.get();
             long relative = clockMs.getAsLong() - EPOCH_MS;
             if (relative < 0) {
-                // 系统时钟早于 2024-01-01：继续算下去会得到**负数** Id，
+                // 系统时钟早于 2024-01-01：继续算下去会得到<b>负数</b> Id，
                 // 而负 id 在下游会以「mailId 必须为正」这种最难归因的方式失败。
                 // 当场报错并指名真实原因。
                 throw new IllegalStateException("系统时钟早于 Id 纪元（2024-01-01T00:00:00Z），"
                         + "无法生成合法 Id：请检查机器时间（当前时钟偏移 " + (-relative) + " ms 之前）");
             }
-            long now = last > relative ? last : relative;
-            if (now == last) {
-                long sequence = lastSequence.get() + 1;
+            long current = state.get();
+            long lastTimestamp = current < 0 ? -1L : (current >>> SEQUENCE_BITS);
+            long lastSequence = current < 0 ? -1L : (current & MAX_SEQUENCE);
+            // 时间倒退时沿用上一次的时间戳（见类注释）：Id 仍然唯一且递增。
+            long timestamp = Math.max(lastTimestamp, relative);
+            long sequence;
+            if (timestamp == lastTimestamp) {
+                sequence = lastSequence + 1;
                 if (sequence > MAX_SEQUENCE) {
                     // 本毫秒序列号用尽：等下一毫秒，不能回绕
                     Thread.onSpinWait();
                     continue;
                 }
-                if (lastSequence.compareAndSet(sequence - 1, sequence)) {
-                    return compose(now, sequence);
-                }
-                continue;
+            } else {
+                sequence = 0L;
             }
-            if (lastTimestamp.compareAndSet(last, now)) {
-                lastSequence.set(0L);
-                return compose(now, 0L);
+            if (state.compareAndSet(current, (timestamp << SEQUENCE_BITS) | sequence)) {
+                return compose(timestamp, sequence);
             }
         }
     }

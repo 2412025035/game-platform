@@ -45,7 +45,7 @@ import com.zyd.game.jdbc.Jdbc;
  * 缺省 {@code Assume} 跳过，否则任何没装库的机器上 {@code mvn -o install} 都会红。
  *
  * <h2>只用测试库 {@code platform_test_config}</h2>
- * 结构来自 {@code platform/db/96-test-fixture-config-cache.sql}（只含被测代码读取的列）。
+ * 结构来自 {@code platform/db/test-fixtures/96-test-fixture-config-cache.sql}（只含被测代码读取的列）。
  * 用例只在自己建的库里增删行，<b>不会</b>碰 {@code resource} 库 ——
  * 那台库在部署环境里是真数据，一行 {@code DELETE FROM CommonConfig} 就能让全部配置消失。
  */
@@ -53,10 +53,10 @@ public class JdbcConfigRowSourceTest {
 
     private static final String PROPERTY = "platform.db.properties";
 
-    /** 测试库名，与 {@code platform/db/96-test-fixture-config-cache.sql} 保持一致。 */
+    /** 测试库名，与 {@code platform/db/test-fixtures/96-test-fixture-config-cache.sql} 保持一致。 */
     private static final String FIXTURE_DATABASE = "platform_test_config";
 
-    /** 建表脚本文件名，与 {@code platform/db/} 下的文件保持一致。 */
+    /** 建表脚本文件名，与 {@code platform/db/schema/} 下的文件保持一致。 */
     private static final String FIXTURE_SCRIPT = "96-test-fixture-config-cache.sql";
 
     private static DataSource dataSource;
@@ -199,7 +199,7 @@ public class JdbcConfigRowSourceTest {
         return url.substring(0, slash + 1) + database + suffix;
     }
 
-    /** 建测试库与两张表（执行 {@code platform/db/96-test-fixture-config-cache.sql}），幂等。 */
+    /** 建测试库与两张表（执行 {@code platform/db/test-fixtures/96-test-fixture-config-cache.sql}），幂等。 */
     private static void ensureFixtureSchema(DataSource base) {
         String sql;
         try {
@@ -228,9 +228,9 @@ public class JdbcConfigRowSourceTest {
     private static Path fixtureScript() {
         Path cwd = Path.of(System.getProperty("user.dir", ".")).toAbsolutePath().normalize();
         List<Path> candidates = new ArrayList<Path>();
-        candidates.add(cwd.resolve("db").resolve(FIXTURE_SCRIPT));
-        candidates.add(cwd.resolve("..").resolve("db").resolve(FIXTURE_SCRIPT));
-        candidates.add(cwd.resolve("misc").resolve("..").resolve("db").resolve(FIXTURE_SCRIPT));
+        candidates.add(cwd.resolve("db").resolve("test-fixtures").resolve(FIXTURE_SCRIPT));
+        candidates.add(cwd.resolve("..").resolve("db").resolve("test-fixtures").resolve(FIXTURE_SCRIPT));
+        candidates.add(cwd.resolve("misc").resolve("..").resolve("db").resolve("test-fixtures").resolve(FIXTURE_SCRIPT));
         for (Path candidate : candidates) {
             Path normalized = candidate.normalize();
             if (Files.isRegularFile(normalized)) {

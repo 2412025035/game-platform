@@ -1,0 +1,109 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  GM 管理端前端：Vue 3 + Element Plus（Vite 构建）。
+
+  ## 为什么是独立模块
+
+  GM 拆成两个部署件：后端 `gm`（纯 API，Spring Boot）与前端 `gm-web`（静态站点）。
+  这样前端可以单独换版本、单独放到静态托管 / nginx，而不必重新发布后端进程；
+  后端也不再需要把 Vue 产物打进 jar，`gm` 的部署件只剩接口与健康探针。
+
+  ## 为什么 dist 是提交进仓库的
+
+  部署机不装 node，Maven 构建也不依赖 node —— 与拆分前的取舍一致。
+  代价是「改了 frontend/src 忘了 npm run build」会静默发生，所以有
+  `GmWebBundleTest`：按内容哈希比对 frontend 源码与 dist/build-info.json，不一致就红。
+  判据：`mvn -pl gm-web install` 里能看到该用例执行。
+
+  ## 产物形态
+
+  jar 根目录就是静态站点根（index.html + assets/ + config.js + build-info.json），
+  部署时解压到 nginx 的站点目录即可。没有 module-info.java：本模块没有 Java 包，
+  描述符买不到任何东西（与 gm / config-export 同一个判断）。
+
+  ## 与后端的连接
+
+  跨域与否由 frontend/public/config.js 的 window.__GM_API_BASE__ 决定：
+  留空 = 同源（反向代理），否则后端必须把这个前端来源列进 gm.security.cors.allowed-origins。
+-->
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.zyd.game</groupId>
+        <artifactId>platform</artifactId>
+        <version>1.0.0</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+
+    <artifactId>gm-web</artifactId>
+    <packaging>jar</packaging>
+
+    <name>gm-web</name>
+    <description>
+        GM 管理端前端：独立部署的静态站点（Vue 3 + Element Plus）。
+        构建产物 dist/ 提交进仓库，Maven 只打包与校验，不调用 node。
+    </description>
+
+    <build>
+        <resources>
+            <!-- 静态站点根 = dist/。没有 src/main/resources：本模块不带服务端资源。 -->
+            <resource>
+                <directory>dist</directory>
+            </resource>
+        </resources>
+        <plugins>
+            <!-- 只声明、不写版本：版本来自父 pom 的 pluginManagement。 -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+            </plugin>
+
+            <!-- 本 jar 内含 Vue / Element Plus 的打包 JS（assets/），两者都是 MIT。
+                 MIT 要求副本里保留版权与许可声明，而构建产物已压缩去注释 —— 所以把仓库根的
+                 许可文件复制进 META-INF/，让单独分发本 jar 时声明随包走。
+                 与 gm / config-export 的做法一致；新增含前端的模块都要照此办理。 -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-resources-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>copy-license-notices</id>
+                        <phase>process-resources</phase>
+                        <goals>
+                            <goal>copy-resources</goal>
+                        </goals>
+                        <configuration>
+                            <outputDirectory>${project.build.outputDirectory}/META-INF</outputDirectory>
+                            <overwrite>true</overwrite>
+                            <resources>
+                                <resource>
+                                    <directory>${project.basedir}/..</directory>
+                                    <includes>
+                                        <include>LICENSE</include>
+                                        <include>NOTICE</include>
+                                        <include>THIRD-PARTY-LICENSES.md</include>
+                                        <include>COMMERCIAL-LICENSE.md</include>
+                                    </includes>
+                                </resource>
+                            </resources>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
+
+    <dependencies>
+        <!-- 用例依赖显式钉版本（父 pom 的 dependencyManagement，4.13.2），
+             不要靠传递依赖决定 junit 版本。这里用 JUnit 4：本模块不引 Boot，没必要为一条
+             文件哈希用例拖进 JUnit 6 的运行栈。 -->
+        <dependency>
+            <groupId>junit</groupId>
+            <artifactId>junit</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+</project>

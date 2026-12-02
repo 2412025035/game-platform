@@ -25,7 +25,8 @@ import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.channel.ChannelInitializer;
 import io.netty.channel.EventLoopGroup;
-import io.netty.channel.nio.NioEventLoopGroup;
+import io.netty.channel.MultiThreadIoEventLoopGroup;
+import io.netty.channel.nio.NioIoHandler;
 import io.netty.channel.socket.SocketChannel;
 import io.netty.channel.socket.nio.NioServerSocketChannel;
 import io.netty.channel.socket.nio.NioSocketChannel;
@@ -60,9 +61,9 @@ public class TcpFramingRoundTripTest {
 	 */
 	@Test
 	public void coalescedPacketsAreSplitIntoTwoMessages() throws Exception {
-		EventLoopGroup boss = new NioEventLoopGroup(1);
-		EventLoopGroup worker = new NioEventLoopGroup(1);
-		EventLoopGroup clientGroup = new NioEventLoopGroup(1);
+		EventLoopGroup boss = new MultiThreadIoEventLoopGroup(1, NioIoHandler.newFactory());
+		EventLoopGroup worker = new MultiThreadIoEventLoopGroup(1, NioIoHandler.newFactory());
+		EventLoopGroup clientGroup = new MultiThreadIoEventLoopGroup(1, NioIoHandler.newFactory());
 		try {
 			LinkedBlockingQueue<byte[]> received = new LinkedBlockingQueue<byte[]>();
 			Channel server = startServer(boss, worker, received);
@@ -91,9 +92,9 @@ public class TcpFramingRoundTripTest {
 	 */
 	@Test
 	public void fragmentedPacketIsReassembled() throws Exception {
-		EventLoopGroup boss = new NioEventLoopGroup(1);
-		EventLoopGroup worker = new NioEventLoopGroup(1);
-		EventLoopGroup clientGroup = new NioEventLoopGroup(1);
+		EventLoopGroup boss = new MultiThreadIoEventLoopGroup(1, NioIoHandler.newFactory());
+		EventLoopGroup worker = new MultiThreadIoEventLoopGroup(1, NioIoHandler.newFactory());
+		EventLoopGroup clientGroup = new MultiThreadIoEventLoopGroup(1, NioIoHandler.newFactory());
 		try {
 			LinkedBlockingQueue<byte[]> received = new LinkedBlockingQueue<byte[]>();
 			Channel server = startServer(boss, worker, received);

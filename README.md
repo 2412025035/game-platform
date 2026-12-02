@@ -40,7 +40,8 @@
 - **数据访问**：JDBC 薄封装、连接池装配、驱动体检与 Redis 客户端。
 - **压测工具**：支持 pingpong、lane、broadcast 等模式与 tcp/udp/kcp 三条链路，可在进程内自起引擎，
   结果自动落盘并附指标说明。
-- **GM 管理端**：独立进程，提供操作员身份、权限范围、工具页面、预览审批与操作记录。
+- **GM 管理端**：后端 `gm`（独立进程、纯 API）与前端 `gm-web`（独立静态站点）两个部署件，
+  提供操作员身份、权限范围、工具页面、预览审批与操作记录。
 
 ## 模块
 
@@ -62,7 +63,8 @@
 | `engine-demo` | 示例扩展与可独立启动的引擎入口 |
 | `mainserver` | 游戏服基础架构层：配置、调度、监控、DAO、Redis、热更、事件总线、在线用户、区服 |
 | `windowbench` | 压测工具：承载量、Actor 窗口与引擎基准 |
-| `gm` | GM 管理端：身份、权限、工具页面、审批与审计 |
+| `gm` | GM 管理端后端：身份、权限、审批与审计（纯 API） |
+| `gm-web` | GM 管理端前端：独立部署的静态站点（Vue + Element Plus） |
 
 ## 快速开始
 
@@ -115,8 +117,10 @@ java -Dcom.zyd.game.engine.configPath=<配置目录> \
 
 ### 启动导表页面（config-studio）
 
+**源码树**（会先构建，需要 Maven）：
+
 ```powershell
-cd platform
+cd platform\config-export
 .\start-config-studio.cmd
 ```
 
@@ -125,6 +129,17 @@ cd platform
 产物自动写到 `platform/common_conf`（与 `export/` 同级）。页面会记住最近用过的目录
 （`~/.config-studio/roots.json`），关掉再开不用重选。常用参数：
 `-Port 9000`、`-Root <描述符目录>`、`-NoBrowser`、`-SkipBuild`、`-WithTests`。
+
+**发行包**（给不装 Maven / 不碰源码的使用者）：
+
+```powershell
+cd platform
+mvn -pl config-export -am package
+# 产物：config-export/target/config-export-1.0.0-deploy.zip
+```
+
+解压后双击 `bin\start-config-studio.cmd` 即可（只需要 JDK 25+，`lib\*.jar` 已随包）。
+布局与三步说明见 `config-export/src/main/dist/README.md`。
 
 ## 文档
 

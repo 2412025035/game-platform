@@ -10,7 +10,7 @@ import java.util.List;
 /**
  * <b>一条 GM 物品发放命令的完整视图</b>：授权时的意图 + 当前状态 + 结果。
  *
- * <p>对应 {@code platform/db/13-platform-gm.sql} 的 {@code gm_item_command}。
+ * <p>对应 {@code platform/db/schema/13-platform-gm.sql} 的 {@code gm_item_command}。
  * <b>它是「GM 侧证据」，不是玩家库存</b>：库存的权威在游戏服的 {@code user_item}，
  * 两者不一致时以游戏服为准（本类只记录 GM 推进到哪一步）。
  *

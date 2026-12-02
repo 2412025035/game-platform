@@ -31,7 +31,7 @@
       - 不认识配置来源（资源库 / XML / 命令行）：连接由 `DataSource` 给，Redis 节点由
         `RedisNodeSpec` 给；「读哪张表、怎么解析」留在消费方（mainserver 的 `db.config` /
         `redis.RedisConfigLoader`）；
-      - 不绑定日志实现：只用 slf4j-api，由消费方提供绑定（mainserver 用 log4j-slf4j-impl）；
+      - 不绑定日志实现：只用 slf4j-api，由消费方提供绑定（mainserver 用 log4j-slf4j2-impl）；
       - 不带 JDBC 驱动：驱动由部署方自备（MySQL Connector/J 是 GPL-2.0，不能随包分发；
         默认带 MariaDB 驱动的是 mainserver，不是本模块）。
 
@@ -81,7 +81,7 @@
             <artifactId>jedis</artifactId>
         </dependency>
 
-        <!-- 日志出口：本模块不绑定实现，由消费方提供（mainserver 用 log4j-slf4j-impl）。 -->
+        <!-- 日志出口：本模块不绑定实现，由消费方提供（mainserver 用 log4j-slf4j2-impl）。 -->
         <dependency>
             <groupId>org.slf4j</groupId>
             <artifactId>slf4j-api</artifactId>
@@ -96,7 +96,7 @@
         <!--
           仅测试用的日志绑定：slf4j 1.7 找不到绑定时会往 stderr 打
           「Failed to load class "org.slf4j.impl.StaticLoggerBinder"」，看起来像报错。
-          生产环境由消费方绑定（mainserver 用 log4j-slf4j-impl）。
+          生产环境由消费方绑定（mainserver 用 log4j-slf4j2-impl）。
         -->
         <dependency>
             <groupId>org.slf4j</groupId>

@@ -16,7 +16,7 @@ import com.zyd.game.jdbc.Jdbc;
  * 之间的窗口拉长，进程被杀时丢的是整批而不是一条。这个取舍在写操作上线后要重新评估
  * （那时写操作必须先审计后执行），现在读多写少，不值得为吞吐牺牲确定性。
  *
- * <p><b>表结构</b>：{@code platform/db/13-platform-gm.sql}。
+ * <p><b>表结构</b>：{@code platform/db/schema/13-platform-gm.sql}。
  * <b>并发</b>：{@link Jdbc} 无状态，本类无状态，可跨线程共享。
  */
 public final class JdbcAuditStore implements AuditStore, AuditQueryStore {

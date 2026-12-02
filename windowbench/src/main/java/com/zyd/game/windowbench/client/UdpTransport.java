@@ -10,7 +10,8 @@ import io.netty.channel.ChannelOption;
 import io.netty.channel.EventLoopGroup;
 import io.netty.channel.FixedRecvByteBufAllocator;
 import io.netty.channel.SimpleChannelInboundHandler;
-import io.netty.channel.nio.NioEventLoopGroup;
+import io.netty.channel.MultiThreadIoEventLoopGroup;
+import io.netty.channel.nio.NioIoHandler;
 import io.netty.channel.socket.DatagramChannel;
 import io.netty.channel.socket.DatagramPacket;
 import io.netty.channel.socket.nio.NioDatagramChannel;
@@ -192,7 +193,7 @@ public final class UdpTransport implements Transport {
                 throw new IllegalArgumentException("maxDatagramBytes 必须为正数，收到 " + maxDatagramBytes);
             }
             this.target = target;
-            this.group = ioThreads > 0 ? new NioEventLoopGroup(ioThreads) : new NioEventLoopGroup();
+            this.group = ioThreads > 0 ? new MultiThreadIoEventLoopGroup(ioThreads, NioIoHandler.newFactory()) : new MultiThreadIoEventLoopGroup(NioIoHandler.newFactory());
             this.maxDatagramBytes = maxDatagramBytes;
         }
 

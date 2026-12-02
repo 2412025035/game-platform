@@ -7,7 +7,8 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 /**
  * 操作员表：谁可以进 GM、以什么角色进。
  *
- * <p><b>配置键</b>：{@code gm.security.operators[*].{username,password,roles,scope}}。
+ * <p><b>配置键</b>：{@code gm.security.operators[*].{username,password,roles,scope}}
+ * 与 {@code gm.security.cors.allowed-origins}。
  * 示例见 {@code application.yml} 的注释块与 {@code gm/README.md}。
  *
  * <p><b>{@code scope} 是什么</b>：把「这个操作员能发哪些物品」从全局 {@code GM_OPERATOR}
@@ -29,9 +30,42 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * <p><b>不可变</b>：启动期绑定一次，运行期不刷新 —— 改操作员需要重启并留一条变更记录。
  *
  * @param operators 操作员列表；为空时进程拒绝启动（见 {@link GmSecurityConfig}）
+ * @param cors      跨域来源白名单；前端（gm-web）独立部署时必配，缺省只接受同源
  */
 @ConfigurationProperties("gm.security")
-public record GmSecurityProperties(List<Operator> operators) {
+public record GmSecurityProperties(List<Operator> operators, Cors cors) {
+
+    public GmSecurityProperties {
+        cors = cors == null ? Cors.NONE : cors;
+    }
+
+    /**
+     * <b>允许跨域访问本后端的来源</b>（{@code gm.security.cors.allowed-origins}）。
+     *
+     * <p><b>为什么默认空</b>：管理端的默认姿态是「只监听回环、只接受同源 / 反向代理」。
+     * 跨域放行等于把「哪些站点能拿着操作员凭据打这个后端」写进配置，它必须是显式动作 ——
+     * 与「加密能力默认关闭」同一个取舍：升级一次部署不该因为少配一个键就放宽边界。
+     *
+     * <p><b>不能写 {@code *}</b>：这里按「带凭据的跨域」处理（{@code Allow-Credentials: true}），
+     * 通配来源在规范里就是无效的。要写完整来源（协议 + 主机 + 端口，不含路径）。
+     *
+     * <p><b>空串要滤掉</b>：环境变量占位符 {@code ${GM_CORS_ALLOWED_ORIGINS:}} 在没配时
+     * 会绑定出一个空字符串元素，直接交给 CORS 校验会让「没配」变成「配了一个非法来源」。
+     *
+     * @param allowedOrigins 允许的前端来源；空 = 不放行任何跨域请求（同源不受影响）
+     */
+    public record Cors(List<String> allowedOrigins) {
+
+        /** 不放行跨域（默认值，供代码里显式表达「只接受同源」）。 */
+        public static final Cors NONE = new Cors(List.of());
+
+        public Cors {
+            allowedOrigins = allowedOrigins == null ? List.of() : allowedOrigins.stream()
+                    .filter(origin -> origin != null && !origin.isBlank())
+                    .map(String::trim)
+                    .toList();
+        }
+    }
 
     /**
      * 单个操作员。

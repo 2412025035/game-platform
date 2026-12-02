@@ -47,7 +47,7 @@ class GmMailServiceTest {
     private GmMailService service(GmSecurityProperties.ItemScope scope, int limit) {
         GmItemScopePolicy policy = new GmItemScopePolicy(GmOperatorTable.from(new GmSecurityProperties(
                 List.of(new GmSecurityProperties.Operator(OPERATOR, BCRYPT,
-                        List.of("GM_OPERATOR"), scope)))));
+                        List.of("GM_OPERATOR"), scope)), GmSecurityProperties.Cors.NONE)));
         return new GmMailService(store, new LocalIdGenerator(1L, () -> NOW), policy, limit,
                 () -> NOW);
     }
@@ -227,6 +227,22 @@ class GmMailServiceTest {
             row.withdrawnAtMs = nowMs;
             unclaimed = Math.max(0, unclaimed - 1);
             return true;
+        }
+
+        @Override
+        public Optional<Mail> find(long userId, long mailId) {
+            MutableMail row = rows.get(mailId);
+            return row == null || row.toMail().userId() != userId
+                    ? Optional.<Mail>empty() : Optional.of(row.toMail());
+        }
+
+        @Override
+        public boolean withdraw(long userId, long mailId, long nowMs) {
+            MutableMail row = rows.get(mailId);
+            if (row == null || row.toMail().userId() != userId) {
+                return false;
+            }
+            return withdraw(mailId, nowMs);
         }
     }
 

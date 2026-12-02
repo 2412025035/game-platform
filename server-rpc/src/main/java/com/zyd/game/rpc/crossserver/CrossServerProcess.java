@@ -108,7 +108,7 @@ public final class CrossServerProcess {
 
         if (!Slf4jLogSink.bindingPresent()) {
             err.println("[CrossServer] 没有 slf4j 绑定，拒绝启动：跨服请求的结论与失败原因都在结构化日志里，"
-                    + "没有绑定时它们全部进 NOP。把 log4j-slf4j-impl / logback / slf4j-simple 之一加到 classpath。");
+                    + "没有绑定时它们全部进 NOP。把 log4j-slf4j2-impl / logback / slf4j-simple 之一加到 classpath。");
             return EXIT_STARTUP_FAILED;
         }
 

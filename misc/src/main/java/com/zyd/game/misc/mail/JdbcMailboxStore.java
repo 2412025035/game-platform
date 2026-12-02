@@ -1,15 +1,14 @@
 package com.zyd.game.misc.mail;
 
-import java.sql.ResultSet;
-import java.sql.SQLException;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 
 import com.zyd.game.jdbc.Jdbc;
+import com.zyd.game.jdbc.SqlExecutor;
 
 /**
- * {@link MailboxStore} 的 MySQL 实现（表结构见 {@code platform/db/14-platform-mail.sql}）。
+ * {@link MailboxStore} 的 MySQL 实现（表结构见 {@code platform/db/schema/14-platform-mail.sql}）。
  *
  * <h2>三处条件 UPDATE 是全类的重点</h2>
  * <ul>
@@ -38,8 +37,7 @@ public final class JdbcMailboxStore implements MailboxStore {
                     + " CreatedAtMs, ExpireAtMs) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
     private static final String SQL_LIST_VISIBLE =
-            "SELECT MailId, UserId, MailType, Title, Body, Attachments, Operator, Reason,"
-                    + " CreatedAtMs, ExpireAtMs, ReadAtMs, ClaimedAtMs, WithdrawnAtMs"
+            "SELECT " + MailRows.COLUMNS
                     + " FROM gm_mail"
                     + " WHERE UserId = ? AND WithdrawnAtMs IS NULL AND ExpireAtMs > ?"
                     + " ORDER BY CreatedAtMs DESC, MailId DESC LIMIT ?";
@@ -50,9 +48,10 @@ public final class JdbcMailboxStore implements MailboxStore {
                     + " AND ExpireAtMs > ?";
 
     private static final String SQL_FIND =
-            "SELECT MailId, UserId, MailType, Title, Body, Attachments, Operator, Reason,"
-                    + " CreatedAtMs, ExpireAtMs, ReadAtMs, ClaimedAtMs, WithdrawnAtMs"
-                    + " FROM gm_mail WHERE MailId = ?";
+            "SELECT " + MailRows.COLUMNS + " FROM gm_mail WHERE MailId = ?";
+
+    private static final String SQL_FIND_FOR_USER =
+            "SELECT " + MailRows.COLUMNS + " FROM gm_mail WHERE MailId = ? AND UserId = ?";
 
     private static final String SQL_MARK_READ =
             "UPDATE gm_mail SET ReadAtMs = ?"
@@ -67,9 +66,17 @@ public final class JdbcMailboxStore implements MailboxStore {
             "UPDATE gm_mail SET WithdrawnAtMs = ?"
                     + " WHERE MailId = ? AND ClaimedAtMs IS NULL AND WithdrawnAtMs IS NULL";
 
-    private final Jdbc jdbc;
+    private static final String SQL_WITHDRAW_FOR_USER =
+            "UPDATE gm_mail SET WithdrawnAtMs = ?"
+                    + " WHERE MailId = ? AND UserId = ? AND ClaimedAtMs IS NULL AND WithdrawnAtMs IS NULL";
 
-    public JdbcMailboxStore(Jdbc jdbc) {
+    private final SqlExecutor jdbc;
+
+    /**
+     * @param jdbc 该分片的数据层（{@link Jdbc} 是它的实现之一；分片模式下由
+     *             {@code ShardedMailboxStore} 传 {@code DbManager} 适配出的 {@link SqlExecutor}）
+     */
+    public JdbcMailboxStore(SqlExecutor jdbc) {
         this.jdbc = Objects.requireNonNull(jdbc, "jdbc 不能为 null（连接由组合根给，本模块不建池）");
     }
 
@@ -86,7 +93,7 @@ public final class JdbcMailboxStore implements MailboxStore {
     @Override
     public List<Mail> listVisible(long userId, long nowMs, int limit) {
         int effectiveLimit = limit <= 0 ? DEFAULT_LIMIT : limit;
-        return jdbc.query(SQL_LIST_VISIBLE, JdbcMailboxStore::mapMail, userId, nowMs, effectiveLimit);
+        return jdbc.query(SQL_LIST_VISIBLE, MailRows::map, userId, nowMs, effectiveLimit);
     }
 
     @Override
@@ -96,8 +103,14 @@ public final class JdbcMailboxStore implements MailboxStore {
     }
 
     @Override
+    @Deprecated
     public Optional<Mail> find(long mailId) {
-        return jdbc.queryOne(SQL_FIND, JdbcMailboxStore::mapMail, mailId);
+        return jdbc.queryOne(SQL_FIND, MailRows::map, mailId);
+    }
+
+    @Override
+    public Optional<Mail> find(long userId, long mailId) {
+        return jdbc.queryOne(SQL_FIND_FOR_USER, MailRows::map, mailId, userId);
     }
 
     @Override
@@ -107,7 +120,9 @@ public final class JdbcMailboxStore implements MailboxStore {
             return true;
         }
         // 已读过的再标一次也算成功（幂等）：判据是「这封邮件此刻归这个用户且未被撤回」。
-        return find(mailId)
+        // 用带 userId 的重载：本类在分片模式下也可能被一个只覆盖某一片的实例持有，
+        // 不带 userId 的查询会读到别的库里的同名 id（单库时两者等价）。
+        return find(userId, mailId)
                 .filter(mail -> mail.userId() == userId && !mail.withdrawn())
                 .isPresent();
     }
@@ -120,29 +135,13 @@ public final class JdbcMailboxStore implements MailboxStore {
     }
 
     @Override
+    @Deprecated
     public boolean withdraw(long mailId, long nowMs) {
         return jdbc.update(SQL_WITHDRAW, nowMs, mailId) > 0;
     }
 
-    private static Mail mapMail(ResultSet rs) throws SQLException {
-        return new Mail(
-                rs.getLong("MailId"),
-                rs.getLong("UserId"),
-                MailType.valueOf(rs.getString("MailType")),
-                rs.getString("Title"),
-                rs.getString("Body"),
-                MailAttachments.parse(rs.getString("Attachments")),
-                rs.getString("Operator"),
-                rs.getString("Reason"),
-                rs.getLong("CreatedAtMs"),
-                rs.getLong("ExpireAtMs"),
-                nullableLong(rs, "ReadAtMs"),
-                nullableLong(rs, "ClaimedAtMs"),
-                nullableLong(rs, "WithdrawnAtMs"));
-    }
-
-    private static Long nullableLong(ResultSet rs, String column) throws SQLException {
-        long value = rs.getLong(column);
-        return rs.wasNull() ? null : value;
+    @Override
+    public boolean withdraw(long userId, long mailId, long nowMs) {
+        return jdbc.update(SQL_WITHDRAW_FOR_USER, nowMs, mailId, userId) > 0;
     }
 }

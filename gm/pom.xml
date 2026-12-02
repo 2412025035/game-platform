@@ -1,6 +1,17 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  GM：独立运行的管理应用（操作员身份、权限、预览审批、操作记录与页面）。
+  GM 后端：独立运行的管理应用（操作员身份、权限、预览审批、操作记录）。
+  **只管接口**：页面由前端模块 `gm-web` 单独部署（静态托管 / nginx），
+  本进程不再把 Vue 产物打进 jar，也不托管 `/`、`/assets/**`。
+  前后端不同来源时由 `gm.security.cors.allowed-origins` 显式放行（默认只接受同源 / 反向代理）。
+
+  ## 部署包（`mvn package` 产出）
+
+  `target/gm-1.0.0-deploy/` + `.zip` + `.tar.gz`：`gm.jar` + `bin/` 启动脚本 +
+  `conf/` 配置模板 + `web/`（前端产物）+ `nginx/` 样例 + 许可声明。
+  脚本与模板统一在模块根的 `tools/`（源码树里一眼能找到），打包时映射成包里的
+  `bin/` 与包根；布局与理由见 `src/main/assembly/assembly.xml` 顶部注释；
+  使用者步骤见 `tools/README.md`（它随包发出）。
 
   ## 为什么 parent 是 spring-boot-starter-parent 而不是 platform
 
@@ -14,6 +25,14 @@
   另一条路是逐个覆盖 slf4j / log4j2 / snakeyaml / junit 的版本属性，并把 log4j2 与 slf4j
   抬到所有既有模块共用的新版本 —— 那是引擎与压测工具一起承担的升级。GM 只是新增模块，
   没有理由让它们跟着冒险。
+
+  **2026-12-01 更新：那条升级已经做了。** platform 父 pom 现在是
+  `slf4j-api 2.0.20` + `log4j2 2.26.1`（与 Boot 4.2 的 `log4j-to-slf4j 2.26.1` 对齐），
+  所以「版本混搭导致启动期崩」这个障碍**已经不存在**。本模块**仍然保持 Boot 父 pom**，
+  理由换成下面两条（不再是版本混搭）：
+  ① 版本治理只有一处 —— Boot 管 Spring 全家桶，平台父 pom 管自有模块；两头都管就会漂移；
+  ② 回归需要重做一次启动验证（Boot 的 `spring-boot-starter-logging` 与 platform 的
+     `log4j-core` 谁提供 appender 配置要重新确认），属于独立批次，不夹在依赖升级里做。
 
   ## 代价（改这里之前先读）
 
@@ -45,8 +64,9 @@
 
     <name>gm</name>
     <description>
-        GM 管理端：操作员身份与权限、工具页面、预览与审批、操作审计。
-        用户库存的写权限不在本模块（见 docs/platform-refactor-plan.md 13.1 / 13.4）。
+        GM 管理端后端：操作员身份与权限、预览与审批、操作审计（纯 API）。
+        页面由 gm-web 独立部署；用户库存的写权限不在本模块
+        （见 docs/platform-refactor-plan.md 13.1 / 13.4）。
     </description>
 
     <properties>
@@ -113,6 +133,14 @@
             <version>${project.version}</version>
         </dependency>
 
+        <!-- 部署工具 GmDeploy 的 check 子命令要解析 conf/application.yml。
+             显式声明（版本由 Boot 父层管理），不靠 Boot 配置链的传递依赖 ——
+             传递依赖一旦调整，编译期才发现「找不到 org.yaml.snakeyaml」。 -->
+        <dependency>
+            <groupId>org.yaml</groupId>
+            <artifactId>snakeyaml</artifactId>
+        </dependency>
+
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-test</artifactId>
@@ -128,10 +156,34 @@
                 <artifactId>spring-boot-maven-plugin</artifactId>
             </plugin>
 
-            <!-- 本 jar 内含 Vue / Element Plus 的打包 JS（static/assets/），两者都是 MIT。
-                 MIT 要求副本里保留版权与许可声明，而构建产物已压缩去注释 —— 所以把仓库根的
-                 许可文件复制进 META-INF/（Boot repackage 会把 META-INF/ 保留在 jar 根，
-                 即 META-INF/NOTICE 这类标准位置）。
+            <!-- 部署包：gm.jar + 启动脚本 + 配置模板 + web/ + nginx 样例（见 src/main/assembly）。
+                 必须声明在 boot 插件之后：同一 phase（package）里按插件声明顺序执行，
+                 否则打出来的 gm.jar 还是没被 repackage 的普通 jar（没有 BOOT-INF，起不来）。
+                 版本显式写：Boot 父层不管 maven-assembly-plugin。 -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-assembly-plugin</artifactId>
+                <version>3.8.0</version>
+                <configuration>
+                    <descriptors>
+                        <descriptor>src/main/assembly/assembly.xml</descriptor>
+                    </descriptors>
+                </configuration>
+                <executions>
+                    <execution>
+                        <id>deploy-kit</id>
+                        <phase>package</phase>
+                        <goals>
+                            <goal>single</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
+
+            <!-- 前端拆出后本 jar 不再含 Vue / Element Plus；但它仍然重分发一批第三方库
+                 （Spring / Netty / MariaDB 驱动等），NOTICE 与第三方清单要随包走。
+                 所以继续把仓库根的许可文件复制进 META-INF/（Boot repackage 会把 META-INF/
+                 保留在 jar 根，即 META-INF/NOTICE 这类标准位置）。
                  必须用 copy-resources 而不是 <resources>：后者会覆盖 Boot 父 pom 的资源
                  过滤配置，application.yml 里的 @project.version@ 就不会被替换了。 -->
             <plugin>

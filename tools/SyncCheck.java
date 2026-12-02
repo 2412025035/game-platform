@@ -80,7 +80,8 @@ public final class SyncCheck {
      * 源端若也有同名文件（例如它自己的 {@code .gitignore}），仍然按本地文件处理。
      */
     private static final List<String> DEFAULT_IGNORE_ONLY_IN_TARGET =
-            List.of(".gitignore", "tools/SyncCheck.java", "tools/sync-check.ps1");
+            List.of(".gitignore", "tools/SyncCheck.java", "tools/sync-check.ps1",
+                    "tools/sync-github.ps1", "tools/sync-github.cmd");
 
     private static final int BINARY_PROBE_BYTES = 8192;
 

@@ -2,9 +2,6 @@ package com.zyd.game.misc.item.reconcile;
 
 import java.io.IOException;
 import java.io.PrintStream;
-import java.io.Reader;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.util.ArrayList;
@@ -12,11 +9,10 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Properties;
 import java.util.Set;
 
-import com.zyd.game.jdbc.DriverManagerDataSource;
 import com.zyd.game.jdbc.Jdbc;
+import com.zyd.game.jdbc.JdbcProperties;
 
 /**
  * <b>物品崩溃窗口对账 CLI</b>：供运维在游戏服异常重启/崩溃后或定期巡检时运行。
@@ -45,8 +41,6 @@ import com.zyd.game.jdbc.Jdbc;
 public final class ItemCrashWindowReconcileMain {
 
     private static final long DEFAULT_WINDOW_MINUTES = 60L;
-    private static final Set<String> KNOWN_DB_KEYS =
-            new LinkedHashSet<>(List.of("url", "user", "password", "driver"));
     private static final Set<String> KNOWN_ARGS = new LinkedHashSet<>(List.of(
             "gm-db", "item-db", "out", "since-ms", "until-ms", "window-minutes"));
 
@@ -186,45 +180,14 @@ public final class ItemCrashWindowReconcileMain {
         return new long[]{since, until};
     }
 
+    /**
+     * 读 {@code --gm-db} / {@code --item-db} 指向的配置文件。
+     *
+     * <p>解析口径与邮件保留清理 CLI 共用 {@link JdbcProperties}：同一份文件在两个工具里
+     * 要么都能用、要么报同一条错，避免「一个工具连得上、另一个说配置无效」。
+     */
     static Jdbc openJdbc(Path file, String label) throws IOException {
-        if (!Files.isRegularFile(file)) {
-            throw new IllegalArgumentException(label + "配置文件不存在：" + file.toAbsolutePath().normalize());
-        }
-        Properties properties = new Properties();
-        try (Reader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
-            properties.load(reader);
-        }
-        List<String> problems = new ArrayList<>();
-        for (String key : properties.stringPropertyNames()) {
-            if (!KNOWN_DB_KEYS.contains(key)) {
-                problems.add("不认识的键「" + key + "」（已知键：" + String.join(" / ", KNOWN_DB_KEYS) + "）");
-            }
-        }
-        String url = properties.getProperty("url");
-        String user = properties.getProperty("user");
-        String password = properties.getProperty("password");
-        String driver = properties.getProperty("driver", "").trim();
-        if (url == null || url.isBlank()) {
-            problems.add("缺少必填键「url」");
-        }
-        if (user == null || user.isBlank()) {
-            problems.add("缺少必填键「user」");
-        }
-        if (password == null) {
-            problems.add("缺少必填键「password」（空口令请显式写 password=）");
-        }
-        if (!problems.isEmpty()) {
-            throw new IllegalArgumentException(label + "配置无效（" + file.toAbsolutePath().normalize() + "）："
-                    + String.join("；", problems));
-        }
-        if (!driver.isEmpty()) {
-            try {
-                Class.forName(driver);
-            } catch (ClassNotFoundException e) {
-                throw new IllegalStateException(label + "驱动类不在 classpath：" + driver, e);
-            }
-        }
-        return new Jdbc(new DriverManagerDataSource(url.trim(), user.trim(), password));
+        return JdbcProperties.open(file, label);
     }
 
     private static long parseLong(String text, String flag) {

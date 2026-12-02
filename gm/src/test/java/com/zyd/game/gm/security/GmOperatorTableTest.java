@@ -23,7 +23,7 @@ class GmOperatorTableTest {
     @Test
     void refusesEmptyTable() {
         IllegalStateException error = assertThrows(IllegalStateException.class,
-                () -> GmOperatorTable.from(new GmSecurityProperties(List.of())));
+                () -> GmOperatorTable.from(new GmSecurityProperties(List.of(), GmSecurityProperties.Cors.NONE)));
 
         assertTrue(error.getMessage().contains("gm.security.operators"),
                 "消息里必须点名配置键，实际：" + error.getMessage());
@@ -85,7 +85,8 @@ class GmOperatorTableTest {
             many.add(operator("ops" + i, BCRYPT, "GM_VIEWER"));
         }
 
-        assertThrows(IllegalStateException.class, () -> GmOperatorTable.from(new GmSecurityProperties(many)));
+        assertThrows(IllegalStateException.class,
+                () -> GmOperatorTable.from(new GmSecurityProperties(many, GmSecurityProperties.Cors.NONE)));
     }
 
     @Test
@@ -103,7 +104,7 @@ class GmOperatorTableTest {
     }
 
     private static GmSecurityProperties table(GmSecurityProperties.Operator... operators) {
-        return new GmSecurityProperties(List.of(operators));
+        return new GmSecurityProperties(List.of(operators), GmSecurityProperties.Cors.NONE);
     }
 
     private static GmSecurityProperties.Operator operator(String username, String password, String... roles) {

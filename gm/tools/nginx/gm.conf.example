@@ -1,0 +1,41 @@
+# GM 前端（gm-web）同源站点样例。
+#
+# 把本文件放进 nginx 的 conf.d/，改 server_name / 证书路径 / root 后 reload。
+# 关键点：/api 与 /actuator 反代到后端，其余交给静态文件 —— 同源部署不需要配 CORS。
+#
+# 本机验证过的最小集（2026-12-01）：静态站点 200、跨域/同源接口 200、预检 200。
+
+server {
+    listen 443 ssl;
+    server_name gm.example.com;
+
+    ssl_certificate     /etc/nginx/certs/gm.example.com.crt;
+    ssl_certificate_key /etc/nginx/certs/gm.example.com.key;
+
+    # 部署包里的 web/（或 gm-web 的 dist/）
+    root /srv/gm/web;
+    index index.html;
+
+    # 前端是单页应用：刷新子路径要回 index.html。
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+
+    # 后端默认只监听 127.0.0.1:17000，浏览器不需要直连它。
+    # 注意：审计里的 ClientIp 记的是 getRemoteAddr()，走反代后是 127.0.0.1；
+    # 要拿到真实 IP 必须显式配置「信任哪些代理」再解析 X-Forwarded-For（见 gm/README.md）。
+    location /api/ {
+        proxy_pass http://127.0.0.1:17000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 30s;
+    }
+
+    # 健康探针免认证，部署系统会高频调用；不进访问日志。
+    location = /actuator/health {
+        proxy_pass http://127.0.0.1:17000;
+        access_log off;
+    }
+}

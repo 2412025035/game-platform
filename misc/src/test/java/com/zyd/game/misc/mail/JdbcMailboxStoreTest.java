@@ -5,28 +5,15 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
-import java.io.IOException;
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.sql.Connection;
-import java.sql.SQLException;
-import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-import java.util.Properties;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import javax.sql.DataSource;
-
-import org.junit.Assume;
 import org.junit.Before;
 import org.junit.Test;
 
-import com.zyd.game.jdbc.DriverManagerDataSource;
 import com.zyd.game.jdbc.Jdbc;
 
 /**
@@ -60,13 +47,7 @@ public class JdbcMailboxStoreTest {
 
     @Before
     public void setUp() {
-        Properties properties = loadProperties();
-        String url = properties.getProperty("url");
-        String user = properties.getProperty("user");
-        String password = properties.getProperty("password");
-        ensureSchema(new DriverManagerDataSource(url, user, password), DB);
-
-        jdbc = new Jdbc(new DriverManagerDataSource(withDatabase(url, DB), user, password));
+        jdbc = MailTestDatabase.open(DB);
         jdbc.update("DELETE FROM gm_mail");
         store = new JdbcMailboxStore(jdbc);
     }
@@ -234,102 +215,5 @@ public class JdbcMailboxStoreTest {
                 List.of(new MailAttachment("currency", 1, 1))));
         assertFalse("不能标记别人的邮件为已读", store.markRead(otherMail, USER, T0 + 30));
         assertNull("那封仍是未读", store.find(otherMail).orElseThrow().readAtMs());
-    }
-
-    // ---------------------------------------------------------------- 夹具
-
-    private static Properties loadProperties() {
-        String path = System.getProperty(PROPERTY);
-        Assume.assumeTrue("未提供 -D" + PROPERTY + "，跳过真实库用例", path != null && !path.isBlank());
-        Assume.assumeTrue("properties 文件不存在：" + path, Files.isRegularFile(Path.of(path)));
-        Properties properties = new Properties();
-        try (InputStream in = Files.newInputStream(Path.of(path))) {
-            properties.load(in);
-        } catch (IOException e) {
-            Assume.assumeNoException("读不了 properties：" + path, e);
-        }
-        try {
-            Class.forName(properties.getProperty("driver", "com.mysql.cj.jdbc.Driver"));
-        } catch (ClassNotFoundException e) {
-            Assume.assumeNoException("JDBC 驱动不在 classpath（本模块不声明驱动依赖）", e);
-        }
-        return properties;
-    }
-
-    private static String withDatabase(String url, String database) {
-        int query = url.indexOf('?');
-        String base = query < 0 ? url : url.substring(0, query);
-        String suffix = query < 0 ? "" : url.substring(query);
-        int slash = base.lastIndexOf('/');
-        if (slash < 0) {
-            throw new IllegalStateException("URL 里找不到库名：" + url);
-        }
-        return base.substring(0, slash + 1) + database + suffix;
-    }
-
-    private static void ensureSchema(DataSource admin, String database) {
-        Path script = Path.of("db", "14-platform-mail.sql");
-        if (!Files.isRegularFile(script)) {
-            script = Path.of("..", "db", "14-platform-mail.sql");
-        }
-        String sqlText;
-        try {
-            sqlText = Files.readString(script, StandardCharsets.UTF_8);
-        } catch (IOException e) {
-            throw new IllegalStateException("读不了建表脚本：" + script, e);
-        }
-        try (Connection connection = admin.getConnection(); Statement statement = connection.createStatement()) {
-            statement.execute("CREATE DATABASE IF NOT EXISTS `" + database
-                    + "` DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_bin");
-            statement.execute("USE `" + database + "`");
-            for (String sql : splitStatements(sqlText)) {
-                if (sql.toUpperCase(java.util.Locale.ROOT).startsWith("USE ")) {
-                    continue;
-                }
-                statement.execute(sql);
-            }
-        } catch (SQLException e) {
-            throw new IllegalStateException("建测试库失败：" + database, e);
-        }
-    }
-
-    /** 按分号切语句，跳过注释行，且不切字符串字面量里的分号（COMMENT 里有中文但无分号）。 */
-    private static List<String> splitStatements(String text) {
-        StringBuilder cleaned = new StringBuilder();
-        for (String line : text.split("\r?\n")) {
-            String trimmed = line.trim();
-            if (trimmed.startsWith("--") || trimmed.isEmpty()) {
-                continue;
-            }
-            cleaned.append(line).append('\n');
-        }
-        List<String> statements = new ArrayList<>();
-        StringBuilder current = new StringBuilder();
-        boolean inQuote = false;
-        for (int i = 0; i < cleaned.length(); i++) {
-            char c = cleaned.charAt(i);
-            if (c == '\'') {
-                if (inQuote && i + 1 < cleaned.length() && cleaned.charAt(i + 1) == '\'') {
-                    current.append("''");
-                    i++;
-                    continue;
-                }
-                inQuote = !inQuote;
-                current.append(c);
-            } else if (c == ';' && !inQuote) {
-                String statement = current.toString().trim();
-                if (!statement.isEmpty()) {
-                    statements.add(statement);
-                }
-                current.setLength(0);
-            } else {
-                current.append(c);
-            }
-        }
-        String tail = current.toString().trim();
-        if (!tail.isEmpty()) {
-            statements.add(tail);
-        }
-        return statements;
     }
 }

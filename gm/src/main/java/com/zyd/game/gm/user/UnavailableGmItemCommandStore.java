@@ -18,7 +18,7 @@ import java.util.Optional;
 final class UnavailableGmItemCommandStore implements GmItemCommandStore {
 
     private static final String MESSAGE = "本进程没有可用的管理库（gm.audit.jdbc.url 缺失，或 "
-            + "db/13-platform-gm.sql 里的 gm_item_command 没建）：受理意图无处落盘，不允许发放 —— "
+            + "db/schema/13-platform-gm.sql 里的 gm_item_command 没建）：受理意图无处落盘，不允许发放 —— "
             + "发出去的东西必须能追溯";
 
     @Override

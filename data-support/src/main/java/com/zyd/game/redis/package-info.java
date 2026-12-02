@@ -6,7 +6,7 @@
  * {@link com.zyd.game.redis.RedisNodeSpec} 传进来，本模块负责建池与命令。
  *
  * <p><b>依赖方向</b>：只依赖 Jedis 与 slf4j-api。日志实现由消费方绑定
- * （mainserver 用 log4j-slf4j-impl）。
+ * （mainserver 用 log4j-slf4j2-impl）。
  *
  * <p><b>必须知道的边界</b>：
  * <ul>

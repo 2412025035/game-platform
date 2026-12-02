@@ -8,7 +8,7 @@
 // 为什么「已读」与「领取」是两个独立命令、不是一次「打开即领取」：
 //   看过的邮件不一定当场领（背包满、上限到顶都要先清仓），
 //   合并之后每一次打开都会触发一次发放尝试，失败日志会把真正的故障埋掉。
-//   所以 ReadAtMs 与 ClaimedAtMs 在库里也是两列（见 db/14-platform-mail.sql）。
+//   所以 ReadAtMs 与 ClaimedAtMs 在库里也是两列（见 db/schema/14-platform-mail.sql）。
 //
 // cmd 号在 90_2_* 段：外部映射里 90_* 前缀一条都没有（实测），是本工程自留段；
 // 90_1_0 已被配置握手占用（platform/proto/config_handshake）。

@@ -55,10 +55,13 @@
           使用者只看到"引擎启动失败（见上方日志）"，上方却什么都没有（2026-10-20 实测）。
           log4j2 而不是 slf4j-simple：仓库约定的链路字段（traceId/sessionKey/msgType）只有
           真正支持 MDC 的绑定才能在收集端取到（见 engine 文档 §十七）。
+          **绑定构件是 `log4j-slf4j2-impl`**（slf4j 2.x 的 ServiceLoader 绑定）。
+          写成旧的 `log4j-slf4j-impl` 不会编译失败，但 2.x 根本不会加载它 ——
+          表现与「没有绑定」完全相同（NOP logger），由 LoggingBindingTest 守住。
         -->
         <dependency>
             <groupId>org.apache.logging.log4j</groupId>
-            <artifactId>log4j-slf4j-impl</artifactId>
+            <artifactId>log4j-slf4j2-impl</artifactId>
             <scope>runtime</scope>
         </dependency>
         <dependency>

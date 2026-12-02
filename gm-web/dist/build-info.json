@@ -1,0 +1,5 @@
+{
+  "format": 1,
+  "sourcesHash": "15d94135efc432859ec359db3b40201586118b40c9d8b245e27a9cc847f92a2b",
+  "note": "由 npm run build 生成；改了 frontend/src 必须重新构建，否则 GmWebBundleTest 会红"
+}

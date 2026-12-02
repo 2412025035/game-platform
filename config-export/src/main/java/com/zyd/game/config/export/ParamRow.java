@@ -7,7 +7,7 @@ import java.util.regex.Pattern;
  *
  * <p><b>定位</b>：写侧内部值对象，只在「生成 {@code config_param} 的 SQL」这条路上用。
  * 它不是产物行 —— 运营参数不进 {@code .jsonl} 产物，进的是库里的 {@code config_param}
- * （两张表的口径见 {@code platform/docs/config-strategy.md} §9 与 {@code db/11-platform-config.sql}）。
+ * （两张表的口径见 {@code platform/docs/config-strategy.md} §9 与 {@code db/schema/11-platform-config.sql}）。
  *
  * <p><b>为什么值一律是字符串</b>：存储层不猜类型。同一列在策划眼里是「100」还是「100 秒」
  * 取决于读取方怎么解释，写库时替它决定类型，之后改语义就得改表。

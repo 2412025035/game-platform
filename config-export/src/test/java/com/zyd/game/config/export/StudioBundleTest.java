@@ -80,8 +80,8 @@ public class StudioBundleTest {
     }
 
     /**
-     * <b>Maven 只复制资源、不删除</b>：前端重新构建后文件名会变（内容哈希），
-     * 旧文件会留在 {@code target/classes/studio} 里，最终进 jar —— 我实测过：
+     * <b>Maven 只复制资源、不删除</b>：前端产物改名或删文件后，旧文件会留在
+     * {@code target/classes/studio} 里，最终进 jar —— 我实测过：
      * 删掉 {@code pico.min.css} / {@code tabler.min.css} 之后，jar 里它们还在。
      *
      * <p>判据：编译产物里的资源集合必须与源码资源目录完全一致。

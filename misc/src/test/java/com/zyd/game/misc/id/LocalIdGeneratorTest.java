@@ -114,6 +114,47 @@ public class LocalIdGeneratorTest {
     }
 
     @Test
+    public void clockAdvanceUnderConcurrencyNeverDuplicates() throws Exception {
+        // 固定时钟只压「同毫秒内」，压不到「推进毫秒」那一步；而 2026-12-02 修掉的缺陷
+        // 正好在推进处：旧实现先 CAS 时间戳、再 set(0) 清序列号，两步之间别的线程可能已
+        // 领走新毫秒的序列号 1，随后那次清 0 把它抹掉，于是序列号 1 被发出两次。
+        // 这里让时钟每 50 次取号推进 1 ms，把那个窗口反复打开。
+        AtomicLong base = new AtomicLong(LocalIdGenerator.EPOCH_MS + 100_000L);
+        AtomicLong calls = new AtomicLong();
+        LocalIdGenerator generator = new LocalIdGenerator(6L, () -> {
+            if (calls.incrementAndGet() % 50 == 0) {
+                base.incrementAndGet();
+            }
+            return base.get();
+        });
+
+        int threads = 8;
+        int perThread = 2_000;
+        Set<Long> all = ConcurrentHashMap.newKeySet();
+        CountDownLatch start = new CountDownLatch(1);
+        CountDownLatch done = new CountDownLatch(threads);
+        for (int index = 0; index < threads; index++) {
+            Thread worker = new Thread(() -> {
+                try {
+                    start.await();
+                    for (int i = 0; i < perThread; i++) {
+                        all.add(generator.next());
+                    }
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                } finally {
+                    done.countDown();
+                }
+            }, "id-tick-" + index);
+            worker.start();
+        }
+        start.countDown();
+        done.await();
+
+        assertEquals("毫秒推进与并发发号交错时也不能撞号", threads * perThread, all.size());
+    }
+
+    @Test
     public void clockBeforeEpochFailsLoudly() {
         // 时钟早于 2024-01-01 时会算出负数 Id。必须在发号处就指名原因，
         // 而不是让下游以「mailId 必须为正」这种最难归因的方式失败。

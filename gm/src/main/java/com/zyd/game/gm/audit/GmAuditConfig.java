@@ -46,7 +46,7 @@ public class GmAuditConfig {
             throw new IllegalStateException(
                     "已开启 GM 审计（gm.audit.enabled=true，默认值），但没有配置 gm.audit.jdbc.url。"
                             + "审计表是操作记录的唯一下落，不允许「以为在记、其实没记」："
-                            + "要么配好 GM 自己的管理库（platform_gm，见 db/13-platform-gm.sql），"
+                            + "要么配好 GM 自己的管理库（platform_gm，见 db/schema/13-platform-gm.sql），"
                             + "要么显式设置 gm.audit.enabled=false（会放弃追责能力，仅限本地开发）");
         }
         return HikariPools.create(jdbc.url(), jdbc.username(), jdbc.password(), jdbc.driver(),

@@ -70,8 +70,8 @@
 3. **不得转售为专有**：不得把第三方组件单独抽出、以专有许可再分发，或宣称其版权归
    被授权方。MIT 允许再许可，但版权仍属原作者。
 
-新增第三方组件时同步登记到 `THIRD-PARTY-LICENSES.md`；含前端产物的 jar 在构建时
-由 `maven-resources-plugin` 自动把许可文件放进 `META-INF/`。
+新增第三方组件时同步登记到 `THIRD-PARTY-LICENSES.md`；含前端产物的 jar（当前是
+`gm-web` 与 `config-export`）在构建时由 `maven-resources-plugin` 自动把许可文件放进 `META-INF/`。
 
 ## 5. 免费阈值与价格【待版权人填写】
 

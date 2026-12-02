@@ -17,8 +17,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * 不能只是「有个开关」。
  *
  * @param enabled   是否记录审计；默认 {@code true}
- * @param skipPaths 不记录审计的路径前缀；默认是健康探针与前端静态资源
- *                  （见 {@link #DEFAULT_SKIP_PATHS}）
+ * @param skipPaths 不记录审计的路径前缀；默认只有健康探针（见 {@link #DEFAULT_SKIP_PATHS}）
  * @param jdbc      管理库连接信息；{@code enabled=true} 时必填
  */
 @ConfigurationProperties("gm.audit")
@@ -42,18 +41,18 @@ public record GmAuditProperties(boolean enabled, List<String> skipPaths, Jdbc jd
     /**
      * 默认不记审计的路径前缀。
      *
-     * <p><b>为什么把静态资源排除</b>（2026-11-27 加界面后实测）：页面每次加载都会请求
-     * {@code /assets/index-*.js} 与 {@code .css}，不排除的话审计表里每次刷新多两行，
-     * 而它们不携带任何「谁做了什么」的信息 —— 审计是证据，不能被噪音淹掉。
+     * <p><b>为什么只剩健康探针</b>（2026-11-30 前后端拆分后）：页面与静态资源不再由本进程托管
+     * （前端是独立部署件 {@code gm-web}），所以「一次刷新多两行 {@code /assets/*}」的前提消失了。
+     * 现在到达本进程的请求都是接口调用，每一条都携带「谁做了什么」，不该再跳过。
      *
-     * <p><b>为什么 {@code /} 不排除</b>：它代表「有人打开了管理端」，是唯一能看出
-     * 「谁在用这个后台」的信号；排除它就等于放弃这条线索。它一次加载只有一行，不是噪音。
+     * <p><b>「有人打开了管理端」这条信号去哪了</b>：拆出去以后本进程看不到页面加载，
+     * 取而代之的是第一条 API 调用（通常是 {@code GET /api/gm/info}）—— 它同样落在审计里。
+     * 若将来需要精确的「打开次数」，那是前端侧埋点的事，不是这里加一条跳过规则能得到的。
      *
      * <p>注意这里按<b>前缀</b>匹配（{@link com.zyd.game.gm.audit.AuditFilter#shouldNotFilter}），
      * 所以不能加 {@code "/"} —— 那会把所有路径都跳过。
      */
-    public static final List<String> DEFAULT_SKIP_PATHS =
-            List.of("/actuator/health", "/assets/", "/index.html", "/favicon.ico");
+    public static final List<String> DEFAULT_SKIP_PATHS = List.of("/actuator/health");
 
     public GmAuditProperties {
         skipPaths = (skipPaths == null || skipPaths.isEmpty()) ? DEFAULT_SKIP_PATHS : List.copyOf(skipPaths);

@@ -32,7 +32,7 @@ public enum ItemStorageMode {
      *
      * <p>每次变更在权威余额之外再追加一条流水，用来回答「这条命令当时改了什么、为什么」。
      * 流水只追加，不汇总、不清理。写入顺序与失败窗口见
-     * {@code db/12-platform-item.sql} 的注释。
+     * {@code db/schema/12-platform-item.sql} 的注释。
      */
     LEDGER("ledger");
 

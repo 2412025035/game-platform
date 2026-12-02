@@ -161,7 +161,7 @@ public final class WarZonePublishProcess {
             // 拒绝启动而不是「跑起来但什么都看不到」：常驻进程唯一的观测出口就是结构化日志
             // （warzone.tick / warzone.tick.alerts / warzone.tick.failed），没有绑定时这些全部进 NOP。
             err.println("[WarZonePublish] 没有 slf4j 绑定，拒绝启动：tick 日志与告警会被静默丢弃，"
-                    + "进程「在跑」但没人能看见。把 log4j-slf4j-impl / logback / slf4j-simple 之一加到 classpath。");
+                    + "进程「在跑」但没人能看见。把 log4j-slf4j2-impl / logback / slf4j-simple 之一加到 classpath。");
             return EXIT_STARTUP_FAILED;
         }
 

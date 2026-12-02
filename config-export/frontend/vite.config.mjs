@@ -78,5 +78,21 @@ export default defineConfig({
     assetsDir: "assets",
     sourcemap: false,
     target: "es2020",
+    // 只有一个 CSS 产物（cssCodeSplit=false），所以固定名不会互相覆盖。
+    cssCodeSplit: false,
+    // 固定文件名（不带内容哈希）：产物是提交进仓库的，带哈希的话每次构建都是
+    // 「删一个 index-<hash>.js + 加一个新文件」，git 里看不出改了什么，人也读不懂名字。
+    // 代价是浏览器缓存：服务端对这些资源发的是 Cache-Control: no-store
+    // （ConfigStudioMain.sendResource），否则「改了前端重新构建」会在浏览器里静默不生效。
+    rollupOptions: {
+      output: {
+        entryFileNames: "assets/config-studio.js",
+        chunkFileNames: "assets/config-studio-[name].js",
+        assetFileNames: (assetInfo) => {
+          const name = assetInfo.names?.[0] ?? assetInfo.name ?? "";
+          return name.endsWith(".css") ? "assets/config-studio.css" : "assets/[name]-[hash][extname]";
+        },
+      },
+    },
   },
 });

@@ -30,7 +30,7 @@ import com.zyd.game.jdbc.pool.HikariPools;
  * 「条件更新返回几行」这件事上给不出生产同款答案。
  *
  * <p><b>开启方式</b>：{@code -Dgm.db.properties=<仓库外的 properties>}（与审计用例同一份，
- * 指向 {@code platform_gm}，见 {@code db/13-platform-gm.sql}）。缺省时整类跳过。
+ * 指向 {@code platform_gm}，见 {@code db/schema/13-platform-gm.sql}）。缺省时整类跳过。
  *
  * <p><b>为什么清理自己写的行</b>：这张表<b>不是</b>只增不改的证据表（审计表是）。
  * 它记录的是「推进到哪一步」的状态，测试留下的 {@code ACCEPTED} 行会被启动恢复当成

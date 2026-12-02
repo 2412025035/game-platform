@@ -137,7 +137,7 @@ java -Dstdout.encoding=UTF-8 -cp "target\test-classes;target\classes;<cp-test.tx
   `[RunEngine] 引擎启动失败（见上方日志）`，而**上方一行日志都没有** ——
   `EngineLogger.ensureInit()` 抛的 `Init Engine Logger fail!` 本身也被 NOP logger 吞掉，
   于是"启动失败但没有任何原因"，第一反应会去查 `.\config\port.txt`（实测就是这么被带偏的）。
-  现在 engine-demo 自带 `log4j2` 三件套（`log4j-slf4j-impl` + `log4j-core`，runtime 作用域）与
+  现在 engine-demo 自带 `log4j2` 三件套（`log4j-slf4j2-impl` + `log4j-core`，runtime 作用域）与
   `log4j2.xml`；`LoggingBindingTest`（3 条）守着，其中一条**读 pom** 防"依赖被降成 test 作用域"
   —— 那种退化在 surefire 里完全看不见（测试 classpath 仍有绑定），只有 `java -cp ... RunEngine` 才炸。
 - **一台机器上的"分进程"基准（2026-10-20 实测）**：没有第二台机器时，这是能做到的最好近似 ——

@@ -50,7 +50,7 @@ public class GmConfigParamConfig {
         if (jdbc == null || jdbc.url() == null || jdbc.url().isBlank()) {
             throw new IllegalStateException(
                     "已启用运营参数管理（gm.params.enabled=true），但没有配置 gm.params.jdbc.url。"
-                            + "这两张表在 platform_config 库（见 db/11-platform-config.sql）");
+                            + "这两张表在 platform_config 库（见 db/schema/11-platform-config.sql）");
         }
         if (properties.env() == null || properties.env().isBlank()) {
             throw new IllegalStateException(
