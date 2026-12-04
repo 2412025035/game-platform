@@ -6,6 +6,7 @@ import java.util.Locale;
 import com.zyd.game.misc.mail.Mail;
 import com.zyd.game.misc.mail.MailAttachment;
 import com.zyd.game.misc.mail.MailType;
+import com.zyd.game.misc.mail.outbox.OutboxMail;
 
 /**
  * 邮件的对外视图（GM 页面与脚本用）。
@@ -27,11 +28,13 @@ import com.zyd.game.misc.mail.MailType;
  * @param readAtMs      已读时刻；{@code null} = 未读
  * @param claimedAtMs   领取时刻；{@code null} = 未领取
  * @param withdrawnAtMs 撤回时刻；{@code null} = 未撤回
+ * @param deliveryStatus outbox 投递状态（{@code PENDING} / {@code DELIVERED} / {@code FAILED} /
+ *                       {@code WITHDRAWN}）；{@code null} = 直接从玩家分片读到的行（没有 outbox 概念）
  */
 public record GmMailView(long mailId, long userId, String type, String title, String body,
                          List<Attachment> attachments, String operator, String reason,
                          long createdAtMs, long expireAtMs, Long readAtMs, Long claimedAtMs,
-                         Long withdrawnAtMs) {
+                         Long withdrawnAtMs, String deliveryStatus) {
 
     /**
      * 附件视图。
@@ -51,12 +54,21 @@ public record GmMailView(long mailId, long userId, String type, String title, St
         }
     }
 
-    /** 由存储模型转视图。 */
+    /** 由存储模型转视图（{@code deliveryStatus} 为空：调用方没有 outbox 状态可给）。 */
     public static GmMailView of(Mail mail) {
         List<Attachment> attachments = mail.attachments().stream().map(Attachment::of).toList();
         return new GmMailView(mail.mailId(), mail.userId(), mail.type().name(), mail.title(),
                 mail.body(), attachments, mail.operator(), mail.reason(), mail.createdAtMs(),
-                mail.expireAtMs(), mail.readAtMs(), mail.claimedAtMs(), mail.withdrawnAtMs());
+                mail.expireAtMs(), mail.readAtMs(), mail.claimedAtMs(), mail.withdrawnAtMs(), null);
+    }
+
+    /** 由 outbox 行转视图（带投递状态；已读 / 领取在玩家分片，outbox 不跟踪）。 */
+    public static GmMailView of(OutboxMail outboxMail) {
+        GmMailView view = of(outboxMail.mail());
+        return new GmMailView(view.mailId(), view.userId(), view.type(), view.title(), view.body(),
+                view.attachments(), view.operator(), view.reason(), view.createdAtMs(),
+                view.expireAtMs(), view.readAtMs(), view.claimedAtMs(), view.withdrawnAtMs(),
+                outboxMail.deliveryStatus());
     }
 
     /** 视图里的类型名 → 枚举；不认识时抛 {@link IllegalArgumentException}（带可选值）。 */

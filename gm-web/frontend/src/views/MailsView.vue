@@ -205,7 +205,7 @@ async function withdraw(mail) {
       type="info"
       show-icon
       :closable="false"
-      description="这个部署没有开启邮件接口（gm.mail.enabled=false）。它需要单独的 platform_mail 库连接与节点号（gm.mail.node-id）。"
+      description="这个部署没有开启邮件接口（gm.mail.enabled=false）。它需要 platform_gm 库连接（写 gm_mail_outbox）与节点号（gm.mail.node-id）；投递到玩家分片由离线工具 MailOutboxDeliverMain 完成。"
       style="margin-bottom: 16px"
     />
     <el-alert v-if="error" :title="error" type="error" show-icon :closable="false" style="margin-bottom: 16px" />

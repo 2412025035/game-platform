@@ -46,7 +46,7 @@ mvn -B -o -pl mainserver dependency:build-classpath "-Dmdep.outputFile=target\cp
 
 | 模块 | 文件 | 定位 | 结论 |
 |---|---|---|---|
-| `base-util` | 5 | 最底层工具（字符串/MD5/前置校验），零第三方依赖 | **保留**（已取代无许可证的 `com.cokutau.common:utils`，但 mainserver 又把它引回来了，见 §4） |
+| `base-util` | 5 | 最底层工具（字符串/MD5/前置校验），零第三方依赖 | **保留**（已取代无许可证的 `com.legacy.common:utils`，但 mainserver 又把它引回来了，见 §4） |
 | `protobuf-support` | 19 | 协议层：描述符池 / cmd 映射池 / 动态消息 / JSON 载荷 | **保留**；⚠ 任务书与根规则文件里写的是 `platform/proto` + `com.zyd.game.proto`，**实际目录是 `protobuf-support`、包名是 `com.zyd.game.protobuf.support`** —— 文档漂移，按源码为准 |
 | `actor-virtual` | 54 | 虚拟线程版 Actor | **保留** |
 | `actor-pool` | 54 | 线程池版 Actor（与上者同设计、不同执行载体，**互不依赖也不可互换**） | **保留**；T07 决定是否只留一套 |
@@ -152,7 +152,7 @@ mvn -B -o -pl mainserver dependency:build-classpath "-Dmdep.outputFile=target\cp
 | 保持什么状态 | 无 |
 | 谁负责销毁 | 无 |
 | 失败后果 | **危险的不是删掉，而是留着**：如果外部配置写了 `minGuarantee(...)` 这类函数名，解析时会走「未知函数」分支（取决于外部 `utils` 的表达式引擎行为），而不是明确报错 |
-| 结论 | **已删除（2026-11-02，S02）**。删除前核对了三件事：① 本模块零引用（只有包内自引 + `PackageInfoCoverageTest.PENDING` 一条）；② **原版里它只是 `zz.thing.expr.ThingExprOpProvider` 的基类**（`server/pjc5-mainserver` 实测），而 `zz.thing` 属玩法、未迁入 —— 也就是说它的唯一使用者在迁移时就被去掉了；③ 生产配置目录里没有任何 `random(` / `mutex(` / `minGuarantee(` / `period(` / `zonePeriod(` 出现。顺带收益：`com.cokutau.common.utils.eval`（外部的表达式引擎）在本模块**只被这个包用**，删掉即整包不再引用 |
+| 结论 | **已删除（2026-11-02，S02）**。删除前核对了三件事：① 本模块零引用（只有包内自引 + `PackageInfoCoverageTest.PENDING` 一条）；② **原版里它只是 `zz.thing.expr.ThingExprOpProvider` 的基类**（`server/pjc5-mainserver` 实测），而 `zz.thing` 属玩法、未迁入 —— 也就是说它的唯一使用者在迁移时就被去掉了；③ 生产配置目录里没有任何 `random(` / `mutex(` / `minGuarantee(` / `period(` / `zonePeriod(` 出现。顺带收益：`com.legacy.common.utils.eval`（外部的表达式引擎）在本模块**只被这个包用**，删掉即整包不再引用 |
 | 验收 | 8 个文件删除（快照在 `platform-results/2026-11-02_S02-cleanup/10-before-expr/`，含 SHA256）+ `PackageInfoCoverageTest.PENDING` 同步去掉那一项（守卫会抓「登记了但包不存在」）+ `mvn clean test` 112/2 + 两条端到端探针。**「删后遇未知函数要明确失败」这条仍成立**：将来谁要接表达式，拿到的是外部表达式引擎的「未知函数」报错，而不是 null |
 
 ### 3.4 `UserMark*` / 实名防沉迷 / 机器人 / 作弊名单
@@ -208,7 +208,7 @@ mvn -B -o -pl mainserver dependency:build-classpath "-Dmdep.outputFile=target\cp
 
 | 构件 | 声明 | **实际解析** | 差异说明 |
 |---|---|---|---|
-| `com.cokutau.common:dbconnector` | 1.4.9 | **1.2.25** | `kumisc 1.3.51` 用范围 `[1.2.0,1.3.0)` 声明，Maven 解析成 1.2.25 并标 `omitted for conflict`。**改声明数字不起作用**（pom 注释已登记，2026-10-28 T00 实测） |
+| `com.legacy.common:dbconnector` | 1.4.9 | **1.2.25** | `kumisc 1.3.51` 用范围 `[1.2.0,1.3.0)` 声明，Maven 解析成 1.2.25 并标 `omitted for conflict`。**改声明数字不起作用**（pom 注释已登记，2026-10-28 T00 实测） |
 | `dom4j` | 未在 mainserver 声明 | **2.1.4（engine 带来）+ 1.6.1（`utils` 带来）** | 见 §4.2 |
 | `io.netty:*` | 经 engine 传递 | 4.1.139.Final ×7 模块 + epoll classifier | `netty-all` 已被三处 exclusion 排除（T05 首要风险已消除） |
 | `com.google.protobuf:protobuf-java` | 父 pom 3.10.0 | 3.10.0 | 与 `protoc 3.10.0` 配套（生成物兼容） |
@@ -222,7 +222,7 @@ mvn -B -o -pl mainserver dependency:build-classpath "-Dmdep.outputFile=target\cp
 | `org.dom4j.*`（14 个包） | `dom4j-2.1.4` + `dom4j-1.6.1` | **两个大版本同时在场** → 真风险 |
 
 **dom4j 双版本的具体情况**：`org.dom4j:dom4j:2.1.4` 来自 `com.zyd.game:engine`（父 pom 管理），
-`dom4j:dom4j:1.6.1` 由 `com.cokutau.common:utils:1.0.126` 传递。classpath 顺序上 **2.1.4 在前**
+`dom4j:dom4j:1.6.1` 由 `com.legacy.common:utils:1.0.126` 传递。classpath 顺序上 **2.1.4 在前**
 （index 8 vs 27），所以重叠类解析到 2.1.4，只在 1.6.1 里存在的类仍会从 1.6.1 加载 ——
 **同一个 `org.dom4j` 包由两个不兼容的 API 世代共同提供**。
 
@@ -247,7 +247,7 @@ mvn -B -o -pl mainserver dependency:build-classpath "-Dmdep.outputFile=target\cp
 | `fastjson 1.2.72` | 传递 | `utils` | 外部代码 | Apache-2.0 | 未查 | **随 T06 退出** | — | 同上 |
 | `poi 3.11` / `micrometer 1.10.5` / `zip4j 2.6.4` | 传递 | `kumisc` / `utils` | 外部代码 | Apache-2.0 | 未查 | **随 T06 退出** | — | 同上 |
 | `mysql-connector-java 8.0.16` | 传递 | `redismoudle` | 运行期 | **GPL-2.0 + FOSS 例外** | — | **不得随产物分发** | 部署方自备（已有策略） | 见 `THIRD-PARTY-LICENSES.md` |
-| 19 个 `com.cokutau.*` 外部构件 | 见 pom | 直接声明 | mainserver | **未声明** | — | **T06 退出** | — | 产物在替换前不可对外分发 |
+| 19 个 `com.legacy.*` 外部构件 | 见 pom | 直接声明 | mainserver | **未声明** | — | **T06 退出** | — | 产物在替换前不可对外分发 |
 | Maven 插件（compiler/surefire/jar/source/javadoc） | 见父 pom | 父 pom | 全部 | — | 未查 | **DEP03 随 T07 一起看** | — | 一次只升一类，别让失败来源混在一起 |
 
 ### 4.4 DEP02 批次建议（顺序按任务书默认优先级）

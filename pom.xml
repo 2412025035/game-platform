@@ -125,6 +125,11 @@
              → actor-virtual（虚拟线程版，底层，不依赖任何自有模块）
              → actor-pool（线程池版，同样不依赖任何自有模块）→ engine-api（契约）→ engine → engine-demo -->
         <module>base-util</module>
+        <!-- tools：工具链聚合（不随游戏服上线运行的模块），装 config-schema 与 config-export。
+             它排在 misc 之前，是因为 config-schema 是 misc 的依赖（契约模块，零第三方依赖）——
+             写侧（config-export）与读侧（misc）共用同一份描述符与问题模型。
+             分层理由见 tools/pom.xml 顶部注释。 -->
+        <module>tools</module>
         <!-- misc：公共领域层（区服目录 / 战区规则 / 已发布快照 / 发布契约 / 配置缓存端口 / 时间参数）。
              游戏服 / GM / 跨服 / 战斗服共用；它依赖数据层（配置缓存与对象存储要读写表），
              但**不认识** engine / actor / mainserver。 -->
@@ -133,7 +138,7 @@
              2026-11-19 由 jdbc-support / jdbc-pool / redis-support 合并成一个模块：
              三者都是数据层操作，拆开会让每个消费方声明三行依赖、IDE 模块树拉成一长串。
              **包名不变**（com.zyd.game.jdbc / .jdbc.pool / .redis），消费方只改 artifactId。
-             它不依赖任何 com.cokutau 构件；装配层（读资源库、建池、生命周期）由 mainserver 承担。 -->
+             它不依赖任何 com.legacy 构件；装配层（读资源库、建池、生命周期）由 mainserver 承担。 -->
         <module>data-support</module>
         <!-- rpc-core：跨进程调用的传输底座（gRPC + 描述符加载），**不含业务消息**。
              server-rpc：服务器间互调协议面（战区的查询与发布），只对内。
@@ -149,20 +154,13 @@
         <!-- mainserver：从 上游业务服工程 迁入的基础架构层（不含玩法业务）。
              它依赖 engine，所以必须排在 engine 之后；它不依赖 windowbench，排在前面即可。 -->
         <module>mainserver</module>
+        <!-- ops-toolkit：线上运维 / 验证脚本（探针、离线 DDL、资源库初始化、协议实验）。
+             它依赖 mainserver，所以排在 mainserver 之后；mainserver 不依赖它。
+             与 `tools/` 的区别：`tools/` 放**离线**工具（导表等，不随发布件到线上）；
+             本模块**随发布件交付到生产环境**，只是不参与启动、由人工执行。 -->
+        <module>ops-toolkit</module>
         <!-- windowbench：自有压测工具，不依赖上游工程（见其 pom 注释） -->
         <module>windowbench</module>
-        <!-- config-schema：配置表的契约（字段声明 / 表 schema / 一条问题），**零第三方依赖**。
-             写侧（config-export，工具）与读侧（misc，服务器加载器）都要用它 ——
-             契约放工具里会让服务器依赖工具，放 misc 里会让工具背上 Hikari/Jedis，
-             所以独立成一个「谁都可以依赖它」的底层模块（与 base-util 同一定位）。 -->
-        <module>config-schema</module>
-        <!-- config-export：策划配置的校验与预览工具（独立进程，**不进任何服务端运行时**）。
-             它不依赖任何自有模块（除 config-schema），所以位置不影响构建顺序。
-             为什么没有 module-info：POI 的传递链是 7 个自动模块（poi / poi.ooxml /
-             org.apache.xmlbeans / commons.compress / ...），名字全部由文件名推导 ——
-             改一次 POI 版本就可能让 requires 报"找不到模块"。本模块是被命令行调用的工具，
-             永远不出现在任何消费方的 module path 上，描述符买不到任何东西。 -->
-        <module>config-export</module>
         <!-- gm-web：GM 管理端前端（独立部署的静态站点，Vue + Element Plus）。
              构建产物 dist/ 提交在仓库里，本模块只做打包与「源码 ↔ 产物」一致性守卫，
              **不调用 node**；与 gm 是同一套界面拆出来的两个部署件（见 gm-web/pom.xml）。 -->
@@ -221,7 +219,7 @@
           log4j-api）一起拉下来 —— 2026-12-01 实测 nexus 可达，`dependency:get` 拉全后 config-export
           全量用例绿（含真实工作簿导出，产物 sha256 与基线一致）。
           它只被 config-export（一个独立工具，不进任何服务端运行时）使用；
-          判据：`mvn -pl config-export test` + 聚合 `mvn install`。
+          判据：`mvn -pl tools/config-export test` + 聚合 `mvn install`。
         -->
         <poi.version>5.4.1</poi.version>
         <!--

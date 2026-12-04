@@ -3,7 +3,7 @@
 **自研、可独立交付的游戏服务端底座。**
 
 从 Actor 运行时、网络引擎、数据访问，到游戏服基础架构层，以及配置工具链、压测工具与 GM 管理端。
-共 16 个 Maven 模块，一条 `mvn install` 构建全部。
+共 20 个 Maven 模块（含 `tools` 这个聚合 pom），一条 `mvn install` 构建全部。
 
 项目只依赖公开的第三方库（Netty、HikariCP、Jedis、gRPC、log4j 等），不依赖任何私有仓库构件。
 `platform/` 是项目本体；仓库根下的 `server/` 为参考代码，不属于本项目。
@@ -48,8 +48,10 @@
 | 模块 | 说明 |
 |---|---|
 | `base-util` | 通用工具：字符串判空、MD5、前置校验、结构化日志模型 |
-| `config-schema` | 配置契约：字段与表描述符、类型定义、校验问题模型 |
-| `config-export` | 导表工具：校验 Excel 并导出 JSONL 与清单 |
+| `tools/config-schema` | 配置契约：字段与表描述符、类型定义、校验问题模型（不随游戏服上线，但被 `misc` 依赖） |
+| `tools/config-export` | 导表工具：校验 Excel 并导出 JSONL 与清单（独立进程，不进服务端运行时） |
+| `tools/sql-console` | 离线 SQL 控制台：本机页面里连库、执行 SQL、看结果、导出 CSV（独立进程，不进服务端运行时） |
+| `ops-toolkit` | 运维 / 验证脚本：探针、离线 DDL（分片库与 `platform_*` 单库）、资源库初始化、协议实验。随发布件交付，但不参与启动、只由人工执行 |
 | `protobuf-support` | 协议层：描述符池、cmd 映射、动态 protobuf 消息与 JSON 载荷 |
 | `proto/`（目录） | 自有 `.proto` 协议定义的唯一出处 |
 | `misc` | 领域公共库：区服目录、战区规则与快照、配置缓存、时间参数、玩法配置版本 |
@@ -65,6 +67,13 @@
 | `windowbench` | 压测工具：承载量、Actor 窗口与引擎基准 |
 | `gm` | GM 管理端后端：身份、权限、审批与审计（纯 API） |
 | `gm-web` | GM 管理端前端：独立部署的静态站点（Vue + Element Plus） |
+
+`tools/` 是一个聚合层，装**离线**工具（导表工具与它的契约、离线 SQL 控制台）：它们在开发机 / 构建机上跑完就退出，
+不随发布件到线上。`ops-toolkit` **不在 `tools/` 下** —— 它随发布件交付到生产环境
+（只是不参与启动、由人工执行），所以与 `mainserver` 同级。
+`windowbench` 虽然也是工具，但它是独立的压测交付件，仍留在顶层。新增离线工具请放进 `tools/`。
+只构建离线工具链：`mvn -pl tools/config-schema,tools/config-export,tools/sql-console install`
+（`-pl tools` 只构建聚合 pom，不含子模块）；构建线上运维脚本：`mvn -pl ops-toolkit install`。
 
 ## 快速开始
 
@@ -120,7 +129,7 @@ java -Dcom.zyd.game.engine.configPath=<配置目录> \
 **源码树**（会先构建，需要 Maven）：
 
 ```powershell
-cd platform\config-export
+cd platform\tools\config-export
 .\start-config-studio.cmd
 ```
 
@@ -134,12 +143,12 @@ cd platform\config-export
 
 ```powershell
 cd platform
-mvn -pl config-export -am package
-# 产物：config-export/target/config-export-1.0.0-deploy.zip
+mvn -pl tools/config-export -am package
+# 产物：tools/config-export/target/config-export-1.0.0-deploy.zip
 ```
 
 解压后双击 `bin\start-config-studio.cmd` 即可（只需要 JDK 25+，`lib\*.jar` 已随包）。
-布局与三步说明见 `config-export/src/main/dist/README.md`。
+布局与三步说明见 `tools/config-export/src/main/dist/README.md`。
 
 ## 文档
 

@@ -277,7 +277,7 @@ javadoc -Xdoclint:all,-missing -quiet -encoding UTF-8 \
 
 1. **先定位限制在哪**，别猜：按 `BusinessType` 的 id 搜 `business.xml`；
    模块级门槛在模块的 kv 配置里（`SwornContext` 就是读 `sworn.xml` 的 KVConfigBatch）。
-   同时确认**服读的到底是哪个文件**：`ServerLauncherTest` 设 `OTHER_CONFIG_PATH`，
+   同时确认**服读的到底是哪个文件**：当时的 `ServerLauncherTest`（该类已随引擎选择参数删除）设 `OTHER_CONFIG_PATH`，
    再叠加 IDE 的工作目录才决定最终路径（实测 `../common_conf` + 工作目录 `server/业务服工程`
    → 读的是 `server/common_conf`，不是 `target/generated-sources` 那份）。
 2. **改前备份两处**：就地 `配置文件.YYYYMMDD-bak` + 留底目录 `platform-results/<时间戳>-<改动名>/<配置文件>.orig`；
@@ -290,7 +290,7 @@ javadoc -Xdoclint:all,-missing -quiet -encoding UTF-8 \
    否则下一个人读到的状态是错的。
 
 **⚠ 还原"做了"不等于"生效了"**（2026-09-20 实测踩到）：配置是启动时加载的单例，
-仓库里没有重载入口。还原当天有一个正在跑的服（IDE debug 里的 `ServerLauncherTest`），
+仓库里没有重载入口。还原当天有一个正在跑的服（IDE debug 里的 `ServerLauncherTest`，该类已删除），
 它是在配置被放宽**之后**启动的 → **内存里仍是放宽后的值**。
 所以：还原后必须重启，且**不要**为了"让还原生效"去杀别人的 IDE debug 会话
 （那是破坏现场；正确做法是记录状态、由人决定何时重启）。

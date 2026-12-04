@@ -107,6 +107,21 @@ public class YamlHelperTest {
                 YamlHelper.loadYamlMap("target/definitely-not-exists-" + System.nanoTime() + ".yaml"));
     }
 
+    @Test
+    public void classpathResourceIsLoaded() {
+        Map<String, Object> map = YamlHelper.loadYamlMap(
+                YamlHelper.CLASSPATH_PREFIX + "config/engine.yaml");
+
+        assertNotNull("classpath: 前缀要能从 jar/classes 里读配置", map);
+        assertTrue("读到的应是 engine.yaml 的内容，实际键：" + map.keySet(), map.containsKey("tcpServerPort"));
+    }
+
+    @Test
+    public void missingClasspathResourceIsReportedAsNotConfigured() {
+        assertNull("classpath 资源不存在与文件不存在同义：这一层没配",
+                YamlHelper.loadYamlMap(YamlHelper.CLASSPATH_PREFIX + "no-such-" + System.nanoTime() + ".yaml"));
+    }
+
     private static Map<String, Object> map(String key, Object value) {
         Map<String, Object> map = new LinkedHashMap<>();
         map.put(key, value);

@@ -60,13 +60,18 @@ GM 管理端**后端**。独立进程、纯 API，Spring Boot 4.2 + JDK 25。
   只写 `platform_config`.`config_override`，**base 归导出流程**；写要过 `gm.params.hotfix-keys`
   白名单（不在里面回 403 并说明「该键由导出管，需发版」）；覆盖必须带到期时刻（默认 24 小时、
   最长 30 天）；撤销不删行。**默认关闭**（`gm.params.enabled=false`），关着时接口不存在（404）；
-- **奖励邮件（2026-11-30）**：`POST /api/gm/mails` 发邮件（`GM_OPERATOR`）、
+- **奖励邮件（2026-11-30；2026-12-03 改走 outbox）**：`POST /api/gm/mails` 发邮件（`GM_OPERATOR`）、
   `POST /api/gm/mails/{mailId}/withdraw` 撤回（`GM_OPERATOR`）、
   `GET /api/gm/mails?userId=` 与 `GET /api/gm/mails/{mailId}` 查询（`GM_VIEWER`）。
-  **GM 只写 `platform_mail`.`gm_mail`（单行 INSERT），不碰玩家库存** ——
+  **GM 只写 `platform_gm`.`gm_mail_outbox`（单行 INSERT），不碰玩家库存、也不持有玩家分片凭据** ——
+  邮件是玩家资产（权威行在 `user_z<originZoneId>.gm_mail`），由离线投递器
+  `com.zyd.game.gameserver.ops.mail.MailOutboxDeliverMain` 按 `userId` 落到分片；
   玩家领取时才由游戏服加物品（命令身份 `mail:<MailId>`，靠 `user_item_command` 判重）。
   三类邮件：`SYSTEM`（公告，不可撤回、允许无附件）/ `ACTIVITY`（默认 7 天）/
-  `COMPENSATION`（默认 30 天）；每人未领取上限默认 500 封，满了回 409 并说明原因；
+  `COMPENSATION`（默认 30 天）；**撤回只允许 `PENDING`**（已投递的撤回要走玩家侧命令，
+  直接改 outbox 会造成「GM 显示已撤回、玩家还能看到」）；
+  **每人未领取上限由投递器在目标分片上判**（默认 500，超了判永久失败并写 `LastError`）——
+  在 GM 侧按 outbox 计数是错的：玩家领完之后 outbox 仍非空，会永远显示「满」；
   附件受 `gm.security.operators[*].scope` 白名单约束（与直发同一份规则）。
   **默认关闭**（`gm.mail.enabled=false`），关着时接口不存在（404）；
   开启后缺 `gm.mail.jdbc.url` 拒绝启动。`MailId` 由应用侧生成（`gm.mail.node-id`，

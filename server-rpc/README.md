@@ -16,9 +16,9 @@
 | 位置 | 内容 |
 |---|---|
 | `../rpc-core` | 传输底座：`.ds` → `FileDescriptor`、`MethodDescriptor` 构造、起服务（含拦截器）、连通道与 deadline。**零业务消息** |
-| `../proto/warzone/warzone.proto` | 唯一权威协议定义（两个 service，一份描述符）。**`.proto` 按协议面分目录放在 platform 根的 `proto/`**（见 `../proto/README.md`），本模块只保留它产出的 `.ds` |
+| `../proto/com/zyd/game/rpc/warzone/warzone.proto` | 唯一权威协议定义（两个 service，一份描述符）。**`.proto` 按消费方 Java 包放在 platform 根的 `proto/`**（见 `../proto/README.md`），本模块只保留它产出的 `.ds` |
 | `src/main/resources/rpc/warzone/warzone.ds` | protoc 产出的 `FileDescriptorSet`，运行期读它构造描述符 |
-| `../proto/peer/peer.proto` + `src/main/resources/rpc/peer/peer.ds` | **通用互调**协议（一个 service；信封 = 操作名 + 上下文 + 字节负载），以及它自己的描述符。**不含任何业务字段** |
+| `../proto/com/zyd/game/rpc/peer/peer.proto` + `src/main/resources/rpc/peer/peer.ds` | **通用互调**协议（一个 service；信封 = 操作名 + 上下文 + 字节负载），以及它自己的描述符。**不含任何业务字段** |
 | `src/main/java/com/zyd/game/rpc/warzone/` | 编解码、服务端两个面、客户端、方法常量 |
 | `src/main/java/com/zyd/game/rpc/warzone/publish/` | 组合根 `WarZonePublishRole`、调度 `PeriodicPublishDriver`、日志出口 `LogSinkTickSink` / `Slf4jLogSink`、**常驻进程入口** `WarZonePublishProcess` + 配置 `PublishProcessConfig`（见 §7.1） |
 | `src/main/java/com/zyd/game/rpc/warzone/consumer/` | 消费者侧三个角色：`WarZoneGameServerRole` / `WarZoneCrossServerRole` / `WarZoneGmRole`（见 §8），以及**跨服的装配与生命周期** `WarZoneCrossServerModule`（见 §8.1） |
@@ -48,8 +48,8 @@
 
 ```powershell
 # 在本目录执行（protoc 26.1 实测与已提交的 .ds 字节一致；3.10.0 时代那条「必须对齐」的限制已不适用）
-# 注意 --proto_path 指向该协议面的目录（2026-11-23 起 proto/ 按协议面分目录），.ds 仍写回本模块
-D:\protoc\bin\protoc.exe --proto_path=../proto/warzone --include_imports `
+# 注意 --proto_path 指向该协议面的目录（2026-12-03 起 proto/ 按消费方 Java 包分目录），.ds 仍写回本模块
+D:\protoc\bin\protoc.exe --proto_path=../proto/com/zyd/game/rpc/warzone --include_imports `
     --descriptor_set_out=src/main/resources/rpc/warzone/warzone.ds warzone.proto
 ```
 
@@ -69,7 +69,7 @@ Java 侧不生成 message 类，一律用 `DynamicMessage` 读写，与 `protobu
 通用互调协议（`peer.proto`）单独一份 `.ds`，重生成命令与上面同形（只换文件名）：
 
 ```powershell
-D:\protoc\bin\protoc.exe --proto_path=../proto/peer --include_imports `
+D:\protoc\bin\protoc.exe --proto_path=../proto/com/zyd/game/rpc/peer --include_imports `
     --descriptor_set_out=src/main/resources/rpc/peer/peer.ds peer.proto
 ```
 

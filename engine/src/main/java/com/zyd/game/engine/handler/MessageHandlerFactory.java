@@ -115,11 +115,11 @@ public class MessageHandlerFactory extends Command {
 	}
 
 	public CmdPbMessageHandler<?, ? extends CmdPbResponse> getCmdPbWithSeqMessageHandler() {
-		return (CmdPbMessageHandler<?, ? extends CmdPbResponse>) messageHandlers[EMessageHandler.XTPB_WITH_SEQ.type];
+		return (CmdPbMessageHandler<?, ? extends CmdPbResponse>) messageHandlers[EMessageHandler.CMD_PB_WITH_SEQ.type];
 	}
 
 	public CmdPbMessageHandler<?, ? extends CmdPbResponse> getCmdPbWithoutSeqMessageHandler() {
-		return (CmdPbMessageHandler<?, ? extends CmdPbResponse>) messageHandlers[EMessageHandler.XTPB_WITH_OUT_SEQ.type];
+		return (CmdPbMessageHandler<?, ? extends CmdPbResponse>) messageHandlers[EMessageHandler.CMD_PB_WITHOUT_SEQ.type];
 	}
 
 	/**

@@ -27,7 +27,7 @@
 > **`platform/mainserver` 的旧构件已全部退出（2026-11-19，取代下面这段历史记录）**：
 > 2026-10-28 曾有 20 多个「没有声明许可证」的外部构件被临时引回该模块，当时的判据是
 > 「替换完成前产物不可对外分发」。**该状态已经结束**：`mvn -pl mainserver dependency:tree`
-> 实测 `com.cokutau.*` 归零，`utils` / `dbconnector` / `protobuf3-wrapper` / `message-api` /
+> 实测 `com.legacy.*` 归零，`utils` / `dbconnector` / `protobuf3-wrapper` / `message-api` /
 > `redismoudle` / `kumisc` / `counterfacade` / `idcard` / `objectstorage` 等全部退出，
 > 由自有模块（`base-util` / `data-support` / `protobuf-support` / `misc`）顶替。
 > 明细与逐条替换理由见 `docs/dependency-exit.md`（那份是当前状态的唯一出处）。
@@ -35,7 +35,7 @@
 > **仍然有效的两条**：
 > <ul>
 > <li>迁入的<b>源码</b>若源自无许可证的上游工程，那部分不能对外声明属于本工程的 AGPL/商业授权 ——
-> 现状：`mainserver` 的主源码树已无任何 `com.cokutau.*` import，构建也不再需要那些构件；</li>
+> 现状：`mainserver` 的主源码树已无任何 `com.legacy.*` import，构建也不再需要那些构件；</li>
 > <li>新增依赖前必须确认它声明了 `<licenses>`（见 `pom.xml` 顶部的四条硬约束）。</li>
 > </ul>
 >
@@ -142,8 +142,8 @@ SOFTWARE.
 | 上游 | <https://github.com/vuejs/core>（Vue 3.5.13）、<https://github.com/element-plus/element-plus>（Element Plus 2.8.8） |
 | 许可 | 两者都是 **MIT** |
 | 版权 | Vue：Copyright (c) 2018-present, Yuxi (Evan) You and Vue contributors；Element Plus：Copyright (c) 2020-present Element Plus |
-| 本仓库位置（源码） | `config-export/frontend/`（config-studio）、`gm-web/frontend/`（GM 管理端）；`package.json` 钉死版本 |
-| 本仓库位置（产物，已提交） | `config-export/src/main/resources/studio/`（`index.html` + `assets/config-studio.js` + `assets/config-studio.css` + `build-info.json`）、`gm-web/dist/`（`index.html` + `assets/index-<hash>.js|css` + `config.js` + `build-info.json`） |
+| 本仓库位置（源码） | `tools/config-export/frontend/`（config-studio）、`gm-web/frontend/`（GM 管理端）；`package.json` 钉死版本 |
+| 本仓库位置（产物，已提交） | `tools/config-export/src/main/resources/studio/`（`index.html` + `assets/config-studio.js` + `assets/config-studio.css` + `build-info.json`）、`gm-web/dist/`（`index.html` + `assets/index-<hash>.js|css` + `config.js` + `build-info.json`） |
 | 为什么提交构建产物 | 使用方（策划 / 部署机）没有 node；`mvn install` 也**不允许**依赖 node。代价是「改了源码忘了构建」，由 `StudioBundleTest` / `GmWebBundleTest` 的源码哈希守卫兜住 |
 | 为什么不是二进制依赖 | 前端库最终以**打包后的 JS/CSS** 进入本仓库，属于「源码形式纳入」的第三方代码，所以按本表登记 |
 | 合规要点 | 打包会压缩掉注释，MIT 要求的「保留版权声明」由**本文件**承担（随仓库、jar 的 `META-INF/` 与发行包一起分发）；升级时更新本表版本号，并在两处 `package.json` 里钉住同一版本 |

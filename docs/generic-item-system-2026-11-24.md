@@ -1,5 +1,10 @@
 # 通用物品系统：共享模型与用户状态所有权（2026-11-24）
 
+> **2026-12-03 更新（写路径已变）**：物品写路径从「增量写缓存 + 定时刷」改为
+> **余额快照（缓存权威、定时整行绝对值写回）+ 命令记录/流水只追加日志**；
+> `JdbcItemStore` / `BufferedItemStore` / `ItemWriteBuffer` 已删除，新的实现与约束见
+> `docs/storage-modes.md`。本文保留当时的判断与证据，不逐句改写。
+
 **状态**：**ITEM01 已完成（2026-11-24）**——共享模型留在 `misc.item`，用户库存写侧
 （`ItemStore` / `JdbcItemStore` / `ItemChangeContext` / `UserItemService`）已移到
 `mainserver` 的 `com.zyd.game.gameserver.user.item`。原子提交与幂等是 ITEM03 的前置
@@ -80,7 +85,8 @@ GM 模块规划与联合实施顺序见 `platform-refactor-plan.md` §13；投�
 | 持有查询按类型分别读 | 同文件 `141–150` | 不能把多次读取拼成一个有一致修订号的库存快照 |
 | 现有通用投递入口可回落 lane | `mainserver\src\main\java\com\zyd\game\gameserver\user\UserSerialDispatch.java:41–60` | Actor 忙碌不等于它不再写状态；物品链不能靠换另一条队列规避背压 |
 
-现有数据库表清单与 DDL 只在 `database-schema.md` §4.6c 和 `db\schema\12-platform-item.sql` 维护。
+现有数据库表清单与 DDL 只在 `database-schema.md` §4.6c 和 `db\schema\20-player-schema.sql` 维护
+（2026-12-03 起：物品三张表与 `gm_mail` 同属玩家分片 `user_z<originZoneId>`，原 `12-platform-item.sql` 已并入 `20-`）。
 已有测试数据不自动获得生产数据地位；改表前仍须确认部署使用情况，不默认删库重建。
 
 **2026-11-27 更新（上表是 2026-11-24 的清单，路径指向迁移前的文件，保留作决策依据）**：
@@ -297,7 +303,7 @@ GM 第一版显示定义版本和差异、支持提交配置变更建议；不�
 | 负数 | **允许**：余额可以扣成负数（欠款）；前提是每条负向命令都带原因（`Reason`） |
 | 上限 | 读余额写前算；**同一进程内**由 `UserItemWriteGate` 串行化后守得住（2026-11-27 实测 100/100），**跨进程**仍可被打破 |
 | 适用 | 货币/积分这类需要完整审计、**需要能追扣到负数**的物品 |
-| 代价 | 每次变更多一条 INSERT（审计）；余额与流水之间有一个「账少一条」的失败窗口（见 `db/schema/12-platform-item.sql` 注释） |
+| 代价 | 每次变更多一条 INSERT（审计）；余额与流水之间有一个「账少一条」的失败窗口（见 `db/schema/20-player-schema.sql` 注释） |
 
 #### 形态 R：单行持有量（`user_item`，现有）
 

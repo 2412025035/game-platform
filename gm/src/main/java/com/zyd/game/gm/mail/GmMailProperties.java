@@ -12,11 +12,12 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * 等于让 GM 以为发出去了、玩家永远收不到。这类静默失败必须变成启动期失败。
  *
  * @param enabled      是否启用邮件接口；默认 {@code false}
- * @param jdbc         {@code platform_mail} 库连接（{@code enabled=true} 时必填）
+ * @param jdbc         {@code platform_gm} 库连接（outbox 所在库；{@code enabled=true} 时必填）
  * @param nodeId       Id 生成器的节点号（0~1023）。<b>同一环境内每个进程必须不同</b>：
  *                     邮件 id 由应用侧生成，两个 GM 进程用同一个节点号会偶发撞号
  * @param mailboxLimit 每个玩家允许的<b>未领取</b>邮件上限；默认 500。
- *                     满了拒绝发送并回明确原因（静默丢邮件比发不出去更糟）
+ *                     <b>由投递器执行</b>（只有它连得上玩家分片，能读到真实的未领取数）；
+ *                     GM 侧只在超限时看到 outbox 的 {@code FAILED + LastError}
  */
 @ConfigurationProperties("gm.mail")
 public record GmMailProperties(boolean enabled, Jdbc jdbc, Integer nodeId, Integer mailboxLimit) {

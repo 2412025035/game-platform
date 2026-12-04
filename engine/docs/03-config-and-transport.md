@@ -96,7 +96,7 @@ IDE 会把它们标成"从未使用"（约 25 条警告）—— **那是误报�
 
 1. **处理器表不来自 YAML，而来自 `EMessageHandler` 枚举**（2026-10-12 实测修正，原说法"默认列表没了→一个处理器都不创建"是**错的**）。
    现状：`MessageHandlerFactoryConfig` 遍历 `EMessageHandler.values()` 建表，
-   **4 个处理器（ADMIN=1 / XTPB_WITHOUT_SEQ=2 / PING_PONG=3 / XTPB_WITH_SEQ=4）无论如何都会被创建**；
+   **4 个处理器（ADMIN=1 / CMD_PB_WITHOUT_SEQ=2 / PING_PONG=3 / CMD_PB_WITH_SEQ=4）无论如何都会被创建**；
    YAML 的 `messageHandlerFactory.handlers` **只提供 `requestMsgInputType` 覆盖值**
    （`0` = protobuf，非 `0` = JSON），**写在那里的 `clazz:` 完全不起作用**。
    实测证据：`handler.yaml` 里只写 `type: 3 / requestMsgInputType: 1`，引擎启动后

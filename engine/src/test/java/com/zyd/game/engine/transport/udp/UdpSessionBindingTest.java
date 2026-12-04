@@ -28,6 +28,8 @@ import com.zyd.game.engine.api.session.SessionCloseReason;
 import com.zyd.game.engine.config.SystemPropertyKeys;
 import com.zyd.game.engine.handler.EMessageHandler;
 import com.zyd.game.engine.message.cmd.CmdWireFixture;
+import com.zyd.game.engine.session.SessionManager;
+import com.zyd.game.engine.session.SessionManagerTestHooks;
 import com.zyd.game.engine.session.SessionRequestLane;
 import com.zyd.game.engine.transport.TransportManager;
 
@@ -213,8 +215,8 @@ public class UdpSessionBindingTest {
                     r.getSessionIdKey().intValue(), u.getClaimedReliableSessionIdKey());
 
             reliableManager().closeSessionAsync(r, SessionCloseReason.REMOTE_CLOSED, 0);
-            awaitClosed("可靠会话", r);
-            awaitClosed("绑定它的 UDP 会话", u);
+            awaitClosed("可靠会话", reliableManager(), r);
+            awaitClosed("绑定它的 UDP 会话", realtimeManager(), u);
 
             assertEquals("这条路径上不该有任何数据报被丢（被丢说明走的是使用前校验那条兜底路径）",
                     0, realtimeManager().droppedOrphanedDatagrams());
@@ -247,14 +249,14 @@ public class UdpSessionBindingTest {
             // 占住可靠会话的 actor 通道：会话事件排在【同一条】通道上，于是它不会被执行。
             SessionRequestLane.submitCritical(r.getSessionIdKey(), () -> awaitQuietly(releaseLane));
             reliableManager().closeSessionAsync(r, SessionCloseReason.REMOTE_CLOSED, 0);
-            awaitClosed("可靠会话", r);
+            awaitClosed("可靠会话", reliableManager(), r);
 
             assertFalse("前提：UDP 会话此刻还是活的（事件还没跑）", u.isClosed());
             long droppedBefore = realtimeManager().droppedOrphanedDatagrams();
             assertNoApplicationReply(realtime, realtimePort(), pingFrame(),
                     "归属已经不在了的会话不能发业务消息（哪怕事件还没送到）");
             awaitDroppedOrphaned(droppedBefore + 1);
-            awaitClosed("那条 UDP 会话", u);
+            awaitClosed("那条 UDP 会话", realtimeManager(), u);
         } finally {
             releaseLane.countDown();
             reliable.close();
@@ -273,7 +275,7 @@ public class UdpSessionBindingTest {
             assertEquals(ACK_OK, claim(realtime, realtimePort(), registry().issue(r)));
 
             realtimeManager().closeSessionAsync(u, SessionCloseReason.REMOTE_CLOSED, 0);
-            awaitClosed("UDP 会话", u);
+            awaitClosed("UDP 会话", realtimeManager(), u);
 
             assertSame("UDP 是实时通道，它消失不该让玩家掉线（可靠会话必须原样还在）",
                     r, reliableManager().sessionFor(peerOf(reliable)));
@@ -303,7 +305,7 @@ public class UdpSessionBindingTest {
             byte[] ticket = registry().issue(r);
 
             reliableManager().closeSessionAsync(r, SessionCloseReason.REMOTE_CLOSED, 0);
-            awaitClosed("可靠会话", r);
+            awaitClosed("可靠会话", reliableManager(), r);
 
             assertEquals("签发它的会话已经没了，这张票必须失效（否则客户端拿到一条用不了的 UDP 会话）",
                     ACK_EXPIRED, claim(realtime, realtimePort(), ticket));
@@ -342,7 +344,7 @@ public class UdpSessionBindingTest {
             // 就能确定"那条事件已经处理过了"（否则断言会跑在事件之前，缺陷测不出来）。
             SessionRequestLane.submitCritical(r1.getSessionIdKey(), () -> awaitQuietly(releaseLane));
             reliableManager().closeSessionAsync(r1, SessionCloseReason.REMOTE_CLOSED, 0);
-            awaitClosed("旧归属", r1);
+            awaitClosed("旧归属", reliableManager(), r1);
             releaseLane.countDown();
             awaitLaneBarrier(r1.getSessionIdKey());
 
@@ -458,13 +460,23 @@ public class UdpSessionBindingTest {
      * <b>为什么必须等</b>：{@code closeSessionAsync} 只是把会话放进待关闭队列，
      * 真正摘表由会话处理任务按 {@code SESSION_PROCESS_TASK_SCHEDULER_PERIOD_MS}（500ms）的周期执行。
      * "关掉之后端点还能不能服务"这类断言<b>必须等关完再看</b>，否则测的是"关之前"。
+     * <p>
+     * <b>为什么每一轮都主动推进一次关闭队列</b>（2026-12-03）：只等时钟的话，机器被压满时
+     * 那个<b>单线程</b>调度器可能 5 秒都轮不到一次 tick —— 全量回归里实测假红过一次
+     * （单独重跑 5/5 绿，26.8 秒）。这里直接调用生产上同一段 {@code closeSession()}，
+     * 让「直接排队的关闭」立刻完成；剩下的等待只覆盖「关闭事件经 lane 派发」的级联路径。
      */
-    private static void awaitClosed(String what, UdpSessionImpl session) throws InterruptedException {
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+    private static void awaitClosed(String what, SessionManager manager, UdpSessionImpl session)
+            throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15);
         while (!session.isClosed()) {
+            SessionManagerTestHooks.drainPendingSessionCloses(manager);
+            if (session.isClosed()) {
+                return;
+            }
             if (System.nanoTime() > deadline) {
-                fail(what + " 在 5 秒内没有被真正关掉（会话处理任务的周期是 500ms，"
-                        + "5 秒都没关说明关闭链路断了）");
+                fail(what + " 在 15 秒内没有被真正关掉（已主动推进关闭队列；"
+                        + "仍未关闭说明关闭链路断了）");
             }
             Thread.sleep(10);
         }

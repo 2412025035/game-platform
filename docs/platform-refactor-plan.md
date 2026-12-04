@@ -63,7 +63,7 @@ gRPC 是本轮核对后的推荐方案，具体版本与依赖升级尚未实施
 
 | 事实/旧结论 | 本次依据 | 对计划的影响 |
 |---|---|---|
-| A0/A 不等于自有引擎业务迁移完成 | `AppConfig` 已接入；`OwnEngineBootstrapProbe` 能起自有引擎；但 `ServerLauncher.java:13-14` 仍创建 `MixedServer` | 已有证据复用，不重做；继续 T05 的用户/管理/生产装配链路 |
+| A0/A 不等于自有引擎业务迁移完成 | `AppConfig` 已接入；`OwnEngineBootstrapProbe` 能起自有引擎；但 `ServerLauncher.java:13-14` 仍创建外部引擎实例 | 已有证据复用，不重做；继续 T05 的用户/管理/生产装配链路 |
 | B 步不能承诺「只改 UserExtension 的注解，方法体不动」 | `user\User.java:17` 直接继承旧 `SessionIdentifier`；`UserExtension` 同时使用旧事件、Message、Session、用户注册链 | 迁移切片必须覆盖完整类型与调用边界，不能只换入口签名 |
 | 旧玩法并未从基础架构中完全清除 | `constant\ZoneResourcePropKey`、`UserPropKey`、`ResultConst` 仍有军团、竞技场、抽卡、月卡等条目；`ConditionalExprFuncMinGuarantee` 持有 User 并写 Redis 计数 | 清理的不只是注释；先判断这些能力是否还在基础架构职责内 |
 | 当前没有通用战区实现 | `zone\MyWarZoneStrategyFactory` 返回空登记集合；`createWarZoneStrategy` 返回 null | W01/W02 是新能力设计，不能把旧空工厂当成通用策略 |
@@ -130,9 +130,9 @@ GM 的加入只增加一个部署模块，不提前拆出一串 api/impl/client/
 | 3 / **M01 + W01 + RPC01** | 定义公共区服模型、战区规则和服务器间调用契约 | **已完成 2026-10-30（设计）**：交付 `platform/docs/zone-model-and-rpc-design-2026-10-30.md`（四概念与身份/地址边界、两种策略与校验码表、旧 RMI/userjob 八项盘点与四类流量映射、6 项待确认）。未建模块、未改代码 |
 | 4 / **T04 收尾 + T05-B/C/D** | 自有引擎的完整用户/管理链路与入口切换 | **B 机制已验证**（B-pilot）；**B2-a**（`User` 双身份 + `LegacySessionAdapter`）；**踢人链已跑通**；**B2-b1**（`SessionCloser` 端口）；**B2-b2 第一步**（`LegacySessions` 四向转换唯一入口 + `UserHandler` 走端口，78 用例 / 外部路径 `LIFECYCLE_OK`）。**执行顺序已调整**：先做 **T05-E 第一片**（lane 替代 userjob 的会话串行化），再做 B2-b2 的 19 文件类型迁移 —— 类型全换也不会让自有引擎能登录（`handleLogin` 走 userjob）。见 `mainserver/docs/engine-migration-step2.md` §5.10 |
 | 5 / **M02 + W02/W03 + RPC02/RPC03 + DEP02** | 在 Misc 落地规则和发布，通过 gRPC 完成第一条跨进程查询/发布链 | **M02 已完成（2026-11-02）**：新建 `platform/misc` 模块（`com.zyd.game.misc`，零第三方依赖，101 用例），区服目录 / 两种规则 / 预览 / 不可变快照 / 查询与发布契约全部落地，十次敏感性验证 1:1，证据 `platform-results/2026-11-02_M02/`，细节见 §8.6。**W02 增量已完成（2026-11-02）**：三消费者测试样例 + `WarZoneDiff` 变化说明 + `WarZoneQuery.versionFor`，见 §8.7。**W03 增量已完成（2026-11-02）**：`PublicationSchedule` + `PeriodicPublisher` + `TickReport`（自动不覆盖人工、基准取生效起点、单周期失败不中断），见 §8.8；**剩**调度器落地形态与唯一写入资格、刷新通道（RPC03）、发布记录持久化、真实存储适配器。**RPC02 已完成（2026-11-02）**：门槛是「gRPC 与 netty 4.1.139 的 HTTP/2 headers 接口」，**不是 protobuf**。**DEP02 第一组已落地（2026-11-02）**：protobuf 3.10.0 → **3.21.12**，聚合 11 模块 **BUILD SUCCESS / 1278 用例 / 0 失败 / 5 跳过**；落地时发现 **gson 2.8.6 起模块名变 `com.google.gson`**（连带 engine/engine-demo 的 `module-info` 与显式依赖）与 **`LegacyXtNamingTest` 把 `platform-results/` 证据也扫了**（聚合红了两天没人发现）。见 §10.6.1 / §11.3.1 / `platform-results/2026-11-02_DEP02/landing.md`。**RPC03 协议面已完成（2026-11-03 结构定稿）**：`rpc-core`（传输底座，零业务消息）+ `server-rpc`（服务器间互调协议面，**战区的查询与发布合在一个模块**）；`server-rpc` 25 用例，含「响应丢失后重试不产生第二个版本」的真实故障注入。**RPC 只对内**（除 mainserver / SDK / 登录这类对外入口）——所以「唯一写入资格」改由运行期三条保证，不再靠 classpath。见 §10.7.1 与 `platform-results/2026-11-03_RPC03-merge/`。**预加载/刷新通道已完成（2026-11-03）**：拉取式（`misc/warzone/sync`）+ 协议面 `latest`，`server-rpc` 33 用例 / `misc` 120 用例（含双 JVM 断线/重启回归 3 条），六次敏感性验证 1:1，见 `platform-results/2026-11-03_RPC03-refresh/`。**真实存储适配器已完成（2026-11-03，MySQL/JDBC）**：新增 `jdbc-support`（自有薄封装，零第三方依赖）+ `JdbcWarZoneStore`（在 `server-rpc` 的 `com.zyd.game.rpc.warzone.store` 包；**不再单独建模块**），真实库 10 条契约用例通过、四次敏感性 1:1，见 `platform-results/2026-11-03_RPC03-store/`。**发布记录已完成（2026-11-04）**：契约加必填 `operator`，`DiffSummary` 由存储实现算，自动周期发布用 `PeriodicPublisher.SYSTEM_OPERATOR`。**调度器与发布角色已完成（2026-11-04）**：常驻 + 进程内定时器（`PeriodicPublishDriver`），组合根 `WarZonePublishRole` 装配存储/调度/协议面/日志，真实 `LogSink` 实现 `Slf4jLogSink`；`server-rpc` 48 用例，见 §10.7.1 与 `platform-results/2026-11-04_publish-scheduler/`。**剩**：游戏服 / 跨服 / GM 三个角色的组合根、Redis 存储。 |
-| 6 / **T05-E + T06 + RPC04/RPC05** | 完成远程命令、任务系统和外部能力退出 | **E 第 1/2/4 片已收尾**（第 3 片按「不要跨进程任务路由」处理，归宿是 RPC04；**2026-11-09 已标注 + 登记退出顺序**，见 `mainserver/docs/external-dependencies.md` §2.4.3）；登录链与管理通道均已接管；生产入口可切自有引擎 + 部署件已写出；**S02 第一批清理**（删 8 个零引用类）；**T06-A 登录驱动与 userjob 类型解耦**（`LocalRegisterDriver`/`UserHandler` 零 userjob import，33→29 处）。112 用例。**T06 依赖侧已完成（2026-11-17/19）**：`mainserver` 主源码 `com.cokutau.*` import 与依赖树均归零（见 `docs/dependency-exit.md`），外部 DB / Redis / 缓存 / 事件 / 调度 / 监控 / 协议层全部换成自有实现。**入口已切**：`ServerLauncher` 只起自有引擎、`--engine=mixed` 明确拒绝（回滚用旧部署）。**2026-11-23 收尾**：`LoginSessionHandle`（原 `DefaultAttachObject2JobSession`）已改成自有语义名，参数 `attach` 一并改为 `sessionHandle`；兄弟类型 `AbstractLoginRegistrar` / `RealUserLoginRegistrar`（原 `AbstractRegisterJobSessionManager` / `RealUserRegisterJobSessionManager`）同批改名（IDE 重命名 31 处 + 注释/日志标签同步）。**剩**：userjob 客户端能力按 RPC04 六步退出（`mainserver/docs/external-dependencies.md` §2.4.3）。`BeforeRegisterValidateResult` / `UserSerializableRunnable` 已从代码中消失，只在历史注释里出现。见 §5.11–§5.19 |
+| 6 / **T05-E + T06 + RPC04/RPC05** | 完成远程命令、任务系统和外部能力退出 | **E 第 1/2/4 片已收尾**（第 3 片按「不要跨进程任务路由」处理，归宿是 RPC04；**2026-11-09 已标注 + 登记退出顺序**，见 `mainserver/docs/external-dependencies.md` §2.4.3）；登录链与管理通道均已接管；生产入口可切自有引擎 + 部署件已写出；**S02 第一批清理**（删 8 个零引用类）；**T06-A 登录驱动与 userjob 类型解耦**（`LocalRegisterDriver`/`UserHandler` 零 userjob import，33→29 处）。112 用例。**T06 依赖侧已完成（2026-11-17/19）**：`mainserver` 主源码 `com.legacy.*` import 与依赖树均归零（见 `docs/dependency-exit.md`），外部 DB / Redis / 缓存 / 事件 / 调度 / 监控 / 协议层全部换成自有实现。**入口已切**：`ServerLauncher` 只起自有引擎（没有引擎选择参数；回滚用旧部署）。**2026-11-23 收尾**：`LoginSessionHandle`（原 `DefaultAttachObject2JobSession`）已改成自有语义名，参数 `attach` 一并改为 `sessionHandle`；兄弟类型 `AbstractLoginRegistrar` / `RealUserLoginRegistrar`（原 `AbstractRegisterJobSessionManager` / `RealUserRegisterJobSessionManager`）同批改名（IDE 重命名 31 处 + 注释/日志标签同步）。**剩**：userjob 客户端能力按 RPC04 六步退出（`mainserver/docs/external-dependencies.md` §2.4.3）。`BeforeRegisterValidateResult` / `UserSerializableRunnable` 已从代码中消失，只在历史注释里出现。见 §5.11–§5.19 |
 | 7 / **C02 + S02** | 职责稳定后的最终改名、删除重复/过渡实现 | **S02 已做四批 + 包文档满覆盖（2026-11-02）**：① 8 个零引用且持有外部门面/监控类型的类；② `expr/conditional` 整包；③ `UserMark` 配置链 + `define` 整包；④ `container` 整包；⑤ `rmi/package-info` 补上 → **`packages=23 documented=23 pending=0`**，顺带修一个既有缺陷（`RemoteZoneEventRMIServiceImpl` 缺 `return`，原版同样）。**C01 三条「缺陷候选」已订正为「原版即如此」**。**剩**：C02 的改名（等职责稳定） |
-| 8 / **T07 + DEP03** | 独立构建、资源与升级后交付复核 | 无 server 源码/产物和私有构件缓存时可构建；解析版本与已验证版本一致，发行/许可清单准确，三种角色均无需依赖 mainserver 查询战区。**T06 的依赖侧已完成（2026-11-17/19，`com.cokutau.*` 归零）**，且**「无 server 可构建」已于 2026-11-23 实测通过**：把 `platform/` 源码复制到没有 `server/` 兄弟目录的位置后跑聚合 `mvn -o install` → BUILD SUCCESS（12 个模块用例数与正常树一致；`windowbench` 280/0/0/10 skipped —— 9 个需要外部 proto 产物的类显式跳过，见 `platform-results/2026-11-23_t07-no-server/`）。**2026-11-10 已验证整棵聚合 14/14 全绿**（1533 run / 11 skipped，`platform-results/2026-11-10_aggregate/05-*`），2026-11-23 复跑 13 模块全绿（`platform-results/2026-11-23_config-handshake/full-build-after-layout.log`） |
+| 8 / **T07 + DEP03** | 独立构建、资源与升级后交付复核 | 无 server 源码/产物和私有构件缓存时可构建；解析版本与已验证版本一致，发行/许可清单准确，三种角色均无需依赖 mainserver 查询战区。**T06 的依赖侧已完成（2026-11-17/19，`com.legacy.*` 归零）**，且**「无 server 可构建」已于 2026-11-23 实测通过**：把 `platform/` 源码复制到没有 `server/` 兄弟目录的位置后跑聚合 `mvn -o install` → BUILD SUCCESS（12 个模块用例数与正常树一致；`windowbench` 280/0/0/10 skipped —— 9 个需要外部 proto 产物的类显式跳过，见 `platform-results/2026-11-23_t07-no-server/`）。**2026-11-10 已验证整棵聚合 14/14 全绿**（1533 run / 11 skipped，`platform-results/2026-11-10_aggregate/05-*`），2026-11-23 复跑 13 模块全绿（`platform-results/2026-11-23_config-handshake/full-build-after-layout.log`） |
 | 9 / **T08** | 正确性完成后再测容量 | 真实环境、原始数据与完整报告留底；不提前猜线程数、组大小的性能阈值 |
 
 设计 M01/W01/RPC01 可以提前，RPC02 的最小兼容实验可在设计后独立开展；
@@ -237,7 +237,7 @@ package-info 与文档随职责改动更新，不把批量注释润色当主要�
 ### T02：在已选择的旧引擎方案上建立最小运行闭环
 
 **范围**：mainserver 启动入口、配置装配、应用观察者、运行资源及测试。
-用户此前选择先保留 mixedserver，此任务不擅自切换引擎。
+用户此前选择先保留外部引擎，此任务不擅自切换引擎。
 
 工作：
 
@@ -319,14 +319,14 @@ engine 的 GameServerEngine/TransportManager/配置/监控。
 2. 连接、Session 与登录：会话身份、验证置位、重连、用户串行归属接通。
 3. 协议与回包：cmd 映射、类型字节、长度、序号、错误响应、关闭原因逐项保持或显式迁移。
 4. 事件、定时器、管理与观测：补齐应用生命周期调用，避免两套订阅者或定时任务重复执行。
-5. 完整闭环通过后，删除 mixedserver 的启动接线及直接/传递依赖，移除临时适配代码。
+5. 完整闭环通过后，删除外部引擎的启动接线及直接/传递依赖，移除临时适配代码。
 
 过渡时优先用独立测试装配/独立进程比较两套实现；不要新增长期双引擎生产配置旋钮。
 切换默认运行入口前取得确认，提供可恢复的旧部署/配置版本。
 
 **验收**：T02 的完整基础链路在自有引擎上运行；协议固定向量、非法帧与连接生命周期通过；
 解析依赖树、反射注册和运行类来源均不再落到旧引擎。
-日志必须真实显示当前实现。仅仅删掉 mixedserver 的显式 dependency 不算退出成功。
+日志必须真实显示当前实现。仅仅删掉外部引擎的显式 dependency 不算退出成功。
 
 **已完成部分（2026-10-30 → 10-31）**：
 
@@ -336,14 +336,14 @@ engine 的 GameServerEngine/TransportManager/配置/监控。
 | 2 连接 / Session / 登录 | **完成（T05-D）** | `EngineUserExtension` 接管 `0_0`/`0_1`/`0_2`/`0_3` + 会话关闭；真实登录 → 断线清理 → 重连同 `userId`，退出码 0；`LANE_REGISTER_RUNS 1→2` 证明走的是 lane 而非 userjob；`platform-results/2026-10-30_T05-D` |
 | 3 协议与回包 | 完成 | 登录回包与踢人通知统一走 `PbResponseSender`（自有实现按字段名搬到 protobuf-support 消息）；管理应答单独走 `AdminSupport`（管理帧没有 cmd 前缀，不能共用） |
 | 4 事件 / 定时器 / 管理与观测 | **管理通道完成（C 步，2026-10-31）；事件与定时器已自有化；观测已接 GM（2026-11-23）** | 14 条 admin 命令两个引擎共用一份实现；自有引擎 `print_info` 回 `resultCode=1` + 真实计数、未知命令回 `UNSUPPORTED`；外部路径由 `XtAdminProbe` 覆盖。事件/定时器 → 自有 `LocalEventBus` / `ScheduleManagement` 族（2026-11-17/18 外部事件总线与调度退出）。观测 → `EngineCounterSink` 进程内聚合，`print_info` 输出 `counters.*`（2026-11-23，探针 `LAUNCHER_COUNTERS` 判据）。**剩**：`closeJobSession`、机器位置、假用户本地消费、RMI 注册四处仍是外部专属（归宿 RPC04/外部工程） |
-| 5 删除接线与依赖 | **依赖侧已完成（2026-11-17/19）；入口已切自有引擎（2026-11-2x）** | `mainserver` 主源码 `com.cokutau.*` import 与依赖树均归零（`docs/dependency-exit.md`）；外部事件总线 / 调度 / 监控栈 / 缓存 / DB / Redis / 协议层全部换成自有实现。**入口**：`ServerLauncher` 只起自有引擎，`--engine=mixed` 会被**明确拒绝**（回滚 = 用旧部署产物，见 `mainserver/docs/own-engine-deployment.md` §6）。**剩**：`server/` 目录是否可完全移出仍需一次「移走 server/ 再构建」的验证（属 T07） |
+| 5 删除接线与依赖 | **依赖侧已完成（2026-11-17/19）；入口已切自有引擎（2026-11-2x）** | `mainserver` 主源码 `com.legacy.*` import 与依赖树均归零（`docs/dependency-exit.md`）；外部事件总线 / 调度 / 监控栈 / 缓存 / DB / Redis / 协议层全部换成自有实现。**入口**：`ServerLauncher` 只起自有引擎（没有引擎选择参数；回滚 = 用旧部署产物，见 `mainserver/docs/own-engine-deployment.md` §6）。**剩**：`server/` 目录是否可完全移出仍需一次「移走 server/ 再构建」的验证（属 T07） |
 
-**D 步已完成「可切」这一半（2026-11-02）**：`ServerLauncher --engine=own` 能起整套服务并跑通
+**D 步已完成（2026-11-02）**：生产入口能起整套服务并跑通
 「真实登录 → 管理命令 → 受控关服 → 基础设施逆序回收」（`platform-results/2026-11-02_T05-D2/`）。
-**缺省入口仍是 `--engine=mixed`** —— 任务书要求「切换默认运行入口前取得确认」，所以切换本身待确认；
-切换时需要一并给出可恢复的旧部署/配置版本（自有引擎读 5 个 yaml、业务仍读两份 XML）。
+**入口切换已于 2026-11-16 完成并收敛为单一引擎**（回滚 = 用旧部署产物，见
+`mainserver/docs/own-engine-deployment.md` §6）。
 
-**仍缺的验收项**：缺省入口的切换（待确认），以及玩法扩展（`zz.*`）迁入自有引擎的评估。
+**仍缺的验收项**：玩法扩展（`zz.*`）迁入自有引擎的评估。
 
 ### T06：逐项替换外部依赖
 
@@ -1039,7 +1039,7 @@ gRPC 默认没有 deadline，调用方必须设置；没有应用重试策略也
 `requestId` 幂等重试** + `USER_OFFLINE` / `NO_ROUTE` 显式拒绝 + 超时≠未执行；路由用策略：
 跨服 `CrossServerRouter`（默认 `WarZoneCrossServerRouter`），按用户新增同形状策略（userId → zone →
 战区 → 服，不引入第二套用户位置状态）。**待定**：第一条业务操作（开服天数通知 / GM 踢人 / 发奖 …）。
-另有三步**进程内整理**（收敛 `runIfOnline*`、去掉 `LocalUserJob`、更新六步表）可先做，见草案 §4。**2026-11-24 落地**：按用户投递的**出站**（`UserCallConfig` / `UserCallRuntime` / `UserCallDispatcher.grpcCaller`）、入站口令、GM `kick_out_user` 显式 id 接线已完成；去重表改为**记结论**（已完成的重试重放 `OK`/`USER_OFFLINE`，`DUPLICATE` 只剩「执行中」，不再被当成成功）。**路由已按既有 Redis 位置推导**（`zonePeers` + `sloc_`，查不到才退回 `peers`；知道区没配对端回 `NO_ROUTE`），两进程实测通过。剩真实客户端接入与 §12.2 的持久化投递，见 `docs/rpc04-task-contract-design-2026-11-23.md` §8。 |
+另有三步**进程内整理**（收敛 `runIfOnline*`、去掉 `LocalUserJob`、更新六步表）可先做，见草案 §4。**2026-11-24 落地**：按用户投递的**出站**（`UserCallConfig` / `UserCallRuntime` / `UserCallDispatcher.grpcCaller`）、入站口令、GM `kick_out_user` 显式 id 接线已完成；去重表改为**记结论**（已完成的重试重放 `OK`/`USER_OFFLINE`，`DUPLICATE` 只剩「执行中」，不再被当成成功）。**路由已按既有 Redis 位置推导**（`zonePeers` + `sloc_`，查不到才退回 `peers`；知道区没配对端回 `NO_ROUTE`），两进程实测通过。**2026-12-02 更新（Stage 5 A3）**：改为按玩家 id 的十进制区号前缀自动推导（`userId → 区号 → 单元 → ZoneResource.NodeId → nodeconfig.PeerHostPort`），`zonePeers` 与 `sloc_` 读取已删除；本地节点短路、`NodeId=0` / 节点目录缺行报 `NO_ROUTE`。剩真实客户端接入与 §12.2 的持久化投递，见 `docs/rpc04-task-contract-design-2026-11-23.md` §8。 |
 | **RPC05** | 退出 RMI 接线、代理、注册、DTO 与相关传递依赖 | 对端迁移完成后才删除；运行来源不再落到旧 RMI；双进程/多节点故障回归通过，吞吐与延迟按 T08 留底 |
 
 迁移期间一条状态修改命令只选一条传输路径，不双写 RMI+gRPC。

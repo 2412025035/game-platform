@@ -85,12 +85,12 @@ common_conf/               ← 产物（currency.jsonl / stuff.jsonl / manifest.
 
 ```powershell
 # 在仓库任意位置执行。脚本自己找 JDK 25+ 与 Maven，首次会构建 config-schema + config-export
-platform\config-export\start-config-studio.cmd
+platform\tools\config-export\start-config-studio.cmd
 # 浏览器打开 http://127.0.0.1:8765/ → 选择目录 → 勾选工作簿 → 校验 / 导出
 ```
 
-**不想装 Maven**：用发行包 —— `mvn -pl config-export -am package` 产出
-`config-export/target/config-export-1.0.0-deploy.zip`，解压后双击 `bin\start-config-studio.cmd`
+**不想装 Maven**：用发行包 —— `mvn -pl tools/config-export -am package` 产出
+`tools/config-export/target/config-export-1.0.0-deploy.zip`，解压后双击 `bin\start-config-studio.cmd`
 （依赖已在 `lib\*.jar` 里，只需要 JDK 25+）。
 
 常用参数（都可省略）：`-Port 9000`、`-Root <描述符目录>`、`-NoBrowser`、
@@ -101,7 +101,7 @@ platform\config-export\start-config-studio.cmd
 换浏览器、清缓存、`mvn clean` 都不丢；位置可用 `--state=<文件>` 改。
 
 脚本等价于下面这条命令（手动跑时用得到；classpath 用
-`mvn -pl config-export dependency:build-classpath -Dmdep.outputFile=target\studio-cp.txt` 生成）：
+`mvn -pl tools/config-export dependency:build-classpath -Dmdep.outputFile=target\studio-cp.txt` 生成）：
 
 ```powershell
 java -cp "<config-export 的 classpath>" com.zyd.game.config.export.ConfigStudioMain --port=8765 --root=platform\export
@@ -118,7 +118,7 @@ java -cp "<config-export 的 classpath>" com.zyd.game.config.export.ConfigStudio
 **改界面时**（只有前端源码在 `frontend/`，产物已提交，`mvn install` 不需要 node）：
 
 ```powershell
-cd platform\config-export\frontend
+cd platform\tools\config-export\frontend
 npm install      # 首次
 npm run build    # 产物写到 ../src/main/resources/studio/，一起提交
 ```

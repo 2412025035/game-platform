@@ -6,9 +6,12 @@ import java.util.Optional;
 
 import com.zyd.game.jdbc.Jdbc;
 import com.zyd.game.jdbc.SqlExecutor;
+import com.zyd.game.misc.storage.PlatformWriteModes;
+import com.zyd.game.misc.storage.WriteMode;
+import com.zyd.game.misc.storage.WriteModeGuard;
 
 /**
- * {@link MailboxStore} 的 MySQL 实现（表结构见 {@code platform/db/schema/14-platform-mail.sql}）。
+ * {@link MailboxStore} 的 MySQL 实现（表结构见 {@code platform/db/schema/20-player-schema.sql}）。
  *
  * <h2>三处条件 UPDATE 是全类的重点</h2>
  * <ul>
@@ -77,6 +80,9 @@ public final class JdbcMailboxStore implements MailboxStore {
      *             {@code ShardedMailboxStore} 传 {@code DbManager} 适配出的 {@link SqlExecutor}）
      */
     public JdbcMailboxStore(SqlExecutor jdbc) {
+        // 构造期自检：这张表登记为「立即写」，任何把它接进快照/日志缓存的用法都会在这里炸。
+        PlatformWriteModes.ensureRegistered();
+        WriteModeGuard.require("gm_mail", WriteMode.IMMEDIATE);
         this.jdbc = Objects.requireNonNull(jdbc, "jdbc 不能为 null（连接由组合根给，本模块不建池）");
     }
 

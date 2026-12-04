@@ -11,7 +11,8 @@ import com.zyd.game.misc.mail.Mail;
 import com.zyd.game.misc.mail.MailAttachment;
 import com.zyd.game.misc.mail.MailDraft;
 import com.zyd.game.misc.mail.MailType;
-import com.zyd.game.misc.mail.MailboxStore;
+import com.zyd.game.misc.mail.outbox.MailOutboxStore;
+import com.zyd.game.misc.mail.outbox.OutboxMail;
 
 /**
  * <b>GM 侧发邮件</b>：校验 → 生成 id → 单行 INSERT。不碰玩家库存。
@@ -30,49 +31,41 @@ import com.zyd.game.misc.mail.MailboxStore;
  * 邮箱上限、附件上限、类型规则、发放范围全部在 INSERT 之前判完 ——
  * 插入之后再失败的写入只能靠人工清理，而「GM 页面显示已发送、玩家收不到」最难查。
  *
- * <p><b>并发</b>：无状态；{@link MailboxStore} 与 {@link IdGenerator} 要求线程安全。
+ * <p><b>并发</b>：无状态；{@link com.zyd.game.misc.mail.MailboxStore} 与 {@link IdGenerator} 要求线程安全。
  */
 public final class GmMailService {
 
-    private final MailboxStore store;
+    private final MailOutboxStore store;
     private final IdGenerator idGenerator;
     private final GmItemScopePolicy scopePolicy;
-    private final int mailboxLimit;
     private final LongSupplier clockMs;
 
     /**
-     * @param store        邮件仓储（{@code platform_mail}）
+     * @param store        outbox 仓储（{@code platform_gm.gm_mail_outbox}）
      * @param idGenerator  id 生成器（节点号由配置给，同一环境内每进程不同）
      * @param scopePolicy  发放范围白名单（与 GM 直发用同一份，避免两套规则漂移）
-     * @param mailboxLimit 每人的未领取邮件上限
      */
-    public GmMailService(MailboxStore store, IdGenerator idGenerator, GmItemScopePolicy scopePolicy,
-                         int mailboxLimit) {
-        this(store, idGenerator, scopePolicy, mailboxLimit, System::currentTimeMillis);
+    public GmMailService(MailOutboxStore store, IdGenerator idGenerator, GmItemScopePolicy scopePolicy) {
+        this(store, idGenerator, scopePolicy, System::currentTimeMillis);
     }
 
     /** 用例入口：注入时钟，便于测「过期时刻按类型推算」。 */
-    GmMailService(MailboxStore store, IdGenerator idGenerator, GmItemScopePolicy scopePolicy,
-                  int mailboxLimit, LongSupplier clockMs) {
+    GmMailService(MailOutboxStore store, IdGenerator idGenerator, GmItemScopePolicy scopePolicy,
+                  LongSupplier clockMs) {
         this.store = Objects.requireNonNull(store, "store 不能为 null");
         this.idGenerator = Objects.requireNonNull(idGenerator, "idGenerator 不能为 null");
         this.scopePolicy = Objects.requireNonNull(scopePolicy, "scopePolicy 不能为 null");
-        if (mailboxLimit <= 0) {
-            throw new IllegalArgumentException("mailboxLimit 必须为正：" + mailboxLimit);
-        }
-        this.mailboxLimit = mailboxLimit;
         this.clockMs = Objects.requireNonNull(clockMs, "clockMs 不能为 null");
     }
 
     /**
-     * 发一封邮件。
+     * 受理一封邮件（写 outbox，状态 PENDING）。
      *
      * @param operator 操作员（认证会话产生）
      * @param request  请求体
-     * @return 已落库的邮件视图（{@code mailId} 已生成）
+     * @return 已落库的邮件视图（{@code mailId} 已生成，{@code deliveryStatus=PENDING}）
      * @throws IllegalArgumentException     请求非法（类型、标题、附件、过期时刻）
      * @throws GmItemScopeException         该操作员的发放范围不允许这些附件
-     * @throws GmMailRejectedException      邮箱已满
      */
     public GmMailView send(String operator, GmMailRequest request) {
         Objects.requireNonNull(request, "request 不能为 null");
@@ -83,14 +76,8 @@ public final class GmMailService {
         // 发放范围在插入之前判：插入后再拒只能靠人工清理。
         scopePolicy.check(operator, toScopeRows(attachments));
 
-        int unclaimed = store.countUnclaimed(request.userId(), nowMs);
-        if (unclaimed >= mailboxLimit) {
-            throw new GmMailRejectedException(GmMailRejectedException.REASON_MAILBOX_FULL,
-                    "玩家 " + request.userId() + " 的未领取邮件已达上限 " + mailboxLimit
-                            + " 封，本次不发送。先让玩家领取或清理过期邮件，"
-                            + "不要把上限调大来绕过（上限是体验保护，也是库表容量保护）");
-        }
-
+        // 邮箱上限在投递器里判（只有它连得上玩家分片，能读到真实的未领取数）。
+        // 这里按 outbox 计数会把「已投递」也算进去，玩家领完也永远「满了」—— 口径是错的。
         long expireAtMs = request.expireAtMs() != null
                 ? request.expireAtMs()
                 : nowMs + type.defaultExpiryMs();
@@ -98,38 +85,41 @@ public final class GmMailService {
                 attachments, operator, request.reason(), nowMs, expireAtMs);
         Mail mail = draft.withId(idGenerator.next());
         store.insert(mail);
-        return GmMailView.of(mail);
+        return GmMailView.of(new OutboxMail(mail, "PENDING", 0, null, null));
     }
 
     /**
-     * 撤回（只能撤回未领取的；系统公告类型不允许撤回）。
+     * 撤回（<b>只能撤回还没投递的</b>；系统公告类型不允许撤回）。
      *
      * @param mailId 邮件
      * @return 撤回后的视图
      * @throws IllegalArgumentException 邮件不存在（{@code null} 也走这里，由调用方转 404）
-     * @throws GmMailRejectedException  类型不允许撤回 / 已领取
+     * @throws GmMailRejectedException  类型不允许撤回 / 已投递（需要走玩家侧命令）
      */
     public GmMailView withdraw(long mailId) {
-        Mail mail = store.find(mailId).orElseThrow(() -> new IllegalArgumentException(
+        OutboxMail outboxMail = store.find(mailId).orElseThrow(() -> new IllegalArgumentException(
                 "没有这封邮件：" + mailId));
+        Mail mail = outboxMail.mail();
         if (!mail.type().withdrawable()) {
             throw new GmMailRejectedException(GmMailRejectedException.REASON_TYPE_NOT_WITHDRAWABLE,
                     "类型 " + mail.type() + " 的邮件不允许撤回（撤回公告等于篡改内容）");
         }
-        if (mail.claimed()) {
+        if (!outboxMail.pending()) {
             throw new GmMailRejectedException(GmMailRejectedException.REASON_ALREADY_CLAIMED,
-                    "邮件 " + mailId + " 已被领取，不能撤回：撤回已领取等于扣款，那是一条独立命令");
+                    "邮件 " + mailId + " 当前状态是 " + outboxMail.deliveryStatus()
+                            + "，已不在 outbox：撤回只能在投递前做；已投递的邮件要走玩家侧命令"
+                            + "（直接改 outbox 会造成「GM 显示已撤回、玩家还能看到」）");
         }
         if (!store.withdraw(mailId, clockMs.getAsLong())) {
-            // 条件 UPDATE 没命中：并发下别人刚撤回 / 刚领取。
+            // 条件 UPDATE 没命中：并发下投递器刚把它投出去，或别人刚撤回。
             throw new GmMailRejectedException(GmMailRejectedException.REASON_ALREADY_CLAIMED,
-                    "邮件 " + mailId + " 撤回失败：它刚刚被领取或已被撤回，请重新查询状态");
+                    "邮件 " + mailId + " 撤回失败：它刚刚被投递或已被撤回，请重新查询状态");
         }
         return store.find(mailId).map(GmMailView::of).orElseThrow(
                 () -> new IllegalStateException("撤回后查不到邮件：" + mailId));
     }
 
-    /** 某个玩家的邮件（GM 视角：未撤回、未过期；已领取的仍显示）。 */
+    /** 某个玩家的邮件（GM 视角：未撤回、未过期；已投递的仍显示）。 */
     public List<GmMailView> listFor(long userId, int limit) {
         return store.listVisible(userId, clockMs.getAsLong(), limit).stream()
                 .map(GmMailView::of).toList();

@@ -83,3 +83,49 @@ CREATE TABLE IF NOT EXISTS `gm_item_command` (
   KEY `Idx_Status_Time` (`Status`, `UpdatedAtMs`),
   KEY `Idx_User_Time` (`UserId`, `CreatedAtMs`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='GM 物品发放：受理意图 + 推进状态 + 结果（不是玩家库存）';
+
+-- ---------------------------------------------------------------------------
+-- 邮件 outbox（2026-12-03 加）：GM 写这里，投递器按 userId 落到玩家的 user_z*。
+--
+-- 为什么 GM 不直接写玩家库：
+--   邮件是玩家资产（权威行在 user_z<originZoneId>.gm_mail），而 GM 是运营侧进程。
+--   让 GM 持有全部玩家分片的连接与凭据，权限面会随分片数量增长；
+--   反过来把玩家库当 GM 的库，又违反「玩家数据只在玩家分片」。
+--   所以 GM 只写自己库里的这一行（单行 INSERT，天然原子），
+--   投递器（ops-toolkit 的 MailOutboxDeliverMain）负责路由与重试。
+--
+-- 为什么邮件正文要在这里再存一份（不是只存 MailId）：
+--   投递器在 GM 库与玩家库之间是单向的（玩家库没有 outbox）。只存 id 的话，
+--   投递器重启后无法重放「要发什么」—— 而「已受理」这件事必须能重放。
+--
+-- 与 gm_mail 的列差异：
+--   * ReadAtMs / ClaimedAtMs / ClaimCommandId 不在这里：已读与领取只发生在玩家分片；
+--   * 多 DeliveryStatus / AttemptCount / DeliveredAtMs / LastError / WithdrawnAtMs。
+--
+-- 状态机：PENDING → DELIVERED → WITHDRAWN；PENDING → FAILED（邮箱满 / 路由不存在 / 已过期）。
+-- 撤回只允许 PENDING（已投递的撤回要走玩家侧命令，见 GmMailService 的注释）。
+--
+-- 保留期由部署方定：DELIVERED / WITHDRAWN / FAILED 的行可归档后删除，
+-- PENDING 的行删掉就丢了「已受理」这件事，不要清理。
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `gm_mail_outbox` (
+  `MailId`        BIGINT       NOT NULL COMMENT '邮件身份（应用侧生成）；投递到分片后仍是它',
+  `UserId`        BIGINT       NOT NULL COMMENT '收件人（路由键：userId → originZoneId → user_z*）',
+  `MailType`      VARCHAR(16)  NOT NULL COMMENT 'SYSTEM / ACTIVITY / COMPENSATION',
+  `Title`         VARCHAR(64)  NOT NULL COMMENT '标题（纯文本）',
+  `Body`          VARCHAR(1024) NOT NULL DEFAULT '' COMMENT '正文（纯文本）',
+  `Attachments`   TEXT         NULL COMMENT '规范化文本 type:defineId:amount;...（已排序合并）',
+  `Operator`      VARCHAR(64)  NOT NULL COMMENT '谁发的（GM 认证会话产生）',
+  `Reason`        VARCHAR(32)  NOT NULL COMMENT '变更原因（领取时写进流水）',
+  `CreatedAtMs`   BIGINT       NOT NULL COMMENT '受理时刻',
+  `ExpireAtMs`    BIGINT       NOT NULL COMMENT '过期时刻；投递前已过期的行直接 FAILED',
+  `WithdrawnAtMs` BIGINT       NULL COMMENT '撤回时刻；只允许在 PENDING 阶段写',
+  `DeliveryStatus` VARCHAR(16) NOT NULL DEFAULT 'PENDING' COMMENT 'PENDING / DELIVERED / FAILED / WITHDRAWN',
+  `AttemptCount`  INT          NOT NULL DEFAULT 0 COMMENT '已尝试投递次数',
+  `DeliveredAtMs` BIGINT       NULL COMMENT '投递成功时刻；NULL = 未投递',
+  `LastError`     VARCHAR(512) NULL COMMENT '最近一次失败原因（不含凭据与完整载荷）',
+  PRIMARY KEY (`MailId`),
+  KEY `Idx_Status_Time` (`DeliveryStatus`, `CreatedAtMs`),
+  KEY `Idx_User` (`UserId`),
+  KEY `Idx_Expire` (`ExpireAtMs`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='GM 邮件 outbox（投递到玩家分片 user_z*.gm_mail）';

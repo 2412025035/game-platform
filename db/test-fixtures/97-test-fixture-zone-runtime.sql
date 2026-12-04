@@ -28,6 +28,16 @@ CREATE DATABASE IF NOT EXISTS `platform_test_zone_runtime`
 
 USE `platform_test_zone_runtime`;
 
+-- 节点目录（Stage 5 A1 起 ZoneLoader 会 `SELECT * FROM NodeConfig`；缺表会让整轮加载失败）
+CREATE TABLE IF NOT EXISTS `NodeConfig` (
+  `NodeId`       INT          NOT NULL,
+  `TcpHostPort`  VARCHAR(64)  NOT NULL,
+  `PeerHostPort` VARCHAR(64)  NOT NULL,
+  `Description`  VARCHAR(200) NULL DEFAULT NULL,
+  PRIMARY KEY (`NodeId`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin
+  COMMENT='夹具：节点目录（客户端端口与互调端口分开）';
+
 CREATE TABLE IF NOT EXISTS `ZoneConfig` (
   `ZoneId`              INT          NOT NULL,
   `Name`                VARCHAR(64)  NOT NULL DEFAULT '',
@@ -47,6 +57,7 @@ CREATE TABLE IF NOT EXISTS `ZoneConfig` (
   `MarkExpression`      VARCHAR(200) NULL,
   `Tags`                VARCHAR(200) NOT NULL DEFAULT '',
   `BatchId`             INT          NOT NULL DEFAULT 0,
+  `UserDbAlias`         VARCHAR(64)  NULL DEFAULT NULL,
   `HostPort4MainServer` VARCHAR(500) NOT NULL DEFAULT '',
   `HostPort4MainApp`    VARCHAR(500) NOT NULL DEFAULT '',
   PRIMARY KEY (`ZoneId`)
@@ -78,13 +89,36 @@ CREATE TABLE IF NOT EXISTS `ZoneConfigLegacy` (
 
 CREATE TABLE IF NOT EXISTS `ZoneResource` (
   `ZoneResourceId`  INT          NOT NULL,
+  `NodeId`          INT          NOT NULL DEFAULT 0,
   `ZoneDbName`      VARCHAR(64)  NULL,
-  `UserDbRegexNames` VARCHAR(500) NULL,
-  `UserIdRanges`    VARCHAR(5000) NULL,
   `RedisNodeNames`  VARCHAR(500) NULL,
   PRIMARY KEY (`ZoneResourceId`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin
   COMMENT='夹具：合服单元';
+
+-- 幂等迁移：夹具库可能是旧版脚本建的（CREATE IF NOT EXISTS 不会补列）。
+-- Stage 5 A1 加了 NodeId，A2 加了 UserDbAlias、删了 UserDbRegexNames / UserIdRanges。
+SET @has_node_id := (SELECT COUNT(*) FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'ZoneResource' AND COLUMN_NAME = 'NodeId');
+SET @ddl := IF(@has_node_id = 0,
+  'ALTER TABLE `ZoneResource` ADD COLUMN `NodeId` INT NOT NULL DEFAULT 0', 'DO 0');
+PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @has_user_db_alias := (SELECT COUNT(*) FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'ZoneConfig' AND COLUMN_NAME = 'UserDbAlias');
+SET @ddl := IF(@has_user_db_alias = 0,
+  'ALTER TABLE `ZoneConfig` ADD COLUMN `UserDbAlias` VARCHAR(64) NULL DEFAULT NULL', 'DO 0');
+PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @has_udb_regex := (SELECT COUNT(*) FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'ZoneResource' AND COLUMN_NAME = 'UserDbRegexNames');
+SET @ddl := IF(@has_udb_regex > 0, 'ALTER TABLE `ZoneResource` DROP COLUMN `UserDbRegexNames`', 'DO 0');
+PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @has_uid_ranges := (SELECT COUNT(*) FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'ZoneResource' AND COLUMN_NAME = 'UserIdRanges');
+SET @ddl := IF(@has_uid_ranges > 0, 'ALTER TABLE `ZoneResource` DROP COLUMN `UserIdRanges`', 'DO 0');
+PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
 
 CREATE TABLE IF NOT EXISTS `ZoneMergeRecord` (
   `TaskIdentifier`  VARCHAR(50)  NOT NULL,

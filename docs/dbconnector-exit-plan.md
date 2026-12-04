@@ -9,7 +9,7 @@
 
 | 项 | 现状 |
 |---|---|
-| 依赖 | `com.cokutau.common:dbconnector:1.2.25`（无 `<licenses>` 声明 → 发行阻断） |
+| 依赖 | `com.legacy.common:dbconnector:1.2.25`（无 `<licenses>` 声明 → 发行阻断） |
 | 规模（实测 2026-11-19） | 平台代码里 **101 处引用 / 45 个文件**，涉及 13 个类型 |
 | 能否小步替换 | **不能**（见 §2 的两处硬耦合）；只能按 §4 的片整体推进 |
 | 已有地基 | `data-support`（JDBC 查询/映射/事务回调 + HikariCP 建池）已就位 |
@@ -42,14 +42,14 @@
 1. **`ResultSetConvertor` 的两个 `ResultSetHandler` 字段是包私有的**（`firstRow2Object` /
    `rowByRow2ObjectList`），被 `AbstractDbCommands` 直接使用。所以在 `Db` 还是外部类型时，
    **自有 `ResultSetConvertor` 传不进去**（参数类型不兼容）。
-2. **`DbResource` 的构造器参数是 `com.cokutau.common.resource.ResourceRoot`**，而
+2. **`DbResource` 的构造器参数是 `com.legacy.common.resource.ResourceRoot`**，而
    `ResourceRoot` / `ResourceConf` / `PwdCryptHelper` **与 `dbconnector` 在同一个 jar 里**
    （`jar tf` 实测）。所以自有 `ResourceRoot` 也进不去 `DbResource`。
 
 **结论**：`Db` 门面、`ResultSetConvertor`、`ResourceRoot` 三者必须与 `DbResource` 同片替换。
 这也是为什么 `docs/dependency-exit.md` 把它标成「中高」而不是「低」——难度不在行数。
 
-## 3. 顺带要退的：`com.cokutau.common.resource`（同一个 jar）
+## 3. 顺带要退的：`com.legacy.common.resource`（同一个 jar）
 
 | 类 | platform 里的引用 | 备注 |
 |---|---|---|
@@ -71,7 +71,7 @@
 | **S1** | 自有 `resource` 包：`ResourceRoot` / `ResourceConf` / `Scopes` / `PwdCryptHelper`（+ `CryptUtil`） | 解密对照用例通过；`resourceconf` 查询对照（同一组键，外部与自有结果相同）；全量用例绿 |
 | **S2** | 自有配置树：`DbResource` → `DbGroupInfo` → `DbInfo` → `ConnPoolInfo`（含 `LogicDbSource` / `PhysicalDbSource` 读取、`${IP}`/`${Port}` 替换、`accountLevel` 选账号） | **对照用例**：同一份资源库，自有树与外部 `DbResource` 的「库组 / 库 / 池参数」逐项相等（口令只比「解密后相等」，不打印） |
 | **S3** | 自有运行期：`ConnPool`（建在 `data-support` 的 Hikari 上）+ `Db` / `DbCommands` / `DbGroup` / `DbManager` | 三种库组实现可用（见 §5）；`jdbc-support` 的查询/映射复用；`DbManager` 生命周期用例（init/destroy 幂等、重复 init 抛） |
-| **S4** | 45 个文件的 import 切到自有包；`pom.xml` 删 `dbconnector` | `mvn -o -pl mainserver dependency:tree` 里没有 `com.cokutau.common:dbconnector`；全量用例绿 |
+| **S4** | 45 个文件的 import 切到自有包；`pom.xml` 删 `dbconnector` | `mvn -o -pl mainserver dependency:tree` 里没有 `com.legacy.common:dbconnector`；全量用例绿 |
 | **S5** | 端到端 + 落盘留底 | `ServerLauncherProbe` → `LAUNCHER_OK`；真实库用例（`-Dplatform.db.properties`）绿；证据进 `platform-results/<时间戳>-dbconnector-own/` |
 
 **顺序不能改**：S1 的解密不通过，S2 的池参数就是错的；S2 的对照不过，S3 的路由没有可信输入。
@@ -112,20 +112,25 @@
 
 | 产物 | 内容 |
 |---|---|
-| `mainserver/.../db/crypto/PwdCrypt.java` | DES/ECB/PKCS5Padding + 大写十六进制；密钥 `~!c@o#k$u%t^a&u*`；不打印口令 |
-| `mainserver/.../db/crypto/PwdCryptTest.java` | 5 条：4 组「密文 → 明文」向量（旧实现生成）、小写密文、加密回同一向量、往返、坏密文响亮失败 |
+| `mainserver/.../db/crypto/PwdCrypt.java` | DES/ECB/PKCS5Padding + 大写十六进制；密钥是 16 个 ASCII 字符（**2026-12-03 已换成中性值**，见本节末尾）；不打印口令 |
+| `mainserver/.../db/crypto/PwdCryptTest.java` | 5 条：4 组「密文 → 明文」向量、小写密文、加密回同一向量、往返、坏密文响亮失败 |
 
-**向量（旧实现在本机生成，已钉进用例）**：
+**向量（按当前密钥生成，已钉进用例）**：
 
 ```
-pwd123           → EC425483A4A4C2F5
-Abc_9876         → DA17E72D2F599B8672CB5BF29218B40E
-x                → 08F2CC72AE4A5449
-0123456789abcdef → EF6B8FA5F842C2BCFE97F77109D5C6B572CB5BF29218B40E
+pwd123           → A3894410AD48D3C8
+Abc_9876         → 630095B9CBAC0AB3B12A7E7E7C2A1588
+x                → 7862EFC854E59D14
+0123456789abcdef → 96B9DBC6DC75A5D3145B0013409CB595B12A7E7E7C2A1588
 ```
 
 **实测**：`mvn -o -pl mainserver test -Dtest=PwdCryptTest` → `Tests run: 5, Failures: 0, Errors: 0`。
-这说明自有实现与旧实现**逐字节一致**，「解密算法抄错」这个风险已经关掉。
+这钉住的是「密钥 + 变换 + 编码」三件事，任何一件变了向量就对不上。
+
+> **2026-12-03 密钥轮换**：旧密钥字面量是原公司的标识串，已换成中性值。副作用是
+> **用旧密钥加密的密文解不开** —— 已有部署升级前必须用运维工具按新密钥重加密
+> `PhysicalDbSource.AccountLevel1..3`（或本地临时把 `cipherPwd` 置 `false` 存明文）。
+> 失败点在 `ResourceDbConfigLoader` 读资源库那一步，报错会指名库组与库别名。
 
 **下一步（S1 剩余）**：把 `ResourceRoot` / `ResourceConf` / `Scopes` 也做成自有实现，
 并用「同一组键、同一份资源库 → 同一结果」的对照用例守住（`ResourceConf` 的优先级规则
@@ -254,9 +259,9 @@ id 合法但库没登记 → **返回 `null`**（不是抛）。`null` 是合法
 `mvn -o -pl misc,mainserver install` → `misc` **170 / 0 / 0 / 1 跳过**、`mainserver` **413 / 0 / 0 / 1 跳过**；
 `attach-javadocs` 0 error / 0 warning。
 
-**下一步（S4）**：45 个文件把 `com.cokutau.common.dbconnector.*` 的 import 切到 `db/runtime/*`；
+**下一步（S4）**：45 个文件把 `com.legacy.common.dbconnector.*` 的 import 切到 `db/runtime/*`；
 `MyResourceRoot` 改自有实现（持有 `DataSource` 而非外部 `Db`）；删 `mainserver/pom.xml` 的 `dbconnector`；
-确认 `com.cokutau.*` 从 14 降到 4。**切换时要盯两件事**：
+确认 `com.legacy.*` 从 14 降到 4。**切换时要盯两件事**：
 ① `enableJdbcMonitor=true` 会真的生效（本机已是 `false`，但基线数据是 `true`）；
 ② `DbGroup#getDb` 可能返回 `null`，历史代码有直接解引用。
 
@@ -310,7 +315,7 @@ id 合法但库没登记 → **返回 `null`**（不是抛）。`null` 是合法
 | 项 | 结果 |
 |---|---|
 | 主源码 `dbconnector` 引用 | **0**（`mainserver/src/main` 下 `Select-String dbconnector` 只剩注释里的历史叙述与配置值字符串） |
-| 编译作用域 `com.cokutau.*` | `utils:1.0.126` + `kumonitor-core:1.0.3` 两个（`dependency:tree -Dscope=compile`） |
+| 编译作用域 `com.legacy.*` | `utils:1.0.126` + `kumonitor-core:1.0.3` 两个（`dependency:tree -Dscope=compile`） |
 | `mvn -o -pl misc,mainserver install` | **BUILD SUCCESS**；`misc` **170/0/0/1 跳过**、`mainserver` **412/0/0/1 跳过** |
 | `attach-javadocs` | 0 error / 0 warning |
 
@@ -322,7 +327,7 @@ id 合法但库没登记 → **返回 `null`**（不是抛）。`null` 是合法
 
 ## 14. S5 已落地：端到端 + 证据落盘（2026-11-19 17:05）
 
-### 14.1 端到端（生产入口 `ServerLauncher.launch("--engine=own")`）
+### 14.1 端到端（生产入口 `ServerLauncher.launch()`）
 
 | 判据 | 结果 |
 |---|---|
@@ -335,7 +340,7 @@ id 合法但库没登记 → **返回 `null`**（不是抛）。`null` 是合法
 
 运行期 classpath：`mvn -o -pl mainserver dependency:build-classpath -Dmdep.outputFile=target/cp-s5.txt -Dmdep.pathSeparator=; -DincludeScope=runtime`
 （**属性名是 `includeScope`，不是 `mdep.includeScope`**）。实测 86 个条目，
-`com.cokutau.*` 只剩 `utils` + `kumonitor-core`，**`dbconnector` 不在其中**。
+`com.legacy.*` 只剩 `utils` + `kumonitor-core`，**`dbconnector` 不在其中**。
 
 **这回答了 §0.7 的疑点**：之前 `cp-s5.txt` 里出现 `dbconnector` 是**属性名写错**
 （`mdep.includeScope` 被忽略 → 插件按默认 `test` 作用域输出，于是 junit / dbconnector / c3p0 / dbutils 全在），
@@ -385,7 +390,7 @@ id 合法但库没登记 → **返回 `null`**（不是抛）。`null` 是合法
 | `data-support` 用例 | **33 / 0 / 0 / 1 跳过**（跳过的是需要真 Redis 的往返用例） |
 | javadoc（`attach-javadocs`） | 0 error / 0 warning |
 | 端到端 | `LAUNCHER_OK`（见 14.1）；`pools=1`、`Too many connections` 0 条 |
-| 运行期 `com.cokutau.*` | `utils` + `kumonitor-core` 两个（`dbconnector` 已不在运行期 classpath） |
+| 运行期 `com.legacy.*` | `utils` + `kumonitor-core` 两个（`dbconnector` 已不在运行期 classpath） |
 
 ### 14.5 证据
 

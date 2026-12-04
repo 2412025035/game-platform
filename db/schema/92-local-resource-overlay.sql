@@ -1,88 +1,83 @@
 -- =====================================================================
--- 本地资源库的「本地化覆盖」（**只在本地开发/联调时用，不是交付物**）
+-- 92-local-resource-overlay.sql —— 资源库的「本地取值」
 --
--- 前一步由 dev/LocalResourceDbInitializer 做完了两件事：
---   1. 建出 `resource` 库，并按 `server/db/**` 的迁移链建表 + 灌入原工程的基线数据
---      （`20200217_182115/resource_struct.sql` + `resource_data.sql` + 全部 `pjc5_resource.sql`）；
---   2. 把 `PhysicalDbSource` 的账号密码填成本机账号（来自仓库外的 properties，**不写在这里**）。
+-- 分工：`05-resource-schema.sql` 建结构（交付物），本文件只灌**本地开发**用的值。
+-- 文件名排在最末（`92-` > `90-`），所以它在全部建表脚本之后执行，可以假设表已存在。
 --
--- 本文件只做「把外部工程的配置指向本机」这一件事，因此**全部是 UPDATE / INSERT ... ON DUPLICATE KEY UPDATE**，
--- 可以重复执行（这是 `db/README.md`「只写 DDL」那条约定的例外：本文件不是建表脚本，
--- 而是本地覆盖层；放在这里是为了让「本地怎么起来」只有一处出处）。
+-- 本文件**不含任何 DDL**（2026-12-02，Stage 5 A5）：
+--   * 旧 `HostPort4MainServer` / `HostPort4MainApp` 已从结构里删除（A1：归属改看 NodeId）；
+--   * 旧 `UserDbRegexNames` / `UserIdRanges` 已从结构里删除（A2：玩家库按 `user_z<区号>` 推导）；
+--   * `NodeId` / `UserDbAlias` 直接写在 `05-` 的 CREATE 里。
+-- 以前那种「先删列再插数据」的顺序补丁不再需要 —— 结构只有一处。
 --
--- 为什么需要它：基线数据指向的是外部环境的物理库与 Redis，库名也带着外部工程的前缀。
--- 本地要能独立跑，就必须把「物理库 / 逻辑库 / Redis /
--- 连接池实现」四项都换成本机。
+-- 全部语句可重复执行（`ON DUPLICATE KEY UPDATE`），且**只依赖 05- 建出来的表**：
+-- 不再假设外部迁移链灌过基线数据（A5 之前这里是一串 `UPDATE ... WHERE AliasName=...`，
+-- 表是空的时候一条都不命中，而现象是「服务起来了、连不上库」）。
+--
+-- 口令：`PhysicalDbSource` 的账号由 `LocalResourceDbInitializer` 从**仓库外** properties 填入，
+-- 本文件只写占位符。仓库里不出现任何口令（规则 §八）。
 -- =====================================================================
 
 -- ---------------------------------------------------------------------
--- 1) 连接池类名 / 池名（**2026-11-19 起不参与建池**）
---    建池固定走 `DbManager` + `jdbc-pool`（HikariCP），`connPoolClassName` 这一列没有读者了。
---    这里仍然写一次，是因为本地库是从基线数据灌出来的：留着外部类名会让人以为
---    「还要去改它才生效」。写成自有名字只是为了读起来一致 —— 改不改都不影响行为。
+-- 1) 连接池与库组（`ResourceDbConfigLoader` 读这三类键）
+--    * `availableDbGroups` 决定哪些库组可用；
+--    * `db` 作用域给出 URL 模板 / 驱动 / 账号级别；
+--    * `connPool` 作用域给出建池实现（本工程固定 `own` = data-support 的 HikariCP 装配）。
+--    `driver` 留空：交给 JDBC 4 按 URL 自动发现（本机 classpath 上是 MariaDB Connector/J）。
+--    URL 必须带 `permitMysqlScheme=true`，否则 MariaDB 3.x 拒收 `jdbc:mysql:` 前缀。
 -- ---------------------------------------------------------------------
-UPDATE `resourceconf` SET `ConfValue` = 'com.zyd.game.gameserver.db.runtime.DbManager'
- WHERE `ConfType` = 'connPool' AND `ConfKey` = 'connPoolClassName';
-
-UPDATE `resourceconf` SET `ConfValue` = 'own'
- WHERE `ConfType` = 'connPool' AND `ConfKey` = 'poolName';
-
--- ---------------------------------------------------------------------
--- 2) 驱动列留空 + URL 带 permitMysqlScheme
---    驱动列留空 = 完全交给 JDBC 4 自动发现（本地 classpath 上是 MariaDB Connector/J）。
---    2026-11-19 起即使留空以外的值写错也不会失败：`HikariPools.applyDriverIfUsable`
---    在加载不到时不指定驱动、只记 WARN。留空仍然是最干净的状态。
---    URL 必须带 permitMysqlScheme=true，否则 MariaDB 3.x 拒收 jdbc:mysql: 前缀，
---    HikariPools#checkUrlServable 会当场失败。
--- ---------------------------------------------------------------------
-UPDATE `resourceconf` SET `ConfValue` = ''
- WHERE `ConfType` = 'db' AND `ConfKey` = 'driver';
-
-UPDATE `resourceconf` SET `ConfValue` = CONCAT(`ConfValue`, '&permitMysqlScheme=true')
- WHERE `ConfType` = 'db' AND `ConfKey` = 'url' AND `ConfValue` NOT LIKE '%permitMysqlScheme%';
-
--- ---------------------------------------------------------------------
--- 3) 关掉 JDBC 监控（P6Spy）
---    基线数据里 mainserver 是 true。打开后外部 MasterSlaveConnPool 会把驱动换成
---    `com.p6spy.engine.spy.P6SpyDriver`、URL 换成 `jdbc:p6spy:...`，而 P6Spy 需要自己的
---    spy.properties 才工作 —— 本地联调不需要它，关掉以减少一个变量。
---
---    **p6spy 是开发期的 SQL 排查工具**（打印真正执行的 SQL 与耗时），不是运行期能力：
---    共享 / 生产配置里这一项应保持 `false`；只有本机排查时才临时把 jar 加进 classpath
---    （`jdbcmonitor` / `p6spy` 都没有 licenses 声明，不能进发行包）。
---    判据（2026-11-19 起）：自有实现在启动期会硬失败并指名库组/库（`DbMonitorPreflight`），
---    所以这行如果还是 true，本地起服务会直接起不来 —— 那是期望的响亮失败，不是回归。
--- ---------------------------------------------------------------------
-UPDATE `resourceconf` SET `ConfValue` = 'false'
- WHERE `ConfType` = 'db' AND `ConfKey` = 'enableJdbcMonitor';
+INSERT INTO `resourceconf` (`ConfType`, `ConfScopes`, `AppScopes`, `ConfKey`, `ConfValue`, `Description`) VALUES
+  ('dbGroup', '%', '%', 'availableDbGroups',
+   'resource,config,account,user,userlog,zone,zonelog,warzone,channel,battle,gm,gmlog,stat,sdk,userzone',
+   '可用的库组（逗号分隔；与 logicdbsource 的 GroupName 对应）'),
+  ('dbGroup', '%', '%', 'dbGroupClassName',
+   'com.zyd.game.gameserver.db.runtime.SingleDbGroup',
+   '库组算法：本地每个库组只登记一个库，用 SingleDbGroup（按类名后缀分派，见 DbSelector）'),
+  ('db', '%', '%', 'driver', '', 'JDBC 驱动类名；空 = 由 JDBC 4 自动发现'),
+  ('db', '%', '%', 'url',
+   'jdbc:mysql://${IP}:${Port}/?useSSL=false&allowPublicKeyRetrieval=true&permitMysqlScheme=true&characterEncoding=utf8&serverTimezone=UTC',
+   '连接串模板；${IP}/${Port} 由 PhysicalDbSource 替换'),
+  ('db', '%', '%', 'accountLevel', '2', '使用哪一档账号（1..3）'),
+  ('db', '%', '%', 'cipherPwd', 'false', 'PhysicalDbSource 里的口令是否加密'),
+  ('db', '%', '%', 'enableMasterSlave', 'false', '本地不做主从'),
+  ('db', '%', '%', 'enableJdbcMonitor', 'false', 'P6Spy 监控；本地关闭（jar 不在 classpath）'),
+  ('db', '%', '%', 'enableDbMonitor', 'false', 'SQL 监控；本地关闭'),
+  ('connPool', '%/%/%', '%', 'connPoolClassName', 'own', '建池实现；`own` = data-support 的 HikariCP 装配'),
+  ('connPool', '%/%/%', '%', 'connPoolProperties', 'connPool', '这一行的值本身是 confType 名（再查一次取属性）')
+ON DUPLICATE KEY UPDATE `ConfValue` = VALUES(`ConfValue`), `Description` = VALUES(`Description`);
 
 -- ---------------------------------------------------------------------
--- 4) 物理库指向本机（账号密码由初始化工具从仓库外的 properties 填入，见第 7 步说明）
+-- 2) 物理库（本机 MySQL）与逻辑库（别名 → 库组 → 物理库）
+--    `AccountLevel*` 先写占位：初始化工具会用仓库外 properties 覆盖成真实账号。
 -- ---------------------------------------------------------------------
-UPDATE `physicaldbsource` SET `IP` = '127.0.0.1', `Port` = 3306 WHERE `Name` = 'rds001';
+INSERT INTO `physicaldbsource` (`Name`, `IP`, `Port`, `AccountLevel1`, `AccountLevel2`, `AccountLevel3`)
+VALUES ('rds001', '127.0.0.1', 3306, 'PLACEHOLDER/PLACEHOLDER', 'PLACEHOLDER/PLACEHOLDER', 'PLACEHOLDER/PLACEHOLDER')
+ON DUPLICATE KEY UPDATE `IP` = VALUES(`IP`), `Port` = VALUES(`Port`);
 
--- ---------------------------------------------------------------------
--- 5) 逻辑库名换成 `schema/90-external-schema-mirror.sql` 建出来的本地库名
---    基线里是带前缀的库名（迁移脚本里的原始写法）。本地镜像已去掉前缀，这里一一对应。
---    `RealName` 是**物理库名**，`GroupName` 是库组名（代码里按库组取连接，不要改）。
--- ---------------------------------------------------------------------
-UPDATE `logicdbsource` SET `RealName` = 'account'  WHERE `AliasName` = 'account_0_0';
-UPDATE `logicdbsource` SET `RealName` = 'config'   WHERE `AliasName` = 'config';
-UPDATE `logicdbsource` SET `RealName` = 'resource' WHERE `AliasName` = 'resource';
-UPDATE `logicdbsource` SET `RealName` = 'userlog'  WHERE `AliasName` = 'userlog_0_0';
-UPDATE `logicdbsource` SET `RealName` = 'user'     WHERE `AliasName` = 'user_0_0';
-UPDATE `logicdbsource` SET `RealName` = 'zonelog'  WHERE `AliasName` = 'zonelog_0';
-UPDATE `logicdbsource` SET `RealName` = 'zone'     WHERE `AliasName` = 'zone_0';
-UPDATE `logicdbsource` SET `RealName` = 'warzone'  WHERE `AliasName` = 'warzone';
-UPDATE `logicdbsource` SET `RealName` = 'channel'  WHERE `AliasName` = 'channel';
-UPDATE `logicdbsource` SET `RealName` = 'battle'   WHERE `AliasName` = 'battle';
-UPDATE `logicdbsource` SET `RealName` = 'gm'       WHERE `AliasName` = 'gm';
-UPDATE `logicdbsource` SET `RealName` = 'gmlog'    WHERE `AliasName` = 'gmlog';
-UPDATE `logicdbsource` SET `RealName` = 'stat'     WHERE `AliasName` = 'stat';
-UPDATE `logicdbsource` SET `RealName` = 'sdk_0'    WHERE `AliasName` = 'sdk_0';
+INSERT INTO `logicdbsource` (`AliasName`, `RealName`, `GroupName`, `PhysicalDbs`) VALUES
+  ('resource',    'resource', 'resource', 'rds001'),
+  ('config',      'config',   'config',   'rds001'),
+  ('account_0_0', 'account',  'account',  'rds001'),
+  ('user_0_0',    'user',     'user',     'rds001'),
+  -- user_z18 单独一组：本地所有库组都用 SingleDbGroup（只允许一个库），
+  -- 而 18 服的玩家分片库 user_z18 与 user_0_0 是两个库。按别名仍可解析
+  -- （DbManager.getDb("user_z18") 走全量别名表，不依赖组归属）。
+  ('user_z18',    'user_z18', 'userzone', 'rds001'),
+  ('userlog_0_0', 'userlog',  'userlog',  'rds001'),
+  ('zone_0',      'zone',     'zone',     'rds001'),
+  ('zonelog_0',   'zonelog',  'zonelog',  'rds001'),
+  ('warzone',     'warzone',  'warzone',  'rds001'),
+  ('channel',     'channel',  'channel',  'rds001'),
+  ('battle',      'battle',   'battle',   'rds001'),
+  ('gm',          'gm',       'gm',       'rds001'),
+  ('gmlog',       'gmlog',    'gmlog',    'rds001'),
+  ('stat',        'stat',     'stat',     'rds001'),
+  ('sdk_0',       'sdk_0',    'sdk',      'rds001')
+ON DUPLICATE KEY UPDATE
+  `RealName` = VALUES(`RealName`), `GroupName` = VALUES(`GroupName`), `PhysicalDbs` = VALUES(`PhysicalDbs`);
 
--- 这些库在 `90-external-schema-mirror.sql` 里没有（那份只覆盖 platform 代码读写的 19 张表），
--- 但基线配置把它们的库组放进了 availableDbGroups。空库即可：真的被查询时会以
+-- 这几个库在 `90-external-schema-mirror.sql` 里没有（那份只覆盖 platform 读写的表），
+-- 但基线配置把它们放进了 availableDbGroups。空库即可：真的被查询时会以
 -- 「表不存在」响亮失败，而不是静默拿到错的数据。
 CREATE DATABASE IF NOT EXISTS `gm`     DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci;
 CREATE DATABASE IF NOT EXISTS `gmlog`  DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci;
@@ -90,112 +85,107 @@ CREATE DATABASE IF NOT EXISTS `battle` DEFAULT CHARACTER SET utf8mb4 COLLATE utf
 CREATE DATABASE IF NOT EXISTS `stat`   DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci;
 CREATE DATABASE IF NOT EXISTS `sdk_0`  DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci;
 
--- ---------------------------------------------------------------------
--- 6) Redis 指向本机
---    基线指向外部环境的六个实例。本机只起一个（`C:\Users\dell\tools\redis`，
---    127.0.0.1:6379），六个别名都指向它 —— 别名是「按用途分库」的约定，本地不需要真分片。
---    `Urls` 支持 `主,从` 形式；这里只给一个，即单实例。
--- ---------------------------------------------------------------------
-UPDATE `redissource` SET `Urls` = '127.0.0.1:6379';
+-- 本地玩家分片库（2026-12-03 加）：玩家资产（user_item / user_item_ledger /
+-- user_item_command / gm_mail）只落这里，结构由 20-player-schema.sql 给出。
+-- 不再建 platform_item / platform_mail —— 那是按功能拆库，与「玩家数据按 userId 归属」冲突。
+-- 18 服默认命名就是 user_z18（见 UserDbRouteTable#defaultAlias），这里把它显式登记成逻辑库，
+-- 让 zone-prefix 路由在本地真的走得通（而不是只在单测里存在）。
+CREATE DATABASE IF NOT EXISTS `user_z18` DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci;
 
 -- ---------------------------------------------------------------------
--- 7) 本地区服与合服单元
---    基线数据里没有 ZoneConfig / ZoneResource（那是运营数据，靠 GM 后台写）。
---    本地给一个最小可用集合：单元 18 只含区服 18。
---    `RedisNodeNames` 的每项前缀即「用途」（session / counter / …），必须与 redissource 的别名一致。
---
---    **2026-12-02 起归属不再看 `ZoneConfig.HostPort4MainServer`**：改由
---    `ZoneResource.NodeId` 决定（`schema/16-platform-zone-node.sql` 加列），地址在
---    `nodeconfig` 表（`NodeDirectory`）。所以下面两列在这里被删掉 —— 留着它们只会让人
---    以为「改这一列能让区服挂到本机」，而代码根本不读。
---
---    为什么删列写在本文件而不是 `16-`：本文件（覆盖层）总是**第一个**执行，而两列是
---    `NOT NULL` 无默认值 —— 若先由 `16-` 删列、再回来执行本文件的 INSERT，就会因为
---    「列不存在」失败。放在这里，先删列再插数据，顺序上永远自洽；外部工程移除后这两列
---    本来就不存在，删除语句退化为 no-op（幂等，不依赖 SUPER / CREATE ROUTINE）。
+-- 3) Redis：本机只起一个实例，六个用途别名都指向它
+--    `Urls` 只支持单地址（RedisConfigLoader 对多地址直接抛）。
+--    `redisresourceconf` 必须给全连接池参数，缺一个就启动期失败（那是期望的响亮失败）。
 -- ---------------------------------------------------------------------
-SET @has_hp_main := (SELECT COUNT(*) FROM information_schema.COLUMNS
-  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'zoneconfig' AND COLUMN_NAME = 'HostPort4MainServer');
-SET @ddl := IF(@has_hp_main > 0, 'ALTER TABLE `zoneconfig` DROP COLUMN `HostPort4MainServer`', 'DO 0');
-PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+INSERT INTO `redissource` (`AliasName`, `Urls`, `IsUsing`) VALUES
+  ('session', '127.0.0.1:6379', 1),
+  ('counter', '127.0.0.1:6379', 1),
+  ('cache',   '127.0.0.1:6379', 1),
+  ('rank',    '127.0.0.1:6379', 1),
+  ('map',     '127.0.0.1:6379', 1),
+  ('battle',  '127.0.0.1:6379', 1)
+ON DUPLICATE KEY UPDATE `Urls` = VALUES(`Urls`), `IsUsing` = VALUES(`IsUsing`);
 
-SET @has_hp_app := (SELECT COUNT(*) FROM information_schema.COLUMNS
-  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'zoneconfig' AND COLUMN_NAME = 'HostPort4MainApp');
-SET @ddl := IF(@has_hp_app > 0, 'ALTER TABLE `zoneconfig` DROP COLUMN `HostPort4MainApp`', 'DO 0');
-PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+INSERT INTO `redisresourceconf` (`ConfType`, `ConfScopes`, `AppScopes`, `ConfKey`, `ConfValue`, `Description`) VALUES
+  ('redisSource', '%', '%', 'Source', 'session,counter,cache,rank,map,battle', '可使用的节点类型'),
+  ('connPool', '%/%', '%', 'MaxTotal', '100', '连接池最大值'),
+  ('connPool', '%/%', '%', 'MaxIdle', '600', '最大空闲时间（秒）'),
+  ('connPool', '%/%', '%', 'MaxWaitMillis', '8000', '取连接等待超时（毫秒）'),
+  ('connPool', '%/%', '%', 'ConnectionTimeout', '4000', '建连超时（毫秒）'),
+  ('connPool', '%/%', '%', 'SoTimeout', '4000', '读写超时（毫秒）'),
+  ('connPool', '%/%', '%', 'IsTestOnBorrow', 'false', '取连接时测活'),
+  ('connPool', '%/%', '%', 'IsStartReadFromSlave', 'false', '当前实现不支持从库读')
+ON DUPLICATE KEY UPDATE `ConfValue` = VALUES(`ConfValue`), `Description` = VALUES(`Description`);
 
-INSERT INTO `zoneresource`
-  (`ZoneResourceId`, `ZoneDbName`, `UserDbRegexNames`, `UserIdRanges`, `RedisNodeNames`, `Description`)
-VALUES
-  (18, 'zone', 'user', '0-123456789101112', 'session,counter,cache,rank,map,battle', '本地开发用合服单元')
+-- ---------------------------------------------------------------------
+-- 4) 节点目录与本地区服
+--    本机只有一个节点（nodeId=1）。`TcpHostPort` 要与 msWorkspaceConfig.xml 的
+--    `Host` + `TCPSeverPort` 一致，客户端才连得上；`PeerHostPort` 是进程间互调端口，
+--    两者必须分开（混用会把客户端流量引到互调端点）。
+-- ---------------------------------------------------------------------
+INSERT INTO `nodeconfig` (`NodeId`, `TcpHostPort`, `PeerHostPort`, `Description`)
+VALUES (1, '127.0.0.1:61234', '127.0.0.1:61235', '本地开发节点')
 ON DUPLICATE KEY UPDATE
+  `TcpHostPort` = VALUES(`TcpHostPort`),
+  `PeerHostPort` = VALUES(`PeerHostPort`),
+  `Description` = VALUES(`Description`);
+
+-- 合服单元 18：区服库 `zone`、归属节点 1、六个 Redis 用途。
+-- `NodeId` 直接写 1（结构里已有这一列，不需要再回填）。
+INSERT INTO `zoneresource` (`ZoneResourceId`, `NodeId`, `ZoneDbName`, `RedisNodeNames`, `Description`)
+VALUES (18, 1, 'zone', 'session,counter,cache,rank,map,battle', '本地开发用合服单元')
+ON DUPLICATE KEY UPDATE
+  `NodeId` = VALUES(`NodeId`),
   `ZoneDbName` = VALUES(`ZoneDbName`),
-  `UserDbRegexNames` = VALUES(`UserDbRegexNames`),
-  `UserIdRanges` = VALUES(`UserIdRanges`),
   `RedisNodeNames` = VALUES(`RedisNodeNames`),
   `Description` = VALUES(`Description`);
 
--- `ZoneConfig` 的 NOT NULL 列很多，且时间列不能用默认值糊过去（`DisplayStart/End`、
--- `RunStart/End` 参与「区服是否可进」的判定）。这里给一个「已开服、长期有效」的配置。
---
--- `CurRechargeUserCount` / `CurAllRechargeUserCount` 是后续 `ALTER` 加的列（无默认值），
--- 必须显式给值，否则报 `Field 'CurRechargeUserCount' doesn't have a default value`。
+-- 区服 18：一个「已开服、长期有效」的配置。
+-- 时间列不能用默认值糊过去（`DisplayStart/End`、`RunStart/End` 参与「区服是否可进」的判定）。
+-- `UserDbAlias = 'user_z18'`：玩家资产（物品 / 邮箱）落这个分片库。
+-- 填的是 **LogicDbSource 的 AliasName**，不是 RealName —— `DbManager` 按别名取库。
+-- 18 服的默认命名就是 user_z18；这里显式写出来，避免「默认推导」与「本地实际库名」两套说法。
+-- 注意：`user_0_0`（RealName=user）仍是外部玩家库，存 userdata / account2zone 等外部表；
+-- 玩家资产表**不要**建到 `user` 里（那是借来的库，见 .github/copilot-instructions.md §八）。
 INSERT INTO `zoneconfig`
   (`ZoneId`, `Name`, `ZoneDisplayId`, `ZoneResourceId`, `OpenDateTime`, `IsUsing`,
    `EnableLimitRegister`, `CurRegisterCount`, `CurRechargeUserCount`, `CurAllRechargeUserCount`,
    `MaxRegisterCount`, `MaxOnlineCount`,
    `DisplayStartDateTime`, `DisplayEndDateTime`, `RunStartDateTime`, `RunEndDateTime`,
-   `StateExpression`, `MarkExpression`, `Tags`, `BatchId`)
+   `StateExpression`, `MarkExpression`, `Tags`, `BatchId`, `UserDbAlias`)
 VALUES
   (18, 'local-18', 18, 18, '2020-01-01 00:00:00', 1,
    0, 0, 0, 0, 1000000, 100000,
    '2020-01-01 00:00:00', '2099-12-31 23:59:59', '2020-01-01 00:00:00', '2099-12-31 23:59:59',
-   '', '', '', 0)
+   '', '', '', 0, 'user_z18')
 ON DUPLICATE KEY UPDATE
   `ZoneResourceId` = VALUES(`ZoneResourceId`),
   `IsUsing` = VALUES(`IsUsing`),
   `DisplayStartDateTime` = VALUES(`DisplayStartDateTime`),
   `DisplayEndDateTime` = VALUES(`DisplayEndDateTime`),
   `RunStartDateTime` = VALUES(`RunStartDateTime`),
-  `RunEndDateTime` = VALUES(`RunEndDateTime`);
+  `RunEndDateTime` = VALUES(`RunEndDateTime`),
+  `UserDbAlias` = VALUES(`UserDbAlias`);
 
 -- ---------------------------------------------------------------------
--- 8) 用户 ID 生成器
---    `IdGeneratorW` 是「按区服分段」的加权生成器，名字约定 `user4zone<N>`。
---    基线只有 `user4zone1`；本地区服是 18，补一个。
---    段区间要与 `dbGroup/user/availableIdRanges`（0-123456789101112）不冲突。
--- ---------------------------------------------------------------------
-INSERT INTO `idgeneratorw` (`Name`, `InitId`, `MaxId`, `Step`, `Weight`, `NextId`, `Description`)
-VALUES ('user4zone18', 180001, 189999, 10, 100, 180011, 'UserId生成器，user段，用于18服')
-ON DUPLICATE KEY UPDATE
-  `Step` = VALUES(`Step`),
-  `Weight` = VALUES(`Weight`),
-  `Description` = VALUES(`Description`);
-
--- ---------------------------------------------------------------------
--- 9) 账号 ID 生成器
---    基线 `AccountIdGenerator` 的 NextId 是 21；本地从 1000 起，避免与既有账号撞。
+-- 5) 发号器
+--    玩家 id 已改由 `zone_user_seq`（资源库，见 05-resource-schema.sql）按
+--    originZoneId * 10_000_000 + seq 发放，旧的 `user4zone18`（6 位号）已退役，
+--    这里不再种它的行 —— 留着会让「谁在给玩家发号」有两种说法。
 -- ---------------------------------------------------------------------
 INSERT INTO `idgenerator` (`Name`, `InitId`, `MaxId`, `Step`, `NextId`, `Description`)
-VALUES ('AccountIdGenerator', 1000, 10000000, 10, 1000, 'AccountId生成器（本地）')
+VALUES ('AccountIdGenerator', 1000, 10000000, 10, 1000, 'AccountId 生成器（本地）')
 ON DUPLICATE KEY UPDATE `Description` = VALUES(`Description`);
 
 -- ---------------------------------------------------------------------
--- 10) 环境名
---     `CommonConfig.envName` 参与若干「dev / 生产」分支（例如是否放宽校验）。
--- ---------------------------------------------------------------------
-INSERT INTO `commonconfig` (`Name`, `Value`) VALUES ('envName', 'dev')
-ON DUPLICATE KEY UPDATE `Value` = VALUES(`Value`);
-
--- ---------------------------------------------------------------------
--- 11) 登录链路必需的业务配置
---     `CommonConfigCache` 对「没有默认值」的键是**严格**的：读不到就抛
---     `<CommonConfigCache> 配置里没有键「X」`，登录直接回 `resultConst=2003`。
---     完整环境里该表有几十行，这里只补 `CommonConfigKeys` 里被代码真正读取的 15 个键，
---     值取「不启用任何可选功能」的中性值 —— 本地联调要的是能登录，不是模拟运营策略。
---     键名必须逐字节一致（大小写混用是线上既有事实，不要「顺手统一」）。
+-- 6) 公共配置
+--    `CommonConfigCache` 对「没有默认值」的键是**严格**的：读不到就抛
+--    `<CommonConfigCache> 配置里没有键「X」`，登录直接回 `resultConst=2003`。
+--    这里只补 `CommonConfigKeys` 里被代码真正读取的键，值取「不启用任何可选功能」的中性值。
+--    键名必须逐字节一致（大小写混用是既有事实，不要「顺手统一」）。
 -- ---------------------------------------------------------------------
 INSERT INTO `commonconfig` (`Name`, `Value`) VALUES
+  ('envName', 'dev'),
   ('enableMemoryDb', 'false'),
   ('mainServerEventMonitorSampleInternal', '-1'),
   ('needPreventAddictionPackageIds', ''),

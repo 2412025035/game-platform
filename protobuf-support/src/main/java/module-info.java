@@ -42,16 +42,24 @@ module com.zyd.game.protobuf.support {
     /**
      * protobuf 运行时：{@code ProtobufMessage.toDynamicMessage()} 的返回类型是
      * {@code DynamicMessage}、{@code ProtobufDescriptorPool.getDescriptor} 的返回类型是
-     * {@code Descriptor}，两者都出现在公开签名里，所以必须是 transitive。
+     * {@code Descriptor}，两者都出现在本模块的公开签名里。
      * <p>
-     * <b>已知警告</b>：{@code requires transitive} 指向一个<b>自动模块</b>时，javac 会报
-     * {@code requires transitive directive for an automatic module}。这里无法消除：
-     * protobuf-java 3.10.0 的 jar 里没有 {@code module-info.class}，只有
-     * {@code Automatic-Module-Name: com.google.protobuf}。这条警告的实质是
-     * "自动模块自己的传递依赖不可知"，对消费方的影响仅限于 protobuf-java-util
-     * （它不在这条 transitive 链上）—— 本工程里没有消费方直接用 JsonFormat，所以接受它。
+     * <b>这里刻意不写 transitive（2026-12-02 改）</b>：protobuf-java 4.36.2 是<b>自动模块</b>
+     * （jar 里没有 {@code module-info.class}，只有 {@code Automatic-Module-Name}，
+     * 实测 {@code jar --describe-module} 输出 {@code automatic}），而 {@code requires transitive}
+     * 指向自动模块时 javac 必报 {@code requires transitive directive for an automatic module} ——
+     * 这条告警在源码里消不掉，只能改写法或压掉。
+     * <p>
+     * 代价（使用者必须知道）：下游要自己写 {@code requires com.google.protobuf;}，才能在本模块
+     * API 上使用 {@code DynamicMessage} / {@code Descriptor}。本工程内 engine-api / engine /
+     * windowbench 都已各自声明；本工程外的新消费方同样要声明，漏了会在编译期得到
+     * 「找不到符号: DynamicMessage」这类错误（不会静默）。
+     * <p>
+     * 为什么不用 {@code -Xlint:-requires-transitive-automatic} 压掉：那会把「自动模块的传递依赖
+     * 不可知」这条提示对所有模块一起关掉，将来某个真正的传递依赖问题也会一起消失；改成非
+     * transitive 是让源码与真实约束一致。
      */
-    requires transitive com.google.protobuf;
+    requires com.google.protobuf;
 
     /** {@code JsonFormat}（JSON 载荷）。只在本模块内部用，不外泄，所以不是 transitive。 */
     requires com.google.protobuf.util;

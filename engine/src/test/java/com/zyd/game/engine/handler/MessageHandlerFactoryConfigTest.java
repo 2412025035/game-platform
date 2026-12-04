@@ -39,9 +39,9 @@ import com.zyd.game.engine.handler.cmd.CmdPbWithoutSeqMessageHandler;
 public class MessageHandlerFactoryConfigTest {
 
     private static final int TYPE_ADMIN = EMessageHandler.ADMIN.type;
-    private static final int TYPE_XTPB_WITHOUT_SEQ = EMessageHandler.XTPB_WITH_OUT_SEQ.type;
+    private static final int TYPE_CMD_PB_WITHOUT_SEQ = EMessageHandler.CMD_PB_WITHOUT_SEQ.type;
     private static final int TYPE_PING_PONG = EMessageHandler.PING_PONG.type;
-    private static final int TYPE_XTPB_WITH_SEQ = EMessageHandler.XTPB_WITH_SEQ.type;
+    private static final int TYPE_CMD_PB_WITH_SEQ = EMessageHandler.CMD_PB_WITH_SEQ.type;
 
     /** 不配 → 4 个内置处理器，载荷都按 protobuf。 */
     @Test
@@ -88,11 +88,11 @@ public class MessageHandlerFactoryConfigTest {
         MessageHandlerFactoryConfig config = MessageHandlerFactoryConfig.fromYaml(null);
 
         assertEquals("最大 type 是 4 → 数组长度 5（下标 0 没有处理器）",
-                EMessageHandler.XTPB_WITH_SEQ.type + 1, config.messageHandlerInfos.length);
+                EMessageHandler.CMD_PB_WITH_SEQ.type + 1, config.messageHandlerInfos.length);
         assertNull("type 0 没有内置处理器", config.messageHandlerInfos[0]);
         assertSame(AdminMessageHandler.class, config.messageHandlerInfos[TYPE_ADMIN].clazz);
-        assertSame(CmdPbWithoutSeqMessageHandler.class, config.messageHandlerInfos[TYPE_XTPB_WITHOUT_SEQ].clazz);
-        assertSame(CmdPbWithSeqMessageHandler.class, config.messageHandlerInfos[TYPE_XTPB_WITH_SEQ].clazz);
+        assertSame(CmdPbWithoutSeqMessageHandler.class, config.messageHandlerInfos[TYPE_CMD_PB_WITHOUT_SEQ].clazz);
+        assertSame(CmdPbWithSeqMessageHandler.class, config.messageHandlerInfos[TYPE_CMD_PB_WITH_SEQ].clazz);
     }
 
     /** 配了未知的 type 不会"追加一族"：表仍只覆盖内置 type（判据同 {@link #configuredClazzIsIgnored}）。 */
@@ -101,7 +101,7 @@ public class MessageHandlerFactoryConfigTest {
         MessageHandlerFactoryConfig config =
                 MessageHandlerFactoryConfig.fromYaml(wrap(item(5, null, 0)));
 
-        assertEquals("表长度仍由内置枚举决定", EMessageHandler.XTPB_WITH_SEQ.type + 1,
+        assertEquals("表长度仍由内置枚举决定", EMessageHandler.CMD_PB_WITH_SEQ.type + 1,
                 config.messageHandlerInfos.length);
     }
 
@@ -110,9 +110,9 @@ public class MessageHandlerFactoryConfigTest {
         assertEquals("内置表覆盖 0..4（下标 0 空着）", 5, infos.length);
         assertNull("type 0 没有内置处理器", infos[0]);
         assertSame(AdminMessageHandler.class, infos[TYPE_ADMIN].clazz);
-        assertSame(CmdPbWithoutSeqMessageHandler.class, infos[TYPE_XTPB_WITHOUT_SEQ].clazz);
+        assertSame(CmdPbWithoutSeqMessageHandler.class, infos[TYPE_CMD_PB_WITHOUT_SEQ].clazz);
         assertSame(PingPongMessageHandler.class, infos[TYPE_PING_PONG].clazz);
-        assertSame(CmdPbWithSeqMessageHandler.class, infos[TYPE_XTPB_WITH_SEQ].clazz);
+        assertSame(CmdPbWithSeqMessageHandler.class, infos[TYPE_CMD_PB_WITH_SEQ].clazz);
         for (int type = 0; type < infos.length; type++) {
             if (infos[type] != null) {
                 assertTrue("未配置 requestMsgInputType 时按 protobuf 解析（type=" + type + "）",

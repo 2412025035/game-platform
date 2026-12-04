@@ -14,24 +14,29 @@ import java.util.concurrent.atomic.AtomicLong;
 
 import org.junit.jupiter.api.Test;
 
-import com.zyd.game.gm.user.GmItemScopePolicy;
 import com.zyd.game.gm.security.GmOperatorTable;
 import com.zyd.game.gm.security.GmSecurityProperties;
 import com.zyd.game.gm.user.GmItemScopeException;
+import com.zyd.game.gm.user.GmItemScopePolicy;
 import com.zyd.game.misc.id.LocalIdGenerator;
 import com.zyd.game.misc.mail.Mail;
 import com.zyd.game.misc.mail.MailAttachment;
 import com.zyd.game.misc.mail.MailDraft;
 import com.zyd.game.misc.mail.MailType;
-import com.zyd.game.misc.mail.MailboxStore;
+import com.zyd.game.misc.mail.outbox.MailOutboxStore;
+import com.zyd.game.misc.mail.outbox.OutboxMail;
 
 /**
- * {@link GmMailService} 的语义：<b>先校验、再插入</b>。
+ * {@link GmMailService} 的语义：<b>先校验、再写 outbox</b>。
  *
  * <h2>为什么值得单独测</h2>
- * 这层的每个拒绝分支都对应一类真实事故：邮箱满了还发（玩家永远收不到）、
- * 越权发白名单外的道具、公告被撤回（内容被篡改）、已领取还能撤回（等于扣款）。
- * 而它们<b>都不会抛异常</b>，只会安静地做错事 —— 所以每条都要有断言。
+ * 这层的每个拒绝分支都对应一类真实事故：越权发白名单外的道具、公告被撤回（内容被篡改）、
+ * 已投递的邮件被「撤回」到只剩 GM 自己看得见。而它们<b>都不会抛异常</b>，
+ * 只会安静地做错事 —— 所以每条都要有断言。
+ *
+ * <h2>邮箱上限去哪了</h2>
+ * 上限（未领取数）由投递器判：只有它连得上玩家分片。GM 侧按 outbox 计数会把
+ * 「已投递」也算进去，玩家领完也永远「满了」—— 口径是错的，所以这里不测上限。
  */
 class GmMailServiceTest {
 
@@ -41,15 +46,14 @@ class GmMailServiceTest {
     private static final long NOW = 1_800_000_000_000L;   // 必须晚于 Id 纪元（2024-01-01）
     private static final long DAY = 24L * 60 * 60 * 1000;
 
-    private final FakeStore store = new FakeStore();
+    private final FakeOutbox store = new FakeOutbox();
     private final AtomicLong ids = new AtomicLong(1_000L);
 
-    private GmMailService service(GmSecurityProperties.ItemScope scope, int limit) {
+    private GmMailService service(GmSecurityProperties.ItemScope scope) {
         GmItemScopePolicy policy = new GmItemScopePolicy(GmOperatorTable.from(new GmSecurityProperties(
                 List.of(new GmSecurityProperties.Operator(OPERATOR, BCRYPT,
                         List.of("GM_OPERATOR"), scope)), GmSecurityProperties.Cors.NONE)));
-        return new GmMailService(store, new LocalIdGenerator(1L, () -> NOW), policy, limit,
-                () -> NOW);
+        return new GmMailService(store, new LocalIdGenerator(1L, () -> NOW), policy, () -> NOW);
     }
 
     private static GmMailRequest request(MailType type, List<GmMailView.Attachment> attachments) {
@@ -61,8 +65,8 @@ class GmMailServiceTest {
     }
 
     @Test
-    void sendsMailWithGeneratedIdAndTypeDefaultExpiry() {
-        GmMailService service = service(null, 500);
+    void sendWritesOnePendingOutboxRowWithGeneratedId() {
+        GmMailService service = service(null);
 
         GmMailView view = service.send(OPERATOR, request(MailType.ACTIVITY, currency(50)));
 
@@ -70,12 +74,13 @@ class GmMailServiceTest {
         assertEquals(OPERATOR, view.operator(), "操作员必须来自认证会话参数");
         assertEquals(NOW, view.createdAtMs());
         assertEquals(NOW + 7 * DAY, view.expireAtMs(), "活动邮件默认 7 天过期");
+        assertEquals("PENDING", view.deliveryStatus(), "GM 只受理，投递是下一步");
         assertEquals(1, store.rows.size(), "一封邮件只插一行（每人一封，不做一行群发）");
     }
 
     @Test
     void explicitExpiryWins() {
-        GmMailService service = service(null, 500);
+        GmMailService service = service(null);
         long expireAt = NOW + 3 * DAY;
         GmMailRequest request = new GmMailRequest(USER, "COMPENSATION", "t", "b", currency(1),
                 "COMPENSATION", expireAt);
@@ -84,23 +89,9 @@ class GmMailServiceTest {
     }
 
     @Test
-    void mailboxFullIsRejectedBeforeInsert() {
-        GmMailService service = service(null, 2);
-        store.unclaimed = 2;
-
-        GmMailRejectedException error = assertThrows(GmMailRejectedException.class,
-                () -> service.send(OPERATOR, request(MailType.COMPENSATION, currency(1))));
-
-        assertEquals(GmMailRejectedException.REASON_MAILBOX_FULL, error.reasonCode());
-        assertTrue(error.getMessage().contains("2 封"),
-                "消息要说清上限与处置方式：" + error.getMessage());
-        assertTrue(store.rows.isEmpty(), "被拒时一个字节都不该落库");
-    }
-
-    @Test
     void scopeWhitelistAppliesToAttachmentsToo() {
         // 白名单只允许 prop:9001；这次发 currency:1 → 必须在插入前被拒。
-        GmMailService service = service(new GmSecurityProperties.ItemScope(List.of("prop"), List.of(9001)), 500);
+        GmMailService service = service(new GmSecurityProperties.ItemScope(List.of("prop"), List.of(9001)));
 
         GmItemScopeException error = assertThrows(GmItemScopeException.class,
                 () -> service.send(OPERATOR, request(MailType.COMPENSATION, currency(1))));
@@ -111,7 +102,7 @@ class GmMailServiceTest {
 
     @Test
     void systemNoticeMayHaveNoAttachmentsButActivityMayNot() {
-        GmMailService service = service(null, 500);
+        GmMailService service = service(null);
 
         GmMailView notice = service.send(OPERATOR, request(MailType.SYSTEM, List.of()));
         assertNotNull(notice, "系统公告允许无附件");
@@ -121,8 +112,8 @@ class GmMailServiceTest {
     }
 
     @Test
-    void withdrawOnlyForWithdrawableUnclaimedTypes() {
-        GmMailService service = service(null, 500);
+    void withdrawOnlyBeforeDeliveryAndOnlyForWithdrawableTypes() {
+        GmMailService service = service(null);
 
         GmMailView compensation = service.send(OPERATOR, request(MailType.COMPENSATION, currency(1)));
         GmMailView withdrawn = service.withdraw(compensation.mailId());
@@ -133,16 +124,18 @@ class GmMailServiceTest {
                 () -> service.withdraw(notice.mailId()));
         assertEquals(GmMailRejectedException.REASON_TYPE_NOT_WITHDRAWABLE, notWithdrawable.reasonCode());
 
-        GmMailView claimed = service.send(OPERATOR, request(MailType.ACTIVITY, currency(1)));
-        store.rows.get(claimed.mailId()).claimedAtMs = NOW + 1;
-        GmMailRejectedException alreadyClaimed = assertThrows(GmMailRejectedException.class,
-                () -> service.withdraw(claimed.mailId()));
-        assertEquals(GmMailRejectedException.REASON_ALREADY_CLAIMED, alreadyClaimed.reasonCode());
+        GmMailView delivered = service.send(OPERATOR, request(MailType.ACTIVITY, currency(1)));
+        store.rows.get(delivered.mailId()).deliveryStatus = "DELIVERED";
+        GmMailRejectedException alreadyDelivered = assertThrows(GmMailRejectedException.class,
+                () -> service.withdraw(delivered.mailId()));
+        assertEquals(GmMailRejectedException.REASON_ALREADY_CLAIMED, alreadyDelivered.reasonCode());
+        assertTrue(alreadyDelivered.getMessage().contains("投递前"),
+                "消息要说清撤回的边界：" + alreadyDelivered.getMessage());
     }
 
     @Test
     void unknownMailFailsWithReadableMessage() {
-        GmMailService service = service(null, 500);
+        GmMailService service = service(null);
 
         IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
                 () -> service.withdraw(42L));
@@ -151,7 +144,7 @@ class GmMailServiceTest {
 
     @Test
     void unknownTypeIsRejectedByName() {
-        GmMailService service = service(null, 500);
+        GmMailService service = service(null);
         GmMailRequest bad = new GmMailRequest(USER, "PROMO", "t", "b", currency(1), "COMPENSATION", null);
 
         IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
@@ -159,109 +152,123 @@ class GmMailServiceTest {
         assertTrue(error.getMessage().contains("SYSTEM"), "要列出可选值：" + error.getMessage());
     }
 
-    /** 内存替身：只实现本用例用到的行为，避免为了测服务层去连真库。 */
-    private static final class FakeStore implements MailboxStore {
+    /** 内存 outbox 替身：只实现本用例用到的行为。 */
+    private static final class FakeOutbox implements MailOutboxStore {
 
-        private final Map<Long, MutableMail> rows = new LinkedHashMap<>();
-        private int unclaimed;
+        private final Map<Long, MutableRow> rows = new LinkedHashMap<>();
 
         @Override
         public void insert(Mail mail) {
-            MutableMail stored = new MutableMail(mail);
-            rows.put(mail.mailId(), stored);
-            unclaimed++;
+            rows.put(mail.mailId(), new MutableRow(mail));
         }
 
         @Override
-        public List<Mail> listVisible(long userId, long nowMs, int limit) {
-            List<Mail> result = new ArrayList<>();
-            for (MutableMail row : rows.values()) {
-                if (row.toMail().userId() == userId && row.withdrawnAtMs == null
-                        && row.toMail().expireAtMs() > nowMs) {
-                    result.add(row.toMail());
+        public Optional<OutboxMail> find(long mailId) {
+            MutableRow row = rows.get(mailId);
+            return row == null ? Optional.empty() : Optional.of(row.toOutboxMail());
+        }
+
+        @Override
+        public List<OutboxMail> listVisible(long userId, long nowMs, int limit) {
+            List<OutboxMail> result = new ArrayList<>();
+            for (MutableRow row : rows.values()) {
+                if (row.mail.userId() == userId && row.withdrawnAtMs == null
+                        && row.mail.expireAtMs() > nowMs) {
+                    result.add(row.toOutboxMail());
                 }
             }
             return result;
         }
 
         @Override
-        public int countUnclaimed(long userId, long nowMs) {
-            return unclaimed;
-        }
-
-        @Override
-        public Optional<Mail> find(long mailId) {
-            MutableMail row = rows.get(mailId);
-            return row == null ? Optional.empty() : Optional.of(row.toMail());
-        }
-
-        @Override
-        public boolean markRead(long mailId, long userId, long nowMs) {
-            MutableMail row = rows.get(mailId);
-            if (row == null || row.withdrawnAtMs != null) {
-                return false;
-            }
-            if (row.readAtMs == null) {
-                row.readAtMs = nowMs;
-            }
-            return true;
-        }
-
-        @Override
-        public boolean claim(long mailId, long userId, long nowMs) {
-            MutableMail row = rows.get(mailId);
-            if (row == null || row.claimedAtMs != null || row.withdrawnAtMs != null) {
-                return false;
-            }
-            row.claimedAtMs = nowMs;
-            unclaimed = Math.max(0, unclaimed - 1);
-            return true;
-        }
-
-        @Override
         public boolean withdraw(long mailId, long nowMs) {
-            MutableMail row = rows.get(mailId);
-            if (row == null || row.claimedAtMs != null || row.withdrawnAtMs != null) {
+            MutableRow row = rows.get(mailId);
+            if (row == null || !"PENDING".equals(row.deliveryStatus) || row.withdrawnAtMs != null) {
                 return false;
             }
             row.withdrawnAtMs = nowMs;
-            unclaimed = Math.max(0, unclaimed - 1);
             return true;
         }
 
         @Override
-        public Optional<Mail> find(long userId, long mailId) {
-            MutableMail row = rows.get(mailId);
-            return row == null || row.toMail().userId() != userId
-                    ? Optional.<Mail>empty() : Optional.of(row.toMail());
+        public List<OutboxMail> pending(int limit) {
+            List<OutboxMail> result = new ArrayList<>();
+            for (MutableRow row : rows.values()) {
+                if ("PENDING".equals(row.deliveryStatus) && row.withdrawnAtMs == null) {
+                    result.add(row.toOutboxMail());
+                }
+            }
+            return result;
         }
 
         @Override
-        public boolean withdraw(long userId, long mailId, long nowMs) {
-            MutableMail row = rows.get(mailId);
-            if (row == null || row.toMail().userId() != userId) {
-                return false;
+        public List<OutboxMail> deliveredAndWithdrawn(int limit) {
+            List<OutboxMail> result = new ArrayList<>();
+            for (MutableRow row : rows.values()) {
+                if ("DELIVERED".equals(row.deliveryStatus) && row.withdrawnAtMs != null) {
+                    result.add(row.toOutboxMail());
+                }
             }
-            return withdraw(mailId, nowMs);
+            return result;
+        }
+
+        @Override
+        public void markDelivered(long mailId, long nowMs) {
+            MutableRow row = rows.get(mailId);
+            if (row != null) {
+                row.deliveryStatus = "DELIVERED";
+                row.deliveredAtMs = nowMs;
+                row.attemptCount++;
+            }
+        }
+
+        @Override
+        public void markFailed(long mailId, String error) {
+            MutableRow row = rows.get(mailId);
+            if (row != null) {
+                row.deliveryStatus = "FAILED";
+                row.lastError = error;
+                row.attemptCount++;
+            }
+        }
+
+        @Override
+        public void recordAttempt(long mailId, String error) {
+            MutableRow row = rows.get(mailId);
+            if (row != null) {
+                row.lastError = error;
+                row.attemptCount++;
+            }
+        }
+
+        @Override
+        public void markWithdrawn(long mailId, long nowMs) {
+            MutableRow row = rows.get(mailId);
+            if (row != null) {
+                row.deliveryStatus = "WITHDRAWN";
+            }
         }
     }
 
-    /** 可变的存储行（替身内部用；真库由 SQL 维护这三列的 NULL 语义）。 */
-    private static final class MutableMail {
+    /** 可变的 outbox 行（替身内部用）。 */
+    private static final class MutableRow {
 
         private final Mail mail;
-        private Long readAtMs;
-        private Long claimedAtMs;
+        private String deliveryStatus = "PENDING";
+        private int attemptCount;
+        private Long deliveredAtMs;
         private Long withdrawnAtMs;
+        private String lastError;
 
-        private MutableMail(Mail mail) {
+        private MutableRow(Mail mail) {
             this.mail = mail;
         }
 
-        private Mail toMail() {
-            return new Mail(mail.mailId(), mail.userId(), mail.type(), mail.title(), mail.body(),
+        private OutboxMail toOutboxMail() {
+            Mail view = new Mail(mail.mailId(), mail.userId(), mail.type(), mail.title(), mail.body(),
                     mail.attachments(), mail.operator(), mail.reason(), mail.createdAtMs(),
-                    mail.expireAtMs(), readAtMs, claimedAtMs, withdrawnAtMs);
+                    mail.expireAtMs(), null, null, withdrawnAtMs);
+            return new OutboxMail(view, deliveryStatus, attemptCount, deliveredAtMs, lastError);
         }
     }
 }

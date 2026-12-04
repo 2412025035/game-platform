@@ -1,40 +1,0 @@
-
-´
-
-mail.protoplatform.cs.mail"]
-MailAttachmentEntry
-type (	Rtype
-defineId (RdefineId
-amount (Ramount"À
-	MailEntry
-mailId (RmailId
-mailType (	RmailType
-title (	Rtitle
-body (	RbodyG
-attachments (2%.platform.cs.mail.MailAttachmentEntryRattachments 
-createdAtMs (RcreatedAtMs
-
-expireAtMs (R
-expireAtMs
-read (Rread
-claimed	 (Rclaimed
-	claimable
- (R	claimable"'
-MailListRequest
-limit (Rlimit"{
-MailListResponse1
-mails (2.platform.cs.mail.MailEntryRmails
-	unclaimed (R	unclaimed
-status (	Rstatus"+
-MailReadRequest
-mailIds (RmailIds"b
-MailReadResponse
-updated (Rupdated
-	unclaimed (R	unclaimed
-status (	Rstatus"*
-MailClaimRequest
-mailId (RmailId"†
-MailClaimResponse
-outcome (	Routcome?
-granted (2%.platform.cs.mail.MailAttachmentEntryRgranted
-status (	Rstatusbproto3

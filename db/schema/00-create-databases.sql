@@ -24,33 +24,20 @@ CREATE DATABASE IF NOT EXISTS `platform_config`
   DEFAULT CHARACTER SET utf8mb4
   COLLATE utf8mb4_bin;
 
--- 通用物品系统的持有表（2026-11-24 加）：见 12-platform-item.sql。
--- 单独一个库而不是塞进 platform_config：物品是<b>高频写入</b>的玩家数据，
--- 与「随版本发布、低频写」的玩法配置混在一个库里，备份/回滚/权限都会互相牵制。
-CREATE DATABASE IF NOT EXISTS `platform_item`
-  DEFAULT CHARACTER SET utf8mb4
-  COLLATE utf8mb4_bin;
-
 -- GM 管理端（2026-11-25 加）：见 13-platform-gm.sql。
 -- 单独一个库：它存的是「谁在什么时候做了什么」这类证据，
--- 与玩家数据（platform_item）和版本化配置（platform_config）的生命周期、保留期、
--- 备份策略都不同；把证据和业务数据放一个库，备份一次就会把两者绑在一起。
+-- 与玩家数据和版本化配置的生命周期、保留期、备份策略都不同；
+-- 把证据和业务数据放一个库，备份一次就会把两者绑在一起。
 CREATE DATABASE IF NOT EXISTS `platform_gm`
   DEFAULT CHARACTER SET utf8mb4
   COLLATE utf8mb4_bin;
 
--- 奖励邮件（2026-11-30 加）：见 14-platform-mail.sql。
--- **不再塞进 platform_item**：邮件有独立的保留期与清理策略（过期邮件要按时间删/归档），
--- 而 user_item 是权威资产、永远不能按时间清。两套生命周期放一个库，会让清理脚本很危险。
--- 也不放进 platform_gm：邮件是<b>玩家的业务数据</b>（玩家要读、要领），
--- 而 platform_gm 存的是 GM 侧证据（审计、命令受理），保留期与访问方都不同。
-CREATE DATABASE IF NOT EXISTS `platform_mail`
-  DEFAULT CHARACTER SET utf8mb4
-  COLLATE utf8mb4_bin;
-
--- 区服级应用侧发号（2026-12-02 加）：见 15-platform-zone-seq.sql。
--- 单独一个库：它是「号段分配」这类运行期状态，既不是玩家资产（platform_item）、
--- 也不是 GM 证据（platform_gm）；与谁混在一起都会让备份/回滚的粒度错位。
-CREATE DATABASE IF NOT EXISTS `platform_zone`
-  DEFAULT CHARACTER SET utf8mb4
-  COLLATE utf8mb4_bin;
+-- 玩家数据（物品 / 流水 / 命令记录 / 邮箱）**不在这里建库**（2026-12-03 修订）。
+--
+-- 它们按 userId 归属，必须落玩家分片库 user_z<originZoneId>，结构见 20-player-schema.sql。
+-- 之前把它们拆成 platform_item / platform_mail 两个「功能库」是错的：
+--   * 同一玩家的资产被拆到两个库，领取/备份/迁移都要跨库协调；
+--   * 分片模式下 GM 只有一个连接，写一处、玩家从另一处读，邮件必然收不到；
+--   * 单库占位与分片结构并存，等于两套模型同时维护。
+-- 本地开发只需要一个玩家分片库（user_z18），由 92-local-resource-overlay.sql 建库、
+-- LocalResourceDbInitializer 把 20-player-schema.sql 应用上去。

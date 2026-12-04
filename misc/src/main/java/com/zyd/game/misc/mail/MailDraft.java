@@ -67,7 +67,7 @@ public record MailDraft(long userId, MailType type, String title, String body,
      *
      * <p><b>为什么 id 在这里传进来</b>：{@code gm_mail.MailId} 不用自增（那会强迫同步写库），
      * 而是在应用侧生成 —— 见 {@code misc.id.LocalIdGenerator} 与
-     * {@code platform/db/schema/14-platform-mail.sql} 的头部注释。
+     * {@code platform/db/schema/20-player-schema.sql} 的头部注释。
      *
      * @param mailId 应用侧生成的 id（&gt; 0）
      */

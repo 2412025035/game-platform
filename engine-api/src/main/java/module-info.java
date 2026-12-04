@@ -25,8 +25,13 @@
  * <h2>我是怎么定 requires 的</h2>
  * 出现在公开签名里的依赖写成 {@code requires transitive}：{@code MyByteBuffer} 与
  * {@code message.Response} 暴露 {@code ByteBuf}（netty-buffer，连带 netty-common）、
- * {@code EngineLogger} 暴露 slf4j 的 {@code Logger}、{@code MessageUtil} 暴露 protobuf 的
- * {@code MessageOrBuilder}。
+ * {@code EngineLogger} 暴露 slf4j 的 {@code Logger}。
+ * <p>
+ * protobuf 是唯一的例外（2026-12-02 改）：{@code MessageUtil} 的公开签名里确实有
+ * {@code MessageOrBuilder} / {@code TextFormat}，但 protobuf-java 是<b>自动模块</b>，
+ * {@code requires transitive} 指向它会让 javac 报
+ * {@code requires transitive directive for an automatic module}，所以这里只写 {@code requires} ——
+ * 消费方要用这些类型时必须自己声明 {@code requires com.google.protobuf;}。
  */
 module com.zyd.game.engine.api {
 
@@ -37,8 +42,13 @@ module com.zyd.game.engine.api {
         /** 日志出口：{@code EngineLogger} 的公开方法返回 slf4j 的 {@code Logger}，所以我用 transitive。 */
     requires transitive org.slf4j;
 
-            /** 消息工具直接用 protobuf 的 {@code MessageOrBuilder} / {@code TextFormat}；它出现在公开签名里，所以我也写成 transitive。 */
-    requires transitive com.google.protobuf;
+    /**
+     * 消息工具直接用 protobuf 的 {@code MessageOrBuilder} / {@code TextFormat}，这些类型也出现在
+     * 本模块的公开签名里。这里<b>不写</b> transitive：protobuf-java 是自动模块，
+     * {@code requires transitive} 指向自动模块必报 {@code requires transitive directive for an automatic module}
+     * （2026-12-02 改，理由与代价见 {@code com.zyd.game.protobuf.support} 的 module-info）。
+     */
+    requires com.google.protobuf;
 
     /**
      * 协议层（自有，{@code com.zyd.game.protobuf.support}）：{@code Message} 与 {@code ProtobufMessage}

@@ -19,7 +19,7 @@
 | # | 事实 | 不知道的后果 |
 |---|---|---|
 | 1 | **引擎只用 SLF4J 门面，日志绑定由你提供** | 启动失败，而且失败原因被 NOP logger 吞掉：只看到"引擎启动失败"，上方一行日志都没有 |
-| 2 | **配置路径只来自系统属性**（不从 classpath 猜） | 改了 `config/engine.yaml` 却不生效 —— 因为你改的不是引擎在读的那份 |
+| 2 | **配置路径优先取系统属性**；`mainserver` 未传 `-D` 时自动补模块自带的 `classpath:mainserver-config/`（显式 `-D` 仍然优先） | 改了外部 `config/engine.yaml` 却不生效 —— 因为你没传 `-D`，进程读的是模块自带那份 |
 | 3 | **配了就必须生效**：`tls` / `kcp.aead` / `perSessionKeys` 缺键一律**启动期失败** | 不会有"以为加密了、其实明文"这条路径，但会"少配一个键就起不来" |
 | 4 | **UDP / KCP 是两条通道**：可靠通道（TCP/WS）登录发凭证 → 数据通道认领 | 不做认领，数据通道上连心跳都收不到（引擎整包丢弃） |
 | 5 | **帧格式 `[4字节长度][1字节类型][消息体]`**（长度 = 类型+消息体，大端） | 长度算错 → 半截帧 → 数据报被丢弃并计数 |
@@ -532,13 +532,20 @@ serverObserver:
 
 装载后这两张表就是**物品定义的来源**：货币的「物品上限」→ 持有上限（0 或没配 = 不限）；
 材料没有持有上限列（它的「堆叠上限」是背包格子怎么装），所以按不限处理。
-物品**写**服务还要另配物品库（`-Dcom.zyd.game.itemStoreConfigPath`）；两者都在才装配，
+物品**写**服务还要另配物品库（`-Dcom.zyd.game.itemStoreConfigPath`，`routingMode=zone-prefix` 时
+`url` 可省，三张玩家资产表落 `user_z<originZoneId>`）；两者都在才装配，
 缺哪个启动日志会写「物品写服务不可用：缺什么」。装配成功后互调操作 `user.item.grant` 才登记
 （命令身份由调用方生成并携带，服务端只校验与判重）；没装配时该操作不存在，
 对端拿到的是 `UNSUPPORTED` 而不是「被业务拒绝」。
-装配后物品变更先进内存、按间隔批量刷库 ——**进程崩溃会丢「间隔 + 节拍」内的变更**（默认 1.2 秒）；
-**正常关服不会丢**：关服时在 8 秒预算内反复重试排空，仍不行就落盘到工作目录的
+装配后余额走**快照**（缓存权威：读与写都只碰缓存，定时把整行绝对值写回库），
+命令记录与流水走**只追加日志**（入队后批量写、靠唯一键幂等）。按间隔批量刷库 ——
+**进程崩溃会丢「间隔 + 节拍」内的余额变更**（默认 1.2 秒）；
+**正常关服不会丢**：关服时在 8 秒预算内反复重试排空，仍不行就把内存里的待落库内容落盘到工作目录的
 `item-flush-spill.jsonl`，下次启动自动补写（补写成功才删文件）。
+日志队列满（库长时间不可用）时溢出到本地 outbox：`-Dcom.zyd.game.itemOutboxDir`
+（默认工作目录下的 `item-outbox`），库恢复后自动回放、成功一段删一段 ——
+它必须放在本地持久卷上（容器重建会丢、不要放 NFS 共享）。写模式、落库顺序
+（快照 → 命令记录 → 流水）与「哪些表能延迟刷」见 `docs/storage-modes.md`。
 
 刷库节奏是通用抽象（`misc.writebehind`）：固定 200ms 节拍 + 每个模块自己的间隔
 （运营参数 **`<模块>.flushIntervalMs`**，物品是 `item.flushIntervalMs`，默认 1000、允许 200~10000 毫秒），
@@ -583,18 +590,48 @@ classpath 里没有 SLF4J 绑定时会打印一条 `No SLF4J providers were foun
 
 ### 3.6 玩家邮箱（`com.zyd.game.mailStoreConfigPath`，可选）
 
-奖励邮件的**读侧**在游戏服：GM 发信只往 `platform_mail`（`db/schema/14-platform-mail.sql`）写一行，
-玩家点「领取」时才真正把物品加进库存。**默认不配 = 玩家侧邮箱不可用**，
-三条命令都回 `status=mailDisabled`（不是「命令不存在」，那看起来像配置错误）。
+奖励邮件的**读侧**在游戏服：GM 受理时只写 `platform_gm.gm_mail_outbox`（`db/schema/13-platform-gm.sql`），
+由投递器 `MailOutboxDeliverMain`（下一节）按 `userId` 落到玩家分片 `user_z<originZoneId>.gm_mail`
+（`db/schema/20-player-schema.sql`）；玩家点「领取」时才真正把物品加进库存。
+**默认不配 = 玩家侧邮箱不可用**，三条命令都回 `status=mailDisabled`（不是「命令不存在」，那看起来像配置错误）。
 
 | 项 | 内容 |
 |---|---|
 | 系统属性 | `-Dcom.zyd.game.mailStoreConfigPath=<文件>`；**不设 = 不启用邮箱** |
-| 文件内容 | `url` 必填，`user` / `password` / `driver` 可选（与物品库同一份解析口径）；配了但文件不存在或没 `url` = **启动失败** |
+| 文件内容 | `routingMode=zone-prefix` 时 `url` 可省（路由与实例地址来自资源库）；其它模式 `url` 必填。`user` / `password` / `driver` 可选（与物品库同一份解析口径）；配了但文件不存在、缺 `url`（非 zone-prefix）、`routingMode` 写错 = **启动失败** |
 | 还要什么 | 物品写服务必须可用（物品库 `-Dcom.zyd.game.itemStoreConfigPath` + JSONL 配置）——领取要发物品，缺它邮箱装配不上，启动日志写原因 |
 | 判据 | 启动日志 `<EngineRuntimeExtension> 邮箱已启用（玩家侧 cmd 90_2_0 / 90_2_1 / 90_2_2 …）` |
 
-**客户端契约**（定义在 `platform/proto/mail/mail.proto`，`.ds` 与映射表同目录）：
+**投递（运维步骤，2026-12-03 起）**：GM 只写 outbox，邮件不会自己出现在玩家邮箱里。
+由离线 CLI 按 `userId → 原始区号 → user_z*` 落到分片，默认 **dry-run**（不写任何一行）：
+
+```powershell
+java -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 -cp <ops-toolkit classpath> `
+  com.zyd.game.gameserver.ops.mail.MailOutboxDeliverMain `
+  --gm-db=gm-db.properties `
+  --resource-db=resource-db.properties `
+  --apply
+```
+
+| 参数 | 说明 |
+|---|---|
+| `--gm-db` | `platform_gm` 连接配置（outbox） |
+| `--resource-db` | 资源库连接配置（`zoneconfig` / `logicdbsource` / `physicaldbsource`） |
+| `--limit` | 每轮上限，默认 200 |
+| `--mailbox-limit` | 每人未领取上限，默认 500（达到即判永久失败） |
+| `--shard-driver` | 分片驱动类名；缺省取 `--resource-db` 的 `driver`（含 `mariadb` 用 `jdbc:mariadb:`，否则 `jdbc:mysql:` + `permitMysqlScheme=true`） |
+| `--apply` | 真正执行；缺省 dry-run |
+| `--now-ms` | 覆盖当前时刻（演练 / 复现） |
+
+退出码 `0`=成功（含 dry-run）/ `2`=参数或配置错误 / `1`=执行失败，或 `--apply` 时本轮产生了永久失败
+（投递前已过期 / 邮箱已满 / 收件人 id 解不出区号）。**永久失败不会自己好**：需要人工处理
+（补 `--mailbox-limit` / 确认收件人 id / 重发一封新的）。连接或 SQL 报错只算「待重试」，行保持
+`PENDING`，下一轮自动再试。
+
+**为什么是离线 CLI**：投递要同时连 GM 库与全部玩家分片。放进游戏服等于游戏服持有 GM 证据库连接；
+放进 GM 进程等于 GM 持有全部分片凭据。做成「运维显式跑一次」的进程，凭据只在这次执行期间存在。
+
+**客户端契约**（定义在 `platform/proto/com/zyd/game/gameserver/user/mail/mail.proto`，`.ds` 与映射表同目录）：
 
 | cmd | 上行 | 下行 | 说明 |
 |---|---|---|---|
@@ -768,22 +805,22 @@ java -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 `
 
 - `kick_out_user *|all` = **这台服上的所有人**，只走本地、不扇出（与改造前一致）。
   要「让所有服的人都掉线」用 `reload_config kick`（广播链路）—— 两条命令各管一件事。
-- `kick_out_user <userId0[,userId1...]> [提示文案]` = **按用户投递**：本地优先，本地没有才按
-  `-Dcom.zyd.game.peer.userCallConfigPath=<文件>` 里的 `peers` **顺序**逐个问；第一个回「踢到了」
-  的就是目标，后面的不再问（按用户投递不维护「用户在哪台机器」的位置表）。
-- 配置键四个：`peers`（可选，逗号分隔的 `host:port`，**顺序就是询问顺序**，重复项自动去重）、
-  `deadlineMs`（缺省 2000，**每台**的超时；最坏耗时 ≈ 候选数 × 该值）、
-  `token`（可选；配了之后入站校验、出站携带）、
-  `zonePeers`（可选，`zoneId=host:port`，逗号分隔，一个区只能配一台）。
-  只配 `token` = 只校验入站、不向外问。
-- **路由怎么选**：配了 `zonePeers` 时，先读登录时写进 Redis 的当前位置（`sloc_`）→ 直接问该区那一台；
-  查不到位置才退回 `peers` 按顺序问。知道区号但 `zonePeers` 没配它 → 回 `NO_ROUTE`（改配置，不要重发）。
-  没配 `zonePeers` 时就是「按 `peers` 顺序逐个问」。
+- `kick_out_user <userId0[,userId1...]> [提示文案]` = **按用户投递**：本地优先；本地没有就按玩家 id 自动推导
+  目标进程（`userId` 的十进制前缀 = 原始区号 → 合服单元 → `ZoneResource.NodeId` → `nodeconfig.PeerHostPort`），
+  只问那一台；第一个回「踢到了」的就是目标。**不再需要手工维护「区 → 机器」的表**。
+- 配置键三个（`-Dcom.zyd.game.peer.userCallConfigPath=<文件>`，可整份不配）：
+  `peers`（可选，逗号分隔的 `host:port`，**只在解析不出位置时**按顺序问，作为兜底）、
+  `deadlineMs`（缺省 2000，**每台**的超时）、`token`（可选；配了之后入站校验、出站携带）。
+  只配 `token` = 只校验入站、不设兜底候选。**`zonePeers` 已删除**（旧的手工表；写了会报「不认识的键」）。
+- **什么时候能跨进程**：本进程配了 nodeId（`-Dcom.zyd.game.nodeId`，归属判定本来就要它）**且**资源库
+  `nodeconfig` 有节点行。两者任一缺失 = 只问本地（启动日志会说明是哪一条缺失），不会静默发网络请求。
+  **目标节点就是本机时返回空列表**（本地优先已经试过，不再自己调自己）。
 - 应答**逐用户**一行：`userId=… requestId=… kicked=… reason=… detail=…`，
   汇总行 `total=… kicked=… offline=… noRoute=… failed=…`；有 `noRoute` 或 `failed` 时结果码是 `17`。
-  - `USER_OFFLINE` = 本地与所有候选都**明确**说「不在我这」；
-  - `NO_ROUTE` = **路由解析失败**（知道用户在哪个区，但 `zonePeers` 没配那个区；或查不到位置又没有候选）。
-    这是配置问题，重发不会变好 —— 按 `detail` 补 `zonePeers` / `peers`；
+  - `USER_OFFLINE` = 本地与所有候选都**明确**说「不在我这」（目标就是本机、或所有候选都回了不在线）；
+  - `NO_ROUTE` = **路由解析失败**：`detail` 里带 `userId` / `originZoneId` / `unitId` / `nodeId`。
+    两种成因：`ZoneResource.NodeId` 没回填（0/未登记），或 `nodeconfig` 里没有该节点的 `PeerHostPort`。
+    这是**补库**问题，重发不会变好；
   - `FAILED` = 至少一台**没给出结论**（连不上 / 超时 / 口令不对 / 对方仍在执行）。
     它**不是**「不在线」；重发是安全的（接收方按 `requestId` 去重，已定案的会重放原结论）。
 - **`DUPLICATE` 只表示「对方还在执行、尚未定案」**：去重表现在记录的是**结论**，
@@ -795,7 +832,8 @@ java -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 `
   生产多服**建议配**，两端一致；不匹配回 `REJECTED/BAD_TOKEN`（不是成功，也不是「对端坏了」）。
 
 **客户端握手（热更第 3 步，cmd `90_1_0`）**：前两步（刷新缓存 / 让在线玩家退出）之后，客户端重连时
-上报本地各族版本，服务端只下发不一致的族。协议定义在 `platform/proto/config_handshake/config_handshake.proto`，
+上报本地各族版本，服务端只下发不一致的族。协议定义在
+`platform/proto/com/zyd/game/gameserver/module/activity/config_handshake.proto`，
 **不进外部工程**（`90_*` 前缀在外部映射里为 0 条，属于本工程自留段）。
 
 - **上行**：`ConfigHandshakeRequest{ entries[{family, version}] }` —— 一次报全部族；
@@ -813,14 +851,14 @@ java -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 `
 - **`status` 是给人看的**：`families=N consistent=M payloads=K`；没配玩法配置库是 `disabled`，
   配置链还没起来是 `notInitialized`（两者都不下发，但含义不同，客户端不该把前者当后者）。
 - **服务端挂载**：引擎的 `-Dcom.zyd.game.engine.protoDescSetPath` / `-Dcom.zyd.game.engine.protoMappingPath`
-  各用 `;` 追加 `platform/proto/config_handshake/ds` 与 `platform/proto/config_handshake/mapping`
- （两个路径必须一次性交给同一次加载）。
+  都指向 `platform/proto` 根（两个池都递归扫 `.ds` / `.xml`，一次读到全部协议面；
+  两个路径必须一次性交给同一次加载）。
 - **mock 客户端**（验协议用，不依赖外部工程）：
 
 ```
-java -cp <mainserver 运行期 classpath> com.zyd.game.gameserver.dev.ConfigHandshakeClient \
+java -cp <ops-toolkit 运行期 classpath> com.zyd.game.gameserver.ops.ConfigHandshakeClient \
      --host=127.0.0.1 --port=60431 \
-     --ds=G:/c5001D_JDK21/platform/proto/config_handshake/ds/config_handshake.ds \
+     --ds=G:/c5001D_JDK21/platform/proto/com/zyd/game/gameserver/module/activity/ds/config_handshake.ds \
      --client=probe_reward=0
 ```
 
@@ -828,16 +866,17 @@ java -cp <mainserver 运行期 classpath> com.zyd.game.gameserver.dev.ConfigHand
   （`--client=probe_reward=9`）应当只回 `consistent`；再报一个**过时**版本（例如 `8`）应当整族下发当前版本 ——
   这三条分别对应「客户端什么都没有」「已是最新」「还停在旧版本」，最后一条才是热更真正的路径。
   报一个**服务端已经没有**的族（例如服务端删掉一族之后）会回 `version=0` + 空内容，客户端据此清本地缓存。
-  探针侧对应 `--extra-proto=<platform/proto/config_handshake>` + `--handshake-ds=<.../config_handshake.ds>`，
-  多个自有协议面用 `;` 分隔（例如再挂 `platform/proto/mail`）：
-  `--extra-proto=<...>\config_handshake;<...>\mail`。
+  探针侧对应 `--extra-proto=<platform/proto/com/zyd/game/gameserver/module/activity>` +
+  `--handshake-ds=<.../config_handshake.ds>`，多个自有协议面用 `;` 分隔
+  （例如再挂 `.../user/mail` 与 `.../user`）：
+  `--extra-proto=<...>\module\activity;<...>\user\mail;<...>\user`。
   判据行是 `LAUNCHER_CONFIG_HANDSHAKE_FIRST` / `_SECOND` / `_THIRD`（没配玩法配置库时打 `_DISABLED`）。
 
 **发一版玩法配置**（运维工具，不启动引擎；库连接同样用 `-Dcom.zyd.game.gameplayConfig.dbProperties`）：
 
 ```
 java -Dcom.zyd.game.gameplayConfig.dbProperties=<文件> \
-     com.zyd.game.gameserver.dev.GameplayConfigPublishProbe \
+     com.zyd.game.gameserver.ops.GameplayConfigPublishProbe \
      --family=probe_reward --entries=reward.daily=120,reward.weekly=700 --operator=<谁>
 ```
 
@@ -882,7 +921,7 @@ java -Dcom.zyd.game.params.dbProperties=<文件> ...   # 不设 = 不启用
 
 | 项 | 值 |
 |---|---|
-| 作用 | 物品写缓存多久批量刷一次库；它同时是「进程崩溃最多丢多久的变更」 |
+| 作用 | 物品的余额快照与追加日志多久落一次库；它同时是「进程崩溃最多丢多久的余额变更」 |
 | 默认 | `1000`（毫秒）—— 与引入参数之前的行为一致 |
 | 允许 | `200` ~ `10000`；越界**夹住**并记一条 WARN（不静默按越界值执行） |
 | 生效方式 | 调度器固定 200ms 节拍，每轮读快照判断该不该刷 → 改值后最多等一次参数刷新，或 `reload_config` 立刻生效 |
@@ -927,8 +966,9 @@ java -Dcom.zyd.game.params.dbProperties=<文件> ...   # 不设 = 不启用
 - **周期刷新仍在**：两张配置表 30 秒、区服列表 60 秒。跨进程广播要**显式**触发
   （`reload_config broadcast`）—— 多开时其余服不会自己知道；没配广播就是各自等自己那一轮。
 
-**怎么自测这条通道**：跑 `mainserver` 的 `com.zyd.game.gameserver.dev.OwnEngineLoginProbe --flow=admin`
-（参数与另两个探针一致：`--source-config-dir` / `--proto-root` / `--work-dir` / `--port` / `--zone`）。
+**怎么自测这条通道**：跑 `ops-toolkit` 的 `com.zyd.game.gameserver.ops.OwnEngineLoginProbe --flow=admin`
+（参数与另两个探针一致：`--source-config-dir` / `--proto-root` / `--work-dir` / `--port` / `--zone`；
+前两项可以写进工作目录的 `ops.properties`，模板见 `ops-toolkit/ops.properties.example`）。
 它一次覆盖「回包 + 计数 + 未知命令回 `15` + 不支持的能力回 `17` + 两次 `reload_proto` + `reload_config` 轮数上涨」，
 最后打一行 `OWN_ENGINE_LOGIN_OK`。
 
@@ -1048,6 +1088,85 @@ GM 自己只写管理库（`platform_gm`）：审计日志与发放命令的受�
 
 > GM 不继承 platform 父 pom（历史上是因为父 pom 钉 slf4j 1.7.36 / log4j2 2.17.2，与 Boot 4.2 的 slf4j 2.x 混搭会在启动期崩；2026-12-01 父 pom 已升到 slf4j 2.0.20 + log4j2 2.26.1，但 GM 仍由 Boot 父层治理版本 —— 回归要重做一次启动验证）。
 > 代价是 GM 的 `version` 必须与父 pom 一致，有守卫用例；细节见 `gm/README.md` 与 `gm/pom.xml` 注释。
+
+### 4.4 给分片库与单库批量执行 DDL（离线工具 `DdlBatchMain`）
+
+玩家库（`user_z<zoneId>`）与单元库（`zone_u<unitId>`）会随开服 / 合服不断增加，而且可能分布在
+不同云 MySQL 实例上；资源库与 `platform_*` 单库也需要同一套幂等脚本。给它们加列 / 建表用离线工具，
+**不要手工逐个库执行**：
+
+```powershell
+$env:JAVA_HOME='C:\Users\dell\.jdks\ms-25.0.4.1'
+cd platform
+mvn -B -o -q -pl ops-toolkit dependency:build-classpath -Dmdep.outputFile=target\cp.txt -Dmdep.includeScope=test
+$cp = "ops-toolkit\target\classes;$(Get-Content ops-toolkit\target\cp.txt -Raw)"
+# 口令只放仓库外的 properties（键：url / user / password，可选 driver）
+& "$env:JAVA_HOME\bin\java.exe" '-Dstdout.encoding=UTF-8' '-Dstderr.encoding=UTF-8' -cp $cp `
+  com.zyd.game.gameserver.ops.ddl.DdlBatchMain `
+  --credentials=C:\secure\resource-db.properties `
+  --sql=db\schema\11-platform-config.sql `
+  --scope=config --dry-run
+```
+
+- **单库例子**（上面这条）：`--scope=config` 对应 `platform_config`，脚本里的 `USE platform_config`
+  与 scope 一致。**分片库**用 `--scope=user|zone|all`，脚本里不要写 `USE`（目标库由工具切）；
+  脚本里的 `USE` 与目标库不一致时工具会拒绝执行（防止「报告写 config、实际改 item」）。
+
+- **库清单从哪来**：分片范围（`--scope=user|zone|all`）的实例（地址 + 账号）来自资源库
+  `LogicDbSource` / `PhysicalDbSource`；`--credentials` 的 `url` 必须指向**资源库**
+  （工具从它读这三张表）；库名来自每个实例的 `SHOW DATABASES`（`user_z<数字>` / `zone_u<数字>`，
+  **完整匹配** —— `user_z7_backup` 这类备份库不会被改）。
+  单库范围（`--scope=resource|config|gm|warzone`）的库名固定（`resource` /
+  `platform_config` / `platform_gm` / `platform_warzone`），
+  实例来自 `--credentials`；**scope 与脚本必须对得上**（把 gm 脚本给 `--scope=config` 会得到空计划并失败）。
+  未在资源库登记的分片库不会被执行（服务端本来也用不了它）。
+- **参数可以更少**：把 `--credentials` 的路径写进工作目录 `ops.properties` 的 `dbProperties`
+  （模板 `ops-toolkit/ops.properties.example`），命令行就只剩 `--sql` 与 `--scope`。
+- **脚本必须幂等**：`CREATE TABLE IF NOT EXISTS` / 先查 `information_schema` 再 `PREPARE`。
+  工具**不提供**事务回滚（MySQL 的 DDL 隐式提交）；`/*! ... */` 可执行注释会被<b>拒绝</b>
+  （当注释丢掉等于静默少执行一条语句）。
+- **失败即停**：报告里写「已成功 / 失败库 + 原始错误（含第几条语句）/ 剩余未执行」，
+  修好后**整批重跑**即可（已成功的库再跑一遍是空操作）。报告默认写 `ddl-batch-report.txt`。
+- **退出码**：`0` 全部成功（或 dry-run 打印了计划）；`2` 参数/配置错误或**计划为空**
+  （没有匹配的库 —— 静默成功会被读成「已经建好」）；`1` 执行失败。
+- 驱动不进本模块依赖（MySQL Connector/J 是 GPL-2.0）：把驱动 jar 放进 classpath 即可；
+  MariaDB Connector/J 需要在 URL 上加 `permitMysqlScheme=true`。
+
+### 4.5 临时查库 / 跑一条 SQL / 导出 CSV（离线工具 `sql-console`）
+
+要「看一眼某张表」「跑一条修正语句」「把结果导成 Excel 能打开的 CSV」时，用 `tools/sql-console`：
+本机起一个页面，连 MySQL / MariaDB 执行 SQL。**它不随游戏服上线**，也不改任何配置。
+
+```powershell
+# 源码树（第一次会先用 Maven 构建，之后秒起）
+cd platform\tools\sql-console
+.\start-sql-console.cmd                 # 浏览器自动打开 http://127.0.0.1:8766/
+.\start-sql-console.cmd -Port 9000 -NoBrowser
+```
+
+- **发行包**（不装 Maven / 不碰源码）：`mvn -pl :sql-console package` 产出
+  `tools/sql-console/target/sql-console-1.0.0-deploy.zip`，解压后双击 `bin\start-sql-console.cmd`。
+  包内说明见 `src/main/dist/README.md`。
+- **URL 怎么写**：默认驱动是 MariaDB Connector/J（LGPL-2.1）——
+  `jdbc:mariadb://host:3306/db`；连 MySQL 服务器用 `jdbc:mysql://host:3306/db?permitMysqlScheme=true`。
+  换 MySQL 原生驱动：把 jar 放进 `lib\`，在连接的「驱动类名」里填 `com.mysql.cj.jdbc.Driver`，
+  URL 不用改。
+- **执行语义**：输入框按 `;` 切成多条语句逐条执行（引号里 / 注释里的分号不切）；
+  **一条失败就停**，页面指出「第几条失败、错误是什么」；同一个连接是常驻会话，
+  `SET` 的会话变量与 `START TRANSACTION` 之后的未提交事务会保留到断开为止。
+- **页面预览**：每个结果集最多取回 `-MaxRows` 行（默认 **10000**，超出标记「已截断」）；
+  页面分批渲染（先 200 行，点「再显示 500 行」继续追加）—— 一次把上万行铺进 DOM 会把页面卡死。
+- **导出 CSV**：点「导出全部 CSV」会**重新执行那条查询**并流式写出全部行（不受 `-MaxRows` 限制，
+  服务端不保留结果集，内存只随一行增长）。所以：导出的是「导出那一刻」的数据；只支持查询语句
+  （`UPDATE` / `DELETE` 不提供导出 —— 重放会第二次改数据）；中途失败时 CSV 末尾会有一行
+  `# 导出中断：...`。文件带 UTF-8 BOM，Excel 打开中文不乱码。
+- **配置与历史**：默认在 `%USERPROFILE%\.zyd-sql-console\`（`profiles.json` / `history.json`，
+  历史保留最近 300 条）。**勾了「记住口令」的连接，口令明文存在 `profiles.json`**（与
+  ops-toolkit 的 credentials properties 同一种做法）；不勾则只在进程内存里。用 `-State <目录>` 改位置。
+- **只绑 `127.0.0.1`、不做认证**：页面能对配置里的任意连接执行任意 SQL（含 `DROP`）。
+  不要改成对外监听、也不要把端口转发出去；需要远程使用时走受控隧道并在前面加认证。
+- **它不该做的事**：批量建表 / 加列用 §4.4 的 `DdlBatchMain`（有分片库发现、计划、报告）；
+  控制台适合「少量、看得见结果」的操作。
 
 ---
 
@@ -1256,8 +1375,8 @@ EventLoop，配置级）；② 会话处理 offload 到线程池（引擎侧改�
 | `reload_proto` 回 `17` | 有处理器重载失败（`.ds` 或映射表坏了） | 正文是 `handlers=N failures=M [type=…: 根因]`；按 type 去查那个处理器的 proto 路径 |
 | `reload_config broadcast` 回 `17` 且正文有 `broadcast=disabled` | 本进程没配 `-Dcom.zyd.game.peer.reloadBroadcastConfigPath`（或配了但文件里没有 `peers`） | 这是**如实回报**（本地刷新已生效，只是没扇出）。要广播就补 `peers`；叶子节点（只被通知）忽略即可 |
 | `reload_config broadcast` 回 `17` 且逐台明细里有 `FAIL` | 那一台连不上 / 口令不对（`BAD_TOKEN`）/ 对端刷新失败 | 按明细里那台的原因处理，然后**只补那几台**（重发整批会把已刷的服再刷一遍） |
-| `kick_out_user <id>` 回 `offline=1` 而玩家其实在线 | 该用户不在本服，且 `peers`/`zonePeers` 里没有他所在的服（或没配 `-Dcom.zyd.game.peer.userCallConfigPath`） | 补配置；单服部署这是正确结论（只有这一台） |
-| `kick_out_user <id>` 回 `noRoute=1` 且 `reason=NO_ROUTE` | **路由解析失败**：`detail` 里的 `UNKNOWN_LOCATION` = 查不到位置且没配 `peers`；`zoneId=N 没有配对端` = `zonePeers` 漏了这个区 | 按 `detail` 补配置后重发。这是配置问题，**重发原命令不会变好**。核对位置：`redis-cli get sloc_<userId>` |
+| `kick_out_user <id>` 回 `offline=1` 而玩家其实在线 | 目标单元归本节点（本地优先没踢到），或本进程还没配 nodeId / `nodeconfig` 为空（只问本地），或解析失败时 `peers` 兜底问了一遍都不在 | 先看启动日志里「按用户投递只问本地」的原因；单服部署这是正确结论（只有这一台） |
+| `kick_out_user <id>` 回 `noRoute=1` 且 `reason=NO_ROUTE` | **路由解析失败**：`detail` 里的 `UNKNOWN_LOCATION` = 区号在拓扑里查不到所属单元（且没配 `peers` 兜底）；`nodeId=0`/`未登记` = `ZoneResource.NodeId` 没回填；`在 nodeconfig 里查不到 peerHostPort` = 节点目录缺行 | 按 `detail` 补库（`ZoneResource.NodeId` / `nodeconfig`）后重发。这是数据问题，**重发原命令不会变好** |
 | `kick_out_user` 逐用户 `reason=FAILED` | 至少一台候选没给结论（连不上 / 超时 / 口令不对 / 对方仍在执行） | 看 `detail` 里的 peer；用应答里的 `requestId` 搜对端日志，区分「没发出」与「执行了但应答丢了」 |
 | 对端回 `BAD_TOKEN` | 两端 `token` 不一致，或发起方没配 | 对齐 `-Dcom.zyd.game.peer.userCallConfigPath` 里的 `token`；这是拒绝，**不等于**人不在线 |
 | 对端明细是 `ok … unchanged` | 对端加载到的内容与你一样（同一个版本） | 这是**正常结论**，不是失败：它没有重读、也没有踢人。要确认对端真的换了内容，看它的日志 `<PeerReloadOperation> … 已刷新（本进程 fingerprint A → B）` |
@@ -1265,7 +1384,7 @@ EventLoop，配置级）；② 会话处理 offload 到线程池（引擎侧改�
 | 日志出现 `dangling>0` 的 WARN | 协议删了消息、映射表没跟着改（两个池的重载语义相反：描述符整体替换、映射累积） | 补映射或删映射后重新 `reload_proto`；**不会自动清理**，别指望它自己好 |
 | 配置握手（cmd `90_1_0`）回 `status=disabled` | 本服没配 `-Dcom.zyd.game.gameplayConfig.dbProperties`（默认部署） | 这是**如实回报**：本服没有玩法配置。要启用就配库，不是故障 |
 | 配置握手回 `status=notInitialized` | 配置链还没起来（握手来得太早，或单测里没跑配置链） | 看启动日志 `ConfigCaches 配置缓存已就绪`；客户端稍后重试即可，别把它当成 `disabled` |
-| 配置握手连不上 / 服务端报 `NOT EXIST cmd2Msg mapping! cmd=0_0` | 引擎的 `-D…protoDescSetPath` / `-D…protoMappingPath` 没把 `platform/proto/config_handshake/ds`、`.../mapping` 追加进去（或用了没 `install` 的旧 engine jar） | 两个路径用 `;` 追加、**一次性**加载；改 engine 后先 `mvn install` 再跑（探针用的是本地仓库里的 jar） |
+| 配置握手连不上 / 服务端报 `NOT EXIST cmd2Msg mapping! cmd=0_0` | 引擎的 `-D…protoDescSetPath` / `-D…protoMappingPath` 没指向 `platform/proto` 根（或用了没 `install` 的旧 engine jar） | 两个路径都指向 `platform/proto`（或 `;` 追加各协议面目录）、**一次性**加载；改 engine 后先 `mvn install` 再跑（探针用的是本地仓库里的 jar） |
 
 ---
 

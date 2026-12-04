@@ -47,7 +47,7 @@ actor 与 lane 都不可用时返回 `EXCEPTION` 并打 WARN（不静默丢弃�
 
 ### 3.1 形状：操作名 + 有类型载荷，**不传代码**
 
-沿用 `server-rpc` 已有的 `peer` 契约（`proto/peer/peer.proto` + `peer.contract` 包）：
+沿用 `server-rpc` 已有的 `peer` 契约（`proto/com/zyd/game/rpc/peer/peer.proto` + `peer.contract` 包）：
 
 - 操作名由 `@PeerContract` 前缀 + 方法名生成（`CrossServerContracts` 与 `PeerRemotes` 同一套规则）；
 - 载荷是 `PeerMethodCodec` 编出来的字节，**不含任何 Java 类型信息**；

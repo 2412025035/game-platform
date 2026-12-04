@@ -31,19 +31,19 @@ gm:
     cors:
       allowed-origins: ${GM_CORS_ALLOWED_ORIGINS:}
 
-  # 操作员表。**故意不配**：管理端不提供「无认证」模式，缺这个键时进程会拒绝启动
-  # （异常里会指名缺哪个键）。配置形态如下，password 必须是 GmPasswordHash 生成的整串摘要：
-  #
-  # security:
-  #   operators:
-  #     - username: ops
-  #       password: "{bcrypt}$2a$10$...."
-  #       roles:
-  #         - GM_VIEWER
-  #
-  # 明文与 {noop} 都会被拒绝：配置会进入部署包、备份与日志粘贴。
-  # 摘要怎么生成见 gm/README.md 的「生成口令摘要」（发布件是 fat jar，不能用 -cp 直接调）。
-  #
+    # 操作员表。模块自带一个本地开发用的默认操作员（admin），所以 IDE 里零参数就能起。
+    # **部署必须覆盖**：环境变量 GM_OPERATOR_USERNAME / GM_OPERATOR_PASSWORD_HASH 优先。
+    # password 必须是 GmPasswordHash 生成的整串摘要（带 {bcrypt} 前缀）；明文与 {noop} 都会被拒绝
+    # —— 配置会进部署包、备份与日志粘贴，明文一旦写进去就等于泄漏。
+    # 下面这份摘要对应的明文是 admin，仅限本机开发（用户已授权把本机开发口令写进仓库配置）。
+    # 摘要怎么生成见 gm/README.md 的「生成口令摘要」（发布件是 fat jar，不能用 -cp 直接调）。
+    operators:
+      - username: ${GM_OPERATOR_USERNAME:admin}
+        password: "${GM_OPERATOR_PASSWORD_HASH:{bcrypt}$2a$10$z4O772ljmivSYoaBDkxr3eSm3WGA3TEOWdtd8WeTcAXwiHI4YDS0y}"
+        roles:
+          - GM_VIEWER
+          - GM_OPERATOR
+
   # 物品查询：GM 只问一台游戏服（当前接的那台），不维护候选清单与路由 —— 那是所有者的职责。
   # 不配 host 时物品接口回 503 ITEM_PEER_NOT_CONFIGURED（不是空背包）。
   item:
@@ -56,13 +56,14 @@ gm:
 
   # 审计：默认开启，每条请求一行，写进 GM 自己的管理库（platform_gm）。
   # 关掉要显式配 enabled=false，启动日志会留一条 WARN —— 关审计等于放弃追责能力。
-  # 连接信息走环境变量，口令不进仓库（这是红线）。
+  # 默认值指向本机开发库（platform_gm，初始化见 db/schema/13-platform-gm.sql），
+  # 所以 IDE 里零参数就能起；部署方必须用环境变量覆盖下面三项（生产口令不进仓库）。
   audit:
     enabled: ${GM_AUDIT_ENABLED:true}
     jdbc:
-      url: ${GM_AUDIT_DB_URL:}
-      username: ${GM_AUDIT_DB_USER:}
-      password: ${GM_AUDIT_DB_PASSWORD:}
+      url: ${GM_AUDIT_DB_URL:jdbc:mysql://127.0.0.1:3306/platform_gm?permitMysqlScheme=true}
+      username: ${GM_AUDIT_DB_USER:root}
+      password: ${GM_AUDIT_DB_PASSWORD:Zyd123456}
       # 留空按 URL 自动发现。仓库不声明 GPL 的 MySQL 驱动，由部署方放进发行根。
       driver: ${GM_AUDIT_DB_DRIVER:}
 

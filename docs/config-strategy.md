@@ -125,7 +125,7 @@ DB 唯一真正的优势是「不发版改变 + 可审计 + 可限权」，这�
 
 | 例子 | 是什么 | 存放 |
 |---|---|---|
-| `platform_item.user_item` | 某个玩家的持有量 | **库**（玩家数据） |
+| `user_z<originZoneId>.user_item` | 某个玩家的持有量 | **库**（玩家数据，按 `userId` 归属分片） |
 | `ItemCatalogFile` / 物品定义表 | 哪些物品合法、上限多少 | **文件**（配置） |
 
 **判据：这一行是「所有人共用的定义」还是「某个人自己的状态」？** 前者文件，后者库。
@@ -470,7 +470,7 @@ CREATE TABLE config_override (
 **已实现（2026-11-27）：运营参数的 base 写入**（`config-export` 的 `ParamPublish*`）
 
 ```powershell
-java -cp config-export/target/classes;<gson jar> com.zyd.game.config.export.ParamPublishMain `
+java -cp tools/config-export/target/classes;<gson jar> com.zyd.game.config.export.ParamPublishMain `
   --env=dev --version=12 `
   --current=<本次参数快照 params.jsonl> `
   --previous=<上一次导出的快照>        # 可选；缺 = 全部算新增
@@ -615,8 +615,8 @@ fail-closed 配置这些坑踩过一遍，不需要再验证一次。
    POI 必须打开工作簿才知道哪张 Sheet 变了，自动跳过省不到解析时间，只会让人以为它跳错了。
 
 **界面库（2026-11-27）**：**Vue 3.5.13 + Element Plus 2.8.8**（都是 MIT，已登记
-`THIRD-PARTY-LICENSES.md` §3）。前端源码在 `config-export/frontend/`（Vite + SFC），
-**构建产物提交在** `config-export/src/main/resources/studio/`。
+`THIRD-PARTY-LICENSES.md` §3）。前端源码在 `tools/config-export/frontend/`（Vite + SFC），
+**构建产物提交在** `tools/config-export/src/main/resources/studio/`。
 
 **为什么不引 CDN、也不让 `mvn install` 依赖 node**：
 
@@ -629,7 +629,7 @@ fail-closed 配置这些坑踩过一遍，不需要再验证一次。
 **重建前端**（只有改 UI 时才需要）：
 
 ```powershell
-cd platform\config-export\frontend
+cd platform\tools\config-export\frontend
 npm install        # 首次
 npm run build      # 产物写到 ../src/main/resources/studio/，提交它
 ```
@@ -658,14 +658,14 @@ npm run build      # 产物写到 ../src/main/resources/studio/，提交它
 **入口**：`java -cp "<config-export 的 classpath>" com.zyd.game.config.export.ConfigStudioMain
 --port=8765 --root=platform\export`（默认只监听 127.0.0.1；端口与 gm 的 17000 错开）。
 
-**一键启动**：`platform\config-export\start-config-studio.cmd`（自动定位 JDK 25+ 与 Maven、构建
+**一键启动**：`platform\tools\config-export\start-config-studio.cmd`（自动定位 JDK 25+ 与 Maven、构建
 `config-schema` + `config-export` 后起服务；描述符根默认 `platform/export`，
 产物按规则推导为 `platform/common_conf`）。
 
-**发行包**（2026-12-01）：`mvn -pl config-export -am package` 产出
-`config-export/target/config-export-1.0.0-deploy.zip`（同目录还有 `-deploy/` 与 `.tar.gz`），
-布局见 `config-export/src/main/assembly/assembly.xml`，使用者说明见
-`config-export/src/main/dist/README.md`。包内 `bin/start-config-studio.cmd` 与源码树是
+**发行包**（2026-12-01）：`mvn -pl tools/config-export -am package` 产出
+`tools/config-export/target/config-export-1.0.0-deploy.zip`（同目录还有 `-deploy/` 与 `.tar.gz`），
+布局见 `tools/config-export/src/main/assembly/assembly.xml`，使用者说明见
+`tools/config-export/src/main/dist/README.md`。包内 `bin/start-config-studio.cmd` 与源码树是
 **同一份脚本**：靠 `bin\` 的同级有没有 `lib\` 判断走发行包还是源码树布局。
 
 **目录记忆**（2026-11-30 用户定）：页面用下拉框保留最近用过的描述符目录（最多 10 个，
@@ -849,7 +849,7 @@ TSV 因为制表符就是空白，默认 word-diff 即可逐字段高亮。
 
 **已验证（2026-11-26）**：
 
-- `mvn -pl config-schema,config-export test` → **85 条用例全绿**（8 + 77），`BUILD SUCCESS`；
+- `mvn -pl tools/config-schema,tools/config-export test` → **85 条用例全绿**（8 + 77），`BUILD SUCCESS`；
 - **真实工作簿端到端**（`platform/export/物品/物品表.xlsx` 的 `基础货币` Sheet，190 行 × 16 列，
   声明 16 个字段）：**0 条错误、1 条警告**（63 个公式单元格汇总成一条）；
   导出 `currency.jsonl` **188 行**，键按声明顺序、空值省略、数字不带小数点；
@@ -872,7 +872,7 @@ TSV 因为制表符就是空白，默认 word-diff 即可逐字段高亮。
 
 **读侧落地与复跑（2026-11-26，描述符移入 `config-schema` 之后）**：
 
-- `mvn -pl config-schema,config-export,misc test` → **299 条全绿**（`config-schema` 8 +
+- `mvn -pl tools/config-schema,tools/config-export,misc test` → **299 条全绿**（`config-schema` 8 +
   `config-export` 77 + `misc` 214；跳过的 2 条是需要真实数据库的 JDBC 用例）；
 - 读侧第一版（按描述符校验的 `JsonlLoader`，**已删除**）第一次编译后暴露一个真实缺陷：
   它在校验之后**照样**把行交给 `fromJson`，于是「id 不是整数」变成一句与行号无关的
@@ -886,7 +886,7 @@ TSV 因为制表符就是空白，默认 word-diff 即可逐字段高亮。
 
 **第一个消费方（`currency`）与第二张表（`stuff`）已接上（2026-11-26 下午）**：
 
-- `mvn -pl config-schema,misc,mainserver test` → **797 条全绿**（`config-schema` 8 +
+- `mvn -pl tools/config-schema,misc,mainserver test` → **797 条全绿**（`config-schema` 8 +
   `misc` 221 + `mainserver` 568；跳过的 13 条是需要真实数据库 / 外部环境的用例）；
 - **端到端（真实产物）**：`export/物品/item.prop.table.xml` 一次导出两个产物
   （`currency.jsonl` 188 行、`stuff.jsonl` 15 行，清单两条记录）→
@@ -1082,7 +1082,7 @@ public record LoadedTable<T>(String tableName, List<T> rows, Map<String, T> byKe
    `generic-item-system-2026-11-24.md` 与 `reliable-delivery-design-2026-11-24.md`。
 10. ✅ **可视化 `config-studio`（2026-11-27 完成）**：JDK HttpServer + Vue 3 / Element Plus（Vite 构建，
     产物提交进仓库）；目录点选、产物目录自动推导为**描述符根的同级 `common_conf`**；多工作簿合成一份清单。
-    详见 §11 与 `config-export/src/test/.../StudioBundleTest`（改前端忘了 build 会红）。
+    详见 §11 与 `tools/config-export/src/test/.../StudioBundleTest`（改前端忘了 build 会红）。
 11. ✅ **发布/落库（2026-11-27 全链路完成）**：`ParamPublishMain`（只写 base 的增量 SQL + 遮蔽报告）→
     `misc.configparam`（`override ?? base` 合并）→ `misc.configparam.publish`（覆盖写入，
     先撤销旧的再插入、同一事务）→ GM 的 `/api/gm/config-params` 三接口 + 界面第 5 个页面 →

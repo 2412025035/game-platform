@@ -47,8 +47,12 @@ module com.zyd.game.engine {
      */
     requires transitive com.zyd.game.protobuf.support;
 
-    /** protobuf 运行时：{@code MessageUtil} 直接用 {@code MessageOrBuilder} / {@code TextFormat}。 */
-    requires transitive com.google.protobuf;
+    /**
+     * protobuf 运行时：{@code MessageUtil} 直接用 {@code MessageOrBuilder} / {@code TextFormat}。
+     * 不写 transitive 的理由与代价见 {@code com.zyd.game.protobuf.support} 的 module-info
+     * （自动模块不能作为 transitive 目标而不告警，2026-12-02 改）。
+     */
+    requires com.google.protobuf;
 
     /** Netty：公开签名里出现 {@code ByteBuf}，故 transitive。 */
     requires transitive io.netty.buffer;

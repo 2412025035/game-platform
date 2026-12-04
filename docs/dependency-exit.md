@@ -11,7 +11,7 @@
 **发行包就不可对外分发**，这与代码写得好不好无关。
 
 判定方式（可复核）：逐个打开构件 pom 找 `<licenses>`。2026-11-18 实测
-`mainserver` 运行期依赖 110 个，其中 `com.cokutau.*` 共 **14 个，全部没有 `<licenses>`**。
+`mainserver` 运行期依赖 110 个，其中 `com.legacy.*` 共 **14 个，全部没有 `<licenses>`**。
 
 ## 1. 已经退掉的十二个（2026-11-19）
 
@@ -20,18 +20,18 @@
 
 | 构件 | 原来是谁带进来的 | 怎么退的 | 为什么安全 |
 |---|---|---|---|
-| `com.cokutau.common:kurmi` 1.0.32 | mainserver 直接声明 | 删掉该依赖 | 远程对象（RMI）那套已整体删除，源码零引用 |
-| `com.cokutau.common:kudao` 1.0.37 | mainserver 直接声明 | 删掉该依赖 | 源码零引用（数据访问走自有 `data-support`） |
-| `com.cokutau.game:jdbcmonitor` 1.0.2 | `dbconnector` 传递 | 在 `kumisc` 上加 `<exclusion>`（**必须写在 kumisc 上**：它用版本范围声明 dbconnector，写在 dbconnector 上的排除不生效） | 只在 `enableJdbcMonitor=true` 时被反射用上；**p6spy 是开发期的 SQL 排查工具，不是运行期能力**，共享/生产配置保持 `false`。**2026-11-19 起** `DbMonitorPreflight` 会在启动期硬失败并指名库组/库，不再依赖「默认关」 |
-| `com.cokutau.protocol:message-api` 1.0.9 | mainserver 直接声明 | 删掉该依赖 | 只有 `Message` 一个类型，换成自有的 `com.zyd.game.protobuf.support.Message`（同名同语义，含 `entrySet` / `putAll` / `putValue`） |
-| `com.cokutau.protocol:protobuf3-wrapper` 1.1.6 | mainserver 直接声明 | 删掉该依赖 | 只有 `ProtobufMessage.create()` 一处调用，换成自有 `Message.create()` |
-| `com.cokutau.common:objectstorage` 1.0.2 | mainserver 直接声明 | 删掉依赖；**能力换成自有实现，放在公共层 `misc.objectstorage`** | 原实现的 5 个 getter 零调用方，但**能力本身要保留**（存整块序列化对象很方便），且**跨服/发布进程也会用** —— 放 `mainserver` 会让别人各写一份、序列化格式不兼容。自有实现：JDK 序列化 + `(id, Key)` 主键 + `ExpireDatetime` 惰性过期；`setObjectIfNotExists` 用单条 `INSERT IGNORE` 判影响行数，**不用显式事务**；只认 `DataSource`（连接由组合根给，本模块不建池） |
-| `com.cokutau.common:idcard` 1.0.11 | mainserver 直接声明 | 删掉依赖；新建自有 `user/idcard` 包（`IdCardUtil` / `IdCardValidator` / `ValidateResult` / `HttpIdCardValidator`） | 格式校验与成年判定是纯函数（GB11643-1999 校验位 + 严格日期解析），实名核验是 HTTP 实现、协议与原服务商一致。**收益：登录链路上不再有「无许可证声明」的构件** |
-| `com.cokutau.counter:counterfacade` 1.0.27 | mainserver 直接声明 | 删掉依赖；自有 `counter` 包（`Counter` 端口 + `DbCounter`） | 自增是**单条 SQL**（`INSERT ... ON DUPLICATE KEY UPDATE Counter = IF(过期,0,Counter) + VALUES(Counter)`），过期即归零；从启动链摘掉改惰性（原先 `AccountDAO` 类初始化就取计数器，与 `initial()` 的先后取决于类加载顺序） |
-| `com.cokutau.common:kumisc` 1.3.51 | mainserver 直接声明 | ID 生成 → 自有 `id` 包；`DestructService` → 删；`ReloadCommonStrategy` → 删 | 自毁倒计时**零回调注册**（触发后什么也不做）；reload v1 的**表驱动自动重载从未启动**（`ReloadManager.initial()` 没被调用），只剩手动 GM 命令。两者都删掉，理由见 §6 |
-| `com.cokutau.common:kureload` 1.1.4 | mainserver 直接声明 | 随 reload 框架一起删 | 它的全部用处就是给 `ReloadManager` 做「tag → 可执行体」的注册表（含 `@KuReload` 注解反射） |
-| `com.cokutau.nosql:redismoudle` 1.0.35 | mainserver 直接声明 | 删掉依赖；自有客户端层（**2026-11-19 并入数据层 `platform/data-support`**，包 `com.zyd.game.redis`：`RedisNode` / `JedisRedisNode` / `RedisManager` / `RedisLock`），配置读取留在 mainserver（`redis.RedisConfigLoader`）；底层直接用 Jedis 2.7.2（MIT） | 配置来源不变（`RedisSource` 表 + `redisresourceconf`，**2026-11-19 起由自有 `ScopedConf` 读**），节点表与连接池改成自有。**连带收益**：`mysql-connector-java 8.0.16`（GPL-2.0）不再经它传递进 mainserver 的运行期 classpath。证据：`platform-results/2026-11-18_redis-own-client/`（`LAUNCHER_OK`，6 个节点全部建池成功） |
-| `com.cokutau.common:dbconnector` 1.2.25 | mainserver 直接声明 | **编译与 test 作用域都已删除**；自有 `db` 包（`conf` / `crypto` / `config` / `group` / `runtime` / `DbNames`）。它同时带进来的 `com.cokutau.common.resource`（`ResourceRoot` / `ResourceConf`）一起换掉 | 主源码树**零** `dbconnector` 引用（判据：`mainserver/src/main` 下 `Select-String dbconnector` 只命中注释里的历史叙述与配置值字符串）。三条 parity 用例的参照物已改成 **golden 向量**（`src/test/resources/golden/*.tsv`），所以 `mvn test` 也不再需要这个构件；生成方式与失效条件见 `docs/dbconnector-exit-plan.md` §15 |
+| `com.legacy.common:kurmi` 1.0.32 | mainserver 直接声明 | 删掉该依赖 | 远程对象（RMI）那套已整体删除，源码零引用 |
+| `com.legacy.common:kudao` 1.0.37 | mainserver 直接声明 | 删掉该依赖 | 源码零引用（数据访问走自有 `data-support`） |
+| `com.legacy.game:jdbcmonitor` 1.0.2 | `dbconnector` 传递 | 在 `kumisc` 上加 `<exclusion>`（**必须写在 kumisc 上**：它用版本范围声明 dbconnector，写在 dbconnector 上的排除不生效） | 只在 `enableJdbcMonitor=true` 时被反射用上；**p6spy 是开发期的 SQL 排查工具，不是运行期能力**，共享/生产配置保持 `false`。**2026-11-19 起** `DbMonitorPreflight` 会在启动期硬失败并指名库组/库，不再依赖「默认关」 |
+| `com.legacy.protocol:message-api` 1.0.9 | mainserver 直接声明 | 删掉该依赖 | 只有 `Message` 一个类型，换成自有的 `com.zyd.game.protobuf.support.Message`（同名同语义，含 `entrySet` / `putAll` / `putValue`） |
+| `com.legacy.protocol:protobuf3-wrapper` 1.1.6 | mainserver 直接声明 | 删掉该依赖 | 只有 `ProtobufMessage.create()` 一处调用，换成自有 `Message.create()` |
+| `com.legacy.common:objectstorage` 1.0.2 | mainserver 直接声明 | 删掉依赖；**能力换成自有实现，放在公共层 `misc.objectstorage`** | 原实现的 5 个 getter 零调用方，但**能力本身要保留**（存整块序列化对象很方便），且**跨服/发布进程也会用** —— 放 `mainserver` 会让别人各写一份、序列化格式不兼容。自有实现：JDK 序列化 + `(id, Key)` 主键 + `ExpireDatetime` 惰性过期；`setObjectIfNotExists` 用单条 `INSERT IGNORE` 判影响行数，**不用显式事务**；只认 `DataSource`（连接由组合根给，本模块不建池） |
+| `com.legacy.common:idcard` 1.0.11 | mainserver 直接声明 | 删掉依赖；新建自有 `user/idcard` 包（`IdCardUtil` / `IdCardValidator` / `ValidateResult` / `HttpIdCardValidator`） | 格式校验与成年判定是纯函数（GB11643-1999 校验位 + 严格日期解析），实名核验是 HTTP 实现、协议与原服务商一致。**收益：登录链路上不再有「无许可证声明」的构件** |
+| `com.legacy.counter:counterfacade` 1.0.27 | mainserver 直接声明 | 删掉依赖；自有 `counter` 包（`Counter` 端口 + `DbCounter`） | 自增是**单条 SQL**（`INSERT ... ON DUPLICATE KEY UPDATE Counter = IF(过期,0,Counter) + VALUES(Counter)`），过期即归零；从启动链摘掉改惰性（原先 `AccountDAO` 类初始化就取计数器，与 `initial()` 的先后取决于类加载顺序） |
+| `com.legacy.common:kumisc` 1.3.51 | mainserver 直接声明 | ID 生成 → 自有 `id` 包；`DestructService` → 删；`ReloadCommonStrategy` → 删 | 自毁倒计时**零回调注册**（触发后什么也不做）；reload v1 的**表驱动自动重载从未启动**（`ReloadManager.initial()` 没被调用），只剩手动 GM 命令。两者都删掉，理由见 §6 |
+| `com.legacy.common:kureload` 1.1.4 | mainserver 直接声明 | 随 reload 框架一起删 | 它的全部用处就是给 `ReloadManager` 做「tag → 可执行体」的注册表（含 `@KuReload` 注解反射） |
+| `com.legacy.nosql:redismoudle` 1.0.35 | mainserver 直接声明 | 删掉依赖；自有客户端层（**2026-11-19 并入数据层 `platform/data-support`**，包 `com.zyd.game.redis`：`RedisNode` / `JedisRedisNode` / `RedisManager` / `RedisLock`），配置读取留在 mainserver（`redis.RedisConfigLoader`）；底层直接用 Jedis 2.7.2（MIT） | 配置来源不变（`RedisSource` 表 + `redisresourceconf`，**2026-11-19 起由自有 `ScopedConf` 读**），节点表与连接池改成自有。**连带收益**：`mysql-connector-java 8.0.16`（GPL-2.0）不再经它传递进 mainserver 的运行期 classpath。证据：`platform-results/2026-11-18_redis-own-client/`（`LAUNCHER_OK`，6 个节点全部建池成功） |
+| `com.legacy.common:dbconnector` 1.2.25 | mainserver 直接声明 | **编译与 test 作用域都已删除**；自有 `db` 包（`conf` / `crypto` / `config` / `group` / `runtime` / `DbNames`）。它同时带进来的 `com.legacy.common.resource`（`ResourceRoot` / `ResourceConf`）一起换掉 | 主源码树**零** `dbconnector` 引用（判据：`mainserver/src/main` 下 `Select-String dbconnector` 只命中注释里的历史叙述与配置值字符串）。三条 parity 用例的参照物已改成 **golden 向量**（`src/test/resources/golden/*.tsv`），所以 `mvn test` 也不再需要这个构件；生成方式与失效条件见 `docs/dbconnector-exit-plan.md` §15 |
 
 **协议层这两个退掉的连带收益**：`compat/EnginePbResponseSender` 里那层
 「外部消息 → 自有消息」的逐字段拷贝**删掉了** —— 两边现在同一套类型，拷贝没有意义，
@@ -42,8 +42,8 @@
 而这两个构件都不在 classpath —— 此时 `data-support` 的 `HikariPools.checkUrlServable` 会在
 **建池期**抛「没有任何驱动能处理这个 URL」，不会静默降级。要用这个功能就把两者加回来。
 
-**结果**：`com.cokutau.*` 从 **14 → 0**（2026-11-19：`utils` 与 `kumonitor-core` 也已退出，
-`mvn -pl mainserver dependency:tree` 实测无任何 `com.cokutau` 构件）；
+**结果**：`com.legacy.*` 从 **14 → 0**（2026-11-19：`utils` 与 `kumonitor-core` 也已退出，
+`mvn -pl mainserver dependency:tree` 实测无任何 `com.legacy` 构件）；
 `mainserver` **405/0/0/0** 用例绿（带真实库属性）+ javadoc 0 error / 0 warning。
 
 ## 2. 最后两个（`utils` / `kumonitor-core`）已于 2026-11-19 退出
@@ -70,7 +70,7 @@
 > **2026-11-19 更正（第二次）**：`dbconnector` 已**完全退出** —— 生产代码零引用，
 > 三条 parity 用例的参照物改成 golden 向量（`mainserver/src/test/resources/golden/*.tsv`），
 > **test 作用域的 `<dependency>` 也已删除**。现在本表只剩 `utils` 与 `kumonitor-core` 两个，
-> 判据：`mvn -pl mainserver dependency:tree` 里 `com.cokutau.*` 只有这两条。
+> 判据：`mvn -pl mainserver dependency:tree` 里 `com.legacy.*` 只有这两条。
 > 见 `docs/dbconnector-exit-plan.md` §15。
 >
 > **2026-11-18 更正**：本节原来还列了一行 `protobuf3-wrapper`（「低」）与一行 `redismoudle`（「中」），
@@ -91,7 +91,7 @@
 
 ## 4. 判据
 
-- `mvn -B -o -pl mainserver dependency:list -DincludeScope=runtime` 里 `com.cokutau` 条数逐步下降；
+- `mvn -B -o -pl mainserver dependency:list -DincludeScope=runtime` 里 `com.legacy` 条数逐步下降；
 - 每退一个都要：全量用例绿（**当前基线 `mainserver` 341/0/7**，2026-11-18 实测，默认构建不传 `-Dplatform.db.properties`）+ 端到端 `LAUNCHER_OK`；
 - 全部退完后，`THIRD-PARTY-LICENSES.md` 里不应再有「无许可证声明」的构件。
 
@@ -109,7 +109,7 @@
 
 | 被删的 | 原来的作用 | 为什么能删 |
 |---|---|---|
-| `com.cokutau.common:kureload` 1.1.4 | `@KuReload` 注解扫描 + `KuReloadable` / `ReloadKey` / 「tag → 可执行体」注册表 | 它的全部用处就是给 `ReloadManager` 做注册表；没有它 reload v1 一条也跑不起来。且该构件没有 `<licenses>` 声明 |
+| `com.legacy.common:kureload` 1.1.4 | `@KuReload` 注解扫描 + `KuReloadable` / `ReloadKey` / 「tag → 可执行体」注册表 | 它的全部用处就是给 `ReloadManager` 做注册表；没有它 reload v1 一条也跑不起来。且该构件没有 `<licenses>` 声明 |
 | `kumisc` 的 `ReloadCommonStrategy` | reload v1 的重载策略实现 | 同上，与 `kureload` 拆不开 |
 | `mainserver/.../reload/`（`ReloadManager` / `ReloadTag`） | 重载的注册与执行 | **表驱动自动重载从未启动**：`ReloadManager.initial()` 全仓零调用，只剩 GM 命令手动触发 |
 | GM 命令 `reload` / `print_reload` | 手动触发一次重载 | 实现已删；命令留着只会回 `UNSUPPORTED` |
@@ -325,9 +325,9 @@ GM 工具发的是**引擎 admin 通道**（`AdminRequest`），而 `reload_prot
 | `engine/.../handler/cmd/CmdPbMessageHandler.java` | 两个 `-D` 支持 `;` 多路径；**必须一次性 `loadFiles`**（描述符池整体替换） |
 | `mainserver/.../module/activity/config/GameplayConfigCache.java` | `snapshot(family)` → `ContentSnapshot(version, entries)`：版本与内容同源 |
 | `mainserver/.../config/ConfigHandshakeListeners.java`（新） | `@ListenCmdPbRequest("90_1_0")`；四条比对规则 + `disabled` / `notInitialized` 两个状态串 |
-| `mainserver/.../dev/ConfigHandshakeClient.java`（新） | mock 客户端：自己从 `.ds` 建 `FileDescriptor`（不能用进程级描述符池，否则同 JVM 时会冲掉外部描述符） |
-| `mainserver/.../dev/OwnEngineWorkDir.java` | `applySystemProperties(workDir, protoRoot, extraProtoDir)`：把 `<extra>/ds`、`<extra>/mapping` 追加到两个 `-D` |
-| `mainserver/.../dev/ServerLauncherProbe.java` | `--extra-proto=`、`--handshake-ds=`；判据 `LAUNCHER_CONFIG_HANDSHAKE_FIRST/SECOND`（没配玩法配置库时打 `_DISABLED`） |
+| `ops-toolkit/.../ops/ConfigHandshakeClient.java`（新） | mock 客户端：自己从 `.ds` 建 `FileDescriptor`（不能用进程级描述符池，否则同 JVM 时会冲掉外部描述符） |
+| `ops-toolkit/.../ops/OwnEngineWorkDir.java` | `applySystemProperties(workDir, protoRoot, extraProtoDir)`：把 `<extra>/ds`、`<extra>/mapping` 追加到两个 `-D` |
+| `ops-toolkit/.../ops/ServerLauncherProbe.java` | `--extra-proto=`、`--handshake-ds=`；判据 `LAUNCHER_CONFIG_HANDSHAKE_FIRST/SECOND`（没配玩法配置库时打 `_DISABLED`） |
 
 **四条比对规则**（少一条就会出现「客户端永远拿不到新内容」或「每次白拉一整族」）：
 

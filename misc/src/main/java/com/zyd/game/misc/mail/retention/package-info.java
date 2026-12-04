@@ -21,7 +21,7 @@
  * 对账工具<b>只读</b>，回答「GM 说做了、游戏服到底做没做」；
  * 本工具<b>会删</b>，回答「过期很久的邮件该不该继续占着表」。两者都不补发任何东西。
  *
- * <p>表结构与索引见 {@code platform/db/schema/14-platform-mail.sql}；
+ * <p>表结构与索引见 {@code platform/db/schema/20-player-schema.sql}；
  * 运维步骤见 {@code docs/user-guide.md}。
  */
 package com.zyd.game.misc.mail.retention;

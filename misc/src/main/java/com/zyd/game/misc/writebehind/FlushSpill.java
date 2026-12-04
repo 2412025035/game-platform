@@ -12,11 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
-import com.google.gson.Gson;
-import com.google.gson.GsonBuilder;
 import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
-import com.google.gson.reflect.TypeToken;
 
 /**
  * <b>关服兜底：把「没刷进库的内容」写到本地文件，下次启动补写</b>。
@@ -45,11 +41,6 @@ public final class FlushSpill {
     /** 元信息行的 {@code t} 值（模块名不允许以 {@code #} 开头，不会撞）。 */
     private static final String META = "#meta";
 
-    private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().create();
-
-    private static final TypeToken<Map<String, Object>> MAP_TYPE = new TypeToken<Map<String, Object>>() {
-    };
-
     private FlushSpill() {
     }
 
@@ -76,7 +67,7 @@ public final class FlushSpill {
                 Map<String, Object> wrapper = new LinkedHashMap<>();
                 wrapper.put("t", name);
                 wrapper.put("p", entry);
-                lines.add(GSON.toJson(wrapper));
+                lines.add(SpillFormat.toJson(wrapper));
             }
         }
         if (lines.isEmpty()) {
@@ -92,7 +83,7 @@ public final class FlushSpill {
 
         Path temp = file.resolveSibling(file.getFileName() + ".tmp");
         List<String> all = new ArrayList<>(lines.size() + 1);
-        all.add(GSON.toJson(meta));
+        all.add(SpillFormat.toJson(meta));
         all.addAll(lines);
         Files.write(temp, all, StandardCharsets.UTF_8);
         Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
@@ -121,7 +112,7 @@ public final class FlushSpill {
             }
             JsonObject object;
             try {
-                object = JsonParser.parseString(line).getAsJsonObject();
+                object = SpillFormat.toObject(line);
             } catch (RuntimeException e) {
                 throw new IOException(file + " 第 " + lineNo + " 行不是合法 JSON：" + line, e);
             }
@@ -132,7 +123,7 @@ public final class FlushSpill {
             if (!object.has("p")) {
                 throw new IOException(file + " 第 " + lineNo + " 行缺 p（内容）：" + line);
             }
-            Map<String, Object> payload = GSON.fromJson(object.get("p"), MAP_TYPE.getType());
+            Map<String, Object> payload = SpillFormat.toMap(object.get("p").toString());
             byModule.computeIfAbsent(module, ignored -> new ArrayList<>()).add(payload);
         }
 

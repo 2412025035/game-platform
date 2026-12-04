@@ -185,7 +185,7 @@ public class CmdPbEndToEndRoundTripTest {
         int bodyLength = 1 + 1 + cmd.length + payload.length;
         ByteBuffer buffer = ByteBuffer.allocate(4 + bodyLength);
         buffer.putInt(bodyLength);
-        buffer.put(EMessageHandler.XTPB_WITH_OUT_SEQ.type);
+        buffer.put(EMessageHandler.CMD_PB_WITHOUT_SEQ.type);
         buffer.put((byte) cmd.length);
         buffer.put(cmd);
         buffer.put(payload);

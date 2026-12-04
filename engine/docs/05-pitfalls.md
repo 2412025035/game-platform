@@ -127,6 +127,13 @@ jdeps --multi-release 25 --generate-module-info <输出目录> --module-path <�
 
 判据：**类型出现在本模块公开签名里 → `requires transitive`**（例如 actor 的类型出现在 engine
 的公开方法上），只在本模块内部用到的 → 普通 `requires`。改依赖后重跑 jdeps，别手改。
+
+**例外：目标 jar 是自动模块时只能写普通 `requires`**（2026-12-02 改，目前只涉及 protobuf-java）：
+`requires transitive` 指向自动模块时 javac 必报「需要自动模块的过渡指令」
+（`requires transitive directive for an automatic module`），而这条告警在源码里消不掉。
+代价是消费方要自己声明 `requires com.google.protobuf;`，理由、影响面与验证判据写在
+`platform/protobuf-support/src/main/java/module-info.java`。
+
 **注意 jdeps 给出的名字就是最终名字**：它按"jar 里有没有 `Automatic-Module-Name`"决定，
 不要去"纠正"成你以为的名字 —— 实测踩到：把 `gson` 手改成 `com.google.gson`
 （`gson-2.8.5.jar` 没有 AMN，名字由**文件名**推导），编译报 `找不到模块: com.google.gson`。

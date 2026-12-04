@@ -237,7 +237,19 @@ public abstract class SessionManager extends Command implements ISessionManager 
         }
     }
 
-    private void closeSession() {
+    /**
+     * 处理一批待关闭的会话：把 {@code closeSessionAsync} 排进来的任务真正关掉。
+     *
+     * <p><b>为什么是包内可见而不是 private</b>：生产上只有会话处理任务（500ms 周期）调用它；
+     * 用例需要「不等时钟、同步推进一次」来消除负载相关的偶发（见
+     * {@code UdpSessionBindingTest#awaitClosed}：2026-12-03 全量回归压满机器时，
+     * 5 秒内都没轮到那一次 tick，实测假红一次）。包内可见不扩大公开 API。
+     *
+     * <p><b>与定时任务并发调用是安全的</b>：待关闭队列是
+     * {@link com.zyd.game.engine.util.CopyAndClearList}（复制 + 清空在同一个临界区里），
+     * 每个任务只会被一个批次取走；{@link SessionImpl#close(String)} 对已关闭的会话返回 false。
+     */
+    void closeSession() {
         try {
             EventBus sessionCommonEventBus = server.getEventBusProvider().getSessionCommonEventBus();
             NewSessionHandler newSessionHandler = this.newSessionHandler;

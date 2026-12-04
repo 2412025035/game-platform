@@ -11,18 +11,18 @@ import com.zyd.game.engine.handler.cmd.CmdPbWithoutSeqMessageHandler;
  * 每种消息类型对应一个唯一的 byte 值（协议中的消息类型字段）：
  * <ul>
  *   <li>ADMIN(1) - 管理员命令消息</li>
- *   <li>XTPB_WITH_OUT_SEQ(2) - 无序号Protobuf扩展消息</li>
+ *   <li>CMD_PB_WITHOUT_SEQ(2) - 无序号Protobuf命令消息</li>
  *   <li>PING_PONG(3) - 心跳Ping/Pong消息</li>
- *   <li>XTPB_WITH_SEQ(4) - 带序号Protobuf扩展消息</li>
+ *   <li>CMD_PB_WITH_SEQ(4) - 带序号Protobuf命令消息</li>
  * </ul>
  *
  * @see MessageHandlerFactory
  */
 public enum EMessageHandler {
     ADMIN((byte) 1, AdminMessageHandler.class),
-    XTPB_WITH_OUT_SEQ((byte) 2, CmdPbWithoutSeqMessageHandler.class),
+    CMD_PB_WITHOUT_SEQ((byte) 2, CmdPbWithoutSeqMessageHandler.class),
     PING_PONG((byte) 3, PingPongMessageHandler.class),
-    XTPB_WITH_SEQ((byte) 4, CmdPbWithSeqMessageHandler.class),
+    CMD_PB_WITH_SEQ((byte) 4, CmdPbWithSeqMessageHandler.class),
     ;
     public final byte type;
     public final Class<? extends MessageHandler> clazz;

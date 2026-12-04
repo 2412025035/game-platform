@@ -21,7 +21,7 @@ import com.zyd.game.jdbc.Jdbc;
 
 /**
  * 邮件真实库用例的共用前置：读仓库外的 {@code -Dplatform.db.properties}、
- * 建测试库、执行 {@code platform/db/schema/14-platform-mail.sql}。
+ * 建测试库、执行 {@code platform/db/schema/20-player-schema.sql}。
  *
  * <h2>为什么缺省跳过</h2>
  * 本模块不声明 JDBC 驱动（GPL-2.0 的 MySQL Connector/J 与许可不兼容），
@@ -38,8 +38,8 @@ public final class MailTestDatabase {
     /** 指向 {@code url / user / password / driver} 的 properties 文件（仓库外）。 */
     static final String PROPERTY = "platform.db.properties";
 
-    /** 建表脚本（唯一的结构来源）。 */
-    static final String SCHEMA_SCRIPT = "14-platform-mail.sql";
+    /** 建表脚本（唯一的结构来源：玩家分片库，含物品三张表 + gm_mail）。 */
+    static final String SCHEMA_SCRIPT = "20-player-schema.sql";
 
     private MailTestDatabase() {
     }

@@ -64,6 +64,10 @@ class GmApplicationTest {
         registry.add("gm.security.operators[0].username", () -> VIEWER_USER);
         registry.add("gm.security.operators[0].password", () -> ENCODER.encode(VIEWER_PASSWORD));
         registry.add("gm.security.operators[0].roles[0]", () -> "GM_VIEWER");
+        // 模块自带的默认操作员（application.yml 的 index 0，admin）有 GM_VIEWER + GM_OPERATOR
+        // 两个角色。这里把它改造成测试用的 viewer，并把第二个角色也覆盖成 GM_VIEWER，
+        // 否则 viewer 会继承默认操作员的 GM_OPERATOR，「只读不能发放」那条就测不出来了。
+        registry.add("gm.security.operators[0].roles[1]", () -> "GM_VIEWER");
         registry.add("gm.security.operators[1].username", () -> NOROLE_USER);
         registry.add("gm.security.operators[1].password", () -> ENCODER.encode(NOROLE_PASSWORD));
         registry.add("gm.security.operators[1].roles[0]", () -> "NOT_A_REAL_ROLE");

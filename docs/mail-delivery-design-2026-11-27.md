@@ -2,6 +2,14 @@
 
 **状态：🚧 实施中（2026-11-30 用户定：现在做；原「⏸ 待定」作废）。**
 
+> **2026-12-03 修订（当前形态以这段为准）**：邮件改属**玩家分片** —— `gm_mail` 与 `user_item` 同库
+> （`user_z<originZoneId>`，DDL 在 `db/schema/20-player-schema.sql`），GM 只写
+> `platform_gm.gm_mail_outbox`，由离线投递器 `MailOutboxDeliverMain` 按 `userId` 落到分片。
+> `platform_mail` 库已删除，`MailId` 也不再用 `AUTO_INCREMENT`（由 `LocalIdGenerator` 在应用侧生成）。
+> 下文「新建 `platform_mail`」「不与 `platform_item` 合并」「AUTO_INCREMENT」等描述是
+> **当时的方案记录**，不代表当前结构 —— 结构以 `db/schema/20-player-schema.sql` 与
+> `docs/database-schema.md` §4.6f/§4.6h 为准。
+
 **已完成（2026-11-30）**：
 - DDL：`platform/db/schema/14-platform-mail.sql`（`gm_mail`）+ `00-create-databases.sql` 加 `platform_mail` 库；
   本机 MySQL 5.7 两遍退出码 0，15 列齐全。
@@ -98,6 +106,10 @@ GM 侧要回答的问题从「发到了没有」变成「邮件写进去没有�
 两次都会调发放，一次真正执行、一次重放，然后两次都把标记写上（幂等 UPDATE）。
 
 ## 5. 与写缓存的关系（2026-11-27 用户定）
+
+> **2026-12-03 更新**：邮件本身仍是立即写（`gm_mail`，跨进程可见）；但**领取**现在跨两种模式 ——
+> 物品余额是快照，邮件标记是立即写，所以必须先 `flushOwner(userId)` 再 `store.claim`
+> （见 `docs/storage-modes.md` §5）。
 
 **邮件插入可以走异步 / 缓存，不需要同步刷库。**
 

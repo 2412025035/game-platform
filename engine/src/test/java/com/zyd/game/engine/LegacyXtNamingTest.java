@@ -71,6 +71,15 @@ public class LegacyXtNamingTest {
      */
     private static final Pattern LEGACY_UPPER_TOKEN = Pattern.compile("\\bXT_[A-Z0-9_]");
 
+    /**
+     * 同一前缀的大写形式，但前缀后面<b>紧跟另一段大写字母</b>（没有下划线分隔）。
+     *
+     * <p>2026-12-03 补：只查「前缀后直接下划线」漏掉了 {@code XT} + {@code PB} 这种组合常量，
+     * 它们从改名那天起一直带着旧前缀而用例全绿。判据同大写那条：改名脚本按驼峰词写，
+     * 组合常量不是同一个正则能覆盖的。
+     */
+    private static final Pattern LEGACY_UPPER_GLUED_TOKEN = Pattern.compile("\\bXTPB_[A-Z0-9_]");
+
     /** 冻结的 YAML 配置键（含它在 POJO 里的字段/访问器名）。 */
     private static final String FROZEN_CONFIG_KEY = "enableXtPBResponseWithSeq";
 
@@ -118,6 +127,11 @@ public class LegacyXtNamingTest {
             while (upperMatcher.find()) {
                 int line = lineOf(text, upperMatcher.start());
                 violations.add(platformRoot.relativize(source) + ":" + line + " → " + tokenAt(text, upperMatcher.start()));
+            }
+            Matcher gluedMatcher = LEGACY_UPPER_GLUED_TOKEN.matcher(text);
+            while (gluedMatcher.find()) {
+                int line = lineOf(text, gluedMatcher.start());
+                violations.add(platformRoot.relativize(source) + ":" + line + " → " + tokenAt(text, gluedMatcher.start()));
             }
         }
 

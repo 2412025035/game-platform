@@ -54,25 +54,25 @@ public class CmdPbRequestListener implements CmdRequestListener {
 
 	@Override
 	public void notify(CmdRequest request, Session recipient) throws Throwable {
-		CmdPbRequest xtPBRequest = (CmdPbRequest) request;
+		CmdPbRequest cmdPbRequest = (CmdPbRequest) request;
 		if (recipient.isWillClose()) {
 			return;
 		}
 		if (sessionMustBeValidated && !recipient.isValidated()) {
-			EngineLogger.defaultLog.warn("<CmdPbRequestListener> session must be validated, while cmd={}, msgType={}, {}", xtPBRequest.getCmd(),
-					xtPBRequest.getMessageType(), recipient);
+			EngineLogger.defaultLog.warn("<CmdPbRequestListener> session must be validated, while cmd={}, msgType={}, {}", cmdPbRequest.getCmd(),
+					cmdPbRequest.getMessageType(), recipient);
 			return;
 		}
-		String msgClsName = ProtobufMappingPool.instance.getMsgClsName(ProtobufMappingType.REQUEST, xtPBRequest.getCmd());
+		String msgClsName = ProtobufMappingPool.instance.getMsgClsName(ProtobufMappingType.REQUEST, cmdPbRequest.getCmd());
 		if (msgClsName == null) {
-			EngineLogger.defaultLog.warn("<CmdPbRequestListener> NOT EXIST cmd2Msg mapping! cmd={}, msgType={}, {}", xtPBRequest.getCmd(),
-					xtPBRequest.getMessageType(), recipient);
+			EngineLogger.defaultLog.warn("<CmdPbRequestListener> NOT EXIST cmd2Msg mapping! cmd={}, msgType={}, {}", cmdPbRequest.getCmd(),
+					cmdPbRequest.getMessageType(), recipient);
 			return;
 		}
-		ProtobufMessage message = xtPBRequest.toProtobufMessage(msgClsName);
+		ProtobufMessage message = cmdPbRequest.toProtobufMessage(msgClsName);
 		if (EngineLogger.defaultLog.isDebugEnabled()) {
-			EngineLogger.defaultLog.debug("<CmdPbRequestListener> >> CmdPbRequest[cmd={}, msgType={}, msg={}], session={}", xtPBRequest.getCmd(),
-					xtPBRequest.getMessageType(), message, recipient);
+			EngineLogger.defaultLog.debug("<CmdPbRequestListener> >> CmdPbRequest[cmd={}, msgType={}, msg={}], session={}", cmdPbRequest.getCmd(),
+					cmdPbRequest.getMessageType(), message, recipient);
 		}
 		method.invoke(instance, cmd, message, recipient.getPropValue(lastParameterType));
 	}

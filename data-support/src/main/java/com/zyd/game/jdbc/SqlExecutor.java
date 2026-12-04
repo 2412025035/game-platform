@@ -7,7 +7,7 @@ import java.util.OptionalLong;
 /**
  * <b>「能执行一条带参 SQL」的最小能力</b>：仓储与路由只依赖它，不依赖连接池。
  *
- * <p><b>为什么要有这个接口</b>：物品仓储（{@code JdbcItemStore}）已经按分片路由取数据层，
+ * <p><b>为什么要有这个接口</b>：物品仓储（{@code ItemSnapshotSource}）已经按分片路由取数据层，
  * 但数据层的类型被钉成了 {@link Jdbc}（{@code final}，只能由 {@link javax.sql.DataSource} 构造）。
  * 而游戏服还有另一套已经跑通的取库方式 —— {@code DbManager} 按库组/分片键给出
  * {@code Db}（{@code executeCommand} / {@code executeQueryObjectList}）。两套能力做的是同一件事，

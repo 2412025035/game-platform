@@ -10,8 +10,8 @@ import com.zyd.game.gm.user.GmItemScopePolicy;
 import com.zyd.game.jdbc.Jdbc;
 import com.zyd.game.jdbc.pool.HikariPools;
 import com.zyd.game.misc.id.LocalIdGenerator;
-import com.zyd.game.misc.mail.JdbcMailboxStore;
-import com.zyd.game.misc.mail.MailboxStore;
+import com.zyd.game.misc.mail.outbox.JdbcGmMailOutboxStore;
+import com.zyd.game.misc.mail.outbox.MailOutboxStore;
 
 /**
  * 邮件的装配：<b>只在 {@code gm.mail.enabled=true} 时才创建</b>。
@@ -22,8 +22,10 @@ import com.zyd.game.misc.mail.MailboxStore;
  *
  * <p><b>开启后缺 {@code gm.mail.jdbc.url} 直接失败</b>：见 {@link #gmMailDataSource}。
  *
- * <p><b>为什么不复用审计库的连接池</b>：邮件在 {@code platform_mail}、审计在 {@code platform_gm}，
- * 是两个库、两套保留期。共用一个池等于把「按时间清理邮件」与「证据表」绑在一起。
+ * <p><b>为什么连的是 {@code platform_gm} 而不是玩家库</b>（2026-12-03 修订）：
+ * 邮件是玩家资产，权威行在 {@code user_z<originZoneId>.gm_mail}；GM 不持有玩家分片的
+ * 连接与凭据。GM 只写自己库里的 {@code gm_mail_outbox}，投递器
+ * （{@code MailOutboxDeliverMain}）按 userId 路由到目标分片。
  */
 @Configuration
 @EnableConfigurationProperties(GmMailProperties.class)
@@ -31,7 +33,7 @@ import com.zyd.game.misc.mail.MailboxStore;
 public class GmMailConfig {
 
     /**
-     * 邮件库连接池。
+     * outbox 所在库的连接池（{@code platform_gm}）。
      *
      * @throws IllegalStateException 开了邮件功能却没有 {@code gm.mail.jdbc.url}
      */
@@ -42,7 +44,7 @@ public class GmMailConfig {
             throw new IllegalStateException(
                     "已开启 GM 邮件（gm.mail.enabled=true），但没有配置 gm.mail.jdbc.url。"
                             + "没有库就没法写邮件，而「GM 显示已发送、玩家收不到」是最难查的一类问题："
-                            + "要么配好 platform_mail 库（见 db/schema/14-platform-mail.sql），"
+                            + "要么配好 platform_gm 库（见 db/schema/13-platform-gm.sql 的 gm_mail_outbox），"
                             + "要么显式设置 gm.mail.enabled=false");
         }
         return HikariPools.create(jdbc.url(), jdbc.username(), jdbc.password(), jdbc.driver(),
@@ -50,16 +52,16 @@ public class GmMailConfig {
     }
 
     @Bean
-    public MailboxStore mailboxStore(HikariDataSource gmMailDataSource) {
-        return new JdbcMailboxStore(new Jdbc(gmMailDataSource));
+    public MailOutboxStore mailboxOutboxStore(HikariDataSource gmMailDataSource) {
+        return new JdbcGmMailOutboxStore(new Jdbc(gmMailDataSource));
     }
 
     @Bean
-    public GmMailService gmMailService(MailboxStore mailboxStore, GmMailProperties properties,
+    public GmMailService gmMailService(MailOutboxStore mailboxOutboxStore, GmMailProperties properties,
                                        GmItemScopePolicy scopePolicy) {
         // id 在应用侧生成：自增主键会强迫「插入后立刻回读 id」，那条写入就没法进入批量刷库。
         // 节点号来自配置，同一环境内每个 GM 进程必须不同（否则偶发撞号）。
-        return new GmMailService(mailboxStore, new LocalIdGenerator(properties.nodeId()),
-                scopePolicy, properties.mailboxLimit());
+        // 邮箱上限不在这里判：只有投递器连得上玩家分片，能读到真实的未领取数。
+        return new GmMailService(mailboxOutboxStore, new LocalIdGenerator(properties.nodeId()), scopePolicy);
     }
 }

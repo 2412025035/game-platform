@@ -35,6 +35,9 @@ public class YamlHelper {
     private YamlHelper() {
     }
 
+    /** 类路径前缀：{@code classpath:mainserver-config/engine.yaml} 表示从 jar/classes 里读。 */
+    public static final String CLASSPATH_PREFIX = "classpath:";
+
     /**
      * 读取 YAML 为嵌套 {@code Map}。
      * <p>
@@ -46,30 +49,69 @@ public class YamlHelper {
      *       服务带着全默认值起来，而排查方向会被引到"代码没生效"上。</li>
      * </ul>
      *
-     * @return 解析出的键值；文件不存在时返回 {@code null}（空文件返回空 Map）
+     * <p><b>类路径（2026-12-03 加）</b>：路径以 {@link #CLASSPATH_PREFIX} 开头时从
+     * classloader 读，而不是文件系统。用途是把「开发默认配置」放进模块自己的
+     * {@code src/main/resources}，让零参数启动也能读到，同时保留部署方用
+     * {@code -D...configPath} 指向外部目录的覆盖能力（显式属性优先，见
+     * {@code ServerLauncher#applyBundledConfigDefaults()}）。
+     * 资源不存在与文件不存在同义（返回 {@code null}），资源存在但解析失败仍抛。
+     *
+     * @return 解析出的键值；文件/资源不存在时返回 {@code null}（空文件返回空 Map）
      */
     public static Map<String, Object> loadYamlMap(String filePath) {
+        if (filePath != null && filePath.startsWith(CLASSPATH_PREFIX)) {
+            return loadYamlMapFromClasspath(filePath.substring(CLASSPATH_PREFIX.length()), filePath);
+        }
         File file = new File(filePath);
         if (!file.isFile()) {
             return null;
         }
         try (InputStream in = new FileInputStream(file)) {
-            // 用 SafeConstructor 而不是默认的 Constructor：默认构造器会按 YAML 里的 !!java.* 标签
-            // 实例化任意类型（snakeyaml 的 CVE-2022-1471 那一类问题）。这里只需要 map/标量，
-            // 用 SafeConstructor 既能满足需求，又把"配置文件被替换成恶意内容"这条路的危害压到最小。
-            Object loaded = new Yaml(new SafeConstructor(new LoaderOptions())).load(in);
-            if (loaded == null) {
-                return new LinkedHashMap<>();
-            }
-            if (!(loaded instanceof Map)) {
-                throw new IllegalStateException("yaml root must be a mapping: " + filePath);
-            }
-            @SuppressWarnings("unchecked")
-            Map<String, Object> map = (Map<String, Object>) loaded;
-            return map;
+            return parse(in, filePath);
         } catch (Exception e) {
             throw new IllegalStateException("Failed to load yaml config: " + filePath, e);
         }
+    }
+
+    /**
+     * 从 classloader 读一个 YAML 资源；资源不存在返回 {@code null}。
+     *
+     * <p>先取线程上下文 classloader，再退回本类的 classloader —— 容器/代理环境里两者可能不同，
+     * 而"配置在应用自己的 jar 里"这件事只对上下文 classloader 成立的情况并不少见。
+     */
+    private static Map<String, Object> loadYamlMapFromClasspath(String resource, String displayPath) {
+        String name = resource.startsWith("/") ? resource.substring(1) : resource;
+        ClassLoader contextLoader = Thread.currentThread().getContextClassLoader();
+        InputStream in = contextLoader == null ? null : contextLoader.getResourceAsStream(name);
+        if (in == null) {
+            ClassLoader ownLoader = YamlHelper.class.getClassLoader();
+            in = ownLoader == null ? null : ownLoader.getResourceAsStream(name);
+        }
+        if (in == null) {
+            return null;
+        }
+        try (InputStream stream = in) {
+            return parse(stream, displayPath);
+        } catch (Exception e) {
+            throw new IllegalStateException("Failed to load yaml config: " + displayPath, e);
+        }
+    }
+
+    /** 统一的 YAML 解析入口：SafeConstructor + 根节点必须是映射。 */
+    private static Map<String, Object> parse(InputStream in, String displayPath) throws Exception {
+        // 用 SafeConstructor 而不是默认的 Constructor：默认构造器会按 YAML 里的 !!java.* 标签
+        // 实例化任意类型（snakeyaml 的 CVE-2022-1471 那一类问题）。这里只需要 map/标量，
+        // 用 SafeConstructor 既能满足需求，又把"配置文件被替换成恶意内容"这条路的危害压到最小。
+        Object loaded = new Yaml(new SafeConstructor(new LoaderOptions())).load(in);
+        if (loaded == null) {
+            return new LinkedHashMap<>();
+        }
+        if (!(loaded instanceof Map)) {
+            throw new IllegalStateException("yaml root must be a mapping: " + displayPath);
+        }
+        @SuppressWarnings("unchecked")
+        Map<String, Object> map = (Map<String, Object>) loaded;
+        return map;
     }
 
     /**
