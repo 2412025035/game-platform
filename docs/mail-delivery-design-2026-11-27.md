@@ -2,16 +2,18 @@
 
 **状态：🚧 实施中（2026-11-30 用户定：现在做；原「⏸ 待定」作废）。**
 
-> **2026-12-03 修订（当前形态以这段为准）**：邮件改属**玩家分片** —— `gm_mail` 与 `user_item` 同库
-> （`user_z<originZoneId>`，DDL 在 `db/schema/20-player-schema.sql`），GM 只写
-> `platform_gm.gm_mail_outbox`，由离线投递器 `MailOutboxDeliverMain` 按 `userId` 落到分片。
+> **2026-12-03 修订（当前形态以这段为准）**：邮件改属**玩家分片** —— `user_mail` 与 `user_item` 同库
+> （`user_z<originZoneId>`，DDL 在 `db/schema/20-user_z.schema.sql`），GM 只写
+> `platform_gm.user_mail_outbox`，由离线投递器 `MailOutboxDeliverMain` 按 `userId` 落到分片。
 > `platform_mail` 库已删除，`MailId` 也不再用 `AUTO_INCREMENT`（由 `LocalIdGenerator` 在应用侧生成）。
-> 下文「新建 `platform_mail`」「不与 `platform_item` 合并」「AUTO_INCREMENT」等描述是
-> **当时的方案记录**，不代表当前结构 —— 结构以 `db/schema/20-player-schema.sql` 与
-> `docs/database-schema.md` §4.6f/§4.6h 为准。
+>
+> **2026-12-04 改名**：表名 `gm_mail` → `user_mail`（outbox `gm_mail_outbox` → `user_mail_outbox`）。
+> 理由：本表是**玩家的邮箱**；`gm_mail` 应留给「GM 下发的条件邮件」（玩家达到条件才可领）。
+> 下文出现的 `gm_mail` 都是**当时的表名**，不代表当前结构。
+> 结构以 `db/schema/20-user_z.schema.sql` 与 `docs/database-schema.md` §4.6f/§4.6h 为准。
 
 **已完成（2026-11-30）**：
-- DDL：`platform/db/schema/14-platform-mail.sql`（`gm_mail`）+ `00-create-databases.sql` 加 `platform_mail` 库；
+- DDL：`platform/db/schema/14-platform-mail.sql`（`gm_mail`）+ `00-server.create-databases.sql` 加 `platform_mail` 库；
   本机 MySQL 5.7 两遍退出码 0，15 列齐全。
 - 共享层 `misc.mail`：`MailType`（SYSTEM / ACTIVITY / COMPENSATION）、
   `MailAttachment` / `MailAttachments`（`type:defineId:amount;…` 与 `gm_item_command.ItemsText` 同格式）、

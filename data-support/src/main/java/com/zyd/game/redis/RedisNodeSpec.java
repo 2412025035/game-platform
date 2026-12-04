@@ -8,7 +8,7 @@ package com.zyd.game.redis;
  * 于是配置解析可以单独测（不需要真 Redis），也不会把 {@code JedisPool} 漏到加载器里。
  *
  * <p><b>只有一个地址</b>：现有部署（基线 {@code resource_data.sql} 与本机覆盖脚本
- * {@code db/schema/92-local-resource-overlay.sql}）每个节点都只有<b>一个</b> {@code host:port}，
+ * {@code db/schema/92-resource.local-overlay.sql}）每个节点都只有<b>一个</b> {@code host:port}，
  * {@code IsStartReadFromSlave} 也都是 {@code false}。所以这里只存一个地址；
  * 加载器遇到多地址会<b>启动期失败</b>（见 mainserver 的 {@code RedisConfigLoader}）。
  */

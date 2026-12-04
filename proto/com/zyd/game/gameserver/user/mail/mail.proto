@@ -1,0 +1,95 @@
+// =====================================================================
+// 玩家邮箱：列表 / 标记已读 / 领取附件。
+//
+// 这三条是玩家侧命令（GM 发信走的是 GM 的 HTTP 接口，不在这份协议里）：
+// GM 只往 platform_gm.user_mail_outbox 写一行，由离线投递器 MailOutboxDeliverMain
+// 按 userId 落到玩家分片 user_z<originZoneId>.user_mail；玩家登录后才在下行看到它，
+// 点「领取」时才真把物品加进库存（见 misc.mail 与主服 MailboxService）。
+//
+// 为什么「已读」与「领取」是两个独立命令、不是一次「打开即领取」：
+//   看过的邮件不一定当场领（背包满、上限到顶都要先清仓），
+//   合并之后每一次打开都会触发一次发放尝试，失败日志会把真正的故障埋掉。
+//   所以 ReadAtMs 与 ClaimedAtMs 在库里也是两列（见 db/schema/20-user_z.schema.sql）。
+//
+// 目录与 package 镜像消费方 com.zyd.game.gameserver.user.mail（MailListeners）。
+// cmd 号在 90_2_* 段：外部映射里 90_* 前缀一条都没有（实测），是本工程自留段；
+// 90_1_0 已被配置握手占用（com/zyd/game/gameserver/module/activity）。
+// 字段号冻结：滚动重启期间新旧版本会并存，改号等于改线格式。
+// =====================================================================
+syntax = "proto3";
+
+package com.zyd.game.gameserver.user.mail;
+
+// 附件一项（与 misc.mail.MailAttachment 一一对应）。
+message MailAttachmentEntry {
+  // 物品种类，与 ItemType.storageName 同口径（currency / prop ...）。
+  string type = 1;
+  int32 defineId = 2;
+  // 数量（> 0；扣减不在这条协议里表达）。
+  int64 amount = 3;
+}
+
+// 列表里的一封邮件。
+message MailEntry {
+  // 邮件序号：**只在收件人自己的邮箱内唯一**（主键 (UserId, MailId)），不是全局 id。
+  // 领取时服务端由 (userId, mailId) 派生命令身份（mail:<userId>:<mailId>），所以重试永不重复发放。
+  int64 mailId = 1;
+  // SYSTEM / ACTIVITY / COMPENSATION（字符串而非枚举：加一类不需要客户端同步升级）。
+  string mailType = 2;
+  string title = 3;
+  string body = 4;
+  repeated MailAttachmentEntry attachments = 5;
+  int64 createdAtMs = 6;
+  // 过期时刻。过期的邮件仍会出现在列表里（玩家要知道东西没了），但 claimable=false。
+  int64 expireAtMs = 7;
+  bool read = 8;
+  bool claimed = 9;
+  // 现在能否领取 = 未领取 + 未撤回 + 未过期。由服务端算好下发，
+  // 客户端不要自己用 expireAtMs 再推一遍（时钟不同步时会与按钮状态打架）。
+  bool claimable = 10;
+}
+
+// 上行：拉列表。只返回未撤回、未过期的邮件（已领取的仍然返回）。
+message MailListRequest {
+  // 最多几封；小于等于 0 用服务端默认值（50）。
+  int32 limit = 1;
+}
+
+message MailListResponse {
+  repeated MailEntry mails = 1;
+  // 未领取的封数（红点用；与 mails 的条数无关 —— 列表可能被 limit 截断）。
+  int32 unclaimed = 2;
+  // 人读摘要：mails=N unclaimed=M，或 mailDisabled（本部署没配邮箱库）。
+  string status = 3;
+}
+
+// 上行：标记已读。只记首次已读时间，重复标记不改变时间（幂等）。
+message MailReadRequest {
+  repeated int64 mailIds = 1;
+}
+
+message MailReadResponse {
+  // 本次真正标记成功的封数（已读的、别人的、已撤回的不计入）。
+  int32 updated = 1;
+  int32 unclaimed = 2;
+  string status = 3;
+}
+
+// 上行：领取一封邮件的附件。
+message MailClaimRequest {
+  int64 mailId = 1;
+}
+
+message MailClaimResponse {
+  // CLAIMED / NOT_CLAIMABLE / NOT_FOUND / GRANT_REJECTED / CLAIM_UNKNOWN
+  // （与 MailboxService.ClaimOutcome 同名；客户端按字符串分支，不解析数字）。
+  // CLAIMED 表示「物品已在账上」——可能是本次领的，也可能是崩溃后重试的重放。
+  // CLAIM_UNKNOWN = 服务端等该用户的串行上下文超时，**结果未知**：
+  // 客户端应稍后按同一封邮件的 mailId 再请求一次（服务端按 mail:<userId>:<mailId> 判重，重试永不重复发放），
+  // 不要当成失败、不要让玩家重登，也不要换成别的邮件。
+  string outcome = 1;
+  // 本次实际发放的附件（重放、拒绝、结果未知时为空）。
+  repeated MailAttachmentEntry granted = 2;
+  // 人读摘要；GRANT_REJECTED 时带拒绝原因（例如超出持有上限），CLAIM_UNKNOWN 时带超时原因。
+  string status = 3;
+}

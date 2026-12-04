@@ -69,7 +69,7 @@
  *       离线比对 GM {@code gm_item_command} 与游戏服 {@code user_item_command}/{@code user_item_ledger}，
  *       落盘 {@code reconcile.tsv} 与 {@code summary.txt}，绝不自动改库或补发。</li>
  *   <li>{@code mail.retention}（2026-12-02 新增）—— <b>邮件保留清理 CLI</b>：按「到期时刻」把过期很久的
- *       {@code gm_mail} 行先归档成 TSV 再批量删除。默认 dry-run，只有 {@code --apply} 才删；
+ *       {@code user_mail} 行先归档成 TSV 再批量删除。默认 dry-run，只有 {@code --apply} 才删；
  *       与 {@code item.reconcile} 相反 —— 它<b>会删</b>，但删的只是玩家再也看不到、领不到的行。</li>
  * </ul>
  *

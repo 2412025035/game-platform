@@ -161,6 +161,20 @@ final class ActorRuntimeTestSupport {
     }
 
     /**
+     * 我把 passivation 的重试闸门设到一个未来的时间点，用来制造「首轮 requestShutdownPassivation 被退避挡住」
+     * 这一确定状态（关服等待条件漏检未保存状态的回归用例需要它）。
+     */
+    static void setPassivationBackoffAt(Object mailbox, long atMillis) {
+        try {
+            Field field = mailbox.getClass().getDeclaredField("passivationRetryAtMillis");
+            field.setAccessible(true);
+            field.setLong(mailbox, atMillis);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("写入 passivationRetryAtMillis 失败", e);
+        }
+    }
+
+    /**
      * 我读 passivation 的连续失败次数：失败被重试吞掉时，这个计数是唯一能证明“它确实失败过”的痕迹。
      */
     static int passivationFailuresOf(Object mailbox) {

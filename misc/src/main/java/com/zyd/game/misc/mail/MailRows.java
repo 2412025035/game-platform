@@ -4,7 +4,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 
 /**
- * {@code gm_mail} 行映射的<b>唯一出处</b>：{@link JdbcMailboxStore} 与邮件保留清理 CLI 共用。
+ * {@code user_mail} 行映射的<b>唯一出处</b>：{@link JdbcMailboxStore} 与邮件保留清理 CLI 共用。
  *
  * <h2>为什么单独抽出来</h2>
  * 同一个表在两处各写一份映射，最容易漂移的不是列名而是<b>列序与可空性</b>：

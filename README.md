@@ -50,7 +50,7 @@
 | `base-util` | 通用工具：字符串判空、MD5、前置校验、结构化日志模型 |
 | `tools/config-schema` | 配置契约：字段与表描述符、类型定义、校验问题模型（不随游戏服上线，但被 `misc` 依赖） |
 | `tools/config-export` | 导表工具：校验 Excel 并导出 JSONL 与清单（独立进程，不进服务端运行时） |
-| `tools/sql-console` | 离线 SQL 控制台：本机页面里连库、执行 SQL、看结果、导出 CSV（独立进程，不进服务端运行时） |
+| `tools/sql-console` | 离线 SQL 控制台：本机页面里连库、执行 SQL、看结果、导出 CSV；批量改结构复用 `ops-toolkit` 的发现逻辑（独立进程，不进服务端运行时） |
 | `ops-toolkit` | 运维 / 验证脚本：探针、离线 DDL（分片库与 `platform_*` 单库）、资源库初始化、协议实验。随发布件交付，但不参与启动、只由人工执行 |
 | `protobuf-support` | 协议层：描述符池、cmd 映射、动态 protobuf 消息与 JSON 载荷 |
 | `proto/`（目录） | 自有 `.proto` 协议定义的唯一出处 |

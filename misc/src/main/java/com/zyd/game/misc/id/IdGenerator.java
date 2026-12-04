@@ -11,7 +11,12 @@ package com.zyd.game.misc.id;
  * 用「先 update、再从池里借一条新连接查」会永远拿到 0（2026-11-30 实测踩到）。
  *
  * <p>反过来，应用侧生成 Id 之后，Id 在插入<b>之前</b>就已知，
- * 依赖它的派生值（例如邮件领取的命令身份 {@code mail:<MailId>}）也能提前算出来。
+ * 依赖它的派生值也能提前算出来（例如 GM 受理行的 {@code OutboxId} 会原样写进
+ * {@code user_mail.OutboxId}，作为投递幂等键）。
+ *
+ * <p><b>反例（不要再照着写）</b>：{@code user_mail.MailId} 曾经也用本类生成。
+ * 它是「该用户邮箱内的序号」（主键 {@code (UserId, MailId)}），只需要在用户内唯一，
+ * 由投递器按用户 {@code MAX+1} 分配即可 —— 全局发号器只会多出「节点号必须配对」这个失效点。
  *
  * <h2>什么时候仍然可以用自增</h2>
  * 只有当<b>没人需要这个值</b>时：只追加的审计流水（{@code user_item_ledger.Seq}）、
@@ -21,7 +26,7 @@ package com.zyd.game.misc.id;
  * <h2>什么时候需要「分布式」生成器</h2>
  * 表可能被<b>多个进程</b>写入时。本工程现有实现：
  * <ul>
- *   <li>{@link LocalIdGenerator} —— 单写者场景（每个环境只有 1 个 GM 进程写 {@code gm_mail}）；</li>
+ *   <li>{@link LocalIdGenerator} —— 单写者场景（每个环境只有 1 个 GM 进程写 {@code user_mail_outbox}）；</li>
  *   <li>{@code mainserver} 的 {@code DbIdGenerator} —— 号段表 + CAS 条件更新，
  *       多进程安全（发号有空洞但不重复）；</li>
  *   <li>将来若不想多一张号段表，也可以用 Redis 的 {@code INCRBY} 预取号段

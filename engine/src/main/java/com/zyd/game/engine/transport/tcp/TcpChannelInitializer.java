@@ -48,7 +48,7 @@ class TcpChannelInitializer extends ChannelInitializer<SocketChannel> {
     protected void initChannel(SocketChannel ch) {
         // 必须先插：它之后的处理器才拿得到解密后的字节（明文端点这里是空操作）。
         TlsPipeline.addIfEnabled(ch, sslContext);
-        TCPSessionImpl sessionImpl = new TCPSessionImpl(ch);
+        TCPSessionImpl sessionImpl = new TCPSessionImpl(ch, tcpNettyEngine.inBufferMaxCapacity());
         if (EngineLogger.defaultLog.isDebugEnabled()) {
             EngineLogger.defaultLog.debug("<TCPNettyEngine> accept socket channel(IP={}).", sessionImpl.getIP());
         }

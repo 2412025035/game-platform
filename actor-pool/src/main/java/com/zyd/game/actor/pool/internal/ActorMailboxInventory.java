@@ -260,4 +260,23 @@ public final class ActorMailboxInventory {
         }
         return false;
     }
+
+    /**
+     * 关服补投名单里是否还有「尚未落库」的有状态邮箱。
+     * <p>
+     * 关服的收敛条件不能只看「有没有必须消费的消息」：一个有状态 actor 可能已经空闲、队列也空了，
+     * 但它的 onPassivate 还没来得及执行（首轮投递时它在忙、随即空闲），此时必须继续等待，
+     * 否则最后一行补投刚入队的 passivation 会被 {@code forceShutdown()} 直接 fail 掉，状态静默丢失。
+     * <p>
+     * 只看调用方持有的 {@code holders}（那是在关服开始时拍下的「可能持状态」名单），
+     * 逐个读 {@link ActorMailbox#needsShutdownPassivation()}（不拿锁的快照判定）。
+     */
+    public boolean hasPendingShutdownPassivation(List<ActorMailbox> holders) {
+        for (ActorMailbox mailbox : holders) {
+            if (mailbox.needsShutdownPassivation()) {
+                return true;
+            }
+        }
+        return false;
+    }
 }

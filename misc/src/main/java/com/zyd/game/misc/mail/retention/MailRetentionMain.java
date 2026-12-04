@@ -14,7 +14,7 @@ import com.zyd.game.jdbc.JdbcProperties;
 import com.zyd.game.misc.mail.Mail;
 
 /**
- * <b>邮件保留清理 CLI</b>：把「过期很久」的 {@code gm_mail} 行归档/删除。
+ * <b>邮件保留清理 CLI</b>：把「过期很久」的 {@code user_mail} 行归档/删除。
  *
  * <h2>用法</h2>
  * <pre>{@code
@@ -26,6 +26,9 @@ import com.zyd.game.misc.mail.Mail;
  *   --apply
  * }</pre>
  * 默认是 <b>dry-run</b>：只统计并打印，不删任何行。确认无误后加 {@code --apply}。
+ *
+ * <p><b>一次只清一个库</b>：{@code user_mail} 在玩家分片 {@code user_z<originZoneId>} 里，
+ * 所以要对每个分片各跑一次（{@code --db} 指向该分片）。
  *
  * <h2>退出码</h2>
  * <ul>
@@ -147,8 +150,7 @@ public final class MailRetentionMain {
                 }
                 // 先落盘并 flush，再删：崩在中间时，文件里至少已经有「已经删掉的那些行」。
                 archive.appendAll(batch);
-                List<Long> ids = batch.stream().map(Mail::mailId).toList();
-                int removed = store.deleteEligibleByIds(cutoffMs, ids);
+                int removed = store.deleteEligibleByMails(cutoffMs, batch);
                 deleted += removed;
                 out.println("  归档 " + batch.size() + " 封 → 删除 " + removed
                         + " 封（累计 " + deleted + "）");

@@ -11,7 +11,7 @@ import com.zyd.game.misc.storage.WriteMode;
 import com.zyd.game.misc.storage.WriteModeGuard;
 
 /**
- * {@link MailboxStore} 的 MySQL 实现（表结构见 {@code platform/db/schema/20-player-schema.sql}）。
+ * {@link MailboxStore} 的 MySQL 实现（表结构见 {@code platform/db/schema/20-user_z.schema.sql}）。
  *
  * <h2>三处条件 UPDATE 是全类的重点</h2>
  * <ul>
@@ -36,41 +36,34 @@ public final class JdbcMailboxStore implements MailboxStore {
     static final int DEFAULT_LIMIT = 100;
 
     private static final String SQL_INSERT =
-            "INSERT INTO gm_mail(MailId, UserId, MailType, Title, Body, Attachments, Operator, Reason,"
+            "INSERT INTO user_mail(MailId, UserId, MailType, Title, Body, Attachments, Operator, Reason,"
                     + " CreatedAtMs, ExpireAtMs) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
     private static final String SQL_LIST_VISIBLE =
             "SELECT " + MailRows.COLUMNS
-                    + " FROM gm_mail"
+                    + " FROM user_mail"
                     + " WHERE UserId = ? AND WithdrawnAtMs IS NULL AND ExpireAtMs > ?"
                     + " ORDER BY CreatedAtMs DESC, MailId DESC LIMIT ?";
 
     private static final String SQL_COUNT_UNCLAIMED =
-            "SELECT COUNT(*) AS Cnt FROM gm_mail"
+            "SELECT COUNT(*) AS Cnt FROM user_mail"
                     + " WHERE UserId = ? AND ClaimedAtMs IS NULL AND WithdrawnAtMs IS NULL"
                     + " AND ExpireAtMs > ?";
 
-    private static final String SQL_FIND =
-            "SELECT " + MailRows.COLUMNS + " FROM gm_mail WHERE MailId = ?";
-
     private static final String SQL_FIND_FOR_USER =
-            "SELECT " + MailRows.COLUMNS + " FROM gm_mail WHERE MailId = ? AND UserId = ?";
+            "SELECT " + MailRows.COLUMNS + " FROM user_mail WHERE MailId = ? AND UserId = ?";
 
     private static final String SQL_MARK_READ =
-            "UPDATE gm_mail SET ReadAtMs = ?"
+            "UPDATE user_mail SET ReadAtMs = ?"
                     + " WHERE MailId = ? AND UserId = ? AND ReadAtMs IS NULL AND WithdrawnAtMs IS NULL";
 
     private static final String SQL_CLAIM =
-            "UPDATE gm_mail SET ClaimedAtMs = ?, ClaimCommandId = ?"
+            "UPDATE user_mail SET ClaimedAtMs = ?, ClaimCommandId = ?"
                     + " WHERE MailId = ? AND UserId = ? AND ClaimedAtMs IS NULL"
                     + " AND WithdrawnAtMs IS NULL AND ExpireAtMs > ?";
 
-    private static final String SQL_WITHDRAW =
-            "UPDATE gm_mail SET WithdrawnAtMs = ?"
-                    + " WHERE MailId = ? AND ClaimedAtMs IS NULL AND WithdrawnAtMs IS NULL";
-
     private static final String SQL_WITHDRAW_FOR_USER =
-            "UPDATE gm_mail SET WithdrawnAtMs = ?"
+            "UPDATE user_mail SET WithdrawnAtMs = ?"
                     + " WHERE MailId = ? AND UserId = ? AND ClaimedAtMs IS NULL AND WithdrawnAtMs IS NULL";
 
     private final SqlExecutor jdbc;
@@ -82,7 +75,7 @@ public final class JdbcMailboxStore implements MailboxStore {
     public JdbcMailboxStore(SqlExecutor jdbc) {
         // 构造期自检：这张表登记为「立即写」，任何把它接进快照/日志缓存的用法都会在这里炸。
         PlatformWriteModes.ensureRegistered();
-        WriteModeGuard.require("gm_mail", WriteMode.IMMEDIATE);
+        WriteModeGuard.require("user_mail", WriteMode.IMMEDIATE);
         this.jdbc = Objects.requireNonNull(jdbc, "jdbc 不能为 null（连接由组合根给，本模块不建池）");
     }
 
@@ -111,7 +104,11 @@ public final class JdbcMailboxStore implements MailboxStore {
     @Override
     @Deprecated
     public Optional<Mail> find(long mailId) {
-        return jdbc.queryOne(SQL_FIND, MailRows::map, mailId);
+        // MailId 只在用户内唯一（主键 (UserId, MailId)）：单参数版本会返回「任意一个用户」的同号邮件。
+        // 与其给出一个可能张冠李戴的结果，不如响亮失败 —— 这正是 ShardedMailboxStore 的做法。
+        throw new UnsupportedOperationException(
+                "<JdbcMailboxStore> MailId 只在用户内唯一，find(long mailId) 无法确定是哪个人；"
+                        + "改用 find(userId, mailId)。mailId=" + mailId);
     }
 
     @Override
@@ -136,14 +133,17 @@ public final class JdbcMailboxStore implements MailboxStore {
     @Override
     public boolean claim(long mailId, long userId, long nowMs) {
         // 条件 UPDATE 决定成败：affectedRows=1 才是「本次抢到」。
-        int affected = jdbc.update(SQL_CLAIM, nowMs, "mail:" + mailId, mailId, userId, nowMs);
+        // 命令身份必须带 userId：MailId 只在用户内唯一（主键 (UserId, MailId)）。
+        int affected = jdbc.update(SQL_CLAIM, nowMs, "mail:" + userId + ":" + mailId, mailId, userId, nowMs);
         return affected > 0;
     }
 
     @Override
     @Deprecated
     public boolean withdraw(long mailId, long nowMs) {
-        return jdbc.update(SQL_WITHDRAW, nowMs, mailId) > 0;
+        throw new UnsupportedOperationException(
+                "<JdbcMailboxStore> MailId 只在用户内唯一，withdraw(long mailId, long nowMs) 无法确定是哪个人；"
+                        + "改用 withdraw(userId, mailId, nowMs)。mailId=" + mailId);
     }
 
     @Override

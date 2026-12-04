@@ -12,10 +12,13 @@ import com.zyd.game.actor.StatefulModuleActorEntry;
 import org.junit.After;
 import org.junit.Test;
 
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.Assert.assertEquals;
@@ -234,6 +237,119 @@ public class ActorPassivationSemanticsTest {
                     ActorRuntimeTestSupport.requestShutdownPassivation(mailbox));
         } finally {
             ActorRuntimeTestSupport.shutdownQuietly(runtime);
+        }
+    }
+
+    /**
+     * D7（Phase 1 · 任务 1.1）：passivation 执行期间又有业务消息入队，则这次 passivation 之后消费该消息，
+     * 不能再认为「状态已保存」—— 它保存的是那条消息<b>之前</b>的状态。
+     * <p>
+     * 修复前 {@code drainOneScheduleSlice} 只在 {@code passivationApproved} 为 true 时清标记、
+     * 且<b>从不清</b> {@code stateSavedByPassivation}，于是「passivation 存了旧状态 → 随后消费业务消息
+     * 改了内存状态」之后仍被判「已保存」，关服/卸载会把这次变更静默丢掉。
+     * <p>
+     * 我用「onPassivate 阻塞 → 期间投递业务消息 → 再放行」制造出确定的 {@code [PendingPassivation, M1]}
+     * 顺序，不依赖调度快慢；分别覆盖同一时间片（{@code maxMessagesPerSchedule=64}）与跨时间片（=1）两条路径。
+     */
+    @Test(timeout = 120_000L)
+    public void shouldNotMarkStateSavedWhenBusinessMessageFollowsPassivation() throws Exception {
+        assertNewWorkAfterPassivationIsNotMarkedSaved(64);
+        assertNewWorkAfterPassivationIsNotMarkedSaved(1);
+    }
+
+    private void assertNewWorkAfterPassivationIsNotMarkedSaved(int maxMessagesPerSchedule) throws Exception {
+        List<Integer> savedStates = new CopyOnWriteArrayList<>();
+        CountDownLatch passivationEntered = new CountDownLatch(1);
+        CountDownLatch allowPassivation = new CountDownLatch(1);
+        AtomicBoolean firstPassivation = new AtomicBoolean(true);
+        CountDownLatch firstRan = new CountDownLatch(1);
+        CountDownLatch secondRan = new CountDownLatch(1);
+        StatefulCounterActor actor = new StatefulCounterActor(
+                savedStates, passivationEntered, allowPassivation, firstPassivation);
+
+        ActorRuntime runtime = ActorRuntimeTestSupport.newInMemoryRuntime(4, maxMessagesPerSchedule, 256, 64);
+        try {
+            runtime.setMailboxConfigResolver(ActorRuntimeTestSupport.alwaysAliveResolver(actorId -> actor));
+            String actorId = "passivationsemantics:test:followup" + maxMessagesPerSchedule;
+            runtime.submitAction(actorId, a -> {
+                ((StatefulCounterActor) a).setState(1);
+                firstRan.countDown();
+            }, ActorMessageLevel.CRITICAL, ActorShutdownDisposition.MUST_CONSUME);
+            assertTrue("初始化消息应执行", firstRan.await(10, TimeUnit.SECONDS));
+
+            Object mailbox = ActorRuntimeTestSupport.mailboxMapOf(runtime).get(actorId);
+            assertNotNull("邮箱应已创建", mailbox);
+
+            // 投递 passivation；它进入 onPassivate 后阻塞，保证随后那条业务消息排在它「之后」。
+            assertTrue("首次最终 passivation 应被投递",
+                    ActorRuntimeTestSupport.requestShutdownPassivation(mailbox));
+            assertTrue("passivation 应进入 onPassivate", passivationEntered.await(10, TimeUnit.SECONDS));
+
+            // 此时 passivation 正在执行、队列为空：投一条业务消息排在它之后（同 actor 串行保证先 passivation 后消息）。
+            runtime.submitAction(actorId, a -> {
+                ((StatefulCounterActor) a).setState(2);
+                secondRan.countDown();
+            }, ActorMessageLevel.CRITICAL, ActorShutdownDisposition.MUST_CONSUME);
+
+            // 放行 passivation：它保存了 state=1，但队列里已有 M1（会改成 2）→ 不得标「已保存」。
+            allowPassivation.countDown();
+            assertTrue("排在 passivation 之后的业务消息应执行", secondRan.await(10, TimeUnit.SECONDS));
+
+            assertFalse("passivation 之后又消费了业务消息时，不得再认为'状态已保存'（会丢这条消息的变更）："
+                    + "maxMessagesPerSchedule=" + maxMessagesPerSchedule, 
+                    ActorRuntimeTestSupport.isStateMarkedSaved(mailbox));
+
+            // 再次投递必须能保存「最新」状态（2），而不是因为「曾保存过」被跳过。
+            assertTrue("新消息之后必须能再次投递并保存最新状态", waitUntil(() -> {
+                ActorRuntimeTestSupport.requestShutdownPassivation(mailbox);
+                return savedStates.size() >= 2;
+            }, 10L));
+            assertEquals("最后一次落库的应是 M1 之后的状态", 2, savedStates.get(savedStates.size() - 1).intValue());
+        } finally {
+            ActorRuntimeTestSupport.shutdownQuietly(runtime);
+        }
+    }
+
+    /**
+     * 可记录「每次 passivation 保存的状态快照」的有状态 actor；首次 passivation 会阻塞到用例放行，
+     * 用来制造「passivation 执行期间业务消息入队」的确定顺序。
+     */
+    private static final class StatefulCounterActor extends ManagedActor {
+        private final List<Integer> savedStates;
+        private final CountDownLatch passivationEntered;
+        private final CountDownLatch allowPassivation;
+        private final AtomicBoolean firstPassivation;
+        private int state;
+
+        private StatefulCounterActor(
+                List<Integer> savedStates,
+                CountDownLatch passivationEntered,
+                CountDownLatch allowPassivation,
+                AtomicBoolean firstPassivation
+        ) {
+            this.savedStates = savedStates;
+            this.passivationEntered = passivationEntered;
+            this.allowPassivation = allowPassivation;
+            this.firstPassivation = firstPassivation;
+        }
+
+        private void setState(int newState) {
+            this.state = newState;
+        }
+
+        @Override
+        public PassivationOutcome onPassivate() {
+            if (firstPassivation.compareAndSet(true, false)) {
+                passivationEntered.countDown();
+                try {
+                    // 等用例把业务消息投进来再放行；即便用例失败也留个上界，不要永久卡住 executor。
+                    allowPassivation.await(15, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+            savedStates.add(state);
+            return PassivationOutcome.DESTROY;
         }
     }
 

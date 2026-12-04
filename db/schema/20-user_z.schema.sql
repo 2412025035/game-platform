@@ -1,0 +1,224 @@
+-- =====================================================================
+-- 玩家分片库（user_z<originZoneId>）的最终结构
+--
+-- 这里放的是**按 userId 归属的玩家数据**：物品（余额 / 流水 / 命令记录）与邮箱。
+-- 它们必须和玩家在同一个库里，理由：
+--   1) 玩家登录 / 领奖只连一个库；跨库协调（物品在 A 库、邮件在 B 库）只会制造
+--      「两边日志都正常、数据对不上」的问题；
+--   2) 备份 / 迁移 / 合服按「玩家」为单位切，而不是按「功能模块」切；
+--   3) 路由唯一：userId → originZoneId（id 十进制前缀）→ user_z<originZoneId>。
+--      多一个「邮件库」就多一套必须与它对齐的路由与配置。
+--
+-- **本文件不含 USE**：它要被部署方用 DdlBatchMain --scope=user 应用到每一个
+-- user_z*（以及本地开发库 user_z18）。脚本里出现 USE 会把连接切到别的库，
+-- 表现是「以为在给分片建表、实际写进了单库」——DdlBatchMain 对分片范围直接拒绝含 USE 的脚本。
+--
+-- 与全局库的分工（不要混）：
+--   * resource           目录 / 配置 / 发号（全局只读 + 低频写）；
+--   * platform_config    版本化玩法配置 + 运营参数（全局）；
+--   * platform_warzone   跨区活动发布（全局）；
+--   * platform_gm        GM 审计 + 发放受理状态 + 邮件 outbox（全局，**不含玩家资产**）。
+--   * user_z*            本文件：玩家资产（物品 + 邮箱）。
+--
+-- 引擎与排序规则跟随各分片库自身的定义（部署方建库时给 utf8mb4）。
+-- =====================================================================
+
+-- ---------------------------------------------------------------------------
+-- 物品持有（权威余额）
+--
+-- 设计要点：
+--   1) 主键是 (UserId, ItemType, DefineId)：一个用户一个定义只有一行，
+--      并发发放靠 ON DUPLICATE KEY UPDATE 的原子加法，不需要应用层锁；
+--   2) Amount 用 BIGINT：参考实现用 int，但道具上限与大 R 补偿都可能超过 21 亿；
+--   3) 没有外键、没有触发器：定义来自配置而不是本库，跨库外键不可用；
+--   4) 读写方：mainserver 的 com.zyd.game.gameserver.user.item.SnapshotItemStore
+--      （**SNAPSHOT 模式**：缓存是读写的唯一权威，按用户定时把整行绝对值写回本表；
+--       不再有「UPDATE ... WHERE Amount >= ?」这种扣减原子性，改由「同一用户只有一个写者」
+--       （UserItemWriteGate / 用户 Actor）保证。见 docs/storage-modes.md）。
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `user_item` (
+  `UserId`      BIGINT      NOT NULL COMMENT '用户 id',
+  `ItemType`    VARCHAR(16) NOT NULL COMMENT '种类：currency（货币）/ prop（道具），见 ItemType.storageName',
+  `DefineId`    INT         NOT NULL COMMENT '定义 id（来自配置表，本库不存定义）',
+  `Amount`      BIGINT      NOT NULL DEFAULT 0 COMMENT '持有量，>= 0',
+  `UpdatedAtMs` BIGINT      NOT NULL COMMENT '最后一次变更的毫秒时间戳',
+  PRIMARY KEY (`UserId`, `ItemType`, `DefineId`),
+  KEY `Idx_Type_Define` (`ItemType`, `DefineId`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='通用物品持有（玩家资产，按 userId 落分片）';
+
+-- ---------------------------------------------------------------------------
+-- 审计流水（2026-11-26 用户定案：**余额表是权威，流水只做审计**）
+--
+-- 关系（不要再按「流水聚合出余额」去理解）：
+--   `user_item`  = 权威余额（所有物品都在这张表里）；
+--   `user_item_ledger` = 每次变更的账（**只给需要审计的物品记**，由 ItemDefine.storage 声明）。
+--   两者不一致时**不自动裁决** —— 以谁为准由写这段代码的人按业务判断，文档里写清楚。
+--
+-- 为什么流水要单独保留、不做「压缩」：
+--   流水是账。它回答的是「这条命令当时改了什么、为什么、谁批的」，这个问题不会随时间失效。
+--   把流水汇总成快照再把旧行删掉，等于把「可查的账」换成「一个数」—— 余额表已经有一个数了，
+--   不需要第二个。所以本表只追加，不汇总、不清理（保留期若要定，是另一件事）。
+--
+-- 写入顺序与失败窗口（没有事务，见 .github/copilot-instructions.md §八）：
+--   1) 先查本表判重（同 commandId 同载荷 = 已生效，跳过余额写入）；
+--   2) 再写余额（权威，单条语句逐项）；
+--   3) 最后追加本表（一条多行 INSERT）。
+--   第 2 步之后、第 3 步之前失败 → 余额已改、审计缺失（账少一条，钱没少）。
+--   反过来先写流水再写余额的窗口是「账有、钱没到」，重试会被流水挡住 → **漏发**。
+--   两者都不理想；选「账少一条」是因为它可被发现（对账），而漏发无法自愈。
+--   真正的闭合手段是用户 2026-11-26 定的性能方向：**优先写缓存 + 定时批量刷库**，
+--   在串行上下文/缓存层里做判重与合并（尚未实现）。
+--
+-- 为什么带 PayloadDigest：
+--   「同键同内容返回原结果、同键不同内容明确拒绝」需要能比较内容。
+--   只靠唯一键只能知道「这个键用过」，分不清重放与「换了内容复用同一个 id」——
+--   后者是真正的缺陷（一条历史命令的资产结果被另一份意图顶替）。
+--
+-- 为什么 Delta 允许为负：
+--   Bug 追扣直接扣成负数就是欠款语义（用户 2026-11-25 拍板）。
+--   代价是读取方必须能处理负值，且每条负向命令都要能解释（Reason 列）。
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `user_item_ledger` (
+  `Seq`           BIGINT      NOT NULL AUTO_INCREMENT COMMENT '全局递增；审计与对账用，不做水位',
+  `CommandId`     VARCHAR(64) NOT NULL COMMENT '命令幂等键（持久业务标识，不是一次 RPC 的 traceId）',
+  `UserId`        BIGINT      NOT NULL COMMENT '用户 id',
+  `ItemType`      VARCHAR(16) NOT NULL COMMENT '种类：currency / prop',
+  `DefineId`      INT         NOT NULL COMMENT '定义 id',
+  `Delta`         BIGINT      NOT NULL COMMENT '增量，可正可负（负 = 扣减，欠款语义）',
+  `PayloadDigest` CHAR(64)    NOT NULL COMMENT '命令载荷摘要（sha256 小写十六进制）：同键不同载荷必须被拒绝',
+  `Reason`        VARCHAR(64) NOT NULL COMMENT '变更原因（ItemChangeReason）；负数必须能解释',
+  `OccurredAtMs`  BIGINT      NOT NULL COMMENT '变更时刻（毫秒）',
+  PRIMARY KEY (`Seq`),
+  UNIQUE KEY `Uk_Command_Item` (`CommandId`, `ItemType`, `DefineId`),
+  KEY `Idx_User_Type_Define_Seq` (`UserId`, `ItemType`, `DefineId`, `Seq`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='物品审计流水（余额权威在 user_item；本表只追加）';
+
+-- ---------------------------------------------------------------------------
+-- 命令记录（判重的唯一依据，2026-11-26）
+--
+-- 为什么需要它：流水只给「需要审计」的物品记，所以**没有流水的物品（形态 R）没有判重依据** ——
+-- 重试会重复发放。这张表补上这一环：每个已成功的命令记一行，键是 commandId。
+--
+-- 与流水的关系：
+--   - 本表回答「这条命令做过没有、结论是什么」—— 判重与结果查询都看它；
+--   - 流水回答「这条命令改了什么」—— 只有声明审计的物品才有。
+--   两者都走 **APPEND-ONLY** 模式（入队 + 批量 INSERT + 唯一键幂等）；
+--   落库顺序是 余额 → 本表 → 流水（见 misc.storage.OrderedFlushTarget 与 ItemFlushTarget 的注释）。
+--   注意：这里的「批量」是日志的批量，不是「攒一批再算」—— 每一条命令仍然是一行独立记录。
+--
+-- 保留期：本表按时间清理（保留窗口必须覆盖允许的重试窗口，见 reliable-delivery-design §3.3）。
+--   清理之后旧命令会被当成新命令 —— 所以清理窗口不是「随便设一个」。
+--
+-- 分片注意：主键是 CommandId，但**查询必须带 UserId**（ItemCommandRecordStore.find(userId, commandId)），
+--   否则分片实现只能广播扫全库。
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `user_item_command` (
+  `CommandId`     VARCHAR(64) NOT NULL COMMENT '命令幂等键',
+  `UserId`        BIGINT      NOT NULL COMMENT '目标用户',
+  `PayloadDigest` CHAR(64)    NOT NULL COMMENT '载荷摘要：同键不同载荷必须被拒绝',
+  `Result`        VARCHAR(32) NOT NULL COMMENT '结论（ItemResult 名）；同键同载荷重试返回它',
+  `CreatedAtMs`   BIGINT      NOT NULL COMMENT '受理时刻（毫秒）；保留期按它清理',
+  PRIMARY KEY (`CommandId`),
+  KEY `Idx_User_Created` (`UserId`, `CreatedAtMs`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='物品命令记录（判重与结果；按时间清理）';
+
+-- ---------------------------------------------------------------------------
+-- 奖励邮件（玩家邮箱）：GM 受理（写 platform_gm.user_mail_outbox）→ 投递器落到本表 →
+-- 玩家在游戏内读 / 领取。
+--
+-- 为什么叫 user_mail 而不是 gm_mail（2026-12-04 用户定）：
+--   本表是**玩家的邮箱** —— 键是 UserId、读的人是玩家、领取时写的是同一个玩家的 user_item。
+--   gm_mail 这个名字留给另一种东西：**GM 下发的条件邮件**（玩家达到某个条件时才可领取），
+--   那种表以「条件」为键，与玩家邮箱不是一回事。两个名字混用会让后来者以为这里是 GM 的库，
+--   于是把「GM 受理」与「玩家资产」又搅在一起（正是本轮拆掉的错误）。
+--
+-- 为什么邮件属于玩家资产（2026-12-03 修订）：
+--   邮件的键是 UserId，读的人是玩家，附件领取时写的是同一个玩家的 user_item。
+--   把它单独放一个 platform_mail 库，会让「同一玩家的资产分布在两个库」，
+--   而分片模式下 GM 又只有一个连接 —— 写一处、玩家从另一处读，邮件必然收不到。
+--   所以 user_mail 与 user_item 同库（同 user_z<originZoneId>），GM 的投递由 outbox 完成
+--   （见 platform_gm.user_mail_outbox 与 MailOutboxDeliverMain）。
+--
+-- 为什么要有这张表（2026-11-30 用户定：GM 发放默认改走邮件）：
+--   GM 直发（user.item.grant）要当场改库存，于是「钱动了」与「这条命令做过了」
+--   必须同时成立 —— 那是两条 SQL，中间有崩溃窗口。邮件把这件事拆成两次独立动作：
+--     写邮件 = 只插一行（单行 INSERT 天然原子）；
+--     领取   = 走已有的发放路径（判重 + 写闸门），命令身份由 (userId, mailId) 派生
+--              （mail:<userId>:<mailId>）。
+--   于是 GM 侧要回答的问题从「发到了没有」变成「邮件写进去没有」，后者是一条语句。
+--
+-- 与 user_item 的关系：**本表不存库存**。附件只是「待领清单」，
+-- 真正加物品发生在领取时（写 user_item）。两表不在同一事务里，也不需要 ——
+-- 领取的判重靠 user_item_command 的 mail:<userId>:<mailId> 键。
+--
+-- 时间列一律 BIGINT 毫秒（与 user_item / gm_audit_log 同一口径），不受时区影响。
+--
+-- **MailId 是「该用户邮箱内的序号」，不是全局 id（2026-12-04 用户定）**：
+--   主键是 (UserId, MailId)，所以 MailId 只需要**在同一用户内唯一**。
+--   它在投递时由投递器按用户分配（`SELECT COALESCE(MAX(MailId),0)+1 ... WHERE UserId=?`，
+--   与 INSERT 写在同一条 INSERT ... SELECT 里）。
+--   为什么不用全局发号器（41 位毫秒 + 节点号）：那套东西存在的唯一理由是「多个写者写同一张表」，
+--   而本表的写者是投递器、且按用户串行；全局唯一换来的是「节点号必须配对」这个额外的失效点。
+--   代价：领取的命令身份不能只用 mailId（两个用户都会有 mailId=1），必须带 userId ——
+--   见 Mail#claimCommandId()。
+--   **投递幂等键是 (UserId, OutboxId)**：OutboxId 是 GM 受理行的 id
+--   （= platform_gm.user_mail_outbox.MailId）。没有它，「插入成功、还没标 outbox 就崩溃」
+--   会重发一封新 id 的邮件；有了这个唯一键，重投命中重复键 → 视为已投递。
+--
+-- 已有旧版表（MailId 单列主键）的本地/联调库：直接重建表即可（数据还没上生产）；
+-- 若要保留数据，先加列再换主键：
+--   ALTER TABLE `user_mail` ADD COLUMN `OutboxId` BIGINT NULL;
+--   ALTER TABLE `user_mail` DROP PRIMARY KEY, ADD PRIMARY KEY (`UserId`, `MailId`);
+--   ALTER TABLE `user_mail` ADD UNIQUE KEY `Uk_User_Outbox` (`UserId`, `OutboxId`);
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `user_mail` (
+  `UserId`       BIGINT       NOT NULL COMMENT '收件人（分片键；主键第一部分）',
+  `MailId`       BIGINT       NOT NULL COMMENT '该用户邮箱内的序号（投递时 MAX+1 分配，非全局）；领取命令身份 mail:<userId>:<mailId>',
+  `OutboxId`     BIGINT       NULL COMMENT 'GM 受理行 id（= platform_gm.user_mail_outbox.MailId）；投递幂等键',
+  `MailType`     VARCHAR(16)  NOT NULL COMMENT 'SYSTEM / ACTIVITY / COMPENSATION（决定能否撤回与默认过期时长）',
+  `Title`        VARCHAR(64)  NOT NULL COMMENT '标题（纯文本，不渲染 HTML）',
+  `Body`         VARCHAR(1024) NOT NULL DEFAULT '' COMMENT '正文（纯文本）',
+  `Attachments`  TEXT         NULL COMMENT '规范化文本 type:defineId:amount;...（已排序合并）；NULL/空 = 无附件',
+  `Operator`     VARCHAR(64)  NOT NULL COMMENT '谁发的（GM 认证会话产生，不接受请求体里的身份）',
+  `Reason`       VARCHAR(32)  NOT NULL COMMENT '变更原因（ItemChangeReason 常量，领取时写进流水）',
+  `CreatedAtMs`  BIGINT       NOT NULL COMMENT '发送时刻',
+  `ExpireAtMs`   BIGINT       NOT NULL COMMENT '过期时刻；过期即不可领，不自动补发',
+  `ReadAtMs`     BIGINT       NULL COMMENT '首次已读时刻；NULL = 未读',
+  `ClaimedAtMs`  BIGINT       NULL COMMENT '领取时刻；NULL = 未领取（这是「是否领取」的唯一判据）',
+  `WithdrawnAtMs` BIGINT      NULL COMMENT '撤回时刻；NULL = 未撤回。只允许撤回未领取的邮件',
+  `ClaimCommandId` VARCHAR(64) NULL COMMENT '领取命令身份（mail:<userId>:<mailId>）；便于与 user_item_command 对照',
+  PRIMARY KEY (`UserId`, `MailId`),
+  UNIQUE KEY `Uk_User_Outbox` (`UserId`, `OutboxId`),
+  KEY `Idx_User_Expire` (`UserId`, `ExpireAtMs`),
+  KEY `Idx_User_Claimed` (`UserId`, `ClaimedAtMs`),
+  KEY `Idx_Type_Time` (`MailType`, `CreatedAtMs`),
+  KEY `Idx_Expire` (`ExpireAtMs`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='奖励邮件（玩家资产；库存仍在 user_item）';
+
+-- ---------------------------------------------------------------------------
+-- 读法与约束（改表前必读）
+--
+-- 1) 「未领取」必须同时满足：`ClaimedAtMs IS NULL`、`WithdrawnAtMs IS NULL`、`ExpireAtMs > now`。
+--    三者任一不满足就不能领 —— 只在代码里判而不同时用条件 UPDATE 拦，
+--    会出现「两次并发领取都通过了检查、各加一次物品」。
+--
+-- 2) 邮箱上限是**懒删除**，不是唯一键、也不是拒收（2026-12-04 用户定）：
+--    每人最多 500 封（投递器 `--mailbox-limit`）。投递成功后按「发送时间最早」删，
+--    直到回到上限内。
+--    **只删附件已领取、或压根没有附件的邮件**：未领取的附件邮件一封都不删 ——
+--    删了等于吞掉玩家还没拿到的东西。所以「全是未领取附件邮件」时总数超过上限也照旧保存
+--    （上限是体验保护，不是安全边界）。
+--    为什么不是「满了就拒收新邮件」：拒收会让玩家永远收不到补偿，而可删的老邮件本来就没有
+--    保留价值。为什么先投递再删：先删会让「插入失败」变成白删老邮件。
+--    分片模型下这段逻辑在**投递器**里（GM 侧只写 outbox）。
+--
+-- 3) 不建外键、不建触发器：UserId 指向的是玩家库的行，而玩家库在另一个库/实例上，
+--    跨库外键不可用；触发器会把「领取」这种跨表业务塞进数据库，出错时无从排查。
+--
+-- 4) 清理由离线 CLI 做，不在任何进程里自动删：`com.zyd.game.misc.mail.retention.MailRetentionMain`
+--    按 `Idx_Expire` 批量删除「过期后再保留 N 天」的行（默认 dry-run，`--archive-dir` 先归档再删）。
+--    为什么需要单独的 `Idx_Expire`：`Idx_User_Expire` 的前缀是 `UserId`，全表按 `ExpireAtMs`
+--    扫描用不上它（MySQL 5.7 没有 index skip scan），每批 DELETE 都要扫一遍索引，
+--    表一大就退化成 O(n²)。
+--    （邮件可以按时间清，这是它和 user_item 最大的区别。）
+-- ---------------------------------------------------------------------------

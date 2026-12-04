@@ -23,8 +23,8 @@ import com.zyd.game.misc.mail.outbox.MailOutboxStore;
  * <p><b>开启后缺 {@code gm.mail.jdbc.url} 直接失败</b>：见 {@link #gmMailDataSource}。
  *
  * <p><b>为什么连的是 {@code platform_gm} 而不是玩家库</b>（2026-12-03 修订）：
- * 邮件是玩家资产，权威行在 {@code user_z<originZoneId>.gm_mail}；GM 不持有玩家分片的
- * 连接与凭据。GM 只写自己库里的 {@code gm_mail_outbox}，投递器
+ * 邮件是玩家资产，权威行在 {@code user_z<originZoneId>.user_mail}；GM 不持有玩家分片的
+ * 连接与凭据。GM 只写自己库里的 {@code user_mail_outbox}，投递器
  * （{@code MailOutboxDeliverMain}）按 userId 路由到目标分片。
  */
 @Configuration
@@ -44,7 +44,7 @@ public class GmMailConfig {
             throw new IllegalStateException(
                     "已开启 GM 邮件（gm.mail.enabled=true），但没有配置 gm.mail.jdbc.url。"
                             + "没有库就没法写邮件，而「GM 显示已发送、玩家收不到」是最难查的一类问题："
-                            + "要么配好 platform_gm 库（见 db/schema/13-platform-gm.sql 的 gm_mail_outbox），"
+                            + "要么配好 platform_gm 库（见 db/schema/13-platform_gm.schema.sql 的 user_mail_outbox），"
                             + "要么显式设置 gm.mail.enabled=false");
         }
         return HikariPools.create(jdbc.url(), jdbc.username(), jdbc.password(), jdbc.driver(),

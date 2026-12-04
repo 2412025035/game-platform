@@ -201,11 +201,14 @@ public class MailRetentionMainTest {
         }
 
         @Override
-        public int deleteEligibleByIds(long cutoffMs, List<Long> mailIds) {
+        public int deleteEligibleByMails(long cutoffMs, List<Mail> mails) {
             failIfNeeded();
-            deletedIds.addAll(mailIds);
-            eligible.removeIf(mail -> mailIds.contains(mail.mailId()));
-            return mailIds.size();
+            for (Mail mail : mails) {
+                deletedIds.add(mail.mailId());
+            }
+            eligible.removeIf(mail -> mails.stream()
+                    .anyMatch(m -> m.userId() == mail.userId() && m.mailId() == mail.mailId()));
+            return mails.size();
         }
 
         @Override

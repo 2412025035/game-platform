@@ -78,10 +78,26 @@ final class ModuleRegistry {
 
     /** module → 档位与解析器绑定。按 module 名路由，提交方不必携带档位参数。 */
     private final Map<String, ModuleBinding> moduleBindings = new ConcurrentHashMap<>();
-    /** module → 模块级共享并发许可（峰值也放在许可里）。 */
-    private final Map<String, ModulePermitGate> modulePermits = new ConcurrentHashMap<>();
+    /**
+     * module → 模块级共享并发许可（峰值也放在许可里）。
+     * <p>
+     * 我把许可与它登记时所属的<b>档位</b>一起存（{@link RegisteredPermit}），而不是只在
+     * {@code moduleBindings} 里记档位：注销流程会先删绑定、再等存量邮箱摘除（最长 15 秒），
+     * 最后才 {@link #releaseModulePermit}。若预算校验靠"查绑定"反推档位，那 15 秒里
+     * 正在卸载的 SWORN 模块会因找不到绑定而<b>被错算进 GLOBAL</b>，可能误拒 GLOBAL 新模块登记。
+     * 记在许可条目上后，档位在整段卸载窗口内保持准确。
+     */
+    private final Map<String, RegisteredPermit> modulePermits = new ConcurrentHashMap<>();
     /** 被注销过的 module：重绑时校验遗留邮箱。 */
     private final Set<String> retiredModules = ConcurrentHashMap.newKeySet();
+
+    /**
+     * 一条已发放的模块许可：登记时的档位 + 许可本体。
+     * <p>
+     * 档位在这里冗余存一份是刻意的（{@link #moduleBindings} 里也有），见 {@link #modulePermits} 的注释。
+     */
+    private record RegisteredPermit(ActorRuntimeProfile profile, ModulePermitGate gate) {
+    }
 
     /**
      * 模块额度登记的互斥锁（显式 {@link ReentrantLock}，仓库约定禁用 {@code synchronized}）。
@@ -103,6 +119,11 @@ final class ModuleRegistry {
      * <p>
      * 注意顺序：并发许可的预算上限取决于该 module 绑定的档位，
      * 因此应先调用本方法、再调用 {@link #modulePermit}（{@code ModuleActorEntry} 已按此顺序实现）。
+     * <p>
+     * <b>为什么全程持锁</b>：本方法的"查是否存在 → 校验入口类 → 写绑定"是复合操作。释放锁后
+     * 两个不同入口类并发登记同一 module，可能双双通过 {@code existing == null} 检查，后写者静默覆盖
+     * 前者 —— 而这正是"一个 module 只能有一个入口类"要防的情况（工厂被换掉、注入类型不再可信）。
+     * 锁内只做内存表的读写与 {@code orphanGuard} 的快照读，不阻塞、不回入本类锁，无死锁风险。
      *
      * @throws IllegalArgumentException 任一参数为空/空白
      * @throws IllegalStateException    module 已绑定到其它入口类，或有上一周期的遗留邮箱
@@ -113,25 +134,33 @@ final class ModuleRegistry {
             throw new IllegalArgumentException(
                     "registerModule requires non-blank module and non-null profile/resolver/entryType, module=" + module);
         }
-        ModuleBinding existing = moduleBindings.get(module);
-        if (existing != null && existing.entryType() != entryType) {
-            throw new IllegalStateException(
-                    "actor module already bound to another entry class: module=" + module
-                            + ", boundEntry=" + existing.entryType().getName()
-                            + ", newEntry=" + entryType.getName()
-                            + "; 一个 module 只能有一个入口类（否则 actor 工厂会被覆盖，注入实例类型不再可信）");
+        modulePermitRegistrationLock.lock();
+        try {
+            ModuleBinding existing = moduleBindings.get(module);
+            if (existing != null && existing.entryType() != entryType) {
+                throw new IllegalStateException(
+                        "actor module already bound to another entry class: module=" + module
+                                + ", boundEntry=" + existing.entryType().getName()
+                                + ", newEntry=" + entryType.getName()
+                                + "; 一个 module 只能有一个入口类（否则 actor 工厂会被覆盖，注入实例类型不再可信）");
+            }
+            if (retiredModules.contains(module)) {
+                // 注销过的 module 再次绑定时，我要求没有遗留邮箱：否则新周期会复用旧 actor 实例（跨周期状态串味）。
+                orphanGuard.requireNoOrphanMailboxes(module, profile);
+                retiredModules.remove(module);
+            }
+            moduleBindings.put(module, new ModuleBinding(profile, resolver, entryType));
+        } finally {
+            modulePermitRegistrationLock.unlock();
         }
-        if (retiredModules.contains(module)) {
-            // 注销过的 module 再次绑定时，我要求没有遗留邮箱：否则新周期会复用旧 actor 实例（跨周期状态串味）。
-            orphanGuard.requireNoOrphanMailboxes(module, profile);
-            retiredModules.remove(module);
-        }
-        moduleBindings.put(module, new ModuleBinding(profile, resolver, entryType));
     }
 
     /**
      * 移除模块绑定并返回它绑定的档位。我把"记住注销过"也放在这里，
      * 好让 {@link #registerModule} 的守卫只依赖本类的状态。
+     * <p>
+     * 与 {@link #registerModule} 用同一把锁串行化：否则"注销"与"另一个入口类登记同一 module"并发时，
+     * 可能出现"注销校验通过 → 登记写入新绑定 → 注销删掉新绑定"的交叉，把一次成功的登记悄悄抹掉。
      *
      * @throws IllegalArgumentException 参数为空/空白
      * @throws IllegalStateException    module 未登记，或当前绑定的不是 {@code entryType}
@@ -141,21 +170,26 @@ final class ModuleRegistry {
             throw new IllegalArgumentException(
                     "unregisterModule requires non-blank module and non-null entryType, module=" + module);
         }
-        ModuleBinding binding = moduleBindings.get(module);
-        if (binding == null) {
-            throw new IllegalStateException("actor module not registered: module=" + module);
+        modulePermitRegistrationLock.lock();
+        try {
+            ModuleBinding binding = moduleBindings.get(module);
+            if (binding == null) {
+                throw new IllegalStateException("actor module not registered: module=" + module);
+            }
+            if (binding.entryType() != entryType) {
+                throw new IllegalStateException(
+                        "actor module is bound to another entry class: module=" + module
+                                + ", boundEntry=" + binding.entryType().getName()
+                                + ", unregisterBy=" + entryType.getName());
+            }
+            // 我把它当成"已完成"：并发下可能已被别人移除（例如同一入口类的两次注销）。
+            moduleBindings.remove(module, binding);
+            // 我记住"这个 module 被注销过"：下次绑定前必须校验有没有遗留邮箱。
+            retiredModules.add(module);
+            return binding.profile();
+        } finally {
+            modulePermitRegistrationLock.unlock();
         }
-        if (binding.entryType() != entryType) {
-            throw new IllegalStateException(
-                    "actor module is bound to another entry class: module=" + module
-                            + ", boundEntry=" + binding.entryType().getName()
-                            + ", unregisterBy=" + entryType.getName());
-        }
-        // 我把它当成"已完成"：并发下可能已被别人移除（例如同一入口类的两次注销）。
-        moduleBindings.remove(module, binding);
-        // 我记住"这个 module 被注销过"：下次绑定前必须校验有没有遗留邮箱。
-        retiredModules.add(module);
-        return binding.profile();
     }
 
     /**
@@ -189,7 +223,8 @@ final class ModuleRegistry {
 
     /** 该 module 的共享并发许可；未发放时返回 {@code null}。 */
     ModulePermitGate permitOf(String module) {
-        return module == null ? null : modulePermits.get(module);
+        RegisteredPermit registered = module == null ? null : modulePermits.get(module);
+        return registered == null ? null : registered.gate();
     }
 
     /**
@@ -268,25 +303,27 @@ final class ModuleRegistry {
                     "module maxConcurrentTasks must be >= 1, but was " + maxConcurrentTasks
                             + ", module=" + module);
         }
-        ModuleBinding binding = bindingOf(module);
-        ActorRuntimeProfile profile = binding == null ? ActorRuntimeProfile.GLOBAL : binding.profile();
-        int window = windowResolver.windowOf(profile);
         modulePermitRegistrationLock.lock();
         try {
-            ModulePermitGate existing = modulePermits.get(module);
+            RegisteredPermit existing = modulePermits.get(module);
             if (existing != null) {
-                if (existing.maxConcurrentTasks() != maxConcurrentTasks) {
+                ModulePermitGate gate = existing.gate();
+                if (gate.maxConcurrentTasks() != maxConcurrentTasks) {
                     // 同一模块被不同额度重复注册时，我保持首次额度并显式告警：静默失效比报错难查。
                     ActorLog.defaultLog.warn(
                             "<ActorManager> module permit already initialized, module={}, inUse={}, requested={}",
-                            module, existing.maxConcurrentTasks(), maxConcurrentTasks
+                            module, gate.maxConcurrentTasks(), maxConcurrentTasks
                     );
                 }
-                return existing;
+                return gate;
             }
+            // 档位必须在锁内读：它与 registerModule 写绑定是同一份状态，锁外读会与并发的注销交叉。
+            ModuleBinding binding = moduleBindings.get(module);
+            ActorRuntimeProfile profile = binding == null ? ActorRuntimeProfile.GLOBAL : binding.profile();
+            int window = windowResolver.windowOf(profile);
             requirePermitFitsBudget(module, profile, window, maxConcurrentTasks);
             ModulePermitGate permit = new ModulePermitGate(maxConcurrentTasks);
-            modulePermits.put(module, permit);
+            modulePermits.put(module, new RegisteredPermit(profile, permit));
             logPermitBudget(profile, window);
             return permit;
         } finally {
@@ -336,11 +373,11 @@ final class ModuleRegistry {
      */
     private Map<String, Integer> permitsOf(ActorRuntimeProfile profile) {
         Map<String, Integer> granted = new LinkedHashMap<>();
-        for (Map.Entry<String, ModulePermitGate> entry : modulePermits.entrySet()) {
-            ModuleBinding binding = moduleBindings.get(entry.getKey());
-            ActorRuntimeProfile owner = binding == null ? ActorRuntimeProfile.GLOBAL : binding.profile();
-            if (owner == profile) {
-                granted.put(entry.getKey(), entry.getValue().maxConcurrentTasks());
+        for (Map.Entry<String, RegisteredPermit> entry : modulePermits.entrySet()) {
+            // 我用许可条目自带的档位，而不是反查 moduleBindings：注销会先删绑定、后放许可，
+            // 中间这段窗口里反查会拿到 null 并错误回退到 GLOBAL（见 modulePermits 的注释）。
+            if (entry.getValue().profile() == profile) {
+                granted.put(entry.getKey(), entry.getValue().gate().maxConcurrentTasks());
             }
         }
         return granted;
@@ -381,12 +418,13 @@ final class ModuleRegistry {
      */
     List<PermitEntry> permitEntries() {
         List<PermitEntry> result = new ArrayList<>(modulePermits.size());
-        for (Map.Entry<String, ModulePermitGate> entry : modulePermits.entrySet()) {
+        for (Map.Entry<String, RegisteredPermit> entry : modulePermits.entrySet()) {
             ModuleBinding binding = moduleBindings.get(entry.getKey());
             if (binding == null) {
                 continue;
             }
-            result.add(new PermitEntry(entry.getKey(), binding.profile(), entry.getValue()));
+            // 档位优先用许可条目自带的（与预算校验同源）；绑定仍在时两者一致。
+            result.add(new PermitEntry(entry.getKey(), entry.getValue().profile(), entry.getValue().gate()));
         }
         return result;
     }
@@ -402,8 +440,8 @@ final class ModuleRegistry {
      * 清掉会破坏语义（累计计数被清零后就再也答不出"这个模块总共被挡过多少次"）。
      */
     void resetModulePermitPeaks() {
-        for (ModulePermitGate permit : modulePermits.values()) {
-            permit.peakAndReset();
+        for (RegisteredPermit permit : modulePermits.values()) {
+            permit.gate().peakAndReset();
         }
     }
 }

@@ -7,7 +7,7 @@ import java.util.Optional;
  * <b>邮箱仓储（端口）</b>：写邮件、列邮件、标已读、领取、撤回。
  *
  * <h2>为什么写（GM）与读（玩家）共用同一个端口</h2>
- * 两侧读写的是同一张 {@code gm_mail}、同一套状态判据（未过期 / 未领取 / 未撤回）。
+ * 两侧读写的是同一张 {@code user_mail}、同一套状态判据（未过期 / 未领取 / 未撤回）。
  * 拆成两个接口会让「能不能领」在两处各写一遍，而那种漂移的表现是
  * <b>界面显示能领、点下去报错</b>（或者反过来，明明能领却灰着）。
  * 访问控制的边界在<b>进程</b>上（GM 进程只有写与查询，游戏服才有领取路径），
@@ -18,21 +18,30 @@ import java.util.Optional;
  * {@code false} 表示<b>条件不满足</b>（已领过、已撤回、已过期），不是异常。
  * 调用方必须把 {@code false} 当成正常结果处理（并发重复领取、过期后领取都会走到这里）。
  *
+ * <h2>分片契约（实现方与调用方都要遵守）</h2>
+ * <ul>
+ *   <li><b>{@code userId} 是分片键</b>：生产部署按收件人落 {@code user_z<originZoneId>}，
+ *       不同用户可能在不同物理库；</li>
+ *   <li><b>禁止不带 {@code userId} 的方法</b>：那种方法只能广播扫全库。旧签名保留为
+ *       {@code @Deprecated} 并由分片实现直接抛 {@link UnsupportedOperationException}；</li>
+ *   <li><b>排障</b>：分片实现（游戏服的 {@code ShardedMailboxStore}）会给每条 SQL 打上目标标记，
+ *       DEBUG 日志形如 {@code <shard user_z7.user_mail> update INSERT ...}；
+ *       需要主动问时用它的 {@code targetOf(long)}。</li>
+ * </ul>
+ *
  * <p><b>并发</b>：实现必须线程安全；状态迁移必须用条件 UPDATE 闭合
  * （「先查再改」在并发下会让两方都认为自己成功）。
  */
 public interface MailboxStore {
 
     /**
-     * 写一封邮件（id 由调用方在应用侧生成）。
+     * 写一封邮件（{@code MailId} 是「该用户邮箱内的序号」，不是全局 id）。
      *
-     * <p><b>为什么参数是 {@link Mail} 而不是 {@link MailDraft}、返回值不是 id</b>：
-     * {@code MailId} 不是自增的（自增会强迫「插入后立刻回读 id」，于是这条写入就没法进
-     * 定时批量刷库）。id 在插入前就已知，所以这里既不接收草稿取 id、也不返回任何东西 ——
-     * 这条方法天然可以被「攒一批再刷」的实现替换。
+     * <p><b>正常投递不走这里</b>：投递器在 SQL 里按用户 {@code MAX(MailId)+1} 分配，
+     * 并把 {@code OutboxId} 一起写进去（幂等键）。本方法服务测试与「已知序号」的特殊路径。
      *
-     * @param mail 已带 id 的邮件（{@link MailDraft#withId(long)} 生成）
-     * @throws IllegalArgumentException id 已存在（同 id 重复插入是调用方 bug，不该静默覆盖）
+     * @param mail 已带 {@code (userId, mailId)} 的邮件（{@link MailDraft#withId(long)} 生成）
+     * @throws IllegalArgumentException id 已存在（同用户同 id 重复插入是调用方 bug，不该静默覆盖）
      */
     void insert(Mail mail);
 
@@ -56,11 +65,11 @@ public interface MailboxStore {
     int countUnclaimed(long userId, long nowMs);
 
     /**
-     * 按身份查一封（<b>只有 GM 侧的单库路径能用</b>）。
+     * 按身份查一封（<b>已废弃</b>）。
      *
-     * @deprecated 没有 {@code userId} 就无法路由到分片。分片实现（{@code ShardedMailboxStore}）
-     *             对本方法直接抛 {@link UnsupportedOperationException}。
-     *             新代码用 {@link #find(long, long)}。
+     * @deprecated {@code MailId} 只在用户内唯一（主键 {@code (UserId, MailId)}），
+     *             单参数版本无法确定是哪个人 —— 所有实现都直接抛
+     *             {@link UnsupportedOperationException}。用 {@link #find(long, long)}。
      */
     @Deprecated
     Optional<Mail> find(long mailId);
@@ -95,14 +104,14 @@ public interface MailboxStore {
     boolean claim(long mailId, long userId, long nowMs);
 
     /**
-     * 撤回：条件 UPDATE（未领取 + 未撤回）。
+     * 撤回（不带收件人，<b>已废弃</b>）。
      *
      * <p>类型层面的「能不能撤回」由 {@link MailType#withdrawable()} 判（GM 侧先查再调）。
      * 这里只管<b>状态</b>：已领取或已撤回的邮件返回 {@code false}。
      *
-     * @return {@code true} = 本次撤回了
-     * @deprecated 没有 {@code userId} 就无法路由到分片。分片实现对本方法直接抛
-     *             {@link UnsupportedOperationException}；新代码用 {@link #withdraw(long, long, long)}。
+     * @deprecated {@code MailId} 只在用户内唯一，单参数版本无法确定是哪个人 ——
+     *             所有实现都直接抛 {@link UnsupportedOperationException}。
+     *             用 {@link #withdraw(long, long, long)}。
      */
     @Deprecated
     boolean withdraw(long mailId, long nowMs);

@@ -64,10 +64,10 @@ public class GmMailController {
         return service.send(requireOperator(authentication), request);
     }
 
-    /** 撤回一封未领取的邮件。 */
-    @PostMapping("/{mailId}/withdraw")
-    public GmMailView withdraw(@PathVariable("mailId") long mailId) {
-        return service.withdraw(mailId);
+    /** 撤回一封未领取的邮件（{@code outboxId} = 受理行 id）。 */
+    @PostMapping("/{outboxId}/withdraw")
+    public GmMailView withdraw(@PathVariable("outboxId") long outboxId) {
+        return service.withdraw(outboxId);
     }
 
     /** 某个玩家的邮件列表（未撤回、未过期；已领取的仍显示）。 */
@@ -77,11 +77,11 @@ public class GmMailController {
         return service.listFor(userId, limit);
     }
 
-    /** 按身份查一封。 */
-    @GetMapping("/{mailId}")
-    public GmMailView find(@PathVariable("mailId") long mailId) {
-        return service.find(mailId).orElseThrow(() -> new ResponseStatusException(
-                HttpStatus.NOT_FOUND, "没有这条邮件：「" + mailId + "」"));
+    /** 按受理身份查一封。 */
+    @GetMapping("/{outboxId}")
+    public GmMailView find(@PathVariable("outboxId") long outboxId) {
+        return service.find(outboxId).orElseThrow(() -> new ResponseStatusException(
+                HttpStatus.NOT_FOUND, "没有这条邮件：「" + outboxId + "」"));
     }
 
     /** 发放范围不允许 → 403（请求没错，是操作员的范围不够）。 */

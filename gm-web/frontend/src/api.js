@@ -154,14 +154,14 @@ export const api = {
     { method: "DELETE" },
   ),
   mails: (userId, limit = 50) => request("/api/gm/mails?" + query({ userId, limit })),
-  mail: (mailId) => request("/api/gm/mails/" + encodeURIComponent(mailId)),
+  mail: (outboxId) => request("/api/gm/mails/" + encodeURIComponent(outboxId)),
   sendMail: (body) => request("/api/gm/mails", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   }),
-  withdrawMail: (mailId) =>
-    request("/api/gm/mails/" + encodeURIComponent(mailId) + "/withdraw", { method: "POST" }),
+  withdrawMail: (outboxId) =>
+    request("/api/gm/mails/" + encodeURIComponent(outboxId) + "/withdraw", { method: "POST" }),
 };
 
 /** 把 ApiError 压成一句给 el-alert 的话。 */

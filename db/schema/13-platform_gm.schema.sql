@@ -1,0 +1,139 @@
+-- GM 自己的库（platform_gm）：
+--   1) gm_audit_log    —— 每条 HTTP 请求一行的审计证据（只增不改）；
+--   2) gm_item_command —— 物品发放的**受理意图 + 推进状态 + 结果**（2026-11-27 加）。
+--
+-- 设计要点（gm_audit_log）：
+--   1) 一条请求一行（含被拒绝的请求）：401/403 才是最该看的 —— 连续 401 是口令爆破，
+--      连续 403 是有人在试探自己也进不去的接口。只记成功请求等于把这两类信号丢掉；
+--   2) 时间用 BIGINT 毫秒而不是 DATETIME：与 user_item 的 UpdatedAtMs 同一口径，
+--      不受服务器时区与 session time_zone 影响；需要人类可读时在查询里换算；
+--   3) Path 不含查询串：查询串可能带 token 或用户输入，写进审计等于把敏感值复制一份；
+--   4) 没有外键、没有触发器：操作员目前来自配置（内存表），不是本库的行；
+--      将来迁到库表时再评估是否加约束；
+--   5) 只增不改：这张表是证据，不提供 UPDATE/DELETE 的应用入口。
+--
+-- 读写方：gm 模块的 com.zyd.game.gm.audit.JdbcAuditStore（只写 + 将来的只读查询）。
+-- 保留期与归档由部署方决定（示例：按 Idx_Time 定期导出后删除历史分区），本脚本不做数据清理。
+
+-- 库由 00-server.create-databases.sql 建；本文件只建表，不切库。
+
+CREATE TABLE IF NOT EXISTS `gm_audit_log` (
+  `Id`           BIGINT       NOT NULL AUTO_INCREMENT COMMENT '自增主键，供分页与按时间回溯',
+  `OccurredAtMs` BIGINT       NOT NULL COMMENT '请求结束时刻的毫秒时间戳（UTC 口径）',
+  `Operator`     VARCHAR(64)  NOT NULL COMMENT '操作员登录名；未认证请求固定写 -',
+  `Method`       VARCHAR(8)   NOT NULL COMMENT 'HTTP 方法',
+  `Path`         VARCHAR(255) NOT NULL COMMENT '请求路径，不含查询串',
+  `Status`       INT          NOT NULL COMMENT 'HTTP 状态码',
+  `Outcome`      VARCHAR(16)  NOT NULL COMMENT 'OK / UNAUTHENTICATED / FORBIDDEN / CLIENT_ERROR / SERVER_ERROR / UNKNOWN',
+  `DurationMs`   INT          NOT NULL COMMENT '处理耗时（毫秒），含被拒绝的请求',
+  `ClientIp`     VARCHAR(64)  NOT NULL COMMENT '对端地址；反向代理后是代理地址（见 gm/README 的已知边界）',
+  `UserAgent`    VARCHAR(255) NULL COMMENT 'UA 摘要，超长截断',
+  `Detail`       VARCHAR(512) NULL COMMENT '失败摘要（异常类名/原因），不含凭据与请求体',
+  PRIMARY KEY (`Id`),
+  KEY `Idx_Operator_Time` (`Operator`, `OccurredAtMs`),
+  KEY `Idx_Time` (`OccurredAtMs`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='GM 操作审计：每条请求一行，只增不改';
+
+-- 物品发放的受理状态（2026-11-27 加）。
+--
+-- 为什么这张表存在（不是「多记一份日志」）：
+--   GM 受理与玩家库存提交是两个确认点（见 docs/reliable-delivery-design-2026-11-24.md §1）。
+--   GM 侧必须能回答「这条命令授权时到底要发什么、推进到哪、结果是什么」——
+--   只记一条摘要或只写审计日志，进程重启后都无法重放，于是「已受理」这件事就丢了。
+--
+-- 与 user_item_command 的分工（别混）：
+--   * 本表在 GM 库，回答「谁批的、批了什么、推进到哪」；
+--   * user_item_command 在游戏服，回答「这条命令在库存侧做过没有」。
+--   两张表都写不代表存在共同事务；防重复的最终依据仍是游戏服那一侧。
+--
+-- 设计要点：
+--   1) CommandId 是主键，由 GM 在受理时生成一次：重试与恢复都复用它。
+--      换 id 重发 = 换一条命令，游戏服的判重查不到记录 → 会重复发放；
+--   2) ItemsText 存**完整意图**（规范化文本 {@code type:defineId:amount;...}，已排序并合并同键行），
+--      不是只存摘要：只有摘要的记录在重启后无法重放（设计文档 §3.1 的硬要求）。
+--      不用 JSON：这条路径不需要可扩展结构，而引入序列化库/格式版本换来的只是更多失效方式；
+--      种类名受 {@code [a-z][a-z0-9_]*} 约束，{@code :} 与 {@code ;} 因此是安全分隔符；
+--   3) PayloadDigest 是意图摘要（sha256 hex，排序后拼接，与顺序无关）：
+--      「同一个 CommandId 换了内容」必须被拒，而不是按新内容执行；
+--   4) Status 的取值与迁移见 gm 模块的 GmItemCommandStatus；PROCESSING 用
+--      DispatchedAtMs 做租约，过期可被重新领取（旧执行者是否真停不保证，
+--      最终防重复靠游戏服侧按 CommandId 判重）；
+--   5) 时间用 BIGINT 毫秒（与 user_item / gm_audit_log 同一口径），不受时区影响；
+--   6) 不存任何玩家库存：GM 只经 RPC 请求用户所有者，不直连用户库。
+--
+-- 读写方：gm 模块的 com.zyd.game.gm.user.JdbcGmItemCommandStore。
+-- 保留期由部署方按 Idx_Status_Time 决定（已定案的命令可归档后删除），本脚本不做清理。
+
+CREATE TABLE IF NOT EXISTS `gm_item_command` (
+  `CommandId`      VARCHAR(64)  NOT NULL COMMENT '命令身份；受理时生成一次，重试/恢复复用',
+  `Operator`       VARCHAR(64)  NOT NULL COMMENT '发起（并批准）这次发放的操作员登录名',
+  `UserId`         BIGINT       NOT NULL COMMENT '目标用户',
+  `Reason`         VARCHAR(32)  NOT NULL COMMENT '变更原因（ItemChangeReason 常量）',
+  `ItemsText`      TEXT         NOT NULL COMMENT '完整意图（规范化文本 type:defineId:amount;...，已排序合并），重启后可重放',
+  `PayloadDigest`  CHAR(64)     NOT NULL COMMENT '意图摘要（sha256 hex，排序后拼接，与书写顺序无关）',
+  `Status`         VARCHAR(16)  NOT NULL COMMENT 'ACCEPTED / PROCESSING / COMMITTED / REJECTED / UNKNOWN / EXPIRED / CANCELLED',
+  `ResultCode`     VARCHAR(32)  NULL COMMENT '业务结论码（游戏服回的 resultCode，例如 SUCCESS / EXCEED_LIMIT）',
+  `ResultDetail`   VARCHAR(512) NULL COMMENT '人读说明；不含凭据与完整载荷',
+  `AttemptCount`   INT          NOT NULL DEFAULT 0 COMMENT '已派发次数（含恢复后的重试）',
+  `CreatedAtMs`    BIGINT       NOT NULL COMMENT '受理时刻（写意图那一刻，不是派发时刻）',
+  `UpdatedAtMs`    BIGINT       NOT NULL COMMENT '最后一次状态变化时刻',
+  `DispatchedAtMs` BIGINT       NULL COMMENT '最近一次派发时刻；PROCESSING 的租约按它算',
+  `FinishedAtMs`   BIGINT       NULL COMMENT '定案时刻（COMMITTED / REJECTED / EXPIRED / CANCELLED）',
+  PRIMARY KEY (`CommandId`),
+  KEY `Idx_Status_Time` (`Status`, `UpdatedAtMs`),
+  KEY `Idx_User_Time` (`UserId`, `CreatedAtMs`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='GM 物品发放：受理意图 + 推进状态 + 结果（不是玩家库存）';
+
+-- ---------------------------------------------------------------------------
+-- 邮件 outbox（2026-12-03 加）：GM 写这里，投递器按 userId 落到玩家的 user_z*。
+--
+-- 为什么 GM 不直接写玩家库：
+--   邮件是玩家资产（权威行在 user_z<originZoneId>.user_mail），而 GM 是运营侧进程。
+--   让 GM 持有全部玩家分片的连接与凭据，权限面会随分片数量增长；
+--   反过来把玩家库当 GM 的库，又违反「玩家数据只在玩家分片」。
+--   所以 GM 只写自己库里的这一行（单行 INSERT，天然原子），
+--   投递器（ops-toolkit 的 MailOutboxDeliverMain）负责路由与重试。
+--
+-- 为什么邮件正文要在这里再存一份（不是只存 MailId）：
+--   投递器在 GM 库与玩家库之间是单向的（玩家库没有 outbox）。只存 id 的话，
+--   投递器重启后无法重放「要发什么」—— 而「已受理」这件事必须能重放。
+--
+-- **OutboxId 与分片侧的 MailId 是两个东西（2026-12-04）**：
+--   OutboxId 是本表的受理行 id（GM 侧 id 空间，应用侧生成）；
+--   user_mail 的 MailId 是「该用户邮箱内的序号」，由投递器按用户分配（MAX+1）。
+--   投递后 OutboxId 原样写进 user_mail.OutboxId，作为**投递幂等键**（UNIQUE(UserId, OutboxId)）。
+--
+-- 与 user_mail 的列差异：
+--   * ReadAtMs / ClaimedAtMs / ClaimCommandId 不在这里：已读与领取只发生在玩家分片；
+--   * 多 DeliveryStatus / AttemptCount / DeliveredAtMs / LastError / WithdrawnAtMs。
+--
+-- 状态机：PENDING → DELIVERED → WITHDRAWN；PENDING → FAILED（路由不存在 / 已过期）。
+-- 邮箱上限不在这里判：它是懒删除（投递成功后删最早的已领取/无附件邮件），不会让行 FAILED。
+-- 撤回只允许 PENDING。**已投递的邮件不撤回**（2026-12-04 用户定）：它在玩家分片里、
+-- 玩家可能已经看到；也不提供「直接删除已投递邮件」的接口（删除不可逆，风险远大于收益，
+-- 真要清就用运维 SQL，那是有意且带审计的动作）。
+--
+-- 保留期由部署方定：DELIVERED / WITHDRAWN / FAILED 的行可归档后删除，
+-- PENDING 的行删掉就丢了「已受理」这件事，不要清理。
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `user_mail_outbox` (
+  `OutboxId`      BIGINT       NOT NULL COMMENT '受理行 id（GM 侧 id 空间，应用侧生成）；投递后成为 user_mail.OutboxId',
+  `UserId`        BIGINT       NOT NULL COMMENT '收件人（路由键：userId → originZoneId → user_z*）',
+  `MailType`      VARCHAR(16)  NOT NULL COMMENT 'SYSTEM / ACTIVITY / COMPENSATION',
+  `Title`         VARCHAR(64)  NOT NULL COMMENT '标题（纯文本）',
+  `Body`          VARCHAR(1024) NOT NULL DEFAULT '' COMMENT '正文（纯文本）',
+  `Attachments`   TEXT         NULL COMMENT '规范化文本 type:defineId:amount;...（已排序合并）',
+  `Operator`      VARCHAR(64)  NOT NULL COMMENT '谁发的（GM 认证会话产生）',
+  `Reason`        VARCHAR(32)  NOT NULL COMMENT '变更原因（领取时写进流水）',
+  `CreatedAtMs`   BIGINT       NOT NULL COMMENT '受理时刻',
+  `ExpireAtMs`    BIGINT       NOT NULL COMMENT '过期时刻；投递前已过期的行直接 FAILED',
+  `WithdrawnAtMs` BIGINT       NULL COMMENT '撤回时刻；只允许在 PENDING 阶段写',
+  `DeliveryStatus` VARCHAR(16) NOT NULL DEFAULT 'PENDING' COMMENT 'PENDING / DELIVERED / FAILED / WITHDRAWN',
+  `AttemptCount`  INT          NOT NULL DEFAULT 0 COMMENT '已尝试投递次数',
+  `DeliveredAtMs` BIGINT       NULL COMMENT '投递成功时刻；NULL = 未投递',
+  `LastError`     VARCHAR(512) NULL COMMENT '最近一次失败原因（不含凭据与完整载荷）',
+  PRIMARY KEY (`OutboxId`),
+  KEY `Idx_Status_Time` (`DeliveryStatus`, `CreatedAtMs`),
+  KEY `Idx_User` (`UserId`),
+  KEY `Idx_Expire` (`ExpireAtMs`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='GM 邮件 outbox（投递到玩家分片 user_z*.user_mail）';

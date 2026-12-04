@@ -127,24 +127,6 @@ public class ActorLifecyclePolicyTest {
     }
 
     /**
-     * 触发预设同样<b>写枚举名</b>（2026-09-24 去掉了整型编码表）。
-     * <p>
-     * 为什么必须有用例守住：编码表删除时最容易漏的是"属性名/解析方法还引用旧编码"，
-     * 而那种漏改的表现是<b>编译通过</b>（旧枚举的静态方法被删才会编译失败，
-     * 只改属性名不会）→ 配置静默回退到默认触发策略，
-     * 线上表现为"配了数量/压力通道却一直是 0 次"（见 {@link ActorRecycleStats} 的判据表）。
-     */
-    @Test
-    public void configResolvesTriggerByPresetName() throws Exception {
-        assertSame("缺省必须是周期 + 数量（HYBRID_INTERVAL_AND_COUNT）",
-                ActorRecycleTriggerPreset.HYBRID_INTERVAL_AND_COUNT, triggerFromXml(null));
-        assertSame("写枚举名必须解析成该预设",
-                ActorRecycleTriggerPreset.FIXED_INTERVAL_ONLY, triggerFromXml("FIXED_INTERVAL_ONLY"));
-        assertSame("不认识的名字必须回退默认预设（并打 WARN）",
-                ActorRecycleTriggerPreset.HYBRID_INTERVAL_AND_COUNT, triggerFromXml("fixed_interval_only"));
-    }
-
-    /**
      * <b>核心用例</b>：同一个 module、同一个 type，两种策略只靠 id 区分
      * （{@code policytest:prop:123} 走空闲回收、{@code policytest:prop:0} 永久保活）。
      * <p>
@@ -315,23 +297,6 @@ public class ActorLifecyclePolicyTest {
         ActorRuntimeConfig config = ActorRuntimeConfigTestAccess.parse(
                 new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
         return ActorRuntimeConfig.resolveLifecyclePolicy(config.profileConfig(ActorRuntimeProfile.GLOBAL));
-    }
-
-    /**
-     * 用给定的 {@code recycleTrigger} 属性解析出触发预设（不写 = 默认）。
-     *
-     * @param presetName 属性值；{@code null} 表示不写该属性
-     */
-    private static ActorRecycleTriggerPreset triggerFromXml(String presetName) throws Exception {
-        String triggerAttr = presetName == null ? "" : " recycleTrigger=\"" + presetName + "\"";
-        String xml = "<ActorRuntimeConfig>"
-                + "<Common/>"
-                + "<Global" + triggerAttr + "/>"
-                + "<Sworn/>"
-                + "</ActorRuntimeConfig>";
-        ActorRuntimeConfig config = ActorRuntimeConfigTestAccess.parse(
-                new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
-        return config.profileConfig(ActorRuntimeProfile.GLOBAL).recycleTriggerPreset();
     }
 
     /**

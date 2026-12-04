@@ -1,5 +1,5 @@
 /**
- * <b>邮件保留清理（离线 CLI）</b>：按「到期时刻」批量归档/删除 {@code gm_mail} 的过期行。
+ * <b>邮件保留清理（离线 CLI）</b>：按「到期时刻」批量归档/删除 {@code user_mail} 的过期行。
  *
  * <h2>为什么清理是独立包 + 离线 CLI，而不是游戏服里的定时任务</h2>
  * <ul>
@@ -17,11 +17,16 @@
  * 玩家都再也看不到、领不到（列表与领取都以 {@code ExpireAtMs > now} 为前提），
  * 留着的唯一用途是审计，而审计窗口由「保留天数」表达。
  *
+ * <h2>要逐分片库跑</h2>
+ * {@code user_mail} 在玩家分片 {@code user_z<originZoneId>} 里（2026-12-04 起），
+ * 而本工具一次只连一个 {@code --db}。所以清理是「每个 {@code user_z*} 各跑一次」，
+ * 不是一条命令清全服 —— 别把它当成单库工具来排调度。
+ *
  * <h2>与 {@code misc.item.reconcile} 的分工</h2>
  * 对账工具<b>只读</b>，回答「GM 说做了、游戏服到底做没做」；
  * 本工具<b>会删</b>，回答「过期很久的邮件该不该继续占着表」。两者都不补发任何东西。
  *
- * <p>表结构与索引见 {@code platform/db/schema/20-player-schema.sql}；
+ * <p>表结构与索引见 {@code platform/db/schema/20-user_z.schema.sql}；
  * 运维步骤见 {@code docs/user-guide.md}。
  */
 package com.zyd.game.misc.mail.retention;

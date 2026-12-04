@@ -34,7 +34,7 @@ import com.zyd.game.misc.PlatformConfigFixture;
 
 /**
  * {@link JdbcItemReconcileReader} 与 {@link ItemCrashWindowReconcileMain} 的真实 MySQL 端到端测试：
- * 用真实 DDL（{@code schema/20-player-schema.sql} + {@code schema/13-platform-gm.sql}）建独立测试库，
+ * 用真实 DDL（{@code schema/20-user_z.schema.sql} + {@code schema/13-platform_gm.schema.sql}）建独立测试库，
  * 模拟对齐、崩溃窗口缺失、有流水无命令记录三种场景，验证只读对账与落盘退出码。
  */
 public class JdbcItemReconcileReaderTest {
@@ -58,8 +58,8 @@ public class JdbcItemReconcileReaderTest {
         String password = baseProps.getProperty("password");
         DataSource adminDs = new DriverManagerDataSource(url, user, password);
 
-        ensureSchema(adminDs, GM_DB, "13-platform-gm.sql");
-        ensureSchema(adminDs, ITEM_DB, "20-player-schema.sql");
+        ensureSchema(adminDs, GM_DB, "13-platform_gm.schema.sql");
+        ensureSchema(adminDs, ITEM_DB, "20-user_z.schema.sql");
 
         gmJdbc = new Jdbc(new DriverManagerDataSource(withDatabase(url, GM_DB), user, password));
         itemJdbc = new Jdbc(new DriverManagerDataSource(withDatabase(url, ITEM_DB), user, password));

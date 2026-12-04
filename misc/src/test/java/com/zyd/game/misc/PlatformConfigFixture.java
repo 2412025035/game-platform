@@ -21,7 +21,7 @@ import com.zyd.game.jdbc.Jdbc;
 
 /**
  * <b>真实库用例的夹具</b>：读仓库外的 JDBC properties、建一个测试库、执行
- * {@code platform/db/schema/11-platform-config.sql}，返回指向该库的 {@link Jdbc}。
+ * {@code platform/db/schema/11-platform_config.schema.sql}，返回指向该库的 {@link Jdbc}。
  *
  * <p><b>为什么抽出来</b>：{@code platform_config} 库的两组用例（玩法配置、运营参数）都要
  * 同一套动作。两处各抄一份的代价不是重复本身，而是<b>建库脚本的读取方式会漂移</b> ——
@@ -46,7 +46,7 @@ public final class PlatformConfigFixture {
     public static final String PROPERTY = "platform.db.properties";
 
     /** 建表脚本：与 {@code platform/db/schema/} 下的文件保持一致（这是唯一的结构来源）。 */
-    public static final String SCHEMA_SCRIPT = "11-platform-config.sql";
+    public static final String SCHEMA_SCRIPT = "11-platform_config.schema.sql";
 
     private PlatformConfigFixture() {
     }

@@ -2,6 +2,7 @@ package com.zyd.game.actor;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
 import java.io.ByteArrayInputStream;
@@ -68,24 +69,35 @@ public class ActorRuntimeConfigTest {
 		assertEquals("未覆盖的模块取 Common 默认值", 9, config.moduleMaxConcurrentTasks("m_other"));
 	}
 
+	/**
+	 * Phase 2：{@code <Common>} / {@code <Global>} / {@code <Sworn>} 全部变为可选，缺省走框架内置默认值。
+	 * <p>
+	 * 旧行为是「三个节点缺一个就启动失败」—— 那逼得每个接入方都要复制一份十几行的模板，
+	 * 而绝大多数值本来就有合理默认。这里锁住新语义：空壳根节点合法，只写关心的节点也合法；
+	 * "可选"不放松红线 —— 重复节点、写错的节点/属性仍由 {@code validateStructure} 启动期失败。
+	 */
 	@Test
-	public void missingRequiredNodeFailsFast() throws Exception {
-		 // 我逐个去掉必需节点，确认每一种缺失都会失败并点名是哪个节点
-		// （只测一个的话，另外两个的校验可能被后人删掉而不被发现）
-		String common = "<Common moduleMaxConcurrentTasks=\"9\"/>";
-		String global = "<Global maxConcurrentTasks=\"0\"/>";
-		String sworn = "<Sworn maxConcurrentTasks=\"0\"/>";
+	public void optionalNodesFallBackToBuiltInDefaults() throws Exception {
+		ActorRuntimeConfig empty = ActorRuntimeConfig.parse(stream(body("")));
+		assertTrue("缺省 Common 的模块额度必须回退到内置默认值（>=1）", empty.moduleMaxConcurrentTasks() >= 1);
+		assertTrue("缺省 windowFactor 必须回退到内置默认值（>=1）", empty.windowFactor() >= 1);
+		assertTrue("没有 <Module> 时覆盖表应为空", empty.modulePermitOverrides().isEmpty());
 
-		assertFailsAndNames("Common", body(global + sworn));
-		assertFailsAndNames("Global", body(common + sworn));
-		assertFailsAndNames("Sworn", body(common + global));
+		ActorRuntimeConfig partial = ActorRuntimeConfig.parse(stream(body(
+				"<Global maxMessagesPerSchedule=\"24\"/>")));
+		assertEquals("只写 <Global>、省掉 Common/Sworn 也必须能解析",
+				24, partial.profileConfig(ActorRuntimeProfile.GLOBAL).maxMessagesPerSchedule());
 	}
 
-	private void assertFailsAndNames(String missingNode, String xml) throws Exception {
-		String message = expectParseFailure(xml);
-		assertNotNull("缺 " + missingNode + " 时应当抛异常", message);
-		assertEquals("缺 " + missingNode + " 的报错必须点名是哪个节点，否则无从下手",
-				true, message.contains(missingNode));
+	/**
+	 * 重复节点仍必须失败：可选 ≠ 可以写两份（第二份会被静默忽略，那正是要防的「配了没生效」）。
+	 */
+	@Test
+	public void duplicateOptionalNodeStillFailsFast() throws Exception {
+		String message = expectParseFailure(body(
+				"<Global maxConcurrentTasks=\"0\"/><Global maxConcurrentTasks=\"128\"/>"));
+		assertEquals("重复的 <Global> 必须报 Duplicate node",
+				true, message.contains("Duplicate node <Global>"));
 	}
 
 	@Test

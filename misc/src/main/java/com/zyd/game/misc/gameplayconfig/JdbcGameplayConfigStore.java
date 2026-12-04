@@ -13,7 +13,7 @@ import com.zyd.game.jdbc.Jdbc;
 
 /**
  * {@link GameplayConfigStore} 的 JDBC 实现：读 {@code platform_config} 库的两张表
- * （结构见 {@code db/schema/11-platform-config.sql}）。
+ * （结构见 {@code db/schema/11-platform_config.schema.sql}）。
  *
  * <p><b>为什么不做缓存</b>：缓存要回答「什么时候失效」，而这里恰好有一个精确判据 ——
  * 版本号。做在本层会让「谁负责刷新」变成两个答案（本层的定时刷新与消费方的登录比对），

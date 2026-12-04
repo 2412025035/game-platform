@@ -114,7 +114,7 @@ async function send() {
       reason: form.reason.trim(),
       expireAtMs: form.expireAt ? form.expireAt.getTime() : null,
     });
-    ElMessage.success("已写入：" + reply.value.mailId);
+    ElMessage.success("已写入：" + reply.value.outboxId);
   } catch (e) {
     if (e.status === 404) {
       disabled.value = true;
@@ -175,12 +175,12 @@ async function withdraw(mail) {
     return;
   }
   try {
-    const updated = await api.withdrawMail(mail.mailId);
-    ElMessage.success("已撤回：" + updated.mailId);
+    const updated = await api.withdrawMail(mail.outboxId);
+    ElMessage.success("已撤回：" + updated.outboxId);
     if (searched.value) {
       await load();
     }
-    if (found.value && found.value.mailId === updated.mailId) {
+    if (found.value && found.value.outboxId === updated.outboxId) {
       found.value = updated;
     }
   } catch (e) {
@@ -205,7 +205,7 @@ async function withdraw(mail) {
       type="info"
       show-icon
       :closable="false"
-      description="这个部署没有开启邮件接口（gm.mail.enabled=false）。它需要 platform_gm 库连接（写 gm_mail_outbox）与节点号（gm.mail.node-id）；投递到玩家分片由离线工具 MailOutboxDeliverMain 完成。"
+      description="这个部署没有开启邮件接口（gm.mail.enabled=false）。它需要 platform_gm 库连接（写 user_mail_outbox）与节点号（gm.mail.node-id）；投递到玩家分片由离线工具 MailOutboxDeliverMain 完成。"
       style="margin-bottom: 16px"
     />
     <el-alert v-if="error" :title="error" type="error" show-icon :closable="false" style="margin-bottom: 16px" />
@@ -277,7 +277,7 @@ async function withdraw(mail) {
       </div>
 
       <el-descriptions v-if="reply" :column="2" border style="margin-top: 12px">
-        <el-descriptions-item label="邮件 id"><span class="mono">{{ reply.mailId }}</span></el-descriptions-item>
+        <el-descriptions-item label="受理 id"><span class="mono">{{ reply.outboxId }}</span></el-descriptions-item>
         <el-descriptions-item label="收件人">{{ reply.userId }}</el-descriptions-item>
         <el-descriptions-item label="类型">{{ reply.type }}</el-descriptions-item>
         <el-descriptions-item label="附件">{{ attachmentsText(reply.attachments) }}</el-descriptions-item>
@@ -306,8 +306,8 @@ async function withdraw(mail) {
 
       <el-table :data="rows" v-loading="loading" border stripe style="margin-top: 12px"
                 empty-text="没有邮件（或还没查询）">
-        <el-table-column label="邮件 id" width="180">
-          <template #default="{ row }"><span class="mono">{{ row.mailId }}</span></template>
+        <el-table-column label="受理 id" width="180">
+          <template #default="{ row }"><span class="mono">{{ row.outboxId }}</span></template>
         </el-table-column>
         <el-table-column label="类型" width="130">
           <template #default="{ row }">
@@ -359,7 +359,7 @@ async function withdraw(mail) {
     <el-card shadow="never" class="panel">
       <template #header><span class="name">按邮件 id 查询</span></template>
       <div class="form-row">
-        <el-input v-model="lookupId" placeholder="mailId" clearable style="width: 260px" @keyup.enter="findById" />
+        <el-input v-model="lookupId" placeholder="outboxId" clearable style="width: 260px" @keyup.enter="findById" />
         <el-button @click="findById">查询</el-button>
       </div>
 
@@ -367,7 +367,7 @@ async function withdraw(mail) {
                 style="margin-top: 12px" />
 
       <el-descriptions v-if="found" :column="2" border style="margin-top: 12px">
-        <el-descriptions-item label="邮件 id"><span class="mono">{{ found.mailId }}</span></el-descriptions-item>
+        <el-descriptions-item label="受理 id"><span class="mono">{{ found.outboxId }}</span></el-descriptions-item>
         <el-descriptions-item label="收件人">{{ found.userId }}</el-descriptions-item>
         <el-descriptions-item label="类型">{{ found.type }}</el-descriptions-item>
         <el-descriptions-item label="状态">

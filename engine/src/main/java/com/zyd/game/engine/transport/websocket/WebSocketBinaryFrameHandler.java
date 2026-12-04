@@ -67,7 +67,8 @@ public class WebSocketBinaryFrameHandler extends AbstractInboundHandler<BinaryWe
             ctx.pipeline().remove(HttpRequestHandler.class);
             WebSocketServerProtocolHandler.HandshakeComplete e = (WebSocketServerProtocolHandler.HandshakeComplete) evt;
             Channel channel = ctx.channel();
-            WebSocketSessionImpl sessionImpl = new WebSocketSessionImpl(channel, e.requestHeaders());
+            WebSocketSessionImpl sessionImpl = new WebSocketSessionImpl(channel, e.requestHeaders(),
+                    SessionImpl.recommendedInBufferMaxCapacity(server.getConfig().getTCPInByteNumLimit()));
             if (wsSessionManager.checkSession(sessionImpl)) {
                 channel.attr(ATTR_KEY_SESSION).set(sessionImpl);
                 wsSessionManager.addSessionImpl(sessionImpl);

@@ -3,7 +3,9 @@
  * （{@code com.zyd.game.gameserver.user.mail}）。
  *
  * <p><b>为什么 GM 只写不收</b>：邮件是「待领清单」，不是库存。GM 发信只插一行
- * {@code platform_mail.gm_mail}（单语句、天然原子），玩家领取时才由游戏服加物品。
+ * {@code platform_gm.user_mail_outbox}（单语句、天然原子），由投递器
+ * （{@code ops-toolkit} 的 {@code MailOutboxDeliverMain}）按 {@code userId} 落到玩家分片
+ * {@code user_z<originZoneId>.user_mail}；玩家领取时才由游戏服加物品。
  * 这样 GM 侧要回答的问题从「发到了没有」变成「邮件写进去没有」。
  *
  * <p><b>跨进程契约</b>：两边共用 {@code com.zyd.game.misc.mail} 的模型与状态判据

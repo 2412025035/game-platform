@@ -7,7 +7,6 @@ import java.util.function.LongSupplier;
 
 import com.zyd.game.gm.user.GmItemScopePolicy;
 import com.zyd.game.misc.id.IdGenerator;
-import com.zyd.game.misc.mail.Mail;
 import com.zyd.game.misc.mail.MailAttachment;
 import com.zyd.game.misc.mail.MailDraft;
 import com.zyd.game.misc.mail.MailType;
@@ -15,17 +14,21 @@ import com.zyd.game.misc.mail.outbox.MailOutboxStore;
 import com.zyd.game.misc.mail.outbox.OutboxMail;
 
 /**
- * <b>GM 侧发邮件</b>：校验 → 生成 id → 单行 INSERT。不碰玩家库存。
+ * <b>GM 侧发邮件</b>：校验 → 生成受理 id → 单行 INSERT（outbox）。不碰玩家库存。
  *
  * <h2>为什么这里没有「发放」</h2>
  * 邮件只是一个「待领清单」。真正加物品发生在玩家领取时（游戏服的 {@code MailboxService}），
- * 那里的命令身份是 {@code mail:<MailId>}，判重由 {@code user_item_command} 闭合。
+ * 那里的命令身份是 {@code mail:<userId>:<mailId>}，判重由 {@code user_item_command} 闭合。
  * 所以 GM 侧要回答的问题从「发到了没有」变成「邮件写进去没有」，而后者是<b>一条语句</b>。
  *
  * <h2>id 由本类生成（不是自增）</h2>
+ * 这里生成的是 <b>outboxId</b>（GM 侧受理行的身份），不是玩家看到的 {@code MailId} ——
+ * 后者由投递器在目标分片上按用户分配（{@code MAX(MailId)+1}），GM 拿不到也不该猜。
  * 自增主键要求「插入后立刻回读 id」，那会把这条写入钉成同步执行、进不了定时批量刷库；
  * 而且 {@code LAST_INSERT_ID()} 是连接级状态，用连接池时极易拿到 0（实测踩到）。
- * 所以用 {@link IdGenerator}（单写者用 {@code LocalIdGenerator}；多 GM 实例时切换成号段/Redis 版本）。
+ * 所以用 {@link IdGenerator}（{@code LocalIdGenerator} + 每进程不同的 {@code node-id}）。
+ * 本工程不会出现「多个进程同时给同一个用户发号」—— 多实例场景按用户串行（进程内锁），
+ * 所以不需要号段表 / Redis 预取。
  *
  * <h2>顺序：先校验，再 INSERT</h2>
  * 邮箱上限、附件上限、类型规则、发放范围全部在 INSERT 之前判完 ——
@@ -41,7 +44,7 @@ public final class GmMailService {
     private final LongSupplier clockMs;
 
     /**
-     * @param store        outbox 仓储（{@code platform_gm.gm_mail_outbox}）
+     * @param store        outbox 仓储（{@code platform_gm.user_mail_outbox}）
      * @param idGenerator  id 生成器（节点号由配置给，同一环境内每进程不同）
      * @param scopePolicy  发放范围白名单（与 GM 直发用同一份，避免两套规则漂移）
      */
@@ -83,40 +86,47 @@ public final class GmMailService {
                 : nowMs + type.defaultExpiryMs();
         MailDraft draft = new MailDraft(request.userId(), type, request.title(), request.body(),
                 attachments, operator, request.reason(), nowMs, expireAtMs);
-        Mail mail = draft.withId(idGenerator.next());
-        store.insert(mail);
-        return GmMailView.of(new OutboxMail(mail, "PENDING", 0, null, null));
+        // outboxId 是 GM 侧受理行的身份；玩家分片里的 MailId 由投递器按用户分配（见 20-user_z.schema.sql）。
+        long outboxId = idGenerator.next();
+        store.insert(outboxId, draft);
+        return GmMailView.of(new OutboxMail(outboxId, draft.userId(), draft.type(), draft.title(),
+                draft.body(), draft.attachments(), draft.operator(), draft.reason(),
+                draft.createdAtMs(), draft.expireAtMs(), null, "PENDING", 0, null, null));
     }
 
     /**
      * 撤回（<b>只能撤回还没投递的</b>；系统公告类型不允许撤回）。
      *
-     * @param mailId 邮件
+     * <p><b>已投递的邮件不撤回</b>（2026-12-04 用户定）：它在玩家分片里，玩家可能已经看到；
+     * GM 单方面改 outbox 只会造成「GM 显示已撤回、玩家还能看到」。
+     * 也不提供「直接删除已投递邮件」的接口 —— 删除是不可逆操作，风险远大于收益
+     * （要清就用运维 SQL，并且那是有意的、带审计的动作，不是页面上的一个按钮）。
+     *
+     * @param outboxId 受理行 id
      * @return 撤回后的视图
      * @throws IllegalArgumentException 邮件不存在（{@code null} 也走这里，由调用方转 404）
-     * @throws GmMailRejectedException  类型不允许撤回 / 已投递（需要走玩家侧命令）
+     * @throws GmMailRejectedException  类型不允许撤回 / 已投递（已投递的邮件不撤回）
      */
-    public GmMailView withdraw(long mailId) {
-        OutboxMail outboxMail = store.find(mailId).orElseThrow(() -> new IllegalArgumentException(
-                "没有这封邮件：" + mailId));
-        Mail mail = outboxMail.mail();
-        if (!mail.type().withdrawable()) {
+    public GmMailView withdraw(long outboxId) {
+        OutboxMail outboxMail = store.find(outboxId).orElseThrow(() -> new IllegalArgumentException(
+                "没有这封邮件：" + outboxId));
+        if (!outboxMail.type().withdrawable()) {
             throw new GmMailRejectedException(GmMailRejectedException.REASON_TYPE_NOT_WITHDRAWABLE,
-                    "类型 " + mail.type() + " 的邮件不允许撤回（撤回公告等于篡改内容）");
+                    "类型 " + outboxMail.type() + " 的邮件不允许撤回（撤回公告等于篡改内容）");
         }
         if (!outboxMail.pending()) {
             throw new GmMailRejectedException(GmMailRejectedException.REASON_ALREADY_CLAIMED,
-                    "邮件 " + mailId + " 当前状态是 " + outboxMail.deliveryStatus()
-                            + "，已不在 outbox：撤回只能在投递前做；已投递的邮件要走玩家侧命令"
-                            + "（直接改 outbox 会造成「GM 显示已撤回、玩家还能看到」）");
+                    "受理行 " + outboxId + " 当前状态是 " + outboxMail.deliveryStatus()
+                            + "，已不在 outbox：撤回只能在投递前做。已投递的邮件不撤回"
+                            + "（玩家可能已经看到；GM 单方面改 outbox 会造成「GM 显示已撤回、玩家还能看到」）");
         }
-        if (!store.withdraw(mailId, clockMs.getAsLong())) {
+        if (!store.withdraw(outboxId, clockMs.getAsLong())) {
             // 条件 UPDATE 没命中：并发下投递器刚把它投出去，或别人刚撤回。
             throw new GmMailRejectedException(GmMailRejectedException.REASON_ALREADY_CLAIMED,
-                    "邮件 " + mailId + " 撤回失败：它刚刚被投递或已被撤回，请重新查询状态");
+                    "受理行 " + outboxId + " 撤回失败：它刚刚被投递或已被撤回，请重新查询状态");
         }
-        return store.find(mailId).map(GmMailView::of).orElseThrow(
-                () -> new IllegalStateException("撤回后查不到邮件：" + mailId));
+        return store.find(outboxId).map(GmMailView::of).orElseThrow(
+                () -> new IllegalStateException("撤回后查不到邮件：" + outboxId));
     }
 
     /** 某个玩家的邮件（GM 视角：未撤回、未过期；已投递的仍显示）。 */
@@ -125,9 +135,9 @@ public final class GmMailService {
                 .map(GmMailView::of).toList();
     }
 
-    /** 按身份查一封（撤回后也能查到，供页面显示状态）。 */
-    public Optional<GmMailView> find(long mailId) {
-        return store.find(mailId).map(GmMailView::of);
+    /** 按受理身份查一封（撤回后也能查到，供页面显示状态）。 */
+    public Optional<GmMailView> find(long outboxId) {
+        return store.find(outboxId).map(GmMailView::of);
     }
 
     private static List<MailAttachment> toAttachments(List<GmMailView.Attachment> attachments) {

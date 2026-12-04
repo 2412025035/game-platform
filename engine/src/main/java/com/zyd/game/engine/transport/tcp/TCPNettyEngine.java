@@ -1,6 +1,7 @@
 package com.zyd.game.engine.transport.tcp;
 
 import com.zyd.game.engine.GameServerEngine;
+import com.zyd.game.engine.session.SessionImpl;
 import com.zyd.game.engine.transport.NettyServerTransportEngine;
 import com.zyd.game.engine.transport.TransportEndpoint;
 import com.zyd.game.engine.transport.tls.TlsContextFactory;
@@ -41,9 +42,29 @@ public class TCPNettyEngine extends NettyServerTransportEngine {
     private static final AttributeKey<TCPSessionImpl> ATTR_KEY_SESSION = AttributeKey.newInstance("tcpSession");
     private final TcpSessionManager tcpSessionManager;
 
+    /**
+     * 本端点每条会话的上行累积器上限（字节），由 {@code engine.yaml} 的 {@code tcpInByteNumLimit} 推出。
+     * <p>
+     * <b>为什么在构造期算一次</b>：配置在 {@code CONFIG} 阶段就绑定好了，而本引擎的构造发生在
+     * {@code TRANSPORT} 阶段（{@code TransportManager._beforeExecuteOnce}），此时读配置是安全的。
+     * 每条连接都重新算一遍只是把同一件事重复做，还会让「用的是哪个上限」散落在连接建立的热路径上。
+     */
+    private final int inBufferMaxCapacity;
+
     public TCPNettyEngine(GameServerEngine server, TransportEndpoint endpoint) {
         super(server, new TcpSessionManager(server), "TCPNettyEngine", endpoint, TlsContextFactory.NO_ALPN);
         this.tcpSessionManager = (TcpSessionManager) this.sessionManager;
+        this.inBufferMaxCapacity = SessionImpl.recommendedInBufferMaxCapacity(server.getConfig().getTCPInByteNumLimit());
+    }
+
+    /**
+     * 本端点每条会话的上行累积器上限（字节）。
+     * <p>
+     * <b>包内可见</b>：{@code TcpChannelInitializer} 建会话时要用它；用例也直接断言它随
+     * {@code tcpInByteNumLimit} 放大（P0-1 的 1:1 判据）。
+     */
+    int inBufferMaxCapacity() {
+        return inBufferMaxCapacity;
     }
 
     @Override

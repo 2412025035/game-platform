@@ -70,7 +70,7 @@ class GmMailServiceTest {
 
         GmMailView view = service.send(OPERATOR, request(MailType.ACTIVITY, currency(50)));
 
-        assertTrue(view.mailId() >= 1_000L, "id 由应用侧生成：" + view.mailId());
+        assertTrue(view.outboxId() >= 1_000L, "id 由应用侧生成：" + view.outboxId());
         assertEquals(OPERATOR, view.operator(), "操作员必须来自认证会话参数");
         assertEquals(NOW, view.createdAtMs());
         assertEquals(NOW + 7 * DAY, view.expireAtMs(), "活动邮件默认 7 天过期");
@@ -116,18 +116,18 @@ class GmMailServiceTest {
         GmMailService service = service(null);
 
         GmMailView compensation = service.send(OPERATOR, request(MailType.COMPENSATION, currency(1)));
-        GmMailView withdrawn = service.withdraw(compensation.mailId());
+        GmMailView withdrawn = service.withdraw(compensation.outboxId());
         assertNotNull(withdrawn.withdrawnAtMs(), "撤回后应写撤回时刻");
 
         GmMailView notice = service.send(OPERATOR, request(MailType.SYSTEM, List.of()));
         GmMailRejectedException notWithdrawable = assertThrows(GmMailRejectedException.class,
-                () -> service.withdraw(notice.mailId()));
+                () -> service.withdraw(notice.outboxId()));
         assertEquals(GmMailRejectedException.REASON_TYPE_NOT_WITHDRAWABLE, notWithdrawable.reasonCode());
 
         GmMailView delivered = service.send(OPERATOR, request(MailType.ACTIVITY, currency(1)));
-        store.rows.get(delivered.mailId()).deliveryStatus = "DELIVERED";
+        store.rows.get(delivered.outboxId()).deliveryStatus = "DELIVERED";
         GmMailRejectedException alreadyDelivered = assertThrows(GmMailRejectedException.class,
-                () -> service.withdraw(delivered.mailId()));
+                () -> service.withdraw(delivered.outboxId()));
         assertEquals(GmMailRejectedException.REASON_ALREADY_CLAIMED, alreadyDelivered.reasonCode());
         assertTrue(alreadyDelivered.getMessage().contains("投递前"),
                 "消息要说清撤回的边界：" + alreadyDelivered.getMessage());
@@ -158,13 +158,13 @@ class GmMailServiceTest {
         private final Map<Long, MutableRow> rows = new LinkedHashMap<>();
 
         @Override
-        public void insert(Mail mail) {
-            rows.put(mail.mailId(), new MutableRow(mail));
+        public void insert(long outboxId, MailDraft draft) {
+            rows.put(outboxId, new MutableRow(outboxId, draft));
         }
 
         @Override
-        public Optional<OutboxMail> find(long mailId) {
-            MutableRow row = rows.get(mailId);
+        public Optional<OutboxMail> find(long outboxId) {
+            MutableRow row = rows.get(outboxId);
             return row == null ? Optional.empty() : Optional.of(row.toOutboxMail());
         }
 
@@ -172,8 +172,8 @@ class GmMailServiceTest {
         public List<OutboxMail> listVisible(long userId, long nowMs, int limit) {
             List<OutboxMail> result = new ArrayList<>();
             for (MutableRow row : rows.values()) {
-                if (row.mail.userId() == userId && row.withdrawnAtMs == null
-                        && row.mail.expireAtMs() > nowMs) {
+                if (row.draft.userId() == userId && row.withdrawnAtMs == null
+                        && row.draft.expireAtMs() > nowMs) {
                     result.add(row.toOutboxMail());
                 }
             }
@@ -181,8 +181,8 @@ class GmMailServiceTest {
         }
 
         @Override
-        public boolean withdraw(long mailId, long nowMs) {
-            MutableRow row = rows.get(mailId);
+        public boolean withdraw(long outboxId, long nowMs) {
+            MutableRow row = rows.get(outboxId);
             if (row == null || !"PENDING".equals(row.deliveryStatus) || row.withdrawnAtMs != null) {
                 return false;
             }
@@ -213,8 +213,8 @@ class GmMailServiceTest {
         }
 
         @Override
-        public void markDelivered(long mailId, long nowMs) {
-            MutableRow row = rows.get(mailId);
+        public void markDelivered(long outboxId, long nowMs) {
+            MutableRow row = rows.get(outboxId);
             if (row != null) {
                 row.deliveryStatus = "DELIVERED";
                 row.deliveredAtMs = nowMs;
@@ -223,8 +223,8 @@ class GmMailServiceTest {
         }
 
         @Override
-        public void markFailed(long mailId, String error) {
-            MutableRow row = rows.get(mailId);
+        public void markFailed(long outboxId, String error) {
+            MutableRow row = rows.get(outboxId);
             if (row != null) {
                 row.deliveryStatus = "FAILED";
                 row.lastError = error;
@@ -233,8 +233,8 @@ class GmMailServiceTest {
         }
 
         @Override
-        public void recordAttempt(long mailId, String error) {
-            MutableRow row = rows.get(mailId);
+        public void recordAttempt(long outboxId, String error) {
+            MutableRow row = rows.get(outboxId);
             if (row != null) {
                 row.lastError = error;
                 row.attemptCount++;
@@ -242,8 +242,8 @@ class GmMailServiceTest {
         }
 
         @Override
-        public void markWithdrawn(long mailId, long nowMs) {
-            MutableRow row = rows.get(mailId);
+        public void markWithdrawn(long outboxId, long nowMs) {
+            MutableRow row = rows.get(outboxId);
             if (row != null) {
                 row.deliveryStatus = "WITHDRAWN";
             }
@@ -253,22 +253,23 @@ class GmMailServiceTest {
     /** 可变的 outbox 行（替身内部用）。 */
     private static final class MutableRow {
 
-        private final Mail mail;
+        private final long outboxId;
+        private final MailDraft draft;
         private String deliveryStatus = "PENDING";
         private int attemptCount;
         private Long deliveredAtMs;
         private Long withdrawnAtMs;
         private String lastError;
 
-        private MutableRow(Mail mail) {
-            this.mail = mail;
+        private MutableRow(long outboxId, MailDraft draft) {
+            this.outboxId = outboxId;
+            this.draft = draft;
         }
 
         private OutboxMail toOutboxMail() {
-            Mail view = new Mail(mail.mailId(), mail.userId(), mail.type(), mail.title(), mail.body(),
-                    mail.attachments(), mail.operator(), mail.reason(), mail.createdAtMs(),
-                    mail.expireAtMs(), null, null, withdrawnAtMs);
-            return new OutboxMail(view, deliveryStatus, attemptCount, deliveredAtMs, lastError);
+            return new OutboxMail(outboxId, draft.userId(), draft.type(), draft.title(), draft.body(),
+                    draft.attachments(), draft.operator(), draft.reason(), draft.createdAtMs(),
+                    draft.expireAtMs(), withdrawnAtMs, deliveryStatus, attemptCount, deliveredAtMs, lastError);
         }
     }
 }

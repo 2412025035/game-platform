@@ -88,7 +88,8 @@ public class KcpSessionImpl extends SessionImpl {
     private boolean sendWithoutKeyReported;
 
     KcpSessionImpl(DatagramChannel channel, InetSocketAddress remoteAddress, KcpSessionManager manager) {
-        super(channel, ipOf(remoteAddress));
+        // 0 = 不使用会话级累积器：KCP 会先把分段重组成一条完整消息，再走 dispatchFramesOnly。
+        super(channel, ipOf(remoteAddress), 0);
         this.remoteAddress = remoteAddress;
         this.manager = manager;
     }

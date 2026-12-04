@@ -533,7 +533,9 @@ serverObserver:
 装载后这两张表就是**物品定义的来源**：货币的「物品上限」→ 持有上限（0 或没配 = 不限）；
 材料没有持有上限列（它的「堆叠上限」是背包格子怎么装），所以按不限处理。
 物品**写**服务还要另配物品库（`-Dcom.zyd.game.itemStoreConfigPath`，`routingMode=zone-prefix` 时
-`url` 可省，三张玩家资产表落 `user_z<originZoneId>`）；两者都在才装配，
+`url` 可省，三张玩家资产表落 `user_z<originZoneId>`）。**`dbGroup=<库组名>` 已退出（2026-12-04）**：
+配了会在启动期失败并指名改用 `routingMode=zone-prefix`（静默忽略会让部署方以为还在按库组分片）。
+两者都在才装配，
 缺哪个启动日志会写「物品写服务不可用：缺什么」。装配成功后互调操作 `user.item.grant` 才登记
 （命令身份由调用方生成并携带，服务端只校验与判重）；没装配时该操作不存在，
 对端拿到的是 `UNSUPPORTED` 而不是「被业务拒绝」。
@@ -569,10 +571,11 @@ java -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 -cp <misc+data-support+驱�
 产物怎么生成、为什么只校验业务需要的字段，见
 `mainserver/docs/own-engine-deployment.md` §4.4 与 `docs/config-strategy.md` §8.2。
 
-**邮件保留清理（离线 CLI，2026-12-02 新增）**：`gm_mail` 里过期很久的邮件由运维按保留期清理。
+**邮件保留清理（离线 CLI，2026-12-02 新增）**：`user_mail` 里过期很久的邮件由运维按保留期清理。
 默认是 **dry-run**（只统计、不删任何行），确认后加 `--apply`；给 `--archive-dir` 时
 会把待删行先写成 TSV 再删（崩在中间也不会「行没了、记录也没有」）。
-只删「到期时刻 <= 现在 − 保留天数」的行，保留天数必须 >= 1：
+只删「到期时刻 <= 现在 − 保留天数」的行，保留天数必须 >= 1。
+**要逐分片库跑**（`user_mail` 在 `user_z<originZoneId>` 里，`--db` 一次只连一个库）：
 
 ```powershell
 java -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 -cp <misc+data-support+驱动 classpath> `
@@ -590,9 +593,9 @@ classpath 里没有 SLF4J 绑定时会打印一条 `No SLF4J providers were foun
 
 ### 3.6 玩家邮箱（`com.zyd.game.mailStoreConfigPath`，可选）
 
-奖励邮件的**读侧**在游戏服：GM 受理时只写 `platform_gm.gm_mail_outbox`（`db/schema/13-platform-gm.sql`），
-由投递器 `MailOutboxDeliverMain`（下一节）按 `userId` 落到玩家分片 `user_z<originZoneId>.gm_mail`
-（`db/schema/20-player-schema.sql`）；玩家点「领取」时才真正把物品加进库存。
+奖励邮件的**读侧**在游戏服：GM 受理时只写 `platform_gm.user_mail_outbox`（`db/schema/13-platform_gm.schema.sql`），
+由投递器 `MailOutboxDeliverMain`（下一节）按 `userId` 落到玩家分片 `user_z<originZoneId>.user_mail`
+（`db/schema/20-user_z.schema.sql`）；玩家点「领取」时才真正把物品加进库存。
 **默认不配 = 玩家侧邮箱不可用**，三条命令都回 `status=mailDisabled`（不是「命令不存在」，那看起来像配置错误）。
 
 | 项 | 内容 |
@@ -618,14 +621,15 @@ java -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 -cp <ops-toolkit classpath>
 | `--gm-db` | `platform_gm` 连接配置（outbox） |
 | `--resource-db` | 资源库连接配置（`zoneconfig` / `logicdbsource` / `physicaldbsource`） |
 | `--limit` | 每轮上限，默认 200 |
-| `--mailbox-limit` | 每人未领取上限，默认 500（达到即判永久失败） |
+| `--mailbox-limit` | 每人邮件总数上限，默认 500。**超了按发送时间最早删「附件已领取 / 无附件」的邮件**；未领取的附件邮件不删（全是这类时超过上限也照旧保存） |
 | `--shard-driver` | 分片驱动类名；缺省取 `--resource-db` 的 `driver`（含 `mariadb` 用 `jdbc:mariadb:`，否则 `jdbc:mysql:` + `permitMysqlScheme=true`） |
 | `--apply` | 真正执行；缺省 dry-run |
 | `--now-ms` | 覆盖当前时刻（演练 / 复现） |
 
 退出码 `0`=成功（含 dry-run）/ `2`=参数或配置错误 / `1`=执行失败，或 `--apply` 时本轮产生了永久失败
-（投递前已过期 / 邮箱已满 / 收件人 id 解不出区号）。**永久失败不会自己好**：需要人工处理
-（补 `--mailbox-limit` / 确认收件人 id / 重发一封新的）。连接或 SQL 报错只算「待重试」，行保持
+（投递前已过期 / 收件人 id 解不出区号）。**永久失败不会自己好**：需要人工处理
+（确认收件人 id / 延长过期时间后重发）。邮箱超上限**不是**失败：投递成功后按上限懒删除，
+删不动（全是未领取的附件邮件）也照旧保存。连接或 SQL 报错只算「待重试」，行保持
 `PENDING`，下一轮自动再试。
 
 **为什么是离线 CLI**：投递要同时连 GM 库与全部玩家分片。放进游戏服等于游戏服持有 GM 证据库连接；
@@ -644,7 +648,7 @@ java -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 -cp <ops-toolkit classpath>
 
 **领取的两种崩溃窗口**：服务端是「先发物品、后标记已领取」。反过来（先标记）在标记成功、
 发放前崩溃会变成「邮件显示已领、物品从没到账」且**不可自愈**；现在这个顺序下重试会被
-`user_item_command` 的 `mail:<MailId>` 判重挡掉，物品不会重复、结果自愈。
+`user_item_command` 的 `mail:<userId>:<mailId>` 判重挡掉，物品不会重复、结果自愈。
 代价：极端情况下玩家会看到一次「CLAIMED 但 granted 为空」（物品早已到账），这是正确行为。
 
 GM 侧的发信/撤回/查询接口见 `gm/README.md`（`/api/gm/mails`，默认关闭）。
@@ -887,7 +891,7 @@ java -Dcom.zyd.game.gameplayConfig.dbProperties=<文件> \
 **玩法配置库（`platform_config`）怎么启用**：放一份 properties 在仓库外，用
 `-Dcom.zyd.game.gameplayConfig.dbProperties=<文件>` 指过去（**不设 = 不启用**，
 `reload_config` 与 `config_version` 都会明确写 `disabled`）。键只有四个：
-`url` / `user` / `password` 必填，`driver` 可选。表结构见 `db/schema/11-platform-config.sql`。
+`url` / `user` / `password` 必填，`driver` 可选。表结构见 `db/schema/11-platform_config.schema.sql`。
 
 **运营参数（`config_param` / `config_override`）怎么启用**：同一个库，但**另一份 properties**、
 另一个开关 —— 只关心其中一个的部署不该被迫配另一个：
@@ -1104,13 +1108,18 @@ $cp = "ops-toolkit\target\classes;$(Get-Content ops-toolkit\target\cp.txt -Raw)"
 & "$env:JAVA_HOME\bin\java.exe" '-Dstdout.encoding=UTF-8' '-Dstderr.encoding=UTF-8' -cp $cp `
   com.zyd.game.gameserver.ops.ddl.DdlBatchMain `
   --credentials=C:\secure\resource-db.properties `
-  --sql=db\schema\11-platform-config.sql `
+  --sql=db\schema\11-platform_config.schema.sql `
   --scope=config --dry-run
 ```
 
-- **单库例子**（上面这条）：`--scope=config` 对应 `platform_config`，脚本里的 `USE platform_config`
-  与 scope 一致。**分片库**用 `--scope=user|zone|all`，脚本里不要写 `USE`（目标库由工具切）；
-  脚本里的 `USE` 与目标库不一致时工具会拒绝执行（防止「报告写 config、实际改 item」）。
+- **单库例子**（上面这条）：`--scope=config` 对应 `platform_config`，而脚本文件名
+  `11-platform_config.schema.sql` 的目标段就是 `platform_config` —— 工具只执行目标匹配的脚本。
+  **分片库**用 `--scope=user|zone|all`，脚本文件名目标段必须是 `user_z` / `zone_u`
+  （如 `20-user_z.schema.sql`），`--scope=all` 时玩家脚本只会在 `user_z*` 上执行、不会跑到 `zone_u*`。
+  可以直接把整个目录交给它：`--sql=db/schema --scope=user` 只会挑出 `20-user_z.schema.sql`；
+  一个都不匹配时失败并列出每个脚本的目标。
+- **脚本里不要写 `USE`**：目标库只由 `--scope` 与文件名的目标段决定。任何 `USE` 都会被拒绝
+  （包括「与目标库相同」的那条）—— 脚本自己切库会让「报告写 A、实际改 B」且不报错。
 
 - **库清单从哪来**：分片范围（`--scope=user|zone|all`）的实例（地址 + 账号）来自资源库
   `LogicDbSource` / `PhysicalDbSource`；`--credentials` 的 `url` 必须指向**资源库**
@@ -1118,7 +1127,8 @@ $cp = "ops-toolkit\target\classes;$(Get-Content ops-toolkit\target\cp.txt -Raw)"
   **完整匹配** —— `user_z7_backup` 这类备份库不会被改）。
   单库范围（`--scope=resource|config|gm|warzone`）的库名固定（`resource` /
   `platform_config` / `platform_gm` / `platform_warzone`），
-  实例来自 `--credentials`；**scope 与脚本必须对得上**（把 gm 脚本给 `--scope=config` 会得到空计划并失败）。
+  实例来自 `--credentials`；**工具只执行目标段与 scope 匹配的脚本**
+  （`--scope=config` + `13-platform_gm.schema.sql` 会得到「没有脚本匹配」的报错，不会跑错库）。
   未在资源库登记的分片库不会被执行（服务端本来也用不了它）。
 - **参数可以更少**：把 `--credentials` 的路径写进工作目录 `ops.properties` 的 `dbProperties`
   （模板 `ops-toolkit/ops.properties.example`），命令行就只剩 `--sql` 与 `--scope`。
@@ -1165,8 +1175,13 @@ cd platform\tools\sql-console
   ops-toolkit 的 credentials properties 同一种做法）；不勾则只在进程内存里。用 `-State <目录>` 改位置。
 - **只绑 `127.0.0.1`、不做认证**：页面能对配置里的任意连接执行任意 SQL（含 `DROP`）。
   不要改成对外监听、也不要把端口转发出去；需要远程使用时走受控隧道并在前面加认证。
-- **它不该做的事**：批量建表 / 加列用 §4.4 的 `DdlBatchMain`（有分片库发现、计划、报告）；
-  控制台适合「少量、看得见结果」的操作。
+- **批量改结构（跨分片库）**：工具栏「批量 DDL…」里选 scope（`user` / `zone` / `all` 是分片库；
+  `resource` / `config` / `gm` / `warzone` 是单库），先「预览计划」看清要动哪些库，再执行。
+  **分片范围的连接必须指向资源库**（实例与库名从 `LogicDbSource` / `PhysicalDbSource` 发现，
+  与 §4.4 的 `DdlBatchMain` 是同一份代码）；单库范围连目标实例即可。脚本必须幂等、
+  **分片范围不能写 `USE`**；单库失败即停，修好后整批重跑（已成功的库再跑是空操作）。
+- **它不该做的事**：批量建表 / 加列也可以直接用 §4.4 的 `DdlBatchMain`（命令行、报告落盘、
+  适合流水线）；控制台的批量 DDL 适合「先看一眼计划、再点执行」的场景。
 
 ---
 

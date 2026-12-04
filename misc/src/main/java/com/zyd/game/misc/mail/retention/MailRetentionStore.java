@@ -11,8 +11,9 @@ import com.zyd.game.misc.mail.Mail;
  * <ul>
  *   <li>不归档时用 {@link #deleteEligibleBatch}：一条 {@code DELETE ... LIMIT n} 删掉一批，
  *       不需要先把整批读出来；</li>
- *   <li>归档时用 {@link #scanEligible} + {@link #deleteEligibleByIds}：必须<b>先读后删</b>，
- *       而且删的正是刚才写进归档文件的那几行 —— 用 id 列表删除，归档与删除之间不会错位。</li>
+ *   <li>归档时用 {@link #scanEligible} + {@link #deleteEligibleByMails}：必须<b>先读后删</b>，
+ *       而且删的正是刚才写进归档文件的那几行 —— 用「行」删除，归档与删除之间不会错位
+ *       （{@code MailId} 只在用户内唯一，所以删除条件必须带 {@code UserId}）。</li>
  * </ul>
  *
  * <h2>为什么所有方法都带截止时刻</h2>
@@ -44,13 +45,17 @@ public interface MailRetentionStore {
     List<Mail> scanEligible(long cutoffMs, Long userId, int limit);
 
     /**
-     * 删除指定 id 中<b>仍满足到期条件</b>的行。
+     * 删除指定邮件中<b>仍满足到期条件</b>的行。
+     *
+     * <p><b>为什么按 {@code (UserId, MailId)} 而不是只按 {@code MailId}</b>：
+     * {@code MailId} 只在用户内唯一（主键 {@code (UserId, MailId)}），
+     * 只按它删会删到<b>别人的同号邮件</b>。
      *
      * @param cutoffMs 删除截止时刻（SQL 里再判一次，防止删掉不满足条件的行）
-     * @param mailIds  刚才归档过的 id；空列表直接返回 0
-     * @return 实际删除行数（可能小于 {@code mailIds.size()}：有行被并发删掉了）
+     * @param mails    刚才归档过的行；空列表直接返回 0
+     * @return 实际删除行数（可能小于 {@code mails.size()}：有行被并发删掉了）
      */
-    int deleteEligibleByIds(long cutoffMs, List<Long> mailIds);
+    int deleteEligibleByMails(long cutoffMs, List<Mail> mails);
 
     /**
      * 按批删除候选（不归档时用）。

@@ -19,6 +19,7 @@ import org.junit.rules.TemporaryFolder;
 
 import com.zyd.game.jdbc.Jdbc;
 import com.zyd.game.misc.mail.JdbcMailboxStore;
+import com.zyd.game.misc.mail.Mail;
 import com.zyd.game.misc.mail.MailAttachment;
 import com.zyd.game.misc.mail.MailDraft;
 import com.zyd.game.misc.mail.MailTestDatabase;
@@ -60,7 +61,7 @@ public class JdbcMailRetentionStoreTest {
     @Before
     public void setUp() {
         jdbc = MailTestDatabase.open(DB);
-        jdbc.update("DELETE FROM gm_mail");
+        jdbc.update("DELETE FROM user_mail");
         mailbox = new JdbcMailboxStore(jdbc);
         store = new JdbcMailRetentionStore(jdbc);
     }
@@ -128,24 +129,27 @@ public class JdbcMailRetentionStoreTest {
         long eligible = insert(USER, CUTOFF - DAY);
         long notOldEnough = insert(USER, CUTOFF + 1);
 
-        int removed = store.deleteEligibleByIds(CUTOFF, List.of(eligible, notOldEnough));
+        List<Mail> candidates = List.of(
+                mailbox.find(USER, eligible).orElseThrow(),
+                mailbox.find(USER, notOldEnough).orElseThrow());
+        int removed = store.deleteEligibleByMails(CUTOFF, candidates);
 
         assertEquals("只有满足到期条件的那条被删", 1, removed);
-        assertTrue("过期的已删", mailbox.find(eligible).isEmpty());
-        assertTrue("未到保留期的一行都不能动", mailbox.find(notOldEnough).isPresent());
-        assertEquals("空列表直接返回 0", 0, store.deleteEligibleByIds(CUTOFF, List.of()));
+        assertTrue("过期的已删", mailbox.find(USER, eligible).isEmpty());
+        assertTrue("未到保留期的一行都不能动", mailbox.find(USER, notOldEnough).isPresent());
+        assertEquals("空列表直接返回 0", 0, store.deleteEligibleByMails(CUTOFF, List.of()));
     }
 
     @Test
     public void schemaScriptDeclaresExpireIndex() {
         // 库里可能早就有这张表（CREATE TABLE IF NOT EXISTS 不会补索引），
         // 所以先删表再按脚本重建 —— 验的是脚本，不是「库里碰巧有」。
-        jdbc.update("DROP TABLE IF EXISTS gm_mail");
+        jdbc.update("DROP TABLE IF EXISTS user_mail");
         MailTestDatabase.recreateSchema(DB);
 
         List<Integer> found = jdbc.query(
                 "SELECT COUNT(*) AS C FROM information_schema.statistics"
-                        + " WHERE table_schema = DATABASE() AND table_name = 'gm_mail'"
+                        + " WHERE table_schema = DATABASE() AND table_name = 'user_mail'"
                         + " AND index_name = 'Idx_Expire'",
                 rs -> rs.getInt("C"));
         assertEquals("建表脚本必须声明 Idx_Expire（清理按 ExpireAtMs 过滤）", 1, found.get(0).intValue());
@@ -196,6 +200,6 @@ public class JdbcMailRetentionStoreTest {
     }
 
     private int countRows() {
-        return jdbc.query("SELECT COUNT(*) AS C FROM gm_mail", rs -> rs.getInt("C")).get(0);
+        return jdbc.query("SELECT COUNT(*) AS C FROM user_mail", rs -> rs.getInt("C")).get(0);
     }
 }

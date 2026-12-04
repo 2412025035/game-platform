@@ -1,0 +1,79 @@
+package com.zyd.game.misc.storage;
+
+/**
+ * <b>平台自有表的写模式声明</b>：一张表一个模式，写在这里就是写死在平台范围内。
+ *
+ * <h2>为什么声明在 misc 而不是各进程的组合根</h2>
+ * 「这张表能不能延迟刷」是表的设计属性，不是某个进程的偏好。声明放在共享模块里，
+ * 游戏服、GM、跨服进程看到的是同一份；如果各写一份，某天两个进程对同一张表给出不同模式，
+ * 表现就是「同一行被两种语义写」—— 那正是这套设计要禁的。
+ *
+ * <h2>为什么可以重复调用</h2>
+ * 每个进程的启动链都会调 {@link #ensureRegistered()}；用例也会在清空登记表后调它。
+ * 所以登记用 {@link TableWritePolicy#registerIfAbsent}：声明相同则复用，不同则当场报错。
+ *
+ * <h2>登记范围</h2>
+ * 当前覆盖 {@code db/schema} 里平台自己写的四份表：{@code 10-platform-warzone}、
+ * {@code 11-platform-config}、{@code 13-platform-gm}、{@code 20-player-schema}。
+ * {@code 05-resource-schema}（资源库）与 {@code 90-external-schema-mirror}（外部工程镜像）
+ * 不在本批 —— 前者由既有的资源库读写路径管理，后者不归平台写。
+ * 覆盖面由 {@code StorageModeCoverageTest} 守着：schema 里多一张表而这里没登记，用例会红。
+ */
+public final class PlatformWriteModes {
+
+    private PlatformWriteModes() {
+    }
+
+    /**
+     * 确保声明已登记（幂等）。
+     *
+     * <p>启动链与仓储构造点都可以调用；它只做 17 次 map 写入，代价可以忽略。
+     */
+    public static void ensureRegistered() {
+        registerAll();
+    }
+
+    /**
+     * 登记全部平台表。
+     *
+     * <p>与 {@link #ensureRegistered()} 相同，保留两个名字是为了让调用点的意图更清楚：
+     * 启动链用 {@code ensureRegistered}，守卫用例用 {@code registerAll}。
+     */
+    public static void registerAll() {
+        // 10-platform-warzone：跨区活动发布，GM 发布后各节点要立刻看到。
+        immediate("warzone_publication", "跨区活动发布：发布后各节点立刻可见");
+        immediate("warzone_revision", "跨区活动版本：发布流程写入，立刻可见");
+        immediate("warzone_publication_zone", "活动覆盖区服：随发布一起生效");
+        immediate("warzone_publication_resource", "活动资源：随发布一起生效");
+        immediate("warzone_rule", "活动规则：按版本发布，立刻可见");
+        immediate("warzone_rule_group", "活动规则分组：随规则一起生效");
+
+        // 11-platform-config：玩法配置与运营参数。
+        immediate("gameplay_config_version", "玩法配置版本：导出流程写入，客户端按版本号拉取");
+        immediate("gameplay_config", "玩法配置内容：按版本发布，写后立刻可读");
+        immediate("config_param", "运营参数：GM 改完要立刻生效（读侧有缓存，写侧必须落库）");
+        immediate("config_override", "运营参数覆盖：GM 改完要立刻生效");
+
+        // 13-platform-gm：GM 审计与受理状态机。
+        TableWritePolicy.registerIfAbsent("gm_audit_log", WriteMode.IMMEDIATE,
+                WriteSemantics.APPEND, 0L, "GM 操作审计：留痕必须立刻可查");
+        immediate("gm_item_command", "发放受理状态机：跨进程按命令查状态，同一行会被更新");
+        immediate("user_mail_outbox", "GM 发信 outbox：状态机会更新同一行，跨进程可见");
+
+        // 20-player-schema：玩家资产与邮箱。
+        TableWritePolicy.registerIfAbsent("user_item", WriteMode.SNAPSHOT,
+                WriteSemantics.ABSOLUTE, 10_000L,
+                "玩家物品余额：高频、读走缓存；单所有者，下线/交接前落库");
+        TableWritePolicy.registerIfAbsent("user_item_ledger", WriteMode.APPEND_ONLY,
+                WriteSemantics.APPEND, 10_000L,
+                "物品审计流水：只追加，靠唯一键幂等；读只用于对账");
+        TableWritePolicy.registerIfAbsent("user_item_command", WriteMode.APPEND_ONLY,
+                WriteSemantics.APPEND, 10_000L,
+                "命令判重：只追加，靠主键幂等；判重读内存+库");
+        immediate("user_mail", "玩家邮箱：跨进程按 id 查、领取标记必须立刻可见");
+    }
+
+    private static void immediate(String table, String reason) {
+        TableWritePolicy.registerIfAbsent(table, WriteMode.IMMEDIATE, WriteSemantics.ABSOLUTE, 0L, reason);
+    }
+}

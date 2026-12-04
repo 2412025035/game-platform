@@ -89,7 +89,9 @@ public class UdpSessionImpl extends SessionImpl {
     private boolean invalidDropReported;
 
     UdpSessionImpl(DatagramChannel channel, InetSocketAddress remoteAddress) {
-        super(channel, ipOf(remoteAddress));
+        // 0 = 不使用会话级累积器：UDP 走 dispatchFramesOnly（累积器就是数据报本身）。
+        // 传 8KB 会让每条 UDP 会话白占一块非池化堆外内存，而它从头到尾不会被读写。
+        super(channel, ipOf(remoteAddress), 0);
         this.remoteAddress = remoteAddress;
     }
 

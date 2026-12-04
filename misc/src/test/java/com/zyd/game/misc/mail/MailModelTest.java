@@ -92,10 +92,11 @@ public class MailModelTest {
     }
 
     @Test
-    public void claimCommandIdIsDerivedFromMailId() {
+    public void claimCommandIdIsDerivedFromUserAndMailId() {
         Mail mail = mail(1_000L, MailType.COMPENSATION, null, null, 2_000L);
-        assertEquals("重试永不重复发放的前提：命令身份只由 MailId 决定",
-                "mail:1", mail.claimCommandId());
+        assertEquals("重试永不重复发放的前提：命令身份只由 (userId, mailId) 决定；"
+                        + "必须带 userId —— 两个用户都会有 mailId=1",
+                "mail:" + mail.userId() + ":1", mail.claimCommandId());
     }
 
     @Test

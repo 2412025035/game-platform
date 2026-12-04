@@ -161,7 +161,7 @@ x                → 7862EFC854E59D14
 > **已按 ② 处理（2026-11-19）**：`DbMonitorPreflight` 在**建池之前**检查每个库的
 > `enableJdbcMonitor`，缺 `p6spy` 就抛异常并**指名库组 / 库**，消息里给出两条修法；
 > 已接进 `DbConfigInitial.initial()`（`DbDriverPreflight` 之后、`DbManager.init` 之前）。
-> 同时把本机配置改对：`platform/db/schema/92-local-resource-overlay.sql` 新增 6b 段，
+> 同时把本机配置改对：`platform/db/schema/92-resource.local-overlay.sql` 新增 6b 段，
 > 把 `enableJdbcMonitor` 置 `false`（幂等 UPDATE；本机库实测已是 `false`，`UPDATED_ROWS=0`）。
 >
 > **p6spy 的定位（用户 2026-11-19 补充）**：它是**开发期**的 SQL 排查工具（打印真正执行的 SQL 与耗时），
@@ -285,6 +285,7 @@ id 合法但库没登记 → **返回 `null`**（不是抛）。`null` 是合法
 | `db/DbDriverPreflight` 的两套提示语 → 一套 | 见该类 javadoc：两套提示存在的理由是「配置指向 OwnConnPool / 不指向它」是两个真实状态；`OwnConnPool` 删了之后只剩一种状态，两套里必然有一套是假信息 |
 | `SimpleDb`（不移植） | 外部 `SimpleDb` 就是「给定 driver/url/user/password 的 `Db`」。自有 `JdbcDb` 本来就是「一个 `DataSource` + 一组查询方法」，配上 `DriverManagerDataSource` 就是同一个东西 —— 再写一个类只是把 8 个方法复制一遍。4 个用例文件改成 `new JdbcDb(name, new DriverManagerDataSource(url, user, password))`。**顺带去掉 `driver` 参数**：`DriverManagerDataSource` 按 JDBC 4 自动发现，保留一个「传了也不生效」的参数就是下一处假配置 |
 | `constant/DbNamesConst` | 见上表 |
+| `dao/AbstractDAO` + `dao/IBean`（2026-12-04 删除） | 两者是「一张表一个 DAO」的旧骨架，但**全仓零子类、零实现**：实际 DAO（`UserDAO` / `AccountDAO` / `UserOnlineRecordDAO` 等）都是静态工具类，直接走 `DbManager`。留着它等于给「新 DAO 该继承什么」留一个没人用的答案。它的两条边界（读主库、分片键不要混用）现在分别落在 `Db` 的 javadoc 与 `db.shard` 的 package-info 里 |
 
 ### 13.3 `MyResourceRoot` 重写
 
@@ -420,16 +421,25 @@ SYN 段是这次新增的：三种库组各构造一份**多库**输入（`synsi
 
 ### 15.2 怎么重新生成（唯一权威做法）
 
-生成器**不留在仓库里**（它要外部构件才能跑），重建时写一个临时 JUnit 用例：
+**2026-12-03 起 `resource-db.tsv` / `db-selector.tsv` 的生成器留在仓库里**：
+`mainserver/src/test/java/com/zyd/game/gameserver/db/config/GoldenRegenerator.java`。
+它用**自有加载器**（`ResourceDbConfigLoader` + `DbSelector`）对当前基线资源库跑一遍、固化：
 
-1. `ScopedConf`：同一批 `ConfRow` → `new ResourceConf(app, stubDb(rows), "ResourceConf")`，
-   遍历 (dataset × appScopes × type × scopes × key × default)，输出 `MAP`/`VAL` 两种行；
-2. `DbSelector`：真实资源库用 `new DbResource(ResourceRoot.createInstance(...))`；
-   合成用例用反射构造 `DbGroupInfo` / `DbInfo` / `MasterSlaveInfo`（构造器都是包私有），
-   再反射调 `DbGroupFactory.createDbConnGroup`。**库组名必须是库别名的前缀**
-   （`synzone` 的库叫 `synzone_0`…，否则 `IdSingleDbGroup` 构造器里 `substring` 越界）；
-3. `ResourceDbConfigLoader`：`new DbResource(ResourceRoot.createInstance(...))`，逐组/库/池输出。
-4. 输出到 `mainserver/target/golden/*.tsv`，复制到 `mainserver/src/test/resources/golden/`。
+    mvn -o test -Dtest=GoldenRegenerator -Dgolden.regenerate=true \
+        -Dplatform.resource.db.properties=<指向资源库的 properties>
+
+默认用 `Assume` 跳过（判据是 `-Dgolden.regenerate=true`）—— 让它平时也跑，等于
+「把任何漂移自动写成通过」，那 golden 就白留了。
+
+**证明力已经变了，必须知道**：2026-11-19 时 golden 是「外部实现的答案」，
+现在是「本地基线的快照」。所以它守的是<b>漂移</b>（改了加载器/基线却没人承认），
+而不是「和外部一致」（外部 `DbResource` 已删，取不到那个答案了）。
+`db-selector.tsv` 的 SYN 段仍是手工构造的多库形状（`synsingle` / `synzone` / `synuser`），
+生成器只重写 `BASE` 段、保留其余行 —— 算法细节的覆盖靠它。
+
+`scoped-conf.tsv` **没有**生成器（它不依赖资源库）：要重建时写一个临时用例，
+同一批 `ConfRow` → `ScopedConf.fromRows` 遍历 (dataset × appScopes × type × scopes × key × default)，
+输出 `MAP`/`VAL` 两种行，比对循环可直接照抄 `ScopedConfParityTest`。
 
 ### 15.3 判据（都实测）
 
@@ -444,8 +454,31 @@ SYN 段是这次新增的：三种库组各构造一份**多库**输入（`synsi
 ### 15.4 失效条件
 
 - 配置解析语义变了（新增优先级维度）→ 重新生成 `scoped-conf.tsv`；
-- 基线资源库（`platform/db/schema/90-*.sql` / `92-local-*.sql`）变了 → 重新生成 `resource-db.tsv`
-  与 `db-selector.tsv` 的 BASE 段；
+- 基线资源库（`platform/db/schema/90-*.sql` / `92-local-*.sql`）变了 → 用 `GoldenRegenerator`
+  重新生成 `resource-db.tsv` 与 `db-selector.tsv` 的 BASE 段
+  （2026-12-03 已这样重生成一次：库组算法按生产契约分组，见 §15.5）；
 - 选库公式变了 → 重新生成 `db-selector.tsv`。
-- 反过来：**不要为了「让它绿」去改 golden**。golden 是外部实现的答案快照，
-  改它等于改事实来源；先确认是「实现错了」还是「外部本来就那样」。
+- 反过来：**不要为了「让它绿」去改 golden**。先确认是「实现错了」还是「基线有意改了」——
+  后者要在同一个提交里说明改了什么、为什么，并顺手更新本条失效条件。
+
+### 15.5 2026-12-03 重生成：库组算法按生产契约分组
+
+起因：本地 overlay 曾把 `dbGroupClassName` 一律设成 `SingleDbGroup`，于是
+`user` 组里同时有 `user_0_0` 与 `user_z18` 两个库 → `DbSelector#single` 抛
+「SingleDbGroup 只能有一个库」，`DbManagerTest` 3 条 + `ItemShardRoutingViaResourceDbTest` 4 条红。
+
+改法（`92-resource.local-overlay.sql`）：**算法不改生产契约，只把参数调成本地单库能跑的形状**：
+
+| 组 | 生产算法 | 本地参数 |
+|---|---|---|
+| `user` / `account` / `userlog` | `IdSegmentHashDbGroup` | `segmentedStep=1000000`、`hashDivisor=1`（hash 恒 0）、`availableIdRanges=1-999999` |
+| `zone` / `zonelog` / `sdk` | `IdSingleDbGroup` | 库名 `zone_0` 这类 `组名_index`，`index=0` 即 `id=1` |
+| 其余（`resource`/`config`/…） | `SingleDbGroup` | 每组只登记一个库 |
+
+`user_z18` 仍独立成 `userzone` 组：`IdSegmentHashDbGroup` 要求库名是 `组名_index_hash`
+（`segmentHashMap` 把后两段解析成整数），而 `user_z18` 是区号前缀命名，两种命名放不进同一组。
+
+**为什么不干脆本地全用 `SingleDbGroup`**：`ResourceDbConfigLoaderTest#groupClassNamesComeFromTheResourceDatabase`
+断言「`user` 组必须是 `IdSegmentHashDbGroup`、`zone` 组必须是 `IdSingleDbGroup`」——
+那是<b>部署方资源库的形态</b>（生产契约）。本地基线把它改掉，等于把这条守卫作废
+（实测：改成 `SingleDbGroup` 后该用例立刻红）。

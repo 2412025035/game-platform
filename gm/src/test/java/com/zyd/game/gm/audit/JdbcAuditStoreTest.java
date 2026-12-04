@@ -26,7 +26,7 @@ import com.zyd.game.jdbc.pool.HikariPools;
  * 生产上跑的是 MySQL 5.7，字符集与严格模式都不一样。
  *
  * <p><b>开启方式</b>：{@code -Dgm.db.properties=<仓库外的 properties>}，
- * 该文件指向已建好表的库（{@code platform_gm}，见 {@code db/schema/13-platform-gm.sql}），
+ * 该文件指向已建好表的库（{@code platform_gm}，见 {@code db/schema/13-platform_gm.schema.sql}），
  * 键为 {@code url / user / password / driver}。缺省时整类跳过 ——
  * 否则没装库的机器上 {@code mvn install} 会红，而那不是代码问题。
  *

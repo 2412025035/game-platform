@@ -94,7 +94,7 @@ public final class Jdbc implements SqlExecutor {
      * 「先 {@link #update}、再 {@link #queryLong} 查 {@code LAST_INSERT_ID()}」用的是两个
      * 不同连接（本类每次调用借一次连接），后一个连接上这个值是 <b>0</b> ——
      * 实测（2026-11-30）：{@code JdbcMailboxStore.insert} 就这么写过，插入成功但返回
-     * {@code MailId=0}，而 {@code gm_mail.MailId} 是自增主键，于是「邮件写了、拿不到 id」。
+     * {@code MailId=0}，而 {@code user_mail.MailId} 是自增主键，于是「邮件写了、拿不到 id」。
      * 那种错误不会抛异常，只会让调用方以为「没写进去」并重发一次。
      *
      * <p><b>不需要显式事务</b>：两次调用在同一条自动提交连接上顺序执行，

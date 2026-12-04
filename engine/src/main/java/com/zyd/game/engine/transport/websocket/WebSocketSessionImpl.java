@@ -18,8 +18,8 @@ import java.util.function.Consumer;
  */
 public class WebSocketSessionImpl extends SessionImpl {
 
-    WebSocketSessionImpl(Channel channel, HttpHeaders httpHeaders) {
-        super(channel, httpHeaders.get("X-Real-IP"));
+    WebSocketSessionImpl(Channel channel, HttpHeaders httpHeaders, int inBufferMaxCapacity) {
+        super(channel, httpHeaders.get("X-Real-IP"), inBufferMaxCapacity);
     }
 
     @Override

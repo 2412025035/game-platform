@@ -1,0 +1,73 @@
+
+‚
+user_messages.protocom.zyd.game.gameserver.user"j
+TestLoginRequest
+account (	Raccount
+zoneId (RzoneId$
+clientVersion (	RclientVersion"£
+TestLoginResponse 
+resultConst (RresultConst
+	resultMsg (	R	resultMsg 
+rqstMsgSeed
+ (RrqstMsgSeed
+userId (RuserId"
+registerTime (RregisterTime(
+latestLoginTime (RlatestLoginTime*
+latestLogoutTime (RlatestLogoutTime
+	timestamp (R	timestamp$
+timeOffsetGMT (RtimeOffsetGMT"
+zoneOpenTime (RzoneOpenTime
+zoneId (RzoneId
+zoneName (	RzoneName
+isAdult (RisAdult*
+addictionSeconds (RaddictionSeconds(
+isAssistAccount  (RisAssistAccount$
+hadAuthIdCard! (RhadAuthIdCard
+gameId" (	RgameId
+	accountId# (R	accountId2
+consecutiveLoginDays$ (RconsecutiveLoginDays"¸
+LoginRequest
+	sessionId (	R	sessionId
+zoneId (RzoneId
+	reconnect (R	reconnect$
+clientVersion (	RclientVersion
+
+deviceInfo (	R
+deviceInfo
+os (	Ros"Ÿ
+LoginResponse 
+resultConst (RresultConst
+	resultMsg (	R	resultMsg 
+rqstMsgSeed
+ (RrqstMsgSeed
+userId (RuserId"
+registerTime (RregisterTime(
+latestLoginTime (RlatestLoginTime*
+latestLogoutTime (RlatestLogoutTime
+	timestamp (R	timestamp$
+timeOffsetGMT (RtimeOffsetGMT"
+zoneOpenTime (RzoneOpenTime
+zoneId (RzoneId
+zoneName (	RzoneName
+isAdult (RisAdult*
+addictionSeconds (RaddictionSeconds(
+isAssistAccount  (RisAssistAccount$
+hadAuthIdCard! (RhadAuthIdCard
+gameId" (	RgameId
+	accountId# (R	accountId2
+consecutiveLoginDays$ (RconsecutiveLoginDays";
+idCardAuthReq
+name (	Rname
+idCard (	RidCard"L
+idCardAuthResp 
+resultConst (RresultConst
+isAdult (RisAdult")
+UserBehaviorReq
+typeId (RtypeId"L
+UserBehaviorResp
+typeId (RtypeId 
+resultConst (RresultConst"'
+KickOutNotify
+reason (	Rreason"1
+KickOut4AddictionNotify
+reason (Rreason

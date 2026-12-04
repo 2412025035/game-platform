@@ -221,18 +221,9 @@ public class ActorRuntimeConfigUnknownKeyTest {
         Set<String> profile = Set.of(
                 "maxConcurrentTasks",
                 "windowFactor",
-                "minWindowFactor",
                 "maxMessagesPerSchedule",
                 "mailboxCapacity",
-                "lifecycle",
-                "mailboxRecyclerCheckMs",
-                "recycleTrigger",
-                "recycleCountTriggerThreshold",
-                "recycleCountTriggerMinGrowth",
-                "recycleCountTriggerCooldownMs",
-                "recyclePressurePermitUsagePercent",
-                "recyclePressureReadyQueueUsagePercent",
-                "recyclePressureTriggerCooldownMs");
+                "lifecycle");
         expected.put("Global", profile);
         expected.put("Sworn", profile);
         expected.put("Module", Set.of("name", "maxConcurrentTasks"));

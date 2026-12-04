@@ -1,0 +1,120 @@
+// =====================================================================
+// 玩家登录 / 身份认证 / 用户行为 / 踢下线通知
+// （cmd 0_0 / 0_1 / 0_2 / 0_3 / 0_A / 0_B）。
+//
+// 这是与既有游戏客户端对接的线上契约：字段号与类型冻结，改号等于改线格式。
+// 协议定义现在归本工程所有 —— 目录与 package 都镜像消费方
+// com.zyd.game.gameserver.user（UserCommandListeners 按 cmd 注册这些命令），
+// 服务端不再从外部工程目录读取描述符。
+//
+// 为什么保留 proto2：这些消息沿用既有客户端，字段全部 optional；改成 proto3 会
+// 改变字段存在性语义（默认值 vs 未设置），而服务端用「字段有没有」区分「没填」与
+// 「填了默认值」，所以保持 proto2。
+//
+// 字段名是服务端 DynamicMessage 的读取键（监听器按名取值），改字段名不改字节，
+// 但会让服务端读不到值 —— 改名前先改监听器。
+// =====================================================================
+syntax = "proto2";
+
+package com.zyd.game.gameserver.user;
+
+// req=0_0：测试登录（后门），服务端 ENABLE_BACK_DOOR 关闭时按非法命令处理。
+message TestLoginRequest {
+  optional string account = 1;
+  optional int32 zoneId = 2;
+  optional string clientVersion = 3;
+}
+
+// resp=0_0：测试登录回包。
+message TestLoginResponse {
+  optional int32 resultConst = 1;
+  optional string resultMsg = 2;
+  // 以下为登录成功时的返回。
+  optional int64 rqstMsgSeed = 10;
+  optional uint64 userId = 11;
+  optional int64 registerTime = 12;
+  optional int64 latestLoginTime = 13;
+  optional int64 latestLogoutTime = 14;
+  optional int64 timestamp = 20;
+  optional int64 timeOffsetGMT = 21;
+  optional int64 zoneOpenTime = 22;
+  optional int32 zoneId = 23;
+  optional string zoneName = 24;
+  optional bool isAdult = 30;
+  optional int32 addictionSeconds = 31;
+  optional bool isAssistAccount = 32;
+  optional bool hadAuthIdCard = 33;
+  optional string gameId = 34;
+  optional int64 accountId = 35;
+  optional int32 consecutiveLoginDays = 36;
+}
+
+// req=0_1：正式登录。
+message LoginRequest {
+  optional string sessionId = 1;
+  optional int32 zoneId = 2;
+  optional bool reconnect = 3;
+  optional string clientVersion = 4;
+  optional string deviceInfo = 5;
+  optional string os = 6;
+}
+
+// resp=0_1：正式登录回包（字段与 TestLoginResponse 一致）。
+message LoginResponse {
+  optional int32 resultConst = 1;
+  optional string resultMsg = 2;
+  // 以下为登录成功时的返回。
+  optional int64 rqstMsgSeed = 10;
+  optional uint64 userId = 11;
+  optional int64 registerTime = 12;
+  optional int64 latestLoginTime = 13;
+  optional int64 latestLogoutTime = 14;
+  optional int64 timestamp = 20;
+  optional int64 timeOffsetGMT = 21;
+  optional int64 zoneOpenTime = 22;
+  optional int32 zoneId = 23;
+  optional string zoneName = 24;
+  optional bool isAdult = 30;
+  optional int32 addictionSeconds = 31;
+  optional bool isAssistAccount = 32;
+  optional bool hadAuthIdCard = 33;
+  optional string gameId = 34;
+  optional int64 accountId = 35;
+  optional int32 consecutiveLoginDays = 36;
+}
+
+// req=0_2：实名认证上行。
+message idCardAuthReq {
+  optional string name = 1;
+  optional string idCard = 2;
+}
+
+// resp=0_2：实名认证下行。
+message idCardAuthResp {
+  optional int32 resultConst = 1;
+  optional bool isAdult = 2;
+}
+
+// req=0_3：用户行为上行。
+message UserBehaviorReq {
+  // typeId=1 表示打开主界面。
+  optional int32 typeId = 1;
+}
+
+// resp=0_3：用户行为下行（typeId 原样回给客户端用于配对）。
+message UserBehaviorResp {
+  optional int32 typeId = 1;
+  optional int32 resultConst = 2;
+}
+
+// resp=0_A：顶号踢下线通知。
+message KickOutNotify {
+  // 直接展示给玩家的文本。
+  optional string reason = 1;
+}
+
+// resp=0_B：防沉迷踢下线通知。
+message KickOut4AddictionNotify {
+  // 1=体验时间不足，2=处于防沉迷时段。
+  optional int32 reason = 1;
+}

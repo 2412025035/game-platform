@@ -1164,7 +1164,7 @@ XML 注释里不能出现连续两个减号，而 protoc 的选项全是那种�
   **两个设计点写进了代码注释**：① 目录版本取**内容哈希**（取时间戳会让每轮 tick 都成新摘要、
   同一期发很多版本；取自增会被重启归零），代价是它只能判等不能判新旧；② 状态只映射三态，
   **不猜 `MAINTENANCE`**（资源库没有那一列，猜错的后果是维护中的服被排进战区）。
-  表结构在 `platform/db/schema/10-platform-warzone.sql`；测试库在 `platform/db/test-fixtures/95-test-fixture-zone-directory.sql`
+  表结构在 `platform/db/schema/10-platform_warzone.schema.sql`；测试库在 `platform/db/test-fixtures/95-platform_test_zone.fixture.sql`
   （只含被读取的列，**不是镜像** —— 真实 `ZoneConfig` 有动态列 `HostPort4<用途>`，镜像不忠实）。
   真实库 13 条（规则 8 / 目录 5）+ **三次 1:1 敏感性**；`server-rpc` **63 用例（4 跳过 = 4 组真实库类）**，
   带库跑 **23 条全绿**。见 `platform-results/2026-11-04_warzone-sources/`。

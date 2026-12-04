@@ -48,7 +48,7 @@ public class JdbcMailboxStoreTest {
     @Before
     public void setUp() {
         jdbc = MailTestDatabase.open(DB);
-        jdbc.update("DELETE FROM gm_mail");
+        jdbc.update("DELETE FROM user_mail");
         store = new JdbcMailboxStore(jdbc);
     }
 
@@ -78,8 +78,8 @@ public class JdbcMailboxStoreTest {
         long mailId = insert(draft(USER, MailType.ACTIVITY, T0, T0 + 7 * DAY,
                 List.of(new MailAttachment("currency", 1, 50), new MailAttachment("prop", 9001, 2))));
 
-        assertTrue("MailId 由数据库分配", mailId > 0);
-        Mail mail = store.find(mailId).orElseThrow();
+        assertTrue("MailId 由调用方生成", mailId > 0);
+        Mail mail = store.find(USER, mailId).orElseThrow();
         assertEquals(USER, mail.userId());
         assertEquals(MailType.ACTIVITY, mail.type());
         assertEquals(List.of(new MailAttachment("currency", 1, 50), new MailAttachment("prop", 9001, 2)),
@@ -102,7 +102,7 @@ public class JdbcMailboxStoreTest {
                 List.of(new MailAttachment("currency", 1, 1))));
 
         assertTrue(store.claim(claimedMail, USER, T0 + 1));
-        assertTrue(store.withdraw(withdrawn, T0 + 1));
+        assertTrue(store.withdraw(USER, withdrawn, T0 + 1));
 
         List<Mail> visible = store.listVisible(USER, T0 + 2 * DAY, 50);
         List<Long> ids = new ArrayList<>();
@@ -145,7 +145,7 @@ public class JdbcMailboxStoreTest {
 
         long withdrawnMail = insert(draft(USER, MailType.ACTIVITY, T0, T0 + 7 * DAY,
                 List.of(new MailAttachment("currency", 1, 1))));
-        assertTrue(store.withdraw(withdrawnMail, T0 + 1));
+        assertTrue(store.withdraw(USER, withdrawnMail, T0 + 1));
         assertFalse("撤回后不能领", store.claim(withdrawnMail, USER, T0 + 2));
     }
 
@@ -179,7 +179,7 @@ public class JdbcMailboxStoreTest {
         done.await();
 
         assertEquals("并发领取必须只成功一次 —— 否则一个附件会发 8 份", 1, successes.get());
-        Optional<Mail> mail = store.find(mailId);
+        Optional<Mail> mail = store.find(USER, mailId);
         assertTrue("库里必须是已领取状态", mail.isPresent() && mail.get().claimed());
     }
 
@@ -188,14 +188,14 @@ public class JdbcMailboxStoreTest {
         long mailId = insert(draft(USER, MailType.ACTIVITY, T0, T0 + 7 * DAY,
                 List.of(new MailAttachment("currency", 1, 1))));
 
-        assertTrue("未领取可以撤回", store.withdraw(mailId, T0 + 1));
-        assertFalse("撤回是幂等的：第二次返回 false", store.withdraw(mailId, T0 + 2));
+        assertTrue("未领取可以撤回", store.withdraw(USER, mailId, T0 + 1));
+        assertFalse("撤回是幂等的：第二次返回 false", store.withdraw(USER, mailId, T0 + 2));
 
         long claimedMail = insert(draft(USER, MailType.ACTIVITY, T0, T0 + 7 * DAY,
                 List.of(new MailAttachment("currency", 1, 1))));
         assertTrue(store.claim(claimedMail, USER, T0 + 1));
         assertFalse("已领取的不能撤回（撤回已领 = 扣款，是另一条命令）",
-                store.withdraw(claimedMail, T0 + 2));
+                store.withdraw(USER, claimedMail, T0 + 2));
     }
 
     @Test
@@ -204,16 +204,16 @@ public class JdbcMailboxStoreTest {
                 List.of(new MailAttachment("currency", 1, 1))));
 
         assertTrue(store.markRead(mailId, USER, T0 + 10));
-        Long firstRead = store.find(mailId).orElseThrow().readAtMs();
+        Long firstRead = store.find(USER, mailId).orElseThrow().readAtMs();
         assertEquals(Long.valueOf(T0 + 10), firstRead);
 
         assertTrue("重复标记算成功（幂等）", store.markRead(mailId, USER, T0 + 20));
         assertEquals("已读时间必须是首次的那个，不能被反复刷新",
-                firstRead, store.find(mailId).orElseThrow().readAtMs());
+                firstRead, store.find(USER, mailId).orElseThrow().readAtMs());
 
         long otherMail = insert(draft(OTHER_USER, MailType.ACTIVITY, T0, T0 + 7 * DAY,
                 List.of(new MailAttachment("currency", 1, 1))));
         assertFalse("不能标记别人的邮件为已读", store.markRead(otherMail, USER, T0 + 30));
-        assertNull("那封仍是未读", store.find(otherMail).orElseThrow().readAtMs());
+        assertNull("那封仍是未读", store.find(OTHER_USER, otherMail).orElseThrow().readAtMs());
     }
 }

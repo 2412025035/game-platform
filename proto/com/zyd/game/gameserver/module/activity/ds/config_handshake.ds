@@ -1,0 +1,21 @@
+
+¾
+config_handshake.proto'com.zyd.game.gameserver.module.activity"F
+ConfigVersionEntry
+family (	Rfamily
+version (Rversion"o
+ConfigHandshakeRequestU
+entries (2;.com.zyd.game.gameserver.module.activity.ConfigVersionEntryRentries"5
+ConfigEntry
+key (	Rkey
+value (	Rvalue"—
+ConfigFamilyPayload
+family (	Rfamily
+version (RversionN
+entries (24.com.zyd.game.gameserver.module.activity.ConfigEntryRentries"è
+ConfigHandshakeResponse[
+
+consistent (2;.com.zyd.game.gameserver.module.activity.ConfigVersionEntryR
+consistentX
+payloads (2<.com.zyd.game.gameserver.module.activity.ConfigFamilyPayloadRpayloads
+status (	Rstatusbproto3

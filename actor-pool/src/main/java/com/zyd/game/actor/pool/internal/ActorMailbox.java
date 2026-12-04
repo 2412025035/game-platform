@@ -114,9 +114,14 @@ public final class ActorMailbox {
      */
     private final ActorRuntime owner;
     /**
-     * 是否已被回收线程摘除。我只在 {@code submitLock} 下读写它，保证提交与摘除互斥。
+     * 是否已被回收线程摘除。写只在 {@code submitLock} 下发生（与提交、摘除互斥）；
+     * 读允许无锁（{@link #isRetired()} 被关服/卸载的补投循环每 20ms 在锁外调用）。
+     * <p>
+     * 因此它必须是 {@code volatile}：原来的普通字段存在「写在线程 A（持锁）、读在线程 B（不持锁）」
+     * 的数据竞争，JMM 不保证 B 能看到 A 的新值 —— 后果是补投循环可能对一个已摘除的邮箱继续投递。
+     * 写频率极低（邮箱一生只写一次），加到 {@code volatile} 的代价可以忽略。
      */
-    private boolean retired;
+    private volatile boolean retired;
     /**
      * 业务 actor 实例。我让它懒创建：首次处理消息前才建，避免空 actor 占内存。
      * <p>
@@ -470,6 +475,10 @@ public final class ActorMailbox {
         ActorShutdownDisposition shutdownDisposition = ActorShutdownDisposition.normalize(message.shutdownDisposition());
         CompletableFuture<R> future = new CompletableFuture<>();
         OfferResult result = offer(new PendingMessage<>(message, future, level, shutdownDisposition), level, "message");
+        if (result == OfferResult.CLOSED) {
+            future.completeExceptionally(closedException());
+            return future;
+        }
         if (result == OfferResult.RETIRED) {
             return null;
         }
@@ -488,6 +497,9 @@ public final class ActorMailbox {
         ActorMessageLevel level = ActorMessageLevel.normalize(task.level());
         ActorShutdownDisposition shutdownDisposition = ActorShutdownDisposition.normalize(task.shutdownDisposition());
         OfferResult result = offer(new PendingTask(task, level, shutdownDisposition), level, "task");
+        if (result == OfferResult.CLOSED) {
+            throw closedRejection();
+        }
         if (result == OfferResult.RETIRED) {
             return false;
         }
@@ -510,6 +522,9 @@ public final class ActorMailbox {
                 normalizedLevel,
                 "task"
         );
+        if (result == OfferResult.CLOSED) {
+            throw closedRejection();
+        }
         if (result == OfferResult.RETIRED) {
             return false;
         }
@@ -532,6 +547,10 @@ public final class ActorMailbox {
                 normalizedLevel,
                 "message"
         );
+        if (result == OfferResult.CLOSED) {
+            future.completeExceptionally(closedException());
+            return future;
+        }
         if (result == OfferResult.RETIRED) {
             return null;
         }
@@ -552,6 +571,9 @@ public final class ActorMailbox {
             ActorShutdownDisposition shutdownDisposition
     ) {
         OfferResult result = offer(new PendingActorAction(action, level, shutdownDisposition), level, "action");
+        if (result == OfferResult.CLOSED) {
+            throw closedRejection();
+        }
         if (result == OfferResult.RETIRED) {
             return false;
         }
@@ -573,6 +595,10 @@ public final class ActorMailbox {
     ) {
         CompletableFuture<R> future = new CompletableFuture<>();
         OfferResult result = offer(new PendingActorQuery<>(query, future, level, shutdownDisposition), level, "query");
+        if (result == OfferResult.CLOSED) {
+            future.completeExceptionally(closedException());
+            return future;
+        }
         if (result == OfferResult.RETIRED) {
             return null;
         }
@@ -585,14 +611,28 @@ public final class ActorMailbox {
     /**
      * 统一的入队 + 请求调度入口。我把这两步收在一处，避免各条提交路径自己拼。
      * <p>
-     * 全程持有 {@code submitLock}：保证“消息入队 + 调度请求”与“回收判定 + 映射摘除”原子互斥。
+     * 全程持有 {@code submitLock}：保证「消息入队 + 调度请求」与「回收判定 + 映射摘除」原子互斥。
+     * <p>
+     * <b>为什么要在锁内复核「还在不在接收」（{@link OfferResult#CLOSED}）</b>：调用方
+     * {@code ActorRuntime} 在进入本方法前已经过一次 {@code closed()} 快路径检查，但那次检查与这里的
+     * 入队之间没有同步。若此时另一线程并发执行 {@code forceShutdown()}，就会出现「提交线程已越过关闭检查、
+     * 恢复后把消息塞进一个正在被强制收敛的邮箱」的竞态 —— 而 {@code forceShutdown()} 已经清空过队列、
+     * {@code running} 可能还是 true，于是这条消息既不执行也不 fail，调用方的 {@code CompletableFuture}
+     * 永久悬挂。在 {@code submitLock} 内复核 {@code accepting} 后：要么这次入队发生在
+     * {@code forceShutdown()} 持锁之前（那条消息一定会被 {@code failAndRetireForClosedRuntime()} 失败掉），
+     * 要么发生在之后（此处直接返回 {@code CLOSED} 快速失败）。两条路径都不会悬挂。
      *
-     * @return {@link OfferResult#RETIRED}（调用方换新邮箱重试）、
+     * @return {@link OfferResult#CLOSED}（runtime 已停止接收）、{@link OfferResult#RETIRED}（调用方换新邮箱重试）、
      * {@link OfferResult#FULL}（调用方按类型快速失败）、{@link OfferResult#ACCEPTED}
      */
     private OfferResult offer(PendingItem item, ActorMessageLevel level, String kind) {
         submitLock.lock();
         try {
+            // 先判「已停止接收」再判「已退休」：关闭期间必须直接快速失败，不能返回 RETIRED
+            // 让调用方去重试（重试只会拿到同一个/下一个已关闭的邮箱，白转三次）。
+            if (!owner.acceptingMessages()) {
+                return OfferResult.CLOSED;
+            }
             if (retired) {
                 return OfferResult.RETIRED;
             }
@@ -862,11 +902,18 @@ public final class ActorMailbox {
         int processed = 0;
         PendingItem pending;
         while (processed < owner.maxMessagesPerSchedule() && (pending = queue.poll()) != null) {
-            if (!(pending instanceof PendingPassivation) && passivationApproved) {
-                // 已批准销毁之后又消费到新的业务消息时，我取消本次销毁：
-                // 否则这些新消息产生的状态变更会在收尾摘除时被无声丢弃。
-                passivationApproved = false;
-                passivationRequested = false;
+            if (!(pending instanceof PendingPassivation)) {
+                // 执行任意业务消息都可能产生尚未落库的新状态，因此我无条件作废「已保存」粘性标记。
+                // 这一条不能只写在「已批准销毁」分支里：passivation 与后续业务消息可能落在不同时间片，
+                // 那时 passivationApproved 已被 finalizePassivation 清掉，若仍按旧条件判断，就会漏清
+                // stateSavedByPassivation，导致随后关服/卸载误判「状态已保存」而把这条消息的变更一起丢掉。
+                stateSavedByPassivation = false;
+                if (passivationApproved) {
+                    // 已批准销毁之后又消费到新的业务消息时，我取消本次销毁：
+                    // 否则这些新消息产生的状态变更会在收尾摘除时被无声丢弃。
+                    passivationApproved = false;
+                    passivationRequested = false;
+                }
             }
             if (!owner.acceptingMessages() && pending.isDiscardable()) {
                 pending.fail(actorId, new RejectedExecutionException(ActorRuntimeDefaults.RUNTIME_DROPPED_EXCEPTION_MESSAGE));
@@ -1007,6 +1054,43 @@ public final class ActorMailbox {
     }
 
     /**
+     * 关服补投循环的判据：这个邮箱是否<b>还有尚未落库的状态</b>需要一次最终 passivation。
+     * <p>
+     * 与 {@link #shutdownPassivationSettled()} 的分工：那个是「这一轮要不要再问它」的廉价预判
+     * （不拿锁）；本方法是「关服能不能收敛」的硬条件 —— 只要还有「未退休 + 持 actor + 状态未保存」的邮箱，
+     * 关服就不能提前 {@code forceShutdown()}。少了这条判据，{@code shutdownGracefully} 会在
+     * 「首轮投递时邮箱正忙、随即空闲」这类时序上直接跳过等待，把刚投进去的 passivation 连同状态一起丢掉。
+     */
+    boolean needsShutdownPassivation() {
+        return !retired && hasActor() && !stateSavedByPassivation;
+    }
+
+    /**
+     * 关闭收尾：在提交锁内置 {@code retired} 并排空残留消息，作为「已停止接收」的最后一道闸门。
+     * <p>
+     * 它和 {@link #offer} 的顺序共同构成无悬挂不变量：{@code forceShutdown()} 先置
+     * {@code accepting=false}，再逐个调用本方法（持锁置 retired + 排空）；任何已越过外层
+     * {@code closed()} 检查的提交，要么在本方法持锁前入队（必被这里 fail 掉），要么在本方法之后入队
+     * （在 {@code offer} 里看到 {@code !acceptingMessages()} 直接失败）。两者都不会留下悬挂的 future。
+     */
+    void failAndRetireForClosedRuntime() {
+        submitLock.lock();
+        try {
+            retired = true;
+            PendingItem pending;
+            while ((pending = queue.poll()) != null) {
+                pending.fail(actorId, new IllegalStateException(ActorRuntimeDefaults.RUNTIME_CLOSED_MESSAGE));
+            }
+            running.set(false);
+            inReadyQueue.set(false);
+            overflowQueued.set(false);
+            overflowLevel.set(ActorMessageLevel.NON_CRITICAL);
+        } finally {
+            submitLock.unlock();
+        }
+    }
+
+    /**
      * 摘除并返回业务 actor 实例。我同时清空字段，避免重复回调与延迟回收。
      * <p>
      * 加提交锁的原因：摘除路径不止一条（回收扫描、关服收敛、模块卸载），而
@@ -1061,9 +1145,31 @@ public final class ActorMailbox {
          */
         RETIRED,
         /**
+         * runtime 已停止接收（关闭中或已关闭）。我要求调用方<b>直接快速失败</b>：
+         * 这与 {@link #RETIRED} 的区别是「不需要换新邮箱重试」—— 整个 runtime 都在关，
+         * 重试只会拿到同一个（或下一个同样关闭的）邮箱，白转几次后仍然失败。
+         */
+        CLOSED,
+        /**
          * 邮箱已满。我要求调用方快速失败：这就是背压，不能改成无限等待。
          */
         FULL
+    }
+
+    /**
+     * 关闭语义的异常（有返回值路径）。与 {@code ActorRuntime.closedException()} 保持同一类型与措辞，
+     * 好让调用方不必区分「runtime 外层检查发现关闭」与「入队时发现关闭」这两种来源。
+     */
+    private static IllegalStateException closedException() {
+        return new IllegalStateException(ActorRuntimeDefaults.RUNTIME_CLOSED_MESSAGE);
+    }
+
+    /**
+     * 关闭语义的异常（无返回值路径）。{@link RejectedExecutionException} 是「这次调用没被受理」的可重试语义，
+     * 与邮箱满一致；详见 {@code ActorRuntime.closedRejection()} 的类型取舍说明。
+     */
+    private static RejectedExecutionException closedRejection() {
+        return new RejectedExecutionException(ActorRuntimeDefaults.RUNTIME_CLOSED_MESSAGE);
     }
 
     /**
@@ -1125,9 +1231,22 @@ public final class ActorMailbox {
                 // 批准销毁后，真正的摘除我留到 runMailbox 收尾时做（那时 running 已复位，canRecycle 才成立）。
                 passivationRequested = false;
                 passivationFailures = 0;
-                passivationApproved = true;
-                // 我置粘性标记"状态已落库"，供模块卸载判定"可以安全摘除"。
-                stateSavedByPassivation = true;
+                // 我在提交锁内复核「队列是否已空」：这次 onPassivate 保存的是「此刻之前」的状态，
+                // 若期间又有业务消息入队（它们会修改内存状态），这次保存就没有覆盖它们 ——
+                // 既不能批准销毁（否则新变更被一起摘掉），也不能标「已保存」（它们尚未落库）。
+                // 返回值交给下一次 requestPassivation / requestShutdownPassivation 重新投递。
+                // 必须持 submitLock：offer() 也在这把锁里清这两个标记，不持锁会出现
+                // 「offer 先清、这里后置 true」的覆盖，把刚产生的新状态误标成已保存。
+                submitLock.lock();
+                try {
+                    if (queue.isEmpty()) {
+                        passivationApproved = true;
+                        // 我置粘性标记「状态已落库」，供模块卸载判定「可以安全摘除」。
+                        stateSavedByPassivation = true;
+                    }
+                } finally {
+                    submitLock.unlock();
+                }
                 return;
             }
             onPassivationRetryLater();

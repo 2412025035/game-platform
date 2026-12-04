@@ -65,11 +65,12 @@ public record MailDraft(long userId, MailType type, String title, String body,
     /**
      * 把这份草稿配上 id 变成可入库的 {@link Mail}。
      *
-     * <p><b>为什么 id 在这里传进来</b>：{@code gm_mail.MailId} 不用自增（那会强迫同步写库），
-     * 而是在应用侧生成 —— 见 {@code misc.id.LocalIdGenerator} 与
-     * {@code platform/db/schema/20-player-schema.sql} 的头部注释。
+     * <p><b>id 从哪来</b>：{@code user_mail.MailId} 是「该用户邮箱内的序号」
+     * （主键 {@code (UserId, MailId)}），正常投递时由投递器在 SQL 里分配
+     * （{@code SELECT COALESCE(MAX(MailId),0)+1 ... WHERE UserId=?}），本方法只服务
+     * 测试与特殊路径 —— 见 {@code platform/db/schema/20-user_z.schema.sql} 的头部注释。
      *
-     * @param mailId 应用侧生成的 id（&gt; 0）
+     * @param mailId 该用户邮箱内的序号（&gt; 0）
      */
     public Mail withId(long mailId) {
         return new Mail(mailId, userId, type, title, body, attachments, operator, reason,

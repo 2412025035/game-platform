@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  config-studio 发行包布局（沿用 gm / windowbench 的约定，不另发明一套）：
+
+    config-studio/
+      bin/start-config-studio.cmd      双击或命令行启动（Windows）
+      bin/start-config-studio.ps1      真正干活的那个（找 JDK、组装 classpath、起服务）
+      lib/*.jar                        本模块 + config-schema + POI + gson 等运行时依赖
+      export/                          描述符根：工作簿（xlsx）与 *.table.xml 放这里
+      README.md                        三步上手
+      LICENSE / NOTICE / THIRD-PARTY-LICENSES.md / COMMERCIAL-LICENSE.md
+
+  为什么用 lib/*.jar 而不是 fat jar：本模块的依赖里有 POI + xmlbeans（约 15 MB），
+  打成一个 jar 每次构建都要重写 15 MB；而 lib/ 只在依赖版本变化时变。启动脚本用
+  「lib\*」通配，升版本不用改脚本。
+
+  为什么启动脚本从模块根拷进来（而不是在 src/main/dist/bin 放一份）：
+  同一份脚本同时支持「源码树」与「发行包」两种布局（靠有没有 lib\ 判断），
+  放两份必然漂移，而漂移的表现是「源码树能跑、发行包起不来」。
+
+  formats 同时给 dir / zip / tar.gz：dir 便于本机检查，zip 给 Windows，
+  tar.gz 在 Linux 上能保留可执行位。
+
+  注意：本文件是 XML，注释里不能出现连续两个减号（会解析失败）。
+-->
+<assembly xmlns="http://maven.apache.org/plugins/maven-assembly-plugin/assembly/1.1.2"
+          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+          xsi:schemaLocation="http://maven.apache.org/plugins/maven-assembly-plugin/assembly/1.1.2 http://maven.apache.org/xsd/assembly-1.1.2.xsd">
+    <id>deploy</id>
+    <formats>
+        <format>dir</format>
+        <format>zip</format>
+        <format>tar.gz</format>
+    </formats>
+    <baseDirectory>config-studio</baseDirectory>
+
+    <files>
+        <!-- 启动脚本：与源码树用的是同一份文件，见顶部注释。 -->
+        <file>
+            <source>start-config-studio.ps1</source>
+            <outputDirectory>bin</outputDirectory>
+            <fileMode>0755</fileMode>
+        </file>
+        <file>
+            <source>start-config-studio.cmd</source>
+            <outputDirectory>bin</outputDirectory>
+            <fileMode>0755</fileMode>
+        </file>
+    </files>
+
+    <fileSets>
+        <!-- 包内说明与 export/ 占位（有文件才会建出目录）。 -->
+        <fileSet>
+            <directory>src/main/dist</directory>
+            <outputDirectory>.</outputDirectory>
+            <fileMode>0644</fileMode>
+        </fileSet>
+
+        <!-- 许可与归属声明：AGPL-3.0 要求随分发提供许可证副本，MIT（Vue/Element Plus）
+             要求保留版权与许可声明。../.. 是 platform 目录（本模块在 platform/tools/config-export 下）。 -->
+        <fileSet>
+            <directory>../..</directory>
+            <outputDirectory>.</outputDirectory>
+            <includes>
+                <include>LICENSE</include>
+                <include>NOTICE</include>
+                <include>THIRD-PARTY-LICENSES.md</include>
+                <include>COMMERCIAL-LICENSE.md</include>
+            </includes>
+            <fileMode>0644</fileMode>
+        </fileSet>
+    </fileSets>
+
+    <dependencySets>
+        <!-- 运行时依赖全部进 lib/：脚本用 lib\* 通配，不写版本号。 -->
+        <dependencySet>
+            <outputDirectory>lib</outputDirectory>
+            <useProjectArtifact>true</useProjectArtifact>
+            <scope>runtime</scope>
+            <fileMode>0644</fileMode>
+        </dependencySet>
+    </dependencySets>
+</assembly>

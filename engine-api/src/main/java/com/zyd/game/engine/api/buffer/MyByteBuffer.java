@@ -79,6 +79,19 @@ public class MyByteBuffer {
         this._buffer = Unpooled.directBuffer(initCapacity, maxCapacity);
     }
 
+    /**
+     * 用给定分配器建一个「初始容量 {@code initCapacity}、上限 {@code maxCapacity}」的缓冲。
+     * <p>
+     * <b>为什么需要这个重载</b>（2026-12-04）：会话级上行累积器过去固定用 {@code Unpooled.directBuffer}，
+     * 于是每条连接都吃非池化堆外内存。改用 Channel 自己的分配器（{@code channel.alloc()}）之后，
+     * 缓冲可以复用池里已经分配过的内存，关闭时 {@code release()} 也归还给池。
+     * <p>
+     * 边界：{@code maxCapacity} 只是<b>天花板</b>，实际内存按写入量增长；初始仍只分配 {@code initCapacity}。
+     */
+    public MyByteBuffer(ByteBufAllocator alloc, int initCapacity, int maxCapacity) {
+        this._buffer = alloc.buffer(initCapacity, maxCapacity);
+    }
+
     public MyByteBuffer(int initCapacity, boolean useDirectBuffer) {
         this(useDirectBuffer ? Unpooled.directBuffer(initCapacity) : Unpooled.buffer(initCapacity));
     }

@@ -26,7 +26,7 @@ public final class JdbcMailRetentionStore implements MailRetentionStore {
     private final SqlExecutor jdbc;
 
     /**
-     * @param jdbc 邮件库的数据层（{@code platform_mail}）
+     * @param jdbc 邮件库的数据层（**某个玩家分片** {@code user_z<originZoneId>}：清理要逐库跑）
      */
     public JdbcMailRetentionStore(SqlExecutor jdbc) {
         this.jdbc = Objects.requireNonNull(jdbc, "jdbc 不能为 null（连接由组合根给，本模块不建池）");
@@ -39,7 +39,7 @@ public final class JdbcMailRetentionStore implements MailRetentionStore {
                 .append(" COALESCE(SUM(CASE WHEN WithdrawnAtMs IS NOT NULL THEN 1 ELSE 0 END), 0) AS Withdrawn,")
                 .append(" COALESCE(SUM(CASE WHEN ClaimedAtMs IS NULL AND WithdrawnAtMs IS NULL THEN 1 ELSE 0 END), 0)")
                 .append(" AS Unclaimed")
-                .append(" FROM gm_mail WHERE ExpireAtMs <= ?");
+                .append(" FROM user_mail WHERE ExpireAtMs <= ?");
         List<RetentionCounts> rows;
         if (userId == null) {
             rows = jdbc.query(sql.toString(), rs -> new RetentionCounts(
@@ -56,9 +56,9 @@ public final class JdbcMailRetentionStore implements MailRetentionStore {
 
     @Override
     public List<Mail> scanEligible(long cutoffMs, Long userId, int limit) {
-        String sql = "SELECT " + MailRows.COLUMNS + " FROM gm_mail WHERE ExpireAtMs <= ?"
+        String sql = "SELECT " + MailRows.COLUMNS + " FROM user_mail WHERE ExpireAtMs <= ?"
                 + (userId == null ? "" : " AND UserId = ?")
-                + " ORDER BY MailId LIMIT ?";
+                + " ORDER BY UserId, MailId LIMIT ?";
         if (userId == null) {
             return jdbc.query(sql, MailRows::map, cutoffMs, limit);
         }
@@ -66,29 +66,32 @@ public final class JdbcMailRetentionStore implements MailRetentionStore {
     }
 
     @Override
-    public int deleteEligibleByIds(long cutoffMs, List<Long> mailIds) {
-        if (mailIds == null || mailIds.isEmpty()) {
+    public int deleteEligibleByMails(long cutoffMs, List<Mail> mails) {
+        if (mails == null || mails.isEmpty()) {
             return 0;
         }
-        StringBuilder sql = new StringBuilder("DELETE FROM gm_mail WHERE MailId IN (");
-        for (int i = 0; i < mailIds.size(); i++) {
+        // 行构造器 (UserId, MailId) IN ((?,?),(?,?))：MailId 只在用户内唯一，只按它会删到别人的同号邮件。
+        StringBuilder sql = new StringBuilder("DELETE FROM user_mail WHERE (UserId, MailId) IN (");
+        for (int i = 0; i < mails.size(); i++) {
             if (i > 0) {
                 sql.append(',');
             }
-            sql.append('?');
+            sql.append("(?, ?)");
         }
         sql.append(") AND ExpireAtMs <= ?");
-        Object[] args = new Object[mailIds.size() + 1];
-        for (int i = 0; i < mailIds.size(); i++) {
-            args[i] = mailIds.get(i);
+        Object[] args = new Object[mails.size() * 2 + 1];
+        int index = 0;
+        for (Mail mail : mails) {
+            args[index++] = mail.userId();
+            args[index++] = mail.mailId();
         }
-        args[mailIds.size()] = cutoffMs;
+        args[index] = cutoffMs;
         return jdbc.update(sql.toString(), args);
     }
 
     @Override
     public int deleteEligibleBatch(long cutoffMs, Long userId, int limit) {
-        String sql = "DELETE FROM gm_mail WHERE ExpireAtMs <= ?"
+        String sql = "DELETE FROM user_mail WHERE ExpireAtMs <= ?"
                 + (userId == null ? "" : " AND UserId = ?")
                 + " LIMIT ?";
         if (userId == null) {

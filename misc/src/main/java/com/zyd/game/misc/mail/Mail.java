@@ -4,7 +4,7 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * <b>一封邮件</b>（{@code platform_mail.gm_mail} 的一行）的不可变视图。
+ * <b>一封邮件</b>（玩家分片 {@code user_z<originZoneId>.user_mail} 的一行）的不可变视图。
  *
  * <h2>三个时间戳彼此独立，不要合并</h2>
  * <ul>
@@ -20,7 +20,8 @@ import java.util.Objects;
  *
  * <p><b>并发</b>：不可变记录。
  *
- * @param mailId        邮件身份（{@code MailId}）；领取时的命令身份由它派生（{@code mail:<MailId>}）
+ * @param mailId        该用户邮箱内的序号（主键 {@code (UserId, MailId)}；不是全局 id）；
+ *                      领取时的命令身份由它与 {@code userId} 一起派生（{@code mail:<userId>:<mailId>}）
  * @param userId        收件人
  * @param type          类型（决定可撤回性与默认过期）
  * @param title         标题（纯文本）
@@ -83,9 +84,16 @@ public record Mail(long mailId, long userId, MailType type, String title, String
         }
     }
 
-    /** 领取时使用的命令身份（派生自 {@code MailId}，所以重试永不重复发放）。 */
+    /**
+     * 领取时使用的命令身份：{@code mail:<userId>:<mailId>}。
+     *
+     * <p><b>为什么必须带 userId</b>：{@code MailId} 是「该用户邮箱内的序号」
+     * （主键 {@code (UserId, MailId)}），两个用户都会有 {@code mailId=1}。
+     * 只写 {@code mail:<mailId>} 会让两个人的领取在 {@code user_item_command}（主键全局唯一）
+     * 里撞成同一条命令 —— 后一个玩家会被判成「已经领过」，奖励静默不发。
+     */
     public String claimCommandId() {
-        return "mail:" + mailId;
+        return "mail:" + userId + ":" + mailId;
     }
 
     /** 该邮件在 {@code nowMs} 时刻能否领取。 */

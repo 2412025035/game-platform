@@ -1,0 +1,380 @@
+# Actor 基础设施改进与配置精简实施规划（方案 B）
+
+> **生成日期**：2026-12-04  
+> **适用范围**：`platform/actor-virtual`、`platform/actor-pool`、`platform/engine`、`platform/windowbench`  
+> **目标读者**：接手执行本规划的 AI 代理或开发者（自包含，可直接按阶段逐项开工）
+
+---
+
+## 0. 执行前必读硬约束（踩坑清单，违反必返工）
+
+1. **JDK 与构建环境**（每次新开 PowerShell 必须先执行）：
+   ```powershell
+   $env:JAVA_HOME = 'C:\Users\dell\.jdks\ms-25.0.4.1'
+   $env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
+   ```
+   仓库构建根在 `G:\c5001D_JDK21\platform`。改完 `actor-virtual` 后必须 `mvn -B -o -pl actor-virtual install`（不能只 `test`），否则 `engine` / `windowbench` 仍引用本地仓旧 jar。
+2. **双模块强对齐铁律（`actor-virtual` ↔ `actor-pool`）**：
+   - `platform/actor-pool` 的 `ActorParityWithVirtualTest` 强制断言两模块归一化后的文件集合与差异表一致。
+   - **不要整份覆盖 `MAIN_DIFFERENCES` / `TEST_DIFFERENCES` 里的文件**（详见 `platform/actor-pool/copilot-instructions.md` §三·二），清单内文件必须做定点合并，清单外文件同步后必须归一化逐字一致。
+   - 任何阶段结束都必须跑通：`mvn -B -o -pl actor-pool test -Dtest=ActorParityWithVirtualTest`。
+3. **代码风格硬约束**：
+   - 模块内**严禁 `synchronized`**，一律用 `ReentrantLock` 或无锁原子操作，并在注释中写明互斥路径与不变量。
+   - `.java` 注释内**禁止 Markdown**（用 `<b>`、`{@code ...}`、`{@link ...}`、`<ul><li>`、`<p>`）；中文字符串与注释内**不用 ASCII `"`**，改用 `「」`。
+   - 涉及 javadoc 改动时，判据不能只用增量 `mvn install`，必须清目标模块 `target` 或 `mvn -B -o -pl <mod> clean install` 确认 `javadoc:jar` 真正执行且 0 报错。
+   - **JUnit 版本为 4.12**：禁止使用 JUnit 4.13+ 的 `Assert.assertThrows`，统一用测试包内的 `Throws` 助手。
+   - **不要用 PowerShell `Get-Content` + `Set-Content` 回写源码**（会带 UTF-8 BOM 或毁掉 UTF-8 中文）。
+4. **敏感性验证**：每条新增的防回归用例，写完后应确认「去掉修复代码 → 该用例必红；恢复修复代码 → 全绿」（注意还原源码后确认触发了重新编译，见根 `copilot-instructions.md` §五）。
+5. **两个 surefire execution**：`actor-virtual` 和 `actor-pool` 各有 `default-test`（观测关）和 `observation-enabled-test`（观测开）两个独立 JVM execution；全量跑用 `mvn -B -o -pl actor-virtual,actor-pool test`，不要混在一个 JVM 里断言 `ActorObservation.ENABLED`。
+
+---
+
+## 1. 阶段总览与执行顺序
+
+建议严格按 **Phase 1 → Phase 2 → Phase 3 → Phase 4** 顺序推进。每个 Phase 独立可编译、独立全绿验收，避免把正确性修复、配置模型破坏性重构、调度算法改造混在同一批改动里。
+
+| 阶段 | 主题 | 优先级 | 风险 | 涉及模块 |
+|---|---|---|---|---|
+| **Phase 1** | 5 项并发与状态正确性修复（零配置/公开 API 变更） | P0 | 低 | `actor-virtual`、`actor-pool` |
+| **Phase 2** | 配置模型彻底精简（**方案 B**：31 项缩至核心 6~7 项） | P1 | 中（触碰白名单/预算守卫/基准生成器） | `actor-virtual`、`actor-pool`、`engine`、`windowbench` |
+| **Phase 3** | 调度公平性与性能改造（per-module 等待队列 + `canSelfContinueNow` 只读化） | P1 | 中（需压测留底验证无回退） | `actor-virtual`、`actor-pool` |
+| **Phase 4** | 观测准确性修正、工程细节与文档收尾 | P2 | 低 | `actor-virtual`、`actor-pool`、`platform/docs` |
+
+---
+
+## 2. Phase 1（P0）：并发与状态正确性修复
+
+### 任务 1.1：修复 `PendingPassivation` 后紧跟业务消息时 `stateSavedByPassivation` 漏清零
+- **根因位置**：
+  - `actor-virtual/.../internal/ActorMailbox.java`：`drainOneScheduleSlice()`（约 864–885 行）与 `PendingPassivation.run()`（约 1090–1110 行）。
+- **缺陷复现时序**：
+  1. 回收/关服/卸载向空闲邮箱入队 `PendingPassivation`；
+  2. `PendingPassivation` 执行前，业务提交 `M1`，`offer()` 清 `stateSavedByPassivation=false`，队列变为 `[PendingPassivation, M1]`；
+  3. 虚拟线程先消费 `PendingPassivation`，保存了 `M1` **之前**的状态并置 `stateSavedByPassivation = true`；
+  4. 接着消费 `M1`（同时间片或下一时间片），`M1` 修改了内存状态，但 `drainOneScheduleSlice` 只清了 `passivationApproved` 和 `passivationRequested`，**漏清 `stateSavedByPassivation`**（跨时间片时 `passivationApproved` 已被 `finalizePassivation` 清掉，连 `if` 都进不去）；
+  5. 随后的关服/模块卸载看到 `stateSavedByPassivation == true`，跳过补投并直接 `canRemoveQuietly()` 摘除，导致 `M1` 的变更静默丢失。
+- **修改设计**：
+  1. 在 `drainOneScheduleSlice()` 中，只要 `!(pending instanceof PendingPassivation)`（无论 `passivationApproved` 当前是否为 `true`）：
+     ```java
+     if (!(pending instanceof PendingPassivation)) {
+         stateSavedByPassivation = false;
+         if (passivationApproved) {
+             passivationApproved = false;
+             passivationRequested = false;
+         }
+     }
+     ```
+  2. 在 `PendingPassivation.run()` 中 `outcome == PassivationOutcome.DESTROY` 分支：在置位前检查 `!queue.isEmpty()`（或 `hasPending()`）；若队列中已有等待执行的业务消息，只复位 `passivationRequested = false; passivationFailures = 0;`，**不置 `passivationApproved = true` 也不置 `stateSavedByPassivation = true`**（双重保险：既不会误批准销毁，也不会误标已保存）。
+- **新增 1:1 用例**（放在 `ActorPassivationSemanticsTest` 与 `ActorShutdownPassivationTest`，并同步至 `actor-pool`）：
+  - 用例 A：构造 `[PendingPassivation, M1]`（分别覆盖 `maxMessagesPerSchedule >= 2` 同时间片与 `maxMessagesPerSchedule == 1` 跨时间片），断言 `M1` 执行后 `stateSavedByPassivation` 为 `false`，且随后 `shutdownModule()` / `shutdownGracefully()` 必须再次调用 `onPassivate()` 落库 `M1` 后的最新状态。
+
+### 任务 1.2：修复 `shutdownGracefully` 等待条件漏检「未保存状态」
+- **根因位置**：
+  - `ActorRuntime.java`：`shutdownGracefully(long timeoutMs)`（约 1185–1208 行）。
+  - `ActorMailboxInventory.java`：`hasMustConsumePendingWork()`（约 250–260 行）与 `requestPassivation(...)`。
+- **缺陷复现时序**：
+  1. `shutdownGracefully` 首轮 `requestShutdownPassivation(pendingPassivation)` 时，某有状态邮箱 `M` 正处于 `running == true`（执行完最后一条消息正要退出），首轮投递返回 `false`；
+  2. 进入 `while (mailboxInventory.hasMustConsumePendingWork() && System.nanoTime() < deadline)` 前瞬间 `M` 执行完毕、队列清空、`mustConsumeInFlight == 0`；
+  3. `hasMustConsumePendingWork()` 返回 `false`，直接跳过 `while` 循环；
+  4. 循环外最后一行 `requestShutdownPassivation(pendingPassivation)` 刚把 `PendingPassivation` 放进队列，下一行立刻 `forceShutdown()` 把它 fail 掉，`onPassivate()` 根本未执行。（同样地，处于 `passivationRetryAtMillis` 退避期但无其它在途消息时也会提前退出循环。）
+- **修改设计**：
+  1. 在 `ActorMailbox` 增加包内判定方法 `boolean needsShutdownPassivation()`：
+     ```java
+     boolean needsShutdownPassivation() {
+         return !retired && hasActor() && !stateSavedByPassivation;
+     }
+     ```
+  2. 在 `ActorMailboxInventory` 增加 `boolean hasPendingShutdownPassivation(List<ActorMailbox> holders)`：遍历 `holders`，只要任一邮箱 `mailbox.needsShutdownPassivation()` 即返回 `true`。
+  3. `ActorRuntime.shutdownGracefully` 的等待条件改为：
+     ```java
+     while ((mailboxInventory.hasMustConsumePendingWork()
+             || mailboxInventory.hasPendingShutdownPassivation(pendingPassivation))
+             && System.nanoTime() < deadline) {
+         LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(ActorRuntimeDefaults.GRACEFUL_SHUTDOWN_POLL_MS));
+         requestShutdownPassivation(pendingPassivation);
+         if (Thread.interrupted()) {
+             Thread.currentThread().interrupt();
+             break;
+         }
+     }
+     forceShutdown();
+     ```
+     （移除 `forceShutdown()` 前无等待意义的补投；在超时前每 20ms 轮询都会补投并等待它执行完成。）
+- **新增 1:1 用例**（放在 `ActorShutdownPassivationTest`）：
+  - 用例 B：让有状态 actor 执行一条 `DISCARD_ON_SHUTDOWN` 或短耗时任务，控制 `shutdownGracefully` 在任务运行期间启动并在首轮 `requestShutdownPassivation` 之后瞬间结束，断言关服在超时前必须完成 `onPassivate()` 才收敛。
+  - 用例 C：首次 `onPassivate()` 返回 `RETRY_LATER`（使用较短测试退避或验证退避逻辑，注意不拖慢单测），断言只要未超时且无其它消息，关服不会提前跳过重试。
+
+### 任务 1.3：修复 `forceShutdown()` 与在途 `submit()` 竞态导致 `CompletableFuture` 永久悬挂
+- **根因位置**：
+  - `ActorMailbox.java`：`offer()`（约 607–627 行）与 `failPendingForClosedRuntime()`（约 900–906 行）。
+  - `ActorRuntime.java`：`forceShutdown()`（约 1255–1280 行）。
+- **缺陷复现时序**：
+  1. 提交线程越过 `ActorRuntime.closed()` 检查后挂起；
+  2. `forceShutdown()` 置 `active=false`、`readyMailboxes.clear()`、遍历 `mailboxMap.values()` 调 `failPendingForClosedRuntime()`（未置 `retired`，且原本在 `readyMailboxes` 里的邮箱 `running` 仍为 `true`）；
+  3. 慢提交线程恢复，进入 `mailbox.offer(msg2)` 成功入队；`requestSchedule` 看到 `running == true` 直接 return；
+  4. `msg2` 永不被消费也永不被 fail，`CompletableFuture` 永久悬挂。
+- **修改设计**：
+  1. 在 `ActorMailbox.OfferResult` 增加 `CLOSED`（或在 `offer` 内在 `submitLock` 保护下检查 `!owner.acceptingMessages()`）：
+     - `offer()` 在 `submitLock.lock()` 内最先检查：
+       - 若 `!owner.acceptingMessages()`，直接返回 `OfferResult.CLOSED`（不入队、不加拒绝计数或按关闭处理：有返回值路径 `future.completeExceptionally(closedException)`，无返回值路径抛 `closedRejection`）。
+       - 若 `retired`，返回 `OfferResult.RETIRED`。
+  2. 在 `ActorMailbox` 新增 `failAndRetireForClosedRuntime()`（或强化 `forceShutdown` 对残留邮箱的处理）：在 `submitLock` 内设 `retired = true`（注意：不调用 `onMailboxRetired` 亦可或调用均安全，因为 `recycler` 已 cancel）、清队列并 fail 所有残留项、复位 `running` / `inReadyQueue` / `overflowQueued` / `overflowLevel`。
+  3. 如此构成严格互斥不变量：**`offer()` 持 `submitLock` 检查 `accepting && !retired`，`forceShutdown()` 先置 `accepting=false` + `active=false` 再逐个持 `submitLock` 置 `retired=true` 并排空 fail**——任何越过外层 `closed()` 的提交，要么在 `forceShutdown` 持锁前入队（必被 `forceShutdown` fail），要么在之后拿到锁（必见 `!accepting` 或 `retired` 直接快速失败），彻底消除悬挂窗口。
+- **新增 1:1 用例**（放在 `ActorRuntimeShutdownTest`）：
+  - 多线程并发提交大量 `CompletableFuture` 消息的同时调用 `shutdownGracefully(100)`，等待所有提交线程结束后，对全部返回的 `CompletableFuture` 调用 `get(5, SECONDS)`，断言 100% 在有限时间内正常完成或抛预期异常，零超时悬挂。
+
+### 任务 1.4：修复 `ModuleRegistry` 登记/注销无锁竞态与卸载期间跨档位预算串味
+- **根因位置**：
+  - `ModuleRegistry.java`：`registerModule`（111–134 行）、`unregisterModule`（143–162 行）、`permitsOf`（342–350 行）。
+  - `ActorManager.java`：`unregisterModule`（188–193 行）。
+- **修改设计**：
+  1. 在 `ModuleRegistry` 中，`registerModule` 和 `unregisterModule` 全程加 `modulePermitRegistrationLock`（与类 javadoc 声明的并发约定一致）。注意：`orphanGuard.requireNoOrphanMailboxes(...)` 只是读 `ConcurrentHashMap`，无阻塞、不回入 `ModuleRegistry` 锁，无死锁风险。
+  2. 在 `ModuleRegistry` 中为许可条目保存其登记时的 `ActorRuntimeProfile`（例如将 `modulePermits` 的值类型包装为 `record RegisteredPermit(ActorRuntimeProfile profile, ModulePermitGate gate)`，或在 `ModulePermitGate` 增加不可变元数据，优先选 `ModuleRegistry` 内部 `record` 不污染 `ModulePermitGate`）。
+  3. `permitsOf(ActorRuntimeProfile profile)` 直接按 `RegisteredPermit.profile() == profile` 过滤，不再去查可能已被删除的 `moduleBindings` 并错误回退到 `ActorRuntimeProfile.GLOBAL`！
+- **新增 1:1 用例**（放在 `ActorModuleContractTest` / `ActorModuleUnregisterTest`）：
+  - 用例 D：多线程用两个不同入口类同时对同一 `module` 调 `registerModule`，断言恰好一个成功、另一个抛 `IllegalStateException`，不会互相覆盖。
+  - 用例 E：在 `SWORN` 档位登记一个高额度模块并在其卸载等待邮箱摘除期间，在 `GLOBAL` 档位登记模块（额度之和接近 `GLOBAL` 窗口），断言 `GLOBAL` 登记不会因把正在卸载的 `SWORN` 额度误算进 `GLOBAL` 而失败。
+
+### 任务 1.5：修复 `ActorMailbox.retired` 锁外读数据竞争
+- **根因位置**：`ActorMailbox.java:137`（`private boolean retired;`）、`1020`（`isRetired()`）。
+- **修改设计**：改为 `private volatile boolean retired;` 并更新字段注释（写只在 `submitLock` 内，读允许 `isRetired()` 无锁调用）。
+
+### Phase 1 同步与验收命令
+1. 将上述改动同步到 `platform/actor-pool`（`ActorMailbox`、`ActorRuntime` 定点合并；`ActorMailboxInventory`、`ModuleRegistry` 及纯新增测试直接同步并替换包名）。
+2. 执行验证：
+   ```powershell
+   cd G:\c5001D_JDK21\platform
+   mvn -B -o -pl actor-virtual,actor-pool clean install
+   mvn -B -o -pl engine test -Dtest=ActorRuntimeBudgetTest
+   ```
+   判据：两模块全量用例（含 `ActorParityWithVirtualTest` 与 `observation-enabled-test`）+ `javadoc:jar` 全部 0 失败。
+
+---
+
+## 3. Phase 2（P1）：配置模型彻底精简（方案 B）
+
+### 3.1 设计目标与核心原则
+把 `actor_runtime.xml` 从 **31 个属性 + 3 个强制节点** 精简到 **核心 6~7 个业务旋钮 + 全部节点可选**，同时坚持项目既有的两条安全红线：
+- **红线 1（未知键 fail-fast 不放松）**：拼错节点名、拼错属性名、重复必需/唯一节点、非法值依然在加载期直接抛异常，并给出 `did you mean`。
+- **红线 2（预算校验不放松）**：同一档位 `Σ(模块额度) <= 窗口` 依然在登记期校验，防止模块互饿死；但通过「窗口自动兜底机制」减少无意义的手工反推。
+
+### 3.2 新旧配置模型精确对照（方案 B 终态）
+
+#### A. XML 结构与可选性变化
+- **根节点**：`<ActorRuntimeConfig>`（不允许任何未知属性，保留 `xmlns*` 放行）。
+- **所有子节点全部变为可选**（最多出现 1 次；重复出现仍报 `Duplicate node`）：
+  - `<Common .../>`：可省略，省略时全部属性走 `SharedConfig` 默认值。
+  - `<Global .../>`：可省略，省略时走 `Global` 默认档位配置。
+  - `<Sworn .../>`：可省略，省略时走 `Sworn` 默认档位配置（**不再逼迫不使用 `SWORN` 档位的服务强写一个 `<Sworn/>` 节点！**）。
+  - `<Module name="..." maxConcurrentTasks="..."/>`：可选，可出现 0~N 次，同名重复仍启动期失败。
+- **文件存在性策略**：**保留「classpath 必须存在 `actor/actor_runtime.xml`」**（防漏打包/路径配错导致静默走默认），但文件内容极简到只需写偏离默认值的几行即可，例如空壳 `<ActorRuntimeConfig/>` 也是合法配置。
+
+#### B. `ALLOWED_ATTRIBUTES` 白名单瘦身对照
+
+| 节点 | 精简前属性 | 精简后属性（`actor-virtual`） | `actor-pool` 额外属性 |
+|---|---|---|---|
+| `ActorRuntimeConfig` | `()` | `()` | 无 |
+| `Common` | `readyQueueCapacity`, `moduleMaxConcurrentTasks`, `windowFactor` | **`readyQueueCapacity`**, **`moduleMaxConcurrentTasks`**, **`windowFactor`**（3 个全可选，均有默认值） | + **`sharedWorkerPoolSize`**, **`sharedWorkerQueueCapacity`** |
+| `Global` / `Sworn` | **14 个**：`maxConcurrentTasks`, `windowFactor`, `minWindowFactor`, `maxMessagesPerSchedule`, `mailboxCapacity`, `lifecycle`, `mailboxRecyclerCheckMs`, `recycleTrigger`, `recycleCountTriggerThreshold`, `recycleCountTriggerMinGrowth`, `recycleCountTriggerCooldownMs`, `recyclePressurePermitUsagePercent`, `recyclePressureReadyQueueUsagePercent`, `recyclePressureTriggerCooldownMs` | **5 个**：**`maxConcurrentTasks`**, **`windowFactor`**, **`maxMessagesPerSchedule`**, **`mailboxCapacity`**, **`lifecycle`** | 同左（5 个） |
+| `Module` | `name`, `maxConcurrentTasks` | **`name`**, **`maxConcurrentTasks`** | 同左（2 个） |
+
+**共砍掉 9 × 2 = 18 个 Profile 配置属性**：
+1. 砍掉 `minWindowFactor`（每个档位 1 个）：
+   - 原来需要同时配 `windowFactor` 和 `minWindowFactor` 才生效，心智负担极重。
+   - **新推导规则**：
+     - 显式 `maxConcurrentTasks > 0` → 直接使用显式值（`actor-pool` 仍按 `sharedWorkerPoolSize` 封顶并打 WARN）；
+     - 自动推导（`maxConcurrentTasks <= 0`）：
+       - 若档位显式配了 `windowFactor > 0` → 直接按 `cores × profileWindowFactor`（不再被 32 强制抬回，允许 CPU 密集档位只配 `windowFactor="1"` 就生效！）；
+       - 若档位未配 `windowFactor` → 按 `cores × max(Common.windowFactor, ActorRuntimeDefaults.MIN_AUTO_WINDOW_FACTOR)`（保留 Common 兜底保护 IO 型默认体验）。
+2. 砍掉 8 个回收微调属性（每个档位 8 个）：
+   - `mailboxRecyclerCheckMs`
+   - `recycleTrigger`
+   - `recycleCountTriggerThreshold` / `recycleCountTriggerMinGrowth` / `recycleCountTriggerCooldownMs`
+   - `recyclePressurePermitUsagePercent` / `recyclePressureReadyQueueUsagePercent` / `recyclePressureTriggerCooldownMs`
+   - **收回框架内部常量**（`ActorRuntimeDefaults`）：
+     - 扫描周期固定 `30_000L` ms；
+     - 内置统一策略：`HYBRID_ALL`（周期 30s + 数量阈值 10000 / 增量 500 / 冷却 180s + 压力 90% / 80% / 冷却 10s；或 `Sworn` 与 `Global` 用同一套合理内建默认，差异靠 `mailboxCapacity` 即可）。
+     - **关键保障**：`ActorRuntimeMailboxRecycler` 已有 `recyclableMailboxCount == 0` 零开销空转短路 + 200ms 时间预算分段扫描 + 300s 自适应批量，收回后既不影响性能也不失去事件触发响应。
+     - **单测不受影响**：`ActorRuntimeSettings`（`internal` 包）仍保留 `mailboxRecyclerCheckMs` 与 `ActorRecycleTriggerPolicy` 参数，`ActorRecycleTriggerChannelTest` / `ActorRecycleTriggerStateTest` / `ActorRuntimeMaintenanceTest` 等全部内部测试继续完整覆盖回收三条通道逻辑！
+
+#### C. 公开 API 变更检查（必须显式处理）
+- `ActorRecycleTriggerPreset`：全仓核查结果显示，除 `actor-virtual` 和 `actor-pool` 自身外，**没有任何外部 Java 模块（`engine` / `mainserver` / `windowbench` / `engine-demo`）引用该枚举**。
+  - **处置**：将其从公开导出包移入 `internal` 包（`com.zyd.game.actor.internal.ActorRecycleTriggerPreset` / `com.zyd.game.actor.pool.internal.ActorRecycleTriggerPreset`），同步从两模块的 `ActorPublicApiSurfaceTest.FROZEN_PUBLIC_TYPES` 与 `package-info.java` 移除，使对外 API 更聚焦。
+- `ActorRuntimeConfig.RuntimeProfileConfig`：移除上述 9 个已删属性的字段与 getter（`minWindowFactorOverride()`、`mailboxRecyclerCheckMs()`、`recycleTriggerPreset()`、`recycleCountTrigger*()`、`recyclePressure*()`），删去 `ActorRuntimeConfig.validateMinWindowFactor` 及其测试桥方法。
+- `ActorRuntimeConfig.SharedConfig`：移除不再由 XML 驱动的 8 个 `DEFAULT_RECYCLE_*` / `DEFAULT_MAILBOX_RECYCLER_CHECK_MS` 常量，移入 `ActorRuntimeDefaults` 作为内置默认策略常量。
+
+#### D. 精简后的 `platform/engine/src/main/resources/actor/actor_runtime.xml` 目标形态
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<ActorRuntimeConfig>
+    <!-- Common：readyQueueCapacity 默认 65536；窗口与模块额度保留实测值 -->
+    <Common moduleMaxConcurrentTasks="256"
+            windowFactor="384"/>
+
+    <!-- Global：仅覆写与默认不同的时间片（mailboxCapacity 默认 2048，lifecycle 默认 ALWAYS_ALIVE） -->
+    <Global maxMessagesPerSchedule="24"/>
+</ActorRuntimeConfig>
+```
+（从 140+ 行 XML 缩减到 **4~5 行有效配置**，`<Sworn>` 缺省走框架默认，无需再为未使用的档位复制粘贴 12 个属性。）
+
+### 3.3 全仓受影响文件精确清单
+
+1. **`platform/actor-virtual`**（以及对应同步 **`platform/actor-pool`**）：
+   - `ActorRecycleTriggerPreset.java`：移入 `internal/` 包（更新相关 `import`）。
+   - `ActorRuntimeConfig.java`、`ActorRuntimeConfigParser.java`：
+     - `<Common>` / `<Global>` / `<Sworn>` 改为可选（`optionalChild` 替代 `requireChild`，仍校验未知节点与重复节点）；
+     - 缩减 `ALLOWED_ATTRIBUTES` 与 `RuntimeProfileConfig`；
+     - 移除 `validateMinWindowFactor`。
+   - `ActorRuntimeDefaults.java`、`ActorRuntimeFactory.java`：
+     - 内建默认 `ActorRecycleTriggerPolicy` 与 `30_000L` 扫描周期；
+     - 更新 `resolveWindow`（档位显式 `windowFactor > 0` 直接生效不再被 32 强制抬回；仅继承 Common 时应用 `MIN_AUTO_WINDOW_FACTOR`）。
+   - `package-info.java`：同步更新公开 API 清单与配置说明。
+   - 测试更新：
+     - `ActorPublicApiSurfaceTest.java`（更新 `FROZEN_PUBLIC_TYPES`，移除 `ActorRecycleTriggerPreset`）；
+     - `ActorRuntimeConfigUnknownKeyTest.java`（更新 `allowedAttributeTableIsFrozen()` 期望表；新增「省略 `<Common>` / `<Global>` / `<Sworn>` 均合法」「写已删除旧键如 `recycleTrigger` 仍 fail-fast 报错」用例；注意 `errorMessageIsDeterministic()` 需确认挑的节点键数足够验证排序）；
+     - `ActorRuntimeConfigTest.java`、`ActorRuntimeConfigTestAccess.java`、`ActorRuntimeWindowSizingTest.java`（同步移除 `minWindowFactor` 与旧回收属性断言，新增「档位显式 `windowFactor=1` 直接生效不被 32 抬回」「空 `<ActorRuntimeConfig/>` 走全默认」用例）；
+     - `src/test/resources/actor/actor_runtime.xml` 与 `actor-pool/src/test/resources/actor-pool/actor_runtime.xml`（瘦身为极简写法）。
+2. **`platform/engine`**：
+   - `src/main/resources/actor/actor_runtime.xml`：瘦身为目标极简格式（保留关键取值依据注释）。
+   - `src/test/java/com/zyd/game/engine/ActorRuntimeBudgetTest.java`：支持 `<Common>` 缺省（回退默认值）与新 `windowFactor` 逻辑；核实 1 核 / 2 核预算校验继续通过。
+3. **`platform/windowbench`**：
+   - `src/main/java/com/zyd/game/windowbench/BenchExecutor.java`：清理 `profileXml(...)` 里硬拼的 8 个已删除回收属性（只保留 `maxConcurrentTasks`、`maxMessagesPerSchedule`、`mailboxCapacity`、`lifecycle`），并同步检查 `BenchExecutorConfigTest`。
+
+### 3.4 Phase 2 验收命令
+```powershell
+cd G:\c5001D_JDK21\platform
+mvn -B -o -pl actor-virtual,actor-pool,engine,windowbench clean install
+```
+**判据**：
+- `actor-virtual` / `actor-pool` 全部测试（含 `ActorParityWithVirtualTest`、`ActorPublicApiSurfaceTest`、`ActorRuntimeConfigUnknownKeyTest`）全绿；
+- `engine` 的 `ActorRuntimeBudgetTest` 及全量单测全绿；
+- `windowbench` 的 `BenchExecutorConfigTest` 及全量单测全绿；
+- 确认 `javadoc:jar` 无 broken `{@link}`（尤其检查指向 `ActorRecycleTriggerPreset` 或已删方法的旧 `@link`）。
+
+---
+
+## 4. Phase 3（P1）：调度公平性与性能改造
+
+### 任务 3.1：用 Per-Module 等待队列替代 `dispatchLoop` 的 `parkNanos(1ms)`
+- **根因位置**：
+  - `ActorRuntime.java:960-971`（`dispatchLoop` 中 `!mailbox.tryAcquireModulePermit()` 分支）。
+  - `ModulePermitGate.java`、`ActorMailbox.java`。
+- **问题本质**：模块 A 额度打满且有 N 个邮箱在 `readyMailboxes` 排队时，单线程 dispatcher 每出队一个模块 A 邮箱就无条件 `LockSupport.parkNanos(1ms)`，导致同 runtime 下额度充足的模块 B 被连坐延迟 `N ms`，且整个 runtime 派发速率上限跌至 ~1000 邮箱/秒。
+- **修改设计（推荐：Per-Module 等待队列 + 归还唤醒）**：
+  1. 在 `ModulePermitGate` 中增加一个等待队列（注意优先队列/双端队列语义：用 `ConcurrentLinkedDeque<ActorMailbox>` 或 `ReentrantLock` 保护的 `ArrayDeque<ActorMailbox>`；考虑到只在**模块额度打满的慢路径**才触碰，且与 `Semaphore` 的 acquire/release 存在竞态，需设计精确防丢唤醒协议！）。
+  2. **防丢唤醒（lost-wakeup）关键不变量**：
+     - 当 `tryAcquire()` 失败时，不能「先判断无许可 → 入等待队列」，因为期间另一个执行线程可能刚执行完 `release()` 且看到等待队列为空，导致新入队的邮箱永久沉睡！
+     - **推荐用同一把轻锁或双重检查（Double-Check）解决**：
+       - 在 `ModulePermitGate` 内部（或专用 `tryAcquireOrPark(ActorMailbox, ActorMessageLevel)` + `releaseAndPopWaiter()`）：
+         - **快路径（99.9% 无竞争）**：先无锁 `if (semaphore.tryAcquire()) { updatePeak(); return true; }`（完全保持现有热路径性能，零锁开销！）；
+         - **慢路径（额度打满）**：加 `waitLock`（`ReentrantLock`）→ 再试一次 `semaphore.tryAcquire()`（防丢失刚刚发生的 release！）→ 仍失败则按级别（CRITICAL 放队头 / NON_CRITICAL 放队尾）将 `mailbox` 入等待队列（并用 `mailbox` 上的状态防重复入等待队列）→ 释放 `waitLock` → 返回 `false`；
+         - **归还路径 `release()`**：`semaphore.release()` → 先无锁检查 `waiterCount.get() == 0`（99.9% 快路径直接返回，零锁开销！）→ 若 `waiterCount > 0`，加 `waitLock` 取出一个等待邮箱（`pollFirst`），解锁后对其调用 `re-schedule`（重新入 `readyMailboxes`）。
+     - **注意与关闭/丢弃/活跃度判定的联动**：
+       - 在 `ActorMailbox` 上新增 `inModuleWaitQueue`（`AtomicBoolean`）：
+         - `isBusy()` **必须包含 `inModuleWaitQueue.get()`**，防止在模块等待队列中的邮箱被回收线程误判空闲而摘除，或被关服排空判定漏掉；
+         - 邮箱进入模块等待队列时保持 `running == true`（或先 `markIdle()` 再在弹出时 `requestScheduleForRetry()`：若先 `markIdle()`，则在等待队列里的新消息提交会通过 `offer()` 触发 `requestSchedule()` 再次入 `readyMailboxes`，可能导致同一个邮箱同时在 `readyMailboxes` 和 `moduleWaitQueue`！所以**更稳妥的做法是：保持 `inModuleWaitQueue=true` 且 `running=true` 不变**，弹出时由持有者先 `clearModuleWaitQueued()` 再 `owner.scheduleMailbox(mailbox, mailbox.peekNextLevel())`）；
+         - `forceShutdown()` 时，遍历所有邮箱调 `failPendingForClosedRuntime()` 并清理；弹出时发现 `!owner.isActive()` 直接 `markIdle()` + `failPendingForClosedRuntime()`。
+  3. **检查 `actor-pool` 兼容性**：`ModulePermitGate` 在两模块原本逐字一致，本改动同样适用于 `actor-pool`，可直接同步！
+
+### 任务 3.2：修复 `canSelfContinueNow()` 模块内饿死 + 消除 AQS 缓存行乒乓
+- **根因位置**：`ActorRuntime.java:1126-1135, 1156-1168`。
+- **修改设计**：
+  1. 在 `ModulePermitGate` 增加无锁只读方法：
+     ```java
+     public boolean hasSparePermit() {
+         return semaphore.availablePermits() > 0 && waiterCount.get() == 0;
+     }
+     ```
+  2. 在 `ActorMailbox` 增加：`boolean hasSpareModulePermit() { return modulePermit == null || modulePermit.hasSparePermit(); }`。
+  3. `ActorRuntime.canSelfContinueNow(ActorMailbox mailbox)` 改为纯只读探测：
+     ```java
+     private boolean canSelfContinueNow(ActorMailbox mailbox) {
+         if (!active.get()) {
+             return false;
+         }
+         return permits.availablePermits() > 0 && mailbox.hasSpareModulePermit();
+     }
+     ```
+  4. **注意 `actor-pool` 特殊保护**：`actor-pool` 的 `ActorRuntime.runMailbox` 中有「当前线程是 dispatcher 线程时只跑一个时间片（不自续跑）」的保护，同步时务必保留该判断在 `canSelfContinueNow` 之前！
+
+### Phase 3 回归用例与基准留底
+1. **新增 1:1 用例**（同步至 `actor-pool`）：
+   - 用例 F（跨模块零连坐）：同一 runtime 窗口=64，模块 A 额度=1、模块 B 额度=16。向模块 A 的 50 个不同 actor 投递耗时 200ms 的任务使其打满并排队，同时向模块 B 投递 20 条短任务，断言模块 B 全部任务在 `< 50ms` 内完成（旧实现至少会被 50 次 1ms park 拖慢，且验证不会空转打满 CPU）。
+   - 用例 G（同模块防饿死）：全局窗口=64，模块 A 额度=1，时间片=4。先给热点 actor-1 灌入 40 条任务，再给同模块 actor-2 投递 1 条任务，断言 actor-2 会在 actor-1 全部 40 条完成**之前**得到执行（证明自续跑在模块额度满时正确让出）。
+   - 用例 H（防丢唤醒压测）：模块额度=2，16 线程并发对 64 个 actor 高频投递 10000 条任务，断言全部 10000 条在有限时间内 100% 完成，零卡死、零许可泄漏。
+2. **吞吐基准留底**（按根约定 §四落盘至 `G:\c5001D_JDK21\platform-results\2026-12-XX_actor-scheduler-fairness\`）：
+   - 改造前后分别运行 `ActorThroughputBench`（`spread`、`single` 各 3 轮），对比吞吐与延迟，确保无明显性能回退。
+3. **验证命令**：
+   ```powershell
+   cd G:\c5001D_JDK21\platform
+   mvn -B -o -pl actor-virtual,actor-pool clean install
+   ```
+
+---
+
+## 5. Phase 4（P2）：观测准确度、工程细节与文档收尾
+
+### 任务 4.1：修正 `ActorRuntimeMailboxRecycler` 两处小瑕疵
+- `ActorRuntimeMailboxRecycler.java:591`：将 `scannedMailboxes.add(batchEnd - scanCursor)` 移到 `for` 循环之后改为 `scannedMailboxes.add(index - scanCursor)`，避免触发 200ms 时间预算提前中断时下一轮重复计数。
+- `ActorRuntimeMailboxRecycler.java:497`：`cancel()` 中在 `scheduled.cancel(true)` 后补上 `future = null;`（与字段注释保持一致）。
+- 同步至 `actor-pool`，补充单测断言时间预算中断后 `scannedMailboxes` 等于实际检查条数。
+
+### 任务 4.2：虚拟线程命名与 ClassLoader 兜底
+- `actor-virtual/.../internal/ActorControlPlane.java:36`：
+  - 将 `Executors.newVirtualThreadPerTaskExecutor()` 改为：
+    ```java
+    public static final ExecutorService VIRTUAL_THREAD_EXECUTOR =
+            Executors.newThreadPerTaskExecutor(Thread.ofVirtual().name("actor-vt").factory());
+    ```
+  - **为什么用固定名 `"actor-vt"` 而不用 `name("actor-vt-", 1)`**：前者不维护全局 `AtomicLong` 自增计数，避免高吞吐下跨核原子写竞争，同时在线程 dump 和日志 `%t` 中已能清晰区分归属。
+- `ActorRuntimeConfig.java:141`（两模块同步）：
+  - 读取资源流时若 `Thread.currentThread().getContextClassLoader()` 为 `null` 或找不到资源，回退到 `ActorRuntimeConfig.class.getClassLoader().getResourceAsStream(...)`。
+
+### 任务 4.3（可选实验项，先量后改）：评估 `ActorMailbox` 队列替换
+- **前提**：只有在前三阶段全部收尾、且需要优化 10 万级 actor 堆内存或提交延迟时才做；**不得拍脑袋直接合入**。
+- **方案**：将 `LinkedBlockingQueue`（每邮箱 2 把 `ReentrantLock` + 2 个 `Condition`，且 `offer` 存在 `submitLock` + `putLock` 双重加锁）尝试替换为受 `submitLock` 保护的有界 `ArrayDeque`（`drainOneScheduleSlice` 一次加锁批量取出最多 `maxMessagesPerSchedule` 条到局部数组/列表后解锁执行）。
+- **判据**：跑 `ActorThroughputBench`（`spread`、`single`、`manager` 各 3 轮）+ 10 万空邮箱内存快照对比；若吞吐持平或提升且内存显著下降则保留，若吞吐明显负向则回滚并记录负结果注释（遵循本模块既有风格）。
+
+### 任务 4.4：文档与约定同步（不可遗漏）
+改完上述阶段后，必须同步更新以下文档，防止文档漂移：
+1. `platform/docs/user-guide.md`：更新 `actor_runtime.xml` 配置示例与配置键说明表（反映方案 B 精简后的 6~7 个键及节点可选性）。
+2. `platform/actor-virtual/copilot-instructions.md` & `platform/actor-pool/copilot-instructions.md`：更新公开 API 数量、`ALLOWED_ATTRIBUTES`、以及 `ActorParityWithVirtualTest` 当前登记摘要。
+3. `platform/actor-virtual/src/main/java/com/zyd/game/actor/actor-key-rules.md` & `actor-pool/.../actor-key-rules.md`：更新「模块许可满时由 1ms park 改为 per-module 等待队列唤醒」与新配置规则说明。
+
+---
+
+## 6. 最终全量验收清单
+
+执行 AI 完成全部阶段后，逐条核对以下判据，全部通过方可视为交付完成：
+
+- [ ] `actor-virtual` 与 `actor-pool` 均通过 `mvn -B -o -pl actor-virtual,actor-pool clean install`（确认 `default-test`、`observation-enabled-test`、`javadoc:jar` 全部执行且 0 失败）。
+- [ ] `ActorParityWithVirtualTest` 通过，无未登记分叉、无已同步但残留的过时登记。
+- [ ] `ActorPublicApiSurfaceTest` 与 `ActorRuntimeConfigUnknownKeyTest` 在两模块均通过。
+- [ ] `engine` 与 `windowbench` 通过 `mvn -B -o -pl engine,windowbench clean install`（特别确认 `ActorRuntimeBudgetTest` 与 `BenchExecutorConfigTest` 通过）。
+- [ ] 至少执行一次全聚合验证 `mvn -B -o test`（或 `install`），确认下游 `mainserver` / `engine-demo` 无编译或测试回归。
+- [ ] Phase 3 的 `ActorThroughputBench` 改造前后对比数据已落盘至 `platform-results/`。
+- [ ] 新增 `.java` 注释与代码不含 `synchronized`、不含 Markdown 语法、中文不含 ASCII 引号。
+
+---
+
+## 附录：Phase 1 执行记录（2026-12-04，已完成）
+
+状态：**Phase 1 全部 5 项任务已落地并通过验收**（Phase 2~4 未开始）。
+
+改动文件（`ctor-virtual` 与 `ctor-pool` 已同步）：
+- `internal/ActorMailbox.java`：1.1（消费者无条件清 stateSavedByPassivation；PendingPassivation 持锁复核队列空）、1.3（`OfferResult.CLOSED` + `offer` 锁内复核 accepting、`ailAndRetireForClosedRuntime()`）、1.5（`etired` 改 volatile）、新增 1.2 所需 `
+eedsShutdownPassivation()`。
+- `internal/ActorMailboxInventory.java`：新增 `hasPendingShutdownPassivation(List)`（1.2）。
+- `internal/ActorRuntime.java`：`shutdownGracefully` 收敛条件加入未落库状态（1.2）；`orceShutdown` 改调 `ailAndRetireForClosedRuntime()`（1.3）。
+- `internal/ModuleRegistry.java`：`egisterModule`/`unregisterModule` 全程持 `modulePermitRegistrationLock`；许可条目改 `RegisteredPermit(profile, gate)`，`permitsOf` 按登记档位过滤（1.4）。
+- 新增测试：`ActorModuleRegistryConcurrencyTest`（1.4）；`ActorPassivationSemanticsTest` 增 1.1 用例；`ActorShutdownPassivationTest` 增 1.2 两用例；`ActorRuntimeShutdownTest` 增 1.3 确定性悬挂用例；`ActorRuntimeTestSupport` 增 `setPassivationBackoffAt`。
+
+验收命令与结果（EXIT=0）：
+- `mvn -B -o -pl actor-virtual,actor-pool clean install`：actor-virtual 172+15 用例、actor-pool 183+15 用例全绿；`ActorParityWithVirtualTest` 4 条全绿；两模块 `javadoc:jar` 真正生成。
+- `mvn -B -o -pl engine test -Dtest=ActorRuntimeBudgetTest`：全绿。
+
+敏感性验证（1:1，均先红后绿）：
+- 1.1：还原 drainOneScheduleSlice + PendingPassivation → `shouldNotMarkStateSavedWhenBusinessMessageFollowsPassivation` 失败。
+- 1.2：还原旧 while 条件 → `shouldWaitForUnsavedStatefulActorEvenWhenFirstPassivationRequestIsBlocked` 失败。
+- 1.3：还原旧 forceShutdown + 去掉 offer 的 accepting 复核 → `shouldFailInFlightSubmitsRacingWithShutdownInsteadOfHanging` 抛 TimeoutException。
+- 1.4：还原 permitsOf 反查绑定 → `unregisteringModuleKeepsItsProfileForBudgetAccounting` 抛 budget exceeded。

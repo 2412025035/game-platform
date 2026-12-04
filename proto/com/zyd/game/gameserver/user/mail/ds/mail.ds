@@ -1,0 +1,40 @@
+
+ù
+
+mail.proto!com.zyd.game.gameserver.user.mail"]
+MailAttachmentEntry
+type (	Rtype
+defineId (RdefineId
+amount (Ramount"Ñ
+	MailEntry
+mailId (RmailId
+mailType (	RmailType
+title (	Rtitle
+body (	RbodyX
+attachments (26.com.zyd.game.gameserver.user.mail.MailAttachmentEntryRattachments 
+createdAtMs (RcreatedAtMs
+
+expireAtMs (R
+expireAtMs
+read (Rread
+claimed	 (Rclaimed
+	claimable
+ (R	claimable"'
+MailListRequest
+limit (Rlimit"Œ
+MailListResponseB
+mails (2,.com.zyd.game.gameserver.user.mail.MailEntryRmails
+	unclaimed (R	unclaimed
+status (	Rstatus"+
+MailReadRequest
+mailIds (RmailIds"b
+MailReadResponse
+updated (Rupdated
+	unclaimed (R	unclaimed
+status (	Rstatus"*
+MailClaimRequest
+mailId (RmailId"—
+MailClaimResponse
+outcome (	RoutcomeP
+granted (26.com.zyd.game.gameserver.user.mail.MailAttachmentEntryRgranted
+status (	Rstatusbproto3

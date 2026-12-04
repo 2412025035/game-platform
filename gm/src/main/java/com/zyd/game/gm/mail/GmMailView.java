@@ -3,7 +3,6 @@ package com.zyd.game.gm.mail;
 import java.util.List;
 import java.util.Locale;
 
-import com.zyd.game.misc.mail.Mail;
 import com.zyd.game.misc.mail.MailAttachment;
 import com.zyd.game.misc.mail.MailType;
 import com.zyd.game.misc.mail.outbox.OutboxMail;
@@ -11,11 +10,15 @@ import com.zyd.game.misc.mail.outbox.OutboxMail;
 /**
  * 邮件的对外视图（GM 页面与脚本用）。
  *
- * <p><b>为什么单独一个类型而不是直接把 {@link Mail} 序列化出去</b>：
- * {@code Mail} 是存储模型，字段随表结构走；视图是契约，字段随界面走。
+ * <p><b>为什么单独一个类型而不是直接把存储模型序列化出去</b>：
+ * 存储模型字段随表结构走；视图是契约，字段随界面走。
  * 直接用存储模型当契约时，改一次表就等于悄悄改一次接口。
  *
- * @param mailId        邮件身份
+ * <p><b>{@code outboxId} 不是玩家看到的 {@code mailId}</b>：GM 侧的身份是「受理行」
+ * （{@code platform_gm.user_mail_outbox.OutboxId}）；玩家分片里的 {@code MailId}
+ * 是「该用户邮箱内的序号」，投递时才分配。两者在 GM 页面上不应该混用。
+ *
+ * @param outboxId      受理行 id（GM 侧身份；撤回 / 查询都用它）
  * @param userId        收件人
  * @param type          类型
  * @param title         标题
@@ -25,13 +28,13 @@ import com.zyd.game.misc.mail.outbox.OutboxMail;
  * @param reason        变更原因
  * @param createdAtMs   发送时刻
  * @param expireAtMs    过期时刻
- * @param readAtMs      已读时刻；{@code null} = 未读
- * @param claimedAtMs   领取时刻；{@code null} = 未领取
+ * @param readAtMs      已读时刻；{@code null} = 未读（GM 侧不跟踪，恒为 null）
+ * @param claimedAtMs   领取时刻；{@code null} = 未领取（GM 侧不跟踪，恒为 null）
  * @param withdrawnAtMs 撤回时刻；{@code null} = 未撤回
  * @param deliveryStatus outbox 投递状态（{@code PENDING} / {@code DELIVERED} / {@code FAILED} /
- *                       {@code WITHDRAWN}）；{@code null} = 直接从玩家分片读到的行（没有 outbox 概念）
+ *                       {@code WITHDRAWN}）
  */
-public record GmMailView(long mailId, long userId, String type, String title, String body,
+public record GmMailView(long outboxId, long userId, String type, String title, String body,
                          List<Attachment> attachments, String operator, String reason,
                          long createdAtMs, long expireAtMs, Long readAtMs, Long claimedAtMs,
                          Long withdrawnAtMs, String deliveryStatus) {
@@ -54,21 +57,12 @@ public record GmMailView(long mailId, long userId, String type, String title, St
         }
     }
 
-    /** 由存储模型转视图（{@code deliveryStatus} 为空：调用方没有 outbox 状态可给）。 */
-    public static GmMailView of(Mail mail) {
-        List<Attachment> attachments = mail.attachments().stream().map(Attachment::of).toList();
-        return new GmMailView(mail.mailId(), mail.userId(), mail.type().name(), mail.title(),
-                mail.body(), attachments, mail.operator(), mail.reason(), mail.createdAtMs(),
-                mail.expireAtMs(), mail.readAtMs(), mail.claimedAtMs(), mail.withdrawnAtMs(), null);
-    }
-
-    /** 由 outbox 行转视图（带投递状态；已读 / 领取在玩家分片，outbox 不跟踪）。 */
-    public static GmMailView of(OutboxMail outboxMail) {
-        GmMailView view = of(outboxMail.mail());
-        return new GmMailView(view.mailId(), view.userId(), view.type(), view.title(), view.body(),
-                view.attachments(), view.operator(), view.reason(), view.createdAtMs(),
-                view.expireAtMs(), view.readAtMs(), view.claimedAtMs(), view.withdrawnAtMs(),
-                outboxMail.deliveryStatus());
+    /** 由 outbox 行转视图（已读 / 领取在玩家分片，GM 侧不跟踪，恒为 {@code null}）。 */
+    public static GmMailView of(OutboxMail row) {
+        List<Attachment> attachments = row.attachments().stream().map(Attachment::of).toList();
+        return new GmMailView(row.outboxId(), row.userId(), row.type().name(), row.title(), row.body(),
+                attachments, row.operator(), row.reason(), row.createdAtMs(), row.expireAtMs(),
+                null, null, row.withdrawnAtMs(), row.deliveryStatus());
     }
 
     /** 视图里的类型名 → 枚举；不认识时抛 {@link IllegalArgumentException}（带可选值）。 */

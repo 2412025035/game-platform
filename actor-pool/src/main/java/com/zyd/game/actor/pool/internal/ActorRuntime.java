@@ -1200,7 +1200,12 @@ public class ActorRuntime implements AutoCloseable, ActorMailboxInventoryPort, A
         mailboxInventory.requestDrainScan();
         ensureDispatcherRunning();
         long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(Math.max(ActorRuntimeDefaults.MIN_GRACEFUL_SHUTDOWN_WAIT_MS, timeoutMs));
-        while (mailboxInventory.hasMustConsumePendingWork() && System.nanoTime() < deadline) {
+        // 收敛条件必须同时覆盖「必须消费的消息」与「尚未落库的有状态邮箱」：
+        // 后者在「首轮投递时邮箱正忙、随即空闲」时会漏检，导致最后一行补投刚入队的 passivation
+        // 被随后的 forceShutdown() 直接 fail 掉（onPassivate 根本没执行，状态静默丢失）。
+        while ((mailboxInventory.hasMustConsumePendingWork()
+                || mailboxInventory.hasPendingShutdownPassivation(pendingPassivation))
+                && System.nanoTime() < deadline) {
             LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(ActorRuntimeDefaults.GRACEFUL_SHUTDOWN_POLL_MS));
             // 首轮投递时它们可能还在执行或有积压，我在这里补投；已投递/已退休的不再重复处理。
             requestShutdownPassivation(pendingPassivation);
@@ -1209,8 +1214,6 @@ public class ActorRuntime implements AutoCloseable, ActorMailboxInventoryPort, A
                 break;
             }
         }
-        // 即使超时我也再投一次：宁可多等一轮，也不要让"状态还没保存"成为关服的默认结果。
-        requestShutdownPassivation(pendingPassivation);
         forceShutdown();
     }
 
@@ -1282,7 +1285,11 @@ public class ActorRuntime implements AutoCloseable, ActorMailboxInventoryPort, A
         // 两件事之间没有状态变化，所以刻意合成一趟：分两趟在 2 万 actor 时白走一遍
         // （mailboxMap.values() 的遍历本身不分配，但每趟都是一次全量扫描）。
         for (ActorMailbox mailbox : mailboxMap.values()) {
-            mailbox.failPendingForClosedRuntime();
+            // 先置 retired 并排空残留消息（持邮箱提交锁），再派发 onDestroy。
+            // 顺序关键：只排空不置 retired 时，越过 closed() 检查的在途提交仍可能再入队一条消息，
+            // 而此刻 running 可能仍是 true → 那条消息既不执行也不 fail（CompletableFuture 永久悬挂）。
+            // failAndRetireForClosedRuntime() 在锁内置 retired，与 offer() 的锁内复核一起封死这个窗口。
+            mailbox.failAndRetireForClosedRuntime();
             dispatchActorDestroy(mailbox);
         }
         // ② 摘除索引：关闭后不再接受提交，邮箱没有存在意义（队列已排空、actor 已 detach，

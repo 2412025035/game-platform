@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  配置握手的 cmd 映射：cmd 字符串到消息全名（package + '.' + message）。
+
+  消息全名与 config_handshake.ds 的 package 一致（com.zyd.game.gameserver.module.activity）。
+  cmd 号用 90_1_0：外部映射里 90_* 前缀一条都没有（实测 grep 结果为 0），属于本工程自留段。
+  改号等于改线上契约，字段号同理（见 config_handshake.proto）。
+-->
+<ProtoMapping>
+  <File file="config_handshake.proto" package="com.zyd.game.gameserver.module.activity">
+    <req cmd="90_1_0" message="ConfigHandshakeRequest" desc="配置握手：上报本地各族版本"/>
+    <resp cmd="90_1_0" message="ConfigHandshakeResponse" desc="配置握手：下发不一致的族"/>
+  </File>
+</ProtoMapping>

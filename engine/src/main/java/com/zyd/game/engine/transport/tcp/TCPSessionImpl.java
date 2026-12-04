@@ -10,7 +10,7 @@ import io.netty.channel.Channel;
  * @see TcpChannelInitializer
  */
 public class TCPSessionImpl extends SessionImpl {
-    TCPSessionImpl(Channel channel) {
-        super(channel);
+    TCPSessionImpl(Channel channel, int inBufferMaxCapacity) {
+        super(channel, null, inBufferMaxCapacity);
     }
 }

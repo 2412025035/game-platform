@@ -1,0 +1,157 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.zyd.game</groupId>
+        <artifactId>platform</artifactId>
+        <version>1.0.0</version>
+        <relativePath>../../pom.xml</relativePath>
+    </parent>
+
+    <artifactId>sql-console</artifactId>
+    <packaging>jar</packaging>
+
+    <name>sql-console</name>
+    <description>离线 SQL 控制台：在本机回环地址起一个页面，连库、执行 SQL、看结果、导出 CSV。不进任何服务端运行时。</description>
+
+    <!--
+      ## 为什么放在 tools/ 下
+
+      它是「人坐在开发机或跳板机上点几下」的工具：跑完就退出，不由游戏服调用，也不随发布件
+      进生产环境（要随发布件到生产机执行的脚本在 ops-toolkit，判据见
+      platform/docs/development-index.md 里 tools/ 的说明）。
+
+      ## 为什么没有 module-info.java
+
+      本模块永远不出现在任何消费方的 module path 上（没有模块依赖它）。描述符买不到封装收益，
+      只会随 gson / JDBC 驱动等自动模块改名而失效。与 tools/config-export、gm 同一个判断。
+
+      ## 依赖：gson + mariadb + ops-toolkit
+
+      - gson：连接配置与执行历史落盘（JSON），以及 HTTP 响应的 JSON 编码。
+        版本由父 pom 的 dependencyManagement 统一钉住（2.8.9），本模块不写版本。
+      - mariadb-java-client（runtime）：默认驱动。选它而不是 MySQL Connector/J 的理由与
+        ops-toolkit / engine 相同（LGPL-2.1 可随 AGPL-3.0 分发）；换 MySQL 原生驱动时
+        把 jar 放进发行包 lib/，在连接配置里填驱动类名即可，URL 不用改。
+      - ops-toolkit：只为「批量改结构」复用它的 DDL 发现逻辑，见下一节。
+
+      ## 依赖为什么有 ops-toolkit（2026-12-03 晚加）
+
+      「批量改结构」要复用 `ops-toolkit` 的发现逻辑（资源库 `LogicDbSource` / `PhysicalDbSource`
+      → 多实例 → 分片库清单，含口令解密），那份逻辑依赖 `mainserver` 的 `db.config`，
+      自己重写等于再实现一遍 `ResourceDbConfigLoader`。所以直接依赖 `ops-toolkit`，
+      **同一份代码、同一套语义**（与 `DdlBatchMain` 完全一致）。
+
+      代价实测：运行时 classpath 从约 10 个 jar 涨到 **70 个 / 25.8 MB**
+      （mainserver、engine、netty、hikari、jedis、protobuf、log4j 都被带进来）。
+      这是用户明确选择「复用发现逻辑」后接受的代价；如果以后只想要单实例枚举，
+      去掉这条依赖、换成控制台自己的 `SHOW DATABASES` 过滤即可。
+    -->
+
+    <build>
+        <plugins>
+            <!-- 只声明、不写版本也不写配置：版本与配置来自父 pom 的 pluginManagement。 -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+            </plugin>
+
+            <!--
+              本 jar 不打包前端框架（页面是手写的 HTML/CSS/JS），但运行时依赖里的
+              MariaDB Connector/J 是 LGPL-2.1，随 jar 分发时要带上许可与归属声明。
+              与 config-export 同一做法：把仓库根的许可文件复制进 META-INF/，
+              不用 <resources> 覆盖默认配置（那会顶掉 src/main/resources 的默认资源目录）。
+            -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-resources-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>copy-license-notices</id>
+                        <phase>process-resources</phase>
+                        <goals>
+                            <goal>copy-resources</goal>
+                        </goals>
+                        <configuration>
+                            <outputDirectory>${project.build.outputDirectory}/META-INF</outputDirectory>
+                            <overwrite>true</overwrite>
+                            <resources>
+                                <resource>
+                                    <directory>${project.basedir}/../..</directory>
+                                    <includes>
+                                        <include>LICENSE</include>
+                                        <include>NOTICE</include>
+                                        <include>THIRD-PARTY-LICENSES.md</include>
+                                        <include>COMMERCIAL-LICENSE.md</include>
+                                    </includes>
+                                </resource>
+                            </resources>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+
+            <!--
+              发行包（离线工具要能「解压 + 双击」就跑）：target/sql-console-<版本>-deploy/（目录）
+              + .zip + .tar.gz，布局见 src/main/assembly/assembly.xml。版本显式写：父 pom 的
+              pluginManagement 里没有 assembly 插件（与 config-export / gm 的写法一致）。
+            -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-assembly-plugin</artifactId>
+                <version>3.8.0</version>
+                <configuration>
+                    <descriptors>
+                        <descriptor>src/main/assembly/assembly.xml</descriptor>
+                    </descriptors>
+                </configuration>
+                <executions>
+                    <execution>
+                        <id>sql-console-deploy-kit</id>
+                        <phase>package</phase>
+                        <goals>
+                            <goal>single</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
+
+    <dependencies>
+        <!-- 配置/历史落盘与 JSON 响应。Apache-2.0，与 AGPL-3.0 + 商业授权双许可兼容。 -->
+        <dependency>
+            <groupId>com.google.code.gson</groupId>
+            <artifactId>gson</artifactId>
+        </dependency>
+
+        <!--
+          批量改结构：直接复用 ops-toolkit 的 DdlScope / DdlTargetDiscovery / DdlExecutor /
+          DdlReport（同一份代码 = 与 DdlBatchMain 同一套语义）。代价见文件顶部注释。
+        -->
+        <dependency>
+            <groupId>com.zyd.game</groupId>
+            <artifactId>ops-toolkit</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+
+        <!-- 默认 JDBC 驱动（LGPL-2.1）。runtime 作用域：本模块主代码只用 JDBC 接口，
+          不 import 驱动的任何类 —— 换驱动时不需要改代码，也不会有编译期耦合。
+        -->
+        <dependency>
+            <groupId>org.mariadb.jdbc</groupId>
+            <artifactId>mariadb-java-client</artifactId>
+            <scope>runtime</scope>
+        </dependency>
+
+        <!-- 用例依赖显式钉版本（4.12，没有 assertThrows），不要靠传递依赖决定版本。 -->
+        <dependency>
+            <groupId>junit</groupId>
+            <artifactId>junit</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+</project>

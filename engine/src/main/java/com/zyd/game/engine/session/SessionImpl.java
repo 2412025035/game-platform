@@ -64,11 +64,47 @@ public abstract class SessionImpl implements Session, SessionIdleView {
 	private MsgSeqGenerator rqstSeqGenerator;
 	private MsgSeqGenerator rspnSeqGenerator;
 
+    /**
+     * 会话级上行累积器的推荐上限（字节）。
+     * <p>
+     * <b>为什么不能沿用固定值</b>（2026-12-04 实测）：过去这里用的是
+     * {@link ConfigConst#TCP_SESSION_IN_BYTE_BUFFER_MAX_CAPACITY}（8KB），而
+     * {@code engine.yaml} 的 {@code tcpInByteNumLimit} 默认是 64KB。于是 TCP / WebSocket 收到一条
+     * 超过 8KB 的<b>合法</b>大包时，{@code AbstractInboundHandler.feedAndDispatch} 调用
+     * {@code MyByteBuffer.put(byteBuf)} 就会抛 {@code IndexOutOfBoundsException}，
+     * 被 {@code exceptionCaught} 当成读异常并<b>断开一条完全合法的连接</b>。
+     * <p>
+     * <b>为什么取 2 倍</b>：一次 socket 读可能带回<b>不止一帧</b>（粘包），且缓冲区里可能还残留
+     * 半帧；只按「长度前缀 + 单帧上限」算，遇到「残留半帧 + 一次读回多帧」仍会溢出。
+     * 2 倍是"够用且不无界"的折中：上限只是容量天花板，实际内存仍按需增长（初始 1KB）。
+     * <p>
+     * <b>它只对「自己累积」的会话有意义</b>：UDP / KCP 走 {@code dispatchFramesOnly}，
+     * 累积器就是数据报本身，不需要会话级缓冲（见三参构造器传 0 的语义）。
+     *
+     * @param inByteNumLimit {@code engine.yaml} 的 {@code tcpInByteNumLimit}（单帧上限）
+     * @return 正数；不小于 {@link ConfigConst#TCP_SESSION_IN_BYTE_BUFFER_MAX_CAPACITY}
+     */
+    public static int recommendedInBufferMaxCapacity(int inByteNumLimit) {
+        long frameCeiling = (long) ConfigConst.MESSAGE_BYTE_NUM_SIZE + Math.max(0, inByteNumLimit);
+        long recommended = 2L * frameCeiling;
+        long floored = Math.max(ConfigConst.TCP_SESSION_IN_BYTE_BUFFER_MAX_CAPACITY, recommended);
+        return (int) Math.min(floored, Integer.MAX_VALUE);
+    }
+
     public SessionImpl(Channel channel) {
-        this(channel, null);
+        this(channel, null, ConfigConst.TCP_SESSION_IN_BYTE_BUFFER_MAX_CAPACITY);
     }
 
     public SessionImpl(Channel channel, String ip) {
+        this(channel, ip, ConfigConst.TCP_SESSION_IN_BYTE_BUFFER_MAX_CAPACITY);
+    }
+
+    /**
+     * @param inBufferMaxCapacity 上行累积器上限（字节）；{@code <= 0} 表示<b>本会话不使用会话级累积器</b>
+     *                            （UDP / KCP：它们用 {@code dispatchFramesOnly}，累积器就是数据报本身）。
+     *                            TCP / WebSocket 传 {@link #recommendedInBufferMaxCapacity(int)}。
+     */
+    public SessionImpl(Channel channel, String ip, int inBufferMaxCapacity) {
         this.sessionIdKey = sessionIdGen.incrementAndGet();
         this.closed = new AtomicBoolean(false);
         this.channel = channel;
@@ -81,7 +117,10 @@ public abstract class SessionImpl implements Session, SessionIdleView {
         this.setPropValue(Session.class, this);
         this.rqstSeqGenerator = DefaultMsgSeqGenerator.instance;
         this.rspnSeqGenerator = DefaultMsgSeqGenerator.instance;
-        this.inByteBuffer = new MyByteBuffer(ConfigConst.TCP_SESSION_IN_BYTE_BUFFER_INITIAL_CAPACITY, ConfigConst.TCP_SESSION_IN_BYTE_BUFFER_MAX_CAPACITY);
+        this.inByteBuffer = inBufferMaxCapacity <= 0
+                ? null
+                : new MyByteBuffer(channel.alloc(), ConfigConst.TCP_SESSION_IN_BYTE_BUFFER_INITIAL_CAPACITY,
+                        inBufferMaxCapacity);
     }
 
     protected final boolean canWrite() {
@@ -110,7 +149,13 @@ public abstract class SessionImpl implements Session, SessionIdleView {
         closeTransport().addListener((GenericFutureListener<Future<Void>>) future -> {
             closed.compareAndSet(false, true);
             EngineLogger.defaultLog.debug("<SessionImpl> session closed(IP={}, sessionId={}), reason={} isSuc={}", ip, sessionIdKey, reason, future.isSuccess());
-            inByteBuffer.release();
+            // UDP / KCP 没有会话级累积器（null），释放前必须判空：
+            // 不加这个判断，每次关闭一条 UDP/KCP 会话都会抛 NPE，而关闭路径的异常会被
+            // SessionManager 吞成一条 error 日志 —— 表现为"关不掉的会话越来越多"且查不出原因。
+            MyByteBuffer inBuffer = this.inByteBuffer;
+            if (inBuffer != null) {
+                inBuffer.release();
+            }
         });
         return true;
     }
@@ -131,6 +176,14 @@ public abstract class SessionImpl implements Session, SessionIdleView {
         return channel.close();
     }
 
+    /**
+     * 会话级上行累积器；<b>{@code null} = 本会话不使用它</b>（UDP / KCP）。
+     * <p>
+     * 只有「字节流可以断在任何位置」的传输（TCP / WebSocket）才需要它：半个帧要留在缓冲里等后续。
+     * UDP / KCP 的累积器就是数据报 / 一条完整消息本身（见 {@code AbstractInboundHandler#dispatchFramesOnly}），
+     * 因此构造时传 0、这里是 {@code null}。对它调 {@code put} 会 NPE —— 那是误用，
+     * 说明调用方走了 {@code feedAndDispatch} 而不是 {@code dispatchFramesOnly}。
+     */
 	public MyByteBuffer getInByteBuffer() {
         return this.inByteBuffer;
 	}

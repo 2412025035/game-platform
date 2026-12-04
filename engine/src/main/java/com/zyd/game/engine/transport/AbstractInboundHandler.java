@@ -136,6 +136,13 @@ public abstract class AbstractInboundHandler<I> extends SimpleChannelInboundHand
     public static int feedAndDispatch(GameServerEngine server, String logTag, SessionImpl sessionImpl,
             ByteBuf byteBuf) {
         MyByteBuffer inByteBuffer = sessionImpl.getInByteBuffer();
+        if (inByteBuffer == null) {
+            // 走到这里说明调用方把「数据报式」会话（UDP / KCP）交给了「累积式」入口。
+            // 明确抛一条带定位的异常，而不是让它退化成一个 NPE（NPE 会被 exceptionCaught
+            // 当成读异常关掉连接，现象是「连接无故断开」而没有线索）。
+            throw new IllegalStateException("<" + logTag + "> 会话 " + sessionImpl.getSessionIdKey()
+                    + " 没有会话级上行累积器（UDP/KCP 用 dispatchFramesOnly）：feedAndDispatch 只适用于 TCP/WebSocket。");
+        }
         // 转存到各自的 InByteBuffer
         int freeSpace = inByteBuffer.capacity() - inByteBuffer.getWriterIndex();
         if (freeSpace < byteBuf.readableBytes()) {

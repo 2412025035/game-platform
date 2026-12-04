@@ -1,0 +1,138 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.zyd.game</groupId>
+        <artifactId>platform</artifactId>
+        <version>1.0.0</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+
+    <artifactId>ops-toolkit</artifactId>
+    <packaging>jar</packaging>
+
+    <name>ops-toolkit</name>
+    <description>游戏服的运维 / 验证脚本：探针、离线 DDL、资源库初始化、协议实验。随发布件交付，但不参与启动，只由人工执行。</description>
+
+    <!--
+      ## 这个模块是什么
+
+      原来放在 `mainserver/src/main/java/.../dev` 下的手工工具，2026-12-03 独立成模块：
+
+      - **探针**：ServerLauncherProbe / OwnEngineLoginProbe / OwnEngineBootstrapProbe /
+        ResourceDbProbe / ItemSnapshotPeerProbe / GameplayConfigPublishProbe；
+      - **离线批处理**：DdlBatchMain（分片库与单库的幂等 DDL）、LocalResourceDbInitializer
+        （资源库建库）、ItemCommitExperiment（已退役实验，保留复跑能力）；
+      - **手写协议客户端**：LoginClient / AdminClient / ConfigHandshakeClient。
+
+      ## 「不参与启动」不等于「不进发布件」
+
+      这些脚本**随发布件一起交付到生产环境**：连生产资源库做只读核对、给新增的
+      `user_z*` 建表、把某个 `platform_*` 库补到当前结构，都要在生产机上跑。
+      它们的约束是「**不由游戏服进程调用**」：
+
+      - 没有 `main` 的常驻入口，不会被启动脚本拉起；
+      - `mainserver` 的运行期代码不引用本模块（可复核：
+        `mvn -pl mainserver dependency:tree` 里不应出现 `com.zyd.game:ops-toolkit`）；
+      - 每次执行都是一个人显式发起的一次进程，跑完退出。
+
+      所以它的部署形态与 `pjc5-mainjob` 类似（独立的可执行 jar + 配置），
+      而不是像探针那样只存在于开发机。
+
+      ## 为什么不留在 mainserver
+
+      留在 mainserver 时，它们会随服务端 jar 一起加载，读起来像「服务端的一部分」；
+      而它们的依赖（JDBC 驱动、报告文件、手写 socket）与启动链毫无关系。
+      独立成模块后，目录结构本身回答了「哪些是上线件、哪些是运维工具」。
+
+      ## 为什么没有 module-info.java
+
+      本模块永远不出现在任何消费方的 module path 上（没有模块依赖它），
+      描述符买不到封装收益，只会随 JDBC 驱动等自动模块改名而失效。
+      与 `tools/config-export`、`gm` 同一个判断。
+
+      ## 包名
+
+      `com.zyd.game.gameserver.ops`（含 `.ops.ddl`）。2026-12-03 从 `.dev` 改名：
+      「dev」会让人以为它只在开发机上用，而这些脚本要随发布件到生产环境。
+    -->
+
+    <build>
+        <plugins>
+            <!-- 只声明、不写版本也不写配置：版本与配置来自父 pom 的 pluginManagement。 -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-javadoc-plugin</artifactId>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+            </plugin>
+        </plugins>
+    </build>
+
+    <dependencies>
+        <!--
+          主体依赖：探针要用 ServerLauncher / AppConfig / DbManager / ZoneLoader 等装配层，
+          而这一层就是 mainserver。本模块只是它的**调用方**，不改它的实现。
+        -->
+        <dependency>
+            <groupId>com.zyd.game</groupId>
+            <artifactId>mainserver</artifactId>
+        </dependency>
+
+        <!-- 下面这些是 dev 代码直接 import 的模块；显式声明，避免「靠传递依赖」在升级时静默丢失。 -->
+        <dependency>
+            <groupId>com.zyd.game</groupId>
+            <artifactId>engine-api</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.zyd.game</groupId>
+            <artifactId>engine</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.zyd.game</groupId>
+            <artifactId>misc</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.zyd.game</groupId>
+            <artifactId>data-support</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.zyd.game</groupId>
+            <artifactId>protobuf-support</artifactId>
+        </dependency>
+
+        <!-- ConfigHandshakeClient 直接拼 protobuf 动态消息（DescriptorProtos / DynamicMessage）。 -->
+        <dependency>
+            <groupId>com.google.protobuf</groupId>
+            <artifactId>protobuf-java</artifactId>
+        </dependency>
+
+        <!--
+          运行期依赖（探针要真的连库 / 打日志）：
+          - MariaDB Connector/J：LGPL-2.1，可随 AGPL-3.0 分发；MySQL 原生驱动仍由部署方自备；
+          - log4j-slf4j2-impl：探针把 log4j2.xml 写进工作目录，没有绑定就只有「找不到实现」的告警。
+        -->
+        <dependency>
+            <groupId>org.mariadb.jdbc</groupId>
+            <artifactId>mariadb-java-client</artifactId>
+            <scope>runtime</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.apache.logging.log4j</groupId>
+            <artifactId>log4j-slf4j2-impl</artifactId>
+            <scope>runtime</scope>
+        </dependency>
+
+        <!-- 用例依赖显式钉版本（4.12，没有 assertThrows），不要靠传递依赖决定版本。 -->
+        <dependency>
+            <groupId>junit</groupId>
+            <artifactId>junit</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+</project>

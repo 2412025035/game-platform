@@ -116,7 +116,7 @@ mvn -B -o -pl server-rpc test        # 106 条（6 跳过）：Proto 5 / 查询 
 `-Dplatform.db.properties=<仓库外的 properties>` 显式开启
 （属性文件含 `url`/`user`/`password`/`driver`，驱动不进 pom）。缺省**跳过而不是失败** —— 本机没起库时不该红。
 `JdbcZoneDirectorySourceTest` 与进程端到端只在自己建的测试库 `platform_test_zone` 里增删行
-（结构见 `../db/test-fixtures/95-test-fixture-zone-directory.sql`），**不会**碰 `resource` 库。
+（结构见 `../db/test-fixtures/95-platform_test_zone.fixture.sql`），**不会**碰 `resource` 库。
 
 用例全部是**真实 netty loopback**（端口 `0` 由系统分配）：只测编解码会漏掉整条最容易坏的链路
 （HTTP/2 帧、marshaller、状态码映射、deadline）。

@@ -12,6 +12,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertTrue;
 
 /**
  * 关闭语义专项：<b>关服时必须有状态 actor 的最后一次 passivation 与 onDestroy 回调</b>。
@@ -108,6 +110,98 @@ public class ActorShutdownPassivationTest {
     }
 
     /**
+     * Phase 1 · 任务 1.2：关服等待条件不能只看「必须消费的消息」。
+     * <p>
+     * 我在关服前把邮箱置于 passivation 的退避窗口内，使首轮 {@code requestShutdownPassivation} 被挡住
+     * （不投递、也不产生 MUST_CONSUME 消息）。此时队列为空、没有在途消息 —— 修复前的
+     * {@code while (hasMustConsumePendingWork())} 直接为 false 跳过等待，随后「最后补投 + 立即 forceShutdown」
+     * 会把刚投进去的 passivation 一起 fail 掉，onPassivate 根本没执行。
+     * <p>
+     * 修复后等待条件额外包含 {@code hasPendingShutdownPassivation}（持 actor 且未落库），
+     * 我在关服线程跑到等待循环后清掉退避闸门，它必须完成一次 passivation 才收敛。
+     */
+    @Test(timeout = 60_000L)
+    public void shouldWaitForUnsavedStatefulActorEvenWhenFirstPassivationRequestIsBlocked() throws Exception {
+        AtomicInteger passivateCalls = new AtomicInteger();
+        ActorRuntime runtime = ActorRuntimeTestSupport.newInMemoryRuntime(4, 64, 256, 64);
+        try {
+            runtime.setMailboxConfigResolver(ActorRuntimeTestSupport.alwaysAliveResolver(
+                    actorId -> new PassivatingActor(passivateCalls)));
+
+            String actorId = "shutdownunsaved:test:1";
+            runtime.submitAction(actorId, actor -> {
+            }, ActorMessageLevel.CRITICAL, ActorShutdownDisposition.MUST_CONSUME);
+            ActorRuntimeTestSupport.sleepMillisUninterruptibly(200L);
+
+            Object mailbox = ActorRuntimeTestSupport.mailboxMapOf(runtime).get(actorId);
+            assertNotNull("邮箱应已创建", mailbox);
+            // 首轮 requestShutdownPassivation 会被这个未来时间点挡住，从而不产生任何 MUST_CONSUME 消息。
+            ActorRuntimeTestSupport.setPassivationBackoffAt(mailbox, System.currentTimeMillis() + 60_000L);
+
+            Thread shutdown = new Thread(() -> runtime.shutdownGracefully(8_000L), "test-shutdown-unsaved");
+            shutdown.start();
+
+            // 先让关服线程跑完「首轮补投 + 收敛判断」：
+            // 旧实现此时会因 hasMustConsumePendingWork()==false 直接跳过等待并 forceShutdown，线程随即结束；
+            // 新实现会因为「还有未落库状态」继续等待，线程仍存活。
+            ActorRuntimeTestSupport.sleepMillisUninterruptibly(300L);
+            assertTrue("关服必须在还有未落库状态时继续等待（旧实现此时已收敛返回）", shutdown.isAlive());
+
+            // 打开退避闸门：补投循环下一轮就能把 passivation 投进去并执行。
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(6);
+            while (shutdown.isAlive() && System.nanoTime() < deadline) {
+                ActorRuntimeTestSupport.clearPassivationBackoff(mailbox);
+                ActorRuntimeTestSupport.sleepMillisUninterruptibly(30L);
+            }
+            shutdown.join(TimeUnit.SECONDS.toMillis(20L));
+
+            assertEquals("首轮补投被退避挡住时，关服也必须等到状态落库，不能提前收敛", 1, passivateCalls.get());
+        } finally {
+            ActorRuntimeTestSupport.shutdownQuietly(runtime);
+        }
+    }
+
+    /**
+     * Phase 1 · 任务 1.2（续）：首次 passivation 返回 RETRY_LATER 时，关服不能「试一次就放弃」。
+     * <p>
+     * 修复前：RETRY_LATER 之后队列为空、无在途消息 → {@code hasMustConsumePendingWork()} 变 false →
+     * 循环提前退出 → 最后补投（若退避已打开）入队后立刻被 {@code forceShutdown()} fail 掉。
+     * 修复后：只要 actor 还持着未落库状态，循环就继续，直到 DESTROY 成功或超时。
+     */
+    @Test(timeout = 60_000L)
+    public void shouldKeepRetryingPassivationDuringShutdownEvenAfterRetryLater() throws Exception {
+        AtomicInteger attempts = new AtomicInteger();
+        ActorRuntime runtime = ActorRuntimeTestSupport.newInMemoryRuntime(4, 64, 256, 64);
+        try {
+            runtime.setMailboxConfigResolver(ActorRuntimeTestSupport.alwaysAliveResolver(
+                    actorId -> new RetryThenDestroyActor(attempts)));
+
+            String actorId = "shutdownretry:test:1";
+            runtime.submitAction(actorId, actor -> {
+            }, ActorMessageLevel.CRITICAL, ActorShutdownDisposition.MUST_CONSUME);
+            ActorRuntimeTestSupport.sleepMillisUninterruptibly(200L);
+
+            Object mailbox = ActorRuntimeTestSupport.mailboxMapOf(runtime).get(actorId);
+            assertNotNull("邮箱应已创建", mailbox);
+
+            Thread shutdown = new Thread(() -> runtime.shutdownGracefully(8_000L), "test-shutdown-retry");
+            shutdown.start();
+
+            // 首次 RETRY_LATER 会打开退避闸门；我持续清掉它，模拟「落库依赖已恢复」，直到关服收敛。
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(6);
+            while (shutdown.isAlive() && System.nanoTime() < deadline) {
+                ActorRuntimeTestSupport.clearPassivationBackoff(mailbox);
+                ActorRuntimeTestSupport.sleepMillisUninterruptibly(30L);
+            }
+            shutdown.join(TimeUnit.SECONDS.toMillis(20L));
+
+            assertTrue("RETRY_LATER 之后关服必须重试到成功（至少 2 次尝试）", attempts.get() >= 2);
+        } finally {
+            ActorRuntimeTestSupport.shutdownQuietly(runtime);
+        }
+    }
+
+    /**
      * 记录 passivation 次数的有状态 actor。
      */
     private static final class PassivatingActor extends ManagedActor {
@@ -137,6 +231,22 @@ public class ActorShutdownPassivationTest {
         @Override
         public void onDestroy() {
             destroyCalls.incrementAndGet();
+        }
+    }
+
+    /**
+     * 首次 passivation 失败（RETRY_LATER）、之后成功（DESTROY）的有状态 actor。
+     */
+    private static final class RetryThenDestroyActor extends ManagedActor {
+        private final AtomicInteger attempts;
+
+        private RetryThenDestroyActor(AtomicInteger attempts) {
+            this.attempts = attempts;
+        }
+
+        @Override
+        public PassivationOutcome onPassivate() {
+            return attempts.incrementAndGet() == 1 ? PassivationOutcome.RETRY_LATER : PassivationOutcome.DESTROY;
         }
     }
 }
