@@ -1,5 +1,17 @@
 package com.zyd.game.rpc.warzone.publish;
 
+import com.zyd.game.jdbc.DriverManagerDataSource;
+import com.zyd.game.misc.warzone.PartitionPlan;
+import com.zyd.game.misc.warzone.WarZoneRule;
+import com.zyd.game.misc.warzone.publish.PublicationSchedule;
+import com.zyd.game.misc.warzone.publish.PublishMode;
+import com.zyd.game.misc.warzone.publish.PublishResult;
+import com.zyd.game.misc.warzone.publish.RuleLookup;
+import com.zyd.game.rpc.warzone.store.JdbcWarZoneRuleSource;
+import com.zyd.game.rpc.warzone.store.JdbcWarZoneStore;
+import com.zyd.game.rpc.warzone.store.JdbcZoneDirectorySource;
+
+import javax.sql.DataSource;
 import java.io.IOException;
 import java.io.PrintStream;
 import java.io.Reader;
@@ -16,19 +28,6 @@ import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
-
-import javax.sql.DataSource;
-
-import com.zyd.game.jdbc.DriverManagerDataSource;
-import com.zyd.game.misc.warzone.PartitionPlan;
-import com.zyd.game.misc.warzone.WarZoneRule;
-import com.zyd.game.misc.warzone.publish.PublicationSchedule;
-import com.zyd.game.misc.warzone.publish.PublishMode;
-import com.zyd.game.misc.warzone.publish.PublishResult;
-import com.zyd.game.misc.warzone.publish.RuleLookup;
-import com.zyd.game.rpc.warzone.store.JdbcWarZoneRuleSource;
-import com.zyd.game.rpc.warzone.store.JdbcWarZoneStore;
-import com.zyd.game.rpc.warzone.store.JdbcZoneDirectorySource;
 
 /**
  * <b>受控发布角色的进程入口</b>：两种模式，同一份配置与同一套存储语义。
@@ -181,7 +180,8 @@ public final class WarZonePublishProcess {
         WarZonePublishRole role = new WarZonePublishRole(databases.warzone(), config.role(),
                 new JdbcWarZoneRuleSource(databases.warzone()),
                 new JdbcZoneDirectorySource(databases.directory(), System::currentTimeMillis),
-                new Slf4jLogSink());
+                new Slf4jLogSink(),
+                config.placementOptions().orElse(null));
         int port;
         try {
             port = role.start();
@@ -191,7 +191,8 @@ public final class WarZonePublishProcess {
             return EXIT_STARTUP_FAILED;
         }
         out.println(READY_PREFIX + "purpose=" + config.role().purpose() + " grpcPort=" + port
-                + " tickIntervalMs=" + config.role().tickIntervalMs());
+                + " tickIntervalMs=" + config.role().tickIntervalMs()
+                + " placement=" + config.placement().enabled());
 
         AtomicBoolean closed = new AtomicBoolean();
         Runnable closeOnce = () -> {

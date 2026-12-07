@@ -1,20 +1,20 @@
 package com.zyd.game.rpc.warzone.store;
 
+import com.zyd.game.jdbc.Jdbc;
+import com.zyd.game.misc.warzone.RemainderPolicy;
+import com.zyd.game.misc.warzone.WarZoneRule;
+import com.zyd.game.misc.warzone.ZoneIdRange;
+import com.zyd.game.misc.warzone.publish.RuleLookup;
+import com.zyd.game.misc.warzone.publish.WarZoneRuleSource;
+import com.zyd.game.misc.zone.ZoneStatus;
+
+import javax.sql.DataSource;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-
-import javax.sql.DataSource;
-
-import com.zyd.game.jdbc.Jdbc;
-import com.zyd.game.misc.warzone.RemainderPolicy;
-import com.zyd.game.misc.warzone.WarZoneRule;
-import com.zyd.game.misc.warzone.publish.RuleLookup;
-import com.zyd.game.misc.warzone.publish.WarZoneRuleSource;
-import com.zyd.game.misc.zone.ZoneStatus;
 
 /**
  * 用 JDBC 实现的 {@link WarZoneRuleSource}：从 {@code platform_warzone.warzone_rule} +
@@ -53,12 +53,18 @@ public final class JdbcWarZoneRuleSource implements WarZoneRuleSource {
     /** 按开服天数自动分组：参数全在 {@code warzone_rule} 这一行里。 */
     public static final String TYPE_OPEN_TIME_GROUPED = "OPEN_TIME_GROUPED";
 
+    /** 按 zoneId 区间分组：区间在 {@code warzone_rule.RangeConfig}（{@code min-max,min-max}）。 */
+    public static final String TYPE_ZONE_RANGE_GROUPED = "ZONE_RANGE_GROUPED";
+
+    /** 全服唯一逻辑域（组号恒 0）。 */
+    public static final String TYPE_SINGLETON_GLOBAL = "SINGLETON_GLOBAL";
+
     /** 本期明确不开（合法情况，不告警）。 */
     public static final String TYPE_NOT_SCHEDULED = "NOT_SCHEDULED";
 
     private static final String SQL_RULE =
-            "SELECT RuleType, RuleVersion, GroupSize, MinOpenDays, RemainderPolicy, IncludedStatuses, Note "
-                    + "FROM warzone_rule WHERE Purpose = ? AND PeriodKey = ?";
+            "SELECT RuleType, RuleVersion, GroupSize, MinOpenDays, RemainderPolicy, IncludedStatuses, RangeConfig, "
+                    + "Note FROM warzone_rule WHERE Purpose = ? AND PeriodKey = ?";
 
     private static final String SQL_GROUPS =
             "SELECT GroupIndex, ZoneId FROM warzone_rule_group "
@@ -90,11 +96,55 @@ public final class JdbcWarZoneRuleSource implements WarZoneRuleSource {
                         purpose, periodKey, row.ruleVersion(), loadGroups(purpose, periodKey)));
             case TYPE_OPEN_TIME_GROUPED:
                 return RuleLookup.found(openTimeGrouped(purpose, periodKey, row, where));
+            case TYPE_ZONE_RANGE_GROUPED:
+                return RuleLookup.found(zoneRangeGrouped(purpose, periodKey, row, where));
+            case TYPE_SINGLETON_GLOBAL:
+                return RuleLookup.found(new WarZoneRule.SingletonGlobal(purpose, periodKey, row.ruleVersion(),
+                        parseStatuses(row.includedStatuses(), where), false));
             default:
                 throw new IllegalStateException("warzone_rule.RuleType 不认识：" + row.type() + "（" + where
                         + "）；合法值只有 " + TYPE_EXPLICIT + " / " + TYPE_OPEN_TIME_GROUPED + " / "
-                        + TYPE_NOT_SCHEDULED);
+                        + TYPE_ZONE_RANGE_GROUPED + " / " + TYPE_SINGLETON_GLOBAL + " / " + TYPE_NOT_SCHEDULED);
         }
+    }
+
+    /**
+     * 区间规则：{@code RangeConfig} 是 {@code min-max,min-max}（闭区间、顺序即组号）。
+     *
+     * <p>格式错误必须抛：把一段看不懂的区间当成空列表，会让这一期变成「一个服都没有的划分」，
+     * 而那种划分在发布侧看起来完全合法。
+     */
+    private WarZoneRule zoneRangeGrouped(String purpose, String periodKey, RuleRow row, String where) {
+        String raw = row.rangeConfig();
+        if (raw == null || raw.isBlank()) {
+            throw new IllegalStateException("warzone_rule.RangeConfig 为空（" + where + "，RuleType="
+                    + TYPE_ZONE_RANGE_GROUPED + "）；格式是 min-max,min-max（闭区间，顺序即组号）");
+        }
+        List<ZoneIdRange> ranges = new ArrayList<>();
+        for (String segment : raw.split(",")) {
+            String text = segment.trim();
+            if (text.isEmpty()) {
+                continue;
+            }
+            int dash = text.indexOf('-');
+            if (dash <= 0 || dash == text.length() - 1) {
+                throw new IllegalStateException("warzone_rule.RangeConfig 段格式应为 min-max：「" + text
+                        + "」（" + where + "）");
+            }
+            try {
+                ranges.add(new ZoneIdRange(Integer.parseInt(text.substring(0, dash).trim()),
+                        Integer.parseInt(text.substring(dash + 1).trim())));
+            } catch (NumberFormatException e) {
+                throw new IllegalStateException("warzone_rule.RangeConfig 段里的数字不是整数：「" + text
+                        + "」（" + where + "）", e);
+            }
+        }
+        if (ranges.isEmpty()) {
+            throw new IllegalStateException("warzone_rule.RangeConfig 解析后一个区间都没有（" + where + "）");
+        }
+        Set<ZoneStatus> statuses = parseStatuses(row.includedStatuses(), where);
+        int minOpenDays = row.minOpenDays() == null ? 0 : row.minOpenDays();
+        return new WarZoneRule.ZoneRangeGrouped(purpose, periodKey, row.ruleVersion(), ranges, minOpenDays, statuses);
     }
 
     private WarZoneRule openTimeGrouped(String purpose, String periodKey, RuleRow row, String where) {
@@ -172,6 +222,7 @@ public final class JdbcWarZoneRuleSource implements WarZoneRuleSource {
                 integerOrNull(rs, "MinOpenDays"),
                 rs.getString("RemainderPolicy"),
                 rs.getString("IncludedStatuses"),
+                rs.getString("RangeConfig"),
                 rs.getString("Note"));
     }
 
@@ -181,7 +232,7 @@ public final class JdbcWarZoneRuleSource implements WarZoneRuleSource {
     }
 
     private record RuleRow(String type, long ruleVersion, Integer groupSize, Integer minOpenDays,
-                           String remainderPolicy, String includedStatuses, String note) {
+                           String remainderPolicy, String includedStatuses, String rangeConfig, String note) {
     }
 
     private record GroupRow(int groupIndex, int zoneId) {

@@ -6,26 +6,22 @@ import com.zyd.game.actor.ActorLog;
 import com.zyd.game.actor.ActorMailboxConfig;
 import com.zyd.game.actor.ActorMailboxConfigResolver;
 import com.zyd.game.actor.ActorMessage;
-import com.zyd.game.actor.ActorMessageLevel;
 import com.zyd.game.actor.ActorQuery;
 import com.zyd.game.actor.ActorRuntimeConfig;
-import com.zyd.game.actor.ActorRuntimeMonitor;
 import com.zyd.game.actor.ActorRuntimeProfile;
 import com.zyd.game.actor.ActorRuntimeStats;
 import com.zyd.game.actor.ActorShutdownDisposition;
+import com.zyd.game.actor.ActorSubmitRetry;
 import com.zyd.game.actor.ActorTask;
 import com.zyd.game.actor.ManagedActor;
 import com.zyd.game.actor.ModuleActorEntry;
 import com.zyd.game.actor.ModulePermitStats;
 import com.zyd.game.actor.StatefulModuleActorEntry;
 
-import com.zyd.game.actor.internal.ActorRuntimeDefaults;
-import com.zyd.game.actor.internal.ModulePermitGate;
-import com.zyd.game.actor.internal.ModulePermitReporter;
-
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
@@ -425,20 +421,38 @@ public class ActorManager {
 
     /**
      * 提交无返回值任务（结构化 key 版，供 {@link ModuleActorEntry} 使用）。我把这一层留成门面：业务不该直接碰 runtime。
-     * 直接携带级别与关闭语义，运行时会据此构造待处理项（不再包一层适配对象）。
      */
     public void submit(
             ActorKey actorKey,
             Runnable action,
-            ActorMessageLevel level,
             ActorShutdownDisposition shutdownDisposition
     ) {
-        runtimeFor(actorKey).submit(
-                actorKey.encode(),
-                action,
-                level,
-                shutdownDisposition
-        );
+        runtimeFor(actorKey).submit(actorKey.encode(), action, shutdownDisposition);
+    }
+
+    /**
+     * 提交无返回值任务，<b>邮箱满时按 {@code retry} 有界重试</b>。
+     * <p>
+     * 只对「邮箱满」重试（实现里认 {@link MailboxFullException}）：runtime 已关闭、邮箱持续被回收
+     * 这两种拒绝换新邮箱或再等也没用，必须立刻把异常交给调用方。
+     * <p>
+     * 重试在<b>调用方线程</b>上 {@code parkNanos}，等待上界见 {@link ActorSubmitRetry}。
+     * 中断会提前结束重试（抛出原异常，中断标志保留），不会被 parkNanos 吞掉。
+     *
+     * @param retry 重试策略；{@link ActorSubmitRetry#NONE} 与 3 参版本逐字等价
+     */
+    public void submit(
+            ActorKey actorKey,
+            Runnable action,
+            ActorShutdownDisposition shutdownDisposition,
+            ActorSubmitRetry retry
+    ) {
+        Objects.requireNonNull(retry, "retry must not be null");
+        if (!retry.enabled()) {
+            submit(actorKey, action, shutdownDisposition);
+            return;
+        }
+        submitWithRetry(retry, () -> submit(actorKey, action, shutdownDisposition));
     }
 
     /**
@@ -447,15 +461,9 @@ public class ActorManager {
     public <T> CompletableFuture<T> submit(
             ActorKey actorKey,
             Supplier<T> action,
-            ActorMessageLevel level,
             ActorShutdownDisposition shutdownDisposition
     ) {
-        return runtimeFor(actorKey).submit(
-                actorKey.encode(),
-                action,
-                level,
-                shutdownDisposition
-        );
+        return runtimeFor(actorKey).submit(actorKey.encode(), action, shutdownDisposition);
     }
 
     /**
@@ -471,10 +479,37 @@ public class ActorManager {
     public void submitActorAction(
             ActorKey actorKey,
             ActorAction<ManagedActor> action,
-            ActorMessageLevel level,
             ActorShutdownDisposition shutdownDisposition
     ) {
-        runtimeFor(actorKey).submitAction(actorKey.encode(), action, level, shutdownDisposition);
+        runtimeFor(actorKey).submitAction(actorKey.encode(), action, shutdownDisposition);
+    }
+
+    /**
+     * 提交操作型消息，<b>邮箱满时按 {@code retry} 有界重试</b>（有状态 actor 的对应重载）。
+     *
+     * @see #submit(ActorKey, Runnable, ActorShutdownDisposition, ActorSubmitRetry)
+     */
+    public void submitActorAction(
+            ActorKey actorKey,
+            ActorAction<ManagedActor> action,
+            ActorShutdownDisposition shutdownDisposition,
+            ActorSubmitRetry retry
+    ) {
+        Objects.requireNonNull(retry, "retry must not be null");
+        if (!retry.enabled()) {
+            submitActorAction(actorKey, action, shutdownDisposition);
+            return;
+        }
+        submitWithRetry(retry, () -> submitActorAction(actorKey, action, shutdownDisposition));
+    }
+
+    /**
+     * 有界重试的唯一实现入口。我把循环放在 {@link SubmitRetryLoop} 里而不是写在这里：
+     * 循环的判据（重试几次、等多久、遇中断怎么办）必须能被用例直接钉住，
+     * 而经"真实 runtime + 真满队列"去验证既慢又依赖调度时序。
+     */
+    private static void submitWithRetry(ActorSubmitRetry retry, Runnable attempt) {
+        SubmitRetryLoop.run(retry, attempt);
     }
 
     /**
@@ -483,10 +518,9 @@ public class ActorManager {
     public <R> CompletableFuture<R> submitActorQuery(
             ActorKey actorKey,
             ActorQuery<ManagedActor, R> query,
-            ActorMessageLevel level,
             ActorShutdownDisposition shutdownDisposition
     ) {
-        return runtimeFor(actorKey).submitQuery(actorKey.encode(), query, level, shutdownDisposition);
+        return runtimeFor(actorKey).submitQuery(actorKey.encode(), query, shutdownDisposition);
     }
 
     /**
@@ -504,27 +538,25 @@ public class ActorManager {
     }
 
     /**
-     * 提交无返回值任务（原始 actorId 版 + 显式级别/关闭语义）。我要求这两项显式传，避免默认值被误用。
+     * 提交无返回值任务（原始 actorId 版 + 显式关闭语义）。
      */
     public void submit(
             String actorId,
             Runnable action,
-            ActorMessageLevel level,
             ActorShutdownDisposition shutdownDisposition
     ) {
-        runtimeFor(moduleOf(actorId), actorId).submit(actorId, action, level, shutdownDisposition);
+        runtimeFor(moduleOf(actorId), actorId).submit(actorId, action, shutdownDisposition);
     }
 
     /**
-     * 提交有返回值消息（原始 actorId 版 + 显式级别/关闭语义）。同上：我要求显式声明，不靠默认值。
+     * 提交有返回值消息（原始 actorId 版 + 显式关闭语义）。
      */
     public <T> CompletableFuture<T> submit(
             String actorId,
             Supplier<T> action,
-            ActorMessageLevel level,
             ActorShutdownDisposition shutdownDisposition
     ) {
-        return runtimeFor(moduleOf(actorId), actorId).submit(actorId, action, level, shutdownDisposition);
+        return runtimeFor(moduleOf(actorId), actorId).submit(actorId, action, shutdownDisposition);
     }
 
     /**

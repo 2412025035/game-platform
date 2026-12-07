@@ -1,25 +1,20 @@
 package com.zyd.game.windowbench.client;
 
-import static org.junit.Assert.assertArrayEquals;
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertNotNull;
-import static org.junit.Assert.assertNull;
-
-import org.junit.BeforeClass;
-import org.junit.Test;
-
-import com.zyd.game.protobuf.support.ProtobufMessage;
 import com.zyd.game.engine.api.buffer.MyByteBuffer;
 import com.zyd.game.engine.api.message.MessageTypes;
+import com.zyd.game.engine.api.message.cmd.CmdPbResponse;
 import com.zyd.game.engine.message.cmd.AbstractCmdPbWithSeqRequest;
 import com.zyd.game.engine.message.cmd.AbstractCmdPbWithoutSeqRequest;
-import com.zyd.game.engine.api.message.cmd.CmdPbResponse;
 import com.zyd.game.engine.message.cmd.CmdPbWithSeqMessageCreator;
 import com.zyd.game.engine.message.cmd.CmdPbWithoutSeqMessageCreator;
-
+import com.zyd.game.protobuf.support.ProtobufMessage;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.ByteBufUtil;
 import io.netty.buffer.Unpooled;
+import org.junit.BeforeClass;
+import org.junit.Test;
+
+import static org.junit.Assert.*;
 
 /**
  * "自有压测端 ↔ 自有引擎"的<b>线格式兼容</b>回归（本模块 ↔ engine，同 JVM，不走网络）。

@@ -1,12 +1,10 @@
 package com.zyd.game.actor.internal;
 
 import com.zyd.game.actor.ActorEntryTestAccess;
-
 import com.zyd.game.actor.ActorKey;
 import com.zyd.game.actor.ActorRuntimeConfig;
 import com.zyd.game.actor.ActorRuntimeProfile;
 import com.zyd.game.actor.ModuleActorEntry;
-
 import org.junit.After;
 import org.junit.Test;
 
@@ -15,13 +13,7 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertNotNull;
-import static org.junit.Assert.assertNotSame;
-import static org.junit.Assert.assertSame;
-import static org.junit.Assert.assertTrue;
-import static org.junit.Assert.fail;
+import static org.junit.Assert.*;
 
 /**
  * ActorManager 模块路由与模块许可回归：
@@ -61,7 +53,7 @@ public class ActorManagerRoutingTest {
     @Test(timeout = 30_000L)
     public void shouldRouteModuleToItsProfileRuntime() throws Exception {
         SwornProfileEntry entry = new SwornProfileEntry();
-        CompletableFuture<Integer> result = ActorEntryTestAccess.invokeCritical(entry, SwornProfileEntry.key(1L), () -> 42);
+        CompletableFuture<Integer> result = ActorEntryTestAccess.invoke(entry, SwornProfileEntry.key(1L), () -> 42);
         assertEquals(42, result.get(ActorRuntimeTestSupport.MESSAGE_TIMEOUT_SECONDS, TimeUnit.SECONDS).intValue());
 
         Map<ActorRuntimeProfile, ActorRuntime> runtimes = ActorRuntimeTestSupport.runtimesOf(ActorManager.INSTANCE);
@@ -87,7 +79,7 @@ public class ActorManagerRoutingTest {
     @Test(timeout = 30_000L)
     public void shouldFallBackToGlobalRuntimeWhenProfileNotSpecified() throws Exception {
         GlobalProfileEntry entry = new GlobalProfileEntry();
-        CompletableFuture<Integer> result = ActorEntryTestAccess.invokeCritical(entry, GlobalProfileEntry.key(1L), () -> 7);
+        CompletableFuture<Integer> result = ActorEntryTestAccess.invoke(entry, GlobalProfileEntry.key(1L), () -> 7);
         assertEquals(7, result.get(ActorRuntimeTestSupport.MESSAGE_TIMEOUT_SECONDS, TimeUnit.SECONDS).intValue());
 
         ActorRuntime globalRuntime = ActorRuntimeTestSupport.runtimesOf(ActorManager.INSTANCE)

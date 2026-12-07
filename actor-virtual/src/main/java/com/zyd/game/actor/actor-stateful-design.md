@@ -24,7 +24,7 @@ ready 队列优先级、两阶段关闭、生命周期与回收触发分层、GL
 ```java
 private static final Map<Long, SwornTeamState> STATES = new ConcurrentHashMap<>();
 
-SwornTeamActorGateway.dispatchTeamCritical(teamId, () ->{
+SwornTeamActorGateway.dispatchTeam(teamId, () ->{
 SwornTeamState state = STATES.computeIfAbsent(teamId, k -> loadFromDb(k));
     state.addMember(userId);
 });
@@ -167,7 +167,7 @@ protected ManagedActor createActor(ActorKey actorKey) {
    若此时队列又非空（见第 5 节）→ 取消销毁，回到正常消费；
 5. `RETRY_LATER` → 清除 `passivationRequested`，退避后由扫描重投。
 
-PASSIVATE 消息的属性：`ActorMessageLevel.CRITICAL` + `ActorShutdownDisposition.MUST_CONSUME`，
+PASSIVATE 消息的属性：`ActorShutdownDisposition.MUST_CONSUME`（消息级别已删除，只有关闭语义），
 不受业务可丢弃语义影响。
 
 ## 5. 必须写清的语义边界
@@ -308,7 +308,7 @@ PASSIVATE 消息的属性：`ActorMessageLevel.CRITICAL` + `ActorShutdownDisposi
 | `createConfigured(...)` **13 个参数**（且是测试专用的"后门"） | 引入不可变参数集 `ActorRuntimeSettings`（7 字段，含策略对象），删掉 13 参方法；生产装配在 `ActorRuntimeFactory`，单测构造参数集           |
 | 触发策略构造散落 7 个阈值参数到调用方                            | 收敛为 `ActorRecycleTriggerPolicy.of(...)`（策略构造只属于策略类）                                                 |
 | 4 个提交方法各有一份"取邮箱 → 入队 → 退休重试"循环                  | 统一为 `ActorRuntime#submitToMailbox(...)`；关闭异常按路径区分（void 抛 `RejectedExecutionException`，有返回值写 future） |
-| 级别/关闭语义归一化在运行时与邮箱各有一份（共 4 处）                    | 收敛到 `ActorMessageLevel.normalize` / `ActorShutdownDisposition.normalize`                            |
+| 级别/关闭语义归一化在运行时与邮箱各有一份（共 4 处）                    | 收敛到 `ActorShutdownDisposition.normalize`                            |
 | `ActorRuntime` 是 `public`，但包外**零引用**            | 降为包内可见；`ActorManager` 的原始 actorId 提交方法同样降级（业务应走模块入口）                                                |
 | 缺少包级说明，读者不知道哪些是对外 API                           | 新增 `package-info.java`（对外 API / 内部实现 / 三条铁律）+ `actor-key-rules.md` §0 包结构                           |
 
@@ -590,12 +590,14 @@ PASSIVATE 消息的属性：`ActorMessageLevel.CRITICAL` + `ActorShutdownDisposi
        恢复时要一并恢复这条约束：**任何在回收线程上同步执行的业务回调都必须是非阻塞的本地查询**。
        〔原表述：`ActorOfflineRecyclePreset` javadoc 明确写"判断在共享回收线程同步执行，**禁止 DB/RPC**"〕
 
-### 18.3 F3 `ActorMessageLevel.normalize(null)` 静默降级 → 已改为 CRITICAL
+### 18.3 F3 消息级别归一化静默降级 → 该维度已整体删除（改由 FIFO + 关闭语义表达）
 
-- 缺陷：原先 null 归一成 `NON_CRITICAL`，而 `ActorTask`/`ActorMessage` 的接口默认是 `CRITICAL`
+- 缺陷（当时）：原先 null 归一成 `NON_CRITICAL`，而 `ActorTask`/`ActorMessage` 的接口默认是 `CRITICAL`
   —— 同一份"未显式指定"的语义出现两种结果，且 null 这种**明显是写错了**的情况被静默降级。
-- 修法：`normalize(null)` 返回 `CRITICAL`，与接口默认对齐。`ActorShutdownDisposition` 的 null
-  仍取保守值 `MUST_CONSUME`（宁可多消费，不可静默丢）。
+- 当时的修法：`normalize(null)` 返回 `CRITICAL`，与接口默认对齐。
+  **2026-12-07 起整个级别维度已删除**（`ActorMessageLevel` 连类型一起去掉），这条历史缺陷随之消失；
+  同一套归一化思路保留在关闭语义上 —— `ActorShutdownDisposition` 的 null 仍取保守值 `MUST_CONSUME`
+  （宁可多消费，不可静默丢）。
 
 ### 18.4 F4 回收扫描"全量一轮"随 actor 数线性变长 → 批量自适应 + 时间预算
 
@@ -1400,7 +1402,7 @@ ActorLifecycleRules.register(ActorScope.SERVER, ActorLifecyclePolicy.ALWAYS_ALIV
    它是本模块提供给 `ActorManager` 的 `ActorMailboxConfigResolver`，
    用例需要把<b>真实入口解析链</b>接到一个短扫描周期的 runtime 上，
    才能断言"维度声明 → 策略 → 真的被摘除"这条链（否则只能断言解析结果）。
-   **踩到的坑**：第一版用例走入口的 `submitCritical`，提交经 `ActorManager` 落到 XML 配置的 runtime 上
+   **踩到的坑**：第一版用例走入口的 `submit`，提交经 `ActorManager` 落到 XML 配置的 runtime 上
    （扫描周期 30s）—— 6 条用例全失败，看起来像"维度没生效"，实际是**测错了 runtime**。
    只会静默落到档位默认 —— 所以注册过任何维度之后，未命中的 type 会打一条 WARN
    （带实际出现的 module:type 与已注册维度清单），每个 module:type / 每个维度只打一次。

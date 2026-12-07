@@ -1,17 +1,5 @@
 package com.zyd.game.misc.warzone.publish;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertNotNull;
-import static org.junit.Assert.assertNull;
-import static org.junit.Assert.assertTrue;
-import static org.junit.Assert.fail;
-
-import java.util.List;
-import java.util.Optional;
-
-import org.junit.Test;
-
 import com.zyd.game.misc.Fixtures;
 import com.zyd.game.misc.warzone.PartitionPlan;
 import com.zyd.game.misc.warzone.WarZoneNotPublishedException;
@@ -20,6 +8,12 @@ import com.zyd.game.misc.warzone.WarZoneRule;
 import com.zyd.game.misc.warzone.WarZoneSnapshot;
 import com.zyd.game.misc.zone.ZoneDirectorySnapshot;
 import com.zyd.game.misc.zone.ZoneStatus;
+import org.junit.Test;
+
+import java.util.List;
+import java.util.Optional;
+
+import static org.junit.Assert.*;
 
 /**
  * 发布与查询契约的验收（任务书 §8.4 / §8.5）：幂等、冲突、未来生效、衔接、跨版本保持、

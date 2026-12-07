@@ -1,19 +1,19 @@
 package com.zyd.game.engine.transport;
 
 import com.zyd.game.engine.GameServerEngine;
-import com.zyd.game.engine.api.log.EngineLogger;
-import com.zyd.game.engine.api.log.LogContext;
 import com.zyd.game.engine.api.buffer.MyByteBuffer;
 import com.zyd.game.engine.api.constants.ConfigConst;
 import com.zyd.game.engine.api.exception.IllegalInByteNumException;
 import com.zyd.game.engine.api.handler.MessageHandler;
+import com.zyd.game.engine.api.log.EngineLogger;
+import com.zyd.game.engine.api.log.LogContext;
+import com.zyd.game.engine.api.session.SessionCloseReason;
+import com.zyd.game.engine.session.ISessionManager;
+import com.zyd.game.engine.session.SessionImpl;
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.SimpleChannelInboundHandler;
-import com.zyd.game.engine.session.ISessionManager;
-import com.zyd.game.engine.api.session.SessionCloseReason;
-import com.zyd.game.engine.session.SessionImpl;
 
 /**
  * 共享的入站消息处理器基类，处理粘包/分包、消息分发、Session生命周期等公共逻辑。
@@ -231,6 +231,11 @@ public abstract class AbstractInboundHandler<I> extends SimpleChannelInboundHand
         // 一次入站消息 = 一条日志链路：traceId 在这里生成，随后由 LogContext.wrap 带过异步边界。
         // 必须还原：IO 线程是所有连接复用的，不还原会让下一个连接的消息带上这个连接的会话键。
         LogContext.Snapshot previous = LogContext.openTrace(sessionImpl.getSessionIdKey(), msgType);
+        // P2-1：入站帧计数在分帧之后（此时才知道整帧字节数），分发耗时只覆盖"分帧 → 交给处理器"。
+        server.metrics().onInboundFrame(msgType, inByteNum);
+        long startedNS = System.nanoTime();
+        boolean attempted = false;
+        boolean handled = false;
         try {
             if (sessionImpl.isWillClose()) {
                 if (EngineLogger.defaultLog.isTraceEnabled()) {
@@ -242,9 +247,15 @@ public abstract class AbstractInboundHandler<I> extends SimpleChannelInboundHand
                     EngineLogger.defaultLog.trace("<{}> >> {}, type={}, input={}", logTag, sessionImpl, msgType, msgBytes);
                 }
                 MessageHandler messageHandler = server.getMessageHandlerFactory().getMessageHandler(msgType);
+                attempted = true;
                 messageHandler.handleRequest(msgBytes, sessionImpl, inByteNum);
+                handled = true;
             }
         } finally {
+            // 只统计"真的交给了处理器"的那些：willClose 丢弃的一条不算失败也不算成功。
+            if (attempted) {
+                server.metrics().onRequestHandled(msgType, System.nanoTime() - startedNS, handled);
+            }
             LogContext.restore(previous);
         }
     }

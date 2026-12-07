@@ -1,18 +1,17 @@
 package com.zyd.game.engine.transport;
 
-import java.util.concurrent.ThreadFactory;
-import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.locks.ReentrantLock;
-
 import com.zyd.game.engine.api.constants.ConfigConst;
 import com.zyd.game.engine.api.log.EngineLogger;
 import com.zyd.game.engine.config.SystemPropertyKeys;
-
 import io.netty.channel.EventLoopGroup;
 import io.netty.channel.MultiThreadIoEventLoopGroup;
 import io.netty.channel.epoll.Epoll;
 import io.netty.channel.epoll.EpollIoHandler;
 import io.netty.channel.nio.NioIoHandler;
+
+import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * <b>进程内共享</b>的一组 Netty event loop（1 个 boss + N 个 worker），带引用计数。
@@ -75,12 +74,15 @@ final class TransportEventLoopGroups {
     private final boolean epoll;
     private final EventLoopGroup boss;
     private final EventLoopGroup worker;
+    /** 本组创建时使用的 worker 线程数（只用于"第二个引擎传了不同值"的告警）。 */
+    private final int workerThreads;
     private int refCount;
 
-    private TransportEventLoopGroups(boolean epoll) {
+    private TransportEventLoopGroups(boolean epoll, int workerThreads) {
         this.epoll = epoll;
-        this.boss = newEventLoopGroup(epoll, true);
-        this.worker = newEventLoopGroup(epoll, false);
+        this.workerThreads = workerThreads;
+        this.boss = newEventLoopGroup(epoll, true, workerThreads);
+        this.worker = newEventLoopGroup(epoll, false, workerThreads);
     }
 
     /**
@@ -130,18 +132,46 @@ final class TransportEventLoopGroups {
     }
 
     /**
-     * 取用共享组（没有就新建一组）。<b>必须与 {@link #release()} 配对</b>，否则组永不关闭。
+     * 取用共享组（没有就新建一组），worker 线程数沿用 {@link ConfigConst#NIO_EVENT_LOOP_THREAD_NUM}。
+     * <p>
+     * 保留这个重载是为了包内单测（它们不关心线程数）；生产路径用
+     * {@link #acquire(int)} 把 {@code engine.yaml} 的 {@code ioWorkerThreads} 传进来。
      *
      * @return 当前共享组（同一个 JVM 里的多个传输引擎拿到的是<b>同一个</b>对象）
      */
     static TransportEventLoopGroups acquire() {
+        return acquire(ConfigConst.NIO_EVENT_LOOP_THREAD_NUM);
+    }
+
+    /**
+     * 取用共享组，并指定 worker 线程数（<b>只在首次创建时生效</b>）。     *
+     * <p>
+     * <b>为什么"只在首次创建生效"而不是报错</b>：组是进程级共享的，多个引擎共用一组线程是
+     * 有意的设计（见类注释）。第二个引擎配了不同的 {@code ioWorkerThreads} 时，
+     * 重建组会打断第一个引擎的连接 —— 所以这里<b>沿用已建好的组并告警</b>，
+     * 告警里说明"以第一次的值为准"。要换线程数必须重启进程。
+     *
+     * @param workerThreads 期望的 worker 线程数（{@code > 0}）
+     * @return 当前共享组（同一个 JVM 里的多个传输引擎拿到的是<b>同一个</b>对象）
+     * @throws IllegalStateException 线程数非正数
+     */
+    static TransportEventLoopGroups acquire(int workerThreads) {
+        if (workerThreads <= 0) {
+            throw new IllegalStateException("<TransportEventLoopGroups> worker 线程数必须为正数，实际=" + workerThreads
+                    + "（engine.yaml 的 ioWorkerThreads=0 表示沿用默认值，非 0 时必须是正数）。");
+        }
         LOCK.lock();
         try {
             if (current == null) {
                 String requested = requestedImpl();
                 boolean epoll = resolveEpoll(requested);
-                current = new TransportEventLoopGroups(epoll);
-                logChoice(requested, epoll);
+                current = new TransportEventLoopGroups(epoll, workerThreads);
+                logChoice(requested, epoll, workerThreads);
+            } else if (current.workerThreads != workerThreads) {
+                EngineLogger.defaultLog.warn("<TransportEventLoopGroups> 共享 event loop 组已按首次参数创建"
+                                + "（{} worker 线程），本次请求的 ioWorkerThreads={} 不会生效。"
+                                + "组是进程级共享的：要换线程数必须重启进程。",
+                        current.workerThreads, workerThreads);
             }
             current.refCount++;
             return current;
@@ -161,18 +191,18 @@ final class TransportEventLoopGroups {
      * 另外两种情况必须可见：Linux 上取不到 epoll 用 <b>WARN</b>（"生产静默降级"是本仓库
      * 明确要避免的形状），Windows 上取不到用 INFO（那本来就是正常情况）。
      */
-    private static void logChoice(String requested, boolean epoll) {
+    private static void logChoice(String requested, boolean epoll, int workerThreads) {
         if (epoll) {
             EngineLogger.defaultLog.info("<TransportEventLoopGroups> 创建共享 event loop 组：{} boss + {} worker 线程"
                             + "（epoll=true：Linux 原生传输{}）",
-                    ConfigConst.NIO_EVENT_LOOP_BOSS_THREAD_NUM, ConfigConst.NIO_EVENT_LOOP_THREAD_NUM,
+                    ConfigConst.NIO_EVENT_LOOP_BOSS_THREAD_NUM, workerThreads,
                     "epoll".equals(requested) ? "，按 " + SystemPropertyKeys.TRANSPORT_IMPL + "=epoll 强制" : "");
             return;
         }
         if ("nio".equals(requested)) {
             EngineLogger.defaultLog.info("<TransportEventLoopGroups> 创建共享 event loop 组：{} boss + {} worker 线程"
                             + "（epoll=false：按 {}={} 强制使用 NIO，这是对照组，不是降级）",
-                    ConfigConst.NIO_EVENT_LOOP_BOSS_THREAD_NUM, ConfigConst.NIO_EVENT_LOOP_THREAD_NUM,
+                    ConfigConst.NIO_EVENT_LOOP_BOSS_THREAD_NUM, workerThreads,
                     SystemPropertyKeys.TRANSPORT_IMPL, requested);
             return;
         }
@@ -186,11 +216,11 @@ final class TransportEventLoopGroups {
         if (linux) {
             EngineLogger.defaultLog.warn("<TransportEventLoopGroups> 创建共享 event loop 组：{} boss + "
                             + "{} worker 线程 —— 【Linux 上却没跑上 epoll】" + detail,
-                    ConfigConst.NIO_EVENT_LOOP_BOSS_THREAD_NUM, ConfigConst.NIO_EVENT_LOOP_THREAD_NUM);
+                    ConfigConst.NIO_EVENT_LOOP_BOSS_THREAD_NUM, workerThreads);
         } else {
             EngineLogger.defaultLog.info("<TransportEventLoopGroups> 创建共享 event loop 组：{} boss + "
                             + "{} worker 线程" + detail,
-                    ConfigConst.NIO_EVENT_LOOP_BOSS_THREAD_NUM, ConfigConst.NIO_EVENT_LOOP_THREAD_NUM);
+                    ConfigConst.NIO_EVENT_LOOP_BOSS_THREAD_NUM, workerThreads);
         }
     }
 
@@ -235,7 +265,7 @@ final class TransportEventLoopGroups {
 
     private void shutdown() {
         EngineLogger.shutdownLog.debug("<TransportEventLoopGroups> 最后一个使用者已归还，关闭共享 event loop 组");
-        shutdownOne(boss, "MailStoreConfig");
+        shutdownOne(boss, "boss");
         shutdownOne(worker, "worker");
     }
 
@@ -253,8 +283,8 @@ final class TransportEventLoopGroups {
         }
     }
 
-    private static EventLoopGroup newEventLoopGroup(boolean isEpoll, boolean isBoss) {
-        int threadNum = isBoss ? ConfigConst.NIO_EVENT_LOOP_BOSS_THREAD_NUM : ConfigConst.NIO_EVENT_LOOP_THREAD_NUM;
+    private static EventLoopGroup newEventLoopGroup(boolean isEpoll, boolean isBoss, int workerThreads) {
+        int threadNum = isBoss ? ConfigConst.NIO_EVENT_LOOP_BOSS_THREAD_NUM : workerThreads;
         String identifyKey = isBoss ? "Boss" : "Worker";
         if (isEpoll) {
             return new MultiThreadIoEventLoopGroup(threadNum, new ThreadFactory() {

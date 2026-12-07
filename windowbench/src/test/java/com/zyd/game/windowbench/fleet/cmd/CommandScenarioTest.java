@@ -1,5 +1,6 @@
 package com.zyd.game.windowbench.fleet.cmd;
 
+import com.zyd.game.protobuf.support.ProtobufMessage;
 import com.zyd.game.windowbench.client.PbCodec;
 import com.zyd.game.windowbench.client.ProtoFixtures;
 import com.zyd.game.windowbench.client.StubGameServer;
@@ -9,7 +10,6 @@ import com.zyd.game.windowbench.fleet.PlayerFleet;
 import com.zyd.game.windowbench.fleet.Scripts;
 import com.zyd.game.windowbench.fleet.script.BuiltinScripts;
 import com.zyd.game.windowbench.fleet.sworn.SwornProtocol;
-import com.zyd.game.protobuf.support.ProtobufMessage;
 import org.junit.BeforeClass;
 import org.junit.Test;
 

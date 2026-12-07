@@ -1,9 +1,5 @@
 package com.zyd.game.rpc.warzone.consumer;
 
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Objects;
-
 import com.zyd.game.base.util.LogLevel;
 import com.zyd.game.base.util.LogSink;
 import com.zyd.game.base.util.Logs;
@@ -11,6 +7,10 @@ import com.zyd.game.misc.warzone.WarZone;
 import com.zyd.game.misc.warzone.WarZoneRef;
 import com.zyd.game.misc.warzone.WarZoneSnapshot;
 import com.zyd.game.rpc.warzone.WarZoneQueryClient;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
 
 /**
  * <b>跨服角色的组合根</b>：启动时<b>固定一个版本</b>，之后所有路由都带着这个版本号走。

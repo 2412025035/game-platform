@@ -434,8 +434,8 @@ public class TransportEngineSelectionTest {
     /**
      * <b>{@code tls} 块配在 KCP 端点上 → 启动期失败</b>（与裸 UDP 同一条红线）。
      * <p>
-     * TLS 只在 TCP/WebSocket 上生效；KCP 的加密是 AEAD over KCP（尚未实现）。静默忽略的后果
-     * 与裸 UDP 完全一样：端点实际跑明文，而部署的人以为它加密了。
+     * TLS 只在 TCP/WebSocket 上生效；KCP 端点的加密走 {@code kcp.aead}（AES-256-GCM，默认关闭、
+     * 配了就必须生效）。静默忽略的后果与裸 UDP 完全一样：端点实际跑明文，而部署的人以为它加密了。
      */
     @Test
     public void tlsBlockOnAKcpEndpointFailsVisibly() throws Throwable {

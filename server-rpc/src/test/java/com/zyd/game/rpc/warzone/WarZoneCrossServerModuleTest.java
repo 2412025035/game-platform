@@ -1,9 +1,14 @@
 package com.zyd.game.rpc.warzone;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertTrue;
-import static org.junit.Assert.fail;
+import com.zyd.game.base.util.LogLevel;
+import com.zyd.game.base.util.LogSink;
+import com.zyd.game.misc.warzone.publish.PublishResult;
+import com.zyd.game.rpc.core.RpcServer;
+import com.zyd.game.rpc.warzone.consumer.WarZoneCrossServerModule;
+import com.zyd.game.rpc.warzone.consumer.WarZoneCrossServerRole;
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Test;
 
 import java.io.IOException;
 import java.net.ServerSocket;
@@ -12,16 +17,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
-import org.junit.After;
-import org.junit.Before;
-import org.junit.Test;
-
-import com.zyd.game.base.util.LogLevel;
-import com.zyd.game.base.util.LogSink;
-import com.zyd.game.misc.warzone.publish.PublishResult;
-import com.zyd.game.rpc.core.RpcServer;
-import com.zyd.game.rpc.warzone.consumer.WarZoneCrossServerModule;
-import com.zyd.game.rpc.warzone.consumer.WarZoneCrossServerRole;
+import static org.junit.Assert.*;
 
 /**
  * {@link WarZoneCrossServerModule} 的装配与生命周期：<b>钉版本、关通道、两种失败不混淆</b>。

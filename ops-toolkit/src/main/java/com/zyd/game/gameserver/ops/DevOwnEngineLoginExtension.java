@@ -142,7 +142,7 @@ public final class DevOwnEngineLoginExtension extends Extension {
      * （20 个任务串行跑完只要几微秒）。sleep 让「如果 lane 其实是并发执行」这件事必然暴露出来。
      *
      * <p><b>为什么从监听方法里提交</b>：监听方法本身就在这条会话的 lane 上执行，
-     * 从这里再提交能同时验证「lane 内部再入队不会死锁」（{@code submitCritical} 只入队不阻塞）。
+     * 从这里再提交能同时验证「lane 内部再入队不会死锁」（{@code submit} 只入队不阻塞）。
      */
     /**
      * 敏感性验证开关：把任务提交到普通线程池而不是会话 lane。
@@ -176,7 +176,7 @@ public final class DevOwnEngineLoginExtension extends Extension {
             if (USE_POOL) {
                 POOL.submit(task);
             } else {
-                lane.submitCritical(sessionIdKey, task);
+                lane.submit(sessionIdKey, task);
             }
         }
     }

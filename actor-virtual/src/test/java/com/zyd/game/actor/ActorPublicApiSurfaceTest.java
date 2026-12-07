@@ -1,9 +1,6 @@
 package com.zyd.game.actor;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertNotNull;
-import static org.junit.Assert.assertTrue;
+import org.junit.Test;
 
 import java.io.File;
 import java.io.IOException;
@@ -18,7 +15,7 @@ import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import org.junit.Test;
+import static org.junit.Assert.*;
 
 /**
  * 公开 API 边界冻结用例。我把导出包的 public 类型集合固定，好让"不小心漏成 public"在构建期失败。
@@ -61,10 +58,10 @@ public class ActorPublicApiSurfaceTest {
 			"ActorMailboxConfig",
 			"ActorMailboxConfigResolver",
 			"ActorMessage",
-			"ActorMessageLevel",
 			"ActorQuery",
 			"ActorRuntimeProfile",
 			"ActorShutdownDisposition",
+			"ActorSubmitRetry",
 			"ActorTask",
 			"ManagedActor",
 			"ModuleActorEntry",

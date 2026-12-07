@@ -27,6 +27,22 @@ tcpInByteNumLimit: 65536
 tcpMaxConnLimitPerIP: 1000000000
 tcpTotalMaxConnLimit: 10000
 
+# ---- Netty IO 线程 ----
+# ioWorkerThreads：共享 event loop 组的 worker 线程数。
+#   0   = 沿用内置默认值 4（保持改造前行为，升级不需要改配置）
+#   正数 = 显式指定（建议约为可用核数：读写同线程，过多只会增加线程切换）
+#   负数 = 启动期失败（静默按 0 处理会让"想调小"的笔误变成"还是旧值"，且没有任何提示）
+# 注意：组是【进程级共享】的，只在首次创建时生效 —— 同一进程里第二个引擎配了别的值只会告警。
+ioWorkerThreads: 0
+
+# ---- 停服 ----
+# shutdownDrainTimeoutMS：优雅停服的宽限期（毫秒）。
+#   0   = 立即停服（保持改造前行为）
+#   正数 = 先停监听 → 等在途请求排空（最多这么久）→ 再回滚命令链、关闭会话
+#   负数 = 启动期失败
+# 观察者可覆写 onServerDraining() 在这一步广播停服公告（见 ServerObserver）。
+shutdownDrainTimeoutMS: 0
+
 # ---- 扩展消息 ----
 enableXtPBResponseWithSeq: false
 

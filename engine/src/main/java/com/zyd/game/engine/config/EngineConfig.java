@@ -214,6 +214,46 @@ public class EngineConfig extends Command {
         return engineConfig.getTcpServerPort();
     }
 
+    /**
+     * 优雅停服的宽限期（毫秒）；{@code 0} = 立即停服（与改造前一致）。
+     * <p>
+     * 大于 0 时：先停监听，再等已入队的请求排空（最多这么久），最后回滚命令链。
+     * 负数视为配置错误（启动期失败）—— 静默按 0 处理会让"想等 5 秒"的笔误变成"立刻断"。
+     *
+     * @return 配置值（{@code >= 0}）
+     * @throws IllegalStateException 配置为负数
+     */
+    public int getShutdownDrainTimeoutMS() {
+        int configured = engineConfig.getShutdownDrainTimeoutMS();
+        if (configured < 0) {
+            throw new IllegalStateException("<EngineConfig> engine.yaml 的 shutdownDrainTimeoutMS=" + configured
+                    + " 不能为负数：0 表示立即停服，正数才是宽限期毫秒数。");
+        }
+        return configured;
+    }
+
+    /**
+     * 写进状态文件 {@code port.txt} 的端口（给外部监控/运维工具读）。
+     * <p>
+     * <b>为什么不是直接返回 {@code tcpServerPort}</b>（P0-7，2026-12-04）：配了
+     * {@code transport.yaml} 的 {@code transportEngines} 之后，监听端口由每个端点自己决定，
+     * {@code tcpServerPort} <b>不生效</b>。继续写它等于给运维一个「看起来对、其实没人监听」的端口。
+     * 所以这里取<b>第一个端点</b>的端口；没配端点时才是 {@code tcpServerPort}（与改造前一致）。
+     * <p>
+     * <b>边界</b>：端点写 {@code 0}（OS 分配临时端口）时返回值就是 {@code 0} ——
+     * 真实端口只有引擎启动后 {@code AbstractTransportEngine#getBoundPort()} 才知道，这里不猜。
+     */
+    public int statusPortForStatusFile() {
+        List<EngineConfigYaml.TransportEngineConfigYaml> engines = getTransportEngines();
+        if (!engines.isEmpty()) {
+            Integer port = engines.get(0).getPort();
+            if (port != null) {
+                return port;
+            }
+        }
+        return getTCPSeverPort();
+    }
+
     public int getTCPInByteNumLimit() {
         return engineConfig.getTcpInByteNumLimit();
     }
@@ -224,6 +264,29 @@ public class EngineConfig extends Command {
 
     public int getTCPTotalMaxConnLimit() {
         return engineConfig.getTcpTotalMaxConnLimit();
+    }
+
+    /**
+     * Netty IO（worker）线程数。
+     * <p>
+     * <b>语义</b>：{@code 0} = 沿用 {@link com.zyd.game.engine.api.constants.ConfigConst#NIO_EVENT_LOOP_THREAD_NUM}
+     * （保持改造前行为，升级不需要改配置）；正数 = 显式指定；<b>负数 = 启动期失败</b>
+     * （静默按 0 处理会让「我想调成 N-1 个」这类笔误变成「还是旧的 4 个」，而且没有任何提示）。
+     * <p>
+     * <b>它只影响共享 event loop 组的首次创建</b>：组是进程级共享的，第二个引擎配不同值不会重建
+     * （{@code TransportEventLoopGroups#acquire(int)} 会告警）。
+     *
+     * @return 配置值（{@code >= 0}）
+     * @throws IllegalStateException 配置为负数
+     */
+    public int getIoWorkerThreads() {
+        int configured = engineConfig.getIoWorkerThreads();
+        if (configured < 0) {
+            throw new IllegalStateException("<EngineConfig> engine.yaml 的 ioWorkerThreads=" + configured
+                    + " 不能为负数：0 表示沿用 ConfigConst.NIO_EVENT_LOOP_THREAD_NUM，正数才是显式线程数。"
+                    + "静默按 0 处理会让这个配置看起来生效了、实际还是旧值。");
+        }
+        return configured;
     }
 
     public int getSessionValidateTimeoutMS() {

@@ -2,6 +2,7 @@ package com.zyd.game.engine.api.handler;
 
 import com.zyd.game.engine.api.ServerContext;
 import com.zyd.game.engine.api.buffer.MyByteBuffer;
+import com.zyd.game.engine.api.log.EngineLogger;
 import com.zyd.game.engine.api.session.Session;
 
 /**
@@ -33,10 +34,67 @@ public abstract class MessageAsynHandler<REQ, RESP> extends MessageHandlerBase<R
 
 	@Override
 	final public void handleRequest(MyByteBuffer input, Session recipient, int inByteNum) {
+		final int sessionIdKey = recipient.getSessionIdKey();
 		// 我按"关键消息"提交：它有副作用，关服时必须消费完（不能像旧 MultiWorkers 那样队列满就静默丢弃）。
-		server.sessionRequestExecutor().submitCritical(recipient.getSessionIdKey(), () -> {
-			REQ REQ = messageCreator.createReq(input);
-			_handleRequest(REQ, recipient, inByteNum);
-		});
+		// 所有权标记：正常情况由任务体释放；提交<b>被拒/同步失败</b>时任务永远不会跑，由下面释放。
+		// 用 CAS 而不是 boolean，是为了挡住一种边界：某个（不符合契约的）同步执行器在 submit 里
+		// 直接跑了任务、然后才抛异常 —— 那样任务体和失败分支都会想释放，必须只有一方生效。
+		final java.util.concurrent.atomic.AtomicBoolean owned = new java.util.concurrent.atomic.AtomicBoolean(true);
+		boolean accepted;
+		try {
+			accepted = server.sessionRequestExecutor().trySubmit(sessionIdKey, () -> {
+				try {
+					REQ REQ = messageCreator.createReq(input);
+					_handleRequest(REQ, recipient, inByteNum);
+				} finally {
+					// 帧缓冲的所有权在这里（P0-8，2026-12-04）：必须在 _handleRequest 之后释放 ——
+					// 请求对象可能惰性读取缓冲（心跳 PB 实现如此）。现在它是 Unpooled（堆）缓冲，
+					// 不释放只是多等一次 GC；一旦改成池化缓冲，不释放就是池泄漏。
+					if (owned.compareAndSet(true, false)) {
+						input.release();
+					}
+				}
+			});
+		} catch (Throwable t) {
+			// 提交本身抛异常（例如执行器实现不返回 false 而是直接抛 RejectedExecutionException）：
+			// 同样按"被拒"处置 —— 释放缓冲并回调，<b>不往上传</b>。
+			// 往上抛会被 AbstractInboundHandler 当成读异常 → 关掉一条完全合法的连接，
+			// 而真正的原因是"这台服务器现在忙"，那是限流问题，不是协议错误。
+			if (owned.compareAndSet(true, false)) {
+				input.release();
+			}
+			onRequestRejected(recipient, inByteNum, t);
+			return;
+		}
+		if (!accepted) {
+			// 邮箱满 / runtime 已关闭：任务没入队，缓冲由提交方释放。
+			if (owned.compareAndSet(true, false)) {
+				input.release();
+			}
+			onRequestRejected(recipient, inByteNum, null);
+		}
+	}
+
+	/**
+	 * 请求<b>没能入队</b>时的回调（P1-3，2026-12-07）。
+	 * <p>
+	 * <b>为什么需要它</b>：过去邮箱满时提交方拿不到任何信号 —— 请求既不处理也不回包，
+	 * 客户端只能等超时，而服务端日志里什么都没有。现在拒绝是<b>可见</b>的（默认记 WARN），
+	 * 业务处理器也可以覆写它回一个"服务器繁忙"错误码，或按策略断开洪泛连接。
+	 * <p>
+	 * <b>默认实现只记日志、不回包</b>：回包需要知道协议格式（心跳/CmdPb/admin 各不相同），
+	 * 契约层不该猜；而"记一条带 sessionId/type/字节数的 WARN"已经能回答"为什么这条请求没回"。
+	 * <p>
+	 * <b>调用上下文</b>：IO 线程（Netty EventLoop）。实现里不要阻塞，也不要再提交到同一个会话邮箱
+	 * （很可能还是满的）。
+	 *
+	 * @param recipient 会话（不会被释放，调用方仍持有它）
+	 * @param inByteNum 本条请求的字节数
+	 * @param cause     提交时抛出的异常；{@code null} 表示执行器明确返回了 false
+	 */
+	protected void onRequestRejected(Session recipient, int inByteNum, Throwable cause) {
+		EngineLogger.defaultLog.warn(
+				"<MessageAsynHandler> 请求被拒绝（会话邮箱满 / runtime 已关闭），本条请求未处理：type={}, sessionId={}, inByteNum={}",
+				type, recipient == null ? null : recipient.getSessionIdKey(), inByteNum, cause);
 	}
 }

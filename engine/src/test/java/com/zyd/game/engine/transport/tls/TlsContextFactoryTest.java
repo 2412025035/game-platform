@@ -1,17 +1,12 @@
 package com.zyd.game.engine.transport.tls;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertNotNull;
-import static org.junit.Assert.assertNull;
-import static org.junit.Assert.assertTrue;
-import static org.junit.Assert.fail;
+import io.netty.handler.ssl.ClientAuth;
+import io.netty.handler.ssl.SslContext;
+import org.junit.Test;
 
 import java.nio.file.Path;
 
-import org.junit.Test;
-
-import io.netty.handler.ssl.ClientAuth;
-import io.netty.handler.ssl.SslContext;
+import static org.junit.Assert.*;
 
 /**
  * 守住 {@link TlsContextFactory} 的<b>配置校验</b>：TLS 的每一条配置错误都必须是

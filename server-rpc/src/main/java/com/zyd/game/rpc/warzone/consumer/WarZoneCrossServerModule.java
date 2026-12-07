@@ -1,13 +1,13 @@
 package com.zyd.game.rpc.warzone.consumer;
 
-import java.util.List;
-import java.util.Objects;
-import java.util.concurrent.atomic.AtomicBoolean;
-
 import com.zyd.game.base.util.LogLevel;
 import com.zyd.game.base.util.LogSink;
 import com.zyd.game.base.util.Logs;
 import com.zyd.game.rpc.warzone.WarZoneQueryClient;
+
+import java.util.List;
+import java.util.Objects;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * <b>跨服角色的装配与生命周期</b>：把「查询客户端 + 固定版本的跨服角色」装成一段可启停的东西。

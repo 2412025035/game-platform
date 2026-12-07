@@ -3,7 +3,6 @@ package com.zyd.game.windowbench.tools;
 import com.zyd.game.windowbench.cli.FleetMain;
 import com.zyd.game.windowbench.client.PbCodec;
 import com.zyd.game.windowbench.client.StubGameServer;
-import com.zyd.game.windowbench.fleet.Scripts;
 import com.zyd.game.windowbench.fleet.sworn.SwornProtocol;
 
 import java.nio.file.Files;

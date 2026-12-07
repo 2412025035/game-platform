@@ -64,7 +64,7 @@ import io.netty.channel.socket.DatagramChannel;
  *       直到空闲踢出或它下次发数据报；</li>
  *   <li><b>使用前校验（不变量兜底）</b>：在 {@code UdpInboundHandler} 里，每个已认领会话的
  *       业务数据报都要先查"归属还在不在"。缺了它会 <b>fail-open</b> —— 会话事件走
- *       {@code SessionRequestLane.submitNonCritical}，<b>关服时允许丢弃</b>，
+ *       {@code SessionRequestLane.submitDroppable}，<b>关服时允许丢弃</b>，
  *       于是"玩家已离线、UDP 会话还能发业务消息"。</li>
  * </ul>
  * <b>反向索引的已知局限</b>：它按可靠会话 id 索引，所以"同一条可靠会话在同一端点上认领了
@@ -152,7 +152,7 @@ public class UdpSessionManager extends SessionManager {
      * 而没有任何报错。
      * <p>
      * <b>为什么方法体这么短</b>：它只做"摘索引 + 关会话"。真正的判断（该不该关、关了之后
-     * 还能不能用）不在事件路径上 —— 事件可能被丢（{@code submitNonCritical}），
+     * 还能不能用）不在事件路径上 —— 事件可能被丢（{@code submitDroppable}），
      * 所以不变量由 {@code UdpInboundHandler} 的使用前校验保证，这里只是让资源早点释放。
      * <p>
      * <b>幂等</b>：会话可能已经被别的路径关掉（空闲踢出 / 使用前校验），所以这里用

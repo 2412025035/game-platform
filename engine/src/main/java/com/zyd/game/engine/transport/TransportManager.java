@@ -1,14 +1,17 @@
 package com.zyd.game.engine.transport;
 
-import com.zyd.game.engine.core.ListCommand;
-import com.zyd.game.engine.api.core.LifecycleStage;
 import com.zyd.game.engine.GameServerEngine;
+import com.zyd.game.engine.api.core.LifecycleStage;
 import com.zyd.game.engine.api.log.EngineLogger;
 import com.zyd.game.engine.api.message.Response;
-import com.zyd.game.engine.transport.tcp.TCPNettyEngine;
+import com.zyd.game.engine.api.session.Session;
+import com.zyd.game.engine.api.session.SessionIdentifier;
+import com.zyd.game.engine.config.EngineConfigYaml;
+import com.zyd.game.engine.core.ListCommand;
 import com.zyd.game.engine.transport.kcp.KcpAead;
 import com.zyd.game.engine.transport.kcp.KcpNettyEngine;
 import com.zyd.game.engine.transport.kcp.KcpSessionKeyRegistry;
+import com.zyd.game.engine.transport.tcp.TCPNettyEngine;
 import com.zyd.game.engine.transport.udp.UdpClaimRegistry;
 import com.zyd.game.engine.transport.udp.UdpNettyEngine;
 
@@ -18,9 +21,6 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import com.zyd.game.engine.api.session.Session;
-import com.zyd.game.engine.api.session.SessionIdentifier;
-import com.zyd.game.engine.config.EngineConfigYaml;
 
 /**
  * 传输层管理器（引擎命令链上的一个 {@link ListCommand}）：持有并驱动<b>具体传输引擎</b>，
@@ -180,14 +180,15 @@ public class TransportManager extends ListCommand {
 						+ "请把它移到 KCP 端点，或删掉这一段。");
 			}
 			// 【tls 块配在 KCP 端点上 → 启动期失败】（与裸 UDP 同一条红线）
-			// TLS 只在 TCP / WebSocket 上生效；KCP 的加密是 AEAD over KCP（尚未实现）。
+			// TLS 只在 TCP / WebSocket 上生效；KCP 端点的加密走 kcp.aead（AES-256-GCM，默认关闭）。
 			// 静默忽略的后果与裸 UDP 完全一样：端点实际跑明文，而部署的人以为它加密了。
 			if (entry.getTls() != null && KcpNettyEngine.class.isAssignableFrom(engineClass)) {
 				throw new IllegalStateException("<TransportManager> " + where + " 配了 tls 块，但它是 KCP 端点"
 						+ "（" + KcpNettyEngine.class.getSimpleName() + "）：TLS 只在 TCP / WebSocket 上生效，"
-						+ "KCP 的加密是「AEAD over KCP」，尚未实现。若在这里静默忽略，这条端点会跑明文，"
+						+ "KCP 端点的加密请用 kcp.aead 那一段（AES-256-GCM，默认关闭、配了就必须生效）。"
+						+ "若在这里静默忽略，这条端点会跑明文，"
 						+ "而部署的人以为它加密了（端口开着、包也能收发，从外部看不出区别）。"
-						+ "请删掉这个端点的 tls 块，或把它换成 TCP / WebSocket 端点。");
+						+ "请删掉这个端点的 tls 块，换成 kcp.aead 配置，或把它换成 TCP / WebSocket 端点。");
 			}
 			// 【tls 块配在 UDP 端点上 → 启动期失败】（2026-10-19 加，TLS 的红线）
 			// 这是"配了不生效"里最危险的一种：`AbstractTransportEngine` 的构造器会**照常建出**
@@ -199,10 +200,11 @@ public class TransportManager extends ListCommand {
 			// 而这里退回的正是明文。所以按红线处置 —— 失败，并指名是哪个端点的哪个键。
 			if (entry.getTls() != null && UdpNettyEngine.class.isAssignableFrom(engineClass)) {
 				throw new IllegalStateException("<TransportManager> " + where + " 配了 tls 块，但它是 UDP 端点"
-						+ "（" + UdpNettyEngine.class.getSimpleName() + "）：**TLS 只在 TCP / WebSocket 上生效**，"
-						+ "裸 UDP 的加密是「AEAD over KCP」，尚未实现。若在这里静默忽略，这条端点会跑明文，"
+						+ "（" + UdpNettyEngine.class.getSimpleName() + "）：TLS 只在 TCP / WebSocket 上生效，"
+						+ "裸 UDP 没有传输层加密；需要加密的实时通道请改用 KCP 端点并配置 kcp.aead。"
+						+ "若在这里静默忽略，这条端点会跑明文，"
 						+ "而部署的人以为它加密了（端口开着、包也能收发，从外部看不出区别）。"
-						+ "请删掉这个端点的 tls 块（改用防火墙/专线保护，或等 AEAD 那一层），"
+						+ "请删掉这个端点的 tls 块（改用防火墙/专线保护，或换成 KCP + kcp.aead），"
 						+ "或把它换成 TCP / WebSocket 端点。");
 			}
 			// tls 为 null（没写 tls 块）= 明文。TLS 上下文的构造在引擎构造器里，
@@ -538,6 +540,24 @@ public class TransportManager extends ListCommand {
 		return udpClaimRegistry;
 	}
 
+	/**
+	 * 优雅停服的第一步：让所有端点停止接受新连接（P2-2，2026-12-07）。
+	 * <p>
+	 * <b>幂等</b>；<b>不关闭已建立的会话</b> —— 它们由随后的命令链回滚统一关闭，
+	 * 在此之前要继续服务已在途的请求。
+	 * <p>
+	 * 单个端点失败不影响其余（记 WARN 后继续）：停服不能被一个端点卡住。
+	 */
+	public void stopAcceptingNewConnections() {
+		for (AbstractTransportEngine engine : transportEngines) {
+			try {
+				engine.stopAcceptingNewConnections();
+			} catch (Throwable t) {
+				EngineLogger.shutdownLog.warn("<TransportManager> 停止接受新连接失败（继续处理其余端点）", t);
+			}
+		}
+	}
+
 	public void closeSessionAsyn(SessionIdentifier identifier, String reason, int delayMS) {
 		AbstractTransportEngine owner = findOwner(identifier);
 		if (owner == null) {
@@ -564,6 +584,16 @@ public class TransportManager extends ListCommand {
 	 * <p>
 	 * <b>一个引擎都没有时</b>不是"什么都没发"这么简单 —— 要分两种情况（不在命令链上 → 抛；
 	 * 链上但还没启动 → 告警），理由见方法体里的注释。
+	 *
+	 * <p>
+	 * <b>快路径（P1-4，2026-12-07）</b>：单收件人（请求-响应的绝大多数）只查一次归属表；
+	 * 单引擎部署（最常见形态）直接转发，不再分配"按引擎分组"的临时 {@code ArrayList}。
+	 * 只有"多引擎 + 多收件人"才走分组，复杂度与改造前一致（引擎数通常是 2~4）。
+	 * <p>
+	 * <b>为什么没有做"会话 → 引擎"全局索引</b>：那需要会话注册/关闭的生命周期钩子
+	 * （在 {@code session} 与 {@code transport} 之间再加一层跨包回调）。在引擎数只有 2~4 的
+	 * 真实部署里，单收件人快路径已经把热路径降到"引擎数次哈希查找"，索引的收益不足以抵消
+	 * "索引与真表可能不一致"的风险；引擎数上到两位数再补（见 {@code docs/06-backlog.md}）。
 	 */
 	public void sendResponse(Response response, SessionIdentifier... recipients) {
 		if (recipients == null || recipients.length == 0) {
@@ -587,6 +617,25 @@ public class TransportManager extends ListCommand {
 			}
 			EngineLogger.defaultLog.warn("<TransportManager> 传输层还没有引擎，{} 个响应收件人被丢弃"
 					+ "（sendResponse 在传输层启动前被调用？）", recipients.length);
+			return;
+		}
+		// 【单收件人快路径】（P1-4，2026-12-07）：请求-响应占绝大多数流量，
+		// 只查一次归属表、零临时集合。多收件人才需要按引擎分组。
+		if (recipients.length == 1) {
+			SessionIdentifier only = recipients[0];
+			if (only == null) {
+				return;
+			}
+			AbstractTransportEngine owner = findOwner(only);
+			if (owner != null) {
+				owner.sendResponse(response, only);
+			}
+			return;
+		}
+		// 【单引擎快路径】：最常见的部署形态（一个端点）。直接转发，省掉"按引擎分组"的临时 ArrayList；
+		// null 收件人与"不属于本引擎的收件人"由 AbstractTransportEngine 各自过滤/释放，不会泄漏引用。
+		if (transportEngines.size() == 1) {
+			transportEngines.get(0).sendResponse(response, recipients);
 			return;
 		}
 		for (AbstractTransportEngine engine : transportEngines) {

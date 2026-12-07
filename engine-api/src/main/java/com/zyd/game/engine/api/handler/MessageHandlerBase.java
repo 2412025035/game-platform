@@ -50,8 +50,16 @@ public abstract class MessageHandlerBase<REQ, RESP> extends MessageHandler {
 
     @Override
     public void handleRequest(MyByteBuffer input, Session recipient, int inByteNum) {
-        REQ request = this.messageCreator.createReq(input);
-        _handleRequest(request, recipient, inByteNum);
+        try {
+            REQ request = this.messageCreator.createReq(input);
+            _handleRequest(request, recipient, inByteNum);
+        } finally {
+            // 入站帧缓冲的所有权在这里（P0-8，2026-12-04）：AbstractInboundHandler 切出来的每一帧
+            // 只交给处理器一次，处理器处理完必须释放。必须放在 _handleRequest 之后而不是
+            // createReq 之后 —— 请求对象可能<b>惰性</b>读取缓冲（心跳的 PB 实现就是这样）。
+            // 现在是 Unpooled（堆）缓冲，不释放只是多等一次 GC；一旦改成池化缓冲，不释放就是池泄漏。
+            input.release();
+        }
     }
 
     abstract public void _handleRequest(REQ request, Session recipient, int inByteNum);

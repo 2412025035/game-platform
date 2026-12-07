@@ -1,7 +1,5 @@
 package com.zyd.game.engine.transport.udp;
 
-import java.net.InetSocketAddress;
-
 import com.zyd.game.engine.GameServerEngine;
 import com.zyd.game.engine.api.constants.ConfigConst;
 import com.zyd.game.engine.api.log.EngineLogger;
@@ -9,12 +7,13 @@ import com.zyd.game.engine.api.message.MessageTypes;
 import com.zyd.game.engine.api.session.SessionCloseReason;
 import com.zyd.game.engine.api.session.SessionIdentifier;
 import com.zyd.game.engine.transport.AbstractInboundHandler;
-
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.SimpleChannelInboundHandler;
 import io.netty.channel.socket.DatagramChannel;
 import io.netty.channel.socket.DatagramPacket;
+
+import java.net.InetSocketAddress;
 
 /**
  * UDP 入站处理器：<b>源地址 → 会话</b>，然后复用引擎统一的分帧与派发。
@@ -64,7 +63,7 @@ import io.netty.channel.socket.DatagramPacket;
  * <p>
  * 它与 {@code UdpSessionManager} 订阅的 {@code SessionCloseEvent} 是<b>两层</b>：
  * 事件只是"早点释放资源"，而不变量由这里的现查保证 —— 事件走
- * {@code SessionRequestLane.submitNonCritical}，<b>关服时允许丢弃</b>，
+ * {@code SessionRequestLane.submitDroppable}，<b>关服时允许丢弃</b>，
  * 只靠事件会 fail-open。判据与计数见 {@link #isReliableSessionAlive} 与
  * {@code UdpSessionManager.droppedOrphanedDatagrams()}。
  *
@@ -137,7 +136,7 @@ public class UdpInboundHandler extends SimpleChannelInboundHandler<DatagramPacke
         // 【使用前校验】D5 的不变量兜底：认领过不等于"还能用" —— 认领它的是另一条通道上的会话，
         // 而那条会话可能已经关了（玩家掉线），此时这条 UDP 会话不该再能发业务消息，
         // 否则"玩家已离线、操作还能到达业务"。
-        // 【为什么不能只靠订阅 SessionCloseEvent】事件走 SessionRequestLane.submitNonCritical，
+        // 【为什么不能只靠订阅 SessionCloseEvent】事件走 SessionRequestLane.submitDroppable，
         // 关服时允许丢弃 → 只靠事件会 fail-open（engine 文档 §二十·十）。
         // 【为什么在这里查而不是在 actor 里】这一层是"源地址 → 会话"的唯一入口，
         // 查在分帧之前，未通过的数据报连累积器都不碰（与未认领那条同一判据）。

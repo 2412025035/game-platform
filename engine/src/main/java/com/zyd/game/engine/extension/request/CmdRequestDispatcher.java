@@ -1,19 +1,19 @@
 package com.zyd.game.engine.extension.request;
 
+import com.zyd.game.engine.api.extension.request.CmdRequestListener;
+import com.zyd.game.engine.api.extension.request.CmdRequestType;
+import com.zyd.game.engine.api.extension.request.pb.ListenCmdPbRequest;
+import com.zyd.game.engine.api.log.EngineLogger;
+import com.zyd.game.engine.api.message.cmd.CmdRequest;
+import com.zyd.game.engine.api.session.Session;
+import com.zyd.game.engine.extension.ExtensionManager;
+
 import java.lang.annotation.Annotation;
 import java.lang.reflect.Method;
 import java.util.Arrays;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantLock;
-
-import com.zyd.game.engine.api.log.EngineLogger;
-import com.zyd.game.engine.api.extension.request.CmdRequestListener;
-import com.zyd.game.engine.api.extension.request.CmdRequestType;
-import com.zyd.game.engine.extension.ExtensionManager;
-import com.zyd.game.engine.api.extension.request.pb.ListenCmdPbRequest;
-import com.zyd.game.engine.api.session.Session;
-import com.zyd.game.engine.api.message.cmd.CmdRequest;
 
 /**
  * 扩展请求分发器，基于命令字(cmd)将请求路由到对应的 {@link CmdRequestListener}。
@@ -82,12 +82,23 @@ public class CmdRequestDispatcher {
 								Arrays.toString(method.getParameterTypes()), Arrays.toString(requiredParameterTypes));
 						continue;
 					}
+					CmdRequestListener listener;
 					try {
-						CmdRequestListener listener = focusOnType.createCmdRequestListener(anno, instance, method);
-						cmd_CmdRequestListener.put(listener.getCmd(), listener);
+						listener = focusOnType.createCmdRequestListener(anno, instance, method);
 					} catch (Throwable t) {
+						// 签名不兼容的已经在上一步 warn 掉了；这里只兜住「监听器构造失败」。
 						EngineLogger.defaultLog.error("<CmdRequestDispatcher> Create CmdRequestListener error. class={}, method={}, type={}.", clazz.getName(),
 								method.getName(), focusOnType, t);
+						continue;
+					}
+					CmdRequestListener existing = cmd_CmdRequestListener.putIfAbsent(listener.getCmd(), listener);
+					if (existing != null) {
+						// 【必须抛，不能静默覆盖】（P0-5，2026-12-04）：过去是 put，两个方法声明同一个 cmd 时
+						// 后者悄悄顶掉前者 —— 现象是「某个 cmd 走的不是预期的方法」，而配置与注解看起来都对。
+						// 它在 try 之外，所以不会被上面那个「构造失败」的 catch 吞掉。
+						throw new IllegalStateException("<CmdRequestDispatcher> 重复注册 cmd=" + listener.getCmd()
+								+ "（type=" + focusOnType + "）：已存在 " + existing
+								+ "，冲突方法=" + clazz.getName() + "#" + method.getName());
 					}
 				}
 			}
@@ -127,7 +138,11 @@ public class CmdRequestDispatcher {
 		try {
 			listener.notify(request, recipient);
 		} catch (Throwable t) {
-			EngineLogger.defaultLog.error("", t);
+			// 【必须带上下文】（P0-5，2026-12-04）：过去这里是 error("", t) —— 控制台上只有堆栈，
+			// 查不出是哪条 cmd、哪个会话、哪条请求。异常不往上传：它在会话的串行上下文里跑，
+			// 抛出去会中断同一个邮箱里后续的消息处理。
+			EngineLogger.defaultLog.error("<CmdRequestDispatcher> dispatch error. type={}, cmd={}, sessionId={}, inByteNum={}",
+					focusOnType, cmd, recipient == null ? null : recipient.getSessionIdKey(), inByteNum, t);
 		}
 	}
 }

@@ -14,6 +14,16 @@
 > **自有目录是 `platform/export/`（工作簿 + 描述符）与 `platform/common_conf/`（产物）** ——
 > 2026-11-29 用户定：描述符跟它读的工作簿放在一起，产物落在 `export/` 的同级 `common_conf`。
 
+> **2026-12-07 变更（A 层导表内核已切换，读前先看这条）**：
+> 内容表（A 层）的导出工具换成 **Luban**，工程在 `platform/export/luban/`，
+> 产物在 `platform/common_conf/server/`（`item_tb*.json` + `manifest.jsonl`），
+> 服务端通过 `-Dcom.zyd.game.configDir` 装载（`ConfigTablesInitial`，两阶段 + 哈希校验 +
+> `reload(Path)` 热更换快照）。生成代码在 `platform/config-tables`。
+> 本文档里「描述符（`*.table.xml`）+ JSONL」的**决策与理由仍然成立**（三层分法、
+> 校验分档、确定性产物、清单防篡改），只是**写侧实现**由自研描述符路径换成了 Luban；
+> 旧路径暂时保留以支持回退，新增表请走 Luban（见 `export/luban/README.md`）。
+> B 层运营参数（§9/§10）**未变**。
+
 ## 0. 一句话
 
 **配置按「谁需要改、多久改一次」分成三层；编辑面统一用 Excel；拆分粒度按「人」和「sheet」，
@@ -849,7 +859,7 @@ TSV 因为制表符就是空白，默认 word-diff 即可逐字段高亮。
 
 **已验证（2026-11-26）**：
 
-- `mvn -pl tools/config-schema,tools/config-export test` → **85 条用例全绿**（8 + 77），`BUILD SUCCESS`；
+- `mvn -pl config-schema,tools/config-export test` → **85 条用例全绿**（8 + 77），`BUILD SUCCESS`；
 - **真实工作簿端到端**（`platform/export/物品/物品表.xlsx` 的 `基础货币` Sheet，190 行 × 16 列，
   声明 16 个字段）：**0 条错误、1 条警告**（63 个公式单元格汇总成一条）；
   导出 `currency.jsonl` **188 行**，键按声明顺序、空值省略、数字不带小数点；
@@ -872,7 +882,7 @@ TSV 因为制表符就是空白，默认 word-diff 即可逐字段高亮。
 
 **读侧落地与复跑（2026-11-26，描述符移入 `config-schema` 之后）**：
 
-- `mvn -pl tools/config-schema,tools/config-export,misc test` → **299 条全绿**（`config-schema` 8 +
+- `mvn -pl config-schema,tools/config-export,misc test` → **299 条全绿**（`config-schema` 8 +
   `config-export` 77 + `misc` 214；跳过的 2 条是需要真实数据库的 JDBC 用例）；
 - 读侧第一版（按描述符校验的 `JsonlLoader`，**已删除**）第一次编译后暴露一个真实缺陷：
   它在校验之后**照样**把行交给 `fromJson`，于是「id 不是整数」变成一句与行号无关的
@@ -886,7 +896,7 @@ TSV 因为制表符就是空白，默认 word-diff 即可逐字段高亮。
 
 **第一个消费方（`currency`）与第二张表（`stuff`）已接上（2026-11-26 下午）**：
 
-- `mvn -pl tools/config-schema,misc,mainserver test` → **797 条全绿**（`config-schema` 8 +
+- `mvn -pl config-schema,misc,mainserver test` → **797 条全绿**（`config-schema` 8 +
   `misc` 221 + `mainserver` 568；跳过的 13 条是需要真实数据库 / 外部环境的用例）；
 - **端到端（真实产物）**：`export/物品/item.prop.table.xml` 一次导出两个产物
   （`currency.jsonl` 188 行、`stuff.jsonl` 15 行，清单两条记录）→

@@ -3,7 +3,6 @@ package com.zyd.game.actor.pool.internal;
 import com.zyd.game.actor.pool.ActorRuntimeConfigTestAccess;
 
 import com.zyd.game.actor.pool.ActorKey;
-import com.zyd.game.actor.pool.ActorMessageLevel;
 import com.zyd.game.actor.pool.ActorRuntimeConfig;
 import com.zyd.game.actor.pool.ActorRuntimeProfile;
 import com.zyd.game.actor.pool.ActorShutdownDisposition;
@@ -54,7 +53,6 @@ public class ActorThreadPoolExecutionTest {
             runtime.submit(
                     ActorKey.of("threadtest", "probe", 1L).encode(),
                     () -> executedOn.complete(Thread.currentThread()),
-                    ActorMessageLevel.CRITICAL,
                     ActorShutdownDisposition.MUST_CONSUME
             );
             Thread worker = executedOn.get(ActorRuntimeTestSupport.MESSAGE_TIMEOUT_SECONDS, TimeUnit.SECONDS);

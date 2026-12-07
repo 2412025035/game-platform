@@ -1,14 +1,12 @@
 package com.zyd.game.actor.internal;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertTrue;
+import org.junit.Test;
 
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import org.junit.Test;
+import static org.junit.Assert.*;
 
 /**
  * <b>模块额度（{@link ModulePermitGate}）的语义</b>：额度用尽即拒绝、释放后可再用、峰值是下界近似。

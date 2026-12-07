@@ -5,6 +5,7 @@ import java.util.concurrent.TimeUnit;
 
 import com.zyd.game.engine.GameServerEngine;
 import com.zyd.game.engine.api.log.EngineLogger;
+import com.zyd.game.engine.api.session.SessionCloseReason;
 import com.zyd.game.engine.transport.NettyDatagramTransportEngine;
 import com.zyd.game.engine.transport.TransportEndpoint;
 import com.zyd.game.engine.transport.tls.TlsContextFactory;
@@ -36,7 +37,7 @@ import io.netty.channel.ChannelHandler;
  *
  * <h2>加密</h2>
  * 本端点<b>明文</b>。{@code tls} 块配在 KCP 端点上会在启动期失败（TLS 只在 TCP/WS 上生效；
- * KCP 的加密是 AEAD over KCP，尚未实现）。这与全仓“绝不静默退回明文”的红线一致。
+ * KCP 端点的加密请用 {@code kcp.aead}（AES-256-GCM，默认关闭、配了就必须生效））。这与全仓「绝不静默退回明文」的红线一致。
  *
  * <h2>认领</h2>
  * 与裸 UDP 共用 {@code UdpClaimRegistry} 与 {@code UdpClaimProtocol}：凭证由可靠通道的业务登录
@@ -52,6 +53,15 @@ import io.netty.channel.ChannelHandler;
  * @see KcpParameters
  */
 public class KcpNettyEngine extends NettyDatagramTransportEngine {
+
+    /**
+     * 安全网扫描周期（毫秒）：只做"死链检测 + 给有待办的会话补挂任务"，<b>不推进</b> KCP。
+     * <p>
+     * 取 1 秒而不是 {@code kcp.interval}：推进已经由 {@link KcpTicker} 按会话按需完成；
+     * 安全网只是兜底（对端彻底静默时的死链发现、以及"漏挂"的自愈）。
+     * 1 秒一次遍历 vs 原来 10ms 一次，空闲场景的唤醒次数约降到 1/100。
+     */
+    private static final long SAFETY_SCAN_PERIOD_MS = 1000L;
 
     private final KcpSessionManager kcpSessionManager;
 
@@ -136,32 +146,48 @@ public class KcpNettyEngine extends NettyDatagramTransportEngine {
     }
 
     /**
-     * 绑定成功后启动“推进 KCP 时钟”的定时器。
+     * 绑定成功后启动"推进 KCP 时钟"的机制（P1-2，2026-12-07：从 10ms 全量扫描改为按需调度）。
      * <p>
-     * <b>为什么在 EventLoop 上调度</b>：KCP 状态只在一条线程上安全（入站、发送、定时器）。
-     * 用共享组里的别的线程会让“入站与定时器并发改状态”，而现象是偶发丢消息。
+     * <b>为什么在 EventLoop 上</b>：KCP 状态只在一条线程上安全（入站、发送、定时器）。
+     * 用共享组里的别的线程会让"入站与定时器并发改状态"，而现象是偶发丢消息。
      * <p>
-     * <b>为什么间隔取 {@code kcp.interval}</b>：KCP 的 {@code update} 内部按 interval 决定
-     * 是否真正 flush；调度得比它更密是空转，更疏则重传/ACK 被拖延。
+     * <b>两件东西</b>：
+     * <ul>
+     *   <li>{@link KcpTicker}：每条会话<b>按需</b>挂推进任务 —— 什么都没待办就不挂
+     *       （空闲连接不再每 10ms 被扫一次）；有 todo 时按 {@code kcp.interval} 醒；
+     *       入站/出站后立即补挂，保证 ACK 与重传的延迟不劣于改造前。</li>
+     *   <li>一个<b>1 秒</b>的安全网：只做「死链检测 + 补挂任务」，<b>不推进</b> KCP。
+     *       对端彻底静默时 {@code channelRead0} 不会再来，死链只能在这里发现；
+     *       它同时是"某次补挂漏了"的自愈路径。</li>
+     * </ul>
+     * 唤醒次数：空闲场景从"每会话每 10ms"降到"每 1s 一次遍历"，约 1/100。
      */
     @Override
     protected void afterBind(Channel channel) {
         int interval = parameters.interval();
+        kcpSessionManager.setTicker(new KcpTicker(channel.eventLoop(), kcpSessionManager, interval));
         this.ticker = channel.eventLoop().scheduleAtFixedRate(() -> {
-            int now = KcpClock.nowMs();
             for (KcpSessionImpl session : kcpSessionManager.sessions()) {
                 try {
-                    session.tick(now);
+                    if (session.isDead()) {
+                        // 死链：重传次数达到上限。这里必须关会话，否则它一直占着会话表与重传窗口，
+                        // 直到空闲踢出（默认小时级）。
+                        EngineLogger.defaultLog.warn("<KcpNettyEngine> KCP 连接已死链（重传次数达到上限），"
+                                + "关闭该会话；客户端需要重新建连：{}", session);
+                        kcpSessionManager.closeSessionAsync(session, SessionCloseReason.KCP_DEAD_LINK, 0);
+                        continue;
+                    }
+                    session.ensureScheduled();
                 } catch (Throwable t) {
-                    // 单个连接的异常不能让整轮定时器停掉（那会让所有连接都不再重传）。
-                    EngineLogger.defaultLog.error("<KcpNettyEngine> 推进 KCP 连接失败：{}", session, t);
+                    // 单个连接的异常不能让整轮扫描停掉（那会让所有连接都不再重传）。
+                    EngineLogger.defaultLog.error("<KcpNettyEngine> 安全网扫描失败：{}", session, t);
                 }
             }
-        }, interval, interval, TimeUnit.MILLISECONDS);
-        EngineLogger.defaultLog.info("<KcpNettyEngine> KCP 定时器已启动（每 {}ms，mtu={}，"
+        }, SAFETY_SCAN_PERIOD_MS, SAFETY_SCAN_PERIOD_MS, TimeUnit.MILLISECONDS);
+        EngineLogger.defaultLog.info("<KcpNettyEngine> KCP 按需推进已启用（刷新间隔 {}ms，安全网 {}ms，mtu={}，"
                         + "nodelay={}，fastResend={}，noCongestionControl={}，wnd={}/{}，claimTimeoutMS={}，"
                         + "加密={}）",
-                interval, parameters.mtu(), parameters.nodelay(), parameters.fastResend(),
+                interval, SAFETY_SCAN_PERIOD_MS, parameters.mtu(), parameters.nodelay(), parameters.fastResend(),
                 parameters.noCongestionControl(), parameters.sndWnd(), parameters.rcvWnd(),
                 parameters.claimTimeoutMS(),
                 parameters.aead() == null ? "明文（kcp.aead 未配置）"

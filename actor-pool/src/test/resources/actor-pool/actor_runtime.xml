@@ -1,156 +1,20 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<ActorRuntimeConfig>
-    <!--
-      本文件是「线程池版」actor（com.zyd.game.actor.pool）的运行时配置。
-      与虚拟线程版（resources/actor/actor_runtime.xml）的差异只有两点：
-        1) Common 多了 sharedWorkerPoolSize / sharedWorkerQueueCapacity（线程池大小与有界队列）；
-        2) 并发窗口会被 sharedWorkerPoolSize 封顶（虚拟线程版不需要，那边窗口不占平台线程）。
+<!--
+  线程池版 actor 的模块用例配置（Phase 2 精简版）。
 
-      Common:
-      - readyQueueCapacity: 中央 ready 队列容量
-      - moduleMaxConcurrentTasks:
-          模块级入口的并发额度（ModuleActorEntry）【默认值】：没有在下面 <Module> 里单独列出的
-          模块用这个值。这个值【逐字生效】，不被窗口按分母收敛；取而代之的是一条显式的
-          预算校验：同一档位上 Σ(各模块额度) 必须 <= 窗口，否则模块登记期【直接抛异常】
-          并在消息里列出逐模块清单。取值口径：额度 ≈ 目标到达率 × 单条服务时长 × 安全系数
-          （Little's Law），且同一档位各模块额度之和 <= 窗口。
-      - windowFactor: 并发窗口自动推导倍数，窗口 = availableProcessors × windowFactor。
-          口径是 Little's Law：窗口 ≈ 目标吞吐 × 单条消息等待时长，与核数无关。
-          注意本包（线程池版）里这个乘积会被 sharedWorkerPoolSize 封顶，见下。
-      - sharedWorkerPoolSize:
-          【线程池版独有】全局共享工作线程池大小（平台线程数）。它是全进程真正并行的
-          mailbox 数上限，也是窗口的封顶值：实际窗口 = min(核数 × windowFactor, 本值)。
-          被封顶时会打一条 WARN（带请求值与池大小）。
-          取值口径：每个正在执行的 mailbox 占住一个平台线程，所以这里就是"并发总量"。
-          约束（重要）：本池是【所有档位共享】的，严格的关系是
-              Σ(各档位窗口) <= sharedWorkerPoolSize
-          因为档位是懒创建的，配置侧无法自动校验，所以要在改 windowFactor / 池大小时
-          自己算一遍：启动日志里每个档位都会打一行 window resolved（含 workerPoolSize）。
-      - sharedWorkerQueueCapacity:
-          【线程池版独有】共享工作线程池的有界队列容量。池与队列都满时由
-          CallerRunsPolicy 交给提交方（该 runtime 的 dispatcher 线程）执行 ——
-          这是有意的（丢任务比排队更糟），代价是 dispatcher 会短暂停止调度其它 actor，
-          所以队列不要配得过小。0 会在加载期直接失败。
-    -->
+  <Common>/<Global>/<Sworn> 全部可选；这里只保留 "与默认不同或需要显式断言" 的键。
+  已从配置面移除的内部调度旋钮（minWindowFactor / mailboxRecyclerCheckMs / recycleTrigger /
+  recycleCountTrigger* / recyclePressure*）写出来会按未知属性启动期失败，不再静默忽略。
+-->
+<ActorRuntimeConfig>
     <Common readyQueueCapacity="65536"
-            moduleMaxConcurrentTasks="48"
+            moduleMaxConcurrentTasks="8"
             windowFactor="32"
             sharedWorkerPoolSize="512"
             sharedWorkerQueueCapacity="2048"/>
 
-    <!--
-      Profile 字段说明（Global / Sworn 均适用）：
-      - maxConcurrentTasks:
-          0 或不填 = 按机器核数自动推导，再按 sharedWorkerPoolSize 封顶
-          >0       = 显式指定并发窗口（仍会被 sharedWorkerPoolSize 封顶，并打 WARN）
-          说明：窗口是"可运行 mailbox 上限"，不是"线程数上限" —— 本包的线程数上限是
-          sharedWorkerPoolSize，窗口只决定"这个档位能占多少"（档位间的公平性）。
-      - windowFactor / minWindowFactor:
-          逐档位的推导倍数与下界（0 或不填 = 继承 Common.windowFactor 与代码默认下界 32）。
-          本文件两档位都不写，直接继承 —— 于是 倍数 = 下界 = 32，不会出现
-          "minWindowFactor overrides windowFactor" 的 WARN。
-          注意 32 是代码默认下界（ActorRuntimeDefaults.MIN_AUTO_WINDOW_FACTOR），
-          它来自虚拟线程版的实测口径；本包（线程池版）里这个乘积会被
-          sharedWorkerPoolSize 封顶，所以想真正放大窗口必须先抬池大小。
-      - maxMessagesPerSchedule:
-          单次调度时间片最多消费消息数；越小越公平（单个 actor 占位时间越短）、尾延迟越稳。
-          窗口放大到几百之后，该项决定"一个 actor 一次能连续占用多少个窗口名额"，
-          不建议跟着窗口等比放大，保持十几到几十即可。
-      - mailboxCapacity: 单个 actor 邮箱容量上限（有界背压）
-      - lifecycle: 默认生命周期策略（本档位所有 actor 的兜底），取值是策略枚举名：
-          ALWAYS_ALIVE = 不回收（当前生产值）
-          IDLE_5_MIN / IDLE_30_MIN / IDLE_2_HOUR = 空闲对应时长后回收
-          不认识的名字会回退成 ALWAYS_ALIVE 并在启动日志里打一条 WARN（带合法清单）。
-          回退保留是有意的（配错不该让服务起不来），但"回收被静默关掉"是查不到的，
-          所以必须留下痕迹。判据：启动日志里搜 unknown lifecycle。
-          档位时长写在枚举里（ActorLifecyclePreset），配置里不再有"自定义时长"入口；
-          业务要别的时长就在代码里用 new ActorIdleTimeoutPolicy(name, Duration)。
-      - mailboxRecyclerCheckMs: 回收扫描周期（毫秒），这是扫描周期的【唯一】来源
-          >0 表示强制使用该扫描周期
-          <=0 表示用代码兜底值（30s）
-          注意：它不再从"生命周期策略建议的周期"推导 —— 一个 runtime 只有一个回收线程，
-          而策略是按 actor 可覆盖的，策略里的周期对任何 per-actor 覆写都是死值。
-          所以"改成 IDLE_* 档位"不会自动把扫描周期变稀，需要更稀就显式配这一项。
-      - recycleTrigger（扫描触发预设，runtime 级，取值是枚举名）：
-          FIXED_INTERVAL_ONLY        仅固定周期扫描
-          COUNT_THRESHOLD_COOLDOWN   仅数量阈值触发（无周期节拍）
-          HYBRID_INTERVAL_AND_COUNT  周期 + 数量
-          RESOURCE_PRESSURE_ONLY     仅资源压力触发（无周期节拍）
-          HYBRID_ALL                 周期 + 数量 + 压力（当前生产值）
-          不认识的名字会回退成 HYBRID_INTERVAL_AND_COUNT 并打一条 WARN（带合法清单）。
-          响应延迟：数量/压力通道命中后会【立刻】发起一次扫描（不再等下个节拍）；
-          只有周期通道受 mailboxRecyclerCheckMs 约束。三条通道各自请求了多少次扫描可以在
-          ActorRecycleStats 里读到（triggeredByTick / triggeredByCount / triggeredByPressure），
-          所以"配了却没生效"可以直接看出来，不用靠猜。
-          另外：一轮【全量】扫描的目标耗时是 300s（批量按 actor 数自适应），
-          所以"某个 actor 刚变得可回收"到"被扫到"的最坏延迟约等于一轮全量。
-      - recycleCountTriggerThreshold:
-          仅数量型触发策略使用：达到阈值后才有触发资格（0 表示关闭）
-      - recycleCountTriggerMinGrowth:
-          仅数量型触发策略使用：与上次触发相比，至少新增多少 actor 才允许再次触发
-      - recycleCountTriggerCooldownMs:
-          仅数量型触发策略使用：兜底节拍（不是两次触发之间的硬下限）——
-          距上次触发已过该时长，或新增 actor 达到 recycleCountTriggerMinGrowth，满足其一即触发
-      - recyclePressurePermitUsagePercent:
-          仅压力型触发策略使用：并发许可使用率达到阈值时触发（0 到 100）
-      - recyclePressureReadyQueueUsagePercent:
-          仅压力型触发策略使用：ready 队列占用率达到阈值时触发（0 到 100）
-      - recyclePressureTriggerCooldownMs:
-          仅压力型触发策略使用：两次压力触发之间的最小冷却时间（毫秒）
-    -->
-    <Global maxConcurrentTasks="0"
-            maxMessagesPerSchedule="24"
-            mailboxCapacity="2048"
-            lifecycle="ALWAYS_ALIVE"
-            mailboxRecyclerCheckMs="-1"
-            recycleTrigger="HYBRID_ALL"
-            recycleCountTriggerThreshold="10000"
-            recycleCountTriggerMinGrowth="500"
-            recycleCountTriggerCooldownMs="180000"
-            recyclePressurePermitUsagePercent="90"
-            recyclePressureReadyQueueUsagePercent="80"
-            recyclePressureTriggerCooldownMs="10000"/>
+    <Global maxConcurrentTasks="0" maxMessagesPerSchedule="24" mailboxCapacity="2048" lifecycle="ALWAYS_ALIVE"/>
+    <Sworn maxConcurrentTasks="0" maxMessagesPerSchedule="24" mailboxCapacity="1024" lifecycle="ALWAYS_ALIVE"/>
 
-    <Sworn maxConcurrentTasks="0"
-           maxMessagesPerSchedule="24"
-           mailboxCapacity="1024"
-           lifecycle="ALWAYS_ALIVE"
-           mailboxRecyclerCheckMs="-1"
-           recycleTrigger="HYBRID_ALL"
-           recycleCountTriggerThreshold="3000"
-           recycleCountTriggerMinGrowth="200"
-           recycleCountTriggerCooldownMs="180000"
-           recyclePressurePermitUsagePercent="85"
-           recyclePressureReadyQueueUsagePercent="75"
-           recyclePressureTriggerCooldownMs="10000"/>
-
-    <!--
-      Module（可选，可写多个）：按模块覆盖并发额度。没写的模块继续用 Common.moduleMaxConcurrentTasks。
-
-      生效条件（很重要，写错会"配了没生效"）：模块必须以"按配置解析"的方式声明额度，
-      即构造器传 ModuleActorEntry.MODULE_PERMIT_FROM_CONFIG；模块在代码里写了显式数字时
-      显式数字优先。启动日志里每个模块都会打一行：
-        <ModuleActorEntry> module permit ready, module=..., requested=..., effective=..., source=...
-      source=override(<Module>) 表示这条覆盖生效了。
-
-      预算校验：同一档位上 Σ(各模块额度) <= 窗口，否则登记期直接抛异常并列出逐模块清单。
-      本文件默认窗口是 核数 × 16 再按 384 封顶（12 核 = 192），所以额度之和要按这个数算。
-
-      模板（数值必须来自线上观测或压测推算，不要照抄示例数字）：
-      <Module name="sworn_user"   maxConcurrentTasks="?"/>   高频、每条极短
-      <Module name="sworn_team"   maxConcurrentTasks="?"/>   中频、每条含 DB 往返
-      <Module name="sworn_global" maxConcurrentTasks="?"/>   跨服网关：低频但每条一道 RMI
-
-      怎么拿这些数字：打开观测面（-Dcom.zyd.game.actor.pool.observe=true，放在 VM 选项而不是程序实参），
-      框架会每 60 秒打印一行每个模块的额度使用情况，判据用 denied（本周期被额度挡回去的次数）：
-        denied > 0 持续出现           则额度不够，加大该模块的值
-        denied 恒为 0 且 peak 低      则额度有富余，可以调小
-        denied 恒为 0 且 usage 贴顶   先确认吞吐是否已到平台期（也可能下游到顶了）
-      注意 peak = 0 是"本周期未观察到额度获取"，属于数据不足，不能解释成"额度配大了"。
-    -->
-    <!--
-      用例专用：断言"覆盖值生效、未覆盖的走默认值"（ActorRuntimeConfigTest / ActorRuntimeConfigModuleOverrideTest）。
-      7 必须 <= 窗口（本文件 window = min(核数 × 32, sharedWorkerPoolSize=512)），否则登记期会抛预算校验异常。
-    -->
     <Module name="actor_test_override" maxConcurrentTasks="7"/>
 </ActorRuntimeConfig>

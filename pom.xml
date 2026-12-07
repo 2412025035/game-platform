@@ -125,11 +125,21 @@
              → actor-virtual（虚拟线程版，底层，不依赖任何自有模块）
              → actor-pool（线程池版，同样不依赖任何自有模块）→ engine-api（契约）→ engine → engine-demo -->
         <module>base-util</module>
-        <!-- tools：工具链聚合（不随游戏服上线运行的模块），装 config-schema 与 config-export。
-             它排在 misc 之前，是因为 config-schema 是 misc 的依赖（契约模块，零第三方依赖）——
-             写侧（config-export）与读侧（misc）共用同一份描述符与问题模型。
+        <!-- config-schema：配置契约（描述符 / 类型文法 / 一条配置问题）。
+             被 mainserver（生产运行时）与 tools/config-export（写侧工具）同时依赖，
+             所以不放在 tools/ 下 —— tools/ 的判据是「不随游戏服上线运行」。
+             判据与取舍见 config-schema/pom.xml 顶部注释。 -->
+        <module>config-schema</module>
+        <!-- tools：工具链聚合（不随游戏服上线运行的模块），装导表工具与离线 SQL 控制台。
+             导表的内核已是 Luban（外部工具，产物在 common_conf/server）；
+             旧的描述符路径仍留在 config-export 里，作为回退。
              分层理由见 tools/pom.xml 顶部注释。 -->
         <module>tools</module>
+        <!-- config-tables：内容表（策划配置）的生成代码与只读装载。
+             由导表工具（Luban）生成的强类型表 + 清单校验（sha256）+ 不可变快照。
+             它在 misc 之前、mainserver 之前：mainserver 依赖它装载物品等内容表；
+             它只依赖 gson，不依赖 misc / data / engine，所以位置只要求「在 mainserver 之前」。 -->
+        <module>config-tables</module>
         <!-- misc：公共领域层（区服目录 / 战区规则 / 已发布快照 / 发布契约 / 配置缓存端口 / 时间参数）。
              游戏服 / GM / 跨服 / 战斗服共用；它依赖数据层（配置缓存与对象存储要读写表），
              但**不认识** engine / actor / mainserver。 -->
@@ -145,6 +155,7 @@
               server-rpc 依赖 rpc-core、misc 与 data-support，排在它们之后（它同时装战区的协议面与 JDBC 存储实现）。 -->
         <module>rpc-core</module>
         <module>server-rpc</module>
+        <module>crossserver</module>
         <module>protobuf-support</module>
         <module>actor-virtual</module>
         <module>actor-pool</module>

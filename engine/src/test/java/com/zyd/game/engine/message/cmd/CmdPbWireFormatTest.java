@@ -1,26 +1,24 @@
 package com.zyd.game.engine.message.cmd;
-import com.zyd.game.engine.api.message.cmd.CmdPbResponse;
 
-import static org.junit.Assert.assertArrayEquals;
-import static org.junit.Assert.assertEquals;
+import com.zyd.game.engine.api.buffer.MyByteBuffer;
+import com.zyd.game.engine.api.constants.ConfigConst;
+import com.zyd.game.engine.api.message.MessageCreator;
+import com.zyd.game.engine.api.message.MessageTypes;
+import com.zyd.game.engine.api.message.cmd.CmdPbResponse;
+import com.zyd.game.protobuf.support.Message;
+import com.zyd.game.protobuf.support.ProtobufMessage;
+import io.netty.buffer.ByteBuf;
+import io.netty.buffer.ByteBufUtil;
+import io.netty.buffer.Unpooled;
+import org.junit.BeforeClass;
+import org.junit.Test;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 
-import org.junit.BeforeClass;
-import org.junit.Test;
-
-import com.zyd.game.protobuf.support.Message;
-import com.zyd.game.protobuf.support.ProtobufMessage;
-import com.zyd.game.engine.api.buffer.MyByteBuffer;
-import com.zyd.game.engine.api.constants.ConfigConst;
-import com.zyd.game.engine.api.message.MessageCreator;
-import com.zyd.game.engine.api.message.MessageTypes;
-
-import io.netty.buffer.ByteBuf;
-import io.netty.buffer.ByteBufUtil;
-import io.netty.buffer.Unpooled;
+import static org.junit.Assert.assertArrayEquals;
+import static org.junit.Assert.assertEquals;
 
 /**
  * 扩展 Protobuf 消息族的<b>字节级</b>回归用例。

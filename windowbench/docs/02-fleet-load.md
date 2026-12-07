@@ -434,7 +434,7 @@ java @target\arg-fleet.txt --script=sworn-write --players=200 --duration=180
 | 模块 | 适配器 | 走的路径 |
 |---|---|---|
 | `sworn_team` | `loads.SwornTeamActorLoad` | `SwornTeamActorModule.planQuit(...)`（生产 `handlerQuitSwornTeam` 用的就是它） |
-| `sworn_global` | `loads.SwornGlobalActorLoad` | `SwornGlobalActorGateway.dispatchTeamCritical/dispatchUserCritical` |
+| `sworn_global` | `loads.SwornGlobalActorLoad` | `SwornGlobalActorGateway.dispatchTeam/dispatchUser` |
 
 ```
 java @target\gate-team-args.txt      # = moduleGate --adapterClass=…SwornTeamActorLoad   --targetModule=sworn_team

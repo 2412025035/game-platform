@@ -5,10 +5,8 @@ import org.junit.Test;
 import java.util.List;
 import java.util.Locale;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
 import static com.zyd.game.windowbench.Throws.assertThrows;
-import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.*;
 
 /**
  * 模块额度建议的回归。

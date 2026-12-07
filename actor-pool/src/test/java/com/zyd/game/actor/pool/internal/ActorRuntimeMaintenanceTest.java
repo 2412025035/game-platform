@@ -236,7 +236,7 @@ public class ActorRuntimeMaintenanceTest {
         }
 
         private java.util.concurrent.CompletableFuture<Integer> invoke(long actorId) {
-            return invokeCritical(ActorKey.of("actortest-observability", "team", actorId), () -> 1);
+            return invoke(ActorKey.of("actortest-observability", "team", actorId), () -> 1);
         }
     }
 }

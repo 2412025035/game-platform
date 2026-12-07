@@ -240,6 +240,27 @@ public final class Kcp {
         return nsndBuf + nsndQue;
     }
 
+    /**
+     * 是否还有<b>需要 flush 出去</b>的东西：待发数据 / 已发未确认数据 / 待回 ACK / 窗口探测。
+     *
+     * <h2>为什么需要它（P1-2 时间轮，2026-12-07）</h2>
+     * {@link #check(int)} 在 {@code updated == 0} 时返回 {@code current}，如果直接把它当
+     * "下次到期时间"，空闲连接会每毫秒醒一次（忙等）。调用方应当先问本方法：
+     * <b>什么都要发</b>时完全不需要定时器（既不用 flush ACK，也没有要重传的分段），
+     * 只有需要时才按 {@link #interval()} 推进。
+     * <p>
+     * <b>为什么包含 {@code tsProbe}/{@code probeWait}</b>：对端通告窗口为 0 时，KCP 靠周期性的
+     * 窗口探测来恢复；那也是一种"有待办"，不能因为没数据就停掉。
+     * <p>
+     * <b>不包含 {@code updated}</b>：{@code updated == 0} 只表示"还没调用过 update"，而
+     * {@code send()} 进的是 {@code sndQueue} —— 那正是需要一次 update/flush 的情形。
+     *
+     * @return 有需要 flush 的内容时返回 {@code true}
+     */
+    public boolean pendingOutput() {
+        return ackCount > 0 || !sndQueue.isEmpty() || !sndBuf.isEmpty() || tsProbe != 0 || probeWait != 0;
+    }
+
     /** 接收队列里已就绪的分段数。 */
     public int rcvQueueSize() {
         return nrcvQue;

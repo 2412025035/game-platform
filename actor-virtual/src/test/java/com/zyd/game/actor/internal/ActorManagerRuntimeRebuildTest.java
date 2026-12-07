@@ -69,7 +69,7 @@ public class ActorManagerRuntimeRebuildTest {
         }
 
         private CompletableFuture<Integer> invoke() {
-            return invokeCritical(ActorKey.of(MODULE, "team", 1L), () -> 7);
+            return invoke(ActorKey.of(MODULE, "team", 1L), () -> 7);
         }
     }
 }

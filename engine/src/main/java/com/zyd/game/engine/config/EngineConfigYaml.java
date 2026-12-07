@@ -33,6 +33,26 @@ public class EngineConfigYaml {
     private boolean enableXtPBResponseWithSeq = false;
 
     /**
+     * Netty IO（worker）线程数。<b>0 = 沿用 {@code ConfigConst.NIO_EVENT_LOOP_THREAD_NUM}</b>
+     * （保持改造前行为）；正数 = 显式指定；负数 = 启动期失败（见 {@code EngineConfig#getIoWorkerThreads()}）。
+     * <p>
+     * 它只决定共享 event loop 组的<b>首次创建</b>：组是进程级共享的，
+     * 第二个引擎传不同的值不会重建（只会告警），见 {@code TransportEventLoopGroups#acquire(int)}。
+     */
+    private int ioWorkerThreads = 0;
+
+    /**
+     * 优雅停服的宽限期（毫秒）。{@code 0}（默认）= 立即停服（与改造前一致）。
+     * <p>
+     * 大于 0 时，停服分两步：① 先停监听、并等"已入队的请求"排空（最多这么久）；
+     * ② 再回滚命令链、关闭会话。它只影响停服时长，不影响协议与线格式。
+     * <p>
+     * <b>为什么默认 0</b>：升级一次部署不该因为多出一个等待而变慢；需要"给客户端发停服公告"
+     * 或"把在途请求做完"的部署再显式打开。
+     */
+    private int shutdownDrainTimeoutMS = 0;
+
+    /**
      * IP 白名单文件名（相对工作区目录；{@code null} = 没配）。
      * <p>
      * <b>2026-10-12 新增字段</b>：在此之前这两个名字只由 {@code EngineConfig.getConfigValueByKey("IPWhiteFile")}
@@ -94,6 +114,12 @@ public class EngineConfigYaml {
 
     public int getTcpTotalMaxConnLimit() { return tcpTotalMaxConnLimit; }
     public void setTcpTotalMaxConnLimit(int tcpTotalMaxConnLimit) { this.tcpTotalMaxConnLimit = tcpTotalMaxConnLimit; }
+
+    public int getIoWorkerThreads() { return ioWorkerThreads; }
+    public void setIoWorkerThreads(int ioWorkerThreads) { this.ioWorkerThreads = ioWorkerThreads; }
+
+    public int getShutdownDrainTimeoutMS() { return shutdownDrainTimeoutMS; }
+    public void setShutdownDrainTimeoutMS(int shutdownDrainTimeoutMS) { this.shutdownDrainTimeoutMS = shutdownDrainTimeoutMS; }
 
     public boolean isEnableXtPBResponseWithSeq() { return enableXtPBResponseWithSeq; }
     public void setEnableXtPBResponseWithSeq(boolean enableXtPBResponseWithSeq) { this.enableXtPBResponseWithSeq = enableXtPBResponseWithSeq; }

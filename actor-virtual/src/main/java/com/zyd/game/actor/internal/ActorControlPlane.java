@@ -31,7 +31,8 @@ public final class ActorControlPlane {
      * 用虚拟线程的原因：业务消息体可能出现阻塞（DB/IO），虚拟线程在阻塞时让出 carrier，
      * 因此"并发窗口"可以远大于物理核数而不会把平台线程耗尽。
      */
-    public static final ExecutorService VIRTUAL_THREAD_EXECUTOR = Executors.newVirtualThreadPerTaskExecutor();
+    public static final ExecutorService VIRTUAL_THREAD_EXECUTOR =
+            Executors.newThreadPerTaskExecutor(Thread.ofVirtual().name("actor-vt").factory());
     /**
      * 控制面定时线程池的核心线程数。我把它定成 2：1 会让"立即扫描"排队，3 以上只会增加争抢。
      */

@@ -51,6 +51,8 @@ public enum EngineConfigFile {
 			"tcpInByteNumLimit",
 			"tcpMaxConnLimitPerIP",
 			"tcpTotalMaxConnLimit",
+			"ioWorkerThreads",
+			"shutdownDrainTimeoutMS",
 			"enableXtPBResponseWithSeq",
 			"ipWhiteFile",
 			"ipBlockFile",

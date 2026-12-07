@@ -296,6 +296,12 @@ tcpServerPort: 61234
 tcpInByteNumLimit: 65536
 tcpMaxConnLimitPerIP: 1000000000
 tcpTotalMaxConnLimit: 10000
+# Netty IO（worker）线程数：0 = 内置默认（4，保持改造前行为）；正数才是指定值；负数启动期失败。
+# 组是进程级共享的，只在首次创建时生效（同一进程里改它需要重启）。
+ioWorkerThreads: 0
+# 优雅停服宽限期（毫秒）：0 = 立即停服；正数 = 先停监听并等在途请求排空（最多这么久）再关闭。
+# 观察者可覆写 onServerDraining() 在这一步广播停服公告。
+shutdownDrainTimeoutMS: 0
 
 session:
   validateTimeoutMS: 60000     # 登录校验窗口
@@ -404,6 +410,8 @@ log4j-api-2.26.1.jar  log4j-core-2.26.1.jar  log4j-slf4j2-impl-2.26.1.jar
 | `tcpInByteNumLimit` | — | 单个上行帧长度上限；UDP 的接收缓冲默认 = `4 + 它` |
 | `tcpMaxConnLimitPerIP` | — | 单 IP 连接上限 |
 | `tcpTotalMaxConnLimit` | — | 总连接上限 |
+| `ioWorkerThreads` | `0` | 共享 event loop 组的 worker 线程数：`0` = 内置默认（4，改造前行为）、正数 = 指定、负数 = 启动期失败。**只在组首次创建时生效**（进程级共享） |
+| `shutdownDrainTimeoutMS` | `0` | 优雅停服宽限期（毫秒）：`0` = 立即停服；正数 = 先停监听、等在途请求排空（最多这么久）再回滚。观察者可覆写 `onServerDraining()` 广播停服公告 |
 | `enableXtPBResponseWithSeq` | `false` | 响应是否带序号（与客户端约定一致才行） |
 | `ipWhiteFile` / `ipBlockFile` | 不配 = 空名单 | 相对**工作区目录**；每行一个 IP，段写 `192.168.1.1-3`（不是 `1.1-1.3`） |
 | `session.validateTimeoutMS` | — | 登录校验窗口 |
@@ -517,18 +525,24 @@ serverObserver:
   className: "com.example.MyServerObserver"
 ```
 
-### 3.5 游戏服的 JSONL 配置（`com.zyd.game.jsonlConfigDir`，可选）
+### 3.5 游戏服的内容表配置（`com.zyd.game.configDir`，可选）
 
-`mainserver` 的货币等配置由导表工具生成 `.jsonl`，启动时读一次 —— 与上面引擎的 5 个 yaml 无关。
-工作簿与描述符在 `platform/export/`，产物在 `platform/common_conf/`（同级的兄弟目录）。
+`mainserver` 的货币、材料等配置由 **Luban** 生成「内容表产物」，启动时读一次 ——
+与上面引擎的 5 个 yaml 无关。Luban 工程在 `platform/export/luban/`，
+产物在 `platform/common_conf/server/`。
 
 | 项 | 内容 |
 |---|---|
-| 系统属性 | `-Dcom.zyd.game.jsonlConfigDir=<目录>`；**不设 = 不加载**（老部署件里没有这些产物） |
-| 目录内容 | `<表名>.jsonl` + `manifest.jsonl`（sha256），两者必须一起部署；当前是 `currency.jsonl` + `stuff.jsonl` |
-| 从哪来 | `platform/export/物品/item.prop.table.xml` + 同目录的 `物品表.xlsx` → 导出到 `platform/common_conf/` |
-| 配了但不对 | 启动失败并指名文件 / 行号 / 列名（不会跳过坏行；清单里少一张表也失败） |
-| 判据 | 启动日志 `<JsonlConfigInitial> 已装载 currency 188 行、stuff 15 行` |
+| 系统属性 | `-Dcom.zyd.game.configDir=<目录>`；**不设 = 不加载**（老部署件里没有这些产物）。旧名 `com.zyd.game.jsonlConfigDir` 仍被接受（新名优先） |
+| 目录内容 | `item_tb<表名>.json` + `manifest.jsonl`（sha256 + 字节数），必须一起部署；当前是 `item_tbcurrency.json`（188 行）+ `item_tbstuff.json`（15 行） |
+| 从哪来 | `platform/export/luban/` 的 Excel → `LubanExportMain` 导出（见 `export/luban/README.md`） |
+| 配了但不对 | 启动失败并指名文件 / 期望与实际哈希 / 缺哪张表 / 业务规则第几条（不跳过坏行；不会「少几张表也能跑」） |
+| 判据 | 启动日志 `<ConfigTablesInitial> 已装载内容表（snapshot=xxxxxxxxxxxx，currency 188 行、stuff 15 行）` |
+| 热更 | 管理命令 `reload_tables <目录或 zip> [persist]`；`check` 只校验。详见 §4.2 |
+
+**热更语义是「换一份快照」**：`reload_tables` 会先校验整份产物（哈希 + 字段 + 跨表规则），
+通过后才原子替换内存里的表；任何一步失败都**保留旧配置**。加 `persist` 才会写回配置目录
+（不加则重启后回到磁盘上那一份）。
 
 装载后这两张表就是**物品定义的来源**：货币的「物品上限」→ 持有上限（0 或没配 = 不限）；
 材料没有持有上限列（它的「堆叠上限」是背包格子怎么装），所以按不限处理。
@@ -745,7 +759,7 @@ java -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 `
 | 谁处理 | 命令 | 说明 |
 |---|---|---|
 | **引擎**（`AdminMessageHandler` 的 `switch`，**不投事件总线**） | `shutdown`、`stop`、`reload_ip_block_file`、`reload_ip_white_file`、`reload_proto` | 这几条**不在**业务命令表里，但客户端发过来就能用 |
-| **业务**（`AdminCommandDispatcher`，14 条） | `print_admin`、`kick_out_user`、`print_user`、`print_offlineUser`、`remove_offline_user`、`cheat_user`、`copyright`、`shell`、`adjust_request_worker_size`、`print_info`、`reload_config`、`config_version`、`init_robot`、`warzone_status` | 由扩展 `EngineAdminExtension` 建表并分派；`print_admin` 会打印当前全部命令 |
+| **业务**（`AdminCommandDispatcher`，15 条） | `print_admin`、`kick_out_user`、`print_user`、`print_offlineUser`、`remove_offline_user`、`cheat_user`、`copyright`、`shell`、`adjust_request_worker_size`、`print_info`、`reload_config`、`reload_tables`、`config_version`、`init_robot`、`warzone_status` | 由扩展 `EngineAdminExtension` 建表并分派；`print_admin` 会打印当前全部命令 |
 
 > 判据：**「命令表里没有」不等于「不能用」**。`reload_proto` 就是例子 —— 引擎在投事件总线之前
 > 已经把它处理掉了。要确认一条命令能不能用，从客户端发一条看应答，别读服务端的注册表。
@@ -754,6 +768,9 @@ java -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 `
 
 | 我要… | 命令 | 怎么确认生效 |
 |---|---|---|
+| **换一份内容表产物**（货币/材料等），不重启 | `reload_tables <目录或 zip>` | 应答 `已生效（未落盘…）：snapshot=xxxxxxxxxxxx，currency 188 行、stuff 15 行`；回车里的快照前缀应与 `manifest.jsonl` 的哈希前 12 位一致 |
+| 换完还要**让重启也用新的** | `reload_tables <目录或 zip> persist` | 应答 `已落盘并生效（目录 …）`；到该目录看 `manifest.jsonl` 已被替换 |
+| 只想先确认这份产物能不能装 | `reload_tables check <目录或 zip>` | 应答 `校验通过（未生效）：snapshot=…`；失败时回 `17` 并写出原因，**旧配置不动** |
 | 改完 `CommonConfig` / `PackageStateConfig` 不想等 30 秒 | `reload_config` | 应答正文 `commonKeys=N packageStateRows=M status=common[...] packageState[...]`；随后 `print_info` 里 `configReload:common[rounds=]` 的轮数**必须比之前大** |
 | 改完配置还要**让在线玩家退出**、重连时拿新内容 | `reload_config kick` | 应答在刷新摘要后面多一段 `kicked=N`；玩家客户端收到「游戏配置已更新，请重新登录获取最新内容。」后断线，服务端日志 `closeReason=config_updated` |
 | 换协议文件（`.ds` / 映射表）不重启 | `reload_proto` | 应答 `handlers=N failures=0`；有失败时回 `17` 并把 `type=…: 根因` 带在正文里 |
@@ -1371,7 +1388,9 @@ EventLoop，配置级）；② 会话处理 offload 到线程池（引擎侧改�
 | 启动报缺 proto 描述符/映射 | 两个 proto 系统属性没配 | 配 `protoDescSetPath` / `protoMappingPath` |
 | 改了配置但没生效 | 改的不是引擎在读的那份 | 看启动日志里的 `configPath`；注意"工作区目录同名文件"会覆盖 |
 | `tcpServerPort` 改了没用 | 配了 `transportEngines`，端口由端点决定 | 改端点的 `port`（日志里会有告警指名这一点） |
-| 设了 `-Dcom.zyd.game.jsonlConfigDir` 但启动失败 | 目录里缺 `manifest.jsonl`、产物被手改过（sha256 不符）、或某行不满足业务规则 | 按消息里的路径 / 行号 / 列名处理；产物重新导一次，**清单与产物一起拷**（见 3.5） |
+| 设了 `-Dcom.zyd.game.configDir` 但启动失败 | 目录里缺 `manifest.jsonl`、产物被手改过（sha256 不符）、缺表、或某条不满足业务规则 | 按消息里的文件 / 期望与实际哈希 / 列名处理；产物重新导一次，**清单与产物一起拷**（见 3.5） |
+| `reload_tables` 回 `17` | 产物校验没过（哈希 / 缺表 / 业务规则），或 zip 解压失败、路径不存在 | 正文直接写着原因；**旧配置保持不变**。先用 `reload_tables check <路径>` 单独校验 |
+| `reload_tables … persist` 成功但重启后回退了 | 没加 `persist`，或本进程的 `-Dcom.zyd.game.configDir` 指向别处 | 应答里会写「已落盘并生效（目录 …）」；没写 `persist` 时明确回「未落盘，重启会回到磁盘上的那一份」 |
 | 启动报端口重复 / 端口非法 | 两个端点同端口，或端点没写 `port` | 按报错里的"第几项"改 |
 | 配了 TLS，日志却写 `(明文)` | `tls` 块没落在该端点下（缩进/层级错） | 对照 3.3 的缩进；配错键会启动期失败，不会静默 |
 | 浏览器连不上 | 裸 UDP / KCP 浏览器不支持 | H5 用 WebSocket（`wss://`） |
@@ -1470,3 +1489,18 @@ EventLoop，配置级）；② 会话处理 offload 到线程池（引擎侧改�
 | 自有引擎基准的全部细节 | `platform/windowbench/docs/04-own-engine-baseline.md` |
 | 舰队（fleet）模式 | `platform/windowbench/docs/02-fleet-load.md` |
 | 第三方许可（KCP 是 MIT 移植） | `../THIRD-PARTY-LICENSES.md`（在 `platform/` 下；仓库根其它目录不适用本许可） |
+
+## 接入监控（可选，`EngineMetrics`）
+
+`engine-api` 提供 `com.zyd.game.engine.api.metrics.EngineMetrics`（全部 default 方法，未注册时是 `NOOP`）。
+在 `engine.start()` 之前注册即可拿到：入站帧 / 出站响应计数、请求分发耗时与成功标记、背压拒绝数、会话开/关数。
+
+```java
+engine.setMetrics(new EngineMetrics() {
+    @Override public void onRequestRejected() { rejectedCounter.increment(); }
+});
+```
+
+约束（这些方法在热路径上被调用）：实现里不要阻塞、不要抛异常、不要拼接字符串；
+线程由引擎侧决定（Netty EventLoop / 会话调度线程），实现必须线程安全。
+业务耗时**不在** `onRequestHandled` 里（异步处理器只把任务入队就返回），请在业务侧自行埋点。

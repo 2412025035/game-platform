@@ -48,7 +48,7 @@
 | 模块 | 说明 |
 |---|---|
 | `base-util` | 通用工具：字符串判空、MD5、前置校验、结构化日志模型 |
-| `tools/config-schema` | 配置契约：字段与表描述符、类型定义、校验问题模型（不随游戏服上线，但被 `misc` 依赖） |
+| `config-schema` | 配置契约：字段与表描述符、类型定义、校验问题模型。被 `mainserver` 运行时与 `tools/config-export` 同时依赖，所以**不在** `tools/` 下 |
 | `tools/config-export` | 导表工具：校验 Excel 并导出 JSONL 与清单（独立进程，不进服务端运行时） |
 | `tools/sql-console` | 离线 SQL 控制台：本机页面里连库、执行 SQL、看结果、导出 CSV；批量改结构复用 `ops-toolkit` 的发现逻辑（独立进程，不进服务端运行时） |
 | `ops-toolkit` | 运维 / 验证脚本：探针、离线 DDL（分片库与 `platform_*` 单库）、资源库初始化、协议实验。随发布件交付，但不参与启动、只由人工执行 |
@@ -68,11 +68,12 @@
 | `gm` | GM 管理端后端：身份、权限、审批与审计（纯 API） |
 | `gm-web` | GM 管理端前端：独立部署的静态站点（Vue + Element Plus） |
 
-`tools/` 是一个聚合层，装**离线**工具（导表工具与它的契约、离线 SQL 控制台）：它们在开发机 / 构建机上跑完就退出，
-不随发布件到线上。`ops-toolkit` **不在 `tools/` 下** —— 它随发布件交付到生产环境
+`tools/` 是一个聚合层，装**离线**工具（导表工具、离线 SQL 控制台）：它们在开发机 / 构建机上跑完就退出，
+不随发布件到线上。`config-schema` **不在 `tools/` 下** —— 它被 `mainserver` 生产运行时依赖，
+不满足「不随游戏服上线运行」这条判据。`ops-toolkit` **不在 `tools/` 下** —— 它随发布件交付到生产环境
 （只是不参与启动、由人工执行），所以与 `mainserver` 同级。
 `windowbench` 虽然也是工具，但它是独立的压测交付件，仍留在顶层。新增离线工具请放进 `tools/`。
-只构建离线工具链：`mvn -pl tools/config-schema,tools/config-export,tools/sql-console install`
+只构建离线工具链：`mvn -pl config-schema,tools/config-export,tools/sql-console install`
 （`-pl tools` 只构建聚合 pom，不含子模块）；构建线上运维脚本：`mvn -pl ops-toolkit install`。
 
 ## 快速开始

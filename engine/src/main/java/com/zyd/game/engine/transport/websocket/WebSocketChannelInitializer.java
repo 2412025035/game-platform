@@ -9,6 +9,7 @@ import io.netty.channel.ChannelHandler;
 import io.netty.channel.ChannelInitializer;
 import io.netty.handler.codec.http.HttpObjectAggregator;
 import io.netty.handler.codec.http.HttpServerCodec;
+import io.netty.handler.codec.http.websocketx.WebSocketServerProtocolConfig;
 import io.netty.handler.codec.http.websocketx.WebSocketServerProtocolHandler;
 import io.netty.handler.ssl.SslContext;
 import io.netty.handler.stream.ChunkedWriteHandler;
@@ -66,7 +67,13 @@ class WebSocketChannelInitializer extends ChannelInitializer<Channel> {
                     .addLast(new ChunkedWriteHandler())
                     .addLast(new HttpObjectAggregator(64 * 1024))
                     .addLast(new HttpRequestHandler())
-                    .addLast(new WebSocketServerProtocolHandler(HttpRequestHandler.WEB_SOCKET_URI))
+                    // checkStartsWith(true)：升级路径允许带 query string（/ws?token=xxx）。
+                    // 精确的路径段匹配已由 HttpRequestHandler.matchesWebSocketPath 完成（它排在前面），
+                    // 所以这里放宽只影响「我们主动转发过来」的请求，不会让 /ws-evil 通过。
+                    .addLast(new WebSocketServerProtocolHandler(WebSocketServerProtocolConfig.newBuilder()
+                            .websocketPath(HttpRequestHandler.WEB_SOCKET_URI)
+                            .checkStartsWith(true)
+                            .build()))
                     .addLast(webSocketBinaryFrameHandler);
         //    ch.attr(webSocketNettyEngine.getATTR_KEY_SESSION()).set(sessionImpl);
         //     sessionManager.addSessionImpl(sessionImpl);

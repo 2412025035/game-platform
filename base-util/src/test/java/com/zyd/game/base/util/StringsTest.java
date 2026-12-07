@@ -2,10 +2,7 @@ package com.zyd.game.base.util;
 
 import org.junit.Test;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertNull;
-import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.*;
 
 /**
  * {@link Strings} 的验收：重点是「空白算不算空」这条口径在三个方法上互不矛盾。

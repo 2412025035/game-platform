@@ -1,5 +1,6 @@
 package com.zyd.game.windowbench.fleet;
 
+import com.zyd.game.protobuf.support.ProtobufMessage;
 import com.zyd.game.windowbench.client.GameServerConnection;
 import com.zyd.game.windowbench.client.PbCodec;
 import com.zyd.game.windowbench.client.ProtoFixtures;
@@ -10,20 +11,16 @@ import com.zyd.game.windowbench.fleet.sworn.Backdoor;
 import com.zyd.game.windowbench.fleet.sworn.SwornProtocol;
 import com.zyd.game.windowbench.fleet.sworn.SwornTeamOps;
 import com.zyd.game.windowbench.fleet.sworn.TeamNameGenerator;
-import com.zyd.game.protobuf.support.ProtobufMessage;
 import org.junit.BeforeClass;
 import org.junit.Test;
 
-import java.net.URI;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 
-import static org.junit.Assert.assertEquals;
 import static com.zyd.game.windowbench.Throws.assertThrows;
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.*;
 
 /**
  * 后门准备（{@link Backdoor}）与 {@code sworn-ready} 脚本的回归。

@@ -1,11 +1,18 @@
 package com.zyd.game.engine.transport.udp;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertNotNull;
-import static org.junit.Assert.assertSame;
-import static org.junit.Assert.assertTrue;
-import static org.junit.Assert.fail;
+import com.zyd.game.engine.GameServerEngine;
+import com.zyd.game.engine.api.message.MessageTypes;
+import com.zyd.game.engine.api.session.SessionCloseReason;
+import com.zyd.game.engine.config.SystemPropertyKeys;
+import com.zyd.game.engine.handler.EMessageHandler;
+import com.zyd.game.engine.message.cmd.CmdWireFixture;
+import com.zyd.game.engine.session.SessionManager;
+import com.zyd.game.engine.session.SessionManagerTestHooks;
+import com.zyd.game.engine.session.SessionRequestLane;
+import com.zyd.game.engine.transport.TransportManager;
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Test;
 
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
@@ -18,20 +25,7 @@ import java.util.Arrays;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
-import org.junit.After;
-import org.junit.Before;
-import org.junit.Test;
-
-import com.zyd.game.engine.GameServerEngine;
-import com.zyd.game.engine.api.message.MessageTypes;
-import com.zyd.game.engine.api.session.SessionCloseReason;
-import com.zyd.game.engine.config.SystemPropertyKeys;
-import com.zyd.game.engine.handler.EMessageHandler;
-import com.zyd.game.engine.message.cmd.CmdWireFixture;
-import com.zyd.game.engine.session.SessionManager;
-import com.zyd.game.engine.session.SessionManagerTestHooks;
-import com.zyd.game.engine.session.SessionRequestLane;
-import com.zyd.game.engine.transport.TransportManager;
+import static org.junit.Assert.*;
 
 /**
  * <b>D5</b>：认领把 UDP 会话绑到一条<b>可靠通道</b>会话上；那条会话一没，这条 UDP 会话就
@@ -64,7 +58,7 @@ import com.zyd.game.engine.transport.TransportManager;
  * </ul>
  *
  * <h2>怎么把"事件被丢"这件事稳定复现出来</h2>
- * 会话事件与消息走的是<b>同一条 actor 通道</b>（{@code SessionRequestLane.submitNonCritical} 用的
+ * 会话事件与消息走的是<b>同一条 actor 通道</b>（{@code SessionRequestLane.submitDroppable} 用的
  * 就是 {@code sessionIdKey}）。所以第二条用例先往"可靠会话"的通道上塞一个阻塞任务，
  * 再关那条会话：会话本身被正常关闭、从会话表里摘掉，而<b>事件排在阻塞任务后面</b> ——
  * 于是"归属已经没了、事件还没被执行"这个状态可以被确定地观察到。
@@ -230,7 +224,7 @@ public class UdpSessionBindingTest {
     /**
      * <b>事件还没跑</b>时，已认领会话的业务数据报必须被丢 + 计数 + 关会话（D5 的不变量兜底）。
      * <p>
-     * 生产里对应"关服时会话事件被丢弃"（{@code submitNonCritical}）—— 那种情况下若没有这条
+     * 生产里对应"关服时会话事件被丢弃"（{@code submitDroppable}）—— 那种情况下若没有这条
      * 现查，玩家已经离线而 UDP 会话仍然能发业务消息，正是 D5 要避免的那条 fail-open。
      * <p>
      * <b>怎么稳定复现"事件还没跑"</b>：见类注释 —— 往可靠会话的 actor 通道上塞一个阻塞任务，
@@ -247,7 +241,7 @@ public class UdpSessionBindingTest {
             assertEquals(ACK_OK, claim(realtime, realtimePort(), registry().issue(r)));
 
             // 占住可靠会话的 actor 通道：会话事件排在【同一条】通道上，于是它不会被执行。
-            SessionRequestLane.submitCritical(r.getSessionIdKey(), () -> awaitQuietly(releaseLane));
+            SessionRequestLane.submit(r.getSessionIdKey(), () -> awaitQuietly(releaseLane));
             reliableManager().closeSessionAsync(r, SessionCloseReason.REMOTE_CLOSED, 0);
             awaitClosed("可靠会话", reliableManager(), r);
 
@@ -342,7 +336,7 @@ public class UdpSessionBindingTest {
 
             // 占住旧归属的 actor 通道：会话事件排在【同一条】通道上，于是放行 + 等屏障之后，
             // 就能确定"那条事件已经处理过了"（否则断言会跑在事件之前，缺陷测不出来）。
-            SessionRequestLane.submitCritical(r1.getSessionIdKey(), () -> awaitQuietly(releaseLane));
+            SessionRequestLane.submit(r1.getSessionIdKey(), () -> awaitQuietly(releaseLane));
             reliableManager().closeSessionAsync(r1, SessionCloseReason.REMOTE_CLOSED, 0);
             awaitClosed("旧归属", reliableManager(), r1);
             releaseLane.countDown();
@@ -485,7 +479,7 @@ public class UdpSessionBindingTest {
     /**
      * 屏障：往这条会话的 actor 通道排一个任务并等它跑完。
      * <p>
-     * 同一条通道是 FIFO 的，而会话事件也走这条通道（{@code SessionRequestLane.submitNonCritical}
+     * 同一条通道是 FIFO 的，而会话事件也走这条通道（{@code SessionRequestLane.submitDroppable}
      * 用的就是 {@code sessionIdKey}）—— 所以"屏障任务跑完了"意味着"之前排进这条通道的会话事件
      * 都已经处理过了"。用它把"事件还没跑"这个竞态挡在断言之外。
      * <p>
@@ -494,7 +488,7 @@ public class UdpSessionBindingTest {
      */
     private static void awaitLaneBarrier(int sessionIdKey) throws InterruptedException {
         CountDownLatch done = new CountDownLatch(1);
-        SessionRequestLane.submitCritical(sessionIdKey, done::countDown);
+        SessionRequestLane.submit(sessionIdKey, done::countDown);
         assertTrue("actor 通道的屏障任务没有在 5 秒内跑完（通道被挂住了？）",
                 done.await(5, TimeUnit.SECONDS));
     }

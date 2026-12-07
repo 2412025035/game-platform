@@ -1,19 +1,6 @@
 package com.zyd.game.engine.transport.websocket;
 
-import static org.junit.Assert.assertArrayEquals;
-import static org.junit.Assert.assertNotNull;
-import static org.junit.Assert.assertTrue;
-
-import java.net.InetSocketAddress;
-import java.net.URI;
-import java.nio.charset.StandardCharsets;
-import java.util.concurrent.LinkedBlockingQueue;
-import java.util.concurrent.TimeUnit;
-
-import org.junit.Test;
-
 import com.zyd.game.engine.api.constants.ConfigConst;
-
 import io.netty.bootstrap.Bootstrap;
 import io.netty.bootstrap.ServerBootstrap;
 import io.netty.buffer.ByteBuf;
@@ -26,8 +13,8 @@ import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInitializer;
 import io.netty.channel.ChannelPromise;
 import io.netty.channel.EventLoopGroup;
-import io.netty.channel.SimpleChannelInboundHandler;
 import io.netty.channel.MultiThreadIoEventLoopGroup;
+import io.netty.channel.SimpleChannelInboundHandler;
 import io.netty.channel.nio.NioIoHandler;
 import io.netty.channel.socket.SocketChannel;
 import io.netty.channel.socket.nio.NioServerSocketChannel;
@@ -40,9 +27,19 @@ import io.netty.handler.codec.http.HttpServerCodec;
 import io.netty.handler.codec.http.websocketx.BinaryWebSocketFrame;
 import io.netty.handler.codec.http.websocketx.WebSocketClientHandshaker;
 import io.netty.handler.codec.http.websocketx.WebSocketClientHandshakerFactory;
+import io.netty.handler.codec.http.websocketx.WebSocketServerProtocolConfig;
 import io.netty.handler.codec.http.websocketx.WebSocketServerProtocolHandler;
 import io.netty.handler.codec.http.websocketx.WebSocketVersion;
 import io.netty.handler.stream.ChunkedWriteHandler;
+import org.junit.Test;
+
+import java.net.InetSocketAddress;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+
+import static org.junit.Assert.*;
 
 /**
  * WebSocket 升级路径的"真实握手 + 二进制帧往返"回归用例（Netty 升级的安全网）。
@@ -65,6 +62,22 @@ public class WebSocketUpgradeRoundTripTest {
 
 	@Test
 	public void handshakeSucceedsAndBinaryFrameRoundTrips() throws Exception {
+		assertRoundTrip(HttpRequestHandler.WEB_SOCKET_URI);
+	}
+
+	/**
+	 * 升级路径带 query string 时也必须能握手成功（P0-2）。
+	 * <p>
+	 * 客户端常见写法是 {@code ws://host/ws?token=abc}；改造前 {@code HttpRequestHandler} 用整串
+	 * {@code equals} 比较，于是这类请求被当成普通 HTTP（连接被回一个页面/404），
+	 * 而服务端日志里看不出是 query string 造成的。这条用例让「接受 query string」变成可断言的。
+	 */
+	@Test
+	public void handshakeSucceedsWhenPathCarriesQueryString() throws Exception {
+		assertRoundTrip(HttpRequestHandler.WEB_SOCKET_URI + "?token=abc&ts=1");
+	}
+
+	private void assertRoundTrip(String websocketPath) throws Exception {
 		EventLoopGroup boss = new MultiThreadIoEventLoopGroup(1, NioIoHandler.newFactory());
 		EventLoopGroup worker = new MultiThreadIoEventLoopGroup(1, NioIoHandler.newFactory());
 		EventLoopGroup clientGroup = new MultiThreadIoEventLoopGroup(1, NioIoHandler.newFactory());
@@ -76,7 +89,7 @@ public class WebSocketUpgradeRoundTripTest {
 
 			int port = ((InetSocketAddress) server.localAddress()).getPort();
 			LinkedBlockingQueue<byte[]> clientReceived = new LinkedBlockingQueue<byte[]>();
-			clientHandler = startClient(clientGroup, port, clientReceived);
+			clientHandler = startClient(clientGroup, port, clientReceived, websocketPath);
 			// 握手失败会在这里抛出，用例直接失败 —— 这正是升级最可能出问题的一步
 			clientHandler.handshakeFuture().sync();
 			assertTrue("握手未完成", clientHandler.handshakeFuture().isSuccess());
@@ -139,7 +152,11 @@ public class WebSocketUpgradeRoundTripTest {
 								.addLast(new HttpObjectAggregator(64 * 1024))
 								// engine 的真实实现：/ws 转发给协议处理器，其它路径回一个 HTML 页
 								.addLast(new HttpRequestHandler())
-								.addLast(new WebSocketServerProtocolHandler(HttpRequestHandler.WEB_SOCKET_URI))
+								// 与生产管线一致（WebSocketChannelInitializer）：允许升级路径带 query string。
+								.addLast(new WebSocketServerProtocolHandler(WebSocketServerProtocolConfig.newBuilder()
+										.websocketPath(HttpRequestHandler.WEB_SOCKET_URI)
+										.checkStartsWith(true)
+										.build()))
 								.addLast(new SimpleChannelInboundHandler<BinaryWebSocketFrame>() {
 									@Override
 									protected void channelRead0(ChannelHandlerContext ctx, BinaryWebSocketFrame frame) {
@@ -153,8 +170,9 @@ public class WebSocketUpgradeRoundTripTest {
 		return sb.bind(new InetSocketAddress("127.0.0.1", 0)).sync().channel();
 	}
 
-	private ClientHandler startClient(EventLoopGroup group, int port, LinkedBlockingQueue<byte[]> received) throws Exception {
-		URI uri = new URI("ws://127.0.0.1:" + port + HttpRequestHandler.WEB_SOCKET_URI);
+	private ClientHandler startClient(EventLoopGroup group, int port, LinkedBlockingQueue<byte[]> received,
+			String websocketPath) throws Exception {
+		URI uri = new URI("ws://127.0.0.1:" + port + websocketPath);
 		// 与 engine 的 WebSocket 客户端同一套握手参数
 		WebSocketClientHandshaker handshaker = WebSocketClientHandshakerFactory.newHandshaker(
 				uri, WebSocketVersion.V13, null, false, EmptyHttpHeaders.INSTANCE, 1280000);

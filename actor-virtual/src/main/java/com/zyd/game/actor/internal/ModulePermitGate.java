@@ -1,7 +1,9 @@
 package com.zyd.game.actor.internal;
 
+import java.util.ArrayDeque;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.IntBinaryOperator;
 
 /**
@@ -57,6 +59,37 @@ public final class ModulePermitGate {
      */
     private static final IntBinaryOperator PEAK_MAX = Math::max;
 
+    /**
+     * 模块等待队列的互斥锁。<b>只保护等待队列本身</b>（加/取/删），与 {@code Semaphore} 的
+     * 许可计数无关。
+     * <p>
+     * 为什么需要它：原先"拿不到模块许可"时 dispatcher 只能 {@code parkNanos(1ms)} 后回队尾轮转，
+     * 于是热点模块把自己的邮箱排在 ready 队列里，同 runtime 下别的模块会被一起拖慢
+     * （每个被拒的邮箱都白睡 1ms）。改成"登记到模块自己的等待队列、由 release 唤醒"后，
+     * 等待不占 ready 队列、也不占并发窗口。
+     * <p>
+     * <b>丢唤醒的防线</b>：入队与"再试一次拿许可"必须在同一把锁内完成（见
+     * {@link #tryAcquireOrPark}），否则会出现"release 发生在 tryAcquire 失败之后、入队之前"——
+     * 那次 release 看不到等待者就没人唤醒了。锁内二次 {@code tryAcquire} 保证：
+     * 只要许可在入队之前被归还，这里一定能拿到；拿不到才入队，而之后的 release 必然看得到它。
+     */
+    private final ReentrantLock waitLock = new ReentrantLock();
+    /**
+     * 等这个模块许可的邮箱，一律队尾入、队头出（FIFO；此前的按级别插队会把慢路径饿死）。
+     * <p>
+     * 只在 {@link #waitLock} 下增删。用 {@code ArrayDeque} 而不是并发队列：所有访问都在锁内，
+     * 队列本身不需要线程安全；而这里的临界区只在"模块打满"的慢路径上，锁竞争不是瓶颈。
+     */
+    private final ArrayDeque<ActorMailbox> waiters = new ArrayDeque<>();
+    /**
+     * 等待者数量的无锁简读副本。我用它把 {@link #hasSparePermit()} 与 release 的"有没有人要唤醒"
+     * 变成一次 volatile 读，避免在 {@code canSelfContinueNow} 这类高频只读判定里抢 {@link #waitLock}。
+     * <p>
+     * 它<b>只用于判定，不用于队列操作</b>：真正的增删仍以 {@link #waiters}（在锁内）为准。
+     * 允许它短暂偏大（多判一次"没有富余"→ 让出，无害），不允许偏小（那会让等待者被忽略）。
+     */
+    private final AtomicInteger waiterCount = new AtomicInteger();
+
     public ModulePermitGate(int maxConcurrentTasks) {
         this.maxConcurrentTasks = maxConcurrentTasks;
         this.semaphore = new Semaphore(maxConcurrentTasks);
@@ -71,12 +104,7 @@ public final class ModulePermitGate {
         if (!semaphore.tryAcquire()) {
             return false;
         }
-        if (ActorObservation.ENABLED) {
-            // 我只有拿到许可后才算 inUse：失败路径上 availablePermits()==0，拿它算会得出错的在管数。
-            // 算出来的 inUse 恰好等于 max，会把峰值虚高到额度上限，让报告显示"额度一直占满"。
-            int inUse = maxConcurrentTasks - semaphore.availablePermits();
-            peakInFlight.accumulateAndGet(inUse, PEAK_MAX);
-        }
+        recordPeakIfEnabled();
         return true;
     }
 
@@ -85,6 +113,105 @@ public final class ModulePermitGate {
      */
     public void release() {
         semaphore.release();
+    }
+
+    /**
+     * 归还一个许可，并在有等待者时弹出一个交给调用方唤醒。
+     * <p>
+     * 与 {@link #release()} 的区别：它把"归还"和"唤醒一个等待邮箱"合成一步，
+     * 用于 {@code ActorMailbox#releaseModulePermit}。先 {@code release()} 再查等待者：
+     * 若 release 与入队并发，入队侧的锁内二次 {@code tryAcquire} 能自己拿到这个许可；
+     * 若入队已完成，这里的 lock/poll 一定看得到它。
+     *
+     * @return 需要被重新调度的邮箱；没有等待者时返回 {@code null}
+     */
+    ActorMailbox releaseAndPollWaiter() {
+        semaphore.release();
+        if (waiterCount.get() == 0) {
+            return null;
+        }
+        waitLock.lock();
+        try {
+            ActorMailbox next = waiters.pollFirst();
+            if (next != null) {
+                waiterCount.decrementAndGet();
+            }
+            return next;
+        } finally {
+            waitLock.unlock();
+        }
+    }
+
+    /**
+     * 尝试获取许可；拿不到就登记到模块等待队列。
+     * <p>
+     * <b>必须与"拿到许可"在同一把锁内判定</b>：见 {@link #waitLock} 的丢唤醒说明。
+     *
+     * @return true 表示已持有许可（未入队）；false 表示已登记进等待队列
+     */
+    boolean tryAcquireOrPark(ActorMailbox mailbox) {
+        if (semaphore.tryAcquire()) {
+            recordPeakIfEnabled();
+            return true;
+        }
+        waitLock.lock();
+        try {
+            // 二次检查：release 可能刚发生在第一次 tryAcquire 失败之后。
+            if (semaphore.tryAcquire()) {
+                recordPeakIfEnabled();
+                return true;
+            }
+            // FIFO：跨 actor / 同模块等待都按到达顺序，不做"关键消息插队头"。
+            // 旧的 CRITICAL 插队会让默认(全 CRITICAL)流量把 ready 队列变成 LIFO，反而制造饥饿。
+            waiters.addLast(mailbox);
+            waiterCount.incrementAndGet();
+            return false;
+        } finally {
+            waitLock.unlock();
+        }
+    }
+
+    /**
+     * 把一个邮箱从等待队列移除（关闭/摘除时用）。不在队列里时无副作用。
+     */
+    void removeWaiter(ActorMailbox mailbox) {
+        if (waiterCount.get() == 0) {
+            return;
+        }
+        waitLock.lock();
+        try {
+            if (waiters.remove(mailbox)) {
+                waiterCount.decrementAndGet();
+            }
+        } finally {
+            waitLock.unlock();
+        }
+    }
+
+    /**
+     * 本模块当前是否还有富余许可、且没有等待者。
+     * <p>
+     * 给 {@code ActorRuntime.canSelfContinueNow} 做只读判定：有等待者时让热点 actor 让出，
+     * 否则同模块的其它邮箱永远排不上（自续跑会一直占着刚刚释放的名额）。
+     */
+    boolean hasSparePermit() {
+        return waiterCount.get() == 0 && semaphore.availablePermits() > 0;
+    }
+
+    /**
+     * 当前是否有邮箱在该模块的等待队列里（只读，供用例确定"模块额度确实被打满"后再放行前一条）。
+     */
+    boolean hasWaiters() {
+        return waiterCount.get() > 0;
+    }
+
+    private void recordPeakIfEnabled() {
+        if (ActorObservation.ENABLED) {
+            // 我只有拿到许可后才算 inUse：失败路径上 availablePermits()==0，拿它算会得出错的在管数。
+            // 算出来的 inUse 恰好等于 max，会把峰值虚高到额度上限，让报告显示"额度一直占满"。
+            int inUse = maxConcurrentTasks - semaphore.availablePermits();
+            peakInFlight.accumulateAndGet(inUse, PEAK_MAX);
+        }
     }
 
     /**

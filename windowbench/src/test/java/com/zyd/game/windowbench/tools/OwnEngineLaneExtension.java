@@ -12,7 +12,7 @@ import com.zyd.game.engine.api.session.Session;
  *
  * <h2>它在被测链路里的位置</h2>
  * {@code TCP → Netty → 帧切分 → CmdPbWithoutSeqMessageHandler（MessageAsynHandler）→
- * SessionRequestLane.submitCritical → 会话 actor 邮箱 → 反序列化 → CmdRequestDispatcher →
+ * SessionRequestLane.submit → 会话 actor 邮箱 → 反序列化 → CmdRequestDispatcher →
  * 本方法 → ProtobufMessage 序列化 → 响应写出}。
  * 也就是说"每条请求过一次泳道"这件事在这里是<b>真的发生</b>的，而不是被绕过。
  *

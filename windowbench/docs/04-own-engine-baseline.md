@@ -190,7 +190,7 @@ WebSocket 端点（自有引擎的 `WebSocketNettyEngine` 要用**舰队模式**
 **负载形状**：`OwnEngineLaneProtocol`（自建 protobuf 测试样例，cmd `B_1`，
 `BenchLaneRequest{int32 value, string filler}` 上行、`BenchLaneResponse{int32 value}` 下行）
 + `OwnEngineLaneExtension`（`@ListenCmdPbRequest(B_1)`，回 `value+1`）。
-链路：`CmdPbWithoutSeqMessageHandler → SessionRequestLane.submitCritical → 会话 actor 邮箱 →
+链路：`CmdPbWithoutSeqMessageHandler → SessionRequestLane.submit → 会话 actor 邮箱 →
 反序列化 → CmdRequestDispatcher → 扩展方法 → 序列化 → 回包`。
 
 **为什么自建测试样例而不是用业务服工程的真实产物**：

@@ -18,10 +18,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertNotEquals;
-import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.*;
 
 /**
  * 端到端守<b>多玩家交互</b>：A 建队 → B 申请加入 → A 同意，跑在<b>有状态</b>的替身上。

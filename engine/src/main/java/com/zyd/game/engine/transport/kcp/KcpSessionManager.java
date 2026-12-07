@@ -45,7 +45,7 @@ import io.netty.channel.socket.DatagramChannel;
  * <h2>与可靠通道的绑定（与裸 UDP 的 D5 同一语义）</h2>
  * 认领成功时记下归属（会话上的字段）与反向索引（可靠会话 id → 本端点的 KCP 会话）。
  * 两层缺一不可：<b>事件</b>让资源早点释放；<b>使用前校验</b>（{@code KcpInboundHandler}）
- * 保证不变量 —— 事件走 {@code submitNonCritical}，关服时允许丢弃，只靠事件会 fail-open。
+ * 保证不变量 —— 事件走 {@code submitDroppable}，关服时允许丢弃，只靠事件会 fail-open。
  *
  * @see KcpSessionImpl
  * @see KcpInboundHandler
@@ -67,6 +67,18 @@ public class KcpSessionManager extends SessionManager {
     private final AtomicLong droppedOrphanedMessages = new AtomicLong();
     private final AtomicLong droppedMalformedMessages = new AtomicLong();
     private final AtomicLong droppedUndecryptableDatagrams = new AtomicLong();
+
+    /**
+     * 按需推进器（P1-2，2026-12-07）：只在端点绑定成功后注入一次，之后只读。
+     * <p>
+     * <b>为什么放在管理器上</b>：会话是它建的（{@link #openSession}），
+     * 注入点只有一处；而推进器需要 EventLoop（只有引擎知道）。两者在这里交汇。
+     */
+    private volatile KcpTicker ticker;
+
+    void setTicker(KcpTicker ticker) {
+        this.ticker = ticker;
+    }
 
     KcpSessionManager(GameServerEngine server, KcpParameters parameters) {
         super(server);
@@ -250,6 +262,13 @@ public class KcpSessionManager extends SessionManager {
                 (data, offset, length, c) -> session.sendDatagram(data, offset, length));
         parameters.applyTo(connection);
         session.setConnection(connection);
+        KcpTicker currentTicker = this.ticker;
+        if (currentTicker != null) {
+            session.setTicker(currentTicker);
+            // 新会话还没有待办，ensureScheduled 是空操作；这里调用只是为了把
+            // "会话建立即纳入调度"写成显式的一步（将来新增初始待发内容时不会漏）。
+            session.ensureScheduled();
+        }
 
         KcpKey key = new KcpKey(peer, conv);
         while (true) {

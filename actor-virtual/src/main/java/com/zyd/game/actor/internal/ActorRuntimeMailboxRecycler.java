@@ -455,6 +455,8 @@ public final class ActorRuntimeMailboxRecycler {
         if (scheduled != null) {
             scheduled.cancel(true);
         }
+        // 我同步清掉句柄：它与"是否已启动"的判据同源（见字段注释），留着旧句柄会让 started() 误报已启动。
+        future = null;
     }
 
     /**
@@ -593,10 +595,9 @@ public final class ActorRuntimeMailboxRecycler {
                 ActorRuntimeDefaults.RECYCLE_SCAN_BATCH_SIZE
         );
         int batchEnd = Math.min(scanCursor + batchSize, scanSnapshot.size());
-        // 我按本批条数一次性累加（不是每条 +1）：观测不该给扫描本身加每条一次的自增。
-        scannedMailboxes.add(batchEnd - scanCursor);
         long budgetDeadline = System.nanoTime()
                 + TimeUnit.MILLISECONDS.toNanos(ActorRuntimeDefaults.RECYCLE_SCAN_TIME_BUDGET_MS);
+        int start = scanCursor;
         int index = scanCursor;
         for (; index < batchEnd; index++) {
             final String actorId = scanSnapshot.get(index);
@@ -614,6 +615,9 @@ public final class ActorRuntimeMailboxRecycler {
             }
         }
         scanCursor = index;
+        // 按"本批实际看过多少条"一次性累加（不是每条 +1，也不预先按 batchEnd 记满）：
+        // 时间预算中途打断时，未看的条目要留到下一轮计，否则会被重复计入。
+        scannedMailboxes.add(index - start);
         if (scanCursor >= scanSnapshot.size()) {
             scanSnapshot = null;
             scanCursor = 0;

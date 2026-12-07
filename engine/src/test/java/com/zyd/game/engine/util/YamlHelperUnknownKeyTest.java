@@ -1,7 +1,7 @@
 package com.zyd.game.engine.util;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertTrue;
+import com.zyd.game.engine.config.EngineConfigYaml;
+import org.junit.Test;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -9,9 +9,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import org.junit.Test;
-
-import com.zyd.game.engine.config.EngineConfigYaml;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 
 /**
  * {@link YamlHelper#unknownKeys} 的<b>递归</b>行为：嵌套键拼错也必须被查出来。

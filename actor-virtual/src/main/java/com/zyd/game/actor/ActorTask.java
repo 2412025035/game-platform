@@ -17,13 +17,6 @@ public interface ActorTask extends Runnable {
     void run();
 
     /**
-     * 任务重要级别。我默认按关键任务处理：把"降级"做成显式选择，而不是默认行为。
-     */
-    default ActorMessageLevel level() {
-        return ActorMessageLevel.CRITICAL;
-    }
-
-    /**
      * 关闭阶段处理语义。我默认必须消费：关服时静默丢消息比慢一点更糟。
      */
     default ActorShutdownDisposition shutdownDisposition() {

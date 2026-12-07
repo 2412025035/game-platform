@@ -1,10 +1,10 @@
 package com.zyd.game.windowbench.client;
 
-import java.nio.file.Path;
-import java.nio.file.Paths;
-
 import com.zyd.game.windowbench.ArtifactLocator;
 import com.zyd.game.windowbench.DistributionLayout;
+
+import java.nio.file.Path;
+import java.nio.file.Paths;
 
 /**
  * 定位 proto 产物（描述符集合、cmd 映射）的约定。

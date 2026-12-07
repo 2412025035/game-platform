@@ -1,10 +1,8 @@
 package com.zyd.game.actor.pool;
 
 /**
- * 关闭阶段消息处理语义。我把它与"级别"分开：级别管优先级，可丢性只在这里定。
- * <p>
- * 与 {@link ActorMessageLevel} 分开：级别决定调度优先级，"可丢性"只在这里决定，
- * 避免出现"关键消息所以一定不丢"这类隐含推论。
+ * 关闭阶段消息处理语义。它是消息<b>唯一</b>的策略维度（原来的“级别/优先级”已删除：
+ * 跨 actor 调度一律 FIFO，详见 {@link ModuleActorEntry} 的说明）。
  */
 public enum ActorShutdownDisposition {
     /**

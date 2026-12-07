@@ -1,14 +1,24 @@
 package com.zyd.game.rpc.warzone;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertNotNull;
-import static org.junit.Assert.assertTrue;
+import com.zyd.game.base.util.LogLevel;
+import com.zyd.game.base.util.LogSink;
+import com.zyd.game.misc.warzone.WarZoneRule;
+import com.zyd.game.misc.warzone.WarZoneSnapshot;
+import com.zyd.game.misc.warzone.publish.RuleLookup;
+import com.zyd.game.misc.warzone.publish.WarZoneRuleSource;
+import com.zyd.game.misc.zone.ZoneDirectorySnapshot;
+import com.zyd.game.rpc.warzone.publish.LogSinkTickSink;
+import com.zyd.game.rpc.warzone.publish.WarZonePublishRole;
+import com.zyd.game.rpc.warzone.store.TestDatabases;
+import org.junit.After;
+import org.junit.Assume;
+import org.junit.Before;
+import org.junit.BeforeClass;
+import org.junit.Test;
 
+import javax.sql.DataSource;
 import java.io.IOException;
-import java.io.InputStream;
 import java.net.ServerSocket;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
@@ -21,24 +31,7 @@ import java.util.Map;
 import java.util.Properties;
 import java.util.function.Supplier;
 
-import javax.sql.DataSource;
-
-import org.junit.After;
-import org.junit.Assume;
-import org.junit.Before;
-import org.junit.BeforeClass;
-import org.junit.Test;
-
-import com.zyd.game.base.util.LogLevel;
-import com.zyd.game.base.util.LogSink;
-import com.zyd.game.misc.warzone.WarZoneRule;
-import com.zyd.game.misc.warzone.WarZoneSnapshot;
-import com.zyd.game.misc.warzone.publish.RuleLookup;
-import com.zyd.game.misc.warzone.publish.WarZoneRuleSource;
-import com.zyd.game.misc.zone.ZoneDirectorySnapshot;
-import com.zyd.game.rpc.warzone.publish.LogSinkTickSink;
-import com.zyd.game.rpc.warzone.publish.WarZonePublishRole;
-import com.zyd.game.rpc.warzone.store.TestDatabases;
+import static org.junit.Assert.*;
 
 /**
  * <b>发布角色的组合根端到端</b>（真实 MySQL，缺省跳过）：装配 → 首轮发布 → 查询 → 关闭。

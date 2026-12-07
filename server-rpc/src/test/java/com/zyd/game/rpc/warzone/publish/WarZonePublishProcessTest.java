@@ -1,10 +1,15 @@
 package com.zyd.game.rpc.warzone.publish;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertNotNull;
-import static org.junit.Assert.assertTrue;
-import static org.junit.Assert.fail;
+import com.zyd.game.jdbc.Jdbc;
+import com.zyd.game.misc.warzone.publish.PublicationSchedule;
+import com.zyd.game.rpc.warzone.WarZoneQueryClient;
+import com.zyd.game.rpc.warzone.store.JdbcWarZoneRuleSource;
+import com.zyd.game.rpc.warzone.store.TestDatabases;
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Test;
 
+import javax.sql.DataSource;
 import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -28,17 +33,7 @@ import java.util.TreeSet;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
-import javax.sql.DataSource;
-
-import org.junit.After;
-import org.junit.Before;
-import org.junit.Test;
-
-import com.zyd.game.jdbc.Jdbc;
-import com.zyd.game.misc.warzone.publish.PublicationSchedule;
-import com.zyd.game.rpc.warzone.WarZoneQueryClient;
-import com.zyd.game.rpc.warzone.store.JdbcWarZoneRuleSource;
-import com.zyd.game.rpc.warzone.store.TestDatabases;
+import static org.junit.Assert.*;
 
 /**
  * <b>发布进程入口的端到端</b>：真进程（独立 JVM）+ 真库 + 真端口。

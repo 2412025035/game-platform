@@ -1,6 +1,5 @@
 package com.zyd.game.actor.internal;
 
-import com.zyd.game.actor.ActorMessageLevel;
 import com.zyd.game.actor.ActorShutdownDisposition;
 import com.zyd.game.actor.ManagedActor;
 import com.zyd.game.actor.PassivationOutcome;
@@ -39,7 +38,7 @@ public class ActorShutdownPassivationTest {
 
             String actorId = "shutdownpassivation:test:1";
             runtime.submitAction(actorId, actor -> {
-            }, ActorMessageLevel.CRITICAL, ActorShutdownDisposition.MUST_CONSUME);
+            }, ActorShutdownDisposition.MUST_CONSUME);
             ActorRuntimeTestSupport.sleepMillisUninterruptibly(200L);
 
             runtime.shutdownGracefully(3_000L);
@@ -67,10 +66,10 @@ public class ActorShutdownPassivationTest {
             String actorId = "shutdownbusy:test:1";
             // 先让 actor 建出来，再塞一条慢消息：关服开始时它必然在忙（队列非空 / 正在执行）。
             runtime.submitAction(actorId, actor -> {
-            }, ActorMessageLevel.CRITICAL, ActorShutdownDisposition.MUST_CONSUME);
+            }, ActorShutdownDisposition.MUST_CONSUME);
             ActorRuntimeTestSupport.sleepMillisUninterruptibly(200L);
             runtime.submitAction(actorId, actor -> ActorRuntimeTestSupport.sleepMillisUninterruptibly(300L),
-                    ActorMessageLevel.CRITICAL, ActorShutdownDisposition.MUST_CONSUME);
+                    ActorShutdownDisposition.MUST_CONSUME);
             ActorRuntimeTestSupport.sleepMillisUninterruptibly(50L);
 
             runtime.shutdownGracefully(5_000L);
@@ -94,7 +93,7 @@ public class ActorShutdownPassivationTest {
 
             String actorId = "shutdowndestroy:test:1";
             runtime.submitAction(actorId, actor -> {
-            }, ActorMessageLevel.CRITICAL, ActorShutdownDisposition.MUST_CONSUME);
+            }, ActorShutdownDisposition.MUST_CONSUME);
             ActorRuntimeTestSupport.sleepMillisUninterruptibly(200L);
 
             runtime.shutdownGracefully(3_000L);
@@ -130,7 +129,7 @@ public class ActorShutdownPassivationTest {
 
             String actorId = "shutdownunsaved:test:1";
             runtime.submitAction(actorId, actor -> {
-            }, ActorMessageLevel.CRITICAL, ActorShutdownDisposition.MUST_CONSUME);
+            }, ActorShutdownDisposition.MUST_CONSUME);
             ActorRuntimeTestSupport.sleepMillisUninterruptibly(200L);
 
             Object mailbox = ActorRuntimeTestSupport.mailboxMapOf(runtime).get(actorId);
@@ -178,7 +177,7 @@ public class ActorShutdownPassivationTest {
 
             String actorId = "shutdownretry:test:1";
             runtime.submitAction(actorId, actor -> {
-            }, ActorMessageLevel.CRITICAL, ActorShutdownDisposition.MUST_CONSUME);
+            }, ActorShutdownDisposition.MUST_CONSUME);
             ActorRuntimeTestSupport.sleepMillisUninterruptibly(200L);
 
             Object mailbox = ActorRuntimeTestSupport.mailboxMapOf(runtime).get(actorId);

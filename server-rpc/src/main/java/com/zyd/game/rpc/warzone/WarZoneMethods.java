@@ -23,6 +23,12 @@ public final class WarZoneMethods {
     /** 与 {@code warzone.proto} 里的 {@code service WarZonePublishService} 全名一致。 */
     public static final String PUBLISH_SERVICE_NAME = "zyd.rpc.warzone.v1.WarZonePublishService";
 
+    /** 承载分片的查询服务（2026-12-07）：只读，节点目录 + 承载方案 + 租约。 */
+    public static final String PLACEMENT_QUERY_SERVICE_NAME = "zyd.rpc.warzone.v1.PlacementQueryService";
+
+    /** 承载分片的控制服务（2026-12-07）：发布方案、节点注册/续租、刷库上报、手工切主。 */
+    public static final String PLACEMENT_CONTROL_SERVICE_NAME = "zyd.rpc.warzone.v1.PlacementControlService";
+
     public static final MethodDescriptor<DynamicMessage, DynamicMessage> GET_SNAPSHOT =
             RpcMethods.unary(QUERY_SERVICE_NAME, "GetWarZoneSnapshot",
                     WarZoneProto.getSnapshotRequest(), WarZoneProto.getSnapshotResponse());
@@ -42,6 +48,40 @@ public final class WarZoneMethods {
     public static final MethodDescriptor<DynamicMessage, DynamicMessage> PUBLISH =
             RpcMethods.unary(PUBLISH_SERVICE_NAME, "PublishWarZone",
                     WarZoneProto.publishRequest(), WarZoneProto.publishResponse());
+
+    // ------------------------------------------------------------------ 物理承载分片
+
+    public static final MethodDescriptor<DynamicMessage, DynamicMessage> GET_PLACEMENT =
+            RpcMethods.unary(PLACEMENT_QUERY_SERVICE_NAME, "GetPlacementSnapshot",
+                    WarZoneProto.getPlacementRequest(), WarZoneProto.getPlacementResponse());
+
+    public static final MethodDescriptor<DynamicMessage, DynamicMessage> GET_NODE_DIRECTORY =
+            RpcMethods.unary(PLACEMENT_QUERY_SERVICE_NAME, "GetNodeDirectory",
+                    WarZoneProto.nodeDirectoryRequest(), WarZoneProto.nodeDirectoryResponse());
+
+    public static final MethodDescriptor<DynamicMessage, DynamicMessage> LIST_ACTIVE_SHARDS =
+            RpcMethods.unary(PLACEMENT_QUERY_SERVICE_NAME, "ListActiveShardsForNode",
+                    WarZoneProto.listActiveShardsRequest(), WarZoneProto.listActiveShardsResponse());
+
+    public static final MethodDescriptor<DynamicMessage, DynamicMessage> PUBLISH_PLACEMENT =
+            RpcMethods.unary(PLACEMENT_CONTROL_SERVICE_NAME, "PublishPlacement",
+                    WarZoneProto.publishPlacementRequest(), WarZoneProto.publishPlacementResponse());
+
+    public static final MethodDescriptor<DynamicMessage, DynamicMessage> REGISTER_NODE =
+            RpcMethods.unary(PLACEMENT_CONTROL_SERVICE_NAME, "RegisterOrHeartbeatNode",
+                    WarZoneProto.registerNodeRequest(), WarZoneProto.registerNodeResponse());
+
+    public static final MethodDescriptor<DynamicMessage, DynamicMessage> RENEW_LEASES =
+            RpcMethods.unary(PLACEMENT_CONTROL_SERVICE_NAME, "RenewShardLeases",
+                    WarZoneProto.renewLeasesRequest(), WarZoneProto.renewLeasesResponse());
+
+    public static final MethodDescriptor<DynamicMessage, DynamicMessage> REPORT_FLUSHED =
+            RpcMethods.unary(PLACEMENT_CONTROL_SERVICE_NAME, "ReportShardFlushed",
+                    WarZoneProto.reportFlushedRequest(), WarZoneProto.reportFlushedResponse());
+
+    public static final MethodDescriptor<DynamicMessage, DynamicMessage> SWITCHOVER_SHARD =
+            RpcMethods.unary(PLACEMENT_CONTROL_SERVICE_NAME, "SwitchoverShard",
+                    WarZoneProto.switchoverRequest(), WarZoneProto.switchoverResponse());
 
     private WarZoneMethods() {
     }

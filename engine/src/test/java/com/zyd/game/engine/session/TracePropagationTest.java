@@ -1,16 +1,13 @@
 package com.zyd.game.engine.session;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertNull;
-import static org.junit.Assert.assertTrue;
+import com.zyd.game.engine.api.log.LogContext;
+import org.junit.Test;
 
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
-import org.junit.Test;
-
-import com.zyd.game.engine.api.log.LogContext;
+import static org.junit.Assert.*;
 
 /**
  * 日志链路跨"引擎 → actor"这一跳的端到端用例（真实 actor runtime，不是用替身）。
@@ -25,7 +22,7 @@ import com.zyd.game.engine.api.log.LogContext;
  * <p>
  * <b>覆盖范围（不要高估）</b>：
  * <ul>
- *   <li><b>覆盖</b>：{@code SessionRequestLane.submitCritical} / {@code submitNonCritical}
+ *   <li><b>覆盖</b>：{@code SessionRequestLane.submit} / {@code submitDroppable}
  *       两条入口把提交方的字段带进 actor 线程；以及"没有上下文的提交不会继承上一个任务的字段"。</li>
  *   <li><b>不覆盖</b>：入站消息的入口（{@code AbstractInboundHandler#processOneMessage} 生成 traceId）
  *       与定时器那两条跳线 —— 前者要 {@code GameServerEngine}（构造它就会读配置、起事件总线，
@@ -44,7 +41,7 @@ public class TracePropagationTest {
     private static final int SESSION_ID_KEY = 515151;
 
     @Test
-    public void criticalSubmissionCarriesTheCallersLogContextIntoTheActorThread() throws Exception {
+    public void submitCarriesTheCallersLogContextIntoTheActorThread() throws Exception {
         LogContext.Snapshot previous = LogContext.openTrace(SESSION_ID_KEY, 7);
         try {
             final String expectedTraceId = LogContext.get(LogContext.TRACE_ID);
@@ -53,7 +50,7 @@ public class TracePropagationTest {
             final AtomicReference<String> seenMsgType = new AtomicReference<String>();
             final CountDownLatch done = new CountDownLatch(1);
 
-            SessionRequestLane.submitCritical(SESSION_ID_KEY, new Runnable() {
+            SessionRequestLane.submit(SESSION_ID_KEY, new Runnable() {
                 @Override
                 public void run() {
                     seenTraceId.set(LogContext.get(LogContext.TRACE_ID));
@@ -73,17 +70,17 @@ public class TracePropagationTest {
     }
 
     /**
-     * 会话事件（关闭 / 空闲）走的是 {@code submitNonCritical}，同样是跨线程的一跳。
+     * 会话事件（关闭 / 空闲）走的是 {@code submitDroppable}，同样是跨线程的一跳。
      */
     @Test
-    public void nonCriticalSubmissionCarriesTheCallersLogContextToo() throws Exception {
+    public void droppableSubmissionCarriesTheCallersLogContextToo() throws Exception {
         LogContext.Snapshot previous = LogContext.openTrace(SESSION_ID_KEY + 1, 8);
         try {
             final String expectedTraceId = LogContext.get(LogContext.TRACE_ID);
             final AtomicReference<String> seenTraceId = new AtomicReference<String>();
             final CountDownLatch done = new CountDownLatch(1);
 
-            SessionRequestLane.submitNonCritical(SESSION_ID_KEY + 1, new Runnable() {
+            SessionRequestLane.submitDroppable(SESSION_ID_KEY + 1, new Runnable() {
                 @Override
                 public void run() {
                     seenTraceId.set(LogContext.get(LogContext.TRACE_ID));
@@ -115,7 +112,7 @@ public class TracePropagationTest {
 
         LogContext.Snapshot previous = LogContext.openTrace(SESSION_ID_KEY + 2, 9);
         try {
-            SessionRequestLane.submitCritical(SESSION_ID_KEY + 2, new Runnable() {
+            SessionRequestLane.submit(SESSION_ID_KEY + 2, new Runnable() {
                 @Override
                 public void run() {
                     seenByFirst.set(LogContext.get(LogContext.TRACE_ID));
@@ -129,7 +126,7 @@ public class TracePropagationTest {
 
         assertTrue("第一条任务应当看到提交方的 traceId", seenByFirst.get() != null);
 
-        SessionRequestLane.submitCritical(SESSION_ID_KEY + 2, new Runnable() {
+        SessionRequestLane.submit(SESSION_ID_KEY + 2, new Runnable() {
             @Override
             public void run() {
                 seenBySecond.set(LogContext.get(LogContext.TRACE_ID));

@@ -117,11 +117,26 @@
     <dependencies>
         <!--
           契约模块（字段声明 / 表 schema / 一条问题 / 类型文法）。写侧与读侧共用同一份，
-          所以它单独成模块而不是塞在工具里 —— 理由见 config-schema/pom.xml 顶部注释。
+          所以它单独成模块、且放在 platform/ 顶层而不是 tools/ 下 ——
+          理由见 ../../config-schema/pom.xml 顶部注释。
+
+          注意：迁移到 Luban 之后，config-schema 只被旧的描述符路径使用。
+          新的导出路径（LubanExportMain）不依赖它，只依赖 config-tables 的清单模型。
         -->
         <dependency>
             <groupId>com.zyd.game</groupId>
             <artifactId>config-schema</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+
+        <!--
+          config-tables：Luban 生成代码 + 清单模型（ConfigManifest）。
+          导出工具要写 manifest.jsonl，所以复用读侧同一个清单实现 ——
+          两侧各写一份清单格式，必然漂移，而漂移的表现是「导出的产物服务端读不了」。
+        -->
+        <dependency>
+            <groupId>com.zyd.game</groupId>
+            <artifactId>config-tables</artifactId>
             <version>${project.version}</version>
         </dependency>
 

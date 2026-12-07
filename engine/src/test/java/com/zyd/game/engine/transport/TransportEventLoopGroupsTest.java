@@ -240,8 +240,53 @@ public class TransportEventLoopGroupsTest {
         }
     }
 
-    private static void restoreTransportImpl(String original) {
-        if (original == null) {
+    /**
+     * <b>P1-1：首次创建时必须使用配置指定的 worker 线程数</b>。
+     * <p>
+     * 判据取「组里的 executor 个数」而不是真实线程数：Netty 在构造组时就把全部 executor 建好了，
+     * 这个数字就是配置值（真实线程是"用到才起"）。组是进程级单例，所以先把共享组放干净。
+     */
+    @Test
+    public void explicitWorkerThreadsAreUsedOnFirstCreation() {
+        TransportEventLoopGroups stale = TransportEventLoopGroups.acquire();
+        stale.release();
+
+        TransportEventLoopGroups groups = TransportEventLoopGroups.acquire(2);
+        try {
+            assertEquals("首次创建时必须使用 ioWorkerThreads 指定的 worker 线程数（2）",
+                    2, executorCount(groups.worker()));
+            assertEquals("boss 线程数固定为 1（它只接连接，不处理业务）",
+                    com.zyd.game.engine.api.constants.ConfigConst.NIO_EVENT_LOOP_BOSS_THREAD_NUM,
+                    executorCount(groups.boss()));
+        } finally {
+            groups.release();
+        }
+    }
+
+    /**
+     * <b>P1-1：非正数线程数必须启动期失败并点名键</b>。
+     * <p>
+     * 静默当成默认值会让「我想调成 0 个 / 写错了」变成「还是 4 个」，而配置与日志都正常。
+     */
+    @Test
+    public void nonPositiveWorkerThreadsFailsStartup() {
+        try {
+            TransportEventLoopGroups.acquire(0);
+            fail("worker 线程数为 0（未归一化）时必须启动期失败");
+        } catch (IllegalStateException expected) {
+            assertTrue("报错必须点名 ioWorkerThreads，实际：" + expected.getMessage(),
+                    expected.getMessage().contains("ioWorkerThreads"));
+        }
+    }
+
+    /** 组里 executor 的个数（等于构造时给的线程数）。 */
+    private static int executorCount(io.netty.channel.EventLoopGroup group) {
+        java.util.concurrent.atomic.AtomicInteger count = new java.util.concurrent.atomic.AtomicInteger();
+        group.forEach(executor -> count.incrementAndGet());
+        return count.get();
+    }
+
+    private static void restoreTransportImpl(String original) {        if (original == null) {
             System.clearProperty(SystemPropertyKeys.TRANSPORT_IMPL);
         } else {
             System.setProperty(SystemPropertyKeys.TRANSPORT_IMPL, original);

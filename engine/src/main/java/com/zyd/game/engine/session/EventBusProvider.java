@@ -70,7 +70,7 @@ public class EventBusProvider {
 				public void dispatch(Object event, Iterator<EventSubscriber> subscribers) {
 					SessionCommonEvent scEvent = (SessionCommonEvent) event;
 					// 非关键消息：会话事件可重算，关服时允许丢弃（不会丢业务状态）
-					SessionRequestLane.submitNonCritical(scEvent.session.getSessionIdKey(), new Runnable() {
+					SessionRequestLane.submitDroppable(scEvent.session.getSessionIdKey(), new Runnable() {
 						@Override
 						public void run() {
 							while (subscribers.hasNext()) {

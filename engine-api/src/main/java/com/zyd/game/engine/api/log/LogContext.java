@@ -1,12 +1,12 @@
 package com.zyd.game.engine.api.log;
 
+import org.slf4j.MDC;
+
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicLong;
-
-import org.slf4j.MDC;
 
 /**
  * 日志链路上下文：我把"这条日志属于哪次请求 / 哪个会话"串起来，供日志收集端按字段聚合。

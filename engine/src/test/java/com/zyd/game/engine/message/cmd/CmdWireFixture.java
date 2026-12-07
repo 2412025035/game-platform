@@ -1,18 +1,18 @@
 package com.zyd.game.engine.message.cmd;
 
+import com.google.protobuf.DescriptorProtos.DescriptorProto;
+import com.google.protobuf.DescriptorProtos.FieldDescriptorProto;
+import com.google.protobuf.DescriptorProtos.FileDescriptorProto;
+import com.google.protobuf.DescriptorProtos.FileDescriptorSet;
+import com.zyd.game.protobuf.support.ProtobufDescriptorPool;
+import com.zyd.game.protobuf.support.ProtobufMappingPool;
+import com.zyd.game.protobuf.support.ProtobufMappingPool.ProtobufMappingType;
+
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-
-import com.zyd.game.protobuf.support.ProtobufDescriptorPool;
-import com.zyd.game.protobuf.support.ProtobufMappingPool;
-import com.zyd.game.protobuf.support.ProtobufMappingPool.ProtobufMappingType;
-import com.google.protobuf.DescriptorProtos.DescriptorProto;
-import com.google.protobuf.DescriptorProtos.FieldDescriptorProto;
-import com.google.protobuf.DescriptorProtos.FileDescriptorProto;
-import com.google.protobuf.DescriptorProtos.FileDescriptorSet;
 
 /**
  * 引擎用例用的<b>自包含</b> protobuf 协议测试样例：一份最小 {@code FileDescriptorSet}

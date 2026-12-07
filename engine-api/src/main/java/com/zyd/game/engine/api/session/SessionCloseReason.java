@@ -62,7 +62,7 @@ public class SessionCloseReason {
 	 * <ul>
 	 *   <li><b>事件路径</b>（加速）：订阅 {@code SessionCloseEvent} 后立刻关，省下「等它下次发数据报」
 	 *       这段时间的资源占用；</li>
-	 *   <li><b>使用前校验</b>（不变量兜底）：会话事件走 {@code submitNonCritical}，
+	 *   <li><b>使用前校验</b>（不变量兜底）：会话事件走 {@code submitDroppable}，
 	 *       <b>关服时允许丢弃</b>，所以只靠事件会 fail-open —— 入站处理前必须再查一次
 	 *       「绑定的可靠会话还在不在」。</li>
 	 * </ul>

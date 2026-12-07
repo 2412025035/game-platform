@@ -134,15 +134,34 @@ public final class ActorRuntimeConfig {
      * 若文件缺失或结构错误，直接失败并抛出异常，避免使用错误配置继续运行。
      */
     private static ActorRuntimeConfig loadFromXml() {
-        try (InputStream inputStream = Thread.currentThread().getContextClassLoader().getResourceAsStream(SharedConfig.CONFIG_RESOURCE_PATH)) {
+        try {
+            InputStream inputStream = openConfigStream(SharedConfig.CONFIG_RESOURCE_PATH);
             if (inputStream == null) {
                 throw new IllegalStateException("Actor runtime config not found: " + SharedConfig.CONFIG_RESOURCE_PATH);
             }
-            return ActorRuntimeConfigParser.parse(inputStream);
+            try (InputStream in = inputStream) {
+                return ActorRuntimeConfigParser.parse(in);
+            }
         } catch (Exception e) {
             ActorLog.defaultLog.error("<ActorRuntimeConfig> load config failed, resource={}", SharedConfig.CONFIG_RESOURCE_PATH, e);
             throw new IllegalStateException("Failed to load actor runtime config: " + SharedConfig.CONFIG_RESOURCE_PATH, e);
         }
+    }
+
+    /**
+     * 打开 classpath 上的配置文件。
+     * <p>
+     * 优先用线程上下文类加载器（消费方常用它注入自己的资源根），但它<b>可能为 null</b>
+     * （例如某些框架自建线程池时没设置上下文 CL）。为 null 时回退到本类的类加载器 ——
+     * 否则会在启动期抛 NPE，而 NPE 的报错完全指不到"配置文件没找到"。
+     */
+    private static InputStream openConfigStream(String resource) {
+        ClassLoader contextLoader = Thread.currentThread().getContextClassLoader();
+        InputStream stream = contextLoader == null ? null : contextLoader.getResourceAsStream(resource);
+        if (stream != null) {
+            return stream;
+        }
+        return ActorRuntimeConfig.class.getClassLoader().getResourceAsStream(resource);
     }
 
     /**

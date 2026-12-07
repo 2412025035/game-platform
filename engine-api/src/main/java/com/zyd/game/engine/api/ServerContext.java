@@ -1,9 +1,9 @@
 package com.zyd.game.engine.api;
 
-import com.zyd.game.protobuf.support.Message;
 import com.zyd.game.engine.api.event.EventBus;
 import com.zyd.game.engine.api.message.Response;
 import com.zyd.game.engine.api.session.SessionIdentifier;
+import com.zyd.game.protobuf.support.Message;
 
 import java.util.Collection;
 

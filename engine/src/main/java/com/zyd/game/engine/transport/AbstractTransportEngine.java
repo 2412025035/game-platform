@@ -4,6 +4,7 @@ import com.zyd.game.engine.api.core.Command;
 import com.zyd.game.engine.api.core.LifecycleStage;
 import com.zyd.game.engine.GameServerEngine;
 import com.zyd.game.engine.api.log.EngineLogger;
+import com.zyd.game.engine.api.constants.ConfigConst;
 import com.zyd.game.engine.api.message.MessageTypes;
 import com.zyd.game.engine.api.message.Response;
 import io.netty.bootstrap.ServerBootstrap;
@@ -87,7 +88,9 @@ public abstract class AbstractTransportEngine extends Command {
      * 于是"TCP + WebSocket 同时对外服务"要多花一个 boss 线程，且 worker 线程的<b>上限</b>按引擎数翻倍
      * （空载实测 2 个引擎：各起一组 13 线程 / Boss×2，共享一组 12 线程 / Boss×1；
      * 每条数据见 {@link TransportEventLoopGroups} 的类注释）。
-     * 而 {@code NIO_EVENT_LOOP_THREAD_NUM = 4} 是<b>硬编码</b>、不按核数缩放，多引擎各起一组
+     * 而 worker 线程数过去是<b>硬编码</b>的 {@code NIO_EVENT_LOOP_THREAD_NUM}、不按核数缩放；
+     * 现在它可由 {@code engine.yaml} 的 {@code ioWorkerThreads} 指定（0 = 沿用旧值），
+     * 但<b>只在共享组首次创建时生效</b>（组是进程级共享的，见 {@link TransportEventLoopGroups#acquire(int)}）。
      * 在 4 核机器上就是过度订阅。
      * <p>
      * <b>关自己 ≠ 关组</b>：{@code rollback()} 只向共享组<b>归还引用</b>（最后一个归还者才关组），
@@ -124,7 +127,13 @@ public abstract class AbstractTransportEngine extends Command {
     @Override
     protected void _executeOnce() throws Throwable {
         preStartSessionManager();
-        TransportEventLoopGroups groups = TransportEventLoopGroups.acquire();
+        // ioWorkerThreads=0 → 沿用 ConfigConst.NIO_EVENT_LOOP_THREAD_NUM（保持改造前行为）。
+        // 负数在 EngineConfig#getIoWorkerThreads 里已经是启动期失败，这里只做 0 的归一化。
+        int configuredWorkerThreads = server.getConfig().getIoWorkerThreads();
+        int workerThreads = configuredWorkerThreads == 0
+                ? ConfigConst.NIO_EVENT_LOOP_THREAD_NUM
+                : configuredWorkerThreads;
+        TransportEventLoopGroups groups = TransportEventLoopGroups.acquire(workerThreads);
         this.eventLoopGroups = groups;
         InetSocketAddress bindAddress = resolveBindAddress(server.getConfig().getHost(), getPort());
         try {
@@ -282,22 +291,70 @@ public abstract class AbstractTransportEngine extends Command {
         if (recipients == null || recipients.length == 0) {
             return;
         }
+        // 【先过滤 null】（P1-4，2026-12-07）：getData(n) 会按人数 retain 引用，
+        // 而下面的循环会跳过 null 槽位 —— 跳过的那个引用没有任何人 release，就是一次泄漏。
+        // 多引擎路由（TransportManager.sendResponse）会把"不属于本引擎"的收件人传进来，
+        // 其中允许出现 null，所以过滤必须在这里做一次、且只有这一处。
+        SessionIdentifier[] targets = recipients;
+        boolean hasNull = false;
+        for (SessionIdentifier recipient : recipients) {
+            if (recipient == null) {
+                hasNull = true;
+                break;
+            }
+        }
+        if (hasNull) {
+            int count = 0;
+            for (SessionIdentifier recipient : recipients) {
+                if (recipient != null) {
+                    count++;
+                }
+            }
+            if (count == 0) {
+                return;
+            }
+            targets = new SessionIdentifier[count];
+            int index = 0;
+            for (SessionIdentifier recipient : recipients) {
+                if (recipient != null) {
+                    targets[index++] = recipient;
+                }
+            }
+        }
         byte messageType = response.getMessageType();
-        boolean toMulti = recipients.length > 1;
-        ByteBuf originalByteBuffer = response.getData(recipients.length);
+        boolean toMulti = targets.length > 1;
+        // P2-1：出站计数（每个响应一次，不是每个收件人一次）。
+        server.metrics().onOutboundFrame(messageType, targets.length);
+        ByteBuf originalByteBuffer = response.getData(targets.length);
         // 【不要在这里"合批"】（2026-10-20 实测，两次都更慢）
         // 试过把 N 个收件人合成一个 EventLoop 任务、只 flush 一次：单端点推送从 61 009 掉到
         // 55 474 帧/秒、p50 从 69ms 涨到 1.6s。原因：入站读取与出站写入在【同一条】EventLoop 上，
         // 一个长任务会把读阻塞住 —— ACK 读不到 → 对端以为丢包 → 重传放大 → 队列越积越长。
         // 结论：在这套"一个端点一条 Channel、读写同线程"的结构里，**短任务优于长任务**。
         // 数据与两次实验的对照见 platform/windowbench/docs/04-own-engine-baseline.md 十一·二·六。
-        for (int i = 0; i < recipients.length; i++) {
-            SessionIdentifier recipient = recipients[i];
-            if (recipient != null) {
-                ByteBuf byteBuffer = toMulti && (i < recipients.length - 1) ? originalByteBuffer.asReadOnly() : originalByteBuffer;
-                sessionManager.sendResponseToSession(byteBuffer, recipient, messageType, null);
-            }
+        for (int i = 0; i < targets.length; i++) {
+            SessionIdentifier recipient = targets[i];
+            ByteBuf byteBuffer = toMulti && (i < targets.length - 1) ? originalByteBuffer.asReadOnly() : originalByteBuffer;
+            sessionManager.sendResponseToSession(byteBuffer, recipient, messageType, null);
         }
+    }
+
+    /**
+     * 停止接受<b>新</b>连接（P2-2 优雅停服：DRAINING 的第一步）。
+     * <p>
+     * <b>幂等</b>：重复调用（先 drain、再 rollback）第二次只会看到 {@code serverChannel == null}，
+     * 不报错 —— 这正是"drain 与 rollback 都要能关监听"的前提。
+     * <p>
+     * <b>不动已建立的连接</b>：它们要继续服务到宽限期结束，由随后的
+     * {@code sessionManager.rollback()} 统一关闭（见 {@link #_rollbackOnce()}）。
+     */
+    public void stopAcceptingNewConnections() {
+        Channel channel = this.serverChannel;
+        if (channel == null) {
+            return;
+        }
+        EngineLogger.shutdownLog.info("<{}> 优雅停服：停止接受新连接（端口 {}）", logTag, getBoundPort());
+        closeServerChannel();
     }
 
     @Override

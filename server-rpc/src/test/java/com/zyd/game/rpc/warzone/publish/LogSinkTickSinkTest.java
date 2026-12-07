@@ -1,17 +1,16 @@
 package com.zyd.game.rpc.warzone.publish;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertTrue;
+import com.zyd.game.base.util.LogLevel;
+import com.zyd.game.base.util.LogSink;
+import com.zyd.game.misc.warzone.publish.TickReport;
+import org.junit.Test;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
-import org.junit.Test;
-
-import com.zyd.game.base.util.LogLevel;
-import com.zyd.game.base.util.LogSink;
-import com.zyd.game.misc.warzone.publish.TickReport;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 
 /**
  * {@link LogSinkTickSink} 的<b>事件名与字段契约</b>（监控大板按它聚合）。

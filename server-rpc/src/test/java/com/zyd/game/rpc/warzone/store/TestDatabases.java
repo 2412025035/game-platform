@@ -1,5 +1,8 @@
 package com.zyd.game.rpc.warzone.store;
 
+import org.junit.Assume;
+
+import javax.sql.DataSource;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
@@ -9,10 +12,6 @@ import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.util.List;
 import java.util.Properties;
-
-import javax.sql.DataSource;
-
-import org.junit.Assume;
 
 /**
  * 真实库用例的共用前置：读 {@code -Dwarzone.db.properties}（回退到 {@code -Dplatform.db.properties}）、

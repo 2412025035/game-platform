@@ -2,14 +2,12 @@ package com.zyd.game.actor.internal;
 
 import com.zyd.game.actor.ActorKey;
 import com.zyd.game.actor.ActorMailboxConfig;
-import com.zyd.game.actor.ActorMessageLevel;
 import com.zyd.game.actor.ActorRuntimeMonitor;
 import com.zyd.game.actor.ActorRuntimeProfile;
 import com.zyd.game.actor.ActorShutdownDisposition;
 import com.zyd.game.actor.ActorTask;
 import com.zyd.game.actor.ModuleActorEntry;
 import com.zyd.game.actor.ModulePermitStats;
-
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -20,9 +18,7 @@ import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.*;
 
 /**
  * 模块额度观测面的回归（{@link ModulePermitReporter} 与 {@link ModulePermitStats#deniedAcquires()}）。
@@ -387,7 +383,7 @@ public class ModulePermitReporterTest {
             for (int i = 0; i < 4; i++) {
                 ActorManager.INSTANCE.submit(ActorKey.of(REPORTED_MODULE, TYPE, i).encode(),
                         (Runnable) () -> ActorRuntimeTestSupport.sleepMillisUninterruptibly(60L),
-                        ActorMessageLevel.CRITICAL, ActorShutdownDisposition.MUST_CONSUME);
+                        ActorShutdownDisposition.MUST_CONSUME);
             }
             assertTrue("等待出现额度拒绝计数",
                     waitUntil(() -> deniedOf(REPORTED_MODULE) > 0L, 10L));
@@ -427,7 +423,7 @@ public class ModulePermitReporterTest {
             for (int i = 0; i < 4; i++) {
                 ActorManager.INSTANCE.submit(ActorKey.of(REPORTED_MODULE, TYPE, i).encode(),
                         (Runnable) () -> ActorRuntimeTestSupport.sleepMillisUninterruptibly(60L),
-                        ActorMessageLevel.CRITICAL, ActorShutdownDisposition.MUST_CONSUME);
+                        ActorShutdownDisposition.MUST_CONSUME);
             }
             assertTrue("等待出现额度拒绝计数", waitUntil(() -> deniedOf(REPORTED_MODULE) > 0L, 10L));
 

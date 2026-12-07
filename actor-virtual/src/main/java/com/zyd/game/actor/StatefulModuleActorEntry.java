@@ -97,78 +97,73 @@ public abstract class StatefulModuleActorEntry<A extends ManagedActor> extends M
     }
 
     /**
-     * 提交操作消息。级别我交给 {@link #defaultMessageLevel(ActorKey)} 决定，子类可按 actor 覆盖。
+     * 提交操作消息。关闭语义取自 {@link #defaultShutdownDisposition(ActorKey)}（默认必须消费）。
      */
     protected final void submitActor(ActorKey actorKey, ActorAction<A> action) {
-        ActorMessageLevel level = defaultMessageLevel(actorKey);
-        submitActorByPolicy(actorKey, action, level, defaultShutdownDisposition(actorKey, level));
+        submitActorByPolicy(actorKey, action, defaultShutdownDisposition(actorKey));
     }
 
     /**
-     * 提交关键操作消息。我单列这个方法，是为了让"这条不能降级"在调用点就看得出来。
+     * 提交操作消息，<b>邮箱满时按 {@code retry} 有界重试</b>。
+     * <p>
+     * 与 {@link #submitActor(ActorKey, ActorAction)} 的差别只有"被拒后再试几次"：
+     * 重试在调用方线程上等待（上界见 {@link ActorSubmitRetry}），耗尽后抛原异常。
+     *
+     * @see ModuleActorEntry#submit(ActorKey, Runnable, ActorSubmitRetry)
      */
-    protected final void submitActorCritical(ActorKey actorKey, ActorAction<A> action) {
-        submitActorByPolicy(actorKey, action, ActorMessageLevel.CRITICAL, criticalShutdownDisposition(actorKey));
+    protected final void submitActor(ActorKey actorKey, ActorAction<A> action, ActorSubmitRetry retry) {
+        submitActorByPolicy(actorKey, action, defaultShutdownDisposition(actorKey), retry);
     }
 
     /**
-     * 提交非关键操作消息。我用它让通知类操作让出调度优先级。
-     */
-    protected final void submitActorNonCritical(ActorKey actorKey, ActorAction<A> action) {
-        submitActorByPolicy(actorKey, action, ActorMessageLevel.NON_CRITICAL, nonCriticalShutdownDisposition(actorKey));
-    }
-
-    /**
-     * 提交"关闭时可丢弃"的非关键操作消息。我要求调用方显式选它：可丢是业务决定，不是框架默认。
+     * 提交"关闭时可丢弃"的操作消息。我要求调用方显式选它：可丢是业务决定，不是框架默认。
      */
     protected final void submitActorDroppable(ActorKey actorKey, ActorAction<A> action) {
-        submitActorByPolicy(
-                actorKey,
-                action,
-                ActorMessageLevel.NON_CRITICAL,
-                ActorShutdownDisposition.DISCARD_ON_SHUTDOWN
-        );
+        submitActorByPolicy(actorKey, action, ActorShutdownDisposition.DISCARD_ON_SHUTDOWN);
     }
 
     /**
-     * 发起关键查询。我要求有返回值也走"关键"：查询结果缺失往往比慢更糟。
+     * 发起查询。关闭语义取自 {@link #defaultShutdownDisposition(ActorKey)}（默认必须消费）。
      * <p>
      * 返回的 future 由 actor 串行上下文中的查询执行结果兑现；业务不得返回 actor 自身。
      */
-    protected final <R> CompletableFuture<R> invokeActorCritical(ActorKey actorKey, ActorQuery<A, R> query) {
-        return invokeActorByPolicy(actorKey, query, ActorMessageLevel.CRITICAL, criticalShutdownDisposition(actorKey));
+    protected final <R> CompletableFuture<R> invokeActor(ActorKey actorKey, ActorQuery<A, R> query) {
+        return invokeActorByPolicy(actorKey, query, defaultShutdownDisposition(actorKey));
     }
 
     /**
-     * 发起非关键查询。我给可降级的查询留这条路：超时后丢弃不会伤业务。
+     * 发起"关闭时可丢弃"的查询。我给可降级的查询留这条路：超时后丢弃不会伤业务。
      */
-    protected final <R> CompletableFuture<R> invokeActorNonCritical(ActorKey actorKey, ActorQuery<A, R> query) {
-        return invokeActorByPolicy(
-                actorKey,
-                query,
-                ActorMessageLevel.NON_CRITICAL,
-                nonCriticalShutdownDisposition(actorKey)
-        );
+    protected final <R> CompletableFuture<R> invokeActorDroppable(ActorKey actorKey, ActorQuery<A, R> query) {
+        return invokeActorByPolicy(actorKey, query, ActorShutdownDisposition.DISCARD_ON_SHUTDOWN);
     }
 
     private void submitActorByPolicy(
             ActorKey actorKey,
             ActorAction<A> action,
-            ActorMessageLevel level,
             ActorShutdownDisposition shutdownDisposition
     ) {
         Objects.requireNonNull(action, "action must not be null");
-        ActorManager.INSTANCE.submitActorAction(actorKey, bridgeAction(action), level, shutdownDisposition);
+        ActorManager.INSTANCE.submitActorAction(actorKey, bridgeAction(action), shutdownDisposition);
+    }
+
+    private void submitActorByPolicy(
+            ActorKey actorKey,
+            ActorAction<A> action,
+            ActorShutdownDisposition shutdownDisposition,
+            ActorSubmitRetry retry
+    ) {
+        Objects.requireNonNull(action, "action must not be null");
+        ActorManager.INSTANCE.submitActorAction(actorKey, bridgeAction(action), shutdownDisposition, retry);
     }
 
     private <R> CompletableFuture<R> invokeActorByPolicy(
             ActorKey actorKey,
             ActorQuery<A, R> query,
-            ActorMessageLevel level,
             ActorShutdownDisposition shutdownDisposition
     ) {
         Objects.requireNonNull(query, "query must not be null");
-        return ActorManager.INSTANCE.submitActorQuery(actorKey, bridgeQuery(query), level, shutdownDisposition);
+        return ActorManager.INSTANCE.submitActorQuery(actorKey, bridgeQuery(query), shutdownDisposition);
     }
 
     /**

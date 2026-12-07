@@ -1,13 +1,13 @@
 package com.zyd.game.misc.consumer;
 
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Objects;
-
 import com.zyd.game.misc.warzone.WarZone;
 import com.zyd.game.misc.warzone.WarZoneQuery;
 import com.zyd.game.misc.warzone.WarZoneRef;
 import com.zyd.game.misc.warzone.WarZoneSnapshot;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
 
 /**
  * 跨服视角：<b>按固定快照得到成员，业务路由显式携带所用版本</b>。

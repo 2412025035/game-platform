@@ -14,7 +14,7 @@
     <packaging>pom</packaging>
 
     <name>tools</name>
-    <description>工具链：不随游戏服上线运行的模块（导表工具与它的契约、离线 SQL 控制台）。</description>
+    <description>工具链：不随游戏服上线运行的模块（导表工具、离线 SQL 控制台）。</description>
 
     <!--
       ## 这一层装什么
@@ -28,17 +28,13 @@
       1. 平铺时「哪些是上线件、哪些是工具」只能靠读每个 pom 的注释才知道；
          把工具收进 tools/ 之后，目录结构本身就是答案 —— 新增同类工具也放这里。
       2. 工具与上线件有不同的依赖账：config-export 带 POI + xmlbeans（约 15 MB），
-         这条依赖链**不允许**出现在服务端模块里。分组之后，`-pl tools/config-schema,tools/config-export`
+         这条依赖链**不允许**出现在服务端模块里。分组之后，`-pl config-schema,tools/config-export`
          就能单独构建/测工具链（注意：`-pl tools` 只选聚合 pom 本身，不展开子模块）。
 
-      ## config-schema 为什么也在这层（它其实是上线件）
+      ## config-schema 不在这层（2026-12-07 移出）
 
-      config-schema 是契约模块：写侧（config-export）用它解析描述符，读侧（misc）用它表达
-      「一条配置问题」。也就是说 misc 会把它打进服务端运行时 —— 它是本层唯一的例外。
-
-      仍然放在 tools/ 的理由：描述符与类型文法只服务写侧，读侧只用 ConfigProblem 的形状；
-      它与 config-export 是同一份契约的两半，放在一起改（改一处必须同时验证两侧）比跨目录找更可靠。
-      构建顺序上它必须排在 misc 之前，见 platform/pom.xml 的 <modules> 注释。
+      它被 `mainserver` 在生产运行时依赖，不满足「不随游戏服上线运行」这条判据，
+      所以放在 platform/ 顶层。判据与理由见 `../config-schema/pom.xml` 顶部注释。
 
       ## 聚合与继承是分开的
 
@@ -48,10 +44,8 @@
     -->
 
     <modules>
-        <!-- 契约在前：config-export 依赖它。 -->
-        <module>config-schema</module>
         <module>config-export</module>
-        <!-- 离线 SQL 控制台：不依赖上面两个，放在最后；单独构建用 -pl :sql-console -am。 -->
+        <!-- 离线 SQL 控制台：不依赖 config-export，放在最后；单独构建用 -pl :sql-console -am。 -->
         <module>sql-console</module>
     </modules>
 

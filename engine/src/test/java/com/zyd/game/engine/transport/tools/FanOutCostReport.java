@@ -1,5 +1,18 @@
 package com.zyd.game.engine.transport.tools;
 
+import com.zyd.game.engine.GameServerEngine;
+import com.zyd.game.engine.api.message.Response;
+import com.zyd.game.engine.api.session.SessionIdentifier;
+import com.zyd.game.engine.config.SystemPropertyKeys;
+import com.zyd.game.engine.message.cmd.CmdWireFixture;
+import com.zyd.game.engine.session.ISessionManager;
+import com.zyd.game.engine.session.SessionImpl;
+import com.zyd.game.engine.session.SessionManager;
+import com.zyd.game.engine.transport.AbstractTransportEngine;
+import com.zyd.game.engine.transport.TransportManager;
+import com.zyd.game.engine.transport.tcp.TCPNettyEngine;
+import io.netty.buffer.ByteBuf;
+
 import java.io.IOException;
 import java.io.InputStream;
 import java.lang.reflect.Field;
@@ -13,20 +26,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-
-import com.zyd.game.engine.GameServerEngine;
-import com.zyd.game.engine.api.message.Response;
-import com.zyd.game.engine.api.session.SessionIdentifier;
-import com.zyd.game.engine.config.SystemPropertyKeys;
-import com.zyd.game.engine.message.cmd.CmdWireFixture;
-import com.zyd.game.engine.session.ISessionManager;
-import com.zyd.game.engine.session.SessionImpl;
-import com.zyd.game.engine.session.SessionManager;
-import com.zyd.game.engine.transport.AbstractTransportEngine;
-import com.zyd.game.engine.transport.TransportManager;
-import com.zyd.game.engine.transport.tcp.TCPNettyEngine;
-
-import io.netty.buffer.ByteBuf;
 
 /**
  * <b>扇出成本诊断</b>：一次 {@code sendResponse(resp, N 个收件人)} 在调用方线程上花多久，按人数分档。

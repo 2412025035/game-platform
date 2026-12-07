@@ -1,15 +1,12 @@
 package com.zyd.game.engine.util;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertNotNull;
-import static org.junit.Assert.assertNull;
-import static org.junit.Assert.assertTrue;
+import com.zyd.game.engine.config.EngineConfigYaml;
+import org.junit.Test;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-import org.junit.Test;
-import com.zyd.game.engine.config.EngineConfigYaml;
+import static org.junit.Assert.*;
 
 /**
  * {@link YamlHelper} 的合并/绑定语义。

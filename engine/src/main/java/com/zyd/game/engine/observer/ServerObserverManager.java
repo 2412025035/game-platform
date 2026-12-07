@@ -84,6 +84,24 @@ public class ServerObserverManager extends Command {
 	}
 
 	/**
+	 * 通知所有观察者"服务器开始优雅停服"（链外·之前，P2-2）。
+	 * <p>
+	 * <b>顺序：注册顺序</b>（与 {@link #beforeServerStart()} 一致）——
+	 * 这一步是"通知",不是"释放"，所以不需要逆序；逆序只用于成对的释放钩子。
+	 * <p>
+	 * <b>单个观察者抛异常不影响其余</b>：停服不能被一个观察者卡住，异常记 WARN 后继续。
+	 */
+	public void onServerDraining() {
+		for (ServerObserver observer : observers) {
+			try {
+				observer.onServerDraining();
+			} catch (Throwable t) {
+				EngineLogger.shutdownLog.warn("<ServerObserverManager> 观察者 onServerDraining 抛出异常（继续停服）", t);
+			}
+		}
+	}
+
+	/**
 	 * 通知所有观察者"服务器已完全停止"（链外·之后，由关闭线程在整条链回滚之后调用）。
 	 * <p>
 	 * 逆序：与 {@link #beforeServerStart()} 相反。

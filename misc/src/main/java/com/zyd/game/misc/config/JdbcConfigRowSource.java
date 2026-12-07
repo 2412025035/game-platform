@@ -1,9 +1,9 @@
 package com.zyd.game.misc.config;
 
+import com.zyd.game.jdbc.Jdbc;
+
 import java.util.ArrayList;
 import java.util.List;
-
-import com.zyd.game.jdbc.Jdbc;
 
 /**
  * {@link ConfigRowSource} 的 JDBC 实现：用自有数据层（{@code data-support}，包 {@code com.zyd.game.jdbc}）

@@ -154,7 +154,7 @@ logback 同理（`%X{traceId}`）。**改名等于让收集端静默取到空值
 | 跳线 | 谁在带 | 怎么带 |
 |---|---|---|
 | 入站消息（IO 线程） | `AbstractInboundHandler#processOneMessage` | `openTrace(...)` + `finally restore(...)`：IO 线程是**所有连接共用**的，不还原就会让下一个连接带上这个连接的会话键 |
-| 引擎 → actor（**唯一通道**） | `SessionRequestLane.submitCritical` / `submitNonCritical` | `LogContext.wrap(task)`，在**提交方**捕获 |
+| 引擎 → actor（**唯一通道**） | `SessionRequestLane.submit` / `submitDroppable` | `LogContext.wrap(task)`，在**提交方**捕获 |
 | 定时任务（调度线程） | `SessionScheduler.schedule` | `LogContext.wrap(command)` —— 延迟关闭要能追到"哪个请求触发的" |
 | 空闲检测 / 关会话（按会话的定时动作） | `SessionManager.checkSessionState` / `closeSession` | `LogContext.setSession(...)`：这条路径没有 traceId，但**必须有会话键**，否则"谁被踢下线"查不出来 |
 | 关服线程 | `GameServerEngine#shutdown` | `LogContext.wrap(...)`，且**必须在 `new Thread` 之前**捕获 |
@@ -195,7 +195,7 @@ logback 同理（`%X{traceId}`）。**改名等于让收集端静默取到空值
 | 用例 | 守什么 | 敏感性验证（撤掉缺陷 → 用例失败） |
 |---|---|---|
 | `LogContextTest`（engine-api，12 条） | 字段名契约、跨线程传播、还原不残留、MDC 探针不说谎 | 去掉 `wrap` 的 `finally restore` → `wrappedTaskRestoresWhatTheWorkerThreadHadBefore` 报 `expected:<mine> but was:<null>`（正是"线程复用串味"） |
-| `TracePropagationTest`（engine，3 条） | 引擎**真的**在 lane 那一跳带了字段；没有上下文的提交**不继承**上一个任务的字段 | 把 `submitCritical` 的 `LogContext.wrap(task)` 撤掉 → 2 条失败，`expected:<b0cf00000003> but was:<null>` |
+| `TracePropagationTest`（engine，3 条） | 引擎**真的**在 lane 那一跳带了字段；没有上下文的提交**不继承**上一个任务的字段 | 把 `submit` 的 `LogContext.wrap(task)` 撤掉 → 2 条失败，`expected:<b0cf00000003> but was:<null>` |
 
 两次都按协议复核过：还原 → 删 `target/classes` + `target/test-classes` → 重编译
 （能看到 `Compiling 68 source files` / `Compiling 100 source files`，确认不是跑旧 class）。

@@ -8,7 +8,8 @@
  * {@code Command} 与阶段枚举 {@code LifecycleStage} 已搬到
  * {@code com.zyd.game.engine.api.core}，见下）；</li>
  * <li>{@link com.zyd.game.engine.core.StartAttemptGate}（一个引擎实例最多启动一次）与
- * {@link com.zyd.game.engine.core.AvoidMultipleStartup}（同一配置的进程只能有一个）；</li>
+ * {@link com.zyd.game.engine.core.AvoidMultipleStartup}（同一<b>工作区</b>只允许一个实例：
+ * 工作区目录下的 {@code .engine.lock} 排他文件锁）；</li>
  * <li>{@link com.zyd.game.engine.core.LoggingCommand}（校验日志框架 + 装未捕获异常处理器）、
  * {@link com.zyd.game.engine.core.StartupBanner}（启动/关闭横幅）、
  * {@link com.zyd.game.engine.core.ThreadUsageTracker}（线程规模汇总）、

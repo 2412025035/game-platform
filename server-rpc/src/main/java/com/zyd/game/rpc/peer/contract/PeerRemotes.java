@@ -1,12 +1,12 @@
 package com.zyd.game.rpc.peer.contract;
 
+import com.zyd.game.rpc.peer.PeerCallClient;
+
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.util.Map;
 import java.util.Objects;
-
-import com.zyd.game.rpc.peer.PeerCallClient;
 
 /**
  * <b>生成契约的远端实现</b>：调用方拿到的对象实现了契约接口，每次调用都走一次互调。

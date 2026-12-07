@@ -1,22 +1,17 @@
 package com.zyd.game.engine.handler;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertNull;
-import static org.junit.Assert.assertSame;
-import static org.junit.Assert.assertTrue;
+import com.zyd.game.engine.config.EngineConfigYaml.MessageHandlerFactoryConfigYaml;
+import com.zyd.game.engine.config.EngineConfigYaml.MessageHandlerFactoryConfigYaml.HandlerItem;
+import com.zyd.game.engine.handler.admin.AdminMessageHandler;
+import com.zyd.game.engine.handler.cmd.CmdPbWithSeqMessageHandler;
+import com.zyd.game.engine.handler.cmd.CmdPbWithoutSeqMessageHandler;
+import com.zyd.game.engine.handler.pingpong.PingPongMessageHandler;
+import org.junit.Test;
 
 import java.util.ArrayList;
 import java.util.Collections;
 
-import org.junit.Test;
-
-import com.zyd.game.engine.config.EngineConfigYaml.MessageHandlerFactoryConfigYaml;
-import com.zyd.game.engine.config.EngineConfigYaml.MessageHandlerFactoryConfigYaml.HandlerItem;
-import com.zyd.game.engine.handler.admin.AdminMessageHandler;
-import com.zyd.game.engine.handler.pingpong.PingPongMessageHandler;
-import com.zyd.game.engine.handler.cmd.CmdPbWithSeqMessageHandler;
-import com.zyd.game.engine.handler.cmd.CmdPbWithoutSeqMessageHandler;
+import static org.junit.Assert.*;
 
 /**
  * 守住处理器表的形状：<b>表由代码决定，配置只能覆盖"载荷格式"</b>。

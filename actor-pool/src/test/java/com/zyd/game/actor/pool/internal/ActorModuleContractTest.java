@@ -67,7 +67,7 @@ public class ActorModuleContractTest {
         first.ensureRegistered();
         second.ensureRegistered();
 
-        CompletableFuture<Integer> result = ActorEntryTestAccess.invokeCritical(first, SameClassEntry.key(1L), () -> 1);
+        CompletableFuture<Integer> result = ActorEntryTestAccess.invoke(first, SameClassEntry.key(1L), () -> 1);
         assertEquals("重复登记后模块必须仍然可路由", 1,
                 result.get(ActorRuntimeTestSupport.MESSAGE_TIMEOUT_SECONDS, TimeUnit.SECONDS).intValue());
     }
@@ -99,7 +99,7 @@ public class ActorModuleContractTest {
         ActorKey wrongTypeKey = ActorKey.of(TYPE_ASSERT_MODULE, TYPE_USER, 1L);
 
         try {
-            ActorEntryTestAccess.invokeActorCritical(entry, wrongTypeKey, ContractActor::name)
+            ActorEntryTestAccess.invokeActor(entry, wrongTypeKey, ContractActor::name)
                     .get(ActorRuntimeTestSupport.MESSAGE_TIMEOUT_SECONDS, TimeUnit.SECONDS);
             fail("type 段不符必须失败");
         } catch (ExecutionException e) {
@@ -118,7 +118,7 @@ public class ActorModuleContractTest {
     public void shouldAcceptKeyWithDeclaredTypeSegment() throws Exception {
         TypeAssertingEntry entry = new TypeAssertingEntry();
 
-        CompletableFuture<String> result = ActorEntryTestAccess.invokeActorCritical(entry, 
+        CompletableFuture<String> result = ActorEntryTestAccess.invokeActor(entry, 
                 ActorKey.of(TYPE_ASSERT_MODULE, TYPE_TEAM, 9L), ContractActor::name);
 
         assertEquals("declared", result.get(ActorRuntimeTestSupport.MESSAGE_TIMEOUT_SECONDS, TimeUnit.SECONDS));

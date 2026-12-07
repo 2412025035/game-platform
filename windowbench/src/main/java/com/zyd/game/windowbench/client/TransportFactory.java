@@ -1,7 +1,5 @@
 package com.zyd.game.windowbench.client;
 
-import java.net.URI;
-
 /**
  * 载体工厂（<b>可替换</b>）：把"用什么协议连"从压测编排里隔离出去。
  * <p>

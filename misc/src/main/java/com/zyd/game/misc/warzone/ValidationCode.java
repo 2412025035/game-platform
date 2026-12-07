@@ -28,5 +28,13 @@ public enum ValidationCode {
     EMPTY_GROUP,
 
     /** {@code basisMs} 不在允许窗口（例如早于目录版本生成时间）。 */
-    BASIS_TIME_INVALID
+    BASIS_TIME_INVALID,
+
+    /**
+     * 区间策略里两个 {@link ZoneIdRange} 有交集。
+     *
+     * <p>为什么拒绝而不是「取第一个命中的区间」：重叠时同一组区服会同时属于两个逻辑战区，
+     * 最终落到哪个组取决于遍历顺序 —— 两个进程可能给出两种答案，而两边都自称符合规则。
+     */
+    OVERLAPPING_RANGE
 }

@@ -239,7 +239,7 @@ public final class ActorMailboxInventory {
     public void requestDrainScan() {
         for (ActorMailbox mailbox : mailboxMap.values()) {
             if (mailbox.hasMustConsumePending()) {
-                mailbox.requestSchedule(mailbox.peekNextLevel());
+                mailbox.requestSchedule();
             }
         }
     }

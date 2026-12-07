@@ -25,7 +25,10 @@ package com.zyd.game.engine.api.observer;
  * <td><b>链内</b>：配置与防重复启动已完成、扩展尚未初始化</td></tr>
  * <tr><td>{@link #onServerDestroy()}</td><td>{@code ServerObserverManager} 的逆序回滚</td>
  * <td><b>链内·逆序</b>：传输/处理器/扩展已拆、配置尚未回滚</td></tr>
- * <tr><td>{@link #afterServerStop()}</td><td>{@code GameServerEngine} 的关闭线程</td>
+ *   <tr><td>{@link #onServerDraining()}</td><td>{@code GameServerEngine} 的关闭线程（<b>回滚之前</b>）</td>
+ * <td><b>链外·之前</b>：只在带优雅停服宽限期（{@code shutdownDrainTimeoutMS > 0}）时调用；
+ * 监听端口已停、在途请求还在排空</td></tr>
+ *   <tr><td>{@link #afterServerStop()}</td><td>{@code GameServerEngine} 的关闭线程</td>
  * <td><b>链外·之后</b>：整条命令链已全部回滚</td></tr>
  * </table>
  * 两对钩子<b>不是重复</b>：链内那对能读配置、能给扩展备资源（{@code LifecycleStage.OBSERVER}
@@ -91,6 +94,26 @@ public abstract class ServerObserver {
 	 * 与 {@link #onServerInit()} 严格镜像，用来释放那里申请的资源。
 	 */
 	public void onServerDestroy() {
+	}
+
+	/**
+	 * 开始优雅停服时回调（链外·之前，P2-2，2026-12-07）。
+	 * <p>
+	 * <b>时点</b>：{@link com.zyd.game.engine.api.core.Command} 链<b>尚未回滚</b>，
+	 * 但监听端口已经关闭（不再接受新连接），在途请求正在排空。
+	 * 只有配置了宽限期（{@code engine.yaml} 的 {@code shutdownDrainTimeoutMS > 0}）才会调用 ——
+	 * 默认 0 表示"立即停服"，那时不会多这一步。
+	 * <p>
+	 * <b>可以做什么</b>：向在线玩家广播停服公告、把"正在关闭"标志写进外部服务发现、
+	 * 停止接入新的跨服/HTTP 请求。
+	 * <p>
+	 * <b>不要做什么</b>：不要在这里释放 {@link #onServerInit()} 申请的资源（那是
+	 * {@link #onServerDestroy()} 的活，顺序在后面）；也不要假设"排空一定成功"——
+	 * 超过宽限期后引擎会强制回滚。
+	 * <p>
+	 * <b>异常语义</b>：抛出的异常由关闭线程记 WARN 后继续（停服不能被一个观察者卡住）。
+	 */
+	public void onServerDraining() {
 	}
 
 	/**

@@ -1,8 +1,11 @@
 package com.zyd.game.rpc.crossserver;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertTrue;
-import static org.junit.Assert.fail;
+import com.zyd.game.misc.warzone.WarZoneSnapshot;
+import com.zyd.game.rpc.core.RpcServer;
+import com.zyd.game.rpc.crossserver.CrossServerClient.Reply;
+import com.zyd.game.rpc.crossserver.CrossServerClient.Status;
+import org.junit.After;
+import org.junit.Test;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -15,13 +18,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import org.junit.After;
-import org.junit.Test;
-
-import com.zyd.game.misc.warzone.WarZoneSnapshot;
-import com.zyd.game.rpc.core.RpcServer;
-import com.zyd.game.rpc.crossserver.CrossServerClient.Reply;
-import com.zyd.game.rpc.crossserver.CrossServerClient.Status;
+import static org.junit.Assert.*;
 
 /**
  * 跨服进程入口：<b>用法错误</b> + 一次「起 → 服务 → 到点自己关」。

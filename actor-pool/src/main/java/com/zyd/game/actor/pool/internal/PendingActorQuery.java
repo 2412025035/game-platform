@@ -1,7 +1,6 @@
 package com.zyd.game.actor.pool.internal;
 
 import com.zyd.game.actor.pool.ActorLog;
-import com.zyd.game.actor.pool.ActorMessageLevel;
 import com.zyd.game.actor.pool.ActorQuery;
 import com.zyd.game.actor.pool.ActorShutdownDisposition;
 import com.zyd.game.actor.pool.ManagedActor;
@@ -16,25 +15,21 @@ import java.util.concurrent.CompletableFuture;
  *
  * @param query               业务查询体。
  * @param future              对应调用方 future。
- * @param level               入队时固化级别。
  * @param shutdownDisposition 关闭阶段处理语义。
  */
 public record PendingActorQuery<R>(
         ActorQuery<ManagedActor, R> query,
         CompletableFuture<R> future,
-        ActorMessageLevel level,
         ActorShutdownDisposition shutdownDisposition
 ) implements PendingItem {
 
     public PendingActorQuery(
             ActorQuery<ManagedActor, R> query,
             CompletableFuture<R> future,
-            ActorMessageLevel level,
             ActorShutdownDisposition shutdownDisposition
     ) {
         this.query = query;
         this.future = future;
-        this.level = ActorMessageLevel.normalize(level);
         this.shutdownDisposition = ActorShutdownDisposition.normalize(shutdownDisposition);
     }
 
@@ -49,13 +44,11 @@ public record PendingActorQuery<R>(
             R result = query.apply(actor);
             if (result == actor) {
                 ActorLog.defaultLog.error(
-                        "<ActorRuntime> actor state escaped through query result, actorId={}, level={}",
-                        actorId, level);
+                        "<ActorRuntime> actor state escaped through query result, actorId={}", actorId);
             }
             future.complete(result);
         } catch (Throwable t) {
-            ActorLog.defaultLog.error(
-                    "<ActorRuntime> actor query failure, actorId={}, level={}", actorId, level, t);
+            ActorLog.defaultLog.error("<ActorRuntime> actor query failure, actorId={}", actorId, t);
             future.completeExceptionally(t);
         }
     }

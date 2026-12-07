@@ -76,7 +76,7 @@ ActorRuntimeSettings  不可变参数集（原 13 参构造方法的替代）
       （消息体、passivation 回调）能访问它们 → 改内部属性**不需要加锁**
     - 模块入口继承 `StatefulModuleActorEntry<A>`，构造传**类型令牌** `A.class`，实现 `createActor(ActorKey)`；
       提交用 `submitActor*` / `invokeActor*`，actor 实例由框架注入（编译期保证就是 `A`，业务侧无需强转）：
-      `submitActorCritical(key, team -> team.addMember(userId))`
+      `submitActor(key, team -> team.addMember(userId))`
     - **一个 module 只能有一个入口类、一种 actor 类型**（= 入口的 `A`）。这不是风格偏好：
       泛型在运行期被擦除，框架无法自行判断 `A`，只能靠这条契约保证注入实例的类型。现已**强制校验**：
         - 登记时记下入口类 `getClass()`，同名 module 被**另一个入口类**登记会直接抛 `IllegalStateException`
@@ -143,27 +143,22 @@ ActorRuntimeSettings  不可变参数集（原 13 参构造方法的替代）
     - `ModuleActorEntry` 构造时先登记档位、再取许可
     - 同一 module 被不同额度重复注册时保留首次额度并打印告警，不再出现“后注册者静默覆盖”
     - **许可的粒度是"一整片"（一次 `runMailbox`），不是"单条消息"**：dispatcher 在取到窗口许可
-      **之前**先非阻塞地拿模块许可，拿不到就退让 `MODULE_PERMIT_RETRY_PARK_MS`(1ms) 后**入 ready 队尾**轮转。
-      因此"等模块许可的邮箱不占窗口"，热点模块无法把窗口占满（修复前实测：窗口 2、模块许可 1 时，
-      另一模块的首条消息要等 848ms；修复后 1ms）。
+      **之前**先非阻塞地拿模块许可；拿不到就登记到该模块的等待队列，由许可释放方唤醒（不再 park 1ms、
+      也不回 ready 队列空转）。因此"等模块许可的邮箱不占窗口"，且不会连坐同 runtime 的其它模块。
     - 语义影响：同一模块的两个邮箱不再交替执行同一片里的不同消息；单 actor 的串行语义不受影响
       （跨 actor 本来就没有顺序保证）。回归用例 `ActorModulePermitIsolationTest`。
-- 显式标记消息重要级别：
-    - 关键消息：`submitCritical(...)` / `invokeCritical(...)` / `ActorMessageLevel.CRITICAL`
-    - 非关键消息：`submitNonCritical(...)` / `invokeNonCritical(...)` / `ActorMessageLevel.NON_CRITICAL`
+- 只保留一维：**关闭语义**（不再有"消息级别/优先级"）：
+    - `submit(...)` / `invoke(...)`：`ActorShutdownDisposition.MUST_CONSUME`（默认，关服排空）
+    - `submitDroppable(...)` / `invokeDroppable(...)`：`ActorShutdownDisposition.DISCARD_ON_SHUTDOWN`（可丢）
 - 跨 Actor 调度规则：
-    - 关键消息邮箱优先插入 ready 队列头部
-    - 非关键消息邮箱插入 ready 队列尾部
+    - 一律 FIFO（`offerLast`）；原先"关键消息插 ready 队列头"已删除 ——
+      它默认对所有消息生效，反而让 ready 队列退化成 LIFO，制造饥饿
     - 同一 Actor 内仍保持串行执行顺序
 - 失败日志（可观测性）：
-    - runtime 侧的失败/丢弃日志一律带 `actorId` 与 level，例如
-      `<ActorRuntime> actor action failure, actorId=sworn_team:team:1001, level=CRITICAL`；
-    - 以前只有 level，线上无法定位"是哪个 actor 的哪条消息失败"，类型失配这类问题尤其难查。
+    - runtime 侧的失败/丢弃日志一律带 `actorId`，例如
+      `<ActorRuntime> actor action failure, actorId=sworn_team:team:1001`；
 - 类型归一化的唯一落点：
-    - `ActorMessageLevel.normalize(...)`（**null → CRITICAL**，与 `ActorTask`/`ActorMessage` 的接口默认一致；
-      null 是"忘记传"的明显错误，不能被静默降级成低优先级）
     - `ActorShutdownDisposition.normalize(...)`（null → MUST_CONSUME，关闭时宁可多消费一次）
-    - 原先归一化散在运行时与邮箱两处（4 份重复代码），现在只有枚举上各一份。
 - 运行态观测（只读出口，不需要改任何东西）：
     - `ActorRuntimeMonitor.snapshot()` → `List<ActorRuntimeStats>`；`snapshot(profile)` → 单个档位或 `null`
     - `ActorRuntimeStats` 是**纯数据 record**：档位、邮箱数、ready/溢出队列深度、正在执行的时间片数、
@@ -292,10 +287,20 @@ ActorRuntimeSettings  不可变参数集（原 13 参构造方法的替代）
       越小越公平（单个 actor 占位时间越短）、尾延迟越稳，建议 `16~32`，
       **不宜随窗口等比放大**（它决定"一个 actor 一次能连续占用多少个窗口名额"）
     - 单 Actor 邮箱容量：`*.mailboxCapacity`（Global/Sworn 分开配置）
-        - 队列实现仍是 `LinkedBlockingQueue`，但使用显式容量构造，形成有界背压
-        - 入队满时：
-            - `ActorMessage`：返回 `future.completeExceptionally(RejectedExecutionException)`
-            - `ActorTask`：直接抛 `RejectedExecutionException`
+        - 队列实现是 `ArrayDeque` + `submitLock`（显式容量判定 + 批量消费；已不是 `LinkedBlockingQueue`）
+        - 入队满时（有界背压，绝不无界缓冲）：
+            - `ActorMessage` / `ActorQuery`：`future.completeExceptionally(RejectedExecutionException)`
+            - `ActorTask` / `ActorAction`：直接抛 `RejectedExecutionException`
+        - **可选：有界重试**（`ActorSubmitRetry`，默认 `ActorSubmitRetry.NONE` = 不重试）
+            - 入口是 `ModuleActorEntry#submit(ActorKey, Runnable, ActorSubmitRetry)` 与
+              `StatefulModuleActorEntry#submitActor(ActorKey, ActorAction, ActorSubmitRetry)`；
+              `invoke*` 没有重试重载（失败已由 future 表达，重试请在 `whenComplete` 里再提交）
+            - **只对「邮箱满」重试**（内部认 `MailboxFullException`）；runtime 已关闭、邮箱持续被回收立刻抛
+            - 退避 `base × 2^(i-1)`，最多放大到 `base × 8`：`of(2, 20ms)` ⇒ 最坏 20+40=60ms
+            - 等待发生在**调用方线程**（`parkNanos`），所以只在"一条都不能少、晚几十毫秒无所谓"的写路径用；
+              不要在 Netty IO 线程上开大额度；`maxRetries > 100`、`base > 1s` 会被直接拒绝（那是阻塞式背压，该自己排队或走 MQ）
+            - 重试耗尽抛的是原来那个异常（类型与消息逐字相同），调用点已有的 `catch` 分支不用改
+            - 判据：`ActorSubmitRetryTest`（值语义 + 端到端接线）与 `SubmitRetryLoopTest`（循环算术/中断）
     - 继承类可自由覆写单 actor 容量：
         - `ModuleActorEntry#mailboxCapacityOf(ActorKey actorKey)`
         - 返回 `>0` 时按该容量创建邮箱；返回 `<=0` 时使用 runtime 默认容量
@@ -446,8 +451,8 @@ ActorRuntimeSettings  不可变参数集（原 13 参构造方法的替代）
     - 消息体抛异常不会杀死 actor（异常记日志、future 异常完成，后续消息继续执行），
       但**已产生的副作用不会回滚**，业务需自行保证幂等或补偿
     - `ActorTask` / `ActorMessage` 本身就是 `Runnable` / `Supplier`，框架内部**没有适配层**：
-      模块入口在提交前把默认级别（`CRITICAL`）与关闭语义（`MUST_CONSUME`）解析成显式值，
-      直接构造内部待处理项。因此不要在业务侧再造"包装一个任务对象"的中间层
+      模块入口在提交前把关闭语义（`ActorShutdownDisposition`）解析成显式值，直接构造内部待处理项
+      （消息级别这个维度已整体删除，不存在"提交时选优先级"）。因此不要在业务侧再造"包装一个任务对象"的中间层
 - 回收与提交的并发边界：
     - 提交（入队 + 请求调度）与回收（可回收判定 + 从映射摘除）互斥
     - 提交时若邮箱刚被回收，会自动重新获取邮箱后重试，不会出现同一 actor 两个邮箱并行执行
@@ -456,8 +461,8 @@ ActorRuntimeSettings  不可变参数集（原 13 参构造方法的替代）
       锁粒度为**单个 mailbox**（不同 actor 完全不冲突）；加解锁一律写在 `lock()/try{...}finally{unlock()}` 中
     - 纯状态标记一律无锁：`ActorRecycleTriggerState` 用不可变快照 + `AtomicReference/AtomicLong` CAS，
       抢不到触发资格就直接跳过，不阻塞
-    - 邮箱队列 / ready 队列 / 模块并发许可分别由 `LinkedBlockingQueue` / `LinkedBlockingDeque` / `Semaphore` 承担，
-      属于容器自身的并发实现，不额外叠加业务锁
+    - 邮箱队列由 `ArrayDeque` + `submitLock` 保护（批量消费，见"单邮箱吞吐"一节）；模块等待队列由 `ArrayDeque` + `waitLock` 保护；
+      ready 队列与模块并发许可由 LinkedBlockingDeque / Semaphore 承担，都属于容器自身的并发实现，不额外叠加业务锁
     - 锁顺序固定：`mailbox.submitLock` -> ready 队列内部锁，不存在反向获取，不会死锁
     - 热路径只做必要的事：活跃时间戳（`lastActiveMillis` / `offlineSinceMillis`）按生命周期策略短路维护，
       非对应策略不做任何原子写与时钟读取；`canRecycle` 的活跃分支仍无条件清理离线计时，

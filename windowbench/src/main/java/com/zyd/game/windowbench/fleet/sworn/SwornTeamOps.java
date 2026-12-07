@@ -1,9 +1,9 @@
 package com.zyd.game.windowbench.fleet.sworn;
 
+import com.zyd.game.protobuf.support.ProtobufMessage;
 import com.zyd.game.windowbench.BenchLog;
 import com.zyd.game.windowbench.fleet.PlayerFleet;
 import com.zyd.game.windowbench.fleet.VirtualPlayer;
-import com.zyd.game.protobuf.support.ProtobufMessage;
 import org.apache.logging.log4j.Logger;
 
 import java.util.List;

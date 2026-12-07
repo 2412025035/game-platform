@@ -1,7 +1,7 @@
 package com.zyd.game.windowbench.client;
 
-import com.zyd.game.windowbench.client.MessageCodec.Frame;
 import com.zyd.game.protobuf.support.ProtobufMessage;
+import com.zyd.game.windowbench.client.MessageCodec.Frame;
 import org.junit.AfterClass;
 import org.junit.BeforeClass;
 import org.junit.Test;
@@ -15,11 +15,7 @@ import java.util.List;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertNotNull;
-import static org.junit.Assert.assertTrue;
-import static org.junit.Assert.fail;
+import static org.junit.Assert.*;
 
 /**
  * 端到端回归：<b>真实 WebSocket + 真实协议帧 + 真实 Protobuf</b> 走完整条链路。

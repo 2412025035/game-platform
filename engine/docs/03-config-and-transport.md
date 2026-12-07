@@ -9,7 +9,7 @@
 
 | 文件 | 管什么 |
 |---|---|
-| `engine.yaml` | 基础：`host`（**监听地址**，未配 = 通配）/ `tcpServerPort`（**只在 `transportEngines` 为空时用**）/ `tcpInByteNumLimit` / `tcpMaxConnLimitPerIP` / `tcpTotalMaxConnLimit` / `enableXtPBResponseWithSeq` / `ipWhiteFile` / `ipBlockFile` / `session` / `print` |
+| `engine.yaml` | 基础：`host`（**监听地址**，未配 = 通配）/ `tcpServerPort`（**只在 `transportEngines` 为空时用**）/ `tcpInByteNumLimit` / `tcpMaxConnLimitPerIP` / `tcpTotalMaxConnLimit` / `ioWorkerThreads`（**共享 event loop 组的 worker 线程数**，0 = 内置默认 4，只在首次创建时生效）/ `shutdownDrainTimeoutMS`（**优雅停服宽限期**，0 = 立即停服）/ `enableXtPBResponseWithSeq` / `ipWhiteFile` / `ipBlockFile` / `session` / `print` |
 | `observer.yaml` | `serverObserver` |
 | `transport.yaml` | `transportEngines`（**监听端点列表**：每项 `className` + `port`，可同时启用多个 —— 例如 TCP 与 WebSocket 各绑一个端口） |
 | `handler.yaml` | `messageHandlerFactory`（**只覆盖载荷格式**，处理器表由代码决定）/ `admin`（管理通道，两个通道各自 fail-closed） |
@@ -591,7 +591,7 @@ windowbench 的 `client/UdpTransportTest.claim(...)` 已改成"先发一个形�
 **要守的不变量**：**可靠通道（TCP/WS）一断，它对应的 UDP 会话就不能再通过业务消息**。
 UDP 没有自己的登录 —— 可靠通道才是玩家的**身份来源**。
 
-**两层，缺一不可**（判据：事件走 `SessionRequestLane.submitNonCritical`，注释写着
+**两层，缺一不可**（判据：事件走 `SessionRequestLane.submitDroppable`，注释写着
 "会话事件可重算，**关服时允许丢弃**"）：
 
 | 层 | 落点 | 作用 | 缺了会怎样 |
@@ -665,7 +665,7 @@ UDP 没有自己的登录 —— 可靠通道才是玩家的**身份来源**。
 | `transport/kcp/KcpConnection.java` | 稳定门面（引擎与压测端共用）：`send` / `receive` / `input` / `update` / `flush` |
 | `transport/kcp/KcpParameters.java` | 已校验参数（默认 nodelay=1 / interval=10 / fastResend=2 / nc=1 / mtu=1400 / wnd=128/128 / claimTimeoutMS=5000）；越界**启动期失败** |
 | `transport/kcp/KcpConfig.java` | `transport.yaml` 的 `transportEngines[].kcp` 块 |
-| `transport/kcp/KcpNettyEngine.java` | 端点引擎：一条 `DatagramChannel` + 一个 **EventLoop 定时器**（每 `kcp.interval` 推进所有连接） |
+| `transport/kcp/KcpNettyEngine.java` | 端点引擎：一条 `DatagramChannel` + `KcpTicker`（**按会话按需推进**）+ 1s 安全网（死链检测/补挂，不推进） |
 | `transport/kcp/KcpSessionManager.java` | 会话表 **（对端地址, conv）→ 会话**；认领绑定与 D5 的两层（事件 + 使用前校验）与裸 UDP 同构 |
 | `transport/kcp/KcpSessionImpl.java` | 会话；`writeOutByteBuf` = **复制 + 投递到 EventLoop**（KCP 状态单线程） |
 | `transport/kcp/KcpInboundHandler.java` | 入站：读 conv → 找/建会话 → `update` + `input` → 排空消息 → 每条消息当一条帧派发；认领帧就地处置 |
@@ -694,10 +694,19 @@ UDP 没有自己的登录 —— 可靠通道才是玩家的**身份来源**。
 - **时间戳是 32 位毫秒、允许回绕**：`KcpClock.nowMs()` = `nanoTime / 1e6` 截成 int。
   不用 `currentTimeMillis`（墙钟会往回跳，RTT 采样与重传判定会错乱）。
   先后比较一律走 `Kcp.diff`（= int 减法），**不要直接比大小**。
+- **推进是"按会话按需"的（2026-12-07，backlog 第 12 条）**：`KcpTicker` 只在会话
+  **有待办**（`Kcp.pendingOutput()`：待发数据 / 待确认数据 / 待回 ACK / 窗口探测）时
+  才挂一个 `now + kcp.interval` 的任务；什么都没待办的空闲会话<b>不挂定时器</b>。
+  入站/出站后会立即补挂，所以 ACK 与重传的延迟不劣于改造前的 10ms 全量扫描
+  （ACK 仍然"搭响应便车"，见 §二十二·九）。
+- **1 秒安全网**：`KcpNettyEngine` 保留一个 1s 周期任务，只做「死链检测 + 给漏挂的会话补任务」，
+  **不推进** KCP。对端彻底静默时 `channelRead0` 不会再来，死链只能靠它发现。
+  唤醒次数：空闲场景从"每会话每 10ms"降到"每 1s 一次遍历"（约 1/100）。
+  守卫：`KcpTickerTest`（纯函数：空闲不挂、有 todo 挂 `now+interval`、回绕安全的 `delta`）。
 - **定时器必须显式取消**：`KcpNettyEngine._rollbackOnce` 先 `cancel` 再走父类。
   EventLoop 组是进程内共享的，不取消的话每次"启动 → 关闭"都会留下一个永不结束的任务
   （反复重启会累积，而且它还会遍历已经清空的会话表）。
-- **定时器跑在 Channel 的 EventLoop 上**：与入站同一线程，这是不变量 3 的实现方式。
+- **定时器/推进任务跑在 Channel 的 EventLoop 上**：与入站同一线程，这是不变量 3 的实现方式。
 
 ### 二十二·四、认领（与裸 UDP 共用）
 
@@ -706,7 +715,7 @@ UDP 没有自己的登录 —— 可靠通道才是玩家的**身份来源**。
   也是一条独立消息。字节形状与结果码复用 `UdpClaimProtocol`（KCP 侧不重写一份）。
 - 未认领的会话：业务消息**整条丢弃 + 计数**（不回应答、不关会话）—— 与裸 UDP 同一条判据。
 - 使用前校验（D5）：已认领会话的每条消息都现查"归属可靠会话还在不在"；
-  事件只是加速层（`submitNonCritical` 关服时允许丢弃）。
+  事件只是加速层（`submitDroppable` 关服时允许丢弃）。
 
 **认领窗口该配多少（`udp.claimTimeoutMS` / `kcp.claimTimeoutMS`，默认 5000ms）**：
 **由客户端的重试预算决定，不是由网络延迟决定**（2026-10-20 实测，16 连接 / UDP pingpong /
@@ -867,7 +876,7 @@ keyId = 前 4 字节(HMAC-SHA256(PRK, "keyid:" + n)) & 0x7FFFFFFF
 
 **怎么确认它在生效（别只看配置）**：这条开关的数据路径与全局 PSK **完全相同**（同一把 AES-GCM、
 同一份线上格式、同样的 33 字节开销），所以**吞吐上看不出差别** —— 只能靠两处证据：
-- 启动日志：`<KcpNettyEngine> KCP 定时器已启动（… 加密=AEAD/AES-256-GCM（keyId=7，每会话密钥：
+- 启动日志：`<KcpNettyEngine> KCP 按需推进已启用（… 加密=AEAD/AES-256-GCM（keyId=7，每会话密钥：
   PSK 只作 HKDF 的根，业务数据报用登录时派生的那把））`；配了但没写 `perSessionKeys` 时是
   `全局 PSK`。**少了这半句就分不清这一轮用的是哪种口径**（2026-10-19 补上）。
 - 压测端：`--kcp-aead-per-session=true`（必须与 `--kcp-aead-key` 一起用），

@@ -3,13 +3,9 @@ package com.zyd.game.windowbench.tools;
 import com.zyd.game.actor.ActorRuntimeMonitor;
 import com.zyd.game.actor.ActorRuntimeStats;
 import com.zyd.game.actor.ModulePermitStats;
-import com.zyd.game.protobuf.support.Message;
-import com.zyd.game.protobuf.support.ProtobufMessage;
 import com.zyd.game.engine.GameServerEngine;
 import com.zyd.game.engine.config.SystemPropertyKeys;
 import com.zyd.game.engine.session.SessionRequestLane;
-import com.zyd.game.engine.transport.tcp.TCPNettyEngine;
-import com.zyd.game.engine.transport.udp.UdpNettyEngine;
 import com.zyd.game.engine.transport.kcp.KcpAead;
 import com.zyd.game.engine.transport.kcp.KcpClock;
 import com.zyd.game.engine.transport.kcp.KcpConfig;
@@ -17,11 +13,16 @@ import com.zyd.game.engine.transport.kcp.KcpConnection;
 import com.zyd.game.engine.transport.kcp.KcpNettyEngine;
 import com.zyd.game.engine.transport.kcp.KcpParameters;
 import com.zyd.game.engine.transport.kcp.KcpSessionKeys;
+import com.zyd.game.engine.transport.tcp.TCPNettyEngine;
+import com.zyd.game.engine.transport.udp.UdpNettyEngine;
+import com.zyd.game.protobuf.support.Message;
+import com.zyd.game.protobuf.support.ProtobufMessage;
+import com.zyd.game.windowbench.Report;
+import com.zyd.game.windowbench.RunRecorder;
 import com.zyd.game.windowbench.client.MessageCodec;
 import com.zyd.game.windowbench.client.PbCodec;
 import com.zyd.game.windowbench.fleet.LatencyHistogram;
-import com.zyd.game.windowbench.Report;
-import com.zyd.game.windowbench.RunRecorder;
+
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
@@ -76,7 +77,7 @@ import java.util.concurrent.atomic.AtomicReference;
  *     {@code SessionRequestLane}（见该处理器 javadoc），所以这条路径里没有 actor 泳道的
  *     入队与串行化成本，是"传输层能跑多少"的上界；</li>
  * <li>{@code --mode=lane}：{@code ADMIN(1)} + 手写二进制载荷，走的是
- *     {@code MessageAsynHandler} → {@code SessionRequestLane.submitCritical} →
+ *     {@code MessageAsynHandler} → {@code SessionRequestLane.submit} →
  *     会话 actor 邮箱。它测的是"每条请求都要过一次泳道"的代价，也就是业务消息的形状。</li>
  * </ul>
  * 两种模式都<b>零外部产物</b>：不需要 protobuf 描述符、不需要业务扩展、不需要数据库，

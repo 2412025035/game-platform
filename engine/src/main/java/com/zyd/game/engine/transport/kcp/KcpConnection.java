@@ -128,6 +128,16 @@ public final class KcpConnection {
         return kcp.waitSnd();
     }
 
+    /**
+     * 是否还有需要 flush 的内容（待发数据 / 待确认数据 / 待回 ACK / 窗口探测）。
+     * <p>
+     * <b>给谁用</b>：引擎的按需调度（{@code KcpTicker}）—— 什么都没待办时<b>不挂定时器</b>，
+     * 这是"空闲连接不吃 CPU"的唯一依据。见 {@code Kcp.pendingOutput()} 的说明。
+     */
+    public boolean pendingOutput() {
+        return kcp.pendingOutput();
+    }
+
     /** 内部刷新间隔（毫秒）；定时器按它调度。 */
     public int interval() {
         return kcp.interval();

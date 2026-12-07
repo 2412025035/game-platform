@@ -1,17 +1,17 @@
 package com.zyd.game.engine.session;
-import com.zyd.game.engine.api.session.SessionIdentifier;
-import com.zyd.game.engine.api.session.SessionCloseReason;
-import com.zyd.game.engine.api.session.SessionCloseEvent;
-import com.zyd.game.engine.api.session.SessionIdleEvent;
 
-import com.zyd.game.engine.api.event.EventBus;
-import com.zyd.game.engine.api.core.Command;
-import com.zyd.game.engine.api.core.LifecycleStage;
-import com.zyd.game.engine.api.log.EngineLogger;
-import com.zyd.game.engine.api.log.LogContext;
 import com.zyd.game.engine.GameServerEngine;
 import com.zyd.game.engine.api.constants.ConfigConst;
+import com.zyd.game.engine.api.core.Command;
+import com.zyd.game.engine.api.core.LifecycleStage;
+import com.zyd.game.engine.api.event.EventBus;
 import com.zyd.game.engine.api.exception.IllegalSessionIdException;
+import com.zyd.game.engine.api.log.EngineLogger;
+import com.zyd.game.engine.api.log.LogContext;
+import com.zyd.game.engine.api.session.SessionCloseEvent;
+import com.zyd.game.engine.api.session.SessionCloseReason;
+import com.zyd.game.engine.api.session.SessionIdentifier;
+import com.zyd.game.engine.api.session.SessionIdleEvent;
 import com.zyd.game.engine.session.SessionScheduler.SessionScheduleCommand;
 import com.zyd.game.engine.session.SessionScheduler.SessionScheduleType;
 import io.netty.buffer.ByteBuf;
@@ -52,7 +52,7 @@ public abstract class SessionManager extends Command implements ISessionManager 
 
 	protected SessionManager(GameServerEngine server) {
         this.server = server;
-        this.newSessionHandler = new NewSessionHandler(server);
+        this.newSessionHandler = new NewSessionHandler(server.getConfig());
         this.sessionScheduler = new SessionScheduler(server);
         this.closeSessionHandler = new CloseSessionHandler(sessionScheduler);
         this.registeredSessionMap = new ConcurrentHashMap<>();
@@ -161,6 +161,8 @@ public abstract class SessionManager extends Command implements ISessionManager 
         if (elderSession != null) {
             throw new IllegalSessionIdException(String.format("<SessionManager> session id(%d) already be used!", session.getSessionIdKey()));
         }
+        // P2-1：会话建立计数（默认 NOOP）。
+        server.metrics().onSessionOpened();
     }
 
     /**
@@ -264,6 +266,8 @@ public abstract class SessionManager extends Command implements ISessionManager 
                         onSessionClosed(sessionImpl);
                         newSessionHandler.descreaseIPAndChannelCounter(sessionImpl.getIP());
                         sessionCommonEventBus.post(new SessionCloseEvent(sessionImpl, task.reason));
+                        // P2-1：会话关闭计数（默认 NOOP）。
+                        server.metrics().onSessionClosed();
                     } else {
                         EngineLogger.defaultLog.error("<SessionManager> close failed{}", sessionImpl);
                     }

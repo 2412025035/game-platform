@@ -1,8 +1,6 @@
 package com.zyd.game.windowbench.client;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertTrue;
-import static org.junit.Assert.fail;
+import org.junit.Test;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -13,7 +11,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.concurrent.atomic.AtomicReference;
 
-import org.junit.Test;
+import static org.junit.Assert.*;
 
 /**
  * 压测端的 {@code wss} 支持：<b>地址与 TLS 上下文必须一致</b>，且真的走 TLS。

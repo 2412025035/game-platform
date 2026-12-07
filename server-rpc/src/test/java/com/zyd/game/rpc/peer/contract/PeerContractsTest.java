@@ -1,12 +1,10 @@
 package com.zyd.game.rpc.peer.contract;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertTrue;
-import static org.junit.Assert.fail;
+import org.junit.Test;
 
 import java.util.List;
 
-import org.junit.Test;
+import static org.junit.Assert.*;
 
 /**
  * {@link PeerContracts} 的校验：<b>契约写错时要在绑定/创建时就炸</b>，而不是等到联调。

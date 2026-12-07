@@ -156,7 +156,7 @@
  * <ul>
  *   <li><b>业务 API（15 个）</b> —— 业务只用这组：提交形态 + 入口模板 + 有状态基类 + key/档位。
  *       {@link ActorAction} / {@link ActorMessage} / {@link ActorQuery} / {@link ActorTask} /
- *       {@link ActorMessageLevel} / {@link ActorShutdownDisposition} / {@link ActorFactory} /
+ *       {@link ActorShutdownDisposition} / {@link ActorSubmitRetry} / {@link ActorFactory} /
  *       {@link ActorMailboxConfig} / {@link ActorMailboxConfigResolver} /
  *       {@link ModuleActorEntry} / {@link StatefulModuleActorEntry} /
  *       {@link ManagedActor} / {@link PassivationOutcome} /

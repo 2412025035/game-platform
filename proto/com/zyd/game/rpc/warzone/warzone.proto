@@ -147,3 +147,184 @@ service WarZoneQueryService {
 service WarZonePublishService {
   rpc PublishWarZone(PublishWarZoneRequest) returns (PublishWarZoneResponse);
 }
+
+// ====================================================================
+// 物理承载分片（2026-12-07）：外层分片 —— 每个逻辑战区由哪台跨服进程承载。
+//
+// 单独两个 service，而不是挂进上面两个：查询面读的是 `PlacementQuery`
+// （节点目录 + 承载方案 + 租约），发布面写的是另一组表与另一套乐观锁。
+// 与服务分层同一条理由 —— 一个进程可以只提供承载查询而不提供改主能力。
+//
+// 字段号冻结：滚动重启期间新旧版本并存，改号等于改线格式。
+// ====================================================================
+
+message CrossNodeMsg {
+  string node_id = 1;              // 稳定标识（cross-1 / cross-core-1）；换机不改它
+  string role = 2;                 // PRIMARY / STANDBY
+  string status = 3;               // UP / DRAINING / DOWN
+  repeated string node_pool = 4;
+  repeated string enabled_purpose = 5;
+  int32 weight = 6;                // 自动均衡权重，必须为正
+  string host = 7;
+  int32 port = 8;
+  int64 generation = 9;            // 进程代次：每次重启递增
+  int64 heartbeat_at_ms = 10;
+}
+
+message GroupPlacementMsg {
+  int32 group_index = 1;
+  string owner_node_id = 2;
+  int64 owner_epoch = 3;           // 栅栏令牌：换主严格 +1
+}
+
+message PlacementSnapshotMsg {
+  string purpose = 1;
+  int64 snapshot_version = 2;      // 绑定的战区快照版本
+  int64 placement_version = 3;     // 承载方案版本（发布时由存储分配；请求里必须为 0）
+  int64 policy_version = 4;
+  repeated GroupPlacementMsg group = 5;
+  string digest = 6;
+}
+
+message ShardLeaseMsg {
+  string purpose = 1;
+  int64 snapshot_version = 2;
+  int32 group_index = 3;
+  string owner_node_id = 4;
+  int64 owner_epoch = 5;
+  string state = 6;                // ACTIVE / MIGRATING / RELEASED
+  string target_node_id = 7;       // 仅 MIGRATING 有值
+  int64 lease_expire_at_ms = 8;
+}
+
+message GetPlacementSnapshotRequest {
+  string purpose = 1;
+  int64 snapshot_version = 2;      // 0 = 该用途最新已发布的战区版本
+  int64 placement_version = 3;     // 0 = 该战区版本下最新的承载方案
+}
+
+message GetPlacementSnapshotResponse {
+  enum Status {
+    OK = 0;
+    NOT_FOUND = 1;                 // 没发布过（合法结果，不是错误）
+  }
+  Status status = 1;
+  PlacementSnapshotMsg placement = 2;
+  string message = 3;
+}
+
+message GetNodeDirectoryRequest {
+  string node_pool = 1;            // 空 = 全部节点
+}
+
+message GetNodeDirectoryResponse {
+  repeated CrossNodeMsg node = 1;  // 按 node_id 升序
+  string message = 2;
+}
+
+message ListActiveShardsRequest {
+  string node_id = 1;
+}
+
+message ListActiveShardsResponse {
+  repeated ShardLeaseMsg lease = 1;  // ACTIVE 与 MIGRATING 都返回（后者要收尾）
+  string message = 2;
+}
+
+message PublishPlacementRequest {
+  string purpose = 1;
+  PlacementSnapshotMsg placement = 2;   // placement.placement_version 必须为 0
+  int64 expected_revision = 3;
+  string operator = 4;
+  bool force = 5;
+}
+
+message PublishPlacementResponse {
+  bool published = 1;
+  int64 revision = 2;                   // 冲突时带回当前修订号
+  int64 placement_version = 3;          // 成功时为分配到的版本；幂等命中时为已有版本
+  string reason = 4;
+}
+
+message RegisterOrHeartbeatNodeRequest {
+  CrossNodeMsg node = 1;
+}
+
+message RegisterOrHeartbeatNodeResponse {
+  string node_id = 1;
+  int64 generation = 2;                 // 服务端确认的代次（请求更旧时返回当前值，用于识别上一代通道）
+  string message = 3;
+}
+
+message ShardKeyMsg {
+  string purpose = 1;
+  int64 snapshot_version = 2;
+  int32 group_index = 3;
+}
+
+message RenewShardLeasesRequest {
+  string node_id = 1;
+  int64 generation = 2;
+  int64 lease_ttl_ms = 3;               // 0 = 服务端默认
+  repeated ShardKeyMsg shard = 4;
+}
+
+message LeaseGrantMsg {
+  ShardLeaseMsg lease = 1;
+  bool granted = 2;
+  string directive = 3;                 // NONE / DRAIN / FENCE
+  string reason = 4;
+}
+
+message RenewShardLeasesResponse {
+  repeated LeaseGrantMsg grant = 1;
+  string message = 2;
+}
+
+message ReportShardFlushedRequest {
+  string node_id = 1;
+  string purpose = 2;
+  int64 snapshot_version = 3;
+  int32 group_index = 4;
+  int64 owner_epoch = 5;                // 原主刷库完成时的代次
+}
+
+message ReportShardFlushedResponse {
+  bool accepted = 1;
+  int64 owner_epoch = 2;                // 切换后的代次（未切换则等于原代次）
+  string owner_node_id = 3;
+  string message = 4;
+}
+
+message SwitchoverShardRequest {
+  string purpose = 1;
+  int64 snapshot_version = 2;
+  int32 group_index = 3;
+  string target_node_id = 4;
+  int64 expected_epoch = 5;             // 乐观锁：调用方读到的当前代次
+  string operator = 6;
+  string reason = 7;
+  bool force = 8;                       // true = 应急强切（不等原主刷库）
+}
+
+message SwitchoverShardResponse {
+  bool accepted = 1;
+  int64 owner_epoch = 2;
+  string owner_node_id = 3;
+  string state = 4;
+  string message = 5;
+}
+
+service PlacementQueryService {
+  rpc GetPlacementSnapshot(GetPlacementSnapshotRequest) returns (GetPlacementSnapshotResponse);
+  rpc GetNodeDirectory(GetNodeDirectoryRequest) returns (GetNodeDirectoryResponse);
+  rpc ListActiveShardsForNode(ListActiveShardsRequest) returns (ListActiveShardsResponse);
+}
+
+service PlacementControlService {
+  rpc PublishPlacement(PublishPlacementRequest) returns (PublishPlacementResponse);
+  rpc RegisterOrHeartbeatNode(RegisterOrHeartbeatNodeRequest) returns (RegisterOrHeartbeatNodeResponse);
+  rpc RenewShardLeases(RenewShardLeasesRequest) returns (RenewShardLeasesResponse);
+  rpc ReportShardFlushed(ReportShardFlushedRequest) returns (ReportShardFlushedResponse);
+  rpc SwitchoverShard(SwitchoverShardRequest) returns (SwitchoverShardResponse);
+}

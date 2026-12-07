@@ -1,7 +1,13 @@
 package com.zyd.game.engine.transport;
 
-import static org.junit.Assert.assertArrayEquals;
-import static org.junit.Assert.assertTrue;
+import com.zyd.game.engine.GameServerEngine;
+import com.zyd.game.engine.config.SystemPropertyKeys;
+import com.zyd.game.engine.handler.EMessageHandler;
+import com.zyd.game.engine.message.cmd.CmdWireFixture;
+import com.zyd.game.engine.transport.tcp.TCPNettyEngine;
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Test;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -12,15 +18,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
-import org.junit.After;
-import org.junit.Before;
-import org.junit.Test;
-
-import com.zyd.game.engine.GameServerEngine;
-import com.zyd.game.engine.config.SystemPropertyKeys;
-import com.zyd.game.engine.handler.EMessageHandler;
-import com.zyd.game.engine.message.cmd.CmdWireFixture;
-import com.zyd.game.engine.transport.tcp.TCPNettyEngine;
+import static org.junit.Assert.assertArrayEquals;
+import static org.junit.Assert.assertTrue;
 
 /**
  * <b>端到端</b>：一条真实的 CmdPb 请求走完整条链路并拿到响应。

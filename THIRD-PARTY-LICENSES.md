@@ -189,3 +189,16 @@ SOFTWARE.
    两个 Bundle 守卫会验证产物与源码哈希一致。
 4. **对外提供 Web UI 时**：浏览器下载的 JS 也是一份副本，建议在页面提供「开源许可」
    入口，指向本文件与源码获取方式（AGPL §13 的源码提供义务也可在这里给出口）。
+
+## 4. Luban（导表工具链）—— `Luban` Java 运行时子集
+
+| 项 | 内容 |
+|---|---|
+| 上游 | <https://github.com/focus-creative-games/luban>（v5.x） |
+| 许可 | **MIT** |
+| 版权 | Copyright (c) Luban contributors（上游 `LICENSE` 为准） |
+| 本仓库位置（源码） | `config-tables/src/main/java/luban/`（仅 `AbstractBean` / `SerializationException` 两个类，由 `java-json` 目标的生成代码引用）；`config-tables/src/main/java/com/zyd/game/config/gen/` 与 `export/luban/` 下的 `Templates/java-json/*.sbn` 也是 Luban 生成的产物/模板派生内容 |
+| 不随仓库提交的部分 | Luban 本体（`Luban.exe` + .NET dll）是**外部工具**，只在开发机/构建机运行，不进入服务端运行时、不进发行包；使用方自备（见 `export/luban/README.md`） |
+| 为什么只保留两个类 | `java-json` 生成的 bean 继承 `luban.AbstractBean`、抽象类型反序列化抛 `luban.SerializationException`；`ByteBuf` 只服务二进制目标，本工程不用，故不纳入 |
+| 合规要点 | 生成的 `.java` 文件头保留了 auto-generated 标记；MIT 的「保留版权与许可声明」由本文件承担（随仓库与 jar 的 `META-INF/` 分发） |
+| 升级方式 | 换 Luban 版本后重新导出（`--code`），比对 `luban/` 两个类是否需要同步；模板改动走 `export/luban/Templates/` |

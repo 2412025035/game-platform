@@ -88,6 +88,88 @@ public class WarZoneProtoTest {
                 WarZoneMethods.ROUTE.getFullMethodName());
         assertEquals(WarZoneMethods.PUBLISH_SERVICE_NAME + "/PublishWarZone",
                 WarZoneMethods.PUBLISH.getFullMethodName());
+
+        Descriptors.ServiceDescriptor placementQuery = WarZoneProto.service("PlacementQueryService");
+        assertEquals(WarZoneMethods.PLACEMENT_QUERY_SERVICE_NAME, placementQuery.getFullName());
+        List<String> placementQueryMethods = new ArrayList<>();
+        for (Descriptors.MethodDescriptor method : placementQuery.getMethods()) {
+            assertTrue("只支持 unary", !method.isClientStreaming() && !method.isServerStreaming());
+            placementQueryMethods.add(method.getName());
+        }
+        assertEquals(List.of("GetPlacementSnapshot", "GetNodeDirectory", "ListActiveShardsForNode"),
+                placementQueryMethods);
+
+        Descriptors.ServiceDescriptor placementControl = WarZoneProto.service("PlacementControlService");
+        assertEquals(WarZoneMethods.PLACEMENT_CONTROL_SERVICE_NAME, placementControl.getFullName());
+        List<String> placementControlMethods = new ArrayList<>();
+        for (Descriptors.MethodDescriptor method : placementControl.getMethods()) {
+            assertTrue("只支持 unary", !method.isClientStreaming() && !method.isServerStreaming());
+            placementControlMethods.add(method.getName());
+        }
+        assertEquals(List.of("PublishPlacement", "RegisterOrHeartbeatNode", "RenewShardLeases",
+                "ReportShardFlushed", "SwitchoverShard"), placementControlMethods);
+
+        assertEquals(WarZoneMethods.PLACEMENT_QUERY_SERVICE_NAME + "/GetPlacementSnapshot",
+                WarZoneMethods.GET_PLACEMENT.getFullMethodName());
+        assertEquals(WarZoneMethods.PLACEMENT_QUERY_SERVICE_NAME + "/GetNodeDirectory",
+                WarZoneMethods.GET_NODE_DIRECTORY.getFullMethodName());
+        assertEquals(WarZoneMethods.PLACEMENT_QUERY_SERVICE_NAME + "/ListActiveShardsForNode",
+                WarZoneMethods.LIST_ACTIVE_SHARDS.getFullMethodName());
+        assertEquals(WarZoneMethods.PLACEMENT_CONTROL_SERVICE_NAME + "/PublishPlacement",
+                WarZoneMethods.PUBLISH_PLACEMENT.getFullMethodName());
+        assertEquals(WarZoneMethods.PLACEMENT_CONTROL_SERVICE_NAME + "/RegisterOrHeartbeatNode",
+                WarZoneMethods.REGISTER_NODE.getFullMethodName());
+        assertEquals(WarZoneMethods.PLACEMENT_CONTROL_SERVICE_NAME + "/RenewShardLeases",
+                WarZoneMethods.RENEW_LEASES.getFullMethodName());
+        assertEquals(WarZoneMethods.PLACEMENT_CONTROL_SERVICE_NAME + "/ReportShardFlushed",
+                WarZoneMethods.REPORT_FLUSHED.getFullMethodName());
+        assertEquals(WarZoneMethods.PLACEMENT_CONTROL_SERVICE_NAME + "/SwitchoverShard",
+                WarZoneMethods.SWITCHOVER_SHARD.getFullMethodName());
+    }
+
+    @Test
+    public void placementFieldNumbersShouldBeFrozen() {
+        assertEquals(List.of("node_id=1", "role=2", "status=3", "node_pool=4", "enabled_purpose=5", "weight=6",
+                "host=7", "port=8", "generation=9", "heartbeat_at_ms=10"),
+                fieldNumbers(WarZoneProto.crossNode()));
+        assertEquals(List.of("group_index=1", "owner_node_id=2", "owner_epoch=3"),
+                fieldNumbers(WarZoneProto.groupPlacement()));
+        assertEquals(List.of("purpose=1", "snapshot_version=2", "placement_version=3", "policy_version=4",
+                "group=5", "digest=6"), fieldNumbers(WarZoneProto.placementSnapshot()));
+        assertEquals(List.of("purpose=1", "snapshot_version=2", "group_index=3", "owner_node_id=4",
+                "owner_epoch=5", "state=6", "target_node_id=7", "lease_expire_at_ms=8"),
+                fieldNumbers(WarZoneProto.shardLease()));
+        assertEquals(List.of("purpose=1", "snapshot_version=2", "placement_version=3"),
+                fieldNumbers(WarZoneProto.getPlacementRequest()));
+        assertEquals(List.of("status=1", "placement=2", "message=3"),
+                fieldNumbers(WarZoneProto.getPlacementResponse()));
+        assertEquals(List.of("node_pool=1"), fieldNumbers(WarZoneProto.nodeDirectoryRequest()));
+        assertEquals(List.of("node=1", "message=2"), fieldNumbers(WarZoneProto.nodeDirectoryResponse()));
+        assertEquals(List.of("node_id=1"), fieldNumbers(WarZoneProto.listActiveShardsRequest()));
+        assertEquals(List.of("lease=1", "message=2"), fieldNumbers(WarZoneProto.listActiveShardsResponse()));
+        assertEquals(List.of("purpose=1", "placement=2", "expected_revision=3", "operator=4", "force=5"),
+                fieldNumbers(WarZoneProto.publishPlacementRequest()));
+        assertEquals(List.of("published=1", "revision=2", "placement_version=3", "reason=4"),
+                fieldNumbers(WarZoneProto.publishPlacementResponse()));
+        assertEquals(List.of("node=1"), fieldNumbers(WarZoneProto.registerNodeRequest()));
+        assertEquals(List.of("node_id=1", "generation=2", "message=3"),
+                fieldNumbers(WarZoneProto.registerNodeResponse()));
+        assertEquals(List.of("purpose=1", "snapshot_version=2", "group_index=3"),
+                fieldNumbers(WarZoneProto.shardKey()));
+        assertEquals(List.of("node_id=1", "generation=2", "lease_ttl_ms=3", "shard=4"),
+                fieldNumbers(WarZoneProto.renewLeasesRequest()));
+        assertEquals(List.of("lease=1", "granted=2", "directive=3", "reason=4"),
+                fieldNumbers(WarZoneProto.leaseGrant()));
+        assertEquals(List.of("grant=1", "message=2"), fieldNumbers(WarZoneProto.renewLeasesResponse()));
+        assertEquals(List.of("node_id=1", "purpose=2", "snapshot_version=3", "group_index=4", "owner_epoch=5"),
+                fieldNumbers(WarZoneProto.reportFlushedRequest()));
+        assertEquals(List.of("accepted=1", "owner_epoch=2", "owner_node_id=3", "message=4"),
+                fieldNumbers(WarZoneProto.reportFlushedResponse()));
+        assertEquals(List.of("purpose=1", "snapshot_version=2", "group_index=3", "target_node_id=4",
+                "expected_epoch=5", "operator=6", "reason=7", "force=8"),
+                fieldNumbers(WarZoneProto.switchoverRequest()));
+        assertEquals(List.of("accepted=1", "owner_epoch=2", "owner_node_id=3", "state=4", "message=5"),
+                fieldNumbers(WarZoneProto.switchoverResponse()));
     }
 
     @Test

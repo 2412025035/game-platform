@@ -1,7 +1,6 @@
 package com.zyd.game.engine.session;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertTrue;
+import org.junit.Test;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -10,7 +9,8 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import org.junit.Test;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 
 /**
  * {@link SessionRequestLane} 的端到端用例（真实 actor runtime，不是用替身）。
@@ -46,7 +46,7 @@ public class SessionRequestLaneTest {
 
         for (int i = 0; i < count; i++) {
             final int seq = i;
-            SessionRequestLane.submitCritical(SERIAL_SESSION_ID_KEY, () -> {
+            SessionRequestLane.submit(SERIAL_SESSION_ID_KEY, () -> {
                 maxConcurrent.accumulateAndGet(running.incrementAndGet(), Math::max);
                 executed.add(seq);
                 running.decrementAndGet();
@@ -70,7 +70,7 @@ public class SessionRequestLaneTest {
 
         long beginNS = System.nanoTime();
         for (int k = 0; k < keys; k++) {
-            SessionRequestLane.submitCritical(90_000 + k, () -> {
+            SessionRequestLane.submit(90_000 + k, () -> {
                 try {
                     Thread.sleep(sleepMs);
                 } catch (InterruptedException e) {

@@ -76,4 +76,22 @@ public final class Fixtures {
         return new WarZoneRule.OpenTimeGrouped(purpose, periodKey, ruleVersion, groupSize, minOpenDays, policy,
                 java.util.Set.of(ZoneStatus.OPEN));
     }
+
+    /** 按编号区间分段（{@code ranges} 顺序即组号）。 */
+    public static WarZoneRule.ZoneRangeGrouped rangeGrouped(String purpose, String periodKey, long ruleVersion,
+                                                            int minOpenDays, java.util.List<int[]> ranges) {
+        java.util.List<com.zyd.game.misc.warzone.ZoneIdRange> zones = new java.util.ArrayList<>();
+        for (int[] range : ranges) {
+            zones.add(new com.zyd.game.misc.warzone.ZoneIdRange(range[0], range[1]));
+        }
+        return new WarZoneRule.ZoneRangeGrouped(purpose, periodKey, ruleVersion, zones, minOpenDays,
+                java.util.Set.of(ZoneStatus.OPEN));
+    }
+
+    /** 全服唯一逻辑战区。 */
+    public static WarZoneRule.SingletonGlobal singletonGlobal(String purpose, String periodKey, long ruleVersion,
+                                                              boolean allowEmptyDirectory) {
+        return new WarZoneRule.SingletonGlobal(purpose, periodKey, ruleVersion,
+                java.util.Set.of(ZoneStatus.OPEN), allowEmptyDirectory);
+    }
 }

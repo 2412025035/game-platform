@@ -1,9 +1,6 @@
 package com.zyd.game.actor.pool;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertTrue;
-import static org.junit.Assert.fail;
+import org.junit.Test;
 
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
@@ -12,7 +9,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 
-import org.junit.Test;
+import static org.junit.Assert.*;
 
 /**
  * 守住"写错的节点名 / 属性名 / 重复的必需节点必须启动期失败"这条约定（<b>线程池版</b>）。
@@ -247,18 +244,9 @@ public class ActorRuntimeConfigUnknownKeyTest {
         Set<String> profile = Set.of(
                 "maxConcurrentTasks",
                 "windowFactor",
-                "minWindowFactor",
                 "maxMessagesPerSchedule",
                 "mailboxCapacity",
-                "lifecycle",
-                "mailboxRecyclerCheckMs",
-                "recycleTrigger",
-                "recycleCountTriggerThreshold",
-                "recycleCountTriggerMinGrowth",
-                "recycleCountTriggerCooldownMs",
-                "recyclePressurePermitUsagePercent",
-                "recyclePressureReadyQueueUsagePercent",
-                "recyclePressureTriggerCooldownMs");
+                "lifecycle");
         expected.put("Global", profile);
         expected.put("Sworn", profile);
         expected.put("Module", Set.of("name", "maxConcurrentTasks"));

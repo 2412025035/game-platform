@@ -1,11 +1,11 @@
 package com.zyd.game.engine.transport;
 
-import com.zyd.game.protobuf.support.Message;
-import com.zyd.game.protobuf.support.ProtobufMessage;
 import com.zyd.game.engine.api.extension.Extension;
 import com.zyd.game.engine.api.extension.request.pb.ListenCmdPbRequest;
 import com.zyd.game.engine.api.session.Session;
 import com.zyd.game.engine.message.cmd.CmdWireFixture;
+import com.zyd.game.protobuf.support.Message;
+import com.zyd.game.protobuf.support.ProtobufMessage;
 
 /**
  * 端到端 CmdPb 用例的<b>业务扩展</b>：收到 {@link CmdWireFixture#CMD} 的请求后回一条
@@ -14,7 +14,7 @@ import com.zyd.game.engine.message.cmd.CmdWireFixture;
  * <p>
  * <b>它在被测链路里的位置</b>：
  * {@code TCP → Netty → 帧切分 → CmdPbWithoutSeqMessageHandler（MessageAsynHandler）→
- * SessionRequestLane.submitCritical → 会话 actor 邮箱 → 反序列化 → CmdRequestDispatcher →
+ * SessionRequestLane.submit → 会话 actor 邮箱 → 反序列化 → CmdRequestDispatcher →
  * 本方法 → ProtobufMessage 序列化 → 响应写出}。
  * 也就是说"每条请求过一次泳道"在这里是<b>真的发生</b>的。
  *

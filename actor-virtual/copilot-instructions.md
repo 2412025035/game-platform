@@ -1,5 +1,10 @@
 # actor-virtual 模块约定（artifact `com.zyd.game:actor-virtual`，包 `com.zyd.game.actor`）
 
+> **2026-12-07 更新（Phase 2/3）**：`actor/actor_runtime.xml` 的 `<Common>` / `<Global>` / `<Sworn>` 均已**可选**；
+> 档位属性收敛为 5 个（`maxConcurrentTasks` / `windowFactor` / `maxMessagesPerSchedule` / `mailboxCapacity` / `lifecycle`）；
+> `minWindowFactor` 与 8 个回收微调键已移除（写出来会按未知属性**启动期失败**）。
+> 模块额度不足时由 `ModulePermitGate` 的等待队列唤醒，不再 `parkNanos(1ms)` 轮转。
+> 详见 `platform/docs/actor-improvement-and-config-simplification-plan-2026-12-04.md`。
 本文件登记 `actor-virtual`（**虚拟线程版** Actor 运行时）的**局部约定与踩过的坑**。
 跨模块通用的规则见仓库根 `.github/copilot-instructions.md`；两边都涉及同一件事时只写一处、另一处指过来。
 
@@ -697,7 +702,7 @@ inFlight）在观测关闭时**恒为 0** —— 同一个 JVM 里这两批不�
 
 | 桥（都在 `src/test/java/com/zyd/game/actor/`） | 代替什么 | 为什么不是"改成 public" |
 |---|---|---|
-| `ActorEntryTestAccess` | `ModuleActorEntry#resolveMailboxConfig(String)`（包内可见）、`#invokeCritical`（protected）、`StatefulModuleActorEntry#invokeActorCritical`（protected） | 前者一改就把"邮箱配置怎么算"变成对外 API；后两个是刻意的 protected（只有模块入口自己能发起关键调用） |
+| `ActorEntryTestAccess` | `ModuleActorEntry#resolveMailboxConfig(String)`（包内可见）、`#invoke`（protected）、`StatefulModuleActorEntry#invokeActor`（protected） | 前者一改就把"邮箱配置怎么算"变成对外 API；后两个是刻意的 protected（只有模块入口自己能发起关键调用） |
 | `ActorRuntimeConfigTestAccess` | `ActorRuntimeConfig#parse` / `#validateWindowFactor` / `#validateMinWindowFactor`（都包内可见） | `ActorPublicApiSurfaceTest` 存在的意义就是逼人显式决定公开面；为测试放宽生产可见性正是它要挡的 |
 | `Throws` | JUnit 4.13 的 `assertThrows` | 父 pom 钉 junit **4.12**（本模块与 上游工程 都是），4.13 的 API 在 `mvn` 下测试编译阶段就失败 |
 

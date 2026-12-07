@@ -31,9 +31,14 @@ import java.util.function.Supplier;
  * </ul>
  * 两种形态不一致是有意的：无返回值路径没有 future，静默丢弃会让背压变成看不见的事故。
  * <p>
+ * <b>可选加强</b>：{@code submit} / {@code submitActor} 各有一个带 {@link ActorSubmitRetry} 的重载，
+ * 邮箱满时按"次数 + 退避"有界重试（默认 {@link ActorSubmitRetry#NONE} 不重试）。
+ * 重试在<b>调用方线程</b>上等，只在"一条都不能少、晚几十毫秒无所谓"的写路径用；
+ * 耗尽后抛的异常与不重试时逐字相同，{@code catch} 分支不用改。
+ * <p>
  * 使用禁忌：
  * - <b>不要在消息体里阻塞等待其它 actor 的 {@code invoke*} 结果</b>
- * （例如 {@code invokeCritical(...).get()}）：这会占用并发窗口，并可能在互相等待时互相饿死；
+ * （例如 {@code invoke(...).get()}）：这会占用并发窗口，并可能在互相等待时互相饿死；
  * 需要二次投递时请用 {@code thenAccept}/{@code thenRun} 之类的异步回调继续提交；
  * - 不要在消息体里执行长耗时阻塞操作（会长期占用窗口与 carrier），必要时拆成多条消息。
  */
@@ -277,153 +282,90 @@ public abstract class ModuleActorEntry {
     }
 
     /**
-     * 使用结构化 key 提交。级别与可丢性我交给下方钩子决定，调用点不必重复声明。
-     * <p>
-     * 消息级别取自 {@link #defaultMessageLevel(ActorKey)}，关闭语义取自
-     * {@link #defaultShutdownDisposition(ActorKey, ActorMessageLevel)}。
+     * 使用结构化 key 提交。关闭语义取自 {@link #defaultShutdownDisposition(ActorKey)}（默认必须消费）。
      *
      * @throws java.util.concurrent.RejectedExecutionException 邮箱满 / runtime 已关闭 / 邮箱持续被回收
      */
     protected final void submit(ActorKey actorKey, Runnable action) {
-        ActorMessageLevel level = defaultMessageLevel(actorKey);
-        submitByPolicy(
-                actorKey,
-                action,
-                level,
-                defaultShutdownDisposition(actorKey, level)
-        );
+        submitByPolicy(actorKey, action, defaultShutdownDisposition(actorKey));
     }
 
     /**
-     * 使用结构化 key 提交关键消息。我单列它，是为了让"不能降级"在调用点就看得出来。
-     *
-     * @throws java.util.concurrent.RejectedExecutionException 邮箱满 / runtime 已关闭 / 邮箱持续被回收
-     */
-    protected final void submitCritical(ActorKey actorKey, Runnable action) {
-        submitByPolicy(
-                actorKey,
-                action,
-                ActorMessageLevel.CRITICAL,
-                criticalShutdownDisposition(actorKey)
-        );
-    }
-
-    /**
-     * 使用结构化 key 提交非关键消息。我给通知类操作用它，让它们让出调度优先级。
-     *
-     * @throws java.util.concurrent.RejectedExecutionException 邮箱满 / runtime 已关闭 / 邮箱持续被回收
-     */
-    protected final void submitNonCritical(ActorKey actorKey, Runnable action) {
-        submitByPolicy(
-                actorKey,
-                action,
-                ActorMessageLevel.NON_CRITICAL,
-                nonCriticalShutdownDisposition(actorKey)
-        );
-    }
-
-    /**
-     * 使用结构化 key 提交"关闭时可丢弃"的非关键消息。我要求显式选它：可丢是业务决定。
+     * 使用结构化 key 提交"关闭时可丢弃"的消息。
+     * <p>
+     * 我要求显式选它：可丢是业务决定，不是框架默认。
      *
      * @throws java.util.concurrent.RejectedExecutionException 邮箱满 / runtime 已关闭 / 邮箱持续被回收
      */
     protected final void submitDroppable(ActorKey actorKey, Runnable action) {
-        submitByPolicy(
-                actorKey,
-                action,
-                ActorMessageLevel.NON_CRITICAL,
-                ActorShutdownDisposition.DISCARD_ON_SHUTDOWN
-        );
+        submitByPolicy(actorKey, action, ActorShutdownDisposition.DISCARD_ON_SHUTDOWN);
     }
 
     /**
-     * 使用结构化 key 发起关键调用。我要求有返回值的调用也默认关键：结果缺失往往比慢更糟。
+     * 使用结构化 key 提交，<b>邮箱满时按 {@code retry} 有界重试</b>。
+     * <p>
+     * 它是 {@link #submit(ActorKey, Runnable)} 的可选加强版而不是默认行为：重试会占用
+     * <b>调用方线程</b>（{@code parkNanos}，上界见 {@link ActorSubmitRetry}），
+     * 所以只在"这条消息一条都不能少、且晚几十毫秒无所谓"的写路径上才该用。
+     * 重试耗尽后抛出的异常与不重试时逐字相同，因此把原有调用点换成这一版，
+     * 已有的 {@code catch (RejectedExecutionException)} 分支不用改。
+     * <p>
+     * 只对「邮箱满」重试：runtime 已关闭、邮箱持续被回收这两类再等也不会变，立刻抛出。
+     *
+     * @throws java.util.concurrent.RejectedExecutionException 邮箱满（重试耗尽后）/ runtime 已关闭 / 邮箱持续被回收
+     */
+    protected final void submit(ActorKey actorKey, Runnable action, ActorSubmitRetry retry) {
+        submitByPolicy(actorKey, action, defaultShutdownDisposition(actorKey), retry);
+    }
+
+    /**
+     * 使用结构化 key 发起调用。关闭语义取自 {@link #defaultShutdownDisposition(ActorKey)}（默认必须消费）。
      *
      * @return 结果 future；邮箱满 / runtime 已关闭 / 邮箱持续被回收时返回<b>已失败</b>的 future
      */
-    protected final <T> CompletableFuture<T> invokeCritical(ActorKey actorKey, Supplier<T> action) {
-        return invokeByPolicy(
-                actorKey,
-                action,
-                ActorMessageLevel.CRITICAL,
-                criticalShutdownDisposition(actorKey)
-        );
+    protected final <T> CompletableFuture<T> invoke(ActorKey actorKey, Supplier<T> action) {
+        return invokeByPolicy(actorKey, action, defaultShutdownDisposition(actorKey));
     }
 
     /**
-     * 使用结构化 key 发起非关键调用。我给可降级的查询留这条路。
-     *
-     * @return 结果 future；邮箱满 / runtime 已关闭 / 邮箱持续被回收时返回<b>已失败</b>的 future
-     */
-    protected final <T> CompletableFuture<T> invokeNonCritical(ActorKey actorKey, Supplier<T> action) {
-        return invokeByPolicy(
-                actorKey,
-                action,
-                ActorMessageLevel.NON_CRITICAL,
-                nonCriticalShutdownDisposition(actorKey)
-        );
-    }
-
-    /**
-     * 使用结构化 key 发起"关闭时可丢弃"的非关键调用。我同样要求显式选择。
+     * 使用结构化 key 发起"关闭时可丢弃"的调用。我同样要求显式选择。
      *
      * @return 结果 future；邮箱满 / runtime 已关闭 / 邮箱持续被回收时返回<b>已失败</b>的 future
      */
     protected final <T> CompletableFuture<T> invokeDroppable(ActorKey actorKey, Supplier<T> action) {
-        return invokeByPolicy(
-                actorKey,
-                action,
-                ActorMessageLevel.NON_CRITICAL,
-                ActorShutdownDisposition.DISCARD_ON_SHUTDOWN
-        );
+        return invokeByPolicy(actorKey, action, ActorShutdownDisposition.DISCARD_ON_SHUTDOWN);
+    }
+
+    private void submitByPolicy(ActorKey actorKey, Runnable action, ActorShutdownDisposition shutdownDisposition) {
+        // 我直接把 Runnable 交给运行时，不再经过 ActorMessageAdapters 包装一层。
+        ActorManager.INSTANCE.submit(actorKey, action, shutdownDisposition);
     }
 
     private void submitByPolicy(
             ActorKey actorKey,
             Runnable action,
-            ActorMessageLevel level,
-            ActorShutdownDisposition shutdownDisposition
+            ActorShutdownDisposition shutdownDisposition,
+            ActorSubmitRetry retry
     ) {
-        // 我直接把 Runnable 交给运行时，不再经过 ActorMessageAdapters 包装一层。
-        ActorManager.INSTANCE.submit(actorKey, action, level, shutdownDisposition);
+        ActorManager.INSTANCE.submit(actorKey, action, shutdownDisposition, retry);
     }
 
     private <T> CompletableFuture<T> invokeByPolicy(
             ActorKey actorKey,
             Supplier<T> action,
-            ActorMessageLevel level,
             ActorShutdownDisposition shutdownDisposition
     ) {
-        return ActorManager.INSTANCE.submit(actorKey, action, level, shutdownDisposition);
-    }
-
-    /**
-     * 默认消息级别。我让它返回 {@link ActorMessageLevel#CRITICAL}，子类可按 key 覆盖。
-     */
-    protected ActorMessageLevel defaultMessageLevel(ActorKey actorKey) {
-        return ActorMessageLevel.CRITICAL;
+        return ActorManager.INSTANCE.submit(actorKey, action, shutdownDisposition);
     }
 
     /**
      * 默认关闭语义。我让它返回 {@link ActorShutdownDisposition#MUST_CONSUME}：关服时宁可多消费。
+     * <p>
+     * 这是<b>唯一</b>的关闭语义钩子；原来那套"关键/非关键级别"已删除——它只影响跨 actor 队列顺序，
+     * 而默认全关键会让 ready 队列退化成 LIFO（详见 actor-virtual 模块文档）。
      */
-    protected ActorShutdownDisposition defaultShutdownDisposition(ActorKey actorKey, ActorMessageLevel level) {
+    protected ActorShutdownDisposition defaultShutdownDisposition(ActorKey actorKey) {
         return ActorShutdownDisposition.MUST_CONSUME;
-    }
-
-    /**
-     * 关键消息的默认关闭语义。我让它返回 {@link ActorShutdownDisposition#MUST_CONSUME}。
-     */
-    protected ActorShutdownDisposition criticalShutdownDisposition(ActorKey actorKey) {
-        return ActorShutdownDisposition.MUST_CONSUME;
-    }
-
-    /**
-     * 非关键消息的默认关闭语义。我让它返回 {@link ActorShutdownDisposition#DISCARD_ON_SHUTDOWN}，
-     * （非关键消息允许在关闭阶段被丢弃）。
-     */
-    protected ActorShutdownDisposition nonCriticalShutdownDisposition(ActorKey actorKey) {
-        return ActorShutdownDisposition.DISCARD_ON_SHUTDOWN;
     }
 
     /**

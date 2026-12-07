@@ -173,6 +173,46 @@ DDL 全部在 `platform/db/schema/` 下；这里只记「哪张表、干什么�
 DDL 出处：`platform/db/schema/10-platform_warzone.schema.sql`。设计理由（为什么「不开」要写成一行、
 为什么成员不塞 JSON 列、为什么版本号由存储分配）写在该文件的注释里。
 
+### 4.6c `platform_warzone` 的承载分片表（2026-12-07 加）
+
+跨服两层分片的**外层**：回答「每个逻辑战区由哪台跨服进程承载」。与 §4.6 的内层（哪些服一起玩）
+共用一个库，但**主键不同层面**：内层是 `(Purpose, SnapshotVersion, GroupIndex, ZoneId)`，
+外层是 `(Purpose, SnapshotVersion, PlacementVersion, GroupIndex) -> OwnerNodeId`。
+
+| 表 | 用途 | 谁在用 |
+|---|---|---|
+| `cross_node_registry` | 跨服节点目录：角色 / 状态 / 资源池 / 已启用玩法 / 地址 / 进程代次 / 心跳 | `JdbcCrossNodeStore`（控制面写、各方读） |
+| `cross_placement_policy` | 每个用途一份承载策略：自动铺排参数 + 显式指定 | `JdbcPlacementPolicyStore` |
+| `cross_placement_revision` | 按 `(Purpose, SnapshotVersion)` 的版本分配与并发串行化定位行 | `JdbcPlacementStore` |
+| `cross_placement_publication` | 每次成功发布一行（不可变：策略版本 / 摘要 / 操作来源 / 差异 / 是否强改） | `JdbcPlacementStore` |
+| `cross_placement_group` | 版本内每个逻辑战区的承载落点与栅栏令牌 `OwnerEpoch` | `JdbcPlacementStore` |
+| `cross_shard_lease` | 运行期租约：`ACTIVE` / `MIGRATING` / `RELEASED` + 到期时刻 + 目标节点 | `JdbcShardLeaseStore` |
+
+三条注意（写错会静默出错）：
+
+1. **`OwnerEpoch` 是栅栏令牌**，不是版本号：所有权每次变化严格 +1，业务写 SQL 要带
+   `AND OwnerEpoch <= ?` 才能拒绝旧主迟到的写包；
+2. **承载表主键不带 `NodeId`**：逻辑战区换机时按 `(Purpose, SnapshotVersion, GroupIndex)` 重新加载，
+   不改结构、不搬库；
+3. **`NodePools` / `EnabledPurposes` 是逗号分隔列**：节点表只有个位数到几十行，按池筛在内存里做。
+
+`warzone_rule` 同批补两列（幂等：`information_schema` 判断后 `PREPARE` DDL，兼容已建过表的生产库）：
+
+| 列 | 用途 |
+|---|---|
+| `RangeConfig` | 仅 `ZONE_RANGE_GROUPED` 用，格式 `min-max,min-max`（闭区间，顺序即组号） |
+| `SourceRuleNote` | GM 由哪条规则生成后微调；直接手填时为空 |
+
+`cross_placement_policy.PinOverrides` 的文本格式（避免一个 JSON 解析依赖）：
+
+```
+ALL=cross-core-1                      全部组固定到该节点
+GROUP=0@cross-vip-1                   指定组号固定到该节点
+ZONE=1-100@cross-1                    指定区服区间固定到该节点（必须整组覆盖，否则拒绝）
+```
+
+多条用分号分隔。格式错误在读取时**响亮失败**（抛异常并指名哪一段），不静默当作「无指定」。
+
 ### 4.6b `platform_config`（**`platform` 自己的库**，2026-11-20 加）
 
 玩法配置的「版本登记 + 内容」。目的是让客户端只比版本，不必每次登录都拉全量：

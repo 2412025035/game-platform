@@ -1,15 +1,14 @@
 package com.zyd.game.rpc.warzone.publish;
 
-import java.util.Map;
-import java.util.Objects;
-
+import com.zyd.game.base.util.LogLevel;
+import com.zyd.game.base.util.LogSink;
+import com.zyd.game.base.util.Logs;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.helpers.NOPLogger;
 
-import com.zyd.game.base.util.LogLevel;
-import com.zyd.game.base.util.LogSink;
-import com.zyd.game.base.util.Logs;
+import java.util.Map;
+import java.util.Objects;
 
 /**
  * <b>{@link LogSink} 的 slf4j 实现</b>：把结构化日志写成一行规范文本，交给日志框架去落盘/采集。

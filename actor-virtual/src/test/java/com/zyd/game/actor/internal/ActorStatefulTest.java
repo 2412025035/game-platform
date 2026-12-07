@@ -3,7 +3,6 @@ package com.zyd.game.actor.internal;
 import com.zyd.game.actor.ActorFactory;
 import com.zyd.game.actor.ActorKey;
 import com.zyd.game.actor.ActorMessage;
-import com.zyd.game.actor.ActorMessageLevel;
 import com.zyd.game.actor.ActorShutdownDisposition;
 import com.zyd.game.actor.ActorTask;
 import com.zyd.game.actor.ManagedActor;
@@ -72,7 +71,7 @@ public class ActorStatefulTest {
                 }
                 for (int i = 0; i < perThread; i++) {
                     runtime.submitAction(actorId, actor -> ((CountActor) actor).increment(),
-                            ActorMessageLevel.CRITICAL, ActorShutdownDisposition.MUST_CONSUME);
+                            ActorShutdownDisposition.MUST_CONSUME);
                 }
                 finished.countDown();
             }).start();
@@ -81,7 +80,7 @@ public class ActorStatefulTest {
         assertTrue(finished.await(30, TimeUnit.SECONDS));
 
         Integer total = runtime.submitQuery(actorId, actor -> ((CountActor) actor).count(),
-                ActorMessageLevel.CRITICAL, ActorShutdownDisposition.MUST_CONSUME)
+                ActorShutdownDisposition.MUST_CONSUME)
                 .get(ActorRuntimeTestSupport.MESSAGE_TIMEOUT_SECONDS, TimeUnit.SECONDS);
 
         assertEquals("所有操作都必须落到同一个 actor 上", threads * perThread, total.intValue());
@@ -106,7 +105,7 @@ public class ActorStatefulTest {
             new Thread(() -> {
                 for (int i = 0; i < total / 4; i++) {
                     runtime.submitAction(actorId, actor -> ((CountActor) actor).incrementSlowly(),
-                            ActorMessageLevel.CRITICAL, ActorShutdownDisposition.MUST_CONSUME);
+                            ActorShutdownDisposition.MUST_CONSUME);
                 }
                 finished.countDown();
             }).start();
@@ -114,7 +113,7 @@ public class ActorStatefulTest {
         assertTrue(finished.await(30, TimeUnit.SECONDS));
 
         Integer count = runtime.submitQuery(actorId, actor -> ((CountActor) actor).count(),
-                ActorMessageLevel.CRITICAL, ActorShutdownDisposition.MUST_CONSUME)
+                ActorShutdownDisposition.MUST_CONSUME)
                 .get(ActorRuntimeTestSupport.MESSAGE_TIMEOUT_SECONDS, TimeUnit.SECONDS);
         assertEquals("串行执行下计数不允许丢失", total, count.intValue());
     }
@@ -132,7 +131,7 @@ public class ActorStatefulTest {
         String actorId = key(3L);
 
         runtime.submitAction(actorId, actor -> ((PersistActor) actor).setValue(42),
-                ActorMessageLevel.CRITICAL, ActorShutdownDisposition.MUST_CONSUME);
+                ActorShutdownDisposition.MUST_CONSUME);
         barrier(actorId);
         Map<String, Object> mailboxes = ActorRuntimeTestSupport.mailboxMapOf(runtime);
         assertNotNull("提交后邮箱应存在", mailboxes.get(actorId));
@@ -159,7 +158,7 @@ public class ActorStatefulTest {
         String actorId = key(4L);
 
         runtime.submitAction(actorId, actor -> ((PersistActor) actor).setValue(7),
-                ActorMessageLevel.CRITICAL, ActorShutdownDisposition.MUST_CONSUME);
+                ActorShutdownDisposition.MUST_CONSUME);
         barrier(actorId);
         Map<String, Object> mailboxes = ActorRuntimeTestSupport.mailboxMapOf(runtime);
         Object mailbox = mailboxes.get(actorId);
@@ -197,18 +196,18 @@ public class ActorStatefulTest {
         String actorId = key(5L);
 
         runtime.submitAction(actorId, actor -> ((BlockingPassivateActor) actor).setValue(1),
-                ActorMessageLevel.CRITICAL, ActorShutdownDisposition.MUST_CONSUME);
+                ActorShutdownDisposition.MUST_CONSUME);
         barrier(actorId);
         Map<String, Object> mailboxes = ActorRuntimeTestSupport.mailboxMapOf(runtime);
         assertTrue("应进入 passivation 回调", passivationEntered.await(20, TimeUnit.SECONDS));
 
         // passivation 尚未返回时投递新消息。
         runtime.submitAction(actorId, actor -> ((BlockingPassivateActor) actor).setValue(99),
-                ActorMessageLevel.CRITICAL, ActorShutdownDisposition.MUST_CONSUME);
+                ActorShutdownDisposition.MUST_CONSUME);
         releasePassivation.countDown();
 
         Integer value = runtime.submitQuery(actorId, actor -> ((BlockingPassivateActor) actor).value(),
-                ActorMessageLevel.CRITICAL, ActorShutdownDisposition.MUST_CONSUME)
+                ActorShutdownDisposition.MUST_CONSUME)
                 .get(ActorRuntimeTestSupport.MESSAGE_TIMEOUT_SECONDS, TimeUnit.SECONDS);
         assertEquals("新消息必须被串行执行，状态不被销毁", 99, value.intValue());
         assertFalse("销毁必须被取消", destroyCalls.get() > 0);
@@ -227,7 +226,7 @@ public class ActorStatefulTest {
         String actorId = key(6L);
 
         CompletableFuture<Integer> first = runtime.submitQuery(actorId, actor -> ((FailingOnceActor) actor).value(),
-                ActorMessageLevel.CRITICAL, ActorShutdownDisposition.MUST_CONSUME);
+                ActorShutdownDisposition.MUST_CONSUME);
         try {
             // 失败是异步发生的，必须等待执行结果而不是立刻检查。
             first.get(ActorRuntimeTestSupport.MESSAGE_TIMEOUT_SECONDS, TimeUnit.SECONDS);
@@ -238,7 +237,7 @@ public class ActorStatefulTest {
         }
 
         Integer second = runtime.submitQuery(actorId, actor -> ((FailingOnceActor) actor).value(),
-                ActorMessageLevel.CRITICAL, ActorShutdownDisposition.MUST_CONSUME)
+                ActorShutdownDisposition.MUST_CONSUME)
                 .get(ActorRuntimeTestSupport.MESSAGE_TIMEOUT_SECONDS, TimeUnit.SECONDS);
         assertEquals("后续消息必须重新创建并成功, creations=" + creations.get()
                 + ", attempts=" + onCreateAttempts.get(), 123, second.intValue());
@@ -256,7 +255,7 @@ public class ActorStatefulTest {
         String actorId = key(7L);
 
         ManagedActor escaped = runtime.submitQuery(actorId, actor -> actor,
-                ActorMessageLevel.CRITICAL, ActorShutdownDisposition.MUST_CONSUME)
+                ActorShutdownDisposition.MUST_CONSUME)
                 .get(ActorRuntimeTestSupport.MESSAGE_TIMEOUT_SECONDS, TimeUnit.SECONDS);
         assertNotNull("逃逸的实例被返回（框架只告警不阻断）", escaped);
     }
@@ -312,7 +311,7 @@ public class ActorStatefulTest {
 
         // 2) 有状态提交：此刻才创建，并挂到同一个 mailbox 上
         runtime.submitAction(actorId, actor -> ((CountActor) actor).increment(),
-                ActorMessageLevel.CRITICAL, ActorShutdownDisposition.MUST_CONSUME);
+                ActorShutdownDisposition.MUST_CONSUME);
         barrier(actorId);
         assertEquals("有状态消息执行时才创建 actor", 1, created.get());
         assertEquals("onCreate 只调用一次", 1, onCreateCalls.get());
@@ -321,7 +320,7 @@ public class ActorStatefulTest {
 
         // 3) 再来一条有状态消息：必须复用同一实例（不会重建）
         runtime.submitAction(actorId, actor -> ((CountActor) actor).increment(),
-                ActorMessageLevel.CRITICAL, ActorShutdownDisposition.MUST_CONSUME);
+                ActorShutdownDisposition.MUST_CONSUME);
         barrier(actorId);
         assertEquals("actor 只创建一次", 1, created.get());
         assertNotNull("实例仍然挂在邮箱上", ActorRuntimeTestSupport.actorOf(mailbox));
@@ -337,7 +336,7 @@ public class ActorStatefulTest {
      */
     private void barrier(String actorId) throws Exception {
         runtime.submitQuery(actorId, actor -> null,
-                        ActorMessageLevel.CRITICAL, ActorShutdownDisposition.MUST_CONSUME)
+                        ActorShutdownDisposition.MUST_CONSUME)
                 .get(ActorRuntimeTestSupport.MESSAGE_TIMEOUT_SECONDS, TimeUnit.SECONDS);
     }
 

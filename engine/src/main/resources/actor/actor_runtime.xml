@@ -1,152 +1,26 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  engine 的 actor 运行时配置（虚拟线程版）。
+  engine 的 actor 运行时配置（虚拟线程版，Phase 2 精简后）。
 
-  加载方式：ActorRuntimeConfig.getInstance() 从 classpath 读本文件，启动时加载一次，运行期只读。
-  文件缺失或结构错误会直接抛异常（不静默兜底），所以本文件必须随 jar 一起发布。
+  加载方式：ActorRuntimeConfig.getInstance() 从 classpath 读本文件，启动时加载一次，运行期只读；
+  文件缺失或结构错误直接抛异常（不静默兜底），所以本文件必须随 jar 一起发布。
 
-  与上游基础框架工程的 actor 配置的关系：结构完全一致。本文件对应"虚拟线程版"
-  （上游基础框架工程/src/main/resources/actor/actor_runtime.xml），
-  不是"线程池版"（actor_v2，多出 sharedWorkerPoolSize / sharedWorkerQueueCapacity 两个键）。
-  本模块的 ActorControlPlane 用 Executors.newVirtualThreadPerTaskExecutor 承载 mailbox 执行，
-  并发上限由各档位窗口与模块额度决定，不占平台线程数，因此不配那两个键。
+  Phase 2 起 <Common> / <Global> / <Sworn> 全部可选，档位只保留 5 个业务旋钮
+  （maxConcurrentTasks / windowFactor / maxMessagesPerSchedule / mailboxCapacity / lifecycle）。
+  原先暴露的 minWindowFactor 与 8 个回收微调键（mailboxRecyclerCheckMs / recycleTrigger /
+  recycleCountTrigger* / recyclePressure*）已收回框架内置默认值，写出来会按未知属性启动期失败。
 
-  数值来源（不靠猜）：
-  本文件里的三个数字（moduleMaxConcurrentTasks=256、windowFactor=384、readyQueueCapacity=65536）
-  各自的取值依据写在对应节点的注释里，**不要只看数字**：
-  - 256 是 2026-10-12 用自有基准实测出来的（旧值 48 之上吞吐塌方 76%），依据与实测数据在
-    <Common> 节点的注释里；
-  - 384 是被 256 反推出来的下限（窗口必须 >= 单模块额度，否则小核数机器启动即失败），
-    理由同样在 <Common> 节点里。
-  历史：moduleMaxConcurrentTasks 原为 48，取自生产旧配置
-  业务服的 src/main/config/msWorkspaceConfig.xml 的 <RequestHandleWorkersNum>48</RequestHandleWorkersNum>。
-  旧引擎的 MultiWorkers 按该键创建 48 个请求处理 Worker，换成 actor 后同一个"请求处理并发"
-  由 ms_session 模块的额度承担，所以当时沿用了 48。
-  但旧实现的超额请求在 worker 队列里**排队**，而 actor 的许可拿不到时是"回队尾轮转"（重投），
-  两个 48 的背压代价完全不同 —— 这正是本次把它改掉的直接原因。
-  注意旧键在新引擎里读不到（EngineConfig 的 key 映射表没有 RequestHandleWorkersNum，
-  会落到 default 返回兜底值 1），这正是本次改造要修掉的问题之一。
+  取值依据（不是估算）：
+  - moduleMaxConcurrentTasks=256：2026-10-12 实测（12 核 / JDK 25，泳道模式 6 档 × 3 次 × 30s）：
+    旧值 48 时 64 连接吞吐 -76%（非阻塞 permit 拿不到要回队尾重投，台阶式塌方），
+    抬到 256 后 denied 归零、p50 回到 303~431us。判据：额度必须 >= 稳态并发。
+  - windowFactor=384：窗口 = 核数 × max(windowFactor, 32)。1 核机窗口 = 384 >= 单模块额度 256，
+    保证小核数机器不会因「额度 > 窗口」在登记期启动失败；留 128 余量避免 Σ 恰好等于窗口。
+  - maxMessagesPerSchedule=24：单次调度时间片，越小越公平（热点 actor 占位越短）。
+  - 其余（readyQueueCapacity=65536、mailboxCapacity=2048、lifecycle=ALWAYS_ALIVE、Sworn 档位）
+    全部走框架内置默认值，不再重复写在配置里。
 -->
 <ActorRuntimeConfig>
-
-    <!--
-      Common：所有档位共享的默认值。
-
-      moduleMaxConcurrentTasks：模块级入口（ModuleActorEntry）的默认并发额度。
-        取值口径是 Little's Law：额度 ≈ 目标到达率 × 单条服务时长 × 安全系数。
-        约束（重要）：同一档位上 Σ(各模块额度) <= 窗口，否则模块登记期直接抛异常。
-        调大调小的判据是观测，不是感觉：打开观测（VM 选项 -Dcom.zyd.game.actor.observe=true），
-        框架每 60 秒打印一行各模块的额度使用情况，看 denied（本周期被额度挡回去的次数）：
-          denied 持续 > 0         则额度不够，加大
-          denied 恒为 0 且 peak 低 则有富余，可以调小
-          denied 恒为 0 且用量贴顶 先确认吞吐是否已到平台期（也可能下游先到顶）
-        注意 peak = 0 是"本周期未观察到额度获取"，属于数据不足，不能读成"额度配大了"。
-
-        【本值 48 → 256 的依据（2026-10-12 实测，不是估算）】
-        实测（12 核 / JDK 25；自有基准 tools/RunOwnEngineBaseline 的泳道模式，
-        6 档 × 3 次 × 30s，压测端与被测端同进程；完整命令见 windowbench §十一）：
-          48 连接（= 原额度）：吞吐 158 508 往返/秒，denied = 0，p50 271~287us
-          64 连接（> 原额度）：吞吐  37 331（-76%），denied 每 30 秒 +2.3 万，p50 1151us
-          96 连接：          吞吐  33 910，denied 每 30 秒 +2 万
-        把本值临时改成 256 后，同一档位 64 → 174 606、96 → 164 184，denied 归零，
-        p50 回到 303~431us（1:1 敏感性验证：只改这一个值，症状出现/消失）。
-        机制：ModulePermitGate.tryAcquire() 是**非阻塞**的，拿不到许可的调用方要"回队尾轮转"，
-        于是超额请求变成反复重投 —— 代价远大于"排队等一个许可"。
-        所以**额度低于稳态并发时不是平缓饱和，而是台阶式塌方**（-76%），
-        而旧值 48 取自生产旧配置的 <RequestHandleWorkersNum>48</RequestHandleWorkersNum>
-        （旧 MultiWorkers 的**线程数**，超额请求在 worker 队列里**排队**）——
-        数字沿用、背压机制变了，两个 48 不是同一个东西。
-        判据：**额度必须 >= 稳态并发**（数量级上就是"同时在飞的请求数"）。
-        目标机器核数很少或并发远低于 256 时，按同一条判据下调本值（不要照抄 256）。
-
-      windowFactor：并发窗口自动推导倍数，窗口 = availableProcessors × max(windowFactor, 32)。
-        其中 32 是代码里的每核下界（ActorRuntimeDefaults.MIN_AUTO_WINDOW_FACTOR），
-        所以实际倍数是 max(本值, 32)。
-
-        【本值 64 → 384 的理由：额度抬上去后，窗口必须跟着抬】
-        窗口是模块额度的上限：ActorManager.requirePermitFitsBudget 会校验
-        "单模块额度 <= 窗口" 且 "Σ(额度) <= 窗口"，违反时**登记期直接抛异常**。
-        而 1 核机器上窗口 = 1 × 本值，所以额度 256 要求本值 >= 256，
-        否则 1~3 核机器**启动即失败**（报 "module permit exceeds runtime window"）。
-        取 384 而不是 256：留出 128 的余量，避免"Σ 恰好等于窗口"时
-        下一个模块一登记就失败（本值改动前是 64、额度 48，余量 16，比例相同）。
-        12 核机器上窗口 = 4608，但**窗口不绑定实际并发**：实际并发由模块额度
-        （256）与"有消息待处理的 actor 数"决定，所以这个上界在单模块场景下不生效。
-
-      readyQueueCapacity：中央 ready 队列容量（跨 actor 待调度队列），沿用框架默认值。
-    -->
-    <Common readyQueueCapacity="65536"
-            moduleMaxConcurrentTasks="256"
-            windowFactor="384"/>
-
-    <!--
-      Global：通用业务档位。
-
-      maxConcurrentTasks = 0 表示按机器核数自动推导（再乘 windowFactor），不写死核数，
-      换机器后窗口自动适配。
-
-      maxMessagesPerSchedule：单次调度时间片最多消费的消息数。越小越公平（单个 actor 占位时间越短）。
-        保持 24 而不跟着窗口等比放大：窗口放大后，本项决定"一个 actor 一次能连续占多少窗口名额"。
-
-      mailboxCapacity：单个 actor 邮箱容量（有界背压）。邮箱满时提交被拒绝并计入
-        ActorRuntimeStats.rejectedSubmissions，这是唯一的背压信号出口（旧 MultiWorkers 的队列满
-        只打一行 warn，线上查不到丢了多少）。按会话维度看，2048 条积压已远超正常水位。
-
-      lifecycle = ALWAYS_ALIVE：档位默认"不回收"。这是刻意保守的：
-        档位默认会作用到所有未表态的业务模块，而回收有状态模块会触发 passivation（落库）。
-        默认成 IDLE_* 等于"悄悄开始回收业务状态"，代价是数据而不是内存。
-        需要回收的模块自己声明策略（本模块的 ms_session 就是这么做的，见 SessionRequestLane）。
-
-      mailboxRecyclerCheckMs = -1：用代码兜底扫描周期（30s）。
-        不按"生命周期策略建议的周期"推导：一个 runtime 只有一个回收线程，而策略是按 actor 可覆盖的。
-
-      recycleTrigger = HYBRID_ALL：周期 + 数量 + 压力三条通道都开。
-        数量/压力通道命中后会立刻发起扫描，只有周期通道受 mailboxRecyclerCheckMs 约束。
-        三条通道各请求了多少次扫描可从 ActorRecycleStats 读到，便于确认"配了有没有生效"。
-    -->
-    <Global maxConcurrentTasks="0"
-            maxMessagesPerSchedule="24"
-            mailboxCapacity="2048"
-            lifecycle="ALWAYS_ALIVE"
-            mailboxRecyclerCheckMs="-1"
-            recycleTrigger="HYBRID_ALL"
-            recycleCountTriggerThreshold="10000"
-            recycleCountTriggerMinGrowth="500"
-            recycleCountTriggerCooldownMs="180000"
-            recyclePressurePermitUsagePercent="90"
-            recyclePressureReadyQueueUsagePercent="80"
-            recyclePressureTriggerCooldownMs="10000"/>
-
-    <!--
-      Sworn：热点模块隔离档位（避免热点玩法占满全局并发额度）。
-      结构与 Global 一致，只有 mailboxCapacity 更小、压力触发阈值更敏感：
-      热点模块的 actor 更集中，同样的积压比例下更早需要回收。
-      本档位当前没有模块登记，保留它是为了让下游服务端迁入热点模块时不用改框架配置。
-    -->
-    <Sworn maxConcurrentTasks="0"
-           maxMessagesPerSchedule="24"
-           mailboxCapacity="1024"
-           lifecycle="ALWAYS_ALIVE"
-           mailboxRecyclerCheckMs="-1"
-           recycleTrigger="HYBRID_ALL"
-           recycleCountTriggerThreshold="3000"
-           recycleCountTriggerMinGrowth="200"
-           recycleCountTriggerCooldownMs="180000"
-           recyclePressurePermitUsagePercent="85"
-           recyclePressureReadyQueueUsagePercent="75"
-           recyclePressureTriggerCooldownMs="10000"/>
-
-    <!--
-      Module（可选，可写多个）：按模块覆盖并发额度。未列出的模块用 Common.moduleMaxConcurrentTasks。
-
-      生效前提（写错就会"配了没生效"）：模块必须以 MODULE_PERMIT_FROM_CONFIG 的方式声明额度，
-      即构造器传 ModuleActorEntry.MODULE_PERMIT_FROM_CONFIG。代码里写了显式数字时显式数字优先。
-      启动日志里每个模块都会打一行：
-        ModuleActorEntry module permit ready, module=..., requested=..., effective=..., source=...
-      source=override(Module) 才表示这条覆盖生效了。
-
-      模板（数值必须来自线上观测或压测推算，不要照抄示例数字）：
-      Module name="ms_session" maxConcurrentTasks="?"
-    -->
-
+    <Common moduleMaxConcurrentTasks="256" windowFactor="384"/>
+    <Global maxMessagesPerSchedule="24"/>
 </ActorRuntimeConfig>

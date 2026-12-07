@@ -80,7 +80,7 @@ public final class ConfigStudioMain {
             }
         }
 
-        ConfigStudioService service = new ConfigStudioService();
+        StudioBackend service = StudioBackends.forRoot(defaultRoot);
         HttpServer server;
         try {
             server = start(port, service, defaultRoot, roots);
@@ -127,7 +127,7 @@ public final class ConfigStudioMain {
      * @param roots       目录记忆；<b>用例必须传临时文件</b>，否则会写进用户目录
      * @return 已启动的服务（调用方负责 {@code stop(0)}）
      */
-    static HttpServer start(int port, ConfigStudioService service, Path defaultRoot, RootsStore roots)
+    static HttpServer start(int port, StudioBackend service, Path defaultRoot, RootsStore roots)
             throws IOException {
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", port), 0);
         server.createContext("/", exchange -> handle(exchange, service, defaultRoot, roots));
@@ -136,7 +136,7 @@ public final class ConfigStudioMain {
         return server;
     }
 
-    private static void handle(HttpExchange exchange, ConfigStudioService service, Path defaultRoot,
+    private static void handle(HttpExchange exchange, StudioBackend service, Path defaultRoot,
                                RootsStore roots)
             throws IOException {
         try {
@@ -325,13 +325,17 @@ public final class ConfigStudioMain {
      */
     static Path derivedOut(Path root) {
         Path dir = root.toAbsolutePath().normalize();
+        // Luban 工程的产物落在 common_conf/server；旧的描述符路径落在 common_conf。
+        boolean luban = StudioBackends.findLubanConf(dir) != null;
         for (Path current = dir; current != null; current = current.getParent()) {
             Path name = current.getFileName();
             if (name != null && "export".equals(name.toString())) {
-                return current.resolveSibling("common_conf");
+                Path base = current.resolveSibling("common_conf");
+                return luban ? base.resolve("server") : base;
             }
         }
-        return dir.resolve("common_conf");
+        Path base = dir.resolve("common_conf");
+        return luban ? base.resolve("server") : base;
     }
 
     /**

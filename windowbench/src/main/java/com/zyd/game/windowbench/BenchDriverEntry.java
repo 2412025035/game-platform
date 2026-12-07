@@ -77,7 +77,7 @@ public final class BenchDriverEntry extends ModuleActorEntry {
         if (entry == null) {
             throw new IllegalStateException("BenchDriverEntry 尚未初始化，请先调用 of(plan)");
         }
-        entry.submitCritical(ActorKey.of(MODULE, ACTOR_TYPE, actorId), body);
+        entry.submit(ActorKey.of(MODULE, ACTOR_TYPE, actorId), body);
     }
 
     /**
@@ -88,7 +88,7 @@ public final class BenchDriverEntry extends ModuleActorEntry {
         if (entry == null) {
             throw new IllegalStateException("BenchDriverEntry 尚未初始化，请先调用 of(plan)");
         }
-        return entry.invokeCritical(ActorKey.of(MODULE, ACTOR_TYPE, actorId), body);
+        return entry.invoke(ActorKey.of(MODULE, ACTOR_TYPE, actorId), body);
     }
 
     /**

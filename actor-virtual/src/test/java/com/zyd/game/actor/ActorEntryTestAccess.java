@@ -11,8 +11,8 @@ import java.util.function.Supplier;
  * <ul>
  *   <li>{@link ModuleActorEntry#resolveMailboxConfig(String)} —— 包内可见，
  *       运行时通过 {@code this::resolveMailboxConfig} 把它注册成 {@link ActorMailboxConfigResolver}；</li>
- *   <li>{@link ModuleActorEntry#invokeCritical(ActorKey, Supplier)} —— {@code protected}；</li>
- *   <li>{@link StatefulModuleActorEntry#invokeActorCritical(ActorKey, ActorQuery)} —— {@code protected}。</li>
+ *   <li>{@link ModuleActorEntry#invoke(ActorKey, Supplier)} —— {@code protected}；</li>
+ *   <li>{@link StatefulModuleActorEntry#invokeActor(ActorKey, ActorQuery)} —— {@code protected}。</li>
  * </ul>
  * 本模块把它们拆进了未导出的 {@code internal} 包，而用例要同时驱动 {@code internal} 里的
  * {@code ActorRuntime} / {@code ActorManager}，只能待在 {@code internal} 包 —— 于是拿不到上面三个成员
@@ -37,18 +37,18 @@ public final class ActorEntryTestAccess {
 	}
 
 	/**
-	 * 调 {@link ModuleActorEntry#invokeCritical(ActorKey, Supplier)}。我保留它的 protected 语义，只给测试开一条路。
+	 * 调 {@link ModuleActorEntry#invoke(ActorKey, Supplier)}。我保留它的 protected 语义，只给测试开一条路。
 	 */
-	public static <T> CompletableFuture<T> invokeCritical(ModuleActorEntry entry, ActorKey actorKey,
+	public static <T> CompletableFuture<T> invoke(ModuleActorEntry entry, ActorKey actorKey,
 	                                                     Supplier<T> action) {
-		return entry.invokeCritical(actorKey, action);
+		return entry.invoke(actorKey, action);
 	}
 
 	/**
-	 * 调 {@link StatefulModuleActorEntry#invokeActorCritical(ActorKey, ActorQuery)}。我同样只开测试这一条路，生产可见性一个字没放宽。
+	 * 调 {@link StatefulModuleActorEntry#invokeActor(ActorKey, ActorQuery)}。我同样只开测试这一条路，生产可见性一个字没放宽。
 	 */
-	public static <A extends ManagedActor, R> CompletableFuture<R> invokeActorCritical(
+	public static <A extends ManagedActor, R> CompletableFuture<R> invokeActor(
 			StatefulModuleActorEntry<A> entry, ActorKey actorKey, ActorQuery<A, R> query) {
-		return entry.invokeActorCritical(actorKey, query);
+		return entry.invokeActor(actorKey, query);
 	}
 }

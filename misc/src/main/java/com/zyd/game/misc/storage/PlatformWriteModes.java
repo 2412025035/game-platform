@@ -27,7 +27,7 @@ public final class PlatformWriteModes {
     /**
      * 确保声明已登记（幂等）。
      *
-     * <p>启动链与仓储构造点都可以调用；它只做 17 次 map 写入，代价可以忽略。
+     * <p>启动链与仓储构造点都可以调用；它只做 26 次 map 写入，代价可以忽略。
      */
     public static void ensureRegistered() {
         registerAll();
@@ -47,6 +47,16 @@ public final class PlatformWriteModes {
         immediate("warzone_publication_resource", "活动资源：随发布一起生效");
         immediate("warzone_rule", "活动规则：按版本发布，立刻可见");
         immediate("warzone_rule_group", "活动规则分组：随规则一起生效");
+
+        // 10-platform-warzone：物理承载分片（2026-12-07）。全部 IMMEDIATE ——
+        // 跨服节点注册、租约、承载方案都是「写入后别的进程立刻要看见」的状态；
+        // 延迟刷会让「刚接管的节点读不到自己的租约」这种错误成为可能。
+        immediate("cross_node_registry", "跨服节点目录：注册/心跳写入后其它进程立刻要能路由");
+        immediate("cross_placement_policy", "承载策略：GM 改完下一轮计算立刻要用新值");
+        immediate("cross_placement_revision", "承载方案版本分配：发布流程写入，立刻可见");
+        immediate("cross_placement_publication", "承载方案发布记录：发布后立刻可见");
+        immediate("cross_placement_group", "承载方案落点：随发布一起生效");
+        immediate("cross_shard_lease", "跨服租约：所有权与代次必须跨进程立刻可见（判脑裂靠它）");
 
         // 11-platform-config：玩法配置与运营参数。
         immediate("gameplay_config_version", "玩法配置版本：导出流程写入，客户端按版本号拉取");

@@ -2,13 +2,11 @@ package com.zyd.game.actor.internal;
 
 import com.zyd.game.actor.ActorAction;
 import com.zyd.game.actor.ActorFactory;
-import com.zyd.game.actor.ActorKey;
 import com.zyd.game.actor.ActorLifecyclePolicy;
 import com.zyd.game.actor.ActorLog;
 import com.zyd.game.actor.ActorMailboxConfig;
 import com.zyd.game.actor.ActorMailboxConfigResolver;
 import com.zyd.game.actor.ActorMessage;
-import com.zyd.game.actor.ActorMessageLevel;
 import com.zyd.game.actor.ActorQuery;
 import com.zyd.game.actor.ActorRecycleStats;
 import com.zyd.game.actor.ActorRuntimeProfile;
@@ -17,20 +15,7 @@ import com.zyd.game.actor.ActorShutdownDisposition;
 import com.zyd.game.actor.ActorTask;
 import com.zyd.game.actor.ManagedActor;
 import com.zyd.game.actor.ModuleActorEntry;
-import com.zyd.game.actor.ModulePermitStats;
 import com.zyd.game.actor.StatefulModuleActorEntry;
-
-import com.zyd.game.actor.internal.ActorControlPlane;
-import com.zyd.game.actor.internal.ActorMailboxInventory;
-import com.zyd.game.actor.internal.ActorMailboxInventoryPort;
-import com.zyd.game.actor.internal.ActorRecycleTriggerPolicy;
-import com.zyd.game.actor.internal.ActorRuntimeDefaults;
-import com.zyd.game.actor.internal.ActorRuntimeMailboxRecycler;
-import com.zyd.game.actor.internal.ActorRuntimeMailboxRecyclerPort;
-import com.zyd.game.actor.internal.ActorRuntimeObservability;
-import com.zyd.game.actor.internal.ActorRuntimeObservabilityPort;
-import com.zyd.game.actor.internal.ActorRuntimeSettings;
-import com.zyd.game.actor.internal.ModulePermitGate;
 
 import java.util.Collection;
 import java.util.List;
@@ -632,12 +617,11 @@ public class ActorRuntime implements AutoCloseable, ActorMailboxInventoryPort, A
     }
 
     /**
-     * 提交有返回值消息，<b>直接携带级别与关闭语义</b>。我要求显式传：默认值只该给"没想清楚"的调用点用。
+     * 提交有返回值消息，<b>直接携带关闭语义</b>。
      */
     <R> CompletableFuture<R> submit(
             String actorId,
             Supplier<R> action,
-            ActorMessageLevel level,
             ActorShutdownDisposition shutdownDisposition
     ) {
         requireActorId(actorId);
@@ -647,7 +631,7 @@ public class ActorRuntime implements AutoCloseable, ActorMailboxInventoryPort, A
         }
         CompletableFuture<R> future = submitToMailbox(
                 actorId,
-                mailbox -> mailbox.submit(action, level, shutdownDisposition),
+                mailbox -> mailbox.submit(action, shutdownDisposition),
                 "submit"
         );
         return future != null ? future : failedFuture(retiredException(actorId));
@@ -674,17 +658,13 @@ public class ActorRuntime implements AutoCloseable, ActorMailboxInventoryPort, A
     }
 
     /**
-     * 提交无返回值任务，<b>直接携带级别与关闭语义</b>。同上：我要求调用点显式表态。
-     * <p>
-     * 业务侧（模块入口）走这条路径：{@link ActorTask} 的默认级别/关闭语义在入口处就已解析成显式值，
-     * 因此这里直接构造待处理项，不必再包一层"携带元数据的适配对象"（每次提交少一次分配与一层间接）。
+     * 提交无返回值任务，<b>直接携带关闭语义</b>。业务侧（模块入口）走这条路径。
      *
      * @throws RejectedExecutionException runtime 已关闭、邮箱已满（背压），或邮箱持续被回收
      */
     void submit(
             String actorId,
             Runnable action,
-            ActorMessageLevel level,
             ActorShutdownDisposition shutdownDisposition
     ) {
         requireActorId(actorId);
@@ -694,7 +674,7 @@ public class ActorRuntime implements AutoCloseable, ActorMailboxInventoryPort, A
         }
         Boolean accepted = submitToMailbox(
                 actorId,
-                mailbox -> mailbox.submit(action, level, shutdownDisposition) ? Boolean.TRUE : null,
+                mailbox -> mailbox.submit(action, shutdownDisposition) ? Boolean.TRUE : null,
                 "submitTask"
         );
         if (accepted == null) {
@@ -710,7 +690,6 @@ public class ActorRuntime implements AutoCloseable, ActorMailboxInventoryPort, A
     void submitAction(
             String actorId,
             ActorAction<ManagedActor> action,
-            ActorMessageLevel level,
             ActorShutdownDisposition shutdownDisposition
     ) {
         requireActorId(actorId);
@@ -720,7 +699,7 @@ public class ActorRuntime implements AutoCloseable, ActorMailboxInventoryPort, A
         }
         Boolean accepted = submitToMailbox(
                 actorId,
-                mailbox -> mailbox.submitAction(action, level, shutdownDisposition) ? Boolean.TRUE : null,
+                mailbox -> mailbox.submitAction(action, shutdownDisposition) ? Boolean.TRUE : null,
                 "submitAction"
         );
         if (accepted == null) {
@@ -734,7 +713,6 @@ public class ActorRuntime implements AutoCloseable, ActorMailboxInventoryPort, A
     <R> CompletableFuture<R> submitQuery(
             String actorId,
             ActorQuery<ManagedActor, R> query,
-            ActorMessageLevel level,
             ActorShutdownDisposition shutdownDisposition
     ) {
         requireActorId(actorId);
@@ -744,7 +722,7 @@ public class ActorRuntime implements AutoCloseable, ActorMailboxInventoryPort, A
         }
         CompletableFuture<R> future = submitToMailbox(
                 actorId,
-                mailbox -> mailbox.submitQuery(query, level, shutdownDisposition),
+                mailbox -> mailbox.submitQuery(query, shutdownDisposition),
                 "submitQuery"
         );
         return future != null ? future : failedFuture(retiredException(actorId));
@@ -902,7 +880,6 @@ public class ActorRuntime implements AutoCloseable, ActorMailboxInventoryPort, A
      * 完整优先级链（<b>两层</b>，改之前是三层）：
      * <ol>
      *   <li><b>显式策略</b>：{@link ActorMailboxConfigResolver} 给出的非 null 值 ——
-     *       业务覆写 {@link ModuleActorEntry#mailboxLifecyclePolicyOf(ActorKey)} 或直接构造
      *       {@link ActorMailboxConfig}；</li>
      *   <li><b>档位默认</b>：{@code actor_runtime.xml} 的 {@code lifecycle}（本方法兜底）。</li>
      * </ol>
@@ -950,16 +927,12 @@ public class ActorRuntime implements AutoCloseable, ActorMailboxInventoryPort, A
                 }
                 mailbox.clearEnqueued();
                 // 我先取<b>模块许可</b>（非阻塞）、再取窗口许可：顺序反了会让模块额度形同虚设。
-                // 反过来写会让"等模块许可的邮箱"占着一个窗口许可干等 —— 热点模块额度大到接近窗口时，
-                // 热点模块可以有"窗口/2 个正在跑 + 窗口/2 个在等"的邮箱，正好占满窗口，
-                // 其它模块的消息全部排队（实测：窗口 2、模块许可 1 时，另一个模块的消息要等 848ms，
-                // 即等到热点模块的慢消息结束）。因此拿不到模块许可时<b>不占窗口</b>，让回队尾轮转。
-                if (!mailbox.tryAcquireModulePermit()) {
+                // 拿不到模块许可时我<b>不占窗口</b>、也不 park：把它登记到该模块的等待队列后直接让出，
+                // 由该模块的许可 release 负责唤醒（见 ActorMailbox#wakeFromModuleWaitQueue）。
+                // 这样即不会被热点模块的限流"连坐"睡 1ms，也不会空转烧 CPU。
+                if (!mailbox.acquireModulePermitOrPark()) {
+                    // 已登记等待队列：本次不占窗口、不执行，等待唤醒后重新入 ready 队列。
                     observability.recordModulePermitDenied(mailbox);
-                    mailbox.markIdle();
-                    // 我让它退让 1ms 再入队：否则队里只有它一个时，dispatcher 会"出队→失败→再入队"空转。
-                    LockSupport.parkNanos(ActorRuntimeDefaults.MODULE_PERMIT_RETRY_PARK_MS * 1_000_000L);
-                    mailbox.requestScheduleForRetry();
                     continue;
                 }
                 // 并发上限我统一交给 dispatcher 取许可来控制，别在执行侧再判一次。
@@ -992,14 +965,14 @@ public class ActorRuntime implements AutoCloseable, ActorMailboxInventoryPort, A
      * 把 mailbox 放入中央 ready 队列。我让邮箱侧通过回调进来，避免它自己认识队列结构。
      * <p>
      * 时序：
-     * - critical 入队头，non-critical 入队尾（跨 actor 的优先级只在 ready 队列生效，同一 actor 内部仍是 FIFO）；
+     * - 一律入队尾（offerLast）：不做跨 actor 插队，保证 ready 队列是 FIFO；
      * - 入队前用 inReadyQueue 做一次 CAS，保证同一 mailbox 不会重复入队；
      * - ready 队列满时不丢 mailbox：登记到溢出队列（overflowMailboxes），由 dispatcher 以 O(1) 回填。
      * <p>
      * 异常路径：
      * - 关闭态下会快速失败并清理该邮箱待处理消息。
      */
-    void scheduleMailbox(ActorMailbox mailbox, ActorMessageLevel level) {
+    void scheduleMailbox(ActorMailbox mailbox) {
         if (!active.get()) {
             mailbox.markIdle();
             mailbox.failPendingForClosedRuntime();
@@ -1009,21 +982,12 @@ public class ActorRuntime implements AutoCloseable, ActorMailboxInventoryPort, A
         if (!mailbox.tryMarkEnqueued()) {
             return;
         }
-        boolean offered;
-        if (level == ActorMessageLevel.CRITICAL) {
-            // 关键消息我优先放到 ready 队列头部：跨 actor 调度时它该先跑。
-            offered = readyMailboxes.offerFirst(mailbox);
-        } else {
-            offered = readyMailboxes.offerLast(mailbox);
-        }
+        boolean offered = readyMailboxes.offerLast(mailbox);
         if (offered) {
             return;
         }
         // ready 队列满时我不丢 mailbox：放进溢出队列并打标记，由 dispatcher 以 O(1) 回填。
         mailbox.clearEnqueued();
-        if (level == ActorMessageLevel.CRITICAL) {
-            mailbox.promoteOverflowToCritical();
-        }
         if (mailbox.tryMarkOverflowQueued()) {
             overflowMailboxes.add(mailbox);
         }
@@ -1082,7 +1046,7 @@ public class ActorRuntime implements AutoCloseable, ActorMailboxInventoryPort, A
         }
         if (mailbox.hasPending()) {
             // 偶发失败时我把它放回 ready 队列，避免消息悬挂。
-            mailbox.requestSchedule(mailbox.peekNextLevel());
+            mailbox.requestSchedule();
         }
         ActorLog.defaultLog.error(
                 "<ActorRuntime> schedule mailbox failed, actorId={}, consecutiveFailures={}",
@@ -1108,12 +1072,11 @@ public class ActorRuntime implements AutoCloseable, ActorMailboxInventoryPort, A
             if (!mailbox.clearOverflowQueued()) {
                 continue;
             }
-            scheduleMailbox(mailbox, mailbox.overflowLevel());
+            scheduleMailbox(mailbox);
             if (!mailbox.isEnqueued()) {
                 // 调度失败时我已把 mailbox 放回溢出队列并恢复标记，交回下一轮处理。
                 return;
             }
-            mailbox.resetOverflowLevel();
         }
     }
 
@@ -1141,7 +1104,7 @@ public class ActorRuntime implements AutoCloseable, ActorMailboxInventoryPort, A
                 }
                 // 我尝试"自调用"续跑：系统还有空闲许可时，当前工作线程直接处理下一片。
                 // 如果许可已耗尽，则让回中央 dispatcher 排队调度，避免在高压下长期独占。
-                if (!canSelfContinueNow()) {
+                if (!canSelfContinueNow(mailbox)) {
                     rescheduleByDispatcher = true;
                     break;
                 }
@@ -1161,28 +1124,27 @@ public class ActorRuntime implements AutoCloseable, ActorMailboxInventoryPort, A
             if (!active.get()) {
                 mailbox.failPendingForClosedRuntime();
             } else if (rescheduleByDispatcher || mailbox.hasPending()) {
-                mailbox.requestSchedule(mailbox.peekNextLevel());
+                mailbox.requestSchedule();
             }
         }
     }
 
     /**
-     * 探测是否允许 mailbox 在线程内"自续跑"。我要求它不额外占用许可，否则探测本身会改变结果。
+     * 探测是否允许邮箱在线程内"自续跑"。我把它做成<b>纯只读</b>探测，不改变任何状态。
      * <p>
-     * 时序：
-     * - 用 tryAcquire + 立即 release 只做容量探测，不改变总许可占用。
+     * 旧实现用 {@code tryAcquire()+release()} 探测：每次自续判定都对全局 {@link Semaphore}
+     * 做两次原子写，高吞吐下造成跨核缓存行乒乓；而且它<b>只看窗口、不看模块额度</b> ——
+     * 窗口富余但模块额度已打满时，热点 actor 会无限自续跑，把同模块的其它邮箱饿死。
+     * <p>
+     * 现在只看两处无锁读数：全局窗口 {@code availablePermits()>0} 与模块 {@code hasSparePermit()}
+     * （后者还要求"该模块没有等待者"，让排队的同模块邮箱先跑）。探测有轻微竞态是允许的：
+     * 自续跑本来就不额外占许可，最坏只是多跑一片再让出。
      */
-    private boolean canSelfContinueNow() {
+    private boolean canSelfContinueNow(ActorMailbox mailbox) {
         if (!active.get()) {
             return false;
         }
-        // 我这里只做"是否有富余并发"的探测，不额外占用 permit；
-        // 当前线程已经持有一个 permit，最终仍由 runMailbox 的 finally 统一 release。
-        if (!permits.tryAcquire()) {
-            return false;
-        }
-        permits.release();
-        return true;
+        return permits.availablePermits() > 0 && mailbox.hasSpareModulePermit();
     }
 
     /**

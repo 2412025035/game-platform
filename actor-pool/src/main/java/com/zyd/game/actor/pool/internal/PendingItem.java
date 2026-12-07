@@ -1,6 +1,5 @@
 package com.zyd.game.actor.pool.internal;
 
-import com.zyd.game.actor.pool.ActorMessageLevel;
 import com.zyd.game.actor.pool.ActorShutdownDisposition;
 import com.zyd.game.actor.pool.ManagedActor;
 
@@ -14,11 +13,6 @@ import com.zyd.game.actor.pool.ManagedActor;
  * 之后不再读取消息对象本身 —— 因此业务即使复用/改写消息对象，也不影响已入队元素的调度与关闭决策。
  */
 public interface PendingItem {
-    /**
-     * 入队时固化的消息级别。我用它决定 ready 队列优先级，所以它必须在入队时定、不能执行时再问。
-     */
-    ActorMessageLevel level();
-
     /**
      * 入队时固化的关闭语义。我同样在入队时定死：关闭时不该再问业务"这条能不能丢"。
      */

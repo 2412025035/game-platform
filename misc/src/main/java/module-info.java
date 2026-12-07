@@ -26,6 +26,10 @@
  * <ul>
  *   <li>{@code zone} —— 输入（只读目录：身份、合服映射、开服信息）；</li>
  *   <li>{@code warzone} —— 纯计算与不可变结果（规则、预览、快照、查询）；</li>
+ *   <li>{@code warzone.placement}（2026-12-07 新增）—— <b>物理承载分片</b>：把每个逻辑战区指派给一台
+ *       跨服进程。与 {@code warzone} 的分工是「内层决定哪些服一起玩，外层决定由谁承载」，
+ *       两层都是纯计算。{@code STANDBY} 不参与自动分片；显式指定可钉住某组或某段区服，
+ *       但禁止把一个逻辑战区拆到两台节点上。</li>
  *   <li>{@code warzone.publish} —— 写入侧契约（仓储 + 发布服务 + 结果）。
  *       与 {@code warzone} 分开是因为它的实现者必须做持久化事务，而计算侧必须零依赖 ——
  *      混在一个包里会让「我只想算一下」的调用方看到一堆存储接口；</li>
@@ -92,10 +96,10 @@ module com.zyd.game.misc {
     /** 数据访问层（JDBC 薄封装 + 连接池 + Redis）：供 {@code misc.config} / {@code misc.objectstorage} / {@code misc.gameplayconfig}。 */
     requires com.zyd.game.data;
 
-    /** 配置表契约（字段声明 / 表描述符 / 类型文法）：{@code misc.config.jsonl} 按它校验产物。 */
-    requires com.zyd.game.config.schema;
-
-    /** JSONL 解析。gson 2.8.6 起自带 module-info，模块名是 {@code com.google.gson}（不是按文件名推导的 gson）。 */
+    /**
+     * JSONL 落盘兜底（{@code misc.writebehind.SpillFormat}）用它做序列化。
+     * gson 2.8.6 起自带 module-info，模块名是 {@code com.google.gson}（不是按文件名推导的 gson）。
+     */
     requires com.google.gson;
 
     /**
@@ -108,7 +112,6 @@ module com.zyd.game.misc {
     exports com.zyd.game.misc.key;
     exports com.zyd.game.misc.consts;
     exports com.zyd.game.misc.config;
-    exports com.zyd.game.misc.config.jsonl;
     exports com.zyd.game.misc.gameplayconfig;
     exports com.zyd.game.misc.configparam;
     exports com.zyd.game.misc.configparam.publish;
@@ -125,6 +128,7 @@ module com.zyd.game.misc {
     exports com.zyd.game.misc.objectstorage;
     exports com.zyd.game.misc.zone;
     exports com.zyd.game.misc.warzone;
+    exports com.zyd.game.misc.warzone.placement;
     exports com.zyd.game.misc.warzone.publish;
     exports com.zyd.game.misc.warzone.sync;
 }

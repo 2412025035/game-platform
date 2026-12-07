@@ -198,3 +198,68 @@
     代价是重复劳动，而不是"少读一段"。同理，原句"这三件事（认领 / D8 / D9）是独立的，
     可以分开做"已作废：**三件都已做完**，再照它排期就是白做。
 
+12. **KCP 定时器：已从 10ms 全量扫描改为按会话按需调度（2026-12-07 落地）**：
+    P1-2 已交付两项安全改动 —— ① **死链在定时器上检测**：`KcpNettyEngine.afterBind` 的每轮推进后
+    检查 `isDead()`，命中就按 `KCP_DEAD_LINK` 关会话（改造前只在 `channelRead0` 里查，而"对端彻底静默"
+    时根本不会进 `channelRead0`，死链会占着会话表直到空闲踢出）；② **明文入站数据报复用读缓冲**：
+    `Kcp.input` 会把每个分段复制进 `KcpSegment.data`，所以省掉每个数据报一次 `new byte[readable]`
+    不会改变语义。
+    **落地方式**：给 vendored `Kcp` 加 `pendingOutput()`（待发/待确认/待回 ACK/窗口探测），
+    `KcpTicker` 只在「有 todo」时挂 `now + kcp.interval`，没有 todo 就不挂；入站/出站后立即补挂
+    （ACK 延迟不劣于改造前的 10ms 扫描，仍搭响应便车）。下面三点是落地时必须处理的约束：
+    - `Kcp.check(current)` 在 `updated == 0`（没有任何待发/待确认/待 ACK）时返回 `current`，
+      直接拿它当"下次到期时间"会在空闲连接上忙等（delay=0）。要落地必须先在 vendored 的
+      `Kcp` 上暴露"是否有待 flush 的东西"（例如 `boolean pendingFlush()`），否则时间轮会在空闲连接上空转；
+    - 纯 ACK 的 flush 目前依赖 10ms 定时器（`FLUSH_AFTER_INPUT=false` 的设计见 §二十二·九），
+      去掉周期性 tick 会让"只收不发"的连接把 ACK 延迟到下一次有数据要发；
+    - `KcpClock.nowMs()` 是 32 位毫秒（49 天回绕），时间轮的到期比较必须统一走 `diff` ——
+      直接比大小会在回绕点把"刚到期"判成"很久以前"。
+    **守卫**：`KcpTickerTest`（4 条纯函数：空闲不挂、有 todo 挂 now+interval、interval 下限、回绕安全）；
+    既有 `KcpTransportRoundTripTest` / `KcpAeadTransportRoundTripTest` /
+    `KcpPerSessionKeyTransportRoundTripTest`（12 条）+ `KcpDeadLinkTest` 全绿。
+    **剩余**：用 `windowbench` 的 KCP 场景对比"空闲 1 万连接"的 CPU 占用与 p99 RTT（本机无稳定压测条件，未做）；
+    并保证 `KcpTransportRoundTripTest` / `KcpAeadTransportRoundTripTest` /
+    `KcpPerSessionKeyTransportRoundTripTest` 全绿。
+
+13. **"会话 → 引擎"全局路由索引未落地（P1-4 的部分交付，2026-12-07 记录）**：
+    已交付：① **单收件人快路径**（`TransportManager.sendResponse`，请求-响应占绝大多数）；
+    ② **单引擎快路径**（不分配"按引擎分组"的临时 `ArrayList`）；
+    ③ **`null` 收件人在 `getData` 之前过滤**（`AbstractTransportEngine`）—— 这是一个真实的
+    引用计数泄漏：`getData(n)` 按人数 retain，而发送循环跳过 `null` 槽位，被跳过的那一份
+    没有任何人释放。守卫：`TransportNullRecipientTest`（1:1：关掉过滤 → `expected:<1> but was:<2>`）。
+    **未交付**：`ConcurrentHashMap<sessionId, engine>` 形式的全局索引。阻塞点：
+    - 需要**会话生命周期钩子**（`SessionManager.addSessionImpl` / `onSessionClosed`）；
+      而 `session` 包不能反向依赖 `transport` 包（`PackageStructureTest` 禁止新增双向边），
+      只能新增一个 `session` 包内的监听接口、由 `AbstractTransportEngine` 注入实现 ——
+      新增了一层跨包回调，回调里还要处理"索引与真表不一致"（会话 id 会被回收重用）。
+    - 收益边界：真实部署的端点数通常是 2~4，单收件人快路径已是"引擎数次 `ConcurrentHashMap` 查表"。
+    **判据（落地时）**：`MultiTransportServeTest` 增加"引擎数 ≥ 5"的路由断言；
+    并保证 `TransportNullRecipientTest`、`TransportManagerSendResponseTest` 全绿。
+14. **P2-4 的"强类型 PB 分发"与"可选帧压缩"未落地（2026-12-07 记录）**：
+    已交付：`MonotonicMsgSeqGenerator`（会话级单调递增序号，让 `WITH_SEQ` 的校验**可以真的打开**；
+    它是"值必须递增"，不单独提供防重放 —— 防重放还需要两端约定会话级随机起点，见其类注释）。
+    **未交付一：强类型 PB 分发**。现状是所有 CmdPb 都走 `DynamicMessage`（`protobuf-support`
+    的描述符池反射构造），高频 cmd 有装箱与反射开销。落地方案（按风险从低到高）：
+    ① 在 `CmdPbRequestListener` 之前加一个"按 cmd 查静态 `Parser<? extends MessageLite>`"的注册表
+    （引擎实例级，默认空 → 行为与现在逐字节一致）；
+    ② 命中的 cmd 走 `parser.parseFrom(bytes, off, len)`，未命中回落动态实现；
+    ③ 判据：`CmdPbWireFormatTest` + `EngineWireCompatibilityTest` 在"不注册"时必须逐字节不变，
+    注册后同一请求的解码结果与动态实现等价（字段值逐一相等）。
+    **未交付二：帧压缩**。必须默认关闭、且关闭时**线上字节与现在完全一致**。可选方案：
+    在 `MessageTypes` 之外新增一个"压缩外层"类型（不改现有 1 字节类型语义），
+    由端点配置 `transportEngines[].compression` 决定是否启用；**不要**往现有帧头塞标志位
+    （那会改所有客户端的解析路径，且默认关闭时也要多读一个字节）。
+    判据：默认配置下 `CmdPbEndToEndRoundTripTest` / `UdpTransportRoundTripTest` 的字节断言不变。
+
+15. **P2-3 的"内部组件去引擎耦合"只完成了最小切片（2026-12-07 记录）**：
+    已交付：`NewSessionHandler` 改为只依赖 `EngineConfig`（用例 `NewSessionHandlerTest` 证明它
+    可以在不 `new GameServerEngine()` 的前提下单测）。
+    **未交付**：`SessionManager` / `SessionScheduler` / `AbstractInboundHandler` /
+    `CmdPbMessageHandler` / `AdminMessageHandler` 仍直接持有 `GameServerEngine`。
+    建议按"依赖的东西"分批抽：
+    - `SessionScheduler`：只需要线程名与线程追踪（`ThreadUsageTracker` 的登记）→ 注入两个值；
+    - `SessionManager`：配置只读 + 事件总线 + 指标 + 传输层路由 → 抽一个 `SessionRuntimeView`（engine 内部接口）；
+    - 处理器族：`ServerContext` 已经够用，剩下的是"关会话 / 重载资源 / 读 admin 配置"三个能力，
+      可各自作为窄接口注入。
+    约束：`PackageStructureTest` 禁止新增跨包双向边；每抽一个就跑一次全量用例，
+    **不要一次抽完**（回滚成本会很高）。

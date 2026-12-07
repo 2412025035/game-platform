@@ -74,6 +74,110 @@ public final class WarZoneProto {
         return message("PublishWarZoneResponse");
     }
 
+    // ------------------------------------------------------------------ 物理承载分片
+
+    public static Descriptors.Descriptor crossNode() {
+        return message("CrossNodeMsg");
+    }
+
+    public static Descriptors.Descriptor groupPlacement() {
+        return message("GroupPlacementMsg");
+    }
+
+    public static Descriptors.Descriptor placementSnapshot() {
+        return message("PlacementSnapshotMsg");
+    }
+
+    public static Descriptors.Descriptor shardLease() {
+        return message("ShardLeaseMsg");
+    }
+
+    public static Descriptors.Descriptor getPlacementRequest() {
+        return message("GetPlacementSnapshotRequest");
+    }
+
+    public static Descriptors.Descriptor getPlacementResponse() {
+        return message("GetPlacementSnapshotResponse");
+    }
+
+    public static Descriptors.Descriptor nodeDirectoryRequest() {
+        return message("GetNodeDirectoryRequest");
+    }
+
+    public static Descriptors.Descriptor nodeDirectoryResponse() {
+        return message("GetNodeDirectoryResponse");
+    }
+
+    public static Descriptors.Descriptor listActiveShardsRequest() {
+        return message("ListActiveShardsRequest");
+    }
+
+    public static Descriptors.Descriptor listActiveShardsResponse() {
+        return message("ListActiveShardsResponse");
+    }
+
+    public static Descriptors.Descriptor publishPlacementRequest() {
+        return message("PublishPlacementRequest");
+    }
+
+    public static Descriptors.Descriptor publishPlacementResponse() {
+        return message("PublishPlacementResponse");
+    }
+
+    public static Descriptors.Descriptor registerNodeRequest() {
+        return message("RegisterOrHeartbeatNodeRequest");
+    }
+
+    public static Descriptors.Descriptor registerNodeResponse() {
+        return message("RegisterOrHeartbeatNodeResponse");
+    }
+
+    public static Descriptors.Descriptor shardKey() {
+        return message("ShardKeyMsg");
+    }
+
+    public static Descriptors.Descriptor renewLeasesRequest() {
+        return message("RenewShardLeasesRequest");
+    }
+
+    public static Descriptors.Descriptor renewLeasesResponse() {
+        return message("RenewShardLeasesResponse");
+    }
+
+    public static Descriptors.Descriptor leaseGrant() {
+        return message("LeaseGrantMsg");
+    }
+
+    public static Descriptors.Descriptor reportFlushedRequest() {
+        return message("ReportShardFlushedRequest");
+    }
+
+    public static Descriptors.Descriptor reportFlushedResponse() {
+        return message("ReportShardFlushedResponse");
+    }
+
+    public static Descriptors.Descriptor switchoverRequest() {
+        return message("SwitchoverShardRequest");
+    }
+
+    public static Descriptors.Descriptor switchoverResponse() {
+        return message("SwitchoverShardResponse");
+    }
+
+    /**
+     * 按名字取服务描述符。
+     *
+     * @throws IllegalStateException {@code .ds} 里没有这个服务（改了 .proto 没重生成）
+     */
+    public static Descriptors.ServiceDescriptor service(String name) {
+        Descriptors.ServiceDescriptor found = FILE.findServiceByName(name);
+        if (found == null) {
+            throw new IllegalStateException("warzone.ds 里没有服务 " + name
+                    + "（是不是改了 .proto 但没重新生成 warzone.ds？）");
+        }
+        return found;
+    }
+
     /**
      * 按名字取字段描述符。
      *

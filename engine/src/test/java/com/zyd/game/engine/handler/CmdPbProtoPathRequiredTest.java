@@ -1,19 +1,16 @@
 package com.zyd.game.engine.handler;
 
-import static org.junit.Assert.assertNotNull;
-import static org.junit.Assert.assertTrue;
-import static org.junit.Assert.fail;
-
-import java.nio.file.Files;
-import java.nio.file.Path;
-
+import com.zyd.game.engine.GameServerEngine;
+import com.zyd.game.engine.config.SystemPropertyKeys;
+import com.zyd.game.engine.message.cmd.CmdWireFixture;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 
-import com.zyd.game.engine.GameServerEngine;
-import com.zyd.game.engine.config.SystemPropertyKeys;
-import com.zyd.game.engine.message.cmd.CmdWireFixture;
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+import static org.junit.Assert.*;
 
 /**
  * 守住"CmdPb 处理器缺 proto 资源路径时<b>启动期可见失败</b>"这条决定（2026-10-14，P1）。

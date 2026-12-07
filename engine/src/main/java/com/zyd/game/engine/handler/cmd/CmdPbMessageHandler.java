@@ -1,17 +1,18 @@
 package com.zyd.game.engine.handler.cmd;
 
-import java.util.ArrayList;
-import java.util.List;
-
 import com.zyd.game.engine.GameServerEngine;
-import com.zyd.game.engine.api.message.cmd.CmdResponse;
 import com.zyd.game.engine.api.handler.MessageAsynHandler;
-import com.zyd.game.engine.config.SystemPropertyKeys;
 import com.zyd.game.engine.api.log.EngineLogger;
+import com.zyd.game.engine.api.message.cmd.CmdResponse;
+import com.zyd.game.engine.config.SystemPropertyKeys;
+import com.zyd.game.engine.handler.ProtoResourceLoadState;
 import com.zyd.game.engine.util.PathHelper;
 import com.zyd.game.protobuf.support.ProtoResourceConsistency;
 import com.zyd.game.protobuf.support.ProtobufDescriptorPool;
 import com.zyd.game.protobuf.support.ProtobufMappingPool;
+
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Protobuf扩展消息处理器基类。
@@ -64,9 +65,16 @@ public abstract class CmdPbMessageHandler<REQ, RESP extends CmdResponse> extends
 	/** Protobuf 消息映射表路径；构造期已校验非空。 */
 	private final String protoMappingPath;
 
+	/**
+	 * 本引擎的 proto 资源批次去重状态（P0-6）：两个 CmdPb 处理器读同一批路径时，
+	 * 一个批次只让第一个真正加载。见 {@link ProtoResourceLoadState}。
+	 */
+	private final ProtoResourceLoadState protoResourceLoadState;
+
 	protected CmdPbMessageHandler(byte type, boolean isProtobufInput, GameServerEngine server) {
 		super(type, isProtobufInput, server);
 		this.engine = server;
+		this.protoResourceLoadState = server.protoResourceLoadState();
 		String descSetPath = PathHelper.getPathFromSystemProperty(SystemPropertyKeys.PROTO_DESCRIPTOR_SET_PATH);
 		String mappingPath = PathHelper.getPathFromSystemProperty(SystemPropertyKeys.PROTO_MAPPING_PATH);
 		requireProtoPathsConfigured(descSetPath, mappingPath);
@@ -95,6 +103,12 @@ public abstract class CmdPbMessageHandler<REQ, RESP extends CmdResponse> extends
 	 */
 	@Override
 	public void reloadResource() {
+		// P0-6：带序号 / 不带序号两个 CmdPb 处理器读的是同一批路径。同一批次里只让第一个真正加载，
+		// 其余直接返回 —— 否则「启动一次」与「reload_proto 一次」都会把整份描述符集/映射表解析两遍。
+		// 批次由 MessageHandlerFactory 在启动与每次 reload 开始时重置。
+		if (!protoResourceLoadState.tryClaim(protoResourceKey())) {
+			return;
+		}
 		// 多个路径必须一次性交给同一次 loadFiles：描述符池是整体替换语义，
 		// 分两次调用的表现是「先加载的协议消失、映射还在」（见类注释）。
 		ProtobufDescriptorPool.instance.loadFiles(splitPaths(protoDescSetPath));
@@ -106,6 +120,16 @@ public abstract class CmdPbMessageHandler<REQ, RESP extends CmdResponse> extends
 					+ "这些 cmd 的请求会报 type not exist；处理办法是重新生成映射表，不要指望重载能清掉它们。",
 					report.danglingCount(), report.summary());
 		}
+	}
+
+	/**
+	 * 本处理器的 proto 资源标识：描述符集路径 + 映射表路径。
+	 * <p>
+	 * 两个 CmdPb 处理器（带序号 / 不带序号）从同一组系统属性读路径，所以它们的 key 相同 ——
+	 * 这正是去重成立的前提。若将来允许它们配不同路径，key 不同、各自加载，语义仍然正确。
+	 */
+	private String protoResourceKey() {
+		return protoDescSetPath + '\u0000' + protoMappingPath;
 	}
 
 	/**

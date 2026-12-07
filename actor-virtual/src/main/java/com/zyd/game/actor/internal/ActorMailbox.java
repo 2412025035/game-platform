@@ -5,19 +5,20 @@ import com.zyd.game.actor.ActorFactory;
 import com.zyd.game.actor.ActorLifecyclePolicy;
 import com.zyd.game.actor.ActorLog;
 import com.zyd.game.actor.ActorMessage;
-import com.zyd.game.actor.ActorMessageLevel;
 import com.zyd.game.actor.ActorQuery;
 import com.zyd.game.actor.ActorShutdownDisposition;
 import com.zyd.game.actor.ActorTask;
 import com.zyd.game.actor.ManagedActor;
 import com.zyd.game.actor.PassivationOutcome;
 
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Iterator;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Supplier;
 
@@ -58,10 +59,23 @@ public final class ActorMailbox {
     /**
      * actor 本地消息队列（同 actor 串行）。我用有界队列做背压：满了就拒绝提交。
      * <p>
-     * 元素统一为 {@link PendingItem}：无状态任务/消息与有状态操作/查询，
-     * 以及框架内部 passivation 消息都实现该接口，避免运行期 instanceof 分支。
+     * <b>为什么是 {@link ArrayDeque} 而不是 {@code LinkedBlockingQueue}</b>（Phase 4.3 实测）：
+     * 本邮箱的访问模式已经天然分了角色 —— 生产者全在 {@link #submitLock} 内、消费者是单线程
+     * （同一 actor 串行），所以 LBQ 自带的两把锁 + 每元素一个 Node 都是多余的。改成
+     * {@code ArrayDeque} 后<b>所有访问都在 {@code submitLock} 内</b>，消费端一次取一批
+     * （见 {@link #takeSliceBatch()}），热路径上省掉每元素一次节点分配与一次额外加锁。
+     * <p>
+     * 容量不靠容器自身，而是入队前显式判 {@code size() >= mailboxCapacity}（见 {@link #enqueueLocked}），
+     * 语义与原来的有界 LBQ 一致。
      */
-    private final LinkedBlockingQueue<PendingItem> queue;
+    private final ArrayDeque<PendingItem> queue;
+    /**
+     * 时间片批量取出的复用缓冲。只在<b>执行线程</b>上读写（同一 actor 串行 → 不会并发），
+     * 因此不需要加锁，也不必每片新分配一个集合（那是 spread 模式下每消息一次的 GC 压力）。
+     */
+    private PendingItem[] sliceBatch = new PendingItem[0];
+    /** 本片实际取出的条数（{@link #sliceBatch} 长度可能大于它）。 */
+    private int sliceBatchLen;
     // running=true 表示该 actor 正在执行或已进入调度流程 —— 我用它保证同 actor 串行。
     private final AtomicBoolean running = new AtomicBoolean(false);
     // inReadyQueue=true 表示已在中央 ready 队列中，我用它防止重复入队。
@@ -75,8 +89,6 @@ public final class ActorMailbox {
      * 精确的 lock/try-finally 结构，且锁对象可被回收线程直接引用而不依赖隐式监视器。
      */
     private final ReentrantLock submitLock = new ReentrantLock();
-    // 我记下溢出时的优先级，回填时才能保住关键消息优先。
-    private final AtomicReference<ActorMessageLevel> overflowLevel = new AtomicReference<>(ActorMessageLevel.NON_CRITICAL);
     /**
      * 最近一次活跃时间（入队或执行）。我用它做空闲回收判定。
      * <p>
@@ -102,6 +114,14 @@ public final class ActorMailbox {
      * {@code AtomicInteger.accumulateAndGet}，没有额外分配与加锁。
      */
     private final ModulePermitGate modulePermit;
+    /**
+     * 本邮箱当前是否登记在该模块的等待队列里（Phase 3）。
+     * <p>
+     * 它必须计入 {@link #isBusy()}：等待中的邮箱既没在跑、也没在 ready 队列、队列可能为空，
+     * 但它<b>确实还有工作要做</b>（等一个模块名额）。漏算会让回收线程把它当空闲摘掉，
+     * 也会让关服的"必须消费是否排空"提前收敛。
+     */
+    private final AtomicBoolean inModuleWaitQueue = new AtomicBoolean(false);
     /**
      * 业务 actor 工厂。我用 null 表示无状态 actor：回收时直接摘除，零额外开销。
      */
@@ -195,7 +215,7 @@ public final class ActorMailbox {
         // 不需要时（例如永久保活）提交热路径上的那次原子写可以完全省掉。
         this.trackLastActiveMillis = this.lifecyclePolicy.needsLastActiveMillis();
         this.mailboxCapacity = Math.max(1, mailboxCapacity);
-        this.queue = new LinkedBlockingQueue<>(this.mailboxCapacity);
+        this.queue = new ArrayDeque<>();
         this.modulePermit = modulePermit;
         this.actorFactory = actorFactory;
     }
@@ -249,27 +269,6 @@ public final class ActorMailbox {
     }
 
     /**
-     * 溢出回填时的优先级。我保留它，是为了回填后仍按关键消息优先。
-     */
-    ActorMessageLevel overflowLevel() {
-        return overflowLevel.get();
-    }
-
-    /**
-     * 把溢出优先级提升为关键。我在关键消息入队失败时调用它，回填后仍保持优先。
-     */
-    void promoteOverflowToCritical() {
-        overflowLevel.set(ActorMessageLevel.CRITICAL);
-    }
-
-    /**
-     * 回填成功后复位溢出优先级。我要求复位：否则后续普通消息也会一直享受关键优先级。
-     */
-    void resetOverflowLevel() {
-        overflowLevel.set(ActorMessageLevel.NON_CRITICAL);
-    }
-
-    /**
      * 标记"本邮箱当前没有执行线程在跑"。我在执行收尾与提交失败时调用它。
      */
     void markIdle() {
@@ -278,9 +277,18 @@ public final class ActorMailbox {
 
     /**
      * 队列里是否还有待处理项。我用它判断"还能不能继续消费"。
+     * <p>
+     * {@code queue} 是 {@link ArrayDeque}（非线程安全），所有访问都在 {@code submitLock} 内；
+     * 本方法会被执行线程与调度/关服线程调用，所以这里必须自己进锁（{@code ReentrantLock} 可重入，
+     * 已在锁内的调用点不会重复加锁出错）。
      */
     boolean hasPending() {
-        return !queue.isEmpty();
+        submitLock.lock();
+        try {
+            return !queue.isEmpty();
+        } finally {
+            submitLock.unlock();
+        }
     }
 
     /**
@@ -338,25 +346,70 @@ public final class ActorMailbox {
     }
 
     /**
-     * 归还模块级并发许可。我在执行收尾与提交失败时调用它，漏一次就漏一份额度。
+     * 取模块许可；拿不到就登记到该模块的等待队列（Phase 3）。
+     * <p>
+     * 与 {@link #tryAcquireModulePermit()} 的区别：失败时<b>不 park、不回 ready 队列</b>，
+     * 而是把本邮箱挂到 {@link ModulePermitGate} 的等待队列；模块许可 <b>release 时</b>会弹出一个
+     * 等待者并重新入 ready 队列（见 {@link #wakeFromModuleWaitQueue()}）。
+     * 这样等待既不占 ready 队列、也不占并发窗口，而且不会 1ms 睡一下拖慢同 runtime 的其它模块。
+     *
+     * @return true 表示已持有许可（可继续派发）；false 表示已登记等待队列（本次让出）
      */
-    void releaseModulePermit() {
-        if (modulePermit != null) {
-            modulePermit.release();
+    boolean acquireModulePermitOrPark() {
+        if (modulePermit == null) {
+            return true;
         }
+        if (modulePermit.tryAcquire()) {
+            return true;
+        }
+        if (!inModuleWaitQueue.compareAndSet(false, true)) {
+            // 已在等待队列（理论上 dispatcher 不会重复派发同一邮箱，留作防御）。
+            return false;
+        }
+        // 锁内二次获取：若期间许可被归还，这里直接拿到、不必入队（避免丢唤醒）。
+        if (modulePermit.tryAcquireOrPark(this)) {
+            inModuleWaitQueue.set(false);
+            return true;
+        }
+        return false;
     }
 
     /**
-     * 因等待模块许可失败而重新排队。我要求<b>始终入队尾</b>，即使消息级别是 CRITICAL —— 否则它会一直插队、饿死别人。
+     * 被模块许可释放方唤醒：清等待标记并重新入 ready 队列。
      * <p>
-     * 若按级别插队头，会变成"出队→抢不到模块许可→插回队头→立刻又出队"的自旋；
-     * 入队尾则天然让其它邮箱先被调度，等热点模块释放许可后它自然会被轮回来。
+     * 只在 {@link ModulePermitGate#releaseAndPollWaiter()} 之后调用；若本邮箱已退休或 runtime 已关闭，
+     * 直接放弃（关闭路径会统一 fail 残留消息）。
      */
-    void requestScheduleForRetry() {
-        if (!running.compareAndSet(false, true)) {
+    void wakeFromModuleWaitQueue() {
+        if (!inModuleWaitQueue.compareAndSet(true, false)) {
             return;
         }
-        owner.scheduleMailbox(this, ActorMessageLevel.NON_CRITICAL);
+        if (retired || !owner.isActive()) {
+            return;
+        }
+        owner.scheduleMailbox(this);
+    }
+
+    /**
+     * 模块是否还有富余许可、且没有等待者。给自续跑做只读判定（见 {@code canSelfContinueNow}）。
+     */
+    boolean hasSpareModulePermit() {
+        return modulePermit == null || modulePermit.hasSparePermit();
+    }
+
+    /**
+     * 归还模块级并发许可，并唤醒一个同模块的等待邮箱。
+     * <p>
+     * 我要求"归还 + 唤醒"成对：漏唤醒会让等待者永久沉睡（它已不在 ready 队列、也没有别的事件把它拉回来）。
+     */
+    void releaseModulePermit() {
+        if (modulePermit == null) {
+            return;
+        }
+        ActorMailbox next = modulePermit.releaseAndPollWaiter();
+        if (next != null) {
+            next.wakeFromModuleWaitQueue();
+        }
     }
 
     /**
@@ -371,7 +424,21 @@ public final class ActorMailbox {
      * </ul>
      */
     boolean isBusy() {
-        return running.get() || inReadyQueue.get() || overflowQueued.get() || !queue.isEmpty();
+        return running.get() || inReadyQueue.get() || overflowQueued.get() || inModuleWaitQueue.get()
+                || !queueIsEmpty();
+    }
+
+    /**
+     * 队列是否为空（线程安全版）。{@code queue} 是非线程安全的 {@link ArrayDeque}，
+     * 而 {@link #isBusy()} 会被执行线程、回收线程、关服线程同时调用，所以这里统一进锁。
+     */
+    private boolean queueIsEmpty() {
+        submitLock.lock();
+        try {
+            return queue.isEmpty();
+        } finally {
+            submitLock.unlock();
+        }
     }
 
     /**
@@ -445,6 +512,12 @@ public final class ActorMailbox {
      */
     private void markRetired() {
         retired = true;
+        // 退休的邮箱不能留在模块等待队列里：否则它永远占着一个"等待者"位置、
+        // 每次 release 都会把它取出来唤醒（而它已 retired，wake 会直接放弃），白白消耗唤醒。
+        if (modulePermit != null) {
+            modulePermit.removeWaiter(this);
+        }
+        inModuleWaitQueue.set(false);
         owner.onMailboxRetired(this);
     }
 
@@ -471,10 +544,9 @@ public final class ActorMailbox {
      * @return 邮箱已被回收时返回 null，调用方需重新获取邮箱后重试。
      */
     <R> CompletableFuture<R> submit(ActorMessage<R> message) {
-        ActorMessageLevel level = ActorMessageLevel.normalize(message.level());
         ActorShutdownDisposition shutdownDisposition = ActorShutdownDisposition.normalize(message.shutdownDisposition());
         CompletableFuture<R> future = new CompletableFuture<>();
-        OfferResult result = offer(new PendingMessage<>(message, future, level, shutdownDisposition), level, "message");
+        OfferResult result = offer(new PendingMessage<>(message, future, shutdownDisposition), "message");
         if (result == OfferResult.CLOSED) {
             future.completeExceptionally(closedException());
             return future;
@@ -483,7 +555,7 @@ public final class ActorMailbox {
             return null;
         }
         if (result == OfferResult.FULL) {
-            future.completeExceptionally(new RejectedExecutionException(fullReason(level)));
+            future.completeExceptionally(new MailboxFullException(fullReason()));
         }
         return future;
     }
@@ -494,9 +566,8 @@ public final class ActorMailbox {
      * @return false 表示邮箱已被回收，调用方需重新获取邮箱后重试。
      */
     boolean submit(ActorTask task) {
-        ActorMessageLevel level = ActorMessageLevel.normalize(task.level());
         ActorShutdownDisposition shutdownDisposition = ActorShutdownDisposition.normalize(task.shutdownDisposition());
-        OfferResult result = offer(new PendingTask(task, level, shutdownDisposition), level, "task");
+        OfferResult result = offer(new PendingTask(task, shutdownDisposition), "task");
         if (result == OfferResult.CLOSED) {
             throw closedRejection();
         }
@@ -504,22 +575,17 @@ public final class ActorMailbox {
             return false;
         }
         if (result == OfferResult.FULL) {
-            throw new RejectedExecutionException(fullReason(level));
+            throw new MailboxFullException(fullReason());
         }
         return true;
     }
 
     /**
-     * 提交无返回值任务，<b>显式级别/关闭语义</b>。模块入口走这条路径，我要求调用点表态。
-     * <p>
-     * 与 {@link #submit(ActorTask)} 的区别：级别/关闭语义由入口在调用前解析好，因此这里直接构造
-     * 待处理项，不必再包一层"携带元数据的适配对象"（每次提交少一次分配与一层间接）。
+     * 提交无返回值任务，<b>显式关闭语义</b>。模块入口走这条路径，我要求调用点表态。
      */
-    boolean submit(Runnable action, ActorMessageLevel level, ActorShutdownDisposition shutdownDisposition) {
-        ActorMessageLevel normalizedLevel = ActorMessageLevel.normalize(level);
+    boolean submit(Runnable action, ActorShutdownDisposition shutdownDisposition) {
         OfferResult result = offer(
-                new PendingTask(action, normalizedLevel, ActorShutdownDisposition.normalize(shutdownDisposition)),
-                normalizedLevel,
+                new PendingTask(action, ActorShutdownDisposition.normalize(shutdownDisposition)),
                 "task"
         );
         if (result == OfferResult.CLOSED) {
@@ -529,22 +595,18 @@ public final class ActorMailbox {
             return false;
         }
         if (result == OfferResult.FULL) {
-            throw new RejectedExecutionException(fullReason(normalizedLevel));
+            throw new MailboxFullException(fullReason());
         }
         return true;
     }
 
     /**
-     * 提交有返回值消息，<b>显式级别/关闭语义</b>。模块入口走这条路径，我同样要求调用点表态。
+     * 提交有返回值消息，<b>显式关闭语义</b>。模块入口走这条路径，我同样要求调用点表态。
      */
-    <R> CompletableFuture<R> submit(Supplier<R> action, ActorMessageLevel level,
-                                    ActorShutdownDisposition shutdownDisposition) {
+    <R> CompletableFuture<R> submit(Supplier<R> action, ActorShutdownDisposition shutdownDisposition) {
         CompletableFuture<R> future = new CompletableFuture<>();
-        ActorMessageLevel normalizedLevel = ActorMessageLevel.normalize(level);
         OfferResult result = offer(
-                new PendingMessage<>(action, future, normalizedLevel,
-                        ActorShutdownDisposition.normalize(shutdownDisposition)),
-                normalizedLevel,
+                new PendingMessage<>(action, future, ActorShutdownDisposition.normalize(shutdownDisposition)),
                 "message"
         );
         if (result == OfferResult.CLOSED) {
@@ -555,7 +617,7 @@ public final class ActorMailbox {
             return null;
         }
         if (result == OfferResult.FULL) {
-            future.completeExceptionally(new RejectedExecutionException(fullReason(normalizedLevel)));
+            future.completeExceptionally(new MailboxFullException(fullReason()));
         }
         return future;
     }
@@ -567,10 +629,9 @@ public final class ActorMailbox {
      */
     boolean submitAction(
             ActorAction<ManagedActor> action,
-            ActorMessageLevel level,
             ActorShutdownDisposition shutdownDisposition
     ) {
-        OfferResult result = offer(new PendingActorAction(action, level, shutdownDisposition), level, "action");
+        OfferResult result = offer(new PendingActorAction(action, shutdownDisposition), "action");
         if (result == OfferResult.CLOSED) {
             throw closedRejection();
         }
@@ -578,7 +639,7 @@ public final class ActorMailbox {
             return false;
         }
         if (result == OfferResult.FULL) {
-            throw new RejectedExecutionException(fullReason(level));
+            throw new MailboxFullException(fullReason());
         }
         return true;
     }
@@ -590,11 +651,10 @@ public final class ActorMailbox {
      */
     <R> CompletableFuture<R> submitQuery(
             ActorQuery<ManagedActor, R> query,
-            ActorMessageLevel level,
             ActorShutdownDisposition shutdownDisposition
     ) {
         CompletableFuture<R> future = new CompletableFuture<>();
-        OfferResult result = offer(new PendingActorQuery<>(query, future, level, shutdownDisposition), level, "query");
+        OfferResult result = offer(new PendingActorQuery<>(query, future, shutdownDisposition), "query");
         if (result == OfferResult.CLOSED) {
             future.completeExceptionally(closedException());
             return future;
@@ -603,9 +663,25 @@ public final class ActorMailbox {
             return null;
         }
         if (result == OfferResult.FULL) {
-            future.completeExceptionally(new RejectedExecutionException(fullReason(level)));
+            future.completeExceptionally(new MailboxFullException(fullReason()));
         }
         return future;
+    }
+
+    /**
+     * 有界入队（<b>必须在 {@code submitLock} 内调用</b>）。
+     * <p>
+     * 容量由这里显式判：{@code ArrayDeque} 本身无界，直接 {@code addLast} 会退化成无界缓冲 ——
+     * 那正是背压要防的方向（过载时内存涨到 OOM，而表面一切正常）。
+     *
+     * @return true 表示已入队；false 表示队列已满（调用方按背压拒绝）
+     */
+    private boolean enqueueLocked(PendingItem item) {
+        if (queue.size() >= mailboxCapacity) {
+            return false;
+        }
+        queue.addLast(item);
+        return true;
     }
 
     /**
@@ -625,7 +701,7 @@ public final class ActorMailbox {
      * @return {@link OfferResult#CLOSED}（runtime 已停止接收）、{@link OfferResult#RETIRED}（调用方换新邮箱重试）、
      * {@link OfferResult#FULL}（调用方按类型快速失败）、{@link OfferResult#ACCEPTED}
      */
-    private OfferResult offer(PendingItem item, ActorMessageLevel level, String kind) {
+    private OfferResult offer(PendingItem item, String kind) {
         submitLock.lock();
         try {
             // 先判「已停止接收」再判「已退休」：关闭期间必须直接快速失败，不能返回 RETIRED
@@ -640,13 +716,13 @@ public final class ActorMailbox {
             // 必须在下次 passivation 时被处理，不能被无声丢弃；同理作废"状态已保存"标记。
             passivationApproved = false;
             stateSavedByPassivation = false;
-            if (!queue.offer(item)) {
+            if (!enqueueLocked(item)) {
                 owner.onSubmissionRejected();
-                warnMailboxFull(kind, level);
+                warnMailboxFull(kind);
                 return OfferResult.FULL;
             }
             touch();            // 首次入队或当前未运行时触发调度。
-            requestSchedule(level);
+            requestSchedule();
             return OfferResult.ACCEPTED;
         } finally {
             submitLock.unlock();
@@ -663,7 +739,7 @@ public final class ActorMailbox {
      * <p>
      * 必须在 {@code submitLock} 内调用（两个限流字段都由该锁保护）。
      */
-    private void warnMailboxFull(String kind, ActorMessageLevel level) {
+    private void warnMailboxFull(String kind) {
         long now = System.currentTimeMillis();
         if (!ActorRuntimeDefaults.shouldWarnMailboxFull(mailboxFullWarnedAtMillis, now)) {
             suppressedFullWarnings++;
@@ -673,18 +749,18 @@ public final class ActorMailbox {
         suppressedFullWarnings = 0;
         mailboxFullWarnedAtMillis = now;
         ActorLog.defaultLog.warn(
-                "<ActorRuntime> actor mailbox full, reject {}, actorId={}, level={}, mailboxCapacity={},"
+                "<ActorRuntime> actor mailbox full, reject {}, actorId={}, mailboxCapacity={},"
                         + " suppressedSinceLastWarn={}（同 actor 的满队列告警每 {}ms 至多一条；"
                         + "精确拒绝总数见 rejectedSubmissions 计数）",
-                kind, actorId, level, this.mailboxCapacity, suppressed,
+                kind, actorId, this.mailboxCapacity, suppressed,
                 ActorRuntimeDefaults.MAILBOX_FULL_WARN_INTERVAL_MS
         );
     }
 
-    private String fullReason(ActorMessageLevel level) {
+    private String fullReason() {
         return String.format(
-                "Actor mailbox is full, actorId=%s, level=%s, mailboxCapacity=%d",
-                actorId, level, this.mailboxCapacity
+                "Actor mailbox is full, actorId=%s, mailboxCapacity=%d",
+                actorId, this.mailboxCapacity
         );
     }
 
@@ -741,12 +817,12 @@ public final class ActorMailbox {
             if (running.get() || !queue.isEmpty()) {
                 return false;
             }
-            if (!queue.offer(new PendingPassivation())) {
+            if (!enqueueLocked(new PendingPassivation())) {
                 return false;
             }
             passivationRequested = true;
             // 我不调用 touch()：与常规 passivation 一致，避免重置空闲/离线计时。
-            requestSchedule(ActorMessageLevel.CRITICAL);
+            requestSchedule();
             return true;
         } finally {
             submitLock.unlock();
@@ -803,14 +879,14 @@ public final class ActorMailbox {
             if (!canRecycle(nowMillis)) {
                 return false;
             }
-            if (!queue.offer(new PendingPassivation())) {
+            if (!enqueueLocked(new PendingPassivation())) {
                 // 理论不可达：canRecycle 已要求队列为空；我留这条判断是为了万一。
                 return false;
             }
             passivationRequested = true;
             // 这里我不调用 touch()：passivation 不该重置空闲/离线计时，
             // 重试节奏统一由 passivationRetryAtMillis 的退避控制。
-            requestSchedule(ActorMessageLevel.CRITICAL);
+            requestSchedule();
             return true;
         } finally {
             submitLock.unlock();
@@ -822,20 +898,12 @@ public final class ActorMailbox {
      * <p>
      * 时序：仅在 running 从 false->true 成功时才真正入 ready 队列。
      */
-    void requestSchedule(ActorMessageLevel level) {
+    void requestSchedule() {
         if (!running.compareAndSet(false, true)) {
             return;
         }
         // running=true 代表已在运行或已入调度流程，我用它保证同 actor 串行。
-        owner.scheduleMailbox(this, level);
-    }
-
-    /**
-     * 查看队列头元素级别。我用它在重调度时保住优先级语义。
-     */
-    ActorMessageLevel peekNextLevel() {
-        PendingItem head = queue.peek();
-        return head == null ? ActorMessageLevel.NON_CRITICAL : head.level();
+        owner.scheduleMailbox(this);
     }
 
     /**
@@ -899,83 +967,168 @@ public final class ActorMailbox {
      * 异常路径：单条待处理项异常只打日志（有返回值的会异常完成 future），不影响后续消息消费。
      */
     void drainOneScheduleSlice() {
-        int processed = 0;
-        PendingItem pending;
-        while (processed < owner.maxMessagesPerSchedule() && (pending = queue.poll()) != null) {
-            if (!(pending instanceof PendingPassivation)) {
-                // 执行任意业务消息都可能产生尚未落库的新状态，因此我无条件作废「已保存」粘性标记。
-                // 这一条不能只写在「已批准销毁」分支里：passivation 与后续业务消息可能落在不同时间片，
-                // 那时 passivationApproved 已被 finalizePassivation 清掉，若仍按旧条件判断，就会漏清
-                // stateSavedByPassivation，导致随后关服/卸载误判「状态已保存」而把这条消息的变更一起丢掉。
-                stateSavedByPassivation = false;
-                if (passivationApproved) {
-                    // 已批准销毁之后又消费到新的业务消息时，我取消本次销毁：
-                    // 否则这些新消息产生的状态变更会在收尾摘除时被无声丢弃。
-                    passivationApproved = false;
-                    passivationRequested = false;
-                }
+        takeSliceBatch();
+        try {
+            for (int i = 0; i < sliceBatchLen; i++) {
+                PendingItem pending = sliceBatch[i];
+                // 处理后立刻断开引用：缓冲是复用的，留着引用会把已执行的消息体多钉住一个时间片。
+                sliceBatch[i] = null;
+                processOne(pending);
             }
-            if (!owner.acceptingMessages() && pending.isDiscardable()) {
-                pending.fail(actorId, new RejectedExecutionException(ActorRuntimeDefaults.RUNTIME_DROPPED_EXCEPTION_MESSAGE));
-                processed++;
-                continue;
+        } finally {
+            sliceBatchLen = 0;
+        }
+    }
+
+    /**
+     * 在 {@code submitLock} 内一次性取出一批（最多 {@code maxMessagesPerSchedule} 条）到复用缓冲。
+     * <p>
+     * 消费者是单线程，所以"取一批 + 解锁后再执行"既保持同 actor 串行，又不会在执行消息体时占着
+     * 提交锁（否则提交方会被业务耗时阻塞）。这比逐条 {@code poll} 少一次锁竞争：一整片只加一次锁。
+     */
+    private void takeSliceBatch() {
+        submitLock.lock();
+        try {
+            int limit = owner.maxMessagesPerSchedule();
+            int count = Math.min(limit, queue.size());
+            sliceBatchLen = count;
+            if (count == 0) {
+                return;
             }
-            boolean mustConsume = pending.isMustConsume();
+            if (sliceBatch.length < count) {
+                sliceBatch = new PendingItem[count];
+            }
+            for (int i = 0; i < count; i++) {
+                sliceBatch[i] = queue.removeFirst();
+            }
+        } finally {
+            submitLock.unlock();
+        }
+    }
+
+    /**
+     * 执行单条待处理项。逻辑原样从旧 {@code drainOneScheduleSlice} 的循环体搬来：
+     * 作废 passivation 标记、关闭期丢弃可丢消息、必须消费计数、执行、刷新活跃时间。
+     */
+    private void processOne(PendingItem pending) {
+        if (!(pending instanceof PendingPassivation)) {
+            // 执行任意业务消息都可能产生尚未落库的新状态，因此我无条件作废「已保存」粘性标记。
+            // 这一条不能只写在「已批准销毁」分支里：passivation 与后续业务消息可能落在不同时间片，
+            // 那时 passivationApproved 已被 finalizePassivation 清掉，若仍按旧条件判断，就会漏清
+            // stateSavedByPassivation，导致随后关服/卸载误判「状态已保存」而把这条消息的变更一起丢掉。
+            stateSavedByPassivation = false;
+            if (passivationApproved) {
+                // 已批准销毁之后又消费到新的业务消息时，我取消本次销毁：
+                // 否则这些新消息产生的状态变更会在收尾摘除时被无声丢弃。
+                passivationApproved = false;
+                passivationRequested = false;
+            }
+        }
+        if (!owner.acceptingMessages() && pending.isDiscardable()) {
+            pending.fail(actorId, new RejectedExecutionException(ActorRuntimeDefaults.RUNTIME_DROPPED_EXCEPTION_MESSAGE));
+            return;
+        }
+        boolean mustConsume = pending.isMustConsume();
+        if (mustConsume) {
+            owner.mustConsumeStarted();
+        }
+        try {
+            runPending(pending);
+        } finally {
             if (mustConsume) {
-                owner.mustConsumeStarted();
+                owner.mustConsumeFinished();
             }
-            try {
-                runPending(pending);
-            } finally {
-                if (mustConsume) {
-                    owner.mustConsumeFinished();
-                }
-            }
-            if (pending.refreshesActivity()) {
-                touch();
-            }
-            processed++;
+        }
+        if (pending.refreshesActivity()) {
+            touch();
         }
     }
 
     /**
      * runtime 关闭时清理该邮箱。我在这里快速失败残留消息，避免调用方悬挂到进程退出。
      * <p>
-     * 时序：逐条出队并结束 future，最后重置调度标记。
+     * 时序：持锁把队列整体取出并清空，<b>出锁后</b>再逐条 fail。为什么不在锁内 fail：
+     * {@code future.completeExceptionally} 会同步触发调用方的回调，回调里可能会再提交消息；
+     * 持锁跑用户回调既扩大临界区，也埋下"回调 → 另一把锁"的交叉风险。取出再 fail 只多一次
+     * 冷路径上的列表分配（关服时才发生）。
      */
     void failPendingForClosedRuntime() {
-        PendingItem pending;
-        while ((pending = queue.poll()) != null) {
-            pending.fail(actorId, new IllegalStateException(ActorRuntimeDefaults.RUNTIME_CLOSED_MESSAGE));
+        List<PendingItem> drained = drainAllLocked();
+        if (drained != null) {
+            for (PendingItem pending : drained) {
+                pending.fail(actorId, new IllegalStateException(ActorRuntimeDefaults.RUNTIME_CLOSED_MESSAGE));
+            }
         }
         inReadyQueue.set(false);
         overflowQueued.set(false);
-        overflowLevel.set(ActorMessageLevel.NON_CRITICAL);
+    }
+
+    /**
+     * 持锁把队列取空并返回（空队列返回 null，避免关服空转时也分配列表）。
+     *
+     * @return 被取出的条目；队列本来为空时返回 null
+     */
+    private List<PendingItem> drainAllLocked() {
+        submitLock.lock();
+        try {
+            if (queue.isEmpty()) {
+                return null;
+            }
+            List<PendingItem> drained = new ArrayList<>(queue.size());
+            PendingItem pending;
+            while ((pending = queue.pollFirst()) != null) {
+                drained.add(pending);
+            }
+            return drained;
+        } finally {
+            submitLock.unlock();
+        }
     }
 
     /**
      * 关闭时丢弃可舍弃消息。我只丢 {@code DISCARD_ON_SHUTDOWN} 的，其余照常消费。
      * <p>
-     * 使用队列自带的原子 removeIf：不搬动保留元素，避免与 dispatcher 并发操作时
-     * 打乱同 actor 的消息顺序，也避免重新入队失败造成必须消费的任务被静默丢弃。
+     * 我在 {@code submitLock} 内按迭代顺序原地删除（{@code Iterator.remove} 不搬动保留元素，
+     * 保持同 actor 的 FIFO），把被丢弃的收集起来、<b>出锁后再 fail</b>（同
+     * {@link #failPendingForClosedRuntime()} 的理由：不在锁内跑用户回调）。
      */
     void dropDiscardablePending() {
-        queue.removeIf(pending -> {
-            if (!pending.isDiscardable()) {
-                return false;
+        List<PendingItem> discarded = null;
+        submitLock.lock();
+        try {
+            Iterator<PendingItem> iterator = queue.iterator();
+            while (iterator.hasNext()) {
+                PendingItem pending = iterator.next();
+                if (pending.isDiscardable()) {
+                    iterator.remove();
+                    if (discarded == null) {
+                        discarded = new ArrayList<>();
+                    }
+                    discarded.add(pending);
+                }
             }
-            pending.fail(actorId, new RejectedExecutionException(ActorRuntimeDefaults.RUNTIME_DROPPED_EXCEPTION_MESSAGE));
-            return true;
-        });
+        } finally {
+            submitLock.unlock();
+        }
+        if (discarded != null) {
+            for (PendingItem pending : discarded) {
+                pending.fail(actorId, new RejectedExecutionException(ActorRuntimeDefaults.RUNTIME_DROPPED_EXCEPTION_MESSAGE));
+            }
+        }
     }
 
     boolean hasMustConsumePending() {
-        for (PendingItem pending : queue) {
-            if (pending.isMustConsume()) {
-                return true;
+        submitLock.lock();
+        try {
+            for (PendingItem pending : queue) {
+                if (pending.isMustConsume()) {
+                    return true;
+                }
             }
+            return false;
+        } finally {
+            submitLock.unlock();
         }
-        return false;
     }
 
     /**
@@ -1074,19 +1227,27 @@ public final class ActorMailbox {
      * （在 {@code offer} 里看到 {@code !acceptingMessages()} 直接失败）。两者都不会留下悬挂的 future。
      */
     void failAndRetireForClosedRuntime() {
+        List<PendingItem> drained;
         submitLock.lock();
         try {
             retired = true;
-            PendingItem pending;
-            while ((pending = queue.poll()) != null) {
-                pending.fail(actorId, new IllegalStateException(ActorRuntimeDefaults.RUNTIME_CLOSED_MESSAGE));
-            }
+            drained = queue.isEmpty() ? null : new ArrayList<>(queue);
+            queue.clear();
             running.set(false);
             inReadyQueue.set(false);
             overflowQueued.set(false);
-            overflowLevel.set(ActorMessageLevel.NON_CRITICAL);
+            if (modulePermit != null) {
+                modulePermit.removeWaiter(this);
+            }
+            inModuleWaitQueue.set(false);
         } finally {
             submitLock.unlock();
+        }
+        // 出锁后再 fail：completeExceptionally 会同步触发调用方回调，不该在提交锁内跑用户代码。
+        if (drained != null) {
+            for (PendingItem pending : drained) {
+                pending.fail(actorId, new IllegalStateException(ActorRuntimeDefaults.RUNTIME_CLOSED_MESSAGE));
+            }
         }
     }
 
@@ -1191,17 +1352,12 @@ public final class ActorMailbox {
     /**
      * 框架内部的 passivation 消息。我把它做成内部消息，好让它与业务消息共用串行上下文。
      * <p>
-     * 属性固定为 {@link ActorMessageLevel#CRITICAL} + {@link ActorShutdownDisposition#MUST_CONSUME}：
+     * 属性固定为 {@link ActorShutdownDisposition#MUST_CONSUME}：
      * 不受业务"可丢弃"语义影响，关闭阶段也会尽量排空（给业务最后一次保留状态的机会）。
      * <p>
      * 声明为 mailbox 的非静态内部类，便于直接回写 passivation 状态标记。
      */
     private final class PendingPassivation implements PendingItem {
-        @Override
-        public ActorMessageLevel level() {
-            return ActorMessageLevel.CRITICAL;
-        }
-
         @Override
         public ActorShutdownDisposition shutdownDisposition() {
             return ActorShutdownDisposition.MUST_CONSUME;

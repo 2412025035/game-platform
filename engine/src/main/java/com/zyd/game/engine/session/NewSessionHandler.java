@@ -1,7 +1,7 @@
 package com.zyd.game.engine.session;
 
 import com.zyd.game.engine.api.log.EngineLogger;
-import com.zyd.game.engine.GameServerEngine;
+import com.zyd.game.engine.config.EngineConfig;
 
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -16,14 +16,18 @@ import java.util.concurrent.atomic.AtomicInteger;
  *   <li>IP黑名单内的连接直接拒绝</li>
  *   <li>其他IP检查单IP连接数是否超过限制</li>
  * </ol>
+ * <p>
+ * <b>只依赖配置，不依赖引擎门面</b>（P2-3，2026-12-07）：本类只需要
+ * {@link EngineConfig} 的四个只读判定，过去却持有整个 {@code GameServerEngine}，
+ * 导致"想给它写一条纯单测"必须先拉起引擎。现在构造参数就是它真正用到的东西。
  */
 class NewSessionHandler {
-	private final GameServerEngine server;
+	private final EngineConfig config;
 	private final ConcurrentHashMap<String, AtomicInteger> ipCounterMap = new ConcurrentHashMap<String, AtomicInteger>();
 	private final AtomicInteger totalSessionCounter = new AtomicInteger(0);
 
-	NewSessionHandler(GameServerEngine server) {
-		this.server = server;
+	NewSessionHandler(EngineConfig config) {
+		this.config = config;
 	}
 
 	public boolean checkSession(SessionImpl session) {
@@ -33,20 +37,20 @@ class NewSessionHandler {
 			return false;
 		}
 		// 检查同一IP的连接数，防止恶意连接
-		if (server.getConfig().isInIPWhiteList(ip)) {
+		if (config.isInIPWhiteList(ip)) {
 			// 白名单里的可以不用检查IP连接数
 			AtomicInteger counter = getIPCounterNotNull(ip);
 			counter.incrementAndGet();
 			totalSessionCounter.incrementAndGet();
 			return true;
-		} else if (server.getConfig().isInIPBlockList(ip)) {
+		} else if (config.isInIPBlockList(ip)) {
 			// 黑名单里的直接失败
 			EngineLogger.defaultLog.warn("<SessionNewHandler> connection{} is block.", ip);
 			return false;
 		} else {
 			AtomicInteger counter = getIPCounterNotNull(ip);
-			if (counter.get() >= server.getConfig().getTCPMaxConnLimitPerIP()) {
-				EngineLogger.defaultLog.warn("<SessionNewHandler> Too many connection from {}, maxConnLimitPerIP={}.", ip, server.getConfig()
+			if (counter.get() >= config.getTCPMaxConnLimitPerIP()) {
+				EngineLogger.defaultLog.warn("<SessionNewHandler> Too many connection from {}, maxConnLimitPerIP={}.", ip, config
 						.getTCPMaxConnLimitPerIP());
 				return false;
 			}
@@ -58,8 +62,8 @@ class NewSessionHandler {
 
 	private boolean checkTotalChannelCount(String ip) {
 		// 检查当前服务器的连接数（设置一个预警值，较大），如果达到直接断开连接
-		if (totalSessionCounter.get() >= server.getConfig().getTCPTotalMaxConnLimit()) {
-			EngineLogger.defaultLog.warn("<SessionNewHandler> There are already too many connection, IP={} totalMaxConnLimit={}.", ip, server.getConfig()
+		if (totalSessionCounter.get() >= config.getTCPTotalMaxConnLimit()) {
+			EngineLogger.defaultLog.warn("<SessionNewHandler> There are already too many connection, IP={} totalMaxConnLimit={}.", ip, config
 					.getTCPTotalMaxConnLimit());
 			return false;
 		}

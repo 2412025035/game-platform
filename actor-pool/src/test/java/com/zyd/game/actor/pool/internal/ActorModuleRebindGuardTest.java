@@ -228,7 +228,7 @@ public class ActorModuleRebindGuardTest {
         }
 
         private void dispatch(String actorId) {
-            submitActorCritical(ActorKey.decode(actorId), GuardActor::touch);
+            submitActor(ActorKey.decode(actorId), GuardActor::touch);
         }
 
         @Override
@@ -255,7 +255,7 @@ public class ActorModuleRebindGuardTest {
         }
 
         private void dispatch(String actorId) {
-            submitActorCritical(ActorKey.decode(actorId), GuardActor::touch);
+            submitActor(ActorKey.decode(actorId), GuardActor::touch);
         }
 
         @Override
@@ -278,7 +278,7 @@ public class ActorModuleRebindGuardTest {
         }
 
         private void dispatch(String actorId) {
-            submitActorCritical(ActorKey.decode(actorId), GuardActor::touch);
+            submitActor(ActorKey.decode(actorId), GuardActor::touch);
         }
 
         @Override

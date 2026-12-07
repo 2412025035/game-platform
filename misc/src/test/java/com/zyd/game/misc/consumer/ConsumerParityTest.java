@@ -1,17 +1,5 @@
 package com.zyd.game.misc.consumer;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertNull;
-import static org.junit.Assert.assertTrue;
-import static org.junit.Assert.fail;
-
-import java.util.List;
-import java.util.Optional;
-
-import org.junit.Before;
-import org.junit.Test;
-
 import com.zyd.game.misc.Fixtures;
 import com.zyd.game.misc.warzone.PartitionPlan;
 import com.zyd.game.misc.warzone.WarZoneDiff;
@@ -22,6 +10,13 @@ import com.zyd.game.misc.warzone.publish.PublishResult;
 import com.zyd.game.misc.warzone.publish.SimpleWarZonePublicationService;
 import com.zyd.game.misc.zone.ZoneDirectorySnapshot;
 import com.zyd.game.misc.zone.ZoneStatus;
+import org.junit.Before;
+import org.junit.Test;
+
+import java.util.List;
+import java.util.Optional;
+
+import static org.junit.Assert.*;
 
 /**
  * 三类角色消费样例的验收（任务书 §8.2）：<b>同一版本在三个消费者中得到相同的成员、

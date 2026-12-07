@@ -1,9 +1,20 @@
 package com.zyd.game.engine.transport.tls;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertTrue;
-import static org.junit.Assert.fail;
+import com.zyd.game.engine.GameServerEngine;
+import com.zyd.game.engine.config.SystemPropertyKeys;
+import com.zyd.game.engine.handler.EMessageHandler;
+import com.zyd.game.engine.message.cmd.CmdWireFixture;
+import com.zyd.game.engine.transport.AbstractTransportEngine;
+import com.zyd.game.engine.transport.TransportManager;
+import com.zyd.game.engine.transport.tcp.TCPNettyEngine;
+import com.zyd.game.engine.transport.websocket.WebSocketNettyEngine;
+import org.junit.AfterClass;
+import org.junit.BeforeClass;
+import org.junit.Test;
 
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLException;
+import javax.net.ssl.SSLSocket;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -16,22 +27,7 @@ import java.nio.file.Path;
 import java.util.Base64;
 import java.util.Random;
 
-import javax.net.ssl.SSLContext;
-import javax.net.ssl.SSLException;
-import javax.net.ssl.SSLSocket;
-
-import org.junit.AfterClass;
-import org.junit.BeforeClass;
-import org.junit.Test;
-
-import com.zyd.game.engine.GameServerEngine;
-import com.zyd.game.engine.config.SystemPropertyKeys;
-import com.zyd.game.engine.handler.EMessageHandler;
-import com.zyd.game.engine.message.cmd.CmdWireFixture;
-import com.zyd.game.engine.transport.AbstractTransportEngine;
-import com.zyd.game.engine.transport.TransportManager;
-import com.zyd.game.engine.transport.tcp.TCPNettyEngine;
-import com.zyd.game.engine.transport.websocket.WebSocketNettyEngine;
+import static org.junit.Assert.*;
 
 /**
  * <b>端到端</b>：TLS 端点真的能用 —— 用 JSSE 的 {@code SSLSocket}（独立于 Netty 的实现）

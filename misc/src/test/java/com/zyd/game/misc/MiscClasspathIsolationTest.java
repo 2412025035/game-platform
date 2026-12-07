@@ -1,18 +1,15 @@
 package com.zyd.game.misc;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertTrue;
-import static org.junit.Assert.fail;
-
-import java.util.List;
-
-import org.junit.Test;
-
 import com.zyd.game.misc.warzone.PartitionPlan;
 import com.zyd.game.misc.warzone.WarZonePartitionCalculator;
 import com.zyd.game.misc.warzone.WarZoneRule;
 import com.zyd.game.misc.zone.ZoneDirectorySnapshot;
 import com.zyd.game.misc.zone.ZoneStatus;
+import org.junit.Test;
+
+import java.util.List;
+
+import static org.junit.Assert.*;
 
 /**
  * 任务书 §8.2 的验收：<b>查询测试样例的 classpath 不含 mainserver、旧引擎与旧公共库也能运行</b>，
@@ -33,10 +30,9 @@ import com.zyd.game.misc.zone.ZoneStatus;
  * 仍然<b>不允许</b>的是「引擎 / 传输 / 日志实现 / 协议库 / JDBC 驱动」：
  * 那些会把 GM 查询进程拖成半个游戏服，而它们与数据访问无关。
  *
- * <p><b>配置读取的例外（2026-11-26）</b>：misc 新增了 JSONL 配置读取器，
- * 因此显式依赖自有 {@code com.zyd.game.config.schema}（描述符 / 问题模型）与
- * {@code com.google.gson}（逐行解析 JSONL）。两者都只做内存解析，
- * 不引入传输、线程与连接池，所以上面的隔离结论不受影响。
+ * <p><b>配置读取已移出本模块（2026-12-07）</b>：内容表装载与产物清单校验搬到了
+ * {@code com.zyd.game.config.tables}（服务端模块），因此 misc 不再依赖
+ * {@code config-schema} 与 {@code gson} —— 少两个第三方/契约依赖，上面的隔离结论更容易守住。
  */
 public class MiscClasspathIsolationTest {
 
@@ -57,7 +53,7 @@ public class MiscClasspathIsolationTest {
             try {
                 Class.forName(name, false, loader);
                 fail("misc 的运行期 classpath 上出现了 " + name
-                        + "：本模块只允许 JDK、自有 data-support / config-schema 与 junit、gson"
+                        + "：本模块只允许 JDK、自有 data-support 与 junit"
                         + "（见 module-info 的说明），"
                         + "出现它意味着引擎/传输/协议栈从别处传进来了");
             } catch (ClassNotFoundException expected) {

@@ -5,7 +5,6 @@ import com.zyd.game.actor.ActorLifecyclePolicy;
 import com.zyd.game.actor.ActorRecycleStats;
 import com.zyd.game.actor.ActorRecycleTriggerPreset;
 import com.zyd.game.actor.ActorTask;
-
 import org.junit.After;
 import org.junit.Test;
 
@@ -14,9 +13,7 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.*;
 
 /**
  * 回收<b>触发通道</b>的回归（2026-09-24）。三条契约，各自都有过真实缺陷：

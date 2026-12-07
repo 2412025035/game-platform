@@ -1,7 +1,6 @@
 package com.zyd.game.actor;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertTrue;
+import org.junit.Test;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -10,7 +9,8 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import org.junit.Test;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 
 /**
  * actor 运行时的端到端语义用例。我用真实 runtime 而不是用替身：串行与并行只有真跑才看得出来。
@@ -55,8 +55,8 @@ public class ActorRuntimeSmokeTest {
 			super(MODULE, 8);
 		}
 
-		static void submitCritical(long subjectId, Runnable action) {
-			INSTANCE.submitCritical(ActorKey.of(MODULE, "subject", subjectId), action);
+		static void submit(long subjectId, Runnable action) {
+			INSTANCE.submit(ActorKey.of(MODULE, "subject", subjectId), action);
 		}
 	}
 
@@ -69,7 +69,7 @@ public class ActorRuntimeSmokeTest {
 
 		for (int i = 0; i < SERIAL_MESSAGE_COUNT; i++) {
 			final int seq = i;
-			TestLane.submitCritical(7001L, new Runnable() {
+			TestLane.submit(7001L, new Runnable() {
 				@Override
 				public void run() {
 					maxConcurrent.accumulateAndGet(running.incrementAndGet(), Math::max);
@@ -94,7 +94,7 @@ public class ActorRuntimeSmokeTest {
 
 		long beginNS = System.nanoTime();
 		for (int k = 0; k < PARALLEL_KEY_COUNT; k++) {
-			TestLane.submitCritical(8001L + k, new Runnable() {
+			TestLane.submit(8001L + k, new Runnable() {
 				@Override
 				public void run() {
 					try {

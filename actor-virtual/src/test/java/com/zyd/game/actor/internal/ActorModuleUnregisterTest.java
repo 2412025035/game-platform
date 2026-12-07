@@ -135,7 +135,7 @@ public class ActorModuleUnregisterTest {
         }
 
         private void dispatchAction(String actorId, ActorAction<TrackedActor> action) {
-            submitActorCritical(ActorKey.decode(actorId), action);
+            submitActor(ActorKey.decode(actorId), action);
         }
 
         private ActorRuntimeProfile runtimeProfileForTest() {
@@ -160,7 +160,7 @@ public class ActorModuleUnregisterTest {
         }
 
         private void dispatchAction(String actorId, ActorAction<TrackedActor> action) {
-            submitActorCritical(ActorKey.decode(actorId), action);
+            submitActor(ActorKey.decode(actorId), action);
         }
 
         @Override
@@ -179,7 +179,7 @@ public class ActorModuleUnregisterTest {
         }
 
         private void dispatchAction(String actorId, ActorAction<TrackedActor> action) {
-            submitActorCritical(ActorKey.decode(actorId), action);
+            submitActor(ActorKey.decode(actorId), action);
         }
 
         private ActorRuntimeProfile runtimeProfileForTest() {

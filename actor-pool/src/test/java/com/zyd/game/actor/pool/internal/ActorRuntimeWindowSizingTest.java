@@ -171,7 +171,7 @@ public class ActorRuntimeWindowSizingTest {
 
         // 注册一个绑定 SWORN 档位的模块并提交一次，触发 sworn runtime 按需创建。
         SwornWindowEntry entry = new SwornWindowEntry();
-        assertEquals(3, ActorEntryTestAccess.invokeCritical(entry, SwornWindowEntry.key(1L), () -> 3)
+        assertEquals(3, ActorEntryTestAccess.invoke(entry, SwornWindowEntry.key(1L), () -> 3)
                 .get(ActorRuntimeTestSupport.MESSAGE_TIMEOUT_SECONDS, java.util.concurrent.TimeUnit.SECONDS)
                 .intValue());
 

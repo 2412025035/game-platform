@@ -22,7 +22,7 @@ import com.zyd.game.engine.api.session.SessionIdentifier;
  * <h2>生命周期（谁负责摘）</h2>
  * 条目绑定<b>可靠会话</b>：可靠会话关闭时由 {@code KcpSessionManager.onReliableSessionClosed}
  * 调 {@link #removeByReliableSession(int)} 摘掉（与认领凭证的 D5 同一时点）。
- * <b>事件可能被丢</b>（{@code submitNonCritical} 关服时允许丢弃），所以还有两道兜底：
+ * <b>事件可能被丢</b>（{@code submitDroppable} 关服时允许丢弃），所以还有两道兜底：
  * <ul>
  *   <li><b>容量上限</b> {@link #MAX_ENTRIES}：满了先清过期、再淘汰最老的一条（登录不会因为表满而失败）；</li>
  *   <li><b>最大存活</b> {@link #MAX_AGE_MS}：超过 24 小时的一律视为死会话（可靠会话的空闲踢出远早于它）。</li>

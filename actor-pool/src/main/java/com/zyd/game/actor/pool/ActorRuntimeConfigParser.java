@@ -2,7 +2,6 @@ package com.zyd.game.actor.pool;
 
 import com.zyd.game.actor.pool.ActorRuntimeConfig.RuntimeProfileConfig;
 import com.zyd.game.actor.pool.ActorRuntimeConfig.SharedConfig;
-
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NamedNodeMap;
@@ -22,7 +21,6 @@ import java.util.TreeSet;
 
 import static com.zyd.game.actor.pool.ActorRuntimeConfig.LIFECYCLE_ATTR;
 import static com.zyd.game.actor.pool.ActorRuntimeConfig.MODULE_OVERRIDE_ELEMENT;
-import static com.zyd.game.actor.pool.ActorRuntimeConfig.RECYCLE_TRIGGER_ATTR;
 
 /**
  * {@code actor-pool/actor_runtime.xml} → {@link ActorRuntimeConfig} 的<b>解析器</b>（包内可见，不是对外 API）。
@@ -94,24 +92,18 @@ final class ActorRuntimeConfigParser {
     private static final int MIN_SUFFIX_SUGGESTION_LENGTH = 8;
 
     /**
-     * {@code <Global>} / {@code <Sworn>} 共用的档位属性。
+     * {@code <Global>} / {@code <Sworn>} 共用的档位属性（Phase 2 精简后只剩 5 个业务旋钮）。
+     * <p>
+     * 与虚拟线程版一致：{@code minWindowFactor} 与 8 个回收微调属性已从配置面移除，
+     * 改用框架内置默认值；写它们会按未知属性<b>启动期失败</b>。
      */
     private static Set<String> profileAttributes() {
         return Set.of(
                 "maxConcurrentTasks",
                 "windowFactor",
-                "minWindowFactor",
                 "maxMessagesPerSchedule",
                 "mailboxCapacity",
-                LIFECYCLE_ATTR,
-                "mailboxRecyclerCheckMs",
-                RECYCLE_TRIGGER_ATTR,
-                "recycleCountTriggerThreshold",
-                "recycleCountTriggerMinGrowth",
-                "recycleCountTriggerCooldownMs",
-                "recyclePressurePermitUsagePercent",
-                "recyclePressureReadyQueueUsagePercent",
-                "recyclePressureTriggerCooldownMs"
+                LIFECYCLE_ATTR
         );
     }
 
@@ -156,26 +148,33 @@ final class ActorRuntimeConfigParser {
             throw new IllegalStateException("Invalid actor runtime config root, expected ActorRuntimeConfig");
         }
 
-        // 先查"有没有写错的键"，再查"必需节点在不在"：若用户把 <Common> 拼成 <Commom>，
-        // 前者给出的报错是「Unknown node <Commom>, did you mean Common?」，
-        // 后者只会说「Missing node: Common」—— 后者会让人去翻"我明明写了 Common"。
+        // Phase 2：三个子节点全部可选（缺省走框架内置默认值）。先跑 validateStructure 挡住
+        // 「写错的节点名 / 属性名 / 重复节点」—— 这是"配了没生效"的唯一防线。
         validateStructure(root);
 
-        Element commonElement = requireChild(root, "Common");
-        Element globalElement = requireChild(root, "Global");
-        Element swornElement = requireChild(root, "Sworn");
+        Element commonElement = optionalChild(root, "Common");
+        Element globalElement = optionalChild(root, "Global");
+        Element swornElement = optionalChild(root, "Sworn");
 
-        int readyQueueCapacity = getIntAttr(commonElement, "readyQueueCapacity", SharedConfig.DEFAULT_READY_QUEUE_CAPACITY);
-        int moduleMaxConcurrentTasks = getIntAttr(commonElement, "moduleMaxConcurrentTasks", SharedConfig.DEFAULT_MODULE_MAX_CONCURRENT_TASKS);
+        int readyQueueCapacity = commonElement == null
+                ? SharedConfig.DEFAULT_READY_QUEUE_CAPACITY
+                : getIntAttr(commonElement, "readyQueueCapacity", SharedConfig.DEFAULT_READY_QUEUE_CAPACITY);
+        int moduleMaxConcurrentTasks = commonElement == null
+                ? SharedConfig.DEFAULT_MODULE_MAX_CONCURRENT_TASKS
+                : getIntAttr(commonElement, "moduleMaxConcurrentTasks", SharedConfig.DEFAULT_MODULE_MAX_CONCURRENT_TASKS);
         // 我让 windowFactor 非法时直接失败、不静默兜底：0 会让窗口退化为 0，等于整个 runtime 停摆。
-        int windowFactor = getIntAttr(commonElement, "windowFactor", SharedConfig.DEFAULT_WINDOW_FACTOR);
+        int windowFactor = commonElement == null
+                ? SharedConfig.DEFAULT_WINDOW_FACTOR
+                : getIntAttr(commonElement, "windowFactor", SharedConfig.DEFAULT_WINDOW_FACTOR);
         validateWindowFactor(windowFactor);
         // 我单独校验共享工作线程池：它的大小就是"全进程并行 mailbox 上限"，
         // 非法值直接失败 —— 0/负数会让所有 mailbox 无法执行，表现为整个服务静默停摆。
-        int sharedWorkerPoolSize = getIntAttr(
-                commonElement, "sharedWorkerPoolSize", SharedConfig.DEFAULT_SHARED_WORKER_POOL_SIZE);
-        int sharedWorkerQueueCapacity = getIntAttr(
-                commonElement, "sharedWorkerQueueCapacity", SharedConfig.DEFAULT_SHARED_WORKER_QUEUE_CAPACITY);
+        int sharedWorkerPoolSize = commonElement == null
+                ? SharedConfig.DEFAULT_SHARED_WORKER_POOL_SIZE
+                : getIntAttr(commonElement, "sharedWorkerPoolSize", SharedConfig.DEFAULT_SHARED_WORKER_POOL_SIZE);
+        int sharedWorkerQueueCapacity = commonElement == null
+                ? SharedConfig.DEFAULT_SHARED_WORKER_QUEUE_CAPACITY
+                : getIntAttr(commonElement, "sharedWorkerQueueCapacity", SharedConfig.DEFAULT_SHARED_WORKER_QUEUE_CAPACITY);
         validateSharedWorkerPoolSize(sharedWorkerPoolSize);
         validateSharedWorkerQueueCapacity(sharedWorkerQueueCapacity);
 
@@ -229,8 +228,27 @@ final class ActorRuntimeConfigParser {
             Element profileElement,
             int defaultMailboxCapacity
     ) {
+        if (profileElement == null) {
+            // 节点缺省：全部走内置默认值（Phase 2 允许省略 <Global> / <Sworn>）。
+            return new RuntimeProfileConfig(
+                    SharedConfig.AUTO_MAX_CONCURRENT_TASKS,
+                    SharedConfig.INHERIT_WINDOW_FACTOR,
+                    SharedConfig.INHERIT_WINDOW_FACTOR,
+                    SharedConfig.DEFAULT_MAX_MESSAGES_PER_SCHEDULE,
+                    defaultMailboxCapacity,
+                    SharedConfig.DEFAULT_LIFECYCLE,
+                    SharedConfig.DEFAULT_MAILBOX_RECYCLER_CHECK_MS,
+                    SharedConfig.DEFAULT_RECYCLE_TRIGGER_PRESET,
+                    SharedConfig.DEFAULT_RECYCLE_COUNT_TRIGGER_THRESHOLD,
+                    SharedConfig.DEFAULT_RECYCLE_COUNT_TRIGGER_MIN_GROWTH,
+                    SharedConfig.DEFAULT_RECYCLE_COUNT_TRIGGER_COOLDOWN_MS,
+                    SharedConfig.DEFAULT_RECYCLE_PRESSURE_PERMIT_USAGE_PERCENT,
+                    SharedConfig.DEFAULT_RECYCLE_PRESSURE_READY_QUEUE_USAGE_PERCENT,
+                    SharedConfig.DEFAULT_RECYCLE_PRESSURE_TRIGGER_COOLDOWN_MS
+            );
+        }
         // 我统一在加载期做默认值回退与格式约束，运行期不再出现"缺字段判空"分支。
-        // 并发窗口默认值使用“自动推导”哨兵，由 ActorRuntimeFactory 按核数解析。
+        // 并发窗口默认值使用"自动推导"哨兵，由 ActorRuntimeFactory 按核数解析。
         int maxConcurrentTasks = getIntAttr(
                 profileElement,
                 "maxConcurrentTasks",
@@ -242,60 +260,25 @@ final class ActorRuntimeConfigParser {
         if (profileWindowFactor != SharedConfig.INHERIT_WINDOW_FACTOR) {
             validateWindowFactor(profileWindowFactor);
         }
-        int profileMinWindowFactor = getIntAttr(profileElement, "minWindowFactor", SharedConfig.INHERIT_WINDOW_FACTOR);
-        if (profileMinWindowFactor != SharedConfig.INHERIT_WINDOW_FACTOR) {
-            validateMinWindowFactor(profileMinWindowFactor);
-        }
         int maxMessagesPerSchedule = getIntAttr(profileElement, "maxMessagesPerSchedule", SharedConfig.DEFAULT_MAX_MESSAGES_PER_SCHEDULE);
         int mailboxCapacity = getIntAttr(profileElement, "mailboxCapacity", defaultMailboxCapacity);
         ActorLifecyclePolicy lifecycle = readLifecyclePreset(profileElement);
-        long mailboxRecyclerCheckMs = getLongAttr(profileElement, "mailboxRecyclerCheckMs", SharedConfig.DEFAULT_MAILBOX_RECYCLER_CHECK_MS);
-        ActorRecycleTriggerPreset recycleTriggerPreset = readRecycleTriggerPreset(profileElement);
-        int recycleCountTriggerThreshold = getIntAttr(
-                profileElement,
-                "recycleCountTriggerThreshold",
-                SharedConfig.DEFAULT_RECYCLE_COUNT_TRIGGER_THRESHOLD
-        );
-        int recycleCountTriggerMinGrowth = getIntAttr(
-                profileElement,
-                "recycleCountTriggerMinGrowth",
-                SharedConfig.DEFAULT_RECYCLE_COUNT_TRIGGER_MIN_GROWTH
-        );
-        long recycleCountTriggerCooldownMs = getLongAttr(
-                profileElement,
-                "recycleCountTriggerCooldownMs",
-                SharedConfig.DEFAULT_RECYCLE_COUNT_TRIGGER_COOLDOWN_MS
-        );
-        int recyclePressurePermitUsagePercent = getIntAttr(
-                profileElement,
-                "recyclePressurePermitUsagePercent",
-                SharedConfig.DEFAULT_RECYCLE_PRESSURE_PERMIT_USAGE_PERCENT
-        );
-        int recyclePressureReadyQueueUsagePercent = getIntAttr(
-                profileElement,
-                "recyclePressureReadyQueueUsagePercent",
-                SharedConfig.DEFAULT_RECYCLE_PRESSURE_READY_QUEUE_USAGE_PERCENT
-        );
-        long recyclePressureTriggerCooldownMs = getLongAttr(
-                profileElement,
-                "recyclePressureTriggerCooldownMs",
-                SharedConfig.DEFAULT_RECYCLE_PRESSURE_TRIGGER_COOLDOWN_MS
-        );
+        // Phase 2：minWindowFactor 与 8 个回收参数已从配置面移除，一律用内置默认值。
         return new RuntimeProfileConfig(
                 maxConcurrentTasks,
                 profileWindowFactor,
-                profileMinWindowFactor,
+                SharedConfig.INHERIT_WINDOW_FACTOR,
                 maxMessagesPerSchedule,
                 mailboxCapacity,
                 lifecycle,
-                mailboxRecyclerCheckMs,
-                recycleTriggerPreset,
-                recycleCountTriggerThreshold,
-                recycleCountTriggerMinGrowth,
-                recycleCountTriggerCooldownMs,
-                recyclePressurePermitUsagePercent,
-                recyclePressureReadyQueueUsagePercent,
-                recyclePressureTriggerCooldownMs
+                SharedConfig.DEFAULT_MAILBOX_RECYCLER_CHECK_MS,
+                SharedConfig.DEFAULT_RECYCLE_TRIGGER_PRESET,
+                SharedConfig.DEFAULT_RECYCLE_COUNT_TRIGGER_THRESHOLD,
+                SharedConfig.DEFAULT_RECYCLE_COUNT_TRIGGER_MIN_GROWTH,
+                SharedConfig.DEFAULT_RECYCLE_COUNT_TRIGGER_COOLDOWN_MS,
+                SharedConfig.DEFAULT_RECYCLE_PRESSURE_PERMIT_USAGE_PERCENT,
+                SharedConfig.DEFAULT_RECYCLE_PRESSURE_READY_QUEUE_USAGE_PERCENT,
+                SharedConfig.DEFAULT_RECYCLE_PRESSURE_TRIGGER_COOLDOWN_MS
         );
     }
 
@@ -333,32 +316,6 @@ final class ActorRuntimeConfigParser {
                 SharedConfig.DEFAULT_LIFECYCLE.name()
         );
         return SharedConfig.DEFAULT_LIFECYCLE;
-    }
-
-    /**
-     * 读取回收触发预设，并对"不认识的名字"告警。我同样不让它失败，理由与
-     * {@link #readLifecyclePreset(Element)} 相同：回退必须可见）。
-     */
-    private static ActorRecycleTriggerPreset readRecycleTriggerPreset(Element profileElement) {
-        String configured = profileElement.getAttribute(RECYCLE_TRIGGER_ATTR);
-        if (configured.isBlank()) {
-            return SharedConfig.DEFAULT_RECYCLE_TRIGGER_PRESET;
-        }
-        String name = configured.trim();
-        for (ActorRecycleTriggerPreset preset : ActorRecycleTriggerPreset.values()) {
-            if (preset.name().equals(name)) {
-                return preset;
-            }
-        }
-        ActorLog.defaultLog.warn(
-                "<ActorRuntimeConfig> unknown recycleTrigger, fallback applied: "
-                        + "profile={}, configured={}, known={}, effective={}",
-                profileElement.getTagName(),
-                name,
-                Arrays.toString(ActorRecycleTriggerPreset.values()),
-                SharedConfig.DEFAULT_RECYCLE_TRIGGER_PRESET.name()
-        );
-        return SharedConfig.DEFAULT_RECYCLE_TRIGGER_PRESET;
     }
 
     /**
@@ -416,7 +373,7 @@ final class ActorRuntimeConfigParser {
     /**
      * 结构守卫：未知节点 / 未知属性 / 重复的必需节点一律失败。
      * <p>
-     * <b>为什么重复节点也要失败</b>：{@link #requireChild(Element, String)} 取的是<b>第一个</b>匹配，
+     * <b>为什么重复节点也要失败</b>：{@link #optionalChild(Element, String)} 取的是<b>第一个</b>匹配，
      * 所以写两份 {@code <Global>} 时第二份被静默丢弃 —— 与"配了没生效"是同一类事故，
      * 而且更难发现（两份都在文件里，改的是被丢弃的那份）。
      * <p>
@@ -588,7 +545,11 @@ final class ActorRuntimeConfigParser {
         return previous[right.length()];
     }
 
-    private static Element requireChild(Element parent, String tagName) {
+    /**
+     * 取可选的子节点（Phase 2：{@code <Common>} / {@code <Global>} / {@code <Sworn>} 均可省略）。
+     * 找不到返回 null，由调用方回退内置默认值；重复出现仍由 {@code validateStructure} 拦住。
+     */
+    private static Element optionalChild(Element parent, String tagName) {
         NodeList nodeList = parent.getChildNodes();
         for (int i = 0; i < nodeList.getLength(); i++) {
             Node child = nodeList.item(i);
@@ -596,8 +557,7 @@ final class ActorRuntimeConfigParser {
                 return (Element) child;
             }
         }
-        // 我让缺失关键节点直接失败，避免带着不完整配置启动。
-        throw new IllegalStateException("Missing node: " + tagName);
+        return null;
     }
 
     private static int getIntAttr(Element element, String attrName, int defaultValue) {

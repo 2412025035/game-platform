@@ -1,5 +1,10 @@
 # actor-pool 模块约定（`com.zyd.game.actor.pool`，线程池版）
 
+> **2026-12-07 更新（Phase 2/3）**：`actor/actor_runtime.xml` 的 `<Common>` / `<Global>` / `<Sworn>` 均已**可选**；
+> 档位属性收敛为 5 个（`maxConcurrentTasks` / `windowFactor` / `maxMessagesPerSchedule` / `mailboxCapacity` / `lifecycle`）；
+> `minWindowFactor` 与 8 个回收微调键已移除（写出来会按未知属性**启动期失败**）。
+> 模块额度不足时由 `ModulePermitGate` 的等待队列唤醒，不再 `parkNanos(1ms)` 轮转。
+> 详见 `platform/docs/actor-improvement-and-config-simplification-plan-2026-12-04.md`。
 本文件登记 `actor-pool`（线程池版 Actor 运行时）的**局部约定与踩过的坑**。
 跨模块通用的规则见仓库根 `.github/copilot-instructions.md`；两边都涉及同一件事时只写一处、另一处指过来。
 

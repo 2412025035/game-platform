@@ -1,26 +1,12 @@
 package com.zyd.game.windowbench.client;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertNull;
-
-import java.net.InetSocketAddress;
-import java.net.URI;
-import java.time.Duration;
-import java.util.concurrent.LinkedBlockingQueue;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
-
-import org.junit.BeforeClass;
-import org.junit.Test;
-
-import com.zyd.game.protobuf.support.ProtobufMessage;
 import com.zyd.game.engine.api.buffer.MyByteBuffer;
 import com.zyd.game.engine.api.message.MessageTypes;
-import com.zyd.game.engine.message.cmd.AbstractCmdPbWithoutSeqRequest;
 import com.zyd.game.engine.api.message.cmd.CmdPbResponse;
+import com.zyd.game.engine.message.cmd.AbstractCmdPbWithoutSeqRequest;
 import com.zyd.game.engine.message.cmd.CmdPbWithoutSeqMessageCreator;
 import com.zyd.game.engine.transport.websocket.HttpRequestHandler;
-
+import com.zyd.game.protobuf.support.ProtobufMessage;
 import io.netty.bootstrap.ServerBootstrap;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.ByteBufUtil;
@@ -29,8 +15,8 @@ import io.netty.channel.Channel;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInitializer;
 import io.netty.channel.EventLoopGroup;
-import io.netty.channel.SimpleChannelInboundHandler;
 import io.netty.channel.MultiThreadIoEventLoopGroup;
+import io.netty.channel.SimpleChannelInboundHandler;
 import io.netty.channel.nio.NioIoHandler;
 import io.netty.channel.socket.SocketChannel;
 import io.netty.channel.socket.nio.NioServerSocketChannel;
@@ -39,6 +25,18 @@ import io.netty.handler.codec.http.HttpServerCodec;
 import io.netty.handler.codec.http.websocketx.BinaryWebSocketFrame;
 import io.netty.handler.codec.http.websocketx.WebSocketServerProtocolHandler;
 import io.netty.handler.stream.ChunkedWriteHandler;
+import org.junit.BeforeClass;
+import org.junit.Test;
+
+import java.net.InetSocketAddress;
+import java.net.URI;
+import java.time.Duration;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
 
 /**
  * "自有压测端 ↔ 自有引擎"的<b>真实 WebSocket 一跳</b>回归。

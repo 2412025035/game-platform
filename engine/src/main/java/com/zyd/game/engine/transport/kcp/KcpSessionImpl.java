@@ -69,6 +69,19 @@ public class KcpSessionImpl extends SessionImpl {
      */
     private KcpConnection connection;
 
+    /**
+     * 按需推进器（P1-2，2026-12-07）；{@code null} = 未注入（例如纯客户端的用例）。
+     * <p>
+     * 由 {@link KcpSessionManager} 在会话建立时注入，只在 EventLoop 上读写。
+     */
+    private KcpTicker ticker;
+
+    /** 是否已为这条会话挂了一个推进任务（只在 EventLoop 上读写）。 */
+    private boolean tickScheduled;
+
+    /** 已挂任务的到期时间（32 位毫秒；只用于"防早醒"与诊断）。 */
+    private int nextTickMs;
+
     /** 会话管理器（取 AEAD 密钥解析等）。 */
     private final KcpSessionManager manager;
 
@@ -121,9 +134,54 @@ public class KcpSessionImpl extends SessionImpl {
         return connection;
     }
 
-    /** 喂入一个数据报（只能在 EventLoop 上调用）。 */
-    int input(byte[] datagram) {
-        return connection.input(datagram, 0, datagram.length);
+    /** 注入按需推进器（只由 {@link KcpSessionManager#openSession} 调一次）。 */
+    void setTicker(KcpTicker ticker) {
+        this.ticker = ticker;
+    }
+
+    /**
+     * 确保这条会话在需要的时候会被推进（幂等、无待办时不挂任务）。
+     * <p>
+     * 调用点：入站处理完（可能产生了待回 ACK）、发出数据后（产生了待确认分段）、
+     * 以及安全网（每 1 秒扫一遍补挂）。见 {@link KcpTicker}。
+     */
+    void ensureScheduled() {
+        KcpTicker current = this.ticker;
+        if (current != null) {
+            current.ensureScheduled(this);
+        }
+    }
+
+    /** 是否还有需要 flush 的内容（待发 / 待确认 / 待回 ACK / 窗口探测）。 */
+    boolean hasPendingOutput() {
+        KcpConnection current = this.connection;
+        return current != null && current.pendingOutput();
+    }
+
+    /** 是否已挂推进任务（只在 EventLoop 上有效）。 */
+    boolean tickScheduled() {
+        return tickScheduled;
+    }
+
+    /** 记录已挂任务的到期时间（由 {@link KcpTicker} 在挂任务时调用）。 */
+    void markTickScheduled(int dueMs) {
+        this.tickScheduled = true;
+        this.nextTickMs = dueMs;
+    }
+
+    /** 任务已触发（或会话将关闭），清除标记。 */
+    void clearTickScheduled() {
+        this.tickScheduled = false;
+    }
+
+    /** 已挂任务的到期时间（32 位毫秒）；没有任务时为最后一次的值，仅诊断用。 */
+    int nextTickMs() {
+        return nextTickMs;
+    }
+
+    /** 喂入一个数据报（只能在 EventLoop 上调用）。{@code length} 是数据报的真实长度。 */
+    int input(byte[] datagram, int length) {
+        return connection.input(datagram, 0, length);
     }
 
     /** 取一条完整消息（只能在 EventLoop 上调用）。 */
@@ -282,6 +340,9 @@ public class KcpSessionImpl extends SessionImpl {
             channel.eventLoop().execute(() -> {
                 connection.send(payload, 0, payload.length);
                 connection.flush();
+                // P1-2：发出数据后产生了"待确认 / 可能重传 / 待回 ACK"，必须挂上推进任务，
+                // 否则对端丢包时永远不会重传（没有定时器去 tick）。
+                ensureScheduled();
             });
         } catch (RuntimeException e) {
             EngineLogger.defaultLog.warn("<KcpSessionImpl> 向 {} 投递发送任务失败（EventLoop 已关闭？）",

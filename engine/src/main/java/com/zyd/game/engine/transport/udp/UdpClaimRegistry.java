@@ -44,7 +44,7 @@ import com.zyd.game.engine.api.session.SessionIdentifier;
  * 不这么做的两条错路：
  * <ul>
  *   <li><b>只在事件里作废票</b>（会话关闭事件）：事件走
- *       {@code SessionRequestLane.submitNonCritical}，<b>关服时允许丢弃</b> —— 丢了就 fail-open
+ *       {@code SessionRequestLane.submitDroppable}，<b>关服时允许丢弃</b> —— 丢了就 fail-open
  *       （离线期间拿旧票照样认领成功）；</li>
  *   <li><b>什么也不做、只靠 TTL</b>：那意味着"可靠通道已经断了"之后，最长还有一整个 TTL
  *       （默认 5 秒）能拿旧票认领出"看起来已验证"的 UDP 会话。</li>

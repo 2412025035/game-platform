@@ -107,6 +107,10 @@ CREATE TABLE IF NOT EXISTS `warzone_publication_resource` (
 --                     不是「配置缺失」，所以不能报警；行不存在才是 `Missing`（该告警）。
 -- 判定口径见 `misc` 的 `RuleLookup`：`Found` / `NotScheduled` / `Missing`。
 --
+-- 2026-12-07 加两种规则类型（跨服两层分片的内层）：
+--   ZONE_RANGE_GROUPED  按 zoneId 闭区间分段（`RangeConfig` 给区间，顺序即组号）
+--   SINGLETON_GLOBAL    全服唯一逻辑域（组号恒 0），供全服唯一权威核心服使用
+--
 -- 为什么把「不开」做成一行而不是「不建行」：**空白的语义是「还没人填」还是「确定不填」，
 -- 从表里看不出来**。做成显式一行之后，「漏配」与「有意不开」在库里可区分，
 -- 前者能告警、后者能静默跳过 —— 这正是 2026-11-04 用户拍板的口径。
@@ -114,13 +118,15 @@ CREATE TABLE IF NOT EXISTS `warzone_publication_resource` (
 CREATE TABLE IF NOT EXISTS `warzone_rule` (
   `Purpose`          VARCHAR(32)     NOT NULL COMMENT '用途（ranking / cross_event …）',
   `PeriodKey`        VARCHAR(32)     NOT NULL COMMENT '周期标识，例如 2026-11-03（与发布记录同口径）',
-  `RuleType`         VARCHAR(24)     NOT NULL COMMENT 'EXPLICIT / OPEN_TIME_GROUPED / NOT_SCHEDULED',
+  `RuleType`         VARCHAR(24)     NOT NULL COMMENT 'EXPLICIT / OPEN_TIME_GROUPED / ZONE_RANGE_GROUPED / SINGLETON_GLOBAL / NOT_SCHEDULED',
   `RuleVersion`      BIGINT UNSIGNED NOT NULL DEFAULT 1 COMMENT '规则版本（进 digest）：同一期改了内容必须 +1，否则幂等判定会把新内容当成重发',
   `GroupSize`        INT             NULL COMMENT 'OPEN_TIME_GROUPED：每组几个合服单元',
   `MinOpenDays`      INT             NULL COMMENT 'OPEN_TIME_GROUPED：开服满几天才可入选',
   `RemainderPolicy`  VARCHAR(16)     NULL COMMENT 'OPEN_TIME_GROUPED：REJECT（末组不足即拒绝）/ DROP（排除并逐个标出）',
   `IncludedStatuses` VARCHAR(64)     NULL COMMENT 'OPEN_TIME_GROUPED：逗号分隔的 ZoneStatus（OPEN / CLOSED / MAINTENANCE），空 = 不选任何服',
   `Note`             VARCHAR(255)    NULL COMMENT '人读的说明：NOT_SCHEDULED 的「为什么不开」、或这期规则是谁为什么改的',
+  `RangeConfig`      VARCHAR(1000)   NULL COMMENT 'ZONE_RANGE_GROUPED：min-max,min-max（闭区间，顺序即组号）',
+  `SourceRuleNote`   VARCHAR(255)    NULL COMMENT 'GM 由哪条规则生成后微调；直接手填时为空',
   `UpdatedBy`        VARCHAR(64)     NOT NULL DEFAULT '' COMMENT '最后改这一行的人（账号/工单号）；空串表示不知道，不编造',
   `UpdatedAtMs`      BIGINT          NOT NULL DEFAULT 0 COMMENT '最后修改时刻',
   PRIMARY KEY (`Purpose`, `PeriodKey`)
@@ -144,3 +150,132 @@ CREATE TABLE IF NOT EXISTS `warzone_rule_group` (
   KEY `Idx_Rule_Zone` (`Purpose`, `PeriodKey`, `ZoneId`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin
   COMMENT='EXPLICIT 规则的手排分组（一个服一行）';
+
+-- =====================================================================
+-- 物理承载分片（2026-12-07，跨服两层分片设计的第 2 层）
+--
+-- 六张表回答「每个逻辑战区由哪台跨服进程承载」以及「谁在什么时候拥有它」：
+--   cross_node_registry            跨服节点目录（地址 / 池 / 能力 / 代次）
+--   cross_placement_policy         每个用途一份承载策略（自动铺排 + 可选指定）
+--   cross_placement_revision       版本分配与并发串行化定位行（按 (Purpose, SnapshotVersion)）
+--   cross_placement_publication    每次成功发布一行（不可变）
+--   cross_placement_group          版本内每个逻辑战区的承载落点与代次
+--   cross_shard_lease              运行期租约 / 迁移状态机 / 防脑裂栅栏令牌
+--
+-- 三条实现约束（写错会静默出错，不是风格问题）：
+--   1. `OwnerEpoch` 是**栅栏令牌**，所有权每次变化必须严格 +1；业务侧的写 SQL 要带
+--      `AND OwnerEpoch <= ?` 之类的条件，才能拒绝旧主迟到的写包。
+--   2. 承载表的主键**不带 NodeId**：逻辑战区从一台机器搬到另一台时，数据按
+--      `(Purpose, SnapshotVersion, GroupIndex)` 就能重新加载，不需要改结构、不需要搬库。
+--   3. `NodePools` / `EnabledPurposes` 用逗号分隔而不是子表：节点表只有个位数到几十行，
+--      按池筛选在内存里做；拆子表会让「注册一次要写三张表」而收益为零。
+--
+-- 幂等：本文件可以重复执行。
+-- =====================================================================
+
+CREATE TABLE IF NOT EXISTS `cross_node_registry` (
+  `NodeId`           VARCHAR(64)     NOT NULL COMMENT '稳定标识（例如 cross-1 / cross-core-1）；换机不改它',
+  `Role`             VARCHAR(16)     NOT NULL COMMENT 'PRIMARY 参与自动分片 / STANDBY 只做接管',
+  `Status`           VARCHAR(16)     NOT NULL COMMENT 'UP / DRAINING / DOWN',
+  `NodePools`        VARCHAR(255)    NOT NULL DEFAULT '' COMMENT '逗号分隔的资源池（例如 default,core）',
+  `EnabledPurposes`  VARCHAR(512)    NOT NULL DEFAULT '' COMMENT '逗号分隔的已启用玩法用途',
+  `Weight`           INT             NOT NULL DEFAULT 1 COMMENT '自动均衡权重，必须为正',
+  `Host`             VARCHAR(128)    NOT NULL DEFAULT '' COMMENT '对外 gRPC 地址',
+  `Port`             INT             NOT NULL DEFAULT 0 COMMENT '对外 gRPC 端口',
+  `Generation`       BIGINT          NOT NULL DEFAULT 1 COMMENT '进程代次：每次重启递增，用于识别上一代通道',
+  `HeartbeatAtMs`    BIGINT          NOT NULL DEFAULT 0 COMMENT '最后一次心跳时刻',
+  `UpdatedAtMs`      BIGINT          NOT NULL DEFAULT 0,
+  PRIMARY KEY (`NodeId`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin
+  COMMENT='跨服节点目录：地址与能力，不进分片摘要';
+
+CREATE TABLE IF NOT EXISTS `cross_placement_policy` (
+  `Purpose`             VARCHAR(32)  NOT NULL,
+  `PolicyVersion`       BIGINT       NOT NULL DEFAULT 1 COMMENT '策略版本（进摘要）：内容改了必须 +1',
+  `NodePool`            VARCHAR(64)  NOT NULL DEFAULT 'default' COMMENT '主资源池',
+  `StandbyPool`         VARCHAR(64)  NOT NULL DEFAULT '' COMMENT '备用资源池；空串 = 同池内找备',
+  `AutoStrategy`        VARCHAR(24)  NOT NULL DEFAULT 'CONTIGUOUS_PACK' COMMENT 'CONTIGUOUS_PACK / WEIGHTED_BALANCE',
+  `MaxZonesPerNode`     INT          NOT NULL DEFAULT 0 COMMENT '每台最多承载区服数；0 = 不限',
+  `MaxGroupsPerNode`    INT          NOT NULL DEFAULT 0 COMMENT '每台最多承载逻辑战区数；0 = 不限',
+  `StickyPrev`          TINYINT(1)   NOT NULL DEFAULT 0 COMMENT '1 = 自动均衡时尽量沿用上期归属',
+  `PinOverrides`        TEXT         NULL COMMENT '显式指定；格式见 docs/database-schema.md §4.6c',
+  `UpdatedBy`           VARCHAR(64)  NOT NULL DEFAULT '' COMMENT '最后改这一行的人；空串表示不知道',
+  `UpdatedAtMs`         BIGINT       NOT NULL DEFAULT 0,
+  PRIMARY KEY (`Purpose`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin
+  COMMENT='每个用途一份承载分片策略（默认全自动，可加显式指定）';
+
+CREATE TABLE IF NOT EXISTS `cross_placement_revision` (
+  `Purpose`          VARCHAR(32)     NOT NULL,
+  `SnapshotVersion`  BIGINT UNSIGNED NOT NULL COMMENT '绑定的战区快照版本',
+  `Revision`         BIGINT UNSIGNED NOT NULL DEFAULT 0 COMMENT '乐观锁修订号',
+  `PlacementVersion` BIGINT UNSIGNED NOT NULL DEFAULT 0 COMMENT '已分配的最大承载方案版本',
+  `UpdatedAtMs`      BIGINT          NOT NULL DEFAULT 0,
+  PRIMARY KEY (`Purpose`, `SnapshotVersion`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin
+  COMMENT='承载方案：版本分配与并发串行化的定位行';
+
+CREATE TABLE IF NOT EXISTS `cross_placement_publication` (
+  `Purpose`          VARCHAR(32)     NOT NULL,
+  `SnapshotVersion`  BIGINT UNSIGNED NOT NULL,
+  `PlacementVersion` BIGINT UNSIGNED NOT NULL,
+  `PolicyVersion`    BIGINT UNSIGNED NOT NULL,
+  `Digest`           CHAR(64)        NOT NULL,
+  `Operator`         VARCHAR(64)     NULL,
+  `DiffSummary`      TEXT            NULL,
+  `Forced`           TINYINT(1)      NOT NULL DEFAULT 0,
+  `PublishedAtMs`    BIGINT          NOT NULL,
+  PRIMARY KEY (`Purpose`, `SnapshotVersion`, `PlacementVersion`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin
+  COMMENT='承载方案发布记录：每次成功发布一行，不可变';
+
+CREATE TABLE IF NOT EXISTS `cross_placement_group` (
+  `Purpose`          VARCHAR(32)     NOT NULL,
+  `SnapshotVersion`  BIGINT UNSIGNED NOT NULL,
+  `PlacementVersion` BIGINT UNSIGNED NOT NULL,
+  `GroupIndex`       INT             NOT NULL,
+  `OwnerNodeId`      VARCHAR(64)     NOT NULL,
+  `OwnerEpoch`       BIGINT UNSIGNED NOT NULL COMMENT '栅栏令牌：换主必须 +1',
+  PRIMARY KEY (`Purpose`, `SnapshotVersion`, `PlacementVersion`, `GroupIndex`),
+  KEY `Idx_Owner` (`OwnerNodeId`, `Purpose`, `SnapshotVersion`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin
+  COMMENT='承载方案内的组归属（主键不带 NodeId：换机不改结构）';
+
+CREATE TABLE IF NOT EXISTS `cross_shard_lease` (
+  `Purpose`          VARCHAR(32)     NOT NULL,
+  `SnapshotVersion`  BIGINT UNSIGNED NOT NULL,
+  `GroupIndex`       INT             NOT NULL,
+  `OwnerNodeId`      VARCHAR(64)     NOT NULL,
+  `OwnerEpoch`       BIGINT UNSIGNED NOT NULL,
+  `State`            VARCHAR(16)     NOT NULL COMMENT 'ACTIVE / MIGRATING / RELEASED',
+  `TargetNodeId`     VARCHAR(64)     NULL COMMENT 'MIGRATING 时的目标节点',
+  `LeaseExpireAtMs`  BIGINT          NOT NULL COMMENT '租约到期时刻',
+  `UpdatedAtMs`      BIGINT          NOT NULL,
+  PRIMARY KEY (`Purpose`, `SnapshotVersion`, `GroupIndex`),
+  KEY `Idx_Expire` (`LeaseExpireAtMs`),
+  KEY `Idx_Node` (`OwnerNodeId`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin
+  COMMENT='运行期租约：所有权、迁移状态与防脑裂代次';
+
+-- ---------------------------------------------------------------------
+-- 规则表补列：区间规则与「这条规则从哪来」
+--
+-- `RangeConfig` 只给 ZONE_RANGE_GROUPED 用，格式 `min-max,min-max`（闭区间、顺序即组号）。
+-- 不用 JSON 列：读侧只需要拆逗号与减号，引入一个 JSON 解析依赖换不到任何东西；
+-- 而格式错了会在解析时响亮失败，不会静默变成空划分。
+--
+-- 为什么要幂等补列：`CREATE TABLE IF NOT EXISTS` 对已存在的表不会补列，
+-- 而生产库的 `warzone_rule` 已经建过。MySQL 5.7 没有 `ADD COLUMN IF NOT EXISTS`，
+-- 所以用 information_schema 判断后 PREPARE 一条 DDL（与 test-fixtures 的迁移块同一套做法）。
+-- ---------------------------------------------------------------------
+SET @has_range_config := (SELECT COUNT(*) FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'warzone_rule' AND COLUMN_NAME = 'RangeConfig');
+SET @ddl := IF(@has_range_config = 0,
+  'ALTER TABLE `warzone_rule` ADD COLUMN `RangeConfig` VARCHAR(1000) NULL COMMENT ''ZONE_RANGE_GROUPED：min-max,min-max（闭区间，顺序即组号）''', 'DO 0');
+PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @has_source_rule_note := (SELECT COUNT(*) FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'warzone_rule' AND COLUMN_NAME = 'SourceRuleNote');
+SET @ddl := IF(@has_source_rule_note = 0,
+  'ALTER TABLE `warzone_rule` ADD COLUMN `SourceRuleNote` VARCHAR(255) NULL COMMENT ''GM 由哪条规则生成后微调；直接手填时为空''', 'DO 0');
+PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;

@@ -37,7 +37,38 @@ import java.util.Set;
  * <p><b>并发</b>：不可变记录，可跨线程共享。
  */
 public record PublishProcessConfig(WarZonePublishRole.Config role, Database warzone, Database directory,
-                                   Path source) {
+                                   Placement placement, Path source) {
+
+    /**
+     * 承载分片与租约巡检的参数（2026-12-07）。
+     *
+     * <p><b>默认关闭</b>：{@code placement=false} 时发布进程只跑周期发布，不绑承载服务、不跑巡检 ——
+     * 与仓库「能力默认关闭」同一条：升级一次部署不该因为多了一组表就起不来。
+     *
+     * @param enabled            是否启用承载分片服务与巡检
+     * @param leaseTtlMs         租约有效期
+     * @param failoverGraceMs    过期后到自动接管之间的宽限期
+     * @param watchdogIntervalMs 巡检间隔
+     * @param batchSize          单轮最多处理多少个过期分组
+     */
+    public record Placement(boolean enabled, long leaseTtlMs, long failoverGraceMs, long watchdogIntervalMs,
+                            int batchSize) {
+
+        public Placement {
+            if (leaseTtlMs <= 0) {
+                throw new IllegalArgumentException("leaseTtlMs 必须为正：" + leaseTtlMs);
+            }
+            if (failoverGraceMs < 0) {
+                throw new IllegalArgumentException("failoverGraceMs 不能为负：" + failoverGraceMs);
+            }
+            if (watchdogIntervalMs <= 0) {
+                throw new IllegalArgumentException("watchdogIntervalMs 必须为正：" + watchdogIntervalMs);
+            }
+            if (batchSize <= 0) {
+                throw new IllegalArgumentException("batchSize 必须为正：" + batchSize);
+            }
+        }
+    }
 
     /** 发布库（含周期规则表与发布记录）。 */
     public static final String KEY_URL = "url";
@@ -77,18 +108,39 @@ public record PublishProcessConfig(WarZonePublishRole.Config role, Database warz
 
     static final int DEFAULT_GRPC_PORT = 0;
 
+    static final String KEY_PLACEMENT = "placement";
+
+    static final String KEY_LEASE_TTL_MS = "leaseTtlMs";
+
+    static final String KEY_FAILOVER_GRACE_MS = "failoverGraceMs";
+
+    static final String KEY_WATCHDOG_INTERVAL_MS = "watchdogIntervalMs";
+
+    static final String KEY_FAILOVER_BATCH_SIZE = "failoverBatchSize";
+
     /** 全部已知键（顺序即文档顺序）：报「不认识的键」时原样列出来。 */
     static final Set<String> KNOWN_KEYS = new LinkedHashSet<>(List.of(
             KEY_PURPOSE, KEY_ZONE, KEY_PERIOD_DAYS, KEY_LEAD_TIME_MS, KEY_PREPARE_BY_MS,
             KEY_TICK_INTERVAL_MS, KEY_GRPC_PORT,
             KEY_URL, KEY_USER, KEY_PASSWORD, KEY_DRIVER,
-            KEY_DIRECTORY_URL, KEY_DIRECTORY_USER, KEY_DIRECTORY_PASSWORD, KEY_DIRECTORY_DRIVER));
+            KEY_DIRECTORY_URL, KEY_DIRECTORY_USER, KEY_DIRECTORY_PASSWORD, KEY_DIRECTORY_DRIVER,
+            KEY_PLACEMENT, KEY_LEASE_TTL_MS, KEY_FAILOVER_GRACE_MS, KEY_WATCHDOG_INTERVAL_MS,
+            KEY_FAILOVER_BATCH_SIZE));
 
     public PublishProcessConfig {
         Objects.requireNonNull(role, "role");
         Objects.requireNonNull(warzone, "warzone");
         Objects.requireNonNull(directory, "directory");
+        Objects.requireNonNull(placement, "placement");
         Objects.requireNonNull(source, "source");
+    }
+
+    /** 承载服务参数；未启用时为空（调用方据此决定要不要装配）。 */
+    public java.util.Optional<WarZonePublishRole.PlacementOptions> placementOptions() {
+        return placement.enabled()
+                ? java.util.Optional.of(new WarZonePublishRole.PlacementOptions(placement.leaseTtlMs(),
+                        placement.failoverGraceMs(), placement.watchdogIntervalMs(), placement.batchSize()))
+                : java.util.Optional.empty();
     }
 
     /**
@@ -157,6 +209,32 @@ public record PublishProcessConfig(WarZonePublishRole.Config role, Database warz
         String directoryUser = optionalText(properties, KEY_DIRECTORY_USER, user);
         String directoryPassword = optionalText(properties, KEY_DIRECTORY_PASSWORD, password);
         String directoryDriver = optionalText(properties, KEY_DIRECTORY_DRIVER, driver);
+        String placementRaw = optionalText(properties, KEY_PLACEMENT, "false");
+        boolean placementEnabled = false;
+        if (placementRaw != null && !placementRaw.isBlank()) {
+            if (placementRaw.equalsIgnoreCase("true")) {
+                placementEnabled = true;
+            } else if (!placementRaw.equalsIgnoreCase("false")) {
+                problems.add("「" + KEY_PLACEMENT + "」只能是 true / false：" + placementRaw);
+            }
+        }
+        Long leaseTtlMs = optionalLong(properties, KEY_LEASE_TTL_MS, 15_000L, problems);
+        Long failoverGraceMs = optionalLong(properties, KEY_FAILOVER_GRACE_MS, 10_000L, problems);
+        Long watchdogIntervalMs = optionalLong(properties, KEY_WATCHDOG_INTERVAL_MS, 3_000L, problems);
+        Integer failoverBatchSize = optionalInt(properties, KEY_FAILOVER_BATCH_SIZE, 64, problems);
+
+        if (leaseTtlMs != null && leaseTtlMs <= 0) {
+            problems.add("「" + KEY_LEASE_TTL_MS + "」必须为正：" + leaseTtlMs);
+        }
+        if (failoverGraceMs != null && failoverGraceMs < 0) {
+            problems.add("「" + KEY_FAILOVER_GRACE_MS + "」不能为负：" + failoverGraceMs);
+        }
+        if (watchdogIntervalMs != null && watchdogIntervalMs <= 0) {
+            problems.add("「" + KEY_WATCHDOG_INTERVAL_MS + "」必须为正：" + watchdogIntervalMs);
+        }
+        if (failoverBatchSize != null && failoverBatchSize <= 0) {
+            problems.add("「" + KEY_FAILOVER_BATCH_SIZE + "」必须为正：" + failoverBatchSize);
+        }
 
         if (periodDays != null && periodDays <= 0) {
             problems.add("「" + KEY_PERIOD_DAYS + "」必须为正：" + periodDays);
@@ -187,6 +265,7 @@ public record PublishProcessConfig(WarZonePublishRole.Config role, Database warz
         return new PublishProcessConfig(role,
                 new Database("发布库", url, user, password, driver),
                 new Database("资源库", directoryUrl, directoryUser, directoryPassword, directoryDriver),
+                new Placement(placementEnabled, leaseTtlMs, failoverGraceMs, watchdogIntervalMs, failoverBatchSize),
                 source);
     }
 
@@ -194,7 +273,7 @@ public record PublishProcessConfig(WarZonePublishRole.Config role, Database warz
     @Override
     public String toString() {
         return "PublishProcessConfig[role=" + role + ", warzone=" + warzone + ", directory=" + directory
-                + ", source=" + source + "]";
+                + ", placement=" + placement + ", source=" + source + "]";
     }
 
     // ------------------------------------------------------------------ 解析细节

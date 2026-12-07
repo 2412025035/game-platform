@@ -2,7 +2,6 @@ package com.zyd.game.actor;
 
 import com.zyd.game.actor.ActorRuntimeConfig.RuntimeProfileConfig;
 import com.zyd.game.actor.ActorRuntimeConfig.SharedConfig;
-
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NamedNodeMap;
@@ -22,7 +21,6 @@ import java.util.TreeSet;
 
 import static com.zyd.game.actor.ActorRuntimeConfig.LIFECYCLE_ATTR;
 import static com.zyd.game.actor.ActorRuntimeConfig.MODULE_OVERRIDE_ELEMENT;
-import static com.zyd.game.actor.ActorRuntimeConfig.RECYCLE_TRIGGER_ATTR;
 
 /**
  * {@code actor_runtime.xml} → {@link ActorRuntimeConfig} 的<b>解析器</b>（包内可见，不是对外 API）。
@@ -360,7 +358,7 @@ final class ActorRuntimeConfigParser {
     /**
      * 结构守卫：未知节点 / 未知属性 / 重复的必需节点一律失败。
      * <p>
-     * <b>为什么重复节点也要失败</b>：{@link #requireChild(Element, String)} 取的是<b>第一个</b>匹配，
+     * <b>为什么重复节点也要失败</b>：{@link #optionalChild(Element, String)} 取的是<b>第一个</b>匹配，
      * 所以写两份 {@code <Global>} 时第二份被静默丢弃 —— 与"配了没生效"是同一类事故，
      * 而且更难发现（两份都在文件里，改的是被丢弃的那份）。
      * <p>

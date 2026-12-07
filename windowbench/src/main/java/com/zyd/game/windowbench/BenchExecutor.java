@@ -272,13 +272,11 @@ public final class BenchExecutor {
      * 单个档位节点。{@code window <= 0} 表示自动推导（不测的档位用）。
      */
     private static String profileXml(String name, int window, int mailboxCapacity) {
-        return "    <" + name + " maxConcurrentTasks=\"" + Math.max(0, window)
-                + "\" maxMessagesPerSchedule=\"24\" mailboxCapacity=\"" + mailboxCapacity
-                + "\" lifecycle=\"ALWAYS_ALIVE\""
-                + " mailboxRecyclerCheckMs=\"-1\" recycleTrigger=\"FIXED_INTERVAL_ONLY\""
-                + " recycleCountTriggerThreshold=\"0\" recycleCountTriggerMinGrowth=\"1\""
-                + " recycleCountTriggerCooldownMs=\"180000\" recyclePressurePermitUsagePercent=\"90\""
-                + " recyclePressureReadyQueueUsagePercent=\"80\" recyclePressureTriggerCooldownMs=\"10000\"/>\n";
+       // Phase 2：档位只接受 5 个业务旋钮。回收/触发参数已收回框架内置默认值，
+       // 这里不再拼它们（旧版本拼的那 8 个键现在会被解析器当成未知属性拒绝）。
+       return "    <" + name + " maxConcurrentTasks=\"" + Math.max(0, window)
+               + "\" maxMessagesPerSchedule=\"24\" mailboxCapacity=\"" + mailboxCapacity
+               + "\" lifecycle=\"ALWAYS_ALIVE\"/>\n";
     }
 
     /**

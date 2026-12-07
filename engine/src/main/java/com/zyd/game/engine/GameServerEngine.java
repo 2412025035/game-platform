@@ -1,23 +1,37 @@
 package com.zyd.game.engine;
 
 import com.zyd.game.actor.ActorRuntimeControl;
-import com.zyd.game.engine.config.EngineConfig;
 import com.zyd.game.engine.api.ServerContext;
 import com.zyd.game.engine.api.SessionRequestExecutor;
+import com.zyd.game.engine.api.core.Command;
+import com.zyd.game.engine.api.core.LifecycleStage;
 import com.zyd.game.engine.api.event.EventBus;
+import com.zyd.game.engine.api.log.EngineLogger;
+import com.zyd.game.engine.api.log.LogContext;
 import com.zyd.game.engine.api.message.Response;
 import com.zyd.game.engine.api.message.cmd.CmdPbResponse;
-import com.zyd.game.protobuf.support.Message;
-import com.zyd.game.engine.session.EventBusProvider;
-import com.zyd.game.engine.extension.ExtensionManager;
-import com.zyd.game.engine.handler.MessageHandlerFactory;
-import com.zyd.game.engine.session.SessionRequestLaneCommand;
-import com.zyd.game.engine.session.SessionRequestLane;
+import com.zyd.game.engine.api.metrics.EngineMetrics;
+import com.zyd.game.engine.api.observer.ServerObserver;
 import com.zyd.game.engine.api.session.Session;
 import com.zyd.game.engine.api.session.SessionIdentifier;
+import com.zyd.game.engine.config.EngineConfig;
+import com.zyd.game.engine.core.AvoidMultipleStartup;
+import com.zyd.game.engine.core.ListCommand;
+import com.zyd.game.engine.core.LoggingCommand;
+import com.zyd.game.engine.core.StartAttemptGate;
+import com.zyd.game.engine.core.StartupBanner;
+import com.zyd.game.engine.core.ThreadUsageTracker;
+import com.zyd.game.engine.extension.ExtensionManager;
+import com.zyd.game.engine.handler.MessageHandlerFactory;
+import com.zyd.game.engine.handler.ProtoResourceLoadState;
+import com.zyd.game.engine.observer.ServerObserverManager;
+import com.zyd.game.engine.session.EventBusProvider;
+import com.zyd.game.engine.session.SessionRequestLane;
+import com.zyd.game.engine.session.SessionRequestLaneCommand;
 import com.zyd.game.engine.transport.TransportManager;
 import com.zyd.game.engine.transport.kcp.KcpSessionKeyRegistry;
 import com.zyd.game.engine.transport.udp.UdpClaimRegistry;
+import com.zyd.game.protobuf.support.Message;
 
 import java.util.Collection;
 import java.util.Collections;
@@ -25,17 +39,6 @@ import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
-import com.zyd.game.engine.core.AvoidMultipleStartup;
-import com.zyd.game.engine.api.core.Command;import com.zyd.game.engine.api.core.LifecycleStage;
-import com.zyd.game.engine.core.ListCommand;
-import com.zyd.game.engine.core.LoggingCommand;
-import com.zyd.game.engine.core.StartupBanner;
-import com.zyd.game.engine.api.log.EngineLogger;
-import com.zyd.game.engine.api.log.LogContext;
-import com.zyd.game.engine.core.ThreadUsageTracker;
-import com.zyd.game.engine.api.observer.ServerObserver;
-import com.zyd.game.engine.observer.ServerObserverManager;
-import com.zyd.game.engine.core.StartAttemptGate;
 
 /**
  * 游戏服务器引擎的核心实现类。
@@ -75,15 +78,30 @@ public class GameServerEngine implements ServerContext {
 	/**
 	 * 契约层用的会话串行执行器：只入队、不阻塞
 	 * <p>
-	 * 用匿名类而不是方法引用（{@code SessionRequestLane::submitCritical}）：
+	 * 用匿名类而不是方法引用（{@code SessionRequestLane::submit}）：
 	 * 方法引用在<b>求值</b>时就可能触发 {@code SessionRequestLane} 的类初始化（连带 actor 登记），
-	 * 而静态字段是在本类构造期求值的；匿名类把"触发初始化"推迟到真正提交任务那一刻，
+	 * 而字段初始化是在本类构造期求值的；匿名类把"触发初始化"推迟到真正提交任务那一刻，
 	 * 与"启动期才 bootstrap 通道"的顺序一致。
+	 * <p>
+	 * <b>为什么不是 static</b>（P2-1，2026-12-07）：它要给本引擎的可观测出口回调
+	 * {@code onRequestRejected()}，那需要一个实例引用（{@code metrics()}）。
+	 * 每个引擎一个执行器实例没有额外成本（它只转发到进程级的 {@code SessionRequestLane}）。
 	 */
-	private static final SessionRequestExecutor SESSION_REQUEST_EXECUTOR = new SessionRequestExecutor() {
+	private final SessionRequestExecutor SESSION_REQUEST_EXECUTOR = new SessionRequestExecutor() {
 		@Override
-		public void submitCritical(int sessionIdKey, Runnable task) {
-			SessionRequestLane.submitCritical(sessionIdKey, task);
+		public void submit(int sessionIdKey, Runnable task) {
+			SessionRequestLane.submit(sessionIdKey, task);
+		}
+
+		@Override
+		public boolean trySubmit(int sessionIdKey, Runnable task) {
+			// 背压在这里闭环（P1-3）：邮箱满时返回 false，由 MessageAsynHandler 释放缓冲并回调。
+			boolean accepted = SessionRequestLane.trySubmit(sessionIdKey, task);
+			if (!accepted) {
+				// P2-1：拒绝计数走可观测出口（默认 NOOP，零依赖）。
+				metrics().onRequestRejected();
+			}
+			return accepted;
 		}
 	};
 
@@ -124,6 +142,18 @@ public class GameServerEngine implements ServerContext {
 	private final ExtensionManager extensionManager;
 	/** 消息处理器工厂 */
 	private final MessageHandlerFactory messageHandlerFactory;
+	/**
+	 * 可观测出口（P2-1）：默认 {@link EngineMetrics#NOOP}，部署方在 {@code start()} 之前
+	 * 用 {@link #setMetrics(EngineMetrics)} 注册。{@code volatile}：运行期也可能被替换（例如热切换上报目标）。
+	 */
+	private volatile EngineMetrics metrics = EngineMetrics.NOOP;
+	/**
+	 * proto 资源批次去重状态（<b>引擎实例级</b>：同 JVM 里多个引擎的路径可以不同，不能做成 static）。
+	 * <p>
+	 * 归 {@link MessageHandlerFactory} 在批次开始时重置，{@code CmdPbMessageHandler} 用它避免
+	 * 「带序号 / 不带序号」两个处理器把同一份描述符集与映射表各解析一遍（P0-6）。
+	 */
+	private final ProtoResourceLoadState protoResourceLoadState;
 	/** 会话请求通道命令（按会话串行化请求处理，内部是 actor 模块） */
 	private final SessionRequestLaneCommand sessionRequestLaneCommand;
 	/** 传输层管理器 */
@@ -144,6 +174,7 @@ public class GameServerEngine implements ServerContext {
 		this.eventBusProvider = new EventBusProvider(this);
 		this.extensionManager = new ExtensionManager(this);
 		this.messageHandlerFactory = new MessageHandlerFactory(this);
+		this.protoResourceLoadState = new ProtoResourceLoadState();
 		this.sessionRequestLaneCommand = new SessionRequestLaneCommand();
 		this.transportManager = new TransportManager(this);
 		buildLifecycle();
@@ -160,7 +191,7 @@ public class GameServerEngine implements ServerContext {
 		listCommand.addCommand(new LoggingCommand());
 		listCommand.addCommand(new StartupBanner());
 		listCommand.addCommand(config);
-		listCommand.addCommand(new AvoidMultipleStartup(config::getTCPSeverPort, config::getWorkspaceConfigPath));
+		listCommand.addCommand(new AvoidMultipleStartup(config::statusPortForStatusFile, config::getWorkspaceConfigPath));
 		listCommand.addCommand(serverObserverManager);
 		listCommand.addCommand(extensionManager);
 		listCommand.addCommand(sessionRequestLaneCommand);
@@ -319,9 +350,46 @@ public class GameServerEngine implements ServerContext {
 	}
 
 	/**
-	 * 发起shutdown请求非阻塞
+	 * 发起 shutdown 请求（<b>非阻塞</b>）。宽限期取 {@code engine.yaml} 的 {@code shutdownDrainTimeoutMS}。
+	 * <p>
+	 * 默认 {@code 0} = 立即停服（与改造前一致）。大于 0 时见
+	 * {@link #shutdown(long, TimeUnit)}。
 	 */
 	public void shutdown() {
+		long drainMS;
+		ReentrantLock mainLock = this.mainLock;
+		mainLock.lock();
+		try {
+			if (!isRunning || isTerminated) {
+				return;
+			}
+			// 配置在 CONFIG 阶段已加载（只有 start 成功才会 isRunning），这里读是安全的。
+			drainMS = config.getShutdownDrainTimeoutMS();
+		} finally {
+			mainLock.unlock();
+		}
+		shutdown(drainMS, TimeUnit.MILLISECONDS);
+	}
+
+	/**
+	 * 发起 shutdown 请求（<b>非阻塞</b>），并指定优雅停服的宽限期（P2-2，2026-12-07）。
+	 *
+	 * <p>
+	 * <b>两个阶段</b>
+	 * <ol>
+	 *   <li><b>DRAINING</b>（只在 {@code drainTimeout > 0} 时）：通知观察者
+	 *       {@code onServerDraining()}（可广播停服公告）→ 停止所有端点接受<b>新</b>连接 →
+	 *       等已入队的请求排空，最多 {@code drainTimeout}；</li>
+	 *   <li><b>SHUTDOWN</b>：回滚命令链（关会话、处理器、扩展……），再通知
+	 *       {@code afterServerStop()}。</li>
+	 * </ol>
+	 * <b>超时不等于失败</b>：宽限期内没排空就记 WARN 后继续强制关闭 ——
+	 * 卡住不停比丢几条请求更糟。
+	 *
+	 * @param drainTimeout 宽限期（{@code <= 0} 表示不等，直接回滚）
+	 * @param unit         时间单位（不能为 {@code null}）
+	 */
+	public void shutdown(long drainTimeout, TimeUnit unit) {
 		ReentrantLock mainLock = this.mainLock;
 		mainLock.lock();
 		try {
@@ -329,11 +397,16 @@ public class GameServerEngine implements ServerContext {
 				return;
 			}
 			isRunning = false;
+			final long drainNanos = unit.toNanos(Math.max(0L, drainTimeout));
 			// 关闭流程跑在另一条线程上：在调用线程上捕获关联字段（关服日志要能追到"谁触发的"）。
 			// 注意 capture 必须在 new Thread 之前 —— 写进 run() 里捕获到的是新线程的空表。
 			Runnable shutdownTask = LogContext.wrap(new Runnable() {
 				@Override
 				public void run() {
+					// DRAINING 不占 mainLock：排空要等 actor 线程，占着锁会挡住 awaitServerShutdown 的其它调用。
+					if (drainNanos > 0) {
+						drain(drainNanos);
+					}
 					mainLock.lock();
 					try {
 						listCommand.rollback();
@@ -350,6 +423,32 @@ public class GameServerEngine implements ServerContext {
 			shutdownThread.start();
 		} finally {
 			mainLock.unlock();
+		}
+	}
+
+	/**
+	 * DRAINING 阶段：通知观察者 → 停监听 → 等在途排空（有上限）。
+	 * <p>
+	 * 每一步的异常都只记 WARN 并继续：停服不能被一个观察者或一个端点卡住。
+	 */
+	private void drain(long drainNanos) {
+		long drainMS = TimeUnit.NANOSECONDS.toMillis(drainNanos);
+		EngineLogger.shutdownLog.info("<GameServerEngine> 优雅停服：停止接受新连接，等待在途请求排空（最多 {}ms）", drainMS);
+		try {
+			serverObserverManager.onServerDraining();
+		} catch (Throwable t) {
+			EngineLogger.shutdownLog.warn("<GameServerEngine> onServerDraining 抛出异常（继续停服）", t);
+		}
+		try {
+			transportManager.stopAcceptingNewConnections();
+		} catch (Throwable t) {
+			EngineLogger.shutdownLog.warn("<GameServerEngine> 停止监听时抛出异常（继续停服）", t);
+		}
+		if (SessionRequestLane.awaitDrained(drainMS)) {
+			EngineLogger.shutdownLog.info("<GameServerEngine> 在途请求已排空，继续关闭");
+		} else {
+			EngineLogger.shutdownLog.warn("<GameServerEngine> 宽限期（{}ms）内未排空：仍有 {} 条在途请求，强制继续关闭",
+					drainMS, SessionRequestLane.inFlightTaskCount());
 		}
 	}
 	
@@ -381,6 +480,41 @@ public class GameServerEngine implements ServerContext {
 
 	public MessageHandlerFactory getMessageHandlerFactory() {
 		return messageHandlerFactory;
+	}
+
+	/**
+	 * 注册可观测实现（P2-1）。传 {@code null} 等价于 {@link EngineMetrics#NOOP}。
+	 * <p>
+	 * <b>建议在 {@code start()} 之前调用</b>：那样启动期的会话/请求也会被计入。
+	 * 运行期替换也是安全的（字段 {@code volatile}），但会丢失切换前未采集的那一小段。
+	 *
+	 * @param metrics 实现（{@code null} = 回到 NOOP）
+	 */
+	public void setMetrics(EngineMetrics metrics) {
+		this.metrics = metrics == null ? EngineMetrics.NOOP : metrics;
+	}
+
+	/**
+	 * 当前的可观测实现；未注册时是 {@link EngineMetrics#NOOP}（所有回调为空方法）。
+	 * <p>
+	 * <b>定位：引擎内部接线</b>（Inbound/Outbound/会话开关在内部回调它）。
+	 * 业务侧不要用它做判断，也不要在热路径上反复取它 —— 直接持有一份引用即可。
+	 */
+	public EngineMetrics metrics() {
+		return metrics;
+	}
+
+	/**
+	 * proto 资源批次去重状态。
+	 * <p>
+	 * <b>定位：引擎内部接线，不是业务 API</b>。{@code MessageHandlerFactory} 在启动/重载批次开始时
+	 * 调 {@code beginBatch()}，{@code CmdPbMessageHandler} 用 {@code tryClaim(...)} 决定
+	 * 「这一批由谁来真正读盘」。放在引擎上而不是做成静态，是为了让同 JVM 的多个引擎互不影响。
+	 *
+	 * @return 本引擎实例的去重状态（非 {@code null}）
+	 */
+	public ProtoResourceLoadState protoResourceLoadState() {
+		return protoResourceLoadState;
 	}
 
 	public ExtensionManager getExtensionManager() {

@@ -9,11 +9,7 @@ import org.junit.rules.TemporaryFolder;
 
 import java.nio.file.Path;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertNotNull;
-import static org.junit.Assert.assertNull;
-import static org.junit.Assert.assertSame;
-import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.*;
 
 /**
  * {@link ProtobufDescriptorPool} 的验收：能按全限定名取到消息描述符、取不到时返回

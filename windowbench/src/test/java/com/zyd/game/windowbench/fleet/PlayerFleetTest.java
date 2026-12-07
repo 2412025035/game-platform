@@ -12,9 +12,7 @@ import org.junit.Test;
 import java.net.URI;
 import java.time.Duration;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.*;
 
 /**
  * 压测舰队的端到端回归：<b>真的建 N 条 WebSocket 连接、真的登录、真的跑业务脚本</b>，

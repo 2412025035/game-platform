@@ -1,20 +1,16 @@
 package com.zyd.game.windowbench.tools;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertNotNull;
-import static org.junit.Assert.assertTrue;
-import static org.junit.Assert.fail;
-
-import java.nio.file.Path;
-import java.util.List;
-
-import org.junit.Test;
-
 import com.zyd.game.protobuf.support.Message;
 import com.zyd.game.protobuf.support.ProtobufMappingPool;
 import com.zyd.game.protobuf.support.ProtobufMappingPool.ProtobufMappingType;
 import com.zyd.game.protobuf.support.ProtobufMessage;
 import com.zyd.game.windowbench.client.PbCodec;
+import org.junit.Test;
+
+import java.nio.file.Path;
+import java.util.List;
+
+import static org.junit.Assert.*;
 
 /**
  * {@link OwnEngineBroadcastProtocol} 的<b>纯逻辑</b>用例（不起引擎、不绑端口）。

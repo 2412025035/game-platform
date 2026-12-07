@@ -97,6 +97,25 @@ public class KcpInboundHandler extends SimpleChannelInboundHandler<DatagramPacke
      */
     private final byte[] messageBuffer;
 
+    /**
+     * 入站数据报的复用读缓冲（明文端点用）。
+     * <p>
+     * <b>为什么可以复用</b>（P1-2，2026-12-07）：{@code Kcp.input} 会把每个分段的字节
+     * <b>复制</b>进 {@code KcpSegment.data}；本方法返回后不会再有人持有这块数组。
+     * 因此省掉每个数据报一次 {@code new byte[readable]}（1400 字节量级）不会改变语义，
+     * 只把分配次数从「每个数据报一次」降到「每次扩容一次」。
+     * <p>
+     * 只在<b>明文</b>路径用：AEAD 路径的 {@code decrypt} 自己返回新数组（长度=明文长度）。
+     */
+    private byte[] datagramBuffer = new byte[0];
+
+    private byte[] datagramBuffer(int needed) {
+        if (datagramBuffer.length < needed) {
+            datagramBuffer = new byte[needed];
+        }
+        return datagramBuffer;
+    }
+
     KcpInboundHandler(GameServerEngine server, KcpSessionManager sessionManager) {
         this.server = server;
         this.sessionManager = sessionManager;
@@ -112,7 +131,8 @@ public class KcpInboundHandler extends SimpleChannelInboundHandler<DatagramPacke
 
         // 【AEAD 在“找会话”之前】密文头里有 keyId，但 conv 在密文里 —— 所以必须先解密、
         // 再按明文里的 conv 找会话。解密失败只丢这个数据报（源地址可伪造，不能成为关会话的依据）。
-        byte[] datagram = null;
+        byte[] datagram;
+        int datagramLength;
         KcpAead sessionKey = null;
         if (sessionManager.isAeadEnabled()) {
             byte[] ciphertext = new byte[readable];
@@ -120,6 +140,7 @@ public class KcpInboundHandler extends SimpleChannelInboundHandler<DatagramPacke
             int keyId = KcpAead.readKeyId(ciphertext, 0, readable);
             // keyId 冲突时可能有多个候选（PSK 或每会话密钥）；逐个尝试，解错钥匙会认证失败。
             javax.crypto.AEADBadTagException lastFailure = null;
+            datagram = null;
             for (KcpAead candidate : sessionManager.resolveAeads(keyId)) {
                 try {
                     datagram = candidate.decrypt(ciphertext, 0, readable);
@@ -141,18 +162,23 @@ public class KcpInboundHandler extends SimpleChannelInboundHandler<DatagramPacke
                 }
                 return;
             }
+            datagramLength = datagram.length;
         } else {
-            datagram = new byte[readable];
-            content.getBytes(content.readerIndex(), datagram);
+            // 【复用读缓冲】（P1-2）：Kcp.input 会把每个分段复制进 seg.data（见 Kcp.java 的
+            // System.arraycopy），所以这里可以安全地复用同一块缓冲 —— 省掉每个数据报一次
+            // new byte[readable]（1400B 量级）的分配。本处理器只挂一条 Channel 的管线，单线程。
+            datagram = datagramBuffer(readable);
+            content.getBytes(content.readerIndex(), datagram, 0, readable);
+            datagramLength = readable;
         }
 
-        if (datagram.length < 4) {
+        if (datagramLength < 4) {
             // 连 conv 都读不出来：不可能是本协议的数据报。丢弃 + 计数，不关共享 Channel。
             sessionManager.recordDroppedMalformedMessage();
             return;
         }
 
-        int conv = KcpConnection.readConv(datagram, 0, datagram.length);
+        int conv = KcpConnection.readConv(datagram, 0, datagramLength);
         KcpSessionImpl session = sessionManager.sessionFor(peer, conv);
         if (session == null) {
             session = sessionManager.openSession((DatagramChannel) ctx.channel(), peer, conv);
@@ -175,7 +201,7 @@ public class KcpInboundHandler extends SimpleChannelInboundHandler<DatagramPacke
         try {
             // 先推进时钟：RTT 采样用的是 current，而它只在 update 里更新（KCP 的调用约定）。
             session.tick(now);
-            inputResult = session.input(datagram);
+            inputResult = session.input(datagram, datagramLength);
         } catch (Throwable t) {
             // 解析异常（理论上 input 只返回负数、不抛）：丢弃这个数据报，不关会话。
             sessionManager.recordDroppedMalformedMessage();
@@ -197,6 +223,10 @@ public class KcpInboundHandler extends SimpleChannelInboundHandler<DatagramPacke
         }
 
         drainMessages(session, peer);
+
+        // P1-2：入站可能产生了"待回 ACK"（或对端确认触发了新的可发窗口）。
+        // 这里只挂任务、不立刻 flush —— 保持"ACK 搭响应便车"的既有优化（§二十二·九）。
+        session.ensureScheduled();
 
         // 默认不在这里 flush：ACK 由业务响应（writeOutByteBuf 的任务）或 10ms 定时器带走。
         // 立刻 flush 会让 ACK 单独占一个数据报（实测每请求-响应 2 报，见 FLUSH_AFTER_INPUT）。
@@ -280,7 +310,7 @@ public class KcpInboundHandler extends SimpleChannelInboundHandler<DatagramPacke
         }
 
         // 使用前校验（D5）：归属的可靠会话可能已经关了。事件路径只是加速，
-        // 不变量必须由这里保证（事件走 submitNonCritical，关服时允许丢弃）。
+        // 不变量必须由这里保证（事件走 submitDroppable，关服时允许丢弃）。
         if (!isReliableSessionAlive(session)) {
             sessionManager.recordDroppedOrphanedMessage();
             EngineLogger.defaultLog.warn("<{}> 来自 {}（conv={}）的消息被丢弃并关闭该会话：认领它的可靠会话"

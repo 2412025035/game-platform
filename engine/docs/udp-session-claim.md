@@ -220,7 +220,7 @@ UDP 会话由数据报的**源地址**建立（`UdpSessionManager.openSession`�
 **每个已认领的业务数据报**上跑，所以它必须便宜；实测它便宜。
 
 **为什么不能只靠 `SessionCloseEvent`**：`EventBusProvider:73` 的分发走
-`SessionRequestLane.submitNonCritical`，注释明确写着"会话事件可重算，**关服时允许丢弃**"。
+`SessionRequestLane.submitDroppable`，注释明确写着"会话事件可重算，**关服时允许丢弃**"。
 丢掉的后果不是"少关一个会话"，而是**玩家已离线、而 UDP 会话仍然 `validated` 且能发业务消息**
 —— 正是 D5 要避免的"离线玩家的操作还能到达业务"。
 
@@ -349,7 +349,7 @@ UDP 会话由数据报的**源地址**建立（`UdpSessionManager.openSession`�
   post（`SessionManager:231`）；订阅用 `registerByReflection` 扫 `@Subscribe`
   （`EventBus:46`）；跨引擎查会话用 **`TransportManager.getSession(SessionIdentifier)`**
   （已是 public，`TransportManager:295`）。**不用改 `SessionManager` 家族。**
-- **为什么不能只靠事件**：事件分发走 `submitNonCritical`，**关服时允许丢弃**
+- **为什么不能只靠事件**：事件分发走 `submitDroppable`，**关服时允许丢弃**
   （`EventBusProvider:73`）→ 会 fail-open（离线玩家仍能发业务消息）。
 - **为什么不做反向**：UDP 是实时通道，它消失不该让玩家掉线；玩家重新申请一张票即可。
 - **为什么关闭要幂等**：关服时 `TransportManager` 逆序关各引擎，UDP 会话可能已经不在 →

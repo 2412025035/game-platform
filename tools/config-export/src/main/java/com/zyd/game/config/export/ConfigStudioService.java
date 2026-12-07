@@ -32,7 +32,7 @@ import java.util.stream.Stream;
  * <p><b>并发</b>：无状态（{@link SheetSource} 每次新建工作簿读取器）；同一产物目录的导出
  * 由调用方串行化（这不是热路径）。
  */
-public final class ConfigStudioService {
+public final class ConfigStudioService implements StudioBackend {
 
     private final SheetSource source;
 

@@ -1,22 +1,21 @@
 package com.zyd.game.engine.handler;
 
+import com.zyd.game.engine.GameServerEngine;
 import com.zyd.game.engine.api.core.Command;
 import com.zyd.game.engine.api.core.LifecycleStage;
+import com.zyd.game.engine.api.exception.IllegalRequestTypeException;
 import com.zyd.game.engine.api.handler.MessageHandler;
 import com.zyd.game.engine.api.handler.MessageHandlerBase;
 import com.zyd.game.engine.api.log.EngineLogger;
-import com.zyd.game.engine.GameServerEngine;
-import com.zyd.game.engine.api.exception.IllegalRequestTypeException;
 import com.zyd.game.engine.api.message.cmd.CmdPbResponse;
+import com.zyd.game.engine.handler.admin.AdminMessageHandler;
+import com.zyd.game.engine.handler.cmd.CmdPbMessageHandler;
 
 import java.lang.reflect.Constructor;
 import java.lang.reflect.InvocationTargetException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-
-import com.zyd.game.engine.handler.admin.AdminMessageHandler;
-import com.zyd.game.engine.handler.cmd.CmdPbMessageHandler;
 
 /**
  * 消息处理器工厂，根据消息类型(byte)创建和管理对应的 {@link MessageHandler}。
@@ -54,6 +53,8 @@ public class MessageHandlerFactory extends Command {
 	@Override
 	protected void _executeOnce() throws Throwable {
 		MessageHandlerFactoryConfig config = MessageHandlerFactoryConfig.fromYaml(server.getConfig().getMessageHandlerFactoryYaml());
+		// 新批次（P0-6）：两个 CmdPb 处理器读的是同一批 proto 路径，本批次只允许实际加载一次。
+		server.protoResourceLoadState().beginBatch();
 		this.messageHandlers = new MessageHandlerBase[config.messageHandlerInfos.length];
 		for (byte i = 0; i < messageHandlers.length; i++) {
 			if (config.messageHandlerInfos[i] == null) {
@@ -141,6 +142,9 @@ public class MessageHandlerFactory extends Command {
 	 *         调用方必须把它当失败回给 GM，而不是记日志了事
 	 */
 	public ResourceReloadReport reload() {
+		// 每次 reload 是一个新批次（P0-6）：必须重置，否则「第二次 reload_proto」会被当成
+		// 「同一批次已经加载过」而静默跳过 —— 那正好把「重载协议文件」这个命令变成空操作。
+		server.protoResourceLoadState().beginBatch();
 		return reloadHandlers(this.messageHandlers);
 	}
 

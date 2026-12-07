@@ -1,12 +1,14 @@
 package com.zyd.game.misc.config;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertNotNull;
-import static org.junit.Assert.assertNull;
-import static org.junit.Assert.assertTrue;
-import static org.junit.Assert.fail;
+import com.zyd.game.jdbc.DataAccessException;
+import com.zyd.game.jdbc.DriverManagerDataSource;
+import com.zyd.game.jdbc.Jdbc;
+import org.junit.Assume;
+import org.junit.Before;
+import org.junit.BeforeClass;
+import org.junit.Test;
 
+import javax.sql.DataSource;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -19,16 +21,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Properties;
 
-import javax.sql.DataSource;
-
-import org.junit.Assume;
-import org.junit.Before;
-import org.junit.BeforeClass;
-import org.junit.Test;
-
-import com.zyd.game.jdbc.DataAccessException;
-import com.zyd.game.jdbc.DriverManagerDataSource;
-import com.zyd.game.jdbc.Jdbc;
+import static org.junit.Assert.*;
 
 /**
  * <b>真实数据库上的配置缓存契约</b>：验证 {@link JdbcConfigRowSource} 与两张表的实际列布局能对上。

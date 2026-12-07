@@ -2,7 +2,6 @@ package com.zyd.game.actor.internal;
 
 import com.zyd.game.actor.ActorKey;
 import com.zyd.game.actor.ActorMessage;
-import com.zyd.game.actor.ActorMessageLevel;
 import com.zyd.game.actor.ActorRuntimeProfile;
 import com.zyd.game.actor.ActorShutdownDisposition;
 import com.zyd.game.actor.ManagedActor;
@@ -71,7 +70,7 @@ public class ActorPassivationSemanticsTest {
                         }));
                 String actorId = "passivationsemantics:test:d" + i;
                 runtime.submitAction(actorId, actor -> {
-                }, ActorMessageLevel.CRITICAL, ActorShutdownDisposition.MUST_CONSUME);
+                }, ActorShutdownDisposition.MUST_CONSUME);
                 ActorRuntimeTestSupport.sleepMillisUninterruptibly(20L);
 
                 Object mailbox = ActorRuntimeTestSupport.mailboxMapOf(runtime).get(actorId);
@@ -210,7 +209,7 @@ public class ActorPassivationSemanticsTest {
             String actorId = "passivationsemantics:test:rearm";
             CountDownLatch firstRan = new CountDownLatch(1);
             runtime.submitAction(actorId, actor -> firstRan.countDown(),
-                    ActorMessageLevel.CRITICAL, ActorShutdownDisposition.MUST_CONSUME);
+                    ActorShutdownDisposition.MUST_CONSUME);
             assertTrue("首条消息应执行", firstRan.await(10, TimeUnit.SECONDS));
 
             Object mailbox = ActorRuntimeTestSupport.mailboxMapOf(runtime).get(actorId);
@@ -274,7 +273,7 @@ public class ActorPassivationSemanticsTest {
             runtime.submitAction(actorId, a -> {
                 ((StatefulCounterActor) a).setState(1);
                 firstRan.countDown();
-            }, ActorMessageLevel.CRITICAL, ActorShutdownDisposition.MUST_CONSUME);
+            }, ActorShutdownDisposition.MUST_CONSUME);
             assertTrue("初始化消息应执行", firstRan.await(10, TimeUnit.SECONDS));
 
             Object mailbox = ActorRuntimeTestSupport.mailboxMapOf(runtime).get(actorId);
@@ -289,7 +288,7 @@ public class ActorPassivationSemanticsTest {
             runtime.submitAction(actorId, a -> {
                 ((StatefulCounterActor) a).setState(2);
                 secondRan.countDown();
-            }, ActorMessageLevel.CRITICAL, ActorShutdownDisposition.MUST_CONSUME);
+            }, ActorShutdownDisposition.MUST_CONSUME);
 
             // 放行 passivation：它保存了 state=1，但队列里已有 M1（会改成 2）→ 不得标「已保存」。
             allowPassivation.countDown();
@@ -382,7 +381,7 @@ public class ActorPassivationSemanticsTest {
         }
 
         private void dispatch(String actorId) {
-            submitActorCritical(ActorKey.decode(actorId), actor -> {
+            submitActor(ActorKey.decode(actorId), actor -> {
             });
         }
 

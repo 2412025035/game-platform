@@ -75,6 +75,7 @@ module com.zyd.game.engine.api {
     exports com.zyd.game.engine.api.message.admin;
     exports com.zyd.game.engine.api.message.pingpong;
     exports com.zyd.game.engine.api.message.cmd;
+    exports com.zyd.game.engine.api.metrics;
     exports com.zyd.game.engine.api.observer;
     exports com.zyd.game.engine.api.session;
 }

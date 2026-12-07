@@ -27,13 +27,6 @@ public interface ActorMessage<R> extends Supplier<R> {
     }
 
     /**
-     * 消息重要级别。我默认按关键消息处理：把降级做成显式选择。
-     */
-    default ActorMessageLevel level() {
-        return ActorMessageLevel.CRITICAL;
-    }
-
-    /**
      * 关闭阶段处理语义。我默认必须消费：关服时静默丢消息比慢一点更糟。
      */
     default ActorShutdownDisposition shutdownDisposition() {

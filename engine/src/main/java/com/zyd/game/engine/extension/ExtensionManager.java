@@ -1,13 +1,13 @@
 package com.zyd.game.engine.extension;
 
 import java.lang.reflect.Constructor;
+import java.lang.reflect.InvocationTargetException;
 import java.util.EnumMap;
 
 import com.zyd.game.engine.core.ListCommand;
 import com.zyd.game.engine.api.core.LifecycleStage;
 import com.zyd.game.engine.api.extension.Extension;
 import com.zyd.game.engine.api.extension.ExtensionObserver;
-import com.zyd.game.engine.api.log.EngineLogger;
 import com.zyd.game.engine.GameServerEngine;
 import com.zyd.game.engine.extension.ExtensionFactoryConfig.ExtensionConfig;
 import com.zyd.game.engine.extension.request.CmdRequestDispatcher;
@@ -60,16 +60,13 @@ public class ExtensionManager extends ListCommand {
 		this.extensionObserver = createExtensionObserverInstance(config.extensionObserverClassName);
 		this.extensionObserver.beforeExtensionsInit();
 		// 根据配置加载Extension
-		//Map<Integer, Extension> tmpMap = new HashMap<>(config.extensionConfigList.size());
+		// 【不在这里 catch】（P0-4，2026-12-04）：过去某个扩展构造失败只打一条 error 就继续，
+		// 于是服务照常"起来了"，但发往这个扩展的 cmd 全部查无处理器 —— 失败模式是「业务静默不可用」。
+		// 现在让异常带着 id / 类名 / 根因抛出去：命令链回滚、启动失败，端口也不会对外。
 		for (ExtensionConfig extensionConfig : config.extensionConfigList) {
-			try {
-				Extension extension = createExtensionInstance(extensionConfig.className, extensionConfig.id);
-				extension.setServerContext(server);
-				addCommand(extension);
-				//tmpMap.put(extension.id, extension);
-			} catch (Throwable t) {
-				EngineLogger.defaultLog.error("<ExtensionManager> create extension(id:{}) error.", extensionConfig.id, t);
-			}
+			Extension extension = createExtensionInstance(extensionConfig.className, extensionConfig.id);
+			extension.setServerContext(server);
+			addCommand(extension);
 		}
 	}
 
@@ -118,12 +115,47 @@ public class ExtensionManager extends ListCommand {
 		return (T) constructor.newInstance();
 	}
 
+	/**
+	 * 按配置创建单个扩展实例。
+	 * <p>
+	 * <b>失败语义：一律抛，且带定位</b>（P0-4，2026-12-04）。过去这里把
+	 * {@code InvocationTargetException} 原样往上带，而它的 {@code getMessage()} 是 {@code null}
+	 * （与 {@code MessageHandlerFactory} 修过的是同一个坑）—— 控制台上只会出现一句没有内容的异常。
+	 * 现在拆出根因，并在消息里给出「哪个 id、哪个类、需要什么构造签名」。
+	 *
+	 * @param className 配置里的全限定类名（不能为空白）
+	 * @param id        配置里的扩展 id
+	 * @return 扩展实例（非 {@code null}）
+	 * @throws IllegalStateException 类不存在 / 缺 {@code (int)} 构造器 / 构造器抛异常
+	 */
 	@SuppressWarnings("unchecked")
 	private static <T> T createExtensionInstance(String className, int id) throws Throwable {
-		Class<?> clazz = Class.forName(className);
-		Constructor<?> constructor = clazz.getDeclaredConstructor(int.class);
+		if (className == null || className.trim().isEmpty()) {
+			throw new IllegalStateException("<ExtensionManager> 扩展 id=" + id + " 没有配置 className："
+					+ "extension.yaml 的 extensionFactory.extensions 每一项都必须写全限定类名。");
+		}
+		String trimmed = className.trim();
+		Class<?> clazz;
+		try {
+			clazz = Class.forName(trimmed);
+		} catch (ClassNotFoundException e) {
+			throw new IllegalStateException("<ExtensionManager> 扩展 id=" + id + " 的类不存在: " + trimmed
+					+ "（请检查 extension.yaml 里的全限定类名）", e);
+		}
+		Constructor<?> constructor;
+		try {
+			constructor = clazz.getDeclaredConstructor(int.class);
+		} catch (NoSuchMethodException e) {
+			throw new IllegalStateException("<ExtensionManager> 扩展 id=" + id + " 的类 " + trimmed
+					+ " 缺少可访问的 (int id) 构造器（扩展的构造签名由运行时约定为 (int)）。", e);
+		}
 		constructor.setAccessible(true);
-		return (T) constructor.newInstance(id);
+		try {
+			return (T) constructor.newInstance(id);
+		} catch (InvocationTargetException e) {			Throwable cause = e.getCause() == null ? e : e.getCause();
+			throw new IllegalStateException("<ExtensionManager> 创建扩展失败: id=" + id + " -> " + trimmed
+					+ "。根因: " + cause, cause);
+		}
 	}
 
 }

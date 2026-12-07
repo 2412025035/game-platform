@@ -14,7 +14,6 @@ import java.util.concurrent.TimeUnit;
 import org.junit.Test;
 
 import com.zyd.game.actor.pool.ActorMailboxConfig;
-import com.zyd.game.actor.pool.ActorMessageLevel;
 import com.zyd.game.actor.pool.ActorRuntimeProfile;
 import com.zyd.game.actor.pool.ActorShutdownDisposition;
 
@@ -86,7 +85,7 @@ public class ActorMailboxBackpressureTest {
                 awaitQuietly(releaseFirst);
                 order.add(1);
                 firstDone.countDown();
-            }, ActorMessageLevel.CRITICAL, ActorShutdownDisposition.MUST_CONSUME);
+            }, ActorShutdownDisposition.MUST_CONSUME);
 
             assertTrue("第 1 条任务没有开始执行（runtime 没调度起来？）",
                     firstStarted.await(WAIT_SECONDS, TimeUnit.SECONDS));
@@ -101,7 +100,7 @@ public class ActorMailboxBackpressureTest {
                     runtime.submit(ACTOR_ID, () -> {
                         order.add(value);
                         latch.countDown();
-                    }, ActorMessageLevel.CRITICAL, ActorShutdownDisposition.MUST_CONSUME);
+                    }, ActorShutdownDisposition.MUST_CONSUME);
                     accepted++;
                     done.add(latch);
                 } catch (RejectedExecutionException e) {

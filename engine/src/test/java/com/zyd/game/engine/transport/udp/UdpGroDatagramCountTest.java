@@ -1,7 +1,14 @@
 package com.zyd.game.engine.transport.udp;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertTrue;
+import com.zyd.game.engine.GameServerEngine;
+import com.zyd.game.engine.config.SystemPropertyKeys;
+import com.zyd.game.engine.message.cmd.CmdWireFixture;
+import com.zyd.game.engine.transport.TransportManager;
+import io.netty.channel.epoll.Epoll;
+import org.junit.After;
+import org.junit.Assume;
+import org.junit.Before;
+import org.junit.Test;
 
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
@@ -10,17 +17,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
-import org.junit.After;
-import org.junit.Assume;
-import org.junit.Before;
-import org.junit.Test;
-
-import com.zyd.game.engine.GameServerEngine;
-import com.zyd.game.engine.config.SystemPropertyKeys;
-import com.zyd.game.engine.message.cmd.CmdWireFixture;
-import com.zyd.game.engine.transport.TransportManager;
-
-import io.netty.channel.epoll.Epoll;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 
 /**
  * <b>端到端（仅 Linux/epoll）：开了 {@code udp.gro} 之后，N 个数据报仍然是 N 条 —— 不丢、不合并。</b>

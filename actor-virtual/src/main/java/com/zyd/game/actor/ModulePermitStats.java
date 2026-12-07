@@ -1,7 +1,6 @@
 package com.zyd.game.actor;
 
 import com.zyd.game.actor.internal.ModulePermitGate;
-import com.zyd.game.actor.internal.ModulePermitReporter;
 
 /**
  * 单个模块的并发额度快照（<b>只读观测出口</b>）。我把"额度、在用、被拒次数"放在一起，读的人不必再拼。

@@ -2,7 +2,6 @@ package com.zyd.game.actor.internal;
 
 import com.zyd.game.actor.ActorAction;
 import com.zyd.game.actor.ActorLog;
-import com.zyd.game.actor.ActorMessageLevel;
 import com.zyd.game.actor.ActorShutdownDisposition;
 import com.zyd.game.actor.ManagedActor;
 
@@ -10,22 +9,18 @@ import com.zyd.game.actor.ManagedActor;
  * 操作型消息（有状态 actor）。我让框架注入实例，业务只写"做什么"。
  *
  * @param action              业务操作体。
- * @param level               入队时固化级别。
  * @param shutdownDisposition 关闭阶段处理语义。
  */
 public record PendingActorAction(
         ActorAction<ManagedActor> action,
-        ActorMessageLevel level,
         ActorShutdownDisposition shutdownDisposition
 ) implements PendingItem {
 
     public PendingActorAction(
             ActorAction<ManagedActor> action,
-            ActorMessageLevel level,
             ActorShutdownDisposition shutdownDisposition
     ) {
         this.action = action;
-        this.level = ActorMessageLevel.normalize(level);
         this.shutdownDisposition = ActorShutdownDisposition.normalize(shutdownDisposition);
     }
 
@@ -39,14 +34,12 @@ public record PendingActorAction(
         try {
             action.run(actor);
         } catch (Throwable t) {
-            ActorLog.defaultLog.error(
-                    "<ActorRuntime> actor action failure, actorId={}, level={}", actorId, level, t);
+            ActorLog.defaultLog.error("<ActorRuntime> actor action failure, actorId={}", actorId, t);
         }
     }
 
     @Override
     public void fail(String actorId, Throwable cause) {
-        ActorLog.defaultLog.error(
-                "<ActorRuntime> actor action dropped, actorId={}, level={}", actorId, level, cause);
+        ActorLog.defaultLog.error("<ActorRuntime> actor action dropped, actorId={}", actorId, cause);
     }
 }
