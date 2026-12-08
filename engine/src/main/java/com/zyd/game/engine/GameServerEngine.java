@@ -28,6 +28,7 @@ import com.zyd.game.engine.observer.ServerObserverManager;
 import com.zyd.game.engine.session.EventBusProvider;
 import com.zyd.game.engine.session.SessionRequestLane;
 import com.zyd.game.engine.session.SessionRequestLaneCommand;
+import com.zyd.game.engine.session.SessionRuntimeView;
 import com.zyd.game.engine.transport.TransportManager;
 import com.zyd.game.engine.transport.kcp.KcpSessionKeyRegistry;
 import com.zyd.game.engine.transport.udp.UdpClaimRegistry;
@@ -62,7 +63,7 @@ import java.util.concurrent.locks.ReentrantLock;
  * @see LifecycleStage
  * @see StartAttemptGate
  */
-public class GameServerEngine implements ServerContext {
+public class GameServerEngine implements ServerContext, SessionRuntimeView {
 
 	/**
 	 * 关闭流程线程名，命名风格是 {@code <模块>-<用途>}（与 actor 的
@@ -171,7 +172,7 @@ public class GameServerEngine implements ServerContext {
 		this.config = new EngineConfig();
 		this.threadTrack = new ThreadUsageTracker();
 		this.serverObserverManager = new ServerObserverManager(this);
-		this.eventBusProvider = new EventBusProvider(this);
+		this.eventBusProvider = new EventBusProvider();
 		this.extensionManager = new ExtensionManager(this);
 		this.messageHandlerFactory = new MessageHandlerFactory(this);
 		this.protoResourceLoadState = new ProtoResourceLoadState();

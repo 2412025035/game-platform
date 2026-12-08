@@ -6,6 +6,7 @@ import com.zyd.game.engine.api.log.EngineLogger;
 import com.zyd.game.engine.api.message.Response;
 import com.zyd.game.engine.api.session.Session;
 import com.zyd.game.engine.api.session.SessionIdentifier;
+import com.zyd.game.engine.session.SessionImpl;
 import com.zyd.game.engine.config.EngineConfigYaml;
 import com.zyd.game.engine.core.ListCommand;
 import com.zyd.game.engine.transport.kcp.KcpAead;
@@ -21,6 +22,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * 传输层管理器（引擎命令链上的一个 {@link ListCommand}）：持有并驱动<b>具体传输引擎</b>，
@@ -84,6 +86,14 @@ public class TransportManager extends ListCommand {
      * 而"没有引擎可发"本来就是合法的中间状态（空列表 = 没人收）。见类注释。
      */
     private List<AbstractTransportEngine> transportEngines = Collections.emptyList();
+
+    /**
+     * 会话 → 引擎归属索引（P1-4，2026-12-07）。由 {@code SessionOwnershipListener} 维护
+     * （会话建立时 put、关闭时按"同一会话对象"remove）。
+     * <p>
+     * 只在 {@link #findOwner} 里读；热路径从"遍历引擎"降到"一次哈希查找 + 一次值语义校验"。
+     */
+    private final ConcurrentHashMap<Integer, Owner> ownerBySessionId = new ConcurrentHashMap<>();
 
     /**
      * UDP 会话认领凭证登记表；<b>{@code null} = 本引擎没有 UDP 端点</b>。
@@ -568,6 +578,13 @@ public class TransportManager extends ListCommand {
 		owner.getSessionManager().closeSessionAsync(identifier, reason, delayMS);
 	}
 
+	@Override
+	protected void _afterRollbackOnce() {
+		// P1-4：清空归属索引。关闭路径会摘掉大部分条目，但回滚时被取消的调度任务里
+		// 可能还有未处理的关闭任务（它们不会触发监听），这里清一次，避免留下陈旧条目。
+		ownerBySessionId.clear();
+	}
+
 	/**
 	 * 发响应：按"哪个引擎拥有这个会话"分组，每个引擎只序列化一次。
 	 *
@@ -590,10 +607,10 @@ public class TransportManager extends ListCommand {
 	 * 单引擎部署（最常见形态）直接转发，不再分配"按引擎分组"的临时 {@code ArrayList}。
 	 * 只有"多引擎 + 多收件人"才走分组，复杂度与改造前一致（引擎数通常是 2~4）。
 	 * <p>
-	 * <b>为什么没有做"会话 → 引擎"全局索引</b>：那需要会话注册/关闭的生命周期钩子
-	 * （在 {@code session} 与 {@code transport} 之间再加一层跨包回调）。在引擎数只有 2~4 的
-	 * 真实部署里，单收件人快路径已经把热路径降到"引擎数次哈希查找"，索引的收益不足以抵消
-	 * "索引与真表可能不一致"的风险；引擎数上到两位数再补（见 {@code docs/06-backlog.md}）。
+	 * <b>归属索引（P1-4，2026-12-07 补齐）</b>：{@link #findOwner} 先查
+	 * {@code sessionIdKey → 引擎} 索引（命中后仍做一次值语义校验），
+	 * 缺失/过期才回落到"遍历引擎"并修正索引。索引由传输引擎通过
+	 * {@code SessionOwnershipListener} 维护（会话建立时写、关闭时按同一会话对象删）。
 	 */
 	public void sendResponse(Response response, SessionIdentifier... recipients) {
 		if (recipients == null || recipients.length == 0) {
@@ -677,16 +694,82 @@ public class TransportManager extends ListCommand {
 		return Collections.unmodifiableList(transportEngines);
 	}
 
-	/** 会话归属的引擎；不在任何引擎里时返回 {@code null}。 */
-	private AbstractTransportEngine findOwner(SessionIdentifier identifier) {		if (identifier == null) {
+	/**
+	 * 会话归属的引擎（P1-4 全局索引，2026-12-07）。
+	 * <p>
+	 * <b>快路径</b>：先查 {@code sessionIdKey → Owner} 索引，命中后仍用
+	 * {@code getSessionImpl(identifier)} 校验一次（值语义：id + 注册时间）——
+	 * 这一步防的是"会话 id 被回收重用"和"索引与真表短暂不一致"。
+	 * <p>
+	 * <b>慢路径</b>：索引缺失/过期时线性扫一次并<b>修正索引</b>（自愈）。
+	 * 慢路径只在"会话刚建立但索引还没写"或"刚关闭但索引还没摘"的窗口里发生，
+	 * 正常热路径不会走到。
+	 * <p>
+	 * 索引由 {@code AbstractTransportEngine} 通过 {@code SessionOwnershipListener} 维护，
+	 * 见 {@code SessionManager#setOwnershipListener}。
+	 */
+	private AbstractTransportEngine findOwner(SessionIdentifier identifier) {
+		if (identifier == null) {
 			return null;
 		}
+		int sessionIdKey = identifier.getSessionIdKey();
+		Owner indexed = ownerBySessionId.get(sessionIdKey);
+		if (indexed != null) {
+			if (indexed.engine.getSessionManager().getSessionImpl(identifier) != null) {
+				return indexed.engine;
+			}
+			// 过期（id 被回收重用 / 会话已关但索引还没摘）：清掉，避免下次再走错。
+			ownerBySessionId.remove(sessionIdKey, indexed);
+		}
 		for (AbstractTransportEngine engine : transportEngines) {
-			if (engine.getSessionManager().getSessionImpl(identifier) != null) {
+			SessionImpl session = engine.getSessionManager().getSessionImpl(identifier);
+			if (session != null) {
+				ownerBySessionId.put(sessionIdKey, new Owner(engine, session));
 				return engine;
 			}
 		}
 		return null;
+	}
+
+	/**
+	 * 记录"这个会话属于这个引擎"（由传输引擎通过 {@code SessionOwnershipListener} 调用）。
+	 * <p>
+	 * <b>包内可见</b>：只有 {@code AbstractTransportEngine} 该调它。
+	 */
+	void indexSession(AbstractTransportEngine engine, SessionImpl session) {
+		ownerBySessionId.put(session.getSessionIdKey(), new Owner(engine, session));
+	}
+
+	/**
+	 * 摘掉会话的归属索引（由传输引擎在会话关闭后调用）。
+	 * <p>
+	 * <b>必须比较"是不是同一个会话对象"</b>：session id 会被回收重用，若只按引擎做
+	 * {@code remove(key, engine)}，旧会话关闭时会把<b>新会话</b>的索引删掉
+	 * （结果只是退回慢路径，但会让热路径变慢，且掩盖"索引是对的"这个事实）。
+	 * {@link Owner} 没有覆写 {@code equals}，所以这里的 {@code remove(key, owner)} 按<b>引用</b>比较。
+	 */
+	void unindexSession(SessionImpl session) {
+		int sessionIdKey = session.getSessionIdKey();
+		Owner indexed = ownerBySessionId.get(sessionIdKey);
+		if (indexed != null && indexed.session == session) {
+			ownerBySessionId.remove(sessionIdKey, indexed);
+		}
+	}
+
+	/**
+	 * 会话归属索引项：引擎 + <b>那个具体的会话对象</b>。
+	 * <p>
+	 * 不覆写 {@code equals}（保持引用相等）：{@code SessionImpl.equals} 只比较 session id，
+	 * 用它做"同一会话"的判据会把"id 被重用后的新会话"误判成旧会话。
+	 */
+	private static final class Owner {
+		private final AbstractTransportEngine engine;
+		private final SessionImpl session;
+
+		private Owner(AbstractTransportEngine engine, SessionImpl session) {
+			this.engine = engine;
+			this.session = session;
+		}
 	}
 
 	/** 全部引擎的在线会话总数（两个协议各自的会话都算）。 */

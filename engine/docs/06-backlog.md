@@ -221,45 +221,129 @@
     并保证 `KcpTransportRoundTripTest` / `KcpAeadTransportRoundTripTest` /
     `KcpPerSessionKeyTransportRoundTripTest` 全绿。
 
-13. **"会话 → 引擎"全局路由索引未落地（P1-4 的部分交付，2026-12-07 记录）**：
+13. **"会话 → 引擎"全局路由索引：已落地（2026-12-07）**：
     已交付：① **单收件人快路径**（`TransportManager.sendResponse`，请求-响应占绝大多数）；
     ② **单引擎快路径**（不分配"按引擎分组"的临时 `ArrayList`）；
     ③ **`null` 收件人在 `getData` 之前过滤**（`AbstractTransportEngine`）—— 这是一个真实的
     引用计数泄漏：`getData(n)` 按人数 retain，而发送循环跳过 `null` 槽位，被跳过的那一份
-    没有任何人释放。守卫：`TransportNullRecipientTest`（1:1：关掉过滤 → `expected:<1> but was:<2>`）。
-    **未交付**：`ConcurrentHashMap<sessionId, engine>` 形式的全局索引。阻塞点：
-    - 需要**会话生命周期钩子**（`SessionManager.addSessionImpl` / `onSessionClosed`）；
-      而 `session` 包不能反向依赖 `transport` 包（`PackageStructureTest` 禁止新增双向边），
-      只能新增一个 `session` 包内的监听接口、由 `AbstractTransportEngine` 注入实现 ——
-      新增了一层跨包回调，回调里还要处理"索引与真表不一致"（会话 id 会被回收重用）。
-    - 收益边界：真实部署的端点数通常是 2~4，单收件人快路径已是"引擎数次 `ConcurrentHashMap` 查表"。
-    **判据（落地时）**：`MultiTransportServeTest` 增加"引擎数 ≥ 5"的路由断言；
-    并保证 `TransportNullRecipientTest`、`TransportManagerSendResponseTest` 全绿。
-14. **P2-4 的"强类型 PB 分发"与"可选帧压缩"未落地（2026-12-07 记录）**：
+    没有任何人释放。守卫：`TransportNullRecipientTest`（1:1：关掉过滤 → `expected:<1> but was:<2>`）；
+    ④ **全局索引**：`TransportManager.ownerBySessionId`（`Integer → Owner`，`Owner` = 引擎 + **那个
+    具体的会话对象**）。
+    **接线方式**（原本的阻塞点是包依赖，现在按"接口放 session 包、实现由 transport 注入"解开）：
+    `session.SessionOwnershipListener`（`session` 包内的接口 + `NOOP`）→
+    `ISessionManager.setOwnershipListener`（`default` 空实现，兼容其它实现）→
+    `SessionManager` 在 `addSessionImpl` 末尾与 `closeSession` 的成功分支末尾回调 →
+    `AbstractTransportEngine` 构造期注册匿名实现，转调 `TransportManager.indexSession/unindexSession`。
+    包依赖方向没变：`session` 不 import `transport`，`PackageStructureTest` 不需要新增登记边。
+    **两条正确性约束**（都不是可选的）：
+    - **摘索引必须按"同一个会话对象"删**：`SessionImpl` 的 id 来自静态自增计数器，会话关闭后可被
+      后续会话拿到同一个值（`getRegisterTimeNS` 才是真正的区分项）。若按 key 直接 `remove`，
+      **旧会话迟到的关闭通知会把新会话的索引删掉** —— 后果只是退回慢路径，但"索引是对的"这个事实就没法观察了。
+      `Owner` 因此**不覆写 `equals`**，`remove(key, owner)` 退化为引用比较。
+    - **命中后仍要校验一次**：`findOwner` 命中索引后调 `getSessionImpl(identifier)`（值语义：id + 注册时间），
+      失败就 `remove(key, indexed)` 并落到慢路径。防的是"会话已关但监听没跑到"和"id 刚被重用"。
+      慢路径扫到属主后**回写索引**（自愈），所以正常热路径不会反复走慢路径。
+    **判据**：`TransportOwnerIndexTest`（3 条：索引命中、只摘同一实例、陈旧索引被清除）；
+    `MultiTransportServeTest` 的端点从 3 增到 **5**（新增两个 TCP 端点 + 第 4/5 端点回包断言）；
+    `TransportNullRecipientTest`、`TransportManagerSendResponseTest` 全绿。
+    **敏感性验证的坑（第一版用例是假绿）**：初版 `unindexRemovesOnlyTheSameSessionInstance` 用两个
+    **自然构造**的会话对比，它们的 id 必然不同，于是"按 key 删"和"按同一对象删"表现完全一样 ——
+    注入缺陷后仍 3/3 全绿，等于没测。正确做法是造出 **id 重用**：匿名子类覆写 `getSessionIdKey()`
+    返回同一个固定 id（`getSessionIdKey` 不是 `final`，不需要反射改 final 字段）。改成这样后注入缺陷
+    立刻红：`expected same:<SessionImpl[sessionId=3 ...]> was not:<null>`。**教训**：
+    "敏感性验证不过"时先在用例里找原因，别急着重写生产代码。
+    **收益边界**（选型时的前提，别把它当普适结论）：真实部署端点通常是 2~4 个，改造前单收件人已经是
+    "引擎数次 `ConcurrentHashMap` 查表"；索引把热路径压到**一次查表 + 一次校验**，是为端点数变多
+    与"按会话关闭/查询"这类非响应路径留的余量，不是吞吐瓶颈的救命开关。
+    **失效条件**：若将来会话表本身改成分片/无锁结构并支持 O(1) 按 id 定位，这层索引就只剩
+    "会话在哪个引擎上"这一个信息，届时可考虑并入会话表。
+14. **P2-4 的"强类型 PB 分发"判定不做、"可选帧压缩"等前置条件（2026-12-07 复核）**：
     已交付：`MonotonicMsgSeqGenerator`（会话级单调递增序号，让 `WITH_SEQ` 的校验**可以真的打开**；
     它是"值必须递增"，不单独提供防重放 —— 防重放还需要两端约定会话级随机起点，见其类注释）。
-    **未交付一：强类型 PB 分发**。现状是所有 CmdPb 都走 `DynamicMessage`（`protobuf-support`
-    的描述符池反射构造），高频 cmd 有装箱与反射开销。落地方案（按风险从低到高）：
-    ① 在 `CmdPbRequestListener` 之前加一个"按 cmd 查静态 `Parser<? extends MessageLite>`"的注册表
-    （引擎实例级，默认空 → 行为与现在逐字节一致）；
-    ② 命中的 cmd 走 `parser.parseFrom(bytes, off, len)`，未命中回落动态实现；
-    ③ 判据：`CmdPbWireFormatTest` + `EngineWireCompatibilityTest` 在"不注册"时必须逐字节不变，
-    注册后同一请求的解码结果与动态实现等价（字段值逐一相等）。
+    **未交付一：强类型 PB 分发 —— 复核后判定"不做"，理由是实测与事实（2026-12-07）**：
+    - **没有对象可登记**：`ProtobufMappingPool` 只给"消息全限定名"，业务消息在运行期由
+      描述符池动态构造；全仓（`platform/` + `server/`）除 `FileDescriptorSet.parseFrom`（读 `.ds` 自身）
+      之外**没有任何生成的 PB 类、也没有任何静态 `Parser`**。原方案"按 cmd 查静态
+      `Parser<? extends MessageLite>`"在本仓库找不到注册对象。
+    - **即使登记了也不会更快**：对外契约交给业务的是 `ProtobufMessage`（`getInt` / `putXxx` /
+      `entrySet` …）。要让静态解析结果满足它，就得写一层 adapter，每次取字段仍要
+      `Descriptor.findFieldByName` + `Message.getField`，与 `DynamicMessage.getField` 同级 ——
+      省下的只有 builder 分配。
+    - **实测成本**（26 字节消息，`test.proto.Outer` 夹具，JDK 25.0.4.1 / protobuf 3.10.0，
+      单线程 200k 次 × 5 轮，预热 5 万次；数字取 5 轮区间）：
+      - `ProtobufMessage.create(name, bytes, off, len)` + `getInt`：**0.27–0.56 µs/条**
+        （未预热的首轮 0.4–1.2 µs，所以引用这个数必须说明"已预热"）；
+      - `DynamicMessage.parseFrom(descriptor, bytes)` + `getField`：0.26–0.39 µs/条 ——
+        比 `newBuilder + mergeFrom + 包装` 快约 20–30%，但那是**不可变**消息，
+        而请求对象现在允许业务 `putXxx`；
+      - 已构建消息上单次 `getInt`：70–106 ns。
+    - **判据**：按每秒 3 000~10 000 条 CmdPb 入站计，0.3–0.6 µs/条占**单核 0.1%~0.6%**；
+      为一个非瓶颈再加一条"可选解码路径"，代价是"两条路径行为可能不一致"，不划算。
+
+    **失效条件**：若单机 CmdPb 入站速率常态超过 **5 万条/秒**（此时上表折算 ≈1.5%~3% 单核，
+    且与 GC/分配叠加），应先做 baseline 压测再决定；那时的第一选择是"请求走不可变 `parseFrom` +
+    只读视图"（已测有 20–30% 收益），而不是静态 Parser 注册表。
     **未交付二：帧压缩**。必须默认关闭、且关闭时**线上字节与现在完全一致**。可选方案：
     在 `MessageTypes` 之外新增一个"压缩外层"类型（不改现有 1 字节类型语义），
     由端点配置 `transportEngines[].compression` 决定是否启用；**不要**往现有帧头塞标志位
     （那会改所有客户端的解析路径，且默认关闭时也要多读一个字节）。
     判据：默认配置下 `CmdPbEndToEndRoundTripTest` / `UdpTransportRoundTripTest` 的字节断言不变。
+    **前置条件（2026-12-07 复核）：这条是协议变更，不是引擎内部重构** ——
+    启用压缩要求**对端也实现**（`windowbench` 的 `PbCodec` 与所有外部客户端）。
+    只改服务端的结果是"开了压缩就连不上"，而默认关闭时它又完全等于没做。
+    因此排期前必须先定：谁来改客户端、灰度期怎么判定"对端已支持"。
+    这也是它一直没动的真实原因，不是工作量。
 
-15. **P2-3 的"内部组件去引擎耦合"只完成了最小切片（2026-12-07 记录）**：
-    已交付：`NewSessionHandler` 改为只依赖 `EngineConfig`（用例 `NewSessionHandlerTest` 证明它
-    可以在不 `new GameServerEngine()` 的前提下单测）。
-    **未交付**：`SessionManager` / `SessionScheduler` / `AbstractInboundHandler` /
-    `CmdPbMessageHandler` / `AdminMessageHandler` 仍直接持有 `GameServerEngine`。
-    建议按"依赖的东西"分批抽：
-    - `SessionScheduler`：只需要线程名与线程追踪（`ThreadUsageTracker` 的登记）→ 注入两个值；
-    - `SessionManager`：配置只读 + 事件总线 + 指标 + 传输层路由 → 抽一个 `SessionRuntimeView`（engine 内部接口）；
-    - 处理器族：`ServerContext` 已经够用，剩下的是"关会话 / 重载资源 / 读 admin 配置"三个能力，
-      可各自作为窄接口注入。
-    约束：`PackageStructureTest` 禁止新增跨包双向边；每抽一个就跑一次全量用例，
-    **不要一次抽完**（回滚成本会很高）。
+15. **P2-3 的"内部组件去引擎耦合"分批推进中（2026-12-07）**：
+    已交付：
+    - `NewSessionHandler` 改为只依赖 `EngineConfig`（用例 `NewSessionHandlerTest` 证明它
+      可以在不 `new GameServerEngine()` 的前提下单测）；
+    - `SessionScheduler` 改为只依赖 `ThreadUsageTracker`（2026-12-07）。它要的东西只有
+      "线程名 + 记账"两样（线程名是类常量），改造前却持着整个 `GameServerEngine`；
+      用例 `SessionSchedulerTest`（2 条：启动后能跑一次性任务 / 回滚后拒绝新任务）
+      直接 `new SessionScheduler(new ThreadUsageTracker())`，不拉起引擎与传输层。
+      **敏感性验证**：把构造函数改回收 `GameServerEngine`，该用例连编译都过不去 ——
+      这正是"不依赖引擎"这个约束的可执行形态。
+    - `SessionManager` / `SessionIdlePolicy` 改为只依赖 `session.SessionRuntimeView`（2026-12-07）。
+      那个视图只有四项：`getConfig()` / `getThreadTrack()` / `getEventBusProvider()` / `metrics()` ——
+      它们就是 `SessionManager` 里 `server.` 的**全部**使用点（`grep 'server\.'` 只有 5 行）。
+      `GameServerEngine` 直接 `implements SessionRuntimeView`（四个访问器签名本就一致），
+      所以生产路径没有新增适配对象、也没有新增包依赖边（`session → config / core / api` 都已存在）。
+      顺带去掉 `EventBusProvider` 那个**存了不读**的 `GameServerEngine` 字段
+      （`@SuppressWarnings("unused")`，全仓零读取点），构造器改为无参。
+      用例 `SessionManagerWiringTest`（4 条，全部不需要引擎）：
+      会话表的**值语义**（sessionId 相同但注册时间不同必须查不到 —— id 会被回收重用）、
+      归属监听在入表**之后**触发、重复 sessionId 抛异常且**不再通知一次**、`null` 监听回落 NOOP。
+      **敏感性验证**（两处注入，命中不同用例）：删掉 `onSessionAdded` → 2 条红
+      （`ownershipListenerSeesNewSession`、`duplicateSessionIdFailsWithoutNotifyingIndexAgain`）；
+      把 `getSessionImpl` 改成只比 sessionId → `sessionTableUsesValueSemantics` 红。
+      **这条用例覆盖不到什么**：`closeSession()` 会把 `SessionCloseEvent` 投进会话 actor 通道，
+      需要 `ActorManager` 已登记模块，所以关闭路径仍未进入本用例 —— 它由
+      `TransportOwnerIndexTest` / `MultiTransportServeTest` 守。
+    - `AdminMessageHandler` 改为只依赖 `handler.admin.AdminRuntimeView`（2026-12-08，第四片）。
+      视图只有五项：`getConfig()` / `getSessionCommonEventBus()` / `closeSession(...)` /
+      `reloadResources()` / `shutdown()` —— 正是它 `engine.` 的全部命中。
+      **为什么不让引擎 `implements` 这个视图**：`closeSession` / `reloadResources` 在引擎上是
+      `getTransportManager().closeSessionAsyn(...)` / `getMessageHandlerFactory().reload()` 两段取链，
+      接口照抄会把 `transport`、`handler` 的具体类型带进来，也等于往引擎门面加公开方法（`getSessionCommonEventBus()`
+      之类一旦公开就是对外契约）。所以接口只声明**动作**，取链集中在静态工厂 `AdminRuntimeView.of(engine)`。
+      **反射契约必须留住**：`MessageHandlerFactory.createInstance` 按
+      `(byte, boolean, GameServerEngine)` 查构造器（对所有处理器统一），所以 3 参构造器保留，只做
+      "把引擎包成视图"这一件事，真正的实现落在包内的 4 参构造器
+      `(byte, boolean, ServerContext, AdminRuntimeView)`。
+      用例 `AdminMessageHandlerTest`（原有 6 条）不再 `new GameServerEngine()`：配置仍是真的
+      （临时 YAML 目录 + `config.execute()`），其余五项用假视图 + `ServerContext` 代理。
+      **敏感性验证**（1:1）：把 `matchesSuperCredentials` 的 `!superAdminConfigured` 判断去掉
+      （恢复 fail-open）→ `unconfiguredDisablesBothChannels`、`halfConfiguredSuperAdminIsDisabled` 红；
+      还原后 6/6 绿。
+    **约束（每一片都适用）**：`PackageStructureTest` 禁止新增**双向**跨包边（单向新增可以，但要在代码注释里说明理由）；每抽一个就跑一次全量用例，**不要一次抽完**（回滚成本会很高）。
+    **未交付 / 下一片的判据（2026-12-08 修正）**：`AbstractInboundHandler` 与 `CmdPbMessageHandler`
+    仍持有 `GameServerEngine`，但**现在抽它们拿不到可验证的收益**，原因在证据里：
+    - `CmdPbMessageHandler` 只用到 `protoResourceLoadState()`，`CmdPbWithSeqMessageHandler` 另外用到
+      `getTransportManager().closeSessionAsyn(...)` —— 两处都能收窄，可是现有用例
+      （`CmdPbProtoPathRequiredTest` / `CmdPbSplitPathsTest`）**必须**经 `MessageHandlerFactory` 才能构造处理器，
+      而那个工厂自己还持有引擎（`server.getConfig()` / `server.protoResourceLoadState()` 共 3 处）。
+      也就是说：先抽处理器 = 改了签名却仍然起引擎，**没有任何用例能证明"去耦生效"**。
+    - 所以下一步应该抽 `MessageHandlerFactory` 自己的依赖（配置 + `ProtoResourceLoadState`），
+      让它能在用例里不带引擎构造；那时 `CmdPbMessageHandler` 的收窄才有判据。
+    - `AbstractInboundHandler` 涉及出站写与传输引擎，放最后。

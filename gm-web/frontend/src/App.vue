@@ -13,6 +13,8 @@ import ItemsView from "./views/ItemsView.vue";
 import GrantView from "./views/GrantView.vue";
 import ParamsView from "./views/ParamsView.vue";
 import MailsView from "./views/MailsView.vue";
+import ConfigTablesView from "./views/ConfigTablesView.vue";
+import { elementLocale, locale, localeOptions, setLocale, t } from "./i18n.js";
 
 const active = ref("info");
 const info = ref(null);
@@ -31,19 +33,21 @@ const views = {
   grant: GrantView,
   params: ParamsView,
   mails: MailsView,
+  tables: ConfigTablesView,
 };
 
-const titles = {
-  info: "概览",
-  audit: "操作记录",
-  items: "用户物品",
-  grant: "物品发放",
-  params: "运营参数",
-  mails: "邮件",
+const titleKeys = {
+  info: "nav.info",
+  audit: "nav.audit",
+  items: "nav.items",
+  grant: "nav.grant",
+  params: "nav.params",
+  mails: "nav.mails",
+  tables: "nav.tables",
 };
 
 const current = computed(() => views[active.value]);
-const title = computed(() => titles[active.value]);
+const title = computed(() => t(titleKeys[active.value]));
 
 async function loadInfo() {
   try {
@@ -99,69 +103,78 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div v-if="!authed" class="login-wrap">
-    <el-card class="login" shadow="never">
-      <div class="brand"><span class="logo">GM</span><span>GM 管理端</span></div>
-      <div class="muted login-note">
-        前端与后端分开部署：这里输入的操作员口令按 HTTP Basic 随每个请求发送，
-        只保存在本标签页的 sessionStorage 里。
-      </div>
-      <el-form @submit.prevent="login">
-        <el-form-item label="操作员">
-          <el-input v-model="username" autocomplete="username" placeholder="gm.security.operators 里的 username" />
-        </el-form-item>
-        <el-form-item label="口令">
-          <!-- 回车由 el-form 的 submit 处理：再挂 keyup.enter 会让同一次回车发两次登录请求 -->
-          <el-input
-            v-model="password"
-            type="password"
-            show-password
-            autocomplete="current-password"
-          />
-        </el-form-item>
-        <el-alert v-if="loginError" :title="loginError" type="error" show-icon :closable="false"
-                  style="margin-bottom: 12px" />
-        <el-button type="primary" native-type="submit" :loading="loggingIn" style="width: 100%">
-          登录
-        </el-button>
-      </el-form>
-      <div class="hint">
-        后端地址由部署目录里的 config.js 决定（<span class="mono">window.__GM_API_BASE__</span>）；
-        前端与后端同源（反向代理）时留空。
-      </div>
-    </el-card>
-  </div>
+  <el-config-provider :locale="elementLocale">
+    <div v-if="!authed" class="login-wrap">
+      <el-card class="login" shadow="never">
+        <div class="brand">
+          <span class="logo">GM</span><span>{{ t("app.brand") }}</span>
+          <span style="flex: 1"></span>
+          <el-select :model-value="locale" size="small" style="width: 104px" @change="setLocale">
+            <el-option v-for="option in localeOptions" :key="option.value"
+                       :label="option.label" :value="option.value" />
+          </el-select>
+        </div>
+        <div class="muted login-note">{{ t("app.login.note") }}</div>
+        <el-form @submit.prevent="login">
+          <el-form-item :label="t('app.login.operator')">
+            <el-input v-model="username" autocomplete="username"
+                      :placeholder="t('app.login.operatorPlaceholder')" />
+          </el-form-item>
+          <el-form-item :label="t('app.login.password')">
+            <!-- 回车由 el-form 的 submit 处理：再挂 keyup.enter 会让同一次回车发两次登录请求 -->
+            <el-input
+              v-model="password"
+              type="password"
+              show-password
+              autocomplete="current-password"
+            />
+          </el-form-item>
+          <el-alert v-if="loginError" :title="loginError" type="error" show-icon :closable="false"
+                    style="margin-bottom: 12px" />
+          <el-button type="primary" native-type="submit" :loading="loggingIn" style="width: 100%">
+            {{ t("app.login.submit") }}
+          </el-button>
+        </el-form>
+        <div class="hint">{{ t("app.login.hint") }}</div>
+      </el-card>
+    </div>
 
-  <div v-else class="shell">
-    <aside class="side">
-      <div class="brand"><span class="logo">GM</span><span>GM 管理端</span></div>
-      <el-menu class="menu" :default-active="active" @select="(key) => (active = key)">
-        <el-menu-item index="info">概览</el-menu-item>
-        <el-menu-item index="audit">操作记录</el-menu-item>
-        <el-menu-item index="items">用户物品</el-menu-item>
-        <el-menu-item index="grant">物品发放</el-menu-item>
-        <el-menu-item index="params">运营参数</el-menu-item>
-        <el-menu-item index="mails">邮件</el-menu-item>
-      </el-menu>
-      <div class="foot">
-        <div v-if="info">{{ info.name }} {{ info.version }}</div>
-        <div class="mono" v-if="info">JDK {{ info.jdk }}</div>
-        <div class="muted">口令走 HTTP Basic；发放需要 GM_OPERATOR 角色</div>
-      </div>
-    </aside>
+    <div v-else class="shell">
+      <aside class="side">
+        <div class="brand"><span class="logo">GM</span><span>{{ t("app.brand") }}</span></div>
+        <el-menu class="menu" :default-active="active" @select="(key) => (active = key)">
+          <el-menu-item index="info">{{ t("nav.info") }}</el-menu-item>
+          <el-menu-item index="audit">{{ t("nav.audit") }}</el-menu-item>
+          <el-menu-item index="items">{{ t("nav.items") }}</el-menu-item>
+          <el-menu-item index="grant">{{ t("nav.grant") }}</el-menu-item>
+          <el-menu-item index="params">{{ t("nav.params") }}</el-menu-item>
+          <el-menu-item index="mails">{{ t("nav.mails") }}</el-menu-item>
+          <el-menu-item index="tables">{{ t("nav.tables") }}</el-menu-item>
+        </el-menu>
+        <div class="foot">
+          <div v-if="info">{{ info.name }} {{ info.version }}</div>
+          <div class="mono" v-if="info">JDK {{ info.jdk }}</div>
+          <div class="muted">{{ t("app.footer.hint") }}</div>
+        </div>
+      </aside>
 
-    <div class="main">
-      <div class="topbar">
-        <span class="title">{{ title }}</span>
-        <span class="spacer"></span>
-        <el-tag v-if="info" type="info" effect="plain" round>构建 {{ info.version }}</el-tag>
-        <el-button size="small" @click="logout">退出</el-button>
-      </div>
-      <div class="content">
-        <el-alert v-if="error" :title="error" type="error" show-icon :closable="false"
-                  style="margin-bottom: 16px" />
-        <component :is="current" />
+      <div class="main">
+        <div class="topbar">
+          <span class="title">{{ title }}</span>
+          <span class="spacer"></span>
+          <el-select :model-value="locale" size="small" style="width: 104px" @change="setLocale">
+            <el-option v-for="option in localeOptions" :key="option.value"
+                       :label="option.label" :value="option.value" />
+          </el-select>
+          <el-tag v-if="info" type="info" effect="plain" round>{{ t("app.build", { version: info.version }) }}</el-tag>
+          <el-button size="small" @click="logout">{{ t("app.logout") }}</el-button>
+        </div>
+        <div class="content">
+          <el-alert v-if="error" :title="error" type="error" show-icon :closable="false"
+                    style="margin-bottom: 16px" />
+          <component :is="current" />
+        </div>
       </div>
     </div>
-  </div>
+  </el-config-provider>
 </template>

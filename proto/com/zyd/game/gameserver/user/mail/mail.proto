@@ -50,11 +50,13 @@ message MailEntry {
 }
 
 // 上行：拉列表。只返回未撤回、未过期的邮件（已领取的仍然返回）。
+// @req 90_2_0 邮箱列表上行
 message MailListRequest {
   // 最多几封；小于等于 0 用服务端默认值（50）。
   int32 limit = 1;
 }
 
+// @resp 90_2_0 邮箱列表下行
 message MailListResponse {
   repeated MailEntry mails = 1;
   // 未领取的封数（红点用；与 mails 的条数无关 —— 列表可能被 limit 截断）。
@@ -64,10 +66,12 @@ message MailListResponse {
 }
 
 // 上行：标记已读。只记首次已读时间，重复标记不改变时间（幂等）。
+// @req 90_2_1 标记已读上行
 message MailReadRequest {
   repeated int64 mailIds = 1;
 }
 
+// @resp 90_2_1 标记已读下行
 message MailReadResponse {
   // 本次真正标记成功的封数（已读的、别人的、已撤回的不计入）。
   int32 updated = 1;
@@ -76,10 +80,12 @@ message MailReadResponse {
 }
 
 // 上行：领取一封邮件的附件。
+// @req 90_2_2 领取附件上行
 message MailClaimRequest {
   int64 mailId = 1;
 }
 
+// @resp 90_2_2 领取附件下行
 message MailClaimResponse {
   // CLAIMED / NOT_CLAIMABLE / NOT_FOUND / GRANT_REJECTED / CLAIM_UNKNOWN
   // （与 MailboxService.ClaimOutcome 同名；客户端按字符串分支，不解析数字）。

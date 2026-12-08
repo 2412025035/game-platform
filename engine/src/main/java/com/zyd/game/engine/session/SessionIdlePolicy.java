@@ -1,8 +1,6 @@
 package com.zyd.game.engine.session;
 import com.zyd.game.engine.api.session.SessionCloseReason;
 
-import com.zyd.game.engine.GameServerEngine;
-
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -81,12 +79,12 @@ final class SessionIdlePolicy {
      * @param server            运行时门面（取空闲起始 / 空闲周期 / 空闲踢出三项）
      * @param validateTimeoutMS 未验证超时（毫秒）；UDP 端点传的是 {@code udp.claimTimeoutMS}
      */
-    static SessionIdlePolicy fromConfig(GameServerEngine server, long validateTimeoutMS) {
+    static SessionIdlePolicy fromConfig(SessionRuntimeView runtime, long validateTimeoutMS) {
         return new SessionIdlePolicy(
                 TimeUnit.MILLISECONDS.toNanos(validateTimeoutMS),
-                TimeUnit.SECONDS.toNanos(server.getConfig().getSessionIdleStartTimeS()),
-                TimeUnit.MILLISECONDS.toNanos(server.getConfig().getSessionIdleEventPeriodMS()),
-                TimeUnit.SECONDS.toNanos(server.getConfig().getSessionIdleKickoutTimeS()));
+                TimeUnit.SECONDS.toNanos(runtime.getConfig().getSessionIdleStartTimeS()),
+                TimeUnit.MILLISECONDS.toNanos(runtime.getConfig().getSessionIdleEventPeriodMS()),
+                TimeUnit.SECONDS.toNanos(runtime.getConfig().getSessionIdleKickoutTimeS()));
     }
 
     /**

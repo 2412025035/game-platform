@@ -1,12 +1,17 @@
 package com.zyd.game.actor.pool;
 
 import com.zyd.game.actor.pool.internal.ActorManager;
+import com.zyd.game.actor.pool.internal.ModulePermitReporter;
 
 import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Actor 运行时的<b>只读观测出口</b>。我只暴露读数，不提供任何"改"的入口。
+ * Actor 运行时的<b>观测出口</b>。我只暴露读数，不提供任何"改运行态"的入口。
+ * <p>
+ * 唯一一个非读数的方法是 {@link #setPermitExpansionListener}：它<b>不改变</b>调度或额度，
+ * 只是把"已经发生的扩容"再往外送一份（GM / 运维联动）。为什么把它放在这里：
+ * 它与读数同源、同线程（周期上报），放到别处反而要再造一个门面。
  * <p>
  * 为什么单独一个类而不是把方法加在 {@link ActorManager} 上：{@code ActorManager} 是包内实现
  * （不声明 public，避免业务绕过模块契约直接提交）。监控/运维只需要"看"，不需要"改"，
@@ -79,5 +84,21 @@ public final class ActorRuntimeMonitor {
             }
         }
         return null;
+    }
+
+    /**
+     * 注册额度扩容的通知出口（{@code null} = 清除）。GM / 运维联动就接在这里。
+     * <p>
+     * <b>为什么放在观测门面上</b>：这里的语义是"把已经发生的事实再往外送一份"，
+     * 不是"让外部决定要不要扩" —— 扩容的依据（{@code denied > 0}）只有本进程有，
+     * 让 GM 反向修改额度会造成两个写者互相覆盖、且改动无法追溯到某次观测。
+     * <p>
+     * <b>调用线程</b>：回调在 {@code ModulePermitReporter} 的周期线程上同步发生（默认 60 秒一次），
+     * 所以实现里不要做长耗时阻塞；抛出的异常会被降级成 WARN，不会让上报线程退出。
+     *
+     * @param listener 监听器；{@code null} 表示只保留日志、不再外送
+     */
+    public static void setPermitExpansionListener(ActorPermitExpansionListener listener) {
+        ModulePermitReporter.setExpansionListener(listener);
     }
 }

@@ -74,9 +74,9 @@
             <artifactId>data-support</artifactId>
         </dependency>
         <!--
-          配置契约（config-schema）已于 2026-12-07 移出本模块：JSONL 读取与清单校验
-          搬到了 `com.zyd.game.config.tables`。misc 是 GM / 跨服 / 游戏服共用的模型层，
-          不该为了几张内容表背上契约模块。
+          配置契约（config-schema）已于 2026-12-08 删除：JSONL 读取与清单校验
+          搬到了 `com.zyd.game.config.tables`，描述符路径整体下线。
+          misc 是 GM / 跨服 / 游戏服共用的模型层，不该为了几张内容表背上契约模块。
         -->
         <!--
           gson：`misc.writebehind.SpillFormat` 的落盘兜底要用它序列化。

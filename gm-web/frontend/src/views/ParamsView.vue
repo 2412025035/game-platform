@@ -2,6 +2,7 @@
 import { computed, onMounted, reactive, ref } from "vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { api, describeError } from "../api.js";
+import { t } from "../i18n.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -65,7 +66,7 @@ function openOverride(row) {
 async function submitOverride() {
   dialogError.value = null;
   if (form.value === null || form.value === undefined) {
-    dialogError.value = "值不能为空（空串是合法的值，但必须显式给）";
+    dialogError.value = t("params.valueRequired");
     return;
   }
   submitting.value = true;
@@ -75,7 +76,7 @@ async function submitOverride() {
       reason: form.reason,
       expireAtMs: form.expireAt ? form.expireAt.getTime() : null,
     });
-    ElMessage.success("已保存：" + form.table + "." + form.key);
+    ElMessage.success(t("params.saved", { table: form.table, key: form.key }));
     dialogVisible.value = false;
     await load();
   } catch (e) {
@@ -88,20 +89,24 @@ async function submitOverride() {
 async function revoke(row) {
   try {
     await ElMessageBox.confirm(
-      `撤销后 ${row.table}.${row.key} 会回到 base 值 ${row.baseValue ?? "（导出里没有这个键）"}`,
-      "撤销覆盖",
-      { type: "warning", confirmButtonText: "撤销", cancelButtonText: "取消" },
+      t("params.revokeConfirm", {
+        table: row.table,
+        key: row.key,
+        base: row.baseValue ?? t("params.missingBase"),
+      }),
+      t("params.revokeTitle"),
+      { type: "warning", confirmButtonText: t("params.revokeButton"), cancelButtonText: t("common.cancel") },
     );
   } catch (e) {
     return;
   }
   try {
     await api.revokeParam(row.table, row.key);
-    ElMessage.success("已撤销");
+    ElMessage.success(t("params.revoked"));
     await load();
   } catch (e) {
     if (e.status === 404) {
-      ElMessage.warning("这个键当前没有生效覆盖（可能已到期或被别人撤销）");
+      ElMessage.warning(t("params.revokeMissing"));
       await load();
     } else {
       error.value = describeError(e);
@@ -116,11 +121,11 @@ onMounted(load);
   <div>
     <el-alert
       v-if="disabled"
-      title="参数管理未启用"
+      :title="t('params.disabledTitle')"
       type="info"
       show-icon
       :closable="false"
-      description="这个部署没有开启运营参数管理（gm.params.enabled=false）。它需要单独的 platform_config 库连接与热改白名单。"
+      :description="t('params.disabledDescription')"
       style="margin-bottom: 16px"
     />
     <el-alert v-if="error" :title="error" type="error" show-icon :closable="false" style="margin-bottom: 16px" />
@@ -128,74 +133,81 @@ onMounted(load);
     <div class="toolbar">
       <el-input
         v-model="tableFilter"
-        placeholder="只看某张表（留空 = 全部）"
+        :placeholder="t('params.filterPlaceholder')"
         clearable
         style="max-width: 260px"
         @keyup.enter="load"
       />
-      <el-button type="primary" :loading="loading" @click="load">刷新</el-button>
-      <span class="muted">
-        生效值 = 覆盖 ?? base；覆盖必须带到期时刻（默认 24 小时，最长 30 天）
-      </span>
+      <el-button type="primary" :loading="loading" @click="load">{{ t("common.refresh") }}</el-button>
+      <span class="muted">{{ t("params.hint") }}</span>
     </div>
 
-    <el-table :data="rows" v-loading="loading" border stripe empty-text="没有参数（或导出还没写入 base）">
-      <el-table-column prop="table" label="表" width="140" />
-      <el-table-column prop="key" label="键" width="180" />
-      <el-table-column label="base（导出）" min-width="160">
+    <el-table :data="rows" v-loading="loading" border stripe :empty-text="t('params.empty')">
+      <el-table-column prop="table" :label="t('params.col.table')" width="140" />
+      <el-table-column prop="key" :label="t('params.col.key')" width="180" />
+      <el-table-column :label="t('params.col.base')" min-width="160">
         <template #default="{ row }">
-          <span v-if="row.baseValue === null" class="muted">（导出里没有这个键）</span>
+          <span v-if="row.baseValue === null" class="muted">{{ t("params.missingBase") }}</span>
           <span v-else class="mono">{{ row.baseValue }}</span>
         </template>
       </el-table-column>
-      <el-table-column label="生效值" min-width="140">
+      <el-table-column :label="t('params.col.effective')" min-width="140">
         <template #default="{ row }">
           <span class="mono strong">{{ row.effectiveValue }}</span>
-          <el-tag v-if="row.overridden" type="warning" size="small" style="margin-left: 8px">被覆盖</el-tag>
+          <el-tag v-if="row.overridden" type="warning" size="small" style="margin-left: 8px">
+            {{ t("params.overridden") }}
+          </el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="覆盖来源" min-width="240">
+      <el-table-column :label="t('params.col.source')" min-width="240">
         <template #default="{ row }">
           <template v-if="row.overridden">
             <div class="mono">{{ row.overrideValue }}</div>
-            <div class="muted">{{ row.operator }} · {{ row.reason || "（未写原因）" }}</div>
-            <div class="muted">到期 {{ formatMs(row.expireAtMs) }}</div>
+            <div class="muted">{{ row.operator }} · {{ row.reason || t("params.noReason") }}</div>
+            <div class="muted">{{ t("params.expiresAt", { time: formatMs(row.expireAtMs) }) }}</div>
           </template>
           <span v-else class="muted">—</span>
         </template>
       </el-table-column>
-      <el-table-column label="操作" width="200" fixed="right">
+      <el-table-column :label="t('params.col.action')" width="200" fixed="right">
         <template #default="{ row }">
           <el-tooltip
             v-if="!row.hotfixAllowed"
-            content="这个键不在热改白名单里：由导出流程管理，要改就得发版"
+            :content="t('params.notHotfix')"
             placement="top"
           >
-            <el-button size="small" disabled>设置覆盖</el-button>
+            <el-button size="small" disabled>{{ t("params.setOverride") }}</el-button>
           </el-tooltip>
-          <el-button v-else size="small" type="primary" @click="openOverride(row)">设置覆盖</el-button>
-          <el-button v-if="row.overridden" size="small" type="danger" plain @click="revoke(row)">撤销</el-button>
+          <el-button v-else size="small" type="primary" @click="openOverride(row)">
+            {{ t("params.setOverride") }}
+          </el-button>
+          <el-button v-if="row.overridden" size="small" type="danger" plain @click="revoke(row)">
+            {{ t("params.revoke") }}
+          </el-button>
         </template>
       </el-table-column>
     </el-table>
 
-    <el-dialog v-model="dialogVisible" :title="`设置覆盖：${form.table}.${form.key}`" width="520px">
+    <el-dialog v-model="dialogVisible" :title="t('params.dialogTitle', { table: form.table, key: form.key })"
+               width="520px">
       <el-alert v-if="dialogError" :title="dialogError" type="error" show-icon :closable="false"
                 style="margin-bottom: 12px" />
       <el-form label-width="96px">
-        <el-form-item label="覆盖值">
-          <el-input v-model="form.value" placeholder="字符串原样入库" />
+        <el-form-item :label="t('params.overrideValue')">
+          <el-input v-model="form.value" :placeholder="t('params.overrideValuePlaceholder')" />
         </el-form-item>
-        <el-form-item label="原因">
-          <el-input v-model="form.reason" maxlength="255" show-word-limit placeholder="工单号或一句话说明" />
+        <el-form-item :label="t('params.reason')">
+          <el-input v-model="form.reason" maxlength="255" show-word-limit
+                    :placeholder="t('params.reasonPlaceholder')" />
         </el-form-item>
-        <el-form-item label="到期时刻">
-          <el-date-picker v-model="form.expireAt" type="datetime" placeholder="默认 24 小时后" />
+        <el-form-item :label="t('params.expireAt')">
+          <el-date-picker v-model="form.expireAt" type="datetime"
+                          :placeholder="t('params.expireAtPlaceholder')" />
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="dialogVisible = false">取消</el-button>
-        <el-button type="primary" :loading="submitting" @click="submitOverride">保存</el-button>
+        <el-button @click="dialogVisible = false">{{ t("common.cancel") }}</el-button>
+        <el-button type="primary" :loading="submitting" @click="submitOverride">{{ t("common.save") }}</el-button>
       </template>
     </el-dialog>
   </div>

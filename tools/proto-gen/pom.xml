@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.zyd.game</groupId>
+        <artifactId>platform</artifactId>
+        <version>1.0.0</version>
+        <relativePath>../../pom.xml</relativePath>
+    </parent>
+
+    <artifactId>proto-gen</artifactId>
+    <packaging>jar</packaging>
+
+    <name>proto-gen</name>
+    <description>协议产物生成与校验工具：读 .proto 里的注释标签，产出 .ds 与 cmd 映射 XML。</description>
+
+    <!--
+      ## 为什么在 tools/ 下
+
+      它是开发机 / 构建机上「跑完就退出」的工具：读 platform/proto 下的 .proto，
+      调用本机 protoc 产出 .ds，再按注释标签生成 mapping/*.xml。它不随任何服务端进程上线，
+      也不被任何模块依赖 —— 判据见 platform/tools/pom.xml 顶部注释。
+
+      ## 为什么没有 module-info.java
+
+      本模块永远不出现在任何消费方的 module path 上。与 tools/config-export、tools/sql-console
+      同一个判断：描述符买不到封装收益，反而会随 protobuf-java 这类自动模块改名而失效。
+
+      ## 为什么不在 Maven 构建期执行
+
+      仓库要求 mvn -o 能离线构建，而 protoc 是外部二进制。所以 .ds 与 mapping/*.xml 仍然
+      作为产物提交入库，由开发者在改协议后显式运行本工具（含 check 校验模式）更新。
+      把 protoc 塞进构建期会让「没有 protoc 的机器」连编译都过不去。
+
+      ## 依赖只有 protobuf-java
+
+      解析 .ds（FileDescriptorSet / SourceCodeInfo）与写回需要它，版本由父 pom 统一钉住
+      （BSD-3-Clause）。cmd 映射 XML 是手写字符串拼接，不引 DOM 构造器 —— 生成结果要逐字节确定，
+      不同解析器对空白的处理不可控。
+    -->
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+            </plugin>
+
+            <!--
+              发行包（离线工具要能「解压 + 双击」就跑）：target/proto-gen-<版本>-deploy/（目录）
+              + .zip + .tar.gz，布局见 src/main/assembly/assembly.xml。版本显式写：父 pom 的
+              pluginManagement 里没有 assembly 插件（与 config-export / sql-console / gm 一致）。
+            -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-assembly-plugin</artifactId>
+                <version>3.8.0</version>
+                <configuration>
+                    <descriptors>
+                        <descriptor>src/main/assembly/assembly.xml</descriptor>
+                    </descriptors>
+                </configuration>
+                <executions>
+                    <execution>
+                        <id>proto-gen-deploy-kit</id>
+                        <phase>package</phase>
+                        <goals>
+                            <goal>single</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
+
+    <dependencies>
+        <!-- FileDescriptorSet / SourceCodeInfo 的解析与裁剪。 -->
+        <dependency>
+            <groupId>com.google.protobuf</groupId>
+            <artifactId>protobuf-java</artifactId>
+        </dependency>
+
+        <!-- 用例依赖显式钉版本（4.12，没有 assertThrows），不要靠传递依赖决定版本。 -->
+        <dependency>
+            <groupId>junit</groupId>
+            <artifactId>junit</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+</project>

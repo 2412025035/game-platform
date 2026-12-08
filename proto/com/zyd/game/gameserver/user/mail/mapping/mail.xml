@@ -1,19 +1,15 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  玩家邮箱的三条命令：cmd 字符串到消息全名（package + '.' + message）。
-
-  消息全名与 mail.ds 的 package 一致（com.zyd.game.gameserver.user.mail）。
-  cmd 段用 90_2_*：外部映射里 90_* 前缀一条都没有（实测 grep 为 0），属于本工程自留段；
-  同段的 90_1_0 已被配置握手占用（com/zyd/game/gameserver/module/activity）。
-  改号等于改线上契约，字段号同理（见 mail.proto）。
+    由 platform/tools/proto-gen 依据 .proto 里的 @req / @req-oneway / @resp / @push
+    注释生成，请勿手改：改协议后重新运行 proto-gen（用法见 platform/proto/README.md）。
 -->
 <ProtoMapping>
   <File file="mail.proto" package="com.zyd.game.gameserver.user.mail">
-    <req cmd="90_2_0" message="MailListRequest" desc="邮箱列表：只返回未撤回、未过期的邮件"/>
-    <resp cmd="90_2_0" message="MailListResponse" desc="邮箱列表：邮件 + 未领取封数"/>
-    <req cmd="90_2_1" message="MailReadRequest" desc="标记已读：只记首次已读时间"/>
-    <resp cmd="90_2_1" message="MailReadResponse" desc="标记已读：真正标记成功的封数"/>
-    <req cmd="90_2_2" message="MailClaimRequest" desc="领取附件"/>
-    <resp cmd="90_2_2" message="MailClaimResponse" desc="领取附件：四种结论 + 实际发放项"/>
+    <req cmd="90_2_0" message="MailListRequest" desc="邮箱列表上行"/>
+    <req cmd="90_2_1" message="MailReadRequest" desc="标记已读上行"/>
+    <req cmd="90_2_2" message="MailClaimRequest" desc="领取附件上行"/>
+    <resp cmd="90_2_0" message="MailListResponse" desc="邮箱列表下行"/>
+    <resp cmd="90_2_1" message="MailReadResponse" desc="标记已读下行"/>
+    <resp cmd="90_2_2" message="MailClaimResponse" desc="领取附件下行"/>
   </File>
 </ProtoMapping>

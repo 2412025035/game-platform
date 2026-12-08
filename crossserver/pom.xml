@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.zyd.game</groupId>
+        <artifactId>platform</artifactId>
+        <version>1.0.0</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+
+    <artifactId>crossserver</artifactId>
+    <packaging>jar</packaging>
+
+    <name>crossserver</name>
+    <description>独立跨服进程宿主（自有）：多用途 / 多期共存、逻辑战区隔离、租约自我 Fence、回源三通道装配点。</description>
+
+    <!--
+      ## 为什么是独立模块（2026-12-07 用户拍板，见 docs/cross-server-sharding-design-2026-12-07.md §0）
+
+      跨服不嵌进游戏服：故障爆炸半径、发布/维护窗口、资源画像与外网安全边界都不该共用。
+      所以它有自己的进程入口（本模块），而不是 mainserver 的一个可选装配。
+
+      ## 为什么没有 module-info
+
+      本模块依赖 server-rpc，而 server-rpc 没有 module-info（它的 jar 名会把模块名推导成
+      server.rpc）。给自己加描述符等于把「依赖一个由文件名推导的名字」写死，改版本号就会断。
+      与邻居保持一致：不加描述符，类进 unnamed module。
+
+      ## 边界
+
+      - 不依赖 engine / engine-api / mainserver / gm：跨服不认识玩家会话，也不该拿到外网入口的装配权；
+      - 不直写玩家分片库（user_z*）：回源只经 GameServerGateway 的三条通道；
+      - 高频业务读写不开显式事务（设计 §6.2 / §8.2）；本模块只提供宿主编排，不替业务写 SQL。
+    -->
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-source-plugin</artifactId>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-javadoc-plugin</artifactId>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+            </plugin>
+            <!--
+              发行包（package 阶段产出 dir/tar.gz/zip）：与 windowbench 同一套布局约定，
+              只是不收 proto 产物。attach=false：发行包不是 Maven 构件，装进本地仓库没有意义。
+            -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-assembly-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>dist</id>
+                        <phase>package</phase>
+                        <goals>
+                            <goal>single</goal>
+                        </goals>
+                        <configuration>
+                            <descriptors>
+                                <descriptor>src/main/assembly/assembly.xml</descriptor>
+                            </descriptors>
+                            <attach>false</attach>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
+
+    <dependencies>
+        <dependency>
+            <groupId>com.zyd.game</groupId>
+            <artifactId>base-util</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.zyd.game</groupId>
+            <artifactId>misc</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.zyd.game</groupId>
+            <artifactId>actor-virtual</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.zyd.game</groupId>
+            <artifactId>rpc-core</artifactId>
+        </dependency>
+        <!--
+          复用 server-rpc 的 peer 层（PeerCallServer / CrossServerRouting / CrossServerRouter）：
+          跨服入站就是「通用互调 + 可插拔路由」，协议与路由接口都已经在那里，重写一份只会漂移。
+        -->
+        <dependency>
+            <groupId>com.zyd.game</groupId>
+            <artifactId>server-rpc</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>junit</groupId>
+            <artifactId>junit</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.slf4j</groupId>
+            <artifactId>slf4j-simple</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+</project>

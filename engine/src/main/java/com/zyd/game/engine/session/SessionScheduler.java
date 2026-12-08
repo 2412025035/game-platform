@@ -4,7 +4,7 @@ import com.zyd.game.engine.api.core.Command;
 import com.zyd.game.engine.api.core.LifecycleStage;
 import com.zyd.game.engine.api.log.EngineLogger;
 import com.zyd.game.engine.api.log.LogContext;
-import com.zyd.game.engine.GameServerEngine;
+import com.zyd.game.engine.core.ThreadUsageTracker;
 import com.zyd.game.engine.api.constants.ConfigConst;
 
 import java.util.concurrent.*;
@@ -37,11 +37,18 @@ class SessionScheduler extends Command {
 	 */
 	public static final String THREAD_NAME = "engine-session-scheduler";
 
-	private final GameServerEngine server;
+	private final ThreadUsageTracker threadTrack;
 	private ScheduledExecutorService ses = null;
 
-	public SessionScheduler(GameServerEngine server) {
-		this.server = server;
+	/**
+	 * @param threadTrack 线程记账表（启动日志里"谁用了几个线程"的唯一来源）。
+	 *                    <b>这里只依赖它、不依赖 {@code GameServerEngine}</b>：本类要的东西
+	 *                    只有"线程名 + 记账"两样，收窄之后用例不必先
+	 *                    {@code new GameServerEngine()}（那会拉起整套配置与传输层，
+	 *                    见 {@code SessionSchedulerTest}）。
+	 */
+	SessionScheduler(ThreadUsageTracker threadTrack) {
+		this.threadTrack = threadTrack;
 	}
 
 	/**
@@ -58,7 +65,7 @@ class SessionScheduler extends Command {
 	@Override
 	protected void _executeOnce() throws Throwable {
 		if (ses == null) {
-			server.getThreadTrack().addThreadUseRecord(THREAD_NAME, 1);
+			threadTrack.addThreadUseRecord(THREAD_NAME, 1);
 			// 一般做的事情即时性要求不高，所以一个线程即可
 			ses = Executors.newScheduledThreadPool(1, new ThreadFactory() {
 				@Override

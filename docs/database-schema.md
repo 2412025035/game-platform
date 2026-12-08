@@ -536,6 +536,40 @@ originZoneId = userId / 10_000_000              (O(1) 反解，人眼可读：7 
   没有 `userId` 的实现只能广播扫全库（`ShardedMailboxStore` 对旧方法**直接抛**）；
 - **合服零迁移**：7 服玩家永远落 `user_z7`（`originZoneId` 是 id 的前缀，不随合服改变）。
 
+### 4.6i 资源库的 `game_unit_lease`（2026-12-08 加；DDL 在 `schema/06-resource.schema.sql`）
+
+合服单元的**运行期归属 / 租约**。归属的**意图**仍然是 `ZoneResource.NodeId`（§4.7），
+本表只记「运行期谁在第几代持有、当前什么状态、租约何时到期」：
+
+| 列 | 含义 |
+|---|---|
+| `ZoneResourceId` | 合服单元 id（主键）；**一行一个单元，不按用户** |
+| `OwnerNodeId` | 当前持有节点；`0` = 无主 |
+| `OwnerEpoch` | 栅栏令牌：所有权每次变化严格 +1（防脑裂） |
+| `State` | `ACTIVE` / `DRAINING` / `FLUSHED` / `FENCED` |
+| `LeaseExpireAtMs` | 租约到期；`0` = 不设租约（按静态归属） |
+| `UpdatedAtMs` | 最后一次状态变更时刻 |
+
+三条边界：
+
+- **没有行 = 静态归属**：按 `ZoneResource.NodeId` 处理（`ACTIVE` / `epoch=1` / 无租约）。
+  所以本表可以**先建表不写行**，行为与接入前完全一致；控制面开始写行后，登录闸/写闸才看到
+  `DRAINING`/`FENCED`；
+- **读口**：`gameserver/zone/placement/DbPlacementLeaseReader`（资源库现有连接，不新建池）；
+  `LeaseAwarePlacementSource` 把租约行与 `ZoneResource.NodeId` 合成快照。表不存在时回落静态归属
+  并打一条 INFO（不是错误）；其它读失败保留上一份快照并计数；
+- **写口**：控制面（后续阶段）。**不要让游戏服自己改这张表**：它只读；写路径必须带
+  `OwnerEpoch` 条件更新（`WHERE OwnerEpoch = ?`），否则旧主迟到的写包会覆盖新主。
+
+校验（建表后）：
+
+```sql
+SELECT COUNT(*) FROM information_schema.tables
+ WHERE table_schema = 'resource' AND table_name = 'game_unit_lease';  -- 期望 1
+SELECT ZoneResourceId, OwnerNodeId, OwnerEpoch, State, LeaseExpireAtMs
+  FROM resource.game_unit_lease ORDER BY ZoneResourceId;              -- 没接入时为空
+```
+
 ### 4.7 资源库里 `platform` **只读**的表（外部的结构）
 
 | 表 | 用途 | 谁在用 |
@@ -563,7 +597,7 @@ originZoneId = userId / 10_000_000              (O(1) 反解，人眼可读：7 
 
 
 **权威结构是 `platform/db/schema/05-resource.schema.sql`（2026-12-02 起）**：
-`platform` 只读写的 16 张资源库表由这一份 `CREATE TABLE IF NOT EXISTS` 给出，**不再依赖**
+`platform` 只读写的 16 张资源库表由 `05-resource.schema.sql` 这一份 `CREATE TABLE IF NOT EXISTS` 给出；`06-resource.schema.sql` 另加可选的 `game_unit_lease`（运行期归属/租约，见 §4.6i），**不再依赖**
 `server/db/**` 的迁移链（那条链只作为历史参考，外部工程的结构不再影响本工程）。
 `LocalResourceDbInitializer` 按相对路径顺序执行 `schema/` 下的脚本（目标库由文件名决定，脚本里没有 `USE`）
 就能从空库建出全套结构 + 本地取值，
@@ -611,7 +645,7 @@ $cp = "ops-toolkit\target\classes;$(Get-Content ops-toolkit\target\cp.txt -Raw)"
 | 3 | `20-user_z.schema.sql` → `--player-db`（默认 `user_z18`） | 4 张玩家资产表（`user_item` / `user_item_ledger` / `user_item_command` / `user_mail`）。它是**分片**脚本（文件名 target=`user_z`），不能跟着第 2 步落到 `resource` |
 | 4 | 本地专用库 | 8 个外部库（`user`/`account`/`channel`/`zone`/`config`/`warzone`/`userlog`/`zonelog`）+ 5 个空库（`gm`/`gmlog`/`battle`/`stat`/`sdk_0`）+ 预留 `zone_u18`。**它们不是交付物**，所以不写进 `00-` |
 | 5 | `--db-properties` 里的账号 | 填 `PhysicalDbSource` 三档账号（**口令不落仓库**） |
-| 6 | 结构校验 | 16 张资源库表 + 4 张玩家表齐全、`zoneconfig.UserDbAlias` / `zoneresource.NodeId` 存在、旧列不存在 → `VERIFY_OK` |
+| 6 | 结构校验 | 16 张资源库表 + 4 张玩家表齐全、`zoneconfig.UserDbAlias` / `zoneresource.NodeId` 存在、旧列不存在 → `VERIFY_OK`（`game_unit_lease` 可选，不参与必需项） |
 
 **三个必须知道的细节**：
 
@@ -625,7 +659,7 @@ $cp = "ops-toolkit\target\classes;$(Get-Content ops-toolkit\target\cp.txt -Raw)"
 判据：`VERIFY_OK`，且各表行数非零（`resourceconf=26` / `logicdbsource=16` / `redissource=6` /
 `nodeconfig=1` / `zoneresource=1` / `zoneconfig=1`）。实测（2026-12-02 建资源库 / 2026-12-03 加玩家分片 /
 2026-12-04 邮件表改名 `user_mail` + 预留 `zone_u18`，本机 MySQL 5.7.44）：
-`--recreate` 建出 16 张资源库表 + `user_z18` 的 4 张玩家表（含 `user_mail`）并 `VERIFY_OK`；
+`--recreate` 建出 16 张资源库表 + 4 张玩家表（含 `user_mail`）并 `VERIFY_OK`（`06-resource.schema.sql` 另建可选的 `game_unit_lease`）；
 `zone_u18` 只建库、无表。
 **再跑一次不带 `--recreate`** 行数不变（幂等）；
 `ResourceDbProbe --resources --redis` 能读出 `ZONES count=1` / `RESOURCES ... nodeId=1` / `REDIS nodes=6`。
@@ -644,7 +678,7 @@ $schema = 'G:\c5001D_JDK21\platform\db\schema'
 # 00- 只建库：不选库
 & cmd /c "`"$mysql`" --defaults-extra-file=`"$cnf`" < `"$schema\00-server.create-databases.sql`""
 # 其余：目标库 = 文件名第 2 段（- 之后、第一个 . 之前）
-foreach ($f in @('05-resource.schema.sql','10-platform_warzone.schema.sql',
+foreach ($f in @('05-resource.schema.sql','06-resource.schema.sql','10-platform_warzone.schema.sql',
                  '11-platform_config.schema.sql','13-platform_gm.schema.sql',
                  '92-resource.local-overlay.sql')) {
   $db = ($f -split '-')[1].Split('.')[0]

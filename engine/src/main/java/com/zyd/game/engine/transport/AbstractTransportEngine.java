@@ -16,6 +16,8 @@ import io.netty.handler.ssl.SslContext;
 import java.net.InetSocketAddress;
 import java.util.List;
 import com.zyd.game.engine.session.ISessionManager;
+import com.zyd.game.engine.session.SessionImpl;
+import com.zyd.game.engine.session.SessionOwnershipListener;
 import com.zyd.game.engine.api.session.SessionIdentifier;
 import com.zyd.game.engine.transport.tls.TlsContextFactory;
 
@@ -108,6 +110,36 @@ public abstract class AbstractTransportEngine extends Command {
         // TLS 关闭时这里是 null（加密默认关闭）。alpnProtocols 由子类按协议给：
         // 裸 TCP 不声明 ALPN，wss 声明 http/1.1（见 TlsContextFactory 的常量）。
         this.sslContext = TlsContextFactory.createIfEnabled(endpoint.tls(), endpoint.label(), alpnProtocols);
+        installOwnershipListener();
+    }
+
+    /**
+     * 把"会话归属"接给 {@code TransportManager}（P1-4 全局路由索引，2026-12-07）。
+     * <p>
+     * <b>为什么在这里装</b>：会话的生命周期只有 {@code SessionManager} 知道，而
+     * {@code session} 包不能反向依赖 {@code transport} 包 —— 所以由本类注入一个监听实现，
+     * 把"建立/关闭"翻译成 {@code TransportManager} 的两次索引操作。
+     * <p>
+     * <b>构造期注册 this 是否安全</b>：监听器在会话建立（{@code addSessionImpl}）时才会被调用，
+     * 而会话只可能在 {@code execute()} 绑定端口之后建立 —— 那时本对象已完整构造。
+     * 索引本身只是 {@code ConcurrentHashMap} 写/删，没有回调进本对象。
+     * <p>
+     * <b>直接 new 引擎的用例</b>（不通过 {@code TransportManager.createTransportEngines}）：
+     * 会把归属记到 {@code server.getTransportManager()} 上；那些用例不 {@code execute()}、
+     * 不建会话，所以不会产生条目，也不会影响真正在服务的那个管理器。
+     */
+    private void installOwnershipListener() {
+        sessionManager.setOwnershipListener(new SessionOwnershipListener() {
+            @Override
+            public void onSessionAdded(SessionImpl session) {
+                server.getTransportManager().indexSession(AbstractTransportEngine.this, session);
+            }
+
+            @Override
+            public void onSessionClosed(SessionImpl session) {
+                server.getTransportManager().unindexSession(session);
+            }
+        });
     }
 
     @Override

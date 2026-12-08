@@ -6,6 +6,8 @@ import com.zyd.game.actor.pool.ActorLog;
 import com.zyd.game.actor.pool.ActorMailboxConfig;
 import com.zyd.game.actor.pool.ActorMailboxConfigResolver;
 import com.zyd.game.actor.pool.ActorMessage;
+import com.zyd.game.actor.pool.ActorPermitExpansion;
+import com.zyd.game.actor.pool.ActorPermitExpansionPolicy;
 import com.zyd.game.actor.pool.ActorQuery;
 import com.zyd.game.actor.pool.ActorRuntimeConfig;
 import com.zyd.game.actor.pool.ActorRuntimeProfile;
@@ -381,7 +383,35 @@ public class ActorManager {
     public ModulePermitGate modulePermit(String module, int maxConcurrentTasks) {
         // 实现见 ModuleRegistry#modulePermit：那里持有锁与"Σ额度 <= 窗口"的校验。
         // 窗口由本类提供（与 runtime 实际使用的窗口同源），避免两处各算一遍而漂移。
-        return registry.modulePermit(module, maxConcurrentTasks, this::windowOf);
+        return registry.modulePermit(module, maxConcurrentTasks, this::windowOf, null);
+    }
+
+    /**
+     * 同 {@link #modulePermit(String, int)}，并登记该模块的<b>自动扩容策略供给器</b>。
+     * <p>
+     * 传供给器而不是策略值：模块入口在构造器里登记，那一刻子类字段还没初始化，
+     * 直接取值只能拿到"未初始化"的答案；真正取值推迟到扩容那一刻（见 {@code ModuleRegistry}）。
+     *
+     * @param expansionPolicySupplier 由入口提供的策略供给器；{@code null} = 不扩容
+     */
+    public ModulePermitGate modulePermit(
+            String module,
+            int maxConcurrentTasks,
+            Supplier<ActorPermitExpansionPolicy> expansionPolicySupplier
+    ) {
+        return registry.modulePermit(module, maxConcurrentTasks, this::windowOf, expansionPolicySupplier);
+    }
+
+    /**
+     * 按观测到的拒绝次数给某模块扩一步额度（供 {@code ModulePermitReporter} 调用）。
+     * <p>
+     * 判据、上限与"Σ额度 <= 窗口"的夹取都在 {@code ModuleRegistry#tryExpandPermit} 里，
+     * 本方法只负责把窗口口径传下去 —— 与登记校验共用同一个 {@link #windowOf}。
+     *
+     * @return 真的扩了返回事件；策略关闭 / 已到上限 / 窗口无余量时返回 {@code null}
+     */
+    ActorPermitExpansion tryExpandModulePermit(String module, long deniedInWindow) {
+        return registry.tryExpandPermit(module, deniedInWindow, this::windowOf);
     }
 
     /**

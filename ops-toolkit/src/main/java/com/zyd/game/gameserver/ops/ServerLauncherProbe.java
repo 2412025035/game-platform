@@ -33,6 +33,9 @@ import com.zyd.game.gameserver.zone.ZoneService;
  *   <li>{@code LAUNCHER_COUNTERS seriesCountLine=true} 且 {@code maxSchedulerCount>0} ——
  *       计数器的观测出口真的通了：{@code print_info} 里有 {@code counters.seriesCount} 行，
  *       且至少一条 {@code counters.SchedulerStatus|…} 的值大于 0（全是 0 与「没接通」长得一样）；</li>
+ *   <li>{@code LAUNCHER_PLACEMENT sourceLine=true statesLine=true} —— 归属观测（P0）通了：
+ *       {@code placement_info} 的正文里有 {@code placement.source:} 与 {@code placement.states:}，
+ *       说明命令注册了且快照真的接上了（只有 resultCode=1 证明不了后者）；</li>
  *   <li>{@code LAUNCHER_RELOAD_CONFIG resultCode=1} 且随后 {@code configReload} 的轮数增加 ——
  *       手动刷新真的落到了配置缓存上（只看 resultCode 证明不了它做了事）；</li>
  *   <li>{@code LAUNCHER_RELOAD_BROADCAST} 的正文里有 {@code broadcast=} ——
@@ -269,6 +272,26 @@ public final class ServerLauncherProbe {
                                 + "或者聚合没生效（注册阶段就应该有 SubmitTaskNum）");
                         exitCode = EXIT_FAIL;
                     }
+                }
+
+                // 归属观测（P0）：placement_info 必须能回答「哪个单元归谁、第几代、什么状态」。
+                // 只看 resultCode 不够：正文里要有 source/states 行，否则命令注册了但快照没接上。
+                AdminClient.send(socket, ADMIN_USER, ADMIN_PASSWORD, "placement_info", new String[0]);
+                AdminClient.Response placement = AdminClient.read(socket);
+                System.out.println("LAUNCHER_PLACEMENT_FRAME " + placement.describe());
+                System.out.println("LAUNCHER_PLACEMENT resultCode=" + placement.resultCode);
+                String placementBody = placement.description == null ? "" : placement.description;
+                System.out.println("LAUNCHER_PLACEMENT_BODY_BEGIN");
+                System.out.println(placementBody);
+                System.out.println("LAUNCHER_PLACEMENT_BODY_END");
+                boolean placementHasSource = placementBody.contains("placement.source:");
+                boolean placementHasStates = placementBody.contains("placement.states:");
+                System.out.println("LAUNCHER_PLACEMENT sourceLine=" + placementHasSource
+                        + " statesLine=" + placementHasStates);
+                if (placement.resultCode != 1 || !placementHasSource || !placementHasStates) {
+                    System.out.println("LAUNCHER_FAIL placement_info 没有成功或正文缺 source/states："
+                            + "归属观测没有接到管理出口（resultCode=" + placement.resultCode + "）");
+                    exitCode = EXIT_FAIL;
                 }
 
                 if (kickUser > 0 && !checkPeerKick(socket, kickUser)) {

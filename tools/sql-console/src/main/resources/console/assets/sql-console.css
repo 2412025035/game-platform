@@ -44,6 +44,18 @@ body {
     font-size: 15px;
 }
 
+/* 语言切换：放在顶栏右侧，固定宽度避免中文 / English 切换时布局跳动。 */
+.locale-select {
+    width: 92px;
+    padding: 2px 6px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--panel);
+    color: var(--text);
+    font: inherit;
+    font-size: 12.5px;
+}
+
 .status {
     padding: 2px 10px;
     border-radius: 999px;

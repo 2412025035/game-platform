@@ -14,7 +14,9 @@ package com.zyd.game.rpc.useritem;
  *
  * @param commandId 原样回显请求里的命令身份
  * @param outcome   定案状态，见下面的常量
- * @param resultCode 业务结论码（{@code ItemResult} 的名字，例如 {@code SUCCESS} / {@code EXCEED_LIMIT}）
+ * @param resultCode 业务结论码（{@code ItemResult} 的名字，例如 {@code SUCCESS} / {@code EXCEED_LIMIT}）；
+ *                   另有两个归属层拒绝码 {@code MIGRATING} / {@code NOT_OWNER}，它们同样是「确定没执行」，
+ *                   但调用方动作不同：前者等切主完成后按原 {@code commandId} 重试，后者先改路由/等切主
  * @param message   人读说明（拒绝原因、超出多少…）；成功时为空串
  */
 public record ItemGrantReply(String commandId, String outcome, String resultCode, String message) {

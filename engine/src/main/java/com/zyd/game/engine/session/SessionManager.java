@@ -1,6 +1,5 @@
 package com.zyd.game.engine.session;
 
-import com.zyd.game.engine.GameServerEngine;
 import com.zyd.game.engine.api.constants.ConfigConst;
 import com.zyd.game.engine.api.core.Command;
 import com.zyd.game.engine.api.core.LifecycleStage;
@@ -42,18 +41,29 @@ import java.util.function.Consumer;
  */
 public abstract class SessionManager extends Command implements ISessionManager {
 
-    private final GameServerEngine server;
+    private final SessionRuntimeView runtime;
     private final NewSessionHandler newSessionHandler;
     private final SessionScheduler sessionScheduler;
     private final CloseSessionHandler closeSessionHandler;
     private final ConcurrentHashMap<Integer, SessionImpl> registeredSessionMap;
+    /**
+     * 会话归属监听（P1-4，2026-12-07）：默认空实现，由传输层注入。
+     * <p>
+     * {@code volatile}：注入发生在引擎构造期（传输层），读取发生在会话建立/关闭路径
+     * （IO 线程与调度线程）。注入后只读，不需要更强的同步。
+     */
+    private volatile SessionOwnershipListener ownershipListener = SessionOwnershipListener.NOOP;
     //
     private Future<?> checkSessionStateFuture;
 
-	protected SessionManager(GameServerEngine server) {
-        this.server = server;
-        this.newSessionHandler = new NewSessionHandler(server.getConfig());
-        this.sessionScheduler = new SessionScheduler(server);
+    /**
+     * @param runtime 会话组件用到的引擎能力（窄视图，见 {@link SessionRuntimeView}）。
+     *                <b>只收窄依赖，不改行为</b>：生产上就是 {@code GameServerEngine} 本身。
+     */
+	protected SessionManager(SessionRuntimeView runtime) {
+        this.runtime = runtime;
+        this.newSessionHandler = new NewSessionHandler(runtime.getConfig());
+        this.sessionScheduler = new SessionScheduler(runtime.getThreadTrack());
         this.closeSessionHandler = new CloseSessionHandler(sessionScheduler);
         this.registeredSessionMap = new ConcurrentHashMap<>();
     }
@@ -156,13 +166,20 @@ public abstract class SessionManager extends Command implements ISessionManager 
     }
 
     @Override
+    public void setOwnershipListener(SessionOwnershipListener listener) {
+        this.ownershipListener = listener == null ? SessionOwnershipListener.NOOP : listener;
+    }
+
+    @Override
     public void addSessionImpl(SessionImpl session) {
         SessionImpl elderSession = registeredSessionMap.putIfAbsent(session.getSessionIdKey(), session);
         if (elderSession != null) {
             throw new IllegalSessionIdException(String.format("<SessionManager> session id(%d) already be used!", session.getSessionIdKey()));
         }
         // P2-1：会话建立计数（默认 NOOP）。
-        server.metrics().onSessionOpened();
+        runtime.metrics().onSessionOpened();
+        // P1-4：把归属告诉传输层（全局路由索引）。放在最后：前面的步骤失败时不应该先记索引。
+        ownershipListener.onSessionAdded(session);
     }
 
     /**
@@ -202,7 +219,7 @@ public abstract class SessionManager extends Command implements ISessionManager 
      * @return 正数（毫秒）
      */
     protected long validateTimeoutMS() {
-        return server.getConfig().getSessionValidateTimeoutMS();
+        return runtime.getConfig().getSessionValidateTimeoutMS();
     }
 
     private Runnable getProcessSessionJob() {
@@ -212,8 +229,9 @@ public abstract class SessionManager extends Command implements ISessionManager 
         };
     }
 
-    private void checkSessionState() {        SessionIdlePolicy policy = SessionIdlePolicy.fromConfig(server, validateTimeoutMS());
-        EventBus sessionCommonEventBus = server.getEventBusProvider().getSessionCommonEventBus();
+    private void checkSessionState() {
+        SessionIdlePolicy policy = SessionIdlePolicy.fromConfig(runtime, validateTimeoutMS());
+        EventBus sessionCommonEventBus = runtime.getEventBusProvider().getSessionCommonEventBus();
         // 整轮用同一个时间基准：否则同一轮里先判定的会话与后判定的会话判据不同
         long now = System.nanoTime();
         for (SessionImpl sessionImpl : registeredSessionMap.values()) {
@@ -253,7 +271,7 @@ public abstract class SessionManager extends Command implements ISessionManager 
      */
     void closeSession() {
         try {
-            EventBus sessionCommonEventBus = server.getEventBusProvider().getSessionCommonEventBus();
+            EventBus sessionCommonEventBus = runtime.getEventBusProvider().getSessionCommonEventBus();
             NewSessionHandler newSessionHandler = this.newSessionHandler;
             for (SessionCloseTask task : closeSessionHandler.getSessionCloseTaskList()) {
                 SessionImpl sessionImpl = task.sessionImpl;
@@ -267,7 +285,10 @@ public abstract class SessionManager extends Command implements ISessionManager 
                         newSessionHandler.descreaseIPAndChannelCounter(sessionImpl.getIP());
                         sessionCommonEventBus.post(new SessionCloseEvent(sessionImpl, task.reason));
                         // P2-1：会话关闭计数（默认 NOOP）。
-                        server.metrics().onSessionClosed();
+                        runtime.metrics().onSessionClosed();
+                        // P1-4：摘掉归属索引。放在最后：此时会话已不在表里、事件也已发布，
+                        // 监听方只应清理自己的索引，不要再读写这个会话。
+                        ownershipListener.onSessionClosed(sessionImpl);
                     } else {
                         EngineLogger.defaultLog.error("<SessionManager> close failed{}", sessionImpl);
                     }

@@ -13,12 +13,14 @@
 //
 // 字段名是服务端 DynamicMessage 的读取键（监听器按名取值），改字段名不改字节，
 // 但会让服务端读不到值 —— 改名前先改监听器。
+// @mapping user.xml
 // =====================================================================
 syntax = "proto2";
 
 package com.zyd.game.gameserver.user;
 
 // req=0_0：测试登录（后门），服务端 ENABLE_BACK_DOOR 关闭时按非法命令处理。
+// @req 0_0 测试登录上行
 message TestLoginRequest {
   optional string account = 1;
   optional int32 zoneId = 2;
@@ -26,6 +28,7 @@ message TestLoginRequest {
 }
 
 // resp=0_0：测试登录回包。
+// @resp 0_0 测试登录下行
 message TestLoginResponse {
   optional int32 resultConst = 1;
   optional string resultMsg = 2;
@@ -50,6 +53,7 @@ message TestLoginResponse {
 }
 
 // req=0_1：正式登录。
+// @req 0_1 正式登录上行
 message LoginRequest {
   optional string sessionId = 1;
   optional int32 zoneId = 2;
@@ -60,6 +64,7 @@ message LoginRequest {
 }
 
 // resp=0_1：正式登录回包（字段与 TestLoginResponse 一致）。
+// @resp 0_1 正式登录下行
 message LoginResponse {
   optional int32 resultConst = 1;
   optional string resultMsg = 2;
@@ -84,36 +89,42 @@ message LoginResponse {
 }
 
 // req=0_2：实名认证上行。
+// @req 0_2 实名认证上行
 message idCardAuthReq {
   optional string name = 1;
   optional string idCard = 2;
 }
 
 // resp=0_2：实名认证下行。
+// @resp 0_2 实名认证下行
 message idCardAuthResp {
   optional int32 resultConst = 1;
   optional bool isAdult = 2;
 }
 
 // req=0_3：用户行为上行。
+// @req 0_3 用户行为上行
 message UserBehaviorReq {
   // typeId=1 表示打开主界面。
   optional int32 typeId = 1;
 }
 
 // resp=0_3：用户行为下行（typeId 原样回给客户端用于配对）。
+// @resp 0_3 用户行为下行
 message UserBehaviorResp {
   optional int32 typeId = 1;
   optional int32 resultConst = 2;
 }
 
 // resp=0_A：顶号踢下线通知。
+// @push 0_A 顶号踢下线通知
 message KickOutNotify {
   // 直接展示给玩家的文本。
   optional string reason = 1;
 }
 
 // resp=0_B：防沉迷踢下线通知。
+// @push 0_B 防沉迷踢下线通知
 message KickOut4AddictionNotify {
   // 1=体验时间不足，2=处于防沉迷时段。
   optional int32 reason = 1;

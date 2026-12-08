@@ -138,9 +138,12 @@
  * （子类若仍按 {@code protected} 覆写会编译不过）。判据与完整数字见模块
  * {@code copilot-instructions.md} §四。
  * <ul>
- *   <li><b>业务 API（15 个）</b> —— 业务只用这组：提交形态 + 入口模板 + 有状态基类 + key/档位。
+ *   <li><b>业务 API（18 个）</b> —— 业务只用这组：提交形态 + 入口模板 + 有状态基类 + key/档位 +
+ *       两个可选能力（满则重试、额度自动扩容）。
  *       {@link ActorAction} / {@link ActorMessage} / {@link ActorQuery} / {@link ActorTask} /
  *       {@link ActorShutdownDisposition} / {@link ActorSubmitRetry} / {@link ActorFactory} /
+ *       {@link ActorPermitExpansionPolicy} / {@link ActorPermitExpansion} /
+ *       {@link ActorPermitExpansionListener} /
  *       {@link ActorMailboxConfig} / {@link ActorMailboxConfigResolver} /
  *       {@link ModuleActorEntry} / {@link StatefulModuleActorEntry} /
  *       {@link ManagedActor} / {@link PassivationOutcome} /

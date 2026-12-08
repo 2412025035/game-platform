@@ -51,6 +51,47 @@ proto/
 - **产物留在协议目录，当且仅当它被多个消费方共用**：`user` / `user/mail` / `module/activity`
   的 `.ds` 同时给服务端与探针/客户端用，所以留在各自协议目录里。
 
+## 编写规则：cmd 写在注释里（2026-12-07 定）
+
+`.ds` 与 `mapping/*.xml` 都不再手写，它们是 `platform/tools/proto-gen` 从下面这些注释推导出的产物。
+
+### 消息级标签（顶层 `message` 的上一行，中间不能有空行）
+
+| 标签 | 含义 | 生成的 XML |
+|---|---|---|
+| `// @req <cmd> <说明>` | 上行请求，要求同 cmd 有回包 | `<req cmd=... message=... desc=.../>` |
+| `// @req-oneway <cmd> <说明>` | 上行请求，明确没有回包 | 同上 |
+| `// @resp <cmd> <说明>` | 请求对应的下行回包 | `<resp .../>` |
+| `// @push <cmd> <说明>` | 服务端主动推送 / 通知 | `<resp ... kind="push"/>` |
+| 不写标签 | 纯数据结构（如 `MailEntry`） | 只进 `.ds`，不进映射 |
+
+规则：
+
+- 一个顶层 `message` 只能有一个标签；上下行是**两个 message**，不要写在一起。
+- 标签必须紧贴 `message` 上一行。中间夹空行时 protoc 会把它归入 detached comments，
+  工具会直接报错（这正是「写了标签却没生成」最常见的原因）。
+- 字段 / 嵌套 message / enum / service 上出现标签一律报错。
+- 普通说明里出现 `req=0_0` 这类文本不会被误认：工具只认行首的 `@req` / `@resp` / `@push` / `@req-oneway`。
+- 说明里不能出现连续两个减号，它会破坏生成的 XML 注释。
+
+### 文件级指令（第一条声明之前）
+
+| 指令 | 作用 | 默认值 |
+|---|---|---|
+| `// @mapping <文件名.xml>` | 覆盖映射文件名 | `<协议文件名>.xml`，位于同目录 `mapping/` |
+| `// @ds-out <相对 platform 根的路径>` | 覆盖 `.ds` 输出路径 | 同目录 `ds/<协议文件名>.ds` |
+
+`rpc/peer` 与 `rpc/warzone` 用 `@ds-out` 把产物放进 `server-rpc/src/main/resources/rpc/...`；
+它们没有 cmd 标签（gRPC 协议面），所以只产出 `.ds`。
+
+### 为什么 `push` 与 `resp` 在运行期是同一张表
+
+推送与回包在线上是**同一种帧**（下行帧里没有推送标志位，序号恒 0），发送出口也是同一个
+（`PbResponseSender`，见其类注释）。所以 `@push` 生成的仍是 `<resp>`，只多一个 `kind="push"` 属性：
+映射池把它们放进同一张 `RESPONSE` 表（引擎的 `CmdPbMessageMapping`、压测端的 `PbCodec.decodeResponse`
+都只查这一张），`ProtobufMappingPool#isPush(String)` 提供「这条下行是不是服务端主动发起」的元信息。
+拆分第三张表会让上述两处查询点与已有映射文件全部失配，所以不做。
+
 ## 运行期怎么加载
 
 引擎的 `CmdPbMessageHandler` 只认两个系统属性，两个都是 `;` 分隔的多路径：
@@ -82,29 +123,52 @@ proto/
 - 字段号、字段类型冻结：wire 只带字段号与类型，改名不改字节，但服务端按字段名读值，改字段名要先改监听器；
 - `package` 改成 `com.zyd.game.gameserver.user`（镜像消费方），wire 不变。
 
-## 生成链：Java 侧不生成 message 类
+## 生成链：`tools/proto-gen`（不再手写 `.ds` 与映射）
 
 离线构建（`mvn -o`）不能有 protoc 前置，所以运行期直接读 protoc 产出的
-`FileDescriptorSet`（`.ds`），用 `DynamicMessage` 读写。`.ds` 是**构建产物但必须入库**。
-
-重生成命令（`--proto_path` 指到该协议面目录，描述符里记录的文件名才是
-`user_messages.proto` / `mail.proto` / `config_handshake.proto`，与映射表的 `file` 属性一致）：
+`FileDescriptorSet`（`.ds`），用 `DynamicMessage` 读写。`.ds` 是**构建产物但必须入库**；
+它和 `mapping/*.xml` 都由工具从 `.proto` 的注释标签生成。
 
 ```powershell
-# 在 platform/proto 下执行
-D:\protoc\bin\protoc.exe --proto_path=com/zyd/game/gameserver/user --include_imports `
-    --descriptor_set_out=com/zyd/game/gameserver/user/ds/user_messages.ds user_messages.proto
+cd platform
+mvn -pl tools/proto-gen install
 
-D:\protoc\bin\protoc.exe --proto_path=com/zyd/game/gameserver/user/mail --include_imports `
-    --descriptor_set_out=com/zyd/game/gameserver/user/mail/ds/mail.ds mail.proto
+# 生成：.ds + mapping/*.xml
+mvn -q -pl tools/proto-gen dependency:build-classpath "-Dmdep.outputFile=tools/proto-gen/target/cp.txt"
+$cp = "tools\proto-gen\target\classes;" + ((Get-Content tools\proto-gen\target\cp.txt) -join '')
+java -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 -cp $cp com.zyd.game.tools.protogen.ProtoGenMain --platform-root=.
 
-D:\protoc\bin\protoc.exe --proto_path=com/zyd/game/gameserver/module/activity --include_imports `
-    --descriptor_set_out=com/zyd/game/gameserver/module/activity/ds/config_handshake.ds config_handshake.proto
+# 只校验：仓库里的产物与 .proto 是否一致（不一致退出码 1，不写盘）
+java -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 -cp $cp com.zyd.game.tools.protogen.ProtoGenMain --platform-root=. --check
 ```
 
-判据：同一条命令、同一个 protoc 版本重跑，`.ds` 字节不变。改了 `.proto` 却忘了重生成 `.ds`
-的症状是运行期 `IllegalStateException: 描述符 X 里没有字段 Y`（`server-rpc/README.md` §4 有完整说明）；
-`config_handshake` 的表现是握手回包里的字段取不到（服务端会抛 `Key NOT Exist`）。
+不想手工拼 classpath 时用启动脚本（`tools/proto-gen/` 下，源码树与发行包两种布局都能跑）：
+
+```powershell
+.\tools\proto-gen\proto-gen.cmd --check          # 命令行
+.\tools\proto-gen\proto-gen-web.cmd              # 本地界面 http://127.0.0.1:8767/
+```
+
+网页与命令行共用同一份执行管线（`ProtoGenPipeline`）：参数、校验规则、退出码都相同，
+所以不会出现「界面上说一致、命令行说不一致」。界面上「校验」不写盘，「生成」才写。
+
+工具按顺序做四件事：
+
+1. **校验**：单文件 `@req` / `@resp` 必须成对，`@req-oneway` 不得有回包，`@push` 不得有请求；
+   跨文件同一方向不得重号（`0_A` 与 `0_a` 视为不同 cmd）。任何一条不满足都直接失败、不写盘。
+2. **取注释**：调 `protoc --include_imports --include_source_info`，从 `source_code_info` 读
+   「哪条注释属于哪个 message」（自己正则扫文本会把空行后的注释错认给下一个 message）。
+3. **写 `.ds`**：清空 `source_code_info` 后再序列化，保证只改说明文字不会让产物变二进制。
+4. **写映射**：属性顺序固定为 `cmd` / `message` / `kind` / `desc`，UTF-8 无 BOM + LF。
+
+`protoc` 位置默认查环境变量 `PROTOC`、`D:\protoc\bin`、`PATH`，也可用 `--protoc=<路径>` 指定。
+本机 `protoc 26.1` 与仓库内已有的 `.ds` 逐字节一致（2026-12-07 实测）；
+运行库是 `protobuf-java 4.36.2`，满足「生成器版本不高于运行库」这条约束。
+
+判据：同一个 `protoc` 版本重跑，`.ds` 与映射字节不变（`--check` 直接给结论）。改了 `.proto`
+却忘了重生成 `.ds` 的症状是运行期 `IllegalStateException: 描述符 X 里没有字段 Y`
+（`server-rpc/README.md` §4 有完整说明）；`config_handshake` 的表现是握手回包里的字段取不到
+（服务端会抛 `Key NOT Exist`）。
 
 ## 约定
 

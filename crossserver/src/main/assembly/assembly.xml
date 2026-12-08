@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  发行包布局（沿用 windowbench / mainserver 的现成约定）：
+    crossserver/
+      bin/                     本模块自己的 class
+      lib/                     所有依赖 jar（玩法 jar 也放这里，ServiceLoader 才找得到）
+      config/                  配置模板（使用者复制成 crossserver.properties 再改）
+      LICENSE / NOTICE / COMMERCIAL-LICENSE.md / THIRD-PARTY-LICENSES.md
+      crossserver.sh / .bat    启动脚本
+  formats 同时给 tar.gz 与 zip：tar.gz 能保留 .sh 的可执行位，zip 不一定。
+-->
+<assembly xmlns="http://maven.apache.org/plugins/maven-assembly-plugin/assembly/1.1.2"
+          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+          xsi:schemaLocation="http://maven.apache.org/plugins/maven-assembly-plugin/assembly/1.1.2 http://maven.apache.org/xsd/assembly-1.1.2.xsd">
+    <id>dist</id>
+    <formats>
+        <format>dir</format>
+        <format>tar.gz</format>
+        <format>zip</format>
+    </formats>
+    <baseDirectory>crossserver</baseDirectory>
+
+    <dependencySets>
+        <dependencySet>
+            <useProjectArtifact>false</useProjectArtifact>
+            <outputDirectory>lib</outputDirectory>
+        </dependencySet>
+    </dependencySets>
+
+    <fileSets>
+        <fileSet>
+            <directory>${project.build.outputDirectory}</directory>
+            <outputDirectory>bin</outputDirectory>
+        </fileSet>
+
+        <fileSet>
+            <directory>src/main/dist</directory>
+            <outputDirectory>.</outputDirectory>
+            <includes>
+                <include>*.sh</include>
+            </includes>
+            <fileMode>0755</fileMode>
+        </fileSet>
+        <fileSet>
+            <directory>src/main/dist</directory>
+            <outputDirectory>.</outputDirectory>
+            <includes>
+                <include>*.bat</include>
+            </includes>
+        </fileSet>
+        <fileSet>
+            <directory>src/main/dist/config</directory>
+            <outputDirectory>config</outputDirectory>
+        </fileSet>
+
+        <fileSet>
+            <directory>..</directory>
+            <outputDirectory>.</outputDirectory>
+            <includes>
+                <include>LICENSE</include>
+                <include>NOTICE</include>
+                <include>COMMERCIAL-LICENSE.md</include>
+                <include>THIRD-PARTY-LICENSES.md</include>
+            </includes>
+        </fileSet>
+    </fileSets>
+</assembly>

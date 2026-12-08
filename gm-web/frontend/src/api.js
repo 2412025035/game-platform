@@ -10,6 +10,8 @@
  * 失效条件：要「记住我」或换成服务端会话 / 令牌时，这一段与 App.vue 的登录态要一起改。
  */
 
+import { t } from "./i18n.js";
+
 const STORAGE_KEY = "gm.basic";
 
 /** 后端基地址：优先读部署目录里的 config.js（改配置不用重新构建），其次构建期变量，最后同源。 */
@@ -99,18 +101,16 @@ async function request(path, options = {}) {
     // credentials: include —— 后端允许跨域凭据；Basic 头仍然要手动带（浏览器不会替跨域请求加）。
     response = await fetch(url(path), { ...options, headers, credentials: "include" });
   } catch (e) {
-    throw new ApiError(0, "NETWORK",
-      "连不上 GM 后端：" + e.message + "（检查 config.js 里的 API 地址与后端 CORS 配置）");
+    throw new ApiError(0, "NETWORK", t("error.network", { msg: e.message }));
   }
   if (response.status === 401) {
     clearCredentials();
     notifyUnauthorized();
-    throw new ApiError(401, "UNAUTHENTICATED", "未授权：口令错误或凭据已失效，请重新登录");
+    throw new ApiError(401, "UNAUTHENTICATED", t("error.unauthorized"));
   }
   if (response.status === 403) {
     // 跨域被拒时后端也回 403（Invalid CORS request），提示里要同时覆盖「角色不足」与「来源没配」。
-    throw new ApiError(403, "FORBIDDEN",
-      "被拒绝：角色不足，或这个前端来源不在后端 gm.security.cors.allowed-origins 里");
+    throw new ApiError(403, "FORBIDDEN", t("error.forbidden"));
   }
   const text = await response.text();
   const data = text ? safeJson(text) : null;
@@ -129,6 +129,46 @@ function query(params) {
     }
   }
   return search.toString();
+}
+
+/**
+ * multipart 上传：**不能**手动设 Content-Type —— 浏览器要自己写 boundary。
+ *
+ * <p>为什么单独一个函数而不是给 {@link request} 加分支：一旦有人图省事在 request 里
+ * 统一设 application/json，multipart 的 boundary 就会被顶掉，后端收到一个解析不了的表单，
+ * 报错却是「缺少 file 参数」—— 排查方向会被带偏到权限/路径上。
+ */
+async function upload(path, formData) {
+  const headers = {};
+  if (authorization) {
+    headers.Authorization = authorization;
+  }
+  let response;
+  try {
+    response = await fetch(url(path), {
+      method: "POST",
+      headers,
+      body: formData,
+      credentials: "include",
+    });
+  } catch (e) {
+    throw new ApiError(0, "NETWORK", t("error.network", { msg: e.message }));
+  }
+  if (response.status === 401) {
+    clearCredentials();
+    notifyUnauthorized();
+    throw new ApiError(401, "UNAUTHENTICATED", t("error.unauthorized"));
+  }
+  if (response.status === 403) {
+    throw new ApiError(403, "FORBIDDEN", t("error.forbiddenUpload"));
+  }
+  const text = await response.text();
+  const data = text ? safeJson(text) : null;
+  if (!response.ok) {
+    throw new ApiError(response.status, data && (data.error || data.reason),
+      (data && data.message) || text.slice(0, 200) || "HTTP " + response.status);
+  }
+  return data;
 }
 
 export const api = {
@@ -162,6 +202,17 @@ export const api = {
   }),
   withdrawMail: (outboxId) =>
     request("/api/gm/mails/" + encodeURIComponent(outboxId) + "/withdraw", { method: "POST" }),
+  configTables: () => request("/api/gm/config-tables"),
+  uploadConfigTables: (label, files) => {
+    const form = new FormData();
+    if (label) {
+      form.append("label", label);
+    }
+    for (const file of files) {
+      form.append("file", file, file.name);
+    }
+    return upload("/api/gm/config-tables", form);
+  },
 };
 
 /** 把 ApiError 压成一句给 el-alert 的话。 */

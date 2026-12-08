@@ -11,6 +11,7 @@ platform/db/
 ├── schema/                    当前环境建库需要的 SQL（唯一执行入口）
 │   ├── 00-server.create-databases.sql  只建库（不切库）
 │   ├── 05-resource.schema.sql          资源库（resource）的最终结构（16 张表）
+│   ├── 06-resource.schema.sql          资源库的运行期归属/租约（game_unit_lease）
 │   ├── 10-platform_warzone.schema.sql
 │   ├── 11-platform_config.schema.sql
 │   ├── 13-platform_gm.schema.sql
@@ -87,6 +88,7 @@ platform/db/
 | `schema/10-platform_warzone.schema.sql` | `platform` 自己的表：**内层** `warzone_revision` / `warzone_publication` / `warzone_publication_zone` / `warzone_publication_resource` / `warzone_rule` / `warzone_rule_group`；**外层承载分片** `cross_node_registry` / `cross_placement_policy` / `cross_placement_revision` / `cross_placement_publication` / `cross_placement_group` / `cross_shard_lease`（共 12 张） | **交付物**；实现见 `../server-rpc` 的 `com.zyd.game.rpc.warzone.store`（`JdbcWarZoneStore` / `JdbcWarZoneRuleSource` / `JdbcCrossNodeStore` / `JdbcPlacementPolicyStore` / `JdbcPlacementStore` / `JdbcShardLeaseStore`） |
 | `schema/11-platform_config.schema.sql` | `platform` 自己的表：`gameplay_config_version`（每族一行的当前版本）/ `gameplay_config`（每族每版本的键值）/ `config_param`（运营参数 base 表）/ `config_override`（运营参数热改覆盖表，撤销不删行） | **交付物**；玩法配置实现见 `../misc` 的 `com.zyd.game.misc.gameplayconfig`，运营参数实现见 `com.zyd.game.misc.configparam` 与 `../gm` 的 `com.zyd.game.gm.configparam` |
 | `schema/05-resource.schema.sql` | 资源库（`resource`）的**最终结构**：`resourceconf` / `logicdbsource` / `physicaldbsource` / `redissource` / `redisresourceconf` / `commonconfig` / `packagestateconfig` / `idgenerator` / `idgeneratorw` / `zoneconfig` / `zoneresource` / `zonemergerecord` / `nodeconfig` / `zonestate` / `zoneplatformstate` / `zone_user_seq`（共 16 张） | **交付物**（2026-12-02 起不再依赖 `server/db/**`）；`zoneconfig` 原生带 `UserDbAlias`、不含 `HostPort4*`；`zoneresource` 原生带 `NodeId`、不含 `UserIdRanges`/`UserDbRegexNames`。`zone_user_seq` 是玩家 id 区内序号的发号器（`ZoneUserSeqGenerator`），序号必须在插入玩家行之前确定，所以不能用 `AUTO_INCREMENT` |
+| `schema/06-resource.schema.sql` | 资源库的**运行期归属/租约**：`game_unit_lease`（`ZoneResourceId` / `OwnerNodeId` / `OwnerEpoch` / `State` / `LeaseExpireAtMs` / `UpdatedAtMs`）。**一行一个合服单元，不按用户**；没有行 = 按 `ZoneResource.NodeId` 静态归属 | **交付物**；读口见 `mainserver` 的 `zone/placement/DbPlacementLeaseReader` + `LeaseAwarePlacementSource`。写口是后续控制面，游戏服只读；写路径必须带 `OwnerEpoch` 条件更新 |
 | `schema/13-platform_gm.schema.sql` | `platform` 自己的表：`gm_audit_log`（GM 每条请求一行的操作审计，只增不改）+ `gm_item_command`（GM 物品发放命令受理/派发状态机）+ `user_mail_outbox`（邮件 outbox：GM 只写这里，由投递器落到玩家分片） | **交付物**；实现见 `../gm` 的 `com.zyd.game.gm.audit.JdbcAuditStore`、`com.zyd.game.gm.user.JdbcGmItemCommandStore` 与 `../misc` 的 `com.zyd.game.misc.mail.outbox.JdbcGmMailOutboxStore`。GM 只连这个库，不碰玩家数据 |
 | `schema/20-user_z.schema.sql` | **玩家分片结构**：`user_item`（**权威余额**）+ `user_item_ledger`（**审计流水**，只追加）+ `user_item_command`（**命令记录**，判重与结果）+ `user_mail`（玩家邮箱）。由 `DdlBatchMain --scope=user` 应用到每个 `user_z*`；本地由 `LocalResourceDbInitializer` 应用到 `--player-db`（默认 `user_z18`） | **交付物**；物品实现见 `../mainserver` 的 `com.zyd.game.gameserver.user.item`，邮件见 `../misc` 的 `com.zyd.game.misc.mail`。**为什么和玩家同库**：玩家登录 / 领奖只连一个库；按功能拆库会让「物品在 A 库、邮件在 B 库」，而 GM 只有一个连接时邮件必然投不到 |
 | `schema/90-external/*.schema.sql` | 外部库中 **`platform` 代码实际读写的表**（`user` 6 张 / `account` 6 张 / `channel` 2 张 / `zone` 2 张 / `config` 2 张 / `warzone` 1 张）。本地要跑**真实登录 / 合并 / 计数**，这些表必须存在 | **本地开发用，不是交付物**（版权归原作者；权威来源 `server/db/**`）。已删掉 `business_open_record`（唯一引用它的查询零调用方）与两张单日日志表（写入方按天自动建表） |
@@ -149,7 +151,7 @@ $schema = 'G:\c5001D_JDK21\platform\db\schema'
 # 00- 只建库：不选库执行
 & cmd /c "`"$mysql`" --defaults-extra-file=`"$cnf`" < `"$schema\00-server.create-databases.sql`""
 # 单库脚本：文件名第 2 段就是目标库
-foreach ($f in @('05-resource.schema.sql','10-platform_warzone.schema.sql',
+foreach ($f in @('05-resource.schema.sql','06-resource.schema.sql','10-platform_warzone.schema.sql',
                  '11-platform_config.schema.sql','13-platform_gm.schema.sql',
                  '92-resource.local-overlay.sql')) {
   $db = ($f -split '-')[1].Split('.')[0]

@@ -1,6 +1,7 @@
 <script setup>
 import { onMounted, reactive, ref } from "vue";
 import { api, describeError } from "../api.js";
+import { t } from "../i18n.js";
 
 const OUTCOMES = ["OK", "UNAUTHENTICATED", "FORBIDDEN", "CLIENT_ERROR", "SERVER_ERROR", "UNKNOWN"];
 
@@ -62,64 +63,59 @@ onMounted(() => load(0));
 
 <template>
   <el-card shadow="never" class="panel">
-    <template #header><span class="name">筛选</span></template>
+    <template #header><span class="name">{{ t("audit.filter") }}</span></template>
     <div class="form-row">
-      <el-input v-model="filter.operator" placeholder="操作员" clearable style="width: 160px" />
-      <el-select v-model="filter.outcome" placeholder="结论" clearable style="width: 160px">
+      <el-input v-model="filter.operator" :placeholder="t('audit.operator')" clearable style="width: 160px" />
+      <el-select v-model="filter.outcome" :placeholder="t('audit.outcome')" clearable style="width: 160px">
         <el-option v-for="item in OUTCOMES" :key="item" :label="item" :value="item" />
       </el-select>
-      <el-date-picker v-model="filter.from" type="datetime" placeholder="起始时间" />
-      <el-date-picker v-model="filter.to" type="datetime" placeholder="结束时间" />
+      <el-date-picker v-model="filter.from" type="datetime" :placeholder="t('audit.from')" />
+      <el-date-picker v-model="filter.to" type="datetime" :placeholder="t('audit.to')" />
       <el-select v-model="filter.limit" style="width: 110px">
-        <el-option :value="20" label="每页 20" />
-        <el-option :value="50" label="每页 50" />
-        <el-option :value="100" label="每页 100" />
-        <el-option :value="200" label="每页 200" />
+        <el-option v-for="size in [20, 50, 100, 200]" :key="size"
+                   :value="size" :label="t('audit.pageSize', { n: size })" />
       </el-select>
-      <el-button type="primary" @click="load(0)">查询</el-button>
+      <el-button type="primary" @click="load(0)">{{ t("common.query") }}</el-button>
       <el-button @click="filter.operator = ''; filter.outcome = ''; filter.from = null; filter.to = null; load(0)">
-        重置
+        {{ t("common.reset") }}
       </el-button>
     </div>
-    <div class="hint">
-      默认最近 24 小时；跨度上限 31 天。被拒绝的请求也在里面 —— 连续 401 是口令爆破，
-      连续 403 是越权试探。
-    </div>
+    <div class="hint">{{ t("audit.hint") }}</div>
   </el-card>
 
   <el-card shadow="never" class="panel" v-loading="loading">
     <template #header>
       <div class="head">
-        <span class="name">记录</span>
-        <span class="muted">第 {{ page.offset + 1 }} – {{ page.offset + page.rows.length }} 条</span>
+        <span class="name">{{ t("audit.records") }}</span>
+        <span class="muted">{{ t("audit.range", { from: page.offset + 1, to: page.offset + page.rows.length }) }}</span>
       </div>
     </template>
 
     <el-alert v-if="error" :title="error" type="error" show-icon :closable="false" style="margin-bottom: 12px" />
 
-    <el-table :data="page.rows" size="small" empty-text="没有记录">
-      <el-table-column label="时间" width="170">
+    <el-table :data="page.rows" size="small" :empty-text="t('audit.empty')">
+      <el-table-column :label="t('audit.col.time')" width="170">
         <template #default="{ row }">{{ when(row.occurredAtMs) }}</template>
       </el-table-column>
-      <el-table-column prop="operator" label="操作员" width="130" />
-      <el-table-column label="请求" min-width="260">
+      <el-table-column prop="operator" :label="t('audit.col.operator')" width="130" />
+      <el-table-column :label="t('audit.col.request')" min-width="260">
         <template #default="{ row }">
           <span class="mono">{{ row.method }} {{ row.path }}</span>
         </template>
       </el-table-column>
-      <el-table-column label="状态" width="90">
+      <el-table-column :label="t('audit.col.status')" width="90">
         <template #default="{ row }">
           <el-tag size="small" :type="statusType(row.status)" effect="light">{{ row.status }}</el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="结论" width="150">
+      <el-table-column :label="t('audit.col.outcome')" width="150">
         <template #default="{ row }">
           <el-tag size="small" :type="outcomeType(row.outcome)" effect="plain">{{ row.outcome }}</el-tag>
         </template>
       </el-table-column>
-      <el-table-column prop="durationMs" label="耗时 ms" width="100" />
-      <el-table-column prop="clientIp" label="来源" width="130" />
-      <el-table-column label="说明" min-width="200">
+      <el-table-column prop="durationMs" :label="t('audit.col.duration')" width="100" />
+      <el-table-column prop="clientIp" :label="t('audit.col.client')" width="130" />
+      <el-table-column :label="t('audit.col.detail')" min-width="200">
         <template #default="{ row }">
           <span class="muted">{{ row.detail || "" }}</span>
         </template>
@@ -128,10 +124,10 @@ onMounted(() => load(0));
 
     <div style="margin-top: 12px; display: flex; gap: 8px">
       <el-button size="small" :disabled="page.offset === 0" @click="load(Math.max(0, page.offset - page.limit))">
-        上一页
+        {{ t("common.prev") }}
       </el-button>
       <el-button size="small" :disabled="!page.hasMore" @click="load(page.offset + page.limit)">
-        下一页
+        {{ t("common.next") }}
       </el-button>
     </div>
   </el-card>

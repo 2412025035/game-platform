@@ -1,5 +1,6 @@
 package com.zyd.game.actor.pool.internal;
 
+import com.zyd.game.actor.pool.ActorPermitExpansionPolicy;
 import java.util.ArrayDeque;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -34,9 +35,23 @@ import java.util.function.IntBinaryOperator;
 public final class ModulePermitGate {
 
     /**
-     * 生效额度。我要求它<b>逐字生效</b>、不被窗口收敛；它不可变，用于算 {@code inFlight}。
+     * 生效额度。我要求它<b>逐字生效</b>、不被窗口收敛；扩容后它会变大，所以不是 final。
+     * <p>
+     * 为什么是 {@code volatile} 而不是加锁读：它被 {@link #inFlight()} / {@link #recordPeakIfEnabled()}
+     * 在热路径上读，而写只发生在扩容那一刻（周期上报线程，默认 60 秒一次）。
+     * 允许读到"扩容前"的旧值：那只影响一次 {@code inFlight} 的算法基准，
+     * 而 {@link #expandTo(int)} 先放许可再改字段，两者都改完之后才稳定。
      */
-    private final int maxConcurrentTasks;
+    private volatile int maxConcurrentTasks;
+    /**
+     * 自动扩容策略。默认 {@link ActorPermitExpansionPolicy#none()}（不扩容）。
+     * <p>
+     * 它由模块入口声明、随许可一起登记；本类只负责回答"下一步该到多少"
+     * （{@link ActorPermitExpansionPolicy#nextPermit(int)}），
+     * <b>预算校验不在这里做</b> —— 那是 {@code ModuleRegistry} 在登记锁内的事，
+     * 因为"Σ额度 <= 窗口"必须与其它模块的登记互斥。
+     */
+    private final ActorPermitExpansionPolicy expansionPolicy;
     /**
      * 共享许可。我让同一模块的多个邮箱共用同一个实例，所以额度是模块级而不是邮箱级。
      */
@@ -91,8 +106,43 @@ public final class ModulePermitGate {
     private final AtomicInteger waiterCount = new AtomicInteger();
 
     public ModulePermitGate(int maxConcurrentTasks) {
+        this(maxConcurrentTasks, ActorPermitExpansionPolicy.none());
+    }
+
+    /**
+     * @param maxConcurrentTasks 初始额度（{@code >= 1}）
+     * @param expansionPolicy    自动扩容策略；{@code null} 视为 {@link ActorPermitExpansionPolicy#none()}
+     */
+    public ModulePermitGate(int maxConcurrentTasks, ActorPermitExpansionPolicy expansionPolicy) {
         this.maxConcurrentTasks = maxConcurrentTasks;
         this.semaphore = new Semaphore(maxConcurrentTasks);
+        this.expansionPolicy = expansionPolicy == null ? ActorPermitExpansionPolicy.none() : expansionPolicy;
+    }
+
+    /**
+     * 本模块声明的扩容策略（只读）。
+     */
+    public ActorPermitExpansionPolicy expansionPolicy() {
+        return expansionPolicy;
+    }
+
+    /**
+     * 把额度抬到 {@code newPermit}。只能增不能减，且必须由调用方保证预算（见 {@code ModuleRegistry}）。
+     * <p>
+     * 顺序是"先放许可、再改字段"：反过来的话，中间这一瞬 {@code inFlight() = 新额度 - 旧可用}
+     * 会读出一个偏大的在管数，而这种偏大恰好会被当成"额度一直占满"。
+     * 反过来（先放许可）只会短暂读出偏小的在管数，对"该不该扩容"的判断是保守方向。
+     *
+     * @return 真的扩了返回 {@code true}；{@code newPermit <= 当前值} 时返回 {@code false}（幂等）
+     */
+    boolean expandTo(int newPermit) {
+        int current = maxConcurrentTasks;
+        if (newPermit <= current) {
+            return false;
+        }
+        semaphore.release(newPermit - current);
+        this.maxConcurrentTasks = newPermit;
+        return true;
     }
 
     /**

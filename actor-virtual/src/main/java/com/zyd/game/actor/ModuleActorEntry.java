@@ -118,7 +118,9 @@ public abstract class ModuleActorEntry {
         ActorManager.INSTANCE.registerModule(module, this.runtimeProfile, this::resolveMailboxConfig, getClass());
         // 许可按 module 共享。我保证多个入口注册同一 module 时不会互相覆盖。
         ResolvedPermit resolved = resolvePermit(module, maxConcurrentTasks);
-        this.modulePermit = ActorManager.INSTANCE.modulePermit(module, resolved.request());
+        // 传方法引用而不是取值：构造器里子类字段还没初始化，此刻取值只会拿到"未初始化"的答案。
+        // 真正取策略发生在扩容那一刻（周期上报线程），那时对象早已构造完成。
+        this.modulePermit = ActorManager.INSTANCE.modulePermit(module, resolved.request(), this::modulePermitExpansionPolicy);
         // 我要求打完这行日志：只有这样，运维/压测报告才能回答"这个模块到底拿到了多少额度、是哪儿来的"。
         // 过去只能靠"配了多少"猜，而配置值与实际生效值可能被旧版的窗口收敛拉开 —— 现在额度逐字生效，
         // 但"这个数来自代码还是配置"仍然是排查时必须先知道的事实。
@@ -366,6 +368,30 @@ public abstract class ModuleActorEntry {
      */
     protected ActorShutdownDisposition defaultShutdownDisposition(ActorKey actorKey) {
         return ActorShutdownDisposition.MUST_CONSUME;
+    }
+
+    /**
+     * <b>本模块的额度自动扩容策略</b>。默认 {@link ActorPermitExpansionPolicy#none()}：不扩容。
+     * <p>
+     * <b>为什么默认关闭</b>：额度是"按模块分配窗口"的手段，自动改动让容量变得不可预期；
+     * 而 {@code denied} 的含义随时段变化（压测期与低谷期看到同一条数，结论并不一样）。
+     * 打开它等于声明"这个模块宁可多吃窗口，也不要被额度挡住"。
+     * <p>
+     * <b>上限怎么给</b>：{@code of(maxPermits)} 的 {@code maxPermits} 是模块自己的天花板；
+     * 实际扩容还会被「该档位 {@code Σ(额度) <= 窗口}」再夹一次（更小的那个生效）。
+     * 被夹住说明窗口已经分完 —— 那是抬窗口的信号，不是继续调这个数的信号。
+     * <p>
+     * <b>何时被调用</b>：不在构造期，而是在 {@code ModulePermitReporter} 每次发现
+     * {@code denied > 0} 之后（周期线程）。所以这里可以安全地读子类字段。
+     * <pre>{@code
+     * @Override
+     * protected ActorPermitExpansionPolicy modulePermitExpansionPolicy() {
+     *     return ActorPermitExpansionPolicy.of(512);
+     * }
+     * }</pre>
+     */
+    protected ActorPermitExpansionPolicy modulePermitExpansionPolicy() {
+        return ActorPermitExpansionPolicy.none();
     }
 
     /**

@@ -5,5 +5,6 @@ import "element-plus/dist/index.css";
 import "./style.css";
 import App from "./App.vue";
 
-// 中文语言包：分页、空状态、对话框按钮的默认文案都是中文（这个工具的使用者是策划）。
+// 这里只给「命令式组件」一个默认语言（ElMessage 等不在组件树里，拿不到
+// el-config-provider 的上下文）。页面里所有组件跟随 App.vue 的 provider，可运行时切换中 / 英。
 createApp(App).use(ElementPlus, { locale: zhCn }).mount("#app");

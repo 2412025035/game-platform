@@ -6,7 +6,6 @@ import java.util.Collection;
 import java.util.Iterator;
 
 import com.zyd.game.engine.api.log.EngineLogger;
-import com.zyd.game.engine.GameServerEngine;
 import com.zyd.game.engine.api.event.EventBus;
 import com.zyd.game.engine.api.event.EventDispatcher;
 import com.zyd.game.engine.api.event.EventSubscriber;
@@ -42,13 +41,15 @@ public class EventBusProvider {
 		public static final String SESSION_COMMON = "engine-session-common-event-bus";
 	}
 
-	@SuppressWarnings("unused")
-	private final GameServerEngine server;
 	private final ArrayList<EventBus> eventBusList = new ArrayList<EventBus>();
 	private final SessionCommonEventBus sessionCommonEventBus;
 
-	public EventBusProvider(GameServerEngine server) {
-		this.server = server;
+	/**
+	 * <b>无参</b>（backlog 第 15 条）：构造期不读引擎的任何东西，旧的
+	 * {@code GameServerEngine} 形参只被赋给一个 {@code @SuppressWarnings("unused")} 字段、
+	 * 全仓零读取点 —— 留着它会让"想在用例里建一条事件总线"变成"先造一个引擎"。
+	 */
+	public EventBusProvider() {
 		this.sessionCommonEventBus = new SessionCommonEventBus();
 		this.eventBusList.add(sessionCommonEventBus.eventBus);
 	}

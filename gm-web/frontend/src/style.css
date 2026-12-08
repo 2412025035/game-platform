@@ -21,6 +21,8 @@ body { margin: 0; background: var(--gm-bg); }
   font-size: 12px; font-weight: 700;
 }
 .login .login-note { line-height: 1.7; margin: 8px 0 16px; }
+/* 语言选择放在 .brand 行里，会继承标题的 600 字重；这里恢复常规字重。 */
+.login .brand .el-select { font-weight: 400; }
 
 .side {
   width: 208px;

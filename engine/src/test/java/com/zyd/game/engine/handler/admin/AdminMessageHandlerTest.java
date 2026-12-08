@@ -3,6 +3,7 @@ package com.zyd.game.engine.handler.admin;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
+import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -12,8 +13,12 @@ import org.junit.Before;
 import org.junit.Test;
 
 import com.zyd.game.base.util.Digests;
-import com.zyd.game.engine.GameServerEngine;
+import com.zyd.game.engine.api.ServerContext;
+import com.zyd.game.engine.api.event.EventBus;
+import com.zyd.game.engine.api.session.SessionIdentifier;
+import com.zyd.game.engine.config.EngineConfig;
 import com.zyd.game.engine.config.SystemPropertyKeys;
+import com.zyd.game.engine.handler.ResourceReloadReport;
 
 /**
  * 守住管理通道的两个开关：<b>都由配置驱动，且都 fail-closed</b>。
@@ -169,8 +174,13 @@ public class AdminMessageHandlerTest {
     /**
      * 用临时配置目录构造一个 {@code AdminMessageHandler}。
      * <p>
-     * 构造器是 {@code protected}，本用例与它同包（{@code handler.admin}），所以能直接调 ——
+     * 构造器是包内可见的，本用例与它同包（{@code handler.admin}），所以能直接调 ——
      * 这也是把用例放在这个包而不是 {@code config} 包的原因。
+     * <p>
+     * <b>2026-12-08 起不再起引擎</b>（backlog 第 15 条）：过去这里必须
+     * {@code new GameServerEngine()} 再把配置跑一遍，原因只是处理器持有整个引擎门面。
+     * 现在它只依赖 {@link AdminRuntimeView} —— 配置是真的（读临时 YAML），
+     * 其余五项能力用假视图，于是这 6 条断言不再依赖"引擎能否启动"。
      * <p>
      * <b>传给它的内容必须只含 {@code handler.yaml} 拥有的键</b>：2026-10-26 起
      * "放错文件"是启动失败（见 {@code EngineConfig#failOnForeignKeys}）。
@@ -184,8 +194,56 @@ public class AdminMessageHandlerTest {
         System.setProperty(CONFIG_PATH, baseDir.toString());
         System.setProperty(WORKSPACE_PATH, workspaceDir.resolve("workspace.yaml").toString());
 
-        GameServerEngine engine = new GameServerEngine();
-        engine.getConfig().execute();
-        return new AdminMessageHandler((byte) 1, false, engine);
+        EngineConfig config = new EngineConfig();
+        config.execute();
+        return new AdminMessageHandler((byte) 1, false, serverContext(), runtimeOf(config));
+    }
+
+    /** 假视图：只有配置是真的，其余动作记录/忽略（本用例不执行管理命令）。 */
+    private static AdminRuntimeView runtimeOf(EngineConfig config) {
+        return new AdminRuntimeView() {
+            @Override
+            public EngineConfig getConfig() {
+                return config;
+            }
+
+            @Override
+            public EventBus getSessionCommonEventBus() {
+                return null;
+            }
+
+            @Override
+            public void closeSession(SessionIdentifier identifier, String reason, int delayMS) {
+                throw new AssertionError("本用例不执行管理命令，不应关会话");
+            }
+
+            @Override
+            public ResourceReloadReport reloadResources() {
+                throw new AssertionError("本用例不执行管理命令，不应重载资源");
+            }
+
+            @Override
+            public void shutdown() {
+                throw new AssertionError("本用例不执行管理命令，不应关服");
+            }
+        };
+    }
+
+    /** 只满足 {@code MessageAsynHandler} 的持有要求：本用例不经过处理器执行路径。 */
+    private static ServerContext serverContext() {
+        return (ServerContext) Proxy.newProxyInstance(AdminMessageHandlerTest.class.getClassLoader(),
+                new Class<?>[]{ServerContext.class}, (proxy, method, args) -> {
+                    Class<?> returnType = method.getReturnType();
+                    if (returnType == boolean.class) {
+                        return Boolean.FALSE;
+                    }
+                    if (returnType == int.class) {
+                        return 0;
+                    }
+                    if (returnType == long.class) {
+                        return 0L;
+                    }
+                    return null;
+                });
     }
 }

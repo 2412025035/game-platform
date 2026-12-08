@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.zyd.game</groupId>
+        <artifactId>platform</artifactId>
+        <version>1.0.0</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+
+    <artifactId>config-tables</artifactId>
+    <packaging>jar</packaging>
+
+    <name>config-tables</name>
+    <description>
+        内容表（策划配置）的生成代码与只读装载：Luban 导出的强类型表 + 清单校验（sha256）+ 不可变快照。
+        服务端依赖它；不依赖任何 POI / 引擎 / 存储模块。
+    </description>
+
+    <!--
+      这个模块装两类东西：
+      1. com.zyd.game.config.gen 与 luban 包：由导表工具生成，禁止手改（gen 下的文件头有 auto-generated 标记）；
+      2. com.zyd.game.config.runtime：手写的薄运行时（清单校验 + 装载 + 快照）。
+
+      为什么单独一个模块（而不是塞进 misc）：
+      - 它要能被 mainserver 直接依赖，而 misc 是「跨角色共享模型」层，不该为了几张内容表扩容；
+      - 依赖面极小（只有 gson），没有 POI / 引擎 / 数据库，符合「配置装载在连库之前跑」的启动顺序。
+
+      硬约束：任何服务端模块不得依赖 POI 或导表工具；本模块只有 gson 一个第三方依赖。
+    -->
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+            </plugin>
+        </plugins>
+    </build>
+
+    <dependencies>
+        <!-- 生成代码用 Gson 解析 JSON；版本由父 pom 统一钉在 2.8.9（自带 JPMS 模块名 com.google.gson）。 -->
+        <dependency>
+            <groupId>com.google.code.gson</groupId>
+            <artifactId>gson</artifactId>
+        </dependency>
+
+        <!-- 用例依赖显式钉版本（4.12，没有 assertThrows），不要靠传递依赖决定版本。 -->
+        <dependency>
+            <groupId>junit</groupId>
+            <artifactId>junit</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+</project>

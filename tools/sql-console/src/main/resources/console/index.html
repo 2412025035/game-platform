@@ -3,24 +3,28 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>SQL 控制台</title>
+    <title data-i18n="app.brand">SQL 控制台</title>
     <link rel="stylesheet" href="/console/assets/sql-console.css">
 </head>
 <body>
 
 <header class="topbar">
-    <div class="brand">SQL 控制台</div>
+    <div class="brand" data-i18n="app.brand">SQL 控制台</div>
     <div id="connection-status" class="status">未连接</div>
     <div class="spacer"></div>
-    <div class="hint">Ctrl+Enter 执行</div>
+    <div class="hint" data-i18n="app.shortcutHint">Ctrl+Enter 执行</div>
+    <select id="locale-select" class="locale-select" aria-label="Language">
+        <option value="zh">中文</option>
+        <option value="en">English</option>
+    </select>
 </header>
 
 <main class="layout">
     <aside class="sidebar">
         <section class="panel">
             <div class="panel-head">
-                <span>连接</span>
-                <button type="button" id="new-profile" class="link">+ 新建</button>
+                <span data-i18n="profiles.title">连接</span>
+                <button type="button" id="new-profile" class="link" data-i18n="profiles.new">+ 新建</button>
             </div>
             <ul id="profile-list" class="list"></ul>
             <div id="profile-actions" class="actions"></div>
@@ -28,8 +32,8 @@
 
         <section class="panel grow">
             <div class="panel-head">
-                <span>历史</span>
-                <button type="button" id="clear-history" class="link">清空</button>
+                <span data-i18n="history.title">历史</span>
+                <button type="button" id="clear-history" class="link" data-i18n="history.clear">清空</button>
             </div>
             <ul id="history-list" class="list history"></ul>
         </section>
@@ -38,95 +42,101 @@
     <section class="workspace">
         <div class="editor-wrap">
             <textarea id="editor" spellcheck="false" autocomplete="off"
+                      data-i18n-placeholder="editor.placeholder"
                       placeholder="在这里输入 SQL；Ctrl+Enter 执行（有选中内容时只执行选中的部分）。"></textarea>
         </div>
 
         <div class="toolbar">
-            <button type="button" id="run" class="primary">执行</button>
-            <button type="button" id="run-selection">执行选中</button>
-            <button type="button" id="open-ddl">批量 DDL…</button>
+            <button type="button" id="run" class="primary" data-i18n="toolbar.run">执行</button>
+            <button type="button" id="run-selection" data-i18n="toolbar.runSelection">执行选中</button>
+            <button type="button" id="open-ddl" data-i18n="toolbar.ddl">批量 DDL…</button>
             <span id="message" class="message"></span>
         </div>
 
         <div id="results" class="results">
-            <div class="empty">执行结果会显示在这里。</div>
+            <div class="empty" data-i18n="results.empty">执行结果会显示在这里。</div>
         </div>
     </section>
 </main>
 
 <dialog id="profile-dialog" class="dialog">
     <form id="profile-form" method="dialog">
-        <h2 id="dialog-title">新建连接</h2>
+        <h2 id="dialog-title" data-i18n="profile.dialogNew">新建连接</h2>
 
-        <label>名称
-            <input id="f-name" type="text" placeholder="留空则用 host:port/db">
+        <label><span data-i18n="profile.name">名称</span>
+            <input id="f-name" type="text" data-i18n-placeholder="profile.namePlaceholder"
+                   placeholder="留空则用 host:port/db">
         </label>
-        <label>URL
+        <label><span data-i18n="profile.url">URL</span>
             <input id="f-url" type="text" required
                    placeholder="jdbc:mariadb://127.0.0.1:3306/platform_item">
         </label>
-        <label>账号
+        <label><span data-i18n="profile.user">账号</span>
             <input id="f-user" type="text" autocomplete="username">
         </label>
-        <label>口令
-            <input id="f-password" type="password" autocomplete="new-password" placeholder="（可空）">
+        <label><span data-i18n="profile.password">口令</span>
+            <input id="f-password" type="password" autocomplete="new-password"
+                   data-i18n-placeholder="profile.passwordPlaceholder" placeholder="（可空）">
         </label>
-        <label>驱动类名（可选）
-            <input id="f-driver" type="text"
+        <label><span data-i18n="profile.driver">驱动类名（可选）</span>
+            <input id="f-driver" type="text" data-i18n-placeholder="profile.driverPlaceholder"
                    placeholder="留空 = 按 URL 自动选；MySQL 原生驱动填 com.mysql.cj.jdbc.Driver">
         </label>
         <label class="checkbox">
             <input id="f-remember" type="checkbox" checked>
-            记住口令（明文保存在本机状态目录）
+            <span data-i18n="profile.remember">记住口令（明文保存在本机状态目录）</span>
         </label>
 
         <div class="dialog-actions">
-            <button type="button" id="delete-profile" class="danger hidden">删除</button>
+            <button type="button" id="delete-profile" class="danger hidden"
+                    data-i18n="profile.delete">删除</button>
             <div class="spacer"></div>
-            <button type="button" id="cancel-profile">取消</button>
-            <button type="submit" id="save-profile" class="primary">保存</button>
+            <button type="button" id="cancel-profile" data-i18n="profile.cancel">取消</button>
+            <button type="submit" id="save-profile" class="primary" data-i18n="profile.save">保存</button>
         </div>
     </form>
 </dialog>
 
 <dialog id="ddl-dialog" class="dialog wide">
     <form method="dialog">
-        <h2>批量改结构（DDL）</h2>
+        <h2 data-i18n="ddl.title">批量改结构（DDL）</h2>
         <p class="dialog-hint" id="ddl-target"></p>
-        <p class="dialog-hint">
+        <p class="dialog-hint" data-i18n-html="ddl.hint">
             分片范围（user / zone / all）的连接必须指向<b>资源库</b>；单库范围指向目标实例。
             DDL 隐式提交、<b>无法回滚</b>；单库失败即停，修好后整批重跑（脚本必须幂等）。
         </p>
 
-        <label>作用范围
+        <label><span data-i18n="ddl.scope">作用范围</span>
             <select id="ddl-scope"></select>
         </label>
-        <label>AppScopes（可选）
-            <input id="ddl-app-scopes" type="text" placeholder="a/b 或 a,b；只对分片范围生效">
+        <label><span data-i18n="ddl.appScopes">AppScopes（可选）</span>
+            <input id="ddl-app-scopes" type="text" data-i18n-placeholder="ddl.appScopesPlaceholder"
+                   placeholder="a/b 或 a,b；只对分片范围生效">
         </label>
 
         <div class="dialog-actions">
-            <button type="button" id="ddl-plan">预览计划</button>
-            <button type="button" id="ddl-from-editor">从编辑器带入脚本</button>
+            <button type="button" id="ddl-plan" data-i18n="ddl.preview">预览计划</button>
+            <button type="button" id="ddl-from-editor" data-i18n="ddl.fromEditor">从编辑器带入脚本</button>
             <div class="spacer"></div>
-            <button type="button" id="ddl-close">关闭</button>
+            <button type="button" id="ddl-close" data-i18n="ddl.close">关闭</button>
         </div>
 
         <pre id="ddl-plan-out" class="ddl-output"></pre>
 
-        <label>脚本（幂等 DDL；分片范围不能写 USE）
+        <label><span data-i18n="ddl.script">脚本（幂等 DDL；分片范围不能写 USE）</span>
             <textarea id="ddl-sql" spellcheck="false"
                       placeholder="CREATE TABLE IF NOT EXISTS ..."></textarea>
         </label>
 
         <div class="dialog-actions">
-            <button type="button" id="ddl-run" class="danger">执行到计划中的全部库</button>
+            <button type="button" id="ddl-run" class="danger" data-i18n="ddl.run">执行到计划中的全部库</button>
         </div>
 
         <pre id="ddl-result" class="ddl-output"></pre>
     </form>
 </dialog>
 
+<script src="/console/assets/sql-console-i18n.js"></script>
 <script src="/console/assets/sql-console.js"></script>
 </body>
 </html>

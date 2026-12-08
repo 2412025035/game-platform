@@ -21,8 +21,8 @@
 > `reload(Path)` 热更换快照）。生成代码在 `platform/config-tables`。
 > 本文档里「描述符（`*.table.xml`）+ JSONL」的**决策与理由仍然成立**（三层分法、
 > 校验分档、确定性产物、清单防篡改），只是**写侧实现**由自研描述符路径换成了 Luban；
-> 旧路径暂时保留以支持回退，新增表请走 Luban（见 `export/luban/README.md`）。
-> B 层运营参数（§9/§10）**未变**。
+> **旧的描述符路径与 `config-schema` 已于 2026-12-08 整体删除**，新增表只走 Luban（见 `export/luban/README.md`）。
+> B 层运营参数（§9/§10）**未变**，并且已补上上游：`ParamSnapshotMain` 把运营参数表导成 `params.jsonl`。
 
 ## 0. 一句话
 
@@ -669,8 +669,8 @@ npm run build      # 产物写到 ../src/main/resources/studio/，提交它
 --port=8765 --root=platform\export`（默认只监听 127.0.0.1；端口与 gm 的 17000 错开）。
 
 **一键启动**：`platform\tools\config-export\start-config-studio.cmd`（自动定位 JDK 25+ 与 Maven、构建
-`config-schema` + `config-export` 后起服务；描述符根默认 `platform/export`，
-产物按规则推导为 `platform/common_conf`）。
+`config-export` 后起服务；工程目录默认 `platform/export`，产物按规则推导为
+`platform/common_conf/server`）。
 
 **发行包**（2026-12-01）：`mvn -pl tools/config-export -am package` 产出
 `tools/config-export/target/config-export-1.0.0-deploy.zip`（同目录还有 `-deploy/` 与 `.tar.gz`），
@@ -836,6 +836,14 @@ TSV 因为制表符就是空白，默认 word-diff 即可逐字段高亮。
   导出侧与战斗侧各写一套 phase 语义。
 
 ## 13. 实现状态
+
+> **2026-12-08 更新**：下表的「JSONL + 描述符」实现已被 Luban 取代，**且旧路径已整体删除**。
+> 已删除：`config-schema` 模块、`config-export` 的描述符/JSONL 导出类（`ConfigStudioService` /
+> `XlsxSheetSource` / `ConfigExporter` 等）、`misc.config.jsonl` 包、`mainserver` 的 `config.jsonl` 包
+> 与 `CurrencyTable` / `StuffTable` / `ItemJsonlTables`。
+> 现在实际生效的是：`platform/config-tables`（生成代码 + 清单校验 + 快照 + `ConfigProblem`）、
+> `mainserver` 的 `config.tables`（装载 + 热更 + 业务规则）、`export/luban/`（Luban 工程与产物）、
+> `export/param/`（运营参数表 → `params.jsonl`）。下表保留作迁移前记录。
 
 | 组件 | 状态 |
 |---|---|

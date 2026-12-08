@@ -4,6 +4,8 @@ import com.zyd.game.actor.ActorKey;
 import com.zyd.game.actor.ActorLog;
 import com.zyd.game.actor.ActorMailboxConfig;
 import com.zyd.game.actor.ActorMailboxConfigResolver;
+import com.zyd.game.actor.ActorPermitExpansion;
+import com.zyd.game.actor.ActorPermitExpansionPolicy;
 import com.zyd.game.actor.ActorRuntimeProfile;
 
 import java.util.ArrayList;
@@ -13,6 +15,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Supplier;
 
 /**
  * <b>模块登记表 + 模块额度表</b>（包内可见，只给框架自己用）。
@@ -44,8 +47,7 @@ import java.util.concurrent.locks.ReentrantLock;
  * 本类<b>不认识</b> {@code ActorRuntime}、也不认识 dispatcher / 回收器 / 观测面。
  * 需要 runtime 侧信息的两处（遗留邮箱守卫、{@code denied} 计数）都由调用方以回调/参数给出。
  */
-final class ModuleRegistry {
-
+final class ModuleRegistry {
     /**
      * 一个 module 的绑定信息：档位、mailbox 参数解析器、入口类。
      *
@@ -54,8 +56,7 @@ final class ModuleRegistry {
      * @param entryType 绑定该 module 的入口类（用于阻止同名 module 被另一个入口静默接管）
      */
     record ModuleBinding(ActorRuntimeProfile profile, ActorMailboxConfigResolver resolver, Class<?> entryType) {
-    }
-
+    }
     /**
      * 遗留邮箱守卫：注销过的 module 重新绑定时，若目标档位仍留着该 module 的邮箱，必须<b>抛异常</b>。
      * <p>
@@ -65,8 +66,7 @@ final class ModuleRegistry {
     @FunctionalInterface
     interface OrphanGuard {
         void requireNoOrphanMailboxes(String module, ActorRuntimeProfile profile);
-    }
-
+    }
     /**
      * 按档位取窗口。由调用方提供，保证"校验用的窗口"与"runtime 实际使用的窗口"同源 ——
      * 两处各算一遍必然漂移，而漂移的表现是"校验说没超、运行时却不够用"。
@@ -74,8 +74,7 @@ final class ModuleRegistry {
     @FunctionalInterface
     interface WindowResolver {
         int windowOf(ActorRuntimeProfile profile);
-    }
-
+    }
     /** module → 档位与解析器绑定。按 module 名路由，提交方不必携带档位参数。 */
     private final Map<String, ModuleBinding> moduleBindings = new ConcurrentHashMap<>();
     /**
@@ -89,16 +88,26 @@ final class ModuleRegistry {
      */
     private final Map<String, RegisteredPermit> modulePermits = new ConcurrentHashMap<>();
     /** 被注销过的 module：重绑时校验遗留邮箱。 */
-    private final Set<String> retiredModules = ConcurrentHashMap.newKeySet();
-
+    private final Set<String> retiredModules = ConcurrentHashMap.newKeySet();
     /**
-     * 一条已发放的模块许可：登记时的档位 + 许可本体。
+     * 一条已发放的模块许可：登记时的档位 + 许可本体 + 该模块声明的扩容策略。
      * <p>
      * 档位在这里冗余存一份是刻意的（{@link #moduleBindings} 里也有），见 {@link #modulePermits} 的注释。
+     * <p>
+     * 扩容策略存的是<b>供给器</b>而不是值：模块入口在构造器里登记，那一刻子类字段还没初始化，
+     * 若当时就去问 {@code modulePermitExpansionPolicy()}，拿到的一定是"未初始化"的答案。
+     * 供给器把这次调用推迟到真正要扩容时（周期上报线程），那时对象早已构造完成。
      */
-    private record RegisteredPermit(ActorRuntimeProfile profile, ModulePermitGate gate) {
-    }
-
+    private record RegisteredPermit(
+            ActorRuntimeProfile profile,
+            ModulePermitGate gate,
+            Supplier<ActorPermitExpansionPolicy> expansionPolicySupplier
+    ) {
+        ActorPermitExpansionPolicy expansionPolicy() {
+            ActorPermitExpansionPolicy policy = expansionPolicySupplier == null ? null : expansionPolicySupplier.get();
+            return policy == null ? ActorPermitExpansionPolicy.none() : policy;
+        }
+    }
     /**
      * 模块额度登记的互斥锁（显式 {@link ReentrantLock}，仓库约定禁用 {@code synchronized}）。
      * <p>
@@ -112,8 +121,7 @@ final class ModuleRegistry {
      * 与哪条路径互斥：只与其它模块登记/注销互斥（启动期为主，或某模块首次被访问时的类初始化）。
      * <b>不与任何热路径互斥</b> —— 派发/执行路径只读已经建好的 {@link ModulePermitGate}。
      */
-    private final ReentrantLock modulePermitRegistrationLock = new ReentrantLock();
-
+    private final ReentrantLock modulePermitRegistrationLock = new ReentrantLock();
     /**
      * 登记模块的档位与解析器。
      * <p>
@@ -153,8 +161,7 @@ final class ModuleRegistry {
         } finally {
             modulePermitRegistrationLock.unlock();
         }
-    }
-
+    }
     /**
      * 移除模块绑定并返回它绑定的档位。我把"记住注销过"也放在这里，
      * 好让 {@link #registerModule} 的守卫只依赖本类的状态。
@@ -190,8 +197,7 @@ final class ModuleRegistry {
         } finally {
             modulePermitRegistrationLock.unlock();
         }
-    }
-
+    }
     /**
      * 释放某个模块的额度登记。我要求把额度还给该档位的预算，否则反复重绑会把预算吃光。
      * <p>
@@ -209,24 +215,20 @@ final class ModuleRegistry {
         } finally {
             modulePermitRegistrationLock.unlock();
         }
-    }
-
+    }
     /** 该 module 是否仍在绑定中（用于"拒绝丢弃活跃模块的邮箱"这条护栏）。 */
     boolean isBound(String module) {
         return module != null && moduleBindings.containsKey(module);
-    }
-
+    }
     /** 该 module 的绑定；未登记时返回 {@code null}。 */
     ModuleBinding bindingOf(String module) {
         return module == null ? null : moduleBindings.get(module);
-    }
-
+    }
     /** 该 module 的共享并发许可；未发放时返回 {@code null}。 */
     ModulePermitGate permitOf(String module) {
         RegisteredPermit registered = module == null ? null : modulePermits.get(module);
         return registered == null ? null : registered.gate();
-    }
-
+    }
     /**
      * 按 actorId 找该 module 的 mailbox 参数解析器并求值；未登记或解析器返回 null 时用默认配置。
      * <p>
@@ -245,8 +247,7 @@ final class ModuleRegistry {
         }
         ActorMailboxConfig config = binding.resolver().resolve(actorId);
         return config == null ? ActorMailboxConfig.DEFAULT : config;
-    }
-
+    }
     /**
      * 已登记模块的只读名字集合。我保证它只读、不创建任何东西 —— 观测路径不该有副作用。
      * <p>
@@ -256,8 +257,7 @@ final class ModuleRegistry {
      */
     Set<String> registeredModules() {
         return Set.copyOf(moduleBindings.keySet());
-    }
-
+    }
     /**
      * 取某个 module 的共享并发许可。我按 module 全进程共享：多个入口不会各拿一份额度。
      * <p>
@@ -298,6 +298,23 @@ final class ModuleRegistry {
      *                                  这两种配置都无法满足"模块之间互不饿死"，必须在启动期暴露。
      */
     ModulePermitGate modulePermit(String module, int maxConcurrentTasks, WindowResolver windowResolver) {
+        return modulePermit(module, maxConcurrentTasks, windowResolver, null);
+    }
+    /**
+     * 同 {@link #modulePermit(String, int, WindowResolver)}，并登记该模块的<b>自动扩容策略供给器</b>。
+     * <p>
+     * 供给器的作用与"为什么不是策略值"见 {@link RegisteredPermit}：
+     * 它由 {@code ModuleActorEntry} 以 {@code this::modulePermitExpansionPolicy} 传入，
+     * 真正取值发生在扩容时（那时子类早已构造完成）。
+     *
+     * @param expansionPolicySupplier 策略供给器；{@code null} 视为"不扩容"
+     */
+    ModulePermitGate modulePermit(
+            String module,
+            int maxConcurrentTasks,
+            WindowResolver windowResolver,
+            Supplier<ActorPermitExpansionPolicy> expansionPolicySupplier
+    ) {
         if (maxConcurrentTasks <= 0) {
             throw new IllegalArgumentException(
                     "module maxConcurrentTasks must be >= 1, but was " + maxConcurrentTasks
@@ -323,14 +340,13 @@ final class ModuleRegistry {
             int window = windowResolver.windowOf(profile);
             requirePermitFitsBudget(module, profile, window, maxConcurrentTasks);
             ModulePermitGate permit = new ModulePermitGate(maxConcurrentTasks);
-            modulePermits.put(module, new RegisteredPermit(profile, permit));
+            modulePermits.put(module, new RegisteredPermit(profile, permit, expansionPolicySupplier));
             logPermitBudget(profile, window);
             return permit;
         } finally {
             modulePermitRegistrationLock.unlock();
         }
-    }
-
+    }
     /**
      * 校验单模块额度与"该档位额度之和"都不超过窗口。我要求超了就抛异常：超预算意味着有模块会被饿死。
      * <p>
@@ -366,8 +382,69 @@ final class ModuleRegistry {
                             + "（提高 windowFactor，或在该档位节点显式写 maxConcurrentTasks=" + total + "），"
                             + "或把上面某个模块的额度降下来。");
         }
-    }
-
+    }
+    /**
+     * 该档位已登记模块的"模块名 → 额度"。我返回只读快照，供校验与预算日志共用同一份数据。
+     */
+    /**
+     * 按观测到的"被额度挡回去"次数，尝试给某模块扩容一步（只能增、绝不减）。
+     * <p>
+     * <b>调用方</b>：{@code ModulePermitReporter} 的周期上报，且只在 {@code deniedInWindow > 0}
+     * 时调用 —— 那是唯一"确定额度不够"的证据（见 {@code ModulePermitStats#deniedAcquires()}）。
+     * <p>
+     * <b>为什么要在这把锁里做</b>：扩容会改变"该档位 Σ(额度)"，而登记也在同一把锁里做同样的求和。
+     * 放进 {@code ConcurrentHashMap} 的锁外/桶内都没用 —— 两个不同模块（不同桶）的
+     * "扩容 + 登记"会各自看不到对方，双双通过校验，Σ 超出窗口而没人报错。
+     * 这与 {@link #requirePermitFitsBudget} 是同一个不变量的两面。
+     * <p>
+     * <b>被夹住是正常结果</b>：目标额度会先按 {@code maxPermits} 夹一次（策略里做），
+     * 再按"窗口 - 其它模块额度"夹一次。夹完之后不比当前大，说明窗口已经分完，
+     * 此时唯一的出路是抬窗口（{@code windowFactor} / 档位 {@code maxConcurrentTasks}），
+     * 而不是继续调这个模块 —— 返回 {@code null} 让调用方不去打"扩了"的假日志。
+     *
+     * @param module          模块名；未登记时返回 {@code null}
+     * @param deniedInWindow  触发这次扩容的本周期拒绝次数（写进事件，供事后回看判据）
+     * @param windowResolver  按档位取窗口（与登记校验同源）
+     * @return 真的扩了返回事件；策略关闭 / 已到上限 / 窗口无余量时返回 {@code null}
+     */
+    ActorPermitExpansion tryExpandPermit(String module, long deniedInWindow, WindowResolver windowResolver) {
+        modulePermitRegistrationLock.lock();
+        try {
+            RegisteredPermit registered = modulePermits.get(module);
+            if (registered == null) {
+                return null;
+            }
+            ActorPermitExpansionPolicy policy = registered.expansionPolicy();
+            if (!policy.enabled()) {
+                return null;
+            }
+            ModulePermitGate gate = registered.gate();
+            int current = gate.maxConcurrentTasks();
+            int target = policy.nextPermit(current);
+            if (target <= current) {
+                return null;
+            }
+            ActorRuntimeProfile profile = registered.profile();
+            int window = windowResolver.windowOf(profile);
+            int others = 0;
+            for (Map.Entry<String, RegisteredPermit> entry : modulePermits.entrySet()) {
+                RegisteredPermit other = entry.getValue();
+                if (other.profile() == profile && !entry.getKey().equals(module)) {
+                    others += other.gate().maxConcurrentTasks();
+                }
+            }
+            int room = window - others;
+            if (target > room) {
+                target = room;
+            }
+            if (target <= current || !gate.expandTo(target)) {
+                return null;
+            }
+            return new ActorPermitExpansion(module, profile, current, target, deniedInWindow, policy.maxPermits());
+        } finally {
+            modulePermitRegistrationLock.unlock();
+        }
+    }
     /**
      * 该档位已登记模块的"模块名 → 额度"。我返回只读快照，供校验与预算日志共用同一份数据。
      */
@@ -381,8 +458,7 @@ final class ModuleRegistry {
             }
         }
         return granted;
-    }
-
+    }
     /**
      * 打印该档位的额度预算表。我要求每次登记后打一行：这是"按模块分配资源"唯一的可见证据。
      * <p>
@@ -402,15 +478,13 @@ final class ModuleRegistry {
         ActorLog.defaultLog.info(
                 "<ActorManager> module permit budget, profile={}, window={}, modules={{{}}}, sum={}, spare={}",
                 profile, window, detail, sum, window - sum);
-    }
-
+    }
     /**
      * 一条"模块 + 档位 + 许可"快照。观测面据此组装 {@code ModulePermitStats}，
      * 而 {@code denied} 计数由调用方去 runtime 取（本类不认识 runtime）。
      */
     record PermitEntry(String module, ActorRuntimeProfile profile, ModulePermitGate permit) {
-    }
-
+    }
     /**
      * 已发放许可的只读快照（只含<b>仍在绑定中</b>的模块）。
      * <p>
@@ -427,8 +501,7 @@ final class ModuleRegistry {
             result.add(new PermitEntry(entry.getKey(), entry.getValue().profile(), entry.getValue().gate()));
         }
         return result;
-    }
-
+    }
     /**
      * 清零所有模块的区间峰值。我让 {@code ModulePermitReporter} 每次上报后调它，好让"本周期峰值"有意义。
      * <p>

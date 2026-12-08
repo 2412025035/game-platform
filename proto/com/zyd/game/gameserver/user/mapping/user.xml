@@ -1,11 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  登录/用户命令（cmd 0_0 / 0_1 / 0_2 / 0_3 / 0_A / 0_B）到消息全名的映射。
-  消息全名 = package + '.' + message，与 user_messages.ds 里的 package 一致。
-
-  这份映射原先随外部工程的 proto_mapping.xml 一起发布，现在随协议定义归本工程所有；
-  引擎的映射池是「累积」语义（多次 loadFiles 叠加），所以本文件与其它协议面的映射可以并存。
-  改 cmd 号或消息名等于改线上契约，字段号同理（见 user_messages.proto）。
+    由 platform/tools/proto-gen 依据 .proto 里的 @req / @req-oneway / @resp / @push
+    注释生成，请勿手改：改协议后重新运行 proto-gen（用法见 platform/proto/README.md）。
 -->
 <ProtoMapping>
   <File file="user_messages.proto" package="com.zyd.game.gameserver.user">
@@ -17,7 +13,7 @@
     <resp cmd="0_1" message="LoginResponse" desc="正式登录下行"/>
     <resp cmd="0_2" message="idCardAuthResp" desc="实名认证下行"/>
     <resp cmd="0_3" message="UserBehaviorResp" desc="用户行为下行"/>
-    <resp cmd="0_A" message="KickOutNotify" desc="顶号踢下线通知"/>
-    <resp cmd="0_B" message="KickOut4AddictionNotify" desc="防沉迷踢下线通知"/>
+    <resp cmd="0_A" message="KickOutNotify" kind="push" desc="顶号踢下线通知"/>
+    <resp cmd="0_B" message="KickOut4AddictionNotify" kind="push" desc="防沉迷踢下线通知"/>
   </File>
 </ProtoMapping>

@@ -20,21 +20,22 @@
       ## 这一层装什么
 
       「工具」在这里的判据是**不随游戏服上线运行**：它们在开发机 / 构建机上跑完就退出，
-      不进入任何服务端的运行时进程。config-export 读 xlsx、导 jsonl，sql-console 连库执行 SQL，
-      都属于这一类。
+      不进入任何服务端的运行时进程。config-export 调 Luban 导内容表、读运营参数表生成快照，
+      sql-console 连库执行 SQL，都属于这一类。
 
       ## 为什么单独一层（而不是继续平铺在 platform/ 下）
 
       1. 平铺时「哪些是上线件、哪些是工具」只能靠读每个 pom 的注释才知道；
          把工具收进 tools/ 之后，目录结构本身就是答案 —— 新增同类工具也放这里。
-      2. 工具与上线件有不同的依赖账：config-export 带 POI + xmlbeans（约 15 MB），
-         这条依赖链**不允许**出现在服务端模块里。分组之后，`-pl config-schema,tools/config-export`
+      2. 工具与上线件有不同的依赖账：config-export 带 POI + xmlbeans（约 15 MB，只服务运营参数表读取），
+         这条依赖链**不允许**出现在服务端模块里。分组之后，`-pl tools/config-export`
          就能单独构建/测工具链（注意：`-pl tools` 只选聚合 pom 本身，不展开子模块）。
 
-      ## config-schema 不在这层（2026-12-07 移出）
+      ## 原来放在这里的 config-schema 已删除（2026-12-08）
 
-      它被 `mainserver` 在生产运行时依赖，不满足「不随游戏服上线运行」这条判据，
-      所以放在 platform/ 顶层。判据与理由见 `../config-schema/pom.xml` 顶部注释。
+      描述符导表路径整体下线：`FieldSpec` / `SheetDescriptor` / `TypeText` / `DescriptorParser`
+      随之一并删除。唯一还需要的 `ConfigProblem` 已下沉到 `config-tables`
+      （`com.zyd.game.config.problem`），导出与装载两侧共用同一份。
 
       ## 聚合与继承是分开的
 
@@ -47,6 +48,9 @@
         <module>config-export</module>
         <!-- 离线 SQL 控制台：不依赖 config-export，放在最后；单独构建用 -pl :sql-console -am。 -->
         <module>sql-console</module>
+        <!-- 协议产物生成：读 platform/proto 下 .proto 的注释标签，产出 .ds 与 cmd 映射 XML。
+             不参与任何模块的运行时依赖，只在改协议后由开发者显式执行（见其 pom 注释）。 -->
+        <module>proto-gen</module>
     </modules>
 
 </project>

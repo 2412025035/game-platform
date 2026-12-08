@@ -1,6 +1,8 @@
 package com.zyd.game.actor.internal;
 
 import com.zyd.game.actor.ActorLog;
+import com.zyd.game.actor.ActorPermitExpansion;
+import com.zyd.game.actor.ActorPermitExpansionListener;
 import com.zyd.game.actor.ActorRuntimeConfig;
 import com.zyd.game.actor.ActorRuntimeMonitor;
 import com.zyd.game.actor.ModuleActorEntry;
@@ -110,6 +112,106 @@ public final class ModulePermitReporter {
     }
 
     /**
+     * 额度扩容的外部通知出口。默认 {@code null}（只有日志）。
+     * <p>
+     * {@code volatile}：由任意线程注册（{@link ActorRuntimeMonitor#setPermitExpansionListener}），
+     * 由上报线程读取。它只影响"要不要多写一条通知"，读到旧值最多让一次扩容的通知晚一拍。
+     */
+    private static volatile ActorPermitExpansionListener expansionListener;
+
+    /**
+     * 注册/清除扩容通知监听器（{@code null} = 清除）。
+     * <p>
+     * 只允许一个：多个监听器会让"谁在写库"变得不确定，而这里本来就是"一个进程一个 GM 通道"。
+     */
+    public static void setExpansionListener(ActorPermitExpansionListener listener) {
+        expansionListener = listener;
+    }
+
+    /**
+     * 对"本周期确实被额度挡回去过"的模块尝试扩容一步，并返回要打印的扩容行。
+     * <p>
+     * <b>判据只有一条</b>：{@code denied} 增量 {@code > 0}。它在"确实拿不到额度"时才 +1，
+     * 所以不会把"只是忙"误判成"额度不够"（{@code usage} 是采样值，会）。
+     * <p>
+     * <b>为什么在这里而不是调度路径上</b>：扩容要改"Σ额度"，必须与登记互斥；而调度路径
+     * 每毫秒都在跑，不能去抢那把锁。周期上报天然是低频的（默认 60 秒），
+     * 一次扩容也只抬 +50%，几个周期内逼近真实需求，不会因为"晚一分钟"而出问题。
+     * <p>
+     * <b>通知失败不能影响上报</b>：监听器（例如写库给 GM）抛异常时只记 WARN 并继续 ——
+     * 但每次都记，所以"通知一直在失败"能从日志里看出来。
+     */
+    private static List<String> expandDeniedModules(List<ModulePermitStats> stats) {
+        return expandDeniedModules(stats, LAST_DENIED, ActorManager.INSTANCE::tryExpandModulePermit);
+    }
+
+    /**
+     * {@link #expandDeniedModules(List)} 的可测内核：拒绝对照基线与"真正去扩"的动作都由参数给出。
+     * <p>
+     * 抽出来是为了能<b>同步</b>断言三件事而不必制造真实拥堵：增量怎么算（累计值相减）、
+     * 什么情况下不扩（增量 0 / 扩容返回 null）、扩了之后那行写什么。
+     * 真实路径里 {@code expander} 是 {@link ActorManager#tryExpandModulePermit}。
+     *
+     * @param lastDenied 上次上报的 {@code deniedAcquires} 基线（会被本方法读取，不修改）
+     * @param expander   给定模块与增量，返回扩容事件；{@code null} 表示没扩
+     */
+    static List<String> expandDeniedModules(
+            List<ModulePermitStats> stats,
+            Map<String, Long> lastDenied,
+            java.util.function.BiFunction<String, Long, ActorPermitExpansion> expander
+    ) {
+        List<String> expansionLines = new ArrayList<>();
+        for (ModulePermitStats stat : stats) {
+            Long previous = lastDenied.get(stat.module());
+            long delta = previous == null ? stat.deniedAcquires() : stat.deniedAcquires() - previous;
+            if (delta <= 0L) {
+                continue;
+            }
+            ActorPermitExpansion expansion;
+            try {
+                expansion = expander.apply(stat.module(), delta);
+            } catch (Throwable t) {
+                // 扩容失败（例如预算校验抛错）绝不能打断上报：这一轮少扩一次是可接受的，
+                // 而"上报线程挂掉"会让之后所有观测一起消失。
+                ActorLog.defaultLog.warn(
+                        "<ActorModulePermit> module permit expansion failed, module={}, deniedInWindow={}",
+                        stat.module(), delta, t);
+                continue;
+            }
+            if (expansion == null) {
+                continue;
+            }
+            expansionLines.add(expansionLine(expansion, delta));
+            notifyExpansion(expansion);
+        }
+        return expansionLines;
+    }
+
+    /**
+     * 一行"已扩容"的措辞。我让它带上<b>判据</b>（本周期被挡回多少次）与<b>上限</b>：
+     * 只说"扩到 128"无法回答"为什么是 128"，也说不出"再扩就需要抬窗口了"。
+     */
+    static String expansionLine(ActorPermitExpansion expansion, long deniedInWindow) {
+        return "<ActorModulePermit> EXPANDED " + expansion.summary()
+                + "  ← 本周期被额度挡回去 " + deniedInWindow + " 次，已自动扩容（每次 +50%，"
+                + "上限 maxPermits=" + expansion.maxPermits() + " 或该档位窗口余量，先到者生效）";
+    }
+
+    private static void notifyExpansion(ActorPermitExpansion expansion) {
+        ActorPermitExpansionListener listener = expansionListener;
+        if (listener == null) {
+            return;
+        }
+        try {
+            listener.onPermitExpanded(expansion);
+        } catch (Throwable t) {
+            ActorLog.defaultLog.warn(
+                    "<ActorModulePermit> permit expansion listener failed, module={}, detail={}",
+                    expansion.module(), expansion.summary(), t);
+        }
+    }
+
+    /**
      * 启动周期上报。我让它幂等，并由模块登记路径调用 —— 那是所有服务端都会走的路。
      * <p>
      * 周期为 0 或负数时<b>什么都不做</b>（连线程都不建）—— 用不上观测的部署不该多一个线程。
@@ -208,7 +310,9 @@ public final class ModulePermitReporter {
      */
     static List<String> reportOnce(long intervalMillis) {
         List<ModulePermitStats> stats = ActorManager.INSTANCE.modulePermitStats();
-        List<String> lines = lines(stats, LAST_DENIED, intervalMillis);
+        List<String> lines = new ArrayList<>(lines(stats, LAST_DENIED, intervalMillis));
+        // 扩容必须在更新基线之前做：它要用的正是"本周期增量"。
+        lines.addAll(expandDeniedModules(stats));
         for (ModulePermitStats stat : stats) {
             LAST_DENIED.put(stat.module(), stat.deniedAcquires());
         }

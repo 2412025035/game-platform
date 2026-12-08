@@ -605,6 +605,41 @@ java -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 -cp <misc+data-support+驱�
 `Idx_Expire (ExpireAtMs)` 索引，步骤见 `docs/database-schema.md` §4.6f。
 classpath 里没有 SLF4J 绑定时会打印一条 `No SLF4J providers were found` 的 NOP 警告，不影响结果。）
 
+### 3.5a 运营参数（B 层：进库、可不发版改）
+
+内容表（3.5）随发布包走文件；**运营参数走数据库**，因为它们要「不发版也能改」
+（活动开关、概率、上限这类）。两者的**唯一真相都是 Excel**，区别只在投递方式。
+
+**1）维护与导出快照**
+
+工作簿：`platform/export/param/运营参数表.xlsx`（列：`表` / `键` / `值` / `说明`）。
+「表」是逻辑表名（如 `activity`），「键」表内唯一；按**列名**定位，插列不会错位。
+
+```powershell
+java -cp "tools\config-export\target\classes;<依赖>" com.zyd.game.config.export.ParamSnapshotMain `
+     --xlsx="export\param\运营参数表.xlsx" --out="export\param\params.jsonl"
+```
+
+产物 `params.jsonl` 按 `(表, 键)` 升序，**两次导出逐字节相同**（便于 diff）。
+`--check` 只校验不写文件。
+
+**2）生成增量 SQL（不直连库）**
+
+```powershell
+java -cp "<同上>" com.zyd.game.config.export.ParamPublishMain `
+     --env=dev --version=<批次号> --current="export\param\params.jsonl" `
+     --previous=<上一次的快照，可选> --overrides=<GM 覆盖快照，可选> `
+     --out="out\param-publish.sql"
+```
+
+只写 `config_param`（`config_override` 由 GM 独占写），只输出变化行，并把「被 GM 覆盖遮蔽的键」报出来。
+执行：`mysql --database=platform_config < out\param-publish.sql`。
+
+**3）不重启改单个值**
+
+由 GM 的「运营参数」页面写 `config_override`（有白名单 `gm.params.hotfix-keys`、到期时刻）；
+游戏服读 `生效值 = override ?? base`。白名单之外的键 GM 改不了 —— 「哪些能热改」是策划的决定。
+
 ### 3.6 玩家邮箱（`com.zyd.game.mailStoreConfigPath`，可选）
 
 奖励邮件的**读侧**在游戏服：GM 受理时只写 `platform_gm.user_mail_outbox`（`db/schema/13-platform_gm.schema.sql`），
@@ -730,6 +765,13 @@ java -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 `
 `CrossServerGateway.call(version, zoneId, operation, payload)`；
 **它不做自动重试**（跨服操作可能不幂等），传输故障照常抛，业务结论走返回的 `Status`。
 
+**按承载方案路由的新形态**：加 `-Dcom.zyd.game.crossserver.routerConfigPath=<crossserver-router.properties>`
+（不设 = 不启用；与上面那条可并存）。键：`control.host` / `control.port`（必填）、`purposes`（必填，逗号分隔）、
+`deadlineMs`（默认 5000）、`refreshIntervalMs`（默认 30000）。它在本地按
+「(purpose, zoneId) → 逻辑战区 → 承载节点」路由，扩缩容/切主不用改本机配置；
+刷新失败保留上一份路由表，收到 `NOT_OWNER` 只限频刷新、不自动重发。调用面见
+`mainserver` 的 `CrossServerRouterGateway` 与 `crossserver/README.md` §8。
+
 **游戏服怎么被调（入站方向）**：加 `-Dcom.zyd.game.peer.serviceConfigPath=<peer-service.properties>`
 （不设 = 不接受互调调用），键只有一个：`listenPort`（必填；`0` = 系统分配，只用于用例与本地调试）。
 业务操作在引擎初始化期间用 `PeerOperations.registerContract(契约接口, 本地实现, codec 表)` 登记
@@ -759,7 +801,7 @@ java -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 `
 | 谁处理 | 命令 | 说明 |
 |---|---|---|
 | **引擎**（`AdminMessageHandler` 的 `switch`，**不投事件总线**） | `shutdown`、`stop`、`reload_ip_block_file`、`reload_ip_white_file`、`reload_proto` | 这几条**不在**业务命令表里，但客户端发过来就能用 |
-| **业务**（`AdminCommandDispatcher`，15 条） | `print_admin`、`kick_out_user`、`print_user`、`print_offlineUser`、`remove_offline_user`、`cheat_user`、`copyright`、`shell`、`adjust_request_worker_size`、`print_info`、`reload_config`、`reload_tables`、`config_version`、`init_robot`、`warzone_status` | 由扩展 `EngineAdminExtension` 建表并分派；`print_admin` 会打印当前全部命令 |
+| **业务**（`AdminCommandDispatcher`，16 条） | `print_admin`、`kick_out_user`、`print_user`、`print_offlineUser`、`remove_offline_user`、`cheat_user`、`copyright`、`shell`、`adjust_request_worker_size`、`print_info`、`reload_config`、`reload_tables`、`config_version`、`init_robot`、`warzone_status`、`placement_info` | 由扩展 `EngineAdminExtension` 建表并分派；`print_admin` 会打印当前全部命令 |
 
 > 判据：**「命令表里没有」不等于「不能用」**。`reload_proto` 就是例子 —— 引擎在投事件总线之前
 > 已经把它处理掉了。要确认一条命令能不能用，从客户端发一条看应答，别读服务端的注册表。
@@ -778,6 +820,40 @@ java -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 `
 | 看调度器的计数（提交 / 完成 / 耗时 / 异步延迟） | `print_info` | 正文有 `counters.seriesCount:N` + 每序列一行 `counters.SchedulerStatus\|<调度器>\|<作业类型>\|<指标>:值`；`counters.dropped` 只在有丢弃时出现（序列超上限或键非法） |
 | 看玩法配置各族的当前版本 | `config_version [族名]` | 配了库回 `gameplayConfig=families=N` + 每族一行 `family=… version=… rows=… operator=…`；没配库回 `gameplayConfig=disabled` 并给出该设的 `-D` |
 | 一个服改完配置，**让其余服也刷** | `reload_config broadcast`（可与 `kick` 组合） | 应答在刷新摘要后面接 `broadcast=requestId=… peers=N ok=N failed=N` + 逐台一行 `ok/FAIL <host:port> <结论>`；对端内容没变时那一行是 `ok … unchanged common=…`（不重读、不踢人）；**没配置广播时回 `17` + `broadcast=disabled`**（不会假装成功） |
+
+**归属观测与归属闸（P0 只读 + P1a 闸门 + P1b 租约源）：`placement_info`**
+
+回答「每个合服单元归哪个节点、第几代、什么状态、租约还剩多久、路由用了归属快照还是静态口径」。
+归属**按服（合服单元）决定，不按用户**：`userId` 只用于反查它属于哪个单元；`ZoneResource.NodeId`
+是归属意图，`game_unit_lease` 只记运行期状态/代次/租约。当前**没有控制面写状态**：没有租约行时
+状态会一直是 `ACTIVE`；它的作用是先把归属视图、路由计数与登录/写闸的拒绝点变成可见事实。
+
+| 字段 | 读法 |
+|---|---|
+| `placement.source` / `placement.version` / `placement.ageMs` | 来源（资源库可用是 `resource-lease`，不可用回 `static`）、控制面版本（当前是 0）、快照年龄；年龄持续增大 = 刷新停了，看 `refreshFailure` |
+| `placement.states` | 五个状态的数量（含 0）；当前正常是 `ACTIVE=N`，其余为 0 |
+| `placement.routedToPlacement` / `routedToStaticFallback` | 路由用了归属快照 / 回落到 `ZoneResource.NodeId` 的次数；当前允许回落，接控制面后要逐步收敛到 0 |
+| `placement.deniedNotOwner` | 归属快照说「该单元已失权/无主」而拒绝路由或登录的次数；大于 0 先查归属/配置，不要调容量 |
+| `placement.deniedMigrating` | 登录闸因 `DRAINING`/`FLUSHED` 拒绝新登录的次数；**P1a 起不再恒为 0**（写闸的同类拒绝在互调应答里带 `resultCode=MIGRATING`，不在这里计数） |
+| `unit.<id>:owner=… epoch=… state=… leaseRemainingMs=… onlineUsers=… local=…` | 逐单元归属；`onlineUsers=n/a` = 该单元不在本机，在线数只能由持有它的节点回答 |
+
+**租约表（P1b，可选）**：执行 `db/schema/06-resource.schema.sql`（目标库 `resource`）建
+`game_unit_lease`。**没有这张表、或表里没有行，都按 `ZoneResource.NodeId` 静态归属**
+（`ACTIVE` / `epoch=1` / 无租约），行为与接入前完全一致；表不存在只打一条 INFO，不是错误。
+游戏服只读这张表；写路径属于后续控制面。
+
+**归属闸（P1a）**：没有控制面写状态时所有单元仍是 `ACTIVE`，闸门不生效；一旦状态变为：
+
+- `DRAINING` / `FLUSHED`：新登录回 `ZONE_IS_CLOSING`；`user.item.grant` 回
+  `REJECTED resultCode=MIGRATING`（可等切主完成后按原 `commandId` 重试）；
+- `FENCED` 或归属在别的节点：登录回 `CAN_NOT_LOGIN`；发放回 `REJECTED resultCode=NOT_OWNER`
+  （**不要**重试原命令，先改路由/等切主）。
+
+没有该单元的归属记录时放行，与接入前一致。
+
+启动日志对应一行：`<EngineRuntimeExtension> 归属快照已启动：source=resource-lease localNodeId=… refreshMs=30000`
+（资源库不可用时是 `source=static`）。P1a 起被登录/写闸消费，但仍不写状态。
+如果这行是 ERROR，路由与闸门会回落到静态口径，行为与接入前一致。
 
 **跨进程广播怎么启用**（默认关闭，单服部署不用配）：两份 properties 都放仓库外。
 
@@ -1073,6 +1149,8 @@ bin\gm.bat                                 # 2) 起后端（默认 127.0.0.1:170
 登录表单收集操作员口令，
 存 sessionStorage，按 `Authorization` 头逐请求发送；口令错误或凭据失效时自动回到登录页。
 前端是 Vue + Element Plus，**构建产物提交在仓库里**，`mvn install` 不需要 node。
+界面支持**中文 / English** 切换（默认中文，登录页与顶栏都有语言选择，选择存在浏览器
+`localStorage` 的 `gm.locale`；Element Plus 组件文案跟随同一语言）。
 **前后端不同来源**时：改前端部署目录里的 `config.js`（`window.__GM_API_BASE__`）+
 后端 `GM_CORS_ALLOWED_ORIGINS`，两边都要配。细节见 `gm-web/README.md`。
 
@@ -1190,6 +1268,8 @@ cd platform\tools\sql-console
 - **配置与历史**：默认在 `%USERPROFILE%\.zyd-sql-console\`（`profiles.json` / `history.json`，
   历史保留最近 300 条）。**勾了「记住口令」的连接，口令明文存在 `profiles.json`**（与
   ops-toolkit 的 credentials properties 同一种做法）；不勾则只在进程内存里。用 `-State <目录>` 改位置。
+- **界面语言**：顶栏右侧可切中文 / English（默认中文，选择存在浏览器 `localStorage`
+  的 `sql-console.locale`）；静态文案走 `data-i18n`，动态文案走 `sql-console-i18n.js` 的 `t()`。
 - **只绑 `127.0.0.1`、不做认证**：页面能对配置里的任意连接执行任意 SQL（含 `DROP`）。
   不要改成对外监听、也不要把端口转发出去；需要远程使用时走受控隧道并在前面加认证。
 - **批量改结构（跨分片库）**：工具栏「批量 DDL…」里选 scope（`user` / `zone` / `all` 是分片库；

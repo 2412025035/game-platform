@@ -35,6 +35,7 @@ bin\start-config-studio.cmd -JavaHome "C:\Users\you\.jdks\ms-25.0.4.1"
 | `-Root <目录>` | 换描述符根（页面里也能选） |
 | `-NoBrowser` | 不自动开浏览器 |
 | `-JavaHome <JDK 目录>` | 显式指定 JDK 25+ |
+| `-PublishDir <目录>` | **开发环境发布目录**：页面上的「发布到开发环境」把它作为目标（也可用环境变量 `CONFIG_STUDIO_PUBLISH_DIR`）；不配时该按钮会明确报错 |
 
 也接受 Java 风格写法：`--port=9000`、`--root=<目录>`、`--no-browser`。
 

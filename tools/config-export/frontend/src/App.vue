@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onMounted, reactive, ref } from "vue";
 import { ElMessage } from "element-plus";
+import { elementLocale, locale, localeOptions, setLocale, t } from "./i18n.js";
 
 const root = ref(null);
 const roots = ref([]);
@@ -10,7 +11,8 @@ const selected = ref(new Set());
 const busy = ref(false);
 const checkReport = ref(null);
 const exportReport = ref(null);
-const status = reactive({ text: "未开始", type: "info" });
+const publishReport = ref(null);
+const status = reactive({ text: t("status.notStarted"), type: "info" });
 const picker = reactive({ open: false, path: null, parent: null, here: 0, dirs: [] });
 
 const allChecked = computed(() =>
@@ -30,7 +32,7 @@ async function jsonOrError(response) {
   try {
     data = JSON.parse(text);
   } catch (e) {
-    throw new Error("服务端返回的不是 JSON：" + text.slice(0, 200));
+    throw new Error(t("error.notJson", { text: text.slice(0, 200) }));
   }
   if (!response.ok || data.error) {
     throw new Error(data.error || "HTTP " + response.status);
@@ -54,11 +56,11 @@ function toggleOne(descriptor, checked) {
 
 async function scan() {
   if (!root.value) {
-    setStatus("先选目录", "warning");
+    setStatus(t("status.chooseDir"), "warning");
     return;
   }
   busy.value = true;
-  setStatus("扫描中…");
+  setStatus(t("status.scanning"));
   try {
     const data = await jsonOrError(await fetch("/api/scan?root=" + encodeURIComponent(root.value)));
     workbooks.value = data.workbooks || [];
@@ -68,9 +70,9 @@ async function scan() {
     checkReport.value = null;
     exportReport.value = null;
     if (workbooks.value.length) {
-      setStatus(workbooks.value.length + " 个工作簿", "success");
+      setStatus(t("status.workbooks", { n: workbooks.value.length }), "success");
     } else {
-      setStatus("没有描述符", "error");
+      setStatus(t("status.noDescriptors"), "error");
     }
   } catch (e) {
     setStatus(e.message, "error");
@@ -116,7 +118,7 @@ async function loadRoots() {
     if (root.value) {
       await scan();
     } else {
-      setStatus("先选一个描述符目录", "info");
+      setStatus(t("status.chooseRoot"), "info");
     }
   } catch (e) {
     setStatus(e.message, "error");
@@ -150,7 +152,7 @@ async function forgetRoot() {
     if (root.value) {
       await scan();
     } else {
-      setStatus("已移除，选一个目录继续", "info");
+      setStatus(t("status.removed"), "info");
     }
   } catch (e) {
     setStatus(e.message, "error");
@@ -164,7 +166,7 @@ onMounted(loadRoots);
 async function postDescriptors(url) {
   const list = Array.from(selected.value);
   if (!list.length) {
-    throw new Error("先勾选至少一个工作簿");
+    throw new Error(t("error.selectWorkbook"));
   }
   const response = await fetch(url, {
     method: "POST",
@@ -176,12 +178,13 @@ async function postDescriptors(url) {
 
 async function runCheck() {
   busy.value = true;
-  setStatus("校验中…");
+  setStatus(t("status.checking"));
   try {
     checkReport.value = await postDescriptors("/api/check");
     exportReport.value = null;
     const report = checkReport.value;
-    setStatus(report.ok ? "校验通过" : report.errorCount + " 条错误", report.ok ? "success" : "error");
+    setStatus(report.ok ? t("status.checkPassed") : t("status.errorCount", { n: report.errorCount }),
+      report.ok ? "success" : "error");
   } catch (e) {
     setStatus(e.message, "error");
   } finally {
@@ -191,11 +194,29 @@ async function runCheck() {
 
 async function runExport() {
   busy.value = true;
-  setStatus("导出中…");
+  setStatus(t("status.exporting"));
   try {
     exportReport.value = await postDescriptors("/api/export?root=" + encodeURIComponent(root.value));
     checkReport.value = null;
-    setStatus("导出完成", "success");
+    publishReport.value = null;
+    setStatus(t("status.exportDone"), "success");
+  } catch (e) {
+    setStatus(e.message, "error");
+  } finally {
+    busy.value = false;
+  }
+}
+
+/** 导出后整体发布到开发环境目录（发布目录由服务端 --publish-dir / 环境变量决定）。 */
+async function runPublish() {
+  busy.value = true;
+  setStatus(t("status.publishing"));
+  try {
+    publishReport.value = await postDescriptors("/api/publish?root=" + encodeURIComponent(root.value));
+    exportReport.value = null;
+    checkReport.value = null;
+    setStatus(t("status.published", { id: publishReport.value.snapshotId }), "success");
+    ElMessage.success(t("publish.message", { dir: publishReport.value.publishDir }));
   } catch (e) {
     setStatus(e.message, "error");
   } finally {
@@ -205,41 +226,47 @@ async function runExport() {
 
 function where(problem) {
   return [
-    problem.sheet ? "Sheet「" + problem.sheet + "」" : "整表",
-    problem.row > 0 ? "第 " + problem.row + " 行" : "",
-    problem.column ? "列「" + problem.column + "」" : "",
+    problem.sheet ? t("check.sheet", { sheet: problem.sheet }) : t("check.wholeTable"),
+    problem.row > 0 ? t("check.row", { n: problem.row }) : "",
+    problem.column ? t("check.column", { col: problem.column }) : "",
   ].filter(Boolean).join(" ");
 }
 
 /** Excel 的「定位」(Ctrl+G) 只能按单元格跳，所以复制的是「Sheet 名 + 行号」。 */
 function copyText(problem) {
-  return (problem.sheet ? problem.sheet + "!" : "") + (problem.row > 0 ? "第" + problem.row + "行" : "");
+  return (problem.sheet ? problem.sheet + "!" : "")
+    + (problem.row > 0 ? t("check.copyRow", { n: problem.row }) : "");
 }
 
 function copyLocation(row) {
   const text = copyText(row);
   navigator.clipboard.writeText(text).then(
-    () => ElMessage.success("已复制：" + text),
-    () => ElMessage.warning("复制失败，请手动记下：" + text),
+    () => ElMessage.success(t("check.copied", { text })),
+    () => ElMessage.warning(t("check.copyFailed", { text })),
   );
 }
 
 function workbookBadge(wb) {
   if (wb.errors.length) {
-    return { text: wb.errors.length + " 条错误", type: "danger" };
+    return { text: t("wb.badgeErrors", { n: wb.errors.length }), type: "danger" };
   }
   return wb.warnings.length
-    ? { text: "通过（有警告）", type: "warning" }
-    : { text: "通过", type: "success" };
+    ? { text: t("wb.badgeWarnings"), type: "warning" }
+    : { text: t("wb.badgePassed"), type: "success" };
 }
 </script>
 
 <template>
+  <el-config-provider :locale="elementLocale">
   <el-container class="app">
     <el-header class="app-header" height="56px">
-      <div class="brand"><span class="logo">CS</span><span>config-studio</span></div>
-      <div class="subtitle">导表校验与导出</div>
+      <div class="brand"><span class="logo">CS</span><span>{{ t("app.brand") }}</span></div>
+      <div class="subtitle">{{ t("app.subtitle") }}</div>
       <div class="spacer"></div>
+      <el-select :model-value="locale" size="small" style="width: 104px" @change="setLocale">
+        <el-option v-for="option in localeOptions" :key="option.value"
+                   :label="option.label" :value="option.value" />
+      </el-select>
       <el-tag :type="status.type" effect="light" round>{{ status.text }}</el-tag>
     </el-header>
 
@@ -247,42 +274,45 @@ function workbookBadge(wb) {
       <el-row :gutter="16">
         <el-col :xs="24" :lg="9" :xl="8">
           <el-card shadow="never" class="panel">
-            <template #header><span class="panel-title">数据源</span></template>
+            <template #header><span class="panel-title">{{ t("source.title") }}</span></template>
             <el-form label-position="top">
-              <el-form-item label="描述符目录">
+              <el-form-item :label="t('source.descriptorDir')">
                 <div class="root-row">
-                  <el-select v-model="root" class="root-select" placeholder="选一个记住的目录"
+                  <el-select v-model="root" class="root-select" :placeholder="t('source.selectPlaceholder')"
                              @change="scan">
                     <el-option v-for="item in roots" :key="item" :label="item" :value="item" />
                   </el-select>
-                  <el-button @click="openPicker">选择…</el-button>
-                  <el-button :disabled="!root || busy" @click="forgetRoot">移除</el-button>
+                  <el-button @click="openPicker">{{ t("source.choose") }}</el-button>
+                  <el-button :disabled="!root || busy" @click="forgetRoot">{{ t("source.remove") }}</el-button>
                 </div>
-                <div class="hint">记住最近用过的目录（存在用户目录，不用每次重选）；放 <code>*.table.xml</code> 的目录，例如 <code>platform/export</code></div>
+                <div class="hint">{{ t("source.rememberHint") }}</div>
               </el-form-item>
-              <el-form-item label="产物目录（自动推导）">
-                <el-input :model-value="out || ''" readonly placeholder="随描述符目录自动推导" />
-                <div class="hint">规则：与 <code>export</code> 同级的 <code>common_conf</code>（<code>platform/common_conf</code>）</div>
+              <el-form-item :label="t('source.outDir')">
+                <el-input :model-value="out || ''" readonly :placeholder="t('source.outPlaceholder')" />
+                <div class="hint">{{ t("source.outHint") }}</div>
               </el-form-item>
             </el-form>
             <div class="actions">
-              <el-button :disabled="!root || busy" @click="scan">重新扫描</el-button>
-              <el-button type="primary" plain :disabled="!canRun" @click="runCheck">校验</el-button>
-              <el-button type="primary" :disabled="!canRun" @click="runExport">导出</el-button>
+              <el-button :disabled="!root || busy" @click="scan">{{ t("source.rescan") }}</el-button>
+              <el-button type="primary" plain :disabled="!canRun" @click="runCheck">{{ t("source.check") }}</el-button>
+              <el-button type="primary" :disabled="!canRun" @click="runExport">{{ t("source.export") }}</el-button>
+              <el-button type="success" :disabled="!canRun" @click="runPublish">{{ t("source.publish") }}</el-button>
             </div>
           </el-card>
 
           <el-card shadow="never" class="panel">
             <template #header>
               <div class="panel-head">
-                <span class="panel-title">工作簿</span>
-                <span class="muted" v-if="workbooks.length">{{ selected.size }} / {{ workbooks.length }} 已选</span>
+                <span class="panel-title">{{ t("wb.title") }}</span>
+                <span class="muted" v-if="workbooks.length">
+                  {{ t("wb.selected", { selected: selected.size, total: workbooks.length }) }}
+                </span>
               </div>
             </template>
-            <el-empty v-if="!workbooks.length" description="还没有扫描" :image-size="56" />
+            <el-empty v-if="!workbooks.length" :description="t('wb.empty')" :image-size="56" />
             <template v-else>
               <el-checkbox :model-value="allChecked" :indeterminate="indeterminate" @change="toggleAll">
-                全选
+                {{ t("wb.selectAll") }}
               </el-checkbox>
               <el-divider style="margin: 8px 0" />
               <div class="wb" v-for="wb in workbooks" :key="wb.descriptor">
@@ -291,10 +321,12 @@ function workbookBadge(wb) {
                 <div class="wb-body">
                   <div class="wb-line">
                     <span class="wb-name" :title="wb.table">{{ wb.table }}</span>
-                    <el-tag size="small" effect="plain">{{ wb.products.length }} 张表</el-tag>
+                    <el-tag size="small" effect="plain">{{ t("wb.tableCount", { n: wb.products.length }) }}</el-tag>
                   </div>
                   <div class="wb-sub" :title="wb.descriptor">{{ wb.descriptor }}</div>
-                  <div class="wb-sub" :title="wb.products.join('、')">产物：{{ wb.products.join("、") }}</div>
+                  <div class="wb-sub" :title="wb.products.join(t('wb.listSeparator'))">
+                    {{ t("wb.products", { list: wb.products.join(t("wb.listSeparator")) }) }}
+                  </div>
                 </div>
               </div>
             </template>
@@ -302,13 +334,10 @@ function workbookBadge(wb) {
         </el-col>
 
         <el-col :xs="24" :lg="15" :xl="16">
-          <el-card shadow="never" class="panel" v-if="!checkReport && !exportReport">
-            <el-empty description="先选一个描述符目录">
-              <p class="hint" style="max-width: 30rem; text-align: center">
-                一个 xlsx 一个导出单元；勾选多个工作簿可以一次校验、一次导出。
-                产物按规则写进与 <code>export</code> 同级的 <code>common_conf</code>。
-              </p>
-              <el-button type="primary" @click="openPicker">选择描述符目录…</el-button>
+          <el-card shadow="never" class="panel" v-if="!checkReport && !exportReport && !publishReport">
+            <el-empty :description="t('empty.title')">
+              <p class="hint" style="max-width: 30rem; text-align: center">{{ t("empty.body") }}</p>
+              <el-button type="primary" @click="openPicker">{{ t("empty.choose") }}</el-button>
             </el-empty>
           </el-card>
 
@@ -318,17 +347,17 @@ function workbookBadge(wb) {
                 <span class="value" :class="checkReport.errorCount ? 'delta-minus' : 'muted'">
                   {{ checkReport.errorCount }}
                 </span>
-                <span class="label">错误</span>
+                <span class="label">{{ t("check.errors") }}</span>
               </div>
               <div class="stat">
                 <span class="value" :style="checkReport.warningCount ? 'color: var(--el-color-warning)' : ''">
                   {{ checkReport.warningCount }}
                 </span>
-                <span class="label">警告</span>
+                <span class="label">{{ t("check.warnings") }}</span>
               </div>
               <div class="stat">
                 <span class="value">{{ checkReport.workbooks.length }}</span>
-                <span class="label">工作簿</span>
+                <span class="label">{{ t("check.workbooks") }}</span>
               </div>
             </div>
 
@@ -342,36 +371,62 @@ function workbookBadge(wb) {
 
               <el-table v-if="wb.errors.length" :data="wb.errors" size="small" class="row-clickable"
                         @row-click="copyLocation">
-                <el-table-column label="位置" width="260">
+                <el-table-column :label="t('check.col.location')" width="260">
                   <template #default="{ row }">
                     <span class="delta-minus">●</span> {{ where(row) }}
                   </template>
                 </el-table-column>
-                <el-table-column label="值" width="120">
+                <el-table-column :label="t('check.col.value')" width="120">
                   <template #default="{ row }">
                     <span class="cell-sub">{{ row.value != null ? row.value : "" }}</span>
                   </template>
                 </el-table-column>
-                <el-table-column prop="message" label="说明" />
+                <el-table-column prop="message" :label="t('check.col.message')" />
               </el-table>
 
               <el-table v-if="wb.warnings.length" :data="wb.warnings" size="small" class="row-clickable"
                         @row-click="copyLocation" style="margin-top: 8px">
-                <el-table-column label="位置" width="260">
+                <el-table-column :label="t('check.col.location')" width="260">
                   <template #default="{ row }">
                     <span style="color: var(--el-color-warning)">●</span> {{ where(row) }}
                   </template>
                 </el-table-column>
-                <el-table-column label="值" width="120">
+                <el-table-column :label="t('check.col.value')" width="120">
                   <template #default="{ row }">
                     <span class="cell-sub">{{ row.value != null ? row.value : "" }}</span>
                   </template>
                 </el-table-column>
-                <el-table-column prop="message" label="说明" />
+                <el-table-column prop="message" :label="t('check.col.message')" />
               </el-table>
 
-              <div class="hint" v-if="!wb.errors.length && !wb.warnings.length">没有发现问题。</div>
-              <div class="hint" v-if="wb.skipped.length">跳过（没有声明）：{{ wb.skipped.join("、") }}</div>
+              <div class="hint" v-if="!wb.errors.length && !wb.warnings.length">{{ t("check.noProblems") }}</div>
+              <div class="hint" v-if="wb.skipped.length">
+                {{ t("check.skipped", { list: wb.skipped.join(t("wb.listSeparator")) }) }}
+              </div>
+            </el-card>
+          </template>
+
+          <template v-if="publishReport">
+            <div class="stats">
+              <div class="stat">
+                <span class="value">{{ publishReport.entries.length }}</span>
+                <span class="label">{{ t("publish.tablesPublished") }}</span>
+              </div>
+            </div>
+
+            <el-card shadow="never" class="panel">
+              <template #header>
+                <div class="panel-head">
+                  <span class="panel-title">{{ t("publish.title") }}</span>
+                  <span class="cell-sub mono" :title="publishReport.publishDir">{{ publishReport.publishDir }}</span>
+                </div>
+              </template>
+              <el-table :data="publishReport.entries" size="small">
+                <el-table-column prop="table" :label="t('publish.col.table')" width="160"></el-table-column>
+                <el-table-column prop="file" :label="t('publish.col.file')"></el-table-column>
+                <el-table-column prop="bytes" :label="t('publish.col.bytes')" width="120"></el-table-column>
+              </el-table>
+              <div class="hint">{{ t("publish.hint", { id: publishReport.snapshotId }) }}</div>
             </el-card>
           </template>
 
@@ -381,58 +436,56 @@ function workbookBadge(wb) {
                 <span class="value" :style="exportReport.changed.length ? 'color: var(--el-color-warning)' : ''">
                   {{ exportReport.changed.length }}
                 </span>
-                <span class="label">张表有变化</span>
+                <span class="label">{{ t("export.changed") }}</span>
               </div>
               <div class="stat">
                 <span class="value">{{ exportReport.deltas.length }}</span>
-                <span class="label">张表已导出</span>
+                <span class="label">{{ t("export.exported") }}</span>
               </div>
             </div>
 
             <el-card shadow="never" class="panel">
               <template #header>
                 <div class="panel-head">
-                  <span class="panel-title">差异摘要</span>
+                  <span class="panel-title">{{ t("export.diffTitle") }}</span>
                   <span class="cell-sub mono" :title="exportReport.outDir">{{ exportReport.outDir }}</span>
                 </div>
               </template>
               <el-table :data="exportReport.deltas" size="small">
-                <el-table-column prop="table" label="产物" width="160">
+                <el-table-column prop="table" :label="t('export.col.table')" width="160">
                   <template #default="{ row }"><span class="mono">{{ row.table }}</span></template>
                 </el-table-column>
-                <el-table-column label="行数" width="140">
+                <el-table-column :label="t('export.col.rows')" width="140">
                   <template #default="{ row }">
                     {{ row.oldRows }} → <strong>{{ row.newRows }}</strong>
                   </template>
                 </el-table-column>
-                <el-table-column label="增 / 删" width="120">
+                <el-table-column :label="t('export.col.addRemove')" width="120">
                   <template #default="{ row }">
                     <span :class="row.added ? 'delta-plus' : 'cell-sub'">+{{ row.added }}</span>
                     /
                     <span :class="row.removed ? 'delta-minus' : 'cell-sub'">−{{ row.removed }}</span>
                   </template>
                 </el-table-column>
-                <el-table-column label="内容" width="100">
+                <el-table-column :label="t('export.col.content')" width="100">
                   <template #default="{ row }">
                     <el-tag :type="row.changed ? 'warning' : 'info'" effect="light" size="small">
-                      {{ row.changed ? "已变" : "未变" }}
+                      {{ row.changed ? t("export.changedYes") : t("export.changedNo") }}
                     </el-tag>
                   </template>
                 </el-table-column>
               </el-table>
-              <div class="hint">
-                清单（manifest.jsonl）会列出目录里所有存在的产物：本次没重导、但仍在目录里的也会保留条目。
-              </div>
+              <div class="hint">{{ t("export.diffHint") }}</div>
             </el-card>
 
             <el-card shadow="never" class="panel">
-              <template #header><span class="panel-title">清单条目</span></template>
+              <template #header><span class="panel-title">{{ t("export.manifestTitle") }}</span></template>
               <el-table :data="exportReport.entries" size="small">
-                <el-table-column prop="file" label="文件" width="180">
+                <el-table-column prop="file" :label="t('export.col.file')" width="180">
                   <template #default="{ row }"><span class="mono">{{ row.file }}</span></template>
                 </el-table-column>
-                <el-table-column prop="rows" label="行数" width="100" />
-                <el-table-column label="sha256">
+                <el-table-column prop="rows" :label="t('export.col.rows')" width="100" />
+                <el-table-column :label="t('export.col.sha')">
                   <template #default="{ row }">
                     <span class="cell-sub mono">{{ row.sha256.slice(0, 16) }}…</span>
                   </template>
@@ -445,25 +498,28 @@ function workbookBadge(wb) {
     </el-main>
   </el-container>
 
-  <el-dialog v-model="picker.open" title="选择描述符目录" width="640px" append-to-body>
+  <el-dialog v-model="picker.open" :title="t('picker.title')" width="640px" append-to-body>
     <div class="picker-path">
-      <el-button size="small" :disabled="!picker.parent" @click="browse(picker.parent)">上级</el-button>
+      <el-button size="small" :disabled="!picker.parent" @click="browse(picker.parent)">{{ t("picker.up") }}</el-button>
       <el-input :model-value="picker.path || ''" readonly size="small" />
     </div>
     <el-alert v-if="picker.here > 0" :closable="false" show-icon type="info"
-              :title="'这个目录下有 ' + picker.here + ' 个 *.table.xml，可以直接用'" style="margin-bottom: 8px" />
-    <div class="hint" style="margin-bottom: 4px">点目录进入；带数字的表示该目录里有几个 *.table.xml。</div>
+              :title="t('picker.hasDescriptors', { n: picker.here })" style="margin-bottom: 8px" />
+    <div class="hint" style="margin-bottom: 4px">{{ t("picker.hint") }}</div>
     <el-scrollbar height="320px">
       <div class="dir" v-for="dir in picker.dirs" :key="dir.path" @click="browse(dir.path)">
         <span>{{ dir.name }}/</span>
-        <el-tag v-if="dir.descriptors" size="small" type="info">{{ dir.descriptors }} 个描述符</el-tag>
+        <el-tag v-if="dir.descriptors" size="small" type="info">
+          {{ t("picker.descriptorCount", { n: dir.descriptors }) }}
+        </el-tag>
         <span v-else class="cell-sub">—</span>
       </div>
-      <el-empty v-if="!picker.dirs.length" description="没有子目录" :image-size="50" />
+      <el-empty v-if="!picker.dirs.length" :description="t('picker.noSubdirs')" :image-size="50" />
     </el-scrollbar>
     <template #footer>
-      <el-button @click="picker.open = false">取消</el-button>
-      <el-button type="primary" :disabled="!picker.path" @click="confirmPicker">用这个目录</el-button>
+      <el-button @click="picker.open = false">{{ t("picker.cancel") }}</el-button>
+      <el-button type="primary" :disabled="!picker.path" @click="confirmPicker">{{ t("picker.use") }}</el-button>
     </template>
   </el-dialog>
+  </el-config-provider>
 </template>

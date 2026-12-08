@@ -90,6 +90,15 @@ gm:
     # 于是它等价于永久的第二套配置 —— 那正是这一列要防的事。
     max-expire-ms: ${GM_PARAMS_MAX_EXPIRE_MS:2592000000}
 
+  # 内容表快照上传：**默认关闭**（关着时接口 404）。
+  # 开启后 GM 能把一份「生成好的配置表」收件、校验（清单 + 哈希）并存到本机目录，
+  # 应答里给出在目标游戏服上执行的 `reload_tables <dir> persist`。
+  # dir 必须是本地持久卷（容器重建会丢）；max-bytes 是上传上限（默认 10 MB）。
+  config-tables:
+    enabled: ${GM_CONFIG_TABLES_ENABLED:false}
+    dir: ${GM_CONFIG_TABLES_DIR:${user.dir}/gm-config-tables}
+    max-bytes: ${GM_CONFIG_TABLES_MAX_BYTES:10485760}
+
 management:
   endpoints:
     web:

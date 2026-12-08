@@ -245,6 +245,22 @@ public final class OwnEngineLoginProbe {
                 System.out.println("ADMIN_UNAVAILABLE_FIELDS " + info.description.replace('\n', '|'));
             }
 
+            // 归属观测（P0）：命令注册了不够，正文里要有 source/states —— 那才说明快照接上了。
+            AdminClient.send(socket, "probe_admin", "probe_admin_pwd", "placement_info", new String[0]);
+            AdminClient.Response placement = AdminClient.read(socket);
+            System.out.println("ADMIN_PLACEMENT_FRAME " + placement.describe());
+            System.out.println("ADMIN_PLACEMENT resultCode=" + placement.resultCode);
+            String placementBody = placement.description == null ? "" : placement.description;
+            System.out.println("ADMIN_PLACEMENT_BODY_BEGIN");
+            System.out.println(placementBody);
+            System.out.println("ADMIN_PLACEMENT_BODY_END");
+            if (placement.resultCode != 1 || !placementBody.contains("placement.source:")
+                    || !placementBody.contains("placement.states:")) {
+                System.out.println("OWN_ENGINE_LOGIN_FAIL placement_info 没有成功或正文缺 source/states"
+                        + "（resultCode=" + placement.resultCode + "）：归属观测没有接到管理出口");
+                exitCode = EXIT_FAIL;
+            }
+
             AdminClient.send(socket, "probe_admin", "probe_admin_pwd", "no_such_cmd", new String[0]);
             AdminClient.Response unsupported = AdminClient.read(socket);
             System.out.println("ADMIN_UNSUPPORTED_FRAME " + unsupported.describe());

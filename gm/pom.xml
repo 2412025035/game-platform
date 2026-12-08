@@ -132,6 +132,17 @@
             <artifactId>misc</artifactId>
             <version>${project.version}</version>
         </dependency>
+        <!--
+          内容表产物的清单模型（`ConfigManifest`）：GM 上传后用**服务端同一个实现**校验
+          「这份 zip 是不是一份完整快照」（manifest 在、每个文件字节数与哈希都对）。
+          各写一份校验必然漂移，而漂移的表现是「GM 说通过、游戏服拒绝装载」。
+          本模块只用它的清单类型，不装载配置，也不依赖 Luban。
+        -->
+        <dependency>
+            <groupId>com.zyd.game</groupId>
+            <artifactId>config-tables</artifactId>
+            <version>${project.version}</version>
+        </dependency>
 
         <!-- 部署工具 GmDeploy 的 check 子命令要解析 conf/application.yml。
              显式声明（版本由 Boot 父层管理），不靠 Boot 配置链的传递依赖 ——

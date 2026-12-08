@@ -1,0 +1,554 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title data-i18n="app.title">proto-gen · 协议产物生成器</title>
+<style>
+  :root {
+    --bg: #f6f7f9;
+    --panel: #ffffff;
+    --line: #e3e6ea;
+    --text: #1f2328;
+    --muted: #6b7280;
+    --accent: #2563eb;
+    --ok: #15803d;
+    --ok-bg: #e8f5ec;
+    --bad: #b91c1c;
+    --bad-bg: #fdecec;
+    --warn: #92400e;
+    --warn-bg: #fdf3e3;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 14px/1.5 "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+  }
+  header {
+    padding: 18px 24px 12px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--line);
+    display: flex;
+    align-items: baseline;
+    gap: 14px;
+    flex-wrap: wrap;
+  }
+  header h1 { margin: 0; font-size: 18px; font-weight: 600; }
+  header .sub { color: var(--muted); font-size: 12px; }
+  #status {
+    margin-left: auto;
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-size: 12px;
+    background: #eef1f5;
+    color: var(--muted);
+  }
+  #status.ok { background: var(--ok-bg); color: var(--ok); }
+  #status.bad { background: var(--bad-bg); color: var(--bad); }
+  #status.busy { background: var(--warn-bg); color: var(--warn); }
+  /* 语言切换：固定宽度，避免中文 / English 切换时状态徽标左右跳动。 */
+  .locale-select {
+    padding: 3px 6px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--panel);
+    color: var(--text);
+    font: inherit;
+    font-size: 12px;
+    width: 92px;
+  }
+  main { padding: 18px 24px 28px; display: grid; gap: 16px; }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    overflow: hidden;
+  }
+  .card h2 {
+    margin: 0;
+    padding: 10px 14px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--muted);
+    border-bottom: 1px solid var(--line);
+    background: #fafbfc;
+  }
+  .card .body { padding: 12px 14px; }
+  #config {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 6px 18px;
+    font-size: 12px;
+  }
+  #config div { color: var(--muted); }
+  #config b { color: var(--text); font-weight: 500; word-break: break-all; }
+  .actions { display: flex; gap: 10px; flex-wrap: wrap; }
+  button {
+    font: inherit;
+    padding: 7px 14px;
+    border-radius: 8px;
+    border: 1px solid var(--line);
+    background: #fff;
+    color: var(--text);
+    cursor: pointer;
+  }
+  button:hover:not(:disabled) { border-color: #c9cfd6; background: #f9fafb; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.primary:hover:not(:disabled) { background: #1d4ed8; }
+  button.danger { border-color: #e7b4b4; color: var(--bad); }
+  button.danger:hover:not(:disabled) { background: var(--bad-bg); }
+  button:disabled { opacity: .55; cursor: progress; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-size: 12px; color: var(--muted); font-weight: 600; background: #fafbfc; }
+  tr:last-child td { border-bottom: none; }
+  .file { font-family: Consolas, "Cascadia Mono", monospace; font-size: 12px; }
+  .pkg { font-family: Consolas, "Cascadia Mono", monospace; font-size: 11.5px; color: var(--muted); }
+  .chips { display: flex; flex-wrap: wrap; gap: 5px; }
+  .chip {
+    font-family: Consolas, "Cascadia Mono", monospace;
+    font-size: 11.5px;
+    padding: 2px 7px;
+    border-radius: 6px;
+    background: #eef2fb;
+    color: #1e40af;
+    white-space: nowrap;
+  }
+  .chip.push { background: var(--warn-bg); color: var(--warn); }
+  .chip.oneway { background: #eef7f3; color: var(--ok); }
+  .chip .k { opacity: .65; margin-right: 4px; }
+  .empty { color: var(--muted); font-size: 12.5px; }
+  #log {
+    margin: 0;
+    padding: 12px 14px;
+    max-height: 320px;
+    overflow: auto;
+    background: #0f172a;
+    color: #dbe3f0;
+    font-family: Consolas, "Cascadia Mono", monospace;
+    font-size: 12px;
+    line-height: 1.6;
+    white-space: pre-wrap;
+    word-break: break-all;
+  }
+  #log .err { color: #fca5a5; }
+  #log .ok { color: #86efac; }
+  .hint { color: var(--muted); font-size: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>proto-gen</h1>
+  <span class="sub" data-i18n="app.sub">读 .proto 注释标签 → 校验 → 生成 .ds 与 mapping/*.xml</span>
+  <span id="status">正在连接…</span>
+  <select id="locale-select" class="locale-select" aria-label="Language">
+    <option value="zh">中文</option>
+    <option value="en">English</option>
+  </select>
+</header>
+
+<main>
+  <section class="card">
+    <h2 data-i18n="card.env">运行环境</h2>
+    <div class="body" id="config"><span class="hint" data-i18n="env.loading">加载中…</span></div>
+  </section>
+
+  <section class="card">
+    <h2 data-i18n="card.actions">操作</h2>
+    <div class="body">
+      <div class="actions">
+        <button id="btn-inspect" class="primary" data-i18n="btn.rescan">重新扫描</button>
+        <button id="btn-check" data-i18n="btn.check">校验（--check）</button>
+        <button id="btn-generate" class="danger" data-i18n="btn.generate">生成产物</button>
+      </div>
+      <p class="hint" style="margin:10px 0 0" data-i18n="actions.hint">
+        「校验」只比对磁盘上的产物与 .proto 是否一致，不写任何文件；「生成」会按 .proto 重写 .ds 与 mapping/*.xml。
+        三个按钮与命令行共用同一套规则与退出码。
+      </p>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2 data-i18n="card.specs">协议清单</h2>
+    <div class="body" style="padding:0">
+      <table>
+        <thead>
+        <tr>
+          <th style="width:34%" data-i18n="specs.col.file">协议文件</th>
+          <th style="width:30%" data-i18n="specs.col.package">package</th>
+          <th data-i18n="specs.col.cmds">cmd 条目</th>
+        </tr>
+        </thead>
+        <tbody id="specs">
+        <tr><td colspan="3" class="empty" data-i18n="specs.notScanned">尚未扫描</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2 data-i18n="card.log">运行日志</h2>
+    <pre id="log" data-i18n="log.waiting">等待操作…</pre>
+  </section>
+</main>
+
+<script>
+/**
+ * 界面语言（中文 / English）。默认中文，选择存 localStorage。
+ * 页面只有这一个资源（服务端只出 index.html），所以字典内联在这里，
+ * 而不是再引一个 js 文件 —— 那需要改 ProtoGenWebMain 的静态资源白名单。
+ */
+(function () {
+  'use strict';
+
+  var STORAGE_KEY = 'proto-gen.locale';
+
+  var zh = {
+    'app.title': 'proto-gen · 协议产物生成器',
+    'app.sub': '读 .proto 注释标签 → 校验 → 生成 .ds 与 mapping/*.xml',
+    'app.language': '语言',
+
+    'status.connecting': '正在连接…',
+    'status.ready': '就绪',
+    'status.running': '运行中…',
+    'status.scanning': '扫描中…',
+    'status.checking': '校验中…',
+    'status.generating': '生成中…',
+    'status.scanDone': '扫描完成',
+    'status.checkPassed': '校验通过',
+    'status.genDone': '生成完成',
+    'status.linesExit': '有 {n} 行输出，退出码 {code}',
+    'status.requestFailed': '请求失败',
+    'status.unreachable': '无法连接',
+
+    'card.env': '运行环境',
+    'card.actions': '操作',
+    'card.specs': '协议清单',
+    'card.log': '运行日志',
+    'env.loading': '加载中…',
+    'env.platformRoot': 'platform 根',
+    'env.protoRoot': '协议目录',
+    'env.protoc': 'protoc',
+    'env.java': 'Java',
+
+    'btn.rescan': '重新扫描',
+    'btn.check': '校验（--check）',
+    'btn.generate': '生成产物',
+    'actions.hint': '「校验」只比对磁盘上的产物与 .proto 是否一致，不写任何文件；「生成」会按 .proto 重写 .ds 与 mapping/*.xml。三个按钮与命令行共用同一套规则与退出码。',
+
+    'specs.col.file': '协议文件',
+    'specs.col.package': 'package',
+    'specs.col.cmds': 'cmd 条目',
+    'specs.notScanned': '尚未扫描',
+    'specs.none': '没有扫描到协议',
+    'specs.hasService': ' · 含 service',
+    'specs.noPackage': '（无 package）',
+    'specs.noCmds': '无 cmd 标签（仅产出 .ds）',
+
+    'log.waiting': '等待操作…',
+    'error.request': '请求失败: {error}',
+    'error.state': '读取运行环境失败: {error}',
+    'confirm.generate': '将按 .proto 重写 .ds 与 mapping/*.xml。\n建议先跑一次「校验」确认差异。\n\n继续生成？',
+  };
+
+  var en = {
+    'app.title': 'proto-gen · Protocol Artifact Generator',
+    'app.sub': 'Read .proto annotation tags → validate → generate .ds and mapping/*.xml',
+    'app.language': 'Language',
+
+    'status.connecting': 'Connecting…',
+    'status.ready': 'Ready',
+    'status.running': 'Running…',
+    'status.scanning': 'Scanning…',
+    'status.checking': 'Validating…',
+    'status.generating': 'Generating…',
+    'status.scanDone': 'Scan complete',
+    'status.checkPassed': 'Validation passed',
+    'status.genDone': 'Generation complete',
+    'status.linesExit': '{n} lines of output, exit code {code}',
+    'status.requestFailed': 'Request failed',
+    'status.unreachable': 'Cannot connect',
+
+    'card.env': 'Runtime',
+    'card.actions': 'Actions',
+    'card.specs': 'Protocol Inventory',
+    'card.log': 'Run Log',
+    'env.loading': 'Loading…',
+    'env.platformRoot': 'platform root',
+    'env.protoRoot': 'Proto directory',
+    'env.protoc': 'protoc',
+    'env.java': 'Java',
+
+    'btn.rescan': 'Rescan',
+    'btn.check': 'Validate (--check)',
+    'btn.generate': 'Generate Artifacts',
+    'actions.hint': '"Validate" only compares the artifacts on disk with the .proto files and writes nothing; "Generate" rewrites .ds and mapping/*.xml from the .proto files. All three buttons share the same rules and exit codes as the command line.',
+
+    'specs.col.file': 'Proto file',
+    'specs.col.package': 'package',
+    'specs.col.cmds': 'cmd entries',
+    'specs.notScanned': 'Not scanned yet',
+    'specs.none': 'No protocols found',
+    'specs.hasService': ' · with service',
+    'specs.noPackage': '(no package)',
+    'specs.noCmds': 'No cmd tags (only .ds is produced)',
+
+    'log.waiting': 'Waiting for an action…',
+    'error.request': 'Request failed: {error}',
+    'error.state': 'Failed to read runtime environment: {error}',
+    'confirm.generate': 'This will rewrite .ds and mapping/*.xml from the .proto files.\nRun "Validate" first to see the differences.\n\nContinue?',
+  };
+
+  var dictionaries = {zh: zh, en: en};
+  var locale;
+
+  try {
+    locale = localStorage.getItem(STORAGE_KEY) === 'en' ? 'en' : 'zh';
+  } catch (e) {
+    locale = 'zh';
+  }
+
+  function t(key, params) {
+    var dict = dictionaries[locale] || zh;
+    var text = Object.prototype.hasOwnProperty.call(dict, key) ? dict[key] : (zh[key] || key);
+    if (params) {
+      Object.keys(params).forEach(function (name) {
+        text = text.split('{' + name + '}').join(String(params[name]));
+      });
+    }
+    return text;
+  }
+
+  function apply() {
+    document.querySelectorAll('[data-i18n]').forEach(function (node) {
+      node.textContent = t(node.getAttribute('data-i18n'));
+    });
+    document.documentElement.lang = locale === 'en' ? 'en' : 'zh-CN';
+  }
+
+  function setLocale(value) {
+    locale = value === 'en' ? 'en' : 'zh';
+    try {
+      localStorage.setItem(STORAGE_KEY, locale);
+    } catch (e) {
+      // 隐私模式：只影响下次打开。
+    }
+    apply();
+    document.dispatchEvent(new CustomEvent('proto-gen:locale', {detail: locale}));
+  }
+
+  window.ProtoGenI18n = {
+    t: t,
+    apply: apply,
+    setLocale: setLocale,
+    getLocale: function () { return locale; },
+  };
+})();
+
+(function () {
+  'use strict';
+
+  var t = window.ProtoGenI18n.t;
+
+  var statusEl = document.getElementById('status');
+  var configEl = document.getElementById('config');
+  var specsEl = document.getElementById('specs');
+  var logEl = document.getElementById('log');
+  var buttons = [
+    document.getElementById('btn-inspect'),
+    document.getElementById('btn-check'),
+    document.getElementById('btn-generate')
+  ];
+
+  var lastStatus = null;
+
+  function setStatus(text, cls) {
+    statusEl.textContent = text;
+    statusEl.className = cls || '';
+  }
+
+  // 记下当前状态对应的 key：apply() 不碰 #status（它是动态的），
+  // 所以语言切换时要按 key 重新翻译，否则徽标会停在上一种语言。
+  function showStatus(key, params, cls) {
+    lastStatus = {key: key, params: params || null, cls: cls || ''};
+    setStatus(t(key, params), cls);
+  }
+
+  function setBusy(busy, key) {
+    buttons.forEach(function (b) { b.disabled = busy; });
+    if (busy) { showStatus(key || 'status.running', null, 'busy'); }
+  }
+
+  function renderConfig(state) {
+    configEl.innerHTML = '';
+    [
+      [t('env.platformRoot'), state.platformRoot],
+      [t('env.protoRoot'), state.protoRoot],
+      [t('env.protoc'), state.protoc],
+      [t('env.java'), state.javaVersion]
+    ].forEach(function (pair) {
+      var div = document.createElement('div');
+      var label = document.createElement('div');
+      label.textContent = pair[0];
+      var value = document.createElement('b');
+      value.textContent = pair[1];
+      div.appendChild(label);
+      div.appendChild(value);
+      configEl.appendChild(div);
+    });
+  }
+
+  function renderSpecs(specs) {
+    specsEl.innerHTML = '';
+    if (!specs || specs.length === 0) {
+      var row = document.createElement('tr');
+      var cell = document.createElement('td');
+      cell.colSpan = 3;
+      cell.className = 'empty';
+      cell.textContent = t('specs.none');
+      row.appendChild(cell);
+      specsEl.appendChild(row);
+      return;
+    }
+    specs.forEach(function (spec) {
+      var tr = document.createElement('tr');
+
+      var fileTd = document.createElement('td');
+      var fileDiv = document.createElement('div');
+      fileDiv.className = 'file';
+      fileDiv.textContent = spec.file;
+      var meta = document.createElement('div');
+      meta.className = 'pkg';
+      meta.textContent = (spec.syntax || 'proto2') + (spec.hasService ? t('specs.hasService') : '');
+      fileTd.appendChild(fileDiv);
+      fileTd.appendChild(meta);
+
+      var pkgTd = document.createElement('td');
+      pkgTd.className = 'pkg';
+      pkgTd.textContent = spec['package'] || t('specs.noPackage');
+
+      var cmdTd = document.createElement('td');
+      if (spec.entries && spec.entries.length > 0) {
+        var chips = document.createElement('div');
+        chips.className = 'chips';
+        spec.entries.forEach(function (entry) {
+          var chip = document.createElement('span');
+          chip.className = 'chip' + (entry.kind === 'push' ? ' push' : (entry.kind === 'req-oneway' ? ' oneway' : ''));
+          var k = document.createElement('span');
+          k.className = 'k';
+          k.textContent = entry.kind;
+          chip.appendChild(k);
+          chip.appendChild(document.createTextNode(entry.cmd + ' → ' + entry.message));
+          chip.title = entry.desc || '';
+          chips.appendChild(chip);
+        });
+        cmdTd.appendChild(chips);
+      } else {
+        cmdTd.className = 'empty';
+        cmdTd.textContent = t('specs.noCmds');
+      }
+
+      tr.appendChild(fileTd);
+      tr.appendChild(pkgTd);
+      tr.appendChild(cmdTd);
+      specsEl.appendChild(tr);
+    });
+  }
+
+  function renderLog(lines, ok) {
+    logEl.innerHTML = '';
+    (lines || []).forEach(function (line) {
+      var span = document.createElement('div');
+      var text = String(line);
+      if (/不一致|问题|失败|error|ERROR|Exception/.test(text)) {
+        span.className = 'err';
+      } else if (ok && /全部一致|完成|扫描完成|all match|complete|done/i.test(text)) {
+        span.className = 'ok';
+      }
+      span.textContent = text;
+      logEl.appendChild(span);
+    });
+    logEl.scrollTop = logEl.scrollHeight;
+  }
+
+  var lastState = null;
+  var lastData = null;
+
+  function renderResult(data) {
+    lastData = data;
+    var ok = data.exitCode === 0;
+    renderSpecs(data.specs);
+    renderLog(data.log, ok);
+    if (ok) {
+      showStatus(data.mode === 'inspect' ? 'status.scanDone'
+          : (data.mode === 'check' ? 'status.checkPassed' : 'status.genDone'), null, 'ok');
+    } else {
+      showStatus('status.linesExit', {n: data.log ? data.log.length : 0, code: data.exitCode}, 'bad');
+    }
+  }
+
+  async function call(path, busyKey) {
+    setBusy(true, busyKey);
+    try {
+      var response = await fetch(path, { method: 'POST', headers: { 'Accept': 'application/json' } });
+      var data = await response.json();
+      renderResult(data);
+    } catch (e) {
+      renderLog([t('error.request', {error: e})], false);
+      showStatus('status.requestFailed', null, 'bad');
+    } finally {
+      setBusy(false);
+      if (!statusEl.className) { showStatus('status.ready'); }
+    }
+  }
+
+  function bindLocale() {
+    var select = document.getElementById('locale-select');
+    select.value = window.ProtoGenI18n.getLocale();
+    select.addEventListener('change', function () {
+      window.ProtoGenI18n.setLocale(select.value);
+    });
+    // apply() 会把带 data-i18n 的静态节点改掉；动态区域（环境、清单、日志）在这里按缓存重绘。
+    document.addEventListener('proto-gen:locale', function () {
+      if (lastState) {
+        renderConfig(lastState);
+      }
+      if (lastData) {
+        renderSpecs(lastData.specs);
+        renderLog(lastData.log, lastData.exitCode === 0);
+      }
+      if (lastStatus) {
+        showStatus(lastStatus.key, lastStatus.params, lastStatus.cls);
+      }
+    });
+  }
+
+  document.getElementById('btn-inspect').addEventListener('click', function () {
+    call('/api/inspect', 'status.scanning');
+  });
+  document.getElementById('btn-check').addEventListener('click', function () {
+    call('/api/check', 'status.checking');
+  });
+  document.getElementById('btn-generate').addEventListener('click', function () {
+    var ok = window.confirm(t('confirm.generate'));
+    if (ok) { call('/api/generate', 'status.generating'); }
+  });
+
+  window.ProtoGenI18n.apply();
+  bindLocale();
+
+  fetch('/api/state').then(function (r) { return r.json(); }).then(function (state) {
+    lastState = state;
+    renderConfig(state);
+    showStatus('status.ready');
+    call('/api/inspect', 'status.scanning');
+  }).catch(function (e) {
+    configEl.textContent = t('error.state', {error: e});
+    showStatus('status.unreachable', null, 'bad');
+  });
+})();
+</script>
+</body>
+</html>

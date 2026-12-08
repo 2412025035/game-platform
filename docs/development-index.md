@@ -10,9 +10,10 @@
 |---|---|---|
 | `base-util` | 最底层的通用工具（`com.zyd.game:base-util`，包 `com.zyd.game.base.util`）：字符串判空、MD5、前置校验、**结构化日志的形状**（`Logs` / `LogSink` / `LogLevel`，只定义事件名与字段，不输出）。**零第三方依赖**，只用 JDK | 要判空/摘要/参数校验；想知道「日志为什么是 event + 字段，而不是拼字符串」 |
 | `config-tables` | **内容表生成代码与只读装载**（`com.zyd.game:config-tables`，包 `com.zyd.game.config.gen` / `.runtime` / `.problem`）：Luban 导出的强类型表（`gen`，禁止手改）、清单校验与装载（`runtime`：`ConfigManifest` / `ConfigTablesLoader` / `LoadedTable`）、一条配置问题（`problem.ConfigProblem`）。只依赖 `gson`，**不依赖** POI / 引擎 / 数据库 —— 所以能在启动链的连库之前装载 | 要加/改内容表；排查「配置加载失败」「哈希不符」「热更没生效」 |
-| `config-schema` | **配置契约**（`com.zyd.game.config.schema`）：`FieldSpec` / `SheetDescriptor` / `TableDescriptor` / `TypeText` / `ConfigProblem` / `DescriptorParser`。**不在 `tools/` 下**：`mainserver` 运行时依赖 `ConfigProblem`，`tools/config-export` 的旧描述符路径依赖其余类型。新表请走 `export/luban/`，不要再往这里加类型 | 维护旧的 `*.table.xml` 描述符；对照迁移前的行为 |
-| `tools/config-export` | **导表工具**（`com.zyd.game:config-export`）：当前主路径是 **Luban**（`LubanExportMain` 调外部 Luban + 生成 `manifest.jsonl`；`LubanStudioService` 供页面调用）；旧描述符路径（POI + `ConfigStudioService`）仍保留但**已弃用**。B 层运营参数工具（`ParamPublishMain` 等）不受影响。**任何服务端模块都不得依赖它** | 要跑一次导出、看校验报告、发布运营参数 |
+| `config-schema` | **（已删除，2026-12-08）** 旧的描述符契约（`FieldSpec` / `SheetDescriptor` / `TypeDescriptor` / `TypeText` / `DescriptorParser`）随旧导表路径一起下线。唯一还需要的一条配置问题（`ConfigProblem`）已下沉到 `config-tables` 的 `com.zyd.game.config.problem`，导出与装载两侧共用 |
+| `tools/config-export` | **导表工具**（`com.zyd.game:config-export`）：**Luban** 导出（`LubanExportMain` 调外部 Luban + 生成 `manifest.jsonl`）；`LubanStudioService` 供页面调用；运营参数工具 `ParamSnapshotMain`（Excel→`params.jsonl`）与 `ParamPublishMain`（→增量 SQL）。POI 只服务运营参数表读取，**不再有任何描述符/JSONL 导出代码**。**任何服务端模块都不得依赖它** | 要跑一次导出、发布运营参数、看校验报告 |
 | `tools/sql-console` | **离线 SQL 控制台**（`com.zyd.game:sql-console`，包 `com.zyd.game.sql.console`）：本机 `127.0.0.1` 起一个页面（JDK `HttpServer` + 手写 HTML/JS，不调 node），连 MySQL / MariaDB 执行 SQL、看结果、导出 CSV；连接配置与历史在 `~/.zyd-sql-console/`。默认驱动 MariaDB Connector/J（LGPL-2.1），换 MySQL 原生驱动只往 `lib/` 放 jar 并在连接里填驱动类名。**另含「批量改结构」**：复用 `ops-toolkit` 的 `DdlScope` / `DdlTargetDiscovery` / `DdlExecutor`（与 `DdlBatchMain` 同一份代码，分片范围连资源库发现多实例）；代价是发行包约 70 个 jar / 26 MB。**只绑回环地址、不做认证**（理由见包注释） | 要临时查一张表、跑一条修正语句、把结果导出成 Excel 能打开的 CSV；要在页面上先看计划再批量改分片库结构 |
+| `tools/proto-gen` | **协议产物生成**（`com.zyd.game:proto-gen`，包 `com.zyd.game.tools.protogen`）：读 `proto/` 下 `.proto` 的注释标签（`@req` / `@req-oneway` / `@resp` / `@push`，文件头 `@mapping` / `@ds-out`），校验成对关系与跨文件 cmd 重号，调 protoc 产出 `.ds` 与 `mapping/*.xml`；`--check` 只校验不写盘。**另带启动脚本**（`proto-gen.cmd` / `proto-gen-web.cmd`，本地界面默认 `127.0.0.1:8767`，与命令行共用同一套规则与退出码）。**不在 Maven 构建期执行**：离线构建不能有 protoc 前置，产物仍入库 | 改完 `.proto` 要重生成产物；想知道「cmd 为什么写在注释里」；`--check` 报不一致 |
 | `ops-toolkit` | **运维 / 验证脚本**（`com.zyd.game:ops-toolkit`，包 `com.zyd.game.gameserver.ops`）：探针（启动/登录/基础设施/资源库）、离线 DDL（`ops.ddl`：分片库 `user_z*` / `zone_u*` 与单库 `resource` / `platform_*`）、资源库初始化、手写协议客户端。**随发布件交付，但不参与启动、只由人工执行**；`mainserver` 不依赖它。固定路径写进工作目录 `ops.properties`（模板 `ops.properties.example`），命令行只写本次不同的参数 | 要在生产上补一次表结构、跑一次只读核对、验证登录/管理通道 |
 | `protobuf-support` | 协议层（`com.zyd.game:protobuf-support`，包 `com.zyd.game.protobuf.support`）：描述符池、cmd 映射池、动态 protobuf 消息、JSON 载荷 | 要理解「cmd 怎么变成一条消息」；为什么不再依赖外部协议封装 |
 | `proto/`（目录，**不是** Maven 模块） | 自有 `.proto` 的**单一出处**（`warzone.proto` / `peer.proto`）；产出的 `.ds` 仍放在消费模块的 `src/main/resources/` 里入库。仓库根的 `proto/` 是外部工程的检出，与本目录无关 | 要改服务器间协议；想知道「`.proto` 为什么不放在 `server-rpc` 里」 |
@@ -29,11 +30,10 @@
 | `gm` | **GM 管理端后端**（`com.zyd.game:gm`，包 `com.zyd.game.gm`）：独立进程、**纯 API**，Spring Boot 4.2 + JDK 25。管操作员身份、权限范围、预览审批与操作记录；**没有用户库存的写权限**（写侧在 `mainserver`，见 `docs/platform-refactor-plan.md` 13.1 / 13.4）。页面不在本模块（见 `gm-web`），`/` 与 `/assets/**` 不再由它托管；跨域来源由 `gm.security.cors.allowed-origins` 显式放行。部署脚本与模板统一在模块根的 `gm/tools/`（`bin/` 启动与 `gm-tool` 部署工具、`conf/` 模板、`nginx/` 样例），`mvn package` 产出部署包 `target/gm-1.0.0-deploy.zip`（映射成包里的 `bin/`、`conf/`、`web/`、`nginx/`；部署工具 `GmDeploy` 提供 `init/hash/check`，守卫 `DeployKitTest` + `GmDeployTest`）。**它不继承本父 pom**（历史上是因为 Boot 4.2 的 slf4j 2.x 与本父 pom 的 1.7.36 混搭会在启动期崩；2026-12-01 父 pom 已升到 slf4j 2.0.20 + log4j2 2.26.1，障碍消失，但仍保持 Boot 父 pom —— 版本治理单一来源 + 回归要重做启动验证），代价与守卫见 `gm/pom.xml` 顶部注释 | 要加管理接口、操作审批、审计；想知道「GM 为什么不叫 mainserver 的一个 handler」 |
 | `gm-web` | **GM 管理端前端**（`com.zyd.game:gm-web`）：独立部署的静态站点（Vue 3.5.13 + Element Plus 2.8.8，Vite）。`frontend/` 是源码，`dist/` 是提交进仓库的构建产物（Maven 打包为 jar，**不调用 node**）；运行时后端地址在 `dist/config.js`。`GmWebBundleTest` 按内容哈希守住「改了源码忘了 build」 | 要改 GM 页面、登录表单、前端部署方式 |
 
-**`tools/` 是聚合层**：装**离线**工具（导表工具、离线 SQL 控制台）—— 它们在开发机 / 构建机上跑完就退出，
-不随发布件到线上。`config-schema` **不在 `tools/` 下**：`mainserver` 生产运行时依赖它，
-不满足「不随游戏服上线运行」这条判据；`ops-toolkit` 也不在 `tools/` 下，它随发布件交付到生产环境
+**`tools/` 是聚合层**：装**离线**工具（导表工具、离线 SQL 控制台、协议产物生成工具）—— 它们在开发机 / 构建机上跑完就退出，
+不随发布件到线上。`ops-toolkit` 不在 `tools/` 下：它随发布件交付到生产环境
 （只是不参与启动、人工执行），所以与 `mainserver` 同级。新增离线工具放 `tools/`；
-只构建离线工具链用 `mvn -pl config-schema,tools/config-export,tools/sql-console install`
+只构建离线工具链用 `mvn -pl tools/config-export,tools/sql-console,tools/proto-gen install`
 （`-pl tools` 只构建聚合 pom，**不含**子模块）；构建线上运维脚本用 `mvn -pl ops-toolkit install`。
 `windowbench` 也是工具，但它是独立交付件，仍留在顶层。
 
@@ -47,18 +47,21 @@
 | 改 Actor 运行时（虚拟线程版） | `actor-virtual/copilot-instructions.md` |
 | 改 Actor 运行时（线程池版） | `actor-pool/copilot-instructions.md` |
 | 改游戏服基础架构 / 查外部依赖的替换顺序 | `mainserver/docs/external-dependencies.md`（迁移边界 + 78 个外部包的优先级） |
+| **查 / 新增业务结果码（`resultConst` 线上契约）** | **`mainserver/docs/result-codes.md`**（46 个码、连续区间、已移除 id 表、`ValidateResult` 映射、管理通道另一套码） |
 | 改战区规则 / 发布 / 节点刷新 | `misc/src/main/java/com/zyd/game/misc/warzone/sync/package-info.java`（拉取与就绪判定）+ `server-rpc/README.md`（协议面与 `.ds` 重生成） |
 | **独立跨服服务器架构与两层自动分片（物理承载 + 逻辑战区 + 租约切主 + 实时/邮件双通道）** | **`docs/cross-server-sharding-design-2026-12-07.md`**（定稿架构、规则调整数据语义、GM 工作台、P1~P4 实施任务书与执行 AI 防踩坑清单） |
+| **合服单元归属 / 路由 / 登录与写闸（P0 只读 + P1a 闸门 + P1b 租约源）** | `mainserver/src/main/java/com/zyd/game/gameserver/zone/placement/package-info.java`（快照/来源/状态/决策/计数）+ `db/schema/06-resource.schema.sql`（`game_unit_lease`）+ `docs/user-guide.md` §4.2 的 `placement_info` |
 | **跑一台独立跨服进程 / 接一个跨服玩法 / 排查 NOT_OWNER 与租约失效** | **`crossserver/README.md`**（配置键、`CrossFeatureModule` 接入、`WarZoneUnit` 回调语义、回源三通道端口） |
 | **改服务器间协议（`.proto`）** | **`proto/README.md`**（`.proto` 的单一出处与重生成命令）+ 消费模块自己的 README（`.ds` 必须一起重生成） |
 | **建库 / 查表结构 / 初始化数据库** | 建表 SQL 在 **`db/schema/`**（`00-` 建库 / `10-` platform 自己的表 / `90-` 外部工程本地镜像；退役脚本在 `db/history/<日期>/`）；清单、库组、初始化与校验步骤在 **`docs/database-schema.md`** |
 | **在生产上补一次表结构 / 跑只读核对 / 验证登录或管理通道** | `ops-toolkit/`（`ops.properties.example` + 各入口的 `--help`）；DDL 的范围与退出码见 `docs/user-guide.md` §4.4 |
 | **临时查库 / 跑一条 SQL / 把结果导出 CSV / 在页面上批量改分片库结构** | `tools/sql-console/`（`start-sql-console.cmd` 双击即用；发行包见其 `src/main/dist/README.md`）；使用手册 `docs/user-guide.md` §4.5 |
 | 改 GM 页面 / 登录 / 前端部署 | `gm-web/README.md`（构建、`config.js`、同源与跨域两种接法、产物守卫） |
+| **改界面语言 / 新增一条界面文案** | 四个可视化模块各自一份字典，互不共享：`gm-web/frontend/src/i18n.js`、`tools/config-export/frontend/src/i18n.js`、`tools/sql-console/src/main/resources/console/assets/sql-console-i18n.js`、`tools/proto-gen/src/main/resources/proto-gen/index.html`（内联）。默认中文，`zh` / `en` 必须同时补 key；前两个改完要 `npm run build`，否则 `*BundleTest` 红 |
 | GM 的规划与边界（权限/审计/RPC/分阶段交付） | `docs\platform-refactor-plan.md` §13 |
 | 物品共享模型、用户归属与可靠写入 | `docs\generic-item-system-2026-11-24.md`；`misc` 共享定义/值对象，游戏服拥有库存，GM/跨服不直写；投递语义见 `docs\reliable-delivery-design-2026-11-24.md` |
 | **决定某张表能不能延迟刷 / 新增一张需要缓存的表 / 改落库顺序** | **`docs/storage-modes.md`**（三种写模式、决策树、不变量、outbox、崩溃窗口、新增表的步骤） |
-| **加/改策划配置表（物品、武将、掉落…），或决定某份配置该放文件还是数据库** | **`docs/config-strategy.md`**（三层分法、Excel 表头约定、拆分粒度、校验清单、产物规范）+ **`export/README.md`**（登记表：工作簿 → 产物 → id 段 → owner；描述符怎么写、怎么跑）；服务端怎么接：`-Dcom.zyd.game.jsonlConfigDir`，见 `mainserver/docs/own-engine-deployment.md` §4.4 |
+| **加/改策划配置表（物品、武将、掉落…），或决定某份配置该放文件还是数据库** | **`docs/config-strategy.md`**（三层分法、Excel 表头约定、拆分粒度、校验清单、产物规范）+ **`export/luban/README.md`**（Luban 工程结构、加表流程、导出命令）；服务端怎么接：`-Dcom.zyd.game.configDir`，见 `mainserver/docs/own-engine-deployment.md` §4.4 |
 | **部署 mainserver（自有引擎）** | `mainserver/docs/own-engine-deployment.md`（五个 yaml + 七个 `-D` + 判据 + 回滚） |
 | **起一个生产 mainserver 进程** | `mainserver/src/main/dist/mainserver.bat` / `.sh`（部署根布局、环境变量都写在脚本头部；说明见 `own-engine-deployment.md` §5） |
 | 知道第三方代码从哪来、什么许可 | `THIRD-PARTY-LICENSES.md`（本目录下；KCP 是 MIT 移植） |

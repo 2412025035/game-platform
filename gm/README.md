@@ -60,6 +60,13 @@ GM 管理端**后端**。独立进程、纯 API，Spring Boot 4.2 + JDK 25。
   只写 `platform_config`.`config_override`，**base 归导出流程**；写要过 `gm.params.hotfix-keys`
   白名单（不在里面回 403 并说明「该键由导出管，需发版」）；覆盖必须带到期时刻（默认 24 小时、
   最长 30 天）；撤销不删行。**默认关闭**（`gm.params.enabled=false`），关着时接口不存在（404）；
+- **内容表快照上传（2026-12-07）**：`POST /api/gm/config-tables`（`GM_OPERATOR`，multipart，
+  一个 zip 或一组含 `manifest.jsonl` 的文件）→ 用与游戏服同一个 `ConfigManifest` 校验
+  （清单在、每个文件字节数与 sha256 都对、zip 条目不越界），存到 `gm.config-tables.dir`，
+  应答带服务器路径、快照前缀与**可粘贴的执行命令** `reload_tables <dir> persist`；
+  `GET /api/gm/config-tables` 列出已入库快照（`GM_VIEWER`）。
+  **GM 不直连游戏服文件系统、也不推管理命令** —— 生效由操作员在目标服执行；
+  默认关闭（`gm.config-tables.enabled=false`），关着时接口 404；
 - **奖励邮件（2026-11-30；2026-12-03 改走 outbox；2026-12-04 邮件 id 改按用户分配）**：
   `POST /api/gm/mails` 发邮件（`GM_OPERATOR`）、
   `POST /api/gm/mails/{outboxId}/withdraw` 撤回（`GM_OPERATOR`）、

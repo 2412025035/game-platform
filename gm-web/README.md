@@ -5,11 +5,11 @@ GM 管理端**前端**：独立部署的静态站点（Vue 3.5.13 + Element Plus
 
 ## 定位
 
-六个页面：概览 / 操作记录 / 用户物品 / 物品发放 / 运营参数 / 邮件。
+六个页面：概览 / 操作记录 / 用户物品 / 物品发放 / 运营参数 / 邮件；另有「内容表」页（上传配置表快照，默认关闭）。
 它只做「展示与收集输入」，所有权限、目标范围、审计与库存语义都在后端与游戏服。
 
 ```text
-浏览器 → gm-web（静态站点：登录表单 + 六个页面）
+浏览器 → gm-web（静态站点：登录表单 + 各功能页）
         → gm（认证 / 权限 / 目标范围 / 预览审批 / 操作记录）
         → server-rpc → mainserver（用户所有者 → 物品领域 → 持久化）
 ```
@@ -120,6 +120,19 @@ server {
 - 任意接口回 401 时前端清掉凭据并切回登录页（`api.js` 广播 `gm:unauthorized`）；
 - 口令仍是后端 `gm.security.operators[*].password` 的 `{bcrypt}` 摘要，生成方式见
   [`gm/README.md`](../gm/README.md) 的「生成口令摘要」。
+
+## 多语言（中文 / English）
+
+界面默认**中文**，右上角（登录页在标题栏）可切到 English；选择记在浏览器
+`localStorage` 的 `gm.locale`，刷新与重开标签页都保留。
+
+- 文案的唯一来源是 `frontend/src/i18n.js`：页面里不写中文串，`t("key")` 从
+  `zh` / `en` 两份字典取值；缺 key 时回退中文，再回退 key 本身（不会白屏）。
+- Element Plus 自身的文案（日期选择器、空状态等）由 `App.vue` 的
+  `el-config-provider` 按同一个 `locale` 下发，避免「页面英文、组件中文」。
+- **新增文案必须两边同时补 key**，否则英文界面会显示中文原文。
+- 改了 `i18n.js` 同样要 `npm run build`：`sourcesHash` 覆盖 `src/` 全部文件，
+  忘了构建会被 `GmWebBundleTest` 判红。
 
 ## 产物守卫（4 条）
 

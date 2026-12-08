@@ -116,18 +116,10 @@
 
     <dependencies>
         <!--
-          契约模块（字段声明 / 表 schema / 一条问题 / 类型文法）。写侧与读侧共用同一份，
-          所以它单独成模块、且放在 platform/ 顶层而不是 tools/ 下 ——
-          理由见 ../../config-schema/pom.xml 顶部注释。
-
-          注意：迁移到 Luban 之后，config-schema 只被旧的描述符路径使用。
-          新的导出路径（LubanExportMain）不依赖它，只依赖 config-tables 的清单模型。
+          写侧契约（config-schema）已于 2026-12-08 删除（描述符路径整体下线）。
+          唯一还需要的一条配置问题（ConfigProblem）已下沉到 config-tables 的
+          `com.zyd.game.config.problem`，与游戏服共用同一份。
         -->
-        <dependency>
-            <groupId>com.zyd.game</groupId>
-            <artifactId>config-schema</artifactId>
-            <version>${project.version}</version>
-        </dependency>
 
         <!--
           config-tables：Luban 生成代码 + 清单模型（ConfigManifest）。

@@ -301,6 +301,17 @@ ActorRuntimeSettings  不可变参数集（原 13 参构造方法的替代）
               不要在 Netty IO 线程上开大额度；`maxRetries > 100`、`base > 1s` 会被直接拒绝（那是阻塞式背压，该自己排队或走 MQ）
             - 重试耗尽抛的是原来那个异常（类型与消息逐字相同），调用点已有的 `catch` 分支不用改
             - 判据：`ActorSubmitRetryTest`（值语义 + 端到端接线）与 `SubmitRetryLoopTest`（循环算术/中断）
+        - **可选：观测驱动扩容**（`ActorPermitExpansionPolicy`，默认 `NONE` = 不扩容）
+            - 打开方式：覆写 `ModuleActorEntry#modulePermitExpansionPolicy()`，返回 `ActorPermitExpansionPolicy.of(maxPermits)`
+            - 判据只有一条：周期上报时 `denied` 的**本周期增量** > 0；
+              `usage` 是采样值，用它判会把"只是忙"放大成扩容（判据词典见 `ModulePermitReporter`）
+            - 步长：每次 `+50%`（至少 +1），一个上报周期（默认 60s）最多扩一次
+            - 两条夹取，更小者生效：模块自己的 `maxPermits`，与该档位 `Σ(额度) <= 窗口` 的余量。
+              被窗口夹住 = 窗口已经分完 → 该抬窗口，不是继续调这个模块的数
+            - 扩容会打一行 `<ActorModulePermit> EXPANDED module=..., permit=64->96, maxPermits=..., deniedInWindow=N`；
+              要联动 GM 就注册 `ActorRuntimeMonitor.setPermitExpansionListener(...)`
+              （**只外送既成事实**：扩容判据只有进程内有，让 GM 反向改额度会造成两个写者互相覆盖）
+            - 判据：`ActorPermitExpansionPolicyTest`（步长/上限）+ `ModulePermitExpansionTest`（预算夹取/增量/通知）
     - 继承类可自由覆写单 actor 容量：
         - `ModuleActorEntry#mailboxCapacityOf(ActorKey actorKey)`
         - 返回 `>0` 时按该容量创建邮箱；返回 `<=0` 时使用 runtime 默认容量

@@ -70,15 +70,33 @@ public class AdminMessageHandler extends MessageAsynHandler<AdminRequest, AdminR
 	/** superAdmin 通道是否配置齐；未配齐时<b>禁用</b>该通道（fail-closed，见 {@link #isSuperAdministrator}）。 */
 	private final boolean superAdminConfigured;
 	/**
-	 * 运行时门面：契约基类只持有 {@code ServerContext}，而管理命令要关会话、取事件总线、
-	 * 重载处理器、读 IP 名单配置、触发关服 —— 这些不在窄接口上，所以单独留强类型引用。
+	 * 管理命令用到的引擎能力（窄视图，见 {@link AdminRuntimeView}）。
+	 * <p>
+	 * <b>为什么不直接持有 {@code GameServerEngine}</b>：本类真正用到的只有五项（关会话 / 事件总线 /
+	 * 重载资源 / 读配置 / 关服），持有整个引擎会让用例先起引擎才能测凭据判定。
 	 */
-	private final GameServerEngine engine;
+	private final AdminRuntimeView runtime;
 
+	/**
+	 * 反射构造入口，<b>签名不能改</b>：{@code MessageHandlerFactory.createInstance} 按
+	 * {@code (byte, boolean, GameServerEngine)} 查构造器（对所有处理器统一），改了会在启动期
+	 * 变成 {@code NoSuchMethodException}。
+	 * <p>
+	 * 它只做一件事：把引擎包成 {@link AdminRuntimeView}，然后交给
+	 * {@link #AdminMessageHandler(byte, boolean, ServerContext, AdminRuntimeView)}。
+	 */
 	protected AdminMessageHandler(byte type, boolean isProtobufInput, GameServerEngine server) {
+		this(type, isProtobufInput, server, AdminRuntimeView.of(server));
+	}
+
+	/**
+	 * 真正的构造实现：{@code server} 只用于回包（{@code ServerContext.sendResponse}），
+	 * 其余能力全部来自 {@code runtime}。用例可以直接用假视图构造，不必起引擎。
+	 */
+	AdminMessageHandler(byte type, boolean isProtobufInput, ServerContext server, AdminRuntimeView runtime) {
 		super(type, isProtobufInput, server);
-		this.engine = server;
-		EngineConfigYaml.AdminConfig admin = server.getConfig().getAdminConfig();
+		this.runtime = runtime;
+		EngineConfigYaml.AdminConfig admin = runtime.getConfig().getAdminConfig();
 		String ipRegex = admin == null ? null : admin.getAccessibleIpRegex();
 		this.accessiableIPRegex = (ipRegex == null || ipRegex.trim().isEmpty()) ? null : Pattern.compile(ipRegex);
 		this.user = blankToNull(admin == null ? null : admin.getUser());
@@ -116,7 +134,7 @@ public class AdminMessageHandler extends MessageAsynHandler<AdminRequest, AdminR
 	@Override
 	public void _handleRequest(AdminRequest request, Session recipient, int inByteNum) {
 		if (!isSuperAdministrator(request) && !checkAdminIdentity(request, recipient)) { // 注意逻辑判断的顺序
-			engine.getTransportManager().closeSessionAsyn(recipient, SessionCloseReason.ILLEGAL_ADMIN, 10);
+			runtime.closeSession(recipient, SessionCloseReason.ILLEGAL_ADMIN, 10);
 			return;
 		}
 		recipient.setValidated();
@@ -150,7 +168,7 @@ public class AdminMessageHandler extends MessageAsynHandler<AdminRequest, AdminR
 				break;
 			default:
 				// 事件抛出
-				engine.getEventBusProvider().getSessionCommonEventBus().post(new AdminRequestEvent(recipient, user, request.getCmd(), request.getCmdArgs()));
+				runtime.getSessionCommonEventBus().post(new AdminRequestEvent(recipient, user, request.getCmd(), request.getCmdArgs()));
 				break;
 		}
 	}
@@ -166,7 +184,7 @@ public class AdminMessageHandler extends MessageAsynHandler<AdminRequest, AdminR
      * {@link ResourceReloadReport#summary()}（参与个数 + 失败明细）。
      */
     private void handleReloadProto(Session recipient) {
-		ResourceReloadReport report = engine.getMessageHandlerFactory().reload();
+		ResourceReloadReport report = runtime.reloadResources();
 		if (report.isSuccess()) {
 			sendAdminResponse(recipient, AdminResultCode.SUCCESS, report.summary());
 		} else {
@@ -257,16 +275,16 @@ public class AdminMessageHandler extends MessageAsynHandler<AdminRequest, AdminR
 
 	private void handleShutdown(Session session) {
 		sendAdminResponse(session, AdminResultCode.SUCCESS, "SUCCESS");
-		engine.shutdown();
+		runtime.shutdown();
 	}
 
 	private void handleReloadIPWhiteFile(Session recipient) {
-		engine.getConfig().getIpWhiteListConfig().reload();
+		runtime.getConfig().getIpWhiteListConfig().reload();
 		sendAdminResponse(recipient, AdminResultCode.SUCCESS, "SUCCESS");
 	}
 
 	private void handleReloadIPBlockFile(Session recipient) {
-		engine.getConfig().getIpBlockListConfig().reload();
+		runtime.getConfig().getIpBlockListConfig().reload();
 		sendAdminResponse(recipient, AdminResultCode.SUCCESS, "SUCCESS");
 	}
 }

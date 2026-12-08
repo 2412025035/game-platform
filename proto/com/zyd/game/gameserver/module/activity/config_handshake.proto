@@ -26,6 +26,7 @@ message ConfigVersionEntry {
 }
 
 // 上行：客户端把本地所有族的版本一次报上来（族数很少，整批比逐族问便宜）。
+// @req 90_1_0 配置握手上行
 message ConfigHandshakeRequest {
   repeated ConfigVersionEntry entries = 1;
 }
@@ -45,6 +46,7 @@ message ConfigFamilyPayload {
   repeated ConfigEntry entries = 3;
 }
 
+// @resp 90_1_0 配置握手下行
 message ConfigHandshakeResponse {
   // 版本一致的族：服务端确认收到，不下发内容。
   repeated ConfigVersionEntry consistent = 1;

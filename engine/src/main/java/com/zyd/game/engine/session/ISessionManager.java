@@ -40,4 +40,15 @@ public interface ISessionManager {
 	int getRegisteredSessionCount();
 
 	int getCloseSessionCount();
+
+    /**
+     * 注入"会话归属"监听（P1-4 全局路由索引用）。
+     * <p>
+     * <b>默认空实现</b>：老的实现（以及用例里的最小替身）不需要改。
+     * 传输层在构造引擎时注入，把"会话建立/关闭"记到自己的索引里。
+     *
+     * @param listener 监听；{@code null} 等价于 {@link SessionOwnershipListener#NOOP}
+     */
+    default void setOwnershipListener(SessionOwnershipListener listener) {
+    }
 }

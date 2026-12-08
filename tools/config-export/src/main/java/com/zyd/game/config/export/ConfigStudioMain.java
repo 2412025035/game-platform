@@ -2,6 +2,9 @@ package com.zyd.game.config.export;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import com.zyd.game.config.runtime.ConfigManifest;
+import com.zyd.game.config.runtime.ConfigTableException;
+import com.zyd.game.config.runtime.SnapshotPublisher;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -54,6 +57,9 @@ public final class ConfigStudioMain {
     /** 默认端口：与 gm（17000）错开，避免两个本地工具抢端口。 */
     private static final int DEFAULT_PORT = 8765;
 
+    /** 发布目录的环境变量名（与 {@code --publish-dir=} 等价）。 */
+    static final String PUBLISH_DIR_ENV = "CONFIG_STUDIO_PUBLISH_DIR";
+
     private ConfigStudioMain() {
     }
 
@@ -81,9 +87,12 @@ public final class ConfigStudioMain {
         }
 
         StudioBackend service = StudioBackends.forRoot(defaultRoot);
+        // 开发环境发布目录：--publish-dir 优先，其次环境变量。都没有时「发布」按钮会明确报错，
+        // 而不是把产物悄悄写到某个默认位置（那样没人知道线上跑的是哪一份）。
+        Path publishDir = publishDir(options);
         HttpServer server;
         try {
-            server = start(port, service, defaultRoot, roots);
+            server = start(port, service, defaultRoot, roots, publishDir);
         } catch (IOException e) {
             System.err.println("起不了本地服务（端口 " + port + " 被占用？）：" + e.getMessage()
                     + "；用 --port=<其它端口> 换一个");
@@ -95,12 +104,29 @@ public final class ConfigStudioMain {
         System.out.println("描述符目录默认：" + defaultRoot.toAbsolutePath().normalize());
         System.out.println("产物目录（自动推导）："
                 + derivedOut(defaultRoot).toAbsolutePath().normalize());
+        System.out.println("开发环境发布目录：" + (publishDir == null ? "（未配置：--publish-dir 或 "
+                + PUBLISH_DIR_ENV + "）" : publishDir));
         System.out.println("目录记忆：" + stateFile.toAbsolutePath().normalize()
                 + "（页面下拉框里的「最近用过的目录」）");
         System.out.println("关闭：Ctrl+C");
         if (!options.containsKey("no-browser")) {
             openBrowser(url);
         }
+    }
+
+    /**
+     * 开发环境发布目录：{@code --publish-dir} 优先，其次环境变量 {@link #PUBLISH_DIR_ENV}。
+     *
+     * @return 绝对路径；没配置返回 {@code null}（此时「发布」会明确报错，不会静默写到某处）
+     */
+    static Path publishDir(Map<String, String> options) {
+        String fromArgs = options.get("publish-dir");
+        String value = fromArgs != null && !fromArgs.isBlank()
+                ? fromArgs.trim() : System.getenv(PUBLISH_DIR_ENV);
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        return Path.of(value.trim()).toAbsolutePath().normalize();
     }
 
     /** 尽力打开浏览器；失败只提示，不影响服务（无头环境、容器里很常见）。 */
@@ -129,15 +155,31 @@ public final class ConfigStudioMain {
      */
     static HttpServer start(int port, StudioBackend service, Path defaultRoot, RootsStore roots)
             throws IOException {
+        return start(port, service, defaultRoot, roots, null);
+    }
+
+    /**
+     * 起一个本地服务（用例也用它，所以给包内可见的注入点）。
+     *
+     * @param port        端口；{@code 0} = 由系统分配（用例用）
+     * @param service     业务层
+     * @param defaultRoot 页面默认的描述符目录（产物目录由它推导，见 {@link #derivedOut}）
+     * @param roots       目录记忆；<b>用例必须传临时文件</b>，否则会写进用户目录
+     * @param publishDir  开发环境发布目录；{@code null} = 没配置（发布接口会报错）
+     * @return 已启动的服务（调用方负责 {@code stop(0)}）
+     */
+    static HttpServer start(int port, StudioBackend service, Path defaultRoot, RootsStore roots,
+                            Path publishDir)
+            throws IOException {
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", port), 0);
-        server.createContext("/", exchange -> handle(exchange, service, defaultRoot, roots));
+        server.createContext("/", exchange -> handle(exchange, service, defaultRoot, roots, publishDir));
         server.setExecutor(java.util.concurrent.Executors.newFixedThreadPool(4));
         server.start();
         return server;
     }
 
     private static void handle(HttpExchange exchange, StudioBackend service, Path defaultRoot,
-                               RootsStore roots)
+                               RootsStore roots, Path publishDir)
             throws IOException {
         try {
             String path = exchange.getRequestURI().getPath();
@@ -162,7 +204,7 @@ public final class ConfigStudioMain {
             }
             if ("GET".equals(exchange.getRequestMethod()) && "/api/scan".equals(path)) {
                 Path root = query.containsKey("root") ? Path.of(query.get("root")) : defaultRoot;
-                List<ConfigStudioService.WorkbookItem> items = service.scan(root);
+                List<StudioReport.WorkbookItem> items = service.scan(root);
                 send(exchange, 200, "application/json; charset=utf-8", scanJson(root, items));
                 return;
             }
@@ -189,8 +231,26 @@ public final class ConfigStudioMain {
                 send(exchange, 200, "application/json; charset=utf-8",
                         exportJson(service.export(descriptors, outDir), outDir));
                 return;
-            }            send(exchange, 404, "application/json; charset=utf-8", "{\"error\":\"没有这个接口\"}");
-        } catch (IllegalArgumentException | IllegalStateException e) {
+            }
+            if ("POST".equals(exchange.getRequestMethod()) && "/api/publish".equals(path)) {
+                List<Path> descriptors = readDescriptors(exchange);
+                Path root = query.containsKey("root") ? Path.of(query.get("root")) : defaultRoot;
+                Path outDir = derivedOut(root);
+                Path target = query.containsKey("target")
+                        ? Path.of(query.get("target")).toAbsolutePath().normalize() : publishDir;
+                if (target == null) {
+                    throw new IllegalArgumentException("没有配置开发环境发布目录：启动时加 "
+                            + "--publish-dir=<目录>，或设环境变量 " + PUBLISH_DIR_ENV
+                            + "（也可在请求里用 ?target=）");
+                }
+                // 先导出（含校验），再整体发布：导出失败不会动到发布目录。
+                service.export(descriptors, outDir);
+                SnapshotPublisher.publish(outDir, target);
+                send(exchange, 200, "application/json; charset=utf-8", publishJson(outDir, target));
+                return;
+            }
+            send(exchange, 404, "application/json; charset=utf-8", "{\"error\":\"没有这个接口\"}");
+        } catch (IllegalArgumentException | IllegalStateException | ConfigTableException e) {
             // 参数/状态问题：页面显示一行错误即可，不要让它看起来像配置有错。
             send(exchange, 400, "application/json; charset=utf-8", errorJson(e.getMessage()));
         } catch (IOException e) {
@@ -273,7 +333,7 @@ public final class ConfigStudioMain {
 
     // ------------------------------------------------------------------ JSON（手写：只有几种形状）
 
-    private static String scanJson(Path root, List<ConfigStudioService.WorkbookItem> items) {
+    private static String scanJson(Path root, List<StudioReport.WorkbookItem> items) {
         StringBuilder json = new StringBuilder();
         json.append("{\"root\":").append(quote(root.toAbsolutePath().normalize().toString()))
                 .append(",\"out\":").append(quote(derivedOut(root).toAbsolutePath().normalize().toString()))
@@ -282,7 +342,7 @@ public final class ConfigStudioMain {
             if (i > 0) {
                 json.append(',');
             }
-            ConfigStudioService.WorkbookItem item = items.get(i);
+            StudioReport.WorkbookItem item = items.get(i);
             json.append("{\"descriptor\":").append(quote(item.descriptor().toString()))
                     .append(",\"table\":").append(quote(item.tableName()))
                     .append(",\"workbook\":").append(quote(item.workbook() == null ? ""
@@ -320,22 +380,19 @@ public final class ConfigStudioMain {
      * 否则「选错一层」的代价是文件跑到仓库外面，从页面上看不出来。
      *
      * <h2>为什么不是每个 owner 目录一个产物目录</h2>
-     * 服务端只读<b>一个</b>目录（{@code -Dcom.zyd.game.jsonlConfigDir}）。
+     * 服务端只读<b>一个</b>目录（{@code -Dcom.zyd.game.configDir}）。
      * 产物按 owner 分散，部署时还得再合并一次，多一步就多一次漏拷。
      */
     static Path derivedOut(Path root) {
         Path dir = root.toAbsolutePath().normalize();
-        // Luban 工程的产物落在 common_conf/server；旧的描述符路径落在 common_conf。
-        boolean luban = StudioBackends.findLubanConf(dir) != null;
+        // 产物固定落在与 export 同级的 common_conf/server（服务端 -Dcom.zyd.game.configDir 指向它）。
         for (Path current = dir; current != null; current = current.getParent()) {
             Path name = current.getFileName();
             if (name != null && "export".equals(name.toString())) {
-                Path base = current.resolveSibling("common_conf");
-                return luban ? base.resolve("server") : base;
+                return current.resolveSibling("common_conf").resolve("server");
             }
         }
-        Path base = dir.resolve("common_conf");
-        return luban ? base.resolve("server") : base;
+        return dir.resolve("common_conf").resolve("server");
     }
 
     /**
@@ -346,8 +403,8 @@ public final class ConfigStudioMain {
      *
      * <p><b>为什么跳过 {@code target} / {@code node_modules} / {@code out} / {@code common_conf}
      * / 点开头的目录</b>：
-     * 它们不可能放描述符，列出来只会让人多点几次。跳过 {@code common_conf}（产物目录）还有一个作用：
-     * 防止把产物目录本身选成描述符根（那样会扫不到任何 {@code *.table.xml}，看起来像「工具坏了」）。
+     * 它们不可能放工程，列出来只会让人多点几次。跳过 {@code common_conf}（产物目录）还有一个作用：
+     * 防止把产物目录本身选成根（那样会扫不到任何 {@code luban.conf}，看起来像「工具坏了」）。
      */
     private static String browseJson(Path dir) throws IOException {
         Path normalized = dir.toAbsolutePath().normalize();
@@ -383,11 +440,11 @@ public final class ConfigStudioMain {
         return json.append("]}").toString();
     }
 
-    /** 该目录下直接放的 {@code *.table.xml} 个数（不递归：递归数在大目录上会卡住页面）。 */
+    /** 该目录下是否直接放着一个 Luban 工程（{@code luban.conf}）；不递归。 */
     private static int countDescriptors(Path dir) {
         try (var stream = java.nio.file.Files.list(dir)) {
             return (int) stream.filter(java.nio.file.Files::isRegularFile)
-                    .filter(path -> path.getFileName().toString().endsWith(".table.xml"))
+                    .filter(path -> path.getFileName().toString().equals(StudioBackends.LUBAN_CONF))
                     .count();
         } catch (IOException e) {
             return 0;
@@ -472,7 +529,7 @@ public final class ConfigStudioMain {
         return null;
     }
 
-    private static String checkJson(ConfigStudioService.CheckReport report) {
+    private static String checkJson(StudioReport.CheckReport report) {
         StringBuilder json = new StringBuilder();
         json.append("{\"ok\":").append(report.ok())
                 .append(",\"errorCount\":").append(report.errorCount())
@@ -482,7 +539,7 @@ public final class ConfigStudioMain {
             if (i > 0) {
                 json.append(',');
             }
-            ConfigStudioService.WorkbookReport workbook = report.workbooks().get(i);
+            StudioReport.WorkbookReport workbook = report.workbooks().get(i);
             json.append("{\"descriptor\":").append(quote(workbook.descriptor().toString()))
                     .append(",\"table\":").append(quote(workbook.tableName()))
                     .append(",\"products\":").append(stringArray(workbook.products()))
@@ -494,18 +551,18 @@ public final class ConfigStudioMain {
         return json.append("]}").toString();
     }
 
-    private static String exportJson(ConfigStudioService.ExportReport report, Path outDir) {
+    private static String exportJson(StudioReport.ExportReport report, Path outDir) {
         StringBuilder json = new StringBuilder();
         json.append("{\"ok\":true,\"outDir\":")
                 .append(quote(outDir.toAbsolutePath().normalize().toString()))
-                .append(",\"changed\":").append(stringArray(report.result().changedTables()))
+                .append(",\"changed\":").append(stringArray(report.changedTables()))
                 .append(",\"deltas\":[");
-        List<ConfigStudioService.TableDelta> deltas = report.deltas();
+        List<StudioReport.TableDelta> deltas = report.deltas();
         for (int i = 0; i < deltas.size(); i++) {
             if (i > 0) {
                 json.append(',');
             }
-            ConfigStudioService.TableDelta delta = deltas.get(i);
+            StudioReport.TableDelta delta = deltas.get(i);
             json.append("{\"table\":").append(quote(delta.table()))
                     .append(",\"oldRows\":").append(delta.oldRows())
                     .append(",\"newRows\":").append(delta.newRows())
@@ -515,12 +572,12 @@ public final class ConfigStudioMain {
                     .append('}');
         }
         json.append("],\"entries\":[");
-        List<ManifestWriter.Entry> entries = report.result().entries();
+        List<StudioReport.ManifestEntry> entries = report.entries();
         for (int i = 0; i < entries.size(); i++) {
             if (i > 0) {
                 json.append(',');
             }
-            ManifestWriter.Entry entry = entries.get(i);
+            StudioReport.ManifestEntry entry = entries.get(i);
             json.append("{\"table\":").append(quote(entry.table()))
                     .append(",\"file\":").append(quote(entry.file()))
                     .append(",\"rows\":").append(entry.rows())
@@ -530,12 +587,42 @@ public final class ConfigStudioMain {
         return json.append("]}").toString();
     }
 
-    private static String problems(List<com.zyd.game.config.schema.ConfigProblem> problems) {        StringBuilder json = new StringBuilder("[");
+    /**
+     * 发布结果：产物目录 + 发布目录 + 快照标识 + 每张表的文件/字节数/哈希。
+     *
+     * <p><b>为什么回快照标识</b>：它与游戏服启动日志里的 {@code snapshot=} 是同一个哈希前缀，
+     * 「我发的这一份到底装上没有」可以直接对账，不用猜时间点。
+     */
+    private static String publishJson(Path outDir, Path target) {
+        List<ConfigManifest.Entry> entries = ConfigManifest.read(outDir);
+        StringBuilder json = new StringBuilder();
+        json.append("{\"ok\":true,\"outDir\":")
+                .append(quote(outDir.toAbsolutePath().normalize().toString()))
+                .append(",\"publishDir\":").append(quote(target.toString()))
+                .append(",\"snapshotId\":")
+                .append(quote(ConfigManifest.snapshotId(outDir).substring(0, 12)))
+                .append(",\"entries\":[");
+        for (int i = 0; i < entries.size(); i++) {
+            if (i > 0) {
+                json.append(',');
+            }
+            ConfigManifest.Entry entry = entries.get(i);
+            json.append("{\"table\":").append(quote(entry.table()))
+                    .append(",\"file\":").append(quote(entry.file()))
+                    .append(",\"bytes\":").append(entry.bytes())
+                    .append(",\"sha256\":").append(quote(entry.sha256()))
+                    .append('}');
+        }
+        return json.append("]}").toString();
+    }
+
+    private static String problems(List<com.zyd.game.config.problem.ConfigProblem> problems) {
+        StringBuilder json = new StringBuilder("[");
         for (int i = 0; i < problems.size(); i++) {
             if (i > 0) {
                 json.append(',');
             }
-            com.zyd.game.config.schema.ConfigProblem problem = problems.get(i);
+            com.zyd.game.config.problem.ConfigProblem problem = problems.get(i);
             json.append("{\"workbook\":").append(quote(problem.workbook()))
                     .append(",\"sheet\":").append(quote(problem.sheet()))
                     .append(",\"row\":").append(problem.row())

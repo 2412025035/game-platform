@@ -15,6 +15,9 @@ const state = {
 
 const $ = (id) => document.getElementById(id);
 
+// 文案统一走 sql-console-i18n.js（默认中文；data-i18n 负责静态文案，这里负责动态部分）。
+const t = (key, params) => window.SqlConsoleI18n.t(key, params);
+
 function el(tag, className, text) {
     const node = document.createElement(tag);
     if (className) {
@@ -71,7 +74,7 @@ function renderProfiles() {
     const list = $('profile-list');
     list.textContent = '';
     if (!state.profiles.length) {
-        list.appendChild(el('li', 'empty-item', '还没有连接配置，点「+ 新建」。'));
+        list.appendChild(el('li', 'empty-item', t('profiles.empty')));
         return;
     }
     for (const profile of state.profiles) {
@@ -81,7 +84,9 @@ function renderProfiles() {
         title.appendChild(document.createTextNode(profile.name || profile.url));
         item.appendChild(title);
         item.appendChild(el('div', 'profile-sub',
-            profile.connected ? ('已连接 · ' + (profile.database || '(默认库)')) : profile.url));
+            profile.connected
+                ? t('profiles.connected', {db: profile.database || t('profiles.defaultDb')})
+                : profile.url));
         item.addEventListener('click', () => selectProfile(profile.id));
         item.addEventListener('dblclick', () => openDialog(profile));
         list.appendChild(item);
@@ -96,11 +101,11 @@ function renderProfileActions() {
         return;
     }
     if (profile.connected) {
-        box.appendChild(actionButton('断开', () => disconnectProfile(profile.id)));
+        box.appendChild(actionButton(t('profiles.disconnect'), () => disconnectProfile(profile.id)));
     } else {
-        box.appendChild(actionButton('连接', () => connectProfile(profile.id), 'primary'));
+        box.appendChild(actionButton(t('profiles.connect'), () => connectProfile(profile.id), 'primary'));
     }
-    box.appendChild(actionButton('编辑', () => openDialog(profile)));
+    box.appendChild(actionButton(t('profiles.edit'), () => openDialog(profile)));
 }
 
 function actionButton(text, handler, className) {
@@ -122,27 +127,28 @@ function renderStatus() {
     const status = $('connection-status');
     const profile = selectedProfile();
     if (!profile) {
-        status.textContent = '未连接';
+        status.textContent = t('profiles.disconnected');
         status.className = 'status';
         return;
     }
     if (profile.connected) {
-        status.textContent = '已连接 · ' + (profile.database || '(默认库)') + ' · ' + profile.name;
+        status.textContent = t('profiles.connected', {db: profile.database || t('profiles.defaultDb')})
+            + ' · ' + profile.name;
         status.className = 'status on';
     } else {
-        status.textContent = '未连接 · ' + profile.name;
+        status.textContent = t('profiles.disconnected') + ' · ' + profile.name;
         status.className = 'status';
     }
 }
 
 function openDialog(profile) {
     const dialog = $('profile-dialog');
-    $('dialog-title').textContent = profile ? '编辑连接' : '新建连接';
+    $('dialog-title').textContent = profile ? t('profile.dialogEdit') : t('profile.dialogNew');
     $('f-name').value = profile ? profile.name : '';
     $('f-url').value = profile ? profile.url : 'jdbc:mariadb://127.0.0.1:3306/';
     $('f-user').value = profile ? profile.user : '';
     $('f-password').value = '';
-    $('f-password').placeholder = profile ? '留空 = 保持原口令' : '（可空）';
+    $('f-password').placeholder = profile ? t('profile.passwordKeep') : t('profile.passwordPlaceholder');
     $('f-driver').value = profile ? profile.driverClass : '';
     $('f-remember').checked = profile ? profile.rememberPassword : true;
     dialog.dataset.id = profile ? profile.id : '';
@@ -173,7 +179,7 @@ async function saveProfile(event) {
         state.selectedId = data.profile.id;
         localStorage.setItem('sql-console.profile', state.selectedId);
         await loadProfiles();
-        setMessage('已保存：' + (data.profile.name || data.profile.url), 'ok');
+        setMessage(t('profiles.saved', {name: data.profile.name || data.profile.url}), 'ok');
     } catch (error) {
         setMessage(error.message, 'error');
     }
@@ -186,7 +192,7 @@ async function deleteProfile() {
         return;
     }
     const profile = state.profiles.find((item) => item.id === id);
-    if (!confirm('删除连接「' + (profile ? profile.name : id) + '」？')) {
+    if (!confirm(t('profiles.deleteConfirm', {name: profile ? profile.name : id}))) {
         return;
     }
     try {
@@ -196,17 +202,20 @@ async function deleteProfile() {
             state.selectedId = '';
         }
         await loadProfiles();
-        setMessage('已删除', 'ok');
+        setMessage(t('profiles.deleted'), 'ok');
     } catch (error) {
         setMessage(error.message, 'error');
     }
 }
 
 async function connectProfile(id) {
-    setMessage('连接中…', '');
+    setMessage(t('profiles.connecting'), '');
     try {
         const data = await api('/api/connect?id=' + encodeURIComponent(id), {method: 'POST'});
-        setMessage('已连接：' + (data.database || '(默认库)') + (data.server ? ' · ' + data.server : ''), 'ok');
+        setMessage(t('profiles.connectedMessage', {
+            db: data.database || t('profiles.defaultDb'),
+            server: data.server ? ' · ' + data.server : '',
+        }), 'ok');
         await loadProfiles();
     } catch (error) {
         setMessage(error.message, 'error');
@@ -217,7 +226,7 @@ async function disconnectProfile(id) {
     try {
         await api('/api/disconnect?id=' + encodeURIComponent(id), {method: 'POST'});
         await loadProfiles();
-        setMessage('已断开', 'ok');
+        setMessage(t('profiles.disconnected'), 'ok');
     } catch (error) {
         setMessage(error.message, 'error');
     }
@@ -228,7 +237,7 @@ async function disconnectProfile(id) {
 async function execute(selectionOnly) {
     const profile = selectedProfile();
     if (!profile) {
-        setMessage('先在左侧选择或新建一个连接', 'error');
+        setMessage(t('profiles.needProfile'), 'error');
         return;
     }
     const editor = $('editor');
@@ -241,13 +250,13 @@ async function execute(selectionOnly) {
         }
     }
     if (!sql.trim()) {
-        setMessage('SQL 为空', 'error');
+        setMessage(t('exec.empty'), 'error');
         return;
     }
 
     $('run').disabled = true;
     $('run-selection').disabled = true;
-    setMessage('执行中…', '');
+    setMessage(t('exec.running'), '');
     try {
         const report = await api('/api/execute?id=' + encodeURIComponent(profile.id), {
             method: 'POST',
@@ -272,16 +281,16 @@ function renderReport(report) {
     results.textContent = '';
 
     if (!report.statements || !report.statements.length) {
-        results.appendChild(el('div', 'empty', '没有结果。'));
+        results.appendChild(el('div', 'empty', t('exec.noResult')));
         return;
     }
 
-    const summary = report.statements.length + ' 条语句 · ' + report.elapsedMs + ' ms'
-        + (report.database ? ' · 库 ' + report.database : '');
+    const summary = t('exec.summary', {count: report.statements.length, ms: report.elapsedMs})
+        + (report.database ? t('exec.database', {db: report.database}) : '');
     if (report.ok) {
         setMessage(summary, 'ok');
     } else {
-        setMessage('第 ' + (report.failedIndex + 1) + ' 条失败：' + report.error, 'error');
+        setMessage(t('exec.failed', {n: report.failedIndex + 1, error: report.error}), 'error');
     }
 
     const tabs = el('div', 'tabs');
@@ -302,35 +311,35 @@ function renderReport(report) {
 }
 
 function tabTitle(statement, position) {
-    const number = position + 1;
+    const index = position + 1;
     if (statement.error) {
-        return '语句 ' + number + ' · 失败';
+        return t('exec.tabFailed', {index});
     }
     if (statement.columns) {
-        return '结果 ' + number + ' · ' + statement.rows.length + ' 行';
+        return t('exec.tabRows', {index, count: statement.rows.length});
     }
-    return '语句 ' + number + ' · 影响 ' + statement.updateCount + ' 行';
+    return t('exec.tabUpdated', {index, count: statement.updateCount});
 }
 
 function renderStatement(container, report, position) {
     const statement = report.statements[position];
     if (statement.error) {
         container.appendChild(el('div', 'error-box',
-            '第 ' + (statement.index + 1) + ' 条失败：' + statement.error));
+            t('exec.failed', {n: statement.index + 1, error: statement.error})));
         return;
     }
     if (!statement.columns) {
-        container.appendChild(el('div', 'info-box', '影响行数：' + statement.updateCount));
+        container.appendChild(el('div', 'info-box', t('exec.affected', {n: statement.updateCount})));
         return;
     }
 
     const bar = el('div', 'result-bar');
-    bar.appendChild(el('span', '', statement.rows.length + ' 行'
-        + (statement.truncated ? '（预览上限 ' + state.maxRows + ' 行，已截断）' : '')));
+    bar.appendChild(el('span', '', t('exec.rows', {n: statement.rows.length})
+        + (statement.truncated ? t('exec.truncated', {max: state.maxRows}) : '')));
     bar.appendChild(el('div', 'spacer'));
-    const exportButton = el('button', '', '导出全部 CSV');
+    const exportButton = el('button', '', t('exec.exportCsv'));
     exportButton.type = 'button';
-    exportButton.title = '重新执行这条查询，把全部行流式写成 CSV（不受预览上限限制）';
+    exportButton.title = t('exec.exportTitle');
     exportButton.addEventListener('click', () => {
         // 下载不会离开页面：响应带 Content-Disposition: attachment。
         window.location.href = '/api/export?resultId=' + encodeURIComponent(report.resultId)
@@ -381,14 +390,14 @@ function renderStatement(container, report, position) {
     }
 
     function updateNote() {
-        const parts = ['已显示 ' + shown + ' / 共 ' + statement.rows.length + ' 行'];
+        const parts = [t('exec.shown', {shown, total: statement.rows.length})];
         if (statement.truncated) {
-            parts.push('预览只取回前 ' + state.maxRows + ' 行');
+            parts.push(t('exec.previewLimit', {max: state.maxRows}));
         }
-        parts.push('「导出全部 CSV」会重新执行该查询，写入全部行');
+        parts.push(t('exec.exportNote'));
         noteText.textContent = parts.join(' · ');
         if (shown < statement.rows.length) {
-            more.textContent = '再显示 ' + Math.min(CHUNK_ROWS, statement.rows.length - shown) + ' 行';
+            more.textContent = t('exec.more', {n: Math.min(CHUNK_ROWS, statement.rows.length - shown)});
             more.classList.remove('hidden');
         } else {
             more.classList.add('hidden');
@@ -405,7 +414,7 @@ async function loadHistory() {
     const list = $('history-list');
     list.textContent = '';
     if (!data.entries.length) {
-        list.appendChild(el('li', 'empty-item', '还没有执行历史。'));
+        list.appendChild(el('li', 'empty-item', t('history.empty')));
         return;
     }
     for (const entry of data.entries) {
@@ -424,23 +433,23 @@ async function loadHistory() {
 function loadHistorySql(entry) {
     const editor = $('editor');
     if (editor.value.trim() && editor.value !== entry.sql) {
-        if (!confirm('用这条历史替换当前编辑内容？')) {
+        if (!confirm(t('history.replaceConfirm'))) {
             return;
         }
     }
     editor.value = entry.sql || '';
     editor.focus();
-    setMessage('已载入历史（' + formatTime(entry.at) + '）', 'ok');
+    setMessage(t('history.loaded', {time: formatTime(entry.at)}), 'ok');
 }
 
 async function clearHistory() {
-    if (!confirm('清空全部执行历史？')) {
+    if (!confirm(t('history.clearConfirm'))) {
         return;
     }
     try {
         await api('/api/history', {method: 'DELETE'});
         await loadHistory();
-        setMessage('历史已清空', 'ok');
+        setMessage(t('history.cleared'), 'ok');
     } catch (error) {
         setMessage(error.message, 'error');
     }
@@ -476,31 +485,46 @@ function formatTime(at) {
 
 // ------------------------------------------------------------------ 批量 DDL
 
-let ddlScopesLoaded = false;
+let ddlScopes = null;
+
+function renderDdlScopes() {
+    const select = $('ddl-scope');
+    const previous = select.value;
+    select.textContent = '';
+    for (const scope of ddlScopes || []) {
+        const option = el('option', '',
+            scope.value + (scope.sharded
+                ? t('ddl.scopeSharded')
+                : t('ddl.scopeSingle', {dbs: scope.databases.join('/')})));
+        option.value = scope.value;
+        select.appendChild(option);
+    }
+    if (previous) {
+        select.value = previous;
+    }
+}
+
+function renderDdlTarget() {
+    const profile = selectedProfile();
+    $('ddl-target').textContent = profile
+        ? t('ddl.target', {name: profile.name, url: profile.url})
+        : '';
+}
 
 async function openDdlDialog() {
     const profile = selectedProfile();
     if (!profile) {
-        setMessage('先在左侧选择一个连接', 'error');
+        setMessage(t('ddl.needProfile'), 'error');
         return;
     }
-    $('ddl-target').textContent = '目标连接：' + profile.name + ' · ' + profile.url;
+    renderDdlTarget();
     $('ddl-plan-out').textContent = '';
     $('ddl-result').textContent = '';
-    if (!ddlScopesLoaded) {
+    if (!ddlScopes) {
         try {
             const data = await api('/api/ddl/scopes');
-            const select = $('ddl-scope');
-            select.textContent = '';
-            for (const scope of data.scopes) {
-                const option = el('option', '',
-                    scope.value + (scope.sharded
-                        ? '（分片）'
-                        : '（单库：' + scope.databases.join('/') + '）'));
-                option.value = scope.value;
-                select.appendChild(option);
-            }
-            ddlScopesLoaded = true;
+            ddlScopes = data.scopes || [];
+            renderDdlScopes();
         } catch (error) {
             setMessage(error.message, 'error');
             return;
@@ -522,7 +546,7 @@ async function previewDdlPlan() {
         $('ddl-plan-out').textContent = plan.lines.join('\n');
         return plan;
     } catch (error) {
-        $('ddl-plan-out').textContent = '预览失败：' + error.message;
+        $('ddl-plan-out').textContent = t('ddl.previewFailed', {error: error.message});
         return null;
     }
 }
@@ -531,18 +555,18 @@ async function runDdl() {
     const profile = selectedProfile();
     const sql = $('ddl-sql').value;
     if (!sql.trim()) {
-        $('ddl-result').textContent = '脚本为空';
+        $('ddl-result').textContent = t('ddl.emptyScript');
         return;
     }
     const plan = await previewDdlPlan();
     if (!plan) {
         return;
     }
-    if (!confirm('将对 ' + plan.databases + ' 个库执行 DDL，DDL 无法回滚。继续？')) {
+    if (!confirm(t('ddl.confirm', {n: plan.databases}))) {
         return;
     }
     $('ddl-run').disabled = true;
-    $('ddl-result').textContent = '执行中…';
+    $('ddl-result').textContent = t('ddl.running');
     try {
         const report = await api('/api/ddl/run' + ddlQuery(profile), {
             method: 'POST',
@@ -552,7 +576,7 @@ async function runDdl() {
         $('ddl-result').textContent = report.lines.join('\n');
         setMessage(report.summary, report.ok ? 'ok' : 'error');
     } catch (error) {
-        $('ddl-result').textContent = '执行失败：' + error.message;
+        $('ddl-result').textContent = t('ddl.failed', {error: error.message});
         setMessage(error.message, 'error');
     } finally {
         $('ddl-run').disabled = false;
@@ -560,6 +584,30 @@ async function runDdl() {
 }
 
 // ------------------------------------------------------------------ 事件绑定
+
+function bindLocale() {
+    const select = $('locale-select');
+    select.value = window.SqlConsoleI18n.getLocale();
+    select.addEventListener('change', () => window.SqlConsoleI18n.setLocale(select.value));
+    // 静态文案由 apply() 处理；这里重绘动态区域（列表、状态、结果、DDL 计划范围）。
+    document.addEventListener('sql-console:locale', () => {
+        renderProfiles();
+        renderProfileActions();
+        renderStatus();
+        if (ddlScopes) {
+            renderDdlScopes();
+        }
+        if ($('ddl-dialog').open) {
+            renderDdlTarget();
+        }
+        if (state.report) {
+            renderReport(state.report);
+        }
+        loadHistory().catch(() => {
+            // 历史列表只是辅助信息：语言切换时拉不到就保持现状。
+        });
+    });
+}
 
 function bindEvents() {
     $('new-profile').addEventListener('click', () => openDialog(null));
@@ -595,6 +643,8 @@ function bindEvents() {
 }
 
 async function init() {
+    window.SqlConsoleI18n.apply();
+    bindLocale();
     bindEvents();
     try {
         await loadProfiles();

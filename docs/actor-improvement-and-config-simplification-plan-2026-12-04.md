@@ -554,3 +554,30 @@ parity 全绿；javadoc 生成。
 
 验收（EXIT=0）：virtual `ActorSubmitRetryTest` 5 条 + `SubmitRetryLoopTest` 5 条，pool 同 10 条；
 三条敏感性验证 1:1（`>=`→`>` → 次数断言红；catch 换成宽类型 → "不该重试"红；入口不传 retry → 端到端耗时断言红）。
+
+## 附录：观测驱动扩容 + GM 只读通知（2026-12-08）
+
+用户裁定（原话要点）：观测驱动扩容可以，但要给出**明确的扩容信息**；也可以跟 GM 联动（写库表示何时扩过容），
+**但从 GM 改额度是不合适的** —— 所以联动只有"往外送事实"这一个方向。
+
+落地形态（默认行为不变：`NONE` = 不扩容）：
+
+- 新公开类型三个：
+  - `ActorPermitExpansionPolicy`：`NONE` / `of(maxPermits)`；步长 `+50%`（至少 +1），到顶原样返回（**绝不缩**）。
+    为什么 +50% 不是翻倍：64 起跳翻倍直接到 128，一次过冲就可能吃掉大半个窗口。
+  - `ActorPermitExpansion`（record）：`module / profile / fromPermit / toPermit / deniedInWindow / maxPermits`。
+  - `ActorPermitExpansionListener`（函数式接口）：由 `ActorRuntimeMonitor.setPermitExpansionListener` 注册。
+- 打开方式：模块覆写 `ModuleActorEntry#modulePermitExpansionPolicy()`。
+  传的是**供给器**（`this::modulePermitExpansionPolicy`）而不是值：构造器登记时子类字段还没初始化。
+- 判据与执行：`ModulePermitReporter` 每周期算 `denied` 增量，`> 0` 才尝试扩容；
+  `ModuleRegistry.tryExpandPermit` 在**登记锁内**做两次夹取（`maxPermits` + `Σ额度 <= 窗口` 的余量），
+  因此扩容与登记共用同一条不变量，不会双双通过校验。
+- 可见性：扩容打一行 `<ActorModulePermit> EXPANDED module=…, permit=64->96, maxPermits=…, deniedInWindow=N`；
+  监听器抛异常只降级成 WARN，不会让上报线程退出（观测不能因为 GM 侧故障一起消失）。
+
+验收（EXIT=0）：virtual `ActorPermitExpansionPolicyTest` 5 条 + `ModulePermitExpansionTest` 7 条，pool 同 12 条；
+三条敏感性验证 1:1（去掉窗口夹取 → 夹取断言红；去掉上限判断 → 到顶断言红；增量改回累计值 → 重复上报断言红）。
+
+**GM 落库**（未做，留给下一批）：`ActorPermitExpansionListener` 的实现要写一张 **APPEND-ONLY** 表，
+落库走 `platform/db/schema/10-*.sql` + `PlatformWriteModes` 登记 + `docs/database-schema.md` 清单，
+且必须异步/批量（回调在上报线程上）。GM 侧只读展示，不做任何反向修改。

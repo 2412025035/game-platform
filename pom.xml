@@ -125,11 +125,6 @@
              → actor-virtual（虚拟线程版，底层，不依赖任何自有模块）
              → actor-pool（线程池版，同样不依赖任何自有模块）→ engine-api（契约）→ engine → engine-demo -->
         <module>base-util</module>
-        <!-- config-schema：配置契约（描述符 / 类型文法 / 一条配置问题）。
-             被 mainserver（生产运行时）与 tools/config-export（写侧工具）同时依赖，
-             所以不放在 tools/ 下 —— tools/ 的判据是「不随游戏服上线运行」。
-             判据与取舍见 config-schema/pom.xml 顶部注释。 -->
-        <module>config-schema</module>
         <!-- tools：工具链聚合（不随游戏服上线运行的模块），装导表工具与离线 SQL 控制台。
              导表的内核已是 Luban（外部工具，产物在 common_conf/server）；
              旧的描述符路径仍留在 config-export 里，作为回退。

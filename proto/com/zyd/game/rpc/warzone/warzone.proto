@@ -10,6 +10,7 @@
 // 而是用 protoc 产出的 warzone.ds 在运行期构造 FileDescriptor，再用 DynamicMessage 读写。
 // 重新生成的命令见 platform/server-rpc/README.md（不写在本注释里：注释里连续两个减号会出问题，
 // 这个仓库在 XML 上已经踩过两次）。
+// @ds-out server-rpc/src/main/resources/rpc/warzone/warzone.ds
 
 syntax = "proto3";
 

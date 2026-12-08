@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  物品配置的 Luban schema。
+
+  定位：这是「写侧」的字段声明。Excel 只填数据，字段名/类型/分组全部在这里。
+  group 的语义：
+    不带 group 的字段 = 服务端与客户端都要（服务端产物会包含它）；
+    group="c" 的字段 = 只在客户端产物里出现，服务端导出时由 Luban 裁掉。
+  这样服务端产物里不会出现它根本不读的展示字段（品质/资源路径/描述等），
+  与读侧「读什么就校验什么」的原则一致。
+
+  维护约定：改这里的字段名或类型，必须同时重新导出产物并跑 mainserver 的配置用例。
+-->
+<module name="item" comment="物品配置">
+
+	<bean name="Currency" comment="货币定义">
+		<var name="id" type="long" comment="编号"/>
+		<var name="name" type="string" comment="名字"/>
+		<var name="subType" type="int" comment="子类: 1 基础 / 2 经验宝物 / 3 运营"/>
+		<var name="isUsing" type="int" comment="上下架: 0/1"/>
+		<var name="stackLimit" type="int" comment="单格堆叠上限, 0 表示无上限"/>
+		<var name="limit" type="int" comment="持有上限, 0 表示无上限"/>
+		<var name="sendMail" type="int" comment="超出上限是否发邮件: 0/1"/>
+		<var name="iconOnly" type="int" comment="仅显示物品图标: 0/1"/>
+		<var name="quality" type="int" group="c" comment="品质"/>
+		<var name="displayWeight" type="int" group="c" comment="显示权重"/>
+		<var name="effectLevel" type="int" group="c" comment="特效等级"/>
+		<var name="resourcePath" type="string" group="c" comment="资源路径"/>
+		<var name="dungeonSource" type="string" group="c" comment="副本来源"/>
+		<var name="origins" type="string" group="c" comment="获取途径"/>
+		<var name="description" type="string" group="c" comment="描述"/>
+		<var name="background" type="string" group="c" comment="背景说明"/>
+	</bean>
+	<table name="TbCurrency" value="Currency" input="Sheet1@item/currency.xlsx" comment="基础货币"/>
+
+	<bean name="Stuff" comment="材料定义">
+		<var name="id" type="long" comment="编号"/>
+		<var name="name" type="string" comment="名字"/>
+		<var name="isUsing" type="int" comment="上下架: 0/1"/>
+		<var name="stackLimit" type="int" comment="单格堆叠上限, 0 表示无上限"/>
+		<var name="subType" type="int" group="c" comment="子类"/>
+		<var name="quality" type="int" group="c" comment="品质"/>
+		<var name="displayWeight" type="int" group="c" comment="显示权重"/>
+		<var name="effectLevel" type="int" group="c" comment="特效等级"/>
+		<var name="resourcePath" type="string" group="c" comment="资源路径"/>
+		<var name="origins" type="string" group="c" comment="获取途径"/>
+		<var name="description" type="string" group="c" comment="描述"/>
+	</bean>
+	<table name="TbStuff" value="Stuff" input="Sheet1@item/stuff.xlsx" comment="材料"/>
+
+</module>

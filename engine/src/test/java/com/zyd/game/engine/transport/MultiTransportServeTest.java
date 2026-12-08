@@ -145,6 +145,12 @@ public class MultiTransportServeTest {
                 "    port: 0",
                 "  - className: \"" + UdpNettyEngine.class.getName() + "\"",
                 "    port: 0",
+                // P1-4：再加两个 TCP 端点，把引擎数抬到 5 —— 归属索引的判据是
+                // "引擎数 >= 5 时每个端点仍能各自回包"（见 docs/06-backlog.md 第 13 条的判据）。
+                "  - className: \"" + TCPNettyEngine.class.getName() + "\"",
+                "    port: 0",
+                "  - className: \"" + TCPNettyEngine.class.getName() + "\"",
+                "    port: 0",
                 ""), StandardCharsets.UTF_8);
         System.setProperty(SystemPropertyKeys.CONFIG_PATH, baseDir.toString());
         System.setProperty(SystemPropertyKeys.WORKSPACE_CONFIG_PATH,
@@ -201,6 +207,12 @@ public class MultiTransportServeTest {
                     PING_PONG, pingPongOverWebSocket(wsPort));
             assertEquals("UDP 引擎必须真的回包（三条传输同时在同一个 JVM 里）",
                     PING_PONG, pingPongOverUdp(udpPort, udpEngine(engines), transportManager));
+            // P1-4（backlog 第 13 条判据）：引擎数 >= 5 时，每个端点仍必须能各自回包 ——
+            // 归属索引（sessionIdKey → engine）错了，响应会打到别的引擎上被丢弃。
+            assertEquals("第 4 个端点（TCP）必须真的回包",
+                    PING_PONG, pingPongOverTcp(engines.get(3).getBoundPort()));
+            assertEquals("第 5 个端点（TCP）必须真的回包",
+                    PING_PONG, pingPongOverTcp(engines.get(4).getBoundPort()));
 
             // 再来一轮 TCP，证明第一个引擎在第二个启动之后仍然可用（不是"谁后起谁独占"）
             assertEquals("第二个引擎起来之后，第一个引擎仍必须能响应", PING_PONG, pingPongOverTcp(tcpPort));

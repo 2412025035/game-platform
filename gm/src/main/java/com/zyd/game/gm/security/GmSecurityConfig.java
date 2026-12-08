@@ -171,6 +171,10 @@ public class GmSecurityConfig {
                         .hasRole(ROLE_OPERATOR)
                         .requestMatchers(HttpMethod.DELETE, "/api/gm/config-params/**")
                         .hasRole(ROLE_OPERATOR)
+                        // 内容表上传是写操作：它会把一份快照存进服务器并给出「reload_tables」命令。
+                        // 只读角色能传文件等于能安排一次线上替换，权限必须抬到 GM_OPERATOR。
+                        .requestMatchers(HttpMethod.POST, "/api/gm/config-tables", "/api/gm/config-tables/**")
+                        .hasRole(ROLE_OPERATOR)
                         .requestMatchers("/api/**").hasRole(ROLE_VIEWER)
                         .anyRequest().denyAll())
                 .httpBasic(Customizer.withDefaults());

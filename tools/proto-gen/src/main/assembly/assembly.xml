@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  proto-gen 发行包布局（沿用 tools/sql-console、gm、config-export 的约定，不另发明一套）：
+
+    proto-gen/
+      bin/proto-gen.cmd          命令行（双击或任意 shell 调用）
+      bin/proto-gen-web.cmd      本地可视化界面
+      bin/proto-gen.ps1          真正干活的那一个（找 JDK、构建/组装 classpath、启动）
+      lib/*.jar                  本模块 + protobuf-java
+      README.md                  三步上手
+      LICENSE / NOTICE / THIRD-PARTY-LICENSES.md / COMMERCIAL-LICENSE.md
+
+  为什么用 lib/*.jar 而不是 fat jar：启动脚本用「lib\*」通配，升级 protobuf-java 的版本
+  不需要改脚本，也不需要重新打包成一个几百 MB 的 jar。
+
+  为什么脚本从模块根拷进来：同一份脚本同时支持「源码树」与「发行包」两种布局
+  （靠有没有 lib\ 判断），放两份必然漂移。
+
+  注意：本文件是 XML，注释里不能出现连续两个减号（会解析失败）。
+-->
+<assembly xmlns="http://maven.apache.org/plugins/maven-assembly-plugin/assembly/1.1.2"
+          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+          xsi:schemaLocation="http://maven.apache.org/plugins/maven-assembly-plugin/assembly/1.1.2 http://maven.apache.org/xsd/assembly-1.1.2.xsd">
+    <id>deploy</id>
+    <formats>
+        <format>dir</format>
+        <format>zip</format>
+        <format>tar.gz</format>
+    </formats>
+    <baseDirectory>proto-gen</baseDirectory>
+
+    <files>
+        <!-- 启动脚本：与源码树用的是同一份文件，见顶部注释。 -->
+        <file>
+            <source>proto-gen.ps1</source>
+            <outputDirectory>bin</outputDirectory>
+            <fileMode>0755</fileMode>
+        </file>
+        <file>
+            <source>proto-gen.cmd</source>
+            <outputDirectory>bin</outputDirectory>
+            <fileMode>0755</fileMode>
+        </file>
+        <file>
+            <source>proto-gen-web.cmd</source>
+            <outputDirectory>bin</outputDirectory>
+            <fileMode>0755</fileMode>
+        </file>
+    </files>
+
+    <fileSets>
+        <!-- 包内说明。 -->
+        <fileSet>
+            <directory>src/main/dist</directory>
+            <outputDirectory>.</outputDirectory>
+            <fileMode>0644</fileMode>
+        </fileSet>
+
+        <!-- 许可与归属声明：AGPL-3.0 要求随分发提供许可证明副本。
+             ../.. 是 platform 目录（本模块在 platform/tools/proto-gen 下）。 -->
+        <fileSet>
+            <directory>../..</directory>
+            <outputDirectory>.</outputDirectory>
+            <includes>
+                <include>LICENSE</include>
+                <include>NOTICE</include>
+                <include>THIRD-PARTY-LICENSES.md</include>
+                <include>COMMERCIAL-LICENSE.md</include>
+            </includes>
+            <fileMode>0644</fileMode>
+        </fileSet>
+    </fileSets>
+
+    <dependencySets>
+        <!-- 运行时依赖全部进 lib/：脚本用 lib\* 通配，不写版本号。 -->
+        <dependencySet>
+            <outputDirectory>lib</outputDirectory>
+            <useProjectArtifact>true</useProjectArtifact>
+            <scope>runtime</scope>
+            <fileMode>0644</fileMode>
+        </dependencySet>
+    </dependencySets>
+</assembly>
