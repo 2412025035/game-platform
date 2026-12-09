@@ -203,6 +203,10 @@ export const api = {
   withdrawMail: (outboxId) =>
     request("/api/gm/mails/" + encodeURIComponent(outboxId) + "/withdraw", { method: "POST" }),
   configTables: () => request("/api/gm/config-tables"),
+  activateConfigTable: (snapshotId) => request(
+    "/api/gm/config-tables/" + encodeURIComponent(snapshotId) + "/activate", { method: "POST" }),
+  applyConfigTable: (snapshotId) => request(
+    "/api/gm/config-tables/" + encodeURIComponent(snapshotId) + "/apply", { method: "POST" }),
   uploadConfigTables: (label, files) => {
     const form = new FormData();
     if (label) {

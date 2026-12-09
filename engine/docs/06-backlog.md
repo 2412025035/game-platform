@@ -217,9 +217,29 @@
     **守卫**：`KcpTickerTest`（4 条纯函数：空闲不挂、有 todo 挂 now+interval、interval 下限、回绕安全）；
     既有 `KcpTransportRoundTripTest` / `KcpAeadTransportRoundTripTest` /
     `KcpPerSessionKeyTransportRoundTripTest`（12 条）+ `KcpDeadLinkTest` 全绿。
-    **剩余**：用 `windowbench` 的 KCP 场景对比"空闲 1 万连接"的 CPU 占用与 p99 RTT（本机无稳定压测条件，未做）；
-    并保证 `KcpTransportRoundTripTest` / `KcpAeadTransportRoundTripTest` /
-    `KcpPerSessionKeyTransportRoundTripTest` 全绿。
+    **剩余判据已用受控测量补上（2026-12-08）**：`windowbench` 的端到端压测在本机没有稳定条件
+    （共享机器、无独占核），但没有压测**并不妨碍**回答"这改动到底省了多少"——
+    省的是"扫描成本"，那就直接测扫描成本。
+    方法与数字（N=10 000 个空闲 `Kcp` 实例，JDK 25.0.4.1，单线程，预热 200 轮后测 10 轮取中位数）：
+
+    | 项 | 结果 |
+    |---|---|
+    | `Kcp.pendingOutput()` | 15–272 ns/连接 |
+    | `Kcp.check(now)` | 35–217 ns/连接 |
+    | 一次全量扫描（pending + check） | 中位数 **2.02 ms**，最差 4.89 ms |
+    | 旧设计（100 次/秒） | 中位数 **≈202 ms CPU/秒（单核 20%）**，最差 489 ms（49%） |
+    | 新设计（1 次/秒安全网） | 中位数 **≈2.0 ms CPU/秒（单核 0.2%）**，最差 0.5% |
+
+    **前提（引用这组数必须一起说）**：① 只算 `pendingOutput`/`check` 本身，
+    真实 tick 还要做 flush 与写出口，所以生产开销**只高不低**；② 单线程、无 GC 调优的合成测量，
+    最差值包含 GC/JIT 抖动，所以用中位数与最差两个数一起读；③ 1 万是"空闲连接"规模，
+    不能把结论外推到"1 万条都在跑业务请求"。
+    **复现方式**：在 `transport.kcp` 包下建一个临时用例，`new Kcp(i)` × N（每个约 4.3 KB 组包缓冲，
+    1 万个约 43 MB 堆），预热后计时"全量 pending + check"并取中位数 —— 本轮就是这么做的
+    （日志 `kcp-scan-cost2.log`），没有引入新的常驻工具。
+    **p99 RTT 仍未测**：按需调度把"有 todo 时的唤醒"保持在 `now + interval`（与旧 10ms 节奏一致），
+    ACK 延迟不劣化这一点由 `KcpTickerTest#pendingOutputWakesAtNextInterval` 与 12 条回环用例守；
+    真正要证明 p99 需要独占机器，留作部署前的现场验收项。
 
 13. **"会话 → 引擎"全局路由索引：已落地（2026-12-07）**：
     已交付：① **单收件人快路径**（`TransportManager.sendResponse`，请求-响应占绝大多数）；
@@ -293,6 +313,12 @@
     只改服务端的结果是"开了压缩就连不上"，而默认关闭时它又完全等于没做。
     因此排期前必须先定：谁来改客户端、灰度期怎么判定"对端已支持"。
     这也是它一直没动的真实原因，不是工作量。
+    **设计稿已写（2026-12-08）：`docs/07-frame-compression.md`**。它把上面那句"必须先定"变成了三步可执行顺序
+    （核心机制是**响应跟随请求**：只有收到压缩帧才压缩回包，于是"服务端先上线"不会造成连不上）：
+    S1 服务端只加解压（行为零变化，可先落地）→ S2 客户端开始发压缩 → S3 服务端可选强制。
+    同时给了线格式（新增 `103 = COMPRESSED_ENVELOPE`，多 5 字节头、只允许单层）、
+    解压炸弹防线（声明长度上限 + 边解边校验 + `maxCompressBytes` 保护 EventLoop）、
+    客户端最小契约清单与测试计划（含三条 1:1 敏感性验证）。**实现仍待排期**，S1 可独立落地。
 
 15. **P2-3 的"内部组件去引擎耦合"分批推进中（2026-12-07）**：
     已交付：
@@ -337,13 +363,17 @@
       （恢复 fail-open）→ `unconfiguredDisablesBothChannels`、`halfConfiguredSuperAdminIsDisabled` 红；
       还原后 6/6 绿。
     **约束（每一片都适用）**：`PackageStructureTest` 禁止新增**双向**跨包边（单向新增可以，但要在代码注释里说明理由）；每抽一个就跑一次全量用例，**不要一次抽完**（回滚成本会很高）。
-    **未交付 / 下一片的判据（2026-12-08 修正）**：`AbstractInboundHandler` 与 `CmdPbMessageHandler`
-    仍持有 `GameServerEngine`，但**现在抽它们拿不到可验证的收益**，原因在证据里：
-    - `CmdPbMessageHandler` 只用到 `protoResourceLoadState()`，`CmdPbWithSeqMessageHandler` 另外用到
-      `getTransportManager().closeSessionAsyn(...)` —— 两处都能收窄，可是现有用例
-      （`CmdPbProtoPathRequiredTest` / `CmdPbSplitPathsTest`）**必须**经 `MessageHandlerFactory` 才能构造处理器，
-      而那个工厂自己还持有引擎（`server.getConfig()` / `server.protoResourceLoadState()` 共 3 处）。
-      也就是说：先抽处理器 = 改了签名却仍然起引擎，**没有任何用例能证明"去耦生效"**。
-    - 所以下一步应该抽 `MessageHandlerFactory` 自己的依赖（配置 + `ProtoResourceLoadState`），
-      让它能在用例里不带引擎构造；那时 `CmdPbMessageHandler` 的收窄才有判据。
-    - `AbstractInboundHandler` 涉及出站写与传输引擎，放最后。
+    **为什么到此为止（2026-12-08 复核，证据）**：再往下抽需要改**处理器的构造契约**
+    `(byte, boolean, GameServerEngine)` —— 它是跨模块的公开扩展点，不是内部细节：
+    `platform/engine-demo` 的 `DemoMessageHandler` / `BenchmarkMessageHandler` 就按这个签名被
+    `MessageHandlerFactory.createInstance` 反射构造，`MessageHandlerFactoryConfig` 还允许在 YAML 里
+    按类名登记外部处理器。改它 = 破坏外部实现（且失败形态是启动期
+    `NoSuchMethodException`，对使用方是"升级后起不来"）。
+    `MessageHandlerFactory` 自己也只有 3 处用到引擎（`getConfig().getMessageHandlerFactoryYaml()`、
+    `protoResourceLoadState().beginBatch()` ×2），但把这三处抽掉**仍然**要在建处理器时传引擎 ——
+    用例还是起引擎，**拿不到可验证的收益**。
+    所以这条线在"不破坏公开扩展点"的前提下已经走完：`NewSessionHandler` / `SessionScheduler` /
+    `SessionManager` / `AdminMessageHandler` 四片已收窄，剩余三处（`MessageHandlerFactory` /
+    `CmdPbMessageHandler` / `AbstractInboundHandler`）的引擎引用**由反射契约与出站写决定**。
+    **若将来一定要动**：先给 `MessageHandler` 加一个**新的**工厂方法/接口
+    （例如 `HandlerFactory` 接口，旧构造器保留一个版本周期），再逐步迁移 —— 不要直接改签名。

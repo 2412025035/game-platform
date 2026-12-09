@@ -187,8 +187,10 @@ CREATE TABLE IF NOT EXISTS `user_mail` (
   `ClaimedAtMs`  BIGINT       NULL COMMENT '领取时刻；NULL = 未领取（这是「是否领取」的唯一判据）',
   `WithdrawnAtMs` BIGINT      NULL COMMENT '撤回时刻；NULL = 未撤回。只允许撤回未领取的邮件',
   `ClaimCommandId` VARCHAR(64) NULL COMMENT '领取命令身份（mail:<userId>:<mailId>）；便于与 user_item_command 对照',
+  `SourceCommandId` VARCHAR(128) NULL COMMENT '跨服/外部投递的幂等键（如 cross:<purpose>:<period>:<biz>:<userId>）；GM 走 OutboxId',
   PRIMARY KEY (`UserId`, `MailId`),
   UNIQUE KEY `Uk_User_Outbox` (`UserId`, `OutboxId`),
+  UNIQUE KEY `Uk_User_SourceCmd` (`UserId`, `SourceCommandId`),
   KEY `Idx_User_Expire` (`UserId`, `ExpireAtMs`),
   KEY `Idx_User_Claimed` (`UserId`, `ClaimedAtMs`),
   KEY `Idx_Type_Time` (`MailType`, `CreatedAtMs`),
@@ -222,3 +224,27 @@ CREATE TABLE IF NOT EXISTS `user_mail` (
 --    表一大就退化成 O(n²)。
 --    （邮件可以按时间清，这是它和 user_item 最大的区别。）
 -- ---------------------------------------------------------------------------
+
+-- ---------------------------------------------------------------------------
+-- 幂等补列：跨服投递的持久幂等键（2026-12-08，P4-2）
+--
+-- 为什么需要它：跨服 → 游戏服的邮件投递没有共享事务，重试/断线重连都可能让同一封邮件到达两次。
+-- 只在内存里按 commandId 去重，进程重启后该记录消失 → 重复发奖（邮件里带附件）。
+-- 用唯一键 (UserId, SourceCommandId) 让「第二封」在 SQL 层就插不进去：
+--   * GM 路径继续用 OutboxId（已有 Uk_User_Outbox），本列保持 NULL；
+--   * NULL 在唯一索引里彼此不相等，所以老数据与 GM 邮件不受影响。
+--
+-- 为什么用 information_schema + PREPARE：`CREATE TABLE IF NOT EXISTS` 不会给已存在的表补列，
+-- 而 MySQL 5.7 没有 `ADD COLUMN IF NOT EXISTS`。本脚本要对每个 user_z* 执行一遍，必须幂等。
+-- ---------------------------------------------------------------------------
+SET @has_source_command := (SELECT COUNT(*) FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'user_mail' AND COLUMN_NAME = 'SourceCommandId');
+SET @ddl := IF(@has_source_command = 0,
+  'ALTER TABLE `user_mail` ADD COLUMN `SourceCommandId` VARCHAR(128) NULL COMMENT ''跨服投递幂等键''', 'DO 0');
+PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @has_source_cmd_index := (SELECT COUNT(*) FROM information_schema.STATISTICS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'user_mail' AND INDEX_NAME = 'Uk_User_SourceCmd');
+SET @ddl := IF(@has_source_cmd_index = 0,
+  'ALTER TABLE `user_mail` ADD UNIQUE KEY `Uk_User_SourceCmd` (`UserId`, `SourceCommandId`)', 'DO 0');
+PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;

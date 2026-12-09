@@ -114,6 +114,7 @@ module com.zyd.game.misc {
     exports com.zyd.game.misc.config;
     exports com.zyd.game.misc.gameplayconfig;
     exports com.zyd.game.misc.configparam;
+    exports com.zyd.game.misc.configsnapshot;
     exports com.zyd.game.misc.configparam.publish;
     exports com.zyd.game.misc.writebehind;
     exports com.zyd.game.misc.storage;
@@ -121,7 +122,8 @@ module com.zyd.game.misc {
     exports com.zyd.game.misc.storage.append;
     exports com.zyd.game.misc.item;
     exports com.zyd.game.misc.item.reconcile;
-    exports com.zyd.game.misc.mail;
+    exports com.zyd.game.misc.observation.permit;
+exports com.zyd.game.misc.mail;
     exports com.zyd.game.misc.mail.retention;
     exports com.zyd.game.misc.id;
     exports com.zyd.game.misc.time;

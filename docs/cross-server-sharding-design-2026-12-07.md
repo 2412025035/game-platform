@@ -569,7 +569,7 @@ ALL=cross-core-1;GROUP=0@cross-vip-1;ZONE=1-100@cross-1
 |---|---|---|
 | 发行打包与启动脚本（assembly + `.sh` LF / `.bat` CRLF 守卫） | **已完成** | `crossserver/src/main/{assembly,dist}`；`DistributionLayoutTest` 5 条；`mvn -pl crossserver package` 产出 dir/tar.gz/zip，包内 `sh CR=0`、`bat CR=46/LF=46`、54 个依赖 jar、`config/crossserver.properties` 可被真实解析器加载 |
 | 游戏服多路网关（按承载方案路由 + `NOT_OWNER` 限频刷新） | **已完成** | `mainserver/.../crossserver/{CrossServerRouterGateway,CrossServerRouterGatewayConfig,PeerPlacementFeed,PeerWarZoneFeed,PeerNodeCaller,CrossServerRouterRuntime}`；`CrossServerRouterGatewayTest` 7 条；默认关闭（`-Dcom.zyd.game.crossserver.routerConfigPath`），已接进 `EngineRuntimeExtension` 的启停链 |
-| `mainserver` 回源入站（通道 A 邮件 / 通道 B 实时动作） | 未开始 | 端口 `GameServerGateway` 已定义；需要先定「邮件插入的持久幂等键」（建议给 `user_mail` 加 `SourceCommandId` 唯一键，比内存去重更可靠） |
+| `mainserver` 回源入站（通道 A 邮件 / 通道 B 实时动作） | **已完成**（通道 A）/ **无需新代码**（通道 B） | 通道 A：`user_mail` 增 `SourceCommandId` + `Uk_User_SourceCmd`（幂等补列块）；`MailboxStore.deliverIfAbsent`（`MAX+1` 与 INSERT 同语句；**先查→INSERT→异常后复查**，不吞抢号冲突）；契约 `user.mail.deliver`（`server-rpc/usermail`）；入站 `PeerMailDeliverOperation`（先校验请求再判邮箱可用；`BAD_REQUEST`/`MAIL_DISABLED`/`DUPLICATE` 三种可区分结论），已在 `EngineRuntimeExtension.startPeerService` 之前登记。通道 B 结论：**复用既有 `user.item.grant`**（`ItemGrantRequest.commandId` 已有持久判重），不新造通用通道。用例：`MailDeliverCodecTest` 7 条、`PeerMailDeliverOperationTest` 8 条 |
 | GM 工作台（规则/预览/发布/切主 + 审计） | 未开始 | — |
 | 真实多 JVM 端到端 | 未开始 | 需要本机 MySQL（真实库用例按既有约定用 `-Dplatform.db.properties` 开启） |
 

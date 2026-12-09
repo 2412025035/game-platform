@@ -105,6 +105,22 @@ CREATE TABLE IF NOT EXISTS `config_override` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin
   COMMENT='运营参数的 GM 覆盖：只由 GM 写，必须有到期时刻';
 
+-- 内容表快照发布（2026-12-08）：GM 上传一份产物 → 一行不可变记录；「生效」= 把 IsActive 指到它。
+-- 主键用业务身份 (Env, SnapshotId)，不设自增 Id：没人需要行号，而 SnapshotId 本身就是清单哈希。
+CREATE TABLE IF NOT EXISTS `config_snapshot` (
+  `Env`          VARCHAR(16)  NOT NULL COMMENT '环境（dev/test/prod）；同一快照只属于一个环境',
+  `SnapshotId`   CHAR(64)     NOT NULL COMMENT '产物清单的 sha256（与游戏服日志里的 snapshot= 同值）',
+  `Content`      LONGBLOB     NOT NULL COMMENT '快照内容（zip：manifest.jsonl + 各表 json）',
+  `Bytes`        INT          NOT NULL COMMENT '内容字节数',
+  `Operator`     VARCHAR(64)  NOT NULL COMMENT '上传者（GM 账号）',
+  `Reason`       VARCHAR(255) NOT NULL DEFAULT '' COMMENT '上传原因/工单号（允许空串，但不鼓励）',
+  `CreatedAtMs`  BIGINT       NOT NULL DEFAULT 0 COMMENT '上传时刻（epoch 毫秒）',
+  `IsActive`     TINYINT      NOT NULL DEFAULT 0 COMMENT '1 = 当前生效；同一个 Env 只应有一行为 1（切换靠应用侧单条条件 UPDATE）',
+  PRIMARY KEY (`Env`, `SnapshotId`),
+  KEY `idx_config_snapshot_active` (`Env`, `IsActive`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin
+  COMMENT='内容表快照发布：行不可变，生效由 IsActive 指针决定（回滚 = 指回旧行）';
+
 -- 校验 SQL（部署后跑一次；两条都应为 0 行）
 --   1) 同一键出现多条生效覆盖 —— 说明 GM 写入路径漏了「先把旧的置 0」：
 --      SELECT Env, TableName, ParamKey, COUNT(*) AS ActiveCount

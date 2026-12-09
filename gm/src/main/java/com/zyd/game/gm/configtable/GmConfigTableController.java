@@ -47,8 +47,12 @@ public class GmConfigTableController {
 
     private final GmConfigTableService service;
 
-    public GmConfigTableController(GmConfigTableService service) {
+    private final GmConfigTableApplyService applyService;
+
+    public GmConfigTableController(GmConfigTableService service,
+                                   GmConfigTableApplyService applyService) {
         this.service = service;
+        this.applyService = applyService;
     }
 
     /**
@@ -60,14 +64,47 @@ public class GmConfigTableController {
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<GmConfigTableView> upload(
             @RequestParam(name = "label", required = false) String label,
-            @RequestParam(name = "file") MultipartFile[] files) throws IOException {
+            @RequestParam(name = "file") MultipartFile[] files,
+            org.springframework.security.core.Authentication authentication) throws IOException {
+        String operator = authentication == null ? "unknown" : authentication.getName();
         List<GmConfigTableService.UploadedFile> uploaded = new ArrayList<>(files.length);
         for (MultipartFile file : files) {
             uploaded.add(new GmConfigTableService.UploadedFile(
                     file.getOriginalFilename(), file.getBytes()));
         }
-        GmConfigTableView view = service.store(label, uploaded);
+        GmConfigTableView view = service.store(label, operator, uploaded);
         return ResponseEntity.status(HttpStatus.CREATED).body(view);
+    }
+
+    /**
+     * 只切换生效指针（不通知游戏服）。
+     *
+     * <p>与 {@link #apply(String)} 分开：让运维能「先切好、确认库里的指针对了，再通知」。
+     */
+    @org.springframework.web.bind.annotation.PostMapping("/{snapshotId}/activate")
+    public ResponseEntity<Map<String, Object>> activate(
+            @org.springframework.web.bind.annotation.PathVariable String snapshotId) {
+        boolean ok = service.activate(snapshotId);
+        if (!ok) {
+            return ResponseEntity.badRequest().body(Map.of(
+                    "error", "SNAPSHOT_NOT_FOUND",
+                    "message", "环境「" + service.env() + "」里没有快照 " + snapshotId));
+        }
+        return ResponseEntity.ok(Map.of(
+                "ok", true,
+                "env", service.env(),
+                "snapshotId", snapshotId));
+    }
+
+    /**
+     * 切换生效并通知全部对端（一步完成线上替换）。
+     *
+     * @param snapshotId 清单哈希
+     */
+    @org.springframework.web.bind.annotation.PostMapping("/{snapshotId}/apply")
+    public GmConfigTableApplyService.ApplyResult apply(
+            @org.springframework.web.bind.annotation.PathVariable String snapshotId) {
+        return applyService.apply(snapshotId);
     }
 
     /** 列出已入库的快照（新的在前）。 */

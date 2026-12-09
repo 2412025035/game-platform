@@ -19,6 +19,7 @@ import org.springframework.stereotype.Service;
 
 import com.zyd.game.config.runtime.ConfigManifest;
 import com.zyd.game.config.runtime.ConfigTableException;
+import com.zyd.game.config.runtime.SnapshotZip;
 
 /**
  * <b>接收并校验一份内容表快照</b>：上传 zip，或上传一组配置文件（必须含 {@code manifest.jsonl}）。
@@ -53,14 +54,68 @@ public class GmConfigTableService {
 
     private final long maxBytes;
 
+    /** 快照库（{@code null} = 只落本地目录，不上库）。 */
+    private final com.zyd.game.misc.configsnapshot.ConfigSnapshotStore store;
+
+    /** 上库时用的环境（{@code store != null} 时必填）。 */
+    private final String env;
+
+    /** 部署自检用：本进程是否会把快照写库。 */
+    public boolean databaseEnabled() {
+        return store != null;
+    }
+
+    /** 本进程使用的环境；未配置库时为 {@code null}。 */
+    public String env() {
+        return env;
+    }
+
+    /**
+     * 生产构造：从配置装配（含可选的快照库）。
+     *
+     * <p>{@code gm.config-tables.jdbc.url} 留空 = 只落本地目录（旧行为）；
+     * 配了 url 但没配 {@code env} 就<b>启动失败</b> —— 半可用会让人以为「上传成功了但库里没有」。
+     */
     public GmConfigTableService(
             @Value("${gm.config-tables.dir:${user.dir}/gm-config-tables}") String dir,
-            @Value("${gm.config-tables.max-bytes:10485760}") long maxBytes) {
+            @Value("${gm.config-tables.max-bytes:10485760}") long maxBytes,
+            @Value("${gm.config-tables.env:}") String env,
+            @Value("${gm.config-tables.jdbc.url:}") String jdbcUrl,
+            @Value("${gm.config-tables.jdbc.username:}") String jdbcUser,
+            @Value("${gm.config-tables.jdbc.password:}") String jdbcPassword) {
+        this(dir, maxBytes, buildStore(env, jdbcUrl, jdbcUser, jdbcPassword), env);
+    }
+
+    /** 用例/显式构造：不接库。 */
+    GmConfigTableService(String dir, long maxBytes) {
+        this(dir, maxBytes, null, null);
+    }
+
+    /** 用例/显式构造：注入存储。 */
+    public GmConfigTableService(String dir, long maxBytes,
+                                com.zyd.game.misc.configsnapshot.ConfigSnapshotStore store, String env) {
         if (maxBytes <= 0) {
             throw new IllegalArgumentException("gm.config-tables.max-bytes 必须为正：" + maxBytes);
         }
         this.dir = Path.of(dir).toAbsolutePath().normalize();
         this.maxBytes = maxBytes;
+        this.store = store;
+        this.env = env;
+    }
+
+    private static com.zyd.game.misc.configsnapshot.ConfigSnapshotStore buildStore(
+            String env, String url, String user, String password) {
+        if (url == null || url.isBlank()) {
+            return null;
+        }
+        if (env == null || env.isBlank()) {
+            throw new IllegalStateException("配了 gm.config-tables.jdbc.url 但没有 gm.config-tables.env："
+                    + "不知道这份快照属于哪个环境，写进库会被别的环境读到");
+        }
+        com.zyd.game.jdbc.Jdbc jdbc = new com.zyd.game.jdbc.Jdbc(
+                new com.zyd.game.jdbc.DriverManagerDataSource(url, user == null ? "" : user,
+                        password == null ? "" : password));
+        return new com.zyd.game.misc.configsnapshot.JdbcConfigSnapshotStore(jdbc);
     }
 
     /** 上传的一个文件（与 Spring 的 MultipartFile 解耦，便于用例直接构造）。 */
@@ -77,6 +132,21 @@ public class GmConfigTableService {
      * @throws ConfigTableException     不是一份完整快照（清单缺失 / 哈希不符 / 越界路径）
      */
     public GmConfigTableView store(String label, List<UploadedFile> files) throws IOException {
+        return store(label, "unknown", files);
+    }
+
+    /**
+     * 收下一份快照（带上传者）。
+     *
+     * @param label    用户给的名字（进目录名，只保留安全字符）；可为空
+     * @param operator 上传者（GM 账号；写库审计用）
+     * @param files    一个 zip，或一组配置文件（必须含 {@code manifest.jsonl}）
+     * @return 入库结果与执行命令
+     * @throws IllegalArgumentException 参数问题（没文件、太大、文件名越界）
+     * @throws ConfigTableException     不是一份完整快照（清单缺失 / 哈希不符 / 越界路径）
+     */
+    public GmConfigTableView store(String label, String operator, List<UploadedFile> files)
+            throws IOException {
         if (files == null || files.isEmpty()) {
             throw new IllegalArgumentException("没有上传任何文件");
         }
@@ -105,11 +175,34 @@ public class GmConfigTableService {
             Path target = dir.resolve(stamp + (label == null || label.isBlank()
                     ? "" : "-" + sanitize(label)));
             Files.move(incoming, target);
+            if (store != null) {
+                // 落库：内容 = 与磁盘目录一致的确定性 zip（同一目录两次打包字节相同）。
+                store.save(env, snapshotId, SnapshotZip.pack(target), operator,
+                        label == null ? "" : label, System.currentTimeMillis());
+            }
             return view(target, snapshotId, entries);
         } catch (RuntimeException | IOException e) {
             deleteRecursively(incoming);
             throw e;
         }
+    }
+
+    /**
+     * 把生效指针切到指定快照（库模式）。
+     *
+     * <p>只改库，不通知游戏服 —— 通知由 {@code apply} 负责，两步分开是为了让操作员
+     * 能「先切好、看清楚了再通知」。
+     *
+     * @param snapshotId 清单哈希
+     * @return {@code true} = 切换完成
+     * @throws IllegalStateException 本进程没配快照库
+     */
+    public boolean activate(String snapshotId) {
+        if (store == null) {
+            throw new IllegalStateException("本进程没有配 gm.config-tables.jdbc.url，"
+                    + "快照只落本地目录、不能切换生效（请改用 reload_tables 命令）");
+        }
+        return store.activate(env, snapshotId);
     }
 
     /**
@@ -145,8 +238,11 @@ public class GmConfigTableService {
         List<GmConfigTableView.TableEntry> tables = entries.stream()
                 .map(e -> new GmConfigTableView.TableEntry(e.table(), e.file(), e.bytes()))
                 .toList();
-        return new GmConfigTableView(target.toString(), snapshotId.substring(0, 12), total, tables,
-                "reload_tables " + target + " persist");
+        String apply = store == null
+                ? "reload_tables " + target + " persist"
+                : "在 GM 页面点「切换生效并通知」（按 snapshotId 通知游戏服从库取）";
+        return new GmConfigTableView(target.toString(), snapshotId.substring(0, 12), snapshotId, total,
+                tables, apply);
     }
 
     private static boolean isZip(String fileName) {

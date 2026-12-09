@@ -143,6 +143,7 @@ SOFTWARE.
 | 许可 | 两者都是 **MIT** |
 | 版权 | Vue：Copyright (c) 2018-present, Yuxi (Evan) You and Vue contributors；Element Plus：Copyright (c) 2020-present Element Plus |
 | 本仓库位置（源码） | `tools/config-export/frontend/`（config-studio）、`gm-web/frontend/`（GM 管理端）；`package.json` 钉死版本 |
+| 本仓库位置（vendored 运行时） | `windowbench/src/main/resources/windowbench/report/vue.global.prod.js`：**报告页面**用的 Vue 全局构建（含模板编译器），生成 `report.html` 时整段内联。它不是源码拷贝，而是官方 dist 产物；文件头保留了 `vue v3.5.13 ... @license MIT`，与本表互为备份 |
 | 本仓库位置（产物，已提交） | `tools/config-export/src/main/resources/studio/`（`index.html` + `assets/config-studio.js` + `assets/config-studio.css` + `build-info.json`）、`gm-web/dist/`（`index.html` + `assets/index-<hash>.js|css` + `config.js` + `build-info.json`） |
 | 为什么提交构建产物 | 使用方（策划 / 部署机）没有 node；`mvn install` 也**不允许**依赖 node。代价是「改了源码忘了构建」，由 `StudioBundleTest` / `GmWebBundleTest` 的源码哈希守卫兜住 |
 | 为什么不是二进制依赖 | 前端库最终以**打包后的 JS/CSS** 进入本仓库，属于「源码形式纳入」的第三方代码，所以按本表登记 |
@@ -183,8 +184,10 @@ SOFTWARE.
    本文件、`COMMERCIAL-LICENSE.md` 复制进 jar 的 `META-INF/`（GM 前端拆分后，
    含 Vue 产物的是 `gm-web`；`gm` 只保留它自己重分发的第三方库声明）；`windowbench` 发行包由
    assembly 复制到包根。**新增含前端的模块时照此办理**，否则单独分发该 jar 就缺声明。
-2. **只做 npm 依赖，不拷源码**：把 Vue 源码拷进自有 `.vue` / `.js` 会把 MIT 的逐文件
-   声明义务带进来；本仓库约定自有源文件不加许可证头。
+2. **只做 npm 依赖 / vendored dist，不拷源码**：把 Vue 源码拷进自有 `.vue` / `.js` 会把 MIT 的逐文件
+   声明义务带进来；本仓库约定自有源文件不加许可证头。`windowbench` 报告是唯一的例外：
+   它需要「不装 node 也能生成自包含页面」，所以 vendored 的是官方 **dist 构建**（`vue.global.prod.js`，
+   文件头自带版权与 `@license MIT`），不是源码；升级时必须与两处 `package.json` 的 Vue 版本一致。
 3. **升级要三处一致**：`package.json` 版本、`package-lock.json`、本表版本号；
    两个 Bundle 守卫会验证产物与源码哈希一致。
 4. **对外提供 Web UI 时**：浏览器下载的 JS 也是一份副本，建议在页面提供「开源许可」

@@ -39,6 +39,27 @@ public final class JdbcMailboxStore implements MailboxStore {
             "INSERT INTO user_mail(MailId, UserId, MailType, Title, Body, Attachments, Operator, Reason,"
                     + " CreatedAtMs, ExpireAtMs) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
+    /**
+     * 幂等投递的<b>普通 INSERT</b>：序号在同一条语句里按该用户 {@code MAX(MailId)+1} 分配
+     * （不用「先 SELECT 再 INSERT」：{@code Jdbc} 每次调用借一条连接，两步会落在两条连接上）。
+     *
+     * <p><b>为什么不用 {@code ON DUPLICATE KEY UPDATE} 吞重复键</b>：这里有两类重复键 ——
+     * {@code Uk_User_SourceCmd}（幂等命中）与 {@code (UserId, MailId)}（两个投递器抢到同一个
+     * {@code MAX+1} 的错误）。用 upsert 吞掉会把后者静默记成「已投递」，那封邮件就丢了。
+     * 正确做法是普通 INSERT + 异常后按幂等键复查（见 {@code deliverIfAbsent}）。
+     */
+    private static final String SQL_INSERT_BY_SOURCE =
+            "INSERT INTO user_mail(UserId, MailId, MailType, Title, Body, Attachments, Operator, Reason,"
+                    + " CreatedAtMs, ExpireAtMs, SourceCommandId)"
+                    + " SELECT ?, COALESCE(MAX(MailId), 0) + 1, ?, ?, ?, ?, ?, ?, ?, ?, ?"
+                    + " FROM user_mail WHERE UserId = ?";
+
+    private static final String SQL_MAIL_ID_BY_SOURCE =
+            "SELECT MailId FROM user_mail WHERE UserId = ? AND SourceCommandId = ?";
+
+    private static final String SQL_EXISTS_BY_SOURCE =
+            "SELECT COUNT(*) AS Cnt FROM user_mail WHERE UserId = ? AND SourceCommandId = ?";
+
     private static final String SQL_LIST_VISIBLE =
             "SELECT " + MailRows.COLUMNS
                     + " FROM user_mail"
@@ -87,6 +108,36 @@ public final class JdbcMailboxStore implements MailboxStore {
         jdbc.update(SQL_INSERT, mail.mailId(), mail.userId(), mail.type().name(), mail.title(),
                 mail.body(), MailAttachments.format(mail.attachments()), mail.operator(),
                 mail.reason(), mail.createdAtMs(), mail.expireAtMs());
+    }
+
+    @Override
+    public Optional<Long> deliverIfAbsent(String sourceCommandId, MailDraft draft) {
+        Objects.requireNonNull(draft, "draft 不能为 null");
+        if (sourceCommandId == null || sourceCommandId.isBlank()) {
+            throw new IllegalArgumentException("sourceCommandId 不能为空：幂等投递必须能判重");
+        }
+        if (existsBySource(draft.userId(), sourceCommandId)) {
+            return Optional.empty();
+        }
+        try {
+            jdbc.update(SQL_INSERT_BY_SOURCE,
+                    draft.userId(), draft.type().name(), draft.title(), draft.body(),
+                    MailAttachments.format(draft.attachments()), draft.operator(), draft.reason(),
+                    draft.createdAtMs(), draft.expireAtMs(), sourceCommandId, draft.userId());
+        } catch (RuntimeException e) {
+            // 重复键有两类：并发同键（幂等命中）与 MAX+1 抢号（调用方该重试）。
+            // 复查幂等键才能区分；吞掉后者会让那封邮件静默丢失。
+            if (existsBySource(draft.userId(), sourceCommandId)) {
+                return Optional.empty();
+            }
+            throw e;
+        }
+        java.util.OptionalLong mailId = jdbc.queryLong(SQL_MAIL_ID_BY_SOURCE, draft.userId(), sourceCommandId);
+        return mailId.isPresent() ? Optional.of(mailId.getAsLong()) : Optional.empty();
+    }
+
+    private boolean existsBySource(long userId, String sourceCommandId) {
+        return jdbc.queryLong(SQL_EXISTS_BY_SOURCE, userId, sourceCommandId).orElse(0L) > 0;
     }
 
     @Override

@@ -98,6 +98,18 @@ gm:
     enabled: ${GM_CONFIG_TABLES_ENABLED:false}
     dir: ${GM_CONFIG_TABLES_DIR:${user.dir}/gm-config-tables}
     max-bytes: ${GM_CONFIG_TABLES_MAX_BYTES:10485760}
+    # 快照库：配了 url 就必须配 env（否则启动失败 —— 不知道写进哪个环境会被别的环境读到）。
+    # 不配 url = 只落本地目录，不能「切换生效」，只能用 reload_tables 命令。
+    env: ${GM_CONFIG_TABLES_ENV:}
+    jdbc:
+      url: ${GM_CONFIG_TABLES_DB_URL:}
+      username: ${GM_CONFIG_TABLES_DB_USER:}
+      password: ${GM_CONFIG_TABLES_DB_PASSWORD:}
+    # 「切换生效并通知」的对端清单（host:port，逗号分隔）与口令（与对端 reload.config 的 token 一致）。
+    apply:
+      peers: ${GM_CONFIG_TABLES_APPLY_PEERS:}
+      token: ${GM_CONFIG_TABLES_APPLY_TOKEN:}
+      deadline-ms: ${GM_CONFIG_TABLES_APPLY_DEADLINE_MS:2000}
 
 management:
   endpoints:

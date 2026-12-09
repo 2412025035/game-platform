@@ -29,6 +29,7 @@
 |---|---|---|
 | `src/main/java`、`src/test/java` | 源码。**11 个包每个都有 `package-info.java`**（定位 / 依赖方向 / 并发约定 / 边界），由 `PackageDocumentationTest` 守着 | javac |
 | `src/main/resources/windowbench/` | 打包进 jar 的 classpath 资源：`fleet.xml` 与两个内置场景 | `FleetConfig` / `ScenarioMain` |
+| `src/main/resources/windowbench/report/` | `report.html` 的内联资源：`report.css`、`report-app.js`、vendored `vue.global.prod.js`（Vue 3.5.13 全局构建）。`HtmlReport` 在渲染时整段内联，报告本身**不引用任何外部资源** | `HtmlReport` |
 | `src/main/dist/`、`src/main/assembly/` | 发行包资产（启动脚本、`config/README.md`、assembly 描述）。由 `AssemblyDescriptorTest` 守住「描述里的目录必须真实存在」 | `mvn package`（profile 已移除，见 pom 顶部） |
 | `accounts/swpool.tsv` | 账号池样本（`--accountPool=` 固定号复用，配合 LRU 发放） | 手工运行时 |
 | `loads/required-jars.txt` | 必需 jar 清单（数据文件，换版本只改它） | `ClasspathAssembler` |
@@ -68,6 +69,11 @@
    
 10. **KCP 客户端必须有 ticker**：等响应时短超时轮询 `update + flush`，否则丢掉的请求永不重传；
     **加密默认关闭，给了 `--kcp-aead-key` 就必须生效**。见 §十一·二·三。
+11. **`report.html` 是 Vue 渲染的自包含页面**（样式 / Vue / 应用全内联，无外部资源；需要 JS）。
+    中英文案成对维护：页面文案在 `report-app.js` 的 `UI` 字典，指标英文在
+    `MetricGlossary.english(...)`（`MetricGlossaryTest` 守卫完整性）。报告资源在 classpath 上，
+    改完必须 `mvn -pl windowbench test` 让 `process-resources` 重新拷贝，否则 `HtmlReport` 读到的还是旧文件。
+    `HtmlReportTest` 守三件事：内联无外部资源、数据按 JSON 转义、双语/主题开关存在。
 
 ## 一、测试脚本一律用 Java 写，不要 shell 脚本
 

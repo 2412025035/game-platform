@@ -525,24 +525,37 @@ serverObserver:
   className: "com.example.MyServerObserver"
 ```
 
-### 3.5 游戏服的内容表配置（`com.zyd.game.configDir`，可选）
+### 3.5 游戏服的内容表配置（来源可配：`configSource`）
 
-`mainserver` 的货币、材料等配置由 **Luban** 生成「内容表产物」，启动时读一次 ——
-与上面引擎的 5 个 yaml 无关。Luban 工程在 `platform/export/luban/`，
-产物在 `platform/common_conf/server/`。
+`mainserver` 的货币、材料等配置由 **Luban** 生成「内容表产物」，启动时装载一次 ——
+与上面引擎的 5 个 yaml 无关。Luban 工程在 `platform/export/luban/`。
+
+**来源有两种，默认从库读**（2026-12-08）：
+
+| 来源 | 怎么开 | 说明 |
+|---|---|---|
+| **`db`（默认）** | 什么都不写，或 `-Dcom.zyd.game.configSource=db` | 启动时读 `platform_config.config_snapshot` 里该环境的**生效快照**（GM 上传并切换的那一份），解包到本地缓存后装载 |
+| `file` | `-Dcom.zyd.game.configSource=file` + `-Dcom.zyd.game.configDir=<目录>` | 读本地目录（`item_tb*.json` + `manifest.jsonl`） |
+
+**优先级**：显式 `configSource` > 只写了 `configDir`（视为 `file`）> 默认 `db`。
 
 | 项 | 内容 |
 |---|---|
-| 系统属性 | `-Dcom.zyd.game.configDir=<目录>`；**不设 = 不加载**（老部署件里没有这些产物）。旧名 `com.zyd.game.jsonlConfigDir` 仍被接受（新名优先） |
-| 目录内容 | `item_tb<表名>.json` + `manifest.jsonl`（sha256 + 字节数），必须一起部署；当前是 `item_tbcurrency.json`（188 行）+ `item_tbstuff.json`（15 行） |
-| 从哪来 | `platform/export/luban/` 的 Excel → `LubanExportMain` 导出（见 `export/luban/README.md`） |
-| 配了但不对 | 启动失败并指名文件 / 期望与实际哈希 / 缺哪张表 / 业务规则第几条（不跳过坏行；不会「少几张表也能跑」） |
-| 判据 | 启动日志 `<ConfigTablesInitial> 已装载内容表（snapshot=xxxxxxxxxxxx，currency 188 行、stuff 15 行）` |
-| 热更 | 管理命令 `reload_tables <目录或 zip> [persist]`；`check` 只校验。详见 §4.2 |
+| 从库读需要的属性 | `-Dcom.zyd.game.configEnv=dev|test|prod`、`-Dcom.zyd.game.configSnapshotJdbcUrl/User/Password`；缓存目录 `-Dcom.zyd.game.configSnapshotCacheDir`（默认 `config-cache`） |
+| 目录内容（`file` 模式） | `item_tb<表名>.json` + `manifest.jsonl`（sha256 + 字节数），必须一起部署；当前是 `item_tbcurrency.json`（188 行）+ `item_tbstuff.json`（15 行） |
+| 产物从哪来 | `platform/export/luban/` 的 Excel → `LubanExportMain` 导出（见 `export/luban/README.md`） |
+| 配了但不对 | 启动失败并指名**缺哪个属性 / 文件 / 期望与实际哈希 / 缺哪张表 / 业务规则第几条**（不跳过坏行；**不静默退回文件**） |
+| 判据（库模式） | `<ConfigTablesInitial> 已从库装载内容表（snapshot=xxxxxxxxxxxx，currency 188 行、stuff 15 行，快照 <64位>，缓存 …）` |
+| 判据（文件模式） | `<ConfigTablesInitial> 已装载内容表（snapshot=…，目录 …）` |
+| 热更（库模式） | GM 页面「内容表」→ 上传 → **切换生效并通知**（GM 调对端的 `reload.config`，带 `tablesSnapshotId`） |
+| 热更（文件模式） | 管理命令 `reload_tables <目录或 zip> [persist]`；`check` 只校验。详见 §4.2 |
 
-**热更语义是「换一份快照」**：`reload_tables` 会先校验整份产物（哈希 + 字段 + 跨表规则），
-通过后才原子替换内存里的表；任何一步失败都**保留旧配置**。加 `persist` 才会写回配置目录
-（不加则重启后回到磁盘上那一份）。
+**热更语义是「换一份快照」**：两条路径都先校验整份产物（哈希 + 字段 + 跨表规则），
+通过后才原子替换内存里的表；任何一步失败都**保留旧配置**。
+
+> **升级提示**：默认改成 `db` 之后，已有部署如果只靠 `-Dcom.zyd.game.configDir` 读文件，
+> 行为不变（`configDir` 隐含 `file`）。既没配 `configDir` 也没配快照库的进程会**启动失败并指名缺哪个键**
+> —— 这是有意的：不能静默退回「不加载配置」。
 
 装载后这两张表就是**物品定义的来源**：货币的「物品上限」→ 持有上限（0 或没配 = 不限）；
 材料没有持有上限列（它的「堆叠上限」是背包格子怎么装），所以按不限处理。
@@ -640,7 +653,24 @@ java -cp "<同上>" com.zyd.game.config.export.ParamPublishMain `
 由 GM 的「运营参数」页面写 `config_override`（有白名单 `gm.params.hotfix-keys`、到期时刻）；
 游戏服读 `生效值 = override ?? base`。白名单之外的键 GM 改不了 —— 「哪些能热改」是策划的决定。
 
-### 3.6 玩家邮箱（`com.zyd.game.mailStoreConfigPath`，可选）
+### 3.6 actor 额度扩容落库（`com.zyd.game.permitExpansionLogConfigPath`，可选）
+
+actor 的模块并发额度支持**观测驱动自动扩容**（模块覆写 `modulePermitExpansionPolicy()` 才生效；
+判据是本周期被额度挡回去的次数 `denied > 0`，步长 +50%，上限是模块的 `maxPermits` 与
+「该档位 Σ(额度) ≤ 窗口」的余量）。**每次扩容是一行事实记录**，GM 只读展示。
+
+落库不是自动的：要让 GM 看到，游戏服必须配这个系统属性。**不设 = 不落库**（本地开发常见）。
+
+| 项 | 内容 |
+|---|---|
+| 系统属性 | `-Dcom.zyd.game.permitExpansionLogConfigPath=<文件>`；**不设 = 不落库**（GM 里查不到扩容记录，调度与扩容本身照常工作） |
+| 文件内容 | `url` **必填**（指向 `platform_gm`，见 `db/schema/13-platform_gm.schema.sql`）；`user` / `password` / `driver` 可选；`nodeId` 可选（写进 `NodeId` 列，用来区分是哪台扩的容）。配了但文件不存在、缺 `url`、键名写错（例如 `urlz`）= **启动失败**（写库静默不生效比不写更难查） |
+| 写什么 | `platform_gm.actor_permit_expansion_log`：`OccurredAtMs` / `NodeId` / `Module` / `Profile` / `FromPermit` / `ToPermit` / `DeniedInWindow` / `MaxPermits`，**只增不改** |
+| 判据 | 启动日志 `<ActorPermitExpansionLog> 扩容事件落库已启用，table=actor_permit_expansion_log, nodeId=…`；扩容时日志还有一行 `<ActorModulePermit> EXPANDED module=…, permit=64->96, …` |
+| GM 只读 | `GET /api/gm/actor-permits/expansions?module=&fromMs=&toMs=&limit=&offset=`（默认最近 24 小时、每页 50 行；时间跨度上限 31 天，越界回 400）。**GM 不能改额度**：扩容判据只有游戏进程里有，让 GM 写会让「人工值」与「自动值」互相覆盖 |
+| 丢了怎么办 | 写不进去（队列满 / 库不可用）时**丢弃并计数**，绝不阻塞上报线程；丢弃会以限流 WARN 打在 `actor-permit-expansion-log` 线程上。所以「GM 里少了一条扩容」可能是真没扩，也可能是落库被丢——看这条 WARN 能区分 |
+
+### 3.7 玩家邮箱（`com.zyd.game.mailStoreConfigPath`，可选）
 
 奖励邮件的**读侧**在游戏服：GM 受理时只写 `platform_gm.user_mail_outbox`（`db/schema/13-platform_gm.schema.sql`），
 由投递器 `MailOutboxDeliverMain`（下一节）按 `userId` 落到玩家分片 `user_z<originZoneId>.user_mail`
@@ -840,7 +870,35 @@ java -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 `
 **租约表（P1b，可选）**：执行 `db/schema/06-resource.schema.sql`（目标库 `resource`）建
 `game_unit_lease`。**没有这张表、或表里没有行，都按 `ZoneResource.NodeId` 静态归属**
 （`ACTIVE` / `epoch=1` / 无租约），行为与接入前完全一致；表不存在只打一条 INFO，不是错误。
-游戏服只读这张表；写路径属于后续控制面。
+游戏服只对 `DRAINING → FLUSHED` 做一次带 `OwnerEpoch` 条件的更新；改 owner/epoch 仍属控制面。
+
+**排空协调器（P1c）**：归属快照每 2 秒刷新一次；本机持有的单元变成 `DRAINING` 后，
+协调器每秒跑一轮：
+
+1. 踢掉该单元在线用户（走正常下线保存链），并拒绝新登录/新写；
+2. 等在线人数归零（默认 10 秒）；**超时不报 FLUSHED**（旧主还有活会话，切走会双写）；
+3. 刷库（物品/命令记录/流水/outbox + 在线记录）；**刷库失败也不报 FLUSHED**；
+4. 成功才把 `game_unit_lease` 的 `DRAINING` 条件更新成 `FLUSHED`（带 `OwnerEpoch` 与
+   `State='DRAINING'` 两个谓词；影响 0 行说明有人先切了，记 ERROR 不重试）。
+
+变成 `FENCED` 时：只踢人、**不刷库**（新主从最后一份持久状态加载，旧主再刷就是旧数据覆盖新主）。
+归属集合变化时（新主拿到单元 / 旧主失去单元）会立即触发一次区服重载，不等 60 秒热更。
+观测计数见 `placement_info` 的 `drainStarted` / `drainFlushed` / `drainFailed` /
+`drainTimedOut` / `drainFenced` / `evictedUsers`。
+
+**手工切主（P1c）**：确认旧主/新主都在线、`game_unit_lease` 有该单元的 `ACTIVE` 行后，在运维机执行
+（classpath 取法同 §4.4）：
+
+```powershell
+java -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 -cp <ops-toolkit classpath> `
+  com.zyd.game.gameserver.ops.PlacementSwitchover `
+  --credentials=C:\secure\resource-db.properties --unit=70 --target=2
+```
+
+正常会依次打印 `SWITCHOVER_DRAINING` → `SWITCHOVER_FLUSHED` → `SWITCHOVER_DONE`。
+`--timeout-ms`（默认 60 秒）内没等到 `FLUSHED` 时**失败退出、不自动强切**；确认可以丢未刷数据后
+加 `--force`（跳过等待，直接推进 epoch 与 owner）。`--dry-run` 只打印计划；`--epoch` 不写则读当前行。
+每一步都带 `expectedEpoch` 条件更新：两个运维同时切同一单元时，后一个会失败而不是覆盖前一个。
 
 **归属闸（P1a）**：没有控制面写状态时所有单元仍是 `ACTIVE`，闸门不生效；一旦状态变为：
 

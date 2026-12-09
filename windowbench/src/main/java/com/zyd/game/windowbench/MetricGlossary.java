@@ -282,6 +282,258 @@ public final class MetricGlossary {
                     + "只在 mode=lane 时有意义。"));
 
     /**
+     * 一个条目的英文版本（报告切到 English 时显示）。
+     * <p>
+     * 单独一张表而不是给 {@link Entry} 加三个字段：中文条目已经是报告与文档的单一来源，
+     * 英文只是「同一份内容的另一种语言」。键是 {@link Entry#name()}，由
+     * {@code MetricGlossaryTest} 守卫完整性（少一条就红，不会静默回退中文）。
+     */
+    public record En(String title, String meaning, String howToRead) {
+    }
+
+    private static final Map<String, En> ENGLISH = englishEntries();
+
+    private static Map<String, En> englishEntries() {
+        Map<String, En> map = new LinkedHashMap<>();
+        en(map, "window", "Concurrency window",
+                "Number of mailboxes the framework may execute at the same time (maxConcurrentTasks). Each window is measured in its own JVM.",
+                "When the window is smaller than the number of available actors it cannot saturate by construction; low throughput then does not indicate capacity.");
+        en(map, "cpu%", "Peak process CPU",
+                "Sampled peak CPU percentage of this process.",
+                "At 90% or more, more window will not raise throughput, only P99; well below 60% with flat throughput means the bottleneck is not CPU.");
+        en(map, "throughput", "Throughput",
+                "Messages completed per second (msg/s).",
+                "Look for the plateau: while the curve is still rising, the largest-window throughput is not the capacity ceiling; it means the test range is too small.");
+        en(map, "svcP50us", "Service time P50 (us)",
+                "Time spent executing the message body itself (only when the framework drives the body).",
+                "This is the input to Little's Law: window = target throughput x service time. Using end-to-end latency instead counts queueing twice.");
+        en(map, "svcP99us", "Service time P99 (us)",
+                "Same as above, 99th percentile.",
+                "Read together with P50: a P99 far above P50 indicates a long tail (GC, lock contention, downstream jitter).");
+        en(map, "queueP99ms", "Queueing P99 (ms)",
+                "Wait between submission and the start of message-body execution.",
+                "Direct evidence of whether the window is sufficient: it rises sharply when the window is too small while service time stays flat.");
+        en(map, "e2eP50ms", "End-to-end P50 (ms)",
+                "Median submission-to-completion latency (what the business actually observes).",
+                "Includes queueing, so do not use it to size the window.");
+        en(map, "e2eP99ms", "End-to-end P99 (ms)",
+                "Same as above, 99th percentile.",
+                "When overloaded, users perceive it as stuck; rising end-to-end P99 with flat throughput is an overload signal.");
+        en(map, "peakRunning", "Peak in flight",
+                "Sampled peak number of mailboxes executing simultaneously (a lower bound).",
+                "For IO-blocking loads it should equal the window; for short in-memory messages sampling may miss it, and a value near 0 only means the load concurrency depth is too shallow.");
+        en(map, "rejected", "Backpressure rejections",
+                "Number of submissions rejected (or dropped) after the mailbox filled up.",
+                "The normal level must be 0. Above 0 means the submission rate exceeds consumption, so what was measured is the rejected load.");
+        en(map, "profile", "Profile",
+                "ActorRuntimeProfile of the measured module (GLOBAL / SWORN ...).",
+                "Windows differ per profile; numbers must not be compared in one table.");
+        en(map, "adapter", "Load source",
+                "Built-in simulated load, or the real business adapter class name.",
+                "Simulated load reflects only the framework and scheduling (self-generated IO/CPU), not real downstream; the two are not comparable.");
+        en(map, "note", "Note",
+                "Which step this row came from (e.g. run2-sweep).",
+                "Used in scenarios to map a row back to a step.");
+        en(map, "completed", "Completed messages",
+                "Messages actually completed in this run.",
+                "If smaller than messages, check whether the run timed out (the report flags it).");
+        en(map, "messages", "Total messages",
+                "Messages submitted in this run (planned value).",
+                "Percentiles are unstable with too small a sample; treat conclusions with care.");
+        en(map, "actors", "Actor count",
+                "Number of participating actors.",
+                "Must be at least the target window, otherwise the window cannot be saturated.");
+        en(map, "timestamp", "Run time",
+                "Write time of this row.",
+                "Rows of the same run share a timestamp; use it only for cross-run comparison.");
+        en(map, "command", "Command / scenario",
+                "Command or scenario that produced this row (e.g. sweep, scenario-xxx).",
+                "");
+        en(map, "玩家数", "Configured players",
+                "Virtual players this round tried to establish.",
+                "Capacity must be computed from peak online, not from this number.");
+        en(map, "峰值在线", "Peak online",
+                "Maximum number of players online at the same time in this round.",
+                "When it is below the configured count, this round proves the peak, not the configured value (the load generator may have topped out first).");
+        en(map, "单玩家/s", "Per-player throughput",
+                "Total throughput divided by players.",
+                "A decline means per-player experience is degrading even if total throughput still rises.");
+        en(map, "p50ms", "Business latency P50 (ms)",
+                "Median end-to-end latency of business requests (login excluded).",
+                "Login is counted separately: mixing it in would pull the heaviest request into the percentile.");
+        en(map, "p95ms", "Business latency P95 (ms)",
+                "Same as above, 95th percentile.",
+                "The usual tier for tail latency.");
+        en(map, "p99ms", "Business latency P99 (ms)",
+                "Same as above, 99th percentile.",
+                "Takes the smaller of the bucket upper bound and the exact maximum, so P99 can never exceed the max.");
+        en(map, "登录p95ms", "Login latency P95 (ms)",
+                "95th percentile end-to-end latency of login requests (counted separately).",
+                "Login is often the heaviest request (initial data push); it usually degrades before the business path.");
+        en(map, "request数", "Requests",
+                "Total business requests (login excluded).",
+                "The idle script should report 0 - that is the evidence for pure connection capacity.");
+        en(map, "成功数", "Successes",
+                "Requests that received a successful response (transport level; business codes are in the business column).",
+                "");
+        en(map, "传输成功率", "Transport success rate",
+                "Successful responses divided by total requests.",
+                "Only says the network and codec are fine. Business-rejected requests still count in the numerator, so it can be high while business success is low; do not use it to judge capacity.");
+        en(map, "业务成功率", "Business success rate",
+                "Requests whose business code was accepted divided by total requests (= 1 - all failures / total requests).",
+                "Use this to judge whether the system can carry the load. Business rejections mean the load did not take effect (feature disabled, preconditions unmet); throughput and latency are then meaningless.");
+        en(map, "超时", "Timeouts",
+                "Requests with no response within the timeout.",
+                "Classified: a timeout means the server could not keep up or the cmd is wrong; handle it differently from disconnects.");
+        en(map, "断连", "Disconnects",
+                "Connections that were dropped.",
+                "Check server-side overload protection / kick logic first rather than adding more window.");
+        en(map, "登录失败", "Login failures",
+                "Server explicitly rejected login (non-success business code).",
+                "Check zoneId/account/version first - it looks exactly like the server cannot cope.");
+        en(map, "判定", "Verdict",
+                "clean / DEGRADED / DEGRADED(precondition).",
+                "clean = usable for capacity; DEGRADED = server cannot cope; DEGRADED(precondition) = this round did not run as configured, not a capacity problem.");
+        en(map, "超时 / 断连", "Timeouts / disconnects",
+                "Counts of the two failure kinds.",
+                "");
+        en(map, "协议错 / 业务", "Protocol errors / business",
+                "Protocol parse failures / business-code rejections.",
+                "Business rejections are not necessarily a problem (e.g. feature disabled); protocol errors always mean the benchmark and server disagree on encoding.");
+        en(map, "吞吐/s", "Throughput (per second)",
+                "Requests completed per second.",
+                "Read together with per-player throughput.");
+        en(map, "实测边界", "Measured boundary",
+                "Largest clean profile in the sweep.",
+                "Clean = all players logged in and no timeout/disconnect/protocol error/straggler.");
+        en(map, "退化起点", "Degradation point",
+                "Smallest unclean profile in the sweep.",
+                "");
+        en(map, "建议承载量", "Recommended capacity",
+                "Measured boundary x safety factor (0.7 by default).",
+                "The discount exists because the measured boundary is one run, one data size, one online distribution.");
+        en(map, "轮次", "Run tag",
+                "Configuration name and --run-tag (defaults to the run timestamp).",
+                "Profiles of the same sweep share a tag; use it to group rows into one sweep.");
+        en(map, "目标", "Target",
+                "host:port used in this round.",
+                "After switching server/environment, group comparisons by it; numbers from different servers are not comparable.");
+        en(map, "脚本", "Player script",
+                "Script executed by virtual players (idle / sworn-info / sworn-read ...).",
+                "Different script = different load: idle measures connection capacity, business scripts measure the business path.");
+        en(map, "时长s", "Steady-state seconds",
+                "Configured steady-state duration.",
+                "When actual duration differs (the more, the worse) this round did not reach steady state; see the preconditions in the conclusion.");
+        en(map, "档位数", "Profiles",
+                "How many player-count profiles this sweep covered.",
+                "A single profile gives no trend; measured boundary and degradation point will be empty (the report flags it).");
+        en(map, "模块", "Module",
+                "Actor module name (as registered in ModuleActorEntry, also the first segment of actorId).",
+                "A wrong module name shows up as override did not take effect, permits stayed at defaults - check the module permit ready line in the startup log.");
+        en(map, "目标QPS", "Target arrival rate lambda",
+                "Messages per second this module must handle (from business metrics/online stats, not guessed by the benchmark).",
+                "lambda is the main driver of total permit demand: double it and the required permits roughly double.");
+        en(map, "服务时长ms", "Service time S (ms)",
+                "Measured per-message service time (ms) - the input to Little's Law.",
+                "When the framework service time is unavailable for real business load, approximate with the unlimited-profile end-to-end P50 (larger, hence conservative demand).");
+        en(map, "并发需求", "Average concurrency demand",
+                "lambda x S: average messages in flight (L in Little's Law).",
+                "The sum over all modules is the criterion for whether the window is sufficient; above the window someone must queue.");
+        en(map, "窗口余量", "Window headroom",
+                "Window minus total concurrency demand: how many concurrency slots remain free.",
+                "Headroom is for bursts (demand is an average, peaks are higher): below 20% bursts immediately show up as queueing.");
+        en(map, "可持续总速率", "Sustainable total rate",
+                "With the current weighted average service time, the maximum messages/s this window can sustain.",
+                "When lambda is about to rise, look at this first: much faster than rerunning sweeps (provided S is unchanged).");
+        en(map, "理论额度", "Theoretical permits",
+                "Permits derived from Little's Law: lambda x service time x (1 + safety margin).",
+                "For real business load the service time is approximated by the unlimited-profile end-to-end P50 (larger), so this value is conservative.");
+        en(map, "实测拐点", "Measured knee",
+                "Smallest permit count whose throughput reaches 95% of peak (less is insufficient).",
+                "It only covers the arrival rate at benchmark time; when online traffic is higher, trust the theoretical permits.");
+        en(map, "需求额度", "Required permits",
+                "max(theoretical permits, measured knee), capped by the per-module limit (= the window itself).",
+                "This is what the traffic deserves; whether it can be granted depends on the window (see allocated permits). A single module can consume the whole window, but the sum of permits must not exceed the window, so filling it squeezes other modules in the same window.");
+        en(map, "分配额度", "Allocated permits",
+                "What can actually be granted within the target window: each module's minimum usable permit first, then the remainder by demand ratio.",
+                "This is what goes into actor_runtime.xml. Values below the minimum usable permit are marked will queue - that directly loses capacity.");
+        en(map, "削减", "Reduction flag",
+                "Empty = full demand granted; headroom reduced = still above the minimum usable permit, no queueing; will queue = cut below the knee.",
+                "Headroom reduced is safe (queueing starts only after traffic exceeds headroom); will queue must be fixed by raising the window, not by tuning permits.");
+        en(map, "保障", "Protection priority",
+                "Ordering when the window is insufficient: queueing-dominated = protect first; CPU-saturated / service-time-dominated = compressible.",
+                "Derived from load nature, not from which module is more important (that is a business decision the tool does not make).");
+        en(map, "负载性质", "Load nature",
+                "What this module consumes resources on: CPU saturated / queueing-dominated (IO-blocking) / service-time-dominated.",
+                "CPU saturation means more permits only raise P99; queueing-dominated means more permits help - this decides whether to give it more resources.");
+        en(map, "依据", "Rationale",
+                "How this recommendation was computed (lambda, S, headroom and the comparison of the two candidates).",
+                "Review this column: the numbers are only as good as lambda and S.");
+        en(map, "conns", "Concurrent connections",
+                "Connections opened simultaneously in this profile (one thread each, one round trip serially): TCP is one TCP connection, UDP is one local port (= one session on the engine side).",
+                "It is not a synonym for players: each connection runs one fixed load, without login or business.");
+        en(map, "mode", "Load mode",
+                "Which load this row measures: pingpong = PING_PONG(3)/JSON (handler bypasses the lane); lane = CmdPbWithoutSeq(2)/real protobuf (handler goes through the actor lane).",
+                "Both run the same transport (see the transport column); they differ at the handler layer. Mixed rows in the summary without this column would read the cost of the lane as the engine getting faster/slower.");
+        en(map, "transport", "Transport",
+                "Which transport this row measures: tcp = plain long-lived TCP; udp = plain UDP (one local port per connection, one datagram per full frame).",
+                "The meaning of errors differs (TCP is fault count, UDP is packet-loss count) and so does retransmission (the kernel retransmits for TCP; UDP does not). Mixed rows without this column would read the difference between transports as the engine getting faster/slower.");
+        en(map, "repeat", "Repeat index",
+                "Which measurement of the same profile (1-based). With --repeat=1 there is only 1.",
+                "The spread between repeats is this machine's resolution floor; a difference smaller than it cannot be called the change worked.");
+        en(map, "roundTrips", "Completed round trips",
+                "Requests that received a response within the measurement window (only responses passing the semantic assertion are counted).",
+                "Read with errors: notably low roundTrips with errors above 0 means this profile is already unstable.");
+        en(map, "rttP50us", "Round-trip latency P50 (us)",
+                "Median single round trip from send to response, measured by the load generator.",
+                "This is the client-observed latency, including the generator's own scheduling and the network stack; on the same machine the network part is near 0.");
+        en(map, "rttP90us", "Round-trip latency P90 (us)",
+                "Same as above, 90th percentile.",
+                "When it is much higher than P50, suspect CPU saturation before tuning engine parameters.");
+        en(map, "rttP99us", "Round-trip latency P99 (us)",
+                "Same as above, 99th percentile.",
+                "Reporting only P50 hides the tail; use this column to judge whether users find it acceptable.");
+        en(map, "rttMaxUs", "Max round-trip latency (us)",
+                "Slowest round trip within the measurement window.",
+                "Occasional maxima usually come from GC or thread scheduling; if P99 did not move, it is not a capacity problem.");
+        en(map, "errors", "Failures",
+                "TCP: timeouts / disconnects / unexpected responses (heartbeat response without serverTimestamp, or lane response value not value+1); UDP: in addition, each timed-out round trip counts once (plain UDP has no retransmission and keeps going after a timeout, so this column is a packet-loss count for UDP).",
+                "A profile with errors above 0 must not be used as capacity: failures are counted as not completed, so throughput is underestimated; the first cause is in the note column. The column is not comparable between TCP and UDP (faults vs. packet loss).");
+        en(map, "engineSessions", "Registered engine sessions",
+                "Sessions in the engine session table at the end of measurement (TransportManager.getRegisteredSessionCount()).",
+                "For cross-checking: should be roughly equal to conns (this benchmark does not disconnect proactively).");
+        en(map, "engineClosedSessions", "Closed engine sessions",
+                "Cumulative sessions closed by the engine at the end of measurement (TransportManager.getCloseSessionCount()).",
+                "Should be far below conns; abnormal growth means the server is closing connections (frame parse failures or idle policy).");
+        en(map, "laneRejected", "Lane rejected submissions (cumulative)",
+                "Submissions rejected because the actor mailbox was full (sum of rejectedSubmissions across profiles from ActorRuntimeMonitor.snapshot()).",
+                "Only meaningful when mode=lane (pingpong bypasses the lane and is always 0). Above 0 means some requests are neither processed nor answered, so both throughput and errors for that profile need reinterpretation.");
+        en(map, "laneDenied", "Module permit denials (cumulative)",
+                "Times the ms_session module was turned away because it could not acquire a concurrency permit (ModulePermitStats.deniedAcquires).",
+                "Above 0 = not enough permits, raise it; always 0 with throughput at plateau = the bottleneck is elsewhere (check CPU and downstream). Only meaningful when mode=lane.");
+        return Map.copyOf(map);
+    }
+
+    private static void en(Map<String, En> map, String name, String title, String meaning, String howToRead) {
+        map.put(name, new En(title, meaning, howToRead));
+    }
+
+    /**
+     * 取某个指标的英文版本；没有登记时返回空串（报告会显示中文，不会抛异常）。
+     * <p>
+     * 完整性由 {@code MetricGlossaryTest} 守卫：{@link #all()} 的每个 name 都必须在这里出现。
+     */
+    public static En english(String name) {
+        En en = ENGLISH.get(name);
+        return en != null ? en : new En("", "", "");
+    }
+
+    /** 英文条目数（守卫用例用：必须等于 {@link #all()} 的大小）。 */
+    public static int englishCount() {
+        return ENGLISH.size();
+    }
+
+    /**
      * 全部条目（HTML 的词典章节用）。
      */
     public static List<Entry> all() {

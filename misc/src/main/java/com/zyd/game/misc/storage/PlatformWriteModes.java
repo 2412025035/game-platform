@@ -63,10 +63,19 @@ public final class PlatformWriteModes {
         immediate("gameplay_config", "玩法配置内容：按版本发布，写后立刻可读");
         immediate("config_param", "运营参数：GM 改完要立刻生效（读侧有缓存，写侧必须落库）");
         immediate("config_override", "运营参数覆盖：GM 改完要立刻生效");
+        immediate("config_snapshot", "内容表快照发布：GM 上传/切换生效后，游戏服立刻要能读到");
 
         // 13-platform-gm：GM 审计与受理状态机。
         TableWritePolicy.registerIfAbsent("gm_audit_log", WriteMode.IMMEDIATE,
                 WriteSemantics.APPEND, 0L, "GM 操作审计：留痕必须立刻可查");
+        // actor 额度扩容记录（2026-12-08）：游戏服写、GM 只读。
+        // APPEND-ONLY 而不是 IMMEDIATE：它不参与任何业务判定，晚 1 秒落库无所谓；
+        // 而写它的是「周期上报线程的回调」，同步写库会把上报停摆（见 misc 的
+        // PermitExpansionEventWriter 类注释）。最大陈旧度取 0：这条链路自己带批量刷库节奏，
+        // 不需要再被 write-behind 二次延迟。
+        TableWritePolicy.registerIfAbsent("actor_permit_expansion_log", WriteMode.APPEND_ONLY,
+                WriteSemantics.APPEND, 0L,
+                "actor 额度扩容记录：每行一次已发生的扩容，只追加；GM 只读展示，不参与业务判定");
         immediate("gm_item_command", "发放受理状态机：跨进程按命令查状态，同一行会被更新");
         immediate("user_mail_outbox", "GM 发信 outbox：状态机会更新同一行，跨进程可见");
 

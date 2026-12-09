@@ -46,6 +46,23 @@ public interface MailboxStore {
     void insert(Mail mail);
 
     /**
+     * <b>幂等投递</b>：按 {@code (userId, sourceCommandId)} 去重后插入，并在同一条 SQL 里分配该用户的
+     * {@code MailId}（{@code MAX+1}）。
+     *
+     * <p><b>为什么必须由存储做去重</b>：跨服 → 游戏服的投递没有共享事务，重试与断线重连都可能让同一封
+     * 邮件到达两次。只在调用方内存里按 {@code commandId} 去重，进程重启后记录消失 → 带附件的邮件重复发奖。
+     * 唯一键 {@code Uk_User_SourceCmd(UserId, SourceCommandId)} 让第二封在数据库层插不进去。
+     *
+     * <p><b>为什么返回 {@code MailId}</b>：领取命令身份是 {@code mail:<userId>:<mailId>}，
+     * 调用方（投递方）需要它来做结果回执与事后对账。
+     *
+     * @param sourceCommandId 幂等键（非空；同一用户下唯一）
+     * @param draft           邮件草稿（无需自带 id：序号由本方法分配）
+     * @return 新邮件的 {@code MailId}；该 {@code (userId, sourceCommandId)} 已存在时返回空（不重复投递）
+     */
+    java.util.Optional<Long> deliverIfAbsent(String sourceCommandId, MailDraft draft);
+
+    /**
      * 玩家可见的邮件（<b>未撤回、未过期</b>），按发送时刻倒序。
      *
      * <p>已领取的<b>仍然显示</b>（玩家要能看到自己领过什么），过期与撤回的不显示。

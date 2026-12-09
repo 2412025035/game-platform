@@ -12,6 +12,29 @@ const label = ref("");
 const files = ref([]);
 const receipt = ref(null);
 const stored = ref([]);
+const applying = ref("");
+const applyResult = ref(null);
+
+async function apply(snapshotId) {
+  error.value = null;
+  applying.value = snapshotId;
+  applyResult.value = null;
+  try {
+    applyResult.value = await api.applyConfigTable(snapshotId);
+    const failed = applyResult.value.failedCount || 0;
+    if (failed) {
+      ElMessage.warning(t("tables.appliedPartial", { n: failed }));
+    } else {
+      ElMessage.success(t("tables.appliedAll"));
+    }
+    await load();
+  } catch (e) {
+    // 404/400 = 这个环境里没有这份快照，或部署没接库；正文写着原因。
+    error.value = describeError(e);
+  } finally {
+    applying.value = "";
+  }
+}
 
 async function load() {
   error.value = null;
@@ -142,6 +165,28 @@ onMounted(load);
       </el-table>
     </el-card>
 
+    <el-card v-if="applyResult" shadow="never" style="margin-top: 16px">
+      <template #header>
+        <div style="display: flex; align-items: center; gap: 8px">
+          <span>{{ t("tables.appliedTitle") }}</span>
+          <el-tag :type="applyResult.failedCount ? 'warning' : 'success'" effect="light">
+            {{ applyResult.okCount }} / {{ applyResult.failedCount }}
+          </el-tag>
+          <span class="mono cell-sub">{{ applyResult.snapshotId }}</span>
+        </div>
+      </template>
+      <el-table :data="applyResult.peers" size="small">
+        <el-table-column prop="peer" :label="t('tables.col.peer')" width="200"></el-table-column>
+        <el-table-column :label="t('tables.col.result')" width="90">
+          <template #default="{ row }">
+            <el-tag :type="row.ok ? 'success' : 'danger'" size="small">{{ row.ok ? "ok" : "FAIL" }}</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column prop="detail" :label="t('tables.col.detail')"></el-table-column>
+      </el-table>
+      <div class="hint">{{ t("tables.applyNote") }}</div>
+    </el-card>
+
     <el-card shadow="never" style="margin-top: 16px">
       <template #header>
         <div style="display: flex; align-items: center; gap: 8px">
@@ -163,6 +208,14 @@ onMounted(load);
         </el-table-column>
         <el-table-column :label="t('tables.col.bytes')" width="110">
           <template #default="{ row }">{{ formatBytes(row.bytes) }}</template>
+        </el-table-column>
+        <el-table-column :label="t('tables.apply')" width="190">
+          <template #default="{ row }">
+            <el-button size="small" type="primary" :loading="applying === row.fullSnapshotId"
+                       @click="apply(row.fullSnapshotId)">
+              {{ t("tables.apply") }}
+            </el-button>
+          </template>
         </el-table-column>
       </el-table>
     </el-card>

@@ -10,12 +10,13 @@ import java.util.List;
  * 应答直接给出可粘贴的命令，省掉「还要去翻文档才知道命令长什么样」。
  *
  * @param dir          服务器上的绝对路径（快照目录）
- * @param snapshotId   清单内容哈希的前 12 位（与游戏服日志里的 {@code snapshot=} 对得上）
+ * @param snapshotId   清单内容哈希的前 12 位（页面展示用，与游戏服日志里的 {@code snapshot=} 对得上）
+ * @param fullSnapshotId 完整 64 位哈希（切换生效/通知时必须用完整值）
  * @param bytes        整份快照的字节数
  * @param tables       每张表的产物文件与字节数
- * @param applyCommand 在目标游戏服上执行的命令
+ * @param applyCommand 在目标游戏服上执行的命令（未接库的部署）；接库时为页面操作提示
  */
-public record GmConfigTableView(String dir, String snapshotId, long bytes,
+public record GmConfigTableView(String dir, String snapshotId, String fullSnapshotId, long bytes,
                                 List<TableEntry> tables, String applyCommand) {
 
     /**

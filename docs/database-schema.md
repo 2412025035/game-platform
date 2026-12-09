@@ -318,6 +318,7 @@ GM 管理端自己的库：**只存「谁在什么时候做了什么」这类证
 |---|---|---|
 | `gm_audit_log` | 每条 HTTP 请求一行：操作员、方法、路径、状态、结论、耗时、来源地址 | `gm` 的 `com.zyd.game.gm.audit.JdbcAuditStore`（只写）；查询直接查库，接口未开 |
 | `gm_item_command` | **物品发放的受理意图 + 推进状态 + 结果**（2026-11-27 加）：主键 `CommandId`，存规范化载荷、载荷摘要、状态、结果码、派发次数与时刻 | `gm` 的 `com.zyd.game.gm.user.JdbcGmItemCommandStore`（`find` / `insert` / `claimForDispatch` / `finish` / `findUnfinished`），状态机在 `GmItemGrantService` |
+| `actor_permit_expansion_log` | **actor 模块额度扩容记录**（2026-12-08 加）：每行一次已发生的扩容（模块 / 档位 / `FromPermit -> ToPermit` / 触发它的本周期 `denied` 次数 / 模块上限），只增不改 | 写：`mainserver` 的 `com.zyd.game.gameserver.observation.ActorPermitExpansionLogConfig`（经 `misc` 的 `PermitExpansionEventWriter` 异步批量写）；读：`gm` 的 `GET /api/gm/actor-permits/expansions`（`misc` 的 `JdbcPermitExpansionEventQueryStore`） |
 
 `gm_item_command` 的几条边界（读这张表之前先看）：
 
@@ -359,6 +360,23 @@ DDL 出处：`platform\db\schema\13-platform_gm.schema.sql`，建库在 `00-serv
 
 证据：`platform-results/2026-11-25_gm03-audit/`（含真库端到端与 1:1 位置敏感性验证）。
 
+#### `actor_permit_expansion_log` 的几条边界（2026-12-08 加）
+
+- **写者只有一个**：游戏服（`mainserver`）在 actor 的周期上报线程上收到扩容回调后，
+  只入队、由专用线程批量 INSERT。**GM 不写** —— 扩容判据（本周期 `denied > 0`）只有运行
+  actor 的进程里有，让 GM 写会让「人工值」与「自动值」互相覆盖，且改动无法追溯到某次观测；
+- **`DeniedInWindow` 是判据**：它是触发这次扩容的「本周期被额度挡回去次数」（精确计数）。
+  没有它，事后分不清「因为被拒而扩」与「因为配置变了」；
+- **`ToPermit` 可能小于 `FromPermit × 1.5`**：扩容会被「该档位 Σ(额度) ≤ 窗口」夹住。
+  被夹住说明窗口已经分完 —— 那是抬窗口的信号，不是继续调这个模块的信号；
+- **丢弃是允许的，但必须可见**：写不进去时（队列满 / 库长期不可用）入队侧直接丢弃并计数，
+  **绝不阻塞上报线程**；丢弃数会以限流 WARN 打在 `actor-permit-expansion-log` 线程上。
+  所以「GM 里少了某次扩容」有两种原因：真没扩，或落库被丢——看日志能区分；
+- **只增不改**：应用层没有 UPDATE/DELETE 入口。保留期按 `Idx_Time` 归档，脚本不做清理。
+
+DDL 出处：`platform/db/schema/13-platform_gm.schema.sql`；写模式登记（APPEND-ONLY）在
+`misc` 的 `PlatformWriteModes`，由 `mainserver` 的 `StorageModeCoverageTest` 双向守门。
+
 ### 4.6e `platform_config` 的运营参数两张表（2026-11-27 加，DDL 在 `schema/11-platform_config.schema.sql`）运营参数（活动开关、消耗、概率这类「策划随时要改、又不能发版」的键）拆成**两张表、各自一个写者**：
 
 | 表 | 写者 | 用途 |
@@ -383,7 +401,32 @@ DDL 出处：`platform\db\schema\13-platform_gm.schema.sql`，建库在 `00-serv
 （幂等），`platform_config` 现有 4 张表，`config_override` 的 10 列与类型/可空性/默认值全部符合预期
 （`ExpireAtMs` 的 `column_default` 为 `NULL`，即无默认值）。
 
-### 4.6f 玩家分片库的 `user_mail`（2026-11-30 加；2026-12-03 改属玩家分片，DDL 在 `schema/20-user_z.schema.sql`）
+### 4.6f `platform_config` 的内容表快照表（2026-12-08 加，DDL 在 `schema/11-platform_config.schema.sql`）
+
+内容表（Luban 产物）要「上传 → 立刻生效」，而 GM 与游戏服之间没有共享文件系统，
+所以库里存一份**不可变快照**，游戏服按 `SnapshotId` 取内容：
+
+| 表 | 写者 | 用途 |
+|---|---|---|
+| `config_snapshot` | **只有 GM**（上传 / 切换生效） | 一行一份快照（zip）+ 生效指针 `IsActive`；`(Env, SnapshotId)` 是主键 |
+
+**行不可变**：`SnapshotId` 就是清单哈希，同一主键的内容必然相同，所以「回滚」= 把 `IsActive` 指回旧行，
+不是改内容。上传走 `ON DUPLICATE KEY UPDATE` 只更新审计字段（`Operator` / `Reason`）。
+
+**生效切换是一条 SQL**：`UPDATE config_snapshot SET IsActive = (SnapshotId = ?) WHERE Env = ?`
+—— 同时把目标置 1、同环境其它行置 0。拆成「先清空再置 1」会在两步之间没有生效版本，
+而那期间重启的游戏服会读不到配置。
+
+**为什么不用自增 Id**：没人需要行号，而 `SnapshotId` 本身就是业务身份（与游戏服日志里的
+`snapshot=` 同值），直接做联合主键更简单，也避免「要回读自增 id」这种必须同步写入的形态。
+
+**热更链路**：GM 上传（写本表）→ GM「切换生效并通知」→ 对端 `reload.config` 带 `tablesSnapshotId`
+→ 游戏服按 id 读本表 → 解包 → 校验 → 原子替换。逐台结论由 GM 展示（一台失败不影响其余台）。
+
+写模式登记：`PlatformWriteModes` 里是 **IMMEDIATE**（GM 切完，游戏服立刻要能读到）。
+
+
+### 4.6g 玩家分片库的 `user_mail`（2026-11-30 加；2026-12-03 改属玩家分片，DDL 在 `schema/20-user_z.schema.sql`）
 
 奖励邮件：**GM 受理（写 outbox）→ 投递器落到玩家分片 → 玩家在游戏内读 / 领取**。GM 不再当场改库存，
 所以「钱动了」与「命令做过了」不再是两条必须同时成立的 SQL —— 写邮件是**单行 INSERT**，
@@ -411,6 +454,17 @@ DDL 出处：`platform\db\schema\13-platform_gm.schema.sql`，建库在 `00-serv
 - **投递幂等键是 `(UserId, OutboxId)`**：`OutboxId` 是 GM 受理行的 id
   （`platform_gm.user_mail_outbox.OutboxId`）。没有它，「插入成功、还没标 outbox 就崩溃」
   会重发一封新 id 的邮件；有了唯一键，重投命中重复键 → 视为已投递；
+- **跨服投递的幂等键是 `(UserId, SourceCommandId)`**（2026-12-08 加，P4-2）：
+  `SourceCommandId` 是外部投递方给的确定性键（如 `cross:<purpose>:<period>:<biz>:<userId>`），
+  由 `user_mail` 增列 + 唯一键 `Uk_User_SourceCmd` 承担。**NULL 在唯一索引里彼此不相等**，
+  所以 GM 邮件（走 `OutboxId`）与老数据不受影响。
+  实现口径与 `OutboxId` 一致：**先按幂等键查一次 → 普通 INSERT → 异常后再查一次**，
+  用后一次查的结果区分「并发同键（幂等命中）」与「`MAX+1` 抢号（重试）」——
+  **不要**改成 `ON DUPLICATE KEY UPDATE`，那会把后者静默吞成「已投递」，邮件就丢了。
+  实现：`JdbcMailboxStore#deliverIfAbsent`（`MAX+1` 与 INSERT 在同一条语句里）；
+  入站操作：`user.mail.deliver`（`mainserver` 的 `PeerMailDeliverOperation`）。
+- **跨服实时动作（砍价、即时扣费）不走邮件**：它们直接调 `user.item.grant`
+  （已有 `commandId` 持久判重，见 §4.6g），语义是「当场定案」，与「信送到、玩家再领」不同；
 - **投递侧不要用 `ON DUPLICATE KEY UPDATE` 吞重复键**：这里有两类重复
   （`(UserId, OutboxId)` = 幂等命中，`(UserId, MailId)` = 两个投递器抢到同一个 `MAX+1` 的错误），
   吞掉后者会让第二封邮件静默丢失却记成 DELIVERED。投递器先按 `OutboxId` 查一次幂等，
@@ -455,7 +509,7 @@ DDL 出处：`platform\db\schema\13-platform_gm.schema.sql`，建库在 `00-serv
 `ALTER TABLE user_mail ADD INDEX Idx_Expire (ExpireAtMs)`
 （MySQL 5.7 没有 `ADD INDEX IF NOT EXISTS`，执行前先查 `information_schema.statistics`）。
 
-### 4.6g 资源库的 `zone_user_seq`（2026-12-02 加；2026-12-03 并入 `resource`，DDL 在 `schema/05-resource.schema.sql`）
+### 4.6h 资源库的 `zone_user_seq`（2026-12-02 加；2026-12-03 并入 `resource`，DDL 在 `schema/05-resource.schema.sql`）
 
 区服级**应用侧发号**。玩家 id 的规则是十进制区号前缀：
 
@@ -558,8 +612,10 @@ originZoneId = userId / 10_000_000              (O(1) 反解，人眼可读：7 
 - **读口**：`gameserver/zone/placement/DbPlacementLeaseReader`（资源库现有连接，不新建池）；
   `LeaseAwarePlacementSource` 把租约行与 `ZoneResource.NodeId` 合成快照。表不存在时回落静态归属
   并打一条 INFO（不是错误）；其它读失败保留上一份快照并计数；
-- **写口**：控制面（后续阶段）。**不要让游戏服自己改这张表**：它只读；写路径必须带
-  `OwnerEpoch` 条件更新（`WHERE OwnerEpoch = ?`），否则旧主迟到的写包会覆盖新主。
+- **写口**：控制面负责改 `OwnerNodeId` / `OwnerEpoch`（切主）；游戏服只做 **`DRAINING → FLUSHED`**
+  这一步（`JdbcPlacementLeaseWriter`，条件 `WHERE ZoneResourceId=? AND OwnerEpoch=? AND State='DRAINING'`）。
+  影响 0 行 = 代次/状态已变（有人先切了或已上报过），不重试。所有写路径都必须带 `OwnerEpoch`
+  条件更新，否则旧主迟到的写包会覆盖新主；**不要**在游戏服里改 owner/epoch。
 
 校验（建表后）：
 
@@ -569,6 +625,19 @@ SELECT COUNT(*) FROM information_schema.tables
 SELECT ZoneResourceId, OwnerNodeId, OwnerEpoch, State, LeaseExpireAtMs
   FROM resource.game_unit_lease ORDER BY ZoneResourceId;              -- 没接入时为空
 ```
+
+**接入一个单元**（把静态归属 `ZoneResource.NodeId` 显式登记成租约行；之后才能用
+`PlacementSwitchover` 切主）：
+
+```sql
+INSERT INTO resource.game_unit_lease
+  (ZoneResourceId, OwnerNodeId, OwnerEpoch, State, LeaseExpireAtMs, UpdatedAtMs)
+VALUES (70, 1, 1, 'ACTIVE', 0, UNIX_TIMESTAMP() * 1000)
+ON DUPLICATE KEY UPDATE UpdatedAtMs = VALUES(UpdatedAtMs);
+```
+
+`OwnerNodeId` 必须等于 `ZoneResource.NodeId`（否则下一次快照就会认为归属变了）；没登记行的单元
+仍然按静态归属，行为与接入前一致。
 
 ### 4.7 资源库里 `platform` **只读**的表（外部的结构）
 

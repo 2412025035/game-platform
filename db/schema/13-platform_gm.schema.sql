@@ -137,3 +137,47 @@ CREATE TABLE IF NOT EXISTS `user_mail_outbox` (
   KEY `Idx_User` (`UserId`),
   KEY `Idx_Expire` (`ExpireAtMs`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='GM 邮件 outbox（投递到玩家分片 user_z*.user_mail）';
+
+
+-- ---------------------------------------------------------------------------
+-- actor 额度扩容记录（2026-12-08 加）：游戏服写、GM 只读。
+--
+-- 为什么要有这张表：
+--   actor 的模块并发额度（{@code <Module maxConcurrentTasks>}）原先只能靠人估；
+--   估小了的表现是「不报错，只是慢」。actor 侧已经能自动扩容
+--   （判据：本周期被额度挡回去的次数 denied > 0，步长 +50%，上限 maxPermits 与窗口余量），
+--   但「什么时候扩过容」必须能回看 —— 否则事后无法解释「这个模块的额度怎么变成 96 了」。
+--
+-- 为什么由游戏服写、GM 只读：
+--   扩容判据（denied 计数）只有运行 actor 的进程里有。若允许 GM 反向改额度，
+--   就会出现「人工值」与「自动值」两个写者互相覆盖，而且改动无法追溯到某次观测。
+--   所以联动方向只有一个：actor 决定并执行扩容 → 写这张表 → GM 只读展示。
+--
+-- 设计要点：
+--   1) 只追加（APPEND-ONLY）：每行是一次已经发生的扩容事实，不更新、不删除；
+--      重放会多出重复行 —— 可接受（GM 看到同一条扩容两次，不影响任何判断）；
+--   2) 时间用 BIGINT 毫秒（与 gm_audit_log / user_item 同一口径），不受时区影响；
+--   3) DeniedInWindow 是「触发这次扩容的本周期被挡回次数」：没有它，事后分不清
+--      「因为被拒而扩」与「因为配置改而变」；
+--   4) FromPermit -> ToPermit 可能小于 +50%：扩容会被「该档位 Σ(额度) <= 窗口」夹住，
+--      被夹住意味着窗口已经分完 —— 那是抬窗口的信号，不是继续调这个模块的信号；
+--   5) 没有外键、没有触发器：本表只被读，不参与任何业务判定。
+--
+-- 读写方：写 = mainserver 的 com.zyd.game.gameserver.observation.ActorPermitExpansionLogConfig
+--         （经 misc 的 PermitExpansionEventWriter 异步批量写）；读 = gm 的只读接口。
+-- 保留期由部署方按 Idx_Time 归档（与 gm_audit_log 同一约定），本脚本不做数据清理。
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `actor_permit_expansion_log` (
+  `Id`             BIGINT      NOT NULL AUTO_INCREMENT COMMENT '自增主键，供分页与按时间回溯（只追加的审计流水，不被业务引用）',
+  `OccurredAtMs`   BIGINT      NOT NULL COMMENT '扩容生效时刻（毫秒时间戳，UTC 口径）',
+  `NodeId`         VARCHAR(64) NOT NULL DEFAULT '' COMMENT '发生扩容的节点标识（游戏服 serverId / 节点名；未知时为空串）',
+  `Module`         VARCHAR(64) NOT NULL COMMENT '模块名',
+  `Profile`        VARCHAR(16) NOT NULL COMMENT 'actor 档位（GLOBAL / SWORN）',
+  `FromPermit`     INT         NOT NULL COMMENT '扩容前额度',
+  `ToPermit`       INT         NOT NULL COMMENT '扩容后额度',
+  `DeniedInWindow` BIGINT      NOT NULL COMMENT '触发这次扩容的本周期「拿不到额度」次数',
+  `MaxPermits`     INT         NOT NULL COMMENT '模块自己声明的额度上限',
+  PRIMARY KEY (`Id`),
+  KEY `Idx_Time` (`OccurredAtMs`),
+  KEY `Idx_Module_Time` (`Module`, `OccurredAtMs`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='actor 额度扩容记录（游戏服写、GM 只读；只增不改）';

@@ -581,3 +581,32 @@ parity 全绿；javadoc 生成。
 **GM 落库**（未做，留给下一批）：`ActorPermitExpansionListener` 的实现要写一张 **APPEND-ONLY** 表，
 落库走 `platform/db/schema/10-*.sql` + `PlatformWriteModes` 登记 + `docs/database-schema.md` 清单，
 且必须异步/批量（回调在上报线程上）。GM 侧只读展示，不做任何反向修改。
+
+## 附录：GM 联动落库（2026-12-08，本批完成）
+
+上一节只做到「actor 侧能自动扩容 + 有回调出口」，GM 还看不到。本批把事实落库并开放只读查询。
+
+**写入侧（游戏服）**
+- 表：`platform_gm.actor_permit_expansion_log`（`db/schema/13-platform_gm.schema.sql`，只增不改；
+  保留期按 `Idx_Time` 归档）。写模式在 `PlatformWriteModes` 登记为 **APPEND-ONLY**，
+  `StorageModeCoverageTest` 双向守门 + golden 断言。
+- `misc/observation/permit`：`PermitExpansionEvent`（中性 record，misc 不认识 actor）、
+  `PermitExpansionEventStore` + `JdbcPermitExpansionEventStore`（批量 INSERT）、
+  `PermitExpansionEventWriter`（**有界队列 + 专用线程 + 整批重试且保序 + 丢弃计数**）。
+- `mainserver/observation/ActorPermitExpansionLogConfig`：读 `-Dcom.zyd.game.permitExpansionLogConfigPath`，
+  建自己的池（不复用玩家分片池）、注册 `ActorRuntimeMonitor.setPermitExpansionListener(...)`；
+  未配置时**不落库**，配错（缺 url / 未知键）**启动失败**。
+- 接线：`EngineRuntimeExtension.startPermitExpansionLog()`（最后装）、`destroy()` 里最先拆。
+
+**读取侧（GM，只读）**
+- `gm/actorpermit`：`GET /api/gm/actor-permits/expansions`，参数规范化在
+  `PermitExpansionEventQuery#of`（limit 夹紧、跨度 31 天上限、offset 非负），越界回 400。
+- 复用 `gmAuditDataSource`（同库、少一个池）；`gm.audit.enabled=false` 时接口不存在（404 表示没开库）。
+
+**为什么不给 GM 写权限**：扩容判据（`denied`）只有运行 actor 的进程里有；
+允许 GM 改额度会让「人工值」与「自动值」两个写者互相覆盖，且改动无法追溯到某次观测。
+
+验收（EXIT=0）：misc 376 条（新增 writer 5 条 + query 4 条，含 3 条敏感性验证：
+同步写 append → 阻塞断言红；失败即丢 → 重试用例红；新行插到待重试之前 → 顺序断言红）；
+mainserver 957 条（含 `StorageModeCoverageTest` 双向覆盖 + golden）；GM 174 条（新增控制器 6 条）；
+misc 的 `javadoc:jar` 通过。
