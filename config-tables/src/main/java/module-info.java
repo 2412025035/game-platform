@@ -16,6 +16,11 @@
  * {@code com.zyd.game.config.gen} 与 {@code luban} 由导表工具按模板生成，
  * 手改会在下次导出时被覆盖。需要改行为，改模板（{@code platform/export/luban/Templates}）后重新导出。
  *
+ * <h2>还有 {@code params}：运营参数快照格式</h2>
+ * {@code com.zyd.game.config.params} 是 B 层（运营参数）的 {@code params.jsonl} 解析与判重。
+ * 它与内容表产物共用本模块，是因为导表工具与 GM 都要用同一份规则，而 GM 不能依赖离线工具
+ * （会把 POI 拖进管理端）；本模块只依赖 gson，两边都能引。
+ *
  * <p><b>并发</b>：生成表的行对象是不可变的；表容器只读（{@code Collections.unmodifiable*}）。
  */
 module com.zyd.game.config.tables {
@@ -34,4 +39,7 @@ module com.zyd.game.config.tables {
 
     /** 一条配置问题（导出期与装载期共用同一形状）。 */
     exports com.zyd.game.config.problem;
+
+    /** 运营参数快照（{@code params.jsonl}）的解析与判重：导表工具与 GM 共用同一份规则。 */
+    exports com.zyd.game.config.params;
 }

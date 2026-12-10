@@ -5,6 +5,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.function.LongSupplier;
 
+import com.zyd.game.gm.user.GmItemScopeException;
 import com.zyd.game.gm.user.GmItemScopePolicy;
 import com.zyd.game.misc.id.IdGenerator;
 import com.zyd.game.misc.mail.MailAttachment;

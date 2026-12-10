@@ -10,7 +10,9 @@
  *
  * <p><b>边界</b>：
  * <ul>
- * <li>本包<b>只读</b>。写 base 的是导出流程，写覆盖的是 GM 的接口；</li>
+ * <li>本包<b>只读</b>。写 base 的是导出流程（离线生成增量 SQL）或 GM 的一键发布
+ * （{@code configparam.publish} 的 {@code ConfigParamBaseWriter}，2026-12-09 加）；
+ * 写覆盖的是 GM 的接口；</li>
  * <li>不做缓存（理由见 {@link com.zyd.game.misc.configparam.ConfigParamStore}）；</li>
  * <li>不开事务（游戏服规则：读一律不开事务）。</li>
  * </ul>

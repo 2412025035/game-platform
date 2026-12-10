@@ -43,3 +43,9 @@ java -cp "tools\config-export\target\classes;<依赖>" com.zyd.game.config.expor
 
 见 `platform/docs/user-guide.md` §3.5a：`ParamPublishMain` 把快照变成只写 `config_param` 的增量 SQL。
 单个值的热改走 GM 的运营参数页面（写 `config_override`）。
+
+**一键发布（2026-12-09）**：GM 也可以直接读这份 `params.jsonl` 发布 ——
+`POST /api/gm/config-params/publish`（`file` 上传，或 `path` 读线上环境里已放好的文件）。
+语义与 `ParamPublishMain` 相同（只写 `config_param`、只写变化行），区别是它会在同一个事务里
+写 `config_param_publish`（谁、从哪个文件、哪一批）并逐台通知游戏服立刻重读。
+默认 dry-run，先看差量再发。详见 `user-guide.md` §4.3。

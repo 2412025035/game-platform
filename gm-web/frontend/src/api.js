@@ -174,6 +174,8 @@ async function upload(path, formData) {
 export const api = {
   info: () => request("/api/gm/info"),
   audit: (params) => request("/api/gm/audit?" + query(params)),
+  // actor 模块额度的扩容记录（只读）：源头是游戏服写的 platform_gm.actor_permit_expansion_log。
+  permitExpansions: (params) => request("/api/gm/actor-permits/expansions?" + query(params)),
   userItems: (userId) => request("/api/gm/users/" + encodeURIComponent(userId) + "/items"),
   grant: (body) => request("/api/gm/item-commands", {
     method: "POST",
@@ -217,6 +219,24 @@ export const api = {
     }
     return upload("/api/gm/config-tables", form);
   },
+  // 战区工作台（默认关闭：gm.warzone.enabled=false 时这些路径 404）。
+  // 承载方案的摘要与差异由后端按计算器同一口径重算，所以发布时不回传摘要。
+  warZoneVersions: (purpose) =>
+    request("/api/gm/warzone/" + encodeURIComponent(purpose) + "/versions"),
+  warZonePlacement: (purpose, snapshotVersion) =>
+    request("/api/gm/warzone/" + encodeURIComponent(purpose) + "/placement?"
+      + query({ snapshotVersion })),
+  warZoneNodes: (pool) => request("/api/gm/warzone/nodes?" + query({ pool })),
+  warZoneLeases: (nodeId) => request("/api/gm/warzone/leases?" + query({ nodeId })),
+  publishPlacement: (purpose, body) => request(
+    "/api/gm/warzone/" + encodeURIComponent(purpose) + "/placement",
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) },
+  ),
+  switchover: (purpose, snapshotVersion, groupIndex, body) => request(
+    "/api/gm/warzone/" + encodeURIComponent(purpose) + "/" + encodeURIComponent(snapshotVersion)
+      + "/shards/" + encodeURIComponent(groupIndex) + "/switchover",
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) },
+  ),
 };
 
 /** 把 ApiError 压成一句给 el-alert 的话。 */

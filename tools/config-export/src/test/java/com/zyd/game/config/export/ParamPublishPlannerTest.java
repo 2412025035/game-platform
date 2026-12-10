@@ -1,5 +1,6 @@
 package com.zyd.game.config.export;
 
+import com.zyd.game.config.params.ParamEntry;
 import org.junit.Test;
 
 import java.time.ZoneId;
@@ -25,12 +26,12 @@ public class ParamPublishPlannerTest {
     private static final long NOW = 1795766400000L;
 
     private static ParamPublishPlan plan(
-            List<ParamRow> current, List<ParamRow> previous, List<ParamOverride> overrides) {
+            List<ParamEntry> current, List<ParamEntry> previous, List<ParamOverride> overrides) {
         return ParamPublishPlanner.plan("dev", 12L, NOW, ZONE, current, previous, overrides);
     }
 
-    private static ParamRow row(String table, String key, String value) {
-        return new ParamRow(table, key, value);
+    private static ParamEntry row(String table, String key, String value) {
+        return new ParamEntry(table, key, value);
     }
 
     private static ParamOverride override(String table, String key, String value, String operator, long expireAtMs) {
@@ -119,11 +120,11 @@ public class ParamPublishPlannerTest {
 
     @Test
     public void outputIsDeterministic() {
-        List<ParamRow> forward = new ArrayList<>(List.of(
+        List<ParamEntry> forward = new ArrayList<>(List.of(
                 row("activity", "openCost", "200"),
                 row("activity", "dropRate", "0.05"),
                 row("shop", "refreshHour", "4")));
-        List<ParamRow> backward = new ArrayList<>(forward);
+        List<ParamEntry> backward = new ArrayList<>(forward);
         java.util.Collections.reverse(backward);
 
         String a = plan(forward, List.of(), List.of()).sql();

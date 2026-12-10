@@ -1,11 +1,45 @@
 # 帧压缩设计（backlog 第 14b 条）
 
-> 状态：**设计稿，未实现**（2026-12-08）。本文件回答"要做的话怎么做、先做哪一半、怎么判定能上线"。
-> 它不改变任何现有行为：默认关闭时线上字节与今天<b>逐字节一致</b>。
+> 状态：**S1 / S2 / S3 全部落地（2026-12-09）**。默认关闭时线上字节与今天<b>逐字节一致</b>。
 >
-> 为什么先写设计而不是先写代码：这条的前置条件不是工作量，是**两端都要实现**。
-> 只改服务端 = "开了压缩就连不上"；默认关闭 = 等于没做。所以第一件该定的事是
-> **谁能先上线、谁必须后上线**，下面第三节的"响应跟随请求"就是为了把这个顺序钉死。
+> - **已实现（S1，服务端入站解压）**：`engine-api` 的 `MessageTypes.COMPRESSED_ENVELOPE = 103`、
+>   `engine` 的 `transport.CompressedEnvelope`（解包 + 全部拒绝规则）、
+>   `AbstractInboundHandler.processOneMessage` 的解包分支、`EngineMetrics.onCompressedFrame(...)`。
+>   守卫：`CompressedEnvelopeTest`（10 条：往返/空体/单层/上限/声明不符/截断/损坏/炸弹）+
+>   `CmdPbEndToEndRoundTripTest#compressedRequestIsUnwrappedAndAnswered`（真 socket，压缩请求 → 明文响应）。
+>   1:1 敏感性验证：把 {@code processOneMessage} 的解包分支关掉 → 端到端用例红
+>   （类型 103 无处理器 → 连接被关 → `连接在读完 4 字节之前就关了（已读 0）`）。
+> - **已实现（S2，压测端出站压缩 + 对称解包）**：`windowbench` 的
+>   `MessageCodec.encodeMaybeCompressed(...)`（默认关闭；`worthCompressing` 是纯函数判据
+>   `compressed + 5 < inner`）与 `Decoder` 的 103 解包（拒绝规则与服务端逐条对齐）。
+>   守卫：`MessageCodecCompressionTest`（12 条：关闭时逐字节一致、阈值、头开销回落、
+>   序号帧、线格式逐字节、单层/声明不符/超上限/损坏/混合流）。
+>   1:1 敏感性：把 `+ 5` 去掉 → `worthCompressingCountsTheFiveByteHeader` 红；
+>   把"关闭短路"删掉 → `compressionOffIsByteIdenticalToLegacy` 红。
+> - **已实现（S3，服务端出站压缩：响应跟随请求）**：
+>   - 配置：`transportEngines[].compression`（`enabled` / `level` / `minBodyBytes` / `maxCompressBytes`），
+>     `CompressionConfig` 在 **`transport.compression` 子包**（不是 `transport` 根包 —— 放根包会形成
+>     `config <-> transport` 双向边，`PackageStructureTest` 直接失败；子包与 tls/udp/kcp 同构）；
+>     取值非法由 `TransportManager` 在**建引擎之前**抛出；
+>   - 判定：`SessionImpl.peerSupportsCompression()`（**单向锁存**，收到过 103 就置位），
+>     `AbstractTransportEngine.sendResponse` 只在"单收件人 + 端点启用 + 该会话发过 103"时压缩；
+>     广播不压（N 个收件人里只要有一个不支持，整份响应必须是明文）；
+>   - 回落：`ResponseFrameCompressor.worthCompressing(compressed, body)` = `compressed + 5 < body`
+>     （纯函数，边界可单测），不划算就发原帧；`maxCompressBytes` 保护 EventLoop。
+>   守卫：`ResponseFrameCompressorTest`（11 条）+ `CmdPbEndToEndRoundTripTest#compressedSessionGetsCompressedResponseAndPlainSessionDoesNot`
+>   （真 socket，两条连接对照：只发明文 → 明文响应；发过压缩 → 103 响应且解开后与明文响应**逐字节相同**）。
+>   1:1 敏感性：把 `peerSupportsCompression()` 判断删掉 → 明文连接收到 `expected:<2> but was:<103>`；
+>   把判据里的 `+ HEADER_BYTES` 去掉 → `worthCompressingCountsTheFiveByteHeader` 红。
+>
+> **尚未实现（明确记录，不是遗漏）**：
+> - `requireCompressedRequests`（服务端强制要求压缩请求）与 `strict`（解压失败关会话）：**刻意不做** ——
+>   前者只对"全员升级的内网客户端"有意义，一旦配错就是全体连不上；后者会把"客户端小 bug"
+>   放大成"玩家掉线"。两者都需要灰度数据支撑，等真实部署提出需求再加。
+> - 压测主循环没有把 `encodeMaybeCompressed` 的 `minBodyBytes` 接出来（base 线必须默认不变）；
+>   要开压缩需在调用点显式传 `> 0`。
+> - 解压上限仍是常量 1 MB（`CompressedEnvelope.DEFAULT_MAX_PLAIN_BYTES`），没有做成配置键。
+>
+> 下面是完整设计（含未实现部分），改动前先读完第一节到第七节。
 
 ## 一、目的与非目标
 
@@ -67,7 +101,7 @@
    直接发原帧 —— 这一条防的是"一个 2 MB 的响应把 EventLoop 卡住 10ms+"。
    （真要压大包，应由业务自己分片，而不是让传输层猜。）
 
-## 五、接收端规则（安全边界在这里）
+## 五、安全边界（每一条都对应一条用例）
 
 1. 只接受**一层**（内层类型 = 103 → 拒绝并计数）。
 2. `解压后长度` 必须 **≤ `maxDecompressedBytes`**（默认 1 MB），否则拒绝（这是**解压炸弹**的唯一防线：
@@ -79,7 +113,32 @@
    由端点配置 `compression.strict = true` 时可改为关会话（内网自研客户端建议开）。
 5. 解压失败**绝不**回退成"把压缩数据当明文解析"（那样会把一个解析错误变成一条垃圾业务消息）。
 
+### 五·一、每会话解压预算（2026-12-09 补，实测依据）
+
+**问题**：入站单帧上限默认 8 KB（`tcpInByteNumLimit`），而解压上限是 1 MB —— **128 倍放大**。
+实测 inflate 约 **1 GB/s**（64 KB ≈ 52 µs），所以单帧解 1 MB 只花 ~1 ms，
+但攻击者每秒发几百帧就能把 EventLoop 占满。单帧上限挡不住"量"。
+
+**做法**：`SessionImpl.tryChargeInflate(declared)` 在 **inflate 之前**扣预算
+（`CompressedEnvelope.peekDeclaredLength` 只读 5 字节头部、不解压），
+上限 `INFLATE_BUDGET_BYTES_PER_SECOND = 8 MB/秒/会话`。超预算 → **丢这一帧** + WARN，
+不关会话（与"格式错丢帧"同一处置）。
+
+**为什么是 8 MB/秒**：把单会话 inflate 成本钉在 ~8 ms/秒（单核 1% 以内），
+而正常玩法一秒的上行总量是几十 KB 量级 —— 留了两个数量级的余量（`CompressedFrameBudgetTest`
+有一条"50 帧 × 64 KB = 3.2 MB 不得被拒"的用例，就是这个余量的判据）。
+
+**已知不足**：预算是**按会话**的，分布式压测/肉鸡可以靠开很多会话线性放大。
+要彻底封住需要进程级总量预算（或反向代理层的速率限制），当前没做 —— 记在这里，别当成已解决。
+
+## 五·二、接收端拒绝规则汇总
+
+1. 只接受**一层**（内层类型 = 103 → 拒绝并计数）。
+
 ## 六、配置（默认关闭，键放在端点里）
+
+**已实现（S3）**：键名与默认值如下，由 `TransportManager` 在**建引擎之前**校验
+（`level` 越界 / `minBodyBytes` 为负 / `maxCompressBytes <= 0` → 启动失败并点名端点）。
 
 ```yaml
 transportEngines:
@@ -88,13 +147,37 @@ transportEngines:
     port: 7000
     compression:            # 整段不写 = 关闭（默认）
       enabled: true         # 出站压缩开关
-      level: 6              # java.util.zip.Deflater 的 0..9（6 是 cpu/比率折中）
-      minBodyBytes: 128     # 小于它不压
+      level: 1              # Deflater 0..9；默认 1（见下表的实测依据，6 在 protobuf 上多花 4.3 倍 CPU 只多 7% 压缩率）
+      minBodyBytes: 512     # 小于它不压（默认 512，见下表：更小的包"省下的字节"太贵）
       maxCompressBytes: 65536   # 大于它不压（保护 EventLoop）
-      maxDecompressedBytes: 1048576  # 解压上限（防放大）
-      requireCompressedRequests: false  # true = 该端点拒绝未压缩帧（仅内网自研客户端可开）
-      strict: false         # true = 解压失败直接关会话
 ```
+
+**默认值来自实测（2026-12-09，单线程预热后，JDK 25）**：
+
+| 载荷 | 大小 | 压缩比 | deflate | ns / 节省字节 |
+|---|---|---|---|---|
+| protobuf 风格 | 124 B | 1.23x | 6.5 µs | ≈283 |
+| protobuf 风格 | 249 B | 1.48x | 10.4 µs | ≈282 |
+| protobuf 风格 | 510 B | 1.58x | 14.2 µs | ≈76 |
+| protobuf 风格 | 4 KB | 1.89x | 220 µs | ≈30 |
+| protobuf 风格 | 64 KB | 2.07x | 4.61 ms | ≈3.5 |
+| 文本型（JSON 风格） | 4 KB | 43.6x | 19 µs | ≈0.11 |
+| **随机/已压缩** | 4 KB | **1.00x（回落）** | 70 µs | **白花** |
+| **随机/已压缩** | 64 KB | **1.00x（回落）** | **1.43 ms** | **白花** |
+
+**"压缩比不压缩更低效"是真实存在的**，有两种形态：
+1. **压不动**（随机字节 / 已加密 / 已压缩的图片 base64）：压缩比 0.74–1.00x，判据会回落到明文，
+   但 **deflate 的 CPU 已经花掉了** —— 64 KB 白花 1.43 ms。`minBodyBytes` 只看大小、**看不出熵**，
+   所以这条只能靠"默认关闭 + 运维知道自己在压什么"来防。
+2. **压得动但不值得**：124 B 的 protobuf 省 23 字节要花 6.5 µs。带宽是不是瓶颈决定了这笔买卖划不划算 ——
+   所以默认值取保守侧（`minBodyBytes = 512`），并且**默认关闭**。
+
+`level` 的实测（同一份代码，64 KB）：文本型 level 1 = 120x / 0.13 ms、level 6 = 238x / 0.27 ms；
+protobuf level 1 = 1.92x / 1.07 ms、level 6 = 2.07x / 4.61 ms、level 9 = 2.06x / **27.9 ms**。
+压缩跑在 EventLoop 上，CPU 是更稀缺的一侧，所以默认 **1**。
+
+`Deflater` 复用的实测收益只有 **3–4%**（510 B: 14.2 → 14.9 µs），
+因为 zlib 的流创建远小于压缩本身 —— 所以代码里**没有**做 ThreadLocal 缓存（少一处状态管理）。
 
 判据（写进 `ConfigWiringGuard` 那类用例的统一口径）：
 **配了就必须生效** —— `enabled: true` 时若 `Deflater` 初始化失败（例如 JVM 被裁剪掉 `java.util.zip`），

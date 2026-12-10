@@ -44,7 +44,7 @@
 | D7 | 每个子模块一个产物文件，父子用外键，外键层数 ≤ 3 | **已定** | §6 |
 | D8 | 每个类型独立字段集；**不抽公共字段组** | **已定** | §7 |
 | D9 | 导出期校验清单（8 条） | **已定** | §8 |
-| D10 | 运营参数双写者：`config_param`（导出写）+ `config_override`（GM 写） | **已定** | §9 |
+| D10 | 运营参数双写者：`config_param`（导出写 / GM 一键发布）+ `config_override`（GM 写） | **已定**（2026-12-09 加 GM 写 base 的第二条路径） | §9 |
 | D11 | 导出落库生成**增量 SQL**，工具不直连生产库 | **已定** | §10 |
 | D12 | 导出操作要可视化（`config-studio` 本地 Web，复用 gm 的 Boot 栈） | 方向**已定**，实现**待定** | §11 |
 | D13 | 服务端产物格式：**JSONL**（客户端产物仍为 JSON） | **已定（2026-11-25）** | §12.1 |
@@ -434,10 +434,10 @@ heroTalent.jsonl  100 个武将 × 每个 8 个天赋   = 800 行
 ### 9.1 两张表
 
 ```sql
--- 只由导出流程写；GM 无写权限
+-- 只由「导出流程」或「GM 一键发布」写；config_override 由 GM 独占写
 CREATE TABLE config_param (
   Env VARCHAR(16), TableName VARCHAR(64), ParamKey VARCHAR(128),
-  ParamValue TEXT, Version BIGINT,          -- 导出批次号
+  ParamValue TEXT, Version BIGINT,          -- 批次号（导出由人工给；GM 取 max(now, 现有最大+1)）
   UpdatedAt DATETIME,
   PRIMARY KEY (Env, TableName, ParamKey)
 );
@@ -454,19 +454,24 @@ CREATE TABLE config_override (
 生效值 = `override ?? base`，读取时两条查询在内存合并
 （`CommonConfigCache` 已是「读快照 + 失败保留旧值」，只多一次查询与一个 merge）。
 
-### 9.2 四条硬规则（由工具强制，不靠自觉）
+### 9.2 五条硬规则（由工具强制，不靠自觉）
 
-1. **base 只有一个写者**：导出流程。GM 对 `config_param` 只读。
+1. **`config_param` 的写者只有两条路径**：导出流程（离线生成 SQL）与 GM 的一键发布
+   （2026-12-09 加入；每次在同一事务里写 `config_param_publish` 记录）。
+   `config_override` 仍然只有 GM 一个写者 —— 两条路都**不碰**它。
 2. **GM 只能改 schema 标了 `hotfix=true` 的键**，没标的返回 403 并说明「该键由导出管，需发版」。
 3. **override 必须有 `ExpireAt`**（默认 24h）或显式撤销；列表永远显示 `base 值 → 覆盖值 → 谁/为什么/何时到期`。
-4. **导出时必须报告被遮蔽的键**：
+4. **发布时必须报告被遮蔽的键**：
 
 ```
-本次导出改动 37 个键，其中 2 个当前被 GM 覆盖遮蔽（不会立即生效）：
+本次发布改动 37 个键，其中 2 个当前被 GM 覆盖遮蔽（不会立即生效）：
   activity.openCost  base=100 → 200   被 override 遮蔽（张三 14:02，到期 明天 14:02）
 ```
 
 没有这一行，「我导了库怎么没生效」必然发生一次。
+
+5. **只写变化行**：两条路径都只写值真的变了的键。整批重写会刷新所有 `UpdatedAtMs`，
+   之后没人能从这张表看出「这批到底改了什么」。
 
 ## 10. 导出落库：生成增量 SQL，不直连
 

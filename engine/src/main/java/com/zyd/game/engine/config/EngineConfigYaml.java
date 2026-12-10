@@ -2,6 +2,7 @@ package com.zyd.game.engine.config;
 
 import java.util.List;
 
+import com.zyd.game.engine.transport.compression.CompressionConfig;
 import com.zyd.game.engine.transport.tls.TlsConfig;
 import com.zyd.game.engine.transport.udp.UdpConfig;
 import com.zyd.game.engine.transport.kcp.KcpConfig;
@@ -256,6 +257,15 @@ public class EngineConfigYaml {
          */
         private KcpConfig kcp;
 
+        /**
+         * 出站压缩（{@code transportEngines[].compression} 那一段）；{@code null} = 不压（默认）。
+         * <p>
+         * <b>默认关闭</b>：不写这一段时出站字节与改造前逐字节一致。
+         * 打开后仍只在"客户端用 103 发过请求"时生效（响应跟随请求）。
+         * 嵌套键不登记进 {@link EngineConfigFile} —— 归属随顶层键 {@code transportEngines} 走。
+         */
+        private CompressionConfig compression;
+
         public String getClassName() { return className; }
         public void setClassName(String className) { this.className = className; }
 
@@ -270,6 +280,9 @@ public class EngineConfigYaml {
 
         public KcpConfig getKcp() { return kcp; }
         public void setKcp(KcpConfig kcp) { this.kcp = kcp; }
+
+        public CompressionConfig getCompression() { return compression; }
+        public void setCompression(CompressionConfig compression) { this.compression = compression; }
     }
 
     /**

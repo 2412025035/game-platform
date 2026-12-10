@@ -11,7 +11,8 @@ import java.util.Optional;
  *
  * <p><b>谁用它</b>：游戏服读自己关心的那几个键；GM 读「base → 覆盖 → 谁 / 为什么 / 何时到期」；
  * 跨服/战斗服读与玩法开关相关的键。三者都是<b>只读</b> —— 写 base 的是导出流程
- * （{@code config-export} 的 {@code ParamPublishMain} 生成 SQL），写覆盖的是 GM 的接口。
+ * （{@code config-export} 的 {@code ParamPublishMain} 生成 SQL）或 GM 的一键发布
+ * （{@code configparam.publish} 的 {@code ConfigParamBaseWriter}），写覆盖的是 GM 的接口。
  * 接口分开是为了让消费方在<b>编译期</b>就拿不到写库能力（同 {@code GameplayConfigStore}
  * 与 {@code GameplayConfigPublisher} 的取舍）。
  *

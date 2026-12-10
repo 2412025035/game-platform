@@ -313,12 +313,38 @@
     只改服务端的结果是"开了压缩就连不上"，而默认关闭时它又完全等于没做。
     因此排期前必须先定：谁来改客户端、灰度期怎么判定"对端已支持"。
     这也是它一直没动的真实原因，不是工作量。
-    **设计稿已写（2026-12-08）：`docs/07-frame-compression.md`**。它把上面那句"必须先定"变成了三步可执行顺序
+    **设计稿与 S1（2026-12-08 设计 / 2026-12-09 落地 S1）：`docs/07-frame-compression.md`**。
+    它把上面那句"必须先定"变成了三步可执行顺序
     （核心机制是**响应跟随请求**：只有收到压缩帧才压缩回包，于是"服务端先上线"不会造成连不上）：
     S1 服务端只加解压（行为零变化，可先落地）→ S2 客户端开始发压缩 → S3 服务端可选强制。
-    同时给了线格式（新增 `103 = COMPRESSED_ENVELOPE`，多 5 字节头、只允许单层）、
-    解压炸弹防线（声明长度上限 + 边解边校验 + `maxCompressBytes` 保护 EventLoop）、
-    客户端最小契约清单与测试计划（含三条 1:1 敏感性验证）。**实现仍待排期**，S1 可独立落地。
+    **S1 已落地**（`MessageTypes.COMPRESSED_ENVELOPE = 103` + `transport.CompressedEnvelope` +
+    `AbstractInboundHandler.processOneMessage` 的解包分支 + `EngineMetrics.onCompressedFrame`）：
+    守卫是 `CompressedEnvelopeTest`（10 条，含解压炸弹/单层/声明不符/截断/损坏）与
+    `CmdPbEndToEndRoundTripTest#compressedRequestIsUnwrappedAndAnswered`（真 socket：压缩请求 → 明文响应）；
+    1:1 敏感性验证：关掉解包分支 → 端到端用例红（类型 103 无处理器 → 连接被关）。
+    **S2 也已落地**（压测端）：`windowbench` 的 `MessageCodec.encodeMaybeCompressed(...)` + `Decoder` 的
+    103 解包，默认关闭（`minBodyBytes <= 0` 时与旧路径逐字节一致）；守卫 `MessageCodecCompressionTest`（12 条，
+    含线格式逐字节、头开销回落、单层/超上限/声明不符/损坏）。压测主循环尚未接这个开关。
+    **S3 也已落地**（服务端出站压缩）：端点配置 `transportEngines[].compression`
+    （`CompressionConfig` 在 `transport.compression` 子包 —— 放根包会造出 `config <-> transport` 双向边）、
+    `SessionImpl.peerSupportsCompression()` 单向锁存 + `AbstractTransportEngine.sendResponse` 的
+    "单收件人 + 端点启用 + 该会话发过 103" 三条件、`ResponseFrameCompressor.worthCompressing` 回落判据。
+    守卫 `ResponseFrameCompressorTest`(11) 与
+    `CmdPbEndToEndRoundTripTest#compressedSessionGetsCompressedResponseAndPlainSessionDoesNot`
+    （真 socket 两条连接对照，解开后与明文响应逐字节相同）。
+    **2026-12-09 晚的数据复核**（用户追问"会不会更容易崩/更慢"）：实测了压缩比与 CPU，
+    据此把两个默认值改成数据支持的取值，并补了一条安全边界：
+    - `level: 6 → 1`（protobuf 64 KB：level 6 多花 4.3 倍 CPU 只多 7% 压缩率；level 9 多花 26 倍换 0）；
+    - `minBodyBytes: 128 → 512`（124 B 的 protobuf 是 283 ns/省下字节，510 B 是 76，差 3.7 倍）；
+    - **每会话解压预算** `SessionImpl.tryChargeInflate`（8 MB/秒，在 inflate 之前按声明长度扣），
+      依据：入站单帧上限 8 KB 与解压上限 1 MB 之间是 128 倍放大，inflate ~1 GB/s，单帧 1 MB 只花 ~1 ms，
+      但每秒几百帧就能占满 EventLoop。守卫 `CompressedFrameBudgetTest`（5 条）。
+    **"压缩比不压缩更低效"确实存在**：随机/已压缩内容压缩比 1.00x（会回落到明文，
+    但 64 KB 白花 1.43 ms deflate；`minBodyBytes` 看不出熵）；protobuf 的小包则"省得少、花得多"。
+    **未解决**：预算是按会话的（多会话可线性放大）；也还没有进程级总量预算。
+    客户端契约见 `docs/user-guide.md` 五·五 / 五·六。
+    **刻意未做**：`requireCompressedRequests`（强制压缩请求）与 `strict`（解压失败关会话）——
+    前者配错就是全体连不上，后者会把客户端小 bug 放大成玩家掉线，都要等灰度数据。
 
 15. **P2-3 的"内部组件去引擎耦合"分批推进中（2026-12-07）**：
     已交付：

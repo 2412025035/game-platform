@@ -8,6 +8,8 @@
 > + 17 条用例 + 3 次 1:1 敏感性验证；见 §10 P2 的状态块）。
 > P3 已完成（2026-12-07，新建 `platform/crossserver`：多期共存、入站硬校验、租约自我 Fence、
 > 回源三通道端口 + 32 条用例 + 3 次 1:1 敏感性验证；补齐控制面 gRPC 客户端）。
+> P4 已完成基础设施四项（2026-12-08/09：发行打包 + 游戏服多路网关 + 回源入站通道 A/B +
+> GM 工作台 REST API）；**剩 `gm-web` 页面与真实多 JVM 端到端**（见 §11）。
 > **适用范围**：`platform/misc`、`platform/db/schema`、`platform/proto`、`platform/server-rpc`、新建 `platform/crossserver`、`platform/mainserver`、`platform/gm`、`platform/gm-web`。
 
 ---
@@ -570,10 +572,11 @@ ALL=cross-core-1;GROUP=0@cross-vip-1;ZONE=1-100@cross-1
 | 发行打包与启动脚本（assembly + `.sh` LF / `.bat` CRLF 守卫） | **已完成** | `crossserver/src/main/{assembly,dist}`；`DistributionLayoutTest` 5 条；`mvn -pl crossserver package` 产出 dir/tar.gz/zip，包内 `sh CR=0`、`bat CR=46/LF=46`、54 个依赖 jar、`config/crossserver.properties` 可被真实解析器加载 |
 | 游戏服多路网关（按承载方案路由 + `NOT_OWNER` 限频刷新） | **已完成** | `mainserver/.../crossserver/{CrossServerRouterGateway,CrossServerRouterGatewayConfig,PeerPlacementFeed,PeerWarZoneFeed,PeerNodeCaller,CrossServerRouterRuntime}`；`CrossServerRouterGatewayTest` 7 条；默认关闭（`-Dcom.zyd.game.crossserver.routerConfigPath`），已接进 `EngineRuntimeExtension` 的启停链 |
 | `mainserver` 回源入站（通道 A 邮件 / 通道 B 实时动作） | **已完成**（通道 A）/ **无需新代码**（通道 B） | 通道 A：`user_mail` 增 `SourceCommandId` + `Uk_User_SourceCmd`（幂等补列块）；`MailboxStore.deliverIfAbsent`（`MAX+1` 与 INSERT 同语句；**先查→INSERT→异常后复查**，不吞抢号冲突）；契约 `user.mail.deliver`（`server-rpc/usermail`）；入站 `PeerMailDeliverOperation`（先校验请求再判邮箱可用；`BAD_REQUEST`/`MAIL_DISABLED`/`DUPLICATE` 三种可区分结论），已在 `EngineRuntimeExtension.startPeerService` 之前登记。通道 B 结论：**复用既有 `user.item.grant`**（`ItemGrantRequest.commandId` 已有持久判重），不新造通用通道。用例：`MailDeliverCodecTest` 7 条、`PeerMailDeliverOperationTest` 8 条 |
-| GM 工作台（规则/预览/发布/切主 + 审计） | 未开始 | — |
+| GM 工作台（规则/预览/发布/切主 + 审计） | **已完成**（含 `gm-web` 页面） | `gm/.../warzone/`（`GmWarZoneProperties` / `WarZoneControl` 端口 / `PeerWarZoneControl` / `GmWarZoneViews` / `GmWarZoneRequests` / `GmWarZoneService` / `GmWarZoneConfig` / `GmWarZoneController`）：`GET /api/gm/warzone/{purpose}/versions`、`GET /{purpose}/placement?snapshotVersion=`、`GET /nodes`、`GET /leases?nodeId=`、`POST /{purpose}/placement`、`POST /{purpose}/{snapshotVersion}/shards/{groupIndex}/switchover`；默认关闭（`gm.warzone.enabled=true` 才注册，否则 404）；写操作的操作员只取认证会话（匿名/未认证 403）；参数错 400、无方案 404、乐观锁冲突走 200 + `published=false`；摘要与差异由 `PlacementPlan.rebuild` 按计算器同一口径重算（页面传的内容不参与摘要）。用例：`GmWarZoneServiceTest` 10 条 + `GmWarZoneControllerTest` 11 条；两次 1:1 敏感性验证（去掉空方案拒绝 / 去掉匿名校验，各只红一条）。<br>页面：`gm-web/frontend/src/views/WarZoneView.vue`（版本列表 → 承载看板（组 / 节点 / 租约）→ 发布对话框 / 切主对话框；zh+en 各 54 个 `warzone.*` key；`npm run build` 后 `GmWebBundleTest` 4 条绿） |
 | 真实多 JVM 端到端 | 未开始 | 需要本机 MySQL（真实库用例按既有约定用 `-Dplatform.db.properties` 开启） |
 
-**结论**：P4 的两项基础设施（发行、游戏服路由）已经可用；剩下的三项都需要新的业务面（回源入站、GM 页面、真实库/多进程环境），不属同一批改动。
+**结论**：P4 的四项基础设施（发行、游戏服路由、回源入站、GM 工作台含页面）已经可用；剩下的真实多 JVM 端到端
+需要本机 MySQL 与多进程编排，不属同一批改动。
 
 - **改动范围**：
   - 新建模块 `platform/crossserver`（挂入 `platform/pom.xml` `<modules>`，写 `module-info.java` 与 `README.md`）。

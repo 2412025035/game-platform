@@ -61,9 +61,12 @@ public final class PlatformWriteModes {
         // 11-platform-config：玩法配置与运营参数。
         immediate("gameplay_config_version", "玩法配置版本：导出流程写入，客户端按版本号拉取");
         immediate("gameplay_config", "玩法配置内容：按版本发布，写后立刻可读");
-        immediate("config_param", "运营参数：GM 改完要立刻生效（读侧有缓存，写侧必须落库）");
+        immediate("config_param", "运营参数：写侧是导出流程或 GM 一键发布（两条路都是单条 SQL），读侧有缓存、刷新后才换");
         immediate("config_override", "运营参数覆盖：GM 改完要立刻生效");
         immediate("config_snapshot", "内容表快照发布：GM 上传/切换生效后，游戏服立刻要能读到");
+        TableWritePolicy.registerIfAbsent("config_param_publish", WriteMode.IMMEDIATE,
+                WriteSemantics.APPEND, 0L,
+                "运营参数发布记录：每次一键发布一行，只追加；与 base 同一个事务写入，事后按批次追责");
 
         // 13-platform-gm：GM 审计与受理状态机。
         TableWritePolicy.registerIfAbsent("gm_audit_log", WriteMode.IMMEDIATE,

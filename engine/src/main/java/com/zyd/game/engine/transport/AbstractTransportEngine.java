@@ -19,6 +19,7 @@ import com.zyd.game.engine.session.ISessionManager;
 import com.zyd.game.engine.session.SessionImpl;
 import com.zyd.game.engine.session.SessionOwnershipListener;
 import com.zyd.game.engine.api.session.SessionIdentifier;
+import com.zyd.game.engine.api.session.Session;
 import com.zyd.game.engine.transport.tls.TlsContextFactory;
 
 /**
@@ -358,6 +359,20 @@ public abstract class AbstractTransportEngine extends Command {
         // P2-1：出站计数（每个响应一次，不是每个收件人一次）。
         server.metrics().onOutboundFrame(messageType, targets.length);
         ByteBuf originalByteBuffer = response.getData(targets.length);
+        // 【出站压缩（S3，2026-12-09）：只对"单个收件人 + 该客户端发过压缩帧"生效】
+        // 为什么限定单收件人：广播要把同一份缓冲发给 N 个人，而"谁支持压缩"是每会话的；
+        // 只要有一个人不支持，整份响应就必须是明文（不能给不同的人发不同字节的同一个响应，
+        // 那会破坏"每个收件人看到同一条消息"的语义，也让 getData 的按人数 retain 失去意义）。
+        // 请求-响应是绝大多数场景，所以这条限制拿走了收益的大头。
+        ByteBuf compressedByteBuffer = null;
+        if (targets.length == 1 && endpoint.isCompressionEnabled()) {
+            compressedByteBuffer = tryCompress(originalByteBuffer, targets[0]);
+        }
+        if (compressedByteBuffer != null) {
+            // 原缓冲只有 1 个引用（单收件人），复制完就可以释放；不释放等于每次响应漏一份池化内存。
+            originalByteBuffer.release();
+            originalByteBuffer = compressedByteBuffer;
+        }
         // 【不要在这里"合批"】（2026-10-20 实测，两次都更慢）
         // 试过把 N 个收件人合成一个 EventLoop 任务、只 flush 一次：单端点推送从 61 009 掉到
         // 55 474 帧/秒、p50 从 69ms 涨到 1.6s。原因：入站读取与出站写入在【同一条】EventLoop 上，
@@ -369,6 +384,36 @@ public abstract class AbstractTransportEngine extends Command {
             ByteBuf byteBuffer = toMulti && (i < targets.length - 1) ? originalByteBuffer.asReadOnly() : originalByteBuffer;
             sessionManager.sendResponseToSession(byteBuffer, recipient, messageType, null);
         }
+    }
+
+    /**
+     * 尝试把响应帧压成压缩外层（S3）。返回 {@code null} = 不压，调用方发原帧。
+     *
+     * <p>
+     * <b>三个前置条件缺一不可</b>：端点开了 {@code compression.enabled}（调用方已判）、
+     * 该会话的对端发过 103、且压缩后确实更小（{@link ResponseFrameCompressor} 判）。
+     * 第三条不是优化而是<b>正确性</b>：压缩外层多 5 字节头，小包压完会更大。
+     *
+     * <p>
+     * <b>为什么复制成 {@code byte[]} 再压</b>：Deflate 需要连续输入，而 {@code getData} 返回的是
+     * {@code CompositeByteBuf}（头 + 体两段）。复制的代价是一次 {@code bodyLength} 的拷贝，
+     * 而它只在"真的会压"的路径上发生。
+     */
+    private ByteBuf tryCompress(ByteBuf frame, SessionIdentifier recipient) {
+        Session session = sessionManager.getSessionImpl(recipient);
+        if (!(session instanceof SessionImpl) || !((SessionImpl) session).peerSupportsCompression()) {
+            return null;
+        }
+        int frameLength = frame.readableBytes();
+        byte[] bytes = new byte[frameLength];
+        frame.getBytes(frame.readerIndex(), bytes);
+        byte[] compressed = ResponseFrameCompressor.compressIfWorth(bytes, endpoint.compression());
+        if (compressed == null) {
+            return null;
+        }
+        ByteBuf out = io.netty.buffer.PooledByteBufAllocator.DEFAULT.directBuffer(compressed.length);
+        out.writeBytes(compressed);
+        return out;
     }
 
     /**

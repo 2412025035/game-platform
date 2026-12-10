@@ -55,4 +55,18 @@ public class MessageTypes {
 	 */
 	public static final byte UDP_CLAIM_ACK = 102;
 
+	/**
+	 * 压缩外层（帧压缩 S1，2026-12-09）：帧体是
+	 * {@code [1字节内层类型][4字节解压后长度][Deflate 压缩数据]}，见
+	 * {@code platform/engine/docs/07-frame-compression.md}。
+	 * <p>
+	 * <b>它不是业务类型，也不进处理器表</b>：与 {@link #UDP_CLAIM} 同一处置 —— 在<b>通用分帧之后、
+	 * 派发之前</b>由 {@code AbstractInboundHandler} 拆开，然后按内层类型正常派发。
+	 * 把它写进 {@code EMessageHandler} 那张表会白撑约 100 个空槽（表长 = 最大类型 + 1）。
+	 * <p>
+	 * <b>为什么现在只做"入站解压"</b>：出站压缩要客户端先支持，而"响应跟随请求"让服务端可以先上线 ——
+	 * 客户端不发 103 时行为与改造前<b>逐字节一致</b>。
+	 */
+	public static final byte COMPRESSED_ENVELOPE = 103;
+
 }

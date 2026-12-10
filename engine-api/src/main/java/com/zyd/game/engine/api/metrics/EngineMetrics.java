@@ -79,4 +79,18 @@ public interface EngineMetrics {
     /** 一条会话关闭（任何原因）。 */
     default void onSessionClosed() {
     }
+
+    /**
+     * 一个<b>压缩帧</b>（类型 103）被处理（帧压缩 S1，2026-12-09）。
+     * <p>
+     * <b>它是灰度期的唯一判据</b>（见 {@code docs/07-frame-compression.md} 第七节）：
+     * 客户端开始发压缩后 {@code ok=true} 的计数必须稳定上升，而 {@code ok=false} 必须为 <b>0</b> ——
+     * 非 0 说明对端实现有 bug（格式/长度/上限不符），这时不要急着开"强制压缩"。
+     *
+     * @param ok         {@code true} = 已解压并交给内层类型派发；{@code false} = 被拒（丢帧，不关会话）
+     * @param wireBytes  线上整帧字节数（压缩后的）
+     * @param plainBytes 解压后字节数；被拒时为 {@code 0}（此时没有可信的明文长度）
+     */
+    default void onCompressedFrame(boolean ok, int wireBytes, int plainBytes) {
+    }
 }

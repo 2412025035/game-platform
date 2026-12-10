@@ -121,6 +121,26 @@ CREATE TABLE IF NOT EXISTS `config_snapshot` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin
   COMMENT='内容表快照发布：行不可变，生效由 IsActive 指针决定（回滚 = 指回旧行）';
 
+-- 运营参数的 GM 一键发布记录（2026-12-09）：每成功发布一次一行。
+-- 为什么需要它：config_param 本身没有「谁改的」列（它的写者原本只有导出流程），
+-- 而 GM 现在也能写 base —— 没有这张表就无法回答「这批是导出写的还是 GM 从哪个文件推的」。
+-- 记在独立表而不是给 config_param 加列：同一行会被导出与 GM 反复覆盖，
+-- 只留「最后写者」会丢掉历史；而这里每次发布一行，历史自然保留。
+CREATE TABLE IF NOT EXISTS `config_param_publish` (
+  `Env`         VARCHAR(16)  NOT NULL COMMENT '环境（dev/test/prod）',
+  `BatchVersion` BIGINT      NOT NULL COMMENT '本次发布的批次号：等于写进 config_param.Version 的值（GM 取 max(now, 现有最大+1)）',
+  `Source`      VARCHAR(255) NOT NULL COMMENT '来源：上传的文件名，或 GM 主机上的绝对路径',
+  `Digest`      CHAR(64)     NOT NULL COMMENT '快照内容的 sha256：同一份文件重复发布会得到同一个值',
+  `RowsParsed`  INT          NOT NULL COMMENT '解析出的行数（含未变化行）',
+  `RowsWritten` INT          NOT NULL COMMENT '实际写库行数（只写变化行，未变化的不碰 UpdatedAtMs）',
+  `Operator`    VARCHAR(64)  NOT NULL COMMENT '操作员（GM 账号）',
+  `Reason`      VARCHAR(255) NOT NULL DEFAULT '' COMMENT '为什么发布（工单号/说明）',
+  `CreatedAtMs` BIGINT       NOT NULL DEFAULT 0 COMMENT '发布时刻（epoch 毫秒）',
+  PRIMARY KEY (`Env`, `BatchVersion`),
+  KEY `idx_config_param_publish_time` (`Env`, `CreatedAtMs`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin
+  COMMENT='运营参数发布记录：GM 一键发布每次一行（导出流程不写这张表）';
+
 -- 校验 SQL（部署后跑一次；两条都应为 0 行）
 --   1) 同一键出现多条生效覆盖 —— 说明 GM 写入路径漏了「先把旧的置 0」：
 --      SELECT Env, TableName, ParamKey, COUNT(*) AS ActiveCount
@@ -129,3 +149,13 @@ CREATE TABLE IF NOT EXISTS `config_snapshot` (
 --   2) 已过期但仍标生效 —— 说明到期清理没跑（读取侧应按 ExpireAtMs 判定，不依赖这一列）：
 --      SELECT Id, Env, TableName, ParamKey, ExpireAtMs
 --        FROM config_override WHERE IsActive = 1 AND ExpireAtMs <= UNIX_TIMESTAMP() * 1000;
+--   3) 同一环境出现多个生效快照 —— 说明有人绕过了应用侧的单条条件 UPDATE（手工改库最容易踩）：
+--      SELECT Env, COUNT(*) AS ActiveRows FROM config_snapshot
+--       WHERE IsActive = 1 GROUP BY Env HAVING COUNT(*) > 1;
+--      有快照的环境恰好 1 行；没有快照的环境不出现。
+--   4) 当前生效的是哪一份（与游戏服启动日志的 snapshot= 核对）：
+--      SELECT Env, SnapshotId, Bytes, Operator, CreatedAtMs FROM config_snapshot WHERE IsActive = 1;
+--   5) 有发布记录但 base 里找不到那个批次 —— 说明写入没有全部提交（或有人手工删过行）：
+--      SELECT p.Env, p.BatchVersion, p.RowsWritten FROM config_param_publish p
+--       WHERE NOT EXISTS (SELECT 1 FROM config_param c
+--                          WHERE c.Env = p.Env AND c.Version = p.BatchVersion);

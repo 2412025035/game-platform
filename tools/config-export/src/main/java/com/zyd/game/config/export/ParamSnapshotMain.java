@@ -1,6 +1,7 @@
 package com.zyd.game.config.export;
 
 import com.google.gson.JsonObject;
+import com.zyd.game.config.params.ParamEntry;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.DataFormatter;
 import org.apache.poi.ss.usermodel.Row;
@@ -104,7 +105,7 @@ public final class ParamSnapshotMain {
             throw new IllegalArgumentException("找不到 Excel：" + xlsx);
         }
 
-        List<ParamRow> rows = read(xlsx, sheetName);
+        List<ParamEntry> rows = read(xlsx, sheetName);
         if (!checkOnly) {
             writeJsonl(out, rows);
             System.out.println("[ParamSnapshot] 已写出 " + rows.size() + " 条到 "
@@ -123,7 +124,7 @@ public final class ParamSnapshotMain {
      * @return 已排序、无重复的参数行
      * @throws IllegalArgumentException 表头缺列 / 空表名 / 空键 / 重复键
      */
-    static List<ParamRow> read(Path xlsx, String sheetName) throws IOException {
+    static List<ParamEntry> read(Path xlsx, String sheetName) throws IOException {
         try (InputStream in = Files.newInputStream(xlsx);
              Workbook workbook = WorkbookFactory.create(in)) {
             Sheet sheet = sheetName == null || sheetName.isBlank()
@@ -142,7 +143,7 @@ public final class ParamSnapshotMain {
             int keyCol = require(columns, COLUMN_KEY);
             int valueCol = require(columns, COLUMN_VALUE);
 
-            List<ParamRow> rows = new ArrayList<>();
+            List<ParamEntry> rows = new ArrayList<>();
             Map<String, Integer> seen = new HashMap<>();
             for (int i = header.getRowNum() + 1; i <= sheet.getLastRowNum(); i++) {
                 Row row = sheet.getRow(i);
@@ -169,12 +170,12 @@ public final class ParamSnapshotMain {
                             + " 行与第 " + excelRow + " 行；一个键只能有一行");
                 }
                 try {
-                    rows.add(new ParamRow(table, key, value));
+                    rows.add(new ParamEntry(table, key, value));
                 } catch (IllegalArgumentException e) {
                     throw new IllegalArgumentException("第 " + excelRow + " 行：" + e.getMessage(), e);
                 }
             }
-            rows.sort(Comparator.comparing(ParamRow::table).thenComparing(ParamRow::key));
+            rows.sort(Comparator.comparing(ParamEntry::table).thenComparing(ParamEntry::key));
             return rows;
         }
     }
@@ -208,13 +209,13 @@ public final class ParamSnapshotMain {
     }
 
     /** 写出 JSONL（包内可见：用例要验证「两次导出逐字节相同」）。 */
-    static void writeJsonl(Path out, List<ParamRow> rows) throws IOException {
+    static void writeJsonl(Path out, List<ParamEntry> rows) throws IOException {
         Path parent = out.toAbsolutePath().getParent();
         if (parent != null) {
             Files.createDirectories(parent);
         }
         StringBuilder sb = new StringBuilder();
-        for (ParamRow row : rows) {
+        for (ParamEntry row : rows) {
             JsonObject object = new JsonObject();
             object.addProperty("table", row.table());
             object.addProperty("key", row.key());

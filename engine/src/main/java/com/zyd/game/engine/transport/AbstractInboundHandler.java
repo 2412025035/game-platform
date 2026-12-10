@@ -7,6 +7,7 @@ import com.zyd.game.engine.api.exception.IllegalInByteNumException;
 import com.zyd.game.engine.api.handler.MessageHandler;
 import com.zyd.game.engine.api.log.EngineLogger;
 import com.zyd.game.engine.api.log.LogContext;
+import com.zyd.game.engine.api.message.MessageTypes;
 import com.zyd.game.engine.api.session.SessionCloseReason;
 import com.zyd.game.engine.session.ISessionManager;
 import com.zyd.game.engine.session.SessionImpl;
@@ -228,33 +229,72 @@ public abstract class AbstractInboundHandler<I> extends SimpleChannelInboundHand
             MyByteBuffer msgBytes, SessionImpl sessionImpl) {
         sessionImpl.updateLatestRqstTimeNS();
         byte msgType = msgBytes.get();
+        // 入站帧计数用【线上类型】：压缩帧（103）也是一帧，它的"省了多少字节"要看 103 的计数与
+        // 随后的 onCompressedFrame(plainBytes)。
+        server.metrics().onInboundFrame(msgType, inByteNum);
+        byte dispatchType = msgType;
+        MyByteBuffer dispatchBuf = msgBytes;
+        int dispatchBytes = inByteNum;
+        if (msgType == MessageTypes.COMPRESSED_ENVELOPE) {
+            // 帧压缩 S1（2026-12-09）：拆开压缩外层，按内层类型派发。见 docs/07-frame-compression.md。
+            // 【先扣预算、再 inflate】：解压预算必须在花 CPU 之前判，否则"先解 1 MB 再决定该不该解"
+            // 等于没有预算（实测 inflate 约 1 GB/s，1 MB 只花 ~1 ms，但每秒几百帧就能占满 EventLoop）。
+            int declared = CompressedEnvelope.peekDeclaredLength(msgBytes);
+            if (declared > 0 && !sessionImpl.tryChargeInflate(declared)) {
+                server.metrics().onCompressedFrame(false, inByteNum, 0);
+                EngineLogger.defaultLog.warn("<{}> 压缩帧超出本秒解压预算（{} 字节/秒），已丢帧未关会话：{}",
+                        logTag, SessionImpl.INFLATE_BUDGET_BYTES_PER_SECOND, sessionImpl);
+                msgBytes.release();
+                return;
+            }
+            CompressedEnvelope.Decoded decoded =
+                    CompressedEnvelope.unwrap(msgBytes, CompressedEnvelope.DEFAULT_MAX_PLAIN_BYTES);
+            if (decoded == null) {
+                // 丢帧不关会话（设计稿第五节）：对端一个小 bug 不该让玩家掉线。
+                // 这里必须释放原始帧：解包失败时没有任何处理器会接手它。
+                server.metrics().onCompressedFrame(false, inByteNum, 0);
+                EngineLogger.defaultLog.warn("<{}> 压缩帧被拒（格式 / 声明长度 / 上限不符），已丢帧未关会话：{}, frameBytes={}",
+                        logTag, sessionImpl, inByteNum);
+                msgBytes.release();
+                return;
+            }
+            server.metrics().onCompressedFrame(true, inByteNum, decoded.plainBytes());
+            // S3：记账"这个对端会发压缩帧"，之后它的响应才可能被压回去（响应跟随请求）。
+            sessionImpl.markPeerSupportsCompression();
+            // 解包已经把需要的字节复制进新缓冲（Deflate 无法原地解），原始帧在这里就该释放，
+            // 否则它要等到 GC 才回收 —— 压缩帧越多，堆外/堆内压力越大。
+            msgBytes.release();
+            dispatchBuf = decoded.body();
+            dispatchType = decoded.type();
+            dispatchBytes = decoded.plainBytes();
+        }
         // 一次入站消息 = 一条日志链路：traceId 在这里生成，随后由 LogContext.wrap 带过异步边界。
         // 必须还原：IO 线程是所有连接复用的，不还原会让下一个连接的消息带上这个连接的会话键。
-        LogContext.Snapshot previous = LogContext.openTrace(sessionImpl.getSessionIdKey(), msgType);
+        // 用【派发类型】而不是线上类型 103：日志收集端要能按业务消息聚合，103 对排查没有意义。
+        LogContext.Snapshot previous = LogContext.openTrace(sessionImpl.getSessionIdKey(), dispatchType);
         // P2-1：入站帧计数在分帧之后（此时才知道整帧字节数），分发耗时只覆盖"分帧 → 交给处理器"。
-        server.metrics().onInboundFrame(msgType, inByteNum);
         long startedNS = System.nanoTime();
         boolean attempted = false;
         boolean handled = false;
         try {
             if (sessionImpl.isWillClose()) {
                 if (EngineLogger.defaultLog.isTraceEnabled()) {
-                    EngineLogger.defaultLog.trace("<{}> DROP>> {}, type={}, input={}", logTag, sessionImpl, msgType, msgBytes);
+                    EngineLogger.defaultLog.trace("<{}> DROP>> {}, type={}, input={}", logTag, sessionImpl, dispatchType, dispatchBuf);
                 }
-                msgBytes.release();
+                dispatchBuf.release();
             } else {
                 if (EngineLogger.defaultLog.isTraceEnabled()) {
-                    EngineLogger.defaultLog.trace("<{}> >> {}, type={}, input={}", logTag, sessionImpl, msgType, msgBytes);
+                    EngineLogger.defaultLog.trace("<{}> >> {}, type={}, input={}", logTag, sessionImpl, dispatchType, dispatchBuf);
                 }
-                MessageHandler messageHandler = server.getMessageHandlerFactory().getMessageHandler(msgType);
+                MessageHandler messageHandler = server.getMessageHandlerFactory().getMessageHandler(dispatchType);
                 attempted = true;
-                messageHandler.handleRequest(msgBytes, sessionImpl, inByteNum);
+                messageHandler.handleRequest(dispatchBuf, sessionImpl, dispatchBytes);
                 handled = true;
             }
         } finally {
             // 只统计"真的交给了处理器"的那些：willClose 丢弃的一条不算失败也不算成功。
             if (attempted) {
-                server.metrics().onRequestHandled(msgType, System.nanoTime() - startedNS, handled);
+                server.metrics().onRequestHandled(dispatchType, System.nanoTime() - startedNS, handled);
             }
             LogContext.restore(previous);
         }

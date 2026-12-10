@@ -4,6 +4,8 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.google.gson.JsonSyntaxException;
+import com.zyd.game.config.params.ParamEntry;
+import com.zyd.game.config.params.ParamsSnapshot;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -45,25 +47,17 @@ public final class ParamSnapshots {
     /**
      * 读参数快照。
      *
+     * <p><b>解析规则不在这里</b>：{@code params.jsonl} 的格式与判重规则在
+     * {@link com.zyd.game.config.params.ParamsSnapshot}（{@code config-tables}），
+     * 因为 GM 的「读文件一键发布」也用同一份规则，而 GM 不可能依赖本工具（会把 POI 拖进管理端）。
+     * 这里只保留旧方法名，避免调用点（用例、运维脚本的记忆）全部改一遍。
+     *
      * @param file 文件路径
      * @return 参数行（按文件顺序）
-     * @throws IOException 读失败
+     * @throws IOException 读失败或格式不合法（消息带文件名与行号）
      */
-    public static List<ParamRow> readParams(Path file) throws IOException {
-        List<ParamRow> rows = new ArrayList<>();
-        int lineNo = 0;
-        for (String line : readLines(file)) {
-            lineNo++;
-            if (line.isBlank()) {
-                continue;
-            }
-            JsonObject object = objectOf(file, lineNo, line);
-            rows.add(new ParamRow(
-                    stringOf(file, lineNo, object, "table"),
-                    stringOf(file, lineNo, object, "key"),
-                    stringOf(file, lineNo, object, "value")));
-        }
-        return rows;
+    public static List<ParamEntry> readParams(Path file) throws IOException {
+        return ParamsSnapshot.read(file);
     }
 
     /**

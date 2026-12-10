@@ -76,8 +76,18 @@
         <!--
           配置契约（config-schema）已于 2026-12-08 删除：JSONL 读取与清单校验
           搬到了 `com.zyd.game.config.tables`，描述符路径整体下线。
-          misc 是 GM / 跨服 / 游戏服共用的模型层，不该为了几张内容表背上契约模块。
         -->
+        <!--
+          config-tables：只用它的 `com.zyd.game.config.params`（运营参数快照的行类型与解析/判重）。
+          2026-12-09 加：那道规则的第二个使用方是 GM 的「读文件一键发布」，而 GM 不能依赖
+          离线工具（会把 POI 拖进管理端）；放在这一层两边都能引，规则只有一份。
+          代价是 misc 多了一条指向「配置产物模块」的边 —— 它只依赖 gson，不引入存储或通信构件。
+        -->
+        <dependency>
+            <groupId>com.zyd.game</groupId>
+            <artifactId>config-tables</artifactId>
+            <version>${project.version}</version>
+        </dependency>
         <!--
           gson：`misc.writebehind.SpillFormat` 的落盘兜底要用它序列化。
           Apache-2.0，版本由父 pom 统一钉（2.8.9）。它是纯 Java 的 JSON 库，

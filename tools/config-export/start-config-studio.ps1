@@ -4,7 +4,7 @@
     启动 config-studio（本地导表页面）。同一个脚本支持两种布局：
 
       1) 源码树：platform\tools\config-export\start-config-studio.cmd
-         —— 先用 Maven 构建 config-schema + config-export，再从 target\classes 起服务；
+         —— 先用 Maven 构建 config-export（连带 config-tables 等依赖），再从 target\classes 起服务；
       2) 发行包：<包>\bin\start-config-studio.cmd
          —— 直接用包里的 lib\*.jar 起服务，不需要 Maven，也不需要源码。
 
@@ -20,15 +20,17 @@
     为什么是脚本而不是 Java 工具：启动前必须先有 JDK（源码树还要 Maven），这一步只能由
     外部环境驱动（见 copilot-instructions §三 的例外条款）。脚本里不做任何文本改写。
 
-    默认行为：描述符目录 = 源码树下的 platform\export / 发行包下的 <包>\export；
+    默认行为：Luban 工程目录 = 源码树下的 platform\export / 发行包下的 <包>\export
+    （后端按目录里有没有 luban.conf 判断，见 StudioBackends）；
     端口 8765（与 gm 的 17000 错开）；启动后自动打开浏览器；Ctrl+C 停止。
 
 .PARAMETER Port
     监听端口，默认 8765。也接受 --port=<N>（Java 风格参数，便于和文档里的命令对照）。
 
 .PARAMETER Root
-    描述符根目录（页面里也可以再点选）。产物目录不在这里配置：它由描述符根推导为同级的
-    common_conf（找不到 export 锚点时落在所选目录下）。
+    Luban 工程根（含 luban.conf；选它的上级或下级也能识别，最多向上/向下搜 3 层）。
+    产物目录不在这里配置：它由 luban.conf 的导出参数决定，本工程的产物是
+    platform\common_conf\server。
 
 .PARAMETER NoBrowser
     不自动打开浏览器（无头环境、或想自己贴地址时用）。
@@ -302,7 +304,7 @@ else {
     try {
         if (-not $SkipBuild) {
             Write-Host ''
-            Write-Host '构建 config-schema + config-export ...'
+            Write-Host '构建 config-export（连带 config-tables 等依赖）...'
             $mvnArgs = @('-B', '-q', '-pl', ':config-export', '-am')
             if (-not $WithTests) { $mvnArgs += '-DskipTests' }
             $mvnArgs += 'install'
@@ -330,18 +332,18 @@ else {
 }
 
 if (-not (Test-Path -LiteralPath $Root)) {
-    Write-Warning "描述符目录不存在：$Root（服务仍会启动，页面里可以点选其它目录）"
+    Write-Warning "工程目录不存在：$Root（服务仍会启动，页面里可以点选其它目录）"
 }
 else {
-    $descriptorCount = 0
+    $confCount = 0
     try {
-        $descriptorCount = @(Get-ChildItem -LiteralPath $Root -Recurse -Depth 3 -Filter '*.table.xml' -File -ErrorAction SilentlyContinue).Count
+        $confCount = @(Get-ChildItem -LiteralPath $Root -Recurse -Depth 3 -Filter 'luban.conf' -File -ErrorAction SilentlyContinue).Count
     }
     catch {
-        $descriptorCount = 0
+        $confCount = 0
     }
-    if ($descriptorCount -eq 0) {
-        Write-Warning "描述符目录里没有 *.table.xml：$Root（页面里可以再点选；工作簿与描述符放同一个目录）"
+    if ($confCount -eq 0) {
+        Write-Warning "工程目录里没有 luban.conf：$Root（页面里可以再点选；Luban 工程根必须含 luban.conf）"
     }
 }
 

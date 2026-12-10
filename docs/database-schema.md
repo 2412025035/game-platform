@@ -203,6 +203,23 @@ DDL 出处：`platform/db/schema/10-platform_warzone.schema.sql`。设计理由�
 | `RangeConfig` | 仅 `ZONE_RANGE_GROUPED` 用，格式 `min-max,min-max`（闭区间，顺序即组号） |
 | `SourceRuleNote` | GM 由哪条规则生成后微调；直接手填时为空 |
 
+**GM 工作台不直接连库**（2026-12-09）：`platform/gm` 的 `com.zyd.game.gm.warzone` 一律走控制面
+gRPC（`PlacementQueryService` / `PlacementControlService`，实现在 `server-rpc`），因此上面这些表
+只有控制面一个写者。接口与落点：
+
+| 接口 | 读/写到的表 |
+|---|---|
+| `GET /api/gm/warzone/{purpose}/versions` | `warzone_snapshot` / `warzone_group`（内层分组，见 §4.6） |
+| `GET /api/gm/warzone/{purpose}/placement?snapshotVersion=` | `cross_placement_group` + `cross_node_registry` + `cross_shard_lease`（页面要同时回答「归谁 / 那台机器活着吗 / 租约何时到期」） |
+| `GET /api/gm/warzone/nodes`、`GET /leases?nodeId=` | `cross_node_registry` / `cross_shard_lease` |
+| `POST /api/gm/warzone/{purpose}/placement` | 乐观锁写 `cross_placement_revision` → `cross_placement_publication` → `cross_placement_group` |
+| `POST /api/gm/warzone/{purpose}/{snapshotVersion}/shards/{groupIndex}/switchover` | `cross_shard_lease` 置 `MIGRATING` 并把 `OwnerEpoch` +1 |
+
+默认关闭（`gm.warzone.enabled=false`，关闭时接口 404）；开启后 `gm.warzone.control.host` / `port`
+缺失即**启动失败**（没有控制面就没有任何可查可改的东西，静默退化成「接口在、查不到」更难查）。
+发布/切主失败走 200 + 结论体（`published=false` / `accepted=false`）：乐观锁冲突是可预期结果，
+映射成 5xx 会让运维以为控制面挂了。
+
 `cross_placement_policy.PinOverrides` 的文本格式（避免一个 JSON 解析依赖）：
 
 ```
@@ -377,21 +394,43 @@ DDL 出处：`platform\db\schema\13-platform_gm.schema.sql`，建库在 `00-serv
 DDL 出处：`platform/db/schema/13-platform_gm.schema.sql`；写模式登记（APPEND-ONLY）在
 `misc` 的 `PlatformWriteModes`，由 `mainserver` 的 `StorageModeCoverageTest` 双向守门。
 
-### 4.6e `platform_config` 的运营参数两张表（2026-11-27 加，DDL 在 `schema/11-platform_config.schema.sql`）运营参数（活动开关、消耗、概率这类「策划随时要改、又不能发版」的键）拆成**两张表、各自一个写者**：
+**真实库用例**（驱动只在测试作用域，缺省跳过）：
+
+```powershell
+mvn -o -Preal-db-tests -f misc/pom.xml test -Dplatform.db.properties=<仓库外的 properties>
+```
+
+它自建夹具库 `platform_test_permit` 并执行 `13-platform_gm.schema.sql`（**不碰** `platform_gm`）。
+判据：`JdbcPermitExpansionEventStoreDbTest` 5 条（列顺序/类型往返/中文模块名/分页/过滤 +
+writer 从入队到落库整条链路）；敏感性：把 `FromPermit`/`ToPermit` 对调 → 该用例 1:1 红。
+
+### 4.6e `platform_config` 的运营参数三张表（2026-11-27 加；2026-12-09 加发布记录）
+
+运营参数（活动开关、消耗、概率这类「策划随时要改、又不能发版」的键）按**写入路径**分表，
+每条路径一个写者：
 
 | 表 | 写者 | 用途 |
 |---|---|---|
-| `config_param` | **只有导出流程**（GM 只读） | base 值；带导出批次号 `Version` 与 `UpdatedAtMs` |
+| `config_param` | **导出流程 或 GM 一键发布**（见下） | base 值；带批次号 `Version` 与 `UpdatedAtMs` |
 | `config_override` | **只有 GM** | 临时覆盖；带 `Operator` / `Reason` / `ExpireAtMs`，撤销 = `IsActive=0`（不删行） |
+| `config_param_publish` | **只有 GM 一键发布** | 每次发布一行：批次号、来源、sha256、解析/写入行数、操作员、原因 |
 
 生效值 = `override ?? base`，读取侧两条查询在内存合并（`CommonConfigCache` 已是「读快照 + 失败保留旧值」）。
+
+**`config_param` 为什么现在有两个写者**（2026-12-09 用户定）：线上救火不想再走
+「导出 → 生成增量 SQL → 人工执行 → 通知」四步，于是 GM 也能写 base。
+两条路都遵守同一套规则：**只写变化行**（值没变的不碰 `UpdatedAtMs`）、批次号整批一个、
+`config_override` 一行都不碰。GM 那条额外在**同一个事务**里写 `config_param_publish` ——
+没有这条记录，事后无法回答「这批是导出写的，还是 GM 从哪个文件推的」。
+**这也是这张表存在的唯一理由**：`config_param` 本身没有「谁改的」列，只留最后写者会丢历史。
 
 **为什么不是一张表加「来源」列**：两个写者的生命周期不同 —— base 是整批覆盖，override 是单点、有到期。
 混在一起之后「这一行为什么是这个值」只能靠列的组合去猜，猜错的表现就是「我导了库怎么没生效」。
 
-四条硬规则（工具强制）：① base 只有一个写者；② GM 只能改 schema 标了 `hotfix=true` 的键；
-③ override 必须有 `ExpireAtMs`（**列上没有默认值**，「永不到期」必须是显式写下的数，不能是漏填）；
-④ 导出时必须报告被遮蔽的键。
+五条硬规则（工具与库脚本强制）：① `config_param` 只由那两条路径写，`config_override` 只由 GM 写；
+② GM 改覆盖只能改 schema 标了 `hotfix=true` 的键；③ override 必须有 `ExpireAtMs`
+（**列上没有默认值**，「永不到期」必须是显式写下的数，不能是漏填）；
+④ 发布时必须报告被遮蔽的键；⑤ GM 发布默认 dry-run，且路径模式只允许配置里列出的根目录。
 
 已知边界：**同一 `(Env, TableName, ParamKey)` 同时最多一条 `IsActive=1`**，而 MySQL 5.7 没有部分索引
 —— 这条由 GM 的写入路径保证（新增前先把旧的置 0），越界用 DDL 文件末尾的两条校验 SQL 查出来
@@ -400,6 +439,13 @@ DDL 出处：`platform/db/schema/13-platform_gm.schema.sql`；写模式登记（
 **实测**（2026-11-27，本机 MySQL 5.7.44）：`schema/11-platform_config.schema.sql` 连跑两遍退出码都是 0
 （幂等），`platform_config` 现有 4 张表，`config_override` 的 10 列与类型/可空性/默认值全部符合预期
 （`ExpireAtMs` 的 `column_default` 为 `NULL`，即无默认值）。
+
+**实测**（2026-12-09，加 `config_param_publish` 之后）：`misc` 的
+`JdbcConfigParamBaseWriterTest`（8 条真库）与 `gm` 的 `GmParamPublishDbTest`（4 条真库）
+在新建的 `platform_test_configparambase` / `platform_test_gm_parampublish` 上全绿；
+覆盖了「`config_param.Version` 与 `config_param_publish.BatchVersion` 是同一个数」、
+「未变化的行 `UpdatedAtMs` 不被刷新」、「第二次发同一份文件不产生新批次也不写记录」。
+敏感性验证：把「只写变化行」改成整批写，`secondPublishOnlyTouchesTheRowsThatChanged` 立刻红。
 
 ### 4.6f `platform_config` 的内容表快照表（2026-12-08 加，DDL 在 `schema/11-platform_config.schema.sql`）
 
@@ -424,6 +470,29 @@ DDL 出处：`platform/db/schema/13-platform_gm.schema.sql`；写模式登记（
 → 游戏服按 id 读本表 → 解包 → 校验 → 原子替换。逐台结论由 GM 展示（一台失败不影响其余台）。
 
 写模式登记：`PlatformWriteModes` 里是 **IMMEDIATE**（GM 切完，游戏服立刻要能读到）。
+
+**校验 SQL**（部署后跑；第 1 条必须返回 0 行，第 2 条只在「该环境一份生效快照都没有」时返回行）：
+
+```sql
+-- 1) 同一环境多个生效快照 —— 有人绕过了应用侧的单条条件 UPDATE
+SELECT Env, COUNT(*) AS ActiveRows FROM config_snapshot
+ WHERE IsActive = 1 GROUP BY Env HAVING COUNT(*) > 1;
+
+-- 2) 有快照但一份都没生效的环境（只在首次上传前、或有人手工清过指针时出现）
+SELECT s.Env, COUNT(*) AS RowsWithoutActive FROM config_snapshot s
+ WHERE NOT EXISTS (SELECT 1 FROM config_snapshot a WHERE a.Env = s.Env AND a.IsActive = 1)
+ GROUP BY s.Env;
+
+-- 3) 当前生效的是哪一份（与游戏服启动日志的 snapshot= 核对）
+SELECT Env, SnapshotId, Bytes, Operator, CreatedAtMs FROM config_snapshot WHERE IsActive = 1;
+```
+
+**实测**（2026-12-09，本机 MySQL 5.7.44）：`JdbcConfigSnapshotStoreTest`（10 条）覆盖
+「切换把同环境其它行置 0」「重复上传同 id 只更新审计字段」「列表按上传时刻倒序」；
+`ConfigSnapshotDbEndToEndTest`（4 条）走「上传 → 切换 → 游戏服按 id 读库 → 解包 → 校验 → 装载」全链路；
+`GmConfigTableSnapshotDbTest`（5 条）验证 GM 上传写库与 apply 逐台结论。
+敏感性验证：把 ACTIVE 那句 SQL 改成「先 `UPDATE ... SET IsActive=0 WHERE Env=?` 再置 1」，
+`JdbcConfigSnapshotStoreTest` 的切换用例立刻红（两步之间没有任何生效行）。
 
 
 ### 4.6g 玩家分片库的 `user_mail`（2026-11-30 加；2026-12-03 改属玩家分片，DDL 在 `schema/20-user_z.schema.sql`）
@@ -964,6 +1033,33 @@ mvn -o install -Preal-db-tests `
   -Dwarzone.db.properties=%TEMP%\warzone-db.properties  `
   -Dgm.db.properties=%TEMP%\gm-db.properties
 ```
+
+**另一种做法：一个库装全部 schema，properties 指向同一个库**（2026-12-09 实测）。
+适合「只想一条命令跑完全部真库用例、又不想维护三份文件」的验证场景（不要用于生产）：
+
+```powershell
+# 建一个空库，然后按文件名顺序应用 schema（00 只建库，单独执行；其余都落到这个库）
+#   05-resource → 06-resource → 10-platform_warzone → 11-platform_config
+#   → 13-platform_gm → 20-user_z → 92-resource.local-overlay
+# 实测：7 个脚本退出码全 0，得到 42 张表；warzone_rule* / config_snapshot / cross_shard_lease 都在。
+# 跑全量（未给 warzone.db.properties 时 server-rpc 回退到 platform.db.properties，所以一个键就够）：
+mvn -o clean install -Preal-db-tests `
+  -Dplatform.db.properties=%TEMP%\verifyall.db.properties `
+  -Dgm.db.properties=%TEMP%\verifyall.db.properties
+```
+
+实测（2026-12-09）：全量 **3443 条用例**，`server-rpc` 232 条全绿、`mainserver` 1025 条全绿；
+只给 `-Dplatform.db.properties` 时 `gm` 有 **11 条审计用例被跳过**（`JdbcAuditStoreTest` 认
+`gm.db.properties`），补上 `-Dgm.db.properties` 后单独跑 `-pl gm` 是 **200 条 / 0 跳过**。
+留底 `platform-results/2026-12-09_config-snapshot-db-verify/`。
+
+**两条代价**（都实测过）：
+
+- **warzone 真库用例会写行、不幂等**：`JdbcPlacementStoreTest` 断言「第一条 placement 的 Version 是 1」，
+  在同一个库上第二次跑会读到残留（实测 `expected:<1> but was:<7>`）。合并库只用于一次性验证，
+  重跑前先重建库；
+- 合并库只有一套 `lower_case_table_names` 与库级 collation，「分库部署」本身（每个库各自的
+  collation）测不出来 —— 生产前仍要用三份 properties 各指各的库跑一次。
 
 **`-Preal-db-tests` 不能省**（2026-11-30 实测）：`misc` 的 `pom.xml` 把 JDBC 驱动放在该 profile 的
 测试作用域里（MySQL Connector/J 是 GPL-2.0，不能进默认依赖）。省掉它时 `misc` 是

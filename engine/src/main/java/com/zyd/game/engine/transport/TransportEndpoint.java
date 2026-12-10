@@ -1,5 +1,6 @@
 package com.zyd.game.engine.transport;
 
+import com.zyd.game.engine.transport.compression.CompressionConfig;
 import com.zyd.game.engine.transport.tls.TlsConfig;
 import com.zyd.game.engine.transport.udp.UdpConfig;
 import com.zyd.game.engine.transport.kcp.KcpConfig;
@@ -60,12 +61,29 @@ public final class TransportEndpoint {
      */
     private final KcpConfig kcp;
 
+    /**
+     * 出站压缩配置；{@code null} = 没写 {@code compression} 块 = 不压缩（默认）。
+     * <p>
+     * <b>它只管出站</b>：服务端永远能收压缩帧（入站解压不受此开关控制）。
+     * 见 {@link CompressionConfig}。
+     */
+    private final CompressionConfig compression;
+
     public TransportEndpoint(String label, int port, TlsConfig tls, UdpConfig udp, KcpConfig kcp) {
+        this(label, port, tls, udp, kcp, null);
+    }
+
+    /**
+     * @param compression 出站压缩配置；{@code null} = 关闭（默认）
+     */
+    public TransportEndpoint(String label, int port, TlsConfig tls, UdpConfig udp, KcpConfig kcp,
+            CompressionConfig compression) {
         this.label = label;
         this.port = port;
         this.tls = tls;
         this.udp = udp;
         this.kcp = kcp;
+        this.compression = compression;
     }
 
     /** 诊断用标识（{@code transportEngines[0]} / {@code 默认（未配置 transportEngines）}）。 */
@@ -105,6 +123,20 @@ public final class TransportEndpoint {
     /** 本端点是否要加密。{@code false} 是默认值。 */
     public boolean isTlsEnabled() {
         return tls != null;
+    }
+
+    /** 出站压缩配置；{@code null} = 不压（默认）。 */
+    public CompressionConfig compression() {
+        return compression;
+    }
+
+    /**
+     * 本端点是否<b>启用出站压缩</b>（{@code compression.enabled: true}）。
+     * <p>
+     * 注意它<b>不影响入站</b>：压缩请求永远能被解开，与这个开关无关。
+     */
+    public boolean isCompressionEnabled() {
+        return compression != null && compression.enabled();
     }
 
     @Override

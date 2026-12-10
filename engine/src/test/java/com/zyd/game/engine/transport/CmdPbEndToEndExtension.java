@@ -55,8 +55,20 @@ public class CmdPbEndToEndExtension extends Extension {
     public void destroy() {
     }
 
+    /** 触发"大响应"的探针值（见 {@link #LARGE_RESPONSE_TEXT}）；其它值不受影响。 */
+    public static final int COMPRESSION_PROBE_VALUE = 1000;
+
+    /** 探针值对应的大段可压文本（512 字节 'z'）：用来让响应体足够大、压缩才看得出效果。 */
+    public static final String LARGE_RESPONSE_TEXT = "z".repeat(512);
+
     /**
      * 处理一条 {@link CmdWireFixture#CMD} 请求：回 {@code value + 1}。
+     *
+     * <p>
+     * <b>探针分支</b>（{@code value == COMPRESSION_PROBE_VALUE}）：额外把 {@code text} 填成 512 字节，
+     * 让响应体足够大 —— 帧压缩的 S3（出站压缩）必须用大响应才观察得到，
+     * 小响应按"压完更大就回落"的判据本来就该发明文。
+     * 其它值（既有用例用的 7 / 41）行为不变，所以那些用例的逐字节断言仍然成立。
      *
      * @param cmd     命令字（由分发器传入，等于 {@link CmdWireFixture#CMD}）
      * @param request 已反序列化的请求（字段 {@code value}）
@@ -64,8 +76,12 @@ public class CmdPbEndToEndExtension extends Extension {
      */
     @ListenCmdPbRequest(CmdWireFixture.CMD)
     public void onRequest(String cmd, Message request, Session session) {
+        int value = request.getInt(CmdWireFixture.FIELD_VALUE);
         ProtobufMessage response = ProtobufMessage.create(CmdWireFixture.RESPONSE_CLASS);
-        response.putInt(CmdWireFixture.FIELD_VALUE, request.getInt(CmdWireFixture.FIELD_VALUE) + 1);
+        response.putInt(CmdWireFixture.FIELD_VALUE, value + 1);
+        if (value == COMPRESSION_PROBE_VALUE) {
+            response.putString(CmdWireFixture.FIELD_TEXT, LARGE_RESPONSE_TEXT);
+        }
         sendCmdPbResponse(cmd, response, session);
     }
 }

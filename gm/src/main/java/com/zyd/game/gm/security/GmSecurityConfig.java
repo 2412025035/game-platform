@@ -171,6 +171,10 @@ public class GmSecurityConfig {
                         .hasRole(ROLE_OPERATOR)
                         .requestMatchers(HttpMethod.DELETE, "/api/gm/config-params/**")
                         .hasRole(ROLE_OPERATOR)
+                        // 参数一键发布是写（2026-12-09）：写的是 base（永久生效），
+                        // 必须 GM_OPERATOR；GET 不存在这条路径，所以不会挡到读。
+                        .requestMatchers(HttpMethod.POST, "/api/gm/config-params/**")
+                        .hasRole(ROLE_OPERATOR)
                         // 内容表上传是写操作：它会把一份快照存进服务器并给出「reload_tables」命令。
                         // 只读角色能传文件等于能安排一次线上替换，权限必须抬到 GM_OPERATOR。
                         .requestMatchers(HttpMethod.POST, "/api/gm/config-tables", "/api/gm/config-tables/**")

@@ -97,6 +97,13 @@ module com.zyd.game.misc {
     requires com.zyd.game.data;
 
     /**
+     * 运营参数快照（{@code params.jsonl}）的行类型与解析/判重：
+     * {@code misc.configparam.publish} 的写入器接收的就是它的行对象，GM 的「读文件一键发布」
+     * 也用同一份解析规则。该模块只依赖 gson，不引入存储或通信构件。
+     */
+    requires com.zyd.game.config.tables;
+
+    /**
      * JSONL 落盘兜底（{@code misc.writebehind.SpillFormat}）用它做序列化。
      * gson 2.8.6 起自带 module-info，模块名是 {@code com.google.gson}（不是按文件名推导的 gson）。
      */

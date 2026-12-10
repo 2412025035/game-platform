@@ -59,6 +59,60 @@ public abstract class SessionImpl implements Session, SessionIdleView {
 	 * 而空闲判定只关心"最近一次"的量级，丢一次更新不影响结论。
 	 */
 	private volatile long latestRqstTimeNS;
+	/**
+	 * 对端是否用<b>压缩帧</b>（类型 103）发过请求（帧压缩 S3，2026-12-09）。	 * <p>
+	 * <b>它是"响应跟随请求"的唯一依据</b>：只有为 {@code true} 的会话，服务端才可能把响应压回去。
+	 * 从没发过 103 的客户端永远拿到明文 —— 这正是"服务端先上线不会造成连不上"的实现方式
+	 * （见 {@code docs/07-frame-compression.md} 第七节）。
+	 * <p>
+	 * <b>单向锁存</b>：一旦为 {@code true} 就不回退。客户端中途停止发压缩帧仍然能解明文响应
+	 * （它的解码器必须两种都支持），所以不需要"降级"逻辑；反过来若允许回退，
+	 * 一次判定失误就会把压缩帧发给只认明文的客户端。
+	 * <p>
+	 * {@code volatile}：写发生在 Netty IO 线程（解包成功后），读发生在同一线程的响应写出路径
+	 * 与业务线程的 {@code sendResponse} 路径。
+	 */
+	private volatile boolean peerSupportsCompression;
+
+	/**
+	 * 解压预算（帧压缩 S1 的安全边界，2026-12-09）：每个会话每秒最多允许解出这么多字节。
+	 *
+	 * <p>
+	 * <b>为什么需要它</b>（实测数字）：Deflate 的放大倍数很高 —— 服务端入站单帧上限默认 8 KB
+	 * （{@code tcpInByteNumLimit}），而解压上限是 1 MB，也就是<b>128 倍</b>；
+	 * inflate 的速度约 <b>1 GB/s</b>（实测 64 KB ≈ 52 µs），所以 1 MB 只花 ~1 ms。
+	 * 单看一帧无所谓，但攻击者可以每秒发几百帧 → 单连接就能把 EventLoop 占满。
+	 * 8 MB/秒 的预算把每个会话的 inflate 成本钉在 ~8 ms/秒（单核 1% 以内），
+	 * 同时远大于任何正常玩法（正常的上行请求是几十 KB 量级）。
+	 *
+	 * <p>
+	 * <b>1 秒窗口、近似计数</b>：窗口起点用 {@code volatile} 读、计数用原子累加，
+	 * 多个 IO 线程同时跨窗口时可能多放行一次窗口的量 —— 这是刻意的：
+	 * 这是一个<b>上限</b>而不是计费，多放行一个窗口不会造成问题，而为了精确性加锁会把
+	 * 每帧都放到锁上。
+	 */
+	public static final int INFLATE_BUDGET_BYTES_PER_SECOND = 8 * 1024 * 1024;
+
+	private volatile long inflateWindowStartNS;
+	private final java.util.concurrent.atomic.AtomicLong inflateBytesInWindow =
+			new java.util.concurrent.atomic.AtomicLong();
+
+	/**
+	 * 尝试为本帧扣一次解压预算（<b>必须在 inflate 之前调用</b>）。
+	 *
+	 * @param declaredBytes 压缩帧里声明的解压后字节数
+	 * @return {@code true} = 本秒预算够；{@code false} = 超预算，调用方应<b>丢这一帧</b>
+	 */
+	public boolean tryChargeInflate(int declaredBytes) {
+		long now = System.nanoTime();
+		long start = inflateWindowStartNS;
+		if (start == 0L || now - start >= 1_000_000_000L) {
+			inflateWindowStartNS = now;
+			inflateBytesInWindow.set(0);
+		}
+		long used = inflateBytesInWindow.addAndGet(Math.max(0, declaredBytes));
+		return used <= INFLATE_BUDGET_BYTES_PER_SECOND;
+	}
 	private long latestIdleTriggerTimeNS;
 	private ConcurrentHashMap<Class<?>, Object> propMap;
 	private MsgSeqGenerator rqstSeqGenerator;
@@ -223,6 +277,26 @@ public abstract class SessionImpl implements Session, SessionIdleView {
 	@Override
 	public long getRegisterTimeNS() {
 		return registerTimeNS;
+	}
+
+	/**
+	 * 标记"对端用压缩帧（103）发过请求"（帧压缩 S3）。
+	 * <p>
+	 * 由 {@code AbstractInboundHandler} 在<b>解包成功之后</b>调用；之后 {@code sendResponse}
+	 * 才可能把响应压回去。幂等，且单向（见字段注释）。
+	 */
+	public void markPeerSupportsCompression() {
+		this.peerSupportsCompression = true;
+	}
+
+	/**
+	 * 对端是否发过压缩请求；{@code false} = 响应必须是明文（默认）。
+	 * <p>
+	 * 注意"没发过 103"不等于"不支持 103"（客户端可能只是想省 CPU）。所以它是
+	 * <b>保守判据</b>：不知道就发明文。
+	 */
+	public boolean peerSupportsCompression() {
+		return peerSupportsCompression;
 	}
 
 	@Override

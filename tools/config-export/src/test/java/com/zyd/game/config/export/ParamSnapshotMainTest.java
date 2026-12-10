@@ -1,5 +1,6 @@
 package com.zyd.game.config.export;
 
+import com.zyd.game.config.params.ParamEntry;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.Workbook;
@@ -38,7 +39,7 @@ public class ParamSnapshotMainTest {
                 new String[] {"activity", "bKey", "2"},
                 new String[] {"activity", "aKey", "3"});
 
-        List<ParamRow> rows = ParamSnapshotMain.read(xlsx, null);
+        List<ParamEntry> rows = ParamSnapshotMain.read(xlsx, null);
 
         assertEquals(3, rows.size());
         assertEquals("activity.aKey", rows.get(0).id());
@@ -98,7 +99,7 @@ public class ParamSnapshotMainTest {
                 new String[] {"表", "键", "值"},
                 new String[] {"item", "b", "2"},
                 new String[] {"activity", "a", "1"});
-        List<ParamRow> rows = ParamSnapshotMain.read(xlsx, null);
+        List<ParamEntry> rows = ParamSnapshotMain.read(xlsx, null);
 
         Path first = Files.createTempFile("params-", ".jsonl");
         Path second = Files.createTempFile("params-", ".jsonl");
@@ -107,11 +108,11 @@ public class ParamSnapshotMainTest {
         assertArrayEquals("两次导出必须逐字节相同",
                 Files.readAllBytes(first), Files.readAllBytes(second));
 
-        List<ParamRow> readBack = ParamSnapshots.readParams(first);
+        List<ParamEntry> readBack = ParamSnapshots.readParams(first);
         assertEquals(rows, readBack);
     }
 
-    private static void write(Path out, List<ParamRow> rows) throws IOException {
+    private static void write(Path out, List<ParamEntry> rows) throws IOException {
         ParamSnapshotMain.writeJsonl(out, rows);
     }
 

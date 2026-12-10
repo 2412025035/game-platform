@@ -109,6 +109,7 @@ module com.zyd.game.engine {
     exports com.zyd.game.engine.transport.websocket;
     exports com.zyd.game.engine.transport.udp;
     exports com.zyd.game.engine.transport.kcp;
+    exports com.zyd.game.engine.transport.compression;
 
     exports com.zyd.game.engine.handler;
     exports com.zyd.game.engine.handler.admin;

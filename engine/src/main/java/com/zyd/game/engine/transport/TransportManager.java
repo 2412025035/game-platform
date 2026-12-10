@@ -219,8 +219,19 @@ public class TransportManager extends ListCommand {
 			}
 			// tls 为 null（没写 tls 块）= 明文。TLS 上下文的构造在引擎构造器里，
 			// 所以证书配错会在这一行就抛出来 —— 那时一个端口都还没绑。
+			// 出站压缩：取值非法必须在启动期失败（SnakeYAML 绑定期只会报"Cannot create property"，
+			// 看不出是哪个键写错），且要在建引擎之前 —— 那时还一个端口都没绑。
+			if (entry.getCompression() != null) {
+				try {
+					entry.getCompression().validate();
+				} catch (IllegalArgumentException e) {
+					throw new IllegalStateException("<TransportManager> " + where + " 的 compression 配置非法："
+							+ e.getMessage(), e);
+				}
+			}
 			engines.add(createTransportEngine(server, engineClass,
-					new TransportEndpoint(where, entry.getPort(), entry.getTls(), entry.getUdp(), entry.getKcp())));
+					new TransportEndpoint(where, entry.getPort(), entry.getTls(), entry.getUdp(), entry.getKcp(),
+							entry.getCompression())));
 		}
 		return engines;
 	}

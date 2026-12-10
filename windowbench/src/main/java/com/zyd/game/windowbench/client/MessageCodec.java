@@ -114,6 +114,27 @@ public final class MessageCodec {
      * 扩展消息，带序号（帧里多 4 字节序号，见 {@link #encode(byte, int, String, byte[])}）。
      */
     public static final byte TYPE_EXTENSION_WITH_SEQ = 4;
+    /**
+     * 压缩外层（帧压缩，与服务端 {@code MessageTypes.COMPRESSED_ENVELOPE} 同值）。
+     * <p>
+     * 帧体 = {@code [1字节内层类型][4字节解压后长度][Deflate 数据]}；内层数据是
+     * "原本跟在类型字节之后的那些字节"（{@code [seq?][cmdLen][cmd][payload]}）。
+     * 完整规则见 {@code platform/engine/docs/07-frame-compression.md}。
+     * <p>
+     * <b>只允许一层</b>：内层类型不能又是 103（服务端会拒）。
+     */
+    public static final byte TYPE_COMPRESSED_ENVELOPE = 103;
+
+    /**
+     * 解压帧允许的最大明文（1 MB，与服务端 {@code CompressedEnvelope.DEFAULT_MAX_PLAIN_BYTES} 一致）。
+     * <p>
+     * 两端必须同值：本站用在压测端上拒绝"超过上限"的压缩帧——如果放宽，
+     * 就会测出"服务端丢帧、压测端却以为正常"的假通过。
+     */
+    public static final int MAX_DECOMPRESSED_BYTES = 1024 * 1024;
+
+    /** 压缩外层的头部字节数：1 内层类型 + 4 解压后长度。 */
+    public static final int COMPRESSED_HEADER_BYTES = 5;
 
     private MessageCodec() {
     }
@@ -237,6 +258,100 @@ public final class MessageCodec {
     }
 
     /**
+     * 编码一帧，<b>必要时压成压缩外层</b>（帧压缩 S2，2026-12-09）。
+     *
+     * <p>
+     * <b>默认不压缩</b>：{@code minBodyBytes <= 0} 时行为与 {@link #encode(byte, int, String, byte[])}
+     * <b>逐字节一致</b>（压测的 base 线必须是这样，否则历史数据不可比）。
+     *
+     * <p>
+     * 压不压不是"看配置"就完事，还要看<b>压完是否真的更小</b>：压缩外层多 5 字节头
+     * （1 内层类型 + 4 解压后长度），所以判据是 {@code compressed.length + 5 < innerBody.length}。
+     * 用 {@code compressed.length < innerBody.length} 会出现"压完更大还照发"。
+     *
+     * @param msgType      内层消息类型（2 / 4 / 3 …）
+     * @param seq          序号（只有 {@link #TYPE_EXTENSION_WITH_SEQ} 允许非 0）
+     * @param cmd          命令号
+     * @param payload      载荷
+     * @param minBodyBytes 内层体达到多少字节才考虑压缩；{@code <= 0} = 关闭压缩
+     * @return 一帧字节（可能已压缩）
+     */
+    public static byte[] encodeMaybeCompressed(byte msgType, int seq, String cmd, byte[] payload,
+            int minBodyBytes) {
+        byte[] plain = encode(msgType, seq, cmd, payload);
+        if (minBodyBytes <= 0) {
+            return plain;
+        }
+        // 内层体 = 类型字节之后的部分
+        int innerOffset = LENGTH_FIELD_BYTES + 1;
+        int innerLength = plain.length - innerOffset;
+        if (innerLength < minBodyBytes) {
+            return plain;
+        }
+        byte[] inner = new byte[innerLength];
+        System.arraycopy(plain, innerOffset, inner, 0, innerLength);
+        byte[] compressed = deflate(inner);
+        if (!worthCompressing(compressed.length, innerLength)) {
+            return plain;
+        }
+        int length = 1 + 1 + 4 + compressed.length;
+        byte[] out = new byte[LENGTH_FIELD_BYTES + length];
+        writeInt(out, 0, length);
+        int at = LENGTH_FIELD_BYTES;
+        out[at++] = TYPE_COMPRESSED_ENVELOPE;
+        out[at++] = msgType;
+        writeInt(out, at, innerLength);
+        at += 4;
+        System.arraycopy(compressed, 0, out, at, compressed.length);
+        return out;
+    }
+
+    /**
+     * 压完是否值得发压缩帧（<b>纯函数</b>，边界可直接单测）。
+     *
+     * <p>
+     * 判据必须是 {@code compressedLen + HEADER < innerLen}，不是 {@code compressedLen < innerLen} ——
+     * 压缩外层多 5 字节头（1 内层类型 + 4 解压后长度），漏掉它就会出现"压了反而更大还照发"。
+     * 取"相等也不压"（{@code >=} 即回落）：字节数一样时发原帧更省 CPU，也让老客户端少一次解压。
+     *
+     * @param compressedLen Deflate 之后的字节数
+     * @param innerLen      内层体字节数（类型字节之后的部分）
+     */
+    static boolean worthCompressing(int compressedLen, int innerLen) {
+        return compressedLen + COMPRESSED_HEADER_BYTES < innerLen;
+    }
+
+    /**
+     * 一帧（可能是压缩外层）在线上占多少字节。
+     * <p>
+     * 与 {@link #frameSize(byte, String, int)} 同一口径：<b>不真的编码</b>，
+     * 因为压测统计字节数时再编码一次会把分配开销带进被测路径。
+     * 压缩帧的压缩后长度仍然必须实测（Deflate 的压缩率取决于内容），所以这里只回答
+     * "明文帧多少字节"，压缩帧请用 {@code encodeMaybeCompressed(...).length}。
+     */
+    public static int wireSize(byte[] encodedFrame) {
+        return encodedFrame.length;
+    }
+
+    /** 标准 Deflate（与服务端 {@code CompressedEnvelope} 同一算法与默认参数）。 */
+    static byte[] deflate(byte[] plain) {
+        java.util.zip.Deflater deflater = new java.util.zip.Deflater();
+        try {
+            deflater.setInput(plain);
+            deflater.finish();
+            ByteArrayOutputStream out = new ByteArrayOutputStream(Math.max(32, plain.length / 2));
+            byte[] buffer = new byte[1024];
+            while (!deflater.finished()) {
+                int n = deflater.deflate(buffer);
+                out.write(buffer, 0, n);
+            }
+            return out.toByteArray();
+        } finally {
+            deflater.end();
+        }
+    }
+
+    /**
      * 流式帧解码器：把收到的字节喂进来，逐条取出完整消息。
      * <p>
      * 必须是流式的，因为载体不保证边界：
@@ -262,7 +377,12 @@ public final class MessageCodec {
         /**
          * 取出下一条完整消息；数据不足时返回 null（等更多字节）。
          *
-         * @throws IllegalStateException 长度或 cmd 长度非法（流已错位，必须断连重连）
+         * <p>
+         * <b>支持压缩外层（103）</b>：遇到压缩帧先解包，再按<b>内层类型</b>解析，
+         * 返回的 {@link Frame#msgType()} 是内层类型（调用方不需要知道它被压过）。
+         * 解包规则与服务端一致：只允许一层、解压后长度必须等于声明值、上限 1 MB。
+         *
+         * @throws IllegalStateException 长度或 cmd 长度非法、或压缩帧不合法（流已错位，必须断连重连）
          */
         public Frame next() {
             byte[] data = buffer.toByteArray();
@@ -279,33 +399,104 @@ public final class MessageCodec {
                 return null;
             }
             byte msgType = data[LENGTH_FIELD_BYTES];
-            int cursor = LENGTH_FIELD_BYTES + 1;
-            // 序号写不写由消息类型决定，与 encode 侧同一判据（见 TYPE_EXTENSION_WITH_SEQ）
-            int seq = 0;
-            if (msgType == TYPE_EXTENSION_WITH_SEQ) {
-                if (cursor + SEQ_FIELD_BYTES > total) {
-                    throw new IllegalStateException("带序号的帧长度不足: length=" + length
-                            + "（至少需要 " + (1 + SEQ_FIELD_BYTES + CMD_LENGTH_FIELD_BYTES) + " 字节）");
-                }
-                seq = readInt(data, cursor);
-                cursor += SEQ_FIELD_BYTES;
+            byte[] body;
+            if (msgType == TYPE_COMPRESSED_ENVELOPE) {
+                body = unwrap(data, LENGTH_FIELD_BYTES + 1, total);
+                msgType = bodyInnerType;
+            } else {
+                body = new byte[total - (LENGTH_FIELD_BYTES + 1)];
+                System.arraycopy(data, LENGTH_FIELD_BYTES + 1, body, 0, body.length);
             }
-            int cmdLen = data[cursor] & 0xFF;
-            if (cursor + 1 + cmdLen > total) {
-                throw new IllegalStateException(
-                        "非法 cmd 长度: " + cmdLen + "（length=" + length + "，流已错位）");
-            }
-            String cmd = new String(data, cursor + 1, cmdLen, StandardCharsets.US_ASCII);
-            int payloadStart = cursor + 1 + cmdLen;
-            int payloadLength = total - payloadStart;
-            byte[] payload = new byte[payloadLength];
-            System.arraycopy(data, payloadStart, payload, 0, payloadLength);
 
             // 消费掉本条：剩余字节保留给下一次解析（粘包就靠这里循环取完）。
             byte[] rest = new byte[data.length - total];
             System.arraycopy(data, total, rest, 0, rest.length);
             buffer.reset();
             buffer.write(rest, 0, rest.length);
+            return parseBody(msgType, body);
+        }
+
+        /** {@link #unwrap} 的内层类型出参（避免为此分配一个对象）。 */
+        private byte bodyInnerType;
+
+        /**
+         * 拆开压缩外层，返回内层体（{@code [seq?][cmdLen][cmd][payload]}）。
+         * <p>
+         * <b>为什么这些校验要与服务端逐条对齐</b>：本站是"两端实现"，任何一边放宽边界，
+         * 另一边就会在被压测时表现成"偶发丢帧"。这里的每条 throw 都对应服务端的一条拒绝规则。
+         */
+        private byte[] unwrap(byte[] data, int offset, int total) {
+            if (total - offset < 5) {
+                throw new IllegalStateException("压缩帧体不足 5 字节头（length=" + (total - LENGTH_FIELD_BYTES) + "）");
+            }
+            byte innerType = data[offset];
+            if (innerType == TYPE_COMPRESSED_ENVELOPE) {
+                throw new IllegalStateException("压缩帧内层类型不能又是 103（只允许一层）");
+            }
+            int declared = readInt(data, offset + 1);
+            if (declared < 0 || declared > MAX_DECOMPRESSED_BYTES) {
+                throw new IllegalStateException("压缩帧声明长度非法: " + declared
+                        + "（上限 " + MAX_DECOMPRESSED_BYTES + "）");
+            }
+            int start = offset + 5;
+            byte[] plain;
+            java.util.zip.Inflater inflater = new java.util.zip.Inflater();
+            try {
+                inflater.setInput(data, start, total - start);
+                plain = new byte[declared];
+                int off = 0;
+                while (true) {
+                    int n = inflater.inflate(plain, off, declared - off);
+                    off += n;
+                    if (inflater.finished()) {
+                        if (off != declared) {
+                            throw new IllegalStateException("压缩帧实际解出 " + off + " 字节，与声明的 "
+                                    + declared + " 不符");
+                        }
+                        break;
+                    }
+                    if (n == 0 || off == declared) {
+                        throw new IllegalStateException("压缩帧数据不完整（已解 " + off + "/" + declared + "）");
+                    }
+                }
+            } catch (java.util.zip.DataFormatException e) {
+                throw new IllegalStateException("压缩帧 Deflate 数据非法", e);
+            } finally {
+                inflater.end();
+            }
+            bodyInnerType = innerType;
+            return plain;
+        }
+
+        /**
+         * 把"类型之后的那段字节"解析成 {@link Frame}。
+         * <p>
+         * 序号写不写由消息类型决定，与 encode 侧同一判据（见 {@link #TYPE_EXTENSION_WITH_SEQ}）。
+         */
+        private static Frame parseBody(byte msgType, byte[] body) {
+            int cursor = 0;
+            int seq = 0;
+            if (msgType == TYPE_EXTENSION_WITH_SEQ) {
+                if (body.length < SEQ_FIELD_BYTES + CMD_LENGTH_FIELD_BYTES) {
+                    throw new IllegalStateException("带序号的帧长度不足: body=" + body.length
+                            + "（至少需要 " + (SEQ_FIELD_BYTES + CMD_LENGTH_FIELD_BYTES) + " 字节）");
+                }
+                seq = readInt(body, cursor);
+                cursor += SEQ_FIELD_BYTES;
+            }
+            if (body.length < cursor + 1) {
+                throw new IllegalStateException("帧体缺少 cmd 长度字段: body=" + body.length);
+            }
+            int cmdLen = body[cursor] & 0xFF;
+            if (cursor + 1 + cmdLen > body.length) {
+                throw new IllegalStateException(
+                        "非法 cmd 长度: " + cmdLen + "（body=" + body.length + "，流已错位）");
+            }
+            String cmd = new String(body, cursor + 1, cmdLen, StandardCharsets.US_ASCII);
+            int payloadStart = cursor + 1 + cmdLen;
+            int payloadLength = body.length - payloadStart;
+            byte[] payload = new byte[payloadLength];
+            System.arraycopy(body, payloadStart, payload, 0, payloadLength);
             return new Frame(msgType, seq, cmd, payload);
         }
 

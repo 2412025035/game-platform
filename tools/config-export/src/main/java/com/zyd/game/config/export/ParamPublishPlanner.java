@@ -1,5 +1,8 @@
 package com.zyd.game.config.export;
 
+import com.zyd.game.config.params.ParamEntry;
+import com.zyd.game.config.params.ParamsSnapshot;
+
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
@@ -8,7 +11,6 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.TreeMap;
 
 /**
  * <b>把「本次参数快照」变成「一条只写 base 的 SQL + 一份遮蔽报告」</b>。
@@ -68,8 +70,8 @@ public final class ParamPublishPlanner {
             long version,
             long nowMs,
             ZoneId zone,
-            List<ParamRow> current,
-            List<ParamRow> previous,
+            List<ParamEntry> current,
+            List<ParamEntry> previous,
             List<ParamOverride> overrides) {
 
         if (env == null || !env.matches("[A-Za-z0-9_]{1,16}")) {
@@ -87,21 +89,15 @@ public final class ParamPublishPlanner {
 
         // 排序后生成：两次导出同一份数据必须给出逐字节相同的 SQL，
         // 否则 diff 里全是顺序噪声，评审看不出真正的变化。
-        Map<String, ParamRow> ordered = new TreeMap<>();
-        for (ParamRow row : current) {
-            ParamRow dup = ordered.put(row.id(), row);
-            if (dup != null) {
-                throw new IllegalArgumentException(
-                        "参数快照里同一键出现了两次：" + row.id() + "（值 " + dup.value() + " / " + row.value()
-                                + "）；「后一个覆盖前一个」会让同一份文件导出两次结果不同");
-            }
-        }
+        // 判重与排序都交给 ParamsSnapshot：GM 的「读文件一键发布」用的是同一份规则，
+        // 两处各写一遍必然漂移（表现是工具说合法、GM 说这一行重复）。
+        List<ParamEntry> ordered = ParamsSnapshot.uniqueSorted(current);
 
-        List<ParamRow> changed = new ArrayList<>();
+        List<ParamEntry> changed = new ArrayList<>();
         int unchanged = 0;
         int inserted = 0;
         int updated = 0;
-        for (ParamRow row : ordered.values()) {
+        for (ParamEntry row : ordered) {
             String old = prev.get(row.id());
             if (old != null && old.equals(row.value())) {
                 unchanged++;
@@ -116,7 +112,7 @@ public final class ParamPublishPlanner {
         }
 
         List<String> masked = new ArrayList<>();
-        for (ParamRow row : changed) {
+        for (ParamEntry row : changed) {
             ParamOverride override = active.get(row.id());
             if (override != null) {
                 masked.add(maskedLine(row, prev.get(row.id()), override, zone));
@@ -129,9 +125,9 @@ public final class ParamPublishPlanner {
         return new ParamPublishPlan(sql, inserted, updated, unchanged, masked);
     }
 
-    private static Map<String, String> indexPrevious(List<ParamRow> previous) {
+    private static Map<String, String> indexPrevious(List<ParamEntry> previous) {
         Map<String, String> prev = new HashMap<>();
-        for (ParamRow row : previous) {
+        for (ParamEntry row : previous) {
             prev.put(row.id(), row.value());
         }
         return prev;
@@ -158,7 +154,7 @@ public final class ParamPublishPlanner {
         return active;
     }
 
-    private static String maskedLine(ParamRow row, String oldValue, ParamOverride override, ZoneId zone) {
+    private static String maskedLine(ParamEntry row, String oldValue, ParamOverride override, ZoneId zone) {
         String base = oldValue == null ? "(无)" : oldValue;
         return row.id()
                 + "  base=" + base + " → " + row.value()
@@ -172,7 +168,7 @@ public final class ParamPublishPlanner {
             long version,
             long nowMs,
             ZoneId zone,
-            List<ParamRow> changed,
+            List<ParamEntry> changed,
             int inserted,
             int updated,
             int unchanged,
@@ -198,7 +194,7 @@ public final class ParamPublishPlanner {
         sql.append("INSERT INTO `config_param` "
                 + "(`Env`, `TableName`, `ParamKey`, `ParamValue`, `Version`, `UpdatedAtMs`) VALUES\n");
         for (int i = 0; i < changed.size(); i++) {
-            ParamRow row = changed.get(i);
+            ParamEntry row = changed.get(i);
             sql.append("  (").append(literal(env)).append(", ")
                     .append(literal(row.table())).append(", ")
                     .append(literal(row.key())).append(", ")

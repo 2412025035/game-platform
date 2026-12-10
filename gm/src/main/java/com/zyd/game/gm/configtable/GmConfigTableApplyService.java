@@ -9,8 +9,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
 
-import com.zyd.game.rpc.peer.PeerCallClient;
-import com.zyd.game.rpc.peer.PeerCallReply;
+import com.zyd.game.gm.peer.GmPeerCalls;
 
 /**
  * <b>切换生效并通知游戏服</b>：先在库里把生效指针切到目标快照，再逐台调 {@code reload.config}。
@@ -151,21 +150,7 @@ public class GmConfigTableApplyService {
         if (deadlineMs <= 0) {
             throw new IllegalArgumentException("gm.config-tables.apply.deadline-ms 必须为正：" + deadlineMs);
         }
-        return (peer, context) -> {
-            int colon = peer.lastIndexOf(':');
-            if (colon <= 0 || colon == peer.length() - 1) {
-                throw new IllegalArgumentException("对端地址要写成 host:port：" + peer);
-            }
-            String host = peer.substring(0, colon);
-            int port = Integer.parseInt(peer.substring(colon + 1));
-            try (PeerCallClient client = PeerCallClient.connect(host, port, deadlineMs)) {
-                PeerCallReply reply = client.call(RELOAD_OPERATION, context, new byte[0]);
-                if (!reply.ok()) {
-                    throw new IllegalStateException(reply.context("reason") + " " + reply.context("summary"));
-                }
-                String summary = reply.context("summary");
-                return summary == null || summary.isBlank() ? "ok" : summary;
-            }
-        };
+        com.zyd.game.gm.peer.GmPeerCalls.Caller shared = GmPeerCalls.reloadCaller(deadlineMs);
+        return (peer, context) -> shared.call(peer, context);
     }
 }

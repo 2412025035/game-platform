@@ -653,6 +653,16 @@ java -cp "<同上>" com.zyd.game.config.export.ParamPublishMain `
 由 GM 的「运营参数」页面写 `config_override`（有白名单 `gm.params.hotfix-keys`、到期时刻）；
 游戏服读 `生效值 = override ?? base`。白名单之外的键 GM 改不了 —— 「哪些能热改」是策划的决定。
 
+**4）一键发布（GM 读文件 → 写 base → 通知服务器刷新，2026-12-09 加）**
+
+上面第 2 步是「生成 SQL 再人工执行」；救火时更常用的是让 GM 直接把**已经导出好的**
+`params.jsonl` 推上去。接口与键见 §4.3 的「运营参数一键发布」。
+
+与第 2 步的关系：**同一条语义、两个入口** —— 都只写 `config_param`、都只写变化行；
+区别是 GM 这条会在同一个事务里写 `config_param_publish`（谁、从哪个文件、哪一批），
+然后逐台调 `reload.config`（`params=true`）让游戏服立刻重读参数。
+默认 **dry-run**：先看差量与被覆盖遮蔽的键，确认后再发一次 `dryRun=false`。
+
 ### 3.6 actor 额度扩容落库（`com.zyd.game.permitExpansionLogConfigPath`，可选）
 
 actor 的模块并发额度支持**观测驱动自动扩容**（模块覆写 `modulePermitExpansionPolicy()` 才生效；
@@ -667,7 +677,7 @@ actor 的模块并发额度支持**观测驱动自动扩容**（模块覆写 `mo
 | 文件内容 | `url` **必填**（指向 `platform_gm`，见 `db/schema/13-platform_gm.schema.sql`）；`user` / `password` / `driver` 可选；`nodeId` 可选（写进 `NodeId` 列，用来区分是哪台扩的容）。配了但文件不存在、缺 `url`、键名写错（例如 `urlz`）= **启动失败**（写库静默不生效比不写更难查） |
 | 写什么 | `platform_gm.actor_permit_expansion_log`：`OccurredAtMs` / `NodeId` / `Module` / `Profile` / `FromPermit` / `ToPermit` / `DeniedInWindow` / `MaxPermits`，**只增不改** |
 | 判据 | 启动日志 `<ActorPermitExpansionLog> 扩容事件落库已启用，table=actor_permit_expansion_log, nodeId=…`；扩容时日志还有一行 `<ActorModulePermit> EXPANDED module=…, permit=64->96, …` |
-| GM 只读 | `GET /api/gm/actor-permits/expansions?module=&fromMs=&toMs=&limit=&offset=`（默认最近 24 小时、每页 50 行；时间跨度上限 31 天，越界回 400）。**GM 不能改额度**：扩容判据只有游戏进程里有，让 GM 写会让「人工值」与「自动值」互相覆盖 |
+| GM 只读 | GM 界面「额度扩容」页，或 `GET /api/gm/actor-permits/expansions?module=&fromMs=&toMs=&limit=&offset=`（默认最近 24 小时、每页 50 行；时间跨度上限 31 天，越界回 400）。**GM 不能改额度**：扩容判据只有游戏进程里有，让 GM 写会让「人工值」与「自动值」互相覆盖 |
 | 丢了怎么办 | 写不进去（队列满 / 库不可用）时**丢弃并计数**，绝不阻塞上报线程；丢弃会以限流 WARN 打在 `actor-permit-expansion-log` 线程上。所以「GM 里少了一条扩容」可能是真没扩，也可能是落库被丢——看这条 WARN 能区分 |
 
 ### 3.7 玩家邮箱（`com.zyd.game.mailStoreConfigPath`，可选）
@@ -1203,7 +1213,8 @@ bin\gm.bat                                 # 2) 起后端（默认 127.0.0.1:170
 细节见 `gm/README.md` 的「部署包」与 `gm-web/README.md`。
 
 六个页面：概览、操作记录（可筛选/翻页）、用户物品（按 userId 查快照）、物品发放
-（发起 + 按命令 id 查询/重试 + 未定案清单）、运营参数、邮件（发信 / 按玩家查邮箱 / 撤回）。
+（发起 + 按命令 id 查询/重试 + 未定案清单）、运营参数、邮件（发信 / 按玩家查邮箱 / 撤回），
+外加默认关闭的「内容表」「跨服战区」两页（见下）。
 登录表单收集操作员口令，
 存 sessionStorage，按 `Authorization` 头逐请求发送；口令错误或凭据失效时自动回到登录页。
 前端是 Vue + Element Plus，**构建产物提交在仓库里**，`mvn install` 不需要 node。
@@ -1235,6 +1246,66 @@ bin\gm.bat                                 # 2) 起后端（默认 127.0.0.1:170
 进程崩溃最多丢「刷库间隔 + 节拍」内的变更（正常关服不丢，见 `mainserver/docs/own-engine-deployment.md`）。
 业务拒绝是 **HTTP 200 + `status=REJECTED`**，不是 4xx/5xx；只有参数非法（400）与
 依赖不可用（503，原因码含 `ITEM_COMMAND_STORE_NOT_CONFIGURED` / `ITEM_PEER_*`）才是错误状态。
+
+**内容表上传与生效**（`/api/gm/config-tables`，2026-12-07 上传 / 2026-12-09 加「切换生效并通知」，
+**默认关闭**：`gm.config-tables.enabled=false` 时接口 404、页面不可用）：
+
+| 方法 / 路径 | 作用 |
+|---|---|
+| `POST /api/gm/config-tables` | 上传一份目录产物（zip，或含 `manifest.jsonl` 的一组文件）。服务端用**与游戏服同一个** `ConfigManifest` 校验（清单在、每个文件字节数与 sha256 都对、zip 条目不许越界），存到 `gm.config-tables.dir`；配了库时同时写 `platform_config.config_snapshot`。应答含 `snapshotId`（清单哈希的前 12 位，页面显示用的短句柄）、`fullSnapshotId`（完整 64 位，`activate`/`apply` 用它）、`applyCommand`（在目标服手工执行的等价命令） |
+| `GET /api/gm/config-tables` | 列出已入库快照（新的在前） |
+| `POST /api/gm/config-tables/{snapshotId}/activate` | **只切库里的生效指针**，不通知游戏服。给「先切好、确认 `IsActive` 对了再通知」这条顺序 |
+| `POST /api/gm/config-tables/{snapshotId}/apply` | **一步完成线上替换**：先一条 SQL 切指针，再逐台调对端 `reload.config`（context 带 `tablesSnapshotId`）。应答是逐台结论，一台失败不影响其余台 |
+
+配置键：
+
+| 键 | 默认 | 说明 |
+|---|---|---|
+| `gm.config-tables.enabled` | `false` | 总开关；关着时接口不存在 |
+| `gm.config-tables.dir` | `${user.dir}/gm-config-tables` | 上传落盘目录（只落盘、不配库时用；也是「拿来给 `reload_tables` 手工执行」的来源） |
+| `gm.config-tables.max-bytes` | `10485760` | 整次上传的内容上限（所有文件字节数之和）；必须为正 |
+| `gm.config-tables.env` | **无默认** | 快照属于哪个环境（`dev`/`test`/`prod`）。**配了 jdbc 却不配它就拒绝启动** —— 环境不能猜 |
+| `gm.config-tables.jdbc.url` / `.username` / `.password` | 空 | 快照库（`platform_config`）。留空 = 只落本地目录（老行为），此时 `activate`/`apply` 不可用 |
+| `gm.config-tables.apply.peers` | 空 | 要被通知的游戏服，`host:port` 逗号分隔。空 = `apply` 只切库不通知（逐台结论为空列表，不是失败） |
+| `gm.config-tables.apply.token` | 空 | 与对端共用的口令；空 = 不带口令（对端没开校验时可用） |
+| `gm.config-tables.apply.deadline-ms` | `2000` | 单台通知超时；必须为正 |
+
+游戏服侧的对应开关：默认**从库读内容表**（`configSource=db`，见 §3.5），所以 `apply` 之后
+对端只需重新按 `tablesSnapshotId` 读库、解包、校验、原子替换；**通知失败不回退指针** ——
+库里的生效指针已经改了，那一台要么重试 `apply`（换成同一 `snapshotId` 即可，重复调用安全），
+要么在目标服手工执行应答里的 `reload_tables <dir> persist`。
+
+**运营参数一键发布**（`/api/gm/config-params/publish`，2026-12-09 加，**默认关闭**）：
+
+| 方法 / 路径 | 作用 |
+|---|---|
+| `POST /api/gm/config-params/publish` | 读一份 `params.jsonl`（`file` 上传，或 `path` 读 GM 主机上已有的文件），写 `config_param` 的 base + 一条 `config_param_publish` 记录，然后逐台调对端 `reload.config`（`params=true`）让游戏服立刻重读参数 |
+
+要点：
+
+- **默认 `dryRun=true`**：只算差量（新增 / 修改 / 未变）并列出「被 GM 覆盖遮蔽的键」，**不写库**；
+  确认后同一份文件再发一次 `dryRun=false`。
+- **只写变化行**：值没变的行不碰 `UpdatedAtMs`；整份文件都没变时**不占批次号、也不通知**。
+- **补通知**：`force=true` 让「没有变化也通知」—— 用于「参数已经是最新的，但有台服没收到上一次通知」；
+  它不写库，只换一个 `requestId` 重新通知（对端据此重读一次参数）。
+- 应答字段：`applied`、`parsed/inserted/updated/unchanged`、`batchVersion`（没写库时为 null）、
+  `masked`（被覆盖遮蔽，写了也不会立刻生效）、`peers`（逐台结论；一台失败不影响其余台）。
+- `file` 与 `path` 只能给一个；`path` 只允许 `gm.params.publish.allowed-roots` 之内的文件。
+
+配置键（与 `gm.params.*` 是两组，**两个开关必须同时开**：只开发布不开参数会在启动期失败并指名缺哪个键）：
+
+| 键 | 默认 | 说明 |
+|---|---|---|
+| `gm.params.publish.enabled` | `false` | 一键发布总开关；关着时接口 404 |
+| `gm.params.publish.allowed-roots` | 空 | 允许按 `path` 读取的根目录（多个用逗号分隔）。**空 = 只能上传** |
+| `gm.params.publish.max-bytes` | `10485760` | 单次上传/读取的内容上限（运营参数是几十到几百行） |
+| `gm.params.publish.peers` | 空 | 要被通知的游戏服，`host:port` 逗号分隔；空 = 写库但不通知 |
+| `gm.params.publish.token` | 空 | 与对端共用的口令；空 = 不带口令（对端没开校验时可用） |
+| `gm.params.publish.deadline-ms` | `2000` | 单台通知超时；必须为正 |
+
+游戏服侧：收到 `reload.config` 带 `params=true` 时**只刷运营参数缓存**（`GameParamCache`），
+不碰真配置与玩法配置；没接运营参数库的部署会明确回 `UNSUPPORTED_PARAMS`，不会假装刷新成功。
+本地命令 `reload_config` 的语义**没有变**（只刷玩法配置），参数刷新仍走周期或这条发布链路。
 
 审计查询参数：`operator` / `outcome` / `fromMs` / `toMs` / `limit`（上限 200）/
 `offset`；默认最近 24 小时，跨度上限 31 天，越界回 400。详见 `gm/README.md` 的「审计查询」。
@@ -1399,6 +1470,64 @@ KCP 的 `conv` 是 **32 位非零整数，由客户端自己选**：同一客户
 
 > 参考实现：`platform/windowbench/src/test/java/.../tools/RunOwnEngineBaseline.java`
 > 里的 `claimSession`（登录 → 派生 → `rekey` → 发认领帧）。
+
+### 5.5 压缩帧（可选，类型 `103`；服务端已支持**入站**）
+
+服务端从 2026-12-09 起能接收压缩帧（`docs/07-frame-compression.md` 的 S1）。
+**这不是必选项**：客户端不发 `103` 时行为与之前完全一致。想省带宽时按下面实现：
+
+```
+请求（客户端 → 服务端）：把原本的"类型 + 消息体"整体压缩，套一层 103：
++----------------+-------+----------+--------------+------------------+
+| 4 字节长度(大端) | 103   | 内层类型   | 解压后长度(4)  | Deflate 压缩数据   |
++----------------+-------+----------+--------------+------------------+
+长度 = 1(103) + 1(内层类型) + 4(解压后长度) + 压缩数据长度（不含这 4 字节本身）
+```
+
+规则（每条都有服务端用例，写错会被丢帧）：
+
+1. **只允许一层**：内层类型不能又是 `103`；
+2. `解压后长度` 必须**等于**真实解出的字节数（多了少了都视为格式错）；
+3. 解压后上限 **1 MB**（超过即丢帧）；
+4. 压缩数据必须是标准 zlib/Deflate 流（`java.util.zip.Deflater` 默认参数）；
+5. 消息体太小时别压（头开销 5 字节）——建议 ≥ 128 字节才考虑。
+
+**服务端默认只解压、不压缩**（出站字节与改造前一致），所以客户端**必须**能解析未压缩的响应帧。
+客户端侧的解包参考实现见 `platform/windowbench/src/main/java/.../client/MessageCodec`
+（`TYPE_COMPRESSED_ENVELOPE` 与 `Decoder#next` 的 103 分支，拒绝规则与服务端逐条对齐）。
+
+> 被拒的压缩帧是**丢这一帧**（不关会话），服务端计数在 `EngineMetrics.onCompressedFrame(false, ...)`。
+> 若你看到连接还在但请求没反应，先查这个计数与 `WARN` 日志里的 `frameBytes`。
+
+### 5.6 让服务端也压缩响应（可选，维护端开开关）
+
+要在某个端点上启用出站压缩：
+
+```yaml
+transportEngines:
+  - className: com.zyd.game.engine.transport.kcp.KcpNettyEngine
+    port: 7000
+    compression:
+      enabled: true
+      level: 1                 # 默认 1；6 在 protobuf 上多花 4.3 倍 CPU 只多 7% 压缩率
+      minBodyBytes: 512        # 默认 512；更小的包"省下的字节"太贵（见 07 号文档的实测表）
+      maxCompressBytes: 65536  # 大于它不压（同步压缩会占 EventLoop）
+```
+
+启用后仍遵守**响应跟随请求**：
+
+| 客户端行为 | 收到的响应 |
+|---|---|
+| 只发明文 | **明文**（与不开压缩逐字节一致） |
+| 发过任意一条压缩请求 | 之后一律 `103`（单向锁存；解压后与明文响应逐字节相同） |
+
+两条限制都是刻意的：
+- **广播不压**：一次响应发给 N 个人时，只要有一个会话没发过压缩帧，整份响应发明文 ——
+  "每个收件人看到同样的字节"比省那点带宽重要；
+- **小响应不压**：压完更大就回落（判据 `compressed + 5 < body`）。
+
+取值写错（`level` 不在 0..9、`minBodyBytes` 为负、`maxCompressBytes <= 0`）是**启动期失败**，
+错误消息会点名是哪个端点的哪一项。
 
 ---
 

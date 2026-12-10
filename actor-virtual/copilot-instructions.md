@@ -5,6 +5,16 @@
 > `minWindowFactor` 与 8 个回收微调键已移除（写出来会按未知属性**启动期失败**）。
 > 模块额度不足时由 `ModulePermitGate` 的等待队列唤醒，不再 `parkNanos(1ms)` 轮转。
 > 详见 `platform/docs/actor-improvement-and-config-simplification-plan-2026-12-04.md`。
+>
+> **2026-12-09 定稿（尚未落地，开工前必读）**：执行资源维度将从「按 actor 类型分档位」改为
+> 「按服务等级分 lane」——`ActorRuntimeProfile`（`GLOBAL` / `SWORN`）替换为 `ActorLane`
+> （`CRITICAL` / `NORMAL` / `BEST_EFFORT`），`module` 改名为 `actorType`（只是类型，不再承载额度），
+> permit 从类型上移到 lane（**新增 actor 类型零配置**），并新增 `ActorScope` + `closeScope` 用于
+> 按归属域（合服单元）批量关闭 actor。**不保留兼容层**（旧枚举/旧 XML 节点/旧方法名一次性删除）。
+> 完整清单、配置新形态、执行顺序与 12 条敏感性验证见
+> **`platform/docs/actor-lane-and-scope-refactor-2026-12-09.md`**。
+> 本文档里所有出现 `ActorRuntimeProfile` / `ModuleActorEntry` / `<Global>` / `<Sworn>` / `<Module>`
+> 的段落，在改造落地后都要按那份文档同步改写（**不要两边各写一份**）。
 本文件登记 `actor-virtual`（**虚拟线程版** Actor 运行时）的**局部约定与踩过的坑**。
 跨模块通用的规则见仓库根 `.github/copilot-instructions.md`；两边都涉及同一件事时只写一处、另一处指过来。
 
@@ -157,8 +167,8 @@ mvn -B install
 
 ## 四、包结构：已按 JPMS 拆成"导出包 + internal 包"（2026-10-10 落地）
 
-**现状**：两个包 —— `com.zyd.game.actor`（**导出**，27 个 public 顶层类型）+
-`com.zyd.game.actor.internal`（**不导出**，23 个类型，在那里必须是 `public`）。
+**现状**：两个包 —— `com.zyd.game.actor`（**导出**，30 个 public 顶层类型）+
+`com.zyd.game.actor.internal`（**不导出**，26 个类型，在那里必须是 `public`）。
 `module-info.java` 只写 `exports com.zyd.game.actor;`。
 
 **这条结论是 2026-10-10 改的**：本节原先写"**不要拆**，唯一值得拆的时机是引入 JPMS"，
@@ -201,7 +211,7 @@ JPMS 禁止的是**模块**环，不是**包**环。上面那张双向依赖表�
   `import com.zyd.game.actor.internal.ActorManager` 会得到
   `error: package com.zyd.game.actor.internal is not visible`。
 - **机制管不住的**：导出包里的 public 类型集合（把内部类挪回导出包、或新增 public 类，
-  模块系统都不拦）。所以那 27 个类型仍由 `ActorPublicApiSurfaceTest` 冻结（见 §五），
+  模块系统都不拦）。所以那 30 个类型仍由 `ActorPublicApiSurfaceTest` 冻结（见 §五），
   并由它新增的一条用例守住"module-info 只导出 `com.zyd.game.actor`、`.internal` 里确实有类"
   （敏感性验证：临时加一行 `exports ...internal;` → 该用例 1:1 失败）。
 
@@ -210,7 +220,7 @@ JPMS 禁止的是**模块**环，不是**包**环。上面那张双向依赖表�
 
 ### 四·五、2026-10-24 复核：**维持"不拆"**（判据与数据）
 
-**实测**：导出包 **27 个 public 顶层类型**；`internal` **23 个类型（全部 public）**，
+**实测（2026-12-09 复核为 30 / 26）**：导出包 **30 个 public 顶层类型**；`internal` **26 个类型（全部 public）**，
 其中仍有约 **91 处包内可见成员**（`ActorMailbox` 40、`ActorRuntime` 20 最多）。
 
 **为什么不再往子包拆**：

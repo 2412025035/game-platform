@@ -23,6 +23,7 @@ import com.zyd.game.config.runtime.ConfigTableException;
  * 内容表快照的上传与查看（{@code /api/gm/config-tables}）。
  *
  * <table>
+ * <caption>接口一览</caption>
  * <tr><th>方法</th><th>路径</th><th>角色</th><th>作用</th></tr>
  * <tr><td>POST</td><td>{@code /}</td><td>{@code GM_OPERATOR}</td>
  *     <td>上传一份快照（一个 zip，或一组含 {@code manifest.jsonl} 的文件）</td></tr>

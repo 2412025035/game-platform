@@ -1,5 +1,7 @@
 package com.zyd.game.config.export;
 
+import com.zyd.game.config.params.ParamEntry;
+
 import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
@@ -101,8 +103,8 @@ public final class ParamPublishMain {
             return 2;
         }
 
-        List<ParamRow> current;
-        List<ParamRow> previous;
+        List<ParamEntry> current;
+        List<ParamEntry> previous;
         List<ParamOverride> overrides;
         try {
             current = ParamSnapshots.readParams(Path.of(options.get("current")));

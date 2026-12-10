@@ -23,6 +23,7 @@ import org.springframework.web.server.ResponseStatusException;
  * 运营参数的管理端接口（{@code /api/gm/config-params}）。
  *
  * <table>
+ * <caption>接口一览</caption>
  * <tr><th>方法</th><th>路径</th><th>角色</th><th>作用</th></tr>
  * <tr><td>GET</td><td>{@code /}（可选 {@code ?table=}）</td><td>{@code GM_VIEWER}</td>
  *     <td>列出参数：base → 覆盖 → 谁 / 为什么 / 何时到期</td></tr>

@@ -606,6 +606,12 @@ parity 全绿；javadoc 生成。
 **为什么不给 GM 写权限**：扩容判据（`denied`）只有运行 actor 的进程里有；
 允许 GM 改额度会让「人工值」与「自动值」两个写者互相覆盖，且改动无法追溯到某次观测。
 
+**证据归档**：`platform-results/2026-12-09_actor-backpressure-and-permit-expansion/`
+（逐条用例 TSV + 模块汇总 + 自包含 `report.html` + 七次运行日志 + 夹具库结构 `schema-check.txt`；
+本批无基准，故不放吞吐数字。其中 5 条是**真实库**用例 —— 本机 MySQL 5.7.44 上建
+`platform_test_permit`、执行 `13-platform_gm.schema.sql`，验证列顺序/类型往返/中文模块名/分页/过滤，
+以及 writer 从入队到落库整条链路；敏感性：`FromPermit`/`ToPermit` 对调 → 1:1 红）。
+
 验收（EXIT=0）：misc 376 条（新增 writer 5 条 + query 4 条，含 3 条敏感性验证：
 同步写 append → 阻塞断言红；失败即丢 → 重试用例红；新行插到待重试之前 → 顺序断言红）；
 mainserver 957 条（含 `StorageModeCoverageTest` 双向覆盖 + golden）；GM 174 条（新增控制器 6 条）；

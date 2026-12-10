@@ -250,6 +250,16 @@ class GmApplicationTest {
                 paramBody()), "只有 GM_VIEWER 不能改参数");
         assertStatus(403, delete("/api/gm/config-params/activity/openCost", VIEWER_USER, VIEWER_PASSWORD),
                 "只有 GM_VIEWER 不能撤销覆盖");
+        // 一键发布同理：它写 base（永久生效），只读角色必须挡在授权阶段（与功能开关无关）。
+        assertStatus(403, post("/api/gm/config-params/publish", VIEWER_USER, VIEWER_PASSWORD, ""),
+                "只有 GM_VIEWER 不能一键发布参数");
+    }
+
+    @Test
+    void paramPublishDoesNotExistWhenDisabled() throws Exception {
+        // 与参数管理同样的口径：两个开关默认都是 false，接口不存在 → 404。
+        assertStatus(404, post("/api/gm/config-params/publish", OPERATOR_USER, OPERATOR_PASSWORD, ""),
+                "一键发布关闭时的接口");
     }
 
     private static String paramBody() {

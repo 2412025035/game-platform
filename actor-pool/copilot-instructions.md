@@ -5,6 +5,11 @@
 > `minWindowFactor` 与 8 个回收微调键已移除（写出来会按未知属性**启动期失败**）。
 > 模块额度不足时由 `ModulePermitGate` 的等待队列唤醒，不再 `parkNanos(1ms)` 轮转。
 > 详见 `platform/docs/actor-improvement-and-config-simplification-plan-2026-12-04.md`。
+>
+> **2026-12-09 定稿（尚未落地，开工前必读）**：`ActorRuntimeProfile` → `ActorLane`（`CRITICAL` / `NORMAL` /
+> `BEST_EFFORT`）、`ModuleActorEntry` → `ActorTypeEntry`、permit 从类型上移到 lane、新增 `ActorScope` +
+> `closeScope`。**不保留兼容层**，且**必须与 `actor-virtual` 同一批次同步改**（`ActorParityWithVirtualTest`
+> 会拦住单边改动）。完整清单见 **`platform/docs/actor-lane-and-scope-refactor-2026-12-09.md`**。
 本文件登记 `actor-pool`（线程池版 Actor 运行时）的**局部约定与踩过的坑**。
 跨模块通用的规则见仓库根 `.github/copilot-instructions.md`；两边都涉及同一件事时只写一处、另一处指过来。
 
@@ -136,7 +141,7 @@ javadoc 里"会长期占用窗口与**工作线程**"（虚拟线程版是"与 *
 
 **本模块独有的三条守卫**：
 - `ActorParityWithVirtualTest`（3 条）：与 `actor-virtual` 的差异清单（见 §三）—— 这是"两份实现不许悄悄分叉"的唯一机制；
-- `ActorPublicApiSurfaceTest`（4 条）：公开面冻结（27 个 public 顶层类型）、`module-info` 只导出
+- `ActorPublicApiSurfaceTest`（4 条）：公开面冻结（30 个 public 顶层类型）、`module-info` 只导出
   `com.zyd.game.actor.pool`、导出包的公开成员不得出现 `internal` 类型；
 - `internal/ActorThreadPoolExecutionTest`（5 条）：池大小封顶窗口、CallerRunsPolicy 下不饿死其它 actor、
   `sharedWorkerPoolSize` / `sharedWorkerQueueCapacity` 的校验。

@@ -14,6 +14,8 @@ import GrantView from "./views/GrantView.vue";
 import ParamsView from "./views/ParamsView.vue";
 import MailsView from "./views/MailsView.vue";
 import ConfigTablesView from "./views/ConfigTablesView.vue";
+import PermitsView from "./views/PermitsView.vue";
+import WarZoneView from "./views/WarZoneView.vue";
 import { elementLocale, locale, localeOptions, setLocale, t } from "./i18n.js";
 
 const active = ref("info");
@@ -34,6 +36,8 @@ const views = {
   params: ParamsView,
   mails: MailsView,
   tables: ConfigTablesView,
+  permits: PermitsView,
+  warzone: WarZoneView,
 };
 
 const titleKeys = {
@@ -44,6 +48,8 @@ const titleKeys = {
   params: "nav.params",
   mails: "nav.mails",
   tables: "nav.tables",
+  permits: "nav.permits",
+  warzone: "nav.warzone",
 };
 
 const current = computed(() => views[active.value]);
@@ -150,6 +156,8 @@ onBeforeUnmount(() => {
           <el-menu-item index="params">{{ t("nav.params") }}</el-menu-item>
           <el-menu-item index="mails">{{ t("nav.mails") }}</el-menu-item>
           <el-menu-item index="tables">{{ t("nav.tables") }}</el-menu-item>
+          <el-menu-item index="permits">{{ t("nav.permits") }}</el-menu-item>
+          <el-menu-item index="warzone">{{ t("nav.warzone") }}</el-menu-item>
         </el-menu>
         <div class="foot">
           <div v-if="info">{{ info.name }} {{ info.version }}</div>

@@ -55,18 +55,41 @@ GM 管理端**后端**。独立进程、纯 API，Spring Boot 4.2 + JDK 25。
   `GET /api/gm/item-commands/{commandId}` 查结果，`POST .../{commandId}/retry` 按原身份推进，
   `GET /api/gm/item-commands` 列出未定案命令。受理意图先落 `platform_gm`.`gm_item_command`
   （完整载荷 + 摘要 + 状态），管理库不可用就**不派发**（503）；真正的库存写入在游戏服；
-- **运营参数（2026-11-27）**：`GET /api/gm/config-params?table=` 看 base 与覆盖（`GM_VIEWER`），
+- **运营参数（2026-11-27；2026-12-09 加「一键发布」）**：
+  `GET /api/gm/config-params?table=` 看 base 与覆盖（`GM_VIEWER`），
   `PUT /api/gm/config-params/{table}/{key}` 设覆盖、`DELETE .../{table}/{key}` 撤销（`GM_OPERATOR`）。
-  只写 `platform_config`.`config_override`，**base 归导出流程**；写要过 `gm.params.hotfix-keys`
+  覆盖那条只写 `platform_config`.`config_override`，写要过 `gm.params.hotfix-keys`
   白名单（不在里面回 403 并说明「该键由导出管，需发版」）；覆盖必须带到期时刻（默认 24 小时、
-  最长 30 天）；撤销不删行。**默认关闭**（`gm.params.enabled=false`），关着时接口不存在（404）；
-- **内容表快照上传（2026-12-07）**：`POST /api/gm/config-tables`（`GM_OPERATOR`，multipart，
-  一个 zip 或一组含 `manifest.jsonl` 的文件）→ 用与游戏服同一个 `ConfigManifest` 校验
-  （清单在、每个文件字节数与 sha256 都对、zip 条目不越界），存到 `gm.config-tables.dir`，
-  应答带服务器路径、快照前缀与**可粘贴的执行命令** `reload_tables <dir> persist`；
-  `GET /api/gm/config-tables` 列出已入库快照（`GM_VIEWER`）。
-  **GM 不直连游戏服文件系统、也不推管理命令** —— 生效由操作员在目标服执行；
-  默认关闭（`gm.config-tables.enabled=false`），关着时接口 404；
+  最长 30 天）；撤销不删行。**默认关闭**（`gm.params.enabled=false`），关着时接口不存在（404）。
+  **一键发布**（`POST /api/gm/config-params/publish`，`GM_OPERATOR`，默认关闭）：
+  读一份 `params.jsonl`（上传 `file`，或 `path` 读 GM 主机上已有的文件，只允许
+  `gm.params.publish.allowed-roots` 之内的路径），写 `config_param` 的 base + 一条
+  `config_param_publish` 记录，然后逐台调对端 `reload.config`（`params=true`）让游戏服立刻重读。
+  **默认 dry-run**（先看差量与被覆盖遮蔽的键）；`dryRun=false` 才写。`force=true` 表示
+  「即使没有变化也通知」（补通知：参数已是最新、但有台服漏收通知时用，不写库）。
+  两个开关必须同时打开（`gm.params.publish.enabled` + `gm.params.enabled`），
+  只开一个会在启动期失败并指名缺哪个键；
+- **actor 额度扩容记录（2026-12-08）**：`GET /api/gm/actor-permits/expansions?module=&fromMs=&toMs=&limit=&offset=`
+  （`GM_VIEWER`）。读 `platform_gm.actor_permit_expansion_log`（游戏服写的只追加表，每行一次已发生的扩容）。
+  **只读、没有写入口**：扩容判据（本周期被额度挡回去的次数 > 0）只有运行 actor 的游戏进程里有，
+  让 GM 改额度会造成「人工值」与「自动值」两个写者互相覆盖。默认最近 24 小时、每页 50 行，
+  时间跨度上限 31 天（越界回 400）；`gm.audit.enabled=false`（没有运营库）时接口 404。
+  边界与丢弃语义见 `docs/database-schema.md` §4.6d；
+- **内容表快照上传与生效（2026-12-07 上传；2026-12-09 加「切换生效并通知」）**：
+  `POST /api/gm/config-tables`（`GM_OPERATOR`，multipart，一个 zip 或一组含 `manifest.jsonl` 的文件）→
+  用与游戏服同一个 `ConfigManifest` 校验（清单在、每个文件字节数与 sha256 都对、zip 条目不越界），
+  存到 `gm.config-tables.dir`；**配了 `gm.config-tables.jdbc.url` 时同时写 `platform_config.config_snapshot`**
+  （`Env` 取 `gm.config-tables.env`），应答带服务器路径、快照前缀与**可粘贴的执行命令** `reload_tables <dir> persist`；
+  `GET /api/gm/config-tables` 列出已入库快照（`GM_VIEWER`）；
+  `POST /api/gm/config-tables/{snapshotId}/activate`（`GM_OPERATOR`）**只切库里的生效指针、不通知**
+  —— 给「先切好、确认 `IsActive` 对了再通知」这条运维顺序；
+  `POST /api/gm/config-tables/{snapshotId}/apply`（`GM_OPERATOR`）**一步完成线上替换**：
+  先一条 SQL 切指针，再逐台调对端的 `reload.config`（context 带 `tablesSnapshotId`），
+  应答是逐台结论（`ok/failed`，一台失败不影响其余台）。对端列表来自
+  `gm.config-tables.apply.peers`（`host:port` 逗号分隔，空 = 只切库不通知），
+  共用口令 `gm.config-tables.apply.token`，单台超时 `gm.config-tables.apply.deadline-ms`（默认 2000，必须为正）。
+  **默认关闭**（`gm.config-tables.enabled=false`），关着时接口 404；
+  配了 `gm.config-tables.jdbc.url` 却不配 `gm.config-tables.env` 会**拒绝启动**（不猜环境）；
 - **奖励邮件（2026-11-30；2026-12-03 改走 outbox；2026-12-04 邮件 id 改按用户分配）**：
   `POST /api/gm/mails` 发邮件（`GM_OPERATOR`）、
   `POST /api/gm/mails/{outboxId}/withdraw` 撤回（`GM_OPERATOR`）、

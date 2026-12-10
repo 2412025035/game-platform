@@ -3,7 +3,7 @@
 **自研、可独立交付的游戏服务端底座。**
 
 从 Actor 运行时、网络引擎、数据访问，到游戏服基础架构层，以及配置工具链、压测工具与 GM 管理端。
-共 20 个 Maven 模块（含 `tools` 这个聚合 pom），一条 `mvn install` 构建全部。
+共 22 个 Maven 模块（19 个顶层 + `tools` 聚合下的 3 个离线工具），一条 `mvn install` 构建全部。
 
 项目只依赖公开的第三方库（Netty、HikariCP、Jedis、gRPC、log4j 等），不依赖任何私有仓库构件。
 `platform/` 是项目本体；仓库根下的 `server/` 为参考代码，不属于本项目。
@@ -13,7 +13,8 @@
 - **分层单向依赖**：底层模块不依赖上层。Actor 运行时只依赖 SLF4J，通用工具与配置契约零第三方依赖，
   因此可以被任意项目复用。
 - **契约先行**：协议、配置字段、版本号各自只有一个出处，其余都是消费方。协议由 `.proto` 与运行时
-  描述符驱动，Java 侧不生成消息类；配置字段与类型写在描述符里，Excel 只填数据。
+  描述符驱动，Java 侧不生成消息类；配置的表结构与校验写在 Luban 定义里（`export/luban/Defines`），
+  Excel 只填数据，产物（类型安全的 Java 类 + JSON + 清单）由 Luban 一次生成。
 - **默认安全，配了必须生效**：加密能力默认关闭；一旦配置 TLS 或 KCP AEAD，缺少证书或密钥就
   启动失败并指出具体端点与键，绝不静默退回明文。
 - **失败要响亮**：配置缺项、未知配置项、并发额度超过窗口等一律在启动期报错，不静默兜底。
@@ -34,7 +35,8 @@
   防止源地址伪造。
 - **动态 protobuf**：基于描述符与 cmd 映射在运行时构造消息，新增协议不需要重新生成 Java 类。
 - **阶段化生命周期**：启动与关闭按固定阶段执行，回滚严格逆序：先停收、再排空、最后关下游。
-- **配置工具链**：从 Excel 到 JSONL 的校验与导出；服务端按行加载并建立索引，支持周期刷新。
+- **配置工具链**：Luban 从 Excel 生成类型安全的内容表（Java 类 + JSON + sha256 清单），
+  服务端装载时整份校验后原子替换；运营参数（B 层）单独进库，可不发版改。
 - **结构化日志**：日志以「事件 + 字段」输出，`traceId`、`sessionKey`、`msgType` 等链路字段
   贯穿入站、Actor、定时任务、事件与扩展。
 - **数据访问**：JDBC 薄封装、连接池装配、驱动体检与 Redis 客户端。
@@ -48,15 +50,17 @@
 | 模块 | 说明 |
 |---|---|
 | `base-util` | 通用工具：字符串判空、MD5、前置校验、结构化日志模型 |
-| `config-schema` | 配置契约：字段与表描述符、类型定义、校验问题模型。被 `mainserver` 运行时与 `tools/config-export` 同时依赖，所以**不在** `tools/` 下 |
-| `tools/config-export` | 导表工具：校验 Excel 并导出 JSONL 与清单（独立进程，不进服务端运行时） |
+| `config-tables` | 内容表产物（配置契约）：Luban 生成的表类 + 装载器 + 清单（`manifest.jsonl`）/快照（zip）运行时 + 校验问题模型。被 `mainserver` 运行时与 `tools/config-export` 同时依赖，所以**不在** `tools/` 下 |
+| `tools/config-export` | 导表工具链：驱动 Luban 导出、config-studio 本地页面、运营参数快照（Excel → `config_param`）与开发环境发布（独立进程，不进服务端运行时） |
 | `tools/sql-console` | 离线 SQL 控制台：本机页面里连库、执行 SQL、看结果、导出 CSV；批量改结构复用 `ops-toolkit` 的发现逻辑（独立进程，不进服务端运行时） |
+| `tools/proto-gen` | 离线协议代码生成：把 `proto/` 下的 `.proto` 转成运行时要用的描述符集与 cmd 映射，并可做一致性校验 |
 | `ops-toolkit` | 运维 / 验证脚本：探针、离线 DDL（分片库与 `platform_*` 单库）、资源库初始化、协议实验。随发布件交付，但不参与启动、只由人工执行 |
 | `protobuf-support` | 协议层：描述符池、cmd 映射、动态 protobuf 消息与 JSON 载荷 |
 | `proto/`（目录） | 自有 `.proto` 协议定义的唯一出处 |
 | `misc` | 领域公共库：区服目录、战区规则与快照、配置缓存、时间参数、玩法配置版本 |
 | `rpc-core` | 跨进程传输底座：描述符加载、服务与通道、超时控制 |
 | `server-rpc` | 服务器间协议面：战区查询与发布、通用互调、跨服路由 |
+| `crossserver` | 独立跨服进程宿主：按租约装载逻辑战区单元、校验归属/代次/版本、多期共存与交接（`DRAIN → 刷库 → 卸载`）；不连玩家分片库 |
 | `data-support` | 数据访问层：JDBC、连接池、驱动体检、Redis |
 | `actor-virtual` | Actor 运行时（虚拟线程版） |
 | `actor-pool` | Actor 运行时（固定线程池版） |
@@ -69,11 +73,11 @@
 | `gm-web` | GM 管理端前端：独立部署的静态站点（Vue + Element Plus） |
 
 `tools/` 是一个聚合层，装**离线**工具（导表工具、离线 SQL 控制台）：它们在开发机 / 构建机上跑完就退出，
-不随发布件到线上。`config-schema` **不在 `tools/` 下** —— 它被 `mainserver` 生产运行时依赖，
+不随发布件到线上。`config-tables` **不在 `tools/` 下** —— 它被 `mainserver` 生产运行时依赖，
 不满足「不随游戏服上线运行」这条判据。`ops-toolkit` **不在 `tools/` 下** —— 它随发布件交付到生产环境
 （只是不参与启动、由人工执行），所以与 `mainserver` 同级。
 `windowbench` 虽然也是工具，但它是独立的压测交付件，仍留在顶层。新增离线工具请放进 `tools/`。
-只构建离线工具链：`mvn -pl config-schema,tools/config-export,tools/sql-console install`
+只构建离线工具链：`mvn -pl config-tables,tools/config-export,tools/sql-console install`
 （`-pl tools` 只构建聚合 pom，不含子模块）；构建线上运维脚本：`mvn -pl ops-toolkit install`。
 
 ## 快速开始
@@ -134,11 +138,12 @@ cd platform\tools\config-export
 .\start-config-studio.cmd
 ```
 
-脚本自己找 JDK 25+ 与 Maven、构建 `config-schema` + `config-export`（默认跳过用例），
-然后起服务并打开 <http://127.0.0.1:8765/>。描述符根默认 `platform/export`，
-产物自动写到 `platform/common_conf`（与 `export/` 同级）。页面会记住最近用过的目录
-（`~/.config-studio/roots.json`），关掉再开不用重选。常用参数：
-`-Port 9000`、`-Root <描述符目录>`、`-NoBrowser`、`-SkipBuild`、`-WithTests`。
+脚本自己找 JDK 25+ 与 Maven、构建 `config-export`（连带 `config-tables` 等依赖，默认跳过用例），
+然后起服务并打开 <http://127.0.0.1:8765/>。Luban 工程根默认 `platform/export`（按 `luban.conf` 识别，
+本仓库的工程在 `platform/export/luban`），产物自动写到 `platform/common_conf/server`。
+导出需要外部工具 **Luban**：设 `LUBAN_EXE` 或 `LUBAN_HOME`（不随仓库提交）。
+页面会记住最近用过的目录（`~/.config-studio/roots.json`），关掉再开不用重选。常用参数：
+`-Port 9000`、`-Root <工程根>`、`-PublishDir <开发环境发布目录>`、`-NoBrowser`、`-SkipBuild`、`-WithTests`。
 
 **发行包**（给不装 Maven / 不碰源码的使用者）：
 
@@ -158,7 +163,8 @@ mvn -pl tools/config-export -am package
 | `docs/user-guide.md` | 使用手册：配置、接入、排障、压测 |
 | `docs/development-index.md` | 开发索引：模块详细定位与「改什么读哪份文档」 |
 | `docs/config-strategy.md` | 配置表设计与导表流程 |
-| `export/README.md` | 导表目录：工作簿 + 描述符（`platform/export/`）、产物（`platform/common_conf/`）、登记表与怎么跑 |
+| `export/luban/README.md` | Luban 工程：表定义、工作簿、模板、怎么导出（产物在 `platform/common_conf/server/`） |
+| `export/README.md` | 旧导表路径的**存档**（产出登记表与 id 段、未迁表清单）；命令与描述符写法已失效 |
 | `docs/database-schema.md` | 数据库结构与初始化 |
 | 各模块 `README.md` / `docs/` | 模块级说明与实现细节 |
 
