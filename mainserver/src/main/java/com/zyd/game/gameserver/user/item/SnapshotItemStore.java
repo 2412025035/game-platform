@@ -1,0 +1,76 @@
+package com.zyd.game.gameserver.user.item;
+
+import java.util.Map;
+
+import com.zyd.game.misc.item.ItemType;
+import com.zyd.game.misc.storage.snapshot.SnapshotStore;
+
+/**
+ * <b>快照模式下的物品仓储</b>：读与写都只碰缓存，库由 {@link SnapshotStore} 定时刷。
+ *
+ * <h2>读</h2>
+ * {@link #read} 返回缓存里的那一份（首次访问由 {@link ItemSnapshotSource} 从库加载）。
+ * 它<b>包含尚未落库的变更</b> —— 所以上限校验与「够不够」看到的是最新值。
+ *
+ * <h2>写</h2>
+ * {@link #add} / {@link #subtract} / {@link #addAll} 只改缓存，不碰数据库。
+ * <b>扣减的「够不够」与「改」必须在同一段串行上下文里</b>（用户 Actor 或离线写锁）：
+ * 缓存保证单次更新不丢，但不保证「读到的够不够」在两次更新之间仍然成立。
+ *
+ * <h2>原子性语义的变化（相对旧的单条 SQL 实现）</h2>
+ * 旧实现的扣减用 {@code UPDATE ... WHERE Amount >= ?} 由数据库保证原子；
+ * 快照模式没有这条条件更新，原子性改由「同一用户只有一个写者」保证。
+ * 所以 {@link UserItemWriteGate} 与用户 Actor 从「优化」变成了<b>正确性前提</b>。
+ *
+ * <p><b>并发</b>：缓存线程安全；业务上的先读后改必须在该用户的串行上下文里。
+ */
+public final class SnapshotItemStore implements ItemStore {
+
+    private final SnapshotStore<Long, ItemSnapshot> snapshots;
+
+    public SnapshotItemStore(SnapshotStore<Long, ItemSnapshot> snapshots) {
+        if (snapshots == null) {
+            throw new IllegalArgumentException("snapshots 不能为 null");
+        }
+        this.snapshots = snapshots;
+    }
+
+    /** 底层快照缓存（组合根用它做 flushOwner / release）。 */
+    public SnapshotStore<Long, ItemSnapshot> snapshots() {
+        return snapshots;
+    }
+
+    @Override
+    public Map<Integer, Long> read(long userId, ItemType type) {
+        return snapshots.get(userId).amounts(type);
+    }
+
+    @Override
+    public void add(long userId, ItemType type, int defineId, long amount) {
+        if (amount <= 0) {
+            throw new IllegalArgumentException("增量必须为正（要扣减请调 subtract）：" + amount);
+        }
+        snapshots.update(userId, state -> state.withDelta(type, defineId, amount));
+    }
+
+    @Override
+    public boolean subtract(long userId, ItemType type, int defineId, long amount) {
+        if (amount <= 0) {
+            throw new IllegalArgumentException("扣减量必须为正：" + amount);
+        }
+        // 按缓存判断够不够：只看库会把已经扣过（还没刷）的余额又扣一次。
+        if (snapshots.get(userId).amount(type, defineId) < amount) {
+            return false;
+        }
+        snapshots.update(userId, state -> state.withDelta(type, defineId, -amount));
+        return true;
+    }
+
+    @Override
+    public void addAll(long userId, ItemType type, Map<Integer, Long> deltas) {
+        if (deltas == null || deltas.isEmpty()) {
+            return;
+        }
+        snapshots.update(userId, state -> state.withDeltas(type, deltas));
+    }
+}

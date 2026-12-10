@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- 本机开发默认日志：控制台输出，INFO 起步。部署时用 -Dlog4j.configurationFile 覆盖。 -->
+<Configuration status="WARN">
+    <Appenders>
+        <Console name="Console" target="SYSTEM_OUT">
+            <PatternLayout pattern="%d{HH:mm:ss.SSS} %-5level %logger{24} - %msg%n"/>
+        </Console>
+    </Appenders>
+    <Loggers>
+        <Root level="INFO">
+            <AppenderRef ref="Console"/>
+        </Root>
+        <Logger name="com.zyd.game.engine" level="DEBUG"/>
+        <Logger name="com.zyd.game.gameserver" level="DEBUG"/>
+        <!--
+            分片路由日志（每条 SQL 的目标：<shard user_z7.user_item> ...）。
+            默认 INFO：只看失败（WARN）与启动信息，避免本地被逐条 SQL 淹没。
+            排障时把它单独调到 DEBUG：-Dlog4j2... 或改成 level="DEBUG"。
+        -->
+        <Logger name="com.zyd.game.gameserver.db.shard.SqlRoute" level="INFO"/>
+    </Loggers>
+</Configuration>

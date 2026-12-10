@@ -1,0 +1,321 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.zyd.game</groupId>
+        <artifactId>platform</artifactId>
+        <version>1.0.0</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+
+    <artifactId>mainserver</artifactId>
+
+    <name>mainserver</name>
+    <description>游戏服基础架构层：配置/常量/日志/调度/监控/DAO/Redis/ID/计数器/对象存储/热更/事件总线/在线用户。</description>
+
+    <!--
+      <h2>这个模块是什么</h2>
+
+      <p>游戏服的<b>基础架构层</b>：不包含任何养成/活动/战斗/任务等具体玩法业务。
+      负责启动装配、用户与区服生命周期、配置与运营参数缓存、日志、调度、监控计数、
+      DAO/Redis、ID 生成、本地事件总线与通用物品写侧。
+
+      <h2>当前状态（2026-11-19 起）</h2>
+
+      <p>所有无许可证声明的外部基础设施依赖与旧引擎均已完全退出（详见
+      {@code docs/dependency-exit.md}）：{@code ServerLauncher} 只启动自有
+      {@code platform/engine}，协议/缓存/调度/事件总线/DB/Redis 全部为自有实现。
+
+      <h2>与父 pom 的分工</h2>
+
+      <p>自有模块的版本走父 pom 的 {@code dependencyManagement}（{@code com.zyd.game:*}），
+      共有第三方依赖（log4j2 / junit / protobuf / snakeyaml / HikariCP / Jedis 等）也走父 pom。
+      {@code dependencyManagement} 只统一版本、不会引入依赖；本模块显式声明实际使用的依赖。
+    -->
+
+    <build>
+        <plugins>
+            <!--
+              2026-11-18 补上 javadoc 插件：此前 mainserver 没声明它，attach-javadocs 不跑，
+              于是 doclint（父 pom 的 all,-missing）从没校验过本模块。实测手动跑 javadoc:javadoc
+              有 21 条错误：{@link} 指向已删类型、<li> 不在 <ul> 里、JDK 内部的 @apiNote/@implSpec、
+              以及 @date 这种自定义标签。声明之后 mvn install 会随生命周期校验；
+              判据：mvn -o -pl mainserver javadoc:javadoc 的错误与告警均为 0。
+            -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-javadoc-plugin</artifactId>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+            </plugin>
+        </plugins>
+    </build>
+
+    <dependencies>
+        <!-- ============ 自有模块 ============ -->
+        <dependency>
+            <groupId>com.zyd.game</groupId>
+            <artifactId>engine-api</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.zyd.game</groupId>
+            <artifactId>engine</artifactId>
+        </dependency>
+        <!--
+          actor 模块（2026-11-10 显式声明）：user 侧的任务投递改成「按 userId 分 actor」——
+          一个 userId 一个 actor，同一用户严格串行、不同用户并行（`UserActorRuntime` 继承
+          `ModuleActorEntry`）。此前它是经 `engine` 传递进来的；直接用到就该直接声明，
+          否则「谁把它带进来的」只能靠翻依赖树才知道，而换 engine 的依赖时会被静默带走。
+        -->
+        <dependency>
+            <groupId>com.zyd.game</groupId>
+            <artifactId>actor-virtual</artifactId>
+        </dependency>
+        <!--
+          战区快照的消费侧（游戏服角色）：游戏服**不直连存储**，只通过 gRPC 拉「最新但可能未生效」
+          的版本到本地缓存，业务读本地。这里只用到 `server-rpc` 的查询面
+          （`WarZoneQueryClient` / `WarZoneGameServerRole`），发布面在本进程里没有入口。
+          为什么允许 mainserver 依赖它：`server-rpc` 是「服务器间互调」层，游戏服本来就是它的消费方；
+          它不依赖 mainserver（无环），也不会把发布能力带进来（写服务只在发布进程里 bind）。
+        -->
+        <dependency>
+            <groupId>com.zyd.game</groupId>
+            <artifactId>server-rpc</artifactId>
+        </dependency>
+
+        <!--
+          内容表（策划配置）的生成代码 + 只读装载：物品模块的 currency / stuff 来自这里。
+          它只依赖 gson，不依赖 POI / 引擎 / 数据库，所以放在启动链的连库之前做装载。
+          为什么不是放到 misc：misc 是「跨角色共享模型」层，内容表只服务游戏服；
+          而且 misc 要能被 GM 等角色复用，不该为了几张表扩容。
+        -->
+        <dependency>
+            <groupId>com.zyd.game</groupId>
+            <artifactId>config-tables</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <!--
+          写侧契约（config-schema）已于 2026-12-08 删除：描述符路径整体下线，
+          唯一还需要的一条配置问题（ConfigProblem）已下沉到 config-tables 的
+          `com.zyd.game.config.problem`，导出与装载两侧共用同一份。
+        -->
+
+        <!--
+          公共领域层：这里用它的三个包（`misc.key` / `misc.consts` / `misc.config`）。
+
+          为什么要引它而不是把常量/缓存复制过来：Redis key 前缀、配置库键名、表达式类型号、
+          防沉迷口径都是<b>跨角色共享的线上契约</b> —— 游戏服写、GM/统计读。复制一份必然漂移，
+          而漂移的表现是「配了没生效」「计数归零」这类静默故障（两边日志都不报错）。
+          配置缓存（`misc.config`）同理：它是「配置表 → 只读快照」的语义，GM/统计也要用同一套。
+          `misc` 零第三方依赖（只 `requires` 自有 `com.zyd.game.jdbc` 与 JDK 的 `java.sql`），
+          所以引它不会把任何外部无许可构件带进来，也没有环。连接由本模块的 `ConfigCaches` 注入。
+        -->
+        <dependency>
+            <groupId>com.zyd.game</groupId>
+            <artifactId>misc</artifactId>
+        </dependency>
+
+        <!--
+          数据访问层（自有）：`ConfigCaches` 直接用它（`Jdbc` + `DriverManagerDataSource`）
+          给 `misc.config` 的 `JdbcConfigRowSource` 提供数据来源；`db.runtime.DbManager` 用它建池；
+          `redis` 包用它拿节点表与命令。
+
+          为什么这里显式声明（`misc` 已经传递带进来了）：谁依赖谁要能从 pom 直接读出来 ——
+          靠传递依赖时，一旦 `misc` 不再需要它，本模块会在编译期以「找不到符号」失败，
+          而失败点离真正的原因（依赖被上游撤掉）很远。
+
+          2026-11-19 起它同时包含 JDBC 薄封装、连接池装配（HikariCP + 驱动体检）与 Redis 客户端
+          （原 `jdbc-support` / `jdbc-pool` / `redis-support` 三个模块合并；包名不变）。
+        -->
+        <dependency>
+            <groupId>com.zyd.game</groupId>
+            <artifactId>data-support</artifactId>
+        </dependency>
+
+        <!--
+          <b>默认 JDBC 驱动：MariaDB Connector/J（LGPL-2.1）</b>，随包分发。
+
+          为什么不是 MySQL Connector/J：那是 GPL-2.0 + FOSS 例外。以 AGPL 分发时 8.0.x 的
+          Universal FOSS Exception 覆盖得住，但那条例外**明确不覆盖「与非 FOSS 软件一起分发」**
+          —— 也就是商业授权版不能带它。LGPL-2.1 两种授权下都能随包分发
+          （见 platform/README.md 的「许可」一节）。
+
+          作用域是 runtime：本模块**不编译期引用**任何驱动类（只用 `java.sql.DriverManager`），
+          真正选哪个驱动由部署配置 `Resource_Driver` 决定。
+
+          与 MySQL 服务器的兼容性（2026-11-17 实测，MySQL 5.7.44）：
+            - `jdbc:mysql://h:3306/db?permitMysqlScheme=true` → 可连；不带该参数 → "No suitable driver"；
+            - `jdbc:mariadb://h:3306/db` → 可连。
+          所以部署配置的 URL 要带 `permitMysqlScheme=true`。MySQL 驱动**忽略**这个未知参数
+          （同一 URL 实测两边都能连），于是「换成 MySQL 原生驱动」只改 `Resource_Driver` 一个键：
+          把 `com.mysql.cj.jdbc.Driver` 的 jar 放进发行根 `lib/` 即可，URL 不用动。
+        -->
+        <dependency>
+            <groupId>org.mariadb.jdbc</groupId>
+            <artifactId>mariadb-java-client</artifactId>
+            <scope>runtime</scope>
+        </dependency>
+
+        <!--
+          日志绑定：本模块与 engine-demo 同理，要能单独起一个进程（ServerLauncher），
+          所以必须自带绑定，否则 EngineLogger 初始化失败时连错误信息都打不出来。
+
+          log4j-core 是 <b>compile</b> 而不是 engine-demo 里的 runtime：迁入的
+          {@code monitor/Log4j2StatHelper} 直接用了 {@code org.apache.logging.log4j.core.*}
+          （{@code LoggerContext} / {@code jmx}）来动态改统计日志的级别，
+          编译期就要看到这些类。用 runtime 会得到"程序包 org.apache.logging.log4j 不存在"，
+          而那个包其实在 classpath 上 —— 容易误判成依赖没引进来。
+        -->
+        <dependency>
+            <groupId>org.apache.logging.log4j</groupId>
+            <artifactId>log4j-slf4j2-impl</artifactId>
+            <scope>runtime</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.apache.logging.log4j</groupId>
+            <artifactId>log4j-core</artifactId>
+        </dependency>
+
+        <!-- ============ 已退出外部基础设施构件记录（均已清零） ============ -->
+
+        <!--
+          通用工具（集合 / 日期 / 事件总线 / 缓存 / 调度 / 监控指标）已于 2026-11-19 <b>完全退出</b>：
+          <ul>
+            <li>Ku*Util → {@code base-util}（{@code Strings} / {@code Dates} / {@code Collects} /
+                {@code Numbers} / {@code DesCrypt} / {@code Preconditions}）；</li>
+            <li>事件总线 → 自有的 {@code event.LocalEventBus}（同步、反射注册）；</li>
+            <li>缓存 → 自有的 {@code base-util FifoCache}（含移除回调）；</li>
+            <li>调度 → 自有的 {@code scheduler.SimpleScheduleManagement} + {@code MonitoredScheduleManagement}；</li>
+            <li>监控指标 → 自有 {@code monitor.EngineCounterSink}（外部监控栈从未装配）。</li>
+          </ul>
+          连带退掉的还有 {@code kumonitor-core}（只被 {@code MonitorStack} 用到，而后者已删）。
+          收益：登录链路上不再有「无 licenses 声明」的构件，{@code dependency:tree} 里
+          {@code com.legacy.*} 归零。
+        -->
+        <!--
+          杂项（id 生成 / destruct / reload v1）已于 2026-11-18 全部退出：
+          id 生成 → 自有 {@code id} 包；自毁倒计时 → 删掉（零回调注册，触发后什么也不做）；
+          reload v1 → 删掉（表驱动自动重载从未启动，只剩手动 GM 命令，见 docs/dependency-exit.md）。
+          连带退掉的还有 {@code kureload}（它的全部用处就是给 reload 框架做注册表）。
+        -->
+        <!--
+          外部数据库访问层（{@code com.legacy.common:dbconnector}）已于 2026-11-19 <b>完全退出</b>
+          —— 含 test 作用域：三条 parity 用例（{@code ScopedConfParityTest} /
+          {@code ResourceDbConfigLoaderTest} / {@code DbSelectorParityTest}）的参照物已改成
+          golden 向量（{@code src/test/resources/golden/*.tsv}，用外部实现跑一遍后固化），
+          所以这里不再声明它，{@code mvn test} 也不再需要这个构件。
+
+          历史（不要走回头路）：S4 时它一度降到 test 作用域 —— 发行阻断已解除，但外部开发者
+          拿不到构件时用例会以「找不到符号」失败；S5 之后还债完成。
+          生成 golden 的方式与失效条件见 docs/dbconnector-exit-plan.md §15。
+        -->
+        <!--
+          连接池实现必须由消费方提供：早期外部 dbconnector 把 HikariCP 声明成
+          {@code provided}（其 pom 里写 4.0.3），而库里的资源配置又指定
+          {@code connPoolClassName=HikariCPConnPool}。不提供实现时 {@code DbManager.init}
+          直接 {@code NoClassDefFoundError: com/zaxxer/hikari/metrics/MetricsTrackerFactory}
+          （2026-10-28 实测，日志 48-t04-zone-load-with-dbmanager.log）。
+
+          版本已移到父 pom 的 dependencyManagement（2.7.2，离线仓库里唯一可用）；
+          dbconnector 期望 4.0.3，升到 4.x 属单独的升级任务（需要联网下载）。
+
+          为什么本模块仍然显式声明它：`db/OwnConnPool` 直接引用 {@code HikariDataSource} 类型，
+          不该靠 `jdbc-pool` 的传递依赖决定版本（传递依赖被上游改作用域时，
+          失败是编译期「找不到符号」，而失败点离原因很远）。
+
+          Apache-2.0，与平台许可兼容；父 pom 的注释也明确要求「连接池用 HikariCP，不要用 c3p0」。
+        -->
+        <dependency>
+            <groupId>com.zaxxer</groupId>
+            <artifactId>HikariCP</artifactId>
+        </dependency>
+        <!--
+          对象存储（{@code ObjectStorage} / {@code ObjectStorageManager} / {@code Serializer}）
+          已于 2026-11-18 退出：{@code ObjectStorageProvider} 只在启动链里 {@code initial()}
+          建了 5 个对象存储库池，而它的 getter <b>零调用方</b>（{@code ObjectSerializer} 同样零引用）。
+          删掉的是「没人读的初始化」，顺带少 5 个 DB 池。
+        -->
+        <!--
+          身份证（{@code IdCardUtil} / {@code IdCardValidator} / {@code ValidateResult}）
+          已于 2026-11-18 换成自有实现：{@code user/idcard} 包。
+          格式校验与成年判定是纯函数（{@code IdCardUtil}），实名核验是 HTTP 实现
+          （{@code HttpIdCardValidator}，协议与原服务商一致，换服务商只改那一个类）。
+          退掉它的直接收益：<b>登录链路上不再有「无许可证声明」的构件</b>。
+        -->
+        <!-- 监控指标（{@code HistogramMonitor} / {@code KuMonitorFacade}）已于 2026-11-19 退出：
+             外部监控栈从未在自有引擎下装配，唯一的使用者 {@code MonitorStack} 已删除。 -->
+        <!-- 待替换：计数器（全服计数/排行）。 -->
+        <!--
+          计数器（{@code CounterFacade} / {@code CounterFacadeManager} / {@code DbStoreImpl}）
+          已于 2026-11-18 换成自有实现：{@code counter} 包（{@code Counter} 端口 + {@code DbCounter}）。
+          自增是<b>单条 SQL</b>（{@code INSERT ... ON DUPLICATE KEY UPDATE Counter = IF(过期,0,Counter) + VALUES(Counter)}），
+          过期即归零，所以「每日计数」不需要额外清零任务。改为<b>用到才建</b>，
+          从启动链上摘掉了 —— 原先 {@code AccountDAO} 在类初始化时就取计数器，
+          与 {@code initial()} 的先后取决于类加载顺序。
+        -->
+        <!--
+          Redis 客户端：只留 Jedis（MIT）。外部封装 redismoudle 1.0.35（没有 <licenses> 声明）
+          已于 2026-11-18 退出。
+          2026-11-19 起<b>节点表 / 连接池 / 六条命令 / 跨进程锁在公共层 {@code data-support}</b>
+          （包 {@code com.zyd.game.redis}，与 JDBC / 连接池同一个模块）。本模块只保留两件
+          「游戏服特有」的事：{@code RedisConfigLoader}（读资源库哪张表、怎么解析）与
+          {@code RedisProvider}（启动/关闭接线）。
+          本模块仍<b>直接</b>声明 jedis：探针 {@code ResourceDbProbe} 直接 new {@code Jedis} 发一次 PING，
+          不是通过 RedisNode。
+          版本由父 pom 的 {@code dependencyManagement} 钉一处（{@code jedis.version=2.7.2}）。
+        -->
+        <dependency>
+            <groupId>redis.clients</groupId>
+            <artifactId>jedis</artifactId>
+        </dependency>
+        <!--
+           公共领域模型（时间参数 / 全局区服 / 公共配置 / 公共常量）已于 2026-11-17 全部自有化：
+           {@code misc}（配置缓存与常量）+ {@code mainserver} 内的 {@code zone.global} /
+           {@code TimeScope} / {@code config.HeartbeatDb} 顶替了原先的 4 个包。
+           本模块因此不再声明该依赖（pjc5 import 归零）。
+        -->
+        <!--
+          外部协议层构件（外部消息类型与 protobuf 包装器）已于 2026-11-18 全部退出：
+          业务侧统一用本仓库自有的 {@code platform/protobuf-support}
+          （{@code com.zyd.game.protobuf.support.Message}）。
+          随之删掉的是 {@code PbResponseSender} 里那层「外部消息 → 自有消息」的逐字段拷贝 ——
+          两边现在同一套类型，拷贝没有意义。
+        -->
+
+        <!--
+          外部引擎本体（含 PB / JSON 两个协议构件）已于 2026-11-17 删除：登录只剩引擎 lane、
+          回包/关会话/管理端口都换成自有实现，本模块对它的 import 已归零。
+
+          随之一起退出的是三条 {@code netty-all 4.1.39} 的排除块 —— 排除本身没有错，
+          只是不再有依赖需要排除。
+        -->
+
+        <!--
+          外部调度监控构件已于 2026-11-17 删除：
+          它只做「四个计数 + 一个时间差」，且把计数打到外部监控接口上；
+          现在由 {@code scheduler/SchedulerJobMonitor} 自己实现，指标键逐字保留。
+        -->
+
+        <dependency>
+            <groupId>junit</groupId>
+            <artifactId>junit</artifactId>
+            <scope>test</scope>
+        </dependency>
+
+        <!--
+          待替换：命令行解析（{@code admin/AdminHandler_CommandLine} 用它实现 gm 的
+          {@code cmd /opt=value} 语法）。版本与 {@code server/pom.xml} 保持一致，
+          不在这里升级 —— 那个模块也用它，改一边会让另一边的解析行为悄悄变。
+        -->
+        <dependency>
+            <groupId>commons-cli</groupId>
+            <artifactId>commons-cli</artifactId>
+            <version>1.3.1</version>
+        </dependency>
+    </dependencies>
+
+</project>

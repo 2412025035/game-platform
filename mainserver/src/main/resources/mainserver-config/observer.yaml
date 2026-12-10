@@ -1,0 +1,4 @@
+# 服务端观察者：把引擎生命周期映射到 InfrastructureBootstrap
+# （资源库 → 配置链 → 区服；顺序与失败回滚都在那个类里）。
+serverObserver:
+  className: "com.zyd.game.gameserver.EngineServerObserver"

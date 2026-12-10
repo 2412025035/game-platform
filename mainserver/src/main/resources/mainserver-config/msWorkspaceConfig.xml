@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  本机开发默认配置（2026-12-03 起随模块打包）。
+
+  资源库连接：启动期只用来读 resourceconf / LogicDbSource / PhysicalDbSource /
+  RedisSource，业务库账号从这些表里取，不在本文件里。
+  口令是明文（Resource_CipherPwd=false），仅指向本机开发库；共享/生产环境请用
+  Resource_CipherPwd=true + PwdCrypt 密文，并用 -Dcom.zyd.game.mainserver.workspaceConfigPath
+  指向部署方自己的目录。
+-->
+<msWorkspaceConfig>
+	<KeyValueBatch>
+		<Resource_AppScopes>mainserver</Resource_AppScopes>
+		<!-- 不生效（驱动按 URL 自动发现）；保留是为了让配置漂移体检能看到这一行 -->
+		<Resource_Driver>org.mariadb.jdbc.Driver</Resource_Driver>
+		<Resource_URL>jdbc:mysql://127.0.0.1:3306/resource?permitMysqlScheme=true</Resource_URL>
+		<Resource_User>root</Resource_User>
+		<Resource_Password>Zyd123456</Resource_Password>
+		<Resource_CipherPwd>false</Resource_CipherPwd>
+	</KeyValueBatch>
+</msWorkspaceConfig>

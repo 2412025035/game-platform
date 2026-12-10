@@ -1,0 +1,175 @@
+package com.zyd.game.gameserver;
+
+import com.zyd.game.engine.config.SystemPropertyKeys;
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
+
+import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Paths;
+
+import static org.junit.Assert.*;
+
+/**
+ * {@link ServerLauncher} 选自有引擎时的<b>配置前置检查</b>（纯逻辑，不起引擎）。
+ *
+ * <h2>为什么这条值得单独测</h2>
+ * 缺 {@code engine.yaml} 时引擎不会当场报错，而是继续用默认值跑，
+ * 最后以「{@code FileNotFoundException: .\config\port.txt}」这类形式失败 —— 报错里有「端口」，
+ * 第一反应会去查端口占用（这条坑已写在 {@code docs/own-engine-deployment.md} §4）。
+ * 而真正的原因是<b>这台机器没有自有引擎那 5 个 yaml</b>。
+ *
+ * <p>2026-12-03 起默认配置在模块自己的 {@code src/main/resources/mainserver-config/}，
+ * 所以这里同时守着「classpath 默认值能找到」与「显式 -D 仍然优先」两条。
+ *
+ * <p>入口收敛为单一引擎之后，原来<b>不带任何参数也能起</b>的部署会走这条路，
+ * 所以这条失败信息必须同时给出：缺的是哪个文件、清单在哪、怎么回滚。
+ *
+ * <h2>敏感性（1:1）</h2>
+ * 把 {@link ServerLauncher#missingEngineYamlMessage()} 里的 {@code engineYamlExists} 判断去掉
+ * （永远返回说明）→ {@link #presentEngineYamlPassesTheCheck()} 红；把返回值改成 {@code null}
+ * （不做检查）→ {@link #missingEngineYamlNamesThePathAndTheRollback()} 红。
+ * <p><b>用例必须还原系统属性</b>：{@code com.zyd.game.engine.configPath} 是进程级的，
+ * 改完不还原会让后面任何读到它的用例（包括真实进程探针）行为变化。
+ */
+public class ServerLauncherEngineConfigTest {
+
+    @Rule
+    public final TemporaryFolder folder = new TemporaryFolder();
+
+    private String originalConfigPath;
+
+    @Before
+    public void saveSystemProperty() {
+        originalConfigPath = System.getProperty(SystemPropertyKeys.CONFIG_PATH);
+    }
+
+    @After
+    public void restoreSystemProperty() {
+        if (originalConfigPath == null) {
+            System.clearProperty(SystemPropertyKeys.CONFIG_PATH);
+        } else {
+            System.setProperty(SystemPropertyKeys.CONFIG_PATH, originalConfigPath);
+        }
+    }
+
+    @Test
+    public void missingEngineYamlNamesThePathAndTheRollback() throws Exception {
+        File dir = folder.newFolder("own-engine-config");
+        System.setProperty(SystemPropertyKeys.CONFIG_PATH, dir.getAbsolutePath());
+
+        String message = ServerLauncher.missingEngineYamlMessage();
+
+        assertNotNull("缺 engine.yaml 必须给出一条说明，不能静默继续", message);
+        assertTrue("要打出实际找的路径，否则不知道它读的是哪个目录：" + message,
+                message.contains(new File(dir, "engine.yaml").getAbsolutePath()));
+        assertTrue("要给回滚方式 —— 缺省是自有引擎之后，这是最需要的一句话：" + message,
+                message.contains("回滚") && message.contains("部署件"));
+        assertTrue("要指名清单，别让人从「端口」相关报错倒推：" + message,
+                message.contains("own-engine-deployment.md"));
+        assertTrue("要说清自有引擎需要几个 yaml，否则不知道还缺什么：" + message,
+                message.contains("5 个 yaml"));
+    }
+
+    @Test
+    public void presentEngineYamlPassesTheCheck() throws Exception {
+        File dir = folder.newFolder("own-engine-ready");
+        assertTrue(new File(dir, "engine.yaml").createNewFile());
+        System.setProperty(SystemPropertyKeys.CONFIG_PATH, dir.getAbsolutePath());
+
+        assertNull("配置齐了就不能再拦：这条检查只管「文件不在」，不管内容对不对",
+                ServerLauncher.missingEngineYamlMessage());
+    }
+
+    @Test
+    public void configuredDirectoryWinsOverTheDefault() throws Exception {
+        File dir = folder.newFolder("explicit-config");
+        System.setProperty(SystemPropertyKeys.CONFIG_PATH, dir.getAbsolutePath());
+
+        assertEquals("显式 -D 必须优先生效（否则部署方的目录被忽略、去读模块自带配置）",
+                dir.getAbsolutePath(), ServerLauncher.engineConfigLocation());
+    }
+
+    @Test
+    public void blankOrMissingPropertyFallsBackToTheBundledConfig() {
+        System.setProperty(SystemPropertyKeys.CONFIG_PATH, "   ");
+        String fromBlank = ServerLauncher.engineConfigLocation();
+        System.clearProperty(SystemPropertyKeys.CONFIG_PATH);
+        String fromMissing = ServerLauncher.engineConfigLocation();
+
+        assertEquals("空白与未设要等价（部署脚本常把未定义的变量传成空串）", fromBlank, fromMissing);
+        assertEquals("默认值必须指向模块自己的 resources，零参数启动才读得到",
+                ServerLauncher.BUNDLED_CONFIG_DIR, fromBlank);
+    }
+
+    @Test
+    public void bundledEngineYamlIsFoundOnClasspath() {
+        System.clearProperty(SystemPropertyKeys.CONFIG_PATH);
+
+        assertNull("模块 resources 里已经有 engine.yaml，零参数启动不该再拦",
+                ServerLauncher.missingEngineYamlMessage());
+    }
+
+    @Test
+    public void missingClasspathEngineYamlNamesTheResource() {
+        System.setProperty(SystemPropertyKeys.CONFIG_PATH, "classpath:no-such-dir/");
+
+        String message = ServerLauncher.missingEngineYamlMessage();
+
+        assertNotNull("classpath 上没有 engine.yaml 时必须给出说明", message);
+        assertTrue("要打出实际找的资源名：" + message,
+                message.contains("classpath:no-such-dir/engine.yaml"));
+    }
+
+    @Test
+    public void relativeProtoPathResolvesToRepoRoot() {
+        String resolved = ServerLauncher.resolveRepoRelative("platform/proto");
+
+        assertTrue("相对 proto 路径必须解析成存在的目录，实际：" + resolved,
+                Files.isDirectory(Paths.get(resolved)));
+        assertTrue("解析结果应落在仓库根的 platform/proto，实际：" + resolved,
+                resolved.replace('\\', '/').endsWith("platform/proto"));
+    }
+
+    @Test
+    public void engineWorkspaceDefaultPointsAtAnExistingDirectory() {
+        // 引擎把 workspace.yaml 的父目录当工作区目录写 port.txt/pid.txt；缺省是 ./config/，
+        // IDE 里没有这个目录 → FileNotFoundException: .\config\port.txt（报错里却有「端口」）。
+        String original = System.getProperty(SystemPropertyKeys.WORKSPACE_CONFIG_PATH);
+        System.clearProperty(SystemPropertyKeys.WORKSPACE_CONFIG_PATH);
+        try {
+            ServerLauncher.applyEngineWorkspaceDefault();
+            String path = System.getProperty(SystemPropertyKeys.WORKSPACE_CONFIG_PATH);
+
+            assertNotNull("缺省时必须补一个工作区路径，否则 port.txt 写到 ./config/ 失败", path);
+            assertTrue("工作区目录（workspace.yaml 的父目录）必须真实存在，实际：" + path,
+                    Files.isDirectory(Paths.get(path).getParent()));
+            assertFalse("workspace.yaml 本身不能存在，否则会被当成旧版单文件覆盖并启动失败",
+                    Files.exists(Paths.get(path)));
+        } finally {
+            if (original == null) {
+                System.clearProperty(SystemPropertyKeys.WORKSPACE_CONFIG_PATH);
+            } else {
+                System.setProperty(SystemPropertyKeys.WORKSPACE_CONFIG_PATH, original);
+            }
+        }
+    }
+
+    @Test
+    public void semicolonSeparatedRelativePathsAreEachResolved() {
+        // 引擎的 proto 路径支持 ';' 多目录；Paths.get("a;b") 会把整串当成一个路径，
+        // 所以这里必须逐段解析（否则只有第一段生效，其余段被拼进同一个目录名）。
+        String resolved = ServerLauncher.resolveRepoRelative(
+                "platform/proto;platform/proto/com/zyd/game/gameserver/user");
+        String[] parts = resolved.split(";");
+
+        assertEquals("分号分隔的每一段都要各自解析", 2, parts.length);
+        assertTrue("第一段应落在 platform/proto，实际：" + parts[0],
+                parts[0].replace('\\', '/').endsWith("platform/proto"));
+        assertTrue("第二段应落在 user 协议面，实际：" + parts[1],
+                parts[1].replace('\\', '/').endsWith("platform/proto/com/zyd/game/gameserver/user"));
+    }
+}

@@ -1,0 +1,26 @@
+# 本机开发默认配置（2026-12-03 起随模块打包）。
+#
+# 引擎配置按子系统拆成 5 个文件；本目录同时被 ServerLauncher 用作
+# -Dcom.zyd.game.engine.configPath 的默认值（classpath:mainserver-config/）。
+# 部署方仍可用 -D 指向外部目录覆盖。
+#
+# 端口必须与 msConfig.xml 的 TCPSeverPort 一致：前者是引擎真正监听的端口，
+# 后者是本进程对外声明/心跳用的地址。差一位的现象是「服务在跑、区服显示离线」。
+
+host: "0.0.0.0"
+tcpServerPort: 60201
+tcpInByteNumLimit: 65536
+tcpTotalMaxConnLimit: 10000
+tcpMaxConnLimitPerIP: 1000
+
+enableXtPBResponseWithSeq: false
+
+session:
+  validateTimeoutMS: 60000
+  idleStartTimeS: 7200
+  idleEventPeriodMS: 60000
+  idleKickoutTimeS: 10800
+
+print:
+  output: true
+  pingPongOutput: false

@@ -1,0 +1,11 @@
+# 消息处理器工厂 + 管理通道。
+#
+# 处理器表由代码决定（handler/EMessageHandler 枚举），这里只覆盖载荷格式；
+# 本机开发不需要 admin 通道，所以 admin 段**故意不配**：
+# accessibleIpRegex / user / password 三者缺一个，该通道就关闭（fail-closed，不是放开所有）。
+# 需要本地管理命令时，按下面注释填一组，并只在受控管理网络里启用。
+#
+# admin:
+#   accessibleIpRegex: '^127\.0\.0\.1$'
+#   user: 'admin'
+#   password: 'change-me'

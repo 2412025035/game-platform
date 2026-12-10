@@ -1,0 +1,166 @@
+# kind	group	alias	field	value
+GROUP	account	-	className	com.zyd.game.gameserver.db.runtime.IdSegmentHashDbGroup
+GROUP	account	-	properties	availableDbGroups=resource,config,account,user,userlog,zone,zonelog,warzone,channel,battle,gm,gmlog,stat,sdk,userzone;availableIdRanges=1-999999;dbGroupClassName=com.zyd.game.gameserver.db.runtime.IdSegmentHashDbGroup;hashDivisor=1;segmentedStep=1000000
+DB	account	account_0_0	realName	account
+DB	account	account_0_0	enableDbMonitor	false
+DB	account	account_0_0	enableMasterSlave	false
+DB	account	account_0_0	enableJdbcMonitor	false
+POOL	account	account_0_0#0	className	own
+POOL	account	account_0_0#0	driver	
+POOL	account	account_0_0#0	url	jdbc:mysql://127.0.0.1:3306/?useSSL=false&allowPublicKeyRetrieval=true&permitMysqlScheme=true&characterEncoding=utf8&serverTimezone=UTC
+POOL	account	account_0_0#0	user	root
+POOL	account	account_0_0#0	properties	connPoolClassName=own;connPoolProperties=connPool
+GROUP	battle	-	className	com.zyd.game.gameserver.db.runtime.SingleDbGroup
+GROUP	battle	-	properties	availableDbGroups=resource,config,account,user,userlog,zone,zonelog,warzone,channel,battle,gm,gmlog,stat,sdk,userzone;dbGroupClassName=com.zyd.game.gameserver.db.runtime.SingleDbGroup
+DB	battle	battle	realName	battle
+DB	battle	battle	enableDbMonitor	false
+DB	battle	battle	enableMasterSlave	false
+DB	battle	battle	enableJdbcMonitor	false
+POOL	battle	battle#0	className	own
+POOL	battle	battle#0	driver	
+POOL	battle	battle#0	url	jdbc:mysql://127.0.0.1:3306/?useSSL=false&allowPublicKeyRetrieval=true&permitMysqlScheme=true&characterEncoding=utf8&serverTimezone=UTC
+POOL	battle	battle#0	user	root
+POOL	battle	battle#0	properties	connPoolClassName=own;connPoolProperties=connPool
+GROUP	channel	-	className	com.zyd.game.gameserver.db.runtime.SingleDbGroup
+GROUP	channel	-	properties	availableDbGroups=resource,config,account,user,userlog,zone,zonelog,warzone,channel,battle,gm,gmlog,stat,sdk,userzone;dbGroupClassName=com.zyd.game.gameserver.db.runtime.SingleDbGroup
+DB	channel	channel	realName	channel
+DB	channel	channel	enableDbMonitor	false
+DB	channel	channel	enableMasterSlave	false
+DB	channel	channel	enableJdbcMonitor	false
+POOL	channel	channel#0	className	own
+POOL	channel	channel#0	driver	
+POOL	channel	channel#0	url	jdbc:mysql://127.0.0.1:3306/?useSSL=false&allowPublicKeyRetrieval=true&permitMysqlScheme=true&characterEncoding=utf8&serverTimezone=UTC
+POOL	channel	channel#0	user	root
+POOL	channel	channel#0	properties	connPoolClassName=own;connPoolProperties=connPool
+GROUP	config	-	className	com.zyd.game.gameserver.db.runtime.SingleDbGroup
+GROUP	config	-	properties	availableDbGroups=resource,config,account,user,userlog,zone,zonelog,warzone,channel,battle,gm,gmlog,stat,sdk,userzone;dbGroupClassName=com.zyd.game.gameserver.db.runtime.SingleDbGroup
+DB	config	config	realName	config
+DB	config	config	enableDbMonitor	false
+DB	config	config	enableMasterSlave	false
+DB	config	config	enableJdbcMonitor	false
+POOL	config	config#0	className	own
+POOL	config	config#0	driver	
+POOL	config	config#0	url	jdbc:mysql://127.0.0.1:3306/?useSSL=false&allowPublicKeyRetrieval=true&permitMysqlScheme=true&characterEncoding=utf8&serverTimezone=UTC
+POOL	config	config#0	user	root
+POOL	config	config#0	properties	connPoolClassName=own;connPoolProperties=connPool
+GROUP	gm	-	className	com.zyd.game.gameserver.db.runtime.SingleDbGroup
+GROUP	gm	-	properties	availableDbGroups=resource,config,account,user,userlog,zone,zonelog,warzone,channel,battle,gm,gmlog,stat,sdk,userzone;dbGroupClassName=com.zyd.game.gameserver.db.runtime.SingleDbGroup
+DB	gm	gm	realName	gm
+DB	gm	gm	enableDbMonitor	false
+DB	gm	gm	enableMasterSlave	false
+DB	gm	gm	enableJdbcMonitor	false
+POOL	gm	gm#0	className	own
+POOL	gm	gm#0	driver	
+POOL	gm	gm#0	url	jdbc:mysql://127.0.0.1:3306/?useSSL=false&allowPublicKeyRetrieval=true&permitMysqlScheme=true&characterEncoding=utf8&serverTimezone=UTC
+POOL	gm	gm#0	user	root
+POOL	gm	gm#0	properties	connPoolClassName=own;connPoolProperties=connPool
+GROUP	gmlog	-	className	com.zyd.game.gameserver.db.runtime.SingleDbGroup
+GROUP	gmlog	-	properties	availableDbGroups=resource,config,account,user,userlog,zone,zonelog,warzone,channel,battle,gm,gmlog,stat,sdk,userzone;dbGroupClassName=com.zyd.game.gameserver.db.runtime.SingleDbGroup
+DB	gmlog	gmlog	realName	gmlog
+DB	gmlog	gmlog	enableDbMonitor	false
+DB	gmlog	gmlog	enableMasterSlave	false
+DB	gmlog	gmlog	enableJdbcMonitor	false
+POOL	gmlog	gmlog#0	className	own
+POOL	gmlog	gmlog#0	driver	
+POOL	gmlog	gmlog#0	url	jdbc:mysql://127.0.0.1:3306/?useSSL=false&allowPublicKeyRetrieval=true&permitMysqlScheme=true&characterEncoding=utf8&serverTimezone=UTC
+POOL	gmlog	gmlog#0	user	root
+POOL	gmlog	gmlog#0	properties	connPoolClassName=own;connPoolProperties=connPool
+GROUP	resource	-	className	com.zyd.game.gameserver.db.runtime.SingleDbGroup
+GROUP	resource	-	properties	availableDbGroups=resource,config,account,user,userlog,zone,zonelog,warzone,channel,battle,gm,gmlog,stat,sdk,userzone;dbGroupClassName=com.zyd.game.gameserver.db.runtime.SingleDbGroup
+DB	resource	resource	realName	resource
+DB	resource	resource	enableDbMonitor	false
+DB	resource	resource	enableMasterSlave	false
+DB	resource	resource	enableJdbcMonitor	false
+POOL	resource	resource#0	className	own
+POOL	resource	resource#0	driver	
+POOL	resource	resource#0	url	jdbc:mysql://127.0.0.1:3306/?useSSL=false&allowPublicKeyRetrieval=true&permitMysqlScheme=true&characterEncoding=utf8&serverTimezone=UTC
+POOL	resource	resource#0	user	root
+POOL	resource	resource#0	properties	connPoolClassName=own;connPoolProperties=connPool
+GROUP	sdk	-	className	com.zyd.game.gameserver.db.runtime.IdSingleDbGroup
+GROUP	sdk	-	properties	availableDbGroups=resource,config,account,user,userlog,zone,zonelog,warzone,channel,battle,gm,gmlog,stat,sdk,userzone;dbGroupClassName=com.zyd.game.gameserver.db.runtime.IdSingleDbGroup
+DB	sdk	sdk_0	realName	sdk_0
+DB	sdk	sdk_0	enableDbMonitor	false
+DB	sdk	sdk_0	enableMasterSlave	false
+DB	sdk	sdk_0	enableJdbcMonitor	false
+POOL	sdk	sdk_0#0	className	own
+POOL	sdk	sdk_0#0	driver	
+POOL	sdk	sdk_0#0	url	jdbc:mysql://127.0.0.1:3306/?useSSL=false&allowPublicKeyRetrieval=true&permitMysqlScheme=true&characterEncoding=utf8&serverTimezone=UTC
+POOL	sdk	sdk_0#0	user	root
+POOL	sdk	sdk_0#0	properties	connPoolClassName=own;connPoolProperties=connPool
+GROUP	stat	-	className	com.zyd.game.gameserver.db.runtime.SingleDbGroup
+GROUP	stat	-	properties	availableDbGroups=resource,config,account,user,userlog,zone,zonelog,warzone,channel,battle,gm,gmlog,stat,sdk,userzone;dbGroupClassName=com.zyd.game.gameserver.db.runtime.SingleDbGroup
+DB	stat	stat	realName	stat
+DB	stat	stat	enableDbMonitor	false
+DB	stat	stat	enableMasterSlave	false
+DB	stat	stat	enableJdbcMonitor	false
+POOL	stat	stat#0	className	own
+POOL	stat	stat#0	driver	
+POOL	stat	stat#0	url	jdbc:mysql://127.0.0.1:3306/?useSSL=false&allowPublicKeyRetrieval=true&permitMysqlScheme=true&characterEncoding=utf8&serverTimezone=UTC
+POOL	stat	stat#0	user	root
+POOL	stat	stat#0	properties	connPoolClassName=own;connPoolProperties=connPool
+GROUP	user	-	className	com.zyd.game.gameserver.db.runtime.IdSegmentHashDbGroup
+GROUP	user	-	properties	availableDbGroups=resource,config,account,user,userlog,zone,zonelog,warzone,channel,battle,gm,gmlog,stat,sdk,userzone;availableIdRanges=1-999999;dbGroupClassName=com.zyd.game.gameserver.db.runtime.IdSegmentHashDbGroup;hashDivisor=1;segmentedStep=1000000
+DB	user	user_0_0	realName	user
+DB	user	user_0_0	enableDbMonitor	false
+DB	user	user_0_0	enableMasterSlave	false
+DB	user	user_0_0	enableJdbcMonitor	false
+POOL	user	user_0_0#0	className	own
+POOL	user	user_0_0#0	driver	
+POOL	user	user_0_0#0	url	jdbc:mysql://127.0.0.1:3306/?useSSL=false&allowPublicKeyRetrieval=true&permitMysqlScheme=true&characterEncoding=utf8&serverTimezone=UTC
+POOL	user	user_0_0#0	user	root
+POOL	user	user_0_0#0	properties	connPoolClassName=own;connPoolProperties=connPool
+GROUP	userlog	-	className	com.zyd.game.gameserver.db.runtime.IdSegmentHashDbGroup
+GROUP	userlog	-	properties	availableDbGroups=resource,config,account,user,userlog,zone,zonelog,warzone,channel,battle,gm,gmlog,stat,sdk,userzone;availableIdRanges=1-999999;dbGroupClassName=com.zyd.game.gameserver.db.runtime.IdSegmentHashDbGroup;hashDivisor=1;segmentedStep=1000000
+DB	userlog	userlog_0_0	realName	userlog
+DB	userlog	userlog_0_0	enableDbMonitor	false
+DB	userlog	userlog_0_0	enableMasterSlave	false
+DB	userlog	userlog_0_0	enableJdbcMonitor	false
+POOL	userlog	userlog_0_0#0	className	own
+POOL	userlog	userlog_0_0#0	driver	
+POOL	userlog	userlog_0_0#0	url	jdbc:mysql://127.0.0.1:3306/?useSSL=false&allowPublicKeyRetrieval=true&permitMysqlScheme=true&characterEncoding=utf8&serverTimezone=UTC
+POOL	userlog	userlog_0_0#0	user	root
+POOL	userlog	userlog_0_0#0	properties	connPoolClassName=own;connPoolProperties=connPool
+GROUP	userzone	-	className	com.zyd.game.gameserver.db.runtime.SingleDbGroup
+GROUP	userzone	-	properties	availableDbGroups=resource,config,account,user,userlog,zone,zonelog,warzone,channel,battle,gm,gmlog,stat,sdk,userzone;dbGroupClassName=com.zyd.game.gameserver.db.runtime.SingleDbGroup
+DB	userzone	user_z18	realName	user_z18
+DB	userzone	user_z18	enableDbMonitor	false
+DB	userzone	user_z18	enableMasterSlave	false
+DB	userzone	user_z18	enableJdbcMonitor	false
+POOL	userzone	user_z18#0	className	own
+POOL	userzone	user_z18#0	driver	
+POOL	userzone	user_z18#0	url	jdbc:mysql://127.0.0.1:3306/?useSSL=false&allowPublicKeyRetrieval=true&permitMysqlScheme=true&characterEncoding=utf8&serverTimezone=UTC
+POOL	userzone	user_z18#0	user	root
+POOL	userzone	user_z18#0	properties	connPoolClassName=own;connPoolProperties=connPool
+GROUP	warzone	-	className	com.zyd.game.gameserver.db.runtime.SingleDbGroup
+GROUP	warzone	-	properties	availableDbGroups=resource,config,account,user,userlog,zone,zonelog,warzone,channel,battle,gm,gmlog,stat,sdk,userzone;dbGroupClassName=com.zyd.game.gameserver.db.runtime.SingleDbGroup
+DB	warzone	warzone	realName	warzone
+DB	warzone	warzone	enableDbMonitor	false
+DB	warzone	warzone	enableMasterSlave	false
+DB	warzone	warzone	enableJdbcMonitor	false
+POOL	warzone	warzone#0	className	own
+POOL	warzone	warzone#0	driver	
+POOL	warzone	warzone#0	url	jdbc:mysql://127.0.0.1:3306/?useSSL=false&allowPublicKeyRetrieval=true&permitMysqlScheme=true&characterEncoding=utf8&serverTimezone=UTC
+POOL	warzone	warzone#0	user	root
+POOL	warzone	warzone#0	properties	connPoolClassName=own;connPoolProperties=connPool
+GROUP	zone	-	className	com.zyd.game.gameserver.db.runtime.IdSingleDbGroup
+GROUP	zone	-	properties	availableDbGroups=resource,config,account,user,userlog,zone,zonelog,warzone,channel,battle,gm,gmlog,stat,sdk,userzone;dbGroupClassName=com.zyd.game.gameserver.db.runtime.IdSingleDbGroup
+DB	zone	zone_0	realName	zone
+DB	zone	zone_0	enableDbMonitor	false
+DB	zone	zone_0	enableMasterSlave	false
+DB	zone	zone_0	enableJdbcMonitor	false
+POOL	zone	zone_0#0	className	own
+POOL	zone	zone_0#0	driver	
+POOL	zone	zone_0#0	url	jdbc:mysql://127.0.0.1:3306/?useSSL=false&allowPublicKeyRetrieval=true&permitMysqlScheme=true&characterEncoding=utf8&serverTimezone=UTC
+POOL	zone	zone_0#0	user	root
+POOL	zone	zone_0#0	properties	connPoolClassName=own;connPoolProperties=connPool
+GROUP	zonelog	-	className	com.zyd.game.gameserver.db.runtime.IdSingleDbGroup
+GROUP	zonelog	-	properties	availableDbGroups=resource,config,account,user,userlog,zone,zonelog,warzone,channel,battle,gm,gmlog,stat,sdk,userzone;dbGroupClassName=com.zyd.game.gameserver.db.runtime.IdSingleDbGroup
+DB	zonelog	zonelog_0	realName	zonelog
+DB	zonelog	zonelog_0	enableDbMonitor	false
+DB	zonelog	zonelog_0	enableMasterSlave	false
+DB	zonelog	zonelog_0	enableJdbcMonitor	false
+POOL	zonelog	zonelog_0#0	className	own
+POOL	zonelog	zonelog_0#0	driver	
+POOL	zonelog	zonelog_0#0	url	jdbc:mysql://127.0.0.1:3306/?useSSL=false&allowPublicKeyRetrieval=true&permitMysqlScheme=true&characterEncoding=utf8&serverTimezone=UTC
+POOL	zonelog	zonelog_0#0	user	root
+POOL	zonelog	zonelog_0#0	properties	connPoolClassName=own;connPoolProperties=connPool

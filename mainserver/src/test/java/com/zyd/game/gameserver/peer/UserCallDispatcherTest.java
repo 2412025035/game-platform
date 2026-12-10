@@ -1,0 +1,187 @@
+package com.zyd.game.gameserver.peer;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+
+import java.util.ArrayList;
+import java.util.List;
+
+import org.junit.Test;
+
+import com.zyd.game.rpc.usercall.KickOutReply;
+import com.zyd.game.rpc.usercall.KickOutRequest;
+
+/**
+ * {@link UserCallDispatcher} 的结论口径：<b>本地优先、第一个 OK 即目标、没结论 ≠ 不在线</b>。
+ *
+ * <h2>为什么「没结论」不能当成 USER_OFFLINE</h2>
+ * 超时 / 对端拒绝 / 对端抛异常，都说明「我们不知道他有没有被踢」。折成「不在线」会让 GM
+ * 认为人没被踢、从而重发 —— 重发本身安全（接收方去重），但结论是错的；更糟的是运维会去别处找人。
+ * 所以这类情况必须是 {@code FAILED} 并带上逐台原因。
+ *
+ * <h2>敏感性（1:1）</h2>
+ * 把 {@code catch} 里的 {@code allRepliedOffline = false} 去掉 →
+ * {@link #peerFailureIsNotReportedAsOffline()} 红（会把「对端超时」报成「不在线」）。
+ */
+public class UserCallDispatcherTest {
+
+    /** 可编排的本地踢人。 */
+    private static final class FakeLocal implements UserCallDispatcher.LocalTarget {
+
+        private boolean online;
+
+        private final List<Long> kicked = new ArrayList<Long>();
+
+        @Override
+        public boolean kickOut(long userId, String prompt) {
+            if (!online) {
+                return false;
+            }
+            kicked.add(userId);
+            return true;
+        }
+    }
+
+    /** 按「对端 → 结论」编排的假调用器；没编排的对端抛异常（模拟不可达）。 */
+    private static final class FakeCaller implements UserCallDispatcher.PeerCaller {
+
+        private final java.util.Map<String, KickOutReply> replies = new java.util.HashMap<>();
+
+        private final List<String> called = new ArrayList<String>();
+
+        @Override
+        public KickOutReply call(String peer, KickOutRequest request) throws Exception {
+            called.add(peer);
+            KickOutReply reply = replies.get(peer);
+            if (reply == null) {
+                throw new IllegalStateException("transport=UNAVAILABLE");
+            }
+            return reply;
+        }
+    }
+
+    @Test
+    public void localHitDoesNotCallPeers() {
+        FakeLocal local = new FakeLocal();
+        local.online = true;
+        FakeCaller caller = new FakeCaller();
+
+        UserCallDispatcher.Outcome outcome = dispatcher(local, List.of("p1:1"), caller)
+                .kickOut(1L, "提示", "req-1");
+
+        assertTrue(outcome.kicked());
+        assertEquals(UserCallDispatcher.Outcome.OK, outcome.reason());
+        assertEquals("本地踢到就不该再问对端（省一次往返，也避免结论分叉）", List.of(), caller.called);
+        assertEquals(List.of(1L), local.kicked);
+    }
+
+    @Test
+    public void localMissThenPeerOk() {
+        FakeLocal local = new FakeLocal();
+        local.online = false;
+        FakeCaller caller = new FakeCaller();
+        caller.replies.put("p1:1", KickOutReply.ok());
+
+        UserCallDispatcher.Outcome outcome = dispatcher(local, List.of("p1:1", "p2:2"), caller)
+                .kickOut(2L, "提示", "req-2");
+
+        assertTrue(outcome.kicked());
+        assertEquals("第一个 OK 就是目标，后面的不必再问", List.of("p1:1"), caller.called);
+    }
+
+    @Test
+    public void allCandidatesOfflineReturnsUserOffline() {
+        FakeLocal local = new FakeLocal();
+        FakeCaller caller = new FakeCaller();
+        caller.replies.put("p1:1", KickOutReply.userOffline());
+        caller.replies.put("p2:2", KickOutReply.userOffline());
+
+        UserCallDispatcher.Outcome outcome = dispatcher(local, List.of("p1:1", "p2:2"), caller)
+                .kickOut(3L, "提示", "req-3");
+
+        assertFalse(outcome.kicked());
+        assertEquals("所有候选都明确说不在，才是 USER_OFFLINE", UserCallDispatcher.Outcome.USER_OFFLINE,
+                outcome.reason());
+    }
+
+    @Test
+    public void peerFailureIsNotReportedAsOffline() {
+        FakeLocal local = new FakeLocal();
+        FakeCaller caller = new FakeCaller();
+        caller.replies.put("p1:1", KickOutReply.userOffline());
+        // p2:2 没编排 → 抛异常（对端不可达）
+
+        UserCallDispatcher.Outcome outcome = dispatcher(local, List.of("p1:1", "p2:2"), caller)
+                .kickOut(4L, "提示", "req-4");
+
+        assertFalse(outcome.kicked());
+        assertEquals("对端没给结论不能当成「不在线」", UserCallDispatcher.Outcome.FAILED, outcome.reason());
+        assertTrue("失败明细要能定位到是哪一台：" + outcome.detail(), outcome.detail().contains("p2:2"));
+    }
+
+    @Test
+    public void inProgressDuplicateIsNotReportedAsKicked() {
+        FakeLocal local = new FakeLocal();
+        FakeCaller caller = new FakeCaller();
+        caller.replies.put("p1:1", KickOutReply.duplicate());
+
+        UserCallDispatcher.Outcome outcome = dispatcher(local, List.of("p1:1"), caller)
+                .kickOut(5L, "提示", "same-id");
+
+        assertFalse("DUPLICATE = 对方仍在执行、尚未定案，不能报成功", outcome.kicked());
+        assertEquals(UserCallDispatcher.Outcome.FAILED, outcome.reason());
+        assertTrue("明细要能让运维看出是「还在跑」而不是「不在线」：" + outcome.detail(),
+                outcome.detail().contains(KickOutReply.DUPLICATE));
+    }
+
+    @Test
+    public void replayOfCompletedKickCountsAsKicked() {
+        FakeLocal local = new FakeLocal();
+        FakeCaller caller = new FakeCaller();
+        // 接收方去重表重放的是第一次的结论：成功的重试回 OK，而不是 DUPLICATE。
+        caller.replies.put("p1:1", KickOutReply.ok());
+
+        UserCallDispatcher.Outcome outcome = dispatcher(local, List.of("p1:1"), caller)
+                .kickOut(5L, "提示", "same-id");
+
+        assertTrue("已完成的重试应报成功（幂等重放）", outcome.kicked());
+        assertEquals(UserCallDispatcher.Outcome.OK, outcome.reason());
+    }
+
+    @Test
+    public void noRouteIsNotReportedAsOffline() {
+        FakeLocal local = new FakeLocal();
+        FakeCaller caller = new FakeCaller();
+        UserCallDispatcher dispatcher = new UserCallDispatcher(local, userId -> {
+            throw new UserCallRouter.NoRouteException(ZoneUserCallRouter.REASON_NO_ROUTE,
+                    "zoneId=77 没有配对端");
+        }, caller);
+
+        UserCallDispatcher.Outcome outcome = dispatcher.kickOut(7L, "提示", "req-7");
+
+        assertFalse(outcome.kicked());
+        assertEquals("路由失败不是「不在线」：运维要改配置，不是重发",
+                UserCallDispatcher.Outcome.NO_ROUTE, outcome.reason());
+        assertTrue("明细要带得出是哪个区没配：" + outcome.detail(), outcome.detail().contains("77"));
+        assertEquals("路由解析失败不该去问任何对端", List.of(), caller.called);
+    }
+
+    @Test
+    public void unexpectedReasonCountsAsFailure() {
+        FakeLocal local = new FakeLocal();
+        FakeCaller caller = new FakeCaller();
+        caller.replies.put("p1:1", new KickOutReply(false, "SOME_CUSTOM_REJECT"));
+
+        UserCallDispatcher.Outcome outcome = dispatcher(local, List.of("p1:1"), caller)
+                .kickOut(6L, "提示", "req-6");
+
+        assertFalse(outcome.kicked());
+        assertEquals("自定义拒绝不是「不在线」", UserCallDispatcher.Outcome.FAILED, outcome.reason());
+        assertTrue(outcome.detail().contains("SOME_CUSTOM_REJECT"));
+    }
+
+    private static UserCallDispatcher dispatcher(FakeLocal local, List<String> peers, FakeCaller caller) {
+        return new UserCallDispatcher(local, userId -> peers, caller);
+    }
+}

@@ -1,0 +1,204 @@
+package com.zyd.game.gameserver.zone.placement;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
+
+import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
+
+import org.junit.After;
+import org.junit.Test;
+
+/**
+ * {@link PlacementRuntime} 的五条口径：<b>成功替换、失败保留上一份、年龄按注入时钟算、
+ * 只有 ACTIVE 的 owner 才算本机持有、启动/停止幂等</b>。
+ *
+ * <p><b>为什么「失败保留上一份」是硬要求</b>：控制面短暂不可用不等于「所有单元无主」。
+ * 把失败折成空快照会让路由瞬间全部 {@code NO_ROUTE}，症状是「GM 踢人全报不在线」，
+ * 而真正原因是查询失败 —— 方向会查错。
+ */
+public class PlacementRuntimeTest {
+
+    private static final long T0 = 1_700_000_000_000L;
+
+    private PlacementRuntime runtime;
+
+    @After
+    public void tearDown() {
+        if (runtime != null) {
+            runtime.stop();
+            runtime = null;
+        }
+        PlacementRuntime.uninstall();
+    }
+
+    private static UnitPlacement unit(int unitId, int owner, PlacementState state) {
+        return new UnitPlacement(unitId, owner, 1L, state, Long.MAX_VALUE);
+    }
+
+    private static PlacementSnapshot snapshot(long loadedAt, UnitPlacement... units) {
+        Map<Integer, UnitPlacement> map = new java.util.LinkedHashMap<>();
+        for (UnitPlacement unit : units) {
+            map.put(Integer.valueOf(unit.unitId()), unit);
+        }
+        return new PlacementSnapshot(1L, loadedAt, "test", map);
+    }
+
+    private static class FakeSource implements PlacementSource {
+
+        private final AtomicReference<PlacementSnapshot> next = new AtomicReference<>();
+
+        private volatile RuntimeException failure;
+
+        private final AtomicLong loads = new AtomicLong();
+
+        @Override
+        public PlacementSnapshot load() {
+            loads.incrementAndGet();
+            if (failure != null) {
+                throw failure;
+            }
+            PlacementSnapshot current = next.get();
+            if (current == null) {
+                throw new IllegalStateException("用例没有设置 next");
+            }
+            return current;
+        }
+
+        @Override
+        public String name() {
+            return "test";
+        }
+    }
+
+    @Test
+    public void refreshSuccessReplacesSnapshotAndCounts() {
+        FakeSource source = new FakeSource();
+        source.next.set(snapshot(T0, unit(70, 1, PlacementState.ACTIVE)));
+        runtime = new PlacementRuntime(source, 60_000L, 1, () -> T0, message -> { });
+
+        runtime.refreshNow();
+
+        assertEquals(Integer.valueOf(1), Integer.valueOf(runtime.snapshot().unitCount()));
+        assertEquals(Long.valueOf(1L), runtime.stats().snapshot().get("refreshSuccess"));
+        assertEquals(Long.valueOf(0L), runtime.stats().snapshot().get("refreshFailure"));
+        assertTrue("成功刷新后不该留下错误", runtime.lastError().isEmpty());
+    }
+
+    @Test
+    public void refreshFailureKeepsPreviousSnapshot() {
+        FakeSource source = new FakeSource();
+        source.next.set(snapshot(T0, unit(70, 1, PlacementState.ACTIVE)));
+        runtime = new PlacementRuntime(source, 60_000L, 1, () -> T0, message -> { });
+        runtime.refreshNow();
+        PlacementSnapshot previous = runtime.snapshot();
+
+        source.failure = new IllegalStateException("control plane down");
+        runtime.refreshNow();
+
+        assertSame("失败必须保留上一份：折成空快照会让所有单元瞬间无主", previous, runtime.snapshot());
+        assertEquals(Long.valueOf(1L), runtime.stats().snapshot().get("refreshFailure"));
+        assertTrue("失败原因要可见：" + runtime.lastError(),
+                runtime.lastError().contains("control plane down"));
+    }
+
+    @Test
+    public void snapshotAgeUsesInjectedClock() {
+        FakeSource source = new FakeSource();
+        source.next.set(snapshot(T0, unit(70, 1, PlacementState.ACTIVE)));
+        AtomicLong clock = new AtomicLong(T0);
+        runtime = new PlacementRuntime(source, 60_000L, 1, clock::get, message -> { });
+        runtime.refreshNow();
+
+        clock.set(T0 + 1_500L);
+        assertEquals(1_500L, runtime.snapshotAgeMs());
+    }
+
+    @Test
+    public void onlyActiveOwnerCountsAsLocalOwner() {
+        FakeSource source = new FakeSource();
+        source.next.set(snapshot(T0,
+                unit(70, 1, PlacementState.ACTIVE),
+                unit(71, 1, PlacementState.DRAINING),
+                unit(72, 2, PlacementState.ACTIVE)));
+        runtime = new PlacementRuntime(source, 60_000L, 1, () -> T0, message -> { });
+        runtime.refreshNow();
+
+        assertTrue("ACTIVE 且 owner=本机：是持有者", runtime.isOwner(70));
+        assertFalse("DRAINING 期间不再接新工作：不算持有者", runtime.isOwner(71));
+        assertFalse("owner 是别的节点：不算持有者", runtime.isOwner(72));
+        assertFalse("不存在的单元：不算持有者", runtime.isOwner(999));
+    }
+
+    @Test
+    public void decisionOfCombinesStateAndOwnership() {
+        FakeSource source = new FakeSource();
+        source.next.set(snapshot(T0,
+                unit(70, 1, PlacementState.ACTIVE),
+                unit(71, 1, PlacementState.DRAINING),
+                unit(72, 1, PlacementState.FLUSHED),
+                unit(73, 2, PlacementState.ACTIVE),
+                unit(74, 1, PlacementState.FENCED),
+                unit(75, 0, PlacementState.UNKNOWN)));
+        runtime = new PlacementRuntime(source, 60_000L, 1, () -> T0, message -> { });
+        runtime.refreshNow();
+
+        assertEquals(PlacementDecision.ALLOW, runtime.decisionOf(70));
+        assertEquals("排空中：拒绝新写/新登录，可等切主后重试",
+                PlacementDecision.MIGRATING, runtime.decisionOf(71));
+        assertEquals("已刷完、等 epoch：仍然拒绝新写",
+                PlacementDecision.MIGRATING, runtime.decisionOf(72));
+        assertEquals("归属在别的节点：拒绝，先改路由",
+                PlacementDecision.NOT_OWNER, runtime.decisionOf(73));
+        assertEquals("已失权：拒绝", PlacementDecision.NOT_OWNER, runtime.decisionOf(74));
+        assertEquals("没有结论：按接入前行为放行", PlacementDecision.UNKNOWN, runtime.decisionOf(75));
+        assertEquals("没有该单元：按接入前行为放行", PlacementDecision.UNKNOWN, runtime.decisionOf(999));
+    }
+
+    @Test
+    public void startAndStopAreIdempotent() throws Exception {
+        CountDownLatch loaded = new CountDownLatch(1);
+        FakeSource source = new FakeSource() {
+            @Override
+            public PlacementSnapshot load() {
+                PlacementSnapshot snapshot = super.load();
+                loaded.countDown();
+                return snapshot;
+            }
+        };
+        source.next.set(snapshot(T0, unit(70, 1, PlacementState.ACTIVE)));
+        runtime = new PlacementRuntime(source, 10L, 1, () -> T0, message -> { });
+
+        runtime.start();
+        runtime.start();
+        assertTrue("启动会先同步加载一轮", loaded.await(2, TimeUnit.SECONDS));
+        runtime.stop();
+        runtime.stop();
+
+        assertTrue("成功加载至少一次", runtime.stats().snapshot().get("refreshSuccess") >= 1L);
+    }
+
+    @Test
+    public void installRejectsDuplicateAndUninstallIsIdempotent() {
+        FakeSource source = new FakeSource();
+        source.next.set(snapshot(T0, unit(70, 1, PlacementState.ACTIVE)));
+        runtime = new PlacementRuntime(source, 60_000L, 1, () -> T0, message -> { });
+
+        PlacementRuntime.install(runtime);
+        try {
+            PlacementRuntime.install(runtime);
+            fail("归属快照是进程级单例：重复安装说明有人绕过了生命周期");
+        } catch (IllegalStateException expected) {
+            assertTrue(expected.getMessage().contains("已经安装过"));
+        } finally {
+            PlacementRuntime.uninstall();
+        }
+        PlacementRuntime.uninstall();
+    }
+}
