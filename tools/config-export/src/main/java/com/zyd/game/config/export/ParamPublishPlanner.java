@@ -57,7 +57,7 @@ public final class ParamPublishPlanner {
      *
      * @param env      环境（dev/test/prod）；同一批必须同一个环境
      * @param version  导出批次号（{@code >= 1}）
-     * @param nowMs    生成时刻（epoch 毫秒），写进 {@code UpdatedAtMs} 与遮蔽报告的到期时间
+     * @param nowMs    生成时刻（epoch 毫秒），写进 {@code UpdatedAtMs}
      * @param zone     报告里时间的人读时区（脚本要可复现，所以由调用方给，不读系统默认）
      * @param current  本次参数快照
      * @param previous 上一次导出写进库的快照；空列表表示「库里还没有任何 base」（全部算新增）
@@ -85,7 +85,7 @@ public final class ParamPublishPlanner {
         }
 
         Map<String, String> prev = indexPrevious(previous);
-        Map<String, ParamOverride> active = indexActiveOverrides(overrides, nowMs);
+        Map<String, ParamOverride> active = indexActiveOverrides(overrides);
 
         // 排序后生成：两次导出同一份数据必须给出逐字节相同的 SQL，
         // 否则 diff 里全是顺序噪声，评审看不出真正的变化。
@@ -115,7 +115,7 @@ public final class ParamPublishPlanner {
         for (ParamEntry row : changed) {
             ParamOverride override = active.get(row.id());
             if (override != null) {
-                masked.add(maskedLine(row, prev.get(row.id()), override, zone));
+                masked.add(maskedLine(row, prev.get(row.id()), override));
             }
         }
 
@@ -133,18 +133,22 @@ public final class ParamPublishPlanner {
         return prev;
     }
 
-    private static Map<String, ParamOverride> indexActiveOverrides(List<ParamOverride> overrides, long nowMs) {
+    /**
+     * 把覆盖快照索引成「键 → 覆盖」。
+     *
+     * <p><b>不再按时间过滤（2026-12-10）</b>：覆盖长期生效，{@code overrides.jsonl} 只应该包含
+     * {@code IsActive = 1} 的行。原先的 {@code ExpireAtMs} 判据随该列一起删除，
+     * 一条判据变少也少了一种「同一键两条覆盖靠时间分辨」的可能。
+     *
+     * <p><b>同一键两条覆盖仍然直接抛</b>：那说明 GM 的写入路径漏了「先把旧的置 0」，
+     * 或导出侧拿到的文件不是从「只含生效行」的查询导出来的。随便挑一条会让遮蔽报告
+     * 给出「看起来正常」的错误结论。
+     */
+    private static Map<String, ParamOverride> indexActiveOverrides(List<ParamOverride> overrides) {
         Map<String, ParamOverride> active = new HashMap<>();
         for (ParamOverride override : overrides) {
-            // 过期覆盖不参与遮蔽判定（判据用 ExpireAtMs，不看库里的 IsActive ——
-            // 清理任务漏跑时，按 IsActive 判定会把过期覆盖当成生效，遮蔽报告就会说谎）。
-            if (!override.isActiveAt(nowMs)) {
-                continue;
-            }
             ParamOverride clash = active.put(override.id(), override);
             if (clash != null) {
-                // 库里同一键同时有两条生效覆盖，说明 GM 写入路径漏了「先把旧的置 0」。
-                // 这里必须失败：随便挑一条会让遮蔽报告给出「看起来正常」的错误结论。
                 throw new IllegalArgumentException(
                         "同一键有两条生效覆盖：" + override.id() + "（操作员 " + clash.operator()
                                 + " 与 " + override.operator() + "）；"
@@ -154,13 +158,13 @@ public final class ParamPublishPlanner {
         return active;
     }
 
-    private static String maskedLine(ParamEntry row, String oldValue, ParamOverride override, ZoneId zone) {
+    private static String maskedLine(ParamEntry row, String oldValue, ParamOverride override) {
         String base = oldValue == null ? "(无)" : oldValue;
         return row.id()
                 + "  base=" + base + " → " + row.value()
                 + "   被 override 遮蔽（" + override.operator()
                 + "，override=" + override.value()
-                + "，到期 " + format(override.expireAtMs(), zone) + "）";
+                + "，原因是 " + (override.reason().isEmpty() ? "(未写)" : override.reason()) + "）";
     }
 
     private static String renderSql(

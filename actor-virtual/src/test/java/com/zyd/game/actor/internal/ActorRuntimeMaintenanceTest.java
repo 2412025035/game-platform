@@ -2,10 +2,10 @@ package com.zyd.game.actor.internal;
 
 import com.zyd.game.actor.ActorKey;
 import com.zyd.game.actor.ActorRuntimeMonitor;
-import com.zyd.game.actor.ActorRuntimeProfile;
+import com.zyd.game.actor.ActorLane;
 import com.zyd.game.actor.ActorRuntimeStats;
 import com.zyd.game.actor.ActorTask;
-import com.zyd.game.actor.ModuleActorEntry;
+import com.zyd.game.actor.ActorTypeEntry;
 
 import org.junit.Test;
 
@@ -95,7 +95,7 @@ public class ActorRuntimeMaintenanceTest {
     }
 
     /**
-     * 快照接线：{@link ActorRuntimeMonitor#snapshot(ActorRuntimeProfile)} 必须反映模块做过的提交，
+     * 快照接线：{@link ActorRuntimeMonitor#snapshot(ActorLane)} 必须反映模块做过的提交，
      * 且邮箱数是"当前存活 actor 数"而不是历史累计值。
      */
     @Test(timeout = 60_000L)
@@ -106,7 +106,7 @@ public class ActorRuntimeMaintenanceTest {
         }
 
         ActorRuntime swornRuntime = ActorRuntimeTestSupport.runtimesOf(ActorManager.INSTANCE)
-                .get(ActorRuntimeProfile.SWORN);
+                .get(ActorLane.CRITICAL);
         assertNotNull("sworn 档位 runtime 应按需创建", swornRuntime);
         for (long actorId = 1L; actorId <= 3L; actorId++) {
             assertNotNull("邮箱必须存在于 sworn runtime 上，actorId=" + actorId,
@@ -114,9 +114,9 @@ public class ActorRuntimeMaintenanceTest {
                             .get("actortest-observability:team:" + actorId));
         }
 
-        ActorRuntimeStats after = ActorRuntimeMonitor.snapshot(ActorRuntimeProfile.SWORN);
+        ActorRuntimeStats after = ActorRuntimeMonitor.snapshot(ActorLane.CRITICAL);
         assertNotNull("提交后必须能读到 sworn 档位快照", after);
-        assertEquals("SWORN 档位快照的档位标记必须正确", ActorRuntimeProfile.SWORN, after.profile());
+        assertEquals("CRITICAL lane 快照的 lane 标记必须正确", ActorLane.CRITICAL, after.lane());
         assertTrue("快照邮箱数必须覆盖刚创建的全部邮箱，实际=" + after.mailboxCount(),
                 after.mailboxCount() >= 3);
         assertTrue("快照邮箱数不得超过 runtime 的邮箱映射规模",
@@ -172,11 +172,11 @@ public class ActorRuntimeMaintenanceTest {
         assertNotNull(snapshot);
         for (ActorRuntimeStats stats : snapshot) {
             assertNotNull("快照元素不得为 null", stats);
-            assertNotNull("快照必须带档位", stats.profile());
+            assertNotNull("快照必须带 lane", stats.lane());
         }
-        if (ActorRuntimeMonitor.snapshot(ActorRuntimeProfile.GLOBAL) != null) {
-            assertEquals("同一档位在集合里只能出现一次",
-                    snapshot.stream().filter(s -> s.profile() == ActorRuntimeProfile.GLOBAL).count(), 1L);
+        if (ActorRuntimeMonitor.snapshot(ActorLane.NORMAL) != null) {
+            assertEquals("同一 lane 在集合里只能出现一次",
+                    snapshot.stream().filter(s -> s.lane() == ActorLane.NORMAL).count(), 1L);
         }
     }
 
@@ -230,9 +230,9 @@ public class ActorRuntimeMaintenanceTest {
     /**
      * 声明 SWORN 档位的测试入口（可观测性用例需要确定落到哪个档位的 runtime）。
      */
-    private static final class ObservableEntry extends ModuleActorEntry {
+    private static final class ObservableEntry extends ActorTypeEntry {
         private ObservableEntry() {
-            super("actortest-observability", ActorRuntimeProfile.SWORN, 4);
+            super("actortest-observability", ActorLane.CRITICAL, 4);
         }
 
         private java.util.concurrent.CompletableFuture<Integer> invoke(long actorId) {

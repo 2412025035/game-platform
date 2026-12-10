@@ -30,7 +30,8 @@ import java.util.List;
  * <pre>
  * params.jsonl     {"table":"activity","key":"openCost","value":"200"}
  * overrides.jsonl  {"table":"activity","key":"openCost","value":"180",
- *                   "operator":"张三","reason":"活动预热","expireAtMs":1764400000000}
+ *                   "operator":"张三","reason":"活动预热"}
+ * （2026-12-10 起不再有 {@code expireAtMs}：覆盖长期生效。老文件里带这个字段会被忽略。）
  * </pre>
  *
  * <p><b>为什么错误消息一定带行号</b>：这两份文件是人（或另一个工具）写的，出错时最常见的是
@@ -63,6 +64,10 @@ public final class ParamSnapshots {
     /**
      * 读覆盖快照。
      *
+     * <p><b>不再要求 {@code expireAtMs}（2026-12-10）</b>：库里的到期列已删除，
+     * 覆盖长期生效。文件里若还带着这个字段，解析时<b>直接忽略</b>（不报错）——
+     * 老的导出物不会因为多一个字段就失败。
+     *
      * @param file 文件路径
      * @return 覆盖项（按文件顺序）
      * @throws IOException 读失败
@@ -83,8 +88,7 @@ public final class ParamSnapshots {
                     stringOf(file, lineNo, object, "operator"),
                     object.has("reason") && !object.get("reason").isJsonNull()
                             ? object.get("reason").getAsString()
-                            : "",
-                    longOf(file, lineNo, object, "expireAtMs")));
+                            : ""));
         }
         return rows;
     }
@@ -120,15 +124,5 @@ public final class ParamSnapshots {
                     + " 必须是字符串（数字请加引号）：" + object);
         }
         return element.getAsString();
-    }
-
-    private static long longOf(Path file, int lineNo, JsonObject object, String name) throws IOException {
-        JsonElement element = object.get(name);
-        if (element == null || element.isJsonNull() || !element.isJsonPrimitive()
-                || !element.getAsJsonPrimitive().isNumber()) {
-            throw new IOException(file + " 第 " + lineNo + " 行字段 " + name
-                    + " 必须是数字（epoch 毫秒）：" + object);
-        }
-        return element.getAsLong();
     }
 }

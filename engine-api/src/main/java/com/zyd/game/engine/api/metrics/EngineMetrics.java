@@ -50,6 +50,31 @@ public interface EngineMetrics {
     }
 
     /**
+     * 一帧响应<b>真的交给了会话</b>（出站字节数，2026-12-10 加）。
+     * <p>
+     * <b>为什么需要它</b>：{@link #onOutboundFrame} 只有收件人数，没有字节数，于是
+     * "出口利用率是多少"只能去网卡/云监控读，"压缩到底省了多少带宽"只能从
+     * {@link #onCompressedFrame} 反推<b>入站</b>侧 —— 而压缩的收益恰恰在<b>出站</b>。
+     * 缺了它就回答不了"该不该开压缩"，判据与推导见
+     * {@code engine/docs/07-frame-compression.md} 七节。
+     * <p>
+     * <b>口径</b>：整帧字节数 = 长度前缀(4) + 类型(1) + 消息体；压缩生效时是<b>压缩后</b>的值
+     * （这正是要比的数字）。<b>不含</b> TCP/IP 头、KCP 分片与重传、AEAD 的 nonce/tag ——
+     * 所以它与网卡计数会有差距，差距就是下层开销；要算"链路利用率"请用网卡/云监控，
+     * 要用它算"压缩省了百分之几"则它是对的（前后两帧的下层开销相同）。
+     * <p>
+     * <b>调一次 = 一帧</b>（一个收件人一次；广播 N 人就是 N 次）。与
+     * {@link #onOutboundFrame} 的"每次响应一次"不同，两者不能相加使用。
+     * <p>
+     * <b>不计入的情况</b>：收件人会话已关闭（这帧根本没写出去）、以及 UDP ACK / KCP ACK 这类
+     * 协议内部帧（它们不经过业务出站路径）。所以它量的是<b>业务响应</b>的出站字节。
+     *
+     * @param bytes 整帧字节数（{@code > 0}）
+     */
+    default void onOutboundBytes(int bytes) {
+    }
+
+    /**
      * 一条请求完成"分帧 → 交给处理器"这一步。
      * <p>
      * <b>耗时口径</b>：{@code durationNanos} 量的是<b>入站线程上从开始分发到处理器返回</b>的时长。
@@ -92,5 +117,28 @@ public interface EngineMetrics {
      * @param plainBytes 解压后字节数；被拒时为 {@code 0}（此时没有可信的明文长度）
      */
     default void onCompressedFrame(boolean ok, int wireBytes, int plainBytes) {
+    }
+
+    /**
+     * 收到一条<b>未压缩</b>的 CmdPb 请求（帧压缩，2026-12-10）。
+     * <p>
+     * <b>它替掉的是"服务端强制要求压缩"这个开关</b>（{@code requireCompressedRequests}，判定不做）。
+     * 那个方案想要的是"知道还有多少流量没走压缩"，但手段是<b>丢弃</b>明文请求 —— 而它无法对心跳
+     * （6 字节，压完按 {@code +5} 判据必然回落明文）生效，一旦配上就是
+     * "心跳失败 → 空闲踢出 → 玩家规律性掉线"。用指标达成同一个目标，行为零变化。
+     * <p>
+     * <b>怎么读</b>（与 {@link #onCompressedFrame} 一起看）：
+     * <ul>
+     *   <li>{@code cleartext > 0} 且 compressed 恒 0 → 压缩根本没启用；</li>
+     *   <li>两者都在涨 → 正在灰度，比例就是升级率；</li>
+     *   <li>{@code cleartext} 趋于 0 → 全部客户端已升级（这时才谈得上"收益已到位"）；</li>
+     *   <li>{@code cleartext} 长期不降 → 那批客户端不值得为它开压缩，别再投入。</li>
+     * </ul>
+     * <b>只统计 CmdPb 族（类型 2/4）</b>：心跳、admin、认领帧本来就不该压缩，
+     * 把它们算进来会让这个比例永久偏高、失去判读价值。
+     *
+     * @param msgType 消息类型（只会是 2 或 4）
+     */
+    default void onCleartextCmdPbRequest(byte msgType) {
     }
 }

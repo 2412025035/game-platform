@@ -9,7 +9,7 @@ import com.zyd.game.misc.warzone.WarZoneRule;
 import com.zyd.game.misc.warzone.WarZoneSnapshot;
 import com.zyd.game.misc.zone.ZoneDefinition;
 import com.zyd.game.misc.zone.ZoneDirectorySnapshot;
-import com.zyd.game.misc.zone.ZoneResourceDefinition;
+import com.zyd.game.misc.zone.ZoneUnitDefinition;
 import com.zyd.game.misc.zone.ZoneStatus;
 
 /**
@@ -30,11 +30,11 @@ final class SyncFixtures {
 
     static ZoneDirectorySnapshot directory() {
         List<ZoneDefinition> zones = new ArrayList<>();
-        List<ZoneResourceDefinition> resources = new ArrayList<>();
+        List<ZoneUnitDefinition> resources = new ArrayList<>();
         for (int zoneId = 1; zoneId <= 4; zoneId++) {
             zones.add(new ZoneDefinition(zoneId, "zone-" + zoneId, T0 + (zoneId - 1) * DAY,
                     ZoneStatus.OPEN, zoneId, null));
-            resources.add(new ZoneResourceDefinition(zoneId, List.of(zoneId)));
+            resources.add(new ZoneUnitDefinition(zoneId, List.of(zoneId)));
         }
         return new ZoneDirectorySnapshot(1L, T0, zones, resources);
     }

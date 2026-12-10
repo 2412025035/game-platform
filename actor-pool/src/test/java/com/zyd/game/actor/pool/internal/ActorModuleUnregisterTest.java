@@ -3,11 +3,11 @@ package com.zyd.game.actor.pool.internal;
 import com.zyd.game.actor.pool.ActorAction;
 import com.zyd.game.actor.pool.ActorFactory;
 import com.zyd.game.actor.pool.ActorKey;
-import com.zyd.game.actor.pool.ActorRuntimeProfile;
+import com.zyd.game.actor.pool.ActorLane;
 import com.zyd.game.actor.pool.ManagedActor;
-import com.zyd.game.actor.pool.ModuleActorEntry;
+import com.zyd.game.actor.pool.ActorTypeEntry;
 import com.zyd.game.actor.pool.PassivationOutcome;
-import com.zyd.game.actor.pool.StatefulModuleActorEntry;
+import com.zyd.game.actor.pool.StatefulActorTypeEntry;
 
 import org.junit.After;
 import org.junit.Test;
@@ -23,7 +23,7 @@ import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
 /**
- * 模块卸载（{@code ModuleActorEntry#shutdownModule()}）的完整语义回归。
+ * 模块卸载（{@code ActorTypeEntry#shutdownType()}）的完整语义回归。
  * <p>
  * "一次做全"的含义：注销绑定（新提交立刻失败）+ 摘除存量邮箱（含一次 passivation）+ 回收模块许可，
  * 三件事缺一不可 —— 否则业务会以为模块已卸载，而存量邮箱仍在跑代码、也不再被回收。
@@ -65,7 +65,7 @@ public class ActorModuleUnregisterTest {
         Map<String, Object> mailboxes = ActorRuntimeTestSupport.mailboxMapOf(runtime);
         assertNotNull("卸载前邮箱应存在", waitForMailbox(mailboxes, actorId));
 
-        int removed = entry.shutdownModule();
+        int removed = entry.shutdownType();
 
         assertEquals("应摘除该模块的 1 个邮箱；邮箱状态=" + ActorRuntimeTestSupport.describeMailbox(mailboxes.get(actorId)),
                 1, removed);
@@ -89,7 +89,7 @@ public class ActorModuleUnregisterTest {
     @Test(timeout = 60_000L)
     public void shouldAllowRebindingSameModuleAfterUnregister() throws Exception {
         UnregisterEntry first = new UnregisterEntry();
-        first.shutdownModule();
+        first.shutdownType();
 
         // 之前这里会抛"already bound to another entry class"
         ReboundEntry second = new ReboundEntry();
@@ -110,7 +110,7 @@ public class ActorModuleUnregisterTest {
         Map<String, Object> mailboxes = ActorRuntimeTestSupport.mailboxMapOf(runtime);
         assertNotNull("卸载前邮箱应存在", waitForMailbox(mailboxes, actorId));
 
-        int removed = entry.shutdownModule();
+        int removed = entry.shutdownType();
 
         assertEquals("passivation 未成功 → 不得摘除该邮箱", 0, removed);
         assertNotNull("邮箱必须保留（状态仍在待落库）", mailboxes.get(actorId));
@@ -123,11 +123,11 @@ public class ActorModuleUnregisterTest {
     /**
      * 可注入 actor 工厂、可直接按 actorId 投递的测试入口。
      */
-    private static final class UnregisterEntry extends StatefulModuleActorEntry<TrackedActor> {
+    private static final class UnregisterEntry extends StatefulActorTypeEntry<TrackedActor> {
         private ActorFactory<TrackedActor> factory = actorId -> new TrackedActor(new AtomicInteger(), new AtomicInteger());
 
         private UnregisterEntry() {
-            super(UNREGISTER_MODULE, ActorRuntimeProfile.GLOBAL, TrackedActor.class, 2);
+            super(UNREGISTER_MODULE, ActorLane.NORMAL, TrackedActor.class, 2);
         }
 
         private void setActorFactoryForTest(ActorFactory<TrackedActor> factory) {
@@ -138,8 +138,8 @@ public class ActorModuleUnregisterTest {
             submitActor(ActorKey.decode(actorId), action);
         }
 
-        private ActorRuntimeProfile runtimeProfileForTest() {
-            return ActorRuntimeProfile.GLOBAL;
+        private ActorLane runtimeProfileForTest() {
+            return ActorLane.NORMAL;
         }
 
         @Override
@@ -152,11 +152,11 @@ public class ActorModuleUnregisterTest {
     /**
      * 与 {@link UnregisterEntry} 抢同名 module 的第二个入口类（注销后应能成功注册）。
      */
-    private static final class ReboundEntry extends StatefulModuleActorEntry<TrackedActor> {
+    private static final class ReboundEntry extends StatefulActorTypeEntry<TrackedActor> {
         private static final String MODULE = "actortest-unregister-rebound";
 
         private ReboundEntry() {
-            super(MODULE, ActorRuntimeProfile.GLOBAL, TrackedActor.class, 2);
+            super(MODULE, ActorLane.NORMAL, TrackedActor.class, 2);
         }
 
         private void dispatchAction(String actorId, ActorAction<TrackedActor> action) {
@@ -173,17 +173,17 @@ public class ActorModuleUnregisterTest {
     /**
      * passivation 永远失败（模拟落库故障）的入口。
      */
-    private static final class FailingPassivationEntry extends StatefulModuleActorEntry<TrackedActor> {
+    private static final class FailingPassivationEntry extends StatefulActorTypeEntry<TrackedActor> {
         private FailingPassivationEntry() {
-            super(FAILING_PASSIVATION_MODULE, ActorRuntimeProfile.GLOBAL, TrackedActor.class, 2);
+            super(FAILING_PASSIVATION_MODULE, ActorLane.NORMAL, TrackedActor.class, 2);
         }
 
         private void dispatchAction(String actorId, ActorAction<TrackedActor> action) {
             submitActor(ActorKey.decode(actorId), action);
         }
 
-        private ActorRuntimeProfile runtimeProfileForTest() {
-            return ActorRuntimeProfile.GLOBAL;
+        private ActorLane runtimeProfileForTest() {
+            return ActorLane.NORMAL;
         }
 
         @Override
@@ -245,8 +245,8 @@ public class ActorModuleUnregisterTest {
         return counter.get() >= expected;
     }
 
-    private static ActorRuntime runtimeOf(ActorRuntimeProfile profile) {
-        Map<ActorRuntimeProfile, ActorRuntime> runtimes = ActorRuntimeTestSupport.runtimesOf(ActorManager.INSTANCE);
+    private static ActorRuntime runtimeOf(ActorLane profile) {
+        Map<ActorLane, ActorRuntime> runtimes = ActorRuntimeTestSupport.runtimesOf(ActorManager.INSTANCE);
         ActorRuntime runtime = runtimes.get(profile);
         assertNotNull("入口构造时应已创建该档位 runtime", runtime);
         return runtime;

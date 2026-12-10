@@ -4,16 +4,16 @@ package com.zyd.game.actor;
  * 模块并发额度的<b>自动扩容</b>策略：可选、显式、有上限。默认 {@link #none()} 不扩容。
  * <p>
  * <b>它解决什么</b>：{@code <Module maxConcurrentTasks>} 只能靠人估计。估小了的表现是
- * 「不报错，只是慢」—— 精确信号是 {@code ModulePermitStats#deniedAcquires()}（被额度挡回去的次数），
- * 但过去没人照着它改数：{@code ModulePermitReporter} 只在日志里写「考虑加大」。
+ * 「不报错，只是慢」—— 精确信号是 {@code TypePermitStats#deniedAcquires()}（被额度挡回去的次数），
+ * 但过去没人照着它改数：{@code TypePermitReporter} 只在日志里写「考虑加大」。
  * 打开这个策略后，周期上报发现 {@code denied > 0} 就当场把额度按比例抬高一步。
  * <p>
  * <b>为什么必须显式打开</b>：额度是"按模块分配窗口"的手段，自动改动会让容量变得不可预期；
  * 而且额度校准依赖流量，压测/低峰期看到 {@code denied} 与高峰期的含义并不相同。
- * 所以默认关闭，由模块自己在 {@code ModuleActorEntry#modulePermitExpansionPolicy()} 里声明上限。
+ * 所以默认关闭，由模块自己在 {@code ActorTypeEntry#modulePermitExpansionPolicy()} 里声明上限。
  * <p>
  * <b>上限为什么必须写</b>：没有上限的自动扩容等于把背压变成无界内存增长（队列随之涨）。
- * 上限同时受两条约束夹住（见 {@code ModuleRegistry#tryExpandPermit}）：
+ * 上限同时受两条约束夹住（见 {@code TypeRegistry#tryExpandPermit}）：
  * {@code maxPermits} 与「该档位 {@code Σ(额度) <= 窗口}」—— 后者是"模块之间互不饿死"的前提，
  * 扩容绝不会突破它，只会被夹到窗口还剩的余量。
  * <p>
@@ -26,7 +26,7 @@ public final class ActorPermitExpansionPolicy {
 
     /**
      * 上限的硬顶。它挡的是"把 maxPermits 写成窗口量级以外的数字"这类笔误；
-     * 真正的上界仍然是窗口（{@code ModuleRegistry} 会夹住）。
+     * 真正的上界仍然是窗口（{@code TypeRegistry} 会夹住）。
      */
     private static final int MAX_PERMITS_LIMIT = 100_000;
 

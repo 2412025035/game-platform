@@ -1,26 +1,27 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  engine 的 actor 运行时配置（虚拟线程版，Phase 2 精简后）。
+  engine 的 actor 运行时配置（虚拟线程版）。
 
   加载方式：ActorRuntimeConfig.getInstance() 从 classpath 读本文件，启动时加载一次，运行期只读；
   文件缺失或结构错误直接抛异常（不静默兜底），所以本文件必须随 jar 一起发布。
 
-  Phase 2 起 <Common> / <Global> / <Sworn> 全部可选，档位只保留 5 个业务旋钮
-  （maxConcurrentTasks / windowFactor / maxMessagesPerSchedule / mailboxCapacity / lifecycle）。
-  原先暴露的 minWindowFactor 与 8 个回收微调键（mailboxRecyclerCheckMs / recycleTrigger /
-  recycleCountTrigger* / recyclePressure*）已收回框架内置默认值，写出来会按未知属性启动期失败。
+  新版形态（2026-12-10）：
+  - 三个 Lane 必须齐全，且每个 lane 恰好写一个窗口来源（window 或 windowFactor）；
+    两者都写或都缺都启动失败。
+  - 类型级 cap 一律不声明：user / zone_feature / session 等类型共享 lane 窗口，
+    新增类型零配置。只有实测热点才写 Type name / cap。
 
-  取值依据（不是估算）：
-  - moduleMaxConcurrentTasks=256：2026-10-12 实测（12 核 / JDK 25，泳道模式 6 档 × 3 次 × 30s）：
-    旧值 48 时 64 连接吞吐 -76%（非阻塞 permit 拿不到要回队尾重投，台阶式塌方），
-    抬到 256 后 denied 归零、p50 回到 303~431us。判据：额度必须 >= 稳态并发。
-  - windowFactor=384：窗口 = 核数 × max(windowFactor, 32)。1 核机窗口 = 384 >= 单模块额度 256，
-    保证小核数机器不会因「额度 > 窗口」在登记期启动失败；留 128 余量避免 Σ 恰好等于窗口。
-  - maxMessagesPerSchedule=24：单次调度时间片，越小越公平（热点 actor 占位越短）。
-  - 其余（readyQueueCapacity=65536、mailboxCapacity=2048、lifecycle=ALWAYS_ALIVE、Sworn 档位）
-    全部走框架内置默认值，不再重复写在配置里。
+  取值依据（见 docs/actor-lane-and-scope-refactor-2026-12-09.md 第 9.2 节）：
+  - CRITICAL window=64：关键路径量小，固定值保证行为不随部署机变化。
+  - NORMAL windowFactor=32：12 核得到 384（峰值的 32 倍，覆盖 IO 抖动；大机器自动放大）。
+  - BEST_EFFORT window=32：可丢/可重建，小窗口 + 快丢。
+  - maxMessagesPerSchedule 24 / 24 / 12：单次调度时间片，越小越公平。
+  - readyQueueCapacity=65536：跨 actor 待调度队列的背压闸门。
 -->
 <ActorRuntimeConfig>
-    <Common moduleMaxConcurrentTasks="256" windowFactor="384"/>
-    <Global maxMessagesPerSchedule="24"/>
+    <Common readyQueueCapacity="65536"/>
+
+    <Lane name="CRITICAL" window="64" maxMessagesPerSchedule="24" mailboxCapacity="4096"/>
+    <Lane name="NORMAL" windowFactor="32" maxMessagesPerSchedule="24"/>
+    <Lane name="BEST_EFFORT" window="32" maxMessagesPerSchedule="12"/>
 </ActorRuntimeConfig>

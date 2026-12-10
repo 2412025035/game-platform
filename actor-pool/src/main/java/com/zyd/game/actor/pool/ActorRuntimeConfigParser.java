@@ -1,6 +1,6 @@
 package com.zyd.game.actor.pool;
 
-import com.zyd.game.actor.pool.ActorRuntimeConfig.RuntimeProfileConfig;
+import com.zyd.game.actor.pool.ActorRuntimeConfig.LaneConfig;
 import com.zyd.game.actor.pool.ActorRuntimeConfig.SharedConfig;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
@@ -14,92 +14,45 @@ import javax.xml.parsers.DocumentBuilderFactory;
 import java.io.InputStream;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 
+import static com.zyd.game.actor.pool.ActorRuntimeConfig.LANE_ELEMENT;
 import static com.zyd.game.actor.pool.ActorRuntimeConfig.LIFECYCLE_ATTR;
-import static com.zyd.game.actor.pool.ActorRuntimeConfig.MODULE_OVERRIDE_ELEMENT;
+import static com.zyd.game.actor.pool.ActorRuntimeConfig.TYPE_ELEMENT;
 
 /**
- * {@code actor-pool/actor_runtime.xml} → {@link ActorRuntimeConfig} 的<b>解析器</b>（包内可见，不是对外 API）。
+ * {@code actor-pool/actor_runtime.xml} → {@link ActorRuntimeConfig} 的解析器（包内可见）。
  * <p>
- * <b>为什么从 {@link ActorRuntimeConfig} 拆出来</b>：那个类此前同时承担两件事 ——
- * "把 XML 读成强类型配置（含默认值回退与加载期校验）"和"作为不可变的配置模型被查询"。
- * 前者是 ~380 行 DOM 代码，只在启动期跑一次；后者被运行期反复调用。
- * 拆分之后，{@code ActorRuntimeConfig} 只剩"模型 + 访问器"，读它的人不必翻过 DOM 细节。
- *
- * <h2>线程池版额外解析的两项</h2>
- * {@code Common.sharedWorkerPoolSize} / {@code Common.sharedWorkerQueueCapacity} 只在本模块存在
- * （虚拟线程版没有"平台线程池"这个概念），它们的校验也在本类 —— 见
- * {@link #validateSharedWorkerPoolSize(int)} 与 {@link #validateSharedWorkerQueueCapacity(int)}。
- *
- * <h2>与 {@link ActorRuntimeConfig} 的边界</h2>
- * <ul>
- *   <li>本类<b>只产出</b>配置对象，不持有任何状态、不缓存单例（单例在
- *       {@code ActorRuntimeConfig.SharedConfig} 里，仍由那边加载）；</li>
- *   <li>默认值与哨兵值仍放在 {@code SharedConfig}：它们同时被模型侧与解析侧使用，复制一份必然漂移；</li>
- *   <li>校验方法保持包内可见，并通过 {@link ActorRuntimeConfig} 的门面方法暴露给用例
- *       （{@code ActorRuntimeConfigTestAccess}），避免测试桥指向两个类。</li>
- * </ul>
- *
- * <h2>校验一律快速失败</h2>
- * 缺失关键节点、数值无法解析、语义非法（{@code windowFactor < 1}、{@code <Module>} 缺 name 或额度 &lt; 1、
- * 同名模块重复声明、池大小 / 队列容量 &lt; 1）、<b>写错的节点名或属性名</b>、<b>重复的必需节点</b>
- * 都直接抛异常：带着"以为配了其实没生效"的配置启动，排查成本远高于启动失败。
- * <b>唯一的两处例外</b>是 {@code lifecycle} / {@code recycleTrigger}
- * 写了不认识的枚举名 —— 那只会让回收不生效、不会让 runtime 停摆，所以回退到默认值并打 WARN
- * （回退必须可见）。
+ * 校验一律快速失败：缺失关键节点、数值非法、lane 名未知、{@code window} 与 {@code windowFactor}
+ * 二选一被破坏、重复声明、写错的节点名或属性名，都直接抛异常。
  * <p>
- * 为什么"写错的属性名"必须归到快速失败这一类（而不是像枚举名那样回退 + WARN）：
- * 枚举名写错至少还有一条 WARN 留下痕迹，而属性名写错<b>连 WARN 都没有</b> ——
- * {@code getAttribute} 对不存在的键返回空串，代码把它读成"没配"，行为与"故意不配"完全一致。
- * 详见 {@link #ALLOWED_ATTRIBUTES}。
- *
- * <h2>线程与调用时机</h2>
- * 只在类初始化（{@code ActorRuntimeConfig.SharedConfig}）或单测里调用；不持有锁、无可变静态状态。
+ * <b>线程池版额外解析</b>：{@code Common.sharedWorkerPoolSize} / {@code Common.sharedWorkerQueueCapacity}。
+ * 池大小 &lt; 1 会让所有 mailbox 无法执行（整个服务静默停摆），队列容量 0 会退化成
+ * {@code SynchronousQueue} 语义，两者都在加载期失败。
  */
 final class ActorRuntimeConfigParser {
 
     /**
-     * 每个节点允许出现的属性名。<b>这张表是"配了没生效"的唯一防线</b>。
-     * <p>
-     * 为什么必须有它：DOM 的 {@code getAttribute("windowFactor")} 在属性不存在时返回<b>空串</b>，
-     * 而 {@code getIntAttr} 把空串当"没配"回退默认值。于是 {@code windowFctor="384"} 这种笔误
-     * 的结果是"配置里明明写着 384，引擎读到的却是默认值" —— 行为完全正常，日志里也没有任何痕迹。
-     * 后果要到很久以后才炸，且炸在别处：窗口按默认倍数推导，1 核机器上
-     * {@code moduleMaxConcurrentTasks=256 > 窗口}，启动报
-     * {@code module permit exceeds runtime window} —— 报错里一个字都不会提到"你的属性名拼错了"。
-     * <p>
-     * 所以这里宁可失败：未知属性一律抛异常，并附上最接近的合法名。
-     * <p>
-     * 与读取点的一致性由用例守住（{@code ActorRuntimeConfigUnknownKeyTest} 冻结了这张表）：
-     * 表里多登记一个名字，等于给一个没人读的键开了口子；少登记一个，合法配置会启动失败
-     * （响亮失败，不是静默）。
-     * <p>
-     * 可见性为包内：本类本身就不导出，这只是为了让同包的用例能读到这张表做冻结断言，
-     * 不构成任何对外 API。
+     * 每个节点允许出现的属性名。这张表是「配了没生效」的唯一防线。
      */
     static final Map<String, Set<String>> ALLOWED_ATTRIBUTES = allowedAttributes();
 
     /**
-     * 启用"候选名以它结尾"这条包含判据的最短键名长度。
-     * <p>
-     * 取 8 的理由：{@code maxConcurrentTasks}（18）要能命中 {@code moduleMaxConcurrentTasks}，
-     * 而 {@code name}（4）/ {@code size}（4）这类短碎片不该因为"恰好是某个长名的后缀"而乱提示。
+     * 启用「候选名以它结尾」这条包含判据的最短键名长度。
      */
     private static final int MIN_SUFFIX_SUGGESTION_LENGTH = 8;
 
     /**
-     * {@code <Global>} / {@code <Sworn>} 共用的档位属性（Phase 2 精简后只剩 5 个业务旋钮）。
-     * <p>
-     * 与虚拟线程版一致：{@code minWindowFactor} 与 8 个回收微调属性已从配置面移除，
-     * 改用框架内置默认值；写它们会按未知属性<b>启动期失败</b>。
+     * {@code <Lane>} 允许的属性。{@code lane} 刻意不在任何白名单里：lane 只能由代码声明。
      */
-    private static Set<String> profileAttributes() {
+    private static Set<String> laneAttributes() {
         return Set.of(
-                "maxConcurrentTasks",
+                "name",
+                "window",
                 "windowFactor",
                 "maxMessagesPerSchedule",
                 "mailboxCapacity",
@@ -112,13 +65,10 @@ final class ActorRuntimeConfigParser {
         allowed.put("ActorRuntimeConfig", Set.of());
         allowed.put("Common", Set.of(
                 "readyQueueCapacity",
-                "moduleMaxConcurrentTasks",
-                "windowFactor",
                 "sharedWorkerPoolSize",
                 "sharedWorkerQueueCapacity"));
-        allowed.put("Global", profileAttributes());
-        allowed.put("Sworn", profileAttributes());
-        allowed.put(MODULE_OVERRIDE_ELEMENT, Set.of("name", "maxConcurrentTasks"));
+        allowed.put(LANE_ELEMENT, laneAttributes());
+        allowed.put(TYPE_ELEMENT, Set.of("name", "cap"));
         return allowed;
     }
 
@@ -127,18 +77,30 @@ final class ActorRuntimeConfigParser {
 
     /**
      * 解析一份配置 XML。
-     * <p>
-     * 单独暴露成方法（而不是把 DOM 代码塞在加载流程里）的唯一目的是<b>可测</b>：
-     * 解析规则里有大量"必须失败"的语义校验（窗口倍数、模块额度、重复模块、池大小…），
-     * 而单例只能加载 classpath 上那一份文件 —— 没有这个入口，这些规则就只剩"看代码"这一种验证方式。
-     * <p>
-     * 校验一律快速失败、不静默兜底：带着"以为配了其实没生效"的配置启动，
-     * 排查成本远高于启动时报错。
      *
      * @param inputStream 配置 XML 流（本方法不关闭它，由调用方负责）
      * @throws Exception XML 解析失败或语义校验不通过时
      */
     static ActorRuntimeConfig parse(InputStream inputStream) throws Exception {
+        return parse(inputStream, LaneRegistry.defaultRegistry());
+    }
+
+    /**
+     * 用指定的登记表解析（<b>单测专用</b>）。
+     * <p>
+     * 为什么需要这个重载：验证「自定义 lane 能被配置接受 / 缺配置会被点名」必须在
+     * 一个<b>不影响进程内全局登记表</b>的实例上做 —— 全局表一旦被冻结就无法复位，
+     * 而同一 JVM 里别的用例已经加载过配置（surefire 默认复用 JVM）。
+     * 用临时登记表，测试之间互不污染。
+     *
+     * @param inputStream 配置 XML 流（本方法不关闭它，由调用方负责）
+     * @param registry    本次解析使用的 lane 登记表
+     * @throws Exception XML 解析失败或语义校验不通过时
+     */
+    static ActorRuntimeConfig parse(InputStream inputStream, LaneRegistry registry) throws Exception {
+        // 先冻结再校验集合：否则「校验通过之后又有人 define 了一个 lane」会让配置与实际池子不一致。
+        // 冻结的代价是顺序约束（define 必须早于配置加载），收益是「池子集合」只有一个时刻可写。
+        registry.freeze();
         DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
         secureFactory(factory);
         DocumentBuilder builder = factory.newDocumentBuilder();
@@ -148,27 +110,12 @@ final class ActorRuntimeConfigParser {
             throw new IllegalStateException("Invalid actor runtime config root, expected ActorRuntimeConfig");
         }
 
-        // Phase 2：三个子节点全部可选（缺省走框架内置默认值）。先跑 validateStructure 挡住
-        // 「写错的节点名 / 属性名 / 重复节点」—— 这是"配了没生效"的唯一防线。
         validateStructure(root);
 
         Element commonElement = optionalChild(root, "Common");
-        Element globalElement = optionalChild(root, "Global");
-        Element swornElement = optionalChild(root, "Sworn");
-
         int readyQueueCapacity = commonElement == null
                 ? SharedConfig.DEFAULT_READY_QUEUE_CAPACITY
                 : getIntAttr(commonElement, "readyQueueCapacity", SharedConfig.DEFAULT_READY_QUEUE_CAPACITY);
-        int moduleMaxConcurrentTasks = commonElement == null
-                ? SharedConfig.DEFAULT_MODULE_MAX_CONCURRENT_TASKS
-                : getIntAttr(commonElement, "moduleMaxConcurrentTasks", SharedConfig.DEFAULT_MODULE_MAX_CONCURRENT_TASKS);
-        // 我让 windowFactor 非法时直接失败、不静默兜底：0 会让窗口退化为 0，等于整个 runtime 停摆。
-        int windowFactor = commonElement == null
-                ? SharedConfig.DEFAULT_WINDOW_FACTOR
-                : getIntAttr(commonElement, "windowFactor", SharedConfig.DEFAULT_WINDOW_FACTOR);
-        validateWindowFactor(windowFactor);
-        // 我单独校验共享工作线程池：它的大小就是"全进程并行 mailbox 上限"，
-        // 非法值直接失败 —— 0/负数会让所有 mailbox 无法执行，表现为整个服务静默停摆。
         int sharedWorkerPoolSize = commonElement == null
                 ? SharedConfig.DEFAULT_SHARED_WORKER_POOL_SIZE
                 : getIntAttr(commonElement, "sharedWorkerPoolSize", SharedConfig.DEFAULT_SHARED_WORKER_POOL_SIZE);
@@ -178,95 +125,109 @@ final class ActorRuntimeConfigParser {
         validateSharedWorkerPoolSize(sharedWorkerPoolSize);
         validateSharedWorkerQueueCapacity(sharedWorkerQueueCapacity);
 
-        RuntimeProfileConfig globalConfig = readProfileConfig(
-                globalElement,
-                SharedConfig.DEFAULT_GLOBAL_MAILBOX_CAPACITY
-        );
-        RuntimeProfileConfig swornConfig = readProfileConfig(
-                swornElement,
-                SharedConfig.DEFAULT_SWORN_MAILBOX_CAPACITY
-        );
-        Map<String, Integer> modulePermitOverrides = readModulePermitOverrides(root);
-        if (!modulePermitOverrides.isEmpty()) {
-            // 我要求启动时把分配表打出来：这是"按模块分配资源"唯一的可见证据 ——
-            // 事后排查"某个模块为什么只跑到 X"时，第一件事就是确认它到底拿到了多少额度。
-            ActorLog.defaultLog.info(
-                    "<ActorRuntimeConfig> module permit overrides, default={}, overrides={}",
-                    moduleMaxConcurrentTasks, modulePermitOverrides);
-        }
+        Map<ActorLane, LaneConfig> lanes = readLanes(root, registry);
+        Map<String, Integer> typeCaps = readTypeCaps(root);
 
         return new ActorRuntimeConfig(
                 readyQueueCapacity,
-                moduleMaxConcurrentTasks,
-                modulePermitOverrides,
-                windowFactor,
                 sharedWorkerPoolSize,
                 sharedWorkerQueueCapacity,
-                globalConfig,
-                swornConfig
-        );
+                lanes,
+                typeCaps);
     }
 
     /**
-     * 安全配置 XML 解析器。我关掉外部实体，避免 XXE。
-     * <p>
-     * 注意：这里使用的 "http://..." 字符串是解析器功能键名，不是网络访问地址，
-     * 调用 setFeature/setAttribute 不会主动对外发起 HTTP 请求。
+     * 读取全部 {@code <Lane>}。<b>配置里的 lane 集合必须与已登记的 lane 集合完全一致</b>：
+     * 缺一个就失败 ——「缺 lane 容量」在运行期的表现是那个 lane 的窗口变成 0、所有消息永久阻塞，
+     * 比启动失败难查得多；多一个也失败 —— 那说明配置写了个没人登记的 lane 名（多半是笔误），
+     * 静默忽略会让「我明明配了 MAIL」与「MAIL 实际没生效」同时成立。
      */
-    private static void secureFactory(DocumentBuilderFactory factory) throws Exception {
-        factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
-        factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
-        factory.setFeature("http://xml.org/sax/features/external-general-entities", false);
-        factory.setFeature("http://xml.org/sax/features/external-parameter-entities", false);
-        factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "");
-        factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");
-        factory.setXIncludeAware(false);
-        factory.setExpandEntityReferences(false);
+    private static Map<ActorLane, LaneConfig> readLanes(Element root, LaneRegistry registry) {
+        Map<ActorLane, LaneConfig> lanes = new LinkedHashMap<>();
+        NodeList children = root.getChildNodes();
+        for (int i = 0; i < children.getLength(); i++) {
+            Node child = children.item(i);
+            if (child.getNodeType() != Node.ELEMENT_NODE || !LANE_ELEMENT.equals(child.getNodeName())) {
+                continue;
+            }
+            Element element = (Element) child;
+            String rawName = element.getAttribute("name").trim();
+            if (rawName.isEmpty()) {
+                throw new IllegalStateException("Invalid <Lane> without name attribute, known=" + laneNames(registry));
+            }
+            ActorLane lane = validateLaneName(rawName, registry);
+            LaneConfig config = readLaneConfig(element, lane);
+            if (lanes.putIfAbsent(lane, config) != null) {
+                throw new IllegalStateException(
+                        "Duplicate <Lane name=\"" + rawName + "\">: only the first one is read, the rest would be "
+                                + "silently ignored (第 2 份不会生效)");
+            }
+        }
+        List<ActorLane> registered = registry.registered();
+        if (lanes.size() != registered.size()) {
+            Set<String> missing = new TreeSet<>();
+            for (ActorLane lane : registered) {
+                if (!lanes.containsKey(lane)) {
+                    missing.add(lane.name());
+                }
+            }
+            throw new IllegalStateException(
+                    "Missing <Lane> configuration for " + missing + ", registered=" + laneNames(registry)
+                            + "。每个已登记的 lane 都必须声明窗口来源（window 或 windowFactor），"
+                            + "否则该 lane 的窗口会退化为 0、所有消息永久阻塞。"
+                            + "若这个 lane 是你新加的，配置里补一段 "
+                            + "<Lane name=\"" + missing.iterator().next() + "\" window=\"...\"/>");
+        }
+        return lanes;
     }
 
-    private static RuntimeProfileConfig readProfileConfig(
-            Element profileElement,
-            int defaultMailboxCapacity
-    ) {
-        if (profileElement == null) {
-            // 节点缺省：全部走内置默认值（Phase 2 允许省略 <Global> / <Sworn>）。
-            return new RuntimeProfileConfig(
-                    SharedConfig.AUTO_MAX_CONCURRENT_TASKS,
-                    SharedConfig.INHERIT_WINDOW_FACTOR,
-                    SharedConfig.INHERIT_WINDOW_FACTOR,
-                    SharedConfig.DEFAULT_MAX_MESSAGES_PER_SCHEDULE,
-                    defaultMailboxCapacity,
-                    SharedConfig.DEFAULT_LIFECYCLE,
-                    SharedConfig.DEFAULT_MAILBOX_RECYCLER_CHECK_MS,
-                    SharedConfig.DEFAULT_RECYCLE_TRIGGER_PRESET,
-                    SharedConfig.DEFAULT_RECYCLE_COUNT_TRIGGER_THRESHOLD,
-                    SharedConfig.DEFAULT_RECYCLE_COUNT_TRIGGER_MIN_GROWTH,
-                    SharedConfig.DEFAULT_RECYCLE_COUNT_TRIGGER_COOLDOWN_MS,
-                    SharedConfig.DEFAULT_RECYCLE_PRESSURE_PERMIT_USAGE_PERCENT,
-                    SharedConfig.DEFAULT_RECYCLE_PRESSURE_READY_QUEUE_USAGE_PERCENT,
-                    SharedConfig.DEFAULT_RECYCLE_PRESSURE_TRIGGER_COOLDOWN_MS
-            );
+    /**
+     * 校验 lane 名。未知名字直接失败并给出候选名。
+     */
+    static ActorLane validateLaneName(String rawName) {
+        return validateLaneName(rawName, LaneRegistry.defaultRegistry());
+    }
+
+    static ActorLane validateLaneName(String rawName, LaneRegistry registry) {
+        ActorLane lane = registry.byName(rawName);
+        if (lane != null) {
+            return lane;
         }
-        // 我统一在加载期做默认值回退与格式约束，运行期不再出现"缺字段判空"分支。
-        // 并发窗口默认值使用"自动推导"哨兵，由 ActorRuntimeFactory 按核数解析。
-        int maxConcurrentTasks = getIntAttr(
-                profileElement,
-                "maxConcurrentTasks",
-                SharedConfig.AUTO_MAX_CONCURRENT_TASKS
-        );
-        // 逐档位窗口推导覆盖：我用 0/不填表示继承 Common 与代码默认下界。
-        // >0 时必须在加载期校验（倍数 < 1 会推导出 0 窗口，整个 runtime 停摆）。
-        int profileWindowFactor = getIntAttr(profileElement, "windowFactor", SharedConfig.INHERIT_WINDOW_FACTOR);
-        if (profileWindowFactor != SharedConfig.INHERIT_WINDOW_FACTOR) {
-            validateWindowFactor(profileWindowFactor);
+        Set<String> known = laneNames(registry);
+        throw new IllegalStateException(
+                "Unknown actor lane: " + rawName + ", registered=" + known
+                        + suggestion(known, rawName)
+                        + " (lane 名必须是已登记的名字；未知名字不会回落到 NORMAL。"
+                        + "自定义 lane 需要先在代码里 ActorLane.define(...) 登记)");
+    }
+
+    private static Set<String> laneNames(LaneRegistry registry) {
+        return registry.names();
+    }
+
+    private static LaneConfig readLaneConfig(Element element, ActorLane lane) {
+        String rawWindow = element.getAttribute("window").trim();
+        String rawFactor = element.getAttribute("windowFactor").trim();
+        validateWindowSource(lane, rawWindow, rawFactor);
+        int window = rawWindow.isEmpty()
+                ? SharedConfig.AUTO_MAX_CONCURRENT_TASKS
+                : Integer.parseInt(rawWindow);
+        int windowFactor = rawFactor.isEmpty()
+                ? SharedConfig.INHERIT_WINDOW_FACTOR
+                : Integer.parseInt(rawFactor);
+        if (!rawWindow.isEmpty() && window < 1) {
+            throw new IllegalStateException(
+                    "Invalid <Lane name=\"" + lane.name() + "\"> window, expected >= 1 but was " + window);
         }
-        int maxMessagesPerSchedule = getIntAttr(profileElement, "maxMessagesPerSchedule", SharedConfig.DEFAULT_MAX_MESSAGES_PER_SCHEDULE);
-        int mailboxCapacity = getIntAttr(profileElement, "mailboxCapacity", defaultMailboxCapacity);
-        ActorLifecyclePolicy lifecycle = readLifecyclePreset(profileElement);
-        // Phase 2：minWindowFactor 与 8 个回收参数已从配置面移除，一律用内置默认值。
-        return new RuntimeProfileConfig(
-                maxConcurrentTasks,
-                profileWindowFactor,
+        if (!rawFactor.isEmpty()) {
+            validateWindowFactor(windowFactor);
+        }
+        int maxMessagesPerSchedule = getIntAttr(element, "maxMessagesPerSchedule", SharedConfig.DEFAULT_MAX_MESSAGES_PER_SCHEDULE);
+        int mailboxCapacity = getIntAttr(element, "mailboxCapacity", SharedConfig.DEFAULT_MAILBOX_CAPACITY);
+        ActorLifecyclePolicy lifecycle = readLifecyclePreset(element, lane);
+        return new LaneConfig(
+                window,
+                windowFactor,
                 SharedConfig.INHERIT_WINDOW_FACTOR,
                 maxMessagesPerSchedule,
                 mailboxCapacity,
@@ -283,21 +244,67 @@ final class ActorRuntimeConfigParser {
     }
 
     /**
-     * 读取默认生命周期策略，并对"不认识的名字"告警。我不让它失败：配错不该让服务起不来，但必须留痕。
-     * <p>
-     * 取值是 {@link ActorLifecyclePreset} 的枚举名（例如 {@code ALWAYS_ALIVE} / {@code IDLE_30_MIN}）。
-     * <p>
-     * <b>为什么必须在这里告警</b>：名字不认识时会回退到 {@code ALWAYS_ALIVE}（永不回收）。
-     * 后果是内存随 actor 数单调增长（实测约 1KB/actor），而<b>行为与日志都与
-     * "故意配成永久保活"完全一样</b> —— 事后没人能从现场区分这两种情况。
-     * 这里把"回退发生了"打成 WARN，带上原始名字、合法清单与最终生效值。
-     * <p>
-     * 为什么<b>不</b>抛异常（同文件里 {@link #validateWindowFactor(int)} 就是抛的）：
-     * 名字写错不会让 runtime 停摆，只会让回收不生效；把它升级成"服务起不来"
-     * 会让一个配置笔误变成一次可用性事故。回退保留，但必须可见。
+     * 校验 {@code window} 与 {@code windowFactor} 恰好二选一。
      */
-    private static ActorLifecyclePolicy readLifecyclePreset(Element profileElement) {
-        String configured = profileElement.getAttribute(LIFECYCLE_ATTR);
+    static void validateWindowSource(ActorLane lane, String rawWindow, String rawFactor) {
+        boolean hasWindow = !rawWindow.isEmpty();
+        boolean hasFactor = !rawFactor.isEmpty();
+        if (hasWindow && hasFactor) {
+            throw new IllegalStateException(
+                    "Invalid <Lane name=\"" + lane.name() + "\">: window 与 windowFactor 必须二选一，"
+                            + "实际同时写了 window=" + rawWindow + ", windowFactor=" + rawFactor
+                            + "（两者同时存在时「哪个赢」不可预期，所以不允许）");
+        }
+        if (!hasWindow && !hasFactor) {
+            throw new IllegalStateException(
+                    "Invalid <Lane name=\"" + lane.name() + "\">: window 与 windowFactor 必须二选一，"
+                            + "实际两个都没写（窗口会退化为 0，所有消息永久阻塞）");
+        }
+    }
+
+    /**
+     * 读取可选的 {@code <Type name cap>}。
+     */
+    private static Map<String, Integer> readTypeCaps(Element root) {
+        Map<String, Integer> caps = new LinkedHashMap<>();
+        NodeList children = root.getChildNodes();
+        for (int i = 0; i < children.getLength(); i++) {
+            Node child = children.item(i);
+            if (child.getNodeType() != Node.ELEMENT_NODE || !TYPE_ELEMENT.equals(child.getNodeName())) {
+                continue;
+            }
+            Element element = (Element) child;
+            String actorType = element.getAttribute("name").trim();
+            if (actorType.isEmpty()) {
+                throw new IllegalStateException("Invalid <" + TYPE_ELEMENT + "> without name attribute");
+            }
+            int cap = getIntAttr(element, "cap", 0);
+            validateTypeCap(actorType, cap);
+            if (caps.putIfAbsent(actorType, cap) != null) {
+                throw new IllegalStateException(
+                        "Duplicate <" + TYPE_ELEMENT + "> for actorType: " + actorType);
+            }
+        }
+        return caps;
+    }
+
+    /**
+     * 校验类型 cap。cap 为 0 会让该类型所有消息永久阻塞，加载期直接失败。
+     */
+    static void validateTypeCap(String actorType, int cap) {
+        if (cap < 1) {
+            throw new IllegalStateException(
+                    "Invalid <" + TYPE_ELEMENT + "> cap for actorType " + actorType
+                            + ", expected >= 1 but was " + cap
+                            + " (cap 为 0 会让该类型所有消息永久阻塞)");
+        }
+    }
+
+    /**
+     * 读取默认生命周期策略，对不认识的枚举名回退 + WARN（不让服务起不来，但必须留痕）。
+     */
+    private static ActorLifecyclePolicy readLifecyclePreset(Element element, ActorLane lane) {
+        String configured = element.getAttribute(LIFECYCLE_ATTR);
         if (configured.isBlank()) {
             return SharedConfig.DEFAULT_LIFECYCLE;
         }
@@ -309,8 +316,8 @@ final class ActorRuntimeConfigParser {
         }
         ActorLog.defaultLog.warn(
                 "<ActorRuntimeConfig> unknown lifecycle, fallback applied: "
-                        + "profile={}, configured={}, known={}, effective={}",
-                profileElement.getTagName(),
+                        + "lane={}, configured={}, known={}, effective={}",
+                lane,
                 name,
                 Arrays.toString(ActorLifecyclePreset.values()),
                 SharedConfig.DEFAULT_LIFECYCLE.name()
@@ -319,72 +326,11 @@ final class ActorRuntimeConfigParser {
     }
 
     /**
-     * 读取可选的按模块额度覆盖。我要求 {@code <Module name="..." maxConcurrentTasks="..."/>} 这种形状。
-     * <p>
-     * 三条都直接失败而不兜底，理由与其它配置一致 —— 带着"以为配了其实没生效"的额度启动，
-     * 排查成本远高于启动失败：
-     * <ul>
-     *   <li>缺 {@code name} 或名字为空白：无法与任何模块对应，静默忽略等于没配；</li>
-     *   <li>额度 &lt; 1：额度 0 会让该模块所有消息永久阻塞（见 {@code ActorManager#modulePermit}）；</li>
-     *   <li>同名模块重复声明：后者覆盖前者会让"配置文件里明明写了两个值"变成谜题。</li>
-     * </ul>
-     *
-     * @return 模块名 → 额度；没有 {@code <Module>} 元素时返回空表
-     */
-    private static Map<String, Integer> readModulePermitOverrides(Element root) {
-        Map<String, Integer> overrides = new LinkedHashMap<>();
-        NodeList children = root.getChildNodes();
-        for (int i = 0; i < children.getLength(); i++) {
-            Node child = children.item(i);
-            if (child.getNodeType() != Node.ELEMENT_NODE
-                    || !MODULE_OVERRIDE_ELEMENT.equals(child.getNodeName())) {
-                continue;
-            }
-            Element element = (Element) child;
-            String module = element.getAttribute("name").trim();
-            if (module.isEmpty()) {
-                throw new IllegalStateException(
-                        "Invalid <" + MODULE_OVERRIDE_ELEMENT + "> without name attribute");
-            }
-            int permit = getIntAttr(element, "maxConcurrentTasks", 0);
-            validateModuleOverridePermit(module, permit);
-            if (overrides.putIfAbsent(module, permit) != null) {
-                throw new IllegalStateException(
-                        "Duplicate <" + MODULE_OVERRIDE_ELEMENT + "> for module: " + module);
-            }
-        }
-        return overrides;
-    }
-
-    /**
-     * 校验按模块覆盖的额度。我在加载期就挡住非法值，而不是等登记模块时才炸。
-     *
-     * @throws IllegalStateException 额度小于 1（含缺属性时的 0）时抛出
-     */
-    static void validateModuleOverridePermit(String module, int permit) {
-        if (permit < 1) {
-            throw new IllegalStateException(
-                    "Invalid <" + MODULE_OVERRIDE_ELEMENT + "> maxConcurrentTasks for module " + module
-                            + ", expected >= 1 but was " + permit
-                            + " (额度为 0 会让该模块所有消息永久阻塞)");
-        }
-    }
-
-    /**
-     * 结构守卫：未知节点 / 未知属性 / 重复的必需节点一律失败。
-     * <p>
-     * <b>为什么重复节点也要失败</b>：{@link #optionalChild(Element, String)} 取的是<b>第一个</b>匹配，
-     * 所以写两份 {@code <Global>} 时第二份被静默丢弃 —— 与"配了没生效"是同一类事故，
-     * 而且更难发现（两份都在文件里，改的是被丢弃的那份）。
-     * <p>
-     * 只做字符串比较与一次子节点遍历，跑在启动期（{@code SharedConfig} 类初始化时一次），
-     * 不在任何消息路径上。
-     *
-     * @throws IllegalStateException 出现未知节点、未知属性或重复的 {@code Common}/{@code Global}/{@code Sworn}
+     * 结构守卫：未知节点 / 未知属性 / 重复的单例节点一律失败。
      */
     static void validateStructure(Element root) {
         checkAttributes(root);
-        Map<String, Integer> requiredCounts = new LinkedHashMap<>();
+        Map<String, Integer> singleCounts = new LinkedHashMap<>();
         NodeList children = root.getChildNodes();
         for (int i = 0; i < children.getLength(); i++) {
             Node child = children.item(i);
@@ -399,10 +345,10 @@ final class ActorRuntimeConfigParser {
                                 + suggestion(ALLOWED_ATTRIBUTES.keySet(), nodeName));
             }
             checkAttributes((Element) child);
-            if (MODULE_OVERRIDE_ELEMENT.equals(nodeName)) {
+            if (LANE_ELEMENT.equals(nodeName) || TYPE_ELEMENT.equals(nodeName)) {
                 continue;
             }
-            int count = requiredCounts.merge(nodeName, 1, Integer::sum);
+            int count = singleCounts.merge(nodeName, 1, Integer::sum);
             if (count > 1) {
                 throw new IllegalStateException(
                         "Duplicate node <" + nodeName + ">: only the first one is read, the rest would be "
@@ -416,8 +362,6 @@ final class ActorRuntimeConfigParser {
         NamedNodeMap attributes = element.getAttributes();
         for (int i = 0; i < attributes.getLength(); i++) {
             String attributeName = attributes.item(i).getNodeName();
-            // xmlns / xmlns:* 是文档元数据，不是配置项：解析器不读它，但有人加 schema 声明
-            // 是很自然的事。把它判成"写错的键"会让一个与配置无关的改动卡住启动。
             if ("xmlns".equals(attributeName) || attributeName.startsWith("xmlns:")) {
                 continue;
             }
@@ -431,40 +375,12 @@ final class ActorRuntimeConfigParser {
         }
     }
 
-    /**
-     * 把名字排成固定顺序。
-     * <p>
-     * <b>为什么必须排</b>：白名单用的是 {@code Set.of(...)}，而它的迭代顺序
-     * <b>每个 JVM 启动都不同</b>（不可变集合用了一个每进程随机的 salt）。直接用
-     * {@code Set.toString()} 会让同一条配置错误在两次启动里打出两段不同的文本 ——
-     * 对着日志 diff 的人会以为配置变了，而实际上只是集合顺序变了。
-     * 排序只在报错路径上发生，不影响任何正常路径。
-     */
     private static Set<String> sortedNames(Set<String> names) {
         return new TreeSet<>(names);
     }
 
     /**
      * 给未知的键名找一个最接近的合法名，附在报错里。
-     * <p>
-     * 两条判据，先包含、后距离：
-     * <ol>
-     *   <li><b>包含</b>：候选名以它结尾（{@code maxConcurrentTasks} → {@code moduleMaxConcurrentTasks}）。
-     *       这是"少写了前缀"这一整类手误，编辑距离是 6（差一个 {@code module}），按距离判不出来，
-     *       而这恰恰是最容易犯的错 —— {@code <Global>} 上叫 {@code maxConcurrentTasks}、
-     *       {@code <Common>} 上叫 {@code moduleMaxConcurrentTasks}。
-     *       只对长度 &ge; 8 的键名启用，避免短碎片（{@code name}、{@code size}）乱命中。</li>
-     *   <li><b>距离</b>：阈值随名字长度放宽，短名字差 1 个字符就可能完全是另一个键
-     *       （{@code name} / {@code size}），长名字差 3 个才更像笔误
-     *       （{@code recycleCountTriggerMinGrowth}）。</li>
-     * </ol>
-     * 两条都不命中就返回空串 —— 宁可不说，也不要给一个误导性的"did you mean"。
-     * <p>
-     * <b>遍历顺序必须是确定的</b>：后缀匹配取"第一个"，距离匹配取"最小"，两者都可能平局
-     * （例如未知名同时是 {@code fooBar} 与 {@code bazFooBar} 的后缀）。若直接遍历
-     * {@code Set.of(...)}，平局时选谁取决于每 JVM 随机的迭代顺序 ——
-     * 于是同一条错误在两次启动里可能建议不同的名字，用例也会偶发失败。
-     * 这里先排序，再按"更短优先、其次字典序"挑，结果与运行次数无关。
      */
     private static String suggestion(Set<String> candidates, String actual) {
         String closest = closestName(candidates, actual);
@@ -472,18 +388,7 @@ final class ActorRuntimeConfigParser {
     }
 
     /**
-     * 找"最接近的合法名字"，没有足够接近的就返回 {@code null}。判据与排序理由见 {@link #suggestion}。
-     * <p>
-     * <b>为什么抽出来</b>：同一个判据有两个调用方、两个方向 ——
-     * <ul>
-     *   <li>属性名 / 节点名写错 → 报错里附"did you mean"（{@link #suggestion}）；</li>
-     *   <li>已登记的模块名与配置里 {@code <Module name>} 只差一点 → {@code ModuleActorEntry} 打 WARN。
-     *       那条路径不在本类里（它需要"某个模块正在登记"这个上下文），本方法只是判据。</li>
-     * </ul>
-     *
-     * @param candidates 合法名字集合
-     * @param actual     实际写的名字
-     * @return 最接近的候选名，或 {@code null}
+     * 找「最接近的合法名字」，没有足够接近的就返回 {@code null}。
      */
     static String closestName(Set<String> candidates, String actual) {
         if (candidates.isEmpty() || actual == null || actual.isBlank()) {
@@ -515,7 +420,6 @@ final class ActorRuntimeConfigParser {
         return bestDistance <= threshold ? best : null;
     }
 
-    /** 平局判据：更短的名字更可能才是用户想写的那个（{@code fooBar} 优先于 {@code bazFooBar}）；同长取字典序。 */
     private static boolean isBetterSuggestion(String candidate, String current) {
         if (current == null) {
             return true;
@@ -546,8 +450,7 @@ final class ActorRuntimeConfigParser {
     }
 
     /**
-     * 取可选的子节点（Phase 2：{@code <Common>} / {@code <Global>} / {@code <Sworn>} 均可省略）。
-     * 找不到返回 null，由调用方回退内置默认值；重复出现仍由 {@code validateStructure} 拦住。
+     * 取可选的子节点。找不到返回 null，由调用方回退内置默认值。
      */
     private static Element optionalChild(Element parent, String tagName) {
         NodeList nodeList = parent.getChildNodes();
@@ -568,54 +471,21 @@ final class ActorRuntimeConfigParser {
         return Integer.parseInt(value.trim());
     }
 
-    private static long getLongAttr(Element element, String attrName, long defaultValue) {
-        String value = element.getAttribute(attrName);
-        if (value.isBlank()) {
-            return defaultValue;
-        }
-        return Long.parseLong(value.trim());
-    }
-
     /**
-     * 校验并发窗口推导倍数。我在这里挡住 &lt; 1：那会让窗口退化成 0。
-     * <p>
-     * 倍数小于 1 会让推导出的窗口为 0，整个 runtime 无法调度任何消息，属于非法配置：
-     * 这里直接抛异常快速失败，不做静默兜底。
-     *
-     * @throws IllegalStateException 倍数小于 {@code MIN_WINDOW_FACTOR} 时抛出。
+     * 校验窗口推导倍数。倍数 &lt; 1 会推导出 0 窗口，整个 runtime 停摆。
      */
     static void validateWindowFactor(int windowFactor) {
         if (windowFactor < SharedConfig.MIN_WINDOW_FACTOR) {
             throw new IllegalStateException(
                     "Invalid windowFactor, expected >= " + SharedConfig.MIN_WINDOW_FACTOR
-                            + " but was " + windowFactor);
+                            + " but was " + windowFactor
+                            + " (倍数小于 1 会推导出 0 窗口，整个 runtime 停摆)");
         }
     }
 
     /**
-     * 校验逐档位的自动推导下界覆盖。我同样要求 &gt;= 1，理由同上。
-     * <p>
-     * 与倍数同理：小于 1 的下界没有任何意义（它只会让"核数 × 下界"退化），属于非法配置。
-     * 注意 0 是"继承"哨兵，不在这里校验（调用方已先判过）。
-     *
-     * @throws IllegalStateException 下界小于 {@code MIN_WINDOW_FACTOR} 时抛出。
-     */
-    static void validateMinWindowFactor(int minWindowFactor) {
-        if (minWindowFactor < SharedConfig.MIN_WINDOW_FACTOR) {
-            throw new IllegalStateException(
-                    "Invalid minWindowFactor, expected >= " + SharedConfig.MIN_WINDOW_FACTOR
-                            + " but was " + minWindowFactor
-                            + " (0 means inherit, do not write 0 explicitly for validation)");
-        }
-    }
-
-    /**
-     * 校验共享工作线程池大小（线程池版独有）。我在这里挡住 &lt; 1：池里没线程等于整个服务静默停摆。
-     * <p>
-     * 小于 1 时池里没有任何线程，所有 mailbox 都无法执行 —— 表现为整个服务静默停摆
-     * （提交照样成功、消息照样入队，只是永远不跑），所以这里直接快速失败。
-     *
-     * @throws IllegalStateException 池大小小于 {@code MIN_SHARED_WORKER_POOL_SIZE} 时抛出。
+     * 校验共享工作线程池大小（线程池版独有）。小于 1 时池里没有任何线程，
+     * 所有 mailbox 都无法执行 —— 表现为整个服务静默停摆，所以直接快速失败。
      */
     static void validateSharedWorkerPoolSize(int sharedWorkerPoolSize) {
         if (sharedWorkerPoolSize < SharedConfig.MIN_SHARED_WORKER_POOL_SIZE) {
@@ -626,18 +496,27 @@ final class ActorRuntimeConfigParser {
     }
 
     /**
-     * 校验共享工作线程池队列容量（线程池版独有）。我挡住 0：那会退化成 SynchronousQueue 语义。
-     * <p>
-     * 容量 0 会让有界队列退化成 {@code SynchronousQueue} 语义：池满即立刻触发
-     * {@code CallerRunsPolicy}，把业务塞回 dispatcher 线程执行。这通常不是使用者想要的
-     * （dispatcher 被拉去跑业务 = 停止调度其它 actor），因此直接快速失败而不是静默接受。
-     *
-     * @throws IllegalStateException 队列容量小于 1 时抛出。
+     * 校验共享工作线程池队列容量（线程池版独有）。容量 0 会让有界队列退化成
+     * {@code SynchronousQueue} 语义：池满即立刻触发 CallerRunsPolicy，把业务塞回 dispatcher 线程执行。
      */
     static void validateSharedWorkerQueueCapacity(int sharedWorkerQueueCapacity) {
         if (sharedWorkerQueueCapacity < 1) {
             throw new IllegalStateException(
                     "Invalid sharedWorkerQueueCapacity, expected >= 1 but was " + sharedWorkerQueueCapacity);
         }
+    }
+
+    /**
+     * 安全配置 XML 解析器：关掉外部实体，避免 XXE。
+     */
+    private static void secureFactory(DocumentBuilderFactory factory) throws Exception {
+        factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
+        factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+        factory.setFeature("http://xml.org/sax/features/external-general-entities", false);
+        factory.setFeature("http://xml.org/sax/features/external-parameter-entities", false);
+        factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "");
+        factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");
+        factory.setXIncludeAware(false);
+        factory.setExpandEntityReferences(false);
     }
 }

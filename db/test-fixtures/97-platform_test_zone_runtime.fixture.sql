@@ -29,7 +29,7 @@ CREATE DATABASE IF NOT EXISTS `platform_test_zone_runtime`
 -- 库由用例自己建（见 platform_test_* 的 CREATE DATABASE）；本文件只建表，不切库。
 
 -- 节点目录（Stage 5 A1 起 ZoneLoader 会 `SELECT * FROM NodeConfig`；缺表会让整轮加载失败）
-CREATE TABLE IF NOT EXISTS `NodeConfig` (
+CREATE TABLE IF NOT EXISTS `nodeconfig` (
   `NodeId`       INT          NOT NULL,
   `TcpHostPort`  VARCHAR(64)  NOT NULL,
   `PeerHostPort` VARCHAR(64)  NOT NULL,
@@ -38,11 +38,11 @@ CREATE TABLE IF NOT EXISTS `NodeConfig` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin
   COMMENT='夹具：节点目录（客户端端口与互调端口分开）';
 
-CREATE TABLE IF NOT EXISTS `ZoneConfig` (
+CREATE TABLE IF NOT EXISTS `zoneconfig` (
   `ZoneId`              INT          NOT NULL,
   `Name`                VARCHAR(64)  NOT NULL DEFAULT '',
   `ZoneDisplayId`       INT          NOT NULL DEFAULT 0,
-  `ZoneResourceId`      INT          NOT NULL DEFAULT 0,
+  `ZoneUnitId`          INT          NOT NULL DEFAULT 0,
   `OpenDateTime`        DATETIME     NULL,
   `IsUsing`             TINYINT      NOT NULL DEFAULT 1,
   `EnableLimitRegister` TINYINT      NOT NULL DEFAULT 0,
@@ -65,10 +65,10 @@ CREATE TABLE IF NOT EXISTS `ZoneConfig` (
   COMMENT='夹具：运行期区服配置的全列';
 
 -- 旧库形态：没有 ZoneDisplayId / EnableLimitRegister（这两列是后来的 ALTER 加的）
-CREATE TABLE IF NOT EXISTS `ZoneConfigLegacy` (
+CREATE TABLE IF NOT EXISTS `zoneconfiglegacy` (
   `ZoneId`              INT          NOT NULL,
   `Name`                VARCHAR(64)  NOT NULL DEFAULT '',
-  `ZoneResourceId`      INT          NOT NULL DEFAULT 0,
+  `ZoneUnitId`          INT          NOT NULL DEFAULT 0,
   `OpenDateTime`        DATETIME     NULL,
   `IsUsing`             TINYINT      NOT NULL DEFAULT 1,
   `CurRegisterCount`    INT          NOT NULL DEFAULT 0,
@@ -87,21 +87,21 @@ CREATE TABLE IF NOT EXISTS `ZoneConfigLegacy` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin
   COMMENT='夹具：旧库形态（缺 ZoneDisplayId / EnableLimitRegister）';
 
-CREATE TABLE IF NOT EXISTS `ZoneResource` (
-  `ZoneResourceId`  INT          NOT NULL,
+CREATE TABLE IF NOT EXISTS `zoneunit` (
+  `ZoneUnitId`      INT          NOT NULL,
   `NodeId`          INT          NOT NULL DEFAULT 0,
   `ZoneDbName`      VARCHAR(64)  NULL,
   `RedisNodeNames`  VARCHAR(500) NULL,
-  PRIMARY KEY (`ZoneResourceId`)
+  PRIMARY KEY (`ZoneUnitId`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin
   COMMENT='夹具：合服单元';
 
 -- 幂等迁移：夹具库可能是旧版脚本建的（CREATE IF NOT EXISTS 不会补列）。
 -- Stage 5 A1 加了 NodeId，A2 加了 UserDbAlias、删了 UserDbRegexNames / UserIdRanges。
 SET @has_node_id := (SELECT COUNT(*) FROM information_schema.COLUMNS
-  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'ZoneResource' AND COLUMN_NAME = 'NodeId');
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'ZoneUnit' AND COLUMN_NAME = 'NodeId');
 SET @ddl := IF(@has_node_id = 0,
-  'ALTER TABLE `ZoneResource` ADD COLUMN `NodeId` INT NOT NULL DEFAULT 0', 'DO 0');
+  'ALTER TABLE `ZoneUnit` ADD COLUMN `NodeId` INT NOT NULL DEFAULT 0', 'DO 0');
 PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
 
 SET @has_user_db_alias := (SELECT COUNT(*) FROM information_schema.COLUMNS
@@ -111,16 +111,16 @@ SET @ddl := IF(@has_user_db_alias = 0,
 PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
 
 SET @has_udb_regex := (SELECT COUNT(*) FROM information_schema.COLUMNS
-  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'ZoneResource' AND COLUMN_NAME = 'UserDbRegexNames');
-SET @ddl := IF(@has_udb_regex > 0, 'ALTER TABLE `ZoneResource` DROP COLUMN `UserDbRegexNames`', 'DO 0');
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'ZoneUnit' AND COLUMN_NAME = 'UserDbRegexNames');
+SET @ddl := IF(@has_udb_regex > 0, 'ALTER TABLE `ZoneUnit` DROP COLUMN `UserDbRegexNames`', 'DO 0');
 PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
 
 SET @has_uid_ranges := (SELECT COUNT(*) FROM information_schema.COLUMNS
-  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'ZoneResource' AND COLUMN_NAME = 'UserIdRanges');
-SET @ddl := IF(@has_uid_ranges > 0, 'ALTER TABLE `ZoneResource` DROP COLUMN `UserIdRanges`', 'DO 0');
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'ZoneUnit' AND COLUMN_NAME = 'UserIdRanges');
+SET @ddl := IF(@has_uid_ranges > 0, 'ALTER TABLE `ZoneUnit` DROP COLUMN `UserIdRanges`', 'DO 0');
 PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
 
-CREATE TABLE IF NOT EXISTS `ZoneMergeRecord` (
+CREATE TABLE IF NOT EXISTS `zonemergerecord` (
   `TaskIdentifier`  VARCHAR(50)  NOT NULL,
   `RecordDateTime`  DATETIME     NOT NULL,
   `FromZoneRIds`    VARCHAR(5000) NOT NULL,
@@ -134,7 +134,7 @@ CREATE TABLE IF NOT EXISTS `ZoneMergeRecord` (
 
 -- 心跳表：主键是 (ZoneId, ImageId)，所以同一区服的多份镜像可以共存（多活/灰度）。
 -- `ZoneLoader.keepHeartbeat` 用 `REPLACE` 写它，`loadZoneImageMap` 读 `LatestHit > NOW()-15s` 的那些。
-CREATE TABLE IF NOT EXISTS `ZoneState` (
+CREATE TABLE IF NOT EXISTS `zonestate` (
   `ZoneId`       INT          NOT NULL,
   `ImageId`      INT          NOT NULL,
   `Host`         VARCHAR(100) NOT NULL DEFAULT '',

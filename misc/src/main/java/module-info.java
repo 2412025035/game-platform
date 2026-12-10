@@ -121,6 +121,7 @@ module com.zyd.game.misc {
     exports com.zyd.game.misc.config;
     exports com.zyd.game.misc.gameplayconfig;
     exports com.zyd.game.misc.configparam;
+    exports com.zyd.game.misc.appconfig;
     exports com.zyd.game.misc.configsnapshot;
     exports com.zyd.game.misc.configparam.publish;
     exports com.zyd.game.misc.writebehind;

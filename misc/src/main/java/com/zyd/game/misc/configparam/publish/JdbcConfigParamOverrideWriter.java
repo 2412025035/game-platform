@@ -15,6 +15,9 @@ import com.zyd.game.jdbc.Jdbc;
  * （只对 {@code IsActive = 1} 的行建唯一约束），所以这条约束只能靠写入路径保证。
  * 越界的检测手段是 {@code db/schema/11-platform_config.schema.sql} 末尾的校验 SQL。
  *
+ * <p><b>不再写到期时刻（2026-12-10）</b>：覆盖长期生效，只有显式撤销才结束；
+ * 列已从表里删除（见建表脚本的幂等 DROP COLUMN）。
+ *
  * <p><b>并发</b>：{@link Jdbc} 无状态，本类只持有不可变字段，可共享。两个 GM 同时改同一个键时，
  * 两次事务会串行化到行锁上，结果是「后提交的那条生效、先提交的被撤销」——
  * 与「最后一次操作生效」的直觉一致；不会出现两条都生效。
@@ -27,8 +30,8 @@ public final class JdbcConfigParamOverrideWriter implements ConfigParamOverrideW
 
     private static final String INSERT_OVERRIDE =
             "INSERT INTO config_override"
-                    + " (Env, TableName, ParamKey, ParamValue, Operator, Reason, CreatedAtMs, ExpireAtMs, IsActive)"
-                    + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)";
+                    + " (Env, TableName, ParamKey, ParamValue, Operator, Reason, CreatedAtMs, IsActive)"
+                    + " VALUES (?, ?, ?, ?, ?, ?, ?, 1)";
 
     private final Jdbc jdbc;
 
@@ -41,7 +44,7 @@ public final class JdbcConfigParamOverrideWriter implements ConfigParamOverrideW
 
     @Override
     public int override(String env, String table, String key, String value,
-                        String operator, String reason, long nowMs, long expireAtMs) {
+                        String operator, String reason, long nowMs) {
         requireText(env, "环境名");
         requireText(table, "配置表名");
         requireText(key, "参数键");
@@ -49,16 +52,10 @@ public final class JdbcConfigParamOverrideWriter implements ConfigParamOverrideW
         if (value == null) {
             throw new IllegalArgumentException("覆盖值不能是 null（空串是合法的值）");
         }
-        if (expireAtMs <= nowMs) {
-            // 写一条已经过期的覆盖没有任何意义，而且它会被读取侧立刻忽略 ——
-            // 那种「保存成功但没生效」最难查，所以在入口就拒掉。
-            throw new IllegalArgumentException(
-                    "到期时刻必须晚于当前时刻（now=" + nowMs + ", expireAtMs=" + expireAtMs + "）");
-        }
         return jdbc.inTransaction(tx -> {
             int revoked = tx.update(REVOKE_ACTIVE, env, table, key);
             tx.update(INSERT_OVERRIDE, env, table, key, value, operator,
-                    reason == null ? "" : reason, nowMs, expireAtMs);
+                    reason == null ? "" : reason, nowMs);
             return revoked;
         });
     }

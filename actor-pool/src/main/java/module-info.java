@@ -6,7 +6,7 @@
  * 唯一差异是 mailbox 跑在哪里 —— 这里是一个固定大小的共享平台线程池
  * （{@code ActorControlPlane}），那边是虚拟线程。
  * <p>
- * 因为两边都要有自己的 {@code ActorKey} / {@code ModuleActorEntry} / {@code ManagedActor}，
+ * 因为两边都要有自己的 {@code ActorKey} / {@code ActorTypeEntry} / {@code ManagedActor}，
  * 包名必须不同（JPMS 不允许 split package），所以这里用 {@code com.zyd.game.actor.pool}。
  * <b>两种 actor 实例不可互换</b>：一个进程同时装两套时，各自独立注册、独立关闭。
  *

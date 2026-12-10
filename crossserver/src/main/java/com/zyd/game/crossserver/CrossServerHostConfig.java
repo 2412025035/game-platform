@@ -7,8 +7,10 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Properties;
 import java.util.Set;
@@ -29,12 +31,18 @@ import com.zyd.game.misc.warzone.placement.CrossNodeStatus;
  * <p><b>为什么不认识的键一律报错</b>：可选键拼错（例如 {@code leaseTTLMs}）会静默落到默认值，
  * 表现为「改了没生效」；而租约时长配错会直接决定故障接管要等多久。
  *
+ * <p><b>回源地址（{@code gameServer.*}）也在这一份配置里</b>：{@code gameServer.zone.<zoneId>=host:port}
+ * 与可选的 {@code gameServer.default}。它们<b>同样是严格校验</b>的（zoneId 非整数 / 漏端口 / 端口越界
+ * 都在启动期报错）—— 静默忽略的表现是「某个区服的结算永远回源失败」，日志里只有
+ * {@code crossserver.gateway.unreachable}，很难指向配置写错。
+ *
  * <p><b>并发</b>：不可变记录。
  */
 public record CrossServerHostConfig(String nodeId, CrossNodeRole role, Set<String> nodePools, Set<String> purposes,
                                     int listenPort, String advertiseHost, String controlHost, int controlPort,
                                     long deadlineMs, long leaseTtlMs, long renewIntervalMs, long fenceLeadMs,
-                                    Path source) {
+                                    Map<Integer, GameServerEndpoint> gameServers,
+                                    GameServerEndpoint defaultGameServer, Path source) {
 
     static final String KEY_NODE_ID = "nodeId";
 
@@ -60,10 +68,16 @@ public record CrossServerHostConfig(String nodeId, CrossNodeRole role, Set<Strin
 
     static final String KEY_FENCE_LEAD_MS = "fenceLeadMs";
 
+    /** 回源地址表的键前缀：{@code gameServer.zone.<zoneId>=host:port}。 */
+    static final String PREFIX_GAME_SERVER_ZONE = "gameServer.zone.";
+
+    /** 未列出的区服用它：{@code gameServer.default=host:port}。 */
+    static final String KEY_GAME_SERVER_DEFAULT = "gameServer.default";
+
     static final Set<String> KNOWN_KEYS = new LinkedHashSet<>(List.of(
             KEY_NODE_ID, KEY_ROLE, KEY_NODE_POOLS, KEY_PURPOSES, KEY_LISTEN_PORT, KEY_ADVERTISE_HOST,
             KEY_CONTROL_HOST, KEY_CONTROL_PORT, KEY_DEADLINE_MS, KEY_LEASE_TTL_MS, KEY_RENEW_INTERVAL_MS,
-            KEY_FENCE_LEAD_MS));
+            KEY_FENCE_LEAD_MS, KEY_GAME_SERVER_DEFAULT));
 
     static final long DEFAULT_DEADLINE_MS = 5_000L;
 
@@ -121,6 +135,12 @@ public record CrossServerHostConfig(String nodeId, CrossNodeRole role, Set<Strin
         }
         nodePools = Set.copyOf(nodePools);
         purposes = Set.copyOf(purposes);
+        gameServers = Map.copyOf(gameServers);
+    }
+
+    /** 回源游戏服的地址表（{@code zoneId → host:port}）。 */
+    public GameServerEndpoints endpoints() {
+        return GameServerEndpoints.of(gameServers, defaultGameServer);
     }
 
     /** 组装注册用的节点信息。{@code generation} 由宿主在启动时取控制面确认值。 */
@@ -147,8 +167,9 @@ public record CrossServerHostConfig(String nodeId, CrossNodeRole role, Set<Strin
         Objects.requireNonNull(source, "source");
         List<String> problems = new ArrayList<>();
         for (String key : properties.stringPropertyNames()) {
-            if (!KNOWN_KEYS.contains(key)) {
-                problems.add("不认识的键「" + key + "」（拼错了？已知键：" + String.join(" / ", KNOWN_KEYS) + "）");
+            if (!KNOWN_KEYS.contains(key) && !key.startsWith(PREFIX_GAME_SERVER_ZONE)) {
+                problems.add("不认识的键「" + key + "」（拼错了？已知键：" + String.join(" / ", KNOWN_KEYS)
+                        + " / " + PREFIX_GAME_SERVER_ZONE + "<zoneId>）");
             }
         }
 
@@ -164,6 +185,11 @@ public record CrossServerHostConfig(String nodeId, CrossNodeRole role, Set<Strin
         Long leaseTtlMs = optionalLong(properties, KEY_LEASE_TTL_MS, DEFAULT_LEASE_TTL_MS, problems);
         Long renewIntervalMs = optionalLong(properties, KEY_RENEW_INTERVAL_MS, DEFAULT_RENEW_INTERVAL_MS, problems);
         Long fenceLeadMs = optionalLong(properties, KEY_FENCE_LEAD_MS, DEFAULT_FENCE_LEAD_MS, problems);
+        // 回源地址表必须在这里解析：它也会往 problems 里加问题，写在下面对 problems 的检查之后
+        // 就等于「配错了也不报错」——实测踩到：gameServer.zone.1=10.0.1.1（漏端口）会静默通过，
+        // 现象是这个区服的结算永远回源失败。
+        Map<Integer, GameServerEndpoint> gameServers = gameServers(properties, problems);
+        GameServerEndpoint defaultGameServer = defaultGameServer(properties, problems);
 
         CrossNodeRole role = null;
         try {
@@ -187,7 +213,55 @@ public record CrossServerHostConfig(String nodeId, CrossNodeRole role, Set<Strin
             throw new IllegalArgumentException(text.toString());
         }
         return new CrossServerHostConfig(nodeId, role, csv(nodePoolsRaw), csv(purposesRaw), listenPort, advertiseHost,
-                controlHost, controlPort, deadlineMs, leaseTtlMs, renewIntervalMs, fenceLeadMs, source);
+                controlHost, controlPort, deadlineMs, leaseTtlMs, renewIntervalMs, fenceLeadMs, gameServers,
+                defaultGameServer, source);
+    }
+
+    /**
+     * 解析 {@code gameServer.zone.<zoneId>=host:port}。
+     *
+     * <p>值不合法（不是 host:port / 端口越界 / zoneId 不是整数）都记成 problem 而不是忽略：
+     * 忽略的后果是「这台跨服对那个区服永远回源失败」，而现象是收件箱里没东西、日志里只有
+     * UNREACHABLE —— 很难指向配置写错。
+     */
+    private static Map<Integer, GameServerEndpoint> gameServers(Properties properties, List<String> problems) {
+        Map<Integer, GameServerEndpoint> byZone = new LinkedHashMap<>();
+        for (String key : properties.stringPropertyNames()) {
+            if (!key.startsWith(PREFIX_GAME_SERVER_ZONE)) {
+                continue;
+            }
+            String zoneText = key.substring(PREFIX_GAME_SERVER_ZONE.length()).trim();
+            int zoneId;
+            try {
+                zoneId = Integer.parseInt(zoneText);
+            } catch (NumberFormatException e) {
+                problems.add("「" + key + "」里的 zoneId 不是整数：「" + zoneText + "」");
+                continue;
+            }
+            if (zoneId <= 0) {
+                problems.add("「" + key + "」里的 zoneId 必须为正：" + zoneId);
+                continue;
+            }
+            try {
+                byZone.put(zoneId, GameServerEndpoint.parse(properties.getProperty(key)));
+            } catch (IllegalArgumentException e) {
+                problems.add("「" + key + "」=「" + properties.getProperty(key) + "」不合法：" + e.getMessage());
+            }
+        }
+        return byZone;
+    }
+
+    private static GameServerEndpoint defaultGameServer(Properties properties, List<String> problems) {
+        String raw = properties.getProperty(KEY_GAME_SERVER_DEFAULT);
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        try {
+            return GameServerEndpoint.parse(raw);
+        } catch (IllegalArgumentException e) {
+            problems.add("「" + KEY_GAME_SERVER_DEFAULT + "」=「" + raw + "」不合法：" + e.getMessage());
+            return null;
+        }
     }
 
     private static Set<String> csv(String raw) {

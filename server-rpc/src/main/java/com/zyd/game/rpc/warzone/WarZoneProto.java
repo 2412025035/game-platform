@@ -164,6 +164,16 @@ public final class WarZoneProto {
         return message("SwitchoverShardResponse");
     }
 
+    /** 交接对账不通过时的回退请求。 */
+    public static Descriptors.Descriptor revertHandoffRequest() {
+        return message("RevertShardHandoffRequest");
+    }
+
+    /** 交接回退的结论。 */
+    public static Descriptors.Descriptor revertHandoffResponse() {
+        return message("RevertShardHandoffResponse");
+    }
+
     /**
      * 按名字取服务描述符。
      *

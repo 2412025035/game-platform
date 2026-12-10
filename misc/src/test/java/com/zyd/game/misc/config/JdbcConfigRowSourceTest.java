@@ -19,6 +19,7 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Properties;
 
 import static org.junit.Assert.*;
@@ -63,21 +64,21 @@ public class JdbcConfigRowSourceTest {
         String user = properties.getProperty("user");
         String password = properties.getProperty("password");
         // 建库要用一条"已经存在"的库连接：测试库还不存在时，直接连它会报 Unknown database。
-        ensureFixtureSchema(new DriverManagerDataSource(url, user, password));
+        ensureFixtureSchema(url, user, password);
         dataSource = new DriverManagerDataSource(withDatabase(url, FIXTURE_DATABASE), user, password);
         jdbc = new Jdbc(dataSource);
     }
 
     @Before
     public void cleanTables() {
-        jdbc.update("DELETE FROM CommonConfig");
-        jdbc.update("DELETE FROM PackageStateConfig");
+        jdbc.update("DELETE FROM commonconfig");
+        jdbc.update("DELETE FROM packagestateconfig");
     }
 
     @Test
     public void rowSourceShouldReturnColumnsInSqlOrder() {
-        jdbc.update("INSERT INTO CommonConfig (Name, Value) VALUES (?, ?)", "gameId", "abc");
-        jdbc.update("INSERT INTO CommonConfig (Name, Value) VALUES (?, ?)", "nullable", null);
+        jdbc.update("INSERT INTO commonconfig (Name, Value) VALUES (?, ?)", "gameId", "abc");
+        jdbc.update("INSERT INTO commonconfig (Name, Value) VALUES (?, ?)", "nullable", null);
 
         List<List<String>> rows = new JdbcConfigRowSource(jdbc).query(CommonConfigCache.SELECT_ALL_SQL);
         assertEquals("两行都要读到", 2, rows.size());
@@ -105,9 +106,9 @@ public class JdbcConfigRowSourceTest {
 
     @Test
     public void commonConfigCacheShouldReadRealRows() {
-        jdbc.update("INSERT INTO CommonConfig (Name, Value) VALUES (?, ?)", "gameId", "zyd-1");
-        jdbc.update("INSERT INTO CommonConfig (Name, Value) VALUES (?, ?)", "intKey", " 42 ");
-        jdbc.update("INSERT INTO CommonConfig (Name, Value) VALUES (?, ?)", "useValidator", "1");
+        jdbc.update("INSERT INTO commonconfig (Name, Value) VALUES (?, ?)", "gameId", "zyd-1");
+        jdbc.update("INSERT INTO commonconfig (Name, Value) VALUES (?, ?)", "intKey", " 42 ");
+        jdbc.update("INSERT INTO commonconfig (Name, Value) VALUES (?, ?)", "useValidator", "1");
 
         CommonConfigCache cache = new CommonConfigCache(new JdbcConfigRowSource(jdbc));
         assertEquals("两张表的键数量", 3, cache.reload());
@@ -122,12 +123,12 @@ public class JdbcConfigRowSourceTest {
 
     @Test
     public void packageStateCacheShouldTreatTinyintOneAsUsing() {
-        jdbc.update("INSERT INTO PackageStateConfig"
+        jdbc.update("INSERT INTO packagestateconfig"
                         + " (EnvId, PackageId, Version, AllowedZoneTags, HiddenZoneTags, DenyZoneTags,"
                         + " AllowedNoticeTags, HiddenNoticeTags, DenyNoticeTags, IsUsing)"
                         + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 1, "100", "1.0.0", "a#b", "h", "d", "n1", "", "nd", 1);
-        jdbc.update("INSERT INTO PackageStateConfig"
+        jdbc.update("INSERT INTO packagestateconfig"
                         + " (EnvId, PackageId, Version, AllowedZoneTags, HiddenZoneTags, DenyZoneTags,"
                         + " AllowedNoticeTags, HiddenNoticeTags, DenyNoticeTags, IsUsing)"
                         + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -192,25 +193,51 @@ public class JdbcConfigRowSourceTest {
         return url.substring(0, slash + 1) + database + suffix;
     }
 
-    /** 建测试库与两张表（执行 {@code platform/db/test-fixtures/96-platform_test_config.fixture.sql}），幂等。 */
-    private static void ensureFixtureSchema(DataSource base) {
+    /**
+     * 建测试库与两张表（执行 {@code platform/db/test-fixtures/96-platform_test_config.fixture.sql}），幂等。
+     *
+     * <p><b>两条连接，不能合并</b>：URL 里的默认库是 properties 指的那个库，而夹具脚本的建表语句
+     * 不带 {@code USE} —— 同一条连接执行会把表建到那个库里去。实测 2026-12-10：
+     * {@code platform_verify_all} 与 {@code platform_config} 里各多出一份 NodeConfig/ZoneConfig，
+     * 而夹具库里缺表，用例报「表不存在」，看起来像被测代码读错了库。
+     * 所以第一条连接只跑 {@code CREATE DATABASE}，其余语句在指向夹具库的连接上跑。
+     */
+    private static void ensureFixtureSchema(String url, String user, String password) {
         String sql;
         try {
             sql = Files.readString(fixtureScript(), StandardCharsets.UTF_8);
         } catch (IOException e) {
             throw new IllegalStateException("读不了夹具脚本：" + fixtureScript(), e);
         }
-        try (Connection connection = base.getConnection();
+        List<String> statements = new ArrayList<String>();
+        for (String raw : sql.split(";")) {
+            String trimmed = stripComments(raw);
+            if (!trimmed.isEmpty()) {
+                statements.add(trimmed);
+            }
+        }
+        execute(url, user, password, statements, true);
+        execute(withDatabase(url, FIXTURE_DATABASE), user, password, statements, false);
+    }
+
+    /** {@code createDatabaseOnly=true} 只跑 {@code CREATE DATABASE}，false 只跑其余语句。 */
+    private static void execute(String url, String user, String password,
+                                List<String> statements, boolean createDatabaseOnly) {
+        try (Connection connection = new DriverManagerDataSource(url, user, password).getConnection();
              Statement statement = connection.createStatement()) {
-            for (String raw : sql.split(";")) {
-                String trimmed = stripComments(raw);
-                if (!trimmed.isEmpty()) {
-                    statement.execute(trimmed);
+            for (String sql : statements) {
+                if (isCreateDatabase(sql) == createDatabaseOnly) {
+                    statement.execute(sql);
                 }
             }
         } catch (SQLException e) {
-            throw new IllegalStateException("建夹具库失败（检查 properties 指向的账号是否有 CREATE 权限）", e);
+            throw new IllegalStateException("建夹具库失败（检查 properties 指向的账号是否有 CREATE 权限；"
+                    + "url=" + url + "）", e);
         }
+    }
+
+    private static boolean isCreateDatabase(String sql) {
+        return sql.trim().toUpperCase(Locale.ROOT).startsWith("CREATE DATABASE");
     }
 
     /**

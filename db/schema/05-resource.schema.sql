@@ -10,9 +10,9 @@
 -- 现在这里给出**一份最终 CREATE**：`platform` 只读写的 16 张表，结构就是当前形态。
 --
 -- 与外部链的**有意差异**（都是 Stage 5 已落地的决定）：
---   * `zoneconfig`：**没有** `HostPort4<用途>`（归属改由 `ZoneResource.NodeId` 决定，A1）；
+--   * `zoneconfig`：**没有** `HostPort4<用途>`（归属改由 `ZoneUnit.NodeId` 决定，A1）；
 --     新增 `UserDbAlias`（玩家库别名覆写，A2）；
---   * `zoneresource`：**没有** `UserDbRegexNames` / `UserIdRanges`（旧区间分片已删除，A2）；
+--   * `zoneunit`：**没有** `UserDbRegexNames` / `UserIdRanges`（旧区间分片已删除，A2）；
 --     新增 `NodeId`（归属列，A1）；
 --   * `zonemergerecord`：去掉外部链里没人读的 `FixOpenDate`；补上 `EnableActivity`
 --     （代码会读它，缺列时按 true 兜底 —— 显式给列比依赖兜底更清楚）；
@@ -147,12 +147,12 @@ CREATE TABLE IF NOT EXISTS `idgeneratorw` (
 -- 5) 区服 / 合服单元 / 节点目录 / 心跳
 -- ---------------------------------------------------------------------
 
--- 区服定义。归属列不在这里：改由 `ZoneResource.NodeId` 决定（一个单元一个节点）。
+-- 区服定义。归属列不在这里：改由 `ZoneUnit.NodeId` 决定（一个单元一个节点）。
 CREATE TABLE IF NOT EXISTS `zoneconfig` (
   `ZoneId`                 INT UNSIGNED NOT NULL,
   `Name`                   VARCHAR(20)  NOT NULL,
   `ZoneDisplayId`          INT UNSIGNED NOT NULL DEFAULT 0,
-  `ZoneResourceId`         INT UNSIGNED NOT NULL,
+  `ZoneUnitId`             INT UNSIGNED NOT NULL,
   `OpenDateTime`           DATETIME     NOT NULL DEFAULT '2016-01-01 00:00:00',
   `IsUsing`                TINYINT(3) UNSIGNED NOT NULL,
   `EnableLimitRegister`    TINYINT(3) UNSIGNED NOT NULL DEFAULT 0,
@@ -176,13 +176,13 @@ CREATE TABLE IF NOT EXISTS `zoneconfig` (
   COMMENT='区服定义（一个区服一行；归属看所属单元的 NodeId）';
 
 -- 合服单元。`NodeId` 是归属的唯一依据：一个单元只可能属于一个节点。
-CREATE TABLE IF NOT EXISTS `zoneresource` (
-  `ZoneResourceId` INT UNSIGNED NOT NULL,
+CREATE TABLE IF NOT EXISTS `zoneunit` (
+  `ZoneUnitId`     INT UNSIGNED NOT NULL,
   `NodeId`         INT          NOT NULL DEFAULT 0 COMMENT '归属节点；0 = 未回填（永不属于任何节点）',
   `ZoneDbName`     VARCHAR(50)  NOT NULL,
   `RedisNodeNames` VARCHAR(500) NOT NULL,
   `Description`    VARCHAR(1000) NOT NULL,
-  PRIMARY KEY (`ZoneResourceId`)
+  PRIMARY KEY (`ZoneUnitId`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci
   COMMENT='合服单元（单单元永不拆进程）';
 

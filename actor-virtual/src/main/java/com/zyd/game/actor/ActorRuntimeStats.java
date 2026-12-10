@@ -9,7 +9,7 @@ package com.zyd.game.actor;
  * 采集方式：{@link ActorRuntimeMonitor#snapshot()}（由监控任务定时调用），
  * 本记录是纯数据，不持有任何内部引用（不会造成状态逃逸）。
  *
- * @param profile              档位（Global / Sworn）
+ * @param lane                 执行资源池（CRITICAL / NORMAL / BEST_EFFORT）
  * @param mailboxCount         当前邮箱数（≈ 活跃 actor 数）
  * @param readyQueueDepth      中央 ready 队列深度（待调度邮箱数）
  * @param overflowQueueDepth   溢出队列深度（ready 队列满时的暂存，正常应接近 0）
@@ -21,7 +21,7 @@ package com.zyd.game.actor;
  * @param shutdown             runtime 是否已关闭
  */
 public record ActorRuntimeStats(
-        ActorRuntimeProfile profile,
+        ActorLane lane,
         int mailboxCount,
         int readyQueueDepth,
         int overflowQueueDepth,
@@ -37,7 +37,7 @@ public record ActorRuntimeStats(
      * 一行摘要。我给它固定形状，是为了让监控上报不必自己拼字段、也便于 grep。
      */
     public String summary() {
-        return "profile=" + profile
+        return "lane=" + lane
                 + ", mailboxes=" + mailboxCount
                 + ", readyQueue=" + readyQueueDepth
                 + ", overflow=" + overflowQueueDepth

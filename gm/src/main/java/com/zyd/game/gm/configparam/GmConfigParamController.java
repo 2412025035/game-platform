@@ -26,8 +26,8 @@ import org.springframework.web.server.ResponseStatusException;
  * <caption>接口一览</caption>
  * <tr><th>方法</th><th>路径</th><th>角色</th><th>作用</th></tr>
  * <tr><td>GET</td><td>{@code /}（可选 {@code ?table=}）</td><td>{@code GM_VIEWER}</td>
- *     <td>列出参数：base → 覆盖 → 谁 / 为什么 / 何时到期</td></tr>
- * <tr><td>PUT</td><td>{@code /{table}/{key}}</td><td>{@code GM_OPERATOR}</td><td>设置覆盖</td></tr>
+ *     <td>列出参数：base → 覆盖 → 谁 / 为什么 / 已生效多久</td></tr>
+ * <tr><td>PUT</td><td>{@code /{table}/{key}}</td><td>{@code GM_OPERATOR}</td><td>设置覆盖（长期生效）</td></tr>
  * <tr><td>DELETE</td><td>{@code /{table}/{key}}</td><td>{@code GM_OPERATOR}</td><td>撤销覆盖</td></tr>
  * </table>
  *
@@ -35,8 +35,11 @@ import org.springframework.web.server.ResponseStatusException;
  * 访问得到 404 —— 那表示「这个部署没开参数管理」，不是路径写错。
  *
  * <p><b>失败映射</b>：白名单拒绝 → <b>403</b>（不是 400：请求本身没错，是这个键不该由 GM 改）；
- * 参数非法（值缺失、到期时刻越界、原因过长）→ <b>400</b>；
+ * 参数非法（值缺失、原因过长）→ <b>400</b>；
  * 撤销一个本来没有覆盖的键 → <b>404</b>（幂等但要让操作员知道「没改到」）。
+ *
+ * <p><b>没有到期时刻</b>（2026-12-10）：覆盖长期生效，只有 DELETE 才结束它。
+ * 「临时覆盖」被删的理由见 {@code ConfigParamOverride} 的类注释。
  *
  * <p><b>并发</b>：控制器无状态。
  */
@@ -63,11 +66,11 @@ public class GmConfigParamController {
     }
 
     /**
-     * 设置（或替换）一条覆盖。
+     * 设置（或替换）一条覆盖。<b>覆盖长期生效</b>，只有 `DELETE` 才结束它。
      *
      * @param table          配置表逻辑名
      * @param key            参数键
-     * @param request        覆盖值 / 原因 / 到期时刻
+     * @param request        覆盖值 / 原因
      * @param authentication 当前认证（操作员由它产生）
      * @return 写完之后库里生效的视图
      */
@@ -81,7 +84,7 @@ public class GmConfigParamController {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "缺少请求体（至少要有 value）");
         }
         return service.override(requireOperator(authentication), table, key,
-                request.value(), request.reason(), request.expireAtMs());
+                request.value(), request.reason());
     }
 
     /**

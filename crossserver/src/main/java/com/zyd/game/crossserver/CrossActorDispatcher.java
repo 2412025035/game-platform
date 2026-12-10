@@ -5,7 +5,8 @@ import java.util.concurrent.CompletableFuture;
 import java.util.function.Supplier;
 
 import com.zyd.game.actor.ActorKey;
-import com.zyd.game.actor.ModuleActorEntry;
+import com.zyd.game.actor.ActorLane;
+import com.zyd.game.actor.ActorTypeEntry;
 
 /**
  * 把一次业务处理投递到对应 Actor 上串行执行。
@@ -22,14 +23,18 @@ import com.zyd.game.actor.ModuleActorEntry;
  * gRPC 线程再回包。阻塞的是 gRPC 工作线程（不是 Actor 线程），并发上限由 gRPC 线程池决定；
  * 若将来出现「Actor 里再发起同步跨服调用」的嵌套，要改成异步链路（写进 P4 的待办）。
  *
- * <p><b>并发</b>：{@code ModuleActorEntry} 的提交接口本身线程安全。
+ * <p><b>并发</b>：{@code ActorTypeEntry} 的提交接口本身线程安全。
  */
-public final class CrossActorDispatcher extends ModuleActorEntry {
+public final class CrossActorDispatcher extends ActorTypeEntry {
+
+    /** 固定 actorType：新增活动不再新增类型，{@code purpose} 放 variant。 */
+    private static final String ACTOR_TYPE = "cross_activity";
 
     private final String purpose;
 
     public CrossActorDispatcher(String purpose) {
-        super(purpose, MODULE_PERMIT_FROM_CONFIG);
+        // lane 只能由代码声明（配置不能改）：跨服业务是常规业务，可丢性由消息显式声明。
+        super(ACTOR_TYPE, ActorLane.NORMAL);
         if (purpose == null || purpose.isBlank()) {
             throw new IllegalArgumentException("purpose 不能为空");
         }
@@ -43,7 +48,7 @@ public final class CrossActorDispatcher extends ModuleActorEntry {
 
     /** 组级 Actor。 */
     public ActorKey shardActor(int groupIndex) {
-        return ActorKey.of(purpose, "shard", groupIndex);
+        return ActorKey.of(ACTOR_TYPE, purpose, groupIndex);
     }
 
     /** 投递并等待结果。 */
@@ -56,6 +61,6 @@ public final class CrossActorDispatcher extends ModuleActorEntry {
 
     /** 关闭本模块的 Actor（宿主关服时调用；重复调用安全）。 */
     public void shutdown() {
-        shutdownModule();
+        shutdownType();
     }
 }

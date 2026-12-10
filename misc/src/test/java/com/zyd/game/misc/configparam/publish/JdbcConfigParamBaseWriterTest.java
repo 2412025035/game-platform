@@ -55,7 +55,7 @@ public class JdbcConfigParamBaseWriterTest {
     public void publishWritesRowsAndOneRecordInTheSameBatch() {
         long batch = writer.publish(ENV,
                 List.of(new ParamEntry("activity", "openCost", "200"),
-                        new ParamEntry("item", "flushIntervalMs", "1200")),
+                        new ParamEntry("item", "flushIntervalMs", "1200")), List.of(),
                 "params.jsonl", "a".repeat(64), 5, "ops", "活动预热", NOW);
 
         assertEquals("两行的 Version 必须是同一个批次号", 2,
@@ -81,9 +81,9 @@ public class JdbcConfigParamBaseWriterTest {
 
     @Test
     public void secondPublishGetsAHigherBatchEvenInTheSameMillisecond() {
-        long first = writer.publish(ENV, List.of(new ParamEntry("activity", "openCost", "200")),
+        long first = writer.publish(ENV, List.of(new ParamEntry("activity", "openCost", "200")), List.of(),
                 "a.jsonl", "a".repeat(64), 1, "ops", "", NOW);
-        long second = writer.publish(ENV, List.of(new ParamEntry("activity", "openCost", "180")),
+        long second = writer.publish(ENV, List.of(new ParamEntry("activity", "openCost", "180")), List.of(),
                 "b.jsonl", "b".repeat(64), 1, "ops", "", NOW);
 
         assertTrue("同一毫秒连发两次也必须拿到不同批次号（主键是 (Env, BatchVersion)），first="
@@ -96,7 +96,7 @@ public class JdbcConfigParamBaseWriterTest {
     @Test
     public void currentBaseReturnsExactlyWhatIsInTheTable() {
         writer.publish(ENV, List.of(new ParamEntry("activity", "openCost", "200"),
-                        new ParamEntry("activity", "open", "1")),
+                        new ParamEntry("activity", "open", "1")), List.of(),
                 "a.jsonl", "a".repeat(64), 2, "ops", "", NOW);
 
         Map<String, String> base = writer.currentBase(ENV);
@@ -108,7 +108,7 @@ public class JdbcConfigParamBaseWriterTest {
 
     @Test
     public void publishingNoChangesStillRecordsTheBatchSoTheAttemptIsTraceable() {
-        long batch = writer.publish(ENV, List.of(), "a.jsonl", "a".repeat(64), 3, "ops", "无变化", NOW);
+        long batch = writer.publish(ENV, List.of(), List.of(), "a.jsonl", "a".repeat(64), 3, "ops", "无变化", NOW);
 
         assertEquals("没有变化就不该写 base 行", 0, count("config_param"));
         assertEquals("但「发布过一次、没有变化」这件事要留下", 1, count("config_param_publish"));
@@ -119,7 +119,7 @@ public class JdbcConfigParamBaseWriterTest {
     @Test
     public void dotInsideNamesDoesNotCollideInTheBaseMap() {
         writer.publish(ENV, List.of(new ParamEntry("a.b", "c", "1"),
-                        new ParamEntry("a", "b.c", "2")),
+                        new ParamEntry("a", "b.c", "2")), List.of(),
                 "a.jsonl", "a".repeat(64), 2, "ops", "", NOW);
 
         Map<String, String> base = writer.currentBase(ENV);
@@ -132,14 +132,14 @@ public class JdbcConfigParamBaseWriterTest {
     @Test
     public void rejectsMissingOperatorAndInconsistentCounts() {
         try {
-            writer.publish(ENV, List.of(new ParamEntry("activity", "k", "1")),
+            writer.publish(ENV, List.of(new ParamEntry("activity", "k", "1")), List.of(),
                     "a.jsonl", "a".repeat(64), 1, " ", "", NOW);
             fail("操作员为空必须拒绝：发布记录要能追到人");
         } catch (IllegalArgumentException expected) {
             assertTrue(expected.getMessage(), expected.getMessage().contains("操作员"));
         }
         try {
-            writer.publish(ENV, List.of(new ParamEntry("activity", "k", "1")),
+            writer.publish(ENV, List.of(new ParamEntry("activity", "k", "1")), List.of(),
                     "a.jsonl", "a".repeat(64), 0, "ops", "", NOW);
             fail("解析行数少于写入行数说明调用方算错了，必须拒绝");
         } catch (IllegalArgumentException expected) {
@@ -172,7 +172,7 @@ public class JdbcConfigParamBaseWriterTest {
 
     @Test
     public void rowsWrittenIsZeroWhenOnlyEmptyBatchWasPublished() {
-        long batch = writer.publish(ENV, List.of(), "a.jsonl", "a".repeat(64), 0, "ops", "", NOW);
+        long batch = writer.publish(ENV, List.of(), List.of(), "a.jsonl", "a".repeat(64), 0, "ops", "", NOW);
         assertFalse("空批次也必须能查到", batch <= 0);
         assertEquals(1, count("config_param_publish"));
     }

@@ -8,7 +8,7 @@ import com.zyd.game.misc.warzone.WarZonePartitionCalculator;
 import com.zyd.game.misc.warzone.WarZoneRule;
 import com.zyd.game.misc.zone.ZoneDefinition;
 import com.zyd.game.misc.zone.ZoneDirectorySnapshot;
-import com.zyd.game.misc.zone.ZoneResourceDefinition;
+import com.zyd.game.misc.zone.ZoneUnitDefinition;
 import com.zyd.game.misc.zone.ZoneStatus;
 
 /**
@@ -32,11 +32,11 @@ final class WarZoneFixtures {
     /** {@code closedZoneId} 为 0 表示全部 OPEN。 */
     static ZoneDirectorySnapshot directoryWithClosedZone(int closedZoneId) {
         List<ZoneDefinition> zones = new ArrayList<>();
-        List<ZoneResourceDefinition> resources = new ArrayList<>();
+        List<ZoneUnitDefinition> resources = new ArrayList<>();
         for (int zoneId = 1; zoneId <= 4; zoneId++) {
             ZoneStatus status = zoneId == closedZoneId ? ZoneStatus.CLOSED : ZoneStatus.OPEN;
             zones.add(new ZoneDefinition(zoneId, "zone-" + zoneId, T0 + (zoneId - 1) * DAY, status, zoneId, null));
-            resources.add(new ZoneResourceDefinition(zoneId, List.of(zoneId)));
+            resources.add(new ZoneUnitDefinition(zoneId, List.of(zoneId)));
         }
         return new ZoneDirectorySnapshot(1L, T0, zones, resources);
     }

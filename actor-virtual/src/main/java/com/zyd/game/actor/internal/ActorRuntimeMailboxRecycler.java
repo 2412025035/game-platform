@@ -3,7 +3,7 @@ package com.zyd.game.actor.internal;
 import com.zyd.game.actor.ActorLifecyclePolicy;
 import com.zyd.game.actor.ActorLog;
 import com.zyd.game.actor.ActorRecycleStats;
-import com.zyd.game.actor.ModuleActorEntry;
+import com.zyd.game.actor.ActorTypeEntry;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -250,7 +250,7 @@ public final class ActorRuntimeMailboxRecycler {
      * <p>
      * 为什么必须有这条路径：构造期的 {@link #shouldStartAtConstruction()} 只能看到
      * "runtime 默认策略 + 触发策略"。而生命周期策略是<b>按 actor 可覆盖</b>的
-     * （{@code ModuleActorEntry#mailboxLifecyclePolicyOf}），若默认是 {@code ALWAYS_ALIVE}
+     * （{@code ActorTypeEntry#mailboxLifecyclePolicyOf}），若默认是 {@code ALWAYS_ALIVE}
      * 且触发策略没有数量/压力通道，则"某个 actor 要求空闲回收"这件事在构造期根本不可见 ——
      * 只按构造期判定会让该覆盖静默失效（邮箱永不回收）。
      */

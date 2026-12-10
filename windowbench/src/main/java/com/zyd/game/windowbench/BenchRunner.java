@@ -1,9 +1,9 @@
 package com.zyd.game.windowbench;
 
 import com.zyd.game.actor.ActorRuntimeMonitor;
-import com.zyd.game.actor.ActorRuntimeProfile;
+import com.zyd.game.actor.ActorLane;
 import com.zyd.game.actor.ActorRuntimeStats;
-import com.zyd.game.actor.ModulePermitStats;
+import com.zyd.game.actor.TypePermitStats;
 import com.zyd.game.windowbench.load.AdapterLoader;
 import com.zyd.game.windowbench.load.LoadSource;
 import com.zyd.game.windowbench.load.SyntheticLoad;
@@ -212,7 +212,7 @@ public final class BenchRunner {
      */
     private static String statsSummary(BenchPlan plan, ActorRuntimeStats stats) {
         StringBuilder sb = new StringBuilder(stats == null ? "n/a" : stats.summary());
-        ModulePermitStats moduleStats = ActorRuntimeMonitor.modulePermitSnapshot(plan.effectiveTargetModule());
+        TypePermitStats moduleStats = ActorRuntimeMonitor.modulePermitSnapshot(plan.effectiveTargetModule());
         if (moduleStats != null) {
             // 标记用 BenchResult 里的常量（那里是唯一一份定义）：摘取端靠它定位，
             // 两边各写一份字面量必然漂移，而漂移的表现是"额度那一行凭空消失"。
@@ -264,7 +264,7 @@ public final class BenchRunner {
         long cpu = longOf(options, "cpu", 0L);
         return new BenchPlan(
                 window,
-                ActorRuntimeProfile.valueOf(options.getOrDefault("profile", "GLOBAL").toUpperCase()),
+                ActorLane.valueOf(options.getOrDefault("profile", "GLOBAL").toUpperCase()),
                 messages,
                 intOf(options, "actors", 500),
                 io,
@@ -307,18 +307,18 @@ public final class BenchRunner {
      * （{@code --io=10}）让消息真正阻塞，那时 {@code peakRunning} 会等于窗口。
      */
     private static final class Sampler {
-        private final com.zyd.game.actor.ActorRuntimeProfile profile;
+        private final com.zyd.game.actor.ActorLane profile;
         private final java.lang.management.OperatingSystemMXBean bean = ManagementFactory.getOperatingSystemMXBean();
         private volatile boolean running = true;
         private volatile double maxCpuPercent = -1.0d;
         private volatile int peakRunning;
         private Thread thread;
 
-        private Sampler(com.zyd.game.actor.ActorRuntimeProfile profile) {
+        private Sampler(com.zyd.game.actor.ActorLane profile) {
             this.profile = profile;
         }
 
-        private static Sampler start(com.zyd.game.actor.ActorRuntimeProfile profile) {
+        private static Sampler start(com.zyd.game.actor.ActorLane profile) {
             Sampler sampler = new Sampler(profile);
             // 先读一次做预热：getProcessCpuLoad 首次调用没有基线，必然返回 -1；
             // 不预热的话，跑得短的场景一个有效样本都拿不到。

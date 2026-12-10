@@ -9,7 +9,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.junit.Assert.*;
 
 /**
- * <b>模块额度（{@link ModulePermitGate}）的语义</b>：额度用尽即拒绝、释放后可再用、峰值是下界近似。
+ * <b>模块额度（{@link TypePermitGate}）的语义</b>：额度用尽即拒绝、释放后可再用、峰值是下界近似。
  *
  * <h2>我为什么补这条</h2>
  * 这个类是全模块"背压"的最后一道闸 —— 它错了的表现不是崩溃，而是
@@ -38,7 +38,7 @@ public class ModulePermitGateTest {
     @Test
     public void rejectsOnceThePermitIsExhausted() {
         int permit = 3;
-        ModulePermitGate gate = new ModulePermitGate(permit);
+        TypePermitGate gate = new TypePermitGate(permit);
 
         for (int i = 0; i < permit; i++) {
             assertTrue("第 " + (i + 1) + " 次申请必须成功（额度 " + permit + "）", gate.tryAcquire());
@@ -51,7 +51,7 @@ public class ModulePermitGateTest {
     /** 释放之后必须能再申请到 —— 否则额度是"一次性"的，跑一轮就永久限制住。 */
     @Test
     public void releaseMakesThePermitAvailableAgain() {
-        ModulePermitGate gate = new ModulePermitGate(1);
+        TypePermitGate gate = new TypePermitGate(1);
 
         assertTrue(gate.tryAcquire());
         assertFalse("额度 1 时第二次申请必须失败", gate.tryAcquire());
@@ -70,7 +70,7 @@ public class ModulePermitGateTest {
     public void concurrentAcquiresNeverExceedThePermit() throws Exception {
         int permit = 8;
         int threads = 16;
-        ModulePermitGate gate = new ModulePermitGate(permit);
+        TypePermitGate gate = new TypePermitGate(permit);
         AtomicInteger acquired = new AtomicInteger();
         CountDownLatch start = new CountDownLatch(1);
         CountDownLatch done = new CountDownLatch(threads);
@@ -108,8 +108,8 @@ public class ModulePermitGateTest {
      * {@code if (ActorObservation.ENABLED)} 包着 —— 观测关掉时热路径上连那次原子写都不做，
      * 这是为了不让"没开观测"的运行多付成本。所以：
      * <ul>
-     *   <li>{@link ModulePermitGate#inFlight()} 永远准（它只是算 {@code max - available}）；</li>
-     *   <li>{@link ModulePermitGate#peakInFlight()} 在观测关闭时<b>恒为 0</b> ——
+     *   <li>{@link TypePermitGate#inFlight()} 永远准（它只是算 {@code max - available}）；</li>
+     *   <li>{@link TypePermitGate#peakInFlight()} 在观测关闭时<b>恒为 0</b> ——
      *       而 0 正好会被读成"这个模块从没忙过"，所以报告里引用它必须先确认观测是开的。</li>
      * </ul>
      * <p>
@@ -120,7 +120,7 @@ public class ModulePermitGateTest {
      */
     @Test
     public void peakStaysZeroWhileObservationIsDisabled() {
-        ModulePermitGate gate = new ModulePermitGate(4);
+        TypePermitGate gate = new TypePermitGate(4);
         assertTrue(gate.tryAcquire());
         assertTrue(gate.tryAcquire());
 

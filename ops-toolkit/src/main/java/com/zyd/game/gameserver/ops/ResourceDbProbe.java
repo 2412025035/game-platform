@@ -7,7 +7,7 @@ import com.zyd.game.gameserver.db.runtime.DbManager;
 import com.zyd.game.gameserver.db.runtime.JdbcDb;
 import com.zyd.game.gameserver.zone.config.ZoneConfig;
 import com.zyd.game.gameserver.zone.config.ZoneLoader;
-import com.zyd.game.gameserver.zone.config.ZoneResourceConfig;
+import com.zyd.game.gameserver.zone.config.ZoneUnitConfig;
 import com.zyd.game.gameserver.redis.RedisConfigLoader;
 import com.zyd.game.redis.RedisNodeSpec;
 import com.zyd.game.jdbc.DriverManagerDataSource;
@@ -129,7 +129,7 @@ public final class ResourceDbProbe {
                     for (ZoneConfig zone : zones) {
                         System.out.println("  zoneId=" + zone.getZoneId()
                                 + " name=" + zone.getName()
-                                + " resourceId=" + zone.getZoneResourceId()
+                                + " resourceId=" + zone.getZoneUnitId()
                                 + " using=" + zone.isUsing()
                                 + " atRunTime=" + zone.isAtRunTime());
                     }
@@ -199,18 +199,18 @@ public final class ResourceDbProbe {
      * 目的是回答「下一步该连哪个库/哪个 Redis」以及「Redis 到底配了几个节点」。
      */
     private static void printResources(List<ZoneConfig> zones) {
-        Map<Integer, com.zyd.game.gameserver.zone.config.ZoneResourceConfig> byResourceId = new LinkedHashMap<Integer, com.zyd.game.gameserver.zone.config.ZoneResourceConfig>();
+        Map<Integer, com.zyd.game.gameserver.zone.config.ZoneUnitConfig> byResourceId = new LinkedHashMap<Integer, com.zyd.game.gameserver.zone.config.ZoneUnitConfig>();
         for (ZoneConfig zone : zones) {
-            com.zyd.game.gameserver.zone.config.ZoneResourceConfig config = zone.getResourceConfig();
+            com.zyd.game.gameserver.zone.config.ZoneUnitConfig config = zone.getResourceConfig();
             if (config != null) {
-                byResourceId.putIfAbsent(config.getZoneResourceId(), config);
+                byResourceId.putIfAbsent(config.getZoneUnitId(), config);
             }
         }
         System.out.println("RESOURCES count=" + byResourceId.size());
-        for (Map.Entry<Integer, com.zyd.game.gameserver.zone.config.ZoneResourceConfig> entry : byResourceId.entrySet()) {
-            com.zyd.game.gameserver.zone.config.ZoneResourceConfig config = entry.getValue();
+        for (Map.Entry<Integer, com.zyd.game.gameserver.zone.config.ZoneUnitConfig> entry : byResourceId.entrySet()) {
+            com.zyd.game.gameserver.zone.config.ZoneUnitConfig config = entry.getValue();
             List<String> redisNodes = config.getRedisNodeNameList();
-            System.out.println("  resourceId=" + config.getZoneResourceId()
+            System.out.println("  resourceId=" + config.getZoneUnitId()
                     + " zoneDb=" + config.getZoneDbName()
                     + " redisNodes=" + (redisNodes == null ? "none" : redisNodes.size() + "" + redisNodes)
                     + " nodeId=" + config.getNodeId());

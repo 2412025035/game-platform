@@ -50,6 +50,26 @@ public class GmConfigTableServiceTest {
     }
 
     @Test
+    public void scopeNoteNamesTheTablesAndTheLoadModeBoundary() throws IOException {
+        // 2026-12-10：热更边界必须随应答回给页面。上线初期只有清单里的表能热更，
+        // 而且只对 configSource=db 的进程生效 —— 不说清这件事，操作员会把
+        // 「上传成功」读成「所有策划配置都热更了」。
+        Path product = snapshotDir();
+        GmConfigTableService service = service(Files.createTempDirectory("gm-ct-"), 1024 * 1024);
+
+        GmConfigTableView view = service.store("scope", uploads(product));
+
+        String note = view.scopeNote();
+        for (GmConfigTableView.TableEntry entry : view.tables()) {
+            assertTrue(note.contains(entry.table()),
+                    "边界文本要列出这次涉及哪些表（" + entry.table() + "）：" + note);
+        }
+        assertTrue(note.contains("其余策划配置"), "要说清「其余表还没纳入产物、改它们要发版」：" + note);
+        assertTrue(note.contains("configSource=db"), "要说清「只对按库加载的进程生效」：" + note);
+        assertTrue(note.contains("reload_tables"), "要给出文件模式进程的处置方式：" + note);
+    }
+
+    @Test
     public void rejectsUploadWithoutManifest() throws IOException {
         GmConfigTableService service = service(Files.createTempDirectory("gm-ct-"), 1024 * 1024);
         List<GmConfigTableService.UploadedFile> files = List.of(new GmConfigTableService.UploadedFile(

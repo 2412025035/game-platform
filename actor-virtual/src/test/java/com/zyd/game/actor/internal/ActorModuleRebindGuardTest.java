@@ -1,10 +1,10 @@
 package com.zyd.game.actor.internal;
 
 import com.zyd.game.actor.ActorKey;
-import com.zyd.game.actor.ActorRuntimeProfile;
+import com.zyd.game.actor.ActorLane;
 import com.zyd.game.actor.ManagedActor;
 import com.zyd.game.actor.PassivationOutcome;
-import com.zyd.game.actor.StatefulModuleActorEntry;
+import com.zyd.game.actor.StatefulActorTypeEntry;
 
 import org.junit.After;
 import org.junit.Test;
@@ -36,7 +36,7 @@ public class ActorModuleRebindGuardTest {
         // 再清掉可能残留的邮箱，保证用例之间互不影响（否则"上一次绑定了谁"会改变下一次的行为）。
         for (Class<?> entryType : new Class<?>[] {FailingEntry.class, SucceedingEntry.class, ReboundEntry.class}) {
             try {
-                ActorManager.INSTANCE.unregisterModule(MODULE, entryType);
+                ActorManager.INSTANCE.unregisterType(MODULE, entryType);
             } catch (RuntimeException ignored) {
                 // 未绑定该入口类 → 忽略
             }
@@ -80,7 +80,7 @@ public class ActorModuleRebindGuardTest {
         } catch (IllegalStateException expected) {
             String message = String.valueOf(expected.getMessage());
             assertTrue("报错必须点名 module：" + message, message.contains(MODULE));
-            assertTrue("报错必须说明原因与处理方式：" + message, message.contains("unregisterModule"));
+            assertTrue("报错必须说明原因与处理方式：" + message, message.contains("unregisterType"));
         }
         // 邮箱必须仍在（拒绝生效，没有误删）
         assertNotNull("被拒绝的丢弃不得真的摘掉邮箱",
@@ -101,7 +101,7 @@ public class ActorModuleRebindGuardTest {
         // 没等到就去卸载，测的是"邮箱还没建起来"而不是被测的守卫行为。
         awaitActorAndMailboxReady(actorId, createdActors);
 
-        assertEquals("passivation 失败 → 邮箱按设计保留（不得丢状态）", 0, first.shutdownModule());
+        assertEquals("passivation 失败 → 邮箱按设计保留（不得丢状态）", 0, first.shutdownType());
 
         try {
             new ReboundEntry(createdActors);
@@ -127,13 +127,13 @@ public class ActorModuleRebindGuardTest {
         first.dispatch(actorId);
         // 等到邮箱进索引：丢弃的返回值（1）与"丢弃后必须没有遗留"都依赖它已建立。
         awaitActorAndMailboxReady(actorId, createdActors);
-        first.shutdownModule();
+        first.shutdownType();
 
         // 丢弃是"可能部分成功"的：API 契约明说"仍要求邮箱当前不被占用（不打断正在执行的消息），
         // 未成功的稍后可再调一次"。所以这里按契约重试到摘除为止，而不是赌
-        // "shutdownModule 返回的那一刻邮箱恰好空闲"。
+        // "shutdownType 返回的那一刻邮箱恰好空闲"。
         //
-        // 为什么会有这个窗口（实测，2026-09-28）：shutdownModule 的等待循环每 20ms 补投一次
+        // 为什么会有这个窗口（实测，2026-09-28）：shutdownType 的等待循环每 20ms 补投一次
         // passivation，而 15s 截止与"最后一次补投"之间只差一次 parkNanos —— 恰好落在
         // passivationRetryAtMillis 边界上时，最后一次补投会真的入队，于是返回瞬间邮箱在跑 passivation。
         // 实测：第一次丢弃返回 0 时，5ms 后再调一次就返回 1（本机 5 次运行里 1 次命中）。
@@ -172,7 +172,7 @@ public class ActorModuleRebindGuardTest {
         first.dispatch(actorId);
         // 等到邮箱进索引：卸载返回值（1 = 摘掉了一个）要求它确实存在。
         awaitActorAndMailboxReady(actorId, createdActors);
-        assertEquals("passivation 成功 → 邮箱应被摘除", 1, first.shutdownModule());
+        assertEquals("passivation 成功 → 邮箱应被摘除", 1, first.shutdownType());
         assertNull("该 module 不应有遗留邮箱",
                 ActorRuntimeTestSupport.mailboxMapOf(runtimeOfGlobal()).get(actorId));
 
@@ -187,7 +187,7 @@ public class ActorModuleRebindGuardTest {
     }
 
     private static ActorRuntime runtimeOfGlobal() {
-        ActorRuntime runtime = ActorRuntimeTestSupport.runtimesOf(ActorManager.INSTANCE).get(ActorRuntimeProfile.GLOBAL);
+        ActorRuntime runtime = ActorRuntimeTestSupport.runtimesOf(ActorManager.INSTANCE).get(ActorLane.NORMAL);
         assertTrue("GLOBAL 档位 runtime 应存在", runtime != null);
         return runtime;
     }
@@ -219,11 +219,11 @@ public class ActorModuleRebindGuardTest {
     /**
      * passivation 永远失败（模拟落库故障），因此卸载时邮箱会留下。
      */
-    private static final class FailingEntry extends StatefulModuleActorEntry<GuardActor> {
+    private static final class FailingEntry extends StatefulActorTypeEntry<GuardActor> {
         private final AtomicInteger createdActors;
 
         private FailingEntry(AtomicInteger createdActors) {
-            super(MODULE, ActorRuntimeProfile.GLOBAL, GuardActor.class, 2);
+            super(MODULE, ActorLane.NORMAL, GuardActor.class, 2);
             this.createdActors = createdActors;
         }
 
@@ -246,11 +246,11 @@ public class ActorModuleRebindGuardTest {
     /**
      * passivation 正常成功。
      */
-    private static final class SucceedingEntry extends StatefulModuleActorEntry<GuardActor> {
+    private static final class SucceedingEntry extends StatefulActorTypeEntry<GuardActor> {
         private final AtomicInteger createdActors;
 
         private SucceedingEntry(AtomicInteger createdActors) {
-            super(MODULE, ActorRuntimeProfile.GLOBAL, GuardActor.class, 2);
+            super(MODULE, ActorLane.NORMAL, GuardActor.class, 2);
             this.createdActors = createdActors;
         }
 
@@ -268,12 +268,12 @@ public class ActorModuleRebindGuardTest {
     /**
      * 重绑用的另一个入口类。
      */
-    private static final class ReboundEntry extends StatefulModuleActorEntry<GuardActor> {
+    private static final class ReboundEntry extends StatefulActorTypeEntry<GuardActor> {
         private final AtomicInteger createdActors;
         private final AtomicInteger created = new AtomicInteger();
 
         private ReboundEntry(AtomicInteger createdActors) {
-            super(MODULE, ActorRuntimeProfile.GLOBAL, GuardActor.class, 2);
+            super(MODULE, ActorLane.NORMAL, GuardActor.class, 2);
             this.createdActors = createdActors;
         }
 

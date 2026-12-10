@@ -5,6 +5,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -63,6 +64,21 @@ public final class CrossServerHost implements AutoCloseable, CrossShardCoordinat
 
     public static final String EVENT_SHARD_UNKNOWN_PURPOSE = "crossserver.shard.unknown_purpose";
 
+    /** 刷库重试中（交接路径）。 */
+    public static final String EVENT_SHARD_FLUSH_RETRY = "crossserver.shard.flush_retry";
+
+    /** 交接对账不一致（拒绝接客 + 请求回退）。 */
+    public static final String EVENT_SHARD_VERIFY_FAILED = "crossserver.shard.verify_failed";
+
+    /** 已把这一组退回交接前的持有者。 */
+    public static final String EVENT_SHARD_REVERTED = "crossserver.shard.reverted";
+
+    /** 交接刷库的最大尝试次数：交接是低频动作，宁可多等一秒也不要带着没刷完的状态上报 FLUSHED。 */
+    private static final int FLUSH_ATTEMPTS = 3;
+
+    /** 重试退避基数（毫秒），第 n 次等 n 倍。 */
+    private static final long FLUSH_RETRY_BACKOFF_MS = 100L;
+
     private final CrossServerHostConfig config;
 
     private final Map<String, CrossFeatureModule> features;
@@ -77,6 +93,8 @@ public final class CrossServerHost implements AutoCloseable, CrossShardCoordinat
 
     private final CrossShardCoordinator coordinator;
 
+    private final GameServerGateway gateway;
+
     private final LogSink logSink;
 
     private final PrintStream out;
@@ -90,9 +108,11 @@ public final class CrossServerHost implements AutoCloseable, CrossShardCoordinat
     private boolean started;
 
     public CrossServerHost(CrossServerHostConfig config, List<CrossFeatureModule> modules,
-                           CrossShardCoordinator.ControlPort control, LogSink logSink, PrintStream out) {
+                           CrossShardCoordinator.ControlPort control, GameServerGateway gateway, LogSink logSink,
+                           PrintStream out) {
         this.config = Objects.requireNonNull(config, "config");
         Objects.requireNonNull(modules, "modules");
+        this.gateway = Objects.requireNonNull(gateway, "gateway");
         this.logSink = Objects.requireNonNull(logSink, "logSink");
         this.out = Objects.requireNonNull(out, "out");
 
@@ -135,6 +155,11 @@ public final class CrossServerHost implements AutoCloseable, CrossShardCoordinat
             thread.setDaemon(true);
             return thread;
         });
+    }
+
+    /** 回源三个通道（玩法通过 {@link WarZoneUnitContext#gateway()} 拿到的就是它）。 */
+    public GameServerGateway gameServers() {
+        return gateway;
     }
 
     /** 启动；返回实际监听端口。 */
@@ -205,30 +230,102 @@ public final class CrossServerHost implements AutoCloseable, CrossShardCoordinat
             return;
         }
         long version = lease.snapshotVersion();
+        int groupIndex = lease.groupIndex();
         ShardKey key = lease.key();
         try {
-            runtime.drain(version);
-            runtime.flush(version);
+            // 顺序不能换（每一步都是「数据正确性」的一部分，2026-12-10 端到端实测踩过乱序的后果）：
+            // 1) 先停受理：fence 之后路由层立刻回 NOT_OWNER，新请求不再进入本组；
+            //    放在刷库之后就是「一边刷一边还在收」，那些写会丢。
+            leases.fence(key);
+            // 2) 通知业务进入收尾（清理"只对本期有效"的内存态、跑结算）。
+            runtime.drainUnit(version, groupIndex);
+            // 3) 静默：往该组的 shard Actor 排一个屏障任务并等它完成 ——
+            //    此前已受理的请求都跑完了（Actor 对同一 key 串行）。没有这一步，
+            //    flush 看不到正在执行的写，新主接管后那部分数据永久丢失。
+            CrossActorDispatcher dispatcher = dispatchers.get(lease.purpose());
+            if (dispatcher != null) {
+                dispatcher.call(dispatcher.shardActor(groupIndex), () -> Boolean.TRUE);
+            }
+            // 4) 业务自己拆的桶也要静默（覆写了 routeActorKey 的玩法必须覆写 quiesce）。
+            runtime.quiesceUnit(version, groupIndex);
+            // 5) 刷库（有限重试：交接是低频动作，宁可多等一会儿也不要带着没刷完的状态上报 FLUSHED）。
+            flushUnitWithRetry(runtime, lease);
+            // 5b) 算对账摘要：新主装载后要用它校验自己拿到的状态（空串 = 该玩法不支持对账）。
+            String digest = stateDigestOf(runtime, lease);
+            // 6) 只有到这里才告诉控制面「可以交给新主」。失败时不上报，租约停在 MIGRATING，
+            //    下一次续租会再走一遍本方法（重试刷库），期间该组已 fence，不会接新活。
+            coordinator.reportFlushed(key, lease.ownerEpoch(), digest);
+            // 7) 释放这一组（只这一组；槽内还有别的组就继续服务）。
+            runtime.releaseUnit(version, groupIndex);
+            coordinator.forget(key);
+            logSink.log(LogLevel.INFO, EVENT_SHARD_DRAINED, Logs.fields(
+                    "purpose", lease.purpose(),
+                    "snapshotVersion", version,
+                    "groupIndex", groupIndex,
+                    "ownerEpoch", lease.ownerEpoch(),
+                    "target", lease.targetNodeId()));
         } catch (RuntimeException e) {
-            // 刷库失败：不上报 FLUSHED（上报了控制面就会交给新主，而数据还没落）。
             logSink.log(LogLevel.ERROR, EVENT_SHARD_FLUSH_FAILED, Logs.fields(
                     "purpose", lease.purpose(),
                     "snapshotVersion", version,
-                    "groupIndex", lease.groupIndex(),
+                    "groupIndex", groupIndex,
                     "ownerEpoch", lease.ownerEpoch(),
-                    "error", e.getClass().getSimpleName() + " - " + e.getMessage()));
-            return;
+                    "error", e.getClass().getSimpleName() + " - " + e.getMessage(),
+                    "next", "该组已停止接客且未上报 FLUSHED：下一次续租会重试；数据保持旧主一侧的已刷状态"));
         }
-        coordinator.reportFlushed(key, lease.ownerEpoch());
-        leases.fence(key);
-        runtime.unload(version);
-        coordinator.forget(key);
-        logSink.log(LogLevel.INFO, EVENT_SHARD_DRAINED, Logs.fields(
-                "purpose", lease.purpose(),
-                "snapshotVersion", version,
-                "groupIndex", lease.groupIndex(),
-                "ownerEpoch", lease.ownerEpoch(),
-                "target", lease.targetNodeId()));
+    }
+
+    /**
+     * 刷这一组的库，失败重试有限次。
+     *
+     * @throws RuntimeException 用尽重试后仍失败（调用方不得上报 FLUSHED）
+     */
+    private void flushUnitWithRetry(FeatureRuntime runtime, ShardLease lease) {        RuntimeException last = null;
+        for (int attempt = 1; attempt <= FLUSH_ATTEMPTS; attempt++) {
+            try {
+                runtime.flushUnit(lease.snapshotVersion(), lease.groupIndex());
+                return;
+            } catch (RuntimeException e) {
+                last = e;
+                logSink.log(LogLevel.WARN, EVENT_SHARD_FLUSH_RETRY, Logs.fields(
+                        "purpose", lease.purpose(),
+                        "snapshotVersion", lease.snapshotVersion(),
+                        "groupIndex", lease.groupIndex(),
+                        "attempt", attempt,
+                        "maxAttempts", FLUSH_ATTEMPTS,
+                        "error", e.getClass().getSimpleName() + " - " + e.getMessage()));
+                sleepUninterruptibly(FLUSH_RETRY_BACKOFF_MS * attempt);
+            }
+        }
+        throw last == null ? new IllegalStateException("刷库重试逻辑异常：没有异常也没有成功") : last;
+    }
+
+    /** 读该组的状态摘要；读取失败按「不支持对账」处理（不能因为摘要算不出就不交接）。 */
+    private String stateDigestOf(FeatureRuntime runtime, ShardLease lease) {
+        try {
+            return runtime.stateDigestOf(lease.snapshotVersion(), lease.groupIndex());
+        } catch (RuntimeException e) {
+            logSink.log(LogLevel.WARN, EVENT_SHARD_FLUSH_FAILED, Logs.fields(
+                    "purpose", lease.purpose(),
+                    "snapshotVersion", lease.snapshotVersion(),
+                    "groupIndex", lease.groupIndex(),
+                    "error", "算对账摘要失败（按不支持对账继续）：" + e.getClass().getSimpleName()
+                            + " - " + e.getMessage()));
+            return "";
+        }
+    }
+
+    private static void sleepUninterruptibly(long ms) {
+        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(ms);
+        while (System.nanoTime() < deadline) {
+            try {
+                Thread.sleep(Math.max(1L, TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime())));
+            } catch (InterruptedException e) {
+                // 交接不能因为被中断就跳过刷库：恢复中断标记并继续等。
+                Thread.currentThread().interrupt();
+                return;
+            }
+        }
     }
 
     @Override
@@ -277,16 +374,74 @@ public final class CrossServerHost implements AutoCloseable, CrossShardCoordinat
                 return;
             }
             WarZoneUnitContext context = new WarZoneUnitContext(lease.purpose(), version, lease.groupIndex(),
-                    zoneIds, lease.ownerEpoch(), features.get(lease.purpose()).lifecycleType());
+                    zoneIds, lease.ownerEpoch(), features.get(lease.purpose()).lifecycleType(), gateway);
             WarZoneUnit unit = features.get(lease.purpose()).createUnit(context);
             unit.onLoad();
+            // 交接对账：旧主给了摘要就必须先校验，一致才注册单元。
+            // 不注册 = router 拿不到 unit → 回 NOT_OWNER → 绝不会用未校验的数据接客。
+            if (lease.hasStateDigest() && !verifyHandoff(runtime, lease, unit)) {
+                return;
+            }
             slot.registerUnit(lease.groupIndex(), unit);
             logSink.log(LogLevel.INFO, EVENT_SHARD_LOADED, Logs.fields(
                     "purpose", lease.purpose(), "snapshotVersion", version,
                     "groupIndex", lease.groupIndex(), "ownerEpoch", lease.ownerEpoch(),
-                    "zones", zoneIds.size()));
+                    "zones", zoneIds.size(),
+                    "verified", lease.hasStateDigest()));
         }
         runtime.activate(version);
+    }
+
+    /**
+     * 交接对账。不一致时把这一组退回交接前的持有者，并且<b>不注册单元</b>。
+     *
+     * @return true = 校验通过（可以接客）
+     */
+    private boolean verifyHandoff(FeatureRuntime runtime, ShardLease lease, WarZoneUnit unit) {
+        long version = lease.snapshotVersion();
+        int groupIndex = lease.groupIndex();
+        String expected = lease.stateDigest();
+        boolean ok;
+        try {
+            ok = unit.onVerifyHandoff(expected);
+        } catch (RuntimeException e) {
+            ok = false;
+            logSink.log(LogLevel.ERROR, EVENT_SHARD_VERIFY_FAILED, Logs.fields(
+                    "purpose", lease.purpose(), "snapshotVersion", version, "groupIndex", groupIndex,
+                    "ownerEpoch", lease.ownerEpoch(),
+                    "error", "对账钩子抛异常（按不一致处理）：" + e.getClass().getSimpleName()
+                            + " - " + e.getMessage()));
+        }
+        if (ok) {
+            return true;
+        }
+        String reason = "对账不一致（expectedDigest=" + expected + "，actualDigest=" + safeDigest(unit)
+                + "）：拒绝接客并请求回退";
+        logSink.log(LogLevel.ERROR, EVENT_SHARD_VERIFY_FAILED, Logs.fields(
+                "purpose", lease.purpose(), "snapshotVersion", version, "groupIndex", groupIndex,
+                "ownerEpoch", lease.ownerEpoch(), "reason", reason));
+        try {
+            unit.onUnload();
+        } catch (RuntimeException e) {
+            // 释放失败不改变结论：这一组本来就不接客
+        }
+        Optional<String> backTo = coordinator.revertHandoff(lease.key(), lease.ownerEpoch(), reason);
+        logSink.log(backTo.isPresent() ? LogLevel.WARN : LogLevel.ERROR, EVENT_SHARD_REVERTED, Logs.fields(
+                "purpose", lease.purpose(), "snapshotVersion", version, "groupIndex", groupIndex,
+                "ownerEpoch", lease.ownerEpoch(),
+                "revertedTo", backTo.orElse("（控制面拒绝回退）"),
+                "reason", reason));
+        // 本地忘掉这一组：下一次续租会拿到「已归别人」的结论，不会继续尝试服务。
+        coordinator.forget(lease.key());
+        return false;
+    }
+
+    private static String safeDigest(WarZoneUnit unit) {
+        try {
+            return unit.stateDigest();
+        } catch (RuntimeException e) {
+            return "（算不出）";
+        }
     }
 
     /** 把每个模块登记的操作包成「先路由、再投递到该组 Actor」的跨服业务处理器。 */

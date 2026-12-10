@@ -1,0 +1,210 @@
+package com.zyd.game.actor.pool.internal;
+
+import com.zyd.game.actor.pool.ActorEntryTestAccess;
+import com.zyd.game.actor.pool.ActorKey;
+import com.zyd.game.actor.pool.ActorLane;
+import com.zyd.game.actor.pool.ActorScope;
+import com.zyd.game.actor.pool.ActorShutdownDisposition;
+import com.zyd.game.actor.pool.ActorTypeEntry;
+import org.junit.Test;
+
+import java.util.Set;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+
+/**
+ * 归属域（ActorScope）与类型 cap 的边界用例。
+ * <p>
+ * 守四件事：scope 只能在创建时解析一次、closeScope 会摘掉该域全部 actor 且索引不留残余、
+ * closing 期间拒绝复活、类型 cap 的预算校验与「未配置的 <Type> 启动期失败」。
+ */
+public class ActorScopeAndCapTest {
+
+    private static final ActorScope UNIT_7 = new ActorScope("unit", 7);
+
+    @Test
+    public void scopeKindMustNotBeBlankOrContainSeparator() {
+        expectIllegalArgument(() -> new ActorScope("", 1));
+        expectIllegalArgument(() -> new ActorScope("  ", 1));
+        expectIllegalArgument(() -> new ActorScope("unit:7", 1));
+    }
+
+    private static void expectIllegalArgument(Runnable action) {
+        try {
+            action.run();
+            throw new AssertionError("应当抛 IllegalArgumentException");
+        } catch (IllegalArgumentException expected) {
+            // ok
+        }
+    }
+
+    @Test
+    public void scopeIndexTracksRegistersAndCleansUp() {
+        ActorScopeIndex index = new ActorScopeIndex();
+        index.register("t:main:1", UNIT_7);
+        index.register("t:main:2", UNIT_7);
+        index.register("t:main:3", new ActorScope("unit", 8));
+
+        assertEquals(2, index.snapshot(UNIT_7).size());
+        assertEquals(3, index.actorCount());
+
+        index.unregister("t:main:1");
+        assertEquals(1, index.snapshot(UNIT_7).size());
+
+        index.markClosing(UNIT_7);
+        assertTrue(index.isClosing(UNIT_7));
+        index.clearClosing(UNIT_7);
+        assertFalse(index.isClosing(UNIT_7));
+    }
+
+    /**
+     * scope 只在创建时解析一次：后续提交不再调用 scopeOf。
+     */
+    @Test(timeout = 30_000L)
+    public void scopeOfIsResolvedOnceAtCreate() throws Exception {
+        ScopeCountingEntry entry = new ScopeCountingEntry();
+        ActorKey key = ActorKey.of(ScopeCountingEntry.TYPE, "main", 1);
+
+        ActorEntryTestAccess.invoke(entry, key, () -> 1).get(10, TimeUnit.SECONDS);
+        ActorEntryTestAccess.invoke(entry, key, () -> 2).get(10, TimeUnit.SECONDS);
+        ActorEntryTestAccess.invoke(entry, key, () -> 3).get(10, TimeUnit.SECONDS);
+
+        assertEquals("scopeOf 只应在首次创建邮箱时调用一次", 1, entry.scopeCalls.get());
+    }
+
+    /**
+     * closeScope 摘除该域全部 actor；索引不留残余；closing 期间拒绝复活。
+     */
+    @Test(timeout = 30_000L)
+    public void closeScopeRemovesAllActorsOfScopeAndRejectsNewOnesWhileClosing() throws Exception {
+        ScopeCloseEntry entry = new ScopeCloseEntry();
+        ActorKey first = ActorKey.of(ScopeCloseEntry.TYPE, "main", 1);
+        ActorKey second = ActorKey.of(ScopeCloseEntry.TYPE, "main", 2);
+        ActorEntryTestAccess.invoke(entry, first, () -> 1).get(10, TimeUnit.SECONDS);
+        ActorEntryTestAccess.invoke(entry, second, () -> 2).get(10, TimeUnit.SECONDS);
+
+        ActorRuntime runtime = ActorRuntimeTestSupport.runtimesOf(ActorManager.INSTANCE).get(ActorLane.NORMAL);
+        assertEquals(2, runtime.scopeIndex().snapshot(UNIT_7).size());
+
+        int removed = ActorManager.INSTANCE.closeScope(UNIT_7, ActorShutdownDisposition.MUST_CONSUME, 5_000L)
+                .get(15, TimeUnit.SECONDS);
+        assertTrue("closeScope 必须摘除该域全部 actor，实际=" + removed, removed >= 2);
+        assertTrue("摘除后索引必须清空", runtime.scopeIndex().snapshot(UNIT_7).isEmpty());
+
+        // 防复活：直接标记 closing 后，再创建该 scope 的 actor 必须被拒绝。
+        runtime.scopeIndex().markClosing(UNIT_7);
+        try {
+            boolean rejected = false;
+            try {
+                runtime.submit(ActorKey.of(ScopeCloseEntry.TYPE, "main", 3).encode(), () -> { },
+                        ActorShutdownDisposition.MUST_CONSUME);
+            } catch (RejectedExecutionException expected) {
+                rejected = true;
+            }
+            assertTrue("closing 期间创建该 scope 的 actor 必须被拒绝", rejected);
+        } finally {
+            runtime.scopeIndex().clearClosing(UNIT_7);
+        }
+    }
+
+    /**
+     * 不声明 cap 的新类型可以直接创建 actor（共享 lane 窗口，零配置）。
+     */
+    @Test(timeout = 30_000L)
+    public void newTypeNeedsNoConfig() throws Exception {
+        NoCapEntry entry = new NoCapEntry();
+        int value = ActorEntryTestAccess.invoke(entry, ActorKey.of(NoCapEntry.TYPE, "main", 1), () -> 42)
+                .get(10, TimeUnit.SECONDS);
+        assertEquals(42, value);
+    }
+
+    /**
+     * Σ(cap) 超过 lane 窗口必须登记期失败。
+     */
+    @Test
+    public void typeCapsMustFitLaneBudget() {
+        TypeRegistry registry = new TypeRegistry();
+        TypeRegistry.WindowResolver windows = lane -> 10;
+        registry.registerType("a", ActorLane.NORMAL, id -> com.zyd.game.actor.pool.ActorMailboxConfig.DEFAULT,
+                key -> null, EntryA.class, (type, lane) -> { });
+        registry.registerType("b", ActorLane.NORMAL, id -> com.zyd.game.actor.pool.ActorMailboxConfig.DEFAULT,
+                key -> null, EntryB.class, (type, lane) -> { });
+        TypePermitGate first = registry.typePermit("a", 6, windows);
+        assertEquals(6, first.maxConcurrentTasks());
+        boolean rejected = false;
+        try {
+            registry.typePermit("b", 6, windows);
+        } catch (IllegalStateException expected) {
+            rejected = true;
+        }
+        assertTrue("Σ(cap) 超过 lane 窗口必须失败", rejected);
+    }
+
+    /**
+     * 配置里声明了 {@code <Type>} 但没有对应类型 → 启动期失败。
+     * <p>
+     * 显式传入「配置声明了哪些类型」而不是读单例：发布的默认配置里不写 {@code <Type>}
+     * （它必须对应已登记类型，否则消费方一启动就失败），所以这条失败路径只能靠传入集合来验证。
+     */
+    @Test
+    public void typeWithoutEntryFailsFast() {
+        TypeRegistry registry = new TypeRegistry();
+        boolean rejected = false;
+        String message = null;
+        try {
+            registry.requireConfiguredTypesRegistered(Set.of("actor_test_capped"));
+        } catch (IllegalStateException expected) {
+            rejected = true;
+            message = expected.getMessage();
+        }
+        assertTrue("未匹配的 <Type> 必须启动期失败", rejected);
+        assertTrue("报错必须列出未匹配的类型：" + message, message != null && message.contains("actor_test_capped"));
+    }
+
+    private static final class ScopeCountingEntry extends ActorTypeEntry {
+        private static final String TYPE = "scope-count-test";
+        private final AtomicInteger scopeCalls = new AtomicInteger();
+
+        private ScopeCountingEntry() {
+            super(TYPE, ActorLane.NORMAL);
+        }
+
+        @Override
+        protected ActorScope scopeOf(ActorKey actorKey) {
+            scopeCalls.incrementAndGet();
+            return UNIT_7;
+        }
+    }
+
+    private static final class ScopeCloseEntry extends ActorTypeEntry {
+        private static final String TYPE = "scope-close-test";
+
+        private ScopeCloseEntry() {
+            super(TYPE, ActorLane.NORMAL);
+        }
+
+        @Override
+        protected ActorScope scopeOf(ActorKey actorKey) {
+            return UNIT_7;
+        }
+    }
+
+    private static final class NoCapEntry extends ActorTypeEntry {
+        private static final String TYPE = "scope-nocap-test";
+
+        private NoCapEntry() {
+            super(TYPE, ActorLane.NORMAL);
+        }
+    }
+
+    private static final class EntryA {
+    }
+
+    private static final class EntryB {
+    }
+}

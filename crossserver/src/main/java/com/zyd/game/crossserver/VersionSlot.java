@@ -27,7 +27,14 @@ import java.util.concurrent.locks.ReentrantLock;
  * <p><b>为什么回调在锁外执行</b>：{@code onFlushBeforeHandoff()} 可能要几百毫秒（刷库）。
  * 持锁调用会同时挡住路由查询（每次入站都要读槽状态），把一次刷库放大成一次全服卡顿。
  *
- * <p><b>并发</b>：{@link ReentrantLock} 保护状态与单元表；单元表只增不减（卸载整体清空）。
+ * <p><b>为什么卸载分「整槽」与「按组」两种</b>：交接（切主/接管）是<b>一组</b>换归属，
+ * 而一个槽里可能装着同版本的多个组。用整槽卸载表达「一组交接」会把同机其它组一起停掉
+ * （2026-12-10 端到端实测：切走一组 → 整版本 UNLOADED → 其余组永久不可服务）。
+ * 所以交接走 {@link #drainUnit(int)} / {@link #flushUnit(int)} / {@link #releaseUnit(int)}，
+ * 整槽的 {@link #beginDraining()} / {@link #unload()} 只留给「该期整体结束」与关服。
+ *
+ * <p><b>并发</b>：{@link ReentrantLock} 保护状态与单元表；单元表在按组释放时会减少，
+ * 整槽卸载时整体清空。
  */
 public final class VersionSlot {
 
@@ -50,6 +57,15 @@ public final class VersionSlot {
     private final ReentrantLock lock = new ReentrantLock();
 
     private final Map<Integer, WarZoneUnit> units = new LinkedHashMap<>();
+
+    /**
+     * 正在按组交接的组号。
+     *
+     * <p>只用于两件事：① {@link #drainUnit(int)} 重复调用时不再重复触发 {@code onDraining()}
+     * （交接失败重试会把同一组再走一遍）；② 诊断/用例观察。它<b>不</b>参与「能否接客」的判定 ——
+     * 那个由租约（{@code LeaseRegistry.serves}）决定。
+     */
+    private final java.util.Set<Integer> handingOff = new java.util.LinkedHashSet<>();
 
     private State state = State.NEW;
 
@@ -95,6 +111,8 @@ public final class VersionSlot {
                 throw new IllegalStateException("槽 " + purpose + "@v" + snapshotVersion + " 的第 " + groupIndex
                         + " 组已经有单元实例：同一组只能有一套状态");
             }
+            // 这一组可能刚交接出去、又被派回来：清掉交接标记，否则诊断会以为它还在交接。
+            handingOff.remove(groupIndex);
         } finally {
             lock.unlock();
         }
@@ -122,6 +140,85 @@ public final class VersionSlot {
         }
     }
 
+    // ------------------------------------------------------------------ 按组交接
+
+    /**
+     * 让<b>一个组</b>进入交接：标记该组并通知它跑结算；<b>不改槽状态</b>，同版本其它组照常服务。
+     *
+     * <p><b>为什么不动槽状态</b>：槽状态是「这一期还接不接客」，而交接只涉及一个组。
+     * 把槽置 {@code DRAINING} 会让路由对同版本所有组回 {@code MIGRATING}（实测就是「切一组、全版本停」）。
+     *
+     * <p><b>幂等</b>：已在该组的交接中时不重复调 {@code onDraining()}（交接失败重试会再走一遍）。
+     *
+     * @return {@code true} = 本次新标记（首次进入交接）
+     */
+    public boolean drainUnit(int groupIndex) {
+        WarZoneUnit unit;
+        lock.lock();
+        try {
+            unit = units.get(groupIndex);
+            if (unit == null || !handingOff.add(groupIndex)) {
+                return false;
+            }
+        } finally {
+            lock.unlock();
+        }
+        unit.onDraining();
+        return true;
+    }
+
+    /**
+     * 刷<b>一个组</b>的库（交接前）。
+     *
+     * @throws RuntimeException 该组刷库失败 —— 宿主不得上报 FLUSHED
+     */
+    public void flushUnit(int groupIndex) {
+        unit(groupIndex).ifPresent(WarZoneUnit::onFlushBeforeHandoff);
+    }
+
+    /**
+     * 释放<b>一个组</b>：调 {@code onUnload()} 并把它从槽里移除。
+     *
+     * <p>槽里没有组了、且整槽已进入 {@code DRAINING}（该期整体结束）时，顺手把整槽置为
+     * {@code UNLOADED} —— 那是「换期收尾」的终点，不再需要单独的整槽卸载调用。
+     */
+    public void releaseUnit(int groupIndex) {
+        WarZoneUnit unit;
+        lock.lock();
+        try {
+            unit = units.remove(groupIndex);
+            handingOff.remove(groupIndex);
+            if (units.isEmpty() && state == State.DRAINING) {
+                state = State.UNLOADED;
+            }
+        } finally {
+            lock.unlock();
+        }
+        if (unit != null) {
+            unit.onUnload();
+        }
+    }
+
+    /** 该组是否正在交接（诊断/用例用；<b>不</b>参与接客判定）。 */
+    public boolean isHandingOff(int groupIndex) {
+        lock.lock();
+        try {
+            return handingOff.contains(groupIndex);
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /** 槽里是否已没有单元。 */
+    public boolean hasNoUnits() {
+        lock.lock();
+        try {
+            return units.isEmpty();
+        } finally {
+            lock.unlock();
+        }
+    }
+
     /** 接客。 */
     public void activate() {
         lock.lock();
@@ -140,8 +237,7 @@ public final class VersionSlot {
     }
 
     /** 进入收尾：不再接新请求，通知各单元跑结算。 */
-    public void beginDraining() {
-        List<WarZoneUnit> snapshot;
+    public void beginDraining() {        List<WarZoneUnit> snapshot;
         lock.lock();
         try {
             if (state == State.DRAINING || state == State.UNLOADED) {

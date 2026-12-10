@@ -35,7 +35,7 @@ import com.zyd.game.misc.configparam.publish.JdbcConfigParamBaseWriter;
  * <li>{@code config_param.Version} 与 {@code config_param_publish.BatchVersion} 是否真的是<b>同一个数</b>
  * （两个数对不上时，事后按批次追责就断链了）；</li>
  * <li>「未变化的行不刷新 {@code UpdatedAtMs}」是否真的做到（读回时间戳才看得出来）；</li>
- * <li>被覆盖遮蔽的报告是否来自真实的合并规则（{@code JdbcConfigParamStore} 的到期判定）。</li>
+ * <li>被覆盖遮蔽的报告是否来自真实的合并规则（{@code JdbcConfigParamStore} 的撤销判定）。</li>
  * </ul>
  *
  * <h2>开启方式</h2>
@@ -139,11 +139,35 @@ class GmParamPublishDbTest {
     }
 
     @Test
+    void pruneDeletesExtraRowsAndRecordsHowMany() throws IOException {
+        GmParamPublishService first = service(List.of());
+        first.publish("alice", "v1.jsonl", jsonl(
+                row("activity", "openCost", "200"),
+                row("activity", "oldEvent", "1"),
+                row("item", "keepMe", "7")), "", false, false);
+
+        GmParamPublishService second = service(List.of());
+        GmParamPublishView view = second.publish("alice", "v2.jsonl", jsonl(
+                row("activity", "openCost", "180")), "下线旧活动", false, false);
+
+        assertEquals(2, view.deleted(), "oldEvent 与 keepMe 都不在文件里，都要删");
+        assertEquals(List.of("activity.oldEvent", "item.keepMe"), view.deletedKeys());
+        assertEquals(1, count("config_param"), "删完只剩一行");
+        assertEquals("180", value("activity", "openCost"));
+        Integer rowsDeleted = jdbc.query(
+                "SELECT RowsDeleted FROM config_param_publish WHERE Env = ? AND BatchVersion = ?",
+                rs -> rs.getInt(1), ENV, view.batchVersion()).get(0);
+        assertEquals(2, rowsDeleted.intValue(),
+                "发布记录要写清这批删了几行（事后追责与对账都靠它）");
+    }
+
+    @Test
     void maskedReportComesFromTheRealMergeRules() throws IOException {
+        // 覆盖不再有到期时刻（2026-12-10）：插一行只带 IsActive = 1 的覆盖即可。
         jdbc.update("INSERT INTO config_override"
-                        + " (Env, TableName, ParamKey, ParamValue, Operator, Reason, CreatedAtMs, ExpireAtMs, IsActive)"
-                        + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)",
-                ENV, "activity", "openCost", "150", "bob", "预置", NOW, NOW + 3_600_000L);
+                        + " (Env, TableName, ParamKey, ParamValue, Operator, Reason, CreatedAtMs, IsActive)"
+                        + " VALUES (?, ?, ?, ?, ?, ?, ?, 1)",
+                ENV, "activity", "openCost", "150", "bob", "预置", NOW);
         GmParamPublishService service = service(List.of());
 
         GmParamPublishView view = service.publish("alice", "params.jsonl", jsonl(
@@ -163,11 +187,11 @@ class GmParamPublishDbTest {
 
     private static GmParamPublishService service(List<String> peers, long nowMs) {
         GmConfigParamProperties params =
-                new GmConfigParamProperties(true, ENV, null, List.of(), null, null);
+                new GmConfigParamProperties(true, ENV, null, List.of());
         GmParamPublishProperties publish =
                 new GmParamPublishProperties(true, List.of(), null, peers, "", 1000L);
         return new GmParamPublishService(params, publish,
-                new JdbcConfigParamBaseWriter(jdbc), new JdbcConfigParamStore(jdbc, ENV, () -> nowMs),
+                new JdbcConfigParamBaseWriter(jdbc), new JdbcConfigParamStore(jdbc, ENV),
                 (peer, context) -> "ok", () -> nowMs);
     }
 

@@ -17,21 +17,39 @@ import java.util.Objects;
  * @param state          租约状态
  * @param targetNodeId   交接目标；非 {@link LeaseState#MIGRATING} 时为空串
  * @param leaseExpireAtMs 到期时刻（毫秒）
+ * @param stateDigest    <b>交接对账摘要</b>：原主刷库完成时算出的状态摘要（空串 = 不对账）。
+ *                       新主装载后必须先用它校验自己拿到的状态，一致才接客 —— 见
+ *                       {@code WarZoneUnit#onVerifyHandoff}。放在租约上而不是单独一张表，
+ *                       是因为它只在「这一代租约有效期内」有意义：换主/回退时必须一起失效。
  */
 public record ShardLease(String purpose, long snapshotVersion, int groupIndex, String ownerNodeId,
-                         long ownerEpoch, LeaseState state, String targetNodeId, long leaseExpireAtMs) {
+                         long ownerEpoch, LeaseState state, String targetNodeId, long leaseExpireAtMs,
+                         String stateDigest) {
+
+    /** 不带对账摘要的旧写法（绝大多数调用点）：摘要为空 = 不去校验。 */
+    public ShardLease(String purpose, long snapshotVersion, int groupIndex, String ownerNodeId, long ownerEpoch,
+                      LeaseState state, String targetNodeId, long leaseExpireAtMs) {
+        this(purpose, snapshotVersion, groupIndex, ownerNodeId, ownerEpoch, state, targetNodeId, leaseExpireAtMs,
+                "");
+    }
 
     public ShardLease {
         Objects.requireNonNull(purpose, "purpose");
         Objects.requireNonNull(ownerNodeId, "ownerNodeId");
         Objects.requireNonNull(state, "state");
         Objects.requireNonNull(targetNodeId, "targetNodeId");
+        stateDigest = stateDigest == null ? "" : stateDigest;
         if (ownerNodeId.isBlank()) {
             throw new IllegalArgumentException("ownerNodeId 不能为空");
         }
         if (ownerEpoch <= 0) {
             throw new IllegalArgumentException("ownerEpoch 必须为正：" + ownerEpoch);
         }
+    }
+
+    /** 是否有「原主刷库时留下的状态摘要」需要新主对账。 */
+    public boolean hasStateDigest() {
+        return !stateDigest.isBlank();
     }
 
     /** 定位三元组。 */

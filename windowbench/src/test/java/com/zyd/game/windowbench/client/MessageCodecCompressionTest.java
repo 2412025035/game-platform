@@ -4,6 +4,7 @@ import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
@@ -237,6 +238,155 @@ public class MessageCodecCompressionTest {
         assertNotNull("第二帧（压缩）必须在同一流里正确取出（分帧不能错位）", second);
         assertEquals(4096, second.payloadLength());
         assertNull("两帧取完后不应还有数据", decoder.next());
+    }
+
+    /**
+     * <b>{@link MessageCodec#maybeCompress} 是压测主循环唯一的压缩入口</b>（心跳帧、泳道帧、
+     * 广播帧都走它）：它接的是<b>已经编码好的明文帧</b>，而不是"类型 + cmd + 载荷"。
+     * <p>
+     * 这一条钉住"关闭时返回<b>同一个数组</b>"：压测端把 {@code frame.length} 直接记成线上字节数，
+     * 若关闭时偷偷复制一份（哪怕字节相同），分配开销就进了被测路径，base 线的数字会莫名变差。
+     */
+    @Test
+    public void maybeCompressOffReturnsTheSameArray() {
+        byte[] plainFrame = MessageCodec.encode(
+                MessageCodec.TYPE_EXTENSION_WITHOUT_SEQ, CMD, payload(4096));
+
+        assertSame("压缩关闭（minBodyBytes<=0）必须原样返回同一个数组（不复制、不改字节）",
+                plainFrame, MessageCodec.maybeCompress(plainFrame, 0));
+    }
+
+    /** 阈值没达到时同样必须原样返回（否则"没压也分配一份"）。 */
+    @Test
+    public void maybeCompressBelowThresholdReturnsTheSameArray() {
+        byte[] plainFrame = MessageCodec.encode(
+                MessageCodec.TYPE_EXTENSION_WITHOUT_SEQ, CMD, payload(4096));
+
+        assertSame("内层体小于阈值时必须原样返回", plainFrame,
+                MessageCodec.maybeCompress(plainFrame, 8192));
+    }
+
+    /** 压不动（随机字节）时也必须原样返回，不能"压了反而更大还照发"。 */
+    @Test
+    public void maybeCompressFallsBackToTheSameArrayWhenNotWorthIt() {
+        byte[] random = new byte[32];
+        new java.util.Random(1234).nextBytes(random);
+        byte[] plainFrame = MessageCodec.encode(MessageCodec.TYPE_EXTENSION_WITHOUT_SEQ, CMD, random);
+
+        assertSame("压完没变小（算上 5 字节头）时必须原样返回", plainFrame,
+                MessageCodec.maybeCompress(plainFrame, 1));
+    }
+
+    /**
+     * 对<b>已编码明文帧</b>压缩后的语义必须与压缩前完全一致（类型 / cmd / 载荷）。
+     * <p>
+     * 这条挡的是"通用入口把 cmd 段切错"——{@link MessageCodec#maybeCompress} 只认
+     * {@code [int32 length][byte type][...]} 这一层，它不该知道 body 内部结构；
+     * 一旦它按 cmd 段去切（而不是按类型字节切），泳道/广播帧的 cmd 就会丢。
+     */
+    @Test
+    public void maybeCompressKeepsTheWholeFrameSemantics() {
+        byte[] plainFrame = MessageCodec.encode(
+                MessageCodec.TYPE_EXTENSION_WITHOUT_SEQ, CMD, payload(4096));
+        byte[] encoded = MessageCodec.maybeCompress(plainFrame, 128);
+
+        assertEquals("可压内容超过阈值时必须套 103",
+                MessageCodec.TYPE_COMPRESSED_ENVELOPE, encoded[4]);
+        assertEquals("内层类型必须就是原来的 2", MessageCodec.TYPE_EXTENSION_WITHOUT_SEQ, encoded[5]);
+        int declared = ((encoded[0] & 0xFF) << 24) | ((encoded[1] & 0xFF) << 16)
+                | ((encoded[2] & 0xFF) << 8) | (encoded[3] & 0xFF);
+        assertEquals("长度前缀必须等于其后总字节数", encoded.length - 4, declared);
+
+        MessageCodec.Frame viaNewApi = decoderWith(encoded).next();
+        MessageCodec.Frame viaLegacy = decoderWith(plainFrame).next();
+        assertNotNull(viaNewApi);
+        assertNotNull(viaLegacy);
+        assertEquals("类型必须一致", viaLegacy.msgType(), viaNewApi.msgType());
+        assertEquals("cmd 必须一致", viaLegacy.cmd(), viaNewApi.cmd());
+        assertArrayEquals("载荷必须一致", viaLegacy.payload(), viaNewApi.payload());
+    }
+
+    /** 已经是 103 的帧不能再压：压缩外层只允许一层（服务端会拒，客户端也不该造出来）。 */
+    @Test
+    public void maybeCompressRejectsAnAlreadyCompressedFrame() {
+        byte[] encoded = MessageCodec.encodeMaybeCompressed(
+                MessageCodec.TYPE_EXTENSION_WITHOUT_SEQ, 0, CMD, payload(4096), 128);
+        try {
+            MessageCodec.maybeCompress(encoded, 128);
+            fail("二次压缩必须报错");
+        } catch (IllegalArgumentException expected) {
+            assertTrue("失败信息要指出单层限制，实际=" + expected.getMessage(),
+                    expected.getMessage().contains("一层"));
+        }
+    }
+
+    /**
+     * <b>{@link MessageCodec#unwrap} 是压测主循环的解包入口</b>（{@code RunOwnEngineBaseline.parseBody}
+     * 直接调它）：明文帧返回"自己的类型 + 类型字节之后的 body"。
+     */
+    @Test
+    public void unwrapPlainFrameReturnsItsOwnTypeAndBody() {
+        byte[] plainFrame = MessageCodec.encode(MessageCodec.TYPE_EXTENSION_WITHOUT_SEQ, CMD, payload(200));
+
+        MessageCodec.Unwrapped unwrapped =
+                MessageCodec.unwrap(plainFrame, MessageCodec.LENGTH_FIELD_BYTES, plainFrame.length);
+        assertEquals("明文帧的 msgType 就是它自己的类型",
+                MessageCodec.TYPE_EXTENSION_WITHOUT_SEQ, unwrapped.msgType());
+        assertArrayEquals("body 必须是类型字节之后的部分",
+                Arrays.copyOfRange(plainFrame, MessageCodec.LENGTH_FIELD_BYTES + 1, plainFrame.length),
+                unwrapped.body());
+    }
+
+    /** 压缩帧必须解成"内层类型 + 内层 body"，且与 {@link MessageCodec.Decoder} 逐字节一致（规则只有一份）。 */
+    @Test
+    public void unwrapCompressedFrameMatchesTheDecoder() {
+        byte[] plainFrame = MessageCodec.encode(
+                MessageCodec.TYPE_EXTENSION_WITHOUT_SEQ, CMD, payload(4096));
+        byte[] encoded = MessageCodec.maybeCompress(plainFrame, 128);
+
+        MessageCodec.Unwrapped unwrapped =
+                MessageCodec.unwrap(encoded, MessageCodec.LENGTH_FIELD_BYTES, encoded.length);
+        assertEquals("解包后返回的是内层类型（调用方不需要知道它被压过）",
+                MessageCodec.TYPE_EXTENSION_WITHOUT_SEQ, unwrapped.msgType());
+        assertArrayEquals("解出的 body 必须是原帧类型字节之后的部分",
+                Arrays.copyOfRange(plainFrame, MessageCodec.LENGTH_FIELD_BYTES + 1, plainFrame.length),
+                unwrapped.body());
+
+        MessageCodec.Frame viaDecoder = decoderWith(encoded).next();
+        assertNotNull(viaDecoder);
+        assertEquals("unwrap 与 Decoder 必须解出同一个内层类型（两处各写一份必然漂移）",
+                unwrapped.msgType(), viaDecoder.msgType());
+        assertEquals("cmd 必须一致", CMD, viaDecoder.cmd());
+        assertArrayEquals("载荷必须一致", payload(4096), viaDecoder.payload());
+    }
+
+    /** {@code unwrap} 与 {@code Decoder} 同一条单层限制：内层又是 103 必须拒。 */
+    @Test
+    public void unwrapRejectsNestedEnvelope() {
+        byte[] inner = MessageCodec.encode(MessageCodec.TYPE_EXTENSION_WITHOUT_SEQ, CMD, payload(200));
+        byte[] innerBody = Arrays.copyOfRange(inner, 5, inner.length);
+        byte[] nested = frame(MessageCodec.TYPE_COMPRESSED_ENVELOPE,
+                MessageCodec.deflate(innerBody), innerBody.length);
+        try {
+            MessageCodec.unwrap(nested, 4, nested.length);
+            fail("内层类型又是 103 时必须报错（只允许一层）");
+        } catch (IllegalStateException expected) {
+            assertTrue("失败信息要指出是单层限制，实际=" + expected.getMessage(),
+                    expected.getMessage().contains("一层"));
+        }
+    }
+
+    /** 拆帧区间非法（越界 / 空区间）是参数错误，不是"流错位"。 */
+    @Test
+    public void unwrapRejectsIllegalRange() {
+        byte[] plainFrame = MessageCodec.encode(MessageCodec.TYPE_EXTENSION_WITHOUT_SEQ, CMD, payload(16));
+        try {
+            MessageCodec.unwrap(plainFrame, 4, plainFrame.length + 1);
+            fail("区间越界必须报错");
+        } catch (IllegalArgumentException expected) {
+            assertTrue("失败信息要带上区间参数，实际=" + expected.getMessage(),
+                    expected.getMessage().contains("offset"));
+        }
     }
 
     /** 组装一个压缩帧：[len][103][innerType][declared][compressed]。 */

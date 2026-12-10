@@ -66,8 +66,14 @@ public class CrossShardCoordinatorTest {
         }
 
         @Override
-        public Optional<Long> reportFlushed(ShardKey key, long ownerEpoch) {
+        public Optional<Long> reportFlushed(ShardKey key, long ownerEpoch, String stateDigest) {
             return Optional.of(ownerEpoch + 1);
+        }
+
+        @Override
+        public Optional<String> revertHandoff(ShardKey key, long ownerEpoch, String nodeId, String reason) {
+            // 本用例不触发对账失败；返回「控制面接受回退」的形态，避免把未覆盖路径伪装成拒绝
+            return Optional.of(nodeId);
         }
     }
 

@@ -58,7 +58,7 @@ public class ParamPublishMainTest {
                 "{\"table\":\"activity\",\"key\":\"openCost\",\"value\":\"100\"}");
         Path overrides = write("overrides.jsonl",
                 "{\"table\":\"activity\",\"key\":\"openCost\",\"value\":\"180\","
-                        + "\"operator\":\"张三\",\"reason\":\"工单 A-1\",\"expireAtMs\":1795852800000}");
+                        + "\"operator\":\"张三\",\"reason\":\"工单 A-1\"}");
         Path sql = folder.getRoot().toPath().resolve("out/param-publish.sql");
 
         int code = run("--env=dev", "--version=12", "--current=" + current,

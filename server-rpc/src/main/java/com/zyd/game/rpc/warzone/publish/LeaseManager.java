@@ -68,8 +68,18 @@ public final class LeaseManager {
     }
 
     /** 原主上报刷库完成后的交接：代次 +1，目标节点成为新主。 */
+    public Optional<ShardLease> completeHandoff(ShardKey key, long expectedEpoch, long nowMs, String stateDigest) {
+        return leases.completeHandoff(key, expectedEpoch, nowMs, leaseTtlMs, stateDigest);
+    }
+
+    /** 不带摘要的旧写法：等价于 {@code stateDigest=""}。 */
     public Optional<ShardLease> completeHandoff(ShardKey key, long expectedEpoch, long nowMs) {
-        return leases.completeHandoff(key, expectedEpoch, nowMs, leaseTtlMs);
+        return completeHandoff(key, expectedEpoch, nowMs, "");
+    }
+
+    /** 交接对账不通过：退回给交接前的持有者（代次再 +1）。 */
+    public Optional<ShardLease> revertHandoff(ShardKey key, long expectedEpoch, long nowMs) {
+        return leases.revertHandoff(key, expectedEpoch, nowMs, leaseTtlMs);
     }
 
     /** 手工应急强切：不等原主刷库，直接推进代次并把组交给目标节点。 */

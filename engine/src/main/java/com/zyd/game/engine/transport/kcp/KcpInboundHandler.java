@@ -324,7 +324,7 @@ public class KcpInboundHandler extends SimpleChannelInboundHandler<DatagramPacke
 
         ByteBuf frame = Unpooled.wrappedBuffer(message).slice(0, length);
         try {
-            int remaining = AbstractInboundHandler.dispatchFramesOnly(server, LOG_TAG, session, frame);
+            int remaining = AbstractInboundHandler.dispatchFramesOnly(server, sessionManager, LOG_TAG, session, frame);
             if (remaining > 0) {
                 // 一条消息必须正好是一条帧；剩余字节说明客户端把两帧拼进了一条消息（或帧长写错）。
                 sessionManager.recordDroppedMalformedMessage();

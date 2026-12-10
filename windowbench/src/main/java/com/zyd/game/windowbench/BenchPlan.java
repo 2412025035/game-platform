@@ -1,6 +1,6 @@
 package com.zyd.game.windowbench;
 
-import com.zyd.game.actor.ActorRuntimeProfile;
+import com.zyd.game.actor.ActorLane;
 
 /**
  * 一次基准运行的完整输入（不可变）。
@@ -10,7 +10,7 @@ import com.zyd.game.actor.ActorRuntimeProfile;
  */
 public record BenchPlan(
         int window,
-        ActorRuntimeProfile profile,
+        ActorLane profile,
         int messages,
         int actors,
         long ioMillis,

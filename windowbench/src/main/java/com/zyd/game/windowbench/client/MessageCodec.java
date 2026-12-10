@@ -174,6 +174,44 @@ public final class MessageCodec {
     }
 
     /**
+     * 一帧的拆包结果：<b>内层类型</b> + 类型字节之后的 body（压缩帧已经解开）。
+     *
+     * @param msgType 内层消息类型（明文帧就是它自己的类型）
+     * @param body    {@code [seq?][cmdLen][cmd][payload]}（压缩帧是解压后的明文）
+     */
+    public record Unwrapped(byte msgType, byte[] body) {
+    }
+
+    /**
+     * 拆一帧（压缩帧自动解开），返回内层类型与 body。
+     *
+     * <p>
+     * <b>与 {@link Decoder} 是同一份规则</b>（只允许一层、声明长度必须相等、上限 1 MB）：
+     * 压测主循环自己按长度前缀切帧（见 {@code RunOwnEngineBaseline.parseBody}），
+     * 不走 {@code Decoder} —— 若两处各写一份解包，任一边放宽边界都会让"服务端偶发丢帧"
+     * 在压测端表现成"数字偏低"而不是报错。
+     *
+     * @param data   承载这一帧的字节
+     * @param offset 类型字节的位置（{@link #LENGTH_FIELD_BYTES}）
+     * @param total  这一帧的结束下标（不含）
+     * @return 内层类型与 body
+     * @throws IllegalStateException 压缩帧不合法（流已错位，必须断连重连）
+     */
+    public static Unwrapped unwrap(byte[] data, int offset, int total) {
+        if (offset < 0 || total <= offset || total > data.length) {
+            throw new IllegalArgumentException("拆帧区间非法：offset=" + offset + "，total=" + total
+                    + "，data=" + data.length);
+        }
+        byte msgType = data[offset];
+        if (msgType != TYPE_COMPRESSED_ENVELOPE) {
+            byte[] body = new byte[total - offset - 1];
+            System.arraycopy(data, offset + 1, body, 0, body.length);
+            return new Unwrapped(msgType, body);
+        }
+        return Decoder.unwrapCompressed(data, offset + 1, total);
+    }
+
+    /**
      * 编码一帧：{@code [int length][byte msgType][byte cmdLen][cmd][payload]}。
      *
      * @param msgType 消息类型
@@ -278,28 +316,57 @@ public final class MessageCodec {
      */
     public static byte[] encodeMaybeCompressed(byte msgType, int seq, String cmd, byte[] payload,
             int minBodyBytes) {
-        byte[] plain = encode(msgType, seq, cmd, payload);
+        return maybeCompress(encode(msgType, seq, cmd, payload), minBodyBytes);
+    }
+
+    /**
+     * 把一条<b>已编码的明文帧</b>按需压成压缩外层（帧压缩 S2）。
+     *
+     * <p>
+     * <b>为什么单独有这个入口</b>：压测主循环里有一类帧不经过 {@link #encode(byte, int, String, byte[])}
+     * （心跳帧的载荷直接跟在类型字节后面，没有 {@code [cmdLen][cmd]} 那一段，见
+     * {@code RunOwnEngineBaseline.LoadMode#encodeFrame}）。它们同样要能压，而"压缩规则"只能有一份 ——
+     * 两处各写一遍就会出现"一边记得 +5 头、另一边忘了"的不对称。
+     *
+     * <p>
+     * {@code minBodyBytes <= 0} 时<b>原样返回</b>（同一个数组，逐字节一致），
+     * 这是压测 base 线必须保持的行为。
+     *
+     * @param plainFrame   已编码的明文帧（{@code [int32 length][byte type][...]}）
+     * @param minBodyBytes 内层体达到多少字节才考虑压缩；{@code <= 0} = 关闭压缩
+     * @return 一帧字节（可能已压缩；关闭或压不动时是 {@code plainFrame} 本身）
+     * @throws IllegalArgumentException 传入的不是一条明文帧（太短，或已经是 103）
+     */
+    public static byte[] maybeCompress(byte[] plainFrame, int minBodyBytes) {
         if (minBodyBytes <= 0) {
-            return plain;
+            return plainFrame;
+        }
+        if (plainFrame.length < LENGTH_FIELD_BYTES + 1) {
+            throw new IllegalArgumentException("明文帧至少要 " + (LENGTH_FIELD_BYTES + 1)
+                    + " 字节（4 长度前缀 + 1 类型），收到 " + plainFrame.length + " 字节");
+        }
+        if (plainFrame[LENGTH_FIELD_BYTES] == TYPE_COMPRESSED_ENVELOPE) {
+            throw new IllegalArgumentException("已经是压缩帧（type=" + TYPE_COMPRESSED_ENVELOPE
+                    + "），不能二次压缩：压缩外层只允许一层（服务端会拒）");
         }
         // 内层体 = 类型字节之后的部分
         int innerOffset = LENGTH_FIELD_BYTES + 1;
-        int innerLength = plain.length - innerOffset;
+        int innerLength = plainFrame.length - innerOffset;
         if (innerLength < minBodyBytes) {
-            return plain;
+            return plainFrame;
         }
         byte[] inner = new byte[innerLength];
-        System.arraycopy(plain, innerOffset, inner, 0, innerLength);
+        System.arraycopy(plainFrame, innerOffset, inner, 0, innerLength);
         byte[] compressed = deflate(inner);
         if (!worthCompressing(compressed.length, innerLength)) {
-            return plain;
+            return plainFrame;
         }
         int length = 1 + 1 + 4 + compressed.length;
         byte[] out = new byte[LENGTH_FIELD_BYTES + length];
         writeInt(out, 0, length);
         int at = LENGTH_FIELD_BYTES;
         out[at++] = TYPE_COMPRESSED_ENVELOPE;
-        out[at++] = msgType;
+        out[at++] = plainFrame[LENGTH_FIELD_BYTES];
         writeInt(out, at, innerLength);
         at += 4;
         System.arraycopy(compressed, 0, out, at, compressed.length);
@@ -398,15 +465,9 @@ public final class MessageCodec {
             if (data.length < total) {
                 return null;
             }
-            byte msgType = data[LENGTH_FIELD_BYTES];
-            byte[] body;
-            if (msgType == TYPE_COMPRESSED_ENVELOPE) {
-                body = unwrap(data, LENGTH_FIELD_BYTES + 1, total);
-                msgType = bodyInnerType;
-            } else {
-                body = new byte[total - (LENGTH_FIELD_BYTES + 1)];
-                System.arraycopy(data, LENGTH_FIELD_BYTES + 1, body, 0, body.length);
-            }
+            Unwrapped unwrapped = unwrap(data, LENGTH_FIELD_BYTES, total);
+            byte msgType = unwrapped.msgType();
+            byte[] body = unwrapped.body();
 
             // 消费掉本条：剩余字节保留给下一次解析（粘包就靠这里循环取完）。
             byte[] rest = new byte[data.length - total];
@@ -416,16 +477,13 @@ public final class MessageCodec {
             return parseBody(msgType, body);
         }
 
-        /** {@link #unwrap} 的内层类型出参（避免为此分配一个对象）。 */
-        private byte bodyInnerType;
-
         /**
-         * 拆开压缩外层，返回内层体（{@code [seq?][cmdLen][cmd][payload]}）。
+         * 拆开压缩外层，返回内层类型与内层体。
          * <p>
          * <b>为什么这些校验要与服务端逐条对齐</b>：本站是"两端实现"，任何一边放宽边界，
          * 另一边就会在被压测时表现成"偶发丢帧"。这里的每条 throw 都对应服务端的一条拒绝规则。
          */
-        private byte[] unwrap(byte[] data, int offset, int total) {
+        private static Unwrapped unwrapCompressed(byte[] data, int offset, int total) {
             if (total - offset < 5) {
                 throw new IllegalStateException("压缩帧体不足 5 字节头（length=" + (total - LENGTH_FIELD_BYTES) + "）");
             }
@@ -464,8 +522,7 @@ public final class MessageCodec {
             } finally {
                 inflater.end();
             }
-            bodyInnerType = innerType;
-            return plain;
+            return new Unwrapped(innerType, plain);
         }
 
         /**

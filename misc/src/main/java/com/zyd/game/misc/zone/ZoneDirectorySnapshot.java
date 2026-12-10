@@ -31,7 +31,7 @@ import java.util.TreeMap;
  */
 public record ZoneDirectorySnapshot(long directoryVersion, long createdAtMs,
                                     List<ZoneDefinition> zones,
-                                    List<ZoneResourceDefinition> resources) {
+                                    List<ZoneUnitDefinition> resources) {
 
     public ZoneDirectorySnapshot {
         Objects.requireNonNull(zones, "zones");
@@ -50,10 +50,10 @@ public record ZoneDirectorySnapshot(long directoryVersion, long createdAtMs,
             }
         }
 
-        List<ZoneResourceDefinition> sortedResources = new ArrayList<>(resources);
+        List<ZoneUnitDefinition> sortedResources = new ArrayList<>(resources);
         sortedResources.sort((a, b) -> Integer.compare(a.resourceId(), b.resourceId()));
         Map<Integer, Integer> zoneToResource = new HashMap<>(sortedZones.size() * 2);
-        for (ZoneResourceDefinition resource : sortedResources) {
+        for (ZoneUnitDefinition resource : sortedResources) {
             for (int zoneId : resource.zoneIds()) {
                 if (!byId.containsKey(zoneId)) {
                     throw new ZoneDirectoryException("合服单元 " + resource.resourceId()
@@ -100,7 +100,7 @@ public record ZoneDirectorySnapshot(long directoryVersion, long createdAtMs,
 
     /** 某个合服单元的全部 zoneId（升序）；单元不存在时返回只含该 zoneId 的单元素列表。 */
     public List<Integer> zoneIdsOfResource(int resourceId) {
-        for (ZoneResourceDefinition resource : resources) {
+        for (ZoneUnitDefinition resource : resources) {
             if (resource.resourceId() == resourceId) {
                 return resource.zoneIds();
             }
@@ -110,7 +110,7 @@ public record ZoneDirectorySnapshot(long directoryVersion, long createdAtMs,
 
     /** resourceId → 代表服（最小 zoneId）。 */
     public int representativeZoneIdOfResource(int resourceId) {
-        for (ZoneResourceDefinition resource : resources) {
+        for (ZoneUnitDefinition resource : resources) {
             if (resource.resourceId() == resourceId) {
                 return resource.representativeZoneId();
             }

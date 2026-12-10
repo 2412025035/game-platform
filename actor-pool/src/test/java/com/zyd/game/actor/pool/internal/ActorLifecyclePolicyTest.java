@@ -10,10 +10,10 @@ import com.zyd.game.actor.pool.ActorRecycleStats;
 import com.zyd.game.actor.pool.ActorRecycleTriggerPreset;
 import com.zyd.game.actor.pool.ActorRuntimeConfig;
 import com.zyd.game.actor.pool.ActorRuntimeConfigTestAccess;
-import com.zyd.game.actor.pool.ActorRuntimeProfile;
+import com.zyd.game.actor.pool.ActorLane;
 import com.zyd.game.actor.pool.ActorSubjectOfflinePolicy;
 import com.zyd.game.actor.pool.ActorTask;
-import com.zyd.game.actor.pool.ModuleActorEntry;
+import com.zyd.game.actor.pool.ActorTypeEntry;
 
 import org.junit.After;
 import org.junit.Test;
@@ -217,7 +217,7 @@ public class ActorLifecyclePolicyTest {
 
     /**
      * <b>核心用例（维度控制 + 留空方法）</b>：入口类按 id 分主体，主体判据由业务实现
-     * （{@link ModuleActorEntry#isSubjectRecyclable(long)}）。
+     * （{@link ActorTypeEntry#isSubjectRecyclable(long)}）。
      * <p>
      * 期望：业务判为"可回收"的主体，其 actor 被回收；同 module 同 type 的另一个（判为常驻）留下。
      * 这就是"维度控制能力 + 主体离线判据"的完整形状 ——
@@ -291,24 +291,25 @@ public class ActorLifecyclePolicyTest {
         String lifecycleAttr = presetName == null ? "" : " lifecycle=\"" + presetName + "\"";
         String xml = "<ActorRuntimeConfig>"
                 + "<Common/>"
-                + "<Global" + lifecycleAttr + "/>"
-                + "<Sworn/>"
+                + "<Lane name=\"CRITICAL\" window=\"64\"/>"
+                + "<Lane name=\"NORMAL\" windowFactor=\"32\"" + lifecycleAttr + "/>"
+                + "<Lane name=\"BEST_EFFORT\" window=\"32\"/>"
                 + "</ActorRuntimeConfig>";
         ActorRuntimeConfig config = ActorRuntimeConfigTestAccess.parse(
                 new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
-        return ActorRuntimeConfig.resolveLifecyclePolicy(config.profileConfig(ActorRuntimeProfile.GLOBAL));
+        return ActorRuntimeConfig.resolveLifecyclePolicy(config.laneConfig(ActorLane.NORMAL));
     }
 
     /**
      * 按 <b>id</b> 声明策略的入口：同一个 module、同一个 type，靠 id 语义区分
      * （{@code SERVER_OWNER_ID} = 全服对象，永久保活；其余 = 某个用户的临时对象，空闲 1ms 可回收）。
      */
-    private static final class ByIdEntry extends ModuleActorEntry {
+    private static final class ByIdEntry extends ActorTypeEntry {
         private static final String MODULE = "policytest-byid";
         private static final String TYPE = "prop";
 
         private ByIdEntry() {
-            super(MODULE, ActorRuntimeProfile.GLOBAL, 8);
+            super(MODULE, ActorLane.NORMAL, 8);
         }
 
         @Override
@@ -324,10 +325,10 @@ public class ActorLifecyclePolicyTest {
     }
 
     /**
-     * 按 <b>主体判据</b>决定策略的入口：{@link ModuleActorEntry#isSubjectRecyclable(long)}
+     * 按 <b>主体判据</b>决定策略的入口：{@link ActorTypeEntry#isSubjectRecyclable(long)}
      * 就是"留空方法"，这里由业务实现它（模拟"该用户离线满 5 分钟"）。
      */
-    private static final class SubjectEntry extends ModuleActorEntry {
+    private static final class SubjectEntry extends ActorTypeEntry {
         private static final String MODULE = "policytest-subject";
         private static final String TYPE = "prop";
         /**
@@ -336,7 +337,7 @@ public class ActorLifecyclePolicyTest {
         private final long recyclableSubjectId;
 
         private SubjectEntry(long recyclableSubjectId) {
-            super(MODULE, ActorRuntimeProfile.GLOBAL, 8);
+            super(MODULE, ActorLane.NORMAL, 8);
             this.recyclableSubjectId = recyclableSubjectId;
         }
 
@@ -359,12 +360,12 @@ public class ActorLifecyclePolicyTest {
     /**
      * 接上了主体离线策略、但<b>没实现</b> {@code isSubjectRecyclable}（用默认的"不回收"）。
      */
-    private static final class EmptyHookEntry extends ModuleActorEntry {
+    private static final class EmptyHookEntry extends ActorTypeEntry {
         private static final String MODULE = "policytest-emptyhook";
         private static final String TYPE = "prop";
 
         private EmptyHookEntry() {
-            super(MODULE, ActorRuntimeProfile.GLOBAL, 8);
+            super(MODULE, ActorLane.NORMAL, 8);
         }
 
         @Override
@@ -381,12 +382,12 @@ public class ActorLifecyclePolicyTest {
     /**
      * 不覆写 {@code mailboxLifecyclePolicyOf} 的入口（默认 = 不表态）。
      */
-    private static final class UndeclaredEntry extends ModuleActorEntry {
+    private static final class UndeclaredEntry extends ActorTypeEntry {
         private static final String MODULE = "policytest-undeclared";
         private static final String TYPE = "prop";
 
         private UndeclaredEntry() {
-            super(MODULE, ActorRuntimeProfile.GLOBAL, 8);
+            super(MODULE, ActorLane.NORMAL, 8);
         }
 
         private static String actorId(long id) {

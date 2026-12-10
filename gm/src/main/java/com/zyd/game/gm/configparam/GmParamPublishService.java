@@ -7,6 +7,7 @@ import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -140,7 +141,7 @@ public final class GmParamPublishService {
      * @param reason     为什么发布（可空）
      * @param dryRun     {@code true} 只算不写
      * @param notify     {@code true} 时通知对端
-     * @param force      {@code true} 时**即使没有变化也通知**（用于「参数已经是最新的，
+     * @param force      {@code true} 时<b>即使没有变化也通知</b>（用于「参数已经是最新的，
      *                   但有台服没收到上一次通知」这种补通知；requestId 会换一个，
      *                   对端据此重新读一次参数，代价只是多一次 {@code SELECT}）
      * @return 发布结果
@@ -150,6 +151,27 @@ public final class GmParamPublishService {
     public GmParamPublishView publish(String operator, String sourceName, byte[] content,
                                       String reason, boolean dryRun, boolean notify, boolean force)
             throws IOException {
+        return publish(operator, sourceName, content, reason, dryRun, notify, force, true);
+    }
+
+    /**
+     * 发布一份快照（显式指定是否整表替换）。
+     *
+     * @param operator   操作员
+     * @param sourceName 来源名
+     * @param content    文件内容
+     * @param reason     为什么发布（可空）
+     * @param dryRun     {@code true} 只算不写
+     * @param notify     {@code true} 时通知对端
+     * @param force      {@code true} 时即使没有变化也通知（补通知）
+     * @param prune      {@code true} = 整表替换（文件里没有的键删掉）；{@code false} = 只 upsert
+     * @return 发布结果
+     * @throws IOException              内容不是合法的快照（消息带行号）
+     * @throws IllegalArgumentException 参数非法、或内容超过上限
+     */
+    public GmParamPublishView publish(String operator, String sourceName, byte[] content,
+                                      String reason, boolean dryRun, boolean notify, boolean force,
+                                      boolean prune) throws IOException {
         requireText(operator, "操作员");
         if (content == null) {
             throw new IllegalArgumentException("上传内容为空（要传 params.jsonl）");
@@ -159,7 +181,7 @@ public final class GmParamPublishService {
                     + publish.maxBytes() + "（运营参数是几十到几百行，超过这个量的东西不是参数文件）");
         }
         String source = sourceName == null || sourceName.isBlank() ? "上传的 file 字段" : sourceName;
-        return apply(operator, source, content, reason, dryRun, notify, force);
+        return apply(operator, source, content, reason, dryRun, notify, force, prune);
     }
 
     /**
@@ -176,7 +198,7 @@ public final class GmParamPublishService {
      */
     public GmParamPublishView publishFile(String operator, Path file, String reason,
                                           boolean dryRun, boolean notify) throws IOException {
-        return publishFile(operator, file, reason, dryRun, notify, false);
+        return publishFile(operator, file, reason, dryRun, notify, false, true);
     }
 
     /**
@@ -194,6 +216,25 @@ public final class GmParamPublishService {
     public GmParamPublishView publishFile(String operator, Path file, String reason,
                                           boolean dryRun, boolean notify, boolean force)
             throws IOException {
+        return publishFile(operator, file, reason, dryRun, notify, force, true);
+    }
+
+    /**
+     * 路径模式发布，显式指定是否整表替换。
+     *
+     * @param operator 操作员
+     * @param file     文件路径
+     * @param reason   为什么发布（可空）
+     * @param dryRun   {@code true} 只算不写
+     * @param notify   {@code true} 时通知对端
+     * @param force    {@code true} 时即使没有变化也通知（补通知用）
+     * @param prune    {@code true} = 整表替换
+     * @return 发布结果
+     * @throws IOException 读不了、不是普通文件、超过上限、或路径不在白名单
+     */
+    public GmParamPublishView publishFile(String operator, Path file, String reason,
+                                          boolean dryRun, boolean notify, boolean force,
+                                          boolean prune) throws IOException {
         requireText(operator, "操作员");
         if (file == null) {
             throw new IllegalArgumentException("路径不能为空");
@@ -206,12 +247,24 @@ public final class GmParamPublishService {
         if (size > publish.maxBytes()) {
             throw new IOException("文件过大：" + size + " 字节，上限 " + publish.maxBytes() + "：" + real);
         }
-        return apply(operator, real.toString(), Files.readAllBytes(real), reason, dryRun, notify, force);
+        return apply(operator, real.toString(), Files.readAllBytes(real), reason, dryRun, notify,
+                force, prune);
     }
 
     private GmParamPublishView apply(String operator, String source, byte[] content,
                                      String reason, boolean dryRun, boolean notify, boolean force)
             throws IOException {
+        return apply(operator, source, content, reason, dryRun, notify, force, true);
+    }
+
+    /**
+     * 真正干活的那一段。
+     *
+     * @param prune {@code true} = 整表替换：库里本环境有、文件里没有的键要删掉
+     */
+    private GmParamPublishView apply(String operator, String source, byte[] content,
+                                     String reason, boolean dryRun, boolean notify, boolean force,
+                                     boolean prune) throws IOException {
         String env = params.env();
         String digest = sha256(content);
         List<ParamEntry> parsed = ParamsSnapshot.uniqueSorted(
@@ -219,11 +272,14 @@ public final class GmParamPublishService {
 
         Map<String, String> base = writer.currentBase(env);
         List<ParamEntry> changed = new ArrayList<ParamEntry>();
+        Set<String> keep = new LinkedHashSet<String>();
         int inserted = 0;
         int updated = 0;
         int unchanged = 0;
         for (ParamEntry row : parsed) {
-            String old = base.get(ConfigParamBaseWriter.baseKey(row.table(), row.key()));
+            String id = ConfigParamBaseWriter.baseKey(row.table(), row.key());
+            keep.add(id);
+            String old = base.get(id);
             if (old != null && old.equals(row.value())) {
                 unchanged++;
                 continue;
@@ -236,13 +292,33 @@ public final class GmParamPublishService {
             }
         }
 
+        // 整表替换的另一半：文件里没有的旧键。只取本环境的（base 本身就是按环境查的）。
+        List<ConfigParamBaseWriter.Ref> deletions = new ArrayList<ConfigParamBaseWriter.Ref>();
+        if (prune) {
+            for (Map.Entry<String, String> entry : base.entrySet()) {
+                if (keep.contains(entry.getKey())) {
+                    continue;
+                }
+                int sep = entry.getKey().indexOf('\u0000');
+                deletions.add(new ConfigParamBaseWriter.Ref(
+                        entry.getKey().substring(0, sep), entry.getKey().substring(sep + 1)));
+            }
+            deletions.sort(Comparator.comparing(ConfigParamBaseWriter.Ref::table)
+                    .thenComparing(ConfigParamBaseWriter.Ref::key));
+        }
+
         List<String> masked = masked(changed);
+        List<String> deletedIds = new ArrayList<String>(deletions.size());
+        for (ConfigParamBaseWriter.Ref ref : deletions) {
+            deletedIds.add(ref.table() + "." + ref.key());
+        }
         long nowMs = clock.getAsLong();
         if (dryRun) {
             return new GmParamPublishView(false, env, source, digest, parsed.size(),
-                    inserted, updated, unchanged, null, masked, List.of());
+                    inserted, updated, unchanged, deletions.size(), null, masked,
+                    List.of(), deletedIds, prune);
         }
-        if (changed.isEmpty()) {
+        if (changed.isEmpty() && deletions.isEmpty()) {
             // 没有变化就不写库。通知默认也跳过：否则每台会白刷一遍参数，
             // 日志里看起来像一次真实发布。force=true 是给「参数已经是最新的，
             // 但有台服没收到上一次通知」这种补通知用的，requestId 换一个即可。
@@ -250,14 +326,15 @@ public final class GmParamPublishService {
                     ? notifyPeers("params:force:" + nowMs, publish.peers())
                     : List.of();
             return new GmParamPublishView(true, env, source, digest, parsed.size(),
-                    0, 0, unchanged, null, masked, peers);
+                    0, 0, unchanged, 0, null, masked, peers, List.of(), prune);
         }
 
-        long batch = writer.publish(env, changed, source, digest, parsed.size(), operator,
-                reason == null ? "" : reason, nowMs);
+        long batch = writer.publish(env, changed, deletions, source, digest, parsed.size(),
+                operator, reason == null ? "" : reason, nowMs);
         return new GmParamPublishView(true, env, source, digest, parsed.size(),
-                inserted, updated, unchanged, batch, masked,
-                notify ? notifyPeers("params:" + batch, publish.peers()) : List.of());
+                inserted, updated, unchanged, deletions.size(), batch, masked,
+                notify ? notifyPeers("params:" + batch, publish.peers()) : List.of(),
+                deletedIds, prune);
     }
 
     /** 本次要写的键里，哪些正被生效覆盖遮蔽（写了也不会立刻生效）。 */
@@ -279,7 +356,9 @@ public final class GmParamPublishService {
             }
             masked.add(value.id() + "  被 override 遮蔽（" + value.override().operator()
                     + "，override=" + value.override().value()
-                    + "，到期 " + value.override().expireAtMs() + "）");
+                    + "，原因是 " + (value.override().reason().isEmpty()
+                            ? "(未写)" : value.override().reason())
+                    + "；覆盖长期生效，要让它失效须显式撤销）");
         }
         return masked;
     }

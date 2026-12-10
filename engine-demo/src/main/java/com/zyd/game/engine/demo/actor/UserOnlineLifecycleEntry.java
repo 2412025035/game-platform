@@ -3,9 +3,10 @@ package com.zyd.game.engine.demo.actor;
 import java.util.Objects;
 
 import com.zyd.game.actor.ActorKey;
+import com.zyd.game.actor.ActorLane;
 import com.zyd.game.actor.ActorLifecyclePolicy;
 import com.zyd.game.actor.ActorSubjectOfflinePolicy;
-import com.zyd.game.actor.ModuleActorEntry;
+import com.zyd.game.actor.ActorTypeEntry;
 
 /**
  * <b>示例：用户维度的 actor 在用户在线时不回收、离线后回收。</b>
@@ -46,11 +47,11 @@ import com.zyd.game.actor.ModuleActorEntry;
  * </ol>
  *
  * <h2>并发与生命周期</h2>
- * 入口类由业务在启动期创建一次（构造器会登记模块并申请并发额度，见 {@link ModuleActorEntry}），
+ * 入口类由业务在启动期创建一次（构造器会登记模块并申请并发额度，见 {@link ActorTypeEntry}），
  * 之后只读：{@link #onlineQuery} 是 final。{@code mailboxLifecyclePolicyOf} 会被<b>回收扫描</b>调用，
  * 每扫到一个 actor 建一个策略实例（一次分配、之后只读，见 {@link ActorSubjectOfflinePolicy} 的说明）。
  */
-public final class UserOnlineLifecycleEntry extends ModuleActorEntry {
+public final class UserOnlineLifecycleEntry extends ActorTypeEntry {
 
     /** 本示例模块名（actorId 第一段）。真实业务用它自己的模块名。 */
     public static final String MODULE = "demo_user_online";
@@ -67,11 +68,7 @@ public final class UserOnlineLifecycleEntry extends ModuleActorEntry {
     public static final long SERVER_OWNER_ID = 0L;
 
     /**
-     * 模块并发额度。
-     * <p>
-     * 示例里写死一个小数字：额度是"这个模块同时能干多少活"的声明，示例不该被
-     * {@code actor_runtime.xml} 的调参影响。真实业务若要按模块配置额度，传
-     * {@link ModuleActorEntry#MODULE_PERMIT_FROM_CONFIG} 并在 {@code <Module name="..."/>} 里写值。
+     * 类型级 cap：示例里写死一个小数字（只给实测热点用）。
      */
     private static final int MODULE_PERMIT = 8;
 
@@ -81,7 +78,7 @@ public final class UserOnlineLifecycleEntry extends ModuleActorEntry {
      * @param onlineQuery "用户是否在线"的取数口（<b>必须非阻塞本地查询</b>，见 {@link UserOnlineQuery}）
      */
     public UserOnlineLifecycleEntry(UserOnlineQuery onlineQuery) {
-        super(MODULE, MODULE_PERMIT);
+        super(MODULE, ActorLane.NORMAL, MODULE_PERMIT);
         this.onlineQuery = Objects.requireNonNull(onlineQuery, "onlineQuery");
     }
 
@@ -100,7 +97,7 @@ public final class UserOnlineLifecycleEntry extends ModuleActorEntry {
      */
     @Override
     protected ActorLifecyclePolicy mailboxLifecyclePolicyOf(ActorKey actorKey) {
-        if (!TYPE_USER.equals(actorKey.type()) || actorKey.id() == SERVER_OWNER_ID) {
+        if (!TYPE_USER.equals(actorKey.variant()) || actorKey.id() == SERVER_OWNER_ID) {
             return ActorLifecyclePolicy.ALWAYS_ALIVE;
         }
         return ActorSubjectOfflinePolicy.of("user-online", actorKey.id(), this::isSubjectRecyclable);

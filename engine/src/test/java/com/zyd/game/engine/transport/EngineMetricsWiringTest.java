@@ -90,30 +90,8 @@ public class EngineMetricsWiringTest {
 
     @Test
     public void metricsReceiveInboundOutboundAndRequestEvents() throws Throwable {
-        Path baseDir = Files.createTempDirectory("engine-metrics-base");
-        Path workspaceDir = Files.createTempDirectory("engine-metrics-workspace");
-        Path protoDir = Files.createTempDirectory("engine-metrics-proto");
-        CmdWireFixture.write(protoDir);
-        Files.writeString(baseDir.resolve("engine.yaml"), "host: \"127.0.0.1\"" + System.lineSeparator(),
-                StandardCharsets.UTF_8);
-        Files.writeString(baseDir.resolve("transport.yaml"), String.join(System.lineSeparator(),
-                "transportEngines:",
-                "  - className: \"" + TCPNettyEngine.class.getName() + "\"",
-                "    port: 0",
-                ""), StandardCharsets.UTF_8);
-        System.setProperty(SystemPropertyKeys.CONFIG_PATH, baseDir.toString());
-        System.setProperty(SystemPropertyKeys.WORKSPACE_CONFIG_PATH,
-                workspaceDir.resolve("workspace.yaml").toString());
-        System.setProperty(SystemPropertyKeys.PROTO_DESCRIPTOR_SET_PATH, protoDir.toString());
-        System.setProperty(SystemPropertyKeys.PROTO_MAPPING_PATH, protoDir.toString());
-
         RecordingMetrics metrics = new RecordingMetrics();
-        engine = new GameServerEngine();
-        engine.setMetrics(metrics);
-        engine.getConfig().execute();
-        engine.getMessageHandlerFactory().execute();
-        transportManager = engine.getTransportManager();
-        transportManager.execute();
+        startEngine(metrics);
 
         int port = transportManager.getTransportEngines().get(0).getBoundPort();
         Socket socket = new Socket();
@@ -154,12 +132,79 @@ public class EngineMetricsWiringTest {
                 metrics.sessionsClosed.get() > 0);
     }
 
+    /**
+     * 出站字节数必须等于<b>客户端在线上实际收到的整帧长度</b>（不是 body 长度，也不是估算值）。
+     *
+     * <p>
+     * <b>为什么用"和客户端读到的长度逐字节相等"作判据</b>：这个指标的用途是让运维算出
+     * 出口利用率与"压缩省了百分之几"（见 {@code docs/07-frame-compression.md} 七·七）。
+     * 一旦它少算 4 字节长度前缀、或多乘了收件人数，算出来的带宽就会偏 —— 而偏了的数字
+     * 比没有数字更糟（会让人按错的容量做决定）。所以判据必须与线上字节 1:1。
+     *
+     * <p>
+     * <b>1:1 敏感性验证</b>：把 {@code SessionManager.sendResponseToSession} 里的
+     * {@code frameBytes} 改成 {@code byteBuf.readableBytes() - 5}（漏掉帧头）→ 本条失败；
+     * 把上报移到 {@code writeOutByteBuf} 之后（此时 readerIndex 已推进）→ 本条同样失败（计成 0 被跳过）。
+     */
+    @Test
+    public void outboundBytesMatchWireBytes() throws Throwable {
+        RecordingMetrics metrics = new RecordingMetrics();
+        startEngine(metrics);
+
+        int port = transportManager.getTransportEngines().get(0).getBoundPort();
+        Socket socket = new Socket();
+        socket.connect(new InetSocketAddress("127.0.0.1", port), WAIT_MS);
+        socket.setSoTimeout(WAIT_MS);
+        int wireBytes;
+        try {
+            wireBytes = pingPongFrame(socket);
+        } finally {
+            socket.close();
+        }
+
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
+        while (metrics.outboundBytes.get() == 0 && System.nanoTime() < deadline) {
+            Thread.sleep(20);
+        }
+        assertEquals("出站字节数必须等于客户端收到的整帧长度（长度前缀 4 + 类型 1 + 体）："
+                        + "metric=" + metrics.outboundBytes.get() + ", wire=" + wireBytes,
+                wireBytes, metrics.outboundBytes.get());
+    }
+
+    /** 建引擎、读配置、挂传输层；只到"可以连上去"为止，不跑 {@code engine.start()}。 */
+    private void startEngine(EngineMetrics metrics) throws Throwable {
+        Path baseDir = Files.createTempDirectory("engine-metrics-base");
+        Path workspaceDir = Files.createTempDirectory("engine-metrics-workspace");
+        Path protoDir = Files.createTempDirectory("engine-metrics-proto");
+        CmdWireFixture.write(protoDir);
+        Files.writeString(baseDir.resolve("engine.yaml"), "host: \"127.0.0.1\"" + System.lineSeparator(),
+                StandardCharsets.UTF_8);
+        Files.writeString(baseDir.resolve("transport.yaml"), String.join(System.lineSeparator(),
+                "transportEngines:",
+                "  - className: \"" + TCPNettyEngine.class.getName() + "\"",
+                "    port: 0",
+                ""), StandardCharsets.UTF_8);
+        System.setProperty(SystemPropertyKeys.CONFIG_PATH, baseDir.toString());
+        System.setProperty(SystemPropertyKeys.WORKSPACE_CONFIG_PATH,
+                workspaceDir.resolve("workspace.yaml").toString());
+        System.setProperty(SystemPropertyKeys.PROTO_DESCRIPTOR_SET_PATH, protoDir.toString());
+        System.setProperty(SystemPropertyKeys.PROTO_MAPPING_PATH, protoDir.toString());
+
+        engine = new GameServerEngine();
+        engine.setMetrics(metrics);
+        engine.getConfig().execute();
+        engine.getMessageHandlerFactory().execute();
+        transportManager = engine.getTransportManager();
+        transportManager.execute();
+    }
+
     @Test
     public void noopMetricsIsTheSafeDefault() {
         EngineMetrics noop = EngineMetrics.NOOP;
         // 默认实现必须能被调用、且不抛异常（未注册时的路径）。
         noop.onInboundFrame(PING_PONG, 5);
         noop.onOutboundFrame(PING_PONG, 1);
+        noop.onOutboundBytes(5);
         noop.onRequestHandled(PING_PONG, 1L, true);
         noop.onRequestRejected();
         noop.onSessionOpened();
@@ -188,10 +233,39 @@ public class EngineMetricsWiringTest {
         return body[0] & 0xFF;
     }
 
+    /**
+     * 发一条心跳并返回<b>客户端实际读到的整帧字节数</b>（4 字节长度前缀 + 它声明的长度）。
+     * <p>
+     * 返回值直接与 {@code EngineMetrics.onOutboundBytes} 的口径对齐 —— 用它做断言，
+     * 才能保证"指标 = 线上字节"，而不是"指标 = 我以为的字节"。
+     */
+    private static int pingPongFrame(Socket socket) throws IOException {
+        OutputStream out = socket.getOutputStream();
+        out.write(new byte[]{0, 0, 0, 1, PING_PONG});
+        out.flush();
+        InputStream in = socket.getInputStream();
+        int length = 0;
+        for (int i = 0; i < 4; i++) {
+            int b = in.read();
+            assertTrue("读长度前缀时连接已结束", b >= 0);
+            length = (length << 8) | b;
+        }
+        assertTrue("响应长度不合理：" + length, length >= 1 && length <= 4096);
+        byte[] body = new byte[length];
+        int offset = 0;
+        while (offset < body.length) {
+            int read = in.read(body, offset, body.length - offset);
+            assertTrue("读响应体时连接已结束", read >= 0);
+            offset += read;
+        }
+        return 4 + length;
+    }
+
     /** 只记计数的指标实现（热路径上零分配）。 */
     private static final class RecordingMetrics implements EngineMetrics {
         final AtomicLong inboundFrames = new AtomicLong();
         final AtomicLong outboundFrames = new AtomicLong();
+        final AtomicLong outboundBytes = new AtomicLong();
         final AtomicLong handled = new AtomicLong();
         final AtomicLong failures = new AtomicLong();
         final AtomicLong rejections = new AtomicLong();
@@ -206,6 +280,11 @@ public class EngineMetricsWiringTest {
         @Override
         public void onOutboundFrame(byte msgType, int recipients) {
             outboundFrames.incrementAndGet();
+        }
+
+        @Override
+        public void onOutboundBytes(int bytes) {
+            outboundBytes.addAndGet(bytes);
         }
 
         @Override

@@ -45,16 +45,9 @@ public final class ActorRuntimeConfigTestAccess {
 	}
 
 	/**
-	 * 校验 {@code windowFactor}。我要求语义与加载期一致：非法值必须失败，不静默兜底。
+	 * 校验 {@code windowFactor}。语义与加载期一致：非法值必须失败，不静默兜底。
 	 */
 	public static void validateWindowFactor(int windowFactor) {
 		ActorRuntimeConfig.validateWindowFactor(windowFactor);
-	}
-
-	/**
-	 * 校验 {@code minWindowFactor}。我让它与加载期同一条判据，避免两处各写一份。
-	 */
-	public static void validateMinWindowFactor(int minWindowFactor) {
-		ActorRuntimeConfig.validateMinWindowFactor(minWindowFactor);
 	}
 }

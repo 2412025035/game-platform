@@ -52,22 +52,22 @@ import com.zyd.game.jdbc.Jdbc;
 public final class PlacementSwitchover {
 
     private static final String SELECT_LEASE =
-            "SELECT OwnerNodeId,OwnerEpoch,State FROM `game_unit_lease` WHERE ZoneResourceId=?";
+            "SELECT OwnerNodeId,OwnerEpoch,State FROM `game_unit_lease` WHERE ZoneUnitId=?";
 
     private static final String MARK_DRAINING =
             "UPDATE `game_unit_lease` SET State='DRAINING', UpdatedAtMs=?"
-                    + " WHERE ZoneResourceId=? AND OwnerEpoch=? AND State='ACTIVE'";
+                    + " WHERE ZoneUnitId=? AND OwnerEpoch=? AND State='ACTIVE'";
 
     private static final String COMPLETE_HANDOFF =
             // LeaseExpireAtMs=0 = 当前不续租；接入租约续期后改为 now + ttl。
             "UPDATE `game_unit_lease` SET OwnerNodeId=?, OwnerEpoch=OwnerEpoch+1, State='ACTIVE',"
                     + " LeaseExpireAtMs=0, UpdatedAtMs=?"
-                    + " WHERE ZoneResourceId=? AND OwnerEpoch=? AND State='FLUSHED'";
+                    + " WHERE ZoneUnitId=? AND OwnerEpoch=? AND State='FLUSHED'";
 
     private static final String FORCE_HANDOFF =
             "UPDATE `game_unit_lease` SET OwnerNodeId=?, OwnerEpoch=OwnerEpoch+1, State='ACTIVE',"
                     + " LeaseExpireAtMs=0, UpdatedAtMs=?"
-                    + " WHERE ZoneResourceId=? AND OwnerEpoch=?";
+                    + " WHERE ZoneUnitId=? AND OwnerEpoch=?";
 
     private PlacementSwitchover() {
     }
@@ -119,7 +119,7 @@ public final class PlacementSwitchover {
 
         Lease current = readLease(jdbc, options.unitId);
         if (current == null) {
-            throw new IllegalArgumentException("game_unit_lease 里没有 ZoneResourceId=" + options.unitId
+            throw new IllegalArgumentException("game_unit_lease 里没有 ZoneUnitId=" + options.unitId
                     + " 的行：先接入租约表（06-resource.schema.sql）并写入初始 ACTIVE 行");
         }
         long expectedEpoch = options.epoch > 0 ? options.epoch : current.ownerEpoch;
@@ -256,7 +256,7 @@ public final class PlacementSwitchover {
         System.err.println("用法：PlacementSwitchover [--credentials=<properties>] --unit=<id> --target=<nodeId>");
         System.err.println("                        [--epoch=<expected>] [--timeout-ms=60000] [--poll-ms=1000]");
         System.err.println("                        [--dry-run] [--force]");
-        System.err.println("  --unit       合服单元 id（game_unit_lease.ZoneResourceId）");
+        System.err.println("  --unit       合服单元 id（game_unit_lease.ZoneUnitId）");
         System.err.println("  --target     目标节点 id（nodeconfig.NodeId）");
         System.err.println("  --epoch      期望代次；不写则读当前行");
         System.err.println("  --force      跳过 DRAINING/FLUSHED 等待，直接推进 epoch 与 owner（可能丢未刷数据）");

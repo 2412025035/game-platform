@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  线程池版 actor 的默认运行时配置（随本模块发布）。
+
+  2026-12-10 起放在 src/main/resources，不再只放 src/test/resources：
+  - 好处：模块用例与消费方读的是同一份文件，不会再出现「测试那份单独维护、与发布的悄悄分叉」；
+  - 代价：同一个 classpath 上同名资源只有一个能生效（取决于顺序）。消费方在自己模块的
+    src/main/resources 里放一份就会覆盖本模块这份 —— 这是有意的覆盖方式。
+    为了不让「哪份生效」变成静默事实，ActorRuntimeConfig 启动时会打印实际生效的那一份，
+    并在发现多于 1 份时打 WARN 列出全部副本。
+
+  这里只放「够用且合法」的默认值，不放任何测试专用内容：
+  - 每个已登记的 lane 必须恰好写一个窗口来源（window 或 windowFactor），两者都写或都缺都启动失败；
+  - Type 必须对应一个已登记的类型，否则启动期失败 —— 所以默认值里一条 Type 都不写；
+  - Common 上的 sharedWorkerPoolSize / sharedWorkerQueueCapacity 是线程池版独有旋钮：
+    它既是全进程真正并行的 mailbox 上限，也是窗口推导的封顶值。
+-->
+<ActorRuntimeConfig>
+
+    <Common readyQueueCapacity="65536"
+            sharedWorkerPoolSize="512"
+            sharedWorkerQueueCapacity="2048"/>
+
+    <Lane name="CRITICAL" window="64" maxMessagesPerSchedule="24" mailboxCapacity="4096" lifecycle="ALWAYS_ALIVE"/>
+    <Lane name="NORMAL" windowFactor="32" maxMessagesPerSchedule="24" lifecycle="ALWAYS_ALIVE"/>
+    <Lane name="BEST_EFFORT" window="32" maxMessagesPerSchedule="12" lifecycle="ALWAYS_ALIVE"/>
+
+</ActorRuntimeConfig>

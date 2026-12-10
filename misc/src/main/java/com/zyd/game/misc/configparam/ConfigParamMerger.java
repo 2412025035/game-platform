@@ -10,20 +10,23 @@ import java.util.TreeMap;
  * <b>把 base 与覆盖合并成生效值</b>：{@code 生效值 = override ?? base}。
  *
  * <p><b>定位</b>：纯函数，不碰数据库。{@link JdbcConfigParamStore} 只负责两条查询，
- * 合并规则全在这里 —— 这样「覆盖优先、到期失效、撤销失效、重复覆盖报错」这几条
+ * 合并规则全在这里 —— 这样「覆盖优先、撤销失效、重复覆盖报错」这几条
  * 都能在没有库的机器上被用例覆盖（真库用例只补「列名与 SQL 对不对」）。
  *
- * <h2>四条规则（写错都不会报错，只会让线上值不对）</h2>
+ * <h2>三条规则（写错都不会报错，只会让线上值不对）</h2>
  * <ul>
  * <li><b>覆盖优先</b>：同一 {@code (表, 键)} 同时有 base 与生效覆盖时，取覆盖值。</li>
- * <li><b>到期即失效</b>：判据是 {@code expireAtMs > nowMs}，<b>不看</b>库里的 {@code IsActive}。
- * 清理任务可能没跑，按 {@code IsActive} 判定会把过期覆盖当成生效。</li>
  * <li><b>只有覆盖、没有 base 的键也保留</b>：GM 可以先给「导出还不知道」的键设覆盖。
  * 丢掉它会让 GM 的动作静默无效（GM 以为改了，线上没变）。这种行的 {@code baseValue} 是
  * {@code null}，与「base 是空串」区分。</li>
  * <li><b>同一键出现两条生效覆盖直接抛</b>：MySQL 5.7 没有部分索引，这条只能靠代码守。
  * 随便挑一条会让读取结果「看起来正常」，而实际上谁生效取决于行的顺序。</li>
  * </ul>
+ *
+ * <h2>为什么不再按时间过滤（2026-12-10）</h2>
+ * 覆盖不再自动到期（理由见 {@link ConfigParamOverride}），所以这里没有任何时间判据 ——
+ * 「生效与否」只由库里的 {@code IsActive} 决定，且那一个标记只有一个写者（GM 的撤销）。
+ * 去掉时间判据顺带消掉了「同一键两条都还没到期」这种只能靠时间分辨的状态。
  *
  * <p><b>为什么排序输出</b>：结果按 {@code (表, 键)} 升序。GM 页面与日志要能对比两次快照，
  * 顺序不固定的话 diff 里全是噪声。
@@ -38,17 +41,15 @@ public final class ConfigParamMerger {
     /**
      * 合并 base 与覆盖。
      *
-     * @param base       {@code config_param} 的行（同一环境）
-     * @param overrides  {@code config_override} 的行；<b>调用方应只传 {@code IsActive = 1} 的行</b>，
-     *                   本方法只再按到期时刻过滤一次（两个条件都要满足，理由见类注释）
-     * @param nowMs      判定到期用的时刻（epoch 毫秒）；由调用方给，便于用例固定时间
+     * @param base      {@code config_param} 的行（同一环境）
+     * @param overrides {@code config_override} 的行；<b>调用方应只传 {@code IsActive = 1} 的行</b>
+     *                  —— 撤销只由 GM 写，读到 {@code IsActive = 0} 的行说明查询条件漏了
      * @return 按 {@code (表, 键)} 升序的生效值列表
      * @throws IllegalStateException base 里同一键出现两次，或同一键有两条生效覆盖
      */
     public static List<ConfigParamValue> merge(
             List<ConfigParamBase> base,
-            List<ConfigParamOverride> overrides,
-            long nowMs) {
+            List<ConfigParamOverride> overrides) {
 
         Map<Key, ConfigParamBase> baseByKey = new LinkedHashMap<Key, ConfigParamBase>(base.size() * 2);
         for (ConfigParamBase row : base) {
@@ -64,9 +65,6 @@ public final class ConfigParamMerger {
         Map<Key, ConfigParamOverride> activeOverrides =
                 new LinkedHashMap<Key, ConfigParamOverride>(overrides.size() * 2);
         for (ConfigParamOverride override : overrides) {
-            if (!override.isActiveAt(nowMs)) {
-                continue;
-            }
             Key key = new Key(override.table(), override.key());
             ConfigParamOverride clash = activeOverrides.put(key, override);
             if (clash != null) {

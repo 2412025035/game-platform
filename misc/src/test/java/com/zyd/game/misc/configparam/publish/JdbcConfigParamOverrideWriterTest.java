@@ -23,6 +23,10 @@ import com.zyd.game.misc.PlatformConfigFixture;
  * 假库（H2 之类）在「条件更新返回几行」「同一键多行历史」这两件事上给不出生产同款答案，
  * 而这两件事正是「同一键同时只有一条生效覆盖」的全部依据。
  *
+ * <h2>2026-12-10：到期那两条已删除</h2>
+ * 覆盖不再有 {@code ExpireAtMs}，所以 {@code expiredTargetIsRejectedBeforeWriting} 整条删掉；
+ * 同时新增 {@code createdAtIsWritten}（页面要显示「已生效多久」，那一列必须真的写进去）。
+ *
  * <h2>夹具</h2>
  * 建库与建表由 {@link PlatformConfigFixture} 负责（与读取侧、玩法配置那两组用例共用），
  * 测试库是 {@code platform_test_configparam_publish}，<b>不会碰生产库</b>。
@@ -52,20 +56,19 @@ public class JdbcConfigParamOverrideWriterTest {
     }
 
     private static List<Map<String, Object>> rows() {
-        return jdbc.query("SELECT Id, ParamValue, Operator, IsActive, ExpireAtMs FROM config_override"
+        return jdbc.query("SELECT Id, ParamValue, Operator, IsActive, CreatedAtMs FROM config_override"
                         + " ORDER BY Id",
                 resultSet -> Map.<String, Object>of(
                         "id", resultSet.getLong(1),
                         "value", resultSet.getString(2),
                         "operator", resultSet.getString(3),
                         "active", resultSet.getInt(4),
-                        "expireAtMs", resultSet.getLong(5)));
+                        "createdAtMs", resultSet.getLong(5)));
     }
 
     @Test
     public void firstOverrideRevokesNothingAndIsActive() {
-        int revoked = writer.override(ENV, "activity", "openCost", "180", "ops", "工单 A-1",
-                NOW, NOW + 86_400_000L);
+        int revoked = writer.override(ENV, "activity", "openCost", "180", "ops", "工单 A-1", NOW);
 
         assertEquals("第一次写没有旧覆盖可撤销", 0, revoked);
         List<Map<String, Object>> rows = rows();
@@ -76,10 +79,17 @@ public class JdbcConfigParamOverrideWriterTest {
     }
 
     @Test
+    public void createdAtIsWrittenSoThePageCanShowItsAge() {
+        writer.override(ENV, "activity", "openCost", "180", "ops", "工单 A-1", NOW);
+
+        assertEquals("写入时刻必须落库（否则页面算不出「已生效多久」）",
+                NOW, rows().get(0).get("createdAtMs"));
+    }
+
+    @Test
     public void secondOverrideRevokesTheOldOneAndKeepsHistory() {
-        writer.override(ENV, "activity", "openCost", "180", "ops", "第一次", NOW, NOW + 86_400_000L);
-        int revoked = writer.override(ENV, "activity", "openCost", "170", "ops", "第二次",
-                NOW + 1000L, NOW + 86_400_000L);
+        writer.override(ENV, "activity", "openCost", "180", "ops", "第一次", NOW);
+        int revoked = writer.override(ENV, "activity", "openCost", "170", "ops", "第二次", NOW + 1000L);
 
         assertEquals("旧的那条要被撤销", 1, revoked);
         List<Map<String, Object>> rows = rows();
@@ -91,7 +101,7 @@ public class JdbcConfigParamOverrideWriterTest {
 
     @Test
     public void revokeTurnsOffActiveRowWithoutDeletingIt() {
-        writer.override(ENV, "activity", "openCost", "180", "ops", "工单 A-1", NOW, NOW + 86_400_000L);
+        writer.override(ENV, "activity", "openCost", "180", "ops", "工单 A-1", NOW);
 
         int revoked = writer.revoke(ENV, "activity", "openCost");
 
@@ -109,11 +119,10 @@ public class JdbcConfigParamOverrideWriterTest {
 
     @Test
     public void otherEnvironmentsAreUntouched() {
-        writer.override(ENV, "activity", "openCost", "180", "ops", "dev 的", NOW, NOW + 86_400_000L);
-        writer.override("prod", "activity", "openCost", "999", "ops", "prod 的", NOW, NOW + 86_400_000L);
+        writer.override(ENV, "activity", "openCost", "180", "ops", "dev 的", NOW);
+        writer.override("prod", "activity", "openCost", "999", "ops", "prod 的", NOW);
 
-        int revoked = writer.override(ENV, "activity", "openCost", "170", "ops", "dev 改",
-                NOW + 1000L, NOW + 86_400_000L);
+        int revoked = writer.override(ENV, "activity", "openCost", "170", "ops", "dev 改", NOW + 1000L);
 
         assertEquals("只撤销本环境的那条", 1, revoked);
         long prodActive = jdbc.query("SELECT COUNT(*) FROM config_override"
@@ -123,23 +132,23 @@ public class JdbcConfigParamOverrideWriterTest {
     }
 
     @Test
-    public void expiredTargetIsRejectedBeforeWriting() {
-        try {
-            writer.override(ENV, "activity", "openCost", "180", "ops", "过期目标", NOW, NOW);
-            fail("写一条已经到期的覆盖没有意义，入口就该拒（否则「保存成功但没生效」）");
-        } catch (IllegalArgumentException e) {
-            assertTrue(e.getMessage(), e.getMessage().contains("到期时刻必须晚于当前时刻"));
-        }
-        assertEquals("拒掉之后库里不能留行", 0, rows().size());
-    }
-
-    @Test
     public void blankOperatorIsRejected() {
         try {
-            writer.override(ENV, "activity", "openCost", "180", " ", "工单", NOW, NOW + 86_400_000L);
+            writer.override(ENV, "activity", "openCost", "180", " ", "工单", NOW);
             fail("没有操作员的覆盖无法追责");
         } catch (IllegalArgumentException e) {
             assertTrue(e.getMessage(), e.getMessage().contains("操作员"));
         }
+    }
+
+    @Test
+    public void nullValueIsRejected() {
+        try {
+            writer.override(ENV, "activity", "openCost", null, "ops", "工单", NOW);
+            fail("覆盖值不能为 null（空串才是合法的「清空」）");
+        } catch (IllegalArgumentException e) {
+            assertTrue(e.getMessage(), e.getMessage().contains("null"));
+        }
+        assertEquals("被拒的写入不能留行", 0, rows().size());
     }
 }

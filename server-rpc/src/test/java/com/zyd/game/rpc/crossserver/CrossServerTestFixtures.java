@@ -9,7 +9,7 @@ import com.zyd.game.misc.warzone.WarZoneRule;
 import com.zyd.game.misc.warzone.WarZoneSnapshot;
 import com.zyd.game.misc.zone.ZoneDefinition;
 import com.zyd.game.misc.zone.ZoneDirectorySnapshot;
-import com.zyd.game.misc.zone.ZoneResourceDefinition;
+import com.zyd.game.misc.zone.ZoneUnitDefinition;
 import com.zyd.game.misc.zone.ZoneStatus;
 import com.zyd.game.rpc.core.RpcServer;
 import com.zyd.game.rpc.warzone.WarZoneQueryService;
@@ -41,10 +41,10 @@ final class CrossServerTestFixtures {
     /** 两个服（1、2）同属一个组（组号 0）；生效区间覆盖「现在」并开放终点。 */
     static WarZoneSnapshot snapshot(long now) {
         List<ZoneDefinition> zones = new ArrayList<>();
-        List<ZoneResourceDefinition> resources = new ArrayList<>();
+        List<ZoneUnitDefinition> resources = new ArrayList<>();
         for (int zoneId = 1; zoneId <= 2; zoneId++) {
             zones.add(new ZoneDefinition(zoneId, "zone-" + zoneId, 0L, ZoneStatus.OPEN, zoneId, null));
-            resources.add(new ZoneResourceDefinition(zoneId, List.of(zoneId)));
+            resources.add(new ZoneUnitDefinition(zoneId, List.of(zoneId)));
         }
         ZoneDirectorySnapshot directory = new ZoneDirectorySnapshot(1L, 0L, zones, resources);
         PartitionPlan plan = WarZonePartitionCalculator.plan(

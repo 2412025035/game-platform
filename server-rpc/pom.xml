@@ -134,6 +134,17 @@
             <artifactId>junit</artifactId>
             <scope>test</scope>
         </dependency>
+        <!--
+          仅测试用：`TestDatabases` 支持「读现成的 Spring 配置」这条路
+          （`-Dplatform.db.config=gm/src/main/resources/application.yml`），要解析 YAML 里的
+          `gm.audit.jdbc.url` 这类键。版本由父 pom 的 dependencyManagement 统一（与 engine 同一个 2.7），
+          不引入新的版本来源。
+        -->
+        <dependency>
+            <groupId>org.yaml</groupId>
+            <artifactId>snakeyaml</artifactId>
+            <scope>test</scope>
+        </dependency>
         <!-- 日志绑定只给用例：`WarZonePublishProcess` 启动期会拒绝「没有 slf4j 绑定」的运行
              （没有绑定时 tick 日志与告警全部进 NOP），所以它的子进程用例必须带一个真绑定。
              生产侧仍由部署方提供绑定（log4j-slf4j2-impl / logback），本模块只依赖门面。 -->

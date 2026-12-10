@@ -3,10 +3,10 @@ package com.zyd.game.actor.internal;
 import com.zyd.game.actor.ActorEntryTestAccess;
 
 import com.zyd.game.actor.ActorKey;
-import com.zyd.game.actor.ActorRuntimeProfile;
+import com.zyd.game.actor.ActorLane;
 import com.zyd.game.actor.ManagedActor;
-import com.zyd.game.actor.ModuleActorEntry;
-import com.zyd.game.actor.StatefulModuleActorEntry;
+import com.zyd.game.actor.ActorTypeEntry;
+import com.zyd.game.actor.StatefulActorTypeEntry;
 
 import org.junit.Test;
 
@@ -25,7 +25,7 @@ import static org.junit.Assert.fail;
  * 这条契约是有状态入口注入类型安全的前提（泛型在运行期被擦除，框架无法自行判断 {@code A}）。
  * 以前它只写在注释里，而代码是反向的：同 module 二次登记会<b>静默覆盖</b> actor 工厂，未登记的 module 会
  * <b>静默回退</b>到全局档位（档位、模块许可、邮箱参数一起退化成默认值）。本用例锁住新的 fail-fast 语义，
- * 以及入口侧"type 段自检"（{@link ModuleActorEntry#requireActorType}）这条可诊断的护栏。
+ * 以及入口侧"type 段自检"（{@link ActorTypeEntry#requireActorType}）这条可诊断的护栏。
  * <p>
  * 说明：<b>工厂产出类型不符</b>这件事在良好类型下不可达（{@code createActor} 的返回类型就是 {@code A}，
  * 类型令牌也要求 {@code Class<A>}，编译器都挡得住）；因此这里不去构造"原始类型绕过"的怪例，
@@ -136,27 +136,27 @@ public class ActorModuleContractTest {
     /**
      * 声明 GLOBAL 档位的入口，用于模块冲突校验。
      */
-    private static final class FirstContractEntry extends ModuleActorEntry {
+    private static final class FirstContractEntry extends ActorTypeEntry {
         private FirstContractEntry() {
-            super(CONFLICT_MODULE, 2);
+            super(CONFLICT_MODULE, ActorLane.NORMAL, 2);
         }
     }
 
     /**
      * 与 {@link FirstContractEntry} 抢同一个 module 的另一个入口类。
      */
-    private static final class SecondContractEntry extends ModuleActorEntry {
+    private static final class SecondContractEntry extends ActorTypeEntry {
         private SecondContractEntry() {
-            super(CONFLICT_MODULE, 2);
+            super(CONFLICT_MODULE, ActorLane.NORMAL, 2);
         }
     }
 
     /**
      * 同一入口类反复实例化（模拟"启动期 bootstrap + 业务首次访问"各自触发一次登记）。
      */
-    private static final class SameClassEntry extends ModuleActorEntry {
+    private static final class SameClassEntry extends ActorTypeEntry {
         private SameClassEntry() {
-            super(SAME_CLASS_MODULE, 2);
+            super(SAME_CLASS_MODULE, ActorLane.NORMAL, 2);
         }
 
         private static ActorKey key(long id) {
@@ -166,11 +166,11 @@ public class ActorModuleContractTest {
 
     /**
      * 会自检 type 段的有状态入口（生产模块的写法：{@code createActor} 第一行调用
-     * {@link ModuleActorEntry#requireActorType}）。
+     * {@link ActorTypeEntry#requireActorType}）。
      */
-    private static final class TypeAssertingEntry extends StatefulModuleActorEntry<ContractActor> {
+    private static final class TypeAssertingEntry extends StatefulActorTypeEntry<ContractActor> {
         private TypeAssertingEntry() {
-            super(TYPE_ASSERT_MODULE, ActorRuntimeProfile.GLOBAL, ContractActor.class, 2);
+            super(TYPE_ASSERT_MODULE, ActorLane.NORMAL, ContractActor.class, 2);
         }
 
         @Override

@@ -78,8 +78,8 @@ public class WarZonePublishProcessTest {
                 jdbc.update("DELETE FROM " + table + " WHERE Purpose = ?", purpose);
             }
             Jdbc fixture = new Jdbc(TestDatabases.fixtureSchema());
-            fixture.update("DELETE FROM ZoneConfig");
-            fixture.update("DELETE FROM ZoneResource");
+            fixture.update("DELETE FROM zoneconfig");
+            fixture.update("DELETE FROM zoneunit");
         }
         for (Path file : tempFiles) {
             Files.deleteIfExists(file);
@@ -212,7 +212,7 @@ public class WarZonePublishProcessTest {
         seedDirectory(fixture);
         int port = freePort();
 
-        Properties properties = completeProperties(db.getProperty("url"), db.getProperty("user"),
+        Properties properties = completeProperties(TestDatabases.warzoneUrl(), db.getProperty("user"),
                 db.getProperty("password", ""), db.getProperty("driver", "com.mysql.cj.jdbc.Driver"));
         properties.setProperty(PublishProcessConfig.KEY_GRPC_PORT, Integer.toString(port));
         properties.setProperty(PublishProcessConfig.KEY_TICK_INTERVAL_MS, "200");
@@ -277,7 +277,7 @@ public class WarZonePublishProcessTest {
         long nextFromMs = schedule.nextAfter(System.currentTimeMillis()).effectiveFromMs();
         String fromArg = "--from-ms=" + nextFromMs;
 
-        Properties properties = completeProperties(db.getProperty("url"), db.getProperty("user"),
+        Properties properties = completeProperties(TestDatabases.warzoneUrl(), db.getProperty("user"),
                 db.getProperty("password", ""), db.getProperty("driver", "com.mysql.cj.jdbc.Driver"));
         Path config = writeConfig(toText(properties));
 
@@ -296,7 +296,7 @@ public class WarZonePublishProcessTest {
         assertEquals("幂等命中不能产生新版本", firstVersion, maxVersion(warzone));
 
         // 改目录内容（加一个停用的服 → 内容哈希变 → 摘要变），同期重发就不该再是幂等。
-        new Jdbc(fixture).update("INSERT INTO ZoneConfig(ZoneId, Name, ZoneResourceId, OpenDateTime, IsUsing, "
+        new Jdbc(fixture).update("INSERT INTO zoneconfig(ZoneId, Name, ZoneUnitId, OpenDateTime, IsUsing, "
                 + "RunStartDateTime, RunEndDateTime) VALUES(?, ?, ?, NOW() - INTERVAL 30 DAY, 0, NULL, NULL)",
                 Integer.valueOf(3), "zone3", Integer.valueOf(1));
 
@@ -342,12 +342,12 @@ public class WarZonePublishProcessTest {
     /** 测试库只放两个 OPEN 服，且同属一个合服单元（显式名单要求覆盖全部 OPEN 服）。 */
     private static void seedDirectory(DataSource fixture) {
         Jdbc jdbc = new Jdbc(fixture);
-        jdbc.update("DELETE FROM ZoneConfig");
-        jdbc.update("DELETE FROM ZoneResource");
-        jdbc.update("INSERT INTO ZoneResource(ZoneResourceId, ZoneDbName) VALUES(?, ?)",
+        jdbc.update("DELETE FROM zoneconfig");
+        jdbc.update("DELETE FROM zoneunit");
+        jdbc.update("INSERT INTO zoneunit(ZoneUnitId, ZoneDbName) VALUES(?, ?)",
                 Integer.valueOf(1), "db_zone_1");
         for (int zoneId : new int[] {1, 2}) {
-            jdbc.update("INSERT INTO ZoneConfig(ZoneId, Name, ZoneResourceId, OpenDateTime, IsUsing, "
+            jdbc.update("INSERT INTO zoneconfig(ZoneId, Name, ZoneUnitId, OpenDateTime, IsUsing, "
                             + "RunStartDateTime, RunEndDateTime) VALUES(?, ?, ?, NOW() - INTERVAL 30 DAY, 1, "
                             + "NULL, NULL)",
                     Integer.valueOf(zoneId), "区服" + zoneId, Integer.valueOf(1));

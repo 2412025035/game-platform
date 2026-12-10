@@ -239,7 +239,7 @@ public class GameServerEngine implements ServerContext, SessionRuntimeView {
 	 * 额度仍用 {@code Common.moduleMaxConcurrentTasks}，而启动日志的
 	 * {@code source=default(Common)} 与"故意没配"逐字一样 —— 连"配了"这个事实都看不出来。
 	 * <p>
-	 * <b>为什么放在这里</b>：模块是陆续登记的（每个 {@code ModuleActorEntry} 构造时登记一个），
+	 * <b>为什么放在这里</b>：模块是陆续登记的（每个 {@code ActorTypeEntry} 构造时登记一个），
 	 * 在第一个模块登记时查会把还没登记的模块全报成"配了没生效"。
 	 * {@code listCommand.execute()} 返回时命令链已经跑完，模块集合就稳定了。
 	 * <p>
@@ -308,7 +308,7 @@ public class GameServerEngine implements ServerContext, SessionRuntimeView {
 			this.serverObserverManager.beforeServerStart();
 			try {
 				listCommand.execute();
-				// 命令链跑完 = 所有模块都登记完了（模块是各自 ModuleActorEntry 构造时登记的），
+				// 命令链跑完 = 所有模块都登记完了（模块是各自 ActorTypeEntry 构造时登记的），
 				// 此时才能安全地做"配置里配了、但没有任何模块登记"的自检 —— 早了会误报，
 				// 晚了（或只在周期上报里做）在默认配置下永远不会发生。
 				auditActorModuleConfiguration();

@@ -108,12 +108,12 @@ public final class ActorMailbox {
      * 这样等待不占并发窗口，代价是同模块的两个邮箱不会交替执行同一片里的不同消息（对串行语义无影响，
      * 因为同 actor 本来就串行，跨 actor 之间本来也没有顺序保证）。
      * <p>
-     * 类型是 {@link ModulePermitGate} 而不是裸 {@code Semaphore}：闸门顺带记录<b>区间峰值</b>，
-     * 否则 60 秒一次的瞬时采样看不到微秒级的消息（详见 {@link ModulePermitGate} 的类注释）。
+     * 类型是 {@link TypePermitGate} 而不是裸 {@code Semaphore}：闸门顺带记录<b>区间峰值</b>，
+     * 否则 60 秒一次的瞬时采样看不到微秒级的消息（详见 {@link TypePermitGate} 的类注释）。
      * 峰值更新就发生在 {@link #tryAcquireModulePermit()} 里，热路径上只多一次
      * {@code AtomicInteger.accumulateAndGet}，没有额外分配与加锁。
      */
-    private final ModulePermitGate modulePermit;
+    private final TypePermitGate typePermit;
     /**
      * 本邮箱当前是否登记在该模块的等待队列里（Phase 3）。
      * <p>
@@ -205,7 +205,7 @@ public final class ActorMailbox {
             String actorId,
             ActorLifecyclePolicy lifecyclePolicy,
             int mailboxCapacity,
-            ModulePermitGate modulePermit,
+            TypePermitGate typePermit,
             ActorFactory<?> actorFactory
     ) {
         this.owner = owner;
@@ -216,7 +216,7 @@ public final class ActorMailbox {
         this.trackLastActiveMillis = this.lifecyclePolicy.needsLastActiveMillis();
         this.mailboxCapacity = Math.max(1, mailboxCapacity);
         this.queue = new ArrayDeque<>();
-        this.modulePermit = modulePermit;
+        this.typePermit = typePermit;
         this.actorFactory = actorFactory;
     }
 
@@ -342,24 +342,24 @@ public final class ActorMailbox {
      * @return true 表示已持有（或该邮箱未绑定模块许可）
      */
     boolean tryAcquireModulePermit() {
-        return modulePermit == null || modulePermit.tryAcquire();
+        return typePermit == null || typePermit.tryAcquire();
     }
 
     /**
      * 取模块许可；拿不到就登记到该模块的等待队列（Phase 3）。
      * <p>
      * 与 {@link #tryAcquireModulePermit()} 的区别：失败时<b>不 park、不回 ready 队列</b>，
-     * 而是把本邮箱挂到 {@link ModulePermitGate} 的等待队列；模块许可 <b>release 时</b>会弹出一个
+     * 而是把本邮箱挂到 {@link TypePermitGate} 的等待队列；模块许可 <b>release 时</b>会弹出一个
      * 等待者并重新入 ready 队列（见 {@link #wakeFromModuleWaitQueue()}）。
      * 这样等待既不占 ready 队列、也不占并发窗口，而且不会 1ms 睡一下拖慢同 runtime 的其它模块。
      *
      * @return true 表示已持有许可（可继续派发）；false 表示已登记等待队列（本次让出）
      */
     boolean acquireModulePermitOrPark() {
-        if (modulePermit == null) {
+        if (typePermit == null) {
             return true;
         }
-        if (modulePermit.tryAcquire()) {
+        if (typePermit.tryAcquire()) {
             return true;
         }
         if (!inModuleWaitQueue.compareAndSet(false, true)) {
@@ -367,7 +367,7 @@ public final class ActorMailbox {
             return false;
         }
         // 锁内二次获取：若期间许可被归还，这里直接拿到、不必入队（避免丢唤醒）。
-        if (modulePermit.tryAcquireOrPark(this)) {
+        if (typePermit.tryAcquireOrPark(this)) {
             inModuleWaitQueue.set(false);
             return true;
         }
@@ -377,7 +377,7 @@ public final class ActorMailbox {
     /**
      * 被模块许可释放方唤醒：清等待标记并重新入 ready 队列。
      * <p>
-     * 只在 {@link ModulePermitGate#releaseAndPollWaiter()} 之后调用；若本邮箱已退休或 runtime 已关闭，
+     * 只在 {@link TypePermitGate#releaseAndPollWaiter()} 之后调用；若本邮箱已退休或 runtime 已关闭，
      * 直接放弃（关闭路径会统一 fail 残留消息）。
      */
     void wakeFromModuleWaitQueue() {
@@ -394,7 +394,7 @@ public final class ActorMailbox {
      * 模块是否还有富余许可、且没有等待者。给自续跑做只读判定（见 {@code canSelfContinueNow}）。
      */
     boolean hasSpareModulePermit() {
-        return modulePermit == null || modulePermit.hasSparePermit();
+        return typePermit == null || typePermit.hasSparePermit();
     }
 
     /**
@@ -403,10 +403,10 @@ public final class ActorMailbox {
      * 我要求"归还 + 唤醒"成对：漏唤醒会让等待者永久沉睡（它已不在 ready 队列、也没有别的事件把它拉回来）。
      */
     void releaseModulePermit() {
-        if (modulePermit == null) {
+        if (typePermit == null) {
             return;
         }
-        ActorMailbox next = modulePermit.releaseAndPollWaiter();
+        ActorMailbox next = typePermit.releaseAndPollWaiter();
         if (next != null) {
             next.wakeFromModuleWaitQueue();
         }
@@ -514,8 +514,8 @@ public final class ActorMailbox {
         retired = true;
         // 退休的邮箱不能留在模块等待队列里：否则它永远占着一个"等待者"位置、
         // 每次 release 都会把它取出来唤醒（而它已 retired，wake 会直接放弃），白白消耗唤醒。
-        if (modulePermit != null) {
-            modulePermit.removeWaiter(this);
+        if (typePermit != null) {
+            typePermit.removeWaiter(this);
         }
         inModuleWaitQueue.set(false);
         owner.onMailboxRetired(this);
@@ -1236,8 +1236,8 @@ public final class ActorMailbox {
             running.set(false);
             inReadyQueue.set(false);
             overflowQueued.set(false);
-            if (modulePermit != null) {
-                modulePermit.removeWaiter(this);
+            if (typePermit != null) {
+                typePermit.removeWaiter(this);
             }
             inModuleWaitQueue.set(false);
         } finally {

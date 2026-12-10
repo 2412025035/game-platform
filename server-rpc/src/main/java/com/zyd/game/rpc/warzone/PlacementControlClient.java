@@ -84,6 +84,15 @@ public final class PlacementControlClient implements AutoCloseable {
 
     /** 上报刷库完成；返回切换后的代次（未切换为空）。 */
     public Optional<Long> reportFlushed(ShardKey key, long ownerEpoch) {
+        return reportFlushed(key, ownerEpoch, "");
+    }
+
+    /**
+     * 上报刷库完成，并带上<b>状态摘要</b>供新主对账。
+     *
+     * @param stateDigest 原主算出的状态摘要；空串 = 该玩法不支持对账（退化为只靠顺序保证）
+     */
+    public Optional<Long> reportFlushed(ShardKey key, long ownerEpoch, String stateDigest) {
         Objects.requireNonNull(key, "key");
         Descriptors.Descriptor request = WarZoneProto.reportFlushedRequest();
         DynamicMessage response = channel.call(WarZoneMethods.REPORT_FLUSHED,
@@ -93,6 +102,8 @@ public final class PlacementControlClient implements AutoCloseable {
                         .setField(WarZoneProto.field(request, "group_index"), key.groupIndex())
                         .setField(WarZoneProto.field(request, "owner_epoch"), ownerEpoch)
                         .setField(WarZoneProto.field(request, "node_id"), "")
+                        .setField(WarZoneProto.field(request, "state_digest"),
+                                stateDigest == null ? "" : stateDigest)
                         .build());
         Descriptors.Descriptor descriptor = response.getDescriptorForType();
         boolean accepted = (Boolean) response.getField(WarZoneProto.field(descriptor, "accepted"));
@@ -156,6 +167,44 @@ public final class PlacementControlClient implements AutoCloseable {
                 (String) response.getField(WarZoneProto.field(descriptor, "owner_node_id")),
                 (String) response.getField(WarZoneProto.field(descriptor, "state")),
                 (String) response.getField(WarZoneProto.field(descriptor, "message")));
+    }
+
+    /**
+     * 交接对账不通过：把这一组退回给交接前的持有者（代次再 +1）。
+     *
+     * @param expectedEpoch 本节点（新主）当前持有的代次
+     * @param nodeId        发起方节点 id（进控制面日志）
+     * @param reason        对账失败原因（进控制面日志与告警）
+     */
+    public RevertResult revertHandoff(ShardKey key, long expectedEpoch, String nodeId, String reason) {
+        Objects.requireNonNull(key, "key");
+        Descriptors.Descriptor request = WarZoneProto.revertHandoffRequest();
+        DynamicMessage response = channel.call(WarZoneMethods.REVERT_SHARD_HANDOFF,
+                DynamicMessage.newBuilder(request)
+                        .setField(WarZoneProto.field(request, "purpose"), key.purpose())
+                        .setField(WarZoneProto.field(request, "snapshot_version"), key.snapshotVersion())
+                        .setField(WarZoneProto.field(request, "group_index"), key.groupIndex())
+                        .setField(WarZoneProto.field(request, "expected_epoch"), expectedEpoch)
+                        .setField(WarZoneProto.field(request, "node_id"), nodeId == null ? "" : nodeId)
+                        .setField(WarZoneProto.field(request, "reason"), reason == null ? "" : reason)
+                        .build());
+        Descriptors.Descriptor descriptor = response.getDescriptorForType();
+        return new RevertResult(
+                (Boolean) response.getField(WarZoneProto.field(descriptor, "accepted")),
+                (Long) response.getField(WarZoneProto.field(descriptor, "owner_epoch")),
+                (String) response.getField(WarZoneProto.field(descriptor, "owner_node_id")),
+                (String) response.getField(WarZoneProto.field(descriptor, "message")));
+    }
+
+    /**
+     * 回退结论。
+     *
+     * @param accepted    是否接受（拒绝通常是代次不匹配或没有可回退的原主）
+     * @param ownerEpoch  回退后的代次
+     * @param ownerNodeId 回退后的持有者
+     * @param message     说明
+     */
+    public record RevertResult(boolean accepted, long ownerEpoch, String ownerNodeId, String message) {
     }
 
     /**

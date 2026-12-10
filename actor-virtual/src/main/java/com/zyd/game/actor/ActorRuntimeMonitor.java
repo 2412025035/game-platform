@@ -1,7 +1,7 @@
 package com.zyd.game.actor;
 
 import com.zyd.game.actor.internal.ActorManager;
-import com.zyd.game.actor.internal.ModulePermitReporter;
+import com.zyd.game.actor.internal.TypePermitReporter;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -42,11 +42,11 @@ public final class ActorRuntimeMonitor {
     }
 
     /**
-     * 采集单个档位的快照。我让"未创建"返回 {@code null} 而不是空对象：调用方能分清"没有"和"有但全 0"。
+     * 采集单个 lane 的快照。「未创建」返回 {@code null} 而不是空对象：调用方能分清「没有」和「有但全 0」。
      */
-    public static ActorRuntimeStats snapshot(ActorRuntimeProfile profile) {
+    public static ActorRuntimeStats snapshot(ActorLane lane) {
         for (ActorRuntimeStats stats : snapshot()) {
-            if (stats.profile() == profile) {
+            if (stats.lane() == lane) {
                 return stats;
             }
         }
@@ -63,27 +63,50 @@ public final class ActorRuntimeMonitor {
      * <p>
      * 用法示例（压测收尾或定时任务里采样）：
      * <pre>{@code
-     * for (ModulePermitStats stats : ActorRuntimeMonitor.modulePermitSnapshot()) {
+     * for (TypePermitStats stats : ActorRuntimeMonitor.modulePermitSnapshot()) {
      *     MainLogger.defaultLog.info("<ActorMonitor> {}", stats.summary());
      * }
      * }</pre>
      *
      * @return 每个已注册模块一条；没有注册任何模块时为空列表
      */
-    public static List<ModulePermitStats> modulePermitSnapshot() {
-        return new ArrayList<>(ActorManager.INSTANCE.modulePermitStats());
+    public static List<TypePermitStats> modulePermitSnapshot() {
+        return new ArrayList<>(ActorManager.INSTANCE.typePermitStats());
     }
 
     /**
-     * 取单个模块的额度快照。我让"未注册"返回 {@code null}：写错模块名时能当场看出来。
+     * 取单个类型的 cap 快照。「未注册」返回 {@code null}：写错类型名时能当场看出来。
      */
-    public static ModulePermitStats modulePermitSnapshot(String module) {
-        for (ModulePermitStats stats : modulePermitSnapshot()) {
-            if (stats.module().equals(module)) {
+    public static TypePermitStats modulePermitSnapshot(String actorType) {
+        for (TypePermitStats stats : modulePermitSnapshot()) {
+            if (stats.actorType().equals(actorType)) {
                 return stats;
             }
         }
         return null;
+    }
+
+    /**
+     * 关闭某个归属域下的全部 actor（公开门面；{@code ActorManager} 本身在 internal 包）。
+     * <p>
+     * 语义与失败口径见 {@code ActorManager#closeScope}：closing 期间拒绝创建、超时的 actor 不摘除、
+     * 返回实际摘除数量。调用方（排空协调器）必须在<b>刷库之后</b>调用。
+     */
+    public static java.util.concurrent.CompletableFuture<Integer> closeScope(
+            ActorScope scope,
+            ActorShutdownDisposition disposition,
+            long timeoutMs) {
+        return ActorManager.INSTANCE.closeScope(scope, disposition, timeoutMs);
+    }
+
+    /** 清除 closing 标记，允许该 scope 重新创建 actor（切回本机时调用）。 */
+    public static void openScope(ActorScope scope) {
+        ActorManager.INSTANCE.openScope(scope);
+    }
+
+    /** 各 lane 的归属域索引摘要（scope 数、actor 数、top 5）。只读、无副作用。 */
+    public static String scopeSummary() {
+        return ActorManager.INSTANCE.scopeSummary();
     }
 
     /**
@@ -93,12 +116,12 @@ public final class ActorRuntimeMonitor {
      * 不是"让外部决定要不要扩" —— 扩容的依据（{@code denied > 0}）只有本进程有，
      * 让 GM 反向修改额度会造成两个写者互相覆盖、且改动无法追溯到某次观测。
      * <p>
-     * <b>调用线程</b>：回调在 {@code ModulePermitReporter} 的周期线程上同步发生（默认 60 秒一次），
+     * <b>调用线程</b>：回调在 {@code TypePermitReporter} 的周期线程上同步发生（默认 60 秒一次），
      * 所以实现里不要做长耗时阻塞；抛出的异常会被降级成 WARN，不会让上报线程退出。
      *
      * @param listener 监听器；{@code null} 表示只保留日志、不再外送
      */
     public static void setPermitExpansionListener(ActorPermitExpansionListener listener) {
-        ModulePermitReporter.setExpansionListener(listener);
+        TypePermitReporter.setExpansionListener(listener);
     }
 }

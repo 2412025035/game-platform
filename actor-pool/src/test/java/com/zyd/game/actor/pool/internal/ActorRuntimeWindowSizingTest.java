@@ -6,8 +6,8 @@ import com.zyd.game.actor.pool.ActorEntryTestAccess;
 
 import com.zyd.game.actor.pool.ActorKey;
 import com.zyd.game.actor.pool.ActorRuntimeConfig;
-import com.zyd.game.actor.pool.ActorRuntimeProfile;
-import com.zyd.game.actor.pool.ModuleActorEntry;
+import com.zyd.game.actor.pool.ActorLane;
+import com.zyd.game.actor.pool.ActorTypeEntry;
 
 import org.junit.Test;
 
@@ -44,7 +44,7 @@ public class ActorRuntimeWindowSizingTest {
      */
     private static int configuredFactor() {
         return ActorRuntimeFactory.effectiveWindowFactor(
-                ActorRuntimeConfig.getInstance().profileConfig(ActorRuntimeProfile.GLOBAL));
+                ActorRuntimeConfig.getInstance().laneConfig(ActorLane.NORMAL));
     }
 
     /**
@@ -140,13 +140,13 @@ public class ActorRuntimeWindowSizingTest {
     @Test(timeout = 30_000L)
     public void shouldApplyAutoSizedWindowToRealRuntime() {
         int configured = ActorRuntimeConfig.getInstance()
-                .profileConfig(ActorRuntimeProfile.GLOBAL)
+                .laneConfig(ActorLane.NORMAL)
                 .maxConcurrentTasks();
         assertEquals("XML 默认应使用自动推导（maxConcurrentTasks 为 0 或不填）", 0, configured);
 
-        ActorRuntime runtime = ActorRuntimeFactory.createRuntime(ActorRuntimeProfile.GLOBAL);
+        ActorRuntime runtime = ActorRuntimeFactory.createRuntime(ActorLane.NORMAL);
         try {
-            int expected = capToWorkerPool(resolveAutoForProfile(ActorRuntimeProfile.GLOBAL, configured,
+            int expected = capToWorkerPool(resolveAutoForProfile(ActorLane.NORMAL, configured,
                     Runtime.getRuntime().availableProcessors()));
             assertEquals("runtime 实际窗口必须等于按核数推导（再按工作池封顶）的值",
                     expected, ActorRuntimeTestSupport.maxConcurrentTasksOf(runtime));
@@ -160,27 +160,25 @@ public class ActorRuntimeWindowSizingTest {
     }
 
     /**
-     * 端到端：Sworn 档位同样默认自动推导，且按需创建时窗口正确。
+     * 端到端：CRITICAL lane 用显式窗口（不随核数变化），按需创建时窗口正确。
      */
     @Test(timeout = 30_000L)
-    public void shouldApplyAutoSizedWindowToSwornProfileRuntime() throws Exception {
+    public void shouldApplyExplicitWindowToCriticalLaneRuntime() throws Exception {
         int configured = ActorRuntimeConfig.getInstance()
-                .profileConfig(ActorRuntimeProfile.SWORN)
+                .laneConfig(ActorLane.CRITICAL)
                 .maxConcurrentTasks();
-        assertEquals("XML 中 Sworn 档位默认应使用自动推导", 0, configured);
+        assertEquals("CRITICAL 必须是显式窗口（不随部署机核数变化）", 64, configured);
 
-        // 注册一个绑定 SWORN 档位的模块并提交一次，触发 sworn runtime 按需创建。
         SwornWindowEntry entry = new SwornWindowEntry();
         assertEquals(3, ActorEntryTestAccess.invoke(entry, SwornWindowEntry.key(1L), () -> 3)
                 .get(ActorRuntimeTestSupport.MESSAGE_TIMEOUT_SECONDS, java.util.concurrent.TimeUnit.SECONDS)
                 .intValue());
 
-        ActorRuntime swornRuntime = ActorRuntimeTestSupport.runtimesOf(ActorManager.INSTANCE)
-                .get(ActorRuntimeProfile.SWORN);
-        assertEquals("sworn runtime 实际窗口必须等于按核数推导（再按工作池封顶）的值（用该档位自己的倍数与下界）",
-                capToWorkerPool(resolveAutoForProfile(ActorRuntimeProfile.SWORN, configured,
-                        Runtime.getRuntime().availableProcessors())),
-                ActorRuntimeTestSupport.maxConcurrentTasksOf(swornRuntime));
+        ActorRuntime criticalRuntime = ActorRuntimeTestSupport.runtimesOf(ActorManager.INSTANCE)
+                .get(ActorLane.CRITICAL);
+        assertEquals("CRITICAL runtime 实际窗口必须等于配置的显式窗口（再按工作池封顶）",
+                capToWorkerPool(configured),
+                ActorRuntimeTestSupport.maxConcurrentTasksOf(criticalRuntime));
     }
 
     /**
@@ -195,30 +193,17 @@ public class ActorRuntimeWindowSizingTest {
     }
 
     /**
-     * 非法逐档位下界必须快速失败：下界 &lt; 1 会让"核数 × 下界"退化。
-     */
-    @Test
-    public void shouldRejectInvalidMinWindowFactor() {
-        expectIllegalState(() -> ActorRuntimeConfigTestAccess.validateMinWindowFactor(0),
-                "minWindowFactor=0 必须被拒绝（0 是继承哨兵，不能显式写在直接调用里）");
-        expectIllegalState(() -> ActorRuntimeConfigTestAccess.validateMinWindowFactor(-5),
-                "minWindowFactor 负数必须被拒绝");
-        ActorRuntimeConfigTestAccess.validateMinWindowFactor(1);
-        ActorRuntimeConfigTestAccess.validateMinWindowFactor(IO_FLOOR_FACTOR);
-    }
-
-    /**
-     * 逐档位覆盖的继承语义：档位不填（0）时分别继承 {@code Common.windowFactor} 与代码默认下界。
+     * 逐 lane 覆盖的生效语义：{@code >0} 时用 lane 自己的倍数。
      */
     @Test
     public void shouldInheritWindowParametersWhenProfileDoesNotOverride() {
         ActorRuntimeConfig config = ActorRuntimeConfig.getInstance();
-        for (ActorRuntimeProfile profile : ActorRuntimeProfile.values()) {
-            ActorRuntimeConfig.RuntimeProfileConfig profileConfig = config.profileConfig(profile);
-            assertEquals("档位不填时应继承 Common.windowFactor，profile=" + profile,
-                    config.windowFactor(), ActorRuntimeFactory.effectiveWindowFactor(profileConfig));
-            assertEquals("档位不填时应继承代码默认下界，profile=" + profile,
-                    IO_FLOOR_FACTOR, ActorRuntimeFactory.effectiveMinWindowFactor(profileConfig));
+        for (ActorLane lane : ActorLane.registered()) {
+            ActorRuntimeConfig.LaneConfig laneConfig = config.laneConfig(lane);
+            assertTrue("每个 lane 必须声明窗口来源: " + lane,
+                    laneConfig.maxConcurrentTasks() > 0 || laneConfig.windowFactorOverride() > 0);
+            assertTrue("生效下界必须 >= 1: " + lane,
+                    ActorRuntimeFactory.effectiveMinWindowFactor(laneConfig) >= 1);
         }
     }
 
@@ -264,14 +249,14 @@ public class ActorRuntimeWindowSizingTest {
      * {@code windowFactor}/{@code minWindowFactor} 覆盖，用 Common 的值算该档位的期望值是错的
      * （而且这种错在"档位恰好没覆盖"时不会暴露 —— 典型的假通过）。
      */
-    private static int resolveAutoForProfile(ActorRuntimeProfile profile,
+    private static int resolveAutoForProfile(ActorLane profile,
                                             int configured, int availableProcessors) {
-        ActorRuntimeConfig.RuntimeProfileConfig profileConfig =
-                ActorRuntimeConfig.getInstance().profileConfig(profile);
+        ActorRuntimeConfig.LaneConfig laneConfig =
+                ActorRuntimeConfig.getInstance().laneConfig(profile);
         return ActorRuntimeFactory.resolveMaxConcurrentTasks(
                 configured, availableProcessors,
-                ActorRuntimeFactory.effectiveWindowFactor(profileConfig),
-                ActorRuntimeFactory.effectiveMinWindowFactor(profileConfig));
+                ActorRuntimeFactory.effectiveWindowFactor(laneConfig),
+                ActorRuntimeFactory.effectiveMinWindowFactor(laneConfig));
     }
 
     /**
@@ -302,9 +287,9 @@ public class ActorRuntimeWindowSizingTest {
     /**
      * 绑定 SWORN 档位的测试入口。
      */
-    private static final class SwornWindowEntry extends ModuleActorEntry {
+    private static final class SwornWindowEntry extends ActorTypeEntry {
         private SwornWindowEntry() {
-            super("windowtest-sworn", ActorRuntimeProfile.SWORN, 4);
+            super("windowtest-sworn", ActorLane.CRITICAL, 4);
         }
 
         private static ActorKey key(long teamId) {

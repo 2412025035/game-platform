@@ -118,6 +118,15 @@ onMounted(load);
     <el-alert v-if="error" :title="error" type="error" show-icon :closable="false"
               style="margin-bottom: 16px" />
 
+    <!--
+      热更边界（后端随应答回 scopeNote，不在前端硬编码）：
+      只有清单里的表会被替换，而且只对「按库加载内容表」的进程生效。
+      不写清楚的话，操作员会以为「上传成功 = 所有策划配置都热更了」。
+    -->
+    <el-alert type="warning" show-icon :closable="false" style="margin-bottom: 16px"
+              :title="t('tables.scopeTitle')"
+              :description="receipt?.scopeNote || t('tables.scopeDescription')" />
+
     <el-card shadow="never">
       <template #header><span>{{ t("tables.uploadTitle") }}</span></template>
       <el-form label-position="top">

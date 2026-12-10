@@ -63,8 +63,14 @@ final class PeerControlPort implements CrossShardCoordinator.ControlPort {
     }
 
     @Override
-    public Optional<Long> reportFlushed(ShardKey key, long ownerEpoch) {
-        return control.reportFlushed(key, ownerEpoch);
+    public Optional<Long> reportFlushed(ShardKey key, long ownerEpoch, String stateDigest) {
+        return control.reportFlushed(key, ownerEpoch, stateDigest);
+    }
+
+    @Override
+    public Optional<String> revertHandoff(ShardKey key, long ownerEpoch, String nodeId, String reason) {
+        PlacementControlClient.RevertResult result = control.revertHandoff(key, ownerEpoch, nodeId, reason);
+        return result.accepted() ? Optional.of(result.ownerNodeId()) : Optional.empty();
     }
 
     private List<Integer> zoneIdsOf(ShardLease lease) {

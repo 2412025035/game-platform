@@ -11,7 +11,7 @@
 --     `MaxRegisterCount` / `MaxOnlineCount` / `DisplayStartDateTime` / `DisplayEndDateTime` /
 --     `StateExpression` / `MarkExpression` / `Tags` / `BatchId`，以及**动态列** `HostPort4<用途>`
 --     （按用途一列，列名不固定 —— 这是它没法被忠实镜像的原因）；
---   * 真实 `ZoneResource` 还有 `UserDbRegexNames` / `UserIdRanges` / `RedisNodeNames`。
+--   * 真实 `ZoneUnit` 还有 `UserDbRegexNames` / `UserIdRanges` / `RedisNodeNames`。
 -- 本夹具只保留 `JdbcZoneDirectorySource` 的 SELECT 列表里的列；少列不会让被测代码「多读到东西」，
 -- 而多写出来的列会让读者误以为这就是真实结构。
 --
@@ -27,10 +27,10 @@ CREATE DATABASE IF NOT EXISTS `platform_test_zone`
 
 -- 库由用例自己建（见 platform_test_* 的 CREATE DATABASE）；本文件只建表，不切库。
 
-CREATE TABLE IF NOT EXISTS `ZoneConfig` (
+CREATE TABLE IF NOT EXISTS `zoneconfig` (
   `ZoneId`           INT          NOT NULL COMMENT '区服 id（主键）',
   `Name`             VARCHAR(64)  NOT NULL DEFAULT '' COMMENT '区服名（不参与目录版本：改名不该让战区重发）',
-  `ZoneResourceId`   INT          NOT NULL DEFAULT 0 COMMENT '合服单元 id（同单元的服共享资源）',
+  `ZoneUnitId`       INT          NOT NULL DEFAULT 0 COMMENT '合服单元 id（同单元的服共享资源）',
   `OpenDateTime`     DATETIME     NULL COMMENT '开服时间（算「开服满几天」的基准）',
   `IsUsing`          TINYINT      NOT NULL DEFAULT 1 COMMENT '0 = 停用（映射成 CLOSED）',
   `RunStartDateTime` DATETIME     NULL COMMENT '运行起点；在未来 = 还没开服（映射成 CLOSED）',
@@ -39,9 +39,9 @@ CREATE TABLE IF NOT EXISTS `ZoneConfig` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin
   COMMENT='夹具：资源库 ZoneConfig 的读取子集';
 
-CREATE TABLE IF NOT EXISTS `ZoneResource` (
-  `ZoneResourceId` INT         NOT NULL COMMENT '合服单元 id',
+CREATE TABLE IF NOT EXISTS `zoneunit` (
+  `ZoneUnitId`     INT         NOT NULL COMMENT '合服单元 id',
   `ZoneDbName`     VARCHAR(64) NULL COMMENT '该单元的区服库名；当作隔离域（不同库 = 不同隔离域）',
-  PRIMARY KEY (`ZoneResourceId`)
+  PRIMARY KEY (`ZoneUnitId`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin
-  COMMENT='夹具：资源库 ZoneResource 的读取子集';
+  COMMENT='夹具：资源库 ZoneUnit 的读取子集';

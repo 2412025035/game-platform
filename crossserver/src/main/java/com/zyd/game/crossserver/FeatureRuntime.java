@@ -165,6 +165,31 @@ public final class FeatureRuntime {
         slot(snapshotVersion).ifPresent(VersionSlot::beginDraining);
     }
 
+    /** 按组进入交接：只影响这一组，同版本其它组照常服务。 */
+    public boolean drainUnit(long snapshotVersion, int groupIndex) {
+        return slot(snapshotVersion).map(slot -> slot.drainUnit(groupIndex)).orElse(false);
+    }
+
+    /** 按组刷库（交接前）；抛异常表示这一组没刷成，宿主不得上报 FLUSHED。 */
+    public void flushUnit(long snapshotVersion, int groupIndex) {
+        slot(snapshotVersion).ifPresent(slot -> slot.flushUnit(groupIndex));
+    }
+
+    /** 按组释放（交接完成 / 该组被切走）：只移除这一组，槽空且 DRAINING 时才整槽卸载。 */
+    public void releaseUnit(long snapshotVersion, int groupIndex) {
+        slot(snapshotVersion).ifPresent(slot -> slot.releaseUnit(groupIndex));
+    }
+
+    /** 业务侧静默钩子：让该组把「自己拆出去的桶」也等静默（框架只等得了组级 Actor）。 */
+    public void quiesceUnit(long snapshotVersion, int groupIndex) {
+        unit(snapshotVersion, groupIndex).ifPresent(WarZoneUnit::quiesce);
+    }
+
+    /** 该组的对账摘要（空串 = 不支持对账）。 */
+    public String stateDigestOf(long snapshotVersion, int groupIndex) {
+        return unit(snapshotVersion, groupIndex).map(WarZoneUnit::stateDigest).orElse("");
+    }
+
     /** 刷并卸载全部槽（关服顺序：先收尾、再刷、再卸）。 */
     public void flushAndUnloadAll() {
         List<VersionSlot> snapshot = slots();

@@ -30,7 +30,7 @@ class GmConfigParamControllerTest {
 
     private GmConfigParamController controller(String... hotfixKeys) {
         GmConfigParamProperties properties =
-                new GmConfigParamProperties(true, "dev", null, List.of(hotfixKeys), null, null);
+                new GmConfigParamProperties(true, "dev", null, List.of(hotfixKeys));
         return new GmConfigParamController(
                 new GmConfigParamService(params, params, properties, () -> NOW));
     }
@@ -43,7 +43,7 @@ class GmConfigParamControllerTest {
     @Test
     void putUsesOperatorFromAuthentication() {
         GmConfigParamView view = controller("activity.openCost")
-                .override("activity", "openCost", new GmConfigParamRequest("180", "救火", null), alice());
+                .override("activity", "openCost", new GmConfigParamRequest("180", "救火"), alice());
 
         assertEquals("180", view.effectiveValue());
         assertEquals("alice", view.operator(), "操作员必须来自认证会话，不接受请求体里的身份");
@@ -58,12 +58,12 @@ class GmConfigParamControllerTest {
 
         ResponseStatusException anonymousError = assertThrows(ResponseStatusException.class,
                 () -> controller.override("activity", "openCost",
-                        new GmConfigParamRequest("180", "救火", null), anonymous));
+                        new GmConfigParamRequest("180", "救火"), anonymous));
         assertEquals(403, anonymousError.getStatusCode().value());
 
         ResponseStatusException missingError = assertThrows(ResponseStatusException.class,
                 () -> controller.override("activity", "openCost",
-                        new GmConfigParamRequest("180", "救火", null), null));
+                        new GmConfigParamRequest("180", "救火"), null));
         assertEquals(403, missingError.getStatusCode().value());
 
         assertEquals(0, params.overrideCalls, "没有操作员就不该写任何东西");
@@ -101,7 +101,7 @@ class GmConfigParamControllerTest {
     @Test
     void illegalArgumentMapsTo400() {
         ResponseEntity<Map<String, String>> response =
-                controller().badRequest(new IllegalArgumentException("到期时刻必须晚于当前时刻"));
+                controller().badRequest(new IllegalArgumentException("值不合法"));
 
         assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
         assertEquals("BAD_REQUEST", response.getBody().get("reason"));

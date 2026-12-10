@@ -15,7 +15,7 @@
  *
  * <p>
  * <b>依赖方向</b>：只依赖 {@code com.zyd.game.actor} 的公开类型
- * （{@code ModuleActorEntry} / {@code ActorLifecyclePolicy} / {@code ActorSubjectOfflinePolicy} /
+ * （{@code ActorTypeEntry} / {@code ActorLifecyclePolicy} / {@code ActorSubjectOfflinePolicy} /
  * {@code ActorKey}）。它<b>不</b>触碰 {@code com.zyd.game.actor.internal} 下的任何东西 ——
  * 那一层没被 {@code module-info} 导出，业务侧也拿不到。这条限制是有意的：
  * 示例一旦依赖内部类型，抄进游戏服就编不过。

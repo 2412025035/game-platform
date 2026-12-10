@@ -4,7 +4,7 @@ import com.zyd.game.jdbc.Jdbc;
 import com.zyd.game.misc.zone.ZoneDefinition;
 import com.zyd.game.misc.zone.ZoneDirectoryException;
 import com.zyd.game.misc.zone.ZoneDirectorySnapshot;
-import com.zyd.game.misc.zone.ZoneResourceDefinition;
+import com.zyd.game.misc.zone.ZoneUnitDefinition;
 import com.zyd.game.misc.zone.ZoneStatus;
 import org.junit.After;
 import org.junit.Before;
@@ -20,7 +20,7 @@ import static org.junit.Assert.*;
 
 /**
  * <b>真实数据库上的区服目录用例</b>：{@link JdbcZoneDirectorySource} 把资源库的
- * {@code ZoneConfig} + {@code ZoneResource} 读成 {@link ZoneDirectorySnapshot}。
+ * {@code ZoneConfig} + {@code ZoneUnit} 读成 {@link ZoneDirectorySnapshot}。
  *
  * <p><b>只用测试库 {@code platform_test_zone}</b>：结构来自
  * {@code platform/db/test-fixtures/95-platform_test_zone.fixture.sql}（只含被测代码读取的列）。
@@ -74,14 +74,14 @@ public class JdbcZoneDirectorySourceTest {
                 directory.directoryVersion() > 0);
         assertEquals("ZoneConfig 有几行就该有几个服", 5, directory.zones().size());
 
-        List<ZoneResourceDefinition> resources = directory.resources();
-        assertEquals("合服单元由 ZoneConfig.ZoneResourceId 聚合出来，空单元不会出现", 2, resources.size());
+        List<ZoneUnitDefinition> resources = directory.resources();
+        assertEquals("合服单元由 ZoneConfig.ZoneUnitId 聚合出来，空单元不会出现", 2, resources.size());
         assertEquals(100, resources.get(0).resourceId());
         assertEquals("同一单元的服要按 zoneId 升序聚在一起", List.of(1, 2, 3), resources.get(0).zoneIds());
         assertEquals(200, resources.get(1).resourceId());
         assertEquals(List.of(4, 5), resources.get(1).zoneIds());
 
-        assertEquals("隔离域取 ZoneResource.ZoneDbName：不同区服库 = 不同隔离域",
+        assertEquals("隔离域取 ZoneUnit.ZoneDbName：不同区服库 = 不同隔离域",
                 "zone_db_a", directory.zone(1).isolationKey());
         assertEquals("zone_db_b", directory.zone(4).isolationKey());
     }
@@ -112,11 +112,11 @@ public class JdbcZoneDirectorySourceTest {
         assertEquals("内容没变，版本必须一样 —— 否则周期发布每轮都会得到新摘要、同一期发很多版本",
                 first, second);
 
-        jdbc.update("UPDATE ZoneConfig SET Name = ? WHERE ZoneId = ?", "改个名字", Integer.valueOf(1));
+        jdbc.update("UPDATE zoneconfig SET Name = ? WHERE ZoneId = ?", "改个名字", Integer.valueOf(1));
         assertEquals("改名不参与目录版本：改名不该让战区重新发布",
                 first, source.get().directoryVersion());
 
-        jdbc.update("UPDATE ZoneConfig SET IsUsing = 1 WHERE ZoneId = ?", Integer.valueOf(3));
+        jdbc.update("UPDATE zoneconfig SET IsUsing = 1 WHERE ZoneId = ?", Integer.valueOf(3));
         assertNotEquals("状态变了，版本必须变（否则内容改了却幂等命中，新内容永远发不出去）",
                 first, source.get().directoryVersion());
     }
@@ -128,28 +128,28 @@ public class JdbcZoneDirectorySourceTest {
             fail("空目录必须抛异常，不能返回空快照");
         } catch (ZoneDirectoryException expected) {
             assertTrue("报错要说明空目录意味着什么，实际：" + expected.getMessage(),
-                    expected.getMessage().contains("ZoneConfig"));
+                    expected.getMessage().contains("zoneconfig"));
         }
     }
 
     @Test
     public void zoneWithoutResourceRowShouldHaveNullIsolationKey() {
-        jdbc.update("INSERT INTO ZoneConfig(ZoneId, Name, ZoneResourceId, OpenDateTime, IsUsing, "
+        jdbc.update("INSERT INTO zoneconfig(ZoneId, Name, ZoneUnitId, OpenDateTime, IsUsing, "
                         + "RunStartDateTime, RunEndDateTime) "
                         + "VALUES(?, ?, ?, DATE_SUB(NOW(), INTERVAL 5 DAY), 1, NULL, NULL)",
                 Integer.valueOf(7), "orphan", Integer.valueOf(300));
 
         ZoneDirectorySnapshot directory = source.get();
 
-        assertNull("没有 ZoneResource 行时隔离域是 null（= 不分区），不能编一个库名出来",
+        assertNull("没有 ZoneUnit 行时隔离域是 null（= 不分区），不能编一个库名出来",
                 directory.zone(7).isolationKey());
         assertEquals("单元仍然存在（它由 ZoneConfig 聚合出来）", List.of(7), directory.zoneIdsOfResource(300));
     }
 
     private void insertDefaultDirectory() {
-        jdbc.update("INSERT INTO ZoneResource(ZoneResourceId, ZoneDbName) VALUES(?, ?)",
+        jdbc.update("INSERT INTO zoneunit(ZoneUnitId, ZoneDbName) VALUES(?, ?)",
                 Integer.valueOf(100), "zone_db_a");
-        jdbc.update("INSERT INTO ZoneResource(ZoneResourceId, ZoneDbName) VALUES(?, ?)",
+        jdbc.update("INSERT INTO zoneunit(ZoneUnitId, ZoneDbName) VALUES(?, ?)",
                 Integer.valueOf(200), "zone_db_b");
         insertZone(1, 100, 40, true, null, null);
         insertZone(2, 100, 10, true, null, null);
@@ -164,7 +164,7 @@ public class JdbcZoneDirectorySourceTest {
                 : "DATE_ADD(NOW(), INTERVAL " + runStartOffset + ")";
         String runEnd = runEndOffset == null ? "NULL"
                 : "DATE_ADD(NOW(), INTERVAL " + runEndOffset + ")";
-        jdbc.update("INSERT INTO ZoneConfig(ZoneId, Name, ZoneResourceId, OpenDateTime, IsUsing, "
+        jdbc.update("INSERT INTO zoneconfig(ZoneId, Name, ZoneUnitId, OpenDateTime, IsUsing, "
                         + "RunStartDateTime, RunEndDateTime) VALUES(?, ?, ?, "
                         + "DATE_SUB(NOW(), INTERVAL " + openDaysAgo + " DAY), ?, " + runStart + ", " + runEnd + ")",
                 Integer.valueOf(zoneId), "zone-" + zoneId, Integer.valueOf(resourceId),
@@ -173,8 +173,8 @@ public class JdbcZoneDirectorySourceTest {
 
     private void wipe() {
         List<String> statements = new ArrayList<>();
-        statements.add("DELETE FROM ZoneConfig");
-        statements.add("DELETE FROM ZoneResource");
+        statements.add("DELETE FROM zoneconfig");
+        statements.add("DELETE FROM zoneunit");
         for (String sql : statements) {
             try {
                 jdbc.update(sql);

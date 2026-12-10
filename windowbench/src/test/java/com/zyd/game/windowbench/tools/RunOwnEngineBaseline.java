@@ -2,10 +2,12 @@ package com.zyd.game.windowbench.tools;
 
 import com.zyd.game.actor.ActorRuntimeMonitor;
 import com.zyd.game.actor.ActorRuntimeStats;
-import com.zyd.game.actor.ModulePermitStats;
+import com.zyd.game.actor.TypePermitStats;
 import com.zyd.game.engine.GameServerEngine;
+import com.zyd.game.engine.api.metrics.EngineMetrics;
 import com.zyd.game.engine.config.SystemPropertyKeys;
 import com.zyd.game.engine.session.SessionRequestLane;
+import com.zyd.game.engine.transport.compression.CompressionConfig;
 import com.zyd.game.engine.transport.kcp.KcpAead;
 import com.zyd.game.engine.transport.kcp.KcpClock;
 import com.zyd.game.engine.transport.kcp.KcpConfig;
@@ -180,6 +182,17 @@ import java.util.concurrent.atomic.AtomicReference;
  * {@code --kcp-endpoints=<n>}（<b>只对 {@code --transport=kcp}</b> 有意义：写 n 个 KCP 端点，
  * 客户端按 {@code connIndex % n} 分散。每个端点 = 一条 DatagramChannel = 一个独立 EventLoop 线程，
  * 所以这是"单端点上限 ≈ 一个线程"的唯一配置级解法。暂不支持与 {@code --loss} 同时用）/
+ * {@code --compress-min-bytes=<n>}（<b>上行帧压缩（S2）</b>：内层体 ≥ n 且压完更小才发 103 压缩帧；
+ * <b>默认 0 = 关闭</b>，关闭时线上字节与改造前逐字节一致 —— 这是与历史留底可比的基线口径。
+ * 打开后客户端会发 103，服务端对该会话的响应也会跟着压缩（响应跟随请求）。广播模式不适用：
+ * 服务端推帧是多收件人、按设计永不压缩）/
+ * {@code --server-compression=true}（<b>服务端出站压缩（S3）</b>：写进端点级
+ * {@code transportEngines[].compression}，默认 false。它<b>只压「客户端发过 103」的会话</b>，
+ * 所以客户端压缩关闭时它不改变任何字节 —— 这正是灰度第一步（服务端先上线）要验的事。
+ * TCP 模式下它会额外写出一个显式 TCP 端点（压缩是端点级配置）；广播模式不适用）/
+ * {@code --server-compression-level} / {@code --server-compression-min-bytes} /
+ * {@code --server-compression-max-bytes}（服务端压缩的三个参数；<b>只在
+ * {@code --server-compression=true} 时生效</b>，给了却没开开关会直接报错）/
  * {@code --timeout=3000}（单次往返超时毫秒）。
  *
  * <h2>并发约定</h2>
@@ -697,6 +710,79 @@ public final class RunOwnEngineBaseline {
     private static int inFlight = 1;
 
     /**
+     * 上行帧的压缩阈值（{@code --compress-min-bytes}，默认 <b>0 = 关闭</b>）。
+     * <p>
+     * <b>默认必须是 0</b>：这是 base 线，历史留底里的字节数与吞吐必须与"开了这个功能之后"仍可比 ——
+     * 关着时 {@link MessageCodec#maybeCompress} 原样返回明文帧（逐字节一致）。
+     * <p>
+     * 打开之后也<b>不是每帧都压</b>：内层体要够大（{@code >= 这个值}），且压完真的更小
+     * （{@code compressed + 5 < inner}），否则回落明文。判据见 {@code MessageCodec#worthCompressing}。
+     */
+    private static int compressMinBodyBytes;
+
+    /**
+     * 服务端出站压缩（{@code --server-compression}，默认 <b>{@link CompressionConfig#DISABLED}</b>）。
+     * <p>
+     * 它<b>只影响服务端把响应压回去</b>，而且还有第二道闸：只有"客户端用 103 发过请求"的会话才会被压
+     * （{@code SessionImpl.peerSupportsCompression()}，"响应跟随请求"）。
+     * 所以"服务端先上线"不会改变任何老客户端的字节 —— 这正是灰度第一步要验的事。
+     * <p>
+     * 用引擎自己的配置类存这一份，而不是把四个 int 各存一遍：写 {@code transport.yaml} 时
+     * 直接取它的 getter，<b>取值校验也走它的 {@code validate()}</b> —— 区间只有一份定义，
+     * 工具这边不会出现"引擎拒收的取值、工具却放行"。
+     * <p>
+     * 引擎侧唯一的入口是<b>端点级</b>配置（{@code transportEngines[].compression}），
+     * 所以这一项总是连同 {@code transport.yaml} 一起写出（见 {@code writeEngineConfig}）。
+     */
+    private static CompressionConfig serverCompression = CompressionConfig.DISABLED;
+
+    /**
+     * 压缩<b>真的发生了</b>的证据（上行/下行各自的"总帧数 / 压缩帧数"，全轮累计）。
+     * <p>
+     * <b>为什么必须有</b>：只看"失败=0"证明不了压缩通路通 —— 压缩判据可以一次都没触发
+     * （阈值太高、压不动、服务端那个会话没被标成"支持压缩"），结果是一份看起来完全正常的
+     * 明文留底，而报告上写着"两端全开"。所以每轮结束都要给出<b>压缩帧占比</b>：
+     * 上行占比 0% = 客户端根本没压；下行占比 0% = 服务端没把响应压回来（"响应跟随请求"没生效）。
+     * <p>
+     * 只在对应开关打开时才累加（关着时热路径上连一次原子自增都不做，base 线不受影响）。
+     */
+    private static final java.util.concurrent.atomic.AtomicLong uplinkFrames =
+            new java.util.concurrent.atomic.AtomicLong();
+    private static final java.util.concurrent.atomic.AtomicLong uplinkCompressedFrames =
+            new java.util.concurrent.atomic.AtomicLong();
+    private static final java.util.concurrent.atomic.AtomicLong downlinkFrames =
+            new java.util.concurrent.atomic.AtomicLong();
+    private static final java.util.concurrent.atomic.AtomicLong downlinkCompressedFrames =
+            new java.util.concurrent.atomic.AtomicLong();
+    /**
+     * 下行明文帧体的最大字节数（只在服务端压缩打开时更新）。
+     * <p>
+     * <b>它是"下行 0% 到底是故障还是判据"的唯一分辨依据</b>：服务端只在
+     * {@code minBodyBytes <= 体 < maxCompressBytes} 且 {@code compressed + 5 < 体} 时才压。
+     * 本轮两种负载模式的响应体都只有十几到几十字节（心跳是 {@code {"serverTimestamp":..}}，
+     * 泳道是 {@code BenchLaneResponse{value}}），全都低于默认 512 —— 那时下行 0% 是<b>正确行为</b>，
+     * 而不是"响应跟随请求没生效"。没有这个最大值，两种解释在报告里长得一模一样。
+     */
+    private static final java.util.concurrent.atomic.AtomicInteger downlinkMaxBodyBytes =
+            new java.util.concurrent.atomic.AtomicInteger();
+
+    /**
+     * 服务端侧压缩指标（只在 {@code --server-compression=true} 且 in-process 时注册并累加）。
+     * <p>
+     * <b>为什么客户端计数不够</b>：T1 的三组对照里，b 组（服务端开、客户端不发 103）的核心判据是
+     * "服务端 {@code onCompressedFrame} 计数为 <b>0</b>" —— 这句话只有服务端自己知道，
+     * 客户端看到的"全是明文"也可能是别的原因。c 组则要求 {@code ok=true} 稳定上涨且
+     * {@code ok=false} 为 0（非 0 = 对端实现与协议不符，见 {@code EngineMetrics} 的 javadoc）。
+     * <p>
+     * 它同时是 T2（"把 EngineMetrics 变成一个能直接看的样例"）的现成动机：这里只是一段
+     * 四行原子自增，就能把"灰度判据"变成报告里的一行数字。
+     */
+    private static final AtomicLong serverCompressedFramesOk = new AtomicLong();
+    private static final AtomicLong serverCompressedFramesRejected = new AtomicLong();
+    private static final AtomicLong serverCleartextCmdPb = new AtomicLong();
+    private static final AtomicLong serverOutboundBytes = new AtomicLong();
+
+    /**
      * 客户端可以连的端点端口（KCP 多端点时长度 &gt; 1）。
      * <p>
      * <b>为什么需要它</b>：KCP 端点 = 一条 {@code DatagramChannel} = <b>一个 EventLoop 线程</b>，
@@ -824,6 +910,19 @@ public final class RunOwnEngineBaseline {
         kcpAeadPerSession = false;
         kcpParams = null;
         inFlight = 1;
+        // 帧压缩的开关每轮也归零：本工具一个进程只跑一轮，但用例会反射调 main 多次，
+        // 上一轮的 --compress-min-bytes 漏到下一轮就是"没给参数却压了帧"（base 线悄悄变了）。
+        compressMinBodyBytes = 0;
+        serverCompression = CompressionConfig.DISABLED;
+        uplinkFrames.set(0);
+        uplinkCompressedFrames.set(0);
+        downlinkFrames.set(0);
+        downlinkCompressedFrames.set(0);
+        downlinkMaxBodyBytes.set(0);
+        serverCompressedFramesOk.set(0);
+        serverCompressedFramesRejected.set(0);
+        serverCleartextCmdPb.set(0);
+        serverOutboundBytes.set(0);
         endpointPorts = new int[]{0};
         claimsOk.set(0);
         claimsFailed.set(0);
@@ -1018,6 +1117,47 @@ public final class RunOwnEngineBaseline {
                     + (inByteNumLimit - 256) + " 以下，或用 --inByteNumLimit 调大上限。");
         }
 
+        // ---- 帧压缩（默认两侧都关 = base 线；三组对照见 windowbench/docs/04-own-engine-baseline.md）----
+        // 客户端上行阈值：0 = 关闭（默认）。开了之后也只看"内层体够大 + 压完更小"，不是每帧都压。
+        compressMinBodyBytes = intOf(options, "compress-min-bytes", 0);
+        if (compressMinBodyBytes < 0) {
+            throw new IllegalArgumentException("--compress-min-bytes 不能为负数（0 = 关闭），收到 "
+                    + compressMinBodyBytes + "：它是上行帧的压缩阈值（内层体达到它才考虑压），"
+                    + "负数没有含义，要关就写 0。");
+        }
+        if (mode == LoadMode.BROADCAST && compressMinBodyBytes > 0) {
+            throw new IllegalArgumentException("--compress-min-bytes 对 --mode=broadcast 没有可测对象："
+                    + "广播模式客户端只收不发（订阅/补帧那两帧不是稳态流量），而服务端推帧是【多收件人】、"
+                    + "按设计永不压缩（见 platform/engine/docs/07-frame-compression.md）。"
+                    + "要量压缩收益请用 --mode=pingpong 或 lane。");
+        }
+        // 服务端出站压缩：四个键（开关 + 三个参数）。参数给了却没开开关 = "以为调过、实际没压"。
+        boolean serverCompressionOption = booleanOf(options, "server-compression", false);
+        if (!serverCompressionOption && (options.containsKey("server-compression-level")
+                || options.containsKey("server-compression-min-bytes")
+                || options.containsKey("server-compression-max-bytes"))) {
+            throw new IllegalArgumentException("--server-compression-level / --server-compression-min-bytes / "
+                    + "--server-compression-max-bytes 只在 --server-compression=true 时生效："
+                    + "给了它们却没开开关，就是「以为调过压缩参数、实际一个端点都没压」。"
+                    + "请同时给 --server-compression=true。");
+        }
+        try {
+            serverCompression = new CompressionConfig(serverCompressionOption,
+                    intOf(options, "server-compression-level", CompressionConfig.DISABLED.level()),
+                    intOf(options, "server-compression-min-bytes", CompressionConfig.DISABLED.minBodyBytes()),
+                    intOf(options, "server-compression-max-bytes", CompressionConfig.DISABLED.maxCompressBytes()));
+        } catch (IllegalArgumentException e) {
+            // 引擎在启动期会再校验一遍（TransportManager 建引擎之前）。这里早失败一次是为了让
+            // 报错指向【命令行】而不是"引擎启动失败 + 一堆堆栈"。
+            throw new IllegalArgumentException("帧压缩参数非法：" + e.getMessage(), e);
+        }
+        if (mode == LoadMode.BROADCAST && serverCompression.enabled()) {
+            throw new IllegalArgumentException("--server-compression=true 对 --mode=broadcast 不生效："
+                    + "服务端推帧是【多收件人】，N 个收件人里只要有一个不支持压缩，整份响应就必须是明文，"
+                    + "所以引擎对广播永不压缩（见 platform/engine/docs/07-frame-compression.md）。"
+                    + "这条组合量不到任何东西，请改用 --mode=pingpong 或 lane。");
+        }
+
         Path moduleDir = locateModuleDir();
         Path resultsRoot = moduleDir.resolve("results");
         try (RunRecorder recorder = RunRecorder.start(mode.runCommand(transportLabel(transport)), resultsRoot,
@@ -1103,6 +1243,23 @@ public final class RunOwnEngineBaseline {
                             : transport == TransportKind.KCP
                                     ? "（KCP 的分段上限 = kcp.mtu 默认 1400B；大帧由 KCP 自动分段）"
                                     : ""));
+            // 帧压缩必须写进报告：它是"这一轮的字节口径有没有变"的唯一线索。
+            // 三组对照（基线 / 只服务端开 / 两端全开）靠的就是这两行 + 留底的 transport.yaml。
+            if (compressMinBodyBytes > 0) {
+                Report.line("上行帧压缩：开启（--compress-min-bytes=" + compressMinBodyBytes
+                        + "）—— 内层体 ≥ 它且压完更小（压缩帧比明文至少省 5 字节头）才压成 103 压缩帧；"
+                        + "客户端因此会发 103，服务端对这个会话的响应也会跟着压缩。");
+            } else {
+                Report.line("上行帧压缩：关闭（--compress-min-bytes 未给 = 0）—— 上行一律明文，"
+                        + "线上字节与改造前逐字节一致（这是与历史留底可比的基线口径）。");
+            }
+            Report.line("服务端出站压缩：" + (serverCompression.enabled()
+                    ? "开启（level=" + serverCompression.level() + "，minBodyBytes="
+                            + serverCompression.minBodyBytes() + "，maxCompressBytes="
+                            + serverCompression.maxCompressBytes() + "）—— 但只压「客户端发过 103」的会话，"
+                            + "所以客户端压缩关闭时它【不改变任何字节】"
+                    : "关闭（端点未写 compression 段）")
+                    + "；写进 " + configDir.resolve("transport.yaml").getFileName() + " 的端点配置。");
             if (mode == LoadMode.BROADCAST) {
                 Report.line("广播负载：" + semantics.description + "，服务端 " + frameRateHz
                         + "Hz 推帧，客户端只收不发（订阅 + 补帧除外）。"
@@ -1199,6 +1356,13 @@ public final class RunOwnEngineBaseline {
             GameServerEngine engine = null;
             if (location == EngineLocation.IN_PROCESS) {
                 engine = new GameServerEngine();
+                if (serverCompression.enabled()) {
+                    // 必须在 start() 之前注册（引擎启动后才会收到帧，晚一步就漏掉前面的）。
+                    // 只在服务端压缩打开时注册：base 线（两侧全关）连一次原子自增都不该多。
+                    engine.setMetrics(new CompressionProbeMetrics());
+                    Report.line("服务端压缩指标已注册：将输出 onCompressedFrame(ok/fail)、明文 CmdPb 数、"
+                            + "出站字节数 —— 它们就是灰度判据（b 组 ok 必须为 0，c 组 ok 上涨且 fail=0）");
+                }
                 engine.start();
                 if (!engine.isRunning()) {
                     // 启动失败必须显式统一处理：否则后面的数字全是 0，看起来像"服务器扛不住"。
@@ -1245,13 +1409,55 @@ public final class RunOwnEngineBaseline {
                     }
                 }
                 if (proxy != null) {
-                    // 代理统计进结论的"各档位摘要"段：它是"配置的丢包率真的生效了吗"的唯一判据
-                    // （配置 5% 而实测 0.1% 时，下面的数字讲的是另一件事）。
                     notes.add("丢包代理：配置 " + lossPercent + "% → 实测 "
                             + format(proxy.measuredLossPercent()) + "%（转发 "
                             + (proxy.forwardedToTarget() + proxy.forwardedToClient()) + " 个、丢弃 "
                             + (proxy.droppedToTarget() + proxy.droppedToClient()) + " 个，客户端通道 "
                             + proxy.clientLinks() + " 条）");
+                }
+                // 【压缩真的发生了吗】"失败=0"证明不了通路通：压缩判据可以一次都没触发，
+                // 那会是一份看起来完全正常的明文留底，而报告上写着"两端全开"。
+                // 所以开关打开时必须给出压缩帧占比（全轮累计，含预热窗口）。
+                if (compressMinBodyBytes > 0 || serverCompression.enabled()) {
+                    StringBuilder compressNote = new StringBuilder();
+                    compressNote.append("帧压缩实测（全轮累计）：上行 ")
+                            .append(uplinkCompressedFrames.get()).append("/").append(uplinkFrames.get())
+                            .append(" 帧被压成 103（")
+                            .append(percentOf(uplinkCompressedFrames.get(), uplinkFrames.get()))
+                            .append("），下行 ").append(downlinkCompressedFrames.get()).append("/")
+                            .append(downlinkFrames.get()).append(" 帧是 103（")
+                            .append(percentOf(downlinkCompressedFrames.get(), downlinkFrames.get()))
+                            .append("）");
+                    if (compressMinBodyBytes > 0 && uplinkFrames.get() > 0 && uplinkCompressedFrames.get() == 0) {
+                        compressNote.append("。上行 0% = 客户端一帧都没压："
+                                + "要么体小于 --compress-min-bytes=").append(compressMinBodyBytes)
+                                .append("，要么压完更大（判据是 compressed+5 < inner）");
+                    }
+                    if (serverCompression.enabled() && downlinkFrames.get() > 0
+                            && downlinkCompressedFrames.get() == 0) {
+                        // 这一句必须给出"为什么"，否则 0% 会被读成"响应跟随请求没生效"。
+                        // 两种模式的响应体都只有几十字节（心跳回 {"serverTimestamp":..}、泳道回 value），
+                        // 低于服务端 minBodyBytes 时判据本来就不该触发 —— 那是正确行为，不是故障。
+                        compressNote.append("。下行 0% 的原因：本轮响应体最大 ")
+                                .append(downlinkMaxBodyBytes.get())
+                                .append(" 字节，服务端阈值 minBodyBytes=")
+                                .append(serverCompression.minBodyBytes())
+                                .append("（小于它不压，且压缩外层多 5 字节）—— 这属于判据本身不触发，"
+                                        + "不是「响应跟随请求」失效；要验下行压缩，需让响应体超过该阈值"
+                                        + "（下行压缩本身由 engine 的 CmdPbEndToEndRoundTripTest 覆盖）");
+                    }
+                    if (serverCompression.enabled() && location == EngineLocation.IN_PROCESS) {
+                        // 服务端自己看到的数字：这是 b 组（ok 必须 0）与 c 组（ok 上涨、fail 恒 0）
+                        // 的判据来源。fail 非 0 = 对端实现与协议不符，不是"压缩没用"。
+                        compressNote.append("。服务端指标（EngineMetrics 探针）：压缩帧 ok=")
+                                .append(serverCompressedFramesOk.get()).append(" / fail=")
+                                .append(serverCompressedFramesRejected.get())
+                                .append("，明文 CmdPb=").append(serverCleartextCmdPb.get())
+                                .append("，出站字节=").append(serverOutboundBytes.get())
+                                .append("（压缩生效时是压缩后的值）—— b 组（客户端不发 103）要求 ok=0，"
+                                        + "c 组要求 ok>0 且 fail=0");
+                    }
+                    notes.add(compressNote.toString());
                 }
             } finally {
                 Report.blank();
@@ -1634,7 +1840,7 @@ public final class RunOwnEngineBaseline {
         for (ActorRuntimeStats stats : ActorRuntimeMonitor.snapshot()) {
             rejected += stats.rejectedSubmissions();
         }
-        ModulePermitStats permit = ActorRuntimeMonitor.modulePermitSnapshot(SessionRequestLane.MODULE);
+        TypePermitStats permit = ActorRuntimeMonitor.modulePermitSnapshot(SessionRequestLane.MODULE);
         if (permit == null) {
             return new LaneStats(rejected, 0, false, -1, "n/a", 0, false);
         }
@@ -2176,6 +2382,74 @@ public final class RunOwnEngineBaseline {
     }
 
     /**
+     * 上行帧按需压成压缩外层（帧压缩 S2，{@code --compress-min-bytes}）。
+     *
+     * <p>
+     * <b>三种链路共用这一份判据</b>（TCP / UDP / KCP 的 {@code sendFrame} 都调它）：
+     * 压缩规则写三遍必然漂移，而漂移的表现是"某条链路的数字不对劲、另一条正常"，
+     * 读报告的人只会怀疑链路，不会怀疑工具。
+     *
+     * <p>
+     * {@code compressMinBodyBytes == 0}（默认）时<b>原样返回同一个数组</b>，
+     * 线上字节与改造前逐字节一致 —— 这是 base 线（历史留底）能继续比较的前提。
+     *
+     * @param frame 已编码的明文帧（{@code [int32 length][byte type][...]}）
+     * @return 待写入链路的字节（可能已压缩；关闭或压不动时就是 {@code frame} 本身）
+     */
+    private static byte[] compressIfEnabled(byte[] frame) {
+        if (compressMinBodyBytes <= 0) {
+            // 关闭时不碰计数器：base 线的热路径与改造前完全一致（也不留下"压了 0 帧"的噪声）。
+            return frame;
+        }
+        uplinkFrames.incrementAndGet();
+        if (frame.length > MessageCodec.LENGTH_FIELD_BYTES
+                && frame[MessageCodec.LENGTH_FIELD_BYTES] == CLAIM_TYPE) {
+            // 【认领帧永不压缩】引擎在"拆帧之前"就按数据报的原始形状校验认领帧
+            // （{@code UdpClaimProtocol.isClaimFrame}：必须是 22 字节、类型字节在固定位置），
+            // 压成 103 后类型字节变成 103、长度也变了 → 整包被当成非法数据报丢弃，
+            // 现象是"认领永远超时"，而两边都不报错。它与帧压缩是两条互不相干的协议。
+            return frame;
+        }
+        byte[] wire = MessageCodec.maybeCompress(frame, compressMinBodyBytes);
+        if (wire != frame) {
+            uplinkCompressedFrames.incrementAndGet();
+        }
+        return wire;
+    }
+
+    /**
+     * 服务端压缩指标的探针实现（只做累加，见 {@link EngineMetrics} 的性能约定）。
+     * <p>
+     * <b>为什么放在压测工具里而不是 engine-demo</b>：T1 要的是"这一轮跑出来的数字"，
+     * 探针必须与压测同一进程、同一生命周期（{@code setMetrics} 在 {@code start()} 之前）。
+     * 一个能长期跑的样例实现是 T2 的事。
+     * <p>
+     * 只覆写三个方法：压缩帧（灰度判据）、明文 CmdPb（升级率）、出站字节（压缩收益）。
+     * 其余回调保持空方法 —— 热路径上多一个空调用就是纯开销。
+     */
+    static final class CompressionProbeMetrics implements EngineMetrics {
+
+        @Override
+        public void onCompressedFrame(boolean ok, int wireBytes, int plainBytes) {
+            if (ok) {
+                serverCompressedFramesOk.incrementAndGet();
+            } else {
+                serverCompressedFramesRejected.incrementAndGet();
+            }
+        }
+
+        @Override
+        public void onCleartextCmdPbRequest(byte msgType) {
+            serverCleartextCmdPb.incrementAndGet();
+        }
+
+        @Override
+        public void onOutboundBytes(int bytes) {
+            serverOutboundBytes.addAndGet(bytes);
+        }
+    }
+
+    /**
      * 一条连接的收发通道：把"帧怎么送达"（传输层）与压测循环（发什么、断言什么、记什么延迟）
      * 分开。
      *
@@ -2245,7 +2519,7 @@ public final class RunOwnEngineBaseline {
 
         @Override
         public void sendFrame(byte[] frame) throws IOException {
-            out.write(frame);
+            out.write(compressIfEnabled(frame));
             out.flush();
         }
 
@@ -2341,7 +2615,10 @@ public final class RunOwnEngineBaseline {
 
         @Override
         public void sendFrame(byte[] frame) throws IOException {
-            socket.send(new DatagramPacket(frame, frame.length, target));
+            // 压成压缩外层后一定更小，所以"明文能装进一个数据报"⇒"压缩帧也能装"；
+            // 反过来（不压）时长度与改造前完全一致（--compress-min-bytes=0 是 base 线）。
+            byte[] wire = compressIfEnabled(frame);
+            socket.send(new DatagramPacket(wire, wire.length, target));
         }
 
         /**
@@ -2468,9 +2745,12 @@ public final class RunOwnEngineBaseline {
 
         @Override
         public void sendFrame(byte[] frame) throws IOException {
-            int sent = connection.send(frame, 0, frame.length);
-            if (sent != frame.length) {
-                throw new IOException("KCP send 只接收了 " + sent + "/" + frame.length
+            // 与 TCP / UDP 同一份判据（compressIfEnabled → MessageCodec.maybeCompress）：
+            // KCP 的 mtu 是"分段"上限，压缩只减小待发字节数，不会把一帧挤到更多分段里。
+            byte[] wire = compressIfEnabled(frame);
+            int sent = connection.send(wire, 0, wire.length);
+            if (sent != wire.length) {
+                throw new IOException("KCP send 只接收了 " + sent + "/" + wire.length
                         + " 字节（消息过大：分段数达到接收窗口上限）");
             }
             connection.update(KcpClock.nowMs());
@@ -2870,14 +3150,35 @@ public final class RunOwnEngineBaseline {
             throw new IOException("长度前缀与实到字节数不一致：length=" + declared
                     + "，实到=" + (length - 4) + "（TCP 断流，或 UDP 数据报没落在帧边界上）");
         }
-        byte type = bytes[4];
-        if (type != expectedType) {
-            throw new IOException("意外的响应帧：type=" + type + "（期望 type=" + expectedType
+        // 【解包规则只有一份】走 MessageCodec.unwrap：明文帧原样返回，103 压缩帧按内层类型解开。
+        // 类型校验必须放在【解包之后】—— 服务端开压缩时 type=103，拿 103 与 expectedType 比
+        // 会在"一切正常"时抛出"意外的响应帧"，把开压缩的每一轮都判成失败。
+        MessageCodec.Unwrapped unwrapped;
+        try {
+            unwrapped = MessageCodec.unwrap(bytes, 4, length);
+        } catch (IllegalStateException e) {
+            // 压缩帧不合法 = 流已错位（重连是唯一出路），转成 IOException 让上层按链路故障处理。
+            throw new IOException("压缩帧解不开：" + e.getMessage(), e);
+        }
+        if (serverCompression.enabled()) {
+            // 下行压缩的占比是"响应跟随请求真的生效了吗"的唯一判据：占比 0% = 客户端发了 103、
+            // 服务端却仍回明文（例如这个会话没被标成支持压缩）。只在服务端开关打开时计数。
+            downlinkFrames.incrementAndGet();
+            if (bytes[4] == MessageCodec.TYPE_COMPRESSED_ENVELOPE) {
+                downlinkCompressedFrames.incrementAndGet();
+            }
+            // 声明长度含类型字节，所以明文帧体 = length - 1（与引擎的 frame.length - 5 同口径）。
+            int plainBodyBytes = length - 1;
+            int previousMax = downlinkMaxBodyBytes.get();
+            if (plainBodyBytes > previousMax) {
+                downlinkMaxBodyBytes.compareAndSet(previousMax, plainBodyBytes);
+            }
+        }
+        if (unwrapped.msgType() != expectedType) {
+            throw new IOException("意外的响应帧：type=" + unwrapped.msgType() + "（期望 type=" + expectedType
                     + "，length=" + declared + "）");
         }
-        byte[] body = new byte[length - 5];
-        System.arraycopy(bytes, 5, body, 0, body.length);
-        return body;
+        return unwrapped.body();
     }
 
     /** 超时原因：三种链路的口径不同，必须写清（否则 errors 会被读错）。 */
@@ -2995,9 +3296,13 @@ public final class RunOwnEngineBaseline {
                 "  idleEventPeriodMS: 600000",
                 "  idleKickoutTimeS: 72000",
                 ""));
-        if (transport.usesClaim()) {
+        if (transport.usesClaim() || serverCompression.enabled()) {
             // 只有 UDP / KCP 才写这份文件：TCP 保持"不配 transportEngines → 单个 TCP 引擎用
             // tcpServerPort"这条历史路径（留底与旧运行同口径，可直接比）。
+            // <b>例外：TCP + --server-compression=true</b> —— 压缩是【端点级】配置
+            // （{@code transportEngines[].compression}），不配端点就没有地方写它。所以这一种组合
+            // 也要显式写出一个 TCP 端点；此时 engine.yaml 的 tcpServerPort 不再被读取
+            // （TransportManager 会告警，属于预期，端口号仍写同一个值便于人工核对）。
             //
             // 【为什么 UDP / KCP 模式有两个端点】（2026-10-16，D7；2026-10-17 扩到 KCP）
             // UDP 家族会话在引擎侧"未认领就什么都不通"（连心跳都被整包丢弃），而认领凭证必须由
@@ -3006,11 +3311,19 @@ public final class RunOwnEngineBaseline {
             // 两个端点不能配同一个端口号（TransportManager 会启动期报错），所以 TCP 用 claimTcpPort。
             List<String> endpointLines = new ArrayList<String>();
             endpointLines.add("# 链路种类由 --transport 决定（本文件随结果留底，读报告时先看它）");
-            endpointLines.add("# 第一个端点是【可靠通道】：基准靠它做一次测试登录，拿 UDP/KCP 认领凭证");
-            endpointLines.add("# 第二个端点是【被测链路】：真正的压测流量走它");
+            if (transport.usesClaim()) {
+                endpointLines.add("# 第一个端点是【可靠通道】：基准靠它做一次测试登录，拿 UDP/KCP 认领凭证");
+                endpointLines.add("# 第二个端点是【被测链路】：真正的压测流量走它");
+            } else {
+                endpointLines.add("# 只有一个端点（TCP）：--server-compression 是端点级配置，必须点名端点才能写它");
+            }
             endpointLines.add("transportEngines:");
             endpointLines.add("  - className: \"" + TCPNettyEngine.class.getName() + "\"");
-            endpointLines.add("    port: " + claimTcpPort);
+            endpointLines.add("    port: " + (transport.usesClaim() ? claimTcpPort : port));
+            if (!transport.usesClaim()) {
+                // TCP 的被测链路就是这个端点本身，压缩块直接挂在它下面。
+                endpointLines.addAll(compressionYamlLines());
+            }
             if (transport == TransportKind.KCP) {
                 // 【多端点】每个端点 = 一条 DatagramChannel = 一个 EventLoop 线程（见类注释）。
                 // 单端点的吞吐上限就是一个线程（实测 22~25k 往返/秒，与连接数无关），
@@ -3048,8 +3361,14 @@ public final class RunOwnEngineBaseline {
                             endpointLines.add("        perSessionKeys: true");
                         }
                     }
+                    // 压缩块挂【每个被测端点】上（多端点时每个端点都要开，否则分流到没开的
+                    // 端点上的连接拿到的仍是明文 —— 现象是"一半连接有压缩收益、一半没有"）。
+                    endpointLines.addAll(compressionYamlLines());
                 }
-            } else {
+            } else if (transport == TransportKind.UDP) {
+                // 只有 UDP 才有这第二个端点。<b>不能写成裸 else</b>：TCP + 服务端压缩也会走到
+                // 上面这段（为了写端点级的 compression），裸 else 会再塞一个 UDP 端点 ——
+                // 两个端点同端口 → 引擎启动期报"transportEngines[1] 与 [0] 配了同一个端口"。
                 endpointLines.add("  - className: \"" + UdpNettyEngine.class.getName() + "\"");
                 endpointLines.add("    port: " + port);
                 endpointLines.add("    udp:");
@@ -3060,6 +3379,7 @@ public final class RunOwnEngineBaseline {
                     // 不写 = 引擎默认 5000。调参实验里它是自变量，必须进留底。
                     endpointLines.add("      claimTimeoutMS: " + claimTimeoutMs);
                 }
+                endpointLines.addAll(compressionYamlLines());
             }
             Files.writeString(configDir.resolve("transport.yaml"),
                     String.join("\n", endpointLines) + "\n");
@@ -3111,6 +3431,31 @@ public final class RunOwnEngineBaseline {
             Files.writeString(configDir.resolve("extension.yaml"), yaml.toString());
         }
         return protoDir;
+    }
+
+    /**
+     * 端点级 {@code compression} 段的 YAML 行（缩进 4 空格，挂在 {@code transportEngines[]} 的某项下）。
+     *
+     * <p>
+     * <b>关闭时不写这一段</b>（而不是写 {@code enabled: false}）：不写 = 端点 {@code compression} 为
+     * {@code null} = 不压，与改造前的配置逐字节一致 —— 留底里的旧配置与新配置因此可以直接 diff，
+     * 看得出"这一轮到底有没有开压缩"。
+     *
+     * <p>
+     * 打开时写的是<b>解析后的值</b>（用户没给的取 {@link CompressionConfig} 的默认值）：
+     * 留底目录要能自证"这一轮跑的到底是什么参数"，让人不必去翻命令行。
+     */
+    private static List<String> compressionYamlLines() {
+        if (!serverCompression.enabled()) {
+            return List.of();
+        }
+        return List.of(
+                "    compression:",
+                "      # 出站压缩：只压「客户端发过 103」的会话的响应（响应跟随请求）",
+                "      enabled: true",
+                "      level: " + serverCompression.level(),
+                "      minBodyBytes: " + serverCompression.minBodyBytes(),
+                "      maxCompressBytes: " + serverCompression.maxCompressBytes());
     }
 
     /**
@@ -3314,6 +3659,14 @@ public final class RunOwnEngineBaseline {
 
     private static String format(double value) {
         return String.format(Locale.ROOT, "%.1f", value);
+    }
+
+    /** {@code part/total} 的百分比文本；{@code total == 0} 时返回 {@code "n/a"}（别写成 0.0%）。 */
+    private static String percentOf(long part, long total) {
+        if (total <= 0) {
+            return "n/a";
+        }
+        return format(part * 100.0 / total) + "%";
     }
 
     private static Map<String, String> parse(String[] args) {

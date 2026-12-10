@@ -185,7 +185,7 @@ java -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 `
 | `prepareByMs` | 是 | — | 准备截止（毫秒）：必须**小于** `leadTimeMs`，否则允许发布的时间窗为空 |
 | `url` / `user` / `password` | 是 | — | 发布库（`platform_warzone`）。`password` 键必须在，值可以为空 |
 | `driver` | 否 | `com.mysql.cj.jdbc.Driver` | 驱动类名（驱动 jar 不进本工程） |
-| `directory.url` | 是 | — | **资源库**（`ZoneConfig` + `ZoneResource`）；与发布库是两个 schema |
+| `directory.url` | 是 | — | **资源库**（`ZoneConfig` + `ZoneUnit`）；与发布库是两个 schema |
 | `directory.user` / `directory.password` / `directory.driver` | 否 | 跟随发布库 | 资源库账号 |
 | `tickIntervalMs` | 否 | `60000` | 调度间隔（用户 2026-11-04 拍板 60 秒） |
 | `grpcPort` | 否 | `0` | `0` = 只跑调度、不对外提供服务；>0 = 同时提供查询/发布服务 |
@@ -349,7 +349,7 @@ module.close();                                    // 只关通道；固定的�
 |---|---|---|
 | `DataSource` | 部署方提供（驱动不进 pom） | `platform_warzone` |
 | `WarZoneRuleSource` | `store/JdbcWarZoneRuleSource` | `platform_warzone.warzone_rule` + `warzone_rule_group` |
-| `Supplier<ZoneDirectorySnapshot>` | `store/JdbcZoneDirectorySource` | 资源库 `ZoneConfig` + `ZoneResource` |
+| `Supplier<ZoneDirectorySnapshot>` | `store/JdbcZoneDirectorySource` | 资源库 `ZoneConfig` + `ZoneUnit` |
 | `LogSink` | `publish/Sl4jLogSink` | — |
 
 **规则的三态必须从库里能区分**（`RuleLookup`）：行不存在 = `Missing`（**告警**：没人安排这一期）；

@@ -553,6 +553,14 @@ serverObserver:
 **热更语义是「换一份快照」**：两条路径都先校验整份产物（哈希 + 字段 + 跨表规则），
 通过后才原子替换内存里的表；任何一步失败都**保留旧配置**。
 
+> **热更边界（2026-12-10 明确）**：内容表热更目前只覆盖**清单里列出的表**
+> （当前 `currency` / `stuff` 两张，在 `manifest.jsonl` 里），其余策划配置还没纳入内容表产物
+> —— 改它们仍要发版。而且它只对**按库加载的进程**生效（`configSource=db`，默认）；
+> `configSource=file` 的进程收到 `reload.config` 带 `tablesSnapshotId` 会明确回
+> `UNSUPPORTED_TABLES`，那条路径要在目标服执行 `reload_tables <目录> persist`。
+> GM 上传应答与页面顶部横幅都会把这条边界写出来（`scopeNote`），
+> 免得把「上传成功」读成「所有策划配置都热更了」。
+
 > **升级提示**：默认改成 `db` 之后，已有部署如果只靠 `-Dcom.zyd.game.configDir` 读文件，
 > 行为不变（`configDir` 隐含 `file`）。既没配 `configDir` 也没配快照库的进程会**启动失败并指名缺哪个键**
 > —— 这是有意的：不能静默退回「不加载配置」。
@@ -650,8 +658,12 @@ java -cp "<同上>" com.zyd.game.config.export.ParamPublishMain `
 
 **3）不重启改单个值**
 
-由 GM 的「运营参数」页面写 `config_override`（有白名单 `gm.params.hotfix-keys`、到期时刻）；
+由 GM 的「运营参数」页面写 `config_override`（有白名单 `gm.params.hotfix-keys`）；
 游戏服读 `生效值 = override ?? base`。白名单之外的键 GM 改不了 —— 「哪些能热改」是策划的决定。
+**覆盖长期生效，没有到期时刻**（2026-12-10 改）：要恢复 base 只能显式撤销；
+页面会显示「写入时刻 · 已生效多久」，因为「忘了撤销」是这套机制唯一残留的风险。
+删掉「临时覆盖」的理由：同一个键可能同时存在「还没到期的旧覆盖」与「刚写的新覆盖」，
+谁是当前值要靠时间判断，出事时第一反应是查时间而不是查人。
 
 **4）一键发布（GM 读文件 → 写 base → 通知服务器刷新，2026-12-09 加）**
 
@@ -864,7 +876,7 @@ java -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 `
 **归属观测与归属闸（P0 只读 + P1a 闸门 + P1b 租约源）：`placement_info`**
 
 回答「每个合服单元归哪个节点、第几代、什么状态、租约还剩多久、路由用了归属快照还是静态口径」。
-归属**按服（合服单元）决定，不按用户**：`userId` 只用于反查它属于哪个单元；`ZoneResource.NodeId`
+归属**按服（合服单元）决定，不按用户**：`userId` 只用于反查它属于哪个单元；`ZoneUnit.NodeId`
 是归属意图，`game_unit_lease` 只记运行期状态/代次/租约。当前**没有控制面写状态**：没有租约行时
 状态会一直是 `ACTIVE`；它的作用是先把归属视图、路由计数与登录/写闸的拒绝点变成可见事实。
 
@@ -872,13 +884,13 @@ java -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 `
 |---|---|
 | `placement.source` / `placement.version` / `placement.ageMs` | 来源（资源库可用是 `resource-lease`，不可用回 `static`）、控制面版本（当前是 0）、快照年龄；年龄持续增大 = 刷新停了，看 `refreshFailure` |
 | `placement.states` | 五个状态的数量（含 0）；当前正常是 `ACTIVE=N`，其余为 0 |
-| `placement.routedToPlacement` / `routedToStaticFallback` | 路由用了归属快照 / 回落到 `ZoneResource.NodeId` 的次数；当前允许回落，接控制面后要逐步收敛到 0 |
+| `placement.routedToPlacement` / `routedToStaticFallback` | 路由用了归属快照 / 回落到 `ZoneUnit.NodeId` 的次数；当前允许回落，接控制面后要逐步收敛到 0 |
 | `placement.deniedNotOwner` | 归属快照说「该单元已失权/无主」而拒绝路由或登录的次数；大于 0 先查归属/配置，不要调容量 |
 | `placement.deniedMigrating` | 登录闸因 `DRAINING`/`FLUSHED` 拒绝新登录的次数；**P1a 起不再恒为 0**（写闸的同类拒绝在互调应答里带 `resultCode=MIGRATING`，不在这里计数） |
 | `unit.<id>:owner=… epoch=… state=… leaseRemainingMs=… onlineUsers=… local=…` | 逐单元归属；`onlineUsers=n/a` = 该单元不在本机，在线数只能由持有它的节点回答 |
 
 **租约表（P1b，可选）**：执行 `db/schema/06-resource.schema.sql`（目标库 `resource`）建
-`game_unit_lease`。**没有这张表、或表里没有行，都按 `ZoneResource.NodeId` 静态归属**
+`game_unit_lease`。**没有这张表、或表里没有行，都按 `ZoneUnit.NodeId` 静态归属**
 （`ACTIVE` / `epoch=1` / 无租约），行为与接入前完全一致；表不存在只打一条 INFO，不是错误。
 游戏服只对 `DRAINING → FLUSHED` 做一次带 `OwnerEpoch` 条件的更新；改 owner/epoch 仍属控制面。
 
@@ -971,7 +983,7 @@ java -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 -cp <ops-toolkit classpath>
 - `kick_out_user *|all` = **这台服上的所有人**，只走本地、不扇出（与改造前一致）。
   要「让所有服的人都掉线」用 `reload_config kick`（广播链路）—— 两条命令各管一件事。
 - `kick_out_user <userId0[,userId1...]> [提示文案]` = **按用户投递**：本地优先；本地没有就按玩家 id 自动推导
-  目标进程（`userId` 的十进制前缀 = 原始区号 → 合服单元 → `ZoneResource.NodeId` → `nodeconfig.PeerHostPort`），
+  目标进程（`userId` 的十进制前缀 = 原始区号 → 合服单元 → `ZoneUnit.NodeId` → `nodeconfig.PeerHostPort`），
   只问那一台；第一个回「踢到了」的就是目标。**不再需要手工维护「区 → 机器」的表**。
 - 配置键三个（`-Dcom.zyd.game.peer.userCallConfigPath=<文件>`，可整份不配）：
   `peers`（可选，逗号分隔的 `host:port`，**只在解析不出位置时**按顺序问，作为兜底）、
@@ -984,7 +996,7 @@ java -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 -cp <ops-toolkit classpath>
   汇总行 `total=… kicked=… offline=… noRoute=… failed=…`；有 `noRoute` 或 `failed` 时结果码是 `17`。
   - `USER_OFFLINE` = 本地与所有候选都**明确**说「不在我这」（目标就是本机、或所有候选都回了不在线）；
   - `NO_ROUTE` = **路由解析失败**：`detail` 里带 `userId` / `originZoneId` / `unitId` / `nodeId`。
-    两种成因：`ZoneResource.NodeId` 没回填（0/未登记），或 `nodeconfig` 里没有该节点的 `PeerHostPort`。
+    两种成因：`ZoneUnit.NodeId` 没回填（0/未登记），或 `nodeconfig` 里没有该节点的 `PeerHostPort`。
     这是**补库**问题，重发不会变好；
   - `FAILED` = 至少一台**没给出结论**（连不上 / 超时 / 口令不对 / 对方仍在执行）。
     它**不是**「不在线」；重发是安全的（接收方按 `requestId` 去重，已定案的会重放原结论）。
@@ -1252,10 +1264,15 @@ bin\gm.bat                                 # 2) 起后端（默认 127.0.0.1:170
 
 | 方法 / 路径 | 作用 |
 |---|---|
-| `POST /api/gm/config-tables` | 上传一份目录产物（zip，或含 `manifest.jsonl` 的一组文件）。服务端用**与游戏服同一个** `ConfigManifest` 校验（清单在、每个文件字节数与 sha256 都对、zip 条目不许越界），存到 `gm.config-tables.dir`；配了库时同时写 `platform_config.config_snapshot`。应答含 `snapshotId`（清单哈希的前 12 位，页面显示用的短句柄）、`fullSnapshotId`（完整 64 位，`activate`/`apply` 用它）、`applyCommand`（在目标服手工执行的等价命令） |
+| `POST /api/gm/config-tables` | 上传一份目录产物（zip，或含 `manifest.jsonl` 的一组文件）。服务端用**与游戏服同一个** `ConfigManifest` 校验（清单在、每个文件字节数与 sha256 都对、zip 条目不许越界），存到 `gm.config-tables.dir`；配了库时同时写 `platform_config.config_snapshot`。应答含 `snapshotId`（清单哈希的前 12 位，页面显示用的短句柄）、`fullSnapshotId`（完整 64 位，`activate`/`apply` 用它）、`applyCommand`（在目标服手工执行的等价命令）、`scopeNote`（**热更边界**，见下） |
 | `GET /api/gm/config-tables` | 列出已入库快照（新的在前） |
 | `POST /api/gm/config-tables/{snapshotId}/activate` | **只切库里的生效指针**，不通知游戏服。给「先切好、确认 `IsActive` 对了再通知」这条顺序 |
 | `POST /api/gm/config-tables/{snapshotId}/apply` | **一步完成线上替换**：先一条 SQL 切指针，再逐台调对端 `reload.config`（context 带 `tablesSnapshotId`）。应答是逐台结论，一台失败不影响其余台 |
+> **热更边界（2026-12-10 明确）** —— 别把「上传成功」读成「所有策划配置都热更了」：
+>
+> 1. **只替换清单里的表**：当前只有 `currency` / `stuff`（`manifest.jsonl` 里列出的）。其余策划配置还没纳入内容表产物，改它们仍要发版。
+> 2. **只对按库加载的进程生效**：`configSource=db`（默认）的进程能按 `tablesSnapshotId` 从库取；`configSource=file` 的进程会回 `UNSUPPORTED_TABLES`，`apply` 的逐台结论里会带上「重试无效，请在目标服执行 `reload_tables <目录> persist`」。
+> 3. 边界文本由服务端随应答回（`scopeNote`），页面顶部横幅直接显示 —— 前端不硬编码，避免两边漂移。
 
 配置键：
 
@@ -1279,15 +1296,22 @@ bin\gm.bat                                 # 2) 起后端（默认 127.0.0.1:170
 
 | 方法 / 路径 | 作用 |
 |---|---|
-| `POST /api/gm/config-params/publish` | 读一份 `params.jsonl`（`file` 上传，或 `path` 读 GM 主机上已有的文件），写 `config_param` 的 base + 一条 `config_param_publish` 记录，然后逐台调对端 `reload.config`（`params=true`）让游戏服立刻重读参数 |
+| `POST /api/gm/config-params/publish` | 读一份 `params.jsonl`（`file` 上传，或 `path` 读 GM 主机上已有的文件），**整表替换** base：写变化行 + 删掉文件里没有的旧键 + 一条 `config_param_publish` 记录，然后逐台调对端 `reload.config`（`params=true`）让游戏服立刻重读参数 |
 
 要点：
 
-- **默认 `dryRun=true`**：只算差量（新增 / 修改 / 未变）并列出「被 GM 覆盖遮蔽的键」，**不写库**；
+- **默认 `dryRun=true`**：只算差量（新增 / 修改 / 未变 / **将要删除**）并列出「被 GM 覆盖遮蔽的键」，**不写库**；
   确认后同一份文件再发一次 `dryRun=false`。
-- **只写变化行**：值没变的行不碰 `UpdatedAtMs`；整份文件都没变时**不占批次号、也不通知**。
+- **默认 `prune=true`（整表替换）**：文件就是「这个环境现在应该有哪些键」的完整答案，
+  库里多出来的旧键（下线活动、废弃开关）会被删掉 —— 不删的话它永远生效，而没人看得出来是残留。
+  **只上传一张表的文件时必须传 `prune=false`**，否则会删掉其它表的键。
+- **只写变化行**：值没变的行不碰 `UpdatedAtMs`；整份文件都没变、也没有要删的键时**不占批次号、也不通知**。
 - **补通知**：`force=true` 让「没有变化也通知」—— 用于「参数已经是最新的，但有台服没收到上一次通知」；
   它不写库，只换一个 `requestId` 重新通知（对端据此重读一次参数）。
+- 应答字段：`applied`、`parsed/inserted/updated/unchanged/deleted`、`deletedKeys`（最多列 50 条）、
+  `prune`、`batchVersion`（没写库时为 null）、`masked`（被覆盖遮蔽，写了也不会立刻生效）、
+  `peers`（逐台结论；一台失败不影响其余台）。
+- `file` 与 `path` 只能给一个；`path` 只允许 `gm.params.publish.allowed-roots` 之内的文件。
 - 应答字段：`applied`、`parsed/inserted/updated/unchanged`、`batchVersion`（没写库时为 null）、
   `masked`（被覆盖遮蔽，写了也不会立刻生效）、`peers`（逐台结论；一台失败不影响其余台）。
 - `file` 与 `path` 只能给一个；`path` 只允许 `gm.params.publish.allowed-roots` 之内的文件。
@@ -1309,6 +1333,36 @@ bin\gm.bat                                 # 2) 起后端（默认 127.0.0.1:170
 
 审计查询参数：`operator` / `outcome` / `fromMs` / `toMs` / `limit`（上限 200）/
 `offset`；默认最近 24 小时，跨度上限 31 天，越界回 400。详见 `gm/README.md` 的「审计查询」。
+
+**读表刷库**（`/api/gm/table-reload`，2026-12-10 加，**默认关闭**）：把「导出后的表」整表替换进目标库。
+
+| 方法 / 路径 | 角色 | 作用 |
+|---|---|---|
+| `POST /api/gm/table-reload` | `GM_OPERATOR` | 上传一个或多个 `<表名>.json`（导出产物），逐表整表替换 |
+
+约定与边界：
+
+- **文件名就是表名**（导出侧保证英文文件名与库表同名）：`activity_a_param.json` → 表 `activity_a_param`。
+  一个活动可以有多张表、列数各不相同。
+- **整表替换**：一表一事务，`DELETE FROM <表>` + 批量 `INSERT`（InnoDB 的 MVCC 让读侧看不到中间的空表）。
+  `[]` 是合法输入，表示「这张表现在应该没有行」。
+- **列必须严格匹配**：文件里的列必须在目标表里存在（拼错即 400，并列出表里现有列）；
+  表的必填列（`NOT NULL` 且无默认值、非自增）必须出现在文件里；**每行列必须一致**。
+- **表白名单**：只有 `gm.table-reload.tables` 里列出的表能被刷（空 = 一个都不许刷）。
+- **默认 `dryRun=true`**：只校验并给出「每张表将写几行、将删几行」；确认后再发 `dryRun=false`。
+- 结论逐表给 `ok/failed`：多表发布时一张失败不影响已提交的表，**已提交的不回滚**。
+
+配置键（必须与 `gm.params.enabled` 同时打开 —— 记录表在平台库，用它的连接池）：
+
+| 键 | 默认 | 说明 |
+|---|---|---|
+| `gm.table-reload.enabled` | `false` | 总开关；关着时接口 404 |
+| `gm.table-reload.jdbc.url` / `.username` / `.password` / `.driver` | 空 | **目标库**（被刷的活动参数表所在库）；启用时 url 必填 |
+| `gm.table-reload.tables` | 空 | 允许被刷的物理表名；**空 = 一个都不许刷** |
+| `gm.table-reload.max-bytes` | `33554432` | 单次上传总字节上限 |
+
+记录：每次刷一张表写一行 `platform_config.table_reload_log`
+（环境、表名、来源、sha256、写入/删除行数、操作员、原因、时间）。
 
 GM 没有直接写玩家库存的能力：库存的写权限在 `mainserver`，GM 要经 `server-rpc` 请求
 （`user.item.grant`），且有权限与审批前提（见 `platform-refactor-plan.md` §13）。
@@ -1471,9 +1525,10 @@ KCP 的 `conv` 是 **32 位非零整数，由客户端自己选**：同一客户
 > 参考实现：`platform/windowbench/src/test/java/.../tools/RunOwnEngineBaseline.java`
 > 里的 `claimSession`（登录 → 派生 → `rekey` → 发认领帧）。
 
-### 5.5 压缩帧（可选，类型 `103`；服务端已支持**入站**）
+### 5.5 压缩帧（可选，类型 `103`；两端均已支持，默认关闭）
 
-服务端从 2026-12-09 起能接收压缩帧（`docs/07-frame-compression.md` 的 S1）。
+服务端从 2026-12-09 起能接收压缩帧（S1）；压测端从 2026-12-10 起把开关接到了主循环
+（`RunOwnEngineBaseline --compress-min-bytes=<n>`，默认 0 = 关闭，见 §6.3）。
 **这不是必选项**：客户端不发 `103` 时行为与之前完全一致。想省带宽时按下面实现：
 
 ```
@@ -1529,6 +1584,20 @@ transportEngines:
 取值写错（`level` 不在 0..9、`minBodyBytes` 为负、`maxCompressBytes <= 0`）是**启动期失败**，
 错误消息会点名是哪个端点的哪一项。
 
+**该不该开、数字怎么调**（一句话版，完整推导见 `engine/docs/07-frame-compression.md` 七节）：
+
+1. 先看**出口链路容量** C：把响应载荷套进 `B*`（盈亏平衡带宽，JSON 8 KB = 4.3 Gbps、
+   protobuf 4 KB = 314 Mbps、512 B = 199 Mbps、小于 512 B 不存在）。**C ≥ `B*` 就到此为止，
+   不要开** —— 带宽不缺，压缩只花 CPU。
+2. C < `B*` 时再看**出口利用率**：< 30% 也不开（省下的带宽换不来任何东西）。
+3. 开了之后看两个数：`onCompressedFrame` 的 `plainBytes / wireBytes` **< 1.3x 就关掉**；
+   `onCompressedFrame(false)`（压完更大而回落）**不为 0 就说明有白花**。
+4. 四个参数里**只动 `minBodyBytes`**；`level` 保持 1（level 6 多花 4.3 倍 CPU 只多 7% 压缩率，
+   level 9 多花 26 倍换 0）。
+
+"出口利用率"用 `EngineMetrics.onOutboundBytes`（整帧字节，压缩后即压缩值；
+一帧一次、含 5 字节帧头、不含 TCP/KCP/AEAD 开销）累计后除以链路容量 —— 不必只依赖网卡计数。
+
 ---
 
 ## 6. 压测怎么用（`RunOwnEngineBaseline`）
@@ -1567,7 +1636,16 @@ transportEngines:
 ... --transport=kcp --kcp-aead-key=<64个hex> --kcp-aead-key-id=7
 # 每会话密钥（必须与 key 一起用）
 ... --transport=kcp --kcp-aead-key=<64个hex> --kcp-aead-per-session=true
+
+# 帧压缩三组对照（a/b/c 只差压缩参数，其余必须完全一致才有可比性）
+... --mode=lane --sweep=8 --duration=5 --warmup=1 --payload=1024                              # a 基线
+... --mode=lane --sweep=8 --duration=5 --warmup=1 --payload=1024 --server-compression=true    # b 灰度第一步
+... --mode=lane --sweep=8 --duration=5 --warmup=1 --payload=1024 --server-compression=true --compress-min-bytes=512  # c 两端全开
 ```
+
+> 压缩的判据在 `conclusion.txt` 的 `帧压缩实测` / `服务端指标` 两行，**b 组要求 `ok=0`、
+> c 组要求 `ok>0` 且 `fail=0`、明文 CmdPb 归零**。三组的读法与三个读法陷阱见
+> `windowbench/docs/04-own-engine-baseline.md` 十一·四。
 
 ### 6.3 选项表
 
@@ -1592,6 +1670,9 @@ transportEngines:
 | `--frame-rate` | `20` | 仅 `broadcast`，服务端推帧 Hz |
 | `--kcp-aead-key` / `--kcp-aead-key-id` | 不给 = 明文 | 仅 `--transport=kcp` |
 | `--kcp-aead-per-session` | `false` | 仅 kcp + 有 key；客户端侧开关 |
+| `--compress-min-bytes` | `0`（关闭） | **上行**帧压缩阈值：内层体 ≥ 它且压完更小才发 `103`。默认 0 = 关闭 → 上行字节与历史留底逐字节一致；`broadcast` 模式无意义（直接报错） |
+| `--server-compression` | `false` | **服务端**出站压缩（写进端点级 `compression`）。灰度第一步就只开它，客户端不动 |
+| `--server-compression-level` / `--server-compression-min-bytes` / `--server-compression-max-bytes` | 引擎默认（1 / 512 / 65536） | 服务端压缩三参数；**只在 `--server-compression=true` 时可用**，给了却没开开关直接报错 |
 
 ### 6.4 结果文件怎么读
 
@@ -1677,7 +1758,7 @@ EventLoop，配置级）；② 会话处理 offload 到线程池（引擎侧改�
 | `reload_config broadcast` 回 `17` 且正文有 `broadcast=disabled` | 本进程没配 `-Dcom.zyd.game.peer.reloadBroadcastConfigPath`（或配了但文件里没有 `peers`） | 这是**如实回报**（本地刷新已生效，只是没扇出）。要广播就补 `peers`；叶子节点（只被通知）忽略即可 |
 | `reload_config broadcast` 回 `17` 且逐台明细里有 `FAIL` | 那一台连不上 / 口令不对（`BAD_TOKEN`）/ 对端刷新失败 | 按明细里那台的原因处理，然后**只补那几台**（重发整批会把已刷的服再刷一遍） |
 | `kick_out_user <id>` 回 `offline=1` 而玩家其实在线 | 目标单元归本节点（本地优先没踢到），或本进程还没配 nodeId / `nodeconfig` 为空（只问本地），或解析失败时 `peers` 兜底问了一遍都不在 | 先看启动日志里「按用户投递只问本地」的原因；单服部署这是正确结论（只有这一台） |
-| `kick_out_user <id>` 回 `noRoute=1` 且 `reason=NO_ROUTE` | **路由解析失败**：`detail` 里的 `UNKNOWN_LOCATION` = 区号在拓扑里查不到所属单元（且没配 `peers` 兜底）；`nodeId=0`/`未登记` = `ZoneResource.NodeId` 没回填；`在 nodeconfig 里查不到 peerHostPort` = 节点目录缺行 | 按 `detail` 补库（`ZoneResource.NodeId` / `nodeconfig`）后重发。这是数据问题，**重发原命令不会变好** |
+| `kick_out_user <id>` 回 `noRoute=1` 且 `reason=NO_ROUTE` | **路由解析失败**：`detail` 里的 `UNKNOWN_LOCATION` = 区号在拓扑里查不到所属单元（且没配 `peers` 兜底）；`nodeId=0`/`未登记` = `ZoneUnit.NodeId` 没回填；`在 nodeconfig 里查不到 peerHostPort` = 节点目录缺行 | 按 `detail` 补库（`ZoneUnit.NodeId` / `nodeconfig`）后重发。这是数据问题，**重发原命令不会变好** |
 | `kick_out_user` 逐用户 `reason=FAILED` | 至少一台候选没给结论（连不上 / 超时 / 口令不对 / 对方仍在执行） | 看 `detail` 里的 peer；用应答里的 `requestId` 搜对端日志，区分「没发出」与「执行了但应答丢了」 |
 | 对端回 `BAD_TOKEN` | 两端 `token` 不一致，或发起方没配 | 对齐 `-Dcom.zyd.game.peer.userCallConfigPath` 里的 `token`；这是拒绝，**不等于**人不在线 |
 | 对端明细是 `ok … unchanged` | 对端加载到的内容与你一样（同一个版本） | 这是**正常结论**，不是失败：它没有重读、也没有踢人。要确认对端真的换了内容，看它的日志 `<PeerReloadOperation> … 已刷新（本进程 fingerprint A → B）` |
@@ -1760,13 +1841,24 @@ EventLoop，配置级）；② 会话处理 offload 到线程池（引擎侧改�
 ## 接入监控（可选，`EngineMetrics`）
 
 `engine-api` 提供 `com.zyd.game.engine.api.metrics.EngineMetrics`（全部 default 方法，未注册时是 `NOOP`）。
-在 `engine.start()` 之前注册即可拿到：入站帧 / 出站响应计数、请求分发耗时与成功标记、背压拒绝数、会话开/关数。
+在 `engine.start()` 之前注册即可拿到：入站帧 / 出站响应计数、**出站字节数**、请求分发耗时与成功标记、
+背压拒绝数、会话开/关数，以及压缩相关的 `onCompressedFrame` / `onCleartextCmdPbRequest`。
 
 ```java
 engine.setMetrics(new EngineMetrics() {
     @Override public void onRequestRejected() { rejectedCounter.increment(); }
+    @Override public void onOutboundBytes(int bytes) { outboundBytes.addAndGet(bytes); }
 });
 ```
+
+`onOutboundBytes` 的口径（详细版见 `engine/docs/07-frame-compression.md` 七·七）：
+**一帧一次**（广播 N 人 = N 次，与 `onOutboundFrame` 的"每次响应一次"不同，**两者不能相加**）、
+含 5 字节帧头（长度前缀 + 类型）、压缩生效时即压缩后的值、
+**不含** TCP/IP 头 / KCP 分片与重传 / AEAD 的 nonce+tag。
+
+**只算一项就够时，用这个判断要不要自己做更细的埋点**：出站字节 ÷ 采样秒数 ÷ 链路容量 = 出口利用率。
+要按消息类型拆，就在采集端用 `onOutboundFrame` 的 `msgType`（只有类型没有字节）与这里的总量配合，
+或者自己实现一个带标签的版本 —— 引擎侧的接口刻意只给总量（热路径上不加 map 查找）。
 
 约束（这些方法在热路径上被调用）：实现里不要阻塞、不要抛异常、不要拼接字符串；
 线程由引擎侧决定（Netty EventLoop / 会话调度线程），实现必须线程安全。

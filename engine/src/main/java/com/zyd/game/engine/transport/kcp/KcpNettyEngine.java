@@ -55,6 +55,16 @@ import io.netty.channel.ChannelHandler;
 public class KcpNettyEngine extends NettyDatagramTransportEngine {
 
     /**
+     * KCP 定时器模式的系统属性键。
+     * <p>
+     * 与 {@code com.zyd.game.engine.config.SystemPropertyKeys#KCP_TIMER_MODE} 同值。
+     * 这里保留一份字面量是为了<b>不引入 kcp → config 的 import 边</b>（那条边与
+     * {@code config → kcp} 构成包级双向依赖，会被 {@code PackageStructureTest} 拦下）。
+     * 改键名时两处必须一起改；判据是 {@code KcpNettyEngine} 的 A/B 开关仍能生效。
+     */
+    private static final String KCP_TIMER_MODE = "com.zyd.game.engine.kcp.timerMode";
+
+    /**
      * 安全网扫描周期（毫秒）：只做"死链检测 + 给有待办的会话补挂任务"，<b>不推进</b> KCP。
      * <p>
      * 取 1 秒而不是 {@code kcp.interval}：推进已经由 {@link KcpTicker} 按会话按需完成；
@@ -165,6 +175,30 @@ public class KcpNettyEngine extends NettyDatagramTransportEngine {
     @Override
     protected void afterBind(Channel channel) {
         int interval = parameters.interval();
+        if (fullScanMode()) {
+            // 【对照组：改造前的行为】每 interval 对**所有**会话 tick 一次（含空闲的）。
+            // 只在 -Dcom.zyd.game.engine.kcp.timerMode=full-scan 时走这里，用于 A/B 复现
+            // （见 KCP_TIMER_MODE）。生产不要开。
+            this.ticker = channel.eventLoop().scheduleAtFixedRate(() -> {
+                int now = KcpClock.nowMs();
+                for (KcpSessionImpl session : kcpSessionManager.sessions()) {
+                    try {
+                        if (session.isDead()) {
+                            EngineLogger.defaultLog.warn("<KcpNettyEngine> KCP 连接已死链（重传次数达到上限），"
+                                    + "关闭该会话；客户端需要重新建连：{}", session);
+                            kcpSessionManager.closeSessionAsync(session, SessionCloseReason.KCP_DEAD_LINK, 0);
+                            continue;
+                        }
+                        session.tick(now);
+                    } catch (Throwable t) {
+                        EngineLogger.defaultLog.error("<KcpNettyEngine> 全量扫描推进失败：{}", session, t);
+                    }
+                }
+            }, interval, interval, TimeUnit.MILLISECONDS);
+            EngineLogger.defaultLog.warn("<KcpNettyEngine> KCP 推进方式 = full-scan（每 {}ms 全量 tick，"
+                    + "**基准对照组，生产不要开**）：这是改造前的行为，空闲连接也会被扫。", interval);
+            return;
+        }
         kcpSessionManager.setTicker(new KcpTicker(channel.eventLoop(), kcpSessionManager, interval));
         this.ticker = channel.eventLoop().scheduleAtFixedRate(() -> {
             for (KcpSessionImpl session : kcpSessionManager.sessions()) {
@@ -195,6 +229,32 @@ public class KcpNettyEngine extends NettyDatagramTransportEngine {
                                 + (parameters.perSessionKeys()
                                         ? "每会话密钥：PSK 只作 HKDF 的根，业务数据报用登录时派生的那把"
                                         : "全局 PSK") + "）");
+    }
+
+    /**
+     * 是否走"每 interval 全量 tick"的对照组（{@code -Dcom.zyd.game.engine.kcp.timerMode=full-scan}）。
+     *
+     * <p>
+     * <b>非法值在启动期抛</b>而不是回落到默认：这个开关唯一用途是 A/B 对照，
+     * 静默回落到 {@code scheduled} 会让"两轮数字一样"变成无法解释的现象。
+     *
+     * @throws IllegalArgumentException 取值既不是 {@code scheduled} 也不是 {@code full-scan}
+     */
+    static boolean fullScanMode() {
+        String raw = System.getProperty(KCP_TIMER_MODE);
+        if (raw == null) {
+            return false;
+        }
+        String value = raw.trim();
+        if (value.isEmpty() || "scheduled".equalsIgnoreCase(value)) {
+            return false;
+        }
+        if ("full-scan".equalsIgnoreCase(value)) {
+            return true;
+        }
+        throw new IllegalArgumentException("<KcpNettyEngine> 系统属性 " + KCP_TIMER_MODE
+                + "=" + raw + " 非法：只接受 scheduled（默认，按需调度）或 full-scan（基准对照组，改造前的行为）。"
+                + "不要留空以外的占位值 —— 本开关只用于 A/B 对比，拼错会让两轮跑成同一条路径。");
     }
 
     /** 回滚时先取消定时器，再走父类的“关 Channel → 回滚会话 → 归还共享组”。 */

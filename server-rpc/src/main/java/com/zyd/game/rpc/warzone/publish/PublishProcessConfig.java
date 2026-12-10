@@ -73,7 +73,7 @@ public record PublishProcessConfig(WarZonePublishRole.Config role, Database warz
     /** 发布库（含周期规则表与发布记录）。 */
     public static final String KEY_URL = "url";
 
-    /** 资源库（含 {@code ZoneConfig} / {@code ZoneResource}）：与发布库是两个 schema。 */
+    /** 资源库（含 {@code ZoneConfig} / {@code ZoneUnit}）：与发布库是两个 schema。 */
     public static final String KEY_DIRECTORY_URL = "directory.url";
 
     static final String KEY_PURPOSE = "purpose";

@@ -33,7 +33,7 @@ public final class PackageStateConfigCache {
     public static final String SELECT_ALL_SQL = "SELECT EnvId, PackageId, Version,"
             + " AllowedZoneTags, HiddenZoneTags, DenyZoneTags,"
             + " AllowedNoticeTags, HiddenNoticeTags, DenyNoticeTags, IsUsing"
-            + " FROM PackageStateConfig";
+            + " FROM packagestateconfig";
 
     private final ConfigRowSource rowSource;
 

@@ -1,4 +1,5 @@
 package com.zyd.game.engine.session;
+import com.zyd.game.actor.ActorLane;
 import com.zyd.game.engine.api.session.SessionIdentifier;
 import com.zyd.game.engine.api.log.LogContext;
 
@@ -8,7 +9,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import com.zyd.game.actor.ActorKey;
 import com.zyd.game.actor.ActorLifecyclePolicy;
 import com.zyd.game.actor.ActorLifecyclePreset;
-import com.zyd.game.actor.ModuleActorEntry;
+import com.zyd.game.actor.ActorTypeEntry;
 
 /**
  * 会话请求通道：按 {@code sessionIdKey} 把请求串行化到同一个 actor 邮箱。
@@ -20,7 +21,7 @@ import com.zyd.game.actor.ModuleActorEntry;
  * <p>
  * <b>为什么是无状态入口</b>：分片在这里只提供"串行上下文"，没有需要持久化的 per-session 状态
  * （会话状态在 {@code SessionImpl} 里，属于传输层，与 actor 无关）。
- * 因此不继承 {@code StatefulModuleActorEntry}、不覆写 {@code actorFactoryOf}
+ * 因此不继承 {@code StatefulActorTypeEntry}、不覆写 {@code actorFactoryOf}
  * （默认返回 null）—— 回收路径零 passivation 开销。
  * <p>
  * <b>并发额度</b>：由 {@code actor/actor_runtime.xml} 解析
@@ -44,17 +45,17 @@ import com.zyd.game.actor.ModuleActorEntry;
  * （默认记 WARN，业务可覆写回错误码）。<b>不闭环的后果</b>是请求既不处理也不回包，
  * 客户端只能等超时，而服务端日志里没有任何线索。
  */
-public final class SessionRequestLane extends ModuleActorEntry {
+public final class SessionRequestLane extends ActorTypeEntry {
 
     /**
-     * 本通道的模块名（actorId 的第一段）。
+     * 本通道的 actorType（actorId 的第一段）。决定入口类、lane 与生命周期。
      */
-    public static final String MODULE = "ms_session";
+    public static final String MODULE = "session";
     /**
-     * 本通道的 type 段。module 已经唯一决定入口类与 actor 类型，type 不参与分派，
-     * 只用于自检与日志定位。
+     * 本通道的 variant 段。actorType 已唯一决定入口类与 actor 类型，
+     * variant 不参与分派，只用于自检与日志定位。
      */
-    public static final String TYPE_SESSION = "session";
+    public static final String TYPE_SESSION = "request";
 
     /**
      * 进程内单例。必须是具名类（不能写成匿名类/lambda）：
@@ -81,7 +82,7 @@ public final class SessionRequestLane extends ModuleActorEntry {
     private static final AtomicLong IN_FLIGHT_TASKS = new AtomicLong();
 
     private SessionRequestLane() {
-        super(MODULE, MODULE_PERMIT_FROM_CONFIG);
+        super(MODULE, ActorLane.NORMAL);
     }
 
     /**

@@ -52,7 +52,7 @@ public final class ZoneResolver {
      * @param using        是否启用
      * @param hostPort4MainServer 该 zone 挂在哪台 mainserver 上
      */
-    public record Zone(int zoneId, String name, int zoneDisplayId, int zoneResourceId,
+    public record Zone(int zoneId, String name, int zoneDisplayId, int zoneUnitId,
                        boolean using, int maxOnlineCount, String hostPort4MainServer) {
 
         public String describe() {
@@ -143,8 +143,8 @@ public final class ZoneResolver {
             throw new IllegalStateException("resource 库密码为空或解密失败；检查 "
                     + workspace.file() + " 的 Resource_Password / Resource_CipherPwd");
         }
-        String sql = "SELECT ZoneId, Name, ZoneDisplayId, ZoneResourceId, IsUsing, MaxOnlineCount, "
-                + "HostPort4MainServer FROM ZoneConfig";
+        String sql = "SELECT ZoneId, Name, ZoneDisplayId, ZoneUnitId, IsUsing, MaxOnlineCount, "
+                + "HostPort4MainServer FROM zoneconfig";
         requireDriver(workspace.jdbcUrl());
         try (Connection connection = DriverManager.getConnection(
                 workspace.jdbcUrl(), workspace.dbUser(), password);
@@ -156,7 +156,7 @@ public final class ZoneResolver {
                         rs.getInt("ZoneId"),
                         rs.getString("Name"),
                         rs.getInt("ZoneDisplayId"),
-                        rs.getInt("ZoneResourceId"),
+                        rs.getInt("ZoneUnitId"),
                         rs.getInt("IsUsing") > 0,
                         rs.getInt("MaxOnlineCount"),
                         rs.getString("HostPort4MainServer")));

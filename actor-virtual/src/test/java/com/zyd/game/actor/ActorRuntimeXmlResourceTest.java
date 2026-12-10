@@ -64,7 +64,7 @@ public class ActorRuntimeXmlResourceTest {
     }
 
     /**
-     * classpath 上那一份必须能真正解析出来，且 {@code <Module>} 覆盖表自洽。我用 {@code parse} 而不是单例。
+     * classpath 上那一份必须能真正解析出来，且三个 lane 与类型 cap 自洽。
      * <p>
      * 用 {@code parse} 而不是 {@code getInstance()}：后者是单例，一旦初始化失败会被 JVM
      * 记住（后续访问抛 {@code NoClassDefFoundError}），报错信息反而更难读。
@@ -74,18 +74,21 @@ public class ActorRuntimeXmlResourceTest {
         ActorRuntimeConfig config = ActorRuntimeConfig.parse(
                 new ByteArrayInputStream(readResource().getBytes(StandardCharsets.UTF_8)));
 
-        assertTrue("默认模块额度必须 >= 1（0 会让该模块所有消息永久阻塞）",
-                config.moduleMaxConcurrentTasks() >= 1);
-        assertTrue("windowFactor 必须 >= 1", config.windowFactor() >= 1);
+        for (ActorLane lane : ActorLane.registered()) {
+            ActorRuntimeConfig.LaneConfig laneConfig = config.laneConfig(lane);
+            assertTrue("每个 lane 必须声明窗口来源: " + lane,
+                    laneConfig.maxConcurrentTasks() > 0 || laneConfig.windowFactorOverride() > 0);
+            assertTrue("lane 窗口必须 >= 1: " + lane, config.laneWindow(lane) >= 1);
+        }
 
-        Map<String, Integer> overrides = config.modulePermitOverrides();
-        assertNotNull(overrides);
-        for (Map.Entry<String, Integer> entry : overrides.entrySet()) {
-            assertTrue("<Module> 覆盖的额度必须 >= 1: " + entry, entry.getValue() >= 1);
-            assertEquals("按模块查额度要返回覆盖值: " + entry,
-                    (int) entry.getValue(), config.moduleMaxConcurrentTasks(entry.getKey()));
-            assertEquals("来源要标成 override: " + entry,
-                    "override(<Module>)", config.modulePermitSource(entry.getKey()));
+        Map<String, Integer> caps = config.typePermitOverrides();
+        assertNotNull(caps);
+        for (Map.Entry<String, Integer> entry : caps.entrySet()) {
+            assertTrue("<Type> 的 cap 必须 >= 1: " + entry, entry.getValue() >= 1);
+            assertEquals("按类型查 cap 要返回配置值: " + entry,
+                    (int) entry.getValue(), config.typeCap(entry.getKey()).getAsInt());
+            assertEquals("来源要标成 config(<Type>): " + entry,
+                    "config(<Type>)", config.typePermitSource(entry.getKey()));
         }
     }
 

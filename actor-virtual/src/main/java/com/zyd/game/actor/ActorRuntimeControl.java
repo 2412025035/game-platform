@@ -3,7 +3,7 @@ package com.zyd.game.actor;
 import com.zyd.game.actor.internal.ActorManager;
 
 import com.zyd.game.actor.internal.ActorRuntimeDefaults;
-import com.zyd.game.actor.internal.ModulePermitReporter;
+import com.zyd.game.actor.internal.TypePermitReporter;
 
 import java.util.List;
 
@@ -54,7 +54,7 @@ public final class ActorRuntimeControl {
      * {@code source=default(Common)} 与"故意没配"逐字一样。
      * <p>
      * <b>为什么需要外部传"启动完成"这个时点</b>：模块是<b>陆续登记</b>的
-     * （每个 {@link ModuleActorEntry} 构造时登记一个）。在第一个模块登记时就查，
+     * （每个 {@link ActorTypeEntry} 构造时登记一个）。在第一个模块登记时就查，
      * 会把还没登记的模块全报成"配了没生效" —— 那是误报，比不报更糟。
      * 所以本方法<b>不自己找时机</b>，由知道"所有模块都登记完了"的一方
      * （{@code GameServerEngine.start()} 在命令链跑完之后）调用。
@@ -67,6 +67,6 @@ public final class ActorRuntimeControl {
      * @return 本次<b>新</b>告警的名字（已告警过的不再返回）；配置为空或全部匹配时返回空表
      */
     public static List<String> auditConfiguredModules() {
-        return ModulePermitReporter.auditConfiguredModulesOnce();
+        return TypePermitReporter.auditConfiguredModulesOnce();
     }
 }

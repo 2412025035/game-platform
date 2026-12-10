@@ -175,6 +175,15 @@ public class GmSecurityConfig {
                         // 必须 GM_OPERATOR；GET 不存在这条路径，所以不会挡到读。
                         .requestMatchers(HttpMethod.POST, "/api/gm/config-params/**")
                         .hasRole(ROLE_OPERATOR)
+                        // 读表刷库（2026-12-10）：整表替换物理表，不可逆 —— 必须 GM_OPERATOR。
+                        .requestMatchers(HttpMethod.POST, "/api/gm/table-reload", "/api/gm/table-reload/**")
+                        .hasRole(ROLE_OPERATOR)
+                        // 通用配置（2026-12-10）：ENV/BIZ 直接改值，写必须 GM_OPERATOR。
+                        // GET 走下面那条只读规则（列表也要能看）。
+                        .requestMatchers(HttpMethod.PUT, "/api/gm/app-config/**")
+                        .hasRole(ROLE_OPERATOR)
+                        .requestMatchers(HttpMethod.DELETE, "/api/gm/app-config/**")
+                        .hasRole(ROLE_OPERATOR)
                         // 内容表上传是写操作：它会把一份快照存进服务器并给出「reload_tables」命令。
                         // 只读角色能传文件等于能安排一次线上替换，权限必须抬到 GM_OPERATOR。
                         .requestMatchers(HttpMethod.POST, "/api/gm/config-tables", "/api/gm/config-tables/**")

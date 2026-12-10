@@ -9,13 +9,14 @@ import com.zyd.game.actor.pool.ActorMailboxConfigResolver;
 import com.zyd.game.actor.pool.ActorMessage;
 import com.zyd.game.actor.pool.ActorQuery;
 import com.zyd.game.actor.pool.ActorRecycleStats;
-import com.zyd.game.actor.pool.ActorRuntimeProfile;
+import com.zyd.game.actor.pool.ActorLane;
+import com.zyd.game.actor.pool.ActorScope;
 import com.zyd.game.actor.pool.ActorRuntimeStats;
 import com.zyd.game.actor.pool.ActorShutdownDisposition;
 import com.zyd.game.actor.pool.ActorTask;
 import com.zyd.game.actor.pool.ManagedActor;
-import com.zyd.game.actor.pool.ModuleActorEntry;
-import com.zyd.game.actor.pool.StatefulModuleActorEntry;
+import com.zyd.game.actor.pool.ActorTypeEntry;
+import com.zyd.game.actor.pool.StatefulActorTypeEntry;
 
 import java.util.Collection;
 import java.util.List;
@@ -44,10 +45,10 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 
 /**
- * 公共 actor 调度器。我把它做成<b>包内实现</b>：业务只能经 ModuleActorEntry 提交，绕不过模块契约。
+ * 公共 actor 调度器。我把它做成<b>包内实现</b>：业务只能经 ActorTypeEntry 提交，绕不过模块契约。
  * <p>
- * 业务侧不要直接使用本类：对外入口是 {@link ModuleActorEntry}（模块入口模板）、
- * {@link StatefulModuleActorEntry}（有状态入口）与 {@link ManagedActor}（有状态 actor 基类）。
+ * 业务侧不要直接使用本类：对外入口是 {@link ActorTypeEntry}（模块入口模板）、
+ * {@link StatefulActorTypeEntry}（有状态入口）与 {@link ManagedActor}（有状态 actor 基类）。
  * 本类与 {@link ActorMailbox} 是这套门面的实现细节，改动不保证兼容。
  * <p>
  * 实现 {@link AutoCloseable} 的原因与使用禁忌见 {@link #close()}（一句话：它持有线程/定时任务，
@@ -193,7 +194,22 @@ public class ActorRuntime implements AutoCloseable, ActorMailboxInventoryPort, A
     /**
      * 本 runtime 的档位。我把它带进观测快照，好让监控能定位"这个数来自哪个档位"。
      */
-    private final ActorRuntimeProfile profile;
+    /**
+     * 本 runtime 的 lane。带进观测快照，好让监控能定位「这个数来自哪个 lane」。
+     */
+    private final ActorLane lane;
+    /**
+     * 归属域索引：{@code scope → actorIds}。只在邮箱创建成功时登记、在摘除时注销。
+     */
+    private final ActorScopeIndex scopeIndex = new ActorScopeIndex();
+    /**
+     * 归属域解析器。创建邮箱时调用一次，之后不再查询。
+     */
+    private volatile Function<String, ActorScope> scopeResolver = actorId -> null;
+    /**
+     * 当前窗口大小（可被自动扩容调大）。扩容走 {@code permits.release(delta)}，收缩不存在。
+     */
+    private final AtomicInteger currentWindow;
     /**
      * 邮箱清单。我把"按 actorId / 模块前缀查询与摘除"收在它里面，避免各处自己遍历 Map。
      * <p>
@@ -235,10 +251,11 @@ public class ActorRuntime implements AutoCloseable, ActorMailboxInventoryPort, A
      * 所有阈值都已由 {@link ActorRuntimeSettings} 收敛，这里只做"装配 + 启动控制面定时任务"，
      * 不再重复做参数归一化 —— 参数校验只有一处，避免"改了 settings 却漏改 ctor"。
      */
-    private ActorRuntime(ActorRuntimeProfile profile, ActorRuntimeSettings settings, ExecutorService mailboxExecutor) {
-        this.profile = profile == null ? ActorRuntimeProfile.GLOBAL : profile;
+    private ActorRuntime(ActorLane lane, ActorRuntimeSettings settings, ExecutorService mailboxExecutor) {
+        this.lane = lane == null ? ActorLane.NORMAL : lane;
         this.permits = new Semaphore(settings.maxConcurrentTasks());
         this.maxConcurrentTasks = settings.maxConcurrentTasks();
+        this.currentWindow = new AtomicInteger(settings.maxConcurrentTasks());
         this.maxMessagesPerSchedule = settings.maxMessagesPerSchedule();
         this.readyMailboxes = new LinkedBlockingDeque<>(settings.readyQueueCapacity());
         this.mailboxCapacity = settings.mailboxCapacity();
@@ -261,14 +278,14 @@ public class ActorRuntime implements AutoCloseable, ActorMailboxInventoryPort, A
      * 按参数集创建 runtime。我给工厂与单测这个入口，档位记 {@code GLOBAL}。
      */
     static ActorRuntime create(ActorRuntimeSettings settings) {
-        return create(ActorRuntimeProfile.GLOBAL, settings);
+        return create(ActorLane.NORMAL, settings);
     }
 
     /**
      * 按档位创建 runtime。我让档位出现在快照里，便于监控定位来源。
      */
-    static ActorRuntime create(ActorRuntimeProfile profile, ActorRuntimeSettings settings) {
-        return new ActorRuntime(profile, settings, ActorControlPlane.mailboxExecutor());
+    static ActorRuntime create(ActorLane lane, ActorRuntimeSettings settings) {
+        return new ActorRuntime(lane, settings, ActorControlPlane.mailboxExecutor());
     }
 
     /**
@@ -277,7 +294,7 @@ public class ActorRuntime implements AutoCloseable, ActorMailboxInventoryPort, A
      * 以及连续失败是否会让消息快速失败而不是无限自旋）。
      */
     static ActorRuntime createWithMailboxExecutor(ActorRuntimeSettings settings, ExecutorService mailboxExecutor) {
-        return new ActorRuntime(ActorRuntimeProfile.GLOBAL, settings, mailboxExecutor);
+        return new ActorRuntime(ActorLane.NORMAL, settings, mailboxExecutor);
     }
 
     /**
@@ -295,6 +312,24 @@ public class ActorRuntime implements AutoCloseable, ActorMailboxInventoryPort, A
     private static void requireActorId(String actorId) {
         if (actorId == null || actorId.isBlank()) {
             throw new IllegalArgumentException("actorId must not be blank");
+        }
+    }
+
+    /**
+     * CRITICAL lane 拒绝「关闭时可丢弃」的消息（提交期抛）。
+     * <p>
+     * 只靠默认值不够 —— 默认值可以被显式覆盖，所以这里在提交期直接拒绝。
+     * 不能改成「悄悄升级成 MUST_CONSUME」：那会让调用点以为它写的可丢语义生效了。
+     *
+     * @throws IllegalArgumentException CRITICAL lane 收到 DISCARD_ON_SHUTDOWN
+     */
+    private void requireDispositionAllowed(String actorId, ActorShutdownDisposition disposition) {
+        // 判定走策略而不是 lane == CRITICAL：lane 现在可以由下游登记（ActorLane.define），
+        // 写死枚举常量会让自定义 lane 无法拥有「拒绝可丢消息」这条语义。
+        if (lane.rejectsDiscardOnShutdown() && disposition == ActorShutdownDisposition.DISCARD_ON_SHUTDOWN) {
+            throw new IllegalArgumentException(
+                    lane.name() + " lane rejects DISCARD_ON_SHUTDOWN messages: actorId=" + actorId
+                            + "; 该 lane 的消息不可丢，请改走 NORMAL/BEST_EFFORT 或声明 MUST_CONSUME");
         }
     }
 
@@ -489,6 +524,9 @@ public class ActorRuntime implements AutoCloseable, ActorMailboxInventoryPort, A
      * 所以回收器那一侧把下限夹在 0（见 {@code ActorRuntimeMailboxRecycler#onMailboxRetired}）。
      */
     void onMailboxRetired(ActorMailbox mailbox) {
+        // 摘除的唯一出口（ActorMailbox#markRetired 在三条摘除路径上都会走到这里），
+        // 所以归属域索引的注销放在这一处，新增摘除路径不必各自记得。
+        scopeIndex.unregister(mailbox.actorId());
         recycler.onMailboxRetired(mailbox);
     }
 
@@ -513,7 +551,7 @@ public class ActorRuntime implements AutoCloseable, ActorMailboxInventoryPort, A
      * 某个模块被额度挡回去的累计次数。我只读、0 表示从未被挡 —— 这是"额度不够"最精确的信号。
      * <p>
      * 语义与读者见 {@link ActorRuntimeObservability#modulePermitDenied(String)}；
-     * 这里是转发（调用方 {@code ActorManager#modulePermitStats()} 与用例都按 runtime 访问）。
+     * 这里是转发（调用方 {@code ActorManager#typePermitStats()} 与用例都按 runtime 访问）。
      *
      * @param module 模块名；未出现过拒绝时返回 0
      */
@@ -548,11 +586,52 @@ public class ActorRuntime implements AutoCloseable, ActorMailboxInventoryPort, A
     }
 
     /**
-     * 本档位。我把它放进观测端口，好让快照能标识来源。
+     * 本 lane。放进观测端口，好让快照能标识来源。
      */
     @Override
-    public ActorRuntimeProfile profile() {
-        return profile;
+    public ActorLane lane() {
+        return lane;
+    }
+
+    /**
+     * 当前窗口大小（含自动扩容）。它是 lane 的唯一并发上限。
+     */
+    int windowSize() {
+        return currentWindow.get();
+    }
+
+    /**
+     * 把窗口扩到 {@code target}（只增不减）。成功时释放 {@code target - current} 个许可。
+     * <p>
+     * 缩窗口会让已经持有许可的执行体超发，属于危险动作，这里不做。CAS 失败重试即可。
+     *
+     * @return 真的扩了返回 true；{@code target <= current} 返回 false
+     */
+    boolean expandWindowTo(int target) {
+        while (true) {
+            int current = currentWindow.get();
+            if (target <= current) {
+                return false;
+            }
+            if (currentWindow.compareAndSet(current, target)) {
+                permits.release(target - current);
+                return true;
+            }
+        }
+    }
+
+    /**
+     * 设置归属域解析器。只在启动期设置一次。
+     */
+    void setScopeResolver(Function<String, ActorScope> resolver) {
+        this.scopeResolver = resolver == null ? actorId -> null : resolver;
+    }
+
+    /**
+     * 归属域索引（诊断与 closeScope 用）。
+     */
+    ActorScopeIndex scopeIndex() {
+        return scopeIndex;
     }
 
     /**
@@ -601,6 +680,7 @@ public class ActorRuntime implements AutoCloseable, ActorMailboxInventoryPort, A
     <R> CompletableFuture<R> submit(String actorId, ActorMessage<R> message) {
         requireActorId(actorId);
         Objects.requireNonNull(message, "message must not be null");
+        requireDispositionAllowed(actorId, message.shutdownDisposition());
         if (closed()) {
             return failedFuture(closedException());
         }
@@ -661,6 +741,7 @@ public class ActorRuntime implements AutoCloseable, ActorMailboxInventoryPort, A
     ) {
         requireActorId(actorId);
         Objects.requireNonNull(action, "action must not be null");
+        requireDispositionAllowed(actorId, shutdownDisposition);
         if (closed()) {
             throw closedRejection();
         }
@@ -686,6 +767,7 @@ public class ActorRuntime implements AutoCloseable, ActorMailboxInventoryPort, A
     ) {
         requireActorId(actorId);
         Objects.requireNonNull(action, "action must not be null");
+        requireDispositionAllowed(actorId, shutdownDisposition);
         if (closed()) {
             throw closedRejection();
         }
@@ -709,6 +791,7 @@ public class ActorRuntime implements AutoCloseable, ActorMailboxInventoryPort, A
     ) {
         requireActorId(actorId);
         Objects.requireNonNull(query, "query must not be null");
+        requireDispositionAllowed(actorId, shutdownDisposition);
         if (closed()) {
             return failedFuture(closedException());
         }
@@ -794,6 +877,13 @@ public class ActorRuntime implements AutoCloseable, ActorMailboxInventoryPort, A
         if (mailbox != null) {
             return MailboxAcquire.existing(mailbox);
         }
+        // 归属域只在创建路径解析一次。防复活检查必须在建邮箱之前：
+        // 否则 closeScope 与「恰好在此刻创建」会交叉，建出一个已经不该存在的 actor。
+        ActorScope scope = scopeResolver.apply(actorId);
+        if (scope != null && scopeIndex.isClosing(scope)) {
+            throw new RejectedExecutionException(
+                    "actor scope is closing, reject creating actor: scope=" + scope + ", actorId=" + actorId);
+        }
         ActorMailboxConfig config = mailboxConfigResolver.resolve(actorId);
         if (config == null) {
             config = ActorMailboxConfig.DEFAULT;
@@ -802,11 +892,15 @@ public class ActorRuntime implements AutoCloseable, ActorMailboxInventoryPort, A
                 actorId,
                 config.lifecyclePolicy(),
                 config.mailboxCapacity(),
-                config.modulePermit(),
+                config.typePermit(),
                 config.actorFactory()
         );
         ActorMailbox raced = mailboxMap.putIfAbsent(actorId, created);
         if (raced == null) {
+            // 只对真正进索引的那个实例登记归属域：争抢失败的 created 从未进索引，不能算。
+            if (scope != null) {
+                scopeIndex.register(actorId, scope);
+            }
             // 我登记"要求回收的邮箱数"：它是回收器空转短路的唯一依据，所以必须在入索引之后、
             // 且只对真正进索引的那个实例登记（争抢失败的 created 从未进索引，不能算）。
             recycler.onMailboxCreated(created);
@@ -822,7 +916,7 @@ public class ActorRuntime implements AutoCloseable, ActorMailboxInventoryPort, A
             String actorId,
             ActorLifecyclePolicy lifecyclePolicy,
             int requestedMailboxCapacity,
-            ModulePermitGate modulePermit,
+            TypePermitGate typePermit,
             ActorFactory<?> actorFactory
     ) {
         return new ActorMailbox(
@@ -830,7 +924,7 @@ public class ActorRuntime implements AutoCloseable, ActorMailboxInventoryPort, A
                 actorId,
                 chooseMailboxPolicy(lifecyclePolicy),
                 chooseMailboxCapacity(requestedMailboxCapacity),
-                modulePermit,
+                typePermit,
                 actorFactory
         );
     }
@@ -855,7 +949,11 @@ public class ActorRuntime implements AutoCloseable, ActorMailboxInventoryPort, A
      */
     @Override
     public int permitUsagePercent() {
-        return ((maxConcurrentTasks - permits.availablePermits()) * 100) / maxConcurrentTasks;
+        int window = currentWindow.get();
+        if (window <= 0) {
+            return 0;
+        }
+        return ((window - permits.availablePermits()) * 100) / window;
     }
 
     /**
@@ -1212,6 +1310,13 @@ public class ActorRuntime implements AutoCloseable, ActorMailboxInventoryPort, A
      */
     int removeMailboxesOfModule(String module, long timeoutMs) {
         return mailboxInventory.removeMailboxesOfModule(module, timeoutMs);
+    }
+
+    /**
+     * 摘除指定 actorId 的邮箱（{@code closeScope} 用），返回成功摘除的数量。
+     */
+    int removeMailboxesOfIds(Collection<String> actorIds, long timeoutMs) {
+        return mailboxInventory.removeMailboxesOfIds(actorIds, timeoutMs);
     }
 
     /**

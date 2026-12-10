@@ -46,13 +46,13 @@ public class ActorRuntimeSmokeTest {
 	 * 额度在构造器里<b>写死</b>（而不是走 {@code MODULE_PERMIT_FROM_CONFIG}）：
 	 * 本用例断言的是语义，不该被 {@code actor_runtime.xml} 的调参影响。
 	 */
-	private static final class TestLane extends ModuleActorEntry {
+	private static final class TestLane extends ActorTypeEntry {
 
 		private static final String MODULE = "actor_test_lane";
 		private static final TestLane INSTANCE = new TestLane();
 
 		private TestLane() {
-			super(MODULE, 8);
+			super(MODULE, ActorLane.NORMAL, 8);
 		}
 
 		static void submit(long subjectId, Runnable action) {

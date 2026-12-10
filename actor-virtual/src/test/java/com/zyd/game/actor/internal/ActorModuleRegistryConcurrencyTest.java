@@ -1,7 +1,7 @@
 package com.zyd.game.actor.internal;
 
 import com.zyd.game.actor.ActorMailboxConfigResolver;
-import com.zyd.game.actor.ActorRuntimeProfile;
+import com.zyd.game.actor.ActorLane;
 
 import org.junit.Test;
 
@@ -14,7 +14,7 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 /**
- * Phase 1 · 任务 1.4：{@link ModuleRegistry} 的登记/注销并发正确性与「卸载期间的档位预算归属」。
+ * Phase 1 · 任务 1.4：{@link TypeRegistry} 的登记/注销并发正确性与「卸载期间的档位预算归属」。
  * <p>
  * 这两条都只有 {<b>直接驱动 {@code ModuleRegistry}</b> 才测得到（{@code ActorManager} 是进程单例，
  * 用它会把测试绑定到全局状态与真实档位窗口上，反而测不准）。{@code ModuleRegistry} 与用例同包，
@@ -26,13 +26,13 @@ public class ActorModuleRegistryConcurrencyTest {
     private static final ActorMailboxConfigResolver RESOLVER = ActorMailboxConfigResolver.DEFAULT;
 
     /** 遗留邮箱守卫：本用例不涉及重新绑定，给空实现即可。 */
-    private static final ModuleRegistry.OrphanGuard NO_ORPHANS = (module, profile) -> {
+    private static final TypeRegistry.OrphanGuard NO_ORPHANS = (module, profile) -> {
     };
 
     /**
      * 两个<b>不同入口类</b>并发登记同一 module：必须恰好一个成功、另一个抛 {@code IllegalStateException}。
      * <p>
-     * 修复前 {@code registerModule} 没有持锁，「查是否存在 → 校验入口类 → 写绑定」是复合操作：
+     * 修复前 {@code registerType} 没有持锁，「查是否存在 → 校验入口类 → 写绑定」是复合操作：
      * 两个线程可能双双通过 {@code existing == null}，于是双双写入 —— 后写者静默覆盖前者，
      * 「一个 module 只能有一个入口类」形同虚设。这里用若干轮「同时起步」把并发窗口放大。
      * <p>
@@ -46,7 +46,7 @@ public class ActorModuleRegistryConcurrencyTest {
         AtomicInteger totalSuccesses = new AtomicInteger();
 
         for (int round = 0; round < rounds; round++) {
-            ModuleRegistry registry = new ModuleRegistry();
+            TypeRegistry registry = new TypeRegistry();
             CountDownLatch start = new CountDownLatch(1);
             CountDownLatch done = new CountDownLatch(2);
             AtomicInteger successes = new AtomicInteger();
@@ -74,7 +74,7 @@ public class ActorModuleRegistryConcurrencyTest {
     }
 
     private static void registerGuarded(
-            ModuleRegistry registry,
+            TypeRegistry registry,
             String module,
             Class<?> entryType,
             CountDownLatch start,
@@ -84,7 +84,7 @@ public class ActorModuleRegistryConcurrencyTest {
     ) {
         try {
             start.await();
-            registry.registerModule(module, ActorRuntimeProfile.GLOBAL, RESOLVER, entryType, NO_ORPHANS);
+            registry.registerType(module, ActorLane.NORMAL, RESOLVER, key -> null, entryType, NO_ORPHANS);
             successes.incrementAndGet();
         } catch (IllegalStateException expected) {
             illegalStateFailures.incrementAndGet();
@@ -107,29 +107,29 @@ public class ActorModuleRegistryConcurrencyTest {
      */
     @Test(timeout = 30_000L)
     public void unregisteringModuleKeepsItsProfileForBudgetAccounting() {
-        ModuleRegistry registry = new ModuleRegistry();
+        TypeRegistry registry = new TypeRegistry();
         // 两个档位窗口都给 100：额度 90 单独都放得下，90 + 90 放不下。
-        ModuleRegistry.WindowResolver windows = profile -> 100;
+        TypeRegistry.WindowResolver windows = profile -> 100;
 
         Class<?> swornEntry = EntryA.class;
         Class<?> globalEntry = EntryB.class;
 
-        registry.registerModule("sworn-heavy", ActorRuntimeProfile.SWORN, RESOLVER, swornEntry, NO_ORPHANS);
-        ModulePermitGate swornGate = registry.modulePermit("sworn-heavy", 90, windows);
+        registry.registerType("sworn-heavy", ActorLane.CRITICAL, RESOLVER, key -> null, swornEntry, NO_ORPHANS);
+        TypePermitGate swornGate = registry.typePermit("sworn-heavy", 90, windows);
         assertEquals(90, swornGate.maxConcurrentTasks());
 
         // 开始卸载：先摘绑定（许可仍在，模拟 removeModuleMailboxes 的等待窗口）。
-        ActorRuntimeProfile owner = registry.unregisterModule("sworn-heavy", swornEntry);
-        assertEquals("注销应返回登记时的档位", ActorRuntimeProfile.SWORN, owner);
+        ActorLane owner = registry.unregisterType("sworn-heavy", swornEntry);
+        assertEquals("注销应返回登记时的档位", ActorLane.CRITICAL, owner);
 
         // 卸载窗口内，在 GLOBAL 登记一个 90 的模块：不得因那条 SWORN 额度被误算进 GLOBAL 而失败。
-        registry.registerModule("global-mod", ActorRuntimeProfile.GLOBAL, RESOLVER, globalEntry, NO_ORPHANS);
-        ModulePermitGate globalGate = registry.modulePermit("global-mod", 90, windows);
+        registry.registerType("global-mod", ActorLane.NORMAL, RESOLVER, key -> null, globalEntry, NO_ORPHANS);
+        TypePermitGate globalGate = registry.typePermit("global-mod", 90, windows);
         assertNotNull(globalGate);
         assertEquals("GLOBAL 新模块的额度应逐字生效", 90, globalGate.maxConcurrentTasks());
     }
 
-    /** 作为「入口类 A」的占位类型（{@code registerModule} 只比较 Class 身份）。 */
+    /** 作为「入口类 A」的占位类型（{@code registerType} 只比较 Class 身份）。 */
     private static final class EntryA {
     }
 

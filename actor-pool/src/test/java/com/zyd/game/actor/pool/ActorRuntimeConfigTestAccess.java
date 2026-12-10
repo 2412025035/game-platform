@@ -8,7 +8,7 @@ import java.nio.charset.StandardCharsets;
  * <h2>为什么需要它</h2>
  * {@link ActorRuntimeConfig#parse} 与两个 {@code validate*} 方法是<b>包内可见</b>的 —— 它们不是对外 API，
  * 见 {@code ActorPublicApiSurfaceTest} 的冻结清单。但最该覆盖它们的用例（窗口推导、按档位解析策略）
- * 同时要碰 {@code com.zyd.game.actor.internal} 里的 {@code ActorRuntimeFactory} / {@code ActorRuntime}：
+ * 同时要碰 {@code com.zyd.game.actor.pool.internal} 里的 {@code ActorRuntimeFactory} / {@code ActorRuntime}：
  * 那些类型不导出，只有 {@code internal} 包内的测试才看得见。
  * <p>
  * 一个测试类只能声明一个 package，所以这两个包的能力在<b>单个用例</b>里凑不到一起。
@@ -45,28 +45,21 @@ public final class ActorRuntimeConfigTestAccess {
 	}
 
 	/**
-	 * 校验 {@code windowFactor}。我要求语义与加载期一致：非法值必须失败，不静默兜底。
+	 * 校验 {@code windowFactor}。语义与加载期一致：非法值必须失败，不静默兜底。
 	 */
 	public static void validateWindowFactor(int windowFactor) {
 		ActorRuntimeConfig.validateWindowFactor(windowFactor);
 	}
 
 	/**
-	 * 校验 {@code minWindowFactor}。我让它与加载期同一条判据，避免两处各写一份。
-	 */
-	public static void validateMinWindowFactor(int minWindowFactor) {
-		ActorRuntimeConfig.validateMinWindowFactor(minWindowFactor);
-	}
-
-	/**
-	 * 校验 {@code sharedWorkerPoolSize}（<b>线程池版独有</b>），语义与加载期一致。
+	 * 校验共享工作线程池大小（线程池版独有）。
 	 */
 	public static void validateSharedWorkerPoolSize(int sharedWorkerPoolSize) {
 		ActorRuntimeConfig.validateSharedWorkerPoolSize(sharedWorkerPoolSize);
 	}
 
 	/**
-	 * 校验 {@code sharedWorkerQueueCapacity}（<b>线程池版独有</b>），语义与加载期一致。
+	 * 校验共享工作线程池队列容量（线程池版独有）。
 	 */
 	public static void validateSharedWorkerQueueCapacity(int sharedWorkerQueueCapacity) {
 		ActorRuntimeConfig.validateSharedWorkerQueueCapacity(sharedWorkerQueueCapacity);

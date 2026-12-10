@@ -5,7 +5,7 @@ import com.zyd.game.jdbc.Jdbc;
 import com.zyd.game.misc.zone.ZoneDefinition;
 import com.zyd.game.misc.zone.ZoneDirectoryException;
 import com.zyd.game.misc.zone.ZoneDirectorySnapshot;
-import com.zyd.game.misc.zone.ZoneResourceDefinition;
+import com.zyd.game.misc.zone.ZoneUnitDefinition;
 import com.zyd.game.misc.zone.ZoneStatus;
 
 import javax.sql.DataSource;
@@ -20,7 +20,7 @@ import java.util.function.Supplier;
 
 /**
  * 用 JDBC 实现的「区服目录」数据源（{@code Supplier<ZoneDirectorySnapshot>}）：
- * 从<b>资源库</b>的 {@code ZoneConfig} + {@code ZoneResource} 读出全部区服与合服单元。
+ * 从<b>资源库</b>的 {@code ZoneConfig} + {@code ZoneUnit} 读出全部区服与合服单元。
  *
  * <p><b>定位</b>：内部实现，由发布角色组合根装配（{@code WarZonePublishRole} 的第四个注入）。
  * 它读的是<b>外部工程的结构</b>（见 {@code platform/db/schema/90-external-schema-mirror.sql} 的说明），
@@ -61,13 +61,13 @@ import java.util.function.Supplier;
 public final class JdbcZoneDirectorySource implements Supplier<ZoneDirectorySnapshot> {
 
     private static final String SQL_ZONES =
-            "SELECT ZoneId, Name, ZoneResourceId, OpenDateTime, IsUsing, "
+            "SELECT ZoneId, Name, ZoneUnitId, OpenDateTime, IsUsing, "
                     + "NULLIF(RunStartDateTime, '0000-00-00 00:00:00') AS RunStartDateTime, "
                     + "NULLIF(RunEndDateTime, '0000-00-00 00:00:00') AS RunEndDateTime "
-                    + "FROM ZoneConfig ORDER BY ZoneId";
+                    + "FROM zoneconfig ORDER BY ZoneId";
 
     private static final String SQL_RESOURCES =
-            "SELECT ZoneResourceId, ZoneDbName FROM ZoneResource ORDER BY ZoneResourceId";
+            "SELECT ZoneUnitId, ZoneDbName FROM zoneunit ORDER BY ZoneUnitId";
 
     private final Jdbc jdbc;
 
@@ -84,7 +84,7 @@ public final class JdbcZoneDirectorySource implements Supplier<ZoneDirectorySnap
         long nowMs = clock.getAsLong();
         List<ZoneRow> zoneRows = jdbc.query(SQL_ZONES, JdbcZoneDirectorySource::mapZone);
         if (zoneRows.isEmpty()) {
-            throw new ZoneDirectoryException("资源库 ZoneConfig 里一个区服都没有："
+            throw new ZoneDirectoryException("资源库 zoneconfig 里一个区服都没有："
                     + "目录为空时发布出去等于「所有服都不在任何战区」，先确认连的是哪个库、表是否被清过");
         }
         List<ResourceRow> resourceRows = jdbc.query(SQL_RESOURCES, JdbcZoneDirectorySource::mapResource);
@@ -105,9 +105,9 @@ public final class JdbcZoneDirectorySource implements Supplier<ZoneDirectorySnap
         for (ZoneDefinition zone : zones) {
             zoneIdsByResourceId.computeIfAbsent(zone.resourceId(), key -> new ArrayList<>()).add(zone.zoneId());
         }
-        List<ZoneResourceDefinition> resources = new ArrayList<>(zoneIdsByResourceId.size());
+        List<ZoneUnitDefinition> resources = new ArrayList<>(zoneIdsByResourceId.size());
         for (Map.Entry<Integer, List<Integer>> entry : zoneIdsByResourceId.entrySet()) {
-            resources.add(new ZoneResourceDefinition(entry.getKey(), entry.getValue()));
+            resources.add(new ZoneUnitDefinition(entry.getKey(), entry.getValue()));
         }
 
         return new ZoneDirectorySnapshot(contentVersion(zones, resources), nowMs, zones, resources);
@@ -118,13 +118,13 @@ public final class JdbcZoneDirectorySource implements Supplier<ZoneDirectorySnap
      * <p>只把「会影响划分结果」的字段算进去：{@code zoneId} / {@code resourceId} / 开服时间 / 状态 /
      * 隔离域。区服名字<b>不</b>参与 —— 改名不该让战区重新发布。
      */
-    private static long contentVersion(List<ZoneDefinition> zones, List<ZoneResourceDefinition> resources) {
+    private static long contentVersion(List<ZoneDefinition> zones, List<ZoneUnitDefinition> resources) {
         StringBuilder text = new StringBuilder(256);
         for (ZoneDefinition zone : zones) {
             text.append(zone.zoneId()).append('|').append(zone.resourceId()).append('|')
                     .append(zone.openTimeMs()).append('|').append(zone.status().name()).append('\n');
         }
-        for (ZoneResourceDefinition resource : resources) {
+        for (ZoneUnitDefinition resource : resources) {
             text.append('r').append(resource.resourceId()).append('|')
                     .append(resource.zoneIds()).append('\n');
         }
@@ -154,7 +154,7 @@ public final class JdbcZoneDirectorySource implements Supplier<ZoneDirectorySnap
         return new ZoneRow(
                 rs.getInt("ZoneId"),
                 rs.getString("Name"),
-                rs.getInt("ZoneResourceId"),
+                rs.getInt("ZoneUnitId"),
                 millisOrZero(rs.getTimestamp("OpenDateTime")),
                 rs.getInt("IsUsing") > 0,
                 millisOrNull(rs.getTimestamp("RunStartDateTime")),
@@ -162,7 +162,7 @@ public final class JdbcZoneDirectorySource implements Supplier<ZoneDirectorySnap
     }
 
     private static ResourceRow mapResource(java.sql.ResultSet rs) throws java.sql.SQLException {
-        return new ResourceRow(rs.getInt("ZoneResourceId"), rs.getString("ZoneDbName"));
+        return new ResourceRow(rs.getInt("ZoneUnitId"), rs.getString("ZoneDbName"));
     }
 
     private static long millisOrZero(Timestamp timestamp) {

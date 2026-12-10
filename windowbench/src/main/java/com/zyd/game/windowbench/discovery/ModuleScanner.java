@@ -1,6 +1,6 @@
 package com.zyd.game.windowbench.discovery;
 
-import com.zyd.game.actor.ModuleActorEntry;
+import com.zyd.game.actor.ActorTypeEntry;
 
 import java.io.IOException;
 import java.io.PrintStream;
@@ -17,7 +17,7 @@ import java.util.Map;
 import java.util.stream.Stream;
 
 /**
- * 模块发现：扫描 classpath 上继承了 {@link ModuleActorEntry} 的类，列出它们的公开静态方法与模块名。
+ * 模块发现：扫描 classpath 上继承了 {@link ActorTypeEntry} 的类，列出它们的公开静态方法与模块名。
  * <p>
  * 为什么需要它：写真实业务负载适配器时，第一个问题就是"我该调用哪个类的哪个方法"。
  * 靠翻代码找既慢又容易漏（一个模块可能有好几个入口）。本类直接扫出候选，
@@ -47,7 +47,7 @@ public final class ModuleScanner {
         ClassLoader loader = discoveryLoader();
         List<Class<?>> modules = scan(prefix, scanPath(), loader);
         if (modules.isEmpty()) {
-            out.println("在包 " + prefix + " 下没有找到继承 " + ModuleActorEntry.class.getSimpleName() + " 的类。");
+            out.println("在包 " + prefix + " 下没有找到继承 " + ActorTypeEntry.class.getSimpleName() + " 的类。");
             out.println("提示：如果业务模块不在当前 classpath 上，请用 --classpath=<模块>/target/classes 追加。");
             out.println("      " + describeScanScope());
             return;
@@ -168,7 +168,7 @@ public final class ModuleScanner {
                 .replace(java.io.File.separatorChar, '.');
         try {
             Class<?> type = Class.forName(className, false, loader);
-            if (ModuleActorEntry.class.isAssignableFrom(type) && type != ModuleActorEntry.class) {
+            if (ActorTypeEntry.class.isAssignableFrom(type) && type != ActorTypeEntry.class) {
                 found.put(className, type);
             }
         } catch (Throwable ignored) {

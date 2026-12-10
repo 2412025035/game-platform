@@ -29,7 +29,7 @@ public class ActorModulePermitWaitQueueTest {
     /**
      * 给所有邮箱绑定同一个模块许可（模拟"同一 module 的多个 actor 共享额度"）。
      */
-    private static ActorMailboxConfigResolver resolverWithGate(ModulePermitGate gate) {
+    private static ActorMailboxConfigResolver resolverWithGate(TypePermitGate gate) {
         return actorId -> new ActorMailboxConfig(
                 ActorLifecyclePolicy.ALWAYS_ALIVE,
                 1024,
@@ -47,7 +47,7 @@ public class ActorModulePermitWaitQueueTest {
      */
     @Test(timeout = 60_000L)
     public void saturatedModuleDoesNotStarveSiblingActorThroughSelfContinue() throws Exception {
-        ModulePermitGate gate = new ModulePermitGate(1);
+        TypePermitGate gate = new TypePermitGate(1);
         ActorRuntime runtime = ActorRuntimeTestSupport.newInMemoryRuntime(16, 1, 256, 512);
         runtime.setMailboxConfigResolver(resolverWithGate(gate));
         try {
@@ -107,7 +107,7 @@ public class ActorModulePermitWaitQueueTest {
      */
     @Test(timeout = 60_000L)
     public void manyWaitersAllProgressWithoutLostWakeup() throws Exception {
-        ModulePermitGate gate = new ModulePermitGate(2);
+        TypePermitGate gate = new TypePermitGate(2);
         ActorRuntime runtime = ActorRuntimeTestSupport.newInMemoryRuntime(32, 4, 1024, 1024);
         runtime.setMailboxConfigResolver(resolverWithGate(gate));
         try {

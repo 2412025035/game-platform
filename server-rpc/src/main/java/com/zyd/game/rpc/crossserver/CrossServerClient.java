@@ -2,6 +2,7 @@ package com.zyd.game.rpc.crossserver;
 
 import com.zyd.game.rpc.peer.PeerCallClient;
 import com.zyd.game.rpc.peer.PeerCallReply;
+import com.zyd.game.rpc.peer.PeerStatus;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -63,6 +64,40 @@ public final class CrossServerClient implements AutoCloseable {
         context.put(WarZoneCrossServerRouter.CONTEXT_PURPOSE, purpose);
         context.put(WarZoneCrossServerRouter.CONTEXT_SNAPSHOT_VERSION, Long.toString(snapshotVersion));
         context.put(WarZoneCrossServerRouter.CONTEXT_ZONE_ID, Integer.toString(zoneId));
+        return send(operation, context, payload);
+    }
+
+    /**
+     * 按「组」调用（分片宿主必须用这一条）。
+     *
+     * <p><b>为什么必须显式给 {@code groupIndex}</b>：{@code zoneId} 到组的映射属于<b>调用方</b>
+     * （它在本地路由表里已经算过），宿主只校验「这一组此刻是不是归我」。
+     * 不带 {@code group_index} 时宿主会以 {@code INVALID_ARGUMENT} 拒绝
+     * （「缺少 context「group_index」」）—— 2026-12-10 端到端用例实测踩到：
+     * 只用 zoneId 的旧重载对分片宿主根本不可用。
+     *
+     * @param purpose        用途
+     * @param snapshotVersion 战区版本（宿主固定版本，不符回 {@code VERSION_MISMATCH}）
+     * @param groupIndex     逻辑战区组号（调用方按本地路由表算出来的）
+     * @param zoneId         请求涉及的区服（宿主用它做日志与业务判定）
+     * @param operation      操作名
+     * @param payload        负载；{@code null} 视为空
+     * @return 服务端的结论
+     */
+    public Reply call(String purpose, long snapshotVersion, int groupIndex, int zoneId, String operation,
+                      byte[] payload) {
+        Objects.requireNonNull(purpose, "purpose");
+        Objects.requireNonNull(operation, "operation");
+        Map<String, String> context = new LinkedHashMap<>();
+        context.put(WarZoneCrossServerRouter.CONTEXT_PURPOSE, purpose);
+        context.put(WarZoneCrossServerRouter.CONTEXT_SNAPSHOT_VERSION, Long.toString(snapshotVersion));
+        context.put(WarZoneCrossServerRouter.CONTEXT_ZONE_ID, Integer.toString(zoneId));
+        // 键名与宿主（crossserver 模块）的 CONTEXT_GROUP_INDEX 一致；本模块是它的上游，不能反向 import。
+        context.put("group_index", Integer.toString(groupIndex));
+        return send(operation, context, payload);
+    }
+
+    private Reply send(String operation, Map<String, String> context, byte[] payload) {
         PeerCallReply reply = peer.call(operation, context, payload);
         return new Reply(toStatus(reply), parseLong(reply.context(WarZoneCrossServerRouter.CONTEXT_SNAPSHOT_VERSION)),
                 parseInt(reply.context("group_index")), reply.payload(), reply.message());
@@ -80,14 +115,33 @@ public final class CrossServerClient implements AutoCloseable {
             case UNSUPPORTED -> Status.UNSUPPORTED;
             case INVALID_ARGUMENT -> Status.INVALID_ARGUMENT;
             case FAILED -> Status.FAILED;
-            case REJECTED -> switch (reply.reason()) {
-                case WarZoneCrossServerRouter.REASON_VERSION_MISMATCH -> Status.VERSION_MISMATCH;
-                case WarZoneCrossServerRouter.REASON_NO_ROUTE -> Status.NO_ROUTE;
-                // 路由层也会用 INVALID_ARGUMENT 拒绝（缺 purpose / zone_id、用途不符）：它是一条
-                // 明确的结论（改配置或改请求），不能落到 FAILED 那一档去「查日志」。
-                case WarZoneCrossServerRouter.REASON_INVALID_ARGUMENT -> Status.INVALID_ARGUMENT;
-                default -> Status.FAILED;
-            };
+            case REJECTED -> rejectedStatus(reply.reason());
+        };
+    }
+
+    /**
+     * 拒绝原因码 → 跨服语义。
+     *
+     * <p>两个路由层的码表都要认：{@code WarZoneCrossServerRouter}（通用路由）与分片宿主
+     * （{@code NOT_OWNER} / {@code MIGRATING} / {@code NOT_READY} / {@code EPOCH_MISMATCH}）。
+     * 后者的常量在 {@code crossserver} 模块（本模块的<b>下游</b>），反向 import 会形成模块环，
+     * 所以这里写字面量 —— 字符串是线上契约，改动要两端同时上线。
+     *
+     * <p>都不认的原因码落到 {@code FAILED}：它会显示消息、不会静默当成成功；
+     * 反过来（未知原因当 OK）会让调用方拿一个空负载去结算。
+     */
+    private static Status rejectedStatus(String reason) {
+        return switch (reason) {
+            case WarZoneCrossServerRouter.REASON_VERSION_MISMATCH -> Status.VERSION_MISMATCH;
+            case WarZoneCrossServerRouter.REASON_NO_ROUTE -> Status.NO_ROUTE;
+            // 路由层也会用 INVALID_ARGUMENT 拒绝（缺 purpose / zone_id、用途不符）：它是一条
+            // 明确的结论（改配置或改请求），不能落到 FAILED 那一档去「查日志」。
+            case WarZoneCrossServerRouter.REASON_INVALID_ARGUMENT -> Status.INVALID_ARGUMENT;
+            // 分片宿主的拒绝码：都表示「这台不是该找的那台（或还没准备好）」，
+            // 调用方的动作是刷新路由后重试，与 NO_ROUTE 同一种处理。不映射会落进 FAILED ——
+            // 那看起来像对端崩了，而实际是「你打错了节点」（2026-12-10 端到端用例实测踩到）。
+            case "NOT_OWNER", "MIGRATING", "NOT_READY", "EPOCH_MISMATCH" -> Status.NO_ROUTE;
+            default -> Status.FAILED;
         };
     }
 

@@ -1,6 +1,6 @@
 package com.zyd.game.windowbench;
 
-import com.zyd.game.actor.ActorRuntimeProfile;
+import com.zyd.game.actor.ActorLane;
 
 import org.apache.logging.log4j.Logger;
 
@@ -241,7 +241,7 @@ public final class BenchExecutor {
      * {@code advise} 命令能对真实模块出建议的原因。
      */
     static String configXml(BenchPlan plan) {
-        String tested = plan.profile() == ActorRuntimeProfile.SWORN ? "Sworn" : "Global";
+        String tested = plan.profile() == ActorLane.CRITICAL ? "Sworn" : "Global";
         String other = "Sworn".equals(tested) ? "Global" : "Sworn";
         int window = Math.max(1, plan.window());
         int targetPermit = Math.max(1, Math.min(plan.effectiveModulePermit(), window - DRIVER_MODULE_PERMIT));

@@ -119,8 +119,6 @@ public class ActorParityWithVirtualTest {
 						+ "其余解析逻辑、默认值回退与校验逐字相同。");
 		main.put("internal/ActorMailbox.java",
 				"仅一处 javadoc 措辞：'执行线程是共享工作线程池的平台线程' vs '虚拟线程'。行为完全一致。");
-		main.put("ModuleActorEntry.java",
-				"仅一处 javadoc 措辞：'会长期占用窗口与工作线程' vs '与 carrier'。行为完全一致。");
 		main.put("internal/ActorRuntimeObservability.java",
 				"仅一处 javadoc 措辞：慢时间片告警不中断'执行线程' vs '虚拟线程'。行为完全一致。");
 		main.put("package-info.java",

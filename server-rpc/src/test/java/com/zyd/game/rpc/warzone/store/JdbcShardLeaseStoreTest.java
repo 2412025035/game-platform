@@ -112,6 +112,30 @@ public class JdbcShardLeaseStoreTest {
     }
 
     @Test
+    public void holderAfterHandoffShouldStillRenewEvenIfPlanStillNamesTheOldOwner() {
+        String purpose = newPurpose("lease_after_handoff");
+        String first = node("first", CrossNodeStatus.UP);
+        String second = node("second", CrossNodeStatus.UP);
+        // 方案把这一组指派给 first；租约经交接落到 second（代次 +1），而方案没有重发。
+        publish(purpose, first, 1L);
+        acquire(purpose, first);
+        ShardKey key = new ShardKey(purpose, SNAPSHOT, 0);
+        publish(purpose, second, 2L);
+        leases.reassign(key, 1L, second, NOW, TTL, true).orElseThrow();
+
+        LeaseGrant renewed = leases.acquireOrRenew(second, 1L, List.of(key), NOW + 1L, TTL).get(0);
+
+        assertTrue("交接来的持有者必须能续租（否则新主接手后立刻被 Fence、切主等于没做），实际："
+                + renewed.reason(), renewed.granted());
+        assertEquals(2L, renewed.lease().ownerEpoch());
+        assertEquals(NOW + 1L + TTL, renewed.lease().leaseExpireAtMs());
+
+        // 反向：原主（方案里仍写着它）不许借此把租约抢回去。
+        LeaseGrant stolen = leases.acquireOrRenew(first, 1L, List.of(key), NOW + 2L, TTL).get(0);
+        assertFalse("原主不能因为方案还写着自己就抢回来", stolen.granted());
+    }
+
+    @Test
     public void acquireShouldCreateActiveLeaseFromPlannedEpoch() {
         String purpose = newPurpose("lease_create");
         String owner = node("owner", CrossNodeStatus.UP);

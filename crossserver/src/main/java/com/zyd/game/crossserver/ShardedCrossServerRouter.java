@@ -84,8 +84,16 @@ public final class ShardedCrossServerRouter implements CrossServerRouter {
                     slot.purpose() + "@v" + snapshotVersion + " 尚未激活");
             case DRAINING -> throw new PeerCallRejectedException(REASON_MIGRATING,
                     slot.purpose() + "@v" + snapshotVersion + " 正在收尾（只跑结算，不再接新请求）");
-            case UNLOADED -> throw new PeerCallRejectedException(REASON_VERSION_MISMATCH,
-                    slot.purpose() + "@v" + snapshotVersion + " 已卸载");
+            // 卸载后**不能**回 VERSION_MISMATCH：交接把某一版本的最后一组切走时，这一版本在本进程就
+            // 卸载了，而调用方手里的路由表还指着本进程。两种码的区别在于「调用方该做什么」——
+            // 只有 NOT_OWNER 会触发游戏服刷新路由（VERSION_MISMATCH 只是「你这个版本不对」），
+            // 于是回 VERSION_MISMATCH 会让它一直打到本进程而永远不自我修正。
+            // 2026-12-10 交接端到端用例实测踩到（原主排空后立刻回「已卸载」，调用方卡死）。
+            // 「本进程根本没这个版本」仍走上面 orElseThrow 的 VERSION_MISMATCH：那才是真正的版本不符。
+            case UNLOADED -> throw new PeerCallRejectedException(REASON_NOT_OWNER,
+                    slot.purpose() + "@v" + snapshotVersion + " 在本进程已卸载（交接完成或该期结束）："
+                            + "请刷新路由", Map.of(CONTEXT_SNAPSHOT_VERSION, Long.toString(snapshotVersion),
+                    CONTEXT_GROUP_INDEX, Integer.toString(groupIndex)));
             case ACTIVE -> {
                 // 继续校验归属
             }

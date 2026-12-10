@@ -2,10 +2,11 @@ package com.zyd.game.actor.pool.internal;
 
 import com.zyd.game.actor.pool.ActorEntryTestAccess;
 import com.zyd.game.actor.pool.ActorKey;
+import com.zyd.game.actor.pool.ActorLane;
 import com.zyd.game.actor.pool.ActorLifecyclePolicy;
 import com.zyd.game.actor.pool.ActorSubjectOfflinePolicy;
 import com.zyd.game.actor.pool.ActorTask;
-import com.zyd.game.actor.pool.ModuleActorEntry;
+import com.zyd.game.actor.pool.ActorTypeEntry;
 import org.junit.After;
 import org.junit.Test;
 
@@ -109,7 +110,7 @@ public class ActorSubjectOnlineTransitionTest {
      * <p>
      * 与 {@code engine-demo} 的示例保持同一形状（见类注释），差别只在模块名与判据来源。
      */
-    private static final class OnlineTrackedEntry extends ModuleActorEntry {
+    private static final class OnlineTrackedEntry extends ActorTypeEntry {
 
         private static final String MODULE = "subject_online_transition";
         private static final String TYPE_USER = "user";
@@ -117,13 +118,13 @@ public class ActorSubjectOnlineTransitionTest {
         private final MutableOnlineQuery online;
 
         private OnlineTrackedEntry(MutableOnlineQuery online) {
-            super(MODULE, 8);
+            super(MODULE, ActorLane.NORMAL, 8);
             this.online = online;
         }
 
         @Override
         protected ActorLifecyclePolicy mailboxLifecyclePolicyOf(ActorKey actorKey) {
-            if (!TYPE_USER.equals(actorKey.type())) {
+            if (!TYPE_USER.equals(actorKey.variant())) {
                 return ActorLifecyclePolicy.ALWAYS_ALIVE;
             }
             return ActorSubjectOfflinePolicy.of("user-online", actorKey.id(), this::isSubjectRecyclable);

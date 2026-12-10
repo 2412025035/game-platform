@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  跨服宿主的 actor 运行时配置。
+
+  为什么这一份必须由本模块提供：actor-virtual 是最底层架构包，按约定**不提供**默认的
+  actor/actor_runtime.xml（谁用谁提供；同名资源只有一个能生效，取决于 jar 顺序）。
+  2026-12-10 实测踩到：本模块缺这份文件时，进程在构造 CrossServerHost 的第一步就抛
+  「Actor runtime config not found: actor/actor_runtime.xml」—— 发行包直接起不来，
+  而构建期完全看不出来（只有真起一次进程才会暴露，所以有一条用例守它）。
+
+  为什么三个 lane 都要写：新版解析器要求每个 lane 都声明窗口来源（window 或 windowFactor），
+  缺一个就启动失败 —— 理由是「窗口退化为 0 会让该 lane 的所有消息永久阻塞」，而那是最难查的
+  一种故障。类型级 cap 一律不声明（跨服的 actor 类型名就是 purpose，属于运行期配置，
+  写死在 XML 里等于每加一个玩法就要改这个文件；不声明 cap 就走 lane 共享窗口）。
+
+  取值依据（不是估算）：
+  - NORMAL 用 windowFactor=32：窗口 = 核数 x 32。跨服的热路径是「按组的 Actor 串行 + 少量回源」，
+    这个量级对单机十位数的活跃组足够，且小核数机器也不会把窗口压到 0。
+  - CRITICAL 固定 window=64：不随部署机核数变化（关键路径的容量要可预期）。
+  - BEST_EFFORT 固定 window=32：可丢/可重建的路径不该跟业务抢窗口。
+  - maxMessagesPerSchedule=24 / 12：限制单次调度时间片，避免一个热点组占住 lane。
+-->
+<ActorRuntimeConfig>
+    <Common readyQueueCapacity="65536"/>
+    <Lane name="CRITICAL" window="64" maxMessagesPerSchedule="24"/>
+    <Lane name="NORMAL" windowFactor="32" maxMessagesPerSchedule="24"/>
+    <Lane name="BEST_EFFORT" window="32" maxMessagesPerSchedule="12"/>
+</ActorRuntimeConfig>

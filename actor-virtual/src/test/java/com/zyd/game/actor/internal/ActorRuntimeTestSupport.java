@@ -6,7 +6,7 @@ import com.zyd.game.actor.ActorLifecyclePolicy;
 import com.zyd.game.actor.ActorMailboxConfig;
 import com.zyd.game.actor.ActorMailboxConfigResolver;
 import com.zyd.game.actor.ActorMessage;
-import com.zyd.game.actor.ActorRuntimeProfile;
+import com.zyd.game.actor.ActorLane;
 import com.zyd.game.actor.ActorRuntimeStats;
 import com.zyd.game.actor.ManagedActor;
 
@@ -451,11 +451,11 @@ final class ActorRuntimeTestSupport {
     /**
      * 我读 ActorManager 已创建的档位 -> runtime 映射，用来断言“同一个档位只建一次、不同档位不串”。
      */
-    static Map<ActorRuntimeProfile, ActorRuntime> runtimesOf(ActorManager manager) {
+    static Map<ActorLane, ActorRuntime> runtimesOf(ActorManager manager) {
         try {
             Field field = ActorManager.class.getDeclaredField("runtimes");
             field.setAccessible(true);
-            return (Map<ActorRuntimeProfile, ActorRuntime>) field.get(manager);
+            return (Map<ActorLane, ActorRuntime>) field.get(manager);
         } catch (ReflectiveOperationException e) {
             throw new IllegalStateException("读取 ActorManager#runtimes 失败", e);
         }

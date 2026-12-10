@@ -120,6 +120,7 @@ public final class PlacementCodec {
                 .setField(WarZoneProto.field(descriptor, "state"), lease.state().name())
                 .setField(WarZoneProto.field(descriptor, "target_node_id"), lease.targetNodeId())
                 .setField(WarZoneProto.field(descriptor, "lease_expire_at_ms"), lease.leaseExpireAtMs())
+                .setField(WarZoneProto.field(descriptor, "state_digest"), lease.stateDigest())
                 .build();
     }
 
@@ -133,7 +134,8 @@ public final class PlacementCodec {
                 (Long) message.getField(WarZoneProto.field(descriptor, "owner_epoch")),
                 LeaseState.valueOf(((String) message.getField(WarZoneProto.field(descriptor, "state"))).trim()),
                 (String) message.getField(WarZoneProto.field(descriptor, "target_node_id")),
-                (Long) message.getField(WarZoneProto.field(descriptor, "lease_expire_at_ms")));
+                (Long) message.getField(WarZoneProto.field(descriptor, "lease_expire_at_ms")),
+                (String) message.getField(WarZoneProto.field(descriptor, "state_digest")));
     }
 
     // ------------------------------------------------------------------ 定位三元组

@@ -64,6 +64,7 @@ public final class PlacementControlService {
                 .addMethod(WarZoneMethods.RENEW_LEASES, ServerCalls.asyncUnaryCall(this::renewLeases))
                 .addMethod(WarZoneMethods.REPORT_FLUSHED, ServerCalls.asyncUnaryCall(this::reportFlushed))
                 .addMethod(WarZoneMethods.SWITCHOVER_SHARD, ServerCalls.asyncUnaryCall(this::switchover))
+                .addMethod(WarZoneMethods.REVERT_SHARD_HANDOFF, ServerCalls.asyncUnaryCall(this::revertHandoff))
                 .build();
     }
 
@@ -198,9 +199,12 @@ public final class PlacementControlService {
 
     private void reportFlushed(DynamicMessage request, StreamObserver<DynamicMessage> observer) {
         try {
+            Descriptors.Descriptor descriptor = request.getDescriptorForType();
             ShardKey key = keyOf(request);
-            long epoch = (Long) request.getField(WarZoneProto.field(request.getDescriptorForType(), "owner_epoch"));
-            Optional<ShardLease> switched = leases.completeHandoff(key, epoch, clockMs.getAsLong());
+            long epoch = (Long) request.getField(WarZoneProto.field(descriptor, "owner_epoch"));
+            // 对账摘要：原主刷库完成时算出的状态摘要，随交接记到租约上，供新主校验。
+            String digest = (String) request.getField(WarZoneProto.field(descriptor, "state_digest"));
+            Optional<ShardLease> switched = leases.completeHandoff(key, epoch, clockMs.getAsLong(), digest);
             Descriptors.Descriptor response = WarZoneProto.reportFlushedResponse();
             observer.onNext(DynamicMessage.newBuilder(response)
                     .setField(WarZoneProto.field(response, "accepted"), switched.isPresent())
@@ -261,6 +265,40 @@ public final class PlacementControlService {
             observer.onError(Status.INVALID_ARGUMENT.withDescription(e.getMessage()).asRuntimeException());
         } catch (RuntimeException e) {
             observer.onError(Status.INTERNAL.withDescription("SwitchoverShard 失败：" + e.getMessage())
+                    .withCause(e).asRuntimeException());
+        }
+    }
+
+    /**
+     * 交接对账不通过：把这一组退回给交接前的持有者。
+     *
+     * <p><b>为什么由新主发起</b>：只有它知道自己拿到的状态与摘要对不上。退回后代次再 +1，
+     * 原主会在下一次「拿指派」时重新装载 —— 数据在它那边是已刷库且自洽的。
+     */
+    private void revertHandoff(DynamicMessage request, StreamObserver<DynamicMessage> observer) {
+        try {
+            Descriptors.Descriptor descriptor = request.getDescriptorForType();
+            ShardKey key = keyOf(request);
+            long expectedEpoch = (Long) request.getField(WarZoneProto.field(descriptor, "expected_epoch"));
+            String nodeId = (String) request.getField(WarZoneProto.field(descriptor, "node_id"));
+            String reason = (String) request.getField(WarZoneProto.field(descriptor, "reason"));
+            Optional<ShardLease> reverted = leases.revertHandoff(key, expectedEpoch, clockMs.getAsLong());
+            Descriptors.Descriptor response = WarZoneProto.revertHandoffResponse();
+            observer.onNext(DynamicMessage.newBuilder(response)
+                    .setField(WarZoneProto.field(response, "accepted"), reverted.isPresent())
+                    .setField(WarZoneProto.field(response, "owner_epoch"),
+                            reverted.map(ShardLease::ownerEpoch).orElse(expectedEpoch))
+                    .setField(WarZoneProto.field(response, "owner_node_id"),
+                            reverted.map(ShardLease::ownerNodeId).orElse(""))
+                    .setField(WarZoneProto.field(response, "message"), reverted.isPresent()
+                            ? ("已退回给交接前的持有者（发起方 " + nodeId + "，原因：" + reason + "）")
+                            : "代次不匹配或没有可回退的原主（可能已被别的路径接管）")
+                    .build());
+            observer.onCompleted();
+        } catch (IllegalArgumentException e) {
+            observer.onError(Status.INVALID_ARGUMENT.withDescription(e.getMessage()).asRuntimeException());
+        } catch (RuntimeException e) {
+            observer.onError(Status.INTERNAL.withDescription("RevertShardHandoff 失败：" + e.getMessage())
                     .withCause(e).asRuntimeException());
         }
     }

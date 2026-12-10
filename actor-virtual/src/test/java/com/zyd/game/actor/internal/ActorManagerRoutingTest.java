@@ -3,8 +3,8 @@ package com.zyd.game.actor.internal;
 import com.zyd.game.actor.ActorEntryTestAccess;
 import com.zyd.game.actor.ActorKey;
 import com.zyd.game.actor.ActorRuntimeConfig;
-import com.zyd.game.actor.ActorRuntimeProfile;
-import com.zyd.game.actor.ModuleActorEntry;
+import com.zyd.game.actor.ActorLane;
+import com.zyd.game.actor.ActorTypeEntry;
 import org.junit.After;
 import org.junit.Test;
 
@@ -56,9 +56,9 @@ public class ActorManagerRoutingTest {
         CompletableFuture<Integer> result = ActorEntryTestAccess.invoke(entry, SwornProfileEntry.key(1L), () -> 42);
         assertEquals(42, result.get(ActorRuntimeTestSupport.MESSAGE_TIMEOUT_SECONDS, TimeUnit.SECONDS).intValue());
 
-        Map<ActorRuntimeProfile, ActorRuntime> runtimes = ActorRuntimeTestSupport.runtimesOf(ActorManager.INSTANCE);
-        ActorRuntime swornRuntime = runtimes.get(ActorRuntimeProfile.SWORN);
-        ActorRuntime globalRuntime = runtimes.get(ActorRuntimeProfile.GLOBAL);
+        Map<ActorLane, ActorRuntime> runtimes = ActorRuntimeTestSupport.runtimesOf(ActorManager.INSTANCE);
+        ActorRuntime swornRuntime = runtimes.get(ActorLane.CRITICAL);
+        ActorRuntime globalRuntime = runtimes.get(ActorLane.NORMAL);
         assertNotNull("sworn 档位 runtime 应按需创建", swornRuntime);
         assertNotNull("全局 runtime 必须存在", globalRuntime);
         assertNotSame("sworn 与 global 必须是不同 runtime 实例", swornRuntime, globalRuntime);
@@ -69,7 +69,7 @@ public class ActorManagerRoutingTest {
         assertFalse("sworn 模块的邮箱不得落在 global runtime 上",
                 ActorRuntimeTestSupport.mailboxMapOf(globalRuntime).containsKey(actorId));
         assertEquals("sworn 邮箱容量必须取自 Sworn 配置段",
-                ActorRuntimeConfig.getInstance().mailboxCapacity(ActorRuntimeProfile.SWORN),
+                ActorRuntimeConfig.getInstance().mailboxCapacity(ActorLane.CRITICAL),
                 ActorRuntimeTestSupport.mailboxCapacityOf(mailbox));
     }
 
@@ -83,12 +83,12 @@ public class ActorManagerRoutingTest {
         assertEquals(7, result.get(ActorRuntimeTestSupport.MESSAGE_TIMEOUT_SECONDS, TimeUnit.SECONDS).intValue());
 
         ActorRuntime globalRuntime = ActorRuntimeTestSupport.runtimesOf(ActorManager.INSTANCE)
-                .get(ActorRuntimeProfile.GLOBAL);
+                .get(ActorLane.NORMAL);
         String actorId = GLOBAL_TEST_MODULE + ":" + TEST_ACTOR_TYPE + ":1";
         Object mailbox = ActorRuntimeTestSupport.mailboxMapOf(globalRuntime).get(actorId);
         assertNotNull("未声明档位时必须落在全局 runtime 上", mailbox);
         assertEquals("未声明档位时必须使用 Global 配置段的邮箱容量",
-                ActorRuntimeConfig.getInstance().mailboxCapacity(ActorRuntimeProfile.GLOBAL),
+                ActorRuntimeConfig.getInstance().mailboxCapacity(ActorLane.NORMAL),
                 ActorRuntimeTestSupport.mailboxCapacityOf(mailbox));
     }
 
@@ -97,9 +97,9 @@ public class ActorManagerRoutingTest {
      */
     @Test
     public void shouldRejectNonPositiveModulePermit() {
-        expectIllegalArgument(() -> ActorManager.INSTANCE.modulePermit("actortest-permit-zero", 0));
-        expectIllegalArgument(() -> ActorManager.INSTANCE.modulePermit("actortest-permit-negative", -3));
-        assertNotNull("额度 >= 1 必须正常受理", ActorManager.INSTANCE.modulePermit("actortest-permit-ok", 1));
+        expectIllegalArgument(() -> ActorManager.INSTANCE.typePermit("actortest-permit-zero", 0));
+        expectIllegalArgument(() -> ActorManager.INSTANCE.typePermit("actortest-permit-negative", -3));
+        assertNotNull("额度 >= 1 必须正常受理", ActorManager.INSTANCE.typePermit("actortest-permit-ok", 1));
     }
 
     /**
@@ -108,8 +108,8 @@ public class ActorManagerRoutingTest {
     @Test
     public void shouldShareOnePermitPoolPerModule() {
         // 用 1 / 2 这种小额度，保证不会被窗口收敛影响，用例与机器核数无关。
-        ModulePermitGate first = ActorManager.INSTANCE.modulePermit("actortest-permit-share", 1);
-        ModulePermitGate second = ActorManager.INSTANCE.modulePermit("actortest-permit-share", 2);
+        TypePermitGate first = ActorManager.INSTANCE.typePermit("actortest-permit-share", 1);
+        TypePermitGate second = ActorManager.INSTANCE.typePermit("actortest-permit-share", 2);
         assertSame("同一 module 必须复用同一个许可池，不能被后注册者覆盖", first, second);
         assertEquals("重复注册必须保留首次额度", 1, first.maxConcurrentTasks());
     }
@@ -124,7 +124,7 @@ public class ActorManagerRoutingTest {
     @After
     public void releaseTestModulePermits() {
         for (String module : TEST_MODULE_NAMES) {
-            ActorManager.INSTANCE.releaseModulePermit(module);
+            ActorManager.INSTANCE.releaseTypeCap(module);
         }
     }
 
@@ -136,9 +136,9 @@ public class ActorManagerRoutingTest {
      */
     @Test(timeout = 30_000L)
     public void shouldRejectModulePermitExceedingWindow() {
-        int window = resolvedWindow(ActorRuntimeProfile.GLOBAL);
+        int window = resolvedWindow(ActorLane.NORMAL);
         try {
-            ActorManager.INSTANCE.modulePermit("actortest-over-window", window + 1);
+            ActorManager.INSTANCE.typePermit("actortest-over-window", window + 1);
             fail("额度超过窗口时必须失败，而不是被静默钳制");
         } catch (IllegalStateException expected) {
             String message = String.valueOf(expected.getMessage());
@@ -160,12 +160,12 @@ public class ActorManagerRoutingTest {
      */
     @Test(timeout = 30_000L)
     public void shouldRejectModulePermitBudgetOverflow() {
-        int window = resolvedWindow(ActorRuntimeProfile.SWORN);
-        // 必须用<b>真实入口类</b>登记：modulePermit(name, permit) 对没有绑定的名字会回退到 GLOBAL 档位，
+        int window = resolvedWindow(ActorLane.CRITICAL);
+        // 必须用<b>真实入口类</b>登记：typePermit(name, permit) 对没有绑定的名字会回退到 GLOBAL 档位，
         // 那样算的是 GLOBAL 的预算，而这条用例验的是 SWORN —— 用错档位会让用例"假通过"。
         new SwornProfileEntry();
         new BudgetHogEntry(window - SWORN_ENTRY_PERMIT);
-        ModulePermitGate hog = ActorManager.INSTANCE.modulePermit(
+        TypePermitGate hog = ActorManager.INSTANCE.typePermit(
                 "actortest-budget-a", window - SWORN_ENTRY_PERMIT);
         assertEquals("额度必须逐字生效（不再被窗口按分母收敛）",
                 window - SWORN_ENTRY_PERMIT, hog.maxConcurrentTasks());
@@ -188,7 +188,7 @@ public class ActorManagerRoutingTest {
      */
     @Test
     public void shouldHonorModulePermitBelowWindowCap() {
-        assertEquals(2, ActorManager.INSTANCE.modulePermit("actortest-cap-small", 2).maxConcurrentTasks());
+        assertEquals(2, ActorManager.INSTANCE.typePermit("actortest-cap-small", 2).maxConcurrentTasks());
     }
 
     /**
@@ -201,9 +201,9 @@ public class ActorManagerRoutingTest {
      * （线程池版还会在此基础上被 {@code sharedWorkerPoolSize} 封顶；封顶本身由那边的
      * ActorRuntimeWindowSizingTest 覆盖，本方法只负责"取同一个入口"。）
      */
-    private static int resolvedWindow(ActorRuntimeProfile profile) {
+    private static int resolvedWindow(ActorLane profile) {
         return ActorRuntimeFactory.resolveWindow(
-                ActorRuntimeConfig.getInstance().profileConfig(profile),
+                ActorRuntimeConfig.getInstance().laneConfig(profile),
                 Runtime.getRuntime().availableProcessors());
     }
 
@@ -219,9 +219,9 @@ public class ActorManagerRoutingTest {
     /**
      * 声明 SWORN 档位的测试入口。
      */
-    private static final class SwornProfileEntry extends ModuleActorEntry {
+    private static final class SwornProfileEntry extends ActorTypeEntry {
         private SwornProfileEntry() {
-            super(SWORN_TEST_MODULE, ActorRuntimeProfile.SWORN, SWORN_ENTRY_PERMIT);
+            super(SWORN_TEST_MODULE, ActorLane.CRITICAL, SWORN_ENTRY_PERMIT);
         }
 
         private static ActorKey key(long teamId) {
@@ -232,9 +232,9 @@ public class ActorManagerRoutingTest {
     /**
      * 只传 module（默认 GLOBAL 档位）的测试入口。
      */
-    private static final class GlobalProfileEntry extends ModuleActorEntry {
+    private static final class GlobalProfileEntry extends ActorTypeEntry {
         private GlobalProfileEntry() {
-            super(GLOBAL_TEST_MODULE, 4);
+            super(GLOBAL_TEST_MODULE, ActorLane.NORMAL, 4);
         }
 
         private static ActorKey key(long teamId) {
@@ -245,18 +245,18 @@ public class ActorManagerRoutingTest {
     /**
      * 占满 SWORN 档位预算的入口：额度在构造时按窗口算出（所以它不是编译期常量）。
      */
-    private static final class BudgetHogEntry extends ModuleActorEntry {
+    private static final class BudgetHogEntry extends ActorTypeEntry {
         private BudgetHogEntry(int permit) {
-            super("actortest-budget-a", ActorRuntimeProfile.SWORN, permit);
+            super("actortest-budget-a", ActorLane.CRITICAL, permit);
         }
     }
 
     /**
      * 再要 1 个额度就超预算的入口 —— 构造期必须抛 {@link IllegalStateException}。
      */
-    private static final class BudgetExtraEntry extends ModuleActorEntry {
+    private static final class BudgetExtraEntry extends ActorTypeEntry {
         private BudgetExtraEntry() {
-            super("actortest-budget-b", ActorRuntimeProfile.SWORN, 1);
+            super("actortest-budget-b", ActorLane.CRITICAL, 1);
         }
     }
 
@@ -264,11 +264,11 @@ public class ActorManagerRoutingTest {
      * 声明超大额度的入口 —— 现在它<b>必须在构造期失败</b>（额度超过窗口不再被静默钳制）。
      * <p>
      * 保留这个类是为了让"超窗口"这条路径有一个真实入口（而不是只调
-     * {@code ActorManager.modulePermit}），并守住"失败发生在登记期、不是等到跑起来"。
+     * {@code ActorManager.typePermit}），并守住"失败发生在登记期、不是等到跑起来"。
      */
-    private static final class OversizedGlobalEntry extends ModuleActorEntry {
+    private static final class OversizedGlobalEntry extends ActorTypeEntry {
         private OversizedGlobalEntry() {
-            super("actortest-cap-global", 10_000);
+            super("actortest-cap-global", ActorLane.NORMAL, 10_000);
         }
     }
 }

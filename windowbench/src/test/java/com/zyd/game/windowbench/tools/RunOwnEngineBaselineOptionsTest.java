@@ -1,12 +1,26 @@
 package com.zyd.game.windowbench.tools;
 
+import static org.junit.Assert.assertArrayEquals;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
+import java.io.IOException;
+import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
 
+import org.junit.Rule;
 import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
+
+import com.zyd.game.engine.transport.compression.CompressionConfig;
+import com.zyd.game.windowbench.client.MessageCodec;
 
 /**
  * {@code RunOwnEngineBaseline} 的<b>参数校验</b>：{@code --engine} / {@code --port} /
@@ -45,8 +59,26 @@ import org.junit.Test;
  *
  * <p>
  * <b>并发约定</b>：JUnit 默认单线程；反射调用 {@code main} 只为拿异常，不启动任何线程。
+ * <p>
+ * <b>2026-12-10 扩到帧压缩（T1）</b>：除了五条新的参数校验（广播 + 客户端压缩 / 负数阈值 /
+ * 服务端参数给了却没开开关 / 广播 + 服务端压缩 / 越界 level），还加了三条<b>行为</b>用例 ——
+ * 它们调的是 {@code RunOwnEngineBaseline} 的私有静态实现（{@code compressIfEnabled} /
+ * {@code compressionYamlLines} / {@code parseBody}，见文末的反射辅助）：
+ * <ul>
+ * <li>认领帧在压缩开关打开时<b>仍必须原样发出</b>（引擎在拆帧前按 22 字节形状校验它，
+ *     压成 103 会变成"认领永远超时"）；</li>
+ * <li>压缩关闭时 {@code transport.yaml} <b>不写</b> {@code compression} 段（旧配置才能直接 diff）；</li>
+ * <li>{@code parseBody} 必须<b>先解包再校验类型</b>（服务端开压缩时响应是 103）。</li>
+ * </ul>
+ * 这三条与压缩参数校验一起构成"灰度三组对照"的工具侧保证。它们只改静态字段并在
+ * {@code finally} 里还原，不起引擎；其中三条会写 {@code transport.yaml}，写到 JUnit 的
+ * {@link TemporaryFolder} 里（用完即删，不碰仓库）。
  */
 public class RunOwnEngineBaselineOptionsTest {
+
+    /** 写 {@code engine-config/} 用：配置写盘不留垃圾，也不与别的用例抢目录。 */
+    @Rule
+    public final TemporaryFolder tmp = new TemporaryFolder();
 
     /** 未知的 {@code --engine} 值：必须报错，不能静默当成默认值。 */
     @Test
@@ -402,6 +434,246 @@ public class RunOwnEngineBaselineOptionsTest {
                 failure.getMessage().contains("auto") && failure.getMessage().contains("epoll"));
     }
 
+    /**
+     * <b>广播模式下客户端压缩没有可测对象</b>（2026-12-10 加，帧压缩 T1）。
+     * <p>
+     * 广播模式客户端只收不发（订阅 / 补帧不是稳态流量），而服务端推帧是<b>多收件人</b>、
+     * 按设计永不压缩 —— 这个参数放进去量不到任何东西，而报告里"压缩没收益"会被读成
+     * "压缩没用"。必须拒绝并说清原因。
+     */
+    @Test
+    public void clientCompressionInBroadcastModeIsRejected() {
+        IllegalArgumentException failure = failureOf(
+                "--mode=broadcast", "--transport=udp", "--compress-min-bytes=128");
+
+        assertTrue("失败信息必须点名 --compress-min-bytes，实际：" + failure.getMessage(),
+                failure.getMessage().contains("--compress-min-bytes"));
+        assertTrue("失败信息要说明广播推帧是多收件人、按设计不压，实际：" + failure.getMessage(),
+                failure.getMessage().contains("多收件人"));
+    }
+
+    /** 压缩阈值 0 才是"关闭"：负数没有语义，必须早失败而不是静默当成关闭。 */
+    @Test
+    public void negativeClientCompressionThresholdIsRejected() {
+        IllegalArgumentException failure = failureOf("--compress-min-bytes=-1");
+
+        assertTrue("失败信息必须指出不能为负数且 0 = 关闭，实际：" + failure.getMessage(),
+                failure.getMessage().contains("不能为负数") && failure.getMessage().contains("0"));
+    }
+
+    /**
+     * <b>服务端压缩的三个参数给了却没开开关</b>（2026-12-10 加，帧压缩 T1）。
+     * <p>
+     * 这是最典型的假前提：命令行上写着 {@code --server-compression-level=6}，读报告的人会以为
+     * 这一轮压过 —— 实际一个端点都没写 {@code compression} 段。宁可拒绝，也不给一份读不清的留底。
+     */
+    @Test
+    public void serverCompressionParametersWithoutSwitchAreRejected() {
+        IllegalArgumentException failure = failureOf("--server-compression-level=6");
+
+        assertTrue("失败信息必须点名 --server-compression=true，实际：" + failure.getMessage(),
+                failure.getMessage().contains("--server-compression=true"));
+    }
+
+    /** 广播模式下服务端压缩同样没有可测对象（推帧多收件人，引擎永不压）。 */
+    @Test
+    public void serverCompressionInBroadcastModeIsRejected() {
+        IllegalArgumentException failure = failureOf(
+                "--mode=broadcast", "--transport=udp", "--server-compression=true");
+
+        assertTrue("失败信息必须说明广播推帧是多收件人、引擎永不压，实际：" + failure.getMessage(),
+                failure.getMessage().contains("多收件人"));
+    }
+
+    /**
+     * 越界的压缩参数必须在<b>解析阶段</b>失败（复用引擎 {@code CompressionConfig.validate()}）。
+     * <p>
+     * 留到引擎启动期的现象是"引擎起不来 + 一堆 SnakeYAML 堆栈"，报错指不到是哪个键。
+     */
+    @Test
+    public void outOfRangeServerCompressionLevelIsRejected() {
+        IllegalArgumentException failure = failureOf(
+                "--server-compression=true", "--server-compression-level=10");
+
+        assertTrue("失败信息必须点名 compression.level 与合法区间，实际：" + failure.getMessage(),
+                failure.getMessage().contains("compression.level")
+                        && failure.getMessage().contains("0..9"));
+    }
+
+    /**
+     * <b>关闭时不写 {@code compression} 段</b>（而不是写 {@code enabled: false}）。
+     * <p>
+     * 不写 = 端点 {@code compression} 为 {@code null} = 不压，生成的 {@code transport.yaml}
+     * 与改造前逐字节一致 —— 留底目录里的新旧配置才能直接 diff，看得出"这一轮到底开没开压缩"。
+     */
+    @Test
+    public void compressionSectionIsAbsentWhenServerCompressionIsOff() {
+        setStatic("serverCompression", CompressionConfig.DISABLED);
+
+        List<String> lines = generatedCompressionLines();
+        assertTrue("关闭时必须返回空列表（写 enabled: false 会让旧配置与新配置无法直接 diff），实际："
+                + lines, lines.isEmpty());
+    }
+
+    /** 打开时写的是<b>解析后的值</b>：留底目录要能自证"这一轮跑的到底是什么参数"。 */
+    @Test
+    public void compressionSectionUsesResolvedValuesWhenOn() {
+        setStatic("serverCompression", new CompressionConfig(true, 6, 512, 65536));
+
+        List<String> lines = generatedCompressionLines();
+        String joined = String.join("\n", lines);
+        assertTrue("必须写出 compression 段，实际：" + joined, joined.contains("compression:"));
+        assertTrue("必须写出 enabled: true，实际：" + joined, joined.contains("enabled: true"));
+        assertTrue("level 必须是解析后的值 6，实际：" + joined, joined.contains("level: 6"));
+        assertTrue("minBodyBytes 必须是解析后的值 512，实际：" + joined,
+                joined.contains("minBodyBytes: 512"));
+        assertTrue("maxCompressBytes 必须是解析后的值 65536，实际：" + joined,
+                joined.contains("maxCompressBytes: 65536"));
+        assertEquals("compression 段名必须缩进 4 空格（挂在 transportEngines[] 的某项下）",
+                "    compression:", lines.get(0));
+        for (String line : lines) {
+            if (line.trim().startsWith("#")) {
+                continue;
+            }
+            int indent = line.indexOf(line.trim());
+            assertTrue("段名缩进 4、段内键缩进 6，实际：[" + line + "]",
+                    indent == 4 || indent == 6);
+        }
+    }
+
+    /**
+     * <b>TCP + 服务端压缩只写一个端点</b>（2026-12-10 加，帧压缩 T1 的实测踩点）。
+     * <p>
+     * 为了让"端点级 {@code compression}"有地方写，TCP 模式也要显式写 {@code transportEngines}。
+     * 写这段的 if 分支里原来有个<b>裸 {@code else} 补 UDP 端点</b>（那是 UDP 模式的第二个端点），
+     * 于是 TCP + 压缩会多出一个<b>同端口的 UDP 端点</b> —— 引擎启动期直接报
+     * "transportEngines[1] 与 [0] 配了同一个端口"，压测根本没开始。
+     * 判据取的是"端点条数"而不是"有没有报错"，因为报错发生在 main 深处。
+     */
+    @Test
+    public void tcpServerCompressionConfigHasExactlyOneEndpoint() throws IOException {
+        setStatic("serverCompression", new CompressionConfig(true, 1, 512, 65536));
+        try {
+            Path dir = tmp.newFolder().toPath();
+            writeEngineConfig(dir, 12345, "TCP");
+
+            String yaml = Files.readString(dir.resolve("transport.yaml"), StandardCharsets.UTF_8);
+            assertEquals("TCP + 服务端压缩只能有一个端点（多写一个同端口端点 = 引擎启动期失败），实际：\n" + yaml,
+                    1, countOccurrences(yaml, "- className:"));
+            assertFalse("TCP 模式不该出现 UDP 引擎，实际：\n" + yaml, yaml.contains("UdpNettyEngine"));
+            assertTrue("端点下必须写出 compression 段，实际：\n" + yaml, yaml.contains("    compression:"));
+            assertTrue("compression 段里 enabled 必须是 true，实际：\n" + yaml, yaml.contains("enabled: true"));
+        } finally {
+            setStatic("serverCompression", CompressionConfig.DISABLED);
+        }
+    }
+
+    /**
+     * <b>UDP + 服务端压缩：两个端点，压缩块只挂在被测端点上</b>（2026-12-10 加）。
+     * <p>
+     * 与上一条成对：把"裸 else"改成"else if (UDP)"时最容易顺手改坏的就是 UDP 这条原路径。
+     * 两个端点都得在（可靠通道 + 被测链路），但 {@code compression} 只挂在<b>被测</b>端点上：
+     * 可靠通道只跑一次测试登录、不是压测对象，给它开压缩只会把"这一轮的收益"算进一条
+     * 与吞吐无关的连接里（读报告时也就分不清收益来自哪条链路）。
+     */
+    @Test
+    public void udpServerCompressionConfigKeepsBothEndpointsButCompressesOnlyTheMeasuredOne() throws IOException {
+        setStatic("serverCompression", new CompressionConfig(true, 1, 512, 65536));
+        try {
+            Path dir = tmp.newFolder().toPath();
+            writeEngineConfig(dir, 12346, "UDP");
+
+            String yaml = Files.readString(dir.resolve("transport.yaml"), StandardCharsets.UTF_8);
+            assertEquals("UDP 模式必须是两个端点（可靠通道 + 被测链路），实际：\n" + yaml,
+                    2, countOccurrences(yaml, "- className:"));
+            assertTrue("可靠通道端点必须在，实际：\n" + yaml, yaml.contains("TCPNettyEngine"));
+            assertTrue("被测端点必须在，实际：\n" + yaml, yaml.contains("UdpNettyEngine"));
+            assertEquals("compression 段只挂被测端点一个（可靠通道不是压测对象），实际：\n" + yaml,
+                    1, countOccurrences(yaml, "compression:"));
+            assertTrue("被测端点下必须写出 compression 段，实际：\n" + yaml,
+                    yaml.contains("    compression:\n      # 出站压缩"));
+        } finally {
+            setStatic("serverCompression", CompressionConfig.DISABLED);
+        }
+    }
+
+    /**
+     * <b>TCP 不开服务端压缩时不写 {@code transport.yaml}</b>（2026-12-10 加）。
+     * <p>
+     * TCP 一直走"不配 transportEngines → 单个 TCP 引擎用 tcpServerPort"这条历史路径；
+     * 留底配置与旧运行逐字节一致，新旧结果目录才能直接 diff。
+     */
+    @Test
+    public void tcpWithoutServerCompressionWritesNoTransportYaml() throws IOException {
+        setStatic("serverCompression", CompressionConfig.DISABLED);
+        Path dir = tmp.newFolder().toPath();
+        writeEngineConfig(dir, 12347, "TCP");
+
+        assertFalse("TCP 且压缩关闭时不该出现 transport.yaml（那会让旧配置与新配置无法直接 diff）",
+                Files.exists(dir.resolve("transport.yaml")));
+    }
+
+    /**
+     * <b>认领帧永不压缩</b>（2026-12-10 加，帧压缩 T1）。
+     * <p>
+     * 引擎在"拆帧之前"就按数据报的原始形状校验认领帧（{@code UdpClaimProtocol.isClaimFrame}：
+     * 必须 22 字节、类型字节在固定位置）。压成 103 后形状变了 → 整包被当非法数据报丢弃，
+     * 现象是"认领永远超时"，而两边都不报错 —— 所以即使压缩开关打开，认领帧也必须原样发出。
+     */
+    @Test
+    public void claimFrameIsNeverCompressedEvenWhenCompressionIsOn() {
+        byte[] claim = claimFrame(new byte[OwnEngineClaimProtocol.TOKEN_BYTES]);
+        setStatic("compressMinBodyBytes", 1);
+        try {
+            byte[] sent = compressIfEnabled(claim);
+            assertArrayEquals("认领帧必须原样发出（形状被拆帧前的校验依赖），实际 type="
+                    + sent[4], claim, sent);
+
+            // 对照：同样开关下普通业务帧必须被压成 103 —— 否则上面的断言可能只是"压缩根本没开"
+            byte[] payload = new byte[4096];
+            java.util.Arrays.fill(payload, (byte) 'a');
+            byte[] normal = MessageCodec.encode(MessageCodec.TYPE_EXTENSION_WITHOUT_SEQ, "0_1", payload);
+            byte[] compressed = compressIfEnabled(normal);
+            assertEquals("普通帧在同样开关下必须被压成 103（证明开关真的生效）",
+                    MessageCodec.TYPE_COMPRESSED_ENVELOPE, compressed[4]);
+        } finally {
+            setStatic("compressMinBodyBytes", 0);
+        }
+    }
+
+    /**
+     * {@code parseBody} 必须<b>先解包再校验类型</b>：服务端开压缩时响应是 103，
+     * 拿 103 与期望类型比会把"一切正常"判成"意外的响应帧"。
+     */
+    @Test
+    public void parseBodyUnwrapsCompressedResponseBeforeTypeCheck() throws IOException {
+        byte[] payload = new byte[4096];
+        java.util.Arrays.fill(payload, (byte) 'a');
+        byte[] plain = MessageCodec.encode(MessageCodec.TYPE_EXTENSION_WITHOUT_SEQ, "0_1", payload);
+        byte[] compressed = MessageCodec.maybeCompress(plain, 128);
+        assertEquals("这条用例要求真的被压了（否则测不到解包路径）",
+                MessageCodec.TYPE_COMPRESSED_ENVELOPE, compressed[4]);
+
+        byte[] body = parseBody(compressed, compressed.length, MessageCodec.TYPE_EXTENSION_WITHOUT_SEQ);
+        assertArrayEquals("解出的 body 必须是原帧类型字节之后的部分",
+                java.util.Arrays.copyOfRange(plain, 5, plain.length), body);
+    }
+
+    /** 解包之后类型校验仍然生效：内层类型不对必须报错（否则"响应串了"会被静默吃掉）。 */
+    @Test
+    public void parseBodyStillRejectsAMismatchedInnerType() throws IOException {
+        byte[] plain = MessageCodec.encode(MessageCodec.TYPE_EXTENSION_WITHOUT_SEQ, "0_1", new byte[4096]);
+        byte[] compressed = MessageCodec.maybeCompress(plain, 128);
+        try {
+            parseBody(compressed, compressed.length, MessageCodec.TYPE_PING_PONG);
+            fail("内层类型与期望不符时必须报错");
+        } catch (IOException expected) {
+            assertTrue("失败信息要带上实际/期望类型，实际：" + expected.getMessage(),
+                    expected.getMessage().contains("意外的响应帧")
+                            && expected.getMessage().contains("type=2"));
+        }
+    }
+
     /** 反射调 {@code main}，返回它抛出的 {@link IllegalArgumentException}。 */
     private static IllegalArgumentException failureOf(String... args) {
         try {
@@ -418,5 +690,131 @@ public class RunOwnEngineBaselineOptionsTest {
         }
         fail("参数 " + String.join(" ", args) + " 应当被拒绝，但 main 正常返回了");
         throw new AssertionError("unreachable");
+    }
+
+    // ---- 帧压缩（2026-12-10，T1）用到的反射辅助 ----
+    // 这些是 RunOwnEngineBaseline 的私有静态实现（压缩判据 / YAML 生成 / 解包），
+    // 直接调 main 无法只验其中一段（main 会起引擎、写结果目录），所以用反射调它们。
+
+    /** 设置 {@code RunOwnEngineBaseline} 的私有静态字段（压缩开关存在静态字段里）。 */
+    private static void setStatic(String name, Object value) {
+        try {
+            Field field = RunOwnEngineBaseline.class.getDeclaredField(name);
+            field.setAccessible(true);
+            field.set(null, value);
+        } catch (ReflectiveOperationException e) {
+            throw new AssertionError("设置静态字段 " + name + " 失败：" + e, e);
+        }
+    }
+
+    /** {@code RunOwnEngineBaseline.compressionYamlLines()}：端点级 {@code compression} 段的 YAML 行。 */
+    @SuppressWarnings("unchecked")
+    private static List<String> generatedCompressionLines() {
+        try {
+            Method method = RunOwnEngineBaseline.class.getDeclaredMethod("compressionYamlLines");
+            method.setAccessible(true);
+            return (List<String>) method.invoke(null);
+        } catch (ReflectiveOperationException e) {
+            throw new AssertionError("调用 compressionYamlLines 失败：" + e, e);
+        }
+    }
+
+    /** {@code RunOwnEngineBaseline.compressIfEnabled(byte[])}：三条链路共用的上行压缩入口。 */
+    private static byte[] compressIfEnabled(byte[] frame) {
+        try {
+            Method method = RunOwnEngineBaseline.class.getDeclaredMethod("compressIfEnabled", byte[].class);
+            method.setAccessible(true);
+            return (byte[]) method.invoke(null, frame);
+        } catch (ReflectiveOperationException e) {
+            throw new AssertionError("调用 compressIfEnabled 失败：" + e, e);
+        }
+    }
+
+    /** {@code RunOwnEngineBaseline.claimFrame(byte[])}：22 字节的 UDP/KCP 认领帧。 */
+    private static byte[] claimFrame(byte[] token) {
+        try {
+            Method method = RunOwnEngineBaseline.class.getDeclaredMethod("claimFrame", byte[].class);
+            method.setAccessible(true);
+            return (byte[]) method.invoke(null, (Object) token);
+        } catch (ReflectiveOperationException e) {
+            throw new AssertionError("调用 claimFrame 失败：" + e, e);
+        }
+    }
+
+    /**
+     * {@code RunOwnEngineBaseline.writeEngineConfig(...)}：只跑"配置生成"这一段，不起引擎。
+     * <p>
+     * 它的两个枚举参数（{@code LoadMode} / {@code TransportKind}）都是私有嵌套类型，
+     * 测试类<b>无法直接引用</b>，所以按方法签名取参数类型、再按名字取枚举常量。
+     * 模式固定 {@code PINGPONG}：只验 {@code transport.yaml} 的端点形状，不需要泳道夹具。
+     * {@code inByteNumLimit} / {@code claimTimeoutMs} 取 main 的默认值（65536 / 0）。
+     */
+    private static void writeEngineConfig(Path configDir, int port, String transportName) throws IOException {
+        try {
+            Method method = null;
+            for (Method candidate : RunOwnEngineBaseline.class.getDeclaredMethods()) {
+                if (candidate.getName().equals("writeEngineConfig")) {
+                    method = candidate;
+                }
+            }
+            if (method == null) {
+                throw new AssertionError("找不到 writeEngineConfig（方法被改名了？）");
+            }
+            method.setAccessible(true);
+            Class<?>[] params = method.getParameterTypes();
+            Object mode = enumConstant(params[3], "PINGPONG");
+            Object transport = enumConstant(params[4], transportName);
+            // 认领模式（UDP / KCP）的可靠通道端口必须与被测端口不同：同端口时引擎启动期直接报
+            // "transportEngines[1] 与 [0] 配了同一个端口"，本用例就验不到端点形状了。
+            int claimTcpPort = (transportName.equals("UDP") || transportName.equals("KCP")) ? port + 1 : -1;
+            method.invoke(null, configDir, port, claimTcpPort, mode, transport, 65536, 0);
+        } catch (InvocationTargetException e) {
+            Throwable cause = e.getCause();
+            if (cause instanceof IOException) {
+                throw (IOException) cause;
+            }
+            throw new AssertionError("writeEngineConfig 抛出了非 IOException：" + cause, cause);
+        } catch (ReflectiveOperationException e) {
+            throw new AssertionError("调用 writeEngineConfig 失败：" + e, e);
+        }
+    }
+
+    /** 按名字取私有枚举的常量（枚举类型本身在测试类里不可见）。 */
+    private static Object enumConstant(Class<?> enumType, String name) {
+        for (Object constant : enumType.getEnumConstants()) {
+            if (((Enum<?>) constant).name().equals(name)) {
+                return constant;
+            }
+        }
+        throw new AssertionError("枚举 " + enumType.getName() + " 里没有常量 " + name);
+    }
+
+    /** 子串出现次数：用来数"端点条数"与"compression 段条数"，比断言字符串更好读。 */
+    private static int countOccurrences(String text, String needle) {
+        int count = 0;
+        int from = 0;
+        while ((from = text.indexOf(needle, from)) >= 0) {
+            count++;
+            from += needle.length();
+        }
+        return count;
+    }
+
+    /** {@code RunOwnEngineBaseline.parseBody(byte[], int, byte)}：反射包装，{@link IOException} 原样抛出。 */
+    private static byte[] parseBody(byte[] bytes, int length, byte expectedType) throws IOException {
+        try {
+            Method method = RunOwnEngineBaseline.class.getDeclaredMethod(
+                    "parseBody", byte[].class, int.class, byte.class);
+            method.setAccessible(true);
+            return (byte[]) method.invoke(null, bytes, length, expectedType);
+        } catch (InvocationTargetException e) {
+            Throwable cause = e.getCause();
+            if (cause instanceof IOException) {
+                throw (IOException) cause;
+            }
+            throw new AssertionError("parseBody 抛出了非 IOException：" + cause, cause);
+        } catch (ReflectiveOperationException e) {
+            throw new AssertionError("调用 parseBody 失败：" + e, e);
+        }
     }
 }

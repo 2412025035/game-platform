@@ -35,7 +35,7 @@ import com.zyd.game.misc.warzone.placement.ShardLease;
 public final class JdbcShardLeaseStore implements ShardLeaseStore {
 
     private static final String LEASE_COLUMNS = "Purpose, SnapshotVersion, GroupIndex, OwnerNodeId, OwnerEpoch, "
-            + "State, TargetNodeId, LeaseExpireAtMs";
+            + "State, TargetNodeId, LeaseExpireAtMs, StateDigest";
 
     private static final String SQL_LEASE_FOR_UPDATE =
             "SELECT " + LEASE_COLUMNS + " FROM cross_shard_lease "
@@ -43,15 +43,28 @@ public final class JdbcShardLeaseStore implements ShardLeaseStore {
 
     private static final String SQL_INSERT_LEASE =
             "INSERT INTO cross_shard_lease(Purpose, SnapshotVersion, GroupIndex, OwnerNodeId, OwnerEpoch, State, "
-                    + "TargetNodeId, LeaseExpireAtMs, UpdatedAtMs) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                    + "TargetNodeId, LeaseExpireAtMs, StateDigest, UpdatedAtMs) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
     private static final String SQL_SET_LEASE =
             "UPDATE cross_shard_lease SET OwnerNodeId = ?, OwnerEpoch = ?, State = ?, TargetNodeId = ?, "
-                    + "LeaseExpireAtMs = ?, UpdatedAtMs = ? "
+                    + "LeaseExpireAtMs = ?, StateDigest = ?, UpdatedAtMs = ? "
                     + "WHERE Purpose = ? AND SnapshotVersion = ? AND GroupIndex = ?";
 
     private static final String SQL_RENEW_LEASE =
             "UPDATE cross_shard_lease SET LeaseExpireAtMs = ?, UpdatedAtMs = ? "
+                    + "WHERE Purpose = ? AND SnapshotVersion = ? AND GroupIndex = ?";
+
+    /** 交接时记下原主（对账不通过时回退给它）。 */
+    private static final String SQL_SET_PREVIOUS_NODE =
+            "UPDATE cross_shard_lease SET PreviousNodeId = ?, UpdatedAtMs = ? "
+                    + "WHERE Purpose = ? AND SnapshotVersion = ? AND GroupIndex = ?";
+
+    private static final String SQL_CLEAR_PREVIOUS_NODE =
+            "UPDATE cross_shard_lease SET PreviousNodeId = NULL, UpdatedAtMs = ? "
+                    + "WHERE Purpose = ? AND SnapshotVersion = ? AND GroupIndex = ?";
+
+    private static final String SQL_PREVIOUS_NODE =
+            "SELECT PreviousNodeId FROM cross_shard_lease "
                     + "WHERE Purpose = ? AND SnapshotVersion = ? AND GroupIndex = ?";
 
     private static final String SQL_EXPIRED =
@@ -110,9 +123,17 @@ public final class JdbcShardLeaseStore implements ShardLeaseStore {
                     "承载方案里没有 " + key + "：租约只颁给被指派的分片");
         }
         if (!planned.ownerNodeId.equals(nodeId)) {
-            return LeaseGrant.rejected(orPlaceholder(key, nodeId), LeaseDirective.FENCE,
-                    key + " 的承载节点是 " + planned.ownerNodeId + "，不是 " + nodeId
-                            + "；改主请走控制面的 switchover / 自动接管");
+            // 例外：本节点**已经**持有这一组、且代次不低于方案里的代次 —— 那是控制面交接/接管的结果，
+            // 不是「抢」。不让它续租等于把交接做废：新主接手后会在下一次续租被 FENCE 掉，
+            // 而承载方案（意图）通常不会随每次切主一起重发。
+            // 2026-12-10 交接端到端用例实测踩到：切主成功 → 新主装载 → 下一轮续租被拒 → 立刻 Fence。
+            boolean alreadyHolds = current != null && current.ownerNodeId().equals(nodeId)
+                    && current.ownerEpoch() >= planned.ownerEpoch;
+            if (!alreadyHolds) {
+                return LeaseGrant.rejected(orPlaceholder(key, nodeId), LeaseDirective.FENCE,
+                        key + " 的承载节点是 " + planned.ownerNodeId + "，不是 " + nodeId
+                                + "；改主请走控制面的 switchover / 自动接管");
+            }
         }
         long expireAt = nowMs + ttlMs;
         if (current == null) {
@@ -133,7 +154,11 @@ public final class JdbcShardLeaseStore implements ShardLeaseStore {
                 return LeaseGrant.granted(reactivated);
             }
             tx.update(SQL_RENEW_LEASE, expireAt, nowMs, key.purpose(), key.snapshotVersion(), key.groupIndex());
-            return LeaseGrant.granted(current);
+            // 必须返回**续期后**的到期时刻：返回值就是调用方「我持有到什么时候」的唯一依据，
+            // 回一个旧值会让它对同一个组的到期判断永远停在第一次续租那一刻。
+            return LeaseGrant.granted(new ShardLease(current.purpose(), current.snapshotVersion(),
+                    current.groupIndex(), nodeId, current.ownerEpoch(), current.state(), current.targetNodeId(),
+                    expireAt));
         }
         boolean expired = current.leaseExpireAtMs() <= nowMs;
         if (expired) {
@@ -167,18 +192,42 @@ public final class JdbcShardLeaseStore implements ShardLeaseStore {
     }
 
     @Override
-    public Optional<ShardLease> completeHandoff(ShardKey key, long expectedEpoch, long nowMs, long leaseTtlMs) {
+    public Optional<ShardLease> completeHandoff(ShardKey key, long expectedEpoch, long nowMs, long leaseTtlMs,
+                                                String stateDigest) {
         return jdbc.inTransaction(tx -> {
             ShardLease current = readLease(tx, key);
             if (current == null || current.state() != LeaseState.MIGRATING
                     || current.ownerEpoch() != expectedEpoch || current.targetNodeId().isBlank()) {
                 return Optional.<ShardLease>empty();
             }
+            // PreviousNodeId 记下原主：对账不通过时要靠它回退。
+            tx.update(SQL_SET_PREVIOUS_NODE, current.ownerNodeId(), nowMs,
+                    key.purpose(), key.snapshotVersion(), key.groupIndex());
             ShardLease switched = new ShardLease(current.purpose(), current.snapshotVersion(), current.groupIndex(),
                     current.targetNodeId(), current.ownerEpoch() + 1, LeaseState.ACTIVE, "",
-                    nowMs + leaseTtlMs);
+                    nowMs + leaseTtlMs, stateDigest == null ? "" : stateDigest);
             set(tx, switched, nowMs);
             return Optional.of(switched);
+        });
+    }
+
+    @Override
+    public Optional<ShardLease> revertHandoff(ShardKey key, long expectedEpoch, long nowMs, long leaseTtlMs) {
+        return jdbc.inTransaction(tx -> {
+            ShardLease current = readLease(tx, key);
+            if (current == null || current.ownerEpoch() != expectedEpoch) {
+                return Optional.<ShardLease>empty();
+            }
+            String previous = previousNodeOf(tx, key);
+            if (previous == null || previous.isBlank()) {
+                return Optional.<ShardLease>empty();
+            }
+            ShardLease reverted = new ShardLease(current.purpose(), current.snapshotVersion(),
+                    current.groupIndex(), previous, current.ownerEpoch() + 1, LeaseState.ACTIVE, "",
+                    nowMs + leaseTtlMs, "");
+            set(tx, reverted, nowMs);
+            tx.update(SQL_CLEAR_PREVIOUS_NODE, nowMs, key.purpose(), key.snapshotVersion(), key.groupIndex());
+            return Optional.of(reverted);
         });
     }
 
@@ -265,6 +314,11 @@ public final class JdbcShardLeaseStore implements ShardLeaseStore {
                 key.purpose(), key.snapshotVersion(), key.groupIndex()).orElse(null);
     }
 
+    private String previousNodeOf(Tx tx, ShardKey key) {
+        return tx.queryOne(SQL_PREVIOUS_NODE, rs -> rs.getString(1),
+                key.purpose(), key.snapshotVersion(), key.groupIndex()).orElse(null);
+    }
+
     private static ShardLease orPlaceholder(ShardKey key, String nodeId) {
         return new ShardLease(key.purpose(), key.snapshotVersion(), key.groupIndex(), nodeId, 1,
                 LeaseState.RELEASED, "", 0L);
@@ -273,12 +327,12 @@ public final class JdbcShardLeaseStore implements ShardLeaseStore {
     private static void insert(Tx tx, ShardLease lease, long nowMs) {
         tx.update(SQL_INSERT_LEASE, lease.purpose(), lease.snapshotVersion(), lease.groupIndex(),
                 lease.ownerNodeId(), lease.ownerEpoch(), lease.state().name(), lease.targetNodeId(),
-                lease.leaseExpireAtMs(), nowMs);
+                lease.leaseExpireAtMs(), lease.stateDigest(), nowMs);
     }
 
     private static void set(Tx tx, ShardLease lease, long nowMs) {
         tx.update(SQL_SET_LEASE, lease.ownerNodeId(), lease.ownerEpoch(), lease.state().name(),
-                lease.targetNodeId(), lease.leaseExpireAtMs(), nowMs,
+                lease.targetNodeId(), lease.leaseExpireAtMs(), lease.stateDigest(), nowMs,
                 lease.purpose(), lease.snapshotVersion(), lease.groupIndex());
     }
 
@@ -299,7 +353,7 @@ public final class JdbcShardLeaseStore implements ShardLeaseStore {
     private static ShardLease mapLease(java.sql.ResultSet rs) throws java.sql.SQLException {
         return new ShardLease(rs.getString(1), rs.getLong(2), rs.getInt(3), rs.getString(4), rs.getLong(5),
                 LeaseState.valueOf(rs.getString(6).trim()), rs.getString(7) == null ? "" : rs.getString(7),
-                rs.getLong(8));
+                rs.getLong(8), rs.getString(9) == null ? "" : rs.getString(9));
     }
 
     private record Planned(String ownerNodeId, long ownerEpoch) {

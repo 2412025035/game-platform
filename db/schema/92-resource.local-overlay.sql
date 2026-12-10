@@ -161,7 +161,7 @@ ON DUPLICATE KEY UPDATE
 -- **`ZoneDbName` 暂时仍是外部库 `zone`**：单元分片库 `zone_u18` 已建好但还没有表
 -- （见上面「本地单元分片库（预留）」）。等区服级共享资产的表落地时，把这里的
 -- 'zone' 改成 'zone_u18' 即可 —— `ZoneDbRouter` 只认这一列，不猜库名。
-INSERT INTO `zoneresource` (`ZoneResourceId`, `NodeId`, `ZoneDbName`, `RedisNodeNames`, `Description`)
+INSERT INTO `zoneunit` (`ZoneUnitId`, `NodeId`, `ZoneDbName`, `RedisNodeNames`, `Description`)
 VALUES (18, 1, 'zone', 'session,counter,cache,rank,map,battle', '本地开发用合服单元')
 ON DUPLICATE KEY UPDATE
   `NodeId` = VALUES(`NodeId`),
@@ -177,7 +177,7 @@ ON DUPLICATE KEY UPDATE
 -- 注意：`user_0_0`（RealName=user）仍是外部玩家库，存 userdata / account2zone 等外部表；
 -- 玩家资产表**不要**建到 `user` 里（那是借来的库，见 .github/copilot-instructions.md §八）。
 INSERT INTO `zoneconfig`
-  (`ZoneId`, `Name`, `ZoneDisplayId`, `ZoneResourceId`, `OpenDateTime`, `IsUsing`,
+  (`ZoneId`, `Name`, `ZoneDisplayId`, `ZoneUnitId`, `OpenDateTime`, `IsUsing`,
    `EnableLimitRegister`, `CurRegisterCount`, `CurRechargeUserCount`, `CurAllRechargeUserCount`,
    `MaxRegisterCount`, `MaxOnlineCount`,
    `DisplayStartDateTime`, `DisplayEndDateTime`, `RunStartDateTime`, `RunEndDateTime`,
@@ -188,7 +188,7 @@ VALUES
    '2020-01-01 00:00:00', '2099-12-31 23:59:59', '2020-01-01 00:00:00', '2099-12-31 23:59:59',
    '', '', '', 0, 'user_z18')
 ON DUPLICATE KEY UPDATE
-  `ZoneResourceId` = VALUES(`ZoneResourceId`),
+  `ZoneUnitId` = VALUES(`ZoneUnitId`),
   `IsUsing` = VALUES(`IsUsing`),
   `DisplayStartDateTime` = VALUES(`DisplayStartDateTime`),
   `DisplayEndDateTime` = VALUES(`DisplayEndDateTime`),

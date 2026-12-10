@@ -55,7 +55,7 @@
      `denied` 仍是 19 / 2 / 29（从未归零），而吞吐已经到顶（再加无收益）。
      两者不一致时**以吞吐为准**，`denied` 用来解释"为什么还没到平台期"。
      详见 §二·四·一 与 `platform-results/2026-09-21_1712-module-permit-analysis/README.md`。
-   - **额度有富余、可以调小** → 看 **`peak`**（本周期最高在管数，`ModulePermitGate` 记录，
+   - **额度有富余、可以调小** → 看 **`peak`**（本周期最高在管数，`TypePermitGate` 记录，
      上报后清零）：`denied` 恒 0 且 `peak >= 1` 且 `peak * 2 <= permit` 才支持调小。
    - `denied` 恒 0 但 `usage` 贴顶 → **先确认吞吐是否已到平台期**（也可能下游到顶了，加额度只会让排队更长）。
 

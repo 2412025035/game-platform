@@ -26,7 +26,7 @@ import org.junit.Test;
  *       这里直接把 1/2/4/8/8 这五个数钉住；</li>
  *   <li><b>根本没接线</b>：{@code ActorManager} 里加了重试，入口模板却没传下去（或反过来），
  *       表现是"配了重试但一点也不生效"，而编译、其余用例全绿。所以下面两条端到端用例
- *       走的是 {@code ModuleActorEntry#submit(ActorKey, Runnable, ActorSubmitRetry)}，
+ *       走的是 {@code ActorTypeEntry#submit(ActorKey, Runnable, ActorSubmitRetry)}，
  *       而不是直接调内部循环。</li>
  * </ul>
  *
@@ -41,12 +41,12 @@ public class ActorSubmitRetryTest {
     private static final long WAIT_SECONDS = 20L;
 
     /** 用例专用入口。额度给 8（够用即可），容量走档位默认值 —— 本用例不假设具体数字。 */
-    private static final class RetryLane extends ModuleActorEntry {
+    private static final class RetryLane extends ActorTypeEntry {
 
         private static final RetryLane INSTANCE = new RetryLane();
 
         private RetryLane() {
-            super(MODULE, 8);
+            super(MODULE, ActorLane.NORMAL, 8);
         }
 
         static void submit(long subjectId, Runnable action) {

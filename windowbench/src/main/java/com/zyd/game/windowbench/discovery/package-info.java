@@ -1,5 +1,5 @@
 /**
- * 模块发现：扫 classpath 上继承了 {@code actor} 模块 {@code ModuleActorEntry} 的类，
+ * 模块发现：扫 classpath 上继承了 {@code actor} 模块 {@code ActorTypeEntry} 的类，
  * 列出它们的公开静态方法与模块名。
  *
  * <h2>定位</h2>

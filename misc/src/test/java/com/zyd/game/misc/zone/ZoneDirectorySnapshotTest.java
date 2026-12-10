@@ -104,7 +104,7 @@ public class ZoneDirectorySnapshotTest {
     }
 
     @Test
-    public void singleZoneResourceShouldFallBackToItself() {
+    public void singleZoneUnitShouldFallBackToItself() {
         ZoneDirectorySnapshot directory = Fixtures.directory(1L, 0L, Fixtures.zone(1, 0L, ZoneStatus.OPEN, 1));
         assertEquals(List.of(1), directory.zoneIdsOfResource(1));
         assertEquals(1, directory.representativeZoneIdOfResource(1));

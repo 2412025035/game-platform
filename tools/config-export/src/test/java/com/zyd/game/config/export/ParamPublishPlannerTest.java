@@ -34,8 +34,8 @@ public class ParamPublishPlannerTest {
         return new ParamEntry(table, key, value);
     }
 
-    private static ParamOverride override(String table, String key, String value, String operator, long expireAtMs) {
-        return new ParamOverride(table, key, value, operator, "工单 A-1", expireAtMs);
+    private static ParamOverride override(String table, String key, String value, String operator) {
+        return new ParamOverride(table, key, value, operator, "工单 A-1");
     }
 
     @Test
@@ -63,7 +63,7 @@ public class ParamPublishPlannerTest {
         ParamPublishPlan plan = plan(
                 List.of(row("activity", "openCost", "200")),
                 List.of(),
-                List.of(override("activity", "openCost", "180", "张三", NOW + 86_400_000L)));
+                List.of(override("activity", "openCost", "180", "张三")));
 
         // 只看语句行：文件头的注释会（有意地）提到这张表名，用来提醒评审「这里没有它」。
         for (String line : plan.sql().split("\n")) {
@@ -82,7 +82,7 @@ public class ParamPublishPlannerTest {
         ParamPublishPlan plan = plan(
                 List.of(row("activity", "openCost", "200")),
                 List.of(row("activity", "openCost", "100")),
-                List.of(override("activity", "openCost", "180", "张三", NOW + 86_400_000L)));
+                List.of(override("activity", "openCost", "180", "张三")));
 
         assertEquals("被遮蔽的键要报告", 1, plan.maskedLines().size());
         String line = plan.maskedLines().get(0);
@@ -95,15 +95,17 @@ public class ParamPublishPlannerTest {
     }
 
     @Test
-    public void expiredOverrideDoesNotMask() {
+    public void everyOverrideInTheSnapshotMasks() {
+        // 2026-12-10：覆盖不再有到期时刻，文件里出现的每一行都算生效
+        // （文件只应该包含 IsActive = 1 的行，见 GM 的导出约定）。
         ParamPublishPlan plan = plan(
                 List.of(row("activity", "openCost", "200")),
                 List.of(row("activity", "openCost", "100")),
-                List.of(override("activity", "openCost", "180", "张三", NOW - 1L)));
+                List.of(override("activity", "openCost", "180", "张三")));
 
-        assertEquals("已过期的覆盖不遮蔽（判据用 ExpireAtMs，不看 IsActive）",
-                0, plan.maskedLines().size());
-        assertTrue(plan.sql().contains("没有被 GM 覆盖遮蔽的键"));
+        assertEquals("快照里的覆盖都参与遮蔽判定", 1, plan.maskedLines().size());
+        assertTrue("报告里带上原因，值班时才知道该找谁：" + plan.maskedLines().get(0),
+                plan.maskedLines().get(0).contains("原因是 工单 A-1"));
     }
 
     @Test
@@ -149,8 +151,8 @@ public class ParamPublishPlannerTest {
         try {
             plan(List.of(row("activity", "openCost", "200")),
                     List.of(),
-                    List.of(override("activity", "openCost", "180", "张三", NOW + 1000L),
-                            override("activity", "openCost", "170", "李四", NOW + 2000L)));
+                    List.of(override("activity", "openCost", "180", "张三"),
+                            override("activity", "openCost", "170", "李四")));
             fail("同一键两条生效覆盖必须报错：随便挑一条会让遮蔽报告给出错误结论");
         } catch (IllegalArgumentException e) {
             assertTrue(e.getMessage(), e.getMessage().contains("同一键有两条生效覆盖"));

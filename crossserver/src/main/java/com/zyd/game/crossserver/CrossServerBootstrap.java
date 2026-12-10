@@ -88,19 +88,25 @@ public final class CrossServerBootstrap {
         PlacementControlClient control = null;
         PlacementQueryClient query = null;
         WarZoneQueryClient warZoneQuery = null;
+        PeerGameServerGateway gateway = null;
         CrossServerHost host = null;
         try {
             control = PlacementControlClient.connect(config.controlHost(), config.controlPort(), config.deadlineMs());
             query = PlacementQueryClient.connect(config.controlHost(), config.controlPort(), config.deadlineMs());
             warZoneQuery = WarZoneQueryClient.connect(config.controlHost(), config.controlPort(),
                     config.deadlineMs());
-            host = new CrossServerHost(config, modules, new PeerControlPort(control, query, warZoneQuery),
+            // 回源网关与宿主用同一个 deadline：它俩的超时口径不一致时，「跨服等游戏服」会比
+            // 「跨服等控制面」更久，表现为切主期间业务线程被回源拖住。
+            gateway = new PeerGameServerGateway(config.endpoints(), config.deadlineMs(), config.nodeId(),
+                    new Slf4jLogSink());
+            host = new CrossServerHost(config, modules, new PeerControlPort(control, query, warZoneQuery), gateway,
                     new Slf4jLogSink(), out);
             host.start();
         } catch (RuntimeException e) {
             err.println("[CrossServerHost] 启动失败（nodeId=" + config.nodeId() + "）："
                     + e.getClass().getSimpleName() + " - " + e.getMessage());
             closeQuietly(host);
+            closeQuietly(gateway);
             closeQuietly(query);
             closeQuietly(control);
             closeQuietly(warZoneQuery);
@@ -112,11 +118,13 @@ public final class CrossServerBootstrap {
         PlacementQueryClient queryClient = query;
         PlacementControlClient controlClient = control;
         WarZoneQueryClient warzoneClient = warZoneQuery;
+        PeerGameServerGateway gatewayClient = gateway;
         Runnable closeOnce = () -> {
             if (!closed.compareAndSet(false, true)) {
                 return;
             }
             closeQuietly(startedHost);
+            closeQuietly(gatewayClient);
             closeQuietly(queryClient);
             closeQuietly(controlClient);
             closeQuietly(warzoneClient);

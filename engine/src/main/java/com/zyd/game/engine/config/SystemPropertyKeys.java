@@ -36,4 +36,29 @@ public class SystemPropertyKeys {
 	 */
 	public static final String TRANSPORT_IMPL = "com.zyd.game.engine.transport.impl";
 
+	/**
+	 * <b>【仅基准对比用】KCP 推进方式</b>：{@code scheduled}（默认）/ {@code full-scan}。
+	 *
+	 * <p>
+	 * <b>为什么需要它</b>：要回答"按需调度到底省了多少"，必须有<b>同一份代码、同一台机器、
+	 * 只差这一个开关</b>的对照组。否则拿历史数据比，量到的是"机器/时段差异"而不是"改动效果"
+	 * （与 {@link #TRANSPORT_IMPL} 同一个理由）。2026-12-10 实测：1 万空闲连接下
+	 * {@code full-scan} 约单核 20%、{@code scheduled} 约 0.2%。
+	 *
+	 * <p>
+	 * <b>取值语义</b>：
+	 * <ul>
+	 *   <li>{@code scheduled}（或没写）= 现在的行为：{@link com.zyd.game.engine.transport.kcp.KcpTicker}
+	 *       按会话按需挂任务，外加 1 秒安全网；</li>
+	 *   <li>{@code full-scan} = <b>改造前的行为</b>：每 {@code kcp.interval}（默认 10ms）对<b>所有</b>
+	 *       会话调一次 {@code tick}。空闲连接也会被扫 —— 这正是对照组。</li>
+	 * </ul>
+	 * 非法取值一律<b>启动期失败</b>（拼错不许静默当 {@code scheduled}）：否则你以为在跑对照组，
+	 * 实际跑的还是默认路径，两轮数字一样却找不出原因。
+	 *
+	 * <p>
+	 * <b>生产不要设置它</b>：{@code full-scan} 是性能退化的那一侧，留着只为可复现的 A/B。
+	 */
+	public static final String KCP_TIMER_MODE = "com.zyd.game.engine.kcp.timerMode";
+
 }

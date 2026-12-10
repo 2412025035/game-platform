@@ -90,7 +90,7 @@ public class GmConfigParamConfig {
      *
      * @param store      读取侧
      * @param writer     写入侧
-     * @param properties 配置（白名单、到期上限）
+     * @param properties 配置（环境、白名单）
      * @return service
      */
     @Bean

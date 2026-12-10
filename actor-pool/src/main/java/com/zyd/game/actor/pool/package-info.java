@@ -3,9 +3,9 @@
  * <p>
  * <b>对外 API（业务只用这三样）</b>：
  * <ul>
- *   <li>{@link com.zyd.game.actor.pool.ModuleActorEntry} —— 模块入口模板。
+ *   <li>{@link com.zyd.game.actor.pool.ActorTypeEntry} —— 模块入口模板。
  *       一个 module 一个入口类，负责声明档位/并发额度、邮箱参数，并暴露静态方法给业务调用；</li>
- *   <li>{@link com.zyd.game.actor.pool.StatefulModuleActorEntry} —— 有状态入口；
+ *   <li>{@link com.zyd.game.actor.pool.StatefulActorTypeEntry} —— 有状态入口；
  *       actor 实例由框架托管，业务改内部属性无需加锁；</li>
  *   <li>{@link com.zyd.game.actor.pool.ManagedActor} —— 有状态 actor 基类
  *       （{@code onCreate} / {@code onPassivate} / {@code onDestroy}）。</li>
@@ -43,10 +43,10 @@
  * <ul>
  *   <li>{@link com.zyd.game.actor.pool.internal.ActorManager} —— 进程级门面：按 module 路由到 runtime、
  *       按需创建 runtime、把提交转发给 runtime（不含额度与登记逻辑）；</li>
- *   <li>{@code ModuleRegistry} —— <b>模块登记表 + 额度表</b>：
+ *   <li>{@code TypeRegistry} —— <b>模块登记表 + 额度表</b>：
  *       一个 module 一个入口类、模块并发许可与 {@code Σ(额度) <= 窗口} 的预算校验、
  *       注销后的遗留邮箱守卫（它持有那把登记锁，{@code ActorManager} 只做转发）；</li>
- *   <li>{@link com.zyd.game.actor.pool.ModuleActorEntry} 的构造路径 ——
+ *   <li>{@link com.zyd.game.actor.pool.ActorTypeEntry} 的构造路径 ——
  *       登记模块 → 解析额度 → <b>预算校验</b>（同一档位 {@code Σ(额度) <= 窗口}）。</li>
  * </ul>
  * <b>2) 调度与并发（{@link com.zyd.game.actor.pool.internal.ActorRuntime} 及其三个协作者）</b>
@@ -84,9 +84,9 @@
  *       ALWAYS_ALIVE / IDLE_*，判定写在枚举里）、
  *       {@link com.zyd.game.actor.pool.ActorIdleTimeoutPolicy}（业务自定义时长）与
  *       {@link com.zyd.game.actor.pool.ActorSubjectOfflinePolicy}（主体离线判据，
- *       由业务在 {@code ModuleActorEntry#isSubjectRecyclable(long)} 里实现））；</li>
- *   <li>{@link com.zyd.game.actor.pool.internal.ActorObservation} / {@code ModulePermitGate} /
- *       {@code ModulePermitReporter} / {@link com.zyd.game.actor.pool.ModulePermitStats} ——
+ *       由业务在 {@code ActorTypeEntry#isSubjectRecyclable(long)} 里实现））；</li>
+ *   <li>{@link com.zyd.game.actor.pool.internal.ActorObservation} / {@code TypePermitGate} /
+ *       {@code TypePermitReporter} / {@link com.zyd.game.actor.pool.TypePermitStats} ——
  *       观测面（总开关 + 模块额度峰值/拒绝计数 + 周期上报）；</li>
  *   <li>{@link ActorRuntimeObservability} —— 档位运行态画像（背压 / 调度失败 / passivation 失败 /
  *       模块额度被挡 + 快照 + 慢时间片告警）；<b>与上面那组的分工</b>：上面是"为定模块额度临时加的、
@@ -103,7 +103,7 @@
  *   <tr><td>消息怎么被派发 / 排序（关键消息插队、溢出回填）</td>
  *       <td>{@code ActorRuntime.dispatchLoop} / {@code scheduleMailbox} / {@code refillReadyQueueFromOverflow}</td></tr>
  *   <tr><td>一个 actor 能占多少并发</td>
- *       <td>{@code ModuleActorEntry}（额度声明）→ {@code ActorManager.modulePermit}（预算校验）
+ *       <td>{@code ActorTypeEntry}（额度声明）→ {@code ActorManager.typePermit}（预算校验）
  *           → {@code ActorRuntime.permits}（窗口）</td></tr>
  *   <tr><td>邮箱何时可回收（判定）</td>
  *       <td>{@code ActorLifecyclePolicy.canRecycle}（判定在策略里）→
@@ -112,7 +112,7 @@
  *       <td>{@link ActorRuntimeMailboxRecycler}（含"没有任何邮箱要求回收时一次都不扫"的空转保护，
  *           以及"数量/压力通道命中后立刻扫"）</td></tr>
  *   <tr><td>某个 actor 该不该回收（按 actor 定制）</td>
- *       <td>入口类覆写 {@code ModuleActorEntry#mailboxLifecyclePolicyOf(ActorKey)}；
+ *       <td>入口类覆写 {@code ActorTypeEntry#mailboxLifecyclePolicyOf(ActorKey)}；
  *           维度（用户 / 服）由该覆写自己按 {@code type()} / {@code id()} 判断 ——
  *           框架不提供"维度"概念（2026-09-24 起，见设计文档 §25.7 的待定事项）</td></tr>
  *   <tr><td>回收到底有没有生效（线上判据）</td>
@@ -122,14 +122,14 @@
  *       <td>{@code ActorRuntime.shutdownGracefully} / {@code forceShutdown}</td></tr>
  *   <tr><td>模块卸载 / 遗留邮箱校验</td>
  *       <td>{@link ActorMailboxInventory} +
- *           {@code ActorManager.unregisterModule} / {@code discardModuleMailboxes}</td></tr>
+ *           {@code ActorManager.unregisterType} / {@code discardModuleMailboxes}</td></tr>
  *   <tr><td>提交路径与背压</td>
  *       <td>{@code ActorMailbox.offer} / {@code submit} / {@code fullReason}</td></tr>
  *   <tr><td>passivation（落库与重试）</td>
  *       <td>{@code ActorMailbox} 的 5 个标记 + {@code finalizePassivation} / {@code onPassivationRetryLater}；
  *           标记生命周期见 {@code actor-stateful-design.md}</td></tr>
  *   <tr><td>观测上报与开关</td>
- *       <td>{@link com.zyd.game.actor.pool.internal.ActorObservation}（总开关）+ {@code ModulePermitReporter}
+ *       <td>{@link com.zyd.game.actor.pool.internal.ActorObservation}（总开关）+ {@code TypePermitReporter}
  *           （周期上报）+ {@link com.zyd.game.actor.pool.ActorRuntimeMonitor}（快照）</td></tr>
  *   <tr><td>加/改一个运行态计数，或改快照 {@link ActorRuntimeStats} 的字段</td>
  *       <td>{@link ActorRuntimeObservability}（计数器与组装都在这里）+
@@ -161,9 +161,9 @@
  *       {@link ActorPermitExpansionPolicy} / {@link ActorPermitExpansion} /
  *       {@link ActorPermitExpansionListener} /
  *       {@link ActorMailboxConfig} / {@link ActorMailboxConfigResolver} /
- *       {@link ModuleActorEntry} / {@link StatefulModuleActorEntry} /
+ *       {@link ActorTypeEntry} / {@link StatefulActorTypeEntry} /
  *       {@link ManagedActor} / {@link PassivationOutcome} /
- *       {@link ActorKey} / {@link ActorRuntimeProfile}</li>
+ *       {@link ActorKey} / {@link ActorLane} / {@link LanePolicy}</li>
  *   <li><b>生命周期与触发策略（7 个）</b> —— "某个 actor 该不该回收" + "何时发起扫描"；
  *       前四个是策略（含业务可用的实现），后三个是内部策略运行态。
  *       {@link ActorLifecyclePolicy} / {@link ActorLifecyclePreset} / {@link ActorIdleTimeoutPolicy} /
@@ -184,8 +184,8 @@
  *       {@link ActorRuntimeSettings} / {@link ActorRuntimeDefaults} / {@link ActorRuntimeFactory}</li>
  *   <li><b>观测出口与计数（7 个）</b> —— 对外只读门面 + 快照数据 + 模块额度观测（含总开关与周期上报）。
  *       {@link ActorRuntimeMonitor} / {@link ActorRuntimeStats} / {@link ActorRecycleStats} /
- *       {@link ModulePermitStats} /
- *       {@link ActorObservation} / {@link ModulePermitGate} / {@link ModulePermitReporter}</li>
+ *       {@link TypePermitStats} /
+ *       {@link ActorObservation} / {@link TypePermitGate} / {@link TypePermitReporter}</li>
  *   <li><b>邮箱队列元素（5 个）</b> —— {@link PendingItem} 的多态实现：无状态任务/消息、
  *       有状态操作/查询；框架 passivation 是 {@code ActorMailbox} 的内部类，不在此列。
  *       {@link PendingItem} / {@link PendingTask} / {@link PendingMessage} /
@@ -217,8 +217,8 @@ import com.zyd.game.actor.pool.internal.ActorRuntimeMailboxRecyclerPort;
 import com.zyd.game.actor.pool.internal.ActorRuntimeObservability;
 import com.zyd.game.actor.pool.internal.ActorRuntimeObservabilityPort;
 import com.zyd.game.actor.pool.internal.ActorRuntimeSettings;
-import com.zyd.game.actor.pool.internal.ModulePermitGate;
-import com.zyd.game.actor.pool.internal.ModulePermitReporter;
+import com.zyd.game.actor.pool.internal.TypePermitGate;
+import com.zyd.game.actor.pool.internal.TypePermitReporter;
 import com.zyd.game.actor.pool.internal.PendingActorAction;
 import com.zyd.game.actor.pool.internal.PendingActorQuery;
 import com.zyd.game.actor.pool.internal.PendingItem;

@@ -1,7 +1,7 @@
 package com.zyd.game.actor.pool.internal;
 
 import com.zyd.game.actor.pool.ActorRecycleStats;
-import com.zyd.game.actor.pool.ActorRuntimeProfile;
+import com.zyd.game.actor.pool.ActorLane;
 
 import java.util.Collection;
 
@@ -33,9 +33,9 @@ import java.util.Collection;
  */
 public interface ActorRuntimeObservabilityPort {
     /**
-     * 本 runtime 的档位。我把它放进端口，好让快照能标识来源。
+     * 本 runtime 的 lane。放进端口，好让快照能标识来源。
      */
-    ActorRuntimeProfile profile();
+    ActorLane lane();
 
     /**
      * 当前邮箱数。我提醒它约等于活跃 actor 数：邮箱被摘除后就不算了。

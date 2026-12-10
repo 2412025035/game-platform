@@ -14,7 +14,7 @@ import java.util.concurrent.TimeUnit;
 import org.junit.Test;
 
 import com.zyd.game.actor.ActorMailboxConfig;
-import com.zyd.game.actor.ActorRuntimeProfile;
+import com.zyd.game.actor.ActorLane;
 import com.zyd.game.actor.ActorShutdownDisposition;
 
 /**
@@ -66,9 +66,9 @@ public class ActorMailboxBackpressureTest {
 
     @Test
     public void mailboxIsBoundedAndAcceptedItemsAreNeverLost() throws Exception {
-        ActorRuntime runtime = ActorRuntimeFactory.createRuntime(ActorRuntimeProfile.GLOBAL);
+        ActorRuntime runtime = ActorRuntimeFactory.createRuntime(ActorLane.NORMAL);
         try {
-            ModulePermitGate gate = new ModulePermitGate(8);
+            TypePermitGate gate = new TypePermitGate(8);
             runtime.setMailboxConfigResolver(actorId -> ACTOR_ID.equals(actorId)
                     ? new ActorMailboxConfig(null, 1, gate, null)
                     : ActorMailboxConfig.DEFAULT);

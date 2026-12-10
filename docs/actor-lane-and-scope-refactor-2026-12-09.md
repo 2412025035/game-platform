@@ -319,6 +319,11 @@ ModuleActorEntry 构造器
 
 **三个 lane，语义固定**：
 
+> **2026-12-10 变更**：lane 的**集合**现在可由下游代码扩展（`ActorLane.define(name, LanePolicy)`），
+> 但**语义仍然只由代码决定**（配置不能改可丢性）。内置仍是下表三个；新增 lane 需要
+> 「代码 define + 配置补一段 `<Lane>`」两件事同时做，缺一边都是启动期失败。
+> 详见 `platform/actor-virtual/copilot-instructions.md` §三·二 与 `ActorLane` 的 javadoc。
+
 | lane | 语义 | 消息可丢性 | 背压策略 | 典型成员 |
 |---|---|---|---|---|
 | `CRITICAL` | 关键路径，丢了就是事故 | **不可丢**（`MUST_CONSUME`） | 阻塞等待，不拒绝 | 登录、会话、支付、归属切换 |
@@ -498,7 +503,7 @@ protected ActorScope scopeOf(ActorKey actorKey) {
 
 | 旧 | 新 |
 |---|---|
-| `ModulePermitGate` | `TypePermitGate`（只用于声明了 cap 的类型） |
+| `TypePermitGate` | `TypePermitGate`（只用于声明了 cap 的类型） |
 | `ModulePermitStats` | `TypePermitStats` |
 | `ModulePermitReporter` | `TypePermitReporter`（同时上报 lane window） |
 | `ActorManager.modulePermit(...)` | `ActorManager.typePermit(actorType, cap)`（lane 无 gate，见 §4.4.2） |
@@ -607,13 +612,13 @@ protected ActorScope scopeOf(ActorKey actorKey) {
   → 执行
 ```
 
-#### 4.4.2 为什么删掉 lane 级 gate（而不是把 `ModulePermitGate` 升格）
+#### 4.4.2 为什么删掉 lane 级 gate（而不是把 `TypePermitGate` 升格）
 
 实测数据：现状 `Common.moduleMaxConcurrentTasks=256`，而 window 在本机（12 核、`windowFactor=384`）是 `12 × 384 = 4608`。也就是说 **permit 上限（256）远小于 window（4608），permit 几乎从不生效**——真正限流的是 window。
 
-`ModulePermitGate` 的价值是「单类型上限」（防止一个热点类型吃满 window），这正是 `Type.cap` 要做的事。再给 lane 叠一层 gate，只是把 window 重说一遍，没有增加任何约束，却多一次信号量往返和一个需要扩容的额度。
+`TypePermitGate` 的价值是「单类型上限」（防止一个热点类型吃满 window），这正是 `Type.cap` 要做的事。再给 lane 叠一层 gate，只是把 window 重说一遍，没有增加任何约束，却多一次信号量往返和一个需要扩容的额度。
 
-**注意**：`Type.cap` 的 gate 必须保留现状 `ModulePermitGate` 的**等待队列**实现（2026-12-07 Phase 3 的改动）——cap 值可能很小（例如 192），「拿不到就回队尾重投」会造成台阶式塌方。所以改名而不重写。
+**注意**：`Type.cap` 的 gate 必须保留现状 `TypePermitGate` 的**等待队列**实现（2026-12-07 Phase 3 的改动）——cap 值可能很小（例如 192），「拿不到就回队尾重投」会造成台阶式塌方。所以改名而不重写。
 
 #### 4.4.3 默认路径零 gate
 
@@ -876,11 +881,11 @@ mvn -B -pl mainserver test
 ### Step 3：permit 从 type 上移到 lane
 
 - **不新增** `LanePermitGate`：lane 的 window 本身就是 lane 级上限（见 §4.4.2）；
-- 新增可选的 `TypePermitGate`（仅当类型声明 cap），复用现有 `ModulePermitGate` 的等待队列实现；
+- 新增可选的 `TypePermitGate`（仅当类型声明 cap），复用现有 `TypePermitGate` 的等待队列实现；
 - `ActorManager.typePermit(actorType, cap)`；
 - 预算校验改为 `Σ(type cap) <= lane window`；
 - `ActorPermitExpansionPolicy` 改为扩 lane 的 window，带 `windowMax` 硬上限（默认 `window × 4`）；
-- `ModulePermitGate` / `ModulePermitStats` / `ModulePermitReporter` 改名为 `TypePermitGate` / `TypePermitStats` / `TypePermitReporter`。
+- `TypePermitGate` / `ModulePermitStats` / `ModulePermitReporter` 改名为 `TypePermitGate` / `TypePermitStats` / `TypePermitReporter`。
 
 **验收**：新增一个不声明 cap 的测试类型，断言「零配置即可工作」；再断言「cap 总和超 lane 时登记期抛异常」。
 
@@ -977,7 +982,7 @@ mvn -B -pl actor-virtual,actor-pool,engine,mainserver,crossserver,windowbench,en
 
 ### 7.4 手工验收（可选但推荐）
 
-1. 启动 `RunEngine`，确认启动日志打印三个 lane 的窗口；
+1. 启动 `RunEngine`，确认启动日志打印**每个已登记 lane** 的窗口（内置三个，加上下游自定义的）；
 2. 执行 `placement_info`，确认 scope 统计出现；
 3. 用 `PlacementSwitchover --dry-run` 走一遍，确认 DRAINING → FLUSHED → closeScope 的顺序正确。
 
@@ -1320,7 +1325,7 @@ DRAINING → 踢人 → 等 0 在线 → 刷库（FLUSHED）
 | 旧 | 新 | 备注 |
 |---|---|---|
 | `ZoneResource`（类） | `ZoneUnit` | 文件名同步 |
-| `ZoneResourceConfig` | `ZoneUnitConfig` | 读的仍是 DB 表 `ZoneResource`，javadoc 要写明 |
+| `ZoneResourceConfig` | `ZoneUnitConfig` | 读的 DB 表同步改名 `zoneunit`（2026-12-10，见 §10.4） |
 | `ZoneResourceDefinition` | `ZoneUnitDefinition` | misc 模块的目录定义 |
 | `ZoneResourceId`（方法/参数名） | `ZoneUnitId` | 不是类型，是命名 |
 | `getZoneResourceId()` | `getZoneUnitId()` | 调用点同步 |
@@ -1329,21 +1334,50 @@ DRAINING → 踢人 → 等 0 在线 → 刷库（FLUSHED）
 
 ### 10.4 不参与改名（重要边界）
 
+**2026-12-10 修订**：本节原先写的是「DB 表 `ZoneResource` / 列 `ZoneResourceId` 不参与改名（外部契约）」。
+用户当场推翻了这一条，理由如下（这一条现在是**已执行**的决定，不是待讨论项）：
+
+- **「外部契约」这个理由不成立**：`zoneconfig` / `zoneresource` / `zonemergerecord` 这三张表由
+  `platform/db/schema/05-resource.schema.sql` **自己建**（2026-12-02 起不再依赖 `server/db/**` 的迁移链），
+  改名只影响本工程与部署方，不存在「改别人的仓库」。
+- **留下不一致的代价比改名高**：改完 Java 侧之后，同一行代码里出现
+  `zone.getZoneUnit().getZoneUnitId()` 配 `rs.getInt("ZoneResourceId")`，
+  读的人必须先证明「这两个名字指同一列」，而证明依据只存在于某个人的记忆里。
+  这种「靠记忆对齐」的命名在下次改结构时必然出错（实例：2026-12-10 机械改名时
+  `\bZoneResource\b` 把 SQL 字符串一起改成了 `ZoneUnit`，编译不报错、运行时才炸 ——
+  正是因为代码里没有任何地方能区分「Java 名」与「DB 名」）。
+- **一次性成本可控**：已有库执行 `db/history/2026-12-10/99-rename-zone-resource-to-zone-unit.sql`
+  （`RENAME TABLE` + `CHANGE COLUMN`，每步有 `information_schema` 守卫，可重复执行）。
+
+**仍然不参与改名**（这些是真正与「合服单元」无关的东西）：
+
 | 项 | 原因 |
 |---|---|
-| **DB 表 `ZoneResource`**（`resource` 库，见 `test-fixtures/95-platform_test_zone.fixture.sql`） | 外部表名，改动会破坏迁移链与部署；Java 类名与 DB 表名不一致是可接受的（DB 是外部契约） |
-| `game_unit_lease.ZoneResourceId` 列名 | 已有数据；表名本身已是 `unit`，列名保持不动 |
-| `ZoneResource.NodeId`（DB 列） | 同上 |
-| `resourceDb` / `ResourceDbInitializer` | 指「资源库连接」，与合服单元无关 |
+| `resourceDb` / `ResourceDbInitializer` / 库名 `resource` | 指「资源库连接」，里面还有 `resourceconf` / `logicdbsource` 等与合服单元无关的表 |
 | `misc.zone.ZoneDefinition` | 单个区的定义，不是合服单元 |
+| `ZoneResourcePropKey`（140 常量） | 属性 key 的**字符串值**是持久化标识（Redis/DB 里已存在的 key），改类名无收益、改常量值会丢数据 |
+| `GlobalZoneResource` 等已删除的旧类型（只在 javadoc 的 `{@code}` 里被提到） | 描述的是已删代码的历史形态，改成新名等于伪造历史 |
 
-**结果**：Java 侧统一叫 `ZoneUnit`，DB 侧保持 `ZoneResource` 表名与列名。文档里要写一句「`ZoneUnit` 对应 DB 表 `ZoneResource`」，避免后来者以为是两个东西。
+**结果**：Java 侧与 DB 侧统一叫 `ZoneUnit` / `ZoneUnitId`（表 `zoneunit`），
+`game_unit_lease` / `UnitPlacement` / `unitId` / `ActorScope("unit", ...)` 说的是同一个词。
+判据：`Get-ChildItem -Recurse platform -Include *.java,*.sql,*.md | Select-String 'ZoneResource|zoneresource'`
+在 `target/`、`results/` 与历史快照文档之外应为 0。
 
-### 10.5 执行方式：IDE Rename，禁止脚本
+### 10.5 执行方式：禁止 `Get-Content` + `Set-Content` / sed
 
-**必须**用 IDE 的 Rename Refactoring（`intellij-idea-2026-2-rename_refactoring`），一次一个符号。
+**2026-12-10 实际执行**：用 IDE Rename 改不动的批量改名（`ZoneResourceId` 52 处、`ZoneResource` 77 处、
+`zoneResourceId` 90 处跨 40+ 文件）改用了一个一次性 Java 工具（严格 UTF-8 解码 + 正则替换 +
+**命中数断言**，`expected < 0` 时只干跑不写盘），每次替换前先干跑拿到总数，替换时断言实际命中等于预期，
+不相等就抛。理由：IDE Rename 一次只处理一个符号，而这个改名要同时覆盖驼峰 / 全大写 / `get` 前缀三种形态，
+漏一种就留下半改状态（仓库约定「改名必须同时处理大小写变体」）。
 
-**禁止** PowerShell / sed 批量替换：仓库里已有两次实测事故（UTF-8 中文被 `Get-Content`+`Set-Content` 毁掉、嵌套数组把 `s`→`e` 字符级替换）。改名必须同时处理驼峰、全大写、`is`/`get` 前缀三种变体（仓库约定「改名必须同时处理大小写变体」）。
+**仍然禁止** `Get-Content` + `Set-Content` 与 sed 批量替换：仓库里已有两次实测事故
+（UTF-8 中文被 `Get-Content` 按 ANSI 解码后写回、嵌套数组把 `s`→`e` 做成了字符级替换）。
+
+**这个工具唯一的失效模式**（本轮踩到，代价是一次编译期看不出的自伤）：
+`\bZoneResource\b` **分不清「Java 类名」与「SQL 字符串里的表名 / JDBC 列标签」**。
+第一次跑完编译全绿，因为 `SELECT * FROM ZoneUnit` 只是一个字符串；运行时才炸。
+所以改名之后必须单独核对 SQL 与列标签，不能只看编译通过 —— 判据见 §10.4 末尾那条 grep。
 
 ### 10.6 顺序与判据
 
@@ -1357,11 +1391,13 @@ DRAINING → 踢人 → 等 0 在线 → 刷库（FLUSHED）
 | 6 | `zoneResource` → `zoneUnit`（字段/变量） | 同上 |
 | 7 | 文档（docs 55 处、db 注释 19 处） | 按 UTF-8 严格解码验收，`0xFFFD` 计数为 0 |
 
-**最终判据**：
+**最终判据**（2026-12-10 修订：DB 侧也改名，所以四处都应为 0）：
 
 ```powershell
-# Java 侧应为 0（DB 相关注释除外）
-Get-ChildItem -Recurse -Filter *.java platform | Select-String '\bZoneResource\b' -CaseSensitive
+# Java / SQL / 当前状态文档都应为 0（target/ 与历史快照文档除外）
+Get-ChildItem -Recurse -File platform -Include *.java,*.sql,*.md |
+  Where-Object { $_.FullName -notmatch '\\target\\' -and $_.FullName -notmatch '\\results\\' } |
+  Select-String 'ZoneResource|zoneresource|zoneResource' -CaseSensitive
 # 全量
 mvn -B -pl mainserver,misc,server-rpc,ops-toolkit test
 mvn -B -pl mainserver,misc,server-rpc,ops-toolkit clean install -DskipTests   # 含 javadoc

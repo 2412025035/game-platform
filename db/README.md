@@ -86,17 +86,18 @@ platform/db/
 |---|---|---|
 | `schema/00-server.create-databases.sql` | 只建库：`resource` + `platform_warzone` / `platform_config` / `platform_gm`（`utf8mb4`；platform 库 `utf8mb4_bin`）。**玩家数据不在这里建库**：物品与邮箱属于玩家资产，落每个 `user_z<originZoneId>`（见 `20-`）。本地专用的非交付物库（外部库 / 空库 / `user_z18` / `zone_u18`）由 `LocalResourceDbInitializer` 建 | **交付物** |
 | `schema/10-platform_warzone.schema.sql` | `platform` 自己的表：**内层** `warzone_revision` / `warzone_publication` / `warzone_publication_zone` / `warzone_publication_resource` / `warzone_rule` / `warzone_rule_group`；**外层承载分片** `cross_node_registry` / `cross_placement_policy` / `cross_placement_revision` / `cross_placement_publication` / `cross_placement_group` / `cross_shard_lease`（共 12 张） | **交付物**；实现见 `../server-rpc` 的 `com.zyd.game.rpc.warzone.store`（`JdbcWarZoneStore` / `JdbcWarZoneRuleSource` / `JdbcCrossNodeStore` / `JdbcPlacementPolicyStore` / `JdbcPlacementStore` / `JdbcShardLeaseStore`） |
-| `schema/11-platform_config.schema.sql` | `platform` 自己的表：`gameplay_config_version`（每族一行的当前版本）/ `gameplay_config`（每族每版本的键值）/ `config_param`（运营参数 base 表）/ `config_override`（运营参数热改覆盖表，撤销不删行） | **交付物**；玩法配置实现见 `../misc` 的 `com.zyd.game.misc.gameplayconfig`，运营参数实现见 `com.zyd.game.misc.configparam` 与 `../gm` 的 `com.zyd.game.gm.configparam` |
-| `schema/05-resource.schema.sql` | 资源库（`resource`）的**最终结构**：`resourceconf` / `logicdbsource` / `physicaldbsource` / `redissource` / `redisresourceconf` / `commonconfig` / `packagestateconfig` / `idgenerator` / `idgeneratorw` / `zoneconfig` / `zoneresource` / `zonemergerecord` / `nodeconfig` / `zonestate` / `zoneplatformstate` / `zone_user_seq`（共 16 张） | **交付物**（2026-12-02 起不再依赖 `server/db/**`）；`zoneconfig` 原生带 `UserDbAlias`、不含 `HostPort4*`；`zoneresource` 原生带 `NodeId`、不含 `UserIdRanges`/`UserDbRegexNames`。`zone_user_seq` 是玩家 id 区内序号的发号器（`ZoneUserSeqGenerator`），序号必须在插入玩家行之前确定，所以不能用 `AUTO_INCREMENT` |
-| `schema/06-resource.schema.sql` | 资源库的**运行期归属/租约**：`game_unit_lease`（`ZoneResourceId` / `OwnerNodeId` / `OwnerEpoch` / `State` / `LeaseExpireAtMs` / `UpdatedAtMs`）。**一行一个合服单元，不按用户**；没有行 = 按 `ZoneResource.NodeId` 静态归属 | **交付物**；读口见 `mainserver` 的 `zone/placement/DbPlacementLeaseReader` + `LeaseAwarePlacementSource`，排空见 `DrainCoordinator`。游戏服只做 `DRAINING→FLUSHED` 的条件更新（`JdbcPlacementLeaseWriter`）；改 owner/epoch 属控制面 |
+| `schema/11-platform_config.schema.sql` | `platform` 自己的表：`gameplay_config_version`（每族一行的当前版本）/ `gameplay_config`（每族每版本的键值）/ `config_param`（运营参数 base 表）/ `config_override`（运营参数 GM 覆盖表，长期生效、只能显式撤销）/ `config_param_publish`（GM 一键发布的记录，每次一行）/ `config_snapshot`（内容表快照发布） | **交付物**；玩法配置实现见 `../misc` 的 `com.zyd.game.misc.gameplayconfig`，运营参数实现见 `com.zyd.game.misc.configparam` 与 `../gm` 的 `com.zyd.game.gm.configparam` |
+| `schema/05-resource.schema.sql` | 资源库（`resource`）的**最终结构**：`resourceconf` / `logicdbsource` / `physicaldbsource` / `redissource` / `redisresourceconf` / `commonconfig` / `packagestateconfig` / `idgenerator` / `idgeneratorw` / `zoneconfig` / `zoneunit` / `zonemergerecord` / `nodeconfig` / `zonestate` / `zoneplatformstate` / `zone_user_seq`（共 16 张） | **交付物**（2026-12-02 起不再依赖 `server/db/**`）；`zoneconfig` 原生带 `UserDbAlias`、不含 `HostPort4*`；`zoneunit` 原生带 `NodeId`、不含 `UserIdRanges`/`UserDbRegexNames`。`zone_user_seq` 是玩家 id 区内序号的发号器（`ZoneUserSeqGenerator`），序号必须在插入玩家行之前确定，所以不能用 `AUTO_INCREMENT` |
+| `schema/06-resource.schema.sql` | 资源库的**运行期归属/租约**：`game_unit_lease`（`ZoneUnitId` / `OwnerNodeId` / `OwnerEpoch` / `State` / `LeaseExpireAtMs` / `UpdatedAtMs`）。**一行一个合服单元，不按用户**；没有行 = 按 `ZoneUnit.NodeId` 静态归属 | **交付物**；读口见 `mainserver` 的 `zone/placement/DbPlacementLeaseReader` + `LeaseAwarePlacementSource`，排空见 `DrainCoordinator`。游戏服只做 `DRAINING→FLUSHED` 的条件更新（`JdbcPlacementLeaseWriter`）；改 owner/epoch 属控制面 |
 | `schema/13-platform_gm.schema.sql` | `platform` 自己的表：`gm_audit_log`（GM 每条请求一行的操作审计，只增不改）+ `gm_item_command`（GM 物品发放命令受理/派发状态机）+ `user_mail_outbox`（邮件 outbox：GM 只写这里，由投递器落到玩家分片）+ `actor_permit_expansion_log`（actor 额度扩容记录：游戏服写、GM 只读，只增不改） | **交付物**；实现见 `../gm` 的 `com.zyd.game.gm.audit.JdbcAuditStore`、`com.zyd.game.gm.user.JdbcGmItemCommandStore`、`../misc` 的 `com.zyd.game.misc.mail.outbox.JdbcGmMailOutboxStore` 与 `../misc` 的 `com.zyd.game.misc.observation.permit.PermitExpansionEventWriter`（读侧 `JdbcPermitExpansionEventQueryStore`）。GM 只连这个库，不碰玩家数据 |
 | `schema/20-user_z.schema.sql` | **玩家分片结构**：`user_item`（**权威余额**）+ `user_item_ledger`（**审计流水**，只追加）+ `user_item_command`（**命令记录**，判重与结果）+ `user_mail`（玩家邮箱）。由 `DdlBatchMain --scope=user` 应用到每个 `user_z*`；本地由 `LocalResourceDbInitializer` 应用到 `--player-db`（默认 `user_z18`） | **交付物**；物品实现见 `../mainserver` 的 `com.zyd.game.gameserver.user.item`，邮件见 `../misc` 的 `com.zyd.game.misc.mail`。**为什么和玩家同库**：玩家登录 / 领奖只连一个库；按功能拆库会让「物品在 A 库、邮件在 B 库」，而 GM 只有一个连接时邮件必然投不到 |
 | `schema/90-external/*.schema.sql` | 外部库中 **`platform` 代码实际读写的表**（`user` 6 张 / `account` 6 张 / `channel` 2 张 / `zone` 2 张 / `config` 2 张 / `warzone` 1 张）。本地要跑**真实登录 / 合并 / 计数**，这些表必须存在 | **本地开发用，不是交付物**（版权归原作者；权威来源 `server/db/**`）。已删掉 `business_open_record`（唯一引用它的查询零调用方）与两张单日日志表（写入方按天自动建表） |
 | `schema/92-resource.local-overlay.sql` | **资源库的本地取值**（无 DDL）：连接池 / 库组（**算法按生产契约分组** —— `user`/`account`/`userlog` 分段+哈希、`zone`/`zonelog`/`sdk` 按 id 单库，只把参数调成本地单库能跑的形状；原因见 `../docs/dbconnector-exit-plan.md` §15.5）/ 物理库 / 逻辑库 / Redis / 节点目录 / 本地区服 18 / 发号器 / 公共配置 | **本地开发用，不是交付物**；唯一「本地怎么配」的出处。执行者见 `../ops-toolkit/.../ops/LocalResourceDbInitializer` |
-| `test-fixtures/95-platform_test_zone.fixture.sql` | 测试库 `platform_test_zone` 的 `ZoneConfig` / `ZoneResource`（**只含 `JdbcZoneDirectorySource` 读取的列**，不是镜像） | **只在真实库用例里用**；用例只在自己建的库里增删行，不碰 `resource` |
-| `test-fixtures/96-platform_test_config.fixture.sql` | 测试库 `platform_test_config` 的 `CommonConfig` / `PackageStateConfig`（配置缓存用例用，只含被读取的列） | **只在真实库用例里用**（`JdbcConfigRowSourceTest`）；不碰 `resource` |
-| `test-fixtures/97-platform_test_zone_runtime.fixture.sql` | 测试库 `platform_test_zone_runtime` 的 `NodeConfig` / `ZoneConfig`（**全列，含 `UserDbAlias`**）/ `ZoneConfigLegacy`（缺三列，验旧库兼容）/ `ZoneResource`（含 `NodeId`）/ `ZoneMergeRecord` / `ZoneState`；另有幂等迁移块补列/删旧列（旧夹具库也能直接用） | **只在真实库用例里用**（`ZoneConfigRowTest` / `ZoneHotReloadWithRealDatabaseTest`）；不碰 `resource` |
+| `test-fixtures/95-platform_test_zone.fixture.sql` | 测试库 `platform_test_zone` 的 `zoneconfig` / `zoneunit`（**只含 `JdbcZoneDirectorySource` 读取的列**，不是镜像） | **只在真实库用例里用**；用例只在自己建的库里增删行，不碰 `resource` |
+| `test-fixtures/96-platform_test_config.fixture.sql` | 测试库 `platform_test_config` 的 `commonconfig` / `packagestateconfig`（配置缓存用例用，只含被读取的列） | **只在真实库用例里用**（`JdbcConfigRowSourceTest`）；不碰 `resource` |
+| `test-fixtures/97-platform_test_zone_runtime.fixture.sql` | 测试库 `platform_test_zone_runtime` 的 `nodeconfig` / `zoneconfig`（**全列，含 `UserDbAlias`**）/ `zoneconfiglegacy`（缺三列，验旧库兼容）/ `zoneunit`（含 `NodeId`）/ `zonemergerecord` / `zonestate`；另有幂等迁移块补列/删旧列（旧夹具库也能直接用） | **只在真实库用例里用**（`ZoneConfigRowTest` / `ZoneHotReloadWithRealDatabaseTest`）；不碰 `resource` |
 | `history/2026-11-25/98-item-commit-experiment.sql` | 测试库 `platform_item` 的实验表 `exp_item_plain` / `exp_item_guarded` / `exp_command` / `exp_ledger` / `exp_snapshot`：比较「两语句无事务 / 单语句多行 / 单语句带命令守卫 / 显式事务」四种提交方案 | **已退役，不是交付物**；结论已写进 `../docs/reliable-delivery-design-2026-11-24.md` §3.2.1，跑法见 `../ops-toolkit` 的 `com.zyd.game.gameserver.ops.ItemCommitExperiment`（需要复跑时手工指定该绝对路径） |
+| `history/2026-12-10/99-rename-zone-resource-to-zone-unit.sql` | 一次性迁移：资源库的表 `zoneresource`（或 `ZoneResource`）→ `zoneunit`、列 `ZoneResourceId` → `ZoneUnitId`（`zoneunit` / `zoneconfig` / `game_unit_lease` 三处） | **不是交付物，不参与建库**；只给「2026-12-10 之前建好的库」用一次。新库直接用 `schema/05`、`06`（已是新名）。每步有 `information_schema` 守卫，可重复执行 |
 
 **为什么外部库结构也放这里、但标注「不是交付物」**：本地要跑真实登录 / 合并 / 计数就必须有这些表，而
 `server/db/**` 是 883 个版本目录的迁移链（初始 `CREATE` + 若干 `ALTER`），直接照着建会缺列
@@ -114,6 +115,62 @@ platform/db/
 
 库组常量（`DbNames.USER` 等）不变 —— 代码按库组取连接，物理库名由部署方在 `db` 定义里映射，
 所以改库名不需要改 Java 代码。
+
+## 大小写：表名一律小写，列名保持驼峰（2026-12-10 定）
+
+> **规则**：`CREATE TABLE` / `FROM` / `INTO` / `UPDATE` / `TABLE` / `REPLACE` / `JOIN` 后面引用的
+> **表名一律全小写**（`[a-z][a-z0-9_]*`）；**列名保持驼峰**（`ZoneUnitId`）。
+> 不允许依赖「本机大小写不敏感」这个偶然事实。
+
+### 为什么表名必须小写，而列名可以不改
+
+MySQL 的 `lower_case_table_names`（下称 `lctn`）三种取值行为不同：
+
+| `lctn` | 平台 | 存表名 | 比较表名 |
+|---|---|---|---|
+| `1` | Windows 默认 | **折叠成小写存进字典** | 不敏感 |
+| `0` | Linux 默认 | 按原样存 | **敏感** |
+| `2` | macOS（大小写不敏感文件系统） | 按原样存 | 不敏感 |
+
+三条推论，每条都能被复核：
+
+1. **Windows 上驼峰从来不是真实名字**：`lctn=1` 会把 `CREATE TABLE ZoneUnit` 存成 `zoneunit`。
+   所以「SQL 里写驼峰在 Windows 能用」只是因为查询名被折叠，字典里一直是小写。
+2. **只有小写能过 Windows → Linux 的迁移**：库迁过去时字典里存的已经是小写，任何驼峰查询在
+   `lctn=0` 上都会 `Table ... doesn't exist`；反过来小写在 `0/1/2` 三种模式下都能命中。
+3. **`lctn` 改不了**：MySQL 8.0 初始化后不允许再改（5.7 也要 dump/restore 重建），
+   所以不能靠「Linux 上配成 1」绕过去。
+
+**列名不用改**：MySQL 的列名**永远大小写不敏感**，`ZoneUnitId` 在任何平台上都没有风险，
+改名只是噪音（会牵动列标签 `getInt("ZoneUnitId")` 与大量 SQL 别名）。
+
+### 第二类陷阱：按名字查元数据也是敏感的
+
+`SHOW TABLES LIKE 'Xxx'` 与 `information_schema.TABLES.TABLE_NAME = 'Xxx'` 在 `lctn=0` 下
+**同样大小写敏感**。驼峰字面量会让「表存在性检查」误判成「表不存在」，而失败形态是
+**静默跳过**（例如合服记录被当成没这张表），比直接报错更难查。落地做法：助手函数入口
+（`ZoneLoader.tableExists`）用 `TableNames.requireLowerSnakeCase` 直接拒绝驼峰，让它当场失败。
+
+### 实测证据（2026-12-10）
+
+改之前，真实库用例 `ZoneConfigRowTest` / `ZoneHotReloadWithRealDatabaseTest` / `ZoneLoaderTest`
+共 **19 条全红**，报 `Table 'platform_test_zone_runtime.zoneunit' doesn't exist` ——
+SQL 写的是 `DELETE FROM ZoneUnit`，而夹具建的是 `zoneunit`。
+把 27 个文件的 140 处驼峰表名改成小写后 **19 条全绿**。
+
+### 判据（可复核，全部为 0）
+
+```powershell
+# 1) SQL 里引用的表名是否还有驼峰（含 Java 字符串与 db/**/*.sql）
+#    守卫用例：mainserver 的 SqlTableNameCaseTest（两条）
+mvn -pl mainserver test "-Dtest=SqlTableNameCaseTest"
+```
+
+守卫用例从 `db/schema` + `db/test-fixtures` 的 `CREATE TABLE` 收集表名清单
+（新增表不用改用例）；`db/history` 不参与 —— 退役脚本按当时的名字保留是历史证据。
+
+敏感性（1:1，已做）：把 `SELECT * FROM zoneunit` 写成 `SELECT * FROM ZoneUnit` → 红；还原 → 绿。
+把 `tableExists` 的入参从 `"zonemergerecord"` 改成 `"ZoneMergeRecord"` → 红；还原 → 绿。
 
 ## 执行顺序
 

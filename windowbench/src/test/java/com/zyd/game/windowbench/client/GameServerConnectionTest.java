@@ -78,6 +78,13 @@ public class GameServerConnectionTest {
 
     private GameServerConnection client;
 
+    /**
+     * 客户端那一侧的载体：它记录了客户端<b>真实写出去的字节</b>
+     * （{@link LoopbackTransport#sentBytes()}），是"压缩开关到底有没有改变上行字节"的唯一判据。
+     * 只靠替身服务器解出来的帧看不出来 —— 压缩帧与明文帧解出来完全一样。
+     */
+    private LoopbackTransport clientSide;
+
     @After
     public void tearDown() {
         if (client != null) {
@@ -96,6 +103,7 @@ public class GameServerConnectionTest {
         LoopbackTransport[] pair = LoopbackTransport.pair(server,
                 (bytes, offset, length) -> holder[0].onBytes(bytes, offset, length));
         server.attach(pair[0]);
+        clientSide = pair[1];
         holder[0] = new GameServerConnection(pair[1]);
         client = holder[0];
         client.connect();
@@ -234,5 +242,59 @@ public class GameServerConnectionTest {
         assertEquals(5 + binary.length, response.payloadLength());
         assertArrayEquals(binary,
                 java.util.Arrays.copyOfRange(response.payload(), 5, response.payloadLength()));
+    }
+
+    /**
+     * <b>默认必须关闭压缩</b>：不调 {@code compressionMinBodyBytes} 时，上行字节要与
+     * {@link MessageCodec#encode} 逐字节一致。
+     * <p>
+     * <b>这条挡的是"顺手把默认改了"</b>：默认一旦不是 0，所有历史压测留底（字节数、吞吐、RTT）
+     * 就与今天不可比，而报告上不会有任何提示。载荷取 4 KB 可压缩内容，是为了让"阈值被误设成
+     * 512 之类"时一定会走到压缩分支 —— 用几十字节的载荷时这个错误测不出来。
+     */
+    @Test(timeout = 30_000L)
+    public void defaultKeepsUplinkByteIdenticalToLegacy() throws Exception {
+        wireWith(new StubServer());
+        byte[] payload = new byte[4096];
+        java.util.Arrays.fill(payload, (byte) 'a');
+        Frame response = client.request("0_3", payload, Duration.ofSeconds(5));
+        assertNotNull(response);
+
+        byte[] sent = lastUplinkFrame();
+        assertArrayEquals("默认（没调 setter）的上行帧必须与旧路径逐字节一致 —— 历史压测数据才可比",
+                MessageCodec.encode(MessageCodec.TYPE_EXTENSION_WITHOUT_SEQ, "0_3", payload), sent);
+        assertEquals("类型字节仍是 2（没被套上 103）",
+                MessageCodec.TYPE_EXTENSION_WITHOUT_SEQ, sent[4]);
+    }
+
+    /**
+     * 调了阈值之后，上行确实被压成 103，且往返仍然成功（服务端能解、客户端能配对）。
+     * <p>
+     * 这是 {@code --compress-min-bytes} 从参数走到线上的唯一证据：只断言"参数解析成功"时，
+     * setter 没被 {@code request} 用上也不会红。
+     */
+    @Test(timeout = 30_000L)
+    public void thresholdCompressesUplinkAndStillRoundTrips() throws Exception {
+        wireWith(new StubServer());
+        client.compressionMinBodyBytes(512);
+        byte[] payload = new byte[4096];
+        java.util.Arrays.fill(payload, (byte) 'a');
+        Frame response = client.request("0_4", payload, Duration.ofSeconds(5));
+        assertEquals("压缩后仍要拿到正确响应（服务端按明文帧回，客户端两种都能解）",
+                "resp:" + new String(payload, StandardCharsets.US_ASCII),
+                new String(response.payload(), StandardCharsets.US_ASCII));
+
+        byte[] sent = lastUplinkFrame();
+        assertEquals("4 KB 可压缩内容超过阈值 512，必须发 103 压缩帧",
+                MessageCodec.TYPE_COMPRESSED_ENVELOPE, sent[4]);
+        assertTrue("压缩帧必须比明文帧小（否则判据会回落，这条断言就没意义了）",
+                sent.length < MessageCodec.encode(MessageCodec.TYPE_EXTENSION_WITHOUT_SEQ, "0_4", payload).length);
+    }
+
+    /** 客户端最后写出去的那一帧（本用例里一轮只有一个请求，所以它就是上行的全部）。 */
+    private byte[] lastUplinkFrame() {
+        List<byte[]> sent = clientSide.sentBytes();
+        assertFalse("客户端必须真的写出过帧", sent.isEmpty());
+        return sent.get(sent.size() - 1);
     }
 }

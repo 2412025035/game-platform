@@ -46,10 +46,15 @@ public final class JdbcConfigParamBaseWriter implements ConfigParamBaseWriter {
                     + " ON DUPLICATE KEY UPDATE ParamValue = VALUES(ParamValue),"
                     + " Version = VALUES(Version), UpdatedAtMs = VALUES(UpdatedAtMs)";
 
+    /** 按 (Env, 表, 键) 删一行：整表替换时清掉「文件里没有」的旧键。 */
+    private static final String DELETE_KEY =
+            "DELETE FROM config_param WHERE Env = ? AND TableName = ? AND ParamKey = ?";
+
     private static final String INSERT_PUBLISH =
             "INSERT INTO config_param_publish"
-                    + " (Env, BatchVersion, Source, Digest, RowsParsed, RowsWritten, Operator, Reason, CreatedAtMs)"
-                    + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                    + " (Env, BatchVersion, Source, Digest, RowsParsed, RowsWritten, RowsDeleted,"
+                    + " Operator, Reason, CreatedAtMs)"
+                    + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
     /** {@code Source} 列宽；超了会被 MySQL 截断或报错，入口先拒。 */
     private static final int MAX_SOURCE = 255;
@@ -82,14 +87,18 @@ public final class JdbcConfigParamBaseWriter implements ConfigParamBaseWriter {
     }
 
     @Override
-    public long publish(String env, List<ParamEntry> rows, String source, String digest,
-                        int rowsParsed, String operator, String reason, long nowMs) {
+    public long publish(String env, List<ParamEntry> rows, List<Ref> deleteKeys,
+                        String source, String digest, int rowsParsed, String operator,
+                        String reason, long nowMs) {
         requireText(env, "环境名");
         requireText(operator, "操作员");
         requireText(source, "来源");
         requireText(digest, "摘要");
         if (rows == null) {
             throw new IllegalArgumentException("rows 不能是 null（没有变化时给空列表）");
+        }
+        if (deleteKeys == null) {
+            throw new IllegalArgumentException("deleteKeys 不能是 null（不做整表替换时给空列表）");
         }
         if (rowsParsed < rows.size()) {
             throw new IllegalArgumentException(
@@ -111,6 +120,13 @@ public final class JdbcConfigParamBaseWriter implements ConfigParamBaseWriter {
             }
             batch.add(new Object[] {env, row.table(), row.key(), row.value(), 0L, nowMs});
         }
+        List<Object[]> deletes = new ArrayList<Object[]>(deleteKeys.size());
+        for (Ref key : deleteKeys) {
+            if (key == null) {
+                throw new IllegalArgumentException("deleteKeys 里不能有 null");
+            }
+            deletes.add(new Object[] {env, key.table(), key.key()});
+        }
 
         return jdbc.inTransaction(tx -> {
             long maxVersion = tx.queryLong(SELECT_MAX_VERSION, env).orElse(0L);
@@ -122,8 +138,13 @@ public final class JdbcConfigParamBaseWriter implements ConfigParamBaseWriter {
             if (!batch.isEmpty()) {
                 tx.batch(UPSERT_BASE, batch);
             }
+            if (!deletes.isEmpty()) {
+                // 先写后删（或反过来都不会交错）：deleteKeys 里不会出现 file 里的键，
+                // 两者是互补集合，见 ConfigParamBaseWriter#publish 的说明。
+                tx.batch(DELETE_KEY, deletes);
+            }
             tx.update(INSERT_PUBLISH, env, version, source, digest, rowsParsed, rows.size(),
-                    operator, reason == null ? "" : reason, nowMs);
+                    deletes.size(), operator, reason == null ? "" : reason, nowMs);
             return version;
         });
     }

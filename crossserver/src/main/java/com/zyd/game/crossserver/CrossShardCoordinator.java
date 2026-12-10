@@ -48,7 +48,14 @@ public final class CrossShardCoordinator {
         List<ShardAssignment> assignmentsOf(String nodeId);
 
         /** 原主刷库完成后的交接握手；返回切换后的代次（未切换返回空）。 */
-        Optional<Long> reportFlushed(ShardKey key, long ownerEpoch);
+        Optional<Long> reportFlushed(ShardKey key, long ownerEpoch, String stateDigest);
+
+        /**
+         * 交接对账不通过：请控制面把这一组退回给交接前的持有者（代次再 +1）。
+         *
+         * @return 回退后的持有者节点 id；控制面拒绝（代次不符 / 没有原主）返回空
+         */
+        Optional<String> revertHandoff(ShardKey key, long ownerEpoch, String nodeId, String reason);
     }
 
     /**
@@ -264,9 +271,14 @@ public final class CrossShardCoordinator {
         }
     }
 
-    /** 上报刷库完成（宿主在 {@code DRAIN → flush} 之后调用）。 */
-    public Optional<Long> reportFlushed(ShardKey key, long ownerEpoch) {
-        return control.reportFlushed(key, ownerEpoch);
+    /** 上报刷库完成（宿主在 {@code DRAIN → flush} 之后调用），并带上对账摘要。 */
+    public Optional<Long> reportFlushed(ShardKey key, long ownerEpoch, String stateDigest) {
+        return control.reportFlushed(key, ownerEpoch, stateDigest);
+    }
+
+    /** 对账不通过：请求控制面退回给交接前的持有者。 */
+    public Optional<String> revertHandoff(ShardKey key, long ownerEpoch, String reason) {
+        return control.revertHandoff(key, ownerEpoch, nodeId, reason);
     }
 
     /** 分片卸载后从本地视角移除（不再参与续租）。 */

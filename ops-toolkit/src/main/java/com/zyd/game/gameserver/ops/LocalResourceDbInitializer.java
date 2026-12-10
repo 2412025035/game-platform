@@ -85,7 +85,7 @@ public final class LocalResourceDbInitializer {
     /** 本地玩家分片库的默认名（与 {@code UserDbRouteTable#defaultAlias(18)} 一致）。 */
     private static final String DEFAULT_PLAYER_DB = "user_z18";
 
-    /** 预留的本地单元分片库（当前无表；表落地后把 {@code zoneresource.ZoneDbName} 指过来）。 */
+    /** 预留的本地单元分片库（当前无表；表落地后把 {@code zoneunit.ZoneDbName} 指过来）。 */
     private static final String DEFAULT_ZONE_DB = "zone_u18";
 
     /** 本地要建的外部库（结构见 {@code schema/90-external/*.schema.sql}）。 */
@@ -335,7 +335,7 @@ public final class LocalResourceDbInitializer {
     private void verify(Connection connection, String playerDb) throws SQLException {
         String[] requiredTables = {"resourceconf", "logicdbsource", "physicaldbsource", "redissource",
                 "redisresourceconf", "commonconfig", "packagestateconfig", "idgenerator", "idgeneratorw",
-                "zoneconfig", "zoneresource", "zonemergerecord", "nodeconfig", "zonestate", "zoneplatformstate",
+                "zoneconfig", "zoneunit", "zonemergerecord", "nodeconfig", "zonestate", "zoneplatformstate",
                 "zone_user_seq"};
         List<String> missing = new ArrayList<String>();
         for (String table : requiredTables) {
@@ -347,9 +347,9 @@ public final class LocalResourceDbInitializer {
             throw new IllegalStateException("资源库缺表：" + missing + "（schemaDir=" + schemaDir + "）");
         }
         requireColumn(connection, "zoneconfig", "UserDbAlias");
-        requireColumn(connection, "zoneresource", "NodeId");
+        requireColumn(connection, "zoneunit", "NodeId");
         rejectColumn(connection, "zoneconfig", "HostPort4MainServer");
-        rejectColumn(connection, "zoneresource", "UserIdRanges");
+        rejectColumn(connection, "zoneunit", "UserIdRanges");
 
         String[] playerTables = {"user_item", "user_item_ledger", "user_item_command", "user_mail"};
         List<String> missingPlayer = new ArrayList<String>();
@@ -374,7 +374,7 @@ public final class LocalResourceDbInitializer {
         printCount(connection, "idgenerator");
         printCount(connection, "idgeneratorw");
         printCount(connection, "nodeconfig");
-        printCount(connection, "zoneresource");
+        printCount(connection, "zoneunit");
         printCount(connection, "zoneconfig");
         printCount(connection, "zone_user_seq");
         System.out.println("VERIFY_OK");

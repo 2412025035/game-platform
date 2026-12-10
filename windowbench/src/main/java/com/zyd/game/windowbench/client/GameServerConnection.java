@@ -52,6 +52,33 @@ public final class GameServerConnection implements AutoCloseable {
     private volatile long unansweredResponses;
     private volatile long malformedFrames;
     private volatile long timeouts;
+    /**
+     * 上行帧的压缩阈值（帧压缩 S2）：内层体达到多少字节才考虑压成压缩外层；<b>0 = 关闭（默认）</b>。
+     * <p>
+     * <b>默认必须是 0</b>：压测的 base 线要与历史留底逐字节可比（见 {@code MessageCodec#maybeCompress}）。
+     * 只有压测工具显式给了 {@code --compress-min-bytes>0} 才会传进来，而且压不压还要再过一道
+     * "压完是否更小"的判据 —— 这条开关关着时本类的行为与改造前完全一致。
+     * <p>
+     * 它是 volatile：值由装配线程写（{@code RunOwnEngineBaseline} 起连接前），读发生在压测线程。
+     */
+    private volatile int compressionMinBodyBytes;
+
+    /**
+     * 设置上行帧的压缩阈值（{@code <= 0} = 关闭，默认）。
+     * <p>
+     * <b>它只影响上行</b>：下行响应是否被压缩由服务端决定（"响应跟随请求"，见
+     * {@code platform/engine/docs/07-frame-compression.md}），客户端这边只管解开 ——
+     * {@link MessageCodec.Decoder} 两种都会解。
+     *
+     * @param minBodyBytes 内层体达到多少字节才压；{@code <= 0} = 关闭
+     * @throws IllegalArgumentException 传了负数（0 与负数语义不同，负数是写错了）
+     */
+    public void compressionMinBodyBytes(int minBodyBytes) {
+        if (minBodyBytes < 0) {
+            throw new IllegalArgumentException("压缩阈值不能为负数（0 = 关闭），收到 " + minBodyBytes);
+        }
+        this.compressionMinBodyBytes = minBodyBytes;
+    }
 
     /**
      * 两阶段构造的第一个阶段：先有对象，再有载体。
@@ -147,7 +174,8 @@ public final class GameServerConnection implements AutoCloseable {
         CompletableFuture<Frame> future = new CompletableFuture<>();
         pending.computeIfAbsent(cmd, key -> new java.util.concurrent.ConcurrentLinkedDeque<>()).addLast(future);
         try {
-            requireTransport().send(MessageCodec.encode(MessageCodec.TYPE_EXTENSION_WITHOUT_SEQ, cmd, payload));
+            requireTransport().send(MessageCodec.encodeMaybeCompressed(MessageCodec.TYPE_EXTENSION_WITHOUT_SEQ,
+                    0, cmd, payload, compressionMinBodyBytes));
         } catch (RuntimeException e) {
             removePending(cmd, future);
             throw e;

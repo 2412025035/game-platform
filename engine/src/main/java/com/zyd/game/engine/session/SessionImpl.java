@@ -60,7 +60,8 @@ public abstract class SessionImpl implements Session, SessionIdleView {
 	 */
 	private volatile long latestRqstTimeNS;
 	/**
-	 * 对端是否用<b>压缩帧</b>（类型 103）发过请求（帧压缩 S3，2026-12-09）。	 * <p>
+	 * 对端是否用<b>压缩帧</b>（类型 103）发过请求（帧压缩 S3，2026-12-09）。
+	 * <p>
 	 * <b>它是"响应跟随请求"的唯一依据</b>：只有为 {@code true} 的会话，服务端才可能把响应压回去。
 	 * 从没发过 103 的客户端永远拿到明文 —— 这正是"服务端先上线不会造成连不上"的实现方式
 	 * （见 {@code docs/07-frame-compression.md} 第七节）。
@@ -92,6 +93,50 @@ public abstract class SessionImpl implements Session, SessionIdleView {
 	 * 每帧都放到锁上。
 	 */
 	public static final int INFLATE_BUDGET_BYTES_PER_SECOND = 8 * 1024 * 1024;
+
+	/**
+	 * <b>连续</b>解压失败多少次后关会话（2026-12-10 加；原设计里是一个 {@code strict} 开关）。
+	 *
+	 * <p><b>为什么不是"失败一次就关"（原 {@code strict} 设计的缺陷）</b>
+	 * 一次失败就关会话会把"偶发单帧损坏"（网络干扰、客户端边界 bug）升级成"玩家掉线"。
+	 *
+	 * <p><b>为什么也不是"永不关"</b>
+	 * 客户端如果版本不匹配 / 实现错了，它发的<b>每一帧</b>都解不开。只丢帧的后果是
+	 * "请求永远没有响应"——玩家看到的是卡住、一直重试，而服务端日志里只有一串 WARN。
+	 * 关会话至少让客户端重连、让玩家看到"掉线"这个可见故障，也便于运维从会话关闭原因里发现。
+	 *
+	 * <p><b>为什么是"连续"</b>
+	 * 计数在<b>解压成功时清零</b>。所以：
+	 * <ul>
+	 *   <li>偶尔坏一帧 → 计数回到 0，永不触发；</li>
+	 *   <li>系统性失败 → 10 次内必然触发，快速失败；</li>
+	 *   <li>攻击者想用"好帧坏帧交替"绕过 → 他本来就没造成损失（每帧都被丢或正常处理）。</li>
+	 * </ul>
+	 *
+	 * <p><b>为什么是 10</b>
+	 * 正常的偶发抖动不会连续 10 次；而 10 次的成本可忽略（每次只是一次 inflate 失败，
+	 * 微秒级）。它不是配置项 —— 与 1 MB 上限同理：可配就等于"少配一个键、保护静默失效"。
+	 */
+	public static final int MAX_CONSECUTIVE_DECOMPRESS_FAILURES = 10;
+
+	/** 连续解压失败计数（解压成功时清零）。见 {@link #MAX_CONSECUTIVE_DECOMPRESS_FAILURES}。 */
+	private final java.util.concurrent.atomic.AtomicInteger consecutiveDecompressFailures =
+			new java.util.concurrent.atomic.AtomicInteger();
+
+	/**
+	 * 记一次解压失败。
+	 *
+	 * @return 失败后的连续次数（调用方据此判断是否达到
+	 *         {@link #MAX_CONSECUTIVE_DECOMPRESS_FAILURES} 并关会话）
+	 */
+	public int recordDecompressFailure() {
+		return consecutiveDecompressFailures.incrementAndGet();
+	}
+
+	/** 解压成功一次就把连续失败计数清零（这是"连续"这个判据的实现方式）。 */
+	public void resetDecompressFailures() {
+		consecutiveDecompressFailures.set(0);
+	}
 
 	private volatile long inflateWindowStartNS;
 	private final java.util.concurrent.atomic.AtomicLong inflateBytesInWindow =

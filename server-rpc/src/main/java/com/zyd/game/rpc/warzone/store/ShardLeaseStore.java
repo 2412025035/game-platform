@@ -39,9 +39,28 @@ public interface ShardLeaseStore {
     /**
      * 原主刷库完成后的交接：{@code MIGRATING} 且代次匹配 → 交给目标节点，代次 +1。
      *
+     * @param stateDigest 原主算出的状态摘要（空 = 该玩法不支持对账）；新主装载后必须用它校验
      * @return 切换后的租约；代次不匹配或状态不对返回空（原主可能已经被判失联并切走）
      */
-    Optional<ShardLease> completeHandoff(ShardKey key, long expectedEpoch, long nowMs, long leaseTtlMs);
+    Optional<ShardLease> completeHandoff(ShardKey key, long expectedEpoch, long nowMs, long leaseTtlMs,
+                                         String stateDigest);
+
+    /** 不带摘要的旧写法：等价于 {@code stateDigest=""}（不做对账）。 */
+    default Optional<ShardLease> completeHandoff(ShardKey key, long expectedEpoch, long nowMs, long leaseTtlMs) {
+        return completeHandoff(key, expectedEpoch, nowMs, leaseTtlMs, "");
+    }
+
+    /**
+     * 交接对账不通过：把组退回给交接前的持有者（代次再 +1，摘要清空）。
+     *
+     * <p><b>为什么要回退而不是「原地重试」</b>：对账失败说明新主拿到的状态与旧主刷库的结果不一致，
+     * 让它继续装着只会带着可疑数据服务；而数据在旧主那边是<b>已刷库且自洽</b>的，
+     * 退回去是唯一「一定正确」的选择（旧的 Summary 由 {@code PreviousNodeId} 记着）。
+     *
+     * @param expectedEpoch 调用方（当前持有者）读到的代次，乐观锁
+     * @return 回退后的租约；代次不符 / 没有 PreviousNodeId 时返回空
+     */
+    Optional<ShardLease> revertHandoff(ShardKey key, long expectedEpoch, long nowMs, long leaseTtlMs);
 
     /**
      * 直接改主：自动接管与手工应急强切都用它。

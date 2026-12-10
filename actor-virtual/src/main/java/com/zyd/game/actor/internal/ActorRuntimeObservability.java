@@ -40,7 +40,7 @@ import java.util.concurrent.atomic.LongAdder;
  *       <td>{@link ActorRuntimeStats#passivationFailures()}</td></tr>
  *   <tr><td>{@link #modulePermitDenied}</td>
  *       <td>拿不到模块额度（该分支本来就要 park 1ms）</td>
- *       <td>{@code ActorManager#modulePermitStats()} → {@code ModulePermitReporter}</td></tr>
+ *       <td>{@code ActorManager#typePermitStats()} → {@code TypePermitReporter}</td></tr>
  * </table>
  * <p>
  * <b>没有一个计数器在热路径上</b>：前三个都在"已经失败"的分支里，第四个在
@@ -126,7 +126,7 @@ public final class ActorRuntimeObservability {
      * "额度不够"的<b>精确</b>证据 —— 比 {@code inFlight} 快照可靠
      * （快照分不清"只是忙"和"被额度限制住"）。
      * <p>
-     * 调用方是 {@code ActorManager#modulePermitStats()}（只读路径），
+     * 调用方是 {@code ActorManager#typePermitStats()}（只读路径），
      * 所以这里<b>不能</b>顺带创建 runtime 或模块，纯读。
      *
      * @param module 模块名；未出现过拒绝时返回 0
@@ -157,7 +157,7 @@ public final class ActorRuntimeObservability {
         if (actorKey == null) {
             return;
         }
-        modulePermitDenied.computeIfAbsent(actorKey.module(), ignored -> new LongAdder()).increment();
+        modulePermitDenied.computeIfAbsent(actorKey.actorType(), ignored -> new LongAdder()).increment();
     }
 
     /**
@@ -169,7 +169,7 @@ public final class ActorRuntimeObservability {
      */
     public ActorRuntimeStats snapshot() {
         return new ActorRuntimeStats(
-                host.profile(),
+                host.lane(),
                 host.mailboxCount(),
                 host.readyQueueDepth(),
                 host.overflowQueueDepth(),

@@ -27,13 +27,13 @@ CREATE DATABASE IF NOT EXISTS `platform_test_config`
 
 -- 库由用例自己建（见 platform_test_* 的 CREATE DATABASE）；本文件只建表，不切库。
 
-CREATE TABLE IF NOT EXISTS `CommonConfig` (
+CREATE TABLE IF NOT EXISTS `commonconfig` (
   `Name` varchar(100) NOT NULL,
   `Value` varchar(100) DEFAULT NULL,
   PRIMARY KEY (`Name`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
-CREATE TABLE IF NOT EXISTS `PackageStateConfig` (
+CREATE TABLE IF NOT EXISTS `packagestateconfig` (
   `EnvId` int(11) NOT NULL,
   `PackageId` varchar(50) NOT NULL DEFAULT '',
   `Version` varchar(50) NOT NULL,

@@ -217,10 +217,24 @@
     **守卫**：`KcpTickerTest`（4 条纯函数：空闲不挂、有 todo 挂 now+interval、interval 下限、回绕安全）；
     既有 `KcpTransportRoundTripTest` / `KcpAeadTransportRoundTripTest` /
     `KcpPerSessionKeyTransportRoundTripTest`（12 条）+ `KcpDeadLinkTest` 全绿。
-    **剩余判据已用受控测量补上（2026-12-08）**：`windowbench` 的端到端压测在本机没有稳定条件
-    （共享机器、无独占核），但没有压测**并不妨碍**回答"这改动到底省了多少"——
-    省的是"扫描成本"，那就直接测扫描成本。
-    方法与数字（N=10 000 个空闲 `Kcp` 实例，JDK 25.0.4.1，单线程，预热 200 轮后测 10 轮取中位数）：
+    **剩余判据已拆成两部分，各有覆盖（2026-12-10）**：
+    - **CPU（空闲场景）**：`windowbench` 的 `pingpong/lane` 都在持续发请求、`broadcast` 是服务端推，
+      **没有"只连接不发送"的模式**，所以"1 万空闲连接的 CPU"**用端到端压测测不到**。
+      改用受控的元件级测量（下表）；
+    - **延迟（有流量场景）**：新增 `-Dcom.zyd.game.engine.kcp.timerMode=full-scan`（默认 `scheduled`）
+      把 KCP 推回改造前的"每 interval 全量 tick"，于是能做"同一份代码、同一台机器、只切一个属性"的 A/B。
+      一键脚本 `windowbench/bench/kcp-timer-ab.sh`，操作手册与**读法/局限**见
+      `windowbench/docs/06-kcp-timer-ab.md`。
+      **已实测（2026-12-10，Windows 10 + WSL2 NAT，200 连接，每轮 errors=0）**：
+      吞吐 A 22 414.6 / 22 268.2 vs B 23 184.9 / 21 695.3（差 0.4%，小于同臂极差）、
+      p50 3 839 vs 3 839/3 967 µs、**p90/p99 四轮完全相同**（34 815 / 86 015 µs —— 该指标在当前配置下
+      被量化到 KCP tick 档位，分辨不出细微差异）。→ **延迟未劣化**；"更省 CPU"由上面的元件级测量证明。
+      **两条环境事实**：① 2000 连接在 WSL 上失败率 71–86%（认领 `EXPIRED` + 建连 3.2s），数据不可用，
+      所以降到 200；② 本机是 **Win10 19045，`networkingMode=mirrored` 不可用**（实测回落 NAT），
+      因此**绝对数值不可外推到生产**，只给相对结论。
+      留底：`platform-results/2026-12-10_kcp-timer-ab/`。
+
+    **元件级测量（CPU 侧）**：N=10 000 个空闲 `Kcp` 实例，JDK 25.0.4.1，单线程，预热 200 轮后测 10 轮取中位数。
 
     | 项 | 结果 |
     |---|---|
@@ -237,9 +251,6 @@
     **复现方式**：在 `transport.kcp` 包下建一个临时用例，`new Kcp(i)` × N（每个约 4.3 KB 组包缓冲，
     1 万个约 43 MB 堆），预热后计时"全量 pending + check"并取中位数 —— 本轮就是这么做的
     （日志 `kcp-scan-cost2.log`），没有引入新的常驻工具。
-    **p99 RTT 仍未测**：按需调度把"有 todo 时的唤醒"保持在 `now + interval`（与旧 10ms 节奏一致），
-    ACK 延迟不劣化这一点由 `KcpTickerTest#pendingOutputWakesAtNextInterval` 与 12 条回环用例守；
-    真正要证明 p99 需要独占机器，留作部署前的现场验收项。
 
 13. **"会话 → 引擎"全局路由索引：已落地（2026-12-07）**：
     已交付：① **单收件人快路径**（`TransportManager.sendResponse`，请求-响应占绝大多数）；
@@ -323,8 +334,13 @@
     `CmdPbEndToEndRoundTripTest#compressedRequestIsUnwrappedAndAnswered`（真 socket：压缩请求 → 明文响应）；
     1:1 敏感性验证：关掉解包分支 → 端到端用例红（类型 103 无处理器 → 连接被关）。
     **S2 也已落地**（压测端）：`windowbench` 的 `MessageCodec.encodeMaybeCompressed(...)` + `Decoder` 的
-    103 解包，默认关闭（`minBodyBytes <= 0` 时与旧路径逐字节一致）；守卫 `MessageCodecCompressionTest`（12 条，
-    含线格式逐字节、头开销回落、单层/超上限/声明不符/损坏）。压测主循环尚未接这个开关。
+    103 解包，默认关闭（`minBodyBytes <= 0` 时与旧路径逐字节一致）；守卫 `MessageCodecCompressionTest`（21 条，
+    含线格式逐字节、头开销回落、单层/超上限/声明不符/损坏、`maybeCompress`/`unwrap` 的原数组语义）。
+    **压测主循环已接上这个开关**（2026-12-10）：`--compress-min-bytes=<n>`（默认 0 = 关闭）→
+    `GameServerConnection.compressionMinBodyBytes(n)` → `MessageCodec.encodeMaybeCompressed`；
+    压测端回帧走 `RunOwnEngineBaseline.compressIfEnabled`（TCP/UDP/KCP 共用一份判据，认领帧永不压）；
+    端到端三组对照（a 两侧全关 / b 服务端开 / c 两端全开）的判据与实测见
+    `windowbench/docs/04-own-engine-baseline.md` 十一·四。
     **S3 也已落地**（服务端出站压缩）：端点配置 `transportEngines[].compression`
     （`CompressionConfig` 在 `transport.compression` 子包 —— 放根包会造出 `config <-> transport` 双向边）、
     `SessionImpl.peerSupportsCompression()` 单向锁存 + `AbstractTransportEngine.sendResponse` 的
@@ -332,6 +348,20 @@
     守卫 `ResponseFrameCompressorTest`(11) 与
     `CmdPbEndToEndRoundTripTest#compressedSessionGetsCompressedResponseAndPlainSessionDoesNot`
     （真 socket 两条连接对照，解开后与明文响应逐字节相同）。
+    **解压预算两道**（2026-12-10 补齐第二道）：会话级 `SessionImpl.tryChargeInflate`（8 MB/秒）
+    + **进程级 `ProcessInflateBudget`**（64 MB/秒 ≈ 单核 6.4%）。
+    只有会话级时，8 MB/秒 × 125 个连接 ≈ 1 GB/秒 = 打满一个核 —— 那条完全绕得开，所以进程级是必须的。
+    守卫 `CompressedFrameBudgetTest`(5) + `ProcessInflateBudgetTest`(5，含"200 会话合力只能放行 64 MB"）。
+    **已知 DoS 权衡**：进程额度耗尽时所有会话都解不了压缩帧（含正常玩家）——
+    这是"丢压缩请求"与"CPU 打满导致所有流量卡死"之间的取舍，已写进 `ProcessInflateBudget` 类注释。
+    **解压失败处置**（2026-12-10，原 `strict` 开关的替代）：偶发丢帧 + WARN；
+    **连续 10 次**按 `ILLEGAL_REQUEST` 关会话（`SessionImpl.MAX_CONSECUTIVE_DECOMPRESS_FAILURES`）。
+    一次就关是错的（把偶发损坏变成掉线）；永不关也是错的（系统性 bug 时"请求永远无响应"比掉线更难发现）。
+    计数在**成功时清零**，所以"偶尔坏一帧"的客户端不会被关。守卫 `DecompressFailureCountingTest`(4)。
+    **`requireCompressedRequests` 仍然不做**，理由与文档最初写的不同：它不能对**所有**帧生效 ——
+    心跳（3）只有 6 字节左右，压缩后按 `+5` 判据必然回落明文 → 被强制拒绝 → 心跳失败 → 玩家规律性掉线。
+    正确形态只能是"只对 CmdPb 族（2/4）"，而它的收益（确保带宽收益不被忘记开压缩的客户端吃掉）
+    小于"多一个能打死服务器的开关"的风险。
     **2026-12-09 晚的数据复核**（用户追问"会不会更容易崩/更慢"）：实测了压缩比与 CPU，
     据此把两个默认值改成数据支持的取值，并补了一条安全边界：
     - `level: 6 → 1`（protobuf 64 KB：level 6 多花 4.3 倍 CPU 只多 7% 压缩率；level 9 多花 26 倍换 0）；
@@ -341,10 +371,34 @@
       但每秒几百帧就能占满 EventLoop。守卫 `CompressedFrameBudgetTest`（5 条）。
     **"压缩比不压缩更低效"确实存在**：随机/已压缩内容压缩比 1.00x（会回落到明文，
     但 64 KB 白花 1.43 ms deflate；`minBodyBytes` 看不出熵）；protobuf 的小包则"省得少、花得多"。
-    **未解决**：预算是按会话的（多会话可线性放大）；也还没有进程级总量预算。
+    **未解决**：`minBodyBytes` 看不出熵（已压缩内容白花 deflate；64 KB 约 1.43 ms），只能在"知道自己在压什么"的前提下用。
     客户端契约见 `docs/user-guide.md` 五·五 / 五·六。
-    **刻意未做**：`requireCompressedRequests`（强制压缩请求）与 `strict`（解压失败关会话）——
-    前者配错就是全体连不上，后者会把客户端小 bug 放大成玩家掉线，都要等灰度数据。
+    **`requireCompressedRequests` 改用指标**（2026-12-10）：`EngineMetrics.onCleartextCmdPbRequest(msgType)`
+    只对 CmdPb 族（2/4）计数明文请求。行为零变化（不拒绝任何帧），所以配错也打不死端点；
+    与 `onCompressedFrame` 一起读就是灰度进度（cleartext 趋于 0 = 全部升级），
+    也是"压缩到底省不省"的唯一现场读数。守卫 `CleartextCmdPbMetricTest`(3 条真 socket)。
+    原方案被否的硬伤：不能对所有帧生效 —— 心跳 6 字节压完必然回落明文，强制拒绝会让玩家规律性掉线。
+
+    **压缩收益已用"真实线格式帧"实测（2026-12-10）**，不再只有裸 body 的早期数据：
+    - 小 CmdPb（64 B）**0.84x 压不动**（多 5 字节头），白花 5.4 µs → 被 `minBodyBytes=512` 挡住；
+    - 中 CmdPb（512 B）1.98x / 40 ns·每省下字节；大 CmdPb（4 KB）2.30x / 25.5；
+    - **JSON 碾压式收益**：1 KB 13.47x / 6.7 ns；8 KB 56.11x / 1.9 ns；
+    - **随机/已压缩内容 1.00x**：判据回落发明文，但 deflate 已花掉 —— 4 KB 58.8 µs、**8 KB 100.6 µs**。
+      这是 `minBodyBytes` 看不出熵导致的固有白花（1% 流量 → ≈0.1% 单核；50% → 5%）。
+    日志：`platform-results/2026-12-10_kcp-timer-ab/compression-yield-real-frame.log`。
+    **结论**：收益几乎完全取决于载荷类型 —— JSON 部署几乎必然划算，纯小 protobuf 主路径基本无收益。
+    **端到端跑不出有意义结论**（回环瓶颈是 CPU 不是带宽），所以只在元件级测，见
+    `docs/07-frame-compression.md` 六节的表 A。
+    **怎么决定开不开、参数怎么调：`docs/07-frame-compression.md` 七节**（2026-12-10 补）。
+    那里把上面这些数字折算成一条**盈亏平衡带宽 `B*` = 省下的字节 / deflate 时间**，
+    判据是"链路容量 C < B\*"且"利用率 ≥ 30%"，两道闸门都过才开；给了四参数的取值理由、
+    三步验证与三种实测过的错法。**这一条到七节为止，不要在这里重算**（同一份数字写两处必然漂移）。
+    已知缺口（**2026-12-10 已补**）：`EngineMetrics.onOutboundBytes(int bytes)` 在
+    `SessionManager.sendResponseToSession` 的写出前上报整帧字节（压缩后即压缩值），
+    因此"出口利用率"和"压缩省了百分之几"现在都能从指标直接算，不必只依赖网卡。
+    口径（一帧一次 / 含 5 字节帧头 / 不含 TCP-KCP-AEAD 开销）写在接口 javadoc 与七·七。
+    守卫 `EngineMetricsWiringTest#outboundBytesMatchWireBytes`（断言 == 客户端实收帧长，
+    1:1 敏感性：把 `readableBytes()` 改成 `-5` → 红）。
 
 15. **P2-3 的"内部组件去引擎耦合"分批推进中（2026-12-07）**：
     已交付：

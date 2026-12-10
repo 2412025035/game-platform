@@ -84,24 +84,87 @@ public final class ActivityAModule implements CrossFeatureModule {
 
 ## 6. 回源游戏服
 
-`GameServerGateway` 是三条通道的端口（设计 §7.2）：
-- 通道 A `deliverMail`：默认首选，幂等键用 `CrossCommandIds.of(...)`；
-- 通道 B `callUserAction`：实时动作（跨服砍价），回执必须区分
-  `COMMITTED` / `REJECTED` / `USER_OFFLINE` / `UNKNOWN`；
-- 通道 C `notify`：可丢通知。
+`GameServerGateway` 是三条通道的端口（设计 §7.2），业务从 `WarZoneUnitContext.gateway()` 拿到它：
 
-**P3 只提供端口**；按 `zoneId → 游戏服 Endpoint` 寻址的 peer 实现与 `mainserver` 侧入站处理器在 P4 落地。
+| 通道 | 方法 | 结论 | 实现（`PeerGameServerGateway`） |
+|---|---|---|---|
+| A 邮件 | `deliverMail(zoneId, MailDeliverRequest)` | `DELIVERED` / `DUPLICATE` / `REJECTED` / `UNREACHABLE` | 走 `user.mail.deliver`（幂等键 = `sourceCommandId`，用 `CrossCommandIds.of(...)` 生成） |
+| B 实时动作 | `callUserAction(zoneId, userId, commandId, operation, payload)` | future 正常完成 = 对端 `OK`；异常完成 = 拒绝（`PeerActionRejectedException` 带原因码）或没拿到结论 | 走任意已注册 operation（例如 `user.item.grant`） |
+| C 可丢通知 | `notify(zoneId, event, payload)` | 无结论，永不抛 | 同 peer 通道，短超时（默认 500 ms），失败只记 DEBUG |
+
+四条不能改的语义：
+- **通道 A 不抛异常**：没配地址 / 连不上 / 超时都折成 `UNREACHABLE`。把它当已投递就是丢件；
+- **`DUPLICATE` 是正常结果**（`settled()==true`）：幂等命中说明之前已经投过，重发才会重复发奖；
+- **通道 B 的「超时」绝不折成成功**：future 异常完成，调用方据此决定是否降级到通道 A；
+- **通道 B 的四种业务结论由 operation 的应答载荷表达**，网关不解释字节。
+
+### 6.1 游戏服地址怎么配
+
+`zoneId → host:port` 由配置给（`GameServerEndpoints`）：
+
+```properties
+gameServer.zone.1=10.0.1.11:9200
+gameServer.zone.18=10.0.1.12:9200
+gameServer.default=10.0.1.10:9200     # 可选：未列出的区服都投到它
+```
+
+写错的键（`gameServer.zone.abc` / 漏端口 / 端口越界）**启动期就报错并指名哪一行** ——
+静默忽略的表现是「某个区服的结算永远回源失败」，而日志里只有 `crossserver.gateway.unreachable`。
+
+### 6.2 对端要注册什么
+
+游戏服侧按 operation 名注册处理体（`peer.proto` 的注册表），跨服这边用同样的名字调用：
+
+| 通道 | 需要的 operation | 现状 |
+|---|---|---|
+| A | `user.mail.deliver` | `mainserver` 的 `PeerMailDeliverOperation`（已接线） |
+| B | 该业务的契约名，例如 `user.item.grant` | 复用既有契约（`commandId` 自带持久判重） |
+| C | 该业务的通知名 | 由玩法自己注册 |
 
 ## 7. 用例
 
 ```powershell
-mvn -B -o -pl crossserver test     # 32 条：版本槽/多期共存 7、入站硬校验 10、租约巡检 6、配置 5、幂等键 4
+mvn -B -o -pl crossserver test     # 66 条
+# 六条真库用例（同进程 1 + 多进程 2 + 三进程 1 + 交接 1 + 交接一致性 1）需要库，缺省跳过：
+mvn -B -o -pl crossserver test -Dwarzone.db.properties=%TEMP%\warzone-db.properties
 ```
 
-三条 1:1 敏感性验证（改坏一处只红一条）：
+构成：版本槽 / 多期共存 10、入站硬校验 12、租约巡检 6、配置 5、幂等键 4、发行布局 5、
+回源地址解析 5、回源网关 12（起真 gRPC 对端）、actor 运行时配置 3、
+同进程端到端 1、**多进程端到端 2**（同机两进程 / 不同地址模拟两台机器）、
+**三进程端到端 1**（控制面也是独立进程）、**交接端到端 1**、**交接一致性 1**（另一组零失败 + 在跑的写不丢）。
+
+进程类用例会**真的起子进程**，配置与 argfile 生成在
+`crossserver/target/{two,three}-process/<nodeId>/`，失败时把子进程全部输出打进断言消息。
+
+六条 1:1 敏感性验证（改坏一处只红一条）：
 `ShardedCrossServerRouter` 不拒绝 `DRAINING` → 只有 `drainingSlotShouldRejectAsMigrating` 红；
 `CrossShardCoordinator` 关掉本地自裁 → 只有 `staleLeaseShouldFenceLocallyButKeepRenewing` 红；
-`VersionSlot` 允许收尾槽复活 → 只有 `stateMachineShouldBeOneWay` 红。
+`VersionSlot` 允许收尾槽复活 → 只有 `stateMachineShouldBeOneWay` 红；
+网关把传输故障当已投递 → 只有 `deadPortShouldBeUnreachableInsteadOfThrowing` 红；
+网关不区分 `DUPLICATE` → 只有 `duplicateShouldBeNormalResultNotFailure` 红；
+配置把 `gameServer.*` 的解析放到「问题汇总」之后 → 只有地址校验那两条红。
+
+端到端那条的正向证据是「它在真实 MySQL + 真实 gRPC 上跑绿」；反向证据是把
+`ShardedCrossServerRouter` 的归属校验短路后，路由层的两条用例红（端到端仍绿 —— 因为宿主在
+「有租约但没有单元」这条路上还有第二道 `NOT_OWNER`，两道都在才叫真防护）。
+
+多进程用例的反向证据：让 `CrossServerBootstrap` 假装没找到玩法模块 → 两条用例都红，
+而失败消息里带着子进程的真实原因（「一个玩法模块都没找到」）——
+这正是「子进程失败必须可见」那条设计的判据：否则唯一的现象是「等 READY 超时」。
+
+三进程用例的反向证据（开发时真实发生）：控制面 properties 漏了两个必填键时，
+用例立刻红且消息**指名缺哪两个键**（`leadTimeMs` / `prepareByMs`），
+而不是干等 60 秒超时。
+
+## 8.0 部署前必须确认的一件事
+
+`crossserver/src/main/resources/actor/actor_runtime.xml` **必须随包发布**（它已经在 jar 里）。
+2026-12-10 起 `actor-virtual` 也自带一份默认配置（`src/main/resources/actor/actor_runtime.xml`），
+但 crossserver 这份仍然是**生效的那一份**：消费方自己的资源排在 classpath 前面。启动日志会打印
+实际生效的 URL，并列出全部副本（多于 1 份时 WARN）—— 换机器/改打包方式后先看这一行，
+不要假设「我改的那份一定生效」。文件名与位置不能改（`ActorRuntimeConfig` 按固定 classpath 路径加载），
+且**每个已登记的 lane** 都必须声明窗口来源。
 
 ## 8. 发行与游戏服侧（P4）
 
@@ -112,9 +175,40 @@ mvn -B -o -pl crossserver test     # 32 条：版本槽/多期共存 7、入站�
 - 游戏服侧多路网关：`mainserver` 的 `CrossServerRouterGateway`（`-Dcom.zyd.game.crossserver.routerConfigPath`，
   默认关闭）。它按「(purpose, zoneId) → group → owner 节点」在本地路由，收到 `NOT_OWNER` 只做
   限频刷新、**不自动重发**。
+- 回源：通道 A 入站（`user_mail.SourceCommandId` 持久幂等 + `PeerMailDeliverOperation`）与
+  通道 B（复用 `user.item.grant` 的 `commandId` 判重）；跨服侧 `PeerGameServerGateway` 三个通道全接上。
+
+- 端到端四种形态：
+  `CrossServerEndToEndDbTest`（同进程：真库 + 真控制面 gRPC + 真宿主）、
+  `TwoProcessCrossServerTest`（**多进程**：两个 `CrossServerBootstrap` 子进程，覆盖「一台机器多个进程」
+  与「不同地址模拟多台机器」）、
+  `ThreeProcessCrossServerTest`（**控制面也是独立进程**：`WarZonePublishProcess` + 两台宿主）、
+  `SwitchoverCrossServerTest`（**交接时序**：切主 → 原主排空停接客 → 代次 +1 → 新主接手）。
 
 **未完成**
-- `GameServerGateway` 的 peer 实现与 `mainserver` 侧通道 A/B 入站处理器
-  （通道 A 需要先解决「邮件插入的持久幂等」，建议给 `user_mail` 加 `SourceCommandId` 唯一键）；
-- GM 工作台（`gm` API + `gm-web` 页面）；
-- 真实多 JVM 端到端（需要本机 MySQL）。
+- 把游戏服也拉成独立进程（四进程形态）：需要一个「注册为跨服调用方」的游戏服装配；
+  当前游戏服侧由 `CrossServerRouterGatewayTest`（7 条）覆盖路由与 `NOT_OWNER` 刷新。
+- 其余已接线：游戏服侧 `CrossServerRouterGateway` 已经按本地路由表把
+  `purpose / snapshot_version / group_index / owner_epoch / zone_id` 全部放进 context。
+
+## 8.1 交接（切主）依赖的四条判定
+
+都是端到端跑出来的，别在重构时改回去：
+
+| 判定 | 为什么 |
+|---|---|
+| 版本槽 `UNLOADED` 对**命名了组**的请求回 `NOT_OWNER`，不是 `VERSION_MISMATCH` | 交接把某版本最后一组切走后原主立刻卸载；而游戏服只对 `NOT_OWNER` 刷新路由 —— 回 `VERSION_MISMATCH` 会让它一直打到原主、靠后台 30 秒刷新才恢复。（「本进程根本没这个版本」仍是 `VERSION_MISMATCH`） |
+| 续租时「本节点已持有且代次 ≥ 方案代次」放行，即使**承载方案**还写着旧 owner | 方案是意图、租约是事实，交接/接管会让事实超前；不放过就等于新主接手后下一轮被 `FENCE`，交接做废。原主仍抢不回来（它的代次更低） |
+| 交接**只动一个组**：`VersionSlot.drainUnit/flushUnit/releaseUnit`，槽保持 `ACTIVE` | 用整槽 `DRAINING`/`UNLOADED` 表达「一组交接」会把同机同版本的其它组一起停掉且不可自恢复（实测：另一组在一次切换里失败 8 次）。整槽收尾只留给「该期结束」与关服 |
+| 顺序固定：`fence → onDraining → 组级 Actor 屏障 → quiesce() → flush(重试3次) → reportFlushed → releaseUnit` | 少任何一步都要么丢写（刷库早于在跑的写）、要么双写（先报 FLUSHED 再停受理）。刷库失败就**不上报** FLUSHED：该组停在 MIGRATING 且已停接客，下一次续租重试 |
+
+**玩法侧的新契约**：覆写了 `routeActorKey`（按业务实体拆桶）的玩法**必须**覆写
+`WarZoneUnit.quiesce()`，等自己那些桶静默 —— 框架只等得到组级 Actor。
+不覆写的后果是交接刷库看不到桶里在跑的写，新主接管后那部分数据永久丢失。
+
+判据：
+- `VersionSlotTest.handingOffOneGroupShouldKeepSiblingsAndSlotActive`（按组交接只动自己）
+- `HandoffConsistencyCrossServerTest`（真两进程 + 真库）：
+  ① 同机另一组在整个交接窗口**零失败**；② 耗时 2.5 秒的在跑写必须被刷进库里（`flushed >= acked`）；
+  ③ 交接完成后新主服务、原主继续服务另一组。
+- 1:1 敏感性：去掉屏障 → `flushed=0 / acked=1` 红；改回整槽 `drain`+`unload` → 另一组失败 8 次红。

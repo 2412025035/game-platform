@@ -1,21 +1,24 @@
 # actor-virtual 模块约定（artifact `com.zyd.game:actor-virtual`，包 `com.zyd.game.actor`）
 
-> **2026-12-07 更新（Phase 2/3）**：`actor/actor_runtime.xml` 的 `<Common>` / `<Global>` / `<Sworn>` 均已**可选**；
+> **2026-12-07 更新（Phase 2/3）**：`actor/actor_runtime.xml` 的 `<Common>` / `<Global>` / `<Sworn>` 均已 **可选**；
 > 档位属性收敛为 5 个（`maxConcurrentTasks` / `windowFactor` / `maxMessagesPerSchedule` / `mailboxCapacity` / `lifecycle`）；
-> `minWindowFactor` 与 8 个回收微调键已移除（写出来会按未知属性**启动期失败**）。
-> 模块额度不足时由 `ModulePermitGate` 的等待队列唤醒，不再 `parkNanos(1ms)` 轮转。
+> `minWindowFactor` 与 8 个回收微调键已移除（写出来会按未知属性 **启动期失败**）。
+> 模块额度不足时由 `TypePermitGate` 的等待队列唤醒，不再 `parkNanos(1ms)` 轮转。
 > 详见 `platform/docs/actor-improvement-and-config-simplification-plan-2026-12-04.md`。
 >
-> **2026-12-09 定稿（尚未落地，开工前必读）**：执行资源维度将从「按 actor 类型分档位」改为
-> 「按服务等级分 lane」——`ActorRuntimeProfile`（`GLOBAL` / `SWORN`）替换为 `ActorLane`
-> （`CRITICAL` / `NORMAL` / `BEST_EFFORT`），`module` 改名为 `actorType`（只是类型，不再承载额度），
+> **2026-12-10 已落地**：执行资源维度已从「按 actor 类型分档位」改为「按服务等级分 lane」——
+> `ActorRuntimeProfile`（`GLOBAL` / `SWORN`）已删除，替换为 `ActorLane`
+> （`CRITICAL` / `NORMAL` / `BEST_EFFORT`）；`module` 改名为 `actorType`（只是类型，不再承载额度），
 > permit 从类型上移到 lane（**新增 actor 类型零配置**），并新增 `ActorScope` + `closeScope` 用于
-> 按归属域（合服单元）批量关闭 actor。**不保留兼容层**（旧枚举/旧 XML 节点/旧方法名一次性删除）。
-> 完整清单、配置新形态、执行顺序与 12 条敏感性验证见
+> 按归属域（合服单元）批量关闭 actor。**不保留兼容层**（旧枚举/旧 XML 节点/旧方法名已一次性删除）。
+> 当前形态：`ActorTypeEntry(actorType, lane[, cap])`、`TypeRegistry`、`TypePermitGate`、
+> `TypePermitReporter`、`TypePermitStats`、`ActorScopeIndex`；
+> 配置为 `<Common readyQueueCapacity>` + 三个 `<Lane name window|windowFactor ...>` + 可选 `<Type name cap>`。
+> 完整清单、配置新形态与 12 条敏感性验证见
 > **`platform/docs/actor-lane-and-scope-refactor-2026-12-09.md`**。
-> 本文档里所有出现 `ActorRuntimeProfile` / `ModuleActorEntry` / `<Global>` / `<Sworn>` / `<Module>`
-> 的段落，在改造落地后都要按那份文档同步改写（**不要两边各写一份**）。
-本文件登记 `actor-virtual`（**虚拟线程版** Actor 运行时）的**局部约定与踩过的坑**。
+> **本文档下文仍出现 `ActorRuntimeProfile` / `ModuleActorEntry` / `<Global>` / `<Sworn>` / `<Module>`
+> 的段落属于改造前的历史描述**，以本节与那份设计文档为准（T19 的逐段改写待下游迁移完成后进行）。
+本文件登记 `actor-virtual`（ **虚拟线程版** Actor 运行时）的 **局部约定与踩过的坑**。
 跨模块通用的规则见仓库根 `.github/copilot-instructions.md`；两边都涉及同一件事时只写一处、另一处指过来。
 
 > **2026-10-21 改名**：模块目录 `platform/actor` → `platform/actor-virtual`，
@@ -73,24 +76,52 @@ mvn -B install
 **判据**：改完日志配置后，确认 actor 的一行日志（例如 runtime 启动时的额度上报）
 出现在**预期的那一路**输出里，而不是"没报错就算过了"。
 
-## 三、`actor/actor_runtime.xml` 由**消费方**提供，本模块不带
+## 三、`actor/actor_runtime.xml`：本模块**自带默认值**，消费方可覆盖（2026-12-10 变更）
 
 **事实**：`ActorRuntimeConfig` 用
 `Thread.currentThread().getContextClassLoader().getResourceAsStream("actor/actor_runtime.xml")`
-按**固定 classpath 路径**加载，结构必须同时含 `Common` / `Global` / `Sworn` 三个节点。
+按**固定 classpath 路径**加载；结构为 `Common`（可选）+ **每个已登记 lane 一个** `Lane` + 可选 `Type`。
 
-**为什么本模块不在 `src/main/resources` 里放这份配置**：
-同一个 classpath 上同名资源**只有一个能生效**（取决于顺序）。若本模块放一份"默认值"、
-消费方再放一份覆盖，就会出现"到底哪份生效"取决于 jar 顺序 ——
-这正是最该避免的**静默失效**。所以约定是：**本模块不提供该文件，谁用谁提供**。
+**2026-12-10 的变更（推翻本节原先的「本模块不带」）**：配置现在放在
+`src/main/resources/actor/actor_runtime.xml`，随本模块发布。原先的理由是「同名资源只有一个能生效，
+本模块放一份默认值会让『哪份生效』取决于 jar 顺序」—— 这个风险仍在，但处理方式改了：
 
-**代价与它的可见性**：消费方忘了放，启动时会**快速失败**并给出可读信息 ——
-`IllegalStateException: Actor runtime config not found: actor/actor_runtime.xml`
-（结构缺节点、窗口倍数非法、模块额度非法等也一律抛异常，不静默兜底）。
-这是刻意选的失败方式：带着"以为配了其实没生效"的配置跑起来，排查成本远高于启动报错。
+- 模块用例与消费方读的是**同一份文件**，不会再出现「测试那份单独维护、与发布的悄悄分叉」；
+- 消费方在自己模块的 `src/main/resources` 放一份即可覆盖，这是有意的用法；
+- **「哪份生效」变成启动日志里的一行事实**：`ActorRuntimeConfig` 加载前会用
+  `ClassLoader.getResources(...)` 枚举全部副本，一份时打 INFO（`config source: <url>`），
+  多于一份时打 WARN 并列出全部 URL（第一份生效，其余被遮蔽）。
 
-**本模块自己的用例**把配置放在 `src/test/resources/actor/actor_runtime.xml`，
-不放进 `src/main/resources`，避免被当成"默认值"打进 jar。
+**代价**：消费方忘了放配置不会再多一个「找不到文件」的快速失败 —— 现在拿到的是模块默认值。
+所以**消费方必须确认自己的那份真的生效**（看上面那行日志），这是本次变更带来的唯一新增义务。
+
+**默认值里不许放测试专用内容**：`Type` 必须对应一个已登记类型，否则消费方一启动就会因
+「未匹配的 `<Type>`」失败。因此默认值里一条 `Type` 都不写，用例断言「默认配置的 `<Type>` 为空」。
+
+### 三·二、下游新增 lane：三件套 + 两个顺序陷阱（2026-12-10）
+
+lane 的**集合**可扩展（`ActorLane.define`），**语义**仍只由代码决定（见 `LanePolicy`）。
+
+**三件套，缺一不可**：
+
+1. **代码登记**（必须早于任何 Actor* 类被触碰，通常放在入口类的静态初始化块）：
+   ```java
+   static { ActorLane.define("MAIL", LanePolicy.normal()); }
+   ```
+2. **配置补一段**（每个已登记 lane 都必须有，缺了就是启动失败）：
+   `<Lane name="MAIL" window="16" maxMessagesPerSchedule="24"/>`
+3. **类型声明用那个常量**：`new ActorTypeEntry<>("mail", ActorLane.MAIL)`。
+
+**陷阱一：登记晚于配置加载**。`ActorRuntimeConfig` 是静态单例，首次被触碰就加载配置并**冻结**
+登记表；此后 `define` 抛异常（消息会指明「移到入口类静态初始化块」）。
+**陷阱二：`ActorLane` 与 `LaneRegistry` 的静态初始化重入**。内置三个常量必须由 `ActorLane`
+**自己创建**再 `register`，不能让常量走 `define`：否则「配置先加载 → `freeze` → `define` → 创建
+`ActorLane` → 常量又 `define` 同名 lane」会创建出**第二个实例并覆盖**表里的条目，
+而 `ActorLane` 按身份比较，表现为 `actor lane not configured: CRITICAL`。
+2026-12-10 在 `actor-pool` 上实测踩到（虚拟线程版只是恰好先初始化过本类才没暴露）。
+
+**名字约束**：`[A-Z][A-Z0-9_]*` 且 ≤ 16 字符。上限来自 `actor_permit_expansion_log.Profile`
+（`VARCHAR(16)`，存的就是 lane 名），超长会在运行期写扩容审计时才失败。
 
 ### 三·一、**未知节点 / 未知属性一律启动期失败**（2026-11-10）
 
@@ -250,12 +281,12 @@ JPMS 禁止的是**模块**环，不是**包**环。上面那张双向依赖表�
   `ActorRuntimeConfigTest`、`ActorRuntimeXmlResourceTest`）的调用点一个字都不用改；
 - 默认值与哨兵值**不搬**（仍留在 `SharedConfig`）：解析器与模型共用同一份，复制必然漂移。
 
-### 四·七、拆类示范二：`ActorManager` 拆出 `ModuleRegistry`（2026-11-10）
+### 四·七、拆类示范二：`ActorManager` 拆出 `TypeRegistry`（2026-11-10）
 
-**做法**：把"模块登记表 + 额度表 + 预算校验 + 注销守卫"搬到 `ModuleRegistry`
+**做法**：把"模块登记表 + 额度表 + 预算校验 + 注销守卫"搬到 `TypeRegistry`
 （`moduleBindings` / `modulePermits` / `retiredModules` / `modulePermitRegistrationLock` 四件状态一起搬），
 `ActorManager` 只剩"按 module 路由到 runtime + 转发提交 + 观测快照组装"
-（**723 → 536 行**，`ModuleRegistry` 约 400 行）。
+（**723 → 536 行**，`TypeRegistry` 约 400 行）。
 
 **判据（与四·六同一条）**：两类代码的**读者与调用时机**不同 ——
 "额度为什么没生效 / 为什么不让重绑" 与 "消息怎么被路由到哪个 runtime" 是两个问题。
@@ -270,7 +301,7 @@ JPMS 禁止的是**模块**环，不是**包**环。上面那张双向依赖表�
    `releaseModulePermit` / `resetModulePermitPeaks` / `registeredModules`）：用例与入口类的调用点一个字不改。
 
 **结果**：`ActorManager` 与虚拟线程版逐字相同（不在 `MAIN_DIFFERENCES` 里），
-`ModuleRegistry` 也逐字相同 —— 说明这次拆分没有引入模块间分叉。
+`TypeRegistry` 也逐字相同 —— 说明这次拆分没有引入模块间分叉。
 
 ### 四·八、**先量后改**：拆分的准入判据 + 吞吐基准（2026-11-10）
 
@@ -279,7 +310,7 @@ JPMS 禁止的是**模块**环，不是**包**环。上面那张双向依赖表�
 
 **拆分的准入判据（两条都要满足才动）**：
 1. **只允许拆冷路径**。判定方法：问"这段代码每次消息经过吗"。
-   启动期解析（`ActorRuntimeConfigParser`）、模块登记/额度校验（`ModuleRegistry`）都是冷路径 ——
+   启动期解析（`ActorRuntimeConfigParser`）、模块登记/额度校验（`TypeRegistry`）都是冷路径 ——
    前者只在类初始化跑一次，后者只在 `ModuleActorEntry` 构造与首次访问时跑；
 2. **拆分不能新增热路径间接层**。本模块两次拆分后 `ActorManager` 的每次提交仍然是
    "一次 `ConcurrentHashMap.get` 拿绑定 + 一次 `compute` 拿 runtime"，与拆分前**逐操作相同** ——

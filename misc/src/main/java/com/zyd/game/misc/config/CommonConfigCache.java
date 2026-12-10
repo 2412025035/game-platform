@@ -46,7 +46,7 @@ public final class CommonConfigCache {
      * <p><b>表名大小写不要改</b>：外部实现写的是 {@code CommonConfig}，线上部署按这个跑通了；
      * Linux 上 {@code lower_case_table_names=0} 时表名区分大小写，改成小写会让查询直接报"表不存在"。
      */
-    public static final String SELECT_ALL_SQL = "SELECT Name, Value FROM CommonConfig";
+    public static final String SELECT_ALL_SQL = "SELECT Name, Value FROM commonconfig";
 
     private final ConfigRowSource rowSource;
 

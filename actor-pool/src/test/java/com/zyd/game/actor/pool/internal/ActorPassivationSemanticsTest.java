@@ -2,11 +2,11 @@ package com.zyd.game.actor.pool.internal;
 
 import com.zyd.game.actor.pool.ActorKey;
 import com.zyd.game.actor.pool.ActorMessage;
-import com.zyd.game.actor.pool.ActorRuntimeProfile;
+import com.zyd.game.actor.pool.ActorLane;
 import com.zyd.game.actor.pool.ActorShutdownDisposition;
 import com.zyd.game.actor.pool.ManagedActor;
 import com.zyd.game.actor.pool.PassivationOutcome;
-import com.zyd.game.actor.pool.StatefulModuleActorEntry;
+import com.zyd.game.actor.pool.StatefulActorTypeEntry;
 
 import org.junit.After;
 import org.junit.Test;
@@ -43,7 +43,7 @@ public class ActorPassivationSemanticsTest {
     @After
     public void tearDown() {
         try {
-            ActorManager.INSTANCE.unregisterModule(MODULE, RetryingEntry.class);
+            ActorManager.INSTANCE.unregisterType(MODULE, RetryingEntry.class);
         } catch (RuntimeException ignored) {
             // 未绑定该入口类 → 忽略
         }
@@ -132,7 +132,7 @@ public class ActorPassivationSemanticsTest {
         CompletableFuture<Integer> removed = new CompletableFuture<>();
         Thread unloader = new Thread(() -> {
             try {
-                removed.complete(entry.shutdownModule());
+                removed.complete(entry.shutdownType());
             } catch (Throwable t) {
                 removed.completeExceptionally(t);
             }
@@ -154,7 +154,7 @@ public class ActorPassivationSemanticsTest {
             unloader.join(TimeUnit.SECONDS.toMillis(10L));
             assertEquals("卸载应报告摘除了 1 个邮箱", 1, removed.get(10L, TimeUnit.SECONDS).intValue());
         } finally {
-            // 断言失败时也必须把卸载线程收干净：它还在跑 shutdownModule（摘邮箱、注销模块），
+            // 断言失败时也必须把卸载线程收干净：它还在跑 shutdownType（摘邮箱、注销模块），
             // 而本类的用例共享 GLOBAL runtime —— 留一个在跑的卸载线程会污染下一条用例。
             // 实测（2026-09-28 敏感性验证）：本用例提前失败后，
             // 下一条 shouldRearmFinalPassivationAfterNewWorkArrives 跟着红，看起来像"缺陷影响了两条"。
@@ -353,7 +353,7 @@ public class ActorPassivationSemanticsTest {
     }
 
     private static ActorRuntime globalRuntime() {
-        ActorRuntime runtime = ActorRuntimeTestSupport.runtimesOf(ActorManager.INSTANCE).get(ActorRuntimeProfile.GLOBAL);
+        ActorRuntime runtime = ActorRuntimeTestSupport.runtimesOf(ActorManager.INSTANCE).get(ActorLane.NORMAL);
         assertNotNull("GLOBAL runtime 应存在", runtime);
         return runtime;
     }
@@ -372,11 +372,11 @@ public class ActorPassivationSemanticsTest {
     /**
      * 首次 passivation 失败、之后成功的入口（模拟落库瞬时故障）。
      */
-    private static final class RetryingEntry extends StatefulModuleActorEntry<ManagedActor> {
+    private static final class RetryingEntry extends StatefulActorTypeEntry<ManagedActor> {
         private final AtomicInteger attempts;
 
         private RetryingEntry(AtomicInteger attempts) {
-            super(MODULE, ActorRuntimeProfile.GLOBAL, ManagedActor.class, 2);
+            super(MODULE, ActorLane.NORMAL, ManagedActor.class, 2);
             this.attempts = attempts;
         }
 

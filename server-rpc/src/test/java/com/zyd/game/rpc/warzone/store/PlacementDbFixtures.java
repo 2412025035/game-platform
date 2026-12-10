@@ -15,7 +15,7 @@ import com.zyd.game.misc.warzone.placement.PlacementSnapshot;
  * 承载 / 租约真实库用例的共用夹具。
  *
  * <p><b>为什么单独一个类</b>：两张表（{@code cross_placement_*}、{@code cross_shard_lease}）
- * 的用例互相借用（发布守卫要造一条活租约、租约接管要先有方案），各写一份 plan 构造与清理，
+ * 的用例互相复用（发布守卫要造一条活租约、租约接管要先有方案），各写一份 plan 构造与清理，
  * 迟早一边改了列、另一边还在删旧表。清理必须按 purpose 删干净，否则下一个用例会读到上一轮的租约
  * —— 那会表现成「接管用例偶发失败」，很难指向真正原因。
  *

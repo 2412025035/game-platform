@@ -65,6 +65,8 @@
 | **决定某张表能不能延迟刷 / 新增一张需要缓存的表 / 改落库顺序** | **`docs/storage-modes.md`**（三种写模式、决策树、不变量、outbox、崩溃窗口、新增表的步骤） |
 | **加/改策划配置表（物品、武将、掉落…），或决定某份配置该放文件还是数据库** | **`docs/config-strategy.md`**（三层分法、Excel 表头约定、拆分粒度、校验清单、产物规范）+ **`export/luban/README.md`**（Luban 工程结构、加表流程、导出命令）；服务端怎么接：`-Dcom.zyd.game.configDir`，见 `mainserver/docs/own-engine-deployment.md` §4.4 |
 | **运营参数：改一个值 / 一键发布一份 `params.jsonl` / 排查「推了没生效」** | `docs/user-guide.md` §3.5a（导出与发布三条路径）+ §4.3（GM 接口与配置键）+ `docs/database-schema.md` §4.6e（三张表与各自的写者）+ `misc` 的 `com.zyd.game.misc.configparam.publish` 包注释（两个写入器的分工） |
+| **GM 可改的通用配置该放哪层（环境 / 业务 / 活动运行参数）、哪些项不能进库** | **`docs/config-strategy.md` §9.3**（ENV / BIZ 两类 Scope 的定稿：生效方式、`RestartRequired`、`ValueType`、禁止进库清单、版本行轮询）。这是唯一出处，`database-schema.md` §4.6e 只指过来 |
+| **GM 上传「导出后的表」整表替换活动参数表** | `docs/user-guide.md` §4.3 的「读表刷库」+ `gm` 的 `com.zyd.game.gm.tablerefresh` 包注释（表名=文件名、列严格匹配、一表一事务） |
 | **部署 mainserver（自有引擎）** | `mainserver/docs/own-engine-deployment.md`（五个 yaml + 七个 `-D` + 判据 + 回滚） |
 | **起一个生产 mainserver 进程** | `mainserver/src/main/dist/mainserver.bat` / `.sh`（部署根布局、环境变量都写在脚本头部；说明见 `own-engine-deployment.md` §5） |
 | 知道第三方代码从哪来、什么许可 | `THIRD-PARTY-LICENSES.md`（本目录下；KCP 是 MIT 移植） |

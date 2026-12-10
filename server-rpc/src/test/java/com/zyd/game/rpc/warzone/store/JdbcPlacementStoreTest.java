@@ -98,7 +98,7 @@ public class JdbcPlacementStoreTest {
 
         PlacementSnapshot latest = store.latest(purpose, SNAPSHOT).orElseThrow();
         assertEquals(1L, latest.placementVersion());
-        assertEquals(1L, latest.snapshotVersion());
+        assertEquals(SNAPSHOT, latest.snapshotVersion());
         assertEquals("cross-1", latest.placements().get(0).ownerNodeId());
         assertEquals(1L, latest.placements().get(0).ownerEpoch());
         assertTrue("读回的方案摘要必须自洽", latest.digestMatches());

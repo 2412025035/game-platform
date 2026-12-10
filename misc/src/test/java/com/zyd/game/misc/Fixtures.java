@@ -9,7 +9,7 @@ import com.zyd.game.misc.warzone.RemainderPolicy;
 import com.zyd.game.misc.warzone.WarZoneRule;
 import com.zyd.game.misc.zone.ZoneDefinition;
 import com.zyd.game.misc.zone.ZoneDirectorySnapshot;
-import com.zyd.game.misc.zone.ZoneResourceDefinition;
+import com.zyd.game.misc.zone.ZoneUnitDefinition;
 import com.zyd.game.misc.zone.ZoneStatus;
 
 /**
@@ -51,19 +51,19 @@ public final class Fixtures {
         for (ZoneDefinition zone : zones) {
             byResource.computeIfAbsent(zone.resourceId(), key -> new ArrayList<>()).add(zone.zoneId());
         }
-        List<ZoneResourceDefinition> resources = new ArrayList<>();
-        byResource.forEach((resourceId, zoneIds) -> resources.add(new ZoneResourceDefinition(resourceId, zoneIds)));
+        List<ZoneUnitDefinition> resources = new ArrayList<>();
+        byResource.forEach((resourceId, zoneIds) -> resources.add(new ZoneUnitDefinition(resourceId, zoneIds)));
         return new ZoneDirectorySnapshot(version, createdAtMs, List.of(zones), resources);
     }
 
     /** 显式给单元（用于构造非法目录：未知 zoneId、同一 zoneId 属于两个单元）。 */
     public static ZoneDirectorySnapshot directoryWith(long version, long createdAtMs, List<ZoneDefinition> zones,
-                                                      List<ZoneResourceDefinition> resources) {
+                                                      List<ZoneUnitDefinition> resources) {
         return new ZoneDirectorySnapshot(version, createdAtMs, zones, resources);
     }
 
-    public static ZoneResourceDefinition resource(int resourceId, Integer... zoneIds) {
-        return new ZoneResourceDefinition(resourceId, List.of(zoneIds));
+    public static ZoneUnitDefinition resource(int resourceId, Integer... zoneIds) {
+        return new ZoneUnitDefinition(resourceId, List.of(zoneIds));
     }
 
     public static WarZoneRule.ExplicitList explicit(String purpose, String periodKey, long ruleVersion,

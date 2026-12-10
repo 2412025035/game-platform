@@ -5,6 +5,7 @@ import { api, describeError } from "../api.js";
 import { t } from "../i18n.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+const HOUR_MS = 60 * 60 * 1000;
 
 const rows = ref([]);
 const error = ref(null);
@@ -15,12 +16,27 @@ const disabled = ref(false);
 const dialogVisible = ref(false);
 const submitting = ref(false);
 const dialogError = ref(null);
-const form = reactive({ table: "", key: "", value: "", reason: "", expireAt: null });
+const form = reactive({ table: "", key: "", value: "", reason: "" });
 
 const hasRows = computed(() => rows.value.length > 0);
 
-function defaultExpire() {
-  return new Date(Date.now() + DAY_MS);
+/**
+ * 「已生效多久」的人读文本。
+ *
+ * 覆盖不再有到期时刻（2026-12-10），所以「忘了撤销」是唯一残留的风险 ——
+ * 这条文案就是让人一眼看出来：活了 30 天的覆盖与刚写 5 分钟的覆盖，处置方式完全不同。
+ */
+function formatAge(ms) {
+  if (ms === null || ms === undefined) {
+    return "—";
+  }
+  if (ms >= DAY_MS) {
+    return t("params.ageDays", { days: Math.floor(ms / DAY_MS) });
+  }
+  if (ms >= HOUR_MS) {
+    return t("params.ageHours", { hours: Math.floor(ms / HOUR_MS) });
+  }
+  return t("params.ageMinutes", { minutes: Math.max(1, Math.floor(ms / 60000)) });
 }
 
 function formatMs(ms) {
@@ -58,7 +74,6 @@ function openOverride(row) {
   form.key = row.key;
   form.value = row.effectiveValue ?? "";
   form.reason = "";
-  form.expireAt = defaultExpire();
   dialogError.value = null;
   dialogVisible.value = true;
 }
@@ -74,7 +89,6 @@ async function submitOverride() {
     await api.overrideParam(form.table, form.key, {
       value: String(form.value),
       reason: form.reason,
-      expireAtMs: form.expireAt ? form.expireAt.getTime() : null,
     });
     ElMessage.success(t("params.saved", { table: form.table, key: form.key }));
     dialogVisible.value = false;
@@ -164,7 +178,7 @@ onMounted(load);
           <template v-if="row.overridden">
             <div class="mono">{{ row.overrideValue }}</div>
             <div class="muted">{{ row.operator }} · {{ row.reason || t("params.noReason") }}</div>
-            <div class="muted">{{ t("params.expiresAt", { time: formatMs(row.expireAtMs) }) }}</div>
+            <div class="muted">{{ t("params.overrideSince", { time: formatMs(row.overrideAtMs), age: formatAge(row.overrideAgeMs) }) }}</div>
           </template>
           <span v-else class="muted">—</span>
         </template>
@@ -200,10 +214,7 @@ onMounted(load);
           <el-input v-model="form.reason" maxlength="255" show-word-limit
                     :placeholder="t('params.reasonPlaceholder')" />
         </el-form-item>
-        <el-form-item :label="t('params.expireAt')">
-          <el-date-picker v-model="form.expireAt" type="datetime"
-                          :placeholder="t('params.expireAtPlaceholder')" />
-        </el-form-item>
+        <div class="muted" style="padding-left: 96px">{{ t("params.permanentHint") }}</div>
       </el-form>
       <template #footer>
         <el-button @click="dialogVisible = false">{{ t("common.cancel") }}</el-button>

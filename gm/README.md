@@ -59,14 +59,16 @@ GM 管理端**后端**。独立进程、纯 API，Spring Boot 4.2 + JDK 25。
   `GET /api/gm/config-params?table=` 看 base 与覆盖（`GM_VIEWER`），
   `PUT /api/gm/config-params/{table}/{key}` 设覆盖、`DELETE .../{table}/{key}` 撤销（`GM_OPERATOR`）。
   覆盖那条只写 `platform_config`.`config_override`，写要过 `gm.params.hotfix-keys`
-  白名单（不在里面回 403 并说明「该键由导出管，需发版」）；覆盖必须带到期时刻（默认 24 小时、
-  最长 30 天）；撤销不删行。**默认关闭**（`gm.params.enabled=false`），关着时接口不存在（404）。
+  白名单（不在里面回 403 并说明「该键由导出管，需发版」）；**覆盖长期生效、没有到期时刻**
+  （2026-12-10 删掉 `ExpireAtMs`），要恢复 base 只能显式撤销，列表会显示「写入时刻 · 已生效多久」；
+  撤销不删行。**默认关闭**（`gm.params.enabled=false`），关着时接口不存在（404）。
   **一键发布**（`POST /api/gm/config-params/publish`，`GM_OPERATOR`，默认关闭）：
   读一份 `params.jsonl`（上传 `file`，或 `path` 读 GM 主机上已有的文件，只允许
-  `gm.params.publish.allowed-roots` 之内的路径），写 `config_param` 的 base + 一条
-  `config_param_publish` 记录，然后逐台调对端 `reload.config`（`params=true`）让游戏服立刻重读。
+  `gm.params.publish.allowed-roots` 之内的路径），**整表替换** base：写变化行 + 删掉文件里没有的旧键 +
+  一条 `config_param_publish` 记录，然后逐台调对端 `reload.config`（`params=true`）让游戏服立刻重读。
   **默认 dry-run**（先看差量与被覆盖遮蔽的键）；`dryRun=false` 才写。`force=true` 表示
   「即使没有变化也通知」（补通知：参数已是最新、但有台服漏收通知时用，不写库）。
+  `prune=true`（默认）= 整表替换（文件里没有的键删掉）；**只传单表时传 `prune=false`**，否则会删掉其它表的键。
   两个开关必须同时打开（`gm.params.publish.enabled` + `gm.params.enabled`），
   只开一个会在启动期失败并指名缺哪个键；
 - **actor 额度扩容记录（2026-12-08）**：`GET /api/gm/actor-permits/expansions?module=&fromMs=&toMs=&limit=&offset=`
@@ -90,6 +92,20 @@ GM 管理端**后端**。独立进程、纯 API，Spring Boot 4.2 + JDK 25。
   共用口令 `gm.config-tables.apply.token`，单台超时 `gm.config-tables.apply.deadline-ms`（默认 2000，必须为正）。
   **默认关闭**（`gm.config-tables.enabled=false`），关着时接口 404；
   配了 `gm.config-tables.jdbc.url` 却不配 `gm.config-tables.env` 会**拒绝启动**（不猜环境）；
+  **热更边界（2026-12-10 明确，随应答 `scopeNote` 一起回给页面）**：
+  只替换**清单里列出的表**（当前 `currency` / `stuff`），其余策划配置还没纳入内容表产物，
+  改它们仍要发版；而且只对**按库加载内容表**的进程生效（`configSource=db`，默认），
+  `configSource=file` 的进程会回 `UNSUPPORTED_TABLES`，`apply` 的逐台结论里会附带
+  「重试无效，请在目标服执行 `reload_tables <目录> persist`」这条处置建议；
+- **读表刷库（2026-12-10）**：`POST /api/gm/table-reload`（`GM_OPERATOR`，multipart，一个或多个
+  `<表名>.json`）。**文件名就是物理表名**（导出侧保证英文同名），一个活动可以有多张表、列数不同。
+  逐表整表替换（一表一事务：`DELETE` + 批量 `INSERT`；`[]` = 清空该表），写入前做三重校验
+  （表在 `gm.table-reload.tables` 白名单里、文件列都在目标表里存在、表的必填列都在文件里），
+  任何一张表不过就**整体拒绝**；执行阶段逐表给 `ok/failed`，已提交的表不回滚。
+  **默认 dry-run**（先看每张表将写几行、删几行）。配置：`gm.table-reload.enabled`（默认 false）、
+  `.jdbc.*`（目标库）、`.tables`（白名单，**空 = 一个都不许刷**）、`.max-bytes`；
+  记录写 `platform_config.table_reload_log`（用 `gm.params.jdbc` 的连接池，所以两个开关必须同开）。
+  边界与失败语义见 `gm/README.md` 与本包的 `package-info`；
 - **奖励邮件（2026-11-30；2026-12-03 改走 outbox；2026-12-04 邮件 id 改按用户分配）**：
   `POST /api/gm/mails` 发邮件（`GM_OPERATOR`）、
   `POST /api/gm/mails/{outboxId}/withdraw` 撤回（`GM_OPERATOR`）、

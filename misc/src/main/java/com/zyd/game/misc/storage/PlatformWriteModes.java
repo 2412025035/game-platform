@@ -68,6 +68,15 @@ public final class PlatformWriteModes {
                 WriteSemantics.APPEND, 0L,
                 "运营参数发布记录：每次一键发布一行，只追加；与 base 同一个事务写入，事后按批次追责");
 
+        // 11-platform-config：GM 可改的通用配置（2026-12-10，config-strategy §9.3）。
+        // 写侧是 GM/export 的单条 SQL，读侧有周期刷新；延迟刷会让「GM 改完、游戏服读到旧值」
+        // 的时间窗不可控，所以三张表都 IMMEDIATE。
+        immediate("app_config", "通用配置：GM/export 单条写入，读侧按版本号周期刷新");
+        immediate("app_config_version", "通用配置版本行：与 app_config 同事务 +1，读侧靠它判断是否拉全量");
+        TableWritePolicy.registerIfAbsent("app_config_publish", WriteMode.IMMEDIATE,
+                WriteSemantics.APPEND, 0L,
+                "通用配置发布记录：每次一键发布一行，只追加；事后按批次追责");
+
         // 13-platform-gm：GM 审计与受理状态机。
         TableWritePolicy.registerIfAbsent("gm_audit_log", WriteMode.IMMEDIATE,
                 WriteSemantics.APPEND, 0L, "GM 操作审计：留痕必须立刻可查");
@@ -80,6 +89,10 @@ public final class PlatformWriteModes {
                 WriteSemantics.APPEND, 0L,
                 "actor 额度扩容记录：每行一次已发生的扩容，只追加；GM 只读展示，不参与业务判定");
         immediate("gm_item_command", "发放受理状态机：跨进程按命令查状态，同一行会被更新");
+        // 读表刷库记录（2026-12-10）：GM 每次上传的每张表一行，只追加。
+        TableWritePolicy.registerIfAbsent("table_reload_log", WriteMode.APPEND_ONLY,
+                WriteSemantics.APPEND, 0L,
+                "读表刷库记录：每张表一行，只追加；与数据刷新不是同一个事务，所以写失败要单独告警");
         immediate("user_mail_outbox", "GM 发信 outbox：状态机会更新同一行，跨进程可见");
 
         // 20-player-schema：玩家资产与邮箱。

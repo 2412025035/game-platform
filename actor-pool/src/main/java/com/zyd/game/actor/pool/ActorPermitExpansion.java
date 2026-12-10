@@ -1,45 +1,45 @@
 package com.zyd.game.actor.pool;
 
 /**
- * 一次<b>额度扩容</b>的既成事实（不可变快照）。它同时是日志的内容与监听器的入参 ——
- * 两条出口共用一份字段，避免"日志说扩到 128、库里写的是 96"这种对不上的情况。
+ * 一次<b>lane 窗口扩容</b>的既成事实（不可变快照）。它同时是日志的内容与监听器的入参 ——
+ * 两条出口共用一份字段，避免「日志说扩到 128、库里写的是 96」这种对不上的情况。
  * <p>
- * <b>谁会产生它</b>：{@code ModulePermitReporter} 的每次周期上报中，某模块本周期
- * {@code denied > 0} 且模块声明了 {@link ActorPermitExpansionPolicy} 时（见
- * {@code ModuleRegistry#tryExpandPermit}）。
+ * <b>谁会产生它</b>：{@code TypePermitReporter} 的每次周期上报中，某类型本周期
+ * {@code denied > 0} 且该类型声明了 {@link ActorPermitExpansionPolicy} 时
+ * （见 {@code ActorManager#tryExpandLaneWindow}）。
  * <p>
- * <b>为什么带上 {@code deniedInWindow}</b>：{@code fromPermit -> toPermit} 只说"变了"，
- * 而"为什么变"必须能回看 —— 判据只有一条（见 {@code ModulePermitReporter} 的判据词典）：
- * 本周期确实有 N 次拿不到额度。没有这个数字，事后无法区分"因为被拒而扩"与"因为配置改而变"。
+ * <b>为什么扩的是 lane 窗口而不是类型 cap</b>：window 是 lane 的唯一上限，扩容它才有意义；
+ * cap 是「热点限流」，扩容它等于取消限流。需要更多容量的类型，正确做法是调大 cap（配置）
+ * 或换 lane（改代码）。
  * <p>
- * <b>{@code toPermit} 可能小于 {@code policy.nextPermit(fromPermit)}</b>：扩容被
- * 「该档位 {@code Σ(额度) <= 窗口}」夹住时会被夹到窗口余量。这正是要把它记录下来的原因 ——
- * 被夹住意味着"窗口已经分完"，再想扩容只能去抬窗口，而不是继续调这个模块。
+ * <b>为什么带上 {@code deniedInWindow}</b>：{@code fromWindow -> toWindow} 只说「变了」，
+ * 而「为什么变」必须能回看 —— 判据只有一条：本周期确实有 N 次拿不到额度。
+ * <p>
+ * <b>{@code toWindow} 可能小于 {@code policy.nextPermit(fromWindow)}</b>：扩容被
+ * {@code windowMax}（默认 {@code window × 4}）夹住时会取较小值。这正是要把它记录下来的原因 ——
+ * 被夹住意味着「已经到硬上限」，再想扩容只能改配置，而不是继续调策略。
  *
- * @param module         模块名
- * @param profile        该模块所属 runtime 档位
- * @param fromPermit     扩容前额度
- * @param toPermit       扩容后额度
- * @param deniedInWindow 触发这次扩容的本周期"拿不到额度"次数（精确计数，不是采样）
- * @param maxPermits     模块自己声明的额度上限（{@link ActorPermitExpansionPolicy#maxPermits()}）
+ * @param lane           被扩容的 lane
+ * @param fromWindow     扩容前窗口
+ * @param toWindow       扩容后窗口
+ * @param deniedInWindow 触发这次扩容的本周期「拿不到额度」次数（精确计数，不是采样）
+ * @param windowMax      该 lane 的窗口硬上限（{@code window × 4}）
  */
 public record ActorPermitExpansion(
-        String module,
-        ActorRuntimeProfile profile,
-        int fromPermit,
-        int toPermit,
+        ActorLane lane,
+        int fromWindow,
+        int toWindow,
         long deniedInWindow,
-        int maxPermits
+        int windowMax
 ) {
 
     /**
      * 一行摘要。日志与落库都从这里取措辞，避免两处各写一句。
      */
     public String summary() {
-        return "module=" + module
-                + ", profile=" + profile
-                + ", permit=" + fromPermit + "->" + toPermit
-                + ", maxPermits=" + maxPermits
+        return "lane=" + lane
+                + ", window=" + fromWindow + "->" + toWindow
+                + ", windowMax=" + windowMax
                 + ", deniedInWindow=" + deniedInWindow;
     }
 }

@@ -149,24 +149,33 @@ mvn -B -pl ops-toolkit test
 | 4 | `getZoneResourceId()` → `getZoneUnitId()` | 19 文件 |
 | 5 | `ZoneResourceId` → `ZoneUnitId`（参数/局部变量） | 25 文件 |
 | 6 | `zoneResource` → `zoneUnit`（字段/变量） | 6 文件 |
-| 7 | 文档与 SQL 注释（`docs` 55 处、`db` 19 处） | 见 §10.2 |
+| 7 | DB 定义与 SQL（`db/schema/05`、`06`、`92`，`db/test-fixtures/95`、`97`）+ Java 里的 SQL 字符串与 JDBC 列标签 + 文档（`docs` 55 处、`db` 19 处） | 见 §10.2 |
 
 **不改**（写进代码注释，避免后人误改）：
 
-- DB 表 `ZoneResource`（`resource` 库）
-- `game_unit_lease.ZoneResourceId` 列名
-- `ZoneResource.NodeId` 列名
-- `resourceDb` / `ResourceDbInitializer`
+- `resourceDb` / `ResourceDbInitializer` / 库名 `resource`
 - `misc.zone.ZoneDefinition`
+- `ZoneResourcePropKey`（常量**值**是持久化 key，改类名无收益）
+- `GlobalZoneResource` 等已删除的旧类型（只在 javadoc 的 `{@code}` 里被提到）
+
+**2026-12-10 修订**：本节原先写「DB 表 `ZoneResource`、列 `ZoneResourceId` / `NodeId` 不改（外部契约）」。
+用户推翻该条 —— 那三张表由 `platform/db/schema/05`、`06` **自己建**，不存在改别人仓库的问题；
+而保留「Java 叫 `ZoneUnit`、DB 叫 `ZoneResource`」的代价是每读一行代码都要靠记忆对齐两个名字。
+现已统一改名为表 `zoneunit`、列 `ZoneUnitId`，已有库执行
+`db/history/2026-12-10/99-rename-zone-resource-to-zone-unit.sql`。理由见设计文档 §10.4。
 
 **验收**：
 
 ```powershell
 mvn -B -pl misc,mainserver,server-rpc,ops-toolkit test-compile
-Get-ChildItem -Recurse -Filter *.java platform | Select-String '\bZoneResource\b' -CaseSensitive
+Get-ChildItem -Recurse -File platform -Include *.java,*.sql,*.md |
+  Where-Object { $_.FullName -notmatch '\\target\\' } |
+  Select-String 'ZoneResource|zoneresource|zoneResource' -CaseSensitive
 ```
 
-预期：编译 0 错误；Java 侧残留 0（DB 注释除外，需逐条确认是表名/列名）。
+预期：编译 0 错误；四处（Java / SQL / 当前状态文档）残留 0。
+**只跑编译不够**：SQL 字符串与列标签是运行期契约，编译永远不报错（本轮实测自伤一次），
+必须靠上面的 grep 与真实库用例（`ZoneHotReloadWithRealDatabaseTest` / `JdbcZoneDirectorySourceTest`）验证。
 
 **风险**：触碰 70+ 文件，必须避开并行 agent 改动。若并行改动未收尾，T02 延后到 Phase 5 之前完成即可（T15 依赖它）。
 
@@ -278,7 +287,7 @@ mvn -B -pl actor-virtual,actor-pool install -DskipTests
 | 新增 lane 名白名单校验（未知名字启动失败 + 候选名） | 新方法 `validateLaneName` |
 | `window` 与 `windowFactor` 二选一校验 | 新方法 `validateWindowSource` |
 | `<Type>` 只允许 `name` / `cap` | `allowedAttributes()` |
-| `Σ(type cap) <= lane window` | `ActorRuntimeConfig` 构造期或 `ModuleRegistry` 登记期 |
+| `Σ(type cap) <= lane window` | `ActorRuntimeConfig` 构造期或 `TypeRegistry` 登记期 |
 
 **`ActorRuntimeConfig` 公开方法改动**：
 
@@ -395,7 +404,7 @@ mvn -B -pl actor-virtual,actor-pool test -Dtest=ActorKeyTest
 | `ActorManager.moduleOf(actorId)` | `ActorManager.actorTypeOf(actorId)` |
 | `registerModule` / `unregisterModule` | `registerType` / `unregisterType` |
 
-**注意**：`ActorParityWithVirtualTest` 的差异表**文件名**要同步（`ModuleActorEntry.java` 已改，`ModuleRegistry` / `ModulePermitGate` / `ModulePermitReporter` 也要改表项）。
+**注意**：`ActorParityWithVirtualTest` 的差异表**文件名**要同步（`ModuleActorEntry.java` 已改，`TypeRegistry` / `TypePermitGate` / `ModulePermitReporter` 也要改表项）。
 
 **验收**：
 
@@ -457,7 +466,7 @@ mvn -B -pl actor-virtual,actor-pool test
 |---|---|
 | 目标 | 只有显式 cap 才参与求和，未声明的不占额度 |
 | 依赖 | T08 |
-| 涉及文件 | `TypeRegistry`（原 `ModuleRegistry`）、`ActorRuntimeConfig` |
+| 涉及文件 | `TypeRegistry`（原 `TypeRegistry`）、`ActorRuntimeConfig` |
 | 规模 | 3 文件 / 模块 |
 
 **改动**：
@@ -782,11 +791,11 @@ mvn -B -pl actor-virtual,actor-pool,engine,mainserver,crossserver,windowbench,en
 | 任务 | 文件 |
 |---|---|
 | T03 | 新增 `ActorLane`；删 `ActorRuntimeProfile`；改 `ActorRuntimeConfig`、`ActorRuntimeConfigParser`、`ActorRuntimeMonitor`、`ActorRuntimeStats`、`ModuleActorEntry`、`StatefulModuleActorEntry`、`ActorPermitExpansion`、`module-info`、`package-info` |
-| T03 | internal：`ActorManager`、`ActorRuntime`、`ActorRuntimeFactory`、`ActorRuntimeDefaults`、`ActorRuntimeObservability`、`ActorRuntimeObservabilityPort`、`ActorControlPlane`、`ModuleRegistry`、`ModulePermitGate`、`ModulePermitReporter` |
+| T03 | internal：`ActorManager`、`ActorRuntime`、`ActorRuntimeFactory`、`ActorRuntimeDefaults`、`ActorRuntimeObservability`、`ActorRuntimeObservabilityPort`、`ActorControlPlane`、`TypeRegistry`、`TypePermitGate`、`ModulePermitReporter` |
 | T04 | `ActorRuntimeConfig`、`ActorRuntimeConfigParser`（两模块）+ 3 个 XML |
 | T05 | `ModuleActorEntry` → `ActorTypeEntry`、`StatefulModuleActorEntry` → `StatefulActorTypeEntry`、`package-info` |
 | T06 | `ActorKey` |
-| T07 | `ModuleRegistry` → `TypeRegistry`、`ModulePermitGate` → `TypePermitGate`、`ModulePermitReporter` → `TypePermitReporter`、`ModulePermitStats` → `TypePermitStats`、`ActorManager` |
+| T07 | `TypeRegistry` → `TypeRegistry`、`TypePermitGate` → `TypePermitGate`、`ModulePermitReporter` → `TypePermitReporter`、`ModulePermitStats` → `TypePermitStats`、`ActorManager` |
 | T08 | `ActorTypeEntry`、`StatefulActorTypeEntry` |
 | T09 | `TypeRegistry`、`ActorRuntimeConfig` |
 | T10 | `ActorPermitExpansion`、`ActorPermitExpansionPolicy`、`ActorPermitExpansionListener`、`ActorRuntime`、`ActorControlPlane` |

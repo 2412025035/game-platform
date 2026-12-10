@@ -159,7 +159,7 @@ public class UdpInboundHandler extends SimpleChannelInboundHandler<DatagramPacke
             // 等于让**伪造源地址**能把字节写入别人的累积器，受害者下一个合法数据报就拼出半截帧 ——
             // 而旧实现对半截帧的处置是"关会话"，于是一条坏数据报就能踢掉任意玩家
             // （engine 文档 §二十·八）。wrap 之后字节不跨数据报留存，这条路径不存在。
-            remaining = AbstractInboundHandler.dispatchFramesOnly(server, LOG_TAG, session, packet.content());
+            remaining = AbstractInboundHandler.dispatchFramesOnly(server, sessionManager, LOG_TAG, session, packet.content());
         } catch (Throwable t) {
             // 长度前缀非法（IllegalInByteNumException）、或处理器在处理这个数据报时抛异常：
             // 只丢**这个数据报**，绝不关会话。理由与上面同一条 —— 源地址可伪造，

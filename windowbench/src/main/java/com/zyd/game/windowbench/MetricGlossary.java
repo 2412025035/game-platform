@@ -62,7 +62,7 @@ public final class MetricGlossary {
                     "邮箱打满后提交被拒绝（或被丢弃）的次数。",
                     "正常水位必须是 0。>0 说明提交速率已超过消费能力，此时测的是“被拒绝的负载”。"),
             new Entry("profile", "档位",
-                    "被测模块的 ActorRuntimeProfile（GLOBAL / SWORN …）。",
+                    "被测模块的 ActorLane（GLOBAL / SWORN …）。",
                     "不同档位窗口独立，数字不可混在一张表里比较。"),
             new Entry("adapter", "负载来源",
                     "内置模拟负载，或真实业务适配器类名。",
@@ -151,7 +151,7 @@ public final class MetricGlossary {
                     "只有 1 档时给不出趋势，实测边界与退化起点会落空（报告会标注）。"),
 
             // advise 命令出的“模块额度建议”表
-            new Entry("模块", "模块名", "actor 模块名（与 ModuleActorEntry 登记的一致，也是 actorId 的第一段）。",
+            new Entry("模块", "模块名", "actor 模块名（与 ActorTypeEntry 登记的一致，也是 actorId 的第一段）。",
                     "写错模块名的表现是“覆盖没生效、额度还是默认值”—— 参照启动日志里的 module permit ready 行核对。"),
             new Entry("目标QPS", "目标到达率 λ", "该模块每秒需要处理多少条消息（来自业务埋点/线上统计，不是压测端猜的）。",
                     "λ 是总额度需求的主因：它翻倍，所需额度基本也翻倍。"),
@@ -326,7 +326,7 @@ public final class MetricGlossary {
                 "Number of submissions rejected (or dropped) after the mailbox filled up.",
                 "The normal level must be 0. Above 0 means the submission rate exceeds consumption, so what was measured is the rejected load.");
         en(map, "profile", "Profile",
-                "ActorRuntimeProfile of the measured module (GLOBAL / SWORN ...).",
+                "ActorLane of the measured module (GLOBAL / SWORN ...).",
                 "Windows differ per profile; numbers must not be compared in one table.");
         en(map, "adapter", "Load source",
                 "Built-in simulated load, or the real business adapter class name.",
@@ -428,7 +428,7 @@ public final class MetricGlossary {
                 "How many player-count profiles this sweep covered.",
                 "A single profile gives no trend; measured boundary and degradation point will be empty (the report flags it).");
         en(map, "模块", "Module",
-                "Actor module name (as registered in ModuleActorEntry, also the first segment of actorId).",
+                "Actor module name (as registered in ActorTypeEntry, also the first segment of actorId).",
                 "A wrong module name shows up as override did not take effect, permits stayed at defaults - check the module permit ready line in the startup log.");
         en(map, "目标QPS", "Target arrival rate lambda",
                 "Messages per second this module must handle (from business metrics/online stats, not guessed by the benchmark).",

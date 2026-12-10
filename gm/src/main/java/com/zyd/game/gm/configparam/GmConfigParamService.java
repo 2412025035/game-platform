@@ -10,7 +10,7 @@ import com.zyd.game.misc.configparam.ConfigParamValue;
 import com.zyd.game.misc.configparam.publish.ConfigParamOverrideWriter;
 
 /**
- * <b>运营参数的管理端逻辑</b>：白名单判定、到期时刻规则、写后读回。
+ * <b>运营参数的管理端逻辑</b>：白名单判定、写后读回。
  *
  * <h2>三条规则</h2>
  * <ul>
@@ -18,8 +18,9 @@ import com.zyd.game.misc.configparam.publish.ConfigParamOverrideWriter;
  * 白名单为空 = 一个都不许改 —— 默认放行等于让 GM 能改任何参数，而「哪些能热改」是策划的决定。</li>
  * <li><b>撤销不看白名单</b>：撤销只会让参数回到 base，风险是负的。若某个键被从白名单里移除，
  * 而它的旧覆盖还在，禁止撤销等于让那条覆盖永远生效 —— 那是最坏的结果。</li>
- * <li><b>到期时刻必填（可缺省）且有上限</b>：缺省 = 24 小时，上限 = 30 天。
- * 「永不到期」是这一列要防的事，所以既不接受 0，也不接受一个 100 年后的数。</li>
+ * <li><b>没有到期时刻（2026-12-10 删）</b>：覆盖写进去就一直生效，直到显式撤销。
+ * 「临时覆盖」被删的理由见 {@code ConfigParamOverride} 的类注释；这里不再有
+ * 「默认 24 小时 / 上限 30 天」的校验，也不接受请求里给的到期时刻。</li>
  * </ul>
  *
  * <h2>写后为什么再读一次</h2>
@@ -43,7 +44,7 @@ public final class GmConfigParamService {
      *
      * @param store      读取侧（合并 base 与覆盖）
      * @param writer     写入侧（只写覆盖表）
-     * @param properties 配置（环境、白名单、到期上限）
+     * @param properties 配置（环境、白名单）
      */
     public GmConfigParamService(
             ConfigParamStore store, ConfigParamOverrideWriter writer, GmConfigParamProperties properties) {
@@ -51,7 +52,7 @@ public final class GmConfigParamService {
     }
 
     /**
-     * 指定时钟（用例要固定时间）。
+     * 指定时钟（用例要断言「已生效多久」）。
      *
      * @param store      读取侧
      * @param writer     写入侧
@@ -61,6 +62,9 @@ public final class GmConfigParamService {
     public GmConfigParamService(
             ConfigParamStore store, ConfigParamOverrideWriter writer,
             GmConfigParamProperties properties, LongSupplier clock) {
+        if (store == null || writer == null || properties == null || clock == null) {
+            throw new IllegalArgumentException("store / writer / properties / clock 都不能是 null");
+        }
         this.store = store;
         this.writer = writer;
         this.properties = properties;
@@ -74,31 +78,31 @@ public final class GmConfigParamService {
      * @return 按 {@code (表, 键)} 升序
      */
     public List<GmConfigParamView> list(String table) {
+        long nowMs = clock.getAsLong();
         List<GmConfigParamView> views = new ArrayList<GmConfigParamView>();
         for (ConfigParamValue value : store.all()) {
             if (table != null && !table.isBlank() && !value.table().equals(table)) {
                 continue;
             }
-            views.add(GmConfigParamView.of(value, properties.hotfixAllowed(value.table(), value.key())));
+            views.add(GmConfigParamView.of(value, properties.hotfixAllowed(value.table(), value.key()), nowMs));
         }
         return views;
     }
 
     /**
-     * 设置（或替换）一条覆盖。
+     * 设置（或替换）一条覆盖。<b>覆盖长期生效</b>，只有 {@link #revoke} 才结束它。
      *
-     * @param operator   操作员（来自认证会话，不由请求体给）
-     * @param table      配置表逻辑名
-     * @param key        参数键
-     * @param value      覆盖值
-     * @param reason     为什么改
-     * @param expireAtMs 到期时刻；{@code null} = 用配置的默认值
+     * @param operator 操作员（来自认证会话，不由请求体给）
+     * @param table    配置表逻辑名
+     * @param key      参数键
+     * @param value    覆盖值
+     * @param reason   为什么改
      * @return 写完之后库里生效的视图
      * @throws HotfixNotAllowedException 该键不在白名单
-     * @throws IllegalArgumentException  参数非法（含到期时刻越界）
+     * @throws IllegalArgumentException  参数非法
      */
     public GmConfigParamView override(
-            String operator, String table, String key, String value, String reason, Long expireAtMs) {
+            String operator, String table, String key, String value, String reason) {
         requireText(table, "配置表名");
         requireText(key, "参数键");
         requireText(operator, "操作员");
@@ -108,27 +112,13 @@ public final class GmConfigParamService {
         if (reason != null && reason.length() > MAX_REASON) {
             throw new IllegalArgumentException("原因过长（上限 " + MAX_REASON + " 字符，实际 " + reason.length() + "）");
         }
-        String fullKey = table + "." + key;
         if (!properties.hotfixAllowed(table, key)) {
-            throw new HotfixNotAllowedException(fullKey, properties.hotfixKeyList());
+            throw new HotfixNotAllowedException(table + "." + key, properties.hotfixKeyList());
         }
 
         long nowMs = clock.getAsLong();
-        long effectiveExpire = expireAtMs == null ? nowMs + properties.defaultExpireMs() : expireAtMs;
-        if (effectiveExpire <= nowMs) {
-            throw new IllegalArgumentException("到期时刻必须晚于当前时刻（now=" + nowMs
-                    + ", expireAtMs=" + effectiveExpire + "）");
-        }
-        if (effectiveExpire > nowMs + properties.maxExpireMs()) {
-            // 上限存在的理由：没有上限时，「临时」覆盖可以写成 100 年后到期，
-            // 于是它等价于永久的第二套配置 —— 而那正是这一列要防的事。
-            throw new IllegalArgumentException("到期时刻超上限（最长 " + properties.maxExpireMs()
-                    + " 毫秒 = " + (properties.maxExpireMs() / 86_400_000L) + " 天），实际距现在 "
-                    + ((effectiveExpire - nowMs) / 86_400_000L) + " 天");
-        }
-
-        writer.override(properties.env(), table, key, value, operator, reason == null ? "" : reason,
-                nowMs, effectiveExpire);
+        writer.override(properties.env(), table, key, value, operator,
+                reason == null ? "" : reason, nowMs);
         return readBack(table, key);
     }
 
@@ -158,7 +148,8 @@ public final class GmConfigParamService {
             throw new IllegalStateException("写入后读不到 " + table + "." + key
                     + "（检查 gm.params.env 与 gm.params.jdbc.url 是否指向同一个库/环境）");
         }
-        return GmConfigParamView.of(value.get(), properties.hotfixAllowed(table, key));
+        return GmConfigParamView.of(value.get(), properties.hotfixAllowed(table, key),
+                clock.getAsLong());
     }
 
     private static void requireText(String value, String name) {

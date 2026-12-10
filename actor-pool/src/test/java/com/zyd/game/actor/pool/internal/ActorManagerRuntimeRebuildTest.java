@@ -1,8 +1,8 @@
 package com.zyd.game.actor.pool.internal;
 
 import com.zyd.game.actor.pool.ActorKey;
-import com.zyd.game.actor.pool.ActorRuntimeProfile;
-import com.zyd.game.actor.pool.ModuleActorEntry;
+import com.zyd.game.actor.pool.ActorLane;
+import com.zyd.game.actor.pool.ActorTypeEntry;
 
 import org.junit.Test;
 
@@ -32,8 +32,8 @@ public class ActorManagerRuntimeRebuildTest {
     @Test(timeout = 60_000L)
     public void shouldRebuildRuntimeAfterItWasClosed() throws Exception {
         RebuildEntry entry = new RebuildEntry();
-        Map<ActorRuntimeProfile, ActorRuntime> runtimes = ActorRuntimeTestSupport.runtimesOf(ActorManager.INSTANCE);
-        ActorRuntime before = runtimes.get(ActorRuntimeProfile.GLOBAL);
+        Map<ActorLane, ActorRuntime> runtimes = ActorRuntimeTestSupport.runtimesOf(ActorManager.INSTANCE);
+        ActorRuntime before = runtimes.get(ActorLane.NORMAL);
         assertNotNull("入口构造时应已创建 GLOBAL 档位 runtime", before);
 
         // 关闭该档位 runtime（模拟"运行期把档位关了"或某个测试/运维动作关过它）
@@ -45,7 +45,7 @@ public class ActorManagerRuntimeRebuildTest {
         assertEquals("关闭后提交应落到重建的新实例并正常执行",
                 7, result.get(20L, TimeUnit.SECONDS).intValue());
 
-        ActorRuntime after = runtimes.get(ActorRuntimeProfile.GLOBAL);
+        ActorRuntime after = runtimes.get(ActorLane.NORMAL);
         assertNotSame("映射里必须换成新实例", before, after);
         assertEquals("新实例应是可用状态", false, isShutdown(after));
     }
@@ -63,9 +63,9 @@ public class ActorManagerRuntimeRebuildTest {
     /**
      * 只做"提交并取回结果"的最小入口。
      */
-    private static final class RebuildEntry extends ModuleActorEntry {
+    private static final class RebuildEntry extends ActorTypeEntry {
         private RebuildEntry() {
-            super(MODULE, 2);
+            super(MODULE, ActorLane.NORMAL, 2);
         }
 
         private CompletableFuture<Integer> invoke() {

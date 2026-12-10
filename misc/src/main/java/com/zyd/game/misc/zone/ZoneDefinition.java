@@ -12,7 +12,7 @@ import java.util.Objects;
  * @param name         展示名（只用于输出与排查，不参与任何计算）
  * @param openTimeMs   开服时间（毫秒时间戳）；开服天数按调用方给的 {@code basisMs} 计算，不看墙上时钟
  * @param status       运行状态；筛选时按规则里声明的集合判断
- * @param resourceId   所属<b>合服单元</b>（同一单元内的服不可拆散，见 {@link ZoneResourceDefinition}）
+ * @param resourceId   所属<b>合服单元</b>（同一单元内的服不可拆散，见 {@link ZoneUnitDefinition}）
  * @param isolationKey 隔离域（例如地域/渠道）。{@code null} = 不分区。
  *                     非 {@code null} 时，同一战区内<b>不允许</b>混入不同隔离域 —— 这条校验是
  *                     「跨地域合服」这类事故的唯一防线，所以它必须在规则里显式声明才生效，

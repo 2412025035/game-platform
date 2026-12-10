@@ -11,7 +11,7 @@
 | `base-util` / `protobuf-support` / `actor-*` / `engine*` / `windowbench` | **零**（不连库，也不声明驱动） |
 | `misc` | **读 `platform_config`**（`gameplayconfig.JdbcGameplayConfigStore`，只读接口）与**写同一个库**（`JdbcGameplayConfigPublisher`，受控发布角色用）；连接由组合根注入，**本模块不建池、不声明驱动**（真实库用例要走 `-Preal-db-tests` 才把驱动放进测试作用域） |
 | `rpc-core` | **零**（只传数据，不碰库） |
-| `server-rpc` | **读写 `platform_warzone`**（`store.JdbcWarZoneStore` / `store.JdbcWarZoneRuleSource`），**只读**资源库的 `ZoneConfig` / `ZoneResource`（`store.JdbcZoneDirectorySource`）；驱动由部署方提供，**不进 pom** |
+| `server-rpc` | **读写 `platform_warzone`**（`store.JdbcWarZoneStore` / `store.JdbcWarZoneRuleSource`），**只读**资源库的 `ZoneConfig` / `ZoneUnit`（`store.JdbcZoneDirectorySource`）；驱动由部署方提供，**不进 pom** |
 | `mainserver` | **通过外部的 `dbconnector` 读写外部库**（库组见 §3）；本工程没有自己的建库脚本 |
 
 所以本文件覆盖两类库表：
@@ -404,7 +404,7 @@ mvn -o -Preal-db-tests -f misc/pom.xml test -Dplatform.db.properties=<仓库外�
 判据：`JdbcPermitExpansionEventStoreDbTest` 5 条（列顺序/类型往返/中文模块名/分页/过滤 +
 writer 从入队到落库整条链路）；敏感性：把 `FromPermit`/`ToPermit` 对调 → 该用例 1:1 红。
 
-### 4.6e `platform_config` 的运营参数三张表（2026-11-27 加；2026-12-09 加发布记录）
+### 4.6e `platform_config` 的运营参数三张表（2026-11-27 加；2026-12-09 加发布记录；2026-12-10 删掉到期）
 
 运营参数（活动开关、消耗、概率这类「策划随时要改、又不能发版」的键）按**写入路径**分表，
 每条路径一个写者：
@@ -412,7 +412,7 @@ writer 从入队到落库整条链路）；敏感性：把 `FromPermit`/`ToPermi
 | 表 | 写者 | 用途 |
 |---|---|---|
 | `config_param` | **导出流程 或 GM 一键发布**（见下） | base 值；带批次号 `Version` 与 `UpdatedAtMs` |
-| `config_override` | **只有 GM** | 临时覆盖；带 `Operator` / `Reason` / `ExpireAtMs`，撤销 = `IsActive=0`（不删行） |
+| `config_override` | **只有 GM** | 长期覆盖；带 `Operator` / `Reason` / `CreatedAtMs`，撤销 = `IsActive=0`（不删行） |
 | `config_param_publish` | **只有 GM 一键发布** | 每次发布一行：批次号、来源、sha256、解析/写入行数、操作员、原因 |
 
 生效值 = `override ?? base`，读取侧两条查询在内存合并（`CommonConfigCache` 已是「读快照 + 失败保留旧值」）。
@@ -424,21 +424,39 @@ writer 从入队到落库整条链路）；敏感性：把 `FromPermit`/`ToPermi
 没有这条记录，事后无法回答「这批是导出写的，还是 GM 从哪个文件推的」。
 **这也是这张表存在的唯一理由**：`config_param` 本身没有「谁改的」列，只留最后写者会丢历史。
 
-**为什么不是一张表加「来源」列**：两个写者的生命周期不同 —— base 是整批覆盖，override 是单点、有到期。
+**为什么覆盖不再有到期时刻（2026-12-10 删 `ExpireAtMs`）**：设计「临时覆盖」时以为
+「到期自动失效」能防「忘了撤销」，实际带来的是更难查的问题 ——
+同一个键可能同时存在「还没到期的旧覆盖」与「刚写的新覆盖」，谁是当前值要靠时间判断，
+出事时第一反应是查时间而不是查人；「到期了」与「撤销了」在日志里也看不出区别，追责链断掉。
+现在覆盖**一律长期生效，只有显式撤销才结束**；代价（忘了撤销）由两处兜：
+GM 列表显示「写入时刻 · 已生效多久」（`overrideAtMs` / `overrideAgeMs`），
+以及校验 SQL 第 2 条（把所有生效覆盖按写入时刻列出来）。
+**升级注意**：旧库里 `IsActive=1` 且原本「即将到期」的覆盖会变成永久生效，升级后请跑一次那条 SQL 逐个确认。
+
+**为什么不是一张表加「来源」列**：两个写者的生命周期不同 —— base 是整批覆盖，override 是单点、可撤销。
 混在一起之后「这一行为什么是这个值」只能靠列的组合去猜，猜错的表现就是「我导了库怎么没生效」。
 
 五条硬规则（工具与库脚本强制）：① `config_param` 只由那两条路径写，`config_override` 只由 GM 写；
-② GM 改覆盖只能改 schema 标了 `hotfix=true` 的键；③ override 必须有 `ExpireAtMs`
-（**列上没有默认值**，「永不到期」必须是显式写下的数，不能是漏填）；
+② GM 改覆盖只能改白名单里的键（`gm.params.hotfix-keys`）；
+③ override 只有两种状态：生效（`IsActive=1`）与已撤销（`IsActive=0`），**没有「自然到期」**；
 ④ 发布时必须报告被遮蔽的键；⑤ GM 发布默认 dry-run，且路径模式只允许配置里列出的根目录。
 
-已知边界：**同一 `(Env, TableName, ParamKey)` 同时最多一条 `IsActive=1`**，而 MySQL 5.7 没有部分索引
-—— 这条由 GM 的写入路径保证（新增前先把旧的置 0），越界用 DDL 文件末尾的两条校验 SQL 查出来
-（都应为 0 行）。到期清理同理：读取侧按 `ExpireAtMs` 判定，不依赖 `IsActive` 被及时刷成 0。
+> **2026-12-10 定稿：这三张表要退场。** `config_override` 删除、`config_param` 并入
+> `app_config` 的 `Scope='BIZ'`，GM 可改的通用配置按 **ENV / BIZ 两类 Scope** 划分
+> （ENV 启动期读、可能要重启；BIZ 周期刷新）。分层、硬边界（哪些项**不能**进库）、
+> 类型校验与版本行轮询见 **`docs/config-strategy.md` §9.3** —— 那是唯一出处，本节不重复。
+> 现状与目标的差异只在「表」这一层：读侧 `override ?? base` 的合并、遮蔽报告都会随之一并消失。
 
-**实测**（2026-11-27，本机 MySQL 5.7.44）：`schema/11-platform_config.schema.sql` 连跑两遍退出码都是 0
-（幂等），`platform_config` 现有 4 张表，`config_override` 的 10 列与类型/可空性/默认值全部符合预期
-（`ExpireAtMs` 的 `column_default` 为 `NULL`，即无默认值）。
+已知边界：**同一 `(Env, TableName, ParamKey)` 同时最多一条 `IsActive=1`**，而 MySQL 5.7 没有部分索引
+—— 这条由 GM 的写入路径保证（新增前先把旧的置 0），越界用 DDL 文件末尾的校验 SQL 第 1 条查出来
+（应为 0 行）。
+
+**实测**（2026-12-10，本机 MySQL 5.7.44）：`schema/11-platform_config.schema.sql` 连跑两遍退出码都是 0
+（幂等）；`config_override` 删列后是 **8 列**，`Information_schema.COLUMNS` 里查不到 `ExpireAtMs`
+（`JdbcConfigParamStoreTest.schemaHasNoExpireColumn` 守着）。
+`misc` 的 `ConfigParamMergerTest`（8 条）、`JdbcConfigParamStoreTest`（10 条真库）、
+`JdbcConfigParamOverrideWriterTest`（8 条真库）与 `gm` 的 `GmConfigParamServiceTest`、
+`GmParamPublishDbTest`（4 条真库）全绿。
 
 **实测**（2026-12-09，加 `config_param_publish` 之后）：`misc` 的
 `JdbcConfigParamBaseWriterTest`（8 条真库）与 `gm` 的 `GmParamPublishDbTest`（4 条真库）
@@ -642,7 +660,7 @@ originZoneId = userId / 10_000_000              (O(1) 反解，人眼可读：7 
   本地已建空库 `zone_u18` 并登记 `logicdbsource`（组 `zoneunit`），
   `DdlBatchMain --scope=zone` 与文件名目标段 `zone_u` 都已就绪 —— 表设计出来后
   写一个 `NN-zone_u.schema.sql` 就能按分片下发，不需要改工具；
-  切换 `zoneresource.ZoneDbName` 时只改 `'zone'` → `'zone_u18'` 一列（`ZoneDbRouter` 只认这一列，不猜库名）；
+  切换 `zoneunit.ZoneDbName` 时只改 `'zone'` → `'zone_u18'` 一列（`ZoneDbRouter` 只认这一列，不猜库名）；
 
 - **没有「单库模式」了**（2026-12-03 用户定）：原先 `platform_item` / `platform_mail` 是本地单库开发的占位，
   现在 `00-server.create-databases.sql` 不再建这两个库，`DdlScope` 也不再提供 `item` / `mail` 单库 scope。
@@ -661,12 +679,12 @@ originZoneId = userId / 10_000_000              (O(1) 反解，人眼可读：7 
 
 ### 4.6i 资源库的 `game_unit_lease`（2026-12-08 加；DDL 在 `schema/06-resource.schema.sql`）
 
-合服单元的**运行期归属 / 租约**。归属的**意图**仍然是 `ZoneResource.NodeId`（§4.7），
+合服单元的**运行期归属 / 租约**。归属的**意图**仍然是 `ZoneUnit.NodeId`（§4.7），
 本表只记「运行期谁在第几代持有、当前什么状态、租约何时到期」：
 
 | 列 | 含义 |
 |---|---|
-| `ZoneResourceId` | 合服单元 id（主键）；**一行一个单元，不按用户** |
+| `ZoneUnitId` | 合服单元 id（主键）；**一行一个单元，不按用户** |
 | `OwnerNodeId` | 当前持有节点；`0` = 无主 |
 | `OwnerEpoch` | 栅栏令牌：所有权每次变化严格 +1（防脑裂） |
 | `State` | `ACTIVE` / `DRAINING` / `FLUSHED` / `FENCED` |
@@ -675,14 +693,14 @@ originZoneId = userId / 10_000_000              (O(1) 反解，人眼可读：7 
 
 三条边界：
 
-- **没有行 = 静态归属**：按 `ZoneResource.NodeId` 处理（`ACTIVE` / `epoch=1` / 无租约）。
+- **没有行 = 静态归属**：按 `ZoneUnit.NodeId` 处理（`ACTIVE` / `epoch=1` / 无租约）。
   所以本表可以**先建表不写行**，行为与接入前完全一致；控制面开始写行后，登录闸/写闸才看到
   `DRAINING`/`FENCED`；
 - **读口**：`gameserver/zone/placement/DbPlacementLeaseReader`（资源库现有连接，不新建池）；
-  `LeaseAwarePlacementSource` 把租约行与 `ZoneResource.NodeId` 合成快照。表不存在时回落静态归属
+  `LeaseAwarePlacementSource` 把租约行与 `ZoneUnit.NodeId` 合成快照。表不存在时回落静态归属
   并打一条 INFO（不是错误）；其它读失败保留上一份快照并计数；
 - **写口**：控制面负责改 `OwnerNodeId` / `OwnerEpoch`（切主）；游戏服只做 **`DRAINING → FLUSHED`**
-  这一步（`JdbcPlacementLeaseWriter`，条件 `WHERE ZoneResourceId=? AND OwnerEpoch=? AND State='DRAINING'`）。
+  这一步（`JdbcPlacementLeaseWriter`，条件 `WHERE ZoneUnitId=? AND OwnerEpoch=? AND State='DRAINING'`）。
   影响 0 行 = 代次/状态已变（有人先切了或已上报过），不重试。所有写路径都必须带 `OwnerEpoch`
   条件更新，否则旧主迟到的写包会覆盖新主；**不要**在游戏服里改 owner/epoch。
 
@@ -691,42 +709,50 @@ originZoneId = userId / 10_000_000              (O(1) 反解，人眼可读：7 
 ```sql
 SELECT COUNT(*) FROM information_schema.tables
  WHERE table_schema = 'resource' AND table_name = 'game_unit_lease';  -- 期望 1
-SELECT ZoneResourceId, OwnerNodeId, OwnerEpoch, State, LeaseExpireAtMs
-  FROM resource.game_unit_lease ORDER BY ZoneResourceId;              -- 没接入时为空
+SELECT ZoneUnitId, OwnerNodeId, OwnerEpoch, State, LeaseExpireAtMs
+  FROM resource.game_unit_lease ORDER BY ZoneUnitId;              -- 没接入时为空
 ```
 
-**接入一个单元**（把静态归属 `ZoneResource.NodeId` 显式登记成租约行；之后才能用
+**接入一个单元**（把静态归属 `ZoneUnit.NodeId` 显式登记成租约行；之后才能用
 `PlacementSwitchover` 切主）：
 
 ```sql
 INSERT INTO resource.game_unit_lease
-  (ZoneResourceId, OwnerNodeId, OwnerEpoch, State, LeaseExpireAtMs, UpdatedAtMs)
+  (ZoneUnitId, OwnerNodeId, OwnerEpoch, State, LeaseExpireAtMs, UpdatedAtMs)
 VALUES (70, 1, 1, 'ACTIVE', 0, UNIX_TIMESTAMP() * 1000)
 ON DUPLICATE KEY UPDATE UpdatedAtMs = VALUES(UpdatedAtMs);
 ```
 
-`OwnerNodeId` 必须等于 `ZoneResource.NodeId`（否则下一次快照就会认为归属变了）；没登记行的单元
+`OwnerNodeId` 必须等于 `ZoneUnit.NodeId`（否则下一次快照就会认为归属变了）；没登记行的单元
 仍然按静态归属，行为与接入前一致。
 
 ### 4.7 资源库里 `platform` **只读**的表（外部的结构）
 
 | 表 | 用途 | 谁在用 |
 |---|---|---|
-| `ZoneConfig` | 区服定义（`ZoneId` / `Name` / `ZoneResourceId` / `OpenDateTime` / `IsUsing` / 运行起止 / **`UserDbAlias`**） | `JdbcZoneDirectorySource` |
-| `ZoneResource` | 合服单元（`ZoneResourceId` / `ZoneDbName` / **`NodeId`** / `RedisNodeNames`） | `JdbcZoneDirectorySource` |
+| `ZoneConfig` | 区服定义（`ZoneId` / `Name` / `ZoneUnitId` / `OpenDateTime` / `IsUsing` / 运行起止 / **`UserDbAlias`**） | `JdbcZoneDirectorySource` |
+| `ZoneUnit` | 合服单元（`ZoneUnitId` / `ZoneDbName` / **`NodeId`** / `RedisNodeNames`） | `JdbcZoneDirectorySource` |
 | `nodeconfig` | **节点目录**（2026-12-02 加）：`NodeId` PK / `TcpHostPort`（客户端连）/ `PeerHostPort`（进程互调） | `gameserver/zone/config/NodeDirectory`（经 `ZoneLoader.loadNodeDirectory()`） |
 | `CommonConfig` | 公共配置（`Name` PK / `Value`） | `misc.config.CommonConfigCache`（游戏服 `ConfigCaches.common()`） |
 | `PackageStateConfig` | 包状态配置（10 列，`IsUsing` 是 `tinyint`） | `misc.config.PackageStateConfigCache`（游戏服 `ConfigCaches.packageState()`） |
 
-**归属列从 `ZoneConfig` 上移到 `ZoneResource.NodeId`（2026-12-02，DDL 在 `schema/05-resource.schema.sql`）**：
+**归属列从 `ZoneConfig` 上移到 `ZoneUnit.NodeId`（2026-12-02，DDL 在 `schema/05-resource.schema.sql`）**：
 「哪些区服属于本机」不再逐字比较 `Host:Port`，而是比较「区服所属单元的 `NodeId`」与本进程的
 `-Dcom.zyd.game.nodeId`。一个单元只有一行、一行只有一个 `NodeId`，所以「同单元拆进程」在 schema 层就不可能。
 `NodeId = 0` 表示还没回填，**永不属于任何节点**（fail-closed，启动摘要会点名）。
 
+- **表名与列名在 2026-12-10 改名：`zoneresource` → `zoneunit`、`ZoneResourceId` → `ZoneUnitId`**。
+  改名的理由不是洁癖：Java 侧同一个概念已经叫 `ZoneUnit` / `ZoneUnitId`（`ZoneUnit` 类、`ZoneUnitConfig`、
+  `game_unit_lease.ZoneUnitId`），只有 DB 还叫旧名，于是同一行代码里出现
+  `zone.getZoneUnit().getZoneUnitId()` 配 `rs.getInt("ZoneResourceId")` —— 读的人必须先证明
+  「这两个名字指的是同一列」，而证明的依据只存在于某个人的记忆里。改完全仓一处命名。
+  **已有库**（2026-12-10 之前建的）要执行一次
+  `db/history/2026-12-10/99-rename-zone-resource-to-zone-unit.sql`；
+  重跑 `schema/*.sql` 不会搬数据，只会建出一张新的空 `zoneunit`。
 - **`ZoneConfig.HostPort4<用途>` 两列已从结构里删除**（`HostPort4MainServer` / `HostPort4MainApp`）：
   归属改看 `NodeId` 之后没有任何读者。2026-12-02（Stage 5 A5）起 `05-` 的 CREATE 里就没有这两列，
   不再需要「先删列再插数据」的顺序补丁。
-- **`ZoneResource.UserDbRegexNames` / `UserIdRanges` 两列已删除**（2026-12-02，Stage 5 A2）：
+- **`ZoneUnit.UserDbRegexNames` / `UserIdRanges` 两列已删除**（2026-12-02，Stage 5 A2）：
   旧分片模型（正则猜库 + userId 区间表）没有读者了 —— 玩家库别名由 `UserDbRouteTable` 从原始区号
   一处推导，`userId → 单元` 由 id 前缀解出。同样直接体现在 `05-` 的 CREATE 里。
 - **`ZoneConfig.UserDbAlias` 是可选列**：NULL = 按 `user_z<zoneId>` 推导；本地 18 服填 `user_z18`。
@@ -750,7 +776,7 @@ ON DUPLICATE KEY UPDATE UpdatedAtMs = VALUES(UpdatedAtMs);
 所以自有的 `PackageStateConfig.parseUsing` 把 `"1"` / `"true"` 认成 true ——
 **不要**改成 `Boolean.parseBoolean`（那会让所有行都进不了缓存，且不报错）。
 
-`ZoneResource.ZoneDbName` 被当作 `ZoneDefinition.isolationKey`（隔离域）：不同区服库 = 不同隔离域，
+`ZoneUnit.ZoneDbName` 被当作 `ZoneDefinition.isolationKey`（隔离域）：不同区服库 = 不同隔离域，
 `WarZonePartitionCalculator` 用它挡住「一个战区混了两个隔离域」。
 
 ## 5. 初始化步骤
@@ -783,7 +809,7 @@ $cp = "ops-toolkit\target\classes;$(Get-Content ops-toolkit\target\cp.txt -Raw)"
 | 3 | `20-user_z.schema.sql` → `--player-db`（默认 `user_z18`） | 4 张玩家资产表（`user_item` / `user_item_ledger` / `user_item_command` / `user_mail`）。它是**分片**脚本（文件名 target=`user_z`），不能跟着第 2 步落到 `resource` |
 | 4 | 本地专用库 | 8 个外部库（`user`/`account`/`channel`/`zone`/`config`/`warzone`/`userlog`/`zonelog`）+ 5 个空库（`gm`/`gmlog`/`battle`/`stat`/`sdk_0`）+ 预留 `zone_u18`。**它们不是交付物**，所以不写进 `00-` |
 | 5 | `--db-properties` 里的账号 | 填 `PhysicalDbSource` 三档账号（**口令不落仓库**） |
-| 6 | 结构校验 | 16 张资源库表 + 4 张玩家表齐全、`zoneconfig.UserDbAlias` / `zoneresource.NodeId` 存在、旧列不存在 → `VERIFY_OK`（`game_unit_lease` 可选，不参与必需项） |
+| 6 | 结构校验 | 16 张资源库表 + 4 张玩家表齐全、`zoneconfig.UserDbAlias` / `zoneunit.NodeId` 存在、旧列不存在 → `VERIFY_OK`（`game_unit_lease` 可选，不参与必需项） |
 
 **三个必须知道的细节**：
 
@@ -795,7 +821,7 @@ $cp = "ops-toolkit\target\classes;$(Get-Content ops-toolkit\target\cp.txt -Raw)"
   部署方提供哪个驱动行为都要一致；`/*! ... */` 可执行注释会被拒绝（当注释丢掉等于静默少执行一条语句）。
 
 判据：`VERIFY_OK`，且各表行数非零（`resourceconf=26` / `logicdbsource=16` / `redissource=6` /
-`nodeconfig=1` / `zoneresource=1` / `zoneconfig=1`）。实测（2026-12-02 建资源库 / 2026-12-03 加玩家分片 /
+`nodeconfig=1` / `zoneunit=1` / `zoneconfig=1`）。实测（2026-12-02 建资源库 / 2026-12-03 加玩家分片 /
 2026-12-04 邮件表改名 `user_mail` + 预留 `zone_u18`，本机 MySQL 5.7.44）：
 `--recreate` 建出 16 张资源库表 + 4 张玩家表（含 `user_mail`）并 `VERIFY_OK`（`06-resource.schema.sql` 另建可选的 `game_unit_lease`）；
 `zone_u18` 只建库、无表。
@@ -917,9 +943,13 @@ SELECT column_name, column_type FROM information_schema.columns
 - **库组 → 物理库的映射不在仓库里**（§3），「本工程连的是哪台机器」只能问部署环境。
 - **字符集不统一**：绝大多数表是 `utf8mb4`，`c_warzonecounter` / `os_warzoneobjectstorage` 是 `utf8`，
   `ZonePlatformOnlineLog*` 也是 `utf8`。不要假设统一。
-- **大小写**：迁移链建的是小写表名（`userdata` / `account`），代码里写的是 `UserData` / `Account`。
-  Windows 默认不区分大小写所以能跑；**Linux 部署必须 `lower_case_table_names=1`**，
-  否则报「表不存在」，而错误信息只带表名。
+- **大小写**：**表名一律小写**（`userdata` / `account` / `zoneunit`），**列名保持驼峰**（`ZoneUnitId`）。
+  2026-12-10 之前代码里写过 `UserData` / `ZoneUnit` 这类驼峰表名，靠 Windows 的
+  `lower_case_table_names=1`（把建表名折叠成小写）才对上；那次已全部改成小写。
+  **不需要也不要依赖 `lower_case_table_names`**：它在 Linux 默认 `0`（大小写敏感），
+  且 MySQL 8.0 初始化后不允许再改。理由、`lctn` 三种取值的对照与判据见 `platform/db/README.md`
+  的「大小写」一节；守卫用例是 `mainserver` 的 `SqlTableNameCaseTest`。
+  **列名不用改**：MySQL 的列名永远大小写不敏感，驼峰列没有任何跨平台风险。
 - **迁移链最晚到 `20260911_154500`**（883 个版本目录）。本文件与 `90-` 镜像只覆盖 `platform` 代码
   实际读写的表；要全库结构就按 §5.3 应用整条链再 `mysqldump`。
 - **外部工程的库不属于本工程许可范围**：`90-` 是本地联调镜像，**不要当交付物分发**。
@@ -1016,23 +1046,79 @@ mvn -o -Preal-db-tests -pl misc test -Dplatform.db.properties=<仓库外的 prop
 - **自己换库名**的用例（`mainserver` 的物品表、`misc` 的玩法配置、`server-rpc` 的测试库）
   只要账号能建库，URL 指向哪个库都行 —— 它们会把库名换成 `platform_test_*` 再执行建表脚本；
 - **原样使用**的用例（`server-rpc` 的 `TestDatabases.platform()`：战区的 `warzone_rule*` /
-  `warzone_publication*`）**必须让 URL 直接指向 `platform_warzone`**。指向 `platform_config` 时的
+  `warzone_publication*`）**必须让 URL 直接指向 `platform_warzone`**（2026-12-10 起这条要求已由
+  自动换库名消化，见下）。指向 `platform_config` 时的
   报错是「Table 'platform_config.warzone_rule' doesn't exist」，看起来像「没建表」，
-  实际是 properties 文件拿错了 —— 本机两份文件分别是 `%TEMP%\platform.db.properties`（平台库）
-  与 `%TEMP%\warzone-db.properties`（`platform_warzone`），别混用。
+  实际是 properties 文件拿错了。
 
-**2026-11-30 修：`server-rpc` 改用专用属性 `-Dwarzone.db.properties`**（未设时回退到
-`platform.db.properties`）。原因：同一个属性名被两个模块按**不同库**使用，
-导致**一条命令跑不全量带真库测试** —— 指向 config 库时 `server-rpc` 23 条真库用例报
-「Table 'platform_config.warzone_rule' doesn't exist」，指向 warzone 库时 `mainserver` / `misc`
-的真库用例反过来红。现在的判据是**一条命令**：
+**2026-12-10 起：`server-rpc` 的这条要求取消了，一个配置来源就够**。四条改动：
+
+1. **可以读现成的配置文件**：`-Dplatform.db.config=<application.yml>` 直接吃 `gm` 的那份配置
+   （`gm/src/main/resources/application.yml`，部署目录里是 `conf/application.yml`），从中取
+   `gm.audit.jdbc.*` / `gm.params.jdbc.*` / `gm.config-tables.jdbc.*` 的 `url/username/password`，
+   **把库名换成 `platform_warzone`** —— 因为那份配置写的是 `platform_gm`，而服务器地址与账号是同一套。
+   支持 `${ENV:默认值}` 占位符；源码树里 `gm.version: @project.version@` 这种 Maven 过滤标记会先被加引号
+   （否则 YAML 解析直接抛 `found character '@'`）。配置里 `driver` 留空时落成
+   `org.mariadb.jdbc.Driver`（起子进程的用例要把这份 properties 抄给子进程，子进程对空 driver
+   的默认值是仓库不带的 MySQL 驱动，会报「JDBC 驱动不在 classpath」）；
+2. `TestDatabases.platform()` 在**没有**显式给 `-Dwarzone.db.properties` 时，会把 URL 的库名换成
+   `platform_warzone`（`withDatabase`）—— 于是 `%TEMP%\platform.db.properties` 既能喂
+   `mainserver` / `misc`（它们自己换库名），也能喂 `server-rpc`。显式给了专用属性时仍原样使用（老脚本不变）；
+3. **表结构自动补齐**（`ensureWarzoneSchema`）：四张关键表（`warzone_rule` / `warzone_publication` /
+   `cross_placement_revision` / `cross_shard_lease`）缺任意一张就建库并执行
+   `db/schema/10-platform_warzone.schema.sql`（幂等 DDL，含 `PREPARE` 补列块）。
+   原因：真库是逐步加表的，库早就建过但缺新加的 `cross_*` 表时报的是「Table 'cross_shard_lease'
+   doesn't exist」，看起来像代码写错 —— 2026-12-10 实测踩到，15 条新用例全红在缺表上；
+4. **库名防呆**：缺表且目标库名既不含 `warzone` 也不含 `test` 时**抛错并指名 URL**，
+   而不是默默去 `user_z18` 这类库里建 `cross_*` 表。这同时把 2026-11-30 那个真实事故
+   （专用属性误指 `platform_config`）从「23 条各自报 doesn't exist」变成**一条指名问题的错误**。
+
+三级优先级（前面的赢了就用它）：`-Dwarzone.db.properties`（原样）→ `-Dplatform.db.properties`
+（换库名）→ `-Dplatform.db.config`（读现成 YAML，换库名）。都不给 = 跳过。
+
+实测（2026-12-10）：
+
+```powershell
+# 完全不给 properties，直接吃仓库里现成的 gm 配置（IDE / 部署机最省事的一种）
+mvn -o -pl server-rpc clean install "-Dplatform.db.config=$PWD\gm\src\main\resources\application.yml"
+#  → 252 条全绿、0 skipped（含 15 条承载/租约真库用例、TestDatabasesTest 5 条、起真进程的用例）
+
+# 单份 properties（指向 platform_config）也一样
+mvn -o -pl server-rpc clean install -Dplatform.db.properties=%TEMP%\platform.db.properties
+#  → 247 条全绿、0 skipped（当时还没有 TestDatabasesTest）
+```
+
+另一个方向也验过：把 URL 指到一个**空库**（`platform_test_warzone_auto`，先 `DROP DATABASE`）→
+自动建库 + 建 12 张表（含 `RangeConfig` / `SourceRuleNote` 两列）后 34 条全绿；
+1:1 敏感性：去掉库名改写 → 三个真库类在 `@BeforeClass` 全红。
+
+**开关仍在：`-Dwarzone.db.properties`（2026-11-30 引入）保留为可选覆盖**（未设时回退到
+`platform.db.properties`）。原因见上：同一个属性名曾被两个模块按**不同库**使用，
+现在这个矛盾由「自动换库名 + 自动补表」消化掉了，专用属性只用于「我想精确指定另一个库」。
+
+**2026-12-10 起推荐：直接读现成的配置文件**（IDE / 部署机都不必再维护 properties）：
 
 ```powershell
 mvn -o install -Preal-db-tests `
-  -Dplatform.db.properties=%TEMP%\platform.db.properties `
-  -Dwarzone.db.properties=%TEMP%\warzone-db.properties  `
+  -Dplatform.db.config=$PWD\gm\src\main\resources\application.yml `
   -Dgm.db.properties=%TEMP%\gm-db.properties
 ```
+
+`gm` 自己的真实库用例仍走 `-Dgm.db.properties`（它连 `platform_gm`，与 `platform_warzone` 不是同一件事），
+其中 `JdbcAuditStoreTest` / `JdbcGmItemCommandStoreTest` 认 `-Dgm.db.properties`，
+而 `GmParamPublishDbTest` / `GmConfigTableSnapshotDbTest` 仍只认 `-Dplatform.db.properties`
+（2026-12-10 实测：只给 `-Dplatform.db.config` 时它们 9 条被跳过 —— 不是失败，是没拿到连接）。
+想一条命令把 gm 的真库用例也带上，就同时给两个键：
+
+```powershell
+mvn -o install -Preal-db-tests `
+  -Dplatform.db.config=$PWD\gm\src\main\resources\application.yml `
+  -Dplatform.db.properties=%TEMP%\platform.db.properties `
+  -Dgm.db.properties=%TEMP%\gm-db.properties
+```
+
+`-Dwarzone.db.properties` / `-Dplatform.db.properties` 两种写法仍然可用：前者表示「战区库放在另一台
+服务器 / 另一个账号」，后者是「已有脚本只传一个键」。
 
 **另一种做法：一个库装全部 schema，properties 指向同一个库**（2026-12-09 实测）。
 适合「只想一条命令跑完全部真库用例、又不想维护三份文件」的验证场景（不要用于生产）：

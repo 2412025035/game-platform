@@ -7,7 +7,7 @@ import java.util.Map;
  *
  * <p><b>定位</b>：领域侧拿到的「按用途分好」的节点（{@code session} / {@code cache} / …），
  * 由 {@link RedisManager} 按消费方的配置建出来，领域代码再按用途取用（例如 mainserver 的
- * {@code ZoneResourceConfig#getRedisNode}）。
+ * {@code ZoneUnitConfig#getRedisNode}）。
  * 它不是连接：每条命令从池里借一个连接、用完归还。
  *
  * <p><b>并发</b>：实现必须可被任意线程并发调用（连接来自池，节点本身不做互斥）。

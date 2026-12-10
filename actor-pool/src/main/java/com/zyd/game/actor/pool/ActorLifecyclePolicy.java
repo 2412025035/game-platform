@@ -13,7 +13,7 @@ import com.zyd.game.actor.pool.internal.ActorRuntimeMailboxRecycler;
  *   <li>{@link ActorIdleTimeoutPolicy}（参数化）：业务要别的空闲时长时用它
  *       （不必为了一个 45 分钟往枚举里塞常量）；</li>
  *   <li>{@link ActorSubjectOfflinePolicy}（参数化）：判据是"<b>主体（用户）</b>能不能被回收"，
- *       由业务实现（{@code ModuleActorEntry#isSubjectRecyclable(long)} 是留空方法）。</li>
+ *       由业务实现（{@code ActorTypeEntry#isSubjectRecyclable(long)} 是留空方法）。</li>
  * </ul>
  * 为什么这样分：常见档位写进枚举 → 清单可见（{@code ActorLifecyclePreset.values()}）、
  * 名字写错编译期就报错、加档位只改一个文件；而"每个业务各不相同的时长"用参数化实例表达。
@@ -32,7 +32,7 @@ import com.zyd.game.actor.pool.internal.ActorRuntimeMailboxRecycler;
  *   <li>持状态的 actor 先走 passivation（业务落库），失败则退避重试 —— <b>不会丢状态</b>。</li>
  * </ul>
  * <p>
- * <b>维度识别与在线判断都由业务实现</b>：{@code ModuleActorEntry#isSubjectRecyclable(long)}
+ * <b>维度识别与在线判断都由业务实现</b>：{@code ActorTypeEntry#isSubjectRecyclable(long)}
  * 是留空方法（默认不回收），配合 {@link ActorSubjectOfflinePolicy} 使用；
  * "框架要不要维护一张在线表"已决定为 <b>不做</b>
  * （2026-09-24，理由与代价见 {@code actor-stateful-design.md} §25.7）。

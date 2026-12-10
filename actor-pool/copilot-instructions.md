@@ -1,16 +1,19 @@
 # actor-pool 模块约定（`com.zyd.game.actor.pool`，线程池版）
 
-> **2026-12-07 更新（Phase 2/3）**：`actor/actor_runtime.xml` 的 `<Common>` / `<Global>` / `<Sworn>` 均已**可选**；
+> **2026-12-07 更新（Phase 2/3）**：`actor/actor_runtime.xml` 的 `<Common>` / `<Global>` / `<Sworn>` 均已 **可选**；
 > 档位属性收敛为 5 个（`maxConcurrentTasks` / `windowFactor` / `maxMessagesPerSchedule` / `mailboxCapacity` / `lifecycle`）；
-> `minWindowFactor` 与 8 个回收微调键已移除（写出来会按未知属性**启动期失败**）。
-> 模块额度不足时由 `ModulePermitGate` 的等待队列唤醒，不再 `parkNanos(1ms)` 轮转。
+> `minWindowFactor` 与 8 个回收微调键已移除（写出来会按未知属性 **启动期失败**）。
+> 模块额度不足时由 `TypePermitGate` 的等待队列唤醒，不再 `parkNanos(1ms)` 轮转。
 > 详见 `platform/docs/actor-improvement-and-config-simplification-plan-2026-12-04.md`。
 >
-> **2026-12-09 定稿（尚未落地，开工前必读）**：`ActorRuntimeProfile` → `ActorLane`（`CRITICAL` / `NORMAL` /
-> `BEST_EFFORT`）、`ModuleActorEntry` → `ActorTypeEntry`、permit 从类型上移到 lane、新增 `ActorScope` +
-> `closeScope`。**不保留兼容层**，且**必须与 `actor-virtual` 同一批次同步改**（`ActorParityWithVirtualTest`
-> 会拦住单边改动）。完整清单见 **`platform/docs/actor-lane-and-scope-refactor-2026-12-09.md`**。
-本文件登记 `actor-pool`（线程池版 Actor 运行时）的**局部约定与踩过的坑**。
+> **2026-12-10 已落地**：`ActorRuntimeProfile` → `ActorLane`（`CRITICAL` / `NORMAL` / `BEST_EFFORT`）、
+> `ModuleActorEntry` → `ActorTypeEntry`、permit 从类型上移到 lane、新增 `ActorScope` + `closeScope`。
+> **不保留兼容层**，且 **必须与 `actor-virtual` 同一批次同步改**（`ActorParityWithVirtualTest` 会拦住单边改动）。
+> 当前形态与 `actor-virtual` 逐项对齐；线程池版额外保留 `Common.sharedWorkerPoolSize` /
+> `sharedWorkerQueueCapacity` 两个键（窗口按池大小封顶）。完整清单见
+> **`platform/docs/actor-lane-and-scope-refactor-2026-12-09.md`**。
+> 本文档下文仍出现旧类型名 / 旧 XML 节点的段落属于历史描述，以本节为准。
+本文件登记 `actor-pool`（线程池版 Actor 运行时）的 **局部约定与踩过的坑**。
 跨模块通用的规则见仓库根 `.github/copilot-instructions.md`；两边都涉及同一件事时只写一处、另一处指过来。
 
 ## 一、定位：与 `actor-virtual` 是同一套设计的两份执行载体
@@ -168,11 +171,12 @@ javadoc 里"会长期占用窗口与**工作线程**"（虚拟线程版是"与 *
 证据：`platform-results/2026-11-20_reload-broadcast-2proc/full-build-attempt1-flaky-actor-pool.log`（红）
 与同目录 `full-build.log`（绿）。
 
-## 五、配置：`actor-pool/actor_runtime.xml` 由消费方提供
+## 五、配置：`actor-pool/actor_runtime.xml` 本模块自带默认值，消费方可覆盖（2026-12-10 变更）
 
-与 `actor-virtual` 同一个设计：本模块**不带**生产配置，`src/test/resources/actor-pool/actor_runtime.xml`
-只服务用例。消费方必须在自己的 classpath 上提供这份文件，否则启动期抛
-`Actor runtime config not found: actor-pool/actor_runtime.xml`（点名了缺哪个资源）。
+与 `actor-virtual` 同一个设计：配置放在 `src/main/resources/actor-pool/actor_runtime.xml`
+（随模块发布），模块用例与消费方读同一份；消费方在自己模块里放一份即可覆盖。
+「哪份生效」由启动日志给出：一份时 INFO（`config source: <url>`），多于一份时 WARN 并列出全部副本
+（第一份生效）。默认值里**不写** `Type`（它必须对应已登记类型，否则消费方一启动就失败）。
 
 比 V1 多两个键（都在 `<Common>` 下）：
 - `sharedWorkerPoolSize`：共享工作线程池大小，**也是窗口的封顶值**；

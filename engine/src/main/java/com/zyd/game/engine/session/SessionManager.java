@@ -159,9 +159,19 @@ public abstract class SessionManager extends Command implements ISessionManager 
             byteBuf.release();
             return;
         }
+        // 【出站字节数必须在 writeOutByteBuf 之前取】（2026-12-10）：
+        // writeOutByteBuf 会把 readerIndex 推到末尾、并在异步写出后释放缓冲，
+        // 之后再读 readableBytes() 要么是 0、要么碰到已归还池的缓冲。
+        // 口径与 EngineMetrics#onOutboundBytes 一致：长度前缀 + 类型 + 消息体，压缩后就是压缩后的值。
+        int frameBytes = byteBuf.readableBytes();
         if (!sessionImpl.writeOutByteBuf(byteBuf, listener)) {
             //这里很重要，对于无法顺利发送的消息，需要手动release
             byteBuf.release();
+        } else if (frameBytes > 0) {
+            // 只在"会话真的接过去了"时计数：上面那条 return 与这里的分支都不算 ——
+            // 它们代表这帧没写出去，把它们算进带宽会让人以为链路比实际更忙。
+            // ACK 之类的协议帧不走这个方法（Udp/Kcp 直接调 writeOutByteBuf），所以这里量的就是业务响应。
+            runtime.metrics().onOutboundBytes(frameBytes);
         }
     }
 

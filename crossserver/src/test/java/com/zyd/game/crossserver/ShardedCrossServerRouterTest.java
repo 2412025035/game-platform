@@ -103,10 +103,12 @@ public class ShardedCrossServerRouterTest {
     }
 
     @Test
-    public void unloadedSlotShouldRejectAsVersionMismatch() {
+    public void unloadedSlotShouldRejectAsNotOwnerSoCallersRefreshTheirRoute() {
         ShardedCrossServerRouter router = router(ownedBySelf(1L), VersionSlot.State.UNLOADED,
                 new VersionSlotTest.FakeUnit("u"));
-        assertRejected(router, call(PURPOSE, "1", "0", "1"), ShardedCrossServerRouter.REASON_VERSION_MISMATCH);
+        // 交接把最后一组切走后这一版本在本进程卸载，而调用方手里还指着本进程：
+        // 只有 NOT_OWNER 会让游戏服刷新路由（VERSION_MISMATCH 只是「版本不对」，不会触发刷新）。
+        assertRejected(router, call(PURPOSE, "1", "0", "1"), ShardedCrossServerRouter.REASON_NOT_OWNER);
     }
 
     @Test

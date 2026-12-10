@@ -151,7 +151,47 @@ public final class ActorMailboxInventory {
         if (module == null || module.isBlank()) {
             return 0;
         }
-        List<ActorMailbox> targets = withPrefix(module + ActorKey.SEPARATOR);
+        return removeTargets(withPrefix(module + ActorKey.SEPARATOR), timeoutMs, "module=" + module);
+    }
+
+    /**
+     * 摘除指定 actorId 的邮箱（{@code closeScope} 用）。
+     * <p>
+     * 与 {@link #removeMailboxesOfModule} 的收尾动作完全相同：先投一次 passivation，
+     * 再按超时等待空闲并逐个摘除。目标集合来自归属域索引的快照，可能跨多个类型 / lane。
+     *
+     * @param actorIds  要摘除的 actorId
+     * @param timeoutMs 等待排空 + passivation 的上限
+     * @return 成功摘除的邮箱数量
+     */
+    public int removeMailboxesOfIds(java.util.Collection<String> actorIds, long timeoutMs) {
+        if (actorIds == null || actorIds.isEmpty()) {
+            return 0;
+        }
+        List<ActorMailbox> targets = new ArrayList<>(actorIds.size());
+        for (String actorId : actorIds) {
+            ActorMailbox mailbox = actorId == null ? null : mailboxMap.get(actorId);
+            if (mailbox != null) {
+                targets.add(mailbox);
+            }
+        }
+        return removeTargets(targets, timeoutMs, "actorIds=" + actorIds.size());
+    }
+
+    /**
+     * 摘除一组邮箱的共用实现：passivation → 等空闲 → 摘除，超时后停止。
+     * <p>
+     * 与关服的区别：<b>不改变 runtime 的全局状态</b>（runtime 继续服务其它类型）。
+     * 与关服的相同点（有意保持一致）：
+     * <ol>
+     *   <li>先给有状态的邮箱投递一次 passivation（此时绑定已注销 / closing，新提交会失败，
+     *       因此队列只会变空、不会再增长 —— 这是「卸载能收敛」的前提）；</li>
+     *   <li>等待邮箱空闲与 passivation 完成，超时后停止（不无限等）；</li>
+     *   <li>摘除时<b>生命周期策略不参与判定</b>，但「状态未保存成功」仍然会拒绝摘除 ——
+     *       卸载不能成为丢数据的理由，剩下的邮箱会保留并记警告。</li>
+     * </ol>
+     */
+    private int removeTargets(List<ActorMailbox> targets, long timeoutMs, String label) {
         if (targets.isEmpty()) {
             return 0;
         }
@@ -173,12 +213,12 @@ public final class ActorMailboxInventory {
             }
             if (System.nanoTime() >= deadline) {
                 ActorLog.defaultLog.warn(
-                        "<ActorRuntime> module mailbox removal incomplete, module={}, remaining={}",
-                        module, targets.size());
+                        "<ActorRuntime> mailbox removal incomplete, {}, remaining={}",
+                        label, targets.size());
                 break;
             }
             LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(ActorRuntimeDefaults.GRACEFUL_SHUTDOWN_POLL_MS));
-            // 我每轮补投：actor 可能在等待期间才建出来，或上次 passivation 失败后已过退避窗口。
+            // 每轮补投：actor 可能在等待期间才建出来，或上次 passivation 失败后已过退避窗口。
             requestPassivation(pendingPassivation);
         }
         return removed;

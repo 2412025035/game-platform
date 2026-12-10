@@ -62,14 +62,17 @@ public class ActorPublicApiSurfaceTest {
 			"ActorPermitExpansionListener",
 			"ActorPermitExpansionPolicy",
 			"ActorQuery",
-			"ActorRuntimeProfile",
+			"ActorLane",
+			 // —— lane 的语义（可丢性）：下游新增 lane 时要显式写出，所以必须是对外类型
+			"LanePolicy",
+			"ActorScope",
 			"ActorShutdownDisposition",
 			"ActorSubmitRetry",
 			"ActorTask",
 			"ManagedActor",
-			"ModuleActorEntry",
+			"ActorTypeEntry",
 			"PassivationOutcome",
-			"StatefulModuleActorEntry",
+			"StatefulActorTypeEntry",
 			 // —— 生命周期与触发策略：我按"actor 能不能被回收"归组
 			"ActorIdleTimeoutPolicy",
 			"ActorLifecyclePolicy",
@@ -84,7 +87,7 @@ public class ActorPublicApiSurfaceTest {
 			"ActorRecycleStats",
 			"ActorRuntimeMonitor",
 			"ActorRuntimeStats",
-			"ModulePermitStats",
+			"TypePermitStats",
 			 // —— 日志出口：我让它成为底层包里唯一的日志门面
 			"ActorLog")));
 

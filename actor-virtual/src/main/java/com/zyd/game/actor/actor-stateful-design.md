@@ -1,5 +1,11 @@
 # 有状态 Actor 设计说明
 
+> **2026-12-10 变更**：入口类改为 `ActorTypeEntry` / `StatefulActorTypeEntry`，构造器为
+> `(actorType, lane[, cap])`；`ActorRuntimeProfile` 已删除，改为 `ActorLane`；
+> 归属域由 `scopeOf(ActorKey)` 声明，`closeScope` 按归属域批量关闭。
+> 本文下文出现的 `ModuleActorEntry` / `GLOBAL` / `SWORN` / `<Module>` 属于历史描述，
+> 以本节与 `platform/docs/actor-lane-and-scope-refactor-2026-12-09.md` 为准。
+>
 > 目标：让 actor **自己持有内部属性**，业务向它投递操作消息，由它修改自身状态；状态是否可丢
 > **完全由业务继承的 Actor 类决定**，框架不预设持久化策略。
 >
@@ -365,7 +371,7 @@ PASSIVATE 消息的属性：`ActorShutdownDisposition.MUST_CONSUME`（消息级�
 | 1 | `forceShutdown` 不清理 `mailboxMap` | 邮箱与其队列在 runtime 对象被 GC 前保留。关闭后不再接受提交，因此只是短暂驻留；若要支持"关闭后可重启"再考虑清理 | **已不成立**：`ActorRuntime#forceShutdown` 末尾就 `mailboxMap.clear()`（第 1299 行），并写明竞态安全性（提交侧先过 `closed()` 检查；越过的会 `putIfAbsent` 一个新邮箱，随后被立即失败，代价只是多一个待 GC 对象）。注释里给了量级：2 万 actor 约 4~6MB |
 | 2 | runtime **不可重启**：`active`/`shutdownStarted` 永久置位 | 当前没有"重新初始化"需求；如将来有，需要显式 `restart()` 语义（并明确 mailboxMap 与 actor 状态如何处理） | **仍成立**，但语义已经定死为"**重建而不是重启**"：`ActorManager` 发现映射里的 runtime 已关闭会**重建一个新实例接管**（见其类注释），重建后邮箱与 actor 状态为空 —— 所以不需要 `restart()`，也不要加 |
 | 3 | `dispatchLoop` 里"提交虚拟线程失败 → 重新入队"在**执行器已关闭**但 runtime 未关闭时可能反复重试 | 只会在 JVM 关闭阶段出现，且 `forceShutdown` 会先置 `active=false` 让循环退出；暂不加复杂度 | **已不成立**：`ActorRuntime#onScheduleFailure` 已有**放弃分支** —— 连续失败达到 `ActorRuntimeDefaults.SCHEDULE_FAILURE_TOLERANCE` 就 `failPendingForClosedRuntime()` + ERROR 日志（"give up scheduling mailbox (executor unavailable)"）。用例 `ActorScheduleFailureTest`（3 条）守着 |
-| 4 | 模块登记表没有注销能力（`registerModule` 只增不减） | 一个进程一套模块名，正常使用不构成问题；面向的是"动态卸载模块"这种尚未存在的需求 | **已不成立**：`ActorManager#unregisterModule(String, Class<?>)`（第 181 行）与 `discardModuleMailboxes(String)`（第 257 行）都在，登记表是 `ModuleRegistry`、存量邮箱盘点在 `ActorMailboxInventory`。用例 `ActorModuleUnregisterTest`（3 条）+ `ActorModuleRebindGuardTest`（4 条，含"卸载后禁止重新绑定，直到显式丢弃存量邮箱"） |
+| 4 | 模块登记表没有注销能力（`registerModule` 只增不减） | 一个进程一套模块名，正常使用不构成问题；面向的是"动态卸载模块"这种尚未存在的需求 | **已不成立**：`ActorManager#unregisterModule(String, Class<?>)`（第 181 行）与 `discardModuleMailboxes(String)`（第 257 行）都在，登记表是 `TypeRegistry`、存量邮箱盘点在 `ActorMailboxInventory`。用例 `ActorModuleUnregisterTest`（3 条）+ `ActorModuleRebindGuardTest`（4 条，含"卸载后禁止重新绑定，直到显式丢弃存量邮箱"） |
 | 5 | `ActorRuntimeConfig` 未拆分 | 配置加载 + 读取 + 校验内聚，拆分会把嵌套配置模型变成跨文件引用；收益不抵改动面（详见 §12） | **仍成立**。行数从写这条时的 587 变成 **525**（其它重构顺带瘦了），结论不变 |
 
 ### 本轮全量验证
@@ -1321,6 +1327,12 @@ scenario.withBody(() -> userDao.loadSwornTeam(teamId));   // 真实 DB 调用
 > 原因与"恢复时怎么做"见 **§25.7**（维度/在线判断转为待定事项）。
 > 本节保留的是**问题分析**（为什么维度不能从 actorId 推断、为什么判据必须是主体在线状态），
 > 这些结论仍然成立，恢复时要接着用。
+>
+> **2026-12-09 补充**：`ActorScope` 已因「归属切换要按合服单元批量关闭 actor」重新引入，
+> 但语义与本节不同 —— 现在是 `record ActorScope(String kind, long id)`（`unit` / `guild` / `user`），
+> 只用于 `closeScope` 的归属域索引，**不承载回收规则、也不维护在线表**。
+> 回收规则仍由 `mailboxLifecyclePolicyOf` / `isSubjectRecyclable` 表达。
+> 见 `platform/docs/actor-lane-and-scope-refactor-2026-12-09.md` §4.5。
 
 **需求原话**：将来会区分"用户维度的 Actor"与"服务器维度的 Actor" ——
 **用户在线时，用户维度的 Actor 不希望被回收**；服务器维度或其它维度按各自的规则回收。
@@ -2088,7 +2100,7 @@ per-actor 空闲回收、且在意"空闲后多久被收" —— 那时先调小
 | **调度 / 窗口面**：`permits` / `readyMailboxes` / `overflowMailboxes` / `maxConcurrentTasks` / `runningSlices` | `permits` 被 6 个方法引用（派发 / 执行 / 自续 / 观测）；两条队列各被 5~7 个 | **不拆**：它就是 runtime 的本体（`package-info` 把它定位成"编排者"） |
 | **dispatcher 自愈面**：`dispatcherExecutor` / `dispatcherThreadRef` / `dispatcherFutureRef` / `dispatcherSubmitting` / `dispatcherWatchdogFuture` / `scheduleFailureStreak` | 这些字段本身只被 2~4 个方法引用，但那些方法**同时**引用 `active` 与两条队列 | **不拆**：要跨类共享关闭状态 + 队列，**两条**共享结构（> §四 的"一张"） |
 | `ActorMailbox` → 慢片计时（`sliceStartedAtMillis` / `slowSliceWarnedAtMillis`） | 只被 4 个方法引用（干净小岛） | **不值**：2 字段约 50 行，形成不了独立职责 |
-| `ActorMailbox` → 模块许可（`modulePermit`） | 2 个方法，纯委派给 `ModulePermitGate` | **不值**：1 字段 2 方法的转发类 |
+| `ActorMailbox` → 模块许可（`modulePermit`） | 2 个方法，纯委派给 `TypePermitGate` | **不值**：1 字段 2 方法的转发类 |
 | `ActorMailbox` → passivation 标记 | `actor` 被 **20 个方法**、`retired` 被 **15 个**、`submitLock` 被 **11 个**、`queue` 被 **10 个**引用 | **不拆**：§23.4 已判过（5 标记 × 5 路径） |
 
 **结论三（本轮决定）：不拆。** 将来若一定要动，按成本从低到高：
@@ -2195,7 +2207,7 @@ per-actor 空闲回收、且在意"空闲后多久被收" —— 那时先调小
 
 48 个 .java 里 **23 个是包内可见**（内部实现）。逐个统计"被其它文件引用"的结果是
 **23 / 23 全部被引用**（引用最多的：`ActorRuntime` 10 个文件 33 行、`ActorMailbox` 7 个文件 64 行、
-`ActorRuntimeDefaults` 9 个文件 31 行、`ModulePermitGate` 5 个文件 13 行、
+`ActorRuntimeDefaults` 9 个文件 31 行、`TypePermitGate` 5 个文件 13 行、
 `PendingItem` 5 个文件 12 行、`ActorManager` 4 个文件 14 行）。
 **拆包 = 这 23 个类型全部变 `public`**，也就是"内部实现泄漏成对外 API"，
 与 `ActorRuntimeMonitor` 类注释里那条设计（"权限边界与代码可见性边界一致"）直接冲突。
@@ -2250,7 +2262,7 @@ per-actor 空闲回收、且在意"空闲后多久被收" —— 那时先调小
 | 类型 | 谁引用它（`actor` 包内） | 备注 |
 |---|---|---|
 | `ActorManager` | `ModuleActorEntry`、`StatefulModuleActorEntry`、`ActorRuntimeMonitor` | **破坏设计边界**，见下 |
-| `ModulePermitGate` | `ActorMailboxConfig`、`ModuleActorEntry` | 它是 `ActorMailboxConfig`（public record）的**组件类型** → 必须 public 才能在 API 签名里出现 |
+| `TypePermitGate` | `ActorMailboxConfig`、`ModuleActorEntry` | 它是 `ActorMailboxConfig`（public record）的**组件类型** → 必须 public 才能在 API 签名里出现 |
 | `ModulePermitReporter` | `ModuleActorEntry` | 周期上报 |
 | `ActorRuntimeDefaults` | `ActorRuntimeConfig` | 常量表 |
 
@@ -2264,7 +2276,7 @@ per-actor 空闲回收、且在意"空闲后多久被收" —— 那时先调小
 |---|---|---|
 | `registerModule` / `unregisterModule` / `modulePermit` / `modulePermitStats` / `submitActorAction` | `ActorManager` | `ModuleActorEntry`、`StatefulModuleActorEntry`、`ActorRuntimeMonitor` |
 | `submit` / `stats` | `ActorRuntime` | `ModuleActorEntry`、`ActorRuntimeMonitor` |
-| `maxConcurrentTasks` | `ModulePermitGate` | `ModuleActorEntry` |
+| `maxConcurrentTasks` | `TypePermitGate` | `ModuleActorEntry` |
 | `startIfNeeded` | `ModulePermitReporter` | `ModuleActorEntry` |
 | ~~`run`（`PendingItem`）、`profile`（`ActorRuntimeObservabilityPort`）~~ | — | 假阳性：接口方法在源码里不写 `public` |
 
@@ -2391,7 +2403,7 @@ per-actor 空闲回收、且在意"空闲后多久被收" —— 那时先调小
 | 仍要 `public` 的类型 | 谁引用它（`actor` 包） | 严重性 |
 |---|---|---|
 | **`ActorManager`** | `ModuleActorEntry`、`StatefulModuleActorEntry`、`ActorRuntimeMonitor` | 🔴 破坏"业务不能绕过模块契约直接提交"（`ActorRuntimeMonitor:9` 写明的设计边界）。业务将能直接 `registerModule` / 取 runtime `submit`，**绕过模块额度、actorId 类型校验** |
-| **`ModulePermitGate`** | `ActorMailboxConfig`（**public record 的组件类型**）、`ModuleActorEntry` | 🔴 它在 public API 的**签名**里 → 不改 `ActorMailboxConfig` 结构就无法绕开 |
+| **`TypePermitGate`** | `ActorMailboxConfig`（**public record 的组件类型**）、`ModuleActorEntry` | 🔴 它在 public API 的**签名**里 → 不改 `ActorMailboxConfig` 结构就无法绕开 |
 | `ModulePermitReporter` | `ModuleActorEntry` | 🟡 周期上报 |
 | `ActorRuntimeDefaults` | `ActorRuntimeConfig` | 🟡 常量表 |
 
@@ -2457,7 +2469,7 @@ per-actor 空闲回收、且在意"空闲后多久被收" —— 那时先调小
 ② 或工程决定整体模块化（那时 `exports` 顺带把这件事做掉，边际成本接近零）。
 
 **结论**：方案 3 的收益是"19 个内部类型不泄漏"，但**最该保护的 4 个仍然泄漏**（含 `ActorManager`
-这条业务契约边界、以及 `ModulePermitGate` 这个在 public 签名里的类型）；
+这条业务契约边界、以及 `TypePermitGate` 这个在 public 签名里的类型）；
 而代价包含"测试侧 59 个成员放宽或 4 个文件的两难"+"71/7/66/108 条 import"+"双向依赖"。
 **它花的代价与它保住的边界不成比例**。若目标是"编译期强制不泄漏"，正解是 JPMS（代码零改动，
 但构建/启动/门禁要动）；若只是"读代码知道哪些是内部"，正解是 §25.14 的 `package-info` 文件目录。

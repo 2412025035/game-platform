@@ -132,7 +132,7 @@ public class UdpSessionManager extends SessionManager {
      * <p>
      * <b>为什么挂在启动而不是构造期</b>：订阅是"服务在跑"的产物（没有会话就不会有事件），
      * 而构造期订阅会把 {@code this} 提前交给事件总线（this-escape）—— 与
-     * {@code ModuleActorEntry} 那条注释同一判据。
+     * {@code ActorTypeEntry} 那条注释同一判据。
      * <p>
      * <b>为什么不需要退订</b>：总线是<b>每个引擎一个</b>（{@code EventBusProvider} 在
      * {@code GameServerEngine} 构造期创建），本管理器的实例也由该引擎创建 ——

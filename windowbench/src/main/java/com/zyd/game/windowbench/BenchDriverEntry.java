@@ -1,19 +1,20 @@
 package com.zyd.game.windowbench;
 
 import com.zyd.game.actor.ActorKey;
+import com.zyd.game.actor.ActorLane;
 import com.zyd.game.actor.ActorLifecyclePolicy;
-import com.zyd.game.actor.ModuleActorEntry;
+import com.zyd.game.actor.ActorTypeEntry;
 
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Supplier;
 
 /**
- * 驱动模块入口：基准自己声明的 {@link ModuleActorEntry}，用于把模拟负载投进框架。
+ * 驱动模块入口：基准自己声明的 {@link ActorTypeEntry}，用于把模拟负载投进框架。
  * <p>
  * 为什么需要它：{@code ActorRuntime} / {@code ActorRuntimeSettings} / {@code ActorRuntimeFactory}
  * 都是<b>包内可见</b>的实现细节，外部模块拿不到。这不是限制而是设计 —— 业务只应该通过
- * {@link ModuleActorEntry} 入口提交，于是本基准也走<b>与业务完全相同的那条公开路径</b>：
+ * {@link ActorTypeEntry} 入口提交，于是本基准也走<b>与业务完全相同的那条公开路径</b>：
  * 提交 → 模块登记 → 模块许可 → 邮箱 → dispatcher → 消息体。测出来的就是生产路径的能力。
  * <p>
  * 副作用（有意为之）：负载会经过真实的模块许可与邮箱容量两道闸门，
@@ -22,7 +23,7 @@ import java.util.function.Supplier;
  * 一个 JVM 内只创建一次（构造即登记，重复登记会 fail-fast），因此档位与模块额度在
  * 进程启动时固定 —— 这也是"一个窗口一个子进程"的另一个原因。
  */
-public final class BenchDriverEntry extends ModuleActorEntry {
+public final class BenchDriverEntry extends ActorTypeEntry {
 
     /**
      * 驱动模块名（出现在 actorId 前缀与日志里，便于与业务模块区分）。
@@ -42,11 +43,9 @@ public final class BenchDriverEntry extends ModuleActorEntry {
     private final BenchPlan plan;
 
     private BenchDriverEntry(BenchPlan plan) {
-        // ModuleActorEntry 要求模块额度 >= 1（0 会被 fail-fast 拒绝，这是框架的有意设计：
-        // 额度为 0 会让该模块所有消息永久阻塞）。这里传"按配置解析"哨兵：
-        // 额度来自子进程临时 XML 里的 <Module name="windowbench" .../> 覆盖
-        // （扫额度时逐值变化）或 Common 默认值 —— 也是"按模块分配资源"走的同一条路径。
-        super(MODULE, plan.profile(), MODULE_PERMIT_FROM_CONFIG);
+        // 压测驱动是可丢/可重建的负载：固定 BEST_EFFORT lane（小窗口 + 快丢），
+        // 不让基准自己吃掉业务 lane 的容量。lane 只能由代码声明，配置不能改。
+        super(MODULE, ActorLane.BEST_EFFORT);
         this.plan = plan;
     }
 

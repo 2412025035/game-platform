@@ -242,7 +242,28 @@ public class GmConfigTableService {
                 ? "reload_tables " + target + " persist"
                 : "在 GM 页面点「切换生效并通知」（按 snapshotId 通知游戏服从库取）";
         return new GmConfigTableView(target.toString(), snapshotId.substring(0, 12), snapshotId, total,
-                tables, apply);
+                tables, apply, scopeNote(tables));
+    }
+
+    /**
+     * <b>热更边界的人读提示</b>：哪些表会被替换、哪些进程收不到。
+     *
+     * <p>写在这里而不是散在页面上，是因为这三条边界是<b>同一件事</b>：
+     * 「这份快照只替换清单里的表」+「只有按库加载的进程能换」+「其余策划表还没纳入产物」。
+     * 分开写必然漂移，而漂移的表现是操作员以为「所有策划配置都热更了」。
+     *
+     * @param tables 这份快照里的表
+     * @return 一段人读文本（中文；页面直接显示）
+     */
+    static String scopeNote(List<GmConfigTableView.TableEntry> tables) {
+        StringBuilder names = new StringBuilder();
+        for (GmConfigTableView.TableEntry entry : tables) {
+            names.append(names.length() == 0 ? "" : "、").append(entry.table());
+        }
+        return "只替换这份快照里的表（" + (names.length() == 0 ? "清单为空" : names) + "），"
+                + "其余策划配置还没纳入内容表产物，改它们要发版；"
+                + "且只对按库加载内容表的进程生效（configSource=db，默认）——"
+                + "按文件加载的进程会回 UNSUPPORTED_TABLES，需在目标服执行 reload_tables <目录>。";
     }
 
     private static boolean isZip(String fileName) {

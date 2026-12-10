@@ -4,7 +4,7 @@ import com.zyd.game.actor.pool.ActorRuntimeConfigTestAccess;
 
 import com.zyd.game.actor.pool.ActorKey;
 import com.zyd.game.actor.pool.ActorRuntimeConfig;
-import com.zyd.game.actor.pool.ActorRuntimeProfile;
+import com.zyd.game.actor.pool.ActorLane;
 import com.zyd.game.actor.pool.ActorShutdownDisposition;
 
 import org.junit.Test;
@@ -47,7 +47,7 @@ public class ActorThreadPoolExecutionTest {
      */
     @Test(timeout = 30_000L)
     public void shouldRunMailboxOnSharedPlatformWorkerThread() throws Exception {
-        ActorRuntime runtime = ActorRuntimeFactory.createRuntime(ActorRuntimeProfile.GLOBAL);
+        ActorRuntime runtime = ActorRuntimeFactory.createRuntime(ActorLane.NORMAL);
         try {
             CompletableFuture<Thread> executedOn = new CompletableFuture<>();
             runtime.submit(
@@ -91,9 +91,9 @@ public class ActorThreadPoolExecutionTest {
     @Test
     public void resolvedWindowNeverExceedsWorkerPool() {
         int poolSize = ActorControlPlane.mailboxPoolSize();
-        for (ActorRuntimeProfile profile : ActorRuntimeProfile.values()) {
+        for (ActorLane profile : ActorLane.registered()) {
             int window = ActorRuntimeFactory.resolveWindow(
-                    ActorRuntimeConfig.getInstance().profileConfig(profile),
+                    ActorRuntimeConfig.getInstance().laneConfig(profile),
                     Runtime.getRuntime().availableProcessors());
             assertTrue("窗口必须被工作池大小封顶: profile=" + profile + ", window=" + window
                             + ", pool=" + poolSize,

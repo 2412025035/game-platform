@@ -4,7 +4,7 @@ import com.zyd.game.actor.ActorLifecyclePolicy;
 import com.zyd.game.actor.ActorLog;
 import com.zyd.game.actor.ActorRecycleTriggerPreset;
 import com.zyd.game.actor.ActorRuntimeConfig;
-import com.zyd.game.actor.ActorRuntimeProfile;
+import com.zyd.game.actor.ActorLane;
 
 import com.zyd.game.actor.internal.ActorRecycleTriggerPolicy;
 import com.zyd.game.actor.internal.ActorRuntimeDefaults;
@@ -40,27 +40,27 @@ public final class ActorRuntimeFactory {
      * 未显式配置并发窗口时按 {@code availableProcessors × max(档位倍数, 档位下界)} 推导，
      * 其中两个参数都可逐档位覆盖（见 {@link #effectiveWindowFactor} / {@link #effectiveMinWindowFactor}）。
      */
-    static ActorRuntime createRuntime(ActorRuntimeProfile profile) {
-        ActorRuntimeConfig.RuntimeProfileConfig profileConfig = CONFIG.profileConfig(profile);
+    static ActorRuntime createRuntime(ActorLane lane) {
+        ActorRuntimeConfig.LaneConfig laneConfig = CONFIG.laneConfig(lane);
         // 我先解析生命周期策略、再定扫描周期，避免"策略允许回收但扫描周期没生效"。
-        ActorLifecyclePolicy policy = ActorRuntimeConfig.resolveLifecyclePolicy(profileConfig);
-        ActorRecycleTriggerPreset triggerPreset = resolveRecycleTriggerPreset(profileConfig);
-        int maxConcurrentTasks = resolveWindow(profileConfig, Runtime.getRuntime().availableProcessors());
-        return ActorRuntime.create(profile, new ActorRuntimeSettings(
+        ActorLifecyclePolicy policy = ActorRuntimeConfig.resolveLifecyclePolicy(laneConfig);
+        ActorRecycleTriggerPreset triggerPreset = resolveRecycleTriggerPreset(laneConfig);
+        int maxConcurrentTasks = resolveWindow(laneConfig, Runtime.getRuntime().availableProcessors());
+        return ActorRuntime.create(lane, new ActorRuntimeSettings(
                 maxConcurrentTasks,
-                profileConfig.maxMessagesPerSchedule(),
+                laneConfig.maxMessagesPerSchedule(),
                 CONFIG.readyQueueCapacity(),
-                profileConfig.mailboxCapacity(),
+                laneConfig.mailboxCapacity(),
                 policy,
-                resolveRecyclerCheckMs(profileConfig),
+                resolveRecyclerCheckMs(laneConfig),
                 ActorRecycleTriggerPolicy.of(
                         triggerPreset,
-                        profileConfig.recycleCountTriggerThreshold(),
-                        profileConfig.recycleCountTriggerMinGrowth(),
-                        profileConfig.recycleCountTriggerCooldownMs(),
-                        profileConfig.recyclePressurePermitUsagePercent(),
-                        profileConfig.recyclePressureReadyQueueUsagePercent(),
-                        profileConfig.recyclePressureTriggerCooldownMs()
+                        laneConfig.recycleCountTriggerThreshold(),
+                        laneConfig.recycleCountTriggerMinGrowth(),
+                        laneConfig.recycleCountTriggerCooldownMs(),
+                        laneConfig.recyclePressurePermitUsagePercent(),
+                        laneConfig.recyclePressureReadyQueueUsagePercent(),
+                        laneConfig.recyclePressureTriggerCooldownMs()
                 )
         ));
     }
@@ -68,21 +68,21 @@ public final class ActorRuntimeFactory {
     /**
      * <b>窗口推导的唯一入口</b>。我要求所有需要"这个档位窗口是多少"的地方都走这里，否则两处口径会分叉。
      * <p>
-     * 为什么必须唯一：{@code ActorManager.windowOf(ActorRuntimeProfile)} 也要用同一个窗口来收敛模块额度
+     * 为什么必须唯一：{@code ActorManager.windowOf(ActorLane)} 也要用同一个窗口来收敛模块额度
      * （该方法是 {@code ActorManager} 的私有成员，无法用 {@code @link} 链接，故以文本给出）。
      * 两处各自算一遍，一旦参数口径分叉，就会出现"模块额度比实际窗口还大"这类静默不一致。
      *
-     * @param profileConfig      档位配置
+     * @param laneConfig      档位配置
      * @param availableProcessors 机器可用核数
      * @return 该档位实际生效的窗口大小
      */
-    static int resolveWindow(ActorRuntimeConfig.RuntimeProfileConfig profileConfig, int availableProcessors) {
-        boolean autoSized = profileConfig.maxConcurrentTasks() <= 0;
-        int factor = effectiveWindowFactor(profileConfig);
-        int floor = effectiveMinWindowFactor(profileConfig);
+    public static int resolveWindow(ActorRuntimeConfig.LaneConfig laneConfig, int availableProcessors) {
+        boolean autoSized = laneConfig.maxConcurrentTasks() <= 0;
+        int factor = effectiveWindowFactor(laneConfig);
+        int floor = effectiveMinWindowFactor(laneConfig);
         int cores = Math.max(1, availableProcessors);
         int window = resolveMaxConcurrentTasks(
-                profileConfig.maxConcurrentTasks(),
+                laneConfig.maxConcurrentTasks(),
                 availableProcessors,
                 factor,
                 floor
@@ -94,8 +94,8 @@ public final class ActorRuntimeFactory {
                 autoSized,
                 factor,
                 floor,
-                profileConfig.windowFactorOverride(),
-                profileConfig.minWindowFactorOverride(),
+                laneConfig.windowFactorOverride(),
+                laneConfig.minWindowFactorOverride(),
                 cores,
                 window
         );
@@ -111,20 +111,26 @@ public final class ActorRuntimeFactory {
     }
 
     /**
-     * 该档位的生效推导倍数。我按"档位配了用档位的、否则继承 {@code Common.windowFactor}"来取。
+     * 该 lane 的生效推导倍数。
+     * <p>
+     * 解析期已强制「{@code window} 与 {@code windowFactor} 二选一」，所以 factor 为 0 时
+     * 一定走显式 window 路径，factor 不参与计算。
      */
-    static int effectiveWindowFactor(ActorRuntimeConfig.RuntimeProfileConfig profileConfig) {
-        int override = profileConfig.windowFactorOverride();
-        return override > 0 ? override : CONFIG.windowFactor();
+    static int effectiveWindowFactor(ActorRuntimeConfig.LaneConfig laneConfig) {
+        return laneConfig.windowFactorOverride();
     }
 
     /**
-     * 该档位的生效推导下界。我按"档位配了用档位的、否则继承代码默认"来取，
-     * {@link ActorRuntimeDefaults#MIN_AUTO_WINDOW_FACTOR}。
+     * 该 lane 的生效推导下界。
+     * <p>
+     * 默认 1：{@code windowFactor} 已经是每个 lane 显式选择的值（{@code NORMAL=32}），
+     * 再叠一个全局下界会让「12 核 × 32 = 384」变成「12 核 × 192 = 2304」，
+     * 也就是配置里写的倍数不生效。旧版用 192 下界保护 IO 型业务，那是在「只有全局倍数」
+     * 的前提下；现在每个 lane 可以各自给倍数，下界不再需要。
      */
-    static int effectiveMinWindowFactor(ActorRuntimeConfig.RuntimeProfileConfig profileConfig) {
-        int override = profileConfig.minWindowFactorOverride();
-        return override > 0 ? override : ActorRuntimeDefaults.MIN_AUTO_WINDOW_FACTOR;
+    static int effectiveMinWindowFactor(ActorRuntimeConfig.LaneConfig laneConfig) {
+        int override = laneConfig.minWindowFactorOverride();
+        return override > 0 ? override : 1;
     }
 
     /**
@@ -164,7 +170,7 @@ public final class ActorRuntimeFactory {
      * 等价的 3 参重载。我保留下界取代码默认，好让不需要逐档位下界的调用方少写一个参数。
      * <p>
      * 保留它是为了单测与"不需要逐档位下界"的调用方少写一个参数；生产路径请用
-     * {@link #resolveWindow(ActorRuntimeConfig.RuntimeProfileConfig, int)}。
+     * {@link #resolveWindow(ActorRuntimeConfig.LaneConfig, int)}。
      */
     static int resolveMaxConcurrentTasks(
             int configuredMaxConcurrentTasks,
@@ -179,16 +185,16 @@ public final class ActorRuntimeFactory {
         );
     }
 
-    private static long resolveRecyclerCheckMs(ActorRuntimeConfig.RuntimeProfileConfig profileConfig) {
+    private static long resolveRecyclerCheckMs(ActorRuntimeConfig.LaneConfig laneConfig) {
         // 扫描周期我只有一个来源：显式配置 mailboxRecyclerCheckMs；未配（<=0）时用兜底常量。
         // 为什么不按"生命周期策略建议的周期"推导：一个 runtime 只有一个回收线程，
         // 而策略是按 actor 可覆盖的 —— 那个"建议周期"只对 runtime 默认策略成立，
         // 对任何 per-actor 覆写都是死值，属于"配了但永远不生效"（2026-09-23 已删）。
-        long configured = profileConfig.mailboxRecyclerCheckMs();
+        long configured = laneConfig.mailboxRecyclerCheckMs();
         return configured > 0L ? configured : FALLBACK_MAILBOX_RECYCLER_CHECK_MS;
     }
 
-    private static ActorRecycleTriggerPreset resolveRecycleTriggerPreset(ActorRuntimeConfig.RuntimeProfileConfig profileConfig) {
-        return profileConfig.recycleTriggerPreset();
+    private static ActorRecycleTriggerPreset resolveRecycleTriggerPreset(ActorRuntimeConfig.LaneConfig laneConfig) {
+        return laneConfig.recycleTriggerPreset();
     }
 }

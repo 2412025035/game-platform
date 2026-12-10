@@ -74,8 +74,10 @@ public class GmParamPublishController {
      * @param dryRun         默认 {@code true}：只算差量、不写库
      * @param notify         默认 {@code true}：写库成功后逐台通知游戏服刷新
      * @param force          默认 {@code false}；为 {@code true} 时「即使没有变化也通知」（补通知）
+     * @param prune          默认 {@code true}：<b>整表替换</b> —— 文件里没有的键会从库里删掉；
+     *                       只传单表（例如只改 activity）时传 {@code false}，否则会删掉其它表的键
      * @param authentication 当前认证（操作员由它产生）
-     * @return 发布结果（含差量、批次号、被覆盖遮蔽的键、逐台结论）
+     * @return 发布结果（含差量、被删的键、批次号、被覆盖遮蔽的键、逐台结论）
      * @throws IOException 读文件失败或格式不合法
      */
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -86,6 +88,7 @@ public class GmParamPublishController {
             @RequestParam(name = "dryRun", defaultValue = "true") boolean dryRun,
             @RequestParam(name = "notify", defaultValue = "true") boolean notify,
             @RequestParam(name = "force", defaultValue = "false") boolean force,
+            @RequestParam(name = "prune", defaultValue = "true") boolean prune,
             Authentication authentication) throws IOException {
         String operator = requireOperator(authentication);
         boolean hasFile = file != null && !file.isEmpty();
@@ -100,9 +103,9 @@ public class GmParamPublishController {
         }
         if (hasFile) {
             return service.publish(operator, file.getOriginalFilename(), file.getBytes(),
-                    reason, dryRun, notify, force);
+                    reason, dryRun, notify, force, prune);
         }
-        return service.publishFile(operator, Path.of(path.trim()), reason, dryRun, notify, force);
+        return service.publishFile(operator, Path.of(path.trim()), reason, dryRun, notify, force, prune);
     }
 
     /** 参数非法 / 文件不合法 → 400（此时一个字节都没写）。 */

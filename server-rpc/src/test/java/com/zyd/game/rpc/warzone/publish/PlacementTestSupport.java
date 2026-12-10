@@ -31,7 +31,7 @@ import com.zyd.game.misc.warzone.placement.ShardKey;
 import com.zyd.game.misc.warzone.placement.ShardLease;
 import com.zyd.game.misc.zone.ZoneDefinition;
 import com.zyd.game.misc.zone.ZoneDirectorySnapshot;
-import com.zyd.game.misc.zone.ZoneResourceDefinition;
+import com.zyd.game.misc.zone.ZoneUnitDefinition;
 import com.zyd.game.misc.zone.ZoneStatus;
 import com.zyd.game.rpc.warzone.store.CrossNodeStore;
 import com.zyd.game.rpc.warzone.store.PlacementPolicyStore;
@@ -52,10 +52,10 @@ final class PlacementTestSupport {
 
     static ZoneDirectorySnapshot zones(int count) {
         List<ZoneDefinition> zones = new ArrayList<>(count);
-        List<ZoneResourceDefinition> resources = new ArrayList<>(count);
+        List<ZoneUnitDefinition> resources = new ArrayList<>(count);
         for (int zoneId = 1; zoneId <= count; zoneId++) {
             zones.add(new ZoneDefinition(zoneId, "zone-" + zoneId, T0, ZoneStatus.OPEN, zoneId, null));
-            resources.add(new ZoneResourceDefinition(zoneId, List.of(zoneId)));
+            resources.add(new ZoneUnitDefinition(zoneId, List.of(zoneId)));
         }
         return new ZoneDirectorySnapshot(1L, T0, zones, resources);
     }
@@ -142,6 +142,9 @@ final class PlacementTestSupport {
     static final class MemLeaseStore implements ShardLeaseStore {
 
         final Map<ShardKey, ShardLease> leases = new LinkedHashMap<>();
+
+        /** 交接前的持有者（对账不通过时回退用）。 */
+        final Map<ShardKey, String> previousNodes = new LinkedHashMap<>();
         final List<GroupPlacement> aligned = new ArrayList<>();
         Runnable onAlign = () -> { };
 
@@ -168,15 +171,32 @@ final class PlacementTestSupport {
         }
 
         @Override
-        public Optional<ShardLease> completeHandoff(ShardKey key, long expectedEpoch, long nowMs, long leaseTtlMs) {
+        public Optional<ShardLease> completeHandoff(ShardKey key, long expectedEpoch, long nowMs, long leaseTtlMs,
+                                                    String stateDigest) {
             ShardLease current = leases.get(key);
             if (current == null || current.state() != LeaseState.MIGRATING) {
                 return Optional.empty();
             }
+            previousNodes.put(key, current.ownerNodeId());
             ShardLease switched = new ShardLease(key.purpose(), key.snapshotVersion(), key.groupIndex(),
-                    current.targetNodeId(), current.ownerEpoch() + 1, LeaseState.ACTIVE, "", nowMs + leaseTtlMs);
+                    current.targetNodeId(), current.ownerEpoch() + 1, LeaseState.ACTIVE, "", nowMs + leaseTtlMs,
+                    stateDigest == null ? "" : stateDigest);
             leases.put(key, switched);
             return Optional.of(switched);
+        }
+
+        @Override
+        public Optional<ShardLease> revertHandoff(ShardKey key, long expectedEpoch, long nowMs, long leaseTtlMs) {
+            ShardLease current = leases.get(key);
+            String previous = previousNodes.get(key);
+            if (current == null || previous == null || current.ownerEpoch() != expectedEpoch) {
+                return Optional.empty();
+            }
+            ShardLease reverted = new ShardLease(key.purpose(), key.snapshotVersion(), key.groupIndex(),
+                    previous, current.ownerEpoch() + 1, LeaseState.ACTIVE, "", nowMs + leaseTtlMs, "");
+            leases.put(key, reverted);
+            previousNodes.remove(key);
+            return Optional.of(reverted);
         }
 
         @Override

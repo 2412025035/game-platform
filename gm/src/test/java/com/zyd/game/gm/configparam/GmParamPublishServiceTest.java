@@ -115,7 +115,7 @@ public class GmParamPublishServiceTest {
     public void reportsKeysMaskedByAnActiveOverride() throws IOException {
         FakeWriter writer = new FakeWriter().base("activity", "openCost", "200");
         FakeParams store = new FakeParams(NOW)
-                .override("activity", "openCost", "150", "alice", NOW + 3_600_000L);
+                .override("activity", "openCost", "150", "alice");
         GmParamPublishService service = service(writer, store, new ArrayList<String>(), List.of());
 
         GmParamPublishView view = service.publish("ops", "params.jsonl",
@@ -178,6 +178,88 @@ public class GmParamPublishServiceTest {
         assertEquals(1, view.okCount(), "force=true 时即使没有变化也要通知（补通知场景）");
         assertTrue(contexts.get(0).get("requestId").startsWith("params:force:"),
                 "补通知要换一个 requestId，否则对端会把它当成上一次的重复投递：" + contexts.get(0));
+    }
+
+    @Test
+    public void pruneDeletesKeysMissingFromTheFile() throws IOException {
+        // 整表替换：文件是「这个环境现在应该有哪些键」的完整答案。
+        // 库里多出来的键（下线活动/废弃开关）必须删掉，否则它会一直生效。
+        FakeWriter writer = new FakeWriter()
+                .base("activity", "openCost", "200")
+                .base("activity", "oldEvent", "1");
+        GmParamPublishService service = service(writer, new FakeParams(NOW),
+                new ArrayList<String>(), List.of());
+
+        GmParamPublishView view = service.publish("ops", "params.jsonl",
+                jsonl(row("activity", "openCost", "180")), "", false, false, true, true);
+
+        assertEquals(1, view.deleted(), "文件里没有 activity.oldEvent，要删掉");
+        assertEquals(List.of("activity.oldEvent"), view.deletedKeys());
+        assertTrue(view.prune());
+        assertEquals(1, writer.deletedKeys.size(), "删除要交给写入侧（与写入同一事务）");
+        assertEquals("activity.oldEvent", writer.deletedKeys.get(0).table() + "."
+                + writer.deletedKeys.get(0).key());
+    }
+
+    @Test
+    public void dryRunListsWhatWouldBeDeletedWithoutDeleting() throws IOException {
+        FakeWriter writer = new FakeWriter()
+                .base("activity", "openCost", "200")
+                .base("item", "gone", "1");
+        GmParamPublishService service = service(writer, new FakeParams(NOW),
+                new ArrayList<String>(), List.of());
+
+        GmParamPublishView view = service.publish("ops", "params.jsonl",
+                jsonl(row("activity", "openCost", "200")), "", true, false, false, true);
+
+        assertFalse(view.applied(), "试运行不写库");
+        assertEquals(1, view.deleted(), "但要把「将要删掉几条」算出来给人看");
+        assertEquals(List.of("item.gone"), view.deletedKeys(), "删键不可逆，名单必须先看到");
+        assertEquals(0, writer.publishCalls, "试运行不能调写入侧");
+    }
+
+    @Test
+    public void pruneFalseKeepsExtraKeys() throws IOException {
+        FakeWriter writer = new FakeWriter()
+                .base("activity", "openCost", "200")
+                .base("item", "keepMe", "1");
+        GmParamPublishService service = service(writer, new FakeParams(NOW),
+                new ArrayList<String>(), List.of());
+
+        GmParamPublishView view = service.publish("ops", "params.jsonl",
+                jsonl(row("activity", "openCost", "180")), "", false, false, true, false);
+
+        assertEquals(0, view.deleted(), "prune=false = 只 upsert，不动多余键（只传单表时用）");
+        assertTrue(view.deletedKeys().isEmpty());
+        assertFalse(view.prune());
+        assertTrue(writer.deletedKeys.isEmpty());
+        assertEquals("180", writer.currentBase("dev")
+                .get(ConfigParamBaseWriter.baseKey("activity", "openCost")));
+        assertEquals("1", writer.currentBase("dev")
+                .get(ConfigParamBaseWriter.baseKey("item", "keepMe")), "没被删的键要还在");
+    }
+
+    @Test
+    public void onlyDeletionsStillCountAsAChange() throws IOException {
+        // 文件里一个值都没变，但有键要删 —— 这也是一次真实发布，必须写库并通知。
+        FakeWriter writer = new FakeWriter()
+                .base("activity", "openCost", "200")
+                .base("activity", "gone", "1");
+        List<Map<String, String>> contexts = new ArrayList<Map<String, String>>();
+        GmParamPublishService service = serviceWithCaller(writer, new FakeParams(NOW),
+                (peer, context) -> {
+                    contexts.add(context);
+                    return "params keys=1";
+                }, List.of("10.0.0.1:9000"), "");
+
+        GmParamPublishView view = service.publish("ops", "params.jsonl",
+                jsonl(row("activity", "openCost", "200")), "", false, true, false, true);
+
+        assertTrue(view.applied());
+        assertEquals(1, view.unchanged());
+        assertEquals(1, view.deleted());
+        assertEquals(1, writer.publishCalls, "只有删除也必须落库（否则删了但库里还在）");
+        assertEquals(1, contexts.size(), "删了键必须通知游戏服重读，否则内存里还是旧值");
     }
 
     @Test
@@ -284,7 +366,7 @@ public class GmParamPublishServiceTest {
     }
 
     private static GmConfigParamProperties params() {
-        return new GmConfigParamProperties(true, "dev", null, List.of(), null, null);
+        return new GmConfigParamProperties(true, "dev", null, List.of());
     }
 
     private static String row(String table, String key, String value) {
@@ -301,6 +383,8 @@ public class GmParamPublishServiceTest {
         private final Map<String, String> base = new LinkedHashMap<String, String>();
 
         private List<ParamEntry> publishedRows = List.of();
+
+        private List<Ref> deletedKeys = List.of();
 
         private int publishCalls;
 
@@ -323,15 +407,20 @@ public class GmParamPublishServiceTest {
         }
 
         @Override
-        public long publish(String env, List<ParamEntry> rows, String source, String digest,
-                            int rowsParsed, String operator, String reason, long nowMs) {
+        public long publish(String env, List<ParamEntry> rows, List<Ref> deleteKeys,
+                            String source, String digest, int rowsParsed, String operator,
+                            String reason, long nowMs) {
             publishCalls++;
             publishedRows = List.copyOf(rows);
+            deletedKeys = List.copyOf(deleteKeys);
             this.operator = operator;
             this.reason = reason;
             this.rowsParsed = rowsParsed;
             for (ParamEntry row : rows) {
                 base.put(ConfigParamBaseWriter.baseKey(row.table(), row.key()), row.value());
+            }
+            for (Ref deleted : deleteKeys) {
+                base.remove(deleted.id());
             }
             return batch;
         }

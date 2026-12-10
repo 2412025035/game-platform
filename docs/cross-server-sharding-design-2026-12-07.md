@@ -8,8 +8,9 @@
 > + 17 条用例 + 3 次 1:1 敏感性验证；见 §10 P2 的状态块）。
 > P3 已完成（2026-12-07，新建 `platform/crossserver`：多期共存、入站硬校验、租约自我 Fence、
 > 回源三通道端口 + 32 条用例 + 3 次 1:1 敏感性验证；补齐控制面 gRPC 客户端）。
-> P4 已完成基础设施四项（2026-12-08/09：发行打包 + 游戏服多路网关 + 回源入站通道 A/B +
-> GM 工作台 REST API）；**剩 `gm-web` 页面与真实多 JVM 端到端**（见 §11）。
+> P4 已完成基础设施六项（2026-12-08/10：发行打包 + 游戏服多路网关 + 回源入站通道 A/B +
+> **跨服侧回源三通道（`PeerGameServerGateway`）** + GM 工作台（REST + `gm-web` 页面）+
+> 承载/租约真实库契约）；**剩真实多 JVM 端到端**（见 §11）。
 > **适用范围**：`platform/misc`、`platform/db/schema`、`platform/proto`、`platform/server-rpc`、新建 `platform/crossserver`、`platform/mainserver`、`platform/gm`、`platform/gm-web`。
 
 ---
@@ -573,10 +574,25 @@ ALL=cross-core-1;GROUP=0@cross-vip-1;ZONE=1-100@cross-1
 | 游戏服多路网关（按承载方案路由 + `NOT_OWNER` 限频刷新） | **已完成** | `mainserver/.../crossserver/{CrossServerRouterGateway,CrossServerRouterGatewayConfig,PeerPlacementFeed,PeerWarZoneFeed,PeerNodeCaller,CrossServerRouterRuntime}`；`CrossServerRouterGatewayTest` 7 条；默认关闭（`-Dcom.zyd.game.crossserver.routerConfigPath`），已接进 `EngineRuntimeExtension` 的启停链 |
 | `mainserver` 回源入站（通道 A 邮件 / 通道 B 实时动作） | **已完成**（通道 A）/ **无需新代码**（通道 B） | 通道 A：`user_mail` 增 `SourceCommandId` + `Uk_User_SourceCmd`（幂等补列块）；`MailboxStore.deliverIfAbsent`（`MAX+1` 与 INSERT 同语句；**先查→INSERT→异常后复查**，不吞抢号冲突）；契约 `user.mail.deliver`（`server-rpc/usermail`）；入站 `PeerMailDeliverOperation`（先校验请求再判邮箱可用；`BAD_REQUEST`/`MAIL_DISABLED`/`DUPLICATE` 三种可区分结论），已在 `EngineRuntimeExtension.startPeerService` 之前登记。通道 B 结论：**复用既有 `user.item.grant`**（`ItemGrantRequest.commandId` 已有持久判重），不新造通用通道。用例：`MailDeliverCodecTest` 7 条、`PeerMailDeliverOperationTest` 8 条 |
 | GM 工作台（规则/预览/发布/切主 + 审计） | **已完成**（含 `gm-web` 页面） | `gm/.../warzone/`（`GmWarZoneProperties` / `WarZoneControl` 端口 / `PeerWarZoneControl` / `GmWarZoneViews` / `GmWarZoneRequests` / `GmWarZoneService` / `GmWarZoneConfig` / `GmWarZoneController`）：`GET /api/gm/warzone/{purpose}/versions`、`GET /{purpose}/placement?snapshotVersion=`、`GET /nodes`、`GET /leases?nodeId=`、`POST /{purpose}/placement`、`POST /{purpose}/{snapshotVersion}/shards/{groupIndex}/switchover`；默认关闭（`gm.warzone.enabled=true` 才注册，否则 404）；写操作的操作员只取认证会话（匿名/未认证 403）；参数错 400、无方案 404、乐观锁冲突走 200 + `published=false`；摘要与差异由 `PlacementPlan.rebuild` 按计算器同一口径重算（页面传的内容不参与摘要）。用例：`GmWarZoneServiceTest` 10 条 + `GmWarZoneControllerTest` 11 条；两次 1:1 敏感性验证（去掉空方案拒绝 / 去掉匿名校验，各只红一条）。<br>页面：`gm-web/frontend/src/views/WarZoneView.vue`（版本列表 → 承载看板（组 / 节点 / 租约）→ 发布对话框 / 切主对话框；zh+en 各 54 个 `warzone.*` key；`npm run build` 后 `GmWebBundleTest` 4 条绿） |
-| 真实多 JVM 端到端 | 未开始 | 需要本机 MySQL（真实库用例按既有约定用 `-Dplatform.db.properties` 开启） |
+| 真实库契约（`cross_placement_*` + `cross_shard_lease` + `cross_node_registry`） | **已完成** | `server-rpc/.../warzone/store/{JdbcPlacementStoreTest（6 条）,JdbcShardLeaseStoreTest（9 条）,PlacementDbFixtures}`；用不在仓库里的 `-Dplatform.db.properties`（或可选的 `-Dwarzone.db.properties`）开启，缺省跳过。钉住五条：幂等先于乐观锁、期内搬组守卫、旧版本按版本号可读、续租不改代次、`alignWithPlacement` 只升不降。**顺手修掉一个真缺陷**：`JdbcShardLeaseStore` 续租成功时返回的是**续期前**的到期时刻（返回值是调用方「我持有到什么时候」的唯一依据，回旧值会让该组的到期判断永远停在第一次续租）。1:1 敏感性：改回返回旧值 → 只有 `renewShouldExtendExpiryAndKeepEpoch` 红。<br>**同一批顺手把「三份 properties」收敛成一份，并支持直接读现成配置**（2026-12-10）：三级优先级
+`-Dwarzone.db.properties`（原样）→ `-Dplatform.db.properties`（换库名为 `platform_warzone`）→
+`-Dplatform.db.config`（读现成的 `application.yml`，取 `gm.audit.jdbc.*` 等，换库名）；缺表就自动执行
+`db/schema/10-platform_warzone.schema.sql`（幂等）；库名既不含 `warzone` 也不含 `test` 时**响亮拒绝**
+（把 2026-11-30 那次「23 条各自报 doesn't exist」变成一条指名问题的错误）。实测：
+`-Dplatform.db.config=gm/src/main/resources/application.yml` 单参数 → `server-rpc` **252 条全绿 0 skipped**；
+只给指向 `platform_config` 的 properties → 247 条全绿；指到空库 → 自动建 12 张表后 34 条全绿；
+1:1 敏感性：去掉库名改写 → 三个真库类在 `@BeforeClass` 全红 |
+| 端到端（真实 MySQL + 真实控制面 gRPC + 真实跨服宿主） | **已完成**（2026-12-10） | `crossserver/.../CrossServerEndToEndDbTest`：真库建快照 → 两台节点进目录 → 发布承载方案（同时对对齐租约）→ 起真实控制面（`PlacementQueryService` + `WarZoneQueryService` + `PlacementControlService` 绑一个 gRPC 端口）→ 起真实 `CrossServerHost` → 断言：① 两组的 owner 是两台不同机器；② 宿主只装自己那一组；③ 打自己的组返回 OK 且负载原样回来；④ 打别人的组回 `NOT_OWNER`（客户端映射成 `NO_ROUTE`，不是 `FAILED`）；⑤ 版本不符回 `VERSION_MISMATCH`。<br>过程中挖出并修掉 **3 个真缺陷**：1) 本模块缺 `actor/actor_runtime.xml`，发行包起不来（`ActorRuntimeResourceTest` 3 条守它）；2) `CrossServerClient` 不认识分片宿主的拒绝码（`NOT_OWNER` 等落到 `FAILED`），且只有带 `zoneId` 的重载、对分片宿主根本不可用（补了带 `groupIndex` 的重载）；3) 客户端与宿主对「谁算组」的口径不一致（前者只传 zone，后者要 `group_index`）。<br>敏感性：把 `ShardedCrossServerRouter` 的归属校验短路 → `notOwnerShouldBeRejectedWithNoRouteToThisNode` 与 `fencedShardShouldStopServing` 红。<br>**仍然没做：两个真实 JVM 的编排**（同 JVM 不能起两台同 purpose 的宿主：`ActorManager` 是进程单例，模块名 = purpose；生产里跨服本来就是进程隔离，所以「两台进程」属于运维编排，不是代码缺口） |
+| **多进程端到端**（一台机器多个进程 / 多台机器各一个进程） | **已完成**（2026-12-10） | `crossserver/.../TwoProcessCrossServerTest`：真起两个 `CrossServerBootstrap` 子进程（真配置文件、真 `ServiceLoader`、真 `READY` 协议行）+ 真库 + 真控制面。两个场景：①「同机两进程」两个都注册 `127.0.0.1`、端口不同；②「多台机器」用两个不同回环地址（`127.0.0.1` / `127.0.0.2`）模拟，且调用方**只从节点目录取地址**、不假设本机。断言：每个进程 `READY shards=1`、装的是自己那一组、自有组能被跨进程调用成功、打到别人的进程回 `NOT_OWNER`。敏感性：让 `CrossServerBootstrap` 假装没找到玩法模块 → 两条用例都红，且失败信息里带着子进程真实原因「一个玩法模块都没找到」（不是干巴巴的「等 READY 超时」）。<br>局限如实写在类注释里：本机只有一个物理机器，「多台」是不同 IP 模拟的（两个进程都能被两个地址访问）；跨机网络问题不在用例范围 |
+| **三进程端到端**（控制面 + 两宿主全是独立 JVM） | **已完成**（2026-12-10） | `crossserver/.../ThreeProcessCrossServerTest`：起 `WarZonePublishProcess` 子进程（自带 properties：库、`placement=true`、`grpcPort`）+ 两台 `CrossServerBootstrap` 子进程指向它。证明「跨服只依赖控制面的 gRPC 契约」——控制面的 JDBC 配置完全由它自己的文件决定，跨服侧一行不改。敏感性（正向证据）：把 `leadTimeMs`/`prepareByMs` 漏掉时用例立刻红，且消息**指名缺哪两个键**（这就是「子进程失败必须可见」的判据）。<br>不验：发布进程的**周期发布**（本用例直接往库里写快照，`tickIntervalMs` 拉到 600s），那部分由 `server-rpc` 的 `WarZonePublishProcessTest` / `PeriodicPublishDriver` 覆盖 |
+| **交接的数据正确性（P1：组级交接 + 静默屏障）** | **已完成**（2026-12-10） | 交接顺序固定为 `fence → onDraining → 组级 Actor 屏障 → quiesce() → flush（重试 3 次）→ reportFlushed → releaseUnit`；`VersionSlot` 增 `drainUnit/flushUnit/releaseUnit`（槽保持 ACTIVE，只在「该期结束」才整槽收尾）；`WarZoneUnit` 增 `quiesce()` 契约（覆写 `routeActorKey` 拆桶的玩法必须覆写）。**挖出并修掉第三个真缺陷**：`onDrain` 用整版本操作实现一组交接 —— 同机同版本其它组会集体停服且不可自恢复。<br>判据：`VersionSlotTest` 3 条（按组交接只动自己、最后一组切走才整槽卸载、交接后重登记）+ `HandoffConsistencyCrossServerTest`（真两进程 + 真库：另一组零失败、在跑的 2.5 秒写必须进刷库）。<br>1:1 敏感性：**去掉屏障 → `flushed=0 / acked=1`（写丢了）**；**改回整槽 drain+unload → 另一组在一次切换里失败 8 次** |
+| **交接对账（P3）** | 未开始 | 方案已定：原主刷库时上报 `state_digest`（新协议字段 + `cross_shard_lease.StateDigest` 列），新主装载后**先对账再注册单元**（未通过就 `RevertShardHandoff` 回退旧主、代次 +1、告警）。这样能抓出「业务 flush 写漏了某张表」这类框架看不见的错误。需要改 proto/.ds、DDL、store、coordinator、host 与玩法契约（`onVerifyHandoff`） |
+| **交接（手工切主）端到端** | **已完成**（2026-12-10） | `crossserver/.../SwitchoverCrossServerTest`：两真进程 + 真库 + 真控制面。断言顺序即真实时序：① 切主请求被接受且**只**置 `MIGRATING`（代次不推进）；② 原主下一次续租收到 `DRAIN` → 停接客（调用变 `NOT_OWNER`）；③ 刷库上报后租约交给新主且**代次 +1**、原主那把消失；④ 新主装载并开始服务；⑤ 另一组不受影响；⑥ 原主进程仍活着（只不服务那一组）。<br>**挖出并修掉 2 个真缺陷**：<br>1) `ShardedCrossServerRouter` 在版本槽 `UNLOADED` 时回 `VERSION_MISMATCH` —— 交接把某版本最后一组切走后，原主立刻回「已卸载」，而游戏服只对 `NOT_OWNER` 刷新路由 ⇒ 只能等后台 30 秒刷新；改为 `NOT_OWNER`（「本进程根本没这个版本」仍是 `VERSION_MISMATCH`）。<br>2) `JdbcShardLeaseStore` 续租时只认**承载方案**里的 owner —— 切主后方案没重发，新主下一次续租被拒并被 `FENCE`，**交接做废**；改为「本节点已持有且代次 ≥ 方案的代次」时允许续租（方案=意图，租约=事实，事实上限可以更高；原主仍抢不回来）。<br>敏感性：改回 `VERSION_MISMATCH` → 路由用例与交接用例各红一条；去掉续租例外 → `holderAfterHandoffShouldStillRenewEvenIfPlanStillNamesTheOldOwner` 红 |
+| 跨服侧三通道回源（`PeerGameServerGateway`） | **已完成**（2026-12-10） | `crossserver`：`GameServerEndpoint` / `GameServerEndpoints` / `PeerGameServerGateway` / `MailDelivery`；`WarZoneUnitContext.gateway()` 把网关递到玩法；配置键 `gameServer.zone.<id>` / `gameServer.default`（写错启动期报错）。通道 A 走 `user.mail.deliver`（`DELIVERED`/`DUPLICATE`/`REJECTED`/`UNREACHABLE`，**不可达不抛异常**、**DUPLICATE 算已结算**）；通道 B 走任意 operation（对端拒绝 → future 异常完成并带原因码，**超时不折成成功**）；通道 C 短超时可丢。用例：`PeerGameServerGatewayTest` 12 条（**起真 gRPC 对端**）+ `GameServerEndpointsConfigTest` 5 条；三次 1:1 敏感性（把不可达当已投递 / 不区分 `DUPLICATE` / 把 `gameServer.*` 解析放到问题汇总之后，各只红对应的一条或两条）。`crossserver` 合计 **54 条全绿** |
 
-**结论**：P4 的四项基础设施（发行、游戏服路由、回源入站、GM 工作台含页面）已经可用；剩下的真实多 JVM 端到端
-需要本机 MySQL 与多进程编排，不属同一批改动。
+**结论**：P4 的五项基础设施（发行、游戏服路由、回源三通道的两个方向、GM 工作台含页面、
+承载/租约真实库契约）已经可用；只剩**真实多 JVM 端到端**（要同时起控制面进程 / 跨服宿主 /
+游戏服路由并注册多台节点），不属同一批改动。
 
 - **改动范围**：
   - 新建模块 `platform/crossserver`（挂入 `platform/pom.xml` `<modules>`，写 `module-info.java` 与 `README.md`）。

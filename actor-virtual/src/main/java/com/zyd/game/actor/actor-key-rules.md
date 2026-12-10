@@ -1,5 +1,11 @@
 # Actor 模块规则（Key / 并发 / 模式约定）
 
+> **2026-12-10 已变更**：执行资源维度改为 lane（`ActorLane`：`CRITICAL` / `NORMAL` / `BEST_EFFORT`）；
+> `module` → `actorType`、`type` → `variant`（编码仍是三段 `actorType:variant:id`）；
+> `ModuleActorEntry` → `ActorTypeEntry`；permit 从类型上移到 lane，只有显式声明 `cap` 的热点类型才有
+> `TypePermitGate`；新增 `ActorScope` / `closeScope`。本文下文仍出现旧名字的段落属于历史描述，
+> 以本节与 `platform/docs/actor-lane-and-scope-refactor-2026-12-09.md` 为准。
+
 > 本文与 `com.zyd.game.actor` 同目录，说明该模块的对外约定：
 > 结构化 key、runtime 档位与路由、并发窗口与模块额度、并发控制手段、消息提交与执行边界、回收策略。
 
@@ -12,8 +18,8 @@
 
 | 类别         | 类型                                                                                                                                                                                                     | 说明                                                       |
 |------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------------------------------------------------------|
-| **对外 API** | `ModuleActorEntry` / `StatefulModuleActorEntry` / `ManagedActor`                                                                                                                                       | 业务唯一需要接触的三个类型（模块入口模板 + 有状态 actor 基类）                     |
-| 对外 API（只读） | `ActorRuntimeConfig` / `ActorRuntimeProfile` / `ActorLifecyclePolicy` / `ActorMailboxConfig`                                                                                                           | 入口类构造时会用到（声明档位、覆写邮箱参数/生命周期策略）                            |
+| **对外 API** | `ActorTypeEntry` / `StatefulActorTypeEntry` / `ManagedActor`                                                                                                                                       | 业务唯一需要接触的三个类型（类型入口模板 + 有状态 actor 基类）                     |
+| 对外 API（只读） | `ActorRuntimeConfig` / `ActorLane` / `ActorScope` / `ActorLifecyclePolicy` / `ActorMailboxConfig`                                                                                                           | 入口类构造时会用到（声明 lane、归属域、覆写邮箱参数/生命周期策略）                            |
 | 对外 API（观测） | `ActorRuntimeMonitor` / `ActorRuntimeStats`                                                                                                                                                             | 只读：定时采样运行态（邮箱数、队列深度、背压/调度/passivation 计数），不能改任何状态 |
 | 工具脚本       | `actor-window-tune.ps1`（+ 同目录 `actor_runtime.xml.pristine` 原始副本）                                                                                                                                          | 手动试窗口/模块额度：`show` / `set` / `setprofile` / `setfactor` / `restore` / `bench`；不是运行时 API |
 | 容量测试工程   | `src/test/.../actor/ActorWindowBench`（+ `ActorBenchScenario` / `ActorBenchHarness` / `ActorBenchResult`）                                                                                                          | 量出所需窗口：`sweep` / `single` / `calibrate` / `moduleGate`；**测试源集**，不进生产 jar、不进 surefire |
@@ -23,7 +29,7 @@
 职责划分（原来全部堆在 `ActorRuntime` 一个类里，现已拆分）：
 
 ```
-ActorManager        按 actorId 的 module 路由到 runtime；模块登记 + 模块级并发许可
+ActorManager        按 actorId 的 actorType 路由到 lane 的 runtime；类型登记 + 类型级 cap
   └ ActorRuntime    跨 actor 调度：提交路径 / ready 队列 / 并发窗口 / dispatcher / 回收扫描 / 关闭
       └ ActorMailbox  单 actor 邮箱：本地有界队列 / 串行状态 / 背压 / passivation 状态
 PendingItem(+4 实现)  队列元素多态（无状态任务/消息、有状态操作/查询）
@@ -39,8 +45,9 @@ ActorRuntimeSettings  不可变参数集（原 13 参构造方法的替代）
 - 使用 `ActorKey` 或领域 key 工厂（例如 `SwornActorKey.team(...)`）。
 - `ActorManager` 是唯一负责把 key 编码为 runtime 字符串 id 的入口。
 - 如果编码格式调整，只修改 key 对象和 manager。
-- `ActorKey` 提供 `module()/type()/id()/encode()/decode()`：
-    - `module/type` 不允许包含分隔符 `:`，非法时 `of(...)` 直接抛 `IllegalArgumentException`
+- `ActorKey` 提供 `actorType()/variant()/id()/encode()/decode()`：
+    - `actorType/variant` 不允许包含分隔符 `:`，非法时 `of(...)` 直接抛 `IllegalArgumentException`
+    - `variant` 是类型内的字符串数据分区（`feature` / `purpose` / 固定值 `main`），**不参与**路由、lane、cap 决策
     - `decode` 只接受严格的三段格式，保证与 `encode` 互逆
 - 模型定位（与游戏界 Actor 模式的对应关系）：
     - 本模块采用的是**邮箱式 Actor**（mailbox / 串行消息泵），而不是 Erlang/Akka 那种完整 Actor 运行时：

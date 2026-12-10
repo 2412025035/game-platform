@@ -22,7 +22,7 @@ import java.util.regex.Pattern;
  * 现在执行器会拒绝这种改道（{@code USE} 目标与 scope 给出的库不一致时当场失败，
  * 见 {@link JdbcDdlStatementRunner}）；分片范围则仍按库名正则过滤。
  *
- * <h2>为什么分片库用「库名正则」而不是读 {@code ZoneConfig} / {@code ZoneResource} 推清单</h2>
+ * <h2>为什么分片库用「库名正则」而不是读 {@code ZoneConfig} / {@code ZoneUnit} 推清单</h2>
  * 库是<b>物理</b>存在的东西，而配置可能滞后（刚开的服还没写进资源库、刚合掉的单元还没删）。
  * 以「实例上实际存在的库名」为准，才能回答「这一批实例上还有哪些库没建表」。
  * 资源库只用来提供<b>实例地址与账号</b>。

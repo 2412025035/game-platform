@@ -115,10 +115,30 @@ public class GmConfigTableApplyService {
             try {
                 outcomes.add(new PeerOutcome(peer, true, caller.call(peer, context)));
             } catch (Exception e) {
-                outcomes.add(new PeerOutcome(peer, false, describe(e)));
+                outcomes.add(new PeerOutcome(peer, false, describe(e) + hintFor(e)));
             }
         }
         return new ApplyResult(snapshotId, outcomes);
+    }
+
+    /**
+     * 失败时的补充提示：告诉操作员<b>下一步做什么</b>。
+     *
+     * <p>目前只有一条：{@code UNSUPPORTED_TABLES} 表示那台服<b>不是</b>按库加载内容表
+     * （{@code configSource=file}），它永远收不到这个通知 —— 重试也没用，
+     * 要在目标服手工执行 {@code reload_tables <目录>}。不提示的话，运维会把「重试」当解决方案，
+     * 而重试一百次结果都一样。
+     *
+     * @param e 对端调用抛出的异常
+     * @return 提示文本；没有对应提示时为空串
+     */
+    private static String hintFor(Exception e) {
+        String message = String.valueOf(e.getMessage());
+        if (message.contains("UNSUPPORTED_TABLES")) {
+            return "。该服按文件加载内容表（configSource=file），重试无效："
+                    + "请在目标服执行 reload_tables <目录> persist，或把它改成 configSource=db";
+        }
+        return "";
     }
 
     /** 已配置的对端（日志与应答用）。 */

@@ -3,7 +3,7 @@ package com.zyd.game.actor.internal;
 import com.zyd.game.actor.ActorKey;
 import com.zyd.game.actor.ActorLifecyclePolicy;
 import com.zyd.game.actor.ActorMailboxConfig;
-import com.zyd.game.actor.ActorRuntimeProfile;
+import com.zyd.game.actor.ActorLane;
 import com.zyd.game.actor.ActorTask;
 
 import java.io.IOException;
@@ -195,7 +195,7 @@ public final class ActorThroughputBench {
     /**
      * 登记基准用的模块（只登记一次）。
      * <p>
-     * <b>为什么必须只登记一次</b>：{@code modulePermit} 是"每模块一个许可池"，
+     * <b>为什么必须只登记一次</b>：{@code typePermit} 是"每模块一个许可池"，
      * 重复登记同一模块会打一条 WARN 并复用旧许可；更要紧的是<b>重复登记会让重复运行之间不可比</b>
      * —— 实测第一版每次重复都重新登记，5 次吞吐从 1.09M 一路掉到 0.71M（极差 54%），
      * 那不是被测代码的差异，而是基准自己的累积效应。
@@ -204,9 +204,9 @@ public final class ActorThroughputBench {
         if (BENCH_MODULE_REGISTERED) {
             return;
         }
-        ActorManager.INSTANCE.registerModule("bench", ActorRuntimeProfile.GLOBAL,
-                actorId -> ActorMailboxConfig.DEFAULT, ActorThroughputBench.class);
-        ActorManager.INSTANCE.modulePermit("bench", window);
+        ActorManager.INSTANCE.registerType("bench", ActorLane.NORMAL,
+                actorId -> ActorMailboxConfig.DEFAULT, key -> null, ActorThroughputBench.class);
+        ActorManager.INSTANCE.typePermit("bench", window);
         BENCH_MODULE_REGISTERED = true;
     }
 

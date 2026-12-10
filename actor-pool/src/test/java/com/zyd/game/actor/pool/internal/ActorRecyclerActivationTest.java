@@ -4,7 +4,7 @@ import com.zyd.game.actor.pool.ActorIdleTimeoutPolicy;
 import com.zyd.game.actor.pool.ActorLifecyclePolicy;
 import com.zyd.game.actor.pool.ActorMailboxConfig;
 import com.zyd.game.actor.pool.ActorTask;
-import com.zyd.game.actor.pool.ModuleActorEntry;
+import com.zyd.game.actor.pool.ActorTypeEntry;
 
 import org.junit.After;
 import org.junit.Test;
@@ -21,7 +21,7 @@ import static org.junit.Assert.assertTrue;
  * <p>
  * 缺陷（修复前）：{@code shouldStartRecyclerThread()} 只看"runtime 默认生命周期策略 + 触发策略"，
  * 于是当 XML 默认是 {@code ALWAYS_ALIVE} 且触发策略不含数量/压力通道时，回收线程根本不启动。
- * 此时业务通过 {@code ModuleActorEntry#mailboxLifecyclePolicyOf} 给某个 actor 单独指定
+ * 此时业务通过 {@code ActorTypeEntry#mailboxLifecyclePolicyOf} 给某个 actor 单独指定
  * {@code IDLE_*} 策略 —— <b>这个策略会被静默忽略</b>：邮箱永远不会被回收
  * （既丢掉了业务明确表达的意图，也让"按 actor 定制回收"这个对外 API 形同虚设）。
  * <p>

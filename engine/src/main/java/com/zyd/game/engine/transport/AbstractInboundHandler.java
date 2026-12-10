@@ -10,6 +10,7 @@ import com.zyd.game.engine.api.log.LogContext;
 import com.zyd.game.engine.api.message.MessageTypes;
 import com.zyd.game.engine.api.session.SessionCloseReason;
 import com.zyd.game.engine.session.ISessionManager;
+import com.zyd.game.engine.session.ProcessInflateBudget;
 import com.zyd.game.engine.session.SessionImpl;
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.Channel;
@@ -103,7 +104,7 @@ public abstract class AbstractInboundHandler<I> extends SimpleChannelInboundHand
             if (sessionImpl == null) {
                 return;
             }
-            feedAndDispatch(server, logTag, sessionImpl, byteBuf);
+            feedAndDispatch(server, sessionManager, logTag, sessionImpl, byteBuf);
         }
     }
 
@@ -134,7 +135,7 @@ public abstract class AbstractInboundHandler<I> extends SimpleChannelInboundHand
      *         （见 {@code transport.udp.UdpInboundHandler}）；TCP / WebSocket 忽略它
      *         （字节流本来就可以断在任何位置）。
      */
-    public static int feedAndDispatch(GameServerEngine server, String logTag, SessionImpl sessionImpl,
+    public static int feedAndDispatch(GameServerEngine server, ISessionManager sessionManager, String logTag, SessionImpl sessionImpl,
             ByteBuf byteBuf) {
         MyByteBuffer inByteBuffer = sessionImpl.getInByteBuffer();
         if (inByteBuffer == null) {
@@ -150,7 +151,7 @@ public abstract class AbstractInboundHandler<I> extends SimpleChannelInboundHand
             inByteBuffer.compact();
         }
         inByteBuffer.put(byteBuf);
-        return dispatchFrames(server, logTag, sessionImpl, inByteBuffer);
+        return dispatchFrames(server, sessionManager, logTag, sessionImpl, inByteBuffer);
     }
 
     /**
@@ -186,10 +187,10 @@ public abstract class AbstractInboundHandler<I> extends SimpleChannelInboundHand
      *         长度前缀非法（{@code <=0} 或超过 {@code tcpInByteNumLimit}）：
      *         调用方同样按"丢弃这个数据报"处置，<b>不要</b>关会话
      */
-    public static int dispatchFramesOnly(GameServerEngine server, String logTag, SessionImpl sessionImpl,
+    public static int dispatchFramesOnly(GameServerEngine server, ISessionManager sessionManager, String logTag, SessionImpl sessionImpl,
             ByteBuf byteBuf) {
         // wrap 而不是 put：本方法的核心语义就是"不跨数据报累积"。
-        return dispatchFrames(server, logTag, sessionImpl, new MyByteBuffer(byteBuf));
+        return dispatchFrames(server, sessionManager, logTag, sessionImpl, new MyByteBuffer(byteBuf));
     }
 
     /**
@@ -203,7 +204,7 @@ public abstract class AbstractInboundHandler<I> extends SimpleChannelInboundHand
      *
      * @return 剩余（未成帧）字节数
      */
-    private static int dispatchFrames(GameServerEngine server, String logTag, SessionImpl sessionImpl,
+    private static int dispatchFrames(GameServerEngine server, ISessionManager sessionManager, String logTag, SessionImpl sessionImpl,
             MyByteBuffer inByteBuffer) {
         int inByteNumLimit = server.getConfig().getTCPInByteNumLimit();
         // 切分成一个个数据包（粘包/断包问题）
@@ -216,7 +217,7 @@ public abstract class AbstractInboundHandler<I> extends SimpleChannelInboundHand
             if (inByteBuffer.readableBytes() >= inByteNum) {
                 // 获得完整的一个数据包
                 MyByteBuffer msgBytes = inByteBuffer.readRangeCopied(inByteNum);
-                processOneMessage(server, logTag, inByteNum, msgBytes, sessionImpl);
+                processOneMessage(server, sessionManager, logTag, inByteNum, msgBytes, sessionImpl);
             } else {
                 inByteBuffer.resetReaderIndex();
                 break;
@@ -225,13 +226,61 @@ public abstract class AbstractInboundHandler<I> extends SimpleChannelInboundHand
         return inByteBuffer.readableBytes();
     }
 
-    private static void processOneMessage(GameServerEngine server, String logTag, int inByteNum,
+    /**
+     * 是不是 CmdPb 族（类型 2 / 4）。
+     * <p>
+     * <b>只用来决定"要不要计入明文 CmdPb 计数"</b>：心跳（3）、admin（1）、认领帧（101/102）
+     * 本来就不该压缩（短帧压完更大），把它们算进来会让灰度比例永久偏高。
+     */
+    private static boolean isCmdPbType(byte msgType) {
+        return msgType == MessageTypes.EXTENSION_PROTOBUF_WITHOUT_SEQ
+                || msgType == MessageTypes.EXTENSION_PROTOBUF_WITH_SEQ;
+    }
+
+    /**
+     * 扣两道解压预算（<b>必须在 inflate 之前调用</b>）：先会话、后进程。
+     *
+     * <p>
+     * <b>为什么是这个顺序</b>：会话被拒时<b>不应</b>消耗全局额度 —— 否则一个坏连接狂发压缩帧，
+     * 能把进程额度吃光，让正常玩家的压缩帧一起被丢（把"单点攻击"放大成"全局故障"）。
+     * 而先扣小的那个（8 MB/s 会话 vs 64 MB/s 进程）能更早短路。
+     *
+     * <p>
+     * <b>两道各防什么</b>：会话预算是"单连接别把 EventLoop 占满"；
+     * 进程预算是"开 N 个连接不能线性放大"（8 MB/s × 100 = 800 MB/s，而 inflate ≈ 1 GB/s）。
+     * 缺任何一道，另一道都能被绕开。
+     *
+     * @return {@code true} = 两道都放行；{@code false} = 已丢帧（调用方负责释放原始帧）
+     */
+    private static boolean chargeInflateBudget(int declared, SessionImpl session, String logTag, int inByteNum) {
+        if (!session.tryChargeInflate(declared)) {
+            EngineLogger.defaultLog.warn("<{}> 压缩帧超出本会话解压预算（{} 字节/秒），已丢帧未关会话：{}",
+                    logTag, SessionImpl.INFLATE_BUDGET_BYTES_PER_SECOND, session);
+            return false;
+        }
+        if (!ProcessInflateBudget.tryAcquire(declared)) {
+            EngineLogger.defaultLog.warn("<{}> 压缩帧超出进程解压预算（{} 字节/秒，当前窗口已用 {}），"
+                            + "已丢帧未关会话：{}", logTag,
+                    ProcessInflateBudget.bytesPerSecond(), ProcessInflateBudget.bytesInCurrentWindow(), session);
+            return false;
+        }
+        return true;
+    }
+
+    private static void processOneMessage(GameServerEngine server, ISessionManager sessionManager, String logTag, int inByteNum,
             MyByteBuffer msgBytes, SessionImpl sessionImpl) {
         sessionImpl.updateLatestRqstTimeNS();
         byte msgType = msgBytes.get();
         // 入站帧计数用【线上类型】：压缩帧（103）也是一帧，它的"省了多少字节"要看 103 的计数与
         // 随后的 onCompressedFrame(plainBytes)。
         server.metrics().onInboundFrame(msgType, inByteNum);
+        if (isCmdPbType(msgType)) {
+            // 帧压缩（2026-12-10）：未压缩的 CmdPb 请求单独计数 —— 它是"灰度进度"的唯一读数
+            // （替代了"服务端强制要求压缩"那个开关，理由见 EngineMetrics#onCleartextCmdPbRequest）。
+            // 放在这里而不是解包分支里：这一条覆盖"所有"明文 CmdPb，包括连接已确认会压缩、
+            // 但这一帧仍是明文的情况（客户端中途关掉了出站压缩）。
+            server.metrics().onCleartextCmdPbRequest(msgType);
+        }
         byte dispatchType = msgType;
         MyByteBuffer dispatchBuf = msgBytes;
         int dispatchBytes = inByteNum;
@@ -240,10 +289,7 @@ public abstract class AbstractInboundHandler<I> extends SimpleChannelInboundHand
             // 【先扣预算、再 inflate】：解压预算必须在花 CPU 之前判，否则"先解 1 MB 再决定该不该解"
             // 等于没有预算（实测 inflate 约 1 GB/s，1 MB 只花 ~1 ms，但每秒几百帧就能占满 EventLoop）。
             int declared = CompressedEnvelope.peekDeclaredLength(msgBytes);
-            if (declared > 0 && !sessionImpl.tryChargeInflate(declared)) {
-                server.metrics().onCompressedFrame(false, inByteNum, 0);
-                EngineLogger.defaultLog.warn("<{}> 压缩帧超出本秒解压预算（{} 字节/秒），已丢帧未关会话：{}",
-                        logTag, SessionImpl.INFLATE_BUDGET_BYTES_PER_SECOND, sessionImpl);
+            if (declared > 0 && !chargeInflateBudget(declared, sessionImpl, logTag, inByteNum)) {
                 msgBytes.release();
                 return;
             }
@@ -253,11 +299,27 @@ public abstract class AbstractInboundHandler<I> extends SimpleChannelInboundHand
                 // 丢帧不关会话（设计稿第五节）：对端一个小 bug 不该让玩家掉线。
                 // 这里必须释放原始帧：解包失败时没有任何处理器会接手它。
                 server.metrics().onCompressedFrame(false, inByteNum, 0);
-                EngineLogger.defaultLog.warn("<{}> 压缩帧被拒（格式 / 声明长度 / 上限不符），已丢帧未关会话：{}, frameBytes={}",
-                        logTag, sessionImpl, inByteNum);
                 msgBytes.release();
+                // 【连续失败达阈值才关会话】（2026-12-10）：一次失败只丢帧（容忍偶发抖动），
+                // 但客户端系统性 bug 会让每一帧都失败 —— 那时"只丢帧"的表现是"请求永远没响应"，
+                // 玩家看到的是卡住而不是掉线，服务端只有一串 WARN。见 SessionImpl 的常量注释。
+                int consecutive = sessionImpl.recordDecompressFailure();
+                if (consecutive >= SessionImpl.MAX_CONSECUTIVE_DECOMPRESS_FAILURES) {
+                    EngineLogger.defaultLog.warn("<{}> 连续 {} 次解压失败（格式 / 声明长度 / 上限不符），"
+                                    + "判定对端实现与协议不符，关闭会话（客户端需重连或升级）：{}, frameBytes={}",
+                            logTag, consecutive, sessionImpl, inByteNum);
+                    // 复用现有的 ILLEGAL_REQUEST：不新增关闭原因（它的语义就是"对端发了非法请求"）。
+                    sessionManager.closeSessionAsync(sessionImpl, SessionCloseReason.ILLEGAL_REQUEST, 0);
+                } else {
+                    EngineLogger.defaultLog.warn("<{}> 压缩帧被拒（格式 / 声明长度 / 上限不符），已丢帧未关会话"
+                                    + "（连续第 {} 次，达 {} 次将关会话）：{}, frameBytes={}",
+                            logTag, consecutive, SessionImpl.MAX_CONSECUTIVE_DECOMPRESS_FAILURES,
+                            sessionImpl, inByteNum);
+                }
                 return;
             }
+            // 成功一次就清零：这是"连续"这个判据的实现方式（偶尔坏一帧的客户端不该被关）。
+            sessionImpl.resetDecompressFailures();
             server.metrics().onCompressedFrame(true, inByteNum, decoded.plainBytes());
             // S3：记账"这个对端会发压缩帧"，之后它的响应才可能被压回去（响应跟随请求）。
             sessionImpl.markPeerSupportsCompression();

@@ -123,13 +123,13 @@
 - **新增 1:1 用例**（放在 `ActorRuntimeShutdownTest`）：
   - 多线程并发提交大量 `CompletableFuture` 消息的同时调用 `shutdownGracefully(100)`，等待所有提交线程结束后，对全部返回的 `CompletableFuture` 调用 `get(5, SECONDS)`，断言 100% 在有限时间内正常完成或抛预期异常，零超时悬挂。
 
-### 任务 1.4：修复 `ModuleRegistry` 登记/注销无锁竞态与卸载期间跨档位预算串味
+### 任务 1.4：修复 `TypeRegistry` 登记/注销无锁竞态与卸载期间跨档位预算串味
 - **根因位置**：
   - `ModuleRegistry.java`：`registerModule`（111–134 行）、`unregisterModule`（143–162 行）、`permitsOf`（342–350 行）。
   - `ActorManager.java`：`unregisterModule`（188–193 行）。
 - **修改设计**：
-  1. 在 `ModuleRegistry` 中，`registerModule` 和 `unregisterModule` 全程加 `modulePermitRegistrationLock`（与类 javadoc 声明的并发约定一致）。注意：`orphanGuard.requireNoOrphanMailboxes(...)` 只是读 `ConcurrentHashMap`，无阻塞、不回入 `ModuleRegistry` 锁，无死锁风险。
-  2. 在 `ModuleRegistry` 中为许可条目保存其登记时的 `ActorRuntimeProfile`（例如将 `modulePermits` 的值类型包装为 `record RegisteredPermit(ActorRuntimeProfile profile, ModulePermitGate gate)`，或在 `ModulePermitGate` 增加不可变元数据，优先选 `ModuleRegistry` 内部 `record` 不污染 `ModulePermitGate`）。
+  1. 在 `TypeRegistry` 中，`registerModule` 和 `unregisterModule` 全程加 `modulePermitRegistrationLock`（与类 javadoc 声明的并发约定一致）。注意：`orphanGuard.requireNoOrphanMailboxes(...)` 只是读 `ConcurrentHashMap`，无阻塞、不回入 `TypeRegistry` 锁，无死锁风险。
+  2. 在 `TypeRegistry` 中为许可条目保存其登记时的 `ActorRuntimeProfile`（例如将 `modulePermits` 的值类型包装为 `record RegisteredPermit(ActorRuntimeProfile profile, ModulePermitGate gate)`，或在 `TypePermitGate` 增加不可变元数据，优先选 `TypeRegistry` 内部 `record` 不污染 `TypePermitGate`）。
   3. `permitsOf(ActorRuntimeProfile profile)` 直接按 `RegisteredPermit.profile() == profile` 过滤，不再去查可能已被删除的 `moduleBindings` 并错误回退到 `ActorRuntimeProfile.GLOBAL`！
 - **新增 1:1 用例**（放在 `ActorModuleContractTest` / `ActorModuleUnregisterTest`）：
   - 用例 D：多线程用两个不同入口类同时对同一 `module` 调 `registerModule`，断言恰好一个成功、另一个抛 `IllegalStateException`，不会互相覆盖。
@@ -140,7 +140,7 @@
 - **修改设计**：改为 `private volatile boolean retired;` 并更新字段注释（写只在 `submitLock` 内，读允许 `isRetired()` 无锁调用）。
 
 ### Phase 1 同步与验收命令
-1. 将上述改动同步到 `platform/actor-pool`（`ActorMailbox`、`ActorRuntime` 定点合并；`ActorMailboxInventory`、`ModuleRegistry` 及纯新增测试直接同步并替换包名）。
+1. 将上述改动同步到 `platform/actor-pool`（`ActorMailbox`、`ActorRuntime` 定点合并；`ActorMailboxInventory`、`TypeRegistry` 及纯新增测试直接同步并替换包名）。
 2. 执行验证：
    ```powershell
    cd G:\c5001D_JDK21\platform
@@ -261,11 +261,11 @@ mvn -B -o -pl actor-virtual,actor-pool,engine,windowbench clean install
   - `ModulePermitGate.java`、`ActorMailbox.java`。
 - **问题本质**：模块 A 额度打满且有 N 个邮箱在 `readyMailboxes` 排队时，单线程 dispatcher 每出队一个模块 A 邮箱就无条件 `LockSupport.parkNanos(1ms)`，导致同 runtime 下额度充足的模块 B 被连坐延迟 `N ms`，且整个 runtime 派发速率上限跌至 ~1000 邮箱/秒。
 - **修改设计（推荐：Per-Module 等待队列 + 归还唤醒）** —— 以下为立项时的草案，实际落地与草案有两处差异：等待队列**不按消息级别排**（level 维度已整体删除，见文末附录），弹出方法名是 `releaseAndPollWaiter()`。读这段时以附录为准。
-  1. 在 `ModulePermitGate` 中增加一个等待队列（注意优先队列/双端队列语义：用 `ConcurrentLinkedDeque<ActorMailbox>` 或 `ReentrantLock` 保护的 `ArrayDeque<ActorMailbox>`；考虑到只在**模块额度打满的慢路径**才触碰，且与 `Semaphore` 的 acquire/release 存在竞态，需设计精确防丢唤醒协议！）。
+  1. 在 `TypePermitGate` 中增加一个等待队列（注意优先队列/双端队列语义：用 `ConcurrentLinkedDeque<ActorMailbox>` 或 `ReentrantLock` 保护的 `ArrayDeque<ActorMailbox>`；考虑到只在 **模块额度打满的慢路径**才触碰，且与 `Semaphore` 的 acquire/release 存在竞态，需设计精确防丢唤醒协议！）。
   2. **防丢唤醒（lost-wakeup）关键不变量**：
      - 当 `tryAcquire()` 失败时，不能「先判断无许可 → 入等待队列」，因为期间另一个执行线程可能刚执行完 `release()` 且看到等待队列为空，导致新入队的邮箱永久沉睡！
      - **推荐用同一把轻锁或双重检查（Double-Check）解决**：
-       - 在 `ModulePermitGate` 内部（或专用 `tryAcquireOrPark(ActorMailbox)` + `releaseAndPollWaiter()`；
+       - 在 `TypePermitGate` 内部（或专用 `tryAcquireOrPark(ActorMailbox)` + `releaseAndPollWaiter()`；
          - **快路径（99.9% 无竞争）**：先无锁 `if (semaphore.tryAcquire()) { updatePeak(); return true; }`（完全保持现有热路径性能，零锁开销！）；
          - **慢路径（额度打满）**：加 `waitLock`（`ReentrantLock`）→ 再试一次 `semaphore.tryAcquire()`（防丢失刚刚发生的 release！）→ 仍失败则按级别（CRITICAL 放队头 / NON_CRITICAL 放队尾）将 `mailbox` 入等待队列（并用 `mailbox` 上的状态防重复入等待队列）→ 释放 `waitLock` → 返回 `false`；
          - **归还路径 `release()`**：`semaphore.release()` → 先无锁检查 `waiterCount.get() == 0`（99.9% 快路径直接返回，零锁开销！）→ 若 `waiterCount > 0`，加 `waitLock` 取出一个等待邮箱（`pollFirst`），解锁后对其调用 `re-schedule`（重新入 `readyMailboxes`）。
@@ -274,12 +274,12 @@ mvn -B -o -pl actor-virtual,actor-pool,engine,windowbench clean install
          - `isBusy()` **必须包含 `inModuleWaitQueue.get()`**，防止在模块等待队列中的邮箱被回收线程误判空闲而摘除，或被关服排空判定漏掉；
          - 邮箱进入模块等待队列时保持 `running == true`（或先 `markIdle()` 再在弹出时 `requestScheduleForRetry()`：若先 `markIdle()`，则在等待队列里的新消息提交会通过 `offer()` 触发 `requestSchedule()` 再次入 `readyMailboxes`，可能导致同一个邮箱同时在 `readyMailboxes` 和 `moduleWaitQueue`！所以**更稳妥的做法是：保持 `inModuleWaitQueue=true` 且 `running=true` 不变**，弹出时由持有者先 `clearModuleWaitQueued()` 再 `owner.scheduleMailbox(mailbox, mailbox.peekNextLevel())`）；
          - `forceShutdown()` 时，遍历所有邮箱调 `failPendingForClosedRuntime()` 并清理；弹出时发现 `!owner.isActive()` 直接 `markIdle()` + `failPendingForClosedRuntime()`。
-  3. **检查 `actor-pool` 兼容性**：`ModulePermitGate` 在两模块原本逐字一致，本改动同样适用于 `actor-pool`，可直接同步！
+  3. **检查 `actor-pool` 兼容性**：`TypePermitGate` 在两模块原本逐字一致，本改动同样适用于 `actor-pool`，可直接同步！
 
 ### 任务 3.2：修复 `canSelfContinueNow()` 模块内饿死 + 消除 AQS 缓存行乒乓
 - **根因位置**：`ActorRuntime.java:1126-1135, 1156-1168`。
 - **修改设计**：
-  1. 在 `ModulePermitGate` 增加无锁只读方法：
+  1. 在 `TypePermitGate` 增加无锁只读方法：
      ```java
      public boolean hasSparePermit() {
          return semaphore.availablePermits() > 0 && waiterCount.get() == 0;
@@ -362,11 +362,13 @@ mvn -B -o -pl actor-virtual,actor-pool,engine,windowbench clean install
 状态：**Phase 1 全部 5 项任务已落地并通过验收**（Phase 2~4 未开始）。
 
 改动文件（`ctor-virtual` 与 `ctor-pool` 已同步）：
-- `internal/ActorMailbox.java`：1.1（消费者无条件清 stateSavedByPassivation；PendingPassivation 持锁复核队列空）、1.3（`OfferResult.CLOSED` + `offer` 锁内复核 accepting、`ailAndRetireForClosedRuntime()`）、1.5（`etired` 改 volatile）、新增 1.2 所需 `
+- `internal/ActorMailbox.java`：1.1（消费者无条件清 stateSavedByPassivation；PendingPassivation 持锁复核队列空）、1.3（`OfferResult.CLOSED` + `offer` 锁内复核 accepting、`ailAndRetireForClosedRuntime()`）、1.5（`
+etired` 改 volatile）、新增 1.2 所需 `
 eedsShutdownPassivation()`。
 - `internal/ActorMailboxInventory.java`：新增 `hasPendingShutdownPassivation(List)`（1.2）。
 - `internal/ActorRuntime.java`：`shutdownGracefully` 收敛条件加入未落库状态（1.2）；`orceShutdown` 改调 `ailAndRetireForClosedRuntime()`（1.3）。
-- `internal/ModuleRegistry.java`：`egisterModule`/`unregisterModule` 全程持 `modulePermitRegistrationLock`；许可条目改 `RegisteredPermit(profile, gate)`，`permitsOf` 按登记档位过滤（1.4）。
+- `internal/ModuleRegistry.java`：`
+egisterModule`/`unregisterModule` 全程持 `modulePermitRegistrationLock`；许可条目改 `RegisteredPermit(profile, gate)`，`permitsOf` 按登记档位过滤（1.4）。
 - 新增测试：`ActorModuleRegistryConcurrencyTest`（1.4）；`ActorPassivationSemanticsTest` 增 1.1 用例；`ActorShutdownPassivationTest` 增 1.2 两用例；`ActorRuntimeShutdownTest` 增 1.3 确定性悬挂用例；`ActorRuntimeTestSupport` 增 `setPassivationBackoffAt`。
 
 验收命令与结果（EXIT=0）：
@@ -389,8 +391,11 @@ eedsShutdownPassivation()`。
 
 改动文件（两模块同步）：
 - `ActorRuntimeConfigParser`：`profileAttributes()` 收敛为 5 个（maxConcurrentTasks / windowFactor /
-  maxMessagesPerSchedule / mailboxCapacity / lifecycle）；`equireChild` 改 `optionalChild`；
-  `eadProfileConfig` 对缺省节点回退内置默认；移除 `eadRecycleTriggerPreset`；
+  maxMessagesPerSchedule / mailboxCapacity / lifecycle）；`
+equireChild` 改 `optionalChild`；
+  `
+eadProfileConfig` 对缺省节点回退内置默认；移除 `
+eadRecycleTriggerPreset`；
   （pool 版保留 `sharedWorkerPoolSize` / `sharedWorkerQueueCapacity` 的读取）。
 - `engine/src/main/resources/actor/actor_runtime.xml`：140+ 行压缩为
   `<Common moduleMaxConcurrentTasks="256" windowFactor="384"/>` + `<Global maxMessagesPerSchedule="24"/>`，
@@ -411,7 +416,8 @@ eedsShutdownPassivation()`。
 1. **`RuntimeProfileConfig` 的字段/getter 与 `alidateMinWindowFactor` 方法保留**，只是不再从 XML 取值
    （一律用 `SharedConfig` 内置默认）。这样"配置面"缩小，而内部契约与既有用例无需重写；
    `ActorRecycleTriggerPreset` 仍留在导出包（未移入 internal），避免额外改动 module-info 与冻结面。
-2. **逐档位 `windowFactor` 仍受代码 IO 下界（32）约束**（`esolveWindow` 未改）。
+2. **逐档位 `windowFactor` 仍受代码 IO 下界（32）约束**（`
+esolveWindow` 未改）。
    理由：这会改变已有窗口推导语义；CPU 密集型档位请显式写 `maxConcurrentTasks`。
    若后续确需"档位 windowFactor 直接生效不被 32 抬回"，另开一小步改 `ActorRuntimeFactory.resolveWindow` 并补用例。
 ---
@@ -425,11 +431,14 @@ eedsShutdownPassivation()`。
   - 	ryAcquireOrPark(mailbox, level)：快路径 	ryAcquire；失败则**锁内二次 tryAcquire** 后才入队
     （CRITICAL 入队头、其余入队尾）。锁内二次检查是**防丢唤醒**的关键：release 若发生在首次失败与入队之间，
     这里一定能拿到许可；拿不到才入队，而之后的 release 必然看得到它。
-  - eleaseAndPollWaiter()：semaphore.release() 后弹出并返回一个等待者（由 ActorMailbox.releaseModulePermit
+  - 
+eleaseAndPollWaiter()：semaphore.release() 后弹出并返回一个等待者（由 ActorMailbox.releaseModulePermit
     唤醒并重新入 ready 队列）。
-  - emoveWaiter() / hasSparePermit()。
+  - 
+emoveWaiter() / hasSparePermit()。
 - ActorMailbox 新增 inModuleWaitQueue（计入 isBusy()）、cquireModulePermitOrPark()、
-  wakeFromModuleWaitQueue()、hasSpareModulePermit()；eleaseModulePermit() 改为"归还并唤醒一个"；
+  wakeFromModuleWaitQueue()、hasSpareModulePermit()；
+eleaseModulePermit() 改为"归还并唤醒一个"；
   markRetired() / ailAndRetireForClosedRuntime() 都会把邮箱从等待队列移除。
 - ActorRuntime.dispatchLoop：拿不到模块许可时不再 markIdle + park(1ms) + requestScheduleForRetry，
   改为 cquireModulePermitOrPark() 失败即 continue（已登记等待队列、不占窗口、不空转）。

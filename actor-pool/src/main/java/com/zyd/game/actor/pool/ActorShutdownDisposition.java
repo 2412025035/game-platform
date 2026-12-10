@@ -2,7 +2,7 @@ package com.zyd.game.actor.pool;
 
 /**
  * 关闭阶段消息处理语义。它是消息<b>唯一</b>的策略维度（原来的“级别/优先级”已删除：
- * 跨 actor 调度一律 FIFO，详见 {@link ModuleActorEntry} 的说明）。
+ * 跨 actor 调度一律 FIFO，详见 {@link ActorTypeEntry} 的说明）。
  */
 public enum ActorShutdownDisposition {
     /**

@@ -1,9 +1,6 @@
 package com.zyd.game.actor.internal;
 
-import com.zyd.game.actor.ActorLog;
-import com.zyd.game.actor.ActorRuntimeStats;
-import com.zyd.game.actor.ModuleActorEntry;
-import com.zyd.game.actor.ModulePermitStats;
+import com.zyd.game.actor.TypePermitStats;
 
 /**
  * Actor 框架<b>观测面</b>的总开关与清单：集中回答"加在哪、代价多少、怎么一次关掉"。
@@ -23,7 +20,7 @@ import com.zyd.game.actor.ModulePermitStats;
  *   <caption>每一处的路径与代价</caption>
  *   <tr><th>位置</th><th>触发频率</th><th>代价</th><th>受总开关控制</th></tr>
  *   <tr>
- *     <td>{@link ModulePermitGate#tryAcquire()} 的峰值更新</td>
+ *     <td>{@link TypePermitGate#tryAcquire()} 的峰值更新</td>
  *     <td><b>热路径</b>：每次"拿到模块许可"一次（粒度是邮箱时间片，不是单条消息）</td>
  *     <td>一次 {@code AtomicInteger.accumulateAndGet}（无分配、无锁）</td>
  *     <td>是</td>
@@ -36,9 +33,9 @@ import com.zyd.game.actor.ModulePermitStats;
  *         不留"关掉了但还有一半在跑"这种需要逐处确认的状态）</td>
  *   </tr>
  *   <tr>
- *     <td>{@code ModulePermitReporter} 的周期上报</td>
+ *     <td>{@code TypePermitReporter} 的周期上报</td>
  *     <td>默认每 60 秒一次，单线程 daemon</td>
- *     <td>一次快照分配（每模块一个 {@code ModulePermitStats} 记录 + 一行字符串）</td>
+ *     <td>一次快照分配（每模块一个 {@code TypePermitStats} 记录 + 一行字符串）</td>
  *     <td>是</td>
  *   </tr>
  *   <tr>
@@ -61,7 +58,7 @@ import com.zyd.game.actor.ModulePermitStats;
  *     <td>否 —— 它是<b>短路判据而不是观测</b>：关掉它等于关掉回收（可回收的 actor 永远扫不到）</td>
  *   </tr>
  *   <tr>
- *     <td>{@code ModuleActorEntry} 构造时的一行启动日志</td>
+ *     <td>{@code ActorTypeEntry} 构造时的一行启动日志</td>
  *     <td>启动期每模块一次</td>
  *     <td>一行日志</td>
  *     <td>否（启动期，可忽略）</td>
@@ -82,7 +79,7 @@ import com.zyd.game.actor.ModulePermitStats;
  * 逐对差异 −11.21% ~ +8.30%、中位数 −2.36% —— <b>符号会翻转，落在噪声里</b>。
  * 所以结论是"测不出代价"，而不是"测出没有代价"；上面那个 8.10 ns/op 才是可外推的依据。
  * <p>
- * 其余两处（{@link ModulePermitStats}、{@code ModulePermitReporter}）都不在任何热路径上：
+ * 其余两处（{@link TypePermitStats}、{@code TypePermitReporter}）都不在任何热路径上：
  * 前者是上报时才分配的数据载体，后者是 60 秒一次的 daemon 线程任务。完整清单见本类上方的表。
  * <p>
  * 但"实测过"不等于"该一直开着"：这套观测是"为了定 {@code <Module>} 临时要的数据"，
@@ -104,7 +101,7 @@ import com.zyd.game.actor.ModulePermitStats;
  * "这个模块这一轮真没流量"与"观测被关了"，而读的人只会按前者理解，
  * 得出"这个模块不需要额度"的反结论。观测面宁可什么都不输出，也不能输出会被误读的数字。
  * <p>
- * 另外 {@code ModulePermitReporter} 自己还有一个周期开关
+ * 另外 {@code TypePermitReporter} 自己还有一个周期开关
  * （{@code com.zyd.game.actor.modulePermitReportMillis}），它只在<b>总开关已开</b>时才起作用：
  * 总开关决定"这套观测跑不跑"，周期开关决定"跑起来多久打一行"。
  *

@@ -173,4 +173,63 @@ public class VersionSlotTest {
         assertTrue(runtime.unit(3L, 0).isEmpty());
         assertTrue(runtime.unit(4L, 2).isEmpty());
     }
+
+    @Test
+    public void handingOffOneGroupShouldKeepSiblingsAndSlotActive() {
+        FeatureRuntime runtime = new FeatureRuntime("activity_a", FeatureLifecycleType.PERIODIC);
+        VersionSlot slot = runtime.slotFor(5L);
+        FakeUnit moved = new FakeUnit("moved");
+        FakeUnit sibling = new FakeUnit("sibling");
+        slot.registerUnit(0, moved);
+        slot.registerUnit(3, sibling);
+        runtime.activate(5L);
+
+        assertTrue("首次进入交接要返回 true", runtime.drainUnit(5L, 0));
+        assertTrue("重复 drain 不应再触发 onDraining（交接失败会重试）", !runtime.drainUnit(5L, 0));
+        runtime.flushUnit(5L, 0);
+        runtime.releaseUnit(5L, 0);
+
+        assertEquals("交接只跑该组的回调", List.of("draining", "flush", "unload"), moved.calls);
+        assertEquals("槽状态必须还是 ACTIVE：置 DRAINING 会让同版本所有组被路由拒绝",
+                VersionSlot.State.ACTIVE, slot.state());
+        assertTrue("被交接的组已移除", slot.unit(0).isEmpty());
+        assertSame("同版本其它组必须原样留着", sibling, slot.unit(3).orElseThrow());
+        assertEquals(List.of(3), slot.groupIndexes());
+        assertFalse("其它组不该被牵连", sibling.calls.contains("draining"));
+        assertFalse(slot.isHandingOff(0));
+    }
+
+    @Test
+    public void releasingTheLastGroupOfADrainingSlotShouldUnloadIt() {
+        FeatureRuntime runtime = new FeatureRuntime("activity_a", FeatureLifecycleType.PERIODIC);
+        VersionSlot slot = runtime.slotFor(6L);
+        slot.registerUnit(0, new FakeUnit("a"));
+        slot.registerUnit(1, new FakeUnit("b"));
+        runtime.activate(6L);
+        // 换期收尾：整槽先进入 DRAINING，然后各组逐个被切走。
+        slot.beginDraining();
+
+        runtime.releaseUnit(6L, 0);
+        assertEquals("还有组时不许卸载整槽", VersionSlot.State.DRAINING, slot.state());
+
+        runtime.releaseUnit(6L, 1);
+        assertEquals("最后一组切走后整槽卸载（槽空才卸载）", VersionSlot.State.UNLOADED, slot.state());
+    }
+
+    @Test
+    public void redispatchAfterHandoffShouldRegisterAgainAndClearTheMark() {
+        VersionSlot slot = new VersionSlot("activity_a", 7L);
+        FakeUnit first = new FakeUnit("first");
+        slot.registerUnit(2, first);
+        slot.activate();
+
+        slot.drainUnit(2);
+        slot.releaseUnit(2);
+        assertFalse(slot.isHandingOff(2));
+
+        FakeUnit second = new FakeUnit("second");
+        slot.registerUnit(2, second);
+        assertSame("交接出去又被派回来时要能重新装载", second, slot.unit(2).orElseThrow());
+        assertFalse("重新登记后不能再带交接标记", slot.isHandingOff(2));
+    }
 }

@@ -83,6 +83,11 @@ public final class WarZoneMethods {
             RpcMethods.unary(PLACEMENT_CONTROL_SERVICE_NAME, "SwitchoverShard",
                     WarZoneProto.switchoverRequest(), WarZoneProto.switchoverResponse());
 
+    /** 交接对账不通过：把这一组退回给交接前的持有者。 */
+    public static final MethodDescriptor<DynamicMessage, DynamicMessage> REVERT_SHARD_HANDOFF =
+            RpcMethods.unary(PLACEMENT_CONTROL_SERVICE_NAME, "RevertShardHandoff",
+                    WarZoneProto.revertHandoffRequest(), WarZoneProto.revertHandoffResponse());
+
     private WarZoneMethods() {
     }
 }

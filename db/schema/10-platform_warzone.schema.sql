@@ -274,6 +274,24 @@ SET @ddl := IF(@has_range_config = 0,
   'ALTER TABLE `warzone_rule` ADD COLUMN `RangeConfig` VARCHAR(1000) NULL COMMENT ''ZONE_RANGE_GROUPED：min-max,min-max（闭区间，顺序即组号）''', 'DO 0');
 PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
 
+
+-- ---------------------------------------------------------------------
+-- 租约表的交接对账列（2026-12-10 加，P3）：
+--   StateDigest    原主刷库完成时算出的状态摘要；新主装载后必须用它校验，一致才接客
+--   PreviousNodeId 交接前的持有者；对账不通过时用它回退（回退后代次再 +1）
+-- 两列都只在「当次交接」有意义：换主/回退时清空。
+-- ---------------------------------------------------------------------
+SET @has_state_digest := (SELECT COUNT(*) FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'cross_shard_lease' AND COLUMN_NAME = 'StateDigest');
+SET @ddl := IF(@has_state_digest = 0,
+  'ALTER TABLE cross_shard_lease ADD COLUMN StateDigest VARCHAR(128) NULL COMMENT ''交接对账摘要（原主刷库时算出，新主据此校验）''', 'DO 0');
+PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @has_previous_node := (SELECT COUNT(*) FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'cross_shard_lease' AND COLUMN_NAME = 'PreviousNodeId');
+SET @ddl := IF(@has_previous_node = 0,
+  'ALTER TABLE cross_shard_lease ADD COLUMN PreviousNodeId VARCHAR(64) NULL COMMENT ''交接前的持有者：对账不通过时回退给它''', 'DO 0');
+PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
 SET @has_source_rule_note := (SELECT COUNT(*) FROM information_schema.COLUMNS
   WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'warzone_rule' AND COLUMN_NAME = 'SourceRuleNote');
 SET @ddl := IF(@has_source_rule_note = 0,

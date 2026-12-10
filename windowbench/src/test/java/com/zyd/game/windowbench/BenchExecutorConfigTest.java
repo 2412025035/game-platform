@@ -1,6 +1,6 @@
 package com.zyd.game.windowbench;
 
-import com.zyd.game.actor.ActorRuntimeProfile;
+import com.zyd.game.actor.ActorLane;
 
 import org.junit.Test;
 
@@ -93,7 +93,7 @@ public class BenchExecutorConfigTest {
     private static BenchPlan plan(int window, int modulePermit) {
         return new BenchPlan(
                 window,
-                ActorRuntimeProfile.SWORN,                1_000,
+                ActorLane.CRITICAL,                1_000,
                 10,
                 0L,
                 0L,

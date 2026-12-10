@@ -33,7 +33,7 @@ import java.nio.file.Path;
  * <ul>
  *   <li><b>IDE 里点运行</b>：Maven 依赖自动进 classpath，无需操心；</li>
  *   <li><b>命令行直接跑本类</b>：要自己拼依赖，否则会报
- *       {@code NoClassDefFoundError: ActorRuntimeProfile}；</li>
+ *       {@code NoClassDefFoundError: ActorLane}；</li>
  *   <li><b>命令行不想拼依赖</b>：用 {@code ClasspathLauncher scenario --file=...} ——
  *       启动器只需要本模块的 classes，它会自己装配业务 classpath。</li>
  * </ul>

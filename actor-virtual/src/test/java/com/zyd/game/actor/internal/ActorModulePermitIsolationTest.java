@@ -39,8 +39,8 @@ public class ActorModulePermitIsolationTest {
     @Test(timeout = 60_000L)
     public void shouldNotStarveOtherModuleWhileWaitingForModulePermit() throws Exception {
         runtime = ActorRuntimeTestSupport.newInMemoryRuntime(2, 8, 256, 64);
-        ModulePermitGate moduleMPermit = new ModulePermitGate(1);
-        ModulePermitGate moduleNPermit = new ModulePermitGate(1);
+        TypePermitGate moduleMPermit = new TypePermitGate(1);
+        TypePermitGate moduleNPermit = new TypePermitGate(1);
         runtime.setMailboxConfigResolver(actorId -> new ActorMailboxConfig(
                 null,
                 64,
@@ -81,7 +81,7 @@ public class ActorModulePermitIsolationTest {
     @Test(timeout = 60_000L)
     public void shouldStillLimitConcurrentMailboxesPerModule() throws Exception {
         runtime = ActorRuntimeTestSupport.newInMemoryRuntime(4, 4, 256, 64);
-        ModulePermitGate singlePermit = new ModulePermitGate(1);
+        TypePermitGate singlePermit = new TypePermitGate(1);
         runtime.setMailboxConfigResolver(actorId -> new ActorMailboxConfig(null, 64, singlePermit, null));
 
         AtomicLong concurrent = new AtomicLong();

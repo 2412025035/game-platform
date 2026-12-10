@@ -196,6 +196,8 @@ message ShardLeaseMsg {
   string state = 6;                // ACTIVE / MIGRATING / RELEASED
   string target_node_id = 7;       // 仅 MIGRATING 有值
   int64 lease_expire_at_ms = 8;
+  // 交接对账摘要：非空时，新主装载后必须校验自己拿到的状态与它一致，一致才接客。
+  string state_digest = 9;
 }
 
 message GetPlacementSnapshotRequest {
@@ -288,6 +290,9 @@ message ReportShardFlushedRequest {
   int64 snapshot_version = 3;
   int32 group_index = 4;
   int64 owner_epoch = 5;                // 原主刷库完成时的代次
+  // 刷库完成时的状态摘要（业务算）：新主装载后必须用它校验，一致才接客。
+  // 空 = 该玩法不支持对账，退化为「只靠顺序保证」。
+  string state_digest = 6;
 }
 
 message ReportShardFlushedResponse {
@@ -316,6 +321,25 @@ message SwitchoverShardResponse {
   string message = 5;
 }
 
+// 交接对账不通过：把这一组退回给交接前的持有者（代次再 +1，摘要清空）。
+// 只有当前持有者（新主）会发这个请求：它装载后发现自己的状态与摘要对不上，
+// 与其带着错误数据接客，不如退回去让原主继续服务并告警。
+message RevertShardHandoffRequest {
+  string purpose = 1;
+  int64 snapshot_version = 2;
+  int32 group_index = 3;
+  int64 expected_epoch = 4;             // 乐观锁：新主当前持有的代次
+  string node_id = 5;                   // 发起方（必须是当前持有者）
+  string reason = 6;                    // 对账失败的原因（进日志与告警）
+}
+
+message RevertShardHandoffResponse {
+  bool accepted = 1;
+  int64 owner_epoch = 2;                // 回退后的代次
+  string owner_node_id = 3;             // 回退后的持有者（= 交接前的持有者）
+  string message = 4;
+}
+
 service PlacementQueryService {
   rpc GetPlacementSnapshot(GetPlacementSnapshotRequest) returns (GetPlacementSnapshotResponse);
   rpc GetNodeDirectory(GetNodeDirectoryRequest) returns (GetNodeDirectoryResponse);
@@ -328,4 +352,5 @@ service PlacementControlService {
   rpc RenewShardLeases(RenewShardLeasesRequest) returns (RenewShardLeasesResponse);
   rpc ReportShardFlushed(ReportShardFlushedRequest) returns (ReportShardFlushedResponse);
   rpc SwitchoverShard(SwitchoverShardRequest) returns (SwitchoverShardResponse);
+  rpc RevertShardHandoff(RevertShardHandoffRequest) returns (RevertShardHandoffResponse);
 }

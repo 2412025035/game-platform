@@ -1,6 +1,6 @@
 package com.zyd.game.actor;
 
-import com.zyd.game.actor.internal.ModulePermitGate;
+import com.zyd.game.actor.internal.TypePermitGate;
 
 /**
  * mailbox 创建参数快照。我把这四样打包成一个不可变值：邮箱创建时只读一次，之后不再变。
@@ -11,15 +11,15 @@ import com.zyd.game.actor.internal.ModulePermitGate;
  * @param lifecyclePolicy 该 actor 的生命周期策略；<b>null = 未指定</b>：
  *                        此时由 runtime 回退到档位默认策略（{@code actor_runtime.xml} 的 {@code lifecycle}）。
  *                        业务要按 actor 定制就覆写
- *                        {@code ModuleActorEntry#mailboxLifecyclePolicyOf(ActorKey)}。
+ *                        {@code ActorTypeEntry#mailboxLifecyclePolicyOf(ActorKey)}。
  * @param mailboxCapacity 期望的邮箱容量；&lt;= 0 表示使用 runtime 默认容量
- * @param modulePermit    模块级并发许可；为 null 表示不做模块级限流
+ * @param typePermit    模块级并发许可；为 null 表示不做模块级限流
  * @param actorFactory    业务 actor 工厂；为 null 表示该模块使用无状态 actor（回收时不做 passivation，零开销）
  */
 public record ActorMailboxConfig(
         ActorLifecyclePolicy lifecyclePolicy,
         int mailboxCapacity,
-        ModulePermitGate modulePermit,
+        TypePermitGate typePermit,
         ActorFactory<?> actorFactory
 ) {
     /**

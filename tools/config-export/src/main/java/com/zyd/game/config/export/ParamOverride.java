@@ -15,22 +15,24 @@ import java.util.regex.Pattern;
  * {@code overrides.jsonl} 交给导出侧读；没有这个文件就当作「没有任何覆盖」，
  * 并在报告里写明这一前提 —— 静默假定「没有覆盖」等于把遮蔽报告变成永远为空。
  *
+ * <p><b>覆盖不再有到期时刻（2026-12-10）</b>：库里的 {@code ExpireAtMs} 已删除，
+ * 覆盖长期生效、只能显式撤销。所以这里也没有「这条覆盖还生效吗」的判据：
+ * 文件里出现的每一行都算生效（文件只应该包含 {@code IsActive = 1} 的行）。
+ *
  * <p><b>并发</b>：不可变。
  *
- * @param table      配置表逻辑名
- * @param key        参数键
- * @param value      覆盖值
- * @param operator   操作员（GM 账号）
- * @param reason     为什么改（工单号/说明），可为空串
- * @param expireAtMs 到期时刻（epoch 毫秒）；{@code <= 0} 视为「没有到期时刻」= 数据不合规
+ * @param table    配置表逻辑名
+ * @param key      参数键
+ * @param value    覆盖值
+ * @param operator 操作员（GM 账号）
+ * @param reason   为什么改（工单号/说明），可为空串
  */
 public record ParamOverride(
         String table,
         String key,
         String value,
         String operator,
-        String reason,
-        long expireAtMs) {
+        String reason) {
 
     private static final Pattern TABLE = Pattern.compile("[A-Za-z0-9_.]{1,64}");
     private static final Pattern KEY = Pattern.compile("[A-Za-z0-9_.:\\-]{1,128}");
@@ -48,26 +50,10 @@ public record ParamOverride(
         if (operator == null || operator.isBlank()) {
             throw new IllegalArgumentException("覆盖项必须带操作员（没有操作员的覆盖无法追责）：" + table + "." + key);
         }
-        if (expireAtMs <= 0) {
-            throw new IllegalArgumentException(
-                    "覆盖项必须带到期时刻（epoch 毫秒 > 0）：" + table + "." + key
-                            + "；「永不到期」不是缺省值，要写一个明确的数");
-        }
     }
 
     /** 供日志与报告用的标识：{@code table.key}。 */
     public String id() {
         return table + "." + key;
-    }
-
-    /**
-     * 在给定时刻是否仍然生效。
-     *
-     * <p>判据用 {@code expireAtMs > nowMs}（到期那一刻即失效），<b>不看</b>库里的
-     * {@code IsActive} 列：清理任务可能没跑，而「按到期时刻判定」不会因为清理漏跑而
-     * 把过期覆盖当成生效 —— 那会让遮蔽报告说谎。
-     */
-    public boolean isActiveAt(long nowMs) {
-        return expireAtMs > nowMs;
     }
 }

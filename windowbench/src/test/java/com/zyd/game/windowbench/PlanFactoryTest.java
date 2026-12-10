@@ -25,7 +25,7 @@ public class PlanFactoryTest {
     public void defaultOptionsShouldProduceDocumentedDefaults() {
         BenchPlan plan = PlanFactory.from(options(), 128);
         assertEquals(128, plan.window());
-        assertEquals("档位默认 GLOBAL", "GLOBAL", plan.profile().name());
+        assertEquals("档位默认 NORMAL", "NORMAL", plan.profile().name());
         assertEquals("messages 默认 20000", 20_000, plan.messages());
         assertEquals("actors 默认 500", 500, plan.actors());
         assertEquals("io 默认 10ms", 10L, plan.ioMillis());
@@ -46,7 +46,7 @@ public class PlanFactoryTest {
         options.put("modulePermit", "64");
         BenchPlan plan = PlanFactory.from(options, 512);
 
-        assertEquals("档位名大小写不敏感", "SWORN", plan.profile().name());
+        assertEquals("档位名大小写不敏感（旧名 sworn 映射为 CRITICAL）", "CRITICAL", plan.profile().name());
         assertEquals(2000, plan.actors());
         assertEquals(200000, plan.messages());
         assertEquals(0L, plan.ioMillis());
@@ -61,7 +61,7 @@ public class PlanFactoryTest {
         options.put("profile", "NO_SUCH_PROFILE");
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
                 () -> PlanFactory.from(options, 128));
-        assertTrue("错误里要列出可用档位: " + e.getMessage(), e.getMessage().contains("GLOBAL"));
+        assertTrue("错误里要列出可用档位: " + e.getMessage(), e.getMessage().contains("CRITICAL"));
     }
 
     @Test

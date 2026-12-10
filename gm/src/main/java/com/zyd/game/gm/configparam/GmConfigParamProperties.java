@@ -1,6 +1,5 @@
 package com.zyd.game.gm.configparam;
 
-import java.util.ArrayList;
 import java.util.List;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
@@ -17,37 +16,28 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * （每个写请求都回 403 并说明「该键由导出管，需发版」）。默认放行等于让 GM 能改任何参数，
  * 而「哪些参数允许热改」是策划/运维的决定，不该由代码默认。
  *
- * <p><b>到期时刻有上限</b>：{@link #maxExpireMs} 挡住「写一个 100 年后到期」来绕过
- * 「临时覆盖必须会过期」。上限是 30 天，理由是一次救火不该变成永久的第二套配置。
+ * <p><b>到期时刻的两项配置已删除（2026-12-10）</b>：{@code defaultExpireMs} /
+ * {@code maxExpireMs} 随「临时覆盖」一起去掉。覆盖长期生效、只能显式撤销，
+ * 所以没有任何时间参数可配。代价是「忘了撤销」，由 GM 列表的「已生效多久」与审计来兜。
  *
- * @param enabled       是否启用运营参数管理；默认 {@code false}
- * @param env           环境名（{@code config_param.Env}），启用时必填
- * @param jdbc          {@code platform_config} 库连接（启用时 {@code url} 必填）
- * @param hotfixKeys    允许 GM 热改的键（{@code 表.键}）；空 = 一个都不许改
- * @param defaultExpireMs 请求里没给到期时刻时用多久；默认 {@value #DEFAULT_EXPIRE_MS} 毫秒（24 小时）
- * @param maxExpireMs   到期时刻的上限；默认 {@value #MAX_EXPIRE_MS} 毫秒（30 天）
+ * @param enabled    是否启用运营参数管理；默认 {@code false}
+ * @param env        环境名（{@code config_param.Env}），启用时必填
+ * @param jdbc       {@code platform_config} 库连接（启用时 {@code url} 必填）
+ * @param hotfixKeys 允许 GM 热改的键（{@code 表.键}）；空 = 一个都不许改
  */
 @ConfigurationProperties("gm.params")
 public record GmConfigParamProperties(
         boolean enabled,
         String env,
         Jdbc jdbc,
-        List<String> hotfixKeys,
-        Long defaultExpireMs,
-        Long maxExpireMs) {
-
-    /** 默认到期时长：24 小时。 */
-    public static final long DEFAULT_EXPIRE_MS = 24L * 60 * 60 * 1000;
-
-    /** 到期时刻上限：30 天。超过它就等于「永不到期」，那正是这一列要防的事。 */
-    public static final long MAX_EXPIRE_MS = 30L * 24 * 60 * 60 * 1000;
+        List<String> hotfixKeys) {
 
     /**
      * {@code platform_config} 库连接参数。
      *
      * @param url      JDBC URL（启用时必填）
      * @param username 用户名
-     * @param password 口令（由部署方通过环境变量注入，**不进仓库**）
+     * @param password 口令（由部署方通过环境变量注入，<b>不进仓库</b>）
      * @param driver   驱动类名；为空按 URL 自动发现
      */
     public record Jdbc(String url, String username, String password, String driver) {
@@ -56,7 +46,7 @@ public record GmConfigParamProperties(
     public GmConfigParamProperties {
         // 环境变量写成 GM_PARAMS_HOTFIX_KEYS 时，空值会被绑定成 [""]（一个空串元素），
         // 而不是空列表 —— 不过滤的话「一个空键」会进白名单，看起来像配了、其实什么都没配。
-        List<String> keys = new ArrayList<String>();
+        List<String> keys = new java.util.ArrayList<String>();
         if (hotfixKeys != null) {
             for (String key : hotfixKeys) {
                 if (key != null && !key.isBlank()) {
@@ -65,8 +55,6 @@ public record GmConfigParamProperties(
             }
         }
         hotfixKeys = List.copyOf(keys);
-        defaultExpireMs = (defaultExpireMs == null || defaultExpireMs <= 0) ? DEFAULT_EXPIRE_MS : defaultExpireMs;
-        maxExpireMs = (maxExpireMs == null || maxExpireMs <= 0) ? MAX_EXPIRE_MS : maxExpireMs;
     }
 
     /**

@@ -43,7 +43,7 @@ class GmParamPublishControllerTest {
 
         GmParamPublishView view = controller.publish(file("params.jsonl",
                         "{\"table\":\"activity\",\"key\":\"openCost\",\"value\":\"180\"}"),
-                null, "救火", false, false, false, alice());
+                null, "救火", false, false, false, true, alice());
 
         assertTrue(view.applied());
         assertEquals("alice", writer.operator, "操作员必须来自认证会话");
@@ -56,7 +56,7 @@ class GmParamPublishControllerTest {
 
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () ->
                 controller.publish(file("params.jsonl", "{}"), "C:\\tmp\\params.jsonl",
-                        "", true, false, false, alice()));
+                        "", true, false, false, true, alice()));
         assertTrue(e.getMessage().contains("只能给一个"), e.getMessage());
     }
 
@@ -65,7 +65,7 @@ class GmParamPublishControllerTest {
         GmParamPublishController controller = controller(new Recorder(), List.of(), List.of());
 
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () ->
-                controller.publish(null, "  ", "", true, false, false, alice()));
+                controller.publish(null, "  ", "", true, false, false, true, alice()));
         assertTrue(e.getMessage().contains("file") && e.getMessage().contains("path"), e.getMessage());
     }
 
@@ -76,7 +76,7 @@ class GmParamPublishControllerTest {
                 AuthorityUtils.createAuthorityList("ROLE_ANONYMOUS"));
 
         ResponseStatusException e = assertThrows(ResponseStatusException.class, () ->
-                controller.publish(file("params.jsonl", "{}"), null, "", true, false, false, anonymous));
+                controller.publish(file("params.jsonl", "{}"), null, "", true, false, false, true, anonymous));
         assertEquals(403, e.getStatusCode().value());
     }
 
@@ -113,7 +113,7 @@ class GmParamPublishControllerTest {
         Recorder writer = new Recorder().base("activity", "openCost", "200");
         GmParamPublishController controller = controller(writer, List.of(root.toString()), List.of());
 
-        GmParamPublishView view = controller.publish(null, file.toString(), "线上文件", false, false, false, alice());
+        GmParamPublishView view = controller.publish(null, file.toString(), "线上文件", false, false, false, true, alice());
 
         assertTrue(view.applied());
         assertEquals(1, writer.publishedRows.size());
@@ -125,7 +125,7 @@ class GmParamPublishControllerTest {
     private static GmParamPublishController controller(
             Recorder writer, List<String> allowedRoots, List<String> peers) {
         GmConfigParamProperties params =
-                new GmConfigParamProperties(true, "dev", null, List.of(), null, null);
+                new GmConfigParamProperties(true, "dev", null, List.of());
         GmParamPublishProperties publish = new GmParamPublishProperties(
                 true, allowedRoots, null, peers, "", 1000L);
         GmParamPublishService service = new GmParamPublishService(
@@ -164,7 +164,7 @@ class GmParamPublishControllerTest {
         }
 
         @Override
-        public long publish(String env, List<ParamEntry> rows, String source, String digest,
+        public long publish(String env, List<ParamEntry> rows, List<Ref> deleteKeys, String source, String digest,
                             int rowsParsed, String operator, String reason, long nowMs) {
             this.publishedRows = new ArrayList<ParamEntry>(rows);
             this.operator = operator;
