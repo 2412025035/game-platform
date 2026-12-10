@@ -11,7 +11,7 @@ import com.zyd.game.misc.warzone.WarZoneRule;
 import com.zyd.game.misc.warzone.WarZoneSnapshot;
 import com.zyd.game.misc.zone.ZoneDefinition;
 import com.zyd.game.misc.zone.ZoneDirectorySnapshot;
-import com.zyd.game.misc.zone.ZoneResourceDefinition;
+import com.zyd.game.misc.zone.ZoneUnitDefinition;
 import com.zyd.game.misc.zone.ZoneStatus;
 import com.zyd.game.rpc.core.RpcServer;
 import com.zyd.game.rpc.warzone.WarZoneQueryService;
@@ -190,10 +190,10 @@ public class WarZoneGameModuleTest {
     /** 目录/规则/预览：两个服同一组，快照的生效区间覆盖「现在」。 */
     private static WarZoneSnapshot snapshot(long now) {
         List<ZoneDefinition> zones = new ArrayList<>();
-        List<ZoneResourceDefinition> resources = new ArrayList<>();
+        List<ZoneUnitDefinition> resources = new ArrayList<>();
         for (int zoneId = 1; zoneId <= 2; zoneId++) {
             zones.add(new ZoneDefinition(zoneId, "zone-" + zoneId, T0, ZoneStatus.OPEN, zoneId, null));
-            resources.add(new ZoneResourceDefinition(zoneId, List.of(zoneId)));
+            resources.add(new ZoneUnitDefinition(zoneId, List.of(zoneId)));
         }
         ZoneDirectorySnapshot directory = new ZoneDirectorySnapshot(1L, 0L, zones, resources);
         PartitionPlan plan = WarZonePartitionCalculator.plan(

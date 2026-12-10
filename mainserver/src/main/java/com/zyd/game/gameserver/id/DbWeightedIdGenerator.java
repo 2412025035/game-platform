@@ -34,10 +34,10 @@ import com.zyd.game.gameserver.db.runtime.ResultSetConvertor;
 public final class DbWeightedIdGenerator implements IdGenerator {
 
     private static final String SELECT_ALL =
-            "SELECT `InitId`, `MaxId`, `Step`, `Weight`, `NextId` FROM `IdGeneratorW` WHERE `Name` = ?";
+            "SELECT `InitId`, `MaxId`, `Step`, `Weight`, `NextId` FROM `idgeneratorw` WHERE `Name` = ?";
 
     private static final String UPDATE =
-            "UPDATE `IdGeneratorW` SET `NextId` = `NextId` + ? "
+            "UPDATE `idgeneratorw` SET `NextId` = `NextId` + ? "
                     + "WHERE `Name` = ? AND `InitId` = ? AND `MaxId` = ? AND `NextId` = ?";
 
     private static final int MAX_CAS_ATTEMPTS = 16;

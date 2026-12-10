@@ -60,18 +60,21 @@ public final class CrossServerHost implements AutoCloseable, CrossShardCoordinat
 
     public static final String EVENT_SHARD_DRAINED = "crossserver.shard.drained";
 
-    public static final String EVENT_SHARD_FLUSH_FAILED = "crossserver.shard.flush_failed";
+    public static final String EVENT_SHARD_FLUSH_FAILED = "crossserver.shard.flush.failed";
 
-    public static final String EVENT_SHARD_UNKNOWN_PURPOSE = "crossserver.shard.unknown_purpose";
+    public static final String EVENT_SHARD_UNKNOWN_PURPOSE = "crossserver.shard.unknown.purpose";
 
     /** 刷库重试中（交接路径）。 */
-    public static final String EVENT_SHARD_FLUSH_RETRY = "crossserver.shard.flush_retry";
+    public static final String EVENT_SHARD_FLUSH_RETRY = "crossserver.shard.flush.retry";
 
     /** 交接对账不一致（拒绝接客 + 请求回退）。 */
-    public static final String EVENT_SHARD_VERIFY_FAILED = "crossserver.shard.verify_failed";
+    public static final String EVENT_SHARD_VERIFY_FAILED = "crossserver.shard.verify.failed";
 
     /** 已把这一组退回交接前的持有者。 */
     public static final String EVENT_SHARD_REVERTED = "crossserver.shard.reverted";
+
+    /** 巡检轮失败（续租/刷新指派抛异常）：记一条，别让调度线程死掉。 */
+    public static final String EVENT_TICK_FAILED = "crossserver.lease.tick.failed";
 
     /** 交接刷库的最大尝试次数：交接是低频动作，宁可多等一秒也不要带着没刷完的状态上报 FLUSHED。 */
     private static final int FLUSH_ATTEMPTS = 3;
@@ -194,7 +197,7 @@ public final class CrossServerHost implements AutoCloseable, CrossShardCoordinat
                     coordinator.tick(System.currentTimeMillis());
                 } catch (RuntimeException e) {
                     // 巡检异常不能让调度线程死掉；下一轮仍要跑。
-                    logSink.log(LogLevel.ERROR, "crossserver.lease.tick_failed",
+                    logSink.log(LogLevel.ERROR, EVENT_TICK_FAILED,
                             Logs.fields("nodeId", config.nodeId(),
                                     "error", e.getClass().getSimpleName() + " - " + e.getMessage()));
                 }

@@ -46,8 +46,8 @@ public class ZoneTopologySnapshotTest {
                 Collections.<String>emptySet(), 0, userDbAlias);
     }
 
-    private static ZoneResourceConfig unit(int id, ZoneConfig... zones) {
-        ZoneResourceConfig config = new ZoneResourceConfig(id, "zone_db_" + id, "cache_redis1", null);
+    private static ZoneUnitConfig unit(int id, ZoneConfig... zones) {
+        ZoneUnitConfig config = new ZoneUnitConfig(id, "zone_db_" + id, "cache_redis1", null);
         for (ZoneConfig zone : zones) {
             config.addZoneConfig(zone);
         }

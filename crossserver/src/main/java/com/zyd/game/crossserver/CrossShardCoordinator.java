@@ -89,13 +89,13 @@ public final class CrossShardCoordinator {
         void onLocallyFenced();
     }
 
-    public static final String EVENT_RENEW_FAILED = "cross.lease.renew_failed";
+    public static final String EVENT_RENEW_FAILED = "cross.lease.renew.failed";
 
-    public static final String EVENT_LOCAL_FENCE = "cross.lease.local_fence";
+    public static final String EVENT_LOCAL_FENCE = "cross.lease.fence.local";
 
     public static final String EVENT_FENCE = "cross.lease.fenced";
 
-    public static final String EVENT_MISSING_ZONES = "crossserver.shard.missing_zones";
+    public static final String EVENT_MISSING_ZONES = "crossserver.shard.missing.zones";
 
     private final String nodeId;
 
@@ -224,6 +224,10 @@ public final class CrossShardCoordinator {
         if (keys.isEmpty()) {
             // 仍然没有分片：只做心跳（控制面要靠它判断这台机器活着）。
             generation = control.register(withGeneration(self, generation)).generation();
+            // 心跳也是一次成功的控制面往返：把「上次成功联系」推前。
+            // 否则一组都没有的这段时间里时钟一直冻着，等控制面把某一组还回来时，
+            // 下一轮会立刻按「续租早已过期」把刚拿到的组自裁掉。
+            leases.markRenewOk(nowMs);
             return 0;
         }
 

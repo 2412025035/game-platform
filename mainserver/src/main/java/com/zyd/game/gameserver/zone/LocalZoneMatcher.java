@@ -18,7 +18,7 @@ import com.zyd.game.gameserver.zone.placement.UnitPlacement;
 /**
  * <b>「哪些区服属于本机」的判定</b>（无状态纯函数）。
  *
- * <p><b>判据是 {@code ZoneResource.NodeId}</b>：区服通过 {@code getResourceConfig().getNodeId()}
+ * <p><b>判据是 {@code ZoneUnit.NodeId}</b>：区服通过 {@code getResourceConfig().getNodeId()}
  * 拿到它所属单元的节点 id，与本进程的 {@code nodeId} 比较。这条口径有三个好处，都是旧口径
  * 「逐字比较 {@code Host:Port}」的失败模式：
  * <ul>
@@ -40,9 +40,9 @@ public interface LocalZoneMatcher {
     boolean isLocal(ZoneConfig zoneConfig);
 
     /**
-     * 生产口径：<b>先看运行期归属快照，没有结论再看 {@code ZoneResource.NodeId}</b>。
+     * 生产口径：<b>先看运行期归属快照，没有结论再看 {@code ZoneUnit.NodeId}</b>。
      *
-     * <p><b>为什么归属快照优先</b>：{@code ZoneResource.NodeId} 是<b>意图</b>；切主过程中
+     * <p><b>为什么归属快照优先</b>：{@code ZoneUnit.NodeId} 是<b>意图</b>；切主过程中
      * 运行期租约（{@code game_unit_lease}）才是「此刻谁持有」。只看静态字段会让旧主在
      * {@code DRAINING}/{@code FENCED} 期间继续加载/保留区服，或者让新主永远等不到单元。
      *
@@ -75,7 +75,7 @@ public interface LocalZoneMatcher {
             PlacementRuntime runtime = PlacementRuntime.current().orElse(null);
             if (runtime != null) {
                 UnitPlacement placement = runtime.snapshot()
-                        .placementOf(zoneConfig.getZoneResourceId()).orElse(null);
+                        .placementOf(zoneConfig.getZoneUnitId()).orElse(null);
                 if (placement != null) {
                     switch (placement.state()) {
                         case ACTIVE:
@@ -123,10 +123,10 @@ public interface LocalZoneMatcher {
      * 检出「同一个合服单元被拆到多个进程」并打一条 WARN。
      *
      * <p><b>2026-12-02 起这条检查已删除</b>：归属字段从 {@code ZoneConfig.HostPort4MainServer}
-     * 上移到 {@code ZoneResource.NodeId} 之后，「同单元拆进程」在 schema 层就不可能发生
+     * 上移到 {@code ZoneUnit.NodeId} 之后，「同单元拆进程」在 schema 层就不可能发生
      * （一个单元只有一行，一行只有一个 nodeId）。留着这条检查只会读一个已经不存在的字段。
      *
-     * <p>仍然保留的风险点：{@code ZoneResource.NodeId = 0}（还没回填）的单元永远不属于任何节点 ——
+     * <p>仍然保留的风险点：{@code ZoneUnit.NodeId = 0}（还没回填）的单元永远不属于任何节点 ——
      * 那不是「拆进程」，而是「没归属」，由启动摘要的诊断说明（{@code ZoneStartupSummary}）。
      */
     static void warnIfUnitSplitAcrossProcesses(Logger logger, List<ZoneConfig> zoneConfigList) {
@@ -138,10 +138,10 @@ public interface LocalZoneMatcher {
             if (!zoneConfig.isUsing()) {
                 continue;
             }
-            Map<Integer, Set<Integer>> nodeToZoneIds = unitToNodes.get(zoneConfig.getZoneResourceId());
+            Map<Integer, Set<Integer>> nodeToZoneIds = unitToNodes.get(zoneConfig.getZoneUnitId());
             if (nodeToZoneIds == null) {
                 nodeToZoneIds = new HashMap<Integer, Set<Integer>>();
-                unitToNodes.put(zoneConfig.getZoneResourceId(), nodeToZoneIds);
+                unitToNodes.put(zoneConfig.getZoneUnitId(), nodeToZoneIds);
             }
             int nodeId = zoneConfig.getResourceConfig() == null ? 0 : zoneConfig.getResourceConfig().getNodeId();
             Set<Integer> zoneIds = nodeToZoneIds.get(Integer.valueOf(nodeId));
@@ -158,7 +158,7 @@ public interface LocalZoneMatcher {
             }
             StringBuilder sb = new StringBuilder(256);
             sb.append('{');
-            sb.append("\"zoneResourceId\":").append(entry.getKey()).append(',');
+            sb.append("\"zoneUnitId\":").append(entry.getKey()).append(',');
             sb.append("\"nodeNum\":").append(nodeToZoneIds.size()).append(',');
             sb.append("\"nodes\":[");
             boolean first = true;

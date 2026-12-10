@@ -161,7 +161,7 @@ public final class PeerReloadOperation {
                     "缺少 requestId：发起方必须带它（重试与连点靠它去重）");
         }
         if (!markSeen(requestId)) {
-            // 已经处理过：回一个成功结论（对端不需要重试），但**不再刷新、不再踢人**。
+            // 已经处理过：回一个成功结论（对端不需要重试），但<b>不再刷新、不再踢人</b>。
             return PeerResult.of(new byte[0], Map.of("summary", "duplicate requestId=" + requestId));
         }
         String tablesSnapshotId = call.contextOrEmpty("tablesSnapshotId");

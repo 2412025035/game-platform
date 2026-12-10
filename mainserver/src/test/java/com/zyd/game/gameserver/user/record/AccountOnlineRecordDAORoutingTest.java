@@ -41,11 +41,11 @@ public class AccountOnlineRecordDAORoutingTest {
         accountA = new RecordingShardExecutor("account_a");
         accountB = new RecordingShardExecutor("account_b");
         Map<String, SqlExecutor> byTarget = new LinkedHashMap<String, SqlExecutor>();
-        byTarget.put("account_a.AccountOnlineRecord", accountA);
-        byTarget.put("account_b.AccountOnlineRecord", accountB);
+        byTarget.put("account_a.accountonlinerecord", accountA);
+        byTarget.put("account_b.accountonlinerecord", accountB);
         router = new FunctionUserShardRouter(
                 accountId -> (accountId == ACCOUNT_A ? "account_a" : "account_b")
-                        + ".AccountOnlineRecord",
+                        + ".accountonlinerecord",
                 byTarget::get);
     }
 

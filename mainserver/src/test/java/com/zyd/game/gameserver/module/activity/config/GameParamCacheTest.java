@@ -53,7 +53,7 @@ public class GameParamCacheTest {
                 String[] parts = entry.getKey().split("\\|", 2);
                 rows.add(new ConfigParamBase(parts[0], parts[1], entry.getValue()));
             }
-            values = ConfigParamMerger.merge(rows, List.of(), 0L);
+            values = ConfigParamMerger.merge(rows, List.of());
         }
     }
 
@@ -116,5 +116,92 @@ public class GameParamCacheTest {
         assertEquals("没有参数不是失败：所有键走默认值", 0, cache.reload());
         assertEquals(1, cache.reloadCount());
         assertEquals(0, cache.reloadFailureCount());
+    }
+
+    /** 版本号可改的假版本行。 */
+    private static final class FakeVersion {
+        long version;
+        RuntimeException failure;
+        int reads;
+
+        long getAsLong() {
+            reads++;
+            if (failure != null) {
+                throw failure;
+            }
+            return version;
+        }
+    }
+
+    @Test
+    public void reloadIfChangedSkipsTheFullReadWhenVersionIsUnchanged() {
+        FakeStore store = new FakeStore();
+        store.set("activity", "openCost", "200");
+        FakeVersion version = new FakeVersion();
+        GameParamCache cache = new GameParamCache(store, "dev", version::getAsLong);
+
+        assertEquals("首次按版本刷新必须真的拉一次（否则所有键都是默认值）", 1, cache.reloadIfChanged());
+        assertEquals(1, cache.reloadCount());
+        assertEquals(0, cache.skippedRounds());
+
+        assertEquals("版本没变：返回当前快照的键数，不拉全表", 1, cache.reloadIfChanged());
+        assertEquals("没拉全表就不算一轮刷新（否则 rounds 会把「跳过」说成「刷新过」）", 1, cache.reloadCount());
+        assertEquals(1, cache.skippedRounds());
+        assertEquals("跳过时也要读版本号，否则下次不知道变没变", 2, version.reads);
+        assertEquals(0, cache.loadedVersion());
+
+        store.set("activity", "dropRate", "0.05");
+        version.version = 7;
+        assertEquals("版本变了就必须整份换掉", 2, cache.reloadIfChanged());
+        assertEquals(2, cache.reloadCount());
+        assertEquals(7, cache.loadedVersion());
+        assertEquals("0.05", cache.snapshot().text("activity", "dropRate").orElse(""));
+    }
+
+    @Test
+    public void forcedReloadIgnoresTheVersion() {
+        FakeStore store = new FakeStore();
+        store.set("activity", "openCost", "200");
+        FakeVersion version = new FakeVersion();
+        GameParamCache cache = new GameParamCache(store, "dev", version::getAsLong);
+        cache.reloadIfChanged();
+
+        store.set("activity", "openCost", "300");
+        assertEquals("GM 一键发布后要的是「现在就读」，不能因为版本号没变就跳过",
+                1, cache.reload());
+        assertEquals(300, cache.snapshot().intValue("activity", "openCost", -1));
+    }
+
+    @Test
+    public void versionReadFailureIsCountedAsAFailure() {
+        FakeStore store = new FakeStore();
+        store.set("activity", "openCost", "200");
+        FakeVersion version = new FakeVersion();
+        GameParamCache cache = new GameParamCache(store, "dev", version::getAsLong);
+        cache.reloadIfChanged();
+
+        version.failure = new IllegalStateException("读版本失败");
+        try {
+            cache.reloadIfChanged();
+            fail("读版本失败必须向上抛：这一轮什么都没读到，不能回「刷新成功」");
+        } catch (IllegalStateException expected) {
+            assertEquals("读版本失败", expected.getMessage());
+        }
+        assertEquals(1, cache.reloadFailureCount());
+        assertTrue(cache.status().contains("lastFailure=读版本失败"));
+        assertEquals("失败不清空快照", 200, cache.snapshot().intValue("activity", "openCost", -1));
+    }
+
+    @Test
+    public void withoutVersionRowEveryRoundReadsEverything() {
+        FakeStore store = new FakeStore();
+        store.set("activity", "openCost", "200");
+        GameParamCache cache = new GameParamCache(store, "dev");
+
+        cache.reloadIfChanged();
+        cache.reloadIfChanged();
+        assertEquals("没有版本行时退化为每次都拉全表（迁移期旧表不能永久停在第一版）", 2, cache.reloadCount());
+        assertEquals(0, cache.skippedRounds());
+        assertEquals(-1, cache.loadedVersion());
     }
 }

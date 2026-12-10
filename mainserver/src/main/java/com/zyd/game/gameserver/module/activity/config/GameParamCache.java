@@ -1,6 +1,7 @@
 package com.zyd.game.gameserver.module.activity.config;
 
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.LongSupplier;
 
 import com.zyd.game.misc.configparam.ConfigParamStore;
 
@@ -22,8 +23,25 @@ import com.zyd.game.misc.configparam.ConfigParamStore;
  * 快照是不可变对象，用 {@code volatile} 整体替换；刷新由 {@link ReentrantLock} 串行化。
  * 本模块禁用 {@code synchronized}（JDK 21/26 一致）。
  *
- * <p><b>并发</b>：{@link #reload()} 可被调度线程与 {@code reload_config} 同时调用（串行执行），
- * {@link #snapshot()} 无锁。
+ * <h2>版本行：周期刷新只读一行（2026-12-10 加）</h2>
+ * 配了 {@code versionSupplier}（{@code app_config_version} 的一行）之后，周期刷新走
+ * {@link #reloadIfChanged()}：<b>先读版本号，变了才拉全表</b>。理由有两层 ——
+ * <ul>
+ *   <li>代价：全表虽然只有几十到几百行、本机实测一次 {@code SELECT} 0.1~0.5 ms，
+ *       但这台库同时被 N 个游戏服按 30 秒轮询，把「N 次全表」压成「N 次单行」更省也更好排障；</li>
+ *   <li>可对账：GM 的写应答带 {@code configVersion=N}，游戏服 reload 后回报自己的版本号，
+ *       对不上就是没刷到 —— 没版本号时只能人肉对时间。</li>
+ * </ul>
+ * <b>为什么不用「GM 主动通知」代替轮询</b>：通知会丢（进程重启、网络分区、GM 不知道谁在跑），
+ * 丢了之后没有任何东西会去补；轮询是兜底，通知只是把「最多 30 秒」缩成「立刻」。
+ * 两条都在，见 {@code config-strategy.md} §9.3。
+ *
+ * <p><b>版本号读失败也要算失败</b>：读版本是刷新的第一步，它失败等价于刷新失败，
+ * 所以计数与 {@code lastFailure} 一并记录 —— 否则 {@code reload_config} 会回「成功」，
+ * 而实际上这一轮什么都没读到。
+ *
+ * <p><b>并发</b>：{@link #reload()} / {@link #reloadIfChanged()} 可被调度线程与 {@code reload_config}
+ * 同时调用（串行执行），{@link #snapshot()} 无锁。
  */
 public final class GameParamCache {
 
@@ -31,11 +49,19 @@ public final class GameParamCache {
 
     private final String env;
 
+    /**
+     * 当前库里的配置版本号；{@code null} = 这个读取侧没有版本行（此时周期刷新退回「每次都拉全表」）。
+     */
+    private final LongSupplier versionSupplier;
+
     private final ReentrantLock lock = new ReentrantLock();
 
     private volatile GameParams snapshot = GameParams.empty();
 
     private volatile long reloadCount;
+
+    /** 版本没变、跳过全表的轮数（与 {@link #reloadCount()} 一起看能判断轮询是否真的在跑）。 */
+    private volatile long skippedRounds;
 
     private volatile long reloadFailureCount;
 
@@ -43,37 +69,96 @@ public final class GameParamCache {
 
     private volatile long lastReloadFinishedAtMs;
 
+    /** 最近一次成功加载时的版本号；从未成功加载是 {@code -1}。排障用。 */
+    private volatile long loadedVersion = -1L;
+
     /**
-     * @param store 读取侧（{@code misc.configparam}，已绑定环境）
+     * @param store 读取侧（已绑定环境）
      * @param env   环境名，只用于状态上报（让人一眼看出读的是哪个环境）
      */
     public GameParamCache(ConfigParamStore store, String env) {
-        this.store = store;
-        this.env = env;
+        this(store, env, null);
     }
 
     /**
-     * 重读全部参数并整体换快照。
+     * @param store           读取侧（已绑定环境）
+     * @param env             环境名，只用于状态上报
+     * @param versionSupplier 版本号读取（{@code app_config_version} 的一行）；
+     *                        {@code null} = 该读取侧没有版本行，{@link #reloadIfChanged()} 退化为
+     *                        每次都拉全表（与 {@link #reload()} 相同）
+     */
+    public GameParamCache(ConfigParamStore store, String env, LongSupplier versionSupplier) {
+        if (store == null) {
+            throw new IllegalArgumentException("store 不能是 null");
+        }
+        this.store = store;
+        this.env = env;
+        this.versionSupplier = versionSupplier;
+    }
+
+    /**
+     * 重读全部参数并整体换快照；<b>不看版本号，强制拉一次</b>。
+     *
+     * <p>用于「刚启动」「GM 一键发布后立刻生效」「运维手动 reload」—— 这些场景要的是
+     * 「现在就读一遍」，而不是「版本号变了才读」。
      *
      * @return 本次读到的键数
      * @throws RuntimeException 读库失败（快照保持上一版；计数与原因已记录）
      */
     public int reload() {
+        return reload(true);
+    }
+
+    /**
+     * 版本号变了才重读，否则只读一行版本号就返回。
+     *
+     * <p>周期刷新用这个（每 30 秒一次）。<b>没有版本行时等价于 {@link #reload()}</b> ——
+     * 不能因为「没有版本号」就跳过刷新，那会让旧表在迁移期永久停在第一版。
+     *
+     * @return 本次快照的键数（跳过时返回当前快照的大小，不是 0）
+     * @throws RuntimeException 读版本号或读全表失败（快照保持上一版；计数与原因已记录）
+     */
+    public int reloadIfChanged() {
+        return reload(false);
+    }
+
+    private int reload(boolean force) {
         lock.lock();
         try {
-            GameParams next = GameParams.of(store.all(), System.currentTimeMillis());
+            long version = -1L;
+            if (versionSupplier != null) {
+                try {
+                    version = versionSupplier.getAsLong();
+                } catch (RuntimeException e) {
+                    recordFailure(e);
+                    throw e;
+                }
+                if (!force && version == loadedVersion) {
+                    skippedRounds++;
+                    return snapshot.size();
+                }
+            }
+            GameParams next;
+            try {
+                next = GameParams.of(store.all(), System.currentTimeMillis());
+            } catch (RuntimeException e) {
+                recordFailure(e);
+                throw e;
+            }
             snapshot = next;
             reloadCount++;
+            loadedVersion = version;
             lastReloadFinishedAtMs = System.currentTimeMillis();
             return next.size();
-        } catch (RuntimeException e) {
-            reloadFailureCount++;
-            lastFailure = String.valueOf(e.getMessage());
-            lastReloadFinishedAtMs = System.currentTimeMillis();
-            throw e;
         } finally {
             lock.unlock();
         }
+    }
+
+    private void recordFailure(RuntimeException e) {
+        reloadFailureCount++;
+        lastFailure = String.valueOf(e.getMessage());
+        lastReloadFinishedAtMs = System.currentTimeMillis();
     }
 
     /** 当前快照（永不返回 {@code null}；还没加载过时是空快照）。 */
@@ -81,9 +166,19 @@ public final class GameParamCache {
         return snapshot;
     }
 
-    /** 刷新轮数（失败也计数）。 */
+    /** 刷新轮数（失败也计数；<b>跳过全表的轮不计入</b>）。 */
     public long reloadCount() {
         return reloadCount;
+    }
+
+    /** 版本号没变、跳过全表的轮数（与 {@link #reloadCount()} 之和 = {@link #reloadIfChanged()} 调用次数）。 */
+    public long skippedRounds() {
+        return skippedRounds;
+    }
+
+    /** 最近一次成功加载时的配置版本号；从未成功加载、或读取侧没有版本行时是 {@code -1}。 */
+    public long loadedVersion() {
+        return loadedVersion;
     }
 
     /** 刷新失败次数。 */
@@ -103,10 +198,12 @@ public final class GameParamCache {
 
     /** 一行状态（{@code reload_config} / {@code print_info} 的应答用）。 */
     public String status() {
-        StringBuilder text = new StringBuilder(96);
+        StringBuilder text = new StringBuilder(128);
         text.append("env=").append(env)
                 .append(" keys=").append(snapshot.size())
                 .append(" rounds=").append(reloadCount)
+                .append(" skipped=").append(skippedRounds)
+                .append(" version=").append(loadedVersion)
                 .append(" failures=").append(reloadFailureCount)
                 .append(" lastFinishedAtMS=").append(lastReloadFinishedAtMs);
         if (!lastFailure.isEmpty()) {

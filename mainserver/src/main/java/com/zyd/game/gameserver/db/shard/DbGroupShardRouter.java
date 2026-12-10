@@ -7,6 +7,7 @@ import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 
+import com.zyd.game.gameserver.db.TableNames;
 import com.zyd.game.gameserver.db.runtime.Db;
 import com.zyd.game.gameserver.db.runtime.DbGroup;
 import com.zyd.game.gameserver.db.runtime.DbSqlExecutor;
@@ -48,15 +49,12 @@ public final class DbGroupShardRouter implements ShardRouter {
     /**
      * @param group     库组（按分片键选库）
      * @param dbLookup  库别名 → 库（缓存未命中时的兜底；不能返回 {@code null}）
-     * @param tableName 表名（写进目标标识，也是批量聚合的边界）
+     * @param tableName 表名（写进目标标识，也是批量聚合的边界；<b>必须全小写下划线</b>，见 {@link TableNames}）
      */
     public DbGroupShardRouter(DbGroup group, Function<String, Db> dbLookup, String tableName) {
         this.group = Objects.requireNonNull(group, "group 不能为 null");
         this.dbLookup = Objects.requireNonNull(dbLookup, "dbLookup 不能为 null");
-        if (tableName == null || tableName.isBlank()) {
-            throw new IllegalArgumentException("tableName 不能为空：它是目标标识的一部分");
-        }
-        this.tableName = tableName.trim();
+        this.tableName = TableNames.requireLowerSnakeCase(tableName, "DbGroupShardRouter");
     }
 
     @Override

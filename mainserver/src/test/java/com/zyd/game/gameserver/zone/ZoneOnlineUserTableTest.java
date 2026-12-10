@@ -20,13 +20,13 @@ import com.zyd.game.gameserver.constant.UserPropKey;
 import com.zyd.game.gameserver.user.User;
 import com.zyd.game.gameserver.user.UserPropBuilder;
 import com.zyd.game.gameserver.zone.config.ZoneConfig;
-import com.zyd.game.gameserver.zone.config.ZoneResourceConfig;
+import com.zyd.game.gameserver.zone.config.ZoneUnitConfig;
 
 /**
- * 在线用户表归口到 {@link ZoneResource} 后的口径（纯逻辑，不连库、不起 {@code UserService} 单例）。
+ * 在线用户表归口到 {@link ZoneUnit} 后的口径（纯逻辑，不连库、不起 {@code UserService} 单例）。
  *
  * <h2>为什么值得单独测</h2>
- * 收敛前 {@link Zone} 与 {@link ZoneResource} 各存一份 {@code ConcurrentHashMap} 并双写，
+ * 收敛前 {@link Zone} 与 {@link ZoneUnit} 各存一份 {@code ConcurrentHashMap} 并双写，
  * 于是有三类缺陷都<b>不会抛异常</b>，只会表现为「在线人数越跑越多 / 变成负数 / 关服关不掉」：
  * <ul>
  *   <li>重复 {@code login}（重连、顶号）无条件 {@code +1}；</li>
@@ -40,7 +40,7 @@ import com.zyd.game.gameserver.zone.config.ZoneResourceConfig;
  * 配置，用例里拿不到引擎。所以只验证它的选择口径 {@link Zone#onlineUserIdsToKickOnClose()}。
  *
  * <h2>敏感性（1:1）</h2>
- * 把 {@link ZoneResource#login(int, User)} 里「同区重复登录不动计数」的判断删掉、改成每次无条件
+ * 把 {@link ZoneUnit#login(int, User)} 里「同区重复登录不动计数」的判断删掉、改成每次无条件
  * {@code incrementAndGet()} → {@link #repeatedLoginDoesNotDoubleCount()} 与
  * {@link #concurrentLoginLogoutKeepsCountsConsistent()} 变红；改回即绿。
  */
@@ -50,14 +50,14 @@ public class ZoneOnlineUserTableTest {
     private static final int ZONE_7 = 7;
     private static final int ZONE_8 = 8;
 
-    private ZoneResource unit;
+    private ZoneUnit unit;
     private Zone zone7;
     private Zone zone8;
 
     @Before
     public void setUp() {
-        ZoneResourceConfig resourceConfig = new ZoneResourceConfig(UNIT_ID, "zone_db_70", "cache_redis1", null);
-        unit = new ZoneResource(resourceConfig, zoneIds -> Collections.<Zone>emptyList());
+        ZoneUnitConfig resourceConfig = new ZoneUnitConfig(UNIT_ID, "zone_db_70", "cache_redis1", null);
+        unit = new ZoneUnit(resourceConfig, zoneIds -> Collections.<Zone>emptyList());
         zone7 = new Zone(zoneConfig(ZONE_7), unit);
         zone8 = new Zone(zoneConfig(ZONE_8), unit);
     }

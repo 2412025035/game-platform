@@ -5,7 +5,7 @@ import com.zyd.game.gameserver.config.ConfigInitial;
 import com.zyd.game.gameserver.log.MainLogger;
 import com.zyd.game.gameserver.zone.Zone;
 import com.zyd.game.gameserver.zone.ZoneService;
-import com.zyd.game.gameserver.zone.config.ZoneResourceConfig;
+import com.zyd.game.gameserver.zone.config.ZoneUnitConfig;
 import com.zyd.game.redis.RedisManager;
 import com.zyd.game.redis.RedisNode;
 import com.zyd.game.redis.RedisNodeSpec;
@@ -68,13 +68,13 @@ public final class RedisProvider implements ConfigInitial {
 	}
 	
 	/**
-	 * @param zoneResource
+	 * @param zoneUnit
 	 * @param redisNodeType
 	 *            节点类型名，比如“cache”，详见类<code>RedisNames</code>
 	 * @return
 	 */
-	public RedisNode getRedisNode4ZoneResource(ZoneResourceConfig zoneResource, String redisNodeType) {
-		return zoneResource.getRedisNode(redisNodeType);
+	public RedisNode getRedisNode4ZoneUnit(ZoneUnitConfig zoneUnit, String redisNodeType) {
+		return zoneUnit.getRedisNode(redisNodeType);
 	}
 
 	/**

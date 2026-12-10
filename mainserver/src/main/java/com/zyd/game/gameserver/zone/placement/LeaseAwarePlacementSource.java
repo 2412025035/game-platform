@@ -14,12 +14,12 @@ import com.zyd.game.gameserver.zone.config.ZoneTopologySnapshot;
 import com.zyd.game.jdbc.DataAccessException;
 
 /**
- * <b>归属来源：{@code ZoneResource.NodeId}（意图）+ {@code game_unit_lease}（运行期状态/代次）</b>。
+ * <b>归属来源：{@code ZoneUnit.NodeId}（意图）+ {@code game_unit_lease}（运行期状态/代次）</b>。
  *
  * <p><b>归属仍然按「服」（合服单元）决定，不按用户</b>：本类只产出「单元 → 归属」，
  * {@code userId} 只在运行时反查单元。表里没有用户行，也不应该有。
  *
- * <p><b>没有租约行的单元按静态归属处理</b>（{@code ZoneResource.NodeId}，ACTIVE / epoch=1 / 无租约）。
+ * <p><b>没有租约行的单元按静态归属处理</b>（{@code ZoneUnit.NodeId}，ACTIVE / epoch=1 / 无租约）。
  * 因此本表可以<b>逐步接入</b>：先建表不写行，行为与接入前完全一致；控制面开始写行后，
  * 登录闸/写闸才真正看到 DRAINING/FENCED。
  *
@@ -99,7 +99,7 @@ public final class LeaseAwarePlacementSource implements PlacementSource {
             }
             if (missingTableLogged.compareAndSet(false, true)) {
                 MainLogger.defaultLog.info("<LeaseAwarePlacementSource> game_unit_lease 不存在，"
-                        + "按 ZoneResource.NodeId 静态归属（建表后可逐步接入；这不是错误）");
+                        + "按 ZoneUnit.NodeId 静态归属（建表后可逐步接入；这不是错误）");
             }
             return Map.of();
         }

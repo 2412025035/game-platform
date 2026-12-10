@@ -38,10 +38,10 @@ public class AccountDAORoutingTest {
         accountB = new RecordingShardExecutor("account_b");
         Map<String, SqlExecutor> byAlias = new LinkedHashMap<String, SqlExecutor>();
         // FunctionUserShardRouter 的 databaseLookup 收的是完整 targetId，不是库别名
-        byAlias.put("account_a.Account", accountA);
-        byAlias.put("account_b.Account", accountB);
+        byAlias.put("account_a.account", accountA);
+        byAlias.put("account_b.account", accountB);
         router = new FunctionUserShardRouter(
-                accountId -> (accountId == ACCOUNT_A ? "account_a" : "account_b") + ".Account",
+                accountId -> (accountId == ACCOUNT_A ? "account_a" : "account_b") + ".account",
                 byAlias::get);
     }
 
@@ -72,8 +72,8 @@ public class AccountDAORoutingTest {
 
         assertEquals(1, accountA.queries().size());
         assertEquals(1, accountB.queries().size());
-        assertTrue(accountA.queries().get(0).sql().contains("Account2Zone"));
-        assertTrue(accountB.queries().get(0).sql().contains("AccountIdCard"));
+        assertTrue(accountA.queries().get(0).sql().contains("account2zone"));
+        assertTrue(accountB.queries().get(0).sql().contains("accountidcard"));
     }
 
     @Test

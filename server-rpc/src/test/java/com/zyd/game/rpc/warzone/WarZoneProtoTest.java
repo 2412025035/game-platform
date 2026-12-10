@@ -107,7 +107,7 @@ public class WarZoneProtoTest {
             placementControlMethods.add(method.getName());
         }
         assertEquals(List.of("PublishPlacement", "RegisterOrHeartbeatNode", "RenewShardLeases",
-                "ReportShardFlushed", "SwitchoverShard"), placementControlMethods);
+                "ReportShardFlushed", "SwitchoverShard", "RevertShardHandoff"), placementControlMethods);
 
         assertEquals(WarZoneMethods.PLACEMENT_QUERY_SERVICE_NAME + "/GetPlacementSnapshot",
                 WarZoneMethods.GET_PLACEMENT.getFullMethodName());
@@ -125,6 +125,8 @@ public class WarZoneProtoTest {
                 WarZoneMethods.REPORT_FLUSHED.getFullMethodName());
         assertEquals(WarZoneMethods.PLACEMENT_CONTROL_SERVICE_NAME + "/SwitchoverShard",
                 WarZoneMethods.SWITCHOVER_SHARD.getFullMethodName());
+        assertEquals(WarZoneMethods.PLACEMENT_CONTROL_SERVICE_NAME + "/RevertShardHandoff",
+                WarZoneMethods.REVERT_SHARD_HANDOFF.getFullMethodName());
     }
 
     @Test
@@ -137,7 +139,7 @@ public class WarZoneProtoTest {
         assertEquals(List.of("purpose=1", "snapshot_version=2", "placement_version=3", "policy_version=4",
                 "group=5", "digest=6"), fieldNumbers(WarZoneProto.placementSnapshot()));
         assertEquals(List.of("purpose=1", "snapshot_version=2", "group_index=3", "owner_node_id=4",
-                "owner_epoch=5", "state=6", "target_node_id=7", "lease_expire_at_ms=8"),
+                "owner_epoch=5", "state=6", "target_node_id=7", "lease_expire_at_ms=8", "state_digest=9"),
                 fieldNumbers(WarZoneProto.shardLease()));
         assertEquals(List.of("purpose=1", "snapshot_version=2", "placement_version=3"),
                 fieldNumbers(WarZoneProto.getPlacementRequest()));
@@ -161,7 +163,8 @@ public class WarZoneProtoTest {
         assertEquals(List.of("lease=1", "granted=2", "directive=3", "reason=4"),
                 fieldNumbers(WarZoneProto.leaseGrant()));
         assertEquals(List.of("grant=1", "message=2"), fieldNumbers(WarZoneProto.renewLeasesResponse()));
-        assertEquals(List.of("node_id=1", "purpose=2", "snapshot_version=3", "group_index=4", "owner_epoch=5"),
+        assertEquals(List.of("node_id=1", "purpose=2", "snapshot_version=3", "group_index=4", "owner_epoch=5",
+                "state_digest=6"),
                 fieldNumbers(WarZoneProto.reportFlushedRequest()));
         assertEquals(List.of("accepted=1", "owner_epoch=2", "owner_node_id=3", "message=4"),
                 fieldNumbers(WarZoneProto.reportFlushedResponse()));
@@ -170,6 +173,10 @@ public class WarZoneProtoTest {
                 fieldNumbers(WarZoneProto.switchoverRequest()));
         assertEquals(List.of("accepted=1", "owner_epoch=2", "owner_node_id=3", "state=4", "message=5"),
                 fieldNumbers(WarZoneProto.switchoverResponse()));
+        assertEquals(List.of("purpose=1", "snapshot_version=2", "group_index=3", "expected_epoch=4",
+                "node_id=5", "reason=6"), fieldNumbers(WarZoneProto.revertHandoffRequest()));
+        assertEquals(List.of("accepted=1", "owner_epoch=2", "owner_node_id=3", "message=4"),
+                fieldNumbers(WarZoneProto.revertHandoffResponse()));
     }
 
     @Test

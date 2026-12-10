@@ -18,7 +18,7 @@ import static org.junit.Assert.*;
  *
  * <h2>为什么这里不再有 host:port 的用例</h2>
  * 归属判断已从 {@code HostPort4MainServer}（逐字比较 host:port）改为
- * {@code ZoneResource.NodeId}（见 {@code LocalZoneMatcher#byNodeId}）。
+ * {@code ZoneUnit.NodeId}（见 {@code LocalZoneMatcher#byNodeId}）。
  * 区服行不再携带地址，地址在资源库 {@code nodeconfig}（{@link NodeDirectory}）——
  * 继续在这里测「按用途取 host:port」只会让旧模型看起来还活着。
  *

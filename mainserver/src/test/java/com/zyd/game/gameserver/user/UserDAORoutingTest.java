@@ -47,7 +47,7 @@ public class UserDAORoutingTest {
         executors.put("user_z7", zone7);
         executors.put("user_z8", zone8);
         UserDbRouteTable table = routeTable();
-        catalog = new RouteTableUserShardCatalog(() -> table, executors::get, "UserData");
+        catalog = new RouteTableUserShardCatalog(() -> table, executors::get, "userdata");
     }
 
     @Test

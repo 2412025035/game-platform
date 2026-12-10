@@ -18,14 +18,14 @@ import java.util.Map;
 
 public class UserDAO {
 
-	private static final String insertUserData = "INSERT INTO UserData(UserId,AccountId,ZoneId,RegisterTime)VALUES(?,?,?,NOW())";
-	private static final String selectUserData = "SELECT * FROM UserData WHERE UserId=?";
-	private static final String selectUserDatas = "SELECT * FROM UserData WHERE UserId in (%s)";
-	private static final String updateUserData = "UPDATE UserData SET LatestLoginTime=?,LatestLogoutTime=?,LatestDeviceInfo=?,AddictionSeconds=?,IsAssistAccount=? WHERE UserId=?";
-	private static final String selectAllUserIds = "SELECT UserId FROM UserData";
-	private static final String selectLatestLoginUserIdsV1 = "SELECT UserId From UserData WHERE LatestLoginTime>=? and userId in (%s)";
+	private static final String insertUserData = "INSERT INTO userdata(UserId,AccountId,ZoneId,RegisterTime)VALUES(?,?,?,NOW())";
+	private static final String selectUserData = "SELECT * FROM userdata WHERE UserId=?";
+	private static final String selectUserDatas = "SELECT * FROM userdata WHERE UserId in (%s)";
+	private static final String updateUserData = "UPDATE userdata SET LatestLoginTime=?,LatestLogoutTime=?,LatestDeviceInfo=?,AddictionSeconds=?,IsAssistAccount=? WHERE UserId=?";
+	private static final String selectAllUserIds = "SELECT UserId FROM userdata";
+	private static final String selectLatestLoginUserIdsV1 = "SELECT UserId From userdata WHERE LatestLoginTime>=? and userId in (%s)";
     //获取不严格的在线用户
-    private static final String selectOnLineUserWithNotStrict = "SELECT UserId From UserData Where LatestLogoutTime<=LatestLoginTime ";
+    private static final String selectOnLineUserWithNotStrict = "SELECT UserId From userdata Where LatestLogoutTime<=LatestLoginTime ";
 
     /** 某个玩家库里的「非严格在线用户」；{@code userDb} 由 {@code UserShardCatalog} 的某个目标给出。 */
     public static List<Long> selectOnLineUserWithNotStrict(SqlExecutor userDb) {
@@ -98,7 +98,7 @@ public class UserDAO {
 				addictionSeconds, isAssistAccount, userId);
 	}
 
-	private static final String updateUserDataIdCard = "UPDATE UserData SET IdCard=? WHERE UserId=?";
+	private static final String updateUserDataIdCard = "UPDATE userdata SET IdCard=? WHERE UserId=?";
 
 	public static void updateUserDate(long userId, String idCard) {
 		updateUserDate(defaultCatalog(), userId, idCard);
@@ -133,7 +133,7 @@ public class UserDAO {
 	 * 路由表随拓扑热更整份替换，缓存成静态字段会把热更后的新表挡在外面。
 	 */
 	public static UserShardCatalog userDataCatalog() {
-		return ShardRouters.userCatalog(ZoneService.instance::getUserDbRouteTable, "UserData");
+		return ShardRouters.userCatalog(ZoneService.instance::getUserDbRouteTable, "userdata");
 	}
 
 	/** 默认路由：没有显式传路由的老调用点用它（等价于 {@link #userDataCatalog()}）。 */

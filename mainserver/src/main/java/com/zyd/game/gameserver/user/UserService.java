@@ -15,9 +15,9 @@ import com.zyd.game.gameserver.user.playstate.PlayStateService;
 import com.zyd.game.gameserver.user.record.UserLoginRecord;
 import com.zyd.game.gameserver.user.record.UserOnlineRecord;
 import com.zyd.game.gameserver.zone.Zone;
-import com.zyd.game.gameserver.zone.ZoneResource;
+import com.zyd.game.gameserver.zone.ZoneUnit;
 import com.zyd.game.gameserver.zone.ZoneService;
-import com.zyd.game.gameserver.zone.config.ZoneResourceConfig;
+import com.zyd.game.gameserver.zone.config.ZoneUnitConfig;
 import com.zyd.game.misc.config.PackageStateConfig;
 import com.zyd.game.misc.consts.CommonConfigKeys;
 
@@ -102,7 +102,7 @@ public class UserService {
      * 某个合服单元下全部玩家库里的「非严格在线用户」。
      *
      * <p>与单人路由同源：目标列表来自 {@link UserShardCatalog#targetIdsOfUnit(int)}，
-     * 不再由调用方自己遍历 {@code DbGroup.getDbs()} 或 {@code ZoneResource.getZoneDb()}。
+     * 不再由调用方自己遍历 {@code DbGroup.getDbs()} 或 {@code ZoneUnit.getZoneDb()}。
      *
      * @param unitId 合服单元（本机承载）
      */
@@ -228,12 +228,12 @@ public class UserService {
 		return UserDAO.selectUserData(UserDAO.userDataCatalog(), userId);
 	}
 
-	public Map<Long, UserData> getUserDataMap(ZoneResource zoneResource, List<Long> userIdList) {
+	public Map<Long, UserData> getUserDataMap(ZoneUnit zoneUnit, List<Long> userIdList) {
 		if (Collects.isEmpty(userIdList)) {
 			return Collections.emptyMap();
 		}
 		for (Long userId : userIdList) {
-			if (!zoneResource.isUserInZone(userId)) {
+			if (!zoneUnit.isUserInZone(userId)) {
 				return Collections.emptyMap();
 			}
 		}
@@ -419,8 +419,8 @@ public class UserService {
 		this.runIfOnline(userId, onlineUserGetterInCurrentProcess, onlineExecutor);
 	}
 
-	public void runIfOnlineInZoneResource(Long userId, ZoneResource zoneResource, Consumer<User> onlineExecutor) {
-		this.runIfOnline(userId, zoneResource.getOnlineUserGetter(), onlineExecutor);
+	public void runIfOnlineInZoneUnit(Long userId, ZoneUnit zoneUnit, Consumer<User> onlineExecutor) {
+		this.runIfOnline(userId, zoneUnit.getOnlineUserGetter(), onlineExecutor);
 	}
 
 	public void runIfOnlineInZone(Long userId, Zone zone, Consumer<User> onlineExecutor) {
@@ -506,8 +506,8 @@ public class UserService {
 	}
 
 	public List<Long> getAllUserIds(int zoneRId) {
-		ZoneResourceConfig zoneResource = ZoneService.instance.getZoneResourceConfig(zoneRId);
-		if (zoneResource == null) {
+		ZoneUnitConfig zoneUnit = ZoneService.instance.getZoneUnitConfig(zoneRId);
+		if (zoneUnit == null) {
 			return Collections.emptyList();
 		}
 		// 分片列表与单人路由同源：UserShardCatalog.targetIdsOfUnit 内部就是
@@ -535,7 +535,7 @@ public class UserService {
 	 * 缓存成静态字段会把热更后的新表挡在外面。
 	 */
 	private static UserShardCatalog userCatalog() {
-		return ShardRouters.userCatalog(ZoneService.instance::getUserDbRouteTable, "UserData");
+		return ShardRouters.userCatalog(ZoneService.instance::getUserDbRouteTable, "userdata");
 	}
 
 }

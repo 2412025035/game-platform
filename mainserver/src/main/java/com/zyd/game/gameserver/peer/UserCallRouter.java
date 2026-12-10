@@ -36,7 +36,7 @@ public interface UserCallRouter {
     /**
      * <b>路由解析失败</b>：与「用户不在线」是两件事，必须分开报。
      *
-     * <p>典型两种：{@code NO_ROUTE}（知道用户属于哪个单元，但 {@code ZoneResource.NodeId} 没回填、
+     * <p>典型两种：{@code NO_ROUTE}（知道用户属于哪个单元，但 {@code ZoneUnit.NodeId} 没回填、
      * 或 {@code nodeconfig} 里没有那个节点）、{@code UNKNOWN_LOCATION}（连所属单元都查不到，
      * 且没有候选清单）。两者的处置都是<b>补库 / 补配置</b>，而不是重发命令 ——
      * 重发只会得到同一个结论。

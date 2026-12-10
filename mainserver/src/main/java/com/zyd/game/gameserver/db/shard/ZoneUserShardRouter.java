@@ -5,6 +5,7 @@ import java.util.Optional;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
+import com.zyd.game.gameserver.db.TableNames;
 import com.zyd.game.gameserver.zone.config.UserDbRouteTable;
 import com.zyd.game.gameserver.zone.config.ZoneUserIdCodec;
 import com.zyd.game.jdbc.SqlExecutor;
@@ -53,7 +54,7 @@ public final class ZoneUserShardRouter implements UserShardRouter {
                                String tableName) {
         this.routeTableSupplier = Objects.requireNonNull(routeTableSupplier, "routeTableSupplier 不能为 null");
         this.executorLookup = Objects.requireNonNull(executorLookup, "executorLookup 不能为 null");
-        this.tableName = requireLowerSnakeCase(tableName);
+        this.tableName = TableNames.requireLowerSnakeCase(tableName, "ZoneUserShardRouter");
     }
 
     @Override
@@ -90,19 +91,6 @@ public final class ZoneUserShardRouter implements UserShardRouter {
                     + "（DbManager 里没登记这个库？）");
         }
         return executor;
-    }
-
-    /** 表名合法性：全小写下划线（不依赖 {@code lower_case_table_names=1}）。 */
-    private static String requireLowerSnakeCase(String tableName) {
-        if (tableName == null || tableName.isBlank()) {
-            throw new IllegalArgumentException("<ZoneUserShardRouter> tableName 不能为空");
-        }
-        String trimmed = tableName.trim();
-        if (!trimmed.matches("[a-z][a-z0-9_]*")) {
-            throw new IllegalArgumentException("<ZoneUserShardRouter> tableName 必须全小写下划线："
-                    + tableName + "（云 RDS 上大小写敏感实例会找不到表）");
-        }
-        return trimmed;
     }
 
     @Override

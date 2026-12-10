@@ -100,7 +100,7 @@ class AdminHandler_KickOutUser extends AdminHandler {
 				offline++;
 			} else if (UserCallDispatcher.Outcome.NO_ROUTE.equals(outcome.reason())) {
 				// 配置问题单独计数：它既不是「不在线」，也不是「对端没给结论」——
-				// 运维要做的是补库（ZoneResource.NodeId / nodeconfig），而不是重发。
+				// 运维要做的是补库（ZoneUnit.NodeId / nodeconfig），而不是重发。
 				noRoute++;
 			} else {
 				failed++;

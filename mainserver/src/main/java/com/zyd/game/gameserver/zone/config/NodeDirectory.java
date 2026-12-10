@@ -11,7 +11,7 @@ import java.util.Set;
  * <b>节点目录</b>：{@code nodeId → 对外地址}（资源库 {@code nodeconfig} 表）。
  *
  * <h2>为什么需要一张表而不是复用 {@code HostPort4MainServer}</h2>
- * 归属判断改成 {@code ZoneResource.NodeId} 之后，{@code nodeId} 只是一个整数，
+ * 归属判断改成 {@code ZoneUnit.NodeId} 之后，{@code nodeId} 只是一个整数，
  * 而「这个节点对外的 TCP 端口 / 互调端口是什么」仍然必须能查到 —— 否则登录返回给客户端、
  * 跨进程投递都拿不到地址。把地址放进节点目录有两个好处：
  * <ul>

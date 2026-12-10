@@ -35,11 +35,11 @@ public final class CounterProvider {
 
     /** 计数器名 → {库组名, 表名, 主键列名}。加计数器只改这里。 */
     private static final Map<String, String[]> REGISTRY = Map.of(
-            "account", new String[]{"account", "C_AccountCounter", "AccountId"},
-            "user", new String[]{DbNames.USER, "C_UserCounter", "UserId"},
-            "zone", new String[]{DbNames.ZONE, "C_ZoneCounter", "ZoneId"},
-            "config", new String[]{DbNames.CONFIG, "C_Counter", "Id"},
-            "warzone", new String[]{"warzone", "C_WarZoneCounter", "WarZoneId"});
+            "account", new String[]{"account", "c_accountcounter", "AccountId"},
+            "user", new String[]{DbNames.USER, "c_usercounter", "UserId"},
+            "zone", new String[]{DbNames.ZONE, "c_zonecounter", "ZoneId"},
+            "config", new String[]{DbNames.CONFIG, "c_counter", "Id"},
+            "warzone", new String[]{"warzone", "c_warzonecounter", "WarZoneId"});
 
     private static final CounterProvider INSTANCE = new CounterProvider();
 

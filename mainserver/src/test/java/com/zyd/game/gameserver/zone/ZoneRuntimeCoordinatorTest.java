@@ -21,7 +21,7 @@ import com.zyd.game.gameserver.zone.config.ZoneConfig;
 import com.zyd.game.gameserver.zone.config.ZoneConfigSource;
 import com.zyd.game.gameserver.zone.config.ZoneMergeRecord;
 import com.zyd.game.gameserver.zone.config.ZoneMergeRecordDiff;
-import com.zyd.game.gameserver.zone.config.ZoneResourceConfig;
+import com.zyd.game.gameserver.zone.config.ZoneUnitConfig;
 import com.zyd.game.gameserver.zone.config.ZoneUserIdCodec;
 
 /**
@@ -96,13 +96,13 @@ public class ZoneRuntimeCoordinatorTest {
         }
 
         @Override
-        public void onUnitReady(ZoneResource unit) {
-            events.add("unitReady:" + unit.getZoneResourceId());
+        public void onUnitReady(ZoneUnit unit) {
+            events.add("unitReady:" + unit.getZoneUnitId());
         }
 
         @Override
-        public void onUnitWillDestroy(ZoneResource unit) {
-            events.add("unitWillDestroy:" + unit.getZoneResourceId());
+        public void onUnitWillDestroy(ZoneUnit unit) {
+            events.add("unitWillDestroy:" + unit.getZoneUnitId());
         }
     }
 
@@ -114,8 +114,8 @@ public class ZoneRuntimeCoordinatorTest {
                 Collections.<String>emptySet(), 0);
     }
 
-    private static ZoneResourceConfig resource(int id, ZoneConfig... zones) {
-        ZoneResourceConfig config = new ZoneResourceConfig(id, "zone_db_" + id, "cache_redis1", null);
+    private static ZoneUnitConfig resource(int id, ZoneConfig... zones) {
+        ZoneUnitConfig config = new ZoneUnitConfig(id, "zone_db_" + id, "cache_redis1", null);
         for (ZoneConfig zone : zones) {
             config.addZoneConfig(zone);
         }
@@ -132,7 +132,7 @@ public class ZoneRuntimeCoordinatorTest {
                                                   List<ZoneMergeRecord> mergeRecords) {
         ZoneConfig zone7 = zone(7, 70, maxOnline);
         ZoneConfig zone8 = zone(8, 70, maxOnline);
-        ZoneResourceConfig unit = new ZoneResourceConfig(70, "zone_db_70", "cache_redis1", mergeRecords);
+        ZoneUnitConfig unit = new ZoneUnitConfig(70, "zone_db_70", "cache_redis1", mergeRecords);
         unit.addZoneConfig(zone7);
         unit.addZoneConfig(zone8);
         source.zones = Arrays.asList(zone7, zone8);
@@ -155,13 +155,13 @@ public class ZoneRuntimeCoordinatorTest {
         coordinator.init();
 
         assertEquals("两个区服", 2, coordinator.getZoneList().size());
-        assertEquals("一个合服单元", 1, coordinator.getZoneResourceList().size());
+        assertEquals("一个合服单元", 1, coordinator.getZoneUnitList().size());
         assertEquals(Arrays.asList(7, 8), coordinator.getZoneIdList());
         assertEquals("先逐服就绪、再整单元就绪（单元就绪时它下面的区服已可用）",
                 Arrays.asList("ready:7", "ready:8", "unitReady:70"), listener.events);
         assertNotNull(coordinator.getZone(7));
         assertNotNull("按名字也查得到", coordinator.getZone("s7"));
-        assertNotNull(coordinator.getZoneResource(70));
+        assertNotNull(coordinator.getZoneUnit(70));
     }
 
     @Test
@@ -205,7 +205,7 @@ public class ZoneRuntimeCoordinatorTest {
         ZoneRuntimeCoordinator coordinator = coordinator(source, listener);
         coordinator.init();
         Zone firstLoad = coordinator.getZone(7);
-        ZoneResource firstResource = coordinator.getZoneResource(70);
+        ZoneUnit firstResource = coordinator.getZoneUnit(70);
         listener.events.clear();
 
         // 第二轮：内容完全一样（新对象，但 isConsistent 为 true）
@@ -213,7 +213,7 @@ public class ZoneRuntimeCoordinatorTest {
         coordinator.loadZoneList();
 
         assertSame("配置一致必须保留同一实例（否则一次热更等于全服重启）", firstLoad, coordinator.getZone(7));
-        assertSame("单元同样保留", firstResource, coordinator.getZoneResource(70));
+        assertSame("单元同样保留", firstResource, coordinator.getZoneUnit(70));
         assertTrue("完全一致的一轮不该有任何通知（没有变化就没有事件），实际=" + listener.events,
                 listener.events.isEmpty());
         assertSame("保留的对象要换成新快照里的配置（否则读到的还是上一轮的对象）",
@@ -270,19 +270,19 @@ public class ZoneRuntimeCoordinatorTest {
         ZoneRuntimeCoordinator coordinator = coordinator(source, listener);
         coordinator.init();
         Zone beforeZone = coordinator.getZone(7);
-        ZoneResource beforeUnit = coordinator.getZoneResource(70);
+        ZoneUnit beforeUnit = coordinator.getZoneUnit(70);
         listener.events.clear();
 
         // 归属节点变了（nodeId 0 → 2）= 换了数据归属，必须重建（否则同一个单元被两个进程各写一份）
         ZoneConfig zone7 = zone(7, 70, 5000);
         ZoneConfig zone8 = zone(8, 70, 5000);
-        ZoneResourceConfig moved = new ZoneResourceConfig(70, "zone_db_70", "cache_redis1", null, 2);
+        ZoneUnitConfig moved = new ZoneUnitConfig(70, "zone_db_70", "cache_redis1", null, 2);
         moved.addZoneConfig(zone7);
         moved.addZoneConfig(zone8);
         source.zones = Arrays.asList(zone7, zone8);
         coordinator.loadZoneList();
 
-        assertFalse("单元换了归属节点必须重建", beforeUnit == coordinator.getZoneResource(70));
+        assertFalse("单元换了归属节点必须重建", beforeUnit == coordinator.getZoneUnit(70));
         assertFalse("单元重建时其下的区服也必须重建（否则它们还指着旧单元）",
                 beforeZone == coordinator.getZone(7));
         assertTrue("重建要走一遍销毁 + 就绪，实际=" + listener.events,
@@ -303,16 +303,16 @@ public class ZoneRuntimeCoordinatorTest {
         });
         coordinator.init();
         Zone beforeZone = coordinator.getZone(7);
-        ZoneResource beforeUnit = coordinator.getZoneResource(70);
+        ZoneUnit beforeUnit = coordinator.getZoneUnit(70);
 
         // 只补一条合服记录：真实归属没变，不该踢人（但仍要告警 + 回调）。
-        // 注意配置必须整份重建 —— 生产里 ZoneLoader 会把合服记录带进新的 ZoneResourceConfig。
+        // 注意配置必须整份重建 —— 生产里 ZoneLoader 会把合服记录带进新的 ZoneUnitConfig。
         source.mergeRecords = Collections.singletonList(mergeRecord("t1", 70));
         twoZonesWithMergeRecords(source, 5000, source.mergeRecords);
         coordinator.loadZoneList();
 
         assertSame("只补一条合服记录不该重建区服", beforeZone, coordinator.getZone(7));
-        assertSame("单元同样保留", beforeUnit, coordinator.getZoneResource(70));
+        assertSame("单元同样保留", beforeUnit, coordinator.getZoneUnit(70));
         assertTrue("变化仍要被报出来（否则运维不知道有人动了合服记录）",
                 coordinator.getLastMergeRecordDiff().isChanged());
         assertEquals("活动模块仍要收到回调", 1, diffs.size());
@@ -370,16 +370,16 @@ public class ZoneRuntimeCoordinatorTest {
         FakeSource source = new FakeSource();
         twoZones(source, 5000);
         final ZoneRuntimeCoordinator[] holder = new ZoneRuntimeCoordinator[1];
-        final List<ZoneResource> seenDuringWillDestroy = new ArrayList<ZoneResource>();
+        final List<ZoneUnit> seenDuringWillDestroy = new ArrayList<ZoneUnit>();
         ZoneRuntimeCoordinator coordinator = new ZoneRuntimeCoordinator(
                 LoggerFactory.getLogger(ZoneRuntimeCoordinatorTest.class), source, LocalZoneMatcher.acceptAll());
         holder[0] = coordinator;
         coordinator.addLifecycleListener(new ZoneLifecycleListener() {
             @Override
-            public void onUnitWillDestroy(ZoneResource unit) {
+            public void onUnitWillDestroy(ZoneUnit unit) {
                 // "即将销毁"通知期间单元仍在索引里：ZoneOpenDayScheduler 靠这个时点停掉定时任务，
-                // 并且还要能读到它的 zoneResourceId。
-                seenDuringWillDestroy.add(holder[0].getZoneResource(unit.getZoneResourceId()));
+                // 并且还要能读到它的 zoneUnitId。
+                seenDuringWillDestroy.add(holder[0].getZoneUnit(unit.getZoneUnitId()));
             }
         });
         coordinator.init();
@@ -537,7 +537,7 @@ public class ZoneRuntimeCoordinatorTest {
         coordinator.destroy();
 
         assertEquals("销毁后列表为空", 0, coordinator.getZoneList().size());
-        assertEquals(0, coordinator.getZoneResourceList().size());
+        assertEquals(0, coordinator.getZoneUnitList().size());
         try {
             coordinator.loadZoneList();
             fail("销毁后不能再加载");

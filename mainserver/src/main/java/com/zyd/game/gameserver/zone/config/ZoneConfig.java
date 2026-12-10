@@ -42,7 +42,7 @@ public final class ZoneConfig implements Serializable {
 
     private final int zoneDisplayId;
 
-    private final int zoneResourceId;
+    private final int zoneUnitId;
 
     private final Date openDateTime;
 
@@ -78,16 +78,16 @@ public final class ZoneConfig implements Serializable {
     /** 显式覆写的玩家库别名；{@code null} 表示按 {@code user_z<zoneId>} 推导。 */
     private final String userDbAlias;
 
-    private volatile ZoneResourceConfig resourceConfig;
+    private volatile ZoneUnitConfig resourceConfig;
 
-    public ZoneConfig(int zoneId, String zoneName, int zoneDisplayId, int zoneResourceId,
+    public ZoneConfig(int zoneId, String zoneName, int zoneDisplayId, int zoneUnitId,
                       Date openDateTime, boolean using, boolean enableLimitRegister,
                       int curRegisterCount, int maxRegisterCount, int maxOnlineCount,
                       Date displayStartDateTime, Date displayEndDateTime,
                       Date runStartDateTime, Date runEndDateTime,
                       String stateExpression, String markExpression,
                       Date nowDateTime, Set<String> tags, int batchId) {
-        this(zoneId, zoneName, zoneDisplayId, zoneResourceId, openDateTime, using, enableLimitRegister,
+        this(zoneId, zoneName, zoneDisplayId, zoneUnitId, openDateTime, using, enableLimitRegister,
                 curRegisterCount, maxRegisterCount, maxOnlineCount,
                 displayStartDateTime, displayEndDateTime, runStartDateTime, runEndDateTime,
                 stateExpression, markExpression, nowDateTime, tags, batchId, null);
@@ -98,7 +98,7 @@ public final class ZoneConfig implements Serializable {
      *                    {@code null} / 空白视为"没覆写"，由 {@code UserDbRouteTable} 按
      *                    {@code user_z<originZoneId>} 推导。
      */
-    public ZoneConfig(int zoneId, String zoneName, int zoneDisplayId, int zoneResourceId,
+    public ZoneConfig(int zoneId, String zoneName, int zoneDisplayId, int zoneUnitId,
                       Date openDateTime, boolean using, boolean enableLimitRegister,
                       int curRegisterCount, int maxRegisterCount, int maxOnlineCount,
                       Date displayStartDateTime, Date displayEndDateTime,
@@ -108,7 +108,7 @@ public final class ZoneConfig implements Serializable {
         this.zoneId = zoneId;
         this.zoneName = zoneName;
         this.zoneDisplayId = zoneDisplayId;
-        this.zoneResourceId = zoneResourceId;
+        this.zoneUnitId = zoneUnitId;
         this.openDateTime = openDateTime;
         this.using = using;
         this.enableLimitRegister = enableLimitRegister;
@@ -128,7 +128,7 @@ public final class ZoneConfig implements Serializable {
     }
 
     /** 回填合服单元配置（加载器在单元配置建好之后调用；只在快照装配期发生）。 */
-    public void setResourceConfig(ZoneResourceConfig resourceConfig) {
+    public void setResourceConfig(ZoneUnitConfig resourceConfig) {
         this.resourceConfig = Objects.requireNonNull(resourceConfig, "resourceConfig");
     }
 
@@ -213,11 +213,11 @@ public final class ZoneConfig implements Serializable {
         return maxOnlineCount;
     }
 
-    public int getZoneResourceId() {
-        return zoneResourceId;
+    public int getZoneUnitId() {
+        return zoneUnitId;
     }
 
-    public ZoneResourceConfig getResourceConfig() {
+    public ZoneUnitConfig getResourceConfig() {
         return resourceConfig;
     }
 
@@ -243,9 +243,9 @@ public final class ZoneConfig implements Serializable {
     /**
      * 与另一份配置是否<b>结构一致</b>（热更时决定要不要<b>重建</b>运行期对象）。
      *
-     * <p><b>只比"决定数据归属与可用性"的字段</b>：{@code zoneId}、{@code zoneResourceId}、
+     * <p><b>只比"决定数据归属与可用性"的字段</b>：{@code zoneId}、{@code zoneUnitId}、
      * {@code isAtRunTime()}、{@code userDbAlias}，以及单元的结构字段（见
-     * {@link ZoneResourceConfig#isStructurallyConsistent}）。
+     * {@link ZoneUnitConfig#isStructurallyConsistent}）。
      * 这些变了，运行期对象必须销毁重建 —— 否则会串库（用错库）或让"已停的服"继续接人。
      *
      * <p><b>其余字段都是热可变字段</b>：区名、展示编号、开服时间、在线上限、注册上限、
@@ -254,7 +254,7 @@ public final class ZoneConfig implements Serializable {
      * （{@code ZoneRuntimeCoordinator#swapConfigs}）。
      *
      * <p><b>为什么不比"本机归属"</b>：归属由 {@code LocalZoneMatcher} 在加载时按
-     * {@code ZoneResource.NodeId} 过滤。某服不再属于本机时它根本不会出现在本轮配置里，
+     * {@code ZoneUnit.NodeId} 过滤。某服不再属于本机时它根本不会出现在本轮配置里，
      * 走的是"已启动但配置里没有"的销毁路径 —— 多比一次反而会在"同一进程接管更多节点"时白踢一次人。
      *
      * <p><b>不比 {@code nowDateTime}</b>：每次读都不一样，比了等于永远不一致。
@@ -267,13 +267,13 @@ public final class ZoneConfig implements Serializable {
             return false;
         }
         if (zoneId != other.zoneId
-                || zoneResourceId != other.zoneResourceId
+                || zoneUnitId != other.zoneUnitId
                 || isAtRunTime() != other.isAtRunTime()
                 || !Objects.equals(userDbAlias, other.userDbAlias)) {
             return false;
         }
-        ZoneResourceConfig mine = resourceConfig;
-        ZoneResourceConfig theirs = other.resourceConfig;
+        ZoneUnitConfig mine = resourceConfig;
+        ZoneUnitConfig theirs = other.resourceConfig;
         if (mine == null || theirs == null) {
             return mine == theirs;
         }
@@ -283,7 +283,7 @@ public final class ZoneConfig implements Serializable {
     @Override
     public String toString() {
         return "ZoneConfig[zoneId=" + zoneId + ", name=" + zoneName
-                + ", zoneResourceId=" + zoneResourceId
+                + ", zoneUnitId=" + zoneUnitId
                 + ", openDateTime=" + openDateTime + ']';
     }
 }

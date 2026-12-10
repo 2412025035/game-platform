@@ -1075,7 +1075,7 @@ C01 曾把三处登记为「缺陷候选」。逐条与 `server/pjc5-mainserver`
 （登记表清空）。写之前把三个类读完，得到三条此前没记录的事实：
 
 1. **RMI 注册跟着区服生命周期走**（`registerForAllZone` 挂 `SimpleZoneListener`），
-   serviceIdentifier 按 `zoneId` / `zoneResourceId` 分片 —— 不是启动时一次性 bind；
+   serviceIdentifier 按 `zoneId` / `zoneUnitId` 分片 —— 不是启动时一次性 bind；
 2. **生命周期是硬约束**：未初始化/已销毁时 `register`/`unregister` 抛 `IllegalStateException`
    （「区服销毁后还在回调」会响亮失败，而不是留一个解不开的绑定）；
 3. `destory()` 的拼写是 `ConfigInitial` 的接口方法名，**不是笔误**（改名要连接口一起改）。

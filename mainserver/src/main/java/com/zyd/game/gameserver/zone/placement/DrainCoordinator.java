@@ -53,6 +53,16 @@ public final class DrainCoordinator {
         void flush() throws Exception;
     }
 
+    /**
+     * 交接动作：刷库（FLUSHED）之后、切 epoch 之前调用。
+     * <p>
+     * 生产实现关闭该单元的本地资源并按归属域关闭它名下 actor；用例可传空实现。
+     * <b>顺序铁律</b>：必须在刷库之后 —— 先关 actor 再刷库拿不到内存状态，等于丢数据。
+     */
+    public interface HandoverAction {
+        void handover(int unitId);
+    }
+
     /** 事件出口（生产接日志；用例收集）。 */
     public interface EventSink {
         void event(boolean warning, String message);
@@ -104,6 +114,8 @@ public final class DrainCoordinator {
 
     private final FlushAction flush;
 
+    private final HandoverAction handover;
+
     private final PlacementLeaseWriter writer;
 
     private final PlacementStats stats;
@@ -122,9 +134,19 @@ public final class DrainCoordinator {
 
     public DrainCoordinator(int localNodeId, UnitViews units, FlushAction flush, PlacementLeaseWriter writer,
                             PlacementStats stats, Config config, LongSupplier clockMs, EventSink events) {
+        this(localNodeId, units, flush, writer, stats, config, clockMs, events, unitId -> { });
+    }
+
+    /**
+     * 带交接动作的构造器。交接在 {@code reportFlushed} 之后调用（见 {@link HandoverAction}）。
+     */
+    public DrainCoordinator(int localNodeId, UnitViews units, FlushAction flush, PlacementLeaseWriter writer,
+                            PlacementStats stats, Config config, LongSupplier clockMs, EventSink events,
+                            HandoverAction handover) {
         this.localNodeId = localNodeId;
         this.units = Objects.requireNonNull(units, "units");
         this.flush = Objects.requireNonNull(flush, "flush");
+        this.handover = Objects.requireNonNull(handover, "handover");
         this.writer = Objects.requireNonNull(writer, "writer");
         this.stats = Objects.requireNonNull(stats, "stats");
         this.config = Objects.requireNonNull(config, "config");
@@ -237,6 +259,14 @@ public final class DrainCoordinator {
             return;
         }
         reportFlushed(unitId, state.ownerEpoch, nowMs);
+        // FLUSHED 之后、切 epoch 之前交接：关闭本地资源并按归属域关闭 actor。
+        // 失败只记 WARN（此时 FLUSHED 已上报，控制面会继续切主；这里不把排空打成 FAILED）。
+        try {
+            handover.handover(unitId);
+        } catch (RuntimeException e) {
+            events.event(true, "<Drain> 交接失败 unit=" + unitId + " epoch=" + state.ownerEpoch
+                    + "：" + e.getMessage());
+        }
     }
 
     private void reportFlushed(int unitId, long epoch, long nowMs) {

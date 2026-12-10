@@ -16,13 +16,13 @@ import org.junit.Test;
 
 import com.zyd.game.gameserver.zone.config.NodeDirectory;
 import com.zyd.game.gameserver.zone.config.ZoneConfig;
-import com.zyd.game.gameserver.zone.config.ZoneResourceConfig;
+import com.zyd.game.gameserver.zone.config.ZoneUnitConfig;
 import com.zyd.game.gameserver.zone.config.ZoneTopologySnapshot;
 import com.zyd.game.jdbc.DataAccessException;
 
 /**
  * {@link LeaseAwarePlacementSource} 的四条口径：<b>租约行覆盖静态归属、没有租约行回落
- * {@code ZoneResource.NodeId}、表不存在也回落、其它读失败要抛</b>。
+ * {@code ZoneUnit.NodeId}、表不存在也回落、其它读失败要抛</b>。
  *
  * <p><b>为什么「表不存在」与「库连不上」必须分开</b>：前者是「还没接入」的正常状态，
  * 回落静态归属即可；后者是故障，折成静态会让观测看不到问题，而路由会继续用一份可能过期的归属。
@@ -47,7 +47,7 @@ public class LeaseAwarePlacementSourceTest {
     }
 
     private static ZoneConfig zoneIn(int zoneId, int unitId, int nodeId) {
-        ZoneResourceConfig unit = new ZoneResourceConfig(unitId, "zone_db_" + unitId, "cache_redis1", null, nodeId);
+        ZoneUnitConfig unit = new ZoneUnitConfig(unitId, "zone_db_" + unitId, "cache_redis1", null, nodeId);
         ZoneConfig zone = new ZoneConfig(zoneId, "s" + zoneId, 0, unitId, new Date(T0), true, false,
                 0, 1000, 5000, new Date(0L), new Date(4_000_000_000_000L),
                 new Date(0L), new Date(4_000_000_000_000L),
@@ -89,7 +89,7 @@ public class LeaseAwarePlacementSourceTest {
         assertEquals(3, snapshot.unitCount());
 
         UnitPlacement unit70 = snapshot.placementOf(70).orElseThrow();
-        assertEquals("租约行覆盖 ZoneResource.NodeId=2", 1, unit70.ownerNodeId());
+        assertEquals("租约行覆盖 ZoneUnit.NodeId=2", 1, unit70.ownerNodeId());
         assertEquals(5L, unit70.ownerEpoch());
         assertEquals(PlacementState.DRAINING, unit70.state());
         assertEquals(T0 + 5_000L, unit70.leaseExpireAtMs());
@@ -112,7 +112,7 @@ public class LeaseAwarePlacementSourceTest {
         PlacementSnapshot snapshot = source(reader).load();
 
         UnitPlacement unit70 = snapshot.placementOf(70).orElseThrow();
-        assertEquals("表还没建：按 ZoneResource.NodeId 静态归属", 2, unit70.ownerNodeId());
+        assertEquals("表还没建：按 ZoneUnit.NodeId 静态归属", 2, unit70.ownerNodeId());
         assertEquals(PlacementState.ACTIVE, unit70.state());
         assertEquals(1L, unit70.ownerEpoch());
     }

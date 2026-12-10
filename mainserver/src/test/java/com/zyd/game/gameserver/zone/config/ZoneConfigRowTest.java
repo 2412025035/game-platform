@@ -10,17 +10,13 @@ import org.junit.Test;
 import javax.sql.DataSource;
 import java.io.IOException;
 import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.sql.Statement;
-import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.List;
 import java.util.Properties;
 
 import static org.junit.Assert.*;
@@ -36,7 +32,7 @@ import static org.junit.Assert.*;
  * <h2>它钉住的三条</h2>
  * <ol>
  *   <li>{@code HostPort4<用途>} 两列仍留在夹具里（历史列），但代码<b>不读</b>它们 ——
- *       归属改由 {@code ZoneResource.NodeId} 决定（2026-12-02，Stage 5 A1）；</li>
+ *       归属改由 {@code ZoneUnit.NodeId} 决定（2026-12-02，Stage 5 A1）；</li>
  *   <li>可选列：{@code ZoneConfigLegacy} 没有 {@code ZoneDisplayId} / {@code EnableLimitRegister} /
  *       {@code UserDbAlias}，读它必须回落（展示编号 = zoneId、不限制注册、玩家库按默认命名），
  *       而不是抛"列不存在"；</li>
@@ -54,8 +50,6 @@ public class ZoneConfigRowTest {
     /** 测试库名，与 {@code platform/db/test-fixtures/97-platform_test_zone_runtime.fixture.sql} 保持一致。 */
     private static final String FIXTURE_DATABASE = "platform_test_zone_runtime";
 
-    private static final String FIXTURE_SCRIPT = "97-platform_test_zone_runtime.fixture.sql";
-
     private static DataSource dataSource;
 
     private static Jdbc jdbc;
@@ -66,22 +60,22 @@ public class ZoneConfigRowTest {
         String url = properties.getProperty("url");
         String user = properties.getProperty("user");
         String password = properties.getProperty("password");
-        ensureFixtureSchema(new DriverManagerDataSource(url, user, password));
+        ZoneFixtureDatabase.ensureSchema(url, user, password);
         dataSource = new DriverManagerDataSource(withDatabase(url, FIXTURE_DATABASE), user, password);
         jdbc = new Jdbc(dataSource);
     }
 
     @Before
     public void cleanTables() {
-        jdbc.update("DELETE FROM ZoneConfig");
-        jdbc.update("DELETE FROM ZoneConfigLegacy");
-        jdbc.update("DELETE FROM ZoneResource");
-        jdbc.update("DELETE FROM ZoneMergeRecord");
+        jdbc.update("DELETE FROM zoneconfig");
+        jdbc.update("DELETE FROM zoneconfiglegacy");
+        jdbc.update("DELETE FROM zoneunit");
+        jdbc.update("DELETE FROM zonemergerecord");
     }
 
     @Test
     public void readsAllColumnsAndIgnoresLegacyHostPortColumns() throws SQLException {
-        jdbc.update("INSERT INTO ZoneConfig (ZoneId, Name, ZoneDisplayId, ZoneResourceId, OpenDateTime, IsUsing,"
+        jdbc.update("INSERT INTO zoneconfig (ZoneId, Name, ZoneDisplayId, ZoneUnitId, OpenDateTime, IsUsing,"
                         + " EnableLimitRegister, CurRegisterCount, MaxRegisterCount, MaxOnlineCount,"
                         + " DisplayStartDateTime, DisplayEndDateTime, RunStartDateTime, RunEndDateTime,"
                         + " StateExpression, MarkExpression, Tags, BatchId, UserDbAlias,"
@@ -92,12 +86,12 @@ public class ZoneConfigRowTest {
                 "state-expr", "mark-expr", "t1#t2", 3, "user_shared",
                 "10.0.0.1:9000,10.0.0.2:9000", "10.0.0.3:8000");
 
-        ZoneConfig config = queryOne("SELECT *,NOW() AS NowDateTime FROM ZoneConfig WHERE ZoneId = ?", 7);
+        ZoneConfig config = queryOne("SELECT *,NOW() AS NowDateTime FROM zoneconfig WHERE ZoneId = ?", 7);
 
         assertEquals(7, config.getZoneId());
         assertEquals("s7", config.getName());
         assertEquals("配了展示编号就用配的", 8, config.getZoneDisplayId());
-        assertEquals(70, config.getZoneResourceId());
+        assertEquals(70, config.getZoneUnitId());
         assertEquals("tinyint 的 1 必须是 true（Boolean.parseBoolean(\"1\") 是 false）",
                 true, config.isUsing());
         assertTrue("EnableLimitRegister=1 要读到", config.enableLimitRegister());
@@ -120,7 +114,7 @@ public class ZoneConfigRowTest {
 
     @Test
     public void legacyTableWithoutOptionalColumnsFallsBack() throws SQLException {
-        jdbc.update("INSERT INTO ZoneConfigLegacy (ZoneId, Name, ZoneResourceId, OpenDateTime, IsUsing,"
+        jdbc.update("INSERT INTO zoneconfiglegacy (ZoneId, Name, ZoneUnitId, OpenDateTime, IsUsing,"
                         + " CurRegisterCount, MaxRegisterCount, MaxOnlineCount,"
                         + " DisplayStartDateTime, DisplayEndDateTime, RunStartDateTime, RunEndDateTime,"
                         + " StateExpression, MarkExpression, Tags, BatchId, HostPort4MainServer)"
@@ -129,7 +123,7 @@ public class ZoneConfigRowTest {
                 "2020-01-01 00:00:00", "2030-12-31 00:00:00", "2020-01-01 00:00:00", "2030-12-01 00:00:00",
                 "", "", "", 0, "");
 
-        ZoneConfig config = queryOne("SELECT *,NOW() AS NowDateTime FROM ZoneConfigLegacy WHERE ZoneId = ?", 9);
+        ZoneConfig config = queryOne("SELECT *,NOW() AS NowDateTime FROM zoneconfiglegacy WHERE ZoneId = ?", 9);
 
         assertEquals("没有 ZoneDisplayId 列时回落到 zoneId", 9, config.getZoneDisplayId());
         assertFalse("没有 EnableLimitRegister 列时不限制注册", config.enableLimitRegister());
@@ -138,10 +132,10 @@ public class ZoneConfigRowTest {
 
     @Test
     public void emptyTagsBecomeEmpty() throws SQLException {
-        jdbc.update("INSERT INTO ZoneConfig (ZoneId, Name, IsUsing, Tags, HostPort4MainServer)"
+        jdbc.update("INSERT INTO zoneconfig (ZoneId, Name, IsUsing, Tags, HostPort4MainServer)"
                 + " VALUES (?,?,?,?,?)", 11, "s11", 0, "", "");
 
-        ZoneConfig config = queryOne("SELECT *,NOW() AS NowDateTime FROM ZoneConfig WHERE ZoneId = ?", 11);
+        ZoneConfig config = queryOne("SELECT *,NOW() AS NowDateTime FROM zoneconfig WHERE ZoneId = ?", 11);
 
         assertTrue("Tags 空串 → 空集合", config.getTags().isEmpty());
         assertFalse("IsUsing=0 → 停用", config.isUsing());
@@ -151,7 +145,7 @@ public class ZoneConfigRowTest {
     public void missingRowYieldsNoResult() throws SQLException {
         try (Connection connection = dataSource.getConnection();
              PreparedStatement statement = connection.prepareStatement(
-                     "SELECT *,NOW() AS NowDateTime FROM ZoneConfig WHERE ZoneId = ?")) {
+                     "SELECT *,NOW() AS NowDateTime FROM zoneconfig WHERE ZoneId = ?")) {
             statement.setInt(1, 404);
             try (ResultSet resultSet = statement.executeQuery()) {
                 assertFalse("没有这一行时不要造一个默认配置出来", resultSet.next());
@@ -198,52 +192,5 @@ public class ZoneConfigRowTest {
         int query = url.indexOf('?', slash);
         String suffix = query < 0 ? "" : url.substring(query);
         return url.substring(0, slash + 1) + database + suffix;
-    }
-
-    private static void ensureFixtureSchema(DataSource base) {
-        String sql;
-        try {
-            sql = Files.readString(fixtureScript(), StandardCharsets.UTF_8);
-        } catch (IOException e) {
-            throw new IllegalStateException("读不了夹具脚本：" + fixtureScript(), e);
-        }
-        try (Connection connection = base.getConnection();
-             Statement statement = connection.createStatement()) {
-            for (String raw : sql.split(";")) {
-                String trimmed = stripComments(raw);
-                if (!trimmed.isEmpty()) {
-                    statement.execute(trimmed);
-                }
-            }
-        } catch (SQLException e) {
-            throw new IllegalStateException("建夹具库失败（检查 properties 指向的账号是否有 CREATE 权限）", e);
-        }
-    }
-
-    private static Path fixtureScript() {
-        Path cwd = Path.of(System.getProperty("user.dir", ".")).toAbsolutePath().normalize();
-        List<Path> candidates = new ArrayList<Path>();
-        candidates.add(cwd.resolve("db").resolve("test-fixtures").resolve(FIXTURE_SCRIPT));
-        candidates.add(cwd.resolve("..").resolve("db").resolve("test-fixtures").resolve(FIXTURE_SCRIPT));
-        candidates.add(cwd.resolve("mainserver").resolve("..").resolve("db").resolve("test-fixtures").resolve(FIXTURE_SCRIPT));
-        for (Path candidate : candidates) {
-            Path normalized = candidate.normalize();
-            if (Files.isRegularFile(normalized)) {
-                return normalized;
-            }
-        }
-        throw new IllegalStateException("找不到夹具脚本 " + FIXTURE_SCRIPT + "，试过：" + candidates);
-    }
-
-    private static String stripComments(String raw) {
-        StringBuilder builder = new StringBuilder();
-        for (String line : raw.split("\\R")) {
-            String trimmed = line.trim();
-            if (trimmed.isEmpty() || trimmed.startsWith("--")) {
-                continue;
-            }
-            builder.append(line).append('\n');
-        }
-        return builder.toString().trim();
     }
 }

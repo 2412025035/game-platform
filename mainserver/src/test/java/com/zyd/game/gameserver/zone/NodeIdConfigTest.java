@@ -18,7 +18,7 @@ import org.junit.Test;
 
 import com.zyd.game.gameserver.config.AppConfig;
 import com.zyd.game.gameserver.zone.config.ZoneConfig;
-import com.zyd.game.gameserver.zone.config.ZoneResourceConfig;
+import com.zyd.game.gameserver.zone.config.ZoneUnitConfig;
 import com.zyd.game.gameserver.zone.placement.PlacementRuntime;
 import com.zyd.game.gameserver.zone.placement.PlacementSnapshot;
 import com.zyd.game.gameserver.zone.placement.PlacementSource;
@@ -235,7 +235,7 @@ public class NodeIdConfigTest {
     }
 
     private static ZoneConfig zone(int zoneId, int nodeId, boolean using, boolean atRunTime) {
-        ZoneResourceConfig unit = new ZoneResourceConfig(70, "zone_db_70", "cache_redis1", null, nodeId);
+        ZoneUnitConfig unit = new ZoneUnitConfig(70, "zone_db_70", "cache_redis1", null, nodeId);
         ZoneConfig config = new ZoneConfig(zoneId, "s" + zoneId, 0, 70, new Date(T0),
                 using, false, 0, 1000, 5000,
                 new Date(0L), new Date(4_000_000_000_000L),

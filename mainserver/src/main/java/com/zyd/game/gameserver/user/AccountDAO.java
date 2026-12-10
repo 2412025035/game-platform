@@ -17,15 +17,15 @@ import java.util.List;
 
 public class AccountDAO {
 
-	public static final String SELECT_ACCOUNT = "SELECT * FROM Account WHERE AccountId = ?;";
-	private static final String INSERT_ACCOUNT_DATA = "INSERT INTO AccountData(AccountId,RegisterTime)VALUES(?,NOW())";
-	private static final String UPDATE_ACCOUNT_DATA = "UPDATE AccountData SET LatestLoginTime=?,LatestLogoutTime=? WHERE AccountId=?";
-	private static final String SELECT_ACCOUNT2ZONE = "SELECT ZoneId, UserId FROM Account2Zone WHERE AccountId=? AND ZoneId IN (#ZoneId#) ORDER BY ZoneId ASC";
-	private static final String INSERT_ACCOUNT2ZONE = "INSERT INTO Account2Zone(AccountId,ZoneId,UserId)VALUES(?,?,?)";
+	public static final String SELECT_ACCOUNT = "SELECT * FROM account WHERE AccountId = ?;";
+	private static final String INSERT_ACCOUNT_DATA = "INSERT INTO accountdata(AccountId,RegisterTime)VALUES(?,NOW())";
+	private static final String UPDATE_ACCOUNT_DATA = "UPDATE accountdata SET LatestLoginTime=?,LatestLogoutTime=? WHERE AccountId=?";
+	private static final String SELECT_ACCOUNT2ZONE = "SELECT ZoneId, UserId FROM account2zone WHERE AccountId=? AND ZoneId IN (#ZoneId#) ORDER BY ZoneId ASC";
+	private static final String INSERT_ACCOUNT2ZONE = "INSERT INTO account2zone(AccountId,ZoneId,UserId)VALUES(?,?,?)";
 	private static final String KEY_ACCOUNT_LOGIN = "kal";
 
 	public static Account selectAccount(long accountId) {
-		return selectAccount(accountRouter("Account"), accountId);
+		return selectAccount(accountRouter("account"), accountId);
 	}
 
 	/** 分片版本：{@code accountId} 决定落哪个库。 */
@@ -42,7 +42,7 @@ public class AccountDAO {
 	}
 
 	public static void insertAccountData(long accountId) {
-		insertAccountData(accountRouter("AccountData"), accountId);
+		insertAccountData(accountRouter("accountdata"), accountId);
 	}
 
 	/** 分片版本：{@code accountId} 决定落哪个库。 */
@@ -51,7 +51,7 @@ public class AccountDAO {
 	}
 
 	public static void updateAccountData(long accountId, Date latestLoginTime, Date latestLogoutTime) {
-		updateAccountData(accountRouter("AccountData"), accountId, latestLoginTime, latestLogoutTime);
+		updateAccountData(accountRouter("accountdata"), accountId, latestLoginTime, latestLogoutTime);
 	}
 
 	/** 分片版本：{@code accountId} 决定落哪个库。 */
@@ -61,7 +61,7 @@ public class AccountDAO {
 	}
 
 	public static List<ZoneIdUserId> selectZoneIdUserIdByAccountZone(long accountId, List<Integer> zoneIdList) {
-		return selectZoneIdUserIdByAccountZone(accountRouter("Account2Zone"), accountId, zoneIdList);
+		return selectZoneIdUserIdByAccountZone(accountRouter("account2zone"), accountId, zoneIdList);
 	}
 
 	/** 分片版本：{@code accountId} 决定落哪个库。 */
@@ -73,7 +73,7 @@ public class AccountDAO {
 	}
 
 	public static void insertAccount2Zone(long accountId, int zoneId, long userId) {
-		insertAccount2Zone(accountRouter("Account2Zone"), accountId, zoneId, userId);
+		insertAccount2Zone(accountRouter("account2zone"), accountId, zoneId, userId);
 	}
 
 	/** 分片版本：{@code accountId} 决定落哪个库。 */
@@ -81,10 +81,10 @@ public class AccountDAO {
 		router.databaseOf(accountId).update(INSERT_ACCOUNT2ZONE, accountId, zoneId, userId);
 	}
 
-	public static final String REPLACE_ID_CARD = "REPLACE INTO AccountIdCard(AccountId,Name,IdCard) VALUES(?,AES_ENCRYPT(?,?),?)";
+	public static final String REPLACE_ID_CARD = "REPLACE INTO accountidcard(AccountId,Name,IdCard) VALUES(?,AES_ENCRYPT(?,?),?)";
 
 	public static void insertIdCard(long accountId, String name, String idCard) {
-		insertIdCard(accountRouter("AccountIdCard"), accountId, name, idCard);
+		insertIdCard(accountRouter("accountidcard"), accountId, name, idCard);
 	}
 
 	/** 分片版本：{@code accountId} 决定落哪个库。 */
@@ -93,10 +93,10 @@ public class AccountDAO {
 				AddictionConst.NAME_ENCRYPT_KEY, idCard);
 	}
 
-	private static final String SELECT_ID_CARD = "SELECT IdCard From AccountIdCard WHERE AccountId=?";
+	private static final String SELECT_ID_CARD = "SELECT IdCard From accountidcard WHERE AccountId=?";
 
 	public static String selectIdCard(long accountId) {
-		return selectIdCard(accountRouter("AccountIdCard"), accountId);
+		return selectIdCard(accountRouter("accountidcard"), accountId);
 	}
 
 	/** 分片版本：{@code accountId} 决定落哪个库。 */
@@ -106,10 +106,10 @@ public class AccountDAO {
 				.orElse(null);
 	}
 
-	private static final String SELECT_FACILITY_ID = "SELECT FacilityId FROM Account WHERE AccountId=?";
+	private static final String SELECT_FACILITY_ID = "SELECT FacilityId FROM account WHERE AccountId=?";
 
 	public static String selectFacilityId(long accountId) {
-		return selectFacilityId(accountRouter("Account"), accountId);
+		return selectFacilityId(accountRouter("account"), accountId);
 	}
 
 	/** 分片版本：{@code accountId} 决定落哪个库。 */
@@ -126,7 +126,7 @@ public class AccountDAO {
 	 * 账号表仍由库组算法选库，与改造前一致。
 	 */
 	public static ShardRouter router() {
-		return accountRouter("Account");
+		return accountRouter("account");
 	}
 
 	/**

@@ -82,7 +82,7 @@ final public class UserResponses {
         responseMsg.putString("resultMsg", "success");
         responseMsg.putLong("userId", user.getId());
         responseMsg.putLong("timestamp", (System.currentTimeMillis() / 1000L));
-        responseMsg.putLong("zoneOpenTime", (zone.getZoneResource().getMinOpenDateTime().getTime() / 1000L));
+        responseMsg.putLong("zoneOpenTime", (zone.getZoneUnit().getMinOpenDateTime().getTime() / 1000L));
         responseMsg.putLong("registerTime", userData.getRegisterTime().getTime() / 1000L);
         responseMsg.putLong("rqstMsgSeed", rqstMsgSeed);
         responseMsg.putInt("addictionSeconds", userData.getAddictionSeconds());

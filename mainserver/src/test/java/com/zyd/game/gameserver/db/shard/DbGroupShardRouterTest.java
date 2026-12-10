@@ -81,13 +81,13 @@ public class DbGroupShardRouterTest {
         Map<String, Db> byAlias = new LinkedHashMap<String, Db>();
         byAlias.put("user_z7", db7);
         byAlias.put("user_z8", db8);
-        router = new DbGroupShardRouter(group, byAlias::get, "C_UserCounter");
+        router = new DbGroupShardRouter(group, byAlias::get, "c_usercounter");
     }
 
     @Test
     public void targetOfUsesTheDbChosenByTheGroup() {
-        assertEquals("user_z7.C_UserCounter", router.targetOf(KEY_ZONE7));
-        assertEquals("user_z8.C_UserCounter", router.targetOf(KEY_ZONE8));
+        assertEquals("user_z7.c_usercounter", router.targetOf(KEY_ZONE7));
+        assertEquals("user_z8.c_usercounter", router.targetOf(KEY_ZONE8));
     }
 
     @Test
@@ -103,14 +103,25 @@ public class DbGroupShardRouterTest {
 
     @Test
     public void defaultTargetIsTheGroupsDefaultDb() {
-        assertEquals("user_z7.C_UserCounter", router.defaultTargetId());
+        assertEquals("user_z7.c_usercounter", router.defaultTargetId());
         assertSame(db7, ((DbSqlExecutor) router.databaseFor(router.defaultTargetId())).db());
     }
 
     @Test
     public void allTargetIdsCoversEveryDbOfTheGroup() {
         assertEquals("建表要覆盖库组里的每个库",
-                List.of("user_z7.C_UserCounter", "user_z8.C_UserCounter"), router.allTargetIds());
+                List.of("user_z7.c_usercounter", "user_z8.c_usercounter"), router.allTargetIds());
+    }
+
+    @Test
+    public void camelCaseTableNameIsRejectedAtConstruction() {
+        try {
+            new DbGroupShardRouter(group, alias -> null, "C_UserCounter");
+            fail("驼峰表名必须构造期就拒绝：Windows 上它被折叠成小写，Linux 上会找不到表");
+        } catch (IllegalArgumentException expected) {
+            assertTrue("消息要原样报出传进来的名字：" + expected.getMessage(),
+                    expected.getMessage().contains("C_UserCounter"));
+        }
     }
 
     @Test
@@ -127,7 +138,7 @@ public class DbGroupShardRouterTest {
     @Test
     public void unknownAliasIsRejected() {
         try {
-            router.databaseFor("no_such_db.C_UserCounter");
+            router.databaseFor("no_such_db.c_usercounter");
             fail("没登记的库别名必须抛");
         } catch (IllegalStateException expected) {
             assertTrue(expected.getMessage().contains("no_such_db"));

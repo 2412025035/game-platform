@@ -314,9 +314,35 @@ public final class TestDatabases {
         } catch (IOException e) {
             throw new IllegalStateException("读不了夹具脚本：" + script, e);
         }
+        List<String> statements = splitStatements(sql);
+        // 两条连接，不能合并成一条：脚本里的建表语句不带 USE，若与 CREATE DATABASE 走同一条连接，
+        // 表会建到 properties 指的那个库（platform_warzone）里，夹具库反而缺表 ——
+        // 报错落在用例上（Table 'platform_test_zone.zoneconfig' doesn't exist），看起来像被测代码读错库。
         try (Connection connection = platform().getConnection()) {
-            executeScript(connection, sql);
+            executeStatements(connection, statements, true);
         }
+        Properties props = properties();
+        try (Connection connection = new SimpleDataSource(
+                withDatabase(props.getProperty("url"), FIXTURE_DATABASE),
+                props.getProperty("user"), props.getProperty("password")).getConnection()) {
+            executeStatements(connection, statements, false);
+        }
+    }
+
+    /** {@code createDatabaseOnly=true} 只跑 {@code CREATE DATABASE}，false 只跑其余语句。 */
+    private static void executeStatements(Connection connection, List<String> statements,
+                                          boolean createDatabaseOnly) throws SQLException {
+        for (String statement : statements) {
+            if (isCreateDatabaseStatement(statement) == createDatabaseOnly) {
+                try (java.sql.Statement jdbc = connection.createStatement()) {
+                    jdbc.execute(statement);
+                }
+            }
+        }
+    }
+
+    private static boolean isCreateDatabaseStatement(String sql) {
+        return sql.trim().toUpperCase(java.util.Locale.ROOT).startsWith("CREATE DATABASE");
     }
 
     /**

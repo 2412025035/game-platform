@@ -15,7 +15,7 @@
 | `UserImpl`（在线） | 登录流程：优先从离线缓存取，取不到才 `new UserImpl(userId)` | `UserManager.onlineUsers`（`OnlineUserRegistry`） | **不销毁**，只从在线表摘除 | 同一 userId 只能有一条在线登记（`putIfAbsent`） |
 | `UserImpl`（离线） | 同上（对象复用，不是新建） | `UserManager.offlineUserCache`（`FIFOCache`） | 过期 / 容量挤出时由 `OfflineUserCacheLifecycle` 的淘汰回调销毁；「换机器不复用」与「不可复用」两条分支直接销毁 | `MANUAL_REMOVE`（取出复用）**不销毁** |
 | `UserData` / `UserOnlineRecord` / `UserLoginRecord` 等属性 | 首次访问时由 `UserPropBuilder` 惰性构建 | `UserImpl.propMap` | 随 `UserImpl.close()` 一起释放（`AutoCloseable` 会被 close） | 因此「对象不销毁」等于「属性不释放」 |
-| `Zone` / `ZoneResource` | 区服加载链（`ZoneService` → `ZoneManager`） | 区服管理器；`UserImpl.zone` 在登录时指向它 | 区服销毁链 | `UserImpl.logout()` 会调 `zone.logout(this)` 并置空 |
+| `Zone` / `ZoneUnit` | 区服加载链（`ZoneService` → `ZoneManager`） | 区服管理器；`UserImpl.zone` 在登录时指向它 | 区服销毁链 | `UserImpl.logout()` 会调 `zone.logout(this)` 并置空 |
 | 离线缓存本身 | `UserManager` 构造（读 `OfflineUserCacheSize` / `ExpiredTimeMS`） | `UserManager` 单例 | 进程结束 | 所有访问都在 `synchronized (offlineUserCache)` 内 |
 
 **状态迁移**（一条用户对象的一生）：
@@ -101,7 +101,7 @@ UserManager.instance.putBackOfflineUser(user);
 |---|---|---|---|
 | `offlineUserCache`（缓存实例） | `UserManager` 6 处（take / prune / putBack / remove / removeCache / clear） | 缓存索引与 TTL | **部分是**：缓存淘汰（过期 / 容量挤出）的回调仍在缓存锁内执行 `OfflineUserCacheLifecycle.destroyQuietly(user)` → `UserImpl.close()`；`takeOut` 的换机器分支已于 2026-11-30 改为**出锁后**销毁（对象已摘下、无竞争，用例 `takeOutDestroysOutsideTheCacheLock`） |
 | `this`（`UserImpl`） | `_getUserPropNotNull`、`updateUserString` | 惰性构建属性的「只建一次」 | 是：`builder.build(this)` 是用户属性构建器（可能读 DB） |
-| `propMap` | `UserImpl`（`SimpleUserWithProp`）、`Zone`、`ZoneResource` | 属性表读写 | 否 |
+| `propMap` | `UserImpl`（`SimpleUserWithProp`）、`Zone`、`ZoneUnit` | 属性表读写 | 否 |
 | `this`（`UserOnlineRecord` / `UserLoginRecord` / `UserAddictionChecker` / `TimeScope`） | 各自 1-2 处 | 单对象的标记位/惰性初始化 | 否 |
 | `this`（`ConfigInitialManager` / `CounterProvider` / `ObjectStorageProvider`） | 各 2 处（initial/destory） | 生命周期幂等 | 是：init 里会建连接池 / 建缓存 |
 

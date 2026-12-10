@@ -45,9 +45,9 @@ public final class PeerGameServerGateway implements GameServerGateway, AutoClose
     /** 通道 A 不可达 / 通道 B 失败的事件名。 */
     public static final String EVENT_UNREACHABLE = "crossserver.gateway.unreachable";
 
-    public static final String EVENT_CALL_FAILED = "crossserver.gateway.call_failed";
+    public static final String EVENT_CALL_FAILED = "crossserver.gateway.call.failed";
 
-    public static final String EVENT_NOTIFY_DROPPED = "crossserver.gateway.notify_dropped";
+    public static final String EVENT_NOTIFY_DROPPED = "crossserver.gateway.notify.dropped";
 
     /** 通道 C 的默认超时：通知不该比业务调用等得更久。 */
     static final long DEFAULT_NOTIFY_DEADLINE_MS = 500L;

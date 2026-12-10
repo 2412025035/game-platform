@@ -14,8 +14,8 @@ import java.util.concurrent.Future;
 import org.junit.Test;
 
 import com.zyd.game.gameserver.zone.Zone;
-import com.zyd.game.gameserver.zone.ZoneResource;
-import com.zyd.game.gameserver.zone.config.ZoneResourceConfig;
+import com.zyd.game.gameserver.zone.ZoneUnit;
+import com.zyd.game.gameserver.zone.config.ZoneUnitConfig;
 
 /**
  * {@link ZoneOpenDayScheduler} 的任务句柄管理（纯逻辑，不启调度器、不连库）。
@@ -30,7 +30,7 @@ import com.zyd.game.gameserver.zone.config.ZoneResourceConfig;
  * </ul>
  *
  * <h2>怎么做到"不起真调度线程"</h2>
- * 覆写 {@link ZoneOpenDayScheduler#register(ZoneResource)} 返回一个可观测的 {@link Future}，
+ * 覆写 {@link ZoneOpenDayScheduler#register(ZoneUnit)} 返回一个可观测的 {@link Future}，
  * 于是用例只断言句柄的建 / 换 / 撤，不碰 {@code SchedulerManager}。
  *
  * <h2>敏感性（1:1）</h2>
@@ -45,16 +45,16 @@ public class ZoneOpenDaySchedulerTest {
         private final List<Future<?>> created = new ArrayList<Future<?>>();
 
         @Override
-        Future<?> register(ZoneResource zoneResource) {
+        Future<?> register(ZoneUnit zoneUnit) {
             Future<?> future = new CompletableFuture<Void>();
             created.add(future);
             return future;
         }
     }
 
-    private static ZoneResource unit(int id) {
-        ZoneResourceConfig config = new ZoneResourceConfig(id, "zone_db_" + id, "cache_redis1", null);
-        return new ZoneResource(config, zoneIds -> Collections.<Zone>emptyList());
+    private static ZoneUnit unit(int id) {
+        ZoneUnitConfig config = new ZoneUnitConfig(id, "zone_db_" + id, "cache_redis1", null);
+        return new ZoneUnit(config, zoneIds -> Collections.<Zone>emptyList());
     }
 
     @Test

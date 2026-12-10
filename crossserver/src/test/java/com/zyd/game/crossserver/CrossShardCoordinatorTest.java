@@ -209,6 +209,10 @@ public class CrossShardCoordinatorTest {
         coordinator.bootstrap(self());
         assign(control, 3L);
 
+        // 先在 t=0 拿到这一组（续租成功即续租时钟归零），再让时间跳过「TTL - 提前量」。
+        assertEquals(1, coordinator.tick(0L));
+        assertEquals("刚续上就自裁说明时钟没被推进", 0, listener.localFenced);
+
         // TTL 15s，提前量 2s：距上次成功续租 13s 即应自裁。
         coordinator.tick(13_000L);
 
@@ -220,16 +224,52 @@ public class CrossShardCoordinatorTest {
     @Test
     public void renewFailureShouldNotRefreshLeaseClock() {
         FakeControl control = new FakeControl();
+        control.grants = List.of(LeaseGrant.granted(lease(NODE, 3L, 40_000L)));
+        LeaseRegistry leases = new LeaseRegistry(15_000L, 0L);
+        RecordingListener listener = new RecordingListener();
+        CrossShardCoordinator coordinator = new CrossShardCoordinator(NODE, 2_000L, control, leases, listener,
+                NOOP_LOG, () -> 0L);
+        coordinator.bootstrap(self());
+        assign(control, 3L);
+
+        assertEquals("先成功续租一次（时钟 = 0）", 1, coordinator.tick(0L));
+
         control.failRenew = true;
+        assertEquals(0, coordinator.tick(3_000L));
+        assertTrue("失败不能刷新租约时钟：到点必须自裁",
+                leases.leaseStaleLocally(13_000L, 2_000L));
+    }
+
+    @Test
+    public void emptyRegistryShouldNeverBeStaleLocally() {
+        // 手里一组都没有时没有可保护的对象；而本地自裁会把已 UNLOADED 的槽也一并忘掉，
+        // 交接完成后旧主正是这个处境：忘掉槽就把 NOT_OWNER（调用方会刷新路由）退化成
+        // VERSION_MISMATCH（调用方只会一直打到本进程）。
+        LeaseRegistry leases = new LeaseRegistry(15_000L, 0L);
+        assertFalse("空租约表不该被判过期", leases.leaseStaleLocally(1_000_000L, 2_000L));
+    }
+
+    @Test
+    public void leaseGrantedBetweenTicksShouldNotBeFencedByStaleClock() {
+        FakeControl control = new FakeControl();
         LeaseRegistry leases = new LeaseRegistry(15_000L, 0L);
         RecordingListener listener = new RecordingListener();
         CrossShardCoordinator coordinator = new CrossShardCoordinator(NODE, 2_000L, control, leases, listener,
                 NOOP_LOG, () -> 0L);
         coordinator.bootstrap(self());
 
-        assertEquals(0, coordinator.tick(3_000L));
-        assertTrue("失败不能刷新租约时钟：到点必须自裁",
-                leases.leaseStaleLocally(13_000L, 2_000L));
+        // 一组都没有的两轮心跳（心跳也是一次成功的控制面往返，必须推进续租时钟）。
+        coordinator.tick(0L);
+        coordinator.tick(10_000L);
+        // 装载路径自己刷了一次指派：这一组是在两次 tick 之间进本地视图的。
+        assign(control, 3L);
+        coordinator.zoneIdsOf(KEY);
+        control.grants = List.of(LeaseGrant.granted(lease(NODE, 3L, 40_000L)));
+
+        coordinator.tick(14_000L);
+
+        assertEquals("两次心跳之间进来的组不能按「很久没续租」立刻自裁", 0, listener.localFenced);
+        assertTrue(leases.serves(KEY));
     }
 
     private static CrossNodeInfo self() {

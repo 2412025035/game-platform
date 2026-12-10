@@ -11,10 +11,10 @@ import java.util.TreeSet;
  * <b>两次加载之间合服记录的变化</b>：回答「这一轮热更里合服记录变了没有、影响了哪些单元」。
  *
  * <p><b>为什么需要它</b>：合服记录变化<b>不再</b>触发重建（2026-12-01 起热更分级：
- * {@link ZoneResourceConfig#isStructurallyConsistent(ZoneResourceConfig)} 不比合服记录），
+ * {@link ZoneUnitConfig#isStructurallyConsistent(ZoneUnitConfig)} 不比合服记录），
  * 所以它现在的作用是两件事：
  * <ul>
- *   <li><b>可定位的告警</b>：真实合服的准备工作（改 {@code ZoneResourceId} / {@code IsUsing}）会重建单元，
+ *   <li><b>可定位的告警</b>：真实合服的准备工作（改 {@code ZoneUnitId} / {@code IsUsing}）会重建单元，
  *       日志里只有「配置变了、重建」看不出原因；这条 WARN 把「有人动了合服记录」摆到台面上；</li>
  *   <li><b>回调活动模块</b>：{@code onMergeRecordsChanged} 让活动决定「忽略 / 新开实例 / 延长」，
  *       不必再靠 {@code getLatestMergeDateTime()} 反推「是不是刚合过服」。</li>

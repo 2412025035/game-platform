@@ -11,8 +11,8 @@ import java.util.List;
 
 public class UserLoginRecordDAO {
 
-	private static final String SELECT_USER_LOGIN_RECORD = "SELECT `LoginIndex`,`LoginRecord` FROM `UserLoginRecord` WHERE `UserId`=?";
-	private static final String INSERT_OR_UPDATE_USER_LOGIN_RECORD = "INSERT INTO `UserLoginRecord`(`UserId`,`LoginIndex`,`LoginRecord`) VALUES(?,?,?) ON DUPLICATE KEY UPDATE `LoginRecord`=CAST(`LoginRecord`|VALUES(`LoginRecord`) AS SIGNED)";
+	private static final String SELECT_USER_LOGIN_RECORD = "SELECT `LoginIndex`,`LoginRecord` FROM `userloginrecord` WHERE `UserId`=?";
+	private static final String INSERT_OR_UPDATE_USER_LOGIN_RECORD = "INSERT INTO `userloginrecord`(`UserId`,`LoginIndex`,`LoginRecord`) VALUES(?,?,?) ON DUPLICATE KEY UPDATE `LoginRecord`=CAST(`LoginRecord`|VALUES(`LoginRecord`) AS SIGNED)";
 
 	public static List<UserLoginRecordBean> selectUserLoginRecord(long userId) {
 		return selectUserLoginRecord(defaultRouter(), userId);
@@ -36,7 +36,7 @@ public class UserLoginRecordDAO {
 
 	/** 默认路由：与玩家主数据同源（{@code UserDbRouteTable}），表名 {@code UserLoginRecord}。 */
 	private static UserShardRouter defaultRouter() {
-		return ShardRouters.userCatalog(ZoneService.instance::getUserDbRouteTable, "UserLoginRecord");
+		return ShardRouters.userCatalog(ZoneService.instance::getUserDbRouteTable, "userloginrecord");
 	}
 
 	public static class UserLoginRecordBean {

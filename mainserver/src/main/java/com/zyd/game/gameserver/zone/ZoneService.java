@@ -3,10 +3,14 @@ package com.zyd.game.gameserver.zone;
 import com.zyd.game.gameserver.config.HeartbeatDb;
 import com.zyd.game.gameserver.db.DbNames;
 import com.zyd.game.gameserver.db.runtime.DbManager;
+import com.zyd.game.actor.ActorRuntimeMonitor;
+import com.zyd.game.actor.ActorScope;
+import com.zyd.game.actor.ActorShutdownDisposition;
 import com.zyd.game.gameserver.log.MainLogger;
 import com.zyd.game.gameserver.zone.config.ZoneConfig;
 import com.zyd.game.gameserver.zone.config.ZoneLoader;
-import com.zyd.game.gameserver.zone.config.ZoneResourceConfig;
+import com.zyd.game.gameserver.zone.config.ZoneUnitConfig;
+import com.zyd.game.gameserver.zone.placement.ZoneScopeHandle;
 import com.zyd.game.gameserver.zone.config.ZoneTopologySnapshot;
 
 import javax.annotation.Nullable;
@@ -31,7 +35,7 @@ import java.util.concurrent.locks.ReentrantLock;
  *   <li><b>直接版</b>（{@link #getZone} / {@link #getZoneList} …）：管理者没起来就<b>抛</b>。
  *       启动期之后的代码应该用这些 —— 那时没起来就是真缺陷，静默返回空会让"一个服都没有"
  *       看起来像正常状态；</li>
- *   <li><b>Silently 版</b>（{@link #getZoneSilently} / {@link #getZoneResourceListSilently} …）：
+ *   <li><b>Silently 版</b>（{@link #getZoneSilently} / {@link #getZoneUnitListSilently} …）：
  *       管理者没起来就返回 {@code null} / 空列表。给"可能早于区服加载"的路径用
  *       （手工探针、关服过程中的清理）。</li>
  * </ul>
@@ -176,12 +180,12 @@ public class ZoneService {
 		return requireManager().getDefaultZone();
 	}
 
-	public List<ZoneResource> getZoneResourceList() {
-		return requireManager().getZoneResourceList();
+	public List<ZoneUnit> getZoneUnitList() {
+		return requireManager().getZoneUnitList();
 	}
 
-	public ZoneResource getZoneResource(int zoneResourceId) {
-		return requireManager().getZoneResource(zoneResourceId);
+	public ZoneUnit getZoneUnit(int zoneUnitId) {
+		return requireManager().getZoneUnit(zoneUnitId);
 	}
 
 	// ========== 本地运行期对象（Silently 版：没起来就返回 null / 空） ==========
@@ -191,15 +195,46 @@ public class ZoneService {
 		return manager == null ? null : manager.getZone(zoneId);
 	}
 
-	public List<ZoneResource> getZoneResourceListSilently() {
+	public List<ZoneUnit> getZoneUnitListSilently() {
 		ZoneManager manager = readyManagerOrNull();
-		return manager == null ? Collections.<ZoneResource>emptyList() : manager.getZoneResourceList();
+		return manager == null ? Collections.<ZoneUnit>emptyList() : manager.getZoneUnitList();
 	}
 
-	public ZoneResource getZoneResourceSilently(int zoneResourceId) {
+	public ZoneUnit getZoneUnitSilently(int zoneUnitId) {
 		ZoneManager manager = readyManagerOrNull();
-		return manager == null ? null : manager.getZoneResource(zoneResourceId);
+		return manager == null ? null : manager.getZoneUnit(zoneUnitId);
 	}
+
+	/**
+	 * 交接：关闭该合服单元的本地资源，并按归属域关闭它名下全部 actor。
+	 * <p>
+	 * 由排空协调器在刷库（FLUSHED）之后调用 —— <b>顺序不能反</b>：先关 actor 再刷库会拿不到内存状态，
+	 * 等于丢数据。重复调用安全（{@link ZoneUnit#close()} 是 CAS，{@code closeScope} 对空域返回 0）。
+	 * <p>
+	 * {@code closeScope} 是异步的：本方法不阻塞排空 tick 线程，失败只记 WARN（已摘除的数量会写进日志）。
+	 */
+	public void handoverUnit(int unitId) {
+		ZoneUnit unit = getZoneUnitSilently(unitId);
+		if (unit != null) {
+			new ZoneScopeHandle(unitId, unit).close();
+		}
+		ActorRuntimeMonitor.closeScope(
+						new ActorScope("unit", unitId),
+						ActorShutdownDisposition.MUST_CONSUME,
+						ACTOR_SCOPE_CLOSE_TIMEOUT_MS)
+				.whenComplete((removed, error) -> {
+					if (error != null) {
+						MainLogger.defaultLog.warn(
+								"<ZoneService> closeScope failed, unitId={}, error={}", unitId, error.toString());
+					} else {
+						MainLogger.defaultLog.info(
+								"<ZoneService> unit handed over, unitId={}, actorsRemoved={}", unitId, removed);
+					}
+				});
+	}
+
+	/** closeScope 的等待上限（毫秒）。与关服时的 graceful 超时同量级。 */
+	private static final long ACTOR_SCOPE_CLOSE_TIMEOUT_MS = 15_000L;
 
 	// ========== 合服单元（配置视图） ==========
 
@@ -209,24 +244,24 @@ public class ZoneService {
 	 * <p>返回的是<b>配置</b>（库名、用户库列表、userId 区间、Redis 节点名、合服记录），
 	 * 不是运行期对象 —— 用它的人（GM 批量、离线批处理）只需要"该单元的用户库有哪些"。
 	 */
-	public ZoneResourceConfig getZoneResourceConfig(int zoneResourceId) {
-		return requireManager().getZoneResourceConfig(zoneResourceId);
+	public ZoneUnitConfig getZoneUnitConfig(int zoneUnitId) {
+		return requireManager().getZoneUnitConfig(zoneUnitId);
 	}
 
-	public List<Integer> getZoneResourceIdList() {
-		return requireManager().getZoneResourceIdList();
+	public List<Integer> getZoneUnitIdList() {
+		return requireManager().getZoneUnitIdList();
 	}
 
 	// ========== 便捷查询 ==========
 
 	/** 按 zoneId 取合服单元 id；查不到返回默认值并打 WARN（日志里带 zoneId 与默认值）。 */
-	public int getZoneResourceIdByZoneId(Integer zoneId, int defaultValue) {
+	public int getZoneUnitIdByZoneId(Integer zoneId, int defaultValue) {
 		Zone zone = requireManager().getZone(zoneId);
 		if (zone == null) {
 			logMissingZone(zoneId, defaultValue);
 			return defaultValue;
 		}
-		return zone.getZoneResourceId();
+		return zone.getZoneUnitId();
 	}
 
 	/** 按 zoneId 取对外展示编号；查不到返回默认值并打 WARN。 */
@@ -240,24 +275,24 @@ public class ZoneService {
 	}
 
 	/** 按 userId 反查合服单元 id；查不到返回默认值并打 WARN。 */
-	public int getZoneResourceIdByUserId(Long userId, int defaultValue) {
-		OptionalInt zoneResourceId = requireManager().getTopologySnapshot().unitIdOfUser(userId.longValue());
-		if (zoneResourceId.isEmpty()) {
+	public int getZoneUnitIdByUserId(Long userId, int defaultValue) {
+		OptionalInt zoneUnitId = requireManager().getTopologySnapshot().unitIdOfUser(userId.longValue());
+		if (zoneUnitId.isEmpty()) {
 			logMissingResourceByUserId(userId, defaultValue);
 			return defaultValue;
 		}
-		return zoneResourceId.getAsInt();
+		return zoneUnitId.getAsInt();
 	}
 
 	/** 按 userId 反查区服；查不到返回 {@code null}。 */
 	public Zone getZoneByUserId(long userId) {
 		ZoneManager manager = requireManager();
-		OptionalInt zoneResourceId = manager.getTopologySnapshot().unitIdOfUser(userId);
-		if (zoneResourceId.isEmpty()) {
+		OptionalInt zoneUnitId = manager.getTopologySnapshot().unitIdOfUser(userId);
+		if (zoneUnitId.isEmpty()) {
 			return null;
 		}
 		for (Zone zone : manager.getZoneList()) {
-			if (zone.getZoneResourceId() == zoneResourceId.getAsInt()) {
+			if (zone.getZoneUnitId() == zoneUnitId.getAsInt()) {
 				return zone;
 			}
 		}
@@ -285,7 +320,7 @@ public class ZoneService {
 			return null;
 		}
 		for (Zone zone : manager.getZoneList()) {
-			if (zone.getZoneResourceId() == targetResourceId.getAsInt()) {
+			if (zone.getZoneUnitId() == targetResourceId.getAsInt()) {
 				return Integer.valueOf(zone.getZoneId());
 			}
 		}
@@ -303,11 +338,11 @@ public class ZoneService {
 		if (manager == null) {
 			return BelongZoneHostPortResult.mayNotExist();
 		}
-		OptionalInt zoneResourceId = manager.getTopologySnapshot().unitIdOfUser(userId);
-		if (zoneResourceId.isEmpty()) {
+		OptionalInt zoneUnitId = manager.getTopologySnapshot().unitIdOfUser(userId);
+		if (zoneUnitId.isEmpty()) {
 			return BelongZoneHostPortResult.mayNotExist();
 		}
-		ZoneResourceConfig resourceConfig = manager.getZoneResourceConfig(zoneResourceId.getAsInt());
+		ZoneUnitConfig resourceConfig = manager.getZoneUnitConfig(zoneUnitId.getAsInt());
 		if (resourceConfig == null) {
 			return BelongZoneHostPortResult.mayNotExist();
 		}
@@ -327,8 +362,8 @@ public class ZoneService {
 
 	// ========== 以 Globally 结尾的历史别名（保留调用点，内部走上面同一套） ==========
 
-	public int getZoneOpenDaysGlobally(int zoneResourceId, long timeMs) {
-		ZoneResourceConfig resourceConfig = requireManager().getZoneResourceConfig(zoneResourceId);
+	public int getZoneOpenDaysGlobally(int zoneUnitId, long timeMs) {
+		ZoneUnitConfig resourceConfig = requireManager().getZoneUnitConfig(zoneUnitId);
 		if (resourceConfig == null) {
 			return 0;
 		}
@@ -355,25 +390,25 @@ public class ZoneService {
 		return requireManager().getZoneOpenDays(zoneId, nowMs);
 	}
 
-	public int getZoneResourceIdByZoneIdGlobally(Integer zoneId) {
-		return getZoneResourceIdByZoneId(zoneId, zoneId);
+	public int getZoneUnitIdByZoneIdGlobally(Integer zoneId) {
+		return getZoneUnitIdByZoneId(zoneId, zoneId);
 	}
 
 	public int getZoneDisplayIdByZoneIdGlobally(Integer zoneId) {
 		return getZoneDisplayIdByZoneId(zoneId, zoneId);
 	}
 
-	public @Nullable Integer getZoneResourceIdGloballyByUserId(Long userId) {
-		int zoneResourceId = getZoneResourceIdByUserId(userId, -1);
-		return zoneResourceId <= 0 ? null : zoneResourceId;
+	public @Nullable Integer getZoneUnitIdGloballyByUserId(Long userId) {
+		int zoneUnitId = getZoneUnitIdByUserId(userId, -1);
+		return zoneUnitId <= 0 ? null : zoneUnitId;
 	}
 
-	public int getZoneResourceIdGloballyByUserIdNotNull(Long userId) {
-		return getZoneResourceIdByUserId(userId, 0);
+	public int getZoneUnitIdGloballyByUserIdNotNull(Long userId) {
+		return getZoneUnitIdByUserId(userId, 0);
 	}
 
-	public List<Integer> getZoneResourceIdListGlobally() {
-		return getZoneResourceIdList();
+	public List<Integer> getZoneUnitIdListGlobally() {
+		return getZoneUnitIdList();
 	}
 
 	public int getZoneOpenDays(Zone zone, long timeMs) {

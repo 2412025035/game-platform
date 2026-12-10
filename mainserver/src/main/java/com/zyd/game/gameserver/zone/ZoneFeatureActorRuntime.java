@@ -5,7 +5,9 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicReference;
 
 import com.zyd.game.actor.ActorKey;
-import com.zyd.game.actor.ModuleActorEntry;
+import com.zyd.game.actor.ActorLane;
+import com.zyd.game.actor.ActorScope;
+import com.zyd.game.actor.ActorTypeEntry;
 
 /**
  * <b>服级功能的 Actor 入口</b>：<b>一个 {@code (unitId, feature)} 一个 actor</b>，
@@ -36,10 +38,10 @@ import com.zyd.game.actor.ModuleActorEntry;
  *
  * <p><b>并发</b>：入口本身无状态（actor 由框架管理），可从任意线程提交。
  */
-public final class ZoneFeatureActorRuntime extends ModuleActorEntry {
+public final class ZoneFeatureActorRuntime extends ActorTypeEntry {
 
-    /** 模块名：决定并发额度与 actor 归属，改它等于改额度配置的键。 */
-    public static final String MODULE = "ms_zone_feature";
+    /** actorType：决定入口类、lane 与生命周期。 */
+    public static final String MODULE = "zone_feature";
 
     private static final AtomicReference<ZoneFeatureActorRuntime> INSTANCE = new AtomicReference<ZoneFeatureActorRuntime>();
 
@@ -47,7 +49,8 @@ public final class ZoneFeatureActorRuntime extends ModuleActorEntry {
     private volatile boolean closed;
 
     private ZoneFeatureActorRuntime() {
-        super(MODULE, MODULE_PERMIT_FROM_CONFIG);
+        // 不声明 cap：区服功能共享 NORMAL lane 窗口。
+        super(MODULE, ActorLane.NORMAL);
     }
 
     /**
@@ -117,7 +120,16 @@ public final class ZoneFeatureActorRuntime extends ModuleActorEntry {
      */
     public void close() {
         closed = true;
-        shutdownModule();
+        shutdownType();
+    }
+
+    /**
+     * 区服功能的归属域 = 它所属的合服单元。切主时 {@code closeScope("unit", unitId)}
+     * 会连同这些功能 actor 一起关闭。
+     */
+    @Override
+    protected ActorScope scopeOf(ActorKey actorKey) {
+        return new ActorScope("unit", actorKey.id());
     }
 
     /** 是否已关闭（诊断用）。 */

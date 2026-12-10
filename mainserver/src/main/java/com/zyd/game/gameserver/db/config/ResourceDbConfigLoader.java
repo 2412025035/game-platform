@@ -184,7 +184,7 @@ public final class ResourceDbConfigLoader {
     }
 
     private static List<LogicDb> readLogicDbs(Jdbc jdbc) {
-        return jdbc.query("SELECT AliasName, RealName, GroupName, PhysicalDbs FROM LogicDbSource",
+        return jdbc.query("SELECT AliasName, RealName, GroupName, PhysicalDbs FROM logicdbsource",
                 new RowMapper<LogicDb>() {
                     @Override
                     public LogicDb map(ResultSet rs) throws SQLException {
@@ -198,7 +198,7 @@ public final class ResourceDbConfigLoader {
 
     private static Map<String, PhysicalDb> readPhysicalDbs(Jdbc jdbc) {
         List<PhysicalDb> list = jdbc.query(
-                "SELECT Name, IP, Port, AccountLevel1, AccountLevel2, AccountLevel3 FROM PhysicalDbSource",
+                "SELECT Name, IP, Port, AccountLevel1, AccountLevel2, AccountLevel3 FROM physicaldbsource",
                 new RowMapper<PhysicalDb>() {
                     @Override
                     public PhysicalDb map(ResultSet rs) throws SQLException {

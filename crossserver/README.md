@@ -124,22 +124,25 @@ gameServer.default=10.0.1.10:9200     # 可选：未列出的区服都投到它
 ## 7. 用例
 
 ```powershell
-mvn -B -o -pl crossserver test     # 66 条
-# 六条真库用例（同进程 1 + 多进程 2 + 三进程 1 + 交接 1 + 交接一致性 1）需要库，缺省跳过：
+mvn -B -o -pl crossserver test     # 71 条
+# 九条真库用例（同进程 1 + 多进程 2 + 三进程 1 + 交接 1 + 交接一致性 1 + 交接对账 3）需要库，缺省跳过：
 mvn -B -o -pl crossserver test -Dwarzone.db.properties=%TEMP%\warzone-db.properties
 ```
 
-构成：版本槽 / 多期共存 10、入站硬校验 12、租约巡检 6、配置 5、幂等键 4、发行布局 5、
+构成：版本槽 / 多期共存 10、入站硬校验 12、租约巡检 8、配置 5、幂等键 4、发行布局 5、
 回源地址解析 5、回源网关 12（起真 gRPC 对端）、actor 运行时配置 3、
 同进程端到端 1、**多进程端到端 2**（同机两进程 / 不同地址模拟两台机器）、
-**三进程端到端 1**（控制面也是独立进程）、**交接端到端 1**、**交接一致性 1**（另一组零失败 + 在跑的写不丢）。
+**三进程端到端 1**（控制面也是独立进程）、**交接端到端 1**、**交接一致性 1**（另一组零失败 + 在跑的写不丢）、
+**交接对账 3**（通过 / 不一致回退 / 旧主无摘要退化）。
 
 进程类用例会**真的起子进程**，配置与 argfile 生成在
 `crossserver/target/{two,three}-process/<nodeId>/`，失败时把子进程全部输出打进断言消息。
 
-六条 1:1 敏感性验证（改坏一处只红一条）：
+八条 1:1 敏感性验证（改坏一处只红一条）：
 `ShardedCrossServerRouter` 不拒绝 `DRAINING` → 只有 `drainingSlotShouldRejectAsMigrating` 红；
 `CrossShardCoordinator` 关掉本地自裁 → 只有 `staleLeaseShouldFenceLocallyButKeepRenewing` 红；
+`LeaseRegistry` 去掉「空表不算过期」→ 只有 `emptyRegistryShouldNeverBeStaleLocally` 红；
+`CrossShardCoordinator` 空分片心跳不推进续租时钟 → 只有 `leaseGrantedBetweenTicksShouldNotBeFencedByStaleClock` 红；
 `VersionSlot` 允许收尾槽复活 → 只有 `stateMachineShouldBeOneWay` 红；
 网关把传输故障当已投递 → 只有 `deadPortShouldBeUnreachableInsteadOfThrowing` 红；
 网关不区分 `DUPLICATE` → 只有 `duplicateShouldBeNormalResultNotFailure` 红；
@@ -178,12 +181,13 @@ mvn -B -o -pl crossserver test -Dwarzone.db.properties=%TEMP%\warzone-db.propert
 - 回源：通道 A 入站（`user_mail.SourceCommandId` 持久幂等 + `PeerMailDeliverOperation`）与
   通道 B（复用 `user.item.grant` 的 `commandId` 判重）；跨服侧 `PeerGameServerGateway` 三个通道全接上。
 
-- 端到端四种形态：
+- 端到端五种形态：
   `CrossServerEndToEndDbTest`（同进程：真库 + 真控制面 gRPC + 真宿主）、
   `TwoProcessCrossServerTest`（**多进程**：两个 `CrossServerBootstrap` 子进程，覆盖「一台机器多个进程」
   与「不同地址模拟多台机器」）、
   `ThreeProcessCrossServerTest`（**控制面也是独立进程**：`WarZonePublishProcess` + 两台宿主）、
-  `SwitchoverCrossServerTest`（**交接时序**：切主 → 原主排空停接客 → 代次 +1 → 新主接手）。
+  `SwitchoverCrossServerTest`（**交接时序**：切主 → 原主排空停接客 → 代次 +1 → 新主接手）、
+  `HandoffVerifyCrossServerTest`（**交接对账**：通过 / 不一致回退 / 旧主无摘要退化）。
 
 **未完成**
 - 把游戏服也拉成独立进程（四进程形态）：需要一个「注册为跨服调用方」的游戏服装配；
@@ -191,7 +195,7 @@ mvn -B -o -pl crossserver test -Dwarzone.db.properties=%TEMP%\warzone-db.propert
 - 其余已接线：游戏服侧 `CrossServerRouterGateway` 已经按本地路由表把
   `purpose / snapshot_version / group_index / owner_epoch / zone_id` 全部放进 context。
 
-## 8.1 交接（切主）依赖的四条判定
+## 8.1 交接（切主）依赖的六条判定
 
 都是端到端跑出来的，别在重构时改回去：
 
@@ -201,6 +205,19 @@ mvn -B -o -pl crossserver test -Dwarzone.db.properties=%TEMP%\warzone-db.propert
 | 续租时「本节点已持有且代次 ≥ 方案代次」放行，即使**承载方案**还写着旧 owner | 方案是意图、租约是事实，交接/接管会让事实超前；不放过就等于新主接手后下一轮被 `FENCE`，交接做废。原主仍抢不回来（它的代次更低） |
 | 交接**只动一个组**：`VersionSlot.drainUnit/flushUnit/releaseUnit`，槽保持 `ACTIVE` | 用整槽 `DRAINING`/`UNLOADED` 表达「一组交接」会把同机同版本的其它组一起停掉且不可自恢复（实测：另一组在一次切换里失败 8 次）。整槽收尾只留给「该期结束」与关服 |
 | 顺序固定：`fence → onDraining → 组级 Actor 屏障 → quiesce() → flush(重试3次) → reportFlushed → releaseUnit` | 少任何一步都要么丢写（刷库早于在跑的写）、要么双写（先报 FLUSHED 再停受理）。刷库失败就**不上报** FLUSHED：该组停在 MIGRATING 且已停接客，下一次续租重试 |
+| **对账不通过就不注册单元、也不接客**，并且必须请求控制面回退（代次再 +1） | 带着未校验的数据接客就是数据事故（原主 flush 写漏了某张表，框架看不见）。回退会先把租约拿走，所以从客户端只能看到 `NOT_OWNER` —— 「有没有注册单元」只能靠「对账不通过时**不得**打出装载成功」这条日志契约钉住 |
+| 旧主没给摘要（`state_digest` 为空）时**跳过对账**，`onVerifyHandoff` 一次都不调用 | 没有摘要就没有可比对象；硬调对账等于凭空造一个「必不一致」的结论，把本来正常的交接退回原主，退化路径反而成了故障源 |
+
+**对账的判据**（`HandoffVerifyCrossServerTest`，真两进程 + 真库 + 真控制面，摘要模式由
+`-Dcrossserver.test.digestMode=honest|liar|none` 控制）：
+- `verificationShouldPassAndNewOwnerShouldServe`：新主收到旧主摘要（子进程打出的 `VERIFY` 行）→ 一致才接客 → 代次只 +1；
+- `verificationFailureShouldRevertToPreviousOwnerAndRefuseService`：新主不接客（`NOT_OWNER`）→ 控制面把组退回交接前持有者、代次 +2 →
+  新主留下 `crossserver.shard.verify.failed` 与 `crossserver.shard.reverted` 两条证据、且**不得**出现装载成功那一行 → 原主重新装载并恢复服务；
+- `handoffShouldProceedWhenOldOwnerHasNoDigest`：对账钩子零调用、代次只 +1、原主照样排空。
+
+1:1 敏感性（三条各改坏一处，只红对应用例）：去掉 `coordinator.revertHandoff` 调用 → 回退类用例红；
+新主忽略对账结论照样接客 → 通过类用例红；对账不通过仍然注册单元 → 靠上面那条「不得打出装载成功」的日志断言红
+（客户端抓不到它：回退已经把租约拿走，`router` 的归属校验先回 `NOT_OWNER`，注册没注册是同一个结论）。
 
 **玩法侧的新契约**：覆写了 `routeActorKey`（按业务实体拆桶）的玩法**必须**覆写
 `WarZoneUnit.quiesce()`，等自己那些桶静默 —— 框架只等得到组级 Actor。

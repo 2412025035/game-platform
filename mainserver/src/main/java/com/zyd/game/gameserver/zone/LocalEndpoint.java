@@ -16,7 +16,7 @@ import com.zyd.game.gameserver.config.AppConfig;
  * 现象是「服务在跑、区服却显示离线」。所以读取与默认值只写在这里一处。
  *
  * <p><b>2026-12-02 起它不再参与「哪些区服属于本机」的判断</b>：归属改由
- * {@code ZoneResource.NodeId} 决定（{@code LocalZoneMatcher#byNodeId}）。
+ * {@code ZoneUnit.NodeId} 决定（{@code LocalZoneMatcher#byNodeId}）。
  * 旧口径「本机 {@code Host:Port} 与库里 {@code HostPort4MainServer} 逐字比较」已删除 ——
  * 换机器/改端口曾让一个区服都不属于本机（登录回 {@code PARAM_ERROR(101)}，日志干净）。
  *

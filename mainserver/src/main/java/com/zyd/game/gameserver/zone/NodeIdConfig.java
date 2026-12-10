@@ -17,7 +17,7 @@ import com.zyd.game.gameserver.config.AppConfig;
  *       表现为「两边数据对不上」；</li>
  *   <li><b>地址是部署细节</b>：换机器就要改运营数据，而运营数据与部署拓扑本该分开。</li>
  * </ul>
- * 改成「归属由 {@code ZoneResource.NodeId} 决定」后，一个单元只可能属于一个节点 ——
+ * 改成「归属由 {@code ZoneUnit.NodeId} 决定」后，一个单元只可能属于一个节点 ——
  * 这是 schema 层面的约束，不靠运维自觉。
  *
  * <h2>为什么缺失就失败</h2>
@@ -86,7 +86,7 @@ public final class NodeIdConfig {
         if (nodeId.isEmpty()) {
             throw new IllegalStateException("<NodeIdConfig> 缺少节点 id：请加启动参数 -D" + PROPERTY
                     + "=<节点 id>（或在 msWorkspaceConfig.xml 的 <KeyValueBatch> 里配 " + APP_CONFIG_KEY
-                    + "）。归属由 ZoneResource.NodeId 决定，没有它无法判断本机该跑哪些区服 —— "
+                    + "）。归属由 ZoneUnit.NodeId 决定，没有它无法判断本机该跑哪些区服 —— "
                     + "不猜、不回落（回落会把配错变成看起来正常的错数据）");
         }
         return nodeId.getAsInt();

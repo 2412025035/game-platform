@@ -34,7 +34,7 @@ public final class ZoneTopologySnapshot {
     private static final ZoneTopologySnapshot EMPTY = new ZoneTopologySnapshot(
             Collections.<Integer, ZoneConfig>emptyMap(),
             Collections.<String, ZoneConfig>emptyMap(),
-            Collections.<Integer, ZoneResourceConfig>emptyMap(),
+            Collections.<Integer, ZoneUnitConfig>emptyMap(),
             ZoneRedirectIndex.empty(),
             Collections.<Integer, Long>emptyMap(),
             UserDbRouteTable.empty(),
@@ -46,7 +46,7 @@ public final class ZoneTopologySnapshot {
 
     private final Map<String, ZoneConfig> zonesByName;
 
-    private final Map<Integer, ZoneResourceConfig> unitsById;
+    private final Map<Integer, ZoneUnitConfig> unitsById;
 
     private final ZoneRedirectIndex redirectIndex;
 
@@ -64,7 +64,7 @@ public final class ZoneTopologySnapshot {
 
     private ZoneTopologySnapshot(Map<Integer, ZoneConfig> zonesById,
                                  Map<String, ZoneConfig> zonesByName,
-                                 Map<Integer, ZoneResourceConfig> unitsById,
+                                 Map<Integer, ZoneUnitConfig> unitsById,
                                  ZoneRedirectIndex redirectIndex,
                                  Map<Integer, Long> openTimesByZoneId,
                                  UserDbRouteTable userDbRouteTable,
@@ -116,8 +116,8 @@ public final class ZoneTopologySnapshot {
      * <p><b>为什么需要全局视图</b>：{@code zones} / {@code units} 只含<b>本机</b>承载的部分
      * （管理者先按 {@code LocalZoneMatcher} 过滤）。但「这个玩家在哪个进程」必须能回答
      * <b>别的进程</b>承载的单元 —— 否则跨进程投递永远只能报 {@code UNKNOWN_LOCATION}。
-     * 所以另给两张全量表：{@code ZoneId → ZoneResourceId}（含 {@code IsUsing=0} 的老区）与
-     * {@code ZoneResourceId → NodeId}（全量单元）。
+     * 所以另给两张全量表：{@code ZoneId → ZoneUnitId}（含 {@code IsUsing=0} 的老区）与
+     * {@code ZoneUnitId → NodeId}（全量单元）。
      *
      * @param zoneIdToUnitIdAll 启用中的区号 → 单元（不含停用/已合服老区，后者走重定向索引）；
      *                          {@code null} = 只用本机数据推导（单测 / 单进程部署）
@@ -129,17 +129,17 @@ public final class ZoneTopologySnapshot {
                                           Map<Integer, Integer> unitIdToNodeId) {
         Map<Integer, ZoneConfig> byId = new LinkedHashMap<Integer, ZoneConfig>();
         Map<String, ZoneConfig> byName = new HashMap<String, ZoneConfig>();
-        Map<Integer, ZoneResourceConfig> units = new LinkedHashMap<Integer, ZoneResourceConfig>();
+        Map<Integer, ZoneUnitConfig> units = new LinkedHashMap<Integer, ZoneUnitConfig>();
         if (zones != null) {
             for (ZoneConfig zone : zones) {
-                ZoneResourceConfig unit = zone.getResourceConfig();
+                ZoneUnitConfig unit = zone.getResourceConfig();
                 if (unit == null) {
                     throw new IllegalStateException("<ZoneTopologySnapshot> 区服配置没有挂合服单元：zoneId="
                             + zone.getZoneId() + "（配置来源必须在返回前挂好）");
                 }
                 byId.put(zone.getZoneId(), zone);
                 byName.put(zone.getName(), zone);
-                units.put(unit.getZoneResourceId(), unit);
+                units.put(unit.getZoneUnitId(), unit);
             }
         }
         List<ZoneMergeRecord> records = mergeRecords == null
@@ -168,20 +168,20 @@ public final class ZoneTopologySnapshot {
         }
         Map<Integer, Integer> result = new HashMap<Integer, Integer>(localZones.size());
         for (ZoneConfig zone : localZones.values()) {
-            result.put(Integer.valueOf(zone.getZoneId()), Integer.valueOf(zone.getZoneResourceId()));
+            result.put(Integer.valueOf(zone.getZoneId()), Integer.valueOf(zone.getZoneUnitId()));
         }
         return Collections.unmodifiableMap(result);
     }
 
     /** 全量「单元 → 节点」：同上，没给来源时只用本机单元。 */
-    private static Map<Integer, Integer> buildUnitToNode(Map<Integer, ZoneResourceConfig> localUnits,
+    private static Map<Integer, Integer> buildUnitToNode(Map<Integer, ZoneUnitConfig> localUnits,
                                                          Map<Integer, Integer> source) {
         if (source != null && !source.isEmpty()) {
             return copyPositivePairs(source);
         }
         Map<Integer, Integer> result = new HashMap<Integer, Integer>(localUnits.size());
-        for (ZoneResourceConfig unit : localUnits.values()) {
-            result.put(Integer.valueOf(unit.getZoneResourceId()), Integer.valueOf(unit.getNodeId()));
+        for (ZoneUnitConfig unit : localUnits.values()) {
+            result.put(Integer.valueOf(unit.getZoneUnitId()), Integer.valueOf(unit.getNodeId()));
         }
         return Collections.unmodifiableMap(result);
     }
@@ -216,7 +216,7 @@ public final class ZoneTopologySnapshot {
      * {@code user_z<老区号>} —— 这正是「合服 0 迁移」的含义：老区玩家的库名不随合服改变。
      */
     private static UserDbRouteTable buildUserDbRouteTable(Iterable<ZoneConfig> zones,
-                                                          Iterable<ZoneResourceConfig> units,
+                                                          Iterable<ZoneUnitConfig> units,
                                                           List<ZoneMergeRecord> records,
                                                           ZoneRedirectIndex redirectIndex) {
         Set<Integer> aliveZoneIds = new LinkedHashSet<Integer>();
@@ -229,11 +229,11 @@ public final class ZoneTopologySnapshot {
             }
         }
         Map<Integer, Set<Integer>> unitToOriginZoneIds = new LinkedHashMap<Integer, Set<Integer>>();
-        for (ZoneResourceConfig unit : units) {
-            Set<Integer> zoneIds = unitToOriginZoneIds.get(Integer.valueOf(unit.getZoneResourceId()));
+        for (ZoneUnitConfig unit : units) {
+            Set<Integer> zoneIds = unitToOriginZoneIds.get(Integer.valueOf(unit.getZoneUnitId()));
             if (zoneIds == null) {
                 zoneIds = new LinkedHashSet<Integer>();
-                unitToOriginZoneIds.put(Integer.valueOf(unit.getZoneResourceId()), zoneIds);
+                unitToOriginZoneIds.put(Integer.valueOf(unit.getZoneUnitId()), zoneIds);
             }
             zoneIds.addAll(unit.getZoneIdList());
         }
@@ -270,7 +270,7 @@ public final class ZoneTopologySnapshot {
     }
 
     /** 本机承载的合服单元配置。 */
-    public Map<Integer, ZoneResourceConfig> unitsById() {
+    public Map<Integer, ZoneUnitConfig> unitsById() {
         return unitsById;
     }
 
@@ -283,8 +283,8 @@ public final class ZoneTopologySnapshot {
         return zoneName == null ? null : zonesByName.get(zoneName);
     }
 
-    public ZoneResourceConfig unitById(int zoneResourceId) {
-        return unitsById.get(Integer.valueOf(zoneResourceId));
+    public ZoneUnitConfig unitById(int zoneUnitId) {
+        return unitsById.get(Integer.valueOf(zoneUnitId));
     }
 
     public Set<String> zoneNames() {
@@ -382,7 +382,7 @@ public final class ZoneTopologySnapshot {
     }
 
     /**
-     * 单元归属的节点 id（{@code ZoneResource.NodeId}）。
+     * 单元归属的节点 id（{@code ZoneUnit.NodeId}）。
      *
      * @return 节点 id；单元未登记时为空。<b>{@code 0} 表示还没回填</b> —— 调用方必须当成
      *         「查不到地址」，不能当成一个真实节点。
@@ -406,7 +406,7 @@ public final class ZoneTopologySnapshot {
     /**
      * 节点目录（{@code nodeId → 对外地址}）。
      *
-     * <p><b>用途</b>：归属判断改成 {@code ZoneResource.NodeId} 之后，nodeId 本身不带地址；
+     * <p><b>用途</b>：归属判断改成 {@code ZoneUnit.NodeId} 之后，nodeId 本身不带地址；
      * 「登录时把客户端引到哪个 host:port」「跨进程投递问哪个 peer」都从这里查。
      * 查不到时调用方应当返回"不存在"，<b>不要</b>猜一个地址。
      */

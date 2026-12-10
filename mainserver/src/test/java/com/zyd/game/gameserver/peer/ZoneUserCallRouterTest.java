@@ -15,7 +15,7 @@ import org.junit.Test;
 import com.zyd.game.gameserver.zone.config.NodeDirectory;
 import com.zyd.game.gameserver.zone.config.ZoneConfig;
 import com.zyd.game.gameserver.zone.config.ZoneMergeRecord;
-import com.zyd.game.gameserver.zone.config.ZoneResourceConfig;
+import com.zyd.game.gameserver.zone.config.ZoneUnitConfig;
 import com.zyd.game.gameserver.zone.config.ZoneTopologySnapshot;
 import com.zyd.game.gameserver.zone.config.ZoneUserIdCodec;
 import com.zyd.game.gameserver.zone.placement.PlacementSnapshot;
@@ -49,7 +49,7 @@ public class ZoneUserCallRouterTest {
             Integer.valueOf(2), new NodeDirectory.Node(2, "127.0.0.1:60432", "10.0.0.2:9600")));
 
     private static ZoneConfig zoneIn(int zoneId, int unitId, int nodeId) {
-        ZoneResourceConfig unit = new ZoneResourceConfig(unitId, "zone_db_" + unitId, "cache_redis1", null, nodeId);
+        ZoneUnitConfig unit = new ZoneUnitConfig(unitId, "zone_db_" + unitId, "cache_redis1", null, nodeId);
         ZoneConfig zone = new ZoneConfig(zoneId, "s" + zoneId, 0, unitId, new Date(T0), true, false,
                 0, 1000, 5000, new Date(0L), new Date(4_000_000_000_000L),
                 new Date(0L), new Date(4_000_000_000_000L),
@@ -269,7 +269,7 @@ public class ZoneUserCallRouterTest {
         ZoneUserCallRouter router = new ZoneUserCallRouter(() -> plainSnapshot(), 1, List.of(),
                 () -> PlacementSnapshot.empty("test", T0), stats);
 
-        assertEquals("没有该单元的快照记录：走旧的 ZoneResource.NodeId 口径",
+        assertEquals("没有该单元的快照记录：走旧的 ZoneUnit.NodeId 口径",
                 List.of("10.0.0.2:9600"), router.candidates(ZoneUserIdCodec.encode(7, 1)));
         assertEquals(Long.valueOf(1L), stats.snapshot().get("routedToStaticFallback"));
     }

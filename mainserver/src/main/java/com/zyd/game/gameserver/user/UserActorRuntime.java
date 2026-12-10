@@ -1,8 +1,12 @@
 package com.zyd.game.gameserver.user;
 
 import com.zyd.game.actor.ActorKey;
-import com.zyd.game.actor.ModuleActorEntry;
+import com.zyd.game.actor.ActorLane;
+import com.zyd.game.actor.ActorScope;
+import com.zyd.game.actor.ActorTypeEntry;
+import com.zyd.game.gameserver.zone.ZoneService;
 
+import java.util.OptionalInt;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -24,18 +28,19 @@ import java.util.concurrent.atomic.AtomicReference;
  *
  * <p><b>并发</b>：入口本身无状态（actor 由框架管理）；可从任意线程提交。
  */
-final class UserActorRuntime extends ModuleActorEntry implements UserSerialExecutor {
+final class UserActorRuntime extends ActorTypeEntry implements UserSerialExecutor {
 
-    /** 模块名：决定并发额度与 actor 归属，改它等于改额度配置的键。 */
-    static final String MODULE = "ms_user";
+    /** actorType：决定入口类、lane 与生命周期。 */
+    static final String MODULE = "user";
 
-    /** type 段（可读性用；不参与分派）。 */
-    private static final String TYPE = "user";
+    /** variant 段：用户 actor 不需要分区，固定 {@code main}。 */
+    private static final String TYPE = "main";
 
     private static final AtomicReference<UserActorRuntime> INSTANCE = new AtomicReference<>();
 
     private UserActorRuntime() {
-        super(MODULE, MODULE_PERMIT_FROM_CONFIG);
+        // 不声明 cap：用户是 NORMAL lane 的主体业务，应能用满 lane 窗口。
+        super(MODULE, ActorLane.NORMAL);
     }
 
     /**
@@ -70,5 +75,24 @@ final class UserActorRuntime extends ModuleActorEntry implements UserSerialExecu
 
     private static ActorKey keyOf(long userId) {
         return ActorKey.of(MODULE, TYPE, userId);
+    }
+
+    /**
+     * 用户 actor 的归属域 = 该用户所属的合服单元。
+     * <p>
+     * <b>只在创建邮箱时调用一次</b>，所以必须是<b>非阻塞本地查询</b>：
+     * {@code unitIdOfUserAnywhere} 读的是内存拓扑快照，不查库、不走 RPC。
+     * <p>
+     * 拓扑还没就绪（单测 / 极早期启动）时返回 {@code null}（不参与归属域批量关闭）：
+     * 生产路径上引擎先于用户 actor 初始化，不会走到这个分支。
+     */
+    @Override
+    protected ActorScope scopeOf(ActorKey actorKey) {
+        try {
+            OptionalInt unitId = ZoneService.instance.getTopologySnapshot().unitIdOfUserAnywhere(actorKey.id());
+            return unitId.isPresent() ? new ActorScope("unit", unitId.getAsInt()) : null;
+        } catch (IllegalStateException engineNotReady) {
+            return null;
+        }
     }
 }

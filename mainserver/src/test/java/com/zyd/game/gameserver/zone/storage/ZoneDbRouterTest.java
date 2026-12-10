@@ -17,7 +17,7 @@ import org.junit.Test;
 
 import com.zyd.game.gameserver.zone.InMemorySqlExecutor;
 import com.zyd.game.gameserver.zone.config.ZoneConfig;
-import com.zyd.game.gameserver.zone.config.ZoneResourceConfig;
+import com.zyd.game.gameserver.zone.config.ZoneUnitConfig;
 import com.zyd.game.gameserver.zone.config.ZoneTopologySnapshot;
 import com.zyd.game.jdbc.SqlExecutor;
 
@@ -169,17 +169,17 @@ public class ZoneDbRouterTest {
                 Collections.<String>emptySet(), 0);
     }
 
-    private static ZoneResourceConfig unit(int id, String zoneDbName, ZoneConfig... zones) {
-        ZoneResourceConfig config = new ZoneResourceConfig(id, zoneDbName, "cache_redis1", null);
+    private static ZoneUnitConfig unit(int id, String zoneDbName, ZoneConfig... zones) {
+        ZoneUnitConfig config = new ZoneUnitConfig(id, zoneDbName, "cache_redis1", null);
         for (ZoneConfig zone : zones) {
             config.addZoneConfig(zone);
         }
         return config;
     }
 
-    private static ZoneTopologySnapshot snapshot(ZoneResourceConfig... units) {
+    private static ZoneTopologySnapshot snapshot(ZoneUnitConfig... units) {
         List<ZoneConfig> zones = new java.util.ArrayList<ZoneConfig>();
-        for (ZoneResourceConfig unit : units) {
+        for (ZoneUnitConfig unit : units) {
             zones.addAll(unit.getZoneConfigList());
         }
         return ZoneTopologySnapshot.of(zones, null, null);

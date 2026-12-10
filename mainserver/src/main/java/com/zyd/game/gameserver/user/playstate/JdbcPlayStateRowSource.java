@@ -27,7 +27,7 @@ import java.util.List;
 public final class JdbcPlayStateRowSource implements PlayStateRowSource {
 
     /** 表名与列名与外部实现一致（{@code PlayStateDAO} 的 {@code SELECT_PLAY_STATE}）。 */
-    static final String SELECT_SQL = "SELECT *,NOW() `NowTime` FROM `UserPlayState` WHERE `UserId`=?";
+    static final String SELECT_SQL = "SELECT *,NOW() `NowTime` FROM `userplaystate` WHERE `UserId`=?";
 
     private static final String ID_COLUMN = "UserId";
 
@@ -35,7 +35,7 @@ public final class JdbcPlayStateRowSource implements PlayStateRowSource {
 
     /** 生产装配：表名 {@code UserPlayState}（历史驼峰），路由与单用户读写同源。 */
     public JdbcPlayStateRowSource() {
-        this(ShardRouters.userCatalog(ZoneService.instance::getUserDbRouteTable, "UserPlayState"));
+        this(ShardRouters.userCatalog(ZoneService.instance::getUserDbRouteTable, "userplaystate"));
     }
 
     /** 用例注入路由（避免拉起 {@code ZoneService} / {@code DbManager} 的全局状态）。 */

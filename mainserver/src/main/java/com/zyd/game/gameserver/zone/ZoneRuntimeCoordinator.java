@@ -28,7 +28,7 @@ import com.zyd.game.gameserver.zone.config.NodeDirectory;
 import com.zyd.game.gameserver.zone.config.ZoneConfigSource;
 import com.zyd.game.gameserver.zone.config.ZoneMergeRecord;
 import com.zyd.game.gameserver.zone.config.ZoneMergeRecordDiff;
-import com.zyd.game.gameserver.zone.config.ZoneResourceConfig;
+import com.zyd.game.gameserver.zone.config.ZoneUnitConfig;
 import com.zyd.game.gameserver.zone.config.ZoneTopologySnapshot;
 
 /**
@@ -42,7 +42,7 @@ import com.zyd.game.gameserver.zone.config.ZoneTopologySnapshot;
  *       创建分四步（造对象 → 入索引 → 通知 {@code onZoneReady}）；单元另有两个时点
  *       （{@code onUnitWillDestroy} 在销毁前、{@code onUnitReady} 在本轮区服全就绪后）；</li>
  *   <li><b>热更</b>：{@code startReloadZoneScheduler} 按固定延迟重跑；配置一致的对象<b>保留</b>，
- *       只把它的配置引用换成最新（{@link Zone#setZoneConfig} / {@link ZoneResource#setResourceConfig}）；</li>
+ *       只把它的配置引用换成最新（{@link Zone#setZoneConfig} / {@link ZoneUnit#setResourceConfig}）；</li>
  *   <li><b>拓扑快照</b>：每轮成功后整份替换 {@link ZoneTopologySnapshot}（重定向索引与开服时间都在里面）。</li>
  * </ol>
  *
@@ -79,8 +79,8 @@ final class ZoneRuntimeCoordinator {
     private final Map<String, Zone> zonesByName = new ConcurrentHashMap<String, Zone>();
 
     /** 运行中的合服单元（按 id 升序）。 */
-    private final ConcurrentSkipListMap<Integer, ZoneResource> unitsById =
-            new ConcurrentSkipListMap<Integer, ZoneResource>();
+    private final ConcurrentSkipListMap<Integer, ZoneUnit> unitsById =
+            new ConcurrentSkipListMap<Integer, ZoneUnit>();
 
     private final AtomicBoolean hasInited = new AtomicBoolean(false);
 
@@ -242,7 +242,7 @@ final class ZoneRuntimeCoordinator {
             Map<Integer, Integer> unitIdToNodeId = configSource.loadUnitIdToNodeIdMap();
             LocalZoneMatcher.warnIfUnitSplitAcrossProcesses(this.logger, zoneConfigList);
             List<ZoneConfig> checked = this.localZoneMatcher.filter(zoneConfigList);
-            List<ZoneResourceConfig> unitConfigList = toUnitConfigList(checked);
+            List<ZoneUnitConfig> unitConfigList = toUnitConfigList(checked);
 
             // 快照先建、后动运行期对象：坏配置必须在这里失败，
             // 而不是把线上单元拆掉一半再抛（热更失败要保留上一版快照，启动期直接起不来）。
@@ -252,8 +252,8 @@ final class ZoneRuntimeCoordinator {
 
             List<Zone> needDestroyZoneList = new ArrayList<Zone>();
             List<ZoneConfig> needInitZoneList = new ArrayList<ZoneConfig>();
-            List<ZoneResource> needDestroyUnitList = new ArrayList<ZoneResource>();
-            List<ZoneResourceConfig> needInitUnitList = new ArrayList<ZoneResourceConfig>();
+            List<ZoneUnit> needDestroyUnitList = new ArrayList<ZoneUnit>();
+            List<ZoneUnitConfig> needInitUnitList = new ArrayList<ZoneUnitConfig>();
 
             computeZoneDiff(checked, needDestroyZoneList, needInitZoneList);
             computeUnitDiff(needDestroyZoneList, unitConfigList, needDestroyUnitList, needInitUnitList);
@@ -265,7 +265,7 @@ final class ZoneRuntimeCoordinator {
             // 把"保留下来"的对象手里的配置换成最新
             swapConfigs(checked, unitConfigList);
             // 创建：先单元、后区服（区服构造时要拿到单元）
-            List<ZoneResource> newUnitList = initUnits(needInitUnitList);
+            List<ZoneUnit> newUnitList = initUnits(needInitUnitList);
             initZones(needInitZoneList);
             notifyUnitsReady(newUnitList);
 
@@ -280,12 +280,12 @@ final class ZoneRuntimeCoordinator {
         }
     }
 
-    private static List<ZoneResourceConfig> toUnitConfigList(List<ZoneConfig> zoneConfigList) {
+    private static List<ZoneUnitConfig> toUnitConfigList(List<ZoneConfig> zoneConfigList) {
         return zoneConfigList.stream()
                 .map(zoneConfig -> {
                     // 契约要求：配置来源必须挂好单元（ZoneLoader 就是这么做的）。
                     // 不检查的话这里会是 NPE，而 NPE 的堆栈指不到"哪个服没挂单元"。
-                    ZoneResourceConfig unit = zoneConfig.getResourceConfig();
+                    ZoneUnitConfig unit = zoneConfig.getResourceConfig();
                     if (unit == null) {
                         throw new IllegalStateException("<ZoneRuntimeCoordinator> 区服配置没有挂合服单元：zoneId="
                                 + zoneConfig.getZoneId() + "（配置来源必须在返回前挂好）");
@@ -324,14 +324,14 @@ final class ZoneRuntimeCoordinator {
 
     /** 算合服单元的差异。判据与区服同构，另外多一条"该单元下的区服全要销毁时，单元也重建"。 */
     private void computeUnitDiff(List<Zone> needDestroyZoneList,
-                                 List<ZoneResourceConfig> unitConfigList,
-                                 List<ZoneResource> needDestroyUnitList,
-                                 List<ZoneResourceConfig> needInitUnitList) {
+                                 List<ZoneUnitConfig> unitConfigList,
+                                 List<ZoneUnit> needDestroyUnitList,
+                                 List<ZoneUnitConfig> needInitUnitList) {
         Set<Integer> needDestroyZoneIds = needDestroyZoneList.stream()
                 .map(Zone::getZoneId)
                 .collect(Collectors.toSet());
-        for (ZoneResourceConfig config : unitConfigList) {
-            ZoneResource running = this.unitsById.get(Integer.valueOf(config.getZoneResourceId()));
+        for (ZoneUnitConfig config : unitConfigList) {
+            ZoneUnit running = this.unitsById.get(Integer.valueOf(config.getZoneUnitId()));
             if (running == null) {
                 needInitUnitList.add(config);
             } else if (!config.isStructurallyConsistent(running.getResourceConfig())) {
@@ -344,18 +344,18 @@ final class ZoneRuntimeCoordinator {
             }
         }
         Set<Integer> configuredUnitIds = unitConfigList.stream()
-                .map(ZoneResourceConfig::getZoneResourceId)
+                .map(ZoneUnitConfig::getZoneUnitId)
                 .collect(Collectors.toSet());
-        for (ZoneResource running : this.unitsById.values()) {
-            if (!configuredUnitIds.contains(running.getZoneResourceId())) {
+        for (ZoneUnit running : this.unitsById.values()) {
+            if (!configuredUnitIds.contains(running.getZoneUnitId())) {
                 needDestroyUnitList.add(running);
             }
         }
-        needInitUnitList.sort(Comparator.comparingInt(ZoneResourceConfig::getZoneResourceId));
-        needDestroyUnitList.sort(Comparator.comparingInt(ZoneResource::getZoneResourceId));
+        needInitUnitList.sort(Comparator.comparingInt(ZoneUnitConfig::getZoneUnitId));
+        needDestroyUnitList.sort(Comparator.comparingInt(ZoneUnit::getZoneUnitId));
     }
 
-    private static boolean allZonesDestroyed(ZoneResource resource, Set<Integer> needDestroyZoneIds) {
+    private static boolean allZonesDestroyed(ZoneUnit resource, Set<Integer> needDestroyZoneIds) {
         for (Integer zoneId : resource.getZoneIdList()) {
             if (!needDestroyZoneIds.contains(zoneId)) {
                 return false;
@@ -365,9 +365,9 @@ final class ZoneRuntimeCoordinator {
     }
 
     /** 保留对象的配置引用换成最新（结构一致才会走到这里）。 */
-    private void swapConfigs(List<ZoneConfig> zoneConfigList, List<ZoneResourceConfig> unitConfigList) {
-        for (ZoneResourceConfig unitConfig : unitConfigList) {
-            ZoneResource running = this.unitsById.get(Integer.valueOf(unitConfig.getZoneResourceId()));
+    private void swapConfigs(List<ZoneConfig> zoneConfigList, List<ZoneUnitConfig> unitConfigList) {
+        for (ZoneUnitConfig unitConfig : unitConfigList) {
+            ZoneUnit running = this.unitsById.get(Integer.valueOf(unitConfig.getZoneUnitId()));
             if (running != null && running.getResourceConfig() != unitConfig) {
                 running.setResourceConfig(unitConfig);
             }
@@ -392,11 +392,11 @@ final class ZoneRuntimeCoordinator {
         }
     }
 
-    private List<ZoneResource> initUnits(List<ZoneResourceConfig> needInitUnitList) {
-        List<ZoneResource> newUnitList = new ArrayList<ZoneResource>(needInitUnitList.size());
-        for (ZoneResourceConfig config : needInitUnitList) {
-            ZoneResource unit = new ZoneResource(config, this::zonesOf);
-            this.unitsById.put(Integer.valueOf(unit.getZoneResourceId()), unit);
+    private List<ZoneUnit> initUnits(List<ZoneUnitConfig> needInitUnitList) {
+        List<ZoneUnit> newUnitList = new ArrayList<ZoneUnit>(needInitUnitList.size());
+        for (ZoneUnitConfig config : needInitUnitList) {
+            ZoneUnit unit = new ZoneUnit(config, this::zonesOf);
+            this.unitsById.put(Integer.valueOf(unit.getZoneUnitId()), unit);
             newUnitList.add(unit);
             this.logger.info("<ZoneRuntimeCoordinator> 创建合服单元：{}", unit);
         }
@@ -406,11 +406,11 @@ final class ZoneRuntimeCoordinator {
     private void initZones(List<ZoneConfig> needInitZoneList) {
         List<Zone> newZoneList = new ArrayList<Zone>(needInitZoneList.size());
         for (ZoneConfig config : needInitZoneList) {
-            ZoneResource unit = this.unitsById.get(Integer.valueOf(config.getZoneResourceId()));
+            ZoneUnit unit = this.unitsById.get(Integer.valueOf(config.getZoneUnitId()));
             if (unit == null) {
                 // 单元没建出来 → 这个服跳过。WARN 里带两个 id，否则没人知道少了哪个服
-                this.logger.warn("<ZoneRuntimeCoordinator> 区服引用的合服单元不存在，跳过该服：zoneId={} zoneResourceId={}",
-                        config.getZoneId(), config.getZoneResourceId());
+                this.logger.warn("<ZoneRuntimeCoordinator> 区服引用的合服单元不存在，跳过该服：zoneId={} zoneUnitId={}",
+                        config.getZoneId(), config.getZoneUnitId());
                 continue;
             }
             Zone zone = new Zone(config, unit);
@@ -453,14 +453,14 @@ final class ZoneRuntimeCoordinator {
         }
     }
 
-    private void destroyUnits(List<ZoneResource> needDestroyUnitList) {
-        for (ZoneResource unit : needDestroyUnitList) {
+    private void destroyUnits(List<ZoneUnit> needDestroyUnitList) {
+        for (ZoneUnit unit : needDestroyUnitList) {
             this.logger.info("<ZoneRuntimeCoordinator> 销毁合服单元：{}", unit);
         }
-        for (ZoneResource unit : needDestroyUnitList) {
-            this.unitsById.remove(Integer.valueOf(unit.getZoneResourceId()));
+        for (ZoneUnit unit : needDestroyUnitList) {
+            this.unitsById.remove(Integer.valueOf(unit.getZoneUnitId()));
         }
-        for (ZoneResource unit : needDestroyUnitList) {
+        for (ZoneUnit unit : needDestroyUnitList) {
             unit.close();
         }
     }
@@ -508,7 +508,7 @@ final class ZoneRuntimeCoordinator {
         updateLock.lock();
         try {
             List<Zone> needDestroyZoneList = new ArrayList<Zone>(this.zonesById.values());
-            List<ZoneResource> needDestroyUnitList = new ArrayList<ZoneResource>(this.unitsById.values());
+            List<ZoneUnit> needDestroyUnitList = new ArrayList<ZoneUnit>(this.unitsById.values());
             notifyUnitsWillDestroy(needDestroyUnitList);
             destroyZones(needDestroyZoneList);
             destroyUnits(needDestroyUnitList);
@@ -518,15 +518,15 @@ final class ZoneRuntimeCoordinator {
         }
     }
 
-    private void notifyUnitsWillDestroy(List<ZoneResource> needDestroyUnitList) {
-        for (ZoneResource unit : needDestroyUnitList) {
+    private void notifyUnitsWillDestroy(List<ZoneUnit> needDestroyUnitList) {
+        for (ZoneUnit unit : needDestroyUnitList) {
             this.lifecycleNotifier.reverse("onUnitWillDestroy", unitSubject(unit),
                     listener -> listener.onUnitWillDestroy(unit));
         }
     }
 
-    private void notifyUnitsReady(List<ZoneResource> newUnitList) {
-        for (ZoneResource unit : newUnitList) {
+    private void notifyUnitsReady(List<ZoneUnit> newUnitList) {
+        for (ZoneUnit unit : newUnitList) {
             this.lifecycleNotifier.forward("onUnitReady", unitSubject(unit), listener -> listener.onUnitReady(unit));
         }
     }
@@ -547,7 +547,7 @@ final class ZoneRuntimeCoordinator {
             return;
         }
         this.logger.warn("<ZoneRuntimeCoordinator> 合服记录发生变化：本轮热更会重建受影响的合服单元"
-                        + "（其下所有区服会被踢下线）。affectedZoneResourceIds={} "
+                        + "（其下所有区服会被踢下线）。affectedZoneUnitIds={} "
                         + "处置：计划内合服请安排在维护窗口；只是补统计记录也请停机改。",
                 diff.affectedTargetResourceIds());
         this.lifecycleNotifier.forward("onMergeRecordsChanged", "mergeRecords",
@@ -586,17 +586,17 @@ final class ZoneRuntimeCoordinator {
         return Collections.unmodifiableSet(new HashSet<String>(this.zonesByName.keySet()));
     }
 
-    ZoneResource getZoneResource(Integer zoneResourceId) {
+    ZoneUnit getZoneUnit(Integer zoneUnitId) {
         ensureInit();
-        return zoneResourceId == null ? null : this.unitsById.get(zoneResourceId);
+        return zoneUnitId == null ? null : this.unitsById.get(zoneUnitId);
     }
 
-    List<ZoneResource> getZoneResourceList() {
+    List<ZoneUnit> getZoneUnitList() {
         ensureInit();
-        return Collections.unmodifiableList(new ArrayList<ZoneResource>(this.unitsById.values()));
+        return Collections.unmodifiableList(new ArrayList<ZoneUnit>(this.unitsById.values()));
     }
 
-    List<Integer> getZoneResourceIdList() {
+    List<Integer> getZoneUnitIdList() {
         ensureInit();
         return new ArrayList<Integer>(this.unitsById.keySet());
     }
@@ -620,8 +620,8 @@ final class ZoneRuntimeCoordinator {
         return "zoneId=" + zone.getZoneId() + " zoneName=" + zone.getZoneName();
     }
 
-    private static String unitSubject(ZoneResource unit) {
-        return "zoneResourceId=" + unit.getZoneResourceId();
+    private static String unitSubject(ZoneUnit unit) {
+        return "zoneUnitId=" + unit.getZoneUnitId();
     }
 
     private void ensureInit() {

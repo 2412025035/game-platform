@@ -44,7 +44,7 @@ public class JdbcPlayStateRowSourceShardingTest {
         executors.put("user_z8", zone8);
         UserDbRouteTable table = routeTable();
         source = new JdbcPlayStateRowSource(
-                new RouteTableUserShardCatalog(() -> table, executors::get, "UserPlayState"));
+                new RouteTableUserShardCatalog(() -> table, executors::get, "userplaystate"));
     }
 
     @Test
@@ -54,7 +54,7 @@ public class JdbcPlayStateRowSourceShardingTest {
         assertEquals("7 服玩家只查 user_z7", 1, zone7.queries().size());
         assertEquals("8 服的库没被碰", 0, zone8.queries().size());
         assertTrue("SQL 要查 UserPlayState：" + zone7.queries().get(0).sql(),
-                zone7.queries().get(0).sql().contains("UserPlayState"));
+                zone7.queries().get(0).sql().contains("userplaystate"));
         assertTrue("SQL 要带 UserId 条件：" + zone7.queries().get(0).sql(),
                 zone7.queries().get(0).sql().contains("UserId"));
     }

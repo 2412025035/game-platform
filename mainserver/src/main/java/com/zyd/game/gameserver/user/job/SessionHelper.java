@@ -16,8 +16,8 @@ public class SessionHelper {
 	/**
 	 * 登录成功时登记用户位置（<b>与外部 {@code UserLocationHelper} 逐字节一致</b>）。
 	 *
-	 * <p><b>为什么格式必须是 {@code zoneResourceId_zoneId_hostPort}</b>：这是 Redis 里的既有数据，
-	 * 其它进程（登录服 / GM / 跨服）按这个格式解析；改成 {@code zoneResourceId_zoneId}
+	 * <p><b>为什么格式必须是 {@code zoneUnitId_zoneId_hostPort}</b>：这是 Redis 里的既有数据，
+	 * 其它进程（登录服 / GM / 跨服）按这个格式解析；改成 {@code zoneUnitId_zoneId}
 	 * 会让它们读到的 hostPort 变成 {@code null}。所以这里不能"顺手简化"。
 	 *
 	 * <p><b>为什么同时写当前与上一次位置</b>：外部实现就是 mset 两个键（值相同），
@@ -26,10 +26,10 @@ public class SessionHelper {
 	 * <p><b>失败不吞</b>：外部实现的注释是「不能捕获！保存必须成功」—— 写不进去要让它抛，
 	 * 由 {@code doRegisterLocal} 的外层 catch 转成登录失败并关会话，而不是让玩家"登录成功但位置丢失"。
 	 */
-	public static void registerUserLocation(long userId, int zoneResourceId, int zoneId, String userLocation) {
+	public static void registerUserLocation(long userId, int zoneUnitId, int zoneId, String userLocation) {
 		String currentKey = RedisKeys.buildKey(RedisKeys.SessionNode.SESSION_LOCATION_KEY_PREFIX, userId);
 		String preKey = RedisKeys.buildKey(RedisKeys.SessionNode.SESSION_PRE_LOCATION_KEY_PREFIX, userId);
-		String data = String.format("%d_%d_%s", zoneResourceId, zoneId, userLocation);
+		String data = String.format("%d_%d_%s", zoneUnitId, zoneId, userLocation);
 		RedisManager.instance().getRedisNode(RedisNames.SESSION).mset(Map.of(currentKey, data, preKey, data));
 	}
 
@@ -38,7 +38,7 @@ public class SessionHelper {
 			long userId = user.getId();
             String key = RedisKeys.buildKey(RedisKeys.SessionNode.SESSION_LOCATION_KEY_PREFIX, userId);
             String dataPattern = "%d_%d";
-            String data = String.format(dataPattern, user.getZone().getZoneResource().getZoneResourceId(), user.getZone().getZoneId());
+            String data = String.format(dataPattern, user.getZone().getZoneUnit().getZoneUnitId(), user.getZone().getZoneId());
             user.getZone().getRedisNode(RedisNames.SESSION).set(key, data);
 		} catch (Throwable t) {
 			MainLogger.defaultLog.error("<SessionHelper> register user location error! user={}", user, t);

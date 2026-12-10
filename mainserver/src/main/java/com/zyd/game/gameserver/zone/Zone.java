@@ -5,6 +5,7 @@ import com.zyd.game.gameserver.user.User;
 import com.zyd.game.gameserver.user.UserService;
 import com.zyd.game.gameserver.zone.config.ZoneConfig;
 import com.zyd.game.gameserver.zone.config.ZoneMergeRecord;
+import com.zyd.game.gameserver.zone.placement.ZoneScopeHandle;
 import com.zyd.game.misc.time.TimeParam;
 import com.zyd.game.misc.time.TimeParamKey;
 import com.zyd.game.misc.time.TimeParamProvider;
@@ -30,25 +31,27 @@ import java.util.function.Function;
  * 本模块只有一种用法；2026-12-01 拍平后，本类直接持有配置与所属单元，少两层间接。
  *
  * <p><b>并发</b>：{@code zoneConfig} 是 {@code volatile}（整份替换，不原地改）；
- * 在线表在 {@link ZoneResource} 上（{@code ConcurrentHashMap}）；{@code willDestroy} 是 CAS
+ * 在线表在 {@link ZoneUnit} 上（{@code ConcurrentHashMap}）；{@code willDestroy} 是 CAS
  * （重复销毁只生效一次）。读路径不加锁。
  *
- * <p><b>本类不持有在线表</b>（2026-12-01 起）：早先本类与 {@link ZoneResource} 各存一份
+ * <p><b>本类不持有在线表</b>（2026-12-01 起）：早先本类与 {@link ZoneUnit} 各存一份
  * {@code ConcurrentHashMap<Long, User>} 并在 {@code login}/{@code logout} 里双写，两条写之间
  * 存在「A 已写入、B 尚未写入」的窗口，两个读路径会给出不同答案。现在唯一权威是单元上的那份表，
  * 本类的在线用户查询一律带 {@code zoneId} 过滤（「从本区号登录的才算本区在线」），
  * 从而保持收敛前「每个区各看自己那份 map」的对外口径不变。
  */
 public class Zone implements TimeParamProvider {
-	private final ZoneResource zoneResource;
+	private final ZoneUnit zoneUnit;
+	private final ZoneScopeHandle scopeHandle;
 	private final Function<Long, User> onlineUserGetter;
 	private final AtomicBoolean willDestroy = new AtomicBoolean(false);
 	private volatile ZoneConfig zoneConfig;
 
-	Zone(ZoneConfig zoneConfig, ZoneResource zoneResource) {
+	Zone(ZoneConfig zoneConfig, ZoneUnit zoneUnit) {
 		this.zoneConfig = Objects.requireNonNull(zoneConfig, "zoneConfig");
 		// 不允许为 null：在线表的唯一权威在单元上，缺了它连「本区在线人数」都算不出来。
-		this.zoneResource = Objects.requireNonNull(zoneResource, "zoneResource");
+		this.zoneUnit = Objects.requireNonNull(zoneUnit, "zoneUnit");
+		this.scopeHandle = new ZoneScopeHandle(zoneUnit.getZoneUnitId(), zoneUnit);
 		this.onlineUserGetter = userId -> Zone.this.getOnlineUser(userId);
 	}
 
@@ -71,8 +74,8 @@ public class Zone implements TimeParamProvider {
 	/**
 	 * 用于存储的区编号：同一合服单元下的服返回同一个值（合服后它们共享数据）。
 	 */
-	public int getZoneResourceId() {
-		return zoneConfig.getZoneResourceId();
+	public int getZoneUnitId() {
+		return zoneConfig.getZoneUnitId();
 	}
 
 	public ZoneConfig getZoneConfig() {
@@ -168,22 +171,22 @@ public class Zone implements TimeParamProvider {
 
 	/** 登录：把条目写进单元的在线表，并记下登录区号是本区。 */
 	public void login(User user) {
-		zoneResource.login(getZoneId(), user);
+		zoneUnit.login(getZoneId(), user);
 	}
 
-	/** 登出：从单元的在线表移除（按 userId，见 {@link ZoneResource#logout(User)} 的边界说明）。 */
+	/** 登出：从单元的在线表移除（按 userId，见 {@link ZoneUnit#logout(User)} 的边界说明）。 */
 	public void logout(User user) {
-		zoneResource.logout(user);
+		zoneUnit.logout(user);
 	}
 
 	/** 仅当这个人从本区号登录时返回；兄弟区的在线用户查不到（与收敛前每个区各一份表的口径一致）。 */
 	public User getOnlineUser(Long userId) {
-		return zoneResource.getOnlineUser(getZoneId(), userId);
+		return zoneUnit.getOnlineUser(getZoneId(), userId);
 	}
 
 	/** 本区登录的在线用户快照（不含兄弟区）。 */
 	public Collection<User> getOnlineUsers() {
-		return new ArrayList<>(zoneResource.getOnlineUsersOfZone(getZoneId()));
+		return new ArrayList<>(zoneUnit.getOnlineUsersOfZone(getZoneId()));
 	}
 
 	public Function<Long, User> getOnlineUserGetter() {
@@ -199,13 +202,27 @@ public class Zone implements TimeParamProvider {
 	}
 
 	public int getOnlineUserCount() {
-		return zoneResource.getOnlineUserCount(getZoneId());
+		return zoneUnit.getOnlineUserCount(getZoneId());
 	}
 
 	// ========== 资源 ==========
 
-	public ZoneResource getZoneResource() {
-		return zoneResource;
+	/**
+	 * 本服所属的合服单元。<b>交接（切主）后访问会抛</b>：{@code ZoneUnit.isClosed()}
+	 * 表示"本进程已不再持有该单元"，继续读写旧单元会与新的持有者双写。
+	 * <p>
+	 * 注意不要用 {@link Zone#isClosed()} 做这个判断 —— 那个语义是"本区在线用户已清空"，
+	 * 空区服恒为 true，与交接无关。
+	 *
+	 * @throws IllegalStateException 该单元已交接给其它进程
+	 */
+	public ZoneUnit getZoneUnit() {
+		return scopeHandle.resource();
+	}
+
+	/** 本服所属单元的句柄（交接后 {@link ZoneScopeHandle#resource()} 会抛）。 */
+	public ZoneScopeHandle getScopeHandle() {
+		return scopeHandle;
 	}
 
 	// ========== 其他 ==========
@@ -217,8 +234,8 @@ public class Zone implements TimeParamProvider {
 		builder.append(getZoneId());
 		builder.append(", name=");
 		builder.append(getZoneName());
-		builder.append(", zoneResourceId=");
-		builder.append(getZoneResourceId());
+		builder.append(", zoneUnitId=");
+		builder.append(getZoneUnitId());
 		builder.append("]");
 		return builder.toString();
 	}
@@ -229,10 +246,10 @@ public class Zone implements TimeParamProvider {
 	 * @return true 合并过
 	 */
 	public boolean isZoneMerge() {
-		int zRid = this.getZoneResource().getZoneResourceId();
+		int zRid = this.zoneUnit.getZoneUnitId();
 
 		try {
-			List<ZoneMergeRecord> zoneMergeRecordList = this.zoneResource.getResourceConfig()
+			List<ZoneMergeRecord> zoneMergeRecordList = this.zoneUnit.getResourceConfig()
 					.getZoneMergeRecordList();
 			return zoneMergeRecordList.stream()
 					.anyMatch(zoneMergeRecord -> Objects.equals(zoneMergeRecord.toZoneRId, zRid));

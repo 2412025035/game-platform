@@ -83,7 +83,7 @@ public class UserLoginParam4Test extends UserLoginParam {
 	 * （{@code originZoneId * 10_000_000 + seq}），不再用 {@code user4zone<N>} 的 6 位号。
 	 */
 	private Long resolveOrCreateUserId(long accountId, Zone zone) {
-		List<Integer> unitZoneIds = zone.getZoneResource().getResourceConfig().getZoneIdList();
+		List<Integer> unitZoneIds = zone.getZoneUnit().getResourceConfig().getZoneIdList();
 		// 获取userId，不存在即创建
 		// 考虑合服的情况
 		List<AccountDAO.ZoneIdUserId> zoneIdUserIdList = AccountDAO.selectZoneIdUserIdByAccountZone(

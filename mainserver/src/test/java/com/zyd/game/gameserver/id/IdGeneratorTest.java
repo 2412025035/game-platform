@@ -75,8 +75,8 @@ public class IdGeneratorTest {
             return;
         }
         try {
-            db.executeCommand("DELETE FROM `IdGenerator` WHERE `Name` = ?", new Object[]{GEN});
-            db.executeCommand("DELETE FROM `IdGeneratorW` WHERE `Name` = ?", new Object[]{WEIGHTED});
+            db.executeCommand("DELETE FROM `idgenerator` WHERE `Name` = ?", new Object[]{GEN});
+            db.executeCommand("DELETE FROM `idgeneratorw` WHERE `Name` = ?", new Object[]{WEIGHTED});
         } catch (Throwable ignore) {
             // 清理失败不影响判据
         }
@@ -84,13 +84,13 @@ public class IdGeneratorTest {
 
     /** 每个用例都从干净的号段开始：否则「从 1 开始」这类断言会随执行顺序飘。 */
     private static void resetRows() {
-        db.executeCommand("DELETE FROM `IdGenerator` WHERE `Name` = ?", new Object[]{GEN});
-        db.executeCommand("INSERT INTO `IdGenerator`(`Name`,`InitId`,`MaxId`,`Step`,`NextId`,`Description`) "
+        db.executeCommand("DELETE FROM `idgenerator` WHERE `Name` = ?", new Object[]{GEN});
+        db.executeCommand("INSERT INTO `idgenerator`(`Name`,`InitId`,`MaxId`,`Step`,`NextId`,`Description`) "
                 + "VALUES(?,1,1000,10,1,'test')", new Object[]{GEN});
-        db.executeCommand("DELETE FROM `IdGeneratorW` WHERE `Name` = ?", new Object[]{WEIGHTED});
-        db.executeCommand("INSERT INTO `IdGeneratorW`(`Name`,`InitId`,`MaxId`,`Step`,`Weight`,`NextId`,`Description`) "
+        db.executeCommand("DELETE FROM `idgeneratorw` WHERE `Name` = ?", new Object[]{WEIGHTED});
+        db.executeCommand("INSERT INTO `idgeneratorw`(`Name`,`InitId`,`MaxId`,`Step`,`Weight`,`NextId`,`Description`) "
                 + "VALUES(?,1001,1100,10,1,1001,'test')", new Object[]{WEIGHTED});
-        db.executeCommand("INSERT INTO `IdGeneratorW`(`Name`,`InitId`,`MaxId`,`Step`,`Weight`,`NextId`,`Description`) "
+        db.executeCommand("INSERT INTO `idgeneratorw`(`Name`,`InitId`,`MaxId`,`Step`,`Weight`,`NextId`,`Description`) "
                 + "VALUES(?,2001,2100,10,1,2001,'test')", new Object[]{WEIGHTED});
     }
 
@@ -136,8 +136,8 @@ public class IdGeneratorTest {
 
     @Test
     public void singleGeneratorFailsLoudlyWhenExhausted() {
-        db.executeCommand("DELETE FROM `IdGenerator` WHERE `Name` = ?", new Object[]{GEN});
-        db.executeCommand("INSERT INTO `IdGenerator`(`Name`,`InitId`,`MaxId`,`Step`,`NextId`,`Description`) "
+        db.executeCommand("DELETE FROM `idgenerator` WHERE `Name` = ?", new Object[]{GEN});
+        db.executeCommand("INSERT INTO `idgenerator`(`Name`,`InitId`,`MaxId`,`Step`,`NextId`,`Description`) "
                 + "VALUES(?,1,2,10,1,'test')", new Object[]{GEN});
         DbIdGenerator generator = new DbIdGenerator(GEN, db);
         assertEquals(1L, generator.nextId());

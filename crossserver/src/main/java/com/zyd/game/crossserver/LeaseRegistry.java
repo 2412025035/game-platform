@@ -70,11 +70,19 @@ public final class LeaseRegistry {
     /**
      * 距上次成功续租是否已到「本地提前自裁点」。
      *
+     * <p><b>手里一组都没有时一律不算过期</b>：本地提前自裁保护的是「我以为还归我、其实已经该放手」
+     * 的那几组；一组都不剩时没有需要保护的东西，而自裁会把已 {@code UNLOADED} 的槽也一并忘掉，
+     * 让后续调用从 {@code NOT_OWNER}（调用方会据此刷新路由）退化成 {@code VERSION_MISMATCH}
+     * （调用方只会一直打到本进程）—— 交接完成后旧主正是这个处境。
+     *
      * @param fenceLeadMs 提前量：必须早于 TTL 到期，给「停接客 + 停刷库」留出时间
      */
     public boolean leaseStaleLocally(long nowMs, long fenceLeadMs) {
         lock.lock();
         try {
+            if (entries.isEmpty()) {
+                return false;
+            }
             return nowMs - lastRenewOkAtMs >= Math.max(1L, leaseTtlMs - fenceLeadMs);
         } finally {
             lock.unlock();

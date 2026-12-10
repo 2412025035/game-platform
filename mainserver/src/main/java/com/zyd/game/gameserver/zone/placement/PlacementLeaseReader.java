@@ -6,7 +6,7 @@ import java.util.Map;
  * <b>合服单元运行期租约的读口</b>：一行一个单元，<b>不按用户</b>。
  *
  * <p>数据来自资源库的 {@code game_unit_lease}（见 {@code db/schema/06-resource.schema.sql}）；
- * 没有行的单元由 {@link LeaseAwarePlacementSource} 回落到 {@code ZoneResource.NodeId} 静态归属。
+ * 没有行的单元由 {@link LeaseAwarePlacementSource} 回落到 {@code ZoneUnit.NodeId} 静态归属。
  *
  * <p><b>加载失败要抛</b>：由 {@link LeaseAwarePlacementSource} 区分「表还没建」与「真的读失败」——
  * 前者回落到静态归属（可逐步接入），后者保留上一份快照并计数。

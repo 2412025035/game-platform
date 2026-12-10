@@ -8,7 +8,7 @@
  *   <li>{@link com.zyd.game.gameserver.scheduler.ScheduleManagement} 直接注册 —— 需要逐次决定
  *       周期或按分片键串行的作业（例如在线用户的周期清理）。</li>
  * </ul>
- * {@code ZoneResourceScheduler}（按合服单元各起一份）已于 2026-11-24 删除：全仓没有子类，
+ * {@code ZoneUnitScheduler}（按合服单元各起一份）已于 2026-11-24 删除：全仓没有子类，
  * 留着只会让人以为「按单元调度的能力已经在了」。
  *
  * <p><b>监控为什么包在调度器外面</b>：{@link com.zyd.game.gameserver.scheduler.MonitoredScheduleManagement}

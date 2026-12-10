@@ -2,7 +2,7 @@ package com.zyd.game.gameserver.zone.config;
 
 import com.zyd.game.gameserver.zone.Zone;
 import com.zyd.game.gameserver.zone.ZoneManager;
-import com.zyd.game.gameserver.zone.ZoneResource;
+import com.zyd.game.gameserver.zone.ZoneUnit;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.BeforeClass;
@@ -24,7 +24,7 @@ import static org.junit.Assert.*;
  *   <li><b>一行都不改 → 所有实例保留</b>。真实库的往返（读两遍、算两遍差异）不能把实例换掉；</li>
  *   <li><b>改热可变字段（在线上限）→ 实例保留，新值立刻可读</b>（2026-12-01 热更分级：
  *       只有结构字段才重建，其余零踢人）；</li>
- *   <li><b>改结构字段（{@code ZoneResource.ZoneDbName}）→ 单元与其下区服重建</b> —— 否则会串库；</li>
+ *   <li><b>改结构字段（{@code ZoneUnit.ZoneDbName}）→ 单元与其下区服重建</b> —— 否则会串库；</li>
  *   <li><b>删一行 → 只销毁那个服</b>，同单元兄弟服保留同一实例
  *       （{@code zoneIdList} 不再参与结构比较）；</li>
  *   <li><b>删一行 → 只影响它所在的单元</b>：另一个单元的区服必须原样保留。</li>
@@ -92,7 +92,7 @@ public class ZoneHotReloadWithRealDatabaseTest {
         Zone zone8 = zone(8);
         assertEquals("前置：库里的初始值", 5000, zone7.getZoneConfig().getMaxOnlineCount());
 
-        ZoneFixtureDatabase.jdbc().update("UPDATE ZoneConfig SET MaxOnlineCount = 9000 WHERE ZoneId = 7");
+        ZoneFixtureDatabase.jdbc().update("UPDATE zoneconfig SET MaxOnlineCount = 9000 WHERE ZoneId = 7");
         manager.loadZoneList();
 
         assertSame("在线上限是热可变字段：只换配置引用，不重建（重建会踢光在线玩家）",
@@ -103,7 +103,7 @@ public class ZoneHotReloadWithRealDatabaseTest {
     }
 
     /**
-     * 改结构字段（{@code ZoneResource.ZoneDbName}）→ 单元与其下区服重建。
+     * 改结构字段（{@code ZoneUnit.ZoneDbName}）→ 单元与其下区服重建。
      *
      * <p>这是与上一条成对的判据：热字段不重建、结构字段必须重建。少了这一条，
      * 「不重建」可以被实现成「永远不重建」而不被发现（那样会串库）。
@@ -113,13 +113,13 @@ public class ZoneHotReloadWithRealDatabaseTest {
         twoZones();
         init();
         Zone zone7 = zone(7);
-        ZoneResource unit70 = manager.getZoneResource(70);
+        ZoneUnit unit70 = manager.getZoneUnit(70);
 
         ZoneFixtureDatabase.jdbc().update(
-                "UPDATE ZoneResource SET ZoneDbName = 'zone_db_70b' WHERE ZoneResourceId = 70");
+                "UPDATE zoneunit SET ZoneDbName = 'zone_db_70b' WHERE ZoneUnitId = 70");
         manager.loadZoneList();
 
-        assertNotSame("区服库名变了 = 换了数据落点，单元必须重建", unit70, manager.getZoneResource(70));
+        assertNotSame("区服库名变了 = 换了数据落点，单元必须重建", unit70, manager.getZoneUnit(70));
         assertNotSame("单元重建时其下区服也必须重建（否则它们还指着旧单元）", zone7, manager.getZone(7));
         assertEquals(2L, manager.getLoadRoundCount());
     }
@@ -137,7 +137,7 @@ public class ZoneHotReloadWithRealDatabaseTest {
         Zone zone7 = zone(7);
         zone(8);
 
-        ZoneFixtureDatabase.jdbc().update("DELETE FROM ZoneConfig WHERE ZoneId = 8");
+        ZoneFixtureDatabase.jdbc().update("DELETE FROM zoneconfig WHERE ZoneId = 8");
         manager.loadZoneList();
 
         assertNull("配置里删掉的服必须从索引消失（否则玩家会被路由到已下线的服）",
@@ -147,7 +147,7 @@ public class ZoneHotReloadWithRealDatabaseTest {
                 zone7, manager.getZone(7));
         assertEquals("单元里只剩一个服",
                 java.util.Collections.singletonList(7),
-                manager.getZoneResource(70).getZoneIdList());
+                manager.getZoneUnit(70).getZoneIdList());
         assertEquals(2L, manager.getLoadRoundCount());
     }
 
@@ -167,12 +167,12 @@ public class ZoneHotReloadWithRealDatabaseTest {
         Zone zone7 = zone(7);
         zone(8);
 
-        ZoneFixtureDatabase.jdbc().update("DELETE FROM ZoneConfig WHERE ZoneId = 8");
+        ZoneFixtureDatabase.jdbc().update("DELETE FROM zoneconfig WHERE ZoneId = 8");
         manager.loadZoneList();
 
         assertNull(manager.getZone(8));
         assertNull("单元 80 下面一个服都不剩，单元本身也该消失",
-                manager.getZoneResource(80));
+                manager.getZoneUnit(80));
         assertSame("另一个单元的区服必须保留同一实例", zone7, manager.getZone(7));
         assertEquals(2L, manager.getLoadRoundCount());
     }

@@ -5,19 +5,19 @@ import java.util.Objects;
 /**
  * <b>一个合服单元的归属</b>：谁在第几代拥有它、当前处于什么状态。
  *
- * <p><b>归属的原子是「服」（合服单元 {@code ZoneResourceId}），不是用户</b>：
+ * <p><b>归属的原子是「服」（合服单元 {@code ZoneUnitId}），不是用户</b>：
  * 同一单元内的区服共享同一份用户库分片，拆到两个进程就会造出两个写者。
  * {@code userId} 只在需要时用来反查「它属于哪个单元」（{@code userId → 原始区号 → 单元}），
  * <b>不</b>为每个用户存一份归属 —— 那既没有意义，也会多出一份必然漂移的状态。
  *
- * <p><b>{@code ZoneResource.NodeId} 是现有的唯一归属字段</b>：P0/P1a 的静态来源直接读它；
+ * <p><b>{@code ZoneUnit.NodeId} 是现有的唯一归属字段</b>：P0/P1a 的静态来源直接读它；
  * 后续接控制面时，控制面改的也是「单元归谁」，而不是「用户归谁」。
  *
  * <p><b>{@code ownerEpoch} 是防脑裂的栅栏令牌</b>，不是版本号也不是时间戳：每次所有权变化
  * 必须严格 +1。P0 只读，但字段先按 P1 的语义定义，避免接入控制面时再改一次形状。
  *
  * <p><b>{@code leaseExpireAtMs = Long.MAX_VALUE}</b> 表示「静态归属、不设租约」——
- * P0 从 {@code ZoneResource.NodeId} 推导时就是这个值；接入租约后才会是真实到期时刻。
+ * P0 从 {@code ZoneUnit.NodeId} 推导时就是这个值；接入租约后才会是真实到期时刻。
  *
  * <p><b>并发</b>：不可变 record，可跨线程共享。
  *

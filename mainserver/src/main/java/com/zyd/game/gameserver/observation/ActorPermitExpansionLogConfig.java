@@ -143,15 +143,20 @@ public final class ActorPermitExpansionLogConfig implements AutoCloseable {
      * 这个方法会在周期上报线程上被同步调用，所以它只允许做「字段拷贝 + 入队」。
      */
     private void onExpanded(ActorPermitExpansion expansion) {
+        // 2026-12-10：扩容目标从「类型额度」改为「lane 窗口」。
+        // 落库表沿用既有列（module / profile / from_permit / to_permit / max_permits），
+        // 语义映射为：module = lane 名、profile = lane 名、permit 字段 = 窗口前后值、
+        // max_permits = windowMax。改列名要迁移既有数据，本期不动表结构。
+        String laneName = expansion.lane() == null ? "" : expansion.lane().name();
         writer.append(new PermitExpansionEvent(
                 System.currentTimeMillis(),
                 nodeId,
-                expansion.module(),
-                expansion.profile() == null ? "" : expansion.profile().name(),
-                expansion.fromPermit(),
-                expansion.toPermit(),
+                laneName,
+                laneName,
+                expansion.fromWindow(),
+                expansion.toWindow(),
                 expansion.deniedInWindow(),
-                expansion.maxPermits()
+                expansion.windowMax()
         ));
     }
 

@@ -45,8 +45,8 @@ public class UserRecordDAORoutingTest {
         executors.put("user_z7", zone7);
         executors.put("user_z8", zone8);
         UserDbRouteTable table = routeTable();
-        loginCatalog = new RouteTableUserShardCatalog(() -> table, executors::get, "UserLoginRecord");
-        onlineCatalog = new RouteTableUserShardCatalog(() -> table, executors::get, "UserOnlineRecord");
+        loginCatalog = new RouteTableUserShardCatalog(() -> table, executors::get, "userloginrecord");
+        onlineCatalog = new RouteTableUserShardCatalog(() -> table, executors::get, "useronlinerecord");
     }
 
     @Test

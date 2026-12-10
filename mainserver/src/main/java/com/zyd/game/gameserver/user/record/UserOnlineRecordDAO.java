@@ -16,10 +16,10 @@ import java.util.Map;
 
 public class UserOnlineRecordDAO {
 
-	private static final String SELECT_USER_ONLINE_SECONDS = "SELECT `OnlineSeconds` FROM `UserOnlineRecord` WHERE `UserId`=? AND `Date`=?";
-	private static final String SELECT_USER_LAST_ONLINE_DATE = "SELECT `Date` FROM `UserOnlineRecord` WHERE `UserId`=? AND `Date` < ? ORDER BY `DATE` DESC LIMIT 1";
-	private static final String INSERT_OR_UPDATE_USER_ONLINE_RECORD = "INSERT INTO `UserOnlineRecord`(`UserId`,`Date`,`OnlineSeconds`) VALUES(?,?,?) ON DUPLICATE KEY UPDATE `OnlineSeconds`=VALUES(`OnlineSeconds`)";
-	private static final String INCREASE_LOGIN_COUNT = "INSERT INTO `UserOnlineRecord`(`UserId`,`Date`,`OnlineSeconds`,`LoginCount`,`ArmyId`) VALUES(?,?,0,1,?) ON DUPLICATE KEY UPDATE `LoginCount`=`LoginCount`+1";
+	private static final String SELECT_USER_ONLINE_SECONDS = "SELECT `OnlineSeconds` FROM `useronlinerecord` WHERE `UserId`=? AND `Date`=?";
+	private static final String SELECT_USER_LAST_ONLINE_DATE = "SELECT `Date` FROM `useronlinerecord` WHERE `UserId`=? AND `Date` < ? ORDER BY `DATE` DESC LIMIT 1";
+	private static final String INSERT_OR_UPDATE_USER_ONLINE_RECORD = "INSERT INTO `useronlinerecord`(`UserId`,`Date`,`OnlineSeconds`) VALUES(?,?,?) ON DUPLICATE KEY UPDATE `OnlineSeconds`=VALUES(`OnlineSeconds`)";
+	private static final String INCREASE_LOGIN_COUNT = "INSERT INTO `useronlinerecord`(`UserId`,`Date`,`OnlineSeconds`,`LoginCount`,`ArmyId`) VALUES(?,?,0,1,?) ON DUPLICATE KEY UPDATE `LoginCount`=`LoginCount`+1";
 
 	private static final String USER_TOTAL_ONLINE_SECONDS = "tos";
 
@@ -110,7 +110,7 @@ public class UserOnlineRecordDAO {
 
 	/** 默认路由：与玩家主数据同源（{@code UserDbRouteTable}），表名 {@code UserOnlineRecord}。 */
 	private static UserShardRouter defaultRouter() {
-		return ShardRouters.userCatalog(ZoneService.instance::getUserDbRouteTable, "UserOnlineRecord");
+		return ShardRouters.userCatalog(ZoneService.instance::getUserDbRouteTable, "useronlinerecord");
 	}
 
 	public static int getUserTotalOnlineSeconds(long userId) {

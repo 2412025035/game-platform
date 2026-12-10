@@ -2,7 +2,7 @@ package com.zyd.game.gameserver.zone;
 
 import com.zyd.game.gameserver.user.User;
 import com.zyd.game.gameserver.zone.config.ZoneMergeRecord;
-import com.zyd.game.gameserver.zone.config.ZoneResourceConfig;
+import com.zyd.game.gameserver.zone.config.ZoneUnitConfig;
 import com.zyd.game.misc.time.TimeParam;
 import com.zyd.game.misc.time.TimeParamKey;
 import com.zyd.game.misc.time.TimeParamProvider;
@@ -22,7 +22,7 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
- * <b>一个合服单元（{@code ZoneResource}）的运行时对象</b>：持有该单元的配置快照、库/Redis 连接与在线用户索引。
+ * <b>一个合服单元（{@code ZoneUnit}）的运行时对象</b>：持有该单元的配置快照、库/Redis 连接与在线用户索引。
  *
  * <p><b>为什么在线用户索引挂在单元上而不是进程上</b>：合服之后同一个物理服承载多个逻辑区，
  * 「这个人在哪个单元」决定了他用哪套库。把在线表放进程级会得到「跨单元串号」——
@@ -39,7 +39,7 @@ import java.util.stream.Collectors;
  * <p><b>关闭顺序</b>：先 {@code close()} 置位，再由上层按逆序回收连接。
  * 置位在前的理由是：关闭过程中若还有代码来取单元，应该看到「已关闭」而不是拿到一个马上就要销毁的对象。
  */
-public class ZoneResource implements TimeParamProvider {
+public class ZoneUnit implements TimeParamProvider {
 
 	private final AtomicBoolean isClosed = new AtomicBoolean(false);
 	/**
@@ -47,7 +47,7 @@ public class ZoneResource implements TimeParamProvider {
 	 *
 	 * <p>值里带着 {@code loginZoneId}，是因为同一单元下的兄弟区服共享这张表，而
 	 * 「这个人在本区登录还是在兄弟区登录」决定了他算哪个区的在线人数（{@code Zone#getOnlineUsers} 按它过滤）。
-	 * 早先 {@code Zone} 与 {@code ZoneResource} 各存一份 map 并双写，两者之间存在短暂不一致窗口
+	 * 早先 {@code Zone} 与 {@code ZoneUnit} 各存一份 map 并双写，两者之间存在短暂不一致窗口
 	 * （一次 login 写完 A 还没写 B 时，两个读路径给出不同答案），2026-12-01 收敛到本类。
 	 */
 	private final ConcurrentHashMap<Long, OnlineEntry> onlineUsers = new ConcurrentHashMap<>();
@@ -65,12 +65,12 @@ public class ZoneResource implements TimeParamProvider {
 	private final ConcurrentHashMap<Integer, AtomicInteger> countByZoneId = new ConcurrentHashMap<>();
 	private final Function<Long, User> onlineUserGetter;
 	private final Function<List<Integer>, List<Zone>> zonesOf;
-	private volatile ZoneResourceConfig resourceConfig;
+	private volatile ZoneUnitConfig resourceConfig;
 
-	public ZoneResource(ZoneResourceConfig resourceConfig, Function<List<Integer>, List<Zone>> zonesOf) {
+	public ZoneUnit(ZoneUnitConfig resourceConfig, Function<List<Integer>, List<Zone>> zonesOf) {
 		this.resourceConfig = Objects.requireNonNull(resourceConfig, "resourceConfig");
 		this.zonesOf = Objects.requireNonNull(zonesOf, "zonesOf");
-		this.onlineUserGetter = userId -> ZoneResource.this.getOnlineUser(userId);
+		this.onlineUserGetter = userId -> ZoneUnit.this.getOnlineUser(userId);
 	}
 
 	public void close() {
@@ -83,16 +83,16 @@ public class ZoneResource implements TimeParamProvider {
 
 	// ========== 配置视图 ==========
 
-	public int getZoneResourceId() {
-		return resourceConfig.getZoneResourceId();
+	public int getZoneUnitId() {
+		return resourceConfig.getZoneUnitId();
 	}
 
-	public ZoneResourceConfig getResourceConfig() {
+	public ZoneUnitConfig getResourceConfig() {
 		return resourceConfig;
 	}
 
 	/** 热更保留本对象时换配置（只有管理者调）。 */
-	void setResourceConfig(ZoneResourceConfig resourceConfig) {
+	void setResourceConfig(ZoneUnitConfig resourceConfig) {
 		this.resourceConfig = Objects.requireNonNull(resourceConfig, "resourceConfig");
 	}
 
@@ -295,8 +295,8 @@ public class ZoneResource implements TimeParamProvider {
 	@Override
 	public String toString() {
 		StringBuilder builder = new StringBuilder();
-		builder.append("ZoneResource[resourceId=");
-		builder.append(this.getZoneResourceId());
+		builder.append("ZoneUnit[resourceId=");
+		builder.append(this.getZoneUnitId());
 		builder.append(", zoneIdList=");
 		builder.append(this.getZoneIdList());
 		builder.append("]");

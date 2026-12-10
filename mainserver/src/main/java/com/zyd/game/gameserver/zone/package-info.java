@@ -10,7 +10,7 @@
  *
  * <p><b>几个必须知道的约束</b>：
  * <ul>
- *   <li><b>「哪些区服属于本机」由 {@code ZoneResource.NodeId} 决定</b>（2026-12-02 改）：
+ *   <li><b>「哪些区服属于本机」由 {@code ZoneUnit.NodeId} 决定</b>（2026-12-02 改）：
  *       {@code LocalZoneMatcher.byNodeId} 比较「区服所属单元的 NodeId」与本进程的
  *       {@code -Dcom.zyd.game.nodeId}。旧口径「逐字比较 {@code Host:TCPSeverPort} 与
  *       {@code HostPort4MainServer}」已删除 —— 改一位端口曾让一个区服都不属于本机，
@@ -22,7 +22,7 @@
  *       （先排空用户，再销毁区服/连接池）。</li>
  * </ul>
  *
- * <p><b>并发</b>：区服（{@code Zone}）与合服单元（{@code ZoneResource}）都是「配置只读 + 一张
+ * <p><b>并发</b>：区服（{@code Zone}）与合服单元（{@code ZoneUnit}）都是「配置只读 + 一张
  * 在线用户表」——在线表是 {@code ConcurrentHashMap}，不需要额外加锁；配置对象在热更时整体替换，
  * 运行期对象通过 {@code volatile} 引用或从管理者按 id 读取，因此读路径不加锁。
  * 模块约定禁用 {@code synchronized}。

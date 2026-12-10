@@ -7,8 +7,8 @@ import java.util.concurrent.locks.ReentrantLock;
 import com.zyd.game.gameserver.config.ConfigFingerprint;
 import com.zyd.game.gameserver.log.MainLogger;
 import com.zyd.game.jdbc.Jdbc;
+import com.zyd.game.misc.appconfig.JdbcAppConfigStore;
 import com.zyd.game.misc.config.ReloadScheduler;
-import com.zyd.game.misc.configparam.JdbcConfigParamStore;
 import com.zyd.game.misc.gameplayconfig.GameplayConfigVersion;
 import com.zyd.game.misc.gameplayconfig.JdbcGameplayConfigStore;
 
@@ -116,17 +116,33 @@ public final class ActivityConfigCaches {
     /**
      * 按配置建运营参数缓存；<b>没配库就返回 {@code null}（功能不启用）</b>。
      *
-     * <p>与玩法配置各配一份：两者在同一个库，但用途与失效判据完全不同（版本号 vs 到期时刻），
-     * 启用与否也互不相干。
+     * <p>与玩法配置各配一份：两者在同一个库，但用途与失效判据完全不同
+     * （版本号 vs 到期时刻 / 版本行），启用与否也互不相干。
+     *
+     * <p><b>2026-12-10：读的那张表换成了 {@code app_config}（只取 {@code Scope=BIZ}）。</b>
+     * 理由与边界见 {@code platform/docs/config-strategy.md} §9.3：旧的两层
+     * {@code override ?? base} 已定退出，「谁改的」直接写在行上，读侧只剩一条 SELECT。
+     * 连接配置没有变（同一个 {@code platform_config} 库，仍由 {@link GameParamDb} 给），
+     * 所以升级不需要加新的 {@code -D}；但<b>旧表的数据要先迁到 {@code app_config}</b>
+     * （迁移脚本在 {@code db/history/2026-12-10/}），否则这里会读到一份空快照 ——
+     * 表现是「所有键都回默认值」，而日志里只有一行 `keys=0`。
      */
     private static GameParamCache createGameParamCache() {
         return GameParamDb.loadConfigured()
-                .map(db -> new GameParamCache(new JdbcConfigParamStore(new Jdbc(db.dataSource()), db.env()), db.env()))
+                .map(db -> {
+                    AppConfigParamStore store = new AppConfigParamStore(
+                            new JdbcAppConfigStore(new Jdbc(db.dataSource()), db.env()));
+                    // 版本号交给缓存自己按需读：周期刷新因此只读一行（见 GameParamCache 的说明）。
+                    return new GameParamCache(store, db.env(), store::version);
+                })
                 .orElse(null);
     }
 
     /**
      * 给运营参数挂周期刷新（与玩法配置同周期）。
+     *
+     * <p><b>走 {@link GameParamCache#reloadIfChanged()}</b>：每 30 秒只读一行版本号，
+     * 版本没变就不拉全表（见那个方法的说明）。启动时的首读与 GM 一键发布仍走 {@code reload()}。
      *
      * <p><b>失败要吞掉</b>：周期任务的异常若抛给调度器，会把这条任务从调度表里摘掉 ——
      * 表现是「刷了几轮之后再也不刷了」，而日志里只有一条异常。
@@ -134,7 +150,7 @@ public final class ActivityConfigCaches {
     private void startParamsReloader(ReloadScheduler scheduler, long periodSeconds) {
         this.paramsHandle = scheduler.scheduleWithFixedDelay(() -> {
             try {
-                params.reload();
+                params.reloadIfChanged();
             } catch (RuntimeException e) {
                 MainLogger.defaultLog.warn("<ActivityConfigCaches> 运营参数刷新失败（保留上一版快照）：{}", e.getMessage());
             }

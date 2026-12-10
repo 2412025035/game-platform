@@ -44,17 +44,17 @@ public class RouteTableUserShardCatalogTest {
     public void targetOfUsesTheSameTableAsSingleUserRouting() {
         RouteTableUserShardCatalog catalog = catalog(routeTable());
 
-        assertEquals("user_z7.UserData", catalog.targetOf(USER_ZONE7));
-        assertEquals("user_z8.UserData", catalog.targetOf(USER_ZONE8));
-        assertEquals("user_z9.UserData", catalog.targetOf(USER_ZONE9));
+        assertEquals("user_z7.userdata", catalog.targetOf(USER_ZONE7));
+        assertEquals("user_z8.userdata", catalog.targetOf(USER_ZONE8));
+        assertEquals("user_z9.userdata", catalog.targetOf(USER_ZONE9));
     }
 
     @Test
     public void targetIdsOfUnitListsOnlyThatUnitsShards() {
         RouteTableUserShardCatalog catalog = catalog(routeTable());
 
-        assertEquals(Arrays.asList("user_z7.UserData", "user_z8.UserData"), catalog.targetIdsOfUnit(70));
-        assertEquals(Collections.singletonList("user_z9.UserData"), catalog.targetIdsOfUnit(71));
+        assertEquals(Arrays.asList("user_z7.userdata", "user_z8.userdata"), catalog.targetIdsOfUnit(70));
+        assertEquals(Collections.singletonList("user_z9.userdata"), catalog.targetIdsOfUnit(71));
         assertTrue("未登记的单元必须是空列表，不能回落到全部库", catalog.targetIdsOfUnit(99).isEmpty());
     }
 
@@ -62,9 +62,9 @@ public class RouteTableUserShardCatalogTest {
     public void allTargetIdsIsTheUnionOfSingleUserRouting() {
         RouteTableUserShardCatalog catalog = catalog(routeTable());
 
-        assertEquals(Arrays.asList("user_z7.UserData", "user_z8.UserData", "user_z9.UserData"),
+        assertEquals(Arrays.asList("user_z7.userdata", "user_z8.userdata", "user_z9.userdata"),
                 catalog.allTargetIds());
-        assertEquals("默认目标取排序后的第一个", "user_z7.UserData", catalog.defaultTargetId());
+        assertEquals("默认目标取排序后的第一个", "user_z7.userdata", catalog.defaultTargetId());
     }
 
     @Test
@@ -72,12 +72,12 @@ public class RouteTableUserShardCatalogTest {
         Map<String, SqlExecutor> byAlias = new LinkedHashMap<String, SqlExecutor>();
         byAlias.put("user_z7", new InMemorySqlExecutor("user_z7"));
         RouteTableUserShardCatalog catalog = new RouteTableUserShardCatalog(
-                RouteTableUserShardCatalogTest::routeTable, lookup(byAlias), "UserData");
+                RouteTableUserShardCatalogTest::routeTable, lookup(byAlias), "userdata");
 
-        assertSame(byAlias.get("user_z7"), catalog.databaseFor("user_z7.UserData"));
+        assertSame(byAlias.get("user_z7"), catalog.databaseFor("user_z7.userdata"));
 
         try {
-            catalog.databaseFor("user_z99.UserData");
+            catalog.databaseFor("user_z99.userdata");
             fail("没登记的库别名必须抛，不能返回 null");
         } catch (IllegalStateException expected) {
             assertTrue(expected.getMessage().contains("user_z99"));
@@ -104,23 +104,23 @@ public class RouteTableUserShardCatalogTest {
         UserDbRouteTable after = routeTable(Collections.singletonMap(7, "user_new"));
         AtomicReference<UserDbRouteTable> current = new AtomicReference<UserDbRouteTable>(before);
         RouteTableUserShardCatalog catalog = new RouteTableUserShardCatalog(
-                current::get, lookup(executors("user_old", "user_new")), "UserData");
+                current::get, lookup(executors("user_old", "user_new")), "userdata");
 
-        assertEquals("user_old.UserData", catalog.targetOf(USER_ZONE7));
+        assertEquals("user_old.userdata", catalog.targetOf(USER_ZONE7));
         current.set(after);
-        assertEquals("热更换表后必须立刻生效", "user_new.UserData", catalog.targetOf(USER_ZONE7));
+        assertEquals("热更换表后必须立刻生效", "user_new.userdata", catalog.targetOf(USER_ZONE7));
     }
 
     @Test
     public void emptyRouteTableIsRejected() {
         RouteTableUserShardCatalog catalog = new RouteTableUserShardCatalog(
-                UserDbRouteTable::empty, lookup(executors()), "UserData");
+                UserDbRouteTable::empty, lookup(executors()), "userdata");
 
         try {
             catalog.defaultTargetId();
             fail("空路由表没有默认目标，必须抛");
         } catch (IllegalStateException expected) {
-            assertTrue(expected.getMessage().contains("UserData"));
+            assertTrue(expected.getMessage().contains("userdata"));
         }
     }
 
@@ -128,7 +128,7 @@ public class RouteTableUserShardCatalogTest {
 
     private static RouteTableUserShardCatalog catalog(UserDbRouteTable table) {
         return new RouteTableUserShardCatalog(() -> table, lookup(executors(
-                "user_z7", "user_z8", "user_z9")), "UserData");
+                "user_z7", "user_z8", "user_z9")), "userdata");
     }
 
     private static UserDbRouteTable routeTable() {

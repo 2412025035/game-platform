@@ -1,5 +1,6 @@
 package com.zyd.game.gameserver.zone.config;
 
+import com.zyd.game.gameserver.db.TableNames;
 import com.zyd.game.gameserver.db.runtime.Db;
 import com.zyd.game.gameserver.db.runtime.RowVisitor;
 import com.zyd.game.gameserver.log.MainLogger;
@@ -20,14 +21,14 @@ import java.util.Map;
  *
  * <p><b>它负责的三件事</b>：
  * <ol>
- *   <li>读 {@code ZoneResource} + {@code ZoneMergeRecord} → 建 {@link ZoneResourceConfig}；</li>
+ *   <li>读 {@code ZoneUnit} + {@code ZoneMergeRecord} → 建 {@link ZoneUnitConfig}；</li>
  *   <li>读 {@code ZoneConfig} → {@link ZoneConfigRow} 映射 → 挂到单元上（{@code addZoneConfig} 会回填反向链接）；</li>
  *   <li>心跳：把"我在哪、我在线多少人"写进 {@code ZoneState}（{@code REPLACE}，主键 {@code (ZoneId, ImageId)}）。</li>
  * </ol>
  *
  * <p><b>为什么"单元不存在"只打 WARN 不抛</b>：配置里可能先加了区服、后加单元（发布顺序由运维决定），
  * 那一刻起服务是"少一个服"而不是"起不来"。打 WARN 并跳过，比让整台机器起不来更符合线上要求 ——
- * 但 WARN 里必须带 {@code zoneId} / {@code zoneResourceId}，否则没人知道少了哪个服。
+ * 但 WARN 里必须带 {@code zoneId} / {@code zoneUnitId}，否则没人知道少了哪个服。
  *
  * <p><b>为什么没有战区匹配</b>：外部实现在加载末尾调 {@code WarZoneUpdater} 生成战区
  * （{@code cross_zone_matching}，约 2,300 行）。本模块的战区已由 {@code warzone} + {@code server-rpc}
@@ -51,53 +52,53 @@ public final class ZoneLoader implements ZoneConfigSource {
     public static final int DEATH_TIME_SECONDS = HEART_BEAT_PERIOD_SECONDS * 3;
 
     private static final String SELECT_ZONE_ID_TO_RESOURCE_ID =
-            "SELECT ZoneId,ZoneResourceId FROM `ZoneConfig`";
+            "SELECT ZoneId,ZoneUnitId FROM `zoneconfig`";
 
-    private static final String SELECT_ZONE_CONFIG = "SELECT *,NOW() AS NowDateTime FROM `ZoneConfig`";
+    private static final String SELECT_ZONE_CONFIG = "SELECT *,NOW() AS NowDateTime FROM `zoneconfig`";
 
-    private static final String SELECT_ZONE_RESOURCE = "SELECT * FROM `ZoneResource`";
+    private static final String SELECT_ZONE_RESOURCE = "SELECT * FROM `zoneunit`";
 
     /** 节点目录（{@code nodeId → 对外地址}）。归属判断不再比较 host:port，地址只用于回给客户端与互调。 */
-    private static final String SELECT_NODE_CONFIG = "SELECT * FROM `NodeConfig`";
+    private static final String SELECT_NODE_CONFIG = "SELECT * FROM `nodeconfig`";
 
     /** 全量单元 → 归属节点（跨进程投递用；只查两列）。 */
-    private static final String SELECT_UNIT_NODE_ID = "SELECT ZoneResourceId,NodeId FROM `ZoneResource`";
+    private static final String SELECT_UNIT_NODE_ID = "SELECT ZoneUnitId,NodeId FROM `zoneunit`";
 
     /**
      * <b>启用中</b>的区服 → 单元（跨进程投递用）。
      *
      * <p><b>为什么必须带 {@code IsUsing > 0}</b>：已停用但<b>没被合服</b>的区号不该能被路由 ——
-     * 它的玩家登录会被 {@code ZoneResourceConfig#isUserInZone} 拒绝，若这里仍把区号映射到单元，
+     * 它的玩家登录会被 {@code ZoneUnitConfig#isUserInZone} 拒绝，若这里仍把区号映射到单元，
      * 「反查单元」与「能否登录」就会给出两个答案。已合服的老区走合服重定向索引
      * （{@code ZoneRedirectIndex}），不需要这一行。
      */
     private static final String SELECT_ACTIVE_ZONE_ID_TO_RESOURCE_ID =
-            "SELECT ZoneId,ZoneResourceId FROM `ZoneConfig` WHERE `IsUsing` > 0";
+            "SELECT ZoneId,ZoneUnitId FROM `zoneconfig` WHERE `IsUsing` > 0";
 
     /** 全部区服（含 {@code IsUsing=0} 的已合服老区）的开服时间：按「玩家原始区」算开服天数要用。 */
-    private static final String SELECT_ZONE_OPEN_TIME = "SELECT ZoneId, OpenDateTime FROM `ZoneConfig`";
+    private static final String SELECT_ZONE_OPEN_TIME = "SELECT ZoneId, OpenDateTime FROM `zoneconfig`";
 
     private static final String SELECT_ZONE_MERGE_RECORD =
-            "SELECT * FROM `ZoneMergeRecord` ORDER BY `RecordDateTime` ASC";
+            "SELECT * FROM `zonemergerecord` ORDER BY `RecordDateTime` ASC";
 
-    private static final String CREATE_ZONE_MERGE_RECORD = "CREATE TABLE IF NOT EXISTS `ZoneMergeRecord`"
+    private static final String CREATE_ZONE_MERGE_RECORD = "CREATE TABLE IF NOT EXISTS `zonemergerecord`"
             + "(`TaskIdentifier` varchar(50) NOT NULL,`RecordDateTime` datetime NOT NULL,"
             + "`FromZoneRIds` varchar(5000) NOT NULL,`ToZoneRId` int(10) unsigned NOT NULL,"
             + "`ToZoneIds` varchar(5000) NOT NULL,`FromZoneIds` varchar(5000) NOT NULL,"
             + "`EnableActivity` tinyint(3) unsigned NOT NULL DEFAULT '1',"
             + "PRIMARY KEY (`TaskIdentifier`)) ENGINE=InnoDB DEFAULT CHARSET=utf8";
 
-    private static final String INSERT_ZONE_MERGE_RECORD = "INSERT INTO `ZoneMergeRecord`"
+    private static final String INSERT_ZONE_MERGE_RECORD = "INSERT INTO `zonemergerecord`"
             + "(`TaskIdentifier`,`RecordDateTime`,`FromZoneRIds`,`ToZoneRId`,`ToZoneIds`,`FromZoneIds`)"
             + "VALUES(?,?,?,?,?,?)";
 
     private static final String DELETE_ZONE_MERGE_RECORD =
-            "DELETE FROM `ZoneMergeRecord` WHERE `TaskIdentifier`=?";
+            "DELETE FROM `zonemergerecord` WHERE `TaskIdentifier`=?";
 
-    private static final String REPLACE_ZONE_STATE = "REPLACE `ZoneState`"
+    private static final String REPLACE_ZONE_STATE = "REPLACE `zonestate`"
             + "(ZoneId, ImageId, Host, Port, CurUserCount, MaxUserCount, LatestHit)VALUES(?,?,?,?,?,?,NOW())";
 
-    /** 资源库（{@code ZoneConfig} / {@code ZoneResource} / {@code ZoneMergeRecord}）。 */
+    /** 资源库（{@code ZoneConfig} / {@code ZoneUnit} / {@code ZoneMergeRecord}）。 */
     private final Db db;
 
     /** 听诊器库（{@code ZoneState}：心跳）。与资源库可以是同一台。 */
@@ -112,13 +113,13 @@ public final class ZoneLoader implements ZoneConfigSource {
         this.stethoscopeDb = stethoscopeDb;
     }
 
-    /** {@code zoneId → zoneResourceId} 的轻量映射（只查两列，用于不需要完整配置的场景）。 */
-    public Map<Integer, Integer> loadZoneId2ZoneResourceIdMap() {
+    /** {@code zoneId → zoneUnitId} 的轻量映射（只查两列，用于不需要完整配置的场景）。 */
+    public Map<Integer, Integer> loadZoneId2ZoneUnitIdMap() {
         Map<Integer, Integer> result = new HashMap<Integer, Integer>();
         db.getMasterDbCommands().executeQuery(SELECT_ZONE_ID_TO_RESOURCE_ID, new RowVisitor() {
             @Override
             public void visitRow(ResultSet resultSet) throws SQLException {
-                result.put(resultSet.getInt("ZoneId"), resultSet.getInt("ZoneResourceId"));
+                result.put(resultSet.getInt("ZoneId"), resultSet.getInt("ZoneUnitId"));
             }
         });
         return result;
@@ -136,7 +137,7 @@ public final class ZoneLoader implements ZoneConfigSource {
         db.getMasterDbCommands().executeQuery(SELECT_ACTIVE_ZONE_ID_TO_RESOURCE_ID, new RowVisitor() {
             @Override
             public void visitRow(ResultSet resultSet) throws SQLException {
-                result.put(resultSet.getInt("ZoneId"), resultSet.getInt("ZoneResourceId"));
+                result.put(resultSet.getInt("ZoneId"), resultSet.getInt("ZoneUnitId"));
             }
         });
         return result;
@@ -145,7 +146,7 @@ public final class ZoneLoader implements ZoneConfigSource {
     /**
      * 全量「单元 → 节点」（跨进程投递用）。
      *
-     * <p><b>为什么单独一条轻量 SQL</b>：{@link #loadZoneResourceConfigMap()} 会连带读合服记录、
+     * <p><b>为什么单独一条轻量 SQL</b>：{@link #loadZoneUnitConfigMap()} 会连带读合服记录、
      * 建配置对象；跨进程路由只需要 {@code NodeId} 一个整数。
      */
     @Override
@@ -154,7 +155,7 @@ public final class ZoneLoader implements ZoneConfigSource {
         db.getMasterDbCommands().executeQuery(SELECT_UNIT_NODE_ID, new RowVisitor() {
             @Override
             public void visitRow(ResultSet resultSet) throws SQLException {
-                result.put(resultSet.getInt("ZoneResourceId"), resultSet.getInt("NodeId"));
+                result.put(resultSet.getInt("ZoneUnitId"), resultSet.getInt("NodeId"));
             }
         });
         return result;
@@ -183,7 +184,7 @@ public final class ZoneLoader implements ZoneConfigSource {
 
     /** 合服记录（按记录时间升序；表不存在时返回空列表而不是抛）。 */
     public List<ZoneMergeRecord> loadZoneMergeRecordList() {
-        if (!tableExists(db, "ZoneMergeRecord")) {
+        if (!tableExists(db, "zonemergerecord")) {
             return Collections.emptyList();
         }
         final List<ZoneMergeRecord> result = new ArrayList<ZoneMergeRecord>();
@@ -236,23 +237,23 @@ public final class ZoneLoader implements ZoneConfigSource {
         return Collections.unmodifiableList(result);
     }
 
-    /** 合服单元配置（{@code zoneResourceId → 配置}），合服记录已按目标单元过滤好。 */
-    public Map<Integer, ZoneResourceConfig> loadZoneResourceConfigMap() {
+    /** 合服单元配置（{@code zoneUnitId → 配置}），合服记录已按目标单元过滤好。 */
+    public Map<Integer, ZoneUnitConfig> loadZoneUnitConfigMap() {
         List<ZoneMergeRecord> mergeRecords = loadZoneMergeRecordList();
-        final List<ZoneResourceRow> rows = new ArrayList<ZoneResourceRow>();
+        final List<ZoneUnitRow> rows = new ArrayList<ZoneUnitRow>();
         db.getMasterDbCommands().executeQuery(SELECT_ZONE_RESOURCE, new RowVisitor() {
             @Override
             public void visitRow(ResultSet resultSet) throws SQLException {
-                rows.add(new ZoneResourceRow(
-                        resultSet.getInt("ZoneResourceId"),
+                rows.add(new ZoneUnitRow(
+                        resultSet.getInt("ZoneUnitId"),
                         resultSet.getInt("NodeId"),
                         resultSet.getString("ZoneDbName"),
                         resultSet.getString("RedisNodeNames")));
             }
         });
-        Map<Integer, ZoneResourceConfig> result = new HashMap<Integer, ZoneResourceConfig>(rows.size());
-        for (ZoneResourceRow row : rows) {
-            result.put(row.zoneResourceId, new ZoneResourceConfig(row.zoneResourceId, row.zoneDbName,
+        Map<Integer, ZoneUnitConfig> result = new HashMap<Integer, ZoneUnitConfig>(rows.size());
+        for (ZoneUnitRow row : rows) {
+            result.put(row.zoneUnitId, new ZoneUnitConfig(row.zoneUnitId, row.zoneDbName,
                     row.redisNodeNames, mergeRecords, row.nodeId));
         }
         return result;
@@ -284,7 +285,7 @@ public final class ZoneLoader implements ZoneConfigSource {
      */
     @Override
     public List<ZoneConfig> loadZoneConfigList(boolean ignoreNotUsing) {
-        Map<Integer, ZoneResourceConfig> resources = loadZoneResourceConfigMap();
+        Map<Integer, ZoneUnitConfig> resources = loadZoneUnitConfigMap();
         final List<ZoneConfig> all = new ArrayList<ZoneConfig>();
         db.getMasterDbCommands().executeQuery(SELECT_ZONE_CONFIG, new RowVisitor() {
             @Override
@@ -298,11 +299,11 @@ public final class ZoneLoader implements ZoneConfigSource {
             if (ignoreNotUsing && !zoneConfig.isUsing()) {
                 continue;
             }
-            ZoneResourceConfig resource = resources.get(zoneConfig.getZoneResourceId());
+            ZoneUnitConfig resource = resources.get(zoneConfig.getZoneUnitId());
             if (resource == null) {
                 // 只 WARN 不抛：少一个服 vs 整台机器起不来，线上要前者。
-                MainLogger.defaultLog.warn("<ZoneLoader> 区服引用的合服单元不存在，该服本次不加载：zoneId={} zoneName={} zoneResourceId={}",
-                        zoneConfig.getZoneId(), zoneConfig.getName(), zoneConfig.getZoneResourceId());
+                MainLogger.defaultLog.warn("<ZoneLoader> 区服引用的合服单元不存在，该服本次不加载：zoneId={} zoneName={} zoneUnitId={}",
+                        zoneConfig.getZoneId(), zoneConfig.getName(), zoneConfig.getZoneUnitId());
                 continue;
             }
             resource.addZoneConfig(zoneConfig);
@@ -343,7 +344,7 @@ public final class ZoneLoader implements ZoneConfigSource {
     public void insertZoneMergeRecord(String taskIdentifier, Date recordDateTime,
                                       List<Integer> fromZoneRIdList, int toZoneRId,
                                       List<Integer> toZoneIdList, List<Integer> fromZoneIdList) {
-        if (!tableExists(db, "ZoneMergeRecord")) {
+        if (!tableExists(db, "zonemergerecord")) {
             db.getMasterDbCommands().executeCommand(CREATE_ZONE_MERGE_RECORD);
         }
         db.getMasterDbCommands().executeCommand(INSERT_ZONE_MERGE_RECORD, new Object[] {
@@ -353,7 +354,7 @@ public final class ZoneLoader implements ZoneConfigSource {
 
     /** 删除一条合服记录（表不存在时是空操作）。 */
     public void deleteZoneMergeRecord(String taskIdentifier) {
-        if (!tableExists(db, "ZoneMergeRecord")) {
+        if (!tableExists(db, "zonemergerecord")) {
             return;
         }
         db.getMasterDbCommands().executeCommand(DELETE_ZONE_MERGE_RECORD, new Object[] {taskIdentifier});
@@ -380,6 +381,9 @@ public final class ZoneLoader implements ZoneConfigSource {
      * 而且它只依赖当前连接的库，不需要额外的元数据权限。
      */
     private static boolean tableExists(Db db, String tableName) {
+        // 入口就要求小写：lctn=0 下 SHOW TABLES LIKE 是大小写敏感的，驼峰会被判成「表不存在」
+        // 而静默跳过（合服记录被当成没这张表）。让它当场失败，比悄悄少读一段数据好查得多。
+        TableNames.requireLowerSnakeCase(tableName, "ZoneLoader.tableExists");
         final String[] found = new String[1];
         db.getMasterDbCommands().executeQuery("SHOW TABLES LIKE '" + tableName + "'", new RowVisitor() {
             @Override
@@ -390,10 +394,10 @@ public final class ZoneLoader implements ZoneConfigSource {
         return found[0] != null && !found[0].isEmpty();
     }
 
-    /** {@code ZoneResource} 一行（内部用；不暴露成公共类型，避免又多一个"配置类"）。 */
-    private static final class ZoneResourceRow {
+    /** {@code ZoneUnit} 一行（内部用；不暴露成公共类型，避免又多一个"配置类"）。 */
+    private static final class ZoneUnitRow {
 
-        private final int zoneResourceId;
+        private final int zoneUnitId;
 
         private final int nodeId;
 
@@ -401,8 +405,8 @@ public final class ZoneLoader implements ZoneConfigSource {
 
         private final String redisNodeNames;
 
-        ZoneResourceRow(int zoneResourceId, int nodeId, String zoneDbName, String redisNodeNames) {
-            this.zoneResourceId = zoneResourceId;
+        ZoneUnitRow(int zoneUnitId, int nodeId, String zoneDbName, String redisNodeNames) {
+            this.zoneUnitId = zoneUnitId;
             this.nodeId = nodeId;
             this.zoneDbName = zoneDbName;
             this.redisNodeNames = redisNodeNames;
@@ -434,7 +438,7 @@ public final class ZoneLoader implements ZoneConfigSource {
      * （{@code String.split} 的语义）。配置里多一个逗号会得到一个空串，
      * 这比静默丢更能暴露写错。
      *
-     * <p><b>为什么不再读 {@code HostPort4*}</b>：本机归属改由 {@code ZoneResource.NodeId} 决定
+     * <p><b>为什么不再读 {@code HostPort4*}</b>：本机归属改由 {@code ZoneUnit.NodeId} 决定
      * （见 {@code LocalZoneMatcher#byNodeId}）。{@code HostPort4MainServer} 那条「逐字比较 host:port」
      * 的口径已经删除 —— 地址属于部署数据，不该决定区服归属。
      *
@@ -449,14 +453,14 @@ public final class ZoneLoader implements ZoneConfigSource {
          * 把当前行读成一个 {@link ZoneConfig}。
          *
          * <p>返回对象的合服单元链接<b>还没设</b>（{@code getResourceConfig() == null}）——
-         * 加载器在建好单元配置之后调 {@link ZoneConfig#setResourceConfig(ZoneResourceConfig)} 回填。
+         * 加载器在建好单元配置之后调 {@link ZoneConfig#setResourceConfig(ZoneUnitConfig)} 回填。
          *
          * @param resultSet 定位在目标行上的结果集（列名大小写不敏感）
          */
         static ZoneConfig from(ResultSet resultSet) throws SQLException {
             int zoneId = resultSet.getInt("ZoneId");
             String zoneName = resultSet.getString("Name");
-            int zoneResourceId = resultSet.getInt("ZoneResourceId");
+            int zoneUnitId = resultSet.getInt("ZoneUnitId");
             Date openDateTime = resultSet.getTimestamp("OpenDateTime");
             boolean using = resultSet.getInt("IsUsing") > 0;
 
@@ -484,7 +488,7 @@ public final class ZoneLoader implements ZoneConfigSource {
                     splitKeepEmpty(resultSet.getString("Tags"), "#"));
             int batchId = resultSet.getInt("BatchId");
 
-            return new ZoneConfig(zoneId, zoneName, zoneDisplayId, zoneResourceId,
+            return new ZoneConfig(zoneId, zoneName, zoneDisplayId, zoneUnitId,
                     openDateTime, using, enableLimitRegister,
                     curRegisterCount, maxRegisterCount, maxOnlineCount,
                     displayStartDateTime, displayEndDateTime,

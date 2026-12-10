@@ -8,6 +8,7 @@ import java.util.Optional;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
+import com.zyd.game.gameserver.db.TableNames;
 import com.zyd.game.gameserver.db.runtime.DbManager;
 import com.zyd.game.gameserver.zone.config.UserDbRouteTable;
 import com.zyd.game.jdbc.SqlExecutor;
@@ -38,17 +39,14 @@ public final class RouteTableUserShardCatalog implements UserShardCatalog {
     /**
      * @param routeTableSupplier 当前路由表（随热更整份替换；不能返回 {@code null}）
      * @param executorLookup     库别名 → 数据层（生产传 {@code DbManager::asSqlExecutor}）
-     * @param tableName          表名（写进目标标识；允许历史驼峰表名）
+     * @param tableName 表名（写进目标标识；<b>必须全小写下划线</b>，见 {@link TableNames}）
      */
     public RouteTableUserShardCatalog(Supplier<UserDbRouteTable> routeTableSupplier,
                                       Function<String, SqlExecutor> executorLookup,
                                       String tableName) {
         this.routeTableSupplier = Objects.requireNonNull(routeTableSupplier, "routeTableSupplier 不能为 null");
         this.executorLookup = Objects.requireNonNull(executorLookup, "executorLookup 不能为 null");
-        if (tableName == null || tableName.isBlank()) {
-            throw new IllegalArgumentException("tableName 不能为空：它是目标标识的一部分");
-        }
-        this.tableName = tableName.trim();
+        this.tableName = TableNames.requireLowerSnakeCase(tableName, "RouteTableUserShardCatalog");
     }
 
     /** 生产装配：执行器走 {@link DbManager}（懒建池、与库共享同一连接池）。 */

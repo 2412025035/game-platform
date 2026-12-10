@@ -16,7 +16,13 @@ import java.util.Set;
 import java.util.concurrent.locks.ReentrantLock;
 
 /**
- * <b>合服单元配置</b>（资源库 {@code ZoneResource} 一行 + 该单元的合服记录）。
+ * <b>合服单元配置</b>（资源库 {@code zoneunit} 表一行 + 该单元的合服记录）。
+ * <p>
+ * <b>命名（2026-12-10 统一）</b>：Java 类、DB 表、列都用 {@code unit} 一套词 ——
+ * 类 {@code ZoneUnitConfig} / 表 {@code zoneunit} / 列 {@code ZoneUnitId}，
+ * 与 {@code UnitPlacement} / {@code game_unit_lease} / {@code unitId} 一致。
+ * 历史名 {@code ZoneResource} / {@code ZoneResourceId} 已全仓清除；
+ * 已有库执行 {@code db/history/2026-12-10/99-rename-zone-resource-to-zone-unit.sql}。
  *
  * <p><b>它回答两个问题</b>：这个单元用哪个区服库（{@link #getZoneDbName()}，取库走
  * {@code zone.storage.ZoneShardRouter}）、用哪些 Redis 节点
@@ -38,17 +44,17 @@ import java.util.concurrent.locks.ReentrantLock;
  * 要么是本单元活着的区服，要么是合服记录里并入本单元的老区。不再读 {@code UserIdRanges}
  * 区间列 —— 那一列与"玩家永远落 {@code user_z<originZoneId>}"的新模型是两套说法。
  *
- * <p><b>与运行期对象的关系</b>：本类是配置，{@code ZoneResource} 是运行期对象（在线用户、服级变量）。
- * 热更时本类整体替换；运行期对象只在 {@link #isStructurallyConsistent(ZoneResourceConfig)} 为 {@code false} 时重建。
+ * <p><b>与运行期对象的关系</b>：本类是配置，{@code ZoneUnit} 是运行期对象（在线用户、服级变量）。
+ * 热更时本类整体替换；运行期对象只在 {@link #isStructurallyConsistent(ZoneUnitConfig)} 为 {@code false} 时重建。
  *
  * <p><b>并发</b>：字段在构造期写入、之后只读（{@code zoneConfigList} 是 {@code volatile}，
  * 因为加载器先建单元再回填区服）。读路径不加锁。
  */
-public final class ZoneResourceConfig implements Serializable {
+public final class ZoneUnitConfig implements Serializable {
 
     private static final long serialVersionUID = 3906906223332738789L;
 
-    private final int zoneResourceId;
+    private final int zoneUnitId;
 
     private final int nodeId;
 
@@ -75,30 +81,30 @@ public final class ZoneResourceConfig implements Serializable {
     private volatile List<ZoneConfig> zoneConfigList = new ArrayList<ZoneConfig>();
 
     /**
-     * @param zoneResourceId 合服单元 id
+     * @param zoneUnitId 合服单元 id
      * @param zoneDbName     区服库名（同时是隔离域标识）
      * @param redisNodeNames 节点名列表（逗号分隔，名字形如 {@code 用途_节点}）
      * @param allMergeRecords 全量合服记录（本类只保留 {@code toZoneRId == 本单元} 的那些）
      */
-    public ZoneResourceConfig(int zoneResourceId, String zoneDbName,
+    public ZoneUnitConfig(int zoneUnitId, String zoneDbName,
                               String redisNodeNames, List<ZoneMergeRecord> allMergeRecords) {
-        this(zoneResourceId, zoneDbName, redisNodeNames, allMergeRecords, 0);
+        this(zoneUnitId, zoneDbName, redisNodeNames, allMergeRecords, 0);
     }
 
     /**
-     * @param nodeId 本单元归属的节点 id（{@code ZoneResource.NodeId}，&gt; 0）。
+     * @param nodeId 本单元归属的节点 id（{@code ZoneUnit.NodeId}，&gt; 0）。
      *               <b>归属判断的唯一依据</b>：同一个单元只可能属于一个节点 ——
      *               这正是「同单元拆进程」在 schema 层被杜绝的地方。
      *               0 表示「还没回填」，这种单元不会被视为任何节点的本地区服（fail-closed）。
      */
-    public ZoneResourceConfig(int zoneResourceId, String zoneDbName,
+    public ZoneUnitConfig(int zoneUnitId, String zoneDbName,
                               String redisNodeNames, List<ZoneMergeRecord> allMergeRecords, int nodeId) {
-        this.zoneResourceId = zoneResourceId;
+        this.zoneUnitId = zoneUnitId;
         this.nodeId = nodeId;
         this.zoneDbName = zoneDbName;
         this.redisNodeNameList = parseDistinctTrimmed(redisNodeNames, ",");
         this.redisNodeTypeNameMap = buildRedisNodeTypeNameMap(this.redisNodeNameList);
-        this.zoneMergeRecordList = filterMergeRecords(zoneResourceId, allMergeRecords);
+        this.zoneMergeRecordList = filterMergeRecords(zoneUnitId, allMergeRecords);
         this.mergedAwayZoneIdSet = collectMergedAwayZoneIds(this.zoneMergeRecordList);
     }
 
@@ -117,13 +123,13 @@ public final class ZoneResourceConfig implements Serializable {
         return Collections.unmodifiableSet(result);
     }
 
-    private static List<ZoneMergeRecord> filterMergeRecords(int zoneResourceId, List<ZoneMergeRecord> all) {
+    private static List<ZoneMergeRecord> filterMergeRecords(int zoneUnitId, List<ZoneMergeRecord> all) {
         if (all == null || all.isEmpty()) {
             return Collections.emptyList();
         }
         List<ZoneMergeRecord> result = new ArrayList<ZoneMergeRecord>();
         for (ZoneMergeRecord record : all) {
-            if (record != null && record.toZoneRId == zoneResourceId) {
+            if (record != null && record.toZoneRId == zoneUnitId) {
                 result.add(record);
             }
         }
@@ -202,12 +208,12 @@ public final class ZoneResourceConfig implements Serializable {
         }
     }
 
-    public int getZoneResourceId() {
-        return zoneResourceId;
+    public int getZoneUnitId() {
+        return zoneUnitId;
     }
 
     /**
-     * 本单元归属的节点 id（{@code ZoneResource.NodeId}）。
+     * 本单元归属的节点 id（{@code ZoneUnit.NodeId}）。
      *
      * <p><b>0 的含义</b>：还没回填。归属判断（{@code LocalZoneMatcher#byNodeId}）不会把 0 当成任何节点，
      * 所以这类单元在本机永远不会被加载 —— 宁可「一个区服都没起来」并打出诊断，也不猜一个节点。
@@ -236,9 +242,9 @@ public final class ZoneResourceConfig implements Serializable {
     public RedisNode getRedisNode(String redisNodeType) {
         String redisNodeName = redisNodeTypeNameMap.get(redisNodeType);
         if (redisNodeName == null) {
-            throw new IllegalStateException("<ZoneResourceConfig> 找不到该用途的 Redis 节点：redisNodeType="
+            throw new IllegalStateException("<ZoneUnitConfig> 找不到该用途的 Redis 节点：redisNodeType="
                     + redisNodeType + "，已配置的用途=" + redisNodeTypeNameMap.keySet()
-                    + "，zoneResourceId=" + zoneResourceId);
+                    + "，zoneUnitId=" + zoneUnitId);
         }
         return RedisManager.instance().getRedisNode(redisNodeName);
     }
@@ -361,19 +367,19 @@ public final class ZoneResourceConfig implements Serializable {
      * 单元本身不需要为此重建。早先把它纳入比较，导致"给单元加一个服"会把同单元其它服全部踢下线。
      *
      * <p><b>不比 {@code zoneMergeRecordList}</b>：合服记录是派生信息，真正决定归属的是
-     * 区服的 {@code ZoneResourceId} / {@code IsUsing} —— 真实合服改了那两者自然会触发重建；
+     * 区服的 {@code ZoneUnitId} / {@code IsUsing} —— 真实合服改了那两者自然会触发重建；
      * 而"只补一条统计记录"不该踢人。记录变化仍由 {@code ZoneMergeRecordDiff} 打 WARN 并回调
      * {@code onMergeRecordsChanged}，只是不再因此重建。
      */
-    public boolean isStructurallyConsistent(ZoneResourceConfig other) {
+    public boolean isStructurallyConsistent(ZoneUnitConfig other) {
         if (this == other) {
             return true;
         }
         if (other == null) {
             return false;
         }
-        ZoneResourceConfig that = other;
-        return zoneResourceId == that.zoneResourceId
+        ZoneUnitConfig that = other;
+        return zoneUnitId == that.zoneUnitId
                 && nodeId == that.nodeId
                 && Objects.equals(zoneDbName, that.zoneDbName)
                 && redisNodeNameList.equals(that.redisNodeNameList);
@@ -381,7 +387,7 @@ public final class ZoneResourceConfig implements Serializable {
 
     @Override
     public String toString() {
-        return "ZoneResourceConfig[zoneResourceId=" + zoneResourceId
+        return "ZoneUnitConfig[zoneUnitId=" + zoneUnitId
                 + ", nodeId=" + nodeId
                 + ", zoneDbName=" + zoneDbName
                 + ", zoneIdList=" + getZoneIdList()

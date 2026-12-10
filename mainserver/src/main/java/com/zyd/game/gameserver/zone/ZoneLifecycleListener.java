@@ -53,11 +53,11 @@ public interface ZoneLifecycleListener {
     }
 
     /** 本轮新建的合服单元已就绪（已挂运行期对象、已进入索引）。 */
-    default void onUnitReady(ZoneResource unit) {
+    default void onUnitReady(ZoneUnit unit) {
     }
 
     /** 本轮即将销毁该合服单元（销毁动作开始之前，对象仍在索引里）。 */
-    default void onUnitWillDestroy(ZoneResource unit) {
+    default void onUnitWillDestroy(ZoneUnit unit) {
     }
 
     /**

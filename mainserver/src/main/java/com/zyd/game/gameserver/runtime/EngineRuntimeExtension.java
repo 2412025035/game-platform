@@ -64,7 +64,7 @@ import com.zyd.game.gameserver.warzone.WarZoneRuntime;
 import com.zyd.game.gameserver.writebehind.FlushRuntime;
 import com.zyd.game.gameserver.writebehind.GameParamsFlushSource;
 import com.zyd.game.gameserver.zone.NodeIdConfig;
-import com.zyd.game.gameserver.zone.ZoneResource;
+import com.zyd.game.gameserver.zone.ZoneUnit;
 import com.zyd.game.gameserver.zone.ZoneService;
 import com.zyd.game.gameserver.zone.placement.DrainCoordinator;
 import com.zyd.game.gameserver.zone.placement.JdbcPlacementLeaseWriter;
@@ -160,7 +160,7 @@ public final class EngineRuntimeExtension extends Extension {
      * 合服单元归属快照（P0 只读）；{@code null} = 没起来（区服还没加载完等）。
      *
      * <p>它先于 {@link #startPeerService()} 安装：按用户投递的路由要读它。
-     * 没起来时路由回落到静态 {@code ZoneResource.NodeId}，行为与 P0 之前一致。
+     * 没起来时路由回落到静态 {@code ZoneUnit.NodeId}，行为与 P0 之前一致。
      */
     private PlacementRuntime placementRuntime;
 
@@ -465,7 +465,7 @@ public final class EngineRuntimeExtension extends Extension {
      * 装归属快照（P0 只读）：静态来源 + 周期刷新。
      *
      * <p><b>为什么失败不阻止启动</b>：P0 不改行为；归属读不到时路由回落到静态
-     * {@code ZoneResource.NodeId}，与接入前完全一致。失败要可见（ERROR），但不能让一次
+     * {@code ZoneUnit.NodeId}，与接入前完全一致。失败要可见（ERROR），但不能让一次
      * 资源库抖动把整个进程挡在门外。
      *
      * <p><b>为什么先于 {@link #startPeerService()}</b>：按用户投递的路由在
@@ -486,7 +486,7 @@ public final class EngineRuntimeExtension extends Extension {
             startDrain(runtime, resourceDb);
             placementRuntime = runtime;
             EngineLogger.defaultLog.info("<EngineRuntimeExtension> 归属快照已启动：source={} localNodeId={} "
-                            + "refreshMs={}（按合服单元归属，不按用户；无租约行时回落 ZoneResource.NodeId；"
+                            + "refreshMs={}（按合服单元归属，不按用户；无租约行时回落 ZoneUnit.NodeId；"
                             + "管理命令 placement_info 可查）",
                     source.name(), localNodeId, PLACEMENT_REFRESH_INTERVAL_MS);
         } catch (RuntimeException e) {
@@ -514,7 +514,7 @@ public final class EngineRuntimeExtension extends Extension {
     }
 
     /**
-     * 归属来源：优先「{@code ZoneResource.NodeId} + {@code game_unit_lease}」，
+     * 归属来源：优先「{@code ZoneUnit.NodeId} + {@code game_unit_lease}」，
      * 资源库不可用时退回纯静态。
      *
      * <p>表不存在不算失败：{@link LeaseAwarePlacementSource} 会回落到静态归属并打一条 INFO，
@@ -540,7 +540,7 @@ public final class EngineRuntimeExtension extends Extension {
     private void startDrain(PlacementRuntime runtime, Db resourceDb) {
         int localNodeId = runtime.localNodeId();
         DrainCoordinator.UnitViews unitViews = unitId -> {
-            ZoneResource unit = ZoneService.instance.getZoneResourceSilently(unitId);
+            ZoneUnit unit = ZoneService.instance.getZoneUnitSilently(unitId);
             if (unit == null) {
                 return null;
             }
@@ -581,7 +581,8 @@ public final class EngineRuntimeExtension extends Extension {
             }
         };
         DrainCoordinator coordinator = new DrainCoordinator(localNodeId, unitViews, flush, writer,
-                runtime.stats(), DrainCoordinator.Config.defaults(), System::currentTimeMillis, events);
+                runtime.stats(), DrainCoordinator.Config.defaults(), System::currentTimeMillis, events,
+                unitId -> com.zyd.game.gameserver.zone.ZoneService.instance.handoverUnit(unitId));
         drainCoordinator = coordinator;
         drainScheduler = Executors.newSingleThreadScheduledExecutor(runnable -> {
             Thread thread = new Thread(runnable, "<drain-coordinator>");
@@ -904,7 +905,7 @@ public final class EngineRuntimeExtension extends Extension {
      * 拓扑不可用就只问本地。
      *
      * <p><b>为什么不再看配置文件是否存在</b>：路由需要的信息全部在资源库（{@code ZoneConfig} /
-     * {@code ZoneResource} / {@code nodeconfig}）。要求运维额外维护一份「区 → 机器」的表，
+     * {@code ZoneUnit} / {@code nodeconfig}）。要求运维额外维护一份「区 → 机器」的表，
      * 只会让「配了但配错」变成「GM 踢人报不在线」。配置文件现在只剩三件事：
      * 可选候选清单（解析失败时兜底）、单次超时、互调口令。
      *

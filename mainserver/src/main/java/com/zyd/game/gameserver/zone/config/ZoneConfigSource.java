@@ -79,19 +79,19 @@ public interface ZoneConfigSource {
      * <p><b>默认空</b>：单测替身 / 单进程部署不提供时，快照退化成「只有本机区服」的视图 ——
      * 本机玩家照样能路由，跨进程目标会被报成 {@code UNKNOWN_LOCATION}（而不是猜一个节点）。
      *
-     * @return {@code ZoneId → ZoneResourceId}；没有时返回空 Map（不要返回 {@code null}）
+     * @return {@code ZoneId → ZoneUnitId}；没有时返回空 Map（不要返回 {@code null}）
      */
     default Map<Integer, Integer> loadZoneIdToUnitIdMap() {
         return Collections.emptyMap();
     }
 
     /**
-     * <b>全量</b>「合服单元 → 归属节点」（{@code ZoneResource.NodeId}，跨进程）。
+     * <b>全量</b>「合服单元 → 归属节点」（{@code ZoneUnit.NodeId}，跨进程）。
      *
      * <p><b>默认空</b>：理由同 {@link #loadZoneIdToUnitIdMap()}。{@code NodeId=0} 表示还没回填，
      * 消费方必须把它当成「查不到地址」，不能当成一个真实节点。
      *
-     * @return {@code ZoneResourceId → NodeId}；没有时返回空 Map（不要返回 {@code null}）
+     * @return {@code ZoneUnitId → NodeId}；没有时返回空 Map（不要返回 {@code null}）
      */
     default Map<Integer, Integer> loadUnitIdToNodeIdMap() {
         return Collections.emptyMap();

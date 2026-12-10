@@ -47,7 +47,7 @@ public class UserServiceShardScanTest {
         executors.put("user_z8", zone8);
         executors.put("user_z9", zone9);
         UserDbRouteTable table = routeTable();
-        catalog = new RouteTableUserShardCatalog(() -> table, executors::get, "UserData");
+        catalog = new RouteTableUserShardCatalog(() -> table, executors::get, "userdata");
     }
 
     @Test

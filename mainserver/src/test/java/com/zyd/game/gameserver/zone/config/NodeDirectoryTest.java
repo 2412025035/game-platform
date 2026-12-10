@@ -16,7 +16,7 @@ import org.junit.Test;
  * {@link NodeDirectory} 的口径（纯逻辑）。
  *
  * <h2>为什么值得单独测</h2>
- * 归属改成 {@code ZoneResource.NodeId} 之后，nodeId 只是一个整数 —— 客户端要连的
+ * 归属改成 {@code ZoneUnit.NodeId} 之后，nodeId 只是一个整数 —— 客户端要连的
  * {@code host:port} 全从这里查。两类错误都不会抛异常：
  * <ul>
  *   <li><b>tcp 与 peer 混用</b>：把客户端引到互调端点（协议不同，握手失败）；</li>

@@ -18,7 +18,7 @@ import com.zyd.game.gameserver.zone.placement.UnitPlacement;
  *
  * <h2>为什么不再需要运维手填 {@code zonePeers}</h2>
  * 玩家 id 自带十进制区号前缀（{@code userId = originZoneId * 10_000_000 + seq}），
- * 区号 → 单元来自拓扑快照，单元 → 节点来自 {@code ZoneResource.NodeId}，节点 → 地址来自
+ * 区号 → 单元来自拓扑快照，单元 → 节点来自 {@code ZoneUnit.NodeId}，节点 → 地址来自
  * {@code nodeconfig}。这四步都有唯一真源，再维护一份「区 → 机器」的手工表只会漂移 ——
  * 而漂移的表现是「GM 踢人报不在线，人其实在线」。
  *
@@ -42,7 +42,7 @@ import com.zyd.game.gameserver.zone.placement.UnitPlacement;
  * <h2>归属快照优先（P0 只读）</h2>
  * 有 {@code PlacementSnapshot} 时先问它：{@code ACTIVE} / {@code DRAINING} / {@code FLUSHED}
  * 按它给的 {@code ownerNodeId} 路由；{@code FENCED} / 无主直接报 {@code NOT_OWNER}，
- * <b>不回落到静态 {@code ZoneResource.NodeId}</b>（静态可能还指着已失权的旧主）。
+ * <b>不回落到静态 {@code ZoneUnit.NodeId}</b>（静态可能还指着已失权的旧主）。
  * 没有该单元的快照记录时才走静态口径，并计入 {@code routedToStaticFallback}。
  *
  * <p><b>并发</b>：不可变（final 字段），可跨线程共享；两个 {@code Supplier} 必须线程安全。
@@ -58,7 +58,7 @@ public final class ZoneUserCallRouter implements UserCallRouter {
     /**
      * 归属快照明确表示该单元当前不可路由（{@code FENCED} / 无主）。
      *
-     * <p><b>为什么不回落到静态 {@code ZoneResource.NodeId}</b>：静态口径可能还指着旧主，
+     * <p><b>为什么不回落到静态 {@code ZoneUnit.NodeId}</b>：静态口径可能还指着旧主，
      * 而旧主已经被栅栏（fence）停写。回落等于把流量送回一个明确失权的进程，
      * 症状是「调用成功发出、对端一直拒绝」，比直接报 {@code NOT_OWNER} 难查。
      */
@@ -79,7 +79,7 @@ public final class ZoneUserCallRouter implements UserCallRouter {
     private final PlacementStats placementStats;
 
     /**
-     * 旧口径：没有归属快照，按 {@code ZoneResource.NodeId} 推导（P0 默认行为）。
+     * 旧口径：没有归属快照，按 {@code ZoneUnit.NodeId} 推导（P0 默认行为）。
      *
      * @param snapshots     当前拓扑快照的提供者（不能返回 {@code null}；热更后要能看到新快照）
      * @param localNodeId   本进程节点 id（{@code NodeIdConfig}）；{@code <= 0} = 未知
@@ -130,7 +130,7 @@ public final class ZoneUserCallRouter implements UserCallRouter {
 
         // 归属快照优先：它回答「这个单元现在归谁、还能不能接流量」。
         // UNKNOWN（控制面还没结论 / 节点 id 未回填）按「没有归属快照」处理，回落到静态口径 ——
-        // 这样 P0 对 ZoneResource.NodeId=0 的结论与接入前一致（NO_ROUTE，而不是 NOT_OWNER）。
+        // 这样 P0 对 ZoneUnit.NodeId=0 的结论与接入前一致（NO_ROUTE，而不是 NOT_OWNER）。
         UnitPlacement placement = placementOf(unit);
         if (placement != null && placement.state() != PlacementState.UNKNOWN) {
             if (placementStats != null) {
@@ -163,7 +163,7 @@ public final class ZoneUserCallRouter implements UserCallRouter {
             throw new NoRouteException(REASON_NO_ROUTE,
                     "userId=" + userId + " originZoneId=" + originZoneId + " unitId=" + unit
                             + " nodeId=" + (nodeId.isPresent() ? String.valueOf(nodeId.getAsInt()) : "未登记")
-                            + "（ZoneResource.NodeId 未回填；补库后重发，不要重试原命令）");
+                            + "（ZoneUnit.NodeId 未回填；补库后重发，不要重试原命令）");
         }
         return routeTo(nodeId.getAsInt(), snapshot, userId, originZoneId, unit, "static");
     }

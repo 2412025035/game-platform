@@ -63,8 +63,8 @@ public class ZoneLoaderTest {
         ZoneFixtureDatabase.insertResource(id, zoneDbName, redis);
     }
 
-    private static void insertZone(int zoneId, String name, int zoneResourceId, boolean using) {
-        ZoneFixtureDatabase.insertZone(zoneId, name, zoneResourceId, using);
+    private static void insertZone(int zoneId, String name, int zoneUnitId, boolean using) {
+        ZoneFixtureDatabase.insertZone(zoneId, name, zoneUnitId, using);
     }
 
     @Test
@@ -80,7 +80,7 @@ public class ZoneLoaderTest {
         ZoneConfig zone7 = findZone(zones, 7);
         assertNotNull(zone7);
         assertNotNull("区服配置必须能拿到单元配置", zone7.getResourceConfig());
-        assertEquals(70, zone7.getResourceConfig().getZoneResourceId());
+        assertEquals(70, zone7.getResourceConfig().getZoneUnitId());
         assertEquals("单元配置的区服列表要包含这两个服",
                 Arrays.asList(7, 8), zone7.getResourceConfig().getZoneIdList());
         assertEquals("单元配置也要能从区服反查到（同一份对象）",
@@ -114,12 +114,12 @@ public class ZoneLoaderTest {
     public void mergeRecordsAreAttachedToTheirTargetResource() {
         insertResource(60, "zone_db_60", "cache_redis1");
         insertResource(70, "zone_db_70", "cache_redis1");
-        jdbc.update("INSERT INTO ZoneMergeRecord (TaskIdentifier, RecordDateTime, FromZoneRIds, ToZoneRId,"
+        jdbc.update("INSERT INTO zonemergerecord (TaskIdentifier, RecordDateTime, FromZoneRIds, ToZoneRId,"
                 + " ToZoneIds, FromZoneIds, EnableActivity) VALUES (?,?,?,?,?,?,?)",
                 "t1", "2026-01-01 00:00:00", "60", 70, "7", "1,2", 1);
 
-        Map<Integer, ZoneResourceConfig> resources = new ZoneLoader(fixtureDb, fixtureDb)
-                .loadZoneResourceConfigMap();
+        Map<Integer, ZoneUnitConfig> resources = new ZoneLoader(fixtureDb, fixtureDb)
+                .loadZoneUnitConfigMap();
 
         assertEquals("目标单元拿到这条记录", 1, resources.get(70).getZoneMergeRecordList().size());
         assertTrue("来源单元拿不到（过滤按 toZoneRId）", resources.get(60).getZoneMergeRecordList().isEmpty());
@@ -137,7 +137,7 @@ public class ZoneLoaderTest {
                 new ZoneLoader.ZoneImageInfo(8, 1, "10.0.0.3", 9000, 3, 5000)));
 
         Map<String, Integer> counts = new LinkedHashMap<String, Integer>();
-        jdbc.query("SELECT ZoneId, ImageId, CurUserCount FROM ZoneState ORDER BY ZoneId, ImageId",
+        jdbc.query("SELECT ZoneId, ImageId, CurUserCount FROM zonestate ORDER BY ZoneId, ImageId",
                 resultSet -> {
                     counts.put(resultSet.getInt("ZoneId") + "#" + resultSet.getInt("ImageId"),
                             resultSet.getInt("CurUserCount"));
@@ -188,7 +188,7 @@ public class ZoneLoaderTest {
         insertZone(7, "s7", 70, true);
         insertZone(8, "s8", 70, true);
 
-        Map<Integer, Integer> map = new ZoneLoader(fixtureDb, fixtureDb).loadZoneId2ZoneResourceIdMap();
+        Map<Integer, Integer> map = new ZoneLoader(fixtureDb, fixtureDb).loadZoneId2ZoneUnitIdMap();
         assertEquals(2, map.size());
         assertEquals(Integer.valueOf(70), map.get(7));
         assertEquals(Integer.valueOf(70), map.get(8));
@@ -211,7 +211,7 @@ public class ZoneLoaderTest {
     }
 
     private static int countZoneState() {
-        return jdbc.query("SELECT COUNT(*) AS c FROM ZoneState", resultSet -> resultSet.getInt("c")).get(0);
+        return jdbc.query("SELECT COUNT(*) AS c FROM zonestate", resultSet -> resultSet.getInt("c")).get(0);
     }
 
     private static ZoneConfig findZone(List<ZoneConfig> zones, int zoneId) {

@@ -13,8 +13,8 @@ import java.util.Map;
 
 public class AccountOnlineRecordDAO {
 
-	private static final String INSERT_OR_UPDATE_ONLINE_SECONDS = "INSERT INTO `AccountOnlineRecord`(`AccountId`,`Date`,`UserId`,`OnlineSeconds`,`LoginCount`) VALUES(?,?,?,?,0) ON DUPLICATE KEY UPDATE `OnlineSeconds`=VALUES(`OnlineSeconds`)";
-	private static final String INCREASE_LOGIN_COUNT = "INSERT INTO `AccountOnlineRecord`(`AccountId`,`Date`,`UserId`,`OnlineSeconds`,`LoginCount`) VALUES(?,?,?,0,1) ON DUPLICATE KEY UPDATE `LoginCount`=`LoginCount`+1";
+	private static final String INSERT_OR_UPDATE_ONLINE_SECONDS = "INSERT INTO `accountonlinerecord`(`AccountId`,`Date`,`UserId`,`OnlineSeconds`,`LoginCount`) VALUES(?,?,?,?,0) ON DUPLICATE KEY UPDATE `OnlineSeconds`=VALUES(`OnlineSeconds`)";
+	private static final String INCREASE_LOGIN_COUNT = "INSERT INTO `accountonlinerecord`(`AccountId`,`Date`,`UserId`,`OnlineSeconds`,`LoginCount`) VALUES(?,?,?,0,1) ON DUPLICATE KEY UPDATE `LoginCount`=`LoginCount`+1";
 
 	public static void insertOrUpdateOnlineSeconds(long accountId, long userId, List<OnlineRecord> recordList) {
 		insertOrUpdateOnlineSeconds(defaultRouter(), accountId, userId, recordList);
@@ -80,6 +80,6 @@ public class AccountOnlineRecordDAO {
 
 	/** 默认路由：账号表仍由库组算法选库，表名 {@code AccountOnlineRecord}。 */
 	private static ShardRouter defaultRouter() {
-		return ShardRouters.accountRouter("AccountOnlineRecord");
+		return ShardRouters.accountRouter("accountonlinerecord");
 	}
 }

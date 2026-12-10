@@ -23,7 +23,7 @@ import java.util.Set;
  *
  * <h2>路由由拓扑自动推导（2026-12-02 起，Stage 5 A3）</h2>
  * 「这个玩家在哪个进程」不再需要运维手填「区 → 机器」表：玩家 id 自带十进制区号前缀，
- * 区号 → 合服单元 → {@code ZoneResource.NodeId} → {@code nodeconfig.peerHostPort} 全部来自拓扑快照
+ * 区号 → 合服单元 → {@code ZoneUnit.NodeId} → {@code nodeconfig.peerHostPort} 全部来自拓扑快照
  * （见 {@code peer.ZoneUserCallRouter}）。本类只保留三件事：<b>可选候选清单</b>（解析不出位置时按顺序问）、
  * <b>单次超时</b>、<b>互调口令</b>。
  *

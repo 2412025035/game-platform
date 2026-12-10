@@ -122,12 +122,12 @@ public class ZoneFeatureActorRuntimeTest {
         ActorKey rank = ZoneFeatureActorRuntime.keyOf(UNIT, "rank");
         ActorKey otherUnit = ZoneFeatureActorRuntime.keyOf(71, "world_boss");
 
-        assertEquals("ms_zone_feature:world_boss:70", worldBoss.encode());
+        assertEquals("zone_feature:world_boss:70", worldBoss.encode());
         assertNotEquals("同单元不同 feature 必须是不同 actor", worldBoss.encode(), rank.encode());
         assertNotEquals("同 feature 不同单元必须是不同 actor", worldBoss.encode(), otherUnit.encode());
         assertEquals(UNIT, worldBoss.id());
-        assertEquals("world_boss", worldBoss.type());
-        assertEquals(ZoneFeatureActorRuntime.MODULE, worldBoss.module());
+        assertEquals("world_boss", worldBoss.variant());
+        assertEquals(ZoneFeatureActorRuntime.MODULE, worldBoss.actorType());
     }
 
     @Test

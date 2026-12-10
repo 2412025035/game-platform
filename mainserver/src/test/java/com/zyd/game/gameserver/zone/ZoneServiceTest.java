@@ -21,7 +21,7 @@ import com.zyd.game.gameserver.zone.config.ZoneConfig;
 import com.zyd.game.gameserver.zone.config.ZoneUserIdCodec;
 import com.zyd.game.gameserver.zone.config.ZoneConfigSource;
 import com.zyd.game.gameserver.zone.config.ZoneMergeRecord;
-import com.zyd.game.gameserver.zone.config.ZoneResourceConfig;
+import com.zyd.game.gameserver.zone.config.ZoneUnitConfig;
 
 /**
  * {@link ZoneService} 的唯一门面语义：<b>直接版</b>（没起来就抛）与 <b>Silently 版</b>（返回 null / 空）。
@@ -73,7 +73,7 @@ public class ZoneServiceTest {
     }
 
     private static ZoneConfigSource source(ZoneConfig... zones) {
-        ZoneResourceConfig resource = new ZoneResourceConfig(70, "zone_db_70", "cache_redis1", null, 1);
+        ZoneUnitConfig resource = new ZoneUnitConfig(70, "zone_db_70", "cache_redis1", null, 1);
         for (ZoneConfig zone : zones) {
             resource.addZoneConfig(zone);
         }
@@ -101,7 +101,7 @@ public class ZoneServiceTest {
 
     /** 带合服记录的配置来源（{@link ZoneConfigSource#loadZoneMergeRecordList()} 不再是默认空列表）。 */
     private static ZoneConfigSource sourceWithMerge(List<ZoneMergeRecord> records, ZoneConfig... zones) {
-        ZoneResourceConfig resource = new ZoneResourceConfig(70, "zone_db_70", "cache_redis1", records);
+        ZoneUnitConfig resource = new ZoneUnitConfig(70, "zone_db_70", "cache_redis1", records);
         for (ZoneConfig zone : zones) {
             resource.addZoneConfig(zone);
         }
@@ -121,7 +121,7 @@ public class ZoneServiceTest {
     /** 带开服时间映射的配置来源（含已合掉的老区）。 */
     private static ZoneConfigSource sourceWithOpenTimes(java.util.Map<Integer, Date> openTimes,
                                                         ZoneConfig... zones) {
-        ZoneResourceConfig resource = new ZoneResourceConfig(70, "zone_db_70", "cache_redis1", null);
+        ZoneUnitConfig resource = new ZoneUnitConfig(70, "zone_db_70", "cache_redis1", null);
         for (ZoneConfig zone : zones) {
             resource.addZoneConfig(zone);
         }
@@ -158,34 +158,34 @@ public class ZoneServiceTest {
     @Test
     public void silentlyVersionsReturnNullOrEmptyBeforeInit() {
         assertNull("Silently 版允许早于初始化调用", ZoneService.instance.getZoneSilently(7));
-        assertTrue(ZoneService.instance.getZoneResourceListSilently().isEmpty());
-        assertNull(ZoneService.instance.getZoneResourceSilently(70));
+        assertTrue(ZoneService.instance.getZoneUnitListSilently().isEmpty());
+        assertNull(ZoneService.instance.getZoneUnitSilently(70));
         assertNull(ZoneService.instance.getZoneSilently(7));
-        assertTrue(ZoneService.instance.getZoneResourceListSilently().isEmpty());
-        assertNull(ZoneService.instance.getZoneResourceSilently(70));
+        assertTrue(ZoneService.instance.getZoneUnitListSilently().isEmpty());
+        assertNull(ZoneService.instance.getZoneUnitSilently(70));
     }
 
     @Test
     public void installThenQueryWorks() {
         install(source(zone(7, 70), zone(8, 70)));
 
-        assertEquals(Collections.singletonList(70), ZoneService.instance.getZoneResourceIdList());
+        assertEquals(Collections.singletonList(70), ZoneService.instance.getZoneUnitIdList());
         assertNotNull(ZoneService.instance.getZone(7));
         assertNotNull("按名字也能查", ZoneService.instance.getZone("s7"));
-        assertNotNull("按单元 id 也能查配置", ZoneService.instance.getZoneResourceConfig(70));
-        assertEquals("按 zoneId 反查单元 id", 70, ZoneService.instance.getZoneResourceIdByZoneId(7, -1));
+        assertNotNull("按单元 id 也能查配置", ZoneService.instance.getZoneUnitConfig(70));
+        assertEquals("按 zoneId 反查单元 id", 70, ZoneService.instance.getZoneUnitIdByZoneId(7, -1));
         assertEquals("按 userId 反查单元 id（7 服玩家 → 单元 70）", 70,
-                ZoneService.instance.getZoneResourceIdByUserId(ZoneUserIdCodec.encode(7, 1), -1));
+                ZoneService.instance.getZoneUnitIdByUserId(ZoneUserIdCodec.encode(7, 1), -1));
     }
 
     @Test
     public void missingLookupsFallBackToDefaultValues() {
         install(source(zone(7, 70)));
 
-        assertEquals("查不到区服 → 默认值", -1, ZoneService.instance.getZoneResourceIdByZoneId(404, -1));
+        assertEquals("查不到区服 → 默认值", -1, ZoneService.instance.getZoneUnitIdByZoneId(404, -1));
         assertEquals(-1, ZoneService.instance.getZoneDisplayIdByZoneId(404, -1));
         assertEquals("userId 不在任何单元里 → 默认值", -1,
-                ZoneService.instance.getZoneResourceIdByUserId(1L, -1));
+                ZoneService.instance.getZoneUnitIdByUserId(1L, -1));
         assertNull("按 userId 反查区服查不到 → null", ZoneService.instance.getZoneByUserId(1L));
     }
 

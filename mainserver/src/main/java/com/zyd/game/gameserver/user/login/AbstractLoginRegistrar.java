@@ -101,7 +101,7 @@ public abstract class AbstractLoginRegistrar implements LoginRegisterPlan {
             return LoginRegisterPlan.Validation.failed(UserResultConst.ZONE_IS_CLOSING, UserConstTextIdHelper.LOGIN_PROMPT_ZONE_IS_CLOSING);
         }
         // 归属闸：正在排空/已失权的单元不接新登录。没有归属记录（P0 静态口径）放行。
-        LoginPlacementGate.Decision placement = LoginPlacementGate.check(zone.getZoneResourceId());
+        LoginPlacementGate.Decision placement = LoginPlacementGate.check(zone.getZoneUnitId());
         if (placement == LoginPlacementGate.Decision.MIGRATING) {
             // 复用 ZONE_IS_CLOSING：客户端已经会处理这个码；新增码需要客户端同步，P1 不做。
             return LoginRegisterPlan.Validation.failed(UserResultConst.ZONE_IS_CLOSING,
@@ -232,8 +232,8 @@ public abstract class AbstractLoginRegistrar implements LoginRegisterPlan {
             long latestLogoutTimeMS = userData.getLatestLogoutTime().getTime();
             userData.updateOnUserLogin(user, loginTimeMS, this.userLoginParam.deviceInfo, this.userLoginParam.clientVersion, this.userLoginParam.os);
             // 注册一下用户的位置（自有实现，语义与外部 UserLocationHelper 逐字节一致：
-            // 同时写当前与上一次位置，值是 zoneResourceId_zoneId_hostPort）。
-            SessionHelper.registerUserLocation(user.getId(), zone.getZoneResourceId(), zone.getZoneId(), UserLocationInfo.getCurrentUserLocation());
+            // 同时写当前与上一次位置，值是 zoneUnitId_zoneId_hostPort）。
+            SessionHelper.registerUserLocation(user.getId(), zone.getZoneUnitId(), zone.getZoneId(), UserLocationInfo.getCurrentUserLocation());
             // 加入防沉迷管理
             if (!userData.isAdult() && userData.needPreventAddiction()) {
                 UserAddictionKickOutScheduler.instance.addPreventAddictionUser(user);

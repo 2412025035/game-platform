@@ -15,7 +15,7 @@ import java.util.function.Function;
  *   <li>{@code placement.ageMs} 持续增大 = 刷新停了或控制面连不上，先看 {@code refreshFailure}；</li>
  *   <li>{@code deniedNotOwner} 大于 0 = 路由指向了已失权的节点，先查归属/配置，不要调容量；</li>
  *   <li>{@code routedToStaticFallback} 大于 0 = 有单元没有归属快照，走了旧的
- *       {@code ZoneResource.NodeId} 口径；P0 允许，P1 要逐步收敛到 0；</li>
+ *       {@code ZoneUnit.NodeId} 口径；P0 允许，P1 要逐步收敛到 0；</li>
  *   <li>{@code onlineUsers=n/a} = 该单元不在本机，在线数只能由持有它的节点回答。</li>
  * </ul>
  *

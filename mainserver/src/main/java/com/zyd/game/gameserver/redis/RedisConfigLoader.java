@@ -67,7 +67,7 @@ public final class RedisConfigLoader {
         Set<String> supportedTypes = splitToSet(conf.getConfStringValue(TYPE_REDIS_SOURCE, "Source", "", null));
 
         List<RedisRow> rows = jdbc.query(
-                "SELECT AliasName, Urls FROM RedisSource WHERE IsUsing = 1",
+                "SELECT AliasName, Urls FROM redissource WHERE IsUsing = 1",
                 rs -> new RedisRow(rs.getString("AliasName"), rs.getString("Urls")));
         List<RedisNodeSpec> specs = new ArrayList<>(rows.size());
         for (RedisRow row : rows) {

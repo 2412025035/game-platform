@@ -53,9 +53,9 @@ public final class ZoneMergeRecord implements Serializable {
         this.enableActivity = enableActivity;
     }
 
-    /** 该合服记录是否把 {@code zoneResourceId} 作为"目标单元"。 */
-    public boolean mergedInto(int zoneResourceId) {
-        return toZoneRId == zoneResourceId;
+    /** 该合服记录是否把 {@code zoneUnitId} 作为"目标单元"。 */
+    public boolean mergedInto(int zoneUnitId) {
+        return toZoneRId == zoneUnitId;
     }
 
     @Override

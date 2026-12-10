@@ -5,7 +5,7 @@ import java.util.Map;
 
 import com.zyd.game.engine.api.session.AdminRequestEvent;
 import com.zyd.game.engine.handler.admin.AdminResultCode;
-import com.zyd.game.gameserver.zone.ZoneResource;
+import com.zyd.game.gameserver.zone.ZoneUnit;
 import com.zyd.game.gameserver.zone.ZoneService;
 import com.zyd.game.gameserver.zone.placement.PlacementRuntime;
 
@@ -40,11 +40,14 @@ class AdminHandler_PlacementInfo extends AdminHandler {
             text = "placement:n/a (PlacementRuntime 未安装：启动链没有调用 startPlacement)\n";
         } else {
             Map<Integer, Integer> onlineUsersByUnit = new HashMap<>();
-            for (ZoneResource unit : ZoneService.instance.getZoneResourceListSilently()) {
-                onlineUsersByUnit.put(Integer.valueOf(unit.getZoneResourceId()),
+            for (ZoneUnit unit : ZoneService.instance.getZoneUnitListSilently()) {
+                onlineUsersByUnit.put(Integer.valueOf(unit.getZoneUnitId()),
                         Integer.valueOf(unit.getOnlineUsers().size()));
             }
             text = runtime.describe(onlineUsersByUnit::get);
+            // 归属域索引：切主/closeScope 的覆盖面要能被运维看到，否则「为什么这个单元的 actor 没关」
+            // 只能靠日志猜。只读摘要（scope 数、actor 数、top 5）。
+            text = text + "scope: " + com.zyd.game.actor.ActorRuntimeMonitor.scopeSummary() + "\n";
         }
         sendAdminResponse(AdminResultCode.SUCCESS, "\n" + text, event.session);
     }

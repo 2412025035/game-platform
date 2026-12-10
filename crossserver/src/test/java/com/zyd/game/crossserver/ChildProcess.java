@@ -106,6 +106,11 @@ final class ChildProcess implements AutoCloseable {
         return allOutput().contains(fragment);
     }
 
+    /** 子进程是否还活着（用例失败时用来区分「它卡住了」与「它已经退出了」）。 */
+    boolean isAlive() {
+        return process.isAlive();
+    }
+
     private static String javaExecutable() {
         Path java = Path.of(System.getProperty("java.home"), "bin", "java");
         return Files.isExecutable(java) ? java.toString() : "java";

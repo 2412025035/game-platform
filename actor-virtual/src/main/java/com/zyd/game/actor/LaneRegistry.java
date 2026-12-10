@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.regex.Pattern;
 
 /**
@@ -38,8 +39,13 @@ import java.util.regex.Pattern;
  * 长度上限来自持久化契约 —— {@code actor_permit_expansion_log.Profile} 是 {@code VARCHAR(16)}，
  * 超出会在写扩容审计时才失败（那时已经扩容完毕，失败点离原因很远）。
  *
- * <p><b>并发</b>：所有方法 {@code synchronized}。只有一个实例（{@link #defaultRegistry()}），
+ * <p><b>并发</b>：所有方法都由同一把 {@link ReentrantLock} 互斥。只有一个实例（{@link #defaultRegistry()}），
  * 调用频率是启动期个位数，锁竞争不在热路径上。
+ * <p>
+ * 为什么不用 {@code synchronized}：本仓库约定生产代码禁用监视器锁（JDK 25 虚拟线程体系下
+ * 存在载体线程 pin 的风险），见 {@code mainserver} 的源码卫生守卫。这里用可重入锁，
+ * 是因为 {@link #freeze()} 持锁时会触发 {@link ActorLane} 的静态初始化，
+ * 而那段静态初始化又会回调 {@link #register} —— 非可重入的锁会在这条路径上自锁。
  */
 final class LaneRegistry {
 
@@ -65,6 +71,9 @@ final class LaneRegistry {
 
     /** 冻结标志。配置加载后置位，此后不再接受新 lane。 */
     private boolean frozen;
+
+    /** 互斥锁（可重入：{@link #freeze()} 持锁期间会经 {@link ActorLane} 静态初始化回调 {@link #register}）。 */
+    private final ReentrantLock lock = new ReentrantLock();
 
     /**
      * 构造一个<b>空</b>登记表（内置三个 lane 由 {@link ActorLane} 的静态初始化登记到默认表里）。
@@ -109,26 +118,31 @@ final class LaneRegistry {
      * @throws IllegalStateException    登记表已冻结，或同名但策略不同
      * @throws IllegalArgumentException 名字非法
      */
-    synchronized ActorLane register(ActorLane lane) {
+    ActorLane register(ActorLane lane) {
         Objects.requireNonNull(lane, "lane 不能为 null");
-        validateName(lane.name());
-        ActorLane existing = byName.get(lane.name());
-        if (existing != null) {
-            if (!existing.policy().equals(lane.policy())) {
-                throw new IllegalStateException(
-                        "lane 重复登记且策略不一致: " + lane.name()
-                                + ", 已登记=" + existing.policy() + ", 本次=" + lane.policy()
-                                + "。同一个 lane 的丢弃语义只能有一个定义，请统一到一处。");
+        lock.lock();
+        try {
+            validateName(lane.name());
+            ActorLane existing = byName.get(lane.name());
+            if (existing != null) {
+                if (!existing.policy().equals(lane.policy())) {
+                    throw new IllegalStateException(
+                            "lane 重复登记且策略不一致: " + lane.name()
+                                    + ", 已登记=" + existing.policy() + ", 本次=" + lane.policy()
+                                    + "。同一个 lane 的丢弃语义只能有一个定义，请统一到一处。");
+                }
+                return existing;
             }
-            return existing;
+            if (frozen) {
+                throw new IllegalStateException(
+                        "actor lane 登记表已冻结，不能再新增 lane: " + lane.name()
+                                + "。已登记=" + new TreeSet<>(byName.keySet()));
+            }
+            byName.put(lane.name(), lane);
+            return lane;
+        } finally {
+            lock.unlock();
         }
-        if (frozen) {
-            throw new IllegalStateException(
-                    "actor lane 登记表已冻结，不能再新增 lane: " + lane.name()
-                            + "。已登记=" + new TreeSet<>(byName.keySet()));
-        }
-        byName.put(lane.name(), lane);
-        return lane;
     }
 
     /**
@@ -144,49 +158,77 @@ final class LaneRegistry {
      * @throws IllegalStateException    登记表已冻结
      * @throws IllegalArgumentException 名字非法，或同名但策略不同
      */
-    synchronized ActorLane define(String name, LanePolicy policy) {
+    ActorLane define(String name, LanePolicy policy) {
         Objects.requireNonNull(policy, "policy 不能为 null");
-        String validated = validateName(name);
-        if (frozen) {
-            throw new IllegalStateException(
-                    "actor lane 登记表已冻结，不能再新增 lane: " + validated
-                            + "。配置已经加载完毕（lane 集合已定），此时新增的 lane 没有对应的 <Lane> 配置，"
-                            + "窗口会是 0、该 lane 的所有消息永久阻塞。"
-                            + "修法：把 ActorLane.define(...) 移到你的入口类（ActorTypeEntry 子类）的静态初始化块里，"
-                            + "确保它早于任何 Actor* 类被触碰。已登记=" + new TreeSet<>(byName.keySet()));
-        }
-        ActorLane existing = byName.get(validated);
-        if (existing != null) {
-            if (!existing.policy().equals(policy)) {
-                throw new IllegalArgumentException(
-                        "lane 重复登记且策略不一致: " + validated
-                                + ", 已登记=" + existing.policy() + ", 本次=" + policy
-                                + "。同一个 lane 的丢弃语义只能有一个定义，请统一到一处。");
+        lock.lock();
+        try {
+            String validated = validateName(name);
+            if (frozen) {
+                throw new IllegalStateException(
+                        "actor lane 登记表已冻结，不能再新增 lane: " + validated
+                                + "。配置已经加载完毕（lane 集合已定），此时新增的 lane 没有对应的 <Lane> 配置，"
+                                + "窗口会是 0、该 lane 的所有消息永久阻塞。"
+                                + "修法：把 ActorLane.define(...) 移到你的入口类（ActorTypeEntry 子类）的静态初始化块里，"
+                                + "确保它早于任何 Actor* 类被触碰。已登记=" + new TreeSet<>(byName.keySet()));
             }
-            return existing;
+            ActorLane existing = byName.get(validated);
+            if (existing != null) {
+                if (!existing.policy().equals(policy)) {
+                    throw new IllegalArgumentException(
+                            "lane 重复登记且策略不一致: " + validated
+                                    + ", 已登记=" + existing.policy() + ", 本次=" + policy
+                                    + "。同一个 lane 的丢弃语义只能有一个定义，请统一到一处。");
+                }
+                return existing;
+            }
+            ActorLane lane = new ActorLane(validated, policy);
+            byName.put(validated, lane);
+            return lane;
+        } finally {
+            lock.unlock();
         }
-        ActorLane lane = new ActorLane(validated, policy);
-        byName.put(validated, lane);
-        return lane;
     }
 
     /** 已登记的 lane，按登记顺序（不可变）。内置三个在最前，自定义的跟在后面。 */
-    synchronized List<ActorLane> registered() {
-        return Collections.unmodifiableList(new ArrayList<>(byName.values()));
+    List<ActorLane> registered() {
+        lock.lock();
+        try {
+            return Collections.unmodifiableList(new ArrayList<>(byName.values()));
+        } finally {
+            lock.unlock();
+        }
     }
 
     /** 已登记的名字，按字典序（用于错误消息里的「可选值」清单，顺序固定才好比对）。 */
-    synchronized Set<String> names() {
-        return Collections.unmodifiableSet(new TreeSet<>(byName.keySet()));
+    Set<String> names() {
+        lock.lock();
+        try {
+            return Collections.unmodifiableSet(new TreeSet<>(byName.keySet()));
+        } finally {
+            lock.unlock();
+        }
     }
 
     /** 按名字查；未登记返回 {@code null}。 */
-    synchronized ActorLane byName(String name) {
-        return name == null ? null : byName.get(name);
+    ActorLane byName(String name) {
+        if (name == null) {
+            return null;
+        }
+        lock.lock();
+        try {
+            return byName.get(name);
+        } finally {
+            lock.unlock();
+        }
     }
 
-    synchronized boolean isFrozen() {
-        return frozen;
+    boolean isFrozen() {
+        lock.lock();
+        try {
+            return frozen;
+        } finally {
+            lock.unlock();
+        }
     }
 
     /**
@@ -198,13 +240,18 @@ final class LaneRegistry {
      * 而<b>不能</b>在本方法里自己 {@code define}：那样会与 {@code ActorLane} 的静态初始化
      * 互相重入，产生「同一个 lane 两个实例」（见 {@code ActorLane} 静态块的说明）。
      */
-    synchronized void freeze() {
-        if (frozen) {
-            // 幂等：配置可被解析多次（单测、热更校验），第二次调用不该再尝试登记。
-            return;
+    void freeze() {
+        lock.lock();
+        try {
+            if (frozen) {
+                // 幂等：配置可被解析多次（单测、热更校验），第二次调用不该再尝试登记。
+                return;
+            }
+            ActorLane.ensureInitialized();
+            frozen = true;
+        } finally {
+            lock.unlock();
         }
-        ActorLane.ensureInitialized();
-        frozen = true;
     }
 
     /**

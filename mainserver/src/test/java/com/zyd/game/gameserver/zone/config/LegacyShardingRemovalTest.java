@@ -5,7 +5,7 @@ import static org.junit.Assert.fail;
 
 import org.junit.Test;
 
-import com.zyd.game.gameserver.zone.ZoneResource;
+import com.zyd.game.gameserver.zone.ZoneUnit;
 
 /**
  * <b>旧分片模型的删除结果</b>（Stage 5 A2，2026-12-02）：可复核、可执行。
@@ -21,7 +21,7 @@ import com.zyd.game.gameserver.zone.ZoneResource;
  * 反射问的是编译产物，与运行方式无关。
  *
  * <h2>敏感性（1:1）</h2>
- * 把 {@code ZoneResourceConfig.getUserDbList()} 加回去 →
+ * 把 {@code ZoneUnitConfig.getUserDbList()} 加回去 →
  * {@link #legacyConfigEntriesStayRemoved()} 红；改回即绿。
  */
 public class LegacyShardingRemovalTest {
@@ -37,16 +37,16 @@ public class LegacyShardingRemovalTest {
 
     @Test
     public void legacyConfigEntriesStayRemoved() {
-        assertMethodMissing(ZoneResourceConfig.class, "getUserDbList",
+        assertMethodMissing(ZoneUnitConfig.class, "getUserDbList",
                 "getUserDbList 是旧「正则猜库」的入口，已删除；全库列表走 UserDbRouteTable#userDbAliasesOfUnit");
-        assertMethodMissing(ZoneResourceConfig.class, "getUserDbGroup",
+        assertMethodMissing(ZoneUnitConfig.class, "getUserDbGroup",
                 "getUserDbGroup 是过渡期的库组入口，已删除");
-        assertMethodMissing(ZoneResourceConfig.class, "getUserIdRangeList",
+        assertMethodMissing(ZoneUnitConfig.class, "getUserIdRangeList",
                 "getUserIdRangeList 是旧分片的诊断入口，已删除");
-        assertMethodMissing(ZoneResource.class, "getUserDbList",
-                "ZoneResource.getUserDbList 是 0 调用的死入口，已删除");
-        assertMethodMissing(ZoneResource.class, "getUserDbGroup",
-                "ZoneResource.getUserDbGroup 是 0 调用的死入口，已删除");
+        assertMethodMissing(ZoneUnit.class, "getUserDbList",
+                "ZoneUnit.getUserDbList 是 0 调用的死入口，已删除");
+        assertMethodMissing(ZoneUnit.class, "getUserDbGroup",
+                "ZoneUnit.getUserDbGroup 是 0 调用的死入口，已删除");
     }
 
     @Test

@@ -186,7 +186,15 @@ DDL 出处：`platform/db/schema/10-platform_warzone.schema.sql`。设计理由�
 | `cross_placement_revision` | 按 `(Purpose, SnapshotVersion)` 的版本分配与并发串行化定位行 | `JdbcPlacementStore` |
 | `cross_placement_publication` | 每次成功发布一行（不可变：策略版本 / 摘要 / 操作来源 / 差异 / 是否强改） | `JdbcPlacementStore` |
 | `cross_placement_group` | 版本内每个逻辑战区的承载落点与栅栏令牌 `OwnerEpoch` | `JdbcPlacementStore` |
-| `cross_shard_lease` | 运行期租约：`ACTIVE` / `MIGRATING` / `RELEASED` + 到期时刻 + 目标节点 | `JdbcShardLeaseStore` |
+| `cross_shard_lease` | 运行期租约：`ACTIVE` / `MIGRATING` / `RELEASED` + 到期时刻 + 目标节点 + 交接对账摘要 `StateDigest` / 交接前持有者 `PreviousNodeId` | `JdbcShardLeaseStore` |
+
+`cross_shard_lease` 的两个交接对账列（2026-12-11，与 `warzone_rule` 同款幂等 `PREPARE` DDL，
+`information_schema` 判断后加列，兼容已建过表的生产库）：
+
+| 列 | 用途 |
+|---|---|
+| `StateDigest` | 原主刷库完成时算出的状态摘要（`VARCHAR(128)`，空表示这个玩法不支持对账）；新主装载后必须用它校验，一致才注册单元接客 |
+| `PreviousNodeId` | 交接前的持有者（`VARCHAR(64)`）；对账不通过时靠它回退，回退后代次再 +1，回退成功后清空 |
 
 三条注意（写错会静默出错）：
 

@@ -5,7 +5,7 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 
 import com.zyd.game.gameserver.db.runtime.DbManager;
-import com.zyd.game.gameserver.zone.config.ZoneResourceConfig;
+import com.zyd.game.gameserver.zone.config.ZoneUnitConfig;
 import com.zyd.game.gameserver.zone.config.ZoneTopologySnapshot;
 import com.zyd.game.jdbc.SqlExecutor;
 
@@ -57,7 +57,7 @@ public final class ZoneDbRouter {
     }
 
     /**
-     * 该单元的库别名（{@code ZoneResource.ZoneDbName}）。
+     * 该单元的库别名（{@code ZoneUnit.ZoneDbName}）。
      *
      * @throws IllegalArgumentException {@code unitId <= 0}
      * @throws IllegalStateException    快照里没有该单元，或该单元的库别名未配置
@@ -82,7 +82,7 @@ public final class ZoneDbRouter {
             throw new IllegalStateException("<ZoneDbRouter> 拓扑快照为 null：unitId=" + unitId
                     + "（加载器还没成功过？绝不回落到默认库）");
         }
-        ZoneResourceConfig unit = snapshot.unitById(unitId);
+        ZoneUnitConfig unit = snapshot.unitById(unitId);
         if (unit == null) {
             throw new IllegalStateException("<ZoneDbRouter> 本机拓扑里没有这个合服单元：unitId=" + unitId
                     + " 已加载单元=" + snapshot.unitsById().keySet()
@@ -91,7 +91,7 @@ public final class ZoneDbRouter {
         String zoneDbName = unit.getZoneDbName();
         if (zoneDbName == null || zoneDbName.isBlank()) {
             throw new IllegalStateException("<ZoneDbRouter> 单元的库别名未配置：unitId=" + unitId
-                    + "（ZoneResource.ZoneDbName 为空；不猜库名，绝不回落到默认库）");
+                    + "（ZoneUnit.ZoneDbName 为空；不猜库名，绝不回落到默认库）");
         }
         return zoneDbName;
     }

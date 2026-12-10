@@ -30,6 +30,7 @@ public class GameParamsTest {
     }
 
     private static ConfigParamValue overridden(String table, String key, String base, String override) {
+        // 最后一个参数是覆盖的写入时刻（2026-12-10 起覆盖不再有到期时刻）
         return new ConfigParamValue(table, key, base,
                 new ConfigParamOverride(table, key, override, "ops", "工单", 1_795_766_400_000L));
     }

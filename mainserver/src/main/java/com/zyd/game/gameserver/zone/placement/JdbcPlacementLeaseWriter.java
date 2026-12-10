@@ -9,7 +9,7 @@ import com.zyd.game.gameserver.db.runtime.Db;
  *
  * <p><b>条件更新的三个谓词缺一不可</b>：
  * <ul>
- *   <li>{@code ZoneResourceId}：只动这一个单元；</li>
+ *   <li>{@code ZoneUnitId}：只动这一个单元；</li>
  *   <li>{@code OwnerEpoch}：代次已推进说明控制面已经切走，旧主的迟到上报必须失败；</li>
  *   <li>{@code State='DRAINING'}：已经 FLUSHED / FENCED 时重复上报不产生副作用（幂等）。</li>
  * </ul>
@@ -21,7 +21,7 @@ public final class JdbcPlacementLeaseWriter implements PlacementLeaseWriter {
 
     private static final String MARK_FLUSHED =
             "UPDATE `game_unit_lease` SET `State`='FLUSHED', `UpdatedAtMs`=?"
-                    + " WHERE `ZoneResourceId`=? AND `OwnerEpoch`=? AND `State`='DRAINING'";
+                    + " WHERE `ZoneUnitId`=? AND `OwnerEpoch`=? AND `State`='DRAINING'";
 
     private final Db db;
 

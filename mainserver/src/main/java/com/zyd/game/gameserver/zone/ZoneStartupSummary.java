@@ -37,7 +37,7 @@ final class ZoneStartupSummary {
      * <p>「本机」与「库里」两组计数<b>必须都出现</b>：只有本机计数时，
      * 「库里 0 个」和「库里有 5 个但都不属于本机」看不出区别，而这正是最常见的两种误配。
      *
-     * @param nodeId            本进程的节点 id（与 {@code ZoneResource.NodeId} 比较）
+     * @param nodeId            本进程的节点 id（与 {@code ZoneUnit.NodeId} 比较）
      * @param localZoneIds      本机区服 id（已挂上运行期对象的那些），不可为 {@code null}
      * @param localResourceIds  本机合服单元 id，不可为 {@code null}
      * @param globalZoneCount   库里（配置层面）区服总数
@@ -70,7 +70,7 @@ final class ZoneStartupSummary {
      * <ul>
      *   <li>库里没有 {@code IsUsing} 的区服行 → 配库问题（{@code IsUsing} 是 {@code tinyint}，只有 1 才算启用）；</li>
      *   <li>有启用行但都还没到运行期 → <b>正常</b>（开服前部署），不该被当成故障；</li>
-     *   <li>有运行中的区服但没有一个的 {@code ZoneResource.NodeId} 等于本进程 nodeId → 归属配错，
+     *   <li>有运行中的区服但没有一个的 {@code ZoneUnit.NodeId} 等于本进程 nodeId → 归属配错，
      *       且这是<b>最贵</b>的一种：服务在跑、端口通、日志干净，只有登录失败。</li>
      * </ul>
      *
@@ -111,14 +111,14 @@ final class ZoneStartupSummary {
         }
         if (nodeId <= 0) {
             return "诊断：本进程没有配置 nodeId（-D" + NodeIdConfig.PROPERTY + "），"
-                    + "库里现有运行中区服的 ZoneResource.NodeId=" + limited(configuredNodeIds)
+                    + "库里现有运行中区服的 ZoneUnit.NodeId=" + limited(configuredNodeIds)
                     + "。归属判断按 nodeId 做，没有 nodeId 就一个区服都不会属于本机。";
         }
-        return "诊断：库里 " + runtimeCount + " 个运行中的区服，没有一个的 ZoneResource.NodeId 等于本进程 nodeId="
+        return "诊断：库里 " + runtimeCount + " 个运行中的区服，没有一个的 ZoneUnit.NodeId 等于本进程 nodeId="
                 + nodeId + "；库里现有取值=" + limited(configuredNodeIds)
                 + "（0 表示该单元的 NodeId 还没回填，永远不属于任何节点）。"
                 + "表现是服务在跑、端口通、日志干净，但登录回 PARAM_ERROR(101)。"
-                + "处置：把 ZoneResource.NodeId 改成 " + nodeId + "（或改启动参数的 nodeId 与库一致）。";
+                + "处置：把 ZoneUnit.NodeId 改成 " + nodeId + "（或改启动参数的 nodeId 与库一致）。";
     }
 
     private static void appendIds(StringBuilder sb, Collection<Integer> ids) {

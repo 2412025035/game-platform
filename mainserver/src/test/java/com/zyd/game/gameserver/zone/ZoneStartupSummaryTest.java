@@ -1,7 +1,7 @@
 package com.zyd.game.gameserver.zone;
 
 import com.zyd.game.gameserver.zone.config.ZoneConfig;
-import com.zyd.game.gameserver.zone.config.ZoneResourceConfig;
+import com.zyd.game.gameserver.zone.config.ZoneUnitConfig;
 import org.junit.Test;
 
 import java.util.ArrayList;
@@ -48,7 +48,7 @@ public class ZoneStartupSummaryTest {
      * <p>归属只看单元上的 {@code NodeId}：区服行本身不再携带地址。
      */
     private static ZoneConfig zone(int zoneId, int nodeId, boolean using, Date runStart, Date runEnd) {
-        ZoneResourceConfig unit = new ZoneResourceConfig(100, "zone_db_100", "cache_redis1", null, nodeId);
+        ZoneUnitConfig unit = new ZoneUnitConfig(100, "zone_db_100", "cache_redis1", null, nodeId);
         ZoneConfig config = new ZoneConfig(zoneId, "s" + zoneId, 0, 100, new Date(day(11, 1, 9, 0)),
                 using, false, 0, 1000, 5000,
                 new Date(day(1, 1, 0, 0)), new Date(day(12, 31, 0, 0)),
@@ -108,7 +108,7 @@ public class ZoneStartupSummaryTest {
                 Arrays.asList(running(1, 2), running(2, 3)));
         assertTrue("要把本机 nodeId 与库里取值都打出来，否则「配错哪个节点」无从比对：" + message,
                 message.contains("nodeId=" + NODE_ID) && message.contains("2") && message.contains("3"));
-        assertTrue("要指出归属列：" + message, message.contains("ZoneResource.NodeId"));
+        assertTrue("要指出归属列：" + message, message.contains("ZoneUnit.NodeId"));
         assertTrue("要给出处置：" + message, message.contains("处置"));
     }
 

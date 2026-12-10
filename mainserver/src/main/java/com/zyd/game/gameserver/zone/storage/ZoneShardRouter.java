@@ -8,9 +8,10 @@ import java.util.OptionalInt;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
+import com.zyd.game.gameserver.db.TableNames;
 import com.zyd.game.gameserver.db.runtime.DbManager;
 import com.zyd.game.gameserver.db.shard.ShardRouter;
-import com.zyd.game.gameserver.zone.config.ZoneResourceConfig;
+import com.zyd.game.gameserver.zone.config.ZoneUnitConfig;
 import com.zyd.game.gameserver.zone.config.ZoneTopologySnapshot;
 import com.zyd.game.jdbc.SqlExecutor;
 
@@ -54,17 +55,15 @@ public final class ZoneShardRouter implements ShardRouter {
     /**
      * @param snapshots      当前拓扑快照的提供者（不能返回 {@code null}；热更后要能看到新快照）
      * @param executorLookup 库别名 → 执行器（生产用 {@link DbManager#asSqlExecutor(String)}）
-     * @param tableName      表名（写进目标标识，也是批量聚合的边界）
+     * @param tableName 表名（写进目标标识，也是批量聚合的边界；<b>必须全小写下划线</b>，见
+     *                  {@link TableNames}）
      */
     public ZoneShardRouter(Supplier<ZoneTopologySnapshot> snapshots,
                            Function<String, SqlExecutor> executorLookup,
                            String tableName) {
         this.snapshots = Objects.requireNonNull(snapshots, "snapshots 不能为 null");
         this.executorLookup = Objects.requireNonNull(executorLookup, "executorLookup 不能为 null");
-        if (tableName == null || tableName.isBlank()) {
-            throw new IllegalArgumentException("<ZoneShardRouter> tableName 不能为空：它是目标标识的一部分");
-        }
-        this.tableName = tableName.trim();
+        this.tableName = TableNames.requireLowerSnakeCase(tableName, "ZoneShardRouter");
         this.unitRouter = new ZoneDbRouter(snapshots, executorLookup);
     }
 
@@ -170,11 +169,11 @@ public final class ZoneShardRouter implements ShardRouter {
             throw new IllegalStateException("<ZoneShardRouter> 拓扑快照为 null：table=" + tableName);
         }
         List<String> targets = new ArrayList<String>(snapshot.unitsById().size());
-        for (ZoneResourceConfig unit : snapshot.unitsById().values()) {
+        for (ZoneUnitConfig unit : snapshot.unitsById().values()) {
             String zoneDbName = unit.getZoneDbName();
             if (zoneDbName == null || zoneDbName.isBlank()) {
                 throw new IllegalStateException("<ZoneShardRouter> 单元的库别名为空：unitId="
-                        + unit.getZoneResourceId() + " table=" + tableName
+                        + unit.getZoneUnitId() + " table=" + tableName
                         + "（跳过它会让这个单元缺表，运行期报「表不存在」）");
             }
             targets.add(zoneDbName + "." + tableName);

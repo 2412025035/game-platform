@@ -21,7 +21,7 @@ import org.junit.Test;
 import com.zyd.game.gameserver.zone.InMemorySqlExecutor;
 import com.zyd.game.gameserver.zone.config.ZoneConfig;
 import com.zyd.game.gameserver.zone.config.ZoneMergeRecord;
-import com.zyd.game.gameserver.zone.config.ZoneResourceConfig;
+import com.zyd.game.gameserver.zone.config.ZoneUnitConfig;
 import com.zyd.game.gameserver.zone.config.ZoneTopologySnapshot;
 import com.zyd.game.jdbc.SqlExecutor;
 
@@ -160,10 +160,10 @@ public class ZoneShardRouterTest {
                 unit(70, "zone_db_70", zone(7, "s7", 70)),
                 unit(71, "zone_db_71", zone(8, "s8", 71)));
         ZoneShardRouter router = new ZoneShardRouter(() -> snapshot,
-                lookup(executors("zone_db_70", "zone_db_71")), "C_ZoneCounter");
+                lookup(executors("zone_db_70", "zone_db_71")), "c_zonecounter");
 
         assertEquals("建表要覆盖每个单元的库（只建第一个会让另一个单元在运行期报「表不存在」）",
-                Arrays.asList("zone_db_70.C_ZoneCounter", "zone_db_71.C_ZoneCounter"),
+                Arrays.asList("zone_db_70.c_zonecounter", "zone_db_71.c_zonecounter"),
                 router.allTargetIds());
     }
 
@@ -171,7 +171,7 @@ public class ZoneShardRouterTest {
     public void allTargetIdsRejectsUnitsWithoutZoneDbName() {
         ZoneTopologySnapshot snapshot = snapshot(unit(70, "   ", zone(7, "s7", 70)));
         ZoneShardRouter router = new ZoneShardRouter(() -> snapshot,
-                lookup(executors()), "C_ZoneCounter");
+                lookup(executors()), "c_zonecounter");
 
         try {
             router.allTargetIds();
@@ -205,6 +205,17 @@ public class ZoneShardRouterTest {
         }
     }
 
+    @Test
+    public void camelCaseTableNameIsRejectedAtConstruction() {
+        try {
+            new ZoneShardRouter(ZoneTopologySnapshot::empty, lookup(executors()), "C_ZoneCounter");
+            fail("驼峰表名必须构造期就拒绝：Windows 上它被折叠成小写，Linux 上会找不到表");
+        } catch (IllegalArgumentException expected) {
+            assertTrue("消息要原样报出传进来的名字：" + expected.getMessage(),
+                    expected.getMessage().contains("C_ZoneCounter"));
+        }
+    }
+
     // ------------------------------------------------------------------ 夹具
 
     private static ZoneConfig zone(int zoneId, String name, int resourceId) {
@@ -215,8 +226,8 @@ public class ZoneShardRouterTest {
                 Collections.<String>emptySet(), 0);
     }
 
-    private static ZoneResourceConfig unit(int id, String zoneDbName, ZoneConfig... zones) {
-        ZoneResourceConfig config = new ZoneResourceConfig(id, zoneDbName, "cache_redis1", null);
+    private static ZoneUnitConfig unit(int id, String zoneDbName, ZoneConfig... zones) {
+        ZoneUnitConfig config = new ZoneUnitConfig(id, zoneDbName, "cache_redis1", null);
         for (ZoneConfig zone : zones) {
             config.addZoneConfig(zone);
         }
@@ -229,13 +240,13 @@ public class ZoneShardRouterTest {
                 Collections.singletonList(toZoneId), Collections.singletonList(fromZoneId), true);
     }
 
-    private static ZoneTopologySnapshot snapshot(ZoneResourceConfig... units) {
+    private static ZoneTopologySnapshot snapshot(ZoneUnitConfig... units) {
         return snapshot(null, units);
     }
 
-    private static ZoneTopologySnapshot snapshot(List<ZoneMergeRecord> merges, ZoneResourceConfig... units) {
+    private static ZoneTopologySnapshot snapshot(List<ZoneMergeRecord> merges, ZoneUnitConfig... units) {
         List<ZoneConfig> zones = new ArrayList<ZoneConfig>();
-        for (ZoneResourceConfig unit : units) {
+        for (ZoneUnitConfig unit : units) {
             zones.addAll(unit.getZoneConfigList());
         }
         return ZoneTopologySnapshot.of(zones, merges, null);

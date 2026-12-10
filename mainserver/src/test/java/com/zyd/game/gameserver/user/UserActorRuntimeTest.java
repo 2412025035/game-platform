@@ -90,6 +90,6 @@ public class UserActorRuntimeTest {
     @Test
     public void keyShouldBeStableForTheSameUser() {
         // actor 的归属由 key 决定：同一个 userId 必须落到同一个 actor，否则「串行」就不成立。
-        assertEquals("ms_user:user:9005", ActorKey.of(UserActorRuntime.MODULE, "user", 9_005L).encode());
+        assertEquals("user:main:9005", ActorKey.of(UserActorRuntime.MODULE, "main", 9_005L).encode());
     }
 }

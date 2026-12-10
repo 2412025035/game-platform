@@ -9,13 +9,13 @@ import java.util.function.Supplier;
 import com.zyd.game.gameserver.zone.config.ZoneTopologySnapshot;
 
 /**
- * <b>P0 的静态来源</b>：把 {@code ZoneResource.NodeId} 读成「单元 → 节点」的归属快照。
+ * <b>P0 的静态来源</b>：把 {@code ZoneUnit.NodeId} 读成「单元 → 节点」的归属快照。
  *
  * <p><b>为什么 P0 用它</b>：控制面表与租约还没接入时，也必须先有「可观测、可路由」的归属视图。
  * 静态来源不改变任何行为（没有租约、没有状态迁移），只是把现有配置换成一个统一形状，
  * 让 P1 接控制面时只换 {@link PlacementSource} 实现，不动路由与观测。
  *
- * <p><b>不另建归属表</b>：{@code ZoneResource.NodeId} 就是现有的唯一归属字段；本类只读它，
+ * <p><b>不另建归属表</b>：{@code ZoneUnit.NodeId} 就是现有的唯一归属字段；本类只读它，
  * 不引入第二份「单元归谁」的数据。后续切主也只改这一个字段（外加按单元的租约/状态），
  * 不按用户存归属。
  *

@@ -40,10 +40,10 @@ import com.zyd.game.gameserver.db.runtime.ResultSetConvertor;
 public final class DbIdGenerator implements IdGenerator {
 
     private static final String SELECT =
-            "SELECT `NextId`, `MaxId`, `Step` FROM `IdGenerator` WHERE `Name` = ?";
+            "SELECT `NextId`, `MaxId`, `Step` FROM `idgenerator` WHERE `Name` = ?";
 
     private static final String UPDATE =
-            "UPDATE `IdGenerator` SET `NextId` = `NextId` + ? WHERE `Name` = ? AND `NextId` = ?";
+            "UPDATE `idgenerator` SET `NextId` = `NextId` + ? WHERE `Name` = ? AND `NextId` = ?";
 
     /** CAS 冲突重试上限：并发发号时几轮就能成功，超过说明有人在长时间占着这一行。 */
     private static final int MAX_CAS_ATTEMPTS = 16;

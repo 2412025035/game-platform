@@ -19,7 +19,7 @@ import com.zyd.game.gameserver.zone.config.ZoneConfigSource;
 import com.zyd.game.gameserver.zone.config.ZoneLoader;
 import com.zyd.game.gameserver.zone.config.ZoneMergeRecordDiff;
 import com.zyd.game.gameserver.zone.config.ZoneRedirectIndex;
-import com.zyd.game.gameserver.zone.config.ZoneResourceConfig;
+import com.zyd.game.gameserver.zone.config.ZoneUnitConfig;
 import com.zyd.game.gameserver.zone.config.ZoneTopologySnapshot;
 
 import java.util.ArrayList;
@@ -112,7 +112,7 @@ public class ZoneManager {
 	 *
 	 * <p>为什么成功路径也要打：原先这条路径一行日志都没有，于是「加载到 3 个」与「一个都没加载到」
 	 * 在日志里的区别只是 {@code create zone} 那几行的有无；而空表、{@code IsUsing=0}、
-	 * {@code ZoneResource.NodeId} 配错三种原因看起来完全一样，后两种只有登录时才暴露
+	 * {@code ZoneUnit.NodeId} 配错三种原因看起来完全一样，后两种只有登录时才暴露
 	 * （回 {@code PARAM_ERROR(101)}，日志干净）。这段摘要让「本机 0 个 / 库里 N 个」在启动第一屏就可见。
 	 *
 	 * <p>为什么整段包 try/catch：摘要只是观测，不能因为它失败就让进程起不来
@@ -130,12 +130,12 @@ public class ZoneManager {
 				}
 			}
 			List<Integer> localResourceIds = new ArrayList<>();
-			for (ZoneResource unit : this.coordinator.getZoneResourceList()) {
-				localResourceIds.add(unit.getZoneResourceId());
+			for (ZoneUnit unit : this.coordinator.getZoneUnitList()) {
+				localResourceIds.add(unit.getZoneUnitId());
 			}
 			String diagnosis = ZoneStartupSummary.diagnosis(nodeId, allZoneConfigs);
 			String message = ZoneStartupSummary.summary(nodeId, getZoneIdList(), localResourceIds,
-					allZoneConfigs.size(), this.coordinator.getZoneResourceList().size(),
+					allZoneConfigs.size(), this.coordinator.getZoneUnitList().size(),
 					heartbeatPeriodMS(), diagnosis);
 			if (diagnosis == null) {
 				MainLogger.defaultLog.info(message);
@@ -196,21 +196,21 @@ public class ZoneManager {
 		return this.coordinator.snapshot();
 	}
 
-	public ZoneResource getZoneResource(Integer zoneResourceId) {
-		return this.coordinator.getZoneResource(zoneResourceId);
+	public ZoneUnit getZoneUnit(Integer zoneUnitId) {
+		return this.coordinator.getZoneUnit(zoneUnitId);
 	}
 
-	public List<ZoneResource> getZoneResourceList() {
-		return this.coordinator.getZoneResourceList();
+	public List<ZoneUnit> getZoneUnitList() {
+		return this.coordinator.getZoneUnitList();
 	}
 
-	public List<Integer> getZoneResourceIdList() {
-		return this.coordinator.getZoneResourceIdList();
+	public List<Integer> getZoneUnitIdList() {
+		return this.coordinator.getZoneUnitIdList();
 	}
 
 	/** 某个合服单元的配置视图（本机不承载时返回 {@code null}）。 */
-	public ZoneResourceConfig getZoneResourceConfig(int zoneResourceId) {
-		return this.coordinator.snapshot().unitById(zoneResourceId);
+	public ZoneUnitConfig getZoneUnitConfig(int zoneUnitId) {
+		return this.coordinator.snapshot().unitById(zoneUnitId);
 	}
 
 	/** 手动加载一轮（探针 / 用例用；会阻塞等锁）。 */
@@ -340,7 +340,7 @@ public class ZoneManager {
 			return;
 		}
 		Db db = HeartbeatDb.get();
-		db.executeCommand("REPLACE INTO `ZonePlatformState`(`ZoneId`,`PlatformId`,`RecordDateTime`,`UserCount`)VALUES(?,?,NOW(),?)",
+		db.executeCommand("REPLACE INTO `zoneplatformstate`(`ZoneId`,`PlatformId`,`RecordDateTime`,`UserCount`)VALUES(?,?,NOW(),?)",
 				params);
 	}
 
@@ -349,7 +349,7 @@ public class ZoneManager {
 		Date recordDateTime = new Date();
 		for (Map<Integer, ZonePlatformState> platformId2State : zoneId2PlatformId2State.values()) {
 			for (ZonePlatformState state : platformId2State.values()) {
-				PlatformOnlineLog.add(state.zone.getZoneResourceId(),
+				PlatformOnlineLog.add(state.zone.getZoneUnitId(),
 						state.zone.getZoneId(), state.platformId, recordDateTime, state.userCount);
 			}
 		}
@@ -436,8 +436,8 @@ public class ZoneManager {
 		private PlatformOnlineLog() {
 		}
 
-		static void add(int zoneResourceId, int zoneId, int platformId, Date recordDateTime, int onlineUserCount) {
-			WRITER.addParams(zoneResourceId, recordDateTime, new Object[] {zoneId, platformId, recordDateTime, onlineUserCount});
+		static void add(int zoneUnitId, int zoneId, int platformId, Date recordDateTime, int onlineUserCount) {
+			WRITER.addParams(zoneUnitId, recordDateTime, new Object[] {zoneId, platformId, recordDateTime, onlineUserCount});
 		}
 	}
 }
