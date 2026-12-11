@@ -3,7 +3,12 @@
 本模块是**自有**的压测工具（`com.zyd.game:windowbench`）：量 Actor 窗口容量、量整服承载量，
 独立于生产代码，不参与任何服务运行。
 
-> **本模块的约定见 [`copilot-instructions.md`](copilot-instructions.md)** ——
+> **2026-12-10 配置形态已变更**：Actor 运行时配置只剩 `<Common>` / `<Lane>` / `<Type>`；
+> `<Module>` / `<Global>` / `<Sworn>` / `ActorRuntimeProfile` / `maxConcurrentTasks` 已删除（写出来会在启动期失败）。
+> 本文档里讲 `<Module>` 与「档位（GLOBAL / SWORN）」的段落属于**历史描述**；`--profile` 现取
+> `CRITICAL` / `NORMAL` / `BEST_EFFORT`（旧名 `GLOBAL` / `SWORN` 仅作为别名被 `Options.profileOf` 接受）。
+> 以 `../docs/actor-lane-and-scope-refactor-2026-12-09.md` 与 `../docs/user-guide.md` §3.5b 为准。
+>> **本模块的约定见 [`copilot-instructions.md`](copilot-instructions.md)** ——
 > 测试脚本一律用 Java 写、三个模式不混、配置文件一律 XML、结果必须落盘。
 
 要点（改代码前先知道）：
@@ -38,7 +43,12 @@
 
 独立于生产代码，不参与任何服务运行。
 
-> **本模块的约定见 [`copilot-instructions.md`](copilot-instructions.md)** ——
+> **2026-12-10 配置形态已变更**：Actor 运行时配置只剩 `<Common>` / `<Lane>` / `<Type>`；
+> `<Module>` / `<Global>` / `<Sworn>` / `ActorRuntimeProfile` / `maxConcurrentTasks` 已删除（写出来会在启动期失败）。
+> 本文档里讲 `<Module>` 与「档位（GLOBAL / SWORN）」的段落属于**历史描述**；`--profile` 现取
+> `CRITICAL` / `NORMAL` / `BEST_EFFORT`（旧名 `GLOBAL` / `SWORN` 仅作为别名被 `Options.profileOf` 接受）。
+> 以 `../docs/actor-lane-and-scope-refactor-2026-12-09.md` 与 `../docs/user-guide.md` §3.5b 为准。
+>> **本模块的约定见 [`copilot-instructions.md`](copilot-instructions.md)** ——
 > 测试脚本一律用 Java 写、三个模式不混、配置文件一律 XML、结果必须落盘。
 >
 > 与 `旧版压测工程`（旧的协议级压测工程）解决的是同一个大方向的问题，
@@ -192,7 +202,7 @@ rejected, throughput, e2eP50ms, e2eP99ms, peakRunning, cpuPercent, note`。
 
 ```bash
 # 先构建（一次即可）
-cd platform && mvn -pl windowbench -am install -DskipTests
+cd game-platform && mvn -pl windowbench -am install -DskipTests
 
 # 下面所有命令的前缀（编码由入口类自己统一，无需额外 -D）
 #   java -cp windowbench\target\classes
@@ -1163,7 +1173,7 @@ java -cp windowbench\target\classes com.zyd.game.windowbench.ClasspathLauncher ^
 构建（依赖会自动按 reactor 顺序装好）：
 
 ```bash
-cd platform && mvn -pl windowbench -am install -DskipTests
+cd game-platform && mvn -pl windowbench -am install -DskipTests
 ```
 
 **模式 3 的额外前提**：PB 描述符集合与 cmd 映射由协议层提供，**不在本模块的 jar 里**，
@@ -1178,7 +1188,7 @@ cd platform && mvn -pl windowbench -am install -DskipTests
 
 > **当前状态（2026-12-01）：发行包由 `-Pdist` 显式开启**，默认构建不产出
 > （理由：发行包要把协议描述符集合一起打包，而它们由外部业务服工程的 generate-sources 产出；
-> 默认绑定会让「只有 platform/ 的干净检出」一打包就在最后一步失败）。
+> 默认绑定会让「只有 game-platform/ 的干净检出」一打包就在最后一步失败）。
 > 2026-12-01 已在 WSL（真实 Linux 内核）上验证过：解压后脚本可执行、proto 按发行根定位成功、
 > `fleet --dry-run` 正常；证据 `platform-results/2026-12-01_t08-wsl-correctness-and-dist/`。
 
@@ -1208,7 +1218,7 @@ proto 产物默认取仓库内的业务服参考工程
 
 **`.sh` 必须是 LF**：CRLF 会让 shebang 变成 `#!/bin/bash\r`，Linux 上直接报
 `bad interpreter: No such file or directory`（2026-12-01 在 WSL 实测踩到）。
-`platform/.gitattributes` 钉了 `*.sh text eol=lf`，
+`game-platform/.gitattributes` 钉了 `*.sh text eol=lf`，
 `AssemblyDescriptorTest.linuxLaunchScriptUsesLfLineEndings` 在构建期检查磁盘字节。
 
 ### 10.2 包里有什么
@@ -1231,8 +1241,8 @@ windowbench/
 
 **许可证文件也要随包发出**：`LICENSE` + `NOTICE` + `COMMERCIAL-LICENSE.md` + `THIRD-PARTY-LICENSES.md`
 （AGPL-3.0 要求接收方拿到许可证副本；MIT 要求保留 KCP 的版权声明）。
-本工程自身的许可是 **AGPL-3.0 + 商业授权（双许可）**，判据与四条硬约束见 `platform/README.md` 的「许可」一节，
-什么时候要付费见 `platform/COMMERCIAL-LICENSE.md`。
+本工程自身的许可是 **AGPL-3.0 + 商业授权（双许可）**，判据与四条硬约束见 `game-platform/README.md` 的「许可」一节，
+什么时候要付费见 `game-platform/COMMERCIAL-LICENSE.md`。
 注意 `lib/` 里**不会有** MySQL 驱动 —— 它由使用者自备（见 10.4）。
 
 ### 10.3 在 Linux 上跑

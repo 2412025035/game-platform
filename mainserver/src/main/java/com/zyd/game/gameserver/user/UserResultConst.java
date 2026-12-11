@@ -12,7 +12,7 @@ import com.zyd.game.gameserver.constant.ResultConst;
  * <p><b>2026-12-07 重排</b>：原先 2004 / 2014 是空洞、2061 孤悬在段外；现在连续为
  * {@code 2020–2037}。起点用 2020 而不是 2001，是为了整段避开旧编号（2001–2019 / 2061
  * 已有含义），保证任何一个 id 都不跨版本表示两种意思。<b>id 变化属于协议变更</b>，
- * 客户端必须同步（清单见 {@code platform/mainserver/docs/result-codes.md}）。
+ * 客户端必须同步（清单见 {@code game-platform/mainserver/docs/result-codes.md}）。
  *
  * <p><b>并发</b>：常量不可变，类初始化后只读；重复 id 由基类的 {@code CACHE} 当场拒绝。
  */
@@ -21,7 +21,7 @@ public class UserResultConst extends ResultConst {
 	// 编号区间 [2020, 3000)；2026-12-07 重排为连续 2020–2037。
 	// 起点用 2020 而不是 2001：旧编号 2001–2019 / 2061 已有含义，整段避开才能保证
 	// 任何一个 id 都不跨版本表示两种意思。id 变化属于协议变更：客户端必须同步
-	// （见 platform/mainserver/docs/result-codes.md）。
+	// （见 game-platform/mainserver/docs/result-codes.md）。
 	@ConstComment("该服务器已爆满,请选择其他服务器")
 	public static final UserResultConst ZONE_IS_FULL = new UserResultConst(2020);
 	@ConstComment("未到开服时间")

@@ -94,7 +94,7 @@ OSV 查询结果（`io.netty:*`，Maven 生态）：
 
 ### 十·五、压测工具与 engine 的 Netty 必须是同一份
 
-`platform/windowbench` 会与 engine 跑在**同一个 JVM** 里压测自有引擎（`RunOwnEngineBaseline`）。
+`game-platform/windowbench` 会与 engine 跑在**同一个 JVM** 里压测自有引擎（`RunOwnEngineBaseline`）。
 只要两边各自声明 netty，就会出现"同一个 JVM 里两套 netty"：类加载顺序决定用哪一份，
 而现象是编解码偶尔对不上、或 `NoSuchMethodError` —— 与"协议写错了"长得一样，极难查。
 所以 windowbench 用的是 engine 同一份**显式模块清单 + 4.1.139.Final**
@@ -132,7 +132,7 @@ jdeps --multi-release 25 --generate-module-info <输出目录> --module-path <�
 `requires transitive` 指向自动模块时 javac 必报「需要自动模块的过渡指令」
 （`requires transitive directive for an automatic module`），而这条告警在源码里消不掉。
 代价是消费方要自己声明 `requires com.google.protobuf;`，理由、影响面与验证判据写在
-`platform/protobuf-support/src/main/java/module-info.java`。
+`game-platform/protobuf-support/src/main/java/module-info.java`。
 
 **注意 jdeps 给出的名字就是最终名字**：它按"jar 里有没有 `Automatic-Module-Name`"决定，
 不要去"纠正"成你以为的名字 —— 实测踩到：把 `gson` 手改成 `com.google.gson`
@@ -296,7 +296,7 @@ actor 6 处**纯 javadoc**、`.idea/workspace.xml` 4 处 IDE 状态）；3 个�
    而是把例子改成不带该字面量的写法。
 
 **守卫**：`engine/src/test/java/com/zyd/game/engine/LegacyXtNamingTest` ——
-扫 `platform/` 下所有 `.java`，白名单**只有**冻结的 YAML 键；白名单那条若消失也会失败
+扫 `game-platform/` 下所有 `.java`，白名单**只有**冻结的 YAML 键；白名单那条若消失也会失败
 （提醒"键被改了、线上配置会静默失效"）。**敏感性验证 1:1**：在 `Version.java` 里插一行带旧前缀的注释
 → 用例报出 `Version.java:2`；删掉 → 通过（本轮实测两次）。
 

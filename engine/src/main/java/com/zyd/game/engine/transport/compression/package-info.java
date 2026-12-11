@@ -25,6 +25,6 @@
  *
  * <p>
  * 完整设计（线格式、S1/S2/S3 上线顺序、解压炸弹防线）见
- * {@code platform/engine/docs/07-frame-compression.md}。
+ * {@code game-platform/engine/docs/07-frame-compression.md}。
  */
 package com.zyd.game.engine.transport.compression;

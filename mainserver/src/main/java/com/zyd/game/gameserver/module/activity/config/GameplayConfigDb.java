@@ -20,7 +20,7 @@ import com.zyd.game.jdbc.DriverManagerDataSource;
 /**
  * <b>玩法配置库（{@code platform_config}）的连接配置</b>：从仓库外的 properties 读，缺省不启用。
  *
- * <p><b>为什么不用资源库那套配置树</b>：{@code platform_config} 是 <b>platform 自己的库</b>
+ * <p><b>为什么不用资源库那套配置树</b>：{@code platform_config} 是 <b>game-platform 自己的库</b>
  * （表见 {@code db/schema/11-platform_config.schema.sql}），它不在外部工程
  * {@code msWorkspaceConfig.xml} 的库组表里 —— 那套配置树描述的是<b>外部工程的库</b>，
  * 往里塞一个我们自己的库，等于让部署方去改一份不属于我们的配置。

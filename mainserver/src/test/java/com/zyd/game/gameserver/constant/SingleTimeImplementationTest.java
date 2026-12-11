@@ -97,8 +97,8 @@ public class SingleTimeImplementationTest {
     }
 
     /**
-     * 源根目录：用例既可能从 {@code platform/} 跑（IDE、手工 java），也可能从
-     * {@code platform/mainserver/} 跑（Maven 模块目录）。只认一种的结果是另一种下整类被跳过，
+     * 源根目录：用例既可能从 {@code game-platform/} 跑（IDE、手工 java），也可能从
+     * {@code game-platform/mainserver/} 跑（Maven 模块目录）。只认一种的结果是另一种下整类被跳过，
      * 而那种现象看起来像"全绿"。
      */
     private static List<Path> mainSources() throws IOException {

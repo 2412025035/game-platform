@@ -1,17 +1,18 @@
 # actor-pool 模块约定（`com.zyd.game.actor.pool`，线程池版）
 
-> **2026-12-07 更新（Phase 2/3）**：`actor/actor_runtime.xml` 的 `<Common>` / `<Global>` / `<Sworn>` 均已 **可选**；
-> 档位属性收敛为 5 个（`maxConcurrentTasks` / `windowFactor` / `maxMessagesPerSchedule` / `mailboxCapacity` / `lifecycle`）；
-> `minWindowFactor` 与 8 个回收微调键已移除（写出来会按未知属性 **启动期失败**）。
-> 模块额度不足时由 `TypePermitGate` 的等待队列唤醒，不再 `parkNanos(1ms)` 轮转。
-> 详见 `platform/docs/actor-improvement-and-config-simplification-plan-2026-12-04.md`。
+> **2026-12-10 已变更（配置形态以本节为准）**：`actor/actor_runtime.xml` 只剩 `<Common>` / `<Lane>` / `<Type>` 三种节点；
+> 执行资源按 lane 分配（`ActorLane`：`CRITICAL` / `NORMAL` / `BEST_EFFORT`，每档窗口独立），
+> lane 属性为 `window` / `windowFactor`（**二选一**）以及 `maxMessagesPerSchedule` / `mailboxCapacity` / `lifecycle`；
+> `ActorRuntimeProfile`、`<Global>` / `<Sworn>` / `<Module>`、`maxConcurrentTasks` 均已删除，写出来会按未知节点/属性 **启动期失败**；
+> 类型只在实测热点上显式声明 `cap`（同一 lane 内 `Σ(cap) ≤ 窗口`），新增 actor 类型零配置。
+> 本文下文出现的旧名字 / 旧节点属于历史描述，以本节与 `game-platform/docs/actor-lane-and-scope-refactor-2026-12-09.md` 为准。
 >
 > **2026-12-10 已落地**：`ActorRuntimeProfile` → `ActorLane`（`CRITICAL` / `NORMAL` / `BEST_EFFORT`）、
 > `ModuleActorEntry` → `ActorTypeEntry`、permit 从类型上移到 lane、新增 `ActorScope` + `closeScope`。
 > **不保留兼容层**，且 **必须与 `actor-virtual` 同一批次同步改**（`ActorParityWithVirtualTest` 会拦住单边改动）。
 > 当前形态与 `actor-virtual` 逐项对齐；线程池版额外保留 `Common.sharedWorkerPoolSize` /
 > `sharedWorkerQueueCapacity` 两个键（窗口按池大小封顶）。完整清单见
-> **`platform/docs/actor-lane-and-scope-refactor-2026-12-09.md`**。
+> **`game-platform/docs/actor-lane-and-scope-refactor-2026-12-09.md`**。
 > 本文档下文仍出现旧类型名 / 旧 XML 节点的段落属于历史描述，以本节为准。
 本文件登记 `actor-pool`（线程池版 Actor 运行时）的 **局部约定与踩过的坑**。
 跨模块通用的规则见仓库根 `.github/copilot-instructions.md`；两边都涉及同一件事时只写一处、另一处指过来。
@@ -130,7 +131,7 @@ javadoc 里"会长期占用窗口与**工作线程**"（虚拟线程版是"与 *
 
 ## 四、用例：192 条，两个 surefire execution
 
-运行：`cd platform/actor-pool && mvn -B -o test`
+运行：`cd game-platform/actor-pool && mvn -B -o test`
 
 - `default-test`：137 条（观测面保持生产默认：关）
 - `observation-enabled-test`：15 条（`ModulePermitReporterTest`，带 `-Dcom.zyd.game.actor.pool.observe=true`）
@@ -140,7 +141,7 @@ javadoc 里"会长期占用窗口与**工作线程**"（虚拟线程版是"与 *
 "在用例里现设属性"无效（谁先初始化谁说了算）。**看到这两类里任何一类整类失败，先查是不是被合到一个 JVM 了。**
 
 用例清单与 `actor-virtual` 一一对应（多三条本模块独有的守卫，见下），
-其余清单不在这里重复 —— 见 `platform/actor-virtual/copilot-instructions.md` §六·三。
+其余清单不在这里重复 —— 见 `game-platform/actor-virtual/copilot-instructions.md` §六·三。
 
 **本模块独有的三条守卫**：
 - `ActorParityWithVirtualTest`（3 条）：与 `actor-virtual` 的差异清单（见 §三）—— 这是"两份实现不许悄悄分叉"的唯一机制；
@@ -253,7 +254,7 @@ javadoc 里"会长期占用窗口与**工作线程**"（虚拟线程版是"与 *
 
 ## 六、与 engine 的关系
 
-`engine` **只依赖 `actor-virtual`**（`platform/engine/pom.xml`）。本模块目前**没有生产消费方**：
+`engine` **只依赖 `actor-virtual`**（`game-platform/engine/pom.xml`）。本模块目前**没有生产消费方**：
 它是被保留下来的第二实现，供"需要固定平台线程数"的场景切换。要接进来时：
 1. 消费方 pom 加 `com.zyd.game:actor-pool`；
 2. 业务侧把 `import com.zyd.game.actor.*` 换成 `com.zyd.game.actor.pool.*`（两套 API 同名不同型，不能混用）；
@@ -262,12 +263,12 @@ javadoc 里"会长期占用窗口与**工作线程**"（虚拟线程版是"与 *
 ## 七、构建
 
 ```
-cd platform/actor-pool
+cd game-platform/actor-pool
 $env:JAVA_HOME="<user-home>\.jdks\ms-25.0.4.1"
 mvn -B install
 ```
 
-- 在聚合构建里（`platform/pom.xml` 的 `<modules>`，紧跟在 `actor-virtual` 之后），
-  `cd platform && mvn -B install` 会一起构建。
+- 在聚合构建里（`game-platform/pom.xml` 的 `<modules>`，紧跟在 `actor-virtual` 之后），
+  `cd game-platform && mvn -B install` 会一起构建。
 - 与 `actor-virtual` 一样只依赖 `slf4j-api`（编译期）+ `java.xml`（解析配置）；
   **不要**给它加任何自有模块依赖。

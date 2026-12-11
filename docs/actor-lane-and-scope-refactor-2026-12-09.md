@@ -1,8 +1,8 @@
 # Actor 框架改造：Lane / ActorType / Scope（2026-12-09）
 
-> **状态**：方案定稿，代码未动。
+> **状态**：**已落地（T01–T18，2026-12-10）**。旧形态（`ActorRuntimeProfile`、`<Global>` / `<Sworn>` / `<Module>`）已从代码与随包发布的 `actor/actor_runtime.xml` 中删除，无兼容层；收尾项（T19 文档同步 / T20 全量验收 / T21 敏感性验证）见任务编排文档。
 > **执行**：任务编排（T01–T21、精确文件清单、每阶段验收命令）见 **`docs/actor-lane-and-scope-refactor-tasks-2026-12-09.md`**。
-> **适用范围**：`platform/actor-virtual`、`platform/actor-pool`（必须同步）、`platform/engine`、`platform/mainserver`、`platform/crossserver`、`platform/windowbench`、`platform/engine-demo`。
+> **适用范围**：`game-platform/actor-virtual`、`game-platform/actor-pool`（必须同步）、`game-platform/engine`、`game-platform/mainserver`、`game-platform/crossserver`、`game-platform/windowbench`、`game-platform/engine-demo`。
 > **目标读者**：直接照此开工的开发者或 AI 代理。本文档自包含，不需要回看会话记录。
 > **破坏性**：**不保留任何兼容层**。旧类、旧配置键、旧节点名一次性删除，不做 `@Deprecated` 别名。
 
@@ -54,15 +54,15 @@
 
 这一节把讨论中定下来的结论逐条固定，避免后面按记忆走样。每条都带**理由**，因为「结论 + 理由」才能在新情况下判断是否仍然成立。
 
-### 1.1 `platform` 不需要 `pjc5-userjob` 同构模块
+### 1.1 `game-platform` 不需要 `pjc5-userjob` 同构模块
 
 **结论**：不新建。
 
 `pjc5-userjob` 的职责是：按用户维度执行作业、跨进程投递、维护「用户在哪台机器」的位置表、按用户加锁。它的核心是**离线作业的跨进程调度**，而不是在线玩家的归属。
 
-`platform` 已有的替代：
+`game-platform` 已有的替代：
 
-| userjob 能力 | platform 现有实现 |
+| userjob 能力 | game-platform 现有实现 |
 |---|---|
 | 用户维度串行执行 | `UserSerialDispatch` / `UserActorRuntime` |
 | 跨进程投递 | peer RPC `user.call.kickOut` / `user.item.*` |
@@ -322,7 +322,7 @@ ModuleActorEntry 构造器
 > **2026-12-10 变更**：lane 的**集合**现在可由下游代码扩展（`ActorLane.define(name, LanePolicy)`），
 > 但**语义仍然只由代码决定**（配置不能改可丢性）。内置仍是下表三个；新增 lane 需要
 > 「代码 define + 配置补一段 `<Lane>`」两件事同时做，缺一边都是启动期失败。
-> 详见 `platform/actor-virtual/copilot-instructions.md` §三·二 与 `ActorLane` 的 javadoc。
+> 详见 `game-platform/actor-virtual/copilot-instructions.md` §三·二 与 `ActorLane` 的 javadoc。
 
 | lane | 语义 | 消息可丢性 | 背压策略 | 典型成员 |
 |---|---|---|---|---|
@@ -405,7 +405,7 @@ ActorScope  →  ScopeIndex（scope → actorIds）
 
 #### 4.1.1 新增 `ActorLane`
 
-**新文件**：`platform/actor-virtual/src/main/java/com/zyd/game/actor/ActorLane.java`
+**新文件**：`game-platform/actor-virtual/src/main/java/com/zyd/game/actor/ActorLane.java`
 
 ```java
 public enum ActorLane {
@@ -540,7 +540,7 @@ protected ActorScope scopeOf(ActorKey actorKey) {
 
 ### 4.3 配置 schema 新形态
 
-**新文件形态**（`platform/engine/src/main/resources/actor/actor_runtime.xml`）：
+**新文件形态**（`game-platform/engine/src/main/resources/actor/actor_runtime.xml`）：
 
 ```xml
 <?xml version="1.0" encoding="UTF-8"?>
@@ -636,7 +636,7 @@ protected ActorScope scopeOf(ActorKey actorKey) {
 
 #### 4.5.1 新增 `ActorScope`
 
-`platform/actor-virtual/src/main/java/com/zyd/game/actor/ActorScope.java`：
+`game-platform/actor-virtual/src/main/java/com/zyd/game/actor/ActorScope.java`：
 
 ```java
 public record ActorScope(String kind, long id) {
@@ -653,7 +653,7 @@ public record ActorScope(String kind, long id) {
 
 #### 4.5.2 新增 `ActorScopeIndex`（内部）
 
-`platform/actor-virtual/src/main/java/com/zyd/game/actor/internal/ActorScopeIndex.java`
+`game-platform/actor-virtual/src/main/java/com/zyd/game/actor/internal/ActorScopeIndex.java`
 
 职责：
 
@@ -924,7 +924,7 @@ mvn -B -pl mainserver test
 
 - `TypePermitReporter` 上报 lane window + type cap + scope 大小；
 - `placement_info` 增加 scope 统计（actor 数、closing 状态）；
-- 更新：`platform/docs/user-guide.md`（配置键表、GM 命令）、`platform/docs/development-index.md`、`platform/actor-virtual/copilot-instructions.md`、`platform/actor-pool/copilot-instructions.md`、`actor-key-rules.md`、`package-info.java`。
+- 更新：`game-platform/docs/user-guide.md`（配置键表、GM 命令）、`game-platform/docs/development-index.md`、`game-platform/actor-virtual/copilot-instructions.md`、`game-platform/actor-pool/copilot-instructions.md`、`actor-key-rules.md`、`package-info.java`。
 
 ### Step 8：全量验收
 
@@ -1338,7 +1338,7 @@ DRAINING → 踢人 → 等 0 在线 → 刷库（FLUSHED）
 用户当场推翻了这一条，理由如下（这一条现在是**已执行**的决定，不是待讨论项）：
 
 - **「外部契约」这个理由不成立**：`zoneconfig` / `zoneresource` / `zonemergerecord` 这三张表由
-  `platform/db/schema/05-resource.schema.sql` **自己建**（2026-12-02 起不再依赖 `server/db/**` 的迁移链），
+  `game-platform/db/schema/05-resource.schema.sql` **自己建**（2026-12-02 起不再依赖 `server/db/**` 的迁移链），
   改名只影响本工程与部署方，不存在「改别人的仓库」。
 - **留下不一致的代价比改名高**：改完 Java 侧之后，同一行代码里出现
   `zone.getZoneUnit().getZoneUnitId()` 配 `rs.getInt("ZoneResourceId")`，
@@ -1360,7 +1360,7 @@ DRAINING → 踢人 → 等 0 在线 → 刷库（FLUSHED）
 
 **结果**：Java 侧与 DB 侧统一叫 `ZoneUnit` / `ZoneUnitId`（表 `zoneunit`），
 `game_unit_lease` / `UnitPlacement` / `unitId` / `ActorScope("unit", ...)` 说的是同一个词。
-判据：`Get-ChildItem -Recurse platform -Include *.java,*.sql,*.md | Select-String 'ZoneResource|zoneresource'`
+判据：`Get-ChildItem -Recurse game-platform -Include *.java,*.sql,*.md | Select-String 'ZoneResource|zoneresource'`
 在 `target/`、`results/` 与历史快照文档之外应为 0。
 
 ### 10.5 执行方式：禁止 `Get-Content` + `Set-Content` / sed
@@ -1395,7 +1395,7 @@ DRAINING → 踢人 → 等 0 在线 → 刷库（FLUSHED）
 
 ```powershell
 # Java / SQL / 当前状态文档都应为 0（target/ 与历史快照文档除外）
-Get-ChildItem -Recurse -File platform -Include *.java,*.sql,*.md |
+Get-ChildItem -Recurse -File game-platform -Include *.java,*.sql,*.md |
   Where-Object { $_.FullName -notmatch '\\target\\' -and $_.FullName -notmatch '\\results\\' } |
   Select-String 'ZoneResource|zoneresource|zoneResource' -CaseSensitive
 # 全量

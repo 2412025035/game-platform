@@ -1,10 +1,10 @@
 # 数据库结构与初始化（**索引与流程**）
 
-> **表结构不写在这份文件里**：建表 SQL 全部在 `platform/db/schema/`（`00-` 建库 → `10-` platform 自己的表 →
+> **表结构不写在这份文件里**：建表 SQL 全部在 `game-platform/db/schema/`（`00-` 建库 → `10-` game-platform 自己的表 →
 > `90-` 外部工程的本地镜像）。这份文件负责回答**为什么**、**谁在用**、**怎么初始化**、**怎么校验**。
 > 规则见 `.github/copilot-instructions.md` §八。
 
-## 1. 先看清一件事：`platform` 目前**不拥有**任何正在使用的数据库
+## 1. 先看清一件事：`game-platform` 目前**不拥有**任何正在使用的数据库
 
 | 模块 | 与数据库的关系 |
 |---|---|
@@ -17,14 +17,14 @@
 所以本文件覆盖两类库表：
 
 1. **外部工程的库**（我们不拥有，但 `mainserver` 必须读写）：结构在
-   `platform/db/schema/90-external/<库名>.schema.sql`（一个库一个文件，本地开发用），
+   `game-platform/db/schema/90-external/<库名>.schema.sql`（一个库一个文件，本地开发用），
    权威来源是 `server/db/**` 的迁移链；
-2. **`platform` 自己的表**：`platform/db/schema/10-platform_warzone.schema.sql`（战区发布记录 + 每期规则，
+2. **`game-platform` 自己的表**：`game-platform/db/schema/10-platform_warzone.schema.sql`（战区发布记录 + 每期规则，
    **已接线**，`server-rpc` 的 `store` 包，真实库 23 条用例）与
-   `platform/db/schema/11-platform_config.schema.sql`（玩法配置的版本与内容，2026-11-20 加，见 §4.6b / §7.1）。
+   `game-platform/db/schema/11-platform_config.schema.sql`（玩法配置的版本与内容，2026-11-20 加，见 §4.6b / §7.1）。
 
 **本地开发的资源库完全在本机**（2026-11-17 起；2026-12-02 起**不再依赖外部迁移链**）：
-`resource` 库由 `platform/db/schema/05-resource.schema.sql` 建结构、`92-resource.local-overlay.sql`
+`resource` 库由 `game-platform/db/schema/05-resource.schema.sql` 建结构、`92-resource.local-overlay.sql`
 灌本地取值。一条命令的做法见 §5.0；实测见 `platform-results/2026-11-17_local-resource-db/`
 （那份记录的是迁移链时期的做法，结论仍然有效：共享库上「改一行配置」不是本地动作）。
 
@@ -68,7 +68,7 @@
 | 对象 | 命名 | 说明 |
 |---|---|---|
 | 物理库 | `user` / `account` / `channel` / `zone` / `config` / `warzone` / `userlog` / `zonelog` / `resource` | **不带 `pjc5` 前缀**（那是外部工程的产品名），也不加别的项目前缀 —— 直接按库组语义命名 |
-| `platform` 自己的库 | `platform_warzone` / `platform_config` / `platform_gm` | 与外部同名库区分（如 `warzone`）：同名会让人以为它是外部工程的；每个库一套生命周期，见 §4.6 起。**玩家资产（物品 / 邮箱）不在这里建库**：它们落每个 `user_z<originZoneId>`（§4.6h） |
+| `game-platform` 自己的库 | `platform_warzone` / `platform_config` / `platform_gm` | 与外部同名库区分（如 `warzone`）：同名会让人以为它是外部工程的；每个库一套生命周期，见 §4.6 起。**玩家资产（物品 / 邮箱）不在这里建库**：它们落每个 `user_z<originZoneId>`（§4.6h） |
 | 分片库 | `user_z<originZoneId>` / `zone_u<unitId>` | 玩家分片（物品 + 邮箱）与单元分片（区服级共享资产）。玩家分片**结构完全相同**，靠 `20-user_z.schema.sql` 逐库下发；单元分片当前**只建库、无表**（`zone_u18` 是本地预留实例，见 §4.6h） |
 | 表名 | 沿用外部工程原名（`userdata` / `account` / `c_counter` …） | 表名本来就没有 `pjc5`，且**被 SQL 字符串写死**，不改 |
 | 迁移链文件名 | 仍是 `pjc5_<family>.sql` | 那是外部工程仓库里的真名，改它等于改别人的仓库；它只用于「哪个文件对应哪个库」 |
@@ -103,9 +103,9 @@
 ② 若 `ConnPoolSpec.url` 本身已带同一个库名（如 `jdbc:mysql://proxy:3306/user_z7`），则一次都不下发。
 遇到禁止跨库切 catalog 的代理时，运维给该库写带库名的独立 URL 即可绕过，**不需要改代码**。
 
-## 4. 表清单（`platform` 代码实际读写的）
+## 4. 表清单（`game-platform` 代码实际读写的）
 
-DDL 全部在 `platform/db/schema/` 下；这里只记「哪张表、干什么、谁在用、出自哪个迁移版本」。
+DDL 全部在 `game-platform/db/schema/` 下；这里只记「哪张表、干什么、谁在用、出自哪个迁移版本」。
 
 ### 4.1 `user`（库组 `USER` / `USER_LOG`）
 
@@ -154,12 +154,12 @@ DDL 全部在 `platform/db/schema/` 下；这里只记「哪张表、干什么�
 
 ### 4.5 `resource`（库组 `RESOURCE`，只读）
 
-**权威结构是 `platform/db/schema/05-resource.schema.sql`（2026-12-02 起）**：16 张表一份最终 `CREATE`，
+**权威结构是 `game-platform/db/schema/05-resource.schema.sql`（2026-12-02 起）**：16 张表一份最终 `CREATE`，
 由 `LocalResourceDbInitializer` 从空库建出来（§5.0）。`mainserver` 只通过 `ResourceRoot` 读配置，
 **不建表、不写**（心跳表 `ZoneState` / `ZonePlatformState` 除外，它们是 `REPLACE` 写入）。
 外部迁移链（`server/db/**`）只作为历史参考，不再参与建库。
 
-### 4.6 `platform_warzone`（**`platform` 自己的库**，2026-11-04 起已接线）
+### 4.6 `platform_warzone`（**`game-platform` 自己的库**，2026-11-04 起已接线）
 
 | 表 | 用途 | 谁在用 |
 |---|---|---|
@@ -170,7 +170,7 @@ DDL 全部在 `platform/db/schema/` 下；这里只记「哪张表、干什么�
 | `warzone_rule` | 每期一行：`EXPLICIT` / `OPEN_TIME_GROUPED` / `NOT_SCHEDULED`（三态） | `JdbcWarZoneRuleSource` |
 | `warzone_rule_group` | `EXPLICIT` 的手排分组（含组内 `Position`） | `JdbcWarZoneRuleSource` |
 
-DDL 出处：`platform/db/schema/10-platform_warzone.schema.sql`。设计理由（为什么「不开」要写成一行、
+DDL 出处：`game-platform/db/schema/10-platform_warzone.schema.sql`。设计理由（为什么「不开」要写成一行、
 为什么成员不塞 JSON 列、为什么版本号由存储分配）写在该文件的注释里。
 
 ### 4.6c `platform_warzone` 的承载分片表（2026-12-07 加）
@@ -211,7 +211,7 @@ DDL 出处：`platform/db/schema/10-platform_warzone.schema.sql`。设计理由�
 | `RangeConfig` | 仅 `ZONE_RANGE_GROUPED` 用，格式 `min-max,min-max`（闭区间，顺序即组号） |
 | `SourceRuleNote` | GM 由哪条规则生成后微调；直接手填时为空 |
 
-**GM 工作台不直接连库**（2026-12-09）：`platform/gm` 的 `com.zyd.game.gm.warzone` 一律走控制面
+**GM 工作台不直接连库**（2026-12-09）：`game-platform/gm` 的 `com.zyd.game.gm.warzone` 一律走控制面
 gRPC（`PlacementQueryService` / `PlacementControlService`，实现在 `server-rpc`），因此上面这些表
 只有控制面一个写者。接口与落点：
 
@@ -238,7 +238,7 @@ ZONE=1-100@cross-1                    指定区服区间固定到该节点（必
 
 多条用分号分隔。格式错误在读取时**响亮失败**（抛异常并指名哪一段），不静默当作「无指定」。
 
-### 4.6b `platform_config`（**`platform` 自己的库**，2026-11-20 加）
+### 4.6b `platform_config`（**`game-platform` 自己的库**，2026-11-20 加）
 
 玩法配置的「版本登记 + 内容」。目的是让客户端只比版本，不必每次登录都拉全量：
 客户端存 `(族, 版本)`，登录时报上来，一致就不下发内容。
@@ -248,7 +248,7 @@ ZONE=1-100@cross-1                    指定区服区间固定到该节点（必
 | `gameplay_config_version` | 每族一行：当前生效版本 + 内容摘要 + 谁改的 + 改了什么 | `JdbcGameplayConfigStore`（读）/ `JdbcGameplayConfigPublisher`（写） |
 | `gameplay_config` | 每族每版本一套键值（`Family` / `Version` / `ConfigKey` / `Value`） | 同上 |
 
-DDL 出处：`platform/db/schema/11-platform_config.schema.sql`（**建库语句在 `00-server.create-databases.sql`**）。
+DDL 出处：`game-platform/db/schema/11-platform_config.schema.sql`（**建库语句在 `00-server.create-databases.sql`**）。
 四条设计约束写在该文件的注释里，这里只列判据：
 - **版本与内容同库同事务**：分开提交会出现「版本涨了、内容还是旧的」，客户端会认为自己是新的、永远不再拉；
 - **版本号由存储分配**（`SELECT ... FOR UPDATE` 后 +1），不靠 JVM 计数器；
@@ -276,7 +276,7 @@ DDL 出处：`platform/db/schema/11-platform_config.schema.sql`（**建库语句
 | `user_item_ledger` | **审计流水**：唯一键 `(CommandId, ItemType, DefineId)`，`Delta` 可正可负，带 `PayloadDigest` 与 `Reason` | **APPEND_ONLY**：入队后批量 INSERT，`ON DUPLICATE KEY UPDATE` 幂等。代码 `LedgerRow` / `LedgerJournalSink` / `JournalItemAuditStore`；**只追加、不汇总、不压缩、不清理**；哪些物品要记由 `ItemDefine.storage = ledger` 声明 |
 | `user_item_command` | **命令记录（判重与结果）**：主键 `CommandId`，存请求载荷摘要、结果码、结果详情、发生时间 | **APPEND_ONLY**：同上。代码 `CommandRow` / `CommandJournalSink` / `JournalItemCommandRecordStore`（判重读「内存 + 库」）；**按时间清理**，保留窗口必须覆盖「客户端/上游会重试的那段时间」 |
 
-DDL 出处：`platform/db/schema/20-user_z.schema.sql`（应用到每个 `user_z<originZoneId>`，**脚本不含 `USE`**；
+DDL 出处：`game-platform/db/schema/20-user_z.schema.sql`（应用到每个 `user_z<originZoneId>`，**脚本不含 `USE`**；
 本地由 `LocalResourceDbInitializer` 应用到 `user_z18`）。
 写模式由 `com.zyd.game.misc.storage.PlatformWriteModes` 统一声明（启动期登记，`StorageModeCoverageTest` 守着
 「schema 里每张平台表都已登记」）。
@@ -334,7 +334,7 @@ DDL 出处：`platform/db/schema/20-user_z.schema.sql`（应用到每个 `user_z
 未来的新修订/幂等结构必须在存储方案通过后同时更新 SQL 与本清单，不把原型的逐项增减
 宣称为已具备可靠发放；也不在 GM 中直接装配这份仓储作为捷径。
 
-### 4.6d `platform_gm`（**`platform` 自己的库**，2026-11-25 加）
+### 4.6d `platform_gm`（**`game-platform` 自己的库**，2026-11-25 加）
 
 GM 管理端自己的库：**只存「谁在什么时候做了什么」这类证据**，不存任何玩家数据。
 玩家库存、会话、区服状态仍由游戏服回答，GM 经 RPC 请求，不直连用户库。
@@ -365,7 +365,7 @@ GM 管理端自己的库：**只存「谁在什么时候做了什么」这类证
 - **保留期由部署方定**：已定案的行可归档后删除（按 `Idx_Status_Time`）；未定案的行删掉就丢了
   「已受理」这件事，不要清理。
 
-DDL 出处：`platform\db\schema\13-platform_gm.schema.sql`，建库在 `00-server.create-databases.sql`。
+DDL 出处：`game-platform\db\schema\13-platform_gm.schema.sql`，建库在 `00-server.create-databases.sql`。
 结构上的几个约定（读这两列之前先看这里）：
 
 - **`OccurredAtMs` 是 BIGINT 毫秒**，不是 `DATETIME`：与 `user_item.UpdatedAtMs` 同一口径，
@@ -381,7 +381,7 @@ DDL 出处：`platform\db\schema\13-platform_gm.schema.sql`，建库在 `00-serv
 **失败政策（两条方向相反，别记混）**：开了审计却没有 `gm.audit.jdbc.url` → **拒绝启动**
 （「以为在记、其实没记」比不记更危险）；运行期写库失败 → **WARN + 照常响应**
 （库挂了的时候更需要能问「我连的是哪个构建」）。写操作上线后要拆分：写操作必须
-「先审计落盘、再执行」（见 `platform-refactor-plan.md` §13.4）。
+「先审计落盘、再执行」（见 `platform-refactor-plan-13-gm-and-item.md` §13.4）。
 
 证据：`platform-results/2026-11-25_gm03-audit/`（含真库端到端与 1:1 位置敏感性验证）。
 
@@ -399,7 +399,7 @@ DDL 出处：`platform\db\schema\13-platform_gm.schema.sql`，建库在 `00-serv
   所以「GM 里少了某次扩容」有两种原因：真没扩，或落库被丢——看日志能区分；
 - **只增不改**：应用层没有 UPDATE/DELETE 入口。保留期按 `Idx_Time` 归档，脚本不做清理。
 
-DDL 出处：`platform/db/schema/13-platform_gm.schema.sql`；写模式登记（APPEND-ONLY）在
+DDL 出处：`game-platform/db/schema/13-platform_gm.schema.sql`；写模式登记（APPEND-ONLY）在
 `misc` 的 `PlatformWriteModes`，由 `mainserver` 的 `StorageModeCoverageTest` 双向守门。
 
 **真实库用例**（驱动只在测试作用域，缺省跳过）：
@@ -594,7 +594,7 @@ SELECT Env, SnapshotId, Bytes, Operator, CreatedAtMs FROM config_snapshot WHERE 
 
 `mainserver` 侧**另外要求物品写服务可用**（`-Dcom.zyd.game.itemStoreConfigPath` + JSONL 配置）——
 领取要发物品，缺它邮箱装配不上（启动日志写原因，三条命令回 `status=mailDisabled`）。
-侧别细节见 `platform/docs/user-guide.md` §3.6 与 `mainserver/docs/own-engine-deployment.md` §4.5。
+侧别细节见 `game-platform/docs/user-guide.md` §3.6 与 `mainserver/docs/own-engine-deployment.md` §4.5。
 
 **实测**（2026-11-30 建表 / 2026-12-03 迁移到玩家分片 / 2026-12-04 改复合主键 + `OutboxId`，
 本机 MySQL 5.7.44）：`schema/20-user_z.schema.sql` 在 `user_z18` 上连跑两遍退出码都是 0（幂等），
@@ -734,7 +734,68 @@ ON DUPLICATE KEY UPDATE UpdatedAtMs = VALUES(UpdatedAtMs);
 `OwnerNodeId` 必须等于 `ZoneUnit.NodeId`（否则下一次快照就会认为归属变了）；没登记行的单元
 仍然按静态归属，行为与接入前一致。
 
-### 4.7 资源库里 `platform` **只读**的表（外部的结构）
+### 4.6j `platform_config` 的通用配置三张表（`app_config` / `app_config_version` / `app_config_publish`，2026-12-10 加）
+
+GM 可改的「通用配置」：ENV（环境配置，启动期读、可能要重启）与 BIZ（业务通用，周期刷新）
+放**同一张表**、用 `Scope` 区分。分层定义与硬边界（哪些项**不能**进库）见
+`docs/config-strategy.md` §9.3；DDL 的唯一出处是 `db/schema/11-platform_config.schema.sql`
+（`app_config` 从 224 行起、版本行 243 行起、发布记录 253 行起），本节只列列与写者。
+
+**`app_config`（唯一一张通用配置表）**
+
+| 列 | 含义 |
+|---|---|
+| `Env` | 环境（dev/test/prod）；主键第一列 |
+| `Scope` | `ENV` / `BIZ`；决定「什么时候生效」 |
+| `GroupName` | 命名空间（`debug` / `item` / `activity` …）；**空串 = 全局**，GM 路径里用 `_` 表示 |
+| `AppKey` | 键 |
+| `AppValue` | 值（字符串；类型由 `ValueType` 声明） |
+| `ValueType` | `STRING` / `INT` / `LONG` / `BOOL`；写入时按它校验（`DEBUG=tru` 直接拒） |
+| `RestartRequired` | `1` = 改了必须重启才生效（ENV 类常见；BIZ 恒为 0） |
+| `UpdatedBy` | 谁改的（GM 账号或 `export`） |
+| `Reason` | 为什么改（工单号/说明） |
+| `UpdatedAtMs` | 写入时刻（epoch 毫秒） |
+| `Version` | 批次号：整批发布一个号；单键改也分配一个号 |
+
+主键 `(Env, Scope, GroupName, AppKey)`。
+
+| 表 | 写者 | 用途 |
+|---|---|---|
+| `app_config` | **GM 通用配置接口**（`/api/gm/app-config` 的 PUT/DELETE）或导出流程 | 值本身；**没有覆盖层**，这一行就是生效值 |
+| `app_config_version` | 同上（与 `app_config` 的写**同一事务**） | 版本行：每 `Env` 一行，`Version` 单调递增 |
+| `app_config_publish` | 同上 | 变更记录（只追加）：整批发布与单键改各写一行 |
+
+**版本行机制（为什么能省掉 30 秒全表读）**：写侧在同一个事务里 `Version = max(now, old+1)`
+（`SELECT ... FOR UPDATE` 分配，不会回退），读侧每 30 秒只 `SELECT Version FROM app_config_version`，
+**变了才拉全表**。常态成本从「~20 KB / 30 秒」降到「1 行 / 30 秒」；版本号同时是对账依据：
+GM 应答带 `configVersion=N`，游戏服 reload 后回报自己的 `loadedVersion`，对不上就是没刷到。
+周期还加了 jitter，避免同批部署的进程同一毫秒打库。
+
+**为什么单键改也写一行 `app_config_publish`**：`app_config` 只留最后写者（`UpdatedBy` 会被下一个人覆盖），
+没有发布记录就无法回答「这个键是哪一批、从哪个来源改的」。单键改写 `Source='gm:single'`，
+`BatchVersion` 等于该行 `app_config.Version`，于是「谁在哪一批改的」始终是一条链。
+`Digest` 是该键内容的 sha256（整批发布时是整份文件的）。
+
+**与 `table_reload_log` 的分工**：两者都是 GM 写的审计流水，但记的粒度不同 ——
+
+| | `table_reload_log` | `app_config_publish` |
+|---|---|---|
+| 回答的问题 | **刷了哪张表**（活动参数宽表整表替换） | **哪批改了哪些键**（通用配置） |
+| 一行对应 | 一次上传中的一张表 | 一个批次（整批发布或一次单键改） |
+| 目标 | 任意白名单活动参数表（`gm.table-reload.tables`） | 固定三张 `app_config*` 表 |
+| 内容变化 | `RowsWritten` / `RowsDeleted`（整表替换，含 prune） | `RowsParsed` / `RowsWritten` / `RowsDeleted` + `Source` / `Digest` |
+
+同一个动作（GM 改了一个运营值）只会在其中一个留痕：改活动宽表走 `/api/gm/table-reload`，
+改通用键走 `/api/gm/app-config`。
+
+**实测**（2026-12-10）：`JdbcAppConfigStoreTest`（10 条真库，`misc`）覆盖版本单调、
+upsert 不新增行、删不存在的键不 bump 版本、非法类型被拒、Scope 隔离、
+publish 整表替换 + `RowsWritten`/`RowsDeleted`；`GmAppConfigServiceTest`（12 条，`gm`）覆盖
+白名单 403、类型 400、BIZ 忽略 `restartRequired`、写后读回、删不存在 404。
+`mainserver` 的 `AppConfigParamStoreTest`（4 条）与 `GameParamCacheTest`（新增 4 条，共 8 条）
+覆盖「只取 BIZ」、全局项映射成 `global`、版本没变不拉全表。
+
+### 4.7 资源库里 `game-platform` **只读**的表（外部的结构）
 
 | 表 | 用途 | 谁在用 |
 |---|---|---|
@@ -768,15 +829,15 @@ ON DUPLICATE KEY UPDATE UpdatedAtMs = VALUES(UpdatedAtMs);
   与归属解耦；客户端要连的地址来自 `nodeconfig.TcpHostPort`。
 
 
-**权威结构是 `platform/db/schema/05-resource.schema.sql`（2026-12-02 起）**：
-`platform` 只读写的 16 张资源库表由 `05-resource.schema.sql` 这一份 `CREATE TABLE IF NOT EXISTS` 给出；`06-resource.schema.sql` 另加可选的 `game_unit_lease`（运行期归属/租约，见 §4.6i），**不再依赖**
+**权威结构是 `game-platform/db/schema/05-resource.schema.sql`（2026-12-02 起）**：
+`game-platform` 只读写的 16 张资源库表由 `05-resource.schema.sql` 这一份 `CREATE TABLE IF NOT EXISTS` 给出；`06-resource.schema.sql` 另加可选的 `game_unit_lease`（运行期归属/租约，见 §4.6i），**不再依赖**
 `server/db/**` 的迁移链（那条链只作为历史参考，外部工程的结构不再影响本工程）。
 `LocalResourceDbInitializer` 按相对路径顺序执行 `schema/` 下的脚本（目标库由文件名决定，脚本里没有 `USE`）
 就能从空库建出全套结构 + 本地取值，
 实测判据见 §5.0。真实库用例仍用独立测试库：
-`platform_test_zone`（`platform/db/test-fixtures/95-platform_test_zone.fixture.sql`，战区目录用）、
-`platform_test_config`（`platform/db/test-fixtures/96-platform_test_config.fixture.sql`，配置缓存用，**只含 10 列**）、
-`platform_test_zone_runtime`（`platform/db/test-fixtures/97-platform_test_zone_runtime.fixture.sql`，**运行期区服配置全列**
+`platform_test_zone`（`game-platform/db/test-fixtures/95-platform_test_zone.fixture.sql`，战区目录用）、
+`platform_test_config`（`game-platform/db/test-fixtures/96-platform_test_config.fixture.sql`，配置缓存用，**只含 10 列**）、
+`platform_test_zone_runtime`（`game-platform/db/test-fixtures/97-platform_test_zone_runtime.fixture.sql`，**运行期区服配置全列**
 含 `UserDbAlias` / `NodeId`，另有旧库形态 `ZoneConfigLegacy` 验证缺列回落）。
 三个测试库都**不碰 `resource`**。
 
@@ -793,11 +854,11 @@ ON DUPLICATE KEY UPDATE UpdatedAtMs = VALUES(UpdatedAtMs);
 
 资源库（`resource`）此前靠外部工程的迁移链建出来。那条链有三个问题：结构要「初始 CREATE + 一串 ALTER」
 合起来才读得懂；增量脚本里带着外部环境的库名与数据；每次改列都要在覆盖层里「先删列再插数据」。
-2026-12-02（Stage 5 A5）起，资源库的结构由 `platform/db/schema/05-resource.schema.sql` 一份 CREATE 给出：
+2026-12-02（Stage 5 A5）起，资源库的结构由 `game-platform/db/schema/05-resource.schema.sql` 一份 CREATE 给出：
 
 ```powershell
 $env:JAVA_HOME='C:\Users\dell\.jdks\ms-25.0.4.1'
-cd platform
+cd game-platform
 mvn -B -o -q -pl ops-toolkit dependency:build-classpath -Dmdep.outputFile=target\cp.txt -Dmdep.includeScope=test
 $cp = "ops-toolkit\target\classes;$(Get-Content ops-toolkit\target\cp.txt -Raw)"
 & "$env:JAVA_HOME\bin\java.exe" '-Dstdout.encoding=UTF-8' '-Dstderr.encoding=UTF-8' -cp $cp `
@@ -813,7 +874,7 @@ $cp = "ops-toolkit\target\classes;$(Get-Content ops-toolkit\target\cp.txt -Raw)"
 | 步骤 | 输入 | 结果 |
 |---|---|---|
 | 1 | `--db-properties`（仓库外） | 连本机 MySQL；`--recreate` 时先 DROP 资源库与本地玩家分片库（`user_z18`） |
-| 2 | `platform/db/schema/`（**除 `20-` 外全部**，按相对路径升序） | 目标库取自文件名：`00-` 只建库（不切库）→ `05-` 资源库 16 张表 → `10-`/`11-`/`13-` 业务表 → `90-external/` 外部库结构 → `92-` 本地取值 |
+| 2 | `game-platform/db/schema/`（**除 `20-` 外全部**，按相对路径升序） | 目标库取自文件名：`00-` 只建库（不切库）→ `05-` 资源库 16 张表 → `10-`/`11-`/`13-` 业务表 → `90-external/` 外部库结构 → `92-` 本地取值 |
 | 3 | `20-user_z.schema.sql` → `--player-db`（默认 `user_z18`） | 4 张玩家资产表（`user_item` / `user_item_ledger` / `user_item_command` / `user_mail`）。它是**分片**脚本（文件名 target=`user_z`），不能跟着第 2 步落到 `resource` |
 | 4 | 本地专用库 | 8 个外部库（`user`/`account`/`channel`/`zone`/`config`/`warzone`/`userlog`/`zonelog`）+ 5 个空库（`gm`/`gmlog`/`battle`/`stat`/`sdk_0`）+ 预留 `zone_u18`。**它们不是交付物**，所以不写进 `00-` |
 | 5 | `--db-properties` 里的账号 | 填 `PhysicalDbSource` 三档账号（**口令不落仓库**） |
@@ -839,14 +900,14 @@ $cp = "ops-toolkit\target\classes;$(Get-Content ops-toolkit\target\cp.txt -Raw)"
 **生产不要用这个工具建库**：它建的是「本地开发取值」（`92-` 把地址写死成 `127.0.0.1`）。
 生产按 5.1 / 5.2 自己准备 `PhysicalDbSource` 与 `LogicDbSource`。
 
-### 5.1 只建业务库：直接执行 `platform/db/schema/` 下的 SQL
+### 5.1 只建业务库：直接执行 `game-platform/db/schema/` 下的 SQL
 
 脚本里没有 `USE`，所以**必须按文件名的目标段选库**：
 
 ```powershell
 $mysql  = 'G:\mysql-5.7.44-winx64\bin\mysql.exe'
 $cnf    = "$env:LOCALAPPDATA\mysql-client.cnf"     # 仓库之外，格式见 5.2
-$schema = 'G:\c5001D_JDK21\platform\db\schema'
+$schema = 'G:\c5001D_JDK21\game-platform\db\schema'
 # 00- 只建库：不选库
 & cmd /c "`"$mysql`" --defaults-extra-file=`"$cnf`" < `"$schema\00-server.create-databases.sql`""
 # 其余：目标库 = 文件名第 2 段（- 之后、第一个 . 之前）
@@ -955,18 +1016,18 @@ SELECT column_name, column_type FROM information_schema.columns
   2026-12-10 之前代码里写过 `UserData` / `ZoneUnit` 这类驼峰表名，靠 Windows 的
   `lower_case_table_names=1`（把建表名折叠成小写）才对上；那次已全部改成小写。
   **不需要也不要依赖 `lower_case_table_names`**：它在 Linux 默认 `0`（大小写敏感），
-  且 MySQL 8.0 初始化后不允许再改。理由、`lctn` 三种取值的对照与判据见 `platform/db/README.md`
+  且 MySQL 8.0 初始化后不允许再改。理由、`lctn` 三种取值的对照与判据见 `game-platform/db/README.md`
   的「大小写」一节；守卫用例是 `mainserver` 的 `SqlTableNameCaseTest`。
   **列名不用改**：MySQL 的列名永远大小写不敏感，驼峰列没有任何跨平台风险。
-- **迁移链最晚到 `20260911_154500`**（883 个版本目录）。本文件与 `90-` 镜像只覆盖 `platform` 代码
+- **迁移链最晚到 `20260911_154500`**（883 个版本目录）。本文件与 `90-` 镜像只覆盖 `game-platform` 代码
   实际读写的表；要全库结构就按 §5.3 应用整条链再 `mysqldump`。
 - **外部工程的库不属于本工程许可范围**：`90-` 是本地联调镜像，**不要当交付物分发**。
 
-## 7. `platform` 自己的表
+## 7. `game-platform` 自己的表
 
-DDL：`platform/db/schema/10-platform_warzone.schema.sql`（**四张表**）。实现：`platform/server-rpc` 的
+DDL：`game-platform/db/schema/10-platform_warzone.schema.sql`（**四张表**）。实现：`game-platform/server-rpc` 的
 `com.zyd.game.rpc.warzone.store.JdbcWarZoneStore`（同时实现 `WarZoneRepository` 与 `WarZoneQuery`），
-SQL 之上的连接/绑定/映射/事务由 `platform/data-support` 的 `com.zyd.game.jdbc`（自有数据层）提供。
+SQL 之上的连接/绑定/映射/事务由 `game-platform/data-support` 的 `com.zyd.game.jdbc`（自有数据层）提供。
 
 | 表 | 作用 |
 |---|---|
@@ -1016,8 +1077,8 @@ SQL 之上的连接/绑定/映射/事务由 `platform/data-support` 的 `com.zyd
 
 ### 7.1 `platform_config`（玩法配置的版本登记 + 内容，2026-11-20）
 
-DDL：`platform/db/schema/11-platform_config.schema.sql`（建库语句在 `00-server.create-databases.sql`）。表结构与清单见 §4.6b。
-实现：`platform/misc` 的 `com.zyd.game.misc.gameplayconfig` ——
+DDL：`game-platform/db/schema/11-platform_config.schema.sql`（建库语句在 `00-server.create-databases.sql`）。表结构与清单见 §4.6b。
+实现：`game-platform/misc` 的 `com.zyd.game.misc.gameplayconfig` ——
 `JdbcGameplayConfigStore`（只读，游戏服 / GM / 跨服 / 战斗服共用）与
 `JdbcGameplayConfigPublisher`（写，受控发布角色用）。
 
@@ -1089,7 +1150,7 @@ mvn -o -Preal-db-tests -pl misc test -Dplatform.db.properties=<仓库外的 prop
 ```powershell
 # 完全不给 properties，直接吃仓库里现成的 gm 配置（IDE / 部署机最省事的一种）
 mvn -o -pl server-rpc clean install "-Dplatform.db.config=$PWD\gm\src\main\resources\application.yml"
-#  → 252 条全绿、0 skipped（含 15 条承载/租约真库用例、TestDatabasesTest 5 条、起真进程的用例）
+#  → 253 条全绿、0 skipped（含 15 条承载/租约真库用例、TestDatabasesTest 5 条、起真进程的用例）
 
 # 单份 properties（指向 platform_config）也一样
 mvn -o -pl server-rpc clean install -Dplatform.db.properties=%TEMP%\platform.db.properties
@@ -1172,9 +1233,13 @@ mvn -o clean install -Preal-db-tests `
 `reload_config` / `config_version` 会明确写 `disabled`）。键名与校验见 `GameplayConfigDb`
 （配了就必须生效：缺键/拼错一律启动期失败）。
 
-### 7.2 `platform_config` 的运营参数两张表（2026-11-27）
+### 7.2 `platform_config` 的运营参数两张表（2026-11-27；2026-12-10 起由 `app_config` 取代）
 
-DDL：`platform/db/schema/11-platform_config.schema.sql` 末尾（表结构与四条硬规则见 §4.6e）。
+> **状态（2026-12-10）**：本节描述的旧表 `config_param` / `config_override` 已定退出，
+> 通用配置改由 `app_config`（ENV / BIZ）承载，列与写者见 **§4.6j**，分层边界见
+> `docs/config-strategy.md` §9.3。下面的记录保留为历史。
+
+DDL：`game-platform/db/schema/11-platform_config.schema.sql` 末尾（表结构与四条硬规则见 §4.6e）。
 状态说明，避免下一个人误以为已经能用：
 
 - **已做**：
@@ -1188,7 +1253,7 @@ DDL：`platform/db/schema/11-platform_config.schema.sql` 末尾（表结构与�
     四条规则：覆盖优先、到期即失效（判据 `ExpireAtMs > now`，不看 `IsActive`）、
     只有覆盖没有 base 的键也保留（GM 的动作必须立刻生效）、同一键两条生效覆盖直接抛。
 - **未做**：任何真正的消费方 —— 游戏服还没读这些参数。
-- **已完成（2026-11-27）**：GM 侧的读写接口 —— `platform/gm` 的 `com.zyd.game.gm.configparam`
+- **已完成（2026-11-27）**：GM 侧的读写接口 —— `game-platform/gm` 的 `com.zyd.game.gm.configparam`
   （`GET /api/gm/config-params` 要 `GM_VIEWER`；`PUT` / `DELETE` 要 `GM_OPERATOR`），
   写要过 `gm.params.hotfix-keys` 白名单、到期时刻默认 24 小时且上限 30 天、撤销不看白名单且不删行。
   **默认关闭**（`gm.params.enabled=false`，关着时接口 404）。用例 18 条（服务层 11 + 控制器 7），
@@ -1212,7 +1277,7 @@ DDL：`platform/db/schema/11-platform_config.schema.sql` 末尾（表结构与�
 
 ## 8. 改表流程
 
-1. **建表 SQL**：改 `platform/db/schema/` 下对应文件（幂等 DDL）；退役脚本移到 `platform/db/history/<日期>/`；
+1. **建表 SQL**：改 `game-platform/db/schema/` 下对应文件（幂等 DDL）；退役脚本移到 `game-platform/db/history/<日期>/`；
 2. **本文件**：同步 §4 的清单（表、用途、谁在用、出处）与 §6 的边界；
-3. 若涉及 `platform` 自己的表：同时给 `WarZoneRepository` 实现与用例；
+3. 若涉及 `game-platform` 自己的表：同时给 `WarZoneRepository` 实现与用例；
 4. 校验：§5.4 的两条 SQL 必须给出预期行数。

@@ -1,4 +1,4 @@
-# platform 内容分类与依赖盘点（C01 + S01 + DEP01，2026-10-30）
+# game-platform 内容分类与依赖盘点（C01 + S01 + DEP01，2026-10-30）
 
 任务书 §4.1 第 2 行、§9、§11 的交付物。**本轮只做盘点与结论，不改代码、不改 POM。**
 删除/改名/合并的执行属于 S02 / C02 / DEP02；本文件给出「具体到调用点」的依据与判据。
@@ -7,7 +7,7 @@
 
 | 问题 | 在哪一节 |
 |---|---|
-| platform 九个模块各自是什么、哪些内容该删/改名/合并/保留/迁移 | §2 |
+| game-platform 九个模块各自是什么、哪些内容该删/改名/合并/保留/迁移 | §2 |
 | §9.2 列的七类「意义不明功能」到底有没有在用、谁在用 | §3 |
 | 依赖现在**实际解析**成什么版本、有没有同包重复、每个依赖该升级/保留/替换/删除 | §4 |
 | 哪些结论还缺证据、缺什么、怎么补 | §5 |
@@ -47,7 +47,7 @@ mvn -B -o -pl mainserver dependency:build-classpath "-Dmdep.outputFile=target\cp
 | 模块 | 文件 | 定位 | 结论 |
 |---|---|---|---|
 | `base-util` | 5 | 最底层工具（字符串/MD5/前置校验），零第三方依赖 | **保留**（已取代无许可证的 `com.legacy.common:utils`，但 mainserver 又把它引回来了，见 §4） |
-| `protobuf-support` | 19 | 协议层：描述符池 / cmd 映射池 / 动态消息 / JSON 载荷 | **保留**；⚠ 任务书与根规则文件里写的是 `platform/proto` + `com.zyd.game.proto`，**实际目录是 `protobuf-support`、包名是 `com.zyd.game.protobuf.support`** —— 文档漂移，按源码为准 |
+| `protobuf-support` | 19 | 协议层：描述符池 / cmd 映射池 / 动态消息 / JSON 载荷 | **保留**；⚠ 任务书与根规则文件里写的是 `game-platform/proto` + `com.zyd.game.proto`，**实际目录是 `protobuf-support`、包名是 `com.zyd.game.protobuf.support`** —— 文档漂移，按源码为准 |
 | `actor-virtual` | 54 | 虚拟线程版 Actor | **保留** |
 | `actor-pool` | 54 | 线程池版 Actor（与上者同设计、不同执行载体，**互不依赖也不可互换**） | **保留**；T07 决定是否只留一套 |
 | `engine-api` | 68 | 引擎对外契约（含帧头 `CmdWireMode` / `CmdPayloadFormat`） | **保留**（字节契约，改前必读模块文档） |
@@ -254,7 +254,7 @@ mvn -B -o -pl mainserver dependency:build-classpath "-Dmdep.outputFile=target\cp
 
 | 批次 | 组 | 为什么排这里 | 前置 |
 |---|---|---|---|
-| 1 | ~~**protobuf 3.10.0 → 3.25.9**~~ → **实际是 3.21.12（2026-11-02 已落地）** | 它挡着 gRPC（RPC02）。**本行的 3.25.9 已被证伪**：3.22–3.25 删掉了 `Automatic-Module-Name`，`protobuf-support` 的 `module-info` 会编译失败 | 已跑：`mvn -B -o install` 聚合 1278 用例全绿 + 线格式四条守卫全绿；见 `platform-refactor-plan.md` §11.3.1 与 `platform-results/2026-11-02_DEP02/landing.md` |
+| 1 | ~~**protobuf 3.10.0 → 3.25.9**~~ → **实际是 3.21.12（2026-11-02 已落地）** | 它挡着 gRPC（RPC02）。**本行的 3.25.9 已被证伪**：3.22–3.25 删掉了 `Automatic-Module-Name`，`protobuf-support` 的 `module-info` 会编译失败 | 已跑：`mvn -B -o install` 聚合 1278 用例全绿 + 线格式四条守卫全绿；见 `platform-refactor-plan-11-dependency-upgrade.md` §11.3.1 与 `platform-results/2026-11-02_DEP02/landing.md` |
 | 2 | **slf4j 1.7.36 → 2.0.20 + log4j2 2.17.2 → 2.26.1** | 与运行期日志链/监控改造耦合；2.17.2 之后的修复值得拿 | `LoggingBindingTest` 必须在；换绑定后确认不是 NOP logger |
 | 3 | **junit 4.12 → 4.13.2 + snakeyaml 2.2 → 2.7** | 低风险维护升级，能顺手解除父 pom 里那条 API 限制 | 聚合全量用例跑一遍（2026-10-28 实测 1101 条，之后有新增） |
 | 4 | Netty 4.1.139 → 4.2.x | 4.1.x 序列到 4.1.139 为止（Central metadata 之后就是 4.2.0.Alpha1），但 4.2 是**小版本**升级，影响面大 | 先读 4.2 的 breaking changes；`TransportManager`/epoll classifier/UDP/KCP 全套回归 + windowbench 对比 |

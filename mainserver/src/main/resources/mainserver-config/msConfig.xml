@@ -2,7 +2,7 @@
 <!--
   本机开发默认配置（2026-12-03 起随模块打包）。
 
-  只写当前 platform/mainserver 真正会读的键：引擎的 5 个 yaml 在同一个目录下，
+  只写当前 game-platform/mainserver 真正会读的键：引擎的 5 个 yaml 在同一个目录下，
   两套配置合起来才够启动。部署时用
   -Dcom.zyd.game.mainserver.configPath=<外部目录> 覆盖本文件所在目录。
 
@@ -30,11 +30,11 @@
 		<!--
 		  协议资源：引擎的 CmdPb 处理器需要这两个路径。
 		  两个池都按目录递归并按扩展名过滤（描述符扫 .ds、映射扫 .xml），所以两个键都指向
-		  platform/proto 根即可一次读到全部协议面（登录/邮箱/配置握手），不必逐个列出。
-		  相对路径按仓库根解析（从 user.dir 往上找 platform/mainserver/pom.xml），
-		  所以从 IDE 的模块目录或仓库根启动都能指向同一份 platform/proto。
+		  game-platform/proto 根即可一次读到全部协议面（登录/邮箱/配置握手），不必逐个列出。
+		  相对路径按仓库根解析（从 user.dir 往上找 game-platform/mainserver/pom.xml），
+		  所以从 IDE 的模块目录或仓库根启动都能指向同一份 game-platform/proto。
 		-->
-		<ProtoDescSetPath>platform/proto</ProtoDescSetPath>
-		<ProtoMappingPath>platform/proto</ProtoMappingPath>
+		<ProtoDescSetPath>game-platform/proto</ProtoDescSetPath>
+		<ProtoMappingPath>game-platform/proto</ProtoMappingPath>
 	</KeyValueBatch>
 </msConfig>

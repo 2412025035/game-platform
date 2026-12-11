@@ -22,13 +22,13 @@ import com.zyd.game.gameserver.ops.ddl.DdlScript;
 import com.zyd.game.gameserver.ops.ddl.SqlStatementSplitter;
 
 /**
- * <b>把本地库建起来</b>：执行 {@code platform/db/schema/} 下的脚本（含 {@code 90-external/}）。
+ * <b>把本地库建起来</b>：执行 {@code game-platform/db/schema/} 下的脚本（含 {@code 90-external/}）。
  *
  * <h2>为什么不再依赖外部迁移链（2026-12-02，Stage 5 A5）</h2>
  * 早先的流程是「先跑 {@code server/db/**} 的迁移链（初始结构 + 30 多个增量），再套一层本地覆盖」。
  * 那条路径有三个问题：结构要「初始 CREATE + 一串 ALTER」合起来才读得懂；增量脚本里带着外部环境的
  * 库名与数据；每次改列都要在覆盖层里「先删列再插数据」，顺序一错就建不起来。
- * 现在资源库的结构由 {@code platform/db/schema/05-resource.schema.sql} 一份 CREATE 给出，
+ * 现在资源库的结构由 {@code game-platform/db/schema/05-resource.schema.sql} 一份 CREATE 给出，
  * 本工具只做四件事：建库 → 按文件名顺序执行全部脚本 → 用仓库外口令填物理库账号 → 校验。
  *
  * <h2>目标库从哪来（脚本里没有 {@code USE}）</h2>
@@ -39,7 +39,7 @@ import com.zyd.game.gameserver.ops.ddl.SqlStatementSplitter;
  *
  * <h2>执行顺序</h2>
  * 按**相对路径**升序（与编号约定一致）：
- * {@code 00-} 建 platform 自己的库 → {@code 05-} 资源库结构 → {@code 10-}/{@code 11-}/{@code 13-} 业务表
+ * {@code 00-} 建 game-platform 自己的库 → {@code 05-} 资源库结构 → {@code 10-}/{@code 11-}/{@code 13-} 业务表
  * → {@code 90-external/} 外部库结构（一个库一个文件）→ {@code 92-} 本地取值（必须最后）。
  *
  * <p><b>{@code 20-user_z.schema.sql} 不在这里执行</b>：它是玩家分片结构，要落到每个
@@ -92,7 +92,7 @@ public final class LocalResourceDbInitializer {
     private static final List<String> LOCAL_EXTERNAL_DBS = List.of(
             "user", "account", "channel", "zone", "config", "warzone", "userlog", "zonelog");
 
-    /** 本地要建的空库（{@code logicdbsource} 有映射，但没有 platform 读写的表）。 */
+    /** 本地要建的空库（{@code logicdbsource} 有映射，但没有 game-platform 读写的表）。 */
     private static final List<String> LOCAL_EMPTY_DBS = List.of(
             "gm", "gmlog", "battle", "stat", "sdk_0");
 
@@ -303,7 +303,7 @@ public final class LocalResourceDbInitializer {
     /**
      * 把物理库账号填成本机账号。
      *
-     * <p>为什么不写进 SQL：{@code platform/db/**} 不允许出现口令（仓库规则 §八）。
+     * <p>为什么不写进 SQL：{@code game-platform/db/**} 不允许出现口令（仓库规则 §八）。
      * 口令只从仓库外的 properties 来，只作为 {@code PreparedStatement} 参数出现。
      *
      * <p>三档账号都填同一个：本机没有「只读 / 主从」的区分，留空会让
@@ -441,7 +441,7 @@ public final class LocalResourceDbInitializer {
     /**
      * 把脚本里的外部库名前缀去掉（本地镜像的库名不带前缀）。
      *
-     * <p>只在内存里替换，<b>不动磁盘上的脚本</b>。`platform/db/schema/` 里的文件本来就不带前缀，
+     * <p>只在内存里替换，<b>不动磁盘上的脚本</b>。`game-platform/db/schema/` 里的文件本来就不带前缀，
      * 这一步是给「有人把外部迁移脚本临时放进 schema 目录」兜底 —— 那种情况会被改写而不是失败，
      * 但更推荐直接不混放（见 {@code db/README.md}）。
      */
@@ -495,7 +495,7 @@ public final class LocalResourceDbInitializer {
     }
 
     /**
-     * 解析 {@code db/schema} 目录：允许传 {@code platform/db}、{@code platform/db/schema}
+     * 解析 {@code db/schema} 目录：允许传 {@code game-platform/db}、{@code game-platform/db/schema}
      * 或相对路径；找不到时给出尝试过的候选。
      */
     static Path resolveSchemaDir(Path platformDbDir) {
@@ -525,7 +525,7 @@ public final class LocalResourceDbInitializer {
                 + " [--platform-db-dir=db] [--player-db=user_z18] [--recreate] [--allow-remote]");
         System.err.println("  （不写 --db-properties 时读工作目录 ops.properties 的 dbProperties）");
         System.err.println("  --db-properties   含 url / user / password 的仓库外 properties（连本机 MySQL）");
-        System.err.println("  --platform-db-dir 含 schema/ 的目录（缺省 db，即 platform/db）");
+        System.err.println("  --platform-db-dir 含 schema/ 的目录（缺省 db，即 game-platform/db）");
         System.err.println("  --player-db       本地玩家分片库名（缺省 " + DEFAULT_PLAYER_DB
                 + "；20-user_z.schema.sql 会应用到这里）");
         System.err.println("  --recreate        先 DROP 资源库与本地玩家分片库（默认库已存在时直接失败，避免假成功）");

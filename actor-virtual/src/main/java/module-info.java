@@ -9,7 +9,7 @@
  *
  * <h2>我为此付的代价（拆分时量过，2026-10-10）</h2>
  * 跨包访问只能靠 {@code public}：内部包里的成员全部放宽成 {@code public}
- * （数量见 {@code platform/actor-virtual/copilot-instructions.md}），
+ * （数量见 {@code game-platform/actor-virtual/copilot-instructions.md}），
  * 另有 {@code ActorRuntimeConfig}（含其嵌套类型 {@code LaneConfig}）与
  * {@code ManagedActor} 的若干成员从"包内可见 / protected"变成 {@code public}。
  * 换句话说：JPMS 用"模块间封装"换掉了"模块内包级封装"。

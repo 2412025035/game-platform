@@ -15,6 +15,6 @@
  * 「命令记录被写入了两次」—— 那是刻意的并发暴露，不是可以忽略的噪音。
  *
  * <p><b>不做什么</b>：不写 {@code user_item}（那是 {@code user.item} 的事）、
- * 不定义协议（协议在 {@code platform/proto}）、不做过期清理（部署方按索引做）。
+ * 不定义协议（协议在 {@code game-platform/proto}）、不做过期清理（部署方按索引做）。
  */
 package com.zyd.game.gameserver.user.mail;

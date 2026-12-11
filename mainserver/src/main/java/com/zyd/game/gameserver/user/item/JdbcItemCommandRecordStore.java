@@ -21,7 +21,7 @@ import com.zyd.game.jdbc.SqlExecutor;
  * <p><b>它不碰余额、也不写流水</b>：余额的权威在 {@code user_item}，流水在 {@code user_item_ledger}。
  * 本类只回答「这条命令做过没有」。
  *
- * <p><b>表结构</b>：{@code platform/db/schema/20-user_z.schema.sql} 的 {@code user_item_command}。
+ * <p><b>表结构</b>：{@code game-platform/db/schema/20-user_z.schema.sql} 的 {@code user_item_command}。
  *
  * <h2>为什么 {@code find} 必须带 {@code userId}</h2>
  * 命令记录按 {@code userId} 分片（与余额同源）。没有 {@code userId} 就只能扫全部库 ——

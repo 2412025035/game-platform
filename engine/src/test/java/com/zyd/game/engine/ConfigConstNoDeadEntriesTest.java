@@ -25,7 +25,7 @@ import com.zyd.game.engine.api.constants.ConfigConst;
  * 也不会报错。本仓库此前删过 8 个这样的常量（见 {@link ConfigConst} 的类注释）。
  *
  * <h2>判据</h2>
- * 反射取 {@code ConfigConst} 的 public static final 字段，逐个在 {@code platform/**}{@code /*.java}
+ * 反射取 {@code ConfigConst} 的 public static final 字段，逐个在 {@code game-platform/**}{@code /*.java}
  * 里数引用（<b>排除 {@code ConfigConst.java} 自身</b>）—— 只出现在声明文件里就算零引用。
  *
  * <h2>敏感性（1:1，实测）</h2>
@@ -74,7 +74,7 @@ public class ConfigConstNoDeadEntriesTest {
         }
     }
 
-    /** 读 {@code platform/**}{@code /*.java}（跳过 {@code target/} 与声明文件本身）。 */
+    /** 读 {@code game-platform/**}{@code /*.java}（跳过 {@code target/} 与声明文件本身）。 */
     private static List<String> readJavaSources(Path root, Path declaration) throws Exception {
         Path skip = declaration.toAbsolutePath().normalize();
         List<String> sources = new ArrayList<String>();
@@ -95,11 +95,11 @@ public class ConfigConstNoDeadEntriesTest {
         return sources;
     }
 
-    /** 按结构找 platform 根（不按目录名，见类注释）。 */
+    /** 按结构找 game-platform 根（不按目录名，见类注释）。 */
     private static Path findPlatformRoot() {
         Path cursor = Path.of("").toAbsolutePath();
         for (Path p = cursor; p != null; p = p.getParent()) {
-            Path sibling = p.resolve("platform");
+            Path sibling = p.resolve("game-platform");
             if (isPlatformRoot(sibling)) {
                 return sibling;
             }
@@ -107,7 +107,7 @@ public class ConfigConstNoDeadEntriesTest {
                 return p;
             }
         }
-        throw new IllegalStateException("找不到 platform 目录（从 " + cursor + " 往上找都没有"
+        throw new IllegalStateException("找不到 game-platform 目录（从 " + cursor + " 往上找都没有"
                 + "「pom.xml + engine/pom.xml + base-util/pom.xml」的聚合根）");
     }
 

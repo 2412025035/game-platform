@@ -1,7 +1,7 @@
 # 内容表工程（Luban）
 
 本目录是**内容表（策划配置）的唯一真相**：Excel 数据 + schema + 导出模板。
-产物写到 `platform/common_conf/server/`，服务端启动时装载。
+产物写到 `game-platform/common_conf/server/`，服务端启动时装载。
 
 > 范围说明：这里只管 **A 层内容表**（物品、掉落、关卡这类随版本走、改完要发版的配置）。
 > **B 层运营参数**（开关、概率、上限，需要不发版就改）仍然走 `platform_config.config_param`
@@ -53,7 +53,7 @@ Luban 是**外部工具，不提交进仓库**（.NET 程序，体积与工具�
 ## 3. 导出
 
 ```powershell
-# 在 platform/ 目录下执行（先用 JDK 25）
+# 在 game-platform/ 目录下执行（先用 JDK 25）
 mvn -pl tools/config-export dependency:build-classpath "-Dmdep.outputFile=target/cp.txt"
 $deps = Get-Content 'tools\config-export\target\cp.txt' -Raw
 java -cp "tools\config-export\target\classes;$deps" com.zyd.game.config.export.LubanExportMain `
@@ -127,7 +127,7 @@ reload_tables check <目录或 zip>      只校验
 `config-studio` 的「发布到开发环境」按钮 = **导出 + 整体替换开发环境目录**：
 
 ```powershell
-platform\tools\config-export\start-config-studio.cmd -PublishDir <开发环境配置目录>
+game-platform\tools\config-export\start-config-studio.cmd -PublishDir <开发环境配置目录>
 # 或 set CONFIG_STUDIO_PUBLISH_DIR=<开发环境配置目录>
 ```
 
@@ -141,7 +141,7 @@ platform\tools\config-export\start-config-studio.cmd -PublishDir <开发环境�
 
 1. 改 `Defines/item.xml`（加 bean 字段或 `<table>`）；
 2. 改 Excel 数据（表头四行必须与 bean 对齐）；
-3. 重新导出，**带 `--code`** 把生成代码写回 `platform/config-tables/src/main/java`：
+3. 重新导出，**带 `--code`** 把生成代码写回 `game-platform/config-tables/src/main/java`：
 
 ```powershell
 java -cp "..." com.zyd.game.config.export.LubanExportMain `

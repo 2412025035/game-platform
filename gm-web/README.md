@@ -44,7 +44,7 @@ gm-web/
 ## 构建
 
 ```powershell
-cd platform\gm-web\frontend
+cd game-platform\gm-web\frontend
 npm install      # 首次
 npm run build    # 产物写到 ../dist/，一起提交
 ```
@@ -59,20 +59,20 @@ npm run build    # 产物写到 ../dist/，一起提交
 
 ```powershell
 # 只构建本模块（会跑 4 条前端产物守卫）
-cd platform
+cd game-platform
 mvn -pl gm-web install
 ```
 
 本地开发：
 
 ```powershell
-cd platform\gm-web\frontend
+cd game-platform\gm-web\frontend
 npm run dev      # 5173，/api 与 /actuator 已代理到 127.0.0.1:17000
 ```
 
 ## 部署
 
-**推荐**：用后端模块产出的部署包 `platform/gm/target/gm-1.0.0-deploy.zip` ——
+**推荐**：用后端模块产出的部署包 `game-platform/gm/target/gm-1.0.0-deploy.zip` ——
 它已经带上了本模块的 `dist/`（在包里叫 `web/`）、启动脚本、配置模板与 nginx 样例，
 单机解压即用；前后端分开部署时把 `web/` 单独拷到静态托管机即可。
 见 [`gm/README.md`](../gm/README.md) 的「部署包」一节。
@@ -161,4 +161,4 @@ server {
 | 想知道什么 | 看哪里 |
 |---|---|
 | 后端接口、权限、审计、配置键 | [`gm/README.md`](../gm/README.md) |
-| GM 为什么这样切、与物品系统的边界 | `docs/platform-refactor-plan.md` §13 |
+| GM 为什么这样切、与物品系统的边界 | `docs/platform-refactor-plan-13-gm-and-item.md`（原任务书 §13） |

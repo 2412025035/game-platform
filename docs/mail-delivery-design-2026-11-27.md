@@ -13,7 +13,7 @@
 > 结构以 `db/schema/20-user_z.schema.sql` 与 `docs/database-schema.md` §4.6f/§4.6h 为准。
 
 **已完成（2026-11-30）**：
-- DDL：`platform/db/schema/14-platform-mail.sql`（`gm_mail`）+ `00-server.create-databases.sql` 加 `platform_mail` 库；
+- DDL：`game-platform/db/schema/14-platform-mail.sql`（`gm_mail`）+ `00-server.create-databases.sql` 加 `platform_mail` 库；
   本机 MySQL 5.7 两遍退出码 0，15 列齐全。
 - 共享层 `misc.mail`：`MailType`（SYSTEM / ACTIVITY / COMPENSATION）、
   `MailAttachment` / `MailAttachments`（`type:defineId:amount;…` 与 `gm_item_command.ItemsText` 同格式）、
@@ -25,7 +25,7 @@
 - 顺带修掉一个真实缺陷：`LAST_INSERT_ID()` 是连接级状态，`Jdbc` 每次调用借新连接 →
   新增 `Jdbc.insertAndReturnId(...)`（同连接内 INSERT + 取自增），已写进根规则。
 
-**未完成**：GM 侧写邮件接口与页面、`platform/proto` 邮件消息 + 游戏服 handler、`database-schema.md` 清单更新。
+**未完成**：GM 侧写邮件接口与页面、`game-platform/proto` 邮件消息 + 游戏服 handler、`database-schema.md` 清单更新。
 
 **为什么当初待定**：这条线已经拓展得比原规划大得多，而原规划（配置表迁移链、跨表业务校验、
 枚举别名、可视化、发布落库）本身还没做完。邮件系统要新开一个库、一套领取链路和一组业务规则，
@@ -38,7 +38,7 @@
 3. 需要发「大批量、可撤回、有有效期」的奖励 —— 这几种用直发做不出来。
 
 **本文只作设计留档**：不改代码、不建表、不进 `database-schema.md` 的现行表清单。
-建表 SQL 落地时放 `platform/db/schema/`，本文不维护第二份 DDL。
+建表 SQL 落地时放 `game-platform/db/schema/`，本文不维护第二份 DDL。
 
 ## 1. 为什么改
 

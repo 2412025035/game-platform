@@ -52,7 +52,7 @@ public class ActorParityWithVirtualTest {
 	/** 本模块主源码根（surefire 的工作目录是模块根）。 */
 	private static final File SELF_MAIN = new File("src/main/java/com/zyd/game/actor/pool");
 
-	/** 对端模块主源码根（{@code platform/actor-virtual}）。 */
+	/** 对端模块主源码根（{@code game-platform/actor-virtual}）。 */
 	private static final File SIBLING_MAIN = new File("../actor-virtual/src/main/java/com/zyd/game/actor");
 
 	/** 本模块测试源码根。 */
@@ -142,7 +142,7 @@ public class ActorParityWithVirtualTest {
 				"本模块多 2 条、其余逐条对应（11 → 13）：多的是 sharedWorkerPoolSize / "
 						+ "sharedWorkerQueueCapacity 拼错这两条（虚拟线程版没有平台线程池，无此键）。"
 						+ "白名单冻结表也各自冻结 —— 池版 Common 多那两个键。"
-						+ "见 platform/actor-pool/copilot-instructions.md §五·一。");
+						+ "见 game-platform/actor-pool/copilot-instructions.md §五·一。");
 		TEST_DIFFERENCES = Collections.unmodifiableMap(test);
 
 		Map<String, String> onlyPool = new LinkedHashMap<String, String>();
@@ -193,6 +193,40 @@ public class ActorParityWithVirtualTest {
 		assertTreesMatch(SELF_TEST, SIBLING_TEST, TEST_DIFFERENCES,
 				TEST_ONLY_IN_POOL, MIN_IDENTICAL_TEST, "测试源码");
 	}
+
+	/**
+	 * 改名后的 parity：承载「类型段」语义的那批文件，归一化后必须逐字相同。
+	 * <p>
+	 * 这条是「只改 virtual 不改 pool」的敏感性用例：本期把 {@code ModuleActorEntry} 改名为
+	 * {@code ActorTypeEntry}、{@code module} 段改名为 {@code actorType} 段 —— 如果只在一边改，
+	 * 两个模块对同一个 actorId 的编码与类型解析就会分叉；而分叉在读代码时看不出来，
+	 * 只会在「同一个 key 在两侧落到不同邮箱」时暴露。
+	 */
+	@Test
+	public void parityMaintainedAfterRename() {
+		String[] renamed = {
+				"ActorKey.java",
+				"ActorTypeEntry.java",
+				"StatefulActorTypeEntry.java",
+				"internal/TypeRegistry.java",
+				"internal/TypePermitGate.java"
+		};
+		for (String relative : renamed) {
+			File selfFile = new File(SELF_MAIN, relative);
+			File siblingFile = new File(SIBLING_MAIN, relative);
+			assertTrue("改名后本模块必须有 " + relative + "：" + selfFile.getAbsolutePath(), selfFile.isFile());
+			assertTrue("改名后 actor-virtual 必须有 " + relative + "：" + siblingFile.getAbsolutePath(),
+					siblingFile.isFile());
+			try {
+				assertEquals("改名必须两边同步：归一化后 " + relative + " 与 actor-virtual 不一致 —— "
+								+ "只改一边等于两个模块对同一个 actor 用两套语义",
+						normalize(read(siblingFile)), normalize(read(selfFile)));
+			} catch (IOException e) {
+				throw new AssertionError("读取失败：" + relative, e);
+			}
+		}
+	}
+
 
 	/**
 	 * 源码树里的文档：两边都有的必须"要么一致、要么登记为有意不同"；只在一边的必须登记。

@@ -461,10 +461,10 @@ UDP 会话由数据报的**源地址**建立（`UdpSessionManager.openSession`�
 
 **进度（2026-10-19 第四批：D8）**：第 1–10 项**全部完成**（九条决策 D1–D9 全部落地）。
 只剩 D7 的另一半（`--engine=external` 的 UDP 基准要显式给 `--claim-port`）。
-全量实测：`cd platform && mvn -B install` → engine **188 用例全绿**
+全量实测：`cd game-platform && mvn -B install` → engine **188 用例全绿**
 （actor 12 + engine-api 18 + engine 188 + windowbench 308，跳过 1；
 windowbench 里唯一的失败是**既有的飘用例** `PlayerFleetTest#idleScriptShouldHoldConnectionsWithoutSpinning`，
-隔离复跑 3 次 = 通过/通过/失败，见 `platform/windowbench/copilot-instructions.md` §二·七·八）。
+隔离复跑 3 次 = 通过/通过/失败，见 `game-platform/windowbench/copilot-instructions.md` §二·七·八）。
 
 | # | 内容 | 状态 |
 |---|---|---|
@@ -473,7 +473,7 @@ windowbench 里唯一的失败是**既有的飘用例** `PlayerFleetTest#idleScr
 | 3 | **D8 的累积器改造 + 用例** | ✅ 完成（`AbstractInboundHandler.dispatchFramesOnly` + `UdpInboundHandler` 两条丢弃路径；`UdpTransportRoundTripTest` 3 条：半截帧只丢自己 / 非法长度前缀只丢自己 / 坏包不能踢人） |
 | 4 | `SessionManager.validateTimeoutMS()` 可覆写 + 用例 | ✅ 完成（`UdpUnclaimedSessionReclaimTest` 2 条：未认领按 `claimTimeoutMS` 回收、**同引擎的 TCP 仍按 `validateTimeoutMS`**、已认领不被这个窗口回收） |
 | 5 | `completeLogin` + 用例 | ✅ 完成（`UdpTransportRoundTripTest`、`UdpClaimWiringTest`） |
-| 6 | 端到端用例（登录 → 认领 → 业务通行 等） | ✅ 完成（`UdpTransportRoundTripTest.claimingWithALoginTicketValidatesTheSessionAndLetsBusinessThrough`；真实拓扑的 TCP 登录 → UDP 认领由**基准**的 `--transport=udp` 端到端跑通，见 `platform/windowbench/copilot-instructions.md` §十一·四） |
+| 6 | 端到端用例（登录 → 认领 → 业务通行 等） | ✅ 完成（`UdpTransportRoundTripTest.claimingWithALoginTicketValidatesTheSessionAndLetsBusinessThrough`；真实拓扑的 TCP 登录 → UDP 认领由**基准**的 `--transport=udp` 端到端跑通，见 `game-platform/windowbench/copilot-instructions.md` §十一·四） |
 | 7 | 1:1 敏感性验证 | ✅ 全部实测：第一批 5 条、第二批 7 条、第三批（D5）5 条、**第四批（D8）3 条**（见下） |
 | 8 | 文档 | ✅ 完成（engine 文档 §二十·七/八/九/**十**、§二十一·四、§七 计数与敏感性清单、`transport.yaml` 模板） |
 | 9 | 基准的"测试登录 + 认领"（D7） | ✅ 完成（`--transport=udp` 的配置改成 **TCP 可靠通道 + UDP 被测端点**两个端点；每条连接先经 TCP 做一次测试登录拿凭证、再在 UDP 上认领。实测：`--mode=pingpong --transport=udp` 与 `--mode=lane --transport=udp` 都跑通、errors=0） |
@@ -507,7 +507,7 @@ windowbench 里唯一的失败是**既有的飘用例** `PlayerFleetTest#idleScr
 **第二批的 7 条**（`UdpClaimRegistry.claim` 恒返回 OK / 未认领整包丢弃改 `if (false)` /
 去掉版本比较 / `validateTimeoutMS()` 覆写回落 `super` / `TOKEN_OFFSET` 由 `+2` 改成 `+1` /
 `isClaimFrame` 去掉长度判断 / `resultCode(BAD_VERSION)` 改成 1）见
-`platform/engine/copilot-instructions.md` §二十·七。
+`game-platform/engine/copilot-instructions.md` §二十·七。
 
 **剩余项的顺序与判据**：
 

@@ -21,7 +21,7 @@ import java.util.Set;
  *
  * <h2>用法</h2>
  * <pre>
- *   java -cp ... com.zyd.game.tools.protogen.ProtoGenMain --platform-root=G:\c5001D_JDK21\platform
+ *   java -cp ... com.zyd.game.tools.protogen.ProtoGenMain --platform-root=G:\c5001D_JDK21\game-platform
  *   java -cp ... com.zyd.game.tools.protogen.ProtoGenMain --platform-root=... --check
  * </pre>
  * 需要可视化界面时启动 {@link ProtoGenWebMain}（本类与它共用 {@link ProtoGenPipeline}，
@@ -114,7 +114,7 @@ public final class ProtoGenMain {
 
     private static void printUsage() {
         System.out.println("用法: ProtoGenMain [选项]");
-        System.out.println("  --platform-root=<目录>  platform 根（含 pom.xml 与 proto/）；不传则从工作目录向上探测");
+        System.out.println("  --platform-root=<目录>  game-platform 根（含 pom.xml 与 proto/）；不传则从工作目录向上探测");
         System.out.println("  --proto-root=<目录>     协议目录；不传则用 <platform-root>/proto");
         System.out.println("  --protoc=<可执行文件>   protoc 路径；不传则依次查环境变量 PROTOC、D:/protoc/bin、PATH");
         System.out.println("  --check                 只校验：比对磁盘上的 .ds 与 mapping/*.xml 是否与 .proto 一致，不写盘");
@@ -125,6 +125,6 @@ public final class ProtoGenMain {
         System.out.println();
         System.out.println("协议写法：在顶层 message 的上一行写 // @req <cmd> 说明、// @resp <cmd> 说明、");
         System.out.println("  // @push <cmd> 说明、// @req-oneway <cmd> 说明；文件头可写 // @mapping <文件名.xml>、");
-        System.out.println("  // @ds-out <相对 platform 根的路径>。详见 platform/proto/README.md。");
+        System.out.println("  // @ds-out <相对 game-platform 根的路径>。详见 game-platform/proto/README.md。");
     }
 }

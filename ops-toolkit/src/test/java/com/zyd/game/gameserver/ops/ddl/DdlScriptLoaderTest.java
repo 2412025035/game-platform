@@ -18,7 +18,7 @@ import org.junit.rules.TemporaryFolder;
  * {@link DdlScriptLoader} 的读取顺序与空目录拒绝。
  *
  * <h2>为什么目录顺序要钉</h2>
- * 加列脚本常有先后依赖（先加列、再加索引）。文件名升序与 {@code platform/db/schema/}
+ * 加列脚本常有先后依赖（先加列、再加索引）。文件名升序与 {@code game-platform/db/schema/}
  * 的约定一致；顺序不稳定会让「同一批脚本两次运行结果不同」，而 DDL 不能撤回。
  *
  * <h2>敏感性（1:1）</h2>

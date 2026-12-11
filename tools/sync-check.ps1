@@ -15,9 +15,9 @@
       1. 工程树       —— Source 与 Target 指向的两个工程根目录。results/ 与
                          windowbench/results/ 属于本地归档，已从工程树拆出，
                          所以默认排除：既不算孤儿，也不会被同步删掉。
-      2. results 归档 —— 与工程树平级的 platform-results 目录，单独作为一组比对。
-                         默认源 <源工程父目录>/platform-results、目标
-                         <目标工程父目录>/platform-results；两侧都不存在时跳过。
+      2. results 归档 —— 与工程树平级的 <工程名>-results 目录（历史名 platform-results
+                         也兼容），单独作为一组比对。默认源 <源工程父目录>/<工程名>-results、
+                         目标 <目标工程父目录>/<工程名>-results；两侧都不存在时跳过。
 
     比较前把 CRLF 归一化为 LF，避免行尾差异造成假阳性；二进制文件按原始字节比较。
 
@@ -37,10 +37,10 @@
     本地文件：只应存在于目标，且内容也不比对（源端若有同名文件同样按本地文件处理）。
 
 .PARAMETER ResultsSource
-    results 归档的源，默认 <Source 的父目录>/platform-results。
+    results 归档的源，默认 <Source 的父目录>/<工程名>-results（兼容 platform-results）。
 
 .PARAMETER ResultsTarget
-    results 归档的目标，默认 <Target 的父目录>/platform-results。
+    results 归档的目标，默认 <Target 的父目录>/<工程名>-results（兼容 platform-results）。
 
 .PARAMETER NoResults
     不核对 results 归档。
@@ -59,7 +59,7 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$Source = 'G:\c5001D_JDK21\platform',
+    [string]$Source = 'G:\c5001D_JDK21\game-platform',
     [string]$Target = '',
     [string[]]$ExcludeDirs = @('.git', 'target', '.idea', 'out', 'loads', 'accounts', 'results'),
     [string[]]$ExcludeFiles = @('*.iml'),
@@ -74,11 +74,46 @@ param(
 $ErrorActionPreference = 'Stop'
 
 # 从工程树拆出的归档目录名：与工程根平级，不再参与工程树的比对。
-$ResultsArchiveName = 'platform-results'
+# 首选「工程根目录名 + -results」，历史名 platform-results 仍兼容（工程改名后归档未必跟着改名）。
+$ResultsArchiveSuffix = '-results'
+$LegacyResultsArchiveName = 'platform-results'
+
+# 默认源的回退候选：源工程改名过渡期（game-platform 与旧名 platform 并存）时自动兜底。
+$DefaultSourceCandidates = @('G:\c5001D_JDK21\game-platform', 'G:\c5001D_JDK21\platform')
+
+if (-not (Test-Path -LiteralPath $Source -PathType Container)) {
+    $fallback = $DefaultSourceCandidates | Where-Object { Test-Path -LiteralPath $_ -PathType Container } |
+        Select-Object -First 1
+    if ($fallback -and $Source -eq $DefaultSourceCandidates[0]) {
+        Write-Verbose "默认源不存在，回退到 $fallback"
+        $Source = $fallback
+    }
+    else {
+        throw "源目录不存在：$Source"
+    }
+}
 
 # $PSScriptRoot 在参数默认值求值阶段可能尚未就绪，放到这里解析。
 if (-not $Target) {
     $Target = Split-Path -Parent $PSScriptRoot
+}
+
+function Get-ResultsArchiveNames {
+    param([string]$ProjectRoot)
+    $name = Split-Path -Leaf $ProjectRoot
+    $derived = "$name$ResultsArchiveSuffix"
+    if ($derived -eq $LegacyResultsArchiveName) { return @($derived) }
+    return @($derived, $LegacyResultsArchiveName)
+}
+
+function Find-ResultsArchive {
+    param([string]$ProjectRoot)
+    $parent = Split-Path -Parent $ProjectRoot
+    foreach ($name in (Get-ResultsArchiveNames -ProjectRoot $ProjectRoot)) {
+        $candidate = Join-Path $parent $name
+        if (Test-Path -LiteralPath $candidate -PathType Container) { return $candidate }
+    }
+    return $null
 }
 
 function Test-ExcludedDir {
@@ -184,9 +219,6 @@ function Compare-Tree {
     }
 }
 
-if (-not (Test-Path -LiteralPath $Source -PathType Container)) {
-    throw "源目录不存在：$Source"
-}
 if (-not (Test-Path -LiteralPath $Target -PathType Container)) {
     throw "目标目录不存在：$Target"
 }
@@ -208,23 +240,29 @@ $diffCount = $project.DiffCount
 $staleResults = 0
 
 if (-not $NoResults) {
-    $resSrc = if ($ResultsSource) { $ResultsSource } else { Join-Path (Split-Path -Parent $srcRoot) $ResultsArchiveName }
-    $resDst = if ($ResultsTarget) { $ResultsTarget } else { Join-Path (Split-Path -Parent $dstRoot) $ResultsArchiveName }
+    $resSrc = if ($ResultsSource) { $ResultsSource } else { Find-ResultsArchive -ProjectRoot $srcRoot }
+    $resDst = if ($ResultsTarget) { $ResultsTarget } else { Find-ResultsArchive -ProjectRoot $dstRoot }
 
-    $resSrcOk = Test-Path -LiteralPath $resSrc -PathType Container
-    $resDstOk = Test-Path -LiteralPath $resDst -PathType Container
+    $srcNames = (Get-ResultsArchiveNames -ProjectRoot $srcRoot) -join '（或 '
+    if ($srcNames) { $srcNames = $srcNames + '）' }
+    $dstNames = (Get-ResultsArchiveNames -ProjectRoot $dstRoot) -join '（或 '
+    if ($dstNames) { $dstNames = $dstNames + '）' }
+    $archiveDesc = if ($srcNames -eq $dstNames) { $srcNames } else { "源侧 $srcNames / 目标侧 $dstNames" }
+
+    $resSrcOk = [bool]$resSrc -and (Test-Path -LiteralPath $resSrc -PathType Container)
+    $resDstOk = [bool]$resDst -and (Test-Path -LiteralPath $resDst -PathType Container)
 
     Write-Output ''
     Write-Output '[results 归档]'
     if (-not $resSrcOk -and -not $resDstOk) {
-        Write-Output "  两侧都没有 $ResultsArchiveName，跳过"
+        Write-Output "  两侧都没有 $archiveDesc，跳过"
     }
     elseif (-not $resSrcOk -or -not $resDstOk) {
         Write-Output "  源  ：$(if ($resSrcOk) { $resSrc } else { '（不存在）' })"
         Write-Output "  目标：$(if ($resDstOk) { $resDst } else { '（不存在）' })"
         $missingSide = if (-not $resSrcOk) { '源' } else { '目标' }
         $expected = if (-not $resSrcOk) { $resSrc } else { $resDst }
-        Write-Output "  ⚠ ${missingSide}侧缺少 $ResultsArchiveName（期望 $expected），归档没有同步"
+        Write-Output "  ⚠ ${missingSide}侧缺少 $archiveDesc（期望 $expected），归档没有同步"
         $diffCount++
     }
     else {
@@ -245,7 +283,7 @@ if (-not $NoResults) {
         $staleResults = @(Get-ChildItem -LiteralPath $inTreeResults -Recurse -File -ErrorAction SilentlyContinue).Count
         if ($staleResults -gt 0) {
             Write-Output ''
-            Write-Output "  ⚠ 工程树里仍有 results/（$staleResults 个文件）：归档已拆到平级的 $ResultsArchiveName，这个目录应移出工程根"
+            Write-Output "  ⚠ 工程树里仍有 results/（$staleResults 个文件）：归档已拆到平级的 $archiveDesc，这个目录应移出工程根"
         }
     }
 }

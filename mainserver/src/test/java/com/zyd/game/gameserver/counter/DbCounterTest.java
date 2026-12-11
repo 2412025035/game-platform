@@ -35,13 +35,13 @@ import com.zyd.game.jdbc.DriverManagerDataSource;
  *
  * <h2>怎么跑（缺省跳过）</h2>
  * {@code -Dplatform.db.properties=<仓库外的 properties>}，含 {@code url} / {@code user} / {@code password}。
- * 用例自建表 {@code C_TestCounter} 并在结束时删掉。
+ * 用例自建表 {@code c_test_counter} 并在结束时删掉。
  */
 public class DbCounterTest {
 
     private static final String PROPERTY = "platform.db.properties";
 
-    private static final String TABLE = "C_TestCounter";
+    private static final String TABLE = "c_test_counter";
 
     private static final long ID = 123456789L;
 

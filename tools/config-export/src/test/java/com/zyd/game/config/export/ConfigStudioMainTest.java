@@ -165,17 +165,18 @@ public class ConfigStudioMainTest {
     }
 
     /**
-     * 以 {@code export} 为锚点：无论选 platform、platform/export 还是它的子目录，
+     * 以 {@code export} 为锚点：无论选工程根、工程根/export 还是它的子目录，
      * 产物都落在同一个 {@code <export 的同级>/common_conf/server} —— 否则会出现两个产物目录，
      * 而服务端只读其中一个。
      */
     @Test
     public void 以export为锚点时产物落在同级common_conf的server下() {
-        Path platform = root.resolve("platform");
-        Path export = platform.resolve("export");
-        Path expected = platform.resolve("common_conf").resolve("server").toAbsolutePath().normalize();
+        // 根目录名与项目无关：推导只认「往上最近的 export」，不认任何写死的工程名。
+        Path repo = root.resolve("repo");
+        Path export = repo.resolve("export");
+        Path expected = repo.resolve("common_conf").resolve("server").toAbsolutePath().normalize();
 
-        assertEquals("选 platform 时以 export 为锚点", expected, ConfigStudioMain.derivedOut(platform));
+        assertEquals("选工程根时以 export 为锚点", expected, ConfigStudioMain.derivedOut(repo));
         assertEquals(expected, ConfigStudioMain.derivedOut(export));
         assertEquals(expected, ConfigStudioMain.derivedOut(export.resolve("luban")));
     }

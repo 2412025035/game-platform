@@ -80,6 +80,34 @@ public class ActorKeyTest {
         assertNull("id 不是数字", ActorKey.decode("module:type:abc"));
     }
 
+    /**
+     * 本期把「module 段」改名为「actorType 段」（{@code of} 的参数名与 javadoc 语义都改了）。
+     * <p>
+     * 这条用例把「改名只换名字、不换编码契约」钉住：改名很容易顺手把段数、分隔符一起动掉，
+     * 而 {@code encode()} 是跨模块的字符串契约（mailboxMap 的键、日志定位、{@code decode} 反查），
+     * 一旦改了，所有已落库/已打日志的 actorId 都会解析失败。
+     */
+    @Test
+    public void actorTypeRenameDoesNotChangeEncoding() {
+        ActorKey before = ActorKey.of("zone", "main", 42L);
+        assertEquals("改名前的编码格式", "zone:main:42", before.encode());
+
+        ActorKey renamed = ActorKey.of("zone_unit", "main", 42L);
+        assertEquals("改名只影响第一段的字面值", "zone_unit:main:42", renamed.encode());
+
+        String encoded = renamed.encode();
+        assertEquals("分隔符仍然是 ':'，段数仍然是 3",
+                2, encoded.length() - encoded.replace(String.valueOf(ActorKey.SEPARATOR), "").length());
+
+        ActorKey decoded = ActorKey.decode(encoded);
+        assertEquals("zone_unit", decoded.actorType());
+        assertEquals("main", decoded.variant());
+        assertEquals(42L, decoded.id());
+
+        assertNull("段数不能变：多一段仍必须解析失败", ActorKey.decode("zone_unit:main:42:extra"));
+        assertNull("段数不能变：少一段仍必须解析失败", ActorKey.decode("zone_unit:main"));
+    }
+
     @Test
     public void negativeIdIsPreserved() {
         // 框架不校验 id 的正负（业务主键可能是有符号数），这条用例把"当前行为"钉住：

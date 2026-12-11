@@ -9,7 +9,7 @@
  *     （活动开关、倍率、刷库间隔）：<b>周期刷新</b>（30 秒）+ GM 通知即时刷新。</li>
  * </ul>
  * 两类同表是因为结构一样、差别只在生效方式；拆两张表只会多一个「这个键该放哪张」的判断点。
- * 分层与硬边界的<b>唯一出处</b>是 {@code platform/docs/config-strategy.md} §9.3。
+ * 分层与硬边界的<b>唯一出处</b>是 {@code game-platform/docs/config-strategy.md} §9.3。
  *
  * <h2>三件被刻意删掉的东西</h2>
  * <ul>

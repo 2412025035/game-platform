@@ -2,7 +2,7 @@
  * <b>按用户投递的跨进程任务</b>（RPC04 的第一条链路，2026-11-23 起）。
  *
  * <p><b>定位</b>：把「对某个用户做一件事」从<b>进程内</b>（{@code UserTaskDispatch}：actor → 会话 lane）
- * 扩到<b>跨进程</b>。设计见 {@code platform/docs/rpc04-task-contract-design-2026-11-23.md}。
+ * 扩到<b>跨进程</b>。设计见 {@code game-platform/docs/rpc04-task-contract-design-2026-11-23.md}。
  *
  * <p><b>契约面（本包）只做三件事</b>：
  * <ul>

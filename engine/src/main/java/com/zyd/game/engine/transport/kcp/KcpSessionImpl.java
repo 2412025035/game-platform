@@ -247,7 +247,7 @@ public class KcpSessionImpl extends SessionImpl {
      * <p>
      * 结论：要真正批量，必须在"一次 tick 的 N 个收件人"层面合并（一个任务里 write N 次、
      * flush 一次），那是引擎侧的接口改动，不在单条消息的发送函数里。
-     * 详细数据见 {@code platform/windowbench/docs/04-own-engine-baseline.md} 十一·二·六。
+     * 详细数据见 {@code game-platform/windowbench/docs/04-own-engine-baseline.md} 十一·二·六。
      */
     void sendDatagram(byte[] data, int offset, int length) {
         byte[] wire;

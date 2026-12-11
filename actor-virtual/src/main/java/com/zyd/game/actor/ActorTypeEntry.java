@@ -361,7 +361,7 @@ public abstract class ActorTypeEntry {
      * <b>不做</b>（2026-09-24：3 个类型 + 2 个进程级静态状态，而业务侧零使用，见 §25.7）。
      * <p>
      * <b>可抄的完整接线</b>（"用户在线就不回收"）：
-     * {@code platform/engine-demo/.../demo/actor/UserOnlineLifecycleEntry.java}；
+     * {@code game-platform/engine-demo/.../demo/actor/UserOnlineLifecycleEntry.java}；
      * 端到端守卫是 {@code ActorSubjectOnlineTransitionTest}（在线不被收、标离线后必须被收）。
      */
     protected ActorLifecyclePolicy mailboxLifecyclePolicyOf(ActorKey actorKey) {

@@ -5,7 +5,7 @@
 
     <parent>
         <groupId>com.zyd.game</groupId>
-        <artifactId>platform</artifactId>
+        <artifactId>game-platform</artifactId>
         <version>1.0.0</version>
         <relativePath>../pom.xml</relativePath>
     </parent>
@@ -23,7 +23,7 @@
       不进入任何服务端的运行时进程。config-export 调 Luban 导内容表、读运营参数表生成快照，
       sql-console 连库执行 SQL，都属于这一类。
 
-      ## 为什么单独一层（而不是继续平铺在 platform/ 下）
+      ## 为什么单独一层（而不是继续平铺在 game-platform/ 下）
 
       1. 平铺时「哪些是上线件、哪些是工具」只能靠读每个 pom 的注释才知道；
          把工具收进 tools/ 之后，目录结构本身就是答案 —— 新增同类工具也放这里。
@@ -39,8 +39,8 @@
 
       ## 聚合与继承是分开的
 
-      本 pom 只做**聚合**（modules），两个子模块的 <parent> 仍然直接指向 platform/pom.xml：
-      版本、编译目标、插件版本都从 platform 继承，中间不插一层，避免「某天 tools 里的配置
+      本 pom 只做**聚合**（modules），两个子模块的 <parent> 仍然直接指向 game-platform/pom.xml：
+      版本、编译目标、插件版本都从 game-platform 继承，中间不插一层，避免「某天 tools 里的配置
       悄悄改了子模块的构建结果」。
     -->
 
@@ -48,7 +48,7 @@
         <module>config-export</module>
         <!-- 离线 SQL 控制台：不依赖 config-export，放在最后；单独构建用 -pl :sql-console -am。 -->
         <module>sql-console</module>
-        <!-- 协议产物生成：读 platform/proto 下 .proto 的注释标签，产出 .ds 与 cmd 映射 XML。
+        <!-- 协议产物生成：读 game-platform/proto 下 .proto 的注释标签，产出 .ds 与 cmd 映射 XML。
              不参与任何模块的运行时依赖，只在改协议后由开发者显式执行（见其 pom 注释）。 -->
         <module>proto-gen</module>
     </modules>

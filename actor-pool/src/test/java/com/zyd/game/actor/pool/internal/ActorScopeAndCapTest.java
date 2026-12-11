@@ -78,39 +78,91 @@ public class ActorScopeAndCapTest {
     }
 
     /**
-     * closeScope 摘除该域全部 actor；索引不留残余；closing 期间拒绝复活。
+     * closeScope 必须摘掉该域<b>全部</b> actor，而不是摘掉第一个就返回。
      */
     @Test(timeout = 30_000L)
-    public void closeScopeRemovesAllActorsOfScopeAndRejectsNewOnesWhileClosing() throws Exception {
+    public void closeScopeRemovesAllActorsOfScope() throws Exception {
+        ActorRuntime runtime = runtimeOfNormalLane();
+        drainUnit7(runtime);
+
         ScopeCloseEntry entry = new ScopeCloseEntry();
         ActorKey first = ActorKey.of(ScopeCloseEntry.TYPE, "main", 1);
         ActorKey second = ActorKey.of(ScopeCloseEntry.TYPE, "main", 2);
         ActorEntryTestAccess.invoke(entry, first, () -> 1).get(10, TimeUnit.SECONDS);
         ActorEntryTestAccess.invoke(entry, second, () -> 2).get(10, TimeUnit.SECONDS);
-
-        ActorRuntime runtime = ActorRuntimeTestSupport.runtimesOf(ActorManager.INSTANCE).get(ActorLane.NORMAL);
         assertEquals(2, runtime.scopeIndex().snapshot(UNIT_7).size());
 
         int removed = ActorManager.INSTANCE.closeScope(UNIT_7, ActorShutdownDisposition.MUST_CONSUME, 5_000L)
                 .get(15, TimeUnit.SECONDS);
-        assertTrue("closeScope 必须摘除该域全部 actor，实际=" + removed, removed >= 2);
-        assertTrue("摘除后索引必须清空", runtime.scopeIndex().snapshot(UNIT_7).isEmpty());
+        assertEquals("closeScope 必须摘除该域全部 actor（只摘第一个会让返回值停在 1）", 2, removed);
+    }
 
-        // 防复活：直接标记 closing 后，再创建该 scope 的 actor 必须被拒绝。
+    /**
+     * 摘除后索引不留残余：摘除路径必须走 {@code unregister}，索引总数按摘除数下降。
+     */
+    @Test(timeout = 30_000L)
+    public void closeScopeKeepsIndexCleanAfterRemoval() throws Exception {
+        ActorRuntime runtime = runtimeOfNormalLane();
+        drainUnit7(runtime);
+
+        ScopeCloseEntry entry = new ScopeCloseEntry();
+        ActorKey first = ActorKey.of(ScopeCloseEntry.TYPE, "main", 11);
+        ActorKey second = ActorKey.of(ScopeCloseEntry.TYPE, "main", 12);
+        ActorEntryTestAccess.invoke(entry, first, () -> 1).get(10, TimeUnit.SECONDS);
+        ActorEntryTestAccess.invoke(entry, second, () -> 2).get(10, TimeUnit.SECONDS);
+        int before = runtime.scopeIndex().actorCount();
+
+        int removed = ActorManager.INSTANCE.closeScope(UNIT_7, ActorShutdownDisposition.MUST_CONSUME, 5_000L)
+                .get(15, TimeUnit.SECONDS);
+        assertEquals(2, removed);
+        assertTrue("摘除后该域索引必须为空（摘除不调 unregister 会留下残余）",
+                runtime.scopeIndex().snapshot(UNIT_7).isEmpty());
+        assertEquals("索引总数必须恰好按摘除数下降（多降说明误删了别的域）", before - 2,
+                runtime.scopeIndex().actorCount());
+    }
+
+    /**
+     * closing 期间拒绝复活：新建该域的 actor 必须被拒，已在索引里的 actor 仍可投递。
+     */
+    @Test(timeout = 30_000L)
+    public void closeScopeRejectsNewActorWhileClosing() throws Exception {
+        ActorRuntime runtime = runtimeOfNormalLane();
+        ScopeCloseEntry entry = new ScopeCloseEntry();
+        ActorKey alive = ActorKey.of(ScopeCloseEntry.TYPE, "main", 21);
+        ActorEntryTestAccess.invoke(entry, alive, () -> 1).get(10, TimeUnit.SECONDS);
+
         runtime.scopeIndex().markClosing(UNIT_7);
         try {
+            // closing 只挡「新建」，不挡「把已有消息收尾」：否则 closeScope 自己投的排空消息也会被拒。
+            runtime.submit(alive.encode(), () -> { }, ActorShutdownDisposition.MUST_CONSUME);
+
             boolean rejected = false;
             try {
-                runtime.submit(ActorKey.of(ScopeCloseEntry.TYPE, "main", 3).encode(), () -> { },
+                runtime.submit(ActorKey.of(ScopeCloseEntry.TYPE, "main", 22).encode(), () -> { },
                         ActorShutdownDisposition.MUST_CONSUME);
             } catch (RejectedExecutionException expected) {
                 rejected = true;
+                assertTrue("拒绝原因必须点明 scope closing：" + expected.getMessage(),
+                        expected.getMessage().contains("closing"));
             }
-            assertTrue("closing 期间创建该 scope 的 actor 必须被拒绝", rejected);
+            assertTrue("closing 期间新建该域的 actor 必须被拒绝（否则刚摘掉的域会被新 actor 复活）", rejected);
         } finally {
             runtime.scopeIndex().clearClosing(UNIT_7);
         }
     }
+
+    /** 取 NORMAL lane 的 runtime（多条用例共用）。 */
+    private static ActorRuntime runtimeOfNormalLane() {
+        return ActorRuntimeTestSupport.runtimesOf(ActorManager.INSTANCE).get(ActorLane.NORMAL);
+    }
+
+    /** 先摘掉同 JVM 里别的用例遗留的 UNIT_7 actor，让后面的计数是确定的。 */
+    private static void drainUnit7(ActorRuntime runtime) throws Exception {
+        ActorManager.INSTANCE.closeScope(UNIT_7, ActorShutdownDisposition.MUST_CONSUME, 5_000L)
+                .get(15, TimeUnit.SECONDS);
+        assertTrue("drain 之后 UNIT_7 不应再有 actor", runtime.scopeIndex().snapshot(UNIT_7).isEmpty());
+    }
+
 
     /**
      * 不声明 cap 的新类型可以直接创建 actor（共享 lane 窗口，零配置）。

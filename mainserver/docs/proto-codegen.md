@@ -53,7 +53,7 @@ protoc --descriptor_set_in=<user_messages.ds> --java_out=<dir> pjc5/cs/user/user
 protoc 的生成代码要求运行库**不低于**它的版本。
 
 > **2026-11-02 订正**：平台运行库已从 `3.10.0` 升到 **`3.21.12`**（DEP02 第一组，
-> 见 `platform/docs/platform-refactor-plan.md` §11.3.1 与 `platform-results/2026-11-02_DEP02/landing.md`）。
+> 见 `platform-refactor-plan-11-dependency-upgrade.md` §11.3.1 与 `platform-results/2026-11-02_DEP02/landing.md`）。
 > 因此现在有两条都成立的路：
 > - **继续用 protoc 3.10.0 生成**（现有生成物就是它产的）：运行库 3.21.12 ≥ 3.10.0，属受支持方向，
 >   线格式实测未变（`CmdPbWireFormatTest` / `PbCodecTest` / `EngineWireCompatibilityTest` 全绿）；

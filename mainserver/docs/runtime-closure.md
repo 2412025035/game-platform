@@ -7,8 +7,8 @@
 > `OwnEngineBootstrapProbe`。本文保留为当时的实测记录。
 
 日期：2026-10-28
-任务：`platform/docs/platform-refactor-plan.md` §T02（在已选择的旧引擎方案上建立最小运行闭环）
-基线：`platform/docs/baseline-2026-10-28-T00.md`、`platform/mainserver/docs/migration-behaviour.md`
+任务：`game-platform/docs/platform-refactor-plan.md` §T02（在已选择的旧引擎方案上建立最小运行闭环）
+基线：`game-platform/docs/baseline-2026-10-28-T00.md`、`game-platform/mainserver/docs/migration-behaviour.md`
 
 这份文档回答两个问题：**本模块现在能启动到什么程度、怎么复现**；以及**启动链路上有哪些
 外部引擎的硬约束**（不写下来，下一个人会再撞一次）。
@@ -40,7 +40,7 @@
 ```powershell
 $env:JAVA_HOME='C:\Users\dell\.jdks\ms-25.0.4.1'
 $env:PATH="$env:JAVA_HOME\bin;$env:PATH"
-Set-Location 'G:\c5001D_JDK21\platform'
+Set-Location 'G:\c5001D_JDK21\game-platform'
 mvn -B -o -pl mainserver test -Dtest=DevMinimalServerTest
 ```
 
@@ -50,7 +50,7 @@ mvn -B -o -pl mainserver test -Dtest=DevMinimalServerTest
 ### 2.2 独立进程
 
 ```powershell
-Set-Location 'G:\c5001D_JDK21\platform'
+Set-Location 'G:\c5001D_JDK21\game-platform'
 mvn -B -o -pl mainserver dependency:build-classpath -Dmdep.outputFile=target\cp.txt
 java -cp "mainserver\target\classes;$(Get-Content mainserver\target\cp.txt -Raw)" `
      com.zyd.game.gameserver.dev.RunDevMinimalServer --port=18080 --run-ms=5000
@@ -114,7 +114,7 @@ java -cp "mainserver\target\classes;$(Get-Content mainserver\target\cp.txt -Raw)
 | **并发保存** | **未验证** | 无压测；需要多连接同时登录/注销的用例或探针 |
 | 启动失败时的线程/连接池回收 | **部分验证** | 本轮只验证了「端口可重新绑定」；线程数、连接池、kumonitor 线程需要专门用例（建议在 T04 的并发收尾里一起做） |
 | 真实配置与资源路径 | **未提供** | 生产 `./config/` 由部署方提供；本模块目前没有 `src/main/resources`（T07 要求显式化） |
-| proto 代码生成链 | **缺失** | `proto.root` 指向原工程 `target/...-assembly`，`mvn clean` 会丢；登录消息类 `pjc5.cs.user.*` 在 platform 侧不存在（`pjc5-resources` 是空 jar），探针是手写 protobuf |
+| proto 代码生成链 | **缺失** | `proto.root` 指向原工程 `target/...-assembly`，`mvn clean` 会丢；登录消息类 `pjc5.cs.user.*` 在 game-platform 侧不存在（`pjc5-resources` 是空 jar），探针是手写 protobuf |
 
 ## 五、验证记录
 

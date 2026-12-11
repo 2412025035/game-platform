@@ -24,7 +24,7 @@ import com.zyd.game.protobuf.support.ProtobufMappingPool;
 import com.zyd.game.protobuf.support.ProtobufMappingPool.ProtobufMappingType;
 
 /**
- * <b>线上契约守卫</b>：{@code platform/proto/com/zyd/game/gameserver/user/} 与
+ * <b>线上契约守卫</b>：{@code game-platform/proto/com/zyd/game/gameserver/user/} 与
  * {@link UserCommandListeners} / {@link UserResponses} 必须对得上。
  *
  * <p>登录/用户协议（{@code 0_0 / 0_1 / 0_2 / 0_3 / 0_A / 0_B}）原先只在外部工程的
@@ -174,12 +174,12 @@ public class UserProtoContractTest {
         return entries;
     }
 
-    /** 从 {@code user.dir} 向上找 {@code platform/proto/com/zyd/game/gameserver/user}。 */
+    /** 从 {@code user.dir} 向上找 {@code game-platform/proto/com/zyd/game/gameserver/user}。 */
     private static Path protoRoot() {
         Path dir = Path.of(System.getProperty("user.dir")).toAbsolutePath();
         List<Path> tried = new ArrayList<>();
         Path relative = Path.of("proto", "com", "zyd", "game", "gameserver", "user");
-        Path underPlatform = Path.of("platform", "proto", "com", "zyd", "game", "gameserver", "user");
+        Path underPlatform = Path.of("game-platform", "proto", "com", "zyd", "game", "gameserver", "user");
         for (int depth = 0; depth < 5 && dir != null; depth++) {
             for (Path candidate : List.of(dir.resolve(relative), dir.resolve(underPlatform))) {
                 if (Files.isRegularFile(candidate.resolve("user_messages.proto"))) {
@@ -189,7 +189,7 @@ public class UserProtoContractTest {
             }
             dir = dir.getParent();
         }
-        throw new AssertionError("找不到 platform/proto/com/zyd/game/gameserver/user/user_messages.proto（已试过 "
+        throw new AssertionError("找不到 game-platform/proto/com/zyd/game/gameserver/user/user_messages.proto（已试过 "
                 + tried + "）；协议面被挪走时必须有人来改这条用例，而不是静默跳过");
     }
 }

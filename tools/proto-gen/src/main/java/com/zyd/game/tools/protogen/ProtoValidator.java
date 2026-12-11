@@ -115,7 +115,7 @@ final class ProtoValidator {
         for (Map.Entry<String, String> push : pushOwners.entrySet()) {
             String requestOwner = requestOwners.get(push.getKey());
             if (requestOwner != null) {
-                problems.add(new ProtoProblem("platform/proto", "cmd " + push.getKey()
+                problems.add(new ProtoProblem("game-platform/proto", "cmd " + push.getKey()
                         + " 既是 " + requestOwner + " 的上行，又被 " + push.getValue()
                         + " 声明为推送：同一个 cmd 不能同时有请求与推送"));
             }
@@ -126,7 +126,7 @@ final class ProtoValidator {
                                  List<ProtoProblem> problems) {
         String existing = owners.putIfAbsent(cmd, owner);
         if (existing != null && !existing.equals(owner)) {
-            problems.add(new ProtoProblem("platform/proto", direction + " cmd " + cmd + " 重复声明："
+            problems.add(new ProtoProblem("game-platform/proto", direction + " cmd " + cmd + " 重复声明："
                     + existing + " 与 " + owner + "（运行期后加载的那份会静默覆盖，必须改成不同 cmd）"));
         }
     }

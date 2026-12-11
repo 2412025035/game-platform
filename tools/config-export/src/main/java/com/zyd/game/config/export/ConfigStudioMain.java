@@ -357,26 +357,26 @@ public final class ConfigStudioMain {
      * <b>产物目录的推导规则</b>：{@code export/} 的同级 {@code common_conf/}。
      *
      * <h2>为什么不让用户填</h2>
-     * 产物目录不是独立配置，它跟描述符根绑定：描述符根是 {@code platform/export}，
-     * 产物就该在 {@code platform/common_conf} —— 让用户填一个自由路径，最常见的后果是
+     * 产物目录不是独立配置，它跟描述符根绑定：描述符根是 {@code <仓库根>/export}，
+     * 产物就该在 {@code <仓库根>/common_conf} —— 让用户填一个自由路径，最常见的后果是
      * 「导到了别处，服务端读的还是旧目录」，而两边都显示成功。
      *
      * <h2>为什么是「同级 common_conf」而不是 {@code <root>/out}</h2>
      * 目录布局要与旧工程对应（{@code export/} 放工作簿与描述符、{@code common_conf/} 放产物）。
-     * 若按 {@code <root>/out} 推导，产物会落在 {@code platform/export/out} —— 与约定的
-     * {@code platform/common_conf} 差一层，部署时按 {@code common_conf} 找会找不到。
+     * 若按 {@code <root>/out} 推导，产物会落在 {@code <仓库根>/export/out} —— 与约定的
+     * {@code <仓库根>/common_conf} 差一层，部署时按 {@code common_conf} 找会找不到。
      *
      * <h2>为什么要在祖先里找 {@code export} 而不是直接用「根的同级」</h2>
      * 页面允许把 {@code export/物品} 这种子目录直接当描述符根（它自己就含
      * {@code *.table.xml}，目录选择器还会提示「这个目录下有 N 个描述符，可以直接用」）。
-     * 那时「根的同级」= {@code platform/export/common_conf} —— 与 {@code platform/common_conf}
+     * 那时「根的同级」= {@code <仓库根>/export/common_conf} —— 与 {@code <仓库根>/common_conf}
      * 是两个目录，两个都显示成功，服务端却只读其中一个。所以往上找最近的 {@code export}，
      * 以它为锚点。
      *
      * <h2>为什么找不到 {@code export} 锚点时落在「根目录下」而不是「根的同级」</h2>
-     * 2026-11-30 修正：原来退回 {@code root 的同级}，于是把描述符根选成 {@code platform}
-     * 时产物被推到 {@code G:\c5001D_JDK21\common_conf} —— 跑到了工程目录外面，
-     * 而服务端读的是 {@code platform/common_conf}。产物目录必须落在所选目录之内，
+     * 2026-11-30 修正：原来退回 {@code root 的同级}，于是把描述符根选成 {@code <仓库根>}
+     * 时产物被推到仓库根的上一级 —— 跑到了工程目录外面，
+     * 而服务端读的是 {@code <仓库根>/common_conf}。产物目录必须落在所选目录之内，
      * 否则「选错一层」的代价是文件跑到仓库外面，从页面上看不出来。
      *
      * <h2>为什么不是每个 owner 目录一个产物目录</h2>

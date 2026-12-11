@@ -119,7 +119,7 @@ public final class MessageCodec {
      * <p>
      * 帧体 = {@code [1字节内层类型][4字节解压后长度][Deflate 数据]}；内层数据是
      * "原本跟在类型字节之后的那些字节"（{@code [seq?][cmdLen][cmd][payload]}）。
-     * 完整规则见 {@code platform/engine/docs/07-frame-compression.md}。
+     * 完整规则见 {@code game-platform/engine/docs/07-frame-compression.md}。
      * <p>
      * <b>只允许一层</b>：内层类型不能又是 103（服务端会拒）。
      */

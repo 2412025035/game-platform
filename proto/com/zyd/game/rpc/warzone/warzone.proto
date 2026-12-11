@@ -8,7 +8,7 @@
 // 字段号仍然冻结：两侧虽然同版本上线，但滚动重启期间会有新旧并存，改号等于改线格式。
 // 这份 .proto 是唯一权威定义；Java 侧不生成 message 类（离线构建不能依赖 protoc），
 // 而是用 protoc 产出的 warzone.ds 在运行期构造 FileDescriptor，再用 DynamicMessage 读写。
-// 重新生成的命令见 platform/server-rpc/README.md（不写在本注释里：注释里连续两个减号会出问题，
+// 重新生成的命令见 game-platform/server-rpc/README.md（不写在本注释里：注释里连续两个减号会出问题，
 // 这个仓库在 XML 上已经踩过两次）。
 // @ds-out server-rpc/src/main/resources/rpc/warzone/warzone.ds
 

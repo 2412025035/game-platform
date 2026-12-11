@@ -1,10 +1,10 @@
-# proto —— platform 自有协议定义的单一出处
+# proto —— game-platform 自有协议定义的单一出处
 
 本目录放**作者自有**的 `.proto` 与它们的构建产物（`.ds`、cmd 映射 `.xml`）。
 目的是让协议定义与消费它的模块分开：一份协议可能被多个模块消费，放在某个模块里，
 第二个消费方出现时就必然多出一份拷贝，而两份拷贝迟早会漂移（改了一份、`.ds` 用的是另一份）。
 
-**仓库根的 `proto/` 与本目录无关**：那是外部工程（pjc5）的检出，不属于 `platform/`，
+**仓库根的 `proto/` 与本目录无关**：那是外部工程（pjc5）的检出，不属于 `game-platform/`，
 也不在 AGPL-3.0 的许可范围内。本目录里的文件才是本工程自己的定义。
 
 ## 目录规则：镜像消费方 Java 包（2026-12-03 定）
@@ -53,7 +53,7 @@ proto/
 
 ## 编写规则：cmd 写在注释里（2026-12-07 定）
 
-`.ds` 与 `mapping/*.xml` 都不再手写，它们是 `platform/tools/proto-gen` 从下面这些注释推导出的产物。
+`.ds` 与 `mapping/*.xml` 都不再手写，它们是 `game-platform/tools/proto-gen` 从下面这些注释推导出的产物。
 
 ### 消息级标签（顶层 `message` 的上一行，中间不能有空行）
 
@@ -79,7 +79,7 @@ proto/
 | 指令 | 作用 | 默认值 |
 |---|---|---|
 | `// @mapping <文件名.xml>` | 覆盖映射文件名 | `<协议文件名>.xml`，位于同目录 `mapping/` |
-| `// @ds-out <相对 platform 根的路径>` | 覆盖 `.ds` 输出路径 | 同目录 `ds/<协议文件名>.ds` |
+| `// @ds-out <相对 game-platform 根的路径>` | 覆盖 `.ds` 输出路径 | 同目录 `ds/<协议文件名>.ds` |
 
 `rpc/peer` 与 `rpc/warzone` 用 `@ds-out` 把产物放进 `server-rpc/src/main/resources/rpc/...`；
 它们没有 cmd 标签（gRPC 协议面），所以只产出 `.ds`。
@@ -99,11 +99,11 @@ proto/
 - `com.zyd.game.engine.protoDescSetPath`：目录递归扫 `.ds`；
 - `com.zyd.game.engine.protoMappingPath`：目录递归扫 `.xml`。
 
-因为两个池都递归、按扩展名过滤，**两个键都指向 `platform/proto` 根即可**一次读到全部协议面：
+因为两个池都递归、按扩展名过滤，**两个键都指向 `game-platform/proto` 根即可**一次读到全部协议面：
 
 ```
--Dcom.zyd.game.engine.protoDescSetPath=platform/proto
--Dcom.zyd.game.engine.protoMappingPath=platform/proto
+-Dcom.zyd.game.engine.protoDescSetPath=game-platform/proto
+-Dcom.zyd.game.engine.protoMappingPath=game-platform/proto
 ```
 
 `mainserver` 的 `msConfig.xml` 里 `ProtoDescSetPath` / `ProtoMappingPath` 就是这么配的
@@ -130,7 +130,7 @@ proto/
 它和 `mapping/*.xml` 都由工具从 `.proto` 的注释标签生成。
 
 ```powershell
-cd platform
+cd game-platform
 mvn -pl tools/proto-gen install
 
 # 生成：.ds + mapping/*.xml

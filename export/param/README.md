@@ -41,7 +41,7 @@ java -cp "tools\config-export\target\classes;<依赖>" com.zyd.game.config.expor
 
 ## 发布
 
-见 `platform/docs/user-guide.md` §3.5a：`ParamPublishMain` 把快照变成只写 `config_param` 的增量 SQL。
+见 `game-platform/docs/user-guide.md` §3.5a：`ParamPublishMain` 把快照变成只写 `config_param` 的增量 SQL。
 单个值的热改走 GM 的运营参数页面（写 `config_override`）。
 
 **一键发布（2026-12-09；2026-12-10 改成整表替换）**：GM 也可以直接读这份 `params.jsonl` 发布 ——

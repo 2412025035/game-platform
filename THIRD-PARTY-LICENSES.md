@@ -3,28 +3,28 @@
 本文件登记**以源码形式纳入本仓库**的第三方代码。以二进制依赖形式引入的库（Maven 依赖）
 不在此列，它们的许可由各自的 pom / jar 携带。
 
-> **许可范围：只有 `platform/` 这个目录适用本套许可（AGPL-3.0 + 商业授权）。**
+> **许可范围：只有 `game-platform/` 这个目录适用本套许可（AGPL-3.0 + 商业授权）。**
 > 仓库根下其它目录（`server/` 等）是为参考而放入的第三方代码，版权归各自作者，
-> **不受本许可约束** —— 所以许可文件都放在 `platform/` 里，而不是仓库根。
+> **不受本许可约束** —— 所以许可文件都放在 `game-platform/` 里，而不是仓库根。
 >
 > 分发时这几份要一起给：`LICENSE` + `NOTICE` + `COMMERCIAL-LICENSE.md` + 本文件 ——
 > AGPL-3.0 第 4/5 条要求接收方拿到许可证副本，MIT 要求保留被移植代码的版权与许可声明。
-> `<licenses>` 只写在 `platform/pom.xml` 一处（Maven 继承给全部子模块）。
+> `<licenses>` 只写在 `game-platform/pom.xml` 一处（Maven 继承给全部子模块）。
 
 > **不在本列但容易混淆的两处**（2026-10-26）：
 > <ul>
-> <li><code>platform/base-util</code> 与 <code>platform/protobuf-support</code> 是**自有的重写**，
+> <li><code>game-platform/base-util</code> 与 <code>game-platform/protobuf-support</code> 是**自有的重写**，
 > 不是第三方代码的移植：它们取代了 <code>旧构件 utils</code> /
 > <code>dbconnector</code> / <code>protobuf3-wrapper</code> / <code>message-api</code>
 > 这几个**没有声明许可证**的构件，但代码是按本工程实际用到的语义重新实现的
 > （只依赖 JDK 与 protobuf 官方 API），没有复制它们的实现；</li>
-> <li><code>platform/windowbench/fleet/WorkspacePasswordCipher</code> 保留了服务端那套
+> <li><code>game-platform/windowbench/fleet/WorkspacePasswordCipher</code> 保留了服务端那套
 > DES 口令格式与一个常量密钥 —— 这是**互操作所必需的事实**（不是创意表达），
 > 目的是让已有的 <code>msWorkspaceConfig.xml</code> 仍然可读。它由
 > <code>WorkspacePasswordCipherTest</code> 的固定向量守着。</li>
 > </ul>
 
-> **`platform/mainserver` 的旧构件已全部退出（2026-11-19，取代下面这段历史记录）**：
+> **`game-platform/mainserver` 的旧构件已全部退出（2026-11-19，取代下面这段历史记录）**：
 > 2026-10-28 曾有 20 多个「没有声明许可证」的外部构件被临时引回该模块，当时的判据是
 > 「替换完成前产物不可对外分发」。**该状态已经结束**：`mvn -pl mainserver dependency:tree`
 > 实测 `com.legacy.*` 归零，`utils` / `dbconnector` / `protobuf3-wrapper` / `message-api` /
@@ -71,7 +71,7 @@
 | 上游提交 | `b1a7a2101dcbb96017681a500d6b82bbe5a88766`（2026-10-17 取） |
 | 许可 | **MIT** |
 | 版权 | Copyright (c) 2017 Lin Wei (skywind3000 at gmail.com) |
-| 本仓库位置 | `platform/engine/src/main/java/com/zyd/game/engine/transport/kcp/internal/` |
+| 本仓库位置 | `game-platform/engine/src/main/java/com/zyd/game/engine/transport/kcp/internal/` |
 | 形式 | **Java 移植**（衍生作品），未改协议行为；去掉了可插拔拥塞控制与日志钩子 |
 | 维护方式 | **手动同步**：上游更新不会自动进来。升级时更新本表的上游提交号，并跑 `KcpTest` |
 

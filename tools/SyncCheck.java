@@ -51,23 +51,33 @@ import java.util.stream.Stream;
  * <p><b>运行</b>（单文件源码启动，无需编译、不参与 Maven 构建；需 JDK 18+）：
  * <pre>
  *   java tools/SyncCheck.java
- *   java tools/SyncCheck.java --source=D:\other\platform --fail-on-diff
- *   java tools/SyncCheck.java --results-target=G:\platform-results
+ *   java tools/SyncCheck.java --source=D:\other\game-platform --fail-on-diff
+ *   java tools/SyncCheck.java --results-target=G:\game-platform-results
  *   java tools/SyncCheck.java --no-results
  * </pre>
  *
  * <p>退出码：{@code 0} 一致（或存在差异但未加 {@code --fail-on-diff}）；
  * {@code 1} 存在差异且加了 {@code --fail-on-diff}；{@code 2} 参数或 IO 错误。
  *
- * <p>默认目标目录是<b>当前工作目录</b>，所以请在 {@code G:\platform} 下运行；
+ * <p>默认目标目录是<b>当前工作目录</b>，所以请在 {@code G:\game-platform} 下运行；
  * 也可用 {@code --target} 显式指定。
  */
 public final class SyncCheck {
 
-    private static final String DEFAULT_SOURCE = "G:\\c5001D_JDK21\\platform";
+    private static final String DEFAULT_SOURCE = "G:\\c5001D_JDK21\\game-platform";
+
+    /**
+     * 默认源的回退候选：源工程改名过渡期（例如 {@code game-platform} 与旧名 {@code platform} 并存）时，
+     * 按顺序取第一个存在的目录，省得每次手改路径。
+     */
+    private static final List<String> DEFAULT_SOURCE_FALLBACKS =
+            List.of("G:\\c5001D_JDK21\\platform");
 
     /** 从工程树拆出的归档目录名：与工程根平级，不再参与工程树的比对。 */
-    private static final String RESULTS_ARCHIVE_NAME = "platform-results";
+    private static final String RESULTS_ARCHIVE_SUFFIX = "-results";
+
+    /** 历史归档名：工程改名后归档目录可能仍叫这个，需要继续认。 */
+    private static final String LEGACY_RESULTS_ARCHIVE_NAME = "platform-results";
 
     /** 工程树里属于本地归档的目录名，默认排除（既不算孤儿，也不会被同步删掉）。 */
     private static final List<String> DEFAULT_EXCLUDE_DIRS =
@@ -113,7 +123,9 @@ public final class SyncCheck {
 
     private static int run(String[] args, PrintStream out) throws IOException {
         Config config = Config.from(tokenize(args));
-        Path source = resolveDirectory(config.source, "源");
+        Path source = config.source != null
+                ? resolveDirectory(config.source, "源")
+                : firstExistingSource();
         Path target = resolveDirectory(config.target, "目标");
 
         Comparison project = compare(source, target, config);
@@ -132,23 +144,24 @@ public final class SyncCheck {
         if (config.resultsEnabled) {
             Path resultsSource = config.resultsSource != null
                     ? resolveOptionalDirectory(config.resultsSource)
-                    : optionalChild(source.getParent(), RESULTS_ARCHIVE_NAME);
+                    : optionalResultsArchive(source);
             Path resultsTarget = config.resultsTarget != null
                     ? resolveOptionalDirectory(config.resultsTarget)
-                    : optionalChild(target.getParent(), RESULTS_ARCHIVE_NAME);
+                    : optionalResultsArchive(target);
 
             out.println();
             out.println("[results 归档]");
             if (resultsSource == null && resultsTarget == null) {
-                out.println("  两侧都没有 " + RESULTS_ARCHIVE_NAME + "，跳过");
+                out.println("  两侧都没有 " + describeResultsArchives(source, target) + "，跳过");
             } else if (resultsSource == null || resultsTarget == null) {
                 out.println("  源  ：" + (resultsSource == null ? "（不存在）" : resultsSource.toString()));
                 out.println("  目标：" + (resultsTarget == null ? "（不存在）" : resultsTarget.toString()));
                 String missingSide = resultsSource == null ? "源" : "目标";
                 Path expected = resultsSource == null
-                        ? (source.getParent() == null ? null : source.getParent().resolve(RESULTS_ARCHIVE_NAME))
-                        : (target.getParent() == null ? null : target.getParent().resolve(RESULTS_ARCHIVE_NAME));
-                out.println("  ⚠ " + missingSide + "侧缺少 " + RESULTS_ARCHIVE_NAME
+                        ? expectedResultsArchive(source)
+                        : expectedResultsArchive(target);
+                out.println("  ⚠ " + missingSide + "侧缺少 "
+                        + describeResultsArchives(source, target)
                         + (expected == null ? "" : "（期望 " + expected + "）") + "，归档没有同步");
                 diffCount++;
             } else {
@@ -167,7 +180,7 @@ public final class SyncCheck {
             if (staleResults > 0) {
                 out.println();
                 out.println("  ⚠ 工程树里仍有 results/（" + staleResults + " 个文件）：归档已拆到平级的 "
-                        + RESULTS_ARCHIVE_NAME + "，这个目录应移出工程根");
+                        + describeResultsArchives(source, target) + "，这个目录应移出工程根");
             }
         }
 
@@ -285,13 +298,76 @@ public final class SyncCheck {
         return Files.isDirectory(dir) ? dir : null;
     }
 
-    /** 同上，但由父目录 + 名字推出；父目录为空或子目录不存在时返回 null。 */
-    private static Path optionalChild(Path parent, String name) {
+    /** 未显式给 {@code --source} 时，按候选顺序取第一个存在的默认源。 */
+    private static Path firstExistingSource() throws IOException {
+        for (String candidate : defaultSourceCandidates()) {
+            Path dir = Paths.get(candidate).toAbsolutePath().normalize();
+            if (Files.isDirectory(dir)) {
+                return dir;
+            }
+        }
+        throw new IOException("默认源目录都不存在：" + defaultSourceCandidates()
+                + "；请用 --source=<路径> 指定");
+    }
+
+    private static List<String> defaultSourceCandidates() {
+        List<String> candidates = new ArrayList<>();
+        candidates.add(DEFAULT_SOURCE);
+        candidates.addAll(DEFAULT_SOURCE_FALLBACKS);
+        return candidates;
+    }
+
+    /**
+     * results 归档的候选名：优先「工程根目录名 + {@code -results}」，再回退历史名。
+     * <p>工程改名（{@code platform} → {@code game-platform}）后归档目录未必跟着改名，
+     * 两种名字都认才不会误报「归档没有同步」。
+     */
+    private static List<String> resultsArchiveNames(Path projectRoot) {
+        Path fileName = projectRoot == null ? null : projectRoot.getFileName();
+        if (fileName == null) {
+            return List.of(LEGACY_RESULTS_ARCHIVE_NAME);
+        }
+        String derived = fileName.toString() + RESULTS_ARCHIVE_SUFFIX;
+        if (derived.equals(LEGACY_RESULTS_ARCHIVE_NAME)) {
+            return List.of(derived);
+        }
+        return List.of(derived, LEGACY_RESULTS_ARCHIVE_NAME);
+    }
+
+    /** 按候选名探测归档目录，返回第一个存在的；都没有时返回 null。 */
+    private static Path optionalResultsArchive(Path projectRoot) {
+        Path parent = projectRoot == null ? null : projectRoot.getParent();
         if (parent == null) {
             return null;
         }
-        Path child = parent.resolve(name);
-        return Files.isDirectory(child) ? child : null;
+        for (String name : resultsArchiveNames(projectRoot)) {
+            Path child = parent.resolve(name);
+            if (Files.isDirectory(child)) {
+                return child;
+            }
+        }
+        return null;
+    }
+
+    /** 期望的归档路径（取首选候选名），只用于提示，不要求存在。 */
+    private static Path expectedResultsArchive(Path projectRoot) {
+        Path parent = projectRoot == null ? null : projectRoot.getParent();
+        if (parent == null) {
+            return null;
+        }
+        return parent.resolve(resultsArchiveNames(projectRoot).get(0));
+    }
+
+    /** 提示文本里展示的归档候选名（两者一致时只显示一个）。 */
+    private static String describeResultsArchives(Path source, Path target) {
+        List<String> sourceNames = resultsArchiveNames(source);
+        List<String> targetNames = resultsArchiveNames(target);
+        if (sourceNames.equals(targetNames)) {
+            return sourceNames.size() == 1
+                    ? sourceNames.get(0)
+                    : sourceNames.get(0) + "（或 " + sourceNames.get(1) + "）";
+        }
+        return "源侧 " + sourceNames + " / 目标侧 " + targetNames;
     }
 
     private static List<String> listRelativeFiles(Path root, Config config) throws IOException {
@@ -374,8 +450,10 @@ public final class SyncCheck {
                 "  --exclude-file=<通配>    追加排除的文件名通配（默认 *.iml），可重复",
                 "  --results                核对平级的 results 归档（默认自动：任一侧存在就核对）",
                 "  --no-results             不核对 results 归档",
-                "  --results-source=<路径>  results 归档的源，默认 <源工程父目录>/" + RESULTS_ARCHIVE_NAME,
-                "  --results-target=<路径>  results 归档的目标，默认 <目标工程父目录>/" + RESULTS_ARCHIVE_NAME,
+                "  --results-source=<路径>  results 归档的源，默认 <源工程父目录>/<工程名>-results（兼容 "
+                        + LEGACY_RESULTS_ARCHIVE_NAME + "）",
+                "  --results-target=<路径>  results 归档的目标，默认 <目标工程父目录>/<工程名>-results（兼容 "
+                        + LEGACY_RESULTS_ARCHIVE_NAME + "）",
                 "  --fail-on-diff           存在差异时以退出码 1 结束（可作提交前钩子）",
                 "  --help                   打印本帮助",
                 "注：--key value 与 --key=value 两种写法都支持。");
@@ -405,7 +483,7 @@ public final class SyncCheck {
 
     private static final class Config {
 
-        private String source = DEFAULT_SOURCE;
+        private String source;
         private String target = System.getProperty("user.dir");
         private final Set<String> excludeDirs = new LinkedHashSet<>(DEFAULT_EXCLUDE_DIRS);
         private final List<PathMatcher> excludeFileMatchers = new ArrayList<>();

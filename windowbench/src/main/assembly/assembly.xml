@@ -97,8 +97,8 @@
           要求保留版权与许可声明；COMMERCIAL-LICENSE.md 让拿到包的企业知道
           "部署成对外服务可能要付费"。所以这几份必须随包发出，不能只留在源码树里。
 
-          .. 是 platform 目录（本模块在 platform/windowbench 下），三份文件都在那里 ——
-          许可范围只有 platform/，仓库根下的 server/ 等是第三方参考代码，不在本许可内，
+          .. 是 game-platform 目录（本模块在 game-platform/windowbench 下），三份文件都在那里 ——
+          许可范围只有 game-platform/，仓库根下的 server/ 等是第三方参考代码，不在本许可内，
           所以这三份不放在仓库根。用相对路径而不是 ${project.basedir}/..：
           AssemblyDescriptorTest 会逐个解析 <directory> 并检查目录存在，相对路径它能直接
           解析，加属性反而要同步维护那张属性映射表。

@@ -21,7 +21,7 @@ import com.zyd.game.jdbc.Jdbc;
 
 /**
  * 邮件真实库用例的共用前置：读仓库外的 {@code -Dplatform.db.properties}、
- * 建测试库、执行 {@code platform/db/schema/20-user_z.schema.sql}。
+ * 建测试库、执行 {@code game-platform/db/schema/20-user_z.schema.sql}。
  *
  * <h2>为什么缺省跳过</h2>
  * 本模块不声明 JDBC 驱动（GPL-2.0 的 MySQL Connector/J 与许可不兼容），
@@ -131,8 +131,8 @@ public final class MailTestDatabase {
     }
 
     /**
-     * 建表脚本的路径：用例既可能从 {@code platform/} 跑（IDE、手工 java），
-     * 也可能从 {@code platform/misc/} 跑（Maven 模块目录），两种都要能找到 ——
+     * 建表脚本的路径：用例既可能从 {@code game-platform/} 跑（IDE、手工 java），
+     * 也可能从 {@code game-platform/misc/} 跑（Maven 模块目录），两种都要能找到 ——
      * 只认一种的结果是另一种下整类被静默跳过，而那种现象看起来像「全绿」。
      */
     private static String readSchemaScript() {

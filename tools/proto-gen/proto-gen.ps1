@@ -10,7 +10,7 @@
     - 可视化：proto-gen-web.cmd [-Port 8767]
 
     同一份脚本支持两种布局（与 tools/sql-console 一致）：
-      1) 源码树：platform\tools\proto-gen\proto-gen.cmd
+      1) 源码树：game-platform\tools\proto-gen\proto-gen.cmd
          —— 先用 Maven 构建本模块，再从 target\classes 起；
       2) 发行包：<包>\bin\proto-gen.cmd
          —— 直接用包里的 lib\*.jar，不需要 Maven 和源码。
@@ -47,7 +47,7 @@
     .\proto-gen.cmd --check
 
 .EXAMPLE
-    .\proto-gen.cmd --platform-root=G:\c5001D_JDK21\platform
+    .\proto-gen.cmd --platform-root=G:\c5001D_JDK21\game-platform
 
 .EXAMPLE
     .\proto-gen-web.cmd -Port 8767

@@ -139,7 +139,7 @@ final class ProtoAnnotationParser {
             if (value.startsWith("/") || value.startsWith("\\")
                     || value.matches("^[A-Za-z]:.*") || value.contains("..")) {
                 problems.add(new ProtoProblem(file.toString(),
-                        DS_OUT + " 只接受相对于 platform 根的路径（不能是绝对路径、不能含 ..）: " + value));
+                        DS_OUT + " 只接受相对于 game-platform 根的路径（不能是绝对路径、不能含 ..）: " + value));
                 return;
             }
             spec.dsOutRelative = value.replace('\\', '/');

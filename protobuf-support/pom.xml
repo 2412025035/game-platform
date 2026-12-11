@@ -5,7 +5,7 @@
 
     <parent>
         <groupId>com.zyd.game</groupId>
-        <artifactId>platform</artifactId>
+        <artifactId>game-platform</artifactId>
         <version>1.0.0</version>
         <relativePath>../pom.xml</relativePath>
     </parent>
@@ -18,13 +18,13 @@
 
     <!--
       groupId / version / maven.compiler.release / 源码编码 / 插件版本 / 依赖版本
-      全部继承父 pom（platform）。本 pom 只保留"这个模块自己怎么构建"的部分。
+      全部继承父 pom（game-platform）。本 pom 只保留"这个模块自己怎么构建"的部分。
 
       ## 为什么要有这个模块（2026-10-26 建）
 
       它顶替外部的旧协议库 protobuf3-wrapper 1.1.6 与 message-api 1.0.9。
       那两个构件在 pom 里**没有 <licenses> 段**（等于不可再分发），而且只发布在私有仓库上 ——
-      外部开发者 clone 本仓库后根本无法构建。对「platform 商用开源」这是最后一个硬阻断。
+      外部开发者 clone 本仓库后根本无法构建。对「game-platform 商用开源」这是最后一个硬阻断。
 
       它**不是**对第三方代码的复制，而是按本工程实际用到的语义重写：协议层的实质只有四件事，
       每一件都由 JDK 与 protobuf 官方 API 直接支撑（原实现的类清单里有一半在本工程从未被调用，

@@ -5,7 +5,7 @@
  * 本包的代码是 <a href="https://github.com/skywind3000/kcp">skywind3000/kcp</a> 的
  * Java 移植（上游提交 {@code b1a7a2101dcbb96017681a500d6b82bbe5a88766}，2026-10-17 取），
  * <b>MIT 许可</b>，版权归原作者 Lin Wei（skywind3000 at gmail.com）。完整许可文本见
- * {@code platform/THIRD-PARTY-LICENSES.md}。上游有新版本时要手动同步（没有依赖管理工具会替你更新）。
+ * {@code game-platform/THIRD-PARTY-LICENSES.md}。上游有新版本时要手动同步（没有依赖管理工具会替你更新）。
  *
  * <h2>为什么单独一个包、而且<b>不导出</b></h2>
  * <ul>

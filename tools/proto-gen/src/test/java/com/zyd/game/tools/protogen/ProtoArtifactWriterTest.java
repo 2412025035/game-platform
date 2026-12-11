@@ -48,8 +48,8 @@ public class ProtoArtifactWriterTest {
 
         String expected = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
                 + "<!--\n"
-                + "    由 platform/tools/proto-gen 依据 .proto 里的 @req / @req-oneway / @resp / @push\n"
-                + "    注释生成，请勿手改：改协议后重新运行 proto-gen（用法见 platform/proto/README.md）。\n"
+                + "    由 game-platform/tools/proto-gen 依据 .proto 里的 @req / @req-oneway / @resp / @push\n"
+                + "    注释生成，请勿手改：改协议后重新运行 proto-gen（用法见 game-platform/proto/README.md）。\n"
                 + "-->\n"
                 + "<ProtoMapping>\n"
                 + "  <File file=\"user_messages.proto\" package=\"com.zyd.game.gameserver.user\">\n"
@@ -81,7 +81,7 @@ public class ProtoArtifactWriterTest {
     public void dsOutOverrideWritesRelativeToPlatformRoot() throws Exception {
         ProtoSpec spec = specWithEntries();
         spec.dsOutRelative = "server-rpc/src/main/resources/rpc/peer/peer.ds";
-        Path platformRoot = tmp.newFolder("platform").toPath();
+        Path platformRoot = tmp.newFolder("game-platform").toPath();
 
         ProtoArtifactWriter.Plan plan = ProtoArtifactWriter.plan(spec, rawDescriptorSet(), platformRoot);
 

@@ -110,7 +110,7 @@ transport 名字 → TransportSelector → TransportFactory → Transport（只�
   - **载荷格式轴**（Protobuf / JSON）：**本层不需要任何代码** —— 两种格式的 cmd 前缀宽度都是 1
     （engine 的 `XT_PB_…` 与 `XT_JSON_…` 两个常量当前取值相同），而载荷在本层是不透明字节，
     所以"发 JSON"只是调用方把 JSON 字节当 payload 传进来。
-  见 §八；完整证据见 `platform/engine/copilot-instructions.md` §十一·一 —— 只写一处。
+  见 §八；完整证据见 `game-platform/engine/copilot-instructions.md` §十一·一 —— 只写一处。
 
 ### 4. 一条连接一个虚拟玩家
 
@@ -256,7 +256,7 @@ FleetMain.resolveTarget → ServerWorkspace（读 xml）+ ZoneResolver（查 res
 
 | 文件 | 用途 |
 |---|---|
-| `actor_runtime.xml`（框架参数；**由消费方提供** —— 生产侧在 `platform/engine/src/main/resources/actor/`，两个 actor 模块只带 test 副本） | 框架运行参数 |
+| `actor_runtime.xml`（框架参数；**由消费方提供** —— 生产侧在 `game-platform/engine/src/main/resources/actor/`，两个 actor 模块只带 test 副本） | 框架运行参数 |
 | `scenarios/*.xml` | 压测场景编排 |
 | `src/main/resources/windowbench/fleet.xml` | 舰队压测配置（目标地址、玩家数、脚本、错峰） |
 
@@ -285,15 +285,15 @@ extension 也拿不到确定的 IDE XML 支持（靠内容嗅探是碰运气）�
    - 报错来自 SAX，且**只在有人真的读这份配置时**才出现。压测路径不读它
      （子进程用自己生成的临时配置、父进程不加载 `ActorRuntimeConfig`），
      所以放宽心的跑了 1 个多小时；直到 IDE 构建把资源拷进 `target/classes`、
-     `platform/actor-virtual` 的用例与**正在跑的游戏服**同时去读它时才爆。
+     `game-platform/actor-virtual` 的用例与**正在跑的游戏服**同时去读它时才爆。
    - 用例的表现是"30 条全挂"：首条报 `SAXParseException`，其余是
      `NoClassDefFoundError: ActorRuntimeConfig$SharedConfig` 的连锁失败 ——
      **真正的错因被淹没在连锁里**。
    - 服的表现是"进程还活着但 Sworn 的 Actor 模块没注册"
      （`SwornTeamActorModule.<clinit>` → `StatefulActorEntry.<init>` 挂在配置加载上），
      看起来像"业务坏了"而不是"配置坏了"。
-   - **已加防回归用例**：`ActorRuntimeXmlResourceTest`（`platform/actor-virtual` 与
-     `platform/actor-pool` 各一份）——
+   - **已加防回归用例**：`ActorRuntimeXmlResourceTest`（`game-platform/actor-virtual` 与
+     `game-platform/actor-pool` 各一份）——
      一条检查 classpath 上那份配置的注释里没有 `--`（**报出行号**），
      一条检查它能真正解析出来。敏感性验证过：把 `--targets=` 写回去 → 两条都失败且消息直指原因。
    教训：**写在文档里的坑，要同时写成一条能被工具执行的检查**，否则它只是在提醒我下次再犯。

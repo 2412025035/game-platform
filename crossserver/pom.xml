@@ -5,7 +5,7 @@
 
     <parent>
         <groupId>com.zyd.game</groupId>
-        <artifactId>platform</artifactId>
+        <artifactId>game-platform</artifactId>
         <version>1.0.0</version>
         <relativePath>../pom.xml</relativePath>
     </parent>
@@ -30,7 +30,7 @@
 
       ## 边界
 
-      - 不依赖 engine / engine-api / mainserver / gm：跨服不认识玩家会话，也不该拿到外网入口的装配权；
+      - 不依赖 engine / engine-api / gm：跨服不认识玩家会话，也不该拿到外网入口的装配权；mainserver 只以 scope=test 进本模块（四进程用例要一台真游戏服当调用方，见文末依赖）；
       - 不直写玩家分片库（user_z*）：回源只经 GameServerGateway 的三条通道；
       - 高频业务读写不开显式事务（设计 §6.2 / §8.2）；本模块只提供宿主编排，不替业务写 SQL。
     -->
@@ -108,6 +108,18 @@
         <dependency>
             <groupId>org.slf4j</groupId>
             <artifactId>slf4j-simple</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!--
+          只给用例用（scope=test，不进 crossserver 的任何发布产物）：
+          四进程端到端里的「第四台进程」是游戏服，它的跨服调用方装配是 mainserver 的
+          CrossServerRouterGateway —— 生产代码不能依赖 mainserver（模块边界红线），
+          但用例要证明的正是「真游戏服侧的网关能不能打到跨服分片」，用替身就证明不了。
+          子进程的 classpath 由测试 JVM 的 java.class.path 整体转发，所以依赖必须落在本模块的测试范围内。
+        -->
+        <dependency>
+            <groupId>com.zyd.game</groupId>
+            <artifactId>mainserver</artifactId>
             <scope>test</scope>
         </dependency>
     </dependencies>

@@ -3,7 +3,7 @@
 > 最后更新：2026-11-25（第二版：确定 JSONL、重排优先级为「书写易 > 读取易 > 落库易」、校验分两档、补实现设计）
 >
 > 这份文件回答**为什么这样分、改哪个维度会影响什么**。表结构与字段清单不写在这里
-> （见 `export/README.md` 的登记表与各表 schema 声明），建库 SQL 在 `platform/db/schema/`。
+> （见 `export/README.md` 的登记表与各表 schema 声明），建库 SQL 在 `game-platform/db/schema/`。
 > 规则出处：`.github/copilot-instructions.md` §三（工具优先 Java）、§八（数据库与初始化）。
 >
 > **外部 `server/`（pjc5）与仓库根的 `export/`（旧导表工具与 476 个描述符）只作参考。**
@@ -11,14 +11,14 @@
 > 不为了复用旧描述符而沿用 `${列名}` 模板。唯一仍然使用的，是它们作为
 > 「中文列名 → 英文字段名」的现成映射来源（§4.3）。
 >
-> **自有目录是 `platform/export/`（工作簿 + 描述符）与 `platform/common_conf/`（产物）** ——
+> **自有目录是 `game-platform/export/`（工作簿 + 描述符）与 `game-platform/common_conf/`（产物）** ——
 > 2026-11-29 用户定：描述符跟它读的工作簿放在一起，产物落在 `export/` 的同级 `common_conf`。
 
 > **2026-12-07 变更（A 层导表内核已切换，读前先看这条）**：
-> 内容表（A 层）的导出工具换成 **Luban**，工程在 `platform/export/luban/`，
-> 产物在 `platform/common_conf/server/`（`item_tb*.json` + `manifest.jsonl`），
+> 内容表（A 层）的导出工具换成 **Luban**，工程在 `game-platform/export/luban/`，
+> 产物在 `game-platform/common_conf/server/`（`item_tb*.json` + `manifest.jsonl`），
 > 服务端通过 `-Dcom.zyd.game.configDir` 装载（`ConfigTablesInitial`，两阶段 + 哈希校验 +
-> `reload(Path)` 热更换快照）。生成代码在 `platform/config-tables`。
+> `reload(Path)` 热更换快照）。生成代码在 `game-platform/config-tables`。
 > 本文档里「描述符（`*.table.xml`）+ JSONL」的**决策与理由仍然成立**（三层分法、
 > 校验分档、确定性产物、清单防篡改），只是**写侧实现**由自研描述符路径换成了 Luban；
 > **旧的描述符路径与 `config-schema` 已于 2026-12-08 整体删除**，新增表只走 Luban（见 `export/luban/README.md`）。
@@ -143,7 +143,7 @@ DB 唯一真正的优势是「不发版改变 + 可审计 + 可限权」，这�
 
 ## 4. 编辑面：Excel 表头约定
 
-### 4.1 现状（实测 `platform/export/物品/物品表.xlsx`，2026-11-25）
+### 4.1 现状（实测 `game-platform/export/物品/物品表.xlsx`，2026-11-25）
 
 - `道具` sheet：**1460 行 × 43 列**，第 3 列表头是空的（无名间隔列）
 - `基础货币` sheet：190 行 × 16 列
@@ -647,7 +647,7 @@ java -cp tools/config-export/target/classes;<gson jar> com.zyd.game.config.expor
 `DriverManagerDataSource` 自己不加载驱动，不加载的报错是
 `No suitable driver found for jdbc:mysql://…`，那句话指不到类名，而运维的第一反应会是「库没起来」。
 
-**GM 侧已实现（2026-11-27）**：`platform/gm` 的 `com.zyd.game.gm.configparam`
+**GM 侧已实现（2026-11-27）**：`game-platform/gm` 的 `com.zyd.game.gm.configparam`
 
 | 接口 | 角色 | 作用 |
 |---|---|---|
@@ -727,7 +727,7 @@ fail-closed 配置这些坑踩过一遍，不需要再验证一次。
 **重建前端**（只有改 UI 时才需要）：
 
 ```powershell
-cd platform\tools\config-export\frontend
+cd game-platform\tools\config-export\frontend
 npm install        # 首次
 npm run build      # 产物写到 ../src/main/resources/studio/，提交它
 ```
@@ -741,9 +741,9 @@ npm run build      # 产物写到 ../src/main/resources/studio/，提交它
 | 项 | 规则 | 为什么 |
 |---|---|---|
 | 描述符目录 | 页面里**点选**（服务端目录浏览，`GET /api/browse`），不是手填路径 | 手填路径的典型错误是拼错一层，而报错是「没有描述符」，看起来像工具坏了 |
-| 产物目录 | **描述符根的同级 `common_conf`**（`platform/export` → `platform/common_conf`），页面只显示、不可编辑 | 产物目录与描述符根绑定；让人自由填最常见的后果是「导到别处，服务端读的还是旧目录」，两边都显示成功 |
+| 产物目录 | **描述符根的同级 `common_conf`**（`game-platform/export` → `game-platform/common_conf`），页面只显示、不可编辑 | 产物目录与描述符根绑定；让人自由填最常见的后果是「导到别处，服务端读的还是旧目录」，两边都显示成功 |
 | 为什么不是每个 owner 一个产物目录 | 服务端只读一个目录（`-Dcom.zyd.game.jsonlConfigDir`） | 产物分散到多个目录，部署时还得再合并一次，多一步就多一次漏拷 |
-| 产物是否进仓库 | **进**（`platform/common_conf/`，与旧工程 `server/common_conf/` 对应） | 服务端读的就是这一份；Excel 仍是唯一真相 —— 产物是它的确定性输出（§12.1 第 12 条：重导一次逐字节相同） |
+| 产物是否进仓库 | **进**（`game-platform/common_conf/`，与旧工程 `server/common_conf/` 对应） | 服务端读的就是这一份；Excel 仍是唯一真相 —— 产物是它的确定性输出（§12.1 第 12 条：重导一次逐字节相同） |
 
 界面三要素的落地：
 
@@ -754,11 +754,11 @@ npm run build      # 产物写到 ../src/main/resources/studio/，提交它
 | 导出前看差异 | 导出后给「行数 旧→新 + 新增/删除行数」；**不做字段级 diff**（那会变成第二套 JSONL diff 工具） |
 
 **入口**：`java -cp "<config-export 的 classpath>" com.zyd.game.config.export.ConfigStudioMain
---port=8765 --root=platform\export`（默认只监听 127.0.0.1；端口与 gm 的 17000 错开）。
+--port=8765 --root=game-platform\export`（默认只监听 127.0.0.1；端口与 gm 的 17000 错开）。
 
-**一键启动**：`platform\tools\config-export\start-config-studio.cmd`（自动定位 JDK 25+ 与 Maven、构建
-`config-export` 后起服务；工程目录默认 `platform/export`，产物按规则推导为
-`platform/common_conf/server`）。
+**一键启动**：`game-platform\tools\config-export\start-config-studio.cmd`（自动定位 JDK 25+ 与 Maven、构建
+`config-export` 后起服务；工程目录默认 `game-platform/export`，产物按规则推导为
+`game-platform/common_conf/server`）。
 
 **发行包**（2026-12-01）：`mvn -pl tools/config-export -am package` 产出
 `tools/config-export/target/config-export-1.0.0-deploy.zip`（同目录还有 `-deploy/` 与 `.tar.gz`），
@@ -929,7 +929,7 @@ TSV 因为制表符就是空白，默认 word-diff 即可逐字段高亮。
 > 已删除：`config-schema` 模块、`config-export` 的描述符/JSONL 导出类（`ConfigStudioService` /
 > `XlsxSheetSource` / `ConfigExporter` 等）、`misc.config.jsonl` 包、`mainserver` 的 `config.jsonl` 包
 > 与 `CurrencyTable` / `StuffTable` / `ItemJsonlTables`。
-> 现在实际生效的是：`platform/config-tables`（生成代码 + 清单校验 + 快照 + `ConfigProblem`）、
+> 现在实际生效的是：`game-platform/config-tables`（生成代码 + 清单校验 + 快照 + `ConfigProblem`）、
 > `mainserver` 的 `config.tables`（装载 + 热更 + 业务规则）、`export/luban/`（Luban 工程与产物）、
 > `export/param/`（运营参数表 → `params.jsonl`）。下表保留作迁移前记录。
 
@@ -956,7 +956,7 @@ TSV 因为制表符就是空白，默认 word-diff 即可逐字段高亮。
 **已验证（2026-11-26）**：
 
 - `mvn -pl config-schema,tools/config-export test` → **85 条用例全绿**（8 + 77），`BUILD SUCCESS`；
-- **真实工作簿端到端**（`platform/export/物品/物品表.xlsx` 的 `基础货币` Sheet，190 行 × 16 列，
+- **真实工作簿端到端**（`game-platform/export/物品/物品表.xlsx` 的 `基础货币` Sheet，190 行 × 16 列，
   声明 16 个字段）：**0 条错误、1 条警告**（63 个公式单元格汇总成一条）；
   导出 `currency.jsonl` **188 行**，键按声明顺序、空值省略、数字不带小数点；
   **两次导出 `currency.jsonl` 与 `manifest.jsonl` 的 sha256 完全相同**；

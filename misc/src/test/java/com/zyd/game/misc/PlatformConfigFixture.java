@@ -21,14 +21,14 @@ import com.zyd.game.jdbc.Jdbc;
 
 /**
  * <b>真实库用例的夹具</b>：读仓库外的 JDBC properties、建一个测试库、执行
- * {@code platform/db/schema/11-platform_config.schema.sql}，返回指向该库的 {@link Jdbc}。
+ * {@code game-platform/db/schema/11-platform_config.schema.sql}，返回指向该库的 {@link Jdbc}。
  *
  * <p><b>为什么抽出来</b>：{@code platform_config} 库的两组用例（玩法配置、运营参数）都要
  * 同一套动作。两处各抄一份的代价不是重复本身，而是<b>建库脚本的读取方式会漂移</b> ——
- * 一处按 {@code platform/} 找脚本、另一处按 {@code platform/misc/} 找，结果是一边跑、一边被
+ * 一处按 {@code game-platform/} 找脚本、另一处按 {@code game-platform/misc/} 找，结果是一边跑、一边被
  * {@link Assume} 静默跳过，而跳过在报告里看起来和「通过」差不多。
  *
- * <p><b>为什么用真实建表脚本而不是另写一份测试样例</b>：这两张表是 <b>platform 自己的</b>，
+ * <p><b>为什么用真实建表脚本而不是另写一份测试样例</b>：这两张表是 <b>game-platform 自己的</b>，
  * 脚本是唯一的结构来源。脚本加一列而用例没跟上时，真库用例会立刻红；另写一份样例则会出现
  * 「样例是新的、线上脚本是旧的」这种最难查的漂移。脚本里的 {@code USE platform_config}
  * 会被跳过，改由连接自身的库（测试库）决定目标 —— <b>用例不会碰生产库</b>。
@@ -45,7 +45,7 @@ public final class PlatformConfigFixture {
     /** 仓库外的 JDBC properties（见 {@code docs/database-schema.md} §5.2）。 */
     public static final String PROPERTY = "platform.db.properties";
 
-    /** 建表脚本：与 {@code platform/db/schema/} 下的文件保持一致（这是唯一的结构来源）。 */
+    /** 建表脚本：与 {@code game-platform/db/schema/} 下的文件保持一致（这是唯一的结构来源）。 */
     public static final String SCHEMA_SCRIPT = "11-platform_config.schema.sql";
 
     private PlatformConfigFixture() {
@@ -127,8 +127,8 @@ public final class PlatformConfigFixture {
     }
 
     /**
-     * 建表脚本的路径：用例既可能从 {@code platform/} 跑（IDE、手工 java），
-     * 也可能从 {@code platform/misc/} 跑（Maven 模块目录），两种都要能找到 ——
+     * 建表脚本的路径：用例既可能从 {@code game-platform/} 跑（IDE、手工 java），
+     * 也可能从 {@code game-platform/misc/} 跑（Maven 模块目录），两种都要能找到 ——
      * 只认一种的结果是另一种下整类被静默跳过，而那种现象看起来像「全绿」。
      */
     private static Path schemaScript() {

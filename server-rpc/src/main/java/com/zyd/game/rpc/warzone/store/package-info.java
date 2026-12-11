@@ -23,7 +23,7 @@
  * <p><b>并发</b>：每个方法各取一条连接（连接池负责复用）；{@code append} 的串行化在数据库侧，
  * 不靠 JVM 锁 —— 多实例部署时 JVM 锁没有任何作用。
  *
- * <p><b>表结构</b>：{@code platform/db/schema/10-platform_warzone.schema.sql}（四张表）；结构说明见
- * {@code platform/docs/database-schema.md} §7。
+ * <p><b>表结构</b>：{@code game-platform/db/schema/10-platform_warzone.schema.sql}（四张表）；结构说明见
+ * {@code game-platform/docs/database-schema.md} §7。
  */
 package com.zyd.game.rpc.warzone.store;

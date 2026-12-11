@@ -57,7 +57,7 @@
         </fileSet>
 
         <!-- 许可与归属声明：AGPL-3.0 要求随分发提供许可证副本，MIT（Vue/Element Plus）
-             要求保留版权与许可声明。../.. 是 platform 目录（本模块在 platform/tools/config-export 下）。 -->
+             要求保留版权与许可声明。../.. 是仓库根（本模块在 <仓库根>/tools/config-export 下）。 -->
         <fileSet>
             <directory>../..</directory>
             <outputDirectory>.</outputDirectory>

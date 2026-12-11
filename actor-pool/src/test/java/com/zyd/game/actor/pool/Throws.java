@@ -8,7 +8,7 @@ import static org.junit.Assert.fail;
  * <p>
  * <b>为什么需要它</b>：{@code org.junit.Assert.assertThrows} 是 JUnit <b>4.13</b> 才有的，
  * 而本工程父 pom 的 {@code dependencyManagement} 把 {@code junit} 钉在 <b>4.12</b>
- * （{@code platform/pom.xml} 的 {@code junit.version}；这份用例是从 {@code 上游基础框架工程} 迁过来的，
+ * （{@code game-platform/pom.xml} 的 {@code junit.version}；这份用例是从 {@code 上游基础框架工程} 迁过来的，
  * 那边同样钉 4.12）。用 {@code assertThrows} 的直接后果是
  * {@code mvn package} 在本模块<b>测试编译阶段</b>就失败：
  * <pre>{@code ActorRuntimeConfigModuleOverrideTest.java:[10,1] 找不到符号: 静态 assertThrows}</pre>

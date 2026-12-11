@@ -4,11 +4,11 @@
     <modelVersion>4.0.0</modelVersion>
 
     <groupId>com.zyd.game</groupId>
-    <artifactId>platform</artifactId>
+    <artifactId>game-platform</artifactId>
     <version>1.0.0</version>
     <packaging>pom</packaging>
 
-    <name>platform</name>
+    <name>game-platform</name>
     <description>
         自有平台模块的父工程（底层架构包 + 引擎 + 示例 + 压测工具）。
     </description>
@@ -61,11 +61,11 @@
 
       <licenses> 段写在父 pom 一处即可：Maven 继承给全部子模块（7 个模块的有效 pom
       都带同一条声明，改一处、不会漂移）。
-      **许可范围只有 platform/ 这个目录**：LICENSE 是 AGPL-3.0 全文，NOTICE 是归属声明
+      **许可范围只有 game-platform/ 这个目录**：LICENSE 是 AGPL-3.0 全文，NOTICE 是归属声明
       （含 KCP 的 MIT 声明），COMMERCIAL-LICENSE.md 说明什么情况要付费，
       CLA.md 是贡献者协议，THIRD-PARTY-LICENSES.md 登记以源码形式纳入的第三方代码。
       仓库根下其它目录（server/ 等）是为参考而放入的第三方代码，版权归各自作者，
-      **不在本许可范围内** —— 所以这些文件都放在 platform/ 而不是仓库根。
+      **不在本许可范围内** —— 所以这些文件都放在 game-platform/ 而不是仓库根。
     -->
     <licenses>
         <license>
@@ -177,6 +177,10 @@
              与 Boot 4.2 混搭会在启动期崩）。放在聚合里是为了「一条 mvn install 构建全部」，
              而不是为了共用版本；因此 gm 的 version 必须与本 pom 一致，有守卫用例守着。 -->
         <module>gm</module>
+        <!-- login：登录网关（对外 HTTP 入口：渠道鉴权 → 选服 → 签发会话凭证 → 写 Redis）。
+             与 gm 同样是 Spring Boot 独立进程、不继承本父 pom，放在聚合里只是为了「一条 mvn install 构建全部」；
+             它不依赖 mainserver，见 docs/login-gateway-plan.md。 -->
+        <module>login</module>
     </modules>
 
     <properties>
@@ -212,7 +216,7 @@
           放在 2.x 的 classpath 上**不会报错**，只会静默变成 NOP logger —— 那正是
           `engine-demo` 的 `LoggingBindingTest` 守的东西）。
           选 2.26.1 而不是某个中间版本：Spring Boot 4.2 的 `log4j-to-slf4j` 就是 2.26.1，
-          两边对齐后 `gm` 若将来回归 platform 父 pom 不会再现版本混搭（见 `gm/pom.xml` 顶部注释）。
+          两边对齐后 `gm` 若将来回归 game-platform 父 pom 不会再现版本混搭（见 `gm/pom.xml` 顶部注释）。
           回退 = 这三行（两个属性 + 绑定 artifactId）+ 两处绑定依赖。
         -->
         <slf4j.version>2.0.20</slf4j.version>
@@ -605,10 +609,10 @@
 
               为什么删：两个构件的 pom 里**没有 <licenses> 段**（没有许可证 = 默认保留所有权利 =
               不可再分发），而且只发布在私有仓库 —— 外部开发者 clone 本仓库后根本无法构建。
-              对「platform 商用开源」这是最后一个硬依赖阻断。
+              对「game-platform 商用开源」这是最后一个硬依赖阻断。
 
               替代物是自有模块 com.zyd.game:protobuf-support（见上方自有模块互引与
-              platform/protobuf-support/pom.xml；2026-10-27 由 `proto` 改名 ——
+              game-platform/protobuf-support/pom.xml；2026-10-27 由 `proto` 改名 ——
               原名容易被读成"放 .proto 源文件的目录"，而本模块一个 .proto 都没有，
               且与发行包里 `proto/` 资源目录同名）。
               它按本工程实际用到的语义重写，**没有**复制旧实现里从未被调用的部分
@@ -720,7 +724,7 @@
 
               为什么删：这两个构件（连同它们传递进来的监控、容器运行时、JDBC 监控、
               MySQL 驱动与连接池）在 pom 里**没有 <licenses> 段**。
-              没有许可证 = 默认保留所有权利 = 不可再分发，对「platform 开源 + 商业授权」是硬阻断；
+              没有许可证 = 默认保留所有权利 = 不可再分发，对「game-platform 开源 + 商业授权」是硬阻断；
               其中 mysql-connector-java:5.1.34 还是 GPL-2.0（带 FOSS 例外），
               而 GPLv2-only 与本工程的 AGPL-3.0 不兼容。
 
@@ -762,7 +766,7 @@
               以 AGPL 分发时 8.0.x 的 Universal FOSS Exception 覆盖得住（它认「任何 OSI 认可 /
               FSF 自由许可」），但那条例外明确不覆盖「与非 FOSS 软件一起分发」——
               也就是**商业授权版不能带它**。而 MariaDB 驱动是 LGPL-2.1，与 AGPL-3.0 兼容，
-              两种授权下都能随包分发（见 platform/README.md 的「许可」一节）。
+              两种授权下都能随包分发（见 game-platform/README.md 的「许可」一节）。
 
               与 MySQL 服务器的兼容性（2026-11-17 实测，MySQL 5.7.44）：
                 - {@code jdbc:mysql://host:3306/db?permitMysqlScheme=true} → 可连（驱动自报 MySQL 5.7.44）；
@@ -894,7 +898,7 @@
                   发行包（assembly）：版本只在这里管，模块只声明"用不用、怎么用"。
                   目前唯一使用者是 windowbench 的 `dist` profile（显式开启）：
                   发行包要把 PB 描述符集合一起打进去，而产物来自外部业务服工程的构建，
-                  默认绑定会让只有 platform/ 的干净检出在 package 最后一步失败。
+                  默认绑定会让只有 game-platform/ 的干净检出在 package 最后一步失败。
                 -->
                 <plugin>
                     <groupId>org.apache.maven.plugins</groupId>

@@ -9,7 +9,7 @@
  * <p><b>状态（2026-12-10 定稿，待实现）：覆盖这一层要退场。</b>
  * `config_override` 删除、`config_param` 并入 `app_config` 的 `Scope='BIZ'`；
  * GM 可改的通用配置按 <b>ENV / BIZ</b> 两类 Scope 划分（ENV 启动期读、可能要重启；BIZ 周期刷新），
- * 定稿见 {@code platform/docs/config-strategy.md} §9.3。
+ * 定稿见 {@code game-platform/docs/config-strategy.md} §9.3。
  * <p><b>因此：不要再往本包加「第三种写路径」。</b>新增的 GM 可改配置，等 {@code app_config} 落地后按 Scope 加。
  *
  * <p><b>三条边界</b>：

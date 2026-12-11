@@ -1,6 +1,6 @@
 # proto-gen（协议产物生成器）
 
-读 `platform/proto` 下 `.proto` 的注释标签，校验成对关系与 cmd 重号，产出 `.ds` 与 `mapping/*.xml`。
+读 `game-platform/proto` 下 `.proto` 的注释标签，校验成对关系与 cmd 重号，产出 `.ds` 与 `mapping/*.xml`。
 命令行与可视化界面共用同一套规则与退出码。
 
 ## 三步上手
@@ -13,10 +13,10 @@
 
 ```bat
 rem 生成（写入 .ds 与 mapping/*.xml）
-bin\proto-gen.cmd --platform-root=<platform 根目录>
+bin\proto-gen.cmd --platform-root=<game-platform 根目录>
 
 rem 只校验，不写盘（不一致时退出码为 1）
-bin\proto-gen.cmd --platform-root=<platform 根目录> --check
+bin\proto-gen.cmd --platform-root=<game-platform 根目录> --check
 ```
 
 `--platform-root` 不传时会从当前目录向上探测「同时含 `pom.xml` 与 `proto/`」的目录；
@@ -33,5 +33,5 @@ bin\proto-gen.cmd --platform-root=<platform 根目录> --check
 
 在顶层 `message` 的上一行写 `// @req <cmd> 说明`、`// @resp <cmd> 说明`、
 `// @push <cmd> 说明`、`// @req-oneway <cmd> 说明`；文件头可写
-`// @mapping <文件名.xml>`、`// @ds-out <相对 platform 根的路径>`。
-完整规则与限制见 `platform/proto/README.md`。
+`// @mapping <文件名.xml>`、`// @ds-out <相对 game-platform 根的路径>`。
+完整规则与限制见 `game-platform/proto/README.md`。

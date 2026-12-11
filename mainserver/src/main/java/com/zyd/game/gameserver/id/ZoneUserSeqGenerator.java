@@ -14,7 +14,7 @@ import com.zyd.game.jdbc.SqlExecutor;
  * 就确定（它是 {@code user_z<zoneId>} 路由的输入、也要写进跨服消息）。而且自增拿回 id 只能同步写，
  * 天然没有刷库节奏可调。
  *
- * <p><b>号段怎么发</b>（表结构见 {@code platform/db/schema/05-resource.schema.sql} 的 {@code zone_user_seq}）：
+ * <p><b>号段怎么发</b>（表结构见 {@code game-platform/db/schema/05-resource.schema.sql} 的 {@code zone_user_seq}）：
  * <ol>
  *   <li>行不存在先 {@code INSERT IGNORE ... VALUES (?, 1)}；</li>
  *   <li>{@code SELECT next_seq} 拿到本段起点；</li>

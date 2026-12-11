@@ -3,7 +3,7 @@
 # 只写「不配也必须能起来」的键：所有键都有可用默认值或明确的占位符，
 # 缺配置的表现必须是启动失败并指名是哪一项，而不是静默降级成明文/无认证。
 # 管理端的默认姿态是「只监听本机」—— 远程暴露必须由部署方显式改 server.address，
-# 并在受控 TLS 入口之后（见 docs/platform-refactor-plan.md 13.4）。
+# 并在受控 TLS 入口之后（见 docs/platform-refactor-plan-13-gm-and-item.md 13.4）。
 
 server:
   # 默认只监听回环地址：管理端直接对外等于把后门挂在公网。

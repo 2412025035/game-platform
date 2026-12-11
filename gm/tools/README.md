@@ -94,7 +94,7 @@ curl.exe -u ops:你的口令 http://127.0.0.1:17000/api/gm/info
    例如 `python -m http.server 8080`
 4. 浏览器打开 `http://127.0.0.1:8080`，用初始化时的操作员登录
 
-（改界面源码时的开发模式不走这套：在仓库的 `platform/gm-web/frontend` 下
+（改界面源码时的开发模式不走这套：在仓库的 `game-platform/gm-web/frontend` 下
 `npm run dev`，`/api` 已代理到 17000。）
 
 ## 必须知道的几条
@@ -108,4 +108,4 @@ curl.exe -u ops:你的口令 http://127.0.0.1:17000/api/gm/info
 - **口令只收摘要**：`{bcrypt}$2a$...`，明文与 `{noop}` 都会在启动期被拒。
 - **配置文件有口令**：`conf/application.yml` 含摘要与（可选的）库口令，
   Linux 上 `chmod 600`，不要进版本库。
-- **改界面不在这里**：`web/` 是构建产物；源码与重新构建见仓库的 `platform/gm-web/`。
+- **改界面不在这里**：`web/` 是构建产物；源码与重新构建见仓库的 `game-platform/gm-web/`。

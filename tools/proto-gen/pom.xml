@@ -5,7 +5,7 @@
 
     <parent>
         <groupId>com.zyd.game</groupId>
-        <artifactId>platform</artifactId>
+        <artifactId>game-platform</artifactId>
         <version>1.0.0</version>
         <relativePath>../../pom.xml</relativePath>
     </parent>
@@ -19,9 +19,9 @@
     <!--
       ## 为什么在 tools/ 下
 
-      它是开发机 / 构建机上「跑完就退出」的工具：读 platform/proto 下的 .proto，
+      它是开发机 / 构建机上「跑完就退出」的工具：读 game-platform/proto 下的 .proto，
       调用本机 protoc 产出 .ds，再按注释标签生成 mapping/*.xml。它不随任何服务端进程上线，
-      也不被任何模块依赖 —— 判据见 platform/tools/pom.xml 顶部注释。
+      也不被任何模块依赖 —— 判据见 game-platform/tools/pom.xml 顶部注释。
 
       ## 为什么没有 module-info.java
 

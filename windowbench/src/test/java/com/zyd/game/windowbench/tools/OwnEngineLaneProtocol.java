@@ -23,7 +23,7 @@ import java.nio.file.Path;
  * 而 {@code server/} 下那些模块不属于自有工程、将来会被移除；把基准绑上去，等于让"自有引擎能跑多少"
  * 取决于一个会被删掉的模块构建过没有；</li>
  * <li><b>两个池是进程级单例</b>：若复用真实产物的 cmd（例如 {@code 0_0}），要么覆盖真实映射
- * （污染同 JVM 的其它用例，见 {@code platform/windowbench/copilot-instructions.md} §八·一），
+ * （污染同 JVM 的其它用例，见 {@code game-platform/windowbench/copilot-instructions.md} §八·一），
  * 要么把整份真实产物加载进来。自建测试样例用一个真实产物里<b>不存在</b>的 cmd
  * （{@link #CMD} = {@code B_1}）就避开了这个两难。</li>
  * </ul>
@@ -122,7 +122,7 @@ public final class OwnEngineLaneProtocol {
      * <p>
      * 刻意不写 XML 声明之外的注释：映射文件由 {@code ProtobufMappingPool} 解析，
      * 而仓库里踩过"XML 注释里出现连续两个减号导致解析失败"（见
-     * {@code platform/engine/copilot-instructions.md}）—— 少写注释就少一个踩点。
+     * {@code game-platform/engine/copilot-instructions.md}）—— 少写注释就少一个踩点。
      */
     public static String mappingXml() {
         return "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"

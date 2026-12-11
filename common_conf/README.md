@@ -1,4 +1,4 @@
-# 导表产物（`platform/common_conf/`）
+# 导表产物（`game-platform/common_conf/`）
 
 ## 1. `server/` —— 当前的服务端产物（Luban）
 
@@ -6,7 +6,7 @@
 
 | 文件 | 来源 | 行数 |
 |---|---|---|
-| `server/item_tbcurrency.json` | `platform/export/luban/Data/item/currency.xlsx` | 188 |
+| `server/item_tbcurrency.json` | `game-platform/export/luban/Data/item/currency.xlsx` | 188 |
 | `server/item_tbstuff.json` | 同上 `stuff.xlsx` | 15 |
 | `server/manifest.jsonl` | 上面两个文件的 sha256 与字节数 | — |
 
@@ -16,7 +16,7 @@
 重新生成（Excel 改了就重导，两次导出逐字节相同）：
 
 ```powershell
-# 在 platform/ 目录下
+# 在 game-platform/ 目录下
 java -cp "tools\config-export\target\classes;<依赖>" com.zyd.game.config.export.LubanExportMain `
      --luban="<Luban.exe>" --conf="export\luban\luban.conf" --out="common_conf\server"
 ```

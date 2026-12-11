@@ -460,7 +460,7 @@ TCP/WS）与 `dispatchFramesOnly`（wrap 数据报本身 → UDP）都调同一�
 **触发条件**：准备让 UDP 承载"用户操作的状态同步 / 帧同步"（可靠操作如充值、任务领取仍走 TCP/WS），
 或准备给 UDP 会话做鉴权时。
 
-**设计方案（定稿）在 `platform/engine/docs/udp-session-claim.md`** —— 本文只登记结论与现状：
+**设计方案（定稿）在 `game-platform/engine/docs/udp-session-claim.md`** —— 本文只登记结论与现状：
 
 - **缺的不是"验证概念"，而是"置位路径"**：`Session.setValidated()` / `isValidated()` **早就存在**；
   两道防线**已在**——① `CmdPbRequestListener` 拒绝未验证会话的业务请求；
@@ -648,7 +648,7 @@ UDP 没有自己的登录 —— 可靠通道才是玩家的**身份来源**。
 归属已不在"（丢包 + 关会话），而客户端只看到超时。
 实测：UDP 基准从 29 653 掉到 **998 往返/秒**、`失败=2`（每连接一次）；
 引擎日志的判据是 `认领它的可靠会话 sessionId=N 已经不在`。
-修法与完整命令见 `platform/windowbench/copilot-instructions.md` §十一·二·一。
+修法与完整命令见 `game-platform/windowbench/copilot-instructions.md` §十一·二·一。
 
 ---
 
@@ -661,7 +661,7 @@ UDP 没有自己的登录 —— 可靠通道才是玩家的**身份来源**。
 
 | 文件 | 作用 |
 |---|---|
-| `transport/kcp/internal/Kcp.java` | **vendored** 的 KCP 算法（`ikcp.c` 的 Java 移植，MIT，来源/提交号写在类注释与 `platform/THIRD-PARTY-LICENSES.md`）。**不是契约**，本包不导出 |
+| `transport/kcp/internal/Kcp.java` | **vendored** 的 KCP 算法（`ikcp.c` 的 Java 移植，MIT，来源/提交号写在类注释与 `game-platform/THIRD-PARTY-LICENSES.md`）。**不是契约**，本包不导出 |
 | `transport/kcp/KcpConnection.java` | 稳定门面（引擎与压测端共用）：`send` / `receive` / `input` / `update` / `flush` |
 | `transport/kcp/KcpParameters.java` | 已校验参数（默认 nodelay=1 / interval=10 / fastResend=2 / nc=1 / mtu=1400 / wnd=128/128 / claimTimeoutMS=5000）；越界**启动期失败** |
 | `transport/kcp/KcpConfig.java` | `transport.yaml` 的 `transportEngines[].kcp` 块 |
@@ -739,7 +739,7 @@ UDP 没有自己的登录 —— 可靠通道才是玩家的**身份来源**。
 注意 `EXPIRED` 不等于"认领失败"（重试能救回来），它的代价是**多一轮重新登录**；
 所以判据看"平均轮次 / 平均认领帧"，不是看"成功/失败"。
 完整表格、读法与两个"准备动作污染测量"的缺陷（窗口起点、吞吐分母）见
-`platform/windowbench/docs/04-own-engine-baseline.md` 十一·二·四。
+`game-platform/windowbench/docs/04-own-engine-baseline.md` 十一·二·四。
 
 ### 二十二·五、实测（2026-10-17，回环，4 连接）
 
@@ -754,7 +754,7 @@ UDP 没有自己的登录 —— 可靠通道才是玩家的**身份来源**。
 > **要更高吞吐只有两条路**：① 配**多个 KCP 端点**（不同端口，各自独立 EventLoop，配置级、立刻可用）；
 > ② 把会话处理 offload 到独立线程池（**未做**，且与"KCP 状态只在 EventLoop 上访问"冲突，需先设计）。
 > **选型含义**：KCP 适合帧同步（服务端推、客户端收），不适合高并发请求-响应。
-> 完整数据与三组证据见 `platform/windowbench/docs/04-own-engine-baseline.md` 十一·二·六。
+> 完整数据与三组证据见 `game-platform/windowbench/docs/04-own-engine-baseline.md` 十一·二·六。
 >
 > **两条上限要分开记（2026-10-20 实测）**：
 > <ul>
@@ -770,7 +770,7 @@ UDP 没有自己的登录 —— 可靠通道才是玩家的**身份来源**。
 > 客户端按玩家/房间取模分散。压测端用 `--kcp-endpoints=N` 可以直接量扩容比。
 
 > **参数曲线（`mtu` / `interval` / `fastResend`）另有一组实测**，见
-> `platform/windowbench/docs/04-own-engine-baseline.md` 十一·二·五。一句话结论：
+> `game-platform/windowbench/docs/04-own-engine-baseline.md` 十一·二·五。一句话结论：
 > **`interval` 只在丢包时值钱**（无丢包时 10/20/50 差异小于重复极差；5% 丢包下 50ms 让吞吐砍半、
 > p99 从 49ms 涨到 139ms），**默认 10 不要动**；**`fastResend` 默认 2 就是最优** ——
 > 但它只在"一条消息跨多个分段"时可测（单分段下 0/2/5 完全相同），跨分段实测：
@@ -902,7 +902,7 @@ keyId = 前 4 字节(HMAC-SHA256(PRK, "keyid:" + n)) & 0x7FFFFFFF
 只读测量、不改生产代码）。它起真实引擎，在客户端侧按 KCP 头（24 字节）逐段解析**服务端→客户端**的
 每个数据报，统计「数据报数 / 分段数 / PUSH 与 ACK 的构成」。参数取引擎默认（`mtu=1400` /
 `interval=10` / `fastResend=2` / `nc=1` / `wnd=128/128`），报文是 5 字节心跳帧。
-留底：`platform/windowbench/results/2026-10-23_124639-kcp-datagram-packing/`。
+留底：`game-platform/windowbench/results/2026-10-23_124639-kcp-datagram-packing/`。
 
 | 场景 | 消息数 | 数据报 | 分段 | PUSH | ACK | 数据报/消息 | 平均段/报 |
 |---|---|---|---|---|---|---|---|
@@ -995,7 +995,7 @@ java -cp "<engine + engine-demo + 依赖>" com.zyd.game.engine.demo.CheckPlatfor
 
 **为什么必须看它**：原生库不在 classpath 时**不会报错**，只是静默退回 NIO ——
 表现是"功能都对、吞吐和连接数悄悄变差"，属于最难发现的一类回归。
-**Linux 上出现 `epoll=false` 的第一嫌疑是 classifier**：`platform/pom.xml` 里
+**Linux 上出现 `epoll=false` 的第一嫌疑是 classifier**：`game-platform/pom.xml` 里
 `<netty.epoll.classifier>linux-x86_64</netty.epoll.classifier>`，若生产是 **aarch64**
 （ARM 服务器 / Apple Silicon 上的 Linux 容器）就必须换成 `linux-aarch_64`，
 否则永远跑 NIO。**守它的用例**：`TransportEventLoopGroupsTest.epollSelectionFollowsNettyAvailability`

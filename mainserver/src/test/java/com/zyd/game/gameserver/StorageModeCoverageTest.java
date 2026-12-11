@@ -147,7 +147,7 @@ public class StorageModeCoverageTest {
             }
         }
         throw new IllegalStateException("找不到 db/schema（从 " + cwd + " 向上找了一层）："
-                + "本用例必须在仓库的 mainserver 模块下运行，或让 platform 与 db 保持同级");
+                + "本用例必须在仓库的 mainserver 模块下运行，或让 game-platform 与 db 保持同级");
     }
 
     /** 只用于验证构造期守卫的最小数据源。 */

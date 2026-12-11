@@ -4,7 +4,7 @@
 > `module` → `actorType`、`type` → `variant`（编码仍是三段 `actorType:variant:id`）；
 > `ModuleActorEntry` → `ActorTypeEntry`；permit 从类型上移到 lane，只有显式声明 `cap` 的热点类型才有
 > `TypePermitGate`；新增 `ActorScope` / `closeScope`。本文下文仍出现旧名字的段落属于历史描述，
-> 以本节与 `platform/docs/actor-lane-and-scope-refactor-2026-12-09.md` 为准。
+> 以本节与 `game-platform/docs/actor-lane-and-scope-refactor-2026-12-09.md` 为准。
 >
 > 本文与 `com.zyd.game.actor.pool` 同目录，说明该模块的对外约定：
 > 结构化 key、runtime 档位与路由、并发窗口与模块额度、并发控制手段、消息提交与执行边界、回收策略。

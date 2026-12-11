@@ -5,7 +5,7 @@
  * GM 可改的通用配置按 <b>ENV / BIZ 两类 Scope</b> 收进一张 {@code app_config}：
  * ENV 在进程启动期读（可能要重启）、BIZ 周期刷新；读侧不再有「{@code override ?? base}」的合并。
  * 分层、硬边界（哪些项<b>不能</b>进库）、{@code ValueType} 与版本行轮询的定稿见
- * {@code platform/docs/config-strategy.md} §9.3 —— 那是唯一出处。
+ * {@code game-platform/docs/config-strategy.md} §9.3 —— 那是唯一出处。
  * <p><b>因此：不要再往本包加东西。</b>要加「GM 可改的配置」，等 {@code app_config} 落地后按 Scope 加。
  *
  * <p><b>职责</b>：把「导出流程或 GM 一键发布写的 base」与「GM 写的覆盖」合并成生效值

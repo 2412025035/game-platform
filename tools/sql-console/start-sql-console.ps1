@@ -3,7 +3,7 @@
 .SYNOPSIS
     启动 sql-console（本地 SQL 控制台页面）。同一个脚本支持两种布局：
 
-      1) 源码树：platform\tools\sql-console\start-sql-console.cmd
+      1) 源码树：game-platform\tools\sql-console\start-sql-console.cmd
          —— 先用 Maven 构建本模块，再从 target\classes 起服务；
       2) 发行包：<包>\bin\start-sql-console.cmd
          —— 直接用包里的 lib\*.jar 起服务，不需要 Maven，也不需要源码。
@@ -89,7 +89,7 @@ else {
 $libDir = Join-Path $PackageRoot 'lib'
 $packaged = Test-Path -LiteralPath $libDir
 
-# 源码树布局下本模块在 platform/tools/sql-console，platform 是脚本目录的上两级。
+# 源码树布局下本模块在 game-platform/tools/sql-console，game-platform 是脚本目录的上两级。
 $platformRoot = Split-Path (Split-Path $ScriptDir -Parent) -Parent
 
 # --port= / --state= 是 Java 工具的参数风格；脚本自己也认，免得同一个值出现两种写法时打印错地址。

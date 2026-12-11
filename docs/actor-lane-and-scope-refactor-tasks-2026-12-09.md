@@ -111,7 +111,7 @@ T01 基线
 **步骤**：
 
 ```powershell
-Set-Location G:\c5001D_JDK21\platform
+Set-Location G:\c5001D_JDK21\game-platform
 mvn -B -pl actor-virtual,actor-pool test
 mvn -B -pl mainserver test
 mvn -B -pl ops-toolkit test
@@ -159,7 +159,7 @@ mvn -B -pl ops-toolkit test
 - `GlobalZoneResource` 等已删除的旧类型（只在 javadoc 的 `{@code}` 里被提到）
 
 **2026-12-10 修订**：本节原先写「DB 表 `ZoneResource`、列 `ZoneResourceId` / `NodeId` 不改（外部契约）」。
-用户推翻该条 —— 那三张表由 `platform/db/schema/05`、`06` **自己建**，不存在改别人仓库的问题；
+用户推翻该条 —— 那三张表由 `game-platform/db/schema/05`、`06` **自己建**，不存在改别人仓库的问题；
 而保留「Java 叫 `ZoneUnit`、DB 叫 `ZoneResource`」的代价是每读一行代码都要靠记忆对齐两个名字。
 现已统一改名为表 `zoneunit`、列 `ZoneUnitId`，已有库执行
 `db/history/2026-12-10/99-rename-zone-resource-to-zone-unit.sql`。理由见设计文档 §10.4。
@@ -168,7 +168,7 @@ mvn -B -pl ops-toolkit test
 
 ```powershell
 mvn -B -pl misc,mainserver,server-rpc,ops-toolkit test-compile
-Get-ChildItem -Recurse -File platform -Include *.java,*.sql,*.md |
+Get-ChildItem -Recurse -File game-platform -Include *.java,*.sql,*.md |
   Where-Object { $_.FullName -notmatch '\\target\\' } |
   Select-String 'ZoneResource|zoneresource|zoneResource' -CaseSensitive
 ```
@@ -735,7 +735,7 @@ DRAINING → 踢人 → 等 0 在线 → 刷库（FLUSHED）
 | 规模 | 约 40 分钟 |
 
 ```powershell
-Set-Location G:\c5001D_JDK21\platform
+Set-Location G:\c5001D_JDK21\game-platform
 
 # 1) 两模块（含 parity）
 mvn -B -pl actor-virtual,actor-pool test

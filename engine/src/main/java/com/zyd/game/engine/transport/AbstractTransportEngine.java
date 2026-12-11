@@ -378,7 +378,7 @@ public abstract class AbstractTransportEngine extends Command {
         // 55 474 帧/秒、p50 从 69ms 涨到 1.6s。原因：入站读取与出站写入在【同一条】EventLoop 上，
         // 一个长任务会把读阻塞住 —— ACK 读不到 → 对端以为丢包 → 重传放大 → 队列越积越长。
         // 结论：在这套"一个端点一条 Channel、读写同线程"的结构里，**短任务优于长任务**。
-        // 数据与两次实验的对照见 platform/windowbench/docs/04-own-engine-baseline.md 十一·二·六。
+        // 数据与两次实验的对照见 game-platform/windowbench/docs/04-own-engine-baseline.md 十一·二·六。
         for (int i = 0; i < targets.length; i++) {
             SessionIdentifier recipient = targets[i];
             ByteBuf byteBuffer = toMulti && (i < targets.length - 1) ? originalByteBuffer.asReadOnly() : originalByteBuffer;

@@ -58,7 +58,7 @@ public class MessageTypes {
 	/**
 	 * 压缩外层（帧压缩 S1，2026-12-09）：帧体是
 	 * {@code [1字节内层类型][4字节解压后长度][Deflate 压缩数据]}，见
-	 * {@code platform/engine/docs/07-frame-compression.md}。
+	 * {@code game-platform/engine/docs/07-frame-compression.md}。
 	 * <p>
 	 * <b>它不是业务类型，也不进处理器表</b>：与 {@link #UDP_CLAIM} 同一处置 —— 在<b>通用分帧之后、
 	 * 派发之前</b>由 {@code AbstractInboundHandler} 拆开，然后按内层类型正常派发。

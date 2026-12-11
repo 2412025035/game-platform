@@ -1,11 +1,11 @@
 # windowbench 约定（Copilot / 开发者共同遵循）
 
-> **本文件描述的是 `platform/windowbench`**（自有压测工具，模块名 `com.zyd.game.windowbench`）。
+> **本文件描述的是 `game-platform/windowbench`**（自有压测工具，模块名 `com.zyd.game.windowbench`）。
 > 下文提到的 `Sworn*` 业务场景属于**早前压真实业务服时留下的记录**：`fleet/sworn` 与
 > `fleet/script/Sworn*` 的代码仍在本模块里（可编译、有用例），但它们连的是那套业务服——
 > 本模块不依赖任何业务模块，也没有可连的对应服务端。涉及"改哪个文件"的指引仍然有效。
 
-本文件是**测试工程**（`platform/windowbench`）的局部约定，
+本文件是**测试工程**（`game-platform/windowbench`）的局部约定，
 补充仓库级约定（`.github/copilot-instructions.md`）。冲突时以本文件为准。
 
 > **2026-10-17 拆分**：本文件只保留“入口 + 必读不变量 + 脚本规则”。细节按下面的索引读

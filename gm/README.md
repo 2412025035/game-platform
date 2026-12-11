@@ -39,7 +39,7 @@ GM 管理端**后端**。独立进程、纯 API，Spring Boot 4.2 + JDK 25。
 
 已完成：
 
-- Maven 模块与聚合接入（`platform/pom.xml` 的 `<modules>`）；
+- Maven 模块与聚合接入（`game-platform/pom.xml` 的 `<modules>`）；
 - 启动装配 `com.zyd.game.gm.GmApplication`；
 - `GET /api/gm/info`：返回构建版本、JDK、SLF4J 与 Spring 版本、启动时刻（用于确认「我连的是哪个构建」）；
 - `GET /actuator/health`：健康探针，免认证；
@@ -140,7 +140,7 @@ GM 管理端**后端**。独立进程、纯 API，Spring Boot 4.2 + JDK 25。
 **改界面时**（前端在 `gm-web`，产物已提交，构建链不在 Maven 生命周期里）：
 
 ```powershell
-cd platform\gm-web\frontend
+cd game-platform\gm-web\frontend
 npm install      # 首次
 npm run build    # 产物写到 ../dist/，一起提交
 ```
@@ -176,7 +176,7 @@ java -Dloader.main=com.zyd.game.gm.tools.GmPasswordHash `
 ## 构建与运行
 
 ```powershell
-# 在 platform 下（聚合构建，一条命令构建全部；gm-web 与 gm 都会构建）
+# 在 game-platform 下（聚合构建，一条命令构建全部；gm-web 与 gm 都会构建）
 mvn install
 
 # 只构建本模块（后端）；package 会额外产出部署包（见下一节）
@@ -396,18 +396,18 @@ curl.exe -u ops:口令 -X DELETE "http://127.0.0.1:17000/api/gm/config-params/ac
 - DELETE → 回到 `effectiveValue=200, overridden=false`；再 DELETE → **404**；
 - 库里最后是 **1 行** `IsActive=0`（撤销不删行）。
 
-## 与 platform 父 pom 的关系（改 pom 前必读）
+## 与 game-platform 父 pom 的关系（改 pom 前必读）
 
-本模块的 `<parent>` 是 `spring-boot-starter-parent:4.2.0`，**不是** `platform`。
+本模块的 `<parent>` 是 `spring-boot-starter-parent:4.2.0`，**不是** `game-platform`。
 原因与代价写在 `pom.xml` 顶部注释里，摘要：
 
-- platform 父 pom 钉 `slf4j-api 1.7.36` / `log4j2 2.17.2`，Boot 4.2 要求 slf4j 2.x，
+- game-platform 父 pom 钉 `slf4j-api 1.7.36` / `log4j2 2.17.2`，Boot 4.2 要求 slf4j 2.x，
   两者混搭在**启动期**崩（`NoClassDefFoundError: StatusLogger`），不是编译失败；
-  **2026-12-01 更新**：platform 已升到 `slf4j-api 2.0.20` + `log4j2 2.26.1`（与 Boot 4.2 对齐），
+  **2026-12-01 更新**：game-platform 已升到 `slf4j-api 2.0.20` + `log4j2 2.26.1`（与 Boot 4.2 对齐），
   混搭障碍消失；GM 仍保持 Boot 父 pom（版本治理单一来源 + 回归要重做启动验证），
   见 `pom.xml` 顶部的「2026-12-01 更新」段；
 - 因此 GM 的第三方版本由 Boot 父层治理；GM 里不要再单独钉第三方版本；
-- GM 引用自有模块用 `project.version`，所以 **GM 的 version 必须等于 platform 父 pom 的 version**
+- GM 引用自有模块用 `project.version`，所以 **GM 的 version 必须等于 game-platform 父 pom 的 version**
   （当前都是 `1.0.0`）。守卫：`GmVersionAlignmentTest`。
 
 本模块**没有 `module-info.java`**：Spring Boot 与 JPMS 组合需要成片的 `opens`/`requires`，
@@ -418,7 +418,7 @@ curl.exe -u ops:口令 -X DELETE "http://127.0.0.1:17000/api/gm/config-params/ac
 | 想知道什么 | 看哪里 |
 |---|---|
 | 前端怎么构建、怎么部署、运行时配置在哪 | [`gm-web/README.md`](../gm-web/README.md) |
-| GM 为什么这样切、与物品系统的边界 | `docs/platform-refactor-plan.md` §13 |
+| GM 为什么这样切、与物品系统的边界 | `docs/platform-refactor-plan-13-gm-and-item.md`（原任务书 §13） |
 | 物品系统六个写侧缺口与原子性门槛 | `docs/generic-item-system-2026-11-24.md` |
 | 框架兼容实验的过程与证据 | `platform-results/2026-11-25_springboot-gm-probe/` |
 | GM01 壳的构建与真进程验证 | `platform-results/2026-11-25_gm01-skeleton/` |

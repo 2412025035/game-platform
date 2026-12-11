@@ -5,7 +5,7 @@
 
     <parent>
         <groupId>com.zyd.game</groupId>
-        <artifactId>platform</artifactId>
+        <artifactId>game-platform</artifactId>
         <version>1.0.0</version>
         <relativePath>../../pom.xml</relativePath>
     </parent>
@@ -17,7 +17,7 @@
     <description>策划配置的校验与预览工具：读 xlsx、按表头 schema 校验、输出可定位的问题与表格预览。独立进程，不进任何服务端运行时。</description>
 
     <!--
-      决策与依据见 platform/docs/config-strategy.md。这里只记录「构建上为什么长这样」。
+      决策与依据见 game-platform/docs/config-strategy.md。这里只记录「构建上为什么长这样」。
 
       ## 已经包含「写产物」（2026-11-26 更新）
 

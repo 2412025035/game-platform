@@ -73,7 +73,7 @@ final class ProtoSpec {
     /** 文件头 {@code @mapping} 指定的映射文件名；{@code null} 表示用默认的「协议文件名.xml」。 */
     String mappingFileName;
 
-    /** 文件头 {@code @ds-out} 指定的产物路径（相对 platform 根）；{@code null} 表示默认目录。 */
+    /** 文件头 {@code @ds-out} 指定的产物路径（相对 game-platform 根）；{@code null} 表示默认目录。 */
     String dsOutRelative;
 
     ProtoSpec(Path protoFile, Path protoDir) {

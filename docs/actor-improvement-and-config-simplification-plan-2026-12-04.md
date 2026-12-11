@@ -1,7 +1,9 @@
 # Actor 基础设施改进与配置精简实施规划（方案 B）
 
+> **⚠️ 配置形态已被取代（2026-12-09）**：本规划的 Phase 1（并发正确性）/ Phase 3（调度公平性）/ Phase 4（观测）仍有效，但 **Phase 2 定下的配置形态（`<Common>` / `<Global>` / `<Sworn>` / `<Module>` 节点、`ActorRuntimeProfile` 档位、permit 绑在 actor 类型上）已被 `docs/actor-lane-and-scope-refactor-2026-12-09.md` 取代**：执行资源改按 `ActorLane`（`CRITICAL` / `NORMAL` / `BEST_EFFORT`）分配，permit 从类型上移到 lane，节点改为 `<Lane>` / `<Type>`。**照本文档写配置会直接启动失败**（未知节点/旧键不静默兜底），配置以新文档与随包 `actor/actor_runtime.xml` 为准。
+
 > **生成日期**：2026-12-04  
-> **适用范围**：`platform/actor-virtual`、`platform/actor-pool`、`platform/engine`、`platform/windowbench`  
+> **适用范围**：`game-platform/actor-virtual`、`game-platform/actor-pool`、`game-platform/engine`、`game-platform/windowbench`  
 > **目标读者**：接手执行本规划的 AI 代理或开发者（自包含，可直接按阶段逐项开工）
 
 ---
@@ -13,10 +15,10 @@
    $env:JAVA_HOME = 'C:\Users\dell\.jdks\ms-25.0.4.1'
    $env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
    ```
-   仓库构建根在 `G:\c5001D_JDK21\platform`。改完 `actor-virtual` 后必须 `mvn -B -o -pl actor-virtual install`（不能只 `test`），否则 `engine` / `windowbench` 仍引用本地仓旧 jar。
+   仓库构建根在 `G:\c5001D_JDK21\game-platform`。改完 `actor-virtual` 后必须 `mvn -B -o -pl actor-virtual install`（不能只 `test`），否则 `engine` / `windowbench` 仍引用本地仓旧 jar。
 2. **双模块强对齐铁律（`actor-virtual` ↔ `actor-pool`）**：
-   - `platform/actor-pool` 的 `ActorParityWithVirtualTest` 强制断言两模块归一化后的文件集合与差异表一致。
-   - **不要整份覆盖 `MAIN_DIFFERENCES` / `TEST_DIFFERENCES` 里的文件**（详见 `platform/actor-pool/copilot-instructions.md` §三·二），清单内文件必须做定点合并，清单外文件同步后必须归一化逐字一致。
+   - `game-platform/actor-pool` 的 `ActorParityWithVirtualTest` 强制断言两模块归一化后的文件集合与差异表一致。
+   - **不要整份覆盖 `MAIN_DIFFERENCES` / `TEST_DIFFERENCES` 里的文件**（详见 `game-platform/actor-pool/copilot-instructions.md` §三·二），清单内文件必须做定点合并，清单外文件同步后必须归一化逐字一致。
    - 任何阶段结束都必须跑通：`mvn -B -o -pl actor-pool test -Dtest=ActorParityWithVirtualTest`。
 3. **代码风格硬约束**：
    - 模块内**严禁 `synchronized`**，一律用 `ReentrantLock` 或无锁原子操作，并在注释中写明互斥路径与不变量。
@@ -38,7 +40,7 @@
 | **Phase 1** | 5 项并发与状态正确性修复（零配置/公开 API 变更） | P0 | 低 | `actor-virtual`、`actor-pool` |
 | **Phase 2** | 配置模型彻底精简（**方案 B**：31 项缩至核心 6~7 项） | P1 | 中（触碰白名单/预算守卫/基准生成器） | `actor-virtual`、`actor-pool`、`engine`、`windowbench` |
 | **Phase 3** | 调度公平性与性能改造（per-module 等待队列 + `canSelfContinueNow` 只读化） | P1 | 中（需压测留底验证无回退） | `actor-virtual`、`actor-pool` |
-| **Phase 4** | 观测准确性修正、工程细节与文档收尾 | P2 | 低 | `actor-virtual`、`actor-pool`、`platform/docs` |
+| **Phase 4** | 观测准确性修正、工程细节与文档收尾 | P2 | 低 | `actor-virtual`、`actor-pool`、`game-platform/docs` |
 
 ---
 
@@ -140,10 +142,10 @@
 - **修改设计**：改为 `private volatile boolean retired;` 并更新字段注释（写只在 `submitLock` 内，读允许 `isRetired()` 无锁调用）。
 
 ### Phase 1 同步与验收命令
-1. 将上述改动同步到 `platform/actor-pool`（`ActorMailbox`、`ActorRuntime` 定点合并；`ActorMailboxInventory`、`TypeRegistry` 及纯新增测试直接同步并替换包名）。
+1. 将上述改动同步到 `game-platform/actor-pool`（`ActorMailbox`、`ActorRuntime` 定点合并；`ActorMailboxInventory`、`TypeRegistry` 及纯新增测试直接同步并替换包名）。
 2. 执行验证：
    ```powershell
-   cd G:\c5001D_JDK21\platform
+   cd G:\c5001D_JDK21\game-platform
    mvn -B -o -pl actor-virtual,actor-pool clean install
    mvn -B -o -pl engine test -Dtest=ActorRuntimeBudgetTest
    ```
@@ -203,7 +205,7 @@
 - `ActorRuntimeConfig.RuntimeProfileConfig`：移除上述 9 个已删属性的字段与 getter（`minWindowFactorOverride()`、`mailboxRecyclerCheckMs()`、`recycleTriggerPreset()`、`recycleCountTrigger*()`、`recyclePressure*()`），删去 `ActorRuntimeConfig.validateMinWindowFactor` 及其测试桥方法。
 - `ActorRuntimeConfig.SharedConfig`：移除不再由 XML 驱动的 8 个 `DEFAULT_RECYCLE_*` / `DEFAULT_MAILBOX_RECYCLER_CHECK_MS` 常量，移入 `ActorRuntimeDefaults` 作为内置默认策略常量。
 
-#### D. 精简后的 `platform/engine/src/main/resources/actor/actor_runtime.xml` 目标形态
+#### D. 精简后的 `game-platform/engine/src/main/resources/actor/actor_runtime.xml` 目标形态
 ```xml
 <?xml version="1.0" encoding="UTF-8"?>
 <ActorRuntimeConfig>
@@ -219,7 +221,7 @@
 
 ### 3.3 全仓受影响文件精确清单
 
-1. **`platform/actor-virtual`**（以及对应同步 **`platform/actor-pool`**）：
+1. **`game-platform/actor-virtual`**（以及对应同步 **`game-platform/actor-pool`**）：
    - `ActorRecycleTriggerPreset.java`：移入 `internal/` 包（更新相关 `import`）。
    - `ActorRuntimeConfig.java`、`ActorRuntimeConfigParser.java`：
      - `<Common>` / `<Global>` / `<Sworn>` 改为可选（`optionalChild` 替代 `requireChild`，仍校验未知节点与重复节点）；
@@ -234,15 +236,15 @@
      - `ActorRuntimeConfigUnknownKeyTest.java`（更新 `allowedAttributeTableIsFrozen()` 期望表；新增「省略 `<Common>` / `<Global>` / `<Sworn>` 均合法」「写已删除旧键如 `recycleTrigger` 仍 fail-fast 报错」用例；注意 `errorMessageIsDeterministic()` 需确认挑的节点键数足够验证排序）；
      - `ActorRuntimeConfigTest.java`、`ActorRuntimeConfigTestAccess.java`、`ActorRuntimeWindowSizingTest.java`（同步移除 `minWindowFactor` 与旧回收属性断言，新增「档位显式 `windowFactor=1` 直接生效不被 32 抬回」「空 `<ActorRuntimeConfig/>` 走全默认」用例）；
      - `src/test/resources/actor/actor_runtime.xml` 与 `actor-pool/src/test/resources/actor-pool/actor_runtime.xml`（瘦身为极简写法）。
-2. **`platform/engine`**：
+2. **`game-platform/engine`**：
    - `src/main/resources/actor/actor_runtime.xml`：瘦身为目标极简格式（保留关键取值依据注释）。
    - `src/test/java/com/zyd/game/engine/ActorRuntimeBudgetTest.java`：支持 `<Common>` 缺省（回退默认值）与新 `windowFactor` 逻辑；核实 1 核 / 2 核预算校验继续通过。
-3. **`platform/windowbench`**：
+3. **`game-platform/windowbench`**：
    - `src/main/java/com/zyd/game/windowbench/BenchExecutor.java`：清理 `profileXml(...)` 里硬拼的 8 个已删除回收属性（只保留 `maxConcurrentTasks`、`maxMessagesPerSchedule`、`mailboxCapacity`、`lifecycle`），并同步检查 `BenchExecutorConfigTest`。
 
 ### 3.4 Phase 2 验收命令
 ```powershell
-cd G:\c5001D_JDK21\platform
+cd G:\c5001D_JDK21\game-platform
 mvn -B -o -pl actor-virtual,actor-pool,engine,windowbench clean install
 ```
 **判据**：
@@ -306,7 +308,7 @@ mvn -B -o -pl actor-virtual,actor-pool,engine,windowbench clean install
    - 改造前后分别运行 `ActorThroughputBench`（`spread`、`single` 各 3 轮），对比吞吐与延迟，确保无明显性能回退。
 3. **验证命令**：
    ```powershell
-   cd G:\c5001D_JDK21\platform
+   cd G:\c5001D_JDK21\game-platform
    mvn -B -o -pl actor-virtual,actor-pool clean install
    ```
 
@@ -337,9 +339,9 @@ mvn -B -o -pl actor-virtual,actor-pool,engine,windowbench clean install
 
 ### 任务 4.4：文档与约定同步（不可遗漏）
 改完上述阶段后，必须同步更新以下文档，防止文档漂移：
-1. `platform/docs/user-guide.md`：更新 `actor_runtime.xml` 配置示例与配置键说明表（反映方案 B 精简后的 6~7 个键及节点可选性）。
-2. `platform/actor-virtual/copilot-instructions.md` & `platform/actor-pool/copilot-instructions.md`：更新公开 API 数量、`ALLOWED_ATTRIBUTES`、以及 `ActorParityWithVirtualTest` 当前登记摘要。
-3. `platform/actor-virtual/src/main/java/com/zyd/game/actor/actor-key-rules.md` & `actor-pool/.../actor-key-rules.md`：更新「模块许可满时由 1ms park 改为 per-module 等待队列唤醒」与新配置规则说明。
+1. `game-platform/docs/user-guide.md`：更新 `actor_runtime.xml` 配置示例与配置键说明表（反映方案 B 精简后的 6~7 个键及节点可选性）。
+2. `game-platform/actor-virtual/copilot-instructions.md` & `game-platform/actor-pool/copilot-instructions.md`：更新公开 API 数量、`ALLOWED_ATTRIBUTES`、以及 `ActorParityWithVirtualTest` 当前登记摘要。
+3. `game-platform/actor-virtual/src/main/java/com/zyd/game/actor/actor-key-rules.md` & `actor-pool/.../actor-key-rules.md`：更新「模块许可满时由 1ms park 改为 per-module 等待队列唤醒」与新配置规则说明。
 
 ---
 
@@ -588,7 +590,7 @@ parity 全绿；javadoc 生成。
 三条敏感性验证 1:1（去掉窗口夹取 → 夹取断言红；去掉上限判断 → 到顶断言红；增量改回累计值 → 重复上报断言红）。
 
 **GM 落库**（未做，留给下一批）：`ActorPermitExpansionListener` 的实现要写一张 **APPEND-ONLY** 表，
-落库走 `platform/db/schema/10-*.sql` + `PlatformWriteModes` 登记 + `docs/database-schema.md` 清单，
+落库走 `game-platform/db/schema/10-*.sql` + `PlatformWriteModes` 登记 + `docs/database-schema.md` 清单，
 且必须异步/批量（回调在上报线程上）。GM 侧只读展示，不做任何反向修改。
 
 ## 附录：GM 联动落库（2026-12-08，本批完成）

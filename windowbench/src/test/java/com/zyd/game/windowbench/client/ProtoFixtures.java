@@ -31,7 +31,7 @@ public final class ProtoFixtures {
     /** 描述符集合不可用时把当前用例（或整个类，若在 {@code @BeforeClass} 里调用）标记为 skipped。 */
     public static void assumeProtoAssetsAvailable() {
         Assume.assumeTrue("需要外部业务服工程生成的 proto 产物（target/generated-sources/proto_desc_set）；"
-                        + "纯 platform 检出时本用例跳过（机制覆盖见 PbCodecMechanicsTest），"
+                        + "纯 game-platform 检出时本用例跳过（机制覆盖见 PbCodecMechanicsTest），"
                         + "要用 -D" + ProtoAssets.PROP_DESC_SET + "=<目录> 指定",
                 ProtoAssets.isDescriptorSetAvailable());
     }

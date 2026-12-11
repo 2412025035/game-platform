@@ -20,7 +20,7 @@
 `ClasspathLauncher` 只给**子进程**加这两个参数，自己的输出仍走当前 `System.out`，
 不加会出现"子进程报告正常、启动器那几行乱码"。
 
-### 用例需要外部工程生成的 proto 产物；纯 `platform/` 检出时它们显式跳过（2026-11-23）
+### 用例需要外部工程生成的 proto 产物；纯 `game-platform/` 检出时它们显式跳过（2026-11-23）
 
 `windowbench` 的 9 个用例类（`client/PbCodecTest`、`EngineWireCompatibilityTest`、
 `EngineWebSocketRoundTripTest`、`WebSocketTransportTest`、`fleet/BackdoorScriptTest`、
@@ -34,13 +34,13 @@
   **skipped**（报告里看得见），有产物的开发环境里照常执行；要用完整验证时
   `-Dwindowbench.proto.descSet=<目录>` 指过去。
 
-判据：正常树 `mvn -o -pl windowbench test` 仍是 344 个用例 / 1 skipped；只有 `platform/`
+判据：正常树 `mvn -o -pl windowbench test` 仍是 344 个用例 / 1 skipped；只有 `game-platform/`
 的检出里这 9 个类 skipped、其余全绿（T07「无 server 可构建」，见
 `platform-results/2026-11-23_t07-no-server/`）。
 
 #### 补丁（2026-11-30）：机制覆盖不再依赖外部产物，由自建夹具保证
 
-上面那条留下了一个**真实的覆盖漏洞**：纯 `platform/` 检出时这 9 个类全 skipped，
+上面那条留下了一个**真实的覆盖漏洞**：纯 `game-platform/` 检出时这 9 个类全 skipped，
 于是 `PbCodec` 的编码/解码/缓冲复用/失败快速**零覆盖** —— 改坏了也没人发现
 （T07 的判据是「无外部产物时可构建」，但「可构建 + 零覆盖」不叫交付）。
 
@@ -81,7 +81,7 @@
 而 `java` 对 classpath 里的相对路径是**按当前工作目录**解析的：
 
 - `junit-args.txt`（windowbench）开头是 `target\test-classes;target\classes;...`（**相对**）→
-  只有 CWD = 模块目录（`platform\windowbench`）时才指向真实产物；
+  只有 CWD = 模块目录（`game-platform\windowbench`）时才指向真实产物；
   在 `target\` 里跑会去找 `target\target\test-classes`，不存在 → 23 个类全部 `ClassNotFoundException`。
 - `junit-misc-actor.txt`（上游基础框架工程）用的是 `G:\...\上游基础框架工程\target\test-classes`（**绝对**）→ CWD 随便。
 
@@ -89,7 +89,7 @@
 
 <pre>
   # windowbench 的 argfile 相对路径 → 必须在模块目录下跑
-  cd platform\windowbench ; java @target\junit-args.txt
+  cd game-platform\windowbench ; java @target\junit-args.txt
 
   # 上游基础框架工程的 argfile 绝对路径 → CWD 无关
   java @G:\...\windowbench\target\junit-misc-actor.txt
@@ -141,7 +141,7 @@
 
 **描述符不参与用例执行**：用例（JUnit 4，非模块化）在 classpath 上运行，
 加 module-info 之后全绿、无需配置 surefire。
-描述符由构建期 javac 校验，要单独验证见 `platform/engine/copilot-instructions.md` §十二·六。
+描述符由构建期 javac 校验，要单独验证见 `game-platform/engine/copilot-instructions.md` §十二·六。
 
 ---
 

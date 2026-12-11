@@ -11,7 +11,7 @@
  *   <li>{@code UserOnlineSaveRetryQueue}：写库失败的<b>有界</b>重试队列（次数 / 容量 / 冷却三条上限）。</li>
  *   <li>{@code UserDrainOnShutdown}：关服排空的判定器（谁被保存了、谁失败了、超时后谁没被处理）。</li>
  *   <li>{@code UserMonitorLogType} / {@code UserMonitorLogBean} / {@code UserMonitorHandle_Login|Logout}：
- *       历史遗留的监控日志类型表。<b>当前在 {@code platform/} 内零外部引用</b>，只有枚举自己实例化两个 handler；
+ *       历史遗留的监控日志类型表。<b>当前在 {@code game-platform/} 内零外部引用</b>，只有枚举自己实例化两个 handler；
  *       保留是因为删掉要连带改表结构与线上报表口径，属于「外部工程的遗留」，不是本次拆分引入的。</li>
  * </ul>
  *

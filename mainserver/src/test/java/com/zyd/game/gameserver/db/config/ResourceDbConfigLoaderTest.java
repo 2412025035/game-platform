@@ -39,7 +39,7 @@ import com.zyd.game.jdbc.Jdbc;
  * <h2>为什么是 golden 而不是实时对照</h2>
  * 外部 {@code dbconnector} 已于 2026-11-19 从 test 作用域删除（无 {@code <licenses>} 声明 =
  * 不可再分发）。答案由外部 {@code DbResource} 对基线资源库跑一遍后固化；证明力不变。
- * <b>失效条件</b>：基线资源库（{@code platform/db/schema/90-*.sql} + {@code 92-local-*.sql}）改了
+ * <b>失效条件</b>：基线资源库（{@code game-platform/db/schema/90-*.sql} + {@code 92-local-*.sql}）改了
  * 库组 / 库 / 池参数时，必须重新生成 golden，否则这条会守住旧配置。生成方式见
  * {@code docs/dbconnector-exit-plan.md} §15。
  *

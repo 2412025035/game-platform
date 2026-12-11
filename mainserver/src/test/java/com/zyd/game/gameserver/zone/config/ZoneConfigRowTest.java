@@ -47,7 +47,7 @@ public class ZoneConfigRowTest {
 
     private static final String PROPERTY = "platform.db.properties";
 
-    /** 测试库名，与 {@code platform/db/test-fixtures/97-platform_test_zone_runtime.fixture.sql} 保持一致。 */
+    /** 测试库名，与 {@code game-platform/db/test-fixtures/97-platform_test_zone_runtime.fixture.sql} 保持一致。 */
     private static final String FIXTURE_DATABASE = "platform_test_zone_runtime";
 
     private static DataSource dataSource;

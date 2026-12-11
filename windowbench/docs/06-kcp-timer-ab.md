@@ -4,7 +4,7 @@
 > 有没有让**延迟**变差"。
 >
 > 一句话：**同一份代码、同一台机器、只切一个系统属性**，交替跑两臂。
-> 脚本：`platform/windowbench/bench/kcp-timer-ab.sh`。
+> 脚本：`game-platform/windowbench/bench/kcp-timer-ab.sh`。
 
 ## 一、两臂分别是什么
 
@@ -22,7 +22,7 @@
 ### Linux（目标环境）
 
 ```bash
-cd platform/windowbench/bench
+cd game-platform/windowbench/bench
 chmod +x kcp-timer-ab.sh
 ./kcp-timer-ab.sh                          # 2000 连接 / 每臂 2 轮 / 每轮 30s
 ./kcp-timer-ab.sh --conns=10000 --rounds=3 --seconds=60   # 想更接近"1 万空闲连接"
@@ -36,7 +36,7 @@ chmod +x kcp-timer-ab.sh
 2. `mvn -pl windowbench test-compile`
 3. `mvn dependency:build-classpath` 生成 `target/cp-test.txt`
 4. 交替跑 **A B A B …**（每轮单独一个 log）
-5. 结果落在 `platform/windowbench/results/<时间戳>-kcp-timer-ab/`
+5. 结果落在 `game-platform/windowbench/results/<时间戳>-kcp-timer-ab/`
 
 ### Windows（做参考值也可以）
 
@@ -45,7 +45,7 @@ chmod +x kcp-timer-ab.sh
 ```powershell
 $env:JAVA_HOME='C:\Users\dell\.jdks\ms-25.0.4.1'
 $env:Path="$env:JAVA_HOME\bin;$env:Path"
-cd G:\c5001D_JDK21\platform
+cd G:\c5001D_JDK21\game-platform
 mvn -B -pl engine,engine-api install -DskipTests
 mvn -B -pl windowbench test-compile
 mvn -B -pl windowbench org.apache.maven.plugins:maven-dependency-plugin:3.7.0:build-classpath `
@@ -163,7 +163,7 @@ java -Dcom.zyd.game.engine.kcp.timerMode=full-scan -cp $cp `
 
 ```bash
 # WSL（本机 Win10 → NAT，只能给相对趋势）
-cd platform/windowbench/bench
+cd game-platform/windowbench/bench
 ./kcp-timer-ab.sh --skip-build --repo=/mnt/g/apache-maven-3.9.9/repository \
   --conns=200 --rounds=2 --seconds=20 --warmup=5 \
   --timeout=10000 --claim-timeout-ms=20000

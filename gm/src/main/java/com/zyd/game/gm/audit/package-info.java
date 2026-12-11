@@ -19,7 +19,7 @@
  * </ul>
  *
  * <p>这条不对称是本模块的<b>明确取舍</b>，不是遗漏：将来加写操作时，写操作必须在
- * 「审计已落盘」之后才执行（见 {@code docs/platform-refactor-plan.md} §13.4），
+ * 「审计已落盘」之后才执行（见 {@code docs/platform-refactor-plan-13-gm-and-item.md} §13.4），
  * 那时读与写的失败政策会分开，不能照抄这里的做法。
  *
  * <h2>不记录什么</h2>

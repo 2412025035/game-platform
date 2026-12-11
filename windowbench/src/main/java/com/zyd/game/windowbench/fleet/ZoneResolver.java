@@ -184,7 +184,7 @@ public final class ZoneResolver {
      * <h2>为什么本工具不打包驱动（这是许可问题，不是体积问题）</h2>
      * MySQL Connector/J 是 <b>GPL-2.0 + FOSS 例外</b>。把它打进本工具的发行包，
      * 等于让每个拿到发行包的人都承担一次 GPL 再分发义务；而本工程的整体许可是
-     * AGPL-3.0（见 platform/LICENSE 与 COMMERCIAL-LICENSE.md 的决策记录）。所以驱动<b>由使用方自备</b> ——
+     * AGPL-3.0（见 game-platform/LICENSE 与 COMMERCIAL-LICENSE.md 的决策记录）。所以驱动<b>由使用方自备</b> ——
      * 这与本工程对 SLF4J 绑定的做法一致（{@code engine} 只依赖 slf4j-api，
      * 绑定由运行方提供）。需要本机跑通时用 Maven profile {@code mysql-driver}，
      * 或手工把驱动 jar 放进发行包的 lib/。

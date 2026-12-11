@@ -68,7 +68,7 @@ public record MailDraft(long userId, MailType type, String title, String body,
      * <p><b>id 从哪来</b>：{@code user_mail.MailId} 是「该用户邮箱内的序号」
      * （主键 {@code (UserId, MailId)}），正常投递时由投递器在 SQL 里分配
      * （{@code SELECT COALESCE(MAX(MailId),0)+1 ... WHERE UserId=?}），本方法只服务
-     * 测试与特殊路径 —— 见 {@code platform/db/schema/20-user_z.schema.sql} 的头部注释。
+     * 测试与特殊路径 —— 见 {@code game-platform/db/schema/20-user_z.schema.sql} 的头部注释。
      *
      * @param mailId 该用户邮箱内的序号（&gt; 0）
      */

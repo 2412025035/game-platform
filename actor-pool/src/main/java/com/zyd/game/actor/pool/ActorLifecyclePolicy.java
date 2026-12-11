@@ -38,7 +38,7 @@ import com.zyd.game.actor.pool.internal.ActorRuntimeMailboxRecycler;
  * （2026-09-24，理由与代价见 {@code actor-stateful-design.md} §25.7）。
  * <p>
  * <b>可抄的完整接线</b>（"用户在线就不回收"）：
- * {@code platform/engine-demo/.../demo/actor/UserOnlineLifecycleEntry.java}。
+ * {@code game-platform/engine-demo/.../demo/actor/UserOnlineLifecycleEntry.java}。
  */
 public interface ActorLifecyclePolicy {
 

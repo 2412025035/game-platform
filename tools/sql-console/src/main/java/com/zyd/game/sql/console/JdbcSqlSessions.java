@@ -26,7 +26,7 @@ import java.util.concurrent.locks.ReentrantLock;
  *
  * <h2>URL 注意</h2>
  * MariaDB 3.x 驱动只认 {@code jdbc:mariadb://}；连 MySQL 服务器用 {@code jdbc:mysql://} 时
- * 必须带 {@code permitMysqlScheme=true}（实测见 platform/pom.xml 里 mariadb 依赖的注释）。
+ * 必须带 {@code permitMysqlScheme=true}（实测见 game-platform/pom.xml 里 mariadb 依赖的注释）。
  *
  * <h2>并发</h2>
  * {@link #sessions} 是并发安全的；每条连接的 {@link Session#lock} 保证同一连接上的

@@ -10,7 +10,7 @@
 //
 // 这份 .proto 是唯一权威定义；Java 侧不生成 message 类（离线构建不能依赖 protoc），
 // 而是用 protoc 产出的 peer.ds 在运行期构造 FileDescriptor，再用 DynamicMessage 读写。
-// 重新生成的命令见 platform/server-rpc/README.md（不写在这里：注释里的连续两个减号在 XML 里有问题）。
+// 重新生成的命令见 game-platform/server-rpc/README.md（不写在这里：注释里的连续两个减号在 XML 里有问题）。
 // @ds-out server-rpc/src/main/resources/rpc/peer/peer.ds
 
 syntax = "proto3";

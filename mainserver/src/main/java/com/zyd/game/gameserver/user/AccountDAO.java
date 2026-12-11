@@ -19,6 +19,9 @@ public class AccountDAO {
 
 	public static final String SELECT_ACCOUNT = "SELECT * FROM account WHERE AccountId = ?;";
 	private static final String INSERT_ACCOUNT_DATA = "INSERT INTO accountdata(AccountId,RegisterTime)VALUES(?,NOW())";
+	private static final String INSERT_ACCOUNT =
+			"INSERT IGNORE INTO account(AccountId,PackageId,LoginType,ChannelId,ThirdAccount,ThirdUserName,ActiveTime)"
+					+ " VALUES(?,?,?,?,?,?,NOW())";
 	private static final String UPDATE_ACCOUNT_DATA = "UPDATE accountdata SET LatestLoginTime=?,LatestLogoutTime=? WHERE AccountId=?";
 	private static final String SELECT_ACCOUNT2ZONE = "SELECT ZoneId, UserId FROM account2zone WHERE AccountId=? AND ZoneId IN (#ZoneId#) ORDER BY ZoneId ASC";
 	private static final String INSERT_ACCOUNT2ZONE = "INSERT INTO account2zone(AccountId,ZoneId,UserId)VALUES(?,?,?)";
@@ -43,6 +46,17 @@ public class AccountDAO {
 
 	public static void insertAccountData(long accountId) {
 		insertAccountData(accountRouter("accountdata"), accountId);
+	}
+
+	/**
+	 * 写账号主数据行（幂等：{@code INSERT IGNORE}，主键是 accountId）。
+	 *
+	 * <p>分片规则：{@code accountId} 决定落哪个库。
+	 */
+	public static void insertAccount(ShardRouter router, long accountId, String packageId, int loginType,
+			int channelId, String thirdAccount, String thirdUserName) {
+		router.databaseOf(accountId).update(INSERT_ACCOUNT, accountId, packageId, loginType, channelId,
+				thirdAccount, thirdUserName);
 	}
 
 	/** 分片版本：{@code accountId} 决定落哪个库。 */

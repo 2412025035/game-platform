@@ -65,6 +65,20 @@ public class ActorRuntimeConfigTest {
         assertEquals("lane", config.typePermitSource("no_such_type"));
     }
 
+    /**
+     * lane 只能由代码声明：把它写成 {@code <Type>} 的属性必须启动期失败。
+     * <p>
+     * 为什么必须失败而不是忽略：{@code <Type lane="CRITICAL">} 看起来"配了就生效"，
+     * 而实际上 lane 决定执行资源档位（窗口、默认 disposition），让它由配置覆盖等于
+     * "同一条消息在不同机器上走不同调度语义" —— 排查时几乎无法从日志看出来。
+     */
+    @Test
+    public void laneIsNotConfigurable() {
+        String message = expectParseFailure(document("<Type name=\"hot_type\" cap=\"7\" lane=\"CRITICAL\"/>"));
+        assertTrue("lane 写进 <Type> 必须按未知属性启动期失败：" + message,
+                message.contains("Unknown attribute") && message.contains("lane"));
+    }
+
     @Test
     public void unknownLaneNameFailsFastWithCandidates() {
         String message = expectParseFailure(body(

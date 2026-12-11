@@ -54,7 +54,7 @@
  *       （只认 {@code DataSource}），本模块不建池。</li>
  *   <li>{@code gameplayconfig}（2026-11-20 新增）—— <b>玩法配置的版本与内容</b>：让客户端只比版本、
  *       不必每次登录拉全量。与 {@code config} 分开是因为那两张表只读、列由既有迁移链维护，
- *       而玩法配置是 platform 自己的表、必须走发布。读与写分成两个接口，
+ *       而玩法配置是 game-platform 自己的表、必须走发布。读与写分成两个接口，
  *       理由同 {@code warzone} 与 {@code warzone.publish}：游戏服的组合根只引只读那个。</li>
  *   <li>{@code configparam}（2026-11-27 新增）—— <b>运营参数的只读读取</b>（{@code config_param} 的 base +
  *       {@code config_override} 的临时覆盖，合并成生效值）。与 {@code gameplayconfig} 分开：

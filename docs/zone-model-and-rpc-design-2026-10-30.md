@@ -7,8 +7,8 @@
 
 | 项 | 本轮结论 |
 |---|---|
-| 新模块 | 建议 `platform/misc`（`com.zyd.game:misc`，包 `com.zyd.game.misc.zone`），只依赖 JDK + `base-util`。**不**依赖 engine/engine-api/mainserver/外部构件 |
-| 与 RPC 的关系 | `misc` 只放领域模型与契约；gRPC 端点在 `platform/server-rpc`（RPC02 再建）。`misc` **不**依赖 gRPC |
+| 新模块 | 建议 `game-platform/misc`（`com.zyd.game:misc`，包 `com.zyd.game.misc.zone`），只依赖 JDK + `base-util`。**不**依赖 engine/engine-api/mainserver/外部构件 |
+| 与 RPC 的关系 | `misc` 只放领域模型与契约；gRPC 端点在 `game-platform/server-rpc`（RPC02 再建）。`misc` **不**依赖 gRPC |
 | 与旧库的关系 | 旧库的 `Host:Port` 判本机、`zoneResourceId` 合服映射**只作为兼容适配的输入**，不进入新模型的身份定义 |
 | 本轮不做的 | 不实现算法、不建模块、不改 `msConfig.xml`、不碰 `User`/`Session`/DB |
 
@@ -219,7 +219,7 @@ public interface WarZonePublicationService {
 
 ## 5. 与后续任务的接口
 
-- **M02**：按 §1.3 建 `platform/misc`，先只做 `ZoneDefinition`/`ZoneDirectorySnapshot`/`WarZoneQuery` 的只读实现 + 三类消费样例（游戏服/跨服/GM），
+- **M02**：按 §1.3 建 `game-platform/misc`，先只做 `ZoneDefinition`/`ZoneDirectorySnapshot`/`WarZoneQuery` 的只读实现 + 三类消费样例（游戏服/跨服/GM），
   验收：测试样例 classpath **不含** mainserver、旧引擎、旧公共库，不启监听端口。
 - **W02/W03**：按 §2 实现两种策略 + 预览 + 发布；W03 的周期任务与人工发布共用 §2.5 的入口。
 - **RPC02**：只做通信底座（两个独立 JVM 往返、超时/过载/关闭），**不改用户注册主链**。

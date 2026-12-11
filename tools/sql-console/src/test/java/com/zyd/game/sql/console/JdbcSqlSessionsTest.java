@@ -33,7 +33,7 @@ import static org.junit.Assert.fail;
  * {@link JdbcSqlSessions} 的执行循环：多语句、截断、失败即停、更新计数、断开。
  *
  * <h2>为什么用动态代理而不是真库</h2>
- * 本机 MySQL 的口令不在仓库里（见 platform/docs/database-schema.md §2），用例不能依赖它。
+ * 本机 MySQL 的口令不在仓库里（见 game-platform/docs/database-schema.md §2），用例不能依赖它。
  * 这里用一个只在 {@code jdbc:stub:} 上应答的 {@link Driver} 替身，把「脚本里写什么、
  * 结果集长什么样」直接喂给被测代码 —— 覆盖的正是最容易写错的那段 JDBC 循环。
  */

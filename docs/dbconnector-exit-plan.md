@@ -16,7 +16,7 @@
 | **进度** | **S1–S5 已完成（2026-11-19）**：`db/crypto` + `db/conf` + `db/config` + `db/group` + `db/runtime`；主源码树零 `dbconnector` 引用；**连 test 作用域也已删除**（三条 parity 改成 golden 向量，见 §15）。端到端探针 `LAUNCHER_OK` + 证据落盘（见 §14）。**S5 顺带修掉一个 S3/S4 引入的行为回退**：连接池去重（14 个逻辑库共用 1 个池）与库名按借连接下发 |
 | 剩余债 | **无**（`dbconnector` 已从本模块的依赖树里完全消失；下一片是 `utils` + `kumonitor-core`） |
 
-## 1. 实测盘点（2026-11-19，`platform/**/*.java`）
+## 1. 实测盘点（2026-11-19，`game-platform/**/*.java`）
 
 | 类型 | 引用次数 | 说明 |
 |---|---|---|
@@ -51,7 +51,7 @@
 
 ## 3. 顺带要退的：`com.legacy.common.resource`（同一个 jar）
 
-| 类 | platform 里的引用 | 备注 |
+| 类 | game-platform 里的引用 | 备注 |
 |---|---|---|
 | `ResourceRoot` | 3 个文件（`MyResourceRoot` / `RedisConfigLoader` / `ConfigCaches`） | `createInstance(appScopes, driver, url, user, password, cipherPwd)` |
 | `ResourceConf` | 1 个文件（`RedisConfigLoader`） | 按「精确行优先、通配行兜底、appScope 过滤」查 `resourceconf` 表 |
@@ -80,7 +80,7 @@
 
 | 库组 | 实现类 | 分治策略 |
 |---|---|---|
-| `%`（默认）/ `memory` / `platform` | `SingleDbGroup` | 一个库 |
+| `%`（默认）/ `memory` / `game-platform` | `SingleDbGroup` | 一个库 |
 | `sdk` / `zone` / `zonelog` | `IdSingleDbGroup` | 按 id 区段选一个库 |
 | `account` / `user` / `userlog` | `IdSegmentHashDbGroup` | 先分段再哈希 |
 
@@ -161,7 +161,7 @@ x                → 7862EFC854E59D14
 > **已按 ② 处理（2026-11-19）**：`DbMonitorPreflight` 在**建池之前**检查每个库的
 > `enableJdbcMonitor`，缺 `p6spy` 就抛异常并**指名库组 / 库**，消息里给出两条修法；
 > 已接进 `DbConfigInitial.initial()`（`DbDriverPreflight` 之后、`DbManager.init` 之前）。
-> 同时把本机配置改对：`platform/db/schema/92-resource.local-overlay.sql` 新增 6b 段，
+> 同时把本机配置改对：`game-platform/db/schema/92-resource.local-overlay.sql` 新增 6b 段，
 > 把 `enableJdbcMonitor` 置 `false`（幂等 UPDATE；本机库实测已是 `false`，`UPDATED_ROWS=0`）。
 >
 > **p6spy 的定位（用户 2026-11-19 补充）**：它是**开发期**的 SQL 排查工具（打印真正执行的 SQL 与耗时），
@@ -454,7 +454,7 @@ SYN 段是这次新增的：三种库组各构造一份**多库**输入（`synsi
 ### 15.4 失效条件
 
 - 配置解析语义变了（新增优先级维度）→ 重新生成 `scoped-conf.tsv`；
-- 基线资源库（`platform/db/schema/90-*.sql` / `92-local-*.sql`）变了 → 用 `GoldenRegenerator`
+- 基线资源库（`game-platform/db/schema/90-*.sql` / `92-local-*.sql`）变了 → 用 `GoldenRegenerator`
   重新生成 `resource-db.tsv` 与 `db-selector.tsv` 的 BASE 段
   （2026-12-03 已这样重生成一次：库组算法按生产契约分组，见 §15.5）；
 - 选库公式变了 → 重新生成 `db-selector.tsv`。

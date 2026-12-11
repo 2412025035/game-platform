@@ -11,7 +11,7 @@ import com.zyd.game.misc.storage.WriteMode;
 import com.zyd.game.misc.storage.WriteModeGuard;
 
 /**
- * {@link MailboxStore} 的 MySQL 实现（表结构见 {@code platform/db/schema/20-user_z.schema.sql}）。
+ * {@link MailboxStore} 的 MySQL 实现（表结构见 {@code game-platform/db/schema/20-user_z.schema.sql}）。
  *
  * <h2>三处条件 UPDATE 是全类的重点</h2>
  * <ul>

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-    由 platform/tools/proto-gen 依据 .proto 里的 @req / @req-oneway / @resp / @push
-    注释生成，请勿手改：改协议后重新运行 proto-gen（用法见 platform/proto/README.md）。
+    由 game-platform/tools/proto-gen 依据 .proto 里的 @req / @req-oneway / @resp / @push
+    注释生成，请勿手改：改协议后重新运行 proto-gen（用法见 game-platform/proto/README.md）。
 -->
 <ProtoMapping>
   <File file="user_messages.proto" package="com.zyd.game.gameserver.user">

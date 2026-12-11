@@ -4,7 +4,7 @@
 > `(actorType, lane[, cap])`；`ActorRuntimeProfile` 已删除，改为 `ActorLane`；
 > 归属域由 `scopeOf(ActorKey)` 声明，`closeScope` 按归属域批量关闭。
 > 本文下文出现的 `ModuleActorEntry` / `GLOBAL` / `SWORN` / `<Module>` 属于历史描述，
-> 以本节与 `platform/docs/actor-lane-and-scope-refactor-2026-12-09.md` 为准。
+> 以本节与 `game-platform/docs/actor-lane-and-scope-refactor-2026-12-09.md` 为准。
 >
 > 目标：让 actor **自己持有内部属性**，业务向它投递操作消息，由它修改自身状态；状态是否可丢
 > **完全由业务继承的 Actor 类决定**，框架不预设持久化策略。
@@ -1332,7 +1332,7 @@ scenario.withBody(() -> userDao.loadSwornTeam(teamId));   // 真实 DB 调用
 > 但语义与本节不同 —— 现在是 `record ActorScope(String kind, long id)`（`unit` / `guild` / `user`），
 > 只用于 `closeScope` 的归属域索引，**不承载回收规则、也不维护在线表**。
 > 回收规则仍由 `mailboxLifecyclePolicyOf` / `isSubjectRecyclable` 表达。
-> 见 `platform/docs/actor-lane-and-scope-refactor-2026-12-09.md` §4.5。
+> 见 `game-platform/docs/actor-lane-and-scope-refactor-2026-12-09.md` §4.5。
 
 **需求原话**：将来会区分"用户维度的 Actor"与"服务器维度的 Actor" ——
 **用户在线时，用户维度的 Actor 不希望被回收**；服务器维度或其它维度按各自的规则回收。

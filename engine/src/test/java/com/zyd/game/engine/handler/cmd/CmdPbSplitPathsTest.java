@@ -30,8 +30,8 @@ public class CmdPbSplitPathsTest {
 
     @Test
     public void multiplePathsAreSplitOnSemicolonAndTrimmed() {
-        assertArrayEquals(new String[] { "D:\\ext\\a.ds", "G:\\platform\\proto\\ds" },
-                CmdPbMessageHandler.splitPaths("D:\\ext\\a.ds; G:\\platform\\proto\\ds "));
+        assertArrayEquals(new String[] { "D:\\ext\\a.ds", "G:\\game-platform\\proto\\ds" },
+                CmdPbMessageHandler.splitPaths("D:\\ext\\a.ds; G:\\game-platform\\proto\\ds "));
     }
 
     @Test

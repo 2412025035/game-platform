@@ -259,7 +259,7 @@ public abstract class AbstractLoginRegistrar implements LoginRegisterPlan {
                         userData.getAccountId(), t);
             }
             // 业务接入点：登录后的行为打点 / 数据采集 / 统计上报（迁移前由四条玩法与运营统计调用组成），
-            // 迁入 platform 时全部移除 —— 它们都属于具体玩法与运营统计，不在基础架构范围内。
+            // 迁入 game-platform 时全部移除 —— 它们都属于具体玩法与运营统计，不在基础架构范围内。
             // 接回时在这里加，而不是散到调用方：这一段是"登录成功"的唯一汇聚点，
             // 散出去会出现"某个入口漏打点"这种只在数据侧才看得出来的问题。
             UserResponses.sendLoginOKResponse(user, session, user.getZone(), userData, rqstMsgSeed, latestLoginTimeMS, latestLogoutTimeMS,

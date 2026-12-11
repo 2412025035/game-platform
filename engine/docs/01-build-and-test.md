@@ -4,7 +4,7 @@
 > 章节号（§一、§二十·八 …）保持不变，便于原文里的交叉引用继续有效。
 
 ## 七、测试（`src/test`，234 个用例）
-运行：`cd platform/engine && mvn -o test`（`-s` 不再必需：settings.xml 里的 U+202A 已于 2026-10-10 删除，见 §一）。
+运行：`cd game-platform/engine && mvn -o test`（`-s` 不再必需：settings.xml 里的 U+202A 已于 2026-10-10 删除，见 §一）。
 
 | 用例 | 守什么 |
 |---|---|

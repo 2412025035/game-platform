@@ -17,7 +17,7 @@ import java.util.Objects;
  *
  * <p><b>{@code keyName} 是跨实现的约定，不要改</b>：{@code "OpTime"} / {@code "userRegisterTime"}
  * 与外部的 {@code misc.timev2} 逐字一致。理由：本类目前还会被外部的 {@code ITime_*} 读到
- * （见 {@code platform/mainserver} 的 {@code User} / {@code Zone} / {@code ZoneUnit}），
+ * （见 {@code game-platform/mainserver} 的 {@code User} / {@code Zone} / {@code ZoneUnit}），
  * 而它们按 {@code keyName} 查找。改一个字符的表现是"时间条件永远算成不满足"，没有异常。
  * 等 {@code ITime_*} 也换成自有实现之后，这里才能自由改名。
  *

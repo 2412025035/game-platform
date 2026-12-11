@@ -3,6 +3,10 @@
 > 本文件是 `../copilot-instructions.md` 的拆分（2026-10-17），正文与原文逐字一致，只加了这一行说明。
 > 章节号（§二·四、§十一·二·三 …）保持不变，便于原文里的交叉引用继续有效。
 
+> **2026-12-10 变更**：`<Module>` 节点与「模块额度」概念已被 lane 模型取代（执行资源按
+> `ActorLane`：`CRITICAL` / `NORMAL` / `BEST_EFFORT` 分配窗口，热点类型改用 `<Type name="..." cap="..."/>`）。
+> 本节及下文讲 `<Module>` / `ModuleActorEntry.MODULE_PERMIT_FROM_CONFIG` 的内容属于**历史描述**，
+> 新配置形态见 `../../docs/user-guide.md` §3.5b 与 `../../docs/actor-lane-and-scope-refactor-2026-12-09.md`。
 ## 二·四、按模块分配 Actor 额度（`<Module>` + `advise`）
 
 > Actor 框架**本体**的改动 / 用例约定（邮箱回收与断言的竞态、注释与代码矛盾、

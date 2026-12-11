@@ -9,7 +9,7 @@
  *     GM 通知即时刷新。</li>
  * </ul>
  * 分层、硬边界（哪些项<b>不能</b>进库）、类型校验与版本行轮询的<b>唯一出处</b>是
- * {@code platform/docs/config-strategy.md} §9.3。
+ * {@code game-platform/docs/config-strategy.md} §9.3。
  *
  * <h2>与旧 {@code configparam} 包的关系</h2>
  * 旧包管 {@code config_param} + {@code config_override} 两层（{@code override ?? base}），

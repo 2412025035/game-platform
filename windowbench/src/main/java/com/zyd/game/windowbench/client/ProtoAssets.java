@@ -54,7 +54,7 @@ public final class ProtoAssets {
      * 描述符集合是否可用（<b>不抛异常</b>）。
      *
      * <p><b>为什么需要它</b>：这份产物由<b>外部业务服工程</b>生成，不在任何 jar 里 ——
-     * 纯 {@code platform/} 检出（没有那个工程的 {@code target/}）时它不存在。
+     * 纯 {@code game-platform/} 检出（没有那个工程的 {@code target/}）时它不存在。
      * 依赖它的用例应当<b>显式跳过</b>（{@code Assume}），而不是让整个构建红在一片
      * 「找不到 proto 描述符集合」上：那会把「缺外部产物」与「代码坏了」混成同一件事。
      *

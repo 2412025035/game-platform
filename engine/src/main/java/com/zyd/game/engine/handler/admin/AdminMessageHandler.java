@@ -36,7 +36,7 @@ import java.util.regex.Pattern;
  * <p>
  * <b>历史</b>：本类曾经把命令投到自己的专用单线程上执行，
  * 结果是管理命令与同会话业务消息可以并发。那个线程与 {@code ThreadUsageTracker} 里的对应记录
- * 已一并删除，见 {@code platform/engine/copilot-instructions.md} 第五节。
+ * 已一并删除，见 {@code game-platform/engine/copilot-instructions.md} 第五节。
  * <p>
  * <b>两个通道都 fail-closed（2026-10-13 起）</b>：
  * <ul>

@@ -12,8 +12,8 @@ package com.zyd.game.misc.time;
  *
  * <p><b>并发</b>：实现应当无副作用（只读自身状态 + 写传入的参数表），可被任意线程调用。
  *
- * <p><b>现状（2026-11-12）</b>：{@code platform/mainserver} 里 {@code User} / {@code Zone} /
- * {@code ZoneUnit} 实现了本接口，但 {@code platform/} 内<b>还没有调用方</b> ——
+ * <p><b>现状（2026-11-12）</b>：{@code game-platform/mainserver} 里 {@code User} / {@code Zone} /
+ * {@code ZoneUnit} 实现了本接口，但 {@code game-platform/} 内<b>还没有调用方</b> ——
  * 真正消费它的是尚未迁入的玩法表达式（原 {@code zz/**}）。所以这一层是"把能力入口留住"，
  * 不是死代码：接回玩法时不需要再改这三个类型。
  */

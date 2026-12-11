@@ -738,7 +738,7 @@ $cp = ($cp.Split(';') | Where-Object { $_ -notmatch ' ' }) -join ';'   # 剔掉�
 4. **`.sh` 必须是 LF，否则 Linux 上根本起不来**（2026-12-01 实测，阻断级）：
    CRLF 让 shebang 变成 `#!/bin/bash\r`，执行报
    `bash: ./windowbench.sh: /bin/bash^M: bad interpreter: No such file or directory`，
-   而包内容、jar、权限位看起来全都正常。`platform/.gitattributes` 钉了 `*.sh text eol=lf`；
+   而包内容、jar、权限位看起来全都正常。`game-platform/.gitattributes` 钉了 `*.sh text eol=lf`；
    守卫是 `AssemblyDescriptorTest.linuxLaunchScriptUsesLfLineEndings`（按磁盘字节查 CR）。
    **同一缺陷在 `mainserver/src/main/dist/mainserver.sh` 也存在过**（85 行全 CRLF），
    由 `mainserver` 的 `SourceHygieneTest` 同口径守着。

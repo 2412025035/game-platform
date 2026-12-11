@@ -13,7 +13,7 @@
 //
 // 目录与 package 镜像消费方 com.zyd.game.gameserver.module.activity
 // （ConfigHandshakeListeners）。字段号冻结：滚动重启期间新旧版本会并存，改号等于改线格式。
-// 生成方式见 platform/proto/README.md。
+// 生成方式见 game-platform/proto/README.md。
 // =====================================================================
 syntax = "proto3";
 

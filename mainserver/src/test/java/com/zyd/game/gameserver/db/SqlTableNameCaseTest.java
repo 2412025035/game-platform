@@ -199,8 +199,8 @@ public class SqlTableNameCaseTest {
     // ------------------------------------------------------------------ 源码定位
 
     /**
-     * 找 {@code platform/db}：{@code user.dir} 是 mainserver 时上跳两级，
-     * 是 {@code platform/} 聚合目录时直接用它下面的 {@code db}。
+     * 找 {@code game-platform/db}：{@code user.dir} 是 mainserver 时上跳两级，
+     * 是 {@code game-platform/} 聚合目录时直接用它下面的 {@code db}。
      *
      * <p>找不到就<b>失败</b>而不是返回空集合 —— 返回空会让「表名清单为空」表现为
      * 「所有 SQL 都不在清单里，于是零违规」，那是最难发现的假绿。
@@ -215,12 +215,12 @@ public class SqlTableNameCaseTest {
             if (Files.isDirectory(candidate.resolve("schema"))) {
                 return candidate;
             }
-            Path nested = base.resolve("platform").resolve("db");
+            Path nested = base.resolve("game-platform").resolve("db");
             if (Files.isDirectory(nested.resolve("schema"))) {
                 return nested;
             }
         }
-        fail("找不到 platform/db（user.dir=" + cwd + "）：守卫扫不到建表脚本时会静默通过");
+        fail("找不到 game-platform/db（user.dir=" + cwd + "）：守卫扫不到建表脚本时会静默通过");
         return cwd;
     }
 

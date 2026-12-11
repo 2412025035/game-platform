@@ -18,7 +18,7 @@ import com.zyd.game.protobuf.support.Message;
 
 /**
  * <b>玩家侧邮箱的三条命令</b>（{@code 90_2_*}，定义见
- * {@code platform/proto/com/zyd/game/gameserver/user/mail/mail.proto}）：列表 {@value #CMD_LIST}、
+ * {@code game-platform/proto/com/zyd/game/gameserver/user/mail/mail.proto}）：列表 {@value #CMD_LIST}、
  * 标记已读 {@value #CMD_READ}、领取附件 {@value #CMD_CLAIM}。
  *
  * <h2>为什么领取必须在这条链路上、而不是由 GM 直接发</h2>

@@ -1,17 +1,17 @@
 # 独立跨服服务器与两层自动分片架构设计（2026-12-07）
 
-> **定位**：本方案是 `platform` 跨服集群的权威架构设计文档兼**AI / 开发者可执行实施蓝图**。
+> **定位**：本方案是 `game-platform` 跨服集群的权威架构设计文档兼**AI / 开发者可执行实施蓝图**。
 > **状态**：设计定稿（2026-12-07 全部核心决策已拍板），按 §10 分阶段（P1 → P4）逐步实施。
-> **实施进度**：P1 已完成（2026-12-07，`platform/misc`：`ZoneRangeGrouped` /
+> **实施进度**：P1 已完成（2026-12-07，`game-platform/misc`：`ZoneRangeGrouped` /
 > `SingletonGlobal` / `warzone.placement` 纯计算层 + 31 条用例 + 5 次 1:1 敏感性验证）。
 > P2 已完成（2026-12-07，控制面 6 张表 + 协议 2 个 service + 4 个 JDBC 存储 + 发布/租约/巡检编排
 > + 17 条用例 + 3 次 1:1 敏感性验证；见 §10 P2 的状态块）。
-> P3 已完成（2026-12-07，新建 `platform/crossserver`：多期共存、入站硬校验、租约自我 Fence、
+> P3 已完成（2026-12-07，新建 `game-platform/crossserver`：多期共存、入站硬校验、租约自我 Fence、
 > 回源三通道端口 + 32 条用例 + 3 次 1:1 敏感性验证；补齐控制面 gRPC 客户端）。
 > P4 已完成基础设施六项（2026-12-08/10：发行打包 + 游戏服多路网关 + 回源入站通道 A/B +
 > **跨服侧回源三通道（`PeerGameServerGateway`）** + GM 工作台（REST + `gm-web` 页面）+
 > 承载/租约真实库契约）；**剩真实多 JVM 端到端**（见 §11）。
-> **适用范围**：`platform/misc`、`platform/db/schema`、`platform/proto`、`platform/server-rpc`、新建 `platform/crossserver`、`platform/mainserver`、`platform/gm`、`platform/gm-web`。
+> **适用范围**：`game-platform/misc`、`game-platform/db/schema`、`game-platform/proto`、`game-platform/server-rpc`、新建 `game-platform/crossserver`、`game-platform/mainserver`、`game-platform/gm`、`game-platform/gm-web`。
 
 ---
 
@@ -19,7 +19,7 @@
 
 | # | 决策项 | 定案结论 | 理由与失效边界 |
 |---|---|---|---|
-| 1 | **进程形态** | **独立跨服进程**（新建模块 `platform/crossserver`），**不嵌入 `mainserver`** | 彻底隔离故障爆炸半径、发布/维护窗口、资源画像与外网安全边界；一台跨服进程只对内网暴露 gRPC，不对接玩家外网会话 |
+| 1 | **进程形态** | **独立跨服进程**（新建模块 `game-platform/crossserver`），**不嵌入 `mainserver`** | 彻底隔离故障爆炸半径、发布/维护窗口、资源画像与外网安全边界；一台跨服进程只对内网暴露 gRPC，不对接玩家外网会话 |
 | 2 | **两层分片架构** | **外层：物理承载分片（`Placement`）** + **内层：承载服内逻辑战区划分（`WarZone`）** | 物理承载决定「哪台跨服进程扛数据」，逻辑战区决定「哪些服一起玩」；同一物理节点可同时承载多个 `purpose` 且各自切分独立 |
 | 3 | **物理承载分配** | **默认无感全自动分片**（按 `nodePool` 自动铺排），同时**允许调整分配规则**、**允许显式指定某些节点承载**（含全服唯一权威核心服） | 常规活动免运维手工编排；特殊场景（全服唯一核心服、大 R 独享组）通过 `pinOverrides` 精准指定 |
 | 4 | **逻辑战区调整** | 由 **GM 工作台**按规则生成预览、支持局部微调、比对 `WarZoneDiff` 后审批发布 | 保持现有 `WarZonePublicationService` 预览/发布统一入口，杜绝旁路手改库 |
@@ -32,16 +32,16 @@
 
 ## 1. 现状盘点与目标差距
 
-### 1.1 `platform` 已有可直接复用的基础
+### 1.1 `game-platform` 已有可直接复用的基础
 
 | 模块 | 已有能力 | 在本架构中的角色 |
 |---|---|---|
-| `platform/misc` | `ZoneDirectorySnapshot`、`WarZoneRule`（`ExplicitList` / `OpenTimeGrouped`）、`WarZoneSnapshot`、`WarZoneDigest`、`WarZoneDiff`、`PeriodicPublisher`、`WarZoneNodeCache`、`WarZoneSync`、`misc.storage`（`IMMEDIATE` / `SNAPSHOT` / `APPEND-ONLY` / `DurabilityBarrier`）、`misc.id.LocalIdGenerator`、`misc.mail` | 扩展逻辑战区规则 + 新增承载分片纯计算层 + 跨服内存存储框架 |
-| `platform/server-rpc` | `peer.proto`（方向无关通用互调信封 `Call(operation, context, payload)`）、`warzone.proto`、`PeerCallServer` / `PeerCallClient`、`@PeerContract` / `CrossServerContracts`、`WarZonePublishRole` / `WarZonePublishProcess`、`JdbcWarZoneStore` / `JdbcWarZoneRuleSource` / `JdbcZoneDirectorySource`、`RequestIdDedup` | 扩展控制面查询/发布/租约 RPC；所有跨进程业务互调全部复用 `peer.proto` |
-| `platform/actor-virtual` | `ModuleActorEntry`、`ActorKey`、`ActorRuntimeProfile`、模块级并发额度控制 | 跨服节点内按逻辑战区（或细粒度子键）无锁串行执行 |
-| `platform/data-support` | `Jdbc`（含 `inTransaction` 回调）、`HikariPools`、`DriverPreflight`、Redis 客户端 | 控制面事务写 + 跨服共享业务库无事务读写 |
-| `platform/mainserver` | `WarZoneGameModule`、`CrossServerGateway`、`PeerService`、`UserSerialDispatch`、`UserItemService`、`MailboxService` | 升级为多 `purpose` × 多节点路由网关；承接通道 A（收邮件）与通道 B（RPC 入用户 Actor） |
-| `platform/gm` & `gm-web` | Spring Boot 4.2 API + Vue 3 前端、操作员认证、`gm_audit_log`、配置参数/邮件管理 | 新增 `gm.warzone` 控制面工作台（规则生成/微调/预览/发布/切主） |
+| `game-platform/misc` | `ZoneDirectorySnapshot`、`WarZoneRule`（`ExplicitList` / `OpenTimeGrouped`）、`WarZoneSnapshot`、`WarZoneDigest`、`WarZoneDiff`、`PeriodicPublisher`、`WarZoneNodeCache`、`WarZoneSync`、`misc.storage`（`IMMEDIATE` / `SNAPSHOT` / `APPEND-ONLY` / `DurabilityBarrier`）、`misc.id.LocalIdGenerator`、`misc.mail` | 扩展逻辑战区规则 + 新增承载分片纯计算层 + 跨服内存存储框架 |
+| `game-platform/server-rpc` | `peer.proto`（方向无关通用互调信封 `Call(operation, context, payload)`）、`warzone.proto`、`PeerCallServer` / `PeerCallClient`、`@PeerContract` / `CrossServerContracts`、`WarZonePublishRole` / `WarZonePublishProcess`、`JdbcWarZoneStore` / `JdbcWarZoneRuleSource` / `JdbcZoneDirectorySource`、`RequestIdDedup` | 扩展控制面查询/发布/租约 RPC；所有跨进程业务互调全部复用 `peer.proto` |
+| `game-platform/actor-virtual` | `ActorTypeEntry`、`ActorKey`、`ActorLane`、`ActorScope`、lane 窗口与热点类型 `cap` | 跨服节点内按逻辑战区（或细粒度子键）无锁串行执行 |
+| `game-platform/data-support` | `Jdbc`（含 `inTransaction` 回调）、`HikariPools`、`DriverPreflight`、Redis 客户端 | 控制面事务写 + 跨服共享业务库无事务读写 |
+| `game-platform/mainserver` | `WarZoneGameModule`、`CrossServerGateway`、`PeerService`、`UserSerialDispatch`、`UserItemService`、`MailboxService` | 升级为多 `purpose` × 多节点路由网关；承接通道 A（收邮件）与通道 B（RPC 入用户 Actor） |
+| `game-platform/gm` & `gm-web` | Spring Boot 4.2 API + Vue 3 前端、操作员认证、`gm_audit_log`、配置参数/邮件管理 | 新增 `gm.warzone` 控制面工作台（规则生成/微调/预览/发布/切主） |
 
 ### 1.2 当前缺口（本次要补齐的 5 块）
 
@@ -91,7 +91,7 @@ Zone (逻辑区服 zoneId)
                      定时拉取(Pull) │                          │ 心跳 / 拉取 / 租约续期
                                    ▼                          ▼
 ┌────────────────────────────────────────────┐   ┌──────────────────────────────────────────┐
-│            mainserver 集群 (玩家入口)        │   │       platform/crossserver 独立集群       │
+│            mainserver 集群 (玩家入口)        │   │       game-platform/crossserver 独立集群       │
 │                                            │   │                                          │
 │  CrossServerRouterGateway                  │   │  ┌────────────────────────────────────┐  │
 │   本地 O(1) 路由:                           │   │  │ [cross-core-1] 权威核心服 (主)      │  │
@@ -115,7 +115,7 @@ Zone (逻辑区服 zoneId)
 
 ---
 
-## 3. 两层分片模型与数据契约（`platform/misc`）
+## 3. 两层分片模型与数据契约（`game-platform/misc`）
 
 ### 3.1 内层：扩展 `WarZoneRule`（逻辑战区规则）
 
@@ -308,11 +308,11 @@ public record PlacementSnapshot(
 
 ---
 
-## 6. 独立跨服宿主设计（新建模块 `platform/crossserver`）
+## 6. 独立跨服宿主设计（新建模块 `game-platform/crossserver`）
 
 ### 6.1 模块边界与依赖
 
-- Maven 坐标：`com.zyd.game:crossserver`，JPMS 模块名：`com.zyd.game.crossserver`，挂入 `platform/pom.xml` `<modules>`。
+- Maven 坐标：`com.zyd.game:crossserver`，JPMS 模块名：`com.zyd.game.crossserver`，挂入 `game-platform/pom.xml` `<modules>`。
 - **允许依赖**：`base-util`、`misc`、`data-support`、`actor-virtual`（或 `actor-pool`）、`rpc-core`、`server-rpc`、日志门面（slf4j）。
 - **禁止依赖**：`engine`、`engine-api`、`mainserver`、`gm`、任何外部未声明许可证或 GPL 依赖（JDBC 驱动由部署方提供或沿用父 pom 约定的 MariaDB LGPL-2.1 打包策略）。
 
@@ -361,7 +361,7 @@ public interface WarZoneUnit {
 1. **严禁 `synchronized`**（仓库全局红线）：宿主与业务模块内凡需要互斥的均用 `ReentrantLock` 并在注释写明互斥路径。
 2. **默认逻辑战区级串行**：`ActorKey(purpose, snapshotVersion:groupIndex)` 保证同一个逻辑战区（如活动 A 的 1~10 服）内所有读写串行无锁，不同逻辑战区（1~10 服 vs 11~20 服）完全并行。
 3. **权威核心服防单点排队**：`global_core` 只有 `groupIndex = 0`，其业务模块通过覆写 `routeActorKey(...)` 按业务实体键（如 `auctionId` / `allianceId` / `bargainId`）拆成多个并行 Actor，仅全局聚合索引走单 Actor。
-4. **并发额度隔离**：每个 `purpose` 在 `actor_runtime.xml` 独立配置 `<Module name="<purpose>" maxConcurrentTasks="..."/>`，防止单个热点活动打满其他功能的并发额度。
+4. **并发额度隔离**：`purpose` 作为 `actorType` 的 `variant` 编码在 key 里（同一个 `actorType` 走同一条 lane，见 `CrossActorDispatcher` 声明 `ActorLane.NORMAL`），隔离靠 lane 窗口 + 热点类型在 `actor_runtime.xml` 里显式写 `<Type name="..." cap="..."/>`（同一 lane 内 `Σ(cap) ≤ 窗口`），防止单个热点活动打满其他功能的并发额度。
 
 ### 6.5 进程生命周期与优雅停服顺序
 
@@ -419,7 +419,7 @@ public interface WarZoneUnit {
 
 ## 8. 数据库表结构与存储写模式规范
 
-### 8.1 新增控制面表（写入 `platform/db/schema/10-platform_warzone.schema.sql`，同库 `platform_warzone`）
+### 8.1 新增控制面表（写入 `game-platform/db/schema/10-platform_warzone.schema.sql`，同库 `platform_warzone`）
 
 > 全部幂等 DDL（`CREATE TABLE IF NOT EXISTS`），**禁止使用 `AUTO_INCREMENT` 做业务主键**；所有新增表必须同步登记到 `PlatformWriteModes` 并通过 `StorageModeCoverageTest`。
 
@@ -465,7 +465,7 @@ ALL=cross-core-1;GROUP=0@cross-vip-1;ZONE=1-100@cross-1
 
 ---
 
-## 9. 协议增量规范（`platform/proto/com/zyd/game/rpc/warzone/warzone.proto`）
+## 9. 协议增量规范（`game-platform/proto/com/zyd/game/rpc/warzone/warzone.proto`）
 
 保持 `peer.proto` 零改动；在 `warzone.proto` 中新增两个 service 与配套消息（**既有字段号与枚举值绝对禁止修改**）。
 
@@ -487,7 +487,7 @@ ALL=cross-core-1;GROUP=0@cross-vip-1;ZONE=1-100@cross-1
   - `SwitchoverShard(purpose, snapshot_version, group_index, target_node_id, expected_epoch, operator, reason, force)`
     （`force=false` = 进入 `MIGRATING` 等原主刷库；`force=true` = 应急强切，不等刷库但**仍要** `expected_epoch`）
 
-> **强制动作**：每次改动 `warzone.proto` 后必须立即用 `protoc` 重新生成 `platform/server-rpc/src/main/resources/rpc/warzone/warzone.ds`（命令见 `platform/server-rpc/README.md` §4），并同步更新 `WarZoneProtoTest` 的冻结断言。
+> **强制动作**：每次改动 `warzone.proto` 后必须立即用 `protoc` 重新生成 `game-platform/server-rpc/src/main/resources/rpc/warzone/warzone.ds`（命令见 `game-platform/server-rpc/README.md` §4），并同步更新 `WarZoneProtoTest` 的冻结断言。
 
 ---
 
@@ -495,12 +495,12 @@ ALL=cross-core-1;GROUP=0@cross-vip-1;ZONE=1-100@cross-1
 
 > **执行原则**：严格按 `P1 → P2 → P3 → P4` 顺序落地；**每个阶段结束必须全量编译通过、跑通新增用例与敏感性验证、并保证存量全部用例零回归**，再进入下一阶段。
 
-### P1：模型与两层自动分片纯计算层（`platform/misc`）
+### P1：模型与两层自动分片纯计算层（`game-platform/misc`）
 
 - **改动范围**：
-  - `platform/misc/src/main/java/com/zyd/game/misc/warzone/`：在 `WarZoneRule` 扩展 `ZoneRangeGrouped`、`SingletonGlobal`；更新 `WarZonePartitionCalculator`、`ValidationCode`。
-  - 新增包 `platform/misc/src/main/java/com/zyd/game/misc/warzone/placement/`：实现 `CrossNodeRole`、`CrossNodeStatus`、`CrossNodeInfo`、`AutoPlacementStrategy`、`PinOverride`、`PlacementPolicy`、`GroupPlacement`、`PlacementSnapshot`、`PlacementPlan`、`PlacementDiff`、`PlacementViolation`、`ShardPlacementCalculator`、`PlacementDigest`、`package-info.java`。
-  - 更新 `platform/misc/src/main/java/module-info.java`：导出新包 `com.zyd.game.misc.warzone.placement`。
+  - `game-platform/misc/src/main/java/com/zyd/game/misc/warzone/`：在 `WarZoneRule` 扩展 `ZoneRangeGrouped`、`SingletonGlobal`；更新 `WarZonePartitionCalculator`、`ValidationCode`。
+  - 新增包 `game-platform/misc/src/main/java/com/zyd/game/misc/warzone/placement/`：实现 `CrossNodeRole`、`CrossNodeStatus`、`CrossNodeInfo`、`AutoPlacementStrategy`、`PinOverride`、`PlacementPolicy`、`GroupPlacement`、`PlacementSnapshot`、`PlacementPlan`、`PlacementDiff`、`PlacementViolation`、`ShardPlacementCalculator`、`PlacementDigest`、`package-info.java`。
+  - 更新 `game-platform/misc/src/main/java/module-info.java`：导出新包 `com.zyd.game.misc.warzone.placement`。
 - **禁止越界**：本阶段**不引任何 DB / gRPC 依赖**，不调用 `System.currentTimeMillis()`。
 - **必写测试与 1:1 敏感性验证**：
   1. 全服唯一权威核心服（`SingletonGlobal` + `PinOverride.AllGroups("cross-core-1")`）；
@@ -536,9 +536,9 @@ ALL=cross-core-1;GROUP=0@cross-vip-1;ZONE=1-100@cross-1
 > 并把 6 张承载表以 `IMMEDIATE` 加进金表（租约与承载方案延迟刷会让「刚接管的节点读不到自己的租约」成为可能）。
 
 - **改动范围**：
-  - `platform/db/schema/10-platform_warzone.schema.sql`：追加 §8.1 的 6 张表幂等 DDL 及 `warzone_rule` 新增列；同步更新 `platform/docs/database-schema.md`；在 `PlatformWriteModes` 登记全部新表。
-  - `platform/proto/com/zyd/game/rpc/warzone/warzone.proto`：追加 §9 消息与方法；重生成 `warzone.ds`；同步更新 `WarZoneProtoTest`。
-  - `platform/server-rpc/src/main/java/com/zyd/game/rpc/warzone/`：
+  - `game-platform/db/schema/10-platform_warzone.schema.sql`：追加 §8.1 的 6 张表幂等 DDL 及 `warzone_rule` 新增列；同步更新 `game-platform/docs/database-schema.md`；在 `PlatformWriteModes` 登记全部新表。
+  - `game-platform/proto/com/zyd/game/rpc/warzone/warzone.proto`：追加 §9 消息与方法；重生成 `warzone.ds`；同步更新 `WarZoneProtoTest`。
+  - `game-platform/server-rpc/src/main/java/com/zyd/game/rpc/warzone/`：
     - `store/`：新增 `JdbcCrossNodeStore`、`JdbcPlacementPolicyStore`、`JdbcPlacementStore`、`JdbcShardLeaseStore`（低频控制面操作，**使用 `Jdbc.inTransaction` 保证乐观锁 + `ownerEpoch` 推进原子性**）；
     - `publish/`：新增 `PlacementService`、`LeaseManager`、`LeaseWatchdog`（租约过期 + `failoverGraceMs` 自动接管 + `switchover` / `failover --force`）；集成进 `WarZonePublishRole` 与 `WarZonePublishProcess`。
 - **必写测试与 1:1 敏感性验证**：
@@ -549,9 +549,9 @@ ALL=cross-core-1;GROUP=0@cross-vip-1;ZONE=1-100@cross-1
   5. 真实 loopback RPC 端到端用例（含 `WarZonePublishRole` 启动/关闭顺序）；真实库用例遵循现有 `-Dplatform.db.properties` 条件跳过约定（不破坏无库环境构建）。
 - **阶段判据**：`mvn -B -pl misc,server-rpc install` 全绿，既有 106+ 条 `server-rpc` 用例零回归。
 
-### P3：独立跨服宿主模块（新建 `platform/crossserver`）
+### P3：独立跨服宿主模块（新建 `game-platform/crossserver`）
 
-> **状态：已完成（2026-12-07）。** 实际落地：新模块 `platform/crossserver`（17 个主类 + 5 个用例类），
+> **状态：已完成（2026-12-07）。** 实际落地：新模块 `game-platform/crossserver`（17 个主类 + 5 个用例类），
 > 含 `CrossFeatureModule` / `WarZoneUnit` / `WarZoneUnitContext` / `FeatureLifecycleType`、
 > `VersionSlot`（`NEW→ACTIVE→DRAINING→UNLOADED` 单向 + 失联路径）、`FeatureRuntime`（多期共存、
 > 激活新期自动收尾旧期）、`LeaseRegistry`（本地租约 + 提前自裁判定）、
@@ -579,7 +579,7 @@ ALL=cross-core-1;GROUP=0@cross-vip-1;ZONE=1-100@cross-1
 `-Dplatform.db.config`（读现成的 `application.yml`，取 `gm.audit.jdbc.*` 等，换库名）；缺表就自动执行
 `db/schema/10-platform_warzone.schema.sql`（幂等）；库名既不含 `warzone` 也不含 `test` 时**响亮拒绝**
 （把 2026-11-30 那次「23 条各自报 doesn't exist」变成一条指名问题的错误）。实测：
-`-Dplatform.db.config=gm/src/main/resources/application.yml` 单参数 → `server-rpc` **252 条全绿 0 skipped**；
+`-Dplatform.db.config=gm/src/main/resources/application.yml` 单参数 → `server-rpc` **253 条全绿 0 skipped**；
 只给指向 `platform_config` 的 properties → 247 条全绿；指到空库 → 自动建 12 张表后 34 条全绿；
 1:1 敏感性：去掉库名改写 → 三个真库类在 `@BeforeClass` 全红 |
 | 端到端（真实 MySQL + 真实控制面 gRPC + 真实跨服宿主） | **已完成**（2026-12-10） | `crossserver/.../CrossServerEndToEndDbTest`：真库建快照 → 两台节点进目录 → 发布承载方案（同时对对齐租约）→ 起真实控制面（`PlacementQueryService` + `WarZoneQueryService` + `PlacementControlService` 绑一个 gRPC 端口）→ 起真实 `CrossServerHost` → 断言：① 两组的 owner 是两台不同机器；② 宿主只装自己那一组；③ 打自己的组返回 OK 且负载原样回来；④ 打别人的组回 `NOT_OWNER`（客户端映射成 `NO_ROUTE`，不是 `FAILED`）；⑤ 版本不符回 `VERSION_MISMATCH`。<br>过程中挖出并修掉 **3 个真缺陷**：1) 本模块缺 `actor/actor_runtime.xml`，发行包起不来（`ActorRuntimeResourceTest` 3 条守它）；2) `CrossServerClient` 不认识分片宿主的拒绝码（`NOT_OWNER` 等落到 `FAILED`），且只有带 `zoneId` 的重载、对分片宿主根本不可用（补了带 `groupIndex` 的重载）；3) 客户端与宿主对「谁算组」的口径不一致（前者只传 zone，后者要 `group_index`）。<br>敏感性：把 `ShardedCrossServerRouter` 的归属校验短路 → `notOwnerShouldBeRejectedWithNoRouteToThisNode` 与 `fencedShardShouldStopServing` 红。<br>**仍然没做：两个真实 JVM 的编排**（同 JVM 不能起两台同 purpose 的宿主：`ActorManager` 是进程单例，模块名 = purpose；生产里跨服本来就是进程隔离，所以「两台进程」属于运维编排，不是代码缺口） |
@@ -588,14 +588,15 @@ ALL=cross-core-1;GROUP=0@cross-vip-1;ZONE=1-100@cross-1
 | **交接的数据正确性（P1：组级交接 + 静默屏障）** | **已完成**（2026-12-10） | 交接顺序固定为 `fence → onDraining → 组级 Actor 屏障 → quiesce() → flush（重试 3 次）→ reportFlushed → releaseUnit`；`VersionSlot` 增 `drainUnit/flushUnit/releaseUnit`（槽保持 ACTIVE，只在「该期结束」才整槽收尾）；`WarZoneUnit` 增 `quiesce()` 契约（覆写 `routeActorKey` 拆桶的玩法必须覆写）。**挖出并修掉第三个真缺陷**：`onDrain` 用整版本操作实现一组交接 —— 同机同版本其它组会集体停服且不可自恢复。<br>判据：`VersionSlotTest` 3 条（按组交接只动自己、最后一组切走才整槽卸载、交接后重登记）+ `HandoffConsistencyCrossServerTest`（真两进程 + 真库：另一组零失败、在跑的 2.5 秒写必须进刷库）。<br>1:1 敏感性：**去掉屏障 → `flushed=0 / acked=1`（写丢了）**；**改回整槽 drain+unload → 另一组在一次切换里失败 8 次** |
 | **交接对账（P3）** | **已完成**（2026-12-11） | 原主刷库时上报 `state_digest`（协议字段 + `cross_shard_lease.StateDigest` 列，交接前持有者记在 `PreviousNodeId`），新主装载后**先对账再注册单元**：`onLoad` 之后、`slot.registerUnit` 之前调玩法契约 `onVerifyHandoff`，不一致就 `RevertShardHandoff` 回退旧主（代次再 +1）、本地 `forget` 该组、**不注册单元**（router 因此回 `NOT_OWNER`）。这样能抓出「业务 flush 写漏了某张表」这类框架看不见的错误。<br>三条路径：**通过**（一致 → 注册单元并接客，代次只 +1）/ **不一致**（不接客 → 回退 → 旧主重新装载）/ **旧主没给摘要**（跳过对账、钩子零调用，退化路径不能被挡住）。<br>判据：`HandoffVerifyCrossServerTest` 3 条（真两进程 + 真库 + 真控制面，摘要模式由 `-Dcrossserver.test.digestMode=honest\|liar\|none` 控制）。<br>1:1 敏感性：去掉 `coordinator.revertHandoff` → 回退用例红；新主忽略对账结论照样接客 → 通过用例红；对账不通过仍注册单元 → 「不得打出 `crossserver.shard.loaded`」的日志断言红（客户端抓不到：回退已把租约拿走，router 的归属校验先回 `NOT_OWNER`）。<br>**顺带挖出并修掉 2 个真缺陷**：<br>1) 事件名含下划线违反 `Logs.checkEvent` 的「小写点分」契约，日志调用直接抛 `IllegalArgumentException` 把巡检线程打死（用例表现为超时）—— 统一改成 `crossserver.shard.flush.failed` 这类点分形式；<br>2) 交接完成后旧主手里一组不剩，而「空租约表仍判过期」+「空分片心跳不推进续租时钟」让它被误自裁、`onLocallyFenced` 把已 `UNLOADED` 的槽也忘掉，于是对命名了组的请求从 `NOT_OWNER` 退化成 `VERSION_MISMATCH`（游戏服只对 `NOT_OWNER` 刷新路由 ⇒ 永远打到旧进程）—— `LeaseRegistry.leaseStaleLocally` 空表直接不算过期，`CrossShardCoordinator` 空分片心跳后 `markRenewOk` |
 | **交接（手工切主）端到端** | **已完成**（2026-12-10） | `crossserver/.../SwitchoverCrossServerTest`：两真进程 + 真库 + 真控制面。断言顺序即真实时序：① 切主请求被接受且**只**置 `MIGRATING`（代次不推进）；② 原主下一次续租收到 `DRAIN` → 停接客（调用变 `NOT_OWNER`）；③ 刷库上报后租约交给新主且**代次 +1**、原主那把消失；④ 新主装载并开始服务；⑤ 另一组不受影响；⑥ 原主进程仍活着（只不服务那一组）。<br>**挖出并修掉 2 个真缺陷**：<br>1) `ShardedCrossServerRouter` 在版本槽 `UNLOADED` 时回 `VERSION_MISMATCH` —— 交接把某版本最后一组切走后，原主立刻回「已卸载」，而游戏服只对 `NOT_OWNER` 刷新路由 ⇒ 只能等后台 30 秒刷新；改为 `NOT_OWNER`（「本进程根本没这个版本」仍是 `VERSION_MISMATCH`）。<br>2) `JdbcShardLeaseStore` 续租时只认**承载方案**里的 owner —— 切主后方案没重发，新主下一次续租被拒并被 `FENCE`，**交接做废**；改为「本节点已持有且代次 ≥ 方案的代次」时允许续租（方案=意图，租约=事实，事实上限可以更高；原主仍抢不回来）。<br>敏感性：改回 `VERSION_MISMATCH` → 路由用例与交接用例各红一条；去掉续租例外 → `holderAfterHandoffShouldStillRenewEvenIfPlanStillNamesTheOldOwner` 红 |
+| **四进程端到端（控制面 + 两跨服宿主 + 游戏服路由）** | **已完成**（2026-12-11） | `crossserver/.../FourProcessEndToEndTest`：四个**独立 JVM**全起真进程（`WarZonePublishProcess` 控制面 + 两台 `CrossServerBootstrap` + `GameServerCrossCallProbe` 游戏服），游戏服侧走**与生产同一装配路径**（`CrossServerRouterGateway`：`PeerWarZoneFeed` → 战区快照 → 组快照 → 承载方案 → 节点目录），热路径零控制面 RPC。断言：① 两个宿主是不同 pid、各自只装自己那组；② 游戏服按方案把两组分别打到 A / B，负载原样回来；③ 手工切主后被点名的组由 A 回 `NOT_OWNER`（拒绝码原样透传，网关不吞成 `FAILED`）；④ 网关只在 `NOT_OWNER` 上触发刷新、1 秒内最多一次，**绝不自动重发原请求**（非幂等操作）；⑤ 刷新后同一组打到 B 且代次 > 切主前；⑥ 另一组不受牵连、原主进程仍活着。<br>**挖出并修掉 1 个真缺陷**：`PlacementControlService` 的刷库上报 / 应急强切 / 回退三条改主路径只改了**租约**，没按设计 §4.2 第 3 步**重发承载方案** —— 游戏服刷新后读到的方案仍写着旧主，表现为「切主成功，但流量永远回不来」（`LeaseWatchdog` 的自动接管路径本来就有重发，手工路径漏了）；三条路径统一走 `republishFailure(...)`，重发失败时把「方案重发失败、路由不会自动刷新」原样写进响应 `message`。<br>敏感性：把 `republishFailure` 短路成 `Optional.empty()` → `PlacementControlHandoffRepublishTest` 两条全红（读回方案仍指 `cross-1`）；恢复后 `crossserver` 合计 **72 条全绿**、`server-rpc` **255 条全绿**、`mainserver` 跨服/战区相关 **87 条全绿** |
 | 跨服侧三通道回源（`PeerGameServerGateway`） | **已完成**（2026-12-10） | `crossserver`：`GameServerEndpoint` / `GameServerEndpoints` / `PeerGameServerGateway` / `MailDelivery`；`WarZoneUnitContext.gateway()` 把网关递到玩法；配置键 `gameServer.zone.<id>` / `gameServer.default`（写错启动期报错）。通道 A 走 `user.mail.deliver`（`DELIVERED`/`DUPLICATE`/`REJECTED`/`UNREACHABLE`，**不可达不抛异常**、**DUPLICATE 算已结算**）；通道 B 走任意 operation（对端拒绝 → future 异常完成并带原因码，**超时不折成成功**）；通道 C 短超时可丢。用例：`PeerGameServerGatewayTest` 12 条（**起真 gRPC 对端**）+ `GameServerEndpointsConfigTest` 5 条；三次 1:1 敏感性（把不可达当已投递 / 不区分 `DUPLICATE` / 把 `gameServer.*` 解析放到问题汇总之后，各只红对应的一条或两条）。`crossserver` 合计 **71 条全绿**（含 9 条真库用例） |
 
 **结论**：P4 的五项基础设施（发行、游戏服路由、回源三通道的两个方向、GM 工作台含页面、
-承载/租约真实库契约）已经可用；只剩**真实多 JVM 端到端**（要同时起控制面进程 / 跨服宿主 /
-游戏服路由并注册多台节点），不属同一批改动。
+承载/租约真实库契约）已经可用；**真实多 JVM 端到端**（控制面进程 / 两跨服宿主 / 游戏服路由同时独立起进程）已于
+2026-12-11 补齐（见 `FourProcessEndToEndTest`）。
 
 - **改动范围**：
-  - 新建模块 `platform/crossserver`（挂入 `platform/pom.xml` `<modules>`，写 `module-info.java` 与 `README.md`）。
+  - 新建模块 `game-platform/crossserver`（挂入 `game-platform/pom.xml` `<modules>`，写 `module-info.java` 与 `README.md`）。
   - 核心类：
     - `CrossServerHost` / `CrossServerHostConfig`（未知键报错、无 slf4j 绑定拒绝启动、支持多 `purpose` + `nodeId` + `role` + `nodePools`）；
     - `CrossFeatureModule` / `WarZoneUnit` / `WarZoneUnitContext` / `FeatureLifecycleType`；
@@ -615,11 +616,11 @@ ALL=cross-core-1;GROUP=0@cross-vip-1;ZONE=1-100@cross-1
 ### P4：游戏服多路路由网关、实时入队与 GM 工作台（`mainserver` + `gm` + `gm-web`）
 
 - **改动范围**：
-  - `platform/mainserver`：
+  - `game-platform/mainserver`：
     - 新增 `CrossServerRouterGateway`（多 `purpose` × 多节点本地缓存路由 + 按 `nodeId` 复用 `PeerCallClient` + 收到 `NOT_OWNER` 限频触发路由刷新）；默认关闭（未配 `-D` 时只打 INFO，不阻塞启动）；
     - 在 `mainserver` 的 `PeerService` 注册通道 A 入站（`user.mail.deliver`，落 `user_z<originZoneId>.user_mail`）与通道 B 入站（`user.cross.action`，经 `UserSerialDispatch.post(userId, ...)` 入用户 Actor 执行并返回 `COMMITTED` / `REJECTED` / `USER_OFFLINE`）；
     - 严守 `mainserver` 无事务约定。
-  - `platform/gm` & `platform/gm-web`：
+  - `game-platform/gm` & `game-platform/gm-web`：
     - 新增 `com.zyd.game.gm.warzone` 控制器与服务：规则登记、预览生成、局部微调预览、承载落点预览、审批发布、节点与租约状态视图、手工 `switchover` / `failover --force`（全部写入 `gm_audit_log`）；
     - `gm-web` 新增战区与跨服分片管理页面并同步构建 `dist/`（过 `GmWebBundleTest`）。
 - **多 JVM 端到端验收（必跑）**：
@@ -655,8 +656,8 @@ ALL=cross-core-1;GROUP=0@cross-vip-1;ZONE=1-100@cross-1
 7. **禁止 `{@link}` 指向尚未创建的类**：分步落地时先用 `{@code}`，等类建好再改 `{@link}`，否则 `mvn install` 的 doclint 会失败。
 8. **全局禁用 `synchronized`**：一律用显式 `ReentrantLock`，并在注释写清它与哪条路径互斥。
 9. **禁止 `System.out.println` 打业务日志**：日志统一走 SLF4J / `LogSink` 结构化事件；仅协议输出行（如 `READY` / `STOPPED`）允许直写流，且必须写注释说明理由。
-10. **严格禁止旧工程痕迹**：`platform/**` 下的源码、注释、文档、SQL、文件名中，严禁出现任何源自旧参考工程的包名、产品名、公司名、原工程归属措辞或内网 IP（具体禁用列表与验收扫描命令见仓库根 `copilot-instructions.md` §一·二，收尾前必须确认两条扫描命令命中数均为 **0**）。
-11. **许可证红线**：新建 `platform/crossserver` 不得引入未声明 `<licenses>` 或 GPL-2.0-only 依赖（如 MySQL Connector/J）；版本统一放在 `platform/pom.xml` 的 `<dependencyManagement>`，子模块只声明选了谁与理由，不写 `source`/`target`，不覆盖 `annotationProcessorPaths`。
+10. **严格禁止旧工程痕迹**：`game-platform/**` 下的源码、注释、文档、SQL、文件名中，严禁出现任何源自旧参考工程的包名、产品名、公司名、原工程归属措辞或内网 IP（具体禁用列表与验收扫描命令见仓库根 `copilot-instructions.md` §一·二，收尾前必须确认两条扫描命令命中数均为 **0**）。
+11. **许可证红线**：新建 `game-platform/crossserver` 不得引入未声明 `<licenses>` 或 GPL-2.0-only 依赖（如 MySQL Connector/J）；版本统一放在 `game-platform/pom.xml` 的 `<dependencyManagement>`，子模块只声明选了谁与理由，不写 `source`/`target`，不覆盖 `annotationProcessorPaths`。
 
 ### 11.3 数据库、协议与测试红线
 12. **事务边界不可越线**：跨服高频玩家交互代码（`WarZoneUnit` 业务读写）**禁止**调用 `Jdbc.inTransaction`；仅控制面与极低频分片切换/归档允许受控短事务，且事务内严禁夹带 RPC 调用。

@@ -129,7 +129,7 @@ public final class ServerLauncherProbe {
             } else if (arg.startsWith("--hold-seconds=")) {
                 holdSeconds = Integer.parseInt(arg.substring("--hold-seconds=".length()).trim());
             } else if (arg.startsWith("--extra-proto=")) {
-                // 多个自有协议面用 ';' 分隔（一个协议面一个目录，见 platform/proto/README.md）。
+                // 多个自有协议面用 ';' 分隔（一个协议面一个目录，见 game-platform/proto/README.md）。
                 for (String part : arg.substring("--extra-proto=".length()).split(";")) {
                     if (!part.isBlank()) {
                         extraProtoDirs.add(Paths.get(part.trim()));
@@ -813,8 +813,8 @@ public final class ServerLauncherProbe {
         System.err.println("  --hold-seconds       登录后保持运行若干秒再关服（>60 可覆盖一轮区服热更；缺省 0）");
         System.err.println("  --extra-proto        本工程自有协议目录（含 ds/ 与 mapping/；追加到外部协议之后）。");
         System.err.println("                       多个协议面用 ';' 分隔；目录按消费方 Java 包摆，例如");
-        System.err.println("                       platform/proto/com/zyd/game/gameserver/user 与 .../user/mail");
-        System.err.println("  --handshake-ds       配置握手的描述符集（platform/proto/com/zyd/game/gameserver/module/activity/ds/config_handshake.ds）；"
+        System.err.println("                       game-platform/proto/com/zyd/game/gameserver/user 与 .../user/mail");
+        System.err.println("  --handshake-ds       配置握手的描述符集（game-platform/proto/com/zyd/game/gameserver/module/activity/ds/config_handshake.ds）；"
                 + "给了才会跑第 3 步判据");
         System.err.println("  --flow               full（缺省，完整链路）| target（只登录并等人来踢，用于跨进程验证）");
         System.err.println("  --account            测试登录账号（缺省 " + ACCOUNT + "；跨进程验证的两个进程必须用不同账号）");

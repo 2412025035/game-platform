@@ -1,6 +1,6 @@
 # 部署 mainserver（自有引擎）
 
-本文回答一件事：**把 `mainserver` 跑在 `platform/engine` 上需要准备什么**。
+本文回答一件事：**把 `mainserver` 跑在 `game-platform/engine` 上需要准备什么**。
 它不解释「为什么这么设计」（见 `engine-migration-step2.md`），只给「照着做就能跑」的清单。
 
 **现状**：只有自有引擎，没有「选引擎」参数；`ServerLauncher` 忽略命令行参数。
@@ -12,7 +12,7 @@
 
 | 类别 | 文件 | 谁读 |
 |---|---|---|
-| 引擎配置 | `engine.yaml` / `observer.yaml` / `extension.yaml` / `handler.yaml`（+ 可选 `transport.yaml`） | `platform/engine`（`-Dcom.zyd.game.engine.configPath`） |
+| 引擎配置 | `engine.yaml` / `observer.yaml` / `extension.yaml` / `handler.yaml`（+ 可选 `transport.yaml`） | `game-platform/engine`（`-Dcom.zyd.game.engine.configPath`） |
 | 业务配置 | `msConfig.xml` + `msWorkspaceConfig.xml` | 本模块 `config/AppConfig`（`-Dcom.zyd.game.mainserver.configPath`） |
 | 协议描述符 | `proto_desc_set/` + `proto_mapping/` | 引擎的 PB 处理器（两个 `-D`） |
 | 日志 | `log4j2.xml` | log4j2（`-Dlog4j.configurationFile`） |
@@ -48,7 +48,7 @@ jdbc:mysql://<host>:3306/<db>?permitMysqlScheme=true
 ```
 
 换回 MySQL 原生驱动：把 `mysql-connector-j-*.jar` 放进发行根 `lib/`，改上面两处类名，重启。
-理由与实测矩阵见 `platform/docs/user-guide.md` §驱动。
+理由与实测矩阵见 `game-platform/docs/user-guide.md` §驱动。
 
 ## 2. 目录布局
 
@@ -145,13 +145,13 @@ admin:
 ### 3.5 `transport.yaml`
 
 不写即可（默认走 `engine.yaml` 的 `tcpServerPort`）。要多端点（TCP + UDP/KCP）时见
-`platform/docs/user-guide.md` §3.3。
+`game-platform/docs/user-guide.md` §3.3。
 
 ## 4. 七个 `-D`（外部部署用；IDE 零参数可起）
 
 以下是**外部部署**的写法（显式 `-D` 优先于模块自带默认值）。其中两个 proto 路径在未显式传时
 会从 `msConfig.xml` 的 `ProtoDescSetPath` / `ProtoMappingPath` 读取（模块自带的默认值指向
-`platform/proto`，两个池递归扫 `.ds` / `.xml`）；外部部署仍建议显式传，避免部署根里的 XML
+`game-platform/proto`，两个池递归扫 `.ds` / `.xml`）；外部部署仍建议显式传，避免部署根里的 XML
 与启动脚本各说一套。
 
 ```powershell
@@ -311,7 +311,7 @@ GM → mainserver 都用同一套互调机制（`server-rpc` 的 `peer` 协议�
 
 **服务器只校验自己读的字段**（id 正整数、名字非空、子类 1/2/3、上下架 0/1、两个上限非负、
 同一类型的 id 不重叠），类型 / 必填 / 枚举由导出期（Luban schema）负责。依据与取舍见
-`platform/docs/config-strategy.md` §8.2 与 §14.4。
+`game-platform/docs/config-strategy.md` §8.2 与 §14.4。
 
 **这两张表就是物品定义的来源**：`JsonlItemCatalog` 把它们接成 `ItemCatalog`，
 `UserItemService` 的发放 / 扣减按它校验。语义只映射已确认的部分 ——
@@ -448,8 +448,8 @@ GM 发信只写 `platform_gm`.`user_mail_outbox` 一行，**不碰库存、也�
 离线投递器 `MailOutboxDeliverMain` 按 `userId → 原始区号 → user_z*` 把它落到玩家分片
 （`user_z<originZoneId>.user_mail`）；玩家点「领取」时游戏服才加物品
 （命令身份 `mail:<userId>:<mailId>`，由 `user_item_command` 判重）。协议在
-`platform/proto/com/zyd/game/gameserver/user/mail/mail.proto`（cmd `90_2_0/1/2` = 列表 / 标记已读 / 领取），
-表结构见 `platform/db/schema/20-user_z.schema.sql`（玩家分片）与 `schema/13-platform_gm.schema.sql`（outbox），
+`game-platform/proto/com/zyd/game/gameserver/user/mail/mail.proto`（cmd `90_2_0/1/2` = 列表 / 标记已读 / 领取），
+表结构见 `game-platform/db/schema/20-user_z.schema.sql`（玩家分片）与 `schema/13-platform_gm.schema.sql`（outbox），
 清单见 `docs/database-schema.md` §4.6f。
 
 **投递是运维步骤，不会自动发生**：GM 写完 outbox 后，邮件仍在 GM 库里。要用
@@ -555,12 +555,12 @@ reload_tables check <目录或 zip>      只校验
 **产物怎么来**（在开发机上）：
 
 ```powershell
-cd platform
+cd game-platform
 java -cp "tools\config-export\target\classes;<依赖>" com.zyd.game.config.export.LubanExportMain `
      --luban="<Luban.exe>" --conf="export\luban\luban.conf" --out="common_conf\server"
 ```
 
-完整参数与加表流程见 `platform/export/luban/README.md`。产物目录是 `platform/common_conf/server`，
+完整参数与加表流程见 `game-platform/export/luban/README.md`。产物目录是 `game-platform/common_conf/server`，
 部署时整目录拷到 `<deploy>\config\content`。
 
 ### 4.6 第十三个 `-D`（可选）：actor 额度扩容落库（`com.zyd.game.permitExpansionLogConfigPath`，2026-12-08）
@@ -804,6 +804,6 @@ import **0 行**、`dependency:tree` 里不再有 `com.legacy.game:pjc5-*`、`Mi
 ## 10. 这份文档的边界
 
 - 只覆盖**单进程、TCP** 的部署。多端点（UDP/KCP）、TLS、每会话密钥见
-  `platform/docs/user-guide.md` §3.3 与 `engine/copilot-instructions.md` §十九。
-- 不覆盖 windowbench 压测端的连法（见 `platform/docs/user-guide.md` §6）。
+  `game-platform/docs/user-guide.md` §3.3 与 `engine/copilot-instructions.md` §十九。
+- 不覆盖 windowbench 压测端的连法（见 `game-platform/docs/user-guide.md` §6）。
 - 已知差异表是**当前状态**，不是设计目标；补齐某一项要单独排期（例如给引擎加直接内存访问器属 engine 模块）。

@@ -17,7 +17,7 @@ import java.nio.file.Path;
  * 现有两种模式（{@code pingpong} / {@code lane}）都是"<b>一请求一响应、串行等</b>"，
  * 而 UDP 的真实用途是<b>帧同步</b>与<b>状态同步</b>：客户端<b>不等响应</b>，
  * 服务端<b>按固定帧率广播</b>。两种负载的差别是量级级的 ——
- * 实测 5% 丢包下串行往返崩塌 332 倍（{@code platform/windowbench/copilot-instructions.md} §十一·三），
+ * 实测 5% 丢包下串行往返崩塌 332 倍（{@code game-platform/windowbench/copilot-instructions.md} §十一·三），
  * 那不是 UDP 的代价，而是"串行等响应"这个模型的失真。
  *
  * <h2>两种语义共用一套帧，只在"客户端要不要补帧"上分道</h2>

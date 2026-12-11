@@ -5,7 +5,7 @@
 
     <parent>
         <groupId>com.zyd.game</groupId>
-        <artifactId>platform</artifactId>
+        <artifactId>game-platform</artifactId>
         <version>1.0.0</version>
         <relativePath>../../pom.xml</relativePath>
     </parent>
@@ -21,7 +21,7 @@
 
       它是「人坐在开发机或跳板机上点几下」的工具：跑完就退出，不由游戏服调用，也不随发布件
       进生产环境（要随发布件到生产机执行的脚本在 ops-toolkit，判据见
-      platform/docs/development-index.md 里 tools/ 的说明）。
+      game-platform/docs/development-index.md 里 tools/ 的说明）。
 
       ## 为什么没有 module-info.java
 

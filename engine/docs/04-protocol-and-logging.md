@@ -82,9 +82,9 @@ classpath 上，而且不该让自有模块依赖一个"最终会被删掉的模
 1. **`CmdPbCodecs` / `CmdPbMessageMapping` 是包内可见的服务端内部件**：两者都是
    `final class`（**没有** `public`），签名绑在 `MyByteBuffer` / `MessageCreator` /
    `AbstractCmdPb*Request` 上 —— 它们是服务端入站/出站的编解码注册表，不是客户端 API。
-2. **`platform/windowbench` 不依赖 engine**：其 pom 的依赖是 actor / base-util / proto / slf4j /
+2. **`game-platform/windowbench` 不依赖 engine**：其 pom 的依赖是 actor / base-util / proto / slf4j /
    log4j / netty 显式模块 / junit；全仓
-   `platform/windowbench/src` 对 `CmdPb*` **零引用**（旧引擎名只出现在注释里）。
+   `game-platform/windowbench/src` 对 `CmdPb*` **零引用**（旧引擎名只出现在注释里）。
    （2026-10-26：`dbconnector` 已删除 —— 它没有声明许可证，且会传递引入 GPL-2.0 的 mysql 驱动；
    它唯一的作用「解密配置里的数据库口令」由 `fleet/WorkspacePasswordCipher` 承接。
    `protobuf3-wrapper` 同样已删除，改由自有模块 `com.zyd.game:proto` 提供编解码。）
@@ -113,7 +113,7 @@ engine 用例里的 `CmdPbWireFormatTest.withoutSeqFrame` = `putPrefixedString(c
 与 `client/EngineWebSocketRoundTripTest`（1 条：真实 WebSocket 一跳，真客户端 + 照抄本模块
 `WebSocketChannelInitializer` 的管线，最后一环用 engine 真实编解码）。
 踩到的两个坑（自建 proto 测试样例污染进程级池、WS 帧内容是 direct buffer 被
-`MyByteBuffer.array()` 拒绝）写在 `platform/windowbench/copilot-instructions.md` §八 —— 只写一处。
+`MyByteBuffer.array()` 拒绝）写在 `game-platform/windowbench/copilot-instructions.md` §八 —— 只写一处。
 
 ---
 

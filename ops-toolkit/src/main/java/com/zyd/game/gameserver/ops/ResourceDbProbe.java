@@ -41,7 +41,7 @@ import java.util.regex.Pattern;
  *   <li>{@code Resource_CipherPwd=true} 时由 {@code PwdCrypt} 解密，本类不打印密文也不打印明文。</li>
  * </ul>
  *
- * <p><b>用法</b>（在 {@code platform} 目录，classpath 见 {@code target/cp.txt}）：
+ * <p><b>用法</b>（在 {@code game-platform} 目录，classpath 见 {@code target/cp.txt}）：
  * <pre>
  *   java -cp "mainserver\target\classes;$(cat mainserver\target\cp.txt)" \
  *        com.zyd.game.gameserver.ops.ResourceDbProbe \

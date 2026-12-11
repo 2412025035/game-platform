@@ -26,7 +26,7 @@
      `NEW_CONN_BUFFER_*`、`ADMIN_RESPONSE_BYTE_BUFFER_INIT_LENGTH`、
      `SESSION_STATE_CHECK_SCHEDULER_*`）；
    - **新增守卫** `ConfigConstNoDeadEntriesTest`：`ConfigConst` 的每个 public static 常量
-     都必须在 `platform/**` 的源码里有调用点（1:1 敏感性验证：加一个没人用的常量 → 用例点名它）。
+     都必须在 `game-platform/**` 的源码里有调用点（1:1 敏感性验证：加一个没人用的常量 → 用例点名它）。
      注意该用例的注释里**不能写具体常量名当例子** —— 扫描会把注释也算成引用（实测踩到一次）。
    ~~`getTCPChannelWriteWorkersNum()` / `getTCPChannelWriteQueueLength()` /
    `enablePrintValidInput()` / `enablePrintDropInput()`~~ **已于 2026-10-13 删除**：
@@ -174,7 +174,7 @@
     **顺带踩到的语法坑**：段是**按八位组**写的，`192.168.1.1-192.168.1.3` 会被判成非法 IP
     （`split("\\.")` 出 7 段）并打 WARN —— 我第一版测试就写错了，是**测试错**不是代码错。
 11. **UDP 会话认领：设计已定稿（九条决策已拍板）；四批已全部落地（2026-10-15 / 10-16 / 10-19）**：
-    方案、证据与落地顺序见 `platform/engine/docs/udp-session-claim.md`；本文的结论摘要与
+    方案、证据与落地顺序见 `game-platform/engine/docs/udp-session-claim.md`；本文的结论摘要与
     "已实现 / 还没做"的清单见 §二十·七，D5 的机制见 §二十·十。
     **已落地**：`ServerContext.completeLogin`（= §二十一 的 D9）、`UdpClaimRegistry`
     （16 字节一次性凭证 + TTL + 签发会话没了即失效）、`udp.claimTimeoutMS`（默认 5000，
@@ -293,7 +293,7 @@
     它是"值必须递增"，不单独提供防重放 —— 防重放还需要两端约定会话级随机起点，见其类注释）。
     **未交付一：强类型 PB 分发 —— 复核后判定"不做"，理由是实测与事实（2026-12-07）**：
     - **没有对象可登记**：`ProtobufMappingPool` 只给"消息全限定名"，业务消息在运行期由
-      描述符池动态构造；全仓（`platform/` + `server/`）除 `FileDescriptorSet.parseFrom`（读 `.ds` 自身）
+      描述符池动态构造；全仓（`game-platform/` + `server/`）除 `FileDescriptorSet.parseFrom`（读 `.ds` 自身）
       之外**没有任何生成的 PB 类、也没有任何静态 `Parser`**。原方案"按 cmd 查静态
       `Parser<? extends MessageLite>`"在本仓库找不到注册对象。
     - **即使登记了也不会更快**：对外契约交给业务的是 `ProtobufMessage`（`getInt` / `putXxx` /
@@ -442,10 +442,32 @@
       **敏感性验证**（1:1）：把 `matchesSuperCredentials` 的 `!superAdminConfigured` 判断去掉
       （恢复 fail-open）→ `unconfiguredDisablesBothChannels`、`halfConfiguredSuperAdminIsDisabled` 红；
       还原后 6/6 绿。
+    - `CmdPbMessageHandler`（及两个子类）改为只依赖注入的窄能力（2026-12-11，第五片）。
+      基类原先持有 `GameServerEngine` 字段，但三个处理器里真正用到引擎的只有
+      `CmdPbWithSeqMessageHandler` 的**一处**：序号不匹配时 `getTransportManager().closeSessionAsyn(...)`。
+      现在字段换成一个动作 `Consumer<SessionIdentifier> closeIllegalSession`，proto 批次去重状态
+      `ProtoResourceLoadState` 也改为构造参数显式注入。
+      **为什么不另建接口**：能收窄的只有"关会话"这一个动作，`Consumer` 就是最窄形态；
+      再包一层 `CmdRuntimeView` 只是多一个类、多一条 import，不减少任何耦合（审计时试过这条路）。
+      反射契约照旧：3 参构造器 `(byte, boolean, GameServerEngine)` 保留，只在里面把
+      "引擎 → 两项能力"的取链做完（一行 lambda），真正的实现落在包内 6 参构造器
+      `(byte, boolean, ServerContext, CmdRequestDispatcher, ProtoResourceLoadState, Consumer<SessionIdentifier>)`
+      —— 与第四片 `AdminMessageHandler` 同一手法。
+      用例 `CmdPbHandlerEngineDecouplingTest`（3 条，不起引擎、不起线程、不 sleep）：
+      ① 两个子类的 3 参反射入口仍能取到（`getDeclaredConstructor(byte, boolean, GameServerEngine)`）；
+      ② 三个类连同基类的**整条继承链**上都没有 `GameServerEngine` 类型字段；
+      ③ 6 参窄构造器能在**只有 `ServerContext` 代理**时构造成功，且注入的关闭动作真的接到了字段上。
+      **敏感性验证**（两处注入，命中不同用例）：把基类引擎字段加回来 →
+      `handlersDoNotRetainEngineField` 红；让子类窄构造器把 `ServerContext` 强转回引擎 →
+      `narrowConstructorBuildsHandlersWithoutEngine` 红（`ClassCastException`）；还原后 3/3 绿。
+      **`AbstractInboundHandler` 不做（同批审计结论）**：它的 `server.` 命中 8 处**全部**是静态方法
+      入参（`dispatchFrames` / `processOneMessage`），没有实例字段可换；要收窄只能改静态方法签名，
+      那会连带改 4 个传输子类（TCP / WebSocket / KCP / UDP）的调用点，UDP/KCP 的派发路径跟着变 ——
+      收益为零、回归面最大，故不动。
     **约束（每一片都适用）**：`PackageStructureTest` 禁止新增**双向**跨包边（单向新增可以，但要在代码注释里说明理由）；每抽一个就跑一次全量用例，**不要一次抽完**（回滚成本会很高）。
     **为什么到此为止（2026-12-08 复核，证据）**：再往下抽需要改**处理器的构造契约**
     `(byte, boolean, GameServerEngine)` —— 它是跨模块的公开扩展点，不是内部细节：
-    `platform/engine-demo` 的 `DemoMessageHandler` / `BenchmarkMessageHandler` 就按这个签名被
+    `game-platform/engine-demo` 的 `DemoMessageHandler` / `BenchmarkMessageHandler` 就按这个签名被
     `MessageHandlerFactory.createInstance` 反射构造，`MessageHandlerFactoryConfig` 还允许在 YAML 里
     按类名登记外部处理器。改它 = 破坏外部实现（且失败形态是启动期
     `NoSuchMethodException`，对使用方是"升级后起不来"）。
@@ -453,7 +475,8 @@
     `protoResourceLoadState().beginBatch()` ×2），但把这三处抽掉**仍然**要在建处理器时传引擎 ——
     用例还是起引擎，**拿不到可验证的收益**。
     所以这条线在"不破坏公开扩展点"的前提下已经走完：`NewSessionHandler` / `SessionScheduler` /
-    `SessionManager` / `AdminMessageHandler` 四片已收窄，剩余三处（`MessageHandlerFactory` /
-    `CmdPbMessageHandler` / `AbstractInboundHandler`）的引擎引用**由反射契约与出站写决定**。
+    `SessionManager` / `AdminMessageHandler` / `CmdPbMessageHandler` 五片已收窄；
+    `AbstractInboundHandler` 已审计判定不做（见上）。剩余一处 `MessageHandlerFactory` 的引擎引用
+    **由反射契约决定** —— 它建处理器时必须传引擎，抽掉那 3 处用法后用例仍然要起引擎，拿不到可验证收益。
     **若将来一定要动**：先给 `MessageHandler` 加一个**新的**工厂方法/接口
     （例如 `HandlerFactory` 接口，旧构造器保留一个版本周期），再逐步迁移 —— 不要直接改签名。

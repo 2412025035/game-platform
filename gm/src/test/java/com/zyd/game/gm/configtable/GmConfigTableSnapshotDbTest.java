@@ -288,7 +288,7 @@ class GmConfigTableSnapshotDbTest {
         }
     }
 
-    /** 建表脚本路径：用例可能从 {@code gm/} 或 {@code platform/} 跑，两种都要能找到。 */
+    /** 建表脚本路径：用例可能从 {@code gm/} 或 {@code game-platform/} 跑，两种都要能找到。 */
     private static Path schemaScript() {
         Path cwd = Path.of(System.getProperty("user.dir", ".")).toAbsolutePath().normalize();
         List<Path> candidates = List.of(
@@ -303,7 +303,7 @@ class GmConfigTableSnapshotDbTest {
         throw new IllegalStateException("找不到建表脚本 " + SCHEMA_SCRIPT + "，试过：" + candidates);
     }
 
-    /** 真实产物目录 {@code platform/common_conf/server}。 */
+    /** 真实产物目录 {@code game-platform/common_conf/server}。 */
     private static Path resolveProductDir() {
         Path cwd = Path.of(System.getProperty("user.dir", ".")).toAbsolutePath().normalize();
         List<Path> candidates = List.of(

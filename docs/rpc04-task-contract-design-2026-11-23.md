@@ -7,7 +7,7 @@
 ## 1. 结论先说
 
 1. **RPC04 的原始前提已经不成立**：`UserSerializableRunnable`、`MyRequestExecutor`、
-   `DefaultLocalJobConsumeService`、`closeJobSession` 在 `platform/**` 的 `.java` 里
+   `DefaultLocalJobConsumeService`、`closeJobSession` 在 `game-platform/**` 的 `.java` 里
    **代码引用为 0**（只剩历史注释与 package-info 的说明）。也就是说：**当前没有任何远程用户任务**。
 2. 现有任务投递全是**进程内**：`UserSerialDispatch.post(userId, work)` 的链路是
    「该用户的 actor（首选）→ 该会话的 lane（回落）→ 返回失败码」。
@@ -293,6 +293,6 @@ B 侧 `已踢下线` + `LAUNCHER_TARGET_KICK_CLOSED true`；离线 id → `noRou
 ### 8.6 仍未做
 
 1. **不可丢操作**（发奖/补偿）：必须先有持久化与业务幂等，见
-   `platform-refactor-plan.md` §12.2。
+   `platform-refactor-plan-12-extension-roadmap.md` §12.2。
 2. **真实客户端**：配置握手的 cmd 与载荷已冻结，接入时只换外壳。
 3. **更细的路由维度**（按战区分组）：换一个 `UserCallRouter` 实现即可，协议与投递器不动。

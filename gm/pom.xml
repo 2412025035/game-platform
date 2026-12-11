@@ -13,10 +13,10 @@
   `bin/` 与包根；布局与理由见 `src/main/assembly/assembly.xml` 顶部注释；
   使用者步骤见 `tools/README.md`（它随包发出）。
 
-  ## 为什么 parent 是 spring-boot-starter-parent 而不是 platform
+  ## 为什么 parent 是 spring-boot-starter-parent 而不是 game-platform
 
   实测（证据：platform-results/2026-11-25_springboot-gm-probe/）：
-  platform 父 pom 把 slf4j-api 钉在 1.7.36、log4j2 钉在 2.17.2，而 Spring Boot 4.2
+  game-platform 父 pom 把 slf4j-api 钉在 1.7.36、log4j2 钉在 2.17.2，而 Spring Boot 4.2
   要求 slf4j 2.x；子模块导入 Boot BOM 不会覆盖父层钉值，解析出
   log4j-api 2.17.2 与 log4j-to-slf4j 2.26.1 的混搭，启动期直接
   NoClassDefFoundError: Could not initialize class org.apache.logging.log4j.status.StatusLogger
@@ -26,19 +26,19 @@
   抬到所有既有模块共用的新版本 —— 那是引擎与压测工具一起承担的升级。GM 只是新增模块，
   没有理由让它们跟着冒险。
 
-  **2026-12-01 更新：那条升级已经做了。** platform 父 pom 现在是
+  **2026-12-01 更新：那条升级已经做了。** game-platform 父 pom 现在是
   `slf4j-api 2.0.20` + `log4j2 2.26.1`（与 Boot 4.2 的 `log4j-to-slf4j 2.26.1` 对齐），
   所以「版本混搭导致启动期崩」这个障碍**已经不存在**。本模块**仍然保持 Boot 父 pom**，
   理由换成下面两条（不再是版本混搭）：
   ① 版本治理只有一处 —— Boot 管 Spring 全家桶，平台父 pom 管自有模块；两头都管就会漂移；
-  ② 回归需要重做一次启动验证（Boot 的 `spring-boot-starter-logging` 与 platform 的
+  ② 回归需要重做一次启动验证（Boot 的 `spring-boot-starter-logging` 与 game-platform 的
      `log4j-core` 谁提供 appender 配置要重新确认），属于独立批次，不夹在依赖升级里做。
 
   ## 代价（改这里之前先读）
 
-  1. GM 的第三方版本由 Boot 父层治理，platform 父层不再管它。反过来说：不要在这里
+  1. GM 的第三方版本由 Boot 父层治理，game-platform 父层不再管它。反过来说：不要在这里
      再单独钉第三方版本（除 Boot 没管到的），否则版本又散成两处。
-  2. GM 引用自有模块用 project.version，所以本 pom 的 version 必须与 platform 父 pom
+  2. GM 引用自有模块用 project.version，所以本 pom 的 version 必须与 game-platform 父 pom
      一致（当前都是 1.0.0）。不一致的表现是构建期「找不到 com.zyd.game:xxx:1.0.1」，
      守卫用例见 GmVersionAlignmentTest。
   3. 本模块不加 module-info.java：Spring Boot 与 JPMS 组合需要成片的 opens/requires，
@@ -66,7 +66,7 @@
     <description>
         GM 管理端后端：操作员身份与权限、预览与审批、操作审计（纯 API）。
         页面由 gm-web 独立部署；用户库存的写权限不在本模块
-        （见 docs/platform-refactor-plan.md 13.1 / 13.4）。
+        （见 docs/platform-refactor-plan-13-gm-and-item.md 13.1 / 13.4）。
     </description>
 
     <properties>
@@ -93,7 +93,7 @@
 
         <!-- 认证与授权：管理端不能自己拼一套会话/口令校验。
              **fail-closed**：没配操作员就拒绝启动，不存在「先上来再说」的默认账号
-             （见 docs/platform-refactor-plan.md 13.4）。 -->
+             （见 docs/platform-refactor-plan-13-gm-and-item.md 13.4）。 -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-security</artifactId>
@@ -101,7 +101,7 @@
 
         <!-- 数据访问层（JDBC 薄封装 + 连接池装配）。GM 只用它连**自己的**管理库
              （platform_gm：审计 / 审批 / 操作记录），不连用户库 —— 用户数据只经 RPC 取。
-             这条边界在 docs/platform-refactor-plan.md §13.1 里画过：gm → data-support 允许，
+             这条边界在 docs/platform-refactor-plan-13-gm-and-item.md §13.1 里画过：gm → data-support 允许，
              gm → mainserver/engine 不允许。 -->
         <dependency>
             <groupId>com.zyd.game</groupId>
@@ -120,7 +120,7 @@
 
         <!-- 进程间契约与客户端：GM 查用户物品时请求**用户所有者**，不直连玩家库。
              server-rpc 只带契约、codec 与通用互调层，不带 mainserver 的实现
-             （依赖方向见 docs/platform-refactor-plan.md §13.1）。 -->
+             （依赖方向见 docs/platform-refactor-plan-13-gm-and-item.md §13.1）。 -->
         <dependency>
             <groupId>com.zyd.game</groupId>
             <artifactId>server-rpc</artifactId>

@@ -103,7 +103,7 @@ public final class CmdWireFixture {
      * cmd 映射的 XML 内容（与 {@code protobuf-mapping} 插件生成的格式同构）。
      * <p>
      * 刻意不写注释：映射文件由 {@code ProtobufMappingPool} 解析，而仓库里踩过
-     * "XML 注释里出现连续两个减号导致解析失败"（见 {@code platform/engine/copilot-instructions.md}）
+     * "XML 注释里出现连续两个减号导致解析失败"（见 {@code game-platform/engine/copilot-instructions.md}）
      * —— 少写注释就少一个踩点。
      */
     public static String mappingXml() {

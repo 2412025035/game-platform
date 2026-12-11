@@ -17,7 +17,7 @@ import com.zyd.game.gameserver.InfrastructureBootstrap;
 import com.zyd.game.gameserver.config.AppConfig;
 
 /**
- * A 步探针：用<b>自有引擎</b>（{@code platform/engine} 的 {@link GameServerEngine}）起一次
+ * A 步探针：用<b>自有引擎</b>（{@code game-platform/engine} 的 {@link GameServerEngine}）起一次
  * 「生命周期桥 + 基础设施 9 段 + 传输」，回答一个问题 —— 桥接在自有引擎下成不成立。
  *
  * <p><b>为什么是独立进程而不是测试样例</b>：基础设施里有一批静态单例（{@code MyResourceRoot}、

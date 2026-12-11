@@ -65,6 +65,7 @@
 >   与改造前**逐字节一致**；`--server-compression=true` 才是服务端出站压缩。
 >   两者**必须分两组对照跑**（见 `windowbench/docs/04-own-engine-baseline.md` 十一·四），
 >   否则"服务端压了"与"客户端压了"的收益会混在一个数字里，谁都说不清。
+>   1:1 敏感性：把 `GameServerConnection` 的默认阈值 `0` 改成 `512` → `defaultKeepsUplinkByteIdenticalToLegacy` 红（`expected.length=4105 actual.length=44`）；把 `compressionYamlLines()` 的关闭守卫删掉 → `compressionSectionIsAbsentWhenServerCompressionIsOff` 红。还原后两文件 SHA256 与留底一致，`clean install` = 383 + 10，0 失败。
 > - 解压上限是常量 1 MB（`CompressedEnvelope.DEFAULT_MAX_PLAIN_BYTES`），不是配置键
 >   （可配 = 部署时少配一个键、保护静默失效）。
 > - **没有能力协商**：规则是"你发过 103 就得能收 103"。外部客户端必须两种都能解析。
@@ -419,6 +420,14 @@ C < B\* 之后再看利用率：
 
 **仍然没有的**：`onOutboundBytes` 不区分类型（要按类型拆就自己加标签），
 也不含下层开销 —— 需要的话在采集端用"网卡字节 − 本指标"反推 KCP/AEAD 的放大比例。
+
+**可直接跑的样例（2026-12-11）**：`engine-demo` 里的
+`com.zyd.game.engine.demo.metrics.RateLoggingMetrics` 把上面两条式子做成了代码 ——
+回调里只做 `AtomicLong` 累加（零分配、不拼串、不抛异常），另起一个 daemon 线程每秒打印
+「出口 / 压缩 / 灰度」三行；`RunEngine --metrics` 打开，**默认不注册**（未注册时仍是 `NOOP`，
+热路径零开销，基线与未接监控时逐字节可比）。它的压缩比口径与
+`windowbench/docs/04-own-engine-baseline.md` 一致：**窗口内没有压缩帧时打 `n/a`**，不是 `0.00x`
+（「没有压缩帧」与「压缩没效果（`1.00x`）」是两件事，混写会让人去查一个不存在的问题）。
 
 ## 八、双端改造清单与上线顺序（这条最重要）
 

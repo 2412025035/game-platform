@@ -67,7 +67,7 @@ public class GmWebBundleTest {
         assertTrue("build-info.json 里没有 sourcesHash：" + text, matcher.find());
 
         assertEquals("改了 frontend/src（或 package.json / vite.config / index.html / public/）"
-                        + "但没重新构建：在 platform/gm-web/frontend 下跑 npm run build 再提交 dist",
+                        + "但没重新构建：在 game-platform/gm-web/frontend 下跑 npm run build 再提交 dist",
                 matcher.group(1), sourcesHash(FRONTEND));
     }
 

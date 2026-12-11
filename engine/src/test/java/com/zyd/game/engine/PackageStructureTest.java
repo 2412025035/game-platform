@@ -70,7 +70,7 @@ public class PackageStructureTest {
      *
      * <p>
      * 为什么连 actor / windowbench / engine-demo 一起扫：这条规则是"自有代码的类型名不得带
-     * 外部的产品名前缀"，而"自有"的边界就是 {@code platform/} 下的模块，不是"engine 一个模块"。
+     * 外部的产品名前缀"，而"自有"的边界就是 {@code game-platform/} 下的模块，不是"engine 一个模块"。
      * 被改掉的那批类里 {@code EngineLogger} 在 engine-api —— 只扫 engine 会漏掉它，
      * 这正是"覆盖范围写窄了"的实例。
      */
@@ -318,7 +318,7 @@ public class PackageStructureTest {
      * 自有代码的类型名不得再带外部的产品名前缀：{@code MS}（两个英文词的缩写）与 {@code Ku}（外部那套的类名前缀）。
      *
      * <p>
-     * <b>触发条件</b>：{@code platform/} 是从外部的工程里长出来的，包名早已改成
+     * <b>触发条件</b>：{@code game-platform/} 是从外部的工程里长出来的，包名早已改成
      * {@code com.zyd.game.engine}，但类名还留着一批 {@code MS*} 前缀 ——
      * 2026-10-14 一次改完：{@code MSConfig} 是配置组件却看不出"配什么"，
      * {@code MSHelper} 只剩一个"从 Channel 取客户端 IP"的方法，{@code MSLogo} 是启动横幅。

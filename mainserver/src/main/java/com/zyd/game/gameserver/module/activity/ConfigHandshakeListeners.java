@@ -27,7 +27,7 @@ import com.zyd.game.protobuf.support.Message;
  * ③ 客户端重连时<b>带上自己缓存的版本</b>，服务端比对后才下发新内容。
  * 前两步已落地（见 {@code AdminHandler_ReloadConfig} 与 {@code PeerReloadOperation}），
  * 这一步的协议定义在
- * {@code platform/proto/com/zyd/game/gameserver/module/activity/config_handshake.proto}（自有协议面，不进外部工程）。
+ * {@code game-platform/proto/com/zyd/game/gameserver/module/activity/config_handshake.proto}（自有协议面，不进外部工程）。
  *
  * <h2>比对规则（四条，缺一条就会出现「客户端永远拿不到新内容」）</h2>
  * <ol>

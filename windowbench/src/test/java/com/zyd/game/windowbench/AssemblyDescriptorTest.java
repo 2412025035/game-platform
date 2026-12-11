@@ -205,7 +205,7 @@ public class AssemblyDescriptorTest {
      * 触发条件：在 Windows 上编辑 {@code src/main/dist/*.sh}（编辑器默认 CRLF），再打包分发。
      * 后果：shebang 变成 {@code #!/bin/bash\r}，Linux 上执行直接报
      * {@code /bin/bash^M: bad interpreter: No such file or directory}；而包内容、jar、权限位
-     * 看起来全都正常 —— 2026-12-01 在 WSL 上实测踩到，才补上这条（见 {@code platform/.gitattributes}）。
+     * 看起来全都正常 —— 2026-12-01 在 WSL 上实测踩到，才补上这条（见 {@code game-platform/.gitattributes}）。
      */
     @Test
     public void linuxLaunchScriptUsesLfLineEndings() throws IOException {
@@ -228,7 +228,7 @@ public class AssemblyDescriptorTest {
             }
         }
         assertTrue("Linux 启动脚本不能含 CR：CRLF 会让 shebang 变成 /bin/bash\\r，"
-                + "执行时报 bad interpreter。用 LF 重存（git 侧见 platform/.gitattributes）：" + withCr,
+                + "执行时报 bad interpreter。用 LF 重存（git 侧见 game-platform/.gitattributes）：" + withCr,
                 withCr.isEmpty());
     }
 

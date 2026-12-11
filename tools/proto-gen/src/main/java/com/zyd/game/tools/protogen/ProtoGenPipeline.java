@@ -233,14 +233,14 @@ final class ProtoGenPipeline {
             if (Files.isDirectory(dir.resolve("proto")) && Files.isRegularFile(dir.resolve("pom.xml"))) {
                 return dir;
             }
-            Path nested = dir.resolve("platform");
+            Path nested = dir.resolve("game-platform");
             if (Files.isDirectory(nested.resolve("proto")) && Files.isRegularFile(nested.resolve("pom.xml"))) {
                 return nested;
             }
             dir = dir.getParent();
         }
         problems.add(new ProtoProblem("--platform-root",
-                "无法自动定位 platform 根（需要同时含 pom.xml 与 proto/）；请显式传 --platform-root"));
+                "无法自动定位 game-platform 根（需要同时含 pom.xml 与 proto/）；请显式传 --platform-root"));
         return null;
     }
 }

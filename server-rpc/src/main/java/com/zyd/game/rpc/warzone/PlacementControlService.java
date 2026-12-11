@@ -205,6 +205,12 @@ public final class PlacementControlService {
             // 对账摘要：原主刷库完成时算出的状态摘要，随交接记到租约上，供新主校验。
             String digest = (String) request.getField(WarZoneProto.field(descriptor, "state_digest"));
             Optional<ShardLease> switched = leases.completeHandoff(key, epoch, clockMs.getAsLong(), digest);
+            // 设计 §4.2 第 3 步：切权与「发布新 placementVersion」必须一起发生 ——
+            // 游戏服的路由表读的是方案（OwnerNodeId + OwnerEpoch），不是租约；
+            // 只改租约会让刷新后的路由表仍然指向旧主，表现为「切主成功但流量永远回不来」。
+            String republishNote = switched.isPresent()
+                    ? republishFailure(key, switched.get(), "system:handoff")
+                    : "";
             Descriptors.Descriptor response = WarZoneProto.reportFlushedResponse();
             observer.onNext(DynamicMessage.newBuilder(response)
                     .setField(WarZoneProto.field(response, "accepted"), switched.isPresent())
@@ -212,7 +218,7 @@ public final class PlacementControlService {
                             switched.map(ShardLease::ownerEpoch).orElse(epoch))
                     .setField(WarZoneProto.field(response, "owner_node_id"),
                             switched.map(ShardLease::ownerNodeId).orElse(""))
-                    .setField(WarZoneProto.field(response, "message"), switched.isPresent() ? "ok"
+                    .setField(WarZoneProto.field(response, "message"), switched.isPresent() ? "ok" + republishNote
                             : "代次不匹配或该组不在 MIGRATING：原主可能已被判失联并切走，不要继续写")
                     .build());
             observer.onCompleted();
@@ -257,7 +263,9 @@ public final class PlacementControlService {
                     .setField(WarZoneProto.field(response, "state"),
                             switched.map(lease -> lease.state().name()).orElse(accepted ? "MIGRATING" : "ACTIVE"))
                     .setField(WarZoneProto.field(response, "message"), accepted
-                            ? (force ? "已强切（不等原主刷库）" : "已进入 MIGRATING：等原主 ReportShardFlushed")
+                            ? (force ? "已强切（不等原主刷库）"
+                                    + republishFailure(key, switched.orElseThrow(), operator)
+                                    : "已进入 MIGRATING：等原主 ReportShardFlushed")
                             : "代次不匹配、状态不允许或目标节点不可用");
             observer.onNext(builder.build());
             observer.onCompleted();
@@ -283,6 +291,10 @@ public final class PlacementControlService {
             String nodeId = (String) request.getField(WarZoneProto.field(descriptor, "node_id"));
             String reason = (String) request.getField(WarZoneProto.field(descriptor, "reason"));
             Optional<ShardLease> reverted = leases.revertHandoff(key, expectedEpoch, clockMs.getAsLong());
+            // 退回同样是一次改主：方案必须跟着退回，否则流量会一直打给对账失败的新主。
+            String republishNote = reverted.isPresent()
+                    ? republishFailure(key, reverted.get(), "system:handoff-revert")
+                    : "";
             Descriptors.Descriptor response = WarZoneProto.revertHandoffResponse();
             observer.onNext(DynamicMessage.newBuilder(response)
                     .setField(WarZoneProto.field(response, "accepted"), reverted.isPresent())
@@ -291,7 +303,8 @@ public final class PlacementControlService {
                     .setField(WarZoneProto.field(response, "owner_node_id"),
                             reverted.map(ShardLease::ownerNodeId).orElse(""))
                     .setField(WarZoneProto.field(response, "message"), reverted.isPresent()
-                            ? ("已退回给交接前的持有者（发起方 " + nodeId + "，原因：" + reason + "）")
+                            ? ("已退回给交接前的持有者（发起方 " + nodeId + "，原因：" + reason + "）"
+                                    + republishNote)
                             : "代次不匹配或没有可回退的原主（可能已被别的路径接管）")
                     .build());
             observer.onCompleted();
@@ -303,6 +316,24 @@ public final class PlacementControlService {
         }
     }
 
+    /**
+     * 改主之后把承载方案对齐到新的 (owner, epoch)。
+     *
+     * <p><b>为什么控制面必须自己重发</b>：游戏服的路由表来自方案（{@code OwnerNodeId + OwnerEpoch}），
+     * 不是来自租约。只改租约的话，旧主会一直收到请求并回 {@code NOT_OWNER}，游戏服刷新后读到的
+     * 仍是旧方案 —— 表现为「切主成功但流量永远回不来」。
+     *
+     * @return 成功时为空串；失败时返回要拼进响应的说明（不能假装切主完全成功）
+     */
+    private String republishFailure(ShardKey key, ShardLease lease, String operator) {
+        Optional<PlacementPublishResult> republished = publisher.republishOwner(key, lease.ownerNodeId(),
+                lease.ownerEpoch(), operator);
+        if (republished.isPresent() && republished.get().placementVersion() > 0) {
+            return "";
+        }
+        return "；但承载方案重发失败（" + (republished.isEmpty() ? "方案不存在或组不在方案里"
+                : republished.get().reason()) + "）：游戏服路由不会自动刷新";
+    }
     private static ShardKey keyOf(DynamicMessage request) {
         Descriptors.Descriptor descriptor = request.getDescriptorForType();
         return new ShardKey(

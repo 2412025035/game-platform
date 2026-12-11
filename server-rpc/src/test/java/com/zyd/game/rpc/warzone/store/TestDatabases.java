@@ -48,7 +48,7 @@ import java.util.Properties;
  * </ul>
  * 显式给了 {@code -Dwarzone.db.properties} 时仍<b>原样使用</b>它的 URL（老脚本不会变行为）。
  *
- * <p>属性键（都在仓库之外的文件里，见 {@code platform/docs/database-schema.md} §5）：
+ * <p>属性键（都在仓库之外的文件里，见 {@code game-platform/docs/database-schema.md} §5）：
  * {@code url} / {@code user} / {@code password} / {@code driver}；
  * 需要区服目录的用例会把 {@code url} 的库名换成 {@code platform_test_zone}（见 {@link #fixtureSchema()}）。
  *
@@ -81,13 +81,13 @@ public final class TestDatabases {
     private static final List<String> CONFIG_JDBC_PREFIXES = List.of("gm.audit.jdbc", "gm.params.jdbc",
             "gm.config-tables.jdbc", "gm.mail.jdbc");
 
-    /** 测试库名，与 {@code platform/db/test-fixtures/95-platform_test_zone.fixture.sql} 保持一致。 */
+    /** 测试库名，与 {@code game-platform/db/test-fixtures/95-platform_test_zone.fixture.sql} 保持一致。 */
     public static final String FIXTURE_DATABASE = "platform_test_zone";
 
     /** 战区库名：回退路径下 {@link #platform()} 会把 URL 的库名换成它。 */
     public static final String WARZONE_DATABASE = "platform_warzone";
 
-    /** 建表脚本文件名，与 {@code platform/db/test-fixtures/95-platform_test_zone.fixture.sql} 保持一致。 */
+    /** 建表脚本文件名，与 {@code game-platform/db/test-fixtures/95-platform_test_zone.fixture.sql} 保持一致。 */
     private static final String FIXTURE_SCRIPT = "95-platform_test_zone.fixture.sql";
 
     /** 战区建表脚本：{@code db/schema/} 下的幂等 DDL。 */
@@ -305,7 +305,7 @@ public final class TestDatabases {
                 props.getProperty("user"), props.getProperty("password"));
     }
 
-    /** 建测试样例结构（执行 {@code platform/db/test-fixtures/95-platform_test_zone.fixture.sql}），幂等。 */
+    /** 建测试样例结构（执行 {@code game-platform/db/test-fixtures/95-platform_test_zone.fixture.sql}），幂等。 */
     public static void ensureFixtureSchema() throws SQLException {
         Path script = fixtureScript();
         String sql;
@@ -398,7 +398,7 @@ public final class TestDatabases {
                 executeScript(connection, sql);
             } catch (SQLException e) {
                 throw new IllegalStateException("执行 " + WARZONE_SCHEMA_SCRIPT + " 失败（库=" + database + "）："
-                        + e.getMessage() + "；手工执行见 platform/docs/database-schema.md §5", e);
+                        + e.getMessage() + "；手工执行见 game-platform/docs/database-schema.md §5", e);
             }
             warzoneSchemaEnsured = true;
         } finally {
@@ -459,7 +459,7 @@ public final class TestDatabases {
             statement.execute("CREATE DATABASE IF NOT EXISTS `" + database + "` DEFAULT CHARACTER SET utf8mb4");
         } catch (SQLException e) {
             throw new IllegalStateException("建库 " + database + " 失败（账号没有建库权限？）：" + e.getMessage()
-                    + "；也可以先手工建库再跑，见 platform/docs/database-schema.md §5", e);
+                    + "；也可以先手工建库再跑，见 game-platform/docs/database-schema.md §5", e);
         }
     }
 
@@ -586,7 +586,7 @@ public final class TestDatabases {
             throw new IllegalStateException("-Dplatform.db.fixture.sql 指向的文件不存在：" + given);
         }
         Path cwd = Path.of(System.getProperty("user.dir", ".")).toAbsolutePath().normalize();
-        // 用例既可能从 platform/ 跑（IDE、手工 java），也可能从 platform/server-rpc/ 跑（Maven 模块目录），
+        // 用例既可能从 game-platform/ 跑（IDE、手工 java），也可能从 game-platform/server-rpc/ 跑（Maven 模块目录），
         // 两种都要能找到 —— 只认一种的结果是另一种下整类被静默跳过，而那看起来像「全绿」。
         List<Path> candidates = List.of(
                 cwd.resolve("db").resolve("test-fixtures").resolve(FIXTURE_SCRIPT),

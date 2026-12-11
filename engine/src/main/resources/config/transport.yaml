@@ -129,8 +129,8 @@
 #     10% 及以下丢包   -> 5000 就够（0 次 EXPIRED）
 #   所以：公网/弱网配 10s 起（按客户端实际重试预算算），别默认配 30s ——
 #   配大了的代价是"伪造源地址的人能占更久的未认领会话"。
-#   完整表格与读法见 platform/windowbench/docs/04-own-engine-baseline.md 十一·二·四。
-#   认领的协议形状见 platform/engine/docs/udp-session-claim.md。
+#   完整表格与读法见 game-platform/windowbench/docs/04-own-engine-baseline.md 十一·二·四。
+#   认领的协议形状见 game-platform/engine/docs/udp-session-claim.md。
 #
 # 【Linux-only 的两个内核能力（默认关闭）】—— 2026-10-27 实现，已在 WSL(Ubuntu, kernel 6.18) 上实测
 # reusePort: true —— 允许【同一端口绑多条 DatagramChannel】（SO_REUSEPORT）。

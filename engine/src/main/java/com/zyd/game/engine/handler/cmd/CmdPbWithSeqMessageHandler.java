@@ -12,6 +12,9 @@ import com.zyd.game.engine.api.message.MessageCreator;
 import com.zyd.game.engine.message.cmd.AbstractCmdPbWithSeqRequest;
 import com.zyd.game.engine.api.message.cmd.CmdPbResponse;
 import com.zyd.game.engine.message.cmd.CmdPbWithSeqMessageCreator;
+import com.zyd.game.engine.handler.ProtoResourceLoadState;
+import com.zyd.game.engine.api.session.SessionIdentifier;
+import java.util.function.Consumer;
 
 /**
  * 带序号Protobuf扩展消息处理器，处理带请求序号的Protobuf业务消息。
@@ -46,9 +49,25 @@ public class CmdPbWithSeqMessageHandler extends CmdPbMessageHandler<AbstractCmdP
 
 	private final CmdRequestDispatcher requestDispatcher;
 
+	/**
+	 * 反射入口：{@link com.zyd.game.engine.handler.MessageHandlerFactory} 按 {@code (byte, boolean, GameServerEngine)}
+	 * 精确查找构造器，<b>这个签名不能改</b>。它只负责「从引擎上取能力」，然后委托给下面。
+	 */
 	protected CmdPbWithSeqMessageHandler(byte type, boolean isProtobufInput, GameServerEngine server) {
-		super(type, isProtobufInput, server);
-		requestDispatcher = server.getExtensionManager().getRequestDispatcher(CmdRequestType.PROTOBUF);
+		this(type, isProtobufInput, server,
+			server.getExtensionManager().getRequestDispatcher(CmdRequestType.PROTOBUF),
+			server.protoResourceLoadState(),
+			session -> server.getTransportManager().closeSessionAsyn(session, SessionCloseReason.ILLEGAL_REQUEST, 0));
+	}
+
+	/**
+	 * 真正的构造实现：不碰引擎 —— 分发器、proto 批次状态、关非法会话动作都由参数显式注入。
+	 */
+	CmdPbWithSeqMessageHandler(byte type, boolean isProtobufInput, ServerContext server,
+		CmdRequestDispatcher requestDispatcher, ProtoResourceLoadState protoResourceLoadState,
+		Consumer<SessionIdentifier> closeIllegalSession) {
+		super(type, isProtobufInput, server, protoResourceLoadState, closeIllegalSession);
+		this.requestDispatcher = requestDispatcher;
 	}
 
 	@Override
@@ -63,7 +82,7 @@ public class CmdPbWithSeqMessageHandler extends CmdPbMessageHandler<AbstractCmdP
 		int serverSeq = recipient.nextRqstSeq();
 		if (serverSeq != request.getSeq()) {
 			EngineLogger.defaultLog.warn("<CmdPbWithSeqRequestHandler> request seq different! serverSeq={}, clientSeq={}, session={}", serverSeq, request.getSeq(), recipient);
-			this.engine.getTransportManager().closeSessionAsyn(recipient, SessionCloseReason.ILLEGAL_REQUEST, 0);
+			closeIllegalSession.accept(recipient);
 			return;
 		}
 		requestDispatcher.dispatch(request, recipient, inByteNum);

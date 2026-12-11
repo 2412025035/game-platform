@@ -67,7 +67,7 @@ public class StudioBundleTest {
         String built = matcher.group(1);
 
         assertEquals("改了 frontend/src（或 package.json / vite.config / index.html）但没重新构建："
-                        + "在 platform/tools/config-export/frontend 下跑 npm run build 再提交产物",
+                        + "在 tools/config-export/frontend 下跑 npm run build 再提交产物",
                 built, sourcesHash(FRONTEND));
     }
 

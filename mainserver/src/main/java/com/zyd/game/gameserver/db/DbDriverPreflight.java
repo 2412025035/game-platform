@@ -49,7 +49,7 @@ public final class DbDriverPreflight {
                     + "（建池走 HikariPools，不强制指定驱动类名）。这条 WARN 的剩余含义是"
                     + "「资源库里的驱动列与当前 classpath 不一致」（配置漂移）：建议把驱动列改成"
                     + "classpath 上实际存在的驱动名，或留空。\n"
-                    + "  详见 platform/docs/user-guide.md §驱动。";
+                    + "  详见 game-platform/docs/user-guide.md §驱动。";
 
     private DbDriverPreflight() {
     }

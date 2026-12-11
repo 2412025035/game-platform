@@ -17,7 +17,7 @@ import org.slf4j.LoggerFactory;
  *
  * <p><b>已知边界</b>：{@code INCR} 与 {@code EXPIRE} 是两条命令，中间进程崩溃会留下<b>不过期</b>的键
  * —— 下一次抢锁会一直失败（值 > 1）。要根治得用 Lua 原子脚本；现有调用点没有用到这把锁
- * （2026-11-19 实测 {@code platform} 内零调用），先保持与替换前一致的行为，别在这里悄悄改语义。
+ * （2026-11-19 实测 {@code game-platform} 内零调用），先保持与替换前一致的行为，别在这里悄悄改语义。
  */
 public class RedisLock {
 

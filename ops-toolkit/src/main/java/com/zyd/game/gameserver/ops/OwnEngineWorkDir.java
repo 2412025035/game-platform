@@ -164,7 +164,7 @@ final class OwnEngineWorkDir {
 
     /**
      * 与 {@link #applySystemProperties(Path, Path)} 相同，另外把<b>本工程自有</b>的协议资源
-     * （{@code platform/proto/com/zyd/.../<面>/} 下的 {@code ds/} 与 {@code mapping/}）追加到两个路径里。
+     * （{@code game-platform/proto/com/zyd/.../<面>/} 下的 {@code ds/} 与 {@code mapping/}）追加到两个路径里。
      *
      * <p><b>为什么要追加而不是替换</b>：外部工程产出的描述符集与映射表是 CmdPb 能解析
      * 登录等既有 cmd 的前提，我们的协议只是<b>多一份</b>；引擎侧的两个属性支持 {@code ;} 分隔的多路径
@@ -173,7 +173,7 @@ final class OwnEngineWorkDir {
      *
      * <p><b>为什么是列表而不是一个目录</b>：自有协议面已经不止一个（配置握手 {@code 90_1_0}、
      * 玩家邮箱 {@code 90_2_*}、登录 {@code 0_*}），目录按消费方 Java 包摆（见
-     * {@code platform/proto/README.md}），于是这里天然要接受多个目录。传单个目录的旧写法仍可用 ——
+     * {@code game-platform/proto/README.md}），于是这里天然要接受多个目录。传单个目录的旧写法仍可用 ——
      * 见上面那个重载。
      *
      * @param extraProtoDirs 每个都含 {@code ds/} 与 {@code mapping/}；空表 = 只用外部协议

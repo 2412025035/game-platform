@@ -124,7 +124,7 @@ gameServer.default=10.0.1.10:9200     # 可选：未列出的区服都投到它
 ## 7. 用例
 
 ```powershell
-mvn -B -o -pl crossserver test     # 71 条
+mvn -B -o -pl crossserver test     # 71 条（缺省跑 68 条：6 类真库用例整类跳过）
 # 九条真库用例（同进程 1 + 多进程 2 + 三进程 1 + 交接 1 + 交接一致性 1 + 交接对账 3）需要库，缺省跳过：
 mvn -B -o -pl crossserver test -Dwarzone.db.properties=%TEMP%\warzone-db.properties
 ```

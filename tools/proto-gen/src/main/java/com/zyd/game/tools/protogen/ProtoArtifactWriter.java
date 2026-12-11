@@ -59,7 +59,7 @@ final class ProtoArtifactWriter {
      *
      * @param spec         解析结果
      * @param raw          带 source info 的原始描述符集
-     * @param platformRoot platform 根目录（解析文件头 {@code @ds-out} 的相对路径用）
+     * @param platformRoot game-platform 根目录（解析文件头 {@code @ds-out} 的相对路径用）
      */
     static Plan plan(ProtoSpec spec, FileDescriptorSet raw, Path platformRoot) {
         Path dsPath = spec.dsOutRelative != null
@@ -87,8 +87,8 @@ final class ProtoArtifactWriter {
         StringBuilder sb = new StringBuilder(512);
         sb.append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
         sb.append("<!--\n");
-        sb.append("    由 platform/tools/proto-gen 依据 .proto 里的 @req / @req-oneway / @resp / @push\n");
-        sb.append("    注释生成，请勿手改：改协议后重新运行 proto-gen（用法见 platform/proto/README.md）。\n");
+        sb.append("    由 game-platform/tools/proto-gen 依据 .proto 里的 @req / @req-oneway / @resp / @push\n");
+        sb.append("    注释生成，请勿手改：改协议后重新运行 proto-gen（用法见 game-platform/proto/README.md）。\n");
         sb.append("-->\n");
         sb.append("<ProtoMapping>\n");
         sb.append("  <File file=\"").append(escape(spec.descriptorFileName))

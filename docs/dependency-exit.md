@@ -5,7 +5,7 @@
 
 ## 0. 为什么这件事是硬阻断
 
-`platform/` 的目标许可是 **AGPL-3.0 + 商业双许可**（见 `README.md` 的「许可」一节）。双许可的前提是
+`game-platform/` 的目标许可是 **AGPL-3.0 + 商业双许可**（见 `README.md` 的「许可」一节）。双许可的前提是
 「版权人能把同一份代码按商业条款再授权」，而**没有 `<licenses>` 声明的构件等于「保留所有权利」**
 —— 既不能按 AGPL 分发，也不能按商业条款分发。所以只要产物里还有这类构件，
 **发行包就不可对外分发**，这与代码写得好不好无关。
@@ -30,7 +30,7 @@
 | `com.legacy.counter:counterfacade` 1.0.27 | mainserver 直接声明 | 删掉依赖；自有 `counter` 包（`Counter` 端口 + `DbCounter`） | 自增是**单条 SQL**（`INSERT ... ON DUPLICATE KEY UPDATE Counter = IF(过期,0,Counter) + VALUES(Counter)`），过期即归零；从启动链摘掉改惰性（原先 `AccountDAO` 类初始化就取计数器，与 `initial()` 的先后取决于类加载顺序） |
 | `com.legacy.common:kumisc` 1.3.51 | mainserver 直接声明 | ID 生成 → 自有 `id` 包；`DestructService` → 删；`ReloadCommonStrategy` → 删 | 自毁倒计时**零回调注册**（触发后什么也不做）；reload v1 的**表驱动自动重载从未启动**（`ReloadManager.initial()` 没被调用），只剩手动 GM 命令。两者都删掉，理由见 §6 |
 | `com.legacy.common:kureload` 1.1.4 | mainserver 直接声明 | 随 reload 框架一起删 | 它的全部用处就是给 `ReloadManager` 做「tag → 可执行体」的注册表（含 `@KuReload` 注解反射） |
-| `com.legacy.nosql:redismoudle` 1.0.35 | mainserver 直接声明 | 删掉依赖；自有客户端层（**2026-11-19 并入数据层 `platform/data-support`**，包 `com.zyd.game.redis`：`RedisNode` / `JedisRedisNode` / `RedisManager` / `RedisLock`），配置读取留在 mainserver（`redis.RedisConfigLoader`）；底层直接用 Jedis 2.7.2（MIT） | 配置来源不变（`RedisSource` 表 + `redisresourceconf`，**2026-11-19 起由自有 `ScopedConf` 读**），节点表与连接池改成自有。**连带收益**：`mysql-connector-java 8.0.16`（GPL-2.0）不再经它传递进 mainserver 的运行期 classpath。证据：`platform-results/2026-11-18_redis-own-client/`（`LAUNCHER_OK`，6 个节点全部建池成功） |
+| `com.legacy.nosql:redismoudle` 1.0.35 | mainserver 直接声明 | 删掉依赖；自有客户端层（**2026-11-19 并入数据层 `game-platform/data-support`**，包 `com.zyd.game.redis`：`RedisNode` / `JedisRedisNode` / `RedisManager` / `RedisLock`），配置读取留在 mainserver（`redis.RedisConfigLoader`）；底层直接用 Jedis 2.7.2（MIT） | 配置来源不变（`RedisSource` 表 + `redisresourceconf`，**2026-11-19 起由自有 `ScopedConf` 读**），节点表与连接池改成自有。**连带收益**：`mysql-connector-java 8.0.16`（GPL-2.0）不再经它传递进 mainserver 的运行期 classpath。证据：`platform-results/2026-11-18_redis-own-client/`（`LAUNCHER_OK`，6 个节点全部建池成功） |
 | `com.legacy.common:dbconnector` 1.2.25 | mainserver 直接声明 | **编译与 test 作用域都已删除**；自有 `db` 包（`conf` / `crypto` / `config` / `group` / `runtime` / `DbNames`）。它同时带进来的 `com.legacy.common.resource`（`ResourceRoot` / `ResourceConf`）一起换掉 | 主源码树**零** `dbconnector` 引用（判据：`mainserver/src/main` 下 `Select-String dbconnector` 只命中注释里的历史叙述与配置值字符串）。三条 parity 用例的参照物已改成 **golden 向量**（`src/test/resources/golden/*.tsv`），所以 `mvn test` 也不再需要这个构件；生成方式与失效条件见 `docs/dbconnector-exit-plan.md` §15 |
 
 **协议层这两个退掉的连带收益**：`compat/EnginePbResponseSender` 里那层
@@ -98,7 +98,7 @@
 ## 5. 注意：`server/` 不在本工程范围内
 
 `server/db/**` 的迁移脚本、`server/pjc5-*` 的参考实现都在**另一个仓库**（不属于本工程），
-它们的许可证与本工程无关。本文件只统计 `platform/` 自己的依赖树。
+它们的许可证与本工程无关。本文件只统计 `game-platform/` 自己的依赖树。
 
 ## 6. 热更待重新设计
 
@@ -268,13 +268,13 @@ GM 工具发的是**引擎 admin 通道**（`AdminRequest`），而 `reload_prot
 |---|---|---|
 | 1 | **通知进程获取新配置、刷新进程内缓存** | **已做**：`reload_config`（两张表）+ 30 秒周期；`reload_proto`（协议资源） |
 | 2 | **让在线用户退出游戏**，重连时才会去拿新版本 | **已做**：`reload_config kick` —— 刷新成功后把在线用户全部踢下线（`config_updated` + 「游戏配置已更新，请重新登录获取最新内容。」） |
-| 3 | 客户端重连时**带上自己缓存的版本**，服务端比对后才下发新内容 | **已做（2026-11-23）**：协议放本工程自有协议面（`platform/proto/config_handshake/config_handshake.proto`，cmd `90_1_0`，包 `platform.cs.config`），服务端 `ConfigHandshakeListeners`，mock 客户端 `ConfigHandshakeClient`；端到端探针已跑通（见 §6.7a） |
+| 3 | 客户端重连时**带上自己缓存的版本**，服务端比对后才下发新内容 | **已做（2026-11-23）**：协议放本工程自有协议面（`game-platform/proto/config_handshake/config_handshake.proto`，cmd `90_1_0`，包 `platform.cs.config`），服务端 `ConfigHandshakeListeners`，mock 客户端 `ConfigHandshakeClient`；端到端探针已跑通（见 §6.7a） |
 
 **为什么第 3 步当初只做了服务端侧**（历史，已被 §6.7a 取代）：新增一条客户端命令原本要改外部工程的
 `.proto` 并重新生成 `.ds`（`proto_desc_set` / `proto_mapping`），那不是本仓库的产物。
 当时的判断是「在协议定下来之前，先把『服务端认为的版本是多少』变成可查的（`config_version`）」——
 这一步做对了：它让客诉「我拿到的是旧配置」在协议落地之前就能拆成「客户端没更新 / 服务端没刷 / 发布没生效」。
-最终的做法是**把协议定义挪进本工程**（`platform/proto/`），而不是等外部工程排期。
+最终的做法是**把协议定义挪进本工程**（`game-platform/proto/`），而不是等外部工程排期。
 
 **为什么第 2 步必须存在**（而不是「刷了缓存就行」）：玩家对象里的属性是从旧配置派生的
 （缓存表、派生值、战斗参数……）。只刷新进程缓存而不踢人，会让同一条会话里同时存在
@@ -314,14 +314,14 @@ GM 工具发的是**引擎 admin 通道**（`AdminRequest`），而 `reload_prot
 
 #### 6.7a 客户端握手（2026-11-23）：把协议定义挪进本工程，不再等外部 `.proto`
 
-用户 2026-11-23 拍板：**协议定义放 `platform/proto/`**（自有协议面，不碰外部工程），**mock 客户端自己写**。
+用户 2026-11-23 拍板：**协议定义放 `game-platform/proto/`**（自有协议面，不碰外部工程），**mock 客户端自己写**。
 于是「热更第 3 步」从「卡在外部工程排期」变成一次普通的协议落地。
 
 | 文件 | 内容 |
 |---|---|
-| `platform/proto/config_handshake/config_handshake.proto`（新） | `ConfigVersionEntry` / `ConfigHandshakeRequest` / `ConfigEntry` / `ConfigFamilyPayload` / `ConfigHandshakeResponse`，包 `platform.cs.config` |
-| `platform/proto/config_handshake/ds/config_handshake.ds`（新，构建产物入库） | `protoc` 26.1 生成；重跑字节不变（SHA256 `15BEAC6F…`） |
-| `platform/proto/config_handshake/mapping/config_handshake.xml`（新） | cmd `90_1_0` → req/resp；外部映射里 `90_*` 为 0 条（实测），属于本工程自留段 |
+| `game-platform/proto/config_handshake/config_handshake.proto`（新） | `ConfigVersionEntry` / `ConfigHandshakeRequest` / `ConfigEntry` / `ConfigFamilyPayload` / `ConfigHandshakeResponse`，包 `platform.cs.config` |
+| `game-platform/proto/config_handshake/ds/config_handshake.ds`（新，构建产物入库） | `protoc` 26.1 生成；重跑字节不变（SHA256 `15BEAC6F…`） |
+| `game-platform/proto/config_handshake/mapping/config_handshake.xml`（新） | cmd `90_1_0` → req/resp；外部映射里 `90_*` 为 0 条（实测），属于本工程自留段 |
 | `engine/.../handler/cmd/CmdPbMessageHandler.java` | 两个 `-D` 支持 `;` 多路径；**必须一次性 `loadFiles`**（描述符池整体替换） |
 | `mainserver/.../module/activity/config/GameplayConfigCache.java` | `snapshot(family)` → `ContentSnapshot(version, entries)`：版本与内容同源 |
 | `mainserver/.../config/ConfigHandshakeListeners.java`（新） | `@ListenCmdPbRequest("90_1_0")`；四条比对规则 + `disabled` / `notInitialized` 两个状态串 |

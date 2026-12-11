@@ -25,7 +25,7 @@ import java.nio.file.Path;
  * </ol>
  * <p>
  * 第三条不是多余：IDE 默认工作目录常常是<b>仓库根</b>（实测 {@code <repo>}），
- * 而模块在 {@code platform/windowbench}，只向上找永远找不到。
+ * 而模块在 {@code game-platform/windowbench}，只向上找永远找不到。
  *
  * <h2>并发约定</h2>
  * <p>
@@ -36,8 +36,8 @@ public final class ModuleLocator {
     /** 模块目录名（只在「按名字兜底」时用到；正常路径靠源码标记）。 */
     public static final String MODULE_DIR_NAME = "windowbench";
 
-    /** 聚合工程的目录名：模块在 {@code platform/windowbench}，而 IDE 的默认工作目录常是仓库根。 */
-    public static final String AGGREGATOR_DIR_NAME = "platform";
+    /** 聚合工程的目录名：模块在 {@code game-platform/windowbench}，而 IDE 的默认工作目录常是仓库根。 */
+    public static final String AGGREGATOR_DIR_NAME = "game-platform";
 
     /** 源码标记：它的存在就说明「这个目录是本模块」。跟着包名走，不跟目录名走。 */
     private static final String SOURCE_MARKER = "src/main/java/com/zyd/game/windowbench";

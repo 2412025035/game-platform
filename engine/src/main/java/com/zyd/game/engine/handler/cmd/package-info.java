@@ -9,7 +9,7 @@
  * <p>
  * <b>两条链路为什么是两个类型</b>：序号字段只存在于 {@code WITH_SEQ} 帧里。用<b>类型</b>
  * 而不是构造参数区分，"在无序号帧上读序号"就编译不过。协议层两个轴与注册表的完整判据见
- * {@code platform/engine/copilot-instructions.md} §十一（改协议前必读）。
+ * {@code game-platform/engine/copilot-instructions.md} §十一（改协议前必读）。
  *
  * <p>
  * <b>依赖方向</b>：{@code handler.cmd -> handler}、{@code -> message.cmd}、

@@ -111,6 +111,16 @@ final class ChildProcess implements AutoCloseable {
         return process.isAlive();
     }
 
+    /** 子进程 pid（多进程用例据此断言「确实不是同一个 JVM」）。 */
+    long pid() {
+        return process.pid();
+    }
+
+    /** 当前已收到的输出行快照（轮询解析用：比反复 allOutput() 拼整段便宜）。 */
+    List<String> lines() {
+        return List.copyOf(output);
+    }
+
     private static String javaExecutable() {
         Path java = Path.of(System.getProperty("java.home"), "bin", "java");
         return Files.isExecutable(java) ? java.toString() : "java";

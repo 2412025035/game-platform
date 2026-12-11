@@ -9,7 +9,7 @@
  *
  * <p><b>单库为什么也在同一个工具里</b>：{@code resource} / {@code platform_config} /
  * {@code platform_item} / … 每个只有一份，看起来「手工跑一条就完了」。但脚本的组织方式
- * （{@code platform/db/schema/*.sql} 按文件名顺序、必须幂等）与分片库完全相同，
+ * （{@code game-platform/db/schema/*.sql} 按文件名顺序、必须幂等）与分片库完全相同，
  * 而且同样要回答「这份脚本跑过没有」。合并成一个 {@code --scope} 后，
  * 命令、报告格式、幂等约束都只有一套（见 {@link com.zyd.game.gameserver.ops.ddl.DdlScope}）。
  *

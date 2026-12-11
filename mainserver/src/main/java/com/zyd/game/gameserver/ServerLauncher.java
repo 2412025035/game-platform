@@ -11,7 +11,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 
 /**
- * 进程入口：启动整套服务（<b>只有一个引擎</b>，{@code platform/engine} 的 {@link GameServerEngine}）。
+ * 进程入口：启动整套服务（<b>只有一个引擎</b>，{@code game-platform/engine} 的 {@link GameServerEngine}）。
  *
  * <p><b>没有「选引擎」这回事</b>：入口只起自有引擎，命令行参数全部忽略
  * （部署脚本可能还带着历史参数，忽略它们与「无参数也能起」等价）。
@@ -31,8 +31,8 @@ import java.nio.file.Paths;
  *
  * <p><b>proto 路径</b>：引擎的 CmdPb 处理器需要 {@code protoDescSetPath} / {@code protoMappingPath}。
  * 未显式 {@code -D} 时，从 {@code msConfig.xml} 的 {@code ProtoDescSetPath} / {@code ProtoMappingPath}
- * 读取；相对路径按仓库根解析（从 {@code user.dir} 往上找 {@code platform/mainserver/pom.xml}），
- * 这样从 IDE 的模块目录或仓库根启动都能指向同一份 {@code platform/proto}。
+ * 读取；相对路径按仓库根解析（从 {@code user.dir} 往上找 {@code game-platform/mainserver/pom.xml}），
+ * 这样从 IDE 的模块目录或仓库根启动都能指向同一份 {@code game-platform/proto}。
  *
  * <p><b>启动前先查 {@code engine.yaml} 在不在</b>：缺了它引擎会退到默认目录 {@code ./config/}
  * 继续跑，然后在更深处以「端口」相关的报错失败（见 {@code docs/own-engine-deployment.md} §4）。
@@ -195,7 +195,7 @@ public final class ServerLauncher {
 	/**
 	 * 把相对路径按仓库根解析；绝对路径与 {@code classpath:} 原样返回。
 	 *
-	 * <p>仓库根 = 从 {@code user.dir} 往上找到的第一个包含 {@code platform/mainserver/pom.xml}
+	 * <p>仓库根 = 从 {@code user.dir} 往上找到的第一个包含 {@code game-platform/mainserver/pom.xml}
 	 * 的目录。找不到时退回 {@code user.dir}（发行包场景：相对路径本来就该相对部署根）。
 	 *
 	 * <p><b>按 {@code ;} 分段处理</b>：引擎的两个 proto 路径支持用 {@code ;} 给多个目录
@@ -242,7 +242,7 @@ public final class ServerLauncher {
 	static Path repoRoot() {
 		Path current = Paths.get(System.getProperty("user.dir", ".")).toAbsolutePath().normalize();
 		for (Path p = current; p != null; p = p.getParent()) {
-			if (Files.isRegularFile(p.resolve("platform").resolve("mainserver").resolve("pom.xml"))) {
+			if (Files.isRegularFile(p.resolve("game-platform").resolve("mainserver").resolve("pom.xml"))) {
 				return p;
 			}
 		}

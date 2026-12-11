@@ -2,7 +2,7 @@
  * Cmd 消息层：客户端与服务器之间的<b>字节契约</b>。
  *
  * <p>
- * <b>改动前必读</b>：{@code platform/engine/copilot-instructions.md} §十一（两个轴 + 一个注册表）。
+ * <b>改动前必读</b>：{@code game-platform/engine/copilot-instructions.md} §十一（两个轴 + 一个注册表）。
  * 四件事各有唯一修改点：
  * <ul>
  * <li>序号字段宽度、消息类型字节、要不要序号 →

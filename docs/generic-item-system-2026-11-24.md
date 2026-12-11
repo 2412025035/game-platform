@@ -5,8 +5,34 @@
 > `JdbcItemStore` / `BufferedItemStore` / `ItemWriteBuffer` 已删除，新的实现与约束见
 > `docs/storage-modes.md`。本文保留当时的判断与证据，不逐句改写。
 
+> **2026-12-11 逐项核对（以代码为准，覆盖本文所有「进度 / 未做」字样）**：
+> - **ITEM01 已完成**（2026-11-24）。
+> - **ITEM02 部分完成**：查询 RPC 与 GM 读页面已通；**修订号、在线快照标识、用户存在性区分**未做。
+> - **ITEM03 代码已落地，验收判据缺两条**：判重、并发上限、落库顺序、崩溃窗口对账 CLI 都已交付；
+>   **「多物品命令不留半成品」与「重启后重试不重发」**仍不成立（见 §7 末尾「验收判据现状」）。
+> - **ITEM04 只完成「发放」这一半**：单用户发放 + GM 受理状态机已通；**同用户兑换、预览、审批流、
+>   游戏服侧原子边界**未做。
+> - **ITEM05 未启动**（离线发放口径已定，见 §3.3）。
+> - **定义层的 `storage` / `overflow` 尚未接入运行期**：模型与配置解析有，`ItemGrantPlanner`
+>   在主源码里没有调用方，运行期目录全部是 `ROW + CLAMP`（见 §4.3）。
+
+> **2026-12-11 裁决结论（用户定案，覆盖本文所有「待决」字样）**：
+> 1. **重启重发窗口**：**接受**。余额早于命令记录落库的窗口内崩溃，重试会重复发放；
+>    第一版不为此新增持久化手段，靠人工对账 / 手工补偿兜底，后续按需增强
+>    （例如把命令记录与余额纳入同一提交边界）。对应 §5 与 `storage-modes.md` §5。
+> 2. **离线发放**：**GM 发物品对离线用户走邮件**，不在 GM 里构造临时用户直写离线库存；
+>    而**已受理、已进入 Actor 任务的写入**，即使执行前用户下线，也**允许该任务执行完**
+>    （不中途撤销、不回滚）。两者是不同场景：前者是「受理时用户已离线」，后者是「受理时在线、
+>    投递后才掉线」。对应 §3.3。
+> 3. **溢出处理**：**默认 `mail`（转邮件）**；设计上允许某些物品直接「吃掉」溢出量，
+>    但**必须写结构化溢出记录**（复用 `user_item_ledger`，带应发 / 实发 / 溢出量与原因），
+>    `clamp` / `reject` 同样**不允许静默丢弃**。对应 §4.2、§4.3。
+> 4. **GM 按区服细分**：确有「某些操作员只能管某些区服」的实际需求，纳入规划。
+>    区服判定用 `userId = originZoneId * 10_000_000 + seq` 的十进制前缀解码
+>    （`originZoneId = userId / 10_000_000`），不随合服变化。对应 §6.1。
+
 **状态**：**ITEM01 已完成（2026-11-24）**——共享模型留在 `misc.item`，用户库存写侧
-（`ItemStore` / `JdbcItemStore` / `ItemChangeContext` / `UserItemService`）已移到
+（`ItemStore` / `SnapshotItemStore` / `ItemChangeContext` / `UserItemService`）已移到
 `mainserver` 的 `com.zyd.game.gameserver.user.item`。原子提交与幂等是 ITEM03 的前置
 （ITEM03 已于 2026-11-26 落地，ITEM04 的写入口见下）。
 
@@ -26,8 +52,10 @@
 **2026-11-27 补充**：写入口已开放（ITEM04 的服务端与 GM 侧都落地）——游戏服登记互调操作 `user.item.grant`（命令身份由调用方携带，服务端只校验形态与判重；
 业务拒绝走应答、只有部署故障才抛），GM 侧有受理状态机（`platform_gm.gm_item_command`，
 先落意图再派发，`UNKNOWN` 按原身份推进）。仍未做：审批流、游戏服侧的「库存与命令结果
-同一原子边界」（当前是单条多行 INSERT + 逐项余额）、并发上限的实测判据。
-GM 模块规划与联合实施顺序见 `platform-refactor-plan.md` §13；投递与恢复语义见
+同一原子边界」（2026-12-03 后是缓存加减 + 刷库整行写回，仍无共同提交边界）；**并发上限的实测判据已完成**
+（`UserItemCapConcurrencyTest`，8 线程 × 25 次 → 100/100，去掉串行化 → 104，见 §7 ITEM03）；
+GM 侧写角色已细分为 `GM_OPERATOR`（原「发放与查询同属 `GM_VIEWER`」已过期）。
+GM 模块规划与联合实施顺序见 `platform-refactor-plan-13-gm-and-item.md` §13；投递与恢复语义见
 `reliable-delivery-design-2026-11-24.md`。本文是物品领域设计的唯一详细出处。
 
 ## 1. 结论：共享物品模型，不共享用户物品的写入权
@@ -45,7 +73,7 @@ GM 模块规划与联合实施顺序见 `platform-refactor-plan.md` §13；投�
 | 持有快照、变更明细、原因码与业务结果类型 | `misc.item` | 只读值对象，不能拿到数据库连接或可变库存引用 |
 | 同批归并、数量合法性等纯计算 | `misc.item` | 输入快照、输出计算结果；无 I/O、单例、Actor 或事件派发 |
 | 用户库存聚合、用户级写服务 `UserItemService` | `mainserver` 的 `user.item`（**已落地**） | 归属于该用户的唯一执行上下文；不是每次 RPC 创建的新对象 |
-| `ItemStore` 与 `JdbcItemStore` | 同一包 `user.item`（**已落地**） | 只由权威游戏服装配；GM、跨服在编译期就拿不到 |
+| `ItemStore` 与 `SnapshotItemStore` | 同一包 `user.item`（**已落地**） | 只由权威游戏服装配；GM、跨服在编译期就拿不到 |
 | 查询、变更、操作结果查询的 RPC 契约及客户端 | `server-rpc` | DTO + codec + 调用语义；不承载库存状态和业务实现 |
 | JDBC、连接池、基础设施生命周期工具 | `data-support` | 不认识物品、奖励或用户库存 |
 | 页面、权限、审批、批次、操作审计 | 新建的 `gm` 模块 | 只写自身管理数据，通过 RPC 访问用户域 |
@@ -57,7 +85,7 @@ GM 模块规划与联合实施顺序见 `platform-refactor-plan.md` §13；投�
 ## 2. 当前原型能复用什么，不能当作什么
 
 **ITEM01 之后的位置**：`misc.item` 只剩共享模型；写侧四件套
-（`ItemStore` / `JdbcItemStore` / `ItemChangeContext` / `UserItemService`）在
+（`ItemStore` / `SnapshotItemStore` / `ItemChangeContext` / `UserItemService`）在
 `mainserver` 的 `com.zyd.game.gameserver.user.item`，其单元与真库用例也随之迁移
 （`misc` 保留 `ItemCatalogFileTest` 6 条；`mainserver` 收下 20 + 7 条）。
 
@@ -70,13 +98,13 @@ GM 模块规划与联合实施顺序见 `platform-refactor-plan.md` §13；投�
 | 不可变定义、文件加载、同批物品归并 | 复用并补边界；重复定义按解析后的类型/id 判断，不只比较原始文本键 |
 | `ItemChangeContext` | 拆分为共享的不可变请求、游戏服内部执行状态；同一 Java 对象不能执行两次不是持久幂等 |
 | `ItemService` | 已改名为 `UserItemService` 并移到 `mainserver` 的 `user.item`；仍**未**接入用户生命周期，写前必须先修下表的缺口 |
-| `ItemStore` / `JdbcItemStore` | 已随 ITEM01 移到 `mainserver` 的 `user.item`；GM、跨服在编译期拿不到它 |
+| `ItemStore` / `SnapshotItemStore` | 已随 ITEM01 移到 `mainserver` 的 `user.item`；GM、跨服在编译期拿不到它 |
 | `ItemHolding` / `holdings` | 发展为带用户、修订号、定义版本与来源的不可变快照；无库存行不等于用户存在 |
 | 当前 `transfer` | 不对外开放；不是同用户的「扣道具换奖励」，也不是已经可靠的跨用户转账 |
 
 **写入口前必须补齐的缺口**（以下是源码事实，不宣称已有故障注入覆盖）：
 
-| 缺口 | 依据（`platform` 下的路径） | 为什么阻塞管理写入 |
+| 缺口 | 依据（`game-platform` 下的路径） | 为什么阻塞管理写入 |
 |---|---|---|
 | 批量逐项写，没有整体提交点 | `misc\src\main\java\com\zyd\game\misc\item\ItemService.java:46–82` | 第二项失败时第一项可能已落库；`NOT_ENOUGH` 不能同时表示「零写入」与「部分扣除」 |
 | 上限在读快照时校验，SQL 只累加 | 同文件 `154–185`；`JdbcItemStore.java:34–36,62–66` | 两个独立进程都校验通过仍能一起突破上限；单条增量 SQL 只解决丢更新，不解决整个业务规则 |
@@ -95,6 +123,8 @@ GM 模块规划与联合实施顺序见 `platform-refactor-plan.md` §13；投�
 但三者之间仍无共同提交边界）；「上限在读快照时校验」由 `UserItemWriteGate` 把同一用户的写入
 串行化（在线 Actor / 离线锁）；「现有通用投递入口可回落 lane」这条仍然成立 ——
 闸门在「在线但 Actor 收不下」时**报忙而不是就地执行**，正是为了不绕开 Actor 的背压。
+（2026-12-11 补：`JdbcItemStore.java` 与 `ItemService.java` 都已不存在 —— 前者 2026-12-03 删除，
+后者已改名为 `UserItemService.java` 并移到 `user.item`；上表的文件与行号只作历史定位。）
 
 ## 3. 用户库存与执行模型
 
@@ -137,6 +167,16 @@ GM、跨服、客户端不持有可修改的 `UserInventory`，只能接收快�
 首个版本建议开放离线查询，**离线写明确拒绝**，不在 GM 中构造临时用户直写数据库。
 离线发放需求启动后，交由同一用户所有者体系中的持久命令执行器处理；
 它与登录加载互斥，不再开第二个写库存的角色。
+
+> **2026-12-11 核对（口径未对齐）**：`UserItemWriteGate` 对**离线用户**是「按 `userId` 取 256 把分片锁、
+> 在调用线程直写」，不是拒绝。本文与 `reliable-delivery-design-2026-11-24.md` §4 说的「离线写明确拒绝」
+> 指的是**离线受理 / 持久命令执行器**（不为物品再开第二个写库存的角色），两者不是同一件事，
+> 但文档没有把区别写清楚。**2026-12-11 裁决（离线写口径已定）**：
+> - **受理时用户已离线（典型是 GM 发放）**：**不走加锁直写库存，改走邮件**；GM 只落受理意图与邮件，
+>   物品真正入包发生在玩家下次登录领取时，因此不触碰离线库存写；
+> - **受理时在线、投递后才下线（Actor 任务已受理）**：**允许该 Actor 任务执行完**，不因下线撤销或回滚；
+>   `UserItemWriteGate` 的离线锁路径保留，作为该窗口的兜底，不新增第二套写库存角色。
+> 由此 ITEM05 的「离线发放」范围收窄为**邮件投递链路**，不再需要为离线库存写单独做持久命令执行器。
 
 关闭时先撤销写准入，再处理已接受命令、落盘或保留恢复记录，最后释放用户状态与连接池。
 未提交变更不是可丢缓存，不能依赖离线 TTL 淘汰、`close()` 或 JVM 退出碰运气保存。
@@ -190,12 +230,17 @@ prop.105=0,false                                     # 停用
 | `reject` | 整笔拒收 | 本就不该无限获取的收藏品 | 拒收原因 |
 | `convert` | 按比例折算成另一种物品，余数截断 | 满级经验→金币这类 | 折算结果 + 余数 |
 
-三条实现约束：
+四条实现约束（2026-12-11 裁决补第 4 条）：
 
 1. **溢出处理与发放是同一笔写入的一部分**，不是「先发出再回头扣」；
 2. **`reject` 只拒收这一件物品，不能让同一命令里的其它物品也失败** —— 整单失败是最差的结果
    （玩家做完任务什么都没拿到，客服还得手工补）；
-3. **转邮件必须以 `commandId` 为唯一键**：邮件与物品不在同一个库，重放不能重复入箱。
+3. **转邮件必须以 `commandId` 为唯一键**：重放不能重复入箱。（**2026-12-11 修正**：2026-12-03 起
+   `user_mail` 与 `user_item` **同库同分片** `user_z<originZoneId>`，不再是「邮件与物品不在同一个库」；
+   领取判重靠 `user_item_command` 的 `mail:<userId>:<mailId>` 键，见 `db/schema/20-user_z.schema.sql`。）
+4. **「吃掉」溢出也必须留记录**：`clamp` 允许设计上损耗，但**不允许静默丢弃** ——
+   每次截断都要在 `user_item_ledger` 写一行结构化记录（应发、实发、溢出量、原因、`commandId`），
+   否则「发少了」这件事事后无法区分「策略如此」与「写漏了」。`reject` 同理记拒收原因。
 
 `ItemGrantPlanner` 还要能处理两种非正常输入：**持有量已超上限**（并发多发、或策划调低了上限）
 时按「剩余空间 0、全部溢出」处理并**不报错**；**负数欠款**时剩余空间 = 上限 - 负数，
@@ -208,6 +253,34 @@ prop.105=0,false                                     # 停用
 
 GM 第一版显示定义版本和差异、支持提交配置变更建议；不直接改持有表，也不承诺在界面点保存
 就同步改变所有游戏进程。是否增加配置编辑、审批和发布中心另按实际需求推进。
+
+### 4.3 定义层与运行期之间还缺一层（2026-12-11 核对）
+
+`ItemDefine` 有 `storage`（row / ledger）与 `overflow`（clamp / mail / reject / convert），
+`ItemCatalogFile` 也能解析并校验这些键；但**运行期没有任何物品命中它们**：
+
+- 运行期目录是 `JsonlItemCatalog`，两个定义来源都用四参构造 → 全部是 `ROW + CLAMP`
+  （`CurrencyItemSource` / `StuffItemSource`）；
+- `ItemGrantPlanner`（§4.2 里那个「算出 clamp / mail / reject / convert 结果」的纯计算）
+  在 `mainserver` / `gm` / `crossserver` 主源码里**没有调用方**，只有它自己和测试；
+- 因此写路径碰到上限只有一种行为：整笔 `EXCEED_LIMIT`（`UserItemService.plan`），
+  clamp、转邮件、折算溢出**都不会发生**；
+- 连带后果：没有定义会命中 `LEDGER`，`user_item_ledger` 在运行期**没有写入来源**
+  （审计流水实际为空），而 `EngineRuntimeExtension` 仍然装配了流水日志与刷库步骤。
+
+**2026-12-11 裁决（选择「接进运行期」，不删配置承诺）**：保留 `storage` / `overflow` 的语义，
+把定义接进 JSONL 目录并让写路径真正命中策略。落地清单（按依赖顺序）：
+
+| 步骤 | 内容 | 完成判据 |
+|---|---|---|
+| A1 | `CurrencyItemSource` / `StuffItemSource` 读入 `storage` / `overflow` / `target` / `ratio`，目录从 `ROW + CLAMP` 变为按定义取值 | 目录能读出每类物品的实际策略；非法组合仍在启动期报行号 |
+| A2 | `UserItemService.plan` 改调 `ItemGrantPlanner`；`EXCEED_LIMIT` 只保留给 `reject` 与未配策略的兜底 | 溢出按 §4.2 表发生；`ItemGrantPlanner` 在主源码有真实调用方 |
+| A3 | 溢出记录写 `user_item_ledger`（复用现有审计表）：`clamp` / `reject` / `convert` 的应发、实发、溢出量、原因 | 每种策略都有真库用例断言溢出记录「不多一条、不少一条」 |
+| A4 | `mail` 溢出按 `commandId` 唯一键入箱，重放不重复 | 同一 `commandId` 重放两次 → 只入箱一封 |
+| A5 | `storage = ledger` 的物品恢复流水写入来源 | `user_item_ledger` 不再只由测试写入 |
+
+A1–A3 是「配了不生效」的修复主体；A4 依赖邮件投递链路（见 `mail-delivery-design-2026-11-27.md`）；
+A5 可与 A1 同批。在 A2 落地前，§4.2 的溢出策略表仍属**设计**，运行期行为仍是整笔 `EXCEED_LIMIT`。
 
 ## 5. 持久化与原子性：这是写功能的门槛
 
@@ -244,10 +317,19 @@ GM 第一版显示定义版本和差异、支持提交配置变更建议；不�
   余额在 `user_item`（每用户每物品一行），扣减直接 `UPDATE ... WHERE Amount >= ?`，
   `affectedRows = 0` 即不足；不再需要「发放与扣减用不同存储形态」。
 
+> **2026-12-11 注**：上面这条在 2026-12-03 之后不再准确 —— 运行期余额由 `SnapshotItemStore` 在缓存上加减，
+> 防超发靠 `UserItemWriteGate` 的用户串行化（在线 Actor / 离线分片锁），不再有 `WHERE Amount >= ?` 的数据库闸门；
+> 条件更新只出现在 `user_item` 的整行绝对值写回，且不承担上限校验。
+
 **2026-11-26 实施进度（按同日修正）**：`user_item_ledger` 只做审计
 （`mainserver` 的 `JdbcItemAuditStore`，只 `record` 追加，7 条真实库用例）；
 余额仍由 `ItemStore` 写、读路径只读 `user_item`；`UserItemService` 在余额之外为声明审计的物品
 记流水（命令 id = `changeSetId`），12 条服务层用例。**不做**「压缩 / 快照 + 增量」。
+
+> **2026-12-11 注**：上面这些类名是 2026-11-26 的实现。2026-12-03 起 `JdbcItemStore` / `BufferedItemStore` /
+> `BufferedItemCommandRecordStore` / `BufferedItemAuditStore` / `ItemWriteBuffer` 已删除，换成
+> `SnapshotItemStore` + `JournalItemCommandRecordStore` / `JournalItemAuditStore` + `ItemFlushTarget`；
+> 三张表与「余额 → 命令记录 → 流水」的顺序不变，见 `storage-modes.md`。
 
 **2026-11-26 补充：判重与审计拆成两张表**。原来打算用流水唯一键判重，
 但流水只覆盖 `storage = ledger` 的物品 —— 纯余额形态在流水里一行都没有，
@@ -255,9 +337,9 @@ GM 第一版显示定义版本和差异、支持提交配置变更建议；不�
 
 | 关注点 | 表 | 适配器 | 谁在用 |
 |---|---|---|---|
-| 余额（权威） | `user_item` | `JdbcItemStore` | 读路径、上限校验 |
-| 判重 + 结果 | `user_item_command` | `JdbcItemCommandRecordStore`（6 条用例） | `UserItemService` 每个写入口先查 |
-| 审计 | `user_item_ledger` | `JdbcItemAuditStore`（7 条用例） | 只追加，供对账 |
+| 余额（权威） | `user_item` | `SnapshotItemStore` | 读路径、上限校验（2026-12-03 起缓存权威、定时整行写回） |
+| 判重 + 结果 | `user_item_command` | `JournalItemCommandRecordStore`（原 `JdbcItemCommandRecordStore`，2026-12-03 改为只追加日志） | `UserItemService` 每个写入口先查 |
+| 审计 | `user_item_ledger` | `JournalItemAuditStore`（原 `JdbcItemAuditStore`，只追加） | 只追加，供对账 |
 
 写路径：判重 → 写余额 → 追加流水 → 记命令记录（只记成功）。
 刷库顺序：余额 → 命令记录 → 流水（先让判重依据落地，再补审计）。
@@ -282,6 +364,9 @@ GM 第一版显示定义版本和差异、支持提交配置变更建议；不�
 > `BufferedItemCommandRecordStore` / `BufferedItemAuditStore` + `ItemWriteBuffer`，
 > `EngineRuntimeExtension` 按间隔批量刷；节奏自 2026-11-29 起由通用抽象 `misc.writebehind` 管理，
 > 间隔是运营参数 `item.flushIntervalMs`，默认 1000ms、可热改；关服重试排空 + 落盘兜底）。
+> **2026-12-11 注**：这段描述的 `BufferedItemStore` / `ItemWriteBuffer` 已随 2026-12-03 的写路径变更删除；
+> 现在是 `SnapshotItemStore`（缓存权威）+ `ItemFlushTarget`（按间隔整行绝对值写回，顺序 余额 → 命令记录 → 流水），
+> 节奏与运营参数不变。
 
 **流水记录是流水记录，实际持有量记录表归持有量表。** 两者不是「选一个」，而是**两种物品方案**：
 有的物品用「流水聚合得到总数」，有的用「单行记录持有量」，互不冲突 ——
@@ -310,11 +395,11 @@ GM 第一版显示定义版本和差异、支持提交配置变更建议；不�
 | 项 | 内容 |
 |---|---|
 | 表 | `(UserId, ItemType, DefineId) → Amount`（+ 可选的 `LastCommandId`） |
-| 写 | 条件更新：`UPDATE ... SET Amount = Amount - ? WHERE ... AND Amount >= ?`（扣减）/ 条件累加（带上限） |
+| 写 | 条件更新：`UPDATE ... SET Amount = Amount - ? WHERE ... AND Amount >= ?`（扣减）/ 条件累加（带上限）。**2026-12-11 注**：运行期已改为缓存加减 + 定时整行绝对值写回（`SnapshotItemStore`），这一行描述的是已删除的 `JdbcItemStore` |
 | 读 | 一行一个值，最快 |
 | 负数 | 允许（扣减不再需要 `WHERE Amount >= ?` 的闸门）；读取方仍要能处理负值 |
 | 上限 | 可用条件更新严格守住（`Amount + ? <= Cap`），也可以按 §3.2.4 ③ 放弃严格性 |
-| 幂等 | 行上 `LastCommandId` 只能挡住**最近一次**命令（§3.2.1 场景 C 的局限：`命令1 → 命令2 → 重放命令1` 会再执行一次）。**所以两种形态统一靠命令记录表 `user_item_command` 判重**（`JdbcItemCommandRecordStore`，已实现）；行上那个字段不承担判重职责 |
+| 幂等 | 行上 `LastCommandId` 只能挡住**最近一次**命令（§3.2.1 场景 C 的局限：`命令1 → 命令2 → 重放命令1` 会再执行一次）。**所以两种形态统一靠命令记录表 `user_item_command` 判重**（现为 `JournalItemCommandRecordStore`，已实现）；行上那个字段不承担判重职责 |
 | 跨行原子 | **不具备**：余额逐项写，一条命令改多个定义会半成功（两种形态都一样） |
 | 适用 | 单物品兑换、读多写少、需要严格上限的限量品、以及**不需要逐条审计**的场景 |
 | 代价 | 多物品命令不原子；幂等只有「最近一次」这一层；追扣到负数后，读取方要处理负值 |
@@ -353,20 +438,67 @@ GM：登录鉴权 → 选择环境/目标用户 → 查询快照 → 预览变�
 调用者身份由服务端认证上下文产生，不能信任浏览器自报的 operator 字段。
 返回已提交后，客户端通知失败只导致重取快照，不重新执行资产变更。
 
+### 6.1 按区服细分（2026-12-11 裁决纳入）
+
+实际需求：**某些操作员只能管某些区服**。它与物品白名单（`GmItemScopePolicy` 按种类 / 定义 id）
+正交，两者都要过。落地方式：
+
+- **区服从 userId 解出，不查表、不依赖外部服务**：`originZoneId = userId / 10_000_000`
+  （`ZoneUserIdCodec.originZoneIdOf`）。十进制前缀编码意味着**合服不改 id、不改表**，
+  「按区服授权」因此天然稳定，不会因为合服把某操作员的权限悄悄换区；
+- **配置维度**：`gm.security.operators[*].scope.zoneIds`（与 `itemTypes` / `defineIds` 并列，
+  空 = 不限）。判定放进 `GmItemScopePolicy.check`、**在受理之前** —— 越权必须在写
+  `gm_item_command` 之前变成 403，否则库里留下一条注定越权的意图，运维只看到一直 `UNKNOWN`；
+- **重试同口径**：`/retry` 用命令自己的 items **与目标 userId** 再过一遍本类，
+  防止低权限操作员知道 id 就能推进高权限命令；
+- **非法 userId 直接拒**：`originZoneIdOf` 对非编码 id 抛异常，GM 侧转成 400/403，
+  不放行「解不出区号就当不限」；
+- **解码器下沉**：`ZoneUserIdCodec` 现在在 `mainserver` 的 `zone.config`，GM 不依赖游戏服包，
+  需下沉到 `misc`（纯静态、无状态，下沉不改变语义）。
+
+配套用例：区内放行 / 跨区拒绝 / `zoneIds` 为空不限 / 非法 userId 拒绝 / 重试走同一校验。
+
 ## 7. 实施顺序与验收
 
 | 编号 | 实施内容 | 前置与完成判据 |
 |---|---|---|
 | ITEM01 | 划分共享值对象与游戏服写实现，更新文档与可见性 | 先迁测试和调用面；GM 可编译使用共享模型，但不能拿到用户仓储；无生产双写过渡 |
-| ITEM02 | 用户库存所有者、定义版本、只读快照与查询 RPC | ITEM01；用户不存在、离线快照、在线快照分得开；同用户查询与修改有一致修订。**进度（2026-11-25）**：查询 RPC 已通（`user.item.snapshot`，GM → 所有者 → 持久化，两进程实测见 `platform-results/2026-11-25_item02-read-rpc/`）；**未做**：在线快照（要 ITEM03 的用户串行上下文）、修订号、用户存在性区分 |
-| ITEM03 | 原子持久化/幂等实验并改写服务 | ITEM02；重复、并发上限、同键改载荷、提交前后崩溃、响应丢失、旧所有者写入均有判据。**进度（2026-11-26）**：**按同日定案实现** —— 余额权威在 `user_item`；`user_item_ledger` 只做审计（唯一键 `(CommandId, ItemType, DefineId)` + `PayloadDigest` + `Reason`），适配器 `JdbcItemAuditStore`（只追加，7 条真实库用例）；判重与结果单独落 `user_item_command`（`JdbcItemCommandRecordStore`，6 条用例）；`UserItemService` 写路径 = 判重 → 余额 → 流水 → 命令记录，重试不重复写余额，12 条服务层用例；写缓存 + 1 秒批量刷库已接运行期（`ItemWriteBuffer`，14 条用例）。**2026-11-27**：并发上限有了实测判据（`UserItemCapConcurrencyTest`，8 线程 × 25 次 → 成功 100/100，去掉串行化 → 104）；管理写入口已开放（ITEM04）。**未做**：崩溃窗口的对账脚本 |
-| ITEM04 | 单用户管理增减及同用户兑换 | ITEM03 + GM 权限/审计；预览不能被用作过期执行许可；一次命令只产生一次资产结果。**进度（2026-11-27）**：服务端 `user.item.grant`（协议 + 入站处理器 + 只在装配成功时登记，27 条用例）；GM 侧受理状态机 `GmItemGrantService` + `gm_item_command`（先落意图、条件 UPDATE 领派发权、`UNKNOWN` 按原身份推进，11 条服务用例 + 7 条真实库用例 + 7 条接口用例）。**未做**：审批流、GM 角色细分（当前发放与查询同属 `GM_VIEWER`）、游戏服侧的原子边界 |
-| ITEM05 | 持久批量、离线处理与实例类扩展 | 分别由真实需求启动；不把跨用户转移混入单用户写服务 |
+| ITEM02 | 用户库存所有者、定义版本、只读快照与查询 RPC | ITEM01；用户不存在、离线快照、在线快照分得开；同用户查询与修改有一致修订。**进度（2026-11-25）**：查询 RPC 已通（`user.item.snapshot`，GM → 所有者 → 持久化，两进程实测见 `platform-results/2026-11-25_item02-read-rpc/`）；**2026-12-11 核对**：读侧已通，且写路径已改为「快照缓存即权威」；**未做**：修订号（`ItemSnapshotReply` 只有 userId / source / readAtMs / rows）、在线快照标识（`SOURCE_OWNER` 常量未实现，实际只回 `store`；读值已含在途变更但契约没有表达）、用户存在性区分（缺「无库存行 ≠ 用户不存在」字段） |
+| ITEM03 | 原子持久化/幂等实验并改写服务 | ITEM02；重复、并发上限、同键改载荷、提交前后崩溃、响应丢失、旧所有者写入均有判据。**进度（2026-11-26）**：**按同日定案实现** —— 余额权威在 `user_item`；`user_item_ledger` 只做审计（唯一键 `(CommandId, ItemType, DefineId)` + `PayloadDigest` + `Reason`），适配器 `JdbcItemAuditStore`（只追加，7 条真实库用例）；判重与结果单独落 `user_item_command`（`JdbcItemCommandRecordStore`，6 条用例）；`UserItemService` 写路径 = 判重 → 余额 → 流水 → 命令记录，重试不重复写余额，12 条服务层用例；写缓存 + 1 秒批量刷库已接运行期（`ItemWriteBuffer`，14 条用例）。**2026-11-27**：并发上限有了实测判据（`UserItemCapConcurrencyTest`，8 线程 × 25 次 → 成功 100/100，去掉串行化 → 104）；管理写入口已开放（ITEM04）。**2026-11-30**：崩溃窗口对账 CLI 已交付（`ItemCrashWindowReconcileMain`，只读比对 `gm_item_command` / `user_item_command` / `user_item_ledger`，退出码 0 / 1 / 2，真库端到端 `JdbcItemReconcileReaderTest`，运维入口见 `user-guide.md`）。**未做**：多物品命令的跨项原子、重启后判重依据的刷库窗口（见末尾「验收判据现状」） |
+| ITEM04 | 单用户管理增减及同用户兑换 | ITEM03 + GM 权限/审计；预览不能被用作过期执行许可；一次命令只产生一次资产结果。**进度（2026-11-27）**：服务端 `user.item.grant`（协议 + 入站处理器 + 只在装配成功时登记，27 条用例）；GM 侧受理状态机 `GmItemGrantService` + `gm_item_command`（先落意图、条件 UPDATE 领派发权、`UNKNOWN` 按原身份推进，11 条服务用例 + 7 条真实库用例 + 7 条接口用例）。**2026-12-11 核对**：GM 角色细分**已做一半** —— `/api/gm/item-commands` 整条路径要求 `GM_OPERATOR`（副作用：纯 `GM_VIEWER` 也看不到命令查询），物品范围由 `GmItemScopePolicy` 按种类 / 定义 id 白名单校验，**按区服细分仍未做**（方案见 §6.1）。**未做**：同用户兑换、预览（物品侧没有 dry-run）、审批流、游戏服侧的「库存与命令结果同一提交边界」 |
+| ITEM05 | 持久批量、离线处理与实例类扩展 | 分别由真实需求启动；不把跨用户转移混入单用户写服务。**进度（2026-12-11）**：未启动；离线发放口径已定 —— GM 对离线用户走邮件，Actor 任务受理后下线允许执行完（见 §3.3），ITEM05 的离线范围收窄为邮件投递链路与批量任务 |
 
 关键用例必须验证真实存储状态与恢复结果，不只看返回码：
 同一用户被两条入口修改仍不超限；第二项提交失败不留下第一项；兑换不凭空增减；
 相同命令重试、重启后重试都不重发；超时结果未知不能返回普通「不足」；
 重复/过期定义与数值溢出明确拒绝；移包守卫覆盖大小写命名和依赖方向。
+
+**验收判据现状（2026-12-11 核对）**：
+
+| 判据 | 现状 |
+|---|---|
+| 同一用户被两条入口修改仍不超限 | ✅ `UserItemCapConcurrencyTest`（8 线程 × 25 次 → 100/100；去掉串行化 → 104） |
+| 第二项提交失败不留下第一项 | ❌ 未成立：`UserItemService` 逐项 `store.add` / `subtract`，扣减路径注释明写「本路径不承诺跨项原子」；受 §13.8「游戏服不开事务」约束，只能靠单语句多行或业务自设计 |
+| 兑换不凭空增减 | ⬜ 兑换未实现，判据无从验证 |
+| 相同命令重试不重发 | ✅ `replayResult` 判重（`user_item_command`） |
+| 重启后重试不重发 | ⚠️ 有窗口：命令记录走只追加日志 + 定时刷库，刷库前崩溃会丢判重依据；**2026-12-11 裁决接受该窗口**：重放不撞唯一键、不产生冲突记录，**不能由对账自动发现**，靠人工比对余额与业务记录兜底；`storage-modes.md` §5 口径已同步 |
+| 超时结果未知不能返回普通「不足」 | ✅ `ItemWriteUnknownException` + GM `UNKNOWN` 状态 |
+| 重复/过期定义与数值溢出明确拒绝 | ✅ 目录校验 + `ItemGrantPlanner` 溢出用例；但溢出策略未接入运行期（见 §4.3） |
+| 移包守卫覆盖大小写命名与依赖方向 | ✅ ITEM01 守卫用例 |
+
+
+### 7.1 四项裁决的落地清单（按依赖顺序）
+
+| 序 | 事项 | 依据 | 前置 | 完成判据 |
+|---|---|---|---|---|
+| D1 | GM 向**离线**用户发放改走邮件：受理时判定离线 → 只落 `gm_item_command` + `user_mail`，不触碰 `user_item` | 裁决 2 | 邮件投递链路（`mail-delivery-design-2026-11-27.md`） | 离线用户发放后 `user_item` 无变化、`user_mail` 有信；玩家登录领取后余额才变；同一 `commandId` 重放不重复入箱 |
+| D2 | 溢出策略接入运行期（A1–A5，见 §4.3） | 裁决 3 | A1 先于 A2；A4 依赖 D1 的邮件链路 | 目录能读出真实策略；`ItemGrantPlanner` 有真实调用方；`clamp` / `reject` / `convert` 各有一条真库溢出记录用例 |
+| D3 | 溢出「吃掉」必须留记录（`user_item_ledger` 结构化溢出行） | 裁决 3 | D2 的 A2 | 每笔截断都有一行：应发 / 实发 / 溢出量 / 原因 / `commandId`；缺记录即视为缺陷 |
+| D4 | GM 按区服细分（`scope.zoneIds` + `userId` 前缀解码，见 §6.1） | 裁决 4 | `ZoneUserIdCodec` 下沉到 `misc` | 区内放行 / 跨区 403 / 空不限 / 非法 userId 拒绝 / `/retry` 同口径 |
+| D5 | 重启重发窗口的人工兜底口径落成运维步骤 | 裁决 1 | 崩溃窗口对账 CLI（已交付） | 手册写明「对账 CLI 查不出重复」这一限制与手工比对步骤；客服补发前先比对余额与业务记录 |
+
+顺带修复（不属四项裁决，属角色细分的副作用）：`GET /api/gm/item-commands` 目前整条路径要求
+`GM_OPERATOR`，导致纯 `GM_VIEWER` 也看不到命令历史；读接口应放宽到 `GM_VIEWER`，写接口保持 `GM_OPERATOR`。
 
 **本次规划未承诺**：已经完成库存所有者、幂等发放、可靠转账、完整背包或自有 GM。
 已有单测与 SQL 往返是原型证据，不能替代上述验收。

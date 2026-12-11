@@ -354,7 +354,7 @@ public final class ProtoGenWebMain {
     private static void printUsage() {
         System.out.println("用法: ProtoGenWebMain [选项]");
         System.out.println("  --port=<端口>          监听端口，默认 " + DEFAULT_PORT + "（只绑 127.0.0.1）");
-        System.out.println("  --platform-root=<目录>  platform 根（含 pom.xml 与 proto/）；不传则从工作目录向上探测");
+        System.out.println("  --platform-root=<目录>  game-platform 根（含 pom.xml 与 proto/）；不传则从工作目录向上探测");
         System.out.println("  --proto-root=<目录>     协议目录；不传则用 <platform-root>/proto");
         System.out.println("  --protoc=<可执行文件>   protoc 路径；不传则依次查环境变量 PROTOC、D:/protoc/bin、PATH");
         System.out.println("  --no-browser            不自动打开浏览器");

@@ -10,7 +10,7 @@
  * <b>改它们的代价</b>：消费方的 log4j2/logback 配置与启动脚本按名字匹配，改了会静默失效
  * （日志落到 root、配置读不到回默认值）。所以全仓只有一份写法，且由
  * {@code PackageStructureTest.noSourceStillReferencesTheOldPackageName} 守着旧前缀不许回流 ——
- * 判据见 {@code platform/engine/copilot-instructions.md} §十四。
+ * 判据见 {@code game-platform/engine/copilot-instructions.md} §十四。
  *
  * <h2>requires 是怎么定的</h2>
  * 用 {@code jdeps --generate-module-info} 从<b>实际引用</b>推导，再人工确认：

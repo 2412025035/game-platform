@@ -13,9 +13,9 @@
 理由见 [`../docs/config-strategy.md`](../docs/config-strategy.md) §4.2 / §4.4。
 
 **布局（2026-11-29 用户定）**：描述符与它读的工作簿放在同一个目录（`export/物品/`），
-产物落在**与 `export/` 同级**的 `platform/common_conf/` —— 与旧工程的
+产物落在**与 `export/` 同级**的 `game-platform/common_conf/` —— 与旧工程的
 `export/` + `server/common_conf/` 一一对应。这样换台机器不用改路径，
-也不会出现「描述符指到 `platform/` 外面」的情况。
+也不会出现「描述符指到 `game-platform/` 外面」的情况。
 
 **描述符是写侧的**：`config-export` 用它校验并导出 `.jsonl`。
 读侧**不读描述符**（`config-schema` 在那里只提供 `ConfigProblem` 这个问题的形状），
@@ -93,7 +93,7 @@ common_conf/               ← 产物（currency.jsonl / stuff.jsonl / manifest.
 
 ```powershell
 # 在仓库任意位置执行。脚本自己找 JDK 25+ 与 Maven，首次会构建 config-schema + config-export
-platform\tools\config-export\start-config-studio.cmd
+game-platform\tools\config-export\start-config-studio.cmd
 # 浏览器打开 http://127.0.0.1:8765/ → 选择目录 → 勾选工作簿 → 校验 / 导出
 ```
 
@@ -112,12 +112,12 @@ platform\tools\config-export\start-config-studio.cmd
 `mvn -pl tools/config-export dependency:build-classpath -Dmdep.outputFile=target\studio-cp.txt` 生成）：
 
 ```powershell
-java -cp "<config-export 的 classpath>" com.zyd.game.config.export.ConfigStudioMain --port=8765 --root=platform\export
+java -cp "<config-export 的 classpath>" com.zyd.game.config.export.ConfigStudioMain --port=8765 --root=game-platform\export
 ```
 
 - **描述符目录在页面里点选**（服务端目录浏览），不用手填路径；
 - **产物目录不用选**：按规则自动落在**描述符根的同级 `common_conf`**
-  （`--root=platform\export` → `platform/common_conf`）。
+  （`--root=game-platform\export` → `game-platform/common_conf`）。
   服务端只读一个目录（`-Dcom.zyd.game.jsonlConfigDir`），所以产物必须集中，不能按 owner 分散；
 - 产物**要提交**（与旧工程的 `server/common_conf/` 一致）：服务端读的就是这一份。
   「Excel 是唯一真相」仍然成立 —— 产物是它的确定性输出，重导一次 sha256 不变；
@@ -126,7 +126,7 @@ java -cp "<config-export 的 classpath>" com.zyd.game.config.export.ConfigStudio
 **改界面时**（只有前端源码在 `frontend/`，产物已提交，`mvn install` 不需要 node）：
 
 ```powershell
-cd platform\tools\config-export\frontend
+cd game-platform\tools\config-export\frontend
 npm install      # 首次
 npm run build    # 产物写到 ../src/main/resources/studio/，一起提交
 ```
@@ -138,17 +138,17 @@ npm run build    # 产物写到 ../src/main/resources/studio/，一起提交
 ```powershell
 # 校验 + 导出到目录（通过才有产物；有 ERROR 时不留任何文件）
 java -cp "<config-export 的 classpath>" com.zyd.game.config.export.ConfigExportMain `
-     --descriptor=platform\export\物品\item.prop.table.xml `
-     --out=platform\common_conf
+     --descriptor=game-platform\export\物品\item.prop.table.xml `
+     --out=game-platform\common_conf
 
 # 只看某个 Sheet 的前 20 行（不导出）
 java -cp "<同上>" com.zyd.game.config.export.ConfigExportMain `
-     --descriptor=platform\export\物品\item.prop.table.xml `
+     --descriptor=game-platform\export\物品\item.prop.table.xml `
      --preview=基础货币
 ```
 
 `workbook` 属性**相对描述符所在目录**解析（`ConfigChecker.check` 的约定），
-工作簿与描述符同目录，所以 `platform/export/物品/item.prop.table.xml` 里只写 `物品表.xlsx`。
+工作簿与描述符同目录，所以 `game-platform/export/物品/item.prop.table.xml` 里只写 `物品表.xlsx`。
 不要写绝对路径 —— 换一台机器就失效。
 
 退出码：`0` 通过 / `1` 有问题 / `2` 参数或读取失败（CI 按退出码判断）。
@@ -224,7 +224,7 @@ Currency c = loaded.get("1101001");
 
 ## 5. 实测基线（2026-11-26）
 
-`platform/export/物品/item.prop.table.xml` + `platform/export/物品/物品表.xlsx`（2026-11-26）：
+`game-platform/export/物品/item.prop.table.xml` + `game-platform/export/物品/物品表.xlsx`（2026-11-26）：
 
 ```
 基础货币：190 行 × 16 列，声明 16 个字段 → 0 错 1 警告（63 个公式单元格汇总成一条）
@@ -238,9 +238,9 @@ manifest.jsonl         （两条记录：currency + stuff）
 两次导出这些值完全相同（确定性）。改描述符的字段名 / 顺序、或改 Excel 的数据，
 都会改对应产物的 sha256 —— 所以它们是**回归基线**：重构后重跑，sha256 不变就说明产物没变。
 
-**2026-11-29 随目录搬迁复跑（实测）**：工作簿与描述符一起搬到 `platform/export/物品/`、
-产物写到 `platform/common_conf/` 之后重跑
-（`ConfigExportMain --descriptor=platform\export\物品\item.prop.table.xml --out=platform\common_conf`，
+**2026-11-29 随目录搬迁复跑（实测）**：工作簿与描述符一起搬到 `game-platform/export/物品/`、
+产物写到 `game-platform/common_conf/` 之后重跑
+（`ConfigExportMain --descriptor=game-platform\export\物品\item.prop.table.xml --out=game-platform\common_conf`，
 JDK 25.0.4.1）：`currency.jsonl` 188 行 / sha256 `476ad948…39b`、`stuff.jsonl` 15 行 /
 sha256 `dcd2fb0e…08b`，**与 2026-11-26 的基线逐字节相同** —— 搬迁没有改变产物。
 

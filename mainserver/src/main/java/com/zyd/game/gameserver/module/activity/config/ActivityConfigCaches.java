@@ -120,7 +120,7 @@ public final class ActivityConfigCaches {
      * （版本号 vs 到期时刻 / 版本行），启用与否也互不相干。
      *
      * <p><b>2026-12-10：读的那张表换成了 {@code app_config}（只取 {@code Scope=BIZ}）。</b>
-     * 理由与边界见 {@code platform/docs/config-strategy.md} §9.3：旧的两层
+     * 理由与边界见 {@code game-platform/docs/config-strategy.md} §9.3：旧的两层
      * {@code override ?? base} 已定退出，「谁改的」直接写在行上，读侧只剩一条 SELECT。
      * 连接配置没有变（同一个 {@code platform_config} 库，仍由 {@link GameParamDb} 给），
      * 所以升级不需要加新的 {@code -D}；但<b>旧表的数据要先迁到 {@code app_config}</b>

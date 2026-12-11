@@ -89,7 +89,7 @@ public class UserJobBoundaryTest {
     }
 
     /**
-     * 源根目录：用例既可能从 {@code platform/} 跑，也可能从 {@code platform/mainserver/} 跑。
+     * 源根目录：用例既可能从 {@code game-platform/} 跑，也可能从 {@code game-platform/mainserver/} 跑。
      * 只认一种的结果是另一种下整类被静默跳过，而那种现象看起来像「全绿」。
      */
     private static List<Path> mainSources() throws IOException {

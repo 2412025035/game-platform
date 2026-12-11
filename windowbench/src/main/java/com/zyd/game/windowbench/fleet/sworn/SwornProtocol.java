@@ -208,7 +208,7 @@ public final class SwornProtocol {
      * 为什么它与 {@link #TEXT_ILLEGAL} 要一起处理：<b>有两条不同的检查会拒同一个队名</b> ——
      * 一条是本服屏蔽词库（50005），另一条是微信文本检查：
      * {@code WechatTextCheckService.validText} 在 {@code suggest != "pass"} 时返回
-     * {@code ResultConst.UNSUPPORT}（=113，外部游戏服的编号；本仓库 platform 的 mainserver
+     * {@code ResultConst.UNSUPPORT}（=113，外部游戏服的编号；本仓库 game-platform 的 mainserver
      * 是另一套编号，见其 docs/result-codes.md —— 本类对端是外部游戏服，所以这里保持 113）。
      * <p>
      * 实测（2026-09-22，60 个号一次性养成）：{@code swpool-000045} <b>每次都</b>在

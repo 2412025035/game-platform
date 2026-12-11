@@ -5,7 +5,7 @@
 
     <parent>
         <groupId>com.zyd.game</groupId>
-        <artifactId>platform</artifactId>
+        <artifactId>game-platform</artifactId>
         <version>1.0.0</version>
         <relativePath>../pom.xml</relativePath>
     </parent>
@@ -22,7 +22,7 @@
       不依赖任何业务服工程的东西。
 
       几条"为什么这么配"（改依赖前先看）：
-      1. **继承自有父工程 platform**（本仓库根下 platform/pom.xml）：依赖版本与插件版本都来自那里，
+      1. **继承自有父工程 game-platform**（本仓库根下 game-platform/pom.xml）：依赖版本与插件版本都来自那里，
          这里只写"选了什么"。
       2. **没有业务负载适配器依赖**：早前压真实业务服时用过 3 个适配器（loads/Sworn*ActorLoad），
          它们要拖进整套业务服依赖，已随那次压测一起移除。要压自己的业务模块，用
@@ -40,6 +40,10 @@
     <build>
         <plugins>
             <!-- 只声明、不写版本：版本来自父 pom 的 pluginManagement。 -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-javadoc-plugin</artifactId>
+            </plugin>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
@@ -329,10 +333,10 @@
 
           为什么是 profile 而不是默认绑定 package：发行包需要 **proto 产物**
           （描述符集合 + cmd 映射），它们由外部业务服工程的 generate-sources 产出，
-          不在任何 jar 里。默认绑定会让「只有 platform/ 的干净检出」一打包就失败，
+          不在任何 jar 里。默认绑定会让「只有 game-platform/ 的干净检出」一打包就失败，
           而失败点在 assembly（构建最后一步），前面几分钟白等。
 
-          用法（在 platform 下）：
+          用法（在 game-platform 下）：
             mvn -pl windowbench -Pdist -DskipTests package
           产物：windowbench/target/windowbench-1.0.0-dist/{,tar.gz,zip}
 

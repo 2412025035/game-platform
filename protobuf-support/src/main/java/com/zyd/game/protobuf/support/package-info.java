@@ -12,7 +12,7 @@
  *       （{@code proto/proto_desc_set/}、{@code proto/proto_mapping/}），
  *       而本模块是<b>代码</b>。同名的后果是读文档的人分不清"改这个目录"是在改代码还是改数据。</li>
  * </ul>
- * 改名后：{@code platform/protobuf-support} 是<b>代码</b>（protobuf 运行时封装），
+ * 改名后：{@code game-platform/protobuf-support} 是<b>代码</b>（protobuf 运行时封装），
  * 发行包里的 {@code proto/} 是<b>数据</b>（描述符与映射）。两处不再同名。
  *
  * <h2>这个包替换了什么</h2>

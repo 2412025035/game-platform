@@ -1,12 +1,12 @@
 # 运维脚本 / 探针的缺省路径（模板）
 #
-# 用法：把本文件复制到**工作目录**（通常是 platform/）并改成本机路径：
-#     copy ops-toolkit\ops.properties.example platform\ops.properties
+# 用法：把本文件复制到**工作目录**（通常是 game-platform/）并改成本机路径：
+#     copy ops-toolkit\ops.properties.example game-platform\ops.properties
 # 之后探针与 DdlBatchMain 不用再写 --source-config-dir / --proto-root / --credentials。
 #
 # 规则：
 #   - 这里只放**路径**，不放口令；库口令仍在仓库外的 properties 里（dbProperties 指向它）。
-#   - 相对路径按**本文件所在目录**解析（文件放在 platform/ 时，下面的 ..\server\... 就是仓库根下的路径）。
+#   - 相对路径按**本文件所在目录**解析（文件放在 game-platform/ 时，下面的 ..\server\... 就是仓库根下的路径）。
 #   - 命令行参数优先于本文件；改完文件重跑一次即可生效（不缓存）。
 #   - 本文件本身可以进版本库；填了真实口令的那份 properties **不要**进。
 
@@ -26,5 +26,5 @@ protoRoot=..\server\pjc5-mainserver\target\pjc5-mainserver-1.0.0-assembly\mainse
 # msWorkspaceConfig.xml 的完整路径；不写时用 configDir\msWorkspaceConfig.xml。
 # workspaceConfig=..\server\pjc5-mainserver\src\main\config\msWorkspaceConfig.xml
 
-# platform/db 目录（含 schema/）；不写时依次找 .\db 与 ..\db。
+# game-platform/db 目录（含 schema/）；不写时依次找 .\db 与 ..\db。
 # schemaDir=db

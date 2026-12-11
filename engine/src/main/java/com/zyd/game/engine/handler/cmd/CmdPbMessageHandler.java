@@ -1,9 +1,12 @@
 package com.zyd.game.engine.handler.cmd;
 
 import com.zyd.game.engine.GameServerEngine;
+import com.zyd.game.engine.api.ServerContext;
 import com.zyd.game.engine.api.handler.MessageAsynHandler;
 import com.zyd.game.engine.api.log.EngineLogger;
 import com.zyd.game.engine.api.message.cmd.CmdResponse;
+import com.zyd.game.engine.api.session.SessionCloseReason;
+import com.zyd.game.engine.api.session.SessionIdentifier;
 import com.zyd.game.engine.config.SystemPropertyKeys;
 import com.zyd.game.engine.handler.ProtoResourceLoadState;
 import com.zyd.game.engine.util.PathHelper;
@@ -13,6 +16,7 @@ import com.zyd.game.protobuf.support.ProtobufMappingPool;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 
 /**
  * Protobuf扩展消息处理器基类。
@@ -37,7 +41,7 @@ import java.util.List;
  *
  * <p>
  * <b>每个属性可以用 {@code ;} 给多个路径（2026-11-23 加）</b>：外部工程产出的协议资源
- * 与本工程自有的协议资源（{@code platform/proto/} 下的 {@code .ds} 与映射 {@code .xml}）
+ * 与本工程自有的协议资源（{@code game-platform/proto/} 下的 {@code .ds} 与映射 {@code .xml}）
  * 放在不同目录，而两边都要能被 CmdPb 解析到。
  * <ul>
  *   <li>多个路径必须<b>一次性</b>交给同一次 {@code loadFiles} 调用：描述符池是
@@ -55,10 +59,18 @@ import java.util.List;
 public abstract class CmdPbMessageHandler<REQ, RESP extends CmdResponse> extends MessageAsynHandler<REQ, RESP> {
 
 	/**
-	 * 运行时门面。契约基类只持有 {@code ServerContext}，而本族处理器需要读配置、取分发器、
-	 * 关会话 —— 这些不在窄接口上，所以这里单独留一个强类型引用，避免每次向下强转。
+	 * 「关掉一条非法请求的会话」这一个动作（backlog 15 第五片，2026-12-11）。
+	 * <p>
+	 * 我<b>不</b>再持有 {@code GameServerEngine}：本族三个处理器里只有
+	 * {@link CmdPbWithSeqMessageHandler} 真的用到引擎，且<b>只用一次</b> ——
+	 * 序号不匹配时 {@code getTransportManager().closeSessionAsyn(...)}。
+	 * 持有整个引擎意味着处理器构造完之后仍然拖住运行时门面（含 Netty 与配置），
+	 * 用例也就无法在没有引擎的情况下构造它；这里只留<b>动作</b>，
+	 * 「取链」集中在下面那个 3 参构造器里的一行。
+	 * <p>
+	 * 参数类型是 {@link SessionIdentifier} 而不是 {@code Session}：关闭只需要标识。
 	 */
-	protected final GameServerEngine engine;
+	protected final Consumer<SessionIdentifier> closeIllegalSession;
 
 	/** Protobuf 描述符集路径（{@code .desc} 文件或目录）；构造期已校验非空。 */
 	private final String protoDescSetPath;
@@ -71,10 +83,25 @@ public abstract class CmdPbMessageHandler<REQ, RESP extends CmdResponse> extends
 	 */
 	private final ProtoResourceLoadState protoResourceLoadState;
 
+	/**
+	 * 反射入口：{@link com.zyd.game.engine.handler.MessageHandlerFactory} 按 {@code (byte, boolean, GameServerEngine)}
+	 * 精确查找构造器，<b>这个签名不能改</b>。它只负责「从引擎上取两个能力」，然后委托给下面。
+	 */
 	protected CmdPbMessageHandler(byte type, boolean isProtobufInput, GameServerEngine server) {
+		this(type, isProtobufInput, server, server.protoResourceLoadState(),
+			session -> server.getTransportManager().closeSessionAsyn(session, SessionCloseReason.ILLEGAL_REQUEST, 0));
+	}
+
+	/**
+	 * 真正的构造实现：{@code server} 只用于 {@code super(...)} 与回包（它是 {@code ServerContext}），
+	 * proto 批次去重状态与「关非法会话」动作由参数显式注入 —— 用例因此可以在<b>没有引擎</b>的
+	 * 情况下构造处理器，这两个能力的来源在构造处也一目了然。
+	 */
+	CmdPbMessageHandler(byte type, boolean isProtobufInput, ServerContext server,
+		ProtoResourceLoadState protoResourceLoadState, Consumer<SessionIdentifier> closeIllegalSession) {
 		super(type, isProtobufInput, server);
-		this.engine = server;
-		this.protoResourceLoadState = server.protoResourceLoadState();
+		this.protoResourceLoadState = protoResourceLoadState;
+		this.closeIllegalSession = closeIllegalSession;
 		String descSetPath = PathHelper.getPathFromSystemProperty(SystemPropertyKeys.PROTO_DESCRIPTOR_SET_PATH);
 		String mappingPath = PathHelper.getPathFromSystemProperty(SystemPropertyKeys.PROTO_MAPPING_PATH);
 		requireProtoPathsConfigured(descSetPath, mappingPath);

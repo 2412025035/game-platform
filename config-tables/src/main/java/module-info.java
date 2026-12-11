@@ -14,7 +14,7 @@
  *
  * <h2>gen 与 luban 包不许手改</h2>
  * {@code com.zyd.game.config.gen} 与 {@code luban} 由导表工具按模板生成，
- * 手改会在下次导出时被覆盖。需要改行为，改模板（{@code platform/export/luban/Templates}）后重新导出。
+ * 手改会在下次导出时被覆盖。需要改行为，改模板（{@code game-platform/export/luban/Templates}）后重新导出。
  *
  * <h2>还有 {@code params}：运营参数快照格式</h2>
  * {@code com.zyd.game.config.params} 是 B 层（运营参数）的 {@code params.jsonl} 解析与判重。

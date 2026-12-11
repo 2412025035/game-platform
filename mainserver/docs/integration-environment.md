@@ -38,7 +38,7 @@
 `ops/ResourceDbProbe`（`main` 入口，只读、不打印口令；2026-12-03 起随 `ops-toolkit` 模块交付）：
 
 ```powershell
-Set-Location 'G:\c5001D_JDK21\platform'
+Set-Location 'G:\c5001D_JDK21\game-platform'
 mvn -B -o -pl ops-toolkit dependency:build-classpath -Dmdep.outputFile=target\cp.txt
 # classpath 很长，必须走 argfile（命令行会超 32K）
 @(
@@ -58,7 +58,7 @@ java "@target\probe.args"
 
 1. **只读优先**：探针与集成用例只做 `SELECT`；任何写操作（登录会写 `AccountDAO.incAccountLogin`、
    `UserMarkDao.incDailyLoginCount`、`UserOnlineRecord.save`）必须明确说明并限定在测试账号上。
-2. **不复制凭据进 `platform/`**：口令只存在于源工程的 `server/pjc5-mainserver/src/main/config/`，
+2. **不复制凭据进 `game-platform/`**：口令只存在于源工程的 `server/pjc5-mainserver/src/main/config/`，
    工具通过 `--workspace-config=<路径>` 读取，仓库里不新增任何主机/账号/口令。
 3. **不导出用户数据**：日志与结果文件里只出现版本号、计数、耗时；不打印昵称、账号、IP 等。
 4. **不把「能连上」当成「验证通过」**：连上库只证明配置与网络，不证明登录、保存、重连。
@@ -133,15 +133,15 @@ mvn -B -o -pl mainserver test -Dtest=FullStackStartupTest `
 
 > **注意**：`proto.root` 指向的是原工程的**构建产物目录**（`target/...-assembly`）。`mvn clean` 会删掉它，
 > 届时这条用例会因「proto 目录不存在」被 `Assume` 跳过（不是失败）。要长期可跑，应把 proto 资源
-> 显式化到 `platform/` 下（T07 的「协议资源显式化」）。
+> 显式化到 `game-platform/` 下（T07 的「协议资源显式化」）。
 
 ### 6.5 顺带修掉的一处跨模块守卫冲突
 
-`engine` 的 `LegacyXtNamingTest` 会扫描**整个 `platform/`** 的 `.java` 找外部的协议前缀。
+`engine` 的 `LegacyXtNamingTest` 会扫描**整个 `game-platform/`** 的 `.java` 找外部的协议前缀。
 本轮的测试样例必须在 `msConfig.xml` 里写 `...handler.xt.` 下那几个以该前缀开头的类名，于是守卫把
 **消费方**也算了进来（`mvn install` 在 engine 模块失败）。
 
-处置：把扫描范围排除 `platform/mainserver`，并在用例 javadoc 里写清判据 ——
+处置：把扫描范围排除 `game-platform/mainserver`，并在用例 javadoc 里写清判据 ——
 守卫要守的是「engine / engine-api 自己的类型名不再用外部的前缀」，消费方写外部的类名是**必须**的。
 敏感性已验证：往 engine 源码里注入一个带旧前缀的类名 → 守卫仍然失败并指出文件:行（日志 `76-xt-guard-sensitivity.log`）。
 
@@ -178,8 +178,8 @@ RESULT resultConst=1 resultMsg=success userId=17000000
    业务回 `PARAM_ERROR(101)`（现象是「连上了但登录总说没有该服务器」）。
    处置：`DevMinimalServer.startFullStack(..., rewritePort=false)` 保留原端口；实测本机只有
    **zoneId 18/19（zhb-1服 / zhb-2服）** 属于这台机器。
-2. **xt 登录消息类在 platform 侧不存在**。`pjc5.cs.user.TestLoginRequest` 需要由 `protoc`
-   从 `proto/` 生成，而 platform 目前没有这条生成链（`pjc5-resources` 是空 jar，原工程也只留了
+2. **xt 登录消息类在 game-platform 侧不存在**。`pjc5.cs.user.TestLoginRequest` 需要由 `protoc`
+   从 `proto/` 生成，而 game-platform 目前没有这条生成链（`pjc5-resources` 是空 jar，原工程也只留了
    `run_gen_pb.py` 之类的脚本）。所以探针**手写**了 protobuf 线格式（三个字段），
    避免把「先跑一次 protoc」变成前置步骤。真正的解法属 T06/T07：把 proto 代码生成纳入
    `protobuf-support`。

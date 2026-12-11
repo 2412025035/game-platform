@@ -23,7 +23,7 @@ import static org.junit.Assert.*;
  * windowbench 的 {@link MessageCodec} 与 engine 的 {@code CmdPb*} 是同一份字节契约的
  * <b>两处独立实现</b>（engine 侧的 {@code CmdPbCodecs} / {@code CmdPbMessageMapping} 是包内可见的
  * 服务端内部件，本模块也不依赖 engine 的主代码 —— 详见
- * {@code platform/engine/copilot-instructions.md} §十一·一）。两处独立实现最大的风险不是
+ * {@code game-platform/engine/copilot-instructions.md} §十一·一）。两处独立实现最大的风险不是
  * "某一处写错"，而是"<b>两处一起错</b>"：那种情况下各自的自洽用例全绿，线上却互相读不懂。
  *
  * <p>所以这里不用"编了解、解了编"，而是<b>拿对方的实现去跑自己的字节</b>：

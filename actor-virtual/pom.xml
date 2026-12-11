@@ -5,7 +5,7 @@
 
     <parent>
         <groupId>com.zyd.game</groupId>
-        <artifactId>platform</artifactId>
+        <artifactId>game-platform</artifactId>
         <version>1.0.0</version>
         <relativePath>../pom.xml</relativePath>
     </parent>
@@ -22,7 +22,7 @@
     </description>
 
     <!-- groupId / version / maven.compiler.release / 源码编码 / 插件版本 / 依赖版本
-         全部继承父 pom（platform）。本 pom 只保留"这个模块自己怎么构建"的部分：
+         全部继承父 pom（game-platform）。本 pom 只保留"这个模块自己怎么构建"的部分：
          依赖清单 + 插件启停。 -->
 
     <build>

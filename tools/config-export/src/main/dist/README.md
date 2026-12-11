@@ -32,7 +32,7 @@ bin\start-config-studio.cmd -JavaHome "C:\Users\you\.jdks\ms-25.0.4.1"
 
 **不用填**：由工程根推导 —— 向上找到名为 `export` 的目录，产物落在它同级的
 `common_conf\server\`（本包里就是 `<包>\common_conf\server\`）；找不到 `export` 锚点时落在所选目录下。
-规则与理由见仓库的 `platform/docs/config-strategy.md` §11。
+规则与理由见仓库的 `docs/config-strategy.md` §11。
 
 「发布到开发环境」是另一件事：把上面这份产物**整份原子替换**到你用 `-PublishDir` 指的目录
 （开发服 `-Dcom.zyd.game.configDir` 指向它），失败时保留旧目录 —— 不会出现「一半新一半旧」。

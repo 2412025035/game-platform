@@ -115,7 +115,7 @@ public class UserHandler {
         EventBus.COMMON_SYN.register(this);
         // 只注册「跨日结算」这一条（00:00 + 60s）：它写日在线秒数与登录次数。
         // 另一条 {@code UserOnlineRecord.createJobContextForTotalOnlineSecond()}（每 60s 给每个
-        // 在线用户广播 {@code UserOnlineSecondChangeEvent}）**不注册**：那个事件在 {@code platform/}
+        // 在线用户广播 {@code UserOnlineSecondChangeEvent}）**不注册**：那个事件在 {@code game-platform/}
         // 内零订阅者（2026-11-11 全仓核对，只有它的定义与那一处 post）。要启用它，先给事件加订阅者，
         // 否则就是每 60 秒给所有在线用户各派一次空转任务。
         SchedulerManager.Schedulor.register(UserOnlineRecord.createJobContext());

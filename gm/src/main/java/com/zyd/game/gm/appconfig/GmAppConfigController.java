@@ -36,7 +36,7 @@ import org.springframework.web.server.ResponseStatusException;
  * <h2>两类 Scope 的区别（页面上要显示）</h2>
  * {@code ENV} = 环境配置（启动期读，{@code restartRequired=true} 的键改了要重启）；
  * {@code BIZ} = 业务通用配置（周期刷新 30 秒 + 通知即时刷新）。
- * 定稿与硬边界见 {@code platform/docs/config-strategy.md} §9.3。
+ * 定稿与硬边界见 {@code game-platform/docs/config-strategy.md} §9.3。
  *
  * <p><b>未启用时接口不存在</b>：{@code gm.app-config.enabled=false}（默认）时本类不注册，
  * 访问得到 404 —— 那表示「这个部署没开通用配置管理」，不是路径写错。

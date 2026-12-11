@@ -5,7 +5,7 @@
 > 逐项进度见 `own-engine-deployment.md` §6.4。本文保留为当时的能力盘点依据。
 
 日期：2026-10-28
-任务：`platform/docs/platform-refactor-plan.md` §T03
+任务：`game-platform/docs/platform-refactor-plan.md` §T03
 核对基线：T00 快照（`platform-results/2026-10-28_T00-baseline/07-snapshot-manifest.tsv`）+
 2026-10-28 11:00–11:40 的 `engine-api` / `engine` 源码（期间另一写入者正在做 `Ku*` → `Event*`
 重命名，本表只用与重命名无关的成员，结论不受影响）。

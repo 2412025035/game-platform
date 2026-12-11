@@ -36,7 +36,7 @@ public final class ItemShardTestSupport {
 
     static final String PROPERTY = "platform.db.properties";
 
-    /** 建表脚本（相对模块目录，兼容从 platform/ 聚合目录执行）。 */
+    /** 建表脚本（相对模块目录，兼容从 game-platform/ 聚合目录执行）。 */
     private static final String SCHEMA_SCRIPT = "20-user_z.schema.sql";
 
     private ItemShardTestSupport() {

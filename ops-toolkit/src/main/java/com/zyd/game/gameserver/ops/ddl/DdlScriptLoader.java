@@ -14,7 +14,7 @@ import java.util.stream.Stream;
  *
  * <h2>为什么目录要按文件名排序</h2>
  * 加列脚本常常有先后依赖（先加列、再加索引）。顺序不稳定会让「同一批脚本跑两次结果不同」，
- * 而 DDL 一旦执行就无法撤回。按文件名升序与 {@code platform/db/schema/} 的约定一致
+ * 而 DDL 一旦执行就无法撤回。按文件名升序与 {@code game-platform/db/schema/} 的约定一致
  * （{@code 00-} → {@code 10-} → …）。
  *
  * <h2>为什么一个脚本都没有就失败</h2>

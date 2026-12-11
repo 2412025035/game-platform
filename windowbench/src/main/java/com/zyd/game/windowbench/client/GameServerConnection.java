@@ -67,7 +67,7 @@ public final class GameServerConnection implements AutoCloseable {
      * 设置上行帧的压缩阈值（{@code <= 0} = 关闭，默认）。
      * <p>
      * <b>它只影响上行</b>：下行响应是否被压缩由服务端决定（"响应跟随请求"，见
-     * {@code platform/engine/docs/07-frame-compression.md}），客户端这边只管解开 ——
+     * {@code game-platform/engine/docs/07-frame-compression.md}），客户端这边只管解开 ——
      * {@link MessageCodec.Decoder} 两种都会解。
      *
      * @param minBodyBytes 内层体达到多少字节才压；{@code <= 0} = 关闭

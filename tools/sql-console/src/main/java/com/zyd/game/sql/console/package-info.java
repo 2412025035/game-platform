@@ -5,7 +5,7 @@
  * <h2>为什么在 tools/ 而不是 ops-toolkit</h2>
  * 它是「人坐在开发机或跳板机上点几下」的工具：不随发布件上线、不由游戏服调用。
  * 而 ops-toolkit 的脚本（探针、离线 DDL）要随发布件交付到生产机执行。
- * 判据与 {@code platform/docs/development-index.md} 里 tools/ 的说明一致。
+ * 判据与 {@code game-platform/docs/development-index.md} 里 tools/ 的说明一致。
  *
  * <h2>只监听回环地址</h2>
  * 页面能对配置里的任意连接执行任意 SQL（含 {@code DELETE} / {@code DROP}），

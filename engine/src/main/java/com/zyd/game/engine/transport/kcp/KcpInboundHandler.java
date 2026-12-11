@@ -64,7 +64,7 @@ public class KcpInboundHandler extends SimpleChannelInboundHandler<DatagramPacke
      * 于是每个请求-响应在服务端占<b>两个</b>数据报（实测 2.00 报/消息）。不立刻 flush 后，
      * ACK 与响应装进同一个数据报（实测 <b>1.00 报/消息、每报 2 段</b>），
      * 线上少一个数据报（约 52 字节）与一次 syscall；吞吐在回环上测不出差异（见
-     * {@code platform/engine/docs/03-config-and-transport.md} 二十二·九）。
+     * {@code game-platform/engine/docs/03-config-and-transport.md} 二十二·九）。
      * <p>
      * <b>代价</b>：纯 ACK 场景（对端发帧但本端不回应）确认最多晚一个 {@code kcp.interval}
      * （默认 10ms）—— 由 {@code KcpNettyEngine} 的定时器兜底 flush，RTO 最小值 100ms，留有余量。

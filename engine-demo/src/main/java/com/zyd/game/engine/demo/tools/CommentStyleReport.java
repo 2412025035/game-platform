@@ -15,7 +15,7 @@ import java.util.stream.Stream;
  * 「注释把话写清楚、并给出证据」这条约定里<b>唯一能量化的那一小块</b>变成可重跑的清单。
  *
  * <h2>为什么写这个工具</h2>
- * 这条约定（见 {@code .github/copilot-instructions.md} 一·一）覆盖 {@code platform/} 下
+ * 这条约定（见 {@code .github/copilot-instructions.md} 一·一）覆盖 {@code game-platform/} 下
  * 四百多个文件、约两万七千行注释。<b>靠人肉"凭印象改完了没有"必然漂移</b> ——
  * 而我在这个仓库里已经为"散文式清单会过期"付过代价（差异清单、README 数字都漂过）。
  *
@@ -37,7 +37,7 @@ import java.util.stream.Stream;
  * java -cp &lt;engine-demo + 依赖&gt; com.zyd.game.engine.demo.tools.CommentStyleReport \
  *      --root=<repo>\platform [--top=30] [--out=comment-style-report.tsv]
  * </pre>
- * 缺 {@code --root} 时按"从当前目录往上找 {@code platform/pom.xml}"推断 ——
+ * 缺 {@code --root} 时按"从当前目录往上找 {@code game-platform/pom.xml}"推断 ——
  * 我不想让使用者每次手打绝对路径，但<b>找不到时直接报错</b>（猜错会让这个工具安静地报"0 个文件"，
  * 那种"看起来跑成功了"的空报告比报错更坏）。
  *
@@ -211,15 +211,15 @@ public final class CommentStyleReport {
     }
 
     /**
-     * 从当前目录往上找 platform 根；找不到就报错（不猜路径，猜错会静默跑空）。
+     * 从当前目录往上找 game-platform 根；找不到就报错（不猜路径，猜错会静默跑空）。
      *
      * <p>按结构识别（{@code pom.xml} + {@code engine/} + {@code base-util/}），不要求目录名是
-     * {@code platform} —— 检出可以改名（2026-11-23）。
+     * {@code game-platform} —— 检出可以改名（2026-11-23）。
      */
     private static Path locatePlatformDir() {
         Path cursor = Path.of("").toAbsolutePath();
         for (Path p = cursor; p != null; p = p.getParent()) {
-            Path candidate = p.resolve("platform");
+            Path candidate = p.resolve("game-platform");
             if (isPlatformRoot(candidate)) {
                 return candidate;
             }
@@ -227,7 +227,7 @@ public final class CommentStyleReport {
                 return p;
             }
         }
-        throw new IllegalArgumentException("找不到 platform 目录：请用 --root=<platform 路径> 指定"
+        throw new IllegalArgumentException("找不到 game-platform 目录：请用 --root=<game-platform 路径> 指定"
                 + "（不猜路径 —— 猜错会让这个工具安静地报 0 个文件）");
     }
 

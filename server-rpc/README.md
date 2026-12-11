@@ -16,7 +16,7 @@
 | 位置 | 内容 |
 |---|---|
 | `../rpc-core` | 传输底座：`.ds` → `FileDescriptor`、`MethodDescriptor` 构造、起服务（含拦截器）、连通道与 deadline。**零业务消息** |
-| `../proto/com/zyd/game/rpc/warzone/warzone.proto` | 唯一权威协议定义（两个 service，一份描述符）。**`.proto` 按消费方 Java 包放在 platform 根的 `proto/`**（见 `../proto/README.md`），本模块只保留它产出的 `.ds` |
+| `../proto/com/zyd/game/rpc/warzone/warzone.proto` | 唯一权威协议定义（两个 service，一份描述符）。**`.proto` 按消费方 Java 包放在 game-platform 根的 `proto/`**（见 `../proto/README.md`），本模块只保留它产出的 `.ds` |
 | `src/main/resources/rpc/warzone/warzone.ds` | protoc 产出的 `FileDescriptorSet`，运行期读它构造描述符 |
 | `../proto/com/zyd/game/rpc/peer/peer.proto` + `src/main/resources/rpc/peer/peer.ds` | **通用互调**协议（一个 service；信封 = 操作名 + 上下文 + 字节负载），以及它自己的描述符。**不含任何业务字段** |
 | `src/main/java/com/zyd/game/rpc/warzone/` | 编解码、服务端两个面、客户端、方法常量 |

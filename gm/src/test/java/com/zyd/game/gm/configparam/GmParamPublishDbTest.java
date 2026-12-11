@@ -284,7 +284,7 @@ class GmParamPublishDbTest {
         }
     }
 
-    /** 建表脚本路径：用例可能从 {@code gm/} 或 {@code platform/} 跑，两种都要能找到。 */
+    /** 建表脚本路径：用例可能从 {@code gm/} 或 {@code game-platform/} 跑，两种都要能找到。 */
     private static Path schemaScript() {
         Path cwd = Path.of(System.getProperty("user.dir", ".")).toAbsolutePath().normalize();
         List<Path> candidates = List.of(

@@ -6,7 +6,7 @@
 ## 二、actor 运行时**已抽成独立模块** `com.zyd.game:actor-virtual`（本模块不再有 actor 源码）
 
 **现状（2026-10-06 改造）**：engine **不再内嵌** actor 源码，改为依赖独立模块
-`com.zyd.game:actor-virtual:1.0.0`（源码在 `platform/actor-virtual`，包名 `com.zyd.game.actor`）。
+`com.zyd.game:actor-virtual:1.0.0`（源码在 `game-platform/actor-virtual`，包名 `com.zyd.game.actor`）。
 engine 侧只剩两个引用点：`session/SessionRequestLane`（继承 `ModuleActorEntry`）与
 `session/SessionRequestLaneCommand`（调 `ActorRuntimeControl.shutdownGracefully()`）。
 
@@ -25,10 +25,10 @@ actor 模块**刻意不带**这份配置，因为同名 classpath 资源只有�
 `Common` / `Global` / `Sworn` 三个节点，缺一个启动期直接抛异常。
 
 **actor 侧的全部约定**（日志出口、配置归属、为什么 50 个类只放一个包、
-公开 API 冻结用例、它自己的用例清单）见 **`platform/actor-virtual/copilot-instructions.md`** ——
+公开 API 冻结用例、它自己的用例清单）见 **`game-platform/actor-virtual/copilot-instructions.md`** ——
 只写一处，本文件不重复。
 
-**改动 actor 时**：`cd platform/actor-virtual && mvn -s <settings> install`，然后**重新装 engine**
+**改动 actor 时**：`cd game-platform/actor-virtual && mvn -s <settings> install`，然后**重新装 engine**
 （engine 依赖的是本地仓库里的 actor jar，不重装就还在用旧版）。
 这条踩过一次：改了 actor 却只重建 engine，用例跑的是旧 actor。
 
@@ -71,7 +71,7 @@ actor 模块**刻意不带**这份配置，因为同名 classpath 资源只有�
 （改动前的比例也是 4:3：额度 48 / 窗口 64）。
 
 **实测：额度低于稳态并发时不是"平台期"，而是台阶式塌方（2026-10-12）**。
-lane 负载（每条请求都过泳道，见 `platform/windowbench/copilot-instructions.md` §十一·一）实测：
+lane 负载（每条请求都过泳道，见 `game-platform/windowbench/copilot-instructions.md` §十一·一）实测：
 
 | conns | 吞吐中位（往返/秒） | `denied`（累计） | p50 |
 |---|---|---|---|
@@ -83,7 +83,7 @@ lane 负载（每条请求都过泳道，见 `platform/windowbench/copilot-instr
 （1:1 敏感性验证：只改这一个值，症状出现/消失）。
 **改完之后（配置已落盘、无影子文件）复跑同一档位**：64 → **159 330**、96 → **162 654**，
 `denied` 归零、0 失败，日志里额度显示 `256(default(Common))`
-（留底 `platform/windowbench/results/2026-10-13_091527-own-engine-lane/`）。
+（留底 `game-platform/windowbench/results/2026-10-13_091527-own-engine-lane/`）。
 所以"额度 48"是那道坎，不是 CPU 到顶。
 
 原因在 `ModulePermitGate.tryAcquire()`：它是**非阻塞**的，失败方的契约是"回队尾轮转"
@@ -305,10 +305,11 @@ YAML 配置解析）。拆出契约层后，扩展编译期只需要 `engine-api
    这是"消息模型本身就是 protobuf 的"这一既成事实的延续，不是遗漏。
    （2026-10-26 之前这里写的是两个第三方依赖 `message.api` / `protobuf3.wrapper`：
    那两个构件没有声明许可证、且只发布在私有仓库，已由自有模块 proto 取代。）
-7. **运行时的具体处理器保留 `GameServerEngine` 字段**：契约基类只持有 `ServerContext`，
-   而 `CmdPb*` / `Admin` 处理器要读配置、取分发器、关会话、重载处理器 —— 它们在
-   构造器里另存一个强类型 `engine` 引用（`CmdPbMessageHandler.engine` / `AdminMessageHandler.engine`），
-   避免每次向下强转。
+7. **具体处理器不保留 `GameServerEngine` 字段**（2026-12-11 更新，原文写的是"保留"）：
+   契约基类持有 `ServerContext`；`CmdPb*` / `Admin` 处理器只在
+   `(byte, boolean, GameServerEngine)` 这个**反射入口构造器**里把引擎上用到的那几样能力取出来
+   （配置、分发器、`Consumer<SessionIdentifier>` 关会话动作），再委托给包级窄构造器，
+   自身不留 `engine` 字段。反射入口签名因此不能改，否则 `MessageHandlerFactory` 找不到构造器。
 
 **搬包时必踩的三件事（都在本轮踩到并修掉）**：
 1. **跨模块 `{@link}` 会让 `maven-javadoc-plugin` 直接 BUILD FAILURE**
@@ -316,6 +317,8 @@ YAML 配置解析）。拆出契约层后，扩展编译期只需要 `engine-api
    做法：跨模块引用一律写 `{@code}` + 注明"在 engine 运行时模块"。
    本轮共修 10 处（`MsgSeqGenerator` / `Session` / `CmdRequest` / `CmdPbRequest` / `CmdWireMode` /
    `CmdRequestListener` / `CmdRequestType` / `ListenCmdPbRequest` / `CmdPbRequestListener` / `ServerObserver`）。
+   补充（2026-12-11）：**同模块跨包**同样会失败 —— `handler.cmd` 里写 `{@link MessageHandlerFactory}`
+   而没 import 时也是 `reference not found`，改成全限定名即可（不要为 javadoc 加一条未使用的 import）。
 2. **同包内的 `unqualified` 引用不会被打包改名脚本命中** —— 搬走 `Session` 后，
    `engine.session` 里 7 个文件 + 1 个测试用的是不带包名的 `Session`，要**补 import**。
    症状是 `找不到符号` / `不是抽象的, 并且未覆盖抽象方法`（后者是"父类没解析到"的连带反应）。
@@ -383,7 +386,7 @@ sessionMustBeValidated = (方法最后一个参数的类型 != Session.class)
 
 `ListenCmdPbRequest:19` 写的是"被标注的方法**必须**符合签名：(String, Message, SessionIdentifier)"，
 而它**自己的示例**用的是 `Session`（`ListenCmdPbRequest:14`），且**按它写就登录不了**。
-→ 纠错内容与 D9 的处置写在 `platform/engine/docs/udp-session-claim.md` §7 的 D9。
+→ 纠错内容与 D9 的处置写在 `game-platform/engine/docs/udp-session-claim.md` §7 的 D9。
 
 ### 二十一·四、处置（D9 已拍板，**API 与文档纠错已落地**）
 

@@ -5,7 +5,7 @@
 
     <parent>
         <groupId>com.zyd.game</groupId>
-        <artifactId>platform</artifactId>
+        <artifactId>game-platform</artifactId>
         <version>1.0.0</version>
         <relativePath>../pom.xml</relativePath>
     </parent>
@@ -18,7 +18,7 @@
 
     <!--
       groupId / version / maven.compiler.release / 源码编码 / 插件版本 / 依赖版本
-      全部继承父 pom（platform）。本 pom 只保留"这个模块自己怎么构建"的部分。
+      全部继承父 pom（game-platform）。本 pom 只保留"这个模块自己怎么构建"的部分。
 
       ## 为什么要有这个模块（2026-10-26 建）
 
@@ -26,7 +26,7 @@
       旧构件 utils 与 旧构件 dbconnector，
       而这两个构件（连同它们传递进来的监控、JDBC 监控、MySQL 驱动）
       都没有声明许可证。没有许可证等于默认保留所有权利，也就是不可再分发 ——
-      对「platform 商用开源」是硬阻断。实际用到的功能只有四个：
+      对「game-platform 商用开源」是硬阻断。实际用到的功能只有四个：
       字符串判空、MD5、前置校验、DES 解口令。
 
       为什么抽成独立模块而不是塞进 engine：它的定位与 actor 一致 ——

@@ -242,7 +242,7 @@ WebSocket 端点（自有引擎的 `WebSocketNettyEngine` 要用**舰队模式**
 `denied` 归零、0 失败，日志里额度显示 `256(default(Common))`
 （留底 `platform-results/2026-10-13_091527-own-engine-lane/`）。
 **所以现在这条基准的 64/96 档不再受额度限制**；表里 37 331 / 33 910 两个数是**改之前**的历史值，
-留着是为了说明"塌方长什么样"。机制与调参判据见 `platform/engine/copilot-instructions.md` §三。
+留着是为了说明"塌方长什么样"。机制与调参判据见 `game-platform/engine/copilot-instructions.md` §三。
 
 **两种模式能直接比吗**：同机同档位同窗口长度下**可以**，但要连着 `--payload` 一起引。
 实测 48 档：lane 158.5k / pingpong 139.3k（第三轮基线）—— lane **更快**，
@@ -316,7 +316,7 @@ WebSocket 端点（自有引擎的 `WebSocketNettyEngine` 要用**舰队模式**
 - **lane 的可用上限是模块额度，不是连接数**：一过 48（= `ms_session` 额度）吞吐塌到 ~34k（−79%），
   `denied` 每 30 秒涨 2 万；把额度临时改成 256 后同档位恢复到 174 606 / 164 184、`denied` 归零
   （1:1 敏感性验证）。**判据：额度必须 ≥ 稳态并发。** 机制与调参判据写在
-  `platform/engine/copilot-instructions.md` §三。
+  `game-platform/engine/copilot-instructions.md` §三。
 - **p99 随负载单调上升，是唯一持续恶化的指标**：pingpong 240us（16）→ 575us（48）→ 1.5ms（128）；
   lane 287us（16）→ 1.15ms（48）。**"该开到多少连接"是延迟决定的，不是吞吐决定的**。
 - **窗口长度是结论的一部分**：10s 与 30s 在 128 档给出 85k 与 131k/145k 两组数（差 40%+），
@@ -395,7 +395,7 @@ WebSocket 端点（自有引擎的 `WebSocketNettyEngine` 要用**舰队模式**
    32/64 个对端全部挤在那一个线程里处理；TCP 的 32/64 条连接则分散在 4 个 worker 上。
    **推论（容量规划用）**：一个 UDP 端点的吞吐上界就是**单线程处理能力**（本机 ≈ 45k 往返/秒），
    要更高只能**加端点**（多端口；将来可用 `SO_REUSEPORT` 把多条 DatagramChannel 绑同一端口）。
-   引擎侧已登记同一条结论（`platform/engine/copilot-instructions.md` §二十 —— 只写一处，这里只给数字）。
+   引擎侧已登记同一条结论（`game-platform/engine/copilot-instructions.md` §二十 —— 只写一处，这里只给数字）。
 3. **`maxDatagramBytes` 的大小对吞吐没有可测影响**：`--inByteNumLimit=1400`（接收缓冲 1404B）
    vs 默认 65536（65540B）= **46 084 vs 45 796**（差 0.6%，落在 1.8%~2.6% 的极差内）。
    所以取值该按「消息大小 + 路径 MTU」定（公网 1200~1400），**不要**为了"省内存"去猜 ——
@@ -477,7 +477,7 @@ UDP 的 `errors` 是**丢包计数**（超时记一次失败后**继续压** —
 **为什么扩展要自己把 `ServerContext` 存下来**：`Extension.server` 是 `private` 且没有访问器，
 而 `completeLogin` 只能在业务侧调用。`OwnEngineClaimExtension` 覆写 `setServerContext`
 （public）把上下文留下来 —— 这是目前唯一不改契约层的取法。详见
-`platform/engine/copilot-instructions.md` §二十一·四。
+`game-platform/engine/copilot-instructions.md` §二十一·四。
 
 **代价与收益（诚实说明）**：认领是**一次性**的（每条连接一个 TCP 往返 + 一个 UDP 往返），
 对稳态吞吐**没有可测影响**；它的价值是"**证明这条路在生产配置下真的能跑通**"，
@@ -938,7 +938,7 @@ KCP 是"复制 + 投递到 EventLoop"，复制完必须自己 `release()` ——
 
 > **2026-10-27 已实现（WSL 实测通过）**：`SO_REUSEPORT`（`udp.reusePort` / `kcp.reusePort`，
 > 同端口多 Channel，客户端只认一个端口）与"分段合并减少 syscall"（`udp.gro` = UDP_GRO）。
-> 判据与实测记录见 `platform/engine/docs/03-config-and-transport.md` §二十三·二。
+> 判据与实测记录见 `game-platform/engine/docs/03-config-and-transport.md` §二十三·二。
 >
 > ## ⚠️ WSL 只验正确性，**不量性能**（2026-10-27 用户拍板，全仓适用）
 >
@@ -1073,7 +1073,7 @@ p50 从 69ms 涨到 1.6s 就是这么来的。
 所以这条改动的价值是**线上少一个数据报 + 少一次 syscall**，不是吞吐。
 退回原行为：`-Dcom.zyd.game.engine.kcp.flushAfterInput=true`。
 留底 `platform-results/2026-10-23_124639-kcp-datagram-packing/ack-piggyback-comparison.tsv`；
-细节见 `platform/engine/docs/03-config-and-transport.md` 二十二·九。
+细节见 `game-platform/engine/docs/03-config-and-transport.md` 二十二·九。
 
 ### 十一·三、丢包代理（`--loss`）：5% 丢包让串行往返崩塌 332 倍 —— 以及为什么这个模型对 UDP 不公平（2026-10-15）
 **怎么跑**：`--loss=<百分比>`（**只对 `--transport=udp` 有意义**，理由见 `tools/UdpLossProxy` 的类注释：
@@ -1186,3 +1186,24 @@ TCP 模式也得显式写 `transportEngines`；那段 if 分支里原来有个**
 "transportEngines[1] 与 [0] 配了同一个端口"，压测根本没开始。
 守卫：`RunOwnEngineBaselineOptionsTest#tcpServerCompressionConfigHasExactlyOneEndpoint`
 （判据取"端点条数"而不是"有没有报错"——报错发生在 main 深处，断言不到）。
+
+**1:1 敏感性验证（两次注入，2026-12-10 补做）**：上面两条"钉零开销"的用例如果本身是空转，
+三组对照再漂亮也证明不了什么。做法是把守卫**故意破坏**，确认对应用例**真的变红**，再还原：
+
+| 注入 | 改什么 | 期望变红的用例 | 实测 |
+|---|---|---|---|
+| 1 | `GameServerConnection` 的 `compressionMinBodyBytes` 默认值 `0` → `512` | `GameServerConnectionTest#defaultKeepsUplinkByteIdenticalToLegacy` | 红：`array lengths differed, expected.length=4105 actual.length=44` —— 4096B 载荷被压成 44B |
+| 2 | `compressionYamlLines()` 去掉 `if (!serverCompression.enabled()) return List.of()`，改成恒写 | `RunOwnEngineBaselineOptionsTest#compressionSectionIsAbsentWhenServerCompressionIsOff` | 红：断言信息直接打印出本该为空的 5 行 `compression:` 段 |
+
+两次都先 `clean` 再跑（日志里有 `Compiling 102 / 60 source files`，排除旧 class 假绿），
+还原后用 SHA256 比对留底，两个文件**逐字节一致**（`GameServerConnection.java` `AC55E3F2…A5644660`、
+`RunOwnEngineBaseline.java` `5CAEA44A…32160241`，全仓无注入标记残留）；还原后 `mvn -pl windowbench clean install` = **383 + 10，0 失败**。
+
+**注入 2 只让一条用例变红，这不是漏了**：`tcpWithoutServerCompressionWritesNoTransportYaml`
+仍然绿，因为它守的是"整份 `transport.yaml` 写不写"（由另一处条件决定），
+不是"`compression` 段写不写"。两条用例分工不同，不是重复。
+
+日志（与三组对照一起归档）：
+`platform-results/2026-12-10_windowbench-compression-wiring/` 下的
+`sensitivity-1-default-512.log`、`sensitivity-1-restored-green.log`、
+`sensitivity-2-always-write.log`、`sensitivity-2-restored-green.log`。

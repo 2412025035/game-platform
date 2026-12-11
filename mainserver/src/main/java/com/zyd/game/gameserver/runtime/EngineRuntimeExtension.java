@@ -38,6 +38,7 @@ import com.zyd.game.gameserver.scheduler.SchedulerManager;
 import com.zyd.game.gameserver.user.UserCommandListeners;
 import com.zyd.game.gameserver.user.UserRuntime;
 import com.zyd.game.gameserver.user.UserService;
+import com.zyd.game.gameserver.user.account.PeerAccountResolveOperation;
 import com.zyd.game.gameserver.user.item.CommandJournalSink;
 import com.zyd.game.gameserver.user.item.CommandRow;
 import com.zyd.game.gameserver.user.item.ItemFlushTarget;
@@ -58,6 +59,7 @@ import com.zyd.game.gameserver.user.mail.MailListeners;
 import com.zyd.game.gameserver.user.mail.MailStoreConfig;
 import com.zyd.game.gameserver.user.mail.MailboxRuntime;
 import com.zyd.game.gameserver.user.mail.MailboxService;
+import com.zyd.game.gameserver.user.login.PeerUserResolveOperation;
 import com.zyd.game.gameserver.warzone.EngineLogSink;
 import com.zyd.game.gameserver.warzone.WarZoneGameModule;
 import com.zyd.game.gameserver.warzone.WarZoneRuntime;
@@ -782,9 +784,14 @@ public final class EngineRuntimeExtension extends Extension {
                 MailboxRuntime.service().map(service -> (PeerMailDeliverOperation.Delivery) service::deliver));
     }
 
-    private void registerUserCallOperations(UserCallConfig config) {        String token = config == null ? "" : config.token();
+    private void registerUserCallOperations(UserCallConfig config) {
+        String token = config == null ? "" : config.token();
         PeerKickOutOperation.register(
                 (userId, prompt) -> UserService.instance.kickOutUser4Amdin(userId, prompt), token);
+        // 登录网关的账号/用户解析：与踢人共用同一份互调口令配置。
+        // 库不可用时它们抛异常（FAILED），不会返回假 id。
+        PeerAccountResolveOperation.register(token);
+        PeerUserResolveOperation.register(token);
     }
 
     /**

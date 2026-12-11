@@ -5,8 +5,8 @@
 > 本文保留为当时的行为盘点记录。
 
 日期：2026-10-28
-任务：`platform/docs/platform-refactor-plan.md` §T01（迁移行为与边界守卫）
-基线：`platform/docs/baseline-2026-10-28-T00.md` + `platform-results/2026-10-28_T00-baseline/`
+任务：`game-platform/docs/platform-refactor-plan.md` §T01（迁移行为与边界守卫）
+基线：`game-platform/docs/baseline-2026-10-28-T00.md` + `platform-results/2026-10-28_T00-baseline/`
 
 这份文档回答一个问题：**从 `server/pjc5-mainserver` 迁入时，哪些行为被保留、哪些被移除、
 哪些明确「不支持」，每一处靠什么断言守着。** 没有断言的项单独列出，不假装已验证。
@@ -89,7 +89,7 @@ if (userData != null) { ... }
   `getWarZoneConfigList`；`ResourceDbProbe` 不再打印战区 tag。
   （其中全局视图那一层已在 Stage 1 Step 1.3 整体删除，见 §2.7。）
 - **行为影响**：无。旧骨架从未登记任何 tag，删除前后都不会创建、更新或匹配任何战区。
-- **判据**：`grep -r "WarZone" platform/mainserver/src` 只剩新 `warzone` 模块的类名。
+- **判据**：`grep -r "WarZone" game-platform/mainserver/src` 只剩新 `warzone` 模块的类名。
 
 ### 2.4 `InitRobot`：命令保留，回 `UNSUPPORTED`
 

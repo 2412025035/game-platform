@@ -28,7 +28,7 @@ import java.util.TreeSet;
 import java.util.function.LongSupplier;
 
 /**
- * 用 JDBC 实现的 {@link WarZoneRepository} + {@link WarZoneQuery}（表结构见 {@code platform/db/schema/}）。
+ * 用 JDBC 实现的 {@link WarZoneRepository} + {@link WarZoneQuery}（表结构见 {@code game-platform/db/schema/}）。
  *
  * <p><b>本类只写 SQL 与业务判定</b>：取连接、绑参数、映射结果、提交/回滚、异常翻译都在
  * {@code com.zyd.game.jdbc}（自有的薄封装）。这样「真正的判定」一眼可见 ——

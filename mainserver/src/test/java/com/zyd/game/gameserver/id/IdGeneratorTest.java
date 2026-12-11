@@ -59,7 +59,7 @@ public class IdGeneratorTest {
             throw new IllegalStateException("读取 " + path + " 失败", e);
         }
         String url = props.getProperty("url");
-        // 发号表在资源库：把 URL 里的库名换成 resource（properties 里那个库是 platform 自己的）
+        // 发号表在资源库：把 URL 里的库名换成 resource（properties 里那个库是 game-platform 自己的）
         url = url.replaceFirst("(jdbc:mysql://[^/]+/)[^?]*", "$1resource");
         if (url.startsWith("jdbc:mysql:") && !url.contains("permitMysqlScheme")) {
             url = url + (url.contains("?") ? "&" : "?") + "permitMysqlScheme=true";

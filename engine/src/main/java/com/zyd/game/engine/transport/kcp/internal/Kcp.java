@@ -12,7 +12,7 @@ import java.util.ListIterator;
  *       文件 {@code ikcp.c} / {@code ikcp.h}，提交
  *       {@code b1a7a2101dcbb96017681a500d6b82bbe5a88766}（2026-10-17 取）。</li>
  *   <li>许可：<b>MIT</b>，版权 {@code Copyright (c) 2017 Lin Wei (skywind3000 at gmail.com)}。
- *       完整许可文本见下（同时登记在 {@code platform/THIRD-PARTY-LICENSES.md}）。本文件是衍生作品，
+ *       完整许可文本见下（同时登记在 {@code game-platform/THIRD-PARTY-LICENSES.md}）。本文件是衍生作品，
  *       <b>MIT 声明必须保留</b>（删掉它是最常见的违规方式，而且编译器不会提醒你）。
  *       <pre>
  * MIT License

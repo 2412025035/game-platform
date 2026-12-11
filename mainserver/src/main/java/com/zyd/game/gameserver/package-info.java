@@ -15,11 +15,11 @@
  *
  * <h2>使用者必须知道的边界</h2>
  * <ul>
- *   <li><b>只有一个引擎</b>：{@code platform/engine}。{@code compat/} 是业务与引擎之间的窄端口
+ *   <li><b>只有一个引擎</b>：{@code game-platform/engine}。{@code compat/} 是业务与引擎之间的窄端口
  *       （回包 / 关会话 / 管理应答），由组合根在启动期注入引擎实现；</li>
  *   <li><b>产物在替换完成前不可对外分发</b>：依赖了若干「没有声明许可证」的构件，
- *       而 {@code platform/} 整体是 AGPL-3.0 + 商业双许可。见
- *       {@code platform/THIRD-PARTY-LICENSES.md}；</li>
+ *       而 {@code game-platform/} 整体是 AGPL-3.0 + 商业双许可。见
+ *       {@code game-platform/THIRD-PARTY-LICENSES.md}；</li>
  *   <li><b>不得依赖原工程的业务包</b>。这条由 {@code MigrationBoundaryTest} 守着 ——
  *       它扫描源码树，出现就失败并指名文件:行。</li>
  * </ul>

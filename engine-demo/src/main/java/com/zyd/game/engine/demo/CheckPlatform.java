@@ -95,7 +95,7 @@ public final class CheckPlatform {
         if (linux && !epollAvailable) {
             System.out.println("[FAIL] 这台 Linux 机器跑不上 epoll，引擎会静默降级成 NIO："
                     + "功能正常但吞吐与延迟更差，压测数字不能与 epoll 环境比较。");
-            System.out.println("       处置：把 platform/pom.xml 的 <netty.epoll.classifier> 改成 "
+            System.out.println("       处置：把 game-platform/pom.xml 的 <netty.epoll.classifier> 改成 "
                     + classifierFor(arch) + "（当前架构 " + arch + "），重新打包；"
                     + "或明确接受 NIO 并把这一点写进容量结论的前提。");
             System.exit(1);

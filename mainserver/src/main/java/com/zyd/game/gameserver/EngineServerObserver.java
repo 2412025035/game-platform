@@ -1,7 +1,7 @@
 package com.zyd.game.gameserver;
 
 /**
- * <b>自有引擎</b>（{@code platform/engine}）的生命周期适配器：把 {@link InfrastructureBootstrap}
+ * <b>自有引擎</b>（{@code game-platform/engine}）的生命周期适配器：把 {@link InfrastructureBootstrap}
  * 接到 {@code com.zyd.game.engine.api.observer.ServerObserver} 的链内钩子上。
  *
  * <p><b>定位</b>：这是<b>唯一</b>的生命周期适配器 —— 初始化/销毁顺序只写在

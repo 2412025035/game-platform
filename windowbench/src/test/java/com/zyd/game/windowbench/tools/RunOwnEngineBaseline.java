@@ -132,7 +132,7 @@ import java.util.concurrent.atomic.AtomicReference;
  * 让"哪些前提变了"写进报告，而不是藏在"这次有没有给 --port"里。
  *
  * <h2>落盘</h2>
- * 结果落在 {@code platform/windowbench/results/<时间戳>-own-engine-<mode>-<transport>/}：
+ * 结果落在 {@code game-platform/windowbench/results/<时间戳>-own-engine-<mode>-<transport>/}：
  * {@code meta.txt}（元信息）/ {@code report.txt}（完整控制台）/ {@code report.html}（自包含报告，
  * 列注解取自 {@code MetricGlossary}）/ {@code windows.tsv}（每个连接档位一行，机器可读，
  * 含 {@code transport} 列）/ {@code steps.tsv} / {@code conclusion.txt}（结论 + 适用前提），
@@ -1128,7 +1128,7 @@ public final class RunOwnEngineBaseline {
         if (mode == LoadMode.BROADCAST && compressMinBodyBytes > 0) {
             throw new IllegalArgumentException("--compress-min-bytes 对 --mode=broadcast 没有可测对象："
                     + "广播模式客户端只收不发（订阅/补帧那两帧不是稳态流量），而服务端推帧是【多收件人】、"
-                    + "按设计永不压缩（见 platform/engine/docs/07-frame-compression.md）。"
+                    + "按设计永不压缩（见 game-platform/engine/docs/07-frame-compression.md）。"
                     + "要量压缩收益请用 --mode=pingpong 或 lane。");
         }
         // 服务端出站压缩：四个键（开关 + 三个参数）。参数给了却没开开关 = "以为调过、实际没压"。
@@ -1154,7 +1154,7 @@ public final class RunOwnEngineBaseline {
         if (mode == LoadMode.BROADCAST && serverCompression.enabled()) {
             throw new IllegalArgumentException("--server-compression=true 对 --mode=broadcast 不生效："
                     + "服务端推帧是【多收件人】，N 个收件人里只要有一个不支持压缩，整份响应就必须是明文，"
-                    + "所以引擎对广播永不压缩（见 platform/engine/docs/07-frame-compression.md）。"
+                    + "所以引擎对广播永不压缩（见 game-platform/engine/docs/07-frame-compression.md）。"
                     + "这条组合量不到任何东西，请改用 --mode=pingpong 或 lane。");
         }
 

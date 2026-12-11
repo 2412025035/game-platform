@@ -118,8 +118,8 @@ final class PermitExpansionTestDatabase {
     }
 
     /**
-     * 建表脚本的路径：既可能从 {@code platform/}（IDE / 手工 java）跑，
-     * 也可能从 {@code platform/misc/}（Maven 模块目录）跑，两种都要能找到。
+     * 建表脚本的路径：既可能从 {@code game-platform/}（IDE / 手工 java）跑，
+     * 也可能从 {@code game-platform/misc/}（Maven 模块目录）跑，两种都要能找到。
      */
     private static String readSchemaScript() {
         Path cwd = Path.of(System.getProperty("user.dir", ".")).toAbsolutePath().normalize();

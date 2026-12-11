@@ -39,7 +39,7 @@ import java.util.Properties;
  */
 public final class OpsEnv {
 
-    /** 缺省文件名：放在工作目录（通常是 {@code platform/}）下。 */
+    /** 缺省文件名：放在工作目录（通常是 {@code game-platform/}）下。 */
     public static final String FILE_NAME = "ops.properties";
 
     /** 指向另一个 properties 文件的环境变量（多套环境并存时用）。 */
@@ -110,7 +110,7 @@ public final class OpsEnv {
     }
 
     /**
-     * {@code platform/db} 目录（含 {@code schema/}）。
+     * {@code game-platform/db} 目录（含 {@code schema/}）。
      *
      * <p>键：{@code schemaDir}。都没配时：工作目录下的 {@code db}，其次 {@code ../db}；
      * 都找不到返回 {@code null}（由调用方按自己的缺省处理）。
@@ -141,7 +141,7 @@ public final class OpsEnv {
                 + "① 命令行 " + commandLineOption + "=<路径>；"
                 + "② 工作目录 " + FILE_NAME + " 里写 " + key + "=<路径>；"
                 + "③ 环境变量 OPS_" + envSuffix(key) + "=<路径>。"
-                + "模板见 platform/ops-toolkit/ops.properties.example";
+                + "模板见 game-platform/ops-toolkit/ops.properties.example";
     }
 
     private static Path resolve(String key, String envSuffix, String aliasKey) {

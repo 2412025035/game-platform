@@ -26,7 +26,7 @@
 
 包里默认只带 MariaDB Connector/J（LGPL-2.1，可随 AGPL-3.0 分发）。
 要用 MySQL 原生驱动时，把它的 jar 放进 `lib\`，再在连接的「驱动类名」里填 `com.mysql.cj.jdbc.Driver` ——
-URL 不用改（理由见仓库 `platform/pom.xml` 里 mariadb 依赖的注释）。
+URL 不用改（理由见仓库 `game-platform/pom.xml` 里 mariadb 依赖的注释）。
 
 ## 连接配置与历史存在哪
 

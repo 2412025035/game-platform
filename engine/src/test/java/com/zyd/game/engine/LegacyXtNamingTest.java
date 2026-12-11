@@ -35,12 +35,12 @@ import static org.junit.Assert.fail;
  * 它的字段与 Bean 访问器都在 {@code EngineConfigYaml} 里，名字必须与键一致，所以那三处也一起白名单。
  *
  * <h2>扫描范围：排除 mainserver（消费方）与 results（证据/实验）</h2>
- * 2026-10-28 起本用例跳过 {@code platform/mainserver}：那个模块是**外部引擎的消费方**，
+ * 2026-10-28 起本用例跳过 {@code game-platform/mainserver}：那个模块是**外部引擎的消费方**，
  * 它的 {@code msConfig.xml} 模板必须写外部的类名（{@code ...handler.xt.} 下那几个以旧前缀开头的类），
  * 而这些名字改不了、也不该改。守卫要守的是「engine / engine-api 自己的类型名不再用外部的前缀」，
  * 把消费方算进来只会逼人把必须写的配置字符串藏起来（例如拼接构造），那是把守卫做成摆设。
  * <p>
- * 2026-11-02 起还跳过 {@code platform/results}：那里是**证据与一次性实验**，不是模块源码。
+ * 2026-11-02 起还跳过 {@code game-platform/results}：那里是**证据与一次性实验**，不是模块源码。
  * 具体踩到：T05-D 的 {@code platform-results/2026-10-30_T05-D/00-before/} 存的是「改动前」的源码快照
  * （留着可还原），它故意保留旧名字，于是被这条守卫抓住 2 处、聚合构建一直红 ——
  * 而那段没人跑全量，所以三天后才发现。判据：守卫要守的是「还会被编译的源码」。
@@ -148,9 +148,9 @@ public class LegacyXtNamingTest {
     }
 
     /**
-     * 从本模块目录往上找 platform 根（用例运行目录是模块根）。
+     * 从本模块目录往上找 game-platform 根（用例运行目录是模块根）。
      *
-     * <p><b>按结构识别，不按目录名</b>（2026-11-23 修）：过去要求目录名叫 {@code platform}，
+     * <p><b>按结构识别，不按目录名</b>（2026-11-23 修）：过去要求目录名叫 {@code game-platform}，
      * 于是把检出改名（例如 {@code platform-main}）会让这条守卫用例直接抛异常 ——
      * 而 T07 的「独立交付」恰恰允许换个目录名。现在的判据是「有 pom.xml，且 engine/ 与
      * base-util/ 子模块也在」——这三个同时存在才可能是本工程的聚合根。
@@ -158,7 +158,7 @@ public class LegacyXtNamingTest {
     private static Path findPlatformRoot() {
         Path cursor = Path.of("").toAbsolutePath();
         for (Path p = cursor; p != null; p = p.getParent()) {
-            Path sibling = p.resolve("platform");
+            Path sibling = p.resolve("game-platform");
             if (isPlatformRoot(sibling)) {
                 return sibling;
             }
@@ -166,7 +166,7 @@ public class LegacyXtNamingTest {
                 return p;
             }
         }
-        throw new IllegalStateException("找不到 platform 目录（从 " + cursor + " 往上找都没有"
+        throw new IllegalStateException("找不到 game-platform 目录（从 " + cursor + " 往上找都没有"
                 + "「pom.xml + engine/pom.xml + base-util/pom.xml」的聚合根）");
     }
 

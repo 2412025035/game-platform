@@ -10,7 +10,7 @@
  *
  * <h2>为什么与 {@code misc.config} 分开</h2>
  * {@code misc.config} 管的是两张<b>只读的既有表</b>（{@code CommonConfig} / {@code PackageStateConfig}），
- * 那两张表的列由既有的迁移链维护，本工程只能读；而玩法配置是 platform 自己的表
+ * 那两张表的列由既有的迁移链维护，本工程只能读；而玩法配置是 game-platform 自己的表
  * （{@code platform_config} 库，见 {@code db/schema/11-platform_config.schema.sql}），结构由我们定。
  * 两者的「谁能改」也不同：前者是人工改库，后者必须走发布（版本号由存储分配）。
  * 混在一个包里会让「读一张我们改不了的表」和「写一张我们负责的表」看起来是同一种事。

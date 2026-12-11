@@ -43,7 +43,7 @@ public class LocalResourceDbInitializerTest {
         LocalResourceDbInitializer.Options options =
                 LocalResourceDbInitializer.Options.parse(new String[]{"--db-properties=db.properties"});
 
-        // 缺省是 platform/db（可能是相对 "db"、"..\db"，也可能是探测到的绝对路径；
+        // 缺省是 game-platform/db（可能是相对 "db"、"..\db"，也可能是探测到的绝对路径；
         // 判据是「目录名是 db」，而不是「字符串必须等于 db」）。
         assertEquals("db", options.platformDbDir.getFileName().toString());
         assertFalse("默认不删库（删库必须显式 --recreate）", options.recreate);
@@ -66,7 +66,7 @@ public class LocalResourceDbInitializerTest {
         Path schema = folder.newFolder("db", "schema").toPath();
         folder.newFile("db/schema/05-x.sql");
 
-        assertEquals("传 platform/db 时落到它的 schema/", schema, LocalResourceDbInitializer.resolveSchemaDir(root));
+        assertEquals("传 game-platform/db 时落到它的 schema/", schema, LocalResourceDbInitializer.resolveSchemaDir(root));
         assertEquals("传 schema/ 本身也认", schema, LocalResourceDbInitializer.resolveSchemaDir(schema));
     }
 

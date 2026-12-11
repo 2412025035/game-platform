@@ -44,7 +44,7 @@
 
 ## 一、构建与验证（本机实测）
 
-- **JDK 25（LTS）**：编译目标由**自有父 pom `platform/pom.xml`** 的 `maven.compiler.release` 属性
+- **JDK 25（LTS）**：编译目标由**自有父 pom `game-platform/pom.xml`** 的 `maven.compiler.release` 属性
   **统一下发**（值为 25），engine 的 pom 里**不写**这一项 —— 四个自有模块必须同一个字节码版本，
   写在各模块里就会出现"改了一个忘了另一个"，而且**不报错**，只在查字节码时才发现。
   **例外**：外部的 `server/pom.xml` 下的 4 个用 Spring 的模块
@@ -76,7 +76,7 @@
   删掉那一个字符后，**不带 `-s` 直接 `mvn` 已实测可用**（`settings.localRepository` 解析为
   `G:\apache-maven-3.9.9\repository`）。历史绕过办法是 `mvn -s <自建 settings.xml>`，
   继续用也不会错，但不再必需。
-- **构建入口是 `platform/pom.xml`**：`cd platform && mvn install`（或历史写法
+- **构建入口是 `game-platform/pom.xml`**：`cd game-platform && mvn install`（或历史写法
   `mvn -s <settings> install`）一条命令按 actor → engine → engine-demo → windowbench 的顺序
   构建四个模块。只构建 engine 时用 `mvn -pl engine`
   （**注意**：engine 依赖的是**本地仓库里的** actor jar，改了 actor 必须重装，见根文件 §五）。
@@ -87,7 +87,7 @@
   都已更新到当天，`javadoc.jar` 还停在 09-23；拿到它的人会以为文档与代码一致。
   真正的失败原因被吞掉了：`MavenReportException: Error while creating archive: Exit code: 1`。
   做法：插件升到 `maven-javadoc-plugin:3.12.0`（旧版 2.10.1 是 2015 年的，驱动不了 JDK 25 的 javadoc），
-  **去掉 `failOnError=false`**。UTF-8 与 `release` 由 `platform/pom.xml` 的 `pluginManagement` 统一下发
+  **去掉 `failOnError=false`**。UTF-8 与 `release` 由 `game-platform/pom.xml` 的 `pluginManagement` 统一下发
   （`<release>${maven.compiler.release}</release>`），模块里只声明"要发 javadoc"，不重复写版本与配置。
   改完立刻暴露出一处真实缺陷：`util/CopyAndClearList.java` 的 `{@link #copyAndClear()}` 是悬空引用
   （实际方法名是 `getCopyListAndClear()`），已修。当前 javadoc 有 **0 error / 100 warning**

@@ -12,7 +12,7 @@ import java.util.Map;
  * <p><b>2026-12-07 重排</b>：删除了 61 个没有调用点的玩法结果码，保留的码改成连续区间
  * （{@code 1}、{@code 17–43}、{@code 2020–2037}）。新块只用此前从未分配过的 id 段，
  * 所以任何一个 id 都不会跨版本表示两种意思。<b>旧编号整体作废</b>，客户端必须同步；
- * 删除的 id 与含义见 {@code platform/mainserver/docs/result-codes.md} 的「已移除」表。
+ * 删除的 id 与含义见 {@code game-platform/mainserver/docs/result-codes.md} 的「已移除」表。
  *
  * <p><b>2026-11-16 起自包含，不再继承外部实现</b>。
  * 此前去不掉继承的唯一原因是外部任务框架把结果码写进了接口签名，
@@ -51,7 +51,7 @@ public class ResultConst {
 	// 2026-12-07 删除了 61 个「有业务含义但没有任何调用点」的玩法结果码，并把保留的码
 	// 连续化。新块只用此前从未分配过的 id 段（17–43、2020–2037），所以任何一个 id 都
 	// 不会跨版本表示两种意思。旧编号整体作废（旧客户端/旧日志不能与新表混读）；
-	// 删除的 id 与含义见 platform/mainserver/docs/result-codes.md 的「已移除」表。
+	// 删除的 id 与含义见 game-platform/mainserver/docs/result-codes.md 的「已移除」表。
 	@ConstComment("成功")
 	// 不登记进 CACHE：SUCCESS 是「没有错误」的哨兵，判定一律用 id 比较（见 isSuccess），
 	// 不需要按 id 反查实例。

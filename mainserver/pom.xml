@@ -5,7 +5,7 @@
 
     <parent>
         <groupId>com.zyd.game</groupId>
-        <artifactId>platform</artifactId>
+        <artifactId>game-platform</artifactId>
         <version>1.0.0</version>
         <relativePath>../pom.xml</relativePath>
     </parent>
@@ -26,7 +26,7 @@
 
       <p>所有无许可证声明的外部基础设施依赖与旧引擎均已完全退出（详见
       {@code docs/dependency-exit.md}）：{@code ServerLauncher} 只启动自有
-      {@code platform/engine}，协议/缓存/调度/事件总线/DB/Redis 全部为自有实现。
+      {@code game-platform/engine}，协议/缓存/调度/事件总线/DB/Redis 全部为自有实现。
 
       <h2>与父 pom 的分工</h2>
 
@@ -142,7 +142,7 @@
           为什么不是 MySQL Connector/J：那是 GPL-2.0 + FOSS 例外。以 AGPL 分发时 8.0.x 的
           Universal FOSS Exception 覆盖得住，但那条例外**明确不覆盖「与非 FOSS 软件一起分发」**
           —— 也就是商业授权版不能带它。LGPL-2.1 两种授权下都能随包分发
-          （见 platform/README.md 的「许可」一节）。
+          （见 game-platform/README.md 的「许可」一节）。
 
           作用域是 runtime：本模块**不编译期引用**任何驱动类（只用 `java.sql.DriverManager`），
           真正选哪个驱动由部署配置 `Resource_Driver` 决定。
@@ -280,7 +280,7 @@
         -->
         <!--
           外部协议层构件（外部消息类型与 protobuf 包装器）已于 2026-11-18 全部退出：
-          业务侧统一用本仓库自有的 {@code platform/protobuf-support}
+          业务侧统一用本仓库自有的 {@code game-platform/protobuf-support}
           （{@code com.zyd.game.protobuf.support.Message}）。
           随之删掉的是 {@code PbResponseSender} 里那层「外部消息 → 自有消息」的逐字段拷贝 ——
           两边现在同一套类型，拷贝没有意义。

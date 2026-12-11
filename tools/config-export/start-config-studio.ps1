@@ -3,7 +3,7 @@
 .SYNOPSIS
     启动 config-studio（本地导表页面）。同一个脚本支持两种布局：
 
-      1) 源码树：platform\tools\config-export\start-config-studio.cmd
+      1) 源码树：game-platform\tools\config-export\start-config-studio.cmd
          —— 先用 Maven 构建 config-export（连带 config-tables 等依赖），再从 target\classes 起服务；
       2) 发行包：<包>\bin\start-config-studio.cmd
          —— 直接用包里的 lib\*.jar 起服务，不需要 Maven，也不需要源码。
@@ -20,7 +20,7 @@
     为什么是脚本而不是 Java 工具：启动前必须先有 JDK（源码树还要 Maven），这一步只能由
     外部环境驱动（见 copilot-instructions §三 的例外条款）。脚本里不做任何文本改写。
 
-    默认行为：Luban 工程目录 = 源码树下的 platform\export / 发行包下的 <包>\export
+    默认行为：Luban 工程目录 = 源码树下的 game-platform\export / 发行包下的 <包>\export
     （后端按目录里有没有 luban.conf 判断，见 StudioBackends）；
     端口 8765（与 gm 的 17000 错开）；启动后自动打开浏览器；Ctrl+C 停止。
 
@@ -30,7 +30,7 @@
 .PARAMETER Root
     Luban 工程根（含 luban.conf；选它的上级或下级也能识别，最多向上/向下搜 3 层）。
     产物目录不在这里配置：它由 luban.conf 的导出参数决定，本工程的产物是
-    platform\common_conf\server。
+    game-platform\common_conf\server。
 
 .PARAMETER NoBrowser
     不自动打开浏览器（无头环境、或想自己贴地址时用）。
@@ -55,7 +55,7 @@
     .\start-config-studio.cmd -Port 9000 -NoBrowser
 
 .EXAMPLE
-    .\start-config-studio.ps1 -SkipBuild --root=G:\c5001D_JDK21\platform\export
+    .\start-config-studio.ps1 -SkipBuild --root=G:\c5001D_JDK21\game-platform\export
 #>
 [CmdletBinding()]
 param(
@@ -83,8 +83,8 @@ else {
 $libDir = Join-Path $PackageRoot 'lib'
 $packaged = Test-Path -LiteralPath $libDir
 
-# 源码树布局下本模块在 platform/tools/config-export，platform 是脚本目录的上两级
-# （2026-12-02 从 platform/config-export 下移到 tools 层；少退一级会找不到 export/ 与 Maven 根）。
+# 源码树布局下本模块在 game-platform/tools/config-export，game-platform 是脚本目录的上两级
+# （2026-12-02 从 game-platform/config-export 下移到 tools 层；少退一级会找不到 export/ 与 Maven 根）。
 $platformRoot = Split-Path (Split-Path $ScriptDir -Parent) -Parent
 
 function Get-DefaultRoot {

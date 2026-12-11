@@ -1,0 +1,98 @@
+package com.zyd.game.login.account;
+
+import java.util.Map;
+
+import com.zyd.game.rpc.account.AccountCalls;
+import com.zyd.game.rpc.account.AccountResolveCodec;
+import com.zyd.game.rpc.account.AccountResolveReply;
+import com.zyd.game.rpc.account.AccountResolveRequest;
+import com.zyd.game.rpc.account.UserResolveCodec;
+import com.zyd.game.rpc.account.UserResolveReply;
+import com.zyd.game.rpc.account.UserResolveRequest;
+import com.zyd.game.rpc.peer.PeerCallClient;
+import com.zyd.game.rpc.peer.PeerCallReply;
+
+/**
+ * {@link AccountService} 的互调实现：经 {@code server-rpc} 契约请求用户所有者（游戏服）。
+ *
+ * <p><b>每次调用新建客户端、用完关闭</b>：与 GM 的出站调用一致。登录是低频动作，
+ * 常驻连接换不到什么，却会多一个「对端重启后连接失效」的状态要维护。
+ *
+ * <p><b>不重试</b>：契约本身幂等，但重试会把「对端慢」放大成「页面转圈更久」。
+ * 失败时把原因报上去，由客户端重新发起一次完整登录（那会重新走鉴权，语义更清楚）。
+ *
+ * <p><b>失败必须抛</b>：连不上、超时、对端拒绝都不能折成「0 号账号」。
+ * 调用方（控制器）把 {@link IllegalStateException} 折成 503。
+ *
+ * <p><b>并发</b>：无状态（每次调用自建客户端），可被并发使用。
+ */
+public final class PeerAccountService implements AccountService {
+
+    private final String host;
+    private final int port;
+    private final long deadlineMs;
+    private final String token;
+
+    private final AccountResolveCodec accountCodec = new AccountResolveCodec();
+    private final UserResolveCodec userCodec = new UserResolveCodec();
+
+    /**
+     * @param host       游戏服地址
+     * @param port       互调端口
+     * @param deadlineMs 单次调用超时（必须为正）
+     * @param token      出站口令；空串 = 不带（对端配了口令时会拒绝）
+     */
+    public PeerAccountService(String host, int port, long deadlineMs, String token) {
+        if (host == null || host.isBlank()) {
+            throw new IllegalArgumentException("host 不能为空");
+        }
+        if (port <= 0 || port > 65535) {
+            throw new IllegalArgumentException("port 非法：" + port);
+        }
+        if (deadlineMs <= 0) {
+            throw new IllegalArgumentException("deadlineMs 必须为正：" + deadlineMs);
+        }
+        this.host = host;
+        this.port = port;
+        this.deadlineMs = deadlineMs;
+        this.token = token == null ? "" : token.trim();
+    }
+
+    @Override
+    public long resolveOrCreateAccount(String platform, int channelId, String thirdAccount) {
+        byte[] request = accountCodec.encodeRequest(new Object[] {
+                new AccountResolveRequest(platform, channelId, thirdAccount)});
+        PeerCallReply reply = call(AccountCalls.OPERATION_ACCOUNT, request);
+        AccountResolveReply decoded = (AccountResolveReply) accountCodec.decodeReply(reply.payload());
+        return decoded.accountId();
+    }
+
+    @Override
+    public long resolveOrCreateUser(long accountId, int zoneId) {
+        byte[] request = userCodec.encodeRequest(new Object[] {new UserResolveRequest(accountId, zoneId)});
+        PeerCallReply reply = call(AccountCalls.OPERATION_USER, request);
+        UserResolveReply decoded = (UserResolveReply) userCodec.decodeReply(reply.payload());
+        if (decoded.zoneId() != zoneId) {
+            // 合服重定向会改变有效区服，但当前接口还没有把有效值带回控制器；
+            // 静默接受会让「客户端连的是旧服」而登录看起来成功。
+            throw new IllegalStateException("用户解析返回的有效区服（" + decoded.zoneId()
+                    + "）与请求（" + zoneId + "）不同：合服重定向需要控制器改用返回值");
+        }
+        return decoded.userId();
+    }
+
+    private PeerCallReply call(String operation, byte[] request) {
+        Map<String, String> context = token.isEmpty() ? Map.of() : Map.of("token", token);
+        PeerCallReply reply;
+        try (PeerCallClient client = PeerCallClient.connect(host, port, deadlineMs)) {
+            reply = client.call(operation, context, request);
+        } catch (Exception e) {
+            throw new IllegalStateException("连不上用户所有者 " + host + ":" + port + "（" + e.getMessage() + "）", e);
+        }
+        if (!reply.ok()) {
+            throw new IllegalStateException("对端拒绝 " + operation + "：" + reply.status() + " "
+                    + reply.reason() + " " + reply.message());
+        }
+        return reply;
+    }
+}

@@ -4,7 +4,7 @@
 > ① 集成方（写客户端、连引擎）；② 运维（部署、改配置、排障）；③ 压测（量承载量）。
 >
 > **不写给谁**：改引擎内部的人。内部实现、取舍理由、并发约定在
-> `platform/engine/docs/`（引擎）与 `platform/windowbench/docs/`（压测工具）里；
+> `game-platform/engine/docs/`（引擎）与 `game-platform/windowbench/docs/`（压测工具）里；
 > 本手册只讲「怎么用 + 为什么这样用 + 看到这个现象该改什么」。
 >
 > 文中所有命令都在本仓库实测过（2026-10-20，Windows / JDK 25 / 回环）。
@@ -34,7 +34,7 @@
 压测工具会**自己写配置、自己生成 proto 测试样例、自己在进程内起引擎**，所以这条路径零前置。
 
 ```bash
-cd platform/windowbench
+cd game-platform/windowbench
 mvn -q test-compile                                    # 只需要编译一次
 mvn -q dependency:build-classpath -Dmdep.outputFile=cp.txt
 
@@ -59,7 +59,7 @@ java -cp "target/test-classes:target/classes:$(cat cp.txt)" \
 > **这个 5.6 万是"串行模型"的数字，不是引擎上限**：默认 `--in-flight=1`（发一条等一条），
 > 吞吐被物理钉在 `1/RTT`。同一台机器加 `--in-flight=16` 能到 **24.6 万**（详见 §6.4）。
 
-**结果在哪**：`platform/windowbench/results/<时间戳>-<模式>-<链路>/`，其中
+**结果在哪**：`game-platform/windowbench/results/<时间戳>-<模式>-<链路>/`，其中
 `engine-config/` 是这一轮**真实用过**的引擎配置 —— 可以直接拷走当你自己的配置模板（见 §2.2）。
 
 ### 路径 B：要一个自己的引擎进程（推荐给要接客户端的人）
@@ -68,7 +68,7 @@ java -cp "target/test-classes:target/classes:$(cat cp.txt)" \
 
 ```bash
 # 1) 编译 + 取 classpath（一次性）
-cd platform
+cd game-platform
 mvn -q -pl engine-demo -am install -DskipTests
 cd engine-demo
 mvn -q dependency:build-classpath -Dmdep.outputFile=cp.txt
@@ -94,7 +94,7 @@ java -Dcom.zyd.game.engine.configPath=/path/to/config \
 
 ```bash
 # 3) 让压测端连它（--engine=external 表示"引擎已在别处跑着"）
-cd platform/windowbench
+cd game-platform/windowbench
 java -cp "target/test-classes;target/classes;$(Get-Content cp.txt -Raw)" \
      com.zyd.game.windowbench.tools.RunOwnEngineBaseline \
      --engine=external --host=127.0.0.1 --port=58052 \
@@ -113,12 +113,12 @@ java -cp "target/test-classes;target/classes;$(Get-Content cp.txt -Raw)" \
 对着本仓库的自有引擎**跑不通**（自有引擎没有那些业务处理器），所以：
 
 ```bash
-cd platform/windowbench
+cd game-platform/windowbench
 java -cp "..." com.zyd.game.windowbench.cli.FleetMain \
      --host=10.0.0.5 --port=9100 --zone=1 --players=100 --script=idle --duration=30
 ```
 
-选项表与脚本语义见 `platform/windowbench/docs/02-fleet-load.md`。
+选项表与脚本语义见 `game-platform/windowbench/docs/02-fleet-load.md`。
 只想确认"工具链本身是对的"时，用 `RunFleetAgainstStub`（自带替身服务器，不依赖任何外部设施）。
 
 #### 路径 C 的数据库：`--zone=auto` 用的 JDBC 驱动
@@ -164,7 +164,7 @@ MySQL 5.7.44，`getDriverName()` 显示 `MariaDB Connector/J`）。
 
 | 层 | 位置 | 是什么 |
 |---|---|---|
-| 装配逻辑 | `platform/data-support`（`com.zyd.game:data-support`，包 `com.zyd.game.jdbc.pool`） | `HikariPools` 建池 + `DriverPreflight` 体检。**不依赖任何外部构件**，游戏服 / 跨服 / 压测都能用 |
+| 装配逻辑 | `game-platform/data-support`（`com.zyd.game:data-support`，包 `com.zyd.game.jdbc.pool`） | `HikariPools` 建池 + `DriverPreflight` 体检。**不依赖任何外部构件**，游戏服 / 跨服 / 压测都能用 |
 | 配置树 | `mainserver` 的 `db.config` / `db.conf` / `db.crypto` | 读资源库三张表 → 不可变配置树；口令解密；配置优先级解析 |
 | 建池与门面 | `mainserver` 的 `db.runtime` | `DbManager` 按配置树建池、`DbGroup` 按分片键选库、`Db` 发 SQL |
 
@@ -246,7 +246,7 @@ jdbc:mysql://<host>:3306/<db>?permitMysqlScheme=true
 
 **连接池**：用 **HikariCP**（`com.zaxxer:HikariCP`，Apache-2.0），不要用 c3p0
 （LGPL-2.1 / EPL-1.0 双许可）—— 后者是上一版外部的 `dbconnector` 带进来的，已经随它一起删掉了。
-池是**你的业务侧**的选择，`platform` 不替你决定：本工程的库只依赖 `java.sql`，
+池是**你的业务侧**的选择，`game-platform` 不替你决定：本工程的库只依赖 `java.sql`，
 所以换池不需要改本工程的任何代码。
 
 ### Redis：自有客户端（`data-support` 的 `redis` 包 + `redis` 装配层）
@@ -255,7 +255,7 @@ Redis 客户端**全是自有的**（2026-11-18 退出外部 `redismoudle`；202
 
 | 层 | 位置 | 是什么 |
 |---|---|---|
-| 客户端 | `platform/data-support`（`com.zyd.game:data-support`，包 `com.zyd.game.redis`） | 节点表（`RedisManager`）、连接池（`JedisRedisNode`）、六条命令（`RedisNode`）、跨进程锁（`RedisLock`）。只认 `RedisNodeSpec`，**不认识配置来源**，别的角色也能用 |
+| 客户端 | `game-platform/data-support`（`com.zyd.game:data-support`，包 `com.zyd.game.redis`） | 节点表（`RedisManager`）、连接池（`JedisRedisNode`）、六条命令（`RedisNode`）、跨进程锁（`RedisLock`）。只认 `RedisNodeSpec`，**不认识配置来源**，别的角色也能用 |
 | 配置读取 | `mainserver` 的 `redis.RedisConfigLoader` | 读 `RedisSource` + `redisresourceconf`（按用途 / 节点名查池参数）。多地址与 `IsStartReadFromSlave=true` **启动期失败** |
 | 生命周期 | `mainserver` 的 `redis.RedisProvider` | 启动建池、关服关闭；把「用途 → 节点」暴露给区服 |
 
@@ -528,7 +528,7 @@ serverObserver:
 ### 3.5 游戏服的内容表配置（来源可配：`configSource`）
 
 `mainserver` 的货币、材料等配置由 **Luban** 生成「内容表产物」，启动时装载一次 ——
-与上面引擎的 5 个 yaml 无关。Luban 工程在 `platform/export/luban/`。
+与上面引擎的 5 个 yaml 无关。Luban 工程在 `game-platform/export/luban/`。
 
 **来源有两种，默认从库读**（2026-12-08）：
 
@@ -543,7 +543,7 @@ serverObserver:
 |---|---|
 | 从库读需要的属性 | `-Dcom.zyd.game.configEnv=dev|test|prod`、`-Dcom.zyd.game.configSnapshotJdbcUrl/User/Password`；缓存目录 `-Dcom.zyd.game.configSnapshotCacheDir`（默认 `config-cache`） |
 | 目录内容（`file` 模式） | `item_tb<表名>.json` + `manifest.jsonl`（sha256 + 字节数），必须一起部署；当前是 `item_tbcurrency.json`（188 行）+ `item_tbstuff.json`（15 行） |
-| 产物从哪来 | `platform/export/luban/` 的 Excel → `LubanExportMain` 导出（见 `export/luban/README.md`） |
+| 产物从哪来 | `game-platform/export/luban/` 的 Excel → `LubanExportMain` 导出（见 `export/luban/README.md`） |
 | 配了但不对 | 启动失败并指名**缺哪个属性 / 文件 / 期望与实际哈希 / 缺哪张表 / 业务规则第几条**（不跳过坏行；**不静默退回文件**） |
 | 判据（库模式） | `<ConfigTablesInitial> 已从库装载内容表（snapshot=xxxxxxxxxxxx，currency 188 行、stuff 15 行，快照 <64位>，缓存 …）` |
 | 判据（文件模式） | `<ConfigTablesInitial> 已装载内容表（snapshot=…，目录 …）` |
@@ -633,7 +633,7 @@ classpath 里没有 SLF4J 绑定时会打印一条 `No SLF4J providers were foun
 
 **1）维护与导出快照**
 
-工作簿：`platform/export/param/运营参数表.xlsx`（列：`表` / `键` / `值` / `说明`）。
+工作簿：`game-platform/export/param/运营参数表.xlsx`（列：`表` / `键` / `值` / `说明`）。
 「表」是逻辑表名（如 `activity`），「键」表内唯一；按**列名**定位，插列不会错位。
 
 ```powershell
@@ -653,33 +653,83 @@ java -cp "<同上>" com.zyd.game.config.export.ParamPublishMain `
      --out="out\param-publish.sql"
 ```
 
-只写 `config_param`（`config_override` 由 GM 独占写），只输出变化行，并把「被 GM 覆盖遮蔽的键」报出来。
-执行：`mysql --database=platform_config < out\param-publish.sql`。
+只写变化行。执行：`mysql --database=platform_config < out\param-publish.sql`。
+
+> **2026-12-10 起运营参数的载体是 `app_config` 单表**（`Scope='BIZ'`，没有覆盖层），
+> 分层与边界见 `docs/config-strategy.md` §9.3、表结构见 `docs/database-schema.md` §4.6j。
+> 导出侧工具（`ParamPublishMain`）**目前仍按旧表生成 SQL**；切表之前新部署请改用
+> GM 的通用配置接口（下一条）。旧流程保留在下面，作为现状记录。
 
 **3）不重启改单个值**
 
-由 GM 的「运营参数」页面写 `config_override`（有白名单 `gm.params.hotfix-keys`）；
-游戏服读 `生效值 = override ?? base`。白名单之外的键 GM 改不了 —— 「哪些能热改」是策划的决定。
-**覆盖长期生效，没有到期时刻**（2026-12-10 改）：要恢复 base 只能显式撤销；
-页面会显示「写入时刻 · 已生效多久」，因为「忘了撤销」是这套机制唯一残留的风险。
-删掉「临时覆盖」的理由：同一个键可能同时存在「还没到期的旧覆盖」与「刚写的新覆盖」，
-谁是当前值要靠时间判断，出事时第一反应是查时间而不是查人。
+由 GM 的通用配置接口直接改 `app_config` 里的一行（`PUT /api/gm/app-config/{scope}/{group}/{key}`，
+白名单 `gm.app-config.writable-keys`；**空 = 一个都不许改**）。游戏服按 `Scope` 决定生效方式：
+`BIZ` 30 秒周期刷新（版本行变了才拉全量）+ 发布后通知即时生效；`ENV` 启动期读，
+标了 `restartRequired` 的键改了要重启。白名单之外的键 GM 改不了 —— 「哪些能热改」是策划的决定。
+
+**没有覆盖层了**：GM 改的就是生效值，不再是「改一个优先读的覆盖」。要回退就再改一次值，
+每次改动都在 `app_config_publish` 留一行（谁 / 为什么 / 哪一批）。
+删掉 `config_override` 的理由：同一个键会有「新旧两条覆盖靠时间分辨」的问题，
+出事时第一反应是查时间而不是查人；而且「这一行为什么是这个值」要靠列的组合去猜。
+活动自己的运行参数（一活动多张宽表）不走这里，走 `/api/gm/table-reload` 整表替换。
 
 **4）一键发布（GM 读文件 → 写 base → 通知服务器刷新，2026-12-09 加）**
 
 上面第 2 步是「生成 SQL 再人工执行」；救火时更常用的是让 GM 直接把**已经导出好的**
 `params.jsonl` 推上去。接口与键见 §4.3 的「运营参数一键发布」。
 
-与第 2 步的关系：**同一条语义、两个入口** —— 都只写 `config_param`、都只写变化行；
-区别是 GM 这条会在同一个事务里写 `config_param_publish`（谁、从哪个文件、哪一批），
+与第 2 步的关系：**同一条语义、两个入口** —— 都只写变化行；
+区别是 GM 这条会在同一个事务里写 `app_config_publish`（谁、从哪个文件、哪一批），
 然后逐台调 `reload.config`（`params=true`）让游戏服立刻重读参数。
 默认 **dry-run**：先看差量与被覆盖遮蔽的键，确认后再发一次 `dryRun=false`。
 
+### 3.5b actor 运行时配置（`actor/actor_runtime.xml`，随包发布）
+
+文件在 classpath 的 `actor/actor_runtime.xml`，**启动时加载一次、运行期只读**；
+缺失、结构错误或语义非法都**直接启动失败**（不静默兜底），所以它必须随 jar 一起发布。
+
+```xml
+<ActorRuntimeConfig>
+    <Common readyQueueCapacity="65536"/>
+    <Lane name="CRITICAL"    window="64"       maxMessagesPerSchedule="24" mailboxCapacity="4096"/>
+    <Lane name="NORMAL"      windowFactor="32" maxMessagesPerSchedule="24"/>
+    <Lane name="BEST_EFFORT" window="32"       maxMessagesPerSchedule="12"/>
+    <!-- 只给实测热点声明类型级 cap；不写 = 共享该 lane 的窗口（新增 actor 类型零配置） -->
+    <!-- <Type name="sworn_team" cap="64"/> -->
+</ActorRuntimeConfig>
+```
+
+| 节点 | 允许的属性（白名单；写别的属性启动失败） | 说明 |
+|---|---|---|
+| `<Common>` | `readyQueueCapacity` | 跨 lane 待调度队列的背压闸门（默认 65536） |
+| `<Lane>` | `name` / `window` / `windowFactor` / `maxMessagesPerSchedule` / `mailboxCapacity` / `lifecycle` | 每个执行资源档位一条。**必须与代码里登记的 lane 一一对应**（少一条 = 该 lane 窗口 0、消息永久阻塞；多一条 = 白占一个调度器），且 `window` 与 `windowFactor` **恰好写一个** |
+| `<Type>` | `name` / `cap` | 只给实测热点；同一 lane 上 `Σ(cap) ≤ 该 lane 的窗口`，超了在登记期失败并列出每个类型的 cap |
+
+> 注：`actor-pool`（线程池版）的 `<Common>` 还接受 `sharedWorkerPoolSize` / `sharedWorkerQueueCapacity`（共享工作池）；
+> 游戏服使用的 `actor-virtual` 只有 `readyQueueCapacity` 一个属性。
+
+**lane 不能由配置指定**：`<Type>` 只有 `name` / `cap` 两个属性，没有 `lane`；lane 只能在代码里
+（`ActorTypeEntry` 构造器）声明 —— 写 `lane="..."` 会按未知属性启动失败。理由：lane 决定的是
+「这段代码愿意占哪一档资源」，改它等于改服务的资源契约，不该由一份 XML 决定。
+
+**随包默认取值**（`engine/src/main/resources/actor/actor_runtime.xml`）：
+
+| lane | 窗口来源 | 12 核时的窗口 | 用在哪 |
+|---|---|---|---|
+| `CRITICAL` | `window=64`（固定值） | 64 | 关键路径（登录/会话），不随部署机变化 |
+| `NORMAL` | `windowFactor=32` | 384 | 常规业务，大机器自动放大 |
+| `BEST_EFFORT` | `window=32`（固定值） | 32 | 可丢/可重建：小窗口 + 快丢 |
+
+- 窗口公式：写 `window` 逐字生效；写 `windowFactor` 则 **窗口 = 核数 × 倍数**（倍数 < 1 启动失败）。
+- 启动日志有一行 `<ActorRuntimeFactory> window resolved, autoSized=…, windowFactor=…, resolved=N`
+  ——「配置里写的」与「实际生效的」同源，怀疑窗口没生效先搜这一行。
+- 时间片 / 邮箱容量 / 生命周期等参数的语义见 `actor-virtual` 的 `actor-key-rules.md`；
+  设计依据与窗口实测见 `docs/actor-lane-and-scope-refactor-2026-12-09.md`。
 ### 3.6 actor 额度扩容落库（`com.zyd.game.permitExpansionLogConfigPath`，可选）
 
-actor 的模块并发额度支持**观测驱动自动扩容**（模块覆写 `modulePermitExpansionPolicy()` 才生效；
-判据是本周期被额度挡回去的次数 `denied > 0`，步长 +50%，上限是模块的 `maxPermits` 与
-「该档位 Σ(额度) ≤ 窗口」的余量）。**每次扩容是一行事实记录**，GM 只读展示。
+actor 支持**观测驱动的 lane 窗口自动扩容**（类型覆写 `ActorTypeEntry#modulePermitExpansionPolicy()` 才生效；
+判据是本周期被 cap 挡回去的次数 `denied > 0`，步长 +50%，上限取「策略里写的 `maxPermits`」与
+「当前窗口 × 4」的较小者）。**每次扩容是一行事实记录**，GM 只读展示。
 
 落库不是自动的：要让 GM 看到，游戏服必须配这个系统属性。**不设 = 不落库**（本地开发常见）。
 
@@ -687,8 +737,8 @@ actor 的模块并发额度支持**观测驱动自动扩容**（模块覆写 `mo
 |---|---|
 | 系统属性 | `-Dcom.zyd.game.permitExpansionLogConfigPath=<文件>`；**不设 = 不落库**（GM 里查不到扩容记录，调度与扩容本身照常工作） |
 | 文件内容 | `url` **必填**（指向 `platform_gm`，见 `db/schema/13-platform_gm.schema.sql`）；`user` / `password` / `driver` 可选；`nodeId` 可选（写进 `NodeId` 列，用来区分是哪台扩的容）。配了但文件不存在、缺 `url`、键名写错（例如 `urlz`）= **启动失败**（写库静默不生效比不写更难查） |
-| 写什么 | `platform_gm.actor_permit_expansion_log`：`OccurredAtMs` / `NodeId` / `Module` / `Profile` / `FromPermit` / `ToPermit` / `DeniedInWindow` / `MaxPermits`，**只增不改** |
-| 判据 | 启动日志 `<ActorPermitExpansionLog> 扩容事件落库已启用，table=actor_permit_expansion_log, nodeId=…`；扩容时日志还有一行 `<ActorModulePermit> EXPANDED module=…, permit=64->96, …` |
+| 写什么 | `platform_gm.actor_permit_expansion_log`：`OccurredAtMs` / `NodeId` / `Module` / `Profile` / `FromPermit` / `ToPermit` / `DeniedInWindow` / `MaxPermits`，**只增不改**。**列名沿用旧表结构**：2026-12-10 起 `Module` 与 `Profile` 两列都写 **lane 名**，`FromPermit` / `ToPermit` 是**窗口前后值**，`MaxPermits` 是窗口上限（改列名要迁移既有数据，本期不动表） |
+| 判据 | 启动日志 `<ActorPermitExpansionLog> 扩容事件落库已启用，table=actor_permit_expansion_log, nodeId=…`；扩容时日志还有一行 `<ActorModulePermit> EXPANDED lane=…, window=384->576, windowMax=…, deniedInWindow=…` |
 | GM 只读 | GM 界面「额度扩容」页，或 `GET /api/gm/actor-permits/expansions?module=&fromMs=&toMs=&limit=&offset=`（默认最近 24 小时、每页 50 行；时间跨度上限 31 天，越界回 400）。**GM 不能改额度**：扩容判据只有游戏进程里有，让 GM 写会让「人工值」与「自动值」互相覆盖 |
 | 丢了怎么办 | 写不进去（队列满 / 库不可用）时**丢弃并计数**，绝不阻塞上报线程；丢弃会以限流 WARN 打在 `actor-permit-expansion-log` 线程上。所以「GM 里少了一条扩容」可能是真没扩，也可能是落库被丢——看这条 WARN 能区分 |
 
@@ -736,7 +786,7 @@ java -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 -cp <ops-toolkit classpath>
 **为什么是离线 CLI**：投递要同时连 GM 库与全部玩家分片。放进游戏服等于游戏服持有 GM 证据库连接；
 放进 GM 进程等于 GM 持有全部分片凭据。做成「运维显式跑一次」的进程，凭据只在这次执行期间存在。
 
-**客户端契约**（定义在 `platform/proto/com/zyd/game/gameserver/user/mail/mail.proto`，`.ds` 与映射表同目录）：
+**客户端契约**（定义在 `game-platform/proto/com/zyd/game/gameserver/user/mail/mail.proto`，`.ds` 与映射表同目录）：
 
 | cmd | 上行 | 下行 | 说明 |
 |---|---|---|---|
@@ -1010,7 +1060,7 @@ java -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 -cp <ops-toolkit classpath>
 
 **客户端握手（热更第 3 步，cmd `90_1_0`）**：前两步（刷新缓存 / 让在线玩家退出）之后，客户端重连时
 上报本地各族版本，服务端只下发不一致的族。协议定义在
-`platform/proto/com/zyd/game/gameserver/module/activity/config_handshake.proto`，
+`game-platform/proto/com/zyd/game/gameserver/module/activity/config_handshake.proto`，
 **不进外部工程**（`90_*` 前缀在外部映射里为 0 条，属于本工程自留段）。
 
 - **上行**：`ConfigHandshakeRequest{ entries[{family, version}] }` —— 一次报全部族；
@@ -1028,14 +1078,14 @@ java -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 -cp <ops-toolkit classpath>
 - **`status` 是给人看的**：`families=N consistent=M payloads=K`；没配玩法配置库是 `disabled`，
   配置链还没起来是 `notInitialized`（两者都不下发，但含义不同，客户端不该把前者当后者）。
 - **服务端挂载**：引擎的 `-Dcom.zyd.game.engine.protoDescSetPath` / `-Dcom.zyd.game.engine.protoMappingPath`
-  都指向 `platform/proto` 根（两个池都递归扫 `.ds` / `.xml`，一次读到全部协议面；
+  都指向 `game-platform/proto` 根（两个池都递归扫 `.ds` / `.xml`，一次读到全部协议面；
   两个路径必须一次性交给同一次加载）。
 - **mock 客户端**（验协议用，不依赖外部工程）：
 
 ```
 java -cp <ops-toolkit 运行期 classpath> com.zyd.game.gameserver.ops.ConfigHandshakeClient \
      --host=127.0.0.1 --port=60431 \
-     --ds=G:/c5001D_JDK21/platform/proto/com/zyd/game/gameserver/module/activity/ds/config_handshake.ds \
+     --ds=G:/c5001D_JDK21/game-platform/proto/com/zyd/game/gameserver/module/activity/ds/config_handshake.ds \
      --client=probe_reward=0
 ```
 
@@ -1043,7 +1093,7 @@ java -cp <ops-toolkit 运行期 classpath> com.zyd.game.gameserver.ops.ConfigHan
   （`--client=probe_reward=9`）应当只回 `consistent`；再报一个**过时**版本（例如 `8`）应当整族下发当前版本 ——
   这三条分别对应「客户端什么都没有」「已是最新」「还停在旧版本」，最后一条才是热更真正的路径。
   报一个**服务端已经没有**的族（例如服务端删掉一族之后）会回 `version=0` + 空内容，客户端据此清本地缓存。
-  探针侧对应 `--extra-proto=<platform/proto/com/zyd/game/gameserver/module/activity>` +
+  探针侧对应 `--extra-proto=<game-platform/proto/com/zyd/game/gameserver/module/activity>` +
   `--handshake-ds=<.../config_handshake.ds>`，多个自有协议面用 `;` 分隔
   （例如再挂 `.../user/mail` 与 `.../user`）：
   `--extra-proto=<...>\module\activity;<...>\user\mail;<...>\user`。
@@ -1066,11 +1116,11 @@ java -Dcom.zyd.game.gameplayConfig.dbProperties=<文件> \
 `reload_config` 与 `config_version` 都会明确写 `disabled`）。键只有四个：
 `url` / `user` / `password` 必填，`driver` 可选。表结构见 `db/schema/11-platform_config.schema.sql`。
 
-**运营参数（`config_param` / `config_override`）怎么启用**：同一个库，但**另一份 properties**、
+**通用配置（`app_config`：ENV / BIZ 两类）怎么启用**：同一个库（`platform_config`），但**另一份 properties**、
 另一个开关 —— 只关心其中一个的部署不该被迫配另一个：
 
 ```
-# 仓库外的 params-db.properties（键名与玩法配置库一致，多一个必填的 env）
+# 仓库外的 app-config-db.properties（键名与玩法配置库一致，多一个必填的 env）
 url=jdbc:mysql://127.0.0.1:3306/platform_config?permitMysqlScheme=true
 user=<部署方提供的用户>
 password=<部署方提供的口令>
@@ -1082,14 +1132,19 @@ driver=org.mariadb.jdbc.Driver
 java -Dcom.zyd.game.params.dbProperties=<文件> ...   # 不设 = 不启用
 ```
 
-- **`env` 必填**：`config_param` 的主键第一列是 `Env`，不配只能靠猜，而猜错的表现是
+> `GameParamDb` 的系统属性名与 properties 键名**没有变**（仍是 `com.zyd.game.params.dbProperties`、
+> `url`/`user`/`password`/`env`/`driver`），变的只是它读的表：`app_config` 的 `Scope='BIZ'`。
+> 旧文档里说的 `config_param` / `config_override` 已退出。
+
+- **`env` 必填**：`app_config` 的主键第一列是 `Env`，不配只能靠猜，而猜错的表现是
   「读到另一个环境的值」或「一个键都没有」；
 - **配了就必须生效**：文件读不了、缺键、键名写错、驱动类不在 classpath —— 一律**启动期失败**
   并指名是哪个键/哪个类；
 - 启动日志里 `params=N` 表示读到几个键，`params=disabled` 表示没启用；
 - `reload_config` 的应答里有 `params[env=… keys=N rounds=… failures=…]`；
   刷新失败**保留上一版快照**（玩法不该因为一次库抖动就换行为），失败计数与原因都在状态里；
-- 取值口径：`生效值 = override ?? base`；**键不存在 → 用代码里的默认值**（所以不配参数时
+- 取值口径：**只有一层**，`app_config` 里那一行的值就是生效值（没有覆盖层）；
+  **键不存在 → 用代码里的默认值**（所以不配参数时
   行为与加参数之前完全一致）；**键存在但类型不对 → 抛**（消息带 `表.键=实际值`），
   不静默退回默认值 —— 那会让「配了没生效」变成猜谜；
 - 改值不用重启：等 30 秒周期，或在目标服上敲 `reload_config`。
@@ -1102,7 +1157,7 @@ java -Dcom.zyd.game.params.dbProperties=<文件> ...   # 不设 = 不启用
 | 默认 | `1000`（毫秒）—— 与引入参数之前的行为一致 |
 | 允许 | `200` ~ `10000`；越界**夹住**并记一条 WARN（不静默按越界值执行） |
 | 生效方式 | 调度器固定 200ms 节拍，每轮读快照判断该不该刷 → 改值后最多等一次参数刷新，或 `reload_config` 立刻生效 |
-| 怎么让 GM 能改 | 必须进 `gm.params.hotfix-keys`，例如 `GM_PARAMS_HOTFIX_KEYS=item.flushIntervalMs` |
+| 怎么让 GM 能改 | 必须进 `gm.app-config.writable-keys`，例如 `GM_APP_CONFIG_WRITABLE_KEYS=BIZ/item.flushIntervalMs` |
 | 值不是整数时 | **降级成默认值 + 一条 WARN**（同一个坏值只记一次），不抛 |
 | 关服时 | 8 秒预算内**反复重试**排空；仍失败则落盘 `item-flush-spill.jsonl`，下次启动自动补写（补写成功才删文件） |
 | 怎么查现在是多少 | `print_info` 的 `flush:` 行；`reload_config` 应答末尾的 `flush[…]`；间隔变化时会打一条 INFO |
@@ -1149,7 +1204,7 @@ java -Dcom.zyd.game.params.dbProperties=<文件> ...   # 不设 = 不启用
 它一次覆盖「回包 + 计数 + 未知命令回 `15` + 不支持的能力回 `17` + 两次 `reload_proto` + `reload_config` 轮数上涨」，
 最后打一行 `OWN_ENGINE_LOGIN_OK`。
 
-### 4.3 GM 管理端（`platform/gm` 后端 + `platform/gm-web` 前端，两个部署件）
+### 4.3 GM 管理端（`game-platform/gm` 后端 + `game-platform/gm-web` 前端，两个部署件）
 
 **这不是上面那条 admin 通道**，两者不要混：admin 通道是游戏服内部的一条 TCP 协议，
 面向运维脚本；GM 是独立进程（Spring Boot），面向人，管操作员身份、权限范围与操作记录。
@@ -1205,7 +1260,7 @@ java -Dloader.main=com.zyd.game.gm.tools.GmPasswordHash `
 遇到 401 先看凭据，遇到 403 先看角色与路径登记 —— 两者含义不同。
 
 **界面（`gm-web`，2026-11-30 拆成独立模块）**：页面不再由后端提供。
-部署用后端模块产出的部署包（`mvn package` → `platform/gm/target/gm-1.0.0-deploy.zip`），
+部署用后端模块产出的部署包（`mvn package` → `game-platform/gm/target/gm-1.0.0-deploy.zip`），
 包里已经带了 `web/`、启动脚本、配置模板与 nginx 样例：
 
 ```powershell
@@ -1216,7 +1271,7 @@ bin\gm.bat                                 # 2) 起后端（默认 127.0.0.1:170
 
 跨域部署加 `--cors-origin=前端来源`；有审计库加 `--audit-url=... --audit-user=... --audit-password=...`
 （不给就显式关闭审计并告警）。`bin\gm-tool.bat check` 检查部署布局与配置，
-`hash <口令>` 单独生成摘要，`--force` 覆盖已有配置。脚本与模板在模块根的 `platform/gm/tools/`。
+`hash <口令>` 单独生成摘要，`--force` 覆盖已有配置。脚本与模板在模块根的 `game-platform/gm/tools/`。
 
 前端同源（推荐）：nginx 的 `root` 指向包里的 `web/`，`/api` 与 `/actuator/health`
 反代到 `127.0.0.1:17000`（样例 `nginx/gm.conf.example`）。前后端不同来源时，
@@ -1327,6 +1382,40 @@ bin\gm.bat                                 # 2) 起后端（默认 127.0.0.1:170
 | `gm.params.publish.token` | 空 | 与对端共用的口令；空 = 不带口令（对端没开校验时可用） |
 | `gm.params.publish.deadline-ms` | `2000` | 单台通知超时；必须为正 |
 
+**通用配置管理**（`/api/gm/app-config`，2026-12-10 加，**默认关闭**：`gm.app-config.enabled=false` 时接口 404）：
+
+| 方法 / 路径 | 角色 | 作用 |
+|---|---|---|
+| `GET /api/gm/app-config?scope=ENV\|BIZ&group=<命名空间>` | `GM_VIEWER` | 列出配置（值 / 类型 / 是否需重启 / 谁改的 / 为什么 / 已生效多久 / 当前版本号）；`scope`、`group` 都可省 |
+| `PUT /api/gm/app-config/{scope}/{group}/{key}` | `GM_OPERATOR` | 改一个键（不存在则插入）；请求体至少要有 `value`，可带 `type` / `restartRequired` / `reason` |
+| `DELETE /api/gm/app-config/{scope}/{group}/{key}` | `GM_OPERATOR` | 删一个键（读它的代码回落到默认值）；请求体只取 `reason`（可空） |
+
+要点：
+
+- **`scope` 只有两个值**：`ENV`（环境配置，启动期读；`restartRequired=true` 的键改了要**重启**才生效）
+  与 `BIZ`（业务通用，30 秒周期刷新 + 通知即时生效）。分层与硬边界见 `docs/config-strategy.md` §9.3。
+- **`group` 用 `_` 表示全局**（库里 `GroupName` 是空串）：Spring 的路径变量匹配不到空段，
+  所以用 `_` 占位，例如 `PUT /api/gm/app-config/BIZ/_/dropRate`。
+- **`restartRequired` 只对 `ENV` 有意义**：`BIZ` 传 `true` 会被**忽略**（业务配置不该要求重启）。
+- **值按 `type` 校验**（`STRING`/`INT`/`LONG`/`BOOL`；空 = `STRING`）：`DEBUG=tru` 这类会被直接拒（400），
+  一个字节都不写。写入后应答给的是**库里现在那个值**（写后读回），不是请求里那个字符串。
+- **失败映射**：键不在白名单 → **403**（`reason=NOT_WRITABLE`，消息里列出允许改哪些）；
+  参数非法 / 值不符合类型 → **400**；删一个本来没有的键 → **404**（幂等，但让操作员知道没改到）。
+- **操作员来自认证会话**，不接受请求体里的身份。
+
+配置键：
+
+| 键 | 默认 | 说明 |
+|---|---|---|
+| `gm.app-config.enabled` | `false` | 总开关；关着时接口不存在 |
+| `gm.app-config.env` | **无默认** | 环境名（`dev`/`test`/`prod`），写进每行的 `Env`。**启用时必填** |
+| `gm.app-config.jdbc.url` / `.username` / `.password` / `.driver` | 空 | `platform_config` 库连接（独立连接池 `gm-app-config`）；启用时 `url` 必填 |
+| `gm.app-config.writable-keys` | 空 | 允许 GM 改的键，形如 `SCOPE/group.key`（全局项 group 为空，写作 `ENV/debug.level`）。**空 = 一个都不许改** |
+
+游戏服侧：`BIZ` 项由 `AppConfigParamStore` 喂给 `GameParamCache`（30 秒周期只在版本行变化时拉全量），
+全局项（空 `GroupName`）在读法里叫 `global` —— 给活动表起名时避开这个词
+（同名键会互相顶掉）。
+
 游戏服侧：收到 `reload.config` 带 `params=true` 时**只刷运营参数缓存**（`GameParamCache`），
 不碰真配置与玩法配置；没接运营参数库的部署会明确回 `UNSUPPORTED_PARAMS`，不会假装刷新成功。
 本地命令 `reload_config` 的语义**没有变**（只刷玩法配置），参数刷新仍走周期或这条发布链路。
@@ -1365,10 +1454,10 @@ bin\gm.bat                                 # 2) 起后端（默认 127.0.0.1:170
 （环境、表名、来源、sha256、写入/删除行数、操作员、原因、时间）。
 
 GM 没有直接写玩家库存的能力：库存的写权限在 `mainserver`，GM 要经 `server-rpc` 请求
-（`user.item.grant`），且有权限与审批前提（见 `platform-refactor-plan.md` §13）。
+（`user.item.grant`），且有权限与审批前提（见 `platform-refactor-plan-13-gm-and-item.md` §13）。
 GM 自己只写管理库（`platform_gm`）：审计日志与发放命令的受理状态。
 
-> GM 不继承 platform 父 pom（历史上是因为父 pom 钉 slf4j 1.7.36 / log4j2 2.17.2，与 Boot 4.2 的 slf4j 2.x 混搭会在启动期崩；2026-12-01 父 pom 已升到 slf4j 2.0.20 + log4j2 2.26.1，但 GM 仍由 Boot 父层治理版本 —— 回归要重做一次启动验证）。
+> GM 不继承 game-platform 父 pom（历史上是因为父 pom 钉 slf4j 1.7.36 / log4j2 2.17.2，与 Boot 4.2 的 slf4j 2.x 混搭会在启动期崩；2026-12-01 父 pom 已升到 slf4j 2.0.20 + log4j2 2.26.1，但 GM 仍由 Boot 父层治理版本 —— 回归要重做一次启动验证）。
 > 代价是 GM 的 `version` 必须与父 pom 一致，有守卫用例；细节见 `gm/README.md` 与 `gm/pom.xml` 注释。
 
 ### 4.4 给分片库与单库批量执行 DDL（离线工具 `DdlBatchMain`）
@@ -1379,7 +1468,7 @@ GM 自己只写管理库（`platform_gm`）：审计日志与发放命令的受�
 
 ```powershell
 $env:JAVA_HOME='C:\Users\dell\.jdks\ms-25.0.4.1'
-cd platform
+cd game-platform
 mvn -B -o -q -pl ops-toolkit dependency:build-classpath -Dmdep.outputFile=target\cp.txt -Dmdep.includeScope=test
 $cp = "ops-toolkit\target\classes;$(Get-Content ops-toolkit\target\cp.txt -Raw)"
 # 口令只放仓库外的 properties（键：url / user / password，可选 driver）
@@ -1427,7 +1516,7 @@ $cp = "ops-toolkit\target\classes;$(Get-Content ops-toolkit\target\cp.txt -Raw)"
 
 ```powershell
 # 源码树（第一次会先用 Maven 构建，之后秒起）
-cd platform\tools\sql-console
+cd game-platform\tools\sql-console
 .\start-sql-console.cmd                 # 浏览器自动打开 http://127.0.0.1:8766/
 .\start-sql-console.cmd -Port 9000 -NoBrowser
 ```
@@ -1517,12 +1606,12 @@ KCP 的 `conv` 是 **32 位非零整数，由客户端自己选**：同一客户
 1. 从登录响应拿到 16 字节凭证；
 2. 用同一套算法派生会话密钥：
    `PRK = HMAC-SHA256(PSK, 凭证)`，`OKM = HMAC-SHA256(PRK, "kcp-aead-v1" || 0x01)`，
-   keyId 也由同一规则派生（细节见 `platform/engine/docs/03-config-and-transport.md` 二十二·八）；
+   keyId 也由同一规则派生（细节见 `game-platform/engine/docs/03-config-and-transport.md` 二十二·八）；
 3. **在发出第一个数据报之前**把 KCP 连接的密钥换掉
    （换晚了 = 首个数据报用 PSK 加密，而服务端只认派生钥匙 → 认领永远超时）；
 4. 换钥匙前把"用旧钥匙加密的在途数据报"收干净，否则旧钥匙的 ACK 会被当成"解不开"。
 
-> 参考实现：`platform/windowbench/src/test/java/.../tools/RunOwnEngineBaseline.java`
+> 参考实现：`game-platform/windowbench/src/test/java/.../tools/RunOwnEngineBaseline.java`
 > 里的 `claimSession`（登录 → 派生 → `rekey` → 发认领帧）。
 
 ### 5.5 压缩帧（可选，类型 `103`；两端均已支持，默认关闭）
@@ -1548,7 +1637,7 @@ KCP 的 `conv` 是 **32 位非零整数，由客户端自己选**：同一客户
 5. 消息体太小时别压（头开销 5 字节）——建议 ≥ 128 字节才考虑。
 
 **服务端默认只解压、不压缩**（出站字节与改造前一致），所以客户端**必须**能解析未压缩的响应帧。
-客户端侧的解包参考实现见 `platform/windowbench/src/main/java/.../client/MessageCodec`
+客户端侧的解包参考实现见 `game-platform/windowbench/src/main/java/.../client/MessageCodec`
 （`TYPE_COMPRESSED_ENVELOPE` 与 `Decoder#next` 的 103 分支，拒绝规则与服务端逐条对齐）。
 
 > 被拒的压缩帧是**丢这一帧**（不关会话），服务端计数在 `EngineMetrics.onCompressedFrame(false, ...)`。
@@ -1766,7 +1855,7 @@ EventLoop，配置级）；② 会话处理 offload 到线程池（引擎侧改�
 | 日志出现 `dangling>0` 的 WARN | 协议删了消息、映射表没跟着改（两个池的重载语义相反：描述符整体替换、映射累积） | 补映射或删映射后重新 `reload_proto`；**不会自动清理**，别指望它自己好 |
 | 配置握手（cmd `90_1_0`）回 `status=disabled` | 本服没配 `-Dcom.zyd.game.gameplayConfig.dbProperties`（默认部署） | 这是**如实回报**：本服没有玩法配置。要启用就配库，不是故障 |
 | 配置握手回 `status=notInitialized` | 配置链还没起来（握手来得太早，或单测里没跑配置链） | 看启动日志 `ConfigCaches 配置缓存已就绪`；客户端稍后重试即可，别把它当成 `disabled` |
-| 配置握手连不上 / 服务端报 `NOT EXIST cmd2Msg mapping! cmd=0_0` | 引擎的 `-D…protoDescSetPath` / `-D…protoMappingPath` 没指向 `platform/proto` 根（或用了没 `install` 的旧 engine jar） | 两个路径都指向 `platform/proto`（或 `;` 追加各协议面目录）、**一次性**加载；改 engine 后先 `mvn install` 再跑（探针用的是本地仓库里的 jar） |
+| 配置握手连不上 / 服务端报 `NOT EXIST cmd2Msg mapping! cmd=0_0` | 引擎的 `-D…protoDescSetPath` / `-D…protoMappingPath` 没指向 `game-platform/proto` 根（或用了没 `install` 的旧 engine jar） | 两个路径都指向 `game-platform/proto`（或 `;` 追加各协议面目录）、**一次性**加载；改 engine 后先 `mvn install` 再跑（探针用的是本地仓库里的 jar） |
 
 ---
 
@@ -1829,14 +1918,14 @@ EventLoop，配置级）；② 会话处理 offload 到线程池（引擎侧改�
 
 | 想了解 | 看 |
 |---|---|
-| 引擎内部结构、生命周期、并发约定 | `platform/engine/docs/02-architecture.md` |
-| 传输与配置的**设计取舍**（为什么这样配） | `platform/engine/docs/03-config-and-transport.md` |
-| 协议层、日志链路字段 | `platform/engine/docs/04-protocol-and-logging.md` |
-| 踩过的坑（改代码前必读） | `platform/engine/docs/05-pitfalls.md` |
-| 压测工具的测量口径与陷阱 | `platform/windowbench/docs/03-results-and-config.md` |
-| 自有引擎基准的全部细节 | `platform/windowbench/docs/04-own-engine-baseline.md` |
-| 舰队（fleet）模式 | `platform/windowbench/docs/02-fleet-load.md` |
-| 第三方许可（KCP 是 MIT 移植） | `../THIRD-PARTY-LICENSES.md`（在 `platform/` 下；仓库根其它目录不适用本许可） |
+| 引擎内部结构、生命周期、并发约定 | `game-platform/engine/docs/02-architecture.md` |
+| 传输与配置的**设计取舍**（为什么这样配） | `game-platform/engine/docs/03-config-and-transport.md` |
+| 协议层、日志链路字段 | `game-platform/engine/docs/04-protocol-and-logging.md` |
+| 踩过的坑（改代码前必读） | `game-platform/engine/docs/05-pitfalls.md` |
+| 压测工具的测量口径与陷阱 | `game-platform/windowbench/docs/03-results-and-config.md` |
+| 自有引擎基准的全部细节 | `game-platform/windowbench/docs/04-own-engine-baseline.md` |
+| 舰队（fleet）模式 | `game-platform/windowbench/docs/02-fleet-load.md` |
+| 第三方许可（KCP 是 MIT 移植） | `../THIRD-PARTY-LICENSES.md`（在 `game-platform/` 下；仓库根其它目录不适用本许可） |
 
 ## 接入监控（可选，`EngineMetrics`）
 
@@ -1863,3 +1952,38 @@ engine.setMetrics(new EngineMetrics() {
 约束（这些方法在热路径上被调用）：实现里不要阻塞、不要抛异常、不要拼接字符串；
 线程由引擎侧决定（Netty EventLoop / 会话调度线程），实现必须线程安全。
 业务耗时**不在** `onRequestHandled` 里（异步处理器只把任务入队就返回），请在业务侧自行埋点。
+
+### 可运行样例：`RateLoggingMetrics`（在 `engine-demo`）
+
+不想从零写实现时，直接抄 `com.zyd.game.engine.demo.metrics.RateLoggingMetrics`：
+回调里只做 `AtomicLong` 累加（零分配、不拼串、不抛异常），秒级速率与压缩比交给一个独立
+daemon 线程（`engine-metrics-rate`）打印。**它不自行注册**，注册由启动参数决定 —— 默认关闭时
+引擎侧仍是 `NOOP`，热路径上没有计数器、探针与分支判断，基线与未接监控时逐字节可比。
+
+```bash
+# 命令与 §2「路径 B」完全相同，只是多一个 --metrics；不带它 = 不注册（默认零开销）
+java -Dcom.zyd.game.engine.configPath=/path/to/config \
+     -Dcom.zyd.game.engine.workspaceConfigPath=/path/to/config/workspace.yaml \
+     -Dcom.zyd.game.engine.protoDescSetPath=/path/to/config/proto \
+     -Dcom.zyd.game.engine.protoMappingPath=/path/to/config/proto \
+     -cp "target/classes;$(Get-Content cp.txt -Raw)" \
+     com.zyd.game.engine.demo.RunEngine --metrics --seconds=30
+```
+
+启动时会多打一行 `[RunEngine] 指标：已注册 RateLoggingMetrics（...）` —— 它回答
+「这次到底注册没注册」；没有这一行就说明指标没生效，别去日志里找 `[metrics]`。
+
+`--metrics` 打出三行，分别回答三个问题：
+
+| 行 | 读数 | 回答的问题 |
+|---|---|---|
+| 出口 | `out=... B/s` | 出口利用率（`onOutboundBytes` 口径，见上） |
+| 压缩 | `ok=... fail=...` 与 `压缩比=...` | 压缩有没有效果、压缩帧有没有被拒 |
+| 灰度 | `明文 CmdPb=...` 与 `背压拒绝=...` | 客户端升级到哪一步、吞吐有没有被额度钉死 |
+
+压缩比 = 窗口内明文 ÷ 压缩后字节，只算成功解压的帧（`ok=false` 没有可信的明文长度）。
+**窗口内一帧压缩帧都没有时打 `n/a` 而不是 `0.00x`** ——「没有压缩帧」与「压缩没效果」是两件事
+（后者会打 `1.00x`），混写会让人去查一个不存在的问题。
+
+换成自己的实现时，保留「回调只累加 + 另起线程格式化」这个分层即可；导出到 Prometheus、
+按 `msgType` 拆标签、耗时直方图都是采集端的事，引擎侧不提供（接口刻意只给总量）。

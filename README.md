@@ -1,4 +1,4 @@
-# platform
+# game-platform
 
 **自研、可独立交付的游戏服务端底座。**
 
@@ -6,7 +6,7 @@
 共 22 个 Maven 模块（19 个顶层 + `tools` 聚合下的 3 个离线工具），一条 `mvn install` 构建全部。
 
 项目只依赖公开的第三方库（Netty、HikariCP、Jedis、gRPC、log4j 等），不依赖任何私有仓库构件。
-`platform/` 是项目本体；仓库根下的 `server/` 为参考代码，不属于本项目。
+`game-platform/` 是项目本体；仓库根下的 `server/` 为参考代码，不属于本项目。
 
 ## 设计理念
 
@@ -90,7 +90,7 @@
 ### 构建
 
 ```bash
-cd platform
+cd game-platform
 mvn -B install
 ```
 
@@ -99,7 +99,7 @@ mvn -B install
 压测工具会在进程内自行启动引擎：
 
 ```bash
-cd platform/windowbench
+cd game-platform/windowbench
 mvn -q test-compile dependency:build-classpath -Dmdep.outputFile=cp.txt
 java -cp "target/test-classes:target/classes:$(cat cp.txt)" \
      com.zyd.game.windowbench.tools.RunOwnEngineBaseline \
@@ -111,7 +111,7 @@ java -cp "target/test-classes:target/classes:$(cat cp.txt)" \
 ### 启动一个引擎进程
 
 ```bash
-cd platform/engine-demo
+cd game-platform/engine-demo
 mvn -q dependency:build-classpath -Dmdep.outputFile=cp.txt
 java -Dcom.zyd.game.engine.configPath=<配置目录> \
      -Dcom.zyd.game.engine.workspaceConfigPath=<配置目录>/workspace.yaml \
@@ -134,13 +134,13 @@ java -Dcom.zyd.game.engine.configPath=<配置目录> \
 **源码树**（会先构建，需要 Maven）：
 
 ```powershell
-cd platform\tools\config-export
+cd game-platform\tools\config-export
 .\start-config-studio.cmd
 ```
 
 脚本自己找 JDK 25+ 与 Maven、构建 `config-export`（连带 `config-tables` 等依赖，默认跳过用例），
-然后起服务并打开 <http://127.0.0.1:8765/>。Luban 工程根默认 `platform/export`（按 `luban.conf` 识别，
-本仓库的工程在 `platform/export/luban`），产物自动写到 `platform/common_conf/server`。
+然后起服务并打开 <http://127.0.0.1:8765/>。Luban 工程根默认 `game-platform/export`（按 `luban.conf` 识别，
+本仓库的工程在 `game-platform/export/luban`），产物自动写到 `game-platform/common_conf/server`。
 导出需要外部工具 **Luban**：设 `LUBAN_EXE` 或 `LUBAN_HOME`（不随仓库提交）。
 页面会记住最近用过的目录（`~/.config-studio/roots.json`），关掉再开不用重选。常用参数：
 `-Port 9000`、`-Root <工程根>`、`-PublishDir <开发环境发布目录>`、`-NoBrowser`、`-SkipBuild`、`-WithTests`。
@@ -148,7 +148,7 @@ cd platform\tools\config-export
 **发行包**（给不装 Maven / 不碰源码的使用者）：
 
 ```powershell
-cd platform
+cd game-platform
 mvn -pl tools/config-export -am package
 # 产物：tools/config-export/target/config-export-1.0.0-deploy.zip
 ```
@@ -163,7 +163,7 @@ mvn -pl tools/config-export -am package
 | `docs/user-guide.md` | 使用手册：配置、接入、排障、压测 |
 | `docs/development-index.md` | 开发索引：模块详细定位与「改什么读哪份文档」 |
 | `docs/config-strategy.md` | 配置表设计与导表流程 |
-| `export/luban/README.md` | Luban 工程：表定义、工作簿、模板、怎么导出（产物在 `platform/common_conf/server/`） |
+| `export/luban/README.md` | Luban 工程：表定义、工作簿、模板、怎么导出（产物在 `game-platform/common_conf/server/`） |
 | `export/README.md` | 旧导表路径的**存档**（产出登记表与 id 段、未迁表清单）；命令与描述符写法已失效 |
 | `docs/database-schema.md` | 数据库结构与初始化 |
 | 各模块 `README.md` / `docs/` | 模块级说明与实现细节 |

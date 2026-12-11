@@ -47,7 +47,7 @@ import com.zyd.game.misc.storage.snapshot.SnapshotWriteException;
  *
  * <h2>为什么用真库而不是替身</h2>
  * 「两个库各自真的写对了」这件事只有真库能回答。建库脚本就是
- * {@code platform/db/schema/20-user_z.schema.sql}（唯一结构来源），用例只碰自己建的库。
+ * {@code game-platform/db/schema/20-user_z.schema.sql}（唯一结构来源），用例只碰自己建的库。
  *
  * <p><b>缺省跳过</b>：没给 {@code -Dplatform.db.properties} 时跳过。
  */

@@ -1,7 +1,7 @@
 # 用户 / 区服生命周期与并发收尾（T04，第一阶段）
 
 日期：2026-10-28
-任务：`platform/docs/platform-refactor-plan.md` §T04
+任务：`game-platform/docs/platform-refactor-plan.md` §T04
 前置：T01（行为与守卫）、T02（最小运行闭环）、T03（能力归属表）
 
 本文件记录**状态与所有权**、**本轮修掉的竞态**、**锁与回调重入的实际集合**，
@@ -83,7 +83,7 @@ UserManager.instance.putBackOfflineUser(user);
 |---|---|---|---|
 | 引擎请求执行器 | **会话**（按 `shardingObject`/`session` 分片） | 自有引擎的 `SessionRequestLane`（外部引擎的 `MyRequestExecutor` 已删） | 在用；并发由 `handler.yaml` 的启动期配置决定 |
 | ~~userjob 客户端~~ | ~~用户/会话~~ | ~~`MyRequestExecutor` 内嵌 `getUserJobClient()`~~ | **已删除**（外部引擎路径退出第 ③ 步） |
-| `platform/actor-virtual` / `actor-pool` | 按 actor key | 自有模块 | `UserActorRuntime` 已在用（投递首选） |
+| `game-platform/actor-virtual` / `actor-pool` | 按 actor key | 自有模块 | `UserActorRuntime` 已在用（投递首选） |
 
 结论：今天「用户级串行」由两条**有明确优先级**的通道承担（Actor → 会话 lane），
 且每一级只在上一级明确拒绝时才回落；不存在「两套互不协调的用户队列」。

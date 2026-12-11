@@ -19,7 +19,7 @@ import static org.junit.Assert.*;
  * 假映射只能证明代码能跑通，证明不了协议对得上。所以这里的断言全部是
  * "从真实 proto 推导出来的具体值"（类名、字段名、往返后的字段值）。
  * <p>
- * <b>缺产物时整类 skipped</b>（{@link ProtoFixtures}）：纯 {@code platform/} 检出下没有真实协议，
+ * <b>缺产物时整类 skipped</b>（{@link ProtoFixtures}）：纯 {@code game-platform/} 检出下没有真实协议，
  * 本类不执行是<b>正确</b>的结论，不是漏检 —— {@code PbCodec} 的机制覆盖由
  * {@link PbCodecMechanicsTest} 用自有夹具保证（那一类永远跑）。
  * <p>

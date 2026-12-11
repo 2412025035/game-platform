@@ -14,7 +14,7 @@ import com.zyd.game.engine.api.message.MessageTypes;
  * <pre>
  *   [1字节内层类型][4字节解压后长度][Deflate 压缩数据]
  * </pre>
- * 详见 {@code platform/engine/docs/07-frame-compression.md} 第三节。
+ * 详见 {@code game-platform/engine/docs/07-frame-compression.md} 第三节。
  *
  * <h2>为什么只做解包，不做打包</h2>
  * 出站压缩要客户端先支持；而"响应跟随请求"让服务端可以先上线（见设计稿第七节）：

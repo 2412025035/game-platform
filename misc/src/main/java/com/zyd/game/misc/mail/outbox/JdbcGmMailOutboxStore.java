@@ -12,7 +12,7 @@ import com.zyd.game.misc.mail.MailDraft;
 import com.zyd.game.misc.mail.MailType;
 
 /**
- * {@link MailOutboxStore} 的 MySQL 实现（表结构见 {@code platform/db/schema/13-platform_gm.schema.sql}
+ * {@link MailOutboxStore} 的 MySQL 实现（表结构见 {@code game-platform/db/schema/13-platform_gm.schema.sql}
  * 的 {@code user_mail_outbox}）。
  *
  * <h2>为什么状态迁移全用条件 UPDATE</h2>

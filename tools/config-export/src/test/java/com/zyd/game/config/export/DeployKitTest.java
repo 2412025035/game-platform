@@ -28,7 +28,7 @@ public class DeployKitTest {
 
     private static final Path MODULE = Path.of("").toAbsolutePath();
 
-    // 模块在 platform/tools/config-export 下（2026-12-02 下移），所以 platform 根是上两级；
+    // 模块在 <仓库根>/tools/config-export 下（2026-12-02 下移），所以仓库根是上两级；
     // assembly.xml 里的 <directory>../..</directory> 必须与这里指向同一处。
     private static final Path PLATFORM = MODULE.resolve("../..").normalize();
 
@@ -50,9 +50,9 @@ public class DeployKitTest {
 
     @Test
     public void 描述里的许可文件在platform根存在() throws IOException {
-        // 光检查 platform 根有这些文件还不够：assembly 指错一层时文件仍然存在，包却少内容。
+        // 光检查仓库根有这些文件还不够：assembly 指错一层时文件仍然存在，包却少内容。
         String xml = Files.readString(MODULE.resolve("src/main/assembly/assembly.xml"), StandardCharsets.UTF_8);
-        assertTrue("assembly.xml 的许可目录必须指到 platform 根（../..）",
+        assertTrue("assembly.xml 的许可目录必须指到仓库根（../..）",
                 xml.contains("<directory>../..</directory>"));
         for (String name : List.of("LICENSE", "NOTICE", "THIRD-PARTY-LICENSES.md", "COMMERCIAL-LICENSE.md")) {
             assertTrue("发行包必须随带许可/归属声明：" + name,

@@ -57,7 +57,7 @@
         </fileSet>
 
         <!-- 许可与归属声明：AGPL-3.0 要求随分发提供许可证明副本。
-             ../.. 是 platform 目录（本模块在 platform/tools/proto-gen 下）。 -->
+             ../.. 是 game-platform 目录（本模块在 game-platform/tools/proto-gen 下）。 -->
         <fileSet>
             <directory>../..</directory>
             <outputDirectory>.</outputDirectory>

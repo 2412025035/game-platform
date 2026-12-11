@@ -287,7 +287,7 @@ public class ConfigSnapshotDbEndToEndTest {
 
     /**
      * 建表脚本的路径：用例既可能从 {@code mainserver/} 跑（Maven），也可能从
-     * {@code platform/} 跑（IDE）。只认一种的结果是另一种下整类被静默跳过，看起来像全绿。
+     * {@code game-platform/} 跑（IDE）。只认一种的结果是另一种下整类被静默跳过，看起来像全绿。
      */
     private static Path schemaScript() {
         Path cwd = Path.of(System.getProperty("user.dir", ".")).toAbsolutePath().normalize();
@@ -303,7 +303,7 @@ public class ConfigSnapshotDbEndToEndTest {
         throw new IllegalStateException("找不到建表脚本 " + SCHEMA_SCRIPT + "，试过：" + candidates);
     }
 
-    /** 真实产物目录 {@code platform/common_conf/server}（服务端那一份，不含客户端行）。 */
+    /** 真实产物目录 {@code game-platform/common_conf/server}（服务端那一份，不含客户端行）。 */
     private static Path resolveProductDir() {
         Path cwd = Path.of(System.getProperty("user.dir", ".")).toAbsolutePath().normalize();
         List<Path> candidates = List.of(

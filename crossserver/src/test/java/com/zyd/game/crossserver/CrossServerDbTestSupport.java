@@ -123,7 +123,7 @@ final class CrossServerDbTestSupport {
         if (!missing.isEmpty()) {
             throw new IllegalStateException("库 " + WARZONE_DATABASE + " 缺表 " + missing
                     + "：先跑一次 server-rpc 的真库用例（它会自动补建），或手工执行 "
-                    + "platform/db/schema/10-platform_warzone.schema.sql");
+                    + "game-platform/db/schema/10-platform_warzone.schema.sql");
         }
         return new DriverManagerSource(url, user, password);
     }

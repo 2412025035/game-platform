@@ -6,7 +6,7 @@
 # 做法：同一份代码、同一台机器、只切一个系统属性，交替跑 A/B 两臂，
 #       让"时段漂移"（越跑越热/越跑越卡）在两臂上均摊。
 #
-# 判据与读法见 platform/windowbench/docs/06-kcp-timer-ab.md，**先读它再跑**。
+# 判据与读法见 game-platform/windowbench/docs/06-kcp-timer-ab.md，**先读它再跑**。
 #
 # 用法：
 #   ./kcp-timer-ab.sh                    # 2000 连接 / 每臂 2 轮 / 每轮 30s
@@ -16,7 +16,7 @@
 #
 # 前提（脚本会检查大部分）：
 #   1. JDK 21+（本仓库编译目标 25，运行至少 21）；
-#   2. 仓库能编译：platform/pom.xml 的 reactor 完整；
+#   2. 仓库能编译：game-platform/pom.xml 的 reactor 完整；
 #   3. 压测期间这台机器**别干别的** —— p99 是尾部延迟，一次 IDEA 索引就能把它推高一个数量级。
 #
 set -euo pipefail
@@ -63,14 +63,14 @@ if [ -n "$REPO" ]; then
   echo "  本地仓库   : $REPO"
 fi
 
-# 脚本在 platform/windowbench/bench/ 下 → platform 目录是上两级
+# 脚本在 game-platform/windowbench/bench/ 下 → game-platform 目录是上两级
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PLATFORM_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
 WB_DIR="$PLATFORM_DIR/windowbench"
 MAIN_CLASS="com.zyd.game.windowbench.tools.RunOwnEngineBaseline"
 
 echo "== KCP 定时器 A/B =="
-echo "  platform  : $PLATFORM_DIR"
+echo "  game-platform  : $PLATFORM_DIR"
 echo "  conns     : $CONNS"
 echo "  rounds/臂 : $ROUNDS"
 echo "  每轮      : ${SECONDS_PER_ROUND}s（预热 ${WARMUP}s）"

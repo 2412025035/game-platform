@@ -21,7 +21,7 @@ import com.google.protobuf.DescriptorProtos.FileDescriptorProto;
 import com.google.protobuf.DescriptorProtos.FileDescriptorSet;
 
 /**
- * <b>线上契约守卫</b>：{@code platform/proto/com/zyd/game/gameserver/user/mail/} 与
+ * <b>线上契约守卫</b>：{@code game-platform/proto/com/zyd/game/gameserver/user/mail/} 与
  * {@link MailListeners} 必须对得上。
  *
  * <h2>它挡的是哪一类故障</h2>
@@ -31,7 +31,7 @@ import com.google.protobuf.DescriptorProtos.FileDescriptorSet;
  *       引擎按 cmd 查不到消息类名，<b>直接 return</b>（连回包都没有），
  *       客户端表现为「点领取没反应」，服务端只有一条 {@code NOT EXIST cmd2Msg mapping} WARN；</li>
  *   <li>改了 {@code mail.proto} 却没重跑 {@code protoc} → 描述符里没有新字段，
- *       运行期抛 {@code 描述符 X 里没有字段 Y}（{@code platform/proto/README.md} 有同样一条）；</li>
+ *       运行期抛 {@code 描述符 X 里没有字段 Y}（{@code game-platform/proto/README.md} 有同样一条）；</li>
  *   <li>消息名对不上 → 反射建消息失败，同样是「没反应」。</li>
  * </ul>
  * 三者都能被这条用例挡住，代价只是读两个文件。
@@ -40,7 +40,7 @@ import com.google.protobuf.DescriptorProtos.FileDescriptorSet;
  * {@code .ds} 是<b>构建产物但必须入库</b>（离线构建不能有 protoc 前置）。所以「proto 改了、
  * .ds 没重生成」只有在<b>比对两者</b>时才暴露 —— 这里断言的就是两者的字段名与字段号完全一致。
  *
- * <p>找不到 {@code platform/proto/com/zyd/game/gameserver/user/mail} 时<b>明确失败</b>（不静默跳过）：
+ * <p>找不到 {@code game-platform/proto/com/zyd/game/gameserver/user/mail} 时<b>明确失败</b>（不静默跳过）：
  * 跳过等于「协议面被挪走了也没人知道」，那正是这条守卫失效的方式。
  */
 public class MailProtoContractTest {
@@ -107,7 +107,7 @@ public class MailProtoContractTest {
             actual.put(message.getName(), fields);
         }
         assertEquals("消息集合或字段与 mail.proto 不一致 —— 改了 .proto 就要重跑 protoc 生成 .ds"
-                + "（命令见 platform/proto/README.md）", EXPECTED, actual);
+                + "（命令见 game-platform/proto/README.md）", EXPECTED, actual);
     }
 
     /** 请求里的每个字段名都要能在描述符里查到（监听器拼错字段名的表现是运行期 {@code Key NOT Exist}）。 */
@@ -158,14 +158,14 @@ public class MailProtoContractTest {
     }
 
     /**
-     * 定位 {@code platform/proto/com/zyd/game/gameserver/user/mail}：从 {@code user.dir} 向上找，
+     * 定位 {@code game-platform/proto/com/zyd/game/gameserver/user/mail}：从 {@code user.dir} 向上找，
      * 兼容「在模块目录跑」与「在聚合根跑」两种 surefire 工作目录。
      */
     private static Path protoRoot() {
         Path dir = Path.of(System.getProperty("user.dir")).toAbsolutePath();
         List<Path> tried = new ArrayList<>();
         Path relative = Path.of("proto", "com", "zyd", "game", "gameserver", "user", "mail");
-        Path underPlatform = Path.of("platform", "proto", "com", "zyd", "game", "gameserver", "user", "mail");
+        Path underPlatform = Path.of("game-platform", "proto", "com", "zyd", "game", "gameserver", "user", "mail");
         for (int depth = 0; depth < 5 && dir != null; depth++) {
             for (Path candidate : List.of(dir.resolve(relative), dir.resolve(underPlatform))) {
                 if (Files.isRegularFile(candidate.resolve("mail.proto"))) {
@@ -175,7 +175,7 @@ public class MailProtoContractTest {
             }
             dir = dir.getParent();
         }
-        throw new AssertionError("找不到 platform/proto/com/zyd/game/gameserver/user/mail/mail.proto（已试过 "
+        throw new AssertionError("找不到 game-platform/proto/com/zyd/game/gameserver/user/mail/mail.proto（已试过 "
                 + tried + "）；协议面被挪走时必须有人来改这条用例，而不是静默跳过");
     }
 }

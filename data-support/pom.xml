@@ -5,7 +5,7 @@
 
     <parent>
         <groupId>com.zyd.game</groupId>
-        <artifactId>platform</artifactId>
+        <artifactId>game-platform</artifactId>
         <version>1.0.0</version>
         <relativePath>../pom.xml</relativePath>
     </parent>
@@ -38,7 +38,7 @@
       ## 依赖面
 
       HikariCP（Apache-2.0）+ commons-beanutils（Apache-2.0）+ Jedis（MIT）+ slf4j-api（MIT）。
-      四者都与 platform/ 的 AGPL-3.0 + 商业双许可兼容。
+      四者都与 game-platform/ 的 AGPL-3.0 + 商业双许可兼容。
 
       关于「misc 要不要因此带上 Hikari/Jedis」：misc 现在依赖本模块（它要用 `com.zyd.game.jdbc`
       读写配置表与对象存储）。这是有意的取舍 —— misc 是游戏服 / GM / 跨服 / 战斗服共用的模块，

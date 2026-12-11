@@ -5,7 +5,7 @@
 
     <parent>
         <groupId>com.zyd.game</groupId>
-        <artifactId>platform</artifactId>
+        <artifactId>game-platform</artifactId>
         <version>1.0.0</version>
         <relativePath>../pom.xml</relativePath>
     </parent>
@@ -17,7 +17,7 @@
     <description>引擎契约层（自有）：消息模型、会话/传输/处理器/扩展的抽象与常量。</description>
 
     <!-- groupId / version / maven.compiler.release / 源码编码 / 插件版本 / 依赖版本
-         全部继承父 pom（platform）。本 pom 只保留"这个模块自己怎么构建"的部分。 -->
+         全部继承父 pom（game-platform）。本 pom 只保留"这个模块自己怎么构建"的部分。 -->
 
     <build>
         <plugins>

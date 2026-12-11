@@ -126,12 +126,12 @@ public class ServerLauncherEngineConfigTest {
 
     @Test
     public void relativeProtoPathResolvesToRepoRoot() {
-        String resolved = ServerLauncher.resolveRepoRelative("platform/proto");
+        String resolved = ServerLauncher.resolveRepoRelative("game-platform/proto");
 
         assertTrue("相对 proto 路径必须解析成存在的目录，实际：" + resolved,
                 Files.isDirectory(Paths.get(resolved)));
-        assertTrue("解析结果应落在仓库根的 platform/proto，实际：" + resolved,
-                resolved.replace('\\', '/').endsWith("platform/proto"));
+        assertTrue("解析结果应落在仓库根的 game-platform/proto，实际：" + resolved,
+                resolved.replace('\\', '/').endsWith("game-platform/proto"));
     }
 
     @Test
@@ -163,13 +163,13 @@ public class ServerLauncherEngineConfigTest {
         // 引擎的 proto 路径支持 ';' 多目录；Paths.get("a;b") 会把整串当成一个路径，
         // 所以这里必须逐段解析（否则只有第一段生效，其余段被拼进同一个目录名）。
         String resolved = ServerLauncher.resolveRepoRelative(
-                "platform/proto;platform/proto/com/zyd/game/gameserver/user");
+                "game-platform/proto;game-platform/proto/com/zyd/game/gameserver/user");
         String[] parts = resolved.split(";");
 
         assertEquals("分号分隔的每一段都要各自解析", 2, parts.length);
-        assertTrue("第一段应落在 platform/proto，实际：" + parts[0],
-                parts[0].replace('\\', '/').endsWith("platform/proto"));
+        assertTrue("第一段应落在 game-platform/proto，实际：" + parts[0],
+                parts[0].replace('\\', '/').endsWith("game-platform/proto"));
         assertTrue("第二段应落在 user 协议面，实际：" + parts[1],
-                parts[1].replace('\\', '/').endsWith("platform/proto/com/zyd/game/gameserver/user"));
+                parts[1].replace('\\', '/').endsWith("game-platform/proto/com/zyd/game/gameserver/user"));
     }
 }

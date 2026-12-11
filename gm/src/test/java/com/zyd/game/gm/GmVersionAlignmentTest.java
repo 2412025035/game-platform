@@ -9,9 +9,9 @@ import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 
 /**
- * 守卫：GM 的版本必须与 platform 父 pom 一致。
+ * 守卫：GM 的版本必须与 game-platform 父 pom 一致。
  *
- * <p><b>为什么需要它</b>：GM 不继承 platform 父 pom（理由见模块 pom 的注释），
+ * <p><b>为什么需要它</b>：GM 不继承 game-platform 父 pom（理由见模块 pom 的注释），
  * 于是「自有模块版本由父层一处定义」这条约定在 GM 这里断了一环 —— GM 引用
  * {@code com.zyd.game:server-rpc} 等自有模块时用的是自己的 {@code project.version}。
  * 一旦两个版本号被改成不一样，构建报的是「找不到 com.zyd.game:server-rpc:1.0.1」，
@@ -20,7 +20,7 @@ import org.w3c.dom.Element;
  * <p><b>为什么读 pom 文本而不是读运行时版本</b>：这条约束是构建期的，
  * 应该在 {@code mvn test} 阶段就红，而不是等到有人启动进程才发现。
  *
- * <p><b>失效条件</b>：如果将来 GM 改成继承 platform 父 pom（那要先把日志依赖的版本
+ * <p><b>失效条件</b>：如果将来 GM 改成继承 game-platform 父 pom（那要先把日志依赖的版本
  * 冲突解决掉），这条用例就失去意义，应当删除而不是留着空转。
  */
 class GmVersionAlignmentTest {
@@ -32,7 +32,7 @@ class GmVersionAlignmentTest {
 
         if (!gmVersion.equals(platformVersion)) {
             throw new AssertionError(
-                    "GM 版本（" + gmVersion + "）必须等于 platform 父 pom 的版本（" + platformVersion + "）；"
+                    "GM 版本（" + gmVersion + "）必须等于 game-platform 父 pom 的版本（" + platformVersion + "）；"
                             + "不一致时 GM 引用自有模块会解析到不存在的版本，报错像「仓库缺件」");
         }
     }

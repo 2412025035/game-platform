@@ -1,0 +1,51 @@
+# 登录网关进程配置。
+#
+# 只写「不配也必须能起来」的键：缺关键配置时启动失败并指名是哪一项，
+# 而不是静默降级（没有 Redis 就签不出会话；没有区服目录就选不了服）。
+# 默认只监听回环地址；对外暴露必须由部署方显式改 server.address，并在 TLS 入口之后。
+
+server:
+  address: ${LOGIN_BIND_ADDRESS:127.0.0.1}
+  port: ${LOGIN_PORT:17100}
+  shutdown: graceful
+
+spring:
+  application:
+    name: login
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+
+login:
+  session:
+    # 与游戏服的 UserConst.WEB_SESSION_OUTTIME 一致（24 小时）。
+    ttl-seconds: ${LOGIN_SESSION_TTL_SECONDS:86400}
+
+  redis:
+    # 必须叫 session：游戏服按这个名字取节点读会话（misc 的 RedisNames.SESSION）。
+    name: session
+    host: ${LOGIN_REDIS_HOST:127.0.0.1}
+    port: ${LOGIN_REDIS_PORT:6379}
+    maxTotal: ${LOGIN_REDIS_MAX_TOTAL:16}
+    maxIdle: ${LOGIN_REDIS_MAX_IDLE:8}
+    maxWaitMillis: ${LOGIN_REDIS_MAX_WAIT_MS:2000}
+    connectionTimeoutMs: ${LOGIN_REDIS_CONN_TIMEOUT_MS:2000}
+    soTimeoutMs: ${LOGIN_REDIS_SO_TIMEOUT_MS:2000}
+
+  # 区服目录（P2 第一版：配置化的只读目录）。
+  # 接资源库 / 战区划分是后续阶段，那时这里换成查询来源的配置。
+  zones: []
+
+  # 内部契约对端：账号解析 / 建号 / 实名都在游戏服（状态所有者），网关不直连分片库。
+  account:
+    peer: ${LOGIN_ACCOUNT_PEER:}
+    token: ${LOGIN_ACCOUNT_TOKEN:}
+    deadlineMs: ${LOGIN_ACCOUNT_DEADLINE_MS:2000}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never

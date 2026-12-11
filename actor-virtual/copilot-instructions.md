@@ -1,10 +1,11 @@
 # actor-virtual 模块约定（artifact `com.zyd.game:actor-virtual`，包 `com.zyd.game.actor`）
 
-> **2026-12-07 更新（Phase 2/3）**：`actor/actor_runtime.xml` 的 `<Common>` / `<Global>` / `<Sworn>` 均已 **可选**；
-> 档位属性收敛为 5 个（`maxConcurrentTasks` / `windowFactor` / `maxMessagesPerSchedule` / `mailboxCapacity` / `lifecycle`）；
-> `minWindowFactor` 与 8 个回收微调键已移除（写出来会按未知属性 **启动期失败**）。
-> 模块额度不足时由 `TypePermitGate` 的等待队列唤醒，不再 `parkNanos(1ms)` 轮转。
-> 详见 `platform/docs/actor-improvement-and-config-simplification-plan-2026-12-04.md`。
+> **2026-12-10 已变更（配置形态以本节为准）**：`actor/actor_runtime.xml` 只剩 `<Common>` / `<Lane>` / `<Type>` 三种节点；
+> 执行资源按 lane 分配（`ActorLane`：`CRITICAL` / `NORMAL` / `BEST_EFFORT`，每档窗口独立），
+> lane 属性为 `window` / `windowFactor`（**二选一**）以及 `maxMessagesPerSchedule` / `mailboxCapacity` / `lifecycle`；
+> `ActorRuntimeProfile`、`<Global>` / `<Sworn>` / `<Module>`、`maxConcurrentTasks` 均已删除，写出来会按未知节点/属性 **启动期失败**；
+> 类型只在实测热点上显式声明 `cap`（同一 lane 内 `Σ(cap) ≤ 窗口`），新增 actor 类型零配置。
+> 本文下文出现的旧名字 / 旧节点属于历史描述，以本节与 `game-platform/docs/actor-lane-and-scope-refactor-2026-12-09.md` 为准。
 >
 > **2026-12-10 已落地**：执行资源维度已从「按 actor 类型分档位」改为「按服务等级分 lane」——
 > `ActorRuntimeProfile`（`GLOBAL` / `SWORN`）已删除，替换为 `ActorLane`
@@ -15,19 +16,19 @@
 > `TypePermitReporter`、`TypePermitStats`、`ActorScopeIndex`；
 > 配置为 `<Common readyQueueCapacity>` + 三个 `<Lane name window|windowFactor ...>` + 可选 `<Type name cap>`。
 > 完整清单、配置新形态与 12 条敏感性验证见
-> **`platform/docs/actor-lane-and-scope-refactor-2026-12-09.md`**。
+> **`game-platform/docs/actor-lane-and-scope-refactor-2026-12-09.md`**。
 > **本文档下文仍出现 `ActorRuntimeProfile` / `ModuleActorEntry` / `<Global>` / `<Sworn>` / `<Module>`
 > 的段落属于改造前的历史描述**，以本节与那份设计文档为准（T19 的逐段改写待下游迁移完成后进行）。
 本文件登记 `actor-virtual`（ **虚拟线程版** Actor 运行时）的 **局部约定与踩过的坑**。
 跨模块通用的规则见仓库根 `.github/copilot-instructions.md`；两边都涉及同一件事时只写一处、另一处指过来。
 
-> **2026-10-21 改名**：模块目录 `platform/actor` → `platform/actor-virtual`，
+> **2026-10-21 改名**：模块目录 `game-platform/actor` → `game-platform/actor-virtual`，
 > artifact `com.zyd.game:actor` → `com.zyd.game:actor-virtual`。
 > **包名与模块名没变**（仍是 `com.zyd.game.actor` / `module com.zyd.game.actor`），
 > 所以消费方的 `import` 与 `requires` 都不受影响，只有 pom 里的 artifactId 变了。
-> 改名是为了和同级的线程池版 **`platform/actor-pool`**（包 `com.zyd.game.actor.pool`）对称：
+> 改名是为了和同级的线程池版 **`game-platform/actor-pool`**（包 `com.zyd.game.actor.pool`）对称：
 > 两个都是长期维护的实现，用"actor + 后缀"而不是"actor = 默认、另一个是变体"。
-> 两者**互不依赖、也不可互换**，详见 `platform/actor-pool/copilot-instructions.md`。
+> 两者**互不依赖、也不可互换**，详见 `game-platform/actor-pool/copilot-instructions.md`。
 
 ## 一、定位与构建
 
@@ -38,7 +39,7 @@
 **构建**（2026-10-20 更正）：
 
 ```
-cd platform/actor-virtual
+cd game-platform/actor-virtual
 $env:JAVA_HOME="<user-home>\.jdks\ms-25.0.4.1"
 mvn -B install
 ```
@@ -50,8 +51,8 @@ mvn -B install
   不可见的 U+202A **已于 2026-10-10 删除**，现在直接 `mvn` 可用
   （本地仓库解析为 `G:\apache-maven-3.9.9\repository`）。
   本节此前写的 `-s $env:TEMP\_mvn_settings.xml` 是历史做法，照抄不会错但没必要。
-- **本模块已经在聚合构建里**（`platform/pom.xml` 的 `<modules>` 第一个就是 actor）。
-  所以 `cd platform && mvn -B install` 会先构建它；单独构建只在"只改了 actor、想快速验证"时才用 ——
+- **本模块已经在聚合构建里**（`game-platform/pom.xml` 的 `<modules>` 第一个就是 actor）。
+  所以 `cd game-platform && mvn -B install` 会先构建它；单独构建只在"只改了 actor、想快速验证"时才用 ——
   但注意 engine 依赖的是**本地仓库里的** actor jar，所以改完 actor **必须** `install`
   （只 `test` 的话 engine 那边跑的还是旧 jar）。
 
@@ -162,7 +163,7 @@ lane 的**集合**可扩展（`ActorLane.define`），**语义**仍只由代码�
 （`sharedWorkerPoolSize` / `sharedWorkerQueueCapacity`），且窗口 = `min(核数 × windowFactor, 池大小)`
 —— 多出来的封顶键会把"拼错"的差异**吸收成"能跑但更慢"**，所以池版更需要这条守卫。
 用例 **11 → 13 逐条对应**，只多池版独有那 2 条；两边的白名单表**各自冻结**、不共享。
-详见 `platform/actor-pool/copilot-instructions.md` §五·一。
+详见 `game-platform/actor-pool/copilot-instructions.md` §五·一。
 
 ### 三·二、`<Module name>` 写错 → **登记期 WARN**（2026-11-10）
 
@@ -335,7 +336,7 @@ JPMS 禁止的是**模块**环，不是**包**环。上面那张双向依赖表�
 | `single` | **1 980 478** /s | 9.2% | 单 actor 更快 → 瓶颈是"每时间片一次调度"，不是提交争用 |
 | `manager` | 1 006 383 /s | 20.7% | 极差过大（每消息 2 次分配 → GC），只作量级参考 |
 
-留底：`platform/windowbench/results/2026-11-10_actor-throughput-decomposition/`。
+留底：`game-platform/windowbench/results/2026-11-10_actor-throughput-decomposition/`。
 
 **结论（可指导动作）**：
 - **虚拟线程派发是最大的单项成本**（28.7M → 4.6M）；
@@ -619,7 +620,7 @@ RoomEntry.submit(room.key(), r -> r.broadcast(frame));    // 扇出发生在同�
 `TransportManager.sendResponse` 为了让"每个引擎只序列化一次"，会先对**每个引擎 × 每个收件人**
 做一次 `getSessionImpl`，把名单按属主切开。这一段原本只有一个"2~5us 里占多少不知道"的缺口，
 现在量出来了（`FanOutCostReport` 新增两档，结果归档在
-`platform/windowbench/results/2026-10-26_fanout-grouping/`）：
+`game-platform/windowbench/results/2026-10-26_fanout-grouping/`）：
 
 | 收件人数 | 分组(us/帧) | 每人(ns) | 其中查表(ns/人) | 其中建名单(ns/人) |
 |---|---|---|---|---|
@@ -669,7 +670,7 @@ RoomEntry.submit(room.key(), r -> r.broadcast(frame));    // 扇出发生在同�
 现在只留两个口子：`ModuleActorEntry#mailboxLifecyclePolicyOf(ActorKey)` 决定策略，
 `ModuleActorEntry#isSubjectRecyclable(long)` 回答"这个主体能不能收"。
 
-**可抄的完整示例**：`platform/engine-demo/src/main/java/com/zyd/game/engine/demo/actor/UserOnlineLifecycleEntry.java`
+**可抄的完整示例**：`game-platform/engine-demo/src/main/java/com/zyd/game/engine/demo/actor/UserOnlineLifecycleEntry.java`
 （配 `UserOnlineQuery`）。放在 engine-demo 是有意的 —— 它是消费方示例的位置，
 且证明这套接线**只用公开类型**就能编过（`com.zyd.game.actor.internal` 没被导出）。
 
@@ -708,20 +709,20 @@ protected boolean isSubjectRecyclable(long subjectId) {
 
 ## 六、用例（**181 条**；2026-10-21 从 21 条扩到 144 条 —— 迁移 上游工程 那 25 个用例类）
 
-运行：`cd platform/actor-virtual && mvn -B -o test`
+运行：`cd game-platform/actor-virtual && mvn -B -o test`
 
 **为什么变成 144**：2026-10-21 删掉 `server/上游基础框架工程` 的 `misc.actor` 包、上游工程 改为依赖本模块，
 它下面 25 个用例类（**123 条**）随之迁到这里。迁移不是"拷文件"，见下面三节。
 
-> **与线程池版（`platform/actor-pool`）的关系**：本模块是**源**，那边是**同步出来的副本**。
-> "哪些文件允许不同"由 `platform/actor-pool` 的 `ActorParityWithVirtualTest` 守（可执行断言，
+> **与线程池版（`game-platform/actor-pool`）的关系**：本模块是**源**，那边是**同步出来的副本**。
+> "哪些文件允许不同"由 `game-platform/actor-pool` 的 `ActorParityWithVirtualTest` 守（可执行断言，
 > **主源码 9 项 + 测试源码 3 项 + 2 个 pool 独有文件**，另有逐字相同文件数下限）。
 > **改本模块的实现或用例后要跑一次那边的那条用例**，否则"改了 V1 忘了同步 V2"不会被任何人发现。
-> 规则写在 `platform/actor-pool/copilot-instructions.md` §三。
+> 规则写在 `game-platform/actor-pool/copilot-instructions.md` §三。
 
 ### 六·一、两个 surefire execution（不分成两个 JVM 就一定有一批用例挂）
 
-`platform/actor-virtual/pom.xml` 里 surefire 配了两个 execution：
+`game-platform/actor-virtual/pom.xml` 里 surefire 配了两个 execution：
 
 | execution | 跑什么 | 系统属性 |
 |---|---|---|
@@ -924,7 +925,7 @@ inFlight）在观测关闭时**恒为 0** —— 同一个 JVM 里这两批不�
 
 ## 八、javadoc：校验口径与既有文档债（2026-10-10 实测）
 
-**校验口径**（父 pom 的 javadoc 插件配置，见 `platform/pom.xml`）：
+**校验口径**（父 pom 的 javadoc 插件配置，见 `game-platform/pom.xml`）：
 显式写了 `<doclint>all,-missing</doclint>` 与 `<quiet>false</quiet>`。
 
 - **`quiet=false` 的原因**：实测 `mvn install`（生命周期里的 `javadoc:jar`）会打出 doclint 告警，

@@ -12,7 +12,7 @@ import java.util.regex.Pattern;
  * （{@code resource} / {@code platform_config} / …）。两者看起来不是一类问题，但对
  * {@link DdlBatchMain} 来说它们要回答的是同一个问题：<b>「这一份幂等脚本该往哪些库执行」</b>。
  * 分成两个工具会让「怎么跑 DDL」有两套命令、两套报告格式；合并成一个 {@code --scope}
- * 之后，脚本组织方式（{@code platform/db/schema/*.sql}）与执行入口都只有一套。
+ * 之后，脚本组织方式（{@code game-platform/db/schema/*.sql}）与执行入口都只有一套。
  *
  * <h2>为什么单库仍然要写 scope</h2>
  * 单库模式下<b>库名不猜</b>：脚本里虽然常有 {@code USE `platform_item`}，但「这一次要动哪个库」

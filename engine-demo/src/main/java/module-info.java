@@ -47,6 +47,12 @@ module com.zyd.game.engine.demo {
     exports com.zyd.game.engine.demo.actor;
 exports com.zyd.game.engine.demo.extension;
     exports com.zyd.game.engine.demo.handler;
+    /**
+     * {@code demo.metrics} 里的 {@code RateLoggingMetrics} 是给"接入方"照抄的样例，
+     * 所以我把它 export 出去：它演示的是<b>引擎外部</b>怎么实现 {@code EngineMetrics}，
+     * 如果连编译期都拿不到这个类型，样例就只能靠读源码传播。
+     */
+    exports com.zyd.game.engine.demo.metrics;
     exports com.zyd.game.engine.message.benchmark;
     exports com.zyd.game.engine.message.demo;
 

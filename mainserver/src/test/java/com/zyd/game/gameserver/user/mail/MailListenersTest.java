@@ -142,7 +142,7 @@ public class MailListenersTest {
         assertEquals("mailDisabled", MailListeners.STATUS_DISABLED);
     }
 
-    /** cmd 号也是契约：改了要同步 {@code platform/proto/com/zyd/game/gameserver/user/mail/mapping/mail.xml}（有专门的守卫用例）。 */
+    /** cmd 号也是契约：改了要同步 {@code game-platform/proto/com/zyd/game/gameserver/user/mail/mapping/mail.xml}（有专门的守卫用例）。 */
     @Test
     public void cmdNumbersAreWireContract() {
         assertEquals("90_2_0", MailListeners.CMD_LIST);

@@ -38,7 +38,7 @@ import com.google.protobuf.DynamicMessage;
  * <p><b>用法</b>（不启动引擎，只连已有进程）：
  * <pre>{@code
  * java ... com.zyd.game.gameserver.ops.ConfigHandshakeClient \
- *      --port=60431 --ds=platform/proto/com/zyd/game/gameserver/module/activity/ds/config_handshake.ds --client=probe_reward=0
+ *      --port=60431 --ds=game-platform/proto/com/zyd/game/gameserver/module/activity/ds/config_handshake.ds --client=probe_reward=0
  * }</pre>
  * {@code --client=族=版本} 可重复；省略 = 上报「我什么都没有」。
  */

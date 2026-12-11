@@ -11,7 +11,7 @@ import java.nio.charset.StandardCharsets;
  * 极简 PB（无序号）帧客户端：只做「发一条测试登录 + 读一条响应」。
  *
  * <p><b>为什么手写 protobuf 编解码</b>：登录消息类（{@code TestLoginRequest}）
- * 需要由 {@code protoc} 从 {@code proto/} 生成，而 platform 侧目前没有这条生成链
+ * 需要由 {@code protoc} 从 {@code proto/} 生成，而 game-platform 侧目前没有这条生成链
  * （见 {@code docs/integration-environment.md} §6.7）。字段只有三个，手写线格式比引入构建步骤便宜。
  *
  * <p><b>线格式</b>（外部引擎的约定，来自它的 {@code TcpInboundHandler} 与无序号请求封装类）：<pre>

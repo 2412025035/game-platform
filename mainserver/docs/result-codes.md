@@ -214,7 +214,7 @@
 
 ## 八、管理通道 `AdminResultCode`（独立编号）
 
-定义在 `platform/engine/src/main/java/com/zyd/game/engine/handler/admin/AdminResultCode.java`，
+定义在 `game-platform/engine/src/main/java/com/zyd/game/engine/handler/admin/AdminResultCode.java`，
 mainserver 的 `admin` 包与 `compat/AdminSupport` 使用。**与业务 `ResultConst` 不是同一套**，
 不要拿 `ResultConst.SUCCESS` 去回管理命令。
 
@@ -253,7 +253,7 @@ mainserver 的 `admin` 包与 `compat/AdminSupport` 使用。**与业务 `Result
 - 本表的复核方式（按源码重新抽取，46 条应完全一致）：
 
 ```powershell
-Get-ChildItem G:\c5001D_JDK21\platform\mainserver\src\main\java -Recurse -Filter *ResultConst.java |
+Get-ChildItem G:\c5001D_JDK21\game-platform\mainserver\src\main\java -Recurse -Filter *ResultConst.java |
   ForEach-Object {
     $file = $_.Name
     $t = [System.Text.Encoding]::UTF8.GetString([IO.File]::ReadAllBytes($_.FullName))
