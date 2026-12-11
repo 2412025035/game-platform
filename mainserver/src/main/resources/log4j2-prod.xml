@@ -1,0 +1,154 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+    生产/预发布用的日志配置。用法：-Dlog4j.configurationFile=classpath:log4j2-prod.xml
+    （不设该属性时，classpath 上的 log4j2.xml 是<b>本机开发</b>配置：只有控制台、不落文件。）
+
+    落盘目录由 -Dgame.log.home 指定，默认 logs/。
+
+    两个维度，别混着读：
+      来源（logger 名）→ 写哪个文件：.user / .behavior / .monitor / .default（其余走 app.log）
+      严重度（level）  → 额外汇聚：ERROR 及以上进 error.log；WARN 进 warn.log
+
+    因此同一条 ERROR 会同时出现在「来源文件」和 error.log —— 这是刻意的：
+    user.log 回答「这个玩家经历了什么」（完整时间线），error.log 回答「今天出过哪些错」（汇总）。
+-->
+<Configuration status="WARN">
+
+    <Properties>
+        <Property name="LOG_HOME">${sys:game.log.home:-logs}</Property>
+        <Property name="LOG_PATTERN">%d{yyyy-MM-dd HH:mm:ss.SSS} %-5level [%thread] %logger{32} - %msg%n</Property>
+        <!--
+            监控通道单独用一条更短的格式：它是被采集/绘图用的单行 key:value，
+            线程名与日志器名对消费方没有意义，且会把行撑长。
+        -->
+        <Property name="MONITOR_PATTERN">%d{yyyy-MM-dd HH:mm:ss.SSS} %-5level %msg%n</Property>
+    </Properties>
+
+    <Appenders>
+
+        <Console name="Console" target="SYSTEM_OUT">
+            <PatternLayout pattern="${LOG_PATTERN}" charset="UTF-8"/>
+        </Console>
+
+        <!-- ============ 兜底全量 ============ -->
+        <!--
+            不按通道分流的都在这里：引擎（com.zyd.game.engine.*）、启动/配置/DB/跨服/管理命令。
+            它也是「不知道去哪个文件找」时的第一入口：所有 INFO 及以上按时间线交错，
+            能直接看出启动顺序与跨模块因果。
+        -->
+        <RollingFile name="App"
+                     fileName="${LOG_HOME}/app.log"
+                     filePattern="${LOG_HOME}/app-%d{yyyy-MM-dd}-%i.log.gz">
+            <PatternLayout pattern="${LOG_PATTERN}" charset="UTF-8"/>
+            <Policies>
+                <TimeBasedTriggeringPolicy/>
+                <SizeBasedTriggeringPolicy size="100 MB"/>
+            </Policies>
+            <DefaultRolloverStrategy max="30"/>
+        </RollingFile>
+
+        <!-- ============ 来源通道 ============ -->
+        <RollingFile name="User"
+                     fileName="${LOG_HOME}/user.log"
+                     filePattern="${LOG_HOME}/user-%d{yyyy-MM-dd}-%i.log.gz">
+            <PatternLayout pattern="${LOG_PATTERN}" charset="UTF-8"/>
+            <Policies>
+                <TimeBasedTriggeringPolicy/>
+                <SizeBasedTriggeringPolicy size="100 MB"/>
+            </Policies>
+            <DefaultRolloverStrategy max="30"/>
+        </RollingFile>
+
+        <RollingFile name="Behavior"
+                     fileName="${LOG_HOME}/behavior.log"
+                     filePattern="${LOG_HOME}/behavior-%d{yyyy-MM-dd}-%i.log.gz">
+            <PatternLayout pattern="${LOG_PATTERN}" charset="UTF-8"/>
+            <Policies>
+                <TimeBasedTriggeringPolicy/>
+                <SizeBasedTriggeringPolicy size="100 MB"/>
+            </Policies>
+            <DefaultRolloverStrategy max="30"/>
+        </RollingFile>
+
+        <RollingFile name="Monitor"
+                     fileName="${LOG_HOME}/monitor.log"
+                     filePattern="${LOG_HOME}/monitor-%d{yyyy-MM-dd}-%i.log.gz">
+            <PatternLayout pattern="${MONITOR_PATTERN}" charset="UTF-8"/>
+            <Policies>
+                <TimeBasedTriggeringPolicy/>
+                <SizeBasedTriggeringPolicy size="50 MB"/>
+            </Policies>
+            <DefaultRolloverStrategy max="14"/>
+        </RollingFile>
+
+        <!-- ============ 严重度通道（跨所有来源汇聚） ============ -->
+        <RollingFile name="Error"
+                     fileName="${LOG_HOME}/error.log"
+                     filePattern="${LOG_HOME}/error-%d{yyyy-MM-dd}-%i.log.gz">
+            <PatternLayout pattern="${LOG_PATTERN}" charset="UTF-8"/>
+            <ThresholdFilter level="ERROR" onMatch="ACCEPT" onMismatch="DENY"/>
+            <Policies>
+                <TimeBasedTriggeringPolicy/>
+                <SizeBasedTriggeringPolicy size="100 MB"/>
+            </Policies>
+            <DefaultRolloverStrategy max="60"/>
+        </RollingFile>
+
+        <!--
+            只收 WARN：先把 ERROR 挡掉（它们已经在 error.log 里），否则同一条错误会写两遍。
+            过滤器按顺序求值，所以「先 DENY ERROR、再 ACCEPT WARN」的顺序不能颠倒。
+        -->
+        <RollingFile name="Warn"
+                     fileName="${LOG_HOME}/warn.log"
+                     filePattern="${LOG_HOME}/warn-%d{yyyy-MM-dd}-%i.log.gz">
+            <PatternLayout pattern="${LOG_PATTERN}" charset="UTF-8"/>
+            <ThresholdFilter level="ERROR" onMatch="DENY" onMismatch="NEUTRAL"/>
+            <ThresholdFilter level="WARN" onMatch="ACCEPT" onMismatch="DENY"/>
+            <Policies>
+                <TimeBasedTriggeringPolicy/>
+                <SizeBasedTriggeringPolicy size="100 MB"/>
+            </Policies>
+            <DefaultRolloverStrategy max="30"/>
+        </RollingFile>
+
+    </Appenders>
+
+    <Loggers>
+
+        <!--
+            additivity=false：来源通道的事件只进自己的文件 + 严重度文件，不再回流到根（app.log），
+            否则指标/用户日志会在 app.log 里再出现一遍，把兜底文件也淹掉。
+            显式挂 Error/Warn 是为了让「用户通道里的 ERROR 仍然进 error.log」——
+            这正是把来源与严重度分成两个维度要换来的东西。
+        -->
+        <Logger name="com.zyd.game.gameserver.log.user" level="INFO" additivity="false">
+            <AppenderRef ref="User"/>
+            <AppenderRef ref="Error"/>
+            <AppenderRef ref="Warn"/>
+        </Logger>
+
+        <Logger name="com.zyd.game.gameserver.log.behavior" level="INFO" additivity="false">
+            <AppenderRef ref="Behavior"/>
+            <AppenderRef ref="Error"/>
+            <AppenderRef ref="Warn"/>
+        </Logger>
+
+        <Logger name="com.zyd.game.gameserver.log.monitor" level="INFO" additivity="false">
+            <AppenderRef ref="Monitor"/>
+            <AppenderRef ref="Warn"/>
+        </Logger>
+
+        <!-- 分片路由：逐条 SQL 的目标只在排障时看，生产默认只看失败与启动信息。 -->
+        <Logger name="com.zyd.game.gameserver.db.shard.SqlRoute" level="INFO"/>
+
+        <!-- 兜底：引擎日志、系统通道（.default）以及一切未分类的日志。 -->
+        <Root level="INFO">
+            <AppenderRef ref="Console"/>
+            <AppenderRef ref="App"/>
+            <AppenderRef ref="Error"/>
+            <AppenderRef ref="Warn"/>
+        </Root>
+
+    </Loggers>
+
+</Configuration>
