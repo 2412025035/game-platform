@@ -43,14 +43,16 @@ public final class GmItemScopePolicy {
      * 校验一次发放（新受理与重试共用）。
      *
      * @param operator 操作员登录名（来自认证会话）
+     * @param userId   目标玩家（按区服细分时用来判定「这个玩家属于哪个区」）
      * @param items    这次要发的物品
-     * @throws GmItemScopeException 有任一项不在该操作员的允许范围内
+     * @throws GmItemScopeException 目标玩家不在允许的区服，或有任一项物品不在允许范围内
      */
-    public void check(String operator, List<GmItemCommand.Row> items) {
+    public void check(String operator, long userId, List<GmItemCommand.Row> items) {
         GmSecurityProperties.ItemScope scope = table.scopes().get(operator);
         if (scope == null || isUnrestricted(scope)) {
             return;
         }
+        checkZone(operator, scope, userId);
         Set<String> allowedTypes = Set.copyOf(scope.itemTypes());
         Set<Integer> allowedDefineIds = Set.copyOf(scope.defineIds());
         for (GmItemCommand.Row item : items) {
@@ -70,7 +72,37 @@ public final class GmItemScopePolicy {
     }
 
     private static boolean isUnrestricted(GmSecurityProperties.ItemScope scope) {
-        return scope.itemTypes().isEmpty() && scope.defineIds().isEmpty();
+        return scope.itemTypes().isEmpty() && scope.defineIds().isEmpty() && isZoneUnrestricted(scope);
+    }
+
+    /** {@code zoneIds} 不配（或配成空数组）= 不限区服。 */
+    private static boolean isZoneUnrestricted(GmSecurityProperties.ItemScope scope) {
+        return scope.zoneIds() == null || scope.zoneIds().isEmpty();
+    }
+
+    /**
+     * <b>按区服细分</b>：目标玩家所属的<b>原始区号</b>必须在白名单里。
+     *
+     * <p><b>为什么按原始区号而不是合服单元</b>：玩家 id 的前缀是注册区号，合服后不变；
+     * 按合服单元配置的话，每次合服都要改一遍授权，而漏改的表现是「合服后突然越权、
+     * 或突然什么都发不出」—— 两种结果都不会报错，只会被事后发现。
+     *
+     * <p><b>为什么非法 userId 直接拒</b>：判不出区号就无法回答「能不能管这个玩家」。
+     * 这里默认放行等于开了一个绕过白名单的口子 —— 构造一个解不出区号的 id 即可。
+     */
+    private static void checkZone(String operator, GmSecurityProperties.ItemScope scope, long userId) {
+        if (isZoneUnrestricted(scope)) {
+            return;
+        }
+        int zoneId;
+        try {
+            zoneId = com.zyd.game.misc.zone.ZoneUserIdCodec.originZoneIdOf(userId);
+        } catch (IllegalArgumentException e) {
+            throw denied(operator, scope, "目标 userId " + userId + " 不是合法的区服编码，无法判定它属于哪个区");
+        }
+        if (!scope.zoneIds().contains(zoneId)) {
+            throw denied(operator, scope, "目标玩家属于 " + zoneId + " 服，不在允许的区服范围内");
+        }
     }
 
     private static GmItemScopeException denied(String operator, GmSecurityProperties.ItemScope scope,
@@ -78,9 +110,10 @@ public final class GmItemScopePolicy {
         // 消息里给「允许范围」是刻意的：只说「不允许」会让操作员逐个试，
         // 而每次试都会进审计表（403 也记），把真正的信号淹掉。
         return new GmItemScopeException(REASON_DENIED,
-                "操作员「" + operator + "」无权发放该物品：" + detail
+                "操作员「" + operator + "」无权做这次发放：" + detail
                         + "。允许的种类=" + scope.itemTypes()
                         + " 允许的定义 id=" + scope.defineIds()
+                        + " 允许的区服=" + scope.zoneIds()
                         + "（配置键 gm.security.operators[*].scope）");
     }
 }

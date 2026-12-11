@@ -2,11 +2,10 @@
 
 **自研、可独立交付的游戏服务端底座。**
 
-从 Actor 运行时、网络引擎、数据访问，到游戏服基础架构层，以及配置工具链、压测工具与 GM 管理端。
-共 22 个 Maven 模块（19 个顶层 + `tools` 聚合下的 3 个离线工具），一条 `mvn install` 构建全部。
+从 Actor 运行时、网络引擎、数据访问，到游戏服基础架构层、登录网关，以及配置工具链、压测工具与 GM 管理端。
+共 23 个 Maven 模块（20 个顶层，其中 `tools` 聚合下含 3 个离线工具），一条 `mvn install` 构建全部。
 
-项目只依赖公开的第三方库（Netty、HikariCP、Jedis、gRPC、log4j 等），不依赖任何私有仓库构件。
-`game-platform/` 是项目本体；仓库根下的 `server/` 为参考代码，不属于本项目。
+项目只依赖公开的第三方库（Netty、HikariCP、Jedis、gRPC、log4j、Spring Boot 等），不依赖任何私有仓库构件。
 
 ## 设计理念
 
@@ -44,6 +43,8 @@
   结果自动落盘并附指标说明。
 - **GM 管理端**：后端 `gm`（独立进程、纯 API）与前端 `gm-web`（独立静态站点）两个部署件，
   提供操作员身份、权限范围、工具页面、预览审批与操作记录。
+- **登录网关**：`login`（Spring Boot 4.2 独立进程）承担渠道鉴权 → 选服 → 签发会话凭证并写 Redis；
+  不持有账号 / 用户库写权限，账号与用户写入经 `server-rpc` 契约。
 
 ## 模块
 
@@ -57,6 +58,7 @@
 | `ops-toolkit` | 运维 / 验证脚本：探针、离线 DDL（分片库与 `platform_*` 单库）、资源库初始化、协议实验。随发布件交付，但不参与启动、只由人工执行 |
 | `protobuf-support` | 协议层：描述符池、cmd 映射、动态 protobuf 消息与 JSON 载荷 |
 | `proto/`（目录） | 自有 `.proto` 协议定义的唯一出处 |
+| `db/`（目录） | 建表 SQL 的唯一出处：`db/schema/` 为当前环境建库脚本，`db/history/` 为退役脚本存档 |
 | `misc` | 领域公共库：区服目录、战区规则与快照、配置缓存、时间参数、玩法配置版本 |
 | `rpc-core` | 跨进程传输底座：描述符加载、服务与通道、超时控制 |
 | `server-rpc` | 服务器间协议面：战区查询与发布、通用互调、跨服路由 |
@@ -68,17 +70,24 @@
 | `engine` | 引擎本体：多传输、会话、配置、请求链路、生命周期 |
 | `engine-demo` | 示例扩展与可独立启动的引擎入口 |
 | `mainserver` | 游戏服基础架构层：配置、调度、监控、DAO、Redis、热更、事件总线、在线用户、区服 |
+| `login` | 登录网关：渠道鉴权 → 选服 → 签发会话凭证并写 Redis；Spring Boot 4.2 独立进程，不依赖 `mainserver`，不持有账号库写权限 |
 | `windowbench` | 压测工具：承载量、Actor 窗口与引擎基准 |
 | `gm` | GM 管理端后端：身份、权限、审批与审计（纯 API） |
 | `gm-web` | GM 管理端前端：独立部署的静态站点（Vue + Element Plus） |
 
-`tools/` 是一个聚合层，装**离线**工具（导表工具、离线 SQL 控制台）：它们在开发机 / 构建机上跑完就退出，
+`tools/` 是一个聚合层，装**离线**工具（导表工具、离线 SQL 控制台、协议代码生成）：它们在开发机 / 构建机上跑完就退出，
 不随发布件到线上。`config-tables` **不在 `tools/` 下** —— 它被 `mainserver` 生产运行时依赖，
 不满足「不随游戏服上线运行」这条判据。`ops-toolkit` **不在 `tools/` 下** —— 它随发布件交付到生产环境
 （只是不参与启动、由人工执行），所以与 `mainserver` 同级。
 `windowbench` 虽然也是工具，但它是独立的压测交付件，仍留在顶层。新增离线工具请放进 `tools/`。
-只构建离线工具链：`mvn -pl config-tables,tools/config-export,tools/sql-console install`
+只构建离线工具链：`mvn -pl config-tables,tools/config-export,tools/sql-console,tools/proto-gen install`
 （`-pl tools` 只构建聚合 pom，不含子模块）；构建线上运维脚本：`mvn -pl ops-toolkit install`。
+
+## 项目状态
+
+- 核心底座（Actor 运行时、引擎、RPC、数据访问、配置工具链、压测与 GM）已落地；T00 基线的验证范围是编译与单元测试，集成、进程启动与业务闭环尚未验证（见 `docs/baseline-2026-10-28-T00.md`）。
+- 2026-12-11：登录网关 P1 落地（`login`，23 条用例）；Actor lane / scope 改造完成（T01–T18）；跨服分片设计 P1、P2 完成。
+- 各规划与设计文档的当前状态统一维护在 `docs/plan-status.md`。
 
 ## 快速开始
 
@@ -129,6 +138,16 @@ java -Dcom.zyd.game.engine.configPath=<配置目录> \
 
 完整说明见使用手册。
 
+### 启动登录网关
+
+```bash
+cd game-platform/login
+mvn spring-boot:run
+```
+
+默认监听 `127.0.0.1:17100`（`LOGIN_PORT`），需要 Redis（`LOGIN_REDIS_*`）与区服目录（`login.zones`）；
+对外暴露必须显式改 `server.address` 并置于 TLS 入口之后。阶段与边界见 `docs/login-gateway-plan.md`。
+
 ### 启动导表页面（config-studio）
 
 **源码树**（会先构建，需要 Maven）：
@@ -162,6 +181,7 @@ mvn -pl tools/config-export -am package
 |---|---|
 | `docs/user-guide.md` | 使用手册：配置、接入、排障、压测 |
 | `docs/development-index.md` | 开发索引：模块详细定位与「改什么读哪份文档」 |
+| `docs/plan-status.md` | 规划与设计文档状态总览（各文档的当前状态与下一步） |
 | `docs/config-strategy.md` | 配置表设计与导表流程 |
 | `export/luban/README.md` | Luban 工程：表定义、工作簿、模板、怎么导出（产物在 `game-platform/common_conf/server/`） |
 | `export/README.md` | 旧导表路径的**存档**（产出登记表与 id 段、未迁表清单）；命令与描述符写法已失效 |

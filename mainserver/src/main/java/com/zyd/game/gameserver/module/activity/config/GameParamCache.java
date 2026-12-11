@@ -3,6 +3,7 @@ package com.zyd.game.gameserver.module.activity.config;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.LongSupplier;
 
+import com.zyd.game.gameserver.log.MainLogger;
 import com.zyd.game.misc.configparam.ConfigParamStore;
 
 /**
@@ -73,6 +74,15 @@ public final class GameParamCache {
     private volatile long loadedVersion = -1L;
 
     /**
+     * 每次成功加载后的回调（ENV 生效等）；{@code null} = 没有。
+     *
+     * <p>为什么给 {@code Runnable} 而不是把数据传给它：ENV 行有自己的读取侧
+     * （全表 {@code app_config}，含两类 Scope），而本缓存的快照只装 BIZ。
+     * 让回调自己去读、自己过滤，比在这里把两类数据拼成一个公共类型更直白。
+     */
+    private final Runnable onLoaded;
+
+    /**
      * @param store 读取侧（已绑定环境）
      * @param env   环境名，只用于状态上报（让人一眼看出读的是哪个环境）
      */
@@ -88,12 +98,22 @@ public final class GameParamCache {
      *                        每次都拉全表（与 {@link #reload()} 相同）
      */
     public GameParamCache(ConfigParamStore store, String env, LongSupplier versionSupplier) {
+        this(store, env, versionSupplier, null);
+    }
+
+    /**
+     * @param onLoaded 每次<b>成功</b>加载后调用的回调（例如把 ENV 行应用到日志级别）；
+     *                 {@code null} = 没有。回调在快照替换之后、锁外执行，抛异常只记 WARN，
+     *                 不影响本次快照
+     */
+    public GameParamCache(ConfigParamStore store, String env, LongSupplier versionSupplier, Runnable onLoaded) {
         if (store == null) {
             throw new IllegalArgumentException("store 不能是 null");
         }
         this.store = store;
         this.env = env;
         this.versionSupplier = versionSupplier;
+        this.onLoaded = onLoaded;
     }
 
     /**
@@ -149,10 +169,19 @@ public final class GameParamCache {
             reloadCount++;
             loadedVersion = version;
             lastReloadFinishedAtMs = System.currentTimeMillis();
-            return next.size();
         } finally {
             lock.unlock();
         }
+        // 锁外执行：回调可能读库（ENV 行）或改日志框架，不该拖住其它刷新者。
+        if (onLoaded != null) {
+            try {
+                onLoaded.run();
+            } catch (RuntimeException e) {
+                lastFailure = "onLoaded: " + e.getMessage();
+                MainLogger.defaultLog.warn("<GameParamCache> 加载后回调失败（快照已更新）：{}", e.getMessage());
+            }
+        }
+        return snapshot.size();
     }
 
     private void recordFailure(RuntimeException e) {

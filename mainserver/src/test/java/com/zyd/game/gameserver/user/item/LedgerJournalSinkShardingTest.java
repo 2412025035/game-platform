@@ -68,15 +68,15 @@ public class LedgerJournalSinkShardingTest {
 
         assertEquals("同库同表合成一条语句", 1, zone7.updates().size());
         assertEquals("另一个分片一行都没有", 0, zone8.updates().size());
-        // 一条语句 2 行：每行 8 个参数
-        assertEquals("两行的参数都要在", 16, zone7.updates().get(0).args().length);
+        // 一条语句 2 行：每行 13 个参数（含溢出四数与策略）
+        assertEquals("两行的参数都要在", 26, zone7.updates().get(0).args().length);
     }
 
     private static void assertOnlyUserIds(RecordingShardExecutor executor, long expectedUserId) {
         for (RecordingShardExecutor.UpdateCall call : executor.updates()) {
             Object[] args = call.args();
-            assertTrue("参数行数应是 8 的整数倍：" + args.length, args.length % 8 == 0);
-            for (int i = 1; i < args.length; i += 8) {
+            assertTrue("参数行数应是 13 的整数倍：" + args.length, args.length % 13 == 0);
+            for (int i = 1; i < args.length; i += 13) {
                 assertEquals("这条语句里只能有本分片的用户", expectedUserId,
                         ((Number) args[i]).longValue());
             }
@@ -84,7 +84,7 @@ public class LedgerJournalSinkShardingTest {
     }
 
     private static LedgerRow row(String commandId, long userId, long delta) {
-        return new LedgerRow(commandId, userId, ItemType.CURRENCY, 1, delta,
+        return LedgerRow.plain(commandId, userId, ItemType.CURRENCY, 1, delta,
                 "digest-" + commandId, "test", 1_700_000_000_000L);
     }
 

@@ -90,21 +90,26 @@ public record GmSecurityProperties(List<Operator> operators, Cors cors) {
     }
 
     /**
-     * <b>物品发放范围</b>：谁能发什么。
+     * <b>物品发放范围</b>：谁能发什么、能管哪些区。
      *
-     * <p>两个维度各自独立生效：{@code itemTypes} 非空就限制种类，{@code defineIds} 非空就限制定义 id；
-     * 两者都空（或整个 {@code scope} 不配）= 不限制。
+     * <p>三个维度各自独立生效：{@code itemTypes} 非空就限制种类，{@code defineIds} 非空就限制定义 id，
+     * {@code zoneIds} 非空就限制目标玩家所属的<b>原始区服</b>；全部为空（或整个 {@code scope} 不配）= 不限制。
      *
      * <p><b>为什么是「白名单」而不是「黑名单」</b>：黑名单只能挡住已知的东西，
      * 而运营最常做的事是「新加一个道具」—— 新道具默认变成可发，正是要避免的方向。
      *
+     * <p><b>{@code zoneIds} 按原始区号，不按合服单元</b>：玩家 id 的前缀是<b>注册时的区号</b>，
+     * 合服后不变（见 {@code com.zyd.game.misc.zone.ZoneUserIdCodec}）。若按合服单元配置，
+     * 每次合服都要改一遍授权，而漏改的表现是「合服后某个操作员突然越权、或突然什么都发不出」。
+     *
      * @param itemTypes 允许的物品种类（{@code currency} / {@code prop} …）；空 = 不限
      * @param defineIds 允许的定义 id；空 = 不限
+     * @param zoneIds   允许的原始区号；空 = 不限
      */
-    public record ItemScope(List<String> itemTypes, List<Integer> defineIds) {
+    public record ItemScope(List<String> itemTypes, List<Integer> defineIds, List<Integer> zoneIds) {
 
-        /** 不限范围（供代码里显式表达「这个操作员可以发任何物品」）。 */
-        public static final ItemScope UNRESTRICTED = new ItemScope(List.of(), List.of());
+        /** 不限范围（供代码里显式表达「这个操作员可以发任何物品、任何区」）。 */
+        public static final ItemScope UNRESTRICTED = new ItemScope(List.of(), List.of(), List.of());
     }
 
     /**

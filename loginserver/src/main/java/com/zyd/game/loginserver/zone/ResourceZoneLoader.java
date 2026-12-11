@@ -1,0 +1,186 @@
+package com.zyd.game.loginserver.zone;
+
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+
+import javax.sql.DataSource;
+
+import com.zyd.game.jdbc.Jdbc;
+import com.zyd.game.loginserver.LoginProperties;
+import com.zyd.game.misc.zone.ZoneDefinition;
+import com.zyd.game.misc.zone.ZoneDirectoryException;
+import com.zyd.game.misc.zone.ZoneDirectorySnapshot;
+import com.zyd.game.misc.zone.ZoneStatus;
+import com.zyd.game.misc.zone.ZoneUnitDefinition;
+
+/**
+ * 从<b>资源库</b>读一次区服目录：{@code zoneconfig} + {@code zoneunit} + {@code nodeconfig}。
+ *
+ * <p><b>为什么先构造 {@link ZoneDirectorySnapshot}</b>：它已经在构造期校验了
+ * 「zoneId 唯一」「合服单元不引用不存在的服」「一个服只属于一个单元」这三条不变量。
+ * 网关自己再写一遍解析，就等于维护第二套规则（见 {@code misc.zone} 的 package-info）。
+ *
+ * <p><b>地址从哪来</b>：{@code zoneunit.NodeId → nodeconfig.TcpHostPort}。目录里没有地址时
+ * 该服<b>不标记为可登录</b>：「选服成功但地址未知」会让玩家拿到一个连不上的 hostPort。
+ *
+ * <p><b>开放判定</b>：{@link ZoneStatus#OPEN} 且地址存在。<b>不臆造</b>维护态：
+ * 资源库没有「维护中」这一列（与 {@code server-rpc} 的 {@code JdbcZoneDirectorySource} 同一理由）。
+ *
+ * <p><b>空目录直接失败</b>：一行都没有说明连错库或表被清空，不能当成「没有服可登录」。
+ *
+ * <p><b>并发</b>：无状态（只持有 {@link Jdbc} 与时间基准），可多线程共享。
+ *
+ * <p><b>为什么不是 final</b>：目录缓存的用例要能注入「计数 / 会失败的加载器」，
+ * 断言的是缓存语义（查了几次库、失败时保留旧值），不是 SQL 本身。
+ */
+public class ResourceZoneLoader {
+
+    private static final String SQL_ZONES =
+            "SELECT ZoneId, Name, ZoneUnitId, OpenDateTime, IsUsing, "
+                    + "NULLIF(RunStartDateTime, '0000-00-00 00:00:00') AS RunStartDateTime, "
+                    + "NULLIF(RunEndDateTime, '0000-00-00 00:00:00') AS RunEndDateTime "
+                    + "FROM zoneconfig ORDER BY ZoneId";
+
+    private static final String SQL_RESOURCES =
+            "SELECT ZoneUnitId, NodeId FROM zoneunit ORDER BY ZoneUnitId";
+
+    private static final String SQL_NODES =
+            "SELECT NodeId, TcpHostPort FROM nodeconfig ORDER BY NodeId";
+
+    private final Jdbc jdbc;
+
+    /**
+     * @param dataSource 资源库连接
+     */
+    public ResourceZoneLoader(DataSource dataSource) {
+        Objects.requireNonNull(dataSource, "dataSource");
+        this.jdbc = new Jdbc(dataSource);
+    }
+
+    /**
+     * 读一次资源库，校验目录不变量并转成网关的区服定义。
+     *
+     * @param nowMs 判定开服/关服的时间基准（由调用方传入，便于用例固定时钟）
+     * @return 按 zoneId 升序的区服；不可变
+     * @throws ZoneDirectoryException 目录为空或违反不变量
+     */
+    public List<LoginProperties.Zone> load(long nowMs) {
+        List<ZoneRow> zoneRows = jdbc.query(SQL_ZONES, ResourceZoneLoader::mapZone);
+        if (zoneRows.isEmpty()) {
+            throw new ZoneDirectoryException("资源库 zoneconfig 里一个区服都没有："
+                    + "先确认连的是哪个库、表是否被清过");
+        }
+        Map<Integer, Integer> nodeByResource = new LinkedHashMap<>();
+        for (ResourceRow row : jdbc.query(SQL_RESOURCES, ResourceZoneLoader::mapResource)) {
+            nodeByResource.put(row.resourceId(), row.nodeId());
+        }
+        Map<Integer, String> hostPortByNode = new LinkedHashMap<>();
+        for (NodeRow row : jdbc.query(SQL_NODES, ResourceZoneLoader::mapNode)) {
+            hostPortByNode.put(row.nodeId(), row.tcpHostPort());
+        }
+
+        List<ZoneDefinition> zones = new ArrayList<>(zoneRows.size());
+        for (ZoneRow row : zoneRows) {
+            zones.add(new ZoneDefinition(row.zoneId(), row.name(), row.openTimeMs(),
+                    statusOf(row.isUsing(), row.runStartMs(), row.runEndMs(), nowMs),
+                    row.resourceId(), null));
+        }
+        Map<Integer, List<Integer>> zoneIdsByResource = new LinkedHashMap<>();
+        for (ZoneDefinition zone : zones) {
+            zoneIdsByResource.computeIfAbsent(zone.resourceId(), key -> new ArrayList<>()).add(zone.zoneId());
+        }
+        List<ZoneUnitDefinition> resources = new ArrayList<>(zoneIdsByResource.size());
+        for (Map.Entry<Integer, List<Integer>> entry : zoneIdsByResource.entrySet()) {
+            resources.add(new ZoneUnitDefinition(entry.getKey(), entry.getValue()));
+        }
+        // 构造即校验：不变量在这里生效（重复 zoneId、单元引用不存在的服等）。
+        new ZoneDirectorySnapshot(contentVersion(zones, resources), nowMs, zones, resources);
+
+        List<LoginProperties.Zone> result = new ArrayList<>(zones.size());
+        for (ZoneDefinition zone : zones) {
+            String hostPort = hostPortByNode.get(nodeByResource.get(zone.resourceId()));
+            result.add(toZone(zone, hostPort));
+        }
+        return List.copyOf(result);
+    }
+
+    /** 目录版本 = 内容哈希（内容不变 → 版本不变），只用于校验与排错。 */
+    private static long contentVersion(List<ZoneDefinition> zones, List<ZoneUnitDefinition> resources) {
+        StringBuilder text = new StringBuilder(256);
+        for (ZoneDefinition zone : zones) {
+            text.append(zone.zoneId()).append('|').append(zone.resourceId()).append('|')
+                    .append(zone.openTimeMs()).append('|').append(zone.status().name()).append('\n');
+        }
+        for (ZoneUnitDefinition resource : resources) {
+            text.append('r').append(resource.resourceId()).append('|')
+                    .append(resource.zoneIds()).append('\n');
+        }
+        long hash = 1125899906842597L;
+        for (int i = 0; i < text.length(); i++) {
+            hash = 31 * hash + text.charAt(i);
+        }
+        long value = hash & Long.MAX_VALUE;
+        return value == 0L ? 1L : value;
+    }
+
+    private static ZoneStatus statusOf(boolean isUsing, Long runStartMs, Long runEndMs, long nowMs) {
+        if (!isUsing) {
+            return ZoneStatus.CLOSED;
+        }
+        if (runStartMs != null && nowMs < runStartMs.longValue()) {
+            return ZoneStatus.CLOSED;
+        }
+        if (runEndMs != null && nowMs >= runEndMs.longValue()) {
+            return ZoneStatus.CLOSED;
+        }
+        return ZoneStatus.OPEN;
+    }
+
+    private static LoginProperties.Zone toZone(ZoneDefinition zone, String hostPort) {
+        boolean open = zone.status() == ZoneStatus.OPEN && hostPort != null && !hostPort.isBlank();
+        return new LoginProperties.Zone(zone.zoneId(), zone.resourceId(), zone.name(),
+                hostPort == null ? "" : hostPort.trim(), open);
+    }
+
+    private static ZoneRow mapZone(ResultSet rs) throws SQLException {
+        return new ZoneRow(
+                rs.getInt("ZoneId"),
+                rs.getString("Name"),
+                rs.getInt("ZoneUnitId"),
+                millisOrZero(rs.getTimestamp("OpenDateTime")),
+                rs.getInt("IsUsing") > 0,
+                millisOrNull(rs.getTimestamp("RunStartDateTime")),
+                millisOrNull(rs.getTimestamp("RunEndDateTime")));
+    }
+
+    private static ResourceRow mapResource(ResultSet rs) throws SQLException {
+        return new ResourceRow(rs.getInt("ZoneUnitId"), rs.getInt("NodeId"));
+    }
+
+    private static NodeRow mapNode(ResultSet rs) throws SQLException {
+        return new NodeRow(rs.getInt("NodeId"), rs.getString("TcpHostPort"));
+    }
+
+    private static long millisOrZero(java.sql.Timestamp timestamp) {
+        return timestamp == null ? 0L : timestamp.getTime();
+    }
+
+    private static Long millisOrNull(java.sql.Timestamp timestamp) {
+        return timestamp == null ? null : Long.valueOf(timestamp.getTime());
+    }
+
+    private record ZoneRow(int zoneId, String name, int resourceId, long openTimeMs, boolean isUsing,
+                           Long runStartMs, Long runEndMs) {
+    }
+
+    private record ResourceRow(int resourceId, int nodeId) {
+    }
+
+    private record NodeRow(int nodeId, String tcpHostPort) {
+    }
+}

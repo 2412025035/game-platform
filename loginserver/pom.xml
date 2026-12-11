@@ -1,0 +1,138 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  登录网关：对外 HTTP 入口（渠道鉴权 → 选服 → 签发会话凭证 → 写 Redis）。
+
+  ## 为什么不继承 game-platform 父 pom
+
+  与 `gm` 同一理由：本模块是 Spring Boot 4.2 的独立进程，第三方版本由 Boot 父层治理；
+  自有模块（misc / data-support / server-rpc）用 ${project.version} 引用，
+  所以本 pom 的 version 必须与 game-platform 父 pom 一致（守卫用例 LoginVersionAlignmentTest）。
+  ## 边界
+
+  不依赖 mainserver（不得引用 User / Session / 单例实现类）；
+  不直连分片库写账号，账号与用户写入必须经 server-rpc 契约。
+  规划与阶段见 docs/login-gateway-plan.md。
+-->
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-parent</artifactId>
+        <version>4.2.0</version>
+        <relativePath/>
+    </parent>
+
+    <groupId>com.zyd.game</groupId>
+    <artifactId>loginserver</artifactId>
+    <version>1.0.0</version>
+    <packaging>jar</packaging>
+
+    <name>loginserver</name>
+    <description>
+        登录网关：渠道鉴权、选服、签发会话凭证并写入 Redis（对外 HTTP 入口）。
+        不持有账号/用户库的写权限；不依赖 mainserver（见 docs/login-gateway-plan.md）。
+    </description>
+
+    <properties>
+        <!-- 编译目标只在 Boot 父层定义（由 java.version 推出），这里不要再写 maven.compiler.release。 -->
+        <java.version>25</java.version>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
+    </properties>
+
+    <dependencies>
+        <!-- 对外 HTTP 接口与 JSON。 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-web</artifactId>
+        </dependency>
+
+        <!-- 就绪/存活探针：部署侧靠它判断网关能否接流量。 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-actuator</artifactId>
+        </dependency>
+
+        <!-- 数据访问层：只用 Redis 客户端（会话凭证与位置键）。
+             不连分片库：账号/用户状态属于 mainserver，网关只经 server-rpc 契约请求。 -->
+        <dependency>
+            <groupId>com.zyd.game</groupId>
+            <artifactId>data-support</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+
+        <!-- 跨角色共享的线上契约常量（Redis 节点名 session、键前缀）。
+             复制一份必然漂移，所以直接引用同一份定义。 -->
+        <dependency>
+            <groupId>com.zyd.game</groupId>
+            <artifactId>misc</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+
+        <!-- 内部契约与互调客户端：账号/用户解析请求所有者（游戏服），网关不直连分片库。
+             server-rpc 只带契约、codec 与通用互调层，不带 mainserver 的实现。 -->
+        <dependency>
+            <groupId>com.zyd.game</groupId>
+            <artifactId>server-rpc</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+
+        <!-- 资源库只读驱动：区服目录（zoneconfig / zoneunit / nodeconfig）走 JDBC。
+             与 server-rpc 的发布进程同一驱动（LGPL-2.1，见父 pom 的 dependencyManagement）。
+             URL 为 jdbc:mysql:// 时必须带 permitMysqlScheme=true。 -->
+        <dependency>
+            <groupId>org.mariadb.jdbc</groupId>
+            <artifactId>mariadb-java-client</artifactId>
+            <scope>runtime</scope>
+        </dependency>
+
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <!-- 独立进程：产出一份可执行 jar。 -->
+            <plugin>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-maven-plugin</artifactId>
+            </plugin>
+
+            <!-- 重分发第三方库（Spring / Jedis / Netty 等），许可声明确必须随包走。 -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-resources-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>copy-license-notices</id>
+                        <phase>process-resources</phase>
+                        <goals>
+                            <goal>copy-resources</goal>
+                        </goals>
+                        <configuration>
+                            <outputDirectory>${project.build.outputDirectory}/META-INF</outputDirectory>
+                            <overwrite>true</overwrite>
+                            <resources>
+                                <resource>
+                                    <directory>${project.basedir}/..</directory>
+                                    <includes>
+                                        <include>LICENSE</include>
+                                        <include>NOTICE</include>
+                                        <include>THIRD-PARTY-LICENSES.md</include>
+                                        <include>COMMERCIAL-LICENSE.md</include>
+                                    </includes>
+                                </resource>
+                            </resources>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
+</project>

@@ -24,15 +24,20 @@ import com.zyd.game.misc.storage.append.JournalSink;
  * 追加日志没有「回并」：整批重试一次，已经写进去的行因为幂等而变成空操作。
  * 这是幂等带来的最大简化。
  *
+ * <h2>为什么一行里同时写「增量」与「溢出三数」（2026-12-11 裁决 4）</h2>
+ * 唯一键 {@code (CommandId, ItemType, DefineId)} 只允许「一条命令对一项一行」，溢出行不能另开一行；
+ * 所以把「应发 / 实发 / 溢出 / 策略 / 折算余数」并进同一行。补列之前写下的老行这三个数是 0、
+ * 策略是空串，语义就是「这一行没有溢出可解释」，查询与回放都不受影响。
+ *
  * <p><b>并发</b>：只被日志的刷库线程按批调用，无状态。
  */
 public final class LedgerJournalSink implements JournalSink<LedgerRow> {
 
     private static final String SQL_HEAD =
-            "INSERT INTO user_item_ledger(CommandId, UserId, ItemType, DefineId, Delta, PayloadDigest, Reason, OccurredAtMs)"
-                    + " VALUES ";
+            "INSERT INTO user_item_ledger(CommandId, UserId, ItemType, DefineId, Delta, PayloadDigest, Reason,"
+                    + " OccurredAtMs, Requested, Granted, Overflow, Policy, Remainder) VALUES ";
 
-    private static final String SQL_ROW = "(?, ?, ?, ?, ?, ?, ?, ?)";
+    private static final String SQL_ROW = "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
     private static final String SQL_TAIL = " ON DUPLICATE KEY UPDATE Seq = Seq";
 
@@ -59,7 +64,8 @@ public final class LedgerJournalSink implements JournalSink<LedgerRow> {
             rowsByTarget.computeIfAbsent(shards.targetOf(row.userId()), ignored -> new ArrayList<>())
                     .add(new Object[] {row.commandId(), row.userId(), row.type().storageName(),
                             row.defineId(), row.delta(), row.payloadDigest(), row.reason(),
-                            row.occurredAtMs()});
+                            row.occurredAtMs(), row.requested(), row.granted(), row.overflow(),
+                            row.policy(), row.remainder()});
         }
         // 失败抛 ShardedBatchException；日志层会把整批留在重试队列，下一轮再写（幂等）。
         ShardedBatchWriter.write(id -> shards.forTarget(id)::update, SQL_HEAD, SQL_ROW, SQL_TAIL,

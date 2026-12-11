@@ -209,10 +209,13 @@ public class UserItemServiceStorageModeTest {
     public void 上限读的是余额表() {
         balance.put(ItemType.CURRENCY, 3, 90L);
 
-        assertEquals(ItemResult.EXCEED_LIMIT, service.grant(grant(7L, Item.of(ItemType.CURRENCY, 3, 20))));
-        assertTrue(audit.recorded.isEmpty());
-        assertTrue("被拒绝的命令不记（重试可重新求值）", records.records.isEmpty());
-        assertEquals(90L, balance.amount(ItemType.CURRENCY, 3));
+        // 余额表里已经有 90，应发 20 只能进 10：上限是拿余额表的 90 算出来的。
+        assertEquals(ItemResult.SUCCESS, service.grant(grant(7L, Item.of(ItemType.CURRENCY, 3, 20))));
+        assertEquals(100L, balance.amount(ItemType.CURRENCY, 3));
+
+        ItemCommand command = audit.recorded.values().iterator().next();
+        assertEquals("流水记的是实发 10，不是应发 20", 10L, command.deltas().get(0).delta());
+        assertEquals(1, records.records.size());
     }
 
     @Test

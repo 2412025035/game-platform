@@ -11,6 +11,7 @@ import com.zyd.game.base.util.LogSink;
 import com.zyd.game.gameserver.crossserver.CrossServerRouterGateway;
 import com.zyd.game.gameserver.crossserver.CrossServerRouterGatewayConfig;
 import com.zyd.game.rpc.peer.PeerCallReply;
+import com.zyd.game.rpc.peer.PeerStatus;
 
 /**
  * <b>四进程端到端里的「游戏服」进程</b>：用生产装配入口起多路跨服网关，并周期性地打跨服分片。
@@ -29,7 +30,7 @@ import com.zyd.game.rpc.peer.PeerCallReply;
  * 父进程靠这些行判读「路由到了谁、调用成功没有、刷新了几次」，所以它们必须稳定可解析：
  * <ul>
  *   <li>{@code [GameServerCaller] READY purposes=… refreshes=…} —— 首次拉表完成；</li>
- *   <li>{@code [GameServerCaller] CALL zone=… group=… owner=… epoch=… status=… reason=… refreshes=… echo=…}
+ *   <li>{@code [GameServerCaller] CALL purpose=… zone=… group=… owner=… epoch=… status=… reason=… refreshes=… echo=…}
  *       —— 一次调用；{@code owner/group/epoch} 是<b>调用前</b>解析出的路由意图
  *       （{@code call} 内部可能因 {@code NOT_OWNER} 触发刷新，所以调用前取才是「这次请求打给了谁」）；</li>
  *   <li>{@code [GameServerCaller] LOG …} —— 网关自己的结构化日志（事件名是契约，
@@ -56,7 +57,12 @@ public final class GameServerCrossCallProbe {
 
     static final String STOPPED_LINE = "[GameServerCaller] STOPPED";
 
-    /** 打哪个操作：跨服宿主的测试玩法把负载原样回显（见 {@link TestFeatureModule}）。 */
+    /**
+     * 缺省打哪个操作：跨服宿主的测试玩法把负载原样回显（见 {@link TestFeatureModule}）。
+     *
+     * <p>可用 {@code --operation=} / {@code --operation2=} 覆写：一个进程托管两个玩法时，
+     * 操作名必须各不相同（宿主把两个模块的操作登记进同一张表，撞名直接拒绝启动）。
+     */
     private static final String OPERATION = "e2e.ping";
 
     private GameServerCrossCallProbe() {
@@ -65,6 +71,10 @@ public final class GameServerCrossCallProbe {
     public static void main(String[] args) throws Exception {
         String purpose = null;
         List<Integer> zones = new ArrayList<>();
+        String purpose2 = null;
+        List<Integer> zones2 = new ArrayList<>();
+        String operation = OPERATION;
+        String operation2 = OPERATION;
         long intervalMs = 400L;
         long seconds = 120L;
         for (String arg : args) {
@@ -77,6 +87,19 @@ public final class GameServerCrossCallProbe {
                         zones.add(Integer.valueOf(value));
                     }
                 }
+            } else if (arg.startsWith("--purpose2=")) {
+                purpose2 = arg.substring("--purpose2=".length()).trim();
+            } else if (arg.startsWith("--zones2=")) {
+                for (String token : arg.substring("--zones2=".length()).split(",")) {
+                    String value = token.trim();
+                    if (!value.isEmpty()) {
+                        zones2.add(Integer.valueOf(value));
+                    }
+                }
+            } else if (arg.startsWith("--operation=")) {
+                operation = arg.substring("--operation=".length()).trim();
+            } else if (arg.startsWith("--operation2=")) {
+                operation2 = arg.substring("--operation2=".length()).trim();
             } else if (arg.startsWith("--intervalMs=")) {
                 intervalMs = Long.parseLong(arg.substring("--intervalMs=".length()).trim());
             } else if (arg.startsWith("--seconds=")) {
@@ -86,6 +109,11 @@ public final class GameServerCrossCallProbe {
                 System.exit(2);
                 return;
             }
+        }
+        if (purpose2 != null && (purpose2.isBlank() || zones2.isEmpty())) {
+            System.out.println(FAIL_PREFIX + "给了 --purpose2= 就必须同时给 --zones2=（否则第二个用途什么都不打）");
+            System.exit(2);
+            return;
         }
         if (purpose == null || purpose.isBlank() || zones.isEmpty()) {
             System.out.println(FAIL_PREFIX + "必须给 --purpose=… 与 --zones=…");
@@ -109,7 +137,12 @@ public final class GameServerCrossCallProbe {
         try {
             while (System.currentTimeMillis() < deadline) {
                 for (int zone : zones) {
-                    callOnce(gateway, purpose, zone);
+                    callOnce(gateway, purpose, operation, zone);
+                }
+                if (purpose2 != null) {
+                    for (int zone : zones2) {
+                        callOnce(gateway, purpose2, operation2, zone);
+                    }
                 }
                 Thread.sleep(intervalMs);
             }
@@ -125,16 +158,33 @@ public final class GameServerCrossCallProbe {
      * <p>路由意图在<b>调用前</b>取：{@code call} 收到 {@code NOT_OWNER} 会在返回前刷新路由表，
      * 调用后取到的已经是新表 —— 那样就看不出「这次请求打给了旧主」。
      */
-    private static void callOnce(CrossServerRouterGateway gateway, String purpose, int zone) {
+    private static void callOnce(CrossServerRouterGateway gateway, String purpose, String operation, int zone) {
         Optional<CrossServerRouterGateway.Route> before = gateway.route(purpose, zone);
-        PeerCallReply reply = gateway.call(purpose, zone, OPERATION, new byte[] {(byte) zone});
+        PeerCallReply reply;
+        RuntimeException transportError = null;
+        try {
+            reply = gateway.call(purpose, zone, operation, new byte[] {(byte) zone});
+        } catch (RuntimeException e) {
+            // 传输故障（对端进程没了 / 端口不通）是「没拿到结论」，不是「拿到了失败结论」：
+            // 网关按契约抛异常（它不替调用方重试，跨服操作可能不幂等）。
+            // 探针必须自己接住并打一行 —— 否则宿主一崩，游戏服进程也跟着崩，
+            // 「游戏服在接管后自动恢复」就无从观察了。
+            transportError = e;
+            reply = new PeerCallReply(PeerStatus.FAILED, "TRANSPORT", new byte[0],
+                    e.getClass().getSimpleName() + " - " + e.getMessage(), Map.of());
+        }
         Map<String, String> fields = new LinkedHashMap<>();
+        fields.put("purpose", purpose);
         fields.put("zone", Integer.toString(zone));
         fields.put("group", before.map(route -> Integer.toString(route.groupIndex())).orElse("-"));
         fields.put("owner", before.map(CrossServerRouterGateway.Route::ownerNodeId).orElse("-"));
         fields.put("epoch", before.map(route -> Long.toString(route.ownerEpoch())).orElse("-"));
         fields.put("status", reply.status().name());
-        fields.put("reason", reply.reason().isEmpty() ? "-" : reply.reason());
+        if (transportError != null) {
+            // 传输故障没有服务端结论，原因码固定写 TRANSPORT（与真结论的原因码区分开）。
+            fields.put("reason", "TRANSPORT");
+        }
+        fields.putIfAbsent("reason", reply.reason().isEmpty() ? "-" : reply.reason());
         fields.put("refreshes", Long.toString(gateway.refreshCount()));
         fields.put("echo", reply.payload().length == 0 ? "-" : Byte.toString(reply.payload()[0]));
         StringBuilder line = new StringBuilder(CALL_PREFIX);

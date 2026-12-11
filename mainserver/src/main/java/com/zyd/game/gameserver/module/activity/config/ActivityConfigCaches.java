@@ -5,8 +5,11 @@ import java.util.Optional;
 import java.util.concurrent.locks.ReentrantLock;
 
 import com.zyd.game.gameserver.config.ConfigFingerprint;
+import com.zyd.game.gameserver.log.EnvLogLevelBridge;
+import com.zyd.game.gameserver.log.Log4jLevelSetter;
 import com.zyd.game.gameserver.log.MainLogger;
 import com.zyd.game.jdbc.Jdbc;
+import com.zyd.game.misc.appconfig.AppConfigEntry;
 import com.zyd.game.misc.appconfig.JdbcAppConfigStore;
 import com.zyd.game.misc.config.ReloadScheduler;
 import com.zyd.game.misc.gameplayconfig.GameplayConfigVersion;
@@ -126,16 +129,38 @@ public final class ActivityConfigCaches {
      * 所以升级不需要加新的 {@code -D}；但<b>旧表的数据要先迁到 {@code app_config}</b>
      * （迁移脚本在 {@code db/history/2026-12-10/}），否则这里会读到一份空快照 ——
      * 表现是「所有键都回默认值」，而日志里只有一行 `keys=0`。
+     *
+     * <p><b>ENV 的热更桥</b>（2026-12-11）：{@code ENV/<logger>.log.level} 不是 BIZ 快照的一部分，
+     * 但同一张表里就有。这里把「读全表 → 交给桥」接成加载后的回调：启动首读时值非法就抛
+     * （{@code failFast}），之后周期刷新只记 WARN 并保留当前级别。
      */
     private static GameParamCache createGameParamCache() {
         return GameParamDb.loadConfigured()
                 .map(db -> {
-                    AppConfigParamStore store = new AppConfigParamStore(
-                            new JdbcAppConfigStore(new Jdbc(db.dataSource()), db.env()));
+                    JdbcAppConfigStore appConfig =
+                            new JdbcAppConfigStore(new Jdbc(db.dataSource()), db.env());
+                    AppConfigParamStore store = new AppConfigParamStore(appConfig);
+                    EnvLogLevelBridge bridge = new EnvLogLevelBridge(Log4jLevelSetter.INSTANCE);
                     // 版本号交给缓存自己按需读：周期刷新因此只读一行（见 GameParamCache 的说明）。
-                    return new GameParamCache(store, db.env(), store::version);
+                    return new GameParamCache(store, db.env(), store::version,
+                            () -> applyEnvLogLevels(bridge, appConfig));
                 })
                 .orElse(null);
+    }
+
+    /**
+     * 读全表、只取 ENV 的日志级别行，交给桥；跳过项逐条打 WARN。
+     *
+     * <p>{@code failFast=false}：启动首读之后每 30 秒都会再进这里。非法值抛出去会被周期任务
+     * 的 catch 吞掉并变成「整轮参数刷新失败」，而实际只坏了一个日志级别键 ——
+     * 保留当前级别、记一条 WARN 更准确。
+     */
+    private static void applyEnvLogLevels(EnvLogLevelBridge bridge, JdbcAppConfigStore appConfig) {
+        EnvLogLevelBridge.Result result =
+                bridge.apply(appConfig.all(AppConfigEntry.Scope.ENV), false);
+        for (String message : result.messages()) {
+            MainLogger.defaultLog.warn("<ActivityConfigCaches> ENV 日志级别未生效：{}", message);
+        }
     }
 
     /**

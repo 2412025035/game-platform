@@ -27,6 +27,9 @@ public final class Currency extends AbstractBean {
         limit = _buf.get("limit").getAsInt();
         sendMail = _buf.get("sendMail").getAsInt();
         iconOnly = _buf.get("iconOnly").getAsInt();
+        overflowPolicy = _buf.get("overflowPolicy").getAsString();
+        overflowTarget = _buf.get("overflowTarget").getAsString();
+        overflowRatio = _buf.get("overflowRatio").getAsLong();
     }
 
     public static Currency deserialize(JsonObject _buf) {
@@ -65,6 +68,18 @@ public final class Currency extends AbstractBean {
      * 仅显示物品图标: 0/1
      */
     public final int iconOnly;
+    /**
+     * 溢出策略: clamp / mail / reject / convert; 留空 = 按 sendMail 推断
+     */
+    public final String overflowPolicy;
+    /**
+     * 折算目标: currency.<id> 或 prop.<id>; 仅 convert 时填
+     */
+    public final String overflowTarget;
+    /**
+     * 折算比例: 多少个溢出换 1 个目标; 仅 convert 时填且必须 > 0
+     */
+    public final long overflowRatio;
 
     public static final int __ID__ = -600928084;
     
@@ -82,6 +97,9 @@ public final class Currency extends AbstractBean {
         + "limit:" + limit + ","
         + "sendMail:" + sendMail + ","
         + "iconOnly:" + iconOnly + ","
+        + "overflowPolicy:" + overflowPolicy + ","
+        + "overflowTarget:" + overflowTarget + ","
+        + "overflowRatio:" + overflowRatio + ","
         + "}";
     }
 }

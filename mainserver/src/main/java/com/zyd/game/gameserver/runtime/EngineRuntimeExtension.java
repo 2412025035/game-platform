@@ -39,6 +39,7 @@ import com.zyd.game.gameserver.user.UserCommandListeners;
 import com.zyd.game.gameserver.user.UserRuntime;
 import com.zyd.game.gameserver.user.UserService;
 import com.zyd.game.gameserver.user.account.PeerAccountResolveOperation;
+import com.zyd.game.gameserver.user.account.PeerAuthIdCardOperation;
 import com.zyd.game.gameserver.user.item.CommandJournalSink;
 import com.zyd.game.gameserver.user.item.CommandRow;
 import com.zyd.game.gameserver.user.item.ItemFlushTarget;
@@ -792,6 +793,7 @@ public final class EngineRuntimeExtension extends Extension {
         // 库不可用时它们抛异常（FAILED），不会返回假 id。
         PeerAccountResolveOperation.register(token);
         PeerUserResolveOperation.register(token);
+        PeerAuthIdCardOperation.register(token);
     }
 
     /**
@@ -853,11 +855,14 @@ public final class EngineRuntimeExtension extends Extension {
             itemJournals = java.util.List.of(commandJournal, ledgerJournal);
             itemOutboxes = java.util.List.of(commandOutbox, ledgerOutbox);
 
+            // 溢出转邮件的投递口：**每次写时解析** MailboxRuntime（邮箱在本方法后段才装）。
+            // 先绑一个引用会把「谁先初始化」变成隐性前置条件 —— 与离线发放、user.mail.deliver 同一做法。
             UserItemRuntime.install(new UserItemService(JsonlItemCatalog.INSTANCE, store,
                     new JournalItemAuditStore(ledgerJournal),
                     new JournalItemCommandRecordStore(commandJournal,
                             new JdbcItemCommandRecordStore(
-                                    itemStoreConfig.routerFor("user_item_command")))));
+                                    itemStoreConfig.routerFor("user_item_command"))),
+                    () -> MailboxRuntime.service().map(mailbox -> mailbox::deliver)));
             // 刷库节奏：读运营参数 item.flushIntervalMs（未启用参数库 = 空快照 = 默认 1 秒）。
             // 每轮重新读快照，所以改值后最多等一次参数刷新（30 秒）或 reload_config 就生效。
             // 注册表是通用的（misc.writebehind）：以后邮件、统计等模块各自实现一个 FlushTarget 即可。

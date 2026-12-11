@@ -91,7 +91,7 @@ class GmMailServiceTest {
     @Test
     void scopeWhitelistAppliesToAttachmentsToo() {
         // 白名单只允许 prop:9001；这次发 currency:1 → 必须在插入前被拒。
-        GmMailService service = service(new GmSecurityProperties.ItemScope(List.of("prop"), List.of(9001)));
+        GmMailService service = service(new GmSecurityProperties.ItemScope(List.of("prop"), List.of(9001), List.of()));
 
         GmItemScopeException error = assertThrows(GmItemScopeException.class,
                 () -> service.send(OPERATOR, request(MailType.COMPENSATION, currency(1))));

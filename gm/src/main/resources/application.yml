@@ -43,6 +43,18 @@ gm:
         roles:
           - GM_VIEWER
           - GM_OPERATOR
+        # scope 省略 = 该操作员可发任何物品、任何区（默认行为，等价于三个白名单全空）。
+        # 配了就按白名单收紧，三项互相独立、都要过：
+        #   itemTypes: 只允许这些种类（currency / prop …）
+        #   defineIds: 只允许这些定义 id
+        #   zoneIds:   只允许这些**原始区号**（玩家 id 前缀 = 区号 * 10_000_000，见 misc.ZoneUserIdCodec）
+        # 空数组与不配等价；只有配了非空才收紧 —— 所以「只配 zoneIds」不会让物品突然全禁。
+        # zoneIds 按注册区号而不是合服单元：合服后玩家 id 前缀不变，按合服单元配则每次合服都要改授权。
+        # 非法区号（<=0 或 > 900_000_000）启动即失败，不留到发物品时才发现。
+        # scope:
+        #   itemTypes: [currency, prop]
+        #   defineIds: [9001]
+        #   zoneIds: [1, 2]
 
   # 物品查询：GM 只问一台游戏服（当前接的那台），不维护候选清单与路由 —— 那是所有者的职责。
   # 不配 host 时物品接口回 503 ITEM_PEER_NOT_CONFIGURED（不是空背包）。

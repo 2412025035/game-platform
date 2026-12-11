@@ -172,6 +172,29 @@ final class CrossServerDbTestSupport {
      */
     static Scenario prepare(DataSource dataSource, JdbcCrossNodeStore nodes, String purpose,
                             NodeSpec first, NodeSpec second, int maxGroupsPerNode) throws SQLException {
+        return prepareWithRoles(dataSource, nodes, purpose, first, second, maxGroupsPerNode,
+                CrossNodeRole.PRIMARY, CrossNodeRole.PRIMARY);
+    }
+
+    /**
+     * 铺好场景，并把第二台登记为 {@code STANDBY}。
+     *
+     * <p><b>为什么要备机角色</b>：自动接管用例需要「一台主 + 一台只等着接管的备机」。
+     * 承载铺排只挑 {@code PRIMARY}（{@code ShardPlacementCalculator} 的候选集就是这么筛的），
+     * 于是两组都落在第一台上，备机装 0 组 —— 这正是生产上 {@code cross-core-1 [PRIMARY]} /
+     * {@code cross-core-2 [STANDBY]} 的形态。
+     */
+    static Scenario prepareWithStandby(DataSource dataSource, JdbcCrossNodeStore nodes, String purpose,
+                                       NodeSpec primary, NodeSpec standby, int maxGroupsPerNode)
+            throws SQLException {
+        return prepareWithRoles(dataSource, nodes, purpose, primary, standby, maxGroupsPerNode,
+                CrossNodeRole.PRIMARY, CrossNodeRole.STANDBY);
+    }
+
+    private static Scenario prepareWithRoles(DataSource dataSource, JdbcCrossNodeStore nodes, String purpose,
+                                             NodeSpec first, NodeSpec second, int maxGroupsPerNode,
+                                             CrossNodeRole firstRole, CrossNodeRole secondRole)
+            throws SQLException {
         ZoneDirectorySnapshot directory = directoryOfZones(1, 2, 3, 4);
         PartitionPlan partition = WarZonePartitionCalculator.plan(
                 new WarZoneRule.ExplicitList(purpose, PERIOD_KEY, 1L, List.of(List.of(1, 2), List.of(3, 4))),
@@ -183,8 +206,8 @@ final class CrossServerDbTestSupport {
         }
         WarZoneSnapshot snapshot = new JdbcWarZoneStore(dataSource, () -> BASIS_MS + 300L).latest(purpose)
                 .orElseThrow();
-        registerNode(nodes, first, purpose);
-        registerNode(nodes, second, purpose);
+        registerNode(nodes, first, purpose, firstRole);
+        registerNode(nodes, second, purpose, secondRole);
         JdbcPlacementPolicyStore policies = new JdbcPlacementPolicyStore(dataSource);
         policies.save(new PlacementPolicy(purpose, 1L, "default", "",
                 AutoPlacementStrategy.CONTIGUOUS_PACK, 0, maxGroupsPerNode, false, List.of()), "e2e",
@@ -205,8 +228,9 @@ final class CrossServerDbTestSupport {
     record NodeSpec(String nodeId, String host, int port) {
     }
 
-    private static void registerNode(JdbcCrossNodeStore nodes, NodeSpec spec, String purpose) {
-        nodes.registerOrHeartbeat(new CrossNodeInfo(spec.nodeId(), CrossNodeRole.PRIMARY, CrossNodeStatus.UP,
+    private static void registerNode(JdbcCrossNodeStore nodes, NodeSpec spec, String purpose,
+                                     CrossNodeRole role) {
+        nodes.registerOrHeartbeat(new CrossNodeInfo(spec.nodeId(), role, CrossNodeStatus.UP,
                 Set.of("default"), Set.of(purpose), 1, spec.host(), spec.port(), 1L), BASIS_MS + 450L);
     }
 

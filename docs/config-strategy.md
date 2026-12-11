@@ -522,9 +522,12 @@ CREATE TABLE config_override (
 
 这些仍在 `yaml` / `properties` / 启动参数里；GM 最多**只读展示**，不提供写入口。
 
-> 「DEBUG 开关」是个特例，要单独说清：它属于 `ENV`，但**要生效必须有一段桥**
-> （读 `app_config` → `Configurator.setLevel(...)`）。没有桥时它只能标
-> `RestartRequired=1` —— 诚实地说「要重启」，而不是让 GM 点了之后以为开了。
+> 「DEBUG 开关」是个特例，要单独说清：它属于 `ENV`。**热更桥已建（2026-12-11）**：
+> `mainserver` 的 `EnvLogLevelBridge` + `Log4jLevelSetter` 在运营参数每次加载后读
+> `ENV` 行，`GroupName` = logger 名（空 = 根）、`AppKey` = `log.level`、值为级别名，
+> 经 `Configurator.setLevel(...)` 立即生效；标了 `RestartRequired=1` 的行不热更（只记 WARN），
+> 非法级别名不静默降级（刷新期保留当前级别并记 WARN）。键的形状与边界见
+> `EnvLogLevelBridge` 的类注释。
 
 #### 类型校验：`ValueType` 必须在表里声明
 
@@ -1195,3 +1198,7 @@ public record LoadedTable<T>(String tableName, List<T> rows, Map<String, T> byKe
     **游戏服侧** `GameParamDb` / `GameParams` / `GameParamCache`（`-Dcom.zyd.game.params.dbProperties`，
     默认不启用，挂进 `ActivityConfigCaches`，状态出现在 `reload_config` / `print_info` 应答里）。
     **剩下**：还没有业务决策读这些参数（需要一个产品决定）。
+12. ✅ **ENV 的 `DEBUG` 热更桥**（2026-12-11）：`mainserver` 的 `EnvLogLevelBridge`（键语义与
+    跳过规则，5 条用例）+ `Log4jLevelSetter`（`Configurator.setLevel` / `setRootLevel`），
+    由 `GameParamCache` 每次成功加载后的回调驱动（`ActivityConfigCaches` 读 `ENV` 行）。
+    标了 `RestartRequired=1` 的行不热更；非法级别名刷新期保留当前级别 + WARN，不静默降级。

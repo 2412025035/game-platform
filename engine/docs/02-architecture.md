@@ -7,7 +7,7 @@
 
 **现状（2026-10-06 改造）**：engine **不再内嵌** actor 源码，改为依赖独立模块
 `com.zyd.game:actor-virtual:1.0.0`（源码在 `game-platform/actor-virtual`，包名 `com.zyd.game.actor`）。
-engine 侧只剩两个引用点：`session/SessionRequestLane`（继承 `ModuleActorEntry`）与
+engine 侧只剩两个引用点：`session/SessionRequestLane`（继承 `ActorTypeEntry`）与
 `session/SessionRequestLaneCommand`（调 `ActorRuntimeControl.shutdownGracefully()`）。
 
 **为什么必须抽出去**：它原本是本模块里的一份源码副本，并且**反过来 import 了本模块的
@@ -19,10 +19,11 @@ engine 侧只剩两个引用点：`session/SessionRequestLane`（继承 `ModuleA
 日志配置按**日志器名**匹配，应用的配置必须覆盖 `com.zyd.game.actor`，
 否则 actor 的日志会**静默落到 root 的默认级别**上（配置文件里看起来一切正常）。
 
-**`actor/actor_runtime.xml` 仍然由 engine 提供**（路径 `src/main/resources/actor/actor_runtime.xml`）：
-actor 模块**刻意不带**这份配置，因为同名 classpath 资源只有一个能生效（取决于 jar 顺序），
-两边都放就会变成"到底哪份生效"取决于顺序的静默失效。结构必须同时含
-`Common` / `Global` / `Sworn` 三个节点，缺一个启动期直接抛异常。
+**`actor/actor_runtime.xml` 由 engine 覆盖默认配置**（路径 `src/main/resources/actor/actor_runtime.xml`）：
+2026-12-10 起 `actor-virtual` 自带一份默认配置，engine 这份通过排在 classpath 前面覆盖它；
+启动日志会打印实际生效的 URL，并在发现多份副本时打 WARN 列出全部路径。
+结构为 `<Common>`（可选）+ **每个已登记 lane 一个** `<Lane>`（`window` / `windowFactor` 二选一）+ 可选 `<Type name cap>`，
+缺已登记 lane 或出现未知节点/属性均在启动期直接抛异常。
 
 **actor 侧的全部约定**（日志出口、配置归属、为什么 50 个类只放一个包、
 公开 API 冻结用例、它自己的用例清单）见 **`game-platform/actor-virtual/copilot-instructions.md`** ——
@@ -46,12 +47,14 @@ actor 模块**刻意不带**这份配置，因为同名 classpath 资源只有�
 该线程、`ConfigConst.ADMIN_REQUEST_HANDLE_THREAD_SHUTDOWN_AWATI_TIMEOUT_MS`
 以及 `ThreadUsageTracker` 里的对应记录都已删除。
 
-`SessionRequestLane` 是**无状态** `ModuleActorEntry`（`actorFactoryOf` 返回 null，回收零开销），
-不是 `StatefulModuleActorEntry` —— 分片只提供"串行上下文"，没有 per-session 状态要持久化。
+`SessionRequestLane` 是**无状态** `ActorTypeEntry`（`actorFactoryOf` 返回 null，回收零开销），
+不是 `StatefulActorTypeEntry` —— 分片只提供"串行上下文"，没有 per-session 状态要持久化。
 
-**并发额度不写死在代码里**：`SessionRequestLane` 传 `MODULE_PERMIT_FROM_CONFIG`，
-实际值由 `actor_runtime.xml` 的 `Module` 覆盖 → `Common.moduleMaxConcurrentTasks` 解析。
-**当前值 256**（2026-10-12 改，原为 48；依据见下面的实测与 `actor_runtime.xml` 的注释）。
+**2026-12-10 改造后**：`SessionRequestLane` 声明在 `ActorLane.NORMAL` 上、**不设类型级 cap**，
+直接共享 `NORMAL` lane 的窗口（`windowFactor=32`，12 核下为 384）；旧的 `MODULE_PERMIT_FROM_CONFIG`、
+`Common.moduleMaxConcurrentTasks` 与 `ModulePermitGate` 均已移除（改为 `TypePermitGate`，
+只有显式声明 `<Type name cap>` 的热点类型才受类型级限流）。下文保留的 2026-10-12 实测数据与
+「额度低于稳态并发会台阶式塌方」结论仍适用于任何配置了 `<Type cap>` 的热点类型。
 
 **调参判据（不要猜数字）**：用 VM 选项 `-Dcom.zyd.game.actor.observe=true` 打开观测
 （**放 VM 选项，不是程序实参**），框架每 60 秒打一行各模块额度使用情况，看 `denied`：

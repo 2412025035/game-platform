@@ -248,3 +248,55 @@ SET @has_source_cmd_index := (SELECT COUNT(*) FROM information_schema.STATISTICS
 SET @ddl := IF(@has_source_cmd_index = 0,
   'ALTER TABLE `user_mail` ADD UNIQUE KEY `Uk_User_SourceCmd` (`UserId`, `SourceCommandId`)', 'DO 0');
 PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+-- ---------------------------------------------------------------------------
+-- 幂等补列：审计流水的溢出四数（2026-12-11 裁决 4）
+--
+-- 为什么加在 user_item_ledger 而不是新开一张表：
+--   「应发 / 实发 / 溢出 / 策略 / 折算余数」解释的是**同一条命令对同一项**的结果，
+--   而唯一键 (CommandId, ItemType, DefineId) 已经保证「一条命令对一项只有一行」。
+--   新开一张表就要在同一件事上维护两个唯一键、两条写入路径、两次失败窗口 ——
+--   换来的只是把同一行拆成两行。所以并进原行。
+--
+-- 为什么 Delta 可以为 0 之后这行仍然有意义：
+--   整件拒收、或上限已满截断到 0 时，余额一个字节都没变（Delta = 0），
+--   但这一行解释的是「应发 5、实发 0、溢出 5」。玩家问「该发的怎么没到」时，答案就在这行。
+--
+-- 老行怎么解释：补列之前的行这三列取默认 0、Policy 取空串，语义就是「这一行没有溢出」，
+--   与当时的事实一致 —— 不需要回填，也不需要区分版本。
+--
+-- 为什么 Policy 存 configName 而不是枚举名：配置与日志用同一套字面量（clamp/mail/reject/convert），
+--   对账时不用在两种写法之间翻译。
+--
+-- 幂等：CREATE TABLE IF NOT EXISTS 不会给已存在的表补列，MySQL 5.7 又没有
+--   ADD COLUMN IF NOT EXISTS，所以逐列查 information_schema + PREPARE。
+-- ---------------------------------------------------------------------------
+SET @has_ledger_requested := (SELECT COUNT(*) FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'user_item_ledger' AND COLUMN_NAME = 'Requested');
+SET @ddl := IF(@has_ledger_requested = 0,
+  'ALTER TABLE `user_item_ledger` ADD COLUMN `Requested` BIGINT NOT NULL DEFAULT 0 COMMENT ''应发/应扣量（原始意图）''', 'DO 0');
+PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @has_ledger_granted := (SELECT COUNT(*) FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'user_item_ledger' AND COLUMN_NAME = 'Granted');
+SET @ddl := IF(@has_ledger_granted = 0,
+  'ALTER TABLE `user_item_ledger` ADD COLUMN `Granted` BIGINT NOT NULL DEFAULT 0 COMMENT ''实发/实扣量（进入持有量的部分）''', 'DO 0');
+PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @has_ledger_overflow := (SELECT COUNT(*) FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'user_item_ledger' AND COLUMN_NAME = 'Overflow');
+SET @ddl := IF(@has_ledger_overflow = 0,
+  'ALTER TABLE `user_item_ledger` ADD COLUMN `Overflow` BIGINT NOT NULL DEFAULT 0 COMMENT ''溢出量（= Requested - Granted，按策略去向）''', 'DO 0');
+PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @has_ledger_policy := (SELECT COUNT(*) FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'user_item_ledger' AND COLUMN_NAME = 'Policy');
+SET @ddl := IF(@has_ledger_policy = 0,
+  'ALTER TABLE `user_item_ledger` ADD COLUMN `Policy` VARCHAR(16) NOT NULL DEFAULT '''' COMMENT ''溢出策略：clamp/mail/reject/convert；空串 = 本次没溢出''', 'DO 0');
+PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @has_ledger_remainder := (SELECT COUNT(*) FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'user_item_ledger' AND COLUMN_NAME = 'Remainder');
+SET @ddl := IF(@has_ledger_remainder = 0,
+  'ALTER TABLE `user_item_ledger` ADD COLUMN `Remainder` BIGINT NOT NULL DEFAULT 0 COMMENT ''折算余数（凑不满一份，按截断丢弃）''', 'DO 0');
+PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;

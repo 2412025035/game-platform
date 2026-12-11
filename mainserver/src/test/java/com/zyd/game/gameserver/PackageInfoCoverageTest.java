@@ -44,6 +44,10 @@ public class PackageInfoCoverageTest {
     private static final String[][] PENDING = {
             // 2026-11-02：define / expr.conditional / container 三个包已删除（S02），
             // rmi 包已补 package-info —— 登记表清空。
+            // 2026-12-11：入站账号解析单独成包，包级职责与 user 包的边界还没定稿，
+            // 先登记待补（类本身的文档是完整的）。
+            {"com.zyd.game.gameserver.user.account",
+                    "只有 PeerAccountResolveOperation 一个类；包级职责与 user 包的分界待定稿后补 package-info"},
     };
 
     @Test

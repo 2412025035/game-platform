@@ -273,7 +273,7 @@ DDL 出处：`game-platform/db/schema/11-platform_config.schema.sql`（**建库�
 | 表 | 用途 | 写模式与当前代码 |
 |---|---|---|
 | `user_item` | **权威余额**：每个用户每个物品一行（数量 + 最后变更时间） | **SNAPSHOT**：缓存即权威，读只读缓存，定时整行绝对值写回。代码 `ItemSnapshot` / `ItemSnapshotSource` / `SnapshotItemStore`（`SnapshotStore` 提供版本与脏标记） |
-| `user_item_ledger` | **审计流水**：唯一键 `(CommandId, ItemType, DefineId)`，`Delta` 可正可负，带 `PayloadDigest` 与 `Reason` | **APPEND_ONLY**：入队后批量 INSERT，`ON DUPLICATE KEY UPDATE` 幂等。代码 `LedgerRow` / `LedgerJournalSink` / `JournalItemAuditStore`；**只追加、不汇总、不压缩、不清理**；哪些物品要记由 `ItemDefine.storage = ledger` 声明 |
+| `user_item_ledger` | **审计流水**：唯一键 `(CommandId, ItemType, DefineId)`，`Delta` 可正可负，带 `PayloadDigest` 与 `Reason`；另有溢出五列 `Requested` / `Granted` / `Overflow` / `Policy` / `Remainder`（`Delta = 0` 也允许，只要 `Overflow > 0` 有事实要解释） | **APPEND_ONLY**：入队后批量 INSERT，`ON DUPLICATE KEY UPDATE` 幂等。代码 `LedgerRow` / `LedgerJournalSink` / `JournalItemAuditStore`；**只追加、不汇总、不压缩、不清理**；哪些物品要记由 `ItemDefine.storage = ledger` 声明。溢出（截断 / 拒收 / 折算余数 / 转邮件）**与形态无关**一律出行：命令里有审计物品时与普通行按（类型, 定义 id）合并成一行，一个审计物品都没有时走 `ItemAuditStore.recordOverflow` |
 | `user_item_command` | **命令记录（判重与结果）**：主键 `CommandId`，存请求载荷摘要、结果码、结果详情、发生时间 | **APPEND_ONLY**：同上。代码 `CommandRow` / `CommandJournalSink` / `JournalItemCommandRecordStore`（判重读「内存 + 库」）；**按时间清理**，保留窗口必须覆盖「客户端/上游会重试的那段时间」 |
 
 DDL 出处：`game-platform/db/schema/20-user_z.schema.sql`（应用到每个 `user_z<originZoneId>`，**脚本不含 `USE`**；

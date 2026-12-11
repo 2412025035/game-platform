@@ -21,8 +21,15 @@ public final class AccountCalls {
     public static final String OPERATION_USER =
             PeerContracts.operationOf(UserResolveContract.class, "resolveOrCreate");
 
+    /** 操作名：{@code account.authIdCard}。 */
+    public static final String OPERATION_AUTH_ID_CARD =
+            PeerContracts.operationOf(AuthIdCardContract.class, "authIdCard");
+
     /** 方法名（绑定 codec 的键）。 */
     public static final String METHOD = "resolveOrCreate";
+
+    /** 实名的方法名（绑定 codec 的键）。 */
+    public static final String AUTH_ID_CARD_METHOD = "authIdCard";
 
     private AccountCalls() {
     }
@@ -35,5 +42,10 @@ public final class AccountCalls {
     /** {@link UserResolveContract} 绑定时用的编解码表。 */
     public static Map<String, PeerMethodCodec> userCodecs() {
         return Map.of(METHOD, new UserResolveCodec());
+    }
+
+    /** {@link AuthIdCardContract} 绑定时用的编解码表。 */
+    public static Map<String, PeerMethodCodec> authIdCardCodecs() {
+        return Map.of(AUTH_ID_CARD_METHOD, new AuthIdCardCodec());
     }
 }

@@ -53,7 +53,7 @@ ull → 参数错误、派生确定性（见 §二十二·八） |
 | `transport/websocket/WebSocketUpgradeRoundTripTest`（1） | 真实 WS 握手 + 二进制帧字节级往返（Netty 升级安全网，见 §十） |
 | `XmlWellFormednessTest`（1） | 全仓 XML 资源良构 + 注释里不得出现连续两个减号（见根文件 §五） |
 | `session/TracePropagationTest`（3） | **日志链路跨"引擎 → actor"这一跳**：`submit` / `submitDroppable` 把提交方的 `traceId`/`sessionKey`/`msgType` 带进 actor 线程、且没有上下文的提交**不继承**上一个任务的字段（见 §十七；1:1 敏感性验证：撤掉 `wrap` → 2 条失败） |
-| `ActorRuntimeBudgetTest`（1） | **发布配置 `actor/actor_runtime.xml` 的额度预算**：按 1 核与 2 核各算一次窗口（`核数 × max(windowFactor,32)`），断言单模块额度 ≤ 窗口且 Σ(额度) ≤ 窗口 —— 也就是"任何核数的机器都能启动"。**它守的是一个本地看不出来的错误**：开发机 12 核窗口很大，额度超窗在本地永远不报，只有小核数机器（CI 容器 / 1~2 核部署机）在启动期炸 `module permit exceeds runtime window`（2026-10-12 新增，见 §三） |
+| `ActorRuntimeBudgetTest`（1） | **发布配置 `actor/actor_runtime.xml` 的 lane 窗口与 cap 预算**：按 1 核与 2 核各算一次每个已登记 lane 的窗口，断言每个 lane 声明了窗口来源、窗口 ≥ 1，且同一 lane 上 `Σ(cap) ≤ 窗口` —— 也就是"任何核数的机器都能启动"。**它守的是一个本地看不出来的错误**：开发机 12 核窗口很大，cap 超窗在本地永远不报，只有小核数机器（CI 容器 / 1~2 核部署机）在启动期炸预算校验（2026-10-12 新增，2026-12-10 按新 lane 模型更新） |
 
 约定：
 - junit 用 **4.12**（与父 pom 的 dependencyManagement 对齐），**不要用 4.13+ 的 API**；

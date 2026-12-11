@@ -1,15 +1,67 @@
 # 登录网关（login）规划
 
 编写日期：2026-12-11
-状态：**P1 已落地（2026-12-11）**；P2–P5 未实施。本文档不构成后续阶段的实施授权。
+状态：**P1–P5 已落地；真实渠道校验器、真实资源库集成用例、端到端联调（环回）已完成（2026-12-11）**；真实 Redis + 真实分片库的部署联调待做。本文档不构成后续阶段的实施授权。
 
-> **P1 落地记录**：新建 `game-platform/login` 模块（Boot 4.2 / JDK 25，不继承父 pom，同 `gm`），
+> **P1 落地记录**：新建 `game-platform/loginserver` 模块（Boot 4.2 / JDK 25，不继承父 pom，同 `gm`），
 > 已交付：会话凭证核心（`SecureRandom` 128 位 token、Redis 存储 `st_`/`si_`、撤销与轮换、TTL）、
 > 位置写入（`sloc_`/`sploc_` = `zoneUnitId_zoneId_hostPort`）、短时 `webSessionId`、
 > 渠道校验与账号契约的 fail-closed 端口、配置化只读区服目录、最小 HTTP 接口
 > （`/login/auth`、`/login/zones`、`/login/choose`），23 条用例全绿
-> （`mvn -o -pl login test`）。尚未做：`server-rpc` 契约实现、真实渠道校验器、
+> （`mvn -o -pl loginserver test`）。尚未做：真实渠道校验器、
 > `/auth` 实名、接资源库目录、限流与日志脱敏审计。
+>
+> **P3 契约记录（2026-12-11）**：`server-rpc` 新增 `com.zyd.game.rpc.account`：
+> `account.resolveOrCreate`（`platform` + `channelId` + `thirdAccount` → `accountId`）与
+> `user.resolveOrCreate`（`accountId` + `zoneId` → `userId` / 有效区服 / 合服单元），
+> 手写二进制 codec（版本字节、长度上限、尾部字节校验）；
+> `mainserver` 侧实现 `PeerAccountResolveOperation`（渠道表 `INSERT IGNORE` 抢占唯一键、
+> 竞争失败回读）与 `PeerUserResolveOperation`（合服重定向、`account2zone` 主键竞争回读）；
+> `loginserver` 侧 `PeerAccountService` 经 `PeerCallClient` 调用（失败抛异常，控制器折 503）。
+> 契约带 `channelId` 而不是只带平台名：账号表与渠道映射表的主键是 `(ChannelId, ThirdAccount)`。
+>
+> **P3 游戏服侧记录（2026-12-11）**：`UserLoginParam4Normal` 从「本地 DES 解密」改为
+> 「按 token 查 Redis」：读 `st_{token}`（解析为 `SessionTokenRecord`，字段
+> `userId|accountId|ip|zoneId|createTimeMs`），再核对 `si_{userId}` 指向同一 token，
+> 两次比较都用 `MessageDigest.isEqual`；有效期完全由 Redis TTL 强制，不再看客户端时间戳。
+> `SessionHelper` 新增 `findSessionByToken`，`RedisKeys.SessionNode` 新增
+> `SESSION_TOKEN_KEY_PREFIX = "st_%s"`。旧的 DES 路径与 `E_KEY` 已删除（不做双格式共存）。
+> 仍未做：真实渠道校验器、端到端联调（真实 Redis + 分片库）。
+>
+> **P4 实名记录（2026-12-11）**：`server-rpc` 新增 `account.authIdCard`
+> （`AuthIdCardContract`、`AuthIdCardRequest` / `AuthIdCardReply`、
+> `AuthIdCardOutcome`（显式 wireId，不用 ordinal）、`AuthIdCardCodec`
+> （长度前缀先校验、异常消息不含姓名/身份证））；
+> `mainserver` 侧 `PeerAuthIdCardOperation`：姓名格式 → 身份证格式 → 已实名幂等返回 →
+> 第三方核验（失败关闭，只有 `ID_CARD_CORRECT` 算通过）→ 写 `accountidcard`；
+> `loginserver` 侧新增 `POST /login/authIdCard`：`webSessionId` 一次性凭证（缺失/过期 401），
+> 业务失败回 200 + 结果码，对端不可用 503。`loginserver` 30 条用例全绿。
+>
+> **P2 目录记录（2026-12-11）**：新增 `ResourceZoneLoader`（读资源库 `zoneconfig` +
+> `zoneunit` + `nodeconfig`，地址取 `zoneunit.NodeId → nodeconfig.TcpHostPort`，
+> 开放 = `ZoneStatus.OPEN` 且地址存在；空目录直接失败）与 `ResourceZoneDirectory`
+> （按 `refreshMs` 缓存；刷新失败保留旧值，首次失败抛出）。
+> 目录不变量复用以 `misc` 的 `ZoneDirectorySnapshot`（构造期校验，不写第二套规则）。
+> 配置项 `login.resource.*`：未配 `url` 时退回静态清单 `login.zones`。
+> `loginserver` 34 条用例全绿。仍未做：对真实资源库的只读集成用例。
+>
+> **P5 收尾记录（2026-12-11）**：`TokenBucketRateLimiter`（进程内令牌桶，按地址、
+> 桶容量 = 速率、LRU 地址上限防伪造地址撑爆内存；默认关闭）；
+> `ClientAddress`（只有 `trustForwardedFor=true` 才读 `X-Forwarded-For`，否则用 `remoteAddr`）；
+> `AuditLog`（固定字段 action/client/accountId/zoneId/outcome，不记凭据与个人信息）与
+> `Redaction`（只回类型与长度）。三个接口（`/login/auth`、`/login/choose`、`/login/authIdCard`）
+> 都接入了限流与审计；选服写会话位置时记录真实客户端地址。
+> 配置 `login.rateLimit.*`。`loginserver` 45 条用例全绿。
+>
+> **收尾三项记录（2026-12-11）**：
+> ① <b>真实渠道校验器</b>：`HttpChannelVerifier`（按平台配置端点，POST JSON `{"token":...}`，
+> 应答 `{"code":1,"data":{channelID,thirdAccount}}`；未配置平台 / 非 2xx / 超时 / 非约定 JSON /
+> `code!=1` / 空 thirdAccount 一律拒绝）。配置 `login.channel.platforms.*`。
+> ② <b>真实资源库集成用例</b>：`ResourceZoneLoaderRealDbTest`（沿用 `-Dplatform.db.properties`
+> 约定，缺省跳过；只读 SELECT，把库名换成 resource）。
+> ③ <b>端到端联调（环回）</b>：`LoginGatewayEndToEndTest`（真实 gRPC 契约服务 + 真实控制器 +
+> 共享编解码 + 内存 Redis）：登录 → 选服 → 按游戏服的读法校验 `st_`/`si_`/位置 → 轮换后旧 token 失效
+> → 实名一次性凭证。`loginserver` 58 条用例全绿（2 条真实库用例缺省跳过）。
 
 ## 1. 背景与结论
 
@@ -18,7 +70,7 @@
 `server` 目录下的参考登录服是外部实现（Spring Boot 2.3.4 / Java 11，依赖大量
 私有构件与 MySQL 驱动），只能作为语义参考，不能整包迁入。
 
-结论：新建一个**窄的对外登录网关**模块（暂名 `login`），只做
+结论：新建一个**窄的对外登录网关**模块（定名 `loginserver`），只做
 「渠道鉴权 → 选服 → 签发 `sessionId` → 写 Redis」，其余职责落到已有模块。
 
 依据（代码事实）：
@@ -57,7 +109,7 @@ login（新模块：对外 HTTP 网关，Spring Boot 4.2，JDK 25）
 ```
 
 父 pom 改动：
-- `<modules>` 中加入 `login`（位置在 `gm-web` / `gm` 附近，不参与启动顺序约束）。
+- `<modules>` 中加入 `loginserver`（位置在 `gm-web` / `gm` 附近，不参与启动顺序约束）。
 - `dependencyManagement` 中加入 `com.zyd.game:login` 的 `${project.version}` 条目
   （仅当其它模块要反向依赖时；默认不需要）。
 - 技术栈与 `gm` 对齐，不继承参考登录服的 Boot 2.3.4。
@@ -149,10 +201,10 @@ session_token:{token}  →  { userId, accountId, ip, zoneId, createTimeMs, expir
 
 | 操作名 | 语义 | 幂等性 |
 |---|---|---|
-| `account.resolveOrCreate` | 渠道账号 → `accountId`，不存在则建 | 幂等（同一 thirdAccount 只建一次） |
-| `account.channelMap` | `(channelId, thirdAccount)` → `accountId` | 只读 |
-| `user.resolveOrCreate` | `(accountId, zoneId)` → `userId`，建号建用户 | 幂等 |
-| `account.authIdCard` | 写入实名，返回是否成年 | 幂等（已实名直接返回） |
+| `account.resolveOrCreate` | 渠道账号 → `accountId`，不存在则建 | 幂等（同一 thirdAccount 只建一次）✅ 已实现 |
+| `account.channelMap` | `(channelId, thirdAccount)` → `accountId` | 只读（已并入 `resolveOrCreate` 的查询路径） |
+| `user.resolveOrCreate` | `(accountId, zoneId)` → `userId`，建号建用户 | 幂等 ✅ 已实现 |
+| `account.authIdCard` | 写入实名，返回是否成年 | 幂等（已实名直接返回）✅ 已实现 |
 
 原则：网关不配置分片库写账号；写入必须经过状态所有者（`mainserver`），
 与 `cross-server-sharding-design-2026-12-07.md` 的权限隔离一致。
@@ -162,11 +214,11 @@ session_token:{token}  →  { userId, accountId, ip, zoneId, createTimeMs, expir
 | 阶段 | 内容 | 验收判据 |
 |---|---|---|
 | P0 设计冻结 | 确认 §5 的 token 方案、Redis 键与查询接口；契约签名评审 | 与 `SessionHelper` / `UserLoginParam4Normal` 的调用点逐一对照 |
-| P1 模块骨架 | 新建 `login`，Boot 4.2 启动；无操作员配置时拒绝启动（同 `gm`） | `mvn -pl login install` 通过，依赖树无私有构件 |
-| P2 只读查询 | `/login` + `/zone/list`（走 `misc`） | 单测 + 对真实区服目录的只读集成用例 |
-| P3 会话签发 | `/zone/choose` + 建号契约 + Redis 写入（§5.3 的游戏服改动一并落地） | 真实客户端凭签发的 token 走通登录；撤销后立即失效 |
-| P4 实名 | `/auth` 契约化 | 已实名 / 格式错误 / 第三方失败三类返回码与游戏服一致 |
-| P5 收尾 | 限流、日志脱敏、敏感数据审计 | `sessionId`、身份证、token 零落日志 |
+| P1 模块骨架 | 新建 `loginserver`，Boot 4.2 启动；无操作员配置时拒绝启动（同 `gm`） | `mvn -pl loginserver install` 通过，依赖树无私有构件 |
+| P2 只读查询 | `/login` + `/zone/list`（走 `misc`） | 🚧 已落地：`ResourceZoneDirectory`（资源库 `zoneconfig`/`zoneunit`/`nodeconfig` 只读 + 缓存，复用 `misc` 的 `ZoneDirectorySnapshot` 校验）；对真实资源库的只读集成用例待做 |
+| P3 会话签发 | `/zone/choose` + 建号契约 + Redis 写入（§5.3 的游戏服改动一并落地） | ✅ 已落地：契约、游戏服按 token 校验；真实客户端走通登录与撤销失效待端到端联调 |
+| P4 实名 | `/auth` 契约化 | ✅ 已落地：`account.authIdCard` + `/login/authIdCard`；三类返回码映射有单测 |
+| P5 收尾 | 限流、日志脱敏、敏感数据审计 | ✅ 已落地：令牌桶限流（可配）、审计日志与脱敏、`RedactionTest` 断言原值不出现在输出里 |
 
 依赖：P3 依赖 P1 的 `server-rpc` 契约；P4 依赖 P2 的 `webSessionId` 机制。
 

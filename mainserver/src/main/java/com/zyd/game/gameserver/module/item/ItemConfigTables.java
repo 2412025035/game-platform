@@ -5,9 +5,13 @@ import com.zyd.game.config.problem.ConfigProblem;
 import com.zyd.game.gameserver.config.tables.ConfigTableProvider;
 import com.zyd.game.gameserver.module.item.currency.CurrencyCatalog;
 import com.zyd.game.gameserver.module.item.currency.CurrencyConfig;
+import com.zyd.game.gameserver.module.item.currency.CurrencyItemSource;
 import com.zyd.game.gameserver.module.item.stuff.StuffCatalog;
 import com.zyd.game.gameserver.module.item.stuff.StuffConfig;
 import com.zyd.game.config.runtime.LoadedTable;
+import com.zyd.game.misc.item.ItemOverflowPolicy;
+import com.zyd.game.misc.item.ItemOverflowRule;
+import com.zyd.game.misc.item.ItemType;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -26,8 +30,13 @@ import java.util.Map;
  *   <li>名字非空 —— GM 列表与日志靠它认人；</li>
  *   <li>标记位只认 0/1 —— 生成代码把它读成 int，2 会被当成 true，而 Excel 里填 2 通常是笔误；</li>
  *   <li>子类只认 1/2/3、两个上限非负 —— 代码按它们分支与比较；</li>
- *   <li>同一物品类型下多张来源表的 id 不重叠（{@link ItemIdOverlapRule}）。</li>
+ *   <li>同一物品类型下多张来源表的 id 不重叠（{@link ItemIdOverlapRule}）；</li>
+ *   <li>溢出三列能组合成一条规则，且 {@code convert} 的目标确实存在（2026-12-11 新增列）。</li>
  * </ul>
+ *
+ * <p><b>为什么溢出三列的校验要在这里，而不是等 {@code CurrencyItemSource} 构造时</b>：
+ * 构造发生在 {@code install}，那时配置已经被当作可用；错误要么变成启动崩溃、要么被吞成
+ * 「这一行没装上」。校验期逐行报出「哪一行、哪一列、写了什么」才是可修的错误。
  * 展示字段（品质 / 资源路径 / 描述等）不校验：服务端不读它们，且它们在服务端产物里已经被裁掉。
  *
  * <h2>安装是「先清后装」</h2>
@@ -59,11 +68,14 @@ public final class ItemConfigTables implements ConfigTableProvider {
     public List<ConfigProblem> validate(Tables tables) {
         List<ConfigProblem> problems = new ArrayList<>();
         List<Long> currencyIds = new ArrayList<>();
+        List<CurrencyConfig> currencyConfigs = new ArrayList<>();
         List<com.zyd.game.config.gen.item.Currency> currencyRows = tables.getTbCurrency().getDataList();
         for (int i = 0; i < currencyRows.size(); i++) {
             com.zyd.game.config.gen.item.Currency row = currencyRows.get(i);
             int line = i + 1;
             currencyIds.add(row.id);
+            CurrencyConfig config = CurrencyConfig.from(row);
+            currencyConfigs.add(config);
             if (row.id <= 0) {
                 problems.add(rowProblem(CURRENCY, line, "编号", Long.toString(row.id),
                         "货币 id 必须是正整数：0 与负数会和「查不到」撞车"));
@@ -96,6 +108,8 @@ public final class ItemConfigTables implements ConfigTableProvider {
                 problems.add(rowProblem(CURRENCY, line, "仅显示物品图标", Integer.toString(row.iconOnly),
                         "只认 0 / 1"));
             }
+            problems.addAll(overflowProblems(line, config));
+
         }
 
         List<Long> stuffIds = new ArrayList<>();
@@ -121,6 +135,8 @@ public final class ItemConfigTables implements ConfigTableProvider {
                         "不能为负；0 表示无上限"));
             }
         }
+
+        problems.addAll(convertTargetProblems(currencyConfigs, currencyIds, stuffIds));
 
         Map<String, List<Long>> idsByTable = new HashMap<>();
         idsByTable.put(CURRENCY, currencyIds);
@@ -168,6 +184,66 @@ public final class ItemConfigTables implements ConfigTableProvider {
     public void clear() {
         CurrencyCatalog.clear();
         StuffCatalog.clear();
+    }
+
+    /**
+     * 溢出三列能否组合成一条规则。
+     *
+     * <p>走与安装期同一个解析入口（{@link CurrencyItemSource#overflowOf}），
+     * 保证「校验通过」与「装得上」是同一套判断，不会出现校验放行、安装报错的两套口径。
+     */
+    private static List<ConfigProblem> overflowProblems(int line, CurrencyConfig config) {
+        List<ConfigProblem> problems = new ArrayList<>();
+        ItemOverflowRule rule;
+        try {
+            rule = CurrencyItemSource.overflowOf(config);
+        } catch (IllegalArgumentException e) {
+            problems.add(rowProblem(CURRENCY, line, "溢出策略",
+                    config.overflowPolicy() + " / " + config.overflowTarget()
+                            + " / " + config.overflowRatio(), e.getMessage()));
+            return problems;
+        }
+        if (config.limit() == 0 && rule.policy() != ItemOverflowPolicy.CLAMP) {
+            problems.add(rowProblem(CURRENCY, line, "溢出策略", rule.policy().configName(),
+                    "物品上限是 0（不限）却配了溢出策略：不限上限永远不会溢出，这条策略不会生效"));
+        }
+        return problems;
+    }
+
+    /**
+     * {@code convert} 的目标必须真的存在。
+     *
+     * <p>目标 id 落空时，折算出来的物品在发放期查不到定义，整笔会失败 —— 而配置看起来完全正常。
+     * 这里按类型分别比对，报出「目标指向哪张表、那个 id 有没有」。
+     */
+    private static List<ConfigProblem> convertTargetProblems(List<CurrencyConfig> configs,
+                                                             List<Long> currencyIds,
+                                                             List<Long> stuffIds) {
+        List<ConfigProblem> problems = new ArrayList<>();
+        for (int i = 0; i < configs.size(); i++) {
+            CurrencyConfig config = configs.get(i);
+            int line = i + 1;
+            if (!config.hasOverflowPolicy()) {
+                continue;
+            }
+            ItemOverflowRule rule;
+            try {
+                rule = CurrencyItemSource.overflowOf(config);
+            } catch (IllegalArgumentException e) {
+                // 策略本身就不合法：已在 overflowProblems 报过，这里不重复。
+                continue;
+            }
+            if (rule.policy() != ItemOverflowPolicy.CONVERT) {
+                continue;
+            }
+            List<Long> candidates = rule.target().type() == ItemType.CURRENCY ? currencyIds : stuffIds;
+            if (!candidates.contains((long) rule.target().defineId())) {
+                problems.add(rowProblem(CURRENCY, line, "折算目标", rule.target().summary(),
+                        "折算目标在对应表里查不到：目标 id 必须存在于 "
+                                + rule.target().type().storageName() + " 表"));
+            }
+        }
+        return problems;
     }
 
     private static boolean isFlag(int value) {

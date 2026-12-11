@@ -50,7 +50,7 @@ class GmItemCommandControllerTest {
         return new GmItemScopePolicy(GmOperatorTable.from(new GmSecurityProperties(
                 List.of(new GmSecurityProperties.Operator("alice", "{bcrypt}$2a$10$placeholder",
                         List.of("GM_OPERATOR"),
-                        new GmSecurityProperties.ItemScope(List.of("prop"), List.of(9001)))),
+                        new GmSecurityProperties.ItemScope(List.of("prop"), List.of(9001), List.of()))),
                 GmSecurityProperties.Cors.NONE)));
     }
 

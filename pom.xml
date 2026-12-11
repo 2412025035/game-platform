@@ -177,10 +177,10 @@
              与 Boot 4.2 混搭会在启动期崩）。放在聚合里是为了「一条 mvn install 构建全部」，
              而不是为了共用版本；因此 gm 的 version 必须与本 pom 一致，有守卫用例守着。 -->
         <module>gm</module>
-        <!-- login：登录网关（对外 HTTP 入口：渠道鉴权 → 选服 → 签发会话凭证 → 写 Redis）。
+        <!-- loginserver：登录网关（对外 HTTP 入口：渠道鉴权 → 选服 → 签发会话凭证 → 写 Redis）。
              与 gm 同样是 Spring Boot 独立进程、不继承本父 pom，放在聚合里只是为了「一条 mvn install 构建全部」；
              它不依赖 mainserver，见 docs/login-gateway-plan.md。 -->
-        <module>login</module>
+        <module>loginserver</module>
     </modules>
 
     <properties>

@@ -24,14 +24,14 @@
 | `actor-lane-and-scope-refactor-2026-12-09.md` | 设计 | ✅ 已完成（T01–T18，2026-12-10） | 收尾项 T19 文档同步 / T20 全量验收 / T21 敏感性验证 |
 | `actor-lane-and-scope-refactor-tasks-2026-12-09.md` | 任务编排 | 🚧 进行中 | ⚠️ 头部仍写「代码未动」，与设计文档「已落地」不符，待更正 |
 | `actor-improvement-and-config-simplification-plan-2026-12-04.md` | 实施规划 | 🚧 部分有效 | Phase 1 / 3 / 4 仍有效；Phase 2 的配置形态已被 lane 改造取代 |
-| `generic-item-system-2026-11-24.md` | 设计 | 🚧 进行中 | ITEM01 已完成；ITEM02 / 03 / 04 部分完成（查询 RPC、幂等发放、并发上限实测、GM 受理状态机、崩溃窗口对账已交付；修订号 / 在线快照标识、跨项原子、兑换 / 预览 / 审批流未做，见文档 §7「验收判据现状」）；**四项待裁决点已于 2026-12-11 定案**（重启重发窗口接受人工兜底、GM 离线发放走邮件、溢出默认转邮件且 clamp / reject 必须留记录、GM 按区服细分按 userId 前缀判定）；写路径为快照 + 只追加日志（见 `storage-modes.md`） |
+| `generic-item-system-2026-11-24.md` | 设计 | 🚧 进行中 | ITEM01 已完成；ITEM02 / 03 / 04 部分完成（查询 RPC、幂等发放、并发上限实测、GM 受理状态机、崩溃窗口对账已交付；修订号 / 在线快照标识、跨项原子、兑换 / 预览 / 审批流未做，见文档 §7「验收判据现状」）；**四项待裁决点已于 2026-12-11 定案**（重启重发窗口接受人工兜底、GM 离线发放走邮件、溢出默认转邮件且 clamp / reject 必须留记录、GM 按区服细分按 userId 前缀判定）；写路径为快照 + 只追加日志（见 `storage-modes.md`）。**落地进度（2026-12-11）**：D4（GM 按区服细分）已完成（`misc.ZoneUserIdCodec` + `scope.zoneIds` + 受理 / 重试 / 邮件三处校验）；D5（人工兜底运维步骤）已写入手册；D1（离线发放走邮件）已完成（`PeerItemGrantOperation` 受理时判在线：离线只写 `user_mail`、`user_item` 零写入，应答 `COMMITTED + MAILED`）；D2（溢出策略接入运行期）已完成（`CurrencyItemSource` 解析真实策略、`UserItemService` 统一走 `ItemGrantPlanner`、`clamp`/`reject`/`convert` 各一条真库溢出记录用例）；D3（溢出留记录）已完成（与物品形态无关：有审计物品时溢出行与普通行按（类型, 定义 id）合并成一行，无审计物品时走 `recordOverflow`，新增 LEDGER 溢出合并真库用例） |
 | `mail-delivery-design-2026-11-27.md` | 设计 | 🚧 进行中 | 2026-11-30 决定实施；2026-12-03 修订为玩家分片 + outbox 投递 |
 | `reliable-delivery-design-2026-11-24.md` | 设计 | 🚧 进行中 | GM 侧受理状态机已实现；游戏服侧提交边界后续更新 |
 | `rpc04-task-contract-design-2026-11-23.md` | 设计草案 | 📝 草案 | 只定契约与判据，尚未写代码 |
 | `zone-model-and-rpc-design-2026-10-30.md` | 设计 | 📚 参考 | M01 + W01 + RPC01 的设计交付物，含「建议 / 待确认」项 |
 | `dbconnector-exit-plan.md` | 施工计划 | 🚧 进行中 | 进度以 `dependency-exit.md` 为准 |
 | `dependency-exit.md` | 进度 | 🚧 进行中 | **外部依赖退出的当前状态唯一出处**（2026-11-18 起） |
-| `login-gateway-plan.md` | 规划 | 🚧 进行中 | P1 已落地（`login` 模块，23 用例）；P2–P5 未实施（契约、实名、目录、限流） |
+| `login-gateway-plan.md` | 规划 | 🚧 进行中 | P1–P5 均已落地，真实渠道校验器（HTTP 验签）、真实资源库只读集成用例、环回端到端联调已完成（`loginserver` 58 条用例，2 条真实库用例缺省跳过）；剩：真实 Redis + 真实分片库的部署联调。2026-12-11 清理生产代码残留的 3 处监视器锁（`ResourceZoneDirectory` 刷新互斥、`TokenBucketRateLimiter` 桶表互斥，改用 `ReentrantLock`），全仓 `SourceHygieneTest` 恢复通过 |
 | `payment-callback-plan.md` | 规划 | 📝 草案 | 未实施；下一步 P0（冻结订单状态机与 `user.pay.deliver` 契约） |
 | `baseline-2026-10-28-T00.md` | 基线记录 | ✅ 已完成（T00） | 编译与单测有证据；集成 / 进程启动 / 业务闭环未验证 |
 | `classification-and-dependencies-2026-10-30.md` | 盘点 | ✅ 已完成（C01 + S01 + DEP01） | 只做盘点与结论，不改代码 |

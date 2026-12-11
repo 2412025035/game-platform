@@ -4,10 +4,15 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.function.Supplier;
 
 import com.zyd.game.misc.item.Item;
 import com.zyd.game.misc.item.ItemResult;
 import com.zyd.game.misc.item.ItemType;
+import com.zyd.game.misc.mail.MailAttachment;
+import com.zyd.game.misc.mail.MailDraft;
+import com.zyd.game.misc.mail.MailType;
 import com.zyd.game.rpc.peer.PeerCallHandler;
 import com.zyd.game.rpc.peer.PeerCallRejectedException;
 import com.zyd.game.rpc.peer.contract.PeerBindings;
@@ -15,15 +20,28 @@ import com.zyd.game.rpc.useritem.ItemGrantReply;
 import com.zyd.game.rpc.useritem.ItemGrantRequest;
 import com.zyd.game.rpc.useritem.UserItemCalls;
 import com.zyd.game.rpc.useritem.UserItemGrantContract;
+import com.zyd.game.gameserver.peer.PeerMailDeliverOperation;
 import com.zyd.game.gameserver.peer.PeerOperations;
+import com.zyd.game.gameserver.user.UserService;
+import com.zyd.game.gameserver.user.mail.MailboxRuntime;
 
 /**
  * <b>入站操作 {@code user.item.grant}：给某个用户发放物品</b>（ITEM04 的写入口）。
  *
- * <h2>它只做三件事</h2>
- * 校验请求形态 → 交给 {@link UserItemService#grant} → 把 {@link ItemResult} 翻成
- * 「定案状态 + 业务结论」。它<b>不做</b>权限判断（那是 GM 的职责）、不做上限判断
- * （在服务里，靠近余额）、不写审计（服务里已经写了）。
+ * <h2>它只做四件事</h2>
+ * 校验请求形态 → 判用户在线 → <b>在线</b>交给 {@link UserItemService#grant}、<b>离线</b>写成
+ * 待领邮件 → 把结果翻成「定案状态 + 业务结论」。它<b>不做</b>权限判断（那是 GM 的职责）、
+ * 不做上限判断（在服务里，靠近余额）、不写审计（服务里已经写了）。
+ *
+ * <h2>为什么离线用户走邮件而不是直接写库存</h2>
+ * 离线直写库存等于给 GM 开第二条写库存的路（口径见
+ * {@code docs/generic-item-system-2026-11-24.md} §3.3）：那条路没有 Actor、没有上限判断的
+ * 现场、也没有「玩家登录后领取」这一步，一旦写错只能靠对账发现。邮件把「发」拆成
+ * 「信送到」与「玩家登录后领取」，领取仍走 {@code MailboxService}
+ * —— <b>库存只有一条写路径</b>。
+ *
+ * <p>判定时点固定在<b>受理时</b>：判定在线后用户掉线，允许这一笔按在线路径执行完（闸门会等
+ * Actor 或按 userId 加锁，不会写坏）；判定离线后用户上线，邮件照发，玩家在邮箱里领取。
  *
  * <h2>为什么业务拒绝不抛异常</h2>
  * 「超出上限」是正常的业务结论，调用方要显示给人看。抛出去会被框架折成 {@code FAILED}，
@@ -53,6 +71,23 @@ public final class PeerItemGrantOperation {
     /** 操作名：与契约推导出的名字一致（见 {@code UserItemCalls.OPERATION_GRANT}）。 */
     public static final String OPERATION = UserItemCalls.OPERATION_GRANT;
 
+    /**
+     * 离线转邮件的业务结论码：{@code COMMITTED} + 它 = <b>资产已进邮箱，尚未入包</b>。
+     *
+     * <p>单独给一个结论码是为了让 GM 的流水能区分「发放完成」与「发放完成但等玩家领取」——
+     * 两者都不该重试，但排障时要能一眼看出东西在哪。
+     */
+    public static final String RESULT_MAILED = "MAILED";
+
+    /** 邮箱未启用时离线发放的结论码（确定没执行：库存与邮箱都没写）。 */
+    public static final String RESULT_MAIL_NOT_AVAILABLE = "MAIL_NOT_AVAILABLE";
+
+    /** 离线转邮件的标题（玩家在邮箱列表里看到的就是它）。 */
+    static final String MAIL_TITLE = "物品发放";
+
+    /** 离线转邮件的正文：附件就是发放内容，正文只解释来源。 */
+    static final String MAIL_BODY = "管理员发放的物品，请及时领取。";
+
     /** 物品写服务取值器；返回 {@code null} 表示本进程没有装配（物品库或配置缺失）。 */
     public interface ServiceLookup {
         UserItemService serviceOrNull();
@@ -75,15 +110,24 @@ public final class PeerItemGrantOperation {
 
     /** 绑定出处理器表（包内可见：用例要测口令与未装配分支，而不碰进程级的 {@code PeerOperations}）。 */
     static Map<String, PeerCallHandler> bind(ServiceLookup lookup, String expectedToken) {
-        return bind(lookup, expectedToken, UserItemWriteGate.DEFAULT);
+        return bind(lookup, expectedToken, UserItemWriteGate.DEFAULT,
+                userId -> UserService.instance.isOnline(userId),
+                PeerItemGrantOperation::mailboxDelivery);
     }
 
-    /** 用例入口：注入写闸门（默认实现依赖 {@code UserService}，单测里起不来）。 */
+    /**
+     * 用例入口：注入写闸门、在线判定与邮件投递。
+     *
+     * <p>后两个端口的默认实现分别依赖 {@code UserService} 与 {@code MailboxRuntime}，
+     * 单测里两者都起不来，所以必须能替换。
+     */
     static Map<String, PeerCallHandler> bind(ServiceLookup lookup, String expectedToken,
-                                             UserItemWriteGate gate) {
+                                             UserItemWriteGate gate,
+                                             UserItemWriteGate.OnlineCheck onlineCheck,
+                                             Supplier<Optional<PeerMailDeliverOperation.Delivery>> mailDelivery) {
         String token = expectedToken == null ? "" : expectedToken.trim();
         Map<String, PeerCallHandler> handlers = PeerBindings.bind(UserItemGrantContract.class,
-                new GrantService(lookup, gate), UserItemCalls.grantCodecs());
+                new GrantService(lookup, gate, onlineCheck, mailDelivery), UserItemCalls.grantCodecs());
         if (token.isEmpty()) {
             return handlers;
         }
@@ -102,16 +146,34 @@ public final class PeerItemGrantOperation {
         return guarded;
     }
 
-    /** 契约实现：校验形态 → 调服务 → 翻结果。包内可见，用例可直接构造。 */
+    /**
+     * 生产邮件投递端口：<b>每次调用时解析</b> {@link MailboxRuntime}。
+     *
+     * <p>登记发生在 {@code PeerService} 启动之前，而邮箱服务在 {@code startMailbox()} 才装；
+     * 先绑一个引用会把「谁先初始化」变成隐性前置条件（与 {@code user.mail.deliver} 同一做法）。
+     */
+    private static Optional<PeerMailDeliverOperation.Delivery> mailboxDelivery() {
+        return MailboxRuntime.service().map(service -> service::deliver);
+    }
+
+    /** 契约实现：校验形态 → 判在线 → 调服务或走邮件 → 翻结果。包内可见，用例可直接构造。 */
     static final class GrantService implements UserItemGrantContract {
 
         private final ServiceLookup lookup;
 
         private final UserItemWriteGate gate;
 
-        GrantService(ServiceLookup lookup, UserItemWriteGate gate) {
+        private final UserItemWriteGate.OnlineCheck onlineCheck;
+
+        private final Supplier<Optional<PeerMailDeliverOperation.Delivery>> mailDelivery;
+
+        GrantService(ServiceLookup lookup, UserItemWriteGate gate,
+                     UserItemWriteGate.OnlineCheck onlineCheck,
+                     Supplier<Optional<PeerMailDeliverOperation.Delivery>> mailDelivery) {
             this.lookup = lookup;
             this.gate = gate;
+            this.onlineCheck = onlineCheck;
+            this.mailDelivery = mailDelivery;
         }
 
         @Override
@@ -150,6 +212,10 @@ public final class PeerItemGrantOperation {
                 return new ItemGrantReply(commandId, ItemGrantReply.OUTCOME_REJECTED,
                         ItemResult.PARAM_ERROR.name(), e.getMessage());
             }
+            if (!onlineCheck.isOnline(request.userId())) {
+                // 离线：不碰库存，只写一封待领邮件（2026-12-11 裁决 D1）。
+                return mailOffline(request, commandId);
+            }
             ItemResult result;
             try {
                 // 串行化闸门：在线投给用户 Actor，离线按 userId 加锁。
@@ -174,6 +240,54 @@ public final class PeerItemGrantOperation {
             return new ItemGrantReply(commandId,
                     result.isSuccess() ? ItemGrantReply.OUTCOME_COMMITTED : ItemGrantReply.OUTCOME_REJECTED,
                     result.name(), result.isSuccess() ? "" : describe(result, request));
+        }
+        /**
+         * 离线用户的发放：写成「待领邮件」，<b>不碰库存</b>。
+         *
+         * <p>幂等由 {@code user_mail.Uk_User_SourceCmd} 闭合：{@code sourceCommandId} 就是本次的
+         * {@code commandId}，重放只会命中同一行 —— 不会多一封邮件，也不需要额外的判重表。
+         *
+         * <p>邮箱未启用时回 {@code REJECTED / MAIL_NOT_AVAILABLE}：此刻库存与邮箱都没写，
+         * 是<b>确定没执行</b>。运维启用邮箱后重新受理即可 —— 旧的那条命令一个字节都没写，
+         * 所以不存在重复发放。
+         */
+        private ItemGrantReply mailOffline(ItemGrantRequest request, String commandId) {
+            if (request.operator() == null || request.operator().isBlank()) {
+                // 邮件要求「有发送人才能追责」；GM 侧一定会带，这里只是把缺失折成可归档的结论。
+                return new ItemGrantReply(commandId, ItemGrantReply.OUTCOME_REJECTED,
+                        ItemResult.PARAM_ERROR.name(),
+                        "缺少 operator：离线用户改走邮件，邮件必须能追到发送人");
+            }
+            List<MailAttachment> attachments = new ArrayList<>(request.items().size());
+            for (ItemGrantRequest.Row row : request.items()) {
+                attachments.add(new MailAttachment(row.type(), row.defineId(), row.amount()));
+            }
+            Optional<PeerMailDeliverOperation.Delivery> delivery =
+                    mailDelivery == null ? Optional.empty() : mailDelivery.get();
+            if (delivery.isEmpty()) {
+                return new ItemGrantReply(commandId, ItemGrantReply.OUTCOME_REJECTED,
+                        RESULT_MAIL_NOT_AVAILABLE,
+                        "用户 " + request.userId() + " 当前离线，发放必须走邮件，但本进程邮箱未启用（"
+                                + MailboxRuntime.unavailableReason().orElse("原因未知")
+                                + "）：库存与邮箱都没有写；启用邮箱后请重新受理这笔发放");
+            }
+            MailType type = MailType.COMPENSATION;
+            long nowMs = System.currentTimeMillis();
+            MailDraft draft;
+            try {
+                draft = new MailDraft(request.userId(), type, MAIL_TITLE, MAIL_BODY, attachments,
+                        request.operator(), request.reason(), nowMs, nowMs + type.defaultExpiryMs());
+            } catch (IllegalArgumentException e) {
+                // 附件项数/金额在 MailAttachment 构造期已校验，这里兜的是标题/正文/有效期形态。
+                return new ItemGrantReply(commandId, ItemGrantReply.OUTCOME_REJECTED,
+                        ItemResult.PARAM_ERROR.name(), "离线转邮件的参数不合法：" + e.getMessage());
+            }
+            Optional<Long> mailId = delivery.get().deliver(commandId, draft);
+            return new ItemGrantReply(commandId, ItemGrantReply.OUTCOME_COMMITTED, RESULT_MAILED,
+                    mailId.map(id -> "用户 " + request.userId() + " 当前离线，已转为邮件（MailId=" + id
+                                    + "），玩家登录后在邮箱领取")
+                            .orElseGet(() -> "用户 " + request.userId() + " 当前离线，本次已转为邮件"
+                                    + "（同一 commandId 之前已投递过，未重复入箱）"));
         }
 
         private static Item toItem(ItemGrantRequest.Row row) {

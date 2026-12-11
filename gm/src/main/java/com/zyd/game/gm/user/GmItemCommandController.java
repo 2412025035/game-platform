@@ -68,7 +68,7 @@ public class GmItemCommandController {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "缺少请求体");
         }
         String operator = requireOperator(authentication);
-        scopePolicy.check(operator, request.items());
+        scopePolicy.check(operator, request.userId(), request.items());
         return service.submit(operator, request.userId(), request.reason(), request.items());
     }
 
@@ -92,7 +92,7 @@ public class GmItemCommandController {
     @PostMapping("/{commandId}/retry")
     public GmItemCommand retry(@PathVariable("commandId") String commandId, Authentication authentication) {
         String operator = requireOperator(authentication);
-        service.find(commandId).ifPresent(command -> scopePolicy.check(operator, command.items()));
+        service.find(commandId).ifPresent(command -> scopePolicy.check(operator, command.userId(), command.items()));
         return service.dispatch(commandId);
     }
 

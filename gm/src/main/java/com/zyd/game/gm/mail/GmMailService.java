@@ -78,7 +78,7 @@ public final class GmMailService {
         List<MailAttachment> attachments = toAttachments(request.attachments());
 
         // 发放范围在插入之前判：插入后再拒只能靠人工清理。
-        scopePolicy.check(operator, toScopeRows(attachments));
+        scopePolicy.check(operator, request.userId(), toScopeRows(attachments));
 
         // 邮箱上限在投递器里判（只有它连得上玩家分片，能读到真实的未领取数）。
         // 这里按 outbox 计数会把「已投递」也算进去，玩家领完也永远「满了」—— 口径是错的。

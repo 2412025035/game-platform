@@ -6,6 +6,7 @@ import org.junit.Test;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
@@ -99,6 +100,58 @@ public class AccountCodecsTest {
     public void operationNamesAreDerivedNotHandwritten() {
         assertEquals("account.resolveOrCreate", AccountCalls.OPERATION_ACCOUNT);
         assertEquals("user.resolveOrCreate", AccountCalls.OPERATION_USER);
+        assertEquals("account.authIdCard", AccountCalls.OPERATION_AUTH_ID_CARD);
+    }
+
+    @Test
+    public void authIdCardRoundTrips() {
+        AuthIdCardCodec codec = new AuthIdCardCodec();
+        byte[] request = codec.encodeRequest(new Object[] {new AuthIdCardRequest(9, "张三", "110101199001011234")});
+        assertEquals(new AuthIdCardRequest(9, "张三", "110101199001011234"), codec.decodeRequest(request)[0]);
+
+        byte[] reply = codec.encodeReply(new AuthIdCardReply(AuthIdCardOutcome.ALREADY_AUTHENTICATED, false));
+        assertEquals(new AuthIdCardReply(AuthIdCardOutcome.ALREADY_AUTHENTICATED, false), codec.decodeReply(reply));
+    }
+
+    @Test
+    public void authIdCardRejectsUndefinedOutcome() {
+        AuthIdCardCodec codec = new AuthIdCardCodec();
+        byte[] reply = codec.encodeReply(new AuthIdCardReply(AuthIdCardOutcome.OK, true));
+        // 版本(1) + outcome(4) + adult(1)；把 outcome 改成未定义的值。
+        reply[1] = 0;
+        reply[2] = 0;
+        reply[3] = 0;
+        reply[4] = 99;
+
+        assertThrows(IllegalArgumentException.class, () -> codec.decodeReply(reply));
+    }
+
+    @Test
+    public void authIdCardRejectsForgedLength() {
+        AuthIdCardCodec codec = new AuthIdCardCodec();
+        byte[] request = codec.encodeRequest(new Object[] {new AuthIdCardRequest(9, "a", "b")});
+        // 版本(1) + accountId(8) 之后是 name 的长度前缀。
+        request[9] = 0x7f;
+        request[10] = (byte) 0xff;
+        request[11] = (byte) 0xff;
+        request[12] = (byte) 0xff;
+
+        assertThrows(IllegalArgumentException.class, () -> codec.decodeRequest(request));
+    }
+
+    @Test
+    public void authIdCardErrorMessagesNeverContainSensitiveValues() {
+        AuthIdCardCodec codec = new AuthIdCardCodec();
+        String name = "张三丰";
+        String idCard = "110101199001011234";
+        byte[] request = codec.encodeRequest(new Object[] {new AuthIdCardRequest(9, name, idCard)});
+        // 截断请求，触发异常消息。
+        byte[] truncated = Arrays.copyOf(request, request.length - 3);
+
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
+                () -> codec.decodeRequest(truncated));
+        assertFalse(error.getMessage().contains(name));
+        assertFalse(error.getMessage().contains(idCard));
     }
 
     @Test

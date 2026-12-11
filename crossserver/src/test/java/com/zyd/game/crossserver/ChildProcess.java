@@ -111,6 +111,23 @@ final class ChildProcess implements AutoCloseable {
         return process.isAlive();
     }
 
+    /**
+     * 强杀（模拟进程崩溃 / 机器断电）。
+     *
+     * <p><b>为什么不用 {@link #close()}</b>：{@code close()} 走 {@code destroy()}，
+     * JVM 会跑关闭钩子 —— 宿主会刷库、打出 {@code STOPPED} 行，那是<b>优雅停机</b>。
+     * 自动接管用例要验的是「进程没了、什么都没来得及做，租约只能靠超时失效」，
+     * 所以必须 {@code destroyForcibly()}（Windows 上是 {@code TerminateProcess}，没有钩子可跑）。
+     */
+    void kill() {
+        process.destroyForcibly();
+        try {
+            process.waitFor(10, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
     /** 子进程 pid（多进程用例据此断言「确实不是同一个 JVM」）。 */
     long pid() {
         return process.pid();
@@ -142,6 +159,21 @@ final class ChildProcess implements AutoCloseable {
      */
     static Path writeArgFileWithExtra(Path file, String purpose, List<String> extraJvmArgs, String mainClass,
                                       List<String> args) throws IOException {
+        return writeArgFileWithClasspath(file, purpose, extraJvmArgs, List.of(), mainClass, args);
+    }
+
+    /**
+     * 同上，并允许在子进程 classpath 末尾追加目录。
+     *
+     * <p><b>为什么需要</b>：{@code ServiceLoader} 按 classpath 上的
+     * {@code META-INF/services/com.zyd.game.crossserver.CrossFeatureModule} 发现玩法，
+     * 而公共测试 classpath 里那份 services 文件是所有用例共用的。要验证「一个进程托管两个 purpose」，
+     * 第二个模块只能放进本用例私有的目录（见 {@code DualPurposeCrossServerTest}）：
+     * 写进公共 services 会让只配了一个 purpose 的既有用例因为「多出一个模块」启动失败。
+     */
+    static Path writeArgFileWithClasspath(Path file, String purpose, List<String> extraJvmArgs,
+                                         List<String> extraClasspath, String mainClass, List<String> args)
+            throws IOException {
         List<String> lines = new java.util.ArrayList<>();
         lines.add("-Dstdout.encoding=UTF-8");
         lines.add("-Dstderr.encoding=UTF-8");
@@ -149,7 +181,11 @@ final class ChildProcess implements AutoCloseable {
             lines.add("-D" + TestFeatureModule.PURPOSE_PROPERTY + "=" + purpose);
         }
         lines.addAll(extraJvmArgs);
-        lines.add("-classpath \"" + System.getProperty("java.class.path").replace('\\', '/') + "\"");
+        String classpath = System.getProperty("java.class.path");
+        for (String entry : extraClasspath) {
+            classpath = classpath + java.io.File.pathSeparator + entry;
+        }
+        lines.add("-classpath \"" + classpath.replace('\\', '/') + "\"");
         lines.add(mainClass);
         for (String arg : args) {
             lines.add(arg.replace('\\', '/'));

@@ -1,6 +1,8 @@
 # Actor 模块规则（Key / 并发 / 模式约定）
 
-> **2026-12-10 已变更**：执行资源维度改为 lane（`ActorLane`：`CRITICAL` / `NORMAL` / `BEST_EFFORT`）；
+> **2026-12-10 已变更**：执行资源维度改为 lane（`ActorLane`：内置 `CRITICAL` / `NORMAL` / `BEST_EFFORT`，
+> 并已开放 `ActorLane.define(name, LanePolicy)` 供下游代码扩展；默认 `actor/actor_runtime.xml` 移至
+> `src/main/resources` 随模块发布，消费方放同名文件覆盖，启动日志打印生效 URL 与多副本 WARN）；
 > `module` → `actorType`、`type` → `variant`（编码仍是三段 `actorType:variant:id`）；
 > `ModuleActorEntry` → `ActorTypeEntry`；permit 从类型上移到 lane，只有显式声明 `cap` 的热点类型才有
 > `TypePermitGate`；新增 `ActorScope` / `closeScope`。本文下文仍出现旧名字的段落属于历史描述，
@@ -19,12 +21,12 @@
 | 类别         | 类型                                                                                                                                                                                                     | 说明                                                       |
 |------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------------------------------------------------------|
 | **对外 API** | `ActorTypeEntry` / `StatefulActorTypeEntry` / `ManagedActor`                                                                                                                                       | 业务唯一需要接触的三个类型（类型入口模板 + 有状态 actor 基类）                     |
-| 对外 API（只读） | `ActorRuntimeConfig` / `ActorLane` / `ActorScope` / `ActorLifecyclePolicy` / `ActorMailboxConfig`                                                                                                           | 入口类构造时会用到（声明 lane、归属域、覆写邮箱参数/生命周期策略）                            |
+| 对外 API（只读） | `ActorRuntimeConfig` / `ActorLane` / `LanePolicy` / `ActorScope` / `ActorLifecyclePolicy` / `ActorMailboxConfig`                                                                                                           | 入口类构造时会用到（声明/扩展 lane 与语义、归属域、覆写邮箱参数/生命周期策略）                            |
 | 对外 API（观测） | `ActorRuntimeMonitor` / `ActorRuntimeStats`                                                                                                                                                             | 只读：定时采样运行态（邮箱数、队列深度、背压/调度/passivation 计数），不能改任何状态 |
 | 工具脚本       | `actor-window-tune.ps1`（+ 同目录 `actor_runtime.xml.pristine` 原始副本）                                                                                                                                          | 手动试窗口/模块额度：`show` / `set` / `setprofile` / `setfactor` / `restore` / `bench`；不是运行时 API |
 | 容量测试工程   | `src/test/.../actor/ActorWindowBench`（+ `ActorBenchScenario` / `ActorBenchHarness` / `ActorBenchResult`）                                                                                                          | 量出所需窗口：`sweep` / `single` / `calibrate` / `moduleGate`；**测试源集**，不进生产 jar、不进 surefire |
 | **内部实现**   | `ActorRuntime` / `ActorMailbox` / `ActorManager` / `PendingItem`+实现 / `ActorRuntimeSettings` / `ActorRuntimeDefaults` / `ActorControlPlane` / `ActorRecycleTriggerPolicy` / `ActorRecycleTriggerState` | 包内可见（default），**改动不保证兼容**，业务不要直接引用                       |
-| 业务动作       | `ModuleActorEntry#ensureRegistered()`（显式/重复登记，幂等）/ `#shutdownModule()`（卸载：注销 + 摘除邮箱）                                                                                                                   | 启动/下线路径显式调用，不依赖"谁先碰到入口类"；具体模块类常再包一层 `bootstrap()` 便于业务调用 |
+| 业务动作       | `ActorTypeEntry#ensureRegistered()`（显式/重复登记，幂等）/ `#shutdownModule()`（卸载：注销 + 摘除邮箱）                                                                                                                   | 启动/下线路径显式调用，不依赖"谁先碰到入口类"；具体模块类常再包一层 `bootstrap()` 便于业务调用 |
 
 职责划分（原来全部堆在 `ActorRuntime` 一个类里，现已拆分）：
 
@@ -65,17 +67,17 @@ ActorRuntimeSettings  不可变参数集（原 13 参构造方法的替代）
 - 有状态 Actor（推荐用法）：
     - 业务继承 `ManagedActor`，**内部属性直接写成字段**；框架保证只有该 actor 自己的串行上下文
       （消息体、passivation 回调）能访问它们 → 改内部属性**不需要加锁**
-    - 模块入口继承 `StatefulModuleActorEntry<A>`，构造传**类型令牌** `A.class`，实现 `createActor(ActorKey)`；
+    - 类型入口继承 `StatefulActorTypeEntry<A>`，构造传**类型令牌** `A.class`，实现 `createActor(ActorKey)`；
       提交用 `submitActor*` / `invokeActor*`，actor 实例由框架注入（编译期保证就是 `A`，业务侧无需强转）：
       `submitActor(key, team -> team.addMember(userId))`
-    - **一个 module 只能有一个入口类、一种 actor 类型**（= 入口的 `A`）。这不是风格偏好：
+    - **一个 `actorType` 只能有一个入口类、一种 actor 类型**（= 入口的 `A`）。这不是风格偏好：
       泛型在运行期被擦除，框架无法自行判断 `A`，只能靠这条契约保证注入实例的类型。现已**强制校验**：
-        - 登记时记下入口类 `getClass()`，同名 module 被**另一个入口类**登记会直接抛 `IllegalStateException`
+        - 登记时记下入口类 `getClass()`，同名 `actorType` 被**另一个入口类**登记会直接抛 `IllegalStateException`
           （同一入口类重复登记是允许的，语义相同）；
-        - 入口的 `createActor` 第一行应调用 `requireActorType(actorKey, TYPE_X)` 自检 key 的 type 段，
+        - 入口的 `createActor` 第一行应调用 `requireActorVariant(actorKey, VARIANT_X)`（或按 `actorKey.variant()` 校验），
           避免"带错身份的 key 继续往下跑"；
         - 因此**不要再**把 `A` 填成 `ManagedActor` 再到处 `(具体类型) actor` 强转，
-          也不要在一个 module 里按 `type` 分派多种 actor（要多种就拆多个 module）；
+          也不要在一个 `actorType` 里按 `variant` 分派多种 actor（要多种就拆多个 `actorType`）；
         - 入口必须是**具名类**（匿名类/lambda 每次实例化都是不同的 Class，会被判成冲突）。
     - 状态"可丢性"由业务重写钩子决定（框架不预设持久化策略）：
         - 什么都不重写 → 状态可丢（回收直接销毁，零业务代码执行）
@@ -91,8 +93,8 @@ ActorRuntimeSettings  不可变参数集（原 13 参构造方法的替代）
         - 消息体内不要阻塞等待其他 actor 的结果
     - 实际接入案例（可直接参照）：
         - `业务服工程` 的 `UserSwornTeamActor`（内部属性 = 该玩家的待落库结义积分增量）
-            + `SwornUserActorModule`（模块入口，`StatefulModuleActorEntry<UserSwornTeamActor>`）
-            + `SwornTeamActorModule`（`StatefulModuleActorEntry<SwornTeamActor>`，队伍实体）
+            + `SwornUserActorModule`（类型入口，`StatefulActorTypeEntry<UserSwornTeamActor>`）
+            + `SwornTeamActorModule`（`StatefulActorTypeEntry<SwornTeamActor>`，队伍实体）
         - 该案例展示：`onCreate` 初始化、消息改内部属性、`onPassivate` 批量落库失败则
           `RETRY_LATER`（只抵扣本次已落库量）、`onDestroy` 收尾；并明确标注落库是
           **at-least-once**（累加型写操作重试可能重复累加）
@@ -103,40 +105,37 @@ ActorRuntimeSettings  不可变参数集（原 13 参构造方法的替代）
           串行范围远大于必要），粒度与落库粒度不匹配
         - 正解：`sworn:user:<userId>`，一个玩家一个 actor，与持久化维度对齐
         - 模块级约束见上文"一个 module 只能有一个入口类、一种 actor 类型"
-- actor runtime 档位（`ActorRuntimeProfile`）：
-    - `GLOBAL`：对应 `<Global .../>`
-    - `SWORN`：对应 `<Sworn .../>`，热点模块使用独立 runtime，避免占满全局并发
-    - 模块通过 `ModuleActorEntry` 构造函数声明档位：
-      `super(module, ActorRuntimeProfile.SWORN, maxConcurrentTasks)`
-    - `ActorManager` 按 actorId 的 module 前缀把提交路由到对应 runtime；**未登记的 module 提交时直接失败**
-      （`IllegalStateException`，含 module 与 actorId），不再静默回退到全局档位 ——
-      回退会让档位、模块许可、邮箱参数（含有状态 actor 工厂）一起退化成默认值，且很难定位
-    - 模块登记由 `ModuleActorEntry` 构造完成；**启动路径应显式调用入口的 `bootstrap()`**
+- actor 执行资源池（`ActorLane` + `LanePolicy`）：
+    - 内置三个：`CRITICAL`（关键路径，默认必消费且提交期拒绝 `DISCARD_ON_SHUTDOWN`）、
+      `NORMAL`（常规业务，按消息声明可丢性）、`BEST_EFFORT`（可丢/可重建，默认丢弃）
+    - **下游可扩展**（2026-12-10 开放）：入口类静态初始化块调用 `ActorLane.define(name, LanePolicy)`
+      + 配置里补一段 `<Lane name="..." window="..."/>` + 类型构造器传该 `ActorLane` 常量；
+      名字要求 `[A-Z][A-Z0-9_]*` 且 ≤ 16 字符（见 `actor-virtual/copilot-instructions.md` §三·二）
+    - 类型入口通过 `ActorTypeEntry` 构造函数声明 lane（可选传类型级 `cap`）：
+      `super(actorType, ActorLane.NORMAL)` 或 `super(actorType, ActorLane.NORMAL, cap)`
+    - `ActorManager` 按 actorId 的 `actorType` 前缀把提交路由到对应 lane 的 runtime；**未登记的 `actorType` 提交时直接失败**
+      （`IllegalStateException`，含 `actorType` 与 actorId），不再静默回退
+    - 类型登记由 `ActorTypeEntry` 构造完成；**启动路径应显式调用入口的 `bootstrap()`**
       （内部走 `ensureRegistered()`，幂等），不要依赖"谁先碰到入口类"这种隐式时机
-    - runtime 实例按需创建，未使用的档位不会启动调度与回收线程
+    - 已登记的 lane 在 `ActorManager` 构造时全部建池（含空 lane），保证配置错误与监控在启动期即生效
     - runtime 参数由不可变参数集 `ActorRuntimeSettings` 承载（**不再有 13 参构造方法**）：
       生产路径由 `ActorRuntimeFactory` 从配置装配，单测直接构造参数集
     - 回收触发策略的构造收敛到 `ActorRecycleTriggerPolicy.of(...)`（原先调用方要各自摊开 7 个阈值参数）
-- 模块级并发许可：
-    - 通过 `ActorManager#modulePermit(module, maxConcurrentTasks)` 获取，同一 module 在全进程共享
-    - 额度必须 `>= 1`；传入 `0` 或负数直接抛 `IllegalArgumentException`，不做静默兜底
-      （额度为 0 会让该模块所有消息永久阻塞，并持续占用 runtime 并发许可）
-    - **额度按配置值原样生效，不再被窗口"收敛"**（2026-09-21 起）：唯一约束是同一档位
-      `Σ(各模块额度) <= 窗口`，超了在注册期直接抛 `IllegalStateException` 并列出每个模块的额度；
-      单模块上限就是窗口本身（允许占满，但占满就等于挤掉同档位其它模块）
-    - 为什么不再收敛：收敛是"悄悄改掉你配的值"，出问题时报告里写的和实际生效的不是一个数；
-      改成预算校验后，"配了 2000 实际只有 512"这类幽灵不可能再出现（要么生效，要么启动失败）
-    - **额度本身是一道独立闸门，不能只提窗口不提它**：额度 = 8 时单模块吞吐被限制在
-      `额度 / 单条等待时长`（10ms 往返 → 约 700 msg/s），此时把窗口配到 1024 也毫无提升
-      （实测窗口 32 / 256 / 1024 三个值均为 ~700 msg/s）。因此 `Common.moduleMaxConcurrentTasks` 必须与窗口一起放大
-    - 默认档位：窗口 = `核数 × max(windowFactor, 32)`；`Common.moduleMaxConcurrentTasks` 决定各模块额度，
-      其和必须装进窗口
-    - `ModuleActorEntry` 构造时先登记档位、再取许可
-    - 同一 module 被不同额度重复注册时保留首次额度并打印告警，不再出现“后注册者静默覆盖”
+- 归属域与批量关闭（`ActorScope`）：
+    - 入口类覆写 `scopeOf(ActorKey)` 返回 `ActorScope.of("unit", unitId)` 等归属域（创建邮箱时解析一次并登记进 `ActorScopeIndex`）；
+      返回 `null` 表示不参与域级关闭
+    - 归属切换（排空 / 交接）时调用 `ActorRuntimeControl.closeScope(scope, disposition, timeoutMs)` 批量排空并摘除该域下全部 actor
+- 类型级 cap（只给实测热点，新增类型零配置）：
+    - 没有声明 `<Type name cap>` 的类型直接共享所属 lane 的窗口；只有热点类型才通过 `<Type>` 或构造器声明 `cap`
+    - 同一 `actorType` 的 `TypePermitGate` 全进程共享；`cap` 必须 `>= 1`（`<= 0` 直接抛 `IllegalArgumentException`）
+    - 同一 lane 上 **`Σ(有 cap 的类型) <= 该 lane 的窗口`**，超了在登记期直接抛 `IllegalStateException` 并列出各类型 cap；
+      配置的 `<Type>` 若没有对应已登记类型，在启动校验（`requireConfiguredTypesRegistered`）直接失败
+    - `ActorTypeEntry` 构造时先登记 lane、再按需取 cap 许可
+    - 同一 `actorType` 被不同 cap 重复注册时保留首次值并打印告警，不再出现“后注册者静默覆盖”
     - **许可的粒度是"一整片"（一次 `runMailbox`），不是"单条消息"**：dispatcher 在取到窗口许可
-      **之前**先非阻塞地拿模块许可；拿不到就登记到该模块的等待队列，由许可释放方唤醒（不再 park 1ms、
-      也不回 ready 队列空转）。因此"等模块许可的邮箱不占窗口"，且不会连坐同 runtime 的其它模块。
-    - 语义影响：同一模块的两个邮箱不再交替执行同一片里的不同消息；单 actor 的串行语义不受影响
+      **之前**先非阻塞地拿类型许可；拿不到就登记到该类型的等待队列，由许可释放方唤醒（不再 park 1ms、
+      也不回 ready 队列空转）。因此"等类型许可的邮箱不占窗口"，且不会连坐同 lane 的其它类型。
+    - 语义影响：同一类型的两个邮箱不再交替执行同一片里的不同消息；单 actor 的串行语义不受影响
       （跨 actor 本来就没有顺序保证）。回归用例 `ActorModulePermitIsolationTest`。
 - 只保留一维：**关闭语义**（不再有"消息级别/优先级"）：
     - `submit(...)` / `invoke(...)`：`ActorShutdownDisposition.MUST_CONSUME`（默认，关服排空）
@@ -184,7 +183,7 @@ ActorRuntimeSettings  不可变参数集（原 13 参构造方法的替代）
     - 作用域节点：
         - 全局 runtime：`<Global .../>`
         - sworn runtime：`<Sworn .../>`
-- **按 actor 定制回收规则**（`ModuleActorEntry#mailboxLifecyclePolicyOf`）：
+- **按 actor 定制回收规则**（`ActorTypeEntry#mailboxLifecyclePolicyOf`）：
     - **优先级只有两层**：显式覆写 → 档位默认（`ActorRuntime#chooseMailboxPolicy` 是唯一兜底点）；
       覆写返回 `null` = 不表态（走档位默认），返回 `ALWAYS_ALIVE` = 明确不回收
     - **"维度"由业务自己判断**（框架不提供这个概念，2026-09-24 起）：
@@ -211,66 +210,43 @@ ActorRuntimeSettings  不可变参数集（原 13 参构造方法的替代）
     - 生效范围：策略在 actor **首次创建邮箱**时绑定，运行期不热切换
 - Actor 运行时参数读取方式：
     - 不再通过 JVM `-D` 系统属性读取
-    - 统一从 classpath XML 加载：`actor/actor_runtime.xml`
+    - 统一从 classpath XML 加载：`actor/actor_runtime.xml`（本模块 `src/main/resources` 自带默认值，消费方放同名文件覆盖，启动日志打印生效 URL 与多副本 WARN）
     - 配置入口：`ActorRuntimeConfig`
-    - runtime 并发窗口 `maxConcurrentTasks`：
-        - **默认自动推导**：不填或设 `0` 时按 `availableProcessors × max(档位 windowFactor, 档位 minWindowFactor)` 计算
-          （JVM 已考虑容器 CPU 配额，换机器不需要改配置）
+    - lane 并发窗口（`<Lane name="..." window="..." | windowFactor="..."/>`）：
+        - **`window` 与 `windowFactor` 恰好二选一**：同时写或都不写都在解析期直接失败；
+          写 `window` 逐字生效（例如 `CRITICAL window="64"`、`BEST_EFFORT window="32"`），
+          写 `windowFactor` 按 `availableProcessors × windowFactor` 推导（例如 `NORMAL windowFactor="32"`）
         - **口径是 Little's Law，不是核数**：`窗口 ≈ 目标吞吐 × 单条消息等待时长`。
-          业务消息以 DB/Redis/RPC 等待为主（非 CPU 密集），核数在这里不出现 ——
-          按"核数 × 2"推导会让 8 核机器只有 16 个窗口，10ms 往返下吞吐上限约 1335 msg/s（实测）
-        - **推导参数逐档位可覆盖**（`<Global>` / `<Sworn>` 各自可写，不填即继承）：
-            - `windowFactor`：不填继承 `Common.windowFactor`（当前 32）
-            - `minWindowFactor`：不填继承 `ActorRuntimeDefaults.MIN_AUTO_WINDOW_FACTOR`（32）
-            - 推导始终取 `max(倍数, 下界)`，**不做隐式联动**：想压成"窗口 = 核数"要同时写
-              `windowFactor="1" minWindowFactor="1"`；下界生效时会打 WARN
-            - 动机：各档位 IO 特征不同，共用一个倍数会逼某一方按绝对值写死窗口，而写死就丢掉"换机器自动适配"
-        - **倍数可配**：`Common.windowFactor`（当前 32），必须 `>= 1`；非法值在配置加载期直接失败
-        - **IO 下界兜底**：`ActorRuntimeDefaults.MIN_AUTO_WINDOW_FACTOR = 32`。
-          配置倍数小于它时按 32 生效（避免"配了 2 却得到 256"这种不可见偏差）；
-          倍数大于它时完全按配置走（下界只兜底、不封顶）
-        - **可显式覆盖**：设 `> 0` 时强制使用该值，**不受核数、倍数与下界影响** ——
-          CPU 密集型档位或定向压测用这条路径把窗口压小
+          业务消息以 DB/Redis/RPC 等待为主（非 CPU 密集），按"核数 × 2"推导会让 8 核机器只有 16 个窗口，
+          10ms 往返下吞吐上限约 1335 msg/s（实测）
         - 语义边界：窗口是"可同时运行的 mailbox 上限"，**不是"虚拟线程总数上限"**；
           阻塞型消息会让出 carrier，所以窗口按 IO 并发配；
           真正并行（占 CPU）的条数由 carrier 池决定（`jdk.virtualThreadScheduler.parallelism`，默认 = 核数）
-        - **窗口推导的唯一入口**是 `ActorRuntimeFactory#resolveWindow(profileConfig, cores)`：
-          runtime 创建与模块额度收敛都必须走它，否则两者会按不同窗口算出不一致的结果
+        - **窗口推导的唯一入口**是 `ActorRuntimeFactory#resolveWindow(laneConfig, cores)`：
+          runtime 创建与 cap 预算校验都必须走它，否则两者会按不同窗口算出不一致的结果
         - 窗口放大后的两个前提：① 下游连接池必须能承接同等在途请求（否则排队只是从 actor 挪到池里，
           还失去 `ActorRuntimeStats#rejectedSubmissions()` 这个背压信号）；② 不要跟着放大
           `maxMessagesPerSchedule`，否则热点 actor 会长时间霸占窗口名额
-        - 校验口径：`ActorRuntimeFactory.resolveMaxConcurrentTasks(configured, cores, windowFactor, minWindowFactor)`
-        - 每个档位（Global / Sworn）各自持有一个独立窗口，在途总量 = Σ 各档位窗口
+        - 每个已登记 lane 各自持有一个独立窗口，在途总量 = Σ 各 lane 窗口
         - 实测参考（12 核、2000 条消息、每条模拟 10ms IO）：
-          窗口 16 → 1335 msg/s；32 → 2506；64 → 4474；256 → 17391；1024 → 17699（已饱和）
-        - 逐档位覆盖的实测：`Common=32`、`Sworn.windowFactor=8 / minWindowFactor=1`、
-          12 核 → Global 384（继承）、Sworn 96（覆盖），互不影响
-        - **当前值的实测依据（12 核，模拟负载单条 10ms IO、服务时长 11ms）**：
-          窗口 16/64/128/256/1024 → 1335/4474/10654/**17391**/17699 msg/s ——
-          **256 已到峰值 98.3%**，128 只有 60%，再往上只多 1.8%。
-          所以 8 核下 `windowFactor=32`（→256）正落在饱和拐点：**不能调小、不必调大**。
-        - **Sworn 的真实需求更低**：实测其纯内存路径 30 万+ msg/s，
-          窗口平台期在 128、模块额度平台期在 16~32（详见 `actor-stateful-design.md` §22）
-        - **已确认不改**：actor 永不回收（两个档位都是 `ALWAYS_ALIVE`，且无业务模块覆写策略）
-          —— 代价是内存随 actor 数增长 + 回收扫描空转，但**不丢数据**（每 5s 在消息体内落库）。
-          要引入时用档位级 `lifecycle` 或业务侧覆写 `mailboxLifecyclePolicyOf`；
-          "空闲多久算空闲"是业务决策，框架不替业务选。
+          窗口 16 → 1335 msg/s；32 → 2506；64 → 4474；256 → 17391；1024 → 17699（已饱和）；
+          256 已到峰值 98.3%，所以 8 核下 `windowFactor=32`（→256）正落在饱和拐点：**不能调小、不必调大**
         - **窗口该配多大要实测**：用 `ActorWindowBench sweep`（见 §21）量出"窗口 - 吞吐"曲线与
           平台点。三条经验规则：
             1) 吞吐仍随窗口线性上升 = 还没到平台，窗口不够（继续扩大重测）；
-            2) 吞吐到平台且 CPU 不高 = 瓶颈在下游容量或模块额度（用 `moduleGate` 确认）；
+            2) 吞吐到平台且 CPU 不高 = 瓶颈在下游容量或类型 cap（用 `moduleGate` 确认）；
             3) `peakInFlight < 窗口` = 被"同时活跃 actor 数"限制，窗口配多大都用不上
     - 时间片 `maxMessagesPerSchedule`：单次调度最多消费多少条消息；
       越小越公平（单个 actor 占位时间越短）、尾延迟越稳，建议 `16~32`，
       **不宜随窗口等比放大**（它决定"一个 actor 一次能连续占用多少个窗口名额"）
-    - 单 Actor 邮箱容量：`*.mailboxCapacity`（Global/Sworn 分开配置）
+    - 单 Actor 邮箱容量：`<Lane mailboxCapacity="..."/>`（按 lane 各自配置）
         - 队列实现是 `ArrayDeque` + `submitLock`（显式容量判定 + 批量消费；已不是 `LinkedBlockingQueue`）
         - 入队满时（有界背压，绝不无界缓冲）：
             - `ActorMessage` / `ActorQuery`：`future.completeExceptionally(RejectedExecutionException)`
             - `ActorTask` / `ActorAction`：直接抛 `RejectedExecutionException`
         - **可选：有界重试**（`ActorSubmitRetry`，默认 `ActorSubmitRetry.NONE` = 不重试）
-            - 入口是 `ModuleActorEntry#submit(ActorKey, Runnable, ActorSubmitRetry)` 与
-              `StatefulModuleActorEntry#submitActor(ActorKey, ActorAction, ActorSubmitRetry)`；
+            - 入口是 `ActorTypeEntry#submit(ActorKey, Runnable, ActorSubmitRetry)` 与
+              `StatefulActorTypeEntry#submitActor(ActorKey, ActorAction, ActorSubmitRetry)`；
               `invoke*` 没有重试重载（失败已由 future 表达，重试请在 `whenComplete` 里再提交）
             - **只对「邮箱满」重试**（内部认 `MailboxFullException`）；runtime 已关闭、邮箱持续被回收立刻抛
             - 退避 `base × 2^(i-1)`，最多放大到 `base × 8`：`of(2, 20ms)` ⇒ 最坏 20+40=60ms
@@ -278,19 +254,17 @@ ActorRuntimeSettings  不可变参数集（原 13 参构造方法的替代）
               不要在 Netty IO 线程上开大额度；`maxRetries > 100`、`base > 1s` 会被直接拒绝（那是阻塞式背压，该自己排队或走 MQ）
             - 重试耗尽抛的是原来那个异常（类型与消息逐字相同），调用点已有的 `catch` 分支不用改
             - 判据：`ActorSubmitRetryTest`（值语义 + 端到端接线）与 `SubmitRetryLoopTest`（循环算术/中断）
-        - **可选：观测驱动扩容**（`ActorPermitExpansionPolicy`，默认 `NONE` = 不扩容）
-            - 打开方式：覆写 `ModuleActorEntry#modulePermitExpansionPolicy()`，返回 `ActorPermitExpansionPolicy.of(maxPermits)`
+        - **可选：观测驱动的 lane 窗口扩容**（`ActorPermitExpansionPolicy`，默认 `NONE` = 不扩容）
+            - 打开方式：覆写 `ActorTypeEntry#modulePermitExpansionPolicy()`，返回 `ActorPermitExpansionPolicy.of(maxPermits)`
             - 判据只有一条：周期上报时 `denied` 的**本周期增量** > 0；
-              `usage` 是采样值，用它判会把"只是忙"放大成扩容（判据词典见 `ModulePermitReporter`）
-            - 步长：每次 `+50%`（至少 +1），一个上报周期（默认 60s）最多扩一次
-            - 两条夹取，更小者生效：模块自己的 `maxPermits`，与该档位 `Σ(额度) <= 窗口` 的余量。
-              被窗口夹住 = 窗口已经分完 → 该抬窗口，不是继续调这个模块的数
-            - 扩容会打一行 `<ActorModulePermit> EXPANDED module=..., permit=64->96, maxPermits=..., deniedInWindow=N`；
+              `usage` 是采样值，用它判会把"只是忙"放大成扩容（判据词典见 `TypePermitReporter`）
+            - 步长：每次 `+50%`（至少 +1），一个上报周期（默认 60s）最多扩一次；上限取策略 `maxPermits` 与 `lane 配置窗口 × 4` 的较小者
+            - 扩容会打一行 `<ActorModulePermit> EXPANDED lane=..., window=384->576, windowMax=..., deniedInWindow=N`；
               要联动 GM 就注册 `ActorRuntimeMonitor.setPermitExpansionListener(...)`
               （**只外送既成事实**：扩容判据只有进程内有，让 GM 反向改额度会造成两个写者互相覆盖）
-            - 判据：`ActorPermitExpansionPolicyTest`（步长/上限）+ `ModulePermitExpansionTest`（预算夹取/增量/通知）
+            - 判据：`ActorPermitExpansionPolicyTest`（步长/上限）+ `ActorWindowExpansionTest`（窗口上限/增量/通知）
     - 继承类可自由覆写单 actor 容量：
-        - `ModuleActorEntry#mailboxCapacityOf(ActorKey actorKey)`
+        - `ActorTypeEntry#mailboxCapacityOf(ActorKey actorKey)`
         - 返回 `>0` 时按该容量创建邮箱；返回 `<=0` 时使用 runtime 默认容量
 - 生命周期与触发策略的边界：
     - `ActorLifecyclePolicy`（actor 级）：定义“这个 actor 是否可回收”
@@ -405,9 +379,9 @@ ActorRuntimeSettings  不可变参数集（原 13 参构造方法的替代）
       创建虚拟线程失败可能抛 `Error`，漏掉会留下"许可永久泄漏 + 邮箱 running 永远为 true"的持久损伤；
     - 连续失败达 `SCHEDULE_FAILURE_TOLERANCE`（8 次）后不再重新入队，改为让该邮箱待处理消息快速失败 + 告警
       （否则 ready 队列始终非空 → `pollFirst` 立即返回 → 高频自旋，消息既不执行也不失败）
-- 模块卸载（`ModuleActorEntry#shutdownModule()`）：
-    - 三件事一起做：先移除绑定（此后该 module 的新提交立刻以 "module not registered" 失败）→
-      再摘除存量邮箱（投递一次 passivation、等待、超时即停）→ 最后回收模块许可；
+- 类型卸载（`ActorTypeEntry#shutdownModule()`）：
+    - 三件事一起做：先移除绑定（此后该 `actorType` 的新提交立刻以未登记失败）→
+      再摘除存量邮箱（投递一次 passivation、等待、超时即停）→ 最后回收类型许可；
     - 摘除时**生命周期策略不参与**，但"状态未保存成功"仍会拒绝摘除：邮箱必须空闲
       **且**（无 actor 或 `stateSavedByPassivation`）—— 卸载不能成为丢数据的理由；
     - 注销后同名 module 可以重新绑定另一个入口类（模块重建路径），但**必须没有遗留邮箱**：
@@ -423,9 +397,9 @@ ActorRuntimeSettings  不可变参数集（原 13 参构造方法的替代）
         - `recyclePressureReadyQueueUsagePercent`
         - `recyclePressureTriggerCooldownMs`
 - mailbox 生命周期与容量通过入口继承钩子提供：
-    - `ModuleActorEntry#mailboxLifecyclePolicyOf(ActorKey actorKey)`
-    - `ModuleActorEntry#mailboxCapacityOf(ActorKey actorKey)`
-    - 默认值取自该模块所绑定档位的配置段（`Global` 或 `Sworn`）
+    - `ActorTypeEntry#mailboxLifecyclePolicyOf(ActorKey actorKey)`
+    - `ActorTypeEntry#mailboxCapacityOf(ActorKey actorKey)`
+    - 默认值取自该类型所绑定 lane 的配置段（`<Lane name="..."/>`）
     - runtime 仅在该 actor 首次创建邮箱时读取这两个值；后续提交不再调整
     - 覆写生命周期策略后**回收线程会按需启动**（见下文"回收线程的启动时机"），不需要额外配置
 - 提交与执行的边界（业务侧必须遵守）：
@@ -461,7 +435,7 @@ ActorRuntimeSettings  不可变参数集（原 13 参构造方法的替代）
 - 主体离线回收策略（`ActorSubjectOfflinePolicy`，2026-09-24 定稿形状）：
     - 语义：**"该主体（用户）现在能不能被回收"由业务回答**；框架只负责"每次扫描问一次"，
       **不维护在线表、也不维护离线缓冲计时**
-    - 判据落点（**留空方法**）：`ModuleActorEntry#isSubjectRecyclable(long subjectId)`，
+    - 判据落点（**留空方法**）：`ActorTypeEntry#isSubjectRecyclable(long subjectId)`，
       默认 `false` = 不回收（安全侧：宁可漏收，不误删在线用户的数据）
     - 接线（维度控制也在这里）：
       ```java

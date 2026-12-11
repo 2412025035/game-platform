@@ -32,6 +32,14 @@ public class RedisKeys {
 
     public static class SessionNode extends Node {
         public static final String SESSION_ID_KEY_PREFIX = "si_%s";
+        /**
+         * 会话 token 的索引：{@code st_{token}} → {@code userId|accountId|ip|zoneId|createTimeMs}。
+         *
+         * <p>由登录网关签发（TTL 与会话一致），游戏服登录时按客户端带来的 token 读它。
+         * 与 {@link #SESSION_ID_KEY_PREFIX} 配合：{@code st_} 给出 token 属于谁，
+         * {@code si_} 给出该用户当前有效的 token，两者一致才算登录成功。
+         */
+        public static final String SESSION_TOKEN_KEY_PREFIX = "st_%s";
         public static final String SESSION_LOCATION_KEY_PREFIX = "sloc_%s";
         /**
          * 上一次登录位置。与 {@link #SESSION_LOCATION_KEY_PREFIX} 一起在登录时写入（值相同），

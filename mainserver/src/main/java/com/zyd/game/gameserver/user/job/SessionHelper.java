@@ -49,6 +49,21 @@ public class SessionHelper {
         String key = RedisKeys.buildKey(RedisKeys.SessionNode.SESSION_ID_KEY_PREFIX, userId);
         return zone.getRedisNode(RedisNames.SESSION).get(key);
 	}
+
+	/**
+	 * 按 token 查会话事实（{@code st_{token}}）。
+	 *
+	 * <p>登录网关签发 token 时写入，TTL 由 Redis 强制；过期或撤销后查不到即视为无效会话。
+	 *
+	 * @return 解析成功的事实；token 为空、键不存在或值格式非法时为空
+	 */
+	public static java.util.Optional<SessionTokenRecord> findSessionByToken(Zone zone, String token) {
+		if (token == null || token.isBlank()) {
+			return java.util.Optional.empty();
+		}
+		String key = RedisKeys.buildKey(RedisKeys.SessionNode.SESSION_TOKEN_KEY_PREFIX, token);
+		return SessionTokenRecord.parse(zone.getRedisNode(RedisNames.SESSION).get(key));
+	}
 	
 	public static void setUserRechargeInfo(User user,long orderId,int productId)
 	{
@@ -63,7 +78,8 @@ public class SessionHelper {
 			// 清除位置信息
             String sessionLocationKey = RedisKeys.buildKey(RedisKeys.SessionNode.SESSION_LOCATION_KEY_PREFIX, userId);
             redisNode.del(sessionLocationKey);
-			// 设置过期时间，超时就要再重登一次web
+			// 会话键保留到自然过期：踢人/登出后玩家仍可能需要凭同一 token 重连，
+			// 是否允许由登录判定（si_ 与 st_ 的一致性）决定，这里不提前删 token 索引。
             String sessionIdKey = RedisKeys.buildKey(RedisKeys.SessionNode.SESSION_ID_KEY_PREFIX, userId);
             redisNode.expire(sessionIdKey, (int) (UserConst.WEB_SESSION_OUTTIME / 1000L));
 		} catch (Throwable t) {

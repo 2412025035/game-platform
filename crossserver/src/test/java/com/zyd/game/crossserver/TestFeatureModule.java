@@ -16,7 +16,7 @@ import com.zyd.game.rpc.crossserver.CrossServerHandler;
  * 而用例要判读的是「这个进程装了几组」。这里用一行带固定前缀的<b>协议行</b>
  * （与 {@code READY} 同类，属于仓库允许直写流的三类例外）。
  */
-public final class TestFeatureModule implements CrossFeatureModule {
+public class TestFeatureModule implements CrossFeatureModule {
 
     /** 子进程每装载一个组就打一行；值就是组号。 */
     static final String LOADED_PREFIX = "[TestFeatureModule] LOADED group=";
@@ -54,11 +54,16 @@ public final class TestFeatureModule implements CrossFeatureModule {
     private static final java.util.concurrent.atomic.AtomicLong APPLIED =
             new java.util.concurrent.atomic.AtomicLong();
 
+    /** 子类可换 purpose 的来源属性（活动 B 用另一个属性，见 {@link TestFeatureModuleB}）。 */
+    protected String purposeProperty() {
+        return PURPOSE_PROPERTY;
+    }
+
     @Override
     public String purpose() {
-        String purpose = System.getProperty(PURPOSE_PROPERTY);
+        String purpose = System.getProperty(purposeProperty());
         if (purpose == null || purpose.isBlank()) {
-            throw new IllegalStateException("缺少 -D" + PURPOSE_PROPERTY
+            throw new IllegalStateException("缺少 -D" + purposeProperty()
                     + "：子进程必须由用例显式转发 purpose（父进程的 -D 不会继承）");
         }
         return purpose;
@@ -94,7 +99,7 @@ public final class TestFeatureModule implements CrossFeatureModule {
 
     @Override
     public WarZoneUnit createUnit(WarZoneUnitContext context) {
-        System.out.println(LOADED_PREFIX + context.groupIndex());
+        System.out.println(LOADED_PREFIX + context.groupIndex() + " purpose=" + context.purpose());
         return new WarZoneUnit() {
             @Override
             public void onLoad() {

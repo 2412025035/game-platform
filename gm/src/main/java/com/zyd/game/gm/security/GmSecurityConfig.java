@@ -155,7 +155,10 @@ public class GmSecurityConfig {
                         .requestMatchers("/error").permitAll()
                         // 发放（写）必须单独声明：放在 /api/** 之后就会被「只读角色也能写」盖掉。
                         // 顺序在这里有意义 —— 先匹配到的规则生效。
-                        .requestMatchers("/api/gm/item-commands", "/api/gm/item-commands/**")
+                        // 2026-12-11 修正：原来整条路径（不分方法）都要求 GM_OPERATOR，结果纯只读的
+                        // GM_VIEWER 连「查一条发放推进到哪了」都做不到 —— 而那正是运维看「有没有卡住」
+                        // 的入口。按方法拆开：POST（受理 / 重试）是写，GET（查结果 / 列表）是读。
+                        .requestMatchers(HttpMethod.POST, "/api/gm/item-commands", "/api/gm/item-commands/**")
                         .hasRole(ROLE_OPERATOR)
                         // 邮件：发信与撤回是写（GM_OPERATOR），查询是读（走下面的只读规则）。
                         // 只按路径声明（不分方法）会把「查询」也抬成写权限，只读角色就看不到邮件了。

@@ -8,17 +8,17 @@
 > 本文下文出现的旧名字 / 旧节点属于历史描述，以本节与 `game-platform/docs/actor-lane-and-scope-refactor-2026-12-09.md` 为准。
 >
 > **2026-12-10 已落地**：执行资源维度已从「按 actor 类型分档位」改为「按服务等级分 lane」——
-> `ActorRuntimeProfile`（`GLOBAL` / `SWORN`）已删除，替换为 `ActorLane`
-> （`CRITICAL` / `NORMAL` / `BEST_EFFORT`）；`module` 改名为 `actorType`（只是类型，不再承载额度），
+> `ActorLane`（内置 `CRITICAL` / `NORMAL` / `BEST_EFFORT`，并已改为可扩展登记表：下游可通过
+> `ActorLane.define(name, LanePolicy)` 追加自定义 lane，详见 §三·二）；
+> `module` 改名为 `actorType`（只是类型，不再承载额度），`type` 改名为 `variant`，
 > permit 从类型上移到 lane（**新增 actor 类型零配置**），并新增 `ActorScope` + `closeScope` 用于
-> 按归属域（合服单元）批量关闭 actor。**不保留兼容层**（旧枚举/旧 XML 节点/旧方法名已一次性删除）。
-> 当前形态：`ActorTypeEntry(actorType, lane[, cap])`、`TypeRegistry`、`TypePermitGate`、
-> `TypePermitReporter`、`TypePermitStats`、`ActorScopeIndex`；
-> 配置为 `<Common readyQueueCapacity>` + 三个 `<Lane name window|windowFactor ...>` + 可选 `<Type name cap>`。
+> 按归属域（合服单元）批量关闭 actor。默认 `actor/actor_runtime.xml` 已移至 `src/main/resources`
+> 随模块发布（详见 §三）。**不保留兼容层**（旧档位枚举与旧 XML 节点已一次性删除）。
+> 当前形态：`ActorTypeEntry(actorType, lane[, cap])`、`ActorLane` + `LanePolicy`、`TypeRegistry`、
+> `TypePermitGate`、`TypePermitReporter`、`TypePermitStats`、`ActorScopeIndex`；
+> 配置为 `<Common readyQueueCapacity>` + 每个已登记 lane 一个 `<Lane name window|windowFactor ...>` + 可选 `<Type name cap>`。
 > 完整清单、配置新形态与 12 条敏感性验证见
 > **`game-platform/docs/actor-lane-and-scope-refactor-2026-12-09.md`**。
-> **本文档下文仍出现 `ActorRuntimeProfile` / `ModuleActorEntry` / `<Global>` / `<Sworn>` / `<Module>`
-> 的段落属于改造前的历史描述**，以本节与那份设计文档为准（T19 的逐段改写待下游迁移完成后进行）。
 本文件登记 `actor-virtual`（ **虚拟线程版** Actor 运行时）的 **局部约定与踩过的坑**。
 跨模块通用的规则见仓库根 `.github/copilot-instructions.md`；两边都涉及同一件事时只写一处、另一处指过来。
 
@@ -124,29 +124,27 @@ lane 的**集合**可扩展（`ActorLane.define`），**语义**仍只由代码�
 **名字约束**：`[A-Z][A-Z0-9_]*` 且 ≤ 16 字符。上限来自 `actor_permit_expansion_log.Profile`
 （`VARCHAR(16)`，存的就是 lane 名），超长会在运行期写扩容审计时才失败。
 
-### 三·一、**未知节点 / 未知属性一律启动期失败**（2026-11-10）
+### 三·一、**未知节点 / 未知属性一律启动期失败**（2026-11-10，2026-12-10 随 lane 配置更新）
 
-**触发条件**：消费方的 XML 里写了引擎不认识的键 —— 属性名拼错（`windowFctor="384"`）、
-节点名拼错（`<Commom>`）、把档位键写到 `<Common>` 上（`maxConcurrentTasks` 而不是
-`moduleMaxConcurrentTasks`）、或写了两个 `<Global>`。
+**触发条件**：消费方的 XML 里写了引擎不认识的键 —— 属性名拼错（`windowFctor="32"`）、
+节点名拼错（`<Commom>`）、把 `<Lane>` 键写到 `<Common>` 上、写了已废除的旧节点或旧属性、或写了两个 `<Common>`。
 
 **以前的行为**：DOM 的 `getAttribute("windowFactor")` 对不存在的键返回**空串**，
-`getIntAttr` 把空串当"没配"回退默认值。于是"文件里写着 384、引擎用着默认值"，
-而**日志里没有任何一行**能区分"故意不配"与"名字拼错"。症状要到很久以后才在别处出现
-（窗口按默认倍数推导 → 1 核机器上额度 256 > 窗口 → 启动报
-`module permit exceeds runtime window`，报错里一个字都不提属性名）。
+`getIntAttr` 把空串当"没配"回退默认值。于是"文件里写着 32、引擎用着默认值"，
+而**日志里没有任何一行**能区分"故意不配"与"名字拼错"。
 
-**现在的行为**：`ActorRuntimeConfigParser.validateStructure` 在 `requireChild` **之前**跑
-（顺序很重要：先报"`<Commom>` 是不是想写 `<Common>`"比先报"Missing node: Common"有用得多），
+**现在的行为**：`ActorRuntimeConfigParser.validateStructure` 在读取节点**之前**跑
+（顺序很重要：先报"`<Commom>` 是不是想写 `<Common>`"比先报"Missing node"有用得多），
 抛出的异常带最接近的合法名：
-`Unknown attribute windowFctor on <Common>, known=[...] (did you mean windowFactor?)`。
-`suggestion()` 有两条判据：**候选名以它结尾**（覆盖"少写前缀"这一类，例如
-`maxConcurrentTasks` → `moduleMaxConcurrentTasks`，编辑距离 6，按距离判不出来）
+`Unknown attribute windowFctor on <Lane>, known=[...] (did you mean windowFactor?)`。
+`suggestion()` 有两条判据：**候选名以它结尾**（覆盖"少写前缀"这一类，要求长度 ≥ 8）
 与**编辑距离**（阈值随名字长度放宽）。两条都不命中就**不给提示**，宁可不说也不误导。
 `xmlns` / `xmlns:*` 被豁免（文档元数据，不是配置项）。
 
-**为什么是"失败"而不是"WARN"**：枚举名写错（`lifecycle` / `recycleTrigger`）回退时至少还有
+**为什么是"失败"而不是"WARN"**：枚举名写错（`lifecycle`）回退时至少还有
 一条 WARN 留痕；属性名写错**连痕迹都没有**。而 WARN 会被忽略，守卫就退化成一条没人看的日志。
+另外，`<Type name cap>` 若没有对应已登记类型，同样在启动校验（`TypeRegistry.requireConfiguredTypesRegistered`）
+**直接失败**（2026-12-10 起不再只靠登记期 near-miss WARN，旧 `ModulePermitNearMissWarnTest` 已删除）。
 
 **守卫**：`ActorRuntimeConfigUnknownKeyTest`（**11 条**）逐条钉住"它真的会抛"，
 并**冻结属性白名单**（新增/删除一个键必须在 diff 里看得见）。
@@ -156,45 +154,12 @@ lane 的**集合**可扩展（`ActorLane.define`），**语义**仍只由代码�
 **报错文本必须确定**：白名单用 `Set.of(...)`，它的迭代顺序**每个 JVM 启动都不同**，
 直接用 `Set.toString()` 会让同一条错误在两次启动里打出两段不同文本（对着日志 diff 会以为配置变了）。
 所以 `known=[...]` 与 `did you mean X` 都走 `sortedNames()`；平局按"更短优先、其次字典序"挑。
-注意"解析两次比对"**抓不到**排序被删（同进程内顺序固定），真正的牙齿是"known 必须按字典序"，
-且必须挑元素多的节点（`<Global>` 14 个键；`<Common>` 只有 3 个，有 1/6 概率蒙对）。
 
 **与 `actor-pool` 的差异（不要照抄）**：池版的 `<Common>` 多两个键
 （`sharedWorkerPoolSize` / `sharedWorkerQueueCapacity`），且窗口 = `min(核数 × windowFactor, 池大小)`
 —— 多出来的封顶键会把"拼错"的差异**吸收成"能跑但更慢"**，所以池版更需要这条守卫。
 用例 **11 → 13 逐条对应**，只多池版独有那 2 条；两边的白名单表**各自冻结**、不共享。
 详见 `game-platform/actor-pool/copilot-instructions.md` §五·一。
-
-### 三·二、`<Module name>` 写错 → **登记期 WARN**（2026-11-10）
-
-**触发条件**：`<Module name="ms_sesion" maxConcurrentTasks="512"/>` 拼错一个字母，
-而代码里那个模块叫 `ms_session`（`SessionRequestLane` 用的就是 `MODULE_PERMIT_FROM_CONFIG`）。
-
-**为什么这是最隐蔽的一类**：覆盖不生效、额度仍用 `Common.moduleMaxConcurrentTasks`，
-而启动日志是 `module permit ready, module=ms_session, ..., source=default(Common)` ——
-与"故意没配"**逐字一样**。连"配了"这个事实都看不出来。
-
-**原本那条告警为什么没用**：`ModulePermitReporter.warnUnmatchedModulesOnce()`（"配置的 `<Module>`
-没有任何模块登记"）只跑在**周期上报**里，而周期上报被 `ActorObservation.ENABLED` 门控、
-**默认关闭** → 默认部署下这个缺口完全静默。
-
-**现在的做法**：`ModuleActorEntry.resolvePermit` 在**登记期无条件**判一次
-（`nearMissConfiguredModule`，纯函数，可测），三条同时满足才 WARN：
-1. 本模块确实要求"额度由配置决定"（`source` 不是 `override`）；
-2. 配置里没有同名条目；
-3. 配置里有一条与本模块名**只差一点**（判据复用 §三·一的 `closestName`）。
-
-只是"没配"的模块不命中第 3 条，所以不会变成噪声。**不升级成启动失败**：名字接近只是"很可能"，
-而"故意只给部分模块配额度"是合法用法（与属性名写错不同 —— 后者可以确定那个键永远读不到）。
-
-**残留缺口（已知）**：若配置的模块名与任何已登记模块都**不像**（例如 `shop_module` vs `shop`），
-这条判据不会命中，仍只有那条被门控的周期告警能发现。
-
-**守卫**：`ModulePermitNearMissWarnTest`（**11 条**，纯函数 + 真实配置接线）。
-敏感性验证（1:1）：去掉 `source` 门控 → `overrideSourceDoesNotWarn` 与
-`nullSourceDoesNotWarnAndDoesNotThrow` 红；去掉包含判据的长度门槛 →
-`shortNamesDoNotUseTheSuffixRule` 红（**第一版那条用例是假绿**：`name` 并不是
-`moduleMaxConcurrentTasks` 的后缀，走不到包含判据 —— 换成 `port` / `tcpSessionPort` 才真正命中）。
 
 
 ## 四、包结构：已按 JPMS 拆成"导出包 + internal 包"（2026-10-10 落地）
@@ -293,13 +258,13 @@ JPMS 禁止的是**模块**环，不是**包**环。上面那张双向依赖表�
 "额度为什么没生效 / 为什么不让重绑" 与 "消息怎么被路由到哪个 runtime" 是两个问题。
 
 **拆的时候必须一起做的三件事**（与四·六同构）：
-1. **两条需要 runtime 信息的路由改成回调**：`ModuleRegistry.OrphanGuard`（遗留邮箱守卫）与
-   `ModuleRegistry.WindowResolver`（按档位取窗口）。这样登记表**不认识 `ActorRuntime`**，
+1. **两条需要 runtime 信息的路由改成回调**：`TypeRegistry.OrphanGuard`（遗留邮箱守卫）与
+   `TypeRegistry.WindowResolver`（按 lane 取窗口）。这样登记表**不认识 `ActorRuntime`**，
    而"校验用的窗口"仍与 runtime 实际窗口同源（由 `ActorManager` 提供同一个 `windowOf`）；
-2. **观测快照仍由 `ActorManager` 组装**：`ModuleRegistry.permitEntries()` 只给出
-   `(module, profile, gate)` 三元组，`denied` 计数要问 runtime，所以留在外面；
-3. **`ActorManager` 保留门面方法**（`registerModule` / `unregisterModule` / `modulePermit` /
-   `releaseModulePermit` / `resetModulePermitPeaks` / `registeredModules`）：用例与入口类的调用点一个字不改。
+2. **观测快照仍由 `ActorManager` 组装**：`TypeRegistry.permitEntries()` 只给出
+   `(actorType, lane, gate)` 三元组，`denied` 计数要问 runtime，所以留在外面；
+3. **`ActorManager` 保留门面方法**（`registerType` / `unregisterType` / `typePermit` /
+   `releaseTypePermit` / `resetTypePermitPeaks` / `registeredTypes`）：用例与入口类的调用点统一走门面。
 
 **结果**：`ActorManager` 与虚拟线程版逐字相同（不在 `MAIN_DIFFERENCES` 里），
 `TypeRegistry` 也逐字相同 —— 说明这次拆分没有引入模块间分叉。
@@ -311,11 +276,11 @@ JPMS 禁止的是**模块**环，不是**包**环。上面那张双向依赖表�
 
 **拆分的准入判据（两条都要满足才动）**：
 1. **只允许拆冷路径**。判定方法：问"这段代码每次消息经过吗"。
-   启动期解析（`ActorRuntimeConfigParser`）、模块登记/额度校验（`TypeRegistry`）都是冷路径 ——
-   前者只在类初始化跑一次，后者只在 `ModuleActorEntry` 构造与首次访问时跑；
+   启动期解析（`ActorRuntimeConfigParser`）、类型登记/cap 校验（`TypeRegistry`）都是冷路径 ——
+   前者只在类初始化跑一次，后者只在 `ActorTypeEntry` 构造与首次访问时跑；
 2. **拆分不能新增热路径间接层**。本模块两次拆分后 `ActorManager` 的每次提交仍然是
    "一次 `ConcurrentHashMap.get` 拿绑定 + 一次 `compute` 拿 runtime"，与拆分前**逐操作相同** ——
-   `ModuleRegistry.bindingOf` 就是原来的 `moduleBindings.get`，只是换了持有者。
+   `TypeRegistry.bindingOf` 就是原来的 `typeBindings.get`，只是换了持有者。
 
 **反例（本次明确不做的）**：`ActorRuntime` / `ActorMailbox` 都不拆 ——
 它们的方法在每消息路径上，拆出去只会多一层调用与一个"谁拥有状态"的追问。
@@ -496,7 +461,7 @@ actor 越少越快 —— 正是"排队 → 一次时间片吃掉多条"的摊�
 - **不要用饱和值当运营值**：本仓库已有先例（KCP 单端点 800Hz 时 p50 69ms、p99 3.3s）。
   上表的"60%"是经验值，真实取值要在自己业务上量 p99；
 - **dispatcher 上限不随核数增长**（它是单线程）：96 核机器上单个 runtime 仍是 ~1.3M。
-  扩容只能**增加 runtime 数量**（每个 runtime 一个 dispatcher；当前配置档位 GLOBAL / SWORN = 2 个）；
+  扩容只能**增加 runtime 数量**（每个 lane 一个 dispatcher；当前内置 `CRITICAL` / `NORMAL` / `BEST_EFFORT` 3 个，下游还可通过 `ActorLane.define` 追加）；
 - 这些数是<b>空消息体 + 回环</b>下测的，且是"每消息一次调度事件"的形状。
   批量/推送场景（`single` 形状）上限更高（≈2.0M/s），但那条路要求"同一 actor 高在途"。
 
@@ -667,8 +632,8 @@ RoomEntry.submit(room.key(), r -> r.broadcast(frame));    // 扇出发生在同�
 
 **框架不提供"维度"这个概念**：按维度注册规则 + 在线表那套机制实现过又整体拆掉了
 （6 个概念 / 722 行 / 业务侧零使用，见 `actor-stateful-design.md` §25.7）。
-现在只留两个口子：`ModuleActorEntry#mailboxLifecyclePolicyOf(ActorKey)` 决定策略，
-`ModuleActorEntry#isSubjectRecyclable(long)` 回答"这个主体能不能收"。
+现在只留两个口子：`ActorTypeEntry#mailboxLifecyclePolicyOf(ActorKey)` 决定策略，
+`ActorTypeEntry#isSubjectRecyclable(long)` 回答"这个主体能不能收"。
 
 **可抄的完整示例**：`game-platform/engine-demo/src/main/java/com/zyd/game/engine/demo/actor/UserOnlineLifecycleEntry.java`
 （配 `UserOnlineQuery`）。放在 engine-demo 是有意的 —— 它是消费方示例的位置，
@@ -677,7 +642,7 @@ RoomEntry.submit(room.key(), r -> r.broadcast(frame));    // 扇出发生在同�
 ```java
 @Override
 protected ActorLifecyclePolicy mailboxLifecyclePolicyOf(ActorKey actorKey) {
-    if (!TYPE_USER.equals(actorKey.type()) || actorKey.id() == SERVER_OWNER_ID) {
+    if (!VARIANT_USER.equals(actorKey.variant()) || actorKey.id() == SERVER_OWNER_ID) {
         return ActorLifecyclePolicy.ALWAYS_ALIVE;      // 非用户维度 / 全服对象：常驻
     }
     return ActorSubjectOfflinePolicy.of("user-online", actorKey.id(), this::isSubjectRecyclable);
@@ -694,10 +659,10 @@ protected boolean isSubjectRecyclable(long subjectId) {
 | 坑 | 后果 | 判据 |
 |---|---|---|
 | `actorKey.id()` 不是主体 id（userId） | `isSubjectRecyclable` 恒 false → **永不回收**，内存只涨不降 | 接线前确认 `ActorKey` 第三段就是 userId；不是就先改 key 设计 |
-| 只配档位默认 `IDLE_*`、不写覆写 | `IDLE_*` 是"空闲多久就回收"，**完全不看在线状态** → 在线用户照样被收 | 本模块自己的 `SessionRequestLane` 用 `IDLE_30_MIN`，因为它是**无状态**通道；有状态用户 actor 不能照抄 |
+| 只配 lane 默认 `IDLE_*`、不写覆写 | `IDLE_*` 是"空闲多久就回收"，**完全不看在线状态** → 在线用户照样被收 | 本模块自己的 `SessionRequestLane` 用 `IDLE_30_MIN`，因为它是**无状态**通道；有状态用户 actor 不能照抄 |
 
-**为什么维度只能由业务声明**：`ActorKey` 的 `type` 段是业务类型不是维度，且存在
-"同 module 同 type、只有 id 语义不同"（`A:prop:123` 用户属性 vs `A:prop:0` 全服属性）——
+**为什么维度只能由业务声明**：`ActorKey` 的 `variant` 段是业务变体不是维度，且存在
+"同 actorType 同 variant、只有 id 语义不同"（`A:prop:123` 用户属性 vs `A:prop:0` 全服属性）——
 字符串段推不出来，所以只能业务在 `mailboxLifecyclePolicyOf` 里分支。
 
 **守卫**：`ActorSubjectOnlineTransitionTest`（1 条，端到端）——
@@ -707,7 +672,7 @@ protected boolean isSubjectRecyclable(long subjectId) {
 改成恒 `false` → "离线主体的 actor 必须被回收"红（对照那条先挂，说明它不空转）。
 示例侧的 `UserOnlineLifecycleEntryTest`（3 条）另做一次同样注入（恒 `true` → 2 条红）。
 
-## 六、用例（**181 条**；2026-10-21 从 21 条扩到 144 条 —— 迁移 上游工程 那 25 个用例类）
+## 六、用例（**211 条** = `default-test` 196 + `observation-enabled-test` 15；2026-12-10 复核，含新增 `ActorLaneRegistryTest` 12 条）
 
 运行：`cd game-platform/actor-virtual && mvn -B -o test`
 
@@ -744,7 +709,7 @@ inFlight）在观测关闭时**恒为 0** —— 同一个 JVM 里这两批不�
 
 | 桥（都在 `src/test/java/com/zyd/game/actor/`） | 代替什么 | 为什么不是"改成 public" |
 |---|---|---|
-| `ActorEntryTestAccess` | `ModuleActorEntry#resolveMailboxConfig(String)`（包内可见）、`#invoke`（protected）、`StatefulModuleActorEntry#invokeActor`（protected） | 前者一改就把"邮箱配置怎么算"变成对外 API；后两个是刻意的 protected（只有模块入口自己能发起关键调用） |
+| `ActorEntryTestAccess` | `ActorTypeEntry#resolveMailboxConfig(String)`（包内可见）、`#invoke`（protected）、`StatefulActorTypeEntry#invokeActor`（protected） | 前者一改就把"邮箱配置怎么算"变成对外 API；后两个是刻意的 protected（只有类型入口自己能发起关键调用） |
 | `ActorRuntimeConfigTestAccess` | `ActorRuntimeConfig#parse` / `#validateWindowFactor` / `#validateMinWindowFactor`（都包内可见） | `ActorPublicApiSurfaceTest` 存在的意义就是逼人显式决定公开面；为测试放宽生产可见性正是它要挡的 |
 | `Throws` | JUnit 4.13 的 `assertThrows` | 父 pom 钉 junit **4.12**（本模块与 上游工程 都是），4.13 的 API 在 `mvn` 下测试编译阶段就失败 |
 
@@ -755,16 +720,16 @@ inFlight）在观测关闭时**恒为 0** —— 同一个 JVM 里这两批不�
 
 | 用例 | 条数 | 守什么 |
 |---|---|---|
-| `ActorRuntimeConfigTest` | 6 | 配置解析：三个必需节点缺失必须失败、窗口倍数/模块额度非法必须失败、`<Module>` 额度覆盖按声明顺序生效 |
+| `ActorRuntimeConfigTest` | 10 | 配置解析：每个已登记 lane 缺省/重复必败、`window`/`windowFactor` 二选一、`<Type>` cap 非法/重复必败、默认配置单例加载 |
+| `ActorLaneRegistryTest` | 12 | lane 登记表：内置三个、自定义 `define` 与策略冲突/幂等、名字规则与 ≤16 字符、冻结后拒绝与可操作提示、配置与登记集合等号 |
 | `ActorRuntimeSmokeTest` | 2 | 同 key 串行 + FIFO、跨 key 并行（真 runtime，不碰 engine） |
-| `ActorPublicApiSurfaceTest` | 4 | ① 公开 API 边界冻结（见 §五）；② module-info 只导出 `com.zyd.game.actor`（见 §四·四）；③ **导出包的公开成员不得出现 internal 类型** |
-| `ActorRuntimeConfigModuleOverrideTest` | 6 | `<Module>` 覆盖：生效/默认/来源可区分 + 缺 name、额度 0、同名重复三种必须失败 |
+| `ActorPublicApiSurfaceTest` | 4 | ① 公开 API 边界冻结（含 `LanePolicy`，见 §五）；② module-info 只导出 `com.zyd.game.actor`（见 §四·四）；③ **导出包的公开成员不得出现 internal 类型** |
 | `ActorRuntimeXmlResourceTest` | 2 | classpath 上那份 `actor/actor_runtime.xml`：注释里不得出现 `--`、必须能真正解析且覆盖表自洽 |
 | `internal/ModulePermitGateTest` | 4 | **额度语义**：用尽即拒、释放后可再用、跨线程抢不超过额度、观测关闭时 `peakInFlight()` 恒为 0（见 §九·一） |
 | `internal/ActorObservationTest` | 4 | **观测开关判据**：只有字面量 `true` 才开；属性名 `com.zyd.game.actor.observe` 冻结 + 旧名兜底 |
 | `internal/ActorMailboxBackpressureTest` | 1 | **背压不变量**：有限次提交内一定会被拒、被接受的每一条都按 FIFO 执行完（见 §九·二） |
 | `internal/ActorLifecyclePolicyTest` | 10 | 生命周期策略：按 id/主体分离、入口覆盖档位默认、从 XML 解析 preset（非法名回退并 WARN） |
-| `internal/ActorManagerRoutingTest` | 7 | 按档位路由到各自 runtime、未指定档位回退 GLOBAL、邮箱容量按档位取 |
+| `internal/ActorManagerRoutingTest` | 7 | 按 lane 路由到各自 runtime、邮箱容量按 lane 取 |
 | `internal/ActorManagerRuntimeRebuildTest` | 1 | runtime 被关闭后能重建（热重载路径） |
 | `internal/ActorModuleContractTest` | 5 | 模块入口契约：同 module 可重复绑定同类型入口、拒绝跨类型接管、`ActorKey` 类型段校验 |
 | `internal/ActorModulePermitIsolationTest` | 2 | 模块额度隔离：一个模块等额度时不能饿死别的模块、单模块并发仍有上限 |
@@ -832,7 +797,7 @@ inFlight）在观测关闭时**恒为 0** —— 同一个 JVM 里这两批不�
 
 ### 九·一、观测关闭时 `peakInFlight()` 恒为 0
 
-`ModulePermitGate.tryAcquire()` 里那次峰值原子写被 `if (ActorObservation.ENABLED)` 包着 ——
+`TypePermitGate.tryAcquire()` 里那次峰值原子写被 `if (ActorObservation.ENABLED)` 包着 ——
 **观测没开就不做**（热路径省一次原子写）。所以：
 
 - `inFlight()` **永远准**（它只是算 `max - availablePermits`）；

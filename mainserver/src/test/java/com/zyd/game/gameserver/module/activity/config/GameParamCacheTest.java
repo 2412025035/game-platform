@@ -124,6 +124,10 @@ public class GameParamCacheTest {
         RuntimeException failure;
         int reads;
 
+        void set(long value) {
+            version = value;
+        }
+
         long getAsLong() {
             reads++;
             if (failure != null) {
@@ -203,5 +207,37 @@ public class GameParamCacheTest {
         assertEquals("没有版本行时退化为每次都拉全表（迁移期旧表不能永久停在第一版）", 2, cache.reloadCount());
         assertEquals(0, cache.skippedRounds());
         assertEquals(-1, cache.loadedVersion());
+    }
+
+    @Test
+    public void onLoadedRunsAfterEachSuccessfulLoadButNotWhenSkipped() {
+        FakeStore store = new FakeStore();
+        store.set("activity", "openCost", "200");
+        FakeVersion version = new FakeVersion();
+        int[] calls = {0};
+        GameParamCache cache = new GameParamCache(store, "dev", version::getAsLong, () -> calls[0]++);
+
+        cache.reload();
+        assertEquals("首次加载后回调一次", 1, calls[0]);
+
+        version.set(version.getAsLong() + 1);
+        cache.reloadIfChanged();
+        assertEquals("版本变了、真的重读后回调", 2, calls[0]);
+
+        cache.reloadIfChanged();
+        assertEquals("版本没变、跳过全表的轮不回调", 2, calls[0]);
+    }
+
+    @Test
+    public void failingOnLoadedDoesNotBreakTheSnapshot() {
+        FakeStore store = new FakeStore();
+        store.set("activity", "openCost", "200");
+        GameParamCache cache = new GameParamCache(store, "dev", null, () -> {
+            throw new IllegalStateException("桥坏了");
+        });
+
+        assertEquals(1, cache.reload());
+        assertEquals("回调失败不影响本次快照", 200, cache.snapshot().intValue("activity", "openCost", -1));
+        assertTrue(cache.status().contains("onLoaded"));
     }
 }

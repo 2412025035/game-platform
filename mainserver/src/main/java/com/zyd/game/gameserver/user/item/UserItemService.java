@@ -7,13 +7,21 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Supplier;
 
+import com.zyd.game.gameserver.peer.PeerMailDeliverOperation;
 import com.zyd.game.misc.item.Item;
 import com.zyd.game.misc.item.ItemCatalog;
+import com.zyd.game.misc.item.ItemChangeReason;
 import com.zyd.game.misc.item.ItemDefine;
+import com.zyd.game.misc.item.ItemGrantPlan;
+import com.zyd.game.misc.item.ItemGrantPlanner;
 import com.zyd.game.misc.item.ItemResult;
 import com.zyd.game.misc.item.ItemStorageMode;
 import com.zyd.game.misc.item.ItemType;
+import com.zyd.game.misc.mail.MailAttachment;
+import com.zyd.game.misc.mail.MailDraft;
+import com.zyd.game.misc.mail.MailType;
 
 /**
  * <b>用户物品写入的唯一入口</b>：发放、扣减、转移；<b>先把整批校验完，再执行</b>。
@@ -29,7 +37,9 @@ import com.zyd.game.misc.item.ItemType;
  *   <li><b>审计流水</b>（{@link ItemAuditStore} / {@code user_item_ledger}）—— 只给声明
  *       {@link ItemStorageMode#LEDGER} 的物品记，回答「这条命令改了什么」。</li>
  * </ul>
- * 执行顺序：判重 → 写余额 → 记流水 → 记命令记录。失败窗口是「余额已改、记录/流水缺失」，
+ * 执行顺序：判重 → 投递溢出邮件 → 写余额 → 记流水 → 记命令记录。邮件排在余额之前，是因为
+ * 它幂等（{@code (userId, sourceCommandId)} 唯一键判重）：先写余额再投递，一旦投递失败，
+ * 重放时还没有命令记录，余额会被再加一遍。失败窗口是「余额已改、记录/流水缺失」，
  * 选它的理由见 {@code docs/config-strategy.md} 与 {@code com.zyd.game.misc.storage} 的包说明。
  *
  * <h2>判重语义</h2>
@@ -40,6 +50,21 @@ import com.zyd.game.misc.item.ItemType;
  * <h2>为什么必须「先校验后执行」</h2>
  * 一批奖励里第三个物品没定义时，前两个已经写进库了 —— 调用方看到失败就重试，
  * 于是前两个又被发一遍。先把整批校验完，能保证「校验失败 = 一个字节都没写」。
+ *
+ * <h2>上限与溢出策略（2026-12-11 接入运行期）</h2>
+ * 上限判断不再写在本类里，而是交给 {@link ItemGrantPlanner}：它按定义声明的
+ * {@link ItemDefine#overflow()} 算出「实发多少、溢出多少、去向哪里」，本类只负责按结果写入。
+ * 能落地的策略是 {@code clamp}（截断后继续）、{@code convert}（折算后继续）与
+ * {@code mail}（溢出部分投进邮箱，2026-12-11 接入）：<b>配置要求转邮件时，宁可不发，
+ * 也不静默截断丢掉玩家的东西</b> —— 本进程没有邮箱时 {@code mail} 物品照旧不落地，
+ * 因为「该发的没到账、邮箱里也没有」比整件不发更糟。{@code reject} 只跳过这一件。
+ * 同一命令里其它物品照常发放，一件都没落地（也没有邮件投递）时才回 {@link ItemResult#EXCEED_LIMIT}。
+ *
+ * <p><b>溢出必留记录</b>（2026-12-11 裁决 4）：截断 / 拒收 / 折算余数都写进
+ * {@code user_item_ledger}，<b>与物品形态无关</b> —— 只记形态 L 等于对最常截断的货币、
+ * 道具没有记录。命令里本来就有审计物品时，溢出行与普通行按（类型, 定义 id）合并成同一行
+ * （唯一键不允许一条命令对一项有两行）；一个审计物品都没有时走
+ * {@link ItemAuditStore#recordOverflow}。
  *
  * <h2>并发</h2>
  * 无状态（只持注入的目录与存储），可跨线程共享；但<b>一次 {@link ItemChangeContext}
@@ -57,9 +82,29 @@ public final class UserItemService {
     /** 命令记录（判重）；{@code null} = 不做判重（只用于用例 / 无物品库的演算）。 */
     private final ItemCommandRecordStore commandStore;
 
+    /**
+     * 溢出转邮件的投递口；{@code null} = 本进程没有邮箱（{@code mail} 策略的物品照旧不落地）。
+     *
+     * <p><b>为什么要一个取值器而不是直接持有服务</b>：邮箱在启动链后段才装（它依赖本服务），
+     * 构造时还拿不到；用 {@code Supplier} 每次写时解析，就不会把「谁先初始化」变成隐性前置条件。
+     */
+    private final Supplier<Optional<PeerMailDeliverOperation.Delivery>> mailDelivery;
+
+    /** 溢出转邮件的标题（玩家在邮箱列表里看到的就是它）。 */
+    static final String MAIL_TITLE = "物品超上限转存";
+
+    /** 溢出转邮件的正文：附件就是该发没发的部分，正文只解释来源。 */
+    static final String MAIL_BODY = "你持有的该类物品已达上限，超出部分已转入邮箱，请及时领取。";
+
+    /**
+     * 溢出转邮件的发送人：不是人发的，但要能追到「是哪条写路径写的」
+     * （与 {@code PeriodicPublisher.SYSTEM_OPERATOR} 同一写法）。
+     */
+    static final String MAIL_OPERATOR = "system:item-overflow";
+
     /** 不做判重的构造（用例 / 演算）；生产必须传命令记录。 */
     public UserItemService(ItemCatalog catalog, ItemStore store) {
-        this(catalog, store, null, null);
+        this(catalog, store, null, null, null);
     }
 
     /**
@@ -68,16 +113,33 @@ public final class UserItemService {
      */
     public UserItemService(ItemCatalog catalog, ItemStore store, ItemAuditStore auditStore,
                            ItemCommandRecordStore commandStore) {
+        this(catalog, store, auditStore, commandStore, null);
+    }
+
+    /**
+     * @param mailDelivery 溢出转邮件的投递口取值器；{@code null} = 本进程没有邮箱
+     */
+    public UserItemService(ItemCatalog catalog, ItemStore store, ItemAuditStore auditStore,
+                           ItemCommandRecordStore commandStore,
+                           Supplier<Optional<PeerMailDeliverOperation.Delivery>> mailDelivery) {
         this.catalog = Objects.requireNonNull(catalog, "catalog");
         this.store = Objects.requireNonNull(store, "store");
         this.auditStore = auditStore;
         this.commandStore = commandStore;
+        this.mailDelivery = mailDelivery;
     }
 
     /**
      * 发放。
      *
-     * @return {@code SUCCESS} = 全部写入（或这条命令之前已经成功过）；其它 = 一项都没写
+     * <p><b>超上限不等于失败</b>：上限判断交给 {@link ItemGrantPlanner}，按定义声明的
+     * {@link ItemDefine#overflow()} 处理 —— {@code clamp} 截断后继续、{@code convert} 折算后继续、
+     * {@code mail} 溢出部分投邮箱，都回 {@code SUCCESS}；{@code reject}（以及本进程没有邮箱时的
+     * {@code mail}）只跳过这一件，同一命令里其它物品照常发放；
+     * 一件都没发出去、也没有邮件投递时回 {@code EXCEED_LIMIT}。
+     *
+     * @return {@code SUCCESS} = 按策略写入（可能截断 / 折算，或这条命令之前已经成功过）；
+     *         {@code EXCEED_LIMIT} = 一项都没写；其它 = 一项都没写
      */
     public ItemResult grant(ItemChangeContext context) {
         Objects.requireNonNull(context, "context");
@@ -91,15 +153,14 @@ public final class UserItemService {
             context.setFinished();
             return replayed;
         }
+        deliverOverflowMail(context, plan);
         for (Item item : plan.rowItems()) {
             store.add(context.userId(), item.type(), item.defineId(), item.amount());
         }
         for (ItemCommand.Delta delta : plan.deltas()) {
             store.add(context.userId(), delta.type(), delta.defineId(), delta.delta());
         }
-        if (plan.audited()) {
-            requireAuditStore().record(auditedCommand(context, plan));
-        }
+        recordAudit(context, plan, command);
         saveRecord(command);
         context.setFinished();
         return ItemResult.SUCCESS;
@@ -138,9 +199,7 @@ public final class UserItemService {
                 return ItemResult.NOT_ENOUGH;
             }
         }
-        if (plan.audited()) {
-            requireAuditStore().record(auditedCommand(context, plan));
-        }
+        recordAudit(context, plan, command);
         saveRecord(command);
         context.setFinished();
         return ItemResult.SUCCESS;
@@ -192,21 +251,18 @@ public final class UserItemService {
                     return ItemResult.NOT_ENOUGH;
                 }
             }
-            if (fromPlan.audited()) {
-                requireAuditStore().record(auditedCommand(fromContext, fromPlan));
-            }
+            recordAudit(fromContext, fromPlan, fullCommand(fromContext, fromPlan, false));
             saveRecord(fullCommand(fromContext, fromPlan, false));
         }
         if (replayResult(fullCommand(toContext, toPlan, true)) == null) {
+            deliverOverflowMail(toContext, toPlan);
             for (Item item : toPlan.rowItems()) {
                 store.add(toUserId, item.type(), item.defineId(), item.amount());
             }
             for (ItemCommand.Delta delta : toPlan.deltas()) {
                 store.add(toUserId, delta.type(), delta.defineId(), delta.delta());
             }
-            if (toPlan.audited()) {
-                requireAuditStore().record(auditedCommand(toContext, toPlan));
-            }
+            recordAudit(toContext, toPlan, fullCommand(toContext, toPlan, true));
             saveRecord(fullCommand(toContext, toPlan, true));
         }
         fromContext.setFinished();
@@ -237,24 +293,51 @@ public final class UserItemService {
     /**
      * 一次变更的执行计划：校验通过后才知道哪些项要额外记审计。
      *
-     * @param result   校验结论；不成功时其它字段为空
-     * @param rowItems 只写余额的物品（形态 R）
-     * @param deltas   余额 + 审计的物品（形态 L）；发放为正、扣减为负
+     * <p><b>为什么同时留「应发」与「实发」两份</b>：{@code rowItems} / {@code deltas} 是按溢出策略
+     * 处理后的实际写入量（{@code clamp} 会小于应发）；{@code requestedRowItems} /
+     * {@code requestedDeltas} 是命令的<b>原始意图</b>，判重身份必须用它 —— 拿实际写入量算摘要，
+     * 同一条命令重放时若余额不同就会算出不同摘要，被当成「换了载荷复用同一个 commandId」。
+     *
+     * @param result            校验结论；不成功时其它字段为空
+     * @param rowItems          实际写入余额的物品（形态 R，已按策略处理）
+     * @param deltas            实际写入余额的审计项（形态 L，已按策略处理）；发放为正、扣减为负
+     * @param requestedRowItems 应发的余额项（判重身份用）
+     * @param requestedDeltas   应发的审计项（判重身份用）
+     * @param overflows         本次要留记录的溢出计划（含命令里没有审计物品的那些）
+     * @param overflowMail      溢出转邮件的那封；{@code null} = 没有要投递的部分
+     * @param mailDrop          投递口；{@code null} = 本进程没有邮箱（此时不会有 {@code overflowMail}）
      */
-    private record Plan(ItemResult result, List<Item> rowItems, List<ItemCommand.Delta> deltas) {
+    private record Plan(ItemResult result, List<Item> rowItems, List<ItemCommand.Delta> deltas,
+                        List<Item> requestedRowItems, List<ItemCommand.Delta> requestedDeltas,
+                        List<ItemGrantPlan> overflows, MailDraft overflowMail,
+                        PeerMailDeliverOperation.Delivery mailDrop) {
+
+        static Plan rejected(ItemResult result) {
+            return new Plan(result, List.of(), List.of(), List.of(), List.of(), List.of(), null, null);
+        }
 
         boolean audited() {
             return !deltas.isEmpty();
         }
     }
 
-    /** 校验整批，并决定哪些项要记审计。 */
+    /** 校验整批，并决定哪些项要记审计、每项实发多少（溢出策略在这里生效）。 */
     private Plan plan(ItemChangeContext context, boolean grant) {
         context.checkBeforeValidate();
         Map<ItemType, Map<Integer, Long>> holdings = new HashMap<>();
         List<Item> rowItems = new ArrayList<>();
         List<ItemCommand.Delta> deltas = new ArrayList<>();
+        List<Item> requestedRowItems = new ArrayList<>();
+        List<ItemCommand.Delta> requestedDeltas = new ArrayList<>();
+        List<ItemGrantPlan> overflows = new ArrayList<>();
         ItemResult result = ItemResult.SUCCESS;
+        long applied = 0L;
+        // 溢出转邮件的投递口：**每次校验时解析**（邮箱在启动链后段才装，缓存住就把「谁先初始化」
+        // 变成隐性前置条件）。邮件领取（{@code MAIL_CLAIM}）不再转邮件：那只是把附件在邮箱里
+        // 挪来挪去（旧邮件被领走、新邮件多一封），玩家看到的东西一个没变；附件留在原邮件里、
+        // 等上限腾出来再领才是预期。
+        PeerMailDeliverOperation.Delivery mailDrop =
+                grant && !ItemChangeReason.MAIL_CLAIM.equals(context.reason()) ? resolveMailDrop() : null;
 
         for (Item item : context.mergedItems()) {
             ItemDefine define = catalog.define(item.type(), item.defineId()).orElse(null);
@@ -266,46 +349,226 @@ public final class UserItemService {
                 result = ItemResult.DEFINE_DISABLED;
                 break;
             }
-            if (define.storage() == ItemStorageMode.LEDGER) {
+            boolean ledger = define.storage() == ItemStorageMode.LEDGER;
+            if (ledger) {
                 requireAuditStore();
                 // 有审计的物品必须有判重：没有命令记录就没有「重试不重复发放」的依据。
                 requireCommandStore();
-                deltas.add(new ItemCommand.Delta(item.type(), item.defineId(),
+                requestedDeltas.add(new ItemCommand.Delta(item.type(), item.defineId(),
                         grant ? item.amount() : -item.amount()));
             } else {
-                rowItems.add(item);
+                requestedRowItems.add(item);
             }
 
-            // 余额权威：上限与「够不够」都读余额表。
-            if (grant) {
-                if (!define.limited()) {
-                    continue;
-                }
-                long current = currentOf(context.userId(), item, holdings);
-                if (current > define.maxAmount() - item.amount()) {
-                    result = ItemResult.EXCEED_LIMIT;
-                    break;
-                }
-            } else {
-                long current = currentOf(context.userId(), item, holdings);
-                if (current < item.amount()) {
+            // 余额权威：上限、溢出、「够不够」都读余额表。
+            if (!grant) {
+                if (currentOf(context.userId(), item, holdings) < item.amount()) {
                     result = ItemResult.NOT_ENOUGH;
                     break;
                 }
+                applied += recordApplied(item.type(), item.defineId(), -item.amount(), ledger,
+                        rowItems, deltas, holdings);
+                continue;
+            }
+            // 不限上限的物品不读余额表（读它只为算上限，这里没有上限可算）：持有量按 0 传，
+            // 纯函数对「不限上限」的定义本来也用不到它。
+            long current = define.limited() ? currentOf(context.userId(), item, holdings) : 0L;
+            // 纯函数算「实发 / 溢出 / 去向」，本类只按结果写 —— 发放点不再各写一套上限判断。
+            ItemGrantPlan grantPlan = ItemGrantPlanner.plan(define, current, item.amount());
+            if (!landable(grantPlan, mailDrop)) {
+                // 这一件不落地，但**不让同一命令里的其它物品跟着失败**（§4.2 约束 2：
+                // 整单失败是最差的结果 —— 玩家做完任务什么都没拿到，客服还得手工补）。
+                // 一件都没落地时下面统一回 EXCEED_LIMIT。
+                //
+                // 拒收要留记录（它是终局结论：「这一件不受理」）；转邮件不落地时**不记录** ——
+                // 记成 policy=mail 等于宣称已经送进邮箱，那是假账。
+                if (grantPlan.rejected()) {
+                    overflows.add(grantPlan);
+                }
+                continue;
+            }
+            if (grantPlan.hasOverflow()) {
+                // 截断 / 折算余数 / 转邮件：该发没发的部分必须有行，否则「应发 100 只到账 20」无从解释。
+                // 转邮件的那部分确实进了邮箱（写余额之前就投递），所以记 policy=mail 是真账。
+                overflows.add(grantPlan);
+            }
+            applied += recordApplied(grantPlan.type(), grantPlan.defineId(), grantPlan.granted(),
+                    ledger, rowItems, deltas, holdings);
+            if (grantPlan.converted() != null) {
+                applied += recordConverted(context, grantPlan.converted(), rowItems, deltas, holdings,
+                        overflows, mailDrop);
             }
         }
 
         if (!result.isSuccess()) {
-            return new Plan(result, List.of(), List.of());
+            return Plan.rejected(result);
+        }
+        long mailed = 0L;
+        for (ItemGrantPlan plan : overflows) {
+            mailed = Math.addExact(mailed, plan.mailed());
+        }
+        if (grant && applied == 0L && mailed == 0L) {
+            // 一件都没发出去（整笔拒收，或上限已满、处理之后实发是 0）：回 EXCEED_LIMIT
+            // 而不是「成功但什么都没发」—— 邮件领取靠它把附件留在箱子里「稍后再领」。
+            // 转邮件的不算「没发」：东西进了邮箱，玩家看得到、也领得到。
+            return Plan.rejected(ItemResult.EXCEED_LIMIT);
         }
         context.setValidated();
-        return new Plan(ItemResult.SUCCESS, rowItems, deltas);
+        // 没有投递口就没有邮件：此时溢出计划里不该有「已投递」的部分（下面按 landable 已挡过，
+        // 折算目标那一层见 {@link #recordConverted}）。
+        MailDraft overflowMail = mailDrop == null ? null : overflowMail(context, overflows);
+        return new Plan(ItemResult.SUCCESS, rowItems, deltas, requestedRowItems, requestedDeltas,
+                overflows, overflowMail, mailDrop);
     }
 
-    /** 读当前持有（余额表，权威）；同一条命令里同类型只读一次。 */
+    /**
+     * 这次算出来的结果，能不能在本写路径上落地。
+     *
+     * <p>{@code clamp} / {@code convert} 在纯计算里已经算完，照着写就行；{@code reject} 的语义
+     * 就是「这一件不受理」；{@code mail} 需要投递口 —— 有投递口就落地（溢出部分进邮箱），
+     * 没有投递口就不落地：<b>配置要求转邮件时，宁可不发也不静默截断</b>，
+     * 否则玩家看到的是「该发的没到账，邮箱里也没有」。
+     *
+     * <p><b>没有溢出要投递的 {@code mail} 物品照常发放</b>：只有真的溢出、需要往邮箱送的那部分
+     * 没有去处时，这一件才不落地 —— 否则「勾了超限发邮件」的普通物品会永远发不出去。
+     *
+     * <p><b>不落地只影响这一件</b>：调用方按「跳过」处理，同一命令里其它物品照常发放。
+     */
+    private static boolean landable(ItemGrantPlan plan, PeerMailDeliverOperation.Delivery mailDrop) {
+        if (plan.rejected()) {
+            return false;
+        }
+        return plan.mailed() == 0L || mailDrop != null;
+    }
+
+    /**
+     * 把「该发没发、按定义策略转邮件」的那部分投进邮箱。
+     *
+     * <p><b>为什么先投递、后写余额</b>：投递按 {@code (userId, sourceCommandId)} 唯一键判重，
+     * 重放只会命中同一封（{@code sourceCommandId} 就是本命令的 {@code changeSetId}）；
+     * 反过来（先写余额、后投递）一旦投递失败，重放时还没有命令记录，余额会被再加一遍。
+     *
+     * <p><b>失败不吞</b>：投递抛异常时余额还没写，调用方看到的是「结果未知」，
+     * 按原 {@code commandId} 重试即可（判重会闭合）—— 折成「成功但邮件没发」会丢东西。
+     */
+    private static void deliverOverflowMail(ItemChangeContext context, Plan plan) {
+        if (plan.overflowMail() == null) {
+            return;
+        }
+        plan.mailDrop().deliver(context.changeSetId(), plan.overflowMail());
+    }
+
+    /**
+     * 把溢出计划里「转邮件」的部分拼成一封邮件（一项一个附件）。
+     *
+     * <p><b>一条命令最多一封</b>：唯一键是 {@code (userId, sourceCommandId)}，同一命令投两封
+     * 会有一封被当成重复丢掉；拼成一封也正好对上「这笔发放的东西都在这里」。
+     *
+     * @return {@code null} = 没有要投递的部分
+     */
+    private static MailDraft overflowMail(ItemChangeContext context, List<ItemGrantPlan> overflows) {
+        List<MailAttachment> attachments = new ArrayList<>();
+        for (ItemGrantPlan plan : overflows) {
+            if (plan.mailed() > 0L) {
+                attachments.add(new MailAttachment(plan.type().storageName(), plan.defineId(),
+                        plan.mailed()));
+            }
+        }
+        if (attachments.isEmpty()) {
+            return null;
+        }
+        // 类型选补偿：它允许撤回（超上限转存配错时能收回），且有效期最长（30 天）。
+        MailType type = MailType.COMPENSATION;
+        long nowMs = System.currentTimeMillis();
+        return new MailDraft(context.userId(), type, MAIL_TITLE, MAIL_BODY, attachments,
+                MAIL_OPERATOR, context.reason(), nowMs, nowMs + type.defaultExpiryMs());
+    }
+
+    /** 溢出转邮件的投递口；{@code null} = 本进程没有邮箱。 */
+    private PeerMailDeliverOperation.Delivery resolveMailDrop() {
+        return mailDelivery == null ? null : mailDelivery.get().orElse(null);
+    }
+
+    /**
+     * 记一项实际写入（发放为正、扣减为负），并把持有量缓存更新到「写完之后」。
+     *
+     * <p>数量为 0 时什么都不记：截断后实发 0 的物品不该在余额表里留下一行 0。
+     *
+     * <p><b>只更新已经整表读过的类型</b>：缓存里没有这一类型，说明这条命令没读过它
+     * （不限上限的物品不读余额表）。这时把「只有本命令增量」的半张表塞进去，后面同类型的
+     * 上限判断就会拿它当持有量 —— 少算了库里的存量，凭空多发出东西。
+     *
+     * @return 实际计入持有量的数量（非负）
+     */
+    private static long recordApplied(ItemType type, int defineId, long signedDelta, boolean ledger,
+                                      List<Item> rowItems, List<ItemCommand.Delta> deltas,
+                                      Map<ItemType, Map<Integer, Long>> holdings) {
+        if (signedDelta == 0L) {
+            return 0L;
+        }
+        long amount = Math.abs(signedDelta);
+        if (ledger) {
+            deltas.add(new ItemCommand.Delta(type, defineId, signedDelta));
+        } else {
+            rowItems.add(Item.of(type, defineId, amount));
+        }
+        Map<Integer, Long> byId = holdings.get(type);
+        if (byId != null) {
+            byId.merge(defineId, signedDelta, Long::sum);
+        }
+        return amount;
+    }
+
+    /**
+     * 记一项折算得到的物品：按<b>目标自己</b>的定义再算一次上限（只算这一层，不再二次折算）。
+     *
+     * <p><b>为什么不再递归</b>：折算目标自己也溢出时继续折算，配置成环（A→B→A）就会无限展开。
+     * 所以第二层一律按截断处理 —— 目标声明的 {@code convert} 在这一层不生效；
+     * 目标声明 {@code mail} 时也只在有投递口时才算数（没邮箱就当截断，理由同上）。
+     *
+     * @return 实际计入持有量的数量
+     * @throws IllegalStateException 折算目标在目录里查不到或已停用（配置错误，不能静默吞掉）
+     */
+    private long recordConverted(ItemChangeContext context, Item converted,
+                                 List<Item> rowItems, List<ItemCommand.Delta> deltas,
+                                 Map<ItemType, Map<Integer, Long>> holdings,
+                                 List<ItemGrantPlan> overflows,
+                                 PeerMailDeliverOperation.Delivery mailDrop) {
+        ItemDefine target = catalog.define(converted.type(), converted.defineId()).orElse(null);
+        if (target == null || !target.using()) {
+            // 折算结果无处可去：静默丢掉等于把玩家的东西吃掉，所以直接报配置错误。
+            throw new IllegalStateException("物品 " + converted.summary() + " 的折算目标在定义目录里"
+                    + "查不到或已停用：convert 的 target 必须是一个可发放的定义（type="
+                    + converted.type().storageName() + ", id=" + converted.defineId() + "）");
+        }
+        boolean ledger = target.storage() == ItemStorageMode.LEDGER;
+        if (ledger) {
+            requireAuditStore();
+            requireCommandStore();
+        }
+        // 目标同样不限上限时不读余额表（与发放同一条理由）。
+        long current = target.limited() ? currentOf(context.userId(), converted, holdings) : 0L;
+        ItemGrantPlan targetPlan = ItemGrantPlanner.plan(target, current, converted.amount());
+        if (targetPlan.hasOverflow() && (targetPlan.mailed() == 0L || mailDrop != null)) {
+            // 第二层被截断（或折算目标自己配了拒收）：折算出来的东西也没全到手，同样要留记录。
+            // 目标配了转邮件而本进程没有邮箱时不记录 —— 东西没进邮箱，记 policy=mail 是假账
+            // （这一层按截断处理，与「第二层不再二次折算」同一条判据）。
+            overflows.add(targetPlan);
+        }
+        return recordApplied(targetPlan.type(), targetPlan.defineId(), targetPlan.granted(),
+                ledger, rowItems, deltas, holdings);
+    }
+
+    /**
+     * 读当前持有（余额表，权威）；同一条命令里同类型只读一次。
+     *
+     * <p><b>为什么要复制一份</b>：缓存会被「已算进去但还没落库」的增量更新（同一批里后面的物品
+     * 要按更新后的持有量算上限），而 {@link ItemStore#read} 不保证返回副本 ——
+     * 直接往它返回的表里 merge，等于把没落库的增量塞进存储。
+     */
     private long currentOf(long userId, Item item, Map<ItemType, Map<Integer, Long>> cache) {
         Map<Integer, Long> byId = cache.computeIfAbsent(item.type(),
-                type -> store.read(userId, type));
+                type -> new HashMap<>(store.read(userId, type)));
         return byId.getOrDefault(item.defineId(), 0L);
     }
 
@@ -314,11 +577,43 @@ public final class UserItemService {
         return new ItemCommand(context.changeSetId(), context.userId(), context.reason(), plan.deltas());
     }
 
-    /** 判重用的命令：<b>覆盖整条命令</b>（含形态 R 的物品），按方向补符号。 */
+    /**
+     * 记审计：<b>溢出必须留记录，与物品形态无关</b>（2026-12-11 裁决 4）。
+     *
+     * <ul>
+     *   <li>命令里有审计物品 → 照旧记它们的流水，并把溢出计划一并带上（溢出行与普通行按
+     *       （类型, 定义 id）合并成同一行，唯一键不允许一条命令对一项有两行）；</li>
+     *   <li>命令里一个审计物品都没有 → 只记溢出。这时构造不出 {@link ItemCommand}（它要求至少
+     *       一个非零增量，而溢出物品可能一件都没落地），所以走另一个入口，载荷摘要与命令记录同口径。</li>
+     * </ul>
+     *
+     * <p><b>本进程没有装配流水时跳过</b>：用例与演算没有 {@code user_item_ledger}，
+     * 那里也没有「该发没到账」的玩家要解释。
+     */
+    private void recordAudit(ItemChangeContext context, Plan plan, ItemCommand command) {
+        if (plan.audited()) {
+            requireAuditStore().record(auditedCommand(context, plan), plan.overflows());
+            return;
+        }
+        if (plan.overflows().isEmpty() || auditStore == null) {
+            return;
+        }
+        auditStore.recordOverflow(context.changeSetId(), context.userId(),
+                ItemCommandDigests.digestOf(command), context.reason(), plan.overflows());
+    }
+
+    /**
+     * 判重用的命令：<b>覆盖整条命令的原始意图</b>（含形态 R 的物品），按方向补符号。
+     *
+     * <p><b>用「应发」而不是「实发」算身份</b>：命令身份描述的是「这次要做什么」，不是结果。
+     * 拿实发算摘要，同一条命令重放时若余额变了就会算出不同摘要，被判成
+     * 「换了载荷复用同一个 commandId」而抛冲突 —— 那时玩家的东西已经发过了。
+     */
     private static ItemCommand fullCommand(ItemChangeContext context, Plan plan, boolean grant) {
-        List<ItemCommand.Delta> deltas = new ArrayList<>(plan.deltas().size() + plan.rowItems().size());
-        deltas.addAll(plan.deltas());
-        for (Item item : plan.rowItems()) {
+        List<ItemCommand.Delta> deltas = new ArrayList<>(
+                plan.requestedDeltas().size() + plan.requestedRowItems().size());
+        deltas.addAll(plan.requestedDeltas());
+        for (Item item : plan.requestedRowItems()) {
             deltas.add(new ItemCommand.Delta(item.type(), item.defineId(),
                     grant ? item.amount() : -item.amount()));
         }

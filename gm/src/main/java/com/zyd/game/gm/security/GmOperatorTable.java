@@ -147,9 +147,22 @@ public record GmOperatorTable(List<UserDetails> users, Set<String> roles,
                 defineIds.add(defineId);
             }
         }
-        if (types.isEmpty() && defineIds.isEmpty()) {
+        List<Integer> zoneIds = new ArrayList<>();
+        if (scope.zoneIds() != null) {
+            for (Integer zoneId : scope.zoneIds()) {
+                if (zoneId == null || zoneId <= 0
+                        || zoneId > com.zyd.game.misc.zone.ZoneUserIdCodec.MAX_ZONE_ID) {
+                    throw new IllegalStateException("操作员 " + username + " 的 scope.zoneIds 里有非法区号：" + zoneId
+                            + "（允许 1~" + com.zyd.game.misc.zone.ZoneUserIdCodec.MAX_ZONE_ID
+                            + "，口径同 ZoneUserIdCodec.MAX_ZONE_ID）");
+                }
+                zoneIds.add(zoneId);
+            }
+        }
+        if (types.isEmpty() && defineIds.isEmpty() && zoneIds.isEmpty()) {
             return GmSecurityProperties.ItemScope.UNRESTRICTED;
         }
-        return new GmSecurityProperties.ItemScope(List.copyOf(types), List.copyOf(defineIds));
+        return new GmSecurityProperties.ItemScope(List.copyOf(types), List.copyOf(defineIds),
+                List.copyOf(zoneIds));
     }
 }

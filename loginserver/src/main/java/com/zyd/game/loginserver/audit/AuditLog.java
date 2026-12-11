@@ -1,0 +1,66 @@
+package com.zyd.game.loginserver.audit;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * 登录网关的<b>审计日志</b>：只记录「谁、对什么动作、结果如何」，不记录凭据与个人信息。
+ *
+ * <p><b>固定字段</b>：{@code action} / {@code client} / {@code accountId} / {@code zoneId} /
+ * {@code outcome}。accountId 与 zoneId 是内部标识，可以记；token、姓名、身份证一律经
+ * {@link Redaction} 变成类型与长度。
+ *
+ * <p><b>为什么单独一个类</b>：让「能记什么」有一个集中审查点。散在各个控制器里的
+ * {@code log.info("... {}", request)} 是最容易把整个请求体（含 token）打出去的做法。
+ */
+public final class AuditLog {
+
+    private static final Logger LOG = LoggerFactory.getLogger("login.audit");
+
+    public void authSucceeded(String client, long accountId) {
+        LOG.info("action=login.auth client={} accountId={} outcome=ok", client, accountId);
+    }
+
+    public void authRejected(String client, String platform) {
+        LOG.info("action=login.auth client={} platform={} outcome=rejected", client, platform);
+    }
+
+    public void authFailed(String client, String reason) {
+        LOG.warn("action=login.auth client={} outcome=failed reason={}", client, reason);
+    }
+
+    public void chooseSucceeded(String client, long accountId, long userId, int zoneId) {
+        LOG.info("action=login.choose client={} accountId={} userId={} zoneId={} outcome=ok",
+                client, accountId, userId, zoneId);
+    }
+
+    public void chooseRejected(String client, long accountId, int zoneId, String reason) {
+        LOG.info("action=login.choose client={} accountId={} zoneId={} outcome=rejected reason={}",
+                client, accountId, zoneId, reason);
+    }
+
+    public void chooseFailed(String client, long accountId, int zoneId, String reason) {
+        LOG.warn("action=login.choose client={} accountId={} zoneId={} outcome=failed reason={}",
+                client, accountId, zoneId, reason);
+    }
+
+    public void idCardSucceeded(String client, long accountId, boolean adult) {
+        LOG.info("action=login.authIdCard client={} accountId={} adult={} outcome=ok", client, accountId, adult);
+    }
+
+    public void idCardRejected(String client, long accountId, String outcome) {
+        LOG.info("action=login.authIdCard client={} accountId={} outcome={}", client, accountId, outcome);
+    }
+
+    public void idCardFailed(String client, long accountId, String reason) {
+        LOG.warn("action=login.authIdCard client={} accountId={} outcome=failed reason={}", client, accountId, reason);
+    }
+
+    public void rateLimited(String client, String path) {
+        LOG.warn("action=rate_limit client={} path={} outcome=limited", client, path);
+    }
+
+    public void webSessionInvalid(String client) {
+        LOG.info("action=login.authIdCard client={} outcome=invalid_web_session", client);
+    }
+}

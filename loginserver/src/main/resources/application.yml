@@ -1,0 +1,80 @@
+# 登录网关进程配置。
+#
+# 只写「不配也必须能起来」的键：缺关键配置时启动失败并指名是哪一项，
+# 而不是静默降级（没有 Redis 就签不出会话；没有区服目录就选不了服）。
+# 默认只监听回环地址；对外暴露必须由部署方显式改 server.address，并在 TLS 入口之后。
+
+server:
+  address: ${LOGIN_BIND_ADDRESS:127.0.0.1}
+  port: ${LOGIN_PORT:17100}
+  shutdown: graceful
+
+spring:
+  application:
+    name: login
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+
+login:
+  session:
+    # 与游戏服的 UserConst.WEB_SESSION_OUTTIME 一致（24 小时）。
+    ttl-seconds: ${LOGIN_SESSION_TTL_SECONDS:86400}
+
+  redis:
+    # 必须叫 session：游戏服按这个名字取节点读会话（misc 的 RedisNames.SESSION）。
+    name: session
+    host: ${LOGIN_REDIS_HOST:127.0.0.1}
+    port: ${LOGIN_REDIS_PORT:6379}
+    maxTotal: ${LOGIN_REDIS_MAX_TOTAL:16}
+    maxIdle: ${LOGIN_REDIS_MAX_IDLE:8}
+    maxWaitMillis: ${LOGIN_REDIS_MAX_WAIT_MS:2000}
+    connectionTimeoutMs: ${LOGIN_REDIS_CONN_TIMEOUT_MS:2000}
+    soTimeoutMs: ${LOGIN_REDIS_SO_TIMEOUT_MS:2000}
+
+  # 区服目录。
+  # 配了 resource（资源库）时以库为准（zoneconfig / zoneunit / nodeconfig，只读、带缓存）；
+  # 没配时退回下面的静态清单 zones。
+  # MySQL 的 URL 必须带 permitMysqlScheme=true（MariaDB 驱动 3.x 起拒收 jdbc:mysql:// 前缀）。
+  resource:
+    url: ${LOGIN_RESOURCE_URL:}
+    user: ${LOGIN_RESOURCE_USER:}
+    password: ${LOGIN_RESOURCE_PASSWORD:}
+    driver: ${LOGIN_RESOURCE_DRIVER:org.mariadb.jdbc.Driver}
+    refreshMs: ${LOGIN_RESOURCE_REFRESH_MS:60000}
+
+  zones: []
+
+  # 内部契约对端：账号解析 / 建号 / 实名都在游戏服（状态所有者），网关不直连分片库。
+  account:
+    peer: ${LOGIN_ACCOUNT_PEER:}
+    token: ${LOGIN_ACCOUNT_TOKEN:}
+    deadlineMs: ${LOGIN_ACCOUNT_DEADLINE_MS:2000}
+
+  # 渠道 OAuth 校验：平台标识 → 验签端点。未列出的平台一律拒绝（fail-closed）。
+  # 请求：POST url，JSON {"token":"..."}；应答：{"code":1,"data":{"channelID":0,"thirdAccount":"..."}}
+  # 字段名与成功码是部署契约：换渠道只改配置，不改代码。
+  channel:
+    platforms: {}
+    #  sdk:
+    #    url: https://sdk.example.com/user/verifyToken/prod
+    #    connectTimeoutMs: 2000
+    #    readTimeoutMs: 5000
+    #    channelIdField: channelID
+    #    thirdAccountField: thirdAccount
+
+  # 按客户端地址的令牌桶限流。默认关闭；多实例 / 公网入口必须打开。
+  # trust-forwarded-for 只能在网关位于受信反向代理之后时打开，否则客户端可伪造来源地址。
+  rateLimit:
+    enabled: ${LOGIN_RATE_LIMIT_ENABLED:false}
+    permitsPerSecond: ${LOGIN_RATE_LIMIT_PER_SECOND:20}
+    maxClients: ${LOGIN_RATE_LIMIT_MAX_CLIENTS:10000}
+    trustForwardedFor: ${LOGIN_RATE_LIMIT_TRUST_XFF:false}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never

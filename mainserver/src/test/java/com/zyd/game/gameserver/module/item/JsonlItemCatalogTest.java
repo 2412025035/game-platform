@@ -6,6 +6,11 @@ import com.zyd.game.gameserver.module.item.stuff.StuffCatalog;
 import com.zyd.game.gameserver.module.item.stuff.StuffConfig;
 import com.zyd.game.config.runtime.LoadedTable;
 import com.zyd.game.misc.item.ItemDefine;
+import com.zyd.game.misc.item.ItemGrantPlan;
+import com.zyd.game.misc.item.ItemGrantPlanner;
+import com.zyd.game.misc.item.ItemOverflowPolicy;
+import com.zyd.game.misc.item.ItemRef;
+import com.zyd.game.misc.item.ItemStorageMode;
 import com.zyd.game.misc.item.ItemType;
 import org.junit.After;
 import org.junit.Before;
@@ -73,6 +78,18 @@ public class JsonlItemCatalogTest {
         StuffCatalog.install(stuff(
                 new StuffConfig(2500001L, "牧草", true, 9999),
                 new StuffConfig(2500002L, "旧材料", false, 0)));
+    }
+
+    @Test
+    public void 货币声明为ledger形态材料仍是row() {
+        installDefaults();
+
+        assertEquals("货币要能追扣到负数、能逐条解释，是流水物品",
+                ItemStorageMode.LEDGER, JsonlItemCatalog.INSTANCE
+                        .define(ItemType.CURRENCY, 1101001).orElseThrow().storage());
+        assertEquals("材料没有审计需求：只写余额",
+                ItemStorageMode.ROW, JsonlItemCatalog.INSTANCE
+                        .define(ItemType.PROP, 2500001).orElseThrow().storage());
     }
 
     @Test
@@ -155,6 +172,78 @@ public class JsonlItemCatalogTest {
             assertTrue(e.getMessage(), e.getMessage().contains("currency"));
             assertTrue(e.getMessage(), e.getMessage().contains("还没有装载"));
         }
+    }
+
+    @Test
+    public void 勾了超出上限发邮件的货币读出MAIL策略() {
+        installDefaults();
+
+        ItemDefine define = JsonlItemCatalog.INSTANCE.define(ItemType.CURRENCY, 1101002).orElseThrow();
+
+        assertEquals("有上限 + 勾了发邮件 = 溢出转邮件",
+                ItemOverflowPolicy.MAIL, define.overflow().policy());
+        assertTrue("运行期要能按这个策略算出「溢出转邮箱」",
+                ItemGrantPlanner.plan(define, 100L, 5L).mailed() == 5L);
+    }
+
+    @Test
+    public void 没勾发邮件的货币读出CLAMP策略() {
+        CurrencyCatalog.install(currencies(
+                new CurrencyConfig(1101004L, "有上限但不发邮件", 1, true, 0, 100, false, false)));
+
+        ItemDefine define = JsonlItemCatalog.INSTANCE.define(ItemType.CURRENCY, 1101004).orElseThrow();
+
+        assertEquals(ItemOverflowPolicy.CLAMP, define.overflow().policy());
+    }
+
+    @Test
+    public void 不限上限却勾了发邮件时按截断处理() {
+        // 表里有这种行（limit=0 且 sendMail=1）：不限上限永远不会溢出，勾选不生效。
+        // 映射必须退化成 CLAMP —— 否则 ItemDefine 构造期那条「不限就别配策略」会让整份配置起不来。
+        CurrencyCatalog.install(currencies(
+                new CurrencyConfig(1101005L, "不限上限却勾发邮件", 1, true, 0, 0, true, false)));
+
+        ItemDefine define = JsonlItemCatalog.INSTANCE.define(ItemType.CURRENCY, 1101005).orElseThrow();
+
+        assertFalse(define.limited());
+        assertEquals(ItemOverflowPolicy.CLAMP, define.overflow().policy());
+    }
+
+    @Test
+    public void 溢出策略列可以声明整笔拒收() {
+        CurrencyCatalog.install(currencies(
+                new CurrencyConfig(1101006L, "溢出拒收", 1, true, 0, 100, false, false,
+                        "reject", "", 0L)));
+
+        ItemDefine define = JsonlItemCatalog.INSTANCE.define(ItemType.CURRENCY, 1101006).orElseThrow();
+
+        assertEquals("配置写了 reject 就以新列为准，不再按「没勾发邮件 = 截断」推断",
+                ItemOverflowPolicy.REJECT, define.overflow().policy());
+        ItemGrantPlan plan = ItemGrantPlanner.plan(define, 100L, 5L);
+        assertTrue(plan.rejected());
+        assertEquals("拒收是一件都不发", 0L, plan.granted());
+        assertEquals(5L, plan.overflow());
+    }
+
+    @Test
+    public void 溢出策略列可以声明折算目标与比例() {
+        CurrencyCatalog.install(currencies(
+                new CurrencyConfig(1101007L, "溢出折算", 1, true, 0, 100, false, false,
+                        "convert", "currency.1101001", 10L),
+                new CurrencyConfig(1101001L, "铜钱", 1, true, 0, 0, false, false)));
+
+        ItemDefine define = JsonlItemCatalog.INSTANCE.define(ItemType.CURRENCY, 1101007).orElseThrow();
+
+        assertEquals(ItemOverflowPolicy.CONVERT, define.overflow().policy());
+        assertEquals(new ItemRef(ItemType.CURRENCY, 1101001), define.overflow().target());
+        assertEquals(10L, define.overflow().ratio());
+
+        ItemGrantPlan plan = ItemGrantPlanner.plan(define, 100L, 15L);
+        assertEquals("上限已满：15 件全部是溢出", 15L, plan.overflow());
+        assertEquals(ItemType.CURRENCY, plan.converted().type());
+        assertEquals(1101001, plan.converted().defineId());
+        assertEquals("10:1 折算：15 件换 1 件，余 5 截断", 1L, plan.converted().amount());
+        assertEquals(5L, plan.convertedRemainder());
     }
 
     @Test

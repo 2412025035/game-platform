@@ -603,6 +603,24 @@ java -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 -cp <misc+data-support+驱�
 
 （也支持 `--since-ms=<ms> --until-ms=<ms>` 显式指定闭区间时间戳；只允许对 `retrySafeWithSameId=true` 的命令按**原 `commandId`** 重试，对 `ANOMALY_LEDGER_WITHOUT_COMMAND` / `MISMATCH_*` 严禁盲目重试。）
 
+**它查不出的一件事：崩溃后的重复发放（2026-12-11 裁决口径）**。判重依据 `user_item_command`
+走「只追加 + 定时刷库」，刷库前进程崩溃会丢掉那一段判重依据。崩溃后同一个 `commandId` 重放
+**不撞唯一键、也不留冲突记录** —— 所以对账 CLI 结构上**发现不了**这类重复：它比对的是
+「有命令但没结果」那类缺失 / 未决 / 异常，而重复发放的表现恰恰是「处处对得上，只是余额多了」。
+因此：
+
+- **非正常停机之后**（OOM、`kill -9`、断电，而不是正常 `stop`）在对该服恢复发放之前，
+  必须做一次人工比对：按 `commandId` / 时间窗把业务侧记录（工单、`gm_item_command` 的受理时刻与操作员）
+  与 `user_item` 当前余额逐条对齐，差额就是疑似重复发放的累计量，把它写进事故记录；
+- **客服补发前先比对余额与业务记录**：玩家报「没收到」时，先看 `user_item` 余额是否已到位
+  （读值已含在途变更），再看 `user_item_command` 里有没有该 `commandId`。两者都在 ⇒ **不补发**，
+  改查客户端 / 邮件领取路径；只有「记录有、余额没到」才补发；
+- 补发**沿用原 `commandId`**（能重试的走 `/retry`），绝不新开 id —— 新 id 会把重复发放变成
+  两笔各自合法的账，事后无法区分是有意补发还是崩溃重放。
+
+正常 `stop` 关服会走关服兜底刷库，不产生这个窗口。**「重启」和「崩溃」必须分开对待**，
+是本步骤的前提：把两者混为一谈，就等于默认「重启一定丢判重依据」，会对正常运维做无谓的比对。
+
 产物怎么生成、为什么只校验业务需要的字段，见
 `mainserver/docs/own-engine-deployment.md` §4.4 与 `docs/config-strategy.md` §8.2。
 
@@ -685,8 +703,14 @@ java -cp "<同上>" com.zyd.game.config.export.ParamPublishMain `
 
 ### 3.5b actor 运行时配置（`actor/actor_runtime.xml`，随包发布）
 
-文件在 classpath 的 `actor/actor_runtime.xml`，**启动时加载一次、运行期只读**；
-缺失、结构错误或语义非法都**直接启动失败**（不静默兜底），所以它必须随 jar 一起发布。
+文件在 classpath 的 `actor/actor_runtime.xml`（`actor-pool` 为 `actor-pool/actor_runtime.xml`），
+**启动时加载一次、运行期只读**；结构错误或语义非法都**直接启动失败**（不静默兜底）。
+
+- **模块自带默认值 + 消费方覆盖**（2026-12-10 变更）：`actor-virtual` / `actor-pool` 在各自
+  `src/main/resources` 下自带一份合法默认值（不含 `<Type>`）；业务模块（如 `engine` / `crossserver`）
+  在自己的 `src/main/resources` 放同名文件即可覆盖。
+- **哪份生效看启动日志**：加载前会枚举 classpath 上全部副本 —— 1 份打 INFO
+  （`<ActorRuntimeConfig> config source: <url>`），多于 1 份打 WARN 并列出全部 URL（第一份生效，其余被遮蔽）。
 
 ```xml
 <ActorRuntimeConfig>
@@ -708,11 +732,18 @@ java -cp "<同上>" com.zyd.game.config.export.ParamPublishMain `
 > 注：`actor-pool`（线程池版）的 `<Common>` 还接受 `sharedWorkerPoolSize` / `sharedWorkerQueueCapacity`（共享工作池）；
 > 游戏服使用的 `actor-virtual` 只有 `readyQueueCapacity` 一个属性。
 
-**lane 不能由配置指定**：`<Type>` 只有 `name` / `cap` 两个属性，没有 `lane`；lane 只能在代码里
-（`ActorTypeEntry` 构造器）声明 —— 写 `lane="..."` 会按未知属性启动失败。理由：lane 决定的是
-「这段代码愿意占哪一档资源」，改它等于改服务的资源契约，不该由一份 XML 决定。
+**lane 语义由代码决定，配置只给容量（2026-12-10 开放下游扩展）**：
 
-**随包默认取值**（`engine/src/main/resources/actor/actor_runtime.xml`）：
+- `<Type>` 只有 `name` / `cap` 两个属性，没有 `lane`；lane 只能在代码里（`ActorTypeEntry` 构造器）声明 ——
+  写 `lane="..."` 会按未知属性启动失败。
+- 除了内置的 `CRITICAL` / `NORMAL` / `BEST_EFFORT`，应用可以追加自己的 lane（三件套缺一不可）：
+  1. 在入口类静态初始化块里调用 `ActorLane.define("MAIL", LanePolicy.normal())`（必须早于任何 `Actor*` 类触发配置加载，
+     否则登记表已冻结会直接抛异常；名字必须 `[A-Z][A-Z0-9_]*` 且 ≤ 16 字符，受审计表 `Profile VARCHAR(16)` 约束）；
+  2. 在 `actor_runtime.xml` 里补一段 `<Lane name="MAIL" window="..."/>`；
+  3. 声明 `ActorTypeEntry` 时传入该 `ActorLane` 常量。
+  lane 的可丢性语义写在 `LanePolicy` 里（`critical()` / `normal()` / `bestEffort()` / `of(...)`），配置不能改。
+
+**随包默认取值**（`actor-virtual` 与 `engine` 的 `src/main/resources/actor/actor_runtime.xml`）：
 
 | lane | 窗口来源 | 12 核时的窗口 | 用在哪 |
 |---|---|---|---|
@@ -1148,6 +1179,10 @@ java -Dcom.zyd.game.params.dbProperties=<文件> ...   # 不设 = 不启用
   行为与加参数之前完全一致）；**键存在但类型不对 → 抛**（消息带 `表.键=实际值`），
   不静默退回默认值 —— 那会让「配了没生效」变成猜谜；
 - 改值不用重启：等 30 秒周期，或在目标服上敲 `reload_config`。
+- **ENV 的日志级别可热更**（2026-12-11）：`app_config` 里 `Scope='ENV'`、
+  `GroupName`=logger 名（空 = 根）、`AppKey=log.level`、值为 `TRACE/DEBUG/INFO/WARN/ERROR/FATAL/OFF/ALL`。
+  每次运营参数加载后应用到 log4j（`Configurator.setLevel`）。标了 `RestartRequired=1` 的行
+  **不**热更（只记一条 WARN，重启后生效）；非法级别名**保留当前级别**并记 WARN，不会静默降级成 DEBUG。
 
 **第一个真正被业务读的键（2026-11-29）：`item.flushIntervalMs`**
 

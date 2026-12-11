@@ -22,6 +22,9 @@
 		<var name="limit" type="int" comment="持有上限, 0 表示无上限"/>
 		<var name="sendMail" type="int" comment="超出上限是否发邮件: 0/1"/>
 		<var name="iconOnly" type="int" comment="仅显示物品图标: 0/1"/>
+		<var name="overflowPolicy" type="string" comment="溢出策略: clamp / mail / reject / convert; 留空 = 按 sendMail 推断(勾了发邮件为 mail, 否则 clamp)"/>
+		<var name="overflowTarget" type="string" comment="折算目标: currency.&lt;id&gt; 或 prop.&lt;id&gt;; 仅 overflowPolicy=convert 时填, 其余留空"/>
+		<var name="overflowRatio" type="long" comment="折算比例: 多少个溢出换 1 个目标; 仅 convert 时填且必须 &gt; 0, 其余填 0"/>
 		<var name="quality" type="int" group="c" comment="品质"/>
 		<var name="displayWeight" type="int" group="c" comment="显示权重"/>
 		<var name="effectLevel" type="int" group="c" comment="特效等级"/>

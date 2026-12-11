@@ -20,6 +20,8 @@ import com.zyd.game.misc.item.ItemResult;
 import com.zyd.game.misc.item.ItemStorageMode;
 import com.zyd.game.misc.item.ItemType;
 import com.zyd.game.misc.item.SimpleItemCatalog;
+import com.zyd.game.misc.mail.MailAttachment;
+import com.zyd.game.misc.mail.MailDraft;
 import com.zyd.game.rpc.peer.PeerCall;
 import com.zyd.game.rpc.peer.PeerCallHandler;
 import com.zyd.game.rpc.peer.PeerCallRejectedException;
@@ -27,6 +29,7 @@ import com.zyd.game.rpc.useritem.ItemGrantCodec;
 import com.zyd.game.rpc.useritem.ItemGrantReply;
 import com.zyd.game.rpc.useritem.ItemGrantRequest;
 import com.zyd.game.rpc.useritem.UserItemCalls;
+import com.zyd.game.gameserver.peer.PeerMailDeliverOperation;
 import com.zyd.game.gameserver.zone.placement.PlacementDecision;
 
 /**
@@ -183,7 +186,8 @@ public class PeerItemGrantOperationTest {
 
     @Test
     public void exceedLimitIsRejectedNotThrown() {
-        balance.put(ItemType.CURRENCY, 5, 20L);
+        // 已经顶到上限 30：截断之后一个都进不去，所以整笔拒收（还能进去一部分的情况算成功）。
+        balance.put(ItemType.CURRENCY, 5, 30L);
 
         ItemGrantReply reply = call(handlers(service, ""),
                 request("cmd-1", 7L, row("currency", 5, 20)));
@@ -192,7 +196,7 @@ public class PeerItemGrantOperationTest {
         assertEquals(ItemResult.EXCEED_LIMIT.name(), reply.resultCode());
         assertTrue("拒绝原因要给人看，实际：" + reply.message(),
                 reply.message().contains("上限") && reply.message().contains("5"));
-        assertEquals("被拒绝的命令一项都不该写", 20L, balance.amount(ItemType.CURRENCY, 5));
+        assertEquals("被拒绝的命令一项都不该写", 30L, balance.amount(ItemType.CURRENCY, 5));
         assertTrue("被拒绝的命令不记（重试可重新求值）", records.records.isEmpty());
     }
 
@@ -317,13 +321,13 @@ public class PeerItemGrantOperationTest {
 
     @Test
     public void rejectedGrantWritesNothing() {
-        balance.put(ItemType.CURRENCY, 5, 20L);
+        balance.put(ItemType.CURRENCY, 5, 30L);
 
         ItemGrantReply reply = call(handlers(service, ""),
                 request("cmd-1", 7L, row("currency", 5, 20)));
 
         assertEquals(ItemGrantReply.OUTCOME_REJECTED, reply.outcome());
-        assertEquals(20L, balance.amount(ItemType.CURRENCY, 5));
+        assertEquals(30L, balance.amount(ItemType.CURRENCY, 5));
     }
 
     @Test
@@ -332,7 +336,8 @@ public class PeerItemGrantOperationTest {
         // REJECTED 在调用方看来是「确定没执行」，会让人换 id 重发 → 重复发放。
         UserItemWriteGate neverRuns = new UserItemWriteGate(userId -> true,
                 (userId, work) -> com.zyd.game.gameserver.constant.ResultConst.SUCCESS, 30L);
-        Map<String, PeerCallHandler> handlers = PeerItemGrantOperation.bind(() -> service, "", neverRuns);
+        Map<String, PeerCallHandler> handlers = PeerItemGrantOperation.bind(() -> service, "", neverRuns,
+                userId -> true, Optional::empty);
 
         try {
             invoke(handlers, request("cmd-1", 7L, row("currency", 1, 1)), "");
@@ -350,7 +355,8 @@ public class PeerItemGrantOperationTest {
         UserItemWriteGate migrating = new UserItemWriteGate(userId -> true,
                 (userId, work) -> com.zyd.game.gameserver.constant.ResultConst.SUCCESS, 1_000L,
                 userId -> PlacementDecision.MIGRATING);
-        Map<String, PeerCallHandler> handlers = PeerItemGrantOperation.bind(() -> service, "", migrating);
+        Map<String, PeerCallHandler> handlers = PeerItemGrantOperation.bind(() -> service, "", migrating,
+                userId -> true, Optional::empty);
 
         ItemGrantReply reply = invoke(handlers, request("cmd-1", 7L, row("currency", 1, 1)), "");
 
@@ -363,13 +369,106 @@ public class PeerItemGrantOperationTest {
 
     @Test
     public void bindsOnlyTheGrantOperation() {
-        Map<String, PeerCallHandler> handlers = PeerItemGrantOperation.bind(null, "", inlineGate());
+        Map<String, PeerCallHandler> handlers = PeerItemGrantOperation.bind(null, "", inlineGate(),
+                userId -> true, Optional::empty);
 
         assertEquals("发放与快照是两个契约：绑定时不能把对方的操作也挂上", 1, handlers.size());
         assertTrue(handlers.containsKey("user.item.grant"));
         assertFalse("快照操作由 PeerItemSnapshotOperation 单独登记（它总是登记，发放只在装配成功时登记）",
                 handlers.containsKey("user.item.snapshot"));
         assertEquals(UserItemCalls.OPERATION_GRANT, PeerItemGrantOperation.OPERATION);
+    }
+
+    @Test
+    public void offlineGrantBecomesMailAndDoesNotTouchInventory() {
+        FakeMailbox mailbox = new FakeMailbox();
+
+        ItemGrantReply reply = call(handlersOffline(service, mailbox),
+                request("cmd-offline-1", 7L, row("currency", 1, 500)));
+
+        assertEquals("离线发放已完成：东西在邮箱里，等玩家领取",
+                ItemGrantReply.OUTCOME_COMMITTED, reply.outcome());
+        assertEquals(PeerItemGrantOperation.RESULT_MAILED, reply.resultCode());
+        assertTrue("说明要指出东西在哪，实际：" + reply.message(), reply.message().contains("邮件"));
+        assertTrue("离线发放不能写库存", balance.writes.isEmpty());
+        assertTrue("离线发放不产生库存命令记录", records.records.isEmpty());
+
+        MailDraft draft = mailbox.drafts.get("cmd-offline-1");
+        assertTrue("commandId 就是幂等键，邮件必须按它落库", draft != null);
+        assertEquals(7L, draft.userId());
+        assertEquals("附件要与请求逐项一致", 1, draft.attachments().size());
+        MailAttachment attachment = draft.attachments().get(0);
+        assertEquals("currency", attachment.type());
+        assertEquals(1, attachment.defineId());
+        assertEquals(500L, attachment.amount());
+        assertEquals("发送人要能追责", "alice", draft.operator());
+    }
+
+    @Test
+    public void offlineRetryDeliversOneMailOnly() {
+        FakeMailbox mailbox = new FakeMailbox();
+
+        assertEquals(ItemGrantReply.OUTCOME_COMMITTED, call(handlersOffline(service, mailbox),
+                request("cmd-offline-1", 7L, row("currency", 1, 5))).outcome());
+        ItemGrantReply retry = call(handlersOffline(service, mailbox),
+                request("cmd-offline-1", 7L, row("currency", 1, 5)));
+
+        assertEquals("重试对调用方的结论相同：资产只有一份",
+                ItemGrantReply.OUTCOME_COMMITTED, retry.outcome());
+        assertEquals(PeerItemGrantOperation.RESULT_MAILED, retry.resultCode());
+        assertEquals("同一 commandId 只入箱一次", 1, mailbox.drafts.size());
+        assertTrue("要说明判重命中，实际：" + retry.message(), retry.message().contains("未重复入箱"));
+    }
+
+    @Test
+    public void offlineGrantWithoutMailboxIsRejectedAndWritesNothing() {
+        ItemGrantReply reply = call(handlersOffline(service, null),
+                request("cmd-offline-1", 7L, row("currency", 1, 5)));
+
+        assertEquals("邮箱未启用 = 确定没执行：库存与邮箱都没写，可归档后重新受理",
+                ItemGrantReply.OUTCOME_REJECTED, reply.outcome());
+        assertEquals(PeerItemGrantOperation.RESULT_MAIL_NOT_AVAILABLE, reply.resultCode());
+        assertTrue("要说明邮件这条通道不可用，实际：" + reply.message(), reply.message().contains("邮箱"));
+        assertTrue(balance.writes.isEmpty());
+        assertTrue(records.records.isEmpty());
+    }
+
+    @Test
+    public void onlineGrantStillGoesToInventoryAndSkipsMailbox() {
+        FakeMailbox mailbox = new FakeMailbox();
+        Map<String, PeerCallHandler> handlers = PeerItemGrantOperation.bind(() -> service, "",
+                inlineGate(), userId -> true, () -> Optional.of(mailbox::deliver));
+
+        ItemGrantReply reply = call(handlers, request("cmd-1", 7L, row("currency", 1, 5)));
+
+        assertEquals(ItemGrantReply.OUTCOME_COMMITTED, reply.outcome());
+        assertEquals(ItemResult.SUCCESS.name(), reply.resultCode());
+        assertEquals(5L, balance.amount(ItemType.CURRENCY, 1));
+        assertTrue("在线用户不该收到邮件", mailbox.drafts.isEmpty());
+    }
+
+    /** 离线路径：在线判定固定为「离线」，邮件投递可注入（{@code null} = 邮箱未启用）。 */
+    private static Map<String, PeerCallHandler> handlersOffline(UserItemService service, FakeMailbox mailbox) {
+        if (mailbox == null) {
+            return PeerItemGrantOperation.bind(() -> service, "", inlineGate(), userId -> false,
+                    () -> Optional.empty());
+        }
+        return PeerItemGrantOperation.bind(() -> service, "", inlineGate(), userId -> false,
+                () -> Optional.of(mailbox::deliver));
+    }
+
+    /** 邮箱替身：按 {@code sourceCommandId} 判重（模拟 {@code user_mail.Uk_User_SourceCmd}）。 */
+    private static final class FakeMailbox {
+
+        private final Map<String, MailDraft> drafts = new LinkedHashMap<>();
+
+        Optional<Long> deliver(String sourceCommandId, MailDraft draft) {
+            if (drafts.containsKey(sourceCommandId)) {
+                return Optional.empty();
+            }
+            drafts.put(sourceCommandId, draft);
+            return Optional.of((long) drafts.size());
+        }
     }
 
     /**
@@ -388,7 +487,8 @@ public class PeerItemGrantOperationTest {
     }
 
     private static Map<String, PeerCallHandler> handlers(UserItemService service, String token) {
-        return PeerItemGrantOperation.bind(() -> service, token, inlineGate());
+        return PeerItemGrantOperation.bind(() -> service, token, inlineGate(), userId -> true,
+                Optional::empty);
     }
 
     private static ItemGrantRequest request(String commandId, long userId, ItemGrantRequest.Row... rows) {

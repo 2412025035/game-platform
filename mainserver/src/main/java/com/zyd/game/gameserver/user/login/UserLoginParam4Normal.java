@@ -1,27 +1,34 @@
 package com.zyd.game.gameserver.user.login;
 
-import com.zyd.game.base.util.DesCrypt;
-import com.zyd.game.base.util.Numbers;
-import com.zyd.game.base.util.Strings;
+import java.util.Optional;
+
 import com.zyd.game.gameserver.constant.ResultConst;
 import com.zyd.game.gameserver.user.UserResultConst;
 import com.zyd.game.gameserver.user.job.SessionHelper;
+import com.zyd.game.gameserver.user.job.SessionTokenRecord;
 import com.zyd.game.gameserver.zone.Zone;
 
-import java.io.UnsupportedEncodingException;
-import java.net.URLDecoder;
-import java.util.Base64;
-
+/**
+ * 正式登录的入参：客户端带来登录网关签发的<b>不透明会话 token</b>。
+ *
+ * <p><b>协议（2026-12-11 起）</b>：token 只是索引，本身不含用户信息：
+ * <ol>
+ *   <li>按 token 读 {@code st_{token}} → 得到 userId / accountId / ip / zoneId；</li>
+ *   <li>读 {@code si_{userId}} → 必须是同一个 token（防止旧 token 在轮换后仍然可用）；</li>
+ *   <li>两次比较都用常量时间，避免按时间差逐位猜 token。</li>
+ * </ol>
+ *
+ * <p><b>为什么不再本地解密</b>：旧方案是 DES 密文 {@code userId|ip|timestamp}，
+ * 解出来就能伪造合法值，且 token 泄漏用户 id 与 IP。新方案可撤销、可轮换，
+ * 撤销后 {@code st_} 键一删，下一次登录立即失败（见 docs/login-gateway-plan.md §5）。
+ *
+ * <p><b>有效期</b>：由 Redis TTL 强制（网关签发时设置），这里不再比较时间戳，
+ * 也不依赖客户端时钟。
+ */
 public class UserLoginParam4Normal extends UserLoginParam {
-
-	private static final String CHARACTER_ENCODING = "UTF-8";// 编码
-	// 该密钥与 web 侧 Cookie 服务的 E_KEY 常量一致
-	private static final byte[] E_KEY = new byte[] { 'a', '2', 'c', '4', '5', 'e', '7', 'x' };
 
 	private final String sessionId;
 	private long userId = -1L;
-	@SuppressWarnings("unused")
-	private long uploadTimestamp = -1L;
 
 	public UserLoginParam4Normal(String sessionId, int zoneId, boolean reconnect, String clientVersion, String deviceInfo, String os) {
 		super(zoneId, reconnect, clientVersion, deviceInfo, os);
@@ -30,32 +37,31 @@ public class UserLoginParam4Normal extends UserLoginParam {
 
 	@Override
 	public ResultConst preprocess(Zone zone) {
-		if (sessionId == null || sessionId.length() > 250) {// 避免字符串超长带来性能损耗
+		if (sessionId == null || sessionId.isBlank() || sessionId.length() > 250) {// 避免超长字符串带来性能损耗
 			return UserResultConst.PARAM_ERROR;
 		}
-		String decryptUserInfo = decrypt(sessionId);
-		if (decryptUserInfo == null) {
-			return UserResultConst.PARAM_ERROR;
-		}
-		// userid|ip|timstamp
-		String[] splitUserInfo = decryptUserInfo.split("\\|");
-		if (splitUserInfo.length < 3) {
-			return UserResultConst.PARAM_ERROR;
-		}
-		this.userId = Numbers.toLongOrZero(splitUserInfo[0]);
-		this.uploadTimestamp = Numbers.toLongOrZero(splitUserInfo[2]);
-		// 验证session会话
-		String userSessionId = SessionHelper.getUserSessionId(zone, this.userId);
-		if (userSessionId == null || !Strings.equals(sessionId, userSessionId)) {
+		Optional<SessionTokenRecord> record = SessionHelper.findSessionByToken(zone, sessionId);
+		if (record.isEmpty()) {
 			return UserResultConst.SESSION_WRONG;
 		}
-		// 「时间戳超时不让登录」（要求重新登录 web）那段校验**当前没有生效** —— 它在原实现里是
-		// 注释掉的，所以 sessionId 没有有效期：只要 web 侧那份 session 还在，多久都能换到登录。
-		// 恢复它的判据（三个常量都在 UserConst）：uploadTimestamp 与当前时间相差超过
-		// RONG_XU_PIAN_CHA（2 分钟）或早于 WEB_SESSION_OUTTIME（24 小时）→ 返回 LOGIN_OUT_DATE(2007)，
-		// 且受 ENABLE_BACK_DOOR（配置键 EnableBackdoor，缺省 false）控制是否放行。
-		// 恢复前先确认 web 侧那份 session 的真实有效期与这三个值一致，否则会把正常玩家挡在门外。
+		long tokenUserId = record.get().userId();
+		// 校验会话仍有效：si_{userId} 必须指向本 token（轮换/踢人后旧 token 立即失效）。
+		String userSessionId = SessionHelper.getUserSessionId(zone, tokenUserId);
+		if (!constantTimeEquals(sessionId, userSessionId)) {
+			return UserResultConst.SESSION_WRONG;
+		}
+		this.userId = tokenUserId;
 		return UserResultConst.SUCCESS;
+	}
+
+	/** 常量时间比较：普通 equals 会在第一个不同字符处提前返回，时间差可被利用。 */
+	private static boolean constantTimeEquals(String a, String b) {
+		if (a == null || b == null) {
+			return false;
+		}
+		return java.security.MessageDigest.isEqual(
+				a.getBytes(java.nio.charset.StandardCharsets.UTF_8),
+				b.getBytes(java.nio.charset.StandardCharsets.UTF_8));
 	}
 
 	@Override
@@ -66,19 +72,5 @@ public class UserLoginParam4Normal extends UserLoginParam {
 	@Override
 	public boolean isTest() {
 		return false;
-	}
-
-	/*
-	 * web 的加密格式如下 userid|ip|timstamp sb.append(user.getId()); sb.append('|'); sb.append(ip); sb.append('|'); sb.append(System.currentTimeMillis()); }
-	 */
-	private static String decrypt(String value) {
-		try {
-			if (Strings.isBlank(value)) return null;
-			value = URLDecoder.decode(value, CHARACTER_ENCODING);
-			byte[] data = Base64.getDecoder().decode(value.getBytes());
-			return new String(DesCrypt.decrypt(data, E_KEY));
-		} catch (UnsupportedEncodingException excp) {
-			return null;
-		}
 	}
 }
