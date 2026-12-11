@@ -86,7 +86,7 @@ public abstract class AbstractLoginRegistrar implements LoginRegisterPlan {
                 zone = ZoneService.instance.getZone(redirected);
                 if (zone != null) {
                     this.redirectedZoneId = redirected.intValue();
-                    MainLogger.defaultLog.info("<AbstractLoginRegistrar> 老区号已合服，重定向到目标区："
+                    MainLogger.userLog.info("<AbstractLoginRegistrar> 老区号已合服，重定向到目标区："
                             + "oldZoneId={} newZoneId={}", zoneId, redirected);
                 }
             }
@@ -164,7 +164,7 @@ public abstract class AbstractLoginRegistrar implements LoginRegisterPlan {
                 this.notifyRegisterFailed(resultConst.getId());
             }
         } catch (Throwable t) {
-            MainLogger.defaultLog.error("<AbstractLoginRegistrar> notifyLoginFailAndCloseSession error,session={},resultConst={},failMsg={}",
+            MainLogger.userLog.error("<AbstractLoginRegistrar> notifyLoginFailAndCloseSession error,session={},resultConst={},failMsg={}",
                     session, resultConst, failMsg, t);
         }
     }
@@ -255,7 +255,7 @@ public abstract class AbstractLoginRegistrar implements LoginRegisterPlan {
             try {
                 AccountDAO.incAccountLogin(userData.getAccountId());
             } catch (Throwable t) {
-                MainLogger.defaultLog.error("<AbstractLoginRegistrar> incAccountLogin failed, accountId={}",
+                MainLogger.userLog.error("<AbstractLoginRegistrar> incAccountLogin failed, accountId={}",
                         userData.getAccountId(), t);
             }
             // 业务接入点：登录后的行为打点 / 数据采集 / 统计上报（迁移前由四条玩法与运营统计调用组成），
@@ -266,7 +266,7 @@ public abstract class AbstractLoginRegistrar implements LoginRegisterPlan {
                     userLoginParam.isTest());
             afterLoginSuc(user, session);
         } catch (Throwable t) {
-            MainLogger.defaultLog.error("<AbstractLoginRegistrar> doRegister occur error sessionHandle={} preMachineLocationInfo={}",
+            MainLogger.userLog.error("<AbstractLoginRegistrar> doRegister occur error sessionHandle={} preMachineLocationInfo={}",
                     sessionHandle, preMachineLocationInfo, t);
             notifyLoginFailAndCloseSession(session, UserResultConst.ZONE_IS_CLOSING, translateText(UserConstTextIdHelper.LOGIN_PROMPT_ZONE_IS_CLOSING));
         }
@@ -324,10 +324,10 @@ public abstract class AbstractLoginRegistrar implements LoginRegisterPlan {
      * 内部按值摘除，重复调用返回 {@code false} 并被忽略。
      */
     public static void doCloseIOSession(com.zyd.game.engine.api.session.Session session, String reason) {
-        MainLogger.defaultLog.debug("<AbstractLoginRegistrar> start handle doCloseIOSession session={} reason={}", session, reason);
+        MainLogger.userLog.debug("<AbstractLoginRegistrar> start handle doCloseIOSession session={} reason={}", session, reason);
         handleSessionCloseListenerRelate(session, reason);
         handleUserRelate(session, reason);
-        MainLogger.defaultLog.debug("<AbstractLoginRegistrar> end handle doCloseIOSession session={} reason={}", session, reason);
+        MainLogger.userLog.debug("<AbstractLoginRegistrar> end handle doCloseIOSession session={} reason={}", session, reason);
     }
 
     private static void handleSessionCloseListenerRelate(com.zyd.game.engine.api.session.Session session, String reason) {
@@ -337,7 +337,7 @@ public abstract class AbstractLoginRegistrar implements LoginRegisterPlan {
                 sessionCloseListener.onSessionClose(session, reason);
             }
         } catch (Throwable t) {
-            MainLogger.defaultLog.error("<AbstractLoginRegistrar> handleSessionCloseListenerRelate error,session={},reason={}", session, reason, t);
+            MainLogger.userLog.error("<AbstractLoginRegistrar> handleSessionCloseListenerRelate error,session={},reason={}", session, reason, t);
         }
     }
 
@@ -352,7 +352,7 @@ public abstract class AbstractLoginRegistrar implements LoginRegisterPlan {
         // 顺序说明：摘除放在派发 UserLogoutEvent 之前，是为了让整段下线处理只有一个入口守卫；
         // 代价是事件订阅者看到用户已不在在线表里（目前两个订阅者都只用 event.user，不查在线表）。
         if (!UserManager.instance.logout(user)) {
-            MainLogger.defaultLog.warn("<AbstractLoginRegistrar> 忽略迟到或重复的会话关闭：user={} session={} reason={}",
+            MainLogger.userLog.warn("<AbstractLoginRegistrar> 忽略迟到或重复的会话关闭：user={} session={} reason={}",
                     user, session, reason);
             session.removePropValue(User.class);
             return;

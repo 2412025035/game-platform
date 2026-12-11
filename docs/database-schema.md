@@ -12,7 +12,7 @@
 | `misc` | **读 `platform_config`**（`gameplayconfig.JdbcGameplayConfigStore`，只读接口）与**写同一个库**（`JdbcGameplayConfigPublisher`，受控发布角色用）；连接由组合根注入，**本模块不建池、不声明驱动**（真实库用例要走 `-Preal-db-tests` 才把驱动放进测试作用域） |
 | `rpc-core` | **零**（只传数据，不碰库） |
 | `server-rpc` | **读写 `platform_warzone`**（`store.JdbcWarZoneStore` / `store.JdbcWarZoneRuleSource`），**只读**资源库的 `ZoneConfig` / `ZoneUnit`（`store.JdbcZoneDirectorySource`）；驱动由部署方提供，**不进 pom** |
-| `mainserver` | **通过外部的 `dbconnector` 读写外部库**（库组见 §3）；本工程没有自己的建库脚本 |
+| `mainserver` | **通过自有的 `db` 包读写外部库**（原外部 `dbconnector` 已于 2026-11-19 完全退出，含 test 作用域；库组见 §3）；本工程没有自己的建库脚本 |
 
 所以本文件覆盖两类库表：
 
@@ -42,13 +42,13 @@
 > 此前它还只是「验证建表脚本」用的空壳（只有 `db_cggame` / `library`），
 > 那种状态下**不要**拿它当「线上库的副本」做结构比对；现在本地就是唯一开发环境，不需要再连任何外部实例。
 
-## 3. 库组（`com.legacy.common.dbconnector.DbNames`）
+## 3. 库组（`com.zyd.game.gameserver.db.DbNames`）
 
 `mainserver` 用**库组名**取连接，不写死库名：
 
 | 库组常量 | 本工程用途 | 谁在用 |
 |---|---|---|
-| `RESOURCE` | 资源/配置（只读） | `MyResourceRoot` → `ResourceRoot` |
+| `RESOURCE` | 资源/配置（只读） | `MyResourceRoot` → `ResourceDbConfigLoader` |
 | `CONFIG` | 通用计数器、对象存储 | `CounterProvider`（`C_Counter`）、`objectstorage` |
 | `USER` | 用户数据、在线/登录记录、用户计数 | `UserDAO`、`UserOnlineRecordDAO`、`UserLoginRecordDAO`、`MyRequestExecutor`、`UserService` |
 | `USER_LOG` | 用户行为日志（按天分表） | `UserLogWriter` |
@@ -59,8 +59,9 @@
 | `WARZONE` | 战区级计数（**与本工程 `misc.warzone` 不是一回事**） | `CounterProvider`（`C_WarZoneCounter`） |
 | `MEMORY` / `SDK` | 本工程未使用 | — |
 
-**库组 → 物理库（host/port/账号/口令）的映射不在本仓库**：由部署方的 resource 根目录里的 `db` 定义提供
-（`DbResource` 读 `root.db`，`MyResourceRoot` 只提供 `RESOURCE` 组本身）。所以「这个库组连到哪台机器」
+**库组 → 物理库（host/port/账号/口令）的映射不在本仓库**：由部署方**资源库**里的 `resourceconf` /
+`LogicDbSource` / `PhysicalDbSource` 三张表提供（自有 `ResourceDbConfigLoader` 读出来装配成配置树，
+`MyResourceRoot` 只提供资源库连接本身）。所以「这个库组连到哪台机器」
 必须在部署环境里查，不能从 pom/源码推断。
 
 ### 3.1 命名约定（2026-11-03 用户定）
@@ -155,7 +156,8 @@ DDL 全部在 `game-platform/db/schema/` 下；这里只记「哪张表、干什
 ### 4.5 `resource`（库组 `RESOURCE`，只读）
 
 **权威结构是 `game-platform/db/schema/05-resource.schema.sql`（2026-12-02 起）**：16 张表一份最终 `CREATE`，
-由 `LocalResourceDbInitializer` 从空库建出来（§5.0）。`mainserver` 只通过 `ResourceRoot` 读配置，
+由 `LocalResourceDbInitializer` 从空库建出来（§5.0）。`mainserver` 只通过 `ResourceDbConfigLoader`
+（连接来自 `MyResourceRoot.jdbc()`）读配置，
 **不建表、不写**（心跳表 `ZoneState` / `ZonePlatformState` 除外，它们是 `REPLACE` 写入）。
 外部迁移链（`server/db/**`）只作为历史参考，不再参与建库。
 

@@ -105,6 +105,16 @@
             <artifactId>protobuf-support</artifactId>
         </dependency>
 
+        <!--
+          OpenServerMain 发布内容表快照要用产物清单的校验与打包（ConfigManifest / SnapshotZip）：
+          快照标识 = 清单 sha256、zip 必须确定性，这两条规则只能有一份实现。
+        -->
+        <dependency>
+            <groupId>com.zyd.game</groupId>
+            <artifactId>config-tables</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+
         <!-- ConfigHandshakeClient 直接拼 protobuf 动态消息（DescriptorProtos / DynamicMessage）。 -->
         <dependency>
             <groupId>com.google.protobuf</groupId>

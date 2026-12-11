@@ -51,7 +51,7 @@ public class UserMonitorHandle_Login implements UserMonitorLogType.UserMonitorHa
             UserMonitorLogBean bean = new UserMonitorLogBean(user.getId(), zone.getZoneId(), user.getIP(), logTime, UserMonitorLogType.LOGIN.typeId, opContent);
             return new UserMonitorLogBean[]{bean};
         } catch (Throwable t) {
-            MainLogger.defaultLog.error("<UserMonitorHandle_Login> log user login error! userId={}", user.getIdKey(), t);
+            MainLogger.userLog.error("<UserMonitorHandle_Login> log user login error! userId={}", user.getIdKey(), t);
             return new UserMonitorLogBean[0];
         }
     }

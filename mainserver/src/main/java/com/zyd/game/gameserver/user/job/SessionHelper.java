@@ -41,7 +41,7 @@ public class SessionHelper {
             String data = String.format(dataPattern, user.getZone().getZoneUnit().getZoneUnitId(), user.getZone().getZoneId());
             user.getZone().getRedisNode(RedisNames.SESSION).set(key, data);
 		} catch (Throwable t) {
-			MainLogger.defaultLog.error("<SessionHelper> register user location error! user={}", user, t);
+			MainLogger.userLog.error("<SessionHelper> register user location error! user={}", user, t);
 		}
 	}
 
@@ -83,7 +83,7 @@ public class SessionHelper {
             String sessionIdKey = RedisKeys.buildKey(RedisKeys.SessionNode.SESSION_ID_KEY_PREFIX, userId);
             redisNode.expire(sessionIdKey, (int) (UserConst.WEB_SESSION_OUTTIME / 1000L));
 		} catch (Throwable t) {
-			MainLogger.defaultLog.error("<SessionHelper> clear session error! user={}", user, t);
+			MainLogger.userLog.error("<SessionHelper> clear session error! user={}", user, t);
 		}
 	}
 	

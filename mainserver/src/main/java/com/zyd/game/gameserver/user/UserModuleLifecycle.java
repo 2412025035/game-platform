@@ -47,7 +47,7 @@ final class UserModuleLifecycle {
         UserAddictionKickOutScheduler.instance.init();
         ZoneOpenDayScheduler.INSTANCE.init();
         UserOfflineCacheCheckManager.INSTANCE.init();
-        MainLogger.defaultLog.info("<UserModuleLifecycle> user 模块初始化完成");
+        MainLogger.userLog.info("<UserModuleLifecycle> user 模块初始化完成");
     }
 
     /** 逆序销毁；单步失败不打断其余步骤（关服时要把能收的都释放）。 */
@@ -60,7 +60,7 @@ final class UserModuleLifecycle {
         destroyStep("UserHandler", () -> UserHandler.instance.destroy());
         destroyStep("HostPortConfig", () -> HostPortConfig.INSTANCE.destroy());
         destroyStep("UserConstTextIdHelper", () -> UserConstTextIdHelper.destroy());
-        MainLogger.defaultLog.info("<UserModuleLifecycle> user 模块销毁完成");
+        MainLogger.userLog.info("<UserModuleLifecycle> user 模块销毁完成");
     }
 
     /**
@@ -74,7 +74,7 @@ final class UserModuleLifecycle {
         try {
             step.run();
         } catch (Throwable t) {
-            MainLogger.defaultLog.error("<UserModuleLifecycle> 销毁步骤失败，继续执行后续步骤。step={}", name, t);
+            MainLogger.userLog.error("<UserModuleLifecycle> 销毁步骤失败，继续执行后续步骤。step={}", name, t);
         }
     }
 }

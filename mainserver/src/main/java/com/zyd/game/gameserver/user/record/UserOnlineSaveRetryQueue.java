@@ -119,7 +119,7 @@ public final class UserOnlineSaveRetryQueue {
         Pending previous = PENDING.get(userId);
         if (previous == null && PENDING.size() >= MAX_PENDING_USERS) {
             long dropped = DROPPED.incrementAndGet();
-            MainLogger.defaultLog.warn("<UserOnlineSaveRetryQueue> 队列已满（{} 个用户），不再接收："
+            MainLogger.userLog.warn("<UserOnlineSaveRetryQueue> 队列已满（{} 个用户），不再接收："
                     + "userId={} rows={} 原因={}（累计丢弃 {} 次）", MAX_PENDING_USERS, userId, snapshot.size(),
                     describe(cause), dropped);
             return;
@@ -216,7 +216,7 @@ public final class UserOnlineSaveRetryQueue {
             writer.write(userId, pending.accountId, pending.rows);
             if (PENDING.remove(userId, pending)) {
                 RECOVERED.incrementAndGet();
-                MainLogger.defaultLog.info("<UserOnlineSaveRetryQueue> 补写成功：userId={} rows={} 第 {} 次尝试",
+                MainLogger.userLog.info("<UserOnlineSaveRetryQueue> 补写成功：userId={} rows={} 第 {} 次尝试",
                         userId, pending.rows.size(), pending.attempts + 1);
             }
             return true;
@@ -235,7 +235,7 @@ public final class UserOnlineSaveRetryQueue {
             return;
         }
         long dropped = DROPPED.incrementAndGet();
-        MainLogger.defaultLog.warn("<UserOnlineSaveRetryQueue> 放弃补写（{}）：userId={} rows={} 已尝试 {} 次 "
+        MainLogger.userLog.warn("<UserOnlineSaveRetryQueue> 放弃补写（{}）：userId={} rows={} 已尝试 {} 次 "
                 + "原因={}（累计丢弃 {} 次；这一段日在线秒数就此丢失）", why, userId, pending.rows.size(),
                 pending.attempts, describe(pending.cause), dropped);
     }

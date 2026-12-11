@@ -100,7 +100,7 @@ public final class LocalRegisterDriver {
         try {
             validation = plan.validate(sessionHandle);
         } catch (Throwable t) {
-            MainLogger.defaultLog.error("<LocalRegisterDriver> validate error, sessionHandle={}", sessionHandle, t);
+            MainLogger.userLog.error("<LocalRegisterDriver> validate error, sessionHandle={}", sessionHandle, t);
             plan.onRejected(sessionHandle, UserResultConst.ZONE_IS_CLOSING, UserConstTextIdHelper.LOGIN_PROMPT_EXCEPTION);
             return;
         }

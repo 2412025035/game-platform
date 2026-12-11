@@ -72,7 +72,7 @@ public final class OfflineUserCacheLifecycle {
 		try {
 			user.close();
 		} catch (Throwable t) {
-			MainLogger.defaultLog.error("<OfflineUserCacheLifecycle> destroy user occur error! user={}", user, t);
+			MainLogger.userLog.error("<OfflineUserCacheLifecycle> destroy user occur error! user={}", user, t);
 		}
 	}
 }

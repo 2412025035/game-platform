@@ -14,13 +14,15 @@
   - traceId / sessionKey / msgType 是链路字段的契约名（日志收集端按这三个名字取）。
     本配置用 %notEmpty{...} 只在字段存在时才打印，避免每行多三段空括号。
   - 生产请用 -Dlog4j.configurationFile=<你的配置> 覆盖本文件（本文件是控制台友好的演示配置）。
+  - 时间戳用 %d{yyyy-MM-dd'T'HH:mm:ss.SSSXXX}（带日期与时区偏移）：只打 HH:mm:ss.SSS 时，
+    跨天的日志排不了序，出问题的时刻也没法和线上大盘对齐。
 -->
 <Configuration status="WARN">
 
     <Appenders>
         <Console name="Console" target="SYSTEM_OUT">
             <PatternLayout
-                    pattern="%d{HH:mm:ss.SSS} %-5level [%t] %logger{30}%notEmpty{ [trace=%X{traceId}]}%notEmpty{ [sess=%X{sessionKey}]}%notEmpty{ [msg=%X{msgType}]} - %msg%n"/>
+                    pattern="%d{yyyy-MM-dd'T'HH:mm:ss.SSSXXX} %-5level [%t] %logger{30}%notEmpty{ [trace=%X{traceId}]}%notEmpty{ [sess=%X{sessionKey}]}%notEmpty{ [msg=%X{msgType}]} - %msg%n"/>
         </Console>
     </Appenders>
 

@@ -5,6 +5,9 @@ target/
 # 这里再排除一次，防止误提交（万一有残留目录）
 results/
 
+# 归档仓库通过 junction 挂进工作区（指向 ../platform-results），不进本仓库
+platform-results/
+
 # IDE / 系统
 .idea/
 *.iml

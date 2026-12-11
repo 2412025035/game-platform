@@ -46,7 +46,7 @@ final class UserLaneDispatch {
         } catch (RuntimeException e) {
             // 邮箱满 / runtime 已关闭：这条任务没投出去。不重试（会把一次满邮箱变成堵死的调度线程），
             // 也不直跑（会破坏同会话 FIFO）。
-            MainLogger.defaultLog.warn("<UserLaneDispatch> 投递到会话 lane 被拒（邮箱满或 runtime 已关闭），"
+            MainLogger.userLog.warn("<UserLaneDispatch> 投递到会话 lane 被拒（邮箱满或 runtime 已关闭），"
                     + "按「没投出去」返回：userId={} sessionIdKey={} 原因={}", userId, sessionIdKey, e.toString());
             return ResultConst.EXCEPTION;
         }

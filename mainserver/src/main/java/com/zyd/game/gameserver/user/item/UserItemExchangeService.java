@@ -1,16 +1,16 @@
 package com.zyd.game.gameserver.user.item;
 
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Objects;
-import java.util.Optional;
-import java.util.regex.Pattern;
-
 import com.zyd.game.misc.item.Item;
 import com.zyd.game.misc.item.ItemCatalog;
 import com.zyd.game.misc.item.ItemChangeReason;
 import com.zyd.game.misc.item.ItemDefine;
 import com.zyd.game.misc.item.ItemResult;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.regex.Pattern;
 
 /**
  * <b>同用户兑换（扣 A 得 B）</b>：把「扣」和「发」组合成一次业务操作，<b>物品层不新增兑换代码</b>。
@@ -61,10 +61,14 @@ import com.zyd.game.misc.item.ItemResult;
  */
 public final class UserItemExchangeService {
 
-    /** 扣减命令的 id 后缀。 */
+    /**
+     * 扣减命令的 id 后缀。
+     */
     public static final String DEDUCT_SUFFIX = ":d";
 
-    /** 发放命令的 id 后缀。 */
+    /**
+     * 发放命令的 id 后缀。
+     */
     public static final String GRANT_SUFFIX = ":g";
 
     /**
@@ -74,7 +78,9 @@ public final class UserItemExchangeService {
      */
     private static final int MAX_EXCHANGE_ID_LENGTH = 64 - DEDUCT_SUFFIX.length();
 
-    /** 与 {@link ItemChangeContext} 同一字符集（它拼出来的两个 id 要能被它接受）。 */
+    /**
+     * 与 {@link ItemChangeContext} 同一字符集（它拼出来的两个 id 要能被它接受）。
+     */
     private static final Pattern EXCHANGE_ID =
             Pattern.compile("[A-Za-z0-9._:-]{1," + MAX_EXCHANGE_ID_LENGTH + "}");
 
@@ -124,6 +130,45 @@ public final class UserItemExchangeService {
     }
 
     /**
+     * 这一步早前已执行时，确认本次载荷与当时一致。
+     *
+     * <p>摘要口径必须与写路径一致（{@link UserItemService} 用的是「原始意图 + 方向补符号」），
+     * 否则「重试」会被误判成「换了载荷」。
+     */
+    private static void verifyPayload(String commandId, String exchangeId,
+                                      ItemCommandRecordStore.Record record, String digest) {
+        if (digest.equals(record.payloadDigest())) {
+            return;
+        }
+        throw new ItemCommandConflictException(commandId, "兑换单「" + exchangeId + "」的这一步"
+                + "（" + commandId + "）已经执行过，但本次载荷与当时不同：已执行="
+                + record.payloadDigest() + "，本次=" + digest
+                + "。同一个单号不能配两份清单 —— 换一个 exchangeId 重新提交");
+    }
+
+    /**
+     * 命令摘要：与写路径同口径（同一批合并后的物品，按方向补符号）。
+     */
+    private static String digestOf(long userId, List<Item> mergedItems, boolean grant) {
+        List<ItemCommand.Delta> deltas = new ArrayList<>(mergedItems.size());
+        for (Item item : mergedItems) {
+            deltas.add(new ItemCommand.Delta(item.type(), item.defineId(),
+                    grant ? item.amount() : -item.amount()));
+        }
+        return ItemCommandDigests.digestOf(userId, ItemChangeReason.EXCHANGE, deltas);
+    }
+
+    private static String requireExchangeId(String exchangeId) {
+        if (exchangeId == null || !EXCHANGE_ID.matcher(exchangeId).matches()) {
+            throw new IllegalArgumentException("exchangeId 只允许 1~" + MAX_EXCHANGE_ID_LENGTH
+                    + " 个 [A-Za-z0-9._:-]（实际「" + exchangeId + "」）：它会被拼成两条命令 id"
+                    + "（+" + DEDUCT_SUFFIX + " / +" + GRANT_SUFFIX + "），总长必须落在"
+                    + " user_item_command.CommandId 的 64 个字符内");
+        }
+        return exchangeId;
+    }
+
+    /**
      * 兑换：先扣 {@code deduct}，再发 {@code grant}。
      *
      * <p><b>可重入</b>：同一个 {@code exchangeId} 再调一次，只会补做没完成的那一步；
@@ -138,9 +183,9 @@ public final class UserItemExchangeService {
      * @param deduct     要扣的物品（至少一件）
      * @param grant      要发的物品（至少一件）
      * @return 整单结论；{@link ItemExchangeResult#nothingWritten()} 为真时一个字节都没写
-     * @throws IllegalArgumentException 参数形态不合法（调用方错误，重试无用）
+     * @throws IllegalArgumentException     参数形态不合法（调用方错误，重试无用）
      * @throws ItemCommandConflictException 同一个单号换了载荷
-     * @throws IllegalStateException 发放已记录、扣减没有（数据异常，不能重做扣减）
+     * @throws IllegalStateException        发放已记录、扣减没有（数据异常，不能重做扣减）
      */
     public ItemExchangeResult exchange(long userId, String exchangeId, List<Item> deduct,
                                        List<Item> grant) {
@@ -175,6 +220,15 @@ public final class UserItemExchangeService {
                     + " 查 user_item_command 与 user_item_ledger 人工核对");
         }
 
+        // 两侧都已记录 = 整单早前就做完了。必须在这里直接返回，**不能**再走下面的预检：
+        // 定义后来被停用、余额后来被花掉，都不该让一笔已经完成的兑换变成「扣了没发 / 不足」。
+        if (deductRecord.isPresent() && grantRecord.isPresent()) {
+            verifyPayload(deductId, base, deductRecord.get(), digestOf(userId, deductItems, false));
+            verifyPayload(grantId, base, grantRecord.get(), digestOf(userId, grantItems, true));
+            return new ItemExchangeResult(ItemExchangeResult.Outcome.COMPLETE, ItemResult.SUCCESS,
+                    ItemResult.SUCCESS);
+        }
+
         // 发放侧定义预检：配置错误（重试无用）必须在扣减之前挡住，否则扣了发不出。
         ItemResult precheck = checkGrantDefines(grantItems);
         if (!precheck.isSuccess()) {
@@ -197,12 +251,6 @@ public final class UserItemExchangeService {
                         : ItemExchangeResult.Outcome.REJECTED;
                 return new ItemExchangeResult(outcome, deductResult, null);
             }
-        }
-
-        if (grantRecord.isPresent()) {
-            verifyPayload(grantId, base, grantRecord.get(), digestOf(userId, grantItems, true));
-            return new ItemExchangeResult(ItemExchangeResult.Outcome.COMPLETE, deductResult,
-                    ItemResult.SUCCESS);
         }
 
         ItemResult grantResult = itemService.grant(grantContext);
@@ -232,42 +280,5 @@ public final class UserItemExchangeService {
             }
         }
         return ItemResult.SUCCESS;
-    }
-
-    /**
-     * 这一步早前已执行时，确认本次载荷与当时一致。
-     *
-     * <p>摘要口径必须与写路径一致（{@link UserItemService} 用的是「原始意图 + 方向补符号」），
-     * 否则「重试」会被误判成「换了载荷」。
-     */
-    private static void verifyPayload(String commandId, String exchangeId,
-                                      ItemCommandRecordStore.Record record, String digest) {
-        if (digest.equals(record.payloadDigest())) {
-            return;
-        }
-        throw new ItemCommandConflictException(commandId, "兑换单「" + exchangeId + "」的这一步"
-                + "（" + commandId + "）已经执行过，但本次载荷与当时不同：已执行="
-                + record.payloadDigest() + "，本次=" + digest
-                + "。同一个单号不能配两份清单 —— 换一个 exchangeId 重新提交");
-    }
-
-    /** 命令摘要：与写路径同口径（同一批合并后的物品，按方向补符号）。 */
-    private static String digestOf(long userId, List<Item> mergedItems, boolean grant) {
-        List<ItemCommand.Delta> deltas = new ArrayList<>(mergedItems.size());
-        for (Item item : mergedItems) {
-            deltas.add(new ItemCommand.Delta(item.type(), item.defineId(),
-                    grant ? item.amount() : -item.amount()));
-        }
-        return ItemCommandDigests.digestOf(userId, ItemChangeReason.EXCHANGE, deltas);
-    }
-
-    private static String requireExchangeId(String exchangeId) {
-        if (exchangeId == null || !EXCHANGE_ID.matcher(exchangeId).matches()) {
-            throw new IllegalArgumentException("exchangeId 只允许 1~" + MAX_EXCHANGE_ID_LENGTH
-                    + " 个 [A-Za-z0-9._:-]（实际「" + exchangeId + "」）：它会被拼成两条命令 id"
-                    + "（+" + DEDUCT_SUFFIX + " / +" + GRANT_SUFFIX + "），总长必须落在"
-                    + " user_item_command.CommandId 的 64 个字符内");
-        }
-        return exchangeId;
     }
 }

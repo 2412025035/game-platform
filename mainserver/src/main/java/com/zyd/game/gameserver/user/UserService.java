@@ -449,7 +449,7 @@ public class UserService {
 			if (resultConst.isSuccess()) {
 				return;
 			}
-			MainLogger.defaultLog.warn("<UserService> postJob2User failed user={} resultConst={}", userId, resultConst.getId());
+			MainLogger.userLog.warn("<UserService> postJob2User failed user={} resultConst={}", userId, resultConst.getId());
 			offlineExecutor.accept(userId);
 			return;
 		}

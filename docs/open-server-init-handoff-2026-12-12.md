@@ -46,7 +46,7 @@ mvn -q -o -pl ops-toolkit -am -DskipTests compile   # 退出码 0
 
 `OpenServerMain` 的 javadoc 已经 `{@link RecreateServerMain}`，但**这个类还没写**。
 所以 `mvn -pl ops-toolkit javadoc:javadoc` / 发布构建会报 `reference not found`。
-要么先建类，要么临时把三处 `@link` 改成纯文本（L65、L115、L157/165、L199、L282、L495、L681、L691、L756）。
+要么先建类，要么临时把这七处 `@link` 改成纯文本（L65、L115、L157、L165、L199、L495、L681；L282/L483/L691/L756 是纯文本，不受影响）。
 
 **建议的实现规格**（按此实现，别自由发挥）：
 
@@ -103,7 +103,7 @@ token = "recreate:" + scope + ":zone=" + zoneId + ":dbs=" + 逗号连接的待�
 ### P1 · 收敛 `scripts/init-local-db.ps1`
 
 [init-local-db.ps1](../scripts/init-local-db.ps1) 是另一套并行实现，`-Recreate` 会把 19 个库
-一次性 `DROP`（L212–L233），而且自己抄了一份库名清单与 DDL 执行顺序（L232–L252）。
+一次性 `DROP`（L212–L233），而且自己抄了一份库名清单与 DDL 执行顺序（L235–L252）。
 这正是用户说的「跑一下就把库全删掉」的风险源，且两边清单迟早不一致。
 
 建议：**删掉脚本里的建库/建表/删库逻辑**，只保留 `docker compose up` + 等健康检查，

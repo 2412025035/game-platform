@@ -7,6 +7,7 @@ import org.junit.Test;
 import java.util.HashMap;
 import java.util.Map;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
@@ -109,5 +110,32 @@ public class ConfigSnapshotSourcesTest {
         } catch (IllegalStateException e) {
             assertTrue(e.getMessage(), e.getMessage().contains("只支持 db / file"));
         }
+    }
+
+    /**
+     * 快照库连接从资源库连接推导：<b>同实例、只换库名</b>，参数段原样保留。
+     *
+     * <p>零参数启动靠的就是这条推导（本地开发不写任何 {@code -D}），推错库名的表现是
+     * 「config_snapshot 不存在」，会被误读成「表没建」。
+     */
+    @Test
+    public void snapshotUrlKeepsTheInstanceAndSwapsTheDatabase() {
+        assertEquals("jdbc:mysql://127.0.0.1:3306/platform_config?permitMysqlScheme=true",
+                ConfigSnapshotSources.platformConfigUrl(
+                        "jdbc:mysql://127.0.0.1:3306/resource?permitMysqlScheme=true"));
+        assertEquals("jdbc:mysql://db.example.com:3307/platform_config",
+                ConfigSnapshotSources.platformConfigUrl(
+                        "jdbc:mysql://db.example.com:3307/resource"));
+        assertEquals("jdbc:mysql://host:3306/platform_config?useSSL=false",
+                ConfigSnapshotSources.platformConfigUrl(
+                        "jdbc:mysql://host:3306/?useSSL=false"));
+    }
+
+    @Test
+    public void snapshotUrlIsNotGuessedFromUnknownUrlForms() {
+        assertNull("没有 // 段的形态不猜（猜错会让查询打到别的库）",
+                ConfigSnapshotSources.platformConfigUrl("jdbc:h2:mem:test"));
+        assertNull(ConfigSnapshotSources.platformConfigUrl("   "));
+        assertNull(ConfigSnapshotSources.platformConfigUrl(null));
     }
 }

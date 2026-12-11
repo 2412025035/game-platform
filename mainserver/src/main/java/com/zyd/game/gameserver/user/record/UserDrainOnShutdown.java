@@ -93,11 +93,11 @@ public final class UserDrainOnShutdown {
                 flushed++;
             } catch (Throwable t) {
                 failed++;
-                MainLogger.defaultLog.warn("<UserDrainOnShutdown> 保存失败，继续排空下一个。user={}", user, t);
+                MainLogger.userLog.warn("<UserDrainOnShutdown> 保存失败，继续排空下一个。user={}", user, t);
             }
         }
         if (timedOut) {
-            MainLogger.defaultLog.warn("<UserDrainOnShutdown> 排空超时（预算 {}ms），已处理 {}/{}，剩余未处理 {} 人",
+            MainLogger.userLog.warn("<UserDrainOnShutdown> 排空超时（预算 {}ms），已处理 {}/{}，剩余未处理 {} 人",
                     timeoutMs, index - notFlushed.size(), users.size(), notFlushed.size());
         }
         return new Result(users.size(), flushed, failed, timedOut, notFlushed);

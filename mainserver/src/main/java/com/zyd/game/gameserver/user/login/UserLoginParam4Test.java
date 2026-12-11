@@ -93,7 +93,7 @@ public class UserLoginParam4Test extends UserLoginParam {
 			long newUserId = ZoneUserIdAllocator.nextUserId(originZoneId);
 			AccountDAO.insertAccount2Zone(AccountDAO.router(), accountId, originZoneId, newUserId);
 			UserDAO.insertUserData(UserDAO.userDataCatalog(), newUserId, accountId, originZoneId);
-			MainLogger.defaultLog.info("<UserLoginParam4Test> 测试账号建号：accountId={} originZoneId={} userId={}",
+			MainLogger.userLog.info("<UserLoginParam4Test> 测试账号建号：accountId={} originZoneId={} userId={}",
 					accountId, originZoneId, newUserId);
 			return newUserId;
 		}
@@ -105,7 +105,7 @@ public class UserLoginParam4Test extends UserLoginParam {
 		if (existing.zoneId != zone.getZoneId()) {
 			// 玩家注册在别的区（同一单元）：以映射为准，并把这件事打出来 —— 否则「请求 8 区、实际落在 7 区」
 			// 只能靠猜。
-			MainLogger.defaultLog.info("<UserLoginParam4Test> 测试账号复用已有号：accountId={} 请求 zoneId={}"
+			MainLogger.userLog.info("<UserLoginParam4Test> 测试账号复用已有号：accountId={} 请求 zoneId={}"
 							+ " 但原始区号={} userId={}（同单元内以注册区为准）",
 					accountId, zone.getZoneId(), existing.zoneId, userId);
 		}

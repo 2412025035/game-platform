@@ -1,9 +1,17 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- 本机开发默认日志：控制台输出，INFO 起步。部署时用 -Dlog4j.configurationFile 覆盖。 -->
+<!--
+    本机开发默认日志：控制台输出，INFO 起步。部署时用 -Dlog4j.configurationFile 覆盖。
+
+    时间戳必须是「带日期 + 毫秒 + 时区偏移」的完整形态：只打 HH:mm:ss.SSS 时，
+    跨天的日志无法排序，出问题的时刻也无法和线上大盘（UTC）对齐。
+
+    这里保留人读格式（本机看日志的是人，不是采集器）；线上/预发布用 log4j2-prod.xml，
+    那边是给监控大盘切词的 logfmt。
+-->
 <Configuration status="WARN">
     <Appenders>
         <Console name="Console" target="SYSTEM_OUT">
-            <PatternLayout pattern="%d{HH:mm:ss.SSS} %-5level %logger{24} - %msg%n"/>
+            <PatternLayout pattern="%d{yyyy-MM-dd'T'HH:mm:ss.SSSXXX} %-5level [%thread] %logger{24} - %msg%n"/>
         </Console>
     </Appenders>
     <Loggers>

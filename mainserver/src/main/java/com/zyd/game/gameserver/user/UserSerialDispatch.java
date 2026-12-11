@@ -60,7 +60,7 @@ public final class UserSerialDispatch {
                 return UserLaneDispatch.post(lane, online.getSessionIdKey(), userId, job);
             }
         }
-        MainLogger.defaultLog.warn("<UserSerialDispatch> 没有可用的投递通道，工作未投出：userId={} laneInstalled={}",
+        MainLogger.userLog.warn("<UserSerialDispatch> 没有可用的投递通道，工作未投出：userId={} laneInstalled={}",
                 userId, lane != null);
         return ResultConst.EXCEPTION;
     }
@@ -91,7 +91,7 @@ public final class UserSerialDispatch {
         } catch (RuntimeException e) {
             // 读不到 actor 配置（例如引擎还没起）：回落到会话 lane。
             // 这里不抛：投递路径在登录/注销主链上，配置缺失不该让登录失败。
-            MainLogger.defaultLog.debug("<UserSerialDispatch> user actor 不可用，回落到会话 lane：{}", e.toString());
+            MainLogger.userLog.debug("<UserSerialDispatch> user actor 不可用，回落到会话 lane：{}", e.toString());
             return null;
         }
     }

@@ -84,7 +84,7 @@ public final class PeerAuthIdCardOperation {
     /** 契约实现（包内可见，用例可直接构造）。 */
     static final class AuthService implements AuthIdCardContract {
 
-        private final IdCardValidator validator = HttpIdCardValidator.of(MainLogger.defaultLog,
+        private final IdCardValidator validator = HttpIdCardValidator.of(MainLogger.userLog,
                 () -> ConfigCaches.common().getValueAsString(CommonConfigKeys.ID_CARD_VALIDATOR_URL.getKey()),
                 () -> ConfigCaches.common().getValueAsString(CommonConfigKeys.ID_CARD_VALIDATOR_APP_CODE.getKey()),
                 AddictionConst.ID_CARD_VALIDATOR_CACHE_SIZE);
@@ -116,7 +116,7 @@ public final class PeerAuthIdCardOperation {
                         ? validator.validate(name, idCard)
                         : ValidateResult.ID_CARD_CORRECT;
             } catch (RuntimeException e) {
-                MainLogger.defaultLog.error("<PeerAuthIdCardOperation> 身份证校验服务调用失败。accountId={}",
+                MainLogger.userLog.error("<PeerAuthIdCardOperation> 身份证校验服务调用失败。accountId={}",
                         request.accountId(), e);
                 return new AuthIdCardReply(AuthIdCardOutcome.SERVER_ERROR, false);
             }
@@ -126,7 +126,7 @@ public final class PeerAuthIdCardOperation {
             AccountDAO.insertIdCard(AccountDAO.router(), request.accountId(), name, idCard);
             // 用户行在登录时由 UserData#updateIdCard 从账号表同步（userdata 按 userId 分片，
             // 这里没有「按 accountId 找用户」的合法查询路径，不做跨分片扫描）。
-            MainLogger.defaultLog.info("<PeerAuthIdCardOperation> 实名通过：accountId={}", request.accountId());
+            MainLogger.userLog.info("<PeerAuthIdCardOperation> 实名通过：accountId={}", request.accountId());
             return new AuthIdCardReply(AuthIdCardOutcome.OK, IdCardUtil.isAdult(new java.util.Date(), idCard));
         }
 

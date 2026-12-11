@@ -1,5 +1,7 @@
 package com.zyd.game.gameserver.zone.placement;
 
+import com.zyd.game.gameserver.log.MainLogger;
+
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.Executors;
@@ -9,8 +11,6 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.LongSupplier;
-
-import com.zyd.game.gameserver.log.MainLogger;
 
 /**
  * <b>归属快照的进程级持有者</b>：定期加载、整份替换、保留上一份、给出观测读数。
@@ -32,33 +32,26 @@ import com.zyd.game.gameserver.log.MainLogger;
  */
 public final class PlacementRuntime {
 
-    private static volatile PlacementRuntime current;
-
-    /** 状态日志的最小间隔：刷新再快也不该每轮打一条。 */
+    /**
+     * 状态日志的最小间隔：刷新再快也不该每轮打一条。
+     */
     private static final long MIN_STATUS_INTERVAL_MS = 30_000L;
-
+    /**
+     * 快照年龄超过刷新间隔的这么多倍就视为「刷新停了」，状态日志升级到 WARN。
+     */
+    private static final long STALE_AGE_MULTIPLIER = 3L;
+    private static volatile PlacementRuntime current;
     private final PlacementSource source;
-
     private final long refreshIntervalMs;
-
     private final int localNodeId;
-
     private final LongSupplier clockMs;
-
-    private final Consumer<String> statusSink;
-
+    private final StatusSink statusSink;
     private final PlacementStats stats = new PlacementStats();
-
     private ScheduledExecutorService scheduler;
-
     private volatile PlacementSnapshot snapshot;
-
     private volatile String lastError = "";
-
     private volatile boolean started;
-
     private ScheduledFuture<?> refreshFuture;
-
     private ScheduledFuture<?> statusFuture;
 
     /**
@@ -66,10 +59,11 @@ public final class PlacementRuntime {
      * @param refreshIntervalMs 刷新间隔（必须为正）
      * @param localNodeId       本进程节点 id；{@code <= 0} = 未知（观测里原样打印）
      * @param clockMs           时钟（用例注入）
-     * @param statusSink        状态日志出口（不能为 {@code null}；用例可传一个收集器）
+     * @param statusSink        状态日志出口（不能为 {@code null}；用例可传一个收集器，见
+     *                          {@link #PlacementRuntime(PlacementSource, long, int, LongSupplier, Consumer)}）
      */
     public PlacementRuntime(PlacementSource source, long refreshIntervalMs, int localNodeId,
-                            LongSupplier clockMs, Consumer<String> statusSink) {
+                            LongSupplier clockMs, StatusSink statusSink) {
         this.source = Objects.requireNonNull(source, "source");
         if (refreshIntervalMs <= 0) {
             throw new IllegalArgumentException("refreshIntervalMs 必须为正：" + refreshIntervalMs);
@@ -82,11 +76,34 @@ public final class PlacementRuntime {
     }
 
     /**
-     * 生产构造：时钟用系统时间，状态日志走 {@code MainLogger}。
+     * 只关心「有输出」的出口（用例用）：丢弃异常标记，与历史签名兼容。
+     */
+    public PlacementRuntime(PlacementSource source, long refreshIntervalMs, int localNodeId,
+                            LongSupplier clockMs, Consumer<String> statusSink) {
+        this(source, refreshIntervalMs, localNodeId, clockMs, (line, abnormal) -> statusSink.accept(line));
+    }
+
+    /**
+     * 生产构造：时钟用系统时间，状态日志走 {@code MainLogger.monitorLog}。
+     *
+     * <p><b>为什么不是 {@code defaultLog}</b>：周期指标与业务事件（登录、建号、踢人、SQL）
+     * 必须分通道，否则指标每轮十几行会把真正要看的业务行淹掉；排障时也能只调
+     * {@code com.zyd.game.gameserver.log.monitor} 一个日志器。
+     *
+     * <p><b>为什么健康时是 INFO、异常才 WARN</b>：健康那行（{@code placement.abnormal=0}）是
+     * 「这一刻确实扫过」的证据，藏到 DEBUG 就等于「没异常」与「没跑」无法区分；
+     * 它不吵，是因为落在 {@code .monitor} 通道、且是单行一条 —— 生产用日志配置把它
+     * 单独接到指标文件即可，不必压级别。
      */
     public static PlacementRuntime production(PlacementSource source, long refreshIntervalMs, int localNodeId) {
         return new PlacementRuntime(source, refreshIntervalMs, localNodeId,
-                System::currentTimeMillis, MainLogger.defaultLog::info);
+                System::currentTimeMillis, (line, abnormal) -> {
+            if (abnormal) {
+                MainLogger.monitorLog.warn(line);
+            } else {
+                MainLogger.monitorLog.info(line);
+            }
+        });
     }
 
     /**
@@ -103,17 +120,29 @@ public final class PlacementRuntime {
         current = runtime;
     }
 
-    /** 当前实例；启动完成前为空。 */
+    /**
+     * 当前实例；启动完成前为空。
+     */
     public static Optional<PlacementRuntime> current() {
         return Optional.ofNullable(current);
     }
 
-    /** 拆除（幂等）。 */
+    /**
+     * 拆除（幂等）。
+     */
     public static void uninstall() {
         current = null;
     }
 
-    /** 启动：先同步加载一轮（失败也继续起），再按间隔刷新与打状态。 */
+    private static void cancel(ScheduledFuture<?> future) {
+        if (future != null) {
+            future.cancel(false);
+        }
+    }
+
+    /**
+     * 启动：先同步加载一轮（失败也继续起），再按间隔刷新与打状态。
+     */
     public void start() {
         if (started) {
             return;
@@ -134,7 +163,9 @@ public final class PlacementRuntime {
                 statusIntervalMs, statusIntervalMs, TimeUnit.MILLISECONDS);
     }
 
-    /** 停止（幂等）；停止后可以再次 {@link #start()}。 */
+    /**
+     * 停止（幂等）；停止后可以再次 {@link #start()}。
+     */
     public void stop() {
         if (!started) {
             return;
@@ -151,13 +182,9 @@ public final class PlacementRuntime {
         }
     }
 
-    private static void cancel(ScheduledFuture<?> future) {
-        if (future != null) {
-            future.cancel(false);
-        }
-    }
-
-    /** 立即刷新一轮（管理命令/用例用）。 */
+    /**
+     * 立即刷新一轮（管理命令/用例用）。
+     */
     public void refreshNow() {
         refresh();
     }
@@ -182,15 +209,23 @@ public final class PlacementRuntime {
 
     private void logStatus() {
         try {
-            statusSink.accept(PlacementReport.summary(snapshot, stats, localNodeId, clockMs.getAsLong(),
-                    snapshotAgeMs(), lastError, source.name()));
+            long nowMs = clockMs.getAsLong();
+            long ageMs = snapshotAgeMs();
+            boolean abnormal = PlacementReport.abnormalUnitCount(snapshot) > 0
+                    || !lastError.isEmpty()
+                    || ageMs < 0L
+                    || ageMs > refreshIntervalMs * STALE_AGE_MULTIPLIER;
+            statusSink.log(PlacementReport.summary(snapshot, stats, localNodeId, nowMs, ageMs,
+                    lastError, source.name()), abnormal);
         } catch (RuntimeException t) {
             // 状态日志只是观测，不能因为它失败而停掉刷新线程。
             MainLogger.defaultLog.warn("<PlacementRuntime> 状态日志输出失败（不影响刷新）", t);
         }
     }
 
-    /** 当前快照；永不返回 {@code null}（未加载时是空快照）。 */
+    /**
+     * 当前快照；永不返回 {@code null}（未加载时是空快照）。
+     */
     public PlacementSnapshot snapshot() {
         return snapshot;
     }
@@ -211,7 +246,9 @@ public final class PlacementRuntime {
         return lastError;
     }
 
-    /** 距上次成功刷新的毫秒数；{@code -1} = 还没成功加载过。 */
+    /**
+     * 距上次成功刷新的毫秒数；{@code -1} = 还没成功加载过。
+     */
     public long snapshotAgeMs() {
         PlacementSnapshot currentSnapshot = snapshot;
         if (currentSnapshot.loadedAtMs() <= 0) {
@@ -259,9 +296,21 @@ public final class PlacementRuntime {
         }
     }
 
-    /** 可读报告；{@code onlineUsersOfUnit} 返回 {@code null}/负数时显示 {@code n/a}。 */
+    /**
+     * 可读报告；{@code onlineUsersOfUnit} 返回 {@code null}/负数时显示 {@code n/a}。
+     */
     public String describe(Function<Integer, Integer> onlineUsersOfUnit) {
         return PlacementReport.describe(snapshot, stats, localNodeId, clockMs.getAsLong(),
                 snapshotAgeMs(), lastError, onlineUsersOfUnit, source.name());
+    }
+
+    /**
+     * 周期状态日志出口：{@code abnormal} 为 {@code true} 表示这一轮有值得告警的事实
+     * （异常单元 / 刷新失败 / 快照过期），实现据此决定落到哪个通道、用什么级别。
+     */
+    @FunctionalInterface
+    public interface StatusSink {
+
+        void log(String line, boolean abnormal);
     }
 }

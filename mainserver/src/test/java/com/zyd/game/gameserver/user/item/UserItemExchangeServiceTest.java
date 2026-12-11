@@ -1,19 +1,5 @@
 package com.zyd.game.gameserver.user.item;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertNull;
-import static org.junit.Assert.assertThrows;
-import static org.junit.Assert.assertTrue;
-
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Optional;
-
-import org.junit.Test;
-
 import com.zyd.game.misc.item.Item;
 import com.zyd.game.misc.item.ItemChangeReason;
 import com.zyd.game.misc.item.ItemDefine;
@@ -22,6 +8,15 @@ import com.zyd.game.misc.item.ItemResult;
 import com.zyd.game.misc.item.ItemStorageMode;
 import com.zyd.game.misc.item.ItemType;
 import com.zyd.game.misc.item.SimpleItemCatalog;
+import org.junit.Test;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+import static org.junit.Assert.*;
 
 /**
  * {@link UserItemExchangeService} 的语义：<b>扣与发是两条各自幂等的命令</b>。
@@ -36,103 +31,18 @@ import com.zyd.game.misc.item.SimpleItemCatalog;
  */
 public class UserItemExchangeServiceTest {
 
-    /** 余额表（权威）；{@code writes} 只记<b>真正生效</b>的写入。 */
-    private static final class FakeStore implements ItemStore {
-
-        private final Map<String, Long> amounts = new LinkedHashMap<>();
-
-        private final List<String> writes = new ArrayList<>();
-
-        @Override
-        public Map<Integer, Long> read(long userId, ItemType type) {
-            Map<Integer, Long> result = new LinkedHashMap<>();
-            String prefix = type.storageName() + "|";
-            amounts.forEach((key, amount) -> {
-                if (key.startsWith(prefix)) {
-                    result.put(Integer.parseInt(key.substring(prefix.length())), amount);
-                }
-            });
-            return result;
-        }
-
-        @Override
-        public void add(long userId, ItemType type, int defineId, long amount) {
-            amounts.merge(key(type, defineId), amount, Long::sum);
-            writes.add("add " + key(type, defineId) + "x" + amount);
-        }
-
-        @Override
-        public boolean subtract(long userId, ItemType type, int defineId, long amount) {
-            Long current = amounts.get(key(type, defineId));
-            if (current == null || current < amount) {
-                return false;
-            }
-            amounts.put(key(type, defineId), current - amount);
-            writes.add("subtract " + key(type, defineId) + "x" + amount);
-            return true;
-        }
-
-        void put(ItemType type, int defineId, long amount) {
-            amounts.put(key(type, defineId), amount);
-        }
-
-        long amount(ItemType type, int defineId) {
-            return amounts.getOrDefault(key(type, defineId), 0L);
-        }
-
-        int writeCount() {
-            return writes.size();
-        }
-
-        static String key(ItemType type, int defineId) {
-            return type.storageName() + "|" + defineId;
-        }
-    }
-
-    /** 命令记录：判重与结果。 */
-    private static final class FakeRecordStore implements ItemCommandRecordStore {
-
-        private final Map<String, Record> records = new LinkedHashMap<>();
-
-        @Override
-        public Optional<Record> find(long userId, String commandId) {
-            Record record = records.get(commandId);
-            return record != null && record.userId() == userId ? Optional.of(record) : Optional.empty();
-        }
-
-        @Override
-        public void save(Record record) {
-            records.put(record.commandId(), record);
-        }
-
-        @Override
-        public void saveAll(List<Record> records) {
-            records.forEach(this::save);
-        }
-
-        boolean contains(long userId, String commandId) {
-            return find(userId, commandId).isPresent();
-        }
-
-        int size() {
-            return records.size();
-        }
-    }
-
-    /** currency 1 = 金币（不限）；currency 2 = 宝石（不限）；currency 3 = 上限 5 且<b>整笔拒收</b>；prop 10 / 11（11 停用）。 */
+    /**
+     * currency 1 = 金币（不限）；currency 2 = 宝石（不限）；currency 3 = 上限 5 且<b>整笔拒收</b>；prop 10 / 11（11 停用）。
+     */
     private static final SimpleItemCatalog CATALOG = SimpleItemCatalog.of(
             ItemDefine.unlimited(ItemType.CURRENCY, 1),
             ItemDefine.unlimited(ItemType.CURRENCY, 2),
             new ItemDefine(ItemType.CURRENCY, 3, 5L, true, ItemStorageMode.ROW, ItemOverflowRule.REJECT),
             ItemDefine.unlimited(ItemType.PROP, 10),
             ItemDefine.unlimited(ItemType.PROP, 11).disabled());
-
     private final FakeStore store = new FakeStore();
-
     private final FakeRecordStore records = new FakeRecordStore();
-
     private final UserItemService itemService = new UserItemService(CATALOG, store, null, records);
-
     private final UserItemExchangeService exchange =
             new UserItemExchangeService(CATALOG, itemService, records);
 
@@ -221,6 +131,29 @@ public class UserItemExchangeServiceTest {
         assertEquals(1L, store.amount(ItemType.CURRENCY, 2));
         assertEquals(2, store.writeCount());
         assertEquals(2, records.size());
+    }
+
+    @Test
+    public void 已完成单子不会因定义后来停用而变成扣了没发() {
+        store.put(ItemType.CURRENCY, 1, 100);
+        List<Item> deduct = List.of(Item.of(ItemType.CURRENCY, 1, 100));
+        List<Item> grant = List.of(Item.of(ItemType.CURRENCY, 2, 1));
+        assertEquals(ItemExchangeResult.Outcome.COMPLETE,
+                exchange.exchange(7L, "ex-after-disable", deduct, grant).outcome());
+
+        // 发放物品在「之后」被停用（配置换了 / 服务重启加载了新目录）：同一单号重试必须仍报完成。
+        // 走预检的话会把一笔早已做完的兑换报成 DEDUCTED_ONLY，玩家会被重复要求补偿。
+        SimpleItemCatalog disabledGrant = SimpleItemCatalog.of(
+                ItemDefine.unlimited(ItemType.CURRENCY, 1),
+                ItemDefine.unlimited(ItemType.CURRENCY, 2).disabled());
+        UserItemExchangeService reloaded = new UserItemExchangeService(disabledGrant,
+                new UserItemService(disabledGrant, store, null, records), records);
+
+        ItemExchangeResult retried = reloaded.exchange(7L, "ex-after-disable", deduct, grant);
+        assertEquals(ItemExchangeResult.Outcome.COMPLETE, retried.outcome());
+        assertEquals(ItemResult.SUCCESS, retried.grant());
+        assertEquals(0L, store.amount(ItemType.CURRENCY, 1));
+        assertEquals(1L, store.amount(ItemType.CURRENCY, 2));
     }
 
     @Test
@@ -334,5 +267,92 @@ public class UserItemExchangeServiceTest {
                 () -> exchange.exchange(7L, "ex-empty-deduct", List.of(), grant));
         assertThrows(IllegalArgumentException.class,
                 () -> exchange.exchange(7L, "ex-empty-grant", deduct, List.of()));
+    }
+
+    /**
+     * 余额表（权威）；{@code writes} 只记<b>真正生效</b>的写入。
+     */
+    private static final class FakeStore implements ItemStore {
+
+        private final Map<String, Long> amounts = new LinkedHashMap<>();
+
+        private final List<String> writes = new ArrayList<>();
+
+        static String key(ItemType type, int defineId) {
+            return type.storageName() + "|" + defineId;
+        }
+
+        @Override
+        public Map<Integer, Long> read(long userId, ItemType type) {
+            Map<Integer, Long> result = new LinkedHashMap<>();
+            String prefix = type.storageName() + "|";
+            amounts.forEach((key, amount) -> {
+                if (key.startsWith(prefix)) {
+                    result.put(Integer.parseInt(key.substring(prefix.length())), amount);
+                }
+            });
+            return result;
+        }
+
+        @Override
+        public void add(long userId, ItemType type, int defineId, long amount) {
+            amounts.merge(key(type, defineId), amount, Long::sum);
+            writes.add("add " + key(type, defineId) + "x" + amount);
+        }
+
+        @Override
+        public boolean subtract(long userId, ItemType type, int defineId, long amount) {
+            Long current = amounts.get(key(type, defineId));
+            if (current == null || current < amount) {
+                return false;
+            }
+            amounts.put(key(type, defineId), current - amount);
+            writes.add("subtract " + key(type, defineId) + "x" + amount);
+            return true;
+        }
+
+        void put(ItemType type, int defineId, long amount) {
+            amounts.put(key(type, defineId), amount);
+        }
+
+        long amount(ItemType type, int defineId) {
+            return amounts.getOrDefault(key(type, defineId), 0L);
+        }
+
+        int writeCount() {
+            return writes.size();
+        }
+    }
+
+    /**
+     * 命令记录：判重与结果。
+     */
+    private static final class FakeRecordStore implements ItemCommandRecordStore {
+
+        private final Map<String, Record> records = new LinkedHashMap<>();
+
+        @Override
+        public Optional<Record> find(long userId, String commandId) {
+            Record record = records.get(commandId);
+            return record != null && record.userId() == userId ? Optional.of(record) : Optional.empty();
+        }
+
+        @Override
+        public void save(Record record) {
+            records.put(record.commandId(), record);
+        }
+
+        @Override
+        public void saveAll(List<Record> records) {
+            records.forEach(this::save);
+        }
+
+        boolean contains(long userId, String commandId) {
+            return find(userId, commandId).isPresent();
+        }
+
+        int size() {
+            return records.size();
+        }
     }
 }

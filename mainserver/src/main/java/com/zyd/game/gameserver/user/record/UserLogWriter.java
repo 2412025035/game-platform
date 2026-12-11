@@ -42,8 +42,8 @@ public class UserLogWriter {
 			throw new IllegalStateException("<UserLogWriter> 日志库组没有对应的库：group=" + DbNames.USER_LOG
 					+ " 分片键=" + dbShardingObject + "（分片键合法但库没登记，不要靠重试绕过）");
 		}
-		if (MainLogger.defaultLog.isDebugEnabled()) {
-			MainLogger.defaultLog.debug("<shard userlog {}> 玩家日志", db.getName());
+		if (MainLogger.userLog.isDebugEnabled()) {
+			MainLogger.userLog.debug("<shard userlog {}> 玩家日志", db.getName());
 		}
 		return db;
 	}
@@ -66,7 +66,7 @@ public class UserLogWriter {
             UserMonitorLogBean[] beans = UserMonitorLogType.LOGIN.monitorHandle.handle(user, paramMap);
             logging(user, beans);
 		} catch (Throwable t) {
-			MainLogger.defaultLog.error("<UserLogWriter> log user login error! userId={}", user.getIdKey(), t);
+			MainLogger.userLog.error("<UserLogWriter> log user login error! userId={}", user.getIdKey(), t);
 		}
 	}
 
@@ -77,7 +77,7 @@ public class UserLogWriter {
             UserMonitorLogBean[] beans = UserMonitorLogType.LOGIN_OUT.monitorHandle.handle(user, paramMap);
             logging(user, beans);
 		} catch (Throwable t) {
-			MainLogger.defaultLog.error("<UserLogWriter> log user logout error! userId={}", user.getIdKey(), t);
+			MainLogger.userLog.error("<UserLogWriter> log user logout error! userId={}", user.getIdKey(), t);
 		}
 	}
 

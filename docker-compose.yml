@@ -16,7 +16,10 @@ services:
       - --lower_case_table_names=1
       - --max_allowed_packet=64M
     ports:
-      - "${MYSQL_HOST_PORT:-3307}:3306"
+      # 宿主端口默认 3306（与 msWorkspaceConfig.xml 的 Resource_URL 一致）。
+      # 本机 3306 被常驻 MySQL 占住时，用 .env 或环境变量 MYSQL_HOST_PORT 换端口，
+      # 同时把 msWorkspaceConfig.xml 的 Resource_URL 改成同一个端口。
+      - "${MYSQL_HOST_PORT:-3306}:3306"
     volumes:
       - zyd-game-mysql-data:/var/lib/mysql
     healthcheck:

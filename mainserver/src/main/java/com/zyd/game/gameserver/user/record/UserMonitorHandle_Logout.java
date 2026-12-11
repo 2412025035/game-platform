@@ -24,7 +24,7 @@ public class UserMonitorHandle_Logout implements UserMonitorLogType.UserMonitorH
             UserMonitorLogBean bean = new UserMonitorLogBean(user.getId(), zone.getZoneId(), user.getIP(), new Date(), UserMonitorLogType.LOGIN_OUT.typeId, opContent);
             return new UserMonitorLogBean[]{bean};
         } catch (Throwable t) {
-            MainLogger.defaultLog.error("<UserMonitorHandle_Logout> log user logout error! userId={}", user.getIdKey(), t);
+            MainLogger.userLog.error("<UserMonitorHandle_Logout> log user logout error! userId={}", user.getIdKey(), t);
             return new UserMonitorLogBean[0];
         }
     }

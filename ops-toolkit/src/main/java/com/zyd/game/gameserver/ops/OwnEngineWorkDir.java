@@ -1,12 +1,12 @@
 package com.zyd.game.gameserver.ops;
 
+import com.zyd.game.engine.config.SystemPropertyKeys;
+import com.zyd.game.gameserver.config.AppConfig;
+
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-
-import com.zyd.game.engine.config.SystemPropertyKeys;
-import com.zyd.game.gameserver.config.AppConfig;
 
 /**
  * 自有引擎探针共用的<b>配置目录</b>：把「生产那两份 XML」复制进来，再补上引擎自己的 5 个 yaml。
@@ -25,7 +25,9 @@ import com.zyd.game.gameserver.config.AppConfig;
  */
 final class OwnEngineWorkDir {
 
-    /** 自有引擎观察者：把基础设施接到引擎生命周期上（{@code observer.yaml} 的 {@code serverObserver.className}）。 */
+    /**
+     * 自有引擎观察者：把基础设施接到引擎生命周期上（{@code observer.yaml} 的 {@code serverObserver.className}）。
+     */
     static final String ENGINE_OBSERVER_CLASS = "com.zyd.game.gameserver.EngineServerObserver";
 
     /**
@@ -33,13 +35,16 @@ final class OwnEngineWorkDir {
      *
      * <p>与下面的 DEBUG 模板分开，是因为把引擎/业务包开 DEBUG 会产生大量分发细节，
      * 而这类探针的判据是「有没有那条 INFO」—— 混进 DEBUG 只会让日志变长，判读不会更准。
+     *
+     * <p>时间戳带日期与时区偏移：探针日志要能和被测进程的日志、以及线上大盘按时间对齐，
+     * 只打 {@code HH:mm:ss.SSS} 时跨天排不了序。
      */
     static final String CONSOLE_LOG4J2_TEMPLATE = """
             <?xml version="1.0" encoding="UTF-8"?>
             <Configuration status="WARN">
                 <Appenders>
                     <Console name="Console" target="SYSTEM_OUT">
-                        <PatternLayout pattern="%d{HH:mm:ss.SSS} %-5level %logger{24} - %msg%n"/>
+                        <PatternLayout pattern="%d{yyyy-MM-dd'T'HH:mm:ss.SSSXXX} %-5level %logger{24} - %msg%n"/>
                     </Console>
                 </Appenders>
                 <Loggers>
@@ -92,13 +97,15 @@ final class OwnEngineWorkDir {
      *
      * <p>为什么要开：引擎把入站帧与分发细节打在 DEBUG 上，业务包那两条 {@code doCloseIOSession} 的
      * DEBUG 行是「会话关闭清理到底跑没跑」的唯一直接证据。用生产那份 INFO 模板会把原因完全藏起来。
+     *
+     * <p>时间戳同样带日期与时区偏移，理由见 {@link #CONSOLE_LOG4J2_TEMPLATE}。
      */
     private static final String LOG4J2_TEMPLATE = """
             <?xml version="1.0" encoding="UTF-8"?>
             <Configuration status="WARN">
                 <Appenders>
                     <Console name="Console" target="SYSTEM_OUT">
-                        <PatternLayout pattern="%d{HH:mm:ss.SSS} %-5level %logger{24} - %msg%n"/>
+                        <PatternLayout pattern="%d{yyyy-MM-dd'T'HH:mm:ss.SSSXXX} %-5level %logger{24} - %msg%n"/>
                     </Console>
                 </Appenders>
                 <Loggers>
@@ -117,16 +124,16 @@ final class OwnEngineWorkDir {
     /**
      * 准备一份配置目录。
      *
-     * @param workDir            目标目录（不存在会创建）
-     * @param sourceConfigDir    含 {@code msConfig.xml} 与 {@code msWorkspaceConfig.xml} 的生产配置目录
-     * @param port               引擎监听端口（写进 {@code engine.yaml}）
-     * @param extensionClasses   要装的扩展类名（1 或 2 个）
-     * @param withAdminConfig    {@code true} 时写 {@code handler.yaml}（管理通道凭据）
+     * @param workDir          目标目录（不存在会创建）
+     * @param sourceConfigDir  含 {@code msConfig.xml} 与 {@code msWorkspaceConfig.xml} 的生产配置目录
+     * @param port             引擎监听端口（写进 {@code engine.yaml}）
+     * @param extensionClasses 要装的扩展类名（1 或 2 个）
+     * @param withAdminConfig  {@code true} 时写 {@code handler.yaml}（管理通道凭据）
      */
     static void prepare(Path workDir, Path sourceConfigDir, int port, String[] extensionClasses,
-            boolean withAdminConfig) throws IOException {
+                        boolean withAdminConfig) throws IOException {
         Files.createDirectories(workDir);
-        for (String fileName : new String[] { AppConfig.CONFIG_FILE_NAME, AppConfig.WORKSPACE_CONFIG_FILE_NAME }) {
+        for (String fileName : new String[]{AppConfig.CONFIG_FILE_NAME, AppConfig.WORKSPACE_CONFIG_FILE_NAME}) {
             Path source = sourceConfigDir.resolve(fileName);
             if (!Files.isRegularFile(source)) {
                 throw new IOException("源配置目录里没有 " + fileName + "：" + source.toAbsolutePath());

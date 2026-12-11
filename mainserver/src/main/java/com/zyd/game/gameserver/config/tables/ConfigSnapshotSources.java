@@ -17,6 +17,14 @@ import java.nio.file.Path;
  *   <li>两者都没写 —— <b>默认 db</b>（2026-12-08 用户定：内容表默认从库读，GM 切生效版本）。</li>
  * </ol>
  *
+ * <h2>默认 db 时连哪个库（零参数启动）</h2>
+ * 没写 {@code -Dcom.zyd.game.configSnapshotJdbcUrl} 时，{@code ServerLauncher} 在启动前用
+ * {@code msWorkspaceConfig.xml} 的 {@code Resource_URL}（+ {@code Resource_User} /
+ * {@code Resource_Password}）推导出 {@code platform_config} 的连接（同一个实例，只换库名，
+ * 见 {@link #platformConfigUrl(String)}），环境名取 {@code msWorkspaceConfig.xml} 的
+ * {@code Config_Env}。所以本地开发（内置配置指向本机库）<b>不需要任何启动参数</b>；
+ * 部署方要连别的实例/环境时仍用 {@code -D} 覆盖。
+ *
  * <h2>为什么错误不在这里抛</h2>
  * 本方法在组合根构造期被调用；在那里抛会让 {@code ConfigInitialManager} 的类初始化失败，
  * 报错变成一个 {@code ExceptionInInitializerError}，看不出缺哪个键。所以「缺 url / 缺 env /
@@ -27,7 +35,68 @@ import java.nio.file.Path;
  */
 public final class ConfigSnapshotSources {
 
+    /** 快照库连接串的系统属性名（未设时由 {@code ServerLauncher} 按 {@code Resource_URL} 推导）。 */
+    public static final String SNAPSHOT_JDBC_URL_PROPERTY = "com.zyd.game.configSnapshotJdbcUrl";
+
+    /** 快照库账号的系统属性名（未设时沿用 {@code Resource_User}）。 */
+    public static final String SNAPSHOT_JDBC_USER_PROPERTY = "com.zyd.game.configSnapshotJdbcUser";
+
+    /** 快照库口令的系统属性名（未设时沿用 {@code Resource_Password}，密文由 {@code PwdCrypt} 解）。 */
+    public static final String SNAPSHOT_JDBC_PASSWORD_PROPERTY = "com.zyd.game.configSnapshotJdbcPassword";
+
+    /** 解包缓存目录的系统属性名（默认工作目录下的 {@code config-cache}）。 */
+    public static final String SNAPSHOT_CACHE_DIR_PROPERTY = "com.zyd.game.configSnapshotCacheDir";
+
+    /**
+     * 快照所在的库名：{@code platform_config}（game-platform 自己的库，
+     * 表见 {@code db/schema/11-platform_config.schema.sql}）。
+     */
+    public static final String SNAPSHOT_DATABASE_NAME = "platform_config";
+
     private ConfigSnapshotSources() {
+    }
+
+    /**
+     * 从资源库连接串推导快照库连接串：<b>同一个实例，只换库名</b>。
+     *
+     * <p><b>为什么可以这样推</b>：{@code scripts/init-local-db.ps1} 把 {@code resource} 与
+     * {@code platform_config} 建在同一个 MySQL 实例上；部署方若把两者放在不同实例，
+     * 用 {@code -D}{@value #SNAPSHOT_JDBC_URL_PROPERTY} 显式覆盖即可（显式值优先）。
+     *
+     * <p>只认 {@code jdbc:...://host[:port]/db[?params]} 这一种形态（与
+     * {@code JdbcUrlCatalog} 同一口径）；URL 没有 {@code //} 段时返回 {@code null}（不做猜测）。
+     *
+     * @param resourceUrl 资源库连接串；{@code null} / 空白返回 {@code null}
+     * @return 快照库连接串；形态不认识时返回 {@code null}
+     */
+    public static String platformConfigUrl(String resourceUrl) {
+        String url = trim(resourceUrl);
+        if (url == null) {
+            return null;
+        }
+        int schemeEnd = url.indexOf("://");
+        if (schemeEnd < 0) {
+            return null;
+        }
+        int authorityStart = schemeEnd + 3;
+        int pathStart = url.indexOf('/', authorityStart);
+        if (pathStart < 0) {
+            return url + "/" + SNAPSHOT_DATABASE_NAME;
+        }
+        int end = url.length();
+        int query = url.indexOf('?', pathStart);
+        if (query >= 0) {
+            end = Math.min(end, query);
+        }
+        int semicolon = url.indexOf(';', pathStart);
+        if (semicolon >= 0) {
+            end = Math.min(end, semicolon);
+        }
+        if (end <= pathStart + 1) {
+            // 只有 "/"（没带库名）：在 "/" 后面补库名，参数段原样保留。
+            end = pathStart + 1;
+        }
+        return url.substring(0, pathStart + 1) + SNAPSHOT_DATABASE_NAME + url.substring(end);
     }
 
     /**
@@ -79,20 +148,23 @@ public final class ConfigSnapshotSources {
         }
 
         private static JdbcConfigSnapshotSource build() {
-            String url = trim(System.getProperty("com.zyd.game.configSnapshotJdbcUrl"));
+            String url = trim(System.getProperty(SNAPSHOT_JDBC_URL_PROPERTY));
             if (url == null) {
-                throw new IllegalStateException("默认从库读内容表，但没有配置数据库：请设 -D"
-                        + "com.zyd.game.configSnapshotJdbcUrl（+ User / Password），"
-                        + "或显式改用 -D" + ConfigTablesInitial.CONFIG_SOURCE_PROPERTY + "=file");
+                throw new IllegalStateException("默认从库读内容表，但没有可用的数据库连接："
+                        + "-D" + SNAPSHOT_JDBC_URL_PROPERTY + " 未设，"
+                        + "msWorkspaceConfig.xml 里也没有可用的 Resource_URL（它用来推导 "
+                        + SNAPSHOT_DATABASE_NAME + " 连接）；"
+                        + "请补其中一个，或显式改用 -D" + ConfigTablesInitial.CONFIG_SOURCE_PROPERTY + "=file");
             }
             String env = trim(System.getProperty(ConfigTablesInitial.CONFIG_ENV_PROPERTY));
             if (env == null) {
                 throw new IllegalStateException("从库读内容表需要指定环境：-D"
-                        + ConfigTablesInitial.CONFIG_ENV_PROPERTY + "=dev|test|prod");
+                        + ConfigTablesInitial.CONFIG_ENV_PROPERTY + "=dev|test|prod，"
+                        + "或在 msWorkspaceConfig.xml 里写 <Config_Env>");
             }
-            String user = trim(System.getProperty("com.zyd.game.configSnapshotJdbcUser"));
-            String password = System.getProperty("com.zyd.game.configSnapshotJdbcPassword", "");
-            String cache = trim(System.getProperty("com.zyd.game.configSnapshotCacheDir"));
+            String user = trim(System.getProperty(SNAPSHOT_JDBC_USER_PROPERTY));
+            String password = System.getProperty(SNAPSHOT_JDBC_PASSWORD_PROPERTY, "");
+            String cache = trim(System.getProperty(SNAPSHOT_CACHE_DIR_PROPERTY));
             Path cacheRoot = Path.of(cache == null ? "config-cache" : cache);
             Jdbc jdbc = new Jdbc(new DriverManagerDataSource(url, user == null ? "" : user, password));
             return new JdbcConfigSnapshotSource(new JdbcConfigSnapshotStore(jdbc), env, cacheRoot);

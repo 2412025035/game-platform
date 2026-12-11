@@ -35,7 +35,7 @@ public class AccountOnlineRecordDAO {
 			}
 			router.databaseOf(accountId).batch(INSERT_OR_UPDATE_ONLINE_SECONDS, paramsList);
 		} catch (Throwable t) {
-			MainLogger.defaultLog.error("<AccountOnlineRecordDAO> insertOrUpdateOnlineSeconds error! accountId={} userId={}", accountId, userId, t);
+			MainLogger.userLog.error("<AccountOnlineRecordDAO> insertOrUpdateOnlineSeconds error! accountId={} userId={}", accountId, userId, t);
 		}
 	}
 
@@ -48,7 +48,7 @@ public class AccountOnlineRecordDAO {
 		try {
 			router.databaseOf(accountId).update(INCREASE_LOGIN_COUNT, accountId, date, userId);
 		} catch (Throwable t) {
-			MainLogger.defaultLog.error("<AccountOnlineRecordDAO> increaseLoginCount error! accountId={} userId={} date={}", accountId, userId, date, t);
+			MainLogger.userLog.error("<AccountOnlineRecordDAO> increaseLoginCount error! accountId={} userId={} date={}", accountId, userId, date, t);
 		}
 	}
 
@@ -73,7 +73,7 @@ public class AccountOnlineRecordDAO {
 				router.databaseFor(e.getKey()).batch(INCREASE_LOGIN_COUNT, e.getValue());
 			}
 		} catch (Throwable t) {
-			MainLogger.defaultLog.error("<AccountOnlineRecordDAO> increaseLoginCount error! accountIdAndUserIdList={} date={} ", accountIdAndUserIdList, date,
+			MainLogger.userLog.error("<AccountOnlineRecordDAO> increaseLoginCount error! accountIdAndUserIdList={} date={} ", accountIdAndUserIdList, date,
 					t);
 		}
 	}

@@ -236,7 +236,7 @@ public class UserImpl implements User, AutoCloseable {
 				try {
 					autoCloseable.close();
 				} catch (Throwable t) {
-					MainLogger.defaultLog.error("<UserImpl> auto close prop error. propKey={} user={}", propKey, this, t);
+					MainLogger.userLog.error("<UserImpl> auto close prop error. propKey={} user={}", propKey, this, t);
 				}
 			}
 		}

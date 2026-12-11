@@ -92,7 +92,10 @@
 ## 4. 判据
 
 - `mvn -B -o -pl mainserver dependency:list -DincludeScope=runtime` 里 `com.legacy` 条数逐步下降；
-- 每退一个都要：全量用例绿（**当前基线 `mainserver` 341/0/7**，2026-11-18 实测，默认构建不传 `-Dplatform.db.properties`）+ 端到端 `LAUNCHER_OK`；
+- 每退一个都要：全量用例绿（**当前基线 `mainserver` 983 用例 / 28 跳过 / 1 红**，2026-12-12 实测，默认构建不传
+  `-Dplatform.db.properties`；那 1 红是 `PackageInfoCoverageTest` 指着 `user.account` 包缺 `package-info`，
+  属 2026-12-11 另一任务的遗留，与依赖退出无关 —— 见 §6.8 判据）+ 端到端 `LAUNCHER_OK`；
+  （2026-11-18 的旧基线 341/0/7 只覆盖当时已有的用例，别拿它与现在的用例数比）；
 - 全部退完后，`THIRD-PARTY-LICENSES.md` 里不应再有「无许可证声明」的构件。
 
 ## 5. 注意：`server/` 不在本工程范围内
@@ -246,10 +249,46 @@ GM 命令表 13 条（`ClientEntryPointsTest` 覆盖）；探针 `print_info` �
   留底：`platform-results/2026-11-20_hot-reload-proto/`（README + 两次探针日志 + argfile，含复跑命令与「怎么读」）。
 
 **仍未做（下一阶段）**：
-1. **跨进程广播**：多开时一个服改了配置，其余服仍要等各自 30 秒轮询。走 `server-rpc` 已有通道。
-   用户 2026-11-20 已把方向定为「配置带版本」，所以广播的产物应该是**版本变化**而不是「重载」。
-2. **把 `failures` 接到监控出口**：现在只有「计数变化时打一条 WARN」这一个信号，
-   没有指标后端（`EngineCounterSink` 是空实现，见其类注释）。
+1. **跨进程广播** —— **已落地（2026-11-20 / 2026-11-23）**：见 §6.7b（星形扇出 + 内容指纹 + `requestId` 去重）
+   与 §6.7c（逐台结论 + `deadlineMs` 取值 + 对端冻结/被杀/重启的实测）。本节原写「仍未做」，已被后两节取代。
+2. **把 `failures` 接到监控出口** —— **已落地（2026-12-12）**：见 §6.8。原句里的「`EngineCounterSink` 是空实现」
+   也已过期：它 2026-11-23 起就是进程内聚合实现（`print_info` 的 `counters.*` 行读它），
+   缺的只是「配置刷新没往里打点」这一处接线，本次补上。
+
+### 6.8 第三阶段（2026-12-12）：把配置刷新的 `failures` 接到指标出口
+
+§6.6 剩下的那半条：状态上报任务原先只有「失败计数变化时打一条 WARN」这一个信号 ——
+那是**日志**，翻不出「累计失败多少次」，也接不进采集端。
+
+| 改动 | 位置 |
+|---|---|
+| 新增 `ReloadFailureReporter`：记住上次看到的数，只把**差额**推给 `EngineCounterSink` | `mainserver/.../config/ReloadFailureReporter.java`（新） |
+| 状态上报任务改为「先推指标、再按变化量打日志」 | `ConfigCaches#reportReloadFailures` |
+| 序列名 | `counters.ConfigReload\|common\|failures` / `counters.ConfigReload\|packageState\|failures`（`print_info` 里直接可见） |
+
+**四条取舍**（每条都对应一个会被静默放过的错法）：
+
+1. **只推增量，不推绝对值**：出口只能累加（没有 set 语义），推绝对值会让读数每轮翻倍，
+   表现为「一直在失败」。所以 reporter 自己记住上次的数，只推差额。
+2. **负增量不推**：缓存的计数只增不减（没有重置路径）。真出现下降说明有人重建了缓存，
+   那时出口里已有历史读数，**减去它**会让读数倒退 —— 倒退看起来像采集端坏了，比「偏大」更难解释。
+   下降只回报给调用方去打一条 INFO 线索，不动出口。
+3. **两个缓存各一条序列**：合并成一条就答不了「哪一张表在失败」——而两张表在同一库组、失败原因却可能不同。
+4. **键里不能有 `|`**：出口用它拼序列名，键里带分隔符会与别的序列撞名（`EngineCounterSink` 类注释已写明）。
+
+**判据（实测 2026-12-12）**：
+- 用例 `ReloadFailureReporterTest` **5/0/0/0**：首次推两条各自序列、第二次只推差额（`1` 而非 `3`）、
+  只有失败的那一张表出序列、计数下降只回报不推、键路径不含分隔符。
+- 敏感性验证（1:1，3 次注入，每次只红对应断言）：推绝对值 → `secondReportPushesOnlyTheDelta` 红
+  （`expected:<1>` 变 `was:<3>`）；去掉 `> last` 判断 → `counterResetIsReportedButNotPushed` 红（调用数 2 变 3）；
+  把 `packageState` 的序列名改成 `common` → 三条带序列名的断言一起红（合并序列这种错法不会被静默放过）。
+  三次均已还原并重编重跑。
+- `mainserver` 全量 `mvn -B -o -pl mainserver test`：**983 用例 / 28 跳过 / 1 红**，
+  且那 1 红是 `PackageInfoCoverageTest` 指着 `com.zyd.game.gameserver.user.account`（2026-12-11 另一个任务
+  新增的包缺 `package-info.java`），与本次改动无关 —— 本次只动了 `config` 包，该包已有 `package-info`。
+
+**仍未做**：没有任何指标后端（Prometheus / Micrometer）—— 出口仍是「进程内聚合 + GM 通道」，
+接采集端时只改 `EngineCounterSink`，调用点不动（键名与时机已定好口径）。
 
 **补记：`reload_proto` 不需要往 `AdminSupport` 加方法（2026-11-20 更正一条旧结论）**
 GM 工具发的是**引擎 admin 通道**（`AdminRequest`），而 `reload_proto` 由
@@ -512,8 +551,3 @@ GM 工具发的是**引擎 admin 通道**（`AdminRequest`），而 `reload_prot
   留底：`platform-results/2026-11-20_reload-broadcast/`（单进程两条路径）、
   `platform-results/2026-11-20_reload-broadcast-2proc/`（两进程，同机）、
   `platform-results/2026-11-20_reload-broadcast-wsl/`（**跨主机**：环境搭建步骤、9 条坑、复跑时序）。
-
-
-
-
-

@@ -17,8 +17,10 @@ import com.zyd.game.gameserver.scheduler.SchedulerManager;
  * **不要**靠缩短周期来换即时性。
  *
  * <p><b>失败可见性</b>：缓存自己只记计数（{@code rounds} / {@code failures} / {@code lastFailure}）；
- * 失败计数变化时由 {@link ConfigCaches} 的状态上报任务打一条 WARN，GM {@code print_info} 里也能看到
- * {@code configReload} 一行。
+ * 失败计数变化时由 {@link ConfigCaches} 的状态上报任务做两件事：打一条 WARN，
+ * 并把增量推给指标出口（{@link ReloadFailureReporter} → {@code EngineCounterSink}）。
+ * 于是 GM {@code print_info} 里既有 {@code configReload} 一行（轮数 / 失败数 / 最近失败类型），
+ * 也有 {@code counters.ConfigReload|common|failures} 这种可被采集的读数 —— 日志与指标两条路都有。
  *
  * <p><b>销毁顺序</b>：{@link ConfigInitialManager} 逆序回收，本步早于 {@code DbConfigInitial}，
  * 所以停刷新时资源库还活着 —— 停止本身不读库，但这条顺序保证了"停刷新"不会与"库已销毁"重叠。

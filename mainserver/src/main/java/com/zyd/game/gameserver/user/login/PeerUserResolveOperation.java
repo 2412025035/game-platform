@@ -111,7 +111,7 @@ public final class PeerUserResolveOperation {
                 return reuse(winner, validZoneId, zone);
             }
             UserDAO.insertUserData(UserDAO.userDataCatalog(), newUserId, request.accountId(), originZoneId);
-            MainLogger.defaultLog.info("<PeerUserResolveOperation> 新建角色：accountId={} zoneId={} userId={}",
+            MainLogger.userLog.info("<PeerUserResolveOperation> 新建角色：accountId={} zoneId={} userId={}",
                     request.accountId(), originZoneId, newUserId);
             return new UserResolveReply(newUserId, true, originZoneId, zone.getZoneUnitId());
         }
@@ -125,7 +125,7 @@ public final class PeerUserResolveOperation {
             List<Integer> unitZoneIds = zone.getZoneUnit().getResourceConfig().getZoneIdList();
             long userId = UserIdZoneConfirmation.confirmExisting(chosen.userId, chosen.zoneId, unitZoneIds);
             if (chosen.zoneId != requestedZoneId) {
-                MainLogger.defaultLog.info("<PeerUserResolveOperation> 复用已有角色：请求 zoneId={} 但注册区号={}"
+                MainLogger.userLog.info("<PeerUserResolveOperation> 复用已有角色：请求 zoneId={} 但注册区号={}"
                         + " userId={}（同单元内以注册区为准）", requestedZoneId, chosen.zoneId, userId);
             }
             return new UserResolveReply(userId, false, chosen.zoneId, zone.getZoneUnitId());

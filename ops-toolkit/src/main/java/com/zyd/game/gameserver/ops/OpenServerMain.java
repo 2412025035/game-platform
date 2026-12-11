@@ -1,5 +1,15 @@
 package com.zyd.game.gameserver.ops;
 
+import com.zyd.game.config.runtime.ConfigManifest;
+import com.zyd.game.config.runtime.SnapshotZip;
+import com.zyd.game.gameserver.config.tables.ConfigSnapshotSources;
+import com.zyd.game.gameserver.ops.ddl.DdlScript;
+import com.zyd.game.gameserver.ops.ddl.SqlStatementSplitter;
+import com.zyd.game.jdbc.DriverManagerDataSource;
+import com.zyd.game.jdbc.Jdbc;
+import com.zyd.game.misc.configsnapshot.ConfigSnapshot;
+import com.zyd.game.misc.configsnapshot.JdbcConfigSnapshotStore;
+
 import java.io.IOException;
 import java.io.Reader;
 import java.io.UncheckedIOException;
@@ -14,25 +24,13 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Properties;
-import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
-
-import com.zyd.game.config.runtime.ConfigManifest;
-import com.zyd.game.config.runtime.SnapshotZip;
-import com.zyd.game.gameserver.config.tables.ConfigSnapshotSources;
-import com.zyd.game.gameserver.ops.ddl.DdlScript;
-import com.zyd.game.gameserver.ops.ddl.SqlStatementSplitter;
-import com.zyd.game.jdbc.DriverManagerDataSource;
-import com.zyd.game.jdbc.Jdbc;
-import com.zyd.game.misc.configsnapshot.ConfigSnapshot;
-import com.zyd.game.misc.configsnapshot.JdbcConfigSnapshotStore;
 
 /**
  * <b>一键开服</b>：把一个区服从「空 MySQL 实例」建到「游戏服能启动」。
@@ -52,17 +50,30 @@ import com.zyd.game.misc.configsnapshot.JdbcConfigSnapshotStore;
  * <h2>执行顺序（每一步都可重复执行）</h2>
  * <pre>
  *   1. 计划与安全校验（不连库，先把要做什么打出来）
- *   2. --recreate：删掉本区服相关的库（默认不删）
- *   3. 建本地非交付物库（外部库 / 空库 / 玩家分片库 / 单元分片库）
- *   4. 按文件名顺序执行 db/schema/*.sql（跳过 20- 分片结构与 92- 本地取值）
- *   5. 20-user_z.schema.sql → user_z&lt;zoneId&gt;
- *   6. 92-resource.local-overlay.sql → resource（跳过其中的区服登记语句，见下）
- *   7. 登记节点与合服单元（nodeconfig / zoneunit）
- *   8. 登记区服、区内发号器、逻辑库（zoneconfig / zone_user_seq / logicdbsource）
- *   9. 把 physicaldbsource / redissource 指向这次用的实例
- *  10. 发布并生效内容表快照（内容未变则跳过）
- *  11. 全量校验（表、列、区服行、发号器行、快照生效状态）
+ *   2. 建本地非交付物库（外部库 / 空库 / 玩家分片库 / 单元分片库）
+ *   3. 按文件名顺序执行 db/schema/*.sql（跳过 20- 分片结构与 92- 本地取值）
+ *   4. 20-user_z.schema.sql → user_z&lt;zoneId&gt;
+ *   5. 92-resource.local-overlay.sql → resource（跳过其中的区服登记语句，见下）
+ *   6. 登记节点与合服单元（nodeconfig / zoneunit）
+ *   7. 登记区服、区内发号器、逻辑库（zoneconfig / zone_user_seq / logicdbsource）
+ *   8. 把 physicaldbsource / redissource 指向这次用的实例
+ *   9. 发布并生效内容表快照（内容未变则跳过）
+ *  10. 全量校验（表、列、区服行、发号器行、快照生效状态）
  * </pre>
+ *
+ * <h2>这个脚本一条库都不删</h2>
+ * 删档重建是<b>另一个脚本</b> {@link RecreateServerMain}：它 {@code DROP DATABASE}、{@code DELETE}
+ * 区服行，因此要求显式 {@code --scope}、逐字复制的 {@code --confirm} 令牌，不给令牌只打印计划。
+ * 本脚本反过来把「不破坏」做成硬约束：
+ * <ul>
+ *   <li><b>语句级拦截</b>：每条要执行的语句先过一遍，以 {@code DROP}/{@code TRUNCATE}/
+ *       {@code DELETE}/{@code RENAME} 开头就整体失败 —— 将来 schema 脚本被改成带删表语句也过不去；</li>
+ *   <li><b>归属冲突即失败</b>：已存在的区服/单元指向别的玩家库或别的节点时，不静默改走，直接失败；</li>
+ *   <li><b>关服状态即失败</b>：已存在的区服 {@code IsUsing=0} 时失败 —— 否则会「脚本说开服成功、
+ *       玩家进不去」（要按参数重新开服得显式 {@code --force-zone}）；</li>
+ *   <li><b>不静默跳过</b>：内容表产物或本地取值脚本缺失时失败；确实要跳过得显式
+ *       {@code --no-snapshot} / {@code --no-seed}，并把结论打进报告。</li>
+ * </ul>
  *
  * <h2>为什么跳过 {@code 92-} 里的区服登记语句</h2>
  * {@code 92-} 是「18 服本地基线」：它的 {@code zoneconfig}/{@code zoneunit}/{@code nodeconfig} 语句
@@ -74,13 +85,10 @@ import com.zyd.game.misc.configsnapshot.JdbcConfigSnapshotStore;
  * <h2>安全约束（改这个类之前必读）</h2>
  * <ul>
  *   <li><b>默认只接受本机地址</b>：非 {@code 127.0.0.1}/{@code localhost} 一律拒绝，要远端必须
- *       {@code --allow-remote}；</li>
- *   <li><b>{@code --recreate} 的删库范围跟 {@code --local-dbs} 绑定</b>：远端模式下不删外部库
- *       （{@code user}/{@code account}/… 是借来的库，删了没法恢复）；</li>
+ *       {@code --allow-remote}（本脚本虽然不删库，但会在实例上建库、改地址行）；</li>
  *   <li><b>口令只从仓库外 properties 读</b>：命令行只给路径，报告不打印口令；</li>
  *   <li><b>区服行默认不覆盖运营状态</b>：已存在的 {@code zoneconfig} 只补 {@code UserDbAlias} 等归属列，
- *       {@code IsUsing} / 开服时间要 {@code --force-zone} 才覆盖 —— 否则「重跑一次开服脚本」
- *       会悄悄把一个已关服的区服重新打开；</li>
+ *       {@code IsUsing} / 开服时间要 {@code --force-zone} 才覆盖；</li>
  *   <li><b>语句逐条执行</b>：不依赖驱动的 {@code allowMultiQueries}（本模块不声明 JDBC 驱动）。</li>
  * </ul>
  *
@@ -89,7 +97,7 @@ import com.zyd.game.misc.configsnapshot.JdbcConfigSnapshotStore;
  * java -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 \
  *      -cp "ops-toolkit/target/classes;<依赖 jar>" \
  *      com.zyd.game.gameserver.ops.OpenServerMain \
- *      --zone-id=19 --zone-name=s19 --recreate
+ *      --zone-id=19 --zone-name=s19
  * }</pre>
  * 一个参数都不写时：连接串读工作目录 {@code ops.properties} 的 {@code dbProperties}（见 {@link OpsEnv}），
  * 结构脚本读 {@code db/schema}，内容表产物读 {@code common_conf/server}，区服 ID 取 18。
@@ -101,19 +109,31 @@ import com.zyd.game.misc.configsnapshot.JdbcConfigSnapshotStore;
  */
 public final class OpenServerMain {
 
-    /** 资源库（启动链最先连上的库，{@code DbManager} 的 {@code resource} 别名）。 */
-    private static final String RESOURCE_DB = "resource";
+    /**
+     * 资源库（启动链最先连上的库，{@code DbManager} 的 {@code resource} 别名）。
+     *
+     * <p>包内可见：{@link RecreateServerMain} 删档时用同一份库名清单，避免两边各写一份。
+     */
+    static final String RESOURCE_DB = "resource";
 
-    /** 玩家分片结构脚本；由 {@link #applyPlayerSchema} 落到 {@code user_z<zoneId>}。 */
+    /**
+     * 玩家分片结构脚本；由 {@link #applyPlayerSchema} 落到 {@code user_z<zoneId>}。
+     */
     private static final String PLAYER_SCHEMA_SCRIPT = "20-user_z.schema.sql";
 
-    /** 本地取值脚本（纯 DML）；本脚本会跳过其中三张表的区服登记语句。 */
+    /**
+     * 本地取值脚本（纯 DML）；本脚本会跳过其中三张表的区服登记语句。
+     */
     private static final String SEED_SCRIPT = "92-resource.local-overlay.sql";
 
-    /** 内容表快照的缺省环境名（与 {@code ConfigTablesInitial} 的 {@code -D} 缺省一致）。 */
+    /**
+     * 内容表快照的缺省环境名（与 {@code ConfigTablesInitial} 的 {@code -D} 缺省一致）。
+     */
     private static final String DEFAULT_ENV = "dev";
 
-    /** 缺省区服 ID（本地开发一直用 18；{@code user_z18} / {@code zone_u18} 与之对应）。 */
+    /**
+     * 缺省区服 ID（本地开发一直用 18；{@code user_z18} / {@code zone_u18} 与之对应）。
+     */
     private static final int DEFAULT_ZONE_ID = 18;
 
     private static final String DEFAULT_OPEN_TIME = "2020-01-01 00:00:00";
@@ -126,40 +146,66 @@ public final class OpenServerMain {
 
     private static final String DEFAULT_PEER_HOST_PORT = "127.0.0.1:61235";
 
-    /** 单元分片库的默认值：{@code zone} 是外部库（{@code 90-external/zone.schema.sql} 有结构）。 */
+    /**
+     * 单元分片库的默认值：{@code zone} 是外部库（{@code 90-external/zone.schema.sql} 有结构）。
+     */
     private static final String DEFAULT_ZONE_DB = "zone";
 
-    /** 本地要建的外部库（结构与 {@code schema/90-external/*.schema.sql} 一一对应）。 */
-    private static final List<String> LOCAL_EXTERNAL_DBS = List.of(
+    /**
+     * 本地要建的外部库（结构与 {@code schema/90-external/*.schema.sql} 一一对应）。
+     *
+     * <p>包内可见：{@link RecreateServerMain} 的 {@code --scope=all} 用同一份清单。
+     */
+    static final List<String> LOCAL_EXTERNAL_DBS = List.of(
             "user", "account", "channel", "zone", "config", "warzone", "userlog", "zonelog");
 
-    /** 本地要建的空库（{@code logicdbsource} 有映射，但没有 game-platform 读写的表）。 */
-    private static final List<String> LOCAL_EMPTY_DBS = List.of(
+    /**
+     * 本地要建的空库（{@code logicdbsource} 有映射，但没有 game-platform 读写的表）。
+     *
+     * <p>包内可见：{@link RecreateServerMain} 的 {@code --scope=all} 用同一份清单。
+     */
+    static final List<String> LOCAL_EMPTY_DBS = List.of(
             "gm", "gmlog", "battle", "stat", "sdk_0");
 
-    /** 外部迁移脚本里的库名前缀（本地镜像不带；只在内存里替换，不动磁盘）。 */
-    private static final String LEGACY_DB_PREFIX = "pjc5_";
-
+    /**
+     * 外部库结构脚本所在子目录（相对 {@code db/schema}）。
+     */
     private static final String EXTERNAL_SCRIPT_DIR = "90-external/";
 
     private static final Pattern URL_HOST_PORT = Pattern.compile("jdbc:[a-z0-9]+://([^/:?]+)(?::(\\d+))?");
 
-    /** 92- 里「区服登记」三类语句：本脚本跳过它们，改由第 7、8 步按参数写入。 */
+    /**
+     * 92- 里「区服登记」三类语句：本脚本跳过它们，改由第 7、8 步按参数写入。
+     */
     private static final Pattern ZONE_REGISTRATION_STATEMENT = Pattern.compile(
             "^\\s*(?:INSERT|REPLACE)\\s+(?:IGNORE\\s+)?INTO\\s+`?(zoneconfig|zoneunit|nodeconfig)`?",
             Pattern.CASE_INSENSITIVE);
 
-    /** 资源库必须有的表（与 {@code LocalResourceDbInitializer#verify} 同一份清单）。 */
+    /**
+     * 资源库必须有的表（与 {@code LocalResourceDbInitializer#verify} 同一份清单）。
+     */
     private static final String[] RESOURCE_TABLES = {
             "resourceconf", "logicdbsource", "physicaldbsource", "redissource", "redisresourceconf",
             "commonconfig", "packagestateconfig", "idgenerator", "idgeneratorw", "zoneconfig", "zoneunit",
             "zonemergerecord", "nodeconfig", "zonestate", "zoneplatformstate", "zone_user_seq"};
 
-    /** 玩家分片库必须有的表。 */
+    /**
+     * 玩家分片库必须有的表。
+     */
     private static final String[] PLAYER_TABLES = {
             "user_item", "user_item_ledger", "user_item_command", "user_mail"};
 
-    private static final int TOTAL_STEPS = 11;
+    /**
+     * 基础初始化拒绝执行的语句：以这些关键字开头即整体失败（删库/清表属于 {@link RecreateServerMain}）。
+     *
+     * <p>只匹配<b>语句开头</b>：{@code ALTER TABLE … DROP COLUMN} 这类结构演进由
+     * {@code DdlBatchMain} 负责，不在本脚本的拦截范围（但也正因如此，本脚本不改既有表结构）。
+     */
+    private static final Pattern DESTRUCTIVE_STATEMENT = Pattern.compile(
+            "^\\s*(?:DROP|TRUNCATE|DELETE|RENAME)\\s",
+            Pattern.CASE_INSENSITIVE);
+
+    private static final int TOTAL_STEPS = 10;
 
     public static void main(String[] args) {
         Options options;
@@ -189,7 +235,266 @@ public final class OpenServerMain {
 
     // ------------------------------------------------------------------ 主流程
 
-    private void run(Options o) throws Exception {
+    private static void createDatabase(Connection connection, String name) throws SQLException {
+        exec(connection, "CREATE DATABASE IF NOT EXISTS `" + name
+                + "` DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci");
+    }
+
+    // ------------------------------------------------------------------ 步骤 2：建库
+
+    private static String firstPhysicalDbName(Connection connection) throws SQLException {
+        try (Statement statement = connection.createStatement();
+             ResultSet rs = statement.executeQuery("SELECT `Name` FROM `physicaldbsource` ORDER BY `Name` LIMIT 1")) {
+            if (rs.next()) {
+                return rs.getString(1);
+            }
+        }
+        throw new IllegalStateException("physicaldbsource 里一行都没有 —— 92-resource.local-overlay.sql 没执行成功？");
+    }
+
+    // ------------------------------------------------------------------ 工具：区服行摘要
+
+    /**
+     * 区服行摘要：{@code zoneId=19 Name=s19 IsUsing=1 UserDbAlias=user_z19}。
+     */
+    private static String zoneRowState(Connection connection, Options o) throws SQLException {
+        try (PreparedStatement ps = connection.prepareStatement(
+                "SELECT `Name`, `IsUsing`, `UserDbAlias` FROM `zoneconfig` WHERE `ZoneId` = ?")) {
+            ps.setInt(1, o.zoneId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new IllegalStateException("zoneconfig 里没有区服 " + o.zoneId
+                            + " —— 第 7 步没生效");
+                }
+                return "Name=" + rs.getString(1) + " IsUsing=" + rs.getInt(2)
+                        + " UserDbAlias=" + rs.getString(3);
+            }
+        }
+    }
+
+    private static void printNextSteps(Options o) {
+        System.out.println();
+        System.out.println("下一步：");
+        System.out.println("  - 启动游戏服，客户端连 TCP " + o.tcpHostPort);
+        System.out.println("  - 内容表改过之后：tools/config-export 导出，再跑一次本脚本（快照按内容哈希自动更新）");
+        System.out.println("  - 想核对库：com.zyd.game.gameserver.ops.ResourceDbProbe");
+        System.out.println("  - 分片表结构变更：com.zyd.game.gameserver.ops.ddl.DdlBatchMain");
+        System.out.println("  - 要删档重来：com.zyd.game.gameserver.ops.RecreateServerMain（需 --scope 与 --confirm 令牌）");
+    }
+
+    // ------------------------------------------------------------------ 工具：步骤序号
+
+    private static void step(int index, String text) {
+        System.out.println();
+        System.out.println("[" + index + "/" + TOTAL_STEPS + "] " + text);
+    }
+
+    // ------------------------------------------------------------------ 工具：脚本枚举
+
+    private static List<Path> listSchemaScripts(Path schemaDir) {
+        List<Path> scripts = new ArrayList<Path>();
+        // 递归：90-external/ 子目录里是外部库结构（一个库一个文件）。
+        try (Stream<Path> stream = Files.walk(schemaDir)) {
+            stream.filter(Files::isRegularFile)
+                    .filter(file -> file.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".sql"))
+                    .forEach(scripts::add);
+        } catch (IOException e) {
+            throw new UncheckedIOException("列目录失败：" + schemaDir, e);
+        }
+        if (scripts.isEmpty()) {
+            throw new IllegalArgumentException("在 " + schemaDir + " 下没找到建表脚本");
+        }
+        // 按相对路径排序：00- < 05- < … < 90-external/… < 92-（数字前缀保证总顺序）。
+        scripts.sort((left, right) -> relativeName(schemaDir, left).compareTo(relativeName(schemaDir, right)));
+        return scripts;
+    }
+
+    // ------------------------------------------------------------------ 工具：路径
+
+    private static String relativeName(Path schemaDir, Path script) {
+        return schemaDir.relativize(script).toString().replace('\\', '/');
+    }
+
+    // ------------------------------------------------------------------ 工具：库表探测
+
+    private static boolean tableExists(Connection connection, String database, String table) throws SQLException {
+        try (PreparedStatement ps = connection.prepareStatement(
+                "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?")) {
+            ps.setString(1, database);
+            ps.setString(2, table);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() && rs.getInt(1) > 0;
+            }
+        }
+    }
+
+    private static void requireColumn(Connection connection, String table, String column) throws SQLException {
+        try (PreparedStatement ps = connection.prepareStatement(
+                "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?"
+                        + " AND COLUMN_NAME = ?")) {
+            ps.setString(1, RESOURCE_DB);
+            ps.setString(2, table);
+            ps.setString(3, column);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next() || rs.getInt(1) == 0) {
+                    throw new IllegalStateException("资源库结构不对：" + table + " 缺列 " + column
+                            + "（05-resource.schema.sql 没生效？）");
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ 工具：行查询
+
+    private static boolean rowExists(Connection connection, String sql, int parameter) throws SQLException {
+        try (PreparedStatement ps = connection.prepareStatement(sql)) {
+            ps.setInt(1, parameter);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        }
+    }
+
+    private static String requireRowValue(Connection connection, String sql, int parameter) throws SQLException {
+        try (PreparedStatement ps = connection.prepareStatement(sql)) {
+            ps.setInt(1, parameter);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new IllegalStateException("查不到行：" + sql + "（参数 " + parameter + "）");
+                }
+                return String.valueOf(rs.getObject(1));
+            }
+        }
+    }
+
+    private static String requireRowValue(Connection connection, String sql, String parameter) throws SQLException {
+        try (PreparedStatement ps = connection.prepareStatement(sql)) {
+            ps.setString(1, parameter);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new IllegalStateException("查不到行：" + sql + "（参数 " + parameter + "）");
+                }
+                return String.valueOf(rs.getObject(1));
+            }
+        }
+    }
+
+    private static String requireRowValue(Connection connection, String sql) throws SQLException {
+        try (Statement statement = connection.createStatement();
+             ResultSet rs = statement.executeQuery(sql)) {
+            if (!rs.next()) {
+                throw new IllegalStateException("查不到行：" + sql);
+            }
+            return String.valueOf(rs.getObject(1));
+        }
+    }
+
+    // ------------------------------------------------------------------ 工具：语句执行与 URL 解析
+
+    static void exec(Connection connection, String sql) throws SQLException {
+        if (sql == null || sql.isBlank()) {
+            return;
+        }
+        try (Statement statement = connection.createStatement()) {
+            statement.execute(sql);
+        }
+    }
+
+    static String hostOf(String url) {
+        Matcher matcher = URL_HOST_PORT.matcher(url);
+        if (!matcher.find()) {
+            throw new IllegalArgumentException("认不出 URL 里的主机：" + url);
+        }
+        return matcher.group(1);
+    }
+
+    // ------------------------------------------------------------------ 工具：URL 端口
+
+    static int portOf(String url) {
+        Matcher matcher = URL_HOST_PORT.matcher(url);
+        if (!matcher.find()) {
+            throw new IllegalArgumentException("认不出 URL 里的主机：" + url);
+        }
+        return matcher.group(2) == null ? 3306 : Integer.parseInt(matcher.group(2));
+    }
+
+    // ------------------------------------------------------------------ 步骤 10：校验
+
+    static boolean isLocalHost(String url) {
+        String host = hostOf(url);
+        return "127.0.0.1".equals(host) || "localhost".equalsIgnoreCase(host) || "::1".equals(host);
+    }
+
+    /**
+     * 只接受本机地址：本脚本会在实例上建库、改写 {@code physicaldbsource} 的地址行，
+     * 误指向共享实例会污染别人的部署。
+     */
+    static void requireLocal(String url) {
+        if (!isLocalHost(url)) {
+            throw new IllegalArgumentException("拒绝在非本机地址上开服（会建库/改地址行）：host=" + hostOf(url)
+                    + "。确认要远端执行时加 --allow-remote");
+        }
+    }
+
+    // ------------------------------------------------------------------ 计划与报告
+
+    private static String readUtf8(Path file) {
+        try {
+            return new String(Files.readAllBytes(file), StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            throw new UncheckedIOException("读脚本失败：" + file, e);
+        }
+    }
+
+    static Properties loadProperties(Path file) {
+        Path normalized = file.toAbsolutePath().normalize();
+        if (!Files.isRegularFile(normalized)) {
+            throw new IllegalArgumentException("找不到 --db-properties 文件：" + normalized);
+        }
+        Properties properties = new Properties();
+        try (Reader reader = Files.newBufferedReader(normalized, StandardCharsets.UTF_8)) {
+            properties.load(reader);
+        } catch (IOException e) {
+            throw new UncheckedIOException("读不了 --db-properties 文件：" + normalized, e);
+        }
+        return properties;
+    }
+
+    static String require(Properties properties, String key, Path source) {
+        String value = properties.getProperty(key);
+        if (value == null || value.isBlank()) {
+            throw new IllegalArgumentException("--db-properties 文件缺少键「" + key + "」：" + source
+                    + "（需要 url / user / password）");
+        }
+        return value.trim();
+    }
+
+    // ------------------------------------------------------------------ 工具
+
+    private static void printUsage() {
+        System.err.println("用法：OpenServerMain [--db-properties=<properties>] [--schema-dir=<dir>]");
+        System.err.println("       [--content-dir=<dir>] [--env=dev] [--zone-id=18] [--zone-name=local-18]");
+        System.err.println("       [--unit-id=18] [--node-id=1] [--player-db=user_z18] [--zone-db=zone]");
+        System.err.println("       [--open-time='2020-01-01 00:00:00'] [--tcp-host-port=127.0.0.1:61234]");
+        System.err.println("       [--peer-host-port=127.0.0.1:61235] [--redis-port=<port>]");
+        System.err.println("       [--force-zone] [--no-local-dbs] [--no-seed] [--no-snapshot]");
+        System.err.println("       [--dry-run] [--allow-remote] [--help]");
+        System.err.println("  （不写 --db-properties 时读工作目录 ops.properties 的 dbProperties）");
+        System.err.println("  （本脚本只建不改：一条库都不删；删档重建用 RecreateServerMain）");
+        System.err.println("  --force-zone    覆盖已存在区服的运营状态（IsUsing / 开服与运行时间窗）");
+        System.err.println("  --no-local-dbs  不建外部库/空库（它们由部署方提供；远端模式默认如此）");
+        System.err.println("  --no-seed       不执行 92-resource.local-overlay.sql");
+        System.err.println("  --no-snapshot   不发布内容表快照（默认必须发布，缺产物直接失败）");
+        System.err.println("  --dry-run       只打印计划，不连库、不改库");
+        System.err.println("  --allow-remote  允许非本机地址（会建库/改地址行）");
+    }
+
+    /**
+     * 跑完 10 步。
+     *
+     * <p>包内可见：{@link RecreateServerMain} 删档之后用它把同一份参数再初始化一遍。
+     */
+    void run(Options o) throws Exception {
         Properties properties = loadProperties(o.dbProperties);
         String url = require(properties, "url", o.dbProperties);
         String user = require(properties, "user", o.dbProperties);
@@ -217,68 +522,42 @@ public final class OpenServerMain {
             }
         }
         try (Connection connection = DriverManager.getConnection(url, user, password)) {
-            if (o.recreate) {
-                step(2, "删库（--recreate）");
-                dropManagedDatabases(connection, o);
-            }
-            step(3, "建本地库");
+            step(2, "建本地库");
             createDatabases(connection, o);
-            step(4, "执行结构脚本");
+            step(3, "执行结构脚本");
             applySchemaScripts(connection, o);
-            step(5, "玩家分片结构");
+            step(4, "玩家分片结构");
             applyPlayerSchema(connection, o);
-            step(6, "本地取值基线");
+            step(5, "本地取值基线");
             applySeed(connection, o);
-            step(7, "登记节点与合服单元");
+            step(6, "登记节点与合服单元");
+            assertZoneStateCompatible(connection, o);
             registerNode(connection, o);
             registerZoneUnit(connection, o);
-            step(8, "登记区服 / 发号器 / 逻辑库");
+            step(7, "登记区服 / 发号器 / 逻辑库");
             registerZone(connection, o);
             initZoneUserSeq(connection, o);
             registerLogicDbs(connection, o);
-            step(9, "指向本机实例（物理库 / Redis）");
+            step(8, "指向本机实例（物理库 / Redis）");
             fillPhysicalDb(connection, url, user, password);
             updateRedis(connection, o, url);
-            step(10, "发布内容表快照");
+            step(9, "发布内容表快照");
             String snapshotId = publishSnapshot(o, url, user, password);
-            step(11, "全量校验");
+            step(10, "全量校验");
             verify(connection, o, snapshotId);
         }
         System.out.println();
-        System.out.println("OPEN_OK zoneId=" + o.zoneId + " playerDb=" + o.playerDb + " zoneDb=" + o.zoneDb);
+        if (o.skipSnapshot) {
+            // 与 OPEN_OK 区分开：没有生效快照时游戏服启动必然失败，不能给一个「全绿」的结论。
+            System.out.println("OPEN_OK_NO_SNAPSHOT zoneId=" + o.zoneId + " playerDb=" + o.playerDb
+                    + " zoneDb=" + o.zoneDb);
+            System.out.println("warn: 内容表快照未发布（--no-snapshot）—— 游戏服启动前必须补发布");
+        } else {
+            System.out.println("OPEN_OK zoneId=" + o.zoneId + " playerDb=" + o.playerDb
+                    + " zoneDb=" + o.zoneDb);
+        }
         printNextSteps(o);
     }
-
-    // ------------------------------------------------------------------ 步骤 2：删库
-
-    /**
-     * {@code --recreate} 的删库范围。
-     *
-     * <p><b>为什么删外部库要看 {@code --local-dbs}</b>：{@code user}/{@code account}/… 是「借来的库」，
-     * 生产上删掉等于删别人的数据。本地模式下它们是本脚本建的、可以随便重建；远端模式下只删
-     * game-platform 自己的库（{@code resource} / {@code platform_*} / 本区服分片库）。
-     */
-    private void dropManagedDatabases(Connection connection, Options o) throws SQLException {
-        Set<String> names = new LinkedHashSet<String>();
-        names.add(RESOURCE_DB);
-        names.add(ConfigSnapshotSources.SNAPSHOT_DATABASE_NAME);
-        names.add("platform_warzone");
-        names.add("platform_gm");
-        names.add(o.playerDb);
-        if (o.zoneDb.startsWith("zone_u")) {
-            names.add(o.zoneDb);
-        }
-        if (o.localDbs) {
-            names.addAll(LOCAL_EXTERNAL_DBS);
-            names.addAll(LOCAL_EMPTY_DBS);
-        }
-        for (String name : names) {
-            exec(connection, "DROP DATABASE IF EXISTS `" + name + "`");
-        }
-        System.out.println("dropped=" + names);
-    }
-
-    // ------------------------------------------------------------------ 步骤 3：建库
 
     /**
      * 建出本地非交付物库。
@@ -312,18 +591,11 @@ public final class OpenServerMain {
         }
     }
 
-    private static void createDatabase(Connection connection, String name) throws SQLException {
-        exec(connection, "CREATE DATABASE IF NOT EXISTS `" + name
-                + "` DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci");
-    }
-
-    // ------------------------------------------------------------------ 步骤 4：结构脚本
-
     /**
      * 按相对路径升序执行 {@code db/schema/*.sql}。
      *
-     * <p>跳过两类：分片结构（{@code 20-user_z.schema.sql} 要落到 {@code user_z*}，见第 5 步）、
-     * 本地取值（{@code 92-}，见第 6 步 —— 它要先跳过区服登记语句）。
+     * <p>跳过两类：分片结构（{@code 20-user_z.schema.sql} 要落到 {@code user_z*}，见第 4 步）、
+     * 本地取值（{@code 92-}，见第 5 步 —— 它要先跳过区服登记语句）。
      *
      * <p>远端模式下还跳过 {@code 90-external/}：那些库不由本脚本建，结构也由部署方负责。
      */
@@ -334,7 +606,7 @@ public final class OpenServerMain {
             String relative = relativeName(o.schemaDir, script);
             String fileName = script.getFileName().toString();
             if (fileName.equalsIgnoreCase(SEED_SCRIPT)) {
-                System.out.println("skipped(第 6 步) " + relative);
+                System.out.println("skipped(第 5 步) " + relative);
                 continue;
             }
             if (relative.startsWith(EXTERNAL_SCRIPT_DIR) && !o.localDbs) {
@@ -343,7 +615,7 @@ public final class OpenServerMain {
             }
             DdlScript parsed = DdlScript.ofFile(fileName, readUtf8(script));
             if (parsed.sharded()) {
-                System.out.println("skipped(第 5 步) " + relative);
+                System.out.println("skipped(第 4 步) " + relative);
                 continue;
             }
             List<String> statements = SqlStatementSplitter.split(
@@ -352,6 +624,7 @@ public final class OpenServerMain {
                 System.out.println("skipped(empty) " + relative);
                 continue;
             }
+            assertNonDestructive(statements, relative);
             if (!parsed.serverTarget()) {
                 connection.setCatalog(parsed.target());
             }
@@ -369,8 +642,6 @@ public final class OpenServerMain {
         }
     }
 
-    // ------------------------------------------------------------------ 步骤 5：玩家分片
-
     /**
      * 把 {@code 20-user_z.schema.sql} 应用到本区服的玩家分片库。
      *
@@ -387,6 +658,7 @@ public final class OpenServerMain {
         if (statements.isEmpty()) {
             throw new IllegalStateException("玩家分片结构脚本里没有可执行语句：" + script);
         }
+        assertNonDestructive(statements, PLAYER_SCHEMA_SCRIPT);
         createDatabase(connection, o.playerDb);
         connection.setCatalog(o.playerDb);
         try {
@@ -400,7 +672,25 @@ public final class OpenServerMain {
                 + " (" + statements.size() + " 条语句)");
     }
 
-    // ------------------------------------------------------------------ 步骤 6：本地基线
+    /**
+     * 语句级「不破坏」闸门：只要有一条语句以 {@code DROP}/{@code TRUNCATE}/{@code DELETE}/
+     * {@code RENAME} 开头，整批脚本一条都不执行就失败。
+     *
+     * <p><b>为什么放在执行前而不是执行中</b>：这些脚本是「建库建表 + 补基线数据」，
+     * 一旦出现删表语句，说明有人在往初始化脚本里塞迁移/清理逻辑 —— 那种改动必须走
+     * {@code DdlBatchMain}（分片表结构）或 {@link RecreateServerMain}（删档重建），
+     * 不能顺手混进来，否则「跑一次开服脚本」就变成不可预期的破坏性操作。
+     */
+    private static void assertNonDestructive(List<String> statements, String source) {
+        for (String statement : statements) {
+            if (!DESTRUCTIVE_STATEMENT.matcher(statement).find()) {
+                continue;
+            }
+            String head = statement.length() > 80 ? statement.substring(0, 80) + "…" : statement;
+            throw new IllegalStateException("基础初始化拒绝执行破坏性语句（" + source + "）：" + head
+                    + "；要删库/清表请用 RecreateServerMain");
+        }
+    }
 
     /**
      * 执行 {@code 92-resource.local-overlay.sql}，跳过其中的区服登记语句。
@@ -415,8 +705,10 @@ public final class OpenServerMain {
         }
         Path seed = o.seedSql != null ? o.seedSql : o.schemaDir.resolve(SEED_SCRIPT);
         if (!Files.isRegularFile(seed)) {
-            System.out.println("seed=skipped（没有 " + seed + "）");
-            return;
+            // 静默跳过会让「没写基线的库」看起来初始化成功，接着在第 8 步以
+            // 「physicaldbsource 里一行都没有」失败，报错点离真正原因很远。
+            throw new IllegalStateException("找不到本地取值脚本：" + seed
+                    + "；确实不写基线加 --no-seed");
         }
         connection.setCatalog(RESOURCE_DB);
         List<String> statements = SqlStatementSplitter.split(
@@ -428,6 +720,10 @@ public final class OpenServerMain {
                 skipped++;
                 continue;
             }
+            if (DESTRUCTIVE_STATEMENT.matcher(statement).find()) {
+                throw new IllegalStateException("本地取值脚本里有破坏性语句：" + seed.getFileName()
+                        + " -> " + statement);
+            }
             exec(connection, statement);
             executed++;
         }
@@ -435,7 +731,55 @@ public final class OpenServerMain {
                 + skipped + " 条区服登记)");
     }
 
-    // ------------------------------------------------------------------ 步骤 7：节点与单元
+    /**
+     * 归属冲突检查：重跑开服脚本时，已存在的区服/单元若指向别的玩家库、别的单元或别的节点，
+     * 说明这次参数和库里已有的部署对不上 —— 静默改走会让旧库变孤儿、旧单元失联。
+     *
+     * <p>要覆盖这些归属列，显式加 {@code --force-zone}。
+     *
+     * <p>同时检查「关服状态」：已存在的区服 {@code IsUsing=0} 时，本次开服不会把它打开，
+     * 脚本却会打出 {@code OPEN_OK} —— 这是典型的假成功（服务起来了、玩家进不去）。
+     */
+    private void assertZoneStateCompatible(Connection connection, Options o) throws SQLException {
+        connection.setCatalog(RESOURCE_DB);
+        try (PreparedStatement ps = connection.prepareStatement(
+                "SELECT `UserDbAlias`, `ZoneUnitId`, `IsUsing` FROM `zoneconfig` WHERE `ZoneId` = ?")) {
+            ps.setInt(1, o.zoneId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next() && !o.forceZone) {
+                    String existingAlias = rs.getString(1);
+                    int existingUnit = rs.getInt(2);
+                    int using = rs.getInt(3);
+                    if (existingAlias != null && !existingAlias.isEmpty()
+                            && !existingAlias.equals(o.playerDb)) {
+                        throw new IllegalStateException("区服 " + o.zoneId + " 已登记为玩家库「" + existingAlias
+                                + "」，这次参数是「" + o.playerDb + "」；换库请用 RecreateServerMain 重建，"
+                                + "确实要改归属列加 --force-zone");
+                    }
+                    if (existingUnit != o.unitId) {
+                        throw new IllegalStateException("区服 " + o.zoneId + " 已挂在单元 " + existingUnit
+                                + "，这次参数是 " + o.unitId + "（要迁单元加 --force-zone）");
+                    }
+                    if (using == 0) {
+                        throw new IllegalStateException("区服 " + o.zoneId + " 当前 IsUsing=0（关服状态），"
+                                + "本次不会把它打开；要按参数开服加 --force-zone");
+                    }
+                }
+            }
+        }
+        try (PreparedStatement ps = connection.prepareStatement(
+                "SELECT `NodeId` FROM `zoneunit` WHERE `ZoneUnitId` = ?")) {
+            ps.setInt(1, o.unitId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next() && !o.forceZone && rs.getInt(1) != o.nodeId) {
+                    throw new IllegalStateException("单元 " + o.unitId + " 已登记在节点 " + rs.getInt(1)
+                            + "，这次参数是节点 " + o.nodeId + "（要换节点加 --force-zone）");
+                }
+            }
+        }
+        System.out.println("ownership=ok zoneId=" + o.zoneId + " unitId=" + o.unitId
+                + " nodeId=" + o.nodeId);
+    }
 
     private void registerNode(Connection connection, Options o) throws SQLException {
         connection.setCatalog(RESOURCE_DB);
@@ -473,8 +817,6 @@ public final class OpenServerMain {
         }
         System.out.println("zoneunit unitId=" + o.unitId + " nodeId=" + o.nodeId + " zoneDb=" + o.zoneDb);
     }
-
-    // ------------------------------------------------------------------ 步骤 8：区服 / 发号器 / 逻辑库
 
     /**
      * 写入区服行。
@@ -528,7 +870,9 @@ public final class OpenServerMain {
                 : "（新建：已开服）"));
     }
 
-    /** 区内发号器：每原始区号一行；已存在则不动（{@code next_seq} 是发出去的号，不能重置）。 */
+    /**
+     * 区内发号器：每原始区号一行；已存在则不动（{@code next_seq} 是发出去的号，不能重置）。
+     */
     private void initZoneUserSeq(Connection connection, Options o) throws SQLException {
         connection.setCatalog(RESOURCE_DB);
         try (PreparedStatement ps = connection.prepareStatement(
@@ -575,18 +919,6 @@ public final class OpenServerMain {
                 + (o.zoneDb.startsWith("zone_u") ? "，" + o.zoneDb + " -> zoneunit" : ""));
     }
 
-    private static String firstPhysicalDbName(Connection connection) throws SQLException {
-        try (Statement statement = connection.createStatement();
-             ResultSet rs = statement.executeQuery("SELECT `Name` FROM `physicaldbsource` ORDER BY `Name` LIMIT 1")) {
-            if (rs.next()) {
-                return rs.getString(1);
-            }
-        }
-        throw new IllegalStateException("physicaldbsource 里一行都没有 —— 92-resource.local-overlay.sql 没执行成功？");
-    }
-
-    // ------------------------------------------------------------------ 步骤 9：指向本机实例
-
     /**
      * 把 {@code physicaldbsource} 的地址与三档账号改成这次实际用的值。
      *
@@ -620,7 +952,9 @@ public final class OpenServerMain {
         System.out.println("physicaldbsource " + physical + " -> " + host + ":" + port + "（账号已从 properties 填入）");
     }
 
-    /** 只有显式给了 {@code --redis-port} 才改：Redis 与 MySQL 是两个进程，端口互不相关。 */
+    /**
+     * 只有显式给了 {@code --redis-port} 才改：Redis 与 MySQL 是两个进程，端口互不相关。
+     */
     private void updateRedis(Connection connection, Options o, String url) throws SQLException {
         if (o.redisPort <= 0) {
             System.out.println("redissource=unchanged（要改端口用 --redis-port）");
@@ -636,8 +970,6 @@ public final class OpenServerMain {
         }
     }
 
-    // ------------------------------------------------------------------ 步骤 10：内容表快照
-
     /**
      * 把内容表产物发布成 {@code platform_config.config_snapshot} 的生效版本。
      *
@@ -646,20 +978,23 @@ public final class OpenServerMain {
      * 就是「内容没变、不需要重新发布」的完整判据 —— 反过来，无条件跳过已生效快照会让
      * 改过内容后重跑脚本仍然用旧数据（启动报 {@code JsonObject.get(...) is null}）。
      *
-     * @return 生效的快照标识；没有产物目录或没有清单时返回 {@code null}
+     * @return 生效的快照标识；{@code --no-snapshot} 时返回 {@code null}
      */
     private String publishSnapshot(Options o, String resourceUrl, String user, String password)
             throws SQLException {
+        if (o.skipSnapshot) {
+            System.out.println("snapshot=skipped(--no-snapshot)");
+            return null;
+        }
         Path dir = o.contentDir;
         if (dir == null) {
-            System.out.println("snapshot=skipped（未指定 --content-dir，默认目录也不存在）");
-            return null;
+            throw new IllegalStateException("找不到内容表产物目录（--content-dir，默认 common_conf/server）。"
+                    + "先跑 tools/config-export 导出产物；确实不发布快照加 --no-snapshot");
         }
         Path manifest = dir.resolve(ConfigManifest.FILE_NAME);
         if (!Files.isRegularFile(manifest)) {
-            System.out.println("snapshot=skipped（" + dir + " 下没有 " + ConfigManifest.FILE_NAME
-                    + "；先跑 tools/config-export 导出产物）");
-            return null;
+            throw new IllegalStateException(dir + " 下没有 " + ConfigManifest.FILE_NAME
+                    + " —— 先跑 tools/config-export 导出产物；确实不发布快照加 --no-snapshot");
         }
         List<ConfigManifest.Entry> entries = ConfigManifest.verify(dir, List.of());
         String snapshotId = ConfigManifest.snapshotId(dir);
@@ -689,8 +1024,6 @@ public final class OpenServerMain {
                 + " tables=" + entries.size() + " zipBytes=" + content.length + "）");
         return snapshotId;
     }
-
-    // ------------------------------------------------------------------ 步骤 11：校验
 
     /**
      * 全量校验。
@@ -728,8 +1061,10 @@ public final class OpenServerMain {
         String zoneState = zoneRowState(connection, o);
         System.out.println("verify zoneconfig zoneId=" + o.zoneId + " -> " + zoneState);
         if (!zoneState.contains("IsUsing=1")) {
-            System.out.println("warn: 区服 " + o.zoneId + " 当前 IsUsing=0（关服状态）—— "
-                    + "要让本脚本按参数覆盖运营状态，加 --force-zone");
+            // 走到这里还关着，说明有人把区服关掉后重跑脚本没加 --force-zone：
+            // 再打 OPEN_OK 就是假成功（服务起来了、玩家进不去）。
+            throw new IllegalStateException("区服 " + o.zoneId + " 仍是关服状态（IsUsing=0）；"
+                    + "要按参数开服加 --force-zone");
         }
         System.out.println("verify nodeconfig nodeId=" + o.nodeId + "="
                 + requireRowValue(connection, "SELECT `TcpHostPort` FROM `nodeconfig` WHERE `NodeId` = ?",
@@ -746,39 +1081,16 @@ public final class OpenServerMain {
         String account = requireRowValue(connection,
                 "SELECT `AccountLevel2` FROM `physicaldbsource` ORDER BY `Name` LIMIT 1");
         if (account.contains("PLACEHOLDER")) {
-            throw new IllegalStateException("physicaldbsource 的账号仍是占位符 —— 第 9 步没生效");
+            throw new IllegalStateException("physicaldbsource 的账号仍是占位符 —— 第 8 步没生效");
         }
 
-        if (snapshotId != null) {
-            JdbcConfigSnapshotStore store = new JdbcConfigSnapshotStore(
-                    new Jdbc(new DriverManagerDataSource(
-                            ConfigSnapshotSources.platformConfigUrl(connectionUrl(connection)),
-                            "", "")));
-            // 快照的生效状态已在第 10 步用真实账号确认过；这里只做「报告」，不再建第二条连接。
-            System.out.println("verify snapshot=" + snapshotId + "（已在第 10 步确认生效）");
-        }
+        // 快照的生效状态已在第 9 步用真实账号确认过（读 active 行并比对标识），这里只做报告：
+        // 再建一条连接既没有必要，也会在「只校验不发布」的场景下多一个失败点。
+        System.out.println("verify snapshot=" + (snapshotId == null ? "(已跳过 --no-snapshot)" : snapshotId));
         System.out.println("verify tables=" + RESOURCE_TABLES.length
                 + " playerTables=" + PLAYER_TABLES.length + " (" + o.playerDb + ")");
         System.out.println("VERIFY_OK");
     }
-
-    /** 区服行摘要：{@code zoneId=19 Name=s19 IsUsing=1 UserDbAlias=user_z19}。 */
-    private static String zoneRowState(Connection connection, Options o) throws SQLException {
-        try (PreparedStatement ps = connection.prepareStatement(
-                "SELECT `Name`, `IsUsing`, `UserDbAlias` FROM `zoneconfig` WHERE `ZoneId` = ?")) {
-            ps.setInt(1, o.zoneId);
-            try (ResultSet rs = ps.executeQuery()) {
-                if (!rs.next()) {
-                    throw new IllegalStateException("zoneconfig 里没有区服 " + o.zoneId
-                            + " —— 第 8 步没生效");
-                }
-                return "Name=" + rs.getString(1) + " IsUsing=" + rs.getInt(2)
-                        + " UserDbAlias=" + rs.getString(3);
-            }
-        }
-    }
-
-    // ------------------------------------------------------------------ 计划与报告
 
     private void printPlan(Options o, String url, String user) {
         System.out.println("url=" + url);
@@ -792,205 +1104,31 @@ public final class OpenServerMain {
                 + " openTime=" + o.openTime + " runEnd=" + o.runEnd);
         System.out.println("tcp=" + o.tcpHostPort + " peer=" + o.peerHostPort
                 + " redisPort=" + (o.redisPort > 0 ? String.valueOf(o.redisPort) : "(不改)"));
-        System.out.println("recreate=" + o.recreate + " localDbs=" + o.localDbs
-                + " forceZone=" + o.forceZone + " seed=" + (o.skipSeed ? "skip" : "apply"));
-    }
-
-    private static void printNextSteps(Options o) {
-        System.out.println();
-        System.out.println("下一步：");
-        System.out.println("  - 启动游戏服，客户端连 TCP " + o.tcpHostPort);
-        System.out.println("  - 内容表改过之后：tools/config-export 导出，再跑一次本脚本（快照按内容哈希自动更新）");
-        System.out.println("  - 想核对库：com.zyd.game.gameserver.ops.ResourceDbProbe");
-        System.out.println("  - 分片表结构变更：com.zyd.game.gameserver.ops.ddl.DdlBatchMain");
-    }
-
-    private static void step(int index, String text) {
-        System.out.println();
-        System.out.println("[" + index + "/" + TOTAL_STEPS + "] " + text);
-    }
-
-    // ------------------------------------------------------------------ 工具
-
-    private static List<Path> listSchemaScripts(Path schemaDir) {
-        List<Path> scripts = new ArrayList<Path>();
-        // 递归：90-external/ 子目录里是外部库结构（一个库一个文件）。
-        try (Stream<Path> stream = Files.walk(schemaDir)) {
-            stream.filter(Files::isRegularFile)
-                    .filter(file -> file.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".sql"))
-                    .forEach(scripts::add);
-        } catch (IOException e) {
-            throw new UncheckedIOException("列目录失败：" + schemaDir, e);
-        }
-        if (scripts.isEmpty()) {
-            throw new IllegalArgumentException("在 " + schemaDir + " 下没找到建表脚本");
-        }
-        // 按相对路径排序：00- < 05- < … < 90-external/… < 92-（数字前缀保证总顺序）。
-        scripts.sort((left, right) -> relativeName(schemaDir, left).compareTo(relativeName(schemaDir, right)));
-        return scripts;
-    }
-
-    private static String relativeName(Path schemaDir, Path script) {
-        return schemaDir.relativize(script).toString().replace('\\', '/');
-    }
-
-    private static boolean tableExists(Connection connection, String database, String table) throws SQLException {
-        try (PreparedStatement ps = connection.prepareStatement(
-                "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?")) {
-            ps.setString(1, database);
-            ps.setString(2, table);
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() && rs.getInt(1) > 0;
-            }
-        }
-    }
-
-    private static void requireColumn(Connection connection, String table, String column) throws SQLException {
-        try (PreparedStatement ps = connection.prepareStatement(
-                "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?"
-                        + " AND COLUMN_NAME = ?")) {
-            ps.setString(1, RESOURCE_DB);
-            ps.setString(2, table);
-            ps.setString(3, column);
-            try (ResultSet rs = ps.executeQuery()) {
-                if (!rs.next() || rs.getInt(1) == 0) {
-                    throw new IllegalStateException("资源库结构不对：" + table + " 缺列 " + column
-                            + "（05-resource.schema.sql 没生效？）");
-                }
-            }
-        }
-    }
-
-    private static boolean rowExists(Connection connection, String sql, int parameter) throws SQLException {
-        try (PreparedStatement ps = connection.prepareStatement(sql)) {
-            ps.setInt(1, parameter);
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next();
-            }
-        }
-    }
-
-    private static String requireRowValue(Connection connection, String sql, int parameter) throws SQLException {
-        try (PreparedStatement ps = connection.prepareStatement(sql)) {
-            ps.setInt(1, parameter);
-            try (ResultSet rs = ps.executeQuery()) {
-                if (!rs.next()) {
-                    throw new IllegalStateException("查不到行：" + sql + "（参数 " + parameter + "）");
-                }
-                return String.valueOf(rs.getObject(1));
-            }
-        }
-    }
-
-    private static String requireRowValue(Connection connection, String sql) throws SQLException {
-        try (Statement statement = connection.createStatement();
-             ResultSet rs = statement.executeQuery(sql)) {
-            if (!rs.next()) {
-                throw new IllegalStateException("查不到行：" + sql);
-            }
-            return String.valueOf(rs.getObject(1));
-        }
-    }
-
-    private static void exec(Connection connection, String sql) throws SQLException {
-        if (sql == null || sql.isBlank()) {
-            return;
-        }
-        try (Statement statement = connection.createStatement()) {
-            statement.execute(sql);
-        }
-    }
-
-    private static String hostOf(String url) {
-        Matcher matcher = URL_HOST_PORT.matcher(url);
-        if (!matcher.find()) {
-            throw new IllegalArgumentException("认不出 URL 里的主机：" + url);
-        }
-        return matcher.group(1);
-    }
-
-    private static int portOf(String url) {
-        Matcher matcher = URL_HOST_PORT.matcher(url);
-        if (!matcher.find()) {
-            throw new IllegalArgumentException("认不出 URL 里的主机：" + url);
-        }
-        return matcher.group(2) == null ? 3306 : Integer.parseInt(matcher.group(2));
-    }
-
-    private static boolean isLocalHost(String url) {
-        String host = hostOf(url);
-        return "127.0.0.1".equals(host) || "localhost".equalsIgnoreCase(host) || "::1".equals(host);
-    }
-
-    /** 只接受本机地址：{@code --recreate} 会 {@code DROP DATABASE}，误指向共享库不可恢复。 */
-    private static void requireLocal(String url) {
-        if (!isLocalHost(url)) {
-            throw new IllegalArgumentException("拒绝在非本机地址上开服（会建库/删库）：host=" + hostOf(url)
-                    + "。确认要远端执行时加 --allow-remote");
-        }
-    }
-
-    private static String readUtf8(Path file) {
-        try {
-            return new String(Files.readAllBytes(file), StandardCharsets.UTF_8);
-        } catch (IOException e) {
-            throw new UncheckedIOException("读脚本失败：" + file, e);
-        }
-    }
-
-    private static Properties loadProperties(Path file) {
-        Path normalized = file.toAbsolutePath().normalize();
-        if (!Files.isRegularFile(normalized)) {
-            throw new IllegalArgumentException("找不到 --db-properties 文件：" + normalized);
-        }
-        Properties properties = new Properties();
-        try (Reader reader = Files.newBufferedReader(normalized, StandardCharsets.UTF_8)) {
-            properties.load(reader);
-        } catch (IOException e) {
-            throw new UncheckedIOException("读不了 --db-properties 文件：" + normalized, e);
-        }
-        return properties;
-    }
-
-    private static String require(Properties properties, String key, Path source) {
-        String value = properties.getProperty(key);
-        if (value == null || value.isBlank()) {
-            throw new IllegalArgumentException("--db-properties 文件缺少键「" + key + "」：" + source
-                    + "（需要 url / user / password）");
-        }
-        return value.trim();
-    }
-
-    private static void printUsage() {
-        System.err.println("用法：OpenServerMain [--db-properties=<properties>] [--schema-dir=<dir>]");
-        System.err.println("       [--content-dir=<dir>] [--env=dev] [--zone-id=18] [--zone-name=local-18]");
-        System.err.println("       [--unit-id=18] [--node-id=1] [--player-db=user_z18] [--zone-db=zone]");
-        System.err.println("       [--open-time='2020-01-01 00:00:00'] [--tcp-host-port=127.0.0.1:61234]");
-        System.err.println("       [--peer-host-port=127.0.0.1:61235] [--redis-port=<port>]");
-        System.err.println("       [--recreate] [--force-zone] [--no-local-dbs] [--no-seed]");
-        System.err.println("       [--dry-run] [--allow-remote] [--help]");
-        System.err.println("  （不写 --db-properties 时读工作目录 ops.properties 的 dbProperties）");
-        System.err.println("  --recreate      先删本区服相关的库（远端模式下不删外部库）");
-        System.err.println("  --force-zone    覆盖已存在区服的运营状态（IsUsing / 开服与运行时间窗）");
-        System.err.println("  --no-local-dbs  不建外部库/空库（它们由部署方提供；远端模式默认如此）");
-        System.err.println("  --no-seed       不执行 92-resource.local-overlay.sql");
-        System.err.println("  --dry-run       只打印计划，不连库、不改库");
-        System.err.println("  --allow-remote  允许非本机地址（危险）");
+        System.out.println("mode=base-init（不删库） localDbs=" + o.localDbs
+                + " forceZone=" + o.forceZone
+                + " seed=" + (o.skipSeed ? "skip" : "apply")
+                + " snapshot=" + (o.skipSnapshot ? "skip" : "apply"));
     }
 
     // ------------------------------------------------------------------ 参数
 
-    /** 命令行参数（缺省值尽量少：能靠 {@link OpsEnv} 与文件名推出来的都不写死）。 */
+    /**
+     * 命令行参数（缺省值尽量少：能靠 {@link OpsEnv} 与文件名推出来的都不写死）。
+     */
     static final class Options {
 
         Path dbProperties;
 
         Path schemaDir;
 
-        /** 内容表产物目录（含 {@code manifest.jsonl}）；没有产物时快照那一步跳过。 */
+        /**
+         * 内容表产物目录（含 {@code manifest.jsonl}）；没有产物时快照那一步跳过。
+         */
         Path contentDir;
 
-        /** 自定义本地取值脚本；{@code null} = 用 schemaDir 下的 {@code 92-}。 */
+        /**
+         * 自定义本地取值脚本；{@code null} = 用 schemaDir 下的 {@code 92-}。
+         */
         Path seedSql;
 
         boolean skipSeed;
@@ -1019,10 +1157,15 @@ public final class OpenServerMain {
 
         String peerHostPort = DEFAULT_PEER_HOST_PORT;
 
-        /** {@code 0} = 不改 Redis 地址。 */
+        /**
+         * {@code 0} = 不改 Redis 地址。
+         */
         int redisPort;
 
-        boolean recreate;
+        /**
+         * 显式跳过内容表快照发布（默认必须发布：没有生效快照游戏服起不来）。
+         */
+        boolean skipSnapshot;
 
         boolean forceZone;
 
@@ -1034,7 +1177,9 @@ public final class OpenServerMain {
 
         boolean localDbs = true;
 
-        /** 是否显式给过 {@code --local-dbs/--no-local-dbs}（没给就按地址推断）。 */
+        /**
+         * 是否显式给过 {@code --local-dbs/--no-local-dbs}（没给就按地址推断）。
+         */
         boolean localDbsExplicit;
 
         static Options parse(String[] args) {
@@ -1078,10 +1223,10 @@ public final class OpenServerMain {
                         options.peerHostPort = value(arg, "--peer-host-port=");
                     } else if (arg.startsWith("--redis-port=")) {
                         options.redisPort = requirePositiveInt(value(arg, "--redis-port="), "--redis-port");
-                    } else if ("--recreate".equals(arg)) {
-                        options.recreate = true;
                     } else if ("--force-zone".equals(arg)) {
                         options.forceZone = true;
+                    } else if ("--no-snapshot".equals(arg)) {
+                        options.skipSnapshot = true;
                     } else if ("--dry-run".equals(arg)) {
                         options.dryRun = true;
                     } else if ("--allow-remote".equals(arg)) {
@@ -1117,9 +1262,17 @@ public final class OpenServerMain {
             }
             options.schemaDir = LocalResourceDbInitializer.resolveSchemaDir(platformDbDir);
             if (options.contentDir == null) {
-                // 仓库根 = db/ 的上一级；产物目录固定叫 common_conf/server（见 tools/config-export）。
-                Path parent = options.schemaDir.getParent();
-                Path candidate = parent == null ? null : parent.resolve("common_conf").resolve("server");
+                // 仓库根 = 传入的 db 目录（或其 schema/ 子目录）的上一级；
+                // 产物目录固定叫 common_conf/server（见 tools/config-export）。
+                Path repoRoot = platformDbDir.toAbsolutePath().normalize();
+                if (repoRoot.getFileName() != null
+                        && "schema".equalsIgnoreCase(repoRoot.getFileName().toString())) {
+                    repoRoot = repoRoot.getParent();
+                }
+                repoRoot = repoRoot == null ? null : repoRoot.getParent();
+                Path candidate = repoRoot == null
+                        ? null
+                        : repoRoot.resolve("common_conf").resolve("server");
                 if (candidate != null && Files.isRegularFile(candidate.resolve(ConfigManifest.FILE_NAME))) {
                     options.contentDir = candidate;
                 }
@@ -1144,7 +1297,9 @@ public final class OpenServerMain {
             return options;
         }
 
-        /** 库名/环境名会拼进 SQL 或做标识符，只允许字母、数字与下划线。 */
+        /**
+         * 库名/环境名会拼进 SQL 或做标识符，只允许字母、数字与下划线。
+         */
         private static String requireIdentifier(String value, String flag) {
             if (!value.matches("[A-Za-z0-9_]+")) {
                 throw new IllegalArgumentException(flag + " 只允许字母、数字与下划线：" + value);

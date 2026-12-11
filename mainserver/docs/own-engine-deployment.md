@@ -285,16 +285,26 @@ GM → mainserver 都用同一套互调机制（`server-rpc` 的 `peer` 协议�
 ### 4.4 第十一个 `-D`（可选）：内容表
 
 **默认从库读**（2026-12-08）：不写任何属性时，进程会读 `platform_config.config_snapshot`
-里该环境的生效快照。要读书需要三个属性：
+里该环境的生效快照。
+
+**2026-12-11 起本地开发不需要任何属性**：快照库连接由 `msWorkspaceConfig.xml` 的
+`Resource_URL` 推导（**同一个实例，库名换成 `platform_config`**），账号/口令沿用
+`Resource_User` / `Resource_Password`（密文按 `Resource_CipherPwd` 解）；环境名取该文件的
+`Config_Env`（内置配置里是 `dev`）。所以 IDE 里零参数启动即可。
+
+**部署方要连别的实例/环境时才覆盖**（只补空值，不覆盖显式 `-D`）：
 
 ```powershell
 -Dcom.zyd.game.configEnv=dev
--Dcom.zyd.game.configSnapshotJdbcUrl=jdbc:mysql://127.0.0.1:3306/platform_config
+-Dcom.zyd.game.configSnapshotJdbcUrl=jdbc:mysql://<host>:3306/platform_config
 -Dcom.zyd.game.configSnapshotJdbcUser=<用户>
 -Dcom.zyd.game.configSnapshotJdbcPassword=<口令>
 # 可选：解包缓存目录（默认工作目录下的 config-cache）
 -Dcom.zyd.game.configSnapshotCacheDir=<目录>
 ```
+
+> `platform_config` 与 `resource` 不在同一实例时，必须显式给
+> `-Dcom.zyd.game.configSnapshotJdbcUrl` —— 推导只换库名、不换实例。
 
 **改回读文件**（旧部署的等价行为）：
 
@@ -303,7 +313,9 @@ GM → mainserver 都用同一套互调机制（`server-rpc` 的 `peer` 协议�
 ```
 
 > 优先级：显式 `configSource` > 只写 `configDir`（视为 file）> 默认 db。
-> 默认 db 而没配数据库时**启动失败并指名缺哪个属性** —— 不会静默退回「不加载配置」。
+> 默认 db 而既没有 `Resource_URL` 也没配 `-D` 时**启动失败并指名缺哪个属性** ——
+> 不会静默退回「不加载配置」。环境名同样不猜：`-Dcom.zyd.game.configEnv` 与
+> `Config_Env` 都没有时启动失败（猜错会读到别的环境的快照）。
 > 旧属性名 `com.zyd.game.jsonlConfigDir` 仍被接受（迁移期兼容）。
 
 产物内容：`item_tbcurrency.json`（188 行）+ `item_tbstuff.json`（15 行）+ `manifest.jsonl`

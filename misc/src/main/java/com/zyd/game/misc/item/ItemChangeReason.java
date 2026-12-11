@@ -27,6 +27,17 @@ public final class ItemChangeReason {
     /** 消费（购买、升级等）。 */
     public static final String CONSUME = "CONSUME";
 
+    /**
+     * <b>同用户兑换</b>（扣 A 得 B，2026-12-12 加）。
+     *
+     * <p><b>为什么是一个新原因而不是复用 {@link #CONSUME} + {@link #ACTIVITY_REWARD}</b>：
+     * 兑换的扣与发是<b>两条各自幂等的命令</b>（见 {@code UserItemExchangeService}），
+     * 统计「玩家主动消费了多少」「活动发了多少」时，把兑换的两侧算进去会让两个口径都被污染。
+     * 有了独立原因，兑换的两侧还能靠命令 id 的同一前缀（{@code <exchangeId>:d} /
+     * {@code <exchangeId>:g}）配成一对 —— 这是「不凭空增减」唯一的可查证据。
+     */
+    public static final String EXCHANGE = "EXCHANGE";
+
     /** 系统补偿。 */
     public static final String COMPENSATION = "COMPENSATION";
 

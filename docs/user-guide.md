@@ -539,9 +539,13 @@ serverObserver:
 
 **优先级**：显式 `configSource` > 只写了 `configDir`（视为 `file`）> 默认 `db`。
 
+**本地开发零参数**（2026-12-11）：`db` 模式的快照库连接由 `msWorkspaceConfig.xml` 的
+`Resource_URL` 推导（同实例、库名换成 `platform_config`），账号/口令沿用 `Resource_*`，
+环境名取该文件的 `Config_Env`（内置配置为 `dev`）。所以 IDE 里直接启动即可，不必加任何 `-D`。
+
 | 项 | 内容 |
 |---|---|
-| 从库读需要的属性 | `-Dcom.zyd.game.configEnv=dev|test|prod`、`-Dcom.zyd.game.configSnapshotJdbcUrl/User/Password`；缓存目录 `-Dcom.zyd.game.configSnapshotCacheDir`（默认 `config-cache`） |
+| 从库读需要的属性 | 默认自动推导；要连**别的实例/环境**时用 `-Dcom.zyd.game.configEnv=dev|test|prod`、`-Dcom.zyd.game.configSnapshotJdbcUrl/User/Password` 覆盖；缓存目录 `-Dcom.zyd.game.configSnapshotCacheDir`（默认 `config-cache`） |
 | 目录内容（`file` 模式） | `item_tb<表名>.json` + `manifest.jsonl`（sha256 + 字节数），必须一起部署；当前是 `item_tbcurrency.json`（188 行）+ `item_tbstuff.json`（15 行） |
 | 产物从哪来 | `game-platform/export/luban/` 的 Excel → `LubanExportMain` 导出（见 `export/luban/README.md`） |
 | 配了但不对 | 启动失败并指名**缺哪个属性 / 文件 / 期望与实际哈希 / 缺哪张表 / 业务规则第几条**（不跳过坏行；**不静默退回文件**） |
@@ -949,7 +953,7 @@ java -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 `
 | 改完 `CommonConfig` / `PackageStateConfig` 不想等 30 秒 | `reload_config` | 应答正文 `commonKeys=N packageStateRows=M status=common[...] packageState[...]`；随后 `print_info` 里 `configReload:common[rounds=]` 的轮数**必须比之前大** |
 | 改完配置还要**让在线玩家退出**、重连时拿新内容 | `reload_config kick` | 应答在刷新摘要后面多一段 `kicked=N`；玩家客户端收到「游戏配置已更新，请重新登录获取最新内容。」后断线，服务端日志 `closeReason=config_updated` |
 | 换协议文件（`.ds` / 映射表）不重启 | `reload_proto` | 应答 `handlers=N failures=0`；有失败时回 `17` 并把 `type=…: 根因` 带在正文里 |
-| 看热更到底跑了多少轮、失败几次 | `print_info` | 正文有 `configReload:common[rounds=R failures=F lastFinishedAtMS=…] packageState[...] gameplayConfig[...]`；失败计数变化时会额外打一条 WARN |
+| 看热更到底跑了多少轮、失败几次 | `print_info` | 正文有 `configReload:common[rounds=R failures=F lastFinishedAtMS=…] packageState[...]` 与 `activityConfig:[gameplayConfig[...] params[...]]`；失败计数变化时会额外打一条 WARN，并推一条指标 `counters.ConfigReload\|common\|failures`（另一张表是 `\|packageState\|`）—— 前者给日志，后者给采集 |
 | 看调度器的计数（提交 / 完成 / 耗时 / 异步延迟） | `print_info` | 正文有 `counters.seriesCount:N` + 每序列一行 `counters.SchedulerStatus\|<调度器>\|<作业类型>\|<指标>:值`；`counters.dropped` 只在有丢弃时出现（序列超上限或键非法） |
 | 看玩法配置各族的当前版本 | `config_version [族名]` | 配了库回 `gameplayConfig=families=N` + 每族一行 `family=… version=… rows=… operator=…`；没配库回 `gameplayConfig=disabled` 并给出该设的 `-D` |
 | 一个服改完配置，**让其余服也刷** | `reload_config broadcast`（可与 `kick` 组合） | 应答在刷新摘要后面接 `broadcast=requestId=… peers=N ok=N failed=N` + 逐台一行 `ok/FAIL <host:port> <结论>`；对端内容没变时那一行是 `ok … unchanged common=…`（不重读、不踢人）；**没配置广播时回 `17` + `broadcast=disabled`**（不会假装成功） |

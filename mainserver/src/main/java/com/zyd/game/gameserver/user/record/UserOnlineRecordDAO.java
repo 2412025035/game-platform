@@ -82,7 +82,7 @@ public class UserOnlineRecordDAO {
 		try {
 			router.databaseOf(userId).update(INCREASE_LOGIN_COUNT, userId, date, armyId);
 		} catch (Throwable t) {
-			MainLogger.defaultLog.error("<UserOnlineRecordDAO> increaseLoginCount error!", t);
+			MainLogger.userLog.error("<UserOnlineRecordDAO> increaseLoginCount error!", t);
 		}
 	}
 
@@ -104,7 +104,7 @@ public class UserOnlineRecordDAO {
 				router.databaseFor(e.getKey()).batch(INCREASE_LOGIN_COUNT, e.getValue());
 			}
 		} catch (Throwable t) {
-			MainLogger.defaultLog.error("<UserOnlineRecordDAO> increaseLoginCount error!", t);
+			MainLogger.userLog.error("<UserOnlineRecordDAO> increaseLoginCount error!", t);
 		}
 	}
 

@@ -81,11 +81,15 @@ public final class ConfigCaches {
 
     private final PackageStateConfigCache packageState;
 
-    /** 状态上报任务的句柄（失败计数变化时打一条 WARN）。 */
+    /** 状态上报任务的句柄（失败计数变化时打一条 WARN，并推一条指标）。 */
     private volatile ReloadScheduler.Handle statusHandle;
 
-    /** 上一次上报时的失败总数（只在调度线程与 destroy 线程访问）。 */
-    private volatile long lastReportedFailures;
+    /**
+     * 失败计数 → 指标出口的接线（只在调度线程访问，见其类注释的并发说明）。
+     *
+     * <p>它自己记住「上一次推过的数」，所以这里不再另存 {@code lastReported*}。
+     */
+    private final ReloadFailureReporter failureReporter = new ReloadFailureReporter();
 
     private ConfigCaches(CommonConfigCache common, PackageStateConfigCache packageState) {
         this.common = common;
@@ -228,11 +232,16 @@ public final class ConfigCaches {
     }
 
     /**
-     * 起一个与刷新同周期的状态上报任务：<b>失败计数变化时打一条 WARN</b>。
+     * 起一个与刷新同周期的状态上报任务：<b>失败计数变化时打一条 WARN，并把增量推给指标出口</b>。
      *
      * <p><b>为什么需要它</b>：{@code print_info} 只有 GM 主动敲才看得到；周期刷新在后台失败时，
      * 若没人敲命令就<b>没有任何日志</b> —— 这正是 v1「跑没跑看不出来」的另一个版本。
      * 这里只在计数<b>变化</b>时打（不是每 30 秒一条），所以不会把日志刷满。
+     *
+     * <p><b>为什么还要推指标</b>：WARN 是日志，翻不出「累计失败多少次」，也接不进采集端。
+     * 推给 {@link ReloadFailureReporter} 之后，{@code print_info} 的 {@code counters.*} 行里
+     * 会多出 {@code ConfigReload|common|failures} 与 {@code ConfigReload|packageState|failures} ——
+     * 日志（有人看时）与读数（可被采集）两条路都有，而不是二选一。
      *
      * <p><b>为什么放在 mainserver 而不是 misc</b>：{@code misc} 没有日志依赖（公共层不绑定日志实现），
      * 计数由它提供、告警由组合根决定 —— 这是两件事。
@@ -242,19 +251,20 @@ public final class ConfigCaches {
     }
 
     private void reportReloadFailures() {
-        long failures = common.getReloadFailureCount() + packageState.getReloadFailureCount();
-        long last = lastReportedFailures;
-        if (failures == last) {
+        long commonFailures = common.getReloadFailureCount();
+        long packageStateFailures = packageState.getReloadFailureCount();
+        long change = failureReporter.report(commonFailures, packageStateFailures);
+        if (change == 0) {
             return;
         }
-        lastReportedFailures = failures;
-        if (failures > last) {
+        long failures = commonFailures + packageStateFailures;
+        if (change > 0) {
             MainLogger.defaultLog.warn("<ConfigCaches> 配置刷新失败累计 {} 次（较上次 +{}）：{}",
-                    failures, failures - last, reloadStatus());
+                    failures, change, reloadStatus());
         } else {
             // 计数不会自己下降；出现说明有人重新建了缓存（或重置），留一条线索。
             MainLogger.defaultLog.info("<ConfigCaches> 配置刷新失败计数被重置：now={} last={}",
-                    failures, last);
+                    failures, failures - change);
         }
     }
 

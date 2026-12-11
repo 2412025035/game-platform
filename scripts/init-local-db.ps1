@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [int]$MySqlPort = 0,
     [int]$RedisPort = 6379,
@@ -84,16 +84,23 @@ function Publish-LocalContentSnapshot([string]$Dir, [string]$Env) {
         Write-Warning "产物目录里没有 manifest.jsonl：$Dir，跳过本地快照发布"
         return
     }
-    $active = @(Invoke-MySqlSql "SELECT SnapshotId FROM platform_config.config_snapshot WHERE Env='$Env' AND IsActive=1")
-    if ($active.Count -gt 0) {
-        Write-Host "  内容表快照已生效：$($active[0])（$Env），不覆盖"
-        return
-    }
     $entries = @(Get-Content -LiteralPath $manifest -Encoding UTF8 |
         Where-Object { $_.Trim() } |
         ForEach-Object { $_.Trim() | ConvertFrom-Json })
     if ($entries.Count -eq 0) {
         throw "产物清单是空的：$manifest"
+    }
+    # 快照 id = 清单的 sha256（清单里带每个文件的 sha256），所以内容一改 id 就变。
+    # 先算 id 再判断「已生效」，否则开发期每次改完内容表重跑脚本都会被「不覆盖」挡回去，
+    # 现象是库里还是旧快照、代码却已按新表生成 —— 启动报 JsonObject.get(...) 为 null。
+    $snapshotId = Get-FileSha256Hex $manifest
+    $active = @(Invoke-MySqlSql "SELECT SnapshotId FROM platform_config.config_snapshot WHERE Env='$Env' AND IsActive=1")
+    if ($active.Count -gt 0 -and $active[0] -eq $snapshotId) {
+        Write-Host "  内容表快照已是最新：$snapshotId（$Env）"
+        return
+    }
+    if ($active.Count -gt 0) {
+        Write-Host "  内容表产物已变化，重新发布（旧 $($active[0]) → 新 $snapshotId）"
     }
     foreach ($entry in $entries) {
         $file = Join-Path $Dir $entry.file
@@ -107,7 +114,6 @@ function Publish-LocalContentSnapshot([string]$Dir, [string]$Env) {
             throw "产物 $($entry.file) 的 sha256 与清单不符"
         }
     }
-    $snapshotId = Get-FileSha256Hex $manifest
     $tmpDir = Join-Path ([System.IO.Path]::GetTempPath()) ("gp-snapshot-" + [Guid]::NewGuid().ToString('N'))
     $null = New-Item -ItemType Directory -Path $tmpDir
     $zipPath = Join-Path $tmpDir 'snapshot.zip'
@@ -291,9 +297,9 @@ Write-Host '表行数:'
 $counts | ForEach-Object { Write-Host "  $_" }
 Write-Host 'VERIFY_OK'
 
-if ($MySqlPort -ne 3307) {
+if ($MySqlPort -ne 3306) {
     Write-Warning ("MySQL 映射在 $MySqlPort，而 msWorkspaceConfig.xml 的 Resource_URL 默认写 " +
-        "127.0.0.1:3307（docker-compose.yml 的默认宿主端口）。用本容器时请把那一行改成 " +
-        "127.0.0.1:$MySqlPort，或用 -MySqlPort 3307 -Recreate 重建。" +
+        "127.0.0.1:3306（docker-compose.yml 的默认宿主端口）。用本容器时请把那一行改成 " +
+        "127.0.0.1:$MySqlPort，或腾出 3306 后重建。" +
         "业务库连接已写入 resource.physicaldbsource.Port=$MySqlPort。")
 }

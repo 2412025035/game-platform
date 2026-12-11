@@ -1,12 +1,12 @@
 package com.zyd.game.gameserver.zone.placement;
 
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertTrue;
+import org.junit.Test;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-import org.junit.Test;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 
 /**
  * {@link PlacementReport} 的可读性守卫：<b>状态计数稳定、在线数没有时显示 n/a、
@@ -25,6 +25,22 @@ public class PlacementReportTest {
             map.put(Integer.valueOf(unit.unitId()), unit);
         }
         return new PlacementSnapshot(3L, T0, "test", map);
+    }
+
+    /**
+     * logfmt 的硬约束：按空格切开后，每一段都是 {@code key=value}，且值里不含空格。
+     *
+     * <p>这条断言比「包含某个子串」重要得多：字段值一旦带空格（例如把没压平的异常原因
+     * 塞进 {@code placement.lastError}），日志看起来仍然正常，但大盘按空格切词后会多出
+     * 一堆没有 key 的碎片 —— 统计口径静默失真，比直接报错更难查。
+     */
+    private static void assertStrictLogfmt(String line) {
+        for (String token : line.split(" ")) {
+            int eq = token.indexOf('=');
+            assertTrue("这一段不是 key=value（值里混进了空格）：[" + token + "] 整行：" + line, eq > 0);
+            assertTrue("值里不能再出现 '='（复合值要用 ':' 与 ','）：[" + token + "]",
+                    token.indexOf('=', eq + 1) < 0);
+        }
     }
 
     @Test
@@ -77,9 +93,28 @@ public class PlacementReportTest {
 
         String report = PlacementReport.summary(snapshot, new PlacementStats(), 1, T0 + 1_000L, 0L, "", "test");
 
-        assertTrue("排空中的单元必须出现在周期日志里：" + report, report.contains("unit.71:"));
-        assertTrue("已失权的单元必须出现在周期日志里：" + report, report.contains("unit.72:"));
-        assertFalse("正常 ACTIVE 单元不该淹没日志：" + report, report.contains("unit.70:"));
-        assertTrue("异常计数是「扫过且没有异常」的证据：" + report, report.contains("unit.abnormal:2"));
+        assertTrue("排空中的单元必须出现在周期日志里：" + report, report.contains("placement.detail=71:DRAINING:2"));
+        assertTrue("已失权的单元也必须出现在同一字段里：" + report, report.contains("72:FENCED:0"));
+        assertFalse("正常 ACTIVE 单元不该淹没日志：" + report, report.contains("70:"));
+        assertTrue("异常计数是「扫过且没有异常」的证据：" + report, report.contains("placement.abnormal=2"));
+        assertTrue("周期日志必须是一条记录一行（按行采集才不会散成裸行）：" + report,
+                report.indexOf('\n') < 0 && report.indexOf('\r') < 0);
+        assertTrue("单行也要能从头解析：" + report, report.startsWith("placement.source=test"));
+        assertStrictLogfmt(report);
+    }
+
+    @Test
+    public void summaryStaysOneLineEvenWhenLastErrorHasNewlines() {
+        PlacementSnapshot snapshot = snapshot();
+        String report = PlacementReport.summary(snapshot, new PlacementStats(), 1, T0, -1L,
+                "IllegalStateException: control plane down\n\tat com.zyd...", "test");
+
+        assertTrue("异常原因里的换行必须压平：" + report,
+                report.indexOf('\n') < 0 && report.indexOf('\r') < 0);
+        assertTrue("压平后原因仍可见（空白压成下划线，否则整行会被切成多段）：" + report,
+                report.contains("placement.lastError=IllegalStateException:_control_plane_down_at_com.zyd..."));
+        assertTrue("未加载时年龄是 n/a：" + report, report.contains("placement.ageMs=n/a"));
+        assertTrue("没有异常单元时也要显式打 0：" + report, report.contains("placement.abnormal=0"));
+        assertStrictLogfmt(report);
     }
 }

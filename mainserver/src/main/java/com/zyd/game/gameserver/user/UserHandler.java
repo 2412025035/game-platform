@@ -39,7 +39,7 @@ public class UserHandler {
 
     public static final UserHandler instance = new UserHandler();
 
-    private final IdCardValidator idCardValidator = HttpIdCardValidator.of(MainLogger.defaultLog,
+    private final IdCardValidator idCardValidator = HttpIdCardValidator.of(MainLogger.userLog,
             () -> ConfigCaches.common().getValueAsString(CommonConfigKeys.ID_CARD_VALIDATOR_URL.getKey()),
             () -> ConfigCaches.common().getValueAsString(CommonConfigKeys.ID_CARD_VALIDATOR_APP_CODE.getKey()),
             AddictionConst.ID_CARD_VALIDATOR_CACHE_SIZE);
@@ -194,7 +194,7 @@ public class UserHandler {
                         + "useLaneLoginDriver(...)；外部引擎路径（userjob）已随退出清单删除。session=" + session);
             }
         } catch (Throwable t) {
-            MainLogger.defaultLog.error("<UserHandler> handle login error.session={} ", session, t);
+            MainLogger.userLog.error("<UserHandler> handle login error.session={} ", session, t);
             UserResponses.sendLoginFailResponse(UserResultConst.EXCEPTION,
                     loginRegistrar.translateText(UserConstTextIdHelper.LOGIN_PROMPT_EXCEPTION),
                     session, loginRegistrar.isTest());
@@ -205,7 +205,7 @@ public class UserHandler {
     public void doKickOutSession(com.zyd.game.engine.api.session.SessionIdentifier newSession, long userIdMayNotExists, String kickOutPrompt,
                           com.zyd.game.engine.api.session.SessionIdentifier oldSession) {
         // 日志
-        MainLogger.defaultLog.debug("<UserHandler> kick out old session then login! oldSession={} newSession={} userId={}",
+        MainLogger.userLog.debug("<UserHandler> kick out old session then login! oldSession={} newSession={} userId={}",
                 oldSession, newSession, userIdMayNotExists);
         // 踢下线
         kickOutSession(oldSession, userIdMayNotExists, UserConst.SESSION_CLOSE_REASON_REPEATED_LOGIN_ATTEMPT,
@@ -257,7 +257,7 @@ public class UserHandler {
             try {
                 userOnlineRecord.save();
             } catch (Throwable t) {
-                MainLogger.defaultLog.error("<UserHandler> 在线记录保存失败，继续执行注销收尾。userId={} reason={}",
+                MainLogger.userLog.error("<UserHandler> 在线记录保存失败，继续执行注销收尾。userId={} reason={}",
                         user.getIdKey(), event.reason, t);
             }
             userOnlineRecord.updateOnUserLogout(event.logoutTimeMS);
@@ -285,7 +285,7 @@ public class UserHandler {
                 try {
                     userLogoutListerner.onUserLogout(event);
                 } catch (Throwable t) {
-                    MainLogger.defaultLog.error("<UserHandler> trigger user logout event to user prop error. propKey={} user={}", propKey, user, t);
+                    MainLogger.userLog.error("<UserHandler> trigger user logout event to user prop error. propKey={} user={}", propKey, user, t);
                 }
             }
             if (propKey.autoRemoveWhileLogout && propValue != null && propValue instanceof AutoCloseable) {
@@ -293,7 +293,7 @@ public class UserHandler {
                 try {
                     autoCloseable.close();
                 } catch (Throwable t) {
-                    MainLogger.defaultLog.error("<UserHandler> auto close user prop error. propKey={} user={}", propKey, user, t);
+                    MainLogger.userLog.error("<UserHandler> auto close user prop error. propKey={} user={}", propKey, user, t);
                 }
             }
         }
@@ -309,7 +309,7 @@ public class UserHandler {
      */
     public void kickOutSession(com.zyd.game.engine.api.session.SessionIdentifier sessionIdentifier, long ownerUId, String closeReason,
                                String kickOutPrompt, boolean notifyUser) {
-        MainLogger.defaultLog.debug("<UserHandler> kick out session. sessionIdentifier={} userId={} kickOutPrompt={} closeReason={}", sessionIdentifier,
+        MainLogger.userLog.debug("<UserHandler> kick out session. sessionIdentifier={} userId={} kickOutPrompt={} closeReason={}", sessionIdentifier,
                 ownerUId, kickOutPrompt, closeReason);
         if (notifyUser) {
             // 通知断线
@@ -441,7 +441,7 @@ public class UserHandler {
             // 身份证校验服务是外部 HTTP 依赖，失败要留痕：原写法是 printStackTrace()，
             // 那条栈进的是 stdout，既不带用户标识也不带结果码，排查时无法定位是哪个请求。
             // 这里只记 userId 与异常，**不记姓名/身份证号**（个人信息不该进日志）。
-            MainLogger.defaultLog.error("<UserHandler> 身份证校验服务调用失败，按 EXCEPTION 返回。userId={}",
+            MainLogger.userLog.error("<UserHandler> 身份证校验服务调用失败，按 EXCEPTION 返回。userId={}",
                     user.getIdKey(), e);
             return IdCardAuthResult.of(UserResultConst.EXCEPTION);
         }

@@ -47,7 +47,7 @@
 # 只跑兑换用例（快，11 条）
 mvn -q -pl mainserver -am test "-Dtest=UserItemExchangeServiceTest" "-Dsurefire.failIfNoSpecifiedTests=false"
 
-# 跑整个物品面（engine 33 / server-rpc 23 / mainserver 160，其中 10 条缺省跳过）
+# 跑整个物品面（过滤后各模块全绿：server-rpc 23 条、mainserver 160 条，其中 10 条缺省跳过）
 mvn -pl mainserver -am test "-Dtest=UserItem*,Item*,*Item*Test" "-Dsurefire.failIfNoSpecifiedTests=false"
 ```
 

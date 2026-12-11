@@ -7,6 +7,11 @@
   口令是明文（Resource_CipherPwd=false），仅指向本机开发库；共享/生产环境请用
   Resource_CipherPwd=true + PwdCrypt 密文，并用 -Dcom.zyd.game.mainserver.workspaceConfigPath
   指向部署方自己的目录。
+
+  端口 3306 = docker-compose.yml 的默认宿主端口（${MYSQL_HOST_PORT:-3306}）：
+  本机常驻的 MySQL 服务已停用（StartupType=Manual），3306 让给容器。
+  若某台机器 3306 仍被占（脚本会自动落到 3307），用 scripts/init-local-db.ps1 -MySqlPort
+  换端口时这里要一起改，否则启动报 Unknown database 或连接被拒。
 -->
 <msWorkspaceConfig>
 	<KeyValueBatch>
@@ -17,5 +22,12 @@
 		<Resource_User>root</Resource_User>
 		<Resource_Password>Zyd123456</Resource_Password>
 		<Resource_CipherPwd>false</Resource_CipherPwd>
+		<!--
+		  内容表快照的环境名（platform_config.config_snapshot.Env）：内容表默认从库读，
+		  快照库连接由上面的 Resource_URL 推导（同实例、库名换成 platform_config），
+		  所以本机开发不需要任何 -D 参数。要连别的实例/环境时用
+		  -Dcom.zyd.game.configSnapshotJdbcUrl / -Dcom.zyd.game.configEnv 覆盖。
+		-->
+		<Config_Env>dev</Config_Env>
 	</KeyValueBatch>
 </msWorkspaceConfig>

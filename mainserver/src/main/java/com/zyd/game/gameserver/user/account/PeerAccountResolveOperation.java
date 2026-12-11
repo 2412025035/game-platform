@@ -110,7 +110,7 @@ public final class PeerAccountResolveOperation {
             AccountDAO.insertAccount(AccountDAO.router(), accountId, null, 0, request.channelId(),
                     request.thirdAccount(), "");
             AccountDAO.insertAccountData(AccountDAO.router(), accountId);
-            MainLogger.defaultLog.info("<PeerAccountResolveOperation> 新建账号：accountId={} channelId={}",
+            MainLogger.userLog.info("<PeerAccountResolveOperation> 新建账号：accountId={} channelId={}",
                     accountId, request.channelId());
             return new AccountResolveReply(accountId, true);
         }
