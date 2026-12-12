@@ -23,11 +23,18 @@ public final class UserItemCalls {
     public static final String OPERATION_GRANT =
             PeerContracts.operationOf(UserItemGrantContract.class, "grant");
 
+    /** 操作名：{@code user.item.exchange}（同用户兑换）。 */
+    public static final String OPERATION_EXCHANGE =
+            PeerContracts.operationOf(UserItemExchangeContract.class, "exchange");
+
     /** 方法名（绑定 codec 的键，必须与契约里的方法名一致）。 */
     public static final String METHOD_SNAPSHOT = "snapshot";
 
     /** 方法名：发放。 */
     public static final String METHOD_GRANT = "grant";
+
+    /** 方法名：兑换。 */
+    public static final String METHOD_EXCHANGE = "exchange";
 
     private UserItemCalls() {
     }
@@ -51,5 +58,10 @@ public final class UserItemCalls {
      */
     public static Map<String, PeerMethodCodec> grantCodecs() {
         return Map.of(METHOD_GRANT, new ItemGrantCodec());
+    }
+
+    /** 兑换操作绑定时用的编解码表（必须与 {@link UserItemExchangeContract} 的唯一方法一致）。 */
+    public static Map<String, PeerMethodCodec> exchangeCodecs() {
+        return Map.of(METHOD_EXCHANGE, new ItemExchangeCodec());
     }
 }

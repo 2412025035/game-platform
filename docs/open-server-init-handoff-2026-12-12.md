@@ -42,6 +42,8 @@ mvn -q -o -pl ops-toolkit -am -DskipTests compile   # 退出码 0
 
 ## 3. 未完成（按优先级）
 
+> **执行状态（2026-12-12）**：P0 / P1 / P2 均已完成，§5 验收项全部实测通过；以下保留原始交接规格作为设计记录。实现上的补充：全量脚本破坏性预检提前到建连前，`scope=all` 的 `zone_u<unitId>` 在重建前恢复。
+
 ### P0 · 实现 `RecreateServerMain`（尚不存在）
 
 `OpenServerMain` 的 javadoc 已经 `{@link RecreateServerMain}`，但**这个类还没写**。
@@ -141,16 +143,16 @@ $cp = "$cp;$(Get-Content ops-toolkit\target\cp.txt -Raw)"
 
 ## 5. 验收清单（改完逐条勾）
 
-- [ ] `OpenServerMain` 源码里搜 `DROP`，只应出现在 `DESTRUCTIVE_STATEMENT` 正则和注释里；
-- [ ] `--dry-run` 输出含 `mode=base-init（不删库）`，退出码 0，且没有连库；
-- [ ] 18 服跑通：输出 `OPEN_OK`、`VERIFY_OK`；
-- [ ] **连跑两次**：第二次不报错，`zoneconfig` 行打印「已存在：保留运营状态」，行数不变（幂等）；
-- [ ] 把某区服 `IsUsing` 手工改成 0 再跑：**失败**（不是警告），提示加 `--force-zone`；
-- [ ] 把 `zoneconfig.UserDbAlias` 改成别的库名再跑：**失败**，提示归属冲突；
-- [ ] 故意在某个 schema 脚本里加一条 `DROP TABLE`：**整体失败**且一条语句都没执行；
-- [ ] `RecreateServerMain` 不给 `--confirm`：退出码 2，只打印计划，库与行数不变；
-- [ ] `RecreateServerMain` 给错令牌：同上，退出码 2；
-- [ ] `RecreateServerMain --scope=zone --confirm=<正确令牌>`：删完自动重建并 `VERIFY_OK`。
+- [x] `OpenServerMain` 源码里搜 `DROP`，只应出现在 `DESTRUCTIVE_STATEMENT` 正则和注释里；
+- [x] `--dry-run` 输出含 `mode=base-init（不删库）`，退出码 0，且没有连库；
+- [x] 18 服跑通：输出 `OPEN_OK`、`VERIFY_OK`；
+- [x] **连跑两次**：第二次不报错，`zoneconfig` 行打印「已存在：保留运营状态」，行数不变（幂等）；
+- [x] 把某区服 `IsUsing` 手工改成 0 再跑：**失败**（不是警告），提示加 `--force-zone`；
+- [x] 把 `zoneconfig.UserDbAlias` 改成别的库名再跑：**失败**，提示归属冲突；
+- [x] 故意在某个 schema 脚本里加一条 `DROP TABLE`：**整体失败**且一条语句都没执行；
+- [x] `RecreateServerMain` 不给 `--confirm`：退出码 2，只打印计划，库与行数不变；
+- [x] `RecreateServerMain` 给错令牌：同上，退出码 2；
+- [x] `RecreateServerMain --scope=zone --confirm=<正确令牌>`：删完自动重建并 `VERIFY_OK`。
 
 ## 6. 不要做的事（硬约束）
 

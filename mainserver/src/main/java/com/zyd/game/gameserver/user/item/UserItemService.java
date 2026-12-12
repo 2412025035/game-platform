@@ -173,13 +173,27 @@ public final class UserItemService {
      *         {@code NOT_ENOUGH} = 持有不足（一项都没扣）；其它 = 定义问题
      */
     public ItemResult reduce(ItemChangeContext context) {
+        return reduce(context, null);
+    }
+
+    /**
+     * 扣减，并允许调用方指定写入命令记录的载荷摘要。
+     *
+     * <p><b>仅用于同用户兑换的扣减侧</b>：普通扣减传 {@code null}，摘要仍只覆盖本条命令；
+     * 兑换传入的整单摘要同时覆盖尚未执行的发放清单，保证 {@code :d} 成功后不能在重试时
+     * 改换 {@code :g}。余额写入、审计流水与其他判重语义与 {@link #reduce(ItemChangeContext)}
+     * 完全相同。
+     */
+    ItemResult reduce(ItemChangeContext context, String recordPayloadDigest) {
         Objects.requireNonNull(context, "context");
         Plan plan = plan(context, false);
         if (!plan.result().isSuccess()) {
             return plan.result();
         }
         ItemCommand command = fullCommand(context, plan, false);
-        ItemResult replayed = replayResult(command);
+        String effectiveDigest = recordPayloadDigest == null
+                ? ItemCommandDigests.digestOf(command) : recordPayloadDigest;
+        ItemResult replayed = replayResult(command, effectiveDigest);
         if (replayed != null) {
             context.setFinished();
             return replayed;
@@ -200,7 +214,7 @@ public final class UserItemService {
             }
         }
         recordAudit(context, plan, command);
-        saveRecord(command);
+        saveRecord(command, effectiveDigest);
         context.setFinished();
         return ItemResult.SUCCESS;
     }
@@ -626,6 +640,11 @@ public final class UserItemService {
      * @return {@code null} = 没做过，继续执行
      */
     private ItemResult replayResult(ItemCommand command) {
+        return replayResult(command, ItemCommandDigests.digestOf(command));
+    }
+
+    /** @param expectedDigest 本次意图应匹配的记录摘要；兑换扣减侧传整单摘要。 */
+    private ItemResult replayResult(ItemCommand command, String expectedDigest) {
         if (commandStore == null) {
             return null;
         }
@@ -635,11 +654,10 @@ public final class UserItemService {
             return null;
         }
         ItemCommandRecordStore.Record record = existing.get();
-        String digest = ItemCommandDigests.digestOf(command);
-        if (!digest.equals(record.payloadDigest())) {
+        if (!expectedDigest.equals(record.payloadDigest())) {
             throw new ItemCommandConflictException(command.commandId(),
                     "同一个 commandId「" + command.commandId() + "」的载荷与已执行的那次不同："
-                            + "已执行=" + record.payloadDigest() + "，本次=" + digest
+                            + "已执行=" + record.payloadDigest() + "，本次=" + expectedDigest
                             + "。命令身份不能被复用 —— 换一个 commandId 重新提交");
         }
         try {
@@ -651,12 +669,15 @@ public final class UserItemService {
     }
 
     private void saveRecord(ItemCommand command) {
+        saveRecord(command, ItemCommandDigests.digestOf(command));
+    }
+
+    private void saveRecord(ItemCommand command, String payloadDigest) {
         if (commandStore == null) {
             return;
         }
         commandStore.save(new ItemCommandRecordStore.Record(command.commandId(), command.userId(),
-                ItemCommandDigests.digestOf(command), ItemResult.SUCCESS.name(),
-                System.currentTimeMillis()));
+                payloadDigest, ItemResult.SUCCESS.name(), System.currentTimeMillis()));
     }
 
     private ItemAuditStore requireAuditStore() {

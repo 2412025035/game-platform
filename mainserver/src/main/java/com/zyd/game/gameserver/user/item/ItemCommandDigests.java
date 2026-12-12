@@ -24,18 +24,48 @@ final class ItemCommandDigests {
     }
 
     static String digestOf(long userId, String reason, List<ItemCommand.Delta> deltas) {
+        StringBuilder text = commandText(userId, reason, deltas);
+        return sha256(text);
+    }
+
+    /**
+     * 整张兑换单的意图摘要：<b>同时覆盖扣减侧与发放侧</b>，并与普通单侧命令的摘要域分开。
+     *
+     * <p>它保存在 {@code <exchangeId>:d} 的命令记录里。这样即使崩溃时只有扣减成功，
+     * 重试也能证明「本次发放清单就是当时那份」，而不是利用缺失的 {@code :g} 记录改换奖励。
+     * 两侧分别拼接并加边界，避免把同一物品的正负增量混在一个列表里产生歧义。
+     */
+    static String digestOfExchange(long userId, List<ItemCommand.Delta> deduct,
+                                    List<ItemCommand.Delta> grant) {
+        StringBuilder text = new StringBuilder("exchange-v1|").append(userId).append("|EXCHANGE|d");
+        appendDeltas(text, deduct);
+        text.append("|g");
+        appendDeltas(text, grant);
+        return sha256(text);
+    }
+
+    private static StringBuilder commandText(long userId, String reason,
+                                             List<ItemCommand.Delta> deltas) {
+        StringBuilder text = new StringBuilder();
+        text.append(userId).append('|').append(reason);
+        appendDeltas(text, deltas);
+        return text;
+    }
+
+    private static void appendDeltas(StringBuilder text, List<ItemCommand.Delta> deltas) {
         List<ItemCommand.Delta> sorted = new ArrayList<>(deltas);
         sorted.sort((a, b) -> {
             int byType = a.type().storageName().compareTo(b.type().storageName());
             return byType != 0 ? byType : Integer.compare(a.defineId(), b.defineId());
         });
-        StringBuilder text = new StringBuilder();
-        text.append(userId).append('|').append(reason);
         for (ItemCommand.Delta delta : sorted) {
             text.append('|').append(delta.type().storageName())
                     .append(':').append(delta.defineId())
                     .append(':').append(delta.delta());
         }
+    }
+
+    private static String sha256(StringBuilder text) {
         try {
             MessageDigest sha = MessageDigest.getInstance("SHA-256");
             return HexFormat.of().formatHex(sha.digest(text.toString().getBytes(StandardCharsets.UTF_8)));

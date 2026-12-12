@@ -51,9 +51,11 @@ import com.zyd.game.gameserver.user.item.JournalItemAuditStore;
 import com.zyd.game.gameserver.user.item.JournalItemCommandRecordStore;
 import com.zyd.game.gameserver.user.item.LedgerJournalSink;
 import com.zyd.game.gameserver.user.item.LedgerRow;
+import com.zyd.game.gameserver.user.item.PeerItemExchangeOperation;
 import com.zyd.game.gameserver.user.item.PeerItemGrantOperation;
 import com.zyd.game.gameserver.user.item.PeerItemSnapshotOperation;
 import com.zyd.game.gameserver.user.item.SnapshotItemStore;
+import com.zyd.game.gameserver.user.item.UserItemExchangeService;
 import com.zyd.game.gameserver.user.item.UserItemRuntime;
 import com.zyd.game.gameserver.user.item.UserItemService;
 import com.zyd.game.gameserver.user.mail.MailListeners;
@@ -857,12 +859,15 @@ public final class EngineRuntimeExtension extends Extension {
 
             // 溢出转邮件的投递口：**每次写时解析** MailboxRuntime（邮箱在本方法后段才装）。
             // 先绑一个引用会把「谁先初始化」变成隐性前置条件 —— 与离线发放、user.mail.deliver 同一做法。
-            UserItemRuntime.install(new UserItemService(JsonlItemCatalog.INSTANCE, store,
-                    new JournalItemAuditStore(ledgerJournal),
-                    new JournalItemCommandRecordStore(commandJournal,
-                            new JdbcItemCommandRecordStore(
-                                    itemStoreConfig.routerFor("user_item_command"))),
-                    () -> MailboxRuntime.service().map(mailbox -> mailbox::deliver)));
+            JournalItemCommandRecordStore commandStore = new JournalItemCommandRecordStore(
+                    commandJournal, new JdbcItemCommandRecordStore(
+                            itemStoreConfig.routerFor("user_item_command")));
+            UserItemService itemService = new UserItemService(JsonlItemCatalog.INSTANCE, store,
+                    new JournalItemAuditStore(ledgerJournal), commandStore,
+                    () -> MailboxRuntime.service().map(mailbox -> mailbox::deliver));
+            UserItemExchangeService exchangeService = new UserItemExchangeService(
+                    JsonlItemCatalog.INSTANCE, itemService, commandStore);
+            UserItemRuntime.install(itemService, exchangeService);
             // 刷库节奏：读运营参数 item.flushIntervalMs（未启用参数库 = 空快照 = 默认 1 秒）。
             // 每轮重新读快照，所以改值后最多等一次参数刷新（30 秒）或 reload_config 就生效。
             // 注册表是通用的（misc.writebehind）：以后邮件、统计等模块各自实现一个 FlushTarget 即可。
@@ -905,9 +910,14 @@ public final class EngineRuntimeExtension extends Extension {
         // （ITEM_STORE_NOT_CONFIGURED），而不是「查不到」。
         if (UserItemRuntime.isAvailable()) {
             PeerItemGrantOperation.register(() -> UserItemRuntime.service().orElse(null), token);
+            PeerItemExchangeOperation.register(
+                    () -> UserItemRuntime.exchangeService().orElse(null), token);
             EngineLogger.defaultLog.info("<EngineRuntimeExtension> 物品发放入站操作已登记：{}"
                     + "（命令身份由调用方携带，服务端只校验与判重）",
                     PeerItemGrantOperation.OPERATION);
+            EngineLogger.defaultLog.info("<EngineRuntimeExtension> 物品兑换入站操作已登记：{}"
+                    + "（exchangeId 由调用方携带，扣/发在同一用户串行上下文执行）",
+                    PeerItemExchangeOperation.OPERATION);
         }
     }
 

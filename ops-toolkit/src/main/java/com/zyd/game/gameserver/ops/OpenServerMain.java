@@ -235,7 +235,7 @@ public final class OpenServerMain {
 
     // ------------------------------------------------------------------ 主流程
 
-    private static void createDatabase(Connection connection, String name) throws SQLException {
+    static void createDatabase(Connection connection, String name) throws SQLException {
         exec(connection, "CREATE DATABASE IF NOT EXISTS `" + name
                 + "` DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci");
     }
@@ -513,6 +513,10 @@ public final class OpenServerMain {
             return;
         }
 
+        // 在连接数据库之前扫完所有脚本：任何一个脚本混入破坏性语句，都不会出现
+        // “前面几个脚本已经执行、执行到一半才失败”的部分生效状态。
+        preflightNonDestructiveScripts(o);
+
         if (!driver.isEmpty()) {
             try {
                 Class.forName(driver);
@@ -670,6 +674,53 @@ public final class OpenServerMain {
         }
         System.out.println("applied " + PLAYER_SCHEMA_SCRIPT + " -> " + o.playerDb
                 + " (" + statements.size() + " 条语句)");
+    }
+
+    /**
+     * 建连前的全量预检：按实际执行路径扫描结构脚本、玩家分片脚本和本地取值脚本。
+     * 这里不建连、不改库；任何一条破坏性语句都会让整个进程在第一条 SQL 之前退出。
+     */
+    private void preflightNonDestructiveScripts(Options o) {
+        for (Path script : listSchemaScripts(o.schemaDir)) {
+            String relative = relativeName(o.schemaDir, script);
+            String fileName = script.getFileName().toString();
+            if (fileName.equalsIgnoreCase(SEED_SCRIPT)) {
+                continue;
+            }
+            if (relative.startsWith(EXTERNAL_SCRIPT_DIR) && !o.localDbs) {
+                continue;
+            }
+            DdlScript parsed = DdlScript.ofFile(fileName, readUtf8(script));
+            if (parsed.sharded()) {
+                continue;
+            }
+            List<String> statements = SqlStatementSplitter.split(
+                    LocalResourceDbInitializer.rewriteLegacyNames(parsed.text()));
+            assertNonDestructive(statements, relative);
+        }
+
+        Path playerScript = o.schemaDir.resolve(PLAYER_SCHEMA_SCRIPT);
+        if (!Files.isRegularFile(playerScript)) {
+            throw new IllegalStateException("找不到玩家分片结构脚本：" + playerScript
+                    + "（schemaDir=" + o.schemaDir + "）");
+        }
+        List<String> playerStatements = SqlStatementSplitter.split(readUtf8(playerScript));
+        if (playerStatements.isEmpty()) {
+            throw new IllegalStateException("玩家分片结构脚本里没有可执行语句：" + playerScript);
+        }
+        assertNonDestructive(playerStatements, PLAYER_SCHEMA_SCRIPT);
+
+        if (!o.skipSeed) {
+            Path seed = o.seedSql != null ? o.seedSql : o.schemaDir.resolve(SEED_SCRIPT);
+            if (!Files.isRegularFile(seed)) {
+                throw new IllegalStateException("找不到本地取值脚本：" + seed
+                        + "；确实不写基线加 --no-seed");
+            }
+            List<String> statements = SqlStatementSplitter.split(
+                    LocalResourceDbInitializer.rewriteLegacyNames(readUtf8(seed)));
+            assertNonDestructive(statements, seed.getFileName().toString());
+        }
+        System.out.println("preflight=non-destructive-ok（所有待执行脚本均通过语句级检查）");
     }
 
     /**

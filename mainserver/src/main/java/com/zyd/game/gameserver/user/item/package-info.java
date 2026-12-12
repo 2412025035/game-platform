@@ -9,8 +9,9 @@
  *
  * <h2>本包的边界</h2>
  * <ul>
- *   <li>{@link com.zyd.game.gameserver.user.item.UserItemService} 是<b>唯一写入口</b>：
- *       先校验整批、再逐项写；单次更新不丢，跨物品不原子，<b>不幂等</b>；</li>
+ *   <li>{@link com.zyd.game.gameserver.user.item.UserItemService} 是库存写入的唯一基础入口：
+ *       先校验整批、再逐项写；单次更新不丢，跨物品不原子；命令记录提供按 commandId 的
+ *       <b>成功结果判重</b>，未成功的命令可在修正条件后重新求值；</li>
  *   <li>落库模式：余额是<b>快照</b>（缓存权威、定时整行写回），命令记录与流水是<b>只追加日志</b>
  *       （入队后批量写、幂等）。模式与顺序由 {@code com.zyd.game.misc.storage} 与组合根决定；</li>
  *   <li>{@link com.zyd.game.gameserver.user.item.ItemStore} 只暴露「读持有 / 加 / 减」，

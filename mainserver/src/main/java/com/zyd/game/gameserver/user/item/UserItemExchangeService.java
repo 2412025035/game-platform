@@ -62,6 +62,17 @@ import java.util.regex.Pattern;
 public final class UserItemExchangeService {
 
     /**
+     * 已有命令记录不足以证明整张兑换单的原始意图，禁止自动续做；调用方应转人工对账。
+     * 它与普通 {@link IllegalStateException}（例如装配漏了审计存储）分开，避免把后者误报成账目异常。
+     */
+    static final class RecoveryException extends IllegalStateException {
+
+        RecoveryException(String message) {
+            super(message);
+        }
+    }
+
+    /**
      * 扣减命令的 id 后缀。
      */
     public static final String DEDUCT_SUFFIX = ":d";
@@ -150,12 +161,24 @@ public final class UserItemExchangeService {
      * 命令摘要：与写路径同口径（同一批合并后的物品，按方向补符号）。
      */
     private static String digestOf(long userId, List<Item> mergedItems, boolean grant) {
-        List<ItemCommand.Delta> deltas = new ArrayList<>(mergedItems.size());
-        for (Item item : mergedItems) {
+        return ItemCommandDigests.digestOf(userId, ItemChangeReason.EXCHANGE,
+                deltasOf(mergedItems, grant));
+    }
+
+    /** 整单摘要：扣减侧与发放侧都包括，写入 {@code :d} 记录。 */
+    private static String digestOfExchange(long userId, List<Item> deductItems,
+                                           List<Item> grantItems) {
+        return ItemCommandDigests.digestOfExchange(userId, deltasOf(deductItems, false),
+                deltasOf(grantItems, true));
+    }
+
+    private static List<ItemCommand.Delta> deltasOf(List<Item> items, boolean grant) {
+        List<ItemCommand.Delta> deltas = new ArrayList<>(items.size());
+        for (Item item : items) {
             deltas.add(new ItemCommand.Delta(item.type(), item.defineId(),
                     grant ? item.amount() : -item.amount()));
         }
-        return ItemCommandDigests.digestOf(userId, ItemChangeReason.EXCHANGE, deltas);
+        return deltas;
     }
 
     private static String requireExchangeId(String exchangeId) {
@@ -215,16 +238,45 @@ public final class UserItemExchangeService {
         if (grantRecord.isPresent() && deductRecord.isEmpty()) {
             // 发放记录比扣减记录活得久只可能是数据被改动过（保留期按时间清，后写的先没是不可能的）。
             // 这时重做扣减会变成重复扣，所以只能停下来让人核对。
-            throw new IllegalStateException("兑换单「" + base + "」的发放命令已记录，扣减命令却没有："
+            throw new RecoveryException("兑换单「" + base + "」的发放命令已记录，扣减命令却没有："
                     + "不能重做扣减（会重复扣），请按 " + grantId + " / " + deductId
                     + " 查 user_item_command 与 user_item_ledger 人工核对");
+        }
+
+        String deductDigest = digestOf(userId, deductItems, false);
+        String grantDigest = digestOf(userId, grantItems, true);
+        String exchangeDigest = digestOfExchange(userId, deductItems, grantItems);
+
+        // :d 有两种历史形态：新版存整单摘要（同时锁定 :g），旧版只存扣减侧摘要。
+        // 旧版且 :g 已存在时，两侧各自验摘要仍能证明整单一致；旧版但 :g 缺失时则不行 ——
+        // 无法知道当年打算发什么，继续补发会给「同单号换奖励」开门，只能转人工。
+        if (deductRecord.isPresent()) {
+            ItemCommandRecordStore.Record record = deductRecord.get();
+            if (!exchangeDigest.equals(record.payloadDigest())) {
+                if (!deductDigest.equals(record.payloadDigest())) {
+                    // 新版 :d 存的是整单摘要，因此扣/发任一侧被换都会落在这里；旧版 :d 只存
+                    // 扣减摘要，扣减侧被换也同样落在这里。无法也不必区分具体是哪一侧：
+                    // 能确定的是「本次整单意图与已经扣减的那一次不是同一份」。
+                    throw new ItemCommandConflictException(deductId, "兑换单「" + base
+                            + "」的整单意图（扣减清单 + 发放清单）与已执行的扣减记录不一致："
+                            + "已记录=" + record.payloadDigest() + "，本次整单=" + exchangeDigest
+                            + "，本次扣减=" + deductDigest
+                            + "。同一个 exchangeId 不能配两份清单；不要换新单号重提（会再次扣减），"
+                            + "请人工核对 " + deductId + " / " + grantId);
+                }
+                if (grantRecord.isEmpty()) {
+                    throw new RecoveryException("兑换单「" + base + "」的扣减记录只覆盖扣减清单，"
+                            + "且发放尚未完成：无法证明本次发放清单就是当时的意图，已停止自动补发。"
+                            + "请按 " + deductId + " / " + grantId + " 查命令记录与审计流水并人工核对；"
+                            + "不要换 exchangeId 重新提交（会再次扣减）");
+                }
+            }
         }
 
         // 两侧都已记录 = 整单早前就做完了。必须在这里直接返回，**不能**再走下面的预检：
         // 定义后来被停用、余额后来被花掉，都不该让一笔已经完成的兑换变成「扣了没发 / 不足」。
         if (deductRecord.isPresent() && grantRecord.isPresent()) {
-            verifyPayload(deductId, base, deductRecord.get(), digestOf(userId, deductItems, false));
-            verifyPayload(grantId, base, grantRecord.get(), digestOf(userId, grantItems, true));
+            verifyPayload(grantId, base, grantRecord.get(), grantDigest);
             return new ItemExchangeResult(ItemExchangeResult.Outcome.COMPLETE, ItemResult.SUCCESS,
                     ItemResult.SUCCESS);
         }
@@ -241,10 +293,8 @@ public final class UserItemExchangeService {
         }
 
         ItemResult deductResult = ItemResult.SUCCESS;
-        if (deductRecord.isPresent()) {
-            verifyPayload(deductId, base, deductRecord.get(), digestOf(userId, deductItems, false));
-        } else {
-            deductResult = itemService.reduce(deductContext);
+        if (deductRecord.isEmpty()) {
+            deductResult = itemService.reduce(deductContext, exchangeDigest);
             if (!deductResult.isSuccess()) {
                 ItemExchangeResult.Outcome outcome = deductResult == ItemResult.NOT_ENOUGH
                         ? ItemExchangeResult.Outcome.NOT_ENOUGH

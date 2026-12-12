@@ -37,6 +37,9 @@ public final class UserItemRuntime {
 
     private static volatile UserItemService service;
 
+    /** 与 {@link #service} 共用同一命令记录存储的兑换编排；只在生产装配时一并安装。 */
+    private static volatile UserItemExchangeService exchangeService;
+
     private UserItemRuntime() {
     }
 
@@ -51,6 +54,15 @@ public final class UserItemRuntime {
      * @throws IllegalStateException    已经装过
      */
     public static void install(UserItemService userItemService) {
+        install(userItemService, null);
+    }
+
+    /**
+     * @param exchangeService 兑换编排；生产必须传入，且其 catalog / itemService / commandStore
+     *                        必须与 {@code userItemService} 同源。测试或只用发放的旧调用可传 null。
+     */
+    public static void install(UserItemService userItemService,
+                               UserItemExchangeService exchangeService) {
         if (userItemService == null) {
             throw new IllegalArgumentException("userItemService 不能为 null：没配物品库就不要安装");
         }
@@ -59,11 +71,13 @@ public final class UserItemRuntime {
                     + "重复安装说明有人绕过了 EngineRuntimeExtension 的生命周期");
         }
         service = userItemService;
+        UserItemRuntime.exchangeService = exchangeService;
     }
 
     /** 拆除（幂等）。 */
     public static void uninstall() {
         service = null;
+        exchangeService = null;
     }
 
     /**
@@ -73,6 +87,12 @@ public final class UserItemRuntime {
      */
     public static Optional<UserItemService> service() {
         return unavailableReason().isPresent() ? Optional.empty() : Optional.of(service);
+    }
+
+    /** 兑换编排；物品写服务不可用或未装配兑换时为空。 */
+    public static Optional<UserItemExchangeService> exchangeService() {
+        return unavailableReason().isPresent() || exchangeService == null
+                ? Optional.empty() : Optional.of(exchangeService);
     }
 
     /** 是否可用（= 有物品库 + JSONL 配置已装载）。 */

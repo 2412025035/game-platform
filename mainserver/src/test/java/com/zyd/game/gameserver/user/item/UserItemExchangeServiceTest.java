@@ -96,10 +96,12 @@ public class UserItemExchangeServiceTest {
         store.put(ItemType.CURRENCY, 1, 100);
 
         // 模拟「扣减那一步早前已经成功、进程随后崩了」：直接用扣减命令 id 记一笔账。
+        // 新版 :d 保存整单摘要，因此恢复时能证明发放清单没有被换过。
         String deductId = UserItemExchangeService.deductCommandId("ex-resume");
+        List<Item> deduct = List.of(Item.of(ItemType.CURRENCY, 1, 100));
+        List<Item> grant = List.of(Item.of(ItemType.CURRENCY, 2, 1));
         assertEquals(ItemResult.SUCCESS, itemService.reduce(ItemChangeContext.of(7L,
-                ItemChangeReason.EXCHANGE, deductId,
-                List.of(Item.of(ItemType.CURRENCY, 1, 100)))));
+                ItemChangeReason.EXCHANGE, deductId, deduct), exchangeDigest(7L, deduct, grant)));
 
         ItemExchangeResult result = exchange.exchange(7L, "ex-resume",
                 List.of(Item.of(ItemType.CURRENCY, 1, 100)),
@@ -232,6 +234,42 @@ public class UserItemExchangeServiceTest {
     }
 
     @Test
+    public void 扣了没发时更换发放清单也被拒绝且不补发() {
+        store.put(ItemType.CURRENCY, 1, 100);
+        List<Item> deduct = List.of(Item.of(ItemType.CURRENCY, 1, 100));
+        List<Item> originalGrant = List.of(Item.of(ItemType.CURRENCY, 2, 1));
+
+        // 真实的半成品：第一次发放因上限被拒，:d 已保存整单摘要、:g 不存在。
+        store.put(ItemType.CURRENCY, 3, 5);
+        assertEquals(ItemExchangeResult.Outcome.DEDUCTED_ONLY,
+                exchange.exchange(7L, "ex-swap-grant", deduct,
+                        List.of(Item.of(ItemType.CURRENCY, 3, 1))).outcome());
+
+        assertThrows(ItemCommandConflictException.class, () -> exchange.exchange(7L, "ex-swap-grant",
+                deduct, originalGrant));
+        assertEquals("冲突时不能补发新清单", 0L, store.amount(ItemType.CURRENCY, 2));
+        assertEquals(5L, store.amount(ItemType.CURRENCY, 3));
+        assertFalse(records.contains(7L, "ex-swap-grant:g"));
+        assertEquals("只有最初的扣减真正写过余额", 1, store.writeCount());
+    }
+
+    @Test
+    public void 旧版仅扣减摘要的未完成单停止自动补发() {
+        store.put(ItemType.CURRENCY, 1, 100);
+        List<Item> deduct = List.of(Item.of(ItemType.CURRENCY, 1, 100));
+        String deductId = UserItemExchangeService.deductCommandId("ex-legacy-resume");
+
+        // 旧实现的 :d 只覆盖扣减侧。它无法证明原本要发什么，不能在重试时接受任意 grant 清单。
+        assertEquals(ItemResult.SUCCESS, itemService.reduce(ItemChangeContext.of(7L,
+                ItemChangeReason.EXCHANGE, deductId, deduct)));
+
+        assertThrows(IllegalStateException.class, () -> exchange.exchange(7L, "ex-legacy-resume",
+                deduct, List.of(Item.of(ItemType.CURRENCY, 2, 1))));
+        assertEquals(0L, store.amount(ItemType.CURRENCY, 2));
+        assertFalse(records.contains(7L, "ex-legacy-resume:g"));
+    }
+
+    @Test
     public void 发放记录存在而扣减记录缺失时拒绝重做扣减() {
         // 只可能是数据被改动过：按时间清理时后写的不会先没。
         String grantId = UserItemExchangeService.grantCommandId("ex-orphan");
@@ -267,6 +305,19 @@ public class UserItemExchangeServiceTest {
                 () -> exchange.exchange(7L, "ex-empty-deduct", List.of(), grant));
         assertThrows(IllegalArgumentException.class,
                 () -> exchange.exchange(7L, "ex-empty-grant", deduct, List.of()));
+    }
+
+    /** 与 {@link UserItemExchangeService} 写入 :d 的整单摘要同口径（测试自行构造，避免只调被测私有路径）。 */
+    private static String exchangeDigest(long userId, List<Item> deduct, List<Item> grant) {
+        List<ItemCommand.Delta> d = new ArrayList<>();
+        List<ItemCommand.Delta> g = new ArrayList<>();
+        for (Item item : deduct) {
+            d.add(new ItemCommand.Delta(item.type(), item.defineId(), -item.amount()));
+        }
+        for (Item item : grant) {
+            g.add(new ItemCommand.Delta(item.type(), item.defineId(), item.amount()));
+        }
+        return ItemCommandDigests.digestOfExchange(userId, d, g);
     }
 
     /**
