@@ -69,7 +69,7 @@ public class TcpInBufferCapacityWiringTest {
         System.setProperty(SystemPropertyKeys.WORKSPACE_CONFIG_PATH,
                 workspaceDir.resolve("workspace.yaml").toString());
 
-        // EngineConfig 只在 execute() 之后才有值（见 AvoidMultipleStartup 的说明）。
+        // EngineConfig 只在 execute() 之后才有值（见 RuntimeStatusFileCommand 的说明）。
         GameServerEngine engine = new GameServerEngine();
         engine.getConfig().execute();
 

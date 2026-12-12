@@ -5,6 +5,7 @@ import java.util.Optional;
 import com.zyd.game.gameserver.config.tables.ConfigTablesInitial;
 import com.zyd.game.gameserver.module.item.currency.CurrencyCatalog;
 import com.zyd.game.gameserver.module.item.stuff.StuffCatalog;
+import com.zyd.game.misc.storage.snapshot.SnapshotStore;
 
 /**
  * <b>物品写服务的进程级持有者</b>：启动期由 {@code EngineRuntimeExtension} 装，关闭期拆。
@@ -40,6 +41,9 @@ public final class UserItemRuntime {
     /** 与 {@link #service} 共用同一命令记录存储的兑换编排；只在生产装配时一并安装。 */
     private static volatile UserItemExchangeService exchangeService;
 
+    /** 与 {@link #service} 同源的物品仓储（快照模式）；读快照操作与邮箱的 flushOwner 都从它取。 */
+    private static volatile SnapshotItemStore itemStore;
+
     private UserItemRuntime() {
     }
 
@@ -54,15 +58,18 @@ public final class UserItemRuntime {
      * @throws IllegalStateException    已经装过
      */
     public static void install(UserItemService userItemService) {
-        install(userItemService, null);
+        install(userItemService, null, null);
     }
 
     /**
      * @param exchangeService 兑换编排；生产必须传入，且其 catalog / itemService / commandStore
      *                        必须与 {@code userItemService} 同源。测试或只用发放的旧调用可传 null。
+     * @param itemStore       物品仓储（与 {@code userItemService} 同源装配）；读快照操作与邮箱领取的
+     *                        跨模式提交屏障（{@code flushOwner}）都从它取，测试可传 null。
      */
     public static void install(UserItemService userItemService,
-                               UserItemExchangeService exchangeService) {
+                               UserItemExchangeService exchangeService,
+                               SnapshotItemStore itemStore) {
         if (userItemService == null) {
             throw new IllegalArgumentException("userItemService 不能为 null：没配物品库就不要安装");
         }
@@ -72,12 +79,14 @@ public final class UserItemRuntime {
         }
         service = userItemService;
         UserItemRuntime.exchangeService = exchangeService;
+        UserItemRuntime.itemStore = itemStore;
     }
 
     /** 拆除（幂等）。 */
     public static void uninstall() {
         service = null;
         exchangeService = null;
+        itemStore = null;
     }
 
     /**
@@ -93,6 +102,18 @@ public final class UserItemRuntime {
     public static Optional<UserItemExchangeService> exchangeService() {
         return unavailableReason().isPresent() || exchangeService == null
                 ? Optional.empty() : Optional.of(exchangeService);
+    }
+
+    /** 物品仓储（读快照操作用）；未装配时为空。<b>不受物品定义（catalog）是否加载影响</b>。 */
+    public static Optional<ItemStore> itemStore() {
+        SnapshotItemStore store = itemStore;
+        return store == null ? Optional.empty() : Optional.of(store);
+    }
+
+    /** 余额快照缓存（邮箱领取的提交屏障 {@code flushOwner} 由它提供）；未装配时为空。 */
+    public static Optional<SnapshotStore<Long, ItemSnapshot>> snapshotStore() {
+        SnapshotItemStore store = itemStore;
+        return store == null ? Optional.empty() : Optional.of(store.snapshots());
     }
 
     /** 是否可用（= 有物品库 + JSONL 配置已装载）。 */

@@ -154,6 +154,10 @@ admin:
 `game-platform/proto`，两个池递归扫 `.ds` / `.xml`）；外部部署仍建议显式传，避免部署根里的 XML
 与启动脚本各说一套。
 
+**可选模块可以完全不写 `-D`**（2026-12-12 起）：物品库、邮箱、互调、投递、广播、扩容落库都支持
+`msConfig.xml` 的 `<KeyValueBatch>` 键（见 §4 末尾的键表）。优先级统一为
+**显式 `-D` > 业务 XML > 不启用**，所以下面的 `-D` 写法仍然有效，只是不再是唯一入口。
+
 ```powershell
 -Dcom.zyd.game.engine.configPath=<deploy>
 -Dcom.zyd.game.engine.workspaceConfigPath=<deploy>\workspace.yaml      # 指向一个**不存在**的文件
@@ -169,9 +173,9 @@ admin:
 1. **两组前缀不能混**：`com.zyd.game.engine.*` 是引擎读的，`com.zyd.game.mainserver.*`
    是业务 `AppConfig` 读的。只设一组的表现是「引擎起来了、业务读不到配置」（或反之），
    而报错都在**另一个模块**里。
-2. **`workspaceConfigPath` 要指向一个不存在的文件**。它存在时会被当成「旧版单文件覆盖」读进去；
-   不设时启动在 `GUARD` 阶段抛 `FileNotFoundException: .\config\port.txt` —— 报错里有「端口」两个字，
-   极易被读成端口冲突。
+2. **`workspaceConfigPath` 要指向一个不存在的文件**。它存在时会被当成「旧版单文件覆盖」读进去。
+   它的父目录用于写 `port.txt` / `pid.txt`，当前会自动创建；只有目录无法创建或没有写权限时才在
+   `GUARD` 阶段报状态文件错误，这不是端口冲突。工作区不做实例互斥，同目录多实例会覆盖这两个状态文件。
 
 ### 4.1 第八个 `-D`（可选）：战区模块
 
@@ -396,7 +400,7 @@ GM → mainserver 都用同一套互调机制（`server-rpc` 的 `peer` 协议�
   account / config / warzone 这类仍由库组选库的表用）：目标标识 = `&lt;库别名&gt;.&lt;表名&gt;`，
   库由 `DbGroup.getDb(分片键)` 选、别名由 `DbManager` 解析；数据层是 `DbSqlExecutor`。
   **玩家资产不再走它**：`ItemStoreConfig` 的 `dbGroup=&lt;库组名&gt;` 键已于 2026-12-04 退出，
-  配了会在启动期失败并指名改用 `routingMode=zone-prefix`（见 §4.4a）；</li>
+  配了会在启动期失败（玩家资产的路由形态由组合根固定为 `zone-prefix`，见 §4.4a）；</li>
 <li>{@code FunctionUserShardRouter} —— 自定义算法时用（两个函数即可表达），
   适配器是同一个 `DbSqlExecutor`；</li>
 <li>测试用匿名实现（见下）。</li>
@@ -421,12 +425,14 @@ GM → mainserver 都用同一套互调机制（`server-rpc` 的 `peer` 协议�
 2. **每个玩家库建三张表**：`user_item` / `user_item_ledger` / `user_item_command`
    （`db/schema/20-user_z.schema.sql` 的前三张）。三张表都按 `userId` 经同一个路由落库组 ——
    流水与命令记录也带 `UserId` 查询条件，所以它们跟着玩家走，不留在单库。
-3. **物品库配置选路由模式**（`-Dcom.zyd.game.itemStoreConfigPath` 指向的文件里）：
-   - **新模型（唯一支持的玩家分片形态）**：`routingMode=zone-prefix`。按 `userId` 的十进制区号前缀落
-     `user_z<originZoneId>`，`url` **可以省**（本进程不为单库开池，路由表与实例地址来自资源库）；
+3. **物品库配置**（`-Dcom.zyd.game.itemStoreConfigPath` 指向的文件，或在 `msConfig.xml` 里配
+   `ItemStoreConfigPath`）：
+   - **路由形态由组合根决定（2026-12-12 起不再是配置项）**：生产进程固定按 `userId` 的十进制区号
+     前缀落 `user_z<originZoneId>`，`url` **可以省**（本进程不为单库开池，路由表与实例地址来自资源库）；
      本地示例见 `%LOCALAPPDATA%\platform-item-store.properties`；
-   - **`dbGroup=<库组名>` 已退出（2026-12-04）**：配了会在启动期抛并指名改用
-     `routingMode=zone-prefix`。静默忽略会让部署方以为还在按库组分片，而实际全在单库。
+   - **`routingMode` 已退出（2026-12-12）**：配了会在启动期抛并说明生产固定 `zone-prefix`；
+   - **`dbGroup=<库组名>` 已退出（2026-12-04）**：配了同样在启动期抛。静默忽略会让部署方以为
+     还在按库组分片，而实际全在单库。
 
 **证据**：`ItemShardRoutingViaResourceDbTest`（`-Dplatform.resource.db.properties` 指向资源库）
 在本机实测通过 —— 资源库 → `DbManager` → `user` 组 → `DbGroupShardRouter`
@@ -584,6 +590,11 @@ actor 的模块额度可以**按运行观测自动扩容**（模块覆写 `modul
 **不设这个 `-D` = 不落库**（扩容本身照常工作，只是 GM 里查不到记录）。配了就必须有效：
 文件不存在、缺 `url`、键名写错 → **启动失败**（静默不落库比不落库更难查）。
 
+**2026-12-12 起也可以不写 `-D`**：在 `msConfig.xml` 里配 `PermitExpansionLogEnabled=true` 即可
+（默认关）。此时 `url` 未配就按 `Resource_URL` 推导 `platform_gm`（同实例、只换库名），
+账号/口令沿用 `Resource_*`，节点 id 回落 `NodeId` —— 本地开发零参数。推导不出来会明确失败，
+不会静默不落库。显式 `-D` 仍然优先，properties 形态如下：
+
 ```properties
 # actor-permit-expansion.properties
 url=jdbc:mysql://127.0.0.1:3306/platform_gm?useUnicode=true&characterEncoding=utf8&serverTimezone=UTC
@@ -600,6 +611,32 @@ nodeId=zone-1
 或落库被丢；后者会打限流 WARN（日志器线程名 `actor-permit-expansion-log`）。
 
 配置键细节见 `docs/user-guide.md` §3.6，表结构见 `docs/database-schema.md` §4.6d。
+
+### 4.7 可选模块的 XML 键（`msConfig.xml`，2026-12-12）
+
+不写任何 `-D` 时，这些键替代对应的属性（显式 `-D` 永远优先）。默认全部注释掉 = 不启用：
+
+| XML 键 | 替代的 `-D` | 说明 |
+|---|---|---|
+| `ItemStoreConfigPath` | `com.zyd.game.itemStoreConfigPath` | 指向物品库 properties 文件 |
+| `MailStoreConfigPath` | `com.zyd.game.mailStoreConfigPath` | 指向邮箱库 properties 文件 |
+| `PeerServiceListenPort` | `com.zyd.game.peer.serviceConfigPath` 里的 `listenPort` | 互调服务端监听端口（0 = 系统分配） |
+| `PeerUserCallPeers` / `PeerUserCallDeadlineMs` / `PeerUserCallToken` | `com.zyd.game.peer.userCallConfigPath` | 按用户投递的兜底候选 / 超时 / 口令 |
+| `PeerReloadBroadcastPeers` / `PeerReloadBroadcastDeadlineMs` / `PeerReloadBroadcastToken` | `com.zyd.game.peer.reloadBroadcastConfigPath` | 配置刷新广播 |
+| `PermitExpansionLogEnabled`（+ `PermitExpansionLogUrl` / `User` / `Password` / `NodeId`） | `com.zyd.game.permitExpansionLogConfigPath` | 扩容落库；`url` 缺省按 `Resource_URL` 推导 `platform_gm` |
+
+写法示例：
+
+```xml
+<KeyValueBatch>
+  <PeerServiceListenPort>60210</PeerServiceListenPort>
+  <PeerUserCallDeadlineMs>2000</PeerUserCallDeadlineMs>
+  <PermitExpansionLogEnabled>true</PermitExpansionLogEnabled>
+</KeyValueBatch>
+```
+
+**不启用就不写**：这些键都没有默认值，缺键 = 模块不启用（与「不配 = 不提供」的既有口径一致）。
+配了就必须有效：值非法会让对应模块在启动期失败并指名键名。
 
 ## 5. 启动与判据
 

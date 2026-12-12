@@ -44,7 +44,7 @@
                         <id>default-test</id>
                         <configuration>
                             <excludes>
-                                <exclude>**/ModulePermitReporterTest.java</exclude>
+                                <exclude>**/TypePermitReporterTest.java</exclude>
                             </excludes>
                         </configuration>
                     </execution>
@@ -55,7 +55,7 @@
                         </goals>
                         <configuration>
                             <includes>
-                                <include>**/ModulePermitReporterTest.java</include>
+                                <include>**/TypePermitReporterTest.java</include>
                             </includes>
                             <systemPropertyVariables>
                                 <com.zyd.game.actor.pool.observe>true</com.zyd.game.actor.pool.observe>

@@ -1,6 +1,6 @@
 # Actor 框架改造：Lane / ActorType / Scope（2026-12-09）
 
-> **状态**：**已落地（T01–T18，2026-12-10）**。旧形态（`ActorRuntimeProfile`、`<Global>` / `<Sworn>` / `<Module>`）已从代码与随包发布的 `actor/actor_runtime.xml` 中删除，无兼容层；收尾项（T19 文档同步 / T20 全量验收 / T21 敏感性验证）见任务编排文档。
+> **状态**：**已落地（T01–T19、T21，2026-12-12 核对）**。旧形态（`ActorRuntimeProfile`、`<Global>` / `<Sworn>` / `<Module>`）已从代码与随包发布的 `actor/actor_runtime.xml` 中删除，无兼容层；收尾项 T19 文档同步、T21 12 条敏感性注入验证均已完成并留档。**T20 全量验收为部分完成**：actor 两模块 216 / 226 与下游 `test-compile` 全绿，mainserver / ops-toolkit 受并行 WIP 牵连未能复现绿灯 —— 实测数字与逐条状态见 `platform-results/2026-12-12_actor-lane-baseline/baseline-and-acceptance.md`，执行状态见任务编排文档 §1「状态」列。
 > **执行**：任务编排（T01–T21、精确文件清单、每阶段验收命令）见 **`docs/actor-lane-and-scope-refactor-tasks-2026-12-09.md`**。
 > **适用范围**：`game-platform/actor-virtual`、`game-platform/actor-pool`（必须同步）、`game-platform/engine`、`game-platform/mainserver`、`game-platform/crossserver`、`game-platform/windowbench`、`game-platform/engine-demo`。
 > **目标读者**：直接照此开工的开发者或 AI 代理。本文档自包含，不需要回看会话记录。

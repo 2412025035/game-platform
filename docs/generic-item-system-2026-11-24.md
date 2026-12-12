@@ -7,7 +7,9 @@
 
 > **2026-12-11 逐项核对（以代码为准，覆盖本文所有「进度 / 未做」字样）**：
 > - **ITEM01 已完成**（2026-11-24）。
-> - **ITEM02 部分完成**：查询 RPC 与 GM 读页面已通；**修订号、在线快照标识、用户存在性区分**未做。
+> - **ITEM02 部分完成**：查询 RPC、GM 读页面、`owner` 在线/所有者快照标识、`online` 与 `userExists`
+>   已通；`revision` 当前仅为**进程内缓存版本**（`revisionScope=cache`，重启/淘汰重置），
+>   **跨重启持久化修订号**仍未做。
 > - **ITEM03 代码已落地，验收判据缺两条**：判重、并发上限、落库顺序、崩溃窗口对账 CLI 都已交付；
 >   **「多物品命令不留半成品」与「重启后重试不重发」**仍不成立（见 §7 末尾「验收判据现状」）。
 > - **ITEM04 发放与同用户兑换已通**：单用户发放 + GM 受理状态机已通；同用户兑换（2026-12-12）
@@ -370,6 +372,18 @@ A5 可与 A1 同批。在 A2 落地前，§4.2 的溢出策略表仍属**设计*
   上线前应先按命令 id 的 `:d` / `:g` 配对排查（注意 `user_item_command` **没有 `Reason` 列**，
   不能直接按 `Reason='EXCHANGE'` 筛；`user_item_ledger.Reason` 只能作为有审计行时的辅助证据）。
 
+**2026-12-12 续作：ITEM02 读侧字段**。`ItemSnapshotReply` 升到线格式 v2，新增
+`revision` / `revisionScope` / `online` / `userExists`，GM 视图与物品页同步展示：
+- 生产路径从 `SnapshotItemStore.snapshots().getVersioned` 一次取同一不可变 `ItemSnapshot`
+  与版本，`source=owner`，不再按货币/道具分别读取后拼出可能跨版本的响应；
+  `revision` 随本进程每次缓存更新 +1，首次加载为 0，**不是持久化修订或乐观锁 ETag**；
+- `online` 来自 `UserService.isOnline`；在线用户直接判定 `userExists=true`，离线才查
+  `userdata`。查询异常让整个快照失败，不会被吞成 `false`；未装配目录时两个字段为 `null`；
+- 旧四参构造保留，v2 编码器同时接受 v1 应答并把新字段解为 `null`。滚动发布应**先升 GM、
+  再升游戏服**：旧 GM 解码器不能读 v2；
+- **仍未做**：跨重启/跨进程持久化修订号（需要 `user_item` 修订列或等价提交协议），
+  以及基于该修订的条件读/写。
+
 **未做**：GM 兑换受理 / 审计 / 审批、具体玩法调用方、兑换预览（物品侧没有 dry-run），
 以及「库存与命令结果同一提交边界」——后者是 ITEM03 遗留的同一个问题，不是兑换引入的。
 
@@ -558,7 +572,7 @@ GM：登录鉴权 → 选择环境/目标用户 → 查询快照 → 预览变�
 | 编号 | 实施内容 | 前置与完成判据 |
 |---|---|---|
 | ITEM01 | 划分共享值对象与游戏服写实现，更新文档与可见性 | 先迁测试和调用面；GM 可编译使用共享模型，但不能拿到用户仓储；无生产双写过渡 |
-| ITEM02 | 用户库存所有者、定义版本、只读快照与查询 RPC | ITEM01；用户不存在、离线快照、在线快照分得开；同用户查询与修改有一致修订。**进度（2026-11-25）**：查询 RPC 已通（`user.item.snapshot`，GM → 所有者 → 持久化，两进程实测见 `platform-results/2026-11-25_item02-read-rpc/`）；**2026-12-11 核对**：读侧已通，且写路径已改为「快照缓存即权威」；**未做**：修订号（`ItemSnapshotReply` 只有 userId / source / readAtMs / rows）、在线快照标识（`SOURCE_OWNER` 常量未实现，实际只回 `store`；读值已含在途变更但契约没有表达）、用户存在性区分（缺「无库存行 ≠ 用户不存在」字段） |
+| ITEM02 | 用户库存所有者、定义版本、只读快照与查询 RPC | ITEM01；用户不存在、离线快照、在线快照分得开；同用户查询与修改有一致修订。**进度（2026-11-25）**：查询 RPC 已通（`user.item.snapshot`，GM → 所有者 → 持久化，两进程实测见 `platform-results/2026-11-25_item02-read-rpc/`）；**2026-12-11 核对**：读侧已通，且写路径已改为「快照缓存即权威」；**2026-12-12 读侧补全**：已有 `revision`（仅 `cache` 进程内版本）、`source=owner`、`online`、`userExists`；**持久化修订号仍未做**（见 §4.4 末尾续作段） |
 | ITEM03 | 原子持久化/幂等实验并改写服务 | ITEM02；重复、并发上限、同键改载荷、提交前后崩溃、响应丢失、旧所有者写入均有判据。**进度（2026-11-26）**：**按同日定案实现** —— 余额权威在 `user_item`；`user_item_ledger` 只做审计（唯一键 `(CommandId, ItemType, DefineId)` + `PayloadDigest` + `Reason`），适配器 `JdbcItemAuditStore`（只追加，7 条真实库用例）；判重与结果单独落 `user_item_command`（`JdbcItemCommandRecordStore`，6 条用例）；`UserItemService` 写路径 = 判重 → 余额 → 流水 → 命令记录，重试不重复写余额，12 条服务层用例；写缓存 + 1 秒批量刷库已接运行期（`ItemWriteBuffer`，14 条用例）。**2026-11-27**：并发上限有了实测判据（`UserItemCapConcurrencyTest`，8 线程 × 25 次 → 成功 100/100，去掉串行化 → 104）；管理写入口已开放（ITEM04）。**2026-11-30**：崩溃窗口对账 CLI 已交付（`ItemCrashWindowReconcileMain`，只读比对 `gm_item_command` / `user_item_command` / `user_item_ledger`，退出码 0 / 1 / 2，真库端到端 `JdbcItemReconcileReaderTest`，运维入口见 `user-guide.md`）。**未做**：多物品命令的跨项原子、重启后判重依据的刷库窗口（见末尾「验收判据现状」） |
 | ITEM04 | 单用户管理增减及同用户兑换 | ITEM03 + GM 权限/审计；预览不能被用作过期执行许可；一次命令只产生一次资产结果。**进度（2026-11-27）**：服务端 `user.item.grant`（协议 + 入站处理器 + 只在装配成功时登记，27 条用例）；GM 侧受理状态机 `GmItemGrantService` + `gm_item_command`（先落意图、条件 UPDATE 领派发权、`UNKNOWN` 按原身份推进，11 条服务用例 + 7 条真实库用例 + 7 条接口用例）。**2026-12-11 核对（已闭环）**：GM 角色细分**已完成** —— `/api/gm/item-commands` 按方法拆开（`POST` 受理 / 重试要求 `GM_OPERATOR`，`GET` 命令历史放宽到 `GM_VIEWER`）；物品范围由 `GmItemScopePolicy` 按种类 / 定义 id / **区服**（`scope.zoneIds`，区号从 `userId` 前缀解码）三维白名单校验，越权在写 `gm_item_command` 之前就是 403。**未做**：预览（物品侧没有 dry-run）、审批流、游戏服侧的「库存与命令结果同一提交边界」。**2026-12-12**：同用户兑换已落地 —— `UserItemExchangeService` 把「扣 A / 得 B」组合成两条各自幂等的命令（`<exchangeId>:d` / `:g`），新增 `ItemChangeReason.EXCHANGE`，结论用 `ItemExchangeResult` 区分「整单完成 / 什么都没写 / 扣了没发」（11 条用例）；设计取舍见 §4.4。**2026-12-12 续作**：内部 `user.item.exchange` 契约、codec、入站操作与组合根登记已完成，经 `UserItemWriteGate` 串行执行；整单意图绑定到 `:d` 摘要，并新增 `CONFLICT` / `NEEDS_RECONCILE`。**仍未接 GM 或具体玩法调用方**（无 GM 受理 / 审批入口），详见 §4.4 续作段 |
 | ITEM05 | 持久批量、离线处理与实例类扩展 | 分别由真实需求启动；不把跨用户转移混入单用户写服务。**进度（2026-12-11）**：未启动；离线发放口径已定 —— GM 对离线用户走邮件，Actor 任务受理后下线允许执行完（见 §3.3），ITEM05 的离线范围收窄为邮件投递链路与批量任务 |

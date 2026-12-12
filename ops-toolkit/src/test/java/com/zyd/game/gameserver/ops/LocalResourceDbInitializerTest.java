@@ -39,15 +39,27 @@ public class LocalResourceDbInitializerTest {
     }
 
     @Test
-    public void defaultsAreDbDirAndNoRecreate() {
+    public void defaultsAreDbDirAndLocalOnly() {
         LocalResourceDbInitializer.Options options =
                 LocalResourceDbInitializer.Options.parse(new String[]{"--db-properties=db.properties"});
 
         // 缺省是 game-platform/db（可能是相对 "db"、"..\db"，也可能是探测到的绝对路径；
         // 判据是「目录名是 db」，而不是「字符串必须等于 db」）。
         assertEquals("db", options.platformDbDir.getFileName().toString());
-        assertFalse("默认不删库（删库必须显式 --recreate）", options.recreate);
         assertFalse("默认只允许本机", options.allowRemote);
+    }
+
+    @Test
+    public void recreateArgumentIsRejectedWithStrictReplacement() {
+        try {
+            LocalResourceDbInitializer.Options.parse(new String[]{
+                    "--db-properties=db.properties", "--recreate"});
+            fail("旧的无令牌 --recreate 必须被拒绝：删档只能走 RecreateServerMain");
+        } catch (IllegalArgumentException expected) {
+            assertTrue(expected.getMessage().contains("RecreateServerMain"));
+            assertTrue(expected.getMessage().contains("--scope"));
+            assertTrue(expected.getMessage().contains("--confirm"));
+        }
     }
 
     @Test

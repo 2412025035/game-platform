@@ -9,6 +9,7 @@ import com.zyd.game.actor.ActorTypeEntry;
 import org.junit.Test;
 
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -20,8 +21,9 @@ import static org.junit.Assert.assertTrue;
 /**
  * 归属域（ActorScope）与类型 cap 的边界用例。
  * <p>
- * 守四件事：scope 只能在创建时解析一次、closeScope 会摘掉该域全部 actor 且索引不留残余、
- * closing 期间拒绝复活、类型 cap 的预算校验与「未配置的 <Type> 启动期失败」。
+ * 守五件事：scope 只能在创建时解析一次、closeScope 会摘掉该域全部 actor 且索引不留残余、
+ * closing 期间拒绝复活、超时如实报告且不留 closing 标记、类型 cap 的预算校验与
+ * 「未配置的 <Type> 启动期失败」。
  */
 public class ActorScopeAndCapTest {
 
@@ -151,6 +153,61 @@ public class ActorScopeAndCapTest {
         }
     }
 
+    /**
+     * closeScope 超时必须<b>如实报告</b>（返回已摘除数 —— 本例为 0），且不留下 closing 标记。
+     *
+     * <p><b>为什么这条不能省</b>：失败语义是「超时的 actor 不摘除 + 记 WARN」，但只看返回值的
+     * 调用方分不清「全摘掉了」与「一个都没摘」—— 两种情况都可能是小整数。只有把
+     * 「请求数 &gt; 返回值 + 索引仍留着该 actor」两条一起钉住，才能证明它没有静默假装成功。
+     * 留下 closing 标记更糟：该域之后再也建不出 actor（永久拒绝，且没有任何计数会报出来）。
+     *
+     * <p>敏感性（实测过）：把 {@code closeScope} 的 finally 里 {@code clearClosing} 删掉 →
+     * {@link #closeScopeReportsTimeout()} 的 closing 断言变红；把 {@code removed} 改成
+     * 「请求数」而不是实际摘除数 → 返回值断言变红。
+     */
+    @Test(timeout = 30_000L)
+    public void closeScopeReportsTimeout() throws Exception {
+        ActorRuntime runtime = runtimeOfNormalLane();
+        // 独立 scope：与 UNIT_7 上的其它用例互不影响（它们在同 JVM 里共享 runtime）。
+        TimeoutScopeEntry entry = new TimeoutScopeEntry();
+        ActorKey key = ActorKey.of(TimeoutScopeEntry.TYPE, "main", 1);
+        ActorEntryTestAccess.invoke(entry, key, () -> 1).get(10, TimeUnit.SECONDS);
+        assertEquals("前置条件：该域应有 1 个 actor", 1,
+                runtime.scopeIndex().snapshot(TimeoutScopeEntry.SCOPE).size());
+
+        // 用一条 3s 的长任务占住邮箱，再给 closeScope 50ms 超时：它必然等不到「邮箱空闲」。
+        CompletableFuture<Integer> blocker = ActorEntryTestAccess.invoke(entry, key, () -> {
+            sleepQuietly(3_000L);
+            return 2;
+        });
+
+        int removed = ActorManager.INSTANCE
+                .closeScope(TimeoutScopeEntry.SCOPE, ActorShutdownDisposition.MUST_CONSUME, 50L)
+                .get(20, TimeUnit.SECONDS);
+        assertEquals("超时的 actor 不摘除：必须返回实际摘除数 0，不能假装成功", 0, removed);
+        assertFalse("超时后必须清掉 closing（否则该域永久建不出 actor）",
+                runtime.scopeIndex().isClosing(TimeoutScopeEntry.SCOPE));
+        assertEquals("超时的 actor 必须仍在索引里（没摘邮箱就不能摘索引）", 1,
+                runtime.scopeIndex().snapshot(TimeoutScopeEntry.SCOPE).size());
+
+        // 收尾：等长任务跑完再正经排空一次，别把「忙邮箱」留给同 JVM 的其它用例。
+        blocker.get(10, TimeUnit.SECONDS);
+        assertEquals("排空后应能摘除", 1, (int) ActorManager.INSTANCE
+                .closeScope(TimeoutScopeEntry.SCOPE, ActorShutdownDisposition.MUST_CONSUME, 5_000L)
+                .get(20, TimeUnit.SECONDS));
+        assertTrue("摘除后索引必须为空",
+                runtime.scopeIndex().snapshot(TimeoutScopeEntry.SCOPE).isEmpty());
+    }
+
+    /** 在当前线程睡一会儿；中断时恢复标记（用例里只用于「故意占住邮箱」）。 */
+    private static void sleepQuietly(long millis) {
+        try {
+            Thread.sleep(millis);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
     /** 取 NORMAL lane 的 runtime（多条用例共用）。 */
     private static ActorRuntime runtimeOfNormalLane() {
         return ActorRuntimeTestSupport.runtimesOf(ActorManager.INSTANCE).get(ActorLane.NORMAL);
@@ -243,6 +300,23 @@ public class ActorScopeAndCapTest {
         @Override
         protected ActorScope scopeOf(ActorKey actorKey) {
             return UNIT_7;
+        }
+    }
+
+    /** 超时用例专用类型：挂在自己的 scope 上，避免与 UNIT_7 的计数互相干扰。 */
+    private static final class TimeoutScopeEntry extends ActorTypeEntry {
+
+        private static final String TYPE = "scope-timeout-test";
+
+        private static final ActorScope SCOPE = new ActorScope("unit", 99);
+
+        private TimeoutScopeEntry() {
+            super(TYPE, ActorLane.NORMAL);
+        }
+
+        @Override
+        protected ActorScope scopeOf(ActorKey actorKey) {
+            return SCOPE;
         }
     }
 

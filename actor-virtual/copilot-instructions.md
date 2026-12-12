@@ -692,14 +692,14 @@ protected boolean isSubjectRecyclable(long subjectId) {
 | execution | 跑什么 | 系统属性 |
 |---|---|---|
 | `default-test` | 其余全部用例 | **不设**（观测面保持生产默认：关） |
-| `observation-enabled-test` | 只有 `ModulePermitReporterTest` | `com.zyd.game.actor.observe=true` |
+| `observation-enabled-test` | 只有 `TypePermitReporterTest` | `com.zyd.game.actor.observe=true` |
 
-原因是一条**真实矛盾**：`ModulePermitGateTest#peakStaysZeroWhileObservationIsDisabled` 守的是
-"观测关着时热路径上连原子写都不做"，而 `ModulePermitReporterTest` 的 15 条断言（denied / peak /
+原因是一条**真实矛盾**：`TypePermitGateTest#peakStaysZeroWhileObservationIsDisabled` 守的是
+"观测关着时热路径上连原子写都不做"，而 `TypePermitReporterTest` 的 15 条断言（denied / peak /
 inFlight）在观测关闭时**恒为 0** —— 同一个 JVM 里这两批不可能同时成立。
 `ActorObservation.ENABLED` 是 `static final`（类初始化时读一次），所以"在用例里现设系统属性"
 不管用（谁先初始化谁说了算，取决于执行顺序）。判据：**只要看到 `peakStaysZero...` 或
-`ModulePermitReporterTest` 整类失败，先看是不是有人把这两批合到一个 JVM 里了。**
+`TypePermitReporterTest` 整类失败，先看是不是有人把这两批合到一个 JVM 里了。**
 
 ### 六·二、三个测试侧桥（生产可见性一个字都没放宽）
 
@@ -725,16 +725,16 @@ inFlight）在观测关闭时**恒为 0** —— 同一个 JVM 里这两批不�
 | `ActorRuntimeSmokeTest` | 2 | 同 key 串行 + FIFO、跨 key 并行（真 runtime，不碰 engine） |
 | `ActorPublicApiSurfaceTest` | 4 | ① 公开 API 边界冻结（含 `LanePolicy`，见 §五）；② module-info 只导出 `com.zyd.game.actor`（见 §四·四）；③ **导出包的公开成员不得出现 internal 类型** |
 | `ActorRuntimeXmlResourceTest` | 2 | classpath 上那份 `actor/actor_runtime.xml`：注释里不得出现 `--`、必须能真正解析且覆盖表自洽 |
-| `internal/ModulePermitGateTest` | 4 | **额度语义**：用尽即拒、释放后可再用、跨线程抢不超过额度、观测关闭时 `peakInFlight()` 恒为 0（见 §九·一） |
+| `internal/TypePermitGateTest` | 4 | **额度语义**：用尽即拒、释放后可再用、跨线程抢不超过额度、观测关闭时 `peakInFlight()` 恒为 0（见 §九·一） |
 | `internal/ActorObservationTest` | 4 | **观测开关判据**：只有字面量 `true` 才开；属性名 `com.zyd.game.actor.observe` 冻结 + 旧名兜底 |
 | `internal/ActorMailboxBackpressureTest` | 1 | **背压不变量**：有限次提交内一定会被拒、被接受的每一条都按 FIFO 执行完（见 §九·二） |
 | `internal/ActorLifecyclePolicyTest` | 10 | 生命周期策略：按 id/主体分离、入口覆盖档位默认、从 XML 解析 preset（非法名回退并 WARN） |
 | `internal/ActorManagerRoutingTest` | 7 | 按 lane 路由到各自 runtime、邮箱容量按 lane 取 |
 | `internal/ActorManagerRuntimeRebuildTest` | 1 | runtime 被关闭后能重建（热重载路径） |
-| `internal/ActorModuleContractTest` | 5 | 模块入口契约：同 module 可重复绑定同类型入口、拒绝跨类型接管、`ActorKey` 类型段校验 |
-| `internal/ActorModulePermitIsolationTest` | 2 | 模块额度隔离：一个模块等额度时不能饿死别的模块、单模块并发仍有上限 |
-| `internal/ActorModuleRebindGuardTest` | 4 | **D2**：遗留邮箱挡住重绑（报错含数量/样例/处理建议）、显式丢弃后可重绑且拿到新实例、干净卸载可直接重绑 |
-| `internal/ActorModuleUnregisterTest` | 3 | 卸载后摘邮箱并停止路由、可重绑、passivation 失败时保留邮箱 |
+| `internal/ActorTypeContractTest` | 5 | 模块入口契约：同 module 可重复绑定同类型入口、拒绝跨类型接管、`ActorKey` 类型段校验 |
+| `internal/ActorTypePermitIsolationTest` | 2 | 模块额度隔离：一个模块等额度时不能饿死别的模块、单模块并发仍有上限 |
+| `internal/ActorTypeRebindGuardTest` | 4 | **D2**：遗留邮箱挡住重绑（报错含数量/样例/处理建议）、显式丢弃后可重绑且拿到新实例、干净卸载可直接重绑 |
+| `internal/ActorTypeUnregisterTest` | 3 | 卸载后摘邮箱并停止路由、可重绑、passivation 失败时保留邮箱 |
 | `internal/ActorPassivationSemanticsTest` | 3 | 并发下 `onDestroy` 恰好一次（先等计数到位 + 200ms 观察期，见 §六·四）、失败按退避重试、有新消息时重新变回"需要保存" |
 | `internal/ActorRecycleIdleGuardTest` | 5 | **空转短路**：没有邮箱要求回收时，扫描节拍/压力探针/数量触发三条路径都不做工作 |
 | `internal/ActorRecyclerActivationTest` | 2 | 回收线程的启动条件（策略需要回收才启动） |
@@ -748,7 +748,7 @@ inFlight）在观测关闭时**恒为 0** —— 同一个 JVM 里这两批不�
 | `internal/ActorScheduleFailureTest` | 3 | 执行器提交失败：短暂失败后消息仍送达、连续失败后快速失败不悬挂 |
 | `internal/ActorShutdownPassivationTest` | 2 | 关服时把状态 actor 落库、残余 actor 收到 `onDestroy` |
 | `internal/ActorStatefulTest` | 9 | 有状态 actor：恰好创建一次、无需业务锁串行、passivation→销毁、新消息取消销毁、onCreate 失败可恢复、查询逃逸后仍完成 |
-| `internal/ModulePermitReporterTest` | 15 | **额度上报**（需观测开启，见 §六·一）：denied 精确计数、peak 跨真实邮箱执行、按模块产出报表 |
+| `internal/TypePermitReporterTest` | 15 | **额度上报**（需观测开启，见 §六·一）：denied 精确计数、peak 跨真实邮箱执行、按模块产出报表 |
 
 另有 `internal/ActorRecyclePressureBench`（**不是用例**，是 `main` 入口的压测工具，surefire 不会收集）。
 
@@ -765,7 +765,7 @@ inFlight）在观测关闭时**恒为 0** —— 同一个 JVM 里这两批不�
 2. **`ActorManagerRoutingTest` 走 `ActorRuntimeFactory.resolveWindow`**（生产 javadoc 声明的唯一入口），
    不再自己拼 `resolveMaxConcurrentTasks` —— 后者只拿得到 `Common` 级倍数与默认下界，
    一旦某档位配了 `windowFactor` / `minWindowFactor` 覆盖，用例算出的窗口就和实际不一致。
-3. **`ActorModuleRebindGuardTest` 的丢弃循环**：`discarded += …` 且以 `orphanMailboxCount() > 0` 为条件
+3. **`ActorTypeRebindGuardTest` 的丢弃循环**：`discarded += …` 且以 `orphanMailboxCount() > 0` 为条件
    （原写法以"本次返回 0"为条件，会丢掉部分成功的计数）。
 
 约定：
@@ -812,7 +812,7 @@ inFlight）在观测关闭时**恒为 0** —— 同一个 JVM 里这两批不�
 若哪天有人为了"兼容"把兜底加回来，那条断言会失败，因为那等于让
 "我写了新名=false 却被旧名打开"这种反直觉情况重新出现。
 `modulePermitReportMillis` 同理，只有 `com.zyd.game.actor.pool.modulePermitReportMillis` 一个名字）；
-`ModulePermitGateTest.peakStaysZeroWhileObservationIsDisabled` 把这条写成了断言，
+`TypePermitGateTest.peakStaysZeroWhileObservationIsDisabled` 把这条写成了断言，
 免得下一个人把它当 bug 去"修"。
 
 **为什么这条没被测成"开着的分支"**：`ActorObservation.ENABLED` 是**类初始化时**读一次的

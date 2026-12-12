@@ -117,15 +117,15 @@ public class AdminHandler_ReloadConfigTest {
     }
 
     @Test
-    public void broadcastWithoutConfigurationMustSayDisabled() {
+    public void broadcastWithoutInstalledRuntimeMustSayDisabled() {
         Capturing handler = new Capturing(() -> "commonKeys=3", () -> 1);
 
         handler.handleEvent(event("broadcast"));
 
         assertEquals("运维明确要求了广播而没做成：不能回 SUCCESS（他会以为对端也刷了）",
                 AdminResultCode.EXECUTE_FAIL, handler.resultCode);
-        assertTrue("要说清是没配置、以及配哪个键，实际：" + handler.text,
-                handler.text.contains("broadcast=disabled") && handler.text.contains("reloadBroadcastConfigPath"));
+        assertTrue("要说清是没装广播能力，实际：" + handler.text,
+                handler.text.contains("broadcast=disabled"));
         assertTrue("本地刷新已经生效，摘要必须回出去", handler.text.contains("commonKeys=3"));
         assertFalse("广播不该顺手踢人", handler.kickCalled);
     }
@@ -191,19 +191,60 @@ public class AdminHandler_ReloadConfigTest {
 
     @Test
     public void leafNodeMustReportDisabledInsteadOfPretendingToBroadcast() {
-        // 叶子节点：配了文件（接受别人的通知）但 peers 为空 —— 它没有要通知的人。
+        // 拓扑里只有本节点：没有要通知的人。
         // 这时回「peers=0 ok=0 failed=0」会让运维以为广播发过了。
         Capturing handler = new Capturing(() -> "commonKeys=3", () -> 1,
                 () -> Optional.of(new ReloadBroadcast(
-                        new ReloadBroadcastConfig(List.of(), 1_000L, "secret"),
-                        (peer, context) -> "should not be called")));
+                        new ReloadBroadcastConfig(1_000L, "secret"),
+                        (peer, context) -> "should not be called", ReloadBroadcast.Peers.empty())));
 
         handler.handleEvent(event("broadcast"));
 
         assertEquals(AdminResultCode.EXECUTE_FAIL, handler.resultCode);
         assertTrue("要说明是「只收不发」，实际：" + handler.text,
-                handler.text.contains("broadcast=disabled") && handler.text.contains("peers"));
+                handler.text.contains("broadcast=disabled") && handler.text.contains("nodeconfig"));
         assertTrue("本地刷新已生效，摘要必须回出去", handler.text.contains("commonKeys=3"));
+    }
+
+    @Test
+    public void explicitNodeArgumentMustBeRejectedWhenItIsNotANumberAndNothingRuns() {
+        Capturing handler = new Capturing(() -> "commonKeys=3", () -> 1,
+                () -> Optional.of(broadcast(new ArrayList<Map<String, String>>(), "10.0.0.1:9600")));
+
+        handler.handleEvent(event("broadcast", "node=abc"));
+
+        assertEquals("敲错的 node= 不能退化成「没指定」而扇出全服", AdminResultCode.EXECUTE_FAIL,
+                handler.resultCode);
+        assertTrue("要指名是哪一段不合法，实际：" + handler.text, handler.text.contains("node=abc")
+                || handler.text.contains("「abc」"));
+        assertFalse("参数非法时不该刷新，更不该广播", handler.reloadCalled);
+        assertFalse(handler.broadcastCalled);
+    }
+
+    @Test
+    public void explicitNodeArgumentMustLimitTheFanOut() {
+        List<String> called = new ArrayList<String>();
+        Capturing handler = new Capturing(() -> "commonKeys=3", () -> 1,
+                () -> Optional.of(new ReloadBroadcast(new ReloadBroadcastConfig(1_000L, ""),
+                        (peer, context) -> {
+                            called.add(peer);
+                            return "ok";
+                        }, new ReloadBroadcast.Peers() {
+                            @Override
+                            public List<String> all() {
+                                return List.of("10.0.0.1:9600", "10.0.0.2:9600");
+                            }
+
+                            @Override
+                            public Optional<String> of(int nodeId) {
+                                return nodeId == 2 ? Optional.of("10.0.0.2:9600") : Optional.empty();
+                            }
+                        })));
+
+        handler.handleEvent(event("broadcast", "node=2"));
+
+        assertEquals(AdminResultCode.SUCCESS, handler.resultCode);
+        assertEquals("只该通知 node=2", List.of("10.0.0.2:9600"), called);
     }
 
     @Test
@@ -212,8 +253,9 @@ public class AdminHandler_ReloadConfigTest {
         // 命令必须回 SUCCESS，否则运维会去「重试」，而重试也只会得到同一个 unchanged。
         Capturing handler = new Capturing(() -> "commonKeys=3", () -> 1,
                 () -> Optional.of(new ReloadBroadcast(
-                        new ReloadBroadcastConfig(List.of("10.0.0.1:9600"), 1_000L, ""),
-                        (peer, context) -> "unchanged common=aa packageState=bb gameplay=disabled")));
+                        new ReloadBroadcastConfig(1_000L, ""),
+                        (peer, context) -> "unchanged common=aa packageState=bb gameplay=disabled",
+                        fixedPeers("10.0.0.1:9600"))));
 
         handler.handleEvent(event("broadcast"));
 
@@ -241,13 +283,28 @@ public class AdminHandler_ReloadConfigTest {
     }
 
     private static ReloadBroadcast broadcast(List<Map<String, String>> peerCalls, String peer, boolean failing) {
-        return new ReloadBroadcast(new ReloadBroadcastConfig(List.of(peer), 1_000L, ""), (target, context) -> {
+        return new ReloadBroadcast(new ReloadBroadcastConfig(1_000L, ""), (target, context) -> {
             peerCalls.add(context);
             if (failing) {
                 throw new IllegalStateException("transport=UNAVAILABLE");
             }
             return "handlers=4 failures=0";
-        });
+        }, fixedPeers(peer));
+    }
+
+    /** 地址簿里只有一个节点（node 1 → {@code address}）。 */
+    private static ReloadBroadcast.Peers fixedPeers(String address) {
+        return new ReloadBroadcast.Peers() {
+            @Override
+            public List<String> all() {
+                return List.of(address);
+            }
+
+            @Override
+            public Optional<String> of(int nodeId) {
+                return nodeId == 1 ? Optional.of(address) : Optional.empty();
+            }
+        };
     }
 
     /** 截获应答 + 记录调用顺序（{@code sendAdminResponse} 不是 final 就是为了这个）。 */

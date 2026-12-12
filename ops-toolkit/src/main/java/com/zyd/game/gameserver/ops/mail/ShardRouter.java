@@ -200,7 +200,7 @@ final class ShardRouter {
         if (account.contains("PLACEHOLDER")) {
             throw new IllegalStateException("physicaldbsource(" + physicalName
                     + ") 的账号还是占位符 —— 本地库还没初始化完：先跑 "
-                    + "LocalResourceDbInitializer --recreate 用仓库外 properties 回填真实账号");
+                    + "OpenServerMain（或 LocalResourceDbInitializer）用仓库外 properties 回填真实账号");
         }
         return new String[] {user, password};
     }

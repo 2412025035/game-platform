@@ -1,12 +1,12 @@
-package com.zyd.game.actor.pool.internal;
+package com.zyd.game.actor.internal;
 
-import com.zyd.game.actor.pool.ActorEntryTestAccess;
+import com.zyd.game.actor.ActorEntryTestAccess;
 
-import com.zyd.game.actor.pool.ActorKey;
-import com.zyd.game.actor.pool.ActorLane;
-import com.zyd.game.actor.pool.ManagedActor;
-import com.zyd.game.actor.pool.ActorTypeEntry;
-import com.zyd.game.actor.pool.StatefulActorTypeEntry;
+import com.zyd.game.actor.ActorKey;
+import com.zyd.game.actor.ActorLane;
+import com.zyd.game.actor.ManagedActor;
+import com.zyd.game.actor.ActorTypeEntry;
+import com.zyd.game.actor.StatefulActorTypeEntry;
 
 import org.junit.Test;
 
@@ -20,10 +20,10 @@ import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
 /**
- * 模块契约回归：<b>一个 module 只能有一个入口类、一种 actor 类型</b>。
+ * 模块契约回归：<b>一个 type 只能有一个入口类、一种 actor 类型</b>。
  * <p>
  * 这条契约是有状态入口注入类型安全的前提（泛型在运行期被擦除，框架无法自行判断 {@code A}）。
- * 以前它只写在注释里，而代码是反向的：同 module 二次登记会<b>静默覆盖</b> actor 工厂，未登记的 module 会
+ * 以前它只写在注释里，而代码是反向的：同 type 二次登记会<b>静默覆盖</b> actor 工厂，未登记的 type 会
  * <b>静默回退</b>到全局档位（档位、模块许可、邮箱参数一起退化成默认值）。本用例锁住新的 fail-fast 语义，
  * 以及入口侧"type 段自检"（{@link ActorTypeEntry#requireActorType}）这条可诊断的护栏。
  * <p>
@@ -31,27 +31,27 @@ import static org.junit.Assert.fail;
  * 类型令牌也要求 {@code Class<A>}，编译器都挡得住）；因此这里不去构造"原始类型绕过"的怪例，
  * 只覆盖真实可达的三类失败：入口类冲突、模块未登记、key 的 type 段不符。
  */
-public class ActorModuleContractTest {
-    private static final String CONFLICT_MODULE = "actortest-contract-conflict";
-    private static final String SAME_CLASS_MODULE = "actortest-contract-same-class";
-    private static final String UNREGISTERED_MODULE = "actortest-contract-unregistered";
-    private static final String TYPE_ASSERT_MODULE = "actortest-contract-type-assert";
+public class ActorTypeContractTest {
+    private static final String CONFLICT_TYPE = "actortest-contract-conflict";
+    private static final String SAME_CLASS_TYPE = "actortest-contract-same-class";
+    private static final String UNREGISTERED_TYPE = "actortest-contract-unregistered";
+    private static final String TYPE_ASSERT_TYPE = "actortest-contract-type-assert";
     private static final String TYPE_TEAM = "team";
     private static final String TYPE_USER = "user";
 
     /**
-     * 同一 module 被<b>另一个入口类</b>登记：必须直接失败（否则工厂被悄悄换掉，注入类型不再可信）。
+     * 同一 type 被<b>另一个入口类</b>登记：必须直接失败（否则工厂被悄悄换掉，注入类型不再可信）。
      */
     @Test
-    public void shouldRejectSecondEntryClassForSameModule() {
+    public void shouldRejectSecondEntryClassForSameType() {
         new FirstContractEntry();
 
         try {
             new SecondContractEntry();
-            fail("同一 module 被另一个入口类登记必须直接失败");
+            fail("同一 type 被另一个入口类登记必须直接失败");
         } catch (IllegalStateException expected) {
             String message = String.valueOf(expected.getMessage());
-            assertTrue("报错必须点名 module：" + message, message.contains(CONFLICT_MODULE));
+            assertTrue("报错必须点名 type：" + message, message.contains(CONFLICT_TYPE));
             assertTrue("报错必须点名已绑定的入口类：" + message, message.contains(FirstContractEntry.class.getName()));
             assertTrue("报错必须点名新的入口类：" + message, message.contains(SecondContractEntry.class.getName()));
         }
@@ -73,19 +73,19 @@ public class ActorModuleContractTest {
     }
 
     /**
-     * 未登记 module 的提交：必须直接失败，并带上 module 与 actorId（不再静默回退到全局档位）。
+     * 未登记 type 的提交：必须直接失败，并带上 type 与 actorId（不再静默回退到全局档位）。
      */
     @Test
-    public void shouldFailFastWhenModuleNotRegistered() {
-        ActorKey key = ActorKey.of(UNREGISTERED_MODULE, TYPE_TEAM, 1L);
+    public void shouldFailFastWhenTypeNotRegistered() {
+        ActorKey key = ActorKey.of(UNREGISTERED_TYPE, TYPE_TEAM, 1L);
 
         try {
             ActorManager.INSTANCE.submit(key, () -> {
             });
-            fail("未登记 module 的提交必须直接失败");
+            fail("未登记 type 的提交必须直接失败");
         } catch (IllegalStateException expected) {
             String message = String.valueOf(expected.getMessage());
-            assertTrue("报错必须点名 module：" + message, message.contains(UNREGISTERED_MODULE));
+            assertTrue("报错必须点名 type：" + message, message.contains(UNREGISTERED_TYPE));
             assertTrue("报错必须带上 actorId 便于定位：" + message, message.contains(key.encode()));
         }
     }
@@ -96,7 +96,7 @@ public class ActorModuleContractTest {
     @Test(timeout = 60_000L)
     public void shouldRejectKeyWithUnexpectedTypeSegment() {
         TypeAssertingEntry entry = new TypeAssertingEntry();
-        ActorKey wrongTypeKey = ActorKey.of(TYPE_ASSERT_MODULE, TYPE_USER, 1L);
+        ActorKey wrongTypeKey = ActorKey.of(TYPE_ASSERT_TYPE, TYPE_USER, 1L);
 
         try {
             ActorEntryTestAccess.invokeActor(entry, wrongTypeKey, ContractActor::name)
@@ -119,7 +119,7 @@ public class ActorModuleContractTest {
         TypeAssertingEntry entry = new TypeAssertingEntry();
 
         CompletableFuture<String> result = ActorEntryTestAccess.invokeActor(entry, 
-                ActorKey.of(TYPE_ASSERT_MODULE, TYPE_TEAM, 9L), ContractActor::name);
+                ActorKey.of(TYPE_ASSERT_TYPE, TYPE_TEAM, 9L), ContractActor::name);
 
         assertEquals("declared", result.get(ActorRuntimeTestSupport.MESSAGE_TIMEOUT_SECONDS, TimeUnit.SECONDS));
     }
@@ -138,16 +138,16 @@ public class ActorModuleContractTest {
      */
     private static final class FirstContractEntry extends ActorTypeEntry {
         private FirstContractEntry() {
-            super(CONFLICT_MODULE, ActorLane.NORMAL, 2);
+            super(CONFLICT_TYPE, ActorLane.NORMAL, 2);
         }
     }
 
     /**
-     * 与 {@link FirstContractEntry} 抢同一个 module 的另一个入口类。
+     * 与 {@link FirstContractEntry} 抢同一个 type 的另一个入口类。
      */
     private static final class SecondContractEntry extends ActorTypeEntry {
         private SecondContractEntry() {
-            super(CONFLICT_MODULE, ActorLane.NORMAL, 2);
+            super(CONFLICT_TYPE, ActorLane.NORMAL, 2);
         }
     }
 
@@ -156,11 +156,11 @@ public class ActorModuleContractTest {
      */
     private static final class SameClassEntry extends ActorTypeEntry {
         private SameClassEntry() {
-            super(SAME_CLASS_MODULE, ActorLane.NORMAL, 2);
+            super(SAME_CLASS_TYPE, ActorLane.NORMAL, 2);
         }
 
         private static ActorKey key(long id) {
-            return ActorKey.of(SAME_CLASS_MODULE, TYPE_TEAM, id);
+            return ActorKey.of(SAME_CLASS_TYPE, TYPE_TEAM, id);
         }
     }
 
@@ -170,7 +170,7 @@ public class ActorModuleContractTest {
      */
     private static final class TypeAssertingEntry extends StatefulActorTypeEntry<ContractActor> {
         private TypeAssertingEntry() {
-            super(TYPE_ASSERT_MODULE, ActorLane.NORMAL, ContractActor.class, 2);
+            super(TYPE_ASSERT_TYPE, ActorLane.NORMAL, ContractActor.class, 2);
         }
 
         @Override

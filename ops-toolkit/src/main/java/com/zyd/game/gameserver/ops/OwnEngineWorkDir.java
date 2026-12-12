@@ -65,19 +65,14 @@ final class OwnEngineWorkDir {
               className: "%s"
             """;
 
-    private static final String EXTENSION_YAML_TEMPLATE = """
+    private static final String EXTENSION_YAML_HEADER = """
             extensionFactory:
               extensions:
-                - id: 0
-                  className: "%s"
             """;
 
-    private static final String EXTENSION_YAML_TEMPLATE_2 = """
-            extensionFactory:
-              extensions:
-                - id: 0
-                  className: "%s"
-                - id: 1
+    /** 单条扩展注册行；id 由数组下标生成，与生产 extension.yaml 的 id 顺序一致。 */
+    private static final String EXTENSION_YAML_ENTRY = """
+                - id: %d
                   className: "%s"
             """;
 
@@ -127,7 +122,7 @@ final class OwnEngineWorkDir {
      * @param workDir          目标目录（不存在会创建）
      * @param sourceConfigDir  含 {@code msConfig.xml} 与 {@code msWorkspaceConfig.xml} 的生产配置目录
      * @param port             引擎监听端口（写进 {@code engine.yaml}）
-     * @param extensionClasses 要装的扩展类名（1 或 2 个）
+     * @param extensionClasses 要装的扩展类名（任意个；id 按下标生成，镜像生产 extension.yaml 的顺序）
      * @param withAdminConfig  {@code true} 时写 {@code handler.yaml}（管理通道凭据）
      */
     static void prepare(Path workDir, Path sourceConfigDir, int port, String[] extensionClasses,
@@ -142,11 +137,11 @@ final class OwnEngineWorkDir {
         }
         Files.writeString(workDir.resolve("engine.yaml"), String.format(ENGINE_YAML_TEMPLATE, port),
                 StandardCharsets.UTF_8);
-        Files.writeString(workDir.resolve("extension.yaml"),
-                extensionClasses.length == 1
-                        ? String.format(EXTENSION_YAML_TEMPLATE, extensionClasses[0])
-                        : String.format(EXTENSION_YAML_TEMPLATE_2, extensionClasses[0], extensionClasses[1]),
-                StandardCharsets.UTF_8);
+        StringBuilder extensionYaml = new StringBuilder(EXTENSION_YAML_HEADER);
+        for (int i = 0; i < extensionClasses.length; i++) {
+            extensionYaml.append(String.format(EXTENSION_YAML_ENTRY, i, extensionClasses[i]));
+        }
+        Files.writeString(workDir.resolve("extension.yaml"), extensionYaml.toString(), StandardCharsets.UTF_8);
         Files.writeString(workDir.resolve("observer.yaml"),
                 String.format(OBSERVER_YAML_TEMPLATE, ENGINE_OBSERVER_CLASS), StandardCharsets.UTF_8);
         Files.writeString(workDir.resolve("log4j2.xml"), LOG4J2_TEMPLATE, StandardCharsets.UTF_8);

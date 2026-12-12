@@ -5,7 +5,7 @@ import java.util.Optional;
 import com.zyd.game.gameserver.user.item.UserItemRuntime;
 
 /**
- * <b>邮箱读写的进程级持有者</b>：启动期由 {@code EngineRuntimeExtension} 装，关闭期拆。
+ * <b>邮箱读写的进程级持有者</b>：启动期由 {@code MailboxExtension} 装，关闭期拆。
  *
  * <h2>为什么需要它，而不是把 {@link MailboxService} 直接塞进监听器</h2>
  * 监听器在 {@code init()} 里注册，而邮箱「能不能用」要等两个独立配置都读完才知道：
@@ -55,7 +55,7 @@ public final class MailboxRuntime {
         }
         if (service != null) {
             throw new IllegalStateException("<MailboxRuntime> 已经安装过：邮箱服务是进程级单例，"
-                    + "重复安装说明有人绕过了 EngineRuntimeExtension 的生命周期");
+                    + "重复安装说明有人绕过了 MailboxExtension 的生命周期");
         }
         service = mailboxService;
         disabledReason = "";

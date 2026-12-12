@@ -24,10 +24,10 @@ import static org.junit.Assert.assertTrue;
  *       又需要正确的唤醒协议；等待队列一旦丢唤醒，等待者会永久沉睡。</li>
  * </ul>
  */
-public class ActorModulePermitWaitQueueTest {
+public class ActorTypePermitWaitQueueTest {
 
     /**
-     * 给所有邮箱绑定同一个模块许可（模拟"同一 module 的多个 actor 共享额度"）。
+     * 给所有邮箱绑定同一个模块许可（模拟"同一 type 的多个 actor 共享额度"）。
      */
     private static ActorMailboxConfigResolver resolverWithGate(TypePermitGate gate) {
         return actorId -> new ActorMailboxConfig(
@@ -46,7 +46,7 @@ public class ActorModulePermitWaitQueueTest {
      * 所以 a1 跑完首个时间片（时间片=1）就让出，a2 能在 a1 跑完之前执行。
      */
     @Test(timeout = 60_000L)
-    public void saturatedModuleDoesNotStarveSiblingActorThroughSelfContinue() throws Exception {
+    public void saturatedTypeDoesNotStarveSiblingActorThroughSelfContinue() throws Exception {
         TypePermitGate gate = new TypePermitGate(1);
         ActorRuntime runtime = ActorRuntimeTestSupport.newInMemoryRuntime(16, 1, 256, 512);
         runtime.setMailboxConfigResolver(resolverWithGate(gate));

@@ -6,9 +6,6 @@ import com.zyd.game.engine.api.event.Subscribe;
 import com.zyd.game.engine.api.extension.Extension;
 import com.zyd.game.engine.api.log.EngineLogger;
 import com.zyd.game.engine.api.session.SessionCloseEvent;
-import com.zyd.game.gameserver.config.ConfigCaches;
-import com.zyd.game.gameserver.config.ConfigFingerprint;
-import com.zyd.game.gameserver.config.tables.ConfigTablesRuntime;
 import com.zyd.game.gameserver.crossserver.CrossServerGateway;
 import com.zyd.game.gameserver.crossserver.CrossServerRuntime;
 import com.zyd.game.gameserver.db.DbNames;
@@ -17,52 +14,29 @@ import com.zyd.game.gameserver.db.runtime.DbManager;
 import com.zyd.game.gameserver.crossserver.CrossServerRouterGateway;
 import com.zyd.game.gameserver.crossserver.CrossServerRouterRuntime;
 import com.zyd.game.gameserver.module.activity.ConfigHandshakeListeners;
-import com.zyd.game.gameserver.module.activity.config.ActivityConfigCaches;
-import com.zyd.game.gameserver.module.activity.config.GameParamDb;
 import com.zyd.game.gameserver.module.item.JsonlItemCatalog;
-import com.zyd.game.gameserver.peer.PeerKickOutOperation;
-import com.zyd.game.gameserver.peer.PeerMailDeliverOperation;
-import com.zyd.game.gameserver.peer.PeerReloadOperation;
-import com.zyd.game.gameserver.peer.PeerService;
-import com.zyd.game.gameserver.peer.ReloadBroadcast;
-import com.zyd.game.gameserver.peer.ReloadBroadcastConfig;
-import com.zyd.game.gameserver.peer.ReloadBroadcastRuntime;
-import com.zyd.game.gameserver.peer.UserCallConfig;
-import com.zyd.game.gameserver.peer.UserCallDispatcher;
-import com.zyd.game.gameserver.peer.UserCallRouter;
-import com.zyd.game.gameserver.peer.UserCallRuntime;
-import com.zyd.game.gameserver.peer.ZoneUserCallRouter;
 import com.zyd.game.gameserver.scheduler.JobContext;
 import com.zyd.game.gameserver.scheduler.ScheduleType;
 import com.zyd.game.gameserver.scheduler.SchedulerManager;
 import com.zyd.game.gameserver.user.UserCommandListeners;
 import com.zyd.game.gameserver.user.UserRuntime;
 import com.zyd.game.gameserver.user.UserService;
-import com.zyd.game.gameserver.user.account.PeerAccountResolveOperation;
-import com.zyd.game.gameserver.user.account.PeerAuthIdCardOperation;
 import com.zyd.game.gameserver.user.item.CommandJournalSink;
 import com.zyd.game.gameserver.user.item.CommandRow;
 import com.zyd.game.gameserver.user.item.ItemFlushTarget;
 import com.zyd.game.gameserver.user.item.ItemSnapshot;
-import com.zyd.game.gameserver.observation.ActorPermitExpansionLogConfig;
 import com.zyd.game.gameserver.user.item.ItemStoreConfig;
 import com.zyd.game.gameserver.user.item.JdbcItemCommandRecordStore;
 import com.zyd.game.gameserver.user.item.JournalItemAuditStore;
 import com.zyd.game.gameserver.user.item.JournalItemCommandRecordStore;
 import com.zyd.game.gameserver.user.item.LedgerJournalSink;
 import com.zyd.game.gameserver.user.item.LedgerRow;
-import com.zyd.game.gameserver.user.item.PeerItemExchangeOperation;
-import com.zyd.game.gameserver.user.item.PeerItemGrantOperation;
-import com.zyd.game.gameserver.user.item.PeerItemSnapshotOperation;
 import com.zyd.game.gameserver.user.item.SnapshotItemStore;
 import com.zyd.game.gameserver.user.item.UserItemExchangeService;
 import com.zyd.game.gameserver.user.item.UserItemRuntime;
 import com.zyd.game.gameserver.user.item.UserItemService;
 import com.zyd.game.gameserver.user.mail.MailListeners;
-import com.zyd.game.gameserver.user.mail.MailStoreConfig;
 import com.zyd.game.gameserver.user.mail.MailboxRuntime;
-import com.zyd.game.gameserver.user.mail.MailboxService;
-import com.zyd.game.gameserver.user.login.PeerUserResolveOperation;
 import com.zyd.game.gameserver.warzone.EngineLogSink;
 import com.zyd.game.gameserver.warzone.WarZoneGameModule;
 import com.zyd.game.gameserver.warzone.WarZoneRuntime;
@@ -76,9 +50,7 @@ import com.zyd.game.gameserver.zone.placement.JdbcPlacementLeaseWriter;
 import com.zyd.game.gameserver.zone.placement.LeaseAwarePlacementSource;
 import com.zyd.game.gameserver.zone.placement.PlacementLeaseWriter;
 import com.zyd.game.gameserver.zone.placement.PlacementRuntime;
-import com.zyd.game.gameserver.zone.placement.PlacementSnapshot;
 import com.zyd.game.gameserver.zone.placement.PlacementSource;
-import com.zyd.game.gameserver.zone.placement.PlacementStats;
 import com.zyd.game.gameserver.zone.placement.StaticPlacementSource;
 import com.zyd.game.misc.storage.PlatformWriteModes;
 import com.zyd.game.misc.storage.append.AppendOnlyJournal;
@@ -87,18 +59,17 @@ import com.zyd.game.misc.storage.append.Outbox;
 import com.zyd.game.misc.storage.snapshot.SnapshotStore;
 import com.zyd.game.misc.writebehind.FlushRegistry;
 import com.zyd.game.misc.writebehind.FlushSpill;
-import com.zyd.game.rpc.peer.PeerCallRejectedException;
 
+import java.util.List;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
-import java.util.function.Supplier;
 
 /**
- * <b>自有引擎上的进程级组合根</b>：装 user 端口与命令、起战区模块、跨服网关与互调服务端，
- * 关服时逆序拆掉。
+ * <b>自有引擎上的进程级组合根</b>：装 user 端口与命令、起战区模块与跨服网关、装配物品写路径，
+ * 关服时逆序拆掉。互调服务端已迁到 {@code PeerExtension}。
  *
  * <p><b>它做的五件事</b>：
  * <ol>
@@ -111,8 +82,9 @@ import java.util.function.Supplier;
  *   <li><b>起跨服网关</b>（{@link CrossServerGateway}）：持有到跨服进程的连接，并登记到
  *       {@link CrossServerRuntime} —— 业务与排障命令拿不到本扩展实例（{@code ServerContext} 没有
  *       「按类型取扩展」），登记处是它们唯一的取用方式；</li>
- *   <li><b>起互调服务端</b>（{@link PeerService}）：把业务登记的操作挂到端口上，让跨服 / GM 能调进来。
- *       它<b>排在网关之后</b>：入站处理器常常要用出站网关（例如 GM 让游戏服去跨服查数据）。</li>
+ *   <li><b>装配物品写路径</b>（{@link UserItemRuntime}）：余额快照、追加日志与 write-behind 刷库。
+ *       互调服务端在 {@code PeerExtension} 里，它在本扩展之后 init，因此登记物品操作时能读到这里的
+ *       装配结果；关服时按 yaml 逆序先停互调入站，再由本类排空物品写路径。</li>
  * </ol>
  *
  * <p><b>为什么这三个可选模块「失败只记 ERROR、不打断启动」</b>：本扩展的 {@code init()} 一旦抛异常，
@@ -120,8 +92,8 @@ import java.util.function.Supplier;
  * 也就是说「抛」既不能让进程起不来，又会让人以为问题在 user 模块。所以显式 catch 并记 ERROR：
  * 登录不受影响，日志里能一眼看到是哪个模块没起来。
  *
- * <p><b>启动顺序与关闭顺序相反</b>：user → 战区 → 跨服 → 互调服务端；
- * 关闭是 互调服务端 → 跨服 → 战区 → user。
+ * <p><b>启动顺序与关闭顺序相反</b>：user → 战区 → 跨服 → 归属 → 物品；
+ * 关闭是 物品 → 归属 → 跨服 → 战区 → user（互调服务端由 {@code PeerExtension} 按 yaml 逆序更早关闭）。
  * 反过来的话，刷新线程 / 网关可能在依赖已经拆掉之后还跑一轮。
  *
  * <p><b>会话关闭</b>：{@code @Subscribe} 方法必须在本类（引擎只扫描扩展实例上的订阅），
@@ -156,15 +128,9 @@ public final class EngineRuntimeExtension extends Extension {
     private CrossServerRouterGateway crossServerRouterGateway;
 
     /**
-     * 互调服务端（入站方向）；{@code null} = 未配置（{@code -Dcom.zyd.game.peer.serviceConfigPath} 没设）
-     * 或启动失败（已记 ERROR）。
-     */
-    private PeerService peerService;
-
-    /**
      * 合服单元归属快照（P0 只读）；{@code null} = 没起来（区服还没加载完等）。
      *
-     * <p>它先于 {@link #startPeerService()} 安装：按用户投递的路由要读它。
+     * <p>它先于 {@code PeerExtension} 安装：按用户投递的路由要读它。
      * 没起来时路由回落到静态 {@code ZoneUnit.NodeId}，行为与 P0 之前一致。
      */
     private PlacementRuntime placementRuntime;
@@ -195,21 +161,6 @@ public final class EngineRuntimeExtension extends Extension {
 
     /** 两个 outbox（命令记录、流水）；关服时关闭。 */
     private java.util.List<Outbox<?>> itemOutboxes = java.util.List.of();
-
-    /**
-     * 邮箱库连接（{@code null} = 未配置，或配了但物品写服务不可用）。
-     *
-     * <p>与 {@link #itemStoreConfig} 分开两个池：邮件在玩家分片（{@code user_z<originZoneId>}）、
-         * 物品也在玩家分片但走另一套路由与刷库节奏，混用会让「玩家点领取」同时压物品写与邮件读
-         * （见 {@link MailStoreConfig}）。
-     * 关闭时在 {@link #destroy()} 里释放。
-     */
-    private MailStoreConfig mailStoreConfig;
-
-    /**
-     * 额度扩容落库（{@code null} = 未配置或启动失败）；与监听器、连接池同生命周期。
-     */
-    private ActorPermitExpansionLogConfig permitExpansionLogConfig;
 
     /** 定时刷库任务；关闭时先取消、再排空、最后关池。 */
     private Future<?> itemFlushJob;
@@ -307,23 +258,15 @@ public final class EngineRuntimeExtension extends Extension {
         startCrossServerGateway();
         startCrossServerRouterGateway();
         startPlacement();
-        startPeerService();
-        // 邮箱服务必须在 startPeerService 之后装：它捕获的是那里装好的 UserItemRuntime（领取要发物品）。
-        startMailbox();
-        // 额度扩容落库放最后：它只依赖 actor 的观测回调，不依赖其它任何运行时。
-        startPermitExpansionLog();
+        // 物品装配暂留本类（Phase D 迁走）：PeerExtension 在本类之后 init，登记物品操作时它已就绪。
+        startItemStore();
     }
 
     @Override
     public void destroy() {
-        // 严格逆序：先停入站（不再接新调用，避免在依赖拆掉之后还在处理请求）、再停跨服（不再发请求）、
-        // 再停战区（停刷新）、最后拆 user 模块。
-        // 扩容落库最先拆：它只写自己的池，越早停越不会在关服尾巴上产生「写不进去」的告警噪声。
-        stopPermitExpansionLog();
-        // 邮箱在 stopPeerService 之前拆：它捕获了 UserItemRuntime 里的物品写服务，
-        // 反过来会让「拆到一半的邮箱」还能被一条在途领取调到。
-        stopMailbox();
-        stopPeerService();
+        // 互调入站已由 PeerExtension 按 yaml 逆序先关闭；这里继续拆物品写路径，
+        // 再停跨服（不再发请求）、停战区（停刷新），最后拆 user 模块。
+        stopItemRuntime();
         stopPlacement();
         stopCrossServerRouterGateway();
         stopCrossServerGateway();
@@ -345,11 +288,6 @@ public final class EngineRuntimeExtension extends Extension {
     /** 跨服网关；{@code null} = 未配置或启动失败。业务侧用它发跨服请求。 */
     public CrossServerGateway crossServerGateway() {
         return crossServerGateway;
-    }
-
-    /** 互调服务端；{@code null} = 未配置或启动失败。业务侧一般不需要它（操作走 {@code PeerOperations}）。 */
-    public PeerService peerService() {
-        return peerService;
     }
 
     private void startWarZoneModule() {
@@ -473,16 +411,18 @@ public final class EngineRuntimeExtension extends Extension {
      * {@code ZoneUnit.NodeId}，与接入前完全一致。失败要可见（ERROR），但不能让一次
      * 资源库抖动把整个进程挡在门外。
      *
-     * <p><b>为什么先于 {@link #startPeerService()}</b>：按用户投递的路由在
-     * {@code installUserCall} 里构造，它要拿到归属快照的提供者。晚装会让第一次路由
-     * 走静态口径，而日志里看不出是「还没装」还是「没有该单元」。
+     * <p><b>为什么先于 {@code PeerExtension}</b>：按用户投递的路由在
+     * {@code PeerExtension#installUserCall} 里构造，它通过 {@link PlacementRuntime#current()}
+     * 拿归属快照的提供者。晚装会让第一次路由走静态口径，而日志里看不出是「还没装」还是「没有该单元」。
      */
     private void startPlacement() {
         int localNodeId = NodeIdConfig.configured().orElse(0);
+        // 资源库是本进程的基础设施（区服拓扑、归属、业务配置都从它来）：连不上就起不来，
+        // 不能带着一个「归属靠猜」的进程继续跑。异常故意放在 try 之外，不被下面的回退吞掉。
+        Db resourceDb = resourceDb();
         PlacementRuntime runtime = null;
         boolean installed = false;
         try {
-            Db resourceDb = resourceDbOrNull();
             PlacementSource source = placementSource(resourceDb);
             runtime = PlacementRuntime.production(source, PLACEMENT_REFRESH_INTERVAL_MS, localNodeId);
             runtime.start();
@@ -507,14 +447,16 @@ public final class EngineRuntimeExtension extends Extension {
         }
     }
 
-    /** 资源库连接；不可用时返回 {@code null}（归属回落到静态，排空协调器不启动）。 */
-    private Db resourceDbOrNull() {
+    /**
+     * 资源库连接。<b>连不上就是启动失败</b>：区服拓扑、归属、业务配置都依赖它，
+     * 带着静态回退继续跑只会把「库挂了」伪装成「一切正常」。
+     */
+    private Db resourceDb() {
         try {
             return DbManager.getInstance().getDb(DbNames.RESOURCE);
         } catch (RuntimeException e) {
-            EngineLogger.defaultLog.warn("<EngineRuntimeExtension> 资源库连接不可用，归属快照使用静态来源"
-                    + "（行为与接入前一致）：{}", e.getMessage());
-            return null;
+            throw new IllegalStateException("<EngineRuntimeExtension> 资源库连接不可用，进程无法启动："
+                    + e.getMessage(), e);
         }
     }
 
@@ -641,182 +583,16 @@ public final class EngineRuntimeExtension extends Extension {
         }
     }
 
-    private void startPeerService() {
-        try {
-            // 入站操作必须在 PeerService 启动**之前**登记：服务定义在启动时固定，
-            // 之后登记不会生效，对端只会看到 UNSUPPORTED（见 PeerOperations#sealed）。
-            registerReloadBroadcast();
-            UserCallConfig userCallConfig = loadUserCallConfig();
-            registerUserCallOperations(userCallConfig);
-            registerUserItemOperation(userCallConfig);
-            registerMailDeliverOperation();
-            installUserCall(userCallConfig);
-            peerService = PeerService.startIfConfigured(new EngineLogSink()).orElse(null);
-        } catch (RuntimeException e) {
-            peerService = null;
-            EngineLogger.defaultLog.error("<EngineRuntimeExtension> 互调服务端启动失败，本进程不接受跨服 / GM 的"
-                    + "互调调用（登录、战区与出站跨服不受影响）：{}", e.getMessage(), e);
-        }
-    }
-
     /**
-     * 装邮箱（玩家侧：列表 / 标记已读 / 领取）。
+     * 装配物品库：余额快照 / 追加日志 / 写服务 / write-behind 刷库。
      *
-     * <p><b>失败方向是「回 mailDisabled」，不是启动失败</b>：邮箱只是玩家资产的一条入口，
-     * 它起不来时登录、战区、跨服、GM 直发都还能用；让整个进程起不来是过度反应。
-     * 但要把原因写进 {@link MailboxRuntime#markDisabled(String)} 并记 ERROR ——
-     * 否则现象是「玩家点领取没反应」，而日志里只说「不可用」不说「缺什么」。
+     * <p><b>失败方向是「物品操作明确不可用」，不是启动失败</b>：物品库配置坏了只影响物品链路
+     * （快照查询回 {@code ITEM_STORE_NOT_CONFIGURED}、写操作不登记），踢人 / 登录 / 跨服不受影响。
      *
-     * <p><b>必须在 {@link #startPeerService()} 之后调用</b>：{@code UserItemRuntime} 在那里装，
-     * 而领取要发物品，缺它装上的邮箱等于「能看不能领」。
+     * <p>本方法暂留组合根，Phase D 整体迁入物品模块的 Extension；互调操作登记已由
+     * {@code PeerExtension} 负责，它在本类之后 init，因此能读到这里装好的 {@link UserItemRuntime}。
      */
-    private void startMailbox() {
-        try {
-            MailStoreConfig config = MailStoreConfig.loadConfigured(
-                    com.zyd.game.gameserver.zone.ZoneService.instance::getUserDbRouteTable).orElse(null);
-            if (config == null) {
-                MailboxRuntime.markDisabled("未配置邮箱库（-D" + MailStoreConfig.CONFIG_PATH_PROPERTY + "）");
-                EngineLogger.defaultLog.info("<EngineRuntimeExtension> 邮箱未启用：{}",
-                        MailboxRuntime.unavailableReason().orElse(""));
-                return;
-            }
-            UserItemService itemService = UserItemRuntime.service().orElse(null);
-            SnapshotStore<Long, ItemSnapshot> snapshots = itemSnapshotStore;
-            if (itemService == null || snapshots == null) {
-                // 配了邮箱库却没有物品写服务：池白开一次就关掉，不留一个没人用的连接池。
-                config.close();
-                MailboxRuntime.markDisabled("物品写服务不可用（领取要发物品）："
-                        + UserItemRuntime.unavailableReason().orElse("原因未知"));
-                EngineLogger.defaultLog.info("<EngineRuntimeExtension> 邮箱未启用：{}",
-                        MailboxRuntime.unavailableReason().orElse(""));
-                return;
-            }
-            mailStoreConfig = config;
-            // 领取的跨模式提交要「先刷余额快照、再标已领」：屏障就是快照的定向落库。
-            MailboxRuntime.install(new MailboxService(config.store(), itemService,
-                    snapshots::flushOwner));
-            EngineLogger.defaultLog.info("<EngineRuntimeExtension> 邮箱已启用（玩家侧 cmd {} / {} / {}："
-                            + "列表 / 标记已读 / 领取；GM 发信只写 user_mail，不碰库存）",
-                    MailListeners.CMD_LIST, MailListeners.CMD_READ, MailListeners.CMD_CLAIM);
-        } catch (RuntimeException e) {
-            MailboxRuntime.markDisabled("邮箱启动失败：" + e.getMessage());
-            EngineLogger.defaultLog.error("<EngineRuntimeExtension> 邮箱启动失败，玩家侧邮件命令会回 mailDisabled"
-                    + "（登录、物品与 GM 直发不受影响）：{}", e.getMessage(), e);
-        }
-    }
-
-    /** 拆邮箱：先让命令拿到「不可用」，再关池（顺序反了会让一条在途领取踩到已关闭的池）。 */
-    private void stopMailbox() {
-        MailboxRuntime.uninstall();
-        MailStoreConfig config = mailStoreConfig;
-        mailStoreConfig = null;
-        if (config != null) {
-            try {
-                config.close();
-            } catch (RuntimeException e) {
-                EngineLogger.defaultLog.warn("<EngineRuntimeExtension> 关闭邮箱库连接池时出错（继续关服）：{}",
-                        e.getMessage(), e);
-            }
-        }
-    }
-
-    /**
-     * 装「额度扩容落库」（actor 观测回调 → {@code platform_gm.actor_permit_expansion_log}）。
-     *
-     * <p><b>失败方向是「不落库」，不是启动失败</b>：它只影响 GM 能看到多少扩容记录，
-     * 与游戏玩法无关；但要把原因记 ERROR —— 否则现象是「GM 里一条扩容都没有」，
-     * 而日志里什么都不说。
-     *
-     * <p><b>默认不配就不装</b>：未设 {@code -Dcom.zyd.game.permitExpansionLogConfigPath} 时
-     * 直接返回（本地开发不一定有 GM 库）。这与 {@link #startMailbox()} 的处理一致。
-     */
-    private void startPermitExpansionLog() {
-        try {
-            permitExpansionLogConfig = ActorPermitExpansionLogConfig.loadConfigured().orElse(null);
-            if (permitExpansionLogConfig == null) {
-                EngineLogger.defaultLog.info("<EngineRuntimeExtension> 扩容落库未启用（未配置 -D{}）",
-                        ActorPermitExpansionLogConfig.CONFIG_PATH_PROPERTY);
-            }
-        } catch (RuntimeException e) {
-            permitExpansionLogConfig = null;
-            EngineLogger.defaultLog.error("<EngineRuntimeExtension> 扩容落库启动失败，GM 将看不到扩容记录"
-                    + "（不影响调度与玩法）：{}", e.getMessage(), e);
-        }
-    }
-
-    private void stopPermitExpansionLog() {
-        ActorPermitExpansionLogConfig config = permitExpansionLogConfig;
-        permitExpansionLogConfig = null;
-        if (config == null) {
-            return;
-        }
-        try {
-            config.close();
-        } catch (RuntimeException e) {
-            EngineLogger.defaultLog.warn("<EngineRuntimeExtension> 关闭扩容落库时出错（继续关服）：{}",
-                    e.getMessage(), e);
-        }
-    }
-
-    /**
-     * 读「按用户投递」的配置。
-     *
-     * <p><b>配置错误不能只让出站失效</b>：写错 {@code token} 而不报错，等于入站从「校验口令」
-     * 退化成「任何人可踢人」；写错 {@code peers} 则会让运维以为跨服踢人生效了。
-     * 所以这里让它抛（由 {@link #startPeerService} 的 catch 记 ERROR 并<b>不登记入站</b>，
-     * 即失败方向是「拒绝远程踢人」，不是「静默放开」）。
-     */
-    private UserCallConfig loadUserCallConfig() {
-        return UserCallConfig.loadConfigured().orElse(null);
-    }
-
-    /**
-     * 按用户投递的入站操作（{@code user.call.kickOut}）：让别的进程能把本服的某个用户踢下线。
-     *
-     * <p><b>为什么无条件登记</b>：没有互调端口时它不可达（{@code PeerService} 没起来）；
-     * 用「配了 peers 才登记」当条件会让「谁能踢我」取决于一份与它无关的配置
-     * （与广播的教训同源：叶子节点也必须接受入站）。
-     *
-     * <p><b>为什么用 lambda 而不是方法引用</b>：{@code UserService.instance} 在<b>调用时</b>取，
-     * 登记发生在启动早期，提前取会把「类初始化顺序」变成隐性前置条件。
-     */
-    private void registerMailDeliverOperation() {
-        // 通道 A：跨服奖励走邮件。邮箱服务在 startMailbox() 才装，所以这里按调用时解析；
-        // 未启用时回 MAIL_DISABLED（可重试的明确结论），而不是让整个互调服务起不来。
-        PeerMailDeliverOperation.register(() ->
-                MailboxRuntime.service().map(service -> (PeerMailDeliverOperation.Delivery) service::deliver));
-    }
-
-    private void registerUserCallOperations(UserCallConfig config) {
-        String token = config == null ? "" : config.token();
-        PeerKickOutOperation.register(
-                (userId, prompt) -> UserService.instance.kickOutUser4Amdin(userId, prompt), token);
-        // 登录网关的账号/用户解析：与踢人共用同一份互调口令配置。
-        // 库不可用时它们抛异常（FAILED），不会返回假 id。
-        PeerAccountResolveOperation.register(token);
-        PeerUserResolveOperation.register(token);
-        PeerAuthIdCardOperation.register(token);
-    }
-
-    /**
-     * 装「按用户投递」的出站能力：GM 的显式 user id 通过它「本地优先 → 逐个问候选对端」。
-     *
-     * <p><b>未配置也装</b>（{@link UserCallDispatcher#localOnly(UserCallDispatcher.LocalTarget)}）：
-     * 显式 id 在任何部署下都走同一条投递路径，区别只在候选为空。让 GM 分两条路走，
-     * 「本地优先」的含义就会随部署漂移。
-     */
-    /**
-     * 入站操作 {@code user.item.snapshot}：回答某个用户的物品快照（ITEM02 读侧）。
-     *
-     * <p><b>为什么单独 try/catch</b>：物品库的配置坏了不该把互调服务整体拖下水 ——
-     * 那会连带让 {@code user.call.kickOut} 也失效（踢人是应急手段，比看背包更要紧）。
-     * 这里记 ERROR 并保留「操作已登记但明确回 {@code ITEM_STORE_NOT_CONFIGURED}」的状态：
-     * 调用方看到的是「这个部署没配物品库」，不是「操作不存在」。
-     *
-     * <p><b>为什么无条件登记</b>：与 {@code user.call.kickOut} 同一理由 ——
-     * 「谁能查我」不该取决于我自己那份与它无关的配置。
-     */
-    private void registerUserItemOperation(UserCallConfig config) {
+    private void startItemStore() {
         try {
             // 传区服拓扑来源：zone-prefix 模式下玩家资产表按玩家 id 的区号前缀落 user_z<originZoneId>。
             // 用方法引用而不是先取一张表：路由表随热更整份替换，缓存住就会「新区玩家查不到库」。
@@ -827,9 +603,6 @@ public final class EngineRuntimeExtension extends Extension {
             EngineLogger.defaultLog.error("<EngineRuntimeExtension> 物品库配置无效，本进程的物品快照查询"
                     + "会明确回 ITEM_STORE_NOT_CONFIGURED（踢人、登录与跨服不受影响）：{}", e.getMessage(), e);
         }
-        String token = config == null ? "" : config.token();
-        // 读快照总是登记：它缺库时能给出确定结论（ITEM_STORE_NOT_CONFIGURED），而不是「查不到」。
-        PeerItemSnapshotOperation.register(() -> itemStore, token);
         // 写服务的装配与「读快照」同源：都依赖物品库。但写还需要物品定义（JSONL 配置），
         // 所以「可用性」是一个运行期问题，交给 UserItemRuntime 如实报告。
         if (itemStoreConfig != null) {
@@ -857,7 +630,7 @@ public final class EngineRuntimeExtension extends Extension {
             itemJournals = java.util.List.of(commandJournal, ledgerJournal);
             itemOutboxes = java.util.List.of(commandOutbox, ledgerOutbox);
 
-            // 溢出转邮件的投递口：**每次写时解析** MailboxRuntime（邮箱在本方法后段才装）。
+            // 溢出转邮件的投递口：**每次写时解析** MailboxRuntime（邮箱在 MailboxExtension 才装）。
             // 先绑一个引用会把「谁先初始化」变成隐性前置条件 —— 与离线发放、user.mail.deliver 同一做法。
             JournalItemCommandRecordStore commandStore = new JournalItemCommandRecordStore(
                     commandJournal, new JdbcItemCommandRecordStore(
@@ -867,7 +640,7 @@ public final class EngineRuntimeExtension extends Extension {
                     () -> MailboxRuntime.service().map(mailbox -> mailbox::deliver));
             UserItemExchangeService exchangeService = new UserItemExchangeService(
                     JsonlItemCatalog.INSTANCE, itemService, commandStore);
-            UserItemRuntime.install(itemService, exchangeService);
+            UserItemRuntime.install(itemService, exchangeService, store);
             // 刷库节奏：读运营参数 item.flushIntervalMs（未启用参数库 = 空快照 = 默认 1 秒）。
             // 每轮重新读快照，所以改值后最多等一次参数刷新（30 秒）或 reload_config 就生效。
             // 注册表是通用的（misc.writebehind）：以后邮件、统计等模块各自实现一个 FlushTarget 即可。
@@ -904,180 +677,6 @@ public final class EngineRuntimeExtension extends Extension {
                         "<EngineRuntimeExtension> 物品写服务不可用：{}", reason),
                 () -> EngineLogger.defaultLog.info("<EngineRuntimeExtension> 物品写服务已装配"
                         + "（物品库 + 物品定义都在）"));
-        // 发放（写）只在装配成功时登记：未装配就登记，对端拿到的是 ITEM_SERVICE_NOT_AVAILABLE
-        // （语义 = 部署故障、值得重试），而「这个部署没有写入口」的正确表达是 UNSUPPORTED
-        // （= 操作不存在）。读快照相反：它总是登记，因为它缺库时能给出确定结论
-        // （ITEM_STORE_NOT_CONFIGURED），而不是「查不到」。
-        if (UserItemRuntime.isAvailable()) {
-            PeerItemGrantOperation.register(() -> UserItemRuntime.service().orElse(null), token);
-            PeerItemExchangeOperation.register(
-                    () -> UserItemRuntime.exchangeService().orElse(null), token);
-            EngineLogger.defaultLog.info("<EngineRuntimeExtension> 物品发放入站操作已登记：{}"
-                    + "（命令身份由调用方携带，服务端只校验与判重）",
-                    PeerItemGrantOperation.OPERATION);
-            EngineLogger.defaultLog.info("<EngineRuntimeExtension> 物品兑换入站操作已登记：{}"
-                    + "（exchangeId 由调用方携带，扣/发在同一用户串行上下文执行）",
-                    PeerItemExchangeOperation.OPERATION);
-        }
-    }
-
-
-    /**
-     * 按用户投递：<b>拓扑可用就自动推导</b>（{@code userId → 区号 → 单元 → nodeId → peerHostPort}），
-     * 拓扑不可用就只问本地。
-     *
-     * <p><b>为什么不再看配置文件是否存在</b>：路由需要的信息全部在资源库（{@code ZoneConfig} /
-     * {@code ZoneUnit} / {@code nodeconfig}）。要求运维额外维护一份「区 → 机器」的表，
-     * 只会让「配了但配错」变成「GM 踢人报不在线」。配置文件现在只剩三件事：
-     * 可选候选清单（解析失败时兜底）、单次超时、互调口令。
-     *
-     * <p><b>为什么「本机节点 id」是硬前提</b>：没有它就无法判断目标是不是本进程 —— 而
-     * 「自己通过网络调自己」在单机部署里会让一次踢人凭空多一次超时。缺 nodeId 时降级为只问本地
-     * 并打 INFO 说明原因（那种进程本来就跑不了区服：{@code LocalZoneMatcher.byNodeId} 也要它）。
-     */
-    private void installUserCall(UserCallConfig config) {
-        UserCallDispatcher.LocalTarget local =
-                (userId, prompt) -> UserService.instance.kickOutUser4Amdin(userId, prompt);
-        UserCallConfig effective = config == null ? UserCallConfig.defaults() : config;
-        int localNodeId = NodeIdConfig.configured().orElse(0);
-        String notRoutingReason = null;
-        if (localNodeId <= 0) {
-            notRoutingReason = "本进程没有配置节点 id（-D" + NodeIdConfig.PROPERTY + "），无法把玩家定位到节点";
-        } else if (!hasNodeDirectory()) {
-            notRoutingReason = "资源库 nodeconfig 为空，没有任何节点的互调地址";
-        }
-        if (notRoutingReason != null) {
-            UserCallRuntime.install(UserCallDispatcher.localOnly(local));
-            EngineLogger.defaultLog.info("<EngineRuntimeExtension> 按用户投递只问本地：{}"
-                    + "（单服部署正常；GM 显式 user id 不会跨进程）", notRoutingReason);
-            return;
-        }
-        PlacementRuntime placement = this.placementRuntime;
-        Supplier<PlacementSnapshot> placementSupplier = placement == null ? () -> null : placement::snapshot;
-        PlacementStats placementStats = placement == null ? null : placement.stats();
-        UserCallRouter router = new ZoneUserCallRouter(
-                ZoneService.instance::getTopologySnapshot, localNodeId, effective.peers(),
-                placementSupplier, placementStats);
-        UserCallRuntime.install(new UserCallDispatcher(local, router, UserCallDispatcher.grpcCaller(effective)));
-        EngineLogger.defaultLog.info("<EngineRuntimeExtension> 按用户投递已启用：按 userId → 区号 → 单元 → nodeId"
-                        + " → nodeconfig.peerHostPort 自动推导（归属快照={}；fallbackPeers={} deadlineMs={} token={}）",
-                placement == null ? "未安装（静态口径）" : placement.sourceName(),
-                effective.peers().size(), effective.deadlineMs(), effective.tokenRequired() ? "required" : "none");
-    }
-
-    /**
-     * 拓扑里是否有节点地址。
-     *
-     * <p>区服还没加载时按「没有拓扑」处理（{@code InfrastructureBootstrap} 先跑区服，
-     * 正常路径不会走到 catch）；降级方向是「只问本地」，不会静默发网络请求。
-     */
-    private boolean hasNodeDirectory() {
-        try {
-            return ZoneService.instance.getTopologySnapshot().nodeDirectory().size() > 0;
-        } catch (RuntimeException e) {
-            return false;
-        }
-    }
-
-    /**
-     * 按配置装「配置刷新广播」：入站操作 {@code reload.config} +（配了 {@code peers} 时）出站扇出能力。
-     *
-     * <p><b>没配就不装</b>（单服部署的常态）：GM {@code reload_config broadcast} 会回一句
-     * 「没启用」，而不是报 NPE。
-     *
-     * <p><b>配了文件就一定要登记入站</b>：星形扇出里绝大多数节点是<b>叶子</b>（只被通知、不扇出），
-     * 它们没有理由配 {@code peers}。若把「有 peers」当成「接受入站」的前提，叶子节点就会收到
-     * {@code UNSUPPORTED}，而那个响应与「根本没写这个操作」长得一模一样。
-     *
-     * <p><b>为什么目标里 reload 用 {@code ConfigCaches::reloadNow}</b>：与本地 GM 命令走<b>同一条</b>
-     * 刷新路径 —— 两条路径各写一份必然漂移，而漂移的表现是「本地刷了、广播刷的不一样」。
-     */
-    private void registerReloadBroadcast() {
-        ReloadBroadcastConfig config = ReloadBroadcastConfig.loadConfigured().orElse(null);
-        if (config == null) {
-            EngineLogger.defaultLog.info("<EngineRuntimeExtension> 未配置 {}，本进程既不发起也不接受配置刷新广播"
-                    + "（单服部署正常）", ReloadBroadcastConfig.CONFIG_PATH_PROPERTY);
-            return;
-        }
-        PeerReloadOperation.Target target = new PeerReloadOperation.Target() {
-            @Override
-            public String reload() {
-                return reloadAllConfigs();
-            }
-
-            @Override
-            public int kickAllOnlineUsers() {
-                return UserService.instance.kickOutAllOnlineUsersForConfigUpdate();
-            }
-
-            @Override
-            public String fingerprint() {
-                return configFingerprint();
-            }
-
-            @Override
-            public String reloadTables(String snapshotId) {
-                // 从库取该快照 → 缓存 → 校验 → 原子替换（文件模式下会明确拒绝）。
-                return ConfigTablesRuntime.applySnapshot(snapshotId);
-            }
-
-            @Override
-            public String tablesSnapshotId() {
-                return ConfigTablesRuntime.snapshotId();
-            }
-
-            @Override
-            public String reloadParams() {
-                // 只刷运营参数（GameParamCache），不动真配置与玩法配置：
-                // GM 的参数发布只改了 config_param，刷另外两类是白读一次库。
-                if (ActivityConfigCaches.paramsOrEmpty().isEmpty()) {
-                    // 没配运营参数库的部署要明确拒绝，不能回「刷新成功」却什么都没刷。
-                    throw new PeerCallRejectedException("UNSUPPORTED_PARAMS",
-                            "本进程没有配置运营参数库（" + GameParamDb.CONFIG_PATH_PROPERTY
-                                    + " 未设置），无法刷新参数");
-                }
-                return ActivityConfigCaches.reloadParamsNow();
-            }
-        };
-        PeerReloadOperation.register(target, config);
-        ReloadBroadcastRuntime.install(new ReloadBroadcast(config, ReloadBroadcast.grpcCaller(config),
-                EngineRuntimeExtension::configFingerprint));
-        EngineLogger.defaultLog.info("<EngineRuntimeExtension> 配置刷新广播已启用：peers={}（{}） deadlineMs={} token={}",
-                config.peers().size(), config.enabled() ? "发起方：会扇出" : "叶子节点：只接受通知，不扇出",
-                config.deadlineMs(), config.tokenRequired() ? "required" : "none");
-    }
-
-    /**
-     * 刷新本进程的两类配置：真·游戏服配置（{@link ConfigCaches}）与活动配置
-     * （{@link ActivityConfigCaches}）。
-     *
-     * <p><b>为什么由组合根拼，而不是让某一方去调另一方</b>：两类配置分属两个模块，
-     * 互相不认识。{@code reload_config} 与跨进程广播要的是「本进程的两类配置都刷了」，
-     * 这是组合根（本类）的职责。任一方失败都会抛出 —— 与重构前 {@code ConfigCaches.reloadNow()}
-     * 在玩法配置刷新失败时也抛的语义一致（「玩法配置没刷上就踢人」等于让玩家重连后拿到的还是旧玩法）。
-     *
-     * @return 两类刷新的摘要（中间用空格分开，便于日志与 GM 回包）
-     */
-    static String reloadAllConfigs() {
-        return ConfigCaches.reloadNow() + " " + ActivityConfigCaches.reloadNow();
-    }
-
-    /**
-     * 本进程的完整配置指纹：真配置两段 + 活动配置一段。
-     *
-     * <p><b>为什么必须拼完整</b>：跨进程广播用指纹判断「对端需要重读吗」。只比真配置两段的话，
-     * 一次「只发布了玩法配置」的刷新不会改变发起方指纹，对端就会回 {@code unchanged} 而不刷新 ——
-     * 集群会长期停留在旧玩法版本，而两边的日志都正常。任一段未初始化时整体回
-     * {@link ConfigFingerprint#NOT_INITIALIZED}：那说明配置链还没跑起来，谈不上「内容相同」。
-     */
-    static String configFingerprint() {
-        String config = ConfigCaches.fingerprint();
-        String activity = ActivityConfigCaches.fingerprint();
-        if (ConfigFingerprint.NOT_INITIALIZED.equals(config)
-                || ConfigFingerprint.NOT_INITIALIZED.equals(activity)) {
-            return ConfigFingerprint.NOT_INITIALIZED;
-        }
-        return config + " " + activity;
     }
 
     /**
@@ -1233,9 +832,8 @@ public final class EngineRuntimeExtension extends Extension {
         FlushRuntime.logNotices();
     }
 
-    private void stopPeerService() {
-        UserCallRuntime.uninstall();
-        ReloadBroadcastRuntime.uninstall();
+    /** 拆物品写路径：先停调度、排空 / 兜底落盘，再关 outbox 与连接池。Phase D 迁入物品 Extension。 */
+    private void stopItemRuntime() {
         UserItemRuntime.uninstall();
         // 物品写路径：先停调度、带重试地排空，还不行就落盘兜底（见 drainFlushOnShutdown）。
         drainFlushOnShutdown();
@@ -1266,7 +864,7 @@ public final class EngineRuntimeExtension extends Extension {
                         e.getMessage(), e);
             }
         }
-        // 物品库的池要在这里关：它只服务于互调入站操作，与互调服务同生命周期。
+        // 物品库的池在这里关：入站互调服务已由 PeerExtension 先停，不会有新调用打到正在关的池。
         ItemStoreConfig items = itemStoreConfig;
         itemStoreConfig = null;
         if (items != null) {
@@ -1276,17 +874,6 @@ public final class EngineRuntimeExtension extends Extension {
                 EngineLogger.defaultLog.warn("<EngineRuntimeExtension> 关闭物品库连接池时出错（继续关闭互调服务）：{}",
                         e.getMessage(), e);
             }
-        }
-        PeerService current = peerService;
-        peerService = null;
-        if (current == null) {
-            return;
-        }
-        try {
-            current.close();
-        } catch (RuntimeException e) {
-            EngineLogger.defaultLog.warn("<EngineRuntimeExtension> 关闭互调服务端时出错（继续关闭其它模块）：{}",
-                    e.getMessage(), e);
         }
     }
 }

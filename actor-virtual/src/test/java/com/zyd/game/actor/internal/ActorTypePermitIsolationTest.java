@@ -1,7 +1,7 @@
-package com.zyd.game.actor.pool.internal;
+package com.zyd.game.actor.internal;
 
-import com.zyd.game.actor.pool.ActorMailboxConfig;
-import com.zyd.game.actor.pool.ActorTask;
+import com.zyd.game.actor.ActorMailboxConfig;
+import com.zyd.game.actor.ActorTask;
 
 import org.junit.After;
 import org.junit.Test;
@@ -24,7 +24,7 @@ import static org.junit.Assert.assertTrue;
  * 修复方式：dispatcher 先 {@code tryAcquire} 模块许可（拿不到就退让 1ms 后回队尾，不占窗口），
  * 再取窗口许可；模块许可随执行收尾归还。修复后实测 N 的延迟 ≈1ms。
  */
-public class ActorModulePermitIsolationTest {
+public class ActorTypePermitIsolationTest {
     private ActorRuntime runtime;
 
     @After
@@ -37,19 +37,19 @@ public class ActorModulePermitIsolationTest {
      * 等待模块许可的邮箱不占窗口 → 其它模块的消息应立刻执行（而不是等到慢消息结束）。
      */
     @Test(timeout = 60_000L)
-    public void shouldNotStarveOtherModuleWhileWaitingForModulePermit() throws Exception {
+    public void shouldNotStarveOtherTypeWhileWaitingForTypePermit() throws Exception {
         runtime = ActorRuntimeTestSupport.newInMemoryRuntime(2, 8, 256, 64);
-        TypePermitGate moduleMPermit = new TypePermitGate(1);
-        TypePermitGate moduleNPermit = new TypePermitGate(1);
+        TypePermitGate typeMPermit = new TypePermitGate(1);
+        TypePermitGate typeNPermit = new TypePermitGate(1);
         runtime.setMailboxConfigResolver(actorId -> new ActorMailboxConfig(
                 null,
                 64,
-                actorId.startsWith("permit-m:") ? moduleMPermit : moduleNPermit,
+                actorId.startsWith("permit-m:") ? typeMPermit : typeNPermit,
                 null
         ));
 
         CountDownLatch slowStarted = new CountDownLatch(1);
-        CountDownLatch otherModuleRan = new CountDownLatch(1);
+        CountDownLatch otherTypeRan = new CountDownLatch(1);
 
         // 1) 模块 M 的慢消息：占住窗口许可 1 + 模块 M 的唯一模块许可
         runtime.submit("permit-m:task:1", (ActorTask) () -> {
@@ -64,11 +64,11 @@ public class ActorModulePermitIsolationTest {
         ActorRuntimeTestSupport.sleepMillisUninterruptibly(150L);
 
         // 3) 模块 N 的消息：必须立刻执行
-        AtomicLong otherModuleSubmitAt = new AtomicLong(System.currentTimeMillis());
-        runtime.submit("permit-n:task:1", (ActorTask) otherModuleRan::countDown);
+        AtomicLong otherTypeSubmitAt = new AtomicLong(System.currentTimeMillis());
+        runtime.submit("permit-n:task:1", (ActorTask) otherTypeRan::countDown);
 
-        assertTrue("其它模块的消息应被执行", otherModuleRan.await(10, TimeUnit.SECONDS));
-        long elapsed = System.currentTimeMillis() - otherModuleSubmitAt.get();
+        assertTrue("其它模块的消息应被执行", otherTypeRan.await(10, TimeUnit.SECONDS));
+        long elapsed = System.currentTimeMillis() - otherTypeSubmitAt.get();
         assertTrue("等待模块许可不得占窗口许可：其它模块延迟 " + elapsed + "ms（修复前约 850ms）",
                 elapsed < 300L);
     }
@@ -79,7 +79,7 @@ public class ActorModulePermitIsolationTest {
      * 用一个额度=1、每片较慢的模块，观察"同时执行中的邮箱数"峰值始终为 1。
      */
     @Test(timeout = 60_000L)
-    public void shouldStillLimitConcurrentMailboxesPerModule() throws Exception {
+    public void shouldStillLimitConcurrentMailboxesPerType() throws Exception {
         runtime = ActorRuntimeTestSupport.newInMemoryRuntime(4, 4, 256, 64);
         TypePermitGate singlePermit = new TypePermitGate(1);
         runtime.setMailboxConfigResolver(actorId -> new ActorMailboxConfig(null, 64, singlePermit, null));

@@ -184,7 +184,7 @@ engine-api 的 `PackageStructureTest`（6 条，含"契约层不得依赖运行�
 
 | 原双向边 | 断法 | 判据 |
 |---|---|---|
-| `core <-> config` | `AvoidMultipleStartup` / `StatusFileWriter` 改成**按值注入**（端口、工作区目录） | 这两个类只用 2 个值，却为此依赖整个 `EngineConfig` |
+| `core <-> config` | `RuntimeStatusFileCommand`（前身 `AvoidMultipleStartup`）/ `StatusFileWriter` 改成**按值注入**（端口、工作区目录） | 这两个类只用 2 个值，却为此依赖整个 `EngineConfig` |
 | `config <-> handler` | `MessageHandlerFactoryConfig` 归 `handler`、`ExtensionFactoryConfig` 归 `extension` | 两个 POJO 的字段类型就是处理器/扩展类型，它们描述的是**子系统**；`config` 只留 YAML 形状（`EngineConfigYaml.*Yaml`），子系统用 `fromYaml(...)` 转成自己的运行期形状 |
 | `message <-> session` | `MsgSeqGenerator` / `DefaultMsgSeqGenerator` 移入 `session` | 序号是**每会话**状态（`SessionImpl` 持有两个生成器字段） |
 | `event <-> session` | `SessionCommonEvent`（+3 个子类）与 `EventBusProvider` 移入 `session` | 它们都携带 `Session`（`SessionCommonEvent.session` 是 `public final`）；搬完 `event` 零 session 依赖，成为最低层 |

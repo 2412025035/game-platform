@@ -86,7 +86,9 @@ public final class PeerUserItemClient implements UserItemClient, UserItemGrantCl
         for (ItemSnapshotReply.Row row : snapshot.rows()) {
             rows.add(new UserItemView.Row(row.type().storageName(), row.defineId(), row.amount()));
         }
-        return new UserItemView(snapshot.userId(), snapshot.source(), snapshot.readAtMs(), rows);
+        return new UserItemView(snapshot.userId(), snapshot.source(), snapshot.readAtMs(),
+                snapshot.revision(), snapshot.revisionScope(), snapshot.online(),
+                snapshot.userExists(), rows);
     }
 
     /**

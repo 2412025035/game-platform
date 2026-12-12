@@ -291,8 +291,8 @@ public final class OwnEngineBootstrapProbe {
     /** 系统属性是两套引擎唯一的共同输入；缺一个就会读默认目录（{@code ./config/}），报错点离原因很远。 */
     private static void applySystemProperties(Path workDir, Path protoRoot) {
         System.setProperty(SystemPropertyKeys.CONFIG_PATH, workDir.toString());
-        // 自有引擎把 port.txt / pid.txt 写到「workspaceConfigPath 的**父目录**」（默认 ./config/），
-        // 不设这个属性时启动就在 GUARD 阶段抛 FileNotFoundException: .\config\port.txt（2026-10-30 实测）。
+        // 自有引擎把 port.txt / pid.txt 写到「workspaceConfigPath 的**父目录**」（默认 ./config/）。
+        // 显式指定到本次探针的隔离目录，避免多个探针共用默认工作区并互相覆盖状态文件。
         // 指向一个**不创建**的文件：它存在时会被当作「旧版单文件覆盖」读进去。
         System.setProperty(SystemPropertyKeys.WORKSPACE_CONFIG_PATH,
                 workDir.resolve("workspace.yaml").toString());

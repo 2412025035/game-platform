@@ -1,7 +1,7 @@
-package com.zyd.game.actor.internal;
+package com.zyd.game.actor.pool.internal;
 
-import com.zyd.game.actor.ActorMailboxConfigResolver;
-import com.zyd.game.actor.ActorLane;
+import com.zyd.game.actor.pool.ActorMailboxConfigResolver;
+import com.zyd.game.actor.pool.ActorLane;
 
 import org.junit.Test;
 
@@ -16,32 +16,32 @@ import static org.junit.Assert.assertTrue;
 /**
  * Phase 1 · 任务 1.4：{@link TypeRegistry} 的登记/注销并发正确性与「卸载期间的档位预算归属」。
  * <p>
- * 这两条都只有 {<b>直接驱动 {@code ModuleRegistry}</b> 才测得到（{@code ActorManager} 是进程单例，
- * 用它会把测试绑定到全局状态与真实档位窗口上，反而测不准）。{@code ModuleRegistry} 与用例同包，
+ * 这两条都只有 {<b>直接驱动 {@code TypeRegistry}</b> 才测得到（{@code ActorManager} 是进程单例，
+ * 用它会把测试绑定到全局状态与真实档位窗口上，反而测不准）。{@code TypeRegistry} 与用例同包，
  * 所以可以直接 new 一个隔离实例。
  */
-public class ActorModuleRegistryConcurrencyTest {
+public class ActorTypeRegistryConcurrencyTest {
 
     /** mailbox 参数解析器：本用例不关心它，给默认值即可。 */
     private static final ActorMailboxConfigResolver RESOLVER = ActorMailboxConfigResolver.DEFAULT;
 
     /** 遗留邮箱守卫：本用例不涉及重新绑定，给空实现即可。 */
-    private static final TypeRegistry.OrphanGuard NO_ORPHANS = (module, profile) -> {
+    private static final TypeRegistry.OrphanGuard NO_ORPHANS = (type, profile) -> {
     };
 
     /**
-     * 两个<b>不同入口类</b>并发登记同一 module：必须恰好一个成功、另一个抛 {@code IllegalStateException}。
+     * 两个<b>不同入口类</b>并发登记同一 type：必须恰好一个成功、另一个抛 {@code IllegalStateException}。
      * <p>
      * 修复前 {@code registerType} 没有持锁，「查是否存在 → 校验入口类 → 写绑定」是复合操作：
      * 两个线程可能双双通过 {@code existing == null}，于是双双写入 —— 后写者静默覆盖前者，
-     * 「一个 module 只能有一个入口类」形同虚设。这里用若干轮「同时起步」把并发窗口放大。
+     * 「一个 type 只能有一个入口类」形同虚设。这里用若干轮「同时起步」把并发窗口放大。
      * <p>
      * 注：单轮在无锁实现下也可能恰好串行通过；多轮 + 同一起跑线是为了提高命中率，不是严格确定性
-     * （真正的确定性判据在 {@link #unregisteringModuleKeepsItsProfileForBudgetAccounting()}）。
+     * （真正的确定性判据在 {@link #unregisteringTypeKeepsItsProfileForBudgetAccounting()}）。
      */
     @Test(timeout = 60_000L)
     public void concurrentRegisterFromTwoEntryClassesLetsExactlyOneWin() throws Exception {
-        String module = "actortest-registry-concurrent";
+        String type = "actortest-registry-concurrent";
         int rounds = 100;
         AtomicInteger totalSuccesses = new AtomicInteger();
 
@@ -55,10 +55,10 @@ public class ActorModuleRegistryConcurrencyTest {
             Class<?> entryA = EntryA.class;
             Class<?> entryB = EntryB.class;
             Thread t1 = new Thread(() -> registerGuarded(
-                    registry, module, entryA, start, done, successes, illegalStateFailures),
+                    registry, type, entryA, start, done, successes, illegalStateFailures),
                     "registry-register-a-" + round);
             Thread t2 = new Thread(() -> registerGuarded(
-                    registry, module, entryB, start, done, successes, illegalStateFailures),
+                    registry, type, entryB, start, done, successes, illegalStateFailures),
                     "registry-register-b-" + round);
             t1.start();
             t2.start();
@@ -75,7 +75,7 @@ public class ActorModuleRegistryConcurrencyTest {
 
     private static void registerGuarded(
             TypeRegistry registry,
-            String module,
+            String type,
             Class<?> entryType,
             CountDownLatch start,
             CountDownLatch done,
@@ -84,7 +84,7 @@ public class ActorModuleRegistryConcurrencyTest {
     ) {
         try {
             start.await();
-            registry.registerType(module, ActorLane.NORMAL, RESOLVER, key -> null, entryType, NO_ORPHANS);
+            registry.registerType(type, ActorLane.NORMAL, RESOLVER, key -> null, entryType, NO_ORPHANS);
             successes.incrementAndGet();
         } catch (IllegalStateException expected) {
             illegalStateFailures.incrementAndGet();
@@ -99,14 +99,14 @@ public class ActorModuleRegistryConcurrencyTest {
      * <b>确定性</b>回归：模块注销后、许可尚未释放（模拟 {@code removeModuleMailboxes} 最长 15 秒的等待窗口），
      * 该模块的额度必须仍记在它<b>登记时的档位</b>上，不能被错算进 {@code GLOBAL}。
      * <p>
-     * 修复前 {@code permitsOf} 靠反查 {@code moduleBindings} 推档位，绑定一被删就回退到 {@code GLOBAL}：
+     * 修复前 {@code permitsOf} 靠反查 {@code typeBindings} 推档位，绑定一被删就回退到 {@code GLOBAL}：
      * 于是正在卸载的 SWORN 模块（额度 90）会被算进 GLOBAL 预算，导致 GLOBAL 新登记一个 90 的模块时
      * 「合计 180 &gt; 窗口 100」而失败 —— 一次与 GLOBAL 完全无关的卸载，却让 GLOBAL 起不来。
      * <p>
      * 修复后许可条目自带登记档位，{@code permitsOf(GLOBAL)} 不会看到这个 SWORN 模块。
      */
     @Test(timeout = 30_000L)
-    public void unregisteringModuleKeepsItsProfileForBudgetAccounting() {
+    public void unregisteringTypeKeepsItsProfileForBudgetAccounting() {
         TypeRegistry registry = new TypeRegistry();
         // 两个档位窗口都给 100：额度 90 单独都放得下，90 + 90 放不下。
         TypeRegistry.WindowResolver windows = profile -> 100;

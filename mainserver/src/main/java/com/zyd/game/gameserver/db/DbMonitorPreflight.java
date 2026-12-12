@@ -50,7 +50,7 @@ public final class DbMonitorPreflight {
         }
         throw new IllegalStateException("<DbMonitorPreflight> 库组「" + dbGroupName + "」的库「" + dbName
                 + "」要求开启 JdbcMonitor（enableJdbcMonitor=true），但 classpath 上没有 " + MONITOR_DRIVER
-                + " —— jdbcmonitor / p6spy 已于 2026-11-18 随无许可证构件退出。"
+                + " —— jdbcmonitor / p6spy 不在本工程依赖里。"
                 + "p6spy 是开发期的 SQL 排查工具（打印真正执行的 SQL 与耗时），不是运行期能力，所以二选一："
                 + "① 共享 / 生产配置里把 ConfType='db'、ConfKey='enableJdbcMonitor' 改成 false（推荐）；"
                 + "② 只有本机要排查时才把 jdbcmonitor + p6spy 的 jar 临时加进 classpath"

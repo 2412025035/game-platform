@@ -189,9 +189,9 @@ serverObserver:
 
 两条「直觉会漏」的：
 
-- **`workspaceConfigPath` 不是可选的**：引擎把 `port.txt` / `pid.txt` 写到它的**父目录**（默认 `./config/`），
-  不设就在 `GUARD` 阶段抛 `FileNotFoundException: .\config\port.txt` —— 报错点与「端口」两个字有关，
-  很容易被误读成端口冲突。指向一个**不存在**的文件：它存在时会被当作「旧版单文件覆盖」读进去。
+- **`workspaceConfigPath` 需要显式指定**：引擎把 `port.txt` / `pid.txt` 写到它的**父目录**（默认 `./config/`）。
+  当前实现会自动创建该目录，只有路径无法创建或没有写权限时才在 `GUARD` 阶段失败；这类异常与端口冲突无关。
+  仍应指向一个**不存在**的文件：它存在时会被当作「旧版单文件覆盖」读进去。
 - **proto 路径也不是可选的**：默认 handler 配置里就有 CmdPb（`type=2` …），
   `CmdPbMessageHandler` 构造时硬校验这两个属性。原配方写「没有扩展就不需要 proto」是错的。
 
@@ -335,7 +335,7 @@ SHUTDOWN_TERMINATED true            OWN_ENGINE_BOOTSTRAP_OK
 
 | # | 阻塞点 | 现象 | 处置 |
 |---|---|---|---|
-| 1 | `AvoidMultipleStartup` 写 `port.txt`/`pid.txt` | `FileNotFoundException: .\config\port.txt`（GUARD 阶段） | 设 `com.zyd.game.engine.workspaceConfigPath`（父目录即写入目录） |
+| 1 | 启动命令写 `port.txt`/`pid.txt`（当时为 `AvoidMultipleStartup`，现为 `RuntimeStatusFileCommand`） | 历史现象：`FileNotFoundException: .\config\port.txt`（GUARD 阶段） | 设 `com.zyd.game.engine.workspaceConfigPath`（父目录即写入目录）；当前实现会自动创建目录，写权限不足仍会失败 |
 | 2 | `RMIProvider` 的字段初始化 `new CompositeStatInvokeBehavior()` | `ExceptionInInitializerError` ← `IllegalArgumentException`（要求 `MonitorSingletonHolder` 已注入） | **R00 收尾**：改到 `initial()` 里做，判定走 `MonitorStack.isAssembled()`（三件组件都在才算装配）；未装配 → `null` + 一次 WARN，装配了却构造失败 → 照常抛（启动失败） |
 | 3 | `RedisProvider` 的 `getOperatorMonitor()` | 基础设施第 3 段 NPE | **R00 收尾**：同样走 `MonitorStack`，从 `MonitorSingletonHolder` 取同一个 `IOperatorMonitor`（不经外部引擎门面）；未装配 → 不注册 Redis 命令监控 + 一次 WARN |
 | 4 | `MainServerGlobalZoneManageListener` 的 `getHost()`/`getTCPServerPort()` | `ZoneManager` 静态初始化 `ExceptionInInitializerError` | 新增 `zone/LocalEndpoint`（读 `AppConfig` 的 `Host` / `TCPSeverPort`，缺端口用外部侧默认 61234） |

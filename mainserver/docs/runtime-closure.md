@@ -85,8 +85,9 @@ java -cp "mainserver\target\classes;$(Get-Content mainserver\target\cp.txt -Raw)
 4. **启动失败时 `ServerObserverManager._rollbackOnce` 会 NPE**（观察者还没创建就回滚）。
    现象：日志里多一条 `<Command> rollback error`，其余命令的回滚照常执行（`Command.rollback`
    逐条 catch）。排查启动失败时不要把这条 NPE 当成根因。
-5. **端口占用在 `AvoidMultipleStartup` 阶段就会失败**（它先自己 bind 一次探测重复启动），
-   不会走到 `TCPTransport`。所以「端口被占用」的报错堆栈里看不到 TCP 相关类，不要误判成配置问题。
+5. **端口占用在传输层 `bind()` 时失败**（2026-12-12 更新；2026-10-29 的旧实现曾在
+   `AvoidMultipleStartup` 阶段自行 bind 探测，后来改为工作区文件锁，如今工作区锁也已删除）。
+   异常会指名具体端点、监听地址与排查命令；不要再按“GUARD 阶段端口探测”理解当前启动顺序。
 6. **`com.sun.corba.se.impl.util.Version` 在 JDK 25 上不存在，但不影响启动**：
    `MonitorManager` 里的 `Version.VERSION` 是编译期常量，已被内联进字节码（实测 `Class.forName` 失败，
    但外部引擎实例能构造并完成 `MonitorManager` 初始化）。这条记录下来是为了避免下一个人

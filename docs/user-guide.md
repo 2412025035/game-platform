@@ -281,7 +281,7 @@ Redis 客户端**全是自有的**（2026-11-18 退出外部 `redismoudle`；202
 | **SLF4J 绑定** | ✅ | 例如 log4j2（`log4j-api` + `log4j-core` + `log4j-slf4j2-impl`；slf4j 2.x 用这个绑定，旧的 `log4j-slf4j-impl` 会被静默忽略）。`engine-demo` 已自带，见 §2.5 |
 | 配置目录 | ✅ | 至少 `engine.yaml`；多端点要 `transport.yaml`；心跳用 JSON 要 `handler.yaml` |
 | proto 描述符集 + cmd 映射 | ✅ | `protoDescSetPath` / `protoMappingPath`，**没配就是启动期失败** |
-| 工作区目录 | ✅ | 存 `port.txt` / `pid.txt`（"避免重复启动"用），由 `workspaceConfigPath` 的父目录决定 |
+| 工作区目录 | ✅ | 存 `port.txt` / `pid.txt`（运行状态，不做实例互斥），由 `workspaceConfigPath` 的父目录决定；不存在时会自动创建 |
 
 ### 2.2 最小配置示例（可以直接抄）
 
@@ -331,7 +331,7 @@ messageHandlerFactory:
 | 系统属性 | 默认 | 作用 | 配错的后果 |
 |---|---|---|---|
 | `com.zyd.game.engine.configPath` | `./config/` | 配置目录 | 读不到就是全默认值（可能起在 61234） |
-| `com.zyd.game.engine.workspaceConfigPath` | `./config/workspace.yaml` | **它的父目录 = 工作区目录**：同名文件覆盖配置目录、`port.txt`/`pid.txt` 写在这里 | 目录不存在 → `FileNotFoundException: .\config\port.txt`，启动失败 |
+| `com.zyd.game.engine.workspaceConfigPath` | `./config/workspace.yaml` | **它的父目录 = 工作区目录**：同名文件覆盖配置目录、`port.txt`/`pid.txt` 写在这里（目录会自动创建） | 路径无法创建/写入，或 `workspace.yaml` 作为旧版单文件覆盖存在时，启动失败 |
 | `com.zyd.game.engine.protoDescSetPath` | 无 | protobuf 描述符集（`.ds` 文件或目录） | **没配 = 启动期失败** |
 | `com.zyd.game.engine.protoMappingPath` | 无 | cmd ↔ 消息类的映射 xml（或目录） | **没配 = 启动期失败** |
 | `log4j.configurationFile` | classpath 里的 `log4j2.xml` | 日志配置 | 配了但文件不存在 → log4j2 报错并退回默认（只有 ERROR） |
@@ -571,9 +571,10 @@ serverObserver:
 
 装载后这两张表就是**物品定义的来源**：货币的「物品上限」→ 持有上限（0 或没配 = 不限）；
 材料没有持有上限列（它的「堆叠上限」是背包格子怎么装），所以按不限处理。
-物品**写**服务还要另配物品库（`-Dcom.zyd.game.itemStoreConfigPath`，`routingMode=zone-prefix` 时
-`url` 可省，三张玩家资产表落 `user_z<originZoneId>`）。**`dbGroup=<库组名>` 已退出（2026-12-04）**：
-配了会在启动期失败并指名改用 `routingMode=zone-prefix`（静默忽略会让部署方以为还在按库组分片）。
+物品**写**服务还要另配物品库（`-Dcom.zyd.game.itemStoreConfigPath`，或在 `msConfig.xml` 配
+`ItemStoreConfigPath`；生产固定按区号前缀落 `user_z<originZoneId>`，`url` 可省）。
+**`routingMode` 与 `dbGroup` 都已退出**（2026-12-12 / 2026-12-04）：配了会在启动期失败
+（静默忽略会让部署方以为还在按旧模式分片）。
 两者都在才装配，
 缺哪个启动日志会写「物品写服务不可用：缺什么」。装配成功后互调操作 `user.item.grant` 才登记
 （命令身份由调用方生成并携带，服务端只校验与判重）；没装配时该操作不存在，
@@ -786,8 +787,8 @@ actor 支持**观测驱动的 lane 窗口自动扩容**（类型覆写 `ActorTyp
 
 | 项 | 内容 |
 |---|---|
-| 系统属性 | `-Dcom.zyd.game.mailStoreConfigPath=<文件>`；**不设 = 不启用邮箱** |
-| 文件内容 | `routingMode=zone-prefix` 时 `url` 可省（路由与实例地址来自资源库）；其它模式 `url` 必填。`user` / `password` / `driver` 可选（与物品库同一份解析口径）；配了但文件不存在、缺 `url`（非 zone-prefix）、`routingMode` 写错 = **启动失败** |
+| 系统属性 | `-Dcom.zyd.game.mailStoreConfigPath=<文件>`，或 `msConfig.xml` 的 `MailStoreConfigPath`；**不设 = 不启用邮箱** |
+| 文件内容 | 生产固定按区号前缀落 `user_z<originZoneId>`，`url` 可省（路由与实例地址来自资源库）；单库（测试）模式 `url` 必填。`user` / `password` / `driver` 可选（与物品库同一份解析口径）；配了但文件不存在、缺 `url`（单库）、写了已退出的 `routingMode` = **启动失败** |
 | 还要什么 | 物品写服务必须可用（物品库 `-Dcom.zyd.game.itemStoreConfigPath` + JSONL 配置）——领取要发物品，缺它邮箱装配不上，启动日志写原因 |
 | 判据 | 启动日志 `<EngineRuntimeExtension> 邮箱已启用（玩家侧 cmd 90_2_0 / 90_2_1 / 90_2_2 …）` |
 
@@ -1860,7 +1861,7 @@ EventLoop，配置级）；② 会话处理 offload 到线程池（引擎侧改�
 | 症状 | 最可能的原因 | 动作 |
 |---|---|---|
 | 启动失败，且**上方一行日志都没有** | 没有 SLF4J 绑定 | 把 log4j2 三件套（或 `slf4j-simple`）放进 classpath |
-| `FileNotFoundException: .\config\port.txt` | 没配 `workspaceConfigPath`，默认工作区目录 `./config` 不存在 | 加 `-Dcom.zyd.game.engine.workspaceConfigPath=<dir>/workspace.yaml` |
+| 写 `port.txt` / `pid.txt` 失败 | `workspaceConfigPath` 的父目录无法创建，或当前用户没有写权限 | 看异常中的工作区路径；修正 `-Dcom.zyd.game.engine.workspaceConfigPath=<dir>/workspace.yaml` 或目录权限。这不是端口冲突 |
 | 启动报缺 proto 描述符/映射 | 两个 proto 系统属性没配 | 配 `protoDescSetPath` / `protoMappingPath` |
 | 改了配置但没生效 | 改的不是引擎在读的那份 | 看启动日志里的 `configPath`；注意"工作区目录同名文件"会覆盖 |
 | `tcpServerPort` 改了没用 | 配了 `transportEngines`，端口由端点决定 | 改端点的 `port`（日志里会有告警指名这一点） |

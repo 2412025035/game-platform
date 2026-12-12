@@ -12,7 +12,10 @@ import com.zyd.game.gameserver.InfrastructureBootstrap;
 import com.zyd.game.gameserver.ServerLauncher;
 import com.zyd.game.gameserver.admin.EngineAdminExtension;
 import com.zyd.game.gameserver.config.AppConfig;
+import com.zyd.game.gameserver.observation.PermitExpansionLogExtension;
+import com.zyd.game.gameserver.peer.PeerExtension;
 import com.zyd.game.gameserver.runtime.EngineRuntimeExtension;
+import com.zyd.game.gameserver.user.mail.MailboxExtension;
 import com.zyd.game.gameserver.zone.Zone;
 import com.zyd.game.gameserver.zone.ZoneService;
 
@@ -174,7 +177,10 @@ public final class ServerLauncherProbe {
         }
 
         OwnEngineWorkDir.prepare(workDir, sourceConfigDir, port,
-                new String[] {EngineRuntimeExtension.class.getName(), EngineAdminExtension.class.getName()}, true);
+                new String[] {EngineRuntimeExtension.class.getName(), EngineAdminExtension.class.getName(),
+                        PermitExpansionLogExtension.class.getName(), MailboxExtension.class.getName(),
+                        PeerExtension.class.getName()},
+                true);
         OwnEngineWorkDir.applySystemProperties(workDir, protoRoot, extraProtoDirs);
         AppConfig.reload();
 

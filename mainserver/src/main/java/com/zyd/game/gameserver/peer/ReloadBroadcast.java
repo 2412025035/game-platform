@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 import io.grpc.StatusRuntimeException;
@@ -13,8 +14,13 @@ import io.grpc.StatusRuntimeException;
  *
  * <h2>为什么是星形而不是链式</h2>
  * 只有发起方扇出，接收方不转发 —— 于是<b>结构上不可能成环</b>，不需要跳数计数，
- * 也不需要「谁是上游」这种状态。代价是发起方要知道全部对端（见
- * {@link ReloadBroadcastConfig}），而那份清单本来就是部署方手里的东西。
+ * 也不需要「谁是上游」这种状态。代价是发起方要知道全部对端，而那份清单是部署数据：
+ * 来自资源库 {@code nodeconfig} 的 {@code peerHostPort}，一个节点一行（见 {@link Peers}）。
+ *
+ * <h2>为什么收件人不在配置文件里</h2>
+ * 对端地址是部署数据，库里已经有了；再抄一份只会出现「配了但配错」——
+ * 而配错的表现是「ok=0 failed=0」或「一台都没通知到」，从日志里看不出是清单写空了还是地址坏了。
+ * 临时只通知某几台是运维动作，走命令参数（{@code node=<id>,<id>}），不该沉到静态配置。
  *
  * <h2>为什么带 {@code requestId}</h2>
  * 重试与运维连点都会让同一次广播被投递两次。接收方按 {@code requestId} 去重，
@@ -36,10 +42,40 @@ import io.grpc.StatusRuntimeException;
  * 运维看到失败清单后决定是重发整批还是只补那几台。
  *
  * <h2>并发</h2>
- * 无状态（只持配置与调用器），可跨线程共享。单次广播内部<b>顺序</b>调用各台：
+ * 无状态（只持配置、调用器与地址簿），可跨线程共享。单次广播内部<b>顺序</b>调用各台：
  * 对端数量是「几台到几十台」这个量级，并发带来的复杂度（线程池、结果聚合顺序）不划算。
  */
 public final class ReloadBroadcast {
+
+    /**
+     * 对端地址簿：<b>唯一来源</b>是资源库 {@code nodeconfig}（每个节点一行，字段 {@code peerHostPort}）。
+     *
+     * <p>抽成接口有两个原因：组合根能按<b>当前</b>拓扑取地址（拓扑热更后整份替换），
+     * 用例也能不碰数据库地断言「逐台结论」「跳过本节点」。
+     */
+    public interface Peers {
+
+        /** 本节点之外的<b>全部</b>节点互调地址（顺序稳定，不含本机）。 */
+        List<String> all();
+
+        /** 指定节点的互调地址；该节点没登记时为空。 */
+        Optional<String> of(int nodeId);
+
+        /** 空地址簿（单服 / 拓扑还没加载）：只接受通知，不扇出。 */
+        static Peers empty() {
+            return new Peers() {
+                @Override
+                public List<String> all() {
+                    return List.of();
+                }
+
+                @Override
+                public Optional<String> of(int nodeId) {
+                    return Optional.empty();
+                }
+            };
+        }
+    }
 
     /**
      * 调一台对端。<b>失败要抛</b>（不要返回空串）—— 抛与「返回结论」在调用方那里的处置不同。
@@ -106,6 +142,8 @@ public final class ReloadBroadcast {
 
     private final PeerCaller caller;
 
+    private final Peers peers;
+
     /**
      * 发起方的配置指纹（{@code ConfigCaches::fingerprint}）。
      *
@@ -117,14 +155,15 @@ public final class ReloadBroadcast {
      */
     private final java.util.function.Supplier<String> fingerprint;
 
-    public ReloadBroadcast(ReloadBroadcastConfig config, PeerCaller caller) {
-        this(config, caller, null);
+    public ReloadBroadcast(ReloadBroadcastConfig config, PeerCaller caller, Peers peers) {
+        this(config, caller, peers, null);
     }
 
-    public ReloadBroadcast(ReloadBroadcastConfig config, PeerCaller caller,
+    public ReloadBroadcast(ReloadBroadcastConfig config, PeerCaller caller, Peers peers,
                            java.util.function.Supplier<String> fingerprint) {
         this.config = config;
         this.caller = caller;
+        this.peers = peers == null ? Peers.empty() : peers;
         this.fingerprint = fingerprint;
     }
 
@@ -159,18 +198,56 @@ public final class ReloadBroadcast {
         };
     }
 
-    /** 是否真的要扇出（清单为空 = 不广播）。 */
+    /** 地址簿里是否有可通知的对端（空 = 只收不发）。 */
     public boolean enabled() {
-        return config.enabled();
+        return !peers.all().isEmpty();
+    }
+
+    /** 当前全部收件人地址（按拓扑实时取；日志与 GM 应答用）。 */
+    public List<String> peers() {
+        return peers.all();
+    }
+
+    /** 扇出给<b>全部</b>对端（{@code nodeconfig} 里除本节点外的所有节点）。 */
+    public Outcome broadcast(boolean kick) {
+        return broadcast(peers.all(), kick);
     }
 
     /**
-     * 扇出一次。
+     * 扇出给<b>指定节点</b>（GM 的 {@code node=<id>,<id>}）：地址仍从 {@code nodeconfig} 取，
+     * 不认节点 id 以外的东西 —— 让「临时只通知某几台」不依赖于手工抄地址。
+     *
+     * <p>没登记的节点 id 折成一条失败结论（{@code nodeconfig 里没有节点 N}），
+     * 而不是静默跳过：运维敲错 id 时，跳过会得到「ok=其余全成功」，看起来像发对了。
+     */
+    public Outcome broadcastToNodes(List<Integer> nodeIds, boolean kick) {
+        List<String> targets = new ArrayList<String>(nodeIds.size());
+        List<PeerOutcome> missing = new ArrayList<PeerOutcome>();
+        for (Integer nodeId : nodeIds) {
+            Optional<String> address = peers.of(nodeId.intValue());
+            if (address.isPresent()) {
+                targets.add(address.get());
+            } else {
+                missing.add(new PeerOutcome("node=" + nodeId, false,
+                        "nodeconfig 里没有这个节点（没有可用的 peerHostPort）"));
+            }
+        }
+        Outcome outcome = broadcast(targets, kick);
+        if (missing.isEmpty()) {
+            return outcome;
+        }
+        List<PeerOutcome> merged = new ArrayList<PeerOutcome>(outcome.peers());
+        merged.addAll(missing);
+        return new Outcome(outcome.requestId(), merged);
+    }
+
+    /**
+     * 扇出给给定地址。
      *
      * @param kick 是否要求对端也把在线玩家踢下线（对端的刷新顺序与本地一致：先刷新、再踢）
      * @return 逐台结论
      */
-    public Outcome broadcast(boolean kick) {
+    public Outcome broadcast(List<String> targets, boolean kick) {
         String requestId = UUID.randomUUID().toString();
         Map<String, String> base = new LinkedHashMap<String, String>();
         base.put("requestId", requestId);
@@ -184,8 +261,8 @@ public final class ReloadBroadcast {
         if (config.tokenRequired()) {
             base.put("token", config.token());
         }
-        List<PeerOutcome> outcomes = new ArrayList<PeerOutcome>(config.peers().size());
-        for (String peer : config.peers()) {
+        List<PeerOutcome> outcomes = new ArrayList<PeerOutcome>(targets.size());
+        for (String peer : targets) {
             try {
                 outcomes.add(new PeerOutcome(peer, true, caller.call(peer, base)));
             } catch (Exception e) {

@@ -11,7 +11,7 @@
 -->
 <msConfig>
 	<KeyValueBatch>
-		<!-- 本进程对外声明的地址：心跳与用户位置用；区服归属由 ZoneResource.NodeId 决定，不看这里 -->
+		<!-- 本进程对外声明的地址：心跳与用户位置用；区服归属由 zoneunit 表的 ZoneUnitId 决定，不看这里 -->
 		<Host>127.0.0.1</Host>
 		<TCPSeverPort>60201</TCPSeverPort>
 
@@ -37,5 +37,21 @@
 		-->
 		<ProtoDescSetPath>game-platform/proto</ProtoDescSetPath>
 		<ProtoMappingPath>game-platform/proto</ProtoMappingPath>
+
+		<!--
+		  运行时可选参数（2026-12-12）：这些键是 -D 的替代入口，显式 -D 永远优先。
+		  默认全部注释：不写就用默认值（默认端口 / 2 秒超时 / 不校验口令 / 按资源库推导连接）。
+		  某个模块是否启用由代码里的注册决定，这里只提供参数。
+
+		  <ItemStoreConfigPath>...</ItemStoreConfigPath>       物品库 properties 文件
+		  <MailStoreConfigPath>...</MailStoreConfigPath>       邮箱库 properties 文件
+		  <PeerServiceListenPort>60210</PeerServiceListenPort> 互调服务端监听端口（0 = 系统分配）
+		  <PeerUserCallPeers>host:port</PeerUserCallPeers>      按用户投递的兜底候选
+		  <PeerUserCallDeadlineMs>2000</PeerUserCallDeadlineMs>
+		  <PeerUserCallToken>...</PeerUserCallToken>
+		  <PeerReloadBroadcastDeadlineMs>2000</PeerReloadBroadcastDeadlineMs>
+		  <PeerReloadBroadcastToken>...</PeerReloadBroadcastToken>
+		  <PermitExpansionLogUrl>jdbc:mysql://127.0.0.1:3306/platform_gm?...</PermitExpansionLogUrl>  扩容落库（不配则按 Resource_URL 推导 platform_gm）
+		-->
 	</KeyValueBatch>
 </msConfig>

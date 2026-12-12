@@ -13,6 +13,8 @@ import java.util.Optional;
 import java.util.Properties;
 import java.util.Set;
 
+import com.zyd.game.gameserver.config.RuntimeSettings;
+
 /**
  * <b>「按用户投递」的候选对端与超时</b>：决定本进程问不到本地时，还要按什么顺序问哪些服。
  *
@@ -70,6 +72,13 @@ public record UserCallConfig(List<String> peers, long deadlineMs, String token) 
 
     static final String KEY_TOKEN = "token";
 
+    /** 业务 XML 里的同名开关（{@code msConfig.xml}）；只在 {@code -D} 未设时生效。 */
+    static final String XML_KEY_PEERS = "PeerUserCallPeers";
+
+    static final String XML_KEY_DEADLINE_MS = "PeerUserCallDeadlineMs";
+
+    static final String XML_KEY_TOKEN = "PeerUserCallToken";
+
     static final Set<String> KNOWN_KEYS = new LinkedHashSet<>(List.of(KEY_PEERS, KEY_DEADLINE_MS, KEY_TOKEN));
 
     /**
@@ -105,16 +114,23 @@ public record UserCallConfig(List<String> peers, long deadlineMs, String token) 
     }
 
     /**
-     * 按系统属性读配置。
+     * 按系统属性读配置；{@code -D} 未设时回落到业务 XML（{@code PeerUserCall*} 三个键）。
      *
-     * @return 未配置（属性为空）时为空
+     * @return 未配置时为空
      * @throws IllegalArgumentException 配置了但不合法
      * @throws UncheckedIOException     文件读不了
      */
     public static Optional<UserCallConfig> loadConfigured() {
         String path = System.getProperty(CONFIG_PATH_PROPERTY);
         if (path == null || path.isBlank()) {
-            return Optional.empty();
+            Properties fromXml = RuntimeSettings.fromXml(
+                    KEY_PEERS, XML_KEY_PEERS,
+                    KEY_DEADLINE_MS, XML_KEY_DEADLINE_MS,
+                    KEY_TOKEN, XML_KEY_TOKEN);
+            if (fromXml.isEmpty()) {
+                return Optional.empty();
+            }
+            return Optional.of(parse(fromXml, "业务 XML（PeerUserCall*）"));
         }
         Path file = Path.of(path);
         Properties properties = new Properties();
@@ -134,6 +150,11 @@ public record UserCallConfig(List<String> peers, long deadlineMs, String token) 
      * @param source     配置文件路径（只用于报错定位）
      */
     public static UserCallConfig parse(Properties properties, Path source) {
+        return parse(properties, source.toAbsolutePath().normalize().toString());
+    }
+
+    /** 同上，{@code source} 只用于报错定位。 */
+    private static UserCallConfig parse(Properties properties, String source) {
         List<String> problems = new ArrayList<String>();
         for (String key : properties.stringPropertyNames()) {
             if (!KNOWN_KEYS.contains(key)) {
@@ -144,7 +165,7 @@ public record UserCallConfig(List<String> peers, long deadlineMs, String token) 
         long deadlineMs = parseDeadline(properties.getProperty(KEY_DEADLINE_MS), problems);
         if (!problems.isEmpty()) {
             StringBuilder text = new StringBuilder("按用户投递的配置有 ").append(problems.size())
-                    .append(" 处问题（文件：").append(source.toAbsolutePath().normalize()).append("）：");
+                    .append(" 处问题（来源：").append(source).append("）：");
             for (String problem : problems) {
                 text.append(System.lineSeparator()).append("  - ").append(problem);
             }

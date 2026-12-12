@@ -1,5 +1,7 @@
 package com.zyd.game.gameserver.admin;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 
 import com.zyd.game.engine.api.session.AdminRequestEvent;
@@ -24,9 +26,14 @@ import com.zyd.game.gameserver.writebehind.FlushRuntime;
  *   <li>{@code reload_config kick} —— 先刷新，<b>刷新成功后</b>再把在线用户全部踢下线
  *       （{@code config_updated} + 「游戏配置已更新，请重新登录获取最新内容。」）；</li>
  *   <li>{@code reload_config broadcast} —— 刷新本进程后，把「刷新了配置」这件事扇出给
- *       {@code ReloadBroadcastConfig} 里的对端（对端各自刷新；没配广播时回 {@code broadcast=disabled}）；</li>
+ *       <b>nodeconfig 里除本节点外的全部节点</b>（对端各自刷新；没有其它节点时回 {@code broadcast=disabled}）；</li>
+ *   <li>{@code reload_config broadcast node=3,5} —— 只扇出给指定节点（地址仍取自 nodeconfig）；</li>
  *   <li>{@code reload_config kick broadcast} —— 上面两件事都做：本地刷新 → 扇出（对端也踢）→ 本地踢。</li>
  * </ul>
+ *
+ * <p><b>收件人为什么不在配置里</b>：对端地址是部署数据（{@code nodeconfig.peerHostPort}），
+ * 库里已经有了。静态清单只会带来「配了但配错」，而配错的表现是「一台都没通知到」。
+ * 临时只通知某几台是运维动作，所以做成命令参数。
  *
  * <p><b>顺序是硬要求：先刷新、再踢人</b>。反过来的话玩家重连进来时进程里还是旧配置，
  * 这次发布等于没生效，而运维看到的是「命令成功、人也掉了」。
@@ -63,6 +70,9 @@ class AdminHandler_ReloadConfig extends AdminHandler {
     /** 触发「扇出给对端」的参数值（大小写不敏感，可与 {@link #ARG_KICK} 组合）。 */
     static final String ARG_BROADCAST = "broadcast";
 
+    /** 触发「只扇出给指定节点」的参数前缀（{@code node=3} 或 {@code node=3,5}）。 */
+    static final String ARG_NODE_PREFIX = "node=";
+
     AdminHandler_ReloadConfig(String description) {
         super(description);
     }
@@ -71,6 +81,14 @@ class AdminHandler_ReloadConfig extends AdminHandler {
     public void handleEvent(AdminRequestEvent event) {
         boolean kick = hasArg(event.cmdArgs, ARG_KICK);
         boolean broadcast = hasArg(event.cmdArgs, ARG_BROADCAST);
+        List<Integer> onlyNodes = new ArrayList<Integer>();
+        String nodeArgError = parseNodeArgs(event.cmdArgs, onlyNodes);
+        if (nodeArgError != null) {
+            // 敲错 node= 参数时不能当成「没指定」而扇出全服：那比不执行更危险。
+            sendAdminResponse(AdminResultCode.EXECUTE_FAIL, nodeArgError + "（没有执行任何操作）",
+                    event.session);
+            return;
+        }
         String summary;
         try {
             summary = reloadConfig();
@@ -84,7 +102,7 @@ class AdminHandler_ReloadConfig extends AdminHandler {
         text.append(" flush[").append(FlushRuntime.status()).append(']');
         boolean failed = false;
         if (broadcast) {
-            failed = !broadcastToPeers(kick, text);
+            failed = !broadcastToPeers(kick, onlyNodes, text);
         }
         if (kick) {
             try {
@@ -101,31 +119,73 @@ class AdminHandler_ReloadConfig extends AdminHandler {
     }
 
     /**
-     * 把「本进程已刷新」扇出给配置里的对端，并把结论追加到 {@code text}。
+     * 把「本进程已刷新」扇出给对端，并把结论追加到 {@code text}。
      *
-     * @return {@code true} = 广播这一步骤真的做成了（未配置算没做成：运维明确要求了广播，不能回成功）
+     * @param onlyNodes 空列表 = 全部对端；非空 = 只通知这些节点（地址仍取自 nodeconfig）
+     * @return {@code true} = 广播这一步骤真的做成了（没有收件人算没做成：运维明确要求了广播，不能回成功）
      */
-    private boolean broadcastToPeers(boolean kick, StringBuilder text) {
+    private boolean broadcastToPeers(boolean kick, List<Integer> onlyNodes, StringBuilder text) {
         Optional<ReloadBroadcast> current = broadcast();
         if (current.isEmpty()) {
-            text.append(" broadcast=disabled（本进程没配置广播，只刷了自己；")
-                    .append("要广播请设 -Dcom.zyd.game.peer.reloadBroadcastConfigPath）");
+            text.append(" broadcast=disabled（本进程没有安装广播能力：只刷了自己）");
             return false;
         }
         if (!current.get().enabled()) {
-            // 叶子节点：配置存在（接受别人的通知），但 peers 为空，自己没有要通知的人。
-            text.append(" broadcast=disabled（配置里没有 peers：本进程只接受别人的广播，不扇出）");
+            // 拓扑里只有本节点：没有要通知的人。
+            text.append(" broadcast=disabled（nodeconfig 里没有其它节点：本进程只接受别人的广播，不扇出）");
             return false;
         }
         ReloadBroadcast.Outcome outcome;
         try {
-            outcome = current.get().broadcast(kick);
+            outcome = onlyNodes.isEmpty()
+                    ? current.get().broadcast(kick)
+                    : current.get().broadcastToNodes(onlyNodes, kick);
         } catch (RuntimeException e) {
             text.append(" broadcast=failed（刷新已生效，扇出失败：").append(e.getMessage()).append('）');
             return false;
         }
         text.append(' ').append(outcome.summary()).append(outcome.detail());
         return outcome.failedCount() == 0;
+    }
+
+    /**
+     * 解析 {@code node=3,5} 参数（追加到 {@code nodeIds}）。
+     *
+     * @return {@code null} = 合法（可能没指定，那就是空列表）；非空 = 错误说明
+     */
+    private static String parseNodeArgs(String[] cmdArgs, List<Integer> nodeIds) {
+        if (cmdArgs == null) {
+            return null;
+        }
+        for (String raw : cmdArgs) {
+            if (raw == null) {
+                continue;
+            }
+            String arg = raw.trim();
+            if (!arg.toLowerCase(java.util.Locale.ROOT).startsWith(ARG_NODE_PREFIX)) {
+                continue;
+            }
+            String csv = arg.substring(ARG_NODE_PREFIX.length()).trim();
+            if (csv.isEmpty()) {
+                return "node= 后面没有节点 id";
+            }
+            for (String part : csv.split(",")) {
+                String text = part.trim();
+                if (text.isEmpty()) {
+                    continue;
+                }
+                try {
+                    int nodeId = Integer.parseInt(text);
+                    if (nodeId <= 0) {
+                        return "node= 里的节点 id 必须为正：" + text;
+                    }
+                    nodeIds.add(nodeId);
+                } catch (NumberFormatException e) {
+                    return "node= 里的「" + text + "」不是整数";
+                }
+            }
+        }
+        return null;
     }
 
     /** 刷新进程内配置（真配置见 {@link ConfigCaches#reloadNow()}，活动配置见

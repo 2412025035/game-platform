@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 
 import com.zyd.game.misc.item.ItemType;
+import com.zyd.game.misc.storage.snapshot.SnapshotStore;
 import com.zyd.game.rpc.peer.PeerCallHandler;
 import com.zyd.game.rpc.peer.PeerCallRejectedException;
 import com.zyd.game.rpc.peer.contract.PeerBindings;
@@ -52,6 +53,24 @@ public final class PeerItemSnapshotOperation {
         ItemStore storeOrNull();
     }
 
+    /** 在线判定；生产走 UserService，测试可注入确定性结果。 */
+    public interface OnlineCheck {
+        boolean isOnline(long userId);
+    }
+
+    /** 用户主数据存在性查询；不得用物品行是否为空代替。 */
+    public interface UserExistsCheck {
+        boolean exists(long userId);
+    }
+
+    /** 可选的用户目录信息；两个端口都为空时，应答中的 online / userExists 为 null。 */
+    public record UserDirectory(OnlineCheck onlineCheck, UserExistsCheck existsCheck) {
+
+        public static UserDirectory unavailable() {
+            return new UserDirectory(null, null);
+        }
+    }
+
     private PeerItemSnapshotOperation() {
     }
 
@@ -69,9 +88,22 @@ public final class PeerItemSnapshotOperation {
 
     /** 绑定出处理器表（包内可见：用例要测口令与未配置分支，而不碰进程级的 {@code PeerOperations}）。 */
     static Map<String, PeerCallHandler> bind(StoreLookup lookup, String expectedToken) {
+        return bind(lookup, expectedToken, UserDirectory.unavailable());
+    }
+
+    /** 生产/完整测试入口：附加在线状态与用户主数据存在性。 */
+    public static void register(StoreLookup lookup, String expectedToken, UserDirectory directory) {
+        for (Map.Entry<String, PeerCallHandler> entry : bind(lookup, expectedToken, directory).entrySet()) {
+            PeerOperations.register(entry.getKey(), entry.getValue());
+        }
+    }
+
+    static Map<String, PeerCallHandler> bind(StoreLookup lookup, String expectedToken,
+                                             UserDirectory directory) {
         String token = expectedToken == null ? "" : expectedToken.trim();
+        UserDirectory effective = directory == null ? UserDirectory.unavailable() : directory;
         Map<String, PeerCallHandler> handlers = PeerBindings.bind(UserItemContract.class,
-                new SnapshotService(lookup), UserItemCalls.codecs());
+                new SnapshotService(lookup, effective), UserItemCalls.codecs());
         if (token.isEmpty()) {
             return handlers;
         }
@@ -95,8 +127,11 @@ public final class PeerItemSnapshotOperation {
 
         private final StoreLookup lookup;
 
-        SnapshotService(StoreLookup lookup) {
+        private final UserDirectory directory;
+
+        SnapshotService(StoreLookup lookup, UserDirectory directory) {
             this.lookup = lookup;
+            this.directory = directory;
         }
 
         @Override
@@ -115,18 +150,48 @@ public final class PeerItemSnapshotOperation {
                                 + "），无法回答物品快照；不要把它当成「没有物品」");
             }
             long readAtMs = System.currentTimeMillis();
+            long userId = request.userId();
             List<ItemSnapshotReply.Row> rows = new ArrayList<>();
-            for (ItemType type : ItemType.values()) {
-                store.read(request.userId(), type).forEach((defineId, amount) ->
-                        rows.add(new ItemSnapshotReply.Row(type, defineId, amount)));
+            Long revision = null;
+            String revisionScope = null;
+            String source = ItemSnapshotReply.SOURCE_STORE;
+
+            if (store instanceof SnapshotItemStore snapshotStore) {
+                // 一次取同一不可变状态 + 版本；不能按类型多次 read 后拼成跨版本快照。
+                SnapshotStore.VersionedValue<ItemSnapshot> versioned =
+                        snapshotStore.snapshots().getVersioned(userId);
+                revision = versioned.version();
+                revisionScope = ItemSnapshotReply.REVISION_SCOPE_CACHE;
+                source = ItemSnapshotReply.SOURCE_OWNER;
+                versioned.value().rows().forEach(row -> rows.add(
+                        new ItemSnapshotReply.Row(row.type(), row.defineId(), row.amount())));
+            } else {
+                for (ItemType type : ItemType.values()) {
+                    store.read(userId, type).forEach((defineId, amount) ->
+                            rows.add(new ItemSnapshotReply.Row(type, defineId, amount)));
+                }
             }
             if (rows.size() > ItemSnapshotReply.MAX_ROWS) {
                 // 契约的行数上限在编码端也会校验；提前拒绝能给出「行太多」而不是「编码失败」。
                 throw new PeerCallRejectedException("TOO_MANY_ROWS",
-                        "用户 " + request.userId() + " 的快照有 " + rows.size() + " 行，超过上限 "
+                        "用户 " + userId + " 的快照有 " + rows.size() + " 行，超过上限 "
                                 + ItemSnapshotReply.MAX_ROWS);
             }
-            return new ItemSnapshotReply(request.userId(), ItemSnapshotReply.SOURCE_STORE, readAtMs, rows);
+
+            Boolean online = directory.onlineCheck() == null
+                    ? null : directory.onlineCheck().isOnline(userId);
+            Boolean userExists;
+            if (directory.existsCheck() == null) {
+                userExists = null;
+            } else if (Boolean.TRUE.equals(online)) {
+                // 在线用户必然已有 userdata；同时避免一次不必要的分片查询。
+                userExists = true;
+            } else {
+                // 查询异常直接向上抛 = 本次快照失败；绝不能吞掉异常后回 false（那等于宣称用户不存在）。
+                userExists = directory.existsCheck().exists(userId);
+            }
+            return new ItemSnapshotReply(userId, source, readAtMs, revision, revisionScope,
+                    online, userExists, rows);
         }
     }
 }

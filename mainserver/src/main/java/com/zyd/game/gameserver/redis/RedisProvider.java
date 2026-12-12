@@ -38,7 +38,7 @@ public final class RedisProvider implements ConfigInitial {
 		List<RedisNodeSpec> specs = RedisConfigLoader.load(MyResourceRoot.jdbc(), MyResourceRoot.appScopes());
 		RedisManager.instance().init(specs);
 		MainLogger.defaultLog.info("<RedisProvider> Redis 命令级指标未启用：自有监控出口不提供 Jedis 命令钩子"
-				+ "（节点注册与读写不受影响；外部模块已于 2026-11-18 退出）");
+				+ "（节点注册与读写不受影响）");
 	}
 
 	@Override

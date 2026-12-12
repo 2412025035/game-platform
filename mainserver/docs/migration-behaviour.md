@@ -133,7 +133,7 @@ if (userData != null) { ... }
     全部区服开服时间（含已合掉老区）」。读方要么看到上一轮、要么看到这一轮；
   - `ZoneRuntimeCoordinator`（包内）：差异计算 / 创建 / 销毁 / 热更 / 20 秒等待，全部收在一处；
   - `LocalZoneMatcher`（无状态纯函数）：本机归属判定（`Host:Port` 逐字比较）与「同单元拆进程」告警；
-  - `Zone` / `ZoneResource` 不再继承 Wrapper，直接持有 `volatile` 配置引用（热更保留对象时只换引用）。
+  - `Zone` / `ZoneUnit`（当时叫 `ZoneResource`）不再继承 Wrapper，直接持有 `volatile` 配置引用（热更保留对象时只换引用）。
 - **为什么不再需要 `ZoneSomeConfigUpdater`**：它的作用是"保留对象时把老对象手里的配置链接换成新的"。
   快照整份替换后，这一步只剩一次 `setZoneConfig` / `setResourceConfig`，不需要第二份 diff 数据结构。
 - **为什么删掉 `ZoneResourceView` 接口**：它原本是为了"配置可以来自不同实现"而留的；拍平后只有

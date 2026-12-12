@@ -1,10 +1,10 @@
-package com.zyd.game.actor.pool.internal;
+package com.zyd.game.actor.internal;
 
-import com.zyd.game.actor.pool.ActorKey;
-import com.zyd.game.actor.pool.ActorLane;
-import com.zyd.game.actor.pool.ManagedActor;
-import com.zyd.game.actor.pool.PassivationOutcome;
-import com.zyd.game.actor.pool.StatefulActorTypeEntry;
+import com.zyd.game.actor.ActorKey;
+import com.zyd.game.actor.ActorLane;
+import com.zyd.game.actor.ManagedActor;
+import com.zyd.game.actor.PassivationOutcome;
+import com.zyd.game.actor.StatefulActorTypeEntry;
 
 import org.junit.After;
 import org.junit.Test;
@@ -21,22 +21,22 @@ import static org.junit.Assert.fail;
  * D2 回归：模块<b>重绑</b>时必须阻止"跨周期复用旧 actor 实例"。
  * <p>
  * 缺陷背景：卸载时 passivation 失败 → 邮箱按设计保留（不丢状态）→ 但 actorId 仍是
- * {@code module:type:id}，于是重新绑定后新周期的提交会命中<b>上一个周期的邮箱</b>，
+ * {@code type:type:id}，于是重新绑定后新周期的提交会命中<b>上一个周期的邮箱</b>，
  * 直接拿到旧 actor 实例与旧状态（比重启进程更难排查的"串味"）。
  * <p>
  * 契约（修复后）：遗留邮箱会挡住重新绑定（fail-fast，报错含数量与样例 actorId），
  * 业务要么先修好坏掉的落库、要么显式 {@code discardModuleMailboxes} 丢弃。
  */
-public class ActorModuleRebindGuardTest {
-    private static final String MODULE = "actortest-rebind-guard";
+public class ActorTypeRebindGuardTest {
+    private static final String TYPE = "actortest-rebind-guard";
 
     @After
     public void tearDown() {
-        // 本用例的 module 名是共享的（框架契约：一个 module 一个入口类），因此逐个尝试解绑，
+        // 本用例的 type 名是共享的（框架契约：一个 type 一个入口类），因此逐个尝试解绑，
         // 再清掉可能残留的邮箱，保证用例之间互不影响（否则"上一次绑定了谁"会改变下一次的行为）。
         for (Class<?> entryType : new Class<?>[] {FailingEntry.class, SucceedingEntry.class, ReboundEntry.class}) {
             try {
-                ActorManager.INSTANCE.unregisterType(MODULE, entryType);
+                ActorManager.INSTANCE.unregisterType(TYPE, entryType);
             } catch (RuntimeException ignored) {
                 // 未绑定该入口类 → 忽略
             }
@@ -45,29 +45,29 @@ public class ActorModuleRebindGuardTest {
         // 留下一个遗留邮箱，下一个用例的重绑就会在 requireNoOrphanMailboxes 处失败 ——
         // 表现是"用例互相影响"式的飘，而不是被测代码有问题。
         for (int attempt = 0; attempt < 20 && orphanMailboxCount() > 0; attempt++) {
-            ActorManager.INSTANCE.discardModuleMailboxes(MODULE);
+            ActorManager.INSTANCE.discardModuleMailboxes(TYPE);
             ActorRuntimeTestSupport.sleepMillisUninterruptibly(50L);
         }
-        assertEquals("用例结束时不得留下本 module 的邮箱（否则污染下一个用例的重绑）",
+        assertEquals("用例结束时不得留下本 type 的邮箱（否则污染下一个用例的重绑）",
                 0, orphanMailboxCount());
     }
 
     /**
-     * 本 module 在 GLOBAL 档位上残留的邮箱数（用例清理的判据）。
+     * 本 type 在 GLOBAL 档位上残留的邮箱数（用例清理的判据）。
      */
     private static int orphanMailboxCount() {
-        return runtimeOfGlobal().countMailboxesOfModule(MODULE);
+        return runtimeOfGlobal().countMailboxesOfModule(TYPE);
     }
 
     /**
-     * 危险 API 的前置校验：<b>仍在绑定中的 module 不允许丢弃邮箱</b>。
+     * 危险 API 的前置校验：<b>仍在绑定中的 type 不允许丢弃邮箱</b>。
      * <p>
      * 否则一次误调用会把活跃 actor 的状态（刚入队的增量）直接丢掉 —— 这是"危险动作必须带护栏"
      * 的最小实现：丢弃只对已注销模块的遗留邮箱有意义。
      */
     @Test(timeout = 60_000L)
-    public void shouldRefuseDiscardingMailboxesOfBoundModule() throws Exception {
-        String actorId = MODULE + ":team:4";
+    public void shouldRefuseDiscardingMailboxesOfBoundType() throws Exception {
+        String actorId = TYPE + ":team:4";
         AtomicInteger createdActors = new AtomicInteger();
 
         FailingEntry bound = new FailingEntry(createdActors);
@@ -75,11 +75,11 @@ public class ActorModuleRebindGuardTest {
         awaitActorAndMailboxReady(actorId, createdActors);
 
         try {
-            ActorManager.INSTANCE.discardModuleMailboxes(MODULE);
-            fail("module 仍在绑定中时丢弃邮箱必须被拒绝");
+            ActorManager.INSTANCE.discardModuleMailboxes(TYPE);
+            fail("type 仍在绑定中时丢弃邮箱必须被拒绝");
         } catch (IllegalStateException expected) {
             String message = String.valueOf(expected.getMessage());
-            assertTrue("报错必须点名 module：" + message, message.contains(MODULE));
+            assertTrue("报错必须点名 type：" + message, message.contains(TYPE));
             assertTrue("报错必须说明原因与处理方式：" + message, message.contains("unregisterType"));
         }
         // 邮箱必须仍在（拒绝生效，没有误删）
@@ -92,7 +92,7 @@ public class ActorModuleRebindGuardTest {
      */
     @Test(timeout = 60_000L)
     public void shouldRejectRebindWhileOrphanMailboxesExist() throws Exception {
-        String actorId = MODULE + ":team:1";
+        String actorId = TYPE + ":team:1";
         AtomicInteger createdActors = new AtomicInteger();
 
         FailingEntry first = new FailingEntry(createdActors);
@@ -108,7 +108,7 @@ public class ActorModuleRebindGuardTest {
             fail("有遗留邮箱时重新绑定必须失败（否则新周期会复用旧 actor 实例）");
         } catch (IllegalStateException expected) {
             String message = String.valueOf(expected.getMessage());
-            assertTrue("报错必须点名 module：" + message, message.contains(MODULE));
+            assertTrue("报错必须点名 type：" + message, message.contains(TYPE));
             assertTrue("报错必须给出遗留数量：" + message, message.contains("orphanCount=1"));
             assertTrue("报错必须给出样例 actorId：" + message, message.contains(actorId));
             assertTrue("报错必须给出处理建议：" + message, message.contains("discardModuleMailboxes"));
@@ -120,7 +120,7 @@ public class ActorModuleRebindGuardTest {
      */
     @Test(timeout = 60_000L)
     public void shouldAllowRebindAfterExplicitDiscard() throws Exception {
-        String actorId = MODULE + ":team:2";
+        String actorId = TYPE + ":team:2";
         AtomicInteger createdActors = new AtomicInteger();
 
         FailingEntry first = new FailingEntry(createdActors);
@@ -141,7 +141,7 @@ public class ActorModuleRebindGuardTest {
         // 不是"邮箱卡住了"—— 用"5ms 内可摘除"这条来区分两者，就不会把时序差异当成缺陷。
         int discarded = 0;
         for (int attempt = 0; attempt < 20 && orphanMailboxCount() > 0; attempt++) {
-            discarded += ActorManager.INSTANCE.discardModuleMailboxes(MODULE);
+            discarded += ActorManager.INSTANCE.discardModuleMailboxes(TYPE);
             if (orphanMailboxCount() > 0) {
                 ActorRuntimeTestSupport.sleepMillisUninterruptibly(20L);
             }
@@ -165,7 +165,7 @@ public class ActorModuleRebindGuardTest {
      */
     @Test(timeout = 60_000L)
     public void shouldAllowRebindAfterCleanUnregister() throws Exception {
-        String actorId = MODULE + ":team:3";
+        String actorId = TYPE + ":team:3";
         AtomicInteger createdActors = new AtomicInteger();
 
         SucceedingEntry first = new SucceedingEntry(createdActors);
@@ -173,7 +173,7 @@ public class ActorModuleRebindGuardTest {
         // 等到邮箱进索引：卸载返回值（1 = 摘掉了一个）要求它确实存在。
         awaitActorAndMailboxReady(actorId, createdActors);
         assertEquals("passivation 成功 → 邮箱应被摘除", 1, first.shutdownType());
-        assertNull("该 module 不应有遗留邮箱",
+        assertNull("该 type 不应有遗留邮箱",
                 ActorRuntimeTestSupport.mailboxMapOf(runtimeOfGlobal()).get(actorId));
 
         ReboundEntry second = new ReboundEntry(createdActors);
@@ -223,7 +223,7 @@ public class ActorModuleRebindGuardTest {
         private final AtomicInteger createdActors;
 
         private FailingEntry(AtomicInteger createdActors) {
-            super(MODULE, ActorLane.NORMAL, GuardActor.class, 2);
+            super(TYPE, ActorLane.NORMAL, GuardActor.class, 2);
             this.createdActors = createdActors;
         }
 
@@ -250,7 +250,7 @@ public class ActorModuleRebindGuardTest {
         private final AtomicInteger createdActors;
 
         private SucceedingEntry(AtomicInteger createdActors) {
-            super(MODULE, ActorLane.NORMAL, GuardActor.class, 2);
+            super(TYPE, ActorLane.NORMAL, GuardActor.class, 2);
             this.createdActors = createdActors;
         }
 
@@ -273,7 +273,7 @@ public class ActorModuleRebindGuardTest {
         private final AtomicInteger created = new AtomicInteger();
 
         private ReboundEntry(AtomicInteger createdActors) {
-            super(MODULE, ActorLane.NORMAL, GuardActor.class, 2);
+            super(TYPE, ActorLane.NORMAL, GuardActor.class, 2);
             this.createdActors = createdActors;
         }
 

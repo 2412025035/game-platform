@@ -70,6 +70,31 @@ public final class ConfigSnapshotSources {
      * @return 快照库连接串；形态不认识时返回 {@code null}
      */
     public static String platformConfigUrl(String resourceUrl) {
+        return withDatabaseName(resourceUrl, SNAPSHOT_DATABASE_NAME);
+    }
+
+    /**
+     * 从资源库连接串推导扩容落库（{@code platform_gm}）连接串：同实例、只换库名。
+     *
+     * <p>与 {@link #platformConfigUrl(String)} 同一套推导：本地开发零参数即可落库；
+     * 部署方要连别的实例时用 {@code -Dcom.zyd.game.permitExpansionLogConfigPath} 显式覆盖。
+     *
+     * @param resourceUrl 资源库连接串；{@code null} / 空白 / 形态不认识时返回 {@code null}
+     */
+    public static String platformGmUrl(String resourceUrl) {
+        return withDatabaseName(resourceUrl, PLATFORM_GM_DATABASE_NAME);
+    }
+
+    /** 运营库名（GM 只读查询 + 扩容落库；表见 {@code db/schema/13-platform_gm.schema.sql}）。 */
+    public static final String PLATFORM_GM_DATABASE_NAME = "platform_gm";
+
+    /**
+     * <b>同一个实例，只换库名</b>：{@code jdbc:...://host[:port]/db[?params]} → 换成 {@code databaseName}。
+     *
+     * <p>只认带 {@code //} 的形态（与 {@code JdbcUrlCatalog} 同一口径）；不认识的形态返回
+     * {@code null}，不做猜测 —— 猜错会让查询打到别的库。
+     */
+    public static String withDatabaseName(String resourceUrl, String databaseName) {
         String url = trim(resourceUrl);
         if (url == null) {
             return null;
@@ -81,7 +106,7 @@ public final class ConfigSnapshotSources {
         int authorityStart = schemeEnd + 3;
         int pathStart = url.indexOf('/', authorityStart);
         if (pathStart < 0) {
-            return url + "/" + SNAPSHOT_DATABASE_NAME;
+            return url + "/" + databaseName;
         }
         int end = url.length();
         int query = url.indexOf('?', pathStart);
@@ -96,7 +121,7 @@ public final class ConfigSnapshotSources {
             // 只有 "/"（没带库名）：在 "/" 后面补库名，参数段原样保留。
             end = pathStart + 1;
         }
-        return url.substring(0, pathStart + 1) + SNAPSHOT_DATABASE_NAME + url.substring(end);
+        return url.substring(0, pathStart + 1) + databaseName + url.substring(end);
     }
 
     /**

@@ -183,8 +183,12 @@ mvn -B -o -q -pl ops-toolkit dependency:build-classpath -Dmdep.outputFile=target
 $cp = "ops-toolkit\target\classes;$(Get-Content ops-toolkit\target\cp.txt -Raw)"
 & "$env:JAVA_HOME\bin\java.exe" '-Dstdout.encoding=UTF-8' '-Dstderr.encoding=UTF-8' -cp $cp `
   com.zyd.game.gameserver.ops.LocalResourceDbInitializer `
-  --db-properties=C:\secure\platform-db.properties --platform-db-dir=db --recreate
+  --db-properties=C:\secure\platform-db.properties --platform-db-dir=db
 ```
+
+> 本工具只做基础初始化，**不删库、不接受 `--recreate`**。需要删档重建时用
+> `RecreateServerMain --scope=zone|player|all`：先不带 `--confirm` 运行获取计划与令牌，
+> 再把令牌逐字复制到 `--confirm=<token>`。日常一键流程也可以用 `scripts/init-local-db.ps1`。
 
 > 固定路径可以写进工作目录的 `ops.properties`（模板 `ops-toolkit/ops.properties.example`），
 > 之后 `--db-properties` / `--platform-db-dir` 都可以不写。`ops-toolkit` 是**运维工具模块**：

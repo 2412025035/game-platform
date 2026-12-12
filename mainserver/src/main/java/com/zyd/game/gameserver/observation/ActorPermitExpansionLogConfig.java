@@ -14,6 +14,10 @@ import com.zyd.game.actor.ActorPermitExpansion;
 import com.zyd.game.actor.ActorPermitExpansionListener;
 import com.zyd.game.actor.ActorRuntimeMonitor;
 import com.zyd.game.engine.api.log.EngineLogger;
+import com.zyd.game.gameserver.config.RuntimeSettings;
+import com.zyd.game.gameserver.config.tables.ConfigSnapshotSources;
+import com.zyd.game.gameserver.db.crypto.PwdCrypt;
+import com.zyd.game.gameserver.zone.NodeIdConfig;
 import com.zyd.game.jdbc.Jdbc;
 import com.zyd.game.jdbc.pool.HikariPools;
 import com.zyd.game.misc.observation.permit.JdbcPermitExpansionEventStore;
@@ -67,6 +71,18 @@ public final class ActorPermitExpansionLogConfig implements AutoCloseable {
     static final Set<String> KNOWN_KEYS = new LinkedHashSet<>(
             java.util.List.of(KEY_URL, KEY_USER, KEY_PASSWORD, KEY_DRIVER, KEY_NODE_ID));
 
+    /**
+     * 业务 XML 的配置键（{@code msConfig.xml}）：只在 {@code -D} 未设时生效。
+     * <b>没有「启用开关」</b>：是否启用由组合根是否注册本扩展决定，配置只给参数。
+     */
+    static final String XML_KEY_URL = "PermitExpansionLogUrl";
+
+    static final String XML_KEY_USER = "PermitExpansionLogUser";
+
+    static final String XML_KEY_PASSWORD = "PermitExpansionLogPassword";
+
+    static final String XML_KEY_NODE_ID = "PermitExpansionLogNodeId";
+
     private final HikariDataSource dataSource;
 
     private final PermitExpansionEventWriter writer;
@@ -89,12 +105,16 @@ public final class ActorPermitExpansionLogConfig implements AutoCloseable {
     /**
      * 按系统属性读取配置并启动写入器；未设属性时返回空（不连库、不注册监听）。
      *
+     * <p>{@code -D} 未设时读业务 XML 的参数：{@code url} 未配则按 {@code Resource_URL} 推导
+     * {@code platform_gm}（同实例换库名），账号/口令沿用 {@code Resource_*}，节点 id 回落
+     * {@code NodeId}。开发环境因此不需要任何 {@code -D}。
+     *
      * @throws IllegalStateException 路径已设但文件不存在、缺 {@code url}、或有未知键
      */
     public static Optional<ActorPermitExpansionLogConfig> loadConfigured() {
         String path = System.getProperty(CONFIG_PATH_PROPERTY);
         if (path == null || path.isBlank()) {
-            return Optional.empty();
+            return loadFromXml();
         }
         Path file = Path.of(path.trim());
         if (!Files.isRegularFile(file)) {
@@ -119,11 +139,62 @@ public final class ActorPermitExpansionLogConfig implements AutoCloseable {
                     + "）：已设置 " + CONFIG_PATH_PROPERTY + " 就必须给出平台运营库（platform_gm）的连接串；"
                     + "不想落库就删掉那个 -D");
         }
-        String user = trimOrEmpty(properties.getProperty(KEY_USER));
-        String password = trimOrEmpty(properties.getProperty(KEY_PASSWORD));
-        String driver = properties.getProperty(KEY_DRIVER);
-        String nodeId = trimOrEmpty(properties.getProperty(KEY_NODE_ID));
-        HikariDataSource dataSource = HikariPools.create(url.trim(), user, password, driver,
+        return Optional.of(start(url.trim(),
+                trimOrEmpty(properties.getProperty(KEY_USER)),
+                trimOrEmpty(properties.getProperty(KEY_PASSWORD)),
+                properties.getProperty(KEY_DRIVER),
+                trimOrEmpty(properties.getProperty(KEY_NODE_ID))));
+    }
+
+    /**
+     * 业务 XML 入口：只取参数，不判断「是否启用」（那由组合根是否注册本扩展决定）。
+     *
+     * <p>{@code url} 未配时从资源库连接推导 {@code platform_gm}；推导不出来就明确失败，
+     * 而不是静默不落库（那样 GM 会以为记录是连续的）。
+     */
+    private static Optional<ActorPermitExpansionLogConfig> loadFromXml() {
+        String url = RuntimeSettings.xmlValue(XML_KEY_URL).orElse(null);
+        if (url == null) {
+            String resourceUrl = RuntimeSettings.xmlValue("Resource_URL").orElse(null);
+            url = ConfigSnapshotSources.platformGmUrl(resourceUrl);
+            if (url == null) {
+                throw new IllegalStateException("扩容落库推导不出 "
+                        + "platform_gm 的连接：msConfig.xml 里没有 " + XML_KEY_URL
+                        + "，资源库连接 " + (resourceUrl == null ? "也未配置" : "形态不认识（" + resourceUrl + "）")
+                        + "。请显式配 " + XML_KEY_URL + " 或 Resource_URL");
+            }
+        }
+        String user = RuntimeSettings.xmlValue(XML_KEY_USER)
+                .orElseGet(() -> RuntimeSettings.xmlValue("Resource_User").orElse(""));
+        String password = RuntimeSettings.xmlValue(XML_KEY_PASSWORD)
+                .orElseGet(ActorPermitExpansionLogConfig::resourcePassword);
+        String nodeId = RuntimeSettings.xmlValue(XML_KEY_NODE_ID)
+                .orElseGet(() -> NodeIdConfig.configured().isPresent()
+                        ? Integer.toString(NodeIdConfig.configured().getAsInt()) : "");
+        return Optional.of(start(url, user, password, null, nodeId));
+    }
+
+    /** 资源库口令（与 {@code ServerLauncher} 同一口径：支持 PwdCrypt 密文）。 */
+    private static String resourcePassword() {
+        String password = RuntimeSettings.xmlValue("Resource_Password").orElse("");
+        if (password.isEmpty()
+                || !Boolean.parseBoolean(RuntimeSettings.xmlValue("Resource_CipherPwd").orElse("false"))) {
+            return password;
+        }
+        try {
+            return PwdCrypt.decrypt(password);
+        } catch (RuntimeException e) {
+            throw new IllegalStateException("<ActorPermitExpansionLog> Resource_Password 解不开："
+                    + "Resource_CipherPwd=true 但口令不是 PwdCrypt 的密文格式", e);
+        }
+    }
+
+    private static ActorPermitExpansionLogConfig start(String url,
+                                                       String user,
+                                                       String password,
+                                                       String driver,
+                                                       String nodeId) {
+        HikariDataSource dataSource = HikariPools.create(url, user, password, driver,
                 null, "actor-permit-expansion");
         PermitExpansionEventWriter writer = PermitExpansionEventWriter.create(
                 new JdbcPermitExpansionEventStore(new Jdbc(dataSource)),
@@ -134,7 +205,7 @@ public final class ActorPermitExpansionLogConfig implements AutoCloseable {
                 "<ActorPermitExpansionLog> 扩容事件落库已启用，table={}, nodeId={}, flushIntervalMs={}",
                 JdbcPermitExpansionEventStore.TABLE, nodeId.isEmpty() ? "(空)" : nodeId,
                 PermitExpansionEventWriter.DEFAULT_FLUSH_INTERVAL_MS);
-        return Optional.of(config);
+        return config;
     }
 
     /**

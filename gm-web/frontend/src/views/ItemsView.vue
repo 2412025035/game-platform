@@ -31,6 +31,18 @@ async function load() {
 function when(ms) {
   return ms ? new Date(ms).toLocaleString() : "—";
 }
+
+function triState(value, yesKey, noKey) {
+  if (value === true) return t(yesKey);
+  if (value === false) return t(noKey);
+  return t("items.unknown");
+}
+
+function revision(view) {
+  return view.revision == null
+    ? t("items.revision.none")
+    : t("items.revision.value", { revision: view.revision, scope: view.revisionScope });
+}
 </script>
 
 <template>
@@ -52,6 +64,13 @@ function when(ms) {
         <span class="name">{{ t("items.user", { id: view.userId }) }}</span>
         <span class="muted">{{ t("items.source", { source: view.source, time: when(view.readAtMs) }) }}</span>
       </div>
+      <div class="hint">
+        {{ t("items.online") }}：{{ triState(view.online, "items.online.yes", "items.online.no") }}
+        · {{ t("items.userExists") }}：{{ triState(view.userExists, "items.exists.yes", "items.exists.no") }}
+        · {{ revision(view) }}
+      </div>
+      <el-alert v-if="view.userExists === false" :title="t('items.userMissing')" type="warning"
+                :closable="false" show-icon />
     </template>
 
     <el-table :data="view.rows" size="small" :empty-text="t('items.empty')">
@@ -70,7 +89,7 @@ function when(ms) {
     </el-table>
 
     <div class="hint">
-      {{ t("items.summary", { n: totalRows, source: view.source, time: when(view.readAtMs) }) }}
+      {{ t("items.summary", { n: totalRows, source: view.source, time: when(view.readAtMs), scope: view.revisionScope }) }}
     </div>
   </el-card>
 </template>

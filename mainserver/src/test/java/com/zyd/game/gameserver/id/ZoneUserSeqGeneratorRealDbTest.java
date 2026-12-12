@@ -74,7 +74,8 @@ public class ZoneUserSeqGeneratorRealDbTest {
                     rs -> { });
         } catch (RuntimeException e) {
             throw new IllegalStateException("<ZoneUserSeqGeneratorRealDbTest> 资源库缺 zone_user_seq 表："
-                    + "先执行 LocalResourceDbInitializer --recreate 重建 resource（见 db/schema/05-resource.schema.sql）", e);
+                    + "先执行 OpenServerMain 初始化/补全 resource（见 db/schema/05-resource.schema.sql）；"
+                    + "确需删档重建时用 RecreateServerMain --scope=zone --confirm=<令牌>", e);
         }
         deleteTestRow();
     }

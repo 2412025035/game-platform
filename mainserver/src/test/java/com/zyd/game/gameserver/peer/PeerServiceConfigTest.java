@@ -1,7 +1,6 @@
 package com.zyd.game.gameserver.peer;
 
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
@@ -90,11 +89,12 @@ public class PeerServiceConfigTest {
     }
 
     @Test
-    public void shouldBeDisabledWhenSystemPropertyIsAbsent() {
+    public void shouldDefaultToTheStandardPortWhenNothingIsConfigured() {
         System.clearProperty(PeerServiceConfig.CONFIG_PATH_PROPERTY);
 
-        assertFalse("默认关闭：升级一次部署不该因为少配一个键就起不来",
-                PeerServiceConfig.loadConfigured().isPresent());
+        PeerServiceConfig config = PeerServiceConfig.loadConfigured()
+                .orElseThrow(() -> new AssertionError("默认启用：没配端口也应该监听默认端口"));
+        assertEquals("默认端口", PeerServiceConfig.DEFAULT_LISTEN_PORT, config.listenPort());
     }
 
     @Test

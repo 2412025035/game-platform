@@ -15,12 +15,23 @@ import com.zyd.game.misc.item.ItemType;
  * 「这是什么时候的数据、从哪来的」。少了它们，GM 显示的库存被当成实时值时，
  * 没人能解释为什么和玩家看到的不一样。
  *
- * @param userId   目标用户
- * @param source   数据来源（{@code store} = 所有者进程读的持久化值）
- * @param readAtMs 读取时刻（毫秒时间戳）
- * @param rows     物品行；为空表示「没有物品行」，<b>不代表</b>用户不存在
+ * @param userId        目标用户
+ * @param source        数据来源（{@code owner} = 所有者一致内存快照；{@code store} = 兼容仓储读取）
+ * @param readAtMs      读取时刻（毫秒时间戳）
+ * @param revision      当前进程内缓存版本；null = 来源不提供。不是跨重启持久化修订号
+ * @param revisionScope 修订口径（当前为 {@code cache}）；null = 无版本
+ * @param online        查询时是否在线；null = 未提供
+ * @param userExists    userdata 是否存在；null = 未查询/无法判定。为空不等于 false
+ * @param rows          物品行；为空表示「没有物品行」，是否存在看 {@code userExists}
  */
-public record UserItemView(long userId, String source, long readAtMs, List<Row> rows) {
+public record UserItemView(long userId, String source, long readAtMs, Long revision,
+                           String revisionScope, Boolean online, Boolean userExists,
+                           List<Row> rows) {
+
+    /** 兼容旧构造/测试：新增目录与版本字段均未知。 */
+    public UserItemView(long userId, String source, long readAtMs, List<Row> rows) {
+        this(userId, source, readAtMs, null, null, null, null, rows);
+    }
 
     public UserItemView {
         rows = rows == null ? List.of() : List.copyOf(rows);

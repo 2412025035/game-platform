@@ -14,6 +14,8 @@ import java.util.Optional;
 import java.util.Properties;
 import java.util.Set;
 
+import com.zyd.game.gameserver.config.RuntimeSettings;
+
 /**
  * <b>游戏服作为互调服务端的配置</b>：只决定监听端口。
  *
@@ -46,6 +48,21 @@ public record PeerServiceConfig(int listenPort) {
 
     static final String KEY_LISTEN_PORT = "listenPort";
 
+    /**
+     * 业务 XML 里的同名开关（{@code msConfig.xml} 的 {@code <KeyValueBatch>}）。
+     *
+     * <p>只补「{@code -D} 未设」的情况：显式属性永远优先，部署方行为不变。
+     */
+    static final String XML_KEY_LISTEN_PORT = "PeerServiceListenPort";
+
+    /**
+     * 未配置端口时监听的端口。
+     *
+     * <p>与 {@code TCPSeverPort}（60201）错开，避免单机多进程时抢同一个端口；
+     * 多开或生产部署用 XML / {@code -D} 显式指定。
+     */
+    public static final int DEFAULT_LISTEN_PORT = 60210;
+
     static final Set<String> KNOWN_KEYS = new LinkedHashSet<>(List.of(KEY_LISTEN_PORT));
 
     public PeerServiceConfig {
@@ -55,16 +72,21 @@ public record PeerServiceConfig(int listenPort) {
     }
 
     /**
-     * 按系统属性读配置。
+     * 按系统属性读配置；{@code -D} 未设时回落到业务 XML 的 {@code PeerServiceListenPort}。
      *
-     * @return 未配置（属性为空）时返回 {@link Optional#empty()}；配置了但读不出 / 不合法时<b>抛</b>
-     * @throws IllegalArgumentException 配置非法（消息里带文件路径与全部问题）
+     * @return 未配置时返回 {@link Optional#empty()}；配置了但读不出 / 不合法时<b>抛</b>
+     * @throws IllegalArgumentException 配置非法（消息里带来源与全部问题）
      * @throws UncheckedIOException     文件读不了
      */
     public static Optional<PeerServiceConfig> loadConfigured() {
         String path = System.getProperty(CONFIG_PATH_PROPERTY);
         if (path == null || path.isBlank()) {
-            return Optional.empty();
+            Properties fromXml = RuntimeSettings.fromXml(KEY_LISTEN_PORT, XML_KEY_LISTEN_PORT);
+            if (fromXml.isEmpty()) {
+                // 默认启用：没配端口就用默认端口，而不是「不监听」。多开进程时用 XML 或 -D 改。
+                return Optional.of(new PeerServiceConfig(DEFAULT_LISTEN_PORT));
+            }
+            return Optional.of(parse(fromXml, "业务 XML（" + XML_KEY_LISTEN_PORT + "）"));
         }
         Path file = Path.of(path);
         Properties properties = new Properties();
@@ -86,6 +108,11 @@ public record PeerServiceConfig(int listenPort) {
      * @throws IllegalArgumentException 有任何缺键或非法值
      */
     public static PeerServiceConfig parse(Properties properties, Path source) {
+        return parse(properties, source.toAbsolutePath().normalize().toString());
+    }
+
+    /** 同上，{@code source} 只用于报错定位（可以是文件路径，也可以是「业务 XML（Key）」）。 */
+    private static PeerServiceConfig parse(Properties properties, String source) {
         Objects.requireNonNull(properties, "properties");
         Objects.requireNonNull(source, "source");
 
@@ -113,7 +140,7 @@ public record PeerServiceConfig(int listenPort) {
 
         if (!problems.isEmpty()) {
             StringBuilder text = new StringBuilder("互调服务端配置有 ").append(problems.size())
-                    .append(" 处问题（文件：").append(source.toAbsolutePath().normalize()).append("）：");
+                    .append(" 处问题（来源：").append(source).append("）：");
             for (String problem : problems) {
                 text.append(System.lineSeparator()).append("  - ").append(problem);
             }

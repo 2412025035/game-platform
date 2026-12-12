@@ -601,7 +601,8 @@ SELECT Env, SnapshotId, Bytes, Operator, CreatedAtMs FROM config_snapshot WHERE 
 **实测**（2026-11-30 建表 / 2026-12-03 迁移到玩家分片 / 2026-12-04 改复合主键 + `OutboxId`，
 本机 MySQL 5.7.44）：`schema/20-user_z.schema.sql` 在 `user_z18` 上连跑两遍退出码都是 0（幂等），
 `user_mail` 共 16 列（新增 `OutboxId`），主键 `(UserId, MailId)`、唯一键 `(UserId, OutboxId)`。
-旧表（单列主键）的改法见 `20-user_z.schema.sql` 头部的三条 `ALTER`；本地直接 `--recreate` 即可。
+旧表（单列主键）的改法见 `20-user_z.schema.sql` 头部的三条 `ALTER`；本地需要删档重建时用
+`RecreateServerMain --scope=player --confirm=<计划令牌>`（只删玩家分片及本区服发号/登记行）。
 清理索引 `Idx_Expire (ExpireAtMs)` 新库由建表脚本自带，已有库需执行一次
 `ALTER TABLE user_mail ADD INDEX Idx_Expire (ExpireAtMs)`
 （MySQL 5.7 没有 `ADD INDEX IF NOT EXISTS`，执行前先查 `information_schema.statistics`）。
@@ -865,8 +866,13 @@ mvn -B -o -q -pl ops-toolkit dependency:build-classpath -Dmdep.outputFile=target
 $cp = "ops-toolkit\target\classes;$(Get-Content ops-toolkit\target\cp.txt -Raw)"
 & "$env:JAVA_HOME\bin\java.exe" '-Dstdout.encoding=UTF-8' '-Dstderr.encoding=UTF-8' -cp $cp `
   com.zyd.game.gameserver.ops.LocalResourceDbInitializer `
-  --db-properties=C:\secure\platform-db.properties --platform-db-dir=db --recreate
+  --db-properties=C:\secure\platform-db.properties --platform-db-dir=db
 ```
+
+> 本工具只建不删，`--recreate` 已移除。要删档重建，改用 `RecreateServerMain`：
+> `--scope=zone` 删除平台库并重建，`--scope=player` 只处理玩家分片，`--scope=all` 清空本地全套库；
+> 必须先按打印的计划取得并逐字复制 `--confirm` 令牌。日常本地初始化也可直接运行
+> `scripts/init-local-db.ps1`（它内部调用 `OpenServerMain`）。
 
 > 固定路径可以写进工作目录的 `ops.properties`（模板 `ops-toolkit/ops.properties.example`），
 > 之后 `--db-properties` / `--platform-db-dir` 都可以不写。
@@ -875,7 +881,7 @@ $cp = "ops-toolkit\target\classes;$(Get-Content ops-toolkit\target\cp.txt -Raw)"
 
 | 步骤 | 输入 | 结果 |
 |---|---|---|
-| 1 | `--db-properties`（仓库外） | 连本机 MySQL；`--recreate` 时先 DROP 资源库与本地玩家分片库（`user_z18`） |
+| 1 | `--db-properties`（仓库外） | 连本机 MySQL，幂等 `CREATE DATABASE IF NOT EXISTS resource`；不删除任何库 |
 | 2 | `game-platform/db/schema/`（**除 `20-` 外全部**，按相对路径升序） | 目标库取自文件名：`00-` 只建库（不切库）→ `05-` 资源库 16 张表 → `10-`/`11-`/`13-` 业务表 → `90-external/` 外部库结构 → `92-` 本地取值 |
 | 3 | `20-user_z.schema.sql` → `--player-db`（默认 `user_z18`） | 4 张玩家资产表（`user_item` / `user_item_ledger` / `user_item_command` / `user_mail`）。它是**分片**脚本（文件名 target=`user_z`），不能跟着第 2 步落到 `resource` |
 | 4 | 本地专用库 | 8 个外部库（`user`/`account`/`channel`/`zone`/`config`/`warzone`/`userlog`/`zonelog`）+ 5 个空库（`gm`/`gmlog`/`battle`/`stat`/`sdk_0`）+ 预留 `zone_u18`。**它们不是交付物**，所以不写进 `00-` |
@@ -884,8 +890,9 @@ $cp = "ops-toolkit\target\classes;$(Get-Content ops-toolkit\target\cp.txt -Raw)"
 
 **三个必须知道的细节**：
 
-- **只接受本机地址**。工具会 `DROP DATABASE`，非 `127.0.0.1` / `localhost` 一律拒绝
-  （要远端必须显式 `--allow-remote`）—— 这是「误指向共享库不可恢复」的护栏；
+- **只接受本机地址**。工具会建库并改写 `physicaldbsource` 账号，非 `127.0.0.1` / `localhost` 一律拒绝
+  （要远端必须显式 `--allow-remote`）；它不执行任何 DROP / TRUNCATE / DELETE / RENAME，
+  混入这类语句的脚本会在建连前被 `OpenServerMain` 的同一道闸门拒绝；
 - **目标库来自文件名**（`<NN>-<target>.<kind>.sql`）：工具解析 target 后 `setCatalog(target)`；
   脚本里**不写 `USE`**（写了会被拒绝），所以不会出现「上一个文件把连接切走、下一个文件落到错的库」；
 - **语句逐条执行**（不依赖驱动的 `allowMultiQueries`）：本模块不声明 JDBC 驱动，
@@ -894,9 +901,9 @@ $cp = "ops-toolkit\target\classes;$(Get-Content ops-toolkit\target\cp.txt -Raw)"
 判据：`VERIFY_OK`，且各表行数非零（`resourceconf=26` / `logicdbsource=16` / `redissource=6` /
 `nodeconfig=1` / `zoneunit=1` / `zoneconfig=1`）。实测（2026-12-02 建资源库 / 2026-12-03 加玩家分片 /
 2026-12-04 邮件表改名 `user_mail` + 预留 `zone_u18`，本机 MySQL 5.7.44）：
-`--recreate` 建出 16 张资源库表 + 4 张玩家表（含 `user_mail`）并 `VERIFY_OK`（`06-resource.schema.sql` 另建可选的 `game_unit_lease`）；
+建出 16 张资源库表 + 4 张玩家表（含 `user_mail`）并 `VERIFY_OK`（`06-resource.schema.sql` 另建可选的 `game_unit_lease`）；
 `zone_u18` 只建库、无表。
-**再跑一次不带 `--recreate`** 行数不变（幂等）；
+**再跑一次** 行数不变（幂等）；
 `ResourceDbProbe --resources --redis` 能读出 `ZONES count=1` / `RESOURCES ... nodeId=1` / `REDIS nodes=6`。
 
 **生产不要用这个工具建库**：它建的是「本地开发取值」（`92-` 把地址写死成 `127.0.0.1`）。

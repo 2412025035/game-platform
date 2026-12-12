@@ -1,9 +1,11 @@
 package com.zyd.game.rpc.useritem;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
+import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -48,6 +50,45 @@ public class ItemSnapshotCodecTest {
     }
 
     @Test
+    public void roundTripsRevisionPresenceAndUserExistence() {
+        ItemSnapshotReply original = new ItemSnapshotReply(7L, ItemSnapshotReply.SOURCE_OWNER,
+                1234567890L, 42L, ItemSnapshotReply.REVISION_SCOPE_CACHE, false, true,
+                List.of(new ItemSnapshotReply.Row(ItemType.CURRENCY, 1, 500L)));
+
+        ItemSnapshotReply decoded = (ItemSnapshotReply) codec.decodeReply(codec.encodeReply(original));
+
+        assertEquals(original, decoded);
+        assertEquals(Long.valueOf(42L), decoded.revision());
+        assertEquals("cache", decoded.revisionScope());
+        assertEquals(Boolean.FALSE, decoded.online());
+        assertEquals(Boolean.TRUE, decoded.userExists());
+    }
+
+    @Test
+    public void unknownDirectoryAndRevisionStayNull() {
+        ItemSnapshotReply original = new ItemSnapshotReply(8L, ItemSnapshotReply.SOURCE_STORE, 1L,
+                null, null, null, null, List.of());
+
+        ItemSnapshotReply decoded = (ItemSnapshotReply) codec.decodeReply(codec.encodeReply(original));
+
+        assertEquals(original, decoded);
+        assertEquals(null, decoded.revision());
+        assertEquals(null, decoded.online());
+        assertEquals("null 表示未查询，不能在解码时变成 false", null, decoded.userExists());
+    }
+
+    @Test
+    public void rejectsRevisionWithoutScope() {
+        try {
+            new ItemSnapshotReply(1L, ItemSnapshotReply.SOURCE_OWNER, 1L, 1L, null,
+                    true, true, List.of());
+            fail("有 revision 却没有 scope 会把缓存版本误读成持久化修订");
+        } catch (IllegalArgumentException expected) {
+            assertTrue(expected.getMessage().contains("revisionScope"));
+        }
+    }
+
+    @Test
     public void roundTripsEmptySnapshot() {
         ItemSnapshotReply original = new ItemSnapshotReply(8L, ItemSnapshotReply.SOURCE_STORE, 1L, List.of());
 
@@ -57,10 +98,32 @@ public class ItemSnapshotCodecTest {
     }
 
     @Test
+    public void decodesLegacyV1ReplyWithUnknownNewFields() throws Exception {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (java.io.DataOutputStream out = new java.io.DataOutputStream(bytes)) {
+            out.writeByte(1);
+            out.writeLong(7L);
+            out.writeLong(1234L);
+            writeString(out, "store");
+            out.writeInt(1);
+            writeString(out, "currency");
+            out.writeInt(1);
+            out.writeLong(500L);
+        }
+
+        ItemSnapshotReply decoded = (ItemSnapshotReply) codec.decodeReply(bytes.toByteArray());
+
+        assertEquals(7L, decoded.userId());
+        assertEquals(1, decoded.rows().size());
+        assertNull(decoded.revision());
+        assertNull(decoded.online());
+        assertNull(decoded.userExists());
+    }
+
+    @Test
     public void rejectsUnknownVersion() {
         byte[] payload = codec.encodeRequest(new Object[] {new ItemSnapshotRequest(1L)});
         payload[0] = 99;
-
         try {
             codec.decodeRequest(payload);
             fail("版本不同必须报错，否则两端字段顺序不一致时会静默解出错值");
@@ -128,5 +191,11 @@ public class ItemSnapshotCodecTest {
     public void operationNameIsDerivedFromContract() {
         // 手写操作名拼错也编译通过，而对端只会回 UNSUPPORTED（看起来像没部署）。
         assertEquals("user.item.snapshot", UserItemCalls.OPERATION);
+    }
+
+    private static void writeString(java.io.DataOutputStream out, String value) throws java.io.IOException {
+        byte[] bytes = value.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        out.writeInt(bytes.length);
+        out.write(bytes);
     }
 }

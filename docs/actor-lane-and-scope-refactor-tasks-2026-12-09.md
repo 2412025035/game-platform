@@ -4,7 +4,12 @@
 > **设计理由不在这里**，全部在 **`docs/actor-lane-and-scope-refactor-2026-12-09.md`**（下称「设计文档」）。
 > 两份文档的分工：设计文档解释「为什么」，本文档只写「做什么」。
 >
-> **状态**：代码未动。5 项决策已定（设计文档 §9），本文档按决策编排。
+> **状态（2026-12-12 回写）**：T01–T21 已基本落地 —— 代码在 commit `21ca6d0`（actor 术语
+> module→type、引入 lane/scope）与 `0b8931a`（ZoneResource→ZoneUnit + ZoneScopeHandle）。
+> 实测数字、缺口与偏差见 `platform-results/2026-12-12_actor-lane-baseline/baseline-and-acceptance.md`；
+> 实现与本文档不一致的地方列在该文件第 4、6 节（`ActorLane` 已演进为可 `define` 的 final class 等）。
+> **逐条完成状态见 §1 总览表的「状态」列**（2026-12-12 逐项核对后填写）；正文仍是「按什么顺序做、
+> 每步改哪些文件」的编排，正文里不再重复标记。
 
 ---
 
@@ -69,29 +74,33 @@ T01 基线
 
 ## 1. 任务总览
 
-| ID | 阶段 | 任务 | 依赖 | 主要模块 | 规模 |
-|---|---|---|---|---|---|
-| T01 | P0 | 基线快照 | — | 全部 | 只读 |
-| T02 | P0 | `ZoneResource` → `ZoneUnit` | T01 | mainserver/misc/server-rpc/ops | 70+ 文件 / 564 处 |
-| T03 | P1 | 新增 `ActorLane`，删 `ActorRuntimeProfile` | T01 | actor × 2 | 30 文件 / 模块 |
-| T04 | P1 | 配置改 `<Lane>` / `<Type>` | T03 | actor × 2 + engine | 3 XML + 2 解析器 |
-| T05 | P2 | `ModuleActorEntry` → `ActorTypeEntry` | T04 | actor × 2 + 6 入口 | 30 文件 / 模块 |
-| T06 | P2 | `ActorKey` 字段改名 | T05 | actor × 2 + 业务 | 20 文件 / 模块 |
-| T07 | P2 | internal 改名（Registry/Gate/Reporter/Stats） | T06 | actor × 2 | 12 文件 / 模块 |
-| T08 | P3 | 构造器改 `cap`，删 `MODULE_PERMIT_FROM_CONFIG` | T07 | actor × 2 + 6 入口 | 30 文件 / 模块 |
-| T09 | P3 | 预算校验改 `Σ(cap) <= window` | T08 | actor × 2 | 3 文件 / 模块 |
-| T10 | P3 | 扩容改 lane window + `windowMax` | T09 | actor × 2 | 5 文件 / 模块 |
-| T11 | P4 | 新增 `ActorScope` + `ActorScopeIndex` | T10 | actor × 2 | 2 新文件 / 模块 |
-| T12 | P4 | `scopeOf` 钩子 + `TypeBinding.scopeResolver` | T11 | actor × 2 | 4 文件 / 模块 |
-| T13 | P4 | `closeScope` / `openScope` | T12 | actor × 2 | 5 文件 / 模块 |
-| T14 | P4 | 防复活（closing 拒绝创建） | T13 | actor × 2 | 2 文件 / 模块 |
-| T15 | P5 | 6 个入口迁移 + `scopeOf` 实现 | T14 + T02 | mainserver/engine/crossserver/windowbench/engine-demo | 8 文件 |
-| T16 | P5 | `ZoneScopeHandle` 托管 `ZoneResource` | T15 | mainserver | 5 文件 |
-| T17 | P5 | 排空接 `closeScope` | T16 | mainserver/ops | 3 文件 |
-| T18 | P6 | 观测（lane window + cap + scope） | T17 | actor × 2 + mainserver | 5 文件 |
-| T19 | P6 | 文档同步 | T18 | docs | 7 文件 |
-| T20 | P7 | 全量验收 | T19 | 全部 | 只读 |
-| T21 | P7 | 敏感性验证（12 条） | T20 | actor × 2 | 只读+注入 |
+| ID | 阶段 | 任务 | 依赖 | 主要模块 | 规模 | 状态（2026-12-12） |
+|---|---|---|---|---|---|---|
+| T01 | P0 | 基线快照 | — | 全部 | 只读 | **补记**：改造前原始值未留档 |
+| T02 | P0 | `ZoneResource` → `ZoneUnit` | T01 | mainserver/misc/server-rpc/ops | 70+ 文件 / 564 处 | 已完成 |
+| T03 | P1 | 新增 `ActorLane`，删 `ActorRuntimeProfile` | T01 | actor × 2 | 30 文件 / 模块 | 已完成 |
+| T04 | P1 | 配置改 `<Lane>` / `<Type>` | T03 | actor × 2 + engine | 3 XML + 2 解析器 | 已完成（4 份 main/resources XML） |
+| T05 | P2 | `ModuleActorEntry` → `ActorTypeEntry` | T04 | actor × 2 + 6 入口 | 30 文件 / 模块 | 已完成 |
+| T06 | P2 | `ActorKey` 字段改名 | T05 | actor × 2 + 业务 | 20 文件 / 模块 | 已完成 |
+| T07 | P2 | internal 改名（Registry/Gate/Reporter/Stats） | T06 | actor × 2 | 12 文件 / 模块 | 已完成（生产 API 仍有 `Module` 命名，见验收文件 §6） |
+| T08 | P3 | 构造器改 `cap`，删 `MODULE_PERMIT_FROM_CONFIG` | T07 | actor × 2 + 6 入口 | 30 文件 / 模块 | 已完成 |
+| T09 | P3 | 预算校验改 `Σ(cap) <= window` | T08 | actor × 2 | 3 文件 / 模块 | 已完成 |
+| T10 | P3 | 扩容改 lane window + `windowMax` | T09 | actor × 2 | 5 文件 / 模块 | 已完成 |
+| T11 | P4 | 新增 `ActorScope` + `ActorScopeIndex` | T10 | actor × 2 | 2 新文件 / 模块 | 已完成 |
+| T12 | P4 | `scopeOf` 钩子 + `TypeBinding.scopeResolver` | T11 | actor × 2 | 4 文件 / 模块 | 已完成 |
+| T13 | P4 | `closeScope` / `openScope` | T12 | actor × 2 | 5 文件 / 模块 | 已完成（补 `closeScopeReportsTimeout`） |
+| T14 | P4 | 防复活（closing 拒绝创建） | T13 | actor × 2 | 2 文件 / 模块 | 已完成 |
+| T15 | P5 | 6 个入口迁移 + `scopeOf` 实现 | T14 + T02 | mainserver/engine/crossserver/windowbench/engine-demo | 8 文件 | 已完成 |
+| T16 | P5 | `ZoneScopeHandle` 托管 `ZoneResource` | T15 | mainserver | 5 文件 | 已完成 |
+| T17 | P5 | 排空接 `closeScope` | T16 | mainserver/ops | 3 文件 | 已完成（补交接顺序断言） |
+| T18 | P6 | 观测（lane window + cap + scope） | T17 | actor × 2 + mainserver | 5 文件 | 已完成 |
+| T19 | P6 | 文档同步 | T18 | docs | 7 文件 | 已完成 |
+| T20 | P7 | 全量验收 | T19 | 全部 | 只读 | **部分**：mainserver/ops 被并行 WIP 卡住 |
+| T21 | P7 | 敏感性验证（12 条） | T20 | actor × 2 | 只读+注入 | 已完成（12 条注入留档） |
+
+**状态口径**：`已完成` = 代码/配置落地且本轮实测核对通过；`补记` = 当时没留档、事后补的数字（不等于
+改造前原始基线）；`部分` = 已达成的部分有实测证据、剩余部分受阻于外部因素。逐条证据与实测数字见
+`platform-results/2026-12-12_actor-lane-baseline/baseline-and-acceptance.md`。
 
 **规模说明**：actor 模块的「30 文件/模块」含 main + 测试；「20 文件/模块」同理。两个模块必须同批。
 
@@ -100,6 +109,9 @@ T01 基线
 ## 2. Phase 0：基线与重命名
 
 ### T01 基线快照
+
+> **状态：补记**（2026-12-12）。改造<b>前</b>的原始基线当时没留档；`platform-results/2026-12-12_actor-lane-baseline/`
+> 记录的是改造<b>后</b>的数字，只能作后续对比用，不要再把它当本任务的原始基线。
 
 | 项 | 内容 |
 |---|---|
@@ -235,7 +247,7 @@ Get-ChildItem -Recurse -File game-platform -Include *.java,*.sql,*.md |
 
 **测试文件清单**（23 个，两模块同构）：
 
-`ActorEntryTestAccess`、`ActorPublicApiSurfaceTest`、`ActorRuntimeConfigTest`、`ActorRuntimeSmokeTest`、`ActorSubmitRetryTest`、`ModulePermitNearMissWarnTest`、`internal/ActorLifecyclePolicyTest`、`internal/ActorMailboxBackpressureTest`、`internal/ActorManagerRoutingTest`、`internal/ActorManagerRuntimeRebuildTest`、`internal/ActorModuleContractTest`、`internal/ActorModuleRebindGuardTest`、`internal/ActorModuleRegistryConcurrencyTest`、`internal/ActorModuleUnregisterTest`、`internal/ActorPassivationSemanticsTest`、`internal/ActorRecyclerActivationTest`、`internal/ActorRuntimeMaintenanceTest`、`internal/ActorRuntimeTestSupport`、`internal/ActorRuntimeWindowSizingTest`、`internal/ActorSubjectOnlineTransitionTest`、`internal/ActorThroughputBench`、`internal/ModulePermitExpansionTest`、`internal/ModulePermitReporterTest`
+`ActorEntryTestAccess`、`ActorPublicApiSurfaceTest`、`ActorRuntimeConfigTest`、`ActorRuntimeSmokeTest`、`ActorSubmitRetryTest`、`ModulePermitNearMissWarnTest`、`internal/ActorLifecyclePolicyTest`、`internal/ActorMailboxBackpressureTest`、`internal/ActorManagerRoutingTest`、`internal/ActorManagerRuntimeRebuildTest`、`internal/ActorTypeContractTest`、`internal/ActorTypeRebindGuardTest`、`internal/ActorTypeRegistryConcurrencyTest`、`internal/ActorTypeUnregisterTest`、`internal/ActorPassivationSemanticsTest`、`internal/ActorRecyclerActivationTest`、`internal/ActorRuntimeMaintenanceTest`、`internal/ActorRuntimeTestSupport`、`internal/ActorRuntimeWindowSizingTest`、`internal/ActorSubjectOnlineTransitionTest`、`internal/ActorThroughputBench`、`internal/ModulePermitExpansionTest`、`internal/TypePermitReporterTest`
 
 **特别注意**：
 
@@ -727,6 +739,12 @@ DRAINING → 踢人 → 等 0 在线 → 刷库（FLUSHED）
 
 ### T20 全量验收
 
+> **状态：部分完成**（2026-12-12 实测）。已达成：actor-virtual **216**（201+15）、actor-pool **226**
+> （211+15）全绿，两模块 `install` 且 `*-javadoc.jar` 真落盘，engine/mainserver/crossserver/windowbench/
+> engine-demo 的 `test-compile` 全绿。未达成：mainserver 与 ops-toolkit 的绿灯 —— 工作树上有并行 WIP
+> （`TimeScope` 重构、`SnapshotStore.VersionedValue` 等新方法尚未进本地仓库），mainserver 连全量编译都
+> 过不去，与本次改造无关。收尾 WIP 并全量 `install` 一次后需重跑本任务。
+
 | 项 | 内容 |
 |---|---|
 | 目标 | 全部模块绿 + javadoc 真执行 |
@@ -781,6 +799,9 @@ mvn -B -pl actor-virtual,actor-pool,engine,mainserver,crossserver,windowbench,en
 | 12 | `parityMaintainedAfterRename` | 只改 virtual 不改 pool | 红 |
 
 **执行要求**：每条都做「注入 → 红 → 还原 → 绿」，还原后确认发生了重新编译（看得到 `Compiling N source files`）。
+
+> **状态（2026-12-12 补记）**：12 条已全部做过注入验证，逐条的注入点、红时的断言原文与批次归因见
+> `platform-results/2026-12-12_actor-lane-baseline/baseline-and-acceptance.md` §5.2。
 
 ---
 

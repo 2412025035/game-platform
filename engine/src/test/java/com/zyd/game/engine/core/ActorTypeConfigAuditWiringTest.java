@@ -18,7 +18,7 @@ import static org.junit.Assert.*;
  * 守住"引擎启动末尾真的做了 actor 模块配置自检"这条接线。
  * <p>
  * <b>为什么需要这条用例</b>：自检本身的判据（配置里有 {@code <Module>}、但没有任何模块登记）
- * 已经有纯函数用例（{@code ModulePermitReporterTest.unmatchedConfiguredModulesAreDetected}），
+ * 已经有纯函数用例（{@code TypePermitReporterTest.unmatchedConfiguredModulesAreDetected}），
  * 但那条用例<b>证明不了引擎会调它</b>。而默认配置下"没人调"的后果是：
  * {@code <Module name="ms_sesion">} 这种笔误一个字都不会提示 —— 覆盖不生效、额度仍用
  * {@code Common} 默认值，启动日志的 {@code source=default(Common)} 与"故意没配"逐字一样。
@@ -35,7 +35,7 @@ import static org.junit.Assert.*;
  * 前置：本用例跑的是<b>完整</b>的 {@code engine.start()}（不是逐个命令 execute），
  * 因为自检挂在命令链跑完之后 —— 只有整条链成功，才可能观察到它。
  */
-public class ActorModuleConfigAuditWiringTest {
+public class ActorTypeConfigAuditWiringTest {
 
     private GameServerEngine engine;
     private String originalConfigPath;

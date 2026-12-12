@@ -82,10 +82,8 @@ public final class ServerLauncher {
      * 自有引擎的配置里<b>没有 {@code engine.yaml}</b> 时，返回一条给人看的说明；配置齐了返回 {@code null}。
      *
      * <p><b>为什么要有这条前置检查</b>：缺 {@code engine.yaml} 时引擎会退到默认目录继续往下跑，
-     * 然后在更深处以「{@code FileNotFoundException: .\config\port.txt}」这类形式失败 ——
-     * 报错里出现「端口」，第一反应会去查端口占用（这条坑已写在
-     * {@code mainserver/docs/own-engine-deployment.md} §4）。而真正的原因是
-     * <b>这台机器没有自有引擎那 5 个 yaml</b>。
+     * 随后可能在 proto、处理器或其它配置处失败，报错与真正缺少的文件之间距离很远。
+     * 前置检查直接回答「这台机器没有自有引擎那 5 个 yaml」，避免从次生异常倒推配置问题。
      *
      * <p>2026-12-03 起默认值指向模块自己的 {@code classpath:mainserver-config/}，所以这条检查
      * 同时要能回答「classpath 上有没有」。显式 {@code -D} 指向外部目录时仍按文件系统检查。
@@ -214,17 +212,15 @@ public final class ServerLauncher {
     }
 
     /**
-     * 引擎工作区目录的默认值：{@code port.txt} / {@code pid.txt} 必须写进一个<b>真实存在</b>的
-     * 文件系统目录，而 {@code classpath:} 不能当目录用（Windows 上 {@code Paths.get("classpath:...")}
-     * 直接因冒号抛异常）。所以这里指向临时目录下的固定子目录，并在需要时创建它。
+     * 引擎工作区目录的默认值：{@code port.txt} / {@code pid.txt} 要写到文件系统目录，
+     * 而 {@code classpath:} 不能当目录用（Windows 上 {@code Paths.get("classpath:...")}
+     * 直接因冒号抛异常）。所以这里指向临时目录下的固定子目录，并提前创建它。
      *
      * <p><b>为什么给的是「一个不存在的 workspace.yaml」</b>：{@code EngineConfig} 把该文件的
      * <b>父目录</b>当成工作区目录（用来写 port.txt/pid.txt）；而文件本身存在会被当成
      * 「旧版单文件覆盖」并<b>启动失败</b>。
      *
-     * <p><b>缺省时会踩什么</b>：不设这个属性，引擎退到 {@code ./config/}；IDE 里没有这个目录，
-     * 于是 {@code FileNotFoundException: .\config\port.txt} —— 报错里有「端口」，
-     * 容易被误读成端口冲突，实际只是工作区目录不存在（见 {@code docs/own-engine-deployment.md} §4）。
+     * <p>这里只准备状态文件目录，<b>不做实例互斥</b>；同目录多个实例会覆盖 port.txt/pid.txt。
      */
     static void applyEngineWorkspaceDefault() {
         String current = System.getProperty(SystemPropertyKeys.WORKSPACE_CONFIG_PATH);

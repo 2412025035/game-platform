@@ -8,8 +8,8 @@
  * {@code Command} 与阶段枚举 {@code LifecycleStage} 已搬到
  * {@code com.zyd.game.engine.api.core}，见下）；</li>
  * <li>{@link com.zyd.game.engine.core.StartAttemptGate}（一个引擎实例最多启动一次）与
- * {@link com.zyd.game.engine.core.AvoidMultipleStartup}（同一<b>工作区</b>只允许一个实例：
- * 工作区目录下的 {@code .engine.lock} 排他文件锁）；</li>
+ * {@link com.zyd.game.engine.core.RuntimeStatusFileCommand}（只写 pid/port 状态文件，
+ * 不以工作区目录承担实例互斥；跨进程端口冲突由传输层 bind 负责）；</li>
  * <li>{@link com.zyd.game.engine.core.LoggingCommand}（校验日志框架 + 装未捕获异常处理器）、
  * {@link com.zyd.game.engine.core.StartupBanner}（启动/关闭横幅）、
  * {@link com.zyd.game.engine.core.ThreadUsageTracker}（线程规模汇总）、
@@ -28,8 +28,9 @@
  * <b>本包不依赖门面包</b>：{@code Command} / {@code ListCommand} / {@code StartAttemptGate}
  * 的 javadoc 提到 {@code GameServerEngine} 时写成全限定名，就是为了不加这条边。
  * <p>
- * <b>过去对 {@code config} 的反向依赖已于 2026-10-12 断掉</b>：{@code AvoidMultipleStartup}
- * 与 {@code StatusFileWriter} 原本各拿一个 {@code EngineConfig}，其实只用到<b>端口</b>与
+ * <b>过去对 {@code config} 的反向依赖已于 2026-10-12 断掉</b>：{@code RuntimeStatusFileCommand}
+ * （其前身为 {@code AvoidMultipleStartup}）与 {@code StatusFileWriter} 原本各拿一个 {@code EngineConfig}，
+ * 其实只用到<b>端口</b>与
  * <b>工作区目录</b>两个值 —— 改成构造期按值注入后，依赖只剩 {@code config -> core}
  * （{@code EngineConfig} 自己是个 {@code Command}），这两个类也不再需要知道"配置从哪来"。
  * <b>新增任何双向边都会被 {@code PackageStructureTest} 拦住</b>。

@@ -18,9 +18,8 @@ import static org.junit.Assert.*;
  *
  * <h2>为什么这条值得单独测</h2>
  * 缺 {@code engine.yaml} 时引擎不会当场报错，而是继续用默认值跑，
- * 最后以「{@code FileNotFoundException: .\config\port.txt}」这类形式失败 —— 报错里有「端口」，
- * 第一反应会去查端口占用（这条坑已写在 {@code docs/own-engine-deployment.md} §4）。
- * 而真正的原因是<b>这台机器没有自有引擎那 5 个 yaml</b>。
+ * 随后可能在 proto、处理器或其它配置处以离根因很远的异常失败。
+ * 前置检查直接指出：<b>这台机器没有自有引擎那 5 个 yaml</b>。
  *
  * <p>2026-12-03 起默认配置在模块自己的 {@code src/main/resources/mainserver-config/}，
  * 所以这里同时守着「classpath 默认值能找到」与「显式 -D 仍然优先」两条。
@@ -136,8 +135,8 @@ public class ServerLauncherEngineConfigTest {
 
     @Test
     public void engineWorkspaceDefaultPointsAtAnExistingDirectory() {
-        // 引擎把 workspace.yaml 的父目录当工作区目录写 port.txt/pid.txt；缺省是 ./config/，
-        // IDE 里没有这个目录 → FileNotFoundException: .\config\port.txt（报错里却有「端口」）。
+        // 引擎把 workspace.yaml 的父目录当工作区目录写 port.txt/pid.txt；
+        // 这里验证 ServerLauncher 给出的默认位置是可用的真实目录，且占位文件本身不存在。
         String original = System.getProperty(SystemPropertyKeys.WORKSPACE_CONFIG_PATH);
         System.clearProperty(SystemPropertyKeys.WORKSPACE_CONFIG_PATH);
         try {

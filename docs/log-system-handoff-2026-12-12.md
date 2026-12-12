@@ -174,11 +174,22 @@ main ERROR appender RollingFile has no parameter that matches element ThresholdF
 
 ## 7. 剩余未完成事项（按优先级）
 
-### 7.1 重构 `AvoidMultipleStartup`（用户已提出，**尚未动手**）
+### 7.1 重构 `AvoidMultipleStartup`（**2026-12-12 已完成**）
 
-位置：`engine/src/main/java/com/zyd/game/engine/core/AvoidMultipleStartup.java`
+> **续作结果**：`.engine.lock` 与旧 `AvoidMultipleStartup` 已删除；GUARD 阶段改为
+> `RuntimeStatusFileCommand`，只自动创建工作区目录并写 `pid.txt` / `port.txt`，不再做实例互斥。
+> 同一实例仍由 `StartAttemptGate` 限制为只能尝试启动一次，端口冲突由传输层真实 `bind()` 报告。
+> 同目录多实例会覆盖固定名称的状态文件，这两个文件不是实例注册表。
+> 引擎侧 49 条相关用例、mainserver 的 `ServerLauncherEngineConfigTest` +
+> `EngineLifecycleBridgeTest` 共 11 条曾通过，`ops-toolkit` 主源码也曾编译通过。
+> **未完成的验证**：`ServerLauncherProbe → LAUNCHER_OK` 未跑 —— 当前工作区缺少
+> `ops.properties` / `proto_desc_set` / `proto_mapping`，且随后其他批次的并行改动使
+> `mainserver` 出现与本次无关的编译错误；待这些条件恢复后补跑。
+> 以下保留改造前的分析，作为历史背景。
 
-现状：判据是**工作区目录下的 `.engine.lock` 排他文件锁**（2026-12-04 从「端口探测」改过来的）。
+原位置：`engine/src/main/java/com/zyd/game/engine/core/AvoidMultipleStartup.java`（已删除）
+
+改造前现状：判据是**工作区目录下的 `.engine.lock` 排他文件锁**（2026-12-04 从「端口探测」改过来的）。
 用户的原话是「同一个 JVM 内、同一个引擎对象不能被 start 两次是合理的，但是不应该以所谓的工作区目录来做区分」。
 
 **两个诉求被同一个锁语义混在了一起**：
@@ -227,6 +238,6 @@ main ERROR appender RollingFile has no parameter that matches element ThresholdF
 ## 9. 下一步建议顺序
 
 1. 先跑 §4 的命令确认 22 条用例仍绿（换 IDE 后环境可能有差异）。
-2. 做 §7.1 的 `AvoidMultipleStartup` 重构（这是用户明确提过、且认为「不像正常项目」的那件事）。
+2. ~~做 §7.1 的 `AvoidMultipleStartup` 重构~~（已于 2026-12-12 完成；待补 `ServerLauncherProbe` 端到端验证）。
 3. 定 §7.2 的 `behaviorLog` 写入规范，再动代码。
 4. 若需要长期维护本文，再登记进 `plan-status.md`。

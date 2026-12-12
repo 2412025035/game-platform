@@ -88,7 +88,7 @@ public class PackageStructureTest {
      * <p>
      * <b>当前为空表：2026-10-12 把重排后残留的 6 条双向边全部断掉了</b>，断法与判据如下：
      * <ul>
-     * <li>{@code core <-> config}：{@code AvoidMultipleStartup} / {@code StatusFileWriter}
+     * <li>{@code core <-> config}：{@code RuntimeStatusFileCommand} / {@code StatusFileWriter}
      * 只用到端口与工作区目录两个值，改成<b>按值注入</b>（不再依赖整个 {@code EngineConfig}）；</li>
      * <li>{@code config <-> handler}：{@code MessageHandlerFactoryConfig} /
      * {@code ExtensionFactoryConfig} 描述的是<b>子系统</b>（字段类型就是处理器/扩展类型），

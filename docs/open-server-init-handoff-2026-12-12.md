@@ -42,7 +42,7 @@ mvn -q -o -pl ops-toolkit -am -DskipTests compile   # 退出码 0
 
 ## 3. 未完成（按优先级）
 
-> **执行状态（2026-12-12）**：P0 / P1 / P2 均已完成，§5 验收项全部实测通过；以下保留原始交接规格作为设计记录。实现上的补充：全量脚本破坏性预检提前到建连前，`scope=all` 的 `zone_u<unitId>` 在重建前恢复。
+> **执行状态（2026-12-12）**：P0 / P1 / P2 均已完成，§5 验收项全部实测通过；以下保留原始交接规格作为设计记录。实现上的补充：全量脚本破坏性预检提前到建连前，`scope=all` 的 `zone_u<unitId>` 在重建前恢复。旧入口 `LocalResourceDbInitializer --recreate` 的无令牌 DROP 分支也已移除：显式传入会以退出码 2 拒绝并指向 `RecreateServerMain`，该类现在只建不删并复用同一份库名清单与破坏性语句闸门。
 
 ### P0 · 实现 `RecreateServerMain`（尚不存在）
 

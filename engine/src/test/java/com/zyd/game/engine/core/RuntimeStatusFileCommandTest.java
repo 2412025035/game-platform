@@ -2,7 +2,6 @@ package com.zyd.game.engine.core;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
-import static org.junit.Assert.fail;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -14,24 +13,25 @@ import org.junit.Test;
 
 import com.zyd.game.engine.GameServerEngine;
 import com.zyd.game.engine.config.SystemPropertyKeys;
+import com.zyd.game.engine.util.RuntimeUtil;
 
 /**
- * P0-7：防重复启动改为<b>工作区文件锁</b>，且状态文件里的端口反映真实端点。
+ * {@link RuntimeStatusFileCommand} 的回归用例。
  *
  * <h2>它守的三件事</h2>
  * <ol>
- *   <li>同一工作区的第二个实例必须在启动期失败（过去靠绑 {@code tcpServerPort} 探测，
- *       配了 {@code transportEngines} 或 {@code port: 0} 时形同虚设）；</li>
- *   <li>释放之后同一个工作区可以再次启动（重启路径不能被自己的锁挡住）；</li>
- *   <li>不同工作区即使配置了同一个端口也互不冲突 —— 端口冲突由传输层在 bind 时报告。</li>
+ *   <li>只写 {@code pid.txt} / {@code port.txt}，<b>不以工作区目录做实例互斥</b>：
+ *       同目录的两个命令都必须能执行（端口是否冲突由传输层 bind 回答）；</li>
+ *   <li>状态文件内容是当前 PID 与本次传入的端口；工作区目录不存在时负责创建；</li>
+ *   <li>配置了 {@code transportEngines} 时写第一个端点的端口，否则回退到 {@code tcpServerPort}。</li>
  * </ol>
  *
- * <p><b>1:1 敏感性验证</b>：把 {@code acquireLock} 改成恒返回（不加锁），
- * {@link #secondInstanceOnSameWorkspaceFailsAndReleaseAllowsRestart()} 失败。
+ * <p><b>状态文件不是实例注册表</b>：同目录运行多个实例时，固定文件名由最后写入者覆盖。
+ * 本用例不把“两个命令都能执行”解释成“两个进程能同时监听同一端口”。
  *
- * <p>并发约定：JUnit 默认单线程；每个用例用独立的临时工作区。
+ * <p>并发约定：JUnit 默认单线程；每个用例使用独立的临时工作区。
  */
-public class AvoidMultipleStartupTest {
+public class RuntimeStatusFileCommandTest {
 
     private String originalConfigPath;
     private String originalWorkspacePath;
@@ -57,48 +57,31 @@ public class AvoidMultipleStartupTest {
     }
 
     @Test
-    public void secondInstanceOnSameWorkspaceFailsAndReleaseAllowsRestart() throws Throwable {
-        Path workspace = Files.createTempDirectory("engine-guard-lock");
+    public void commandsSharingWorkspaceDoNotConflictAndStatusFilesShowLastWriter() throws Throwable {
+        Path base = Files.createTempDirectory("engine-status-files");
+        // 故意使用尚不存在的多级目录：写状态文件前要创建它，避免把目录不存在误报成端口问题。
+        Path workspace = base.resolve("runtime").resolve("nested");
 
-        AvoidMultipleStartup first = new AvoidMultipleStartup(() -> 61234, workspace::toString);
+        RuntimeStatusFileCommand first = new RuntimeStatusFileCommand(() -> 61234, workspace::toString);
+        RuntimeStatusFileCommand second = new RuntimeStatusFileCommand(() -> 61235, workspace::toString);
         first.execute();
         try {
-            AvoidMultipleStartup second = new AvoidMultipleStartup(() -> 61234, workspace::toString);
-            try {
-                second.execute();
-                fail("同一工作区的第二个实例必须启动期失败（工作区文件锁只允许一个持有者）");
-            } catch (IllegalStateException e) {
-                assertTrue("异常必须点名锁文件与工作区：" + e.getMessage(),
-                        e.getMessage().contains(AvoidMultipleStartup.LOCK_FILE_NAME));
-            }
-        } finally {
-            first.rollback();
-        }
-
-        // 释放之后必须能重新启动（"重启"路径不能被上一次自己的锁挡住）
-        AvoidMultipleStartup restarted = new AvoidMultipleStartup(() -> 61234, workspace::toString);
-        try {
-            restarted.execute();
-        } finally {
-            restarted.rollback();
-        }
-    }
-
-    @Test
-    public void differentWorkspacesDoNotConflictEvenWithSameConfiguredPort() throws Throwable {
-        Path workspaceA = Files.createTempDirectory("engine-guard-lock-a");
-        Path workspaceB = Files.createTempDirectory("engine-guard-lock-b");
-
-        AvoidMultipleStartup first = new AvoidMultipleStartup(() -> 61234, workspaceA::toString);
-        AvoidMultipleStartup second = new AvoidMultipleStartup(() -> 61234, workspaceB::toString);
-        first.execute();
-        try {
-            // 端口相同没关系：本类不再按端口判断；端口冲突由 TransportManager 在 bind 时报告。
+            // 同工作区不再是互斥判据；端口是否冲突与本命令无关，真正的冲突由传输层 bind 报告。
             second.execute();
+
+            assertTrue("工作区目录应被自动创建：" + workspace, Files.isDirectory(workspace));
+            assertEquals("port.txt 必须反映最后一次写入的端口（同目录多实例为覆盖语义）",
+                    "61235", Files.readString(workspace.resolve("port.txt"), StandardCharsets.UTF_8));
+            assertEquals("pid.txt 必须是当前 JVM 的 PID",
+                    String.valueOf(RuntimeUtil.getProcessId()),
+                    Files.readString(workspace.resolve("pid.txt"), StandardCharsets.UTF_8));
         } finally {
             second.rollback();
             first.rollback();
         }
+
+        // 回滚不删除现场文件：异常退出后仍需要最后一次写入的 PID / 端口用于排查。
+        assertEquals("61235", Files.readString(workspace.resolve("port.txt"), StandardCharsets.UTF_8));
     }
 
     @Test

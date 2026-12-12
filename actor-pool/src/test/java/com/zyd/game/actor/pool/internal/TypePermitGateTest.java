@@ -32,7 +32,7 @@ import static org.junit.Assert.*;
  * → {@link #rejectsOnceThePermitIsExhausted()} 与 {@link #concurrentAcquiresNeverExceedThePermit()}
  * 都会失败；把 {@code release()} 改成空实现 → {@link #releaseMakesThePermitAvailableAgain()} 失败。
  */
-public class ModulePermitGateTest {
+public class TypePermitGateTest {
 
     /** 额度用尽必须拒绝，且<b>拒绝不改变在管数</b>（否则会越拒越乱）。 */
     @Test
@@ -104,7 +104,7 @@ public class ModulePermitGateTest {
      * <b>观测关闭时峰值恒为 0</b> —— 这是刻意行为，不是缺陷，但我把它写成断言，免得下一个人
      * 把它当 bug 去"修"。
      * <p>
-     * 依据（我读了 {@code ModulePermitGate.tryAcquire()}）：峰值更新被
+     * 依据（我读了 {@code TypePermitGate.tryAcquire()}）：峰值更新被
      * {@code if (ActorObservation.ENABLED)} 包着 —— 观测关掉时热路径上连那次原子写都不做，
      * 这是为了不让"没开观测"的运行多付成本。所以：
      * <ul>

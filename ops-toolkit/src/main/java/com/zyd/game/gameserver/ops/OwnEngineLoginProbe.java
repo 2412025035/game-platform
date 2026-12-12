@@ -59,6 +59,18 @@ public final class OwnEngineLoginProbe {
     /** 管理通道扩展：{@code --flow=admin} 时与上面那个<b>一起</b>装载（验证两个扩展共存）。 */
     private static final String ENGINE_ADMIN_EXTENSION_CLASS = "com.zyd.game.gameserver.admin.EngineAdminExtension";
 
+    /** 扩容落库扩展：business/admin 流程镜像生产 extension.yaml 一起装载（未配置时仅一条 INFO，对判据无噪声）。 */
+    private static final String ENGINE_PERMIT_EXTENSION_CLASS =
+            "com.zyd.game.gameserver.observation.PermitExpansionLogExtension";
+
+    /** 邮箱扩展：business/admin 流程镜像生产 extension.yaml 一起装载（未配置时仅一条 INFO，对判据无噪声）。 */
+    private static final String ENGINE_MAILBOX_EXTENSION_CLASS =
+            "com.zyd.game.gameserver.user.mail.MailboxExtension";
+
+    /** 互调扩展：business/admin 流程镜像生产 extension.yaml 一起装载。 */
+    private static final String ENGINE_PEER_EXTENSION_CLASS =
+            "com.zyd.game.gameserver.peer.PeerExtension";
+
     private static final int EXIT_OK = 0;
 
     private static final int EXIT_USAGE = 2;
@@ -128,19 +140,23 @@ public final class OwnEngineLoginProbe {
             workDir = Files.createTempDirectory("own-engine-b");
         }
 
-        if (admin) {
-            prepare(workDir, sourceConfigDir, port, ENGINE_EXTENSION_CLASS, ENGINE_ADMIN_EXTENSION_CLASS);
-        } else {
-            prepare(workDir, sourceConfigDir, port, business ? ENGINE_EXTENSION_CLASS : EXTENSION_CLASS, null);
-        }
+        // business/admin 流程镜像生产的扩展表（带上扩容落库与邮箱）；mechanism 只装 dev 扩展。
+        String[] extensions = admin
+                ? new String[] {ENGINE_EXTENSION_CLASS, ENGINE_ADMIN_EXTENSION_CLASS,
+                        ENGINE_PERMIT_EXTENSION_CLASS, ENGINE_MAILBOX_EXTENSION_CLASS,
+                        ENGINE_PEER_EXTENSION_CLASS}
+                : business
+                        ? new String[] {ENGINE_EXTENSION_CLASS, ENGINE_PERMIT_EXTENSION_CLASS,
+                                ENGINE_MAILBOX_EXTENSION_CLASS, ENGINE_PEER_EXTENSION_CLASS}
+                        : new String[] {EXTENSION_CLASS};
+        prepare(workDir, sourceConfigDir, port, extensions);
         applySystemProperties(workDir, protoRoot);
         AppConfig.reload();
 
         System.out.println("CONFIG_DIR " + workDir.toAbsolutePath());
         System.out.println("TARGET_PORT " + port);
         System.out.println("FLOW " + flow);
-        System.out.println("EXTENSION " + (admin ? ENGINE_EXTENSION_CLASS + " + " + ENGINE_ADMIN_EXTENSION_CLASS
-                : business ? ENGINE_EXTENSION_CLASS : EXTENSION_CLASS));
+        System.out.println("EXTENSION " + String.join(" + ", extensions));
 
         GameServerEngine engine = new GameServerEngine();
         int exitCode = EXIT_OK;
@@ -771,12 +787,10 @@ public final class OwnEngineLoginProbe {
     }
 
     /** 准备一份配置目录：两个 XML 原样复制 + engine/extension/observer/log4j2（+ admin 凭据）。 */
-    private static void prepare(Path workDir, Path sourceConfigDir, int port, String extensionClass,
-            String extraExtensionClass) throws IOException {
-        OwnEngineWorkDir.prepare(workDir, sourceConfigDir, port,
-                extraExtensionClass == null ? new String[] {extensionClass}
-                        : new String[] {extensionClass, extraExtensionClass},
-                extraExtensionClass != null);
+    private static void prepare(Path workDir, Path sourceConfigDir, int port, String... extensionClasses)
+            throws IOException {
+        OwnEngineWorkDir.prepare(workDir, sourceConfigDir, port, extensionClasses,
+                java.util.Arrays.asList(extensionClasses).contains(ENGINE_ADMIN_EXTENSION_CLASS));
     }
 
     /** 与 A 探针同一组系统属性（两套引擎唯一的共同输入）。 */

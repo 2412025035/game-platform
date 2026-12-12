@@ -1,8 +1,14 @@
-# 业务扩展表：运行时扩展（玩家/物品/邮件等业务入口）与管理扩展（admin 命令）。
-# 两个类都是本模块自己的实现，不依赖外部工程的类。
+# 业务扩展表：每个业务模块一个 Extension（类写在各自业务包下），这里一行注册一个。
+# id 顺序 = init 顺序，destroy 自动逆序；都是本模块自己的实现，不依赖外部工程的类。
 extensionFactory:
   extensions:
     - id: 0
       className: "com.zyd.game.gameserver.runtime.EngineRuntimeExtension"
     - id: 1
       className: "com.zyd.game.gameserver.admin.EngineAdminExtension"
+    - id: 2
+      className: "com.zyd.game.gameserver.observation.PermitExpansionLogExtension"
+    - id: 3
+      className: "com.zyd.game.gameserver.user.mail.MailboxExtension"
+    - id: 4
+      className: "com.zyd.game.gameserver.peer.PeerExtension"

@@ -292,7 +292,7 @@ F 段 2/2 等满 20s 仍是 0、退出码 3（`18-sensitivity-no-drain-save.log`
 | 档 | 故障注入 | 失败发生在 | 结果 |
 |---|---|---|---|
 | `close` | 无（对照） | — | 正常起、正常关；只剩 2 个 JVM 级线程 |
-| `port` | 占住 `TCPSeverPort`(60201) | `AvoidMultipleStartup`（很早，还没建任何池） | **一条都没漏**（remaining == baseline） |
+| `port` | 占住 `TCPSeverPort`(60201) | 当时为 `AvoidMultipleStartup` 的早期端口探测；当前实现已改为 TRANSPORT 阶段真实 `bind()` | **一条都没漏**（remaining == baseline；这是 2026-10-29 的历史实测） |
 | `rmi` | 占住 `RMIPort`(60211) | 配置链最后一步（DB/Redis/计数器/调度**都已建好**） | 池与工作线程都回收；**残留 1 个监控线程**（见下） |
 | `proto` | `--proto-root` 指向不存在的目录 | — | **启动成功**：描述符是懒加载的，路径错不会在启动期暴露 |
 

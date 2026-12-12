@@ -42,13 +42,13 @@
                 <artifactId>maven-surefire-plugin</artifactId>
                 <executions>
                     <!-- 主执行：观测面保持生产默认（关）。
-                         ModulePermitGateTest 有一条用例专门守"关着的时候热路径上连原子写都不做"，
+                         TypePermitGateTest 有一条用例专门守"关着的时候热路径上连原子写都不做"，
                          它和下面那批需要观测开启的用例在同一个 JVM 里互相矛盾，所以必须分两个 JVM 跑。 -->
                     <execution>
                         <id>default-test</id>
                         <configuration>
                             <excludes>
-                                <exclude>**/ModulePermitReporterTest.java</exclude>
+                                <exclude>**/TypePermitReporterTest.java</exclude>
                             </excludes>
                         </configuration>
                     </execution>
@@ -62,7 +62,7 @@
                         </goals>
                         <configuration>
                             <includes>
-                                <include>**/ModulePermitReporterTest.java</include>
+                                <include>**/TypePermitReporterTest.java</include>
                             </includes>
                             <systemPropertyVariables>
                                 <com.zyd.game.actor.observe>true</com.zyd.game.actor.observe>

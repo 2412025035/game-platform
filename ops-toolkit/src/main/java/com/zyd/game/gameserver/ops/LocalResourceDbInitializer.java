@@ -52,11 +52,10 @@ import com.zyd.game.gameserver.ops.ddl.SqlStatementSplitter;
  *
  * <h2>安全约束（改这个类之前必读）</h2>
  * <ul>
- *   <li><b>只接受本机地址</b>：工具会 {@code DROP DATABASE}，非 {@code 127.0.0.1} / {@code localhost}
+ *   <li><b>只接受本机地址</b>：工具会建库并改写物理库账号，非 {@code 127.0.0.1} / {@code localhost}
  *       一律拒绝（要远端必须显式 {@code --allow-remote}）；</li>
- *   <li><b>只在 {@code --recreate} 时删库</b>：删的是「本地库」—— {@code resource}、
- *       {@code --player-db}、8 个外部库、5 个空库与 {@code zone_u18}。
- *       删完重建才能保证「脚本删掉的表在库里也消失」（{@code CREATE TABLE IF NOT EXISTS} 不会删表）；</li>
+ *   <li><b>只建不删</b>：本类不执行 {@code DROP DATABASE}，也不再接受 {@code --recreate}。
+ *       删档重建必须走 {@link RecreateServerMain} 的 {@code --scope} + 逐字令牌流程；</li>
  *   <li><b>口令只从仓库外 properties 读</b>：命令行只有路径；日志不打印口令；</li>
  *   <li><b>语句逐条执行</b>：不依赖驱动的 {@code allowMultiQueries}（本模块不声明 JDBC 驱动）。</li>
  * </ul>
@@ -67,8 +66,7 @@ import com.zyd.game.gameserver.ops.ddl.SqlStatementSplitter;
  *      -cp "mainserver/target/classes;<依赖 jar>" \
  *      com.zyd.game.gameserver.ops.LocalResourceDbInitializer \
  *      --db-properties=C:/secure/platform-db.properties \
- *      --platform-db-dir=db \
- *      --recreate
+ *      --platform-db-dir=db
  * }</pre>
  * 退出码：{@code 0} 建好并校验通过；{@code 2} 参数错误；{@code 1} 执行失败（异常栈打 stderr）。
  *
@@ -76,8 +74,6 @@ import com.zyd.game.gameserver.ops.ddl.SqlStatementSplitter;
  * 与 {@code ResourceDbProbe} / {@code DdlBatchMain} 同一约定。
  */
 public final class LocalResourceDbInitializer {
-
-    private static final String DEFAULT_RESOURCE_DB = "resource";
 
     /** 玩家分片结构脚本（不含 {@code USE}，由 {@link #applyPlayerSchema} 落到 {@code user_z*}）。 */
     private static final String PLAYER_SCHEMA_SCRIPT = "20-user_z.schema.sql";
@@ -87,14 +83,6 @@ public final class LocalResourceDbInitializer {
 
     /** 预留的本地单元分片库（当前无表；表落地后把 {@code zoneunit.ZoneDbName} 指过来）。 */
     private static final String DEFAULT_ZONE_DB = "zone_u18";
-
-    /** 本地要建的外部库（结构见 {@code schema/90-external/*.schema.sql}）。 */
-    private static final List<String> LOCAL_EXTERNAL_DBS = List.of(
-            "user", "account", "channel", "zone", "config", "warzone", "userlog", "zonelog");
-
-    /** 本地要建的空库（{@code logicdbsource} 有映射，但没有 game-platform 读写的表）。 */
-    private static final List<String> LOCAL_EMPTY_DBS = List.of(
-            "gm", "gmlog", "battle", "stat", "sdk_0");
 
     /** 本地镜像里外部工程库名前缀（迁移脚本里带着它，本地库名不带）。 */
     private static final String LEGACY_DB_PREFIX = "pjc5_";
@@ -139,6 +127,7 @@ public final class LocalResourceDbInitializer {
         if (!options.allowRemote) {
             requireLocal(url);
         }
+        OpenServerMain.preflightNonDestructiveScripts(schemaDir, true, null, false);
         if (!driver.isEmpty()) {
             try {
                 Class.forName(driver);
@@ -151,7 +140,7 @@ public final class LocalResourceDbInitializer {
         System.out.println("url=" + url);
         System.out.println("user=" + user);
         try (Connection connection = DriverManager.getConnection(url, user, password)) {
-            prepareResourceDb(connection, options.recreate, options.playerDb);
+            prepareResourceDb(connection);
             createLocalDatabases(connection, options.playerDb);
             applySchemaScripts(connection);
             applyPlayerSchema(connection, options.playerDb);
@@ -162,31 +151,16 @@ public final class LocalResourceDbInitializer {
 
     // ------------------------------------------------------------------ 步骤
 
-    private void prepareResourceDb(Connection connection, boolean recreate, String playerDb) throws SQLException {
-        if (recreate) {
-            exec(connection, "DROP DATABASE IF EXISTS `" + DEFAULT_RESOURCE_DB + "`");
-            System.out.println("dropped=" + DEFAULT_RESOURCE_DB);
-            // 本地玩家分片库也一起重建：否则旧库里残留的表结构与新脚本不一致，
-            // 而 CREATE TABLE IF NOT EXISTS 不会补列，表现是「重建过了、用例还是红」。
-            exec(connection, "DROP DATABASE IF EXISTS `" + playerDb + "`");
-            System.out.println("dropped=" + playerDb);
-            // 本地专用的非交付物库也一起重建：脚本删掉一张表后，旧库里的那张表会永远留着
-            // （CREATE TABLE IF NOT EXISTS 不会删表），于是「重建过了」与「库里还是旧结构」同时成立。
-            // 这些库里的数据都是本地联调数据，且工具只允许本机地址。
-            for (String name : localDatabaseNames()) {
-                exec(connection, "DROP DATABASE IF EXISTS `" + name + "`");
-            }
-            System.out.println("droppedLocalDatabases=" + localDatabaseNames().size());
-        }
-        exec(connection, "CREATE DATABASE IF NOT EXISTS `" + DEFAULT_RESOURCE_DB
+    private void prepareResourceDb(Connection connection) throws SQLException {
+        exec(connection, "CREATE DATABASE IF NOT EXISTS `" + OpenServerMain.RESOURCE_DB
                 + "` DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci");
-        System.out.println("database=" + DEFAULT_RESOURCE_DB);
+        System.out.println("database=" + OpenServerMain.RESOURCE_DB);
     }
 
-    /** 本地要建/要重建的非交付物库（外部库 + 空库 + 预留单元分片库）。 */
+    /** 本地要补建的非交付物库（外部库 + 空库 + 预留单元分片库）。 */
     private static List<String> localDatabaseNames() {
-        List<String> names = new ArrayList<String>(LOCAL_EXTERNAL_DBS);
-        names.addAll(LOCAL_EMPTY_DBS);
+        List<String> names = new ArrayList<String>(OpenServerMain.LOCAL_EXTERNAL_DBS);
+        names.addAll(OpenServerMain.LOCAL_EMPTY_DBS);
         names.add(DEFAULT_ZONE_DB);
         return names;
     }
@@ -210,6 +184,7 @@ public final class LocalResourceDbInitializer {
                 System.out.println("skipped(empty) " + script.getFileName());
                 continue;
             }
+            OpenServerMain.assertNonDestructive(statements, script.getFileName().toString());
             // 目标库来自文件名（<NN>-<target>.<kind>.sql）；server 目标不切库（只建库）。
             if (!parsed.serverTarget()) {
                 connection.setCatalog(parsed.target());
@@ -264,6 +239,7 @@ public final class LocalResourceDbInitializer {
         if (statements.isEmpty()) {
             throw new IllegalStateException("玩家分片结构脚本里没有可执行语句：" + script);
         }
+        OpenServerMain.assertNonDestructive(statements, PLAYER_SCHEMA_SCRIPT);
         exec(connection, "CREATE DATABASE IF NOT EXISTS `" + playerDb
                 + "` DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci");
         connection.setCatalog(playerDb);
@@ -272,7 +248,7 @@ public final class LocalResourceDbInitializer {
                 exec(connection, statement);
             }
         } finally {
-            connection.setCatalog(DEFAULT_RESOURCE_DB);
+            connection.setCatalog(OpenServerMain.RESOURCE_DB);
         }
         System.out.println("applied " + script.getFileName() + " -> " + playerDb
                 + " (" + statements.size() + " 条语句)");
@@ -339,7 +315,7 @@ public final class LocalResourceDbInitializer {
                 "zone_user_seq"};
         List<String> missing = new ArrayList<String>();
         for (String table : requiredTables) {
-            if (!tableExists(connection, DEFAULT_RESOURCE_DB, table)) {
+            if (!tableExists(connection, OpenServerMain.RESOURCE_DB, table)) {
                 missing.add(table);
             }
         }
@@ -403,7 +379,7 @@ public final class LocalResourceDbInitializer {
     private static void rejectColumn(Connection connection, String table, String column) throws SQLException {
         if (columnExists(connection, table, column)) {
             throw new IllegalStateException("资源库结构不对：" + table + " 仍有已删除的列 " + column
-                    + "（旧迁移链建的库？用 --recreate 重建）");
+                    + "（旧迁移链建的库？用 RecreateServerMain --scope=zone --confirm=<令牌> 重建）");
         }
     }
 
@@ -411,7 +387,7 @@ public final class LocalResourceDbInitializer {
         try (PreparedStatement ps = connection.prepareStatement(
                 "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?"
                         + " AND COLUMN_NAME = ?")) {
-            ps.setString(1, DEFAULT_RESOURCE_DB);
+            ps.setString(1, OpenServerMain.RESOURCE_DB);
             ps.setString(2, table);
             ps.setString(3, column);
             try (ResultSet rs = ps.executeQuery()) {
@@ -480,7 +456,7 @@ public final class LocalResourceDbInitializer {
         return value.trim();
     }
 
-    /** 只接受本机地址：工具会 {@code DROP DATABASE}，误指向共享库不可恢复。 */
+    /** 只接受本机地址：工具会建库并改写物理库账号，误指向共享实例会污染别人的部署。 */
     private static void requireLocal(String url) {
         java.util.regex.Matcher matcher = java.util.regex.Pattern.compile(LOCAL_HOST_PATTERN).matcher(url);
         if (!matcher.find()) {
@@ -489,7 +465,7 @@ public final class LocalResourceDbInitializer {
         String host = matcher.group(1);
         boolean local = "127.0.0.1".equals(host) || "localhost".equalsIgnoreCase(host) || "::1".equals(host);
         if (!local) {
-            throw new IllegalArgumentException("拒绝在非本机地址上建库（会 DROP DATABASE）：host=" + host
+            throw new IllegalArgumentException("拒绝在非本机地址上建库/改账号：host=" + host
                     + "。确认要远端执行时加 --allow-remote");
         }
     }
@@ -522,14 +498,14 @@ public final class LocalResourceDbInitializer {
 
     private static void printUsage() {
         System.err.println("用法：LocalResourceDbInitializer [--db-properties=<properties>]"
-                + " [--platform-db-dir=db] [--player-db=user_z18] [--recreate] [--allow-remote]");
+                + " [--platform-db-dir=db] [--player-db=user_z18] [--allow-remote]");
         System.err.println("  （不写 --db-properties 时读工作目录 ops.properties 的 dbProperties）");
         System.err.println("  --db-properties   含 url / user / password 的仓库外 properties（连本机 MySQL）");
         System.err.println("  --platform-db-dir 含 schema/ 的目录（缺省 db，即 game-platform/db）");
         System.err.println("  --player-db       本地玩家分片库名（缺省 " + DEFAULT_PLAYER_DB
                 + "；20-user_z.schema.sql 会应用到这里）");
-        System.err.println("  --recreate        先 DROP 资源库与本地玩家分片库（默认库已存在时直接失败，避免假成功）");
-        System.err.println("  --allow-remote    允许非本机地址（危险：会 DROP DATABASE）");
+        System.err.println("  --allow-remote    允许非本机地址（会建库并改写 physicaldbsource 账号）");
+        System.err.println("  （本工具只建不删；删档重建用 RecreateServerMain --scope=zone|player|all --confirm=<令牌>）");
     }
 
     /** 命令行参数。 */
@@ -541,8 +517,6 @@ public final class LocalResourceDbInitializer {
 
         /** 本地玩家分片库名（{@code 20-user_z.schema.sql} 的目标）。 */
         String playerDb = DEFAULT_PLAYER_DB;
-
-        boolean recreate;
 
         boolean allowRemote;
 
@@ -560,7 +534,9 @@ public final class LocalResourceDbInitializer {
                     } else if (arg.startsWith("--player-db=")) {
                         options.playerDb = requireIdentifier(value(arg, "--player-db="), "--player-db");
                     } else if ("--recreate".equals(arg)) {
-                        options.recreate = true;
+                        throw new IllegalArgumentException("--recreate 已移除：本工具只做基础初始化、不删库。"
+                                + "删档重建请用 RecreateServerMain --scope=zone|player|all，"
+                                + "先不带 --confirm 运行获取令牌，再逐字复制到 --confirm=<token>");
                     } else if ("--allow-remote".equals(arg)) {
                         options.allowRemote = true;
                     } else {
@@ -581,7 +557,7 @@ public final class LocalResourceDbInitializer {
             return options;
         }
 
-        /** 库名会拼进 {@code CREATE/DROP DATABASE} 语句，只允许标识符字符。 */
+        /** 库名会拼进 {@code CREATE DATABASE} 语句，只允许标识符字符。 */
         private static String requireIdentifier(String value, String flag) {
             if (!value.matches("[A-Za-z0-9_]+")) {
                 throw new IllegalArgumentException(flag + " 只允许字母、数字与下划线：" + value);

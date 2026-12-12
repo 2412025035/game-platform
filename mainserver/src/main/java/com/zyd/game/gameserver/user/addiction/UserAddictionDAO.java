@@ -1,7 +1,5 @@
 package com.zyd.game.gameserver.user.addiction;
 
-import com.zyd.game.gameserver.user.*;
-
 import com.zyd.game.gameserver.constant.TimeScope;
 import com.zyd.game.gameserver.counter.CounterProvider;
 import com.zyd.game.misc.key.CounterKeys;
@@ -34,7 +32,7 @@ class UserAddictionDAO {
     private static final String FACILITY_EXPR_TIME_MS = "fet";
 
     public void incTodayOnlineTimeMs(String idCard, long incTimeMs) {
-        long expireAtTimeMs = TimeScope.EVERY_DAY_AM_0.getTimestamp();
+        long expireAtTimeMs = TimeScope.SERVER_DAILY_REFRESH.getTimestamp();
         String key = CounterKeys.ADDICTION.buildKey(DAILY_ONLINE_TIME_MS, idCard);
         CounterProvider.instance().getConfigDbCounter().incrAndExpireAtTimestamp(0L, key, incTimeMs, expireAtTimeMs);
     }

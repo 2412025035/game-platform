@@ -75,8 +75,8 @@
 
 **改完任一边都跑它**：`mvn -B -o test -Dtest=ActorParityWithVirtualTest`。
 实测（2026-10-21，敏感性验证 1:1，两条都做过）：在对端 `ActorTask.java` 里插一行注释 →
-失败并点名 `[ActorTask.java]`；在对端 `internal/ModulePermitGateTest.java` 插一行注释 →
-失败并点名 `[internal/ModulePermitGateTest.java]`；删掉后恢复绿。
+失败并点名 `[ActorTask.java]`；在对端 `internal/TypePermitGateTest.java` 插一行注释 →
+失败并点名 `[internal/TypePermitGateTest.java]`；删掉后恢复绿。
 
 **当前登记**：
 - 主源码 **9 个有意分叉**：`ActorRuntimeConfig` / `ActorControlPlane` / `ActorRuntime` /
@@ -84,7 +84,7 @@
   `ActorRuntimeObservability`（各一句 javadoc 措辞）+ `package-info`（整份重写）；
 - 测试源码 **3 个有意分叉**：`ActorPublicApiSurfaceTest`（按各自 module-info 改写）/
   `ActorRuntimeConfigTestAccess`（多两个池专属校验）/ `ActorRuntimeWindowSizingTest`（多测封顶）。
-  原先另有 3 项（`ActorManagerRoutingTest` / `ActorPassivationSemanticsTest` / `ActorModuleRebindGuardTest`）
+  原先另有 3 项（`ActorManagerRoutingTest` / `ActorPassivationSemanticsTest` / `ActorTypeRebindGuardTest`）
   是"池版更严"的写法，**2026-10-21 已回迁给 `actor-virtual`**，现在两边逐字相同（见 §三·一）；
 - 测试源码 **2 个只在 pool 存在**：`ActorThreadPoolExecutionTest`（池独有规则）、本守卫自身。
 - **文档**（源码树里的 `.md`，第 4 条断言 `sourceTreeDocsMustBeRegistered`）：
@@ -92,7 +92,7 @@
   `actor-stateful-design.md` 登记为"只在 `actor-virtual`"（198KB 的虚拟线程版实测记录，本包刻意不复制、只在规则文档里指过来）。
 
 **2026-10-21 的同步结果**（用户要求"把适宜的修改从 virtual 同步到 pool，线程池实现不动"）：
-从 V1 补齐了 5 个用例类（`ActorRuntimeConfigTest` / `ActorRuntimeSmokeTest` / `ModulePermitGateTest` /
+从 V1 补齐了 5 个用例类（`ActorRuntimeConfigTest` / `ActorRuntimeSmokeTest` / `TypePermitGateTest` /
 `ActorObservationTest` / `ActorMailboxBackpressureTest`，共 **17 条**），
 并把 `Throws` 的 javadoc、`ActorRuntimeFactory` 的一处 `{@link}` 措辞、测试里的 import 顺序对齐。
 
@@ -104,7 +104,7 @@
 |---|---|---|
 | `ActorPassivationSemanticsTest` | 先 `waitUntil(destroyCalls >= iterations)` 再断言"恰好一次"，并留 200ms 观察期 | `onDestroy` 是投递到执行器**异步**执行的，虚拟线程同样异步 —— 原来"派发返回后立刻断言"是构造上的竞态（V1 实测 8 次运行 0 次失败，只是概率低）。等待 + 观察期反而**加强**了"多调用一次"的检出 |
 | `ActorManagerRoutingTest` | 走 `ActorRuntimeFactory.resolveWindow`（生产 javadoc 声明的唯一入口） | 原写法自己拼 `resolveMaxConcurrentTasks`，只拿得到 `Common` 级倍数与默认下界；一旦某档位配了 `windowFactor` / `minWindowFactor` 覆盖，用例算出的窗口就和实际不一致 |
-| `ActorModuleRebindGuardTest` | `discarded += …` + 以 `orphanMailboxCount() > 0` 为循环条件 | 原写法以"本次返回 0"为条件、且丢掉部分成功的计数；新写法与 API 契约（"未成功的稍后可再调一次"）一致，并把根因（shutdownModule 的 20ms 补投落在 passivation 退避边界上）写进注释 |
+| `ActorTypeRebindGuardTest` | `discarded += …` + 以 `orphanMailboxCount() > 0` 为循环条件 | 原写法以"本次返回 0"为条件、且丢掉部分成功的计数；新写法与 API 契约（"未成功的稍后可再调一次"）一致，并把根因（shutdownModule 的 20ms 补投落在 passivation 退避边界上）写进注释 |
 | `ActorScheduleFailureTest`（2026-11-13） | 读并发许可前先 `assertPermitsReturnedTo(4)`（`waitUntil` 轮询到 4，20 秒上限） | `permits.release()` 在 `runMailbox` 的 `finally` 里，**消息执行完、future 已完成之后**才跑 —— 所以"future 已完成"不等于"许可已还"，立刻读会读到少一个的中间态。实测：全聚合满载构建里 `expected:<4> but was:<3>`，而单独跑该用例 4/4 全绿。等待不削弱断言：真泄漏永远回不到 4，20 秒后照样失败并打印当时的实际值（敏感性验证：把目标改成 3 → 20.21 秒后失败） |
 
 **判据**：差异是否由"执行载体"引起。是 → 留在 `TEST_DIFFERENCES`（例如 `ActorRuntimeWindowSizingTest` 的封顶用例、
@@ -135,10 +135,10 @@ javadoc 里"会长期占用窗口与**工作线程**"（虚拟线程版是"与 *
 运行：`cd game-platform/actor-pool && mvn -B -o test`
 
 - `default-test`：205 条（观测面保持生产默认：关；含新增 `ActorLaneRegistryTest` 12 条）
-- `observation-enabled-test`：15 条（`ModulePermitReporterTest`，带 `-Dcom.zyd.game.actor.pool.observe=true`）
+- `observation-enabled-test`：15 条（`TypePermitReporterTest`，带 `-Dcom.zyd.game.actor.pool.observe=true`）
 
-**为什么必须分两个 JVM**：与 `actor-virtual` 完全相同 —— `ModulePermitGateTest` 守"观测关着时热路径不写原子量"，
-而 `ModulePermitReporterTest` 的断言在观测关闭时恒为 0。`ActorObservation.ENABLED` 是 `static final`，
+**为什么必须分两个 JVM**：与 `actor-virtual` 完全相同 —— `TypePermitGateTest` 守"观测关着时热路径不写原子量"，
+而 `TypePermitReporterTest` 的断言在观测关闭时恒为 0。`ActorObservation.ENABLED` 是 `static final`，
 "在用例里现设属性"无效（谁先初始化谁说了算）。**看到这两类里任何一类整类失败，先查是不是被合到一个 JVM 了。**
 
 用例清单与 `actor-virtual` 一一对应（多三条本模块独有的守卫，见下），

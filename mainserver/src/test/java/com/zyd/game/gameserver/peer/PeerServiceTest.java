@@ -66,13 +66,13 @@ public class PeerServiceTest {
     }
 
     @Test
-    public void shouldBeDisabledWhenNotConfigured() {
+    public void shouldStartOnTheDefaultPortWhenNotConfigured() {
         System.clearProperty(PeerServiceConfig.CONFIG_PATH_PROPERTY);
 
-        assertFalse("默认关闭", PeerService.startIfConfigured(logs).isPresent());
-        assertTrue("要留一行说明（否则「为什么本进程不接受互调调用」在日志里查不到）",
-                logs.events().contains(PeerService.EVENT_DISABLED));
-        assertFalse("未启动时操作表不该被 seal", PeerOperations.sealed());
+        // 默认启用：不配端口就监听默认端口（端口可能被占用，所以只断言「配了值」而非真起服务）。
+        PeerServiceConfig config = PeerServiceConfig.loadConfigured().orElse(null);
+        assertNotNull("默认启用：没配也应该有配置", config);
+        assertEquals(PeerServiceConfig.DEFAULT_LISTEN_PORT, config.listenPort());
     }
 
     @Test

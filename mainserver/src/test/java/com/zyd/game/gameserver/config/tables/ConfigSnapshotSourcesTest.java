@@ -138,4 +138,20 @@ public class ConfigSnapshotSourcesTest {
         assertNull(ConfigSnapshotSources.platformConfigUrl("   "));
         assertNull(ConfigSnapshotSources.platformConfigUrl(null));
     }
+
+    /**
+     * 扩容落库连的是 {@code platform_gm}：同实例、只换库名。
+     *
+     * <p>推错库名的表现是「GM 查不到扩容记录」，而表其实是有的（在另一个库）。
+     */
+    @Test
+    public void expansionLogUrlPointsAtPlatformGmOnTheSameInstance() {
+        assertEquals("jdbc:mysql://127.0.0.1:3306/platform_gm?permitMysqlScheme=true",
+                ConfigSnapshotSources.platformGmUrl(
+                        "jdbc:mysql://127.0.0.1:3306/resource?permitMysqlScheme=true"));
+        assertEquals("jdbc:mysql://db.example.com:3307/platform_gm",
+                ConfigSnapshotSources.platformGmUrl("jdbc:mysql://db.example.com:3307/resource"));
+        assertNull("不认识的形态不猜", ConfigSnapshotSources.platformGmUrl("jdbc:h2:mem:test"));
+        assertNull(ConfigSnapshotSources.platformGmUrl(null));
+    }
 }

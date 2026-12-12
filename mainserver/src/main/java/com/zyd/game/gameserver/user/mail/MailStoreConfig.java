@@ -11,6 +11,7 @@ import java.util.Set;
 import java.util.function.Supplier;
 
 import com.zaxxer.hikari.HikariDataSource;
+import com.zyd.game.gameserver.config.RuntimeSettings;
 import com.zyd.game.gameserver.db.runtime.DbManager;
 import com.zyd.game.gameserver.db.shard.ZoneUserShardRouter;
 import com.zyd.game.gameserver.zone.config.UserDbRouteTable;
@@ -23,12 +24,16 @@ import com.zyd.game.misc.mail.MailboxStore;
  * <b>邮箱库的连接与路由配置</b>（玩家分片 {@code user_z<originZoneId>.user_mail}，
  * 见 {@code db/schema/20-user_z.schema.sql}）。
  *
- * <h2>两种模式</h2>
+ * <h2>路由由组合根决定，不再是一个配置项</h2>
  * <ul>
- *   <li><b>{@code single}（默认）</b>：{@link #KEY_URL} 指向的库单库单表（本地开发 / 单进程部署）；</li>
- *   <li><b>{@code zone-prefix}</b>：邮件按收件人落 {@code user_z<originZoneId>}（新模型），
- *       此时 {@code url} <b>可以不配</b> —— 本进程不为单库开池。</li>
+ *   <li><b>生产（组合根传了 {@code UserDbRouteTable} 来源）</b>：邮件按收件人落
+ *       {@code user_z<originZoneId>}（{@link ZoneUserShardRouter}），{@code url} <b>可以不配</b>
+ *       —— 本进程不为单库开池；</li>
+ *   <li><b>测试 / 工具（无参 {@link #loadConfigured()}）</b>：单库单表，{@code url} 必填。</li>
  * </ul>
+ *
+ * <p><b>{@code routingMode} 已退出（2026-12-12）</b>：与物品库同一处置 —— 它描述部署形态，
+ * 两个模块各写一次只会漂移。配了在启动期失败并说明生产固定 {@code zone-prefix}。</p>
  *
  * <h2>为什么不复用物品库那个池</h2>
  * 邮件与物品是两套生命周期（过期邮件要按时间清，物品永远不能按时间清），
@@ -55,6 +60,9 @@ public final class MailStoreConfig implements AutoCloseable {
      */
     public static final String CONFIG_PATH_PROPERTY = "com.zyd.game.mailStoreConfigPath";
 
+    /** 业务 XML 里的路径键（{@code msConfig.xml}）；只在 {@code -D} 未设时生效。 */
+    static final String XML_KEY_CONFIG_PATH = "MailStoreConfigPath";
+
     static final String KEY_URL = "url";
 
     static final String KEY_USER = "user";
@@ -63,12 +71,8 @@ public final class MailStoreConfig implements AutoCloseable {
 
     static final String KEY_DRIVER = "driver";
 
-    /** 路由模式：{@code single}（默认）或 {@code zone-prefix}。 */
+    /** 已不支持的键名（{@code routingMode}）：保留常量只为「配了就响亮失败」。 */
     static final String KEY_ROUTING_MODE = "routingMode";
-
-    static final String ROUTING_SINGLE = "single";
-
-    static final String ROUTING_ZONE_PREFIX = "zone-prefix";
 
     /** 邮件表名（目标标识的一部分，也是建表脚本里的真名）。 */
     static final String MAIL_TABLE = "user_mail";
@@ -94,43 +98,51 @@ public final class MailStoreConfig implements AutoCloseable {
     /**
      * 按系统属性读取配置。
      *
-     * @param zoneRouteTableSupplier {@code zone-prefix} 模式必须提供（生产传
-     *                               {@code ZoneService.instance::getUserDbRouteTable}）；其它模式忽略
+     * @param zoneRouteTableSupplier 组合根传入时固定走 {@code zone-prefix}（生产）；
+     *                               为 {@code null} 时是单库模式（测试 / 工具）
      * @return 已装配的配置；未设 {@link #CONFIG_PATH_PROPERTY} 时为空
-     * @throws IllegalStateException 路径已设但文件不存在、缺 {@code url}、或路由模式写错
+     * @throws IllegalStateException 路径已设但文件不存在、缺 {@code url}（单库模式）、
+     *                               或写了已退出的 {@code routingMode}
      */
     public static Optional<MailStoreConfig> loadConfigured(Supplier<UserDbRouteTable> zoneRouteTableSupplier) {
         String path = System.getProperty(CONFIG_PATH_PROPERTY);
         if (path == null || path.isBlank()) {
-            return Optional.empty();
-        }
-        Path file = Path.of(path.trim());
-        if (!Files.isRegularFile(file)) {
-            throw new IllegalStateException("邮箱库配置 " + CONFIG_PATH_PROPERTY + "=" + path
-                    + " 指向的文件不存在；要么改对路径，要么去掉这个 -D（那样本进程不提供邮箱）");
+            // 业务 XML 的运行时开关（IDE 零 -D）：-D 永远优先。
+            path = RuntimeSettings.xmlValue(XML_KEY_CONFIG_PATH).orElse(null);
         }
         Properties properties = new Properties();
-        try (var reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
-            properties.load(reader);
-        } catch (java.io.IOException e) {
-            throw new UncheckedIOException("读不了邮箱库配置：" + file, e);
+        boolean explicit = path != null && !path.isBlank();
+        if (!explicit) {
+            // 没配就走默认：生产（有路由表来源）只需要知道表在哪，凭证来自资源库；
+            // 单库（测试 / 工具）才需要 url，那种场景仍由调用方显式给配置。
+            if (zoneRouteTableSupplier == null) {
+                return Optional.empty();
+            }
+            properties.setProperty(KEY_USER, RuntimeSettings.xmlValue("Resource_User").orElse(""));
+            properties.setProperty(KEY_PASSWORD, RuntimeSettings.xmlValue("Resource_Password").orElse(""));
+        } else {
+            Path file = Path.of(path.trim());
+            if (!Files.isRegularFile(file)) {
+                throw new IllegalStateException("邮箱库配置 " + CONFIG_PATH_PROPERTY + "=" + path
+                        + " 指向的文件不存在；改对路径，或删掉这一项（生产按资源库自动连）");
+            }
+            try (var reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+                properties.load(reader);
+            } catch (java.io.IOException e) {
+                throw new UncheckedIOException("读不了邮箱库配置：" + file, e);
+            }
         }
-        String routingMode = trimOr(properties.getProperty(KEY_ROUTING_MODE), ROUTING_SINGLE);
-        boolean zonePrefix = ROUTING_ZONE_PREFIX.equals(routingMode);
-        if (!zonePrefix && !ROUTING_SINGLE.equals(routingMode)) {
-            throw new IllegalStateException("邮箱库配置的 " + KEY_ROUTING_MODE + "=" + routingMode
-                    + " 不认识（只支持 " + ROUTING_SINGLE + " / " + ROUTING_ZONE_PREFIX
-                    + "）；已知键 " + KNOWN_KEYS);
+        String retiredRoutingMode = properties.getProperty(KEY_ROUTING_MODE);
+        if (retiredRoutingMode != null && !retiredRoutingMode.isBlank()) {
+            throw new IllegalStateException("邮箱库配置里不支持 " + KEY_ROUTING_MODE + "="
+                    + retiredRoutingMode.trim() + "：邮件按收件人的区号前缀落 user_z<originZoneId>"
+                    + "（由组合根固定），单库只用于测试。删掉这一行即可；已知键 " + KNOWN_KEYS);
         }
-        if (zonePrefix && zoneRouteTableSupplier == null) {
-            throw new IllegalStateException("邮箱库配置是 " + ROUTING_ZONE_PREFIX
-                    + " 模式，但没有区服拓扑来源：必须由组合根传 Supplier（EngineRuntimeExtension 会传"
-                    + " ZoneService 的路由表）。用无参 loadConfigured() 只能跑 single");
-        }
+        boolean zonePrefix = zoneRouteTableSupplier != null;
         String url = properties.getProperty(KEY_URL);
         if ((url == null || url.isBlank()) && !zonePrefix) {
             throw new IllegalStateException("邮箱库配置缺 " + KEY_URL + "（已知键 " + KNOWN_KEYS
-                    + "）；没有 url 就不知道该连哪个库，不能猜一个默认值");
+                    + "）；单库模式没有 url 就不知道该连哪个库，不能猜一个默认值");
         }
         HikariDataSource dataSource = null;
         MailboxStore store;
@@ -159,9 +171,5 @@ public final class MailStoreConfig implements AutoCloseable {
         if (dataSource != null) {
             dataSource.close();
         }
-    }
-
-    private static String trimOr(String value, String fallback) {
-        return value == null || value.isBlank() ? fallback : value.trim();
     }
 }

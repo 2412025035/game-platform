@@ -130,6 +130,31 @@ public final class SnapshotStore<K, V> implements FlushStep {
     }
 
     /**
+     * 读一个 key 的值与当前缓存版本。
+     *
+     * <p>版本随每次 {@link #update} +1；首次从库加载为 0。因此它只在<b>本进程、本次缓存生命周期</b>
+     * 内有意义：release / 重启后会重置，不能当作跨重启的持久化修订号。
+     * 本方法一次取同一个不可变 {@link Slot}，不会出现「值与版本来自两次读取」。
+     */
+    public VersionedValue<V> getVersioned(K key) {
+        V value = get(key);
+        Slot<V> slot = slots.get(key);
+        if (slot == null) {
+            // get 与读取之间被 release 淘汰：重新加载后再取一次，仍返回同一槽的值与版本。
+            value = get(key);
+            slot = slots.get(key);
+        }
+        if (slot == null) {
+            throw new IllegalStateException("快照 key 在加载后仍不在缓存中：" + key);
+        }
+        return new VersionedValue<>(slot.value(), slot.version());
+    }
+
+    /** 不可变值 + 它对应的缓存版本。 */
+    public record VersionedValue<V>(V value, long version) {
+    }
+
+    /**
      * 改一个 key 的状态（<b>必须在 owner 的串行上下文里调用</b>）。
      *
      * @param key    所有者键

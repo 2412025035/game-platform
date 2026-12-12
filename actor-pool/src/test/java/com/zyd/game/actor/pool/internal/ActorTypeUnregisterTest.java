@@ -1,13 +1,13 @@
-package com.zyd.game.actor.internal;
+package com.zyd.game.actor.pool.internal;
 
-import com.zyd.game.actor.ActorAction;
-import com.zyd.game.actor.ActorFactory;
-import com.zyd.game.actor.ActorKey;
-import com.zyd.game.actor.ActorLane;
-import com.zyd.game.actor.ManagedActor;
-import com.zyd.game.actor.ActorTypeEntry;
-import com.zyd.game.actor.PassivationOutcome;
-import com.zyd.game.actor.StatefulActorTypeEntry;
+import com.zyd.game.actor.pool.ActorAction;
+import com.zyd.game.actor.pool.ActorFactory;
+import com.zyd.game.actor.pool.ActorKey;
+import com.zyd.game.actor.pool.ActorLane;
+import com.zyd.game.actor.pool.ManagedActor;
+import com.zyd.game.actor.pool.ActorTypeEntry;
+import com.zyd.game.actor.pool.PassivationOutcome;
+import com.zyd.game.actor.pool.StatefulActorTypeEntry;
 
 import org.junit.After;
 import org.junit.Test;
@@ -31,12 +31,12 @@ import static org.junit.Assert.fail;
  * 同时锁定两条<b>安全边界</b>：
  * <ul>
  *   <li>卸载不会成为丢数据的理由：passivation 失败（落库失败）的邮箱不被摘除；</li>
- *   <li>注销后同一 module 名可以重新绑定<b>另一个</b>入口类（这正是"模块重建"的用法）。</li>
+ *   <li>注销后同一 type 名可以重新绑定<b>另一个</b>入口类（这正是"模块重建"的用法）。</li>
  * </ul>
  */
-public class ActorModuleUnregisterTest {
-    private static final String UNREGISTER_MODULE = "actortest-unregister";
-    private static final String FAILING_PASSIVATION_MODULE = "actortest-unregister-failpassivation";
+public class ActorTypeUnregisterTest {
+    private static final String UNREGISTER_TYPE = "actortest-unregister";
+    private static final String FAILING_PASSIVATION_TYPE = "actortest-unregister-failpassivation";
 
     @After
     public void tearDown() {
@@ -58,7 +58,7 @@ public class ActorModuleUnregisterTest {
         UnregisterEntry entry = new UnregisterEntry();
         entry.setActorFactoryForTest(actorId -> new TrackedActor(passivateCalls, destroyCalls));
 
-        String actorId = UNREGISTER_MODULE + ":team:42";
+        String actorId = UNREGISTER_TYPE + ":team:42";
         ActorRuntime runtime = runtimeOf(entry.runtimeProfileForTest());
         entry.dispatchAction(actorId, actor -> {
         });
@@ -78,22 +78,22 @@ public class ActorModuleUnregisterTest {
             });
             fail("模块已注销 → 新提交必须以 IllegalStateException 失败（不得静默投进孤儿邮箱）");
         } catch (IllegalStateException expected) {
-            assertTrue("报错必须点名 module：" + expected.getMessage(),
-                    String.valueOf(expected.getMessage()).contains(UNREGISTER_MODULE));
+            assertTrue("报错必须点名 type：" + expected.getMessage(),
+                    String.valueOf(expected.getMessage()).contains(UNREGISTER_TYPE));
         }
     }
 
     /**
-     * 卸载后同名 module 可以绑定另一个入口类（"模块重建"路径）。
+     * 卸载后同名 type 可以绑定另一个入口类（"模块重建"路径）。
      */
     @Test(timeout = 60_000L)
-    public void shouldAllowRebindingSameModuleAfterUnregister() throws Exception {
+    public void shouldAllowRebindingSameTypeAfterUnregister() throws Exception {
         UnregisterEntry first = new UnregisterEntry();
         first.shutdownType();
 
         // 之前这里会抛"already bound to another entry class"
         ReboundEntry second = new ReboundEntry();
-        second.dispatchAction(ReboundEntry.MODULE + ":team:7", actor -> {
+        second.dispatchAction(ReboundEntry.TYPE + ":team:7", actor -> {
         });
     }
 
@@ -103,7 +103,7 @@ public class ActorModuleUnregisterTest {
     @Test(timeout = 60_000L)
     public void shouldKeepMailboxWhenPassivationFails() throws Exception {
         FailingPassivationEntry entry = new FailingPassivationEntry();
-        String actorId = FAILING_PASSIVATION_MODULE + ":team:9";
+        String actorId = FAILING_PASSIVATION_TYPE + ":team:9";
         ActorRuntime runtime = runtimeOf(entry.runtimeProfileForTest());
         entry.dispatchAction(actorId, actor -> {
         });
@@ -117,7 +117,7 @@ public class ActorModuleUnregisterTest {
     }
 
     // ------------------------------------------------------------------
-    // 测试入口类：每个 module 一个入口类（框架契约）
+    // 测试入口类：每个 type 一个入口类（框架契约）
     // ------------------------------------------------------------------
 
     /**
@@ -127,7 +127,7 @@ public class ActorModuleUnregisterTest {
         private ActorFactory<TrackedActor> factory = actorId -> new TrackedActor(new AtomicInteger(), new AtomicInteger());
 
         private UnregisterEntry() {
-            super(UNREGISTER_MODULE, ActorLane.NORMAL, TrackedActor.class, 2);
+            super(UNREGISTER_TYPE, ActorLane.NORMAL, TrackedActor.class, 2);
         }
 
         private void setActorFactoryForTest(ActorFactory<TrackedActor> factory) {
@@ -150,13 +150,13 @@ public class ActorModuleUnregisterTest {
     }
 
     /**
-     * 与 {@link UnregisterEntry} 抢同名 module 的第二个入口类（注销后应能成功注册）。
+     * 与 {@link UnregisterEntry} 抢同名 type 的第二个入口类（注销后应能成功注册）。
      */
     private static final class ReboundEntry extends StatefulActorTypeEntry<TrackedActor> {
-        private static final String MODULE = "actortest-unregister-rebound";
+        private static final String TYPE = "actortest-unregister-rebound";
 
         private ReboundEntry() {
-            super(MODULE, ActorLane.NORMAL, TrackedActor.class, 2);
+            super(TYPE, ActorLane.NORMAL, TrackedActor.class, 2);
         }
 
         private void dispatchAction(String actorId, ActorAction<TrackedActor> action) {
@@ -175,7 +175,7 @@ public class ActorModuleUnregisterTest {
      */
     private static final class FailingPassivationEntry extends StatefulActorTypeEntry<TrackedActor> {
         private FailingPassivationEntry() {
-            super(FAILING_PASSIVATION_MODULE, ActorLane.NORMAL, TrackedActor.class, 2);
+            super(FAILING_PASSIVATION_TYPE, ActorLane.NORMAL, TrackedActor.class, 2);
         }
 
         private void dispatchAction(String actorId, ActorAction<TrackedActor> action) {

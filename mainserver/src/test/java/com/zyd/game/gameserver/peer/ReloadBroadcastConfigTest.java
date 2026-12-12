@@ -7,21 +7,17 @@ import static org.junit.Assert.fail;
 
 import java.io.UncheckedIOException;
 import java.nio.file.Path;
-import java.util.List;
 import java.util.Properties;
 
 import org.junit.After;
 import org.junit.Test;
 
 /**
- * {@link ReloadBroadcastConfig} 的键表契约：默认关闭、缺键一次报全、对端必须是 {@code host:port}、
- * 端口越界指名是哪一条。
+ * {@link ReloadBroadcastConfig} 的键表契约：<b>不含 peers</b>（收件人来自 nodeconfig）、
+ * 缺键一次报全、超时必须是正整数、旧键要响亮失败。
  *
- * <p><b>为什么这些断言值得写</b>：这几项配错的表现都是「广播回 ok=0 failed=0」或
- * 「一台都没通知到」—— 发起方看日志只有一行摘要，看不出是清单写空了还是对端地址写坏了。
- * 配错的代价还是<b>集群长期不一致</b>：本地刷了、对端没刷，而两边日志都正常。
- *
- * <p><b>为什么断言带「」</b>：只判子串会被报错里的文件路径蒙混过关（同 {@code PeerServiceConfigTest}）。
+ * <p><b>为什么断言「peers 被拒绝」值得写</b>：静默忽略旧键的表现是「配了却没生效」——
+ * 部署方会以为广播还在按那份清单扇出，而实际走的是 nodeconfig 里的全部节点。
  */
 public class ReloadBroadcastConfigTest {
 
@@ -39,78 +35,49 @@ public class ReloadBroadcastConfigTest {
     }
 
     @Test
-    public void shouldParsePeersAndDefaultTheDeadline() {
-        ReloadBroadcastConfig config = ReloadBroadcastConfig.parse(properties("10.0.0.1:9600, 10.0.0.2:9600"), SOURCE);
+    public void shouldDefaultTheDeadline() {
+        ReloadBroadcastConfig config = ReloadBroadcastConfig.parse(new Properties(), SOURCE);
 
-        assertEquals(List.of("10.0.0.1:9600", "10.0.0.2:9600"), config.peers());
         assertEquals("缺省 2 秒：广播是运维动作，够重读两张小表又不会让 GM 一直转圈",
                 ReloadBroadcastConfig.DEFAULT_DEADLINE_MS, config.deadlineMs());
-        assertTrue(config.enabled());
-    }
-
-    @Test
-    public void shouldDedupePeersAndKeepTheirOrder() {
-        ReloadBroadcastConfig config = ReloadBroadcastConfig.parse(
-                properties("b:1,a:2,b:1,c:3"), SOURCE);
-
-        assertEquals("重复投递同一台 = 对端多刷一次（还多踢一次人）", List.of("b:1", "a:2", "c:3"), config.peers());
     }
 
     @Test
     public void shouldBeOptionalOnToken() {
         assertFalse("不配 token = 不校验（升级不该卡住），生产多服建议配",
-                ReloadBroadcastConfig.parse(properties("a:1"), SOURCE).tokenRequired());
-        assertTrue(ReloadBroadcastConfig.parse(withToken("a:1", "secret"), SOURCE).tokenRequired());
-    }
-
-    @Test
-    public void shouldAllowMissingPeersSoLeafNodesCanBeConfigured() {
+                ReloadBroadcastConfig.parse(new Properties(), SOURCE).tokenRequired());
         Properties properties = new Properties();
         properties.setProperty(ReloadBroadcastConfig.KEY_TOKEN, "secret");
-
-        ReloadBroadcastConfig config = ReloadBroadcastConfig.parse(properties, SOURCE);
-
-        assertFalse("叶子节点只被通知、不扇出：没有 peers 是合法配置（配了文件就要能收通知）",
-                config.enabled());
-        assertTrue("但口令照样生效：入站仍然校验", config.tokenRequired());
-        assertTrue(config.peers().isEmpty());
+        assertTrue(ReloadBroadcastConfig.parse(properties, SOURCE).tokenRequired());
     }
 
     @Test
-    public void shouldRejectAPeersKeyThatParsesToNothing() {
+    public void shouldRejectTheRetiredPeersKeyAndPointAtNodeconfig() {
+        Properties properties = new Properties();
+        properties.setProperty("peers", "10.0.0.1:9600");
+
         try {
-            ReloadBroadcastConfig.parse(properties(" , ,"), SOURCE);
-            fail("写了 peers 却一个有效项都没有 = 拼错了，不能当成「叶子节点」静默放过");
+            ReloadBroadcastConfig.parse(properties, SOURCE);
+            fail("peers 已不再从配置读取：静默忽略会让部署方以为还在按它扇出");
         } catch (IllegalArgumentException expected) {
-            assertTrue("要指名「peers」，实际：" + expected.getMessage(),
-                    expected.getMessage().contains("「" + ReloadBroadcastConfig.KEY_PEERS + "」"));
+            assertTrue("要说清收件人改由 nodeconfig 提供，实际：" + expected.getMessage(),
+                    expected.getMessage().contains("peers") && expected.getMessage().contains("nodeconfig"));
+            assertTrue("要给出「临时只通知某几台」的做法，实际：" + expected.getMessage(),
+                    expected.getMessage().contains("node="));
         }
     }
 
     @Test
     public void shouldRejectUnknownKeys() {
-        Properties properties = properties("a:1");
-        properties.setProperty("peer", "b:2");
+        Properties properties = new Properties();
+        properties.setProperty("deadline", "1000");
 
         try {
             ReloadBroadcastConfig.parse(properties, SOURCE);
             fail("拼错的键必须报错：静默忽略的表现是「配了却没生效」");
         } catch (IllegalArgumentException expected) {
-            assertTrue(expected.getMessage().contains("peer"));
-            assertTrue("要列出已知键", expected.getMessage().contains(ReloadBroadcastConfig.KEY_PEERS));
-        }
-    }
-
-    @Test
-    public void shouldRejectMalformedPeersNamingTheOffendingEntry() {
-        String[] bad = {"no-port", ":9600", "host:", "host:abc", "host:0", "host:70000"};
-        for (String peer : bad) {
-            try {
-                ReloadBroadcastConfig.parse(properties(peer), SOURCE);
-                fail("非法对端必须报错：" + peer);
-            } catch (IllegalArgumentException expected) {
-                assertTrue("要指名是哪一条，实际：" + expected.getMessage(), expected.getMessage().contains(peer));
-            }
+            assertTrue(expected.getMessage().contains("deadline"));
+            assertTrue("要列出已知键", expected.getMessage().contains(ReloadBroadcastConfig.KEY_DEADLINE_MS));
         }
     }
 
@@ -118,7 +85,7 @@ public class ReloadBroadcastConfigTest {
     public void shouldRejectNonPositiveDeadline() {
         for (String value : new String[] {"0", "-5", "abc"}) {
             try {
-                ReloadBroadcastConfig.parse(withDeadline("a:1", value), SOURCE);
+                ReloadBroadcastConfig.parse(withDeadline(value), SOURCE);
                 fail("deadlineMs 必须是正整数：" + value);
             } catch (IllegalArgumentException expected) {
                 assertTrue("要指名「deadlineMs」，实际：" + expected.getMessage(),
@@ -129,9 +96,8 @@ public class ReloadBroadcastConfigTest {
 
     @Test
     public void shouldReportAllProblemsAtOnce() {
-        Properties properties = properties("bad");
+        Properties properties = withDeadline("-1");
         properties.setProperty("peer", "b:2");
-        properties.setProperty(ReloadBroadcastConfig.KEY_DEADLINE_MS, "-1");
 
         try {
             ReloadBroadcastConfig.parse(properties, SOURCE);
@@ -139,16 +105,17 @@ public class ReloadBroadcastConfigTest {
         } catch (IllegalArgumentException expected) {
             String message = expected.getMessage();
             assertTrue("改一个键重启一次是最慢的排查方式，必须一次报全：" + message,
-                    message.contains("bad") && message.contains("peer") && message.contains("-1"));
+                    message.contains("peer") && message.contains("-1"));
         }
     }
 
     @Test
-    public void shouldBeDisabledWhenSystemPropertyIsAbsent() {
+    public void shouldBeOptionalWhenNothingIsConfigured() {
         System.clearProperty(ReloadBroadcastConfig.CONFIG_PATH_PROPERTY);
 
-        assertFalse("默认关闭：单服部署不该因为少配一个键就起不来",
+        assertFalse("没配置 = 用默认值（默认超时、不校验口令），不是「不启用」",
                 ReloadBroadcastConfig.loadConfigured().isPresent());
+        assertEquals(ReloadBroadcastConfig.DEFAULT_DEADLINE_MS, ReloadBroadcastConfig.defaults().deadlineMs());
     }
 
     @Test
@@ -167,20 +134,8 @@ public class ReloadBroadcastConfigTest {
         }
     }
 
-    private static Properties properties(String peers) {
+    private static Properties withDeadline(String deadlineMs) {
         Properties properties = new Properties();
-        properties.setProperty(ReloadBroadcastConfig.KEY_PEERS, peers);
-        return properties;
-    }
-
-    private static Properties withToken(String peers, String token) {
-        Properties properties = properties(peers);
-        properties.setProperty(ReloadBroadcastConfig.KEY_TOKEN, token);
-        return properties;
-    }
-
-    private static Properties withDeadline(String peers, String deadlineMs) {
-        Properties properties = properties(peers);
         properties.setProperty(ReloadBroadcastConfig.KEY_DEADLINE_MS, deadlineMs);
         return properties;
     }

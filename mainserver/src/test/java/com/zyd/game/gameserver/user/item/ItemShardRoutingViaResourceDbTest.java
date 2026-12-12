@@ -182,8 +182,8 @@ public class ItemShardRoutingViaResourceDbTest {
                 ItemStoreConfig.loadConfigured().ifPresent(ItemStoreConfig::close);
                 fail("dbGroup 键已退出：配了必须启动期失败，静默回落单库会让部署方以为还在按库组分片");
             } catch (IllegalStateException expected) {
-                assertTrue("消息要指名改用 routingMode=zone-prefix：" + expected.getMessage(),
-                        expected.getMessage().contains("zone-prefix"));
+                assertTrue("消息要说明玩家资产按区号前缀落库：" + expected.getMessage(),
+                        expected.getMessage().contains("user_z<originZoneId>"));
             }
         } catch (IOException e) {
             throw new UncheckedIOException("临时 properties 写不了", e);

@@ -1,13 +1,13 @@
-package com.zyd.game.actor.pool.internal;
+package com.zyd.game.actor.internal;
 
-import com.zyd.game.actor.pool.ActorKey;
-import com.zyd.game.actor.pool.ActorMailboxConfig;
-import com.zyd.game.actor.pool.ActorRuntimeMonitor;
-import com.zyd.game.actor.pool.ActorLane;
-import com.zyd.game.actor.pool.ActorShutdownDisposition;
-import com.zyd.game.actor.pool.ActorTask;
-import com.zyd.game.actor.pool.ActorTypeEntry;
-import com.zyd.game.actor.pool.TypePermitStats;
+import com.zyd.game.actor.ActorKey;
+import com.zyd.game.actor.ActorMailboxConfig;
+import com.zyd.game.actor.ActorRuntimeMonitor;
+import com.zyd.game.actor.ActorLane;
+import com.zyd.game.actor.ActorShutdownDisposition;
+import com.zyd.game.actor.ActorTask;
+import com.zyd.game.actor.ActorTypeEntry;
+import com.zyd.game.actor.TypePermitStats;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -23,28 +23,28 @@ import static org.junit.Assert.*;
 /**
  * 模块额度观测面的回归（{@link TypePermitReporter} 与 {@link TypePermitStats#deniedAcquires()}）。
  * <p>
- * 存在的理由：{@code actor_runtime.xml} 的 {@code <Module>} 是"按模块分配资源"的唯一手段，
+ * 存在的理由：{@code actor_runtime.xml} 的 {@code <Type>} 是"按模块分配资源"的唯一手段，
  * 但要给某个模块定多少额度，必须有运行数据。在这之前：
  * <ul>
  *   <li>{@link ActorRuntimeMonitor#modulePermitSnapshot()} 已经实现，但<b>生产代码里零调用</b> ——
  *       观测出口只存在于压测工程，线上拿不到数据；</li>
  *   <li>{@code inFlight} 快照分不清"这个模块只是忙"和"它被额度限制住了"，
- *       而 {@code <Module>} 定错的后果是吞吐被静默限制住（不报错）。</li>
+ *       而 {@code <Type>} 定错的后果是吞吐被静默限制住（不报错）。</li>
  * </ul>
  * 所以这里守两件事：<b>被额度挡回去的次数真的被数出来</b>（精确信号），
  * 以及<b>上报文本的判据与措辞</b>（人照着它去改配置）。
  */
-public class ModulePermitReporterTest {
+public class TypePermitReporterTest {
 
     /** 测试模块名。用独立前缀，避免和别的用例登记的模块串味。 */
-    private static final String DENIED_MODULE = "permitreport";
+    private static final String DENIED_TYPE = "permitreport";
     private static final String TYPE = "task";
 
     private ActorRuntime runtime;
 
     /**
      * 本套件<b>要求观测面开启</b>：峰值与拒绝计数都只在 {@link ActorObservation#ENABLED} 时维护，
-     * 而观测面<b>生产默认关闭</b>，所以跑本套件必须带 {@code -Dcom.zyd.game.actor.pool.observe=true}
+     * 而观测面<b>生产默认关闭</b>，所以跑本套件必须带 {@code -Dcom.zyd.game.actor.observe=true}
      * （{@code junit-misc-actor.txt} 里已带）。
      * <p>
      * 为什么显式失败而不是让用例自行退化：关掉之后 {@code peakInFlight()} 与
@@ -58,7 +58,7 @@ public class ModulePermitReporterTest {
      */
     @Before
     public void requireObservationEnabled() {
-        assertTrue("本套件需要观测面开启：请加 -Dcom.zyd.game.actor.pool.observe=true"
+        assertTrue("本套件需要观测面开启：请加 -Dcom.zyd.game.actor.observe=true"
                         + "（观测面生产默认关闭，见 ActorObservation 类注释）",
                 ActorObservation.ENABLED);
     }
@@ -80,21 +80,21 @@ public class ModulePermitReporterTest {
      * 没有计数时，上报里那一列永远是 0，看的人会误判成"额度从不紧张"。
      */
     @Test(timeout = 60_000L)
-    public void deniedAcquiresCountsMailboxesBlockedByModulePermit() throws Exception {
+    public void deniedAcquiresCountsMailboxesBlockedByTypePermit() throws Exception {
         runtime = ActorRuntimeTestSupport.newInMemoryRuntime(4, 4, 256, 64);
         TypePermitGate singlePermit = new TypePermitGate(1);
         runtime.setMailboxConfigResolver(actorId -> new ActorMailboxConfig(null, 64, singlePermit, null));
 
         CountDownLatch done = new CountDownLatch(4);
         for (int i = 0; i < 4; i++) {
-            runtime.submit(ActorKey.of(DENIED_MODULE, TYPE, i).encode(), (ActorTask) () -> {
+            runtime.submit(ActorKey.of(DENIED_TYPE, TYPE, i).encode(), (ActorTask) () -> {
                 ActorRuntimeTestSupport.sleepMillisUninterruptibly(60L);
                 done.countDown();
             });
         }
         assertTrue("所有消息都应最终执行完（被挡回去只是回队，不是丢弃）", done.await(20, TimeUnit.SECONDS));
 
-        long denied = runtime.modulePermitDenied(DENIED_MODULE);
+        long denied = runtime.modulePermitDenied(DENIED_TYPE);
         assertTrue("额度=1 而同时投了 4 条，必然出现'拿不到额度'；实测计数=" + denied, denied > 0L);
         assertEquals("没被挡过的模块应报 0（不能把别的模块的计数算进来）",
                 0L, runtime.modulePermitDenied("permitreport-never-used"));
@@ -111,23 +111,23 @@ public class ModulePermitReporterTest {
 
         CountDownLatch done = new CountDownLatch(4);
         for (int i = 0; i < 4; i++) {
-            runtime.submit(ActorKey.of(DENIED_MODULE, TYPE, i).encode(), (ActorTask) done::countDown);
+            runtime.submit(ActorKey.of(DENIED_TYPE, TYPE, i).encode(), (ActorTask) done::countDown);
         }
         assertTrue(done.await(20, TimeUnit.SECONDS));
         assertEquals("额度 64 对 4 条消息绰绰有余，不该出现任何拒绝",
-                0L, runtime.modulePermitDenied(DENIED_MODULE));
+                0L, runtime.modulePermitDenied(DENIED_TYPE));
     }
 
     /**
      * <b>端到端接线</b>：真实跑过消息之后，闸门必须记下区间峰值，且 {@code peakAndReset} 能读后清零。
      * <p>
-     * 这条守的是"{@code ActorMailbox.tryAcquireModulePermit()} → {@code ModulePermitGate.tryAcquire()}
+     * 这条守的是"{@code ActorMailbox.tryAcquireModulePermit()} → {@code TypePermitGate.tryAcquire()}
      * 里确实更新了峰值"这段接线。只测 {@code TypePermitReporter.lines(...)}（纯函数）测不到它 ——
      * 而它恰好是最容易漏的地方：闸门类型从裸 {@code Semaphore} 换过来时，若忘了在
      * {@code tryAcquire} 里更新，上报会永远显示 {@code peak=0}，
      * 读的人会据此得出"这个模块不需要额度"的<b>反结论</b>。
      * <p>
-     * 敏感性：删掉 {@code ModulePermitGate.tryAcquire()} 里的
+     * 敏感性：删掉 {@code TypePermitGate.tryAcquire()} 里的
      * {@code peakInFlight.accumulateAndGet(...)} 一行，本用例立刻失败。
      */
     @Test(timeout = 60_000L)
@@ -138,7 +138,7 @@ public class ModulePermitReporterTest {
 
         CountDownLatch done = new CountDownLatch(3);
         for (int i = 0; i < 3; i++) {
-            runtime.submit(ActorKey.of(DENIED_MODULE, TYPE, i).encode(), (ActorTask) () -> {
+            runtime.submit(ActorKey.of(DENIED_TYPE, TYPE, i).encode(), (ActorTask) () -> {
                 ActorRuntimeTestSupport.sleepMillisUninterruptibly(80L);
                 done.countDown();
             });
@@ -163,7 +163,7 @@ public class ModulePermitReporterTest {
     @Test
     public void reportLineFlagsInsufficientPermitWhenDeniedDeltaIsPositive() {
         TypePermitStats stat = new TypePermitStats(
-                "sworn_team", ActorLane.CRITICAL, 64, "override(<Module>)", 64, 64, 100, 900L);
+                "sworn_team", ActorLane.CRITICAL, 64, "override(<Type>)", 64, 64, 100, 900L);
         // 上次基线 100 → 本周期增量 800
         List<String> lines = TypePermitReporter.lines(List.of(stat), Map.of("sworn_team", 100L), 60_000L);
 
@@ -216,7 +216,7 @@ public class ModulePermitReporterTest {
      * 这条守的就是那个区分。
      */
     @Test
-    public void idleModuleReportsInsufficientDataInsteadOfHeadroom() {
+    public void idleTypeReportsInsufficientDataInsteadOfHeadroom() {
         TypePermitStats stat = new TypePermitStats(
                 "sworn_global", ActorLane.CRITICAL, 128, "default(Common)", 0, 0, 0, 5L);
         List<String> lines = TypePermitReporter.lines(List.of(stat), Map.of("sworn_global", 5L), 60_000L);
@@ -233,14 +233,14 @@ public class ModulePermitReporterTest {
      * 报告必须带上额度的<b>来源</b>：{@code permit=128} 是"特意配的"还是"还没配过"，含义相反，
      * 而只报数字时两者长得一样。
      * <p>
-     * 实测场景：生产 XML 里一个 {@code <Module>} 都没有，三个模块全是 {@code default(Common)} = 128
+     * 实测场景：生产 XML 里一个 {@code <Type>} 都没有，三个模块全是 {@code default(Common)} = 128
      * —— 这恰恰是"该按模块调了"的信号，但报告里只有 {@code permit=128}，
      * 看不出这个模块是"调过"还是"没调过"。
      */
     @Test
     public void reportLineCarriesPermitSource() {
         TypePermitStats overridden = new TypePermitStats(
-                "sworn_user", ActorLane.CRITICAL, 96, "override(<Module>)", 40, 48, 42, 0L);
+                "sworn_user", ActorLane.CRITICAL, 96, "override(<Type>)", 40, 48, 42, 0L);
         TypePermitStats fallback = new TypePermitStats(
                 "sworn_global", ActorLane.CRITICAL, 128, "default(Common)", 40, 48, 31, 0L);
 
@@ -248,17 +248,17 @@ public class ModulePermitReporterTest {
         String fallbackLine = TypePermitReporter.lines(List.of(fallback), Map.of(), 60_000L).get(0);
 
         assertTrue("要能看出是特意配的: " + overriddenLine,
-                overriddenLine.contains("source=override(<Module>)"));
+                overriddenLine.contains("source=override(<Type>)"));
         assertTrue("要能看出是跟着默认值走: " + fallbackLine,
                 fallbackLine.contains("source=default(Common)"));
         assertTrue("summary() 也要带上它，日志与上报才一致: " + overridden.summary(),
-                overridden.summary().contains("source=override(<Module>)"));
+                overridden.summary().contains("source=override(<Type>)"));
     }
 
     /**
      * 有流量但从不并发（峰值 = 1，额度 128）→ 这是"额度配大了"的证据，必须给出调小的建议。
      * <p>
-     * 与 {@link #idleModuleProducesPlainLine()} 成对：两者都是低占用，
+     * 与 {@link #idleTypeProducesPlainLine()} 成对：两者都是低占用，
      * 唯一区别是"到底跑过没有"（峰值 0 与 1），而结论必须相反 ——
      * 这条守的就是那个区分。
      */
@@ -274,10 +274,10 @@ public class ModulePermitReporterTest {
     }
 
     /**
-     * <b>配置了但没有任何模块登记的 {@code <Module>} 必须被找出来</b>。
+     * <b>配置了但没有任何模块登记的 {@code <Type>} 必须被找出来</b>。
      * <p>
      * 这条覆盖的是"配了没生效"：模块名写错时额度会<b>静默</b>回退到
-     * {@code Common.moduleMaxConcurrentTasks}，过去只有对着启动日志逐条比对才能发现。
+     * {@code Common.typeMaxConcurrentTasks}，过去只有对着启动日志逐条比对才能发现。
      */
     @Test
     public void unmatchedConfiguredModulesAreDetected() {
@@ -290,7 +290,7 @@ public class ModulePermitReporterTest {
         assertTrue("全部匹配时不该有告警",
                 TypePermitReporter.unmatchedConfiguredModules(
                         Set.of("a"), Set.of("a")).isEmpty());
-        assertTrue("没有配置任何 <Module> 时也不该有告警",
+        assertTrue("没有配置任何 <Type> 时也不该有告警",
                 TypePermitReporter.unmatchedConfiguredModules(Set.of(), Set.of("a")).isEmpty());
         assertTrue("一个模块都没登记时，所有配置项都算未匹配",
                 TypePermitReporter.unmatchedConfiguredModules(Set.of("a", "b"), Set.of()).size() == 2);
@@ -315,19 +315,19 @@ public class ModulePermitReporterTest {
     /**
      * 观测面总开关：属性名与<b>取值解析</b>。
      * <p>
-     * 断言默认<b>关闭</b>（生产语义）：这套观测是为定 {@code <Module>} 临时要的数据，
+     * 断言默认<b>关闭</b>（生产语义）：这套观测是为定 {@code <Type>} 临时要的数据，
      * 不是服务运行的必要条件；默认开启会让每台生产机都为它付代价。
      * 属性名也要守住 —— 生产文档、压测命令行、以及"怎么开"的说明都引用它，
      * 改名而不同步文档会让"我明明按文档开了"变成一场空排查。
      * <p>
      * 用纯函数 {@code resolveEnabled} 而不是读 {@code ENABLED} 来断言默认值：
      * {@code ENABLED} 是本 JVM 的类初始化结果，而本套件<b>必须</b>带
-     * {@code -Dcom.zyd.game.actor.pool.observe=true} 才能跑（见 {@link #requireObservationEnabled()}），
+     * {@code -Dcom.zyd.game.actor.observe=true} 才能跑（见 {@link #requireObservationEnabled()}），
      * 所以在这个 JVM 里它恒为 true，断言不了"未设置时是关的"。
      */
     @Test
     public void observationSwitchHasDocumentedNameAndIsOffByDefault() {
-        assertEquals("属性名被文档与命令行引用，改名必须同步", "com.zyd.game.actor.pool.observe",
+        assertEquals("属性名被文档与命令行引用，改名必须同步", "com.zyd.game.actor.observe",
                 ActorObservation.ENABLED_PROPERTY);
         assertFalse("未设置时必须关闭（生产默认）", ActorObservation.resolveEnabled((String) null));
         assertFalse("空串按未设置处理", ActorObservation.resolveEnabled(""));
@@ -337,7 +337,7 @@ public class ModulePermitReporterTest {
         assertTrue("允许首尾空白", ActorObservation.resolveEnabled(" true "));
         assertFalse("'false' 当然关闭", ActorObservation.resolveEnabled("false"));
         // 白名单而不是黑名单：写 0 / 1 的人显然想表达"关/开"，但只有 true 才开 ——
-        // 与 modulePermitReportMillis=0 表示关闭的习惯保持一致，避免"0 被当成开启"。
+        // 与 typePermitReportMillis=0 表示关闭的习惯保持一致，避免"0 被当成开启"。
         assertFalse("只认 true：'0' 不算开启", ActorObservation.resolveEnabled("0"));
         assertFalse("只认 true：'1' 不算开启", ActorObservation.resolveEnabled("1"));
         assertFalse("只认 true：'yes' 不算开启", ActorObservation.resolveEnabled("yes"));
@@ -346,7 +346,7 @@ public class ModulePermitReporterTest {
     /**
      * 关闭态必须<b>自己声明</b>：提示里要写出属性名，以及"放 JVM 选项、不是程序实参"。
      * <p>
-     * 存在的理由（2026-09-22 实测踩到）：把 {@code -Dcom.zyd.game.actor.pool.observe=true} 写进 IDEA 的
+     * 存在的理由（2026-09-22 实测踩到）：把 {@code -Dcom.zyd.game.actor.observe=true} 写进 IDEA 的
      * <b>【程序实参】</b>（那是 {@code main} 的 {@code args}，不是 JVM 系统属性）后，
      * 进程照常启动、不报任何错，而 {@code System.getProperty} 返回 {@code null}
      * → 观测<b>静默关闭</b>，人以为已经开了。
@@ -376,18 +376,18 @@ public class ModulePermitReporterTest {
      * 这一段没接错（接错的表现是上报里永远是 0，而单测 runtime 那一层却过）。
      */
     @Test(timeout = 60_000L)
-    public void modulePermitStatsSurfacesDeniedAcquires() throws Exception {
+    public void typePermitStatsSurfacesDeniedAcquires() throws Exception {
         ReportedEntry entry = new ReportedEntry();
         try {
-            ActorManager.INSTANCE.typePermit(REPORTED_MODULE, 1);
+            ActorManager.INSTANCE.typePermit(REPORTED_TYPE, 1);
             for (int i = 0; i < 4; i++) {
-                ActorManager.INSTANCE.submit(ActorKey.of(REPORTED_MODULE, TYPE, i).encode(),
+                ActorManager.INSTANCE.submit(ActorKey.of(REPORTED_TYPE, TYPE, i).encode(),
                         (Runnable) () -> ActorRuntimeTestSupport.sleepMillisUninterruptibly(60L),
                         ActorShutdownDisposition.MUST_CONSUME);
             }
             assertTrue("等待出现额度拒绝计数",
-                    waitUntil(() -> deniedOf(REPORTED_MODULE) > 0L, 10L));
-            TypePermitStats stat = ActorRuntimeMonitor.modulePermitSnapshot(REPORTED_MODULE);
+                    waitUntil(() -> deniedOf(REPORTED_TYPE) > 0L, 10L));
+            TypePermitStats stat = ActorRuntimeMonitor.modulePermitSnapshot(REPORTED_TYPE);
             assertTrue("快照里应能读到该模块", stat != null);
             assertTrue("deniedAcquires 必须透出到快照（上报唯一的取值来源），实测="
                     + stat.deniedAcquires(), stat.deniedAcquires() > 0L);
@@ -400,12 +400,12 @@ public class ModulePermitReporterTest {
                     stat.summary().contains("denied="));
         } finally {
             entry.shutdownType();
-            ActorManager.INSTANCE.discardModuleMailboxes(REPORTED_MODULE);
+            ActorManager.INSTANCE.discardModuleMailboxes(REPORTED_TYPE);
         }
     }
 
     /** 上报用例专用的模块名（独立于其它用例，避免互相污染）。 */
-    private static final String REPORTED_MODULE = "permitreport-reported";
+    private static final String REPORTED_TYPE = "permitreport-reported";
 
     /**
      * <b>端到端</b>：登记一个额度=1 的模块、把它压到出现额度拒绝，然后走一次上报，
@@ -416,21 +416,21 @@ public class ModulePermitReporterTest {
      * 表现是上报里 {@code denied} 永远是 0，看的人会误判成"额度从不紧张"。
      */
     @Test(timeout = 60_000L)
-    public void reportOnceSurfacesInsufficientPermitForRealModule() throws Exception {
+    public void reportOnceSurfacesInsufficientPermitForRealType() throws Exception {
         ReportedEntry entry = new ReportedEntry();
         try {
-            ActorManager.INSTANCE.typePermit(REPORTED_MODULE, 1);
+            ActorManager.INSTANCE.typePermit(REPORTED_TYPE, 1);
             for (int i = 0; i < 4; i++) {
-                ActorManager.INSTANCE.submit(ActorKey.of(REPORTED_MODULE, TYPE, i).encode(),
+                ActorManager.INSTANCE.submit(ActorKey.of(REPORTED_TYPE, TYPE, i).encode(),
                         (Runnable) () -> ActorRuntimeTestSupport.sleepMillisUninterruptibly(60L),
                         ActorShutdownDisposition.MUST_CONSUME);
             }
-            assertTrue("等待出现额度拒绝计数", waitUntil(() -> deniedOf(REPORTED_MODULE) > 0L, 10L));
+            assertTrue("等待出现额度拒绝计数", waitUntil(() -> deniedOf(REPORTED_TYPE) > 0L, 10L));
 
             List<String> lines = TypePermitReporter.reportOnce(60_000L);
             String reported = null;
             for (String line : lines) {
-                if (line.contains("actorType=" + REPORTED_MODULE)) {
+                if (line.contains("actorType=" + REPORTED_TYPE)) {
                     reported = line;
                     break;
                 }
@@ -439,20 +439,20 @@ public class ModulePermitReporterTest {
             assertTrue("cap=1 且被压出过拒绝 → 必须给出'cap 不够'的判断: " + reported,
                     reported.contains("cap 不够"));
             assertTrue("建议里要指明是哪个类型: " + reported,
-                    reported.contains("<Type name=\"" + REPORTED_MODULE + "\""));
+                    reported.contains("<Type name=\"" + REPORTED_TYPE + "\""));
             // 上报必须顺带把峰值清零（区间语义）。不清的话下一次上报会把两个区间的峰值混起来，
             // 表现是"某个周期明明空闲却报出很高的 peak"，读的人会误判成"额度一直很紧"。
-            TypePermitStats after = ActorRuntimeMonitor.modulePermitSnapshot(REPORTED_MODULE);
+            TypePermitStats after = ActorRuntimeMonitor.modulePermitSnapshot(REPORTED_TYPE);
             assertTrue("上报后必须还能读到这个模块", after != null);
             assertEquals("上报后峰值必须归零（区间语义）", 0, after.peakInFlight());
         } finally {
             entry.shutdownType();
-            ActorManager.INSTANCE.discardModuleMailboxes(REPORTED_MODULE);
+            ActorManager.INSTANCE.discardModuleMailboxes(REPORTED_TYPE);
         }
     }
 
-    private static long deniedOf(String module) {
-        TypePermitStats stat = ActorRuntimeMonitor.modulePermitSnapshot(module);
+    private static long deniedOf(String type) {
+        TypePermitStats stat = ActorRuntimeMonitor.modulePermitSnapshot(type);
         return stat == null ? 0L : stat.deniedAcquires();
     }
 
@@ -475,7 +475,7 @@ public class ModulePermitReporterTest {
      */
     private static final class ReportedEntry extends ActorTypeEntry {
         private ReportedEntry() {
-            super(REPORTED_MODULE, ActorLane.NORMAL, 1);
+            super(REPORTED_TYPE, ActorLane.NORMAL, 1);
         }
     }
 }

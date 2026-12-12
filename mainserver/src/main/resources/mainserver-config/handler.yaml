@@ -1,11 +1,16 @@
 # 消息处理器工厂 + 管理通道。
 #
-# 处理器表由代码决定（handler/EMessageHandler 枚举），这里只覆盖载荷格式；
-# 本机开发不需要 admin 通道，所以 admin 段**故意不配**：
-# accessibleIpRegex / user / password 三者缺一个，该通道就关闭（fail-closed，不是放开所有）。
-# 需要本地管理命令时，按下面注释填一组，并只在受控管理网络里启用。
+# 处理器表由代码决定（handler/EMessageHandler 枚举），这里只覆盖载荷格式。
+# 两个通道各自独立，且都 fail-closed：没配齐 = 该通道禁用（不是放开所有）。
+# 下面的账号是**本机开发用**的占位值，只在 127.0.0.1 生效；生产环境请换成自己的值，
+# 并且只在受控管理网络里启用。
 #
-# admin:
-#   accessibleIpRegex: '^127\.0\.0\.1$'
-#   user: 'admin'
-#   password: 'change-me'
+# superUserMd5 / superPasswordMd5 比对的是 **MD5 十六进制串（小写）**，不是明文。
+# 当前值：user=gm  password=change-me
+# 带反斜杠的正则必须用单引号（双引号里 `\.` 是非法转义，会直接加载失败）。
+admin:
+  accessibleIpRegex: '^127\.0\.0\.1$'
+  user: 'gm'
+  password: 'change-me'
+  superUserMd5: '92073d2fe26e543ce222cc0fb0b7d7a0'
+  superPasswordMd5: '0f0bf2567ec111697671d2fd76af0d6c'
