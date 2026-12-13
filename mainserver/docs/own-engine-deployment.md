@@ -56,7 +56,7 @@ jdbc:mysql://<host>:3306/<db>?permitMysqlScheme=true
 <deploy>/
   engine.yaml            # 引擎：端口、会话超时、打印开关
   observer.yaml          # 引擎：挂 InfrastructureBootstrap（本模块的 EngineServerObserver）
-  extension.yaml         # 引擎：装 EngineRuntimeExtension + EngineAdminExtension
+  extension.yaml         # 引擎：UserExtension + Admin + 各业务模块 Extension（完整清单见 §3.3）
   handler.yaml           # 引擎：管理通道凭据（不写 = 普通 admin 关闭）
   log4j2.xml
   workspace.yaml         # 不要创建这个文件！见 §4 的第 2 条
@@ -118,10 +118,31 @@ serverObserver:
 extensionFactory:
   extensions:
     - id: 0
-      className: "com.zyd.game.gameserver.runtime.EngineRuntimeExtension"
+      className: "com.zyd.game.gameserver.user.UserExtension"
     - id: 1
       className: "com.zyd.game.gameserver.admin.EngineAdminExtension"
+    - id: 2
+      className: "com.zyd.game.gameserver.warzone.WarZoneExtension"
+    - id: 3
+      className: "com.zyd.game.gameserver.crossserver.CrossServerGatewayExtension"
+    - id: 4
+      className: "com.zyd.game.gameserver.crossserver.CrossServerRouterGatewayExtension"
+    - id: 5
+      className: "com.zyd.game.gameserver.user.item.ItemStoreExtension"
+    - id: 6
+      className: "com.zyd.game.gameserver.zone.placement.PlacementExtension"
+    - id: 7
+      className: "com.zyd.game.gameserver.observation.PermitExpansionLogExtension"
+    - id: 8
+      className: "com.zyd.game.gameserver.user.mail.MailboxExtension"
+    - id: 9
+      className: "com.zyd.game.gameserver.peer.PeerExtension"
 ```
+
+> **顺序即 init 顺序，destroy 严格逆序**（id 只用于身份 / 去重）。不要随意把 ItemStore 排到
+> Mailbox / Peer 之后，也不要把 Placement 排到 Peer 之后；原因见随包 `extension.yaml` 顶部注释。
+> 旧类名 `runtime.EngineRuntimeExtension` 仅作为 `UserExtension` 的兼容壳保留，
+> **不要与 `UserExtension` 同时登记**（会重复安装用户端口）。
 
 > **构造签名必须是 `(int id)`**。引擎的 `extension.yaml` 注释里写「无参构造」是**错的** ——
 > `ExtensionManager` 用的是 `getDeclaredConstructor(int.class)`，写错只打一条
@@ -185,7 +206,7 @@ admin:
 
 **不设 = 战区模块不启动**（只打一行 `warzone.game.disabled`），进程照常起来 ——
 默认关闭是为了「升级一次部署不该因为少配一个键就起不来」。设了就必须读得出、键必须合法，
-否则 `EngineRuntimeExtension.init()` 会记一条 ERROR 并**继续**启动（登录不受影响，但本进程没有战区）。
+否则 `WarZoneExtension.init()` 会记一条 ERROR 并**继续**启动（登录不受影响，但本进程没有战区）。
 
 `warzone-game.properties` 的键（未知键一律报错）：
 
@@ -506,7 +527,7 @@ GM 发信只写 `platform_gm`.`user_mail_outbox` 一行，**不碰库存、也�
 而扣减路径每次都要读，所以积压越多、每笔物品操作越慢。
 写入走 `compute`、换出走 `remove`：两者对同一组互斥，避免「拿到内层 map 之后被摘除」而丢掉增量。
 
-**回溯用的日志**（都在 `MainLogger`，前缀 `<Flush>` / `<EngineRuntimeExtension>`）：
+**回溯用的日志**（都在 `MainLogger`，前缀 `<Flush>` / `<ItemStoreExtension>`）：
 
 | 场景 | 级别 | 内容 |
 |---|---|---|
@@ -524,7 +545,7 @@ GM 发信只写 `platform_gm`.`user_mail_outbox` 一行，**不碰库存、也�
 **`print_info` 里多一行 `flush:`**：`item[intervalMs=1000 pending=0 flushes=120 failures=0
 lastTookMs=8 lastFlushAtMS=…]`；`reload_config` 的应答末尾也会追加 ` flush[…]`。
 
-**判据**：启动日志 `<EngineRuntimeExtension> write-behind 已启用：节拍 200ms、模块 [item]`；
+**判据**：启动日志 `<ItemStoreExtension> write-behind 已启用：节拍 200ms、模块 [item]`；
 没配物品库时整段不出现（`flush:disabled`）。
 
 **GM 发放不再同步刷库（2026-11-30 用户定）**：`user.item.grant` 与游戏内写入走**同一个节奏**
@@ -540,7 +561,7 @@ lastTookMs=8 lastFlushAtMS=…]`；`reload_config` 的应答末尾也会追加 `
 语义必须各自解释；换来的只是把 1.2 秒的窗口缩到 0，且只在 GM 这一条路上。用户判断：
 一个节奏比一个更小的窗口更重要。
 
-**一份写缓存只能有一个周期任务**（2026-11-30 加固）：注册点只有 `EngineRuntimeExtension`
+**一份写缓存只能有一个周期任务**（2026-11-30 加固）：注册点只有 `ItemStoreExtension`
 一处，且注册前拒绝「已经有了」；`FlushRuntime.install` 重复安装抛；
 运行期自检 `tickGapMs`（真实 tick 间隔）——明显小于节拍（`TICK_MS/2`）就 WARN
 「疑似有第二个周期任务在驱动同一份写缓存」，`print_info` 的 `flush:` 里也能看到这个数。
@@ -655,7 +676,7 @@ mainserver.bat
 
 | 判据 | 期望 |
 |---|---|
-| 启动日志 | 有 `基础设施初始化完成`、`<EngineRuntimeExtension> user 端口已安装`、`<EngineAdminExtension> 管理通道已就绪，共 14 条命令` |
+| 启动日志 | 有 `基础设施初始化完成`、`<UserExtension> user 端口已安装`、`<EngineAdminExtension> 管理通道已就绪，共 14 条命令` |
 | 区服 | 有 `区服加载完成 hostPort=… 本机区服=N 个 [..] 库里区服=M 个`，且 **N 与你预期一致**（N=0 时同一行会追加诊断并升为 WARN，见 §5.1） |
 | 端口 | 配置的 `tcpServerPort` 可连 |
 | 登录 | 真实客户端登录回 `resultConst=1` 且 `userId>0` |

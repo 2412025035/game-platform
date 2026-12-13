@@ -108,6 +108,45 @@ public final class PeerOperations {
     }
 
     /**
+     * <b>整表登记</b>：一次登记一组已经绑定的处理器（操作名 → 处理器），全部成功或一个都不登记。
+     *
+     * <p>给「绑定之后还要再包一层」的操作用：例如先 {@code PeerBindings.bind} 出处理器表、
+     * 再用 {@link TokenGuard#guard} 套上口令校验，这时已经拿不到契约接口，没法走 {@link #registerContract}，
+     * 但「要么全上、要么全不上」的保证不能因此丢掉 —— 逐个调用 {@link #register} 时，
+     * 契约里只要有一个名字冲突，前面的就已经登记上了，而且服务启动之后撤不回来。
+     *
+     * <p>检查规则与 {@link #registerContract} 相同：服务已启动、保留名、与已登记的操作重名，都整组拒绝。
+     *
+     * @param handlers 操作名 → 处理器；键不能为空，值不能为 {@code null}
+     * @throws IllegalArgumentException 操作名为空或用了保留名
+     * @throws IllegalStateException    服务已经启动，或有操作名与已登记的操作重名
+     */
+    public static void registerAll(Map<String, PeerCallHandler> handlers) {
+        Objects.requireNonNull(handlers, "handlers");
+        if (SEALED.get()) {
+            throw new IllegalStateException("互调服务已经启动，操作表已固定：这一组 " + handlers.size()
+                    + " 个操作不会再被分发。要加操作请重启进程");
+        }
+        for (Map.Entry<String, PeerCallHandler> entry : handlers.entrySet()) {
+            String operation = entry.getKey();
+            PeerCallHandler handler = entry.getValue();
+            Objects.requireNonNull(handler, "处理器不能为空：" + operation);
+            if (operation == null || operation.isBlank()) {
+                throw new IllegalArgumentException("操作名不能为空：对端就是按这个名字找处理器的");
+            }
+            if (OPERATION_INFO.equals(operation)) {
+                throw new IllegalArgumentException("操作名「" + OPERATION_INFO + "」是保留的诊断操作"
+                        + "（返回本进程实际生效的操作表）；覆盖它会让排障命令开始撒谎");
+            }
+            if (HANDLERS.containsKey(operation)) {
+                throw new IllegalStateException("操作「" + operation + "」已经登记过（另一个模块用了同名操作）："
+                        + "两个实现只会有一个生效，而生效的是哪个取决于登记顺序");
+            }
+        }
+        HANDLERS.putAll(handlers);
+    }
+
+    /**
      * 注销一个操作（用例清理用；服务运行期间不允许，理由同 {@link #register}）。
      *
      * @return {@code true} = 确实移除了

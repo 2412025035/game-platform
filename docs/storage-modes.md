@@ -60,7 +60,7 @@
 | 跨模式提交 | `storage.DurabilityBarrier` | 「先让延迟侧落库，再写立即侧」 |
 | 调度 | `writebehind.FlushRegistry` / `FlushSpill` | 固定节拍、每模块间隔、失败计数、积压告警、关服排空、落盘兜底 |
 
-物品侧的装配：`EngineRuntimeExtension` 建 `SnapshotStore("user_item", ...)` 与两个
+物品侧的装配：`ItemStoreExtension` 建 `SnapshotStore("user_item", ...)` 与两个
 `AppendOnlyJournal`，注册 `ItemFlushTarget(快照, 命令记录, 流水)`。
 
 ## 5. 落库顺序与崩溃窗口

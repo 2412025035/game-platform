@@ -548,8 +548,9 @@ public interface WarZoneQueryContract {
   开第二个口子）。
 - 已完成的入口：发布角色 `WarZonePublishProcess`（§7.1）；**游戏服**侧由
   `mainserver` 的 `com.zyd.game.gameserver.warzone.WarZoneGameModule`（战区）与
-  `com.zyd.game.gameserver.crossserver.CrossServerGateway`（跨服调用）挂在引擎级组合根
-  `com.zyd.game.gameserver.runtime.EngineRuntimeExtension` 的 `init()` / `destroy()` 上
-  （2026-11-09 从 `user` 包下的 `EngineUserExtension` 迁出；配置键见
-  `../mainserver/docs/own-engine-deployment.md`），并有管理命令 `warzone_status`（只读）。
+  `com.zyd.game.gameserver.crossserver.CrossServerGateway`（跨服调用）提供，
+  分别挂在 `warzone.WarZoneExtension` 与
+  `crossserver.CrossServerGatewayExtension` 的 `init()` / `destroy()` 上
+  （2026-11-09 从 `user` 包下的 `EngineUserExtension` 迁出；2026-12 拆为独立扩展；
+  配置键见 `../mainserver/docs/own-engine-deployment.md`），并有管理命令 `warzone_status`（只读）。
 

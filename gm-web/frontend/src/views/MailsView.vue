@@ -15,8 +15,12 @@ const REASONS = ["COMPENSATION", "ACTIVITY_REWARD", "GM_GRANT"];
 const disabled = ref(false);
 const error = ref(null);
 
+const sendMode = ref("DIRECT");
 const form = reactive({
-  userId: null,
+  userIds: "",
+  scopeType: "ALL",
+  scopeId: null,
+  includeFuture: false,
   type: "COMPENSATION",
   title: "",
   body: "",
@@ -26,6 +30,28 @@ const form = reactive({
 });
 const submitting = ref(false);
 const reply = ref(null);
+const requestKey = ref(newRequestKey());
+const zones = ref([]);
+const units = ref([]);
+
+function newRequestKey() {
+  return "web-" + Date.now() + "-" + Math.random().toString(36).slice(2, 10);
+}
+
+function parsedUserIds() {
+  return [...new Set(String(form.userIds).split(/[\s,;]+/)
+    .map((value) => Number(value)).filter((value) => Number.isInteger(value) && value > 0))];
+}
+
+async function loadScopes() {
+  try {
+    [zones.value, units.value] = await Promise.all([api.mailZones(), api.mailUnits()]);
+  } catch (e) {
+    // 目录不可用不应挡住 ALL；切换到 ZONE/UNIT 时会显示这里的错误。
+    zones.value = [];
+    units.value = [];
+  }
+}
 
 const query = reactive({ userId: "", limit: 50 });
 const rows = ref([]);
@@ -50,12 +76,18 @@ function validAttachments() {
     }));
 }
 
-const canSend = computed(() =>
-  !submitting.value
-  && Number(form.userId) > 0
-  && form.title.trim().length > 0
-  && form.reason.trim().length > 0
-  && (!needsAttachments.value || validAttachments().length > 0));
+const scopeOptions = computed(() => form.scopeType === "ZONE" ? zones.value : units.value);
+
+const canSend = computed(() => {
+  const recipientReady = sendMode.value === "DIRECT"
+    ? parsedUserIds().length > 0
+    : form.scopeType === "ALL" || Number(form.scopeId) > 0;
+  return !submitting.value
+    && recipientReady
+    && form.title.trim().length > 0
+    && form.reason.trim().length > 0
+    && (!needsAttachments.value || validAttachments().length > 0);
+});
 
 function addAttachment() {
   form.attachments.push({ type: "currency", defineId: null, amount: 1 });
@@ -104,19 +136,49 @@ function typeTag(type) {
 async function send() {
   error.value = null;
   reply.value = null;
+  if (sendMode.value !== "DIRECT") {
+    try {
+      await ElMessageBox.confirm(
+        t("mails.broadcastConfirm", { scope: form.scopeType, id: form.scopeId || "ALL" }),
+        t("mails.broadcastConfirmTitle"),
+        { type: "warning", confirmButtonText: t("mails.send"), cancelButtonText: t("common.cancel") },
+      );
+    } catch (e) {
+      return;
+    }
+  }
+  if (!form.expireAt) {
+    const days = form.type === "ACTIVITY" ? 7 : 30;
+    form.expireAt = new Date(Date.now() + days * 24 * 60 * 60 * 1000);
+  }
   submitting.value = true;
   try {
-    reply.value = await api.sendMail({
-      userId: Number(form.userId),
+    const common = {
       type: form.type,
       title: form.title.trim(),
       body: form.body,
-      // 只发填齐的行：SYSTEM 可以是空数组，其余类型由 canSend 保证至少一行
       attachments: validAttachments(),
       reason: form.reason.trim(),
+      // 首次发送为 null；超时重试时必须保留同一个绝对过期时刻。
       expireAtMs: form.expireAt ? form.expireAt.getTime() : null,
-    });
-    ElMessage.success(t("mails.sent", { id: reply.value.outboxId }));
+    };
+    if (sendMode.value === "DIRECT") {
+      reply.value = await api.sendDirectMail({
+        requestKey: requestKey.value,
+        userIds: parsedUserIds(),
+        ...common,
+      });
+      ElMessage.success(t("mails.directSubmitted"));
+    } else {
+      reply.value = await api.sendBroadcastMail({
+        requestKey: requestKey.value,
+        scopeType: form.scopeType,
+        scopeId: form.scopeType === "ALL" ? null : Number(form.scopeId),
+        includeFuture: form.includeFuture,
+        ...common,
+      });
+      ElMessage.success(t("mails.broadcastSent", { id: reply.value.broadcastId }));
+    }
   } catch (e) {
     if (e.status === 404) {
       disabled.value = true;
@@ -126,6 +188,24 @@ async function send() {
     submitting.value = false;
   }
 }
+
+function resetRequestKey() {
+  requestKey.value = newRequestKey();
+  reply.value = null;
+}
+
+async function terminateBroadcast() {
+  if (!reply.value?.broadcastId) return;
+  try {
+    await ElMessageBox.confirm(t("mails.terminateConfirm"), t("mails.terminate"), { type: "warning" });
+    reply.value = await api.terminateBroadcast(reply.value.broadcastId);
+    ElMessage.success(t("mails.terminated"));
+  } catch (e) {
+    if (e !== "cancel") error.value = describeError(e);
+  }
+}
+
+loadScopes();
 
 async function load() {
   error.value = null;
@@ -221,10 +301,37 @@ async function withdraw(mail) {
       </template>
 
       <el-form label-position="top">
+        <el-radio-group v-model="sendMode" style="margin-bottom: 16px">
+          <el-radio-button value="DIRECT">{{ t("mails.modeDirect") }}</el-radio-button>
+          <el-radio-button value="BROADCAST">{{ t("mails.modeBroadcast") }}</el-radio-button>
+        </el-radio-group>
+
         <div class="form-row">
-          <el-form-item :label="t('mails.userId')" style="width: 200px">
-            <el-input v-model="form.userId" :placeholder="t('mails.userIdPlaceholder')" />
+          <el-form-item v-if="sendMode === 'DIRECT'" :label="t('mails.userIds')" style="width: 360px">
+            <el-input v-model="form.userIds" type="textarea" :rows="2"
+                      :placeholder="t('mails.userIdsPlaceholder')" />
           </el-form-item>
+          <template v-else>
+            <el-form-item :label="t('mails.scopeType')" style="width: 180px">
+              <el-select v-model="form.scopeType">
+                <el-option label="ALL" value="ALL" />
+                <el-option label="ZONE" value="ZONE" />
+                <el-option label="UNIT" value="UNIT" />
+              </el-select>
+            </el-form-item>
+            <el-form-item v-if="form.scopeType !== 'ALL'" :label="t('mails.scopeId')" style="width: 280px">
+              <el-select v-model="form.scopeId" filterable>
+                <el-option v-for="item in scopeOptions" :key="form.scopeType + '-' + (item.zoneId || item.unitId)"
+                           :label="form.scopeType === 'ZONE'
+                             ? item.zoneId + ' · ' + item.name
+                             : item.unitId + ' · ' + item.originZoneIds.join(',')"
+                           :value="form.scopeType === 'ZONE' ? item.zoneId : item.unitId" />
+              </el-select>
+            </el-form-item>
+            <el-form-item :label="t('mails.includeFuture')">
+              <el-switch v-model="form.includeFuture" />
+            </el-form-item>
+          </template>
           <el-form-item :label="t('mails.type')" style="width: 320px">
             <el-select v-model="form.type">
               <el-option v-for="type in TYPES" :key="type.value" :label="t(type.labelKey)" :value="type.value" />
@@ -275,22 +382,33 @@ async function withdraw(mail) {
         <el-button type="primary" :disabled="!canSend" :loading="submitting" @click="send">
           {{ t("mails.send") }}
         </el-button>
+        <el-button @click="resetRequestKey">{{ t("mails.newRequestKey") }}</el-button>
+        <span class="muted mono">requestKey={{ requestKey }}</span>
       </el-form>
 
-      <div class="hint">{{ t("mails.sendNote") }}</div>
+      <div class="hint">{{ sendMode === "DIRECT" ? t("mails.directNote") : t("mails.broadcastNote") }}</div>
 
-      <el-descriptions v-if="reply" :column="2" border style="margin-top: 12px">
-        <el-descriptions-item :label="t('mails.outboxId')">
-          <span class="mono">{{ reply.outboxId }}</span>
+      <el-table v-if="reply?.results" :data="reply.results" border style="margin-top: 12px">
+        <el-table-column prop="userId" :label="t('mails.recipient')" width="180" />
+        <el-table-column prop="outcome" :label="t('mails.col.status')" width="180" />
+        <el-table-column prop="mailId" label="mailId" width="180" />
+        <el-table-column prop="message" :label="t('mails.resultMessage')" min-width="240" />
+      </el-table>
+
+      <el-descriptions v-else-if="reply?.broadcastId" :column="2" border style="margin-top: 12px">
+        <el-descriptions-item label="broadcastId">
+          <span class="mono">{{ reply.broadcastId }}</span>
         </el-descriptions-item>
-        <el-descriptions-item :label="t('mails.recipient')">{{ reply.userId }}</el-descriptions-item>
-        <el-descriptions-item :label="t('mails.type')">{{ reply.type }}</el-descriptions-item>
-        <el-descriptions-item :label="t('mails.attachments')">{{ attachmentsText(reply.attachments) }}</el-descriptions-item>
-        <el-descriptions-item :label="t('mails.operator')">{{ reply.operator }}</el-descriptions-item>
-        <el-descriptions-item :label="t('mails.createdAt')">{{ formatMs(reply.createdAtMs) }}</el-descriptions-item>
+        <el-descriptions-item :label="t('mails.col.status')">{{ reply.status }}</el-descriptions-item>
+        <el-descriptions-item :label="t('mails.scopeType')">{{ reply.scopeType }} {{ reply.scopeId || "" }}</el-descriptions-item>
+        <el-descriptions-item :label="t('mails.frozenZones')">{{ reply.originZoneIds?.join(",") || "ALL" }}</el-descriptions-item>
+        <el-descriptions-item :label="t('mails.includeFuture')">{{ reply.includeFuture }}</el-descriptions-item>
         <el-descriptions-item :label="t('mails.expireAtLabel')">{{ formatMs(reply.expireAtMs) }}</el-descriptions-item>
-        <el-descriptions-item :label="t('mails.reasonLabel')">{{ reply.reason }}</el-descriptions-item>
       </el-descriptions>
+      <el-button v-if="reply?.broadcastId && !reply.terminated" type="danger" plain
+                 style="margin-top: 12px" @click="terminateBroadcast">
+        {{ t("mails.terminate") }}
+      </el-button>
     </el-card>
 
     <el-card shadow="never" class="panel">
@@ -353,7 +471,8 @@ async function withdraw(mail) {
             <el-tooltip v-if="row.type === 'SYSTEM'" :content="t('mails.withdrawSystemTip')" placement="top">
               <el-button size="small" disabled>{{ t("mails.withdraw") }}</el-button>
             </el-tooltip>
-            <el-tooltip v-else-if="row.claimedAtMs" :content="t('mails.withdrawClaimedTip')" placement="top">
+            <el-tooltip v-else-if="row.deliveryStatus !== 'PENDING'"
+                        :content="t('mails.withdrawDeliveredTip')" placement="top">
               <el-button size="small" disabled>{{ t("mails.withdraw") }}</el-button>
             </el-tooltip>
             <el-button v-else size="small" type="danger" plain @click="withdraw(row)">

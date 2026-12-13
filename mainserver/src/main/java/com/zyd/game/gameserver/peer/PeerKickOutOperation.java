@@ -86,11 +86,9 @@ public final class PeerKickOutOperation {
      * @param expectedToken 期望口令；空串 = 不校验
      */
     public static void register(Target target, String expectedToken) {
-        // 本契约只有一个操作，所以逐个登记不会破坏「要么全上、要么全不上」——
-        // 将来加方法时要改用 registerContract 或其等价的事前冲突检查。
-        for (Map.Entry<String, PeerCallHandler> entry : bind(target, expectedToken).entrySet()) {
-            PeerOperations.register(entry.getKey(), entry.getValue());
-        }
+        // 整表登记：契约以后多出方法时，只要有一个操作名与别的模块冲突，就一个都不登记
+        //（逐个登记会留下「登记了一半」的状态，而服务启动之后撤不回来）。
+        PeerOperations.registerAll(bind(target, expectedToken));
     }
 
     /** 绑定出处理器表（包内可见：用例要能测口令，而不碰进程级的 {@link PeerOperations}）。 */

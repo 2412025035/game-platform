@@ -18,10 +18,10 @@ import com.zyd.game.misc.storage.snapshot.SnapshotStore;
  * 失败时会同时有十几个可能原因。这里只装三样东西：{@code ItemStoreConfig}、
  * {@code PeerItemSnapshotOperation}、{@code PeerService} —— 出问题时能一眼看出是哪一样。
  *
- * <p><b>它不证明什么</b>：本探针<b>不经过</b> {@code EngineRuntimeExtension} 的装配，
+ * <p><b>它不证明什么</b>：本探针<b>不经过</b> {@code ItemStoreExtension} / {@code PeerExtension} 的装配，
  * 所以它证明的是「契约 + 编解码 + 业务实现 + 互调层 + 真实库」这条链，
- * 而不是「引擎级组合根把它装对了」。后者的证据是 {@code EngineRuntimeExtension} 里
- * {@code registerUserItemOperation} 那段代码本身，以及全量构建。
+ * 而不是「引擎级组合根把它装对了」。后者的证据是 {@code ItemStoreExtension} 的物品装配与
+ * {@code PeerExtension} 的操作登记，以及全量构建。
  *
  * <h2>需要的系统属性</h2>
  * <ul>
@@ -80,7 +80,7 @@ public final class ItemSnapshotPeerProbe {
         Optional<ItemStoreConfig> store = ItemStoreConfig.loadConfigured();
         System.out.println("PROBE_STORE configured=" + store.isPresent());
 
-        // 与 EngineRuntimeExtension 的装配同源：快照仓储包一层 SnapshotStore 缓存后才是 ItemStore。
+        // 与 ItemStoreExtension 的装配同源：快照仓储包一层 SnapshotStore 缓存后才是 ItemStore。
         SnapshotItemStore itemStore = store
                 .map(config -> new SnapshotItemStore(
                         new SnapshotStore<Long, ItemSnapshot>("user_item", config.snapshotSource())))

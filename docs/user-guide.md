@@ -817,7 +817,7 @@ actor 支持**观测驱动的 lane 窗口自动扩容**（类型覆写 `ActorTyp
 | 系统属性 | `-Dcom.zyd.game.mailStoreConfigPath=<文件>`，或 `msConfig.xml` 的 `MailStoreConfigPath`；**不设 = 不启用邮箱** |
 | 文件内容 | 生产固定按区号前缀落 `user_z<originZoneId>`，`url` 可省（路由与实例地址来自资源库）；单库（测试）模式 `url` 必填。`user` / `password` / `driver` 可选（与物品库同一份解析口径）；配了但文件不存在、缺 `url`（单库）、写了已退出的 `routingMode` = **启动失败** |
 | 还要什么 | 物品写服务必须可用（物品库 `-Dcom.zyd.game.itemStoreConfigPath` + JSONL 配置）——领取要发物品，缺它邮箱装配不上，启动日志写原因 |
-| 判据 | 启动日志 `<EngineRuntimeExtension> 邮箱已启用（玩家侧 cmd 90_2_0 / 90_2_1 / 90_2_2 …）` |
+| 判据 | 启动日志 `<MailboxExtension> 邮箱已启用（玩家侧 cmd 90_2_0 / 90_2_1 / 90_2_2 …）` |
 
 **投递（运维步骤，2026-12-03 起）**：GM 只写 outbox，邮件不会自己出现在玩家邮箱里。
 由离线 CLI 按 `userId → 原始区号 → user_z*` 落到分片，默认 **dry-run**（不写任何一行）：
@@ -1044,7 +1044,7 @@ java -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 -cp <ops-toolkit classpath>
 
 没有该单元的归属记录时放行，与接入前一致。
 
-启动日志对应一行：`<EngineRuntimeExtension> 归属快照已启动：source=resource-lease localNodeId=… refreshMs=30000`
+启动日志对应一行：`<PlacementExtension> 归属快照已启动：source=resource-lease localNodeId=… refreshMs=2000`
 （资源库不可用时是 `source=static`）。P1a 起被登录/写闸消费，但仍不写状态。
 如果这行是 ERROR，路由与闸门会回落到静态口径，行为与接入前一致。
 

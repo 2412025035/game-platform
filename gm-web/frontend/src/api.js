@@ -202,6 +202,22 @@ export const api = {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   }),
+  sendDirectMail: (body) => request("/api/gm/mails/direct", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  }),
+  sendBroadcastMail: (body) => request("/api/gm/mails/broadcasts", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  }),
+  terminateBroadcast: (broadcastId) => request(
+    "/api/gm/mails/broadcasts/" + encodeURIComponent(broadcastId) + "/terminate",
+    { method: "POST" },
+  ),
+  mailZones: () => request("/api/gm/mails/broadcasts/zones"),
+  mailUnits: () => request("/api/gm/mails/broadcasts/units"),
   withdrawMail: (outboxId) =>
     request("/api/gm/mails/" + encodeURIComponent(outboxId) + "/withdraw", { method: "POST" }),
   configTables: () => request("/api/gm/config-tables"),

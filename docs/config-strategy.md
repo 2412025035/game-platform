@@ -1173,7 +1173,7 @@ public record LoadedTable<T>(String tableName, List<T> rows, Map<String, T> byKe
 3. ✅ 建 `config-schema` 与 `config-export`（按 §14.5 的顺序，2026-11-26 完成）。
 4. ✅ 建 `export/README.md` 登记表（工作簿 → 产物 → id 段 → owner → 父键，2026-11-26 完成）。
 5. ✅ 读侧目标形状 + 前两张表（`currency` / `stuff`）+ 物品定义桥 `JsonlItemCatalog`（2026-11-26，见 §14.4）。
-6. ✅ `UserItemService` 的生产装配（2026-11-26）：`UserItemRuntime` 由 `EngineRuntimeExtension`
+6. ✅ `UserItemService` 的生产装配（2026-11-26）：`UserItemRuntime` 由 `ItemStoreExtension`
    装配与拆除；**可用 = 物品库已配置 且 JSONL 配置已装载**，缺哪个写进启动日志。
    写入口已于 2026-11-27 开放（ITEM04）：可用时登记互调操作 `user.item.grant`，
    见 `generic-item-system-2026-11-24.md` 的 ITEM03/04。

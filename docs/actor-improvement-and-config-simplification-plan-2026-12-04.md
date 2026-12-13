@@ -349,13 +349,13 @@ mvn -B -o -pl actor-virtual,actor-pool,engine,windowbench clean install
 
 执行 AI 完成全部阶段后，逐条核对以下判据，全部通过方可视为交付完成：
 
-- [ ] `actor-virtual` 与 `actor-pool` 均通过 `mvn -B -o -pl actor-virtual,actor-pool clean install`（确认 `default-test`、`observation-enabled-test`、`javadoc:jar` 全部执行且 0 失败）。
-- [ ] `ActorParityWithVirtualTest` 通过，无未登记分叉、无已同步但残留的过时登记。
-- [ ] `ActorPublicApiSurfaceTest` 与 `ActorRuntimeConfigUnknownKeyTest` 在两模块均通过。
-- [ ] `engine` 与 `windowbench` 通过 `mvn -B -o -pl engine,windowbench clean install`（特别确认 `ActorRuntimeBudgetTest` 与 `BenchExecutorConfigTest` 通过）。
-- [ ] 至少执行一次全聚合验证 `mvn -B -o test`（或 `install`），确认下游 `mainserver` / `engine-demo` 无编译或测试回归。
-- [ ] Phase 3 的 `ActorThroughputBench` 改造前后对比数据已落盘至 `platform-results/`。
-- [ ] 新增 `.java` 注释与代码不含 `synchronized`、不含 Markdown 语法、中文不含 ASCII 引号。
+- [x] `actor-virtual` 与 `actor-pool` 均通过 `mvn -B -o -pl actor-virtual,actor-pool clean install`（确认 `default-test`、`observation-enabled-test`、`javadoc:jar` 全部执行且 0 失败）。**2026-12-13 最终源码以非离线等价命令 `mvn -B -pl actor-virtual,actor-pool,engine,windowbench clean install` 复跑成功**：virtual 216、pool 226，两个 surefire execution 与 javadoc 均执行；此前离线验收已通过。
+- [x] `ActorParityWithVirtualTest` 通过，无未登记分叉、无已同步但残留的过时登记。
+- [x] `ActorPublicApiSurfaceTest` 与 `ActorRuntimeConfigUnknownKeyTest` 在两模块均通过。
+- [x] `engine` 与 `windowbench` 通过 `mvn -B -o -pl engine,windowbench clean install`（特别确认 `ActorRuntimeBudgetTest` 与 `BenchExecutorConfigTest` 通过）。**2026-12-13 最终联合 `clean install` 复跑成功**：engine 384（0 失败、2 跳过）、windowbench 323 + 10（0 失败、10 跳过），上述两个重点用例分别为 1 条、7 条全绿，javadoc 生成。
+- [ ] 至少执行一次全聚合验证 `mvn -B -o test`（或 `install`），确认下游 `mainserver` / `engine-demo` 无编译或测试回归。**命令已执行，但当前工作树未达到全聚合零失败**：2026-12-13 12:46 在并行邮件 WIP 的 `misc` 主源码编译处停止（`JdbcMailBroadcastStore.java:72`：`Tx` 不能传给 `SqlExecutor`）；此前 reactor 中 `server-rpc` 的 `WarZoneDualJvmTest` 在全量下反复出现子进程超时、单独复跑通过。14:20 复跑已越过该编译错误且 `server-rpc` 251 条全绿，但 mainserver 1136 条中 `ShardRoutingExplicitnessTest` 因并行邮件广播的 `MailBroadcastConfig` 未显式传路由而失败 1 条；mainserver 此前另有 1097 条全绿记录，engine-demo 13:22 复跑 17 条全绿。详见末尾「最终验收补记」与 `platform-results/2026-12-13_actor-plan-acceptance/README.md`。
+- [x] Phase 3 的 `ActorThroughputBench` 改造前后对比数据已落盘至 `platform-results/`。本次落盘 `platform-results/2026-12-13_actor-plan-acceptance/`；基线为 `6d2bc2c`，不是仅队列替换前的单变量基线。
+- [x] 新增 `.java` 注释与代码不含 `synchronized`、不含 Markdown 语法、中文不含 ASCII 引号。按本批 Actor 改动的新增行扫描：无代码级 `synchronized`、无 Markdown 注释；6 处中文叙述 ASCII 引号已改为全角，XML/Java 示例中的代码字面量保留。
 
 ---
 
@@ -607,7 +607,7 @@ parity 全绿；javadoc 生成。
 - `mainserver/observation/ActorPermitExpansionLogConfig`：读 `-Dcom.zyd.game.permitExpansionLogConfigPath`，
   建自己的池（不复用玩家分片池）、注册 `ActorRuntimeMonitor.setPermitExpansionListener(...)`；
   未配置时**不落库**，配错（缺 url / 未知键）**启动失败**。
-- 接线：`EngineRuntimeExtension.startPermitExpansionLog()`（最后装）、`destroy()` 里最先拆。
+- 接线：`PermitExpansionLogExtension.init()` 装配（不依赖其它运行时，yaml 中排在业务模块之间）、`destroy()` 里关闭。
 
 **读取侧（GM，只读）**
 - `gm/actorpermit`：`GET /api/gm/actor-permits/expansions`，参数规范化在
@@ -670,5 +670,28 @@ misc 的 `javadoc:jar` 通过。
 - 构建环境：父 POM 的 `maven-compiler-plugin` 从 3.13.0 升到 **3.15.0**。3.13.0 的
   `ModuleInfoTransformer` 内置 ASM 不识别 JDK 25（major 69），`clean` 重编必失败；3.15.0 可正常执行。
 
-未做：原 Phase 4.3 的队列替换此前已完成并保留；本轮没有重新跑吞吐基准（仅配置/工具迁移，
-未改调度算法或邮箱队列），也没有把历史附录中的旧窗口数字改写成当前实测。
+未做：原 Phase 4.3 的队列替换此前已完成并保留；本批配置/工具迁移没有主动改调度算法或邮箱队列，
+也没有把历史附录中的旧窗口数字改写成当前实测。
+
+### 最终验收补记（2026-12-13 14:00）
+
+- 联合 `mvn -B -pl actor-virtual,actor-pool,engine,windowbench clean install` **EXIT=0**：
+  actor-virtual 201 + 15、actor-pool 211 + 15、engine 384、windowbench 323 + 10；
+  `ActorRuntimeBudgetTest`、`BenchExecutorConfigTest`、parity、公开 API、未知键与 javadoc 均通过。
+- 收尾时发现 `ActorPassivationSemanticsTest` 的首次 passivation 请求存在测试时序窗口：
+  初始化任务的 latch 在任务体内归零，而 `running` 尚未完成时间片收尾，生产接口此时按语义返回 `false`
+  让调用方稍后重试。两模块已把该首次请求改为最多 10 秒的同样重试；没有放宽后续状态断言。
+  定向复跑与最终两套完整套件均通过。
+- 吞吐与内存已补测并落盘 `platform-results/2026-12-13_actor-plan-acceptance/`。
+  同次交替测量的 spread/single/manager 受机器与并行工作影响波动很大，**只能记为未见稳定回退，
+  不能记为性能提升**。10 万空邮箱两次测量均为：`LinkedBlockingQueue` 59,167,904 B →
+  `ArrayDeque` 49,521,408 B，整实例堆增量减少 16.3%。
+- **全聚合项仍未达到零失败**：14:20 左右再次执行 `mvn -B test` 时，`misc` 已越过此前的
+  `JdbcMailBroadcastStore` 类型错误，`server-rpc` **251 条全绿**（本轮双 JVM 战区用例通过）；
+  `mainserver` **1136 条中仅 1 条失败、30 跳过**：`ShardRoutingExplicitnessTest` 指出新增
+  `MailBroadcastConfig.java` 的 `UserDAO.selectUserData(...)` 未显式传路由。该失败仍属并行邮件广播 WIP，
+  与 Actor 无关；reactor 因此在 mainserver 停止，后续 ops/GM/登录未在该轮执行。
+  此前 `server-rpc` 双 JVM 用例在全量 reactor 下的超时记录继续保留为独立稳定性风险。
+  因此 §6 第 5 项保留未勾选，待邮件路由调用修正后再执行一次全聚合。
+- 同日并行提交 `22e7c33` 收录了上述 passivation 测试时序修正及其他账号/邮件改动；
+  本任务没有创建提交。最终工作树仍有其他并行 WIP，测试数字均按执行时间与当时源码状态区分。

@@ -162,7 +162,7 @@ VALUES (?,?,?,?,?), (?,?,?,?,?)     -- 唯一键 (CommandId, ItemType, DefineId)
 判重 → 余额 → 流水 → 命令记录（只记成功），12 条服务层用例。
 **写缓存 + 定时批量刷库已接运行期**：`BufferedItemStore` / `BufferedItemAuditStore` /
 `BufferedItemCommandRecordStore` 攒内存，`ItemWriteBuffer.flush()` 按「余额 → 命令记录 → 流水」
-批量写，`EngineRuntimeExtension` 按间隔批量刷（14 条用例）。
+批量写，`ItemStoreExtension` 按间隔批量刷（14 条用例）。
 节奏自 2026-11-29 起由通用抽象 `misc.writebehind` 管理：固定 200ms 节拍 + 运营参数
 `item.flushIntervalMs`（默认 1000ms、可热改）；关服时 8 秒预算内重试排空，
 仍失败则落盘兜底并在下次启动补写（见 `docs/user-guide.md` 与

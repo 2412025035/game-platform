@@ -468,7 +468,7 @@ A5 可与 A1 同批。在 A2 落地前，§4.2 的溢出策略表仍属**设计*
 > 与 `ItemAuditStore`（`record`，表 `user_item_ledger`）；余额仍由 `ItemStore` 写。
 > 性能方向（用户定）：**优先写缓存 + 定时批量刷库** —— 已实现（`BufferedItemStore` /
 > `BufferedItemCommandRecordStore` / `BufferedItemAuditStore` + `ItemWriteBuffer`，
-> `EngineRuntimeExtension` 按间隔批量刷；节奏自 2026-11-29 起由通用抽象 `misc.writebehind` 管理，
+> `ItemStoreExtension` 按间隔批量刷；节奏自 2026-11-29 起由通用抽象 `misc.writebehind` 管理，
 > 间隔是运营参数 `item.flushIntervalMs`，默认 1000ms、可热改；关服重试排空 + 落盘兜底）。
 > **2026-12-11 注**：这段描述的 `BufferedItemStore` / `ItemWriteBuffer` 已随 2026-12-03 的写路径变更删除；
 > 现在是 `SnapshotItemStore`（缓存权威）+ `ItemFlushTarget`（按间隔整行绝对值写回，顺序 余额 → 命令记录 → 流水），

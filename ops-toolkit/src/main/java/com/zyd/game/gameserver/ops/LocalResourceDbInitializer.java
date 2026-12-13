@@ -327,7 +327,8 @@ public final class LocalResourceDbInitializer {
         rejectColumn(connection, "zoneconfig", "HostPort4MainServer");
         rejectColumn(connection, "zoneunit", "UserIdRanges");
 
-        String[] playerTables = {"user_item", "user_item_ledger", "user_item_command", "user_mail"};
+        String[] playerTables = {"user_item", "user_item_ledger", "user_item_command", "user_mail",
+                "user_mail_seq", "mail_broadcast_state"};
         List<String> missingPlayer = new ArrayList<String>();
         for (String table : playerTables) {
             if (!tableExists(connection, playerDb, table)) {

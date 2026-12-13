@@ -37,6 +37,8 @@ public final class MailboxRuntime {
 
     private static volatile MailboxService service;
 
+    private static volatile BroadcastMailboxService broadcastService;
+
     private static volatile String disabledReason = DEFAULT_DISABLED_REASON;
 
     private MailboxRuntime() {
@@ -72,9 +74,19 @@ public final class MailboxRuntime {
         }
     }
 
+    /** 安装广播模板读侧；失败时不影响普通邮件。 */
+    public static void installBroadcast(BroadcastMailboxService broadcast) {
+        broadcastService = broadcast;
+    }
+
+    public static Optional<BroadcastMailboxService> broadcastService() {
+        return Optional.ofNullable(broadcastService);
+    }
+
     /** 拆除（幂等）。 */
     public static void uninstall() {
         service = null;
+        broadcastService = null;
         disabledReason = DEFAULT_DISABLED_REASON;
     }
 

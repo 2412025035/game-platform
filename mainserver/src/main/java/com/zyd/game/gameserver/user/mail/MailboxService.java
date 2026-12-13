@@ -126,6 +126,11 @@ public final class MailboxService {
      * <p>见 {@link SerialRunner} 的说明：从会话 lane 内部往同一 lane 投递并等待会自我阻塞，
      * 所以这里先用 {@code UserSerialDispatch.actorAvailable()} 分辨两种情况。
      */
+    /** 组合根与广播领取共用同一套用户串行化语义。 */
+    public static SerialRunner defaultSerialRunnerForExtension() {
+        return defaultSerialRunner();
+    }
+
     static SerialRunner defaultSerialRunner() {
         return (userId, work) -> com.zyd.game.gameserver.user.UserSerialDispatch.actorAvailable()
                 ? com.zyd.game.gameserver.user.item.UserItemWriteGate.DEFAULT.call(userId, work::get)

@@ -91,11 +91,21 @@ public final class MailListeners {
             return;
         }
         MailboxService service = mailbox.get();
-        List<Mail> mails = service.inbox(user.getId(), readLimit(requestMsg));
+        int limit = readLimit(requestMsg);
+        List<Mail> mails = service.inbox(user.getId(), limit);
         int unclaimed = service.unclaimedCount(user.getId());
+        String broadcastStatus = "";
+        var broadcast = MailboxRuntime.broadcastService();
+        if (broadcast.isPresent()) {
+            BroadcastMailboxService.Inbox merged = broadcast.get()
+                    .inbox(user.getId(), mails, unclaimed, limit);
+            mails = merged.mails();
+            unclaimed = merged.unclaimed();
+            broadcastStatus = " " + merged.status();
+        }
         response.putList("mails", toEntries(mails, service.nowMs()));
         response.putInt("unclaimed", unclaimed);
-        response.putString("status", "mails=" + mails.size() + " unclaimed=" + unclaimed);
+        response.putString("status", "mails=" + mails.size() + " unclaimed=" + unclaimed + broadcastStatus);
         send(cmd, response, session);
     }
 
@@ -118,11 +128,21 @@ public final class MailListeners {
         MailboxService service = mailbox.get();
         int updated = 0;
         for (long mailId : readMailIds(requestMsg)) {
-            if (service.markRead(user.getId(), mailId)) {
+            if (BroadcastMailboxService.isBroadcastId(mailId)) {
+                if (MailboxRuntime.broadcastService()
+                        .map(b -> b.markRead(user.getId(), BroadcastMailboxService.broadcastIdOf(mailId)))
+                        .orElse(false)) {
+                    updated++;
+                }
+            } else if (service.markRead(user.getId(), mailId)) {
                 updated++;
             }
         }
         int unclaimed = service.unclaimedCount(user.getId());
+        var broadcastForCount = MailboxRuntime.broadcastService();
+        if (broadcastForCount.isPresent()) {
+            unclaimed += broadcastForCount.get().unclaimedCount(user.getId()).orElse(0);
+        }
         response.putInt("updated", updated);
         response.putInt("unclaimed", unclaimed);
         response.putString("status", "updated=" + updated + " unclaimed=" + unclaimed);
@@ -154,7 +174,17 @@ public final class MailListeners {
         long mailId = requestMsg.getLong("mailId");
         MailboxService.ClaimResult result;
         try {
-            result = mailbox.get().claim(user.getId(), mailId);
+            if (BroadcastMailboxService.isBroadcastId(mailId)) {
+                var broadcasts = MailboxRuntime.broadcastService();
+                if (broadcasts.isEmpty()) {
+                    result = MailboxService.ClaimResult.of(MailboxService.ClaimOutcome.NOT_FOUND);
+                } else {
+                    result = broadcasts.get().claim(user.getId(),
+                            BroadcastMailboxService.broadcastIdOf(mailId));
+                }
+            } else {
+                result = mailbox.get().claim(user.getId(), mailId);
+            }
         } catch (ItemWriteUnknownException e) {
             // 投给用户 Actor 超时：可能已经发过。不换身份重试（那会发两次），只让客户端稍后按同一封邮件再点。
             EngineLogger.defaultLog.warn("<MailListeners> 领取结果未知（等用户串行上下文超时），"

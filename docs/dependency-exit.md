@@ -431,7 +431,7 @@ GM 工具发的是**引擎 admin 通道**（`AdminRequest`），而 `reload_prot
 | `PeerReloadOperation` | 入站操作 `reload.config`：口令 → `requestId` → 去重 → **指纹比对** → 刷新 → `kick=true` 时再踢；**不转发** |
 | `ReloadBroadcastRuntime` | 进程级持有者（`install` / `current` / `uninstall`），理由同 `CrossServerRuntime`：GM 处理器拿不到扩展实例 |
 | `ConfigFingerprint`（`config` 包） | 把三份已加载快照压成一行 `common=… packageState=… gameplay=…`（每段 SHA-256 前 16 hex） |
-| `EngineRuntimeExtension` | `startPeerService()` 里**先登记操作再起服务**（服务定义在启动时固定，之后登记只会让对端看到 `UNSUPPORTED`）；`stopPeerService()` 里先 `uninstall()` |
+| `PeerExtension` | `init()` 里**先登记操作再起服务**（服务定义在启动时固定，之后登记只会让对端看到 `UNSUPPORTED`）；`destroy()` 里先 `UserCallRuntime` / `ReloadBroadcastRuntime.uninstall()` 再关服务 |
 
 **版本比对为什么用「内容指纹」而不是「版本号」**：两张既有配置表（`CommonConfig` / `PackageStateConfig`）
 **没有版本列**，玩法配置虽有版本但只覆盖它自己。用版本号只能覆盖三分之一，剩下两张表改了

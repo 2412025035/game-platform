@@ -210,7 +210,7 @@ main ERROR appender RollingFile has no parameter that matches element ThresholdF
 
 **改造方向（待确认后再动）**：拆成两件事 —— 进程内重复 start 用对象状态判断；
 端口独占交给 bind 失败（或对端口做一次真实 bind 探测）。工作区目录只用来放 `pid.txt` / `port.txt` 这类**状态文件**，
-不再承担「互斥」职责。改动会触及 `EngineRuntimeExtension` / 组合根 / `ops-toolkit` 探针，需要重跑
+不再承担「互斥」职责。改动会触及 `UserExtension` / 各业务 Extension / `ops-toolkit` 探针，需要重跑
 `ServerLauncherProbe` → `LAUNCHER_OK`。
 
 ### 7.2 `behaviorLog` 通道还没有真实写入点

@@ -3,9 +3,11 @@
 > 任务书 `platform-refactor-plan.md` 的 RPC04 原文是：「用户/区服有类型命令替换 RMI 事件与
 > SerializableRunnable」。本文先把**现状核对**做完，再给出契约设计与迁移顺序。
 >
-> **状态（2026-12-13 核对）**：第一条链路（GM 跨进程踢人）已于 2026-11-23/24 落地，见 §6–§8；
-> **当前施工计划见 §9**。§1–§8 中与代码不符的表述已于 2026-12-13 就地修正，被取代的旧实现
-> 在原位置标明「已被取代」，不另起互相矛盾的章节。
+> **状态（2026-12-13）**：本文档的施工项已**全部完成**。第一条链路（GM 跨进程踢人）于 2026-11-23/24 落地，
+> 见 §6–§8；§9 列出的后续施工项（文档对账、进程内整理、通用按用户调用、口令校验收敛、去重表边界、操作登记）
+> 于 2026-12-13 完成，各项的记录与验证结果见 §8.7–§8.9 与 §9.3。§1–§8 中与代码不符的表述已就地修正，
+> 被取代的旧实现在原位置标明「已被取代」，不另起互相矛盾的章节。
+> 以后新增按用户操作，按 §8.8 的四步接入，不需要再改本文档的设计。
 
 ## 1. 结论先说
 
@@ -322,7 +324,9 @@ B 侧 `已踢下线` + `LAUNCHER_TARGET_KICK_CLOSED true`；离线 id → `noRou
 `sloc_`，于是被判成 `UNKNOWN_LOCATION` —— 看起来像读取坏了，其实是目标不在线。跨调用编排要给足
 保持时间（本次 300 秒），或两个进程放同一次调用里启动。
 
-### 8.6 仍未做
+### 8.6 不在本文施工范围内的三项
+
+这三项不是 RPC04 的待办：第 1 项有专门的文档，第 3 项目前没有需求，第 2 项在接入时处理。
 
 1. **不可丢操作**（发奖/补偿）：必须先有持久化与业务幂等，见
    `platform-refactor-plan-12-extension-roadmap.md` §12.2。
@@ -411,10 +415,13 @@ B 侧 `已踢下线` + `LAUNCHER_TARGET_KICK_CLOSED true`；离线 id → `noRou
 （口令两侧空白不算、纯空白等于没配口令）。把 `require` 里的比对改成恒通过后，有 5 条用例变红
 （配置刷新 2 条、`TokenGuard` 2 条、踢人 1 条）。
 
-**验证方式的说明**：这一步完成时，`mainserver` 整体编译因仓库中同时进行的邮件与资源配置相关改动而失败
-（报错的是 `ResourceDbConfigLoader`、`MailboxService`、`ShardedMailboxStore`，均不在本次改动内）。
-所以这次是把本次改动的 8 个主代码文件单独编译，再把相关用例单独运行：共 11 个用例类、96 条全部通过。
-整体构建与全量用例需要等那边的改动完成后重跑，目前**没有**本次改动之后的 `mainserver` 全量结果。
+**验证方式的说明**：收敛到 7 个操作时，`mainserver` 整体编译因仓库中同时进行的邮件与资源配置相关改动而失败
+（报错的是 `ResourceDbConfigLoader`、`MailboxService`、`ShardedMailboxStore`，均不在本次改动内），
+所以当时是把改动的 8 个主代码文件单独编译，再单独运行相关用例（11 个用例类、96 条全部通过）。
+
+配置刷新并入之后，整体构建已恢复，`mainserver` 全量结果：1132 条，0 失败、0 错误、30 跳过。
+由于本地仓库里的 `misc` 还是旧版本，单独构建 `mainserver` 会编译失败，
+要用 `mvn -B -o -pl mainserver -am test` 带上游模块从源码一起构建。
 
 ## 9. 后续规划（2026-12-13 按代码核对）
 
@@ -431,7 +438,7 @@ B 侧 `已踢下线` + `LAUNCHER_TARGET_KICK_CLOSED true`；离线 id → `noRou
 | 4 | §8.5 路由 | 读 Redis `sloc_` + 手工 `zonePeers=zoneId=host:port` | `ZoneUserCallRouter` 改为「userId → 区号 → 合服单元 → nodeId → `nodeconfig.peerHostPort`」四步推导，归属快照优先；配置里的 `peers` 现在只是解析不出位置时的 `fallbackPeers` |
 | 5 | §8.3 / §8.5 原因码 | `NO_ROUTE` / `USER_OFFLINE` | 另有 `UNKNOWN_LOCATION`（不知道属于哪个单元）、`NOT_OWNER`（单元已被栅栏 / 无主） |
 | 6 | §6 / §8.3 接线位置 | `EngineRuntimeExtension.startPeerService()` | 已迁到 `PeerExtension.init()`（见 `engine-runtime-extension-split-plan-2026-12-12.md`） |
-| 7 | §8.4 / §8.5 证据 | 「两进程现场输出当时没有落盘」 | `platform-results/2026-11-24_rpc04-outbound/` 下已有 `07-two-proc-*`、`08-two-proc-*`、`11-zone-routing-*`、`12-zone-routing-*` 四份日志（**文件存在，内容本次未核对**） |
+| 7 | §8.4 / §8.5 证据 | 「两进程现场输出当时没有落盘」 | `platform-results/2026-11-24_rpc04-outbound/` 下已有 `07-two-proc-*`、`08-two-proc-*`、`11-zone-routing-*`、`12-zone-routing-*` 四份日志（2026-12-13 已核对，四份里都有通过标记） |
 | 8 | §5「下一步」与 §8.6 | 下一条操作待选；`UserCallContract` 只需管踢人 | 互调面上按操作名前缀分 5 组，共 9 个契约接口、9 个契约处理器（另有不经契约接口的配置刷新广播 `reload.config`），见 §9.2；本文最初只登记了其中 1 个 |
 
 处理状态（2026-12-13）：第 1–8 项已全部处理（第 8 项由 §9.2 补登），本表保留作对照。
@@ -445,22 +452,53 @@ B 侧 `已踢下线` + `LAUNCHER_TARGET_KICK_CLOSED true`；离线 id → `noRou
 | `account.resolveOrCreate` | `user.account.PeerAccountResolveOperation` | 校验 | 可以。重复调用返回同一个账号 id | 渠道映射、账号行、账号数据行都写入后返回 | 数据库主键（渠道 + 第三方账号）；没有幂等键 | 数据库。账号行缺失时，下次调用会补齐 |
 | `account.authIdCard` | `user.account.PeerAuthIdCardOperation` | 校验 | 可以。已实名的账号再调用回 `ALREADY_AUTHENTICATED`，不覆盖 | 身份证写入账号表后回 `OK` | 查账号表里是否已有实名；没有幂等键 | 数据库。写入成功之前，每次重发都会再调一次第三方核验 |
 | `user.item.snapshot` | `user.item.PeerItemSnapshotOperation` | 校验 | 可以，只读不写 | 返回快照即结束；读的是所有者内存或已落库的值，应答的 `source` 字段标明是哪一种 | 不需要 | 不写任何数据 |
-| `user.item.grant` | `user.item.PeerItemGrantOperation` | 校验；只在物品写服务可用时登记 | 按**原 `commandId`** 重发。同键不同内容回 `REJECTED/COMMAND_CONFLICT`。`FAILED` 表示结果未知，要按原 `commandId` 重查，不能换号重发 | 玩家在线：`COMMITTED` 表示已在内存中生效，**尚未落库**，进程崩溃最多丢约 1.2 秒内的变更。玩家离线：`COMMITTED` 加 `MAILED` 表示邮件已入库，等玩家领取 | 在线：物品写服务按 `commandId` 判重（服务内部的实现，本表没有逐行核对）。离线：邮件表的唯一键（用户 + 来源命令号） | 在线：库存由游戏服按自己的节奏批量落库。离线：邮件表 |
+| `user.item.grant` | `user.item.PeerItemGrantOperation` | 校验；只在物品写服务可用时登记 | 按**原 `commandId`** 重发。同键不同内容回 `REJECTED/COMMAND_CONFLICT`。`FAILED` 表示结果未知，要按原 `commandId` 重查，不能换号重发 | 玩家在线：`COMMITTED` 表示已在内存中生效，**尚未落库**，进程崩溃最多丢约 1.2 秒内的变更。玩家离线：`COMMITTED` 加 `MAILED` 表示邮件已入库，等玩家领取 | 在线：物品写服务按 `commandId` 查命令记录，内容相同就返回上次的结论，内容不同回 `COMMAND_CONFLICT`。离线：邮件表的唯一键（用户 + 来源命令号），内容不同会抛异常 | 在线：库存由游戏服按自己的节奏批量落库。离线：邮件表 |
 | `user.item.exchange` | `user.item.PeerItemExchangeOperation` | 校验；只在物品写服务可用时登记 | 按**原 `exchangeId`** 重发。只扣未发（`DEDUCTED_ONLY`）时必须用同一个 `exchangeId` 重发，不会重复扣；同键不同内容回 `CONFLICT`；`NEEDS_RECONCILE` 表示要人工对账 | 扣减与发放都完成后回 `COMPLETE` | 一笔兑换对应两条命令记录（扣减、发放各一条），用 `exchangeId` 加后缀区分 | 命令记录表 |
-| `user.mail.deliver` | `peer.PeerMailDeliverOperation` | **不校验**（登记时没有传口令） | 按原 `sourceCommandId` 重发；已投递过回 `DUPLICATE`，这是正常结果 | 邮件行写入后返回邮件 id | 邮件表的唯一键（用户 + 来源命令号）；处理器不做内存去重 | 邮件表 |
-| `user.mail.send` | `peer.PeerMailSendOperation` | 校验 | 按原 `sourceCommandId` 重发；已投递过回重复结论 | 邮件行写入后返回邮件 id | 按 `sourceCommandId` 判重（处理器注释的说明，邮箱服务的实现本表没有逐行核对） | 邮件表 |
+| `user.mail.deliver` | `peer.PeerMailDeliverOperation` | **不校验**（登记时没有传口令） | 按原 `sourceCommandId` 重发；已投递过回 `DUPLICATE`，这是正常结果；同键不同内容会抛异常，调用方收到 `FAILED` | 邮件行写入后返回邮件 id | 邮件表的唯一键（用户 + 来源命令号），先查再写；处理器不做内存去重 | 邮件表 |
+| `user.mail.send` | `peer.PeerMailSendOperation` | 校验 | 按原 `sourceCommandId` 重发；已投递过回重复结论；同键不同内容回 `REJECTED/SOURCE_CONFLICT` | 邮件行写入后返回邮件 id | 与 `user.mail.deliver` 相同（邮箱服务按用户 + 来源命令号查重） | 邮件表 |
 
 登记范围（2026-12-13，逐个读处理器代码得出）：
 
 - 上表按操作名前缀分 5 组（`user.call`、`user.mail`、`user.item`、`user`、`account`），共 9 个契约接口、9 个契约处理器。
   本文档只覆盖 `user.call.kickOut` 一行；其余见各自的专项文档（`generic-item-system-2026-11-24.md`、`login-gateway-plan.md`）。
-- §12.1 要求的七项里，本表登记了目标维度（按用户或按账号，见上表操作名）、权限（口令）、可否重试、成功时点、持久化要求。
-  **载荷版本与调用顺序两项没有登记**：代码里没有对应的声明，需要先定下来才能写。
-- **`user.mail.send` 还没有生产入口**：处理器和契约都在，但 `PeerExtension` 没有调用它的登记方法。
+- §12.1 要求的七项里，目标维度（按用户或按账号，见上表操作名）、权限（口令）、可否重试、成功时点、持久化要求在上表；
+  载荷版本与调用顺序见下面两张表。七项都已登记。
+- **`user.mail.send` 已接入启动流程**（2026-12-13 核对时还没有，之后由邮件相关的工作在 `PeerExtension` 里登记）。
+  它不在本文档的施工范围内，本表只登记它的现状。
 - **`user.mail.deliver` 不校验口令**：它是唯一一个登记时不带口令的写操作，邮件可以带物品附件。
-  它的调用方是跨服进程。要不要给它加口令，需要单独决定。
+  这不属于本文档的施工项：它的调用方是跨服进程，而跨服设计（`cross-server-sharding-design-2026-12-07.md` §7.2）
+  只要求通道 B（实时调用）校验口令，通道 A（邮件）没有要求；跨服一侧目前也没有口令配置，调用时不发口令。
+  要给它加口令，需要先在跨服设计里定下来，并在跨服模块里增加配置。在定下来之前，游戏服的口令配置不要套用到它身上，
+  否则配了口令的部署里，跨服发邮件会被全部拒绝。
 - 口令：踢人、账号解析、实名、用户解析、物品三类操作共用一份口令配置（`UserCallConfig.token`），
   由 `TokenGuard` 统一校验（§8.9）；`user.mail.send` 登记时自带口令参数；`user.mail.deliver` 没有（见上一条）。
+
+载荷版本（每个编解码器的第一个字节；规则是「改字段就把版本号加一，两端同时上线」，除特别说明外不兼容旧版本）：
+
+| 操作名 | 请求版本 | 应答版本 |
+|---|---|---|
+| `user.call.kickOut` | 1 | 1 |
+| `user.resolveOrCreate` | 2 | 2 |
+| `account.resolveOrCreate` | 2 | 2 |
+| `account.authIdCard` | 1 | 1 |
+| `user.item.snapshot` | 1 | 2（接收方兼容版本 1） |
+| `user.item.grant` | 1 | 1 |
+| `user.item.exchange` | 1 | 1 |
+| `user.mail.deliver` | 1 | 1 |
+| `user.mail.send` | 1 | 1 |
+
+调用顺序（两次调用先后到达时，会不会互相插队或读到一半的结果）：
+
+| 操作名 | 同一目标的两次调用是否排队 | 依据 |
+|---|---|---|
+| `user.call.kickOut` | 不排队 | 处理器直接调用踢人，不经过玩家的串行执行点；重复踢没有副作用 |
+| `user.resolveOrCreate`、`account.resolveOrCreate` | 不排队 | 并发建号由数据库的唯一键裁决，谁先写入谁生效 |
+| `account.authIdCard` | 不排队 | 以数据库里已有的实名为准，已实名就不覆盖 |
+| `user.item.snapshot` | 不排队 | 只读。读玩家内存时取的是同一刻的完整状态；退到读落库数据时是按物品类型逐个读的，可能跨版本 |
+| `user.item.grant`、`user.item.exchange` | 排队 | 同一玩家的写操作经写闸门串行：在线时交给该玩家的串行执行点，离线时按玩家加锁 |
+| `user.mail.deliver`、`user.mail.send` | 不排队 | 每次调用只插入一行，行与行之间没有先后依赖 |
+
+上面两张表是按代码现状登记的，没有新增代码。
 
 ### 9.3 施工项
 
@@ -472,7 +510,7 @@ B 侧 `已踢下线` + `LAUNCHER_TARGET_KICK_CLOSED true`；离线 id → `noRou
 |---|---|---|
 | P0-1 | 按 §9.1 就地修正 §2 / §3.2 / §3.4 / §6 / §8（§12.5：旧状态就地改，不在文末追加互相矛盾的结论） | **已完成** |
 | P0-2 | 核对 §9.1 第 7 项的四份日志后改写 §8.4 / §8.5 的证据段 | **已完成**：四份日志里都有通过标记 |
-| P0-3 | §9.2 表补齐「可否重试 / 成功时点 / 去重 / 持久化」四列 | **已完成**：9 个处理器逐个读过，表见 §9.2；载荷版本与调用顺序两项没有登记 |
+| P0-3 | §9.2 表补齐「可否重试 / 成功时点 / 去重 / 持久化」四列 | **已完成**：9 个处理器逐个读过，去重的内部实现（物品写服务、邮箱服务）也核对过；§12.1 的七项登记齐，表见 §9.2 |
 | P0-4 | 完成 §4 第 3 项：`mainserver/docs/external-dependencies.md` §2.4.3 六步表逐条标注「已完成 / 已失效」 | **已完成**：该表上方加了逐条状态 |
 | P0-5 | `plan-status.md` 本文档行改为 🚧 并指向 §9 | **已完成** |
 
@@ -548,7 +586,7 @@ B 侧 `已踢下线` + `LAUNCHER_TARGET_KICK_CLOSED true`；离线 id → `noRou
 
 #### P2 按用户操作的地基
 
-**状态（2026-12-13）**：P2-1、P2-2 已完成（见 §8.8、§8.9）；P2-3 等触发条件。
+**状态（2026-12-13）**：P2-1、P2-2、P2-3 全部完成（见 §8.8、§8.9）。
 
 用户的决定：需要的是一种**类似 RPC 的通用调用**，具体操作由业务场景决定。所以本项不再等某一条具体的操作，
 而是把「加一个按用户操作要改投递器」这件事去掉 —— 现在加操作只需要实现一个 `UserCall`（见 §8.8）。
@@ -557,7 +595,17 @@ B 侧 `已踢下线` + `LAUNCHER_TARGET_KICK_CLOSED true`；离线 id → `noRou
 |---|---|---|
 | P2-1 | `UserCallDispatcher` 的 `LocalTarget` / `PeerCaller` / `Outcome` / `kickOut(...)` 全部写死为踢人 | **已完成**：通用入口 `call(userId, UserCall)`，`kickOut` 是它的一个用法；路由与候选询问逻辑不变 |
 | P2-2 | 口令校验在每个 `*Operation.register(token)` 里各写一遍（踢人、账号解析、实名、物品…） | **已完成**：收敛为 `peer.TokenGuard`，口径由 `TokenGuardTest` 守一次，见 §8.9 |
-| P2-3 | `PeerKickOutOperation.register` 逐方法登记，注释写明「将来加方法时要改用 `registerContract` 或等价的事前冲突检查」 | **未做**，触发条件：有人往 `UserCallContract` 里加第二个方法时同步改为 `registerContract`，并加「同操作名重复登记 → 启动失败」用例。新操作另建契约（如 `user.item`）则不需要 |
+| P2-3 | `PeerKickOutOperation.register` 逐方法登记；契约多出一个方法、且其中某个操作名已被别的模块占用时，会出现「登记了一半」，而服务启动之后撤不回来 | **已完成**：新增 `PeerOperations.registerAll(操作名 → 处理器)`，先检查整组再登记；踢人操作改为用它。`PeerOperationsTest` 新增 4 条（整表登记成功、重名时一个都不登记、保留名拒绝、服务启动后拒绝）；去掉重名检查后只有「重名时一个都不登记」1 条变红 |
+
+说明：其它入站操作仍是逐个登记。它们的契约目前都只有一个方法，两种写法的结果相同；
+以后哪个契约多出方法，把登记处的循环换成 `registerAll` 即可。
+
+验证的说明：这一步改完时，仓库里同时进行的邮件广播改动使上游 `misc` 模块编译不过
+（报错的是 `JdbcMailBroadcastStore`，不在本次改动内），所以**没有**这一步之后的 `mainserver` 全量结果。
+这一步是把改动的 3 个文件单独编译，再单独运行 6 个相关用例类（`PeerOperationsTest`、`PeerKickOutOperationTest`、
+`TokenGuardTest`、`PeerReloadOperationTest`、`UserCallDispatcherTest`、`AdminHandler_KickOutUserTest`），
+共 69 条全部通过。等上游恢复可编译后，用 `mvn -B -o -pl mainserver -am test` 重跑一次全量即可；
+在此之前最近一次全量是 1132 条、0 失败（见 §8.9），它不包含这一步的改动。
 
 **约束不变**：通用的是「怎么找到玩家所在的进程、怎么问、怎么汇总」，不是「传任意代码」。
 每个操作仍然是有类型的契约方法 + 手写编解码，两端同时上线（见 §3.1 与 `platform-refactor-plan-12` §12.1）。
@@ -570,7 +618,7 @@ B 侧 `已踢下线` + `LAUNCHER_TARGET_KICK_CLOSED true`；离线 id → `noRou
 | 边界 | 处理前的状况 | 处理 |
 |---|---|---|
 | 不绑定请求内容 | 同一 `requestId` 换了 `userId` 重发，会重放第一次的结论 | **已完成**：记录绑定内容指纹，同键不同内容回 `REQUEST_ID_CONFLICT`；用例已补 |
-| 容量 64、FIFO 淘汰 | 被淘汰的 id 再出现会当「第一次」重新执行；**执行中的占位也会被淘汰** | **已加上报**：`evictions()` 计数，发生淘汰时处理器打 WARN。容量是否可配置仍未定，等第二条操作确定后再议 |
+| 容量 64、FIFO 淘汰 | 被淘汰的 id 再出现会当「第一次」重新执行；**执行中的占位也会被淘汰** | **已加上报**：`evictions()` 计数，发生淘汰时处理器打 WARN。**已定（2026-12-13）：容量保持 64，不做配置项** —— 目前没有线上数据说明 64 不够；等日志里的累计淘汰数明显增长时再加配置 |
 | 不落盘 | 重启后表清空 | 不在本篇做，归 `platform-refactor-plan-12` §12.2 |
 
 **P3 的第一行是 P2 的前置**：这一点已满足，在有副作用的第二条操作上线前不必再为它等待。
@@ -598,8 +646,8 @@ B 侧 `已踢下线` + `LAUNCHER_TARGET_KICK_CLOSED true`；离线 id → `noRou
 
 ### 9.4 顺序与决策点
 
-顺序（2026-12-13 更新）：P0（含 P0-3）、P1、P2-1、P2-2、P3 第 1–2 行、P5 的对账均已完成。
-只剩 P2-3 一项等触发条件，不主动开工（有人往 `UserCallContract` 加第二个方法时改用 `registerContract`）。
+顺序（2026-12-13 更新）：P0、P1、P2、P3 的前两行、P5 的对账均已完成，**§9 的施工项已全部做完**。
+P3 的第三行（去重表不落盘）与 P4（不可丢操作）按定义不在本文范围内，见各自的文档。
 
 已定（用户 2026-12-13）：
 
@@ -609,10 +657,8 @@ B 侧 `已踢下线` + `LAUNCHER_TARGET_KICK_CLOSED true`；离线 id → `noRou
 - 未启用的一组代码与无引用的 `UserOfflineException` 删除 —— 已执行，见 P1 的完成记录第 2 点；
 - 「让另一个进程对某个玩家做某事」按**类似 RPC 的通用调用**提供，具体操作由业务场景决定 —— 已执行，见 §8.8。
 
-待用户决定的一项（补登记时发现，见 §9.2）：`user.mail.deliver` 要不要加口令。它是目前唯一不校验口令的写操作，
-邮件可以带物品附件，调用方是跨服进程。加口令需要跨服一侧同步配置，所以没有自行改动。
-
-除此之外没有待决定的事项。具体业务场景出现时，按 §8.8 的四步接入即可。
+目前没有待用户决定的事项。`user.mail.deliver` 不带口令一事已判定不属于本文档的施工项（见 §9.2）。
+具体业务场景出现时，按 §8.8 的四步接入即可。
 
 ### 9.5 明确不做
 

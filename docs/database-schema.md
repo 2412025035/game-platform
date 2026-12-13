@@ -322,7 +322,7 @@ DDL 出处：`game-platform/db/schema/20-user_z.schema.sql`（应用到每个 `u
 - **定义不在持有表里**：当前有 `ItemCatalogFile` 文件加载器，没有 `item_define` 表。
 - **快照 + 追加日志（2026-12-03 已接运行期）**：余额走 `SnapshotStore`（缓存权威、
   定时整行绝对值写回）；命令记录与流水走 `AppendOnlyJournal`（入队后批量 INSERT、幂等、
-  队列满溢出到本地 outbox）。`EngineRuntimeExtension` 按间隔批量刷（通用抽象 `misc.writebehind`：
+  队列满溢出到本地 outbox）。`ItemStoreExtension` 按间隔批量刷（通用抽象 `misc.writebehind`：
   固定 200ms 节拍 + 运营参数 `item.flushIntervalMs`，默认 1000ms、可热改），
   关服时 8 秒预算内重试排空，仍失败则把内存里的待落库内容落盘 `item-flush-spill.jsonl`
   并在下次启动补写；outbox 段文件留在磁盘上，库恢复后自动回放。

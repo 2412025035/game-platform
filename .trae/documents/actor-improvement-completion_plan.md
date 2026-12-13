@@ -1,11 +1,15 @@
 # Actor 规划收尾与 Lane/Type 配置迁移实施计划
 
-> **执行状态（2026-12-13）**：代码与文档已按本计划完成。actor 两模块全量 `clean install` 曾通过，
-> 最终 `clean verify` 已通过（virtual 216 / pool 226，含两个 surefire execution、parity 与 javadoc）；
-> engine / windowbench 全量测试、crossserver / engine-demo /
-> ops-toolkit 测试编译、mainserver 连同 `-am` 依赖的 `clean test-compile` 均通过。
-> 实测数字与环境注意事项回写在 `docs/actor-improvement-and-config-simplification-plan-2026-12-04.md`
-> 末尾「规划收尾（2026-12-13）」。
+> **执行状态（2026-12-13 14:00）**：本计划的代码、配置迁移、模块验收与性能/内存留底均已完成。
+> 最终 `mvn -B -pl actor-virtual,actor-pool,engine,windowbench clean install` 成功：
+> virtual 216 / pool 226 / engine 384 / windowbench 323+10，含两个 surefire execution、parity、
+> 公开 API、未知键与 javadoc；engine-demo 17 条单独复跑通过。
+> **唯一未勾选项是原规划 §6 的全聚合零失败**：14:20 的 `mvn -B test` 已越过 misc 邮件编译错误，
+> server-rpc 251 条全绿，但 mainserver 1136 条中 `ShardRoutingExplicitnessTest` 失败 1 条
+> （并行邮件广播 `MailBroadcastConfig` 未显式传路由），reactor 随后停止。
+> mainserver 1097 条全绿是更早邮件 WIP 合入前的结果；此前双 JVM 超时已留档为独立风险。
+> 实测数字、吞吐/内存结论与例外边界见 `docs/actor-improvement-and-config-simplification-plan-2026-12-04.md`
+> 末尾「最终验收补记」及 `platform-results/2026-12-13_actor-plan-acceptance/README.md`。
 
 ## 1. 目标与结论
 

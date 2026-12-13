@@ -114,6 +114,55 @@ public class PeerOperationsTest {
     }
 
     @Test
+    public void shouldRegisterAWholeTableAtOnce() {
+        PeerOperations.registerAll(Map.of(OP, call -> PeerResult.of(call.payload()),
+                OTHER, call -> PeerResult.of(new byte[0])));
+
+        assertTrue(PeerOperations.snapshot().containsKey(OP));
+        assertTrue(PeerOperations.snapshot().containsKey(OTHER));
+    }
+
+    @Test
+    public void shouldNotRegisterHalfATableWhenOneNameCollides() {
+        PeerOperations.register(OP, call -> PeerResult.of(call.payload()));
+
+        try {
+            PeerOperations.registerAll(Map.of(OP, call -> PeerResult.of(new byte[0]),
+                    OTHER, call -> PeerResult.of(new byte[0])));
+            fail("有名字冲突时整组都不能登记：服务启动后撤不回来");
+        } catch (IllegalStateException expected) {
+            assertTrue("报错要回显冲突的名字，实际：" + expected.getMessage(),
+                    expected.getMessage().contains(OP));
+        }
+        assertFalse("失败的登记不能留下半个表", PeerOperations.snapshot().containsKey(OTHER));
+    }
+
+    @Test
+    public void shouldRejectATableThatUsesTheReservedName() {
+        try {
+            PeerOperations.registerAll(Map.of(OTHER, call -> PeerResult.of(new byte[0]),
+                    PeerOperations.OPERATION_INFO, call -> PeerResult.of(new byte[0])));
+            fail("整表登记也要拒绝保留名");
+        } catch (IllegalArgumentException expected) {
+            assertTrue(expected.getMessage().contains(PeerOperations.OPERATION_INFO));
+        }
+        assertFalse("失败的登记不能留下半个表", PeerOperations.snapshot().containsKey(OTHER));
+    }
+
+    @Test
+    public void shouldRejectAWholeTableWhileSealed() {
+        PeerOperations.seal();
+
+        try {
+            PeerOperations.registerAll(Map.of(OTHER, call -> PeerResult.of(new byte[0])));
+            fail("服务启动后整表登记必须抛");
+        } catch (IllegalStateException expected) {
+            assertTrue(expected.getMessage().contains("重启"));
+        }
+        assertFalse(PeerOperations.snapshot().containsKey(OTHER));
+    }
+
+    @Test
     public void shouldAllowRegisteringAgainAfterUnseal() {
         PeerOperations.register(OP, call -> PeerResult.of(call.payload()));
         PeerOperations.seal();

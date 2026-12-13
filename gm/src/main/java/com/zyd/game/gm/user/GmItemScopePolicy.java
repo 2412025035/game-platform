@@ -65,6 +65,15 @@ public final class GmItemScopePolicy {
         }
     }
 
+    /** 配置的原始区白名单；空 = 不限区。广播 ALL 只有空名单才允许。 */
+    public Set<Integer> zoneIds(String operator) {
+        GmSecurityProperties.ItemScope scope = table.scopes().get(operator);
+        if (scope == null || scope.zoneIds() == null) {
+            return Set.of();
+        }
+        return Set.copyOf(scope.zoneIds());
+    }
+
     /** 该操作员是不是「不限范围」（供界面提示与日志用）。 */
     public boolean isUnrestricted(String operator) {
         GmSecurityProperties.ItemScope scope = table.scopes().get(operator);

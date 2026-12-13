@@ -20,9 +20,11 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * @param jdbc    {@code platform_gm} 库连接（outbox 所在库；{@code enabled=true} 时必填）
  * @param nodeId  Id 生成器的节点号（0~1023）。<b>同一环境内每个进程必须不同</b>：
  *                受理行 id 由应用侧生成，两个 GM 进程用同一个节点号会偶发撞号
+ * @param resourceJdbc 区服目录所在资源库；广播 ZONE/UNIT 解析使用。未配时复用 {@link #jdbc}
+ *                     仅适用于本地同实例/同库名账号可访问 resource 的部署，生产应显式配置
  */
 @ConfigurationProperties("gm.mail")
-public record GmMailProperties(boolean enabled, Jdbc jdbc, Integer nodeId) {
+public record GmMailProperties(boolean enabled, Jdbc jdbc, Integer nodeId, Jdbc resourceJdbc) {
 
     /**
      * 邮件库连接参数。

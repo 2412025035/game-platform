@@ -46,10 +46,13 @@ public class GmMailController {
 
     private final GmMailService service;
     private final GmDirectMailService directService;
+    private final GmBroadcastMailService broadcastService;
 
-    public GmMailController(GmMailService service, GmDirectMailService directService) {
+    public GmMailController(GmMailService service, GmDirectMailService directService,
+                            GmBroadcastMailService broadcastService) {
         this.service = service;
         this.directService = directService;
+        this.broadcastService = broadcastService;
     }
 
     /**
@@ -74,6 +77,29 @@ public class GmMailController {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "缺少请求体");
         }
         return directService.send(requireOperator(authentication), request);
+    }
+
+    /** 创建全服/区服模板；同一 operator + requestKey 幂等。 */
+    @PostMapping("/broadcasts")
+    public GmBroadcastMailView createBroadcast(@RequestBody GmBroadcastMailRequest request,
+                                               Authentication authentication) {
+        return broadcastService.create(requireOperator(authentication), request);
+    }
+
+    /** 停止领取；不追回已领取物品。 */
+    @PostMapping("/broadcasts/{broadcastId}/terminate")
+    public GmBroadcastMailView terminateBroadcast(@PathVariable("broadcastId") long broadcastId) {
+        return broadcastService.terminate(broadcastId);
+    }
+
+    @GetMapping("/broadcasts/zones")
+    public List<GmMailZoneDirectory.ZoneOption> broadcastZones() {
+        return broadcastService.zones();
+    }
+
+    @GetMapping("/broadcasts/units")
+    public List<GmMailZoneDirectory.UnitOption> broadcastUnits() {
+        return broadcastService.units();
     }
 
     /** 撤回一封未领取的邮件（{@code outboxId} = 受理行 id）。 */

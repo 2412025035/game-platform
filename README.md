@@ -1,192 +1,291 @@
 # game-platform
 
-**自研、可独立交付的游戏服务端底座。**
+**自研、可独立交付、可渐进接入的游戏服务端底座。**
 
-从 Actor 运行时、网络引擎、数据访问，到游戏服基础架构层、登录网关，以及配置工具链、压测工具与 GM 管理端。
-共 23 个 Maven 模块（20 个顶层，其中 `tools` 聚合下含 3 个离线工具），一条 `mvn install` 构建全部。
+覆盖 Actor 运行时、网络引擎、动态协议、服务器间 RPC、数据访问、游戏服基础架构、
+登录网关、独立跨服宿主，以及配置与协议工具链、压测工具和 GM 管理端。
 
-项目只依赖公开的第三方库（Netty、HikariCP、Jedis、gRPC、log4j、Spring Boot 等），不依赖任何私有仓库构件。
+根 POM 聚合 20 个顶层模块（其中 `tools` 是工具聚合 POM），`tools` 下另有 3 个工具模块，
+共 23 个被聚合模块（不含根 POM 自身）。`gm` 与 `loginserver` 使用 Spring Boot 父 POM，
+但同样纳入聚合构建。
+项目只依赖许可证明确的公开第三方库，不依赖私有仓库构件；Luban、`protoc` 等外部工具
+只在重新生成配置或协议产物时需要。
 
 ## 设计理念
 
-- **分层单向依赖**：底层模块不依赖上层。Actor 运行时只依赖 SLF4J，通用工具与配置契约零第三方依赖，
-  因此可以被任意项目复用。
-- **契约先行**：协议、配置字段、版本号各自只有一个出处，其余都是消费方。协议由 `.proto` 与运行时
-  描述符驱动，Java 侧不生成消息类；配置的表结构与校验写在 Luban 定义里（`export/luban/Defines`），
-  Excel 只填数据，产物（类型安全的 Java 类 + JSON + 清单）由 Luban 一次生成。
-- **默认安全，配了必须生效**：加密能力默认关闭；一旦配置 TLS 或 KCP AEAD，缺少证书或密钥就
-  启动失败并指出具体端点与键，绝不静默退回明文。
-- **失败要响亮**：配置缺项、未知配置项、并发额度超过窗口等一律在启动期报错，不静默兜底。
-- **观测驱动，不猜参数**：Actor 额度通过内置观测上报拒绝次数与峰值占用，按数据调参，
-  不靠经验值。
-- **串行化 + 显式额度**：同一会话的请求在 Actor 上串行执行，并发由显式额度控制，
-  而不是散落在各处的锁。
-- **一切可验证**：生命周期顺序、两份 Actor 实现的差异、压测结论，都有对应的自动化断言或落盘记录。
+- **分层单向依赖**：底层模块不依赖上层。Actor 运行时只依赖 SLF4J，通用工具零第三方依赖，
+  因此可以被独立复用。
+- **契约先行**：协议、配置字段、版本号各自只有一个权威出处。自有 `.proto` 集中在 `proto/`，
+  Java 侧使用动态消息，不生成消息类；内容表结构与校验写在 Luban 定义中，Excel 只填数据。
+- **默认安全，配置必须生效**：传输加密默认关闭；一旦配置 TLS 或 KCP AEAD，缺少证书或密钥
+  就启动失败并指出具体端点与配置项，不静默退回明文。
+- **失败要响亮**：关键配置缺失、区服目录为空、驱动无法认领 JDBC URL、租约参数矛盾等问题
+  在启动期明确报错，不把故障推迟到首次玩家请求。
+- **观测驱动，显式额度**：Actor 按类型、lane 与 scope 组织执行资源，通过观测数据调整额度；
+  同一会话或用户的请求在串行上下文中执行，并发边界尽量不依赖散落的锁。
+- **生命周期可验证**：扩展按配置顺序启动、按严格逆序关闭；先停止接收与迁移流量，再排空，
+  最后关闭下游。关键顺序有自动化测试和真实进程验证。
+- **状态所有权清晰**：账号、用户与玩家资产由 `mainserver` 持有；登录网关和 GM 通过内部契约
+  请求，不直接写玩家分片库；跨服宿主不直连玩家分片库。
 
 ## 技术特性
 
-- **双 Actor 运行时**：虚拟线程版与固定线程池版共用同一套设计（额度、按 key 串行、邮箱回收、
-  生命周期、观测面），可按部署环境选择。
-- **多传输协议**：TCP、WebSocket、裸 UDP、KCP 可在同一进程内同时对外服务；KCP 支持可选的
-  AEAD 加密与每会话密钥。
-- **统一帧格式**：一条消息一条帧；TCP/WebSocket 使用会话级累积器，UDP 按数据报、KCP 按消息分帧。
-- **数据通道认领**：UDP/KCP 数据通道需先用可靠通道登录并认领，未认领的数据包直接丢弃，
-  防止源地址伪造。
-- **动态 protobuf**：基于描述符与 cmd 映射在运行时构造消息，新增协议不需要重新生成 Java 类。
-- **阶段化生命周期**：启动与关闭按固定阶段执行，回滚严格逆序：先停收、再排空、最后关下游。
-- **配置工具链**：Luban 从 Excel 生成类型安全的内容表（Java 类 + JSON + sha256 清单），
-  服务端装载时整份校验后原子替换；运营参数（B 层）单独进库，可不发版改。
-- **结构化日志**：日志以「事件 + 字段」输出，`traceId`、`sessionKey`、`msgType` 等链路字段
-  贯穿入站、Actor、定时任务、事件与扩展。
-- **数据访问**：JDBC 薄封装、连接池装配、驱动体检与 Redis 客户端。
-- **压测工具**：支持 pingpong、lane、broadcast 等模式与 tcp/udp/kcp 三条链路，可在进程内自起引擎，
-  结果自动落盘并附指标说明。
-- **GM 管理端**：后端 `gm`（独立进程、纯 API）与前端 `gm-web`（独立静态站点）两个部署件，
-  提供操作员身份、权限范围、工具页面、预览审批与操作记录。
-- **登录网关**：`login`（Spring Boot 4.2 独立进程）承担渠道鉴权 → 选服 → 签发会话凭证并写 Redis；
-  不持有账号 / 用户库写权限，账号与用户写入经 `server-rpc` 契约。
+- **双 Actor 运行时**：虚拟线程版与固定线程池版共享额度、按 key 串行、邮箱回收、生命周期、
+  lane/scope 和观测设计，可按部署环境选择。
+- **多传输与统一帧格式**：TCP、WebSocket、裸 UDP、KCP 可在同一进程同时服务；UDP/KCP 支持
+  AEAD 与每会话密钥，数据通道必须先经可靠通道登录并认领。
+- **动态 protobuf**：由描述符集和 cmd 映射在运行时构造、解析消息；修改协议无需生成 Java 消息类。
+- **阶段化生命周期与模块化扩展**：用户、Peer、物品、邮箱、区服放置、战区、跨服网关等能力
+  由独立 Extension 装配，生产配置与运维探针共用同一套顺序约束。
+- **配置工具链**：Luban 生成类型安全的内容表 Java 类、JSON 与 sha256 清单；服务端整份校验后
+  原子替换快照。运营参数与 GM 覆盖写数据库，可按白名单热更。
+- **RPC 与跨服分片**：gRPC 传输底座、通用 Peer 互调、账号/实名契约、战区发布与查询；
+  独立 `crossserver` 按租约装载逻辑战区单元，支持多期共存、归属/代次校验、切主、排空和回源。
+- **数据访问**：自有 JDBC 薄封装、HikariCP 连接池、驱动体检、分片路由与 Redis 客户端；
+  支持懒建池、物品命令判重、流水/账本和邮件 outbox 等持久化机制。
+- **登录网关**：`loginserver` 提供渠道鉴权、区服列表、选服、实名和会话签发；使用短时
+  `loginTicket` / 一次性 `idCardTicket`，支持合服重定向、按区服 owner 路由、原子会话轮换与撤销、
+  进程内限流及健康检查。
+- **运维工具**：资源库初始化、开服检查、只读探针、批量 DDL、邮件投递、区服切换等 CLI；
+  删档重建统一走 `RecreateServerMain`，必须携带与计划一致的确认令牌。
+- **压测与 GM**：`windowbench` 支持 pingpong、lane、broadcast 等模式及 tcp/udp/kcp 链路；
+  `gm` / `gm-web` 提供独立 API 进程与静态管理站点，覆盖物品、邮件、参数、内容表、审计和战区等工作台。
 
 ## 模块
 
 | 模块 | 说明 |
 |---|---|
-| `base-util` | 通用工具：字符串判空、MD5、前置校验、结构化日志模型 |
-| `config-tables` | 内容表产物（配置契约）：Luban 生成的表类 + 装载器 + 清单（`manifest.jsonl`）/快照（zip）运行时 + 校验问题模型。被 `mainserver` 运行时与 `tools/config-export` 同时依赖，所以**不在** `tools/` 下 |
-| `tools/config-export` | 导表工具链：驱动 Luban 导出、config-studio 本地页面、运营参数快照（Excel → `config_param`）与开发环境发布（独立进程，不进服务端运行时） |
-| `tools/sql-console` | 离线 SQL 控制台：本机页面里连库、执行 SQL、看结果、导出 CSV；批量改结构复用 `ops-toolkit` 的发现逻辑（独立进程，不进服务端运行时） |
-| `tools/proto-gen` | 离线协议代码生成：把 `proto/` 下的 `.proto` 转成运行时要用的描述符集与 cmd 映射，并可做一致性校验 |
-| `ops-toolkit` | 运维 / 验证脚本：探针、离线 DDL（分片库与 `platform_*` 单库）、资源库初始化、协议实验。随发布件交付，但不参与启动、只由人工执行 |
-| `protobuf-support` | 协议层：描述符池、cmd 映射、动态 protobuf 消息与 JSON 载荷 |
-| `proto/`（目录） | 自有 `.proto` 协议定义的唯一出处 |
-| `db/`（目录） | 建表 SQL 的唯一出处：`db/schema/` 为当前环境建库脚本，`db/history/` 为退役脚本存档 |
-| `misc` | 领域公共库：区服目录、战区规则与快照、配置缓存、时间参数、玩法配置版本 |
-| `rpc-core` | 跨进程传输底座：描述符加载、服务与通道、超时控制 |
-| `server-rpc` | 服务器间协议面：战区查询与发布、通用互调、跨服路由 |
-| `crossserver` | 独立跨服进程宿主：按租约装载逻辑战区单元、校验归属/代次/版本、多期共存与交接（`DRAIN → 刷库 → 卸载`）；不连玩家分片库 |
-| `data-support` | 数据访问层：JDBC、连接池、驱动体检、Redis |
-| `actor-virtual` | Actor 运行时（虚拟线程版） |
-| `actor-pool` | Actor 运行时（固定线程池版） |
-| `engine-api` | 引擎契约：消息模型、会话/传输/处理器抽象、扩展点、日志出口 |
-| `engine` | 引擎本体：多传输、会话、配置、请求链路、生命周期 |
-| `engine-demo` | 示例扩展与可独立启动的引擎入口 |
-| `mainserver` | 游戏服基础架构层：配置、调度、监控、DAO、Redis、热更、事件总线、在线用户、区服 |
-| `login` | 登录网关：渠道鉴权 → 选服 → 签发会话凭证并写 Redis；Spring Boot 4.2 独立进程，不依赖 `mainserver`，不持有账号库写权限 |
-| `windowbench` | 压测工具：承载量、Actor 窗口与引擎基准 |
-| `gm` | GM 管理端后端：身份、权限、审批与审计（纯 API） |
-| `gm-web` | GM 管理端前端：独立部署的静态站点（Vue + Element Plus） |
+| `base-util` | 通用工具：字符串、MD5、前置校验、结构化日志模型；零第三方依赖 |
+| `config-tables` | Luban 生成的内容表类、装载器、清单校验、不可变快照与配置问题模型；供 `mainserver` 和导表工具共用 |
+| `tools/config-export` | 导表与运营参数工具：驱动 Luban、生成清单、本地 config-studio 页面、参数快照与发布 SQL；不进服务端运行时 |
+| `tools/sql-console` | 本机离线 SQL 控制台：执行 SQL、查看结果、导出 CSV，并复用 `ops-toolkit` 的批量 DDL 发现与执行逻辑 |
+| `tools/proto-gen` | 协议产物生成与校验：由 `.proto` 注释标签生成描述符集和 cmd 映射，提供命令行与本地页面 |
+| `ops-toolkit` | 随发布件交付的人工运维工具：开服/删档重建、资源库初始化、探针、批量 DDL、邮件 outbox 投递、放置与协议验证 |
+| `protobuf-support` | 描述符池、cmd 映射、动态 protobuf 消息与 JSON 载荷 |
+| `misc` | 跨进程共享的领域契约：区服目录、合服单元、战区规则与快照、配置缓存、时间参数、Redis key、物品/邮件共享模型 |
+| `rpc-core` | gRPC 传输底座：描述符加载、服务与通道、拦截器、超时控制；不含业务消息 |
+| `server-rpc` | 服务器间契约与实现：通用 Peer 互调、账号/用户/实名、战区查询发布、跨服路由与存储 |
+| `crossserver` | 独立跨服进程宿主：租约与分片装载、归属/代次/版本校验、多期共存、交接排空、实时/邮件/通知回源通道 |
+| `data-support` | JDBC、HikariCP 连接池、驱动体检、Redis 节点与分布式锁等数据访问基础能力 |
+| `actor-virtual` | Actor 运行时虚拟线程版 |
+| `actor-pool` | 同一 Actor 运行时的固定线程池版 |
+| `engine-api` | 引擎契约：消息、会话、传输、处理器、扩展点与日志出口 |
+| `engine` | 引擎本体：TCP/WebSocket/UDP/KCP、会话、编解码、配置、请求链路与生命周期 |
+| `engine-demo` | 示例扩展和可独立启动的引擎入口 `RunEngine` |
+| `mainserver` | 游戏服组合根：配置、调度、监控、DAO、Redis、ID、在线用户、区服放置，以及用户、物品、邮件和 Peer 等通用服务 |
+| `loginserver` | 登录网关（Spring Boot 4.2 独立进程）：渠道鉴权、选服、实名、会话票据与 Redis 位置写入；不依赖 `mainserver`，不直连玩家分片库 |
+| `windowbench` | 独立压测交付件：承载量、Actor 窗口、引擎基准与 fleet 模式 |
+| `gm` | GM 管理端后端：认证授权、审计、物品/邮件/配置/战区等 API；不直接写玩家物品库 |
+| `gm-web` | GM 前端：Vue + Element Plus 静态站点；`frontend/` 为源码，`dist/` 为随仓库提交的构建产物 |
 
-`tools/` 是一个聚合层，装**离线**工具（导表工具、离线 SQL 控制台、协议代码生成）：它们在开发机 / 构建机上跑完就退出，
-不随发布件到线上。`config-tables` **不在 `tools/` 下** —— 它被 `mainserver` 生产运行时依赖，
-不满足「不随游戏服上线运行」这条判据。`ops-toolkit` **不在 `tools/` 下** —— 它随发布件交付到生产环境
-（只是不参与启动、由人工执行），所以与 `mainserver` 同级。
-`windowbench` 虽然也是工具，但它是独立的压测交付件，仍留在顶层。新增离线工具请放进 `tools/`。
-只构建离线工具链：`mvn -pl config-tables,tools/config-export,tools/sql-console,tools/proto-gen install`
-（`-pl tools` 只构建聚合 pom，不含子模块）；构建线上运维脚本：`mvn -pl ops-toolkit install`。
+`tools/` 只聚合**离线工具**；`ops-toolkit` 虽也是工具，但随生产发布件交付并由人工执行，因此与
+`mainserver` 同级。`windowbench` 是独立压测交付件，也保留在顶层。
 
-## 项目状态
+`proto/` 是自有 `.proto` 的唯一出处；`db/schema/` 是本仓库建库、建表和本地初始化脚本的集中位置，
+`db/history/` 保存退役脚本；`export/luban/` 是当前内容表工程，生成物位于 `common_conf/server/`。
 
-- 核心底座（Actor 运行时、引擎、RPC、数据访问、配置工具链、压测与 GM）已落地；T00 基线的验证范围是编译与单元测试，集成、进程启动与业务闭环尚未验证（见 `docs/baseline-2026-10-28-T00.md`）。
-- 2026-12-11：登录网关 P1 落地（`login`，23 条用例）；Actor lane / scope 改造完成（T01–T18）；跨服分片设计 P1、P2 完成。
-- 各规划与设计文档的当前状态统一维护在 `docs/plan-status.md`。
+只构建离线工具链及其依赖：
+
+```bash
+mvn -pl tools/config-export,tools/sql-console,tools/proto-gen -am install
+```
+
+`-pl tools` 只选择聚合 POM，不会自动展开并构建三个子模块。构建运维工具及其依赖：
+
+```bash
+mvn -pl ops-toolkit -am package
+```
+
+## 当前状态与边界
+
+核心底座、游戏服基础架构、登录网关、跨服宿主和 GM 主链路均已落地。验证范围已从早期的编译与
+单元测试，扩展到多 JVM 进程、真实 Redis/MySQL、gRPC 环回、跨服交接和实际进程关闭顺序；
+但不同模块的成熟度不同，**测试通过不等于所有生产拓扑和业务流程都已验收**。
+
+截至 2026-12-13，需要特别注意：
+
+- **登录网关与 `mainserver` 必须同批发布**：当前账号/用户解析使用 RPC v2，不能与 v1 混部。
+- 登录侧尚未完成 `envId`、完整区服标签/可见性/注册上限/上次登录信息、按账号查询角色列表、
+  封号/改密事件撤销和多实例分布式限流；真实双 `mainserver` 选服、动态 placement owner 路由，
+  以及迁移排空后的双节点重连尚未完成端到端验收。
+- 部署前必须核对生产 `accountidcard.Name` 的列类型、字符集与现有 `AES_ENCRYPT` 写入方式是否兼容；
+  隔离验收中曾需要临时修改列类型，该临时变更**不是**已交付的数据库迁移。
+- 物品的跨重启持久化修订/条件读写、余额与命令/流水的同一事务边界、GM 预览审批仍有待办；
+  邮件投递/广播与可靠写入仍在持续完善。支付回调目前只有规划草案，尚未实施。
+- 外部指标后端尚未接入，当前主要是进程内聚合、观测日志与 GM 查询。
+- 跨服 P1–P4 的基础设施和核心场景已完成自动化验收，但完整生产网络、跨机部署与故障演练
+  不在已验收范围内。
+
+各规划和设计文档的实时状态、测试证据与下一步统一登记在 [docs/plan-status.md](docs/plan-status.md)。
 
 ## 快速开始
 
 ### 环境要求
 
 - JDK 25
-- Maven 3.9+
+- Maven（使用支持 JDK 25 与 maven-compiler-plugin 3.15.0 的较新版本）
+- 需要完整游戏服流程时：MySQL 5.7 / MariaDB、Redis，以及 `db/schema/` 对应的库表
+- 可选：Luban（重新导内容表）、`protoc`（重新生成协议产物）、Node.js（修改 `gm-web` 或 config-studio 前端）
 
-### 构建
+### 构建全部模块
 
 ```bash
 cd game-platform
 mvn -B install
 ```
 
-### 跑一个基准（无需准备配置）
-
-压测工具会在进程内自行启动引擎：
+只构建指定模块及其上游依赖，例如登录网关：
 
 ```bash
-cd game-platform/windowbench
-mvn -q test-compile dependency:build-classpath -Dmdep.outputFile=cp.txt
-java -cp "target/test-classes:target/classes:$(cat cp.txt)" \
-     com.zyd.game.windowbench.tools.RunOwnEngineBaseline \
+mvn -pl loginserver -am package
+```
+
+默认执行测试；仅编译或打包可加 `-DskipTests`，但它不能替代模块的验收结果。
+`windowbench` 的少量外部协议描述符用例在纯源码检出中会跳过，完整验证方式见其模块文档。
+
+### 跑一个进程内基准（无需准备数据库或配置）
+
+```powershell
+cd windowbench
+mvn -q test-compile
+mvn -q dependency:build-classpath "-Dmdep.outputFile=cp.txt"
+java -cp "target/test-classes;target/classes;$(Get-Content cp.txt -Raw)" `
+     com.zyd.game.windowbench.tools.RunOwnEngineBaseline `
      --mode=pingpong --transport=tcp --conns=4 --duration=5 --warmup=2 --repeat=3
 ```
 
-> Windows PowerShell 下 classpath 分隔符为 `;`，读取文件用 `$(Get-Content cp.txt -Raw)`。
+bash / Git Bash 下将 classpath 分隔符改为 `:`，并使用 `$(cat cp.txt)`。
+结果写入 `windowbench/results/<时间戳>-<模式>-<链路>/`，其中包含该轮实际使用的引擎配置。
+更多模式、`--in-flight`、弱网与外部引擎接法见 [docs/user-guide.md](docs/user-guide.md)。
 
-### 启动一个引擎进程
+### 启动独立引擎示例
+
+先构建 `engine-demo` 及其依赖并取得 classpath：
 
 ```bash
-cd game-platform/engine-demo
+mvn -q -pl engine-demo -am install -DskipTests
+cd engine-demo
 mvn -q dependency:build-classpath -Dmdep.outputFile=cp.txt
-java -Dcom.zyd.game.engine.configPath=<配置目录> \
-     -Dcom.zyd.game.engine.workspaceConfigPath=<配置目录>/workspace.yaml \
-     -Dcom.zyd.game.engine.protoDescSetPath=<proto 目录> \
-     -Dcom.zyd.game.engine.protoMappingPath=<proto 目录> \
+```
+
+然后传入外部配置目录启动 `com.zyd.game.engine.demo.RunEngine`：
+
+```bash
+java -Dcom.zyd.game.engine.configPath=/path/to/config \
+     -Dcom.zyd.game.engine.workspaceConfigPath=/path/to/config/workspace.yaml \
+     -Dcom.zyd.game.engine.protoDescSetPath=/path/to/proto \
+     -Dcom.zyd.game.engine.protoMappingPath=/path/to/proto \
      -cp "target/classes:$(cat cp.txt)" \
      com.zyd.game.engine.demo.RunEngine
 ```
 
-运行前请注意：
+Windows PowerShell 使用反引号续行、分号分隔 classpath，并用 `$(Get-Content cp.txt -Raw)`
+读取依赖路径。自有协议可将两个 proto 属性直接指向仓库的 `proto/` 根（目录会递归扫描）；
+外部部署通常分别指向 `proto_desc_set/` 与 `proto_mapping/`。
 
-- 引擎只使用 SLF4J 门面，日志绑定需由运行方提供（`engine-demo` 已自带）。
-- 配置路径只来自系统属性，不从 classpath 猜测。
-- UDP/KCP 数据通道必须先通过可靠通道登录并认领。
+引擎只使用 SLF4J 门面，运行方必须提供日志绑定；`engine-demo` 已自带 Log4j2 绑定。
+配置路径只来自系统属性，不会从 classpath 猜测。完整接入与排障步骤见
+[docs/user-guide.md](docs/user-guide.md)。
 
-完整说明见使用手册。
+### 启动 `mainserver`
+
+开发入口是 `com.zyd.game.gameserver.ServerLauncher`。未显式传入配置路径时，它会使用模块自带的
+`classpath:mainserver-config/`；完整启动仍需要可用的资源库、Redis、业务库表和协议产物。
+
+生产/部署布局使用 [mainserver/src/main/dist/mainserver.bat](mainserver/src/main/dist/mainserver.bat)
+或 `mainserver.sh`，脚本通过 `MS_HOME`、`MS_WORKSPACE`、`MS_ENGINE_CONFIG`、`MS_PROTO_ROOT`
+等环境变量组装参数。配置文件、目录布局、端口约束和回滚步骤见
+[mainserver/docs/own-engine-deployment.md](mainserver/docs/own-engine-deployment.md)。
 
 ### 启动登录网关
 
+先构建：
+
 ```bash
-cd game-platform/login
-mvn spring-boot:run
+mvn -pl loginserver -am package
 ```
 
-默认监听 `127.0.0.1:17100`（`LOGIN_PORT`），需要 Redis（`LOGIN_REDIS_*`）与区服目录（`login.zones`）；
-对外暴露必须显式改 `server.address` 并置于 TLS 入口之后。阶段与边界见 `docs/login-gateway-plan.md`。
+可运行 `loginserver/target/loginserver-1.0.0.jar`，或使用部署包
+`loginserver-1.0.0-deploy.zip` 中的 `bin/login.bat` / `login.sh`。部署包会从
+`conf/application.yml` 读取额外配置；也可以直接运行 jar 并传入：
+
+```bash
+java -jar loginserver/target/loginserver-1.0.0.jar \
+  --spring.config.additional-location=file:/path/to/application.yml
+```
+
+最低配置要求：
+
+- `login.redis`：与游戏服共享的 `session` 节点；启动时检查连通性。
+- 区服目录：配置 `login.resource.url` 等资源库只读连接，或提供非空的 `login.zones`。
+- 可接收真实登录流量还需要 `login.account.peer` / `token` 与 `login.channel.platforms`；
+  就绪检查会覆盖渠道、账号对端、Redis 和区服目录，但不会因此阻止进程本身启动。
+- 对外暴露时必须显式修改绑定地址并置于 TLS 反向代理之后；只有受信代理才能启用
+  `trust-forwarded-for`。
+
+默认监听 `127.0.0.1:17100`（`LOGIN_PORT`），健康检查为 `GET /actuator/health`。
+HTTP 接口为 `POST /login/auth`、`/login/zones`、`/login/choose`、`/login/authIdCard`。
+配置样例见 [loginserver/src/main/dist/conf/application.yml.example](loginserver/src/main/dist/conf/application.yml.example)，
+当前契约、错误码和验收边界见 [docs/login-gateway-plan.md](docs/login-gateway-plan.md)。
+
+### 启动独立跨服进程
+
+`crossserver` 通过 properties 指定节点、玩法、gRPC 端口、控制面和租约参数：
+
+```powershell
+java -cp "<crossserver + 玩法 jar + 依赖 + 日志绑定>" `
+     com.zyd.game.crossserver.CrossServerBootstrap --config=<properties 文件>
+```
+
+玩法通过 `ServiceLoader` 实现 `CrossFeatureModule` 接入。完整配置键、回源地址、退出码和
+多进程验证方式见 [crossserver/README.md](crossserver/README.md)。
 
 ### 启动导表页面（config-studio）
 
-**源码树**（会先构建，需要 Maven）：
+源码树：
 
 ```powershell
-cd game-platform\tools\config-export
+cd tools\config-export
 .\start-config-studio.cmd
 ```
 
-脚本自己找 JDK 25+ 与 Maven、构建 `config-export`（连带 `config-tables` 等依赖，默认跳过用例），
-然后起服务并打开 <http://127.0.0.1:8765/>。Luban 工程根默认 `game-platform/export`（按 `luban.conf` 识别，
-本仓库的工程在 `game-platform/export/luban`），产物自动写到 `game-platform/common_conf/server`。
-导出需要外部工具 **Luban**：设 `LUBAN_EXE` 或 `LUBAN_HOME`（不随仓库提交）。
-页面会记住最近用过的目录（`~/.config-studio/roots.json`），关掉再开不用重选。常用参数：
-`-Port 9000`、`-Root <工程根>`、`-PublishDir <开发环境发布目录>`、`-NoBrowser`、`-SkipBuild`、`-WithTests`。
+脚本会自行查找 JDK 25+ 与 Maven、构建所需模块（默认跳过测试），然后打开
+<http://127.0.0.1:8765/>。Luban 工程根默认定位到 `game-platform/export`，本仓库实际工程位于
+`export/luban`；导出产物写入 `common_conf/server`。重新导出需要设置 `LUBAN_EXE` 或
+`LUBAN_HOME` 指向本机 Luban 工具。
 
-**发行包**（给不装 Maven / 不碰源码的使用者）：
+常用参数：`-Port 9000`、`-Root <工程根>`、`-NoBrowser`、`-SkipBuild`、`-WithTests`。
+如需使用页面上的「发布到开发环境」，通过附加参数 `--publish-dir=<目录>` 或环境变量
+`CONFIG_STUDIO_PUBLISH_DIR` 指定发布目录；未配置时该操作会明确报错，不会自行猜测目标。
 
-```powershell
-cd game-platform
+不装 Maven 的使用者可构建发行包：
+
+```bash
 mvn -pl tools/config-export -am package
-# 产物：tools/config-export/target/config-export-1.0.0-deploy.zip
 ```
 
-解压后双击 `bin\start-config-studio.cmd` 即可（只需要 JDK 25+，`lib\*.jar` 已随包）。
-布局与三步说明见 `tools/config-export/src/main/dist/README.md`。
+解压 `tools/config-export/target/config-export-1.0.0-deploy.zip` 后，运行
+`bin/start-config-studio.cmd`，只需要 JDK 25+。其他离线工具的入口见
+`tools/sql-console/start-sql-console.cmd`、`tools/proto-gen/proto-gen.cmd` 及各自 README。
 
 ## 文档
 
 | 文档 | 内容 |
 |---|---|
-| `docs/user-guide.md` | 使用手册：配置、接入、排障、压测 |
-| `docs/development-index.md` | 开发索引：模块详细定位与「改什么读哪份文档」 |
-| `docs/plan-status.md` | 规划与设计文档状态总览（各文档的当前状态与下一步） |
-| `docs/config-strategy.md` | 配置表设计与导表流程 |
-| `export/luban/README.md` | Luban 工程：表定义、工作簿、模板、怎么导出（产物在 `game-platform/common_conf/server/`） |
-| `export/README.md` | 旧导表路径的**存档**（产出登记表与 id 段、未迁表清单）；命令与描述符写法已失效 |
-| `docs/database-schema.md` | 数据库结构与初始化 |
-| 各模块 `README.md` / `docs/` | 模块级说明与实现细节 |
+| [docs/user-guide.md](docs/user-guide.md) | 使用手册：配置、客户端接入、数据库、运维操作、排障与压测 |
+| [docs/development-index.md](docs/development-index.md) | 开发索引：模块详细定位，以及“改什么读哪份文档” |
+| [docs/plan-status.md](docs/plan-status.md) | 规划/设计文档状态、验收证据、已知不一致与下一步 |
+| [docs/config-strategy.md](docs/config-strategy.md) | 内容表、运营参数与常量的分层和配置流程 |
+| [export/luban/README.md](export/luban/README.md) | Luban 工程结构、工作簿、模板与导出命令 |
+| [proto/README.md](proto/README.md) | 自有协议目录规则、cmd 标签、描述符生成与运行时加载 |
+| [docs/database-schema.md](docs/database-schema.md) | 库组、表清单、初始化流程与校验入口 |
+| [docs/storage-modes.md](docs/storage-modes.md) | 存储模式、落库顺序、outbox 与崩溃窗口等不变量 |
+| [mainserver/docs/own-engine-deployment.md](mainserver/docs/own-engine-deployment.md) | `mainserver` 配置、部署目录、启动判据与回滚 |
+| [docs/login-gateway-plan.md](docs/login-gateway-plan.md) | 登录 HTTP 契约、会话/票据、RPC v2、配置与已知限制 |
+| [crossserver/README.md](crossserver/README.md) | 跨服宿主配置、玩法接入、租约交接与回源通道 |
+| [gm/README.md](gm/README.md) / [gm-web/README.md](gm-web/README.md) | GM 后端功能边界、部署与前端构建方式 |
+
+模块自身的 `README.md`、`docs/`、`copilot-instructions.md` 和源码 Javadoc 记录实现细节与约束。
 
 ## 贡献
 
@@ -207,4 +306,4 @@ AGPL-3.0 第 13 条要求向使用者提供对应源码。
 - 依赖必须与 AGPL-3.0 兼容（Apache-2.0、MIT、BSD-3-Clause 可以；GPL-2.0-only 不行）。
 - 新增依赖必须在 POM 中声明许可证。
 - 外部贡献需签署 `CLA.md`。
-- 默认打包 MariaDB 驱动（LGPL-2.1）；MySQL 驱动由部署方自备。
+- 默认打包 MariaDB 驱动（LGPL-2.1）；MySQL 原生驱动由部署方自备。

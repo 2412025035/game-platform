@@ -61,8 +61,9 @@ public record Mail(long mailId, long userId, MailType type, String title, String
     public static final int MAX_ATTACHMENTS = 100;
 
     public Mail {
-        if (mailId <= 0) {
-            throw new IllegalArgumentException("mailId 必须为正：" + mailId);
+        if (mailId == 0) {
+            // 普通邮件为正；全服模板用 -BroadcastId 作为虚拟 id。0 不属于任何一侧。
+            throw new IllegalArgumentException("mailId 不能为 0（普通邮件为正，广播为负）");
         }
         if (userId <= 0) {
             throw new IllegalArgumentException("userId 必须为正：" + userId);

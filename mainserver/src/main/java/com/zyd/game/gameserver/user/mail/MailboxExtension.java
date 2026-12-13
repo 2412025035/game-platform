@@ -2,6 +2,7 @@ package com.zyd.game.gameserver.user.mail;
 
 import com.zyd.game.engine.api.extension.Extension;
 import com.zyd.game.engine.api.log.EngineLogger;
+import com.zyd.game.gameserver.db.shard.ZoneUserShardRouter;
 import com.zyd.game.gameserver.user.item.ItemSnapshot;
 import com.zyd.game.gameserver.user.item.UserItemRuntime;
 import com.zyd.game.gameserver.user.item.UserItemService;
@@ -35,6 +36,9 @@ public final class MailboxExtension extends Extension {
     /** 邮箱库连接（{@code null} = 未配置，或配了但物品写服务不可用）；与 MailboxService 同生命周期。 */
     private MailStoreConfig mailStoreConfig;
 
+    /** 全服模板只读连接；失败只影响广播，不影响普通邮件。 */
+    private MailBroadcastConfig broadcastConfig;
+
     /**
      * 引擎按类名反射创建，<b>构造签名必须是 {@code (int id)}</b>：
      * {@code ExtensionManager.createExtensionInstance} 用的是 {@code getDeclaredConstructor(int.class)}。
@@ -66,10 +70,12 @@ public final class MailboxExtension extends Extension {
                 return;
             }
             mailStoreConfig = config;
-            MailboxRuntime.install(new MailboxService(config.store(), itemService,
-                    snapshots::flushOwner));
+            MailboxService mailbox = new MailboxService(config.store(), itemService,
+                    snapshots::flushOwner);
+            MailboxRuntime.install(mailbox);
+            installBroadcast(config, itemService, snapshots);
             EngineLogger.defaultLog.info("<MailboxExtension> 邮箱已启用（玩家侧 cmd {} / {} / {}："
-                            + "列表 / 标记已读 / 领取；GM 发信只写 user_mail，不碰库存）",
+                            + "列表 / 标记已读 / 领取；指定玩家走 RPC，全服模板懒状态）",
                     MailListeners.CMD_LIST, MailListeners.CMD_READ, MailListeners.CMD_CLAIM);
         } catch (RuntimeException e) {
             MailboxRuntime.markDisabled("邮箱启动失败：" + e.getMessage());
@@ -78,9 +84,36 @@ public final class MailboxExtension extends Extension {
         }
     }
 
+    private void installBroadcast(MailStoreConfig mailConfig, UserItemService itemService,
+                                  SnapshotStore<Long, ItemSnapshot> snapshots) {
+        try {
+            MailBroadcastConfig config = MailBroadcastConfig.loadConfigured().orElse(null);
+            if (config == null) {
+                EngineLogger.defaultLog.info("<MailboxExtension> 全服邮件模板读侧未配置，普通邮件继续可用");
+                return;
+            }
+            broadcastConfig = config;
+            var states = new ShardedBroadcastStateStore(new ZoneUserShardRouter(
+                    ZoneService.instance::getUserDbRouteTable,
+                    com.zyd.game.gameserver.db.runtime.DbManager.getInstance()::asSqlExecutor,
+                    "mail_broadcast_state"));
+            MailboxRuntime.installBroadcast(new BroadcastMailboxService(config.store(), states,
+                    itemService, snapshots::flushOwner, MailboxService.defaultSerialRunnerForExtension(),
+                    System::currentTimeMillis, MailBroadcastConfig::registerTimeMs));
+        } catch (RuntimeException e) {
+            EngineLogger.defaultLog.error("<MailboxExtension> 全服邮件模板读侧启动失败；普通邮件继续可用：{}",
+                    e.getMessage(), e);
+        }
+    }
+
     @Override
     public void destroy() {
         MailboxRuntime.uninstall();
+        MailBroadcastConfig broadcast = broadcastConfig;
+        broadcastConfig = null;
+        if (broadcast != null) {
+            broadcast.close();
+        }
         MailStoreConfig config = mailStoreConfig;
         mailStoreConfig = null;
         if (config != null) {

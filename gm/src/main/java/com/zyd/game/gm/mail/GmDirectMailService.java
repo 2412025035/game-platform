@@ -59,8 +59,9 @@ public final class GmDirectMailService {
         String requestKey = request.requestKey();
         if (requestKey == null || requestKey.isBlank()) {
             requestKey = requestKeys.get();
-        } else if (!requestKey.matches("[A-Za-z0-9:_.-]{1,128}")) {
-            throw new IllegalArgumentException("requestKey 只允许 1~128 位字母数字及 :_.-");
+        } else if (!requestKey.matches("[A-Za-z0-9:_.-]{1,96}")) {
+            // "gm:" + key + ":" + userId 要能放进 SourceCommandId VARCHAR(128)。
+            throw new IllegalArgumentException("requestKey 只允许 1~96 位字母数字及 :_.-");
         }
         MailType type = GmMailView.parseType(request.type());
         List<MailAttachment> attachments = toAttachments(request.attachments());
@@ -69,6 +70,9 @@ public final class GmDirectMailService {
         if (expireAt <= now) {
             throw new IllegalArgumentException("expireAtMs 必须晚于当前时刻");
         }
+        // 先用一个合法的占位 userId 复用标题/正文/附件/类型/过期校验；真实 userId 在下面逐个授权。
+        new MailDraft(1L, type, request.title(), request.body(), attachments, operator,
+                request.reason(), now, expireAt);
         List<GmItemCommand.Row> scopeRows = toScopeRows(attachments);
         // 先把整批权限判完，避免发到第三个才发现第四个越权。
         for (Long userId : unique) {
@@ -88,7 +92,7 @@ public final class GmDirectMailService {
                 results.add(new GmDirectMailView.Recipient(userId, "UNKNOWN", 0L, e.getMessage()));
             }
         }
-        return new GmDirectMailView(requestKey, List.copyOf(results));
+        return new GmDirectMailView(requestKey, expireAt, List.copyOf(results));
     }
 
     private static List<MailAttachment> toAttachments(List<GmMailView.Attachment> rows) {

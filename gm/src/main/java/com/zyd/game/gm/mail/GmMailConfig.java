@@ -2,6 +2,7 @@ package com.zyd.game.gm.mail;
 
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -11,6 +12,7 @@ import com.zyd.game.gm.user.GmItemScopePolicy;
 import com.zyd.game.jdbc.Jdbc;
 import com.zyd.game.jdbc.pool.HikariPools;
 import com.zyd.game.misc.id.LocalIdGenerator;
+import com.zyd.game.misc.mail.broadcast.JdbcMailBroadcastStore;
 import com.zyd.game.misc.mail.outbox.JdbcGmMailOutboxStore;
 import com.zyd.game.misc.mail.outbox.MailOutboxStore;
 
@@ -64,5 +66,61 @@ public class GmMailConfig {
         // 节点号来自配置，同一环境内每个 GM 进程必须不同（否则偶发撞号）。
         // 邮箱上限不在这里判：只有投递器连得上玩家分片，能读到真实的未领取数。
         return new GmMailService(mailboxOutboxStore, new LocalIdGenerator(properties.nodeId()), scopePolicy);
+    }
+
+    @Bean
+    public GmMailSendClient gmMailSendClient(GmItemProperties itemProperties) {
+        GmItemProperties.Peer peer = itemProperties.peer();
+        if (peer == null || peer.host() == null || peer.host().isBlank()) {
+            return request -> {
+                throw new GmMailSendUnknownException("未配置 gm.item.peer.host，无法 RPC 直发邮件", null);
+            };
+        }
+        long deadline = peer.deadlineMs() == null || peer.deadlineMs() <= 0
+                ? GmItemProperties.DEFAULT_DEADLINE_MS : peer.deadlineMs();
+        Integer port = peer.port();
+        if (port == null || port <= 0 || port > 65535) {
+            throw new IllegalStateException("gm.item.peer.port 非法：" + port);
+        }
+        return new PeerGmMailSendClient(peer.host().trim(), port, deadline, peer.token());
+    }
+
+    @Bean
+    public GmDirectMailService gmDirectMailService(GmMailSendClient client,
+                                                   GmItemScopePolicy scopePolicy) {
+        return new GmDirectMailService(client, scopePolicy);
+    }
+
+    @Bean(destroyMethod = "close")
+    public HikariDataSource gmMailResourceDataSource(GmMailProperties properties) {
+        GmMailProperties.Jdbc resource = properties.resourceJdbc();
+        if (resource != null && resource.url() != null && !resource.url().isBlank()) {
+            return HikariPools.create(resource.url(), resource.username(), resource.password(),
+                    resource.driver(), null, "gm-mail-zone");
+        }
+        GmMailProperties.Jdbc gm = properties.jdbc();
+        String url = gm == null ? null : gm.url();
+        String resourceUrl = url == null ? null : url.replaceFirst("/platform_gm([?;]|$)", "/resource$1");
+        if (resourceUrl == null || resourceUrl.equals(url)) {
+            throw new IllegalStateException("广播 ZONE/UNIT 需要 gm.mail.resource-jdbc.url；"
+                    + "未配置且无法从 gm.mail.jdbc.url 将 /platform_gm 换成 /resource。"
+                    + "ALL 虽不需要区服表，但本进程仍统一装配目录，请显式配置");
+        }
+        return HikariPools.create(resourceUrl, gm.username(), gm.password(), gm.driver(),
+                null, "gm-mail-zone");
+    }
+
+    @Bean
+    public GmMailZoneDirectory gmMailZoneDirectory(
+            @Qualifier("gmMailResourceDataSource") HikariDataSource dataSource) {
+        return new JdbcGmMailZoneDirectory(new Jdbc(dataSource));
+    }
+
+    @Bean
+    public GmBroadcastMailService gmBroadcastMailService(
+            @Qualifier("gmMailDataSource") HikariDataSource dataSource,
+            GmMailZoneDirectory zones, GmItemScopePolicy scopePolicy, GmMailProperties properties) {
+        return new GmBroadcastMailService(new JdbcMailBroadcastStore(new Jdbc(dataSource)), zones,
+                scopePolicy, new LocalIdGenerator(properties.nodeId()), System::currentTimeMillis);
     }
 }
