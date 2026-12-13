@@ -38,7 +38,7 @@ import java.util.concurrent.atomic.LongAdder;
  *   <tr><td>{@link #passivationFailures}</td>
  *       <td>passivation 未获批准（落库失败等）</td>
  *       <td>{@link ActorRuntimeStats#passivationFailures()}</td></tr>
- *   <tr><td>{@link #modulePermitDenied}</td>
+ *   <tr><td>{@link #typePermitDenied}</td>
  *       <td>拿不到模块额度（该分支本来就要 park 1ms）</td>
  *       <td>{@code ActorManager#typePermitStats()} → {@code TypePermitReporter}</td></tr>
  * </table>
@@ -63,7 +63,7 @@ import java.util.concurrent.atomic.LongAdder;
  *       互相矛盾"的瞬时组合。判据用趋势（在涨/不涨），不要用单次快照的内部一致性。</li>
  * </ul>
  * <p>
- * <b>总开关</b>：只有 {@link #recordModulePermitDenied(ActorMailbox)} 受
+ * <b>总开关</b>：只有 {@link #recordTypePermitDenied(ActorMailbox)} 受
  * {@link ActorObservation#ENABLED} 控制（那是"为定模块额度临时加的观测"）；
  * 其余四个是"运行态画像"，不受总开关影响 —— 关掉它们就没法回答"背压发生了吗、
  * 执行器可用吗"。理由与清单见 {@link ActorObservation} 的类注释（那张表是唯一一份）。
@@ -92,7 +92,7 @@ public final class ActorRuntimeObservability {
      * 但同一模块的失败可能由多个线程同时发生（不同 runtime 各自的 dispatcher），
      * 而读取方（周期上报）对"读到略旧的值"完全无所谓。
      */
-    private final Map<String, LongAdder> modulePermitDenied = new ConcurrentHashMap<>();
+    private final Map<String, LongAdder> typePermitDenied = new ConcurrentHashMap<>();
 
     public ActorRuntimeObservability(ActorRuntimeObservabilityPort host) {
         this.host = host;
@@ -122,7 +122,7 @@ public final class ActorRuntimeObservability {
     /**
      * 某个模块被额度挡回去的累计次数。我只读、0 表示从未被挡。
      * <p>
-     * 语义：只在 {@code ActorMailbox#tryAcquireModulePermit()} 失败时 +1，因此它是
+     * 语义：只在 {@code ActorMailbox#tryAcquireTypePermit()} 失败时 +1，因此它是
      * "额度不够"的<b>精确</b>证据 —— 比 {@code inFlight} 快照可靠
      * （快照分不清"只是忙"和"被额度限制住"）。
      * <p>
@@ -131,8 +131,8 @@ public final class ActorRuntimeObservability {
      *
      * @param module 模块名；未出现过拒绝时返回 0
      */
-    public long modulePermitDenied(String module) {
-        LongAdder counter = module == null ? null : modulePermitDenied.get(module);
+    public long typePermitDenied(String module) {
+        LongAdder counter = module == null ? null : typePermitDenied.get(module);
         return counter == null ? 0L : counter.sum();
     }
 
@@ -147,7 +147,7 @@ public final class ActorRuntimeObservability {
      * {@link ActorKey#decode}（否则 {@code runtimeFor} 早就抛了），所以这是不可达分支；
      * 为它抛异常只会把"额度不够"变成一个更难查的崩溃。
      */
-    public void recordModulePermitDenied(ActorMailbox mailbox) {
+    public void recordTypePermitDenied(ActorMailbox mailbox) {
         if (!ActorObservation.ENABLED) {
             // 观测面关闭时我连这个计数都不维护：总开关的语义是"整个观测面一行都不执行"，
             // 而不是"只关掉打日志那部分"。留一半在跑会让"到底关干净了没有"需要逐处确认。
@@ -157,7 +157,7 @@ public final class ActorRuntimeObservability {
         if (actorKey == null) {
             return;
         }
-        modulePermitDenied.computeIfAbsent(actorKey.actorType(), ignored -> new LongAdder()).increment();
+        typePermitDenied.computeIfAbsent(actorKey.actorType(), ignored -> new LongAdder()).increment();
     }
 
     /**

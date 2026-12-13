@@ -12,11 +12,14 @@ import com.zyd.game.gameserver.InfrastructureBootstrap;
 import com.zyd.game.gameserver.ServerLauncher;
 import com.zyd.game.gameserver.admin.EngineAdminExtension;
 import com.zyd.game.gameserver.config.AppConfig;
+import com.zyd.game.gameserver.crossserver.CrossServerGatewayExtension;
+import com.zyd.game.gameserver.crossserver.CrossServerRouterGatewayExtension;
 import com.zyd.game.gameserver.observation.PermitExpansionLogExtension;
 import com.zyd.game.gameserver.peer.PeerExtension;
-import com.zyd.game.gameserver.runtime.EngineRuntimeExtension;
+import com.zyd.game.gameserver.user.UserExtension;
 import com.zyd.game.gameserver.user.item.ItemStoreExtension;
 import com.zyd.game.gameserver.user.mail.MailboxExtension;
+import com.zyd.game.gameserver.warzone.WarZoneExtension;
 import com.zyd.game.gameserver.zone.Zone;
 import com.zyd.game.gameserver.zone.ZoneService;
 import com.zyd.game.gameserver.zone.placement.PlacementExtension;
@@ -179,10 +182,11 @@ public final class ServerLauncherProbe {
         }
 
         OwnEngineWorkDir.prepare(workDir, sourceConfigDir, port,
-                new String[] {EngineRuntimeExtension.class.getName(), EngineAdminExtension.class.getName(),
-                        ItemStoreExtension.class.getName(), PlacementExtension.class.getName(),
-                        PermitExpansionLogExtension.class.getName(), MailboxExtension.class.getName(),
-                        PeerExtension.class.getName()},
+                new String[] {UserExtension.class.getName(), EngineAdminExtension.class.getName(),
+                        WarZoneExtension.class.getName(), CrossServerGatewayExtension.class.getName(),
+                        CrossServerRouterGatewayExtension.class.getName(), ItemStoreExtension.class.getName(),
+                        PlacementExtension.class.getName(), PermitExpansionLogExtension.class.getName(),
+                        MailboxExtension.class.getName(), PeerExtension.class.getName()},
                 true);
         OwnEngineWorkDir.applySystemProperties(workDir, protoRoot, extraProtoDirs);
         AppConfig.reload();

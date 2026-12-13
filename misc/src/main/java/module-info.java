@@ -130,6 +130,7 @@ module com.zyd.game.misc {
     exports com.zyd.game.misc.storage.append;
     exports com.zyd.game.misc.item;
     exports com.zyd.game.misc.item.reconcile;
+    exports com.zyd.game.misc.item.retention;
     exports com.zyd.game.misc.observation.permit;
 exports com.zyd.game.misc.mail;
     exports com.zyd.game.misc.mail.retention;

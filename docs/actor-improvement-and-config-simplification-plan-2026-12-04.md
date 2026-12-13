@@ -133,7 +133,7 @@
   1. 在 `TypeRegistry` 中，`registerModule` 和 `unregisterModule` 全程加 `modulePermitRegistrationLock`（与类 javadoc 声明的并发约定一致）。注意：`orphanGuard.requireNoOrphanMailboxes(...)` 只是读 `ConcurrentHashMap`，无阻塞、不回入 `TypeRegistry` 锁，无死锁风险。
   2. 在 `TypeRegistry` 中为许可条目保存其登记时的 `ActorRuntimeProfile`（例如将 `modulePermits` 的值类型包装为 `record RegisteredPermit(ActorRuntimeProfile profile, ModulePermitGate gate)`，或在 `TypePermitGate` 增加不可变元数据，优先选 `TypeRegistry` 内部 `record` 不污染 `TypePermitGate`）。
   3. `permitsOf(ActorRuntimeProfile profile)` 直接按 `RegisteredPermit.profile() == profile` 过滤，不再去查可能已被删除的 `moduleBindings` 并错误回退到 `ActorRuntimeProfile.GLOBAL`！
-- **新增 1:1 用例**（放在 `ActorModuleContractTest` / `ActorModuleUnregisterTest`）：
+- **新增 1:1 用例**（放在 `ActorTypeContractTest` / `ActorTypeUnregisterTest`）：
   - 用例 D：多线程用两个不同入口类同时对同一 `module` 调 `registerModule`，断言恰好一个成功、另一个抛 `IllegalStateException`，不会互相覆盖。
   - 用例 E：在 `SWORN` 档位登记一个高额度模块并在其卸载等待邮箱摘除期间，在 `GLOBAL` 档位登记模块（额度之和接近 `GLOBAL` 窗口），断言 `GLOBAL` 登记不会因把正在卸载的 `SWORN` 额度误算进 `GLOBAL` 而失败。
 
@@ -371,7 +371,7 @@ eedsShutdownPassivation()`。
 - `internal/ActorRuntime.java`：`shutdownGracefully` 收敛条件加入未落库状态（1.2）；`orceShutdown` 改调 `ailAndRetireForClosedRuntime()`（1.3）。
 - `internal/ModuleRegistry.java`：`
 egisterModule`/`unregisterModule` 全程持 `modulePermitRegistrationLock`；许可条目改 `RegisteredPermit(profile, gate)`，`permitsOf` 按登记档位过滤（1.4）。
-- 新增测试：`ActorModuleRegistryConcurrencyTest`（1.4）；`ActorPassivationSemanticsTest` 增 1.1 用例；`ActorShutdownPassivationTest` 增 1.2 两用例；`ActorRuntimeShutdownTest` 增 1.3 确定性悬挂用例；`ActorRuntimeTestSupport` 增 `setPassivationBackoffAt`。
+- 新增测试：`ActorTypeRegistryConcurrencyTest`（1.4）；`ActorPassivationSemanticsTest` 增 1.1 用例；`ActorShutdownPassivationTest` 增 1.2 两用例；`ActorRuntimeShutdownTest` 增 1.3 确定性悬挂用例；`ActorRuntimeTestSupport` 增 `setPassivationBackoffAt`。
 
 验收命令与结果（EXIT=0）：
 - `mvn -B -o -pl actor-virtual,actor-pool clean install`：actor-virtual 172+15 用例、actor-pool 183+15 用例全绿；`ActorParityWithVirtualTest` 4 条全绿；两模块 `javadoc:jar` 真正生成。
@@ -450,7 +450,7 @@ eleaseModulePermit() 改为"归还并唤醒一个"；
 - 新：permits.availablePermits() > 0 && mailbox.hasSpareModulePermit()（零写、且模块无等待者时让出）。
 
 ### 回归用例（两模块同步）
-- 新增 internal/ActorModulePermitWaitQueueTest（2 条）：
+- 新增 internal/ActorTypePermitWaitQueueTest（2 条）：
   1. 模块额度=1、窗口富余时，热点 actor 不得靠自续跑独吞，兄弟 actor 必须在其跑完前执行；
   2. 64 actor × 50 消息、模块额度=2：全部完成（丢唤醒会超时）。
 - 敏感性验证（1:1）：把 canSelfContinueNow 临时改回"只看窗口" → 用例 1 失败并报
@@ -583,10 +583,10 @@ parity 全绿；javadoc 生成。
 - 判据与执行：`ModulePermitReporter` 每周期算 `denied` 增量，`> 0` 才尝试扩容；
   `ModuleRegistry.tryExpandPermit` 在**登记锁内**做两次夹取（`maxPermits` + `Σ额度 <= 窗口` 的余量），
   因此扩容与登记共用同一条不变量，不会双双通过校验。
-- 可见性：扩容打一行 `<ActorModulePermit> EXPANDED module=…, permit=64->96, maxPermits=…, deniedInWindow=N`；
+- 可见性：扩容打一行 `<ActorTypePermit> EXPANDED module=…, permit=64->96, maxPermits=…, deniedInWindow=N`；
   监听器抛异常只降级成 WARN，不会让上报线程退出（观测不能因为 GM 侧故障一起消失）。
 
-验收（EXIT=0）：virtual `ActorPermitExpansionPolicyTest` 5 条 + `ModulePermitExpansionTest` 7 条，pool 同 12 条；
+验收（EXIT=0）：virtual `ActorPermitExpansionPolicyTest` 5 条 + `TypePermitExpansionTest` 7 条，pool 同 12 条；
 三条敏感性验证 1:1（去掉窗口夹取 → 夹取断言红；去掉上限判断 → 到顶断言红；增量改回累计值 → 重复上报断言红）。
 
 **GM 落库**（未做，留给下一批）：`ActorPermitExpansionListener` 的实现要写一张 **APPEND-ONLY** 表，

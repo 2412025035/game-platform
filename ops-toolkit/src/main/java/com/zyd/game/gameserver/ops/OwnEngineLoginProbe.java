@@ -54,7 +54,7 @@ public final class OwnEngineLoginProbe {
      *
      * <p>它与上面的 dev 扩展互斥（两个都装会让「端口只允许装一次」抛异常），所以用 {@code --flow} 二选一。
      */
-    private static final String ENGINE_EXTENSION_CLASS = "com.zyd.game.gameserver.runtime.EngineRuntimeExtension";
+    private static final String ENGINE_EXTENSION_CLASS = "com.zyd.game.gameserver.user.UserExtension";
 
     /** 管理通道扩展：{@code --flow=admin} 时与上面那个<b>一起</b>装载（验证两个扩展共存）。 */
     private static final String ENGINE_ADMIN_EXTENSION_CLASS = "com.zyd.game.gameserver.admin.EngineAdminExtension";
@@ -78,6 +78,18 @@ public final class OwnEngineLoginProbe {
     /** 归属扩展：必须排在互调之前（peer 构造按用户投递路由时读 PlacementRuntime），且在物品库之后。 */
     private static final String ENGINE_PLACEMENT_EXTENSION_CLASS =
             "com.zyd.game.gameserver.zone.placement.PlacementExtension";
+
+    /** 战区扩展。 */
+    private static final String ENGINE_WARZONE_EXTENSION_CLASS =
+            "com.zyd.game.gameserver.warzone.WarZoneExtension";
+
+    /** 单路跨服网关扩展。 */
+    private static final String ENGINE_CROSS_GATEWAY_EXTENSION_CLASS =
+            "com.zyd.game.gameserver.crossserver.CrossServerGatewayExtension";
+
+    /** 多路跨服网关扩展。 */
+    private static final String ENGINE_CROSS_ROUTER_EXTENSION_CLASS =
+            "com.zyd.game.gameserver.crossserver.CrossServerRouterGatewayExtension";
 
     private static final int EXIT_OK = 0;
 
@@ -151,13 +163,16 @@ public final class OwnEngineLoginProbe {
         // business/admin 流程镜像生产的扩展表（带上扩容落库与邮箱）；mechanism 只装 dev 扩展。
         String[] extensions = admin
                 ? new String[] {ENGINE_EXTENSION_CLASS, ENGINE_ADMIN_EXTENSION_CLASS,
-                        ENGINE_ITEM_STORE_EXTENSION_CLASS, ENGINE_PLACEMENT_EXTENSION_CLASS,
-                        ENGINE_PERMIT_EXTENSION_CLASS, ENGINE_MAILBOX_EXTENSION_CLASS,
-                        ENGINE_PEER_EXTENSION_CLASS}
+                        ENGINE_WARZONE_EXTENSION_CLASS, ENGINE_CROSS_GATEWAY_EXTENSION_CLASS,
+                        ENGINE_CROSS_ROUTER_EXTENSION_CLASS, ENGINE_ITEM_STORE_EXTENSION_CLASS,
+                        ENGINE_PLACEMENT_EXTENSION_CLASS, ENGINE_PERMIT_EXTENSION_CLASS,
+                        ENGINE_MAILBOX_EXTENSION_CLASS, ENGINE_PEER_EXTENSION_CLASS}
                 : business
-                        ? new String[] {ENGINE_EXTENSION_CLASS, ENGINE_ITEM_STORE_EXTENSION_CLASS,
-                                ENGINE_PLACEMENT_EXTENSION_CLASS, ENGINE_PERMIT_EXTENSION_CLASS,
-                                ENGINE_MAILBOX_EXTENSION_CLASS, ENGINE_PEER_EXTENSION_CLASS}
+                        ? new String[] {ENGINE_EXTENSION_CLASS, ENGINE_WARZONE_EXTENSION_CLASS,
+                                ENGINE_CROSS_GATEWAY_EXTENSION_CLASS, ENGINE_CROSS_ROUTER_EXTENSION_CLASS,
+                                ENGINE_ITEM_STORE_EXTENSION_CLASS, ENGINE_PLACEMENT_EXTENSION_CLASS,
+                                ENGINE_PERMIT_EXTENSION_CLASS, ENGINE_MAILBOX_EXTENSION_CLASS,
+                                ENGINE_PEER_EXTENSION_CLASS}
                         : new String[] {EXTENSION_CLASS};
         prepare(workDir, sourceConfigDir, port, extensions);
         applySystemProperties(workDir, protoRoot);
@@ -359,7 +374,7 @@ public final class OwnEngineLoginProbe {
     }
 
     /**
-     * 业务流程：在自有引擎上跑<b>真实登录链</b>（{@code EngineRuntimeExtension} → {@code UserHandler} →
+     * 业务流程：在自有引擎上跑<b>真实登录链</b>（{@code UserExtension} → {@code UserHandler} →
      * lane 上的 {@code LocalRegisterDriver} → {@code doRegisterLocal} → 真库），并做一次断线重连。
      *
      * <p><b>判据（全部由本方法打印）</b>：
@@ -790,7 +805,7 @@ public final class OwnEngineLoginProbe {
         System.err.println("  --proto-root         含 proto_desc_set/ 与 proto_mapping/ 的目录");
         System.err.println("  --port               自有引擎监听端口（缺省 60222；别与 A 探针的 60221 冲突）");
         System.err.println("  --flow               mechanism（缺省，dev 扩展验证 5 条机制）");
-        System.err.println("                       business（装 EngineRuntimeExtension，跑真实登录链 + 断线重连）");
+        System.err.println("                       business（装 UserExtension，跑真实登录链 + 断线重连）");
         System.err.println("                       admin（装 user + admin 两个扩展，跑真实 admin 命令 print_info）");
         System.err.println("  --account            loginTest 用的账号（缺省 probe_b_own_engine）");
         System.err.println("  --zone               区服 id（缺省 18）");

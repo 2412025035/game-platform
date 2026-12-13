@@ -25,7 +25,7 @@ import static org.junit.Assert.fail;
  * 直接拿到旧 actor 实例与旧状态（比重启进程更难排查的"串味"）。
  * <p>
  * 契约（修复后）：遗留邮箱会挡住重新绑定（fail-fast，报错含数量与样例 actorId），
- * 业务要么先修好坏掉的落库、要么显式 {@code discardModuleMailboxes} 丢弃。
+ * 业务要么先修好坏掉的落库、要么显式 {@code discardTypeMailboxes} 丢弃。
  */
 public class ActorTypeRebindGuardTest {
     private static final String TYPE = "actortest-rebind-guard";
@@ -45,7 +45,7 @@ public class ActorTypeRebindGuardTest {
         // 留下一个遗留邮箱，下一个用例的重绑就会在 requireNoOrphanMailboxes 处失败 ——
         // 表现是"用例互相影响"式的飘，而不是被测代码有问题。
         for (int attempt = 0; attempt < 20 && orphanMailboxCount() > 0; attempt++) {
-            ActorManager.INSTANCE.discardModuleMailboxes(TYPE);
+            ActorManager.INSTANCE.discardTypeMailboxes(TYPE);
             ActorRuntimeTestSupport.sleepMillisUninterruptibly(50L);
         }
         assertEquals("用例结束时不得留下本 type 的邮箱（否则污染下一个用例的重绑）",
@@ -56,7 +56,7 @@ public class ActorTypeRebindGuardTest {
      * 本 type 在 GLOBAL 档位上残留的邮箱数（用例清理的判据）。
      */
     private static int orphanMailboxCount() {
-        return runtimeOfGlobal().countMailboxesOfModule(TYPE);
+        return runtimeOfGlobal().countMailboxesOfType(TYPE);
     }
 
     /**
@@ -75,7 +75,7 @@ public class ActorTypeRebindGuardTest {
         awaitActorAndMailboxReady(actorId, createdActors);
 
         try {
-            ActorManager.INSTANCE.discardModuleMailboxes(TYPE);
+            ActorManager.INSTANCE.discardTypeMailboxes(TYPE);
             fail("type 仍在绑定中时丢弃邮箱必须被拒绝");
         } catch (IllegalStateException expected) {
             String message = String.valueOf(expected.getMessage());
@@ -111,7 +111,7 @@ public class ActorTypeRebindGuardTest {
             assertTrue("报错必须点名 type：" + message, message.contains(TYPE));
             assertTrue("报错必须给出遗留数量：" + message, message.contains("orphanCount=1"));
             assertTrue("报错必须给出样例 actorId：" + message, message.contains(actorId));
-            assertTrue("报错必须给出处理建议：" + message, message.contains("discardModuleMailboxes"));
+            assertTrue("报错必须给出处理建议：" + message, message.contains("discardTypeMailboxes"));
         }
     }
 
@@ -141,7 +141,7 @@ public class ActorTypeRebindGuardTest {
         // 不是"邮箱卡住了"—— 用"5ms 内可摘除"这条来区分两者，就不会把时序差异当成缺陷。
         int discarded = 0;
         for (int attempt = 0; attempt < 20 && orphanMailboxCount() > 0; attempt++) {
-            discarded += ActorManager.INSTANCE.discardModuleMailboxes(TYPE);
+            discarded += ActorManager.INSTANCE.discardTypeMailboxes(TYPE);
             if (orphanMailboxCount() > 0) {
                 ActorRuntimeTestSupport.sleepMillisUninterruptibly(20L);
             }

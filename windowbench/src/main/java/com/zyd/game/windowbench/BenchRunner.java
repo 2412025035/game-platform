@@ -149,7 +149,7 @@ public final class BenchRunner {
      */
     private static void verifyRequestedTypeCap(BenchPlan plan) {
         String actorType = plan.effectiveTargetModule();
-        TypePermitStats stats = ActorRuntimeMonitor.modulePermitSnapshot(actorType);
+        TypePermitStats stats = ActorRuntimeMonitor.typePermitSnapshot(actorType);
         if (plan.modulePermit() <= 0) {
             if (stats != null) {
                 throw new IllegalStateException(
@@ -246,7 +246,7 @@ public final class BenchRunner {
      */
     private static String statsSummary(BenchPlan plan, ActorRuntimeStats stats) {
         StringBuilder sb = new StringBuilder(stats == null ? "n/a" : stats.summary());
-        TypePermitStats moduleStats = ActorRuntimeMonitor.modulePermitSnapshot(plan.effectiveTargetModule());
+        TypePermitStats moduleStats = ActorRuntimeMonitor.typePermitSnapshot(plan.effectiveTargetModule());
         if (moduleStats != null) {
             // 标记用 BenchResult 里的常量（那里是唯一一份定义）：摘取端靠它定位，
             // 两边各写一份字面量必然漂移，而漂移的表现是"额度那一行凭空消失"。

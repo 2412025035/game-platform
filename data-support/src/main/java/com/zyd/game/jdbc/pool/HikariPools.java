@@ -49,6 +49,10 @@ public final class HikariPools {
 
     private static final Logger LOG = LoggerFactory.getLogger(HikariPools.class);
 
+    /** 记录性键：不是池参数，但允许出现在同一段配置里（见 {@link #requireConsumed}）。 */
+    private static final java.util.Set<String> RECORD_ONLY_KEYS =
+            java.util.Collections.singleton("connPoolClassName");
+
     private HikariPools() {
     }
 
@@ -170,6 +174,44 @@ public final class HikariPools {
         } catch (Throwable t) {
             throw new IllegalStateException("<HikariPools> 连接池属性无法应用到 HikariConfig：" + properties, t);
         }
+        requireConsumed(config, properties);
+    }
+
+    /**
+     * <b>配了就必须生效</b>：属性名不是 Hikari 的 setter 时 {@link BeanUtils} 会静默忽略。
+     *
+     * <p><b>为什么不能静默</b>：写成 {@code maxPoolSize=200}（Hikari 里叫
+     * {@code maximumPoolSize}）时，池会按默认值跑，症状是「配了 200 却只有 10 条连接」，
+     * 只会在压测或生产高峰暴露，而那时根本不会怀疑到配置键的拼写。
+     *
+     * <p><b>唯一的白名单</b>：{@code connPoolClassName} —— 它不是池参数，而是「配置里写的是哪个
+     * 连接池实现」的记录（建池固定走本类，见 {@code ResourceDbConfigLoader} 的常量注释），
+     * 外部装配时代遗留在同一段配置里。其余未知键一律失败。
+     *
+     * @throws IllegalStateException 有属性既不在 Hikari 的 setter 上、也不是已知的记录性键
+     */
+    private static void requireConsumed(HikariConfig config, Map<String, String> properties) {
+        for (Map.Entry<String, String> entry : properties.entrySet()) {
+            String key = entry.getKey();
+            if (key == null || RECORD_ONLY_KEYS.contains(key) || "".equals(entry.getValue())) {
+                continue;
+            }
+            if (!hasSetter(config, key)) {
+                throw new IllegalStateException("<HikariPools> 连接池属性没有对应的 Hikari 配置项："
+                        + key + "=" + entry.getValue() + "（整段=" + properties + "）。"
+                        + "拼写错了不会报错、只会按默认值跑 —— 请改成 Hikari 的属性名，或删掉这一行");
+            }
+        }
+    }
+
+    private static boolean hasSetter(HikariConfig config, String key) {
+        String setter = "set" + Character.toUpperCase(key.charAt(0)) + key.substring(1);
+        for (java.lang.reflect.Method method : config.getClass().getMethods()) {
+            if (method.getName().equals(setter) && method.getParameterCount() == 1) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

@@ -28,7 +28,7 @@ public final class ResourceZoneDirectory implements ZoneDirectory {
     private final LongSupplier clock;
     private final long refreshMs;
 
-    private volatile List<LoginProperties.Zone> snapshot;
+    private volatile LoadedZones snapshot;
     private volatile long loadedAt;
 
     /** 刷新互斥：一次只让一个请求去查库（读路径不抢锁，只读 volatile 快照）。 */
@@ -55,12 +55,12 @@ public final class ResourceZoneDirectory implements ZoneDirectory {
 
     @Override
     public List<LoginProperties.Zone> all() {
-        return current();
+        return current().zones();
     }
 
     @Override
     public Optional<LoginProperties.Zone> find(int zoneId) {
-        for (LoginProperties.Zone zone : current()) {
+        for (LoginProperties.Zone zone : current().zones()) {
             if (zone.zoneId() == zoneId) {
                 return Optional.of(zone);
             }
@@ -68,8 +68,13 @@ public final class ResourceZoneDirectory implements ZoneDirectory {
         return Optional.empty();
     }
 
-    private List<LoginProperties.Zone> current() {
-        List<LoginProperties.Zone> cached = snapshot;
+    @Override
+    public Optional<ZoneRoute> route(int zoneId) {
+        return current().route(zoneId);
+    }
+
+    private LoadedZones current() {
+        LoadedZones cached = snapshot;
         long now = clock.getAsLong();
         if (cached != null && now - loadedAt < refreshMs) {
             return cached;
@@ -77,17 +82,17 @@ public final class ResourceZoneDirectory implements ZoneDirectory {
         return refresh(now);
     }
 
-    private List<LoginProperties.Zone> refresh(long now) {
+    private LoadedZones refresh(long now) {
         refreshLock.lock();
         try {
             // 双重检查：等锁期间别的线程可能已经刷过。
-            List<LoginProperties.Zone> cached = snapshot;
+            LoadedZones cached = snapshot;
             if (cached != null && now - loadedAt < refreshMs) {
                 return cached;
             }
-            List<LoginProperties.Zone> fresh;
+            LoadedZones fresh;
             try {
-                fresh = loader.load(now);
+                fresh = loader.loadSnapshot(now);
             } catch (RuntimeException e) {
                 if (cached == null) {
                     throw e;

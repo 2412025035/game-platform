@@ -30,4 +30,19 @@ public interface ZoneDirectory {
     default Optional<LoginProperties.Zone> findOpen(int zoneId) {
         return find(zoneId).filter(LoginProperties.Zone::open);
     }
+
+    /**
+     * 解析选服 RPC 应发往哪个单元/owner。
+     *
+     * <p>默认实现只适用于没有额外合服记录的静态目录：peer 由每个区服的可选配置决定，
+     * 未配置时沿用 {@code login.account.peer}。资源库目录会覆盖它并应用合服重定向。
+     */
+    default Optional<ZoneRoute> route(int zoneId) {
+        return find(zoneId).map(zone -> {
+            String peer = zone.peer();
+            // 静态配置的空 peer = 沿用 login.account.peer；资源库加载器会显式填空串表示缺路由。
+            return new ZoneRoute(zoneId, zone.zoneUnitId(),
+                    peer == null || peer.isBlank() ? ZoneRoute.USE_DEFAULT_PEER : peer.trim());
+        });
+    }
 }

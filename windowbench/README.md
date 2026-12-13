@@ -927,8 +927,8 @@ java -cp <classpath> ...tools.RunFleetAgainstStub --sweep=30,120,480 --script=sw
 ```
 
 ```
-<ActorModulePermit> module=sworn_user, profile=SWORN, permit=128, inFlight=37, usage=29%, denied=0（本周期）
-<ActorModulePermit> module=sworn_team, profile=SWORN, permit=64, inFlight=64, usage=100%, denied=812（本周期）  ← 本周期被额度挡回去 812 次：额度不够
+<ActorTypePermit> module=sworn_user, profile=SWORN, permit=128, inFlight=37, usage=29%, denied=0（本周期）
+<ActorTypePermit> module=sworn_team, profile=SWORN, permit=64, inFlight=64, usage=100%, denied=812（本周期）  ← 本周期被额度挡回去 812 次：额度不够
 ```
 
 **判据用 `denied`，不要只看 `usage`**：

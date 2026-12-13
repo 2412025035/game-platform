@@ -10,4 +10,12 @@ public interface AccountService {
     AccountResolveReply resolveOrCreateAccount(String platform, int channelId, String thirdAccount);
 
     UserResolveReply resolveOrCreateUser(UserResolveRequest request);
+
+    /**
+     * 按指定 owner peer 解析角色。默认实现忽略路由，供单节点/测试实现保持兼容；
+     * 多节点客户端必须覆写它，不能把跨单元请求统一发给默认账号节点。
+     */
+    default UserResolveReply resolveOrCreateUser(UserResolveRequest request, String peer) {
+        return resolveOrCreateUser(request);
+    }
 }

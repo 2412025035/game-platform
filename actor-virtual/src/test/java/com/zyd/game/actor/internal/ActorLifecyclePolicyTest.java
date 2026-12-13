@@ -134,7 +134,7 @@ public class ActorLifecyclePolicyTest {
      * 用例证明"按 id 分开处理"这件事在覆写点里表达得出来。
      */
     @Test(timeout = 60_000L)
-    public void shouldSeparatePoliciesByActorIdWithinSameModuleAndType() throws Exception {
+    public void shouldSeparatePoliciesByActorIdWithinSameType() throws Exception {
         runtime = newRuntime(ActorLifecyclePolicy.ALWAYS_ALIVE);
         ByIdEntry entry = new ByIdEntry();
         runtime.setMailboxConfigResolver(actorId -> ActorEntryTestAccess.resolveMailboxConfig(entry, actorId));

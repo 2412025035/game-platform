@@ -177,7 +177,8 @@ public final class PlacementExtension extends Extension {
         };
         DrainCoordinator coordinator = new DrainCoordinator(localNodeId, unitViews, flush, writer,
                 runtime.stats(), DrainCoordinator.Config.defaults(), System::currentTimeMillis, events,
-                unitId -> ZoneService.instance.handoverUnit(unitId));
+                unitId -> ZoneService.instance.handoverUnit(unitId),
+                (unitId, ownerNodeId, ownerEpoch) -> runtime.fenceLocally(unitId, ownerNodeId, ownerEpoch));
         drainCoordinator = coordinator;
         drainScheduler = Executors.newSingleThreadScheduledExecutor(runnable -> {
             Thread thread = new Thread(runnable, "<drain-coordinator>");

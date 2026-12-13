@@ -95,7 +95,7 @@ public final class ActorThroughputBench {
      */
     private static long bodySpins;
     private static volatile long bodySink;
-    /** 基准模块是否已登记（{@code manager} 模式只登记一次，理由见 {@link #registerBenchModuleOnce(int)}）。 */
+    /** 基准模块是否已登记（{@code manager} 模式只登记一次，理由见 {@link #registerBenchTypeOnce(int)}）。 */
     private static boolean BENCH_MODULE_REGISTERED;
     /** 常驻虚拟线程 worker 池（{@code vtworker} 模式）。 */
     private static ExecutorService VT_WORKER_POOL;
@@ -146,7 +146,7 @@ public final class ActorThroughputBench {
     private static Row runOnce(String mode, int actors, int window, int drivers, int seconds) {
         boolean viaManager = "manager".equals(mode);
         if (viaManager) {
-            registerBenchModuleOnce(window);
+            registerBenchTypeOnce(window);
         }
         ActorRuntime runtime = (viaManager || "direct".equals(mode) || "vt".equals(mode))
                 ? null
@@ -200,7 +200,7 @@ public final class ActorThroughputBench {
      * —— 实测第一版每次重复都重新登记，5 次吞吐从 1.09M 一路掉到 0.71M（极差 54%），
      * 那不是被测代码的差异，而是基准自己的累积效应。
      */
-    private static void registerBenchModuleOnce(int window) {
+    private static void registerBenchTypeOnce(int window) {
         if (BENCH_MODULE_REGISTERED) {
             return;
         }

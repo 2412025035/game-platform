@@ -4,20 +4,27 @@
 #   1) ItemStore 在 Mailbox / Peer 之前 init（后两者启动期要读 UserItemRuntime）；
 #   2) Placement 在 Peer 之前 init（peer 构造按用户投递路由时读 PlacementRuntime.current()），
 #      且在 ItemStore 之后（drain 刷库要用 FlushRuntime）。
-# 因而 destroy：Peer / Mailbox 先停，Placement 再停 drain，最后 ItemStore 排空关池。
+# 网关（WarZone / CrossServer）与其它模块没有 init 依赖，统一放在 admin 之后、业务模块之前；
+# destroy 逆序时它们在物品 / 归属之后才关闭（与原组合根内的相对顺序一致：先停业务，再停出站）。
 extensionFactory:
   extensions:
     - id: 0
-      className: "com.zyd.game.gameserver.runtime.EngineRuntimeExtension"
+      className: "com.zyd.game.gameserver.user.UserExtension"
     - id: 1
       className: "com.zyd.game.gameserver.admin.EngineAdminExtension"
     - id: 2
-      className: "com.zyd.game.gameserver.user.item.ItemStoreExtension"
+      className: "com.zyd.game.gameserver.warzone.WarZoneExtension"
     - id: 3
-      className: "com.zyd.game.gameserver.zone.placement.PlacementExtension"
+      className: "com.zyd.game.gameserver.crossserver.CrossServerGatewayExtension"
     - id: 4
-      className: "com.zyd.game.gameserver.observation.PermitExpansionLogExtension"
+      className: "com.zyd.game.gameserver.crossserver.CrossServerRouterGatewayExtension"
     - id: 5
-      className: "com.zyd.game.gameserver.user.mail.MailboxExtension"
+      className: "com.zyd.game.gameserver.user.item.ItemStoreExtension"
     - id: 6
+      className: "com.zyd.game.gameserver.zone.placement.PlacementExtension"
+    - id: 7
+      className: "com.zyd.game.gameserver.observation.PermitExpansionLogExtension"
+    - id: 8
+      className: "com.zyd.game.gameserver.user.mail.MailboxExtension"
+    - id: 9
       className: "com.zyd.game.gameserver.peer.PeerExtension"

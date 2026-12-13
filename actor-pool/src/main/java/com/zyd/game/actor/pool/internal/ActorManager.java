@@ -172,7 +172,7 @@ public class ActorManager {
      * <ol>
      *   <li><b>先移除绑定</b>：此刻起该 module 的新提交会在 {@code runtimeFor} 处以
      *       "module not registered" 立即失败 —— 这是卸载能收敛的前提（存量队列只会变空）；</li>
-     *   <li><b>再摘除邮箱</b>：走 runtime 的 {@code removeMailboxesOfModule}（含 passivation、等待、超时）；
+     *   <li><b>再摘除邮箱</b>：走 runtime 的 {@code removeMailboxesOfType}（含 passivation、等待、超时）；
      *       若只做第 1 步，存量邮箱仍会继续跑业务代码、也不会被回收；</li>
      *   <li><b>最后回收并发许可</b>：避免模块表里留下无用条目（许可本身随邮箱执行结束自然归还）。</li>
      * </ol>
@@ -201,7 +201,7 @@ public class ActorManager {
      * <p>
      * 只摘除登记，<b>不动</b>已经在跑的邮箱：那些邮箱仍持有自己的许可对象，
      * 收尾时归还到旧对象上 —— 这与 {@code unregisterType} 的语义一致（先摘登记，再处理存量邮箱）。
-     * 实现见 {@link TypeRegistry#releaseModulePermit(String)}。
+     * 实现见 {@link TypeRegistry#releaseTypePermit(String)}。
      */
     void releaseTypeCap(String actorType) {
         registry.releaseTypeCap(actorType);
@@ -215,12 +215,12 @@ public class ActorManager {
         if (runtime == null || runtime.isShutdown()) {
             return 0;
         }
-        return runtime.removeMailboxesOfModule(actorType, ActorRuntimeDefaults.GRACEFUL_SHUTDOWN_TIMEOUT_MS);
+        return runtime.removeMailboxesOfType(actorType, ActorRuntimeDefaults.GRACEFUL_SHUTDOWN_TIMEOUT_MS);
     }
 
     /**
      * 类型注销/重绑的守卫（D2）：注销过的类型若在目标 lane 还留有邮箱，<b>禁止重新绑定</b>，
-     * 直到业务显式调用 {@link #discardModuleMailboxes(String)}。
+     * 直到业务显式调用 {@link #discardTypeMailboxes(String)}。
      * <p>
      * 为什么要禁止：actorId = {@code actorType:variant:id}，新周期提交同一 actorId 会
      * <b>命中上一个周期遗留的邮箱</b>，于是新玩法直接拿到旧 actor 实例与旧状态
@@ -233,16 +233,16 @@ public class ActorManager {
         if (runtime == null || runtime.isShutdown()) {
             return;
         }
-        int orphans = runtime.countMailboxesOfModule(actorType);
+        int orphans = runtime.countMailboxesOfType(actorType);
         if (orphans <= 0) {
             return;
         }
         throw new IllegalStateException(
                 "actor type has orphan mailboxes from previous lifecycle: actorType=" + actorType
                         + ", orphanCount=" + orphans
-                        + ", sample=" + runtime.sampleMailboxIdsOfModule(actorType, 3)
+                        + ", sample=" + runtime.sampleMailboxIdsOfType(actorType, 3)
                         + "; 这些邮箱持有上一周期的 actor 状态（通常是卸载时 passivation 失败留下的）。"
-                        + "请先让落库恢复后重新卸载，或显式调用 ActorManager#discardModuleMailboxes(actorType) 丢弃它们");
+                        + "请先让落库恢复后重新卸载，或显式调用 ActorManager#discardTypeMailboxes(actorType) 丢弃它们");
     }
 
     /**
@@ -260,7 +260,7 @@ public class ActorManager {
      * @return 实际丢弃的邮箱数量
      * @throws IllegalStateException module 仍在绑定中
      */
-    int discardModuleMailboxes(String module) {
+    int discardTypeMailboxes(String module) {
         if (module == null || module.isBlank()) {
             throw new IllegalArgumentException("module must not be blank");
         }
@@ -273,7 +273,7 @@ public class ActorManager {
         int discarded = 0;
         for (ActorRuntime runtime : runtimes.values()) {
             if (!runtime.isShutdown()) {
-                discarded += runtime.discardMailboxesOfModule(module);
+                discarded += runtime.discardMailboxesOfType(module);
             }
         }
         if (discarded > 0) {
@@ -327,7 +327,7 @@ public class ActorManager {
             // 刻意用 runtimes.get(...) 而不是 runtime(...)：后者会<b>创建</b> runtime，
             // 而这是只读的观测路径，观测不该有副作用（会凭空多出一个 dispatcher 线程）。
             ActorRuntime bound = runtimes.get(entry.lane());
-            long denied = bound == null ? 0L : bound.modulePermitDenied(entry.actorType());
+            long denied = bound == null ? 0L : bound.typePermitDenied(entry.actorType());
             result.add(new TypePermitStats(entry.actorType(), entry.lane(), max, entry.source(), inFlight,
                     peakInFlight, usagePercent, denied));
         }
@@ -344,7 +344,7 @@ public class ActorManager {
      * 只清峰值，<b>不动</b> {@code denied} 与许可本身：后者是累计计数器与并发控制，
      * 清掉会破坏语义（累计计数被清零后就再也答不出"这个模块总共被挡过多少次"）。
      */
-    void resetModulePermitPeaks() {
+    void resetTypePermitPeaks() {
         registry.resetTypePermitPeaks();
     }
 

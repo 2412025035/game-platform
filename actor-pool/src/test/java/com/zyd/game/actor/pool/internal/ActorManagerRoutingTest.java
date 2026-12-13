@@ -33,7 +33,7 @@ public class ActorManagerRoutingTest {
      */
     private static final int SWORN_ENTRY_PERMIT = 4;
     /**
-     * 本类用到的全部模块名，供 {@link #releaseTestModulePermits()} 逐个归还额度。
+     * 本类用到的全部模块名，供 {@link #releaseTestTypePermits()} 逐个归还额度。
      * <p>
      * 必须是<b>全量</b>：漏一个就会让该额度留在单例里，后续用例（本类或别的类）
      * 撞上预算校验而失败。
@@ -51,7 +51,7 @@ public class ActorManagerRoutingTest {
      * 声明 SWORN 档位的模块：邮箱必须建在 sworn runtime 上，容量取自 Sworn 配置段。
      */
     @Test(timeout = 30_000L)
-    public void shouldRouteModuleToItsProfileRuntime() throws Exception {
+    public void shouldRouteTypeToItsProfileRuntime() throws Exception {
         SwornProfileEntry entry = new SwornProfileEntry();
         CompletableFuture<Integer> result = ActorEntryTestAccess.invoke(entry, SwornProfileEntry.key(1L), () -> 42);
         assertEquals(42, result.get(ActorRuntimeTestSupport.MESSAGE_TIMEOUT_SECONDS, TimeUnit.SECONDS).intValue());
@@ -96,7 +96,7 @@ public class ActorManagerRoutingTest {
      * 模块并发额度必须 >= 1：额度为 0 会让该模块所有消息永久阻塞，因此必须直接拒绝。
      */
     @Test
-    public void shouldRejectNonPositiveModulePermit() {
+    public void shouldRejectNonPositiveTypePermit() {
         expectIllegalArgument(() -> ActorManager.INSTANCE.typePermit("actortest-permit-zero", 0));
         expectIllegalArgument(() -> ActorManager.INSTANCE.typePermit("actortest-permit-negative", -3));
         assertNotNull("额度 >= 1 必须正常受理", ActorManager.INSTANCE.typePermit("actortest-permit-ok", 1));
@@ -106,7 +106,7 @@ public class ActorManagerRoutingTest {
      * 同一 module 反复注册：必须复用同一个许可池，并保留首次额度。
      */
     @Test
-    public void shouldShareOnePermitPoolPerModule() {
+    public void shouldShareOnePermitPoolPerType() {
         // 用 1 / 2 这种小额度，保证不会被窗口收敛影响，用例与机器核数无关。
         TypePermitGate first = ActorManager.INSTANCE.typePermit("actortest-permit-share", 1);
         TypePermitGate second = ActorManager.INSTANCE.typePermit("actortest-permit-share", 2);
@@ -122,7 +122,7 @@ public class ActorManagerRoutingTest {
      * （表现是"单跑绿、整包红"）。
      */
     @After
-    public void releaseTestModulePermits() {
+    public void releaseTestTypePermits() {
         for (String module : TEST_MODULE_NAMES) {
             ActorManager.INSTANCE.releaseTypeCap(module);
         }
@@ -135,7 +135,7 @@ public class ActorManagerRoutingTest {
      * 现在改成登记期抛异常，错误当场可见（见 {@code ActorManager#requirePermitFitsBudget}）。
      */
     @Test(timeout = 30_000L)
-    public void shouldRejectModulePermitExceedingWindow() {
+    public void shouldRejectTypePermitExceedingWindow() {
         int window = resolvedWindow(ActorLane.NORMAL);
         try {
             ActorManager.INSTANCE.typePermit("actortest-over-window", window + 1);
@@ -159,7 +159,7 @@ public class ActorManagerRoutingTest {
      * 所以"某模块占满窗口"在有两个模块时依然不可能发生）。
      */
     @Test(timeout = 30_000L)
-    public void shouldRejectModulePermitBudgetOverflow() {
+    public void shouldRejectTypePermitBudgetOverflow() {
         int window = resolvedWindow(ActorLane.CRITICAL);
         // 必须用<b>真实入口类</b>登记：typePermit(name, permit) 对没有绑定的名字会回退到 GLOBAL 档位，
         // 那样算的是 GLOBAL 的预算，而这条用例验的是 SWORN —— 用错档位会让用例"假通过"。
@@ -187,7 +187,7 @@ public class ActorManagerRoutingTest {
      * 低于窗口上限的显式额度必须原样生效，不被无故收敛。
      */
     @Test
-    public void shouldHonorModulePermitBelowWindowCap() {
+    public void shouldHonorTypePermitBelowWindowCap() {
         assertEquals(2, ActorManager.INSTANCE.typePermit("actortest-cap-small", 2).maxConcurrentTasks());
     }
 

@@ -33,3 +33,4 @@ actor-pool/src/test/java/com/zyd/game/actor/pool/internal/ActorTypePermitIsolati
 .workbuddy/memory/2026-12-12.md
 .gitignore
 .gitignore
+.trae/rules/plan-status-registration.md

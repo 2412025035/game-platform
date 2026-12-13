@@ -567,13 +567,13 @@ public class ActorRuntime implements AutoCloseable, ActorMailboxInventoryPort, A
     /**
      * 某个模块被额度挡回去的累计次数。我只读、0 表示从未被挡 —— 这是"额度不够"最精确的信号。
      * <p>
-     * 语义与读者见 {@link ActorRuntimeObservability#modulePermitDenied(String)}；
+     * 语义与读者见 {@link ActorRuntimeObservability#typePermitDenied(String)}；
      * 这里是转发（调用方 {@code ActorManager#typePermitStats()} 与用例都按 runtime 访问）。
      *
      * @param module 模块名；未出现过拒绝时返回 0
      */
-    long modulePermitDenied(String module) {
-        return observability.modulePermitDenied(module);
+    long typePermitDenied(String module) {
+        return observability.typePermitDenied(module);
     }
 
     /**
@@ -1036,11 +1036,11 @@ public class ActorRuntime implements AutoCloseable, ActorMailboxInventoryPort, A
                 mailbox.clearEnqueued();
                 // 我先取<b>模块许可</b>（非阻塞）、再取窗口许可：顺序反了会让模块额度形同虚设。
                 // 拿不到模块许可时我<b>不占窗口</b>、也不 park：把它登记到该模块的等待队列后直接让出，
-                // 由该模块的许可 release 负责唤醒（见 ActorMailbox#wakeFromModuleWaitQueue）。
+                // 由该模块的许可 release 负责唤醒（见 ActorMailbox#wakeFromTypeWaitQueue）。
                 // 这样即不会被热点模块的限流"连坐"睡 1ms，也不会空转烧 CPU。
-                if (!mailbox.acquireModulePermitOrPark()) {
+                if (!mailbox.acquireTypePermitOrPark()) {
                     // 已登记等待队列：本次不占窗口、不执行，等待唤醒后重新入 ready 队列。
-                    observability.recordModulePermitDenied(mailbox);
+                    observability.recordTypePermitDenied(mailbox);
                     continue;
                 }
                 // 并发上限我统一交给 dispatcher 取许可来控制，别在执行侧再判一次。
@@ -1140,7 +1140,7 @@ public class ActorRuntime implements AutoCloseable, ActorMailboxInventoryPort, A
     private void onScheduleFailure(ActorMailbox mailbox, Throwable cause) {
         permits.release();
         // 模块许可是 dispatcher 取到邮箱时拿的，提交失败我必须一并归还，否则模块额度会漏。
-        mailbox.releaseModulePermit();
+        mailbox.releaseTypePermit();
         mailbox.markIdle();
         observability.onScheduleFailure();
         int failures = scheduleFailureStreak.incrementAndGet();
@@ -1223,7 +1223,7 @@ public class ActorRuntime implements AutoCloseable, ActorMailboxInventoryPort, A
             runningSlices.remove(mailbox);
             mailbox.markSliceFinished();
             permits.release();
-            mailbox.releaseModulePermit();
+            mailbox.releaseTypePermit();
             mailbox.markIdle();
             if (mailbox.isPassivationApproved()) {
                 // passivation 批准销毁后，我在 running 复位之后再尝试最终摘除（否则 canRecycle 不成立）。
@@ -1252,7 +1252,7 @@ public class ActorRuntime implements AutoCloseable, ActorMailboxInventoryPort, A
         if (!active.get()) {
             return false;
         }
-        return permits.availablePermits() > 0 && mailbox.hasSpareModulePermit();
+        return permits.availablePermits() > 0 && mailbox.hasSpareTypePermit();
     }
 
     /**
@@ -1300,24 +1300,24 @@ public class ActorRuntime implements AutoCloseable, ActorMailboxInventoryPort, A
      * 只是转发到 {@link ActorMailboxInventory}：对外（{@code ActorManager}）的入口留在本类，
      * 实现搬到协作者里 —— 调用方不该因为内部拆了类而改签名。
      */
-    int countMailboxesOfModule(String module) {
-        return mailboxInventory.countOfModule(module);
+    int countMailboxesOfType(String module) {
+        return mailboxInventory.countOfType(module);
     }
 
     /**
      * 该 module 的遗留邮箱样例 actorId。我在报错里给几个样例，好让人直接定位而不是只看数量。
      */
-    List<String> sampleMailboxIdsOfModule(String module, int limit) {
-        return mailboxInventory.sampleIdsOfModule(module, limit);
+    List<String> sampleMailboxIdsOfType(String module, int limit) {
+        return mailboxInventory.sampleIdsOfType(module, limit);
     }
 
     /**
      * 摘除某个 module 的全部邮箱，返回成功摘除的数量。我让模块卸载走这条（含一次 passivation）。
      * <p>
-     * 语义与取舍见 {@link ActorMailboxInventory#removeMailboxesOfModule}（实现已搬到那里）。
+     * 语义与取舍见 {@link ActorMailboxInventory#removeMailboxesOfType}（实现已搬到那里）。
      */
-    int removeMailboxesOfModule(String module, long timeoutMs) {
-        return mailboxInventory.removeMailboxesOfModule(module, timeoutMs);
+    int removeMailboxesOfType(String module, long timeoutMs) {
+        return mailboxInventory.removeMailboxesOfType(module, timeoutMs);
     }
 
     /**
@@ -1333,10 +1333,10 @@ public class ActorRuntime implements AutoCloseable, ActorMailboxInventoryPort, A
     /**
      * <b>危险动作</b>：丢弃某个 module 的全部邮箱。我明确它不要求"状态已保存" —— 未落库的状态会丢。
      * <p>
-     * 语义与取舍见 {@link ActorMailboxInventory#discardMailboxesOfModule}（实现已搬到那里）。
+     * 语义与取舍见 {@link ActorMailboxInventory#discardMailboxesOfType}（实现已搬到那里）。
      */
-    int discardMailboxesOfModule(String module) {
-        return mailboxInventory.discardMailboxesOfModule(module);
+    int discardMailboxesOfType(String module) {
+        return mailboxInventory.discardMailboxesOfType(module);
     }
 
     /**

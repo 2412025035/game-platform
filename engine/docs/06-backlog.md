@@ -8,7 +8,7 @@
 1. ~~**`ThreadUsageTracker` 的口径**~~ **已于 2026-11-10 收尾（仓库侧）**：
    输出改成三行结构 —— ① `平台线程规模（这是线程数，不是并发上限）：JVM 当前平台线程 N 个…`；
    ② 每个登记组件一行；③ 指路到真正的并发读数（`ActorRuntimeMonitor.snapshot()` /
-   `modulePermitSnapshot()`、`TransportManager` 的连接数与 EventLoop 线程数），并说明
+   `typePermitSnapshot()`、`TransportManager` 的连接数与 EventLoop 线程数），并说明
    "actor 的执行体是虚拟线程，不占平台线程"。
    读不到的 JVM 平台线程数打印"（读不到）"而不是 0（0 会被当成真实值）。
    守卫：`ThreadUsageTrackerTest`（6 条，纯函数断言措辞与条数；注入"去掉不是并发上限"→ 2 条失败）。

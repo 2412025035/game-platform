@@ -217,7 +217,7 @@ javadoc 里"会长期占用窗口与**工作线程**"（虚拟线程版是"与 *
 唯一的例外仍是 `lifecycle` 写了不认识的枚举名（回退 + WARN）：
 那至少还有一条痕迹，而属性名写错连痕迹都没有。
 另外，`<Type name cap>` 若没有对应已登记类型，同样在启动校验（`TypeRegistry.requireConfiguredTypesRegistered`）
-**直接失败**（2026-12-10 起不再只靠登记期 near-miss WARN，旧 `ModulePermitNearMissWarnTest` 已删除）。
+**直接失败**（2026-12-10 起不再只靠登记期 near-miss WARN，旧 `TypePermitNearMissWarnTest` 已删除）。
 
 **守卫**：`ActorRuntimeConfigUnknownKeyTest`（**13 条**）：与虚拟线程版的 **11 条逐条对应**
 （覆盖属性拼错、lane 属性拼错、无接近名时不猜、节点拼错、重复节点、根节点属性、

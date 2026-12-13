@@ -338,7 +338,7 @@ PASSIVATE 消息的属性：`ActorShutdownDisposition.MUST_CONSUME`（消息级�
 
 - `javac -Xlint:all`：misc/global/mainserver 三个源集**本包 0 真实告警**
   （唯一 `this-escape` 在未改动的 `SwornWarZoneManager`；`[path]` 警告来自本机 .m2 里缺失的传递依赖）。
-- 用例：`上游基础框架工程` **44 项**、mainserver **22 项** 全绿；重构期间新增的 5 项（`ActorModuleContractTest`）覆盖模块契约。
+- 用例：`上游基础框架工程` **44 项**、mainserver **22 项** 全绿；重构期间新增的 5 项（`ActorTypeContractTest`）覆盖模块契约。
 - 结构化重构过程中被用例抓到的**真回归**：`submit(actorId, ActorTask)` 在 runtime 关闭后由
   `RejectedExecutionException` 变成 `IllegalStateException`（`ActorRuntimeShutdownTest#shouldRejectSubmitAfterShutdown`
   失败），
@@ -373,7 +373,7 @@ PASSIVATE 消息的属性：`ActorShutdownDisposition.MUST_CONSUME`（消息级�
 | 1 | `forceShutdown` 不清理 `mailboxMap` | 邮箱与其队列在 runtime 对象被 GC 前保留。关闭后不再接受提交，因此只是短暂驻留；若要支持"关闭后可重启"再考虑清理 | **已不成立**：`ActorRuntime#forceShutdown` 末尾就 `mailboxMap.clear()`（第 1299 行），并写明竞态安全性（提交侧先过 `closed()` 检查；越过的会 `putIfAbsent` 一个新邮箱，随后被立即失败，代价只是多一个待 GC 对象）。注释里给了量级：2 万 actor 约 4~6MB |
 | 2 | runtime **不可重启**：`active`/`shutdownStarted` 永久置位 | 当前没有"重新初始化"需求；如将来有，需要显式 `restart()` 语义（并明确 mailboxMap 与 actor 状态如何处理） | **仍成立**，但语义已经定死为"**重建而不是重启**"：`ActorManager` 发现映射里的 runtime 已关闭会**重建一个新实例接管**（见其类注释），重建后邮箱与 actor 状态为空 —— 所以不需要 `restart()`，也不要加 |
 | 3 | `dispatchLoop` 里"提交虚拟线程失败 → 重新入队"在**执行器已关闭**但 runtime 未关闭时可能反复重试 | 只会在 JVM 关闭阶段出现，且 `forceShutdown` 会先置 `active=false` 让循环退出；暂不加复杂度 | **已不成立**：`ActorRuntime#onScheduleFailure` 已有**放弃分支** —— 连续失败达到 `ActorRuntimeDefaults.SCHEDULE_FAILURE_TOLERANCE` 就 `failPendingForClosedRuntime()` + ERROR 日志（"give up scheduling mailbox (executor unavailable)"）。用例 `ActorScheduleFailureTest`（3 条）守着 |
-| 4 | 模块登记表没有注销能力（`registerModule` 只增不减） | 一个进程一套模块名，正常使用不构成问题；面向的是"动态卸载模块"这种尚未存在的需求 | **已不成立**：`ActorManager#unregisterModule(String, Class<?>)`（第 181 行）与 `discardModuleMailboxes(String)`（第 257 行）都在，登记表是 `TypeRegistry`、存量邮箱盘点在 `ActorMailboxInventory`。用例 `ActorModuleUnregisterTest`（3 条）+ `ActorModuleRebindGuardTest`（4 条，含"卸载后禁止重新绑定，直到显式丢弃存量邮箱"） |
+| 4 | 模块登记表没有注销能力（`registerModule` 只增不减） | 一个进程一套模块名，正常使用不构成问题；面向的是"动态卸载模块"这种尚未存在的需求 | **已不成立**：`ActorManager#unregisterModule(String, Class<?>)`（第 181 行）与 `discardTypeMailboxes(String)`（第 257 行）都在，登记表是 `TypeRegistry`、存量邮箱盘点在 `ActorMailboxInventory`。用例 `ActorTypeUnregisterTest`（3 条）+ `ActorTypeRebindGuardTest`（4 条，含"卸载后禁止重新绑定，直到显式丢弃存量邮箱"） |
 | 5 | `ActorRuntimeConfig` 未拆分 | 配置加载 + 读取 + 校验内聚，拆分会把嵌套配置模型变成跨文件引用；收益不抵改动面（详见 §12） | **仍成立**。行数从写这条时的 587 变成 **525**（其它重构顺带瘦了），结论不变 |
 
 ### 本轮全量验证
@@ -421,7 +421,7 @@ PASSIVATE 消息的属性：`ActorShutdownDisposition.MUST_CONSUME`（消息级�
 
 1. **先移除绑定**：此刻起该 module 的新提交在 `runtimeFor` 处以 "module not registered" 立即失败
    —— 这是"存量队列只会变空"的前提，也是卸载能收敛的关键；
-2. **再摘除存量邮箱**：`ActorRuntime#removeMailboxesOfModule(module, timeout)`：投递一次 passivation →
+2. **再摘除存量邮箱**：`ActorRuntime#removeMailboxesOfType(module, timeout)`：投递一次 passivation →
    等待空闲与 passivation 完成（超时即停）→ **策略不参与**的强制摘除（`tryRemove(..., ignoreLifecyclePolicy=true)`）；
 3. **最后回收模块许可**：`modulePermits.remove(module)`。
 
@@ -438,7 +438,7 @@ PASSIVATE 消息的属性：`ActorShutdownDisposition.MUST_CONSUME`（消息级�
 （邮箱状态 dump 显示 `stateSavedByPassivation=false` 且无 actor 交付），在关服场景同样存在。
 现在统一改为取 `ActorMailbox#mayHoldState()`（= 绑定了 actor 工厂）的邮箱，并在等待循环里**每轮补投**。
 
-用例：`ActorModuleUnregisterTest`（3 项：摘除 + 停止路由 + passivation/onDestroy；passivation 失败则保留；
+用例：`ActorTypeUnregisterTest`（3 项：摘除 + 停止路由 + passivation/onDestroy；passivation 失败则保留；
 注销后可换入口类重绑）。测试支撑新增 `describeMailbox(...)`：把邮箱内部标记一次打全，
 让"为什么摘不掉"直接出现在断言消息里。
 
@@ -463,7 +463,7 @@ PASSIVATE 消息的属性：`ActorShutdownDisposition.MUST_CONSUME`（消息级�
 | #      | 缺陷                                                                                                                                      | 证据 / 根因                                                                                    | 修法                                                                                                                                                                             |
 |--------|-----------------------------------------------------------------------------------------------------------------------------------------|--------------------------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | **D1** | 文档与实现矛盾：`ActorFactory`/`createActor` 的 javadoc 写"返回 null = 按无状态处理"，实现却 `throw new IllegalStateException("actor factory returned null")` | 两处 javadoc vs `ActorRuntime#ensureActor`                                                   | 修**文档**（保留 fail-fast）：明确"返回 null 是配置错误"；"按无状态"是**模块级**决策（由 `actorFactoryOf` 返回 null 表达），避免业务以为能按 key 静默降级                                                                      |
-| **D2** | 模块**重绑**会复用上一周期的 actor 实例（跨周期状态串味）                                                                                                      | 探针：卸载时 passivation 失败 → 邮箱保留（按设计不丢状态）→ 换入口类重绑 → 提交同一 actorId → `createdActors` 仍为 1（拿到旧实例） | 新增 `retiredModules` 记录 + 重绑时 `requireNoOrphanMailboxes`（**fail-fast**，报错含 `orphanCount`、样例 actorId、处理建议）；配套显式逃生口 `ActorManager#discardModuleMailboxes(module)`（危险动作，确认状态可弃时使用） |
+| **D2** | 模块**重绑**会复用上一周期的 actor 实例（跨周期状态串味）                                                                                                      | 探针：卸载时 passivation 失败 → 邮箱保留（按设计不丢状态）→ 换入口类重绑 → 提交同一 actorId → `createdActors` 仍为 1（拿到旧实例） | 新增 `retiredModules` 记录 + 重绑时 `requireNoOrphanMailboxes`（**fail-fast**，报错含 `orphanCount`、样例 actorId、处理建议）；配套显式逃生口 `ActorManager#discardTypeMailboxes(module)`（危险动作，确认状态可弃时使用） |
 | **D3** | `detachActor()` 是"读-置 null"两步且无锁，摘除路径有三条（回收/关服/卸载）+ `ConcurrentHashMap` 遍历弱一致 → **同一实例的 `onDestroy` 可能被调用两次**                           | 并发派发销毁回调的回归用例                                                                              | `detachActor()` 在 `submitLock` 内完成（恰好一次）；用例：200 轮 × 2 线程并发派发，断言 onDestroy 总数 == 200。**敏感性验证**：还原无锁版本 → 该用例 1:1 失败                                                              |
 | **D4** | sworn 接入缺口：`SwornUserActorModule` 的 `addHistoryScore/addChestScore/snapshot` **生产代码零调用**（只有单测与 javadoc），即"actor 建好了但没人投递"               | 全仓库 grep                                                                                   | `SwornEventHandler#finishTask` 的历史/宝箱积分改为投递给 actor（每日/每周仍同步写，因为承担每日上限判定）；并给 actor 加**时间窗即时落库**（`FLUSH_INTERVAL_MILLIS=5s`）—— 读路径仍是 DB，不设时间窗会让增量直到回收/关服才可见                      |
 | **D5** | 卸载用的"一次性标记"`shutdownPassivationRequested` 永不清除 → passivation 失败后：① 卸载自身不再重试（只等到超时）；② **吞掉随后关服的那次机会**（该 actor 的最终状态不再尝试保存）               | 代码路径                                                                                       | 去掉"一次性"语义，改为"**在途 + 退避节流**"：`requestShutdownPassivation` 尊重 `passivationRetryAtMillis`（现有 5s→2min 退避），`RETRY_LATER` 后标记自然可再次投递；用例验证"失败后有重试机会、且退避窗口内不重复"                        |
@@ -502,10 +502,10 @@ PASSIVATE 消息的属性：`ActorShutdownDisposition.MUST_CONSUME`（消息级�
 
 | #      | 缺陷                                                                                                      | 影响                                                                     | 修法                                                                                                                                                       |
 |--------|---------------------------------------------------------------------------------------------------------|------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------|
-| **E1** | `ActorManager#discardModuleMailboxes` 缺前置校验：可以对**仍在绑定中**的 module 调用                                     | 该 API 故意跳过"状态已保存"检查，误调用会直接丢掉活跃 actor 的状态（静默丢数据）                        | 加护栏：module 仍绑定时直接抛 `IllegalStateException`（报错说明原因与处理方式）；javadoc 明确"只对已注销模块有意义"、"可能部分成功，需重试"。用例：`shouldRefuseDiscardingMailboxesOfBoundModule`（并断言邮箱未被误删） |
+| **E1** | `ActorManager#discardTypeMailboxes` 缺前置校验：可以对**仍在绑定中**的 module 调用                                     | 该 API 故意跳过"状态已保存"检查，误调用会直接丢掉活跃 actor 的状态（静默丢数据）                        | 加护栏：module 仍绑定时直接抛 `IllegalStateException`（报错说明原因与处理方式）；javadoc 明确"只对已注销模块有意义"、"可能部分成功，需重试"。用例：`shouldRefuseDiscardingMailboxesOfBoundModule`（并断言邮箱未被误删） |
 | **E2** | `UserSwornTeamActor` 时间窗落库失败时**不推进时间窗**                                                                 | 依赖故障期间，其后每条消息都会立刻再试一次落库 → 每条一次失败 DB 调用 + 一条 error 日志（DB/日志压力，且掩盖真实失败率） | 失败也推进 `lastFlushAtMillis`（由 5s 时间窗节流），真正兜底仍交给 passivation                                                                                                |
 | **E3** | `SwornEventHandler#finishTask` 把积分结算改成投递 actor 后，投递失败会**抛出**并打断结算                                       | 原同步 DAO 写不会抛；改造后"模块未注册 / 运行关闭 / 邮箱满"会变成异常冒泡到事件总线 → 玩家白做任务              | try/catch 后**退回同步落库**（`SwornDao.batchIncrUserScore`），失败路径不丢积分                                                                                            |
-| **E4** | `ActorRuntime` 里 `countMailboxesOfModule` / `sampleMailboxIdsOfModule` / `mailboxesWithPrefix` 三处重复遍历逻辑 | 维护成本（改一个漏一个）                                                           | 统一走 `mailboxesWithPrefix`，另外两个改成基于它的组合                                                                                                                   |
+| **E4** | `ActorRuntime` 里 `countMailboxesOfType` / `sampleMailboxIdsOfType` / `mailboxesWithPrefix` 三处重复遍历逻辑 | 维护成本（改一个漏一个）                                                           | 统一走 `mailboxesWithPrefix`，另外两个改成基于它的组合                                                                                                                   |
 
 顺带修正了 E3 修复过程中我自己引入的一个**双写风险**：原先在 `SwornEventHandler` 里分两次投递
 （history、chest），若第一条成功、第二条失败，兜底写库会把 history 再写一遍（积分多发）。
@@ -537,7 +537,7 @@ PASSIVATE 消息的属性：`ActorShutdownDisposition.MUST_CONSUME`（消息级�
 | # | 位置                                                      | 问题                                                                   | 修法                                                                                                                                                            |
 |---|---------------------------------------------------------|----------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | 1 | `ActorMailbox#requestShutdownPassivation` javadoc       | 仍写"本次关服尚未投递过（**每个邮箱最多一次**）"，而 D5 修复早已把一次性标记改成"在途 + 退避节流 + 新消息重新武装"   | 重写为按判定顺序编号的完整说明（7 条），并点明"新消息会重新武装"这一关键点                                                                                                                       |
-| 2 | `ActorManager` 类声明                                      | 声明为 `public`，却被 `package-info` 描述为"内部实现"；且包外**零引用**（会诱导业务绕过模块契约直接提交） | 收窄为包内可见（类、`INSTANCE`、`registerModule`/`unregisterModule`/`discardModuleMailboxes`/`modulePermit`/`submit`/`shutdown` 全部去 public），并在类 javadoc 写明"为什么不是 public" |
+| 2 | `ActorManager` 类声明                                      | 声明为 `public`，却被 `package-info` 描述为"内部实现"；且包外**零引用**（会诱导业务绕过模块契约直接提交） | 收窄为包内可见（类、`INSTANCE`、`registerModule`/`unregisterModule`/`discardTypeMailboxes`/`modulePermit`/`submit`/`shutdown` 全部去 public），并在类 javadoc 写明"为什么不是 public" |
 | 3 | `ActorRuntime#close()` 的 javadoc 示例                     | 示例调用 `ActorRuntimeSettings.minimal(4, 64)` —— 该方法已在去死代码时删除           | 改为用 `ActorRuntimeSettings` 参数集的真实用法，避免示例指向不存在的 API                                                                                                            |
 | 4 | `ActorRuntime` 类 javadoc + `shutdownGracefully` javadoc | 关闭步骤描述漏掉最关键的"给有状态 actor 最后一次 passivation"，且写成"四步"实际是五步               | 两条都补齐为五步（停止接收 → 丢弃可丢弃 → passivation → 排空必须消费 → 强制收敛：onDestroy + 清索引）                                                                                          |
 | 5 | `ManagedActor` 钩子表 + `ActorRuntimeDefaults`             | "回收时直接销毁…（默认，零开销）"不准确（有状态模块仍会走一次 passivation 消息）；"超过本阈值"与 `>=` 不符    | 改为"框架投递一次 passivation、默认实现直接 DESTROY，业务无需写代码；真正零开销的是无状态模块"；"超过"→"达到"                                                                                          |
@@ -576,12 +576,12 @@ PASSIVATE 消息的属性：`ActorShutdownDisposition.MUST_CONSUME`（消息级�
   把整个窗口占满，其它模块的消息**只能等热点模块的慢消息结束**。
   （该收敛机制已于 2026-09-21 删除，换成预算校验，见 §24；本节的修复与它无关，仍然有效。）
 - **实证**：窗口 2、每模块许可 1 的探针场景下，修复前另一个模块的首条消息延迟 **848ms**，修复后 **1ms**。
-- **修法**：dispatcher 改为**先 `tryAcquireModulePermit()`（非阻塞）再取窗口许可**；拿不到就
+- **修法**：dispatcher 改为**先 `tryAcquireTypePermit()`（非阻塞）再取窗口许可**；拿不到就
   `markIdle()` + 退让 `MODULE_PERMIT_RETRY_PARK_MS`(1ms) + `requestScheduleForRetry()`（**恒入队尾**，
   否则会变成"出队→抢不到→插回队头"的自旋）。许可在 `runMailbox` 收尾与 `onScheduleFailure` 里归还。
 - **语义变化（需知悉）**：**模块许可的粒度变成"一整片"**，不再是"单条消息"。同一模块的两个邮箱
   不再交替执行同一片里的不同消息 —— 对单 actor 的串行语义没有任何影响（跨 actor 本来就没有顺序保证）。
-- 回归用例：`ActorModulePermitIsolationTest`（① 不饿死其它模块；② 模块额度仍然生效，峰值 = 1）。
+- 回归用例：`ActorTypePermitIsolationTest`（① 不饿死其它模块；② 模块额度仍然生效，峰值 = 1）。
 
 ### 18.2 F2 主体在线判断在共享回收线程上同步执行（**不做"每次判断加线程/超时"**）
 
@@ -665,7 +665,7 @@ PASSIVATE 消息的属性：`ActorShutdownDisposition.MUST_CONSUME`（消息级�
 
 ### 18.9 本轮验证
 
-- `上游基础框架工程` **73 项**（新增 `ActorRuntimeMaintenanceTest` 7 项 + `ActorModulePermitIsolationTest` 2 项）全绿；
+- `上游基础框架工程` **73 项**（新增 `ActorRuntimeMaintenanceTest` 7 项 + `ActorTypePermitIsolationTest` 2 项）全绿；
   mainserver **22 项**全绿；
 - 三源集 `-Xlint:all`：misc/global **0 告警**，mainserver 仅 1 条预存在 `this-escape`；
 - F1 有**修复前后对照的实测数字**（848ms → 1ms），F4 有**属性断言**（全量一轮 ≤ 目标时长）。
@@ -1921,7 +1921,7 @@ argfile 里插入 `-private` 后立刻报 5 条，全部修掉：
 | `javac -Xlint:all` | `dangling-doc-comments` **1 条**（`monitor\DbConnectorMonitor.java:15`，actor 包外，预存在） |
 
 **⚠️ 单次"全绿"不能当证据**：连跑 3 次里挂的那 1 次，**每次不是同一条** ——
-`ActorModuleRebindGuardTest`（2 条，依赖 `ActorManager.INSTANCE` 的进程级全局绑定状态）
+`ActorTypeRebindGuardTest`（2 条，依赖 `ActorManager.INSTANCE` 的进程级全局绑定状态）
 与 `ActorRecycleIdleGuardTest#shouldScanAndRecycleWhenMailboxAsksForRecycling`（秒级固定等待）。
 两者都**不是本轮改动引入**（成因写在各自类注释里）。
 **判据**：结构性/并发改动后连跑 2–3 次；单条失败先重跑，不复发记为飘用例（**记下用例名**），
@@ -1963,9 +1963,9 @@ argfile 里插入 `-private` 后立刻报 5 条，全部修掉：
 
 | 用例 | 改动 |
 |---|---|
-| `ActorModuleRebindGuardTest`（4 条） | 4 处 `sleepMillisUninterruptibly(200L)` → `awaitActorAndMailboxReady(actorId, createdActors)`：等"actor 已创建**且**邮箱已进索引"（上限 20s），等不到就失败且信息能区分"没建起来"与"行为错" |
-| `ActorModuleRebindGuardTest`（另两处） | `waitUntil(createdActors >= 2, 20L)` 的返回值原先被丢弃 → 补 `assertTrue`（否则失败时只看到 `expected:<2> but was:<1>`，读不出是"没等到"） |
-| `ActorModuleRebindGuardTest#tearDown` | 丢弃改成**重试到清空**（≤20 次 × 50ms），并**断言** `countMailboxesOfModule(MODULE) == 0` |
+| `ActorTypeRebindGuardTest`（4 条） | 4 处 `sleepMillisUninterruptibly(200L)` → `awaitActorAndMailboxReady(actorId, createdActors)`：等"actor 已创建**且**邮箱已进索引"（上限 20s），等不到就失败且信息能区分"没建起来"与"行为错" |
+| `ActorTypeRebindGuardTest`（另两处） | `waitUntil(createdActors >= 2, 20L)` 的返回值原先被丢弃 → 补 `assertTrue`（否则失败时只看到 `expected:<2> but was:<1>`，读不出是"没等到"） |
+| `ActorTypeRebindGuardTest#tearDown` | 丢弃改成**重试到清空**（≤20 次 × 50ms），并**断言** `countMailboxesOfType(MODULE) == 0` |
 | `ActorRecycleIdleGuardTest#shouldScanAndRecycleWhenMailboxAsksForRecycling` | 删掉两处**中间快照**断言（"此刻恰好 32 个邮箱"、"可回收计数恰好 32"），改为等**结论**：`mailboxes.isEmpty() && recycledMailboxes >= ACTOR_COUNT`（15s），随后断言 `scannedMailboxes > 0`、`recyclableMailboxes == 0` |
 
 **为什么"中间快照"必然飘**：邮箱一进索引就算"要求回收"（`onMailboxCreated` 只看 `wantsRecycling()`，
@@ -1981,7 +1981,7 @@ argfile 里插入 `-private` 后立刻报 5 条，全部修掉：
 | `tearDown` 不做丢弃（模拟"清理没生效 / 丢弃只部分成功"） | **RED ×7**（4 条用例共 7 次失败），报错点名 `用例结束时不得留下本 module 的邮箱 expected:<0> but was:<1>` —— 与实测到的"**两条一起挂**"签名一致（污染会级联到后续用例） |
 | 恢复 + 重新编译（单类） | `OK (4 tests)` / `OK (5 tests)` |
 
-**一条反例要如实记下**：想用"把 `createActor` 拖慢到 500ms"来复现 `ActorModuleRebindGuardTest`
+**一条反例要如实记下**：想用"把 `createActor` 拖慢到 500ms"来复现 `ActorTypeRebindGuardTest`
 的固定等待，**没有复现**（旧代码照样绿）—— 因为 `shutdownModule` 会等邮箱空闲，
 而 actor 创建发生在消息执行期间，等下去 actor 自然已经存在。所以那 4 处固定等待的替换是
 **防御性**的（等真正的先决条件、失败信息可读），**不是**实测到的飘因；
@@ -2097,7 +2097,7 @@ per-actor 空闲回收、且在意"空闲后多久被收" —— 那时先调小
 
 | 候选簇 | 字段共享实测 | 判定 |
 |---|---|---|
-| **观测面** → `ActorRuntimeObservability`：`rejectedSubmissions` / `scheduleFailures` / `passivationFailures` / `modulePermitDenied` / `recycledMailboxes` + `stats()` 组装 + `warnSlowSlices()` + 模块许可被拒统计 | 5 个计数器各只被 **1~2 个方法**引用；`stats()` 只读；`warnSlowSlices()` 只读遍历 `runningSlices` | **唯一够格的候选**。但 Port 要 8 个成员（`profile` / `mailboxCount` / `readyQueueDepth` / `overflowQueueDepth` / `runningSliceCount` / `runningSlices` / `recycleStats` / `isShutdown`）—— **正好压在 §四 的"超过 ~8 个成员就要重新想"上**；搬走约 150 行代码（含注释约 200 行） |
+| **观测面** → `ActorRuntimeObservability`：`rejectedSubmissions` / `scheduleFailures` / `passivationFailures` / `typePermitDenied` / `recycledMailboxes` + `stats()` 组装 + `warnSlowSlices()` + 模块许可被拒统计 | 5 个计数器各只被 **1~2 个方法**引用；`stats()` 只读；`warnSlowSlices()` 只读遍历 `runningSlices` | **唯一够格的候选**。但 Port 要 8 个成员（`profile` / `mailboxCount` / `readyQueueDepth` / `overflowQueueDepth` / `runningSliceCount` / `runningSlices` / `recycleStats` / `isShutdown`）—— **正好压在 §四 的"超过 ~8 个成员就要重新想"上**；搬走约 150 行代码（含注释约 200 行） |
 | **关闭面** → `ActorRuntimeShutdown`：`accepting` / `active` / `shutdownStarted` / `mustConsumeInFlight` | `active` 被 **11 个方法**引用，横跨派发自愈 / 提交 / 执行 / 回收 / 关停 5 个关注点 | **不拆**：与 `MailboxPassivation` 同类（§23.4）—— 拆分就是把"阶段顺序"这条不变量切到两个文件里 |
 | **调度 / 窗口面**：`permits` / `readyMailboxes` / `overflowMailboxes` / `maxConcurrentTasks` / `runningSlices` | `permits` 被 6 个方法引用（派发 / 执行 / 自续 / 观测）；两条队列各被 5~7 个 | **不拆**：它就是 runtime 的本体（`package-info` 把它定位成"编排者"） |
 | **dispatcher 自愈面**：`dispatcherExecutor` / `dispatcherThreadRef` / `dispatcherFutureRef` / `dispatcherSubmitting` / `dispatcherWatchdogFuture` / `scheduleFailureStreak` | 这些字段本身只被 2~4 个方法引用，但那些方法**同时**引用 `active` 与两条队列 | **不拆**：要跨类共享关闭状态 + 队列，**两条**共享结构（> §四 的"一张"） |
@@ -2138,7 +2138,7 @@ per-actor 空闲回收、且在意"空闲后多久被收" —— 那时先调小
 
 **实施代价（只有一处）**：`ActorRuntime#isShutdown()` 要从包内可见放宽到 `public` ——
 接口方法不能收窄可见性（与 `tryRemoveMailbox` 那两处同理，本类仍是包内可见）。
-其余调用点**一个都不用改**：`stats()` 与 `modulePermitDenied(String)` 保留为转发
+其余调用点**一个都不用改**：`stats()` 与 `typePermitDenied(String)` 保留为转发
 （用例、`ActorManager`、`ActorRuntimeMonitor` 的视角不变），`ActorMailbox` 仍只认识 `owner`。
 
 **行数（实测）**
@@ -2179,7 +2179,7 @@ per-actor 空闲回收、且在意"空闲后多久被收" —— 那时先调小
 **同步项（一个都不能漏）**：两个 argfile（`javac-misc-args.txt` / `javadoc-misc-args.txt`）各加 2 行；
 `package-info.java`（协作者列表改成"三个协作者" + 观测面分工 + "常见改动"表加一行
 "加/改运行态计数或快照字段 → `ActorRuntimeObservability`"）；`ActorObservation` 的
-**观测点登记表**（`ActorRuntime#recordModulePermitDenied` → `ActorRuntimeObservability#...`，
+**观测点登记表**（`ActorRuntime#recordTypePermitDenied` → `ActorRuntimeObservability#...`，
 并写明"两类观测"的区别：受总开关控制的"为定模块额度临时加的" vs 常驻运行态画像）。
 
 **验证（实跑）**：`javac` main/test exit 0 · `javadoc -private` **EXIT=0 LINES=0** ·

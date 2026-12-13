@@ -68,6 +68,16 @@ public final class DrainCoordinator {
         void event(boolean warning, String message);
     }
 
+    /**
+     * 本地自裁动作：交接完成后立刻标记「本机不再持有该单元」，不等下一轮归属快照。
+     *
+     * <p>生产实现是 {@code PlacementRuntime::fenceLocally}；用例可传空实现。
+     * <b>为什么在交接之后</b>：交接关掉了该单元的本地资源与 actor，此后本机不该再放行任何新写/新登录。
+     */
+    public interface LocalFenceAction {
+        void fence(int unitId, int ownerNodeId, long ownerEpoch);
+    }
+
     /** 排空参数。 */
     public record Config(long evictTimeoutMs, String prompt) {
 
@@ -116,6 +126,8 @@ public final class DrainCoordinator {
 
     private final HandoverAction handover;
 
+    private final LocalFenceAction localFence;
+
     private final PlacementLeaseWriter writer;
 
     private final PlacementStats stats;
@@ -143,10 +155,24 @@ public final class DrainCoordinator {
     public DrainCoordinator(int localNodeId, UnitViews units, FlushAction flush, PlacementLeaseWriter writer,
                             PlacementStats stats, Config config, LongSupplier clockMs, EventSink events,
                             HandoverAction handover) {
+        this(localNodeId, units, flush, writer, stats, config, clockMs, events, handover,
+                (unitId, ownerNodeId, ownerEpoch) -> { });
+    }
+
+    /**
+     * 带交接与本地自裁的构造器。顺序固定：上报 {@code FLUSHED} → 交接 → 本地自裁。
+     *
+     * <p><b>为什么自裁在最后</b>：交接要先把本地资源和 actor 关掉；自裁只影响新请求的判定。
+     * 反过来（先自裁）也不会错，但「关完再宣布」让日志顺序与事实一致。
+     */
+    public DrainCoordinator(int localNodeId, UnitViews units, FlushAction flush, PlacementLeaseWriter writer,
+                            PlacementStats stats, Config config, LongSupplier clockMs, EventSink events,
+                            HandoverAction handover, LocalFenceAction localFence) {
         this.localNodeId = localNodeId;
         this.units = Objects.requireNonNull(units, "units");
         this.flush = Objects.requireNonNull(flush, "flush");
         this.handover = Objects.requireNonNull(handover, "handover");
+        this.localFence = Objects.requireNonNull(localFence, "localFence");
         this.writer = Objects.requireNonNull(writer, "writer");
         this.stats = Objects.requireNonNull(stats, "stats");
         this.config = Objects.requireNonNull(config, "config");
@@ -258,7 +284,12 @@ public final class DrainCoordinator {
                     + "：不报 FLUSHED（" + e.getMessage() + "）");
             return;
         }
-        reportFlushed(unitId, state.ownerEpoch, nowMs);
+        boolean flushed = reportFlushed(unitId, state.ownerEpoch, nowMs);
+        if (!flushed) {
+            // 0 行 = 代次/状态已被别人改掉（有人先切了或已上报过），状态已置 FAILED。
+            // 严格口径：既然没真的记到 FLUSHED，就不交接、也不自裁 —— 别人的代次由别人负责。
+            return;
+        }
         // FLUSHED 之后、切 epoch 之前交接：关闭本地资源并按归属域关闭 actor。
         // 失败只记 WARN（此时 FLUSHED 已上报，控制面会继续切主；这里不把排空打成 FAILED）。
         try {
@@ -267,9 +298,26 @@ public final class DrainCoordinator {
             events.event(true, "<Drain> 交接失败 unit=" + unitId + " epoch=" + state.ownerEpoch
                     + "：" + e.getMessage());
         }
+        // 交接之后立刻本地自裁：控制面马上会把 owner 切走，而本机快照还有一轮是旧的。
+        // 不做这一步，旧快照会在最长一个刷新间隔内继续放行写与登录（§3.2.4 ④ 第 4 步）。
+        try {
+            localFence.fence(unitId, localNodeId, state.ownerEpoch);
+        } catch (RuntimeException e) {
+            events.event(true, "<Drain> 本地自裁失败 unit=" + unitId + " epoch=" + state.ownerEpoch
+                    + "：" + e.getMessage() + "（快照刷新前仍可能放行，需尽快重载）");
+        }
     }
 
-    private void reportFlushed(int unitId, long epoch, long nowMs) {
+    /**
+     * 上报 {@code FLUSHED}。
+     *
+     * @return {@code true} = 真的把该单元按本代次记成了 FLUSHED（调用方可以继续交接）；
+     *         {@code false} = 影响 0 行，代次/状态已被别人改掉，本次置 FAILED，<b>调用方不得交接</b>。
+     *         <p>为什么用返回值而不是靠读 {@code phases()} 判断：调用方要的是「这一次上报有没有生效」，
+     *         而相位是共享状态，下一次 tick 或别的线程都可能改它。把结论直接从这一步返回，
+     *         「没生效就不交接」这条就写在需要的那个位置，不会有第二条判断路径。
+     */
+    private boolean reportFlushed(int unitId, long epoch, long nowMs) {
         boolean updated = writer.markFlushed(unitId, epoch);
         DrainState state = states.get(Integer.valueOf(unitId));
         if (!updated) {
@@ -280,8 +328,8 @@ public final class DrainCoordinator {
             }
             stats.markDrainFailed();
             events.event(true, "<Drain> 上报 FLUSHED 影响 0 行 unit=" + unitId + " epoch=" + epoch
-                    + "：代次/状态已变（有人先切了或已上报过），不再重试");
-            return;
+                    + "：代次/状态已变（有人先切了或已上报过），不再重试，也不交接");
+            return false;
         }
         if (state == null) {
             states.put(Integer.valueOf(unitId), new DrainState(epoch, nowMs, Phase.FLUSHED));
@@ -290,6 +338,7 @@ public final class DrainCoordinator {
         }
         stats.markDrainFlushed();
         events.event(false, "<Drain> 已刷完并上报 FLUSHED unit=" + unitId + " epoch=" + epoch);
+        return true;
     }
 
     private void fence(UnitPlacement placement) {

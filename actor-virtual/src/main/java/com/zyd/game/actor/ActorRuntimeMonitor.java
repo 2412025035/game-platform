@@ -63,22 +63,22 @@ public final class ActorRuntimeMonitor {
      * <p>
      * 用法示例（压测收尾或定时任务里采样）：
      * <pre>{@code
-     * for (TypePermitStats stats : ActorRuntimeMonitor.modulePermitSnapshot()) {
+     * for (TypePermitStats stats : ActorRuntimeMonitor.typePermitSnapshot()) {
      *     MainLogger.defaultLog.info("<ActorMonitor> {}", stats.summary());
      * }
      * }</pre>
      *
      * @return 每个已注册模块一条；没有注册任何模块时为空列表
      */
-    public static List<TypePermitStats> modulePermitSnapshot() {
+    public static List<TypePermitStats> typePermitSnapshot() {
         return new ArrayList<>(ActorManager.INSTANCE.typePermitStats());
     }
 
     /**
      * 取单个类型的 cap 快照。「未注册」返回 {@code null}：写错类型名时能当场看出来。
      */
-    public static TypePermitStats modulePermitSnapshot(String actorType) {
-        for (TypePermitStats stats : modulePermitSnapshot()) {
+    public static TypePermitStats typePermitSnapshot(String actorType) {
+        for (TypePermitStats stats : typePermitSnapshot()) {
             if (stats.actorType().equals(actorType)) {
                 return stats;
             }

@@ -122,7 +122,7 @@
  *       <td>{@code ActorRuntime.shutdownGracefully} / {@code forceShutdown}</td></tr>
  *   <tr><td>模块卸载 / 遗留邮箱校验</td>
  *       <td>{@link ActorMailboxInventory} +
- *           {@code ActorManager.unregisterType} / {@code discardModuleMailboxes}</td></tr>
+ *           {@code ActorManager.unregisterType} / {@code discardTypeMailboxes}</td></tr>
  *   <tr><td>提交路径与背压</td>
  *       <td>{@code ActorMailbox.offer} / {@code submit} / {@code fullReason}</td></tr>
  *   <tr><td>passivation（落库与重试）</td>

@@ -98,10 +98,31 @@ public class HikariPoolsTest {
         Map<String, String> props = new HashMap<String, String>();
         props.put("connPoolClassName", "some.ExternalPool");
 
-        // 不抛异常就是通过：配置表里混着外部装配用的键（connPoolClassName）是常态，
-        // 若这里抛异常，整个启动会在「读到一个多余的键」上失败。
+        // 不抛异常就是通过：connPoolClassName 是「记录性键」（外部装配时代遗留在同一段配置里），
+        // 不是池参数，也不是拼写错误。
         HikariPools.populateExtraProperties(config, props);
         assertNull("非 Hikari 属性不应当被写进任何字段", config.getDriverClassName());
+    }
+
+    /**
+     * 拼错的池参数必须失败，不能静默按默认值跑。
+     *
+     * <p>{@code maxPoolSize} 是 {@code maximumPoolSize} 的常见误写。BeanUtils 会静默忽略它，
+     * 症状是「配了 200 却只有 10 条连接」—— 只在压测/生产高峰暴露，且不会让人怀疑到拼写。
+     */
+    @Test
+    public void misspelledExtraPropertyFails() {
+        Map<String, String> props = new HashMap<String, String>();
+        props.put("maxPoolSize", "200");
+        try {
+            HikariPools.populateExtraProperties(new HikariConfig(), props);
+            fail("没有对应 Hikari 配置项的属性必须抛，而不是静默忽略");
+        } catch (IllegalStateException expected) {
+            String message = String.valueOf(expected.getMessage());
+            assertTrue("要点名是哪个键：" + message, message.contains("maxPoolSize"));
+            assertTrue("要给出正确属性名作为线索：" + message, message.contains("maximumPoolSize")
+                    || message.contains("Hikari 的属性名"));
+        }
     }
 
     @Test

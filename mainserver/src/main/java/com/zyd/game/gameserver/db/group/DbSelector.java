@@ -105,6 +105,110 @@ public final class DbSelector {
         return result;
     }
 
+    /**
+     * <b>启动期结构校验</b>：库组的库命名与组参数是否自洽。
+     *
+     * <p><b>为什么需要</b>：{@link #selectSegmentHash} 的公式是
+     * {@code index = id / segmentedStep}、{@code hash = id % segmentedStep % hashDivisor}
+     * —— 它<b>假定</b>每个分段下最多有 {@code hashDivisor} 个库（hash 0..divisor-1）。
+     * 参数写错时现象不是启动失败，而是<b>运行期某个 id 选不到库</b>：{@link #select} 返回
+     * {@code null}，调用方要么 NPE，要么（像日志那样）静默丢数据。那时已经离配置很远了。
+     *
+     * <p><b>两类结果</b>：
+     * <ul>
+     *   <li><b>结构性错误 → 抛</b>：库名解析不出 {@code index_hash}、{@code segmentedStep/hashDivisor}
+     *       不是正数、同一分段重复登记同一个 hash —— 这些一定不是「还没开服」，而是配置写坏了；</li>
+     *   <li><b>覆盖不足 → 返回告警</b>：某分段缺部分 hash、{@code availableIdRanges} 覆盖到没登记的
+     *       分段。这些可能是「合法但没开服」（本类的既有契约：{@link #select} 返回 {@code null}，
+     *       调用方自己判空），所以不能升级成启动失败；但一定要在启动日志里说清缺什么。</li>
+     * </ul>
+     *
+     * @return 覆盖不足的告警（已带库组名与缺失项）；没有则为空列表
+     * @throws IllegalStateException 命名解析失败、参数非正、或同一 hash 重复
+     */
+    public static List<String> validate(DbGroupSpec group) {
+        List<String> warnings = new ArrayList<String>();
+        String kind = kindOf(group);
+        if (SINGLE.equals(kind)) {
+            single(group);
+            return warnings;
+        }
+        if (ID_SINGLE.equals(kind)) {
+            idSingleIndex(group);
+            return warnings;
+        }
+        SegmentHashConfig config = segmentHashConfig(group);
+        if (config.segmentedStep <= 0) {
+            throw new IllegalStateException("<DbSelector> segmentedStep 必须 > 0：group=" + group.groupName()
+                    + " 实际=" + config.segmentedStep);
+        }
+        if (config.hashDivisor <= 0) {
+            throw new IllegalStateException("<DbSelector> hashDivisor 必须 > 0：group=" + group.groupName()
+                    + " 实际=" + config.hashDivisor);
+        }
+        Map<Long, java.util.Set<Long>> hashesBySegment = new LinkedHashMap<Long, java.util.Set<Long>>();
+        for (DbSpec db : group.dbs()) {
+            long[] parsed = parseSegmentHashName(group, db.aliasName());
+            if (parsed[0] < 0) {
+                throw new IllegalStateException("<DbSelector> 分段下标不能为负：group=" + group.groupName()
+                        + " 库=" + db.aliasName());
+            }
+            java.util.Set<Long> hashes = hashesBySegment.get(parsed[0]);
+            if (hashes == null) {
+                hashes = new java.util.TreeSet<Long>();
+                hashesBySegment.put(parsed[0], hashes);
+            }
+            if (!hashes.add(parsed[1])) {
+                throw new IllegalStateException("<DbSelector> 同一个分段重复登记了同一个 hash：group="
+                        + group.groupName() + " 分段=" + parsed[0] + " hash=" + parsed[1]);
+            }
+        }
+        for (Map.Entry<Long, java.util.Set<Long>> entry : hashesBySegment.entrySet()) {
+            long segment = entry.getKey();
+            java.util.Set<Long> expected = new java.util.TreeSet<Long>();
+            for (long h = 0; h < config.hashDivisor; h++) {
+                expected.add(h);
+            }
+            if (!expected.equals(entry.getValue())) {
+                java.util.Set<Long> missing = new java.util.TreeSet<Long>(expected);
+                missing.removeAll(entry.getValue());
+                warnings.add("<DbSelector> 分段缺库：group=" + group.groupName() + " 分段=" + segment
+                        + " hashDivisor=" + config.hashDivisor + " 缺 hash=" + missing
+                        + "（这些 id 会选不到库，select() 返回 null）。库名必须是「组名_index_hash」");
+            }
+        }
+        collectRangeWarnings(group, config, hashesBySegment.keySet(), warnings);
+        return warnings;
+    }
+
+    /** {@code availableIdRanges} 覆盖到的分段若没有登记库，记一条告警（那些 id 会选不到库）。 */
+    private static void collectRangeWarnings(DbGroupSpec group, SegmentHashConfig config,
+                                             java.util.Set<Long> registeredSegments, List<String> warnings) {
+        for (long[] range : config.ranges) {
+            long low = Math.max(range[0], 1);
+            long high = range[1];
+            if (low > high) {
+                continue;
+            }
+            long first = low / config.segmentedStep;
+            long last = high / config.segmentedStep;
+            long expected = last - first + 1;
+            long actual = 0;
+            for (long segment : registeredSegments) {
+                if (segment >= first && segment <= last) {
+                    actual++;
+                }
+            }
+            if (actual != expected) {
+                warnings.add("<DbSelector> availableIdRanges 覆盖到没有登记库的分段：group="
+                        + group.groupName() + " availableIdRanges=" + config.availableIdRanges
+                        + " segmentedStep=" + config.segmentedStep + " 需要分段 " + first + ".." + last
+                        + "（共 " + expected + " 个）实际已登记=" + registeredSegments
+                        + "。要么缩小 availableIdRanges，要么按「组名_index_hash」补齐库");
+            }
+        }
+    }
+
     // ========== 三种算法 ==========
 
     private static String single(DbGroupSpec group) {
@@ -156,13 +260,9 @@ public final class DbSelector {
         SegmentHashConfig config = segmentHashConfig(group);
         Map<Long, Map<Long, String>> result = new LinkedHashMap<Long, Map<Long, String>>();
         for (DbSpec db : group.dbs()) {
-            String[] parts = db.aliasName().split("_");
-            if (parts.length < 2) {
-                throw new IllegalStateException("<DbSelector> IdSegmentHashDbGroup 的库名必须是「组名_index_hash」：group="
-                        + group.groupName() + " 库=" + db.aliasName());
-            }
-            long segmentedIndex = parseLong(parts[parts.length - 2], group, db.aliasName(), "segmentedIndex");
-            long hash = parseLong(parts[parts.length - 1], group, db.aliasName(), "hash");
+            long[] parsed = parseSegmentHashName(group, db.aliasName());
+            long segmentedIndex = parsed[0];
+            long hash = parsed[1];
             long shardingId = segmentedIndex * config.segmentedStep + hash + 1;
             if (!config.inAvailableRange(shardingId)) {
                 continue;
@@ -177,13 +277,25 @@ public final class DbSelector {
         return result;
     }
 
+    /** 解析 {@code 组名_index_hash}（按 {@code _} 切分后取最后两段），返回 {@code [index, hash]}。 */
+    private static long[] parseSegmentHashName(DbGroupSpec group, String aliasName) {
+        String[] parts = aliasName.split("_");
+        if (parts.length < 2) {
+            throw new IllegalStateException("<DbSelector> IdSegmentHashDbGroup 的库名必须是「组名_index_hash」：group="
+                    + group.groupName() + " 库=" + aliasName);
+        }
+        return new long[]{
+                parseLong(parts[parts.length - 2], group, aliasName, "segmentedIndex"),
+                parseLong(parts[parts.length - 1], group, aliasName, "hash")};
+    }
+
     // ========== 配置与工具 ==========
 
     private static SegmentHashConfig segmentHashConfig(DbGroupSpec group) {
         Map<String, String> props = group.otherProperties();
         return new SegmentHashConfig(
-                (int) parseLong(props.getOrDefault("segmentedStep", "1000000"), group, null, "segmentedStep"),
-                (int) parseLong(props.getOrDefault("hashDivisor", "10"), group, null, "hashDivisor"),
+                parseLong(props.getOrDefault("segmentedStep", "1000000"), group, null, "segmentedStep"),
+                parseLong(props.getOrDefault("hashDivisor", "10"), group, null, "hashDivisor"),
                 props.getOrDefault("availableIdRanges", "0-0"));
     }
 
@@ -225,12 +337,12 @@ public final class DbSelector {
     /** {@code dbGroup} 作用域里的三个键。 */
     private static final class SegmentHashConfig {
 
-        private final int segmentedStep;
-        private final int hashDivisor;
+        private final long segmentedStep;
+        private final long hashDivisor;
         private final String availableIdRanges;
         private final long[][] ranges;
 
-        private SegmentHashConfig(int segmentedStep, int hashDivisor, String availableIdRanges) {
+        private SegmentHashConfig(long segmentedStep, long hashDivisor, String availableIdRanges) {
             this.segmentedStep = segmentedStep;
             this.hashDivisor = hashDivisor;
             this.availableIdRanges = availableIdRanges;

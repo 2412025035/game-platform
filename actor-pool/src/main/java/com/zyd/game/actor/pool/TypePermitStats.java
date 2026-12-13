@@ -20,7 +20,7 @@ import com.zyd.game.actor.pool.internal.TypePermitGate;
  *   <li>"模块之间是否互相挤占"：{@code inFlight} 只统计本模块占用的额度，
  *       各模块之和不等于窗口（窗口是另一道闸门），两者一起看才能判断是谁在等谁。</li>
  * </ul>
- * 采集方式：{@link ActorRuntimeMonitor#modulePermitSnapshot()}，纯数据、不持有内部引用。
+ * 采集方式：{@link ActorRuntimeMonitor#typePermitSnapshot()}，纯数据、不持有内部引用。
  *
  * @param actorType           模块名（与 {@code ActorTypeEntry} 登记的一致）
  * @param lane                该模块所属 runtime 档位

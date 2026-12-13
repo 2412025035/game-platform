@@ -479,7 +479,7 @@ javadoc -Xdoclint:all,-missing -quiet -encoding UTF-8 \
 | 业务返回码（`176012` / `2056` / `2006` / `176005` …） | `debug\debug` | `resultConst":<码>` |
 | 后门请求与响应（`999_0` / `999_4` …） | `debug\debug` | `CmdRequest[cmd=999_0,` / `CmdPbWithoutSeqResponse[cmd=999_0,` |
 | 服务端异常（NPE 等） | `error\error` | 异常类名 / 业务类方法名 |
-| 登录、启动、模块登记 | `info\info` | `<ActorModulePermit>` 等 |
+| 登录、启动、模块登记 | `info\info` | `<ActorTypePermit>` 等 |
 
 **实测计数（2026-09-22 主服）**：`176012` → error 0 / warn 0 / debug 32；
 `SwornTeamInfo.toView()`（`80_0` 的 NPE）→ error **16** / warn 0 / debug 0。

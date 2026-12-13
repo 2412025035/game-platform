@@ -37,7 +37,7 @@ public class ThreadUsageTrackerTest {
                 first.contains("不是并发上限"));
         String last = lines.get(lines.size() - 1);
         assertTrue("最后一行必须指路到真正的并发读数（actor 窗口/额度）：" + last,
-                last.contains("ActorRuntimeMonitor") && last.contains("modulePermitSnapshot"));
+                last.contains("ActorRuntimeMonitor") && last.contains("typePermitSnapshot"));
         assertTrue("最后一行必须解释虚拟线程为什么不占平台线程：" + last,
                 last.contains("虚拟线程"));
     }

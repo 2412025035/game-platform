@@ -26,7 +26,7 @@ import static org.junit.Assert.*;
  * 存在的理由：{@code actor_runtime.xml} 的 {@code <Type>} 是"按模块分配资源"的唯一手段，
  * 但要给某个模块定多少额度，必须有运行数据。在这之前：
  * <ul>
- *   <li>{@link ActorRuntimeMonitor#modulePermitSnapshot()} 已经实现，但<b>生产代码里零调用</b> ——
+ *   <li>{@link ActorRuntimeMonitor#typePermitSnapshot()} 已经实现，但<b>生产代码里零调用</b> ——
  *       观测出口只存在于压测工程，线上拿不到数据；</li>
  *   <li>{@code inFlight} 快照分不清"这个模块只是忙"和"它被额度限制住了"，
  *       而 {@code <Type>} 定错的后果是吞吐被静默限制住（不报错）。</li>
@@ -48,7 +48,7 @@ public class TypePermitReporterTest {
      * （{@code junit-misc-actor.txt} 里已带）。
      * <p>
      * 为什么显式失败而不是让用例自行退化：关掉之后 {@code peakInFlight()} 与
-     * {@code modulePermitDenied(...)} 恒为 0，于是
+     * {@code typePermitDenied(...)} 恒为 0，于是
      * <ul>
      *   <li>"断言 &gt; 0"的用例会失败（看得出来是参数问题）；</li>
      *   <li>"断言 == 0"的用例会<b>假通过</b> —— 例如"上报后峰值必须归零"，
@@ -75,7 +75,7 @@ public class TypePermitReporterTest {
      * 构造：额度 = 1，同时投 4 个慢消息。第一个拿到额度，其余三个必然 {@code tryAcquire} 失败、
      * 退让 1ms 后回队。所以计数必然 &gt; 0。
      * <p>
-     * 敏感性：把 {@code ActorRuntime} 里失败分支的 {@code recordModulePermitDenied(...)} 去掉，
+     * 敏感性：把 {@code ActorRuntime} 里失败分支的 {@code recordTypePermitDenied(...)} 去掉，
      * 这条用例立刻失败（计数恒为 0）—— 这正是它存在的意义：
      * 没有计数时，上报里那一列永远是 0，看的人会误判成"额度从不紧张"。
      */
@@ -94,10 +94,10 @@ public class TypePermitReporterTest {
         }
         assertTrue("所有消息都应最终执行完（被挡回去只是回队，不是丢弃）", done.await(20, TimeUnit.SECONDS));
 
-        long denied = runtime.modulePermitDenied(DENIED_TYPE);
+        long denied = runtime.typePermitDenied(DENIED_TYPE);
         assertTrue("额度=1 而同时投了 4 条，必然出现'拿不到额度'；实测计数=" + denied, denied > 0L);
         assertEquals("没被挡过的模块应报 0（不能把别的模块的计数算进来）",
-                0L, runtime.modulePermitDenied("permitreport-never-used"));
+                0L, runtime.typePermitDenied("permitreport-never-used"));
     }
 
     /**
@@ -115,14 +115,14 @@ public class TypePermitReporterTest {
         }
         assertTrue(done.await(20, TimeUnit.SECONDS));
         assertEquals("额度 64 对 4 条消息绰绰有余，不该出现任何拒绝",
-                0L, runtime.modulePermitDenied(DENIED_TYPE));
+                0L, runtime.typePermitDenied(DENIED_TYPE));
     }
 
     /**
      * <b>端到端接线</b>：真实跑过消息之后，闸门必须记下区间峰值，且 {@code peakAndReset} 能读后清零。
      * <p>
-     * 这条守的是"{@code ActorMailbox.tryAcquireModulePermit()} → {@code TypePermitGate.tryAcquire()}
-     * 里确实更新了峰值"这段接线。只测 {@code TypePermitReporter.lines(...)}（纯函数）测不到它 ——
+     * 这条守的是“{@code ActorMailbox.tryAcquireTypePermit()} → {@code TypePermitGate.tryAcquire()}
+     * 里确实更新了峰值”这段接线。只测 {@code TypePermitReporter.lines(...)}（纯函数）测不到它 ——
      * 而它恰好是最容易漏的地方：闸门类型从裸 {@code Semaphore} 换过来时，若忘了在
      * {@code tryAcquire} 里更新，上报会永远显示 {@code peak=0}，
      * 读的人会据此得出"这个模块不需要额度"的<b>反结论</b>。
@@ -280,20 +280,20 @@ public class TypePermitReporterTest {
      * {@code Common.typeMaxConcurrentTasks}，过去只有对着启动日志逐条比对才能发现。
      */
     @Test
-    public void unmatchedConfiguredModulesAreDetected() {
-        List<String> unmatched = TypePermitReporter.unmatchedConfiguredModules(
+    public void unmatchedConfiguredTypesAreDetected() {
+        List<String> unmatched = TypePermitReporter.unmatchedConfiguredTypes(
                 Set.of("sworn_team", "sworn_user", "sworn_teams"),
                 Set.of("sworn_team", "sworn_user", "sworn_global"));
         assertEquals("只应报出没登记的那个（sworn_teams 是 sworn_team 的错拼）",
                 List.of("sworn_teams"), unmatched);
 
         assertTrue("全部匹配时不该有告警",
-                TypePermitReporter.unmatchedConfiguredModules(
+                TypePermitReporter.unmatchedConfiguredTypes(
                         Set.of("a"), Set.of("a")).isEmpty());
         assertTrue("没有配置任何 <Type> 时也不该有告警",
-                TypePermitReporter.unmatchedConfiguredModules(Set.of(), Set.of("a")).isEmpty());
+                TypePermitReporter.unmatchedConfiguredTypes(Set.of(), Set.of("a")).isEmpty());
         assertTrue("一个模块都没登记时，所有配置项都算未匹配",
-                TypePermitReporter.unmatchedConfiguredModules(Set.of("a", "b"), Set.of()).size() == 2);
+                TypePermitReporter.unmatchedConfiguredTypes(Set.of("a", "b"), Set.of()).size() == 2);
     }
 
     /**
@@ -387,7 +387,7 @@ public class TypePermitReporterTest {
             }
             assertTrue("等待出现额度拒绝计数",
                     waitUntil(() -> deniedOf(REPORTED_TYPE) > 0L, 10L));
-            TypePermitStats stat = ActorRuntimeMonitor.modulePermitSnapshot(REPORTED_TYPE);
+            TypePermitStats stat = ActorRuntimeMonitor.typePermitSnapshot(REPORTED_TYPE);
             assertTrue("快照里应能读到该模块", stat != null);
             assertTrue("deniedAcquires 必须透出到快照（上报唯一的取值来源），实测="
                     + stat.deniedAcquires(), stat.deniedAcquires() > 0L);
@@ -400,7 +400,7 @@ public class TypePermitReporterTest {
                     stat.summary().contains("denied="));
         } finally {
             entry.shutdownType();
-            ActorManager.INSTANCE.discardModuleMailboxes(REPORTED_TYPE);
+            ActorManager.INSTANCE.discardTypeMailboxes(REPORTED_TYPE);
         }
     }
 
@@ -442,17 +442,17 @@ public class TypePermitReporterTest {
                     reported.contains("<Type name=\"" + REPORTED_TYPE + "\""));
             // 上报必须顺带把峰值清零（区间语义）。不清的话下一次上报会把两个区间的峰值混起来，
             // 表现是"某个周期明明空闲却报出很高的 peak"，读的人会误判成"额度一直很紧"。
-            TypePermitStats after = ActorRuntimeMonitor.modulePermitSnapshot(REPORTED_TYPE);
+            TypePermitStats after = ActorRuntimeMonitor.typePermitSnapshot(REPORTED_TYPE);
             assertTrue("上报后必须还能读到这个模块", after != null);
             assertEquals("上报后峰值必须归零（区间语义）", 0, after.peakInFlight());
         } finally {
             entry.shutdownType();
-            ActorManager.INSTANCE.discardModuleMailboxes(REPORTED_TYPE);
+            ActorManager.INSTANCE.discardTypeMailboxes(REPORTED_TYPE);
         }
     }
 
     private static long deniedOf(String type) {
-        TypePermitStats stat = ActorRuntimeMonitor.modulePermitSnapshot(type);
+        TypePermitStats stat = ActorRuntimeMonitor.typePermitSnapshot(type);
         return stat == null ? 0L : stat.deniedAcquires();
     }
 

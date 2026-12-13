@@ -27,7 +27,7 @@ import static org.junit.Assert.*;
  * {@code null} = 没跑，空表 = 跑了且没问题。
  * <p>
  * <b>敏感性验证（1:1）</b>：删掉 {@code GameServerEngine.start()} 里那行
- * {@code auditActorModuleConfiguration();} → {@code startRecordsTheAuditResult} 失败
+ * {@code auditActorTypeConfiguration();} → {@code startRecordsTheAuditResult} 失败
  * （字段停在 {@code null}）。这条用例存在的唯一目的就是让那行删除变成可见的失败。
  * <p>
  * 前置：本用例跑的是<b>完整</b>的 {@code engine.start()}（不是逐个命令 execute），

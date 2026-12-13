@@ -66,8 +66,15 @@ public record LoginProperties(Session session, Redis redis, List<Zone> zones, Ac
      * @param name       展示名
      * @param hostPort   对外地址 {@code host:port}
      * @param open       是否开放（false = 维护/未开，列表里展示但不可选）
+     * @param peer       该单元 owner 的内部互调地址；{@code null}/空 = 沿用默认 account peer。
+     *                   资源库目录会用 {@code nodeconfig.PeerHostPort} 显式填充。
      */
-    public record Zone(int zoneId, int zoneUnitId, String name, String hostPort, boolean open) {
+    public record Zone(int zoneId, int zoneUnitId, String name, String hostPort, boolean open, String peer) {
+
+        /** 兼容原有五项构造：未指定 peer 时沿用默认 account peer。 */
+        public Zone(int zoneId, int zoneUnitId, String name, String hostPort, boolean open) {
+            this(zoneId, zoneUnitId, name, hostPort, open, null);
+        }
     }
 
     /**

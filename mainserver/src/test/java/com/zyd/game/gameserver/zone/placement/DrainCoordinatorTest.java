@@ -70,6 +70,9 @@ public class DrainCoordinatorTest {
 
         private final List<Integer> handedOver = new ArrayList<>();
 
+        /** 本地自裁的记录：{@code unitId:owner:epoch}。 */
+        private final List<String> locallyFenced = new ArrayList<>();
+
         private RuntimeException flushFailure;
 
         private boolean markFlushedResult = true;
@@ -98,9 +101,14 @@ public class DrainCoordinatorTest {
                 sequence.add("handover");
                 handedOver.add(Integer.valueOf(unitId));
             };
+            DrainCoordinator.LocalFenceAction localFence = (unitId, ownerNodeId, ownerEpoch) -> {
+                sequence.add("localFence");
+                locallyFenced.add(unitId + ":" + ownerNodeId + ":" + ownerEpoch);
+            };
             coordinator = new DrainCoordinator(LOCAL, unitViews, flush, writer, stats,
                     new DrainCoordinator.Config(timeoutMs, "migrating"), () -> T0,
-                    (warning, message) -> events.add((warning ? "WARN " : "INFO ") + message), handover);
+                    (warning, message) -> events.add((warning ? "WARN " : "INFO ") + message), handover,
+                    localFence);
         }
 
         Fixture view(int unitId, int online, boolean evictWorks) {
@@ -233,18 +241,38 @@ public class DrainCoordinatorTest {
 
         fixture.coordinator.tick(snapshot(unit(70, LOCAL, 5, PlacementState.DRAINING)), T0 + 1);
         assertEquals("刷库并上报 FLUSHED 之后必须交接一次", List.of(Integer.valueOf(70)), fixture.handedOver);
-        assertEquals("顺序铁律：flush → markFlushed → handover",
-                List.of("flush", "markFlushed", "handover"), fixture.sequence);
+        assertEquals("顺序铁律：flush → markFlushed → handover → localFence",
+                List.of("flush", "markFlushed", "handover", "localFence"), fixture.sequence);
+        assertEquals("交接后立刻本地自裁（不等快照刷新）", List.of("70:1:5"), fixture.locallyFenced);
     }
 
     /**
-     * 没走到 FLUSHED 就<b>不许</b>交接：排空超时、刷库抛异常 两条路径都不交接。
+     * 没走到 FLUSHED 就<b>不</b>本地自裁：自裁了却不交接，单元还归本机，写闸会一直拒绝到自己接回来。
+     */
+    @Test
+    public void localFenceSkippedWhenFlushDidNotSucceed() {
+        Fixture timedOut = new Fixture(1_000L).view(70, 3, false);
+        timedOut.coordinator.tick(snapshot(unit(70, LOCAL, 5, PlacementState.DRAINING)), T0);
+        timedOut.coordinator.tick(snapshot(unit(70, LOCAL, 5, PlacementState.DRAINING)), T0 + 1_001);
+        assertTrue("排空超时不能自裁（单元还归本机）", timedOut.locallyFenced.isEmpty());
+
+        Fixture flushFailed = new Fixture(10_000L).view(71, 0, true);
+        flushFailed.flushFailure = new IllegalStateException("db down");
+        flushFailed.coordinator.tick(snapshot(unit(71, LOCAL, 5, PlacementState.DRAINING)), T0);
+        flushFailed.coordinator.tick(snapshot(unit(71, LOCAL, 5, PlacementState.DRAINING)), T0 + 1);
+        assertTrue("刷库失败不能自裁", flushFailed.locallyFenced.isEmpty());
+    }
+
+    /**
+     * 没真的记到 FLUSHED 就<b>不许</b>交接：排空超时、刷库抛异常、上报影响 0 行 三条路径都不交接。
      *
      * <p>反过来（失败也照样交接）会制造最难查的一种事故：控制面看到 FAILED 不切主，
      * 本地 actor 却已经被关掉 —— 用户还在线，他的 actor 没了。
      *
-     * <p>「上报影响 0 行」是例外，不在本条里：0 行说明代次/状态已被别人改掉（对方先切了），
-     * 本地关资源属于幂等清理，允许交接，只要求它排在刷库之后。
+     * <p><b>2026-12-13 严格化</b>：原先「上报影响 0 行」被当作例外允许交接（理由是代次已被别人改掉、
+     * 本地关资源属幂等清理）。现在改成严格口径 —— {@code reportFlushed} 返回 {@code false} 就到此为止，
+     * 交接与本地自裁都不做。理由：没记到 FLUSHED 说明本机这一轮的事实已经过期，
+     * 「照旧关资源」会让本机的动作与库里的真相错位；代次是别人的，收尾也该由别人做。
      */
     @Test
     public void handoverSkippedWhenFlushDidNotSucceed() {
@@ -265,10 +293,9 @@ public class DrainCoordinatorTest {
         zeroRows.markFlushedResult = false;
         zeroRows.coordinator.tick(snapshot(unit(72, LOCAL, 5, PlacementState.DRAINING)), T0);
         zeroRows.coordinator.tick(snapshot(unit(72, LOCAL, 5, PlacementState.DRAINING)), T0 + 1);
-        assertEquals("上报影响 0 行仍然不是 FLUSHED", DrainCoordinator.Phase.FAILED,
+        assertEquals("上报影响 0 行不是 FLUSHED", DrainCoordinator.Phase.FAILED,
                 zeroRows.coordinator.phases().get(72));
-        // 0 行说明代次/状态已被别人改掉（对方先切了），本地关资源是幂等清理 —— 允许交接，
-        // 但顺序不能反：交接必须发生在刷库之后，否则刷库拿不到内存态。
-        assertEquals("0 行时交接也必须排在刷库之后", "flush", zeroRows.sequence.get(0));
+        assertTrue("0 行（代次已被别人改掉）必须不交接：本机这一轮的事实已过期", zeroRows.handedOver.isEmpty());
+        assertTrue("0 行也不做本地自裁", zeroRows.locallyFenced.isEmpty());
     }
 }

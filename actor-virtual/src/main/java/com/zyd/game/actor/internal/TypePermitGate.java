@@ -17,7 +17,7 @@ import java.util.function.IntBinaryOperator;
  * <p>
  * <b>实测踩到过（2026-09-29）</b>：{@code sworn-write} 脚本让 5 个玩家建队/退队 37 轮、
  * 并真的创建出了 {@code UserSwornTeamActor}（userId 17000451~17000455），
- * 但同一分钟的 {@code <ActorModulePermit>} 上报仍是 {@code inFlight=0, usage=0%}。
+ * 但同一分钟的 {@code <ActorTypePermit>} 上报仍是 {@code inFlight=0, usage=0%}。
  * 那次运行 09:45:57 开始、09:46:06 写入、tick 在 09:46:13 —— 写入与采样相差 7 秒。
  * 于是"有流量"与"有数据"之间差了一个必须修的东西：记录<b>区间内的最高水位</b>，
  * 而不是在 tick 那一刻去问"现在有几个在跑"。
@@ -169,7 +169,7 @@ public final class TypePermitGate {
      * 归还一个许可，并在有等待者时弹出一个交给调用方唤醒。
      * <p>
      * 与 {@link #release()} 的区别：它把"归还"和"唤醒一个等待邮箱"合成一步，
-     * 用于 {@code ActorMailbox#releaseModulePermit}。先 {@code release()} 再查等待者：
+     * 用于 {@code ActorMailbox#releaseTypePermit}。先 {@code release()} 再查等待者：
      * 若 release 与入队并发，入队侧的锁内二次 {@code tryAcquire} 能自己拿到这个许可；
      * 若入队已完成，这里的 lock/poll 一定看得到它。
      *

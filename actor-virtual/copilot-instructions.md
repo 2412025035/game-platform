@@ -147,7 +147,7 @@ lane 的**集合**可扩展（`ActorLane.define`），**语义**仍只由代码�
 **为什么是"失败"而不是"WARN"**：枚举名写错（`lifecycle`）回退时至少还有
 一条 WARN 留痕；属性名写错**连痕迹都没有**。而 WARN 会被忽略，守卫就退化成一条没人看的日志。
 另外，`<Type name cap>` 若没有对应已登记类型，同样在启动校验（`TypeRegistry.requireConfiguredTypesRegistered`）
-**直接失败**（2026-12-10 起不再只靠登记期 near-miss WARN，旧 `ModulePermitNearMissWarnTest` 已删除）。
+**直接失败**（2026-12-10 起不再只靠登记期 near-miss WARN，旧 `TypePermitNearMissWarnTest` 已删除）。
 
 **守卫**：`ActorRuntimeConfigUnknownKeyTest`（**11 条**）逐条钉住"它真的会抛"，
 并**冻结属性白名单**（新增/删除一个键必须在 diff 里看得见）。

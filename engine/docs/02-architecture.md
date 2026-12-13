@@ -60,7 +60,7 @@ engine 侧只剩两个引用点：`session/SessionRequestLane`（继承 `ActorTy
 （**放 VM 选项，不是程序实参**），框架每 60 秒打一行各模块额度使用情况，看 `denied`：
 持续 `>0` 就加大；恒为 0 且 `peak` 低说明有富余；恒为 0 且用量贴顶先确认吞吐是否已到平台期。
 `peak=0` 是"本周期未观察到额度获取"，属于数据不足，**不能**读成"额度配大了"。
-也可直接读 `ActorRuntimeMonitor.modulePermitSnapshot()`。
+也可直接读 `ActorRuntimeMonitor.typePermitSnapshot()`。
 **注意观测默认关**：关着时 `denied`/`peak` **恒为 0**，而"没采集"与"没发生"读数一样 ——
 读这两个数之前先确认观测是打开的（自有基准已在 `main` 里自己打开）。
 

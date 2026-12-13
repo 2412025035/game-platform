@@ -108,6 +108,8 @@ CREATE TABLE IF NOT EXISTS `user_item_ledger` (
 --
 -- 保留期：本表按时间清理（保留窗口必须覆盖允许的重试窗口，见 reliable-delivery-design §3.3）。
 --   清理之后旧命令会被当成新命令 —— 所以清理窗口不是「随便设一个」。
+--   清理工具：com.zyd.game.misc.item.retention.ItemCommandRetentionMain（离线 CLI，默认 dry-run；
+--   按 Idx_Created 批量删除 CreatedAtMs 早于截止时刻的行）。
 --
 -- 分片注意：主键是 CommandId，但**查询必须带 UserId**（ItemCommandRecordStore.find(userId, commandId)），
 --   否则分片实现只能广播扫全库。
@@ -119,7 +121,8 @@ CREATE TABLE IF NOT EXISTS `user_item_command` (
   `Result`        VARCHAR(32) NOT NULL COMMENT '结论（ItemResult 名）；同键同载荷重试返回它',
   `CreatedAtMs`   BIGINT      NOT NULL COMMENT '受理时刻（毫秒）；保留期按它清理',
   PRIMARY KEY (`CommandId`),
-  KEY `Idx_User_Created` (`UserId`, `CreatedAtMs`)
+  KEY `Idx_User_Created` (`UserId`, `CreatedAtMs`),
+  KEY `Idx_Created` (`CreatedAtMs`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='物品命令记录（判重与结果；按时间清理）';
 
 -- ---------------------------------------------------------------------------

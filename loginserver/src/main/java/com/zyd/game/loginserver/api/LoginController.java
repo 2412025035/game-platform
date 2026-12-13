@@ -24,6 +24,7 @@ import com.zyd.game.loginserver.session.RedisSessionStore;
 import com.zyd.game.loginserver.session.SessionRecord;
 import com.zyd.game.loginserver.session.SessionStore;
 import com.zyd.game.loginserver.zone.ZoneDirectory;
+import com.zyd.game.loginserver.zone.ZoneRoute;
 import com.zyd.game.rpc.account.AccountResolveReply;
 import com.zyd.game.rpc.account.UserResolveOutcome;
 import com.zyd.game.rpc.account.UserResolveReply;
@@ -169,11 +170,24 @@ public class LoginController {
             } catch (RuntimeException e) {
                 throw ticketStoreUnavailable(client, "choose");
             }
+            ZoneRoute route;
+            try {
+                // 目录未登记的区号仍交给默认 owner：它可能持有额外的合服重定向信息。
+                route = zoneDirectory.route(request.zoneId())
+                        .orElse(ZoneRoute.defaultPeer(request.zoneId(), 0));
+            } catch (RuntimeException e) {
+                auditLog.chooseFailed(client, accountId, request.zoneId(), "zone_route_unavailable");
+                throw unavailable("区服路由暂不可用");
+            }
+            if (route.peerMissing()) {
+                auditLog.chooseRejected(client, accountId, request.zoneId(), "ZONE_PEER_UNAVAILABLE");
+                throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "ZONE_PEER_UNAVAILABLE");
+            }
             UserResolveReply resolved;
             try {
                 resolved = accountService.resolveOrCreateUser(new UserResolveRequest(accountId,
                         request.zoneId(), nullToEmpty(request.deviceInfo()), nullToEmpty(request.os()),
-                        nullToEmpty(request.clientVersion())));
+                        nullToEmpty(request.clientVersion())), route.peer());
             } catch (IllegalStateException e) {
                 auditLog.chooseFailed(client, accountId, request.zoneId(), safeReason(e));
                 throw unavailable("角色服务暂不可用");

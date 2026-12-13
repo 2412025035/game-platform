@@ -14,6 +14,7 @@ import com.zyd.game.gameserver.db.DbMonitorPreflight;
 import com.zyd.game.gameserver.db.conf.ScopedConf;
 import com.zyd.game.gameserver.db.conf.ScopedConf.ConfRow;
 import com.zyd.game.gameserver.db.crypto.PwdCrypt;
+import com.zyd.game.gameserver.log.MainLogger;
 import com.zyd.game.jdbc.Jdbc;
 import com.zyd.game.jdbc.RowMapper;
 
@@ -127,7 +128,47 @@ public final class ResourceDbConfigLoader {
             groups.add(builder.build());
         }
         requireMonitorSupport(groups);
+        requireShardingConsistency(groups);
         return groups;
+    }
+
+    /**
+     * <b>选库配置与物理库清单的交叉校验</b>：{@code DbSelector.validate} 只看库名与组参数，
+     * 看不到「这些库背后的物理库到底有几个」。
+     *
+     * <p>本方法补上那一层：一个库组里，<b>不同库别名指向的不同物理库</b>若少于
+     * {@code hashDivisor}，说明「hash 0..divisor-1」这些库里有多个其实落在同一个物理库上
+     * —— 多半是 {@code LogicDbSource.PhysicalDbs} 复制粘贴错了。这时数据不会丢（选库仍然唯一），
+     * 但「分库」是假象：容量规划、备份、故障隔离都会按错误的假设做。
+     *
+     * <p>只对 {@code IdSegmentHashDbGroup} 生效（其余算法不看 {@code hashDivisor}）。
+     * 与 {@code DbSelector.validate} 一致，这是<b>告警</b>而不是失败：多库指向同一物理库
+     * 在测试环境是常见的有意配置。
+     */
+    static void requireShardingConsistency(List<DbGroupSpec> groups) {
+        for (DbGroupSpec group : groups) {
+            String className = group.className();
+            if (className == null || !className.endsWith("IdSegmentHashDbGroup")) {
+                continue;
+            }
+            Map<String, String> props = group.otherProperties();
+            long hashDivisor = Long.parseLong(props.getOrDefault("hashDivisor", "10").trim());
+            if (hashDivisor <= 1) {
+                continue;
+            }
+            Set<String> physicalDbs = new LinkedHashSet<String>();
+            for (DbSpec db : group.dbs()) {
+                for (ConnPoolSpec pool : db.connPools()) {
+                    physicalDbs.add(pool.url());
+                }
+            }
+            if (physicalDbs.size() < hashDivisor) {
+                MainLogger.defaultLog.warn("<ResourceDbConfigLoader> 分库数与 hashDivisor 不一致：group={} "
+                                + "hashDivisor={} 不同物理库只有 {} 个（{}）。检查 LogicDbSource.PhysicalDbs "
+                                + "是否复制粘贴错了 —— 多个 hash 落在同一物理库时「分库」只是名字上的",
+                        group.groupName(), hashDivisor, physicalDbs.size(), physicalDbs);
+            }
+        }
     }
 
     private static DbSpec toDbSpec(ScopedConf conf, LogicDb logicDb, Map<String, PhysicalDb> physicalDbs) {

@@ -42,6 +42,10 @@ public class PlacementRuntimeTest {
         return new UnitPlacement(unitId, owner, 1L, state, Long.MAX_VALUE);
     }
 
+    private static UnitPlacement unit(int unitId, int owner, PlacementState state, long epoch) {
+        return new UnitPlacement(unitId, owner, epoch, state, Long.MAX_VALUE);
+    }
+
     private static PlacementSnapshot snapshot(long loadedAt, UnitPlacement... units) {
         Map<Integer, UnitPlacement> map = new java.util.LinkedHashMap<>();
         for (UnitPlacement unit : units) {
@@ -159,6 +163,63 @@ public class PlacementRuntimeTest {
         assertEquals("已失权：拒绝", PlacementDecision.NOT_OWNER, runtime.decisionOf(74));
         assertEquals("没有结论：按接入前行为放行", PlacementDecision.UNKNOWN, runtime.decisionOf(75));
         assertEquals("没有该单元：按接入前行为放行", PlacementDecision.UNKNOWN, runtime.decisionOf(999));
+    }
+
+    @Test
+    public void localFenceBlocksWritesUntilSnapshotCatchesUp() {
+        FakeSource source = new FakeSource();
+        source.next.set(snapshot(T0, unit(70, 1, PlacementState.ACTIVE)));
+        runtime = new PlacementRuntime(source, 60_000L, 1, () -> T0, message -> { });
+        runtime.refreshNow();
+        assertEquals("交接前：本机持有，放行", PlacementDecision.ALLOW, runtime.decisionOf(70));
+
+        // 交接完成：控制面已经把 owner 切走，但本地快照还是旧的（ACTIVE、owner=自己）。
+        runtime.fenceLocally(70, 1, 1L);
+
+        assertEquals("移交后、快照追上之前必须拒绝（否则旧快照会继续放行双写）",
+                PlacementDecision.NOT_OWNER, runtime.decisionOf(70));
+        assertFalse("isOwner 也要跟着变 false", runtime.isOwner(70));
+        assertEquals(1, runtime.locallyFencedCount());
+
+        // 同一份旧快照再刷一轮：owner 与代次都没变 → 自裁必须保持。
+        runtime.refreshNow();
+        assertEquals(PlacementDecision.NOT_OWNER, runtime.decisionOf(70));
+    }
+
+    @Test
+    public void localFenceReleasesWhenSnapshotShowsNewOwner() {
+        FakeSource source = new FakeSource();
+        source.next.set(snapshot(T0, unit(70, 1, PlacementState.ACTIVE)));
+        runtime = new PlacementRuntime(source, 60_000L, 1, () -> T0, message -> { });
+        runtime.refreshNow();
+        runtime.fenceLocally(70, 1, 1L);
+
+        // 控制面落库后的快照：owner 换成 2、epoch+1。
+        source.next.set(snapshot(T0, unit(70, 2, PlacementState.ACTIVE)));
+        runtime.refreshNow();
+
+        assertEquals("归属已明确改变：自裁解除（结论由快照给出 = 非本机）",
+                0, runtime.locallyFencedCount());
+        assertEquals(PlacementDecision.NOT_OWNER, runtime.decisionOf(70));
+    }
+
+    @Test
+    public void localFenceReleasesOnlyOnHigherEpochFromTheSameOwner() {
+        FakeSource source = new FakeSource();
+        source.next.set(snapshot(T0, unit(70, 1, PlacementState.ACTIVE)));
+        runtime = new PlacementRuntime(source, 60_000L, 1, () -> T0, message -> { });
+        runtime.refreshNow();
+        runtime.fenceLocally(70, 1, 1L);
+
+        // 同一个 owner、同一个 epoch：这是旧快照，不能解除。
+        runtime.refreshNow();
+        assertEquals(PlacementDecision.NOT_OWNER, runtime.decisionOf(70));
+
+        // 控制面真的把单元又交回本机：owner 不变但 epoch 更高。
+        source.next.set(snapshot(T0, unit(70, 1, PlacementState.ACTIVE, 2L)));
+        runtime.refreshNow();
+        assertEquals("同一 owner 的更高代次才算「确实交回本机」", 0, runtime.locallyFencedCount());
+        assertEquals(PlacementDecision.ALLOW, runtime.decisionOf(70));
     }
 
     @Test

@@ -82,7 +82,7 @@ T01 基线
 | T04 | P1 | 配置改 `<Lane>` / `<Type>` | T03 | actor × 2 + engine | 3 XML + 2 解析器 | 已完成（4 份 main/resources XML） |
 | T05 | P2 | `ModuleActorEntry` → `ActorTypeEntry` | T04 | actor × 2 + 6 入口 | 30 文件 / 模块 | 已完成 |
 | T06 | P2 | `ActorKey` 字段改名 | T05 | actor × 2 + 业务 | 20 文件 / 模块 | 已完成 |
-| T07 | P2 | internal 改名（Registry/Gate/Reporter/Stats） | T06 | actor × 2 | 12 文件 / 模块 | 已完成（生产 API 仍有 `Module` 命名，见验收文件 §6） |
+| T07 | P2 | internal 改名（Registry/Gate/Reporter/Stats） | T06 | actor × 2 | 12 文件 / 模块 | 已完成（测试类与生产 API 均已改名，见验收文件 §6.3） |
 | T08 | P3 | 构造器改 `cap`，删 `MODULE_PERMIT_FROM_CONFIG` | T07 | actor × 2 + 6 入口 | 30 文件 / 模块 | 已完成 |
 | T09 | P3 | 预算校验改 `Σ(cap) <= window` | T08 | actor × 2 | 3 文件 / 模块 | 已完成 |
 | T10 | P3 | 扩容改 lane window + `windowMax` | T09 | actor × 2 | 5 文件 / 模块 | 已完成 |
@@ -247,7 +247,7 @@ Get-ChildItem -Recurse -File game-platform -Include *.java,*.sql,*.md |
 
 **测试文件清单**（23 个，两模块同构）：
 
-`ActorEntryTestAccess`、`ActorPublicApiSurfaceTest`、`ActorRuntimeConfigTest`、`ActorRuntimeSmokeTest`、`ActorSubmitRetryTest`、`ModulePermitNearMissWarnTest`、`internal/ActorLifecyclePolicyTest`、`internal/ActorMailboxBackpressureTest`、`internal/ActorManagerRoutingTest`、`internal/ActorManagerRuntimeRebuildTest`、`internal/ActorTypeContractTest`、`internal/ActorTypeRebindGuardTest`、`internal/ActorTypeRegistryConcurrencyTest`、`internal/ActorTypeUnregisterTest`、`internal/ActorPassivationSemanticsTest`、`internal/ActorRecyclerActivationTest`、`internal/ActorRuntimeMaintenanceTest`、`internal/ActorRuntimeTestSupport`、`internal/ActorRuntimeWindowSizingTest`、`internal/ActorSubjectOnlineTransitionTest`、`internal/ActorThroughputBench`、`internal/ModulePermitExpansionTest`、`internal/TypePermitReporterTest`
+`ActorEntryTestAccess`、`ActorPublicApiSurfaceTest`、`ActorRuntimeConfigTest`、`ActorRuntimeSmokeTest`、`ActorSubmitRetryTest`、`TypePermitNearMissWarnTest`、`internal/ActorLifecyclePolicyTest`、`internal/ActorMailboxBackpressureTest`、`internal/ActorManagerRoutingTest`、`internal/ActorManagerRuntimeRebuildTest`、`internal/ActorTypeContractTest`、`internal/ActorTypeRebindGuardTest`、`internal/ActorTypeRegistryConcurrencyTest`、`internal/ActorTypeUnregisterTest`、`internal/ActorPassivationSemanticsTest`、`internal/ActorRecyclerActivationTest`、`internal/ActorRuntimeMaintenanceTest`、`internal/ActorRuntimeTestSupport`、`internal/ActorRuntimeWindowSizingTest`、`internal/ActorSubjectOnlineTransitionTest`、`internal/ActorThroughputBench`、`internal/TypePermitExpansionTest`、`internal/TypePermitReporterTest`
 
 **特别注意**：
 
@@ -740,8 +740,8 @@ DRAINING → 踢人 → 等 0 在线 → 刷库（FLUSHED）
 ### T20 全量验收
 
 > **状态：已完成**（2026-12-12 20:46 实测）。actor-virtual **216**、actor-pool **226**、engine **384**、
-> mainserver **1081**（0 失败 / 0 错误 / 29 跳过）、crossserver **71**、engine-demo **17**、
-> windowbench **329**、ops-toolkit **88** —— 全部 0 失败。八个模块的 `*-javadoc.jar` 均已生成
+> mainserver **1112**（0 失败 / 0 错误 / 30 跳过）、crossserver **71**、engine-demo **17**、
+> windowbench **333**、ops-toolkit **88** —— 全部 0 失败。八个模块的 `*-javadoc.jar` 均已生成
 > （`javadoc:jar` 逐个 BUILD SUCCESS）。
 > <br>唯一未走通的是**全量 `install`**：离线仓库缺 `maven-assembly-plugin` 的三个依赖，
 > crossserver 的 `dist` 执行失败 —— 属环境限制，与代码无关。

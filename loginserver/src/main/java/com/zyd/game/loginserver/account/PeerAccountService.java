@@ -31,8 +31,7 @@ import com.zyd.game.rpc.peer.PeerCallReply;
  */
 public final class PeerAccountService implements AccountService, IdCardService {
 
-    private final String host;
-    private final int port;
+    private final PeerAddress defaultAddress;
     private final long deadlineMs;
     private final String token;
 
@@ -56,8 +55,7 @@ public final class PeerAccountService implements AccountService, IdCardService {
         if (deadlineMs <= 0) {
             throw new IllegalArgumentException("deadlineMs 必须为正：" + deadlineMs);
         }
-        this.host = host;
-        this.port = port;
+        this.defaultAddress = new PeerAddress(host, port);
         this.deadlineMs = deadlineMs;
         this.token = token == null ? "" : token.trim();
     }
@@ -76,8 +74,14 @@ public final class PeerAccountService implements AccountService, IdCardService {
 
     @Override
     public UserResolveReply resolveOrCreateUser(UserResolveRequest request) {
+        return resolveOrCreateUser(request, null);
+    }
+
+    @Override
+    public UserResolveReply resolveOrCreateUser(UserResolveRequest request, String peer) {
+        PeerAddress target = peer == null || peer.isBlank() ? defaultAddress : parseAddress(peer);
         byte[] payload = userCodec.encodeRequest(new Object[] {request});
-        PeerCallReply reply = call(AccountCalls.OPERATION_USER, payload);
+        PeerCallReply reply = call(target, AccountCalls.OPERATION_USER, payload);
         try {
             return (UserResolveReply) userCodec.decodeReply(reply.payload());
         } catch (IllegalArgumentException e) {
@@ -97,17 +101,47 @@ public final class PeerAccountService implements AccountService, IdCardService {
     }
 
     private PeerCallReply call(String operation, byte[] request) {
+        return call(defaultAddress, operation, request);
+    }
+
+    private PeerCallReply call(PeerAddress target, String operation, byte[] request) {
         Map<String, String> context = token.isEmpty() ? Map.of() : Map.of("token", token);
         PeerCallReply reply;
-        try (PeerCallClient client = PeerCallClient.connect(host, port, deadlineMs)) {
+        try (PeerCallClient client = PeerCallClient.connect(target.host(), target.port(), deadlineMs)) {
             reply = client.call(operation, context, request);
         } catch (Exception e) {
-            throw new IllegalStateException("连不上用户所有者 " + host + ":" + port + "（" + e.getMessage() + "）", e);
+            throw new IllegalStateException("连不上用户所有者 " + target.host() + ":" + target.port()
+                    + "（" + e.getMessage() + "）", e);
         }
         if (!reply.ok()) {
             throw new IllegalStateException("对端拒绝 " + operation + "：" + reply.status() + " "
                     + reply.reason() + " " + reply.message());
         }
         return reply;
+    }
+
+    private static PeerAddress parseAddress(String value) {
+        String address = value.trim();
+        int colon = address.lastIndexOf(':');
+        if (colon <= 0 || colon == address.length() - 1) {
+            throw new IllegalStateException("区服目录的 peer 不是合法 host:port：" + value);
+        }
+        try {
+            int port = Integer.parseInt(address.substring(colon + 1));
+            if (port <= 0 || port > 65535) {
+                throw new NumberFormatException("port out of range");
+            }
+            return new PeerAddress(address.substring(0, colon), port);
+        } catch (NumberFormatException e) {
+            throw new IllegalStateException("区服目录的 peer 端口非法：" + value, e);
+        }
+    }
+
+    private record PeerAddress(String host, int port) {
+        private PeerAddress {
+            if (host == null || host.isBlank() || port <= 0 || port > 65535) {
+                throw new IllegalArgumentException("非法 peer 地址：" + host + ":" + port);
+            }
+        }
     }
 }

@@ -40,9 +40,19 @@ public final class HeartbeatDb {
 
     /** 心跳/区服状态要写的库（MEMORY 或 RESOURCE 库组的默认库）。 */
     public static Db get() {
-        return isFromMemory()
-                ? DbManager.getInstance().getDbGroup(DbNames.MEMORY).getDefaultDb()
-                : DbManager.getInstance().getDbGroup(DbNames.RESOURCE).getDefaultDb();
+        if (!isFromMemory()) {
+            return DbManager.getInstance().getDbGroup(DbNames.RESOURCE).getDefaultDb();
+        }
+        DbManager manager = DbManager.getInstance();
+        if (!manager.getDbGroupNameList().contains(DbNames.MEMORY)) {
+            // 不能只说「没有这个库组」：读到那行日志的人不知道是哪个配置键把它打开的需求。
+            throw new IllegalStateException("<HeartbeatDb> enableMemoryDb=true，但资源库里没有「"
+                    + DbNames.MEMORY + "」库组（已登记=" + manager.getDbGroupNameList()
+                    + "）。二选一：① commonconfig 里把 enableMemoryDb 改回 false（缺省就是 false）；"
+                    + "② 在 resourceconf 的 availableDbGroups 与 logicdbsource 里补齐 " + DbNames.MEMORY
+                    + " 库组。不要让它「配了但不生效」");
+        }
+        return manager.getDbGroup(DbNames.MEMORY).getDefaultDb();
     }
 
     /** 是否用内存库组（{@code enableMemoryDb}）。 */

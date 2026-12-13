@@ -47,7 +47,7 @@ public class ActorPassivationSemanticsTest {
         } catch (RuntimeException ignored) {
             // 未绑定该入口类 → 忽略
         }
-        ActorManager.INSTANCE.discardModuleMailboxes(MODULE);
+        ActorManager.INSTANCE.discardTypeMailboxes(MODULE);
     }
 
     /**

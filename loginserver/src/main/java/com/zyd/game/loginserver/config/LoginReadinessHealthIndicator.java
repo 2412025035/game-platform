@@ -41,6 +41,16 @@ public class LoginReadinessHealthIndicator implements HealthIndicator {
         boolean directoryReady;
         try {
             directoryReady = !zones.all().isEmpty();
+            if (directoryReady && properties.resource() != null
+                    && properties.resource().url() != null && !properties.resource().url().isBlank()) {
+                // 资源库模式的 peer 是显式事实：缺 PeerHostPort 时不能靠默认账号节点猜 owner。
+                for (LoginProperties.Zone zone : zones.all()) {
+                    if (zones.route(zone.zoneId()).map(route -> !route.peerMissing()).orElse(false) == false) {
+                        directoryReady = false;
+                        break;
+                    }
+                }
+            }
         } catch (RuntimeException e) {
             directoryReady = false;
         }

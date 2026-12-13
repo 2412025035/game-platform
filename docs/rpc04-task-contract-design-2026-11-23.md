@@ -296,3 +296,117 @@ B 侧 `已踢下线` + `LAUNCHER_TARGET_KICK_CLOSED true`；离线 id → `noRou
    `platform-refactor-plan-12-extension-roadmap.md` §12.2。
 2. **真实客户端**：配置握手的 cmd 与载荷已冻结，接入时只换外壳。
 3. **更细的路由维度**（按战区分组）：换一个 `UserCallRouter` 实现即可，协议与投递器不动。
+
+## 9. 后续规划（2026-12-13 按代码核对）
+
+> 本节是**当前有效的施工计划**；§1–§8 是历史设计与落地记录，其中与代码不符的地方列在 §9.1。
+> 核对方式：全仓 `*.java` 检索 + 逐文件阅读，未运行构建与用例。
+
+### 9.1 文档与代码不一致清单（先对账，再施工）
+
+| # | 文档位置 | 文档说法 | 代码现状 |
+|---|---|---|---|
+| 1 | `plan-status.md` 本文档一行 | 📝 草案「只定契约与判据，尚未写代码」 | §6–§8 已落地：契约、入站、出站、GM 接线、路由及用例均在 |
+| 2 | §2「仍在用」表 | 5 个 `runIfOnline*`，行号 392–447 | 7 个 public 方法，位于 `UserService.java:445–500` |
+| 3 | §3.2 / §3.4 / §6「去重」 | `firstSeen(id)` = 第一次见才执行 | 已被 §8.1 取代：`tryBegin` → 执行 → `complete(id, 结论)`；重放第一次的结论 |
+| 4 | §8.5 路由 | 读 Redis `sloc_` + 手工 `zonePeers=zoneId=host:port` | `ZoneUserCallRouter` 改为「userId → 区号 → 合服单元 → nodeId → `nodeconfig.peerHostPort`」四步推导，归属快照优先；配置里的 `peers` 现在只是解析不出位置时的 `fallbackPeers` |
+| 5 | §8.3 / §8.5 原因码 | `NO_ROUTE` / `USER_OFFLINE` | 另有 `UNKNOWN_LOCATION`（不知道属于哪个单元）、`NOT_OWNER`（单元已被栅栏 / 无主） |
+| 6 | §6 / §8.3 接线位置 | `EngineRuntimeExtension.startPeerService()` | 已迁到 `PeerExtension.init()`（见 `engine-runtime-extension-split-plan-2026-12-12.md`） |
+| 7 | §8.4 / §8.5 证据 | 「两进程现场输出当时没有落盘」 | `platform-results/2026-11-24_rpc04-outbound/` 下已有 `07-two-proc-*`、`08-two-proc-*`、`11-zone-routing-*`、`12-zone-routing-*` 四份日志（**文件存在，内容本次未核对**） |
+| 8 | §5「下一步」与 §8.6 | 下一条操作待选；`UserCallContract` 只需管踢人 | 互调面上已有 6 份契约、9 个入站操作（见 §9.2），本文只登记了其中 1 个 |
+
+### 9.2 已落地的互调操作一览（补登，§12.1 要求的登记项）
+
+| 操作名前缀 | 契约（`server-rpc`） | 入站处理器（`mainserver`） | 目标维度 | 本文是否覆盖 |
+|---|---|---|---|---|
+| `user.call` | `usercall.UserCallContract`（仅 `kickOut`） | `peer.PeerKickOutOperation` | 按用户 | 是 |
+| `user.mail` | `usermail.MailDeliverContract` | `peer.PeerMailDeliverOperation` | 按用户 | 否 |
+| `user.item` | `useritem.UserItemContract` / `UserItemGrantContract` / `UserItemExchangeContract` | `user.item.PeerItemSnapshotOperation` / `PeerItemGrantOperation` / `PeerItemExchangeOperation` | 按用户 | 否（见 `generic-item-system-2026-11-24.md`） |
+| `user` | `account.UserResolveContract` | `user.login.PeerUserResolveOperation` | 按用户 id 解析 | 否 |
+| `account` | `account.AccountContract` / `AuthIdCardContract` | `user.account.PeerAccountResolveOperation` / `PeerAuthIdCardOperation` | 按账号 | 否（见 `login-gateway-plan.md`） |
+
+每行还缺 §12.1 要求的四项登记：**可否重试、成功时点、去重方式、持久化要求**。补齐方式见 P0-3。
+
+### 9.3 施工项
+
+#### P0 文档对账（不动代码）
+
+| 项 | 内容 | 判据 |
+|---|---|---|
+| P0-1 | 按 §9.1 的 1–7 就地修正 §2 / §3.2 / §3.4 / §6 / §8（§12.5：旧状态就地改，不在文末追加互相矛盾的结论） | 文中每条「现状」都能指到具体文件与行 |
+| P0-2 | 打开 §9.1 第 7 项的四份日志，确认两进程结论可复核后改写 §8.4 / §8.5 的证据段 | 日志里有 `LAUNCHER_PEER_KICK ok=true` 与 `LAUNCHER_TARGET_KICK_CLOSED true` |
+| P0-3 | §9.2 表补齐「可否重试 / 成功时点 / 去重 / 持久化」四列 | 9 个操作每行四列非空；答不出来的标「未定义」 |
+| P0-4 | 完成 §4 第 3 项：`mainserver/docs/external-dependencies.md` §2.4.3 六步表逐条标注「已完成 / 已失效」 | 表中不再有指向已删 userjob 路径的操作步骤 |
+| P0-5 | `plan-status.md` 本文档行改为 🚧 并指向 §9 | 与本文头部一致 |
+
+注意：`external-dependencies.md` 是 46005 字节的**单行文件**，编辑前先确认换行与编码，避免整文件被改写。
+
+#### P1 进程内整理（§4 第 1、2 项；低风险，不动协议）
+
+现状（全仓检索，含测试）：
+
+- `runIfOnline*` 共 7 个 public 方法；**有调用点的只有 2 个**：`ZoneOpenDayScheduler.java:124`（三参 `Function` 版）与 `UserOnlineRecord.java:69`（`Consumer` 版）；
+- `runIfOnlineInCurrentProcess` / `runIfOnlineInZoneUnit` / `runIfOnlineInZone` / `runIfOnlineOrOffline`（直接调用）均为 **0 调用**；
+- `UserOnlineRecord.java:69` **没有接返回值**：`SimpleCannotDropLocalUserJob` 名字里的「不可丢」在唯一调用点并没有被检查，失败只有 `UserSerialDispatch` 的一条 WARN。
+
+| 项 | 内容 | 判据 |
+|---|---|---|
+| P1-1 | 删除 4 个零调用方法；保留 `runIfOnlineInZoneUnit(userId, zoneUnit, Consumer)` 与 `runIfOnline(userId, Consumer): ResultConst` 两个 | `UserService` 中 `runIfOnline*` 仅剩 2 个；全量构建通过 |
+| P1-2 | `ZoneOpenDayScheduler:124` 改调 `runIfOnlineInZoneUnit`，不再把裸 `Function` 传出去 | 调用点不出现 `getOnlineUserGetter()` |
+| P1-3 | 去掉 `LocalUserJob` / `LocalUserJob4User` / `SimpleCannotDropLocalUserJob`：`UserOnlineRecord` 改为直接 `UserSerialDispatch.post(...)`，并**接住返回值**（失败记计数，下一 60 秒周期自然补上） | 在线秒数事件投递失败时有可查的计数；`user/job/` 下不再有 `LocalUserJob*` |
+| P1-4 | 同步 `user/job/package-info.java` 与 `user/record/package-info.java` 的说明 | 包说明与实际类清单一致 |
+
+验收：`mainserver` 全量用例 0 失败（当前基线 1112 条，见 `plan-status.md`）；登录、在线记录、开服天数三条路径各有用例；做一次 1:1 注入（把 `UserOnlineRecord` 的返回值改回不检查 → 对应计数用例变红）。
+
+**P1 开工前要确认**：`user/job/package-info.java` 写着 `SimpleCannotDropLocalUserJob` 承载「会话已关闭但数据还没落」的收尾动作、丢了就是数据丢失。按检索它的唯一使用者是在线秒数事件（丢了下一个周期会补）。若确有检索不到的调用方（例如反射或其它仓库），P1-3 不能做。
+
+#### P2 第二条按用户操作的地基（有真实调用方时再做）
+
+代码里已经埋了三处「加第二个操作就会碰到」的地方：
+
+| 项 | 现状 | 要做 |
+|---|---|---|
+| P2-1 | `UserCallDispatcher` 的 `LocalTarget` / `PeerCaller` / `Outcome` / `kickOut(...)` 全部写死为踢人 | 抽成「操作 + 编解码 + 请求」的通用投递入口，`kickOut` 变成它的一个具名用法；路由与候选询问逻辑不变 |
+| P2-2 | 口令校验在每个 `*Operation.register(token)` 里各写一遍（踢人、账号解析、实名、物品…） | 收敛成一处包装；用例只测一次「错口令 → `REJECTED/BAD_TOKEN` 且不进去重表」 |
+| P2-3 | `PeerKickOutOperation.register` 逐方法登记，注释写明「将来加方法时要改用 `registerContract` 或等价的事前冲突检查」 | `UserCallContract` 加第二个方法时同步改为 `registerContract`，并加「同操作名重复登记 → 启动失败」用例 |
+
+候选的下一条操作（按改动面从小到大）：
+
+1. **配置更新踢人**（`UserService.kickOutUser4ConfigUpdate` 已有本地实现，路由与去重可照搬踢人）；
+2. **强制刷新**（需先定义「刷新什么」）；
+3. 发奖 / 补偿 —— **不属于本阶段**，见 P4。
+
+#### P3 去重表的三个已知边界（`platform-refactor-plan-12` 开头「共同前置」点名）
+
+| 边界 | 现状 | 处理 |
+|---|---|---|
+| 不绑定请求内容 | 同一 `requestId` 换了 `userId` 重发，会重放第一次的结论 | 加载荷摘要：同键不同内容回 `REJECTED`；补用例 |
+| 容量 64、FIFO 淘汰 | 被淘汰的 id 再出现会当「第一次」重新执行；**执行中的占位也会被淘汰** | 至少把淘汰次数上报；容量是否可配置等 P2 的第一条操作确定后再定 |
+| 不落盘 | 重启后表清空 | 不在本篇做，归 `platform-refactor-plan-12` §12.2 |
+
+判据：`RequestIdDedupTest` 增加「同键不同载荷被拒绝」；淘汰有计数出口。**P3 的第一行是 P2 的前置**：在有副作用的第二条操作上线前必须完成。
+
+#### P4 不可丢操作（发奖 / 补偿）
+
+不在本文范围内。前置是 `reliable-delivery-design-2026-11-24.md` 与 `platform-refactor-plan-12` §12.2（持久接收、结果查询、业务幂等）。本文只保留指针，不预建队列。
+
+#### P5 跨服（按战区）方向
+
+本文对「按用户投递」已有完整链路；「按战区」目前只有 `CrossServerRouter` 的接口，本文未核对 `crossserver` 模块里是否已有真实调用方。**这是一项待办的对账**，不是已完成的结论：需要单独核对后在 §9.2 补一行。
+
+### 9.4 顺序与决策点
+
+顺序：**P0 → P1 →（等真实调用方）P3 → P2**。P0 与 P1 互不依赖；P5 的对账可随时插入。
+
+需要用户决定：
+
+1. P1-3：是否确认 `LocalUserJob` 的「不可丢」语义已无其它消费者，可以删除；
+2. 下一条按用户操作选哪个，或暂不选（不选则 P2 / P3 只做 P3 的载荷摘要绑定）；
+3. §9.1 的修正是就地改写 §1–§8，还是保留原文、只在各节顶部加「已被 §9 取代」的指引。
+
+### 9.5 明确不做
+
+- 不恢复 RMI、不传 `Serializable` / `Runnable`；
+- 不建「发送任意代码」的通用通道；
+- 不在去重表上叠加重试队列来冒充持久化投递；
+- 不为「统一一下」而改写已经可用的进程内链路。

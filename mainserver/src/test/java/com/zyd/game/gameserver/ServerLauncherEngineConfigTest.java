@@ -1,9 +1,8 @@
 package com.zyd.game.gameserver;
 
 import com.zyd.game.engine.api.extension.Extension;
-import com.zyd.game.engine.config.EngineConfig;
 import com.zyd.game.engine.config.SystemPropertyKeys;
-import com.zyd.game.engine.extension.ExtensionFactoryConfig;
+import com.zyd.game.engine.util.YamlHelper;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Rule;
@@ -14,6 +13,7 @@ import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.Assert.*;
 
@@ -128,30 +128,45 @@ public class ServerLauncherEngineConfigTest {
     }
 
     @Test
-    public void bundledExtensionOrderKeepsItemBeforePlacementBeforePeer() throws Throwable {
-        System.clearProperty(SystemPropertyKeys.CONFIG_PATH);
-        System.clearProperty(SystemPropertyKeys.WORKSPACE_CONFIG_PATH);
-        EngineConfig config = new EngineConfig();
-        config.execute();
-        List<ExtensionFactoryConfig.ExtensionConfig> extensions = ExtensionFactoryConfig
-                .fromYaml(config.getExtensionFactoryYaml()).extensionConfigList;
+    @SuppressWarnings("unchecked")
+    public void bundledExtensionOrderKeepsItemBeforePlacementBeforePeer() {
+        Map<String, Object> root = YamlHelper.loadYamlMap(
+                "classpath:mainserver-config/extension.yaml");
+        assertNotNull("随包 extension.yaml 必须存在", root);
+        Map<String, Object> factory = (Map<String, Object>) root.get("extensionFactory");
+        List<Map<String, Object>> extensions = (List<Map<String, Object>>) factory.get("extensions");
 
+        List<String> classNames = extensions.stream()
+                .map(item -> (String) item.get("className")).toList();
         List<String> expected = List.of(
-                "com.zyd.game.gameserver.runtime.EngineRuntimeExtension",
+                "com.zyd.game.gameserver.user.UserExtension",
                 "com.zyd.game.gameserver.admin.EngineAdminExtension",
+                "com.zyd.game.gameserver.warzone.WarZoneExtension",
+                "com.zyd.game.gameserver.crossserver.CrossServerGatewayExtension",
+                "com.zyd.game.gameserver.crossserver.CrossServerRouterGatewayExtension",
                 "com.zyd.game.gameserver.user.item.ItemStoreExtension",
                 "com.zyd.game.gameserver.zone.placement.PlacementExtension",
                 "com.zyd.game.gameserver.observation.PermitExpansionLogExtension",
                 "com.zyd.game.gameserver.user.mail.MailboxExtension",
                 "com.zyd.game.gameserver.peer.PeerExtension");
         assertEquals("扩展列表顺序就是 init 顺序，destroy 严格逆序；不要只按 id 判断",
-                expected, extensions.stream().map(e -> e.className).toList());
+                expected, classNames);
 
-        for (ExtensionFactoryConfig.ExtensionConfig extension : extensions) {
-            Class<?> type = Class.forName(extension.className);
-            assertTrue(extension.className + " 必须是 Extension", Extension.class.isAssignableFrom(type));
-            assertNotNull(extension.className + " 缺少引擎反射要求的 (int) 构造",
-                    type.getDeclaredConstructor(int.class));
+        for (String className : classNames) {
+            Class<?> type;
+            try {
+                type = Class.forName(className);
+            } catch (ClassNotFoundException e) {
+                fail("扩展类不存在：" + className);
+                return;
+            }
+            assertTrue(className + " 必须是 Extension", Extension.class.isAssignableFrom(type));
+            try {
+                assertNotNull(className + " 缺少引擎反射要求的 (int) 构造",
+                        type.getDeclaredConstructor(int.class));
+            } catch (NoSuchMethodException e) {
+                fail(className + " 缺少引擎反射要求的 (int) 构造");
+            }
         }
     }
 

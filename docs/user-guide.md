@@ -649,6 +649,24 @@ java -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 -cp <misc+data-support+驱�
 `Idx_Expire (ExpireAtMs)` 索引，步骤见 `docs/database-schema.md` §4.6f。
 classpath 里没有 SLF4J 绑定时会打印一条 `No SLF4J providers were found` 的 NOP 警告，不影响结果。）
 
+**物品命令记录保留清理（离线 CLI，2026-12-13 新增）**：`user_item_command` 是判重的唯一依据，
+过保留期的行由运维清理。**保留天数必须覆盖允许的重试/离线恢复窗口**
+（见 `reliable-delivery-design-2026-11-24.md` §3.3）：记录一删，旧命令就会被当成新命令重复执行。
+默认 **dry-run**，确认后加 `--apply`；给 `--archive-dir` 时先写 TSV 再删。
+只删「受理时刻 <= 现在 − 保留天数」的行，保留天数必须 >= 1。**逐分片库跑**：
+
+```powershell
+java -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 -cp <misc+data-support+驱动 classpath> `
+  com.zyd.game.misc.item.retention.ItemCommandRetentionMain `
+  --db=item-db.properties `
+  --older-than-days=30 `
+  --archive-dir=item-command-archive `
+  --apply
+```
+
+（参数与退出码约定同邮件清理；已有库要先补 `Idx_Created (CreatedAtMs)` 索引，
+否则每批 DELETE 都要扫全表。）
+
 ### 3.5a 运营参数（B 层：进库、可不发版改）
 
 内容表（3.5）随发布包走文件；**运营参数走数据库**，因为它们要「不发版也能改」
@@ -775,7 +793,7 @@ actor 支持**观测驱动的 lane 窗口自动扩容**（类型覆写 `ActorTyp
 | 系统属性 | `-Dcom.zyd.game.permitExpansionLogConfigPath=<文件>`；**不设 = 不落库**（GM 里查不到扩容记录，调度与扩容本身照常工作） |
 | 文件内容 | `url` **必填**（指向 `platform_gm`，见 `db/schema/13-platform_gm.schema.sql`）；`user` / `password` / `driver` 可选；`nodeId` 可选（写进 `NodeId` 列，用来区分是哪台扩的容）。配了但文件不存在、缺 `url`、键名写错（例如 `urlz`）= **启动失败**（写库静默不生效比不写更难查） |
 | 写什么 | `platform_gm.actor_permit_expansion_log`：`OccurredAtMs` / `NodeId` / `Module` / `Profile` / `FromPermit` / `ToPermit` / `DeniedInWindow` / `MaxPermits`，**只增不改**。**列名沿用旧表结构**：2026-12-10 起 `Module` 与 `Profile` 两列都写 **lane 名**，`FromPermit` / `ToPermit` 是**窗口前后值**，`MaxPermits` 是窗口上限（改列名要迁移既有数据，本期不动表） |
-| 判据 | 启动日志 `<ActorPermitExpansionLog> 扩容事件落库已启用，table=actor_permit_expansion_log, nodeId=…`；扩容时日志还有一行 `<ActorModulePermit> EXPANDED lane=…, window=384->576, windowMax=…, deniedInWindow=…` |
+| 判据 | 启动日志 `<ActorPermitExpansionLog> 扩容事件落库已启用，table=actor_permit_expansion_log, nodeId=…`；扩容时日志还有一行 `<ActorTypePermit> EXPANDED lane=…, window=384->576, windowMax=…, deniedInWindow=…` |
 | GM 只读 | GM 界面「额度扩容」页，或 `GET /api/gm/actor-permits/expansions?module=&fromMs=&toMs=&limit=&offset=`（默认最近 24 小时、每页 50 行；时间跨度上限 31 天，越界回 400）。**GM 不能改额度**：扩容判据只有游戏进程里有，让 GM 写会让「人工值」与「自动值」互相覆盖 |
 | 丢了怎么办 | 写不进去（队列满 / 库不可用）时**丢弃并计数**，绝不阻塞上报线程；丢弃会以限流 WARN 打在 `actor-permit-expansion-log` 线程上。所以「GM 里少了一条扩容」可能是真没扩，也可能是落库被丢——看这条 WARN 能区分 |
 

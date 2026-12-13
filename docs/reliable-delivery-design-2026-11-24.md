@@ -302,6 +302,30 @@ Actor 只是「在线用户」这一种所有者实现，不是不变量的全�
 B 侧的写才生效。这条是**跨进程唯一**的来源 —— 两个进程同时认为「我有这个用户」
 时，前面 ①②③ 的所有保护都会失效。
 
+> **2026-12-13 实施记录（按单元归属落地）**：归属的原子是合服单元而不是单个用户
+> （见 `UnitPlacement`：「同一单元共享用户库分片，拆到两个进程就会造出两个写者」），
+> 所以移交按单元执行，四条在上述链条中的落点是：
+>
+> 1. **踢人 + 关登录**：控制面 `ACTIVE → DRAINING`，旧主 `DrainCoordinator` 踢人
+>    （`kickOutUserForPlacementDrain`，不撤 token：玩家要凭原会话重连到新主），
+>    登录闸 `LoginPlacementGate` 与写闸 `UserItemWriteGate` 对 `DRAINING/FLUSHED`
+>    一律拒绝（`MIGRATING`）；
+> 2. **刷库 + 上报**：人走完后刷库，条件更新 `DRAINING → FLUSHED`；超时/刷库失败
+>    **不**上报（否则等于告诉控制面「可以切了」）；
+> 3. **交接 + 本地自裁**（本次补齐的窗口）：控制面收到 `FLUSHED` 后把 owner 切走并
+>    epoch+1，但旧主的归属快照最长还有一轮（2 秒）是旧的 —— 旧快照仍显示「ACTIVE 且
+>    owner=自己」，写闸与登录闸都会放行。因此 `DrainCoordinator` 在交接之后立刻调
+>    `PlacementRuntime.fenceLocally`：`decisionOf` / `isOwner` 先问本地自裁，
+>    命中即 `NOT_OWNER`，**不等快照刷新**。解除条件是「同一 owner 的更高代次」或
+>    「owner 已不是自裁时的那个」；仅「状态回到 ACTIVE」不算（旧快照切主前后也是 ACTIVE）；
+>
+> 4. **新主接管**：新主看到 `ACTIVE` 且 owner=自己 → 重载区服。
+>
+> 验收：`PlacementRuntimeTest`（自裁后拒绝、旧快照保持自裁、新 owner 解除、同 owner 更高
+> epoch 解除）、`DrainCoordinatorTest`（`flush → markFlushed → handover → localFence`
+> 顺序；未到 FLUSHED 不自裁）、`LoginPlacementGateTest`、`UserItemWriteGateTest`
+> （`MIGRATING` / `NOT_OWNER` 在投递前拒绝）。
+
 #### 3.2.5 由此确定的要求表
 
 | 要求 | 强度 | 理由 |
@@ -349,11 +373,11 @@ GM 操作记录丢失会丧失已受理意图与恢复能力，用户侧结果�
 |---|---|
 | GM 意图持久化前失败 | 不返回已受理，不派发业务命令 |
 | GM 已受理、尚未派发时终止 | 重启可取回完整载荷与原 commandId，而不是只有摘要 |
-| 两次同命令、同键不同数量 | 前者只产生一次库存变化；后者拒绝且不复用不相符的结果 |
-| 业务提交前后分别终止 | 前者无部分变更；后者可查原提交结果，重放不再增加数量 |
+| 两次同命令、同键不同数量 | 前者只产生一次库存变化；后者拒绝且不复用不相符的结果（**2026-12-13**：`ItemReplayAcrossRestartTest`，重启后重放 / 冲突 / 上限三例） |
+| 业务提交前后分别终止 | 前者无部分变更；后者可查原提交结果，重放不再增加数量（**2026-12-13**：`ItemReplayAcrossRestartTest.replayAfterRestartDoesNotApplyTwice`） |
 | 业务成功、GM 没收到应答 | 显示未知，按原身份查询后收敛为已提交 |
 | 同用户两个来源同时写 | 不超限、不丢更新；用户顺序和存储修订都成立 |
-| 旧节点恢复、路由变化 | 旧所有者不能继续提交；不能因重路由而对另一节点重复施加副作用 |
+| 旧节点恢复、路由变化 | 旧所有者不能继续提交；不能因重路由而对另一节点重复施加副作用（**2026-12-13**：交接后本地自裁 `PlacementRuntime.fenceLocally`，`PlacementRuntimeTest` / `DrainCoordinatorTest`） |
 | 去重容量满/结果保留期外重放 | 明确背压/拒绝/核对，不淘汰执行中记录后再跑一次 |
 | 已提交后客户端通知失败 | 业务不回滚、不重发；客户端按库存修订重取快照 |
 

@@ -36,7 +36,7 @@
   `source=override(<Module>)` 表示覆盖生效。**`effective` 恒等于 `requested`**（额度原样生效，
   2026-09-21 起不再被窗口收敛）；同档位额度之和超过窗口时注册期直接抛异常，
   并打 `<ActorManager> module permit budget exceeded on profile ...` 列出每个模块的额度。
-  想批量看模块额度用 `ActorRuntimeMonitor.modulePermitSnapshot()`（含 `inFlight`/`usagePercent`）。
+  想批量看模块额度用 `ActorRuntimeMonitor.typePermitSnapshot()`（含 `inFlight`/`usagePercent`）。
   **这行日志是"按模块分配"唯一的现场证据**：`effective != requested` 现在只可能来自代码里写死的额度，
   不再可能来自窗口。
 
@@ -47,13 +47,13 @@
    （`ModulePermitReporter`，默认 60 秒一行，`-Dcom.zyd.game.actor.modulePermitReportMillis=0` 关闭，
    给毫秒数改周期；随模块登记自动启动，主服/跨服/压测端都覆盖）：
    ```
-   <ActorModulePermit> module=sworn_user, profile=SWORN, permit=128, inFlight=3, peak=200, usage=2%, denied=0（本周期）
-   <ActorModulePermit> module=sworn_team, profile=SWORN, permit=64, inFlight=64, peak=64, usage=100%, denied=812（本周期）  ← 本周期被额度挡回去 812 次：额度不够
+   <ActorTypePermit> module=sworn_user, profile=SWORN, permit=128, inFlight=3, peak=200, usage=2%, denied=0（本周期）
+   <ActorTypePermit> module=sworn_team, profile=SWORN, permit=64, inFlight=64, peak=64, usage=100%, denied=812（本周期）  ← 本周期被额度挡回去 812 次：额度不够
    ```
    判据分两半，**缺一不可**：
 
    - **额度不够** → 看 **`denied`**（本周期被额度挡回去的次数）：`denied > 0` 持续出现就是不够，加大。
-     `denied` 是**精确**信号（只在 `tryAcquireModulePermit()` 失败时 +1，热路径零开销）。
+     `denied` 是**精确**信号（只在 `tryAcquireTypePermit()` 失败时 +1，热路径零开销）。
      **但 `denied > 0` 只是"曾经被挡过"，不足以单独支持"加大"** ——
      还必须同时看到**吞吐仍随额度上升**。2026-09-21 实测：三个模块在额度放到窗口上限（512）时
      `denied` 仍是 19 / 2 / 29（从未归零），而吞吐已经到顶（再加无收益）。
@@ -75,9 +75,9 @@
    **`peak=0` 不能解释成"额度配大了"**：它有两种来源 —— "真没流量"与"有流量但从不并发"，
    只有后者支持调小。所以上报里的调小建议带 `peak >= 1` 前置条件；看到 `peak=0` 先问
    "这个模块这一轮到底有没有被压过"。
-   `denied` 是**精确**信号（只在 `tryAcquireModulePermit()` 失败时 +1，热路径零开销）；
+   `denied` 是**精确**信号（只在 `tryAcquireTypePermit()` 失败时 +1，热路径零开销）；
    `usage` 是采样值，分不清"这个模块只是忙"和"它被额度限制住了" —— 这就是过去
-   `modulePermitSnapshot()` 虽然实现了却定不出值的原因（而且**生产代码里零调用**，
+   `typePermitSnapshot()` 虽然实现了却定不出值的原因（而且**生产代码里零调用**，
    观测出口只存在于压测工程里）。
    模块名写错时覆盖会静默失效，所以框架会把"配了但没有任何模块登记"的名字**告警一次**。
 

@@ -15,6 +15,7 @@ import com.zaxxer.hikari.HikariDataSource;
 import com.zyd.game.gameserver.db.config.ConnPoolSpec;
 import com.zyd.game.gameserver.db.config.DbGroupSpec;
 import com.zyd.game.gameserver.db.config.DbSpec;
+import com.zyd.game.gameserver.db.group.DbSelector;
 import com.zyd.game.gameserver.log.MainLogger;
 import com.zyd.game.jdbc.SqlExecutor;
 import com.zyd.game.jdbc.pool.HikariPools;
@@ -127,6 +128,12 @@ public final class DbManager {
             Map<String, DbEntry> newRegisteredDbs = new LinkedHashMap<String, DbEntry>();
             Map<String, DbGroup> newGroups = new LinkedHashMap<String, DbGroup>();
             for (DbGroupSpec group : specs) {
+                // 先验选库配置（命名 / hashDivisor / availableIdRanges），再登记库与池参数：
+                // 选库算法错的症状是运行期「某个 id 选不到库」，那时已经离配置很远。
+                // 覆盖不足只告警（「合法但没开服」是既有契约，见 DbSelector.select 的失败语义）。
+                for (String warning : DbSelector.validate(group)) {
+                    MainLogger.defaultLog.warn(warning);
+                }
                 Set<String> registeredAliases = new HashSet<String>();
                 for (DbSpec db : group.dbs()) {
                     ConnPoolSpec poolSpec = resolvePoolSpec(group, db);

@@ -30,13 +30,17 @@ class ResourceZoneDirectoryTest {
         }
 
         @Override
-        public List<LoginProperties.Zone> load(long nowMs) {
+        public LoadedZones loadSnapshot(long nowMs) {
             calls.incrementAndGet();
             if (failures > 0) {
                 failures--;
                 throw new IllegalStateException("库挂了");
             }
-            return zones;
+            java.util.Map<Integer, ZoneRoute> routes = new java.util.LinkedHashMap<>();
+            for (LoginProperties.Zone zone : zones) {
+                routes.put(zone.zoneId(), ZoneRoute.defaultPeer(zone.zoneId(), zone.zoneUnitId()));
+            }
+            return new LoadedZones(zones, routes);
         }
     }
 

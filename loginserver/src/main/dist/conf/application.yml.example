@@ -28,8 +28,18 @@ login:
     driver: org.mariadb.jdbc.Driver
     refreshMs: 60000
   zones: []
+  # 静态多节点示例（未配 login.resource.url 时生效）：
+  # zones:
+  #   - zone-id: 17
+  #     zone-unit-id: 18
+  #     name: s17
+  #     host-port: 127.0.0.1:60201
+  #     open: true
+  #     # 可选；不填则沿用 login.account.peer。跨节点时必须指向该单元 owner。
+  #     peer: 127.0.0.1:16210
   account:
-    # mainserver 的 peer 地址；与 loginserver 必须同批升级（RPC v2）。
+    # 默认账号/实名 owner；静态 zone 未显式配置 peer 时也作为选服 owner。
+    # mainserver 与 loginserver 必须同批升级（RPC v2）。
     peer: ${LOGIN_ACCOUNT_PEER:}
     token: ${LOGIN_ACCOUNT_TOKEN:}
     deadlineMs: 2000

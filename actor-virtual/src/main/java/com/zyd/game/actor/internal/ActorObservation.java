@@ -26,7 +26,7 @@ import com.zyd.game.actor.TypePermitStats;
  *     <td>是</td>
  *   </tr>
  *   <tr>
- *     <td>{@code ActorRuntimeObservability#recordModulePermitDenied}</td>
+ *     <td>{@code ActorRuntimeObservability#recordTypePermitDenied}</td>
  *     <td>慢路径：只在<b>拿不到</b>模块许可时（该分支本来就要 park 1ms）</td>
  *     <td>一次 map 查找 + 一次 {@code LongAdder} 自增（外加一次 actorId 解析）</td>
  *     <td>是（关闭时连这个计数都不维护：观测面要么全开、要么全关，

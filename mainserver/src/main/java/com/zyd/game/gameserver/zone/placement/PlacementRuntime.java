@@ -4,6 +4,7 @@ import com.zyd.game.gameserver.log.MainLogger;
 
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
@@ -51,6 +52,20 @@ public final class PlacementRuntime {
     private volatile PlacementSnapshot snapshot;
     private volatile String lastError = "";
     private volatile boolean started;
+
+    /**
+     * 已本地自裁的单元：{@code unitId → 自裁时的归属面板（owner, epoch）}。
+     *
+     * <p><b>为什么写闸不能只信快照</b>：控制面把单元切给新主（epoch+1、ACTIVE）之后，
+     * 本进程的快照最长还有一轮刷新间隔（2 秒）是旧的 —— 那时它仍显示「ACTIVE 且 owner=自己」，
+     * 写闸与登录闸都会放行，正是移交要堵的双写窗口（§3.2.4 ④ 第 4 步）。
+     * 排空协调器在交接完成后立刻把单元记在这里，判定先问它。
+     *
+     * <p><b>何时解除</b>：只有快照给出了<b>同一个 owner 的更高代次</b>（说明控制面确实又把它交回本机），
+     * 或者快照里该单元的 owner 已不是本机（旧记录自然失去意义）。「状态回 ACTIVE」本身不算解除：
+     * 旧快照在切主前后也是 ACTIVE。
+     */
+    private final ConcurrentHashMap<Integer, Fenced> localFences = new ConcurrentHashMap<>();
     private ScheduledFuture<?> refreshFuture;
     private ScheduledFuture<?> statusFuture;
 
@@ -196,6 +211,7 @@ public final class PlacementRuntime {
                 throw new IllegalStateException("PlacementSource.load() 返回 null（source=" + source.name() + "）");
             }
             snapshot = loaded;
+            resolveLocalFences(loaded);
             lastError = "";
             stats.markRefreshSuccess();
         } catch (RuntimeException t) {
@@ -205,6 +221,83 @@ public final class PlacementRuntime {
             MainLogger.defaultLog.warn("<PlacementRuntime> 归属快照刷新失败，继续使用上一份：source={} error={}",
                     source.name(), lastError, t);
         }
+    }
+
+    /**
+     * 交接完成后调用：立刻把该单元记为「本机不可再写/不可再登录」，不等下一轮快照刷新。
+     *
+     * <p><b>为什么必须在交接后立刻做</b>：控制面在收到 {@code FLUSHED} 后马上把 owner 切走并
+     * epoch+1，而本进程的快照最长还有一轮（2 秒）是旧的。旧快照显示「ACTIVE 且 owner=自己」，
+     * 写闸会放行 —— 那正是「两个进程同时认为我有这个用户」（§3.2.4 ④）。
+     *
+     * <p>重复调用是幂等的；只在同一 owner 上取更高代次。
+     *
+     * @param unitId     单元
+     * @param ownerNodeId 自裁时快照里的 owner（通常就是本机）
+     * @param ownerEpoch  自裁时的代次
+     */
+    public void fenceLocally(int unitId, int ownerNodeId, long ownerEpoch) {
+        if (unitId <= 0) {
+            throw new IllegalArgumentException("unitId 必须为正：" + unitId);
+        }
+        localFences.merge(Integer.valueOf(unitId), new Fenced(ownerNodeId, ownerEpoch),
+                (existing, incoming) -> incoming.ownerEpoch() > existing.ownerEpoch() ? incoming : existing);
+        MainLogger.defaultLog.info("<PlacementRuntime> 本地自裁 unit={} owner={} epoch={}："
+                + "交接已发生，本机不再接该单元的新登录/新写（等控制面结论）",
+                unitId, ownerNodeId, ownerEpoch);
+    }
+
+    /**
+     * 某个单元是否已被本地自裁（交接之后、快照追上之前的那段时间）。
+     *
+     * <p>写闸与登录闸在对快照下结论<b>之前</b>先问这一个，命中就直接拒绝。
+     */
+    public boolean isLocallyFenced(int unitId) {
+        return localFences.containsKey(Integer.valueOf(unitId));
+    }
+
+    /** 当前本地自裁的单元数（观测用）。 */
+    public int locallyFencedCount() {
+        return localFences.size();
+    }
+
+    /**
+     * 按新快照解除已无意义的自裁：
+     * <ul>
+     *   <li>该单元 owner 已不是自裁时的 owner（归属已明确改变）→ 解除；</li>
+     *   <li>owner 相同但代次更高（控制面确实又交回本机）→ 解除；</li>
+     *   <li>owner 与代次都没变（旧快照，或切主还没落库）→ <b>保持</b>。</li>
+     * </ul>
+     */
+    private void resolveLocalFences(PlacementSnapshot loaded) {
+        for (Integer unitId : localFences.keySet()) {
+            UnitPlacement placement = loaded.placementOf(unitId.intValue()).orElse(null);
+            Fenced fence = localFences.get(unitId);
+            if (fence == null) {
+                continue;
+            }
+            boolean release = placement == null
+                    || placement.ownerNodeId() != fence.ownerNodeId()
+                    || placement.ownerEpoch() > fence.ownerEpoch();
+            if (release) {
+                localFences.remove(unitId);
+                MainLogger.defaultLog.info("<PlacementRuntime> 解除本地自裁 unit={}：快照={}，自裁时={}",
+                        unitId, placement == null ? "无记录" : describe(placement), describe(fence));
+            }
+        }
+    }
+
+    private static String describe(UnitPlacement placement) {
+        return "owner=" + placement.ownerNodeId() + " epoch=" + placement.ownerEpoch()
+                + " state=" + placement.state();
+    }
+
+    private static String describe(Fenced fence) {
+        return "owner=" + fence.ownerNodeId() + " epoch=" + fence.ownerEpoch();
+    }
+
+    /** 本地自裁记录：自裁那一刻看到的归属面板。 */
+    private record Fenced(int ownerNodeId, long ownerEpoch) {
     }
 
     private void logStatus() {
@@ -263,6 +356,9 @@ public final class PlacementRuntime {
      * <p>P0 只给观测/后续登录闸使用；路由用的是「谁是 owner」而不是「是不是我」。
      */
     public boolean isOwner(int unitId) {
+        if (isLocallyFenced(unitId)) {
+            return false;
+        }
         return snapshot.placementOf(unitId)
                 .map(placement -> placement.isOwnedBy(localNodeId))
                 .orElse(false);
@@ -275,6 +371,10 @@ public final class PlacementRuntime {
      * 这是常态，调用方按接入前的行为处理（放行）。把它当成拒绝会让没有归属快照的部署直接不可用。
      */
     public PlacementDecision decisionOf(int unitId) {
+        if (isLocallyFenced(unitId)) {
+            // 交接已完成、快照还没追上：旧快照会显示「ACTIVE 且 owner=自己」，不能据此放行。
+            return PlacementDecision.NOT_OWNER;
+        }
         UnitPlacement placement = snapshot.placementOf(unitId).orElse(null);
         if (placement == null || localNodeId <= 0 || placement.state() == PlacementState.UNKNOWN) {
             return PlacementDecision.UNKNOWN;

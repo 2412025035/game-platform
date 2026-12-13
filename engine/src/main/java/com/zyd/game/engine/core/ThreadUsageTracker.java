@@ -19,7 +19,7 @@ import com.zyd.game.engine.api.log.EngineLogger;
  * <ul>
  *   <li>actor 的执行体是<b>虚拟线程</b>（不占平台线程），它的并发上限是"档位窗口
  *       （{@code Semaphore}）+ 模块额度"，读数入口是 {@code ActorRuntimeMonitor#snapshot()}
- *       与 {@code ActorRuntimeMonitor#modulePermitSnapshot()}；</li>
+ *       与 {@code ActorRuntimeMonitor#typePermitSnapshot()}；</li>
  *   <li>传输层的并发上限是<b>连接数</b>与 EventLoop 线程数，读数入口是 {@code TransportManager}。</li>
  * </ul>
  * 往这里注册"actor 用了几个线程"只会给出一个与真实并发无关的数字 ——
@@ -91,7 +91,7 @@ public class ThreadUsageTracker extends Command {
 		for (ThreadUseRecord record : records) {
 			lines.add("  " + record.name + " = " + record.threadNum + " 个平台线程");
 		}
-		lines.add("并发上限请分别看：actor 档位窗口与模块额度（ActorRuntimeMonitor.snapshot() / modulePermitSnapshot()）、"
+		lines.add("并发上限请分别看：actor 档位窗口与模块额度（ActorRuntimeMonitor.snapshot() / typePermitSnapshot()）、"
 				+ "传输层连接数与 EventLoop 线程数（TransportManager）。"
 				+ "actor 的执行体是虚拟线程，不占平台线程，因此这里的线程数与它的并发能力无关。");
 		return lines;

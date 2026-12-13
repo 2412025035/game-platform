@@ -94,7 +94,7 @@ public final class ActorMailboxInventory {
     /**
      * 当前仍属于该 module 的邮箱数量。我用它做模块重绑校验。
      */
-    public int countOfModule(String module) {
+    public int countOfType(String module) {
         if (module == null || module.isBlank()) {
             return 0;
         }
@@ -104,7 +104,7 @@ public final class ActorMailboxInventory {
     /**
      * 该 module 的遗留邮箱样例 actorId。我给几个样例，好让人直接定位而不是只看数量。
      */
-    public List<String> sampleIdsOfModule(String module, int limit) {
+    public List<String> sampleIdsOfType(String module, int limit) {
         if (module == null || module.isBlank()) {
             return List.of();
         }
@@ -147,7 +147,7 @@ public final class ActorMailboxInventory {
      * @param timeoutMs 等待排空 + passivation 的上限
      * @return 成功摘除的邮箱数量
      */
-    public int removeMailboxesOfModule(String module, long timeoutMs) {
+    public int removeMailboxesOfType(String module, long timeoutMs) {
         if (module == null || module.isBlank()) {
             return 0;
         }
@@ -157,7 +157,7 @@ public final class ActorMailboxInventory {
     /**
      * 摘除指定 actorId 的邮箱（{@code closeScope} 用）。
      * <p>
-     * 与 {@link #removeMailboxesOfModule} 的收尾动作完全相同：先投一次 passivation，
+     * 与 {@link #removeMailboxesOfType} 的收尾动作完全相同：先投一次 passivation，
      * 再按超时等待空闲并逐个摘除。目标集合来自归属域索引的快照，可能跨多个类型 / lane。
      *
      * @param actorIds  要摘除的 actorId
@@ -227,11 +227,11 @@ public final class ActorMailboxInventory {
     /**
      * <b>危险动作</b>：丢弃某个 module 的全部邮箱。我明确它不要求"状态已保存" —— 未落库的状态会丢。
      * <p>
-     * 用于调用方明确确认遗留状态可以不要的场景（见 {@code ActorManager#discardModuleMailboxes}）。
+     * 用于调用方明确确认遗留状态可以不要的场景（见 {@code ActorManager#discardTypeMailboxes}）。
      * 仍然要求邮箱当前<b>不被占用</b>（不打断正在执行的消息），但会放弃在途的 passivation 结果：
      * 这是在"状态已无价值"的前提下做的取舍。
      */
-    public int discardMailboxesOfModule(String module) {
+    public int discardMailboxesOfType(String module) {
         if (module == null || module.isBlank()) {
             return 0;
         }

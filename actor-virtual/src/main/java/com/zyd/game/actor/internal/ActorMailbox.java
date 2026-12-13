@@ -104,13 +104,13 @@ public final class ActorMailbox {
      * 模块级并发许可闸门（许可 + 区间峰值）。我在创建 mailbox 时绑定，之后不变。
      * <p>
      * 语义：<b>限制"同一模块同时执行的邮箱（时间片）数"</b>，由 dispatcher 在派发前 tryAcquire、
-     * 执行收尾 release（见 {@link #tryAcquireModulePermit()}）。粒度是"一整片"而不是"单条消息"——
+     * 执行收尾 release（见 {@link #tryAcquireTypePermit()}）。粒度是“一整片”而不是“单条消息”——
      * 这样等待不占并发窗口，代价是同模块的两个邮箱不会交替执行同一片里的不同消息（对串行语义无影响，
      * 因为同 actor 本来就串行，跨 actor 之间本来也没有顺序保证）。
      * <p>
      * 类型是 {@link TypePermitGate} 而不是裸 {@code Semaphore}：闸门顺带记录<b>区间峰值</b>，
      * 否则 60 秒一次的瞬时采样看不到微秒级的消息（详见 {@link TypePermitGate} 的类注释）。
-     * 峰值更新就发生在 {@link #tryAcquireModulePermit()} 里，热路径上只多一次
+     * 峰值更新就发生在 {@link #tryAcquireTypePermit()} 里，热路径上只多一次
      * {@code AtomicInteger.accumulateAndGet}，没有额外分配与加锁。
      */
     private final TypePermitGate typePermit;
@@ -121,7 +121,7 @@ public final class ActorMailbox {
      * 但它<b>确实还有工作要做</b>（等一个模块名额）。漏算会让回收线程把它当空闲摘掉，
      * 也会让关服的"必须消费是否排空"提前收敛。
      */
-    private final AtomicBoolean inModuleWaitQueue = new AtomicBoolean(false);
+    private final AtomicBoolean inTypeWaitQueue = new AtomicBoolean(false);
     /**
      * 业务 actor 工厂。我用 null 表示无状态 actor：回收时直接摘除，零额外开销。
      */
@@ -341,34 +341,34 @@ public final class ActorMailbox {
      *
      * @return true 表示已持有（或该邮箱未绑定模块许可）
      */
-    boolean tryAcquireModulePermit() {
+    boolean tryAcquireTypePermit() {
         return typePermit == null || typePermit.tryAcquire();
     }
 
     /**
      * 取模块许可；拿不到就登记到该模块的等待队列（Phase 3）。
      * <p>
-     * 与 {@link #tryAcquireModulePermit()} 的区别：失败时<b>不 park、不回 ready 队列</b>，
+     * 与 {@link #tryAcquireTypePermit()} 的区别：失败时<b>不 park、不回 ready 队列</b>，
      * 而是把本邮箱挂到 {@link TypePermitGate} 的等待队列；模块许可 <b>release 时</b>会弹出一个
-     * 等待者并重新入 ready 队列（见 {@link #wakeFromModuleWaitQueue()}）。
+     * 等待者并重新入 ready 队列（见 {@link #wakeFromTypeWaitQueue()}）。
      * 这样等待既不占 ready 队列、也不占并发窗口，而且不会 1ms 睡一下拖慢同 runtime 的其它模块。
      *
      * @return true 表示已持有许可（可继续派发）；false 表示已登记等待队列（本次让出）
      */
-    boolean acquireModulePermitOrPark() {
+    boolean acquireTypePermitOrPark() {
         if (typePermit == null) {
             return true;
         }
         if (typePermit.tryAcquire()) {
             return true;
         }
-        if (!inModuleWaitQueue.compareAndSet(false, true)) {
+        if (!inTypeWaitQueue.compareAndSet(false, true)) {
             // 已在等待队列（理论上 dispatcher 不会重复派发同一邮箱，留作防御）。
             return false;
         }
         // 锁内二次获取：若期间许可被归还，这里直接拿到、不必入队（避免丢唤醒）。
         if (typePermit.tryAcquireOrPark(this)) {
-            inModuleWaitQueue.set(false);
+            inTypeWaitQueue.set(false);
             return true;
         }
         return false;
@@ -380,8 +380,8 @@ public final class ActorMailbox {
      * 只在 {@link TypePermitGate#releaseAndPollWaiter()} 之后调用；若本邮箱已退休或 runtime 已关闭，
      * 直接放弃（关闭路径会统一 fail 残留消息）。
      */
-    void wakeFromModuleWaitQueue() {
-        if (!inModuleWaitQueue.compareAndSet(true, false)) {
+    void wakeFromTypeWaitQueue() {
+        if (!inTypeWaitQueue.compareAndSet(true, false)) {
             return;
         }
         if (retired || !owner.isActive()) {
@@ -393,7 +393,7 @@ public final class ActorMailbox {
     /**
      * 模块是否还有富余许可、且没有等待者。给自续跑做只读判定（见 {@code canSelfContinueNow}）。
      */
-    boolean hasSpareModulePermit() {
+    boolean hasSpareTypePermit() {
         return typePermit == null || typePermit.hasSparePermit();
     }
 
@@ -402,13 +402,13 @@ public final class ActorMailbox {
      * <p>
      * 我要求"归还 + 唤醒"成对：漏唤醒会让等待者永久沉睡（它已不在 ready 队列、也没有别的事件把它拉回来）。
      */
-    void releaseModulePermit() {
+    void releaseTypePermit() {
         if (typePermit == null) {
             return;
         }
         ActorMailbox next = typePermit.releaseAndPollWaiter();
         if (next != null) {
-            next.wakeFromModuleWaitQueue();
+            next.wakeFromTypeWaitQueue();
         }
     }
 
@@ -424,7 +424,7 @@ public final class ActorMailbox {
      * </ul>
      */
     boolean isBusy() {
-        return running.get() || inReadyQueue.get() || overflowQueued.get() || inModuleWaitQueue.get()
+        return running.get() || inReadyQueue.get() || overflowQueued.get() || inTypeWaitQueue.get()
                 || !queueIsEmpty();
     }
 
@@ -517,7 +517,7 @@ public final class ActorMailbox {
         if (typePermit != null) {
             typePermit.removeWaiter(this);
         }
-        inModuleWaitQueue.set(false);
+        inTypeWaitQueue.set(false);
         owner.onMailboxRetired(this);
     }
 
@@ -1239,7 +1239,7 @@ public final class ActorMailbox {
             if (typePermit != null) {
                 typePermit.removeWaiter(this);
             }
-            inModuleWaitQueue.set(false);
+            inTypeWaitQueue.set(false);
         } finally {
             submitLock.unlock();
         }

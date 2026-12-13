@@ -25,15 +25,15 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * <b>为什么需要它</b>：{@code actor_runtime.xml} 的 {@code <Type name="..." cap="..."/>}
  * 是给热点类型设置独立并发上限的配置手段，但 cap 是否合适必须有<b>运行数据</b>：
  * 额度给小了，这个模块的吞吐被限制住（而表现只是"慢"，不报错）；给大了，白占窗口与内存。
- * 在这之前 {@link ActorRuntimeMonitor#modulePermitSnapshot()} 虽然已经实现了，但
+ * 在这之前 {@link ActorRuntimeMonitor#typePermitSnapshot()} 虽然已经实现了，但
  * <b>生产代码里没有任何地方调用它</b> —— 也就是说这个观测出口只存在于压测工程里，
  * 线上拿不到数据，于是 {@code <Module>} 只能靠猜。
  * <p>
  * 每次上报一行/模块，形如：
  * <pre>{@code
- * <ActorModulePermit> actorType=user, lane=NORMAL, cap=128, source=code(<constructor>), inFlight=37, peak=41, usage=29%, denied=0（本周期）  ← 峰值 41 / cap 128：有富余，可按峰值留余量后调小
- * <ActorModulePermit> actorType=hot_team, lane=CRITICAL, cap=64, source=config(<Type>), inFlight=64, peak=64, usage=100%, denied=812（本周期）  ← 被 cap 挡回 812 次：考虑加大 <Type name="hot_team" cap="..."/>
- * <ActorModulePermit> actorType=idle_type, lane=NORMAL, cap=128, source=code(<constructor>), inFlight=0, peak=0, usage=0%, denied=0（本周期）  ← 未观察到许可获取：数据不足，先确认是否有流量
+ * <ActorTypePermit> actorType=user, lane=NORMAL, cap=128, source=code(<constructor>), inFlight=37, peak=41, usage=29%, denied=0（本周期）  ← 峰值 41 / cap 128：有富余，可按峰值留余量后调小
+ * <ActorTypePermit> actorType=hot_team, lane=CRITICAL, cap=64, source=config(<Type>), inFlight=64, peak=64, usage=100%, denied=812（本周期）  ← 被 cap 挡回 812 次：考虑加大 <Type name="hot_team" cap="..."/>
+ * <ActorTypePermit> actorType=idle_type, lane=NORMAL, cap=128, source=code(<constructor>), inFlight=0, peak=0, usage=0%, denied=0（本周期）  ← 未观察到许可获取：数据不足，先确认是否有流量
  * }</pre>
  *
  * <h2>怎么用它给 {@code <Module>} 定值</h2>
@@ -141,21 +141,21 @@ public final class TypePermitReporter {
      * <b>通知失败不能影响上报</b>：监听器（例如写库给 GM）抛异常时只记 WARN 并继续 ——
      * 但每次都记，所以"通知一直在失败"能从日志里看出来。
      */
-    private static List<String> expandDeniedModules(List<TypePermitStats> stats) {
-        return expandDeniedModules(stats, LAST_DENIED, ActorManager.INSTANCE::tryExpandTypePermit);
+    private static List<String> expandDeniedTypes(List<TypePermitStats> stats) {
+        return expandDeniedTypes(stats, LAST_DENIED, ActorManager.INSTANCE::tryExpandTypePermit);
     }
 
     /**
-     * {@link #expandDeniedModules(List)} 的可测内核：拒绝对照基线与"真正去扩"的动作都由参数给出。
+     * {@link #expandDeniedTypes(List)} 的可测内核：拒绝对照基线与“真正去扩”的动作都由参数给出。
      * <p>
      * 抽出来是为了能<b>同步</b>断言三件事而不必制造真实拥堵：增量怎么算（累计值相减）、
      * 什么情况下不扩（增量 0 / 扩容返回 null）、扩了之后那行写什么。
-     * 真实路径里 {@code expander} 是 {@link ActorManager#tryExpandModulePermit}。
+     * 真实路径里 {@code expander} 是 {@link ActorManager#tryExpandTypePermit}。
      *
      * @param lastDenied 上次上报的 {@code deniedAcquires} 基线（会被本方法读取，不修改）
      * @param expander   给定模块与增量，返回扩容事件；{@code null} 表示没扩
      */
-    static List<String> expandDeniedModules(
+    static List<String> expandDeniedTypes(
             List<TypePermitStats> stats,
             Map<String, Long> lastDenied,
             java.util.function.BiFunction<String, Long, ActorPermitExpansion> expander
@@ -174,7 +174,7 @@ public final class TypePermitReporter {
                 // 扩容失败（例如预算校验抛错）绝不能打断上报：这一轮少扩一次是可接受的，
                 // 而「上报线程挂掉」会让之后所有观测一起消失。
                 ActorLog.defaultLog.warn(
-                        "<ActorModulePermit> type permit expansion failed, actorType={}, deniedInWindow={}",
+                        "<ActorTypePermit> type permit expansion failed, actorType={}, deniedInWindow={}",
                         stat.actorType(), delta, t);
                 continue;
             }
@@ -192,7 +192,7 @@ public final class TypePermitReporter {
      * 只说"扩到 128"无法回答"为什么是 128"，也说不出"再扩就需要抬窗口了"。
      */
     static String expansionLine(ActorPermitExpansion expansion, long deniedInWindow) {
-        return "<ActorModulePermit> EXPANDED " + expansion.summary()
+        return "<ActorTypePermit> EXPANDED " + expansion.summary()
                 + "  ← 本周期被 cap 挡回去 " + deniedInWindow + " 次，已自动扩容（每次 +50%，"
                 + "硬上限 windowMax=" + expansion.windowMax() + "，超过只告警不扩容）";
     }
@@ -206,7 +206,7 @@ public final class TypePermitReporter {
             listener.onPermitExpanded(expansion);
         } catch (Throwable t) {
             ActorLog.defaultLog.warn(
-                    "<ActorModulePermit> permit expansion listener failed, lane={}, detail={}",
+                    "<ActorTypePermit> permit expansion listener failed, lane={}, detail={}",
                     expansion.lane(), expansion.summary(), t);
         }
     }
@@ -250,7 +250,7 @@ public final class TypePermitReporter {
         // 否则会把"还没轮到登记"的模块误报成"配了但没登记"。
         executor.scheduleWithFixedDelay(() -> tick(interval), interval, interval, TimeUnit.MILLISECONDS);
         ActorLog.defaultLog.info(
-                "<ActorModulePermit> module permit reporter started, intervalMillis={}"
+                "<ActorTypePermit> module permit reporter started, intervalMillis={}"
                         + "（观测面由 -D{}=true 开启；{} 只是可选的调周期，不设即本值）",
                 interval, ActorObservation.ENABLED_PROPERTY, INTERVAL_PROPERTY);
     }
@@ -271,7 +271,7 @@ public final class TypePermitReporter {
      * @return 关闭态的启动声明文本
      */
     static String disabledNotice() {
-        return "<ActorModulePermit> observation is OFF (production default): peak/denied are NOT"
+        return "<ActorTypePermit> observation is OFF (production default): peak/denied are NOT"
                 + " collected, so a missing report line means 'not observed', not 'permit is fine'."
                 + " Enable with -D" + ActorObservation.ENABLED_PROPERTY + "=true in the JVM options"
                 + " (NOT the program arguments), then restart.";
@@ -312,15 +312,15 @@ public final class TypePermitReporter {
         List<TypePermitStats> stats = ActorManager.INSTANCE.typePermitStats();
         List<String> lines = new ArrayList<>(lines(stats, LAST_DENIED, intervalMillis));
         // 扩容必须在更新基线之前做：它要用的正是"本周期增量"。
-        lines.addAll(expandDeniedModules(stats));
+        lines.addAll(expandDeniedTypes(stats));
         for (TypePermitStats stat : stats) {
             LAST_DENIED.put(stat.actorType(), stat.deniedAcquires());
         }
         // 峰值是"区间"语义，所以我读完必须清零：否则下次上报会把两个区间的峰值混起来。
         // （表现是"某个周期明明空闲却报出很高的 peak"）。放在采集之后：
         // 本次打印的 peak 因此恰好覆盖"从上次清零到现在"这一整段。
-        ActorManager.INSTANCE.resetModulePermitPeaks();
-        warnUnmatchedModulesOnce();
+        ActorManager.INSTANCE.resetTypePermitPeaks();
+        warnUnmatchedTypesOnce();
         return lines;
     }
 
@@ -335,12 +335,12 @@ public final class TypePermitReporter {
                 ActorLog.defaultLog.info(line);
             }
         } catch (Throwable t) {
-            ActorLog.defaultLog.warn("<ActorModulePermit> module permit report failed", t);
+            ActorLog.defaultLog.warn("<ActorTypePermit> module permit report failed", t);
         }
     }
 
     /** 周期上报中的未匹配 Type 诊断；启动期另有严格失败校验，不依赖这里的 WARN。 */
-    private static void warnUnmatchedModulesOnce() {
+    private static void warnUnmatchedTypesOnce() {
         auditConfiguredTypesOnce();
     }
 
@@ -354,10 +354,10 @@ public final class TypePermitReporter {
         Set<String> configured = ActorRuntimeConfig.getInstance().configuredTypes();
         Set<String> registered = ActorManager.INSTANCE.registeredTypes();
         List<String> warned = new ArrayList<>();
-        for (String name : unmatchedConfiguredModules(configured, registered)) {
+        for (String name : unmatchedConfiguredTypes(configured, registered)) {
             if (WARNED_UNMATCHED.add(name)) {
                 ActorLog.defaultLog.warn(
-                        "<ActorModulePermit> 配置的 <Type> 没有对应 actorType，这条 cap 不会生效："
+                        "<ActorTypePermit> 配置的 <Type> 没有对应 actorType，这条 cap 不会生效："
                                 + "name={}, 已登记的 actorType={}；多半是类型名写错或入口尚未加载",
                         name, registered);
                 warned.add(name);
@@ -383,7 +383,7 @@ public final class TypePermitReporter {
             Long previous = previousDenied == null ? null : previousDenied.get(stat.actorType());
             long delta = previous == null ? stat.deniedAcquires() : stat.deniedAcquires() - previous;
             StringBuilder line = new StringBuilder(160);
-            line.append("<ActorModulePermit> actorType=").append(stat.actorType())
+            line.append("<ActorTypePermit> actorType=").append(stat.actorType())
                     .append(", lane=").append(stat.lane())
                     .append(", cap=").append(stat.maxConcurrentTasks())
                     .append(", source=").append(stat.permitSource())
@@ -431,7 +431,7 @@ public final class TypePermitReporter {
     /**
      * 可测核心：配置里出现过、但没有任何模块登记的名字。我要求能列出它们 —— 这些 {@code <Module>} 永远不会生效。
      */
-    static List<String> unmatchedConfiguredModules(Set<String> configured, Set<String> registered) {
+    static List<String> unmatchedConfiguredTypes(Set<String> configured, Set<String> registered) {
         List<String> unmatched = new ArrayList<>();
         if (configured == null || configured.isEmpty()) {
             return unmatched;

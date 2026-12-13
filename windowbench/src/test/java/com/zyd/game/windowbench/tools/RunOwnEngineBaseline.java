@@ -1840,7 +1840,7 @@ public final class RunOwnEngineBaseline {
         for (ActorRuntimeStats stats : ActorRuntimeMonitor.snapshot()) {
             rejected += stats.rejectedSubmissions();
         }
-        TypePermitStats permit = ActorRuntimeMonitor.modulePermitSnapshot(SessionRequestLane.MODULE);
+        TypePermitStats permit = ActorRuntimeMonitor.typePermitSnapshot(SessionRequestLane.MODULE);
         if (permit == null) {
             return new LaneStats(rejected, 0, false, -1, "n/a", 0, false);
         }

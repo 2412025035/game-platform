@@ -1,8 +1,11 @@
 # EngineRuntimeExtension 瘦身改造方案
 
-日期：2026-12-13　状态：Phase A/B/C/D/E 已完成，待 Phase F/G/H（warzone / crossGw / routerGw）
+日期：2026-12-13　状态：Phase A–H 已完成，待 Phase I（UserExtension 终态改名、旧注释清理与最终顺序复核）
 
 > **工作区警告（Phase C 实测）**：本仓库同时有多条并行工作流在改同一批文件（TimeScope、ItemSnapshotReply/Codec、ReloadBroadcast(Config)、PeerServiceConfig、UserCallConfig、msConfig.xml 等）。每次编辑前必须重新 Read 目标区域，不能依赖几分钟前的行号/内容；迁移方法时以磁盘最新版为准（Phase C 因此中途改写了两次：`PeerItemSnapshotOperation.register` 新增 `UserDirectory` 参数、`ReloadBroadcast` 改为动态 `Peers` 地址簿 + `defaults()` 配置）。`mvn test-compile` 当前有与本方案无关的既有失败：`TimeScopeTest` 引用已删除的常量、`PeerItemSnapshotOperationTest` 引用 ItemSnapshotReply 新字段（并行改动未同步测试）——判断编译是否通过看 **main + ops-toolkit 的 `compile`**，不要把这两处算到迁移头上。
+>
+> **构建环境警告（Phase FGH 实测）**：工作区有十余个 Java 进程（疑似 IDE/其他 agent）并发清理各模块 `target`，普通 `mvn compile` 会在编译途中报大量 `NoSuchFileException: ...target/classes/...class`（连未改动类也报），**不是代码错误**。可把构建输出指到临时目录绕开：
+> `mvn -pl mainserver,ops-toolkit -am compile -q "-Dproject.build.directory=$env:TEMP\phaseX-build-target"`（PowerShell）。Phase FGH 用此法 exit 0。
 
 ## 1. 问题
 
@@ -85,12 +88,14 @@
   - yaml 顺序：`fat(0) → admin(1) → item(2) → placement(3) → permit(4) → mailbox(5) → peer(6)`。placement 在 peer 前（peer init 读 `PlacementRuntime.current()`）、在 item 后（drain 用 `FlushRuntime`）。
   - destroy 逆序：peer → mailbox → permit → **placement** → item → admin → fat。placement 先停 drain 调度，item 后卸载 registry，Phase D 记录的「registry 已卸载但 drain tick 还在跑」窗口已消除。
   - `FLUSH_DRAIN_BUDGET_MS` / `PLACEMENT_REFRESH_INTERVAL_MS` 随迁；fat 不再有任何 placement/db/drain 相关 import。
-- **warzone / crossGw / routerGw（F/G/H）**：只依赖各自配置与 actor/引擎，与已迁模块无 init 依赖（入站处理器运行期才用出站网关）；跨服网关登记到 `CrossServerRuntime` 的模式照搬。它们目前仍在 fat 内，迁移时插在 fat 之后的任何位置即可（建议按 F→G→H 顺序放在 admin 之后、item 之前，保持「基础设施先于业务」）；注意 fat 的 `crossServerGateway()` / `warZoneModule()` 死 getter 在对应 Phase 删除（已核实零调用）。
+- **warzone / crossGw / routerGw（F/G/H，已完成）**：新建 `warzone.WarZoneExtension`、`crossserver.CrossServerGatewayExtension`、`crossserver.CrossServerRouterGatewayExtension`，start/stop 原样搬迁（先 Runtime 注销再 close；失败 catch + ERROR）。三者均无 init 依赖，yaml 放在 admin 之后、item 之前。`startIfConfigured` 与 `start()` 已自带未配置/启动 INFO，Extension 不重复打成功行。死 getter `warZoneModule()` / `crossServerGateway()` 已删（零调用）。
+  - 当前 yaml：`fat(0) → admin(1) → warzone(2) → crossGw(3) → routerGw(4) → item(5) → placement(6) → permit(7) → mailbox(8) → peer(9)`。
+  - 各 Runtime / Operation 的 javadoc 仍有「由 EngineRuntimeExtension 安装」等过时表述（peer、item、warzone、crossserver、writebehind、config 等约 20 处），统一留到 Phase I 做文档引用清扫，不影响编译。
 - **终态（I）**：
-  - 全局 destroy 顺序按最终 yaml 逆序完整推演一遍（当前为 peer → mailbox → permit → placement → item → admin → fat；F/G/H 迁入后重排），确认入站先于出站、排空先于 user 拆除。
-  - 删除死 getter：`warZoneModule()` / `crossServerGateway()`（当前零调用，已核实；`peerService()` 已在 C 删除）。
-  - 胖扩展类 javadoc（「五件事」）整体重写。
-  - 三个监听器并入 UserExtension 后，确认命令注册顺序与现在一致（分发按注册序，命令集互不相交，无冲突）。
+  - fat 现在只剩 89 行：`setServerContext` + `init`（UserRuntime.install、PlatformWriteModes、UserCommandListeners / ConfigHandshakeListeners / MailListeners 注册）+ `destroy`（UserRuntime.destroy）+ `onSessionClose`。下一步：改名为 `UserExtension` 并迁入 `user` 包；`UserCommandListeners` / `ConfigHandshakeListeners`（在 module.activity 包）/ `MailListeners` 如何并入需先确认构造依赖（它们都吃 ServerContext），可保留独立 listener 类由 UserExtension 注册，不必强行合并。
+  - 改名后同步：`extension.yaml` id0 类名、`ServerLauncherProbe`（class 引用）、`OwnEngineLoginProbe`（字符串常量）、`ItemSnapshotPeerProbe` 等 javadoc 引用、`mainserver/docs` 与 `docs` 中按类名定位的说明；全局 grep `EngineRuntimeExtension` 清扫（含各 Runtime 的异常文案与 javadoc）。
+  - 全局 destroy 顺序按最终 yaml 逆序推演（peer → mailbox → permit → placement → item → routerGw → crossGw → warzone → admin → user），确认入站先停、drain 先于 item 卸载 registry、user 最后拆。
+  - 确认命令注册顺序与现在一致（三个 listener 的注册都在 UserExtension.init 内，顺序保持 user → configHandshake → mail）。
 
 ## 7. 进度
 
@@ -100,5 +105,5 @@
 - [x] Phase C：peer 迁移完成（2026-12-12：新建 `peer.PeerExtension`，整体搬迁互调操作登记 / PeerService / UserCall / Reload 动态地址簿；`UserItemRuntime` 改持 `SnapshotItemStore` 并加 `itemStore()`；胖扩展删除 peer 字段/getter/start-stop/helper 与相关 import，物品装配保留并改名 `startItemStore`/`stopItemRuntime`；yaml id4；两探针镜像；mainserver+ops-toolkit `compile` 通过。test-compile 的失败为并行工作流既有问题，见顶部警告）
 - [x] Phase D：itemStore 迁移完成（2026-12-12：新建 `user.item.ItemStoreExtension`，物品装配/刷库/看门狗/补写/排空/outbox/关池整体迁入；fat 删除全部 item 字段、常量与方法（约 −390 行，diff 干净无换行重写）；yaml 重排为 fat→admin→item→permit→mailbox→peer 并加顺序注释；两探针同步；`mvn -pl mainserver,ops-toolkit -am compile` 通过）
 - [x] Phase E：placement 迁移完成（2026-12-13：新建 `zone.placement.PlacementExtension`，快照/来源/资源库/drain 协调器整体迁入；fat 删除字段、常量、方法与全部相关 import（fat 降至 ~250 行；相对 HEAD 累计 +5/−629）；yaml 重排为 fat→admin→item→placement→permit→mailbox→peer；两探针同步；`mvn -pl mainserver,ops-toolkit -am compile` 通过）
-- [ ] Phase F/G/H：warzone / crossGw / routerGw
-- [ ] Phase I：UserExtension 终态 + 全局 destroy 推演 + 死代码清理 + javadoc 重写
+- [x] Phase F/G/H：warzone / crossGw / routerGw（2026-12-13 核对：`WarZoneExtension`、`CrossServerGatewayExtension`、`CrossServerRouterGatewayExtension` 已存在，生产 yaml 与 `ServerLauncherProbe` / `OwnEngineLoginProbe` 均已按同一顺序登记；胖扩展中的 start/stop 与字段已删除。`ServerLauncherEngineConfigTest` 增加随包扩展清单的完整顺序、类型与 `(int)` 构造守卫）
+- [ ] Phase I：UserExtension 终态 + 全局 destroy 推演 + 死代码清理 + javadoc 重写（当前胖扩展已只剩 user 端口、三类监听器、会话关闭与 `UserRuntime.destroy`；死 getter 已无引用。**尚未做**：`EngineRuntimeExtension` → `user.UserExtension` 的全仓改名、旧 javadoc 中「由 EngineRuntimeExtension 装配」的批量更新、最终真实进程 destroy 顺序实测）

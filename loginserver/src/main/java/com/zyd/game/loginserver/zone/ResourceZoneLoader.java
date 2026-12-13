@@ -50,7 +50,10 @@ public class ResourceZoneLoader {
             "SELECT ZoneUnitId, NodeId FROM zoneunit ORDER BY ZoneUnitId";
 
     private static final String SQL_NODES =
-            "SELECT NodeId, TcpHostPort FROM nodeconfig ORDER BY NodeId";
+            "SELECT NodeId, TcpHostPort, PeerHostPort FROM nodeconfig ORDER BY NodeId";
+
+    private static final String SQL_MERGES =
+            "SELECT FromZoneRIds, ToZoneRId, FromZoneIds FROM zonemergerecord ORDER BY RecordDateTime ASC";
 
     private final Jdbc jdbc;
 
@@ -70,6 +73,11 @@ public class ResourceZoneLoader {
      * @throws ZoneDirectoryException 目录为空或违反不变量
      */
     public List<LoginProperties.Zone> load(long nowMs) {
+        return loadSnapshot(nowMs).zones();
+    }
+
+    /** 同时读取节点互调地址与合服记录；路由和展示列表共用同一次目录内容。 */
+    public LoadedZones loadSnapshot(long nowMs) {
         List<ZoneRow> zoneRows = jdbc.query(SQL_ZONES, ResourceZoneLoader::mapZone);
         if (zoneRows.isEmpty()) {
             throw new ZoneDirectoryException("资源库 zoneconfig 里一个区服都没有："
@@ -79,10 +87,11 @@ public class ResourceZoneLoader {
         for (ResourceRow row : jdbc.query(SQL_RESOURCES, ResourceZoneLoader::mapResource)) {
             nodeByResource.put(row.resourceId(), row.nodeId());
         }
-        Map<Integer, String> hostPortByNode = new LinkedHashMap<>();
+        Map<Integer, NodeRow> nodeById = new LinkedHashMap<>();
         for (NodeRow row : jdbc.query(SQL_NODES, ResourceZoneLoader::mapNode)) {
-            hostPortByNode.put(row.nodeId(), row.tcpHostPort());
+            nodeById.put(row.nodeId(), row);
         }
+        List<MergeRouteIndex.Merge> merges = loadMergeRows();
 
         List<ZoneDefinition> zones = new ArrayList<>(zoneRows.size());
         for (ZoneRow row : zoneRows) {
@@ -101,12 +110,35 @@ public class ResourceZoneLoader {
         // 构造即校验：不变量在这里生效（重复 zoneId、单元引用不存在的服等）。
         new ZoneDirectorySnapshot(contentVersion(zones, resources), nowMs, zones, resources);
 
-        List<LoginProperties.Zone> result = new ArrayList<>(zones.size());
-        for (ZoneDefinition zone : zones) {
-            String hostPort = hostPortByNode.get(nodeByResource.get(zone.resourceId()));
-            result.add(toZone(zone, hostPort));
+        Map<Integer, String> peerByUnit = new LinkedHashMap<>();
+        for (Map.Entry<Integer, Integer> entry : nodeByResource.entrySet()) {
+            NodeRow node = nodeById.get(entry.getValue());
+            peerByUnit.put(entry.getKey(), node == null ? "" : trimToEmpty(node.peerHostPort()));
         }
-        return List.copyOf(result);
+
+        List<LoginProperties.Zone> result = new ArrayList<>(zones.size());
+        Map<Integer, ZoneRoute> routes = new LinkedHashMap<>();
+        for (ZoneDefinition zone : zones) {
+            NodeRow node = nodeById.get(nodeByResource.get(zone.resourceId()));
+            String hostPort = node == null ? "" : node.tcpHostPort();
+            String peer = peerByUnit.getOrDefault(zone.resourceId(), "");
+            result.add(toZone(zone, hostPort, peer));
+            routes.put(zone.zoneId(), new ZoneRoute(zone.zoneId(), zone.resourceId(), peer));
+        }
+        routes.putAll(MergeRouteIndex.build(merges, peerByUnit));
+        return new LoadedZones(result, routes);
+    }
+
+    private List<MergeRouteIndex.Merge> loadMergeRows() {
+        try {
+            return jdbc.query(SQL_MERGES, ResourceZoneLoader::mapMerge);
+        } catch (com.zyd.game.jdbc.DataAccessException e) {
+            // 老库可能尚未建立可选的 zonemergerecord；其余 SQL 错误不能被吞成“没有合服”。
+            if ("42S02".equals(e.sqlState())) {
+                return List.of();
+            }
+            throw e;
+        }
     }
 
     /** 目录版本 = 内容哈希（内容不变 → 版本不变），只用于校验与排错。 */
@@ -141,10 +173,15 @@ public class ResourceZoneLoader {
         return ZoneStatus.OPEN;
     }
 
-    private static LoginProperties.Zone toZone(ZoneDefinition zone, String hostPort) {
-        boolean open = zone.status() == ZoneStatus.OPEN && hostPort != null && !hostPort.isBlank();
+    private static LoginProperties.Zone toZone(ZoneDefinition zone, String hostPort, String peer) {
+        String address = trimToEmpty(hostPort);
+        boolean open = zone.status() == ZoneStatus.OPEN && !address.isBlank();
         return new LoginProperties.Zone(zone.zoneId(), zone.resourceId(), zone.name(),
-                hostPort == null ? "" : hostPort.trim(), open);
+                address, open, trimToEmpty(peer));
+    }
+
+    private static String trimToEmpty(String value) {
+        return value == null ? "" : value.trim();
     }
 
     private static ZoneRow mapZone(ResultSet rs) throws SQLException {
@@ -163,7 +200,28 @@ public class ResourceZoneLoader {
     }
 
     private static NodeRow mapNode(ResultSet rs) throws SQLException {
-        return new NodeRow(rs.getInt("NodeId"), rs.getString("TcpHostPort"));
+        return new NodeRow(rs.getInt("NodeId"), rs.getString("TcpHostPort"), rs.getString("PeerHostPort"));
+    }
+
+    private static MergeRouteIndex.Merge mapMerge(ResultSet rs) throws SQLException {
+        return new MergeRouteIndex.Merge(splitIds(rs.getString("FromZoneRIds")), rs.getInt("ToZoneRId"),
+                splitIds(rs.getString("FromZoneIds")));
+    }
+
+    /** 与 mainserver 的合服记录解析一致：空项和脏数字跳过，不让一条脏记录拖垮整个目录。 */
+    private static List<Integer> splitIds(String text) {
+        if (text == null || text.isBlank()) {
+            return List.of();
+        }
+        List<Integer> result = new ArrayList<>();
+        for (String part : text.split(",")) {
+            try {
+                result.add(Integer.valueOf(part.trim()));
+            } catch (NumberFormatException ignored) {
+                // 与 ZoneLoader#splitToIntList 相同：跳过非法项。
+            }
+        }
+        return List.copyOf(result);
     }
 
     private static long millisOrZero(java.sql.Timestamp timestamp) {
@@ -181,6 +239,7 @@ public class ResourceZoneLoader {
     private record ResourceRow(int resourceId, int nodeId) {
     }
 
-    private record NodeRow(int nodeId, String tcpHostPort) {
+    private record NodeRow(int nodeId, String tcpHostPort, String peerHostPort) {
     }
+
 }

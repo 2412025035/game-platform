@@ -74,8 +74,14 @@ INSERT INTO `resourceconf` (`ConfType`, `ConfScopes`, `AppScopes`, `ConfKey`, `C
   ('db', '%', '%', 'enableJdbcMonitor', 'false', 'P6Spy 监控；本地关闭（jar 不在 classpath）'),
   -- connPoolClassName 不参与建池，但会被读进 ConnPoolSpec.className 并出现在诊断输出里；
   -- 写 own 表示自有装配（不写会退回缺省的外部类名 C3P0ConnPool，反而误导）。
-  ('connPool', '%/%/%', '%', 'connPoolClassName', 'own', '仅记录：建池固定走 DbManager + HikariCP')
-  -- connPoolProperties 不种：缺省值就是 connPool，且查到的属性最终都被 Hikari 忽略。
+  ('connPool', '%/%/%', '%', 'connPoolClassName', 'own', '仅记录：建池固定走 DbManager + HikariCP'),
+  -- 下面四个是**真正的 Hikari 属性名**（HikariConfig 的 setter 名，由 HikariPools 用 BeanUtils 写入）。
+  -- HikariPools 现在会拒绝没有对应 setter 的键：写成 maxPoolSize 这类拼写错误会启动期失败，
+  -- 而不是静默按默认值跑。本地单机一个池足够，取值故意保守。
+  ('connPool', '%/%/%', '%', 'maximumPoolSize', '10', '池内最大连接数（Hikari maximumPoolSize）'),
+  ('connPool', '%/%/%', '%', 'minimumIdle', '2', '最小空闲连接数（Hikari minimumIdle）'),
+  ('connPool', '%/%/%', '%', 'connectionTimeout', '10000', '取连接超时，毫秒（Hikari connectionTimeout）'),
+  ('connPool', '%/%/%', '%', 'idleTimeout', '600000', '空闲连接回收，毫秒（Hikari idleTimeout）')
 ON DUPLICATE KEY UPDATE `ConfValue` = VALUES(`ConfValue`), `Description` = VALUES(`Description`);
 
 -- ---------------------------------------------------------------------

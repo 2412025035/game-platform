@@ -63,8 +63,13 @@ class LoginControllerTest {
     private final IdCardTicketStore idCardTickets = new IdCardTicketStore(redis, tokens, 300);
 
     private MockMvc mvc(AccountService accounts, LoginProperties config) {
+        return mvc(accounts, config, new ConfiguredZoneDirectory(config.zones()));
+    }
+
+    private MockMvc mvc(AccountService accounts, LoginProperties config,
+                        com.zyd.game.loginserver.zone.ZoneDirectory directory) {
         LoginController controller = new LoginController(new PassthroughChannelVerifier(), accounts,
-                new ConfiguredZoneDirectory(config.zones()), new RedisSessionStore(redis, tokens, clock, 3600),
+                directory, new RedisSessionStore(redis, tokens, clock, 3600),
                 loginTickets, idCardTickets, new SessionLocationWriter(redis), config,
                 new com.zyd.game.loginserver.ratelimit.RateLimiter(config.rateLimit(), System::nanoTime),
                 new AuditLog());
@@ -235,6 +240,71 @@ class LoginControllerTest {
         mvc().perform(post("/login/choose").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"loginTicket\":\"" + ticket + "\",\"zoneId\":1}"))
                 .andExpect(status().isServiceUnavailable());
+    }
+
+    @Test
+    void chooseUsesRoutePeerForUserResolution() throws Exception {
+        String ticket = loginTicket();
+        List<String> peers = new java.util.ArrayList<>();
+        AccountService routing = new AccountService() {
+            @Override
+            public AccountResolveReply resolveOrCreateAccount(String p, int c, String t) {
+                return new AccountResolveReply(ACCOUNT_ID, false, false, false);
+            }
+
+            @Override
+            public UserResolveReply resolveOrCreateUser(UserResolveRequest request) {
+                throw new AssertionError("选服必须显式传入路由 peer");
+            }
+
+            @Override
+            public UserResolveReply resolveOrCreateUser(UserResolveRequest request, String peer) {
+                peers.add(peer);
+                return UserResolveReply.ok(USER_ID, false, 18, 18, "10.0.0.18:60201");
+            }
+        };
+        LoginProperties.Zone routed = new LoginProperties.Zone(17, 18, "s17", "10.0.0.17:7017",
+                false, "peer18:16210");
+        LoginProperties configured = new LoginProperties(properties.session(), properties.redis(),
+                List.of(routed), properties.account(), properties.resource(), properties.rateLimit(),
+                properties.channel());
+
+        mvc(routing, configured).perform(post("/login/choose").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"loginTicket\":\"" + ticket + "\",\"zoneId\":17}"))
+                .andExpect(status().isOk());
+
+        assertEquals(List.of("peer18:16210"), peers);
+    }
+
+    @Test
+    void missingResourcePeerFailsBeforeCallingOwner() throws Exception {
+        String ticket = loginTicket();
+        AccountService routing = new AccountService() {
+            @Override
+            public AccountResolveReply resolveOrCreateAccount(String p, int c, String t) {
+                return new AccountResolveReply(ACCOUNT_ID, false, false, false);
+            }
+
+            @Override
+            public UserResolveReply resolveOrCreateUser(UserResolveRequest request, String peer) {
+                throw new AssertionError("缺 peer 时不能调用 owner");
+            }
+
+            @Override
+            public UserResolveReply resolveOrCreateUser(UserResolveRequest request) {
+                throw new AssertionError("缺 peer 时不能回落默认 owner");
+            }
+        };
+        LoginProperties.Zone broken = new LoginProperties.Zone(17, 18, "s17", "10.0.0.17:7017",
+                false, "");
+        LoginProperties configured = new LoginProperties(properties.session(), properties.redis(),
+                List.of(broken), properties.account(), properties.resource(), properties.rateLimit(),
+                properties.channel());
+
+        mvc(routing, configured).perform(post("/login/choose").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"loginTicket\":\"" + ticket + "\",\"zoneId\":17}"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.reason").value("ZONE_PEER_UNAVAILABLE"));
     }
 
     @Test

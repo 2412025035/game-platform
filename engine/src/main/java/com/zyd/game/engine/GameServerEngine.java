@@ -234,7 +234,7 @@ public class GameServerEngine implements ServerContext, SessionRuntimeView {
 	 * 未匹配的 {@code <Type>} 会抛出异常，由 {@link #start()} 的失败路径回滚；
 	 * 这里不再捕获后降级为 WARN。
 	 */
-	private void auditActorModuleConfiguration() {
+	private void auditActorTypeConfiguration() {
 		List<String> unmatched = ActorRuntimeControl.requireConfiguredTypesRegistered();
 		this.startupActorConfigAudit = Collections.unmodifiableList(unmatched);
 	}
@@ -284,7 +284,7 @@ public class GameServerEngine implements ServerContext, SessionRuntimeView {
 				// 命令链跑完 = 所有模块都登记完了（模块是各自 ActorTypeEntry 构造时登记的），
 				// 此时才能安全地做"配置里配了、但没有任何模块登记"的自检 —— 早了会误报，
 				// 晚了（或只在周期上报里做）在默认配置下永远不会发生。
-				auditActorModuleConfiguration();
+				auditActorTypeConfiguration();
 				isRunning = true;
 				isTerminated = false;
 			} catch (Throwable t) {

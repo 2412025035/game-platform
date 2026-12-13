@@ -332,6 +332,6 @@ public class UserItemServiceStorageModeTest {
         assertEquals(20L, balance.amount(ItemType.CURRENCY, 2));
         assertEquals(1, audit.recorded.size());
         assertEquals("两侧各一条命令记录", 2, records.records.size());
-        assertFalse(balance.writes.isEmpty());
+        assertFalse("writes=" + balance.writes, balance.writes.isEmpty());
     }
 }

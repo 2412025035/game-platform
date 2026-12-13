@@ -96,7 +96,7 @@ public class ActorTypeRegistryConcurrencyTest {
     }
 
     /**
-     * <b>确定性</b>回归：模块注销后、许可尚未释放（模拟 {@code removeModuleMailboxes} 最长 15 秒的等待窗口），
+     * <b>确定性</b>回归：模块注销后、许可尚未释放（模拟 {@code removeMailboxesOfType} 最长 15 秒的等待窗口），
      * 该模块的额度必须仍记在它<b>登记时的档位</b>上，不能被错算进 {@code GLOBAL}。
      * <p>
      * 修复前 {@code permitsOf} 靠反查 {@code typeBindings} 推档位，绑定一被删就回退到 {@code GLOBAL}：
@@ -118,7 +118,7 @@ public class ActorTypeRegistryConcurrencyTest {
         TypePermitGate swornGate = registry.typePermit("sworn-heavy", 90, windows);
         assertEquals(90, swornGate.maxConcurrentTasks());
 
-        // 开始卸载：先摘绑定（许可仍在，模拟 removeModuleMailboxes 的等待窗口）。
+        // 开始卸载：先摘绑定（许可仍在，模拟 removeMailboxesOfType 的等待窗口）。
         ActorLane owner = registry.unregisterType("sworn-heavy", swornEntry);
         assertEquals("注销应返回登记时的档位", ActorLane.CRITICAL, owner);
 

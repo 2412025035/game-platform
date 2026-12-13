@@ -153,7 +153,7 @@ ActorRuntimeSettings  不可变参数集（原 13 参构造方法的替代）
       **之前**先非阻塞地拿类型许可；拿不到就登记到该类型的等待队列，由许可释放方唤醒（不再 park 1ms、
       也不回 ready 队列空转）。因此"等类型许可的邮箱不占窗口"，且不会连坐同 lane 的其它类型。
     - 语义影响：同一类型的两个邮箱不再交替执行同一片里的不同消息；单 actor 的串行语义不受影响
-      （跨 actor 本来就没有顺序保证）。回归用例 `ActorModulePermitIsolationTest`。
+      （跨 actor 本来就没有顺序保证）。回归用例 `ActorTypePermitIsolationTest`。
 - 只保留一维：**关闭语义**（不再有"消息级别/优先级"）：
     - `submit(...)` / `invoke(...)`：`ActorShutdownDisposition.MUST_CONSUME`（默认，关服排空）
     - `submitDroppable(...)` / `invokeDroppable(...)`：`ActorShutdownDisposition.DISCARD_ON_SHUTDOWN`（可丢）
@@ -274,7 +274,7 @@ ActorRuntimeSettings  不可变参数集（原 13 参构造方法的替代）
             - 判据只有一条：周期上报时 `denied` 的**本周期增量** > 0；
               `usage` 是采样值，用它判会把"只是忙"放大成扩容（判据词典见 `TypePermitReporter`）
             - 步长：每次 `+50%`（至少 +1），一个上报周期（默认 60s）最多扩一次；上限取策略 `maxPermits` 与 `lane 配置窗口 × 4`（同时受池大小封顶）的较小者
-            - 扩容会打一行 `<ActorModulePermit> EXPANDED lane=..., window=384->576, windowMax=..., deniedInWindow=N`；
+            - 扩容会打一行 `<ActorTypePermit> EXPANDED lane=..., window=384->576, windowMax=..., deniedInWindow=N`；
               要联动 GM 就注册 `ActorRuntimeMonitor.setPermitExpansionListener(...)`
               （**只外送既成事实**：扩容判据只有进程内有，让 GM 反向改额度会造成两个写者互相覆盖）
             - 判据：`ActorPermitExpansionPolicyTest`（步长/上限）+ `ActorWindowExpansionTest`（窗口上限/增量/通知）
@@ -403,7 +403,7 @@ ActorRuntimeSettings  不可变参数集（原 13 参构造方法的替代）
     - 注销后同名 module 可以重新绑定另一个入口类（模块重建路径），但**必须没有遗留邮箱**：
       否则新周期提交同一 actorId 会命中旧邮箱、拿到旧 actor 实例（跨周期状态串味）。
       框架会 fail-fast 报错（含遗留数量与样例 actorId）；确认状态可弃时用
-      `ActorManager#discardModuleMailboxes(module)` 显式丢弃；
+      `ActorManager#discardTypeMailboxes(module)` 显式丢弃；
     - passivation 失败会**重试**（受 `passivationRetryAtMillis` 退避节流），不会"只给一次机会"，
       也不会把随后的关服 passivation 机会提前消耗掉；
     - `onDestroy` 保证"恰好一次"（`detachActor` 在提交锁内完成）—— 摘除路径有三条且索引遍历弱一致，
