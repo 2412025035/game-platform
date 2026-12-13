@@ -31,7 +31,7 @@ import com.zyd.game.rpc.peer.PeerResult;
  * {@code operations=…;port=…}）：业务操作由各业务模块通过 {@link PeerOperations} 登记 ——
  * 本类不认识任何业务概念，与跨服进程的 {@code PeerCallServer} 同一定位。
  *
- * <p><b>启动期失败一律响亮</b>：端口占用 / 配置非法 → 抛。由 {@code EngineRuntimeExtension} 记 ERROR
+ * <p><b>启动期失败一律响亮</b>：端口占用 / 配置非法 → 抛。由 {@code PeerExtension} 记 ERROR
  * 并继续启动（登录不受影响，但本进程不提供互调服务）—— 「进程起不来」和「少一个可选能力」
  * 是两件事，这里选后者。
  *

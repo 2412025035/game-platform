@@ -4,9 +4,10 @@
  * <p><b>形态</b>（用户 2026-11-05 拍板）：跨服进程类似 mainserver 但不对接游戏用户；
  * 游戏服里「涉及跨服 / 跨进程的用户请求」通过本包发过去，由跨服按固定的战区版本路由并处理。
  *
- * <p><b>生命周期</b>：由 {@code com.zyd.game.gameserver.runtime.EngineRuntimeExtension} 的
- * {@code init()} / {@code destroy()} 转调（与 {@code WarZoneGameModule} 同一处）。默认<b>关闭</b>：
- * {@code -Dcom.zyd.game.crossserver.clientConfigPath} 未设置时不创建网关，只打一行 INFO。
+ * <p><b>生命周期</b>：单路网关由 {@code com.zyd.game.gameserver.crossserver.CrossServerGatewayExtension}、
+ * 多路网关由 {@code com.zyd.game.gameserver.crossserver.CrossServerRouterGatewayExtension} 的
+ * {@code init()} / {@code destroy()} 转调。默认<b>关闭</b>：
+ * {@code -Dcom.zyd.game.crossserver.clientConfigPath} 未设置时不创建单路网关，只打一行 INFO。
  *
  * <p><b>业务怎么拿到网关</b>：用 {@link com.zyd.game.gameserver.crossserver.CrossServerRuntime#current}
  * 按用途取 —— 使用者（业务处理器、排障命令）拿不到扩展实例，{@code ServerContext} 没有

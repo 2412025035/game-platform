@@ -36,7 +36,7 @@ public interface SessionCloser {
      */
     SessionCloser NOT_INSTALLED = (session, reason, delayMs) -> {
         throw new IllegalStateException("<SessionCloser> 会话关闭出口尚未安装：组合根必须在启动期调 "
-                + "setSessionCloser(...)（见 EngineRuntimeExtension）。session=" + session);
+                + "setSessionCloser(...)（由 UserExtension 经 UserRuntime 安装）。session=" + session);
     };
 
     /**

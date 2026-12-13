@@ -2,7 +2,10 @@
 
 > 任务书 `platform-refactor-plan.md` 的 RPC04 原文是：「用户/区服有类型命令替换 RMI 事件与
 > SerializableRunnable」。本文先把**现状核对**做完，再给出契约设计与迁移顺序。
-> **本文只定契约与判据，不写代码**（第 1 步）。
+>
+> **状态（2026-12-13 核对）**：第一条链路（GM 跨进程踢人）已于 2026-11-23/24 落地，见 §6–§8；
+> **当前施工计划见 §9**。§1–§8 中与代码不符的表述已于 2026-12-13 就地修正，被取代的旧实现
+> 在原位置标明「已被取代」，不另起互相矛盾的章节。
 
 ## 1. 结论先说
 
@@ -31,17 +34,22 @@
 
 仍在用（**全部进程内**）：
 
+以下为 **2026-12-13 清理之后的状态**（全仓检索，含测试）。
+
 | 入口 | 位置 | 调用点 |
 |---|---|---|
-| `UserSerialDispatch.post(userId, Runnable)` | `user/UserSerialDispatch.java` | `UserService.runIfOnline*` 的唯一出口 |
-| `UserService.runIfOnlineInCurrentProcess` / `InZoneResource` / `InZone` | `user/UserService.java:392-402` | 无直接调用点（供外部调用） |
-| `UserService.runIfOnline(Long, Function, Consumer)` / `runIfOnlineOrOffline` | `user/UserService.java:404-431` | `ZoneOpenDayScheduler:70`（开服天数变化） |
-| `UserService.runIfOnline(Long, Consumer<User>)` / `(Long, LocalUserJob)` | `user/UserService.java:436-447` | `UserOnlineRecord:69`（在线记录） |
-| `LocalUserJob` + `LocalUserJob4User` + `SimpleCannotDropLocalUserJob` | `user/job/` | 只被上面两个 `runIfOnline` 重载使用 |
+| `UserSerialDispatch.post(userId, Runnable)` | `user/UserSerialDispatch.java:49` | 进程内投递的唯一出口 |
+| `UserSerialDispatch.postIfStillOnline(userId, getter, Consumer)` | `user/UserSerialDispatch.java:84` | 下面这个方法的实现：执行时再确认玩家仍在线，已下线则什么都不做 |
+| `UserService.runIfOnlineInZoneUnit(Long, ZoneUnit, Consumer)` | `user/UserService.java:442` | `ZoneOpenDayScheduler:124`（开服天数变化） |
+
+`runIfOnline*` 现在只剩这 1 个 public 方法。收敛前的另外 6 个（`runIfOnlineInCurrentProcess` / `runIfOnlineInZone` /
+三参 `runIfOnline` / `runIfOnlineOrOffline` / `runIfOnline(Long, LocalUserJob)` / `runIfOnline(Long, Consumer)`）与
+`LocalUserJob` 一组三个类已删除；`runIfOnline(Long, Consumer)` 唯一的调用者是一个从未注册的定时任务
+（`createJobContextForTotalOnlineSecond`）及其零订阅者的事件，也一并删除。删除依据与验收见 §9.3 的 P1。
 
 **投递语义（现状）**：`UserSerialDispatch.post` 返回 `SUCCESS` 只代表**已入队**（不保证已执行）；
 actor 与 lane 都不可用时返回 `EXCEPTION` 并打 WARN（不静默丢弃）。失败后的处置由调用方决定
-（`runIfOnlineOrOffline` 会把「投不出去」交给 `offlineExecutor`）。
+（`runIfOnlineInZoneUnit` 投不出去时只记一条 WARN：开服天数下一次变化时会再通知）。
 
 ## 3. 契约设计（跨进程任务已确认需要）
 
@@ -60,7 +68,7 @@ actor 与 lane 都不可用时返回 `EXCEPTION` 并打 WARN（不静默丢弃�
 
 | 问题 | 决定 | 判据 |
 |---|---|---|
-| **幂等 / 去重** | 请求带 `requestId`，接收方按容量 64 的 FIFO 去重（与 `PeerReloadOperation` 同一套） | 同一 `requestId` 重发，对端回 `duplicate` 且**不重复执行** |
+| **幂等 / 去重** | 请求带 `requestId`，接收方按容量 64 的 FIFO 去重；表里记的是**结论**而不是「见过」，并绑定**请求内容的指纹**：`begin(requestId, 指纹)` 一次判定并占位 → 执行 → `complete(requestId, 指纹, 结论)`（首版是 `firstSeen`，2026-11-24 改为记结论，2026-12-13 加内容绑定，见 §8.1 与 §8.7） | 同一 `requestId`、同一内容重发，对端**不重复执行**，并回与第一次相同的结论（`OK` / `USER_OFFLINE` / `EXECUTION_FAILED`）；第一次仍在执行中回 `DUPLICATE`；同一 `requestId` 换了内容回 `REQUEST_ID_CONFLICT`，不执行也不重放 |
 | **投递语义** | 默认 **at-most-once**；调用方负责「没成功就重试」，重试靠 `requestId` 去重 | 不承诺 exactly-once；文档里写清「超时 ≠ 未执行」 |
 | **目标在线性** | 接收方**必须**回答「这个用户此刻在不在我这」：不在 → `REJECTED reason=USER_OFFLINE`（**不要**静默 `OK`） | 调用方能区分「对端没这个用户」与「对端执行了」 |
 | **超时** | 超时只说明「没拿到应答」，不说明「没执行」 | 判据与广播一致：对端日志里有该 `requestId` = 已执行；没有 = 请求没到（重发安全） |
@@ -88,7 +96,8 @@ actor 与 lane 都不可用时返回 `EXCEPTION` 并打 WARN（不静默丢弃�
 
 用户 2026-11-23：**持久化能力可以待定**。所以第一版：
 
-- 调用方生成 `requestId`，接收方按容量 64 的 FIFO 去重（与 `PeerReloadOperation` 同一套）；
+- 调用方生成 `requestId`，接收方按容量 64 的 FIFO 去重；表里记的是**结论**而不是「见过」
+  （`tryBegin` → 执行 → `complete`，见 §8.1）；
 - 超时/失败由调用方决定是否重试；重试必须**复用同一个 `requestId`**；
 - **不承诺**「重启不丢」：进程重启后未投出的任务就丢了（这与当前进程内 `UserSerialDispatch`
   的语义一致 —— 它也只保证「已入队」）。
@@ -109,13 +118,13 @@ actor 与 lane 都不可用时返回 `EXCEPTION` 并打 WARN（不静默丢弃�
 
 ## 4. 迁移顺序（进程内整理，低风险，可先做）
 
-1. **收敛重载**：把 `UserService` 的 5 个 `runIfOnline*` 收成 1-2 个
-   （`InZone` / `InZoneResource` / `InCurrentProcess` 的差异只是 `onlineUserGetter` 的来源）；
-2. **去掉 `LocalUserJob` 抽象**：两个调用点（`UserOnlineRecord`、`ZoneOpenDayScheduler`）
+1. **收敛重载**：把 `UserService` 的 7 个 public `runIfOnline*` 收成 1 个（`runIfOnlineInZoneUnit`）—— **已完成 2026-12-13**，见 §9.3 的 P1；
+2. **去掉 `LocalUserJob` 抽象** —— **已完成 2026-12-13**，见 §9.3 的 P1。原文的两个调用点（`UserOnlineRecord`、`ZoneOpenDayScheduler`）
    改成具名方法（例如 `postOnlineRecordSave(userId)` / `notifyZoneOpenDaysChanged(userId)`），
    这样「投递失败怎么处理」写在调用点，而不是藏在 `LocalUserJob4User` 里；
 3. **更新登记表**：`mainserver/docs/external-dependencies.md` §2.4.3 的六步表逐条标注
-   「已完成 / 已失效（userjob 路径已删）」，避免下一个人按过期的步骤做事。
+   「已完成 / 已失效（userjob 路径已删）」，避免下一个人按过期的步骤做事 —— **已完成 2026-12-13**：
+   该表上方已加逐条状态（第 1、2、4、5、6 步已完成，第 3 步已失效）。
 
 这三步都不动协议、不动投递语义，判据是「全量构建 + 登录/在线记录/开服天数三条路径的用例全绿」。
 
@@ -157,7 +166,7 @@ actor 与 lane 都不可用时返回 `EXCEPTION` 并打 WARN（不静默丢弃�
 | 请求 | `KickOutRequest(long userId, String prompt, String requestId)`；`prompt` ≤ 200 字符、`requestId` ≤ 64 字符、`userId > 0` |
 | 响应 | `KickOutReply(boolean kicked, String reason)`；`reason` ∈ {`OK`, `USER_OFFLINE`, `DUPLICATE`} 或自定义大写原因 |
 | 线格式 | 手写二进制，版本 1：请求 `[ver][userId:long][promptLen][prompt][requestIdLen][requestId]`，响应 `[ver][kicked:byte][reasonLen][reason]` |
-| 去重 | `RequestIdDedup`：容量 64 的 FIFO，{@code firstSeen(id)} = 第一次见才执行 |
+| 去重 | `RequestIdDedup`：容量 64 的 FIFO；首版是 `firstSeen(id)`（第一次见才执行），2026-11-24 改为「先占位、执行后记结论」，见 §8.1 |
 
 **两条硬约束（已写成用例）**：
 
@@ -171,11 +180,11 @@ actor 与 lane 都不可用时返回 `EXCEPTION` 并打 WARN（不静默丢弃�
 
 **2026-11-24 追加：入站处理器已落地** —— `mainserver/.../peer/PeerKickOutOperation`：
 
-- 实现 `UserCallContract`，经 `PeerOperations.registerContract(...)` 登记（操作名由契约生成，
+- 实现 `UserCallContract`，经 `PeerOperations.register(...)` 逐操作登记（操作名由契约生成，
   用例断言它等于 `user.call.kickOut`）；
-- 口径：**先去重再执行**（命中 → `DUPLICATE` 且不执行）→ 踢本进程在线用户 → `OK`；
+- 口径（首版）：**先去重再执行**（命中 → `DUPLICATE` 且不执行；后被 §8.1 的「重放第一次的结论」取代）→ 踢本进程在线用户 → `OK`；
   用户不在本进程 → `USER_OFFLINE`（**不抛异常**，否则调用方会把它当「对端坏了」重试）；
-- 接线：`EngineRuntimeExtension.startPeerService()` 在 `PeerService.startIfConfigured` **之前**
+- 接线：落地时在 `EngineRuntimeExtension.startPeerService()`（现已迁到 `PeerExtension.init()`），在 `PeerService.startIfConfigured` **之前**
   调 `registerUserCallOperations()`（服务定义在启动时固定）；目标用 lambda 在**调用时**取
   `UserService.instance`，避免启动早期的类初始化顺序变成隐性前置；
 - 用例 `PeerKickOutOperationTest`（4 条）走完整「契约 → 绑定 → 编解码」链路；
@@ -223,11 +232,12 @@ actor 与 lane 都不可用时返回 `EXCEPTION` 并打 WARN（不静默丢弃�
 
 | 键 | 语义 |
 |---|---|
-| `peers` | 候选对端 `host:port`，**顺序 = 询问顺序**；空 = 只问本地 |
+| `peers` | 候选对端 `host:port`，**顺序 = 询问顺序**；2026-12-02 起只在解析不出玩家位置时才按它询问（即 `fallbackPeers`），空 = 解析不出位置时回 `UNKNOWN_LOCATION` |
 | `deadlineMs` | **每台**的单次超时（缺省 2000；不提供无限等） |
 | `token` | 配了则入站校验、出站携带；空 = 不校验（内网信任） |
 
-- **默认关闭**：不设属性 = 只问本地。未配置也会装一个
+- **默认只问本地**：本进程没有节点 id、或 `nodeconfig` 为空时只问本地（单服部署的常态）；
+  两者都有时，即使不设属性也会按拓扑自动路由（2026-12-02 起，见 §8.5）。未配置也会装一个
   `UserCallDispatcher.localOnly(...)`，让显式 user id 在任何部署下走同一条「本地优先」路径；
 - **配了就必须生效**：未知键、非法端口、非正超时一次报出全部问题；配置坏了由
   `startPeerService` 记 ERROR 并**不登记入站**（失败方向是「拒绝远程踢人」，不是静默放开）。
@@ -238,7 +248,7 @@ actor 与 lane 都不可用时返回 `EXCEPTION` 并打 WARN（不静默丢弃�
 |---|---|
 | `UserCallDispatcher.grpcCaller(config)` | 每台新建 `PeerCallClient`、用完关闭（与广播同取舍）；`REJECTED`（如 `BAD_TOKEN`）与传输故障都**抛**，不能被折成「不在线」 |
 | `UserCallRuntime` | 进程级持有者（与 `ReloadBroadcastRuntime` 同款）；启动装、关闭拆 |
-| `EngineRuntimeExtension` | `startPeerService` 里读配置 → 登记入站（带 token）→ 装投递器；`stopPeerService` 里拆 |
+| `PeerExtension`（落地时在 `EngineRuntimeExtension.startPeerService`，2026-12 迁入独立扩展） | `init()` 里读配置 → 登记入站（带 token）→ 装投递器；`destroy()` 里拆 |
 | `AdminHandler_KickOutUser` | `*`/`all` **保持本地语义**；显式 id 走投递器，逐用户回 `kicked/reason/detail/requestId`；有 `failed` 时结果码 `17` |
 
 **`requestId` 按用户派生**（`<命令id>/<userId>`）：去重表只按 id 判重，一批共用一个 id 会让
@@ -255,24 +265,46 @@ B 的 `userCall` 只配 `token` 当叶子）：
 - B：同一条 `requestId` 的日志 `已踢下线：userId=…`，随后 `LAUNCHER_TARGET_KICK_CLOSED true`；
 - 两边 `LAUNCHER_OK`。
 
-证据：`platform-results/2026-11-24_rpc04-outbound/`（`01`–`08` 为用例与构建日志；
-**两进程现场输出当时没有落盘，事后无法恢复**，这条结论目前只有下方叙述，重跑才能复核）。
+证据：`platform-results/2026-11-24_rpc04-outbound/`（`01`–`08` 为用例与构建日志）。
+两进程现场输出为 `07-two-proc-a-initiator.log` 与 `08-two-proc-b-target.log`。
+**2026-12-13 核对**：A 侧第 124 行 `LAUNCHER_PEER_KICK userId=180021 ok=true`、第 249 行 `LAUNCHER_OK`；
+B 侧第 152 行 `LAUNCHER_TARGET_KICK_CLOSED true`、第 207 行 `LAUNCHER_OK`。
+（当时记的「两进程现场没有落盘、无法复核」已不成立。）
 这次验证踩到一条 Windows 坑：60441 被某进程的**出站连接**当成源端口占用，
 表现是 `BindException: Address already in use` 而 `Get-NetTCPConnection -State Listen` 看不到任何人；
 探针端口改用 16041–16043 后正常。
 
-### 8.5 按用户位置推导路由（2026-11-24 15:44 完成）
+### 8.5 按用户位置推导路由（2026-11-24 首版；2026-12-02 起被拓扑推导取代）
+
+**当前实现（2026-12-13 核对代码，以此为准）**：`peer.ZoneUserCallRouter` 不再读 Redis，
+也不需要手工配置「区 → 机器」。推导链是 **`userId → 原始区号 → 合服单元 → nodeId → nodeconfig.peerHostPort`**，
+四步各有唯一来源（玩家 id 的十进制区号前缀、拓扑快照、`ZoneUnit.NodeId`、`nodeconfig`）。
+
+| 位置 | 当前内容 |
+|---|---|
+| `ZoneUserCallRouter` | 解析出唯一节点 → 只问那一台；命中本机节点 → 返回空列表（只问本地，不通过网络调自己） |
+| 同上，归属快照优先 | 有 `PlacementSnapshot` 时按它给的 `ownerNodeId` 路由；单元已栅栏 / 无主 → `NOT_OWNER`，**不**回落到静态 `ZoneUnit.NodeId` |
+| 同上，三种失败 | `NO_ROUTE`（知道单元，但拿不到该节点的互调地址）、`UNKNOWN_LOCATION`（id 非法 / 区号未登记 / 快照不可用，且没有候选清单）、`NOT_OWNER` |
+| `UserCallConfig` | 只剩三个键：`peers`（现为解析不出位置时的 `fallbackPeers`）、`deadlineMs`、`token`；`zonePeers` 已删除 |
+| `PeerExtension.installUserCall` | 没有节点 id 或 `nodeconfig` 为空 → 只装「只问本地」的投递器；否则自动推导 |
+| `UserCallDispatcher` / `AdminHandler_KickOutUser` | 路由异常**不**去问任何对端；汇总里增加 `noRoute=N`，有 `noRoute` 时结果码 `17` |
+
+证据：`11-zone-routing-a-initiator.log` 第 125–139 行、`12-zone-routing-b-target.log` 第 106 行
+（2026-12-13 核对：`kicked=1 … detail=127.0.0.1:16043`；离线 id → `noRoute=1`、结果码 `17`；
+B 侧 `LAUNCHER_TARGET_KICK_CLOSED true`）。
+
+**首版实现（2026-11-24，已被取代，仅作历史记录）**：
 
 **事实来源是既有的**：登录时写进 Redis 的 `sloc_<userId> = zoneResourceId_zoneId_hostPort`，
 注销时删除。**不新建位置表**；只新增部署拓扑 `zonePeers=zoneId=host:port`。
 （注意：值里的 `hostPort` 来自 `msConfig.xml` 的配置值，不是互调端口，所以路由**只用 zoneId**。）
 
-| 位置 | 内容 |
+| 位置 | 首版内容（现状） |
 |---|---|
-| `UserLocationLookup` / `RedisUserLocationLookup` | 读 `sloc_`，只认「两段都是正整数」的值；查不到 / Redis 异常 → 空（不猜） |
+| `UserLocationLookup` / `RedisUserLocationLookup` | 读 `sloc_`，只认「两段都是正整数」的值；查不到 / Redis 异常 → 空（不猜）。**两个类现已删除** |
 | `ZoneUserCallRouter` | 查到位置 → 只问 `zonePeers[zoneId]`；查不到 → 退回 `peers`；知道区没配对端 → `NO_ROUTE` |
 | `UserCallDispatcher` | 新增 `NO_ROUTE` 结论；路由异常**不**去问任何对端 |
-| `UserCallConfig` | 新增 `zonePeers`（一个区只能配一台；重复/非法一次报出） |
+| `UserCallConfig` | 新增 `zonePeers`（一个区只能配一台；重复/非法一次报出）。**键现已删除** |
 | `AdminHandler_KickOutUser` | 汇总增加 `noRoute=N`；有 `noRoute` 时结果码 `17` |
 
 **判据**：`ZoneUserCallRouterTest`(4) + `RedisUserLocationLookupTest`(4) + `UserCallConfigTest`(3 新增)
@@ -284,7 +316,7 @@ A 读 `sloc_180021` → zone 18 → `127.0.0.1:16043` → `kicked=true detail=12
 B 侧 `已踢下线` + `LAUNCHER_TARGET_KICK_CLOSED true`；离线 id → `noRoute=1` + 结果码 `17`。
 **`peers` 为空是这条证据的关键**：不走位置查询只可能回 `USER_OFFLINE`。
 证据：`platform-results/2026-11-24_rpc04-outbound/06-route-tests.log` 与 `07-sensitivity-route.log`；
-两进程现场同上（未落盘）。
+两进程现场为同目录的 `11-zone-routing-a-initiator.log` 与 `12-zone-routing-b-target.log`（核对结果见本节开头）。
 
 **本片的坑**：B 的 `--hold-seconds=120` 在两次工具调用之间就到期了，A 查位置时它已下线并删了
 `sloc_`，于是被判成 `UNKNOWN_LOCATION` —— 看起来像读取坏了，其实是目标不在线。跨调用编排要给足
@@ -296,6 +328,93 @@ B 侧 `已踢下线` + `LAUNCHER_TARGET_KICK_CLOSED true`；离线 id → `noRou
    `platform-refactor-plan-12-extension-roadmap.md` §12.2。
 2. **真实客户端**：配置握手的 cmd 与载荷已冻结，接入时只换外壳。
 3. **更细的路由维度**（按战区分组）：换一个 `UserCallRouter` 实现即可，协议与投递器不动。
+
+### 8.7 去重表绑定请求内容（2026-12-13 完成）
+
+**缺陷**：去重表只按 `requestId` 判重，不记录请求内容。调用方如果给两个**不同**的请求配了同一个 id
+（例如一批操作共用一个 id、只改了目标用户），第二个请求会被当成第一个的重试：不执行，并把**第一个的结论**
+回给它 —— 「用户 A 不在线」被回给了用户 B 的请求。`platform-refactor-plan-12` 开头的「共同前置」把这一点
+列为不能用于财产操作的原因之一。
+
+**修复**（取代 §8.1 的 `tryBegin` / `completedOutcome` 两步接口；**线格式不变**，指纹在接收方由解码后的字段算出）：
+
+| 位置 | 改动 |
+|---|---|
+| `RequestIdDedup` | 每条记录同时存「请求内容的指纹」；`begin(requestId, 指纹)` 在同一次加锁内判定并占位，返回 `EXECUTE` / `REPLAY(结论)` / `IN_PROGRESS` / `CONFLICT`；`complete(requestId, 指纹, 结论)` 记结论；新增 `evictions()` 淘汰计数 |
+| `KickOutRequest` | 新增 `contentFingerprint()`（用户 + 提示） |
+| `KickOutReply` | 新增原因码 `REQUEST_ID_CONFLICT`：同一 `requestId` 配了不同内容，既不执行也不重放 |
+| `PeerKickOutOperation` | 改用 `begin` 的判定；发生淘汰时打一条带累计数的 WARN |
+
+**为什么用应答里的原因码，而不是互调层的 `REJECTED`**：出站投递器的规则是「不是 `USER_OFFLINE` 的结论都算失败、
+不能当成不在线」。应答级的原因码落在这条规则里，投递器不用改；调用方拿到 `REQUEST_ID_CONFLICT` 会看到失败明细，
+而不是「这个人不在线」。原样重发仍会得到同样的结论，调用方需要为不同的内容换一个新的 `requestId`。
+
+**判据**：`RequestIdDedupTest` 9 → 14 条；`PeerKickOutOperationTest` 7 → 8 条（新增「同一 `requestId` 换用户：
+不执行、不重放、回 `REQUEST_ID_CONFLICT`」）。`server-rpc` 全量 251 条、`mainserver` 全量 1117 条，均 0 失败。
+1:1 注入：去掉指纹比对 → 只红 `sameIdWithDifferentContentIsRejectedWhileInProgress` 与
+`sameIdWithDifferentContentIsNotReplayedAfterCompletion`。
+
+**仍未处理**（见 §9.3 的 P3）：容量 64 的窗口本身没有变大，也不落盘。
+
+### 8.8 通用的「对某个玩家的一次调用」（2026-12-13 完成）
+
+**需求（用户 2026-12-13）**：另一台服务器对玩家做什么，需要的是一种**类似 RPC 的通用调用**；
+具体做什么由业务场景决定，平台不预设操作。
+
+**改动前的状况**：出站投递器 `UserCallDispatcher` 从本地执行、对端调用到结论汇总，全部写死为踢人
+（`LocalTarget.kickOut`、`PeerCaller` 返回 `KickOutReply`、`kickOut(...)`）。加第二个按用户操作就得再写一套。
+
+**改动**（`mainserver` 的 `peer` 包）：
+
+| 位置 | 内容 |
+|---|---|
+| `UserCall<REP>`（新接口） | 业务对「一次调用」的描述：操作名、编解码、幂等键、参数、本地执行，以及怎么读应答（「完成了」「这个进程没有该玩家」） |
+| `UserCallDispatcher.call(userId, call)`（新方法） | 通用流程：请求先编码并校验 → 本地执行 → 按 `UserCallRouter` 的候选逐个问对端 → 汇总结论；结论是 `Result<REP>`：`COMPLETED` / `USER_NOT_HERE` / `NO_ROUTE` / `FAILED` |
+| `UserCallDispatcher.kickOut(...)` | 保留原签名与返回形状，改为通用流程上的一个用法（`KickOutCall`）；GM `kick_out_user` 与它的用例不变 |
+| `PeerCaller` | 改为通用签名：收到已编码的请求负载，返回 `PeerResult`；`grpcCaller(config)` 相应调整，口令与超时的处理不变 |
+
+**业务接入一个按用户操作的四步**（详见 `UserCall` 的类注释）：① 在 `server-rpc` 定义契约方法与编解码；
+② 在目标进程登记入站处理器，玩家不在本进程时返回「不在这里」的应答而不是抛异常；③ 实现一个 `UserCall`；
+④ `UserCallRuntime.current().orElseThrow().call(userId, myCall)`。
+
+**一处行为变化**：请求现在在本地执行**之前**就编码并校验。以前提示超长的踢人请求会先把本地的人踢掉再报错；
+现在参数不合法时本地与对端都不会执行。
+
+**判据**：`UserCallDispatcherTest` 10 → 15 条（其中 4 条用第二个、与踢人无关的假操作验证通用路径）；
+`AdminHandler_KickOutUserTest` 8 条保持通过。1:1 注入：去掉「未知应答不算不在线」的判断 → 3 条用例变红
+（通用路径 1 条、踢人路径 2 条）。`mainserver` 全量 1122 条中有 1 条失败（`StorageModeCoverageTest`），
+它比对的是 `db/schema` 与 `misc` 的写模式登记，由同一时段仓库里别处正在进行的邮件相关改动引起，与本次改动无关。
+
+### 8.9 口令校验收敛（2026-12-13 完成）
+
+**改动前的状况**：7 个入站操作（踢人、账号解析、实名、用户解析、物品快照 / 发放 / 兑换）的 `bind(...)`
+里各有一份相同的「口令不对就拒绝」包装代码。七份副本任何一份写错，都只在那一个操作上出问题。
+
+**改动**（`mainserver`）：新增 `peer.TokenGuard.guard(handlers, expectedToken)`，7 处改为调用它；
+配置刷新广播随后也并入（见下文）。规则没有变：
+
+| 规则 | 说明 |
+|---|---|
+| 空口令 = 不校验 | `null`、空串、纯空白都原样返回处理器（与跨服互调同级别，内网信任） |
+| 口令两侧空白不算 | 配置里的口令带空白时，对端按不带空白的值发来也能通过 |
+| 不匹配回 `REJECTED/BAD_TOKEN` | 不是静默成功，也不是 `FAILED`（后者会让调用方当成「对端坏了」去重试） |
+| 在去重与业务之前拒绝 | 错口令连去重表都不写 |
+
+**配置刷新广播也已并入**：`reload.config`（`PeerReloadOperation`）不走契约绑定，没有「操作名 → 处理器」的表可以包装，
+所以 `TokenGuard` 另外提供一个只校验单次调用的入口 `TokenGuard.require(operation, call, token)`，`guard` 内部也调用它。
+配置刷新的处理流程改为调用这个入口，现有用例的调用方式没有变。
+
+这带来一处行为变化：配置里的口令两侧带空白时，配置刷新现在也会忽略空白，与其它操作一致（以前是严格比对）。
+
+**判据**：新增 `TokenGuardTest` 5 条（空口令不校验、错口令在业务之前拒绝、对口令放行、空白不算、
+每个操作都被包到且顺序不变）；7 个操作原有的口令用例保持通过；`PeerReloadOperationTest` 新增 2 条
+（口令两侧空白不算、纯空白等于没配口令）。把 `require` 里的比对改成恒通过后，有 5 条用例变红
+（配置刷新 2 条、`TokenGuard` 2 条、踢人 1 条）。
+
+**验证方式的说明**：这一步完成时，`mainserver` 整体编译因仓库中同时进行的邮件与资源配置相关改动而失败
+（报错的是 `ResourceDbConfigLoader`、`MailboxService`、`ShardedMailboxStore`，均不在本次改动内）。
+所以这次是把本次改动的 8 个主代码文件单独编译，再把相关用例单独运行：共 11 个用例类、96 条全部通过。
+整体构建与全量用例需要等那边的改动完成后重跑，目前**没有**本次改动之后的 `mainserver` 全量结果。
 
 ## 9. 后续规划（2026-12-13 按代码核对）
 
@@ -313,78 +432,148 @@ B 侧 `已踢下线` + `LAUNCHER_TARGET_KICK_CLOSED true`；离线 id → `noRou
 | 5 | §8.3 / §8.5 原因码 | `NO_ROUTE` / `USER_OFFLINE` | 另有 `UNKNOWN_LOCATION`（不知道属于哪个单元）、`NOT_OWNER`（单元已被栅栏 / 无主） |
 | 6 | §6 / §8.3 接线位置 | `EngineRuntimeExtension.startPeerService()` | 已迁到 `PeerExtension.init()`（见 `engine-runtime-extension-split-plan-2026-12-12.md`） |
 | 7 | §8.4 / §8.5 证据 | 「两进程现场输出当时没有落盘」 | `platform-results/2026-11-24_rpc04-outbound/` 下已有 `07-two-proc-*`、`08-two-proc-*`、`11-zone-routing-*`、`12-zone-routing-*` 四份日志（**文件存在，内容本次未核对**） |
-| 8 | §5「下一步」与 §8.6 | 下一条操作待选；`UserCallContract` 只需管踢人 | 互调面上已有 6 份契约、9 个入站操作（见 §9.2），本文只登记了其中 1 个 |
+| 8 | §5「下一步」与 §8.6 | 下一条操作待选；`UserCallContract` 只需管踢人 | 互调面上按操作名前缀分 5 组，共 9 个契约接口、9 个契约处理器（另有不经契约接口的配置刷新广播 `reload.config`），见 §9.2；本文最初只登记了其中 1 个 |
+
+处理状态（2026-12-13）：第 1–8 项已全部处理（第 8 项由 §9.2 补登），本表保留作对照。
 
 ### 9.2 已落地的互调操作一览（补登，§12.1 要求的登记项）
 
-| 操作名前缀 | 契约（`server-rpc`） | 入站处理器（`mainserver`） | 目标维度 | 本文是否覆盖 |
-|---|---|---|---|---|
-| `user.call` | `usercall.UserCallContract`（仅 `kickOut`） | `peer.PeerKickOutOperation` | 按用户 | 是 |
-| `user.mail` | `usermail.MailDeliverContract` | `peer.PeerMailDeliverOperation` | 按用户 | 否 |
-| `user.item` | `useritem.UserItemContract` / `UserItemGrantContract` / `UserItemExchangeContract` | `user.item.PeerItemSnapshotOperation` / `PeerItemGrantOperation` / `PeerItemExchangeOperation` | 按用户 | 否（见 `generic-item-system-2026-11-24.md`） |
-| `user` | `account.UserResolveContract` | `user.login.PeerUserResolveOperation` | 按用户 id 解析 | 否 |
-| `account` | `account.AccountContract` / `AuthIdCardContract` | `user.account.PeerAccountResolveOperation` / `PeerAuthIdCardOperation` | 按账号 | 否（见 `login-gateway-plan.md`） |
+| 操作名 | 入站处理器（`mainserver`） | 口令 | 重发同一个幂等键 | 成功时点 | 去重方式 | 持久化 |
+|---|---|---|---|---|---|---|
+| `user.call.kickOut` | `peer.PeerKickOutOperation` | 校验 | 可以。同键同内容回第一次的结论；同键不同内容回 `REQUEST_ID_CONFLICT`；第一次仍在执行回 `DUPLICATE`（不算成功） | 本进程把该玩家踢下线后回 `OK`；玩家不在本进程回 `USER_OFFLINE` | 内存去重表，容量 64，先进先出；记录结论与请求指纹（§8.7） | 无，重启后表清空 |
+| `user.resolveOrCreate` | `user.login.PeerUserResolveOperation` | 校验 | 可以。重复调用返回已有的同一个 `userId` | 「账号 + 区」映射行与角色数据行都写入后返回 | 数据库唯一键裁决并发建号；没有内存去重，也没有幂等键 | 数据库。映射已写、角色数据未写时，下次调用会补齐 |
+| `account.resolveOrCreate` | `user.account.PeerAccountResolveOperation` | 校验 | 可以。重复调用返回同一个账号 id | 渠道映射、账号行、账号数据行都写入后返回 | 数据库主键（渠道 + 第三方账号）；没有幂等键 | 数据库。账号行缺失时，下次调用会补齐 |
+| `account.authIdCard` | `user.account.PeerAuthIdCardOperation` | 校验 | 可以。已实名的账号再调用回 `ALREADY_AUTHENTICATED`，不覆盖 | 身份证写入账号表后回 `OK` | 查账号表里是否已有实名；没有幂等键 | 数据库。写入成功之前，每次重发都会再调一次第三方核验 |
+| `user.item.snapshot` | `user.item.PeerItemSnapshotOperation` | 校验 | 可以，只读不写 | 返回快照即结束；读的是所有者内存或已落库的值，应答的 `source` 字段标明是哪一种 | 不需要 | 不写任何数据 |
+| `user.item.grant` | `user.item.PeerItemGrantOperation` | 校验；只在物品写服务可用时登记 | 按**原 `commandId`** 重发。同键不同内容回 `REJECTED/COMMAND_CONFLICT`。`FAILED` 表示结果未知，要按原 `commandId` 重查，不能换号重发 | 玩家在线：`COMMITTED` 表示已在内存中生效，**尚未落库**，进程崩溃最多丢约 1.2 秒内的变更。玩家离线：`COMMITTED` 加 `MAILED` 表示邮件已入库，等玩家领取 | 在线：物品写服务按 `commandId` 判重（服务内部的实现，本表没有逐行核对）。离线：邮件表的唯一键（用户 + 来源命令号） | 在线：库存由游戏服按自己的节奏批量落库。离线：邮件表 |
+| `user.item.exchange` | `user.item.PeerItemExchangeOperation` | 校验；只在物品写服务可用时登记 | 按**原 `exchangeId`** 重发。只扣未发（`DEDUCTED_ONLY`）时必须用同一个 `exchangeId` 重发，不会重复扣；同键不同内容回 `CONFLICT`；`NEEDS_RECONCILE` 表示要人工对账 | 扣减与发放都完成后回 `COMPLETE` | 一笔兑换对应两条命令记录（扣减、发放各一条），用 `exchangeId` 加后缀区分 | 命令记录表 |
+| `user.mail.deliver` | `peer.PeerMailDeliverOperation` | **不校验**（登记时没有传口令） | 按原 `sourceCommandId` 重发；已投递过回 `DUPLICATE`，这是正常结果 | 邮件行写入后返回邮件 id | 邮件表的唯一键（用户 + 来源命令号）；处理器不做内存去重 | 邮件表 |
+| `user.mail.send` | `peer.PeerMailSendOperation` | 校验 | 按原 `sourceCommandId` 重发；已投递过回重复结论 | 邮件行写入后返回邮件 id | 按 `sourceCommandId` 判重（处理器注释的说明，邮箱服务的实现本表没有逐行核对） | 邮件表 |
 
-每行还缺 §12.1 要求的四项登记：**可否重试、成功时点、去重方式、持久化要求**。补齐方式见 P0-3。
+登记范围（2026-12-13，逐个读处理器代码得出）：
+
+- 上表按操作名前缀分 5 组（`user.call`、`user.mail`、`user.item`、`user`、`account`），共 9 个契约接口、9 个契约处理器。
+  本文档只覆盖 `user.call.kickOut` 一行；其余见各自的专项文档（`generic-item-system-2026-11-24.md`、`login-gateway-plan.md`）。
+- §12.1 要求的七项里，本表登记了目标维度（按用户或按账号，见上表操作名）、权限（口令）、可否重试、成功时点、持久化要求。
+  **载荷版本与调用顺序两项没有登记**：代码里没有对应的声明，需要先定下来才能写。
+- **`user.mail.send` 还没有生产入口**：处理器和契约都在，但 `PeerExtension` 没有调用它的登记方法。
+- **`user.mail.deliver` 不校验口令**：它是唯一一个登记时不带口令的写操作，邮件可以带物品附件。
+  它的调用方是跨服进程。要不要给它加口令，需要单独决定。
+- 口令：踢人、账号解析、实名、用户解析、物品三类操作共用一份口令配置（`UserCallConfig.token`），
+  由 `TokenGuard` 统一校验（§8.9）；`user.mail.send` 登记时自带口令参数；`user.mail.deliver` 没有（见上一条）。
 
 ### 9.3 施工项
 
 #### P0 文档对账（不动代码）
 
-| 项 | 内容 | 判据 |
-|---|---|---|
-| P0-1 | 按 §9.1 的 1–7 就地修正 §2 / §3.2 / §3.4 / §6 / §8（§12.5：旧状态就地改，不在文末追加互相矛盾的结论） | 文中每条「现状」都能指到具体文件与行 |
-| P0-2 | 打开 §9.1 第 7 项的四份日志，确认两进程结论可复核后改写 §8.4 / §8.5 的证据段 | 日志里有 `LAUNCHER_PEER_KICK ok=true` 与 `LAUNCHER_TARGET_KICK_CLOSED true` |
-| P0-3 | §9.2 表补齐「可否重试 / 成功时点 / 去重 / 持久化」四列 | 9 个操作每行四列非空；答不出来的标「未定义」 |
-| P0-4 | 完成 §4 第 3 项：`mainserver/docs/external-dependencies.md` §2.4.3 六步表逐条标注「已完成 / 已失效」 | 表中不再有指向已删 userjob 路径的操作步骤 |
-| P0-5 | `plan-status.md` 本文档行改为 🚧 并指向 §9 | 与本文头部一致 |
+**状态（2026-12-13）**：P0-1 至 P0-5 全部完成。
 
-注意：`external-dependencies.md` 是 46005 字节的**单行文件**，编辑前先确认换行与编码，避免整文件被改写。
+| 项 | 内容 | 状态与依据 |
+|---|---|---|
+| P0-1 | 按 §9.1 就地修正 §2 / §3.2 / §3.4 / §6 / §8（§12.5：旧状态就地改，不在文末追加互相矛盾的结论） | **已完成** |
+| P0-2 | 核对 §9.1 第 7 项的四份日志后改写 §8.4 / §8.5 的证据段 | **已完成**：四份日志里都有通过标记 |
+| P0-3 | §9.2 表补齐「可否重试 / 成功时点 / 去重 / 持久化」四列 | **已完成**：9 个处理器逐个读过，表见 §9.2；载荷版本与调用顺序两项没有登记 |
+| P0-4 | 完成 §4 第 3 项：`mainserver/docs/external-dependencies.md` §2.4.3 六步表逐条标注「已完成 / 已失效」 | **已完成**：该表上方加了逐条状态 |
+| P0-5 | `plan-status.md` 本文档行改为 🚧 并指向 §9 | **已完成** |
+
+注意：`external-dependencies.md` 原先只用回车符分行，git 把整个文件当成一行，任何改动在差异里都显示为整行替换。
+2026-12-13 已统一为回车换行（与仓库其它文档一致），之后可以按行编辑。
 
 #### P1 进程内整理（§4 第 1、2 项；低风险，不动协议）
 
-现状（全仓检索，含测试）：
+**状态：已完成（2026-12-13）**。实际改动：
+
+| 位置 | 改动 |
+|---|---|
+| `UserSerialDispatch` | 新增 `postIfStillOnline(userId, onlineUserGetter, work)`：投给该用户的串行执行点，**执行时**再确认玩家仍在线，已下线则什么都不做（不抛异常） |
+| `UserService` | 删除 `runIfOnlineInCurrentProcess` / `runIfOnlineInZone` / 三参 `runIfOnline` / `runIfOnlineOrOffline` / `runIfOnline(Long, LocalUserJob)`；`runIfOnline*` 只剩 2 个 public 方法（`:442`、`:459`） |
+| `ZoneOpenDayScheduler:124` | 改调 `runIfOnlineInZoneUnit`，不再把裸 `Function` 传出去 |
+| `user/job/` | 删除 `LocalUserJob` / `LocalUserJob4User` / `SimpleCannotDropLocalUserJob`；包说明与 `mainserver/docs/own-engine-deployment.md` 同步 |
+
+验收：`UserSerialDispatchTest` 4 → 8 条；`mainserver` 全量 **1116 条，0 失败、0 错误、30 跳过**
+（改动前基线 1112 条）。1:1 注入：去掉「仍在线才执行」的判断 → 只红
+`shouldDoNothingWhenTheUserLoggedOutBeforeTheWorkRuns`。
+
+**与原计划的两处不同**：
+
+1. **没有给 `UserOnlineRecord` 加投递失败计数**。开工时发现：每 60 秒的在线秒数任务
+   `UserOnlineRecord.createJobContextForTotalOnlineSecond()` 在 `UserHandler.init()` 里**没有注册**
+   （那里的注释写明它发的事件 `UserOnlineSecondChangeEvent` 全仓零订阅者）。所以 `UserOnlineRecord:69`
+   这条路径在运行时不会执行，给它加计数没有意义；该调用点原样保留。
+2. **未被启用的一组代码已删除（同日稍后，用户批准）**：`createJobContextForTotalOnlineSecond()`、
+   `UserOnlineSecondChangeEvent`、只剩它一个调用者的 `runIfOnline(Long, Consumer)`，以及删除
+   `LocalUserJob4User` 后已无任何引用的 `UserOfflineException`。删除后 `runIfOnline*` 只剩
+   `runIfOnlineInZoneUnit` 一个；`postIfStillOnline` 仍被它使用，保留。
+
+以下为改动前的核对与取舍依据（保留作记录）。
+
+改动前的现状（全仓检索，含测试）：
 
 - `runIfOnline*` 共 7 个 public 方法；**有调用点的只有 2 个**：`ZoneOpenDayScheduler.java:124`（三参 `Function` 版）与 `UserOnlineRecord.java:69`（`Consumer` 版）；
 - `runIfOnlineInCurrentProcess` / `runIfOnlineInZoneUnit` / `runIfOnlineInZone` / `runIfOnlineOrOffline`（直接调用）均为 **0 调用**；
-- `UserOnlineRecord.java:69` **没有接返回值**：`SimpleCannotDropLocalUserJob` 名字里的「不可丢」在唯一调用点并没有被检查，失败只有 `UserSerialDispatch` 的一条 WARN。
+- `UserOnlineRecord.java:69` **没有接返回值**：`SimpleCannotDropLocalUserJob` 名字里的「不可丢」在唯一调用点并没有被检查，失败只有 `UserSerialDispatch` 的一条 WARN；
+- `LocalUserJob.canDrop()`（「可丢 / 不可丢」的标记）**全仓没有任何读取方**：原本读它的是外部引擎的 userjob（换机 / 关会话时决定待执行作业是扔掉还是先执行），该路径已于 2026-11-16 删除；
+- `LocalUserJob4User.run()` 在执行时发现用户已下线会**抛 `UserOfflineException`**，主源码里没有任何地方按类型接它 —— 一个正常情况（玩家在 60 秒快照与执行之间下线）会以运行时异常的形式落进执行线程的通用异常处理。
 
 | 项 | 内容 | 判据 |
 |---|---|---|
 | P1-1 | 删除 4 个零调用方法；保留 `runIfOnlineInZoneUnit(userId, zoneUnit, Consumer)` 与 `runIfOnline(userId, Consumer): ResultConst` 两个 | `UserService` 中 `runIfOnline*` 仅剩 2 个；全量构建通过 |
 | P1-2 | `ZoneOpenDayScheduler:124` 改调 `runIfOnlineInZoneUnit`，不再把裸 `Function` 传出去 | 调用点不出现 `getOnlineUserGetter()` |
-| P1-3 | 去掉 `LocalUserJob` / `LocalUserJob4User` / `SimpleCannotDropLocalUserJob`：`UserOnlineRecord` 改为直接 `UserSerialDispatch.post(...)`，并**接住返回值**（失败记计数，下一 60 秒周期自然补上） | 在线秒数事件投递失败时有可查的计数；`user/job/` 下不再有 `LocalUserJob*` |
-| P1-4 | 同步 `user/job/package-info.java` 与 `user/record/package-info.java` 的说明 | 包说明与实际类清单一致 |
+| P1-3 | 去掉 `LocalUserJob` / `LocalUserJob4User` / `SimpleCannotDropLocalUserJob`：`runIfOnline(Long, Consumer)` 改为经 `UserSerialDispatch.postIfStillOnline(...)` 直接投递；执行时玩家已下线则不执行 | 玩家下线时不再抛异常；`user/job/` 下不再有 `LocalUserJob*` |
+| P1-4 | 同步 `user/job/package-info.java` 与 `mainserver/docs/own-engine-deployment.md` 的说明 | 包说明与实际类清单一致 |
 
-验收：`mainserver` 全量用例 0 失败（当前基线 1112 条，见 `plan-status.md`）；登录、在线记录、开服天数三条路径各有用例；做一次 1:1 注入（把 `UserOnlineRecord` 的返回值改回不检查 → 对应计数用例变红）。
+验收：`mainserver` 全量用例 0 失败；做一次 1:1 注入（去掉「仍在线才执行」的判断 → 对应用例变红）。
+（原计划里的「`UserOnlineRecord` 接住返回值并记失败计数」已取消，原因见本节开头的第 1 点。）
 
-**P1 开工前要确认**：`user/job/package-info.java` 写着 `SimpleCannotDropLocalUserJob` 承载「会话已关闭但数据还没落」的收尾动作、丢了就是数据丢失。按检索它的唯一使用者是在线秒数事件（丢了下一个周期会补）。若确有检索不到的调用方（例如反射或其它仓库），P1-3 不能做。
+**`LocalUserJob` 三个类现在实际在做什么**：把一个 `Consumer<User>` 包成 `Runnable`，投给该用户的串行执行点，执行时重新取在线用户，取不到就抛异常。
+包说明里写的「不可丢作业承载会话关闭后数据未落的收尾动作」对应的消费方已随 userjob 删除，`canDrop()` 无人读取，
+所以**「不可丢」目前只是一句没有任何机制兑现的命名**。
 
-#### P2 第二条按用户操作的地基（有真实调用方时再做）
+**去除的收益**：
 
-代码里已经埋了三处「加第二个操作就会碰到」的地方：
+1. 去掉一个不成立的承诺：包说明警告「丢了就是数据丢失」，会让后来的人要么不敢动它，要么误以为真有保障；
+2. 投递失败的处理从「藏在包装类里、调用点不看」变成「写在唯一调用点、结果被接住」；
+3. 少一个接口、两个实现类、一个 `runIfOnline` 重载，以及它们在各处文档里的引用。
 
-| 项 | 现状 | 要做 |
+**去除的风险与对应做法**：
+
+| 风险 | 说明 | 做法 |
 |---|---|---|
-| P2-1 | `UserCallDispatcher` 的 `LocalTarget` / `PeerCaller` / `Outcome` / `kickOut(...)` 全部写死为踢人 | 抽成「操作 + 编解码 + 请求」的通用投递入口，`kickOut` 变成它的一个具名用法；路由与候选询问逻辑不变 |
-| P2-2 | 口令校验在每个 `*Operation.register(token)` 里各写一遍（踢人、账号解析、实名、物品…） | 收敛成一处包装；用例只测一次「错口令 → `REJECTED/BAD_TOKEN` 且不进去重表」 |
-| P2-3 | `PeerKickOutOperation.register` 逐方法登记，注释写明「将来加方法时要改用 `registerContract` 或等价的事前冲突检查」 | `UserCallContract` 加第二个方法时同步改为 `registerContract`，并加「同操作名重复登记 → 启动失败」用例 |
+| 执行期行为变化 | 现在用户在执行前下线会抛 `UserOfflineException`；直接写 `post` 后若不处理，会变成静默跳过 | 明确选「静默跳过」并写进注释：定时 tick 事件对已下线用户无事可做，下一周期也不会再投给他 |
+| 没有用例钉住现状 | 全仓没有任何测试引用这三个类 | 先给新写法补用例（投递失败返回失败码、用户下线不抛异常），再删旧类 |
+| 文档引用 | `mainserver/docs/own-engine-deployment.md`、`user/job/package-info.java` 等仍提到这三个类 | 同一次改动里一并更新 |
+| 编译影响 | 仅 `UserService` 引用它们 | 全量构建即可验证 |
 
-候选的下一条操作（按改动面从小到大）：
+结论：风险低，收益主要是去掉误导性的语义；它是一次清理，除「调用点不接返回值」外不修复线上缺陷。
 
-1. **配置更新踢人**（`UserService.kickOutUser4ConfigUpdate` 已有本地实现，路由与去重可照搬踢人）；
-2. **强制刷新**（需先定义「刷新什么」）；
-3. 发奖 / 补偿 —— **不属于本阶段**，见 P4。
+#### P2 按用户操作的地基
+
+**状态（2026-12-13）**：P2-1、P2-2 已完成（见 §8.8、§8.9）；P2-3 等触发条件。
+
+用户的决定：需要的是一种**类似 RPC 的通用调用**，具体操作由业务场景决定。所以本项不再等某一条具体的操作，
+而是把「加一个按用户操作要改投递器」这件事去掉 —— 现在加操作只需要实现一个 `UserCall`（见 §8.8）。
+
+| 项 | 改动前的状况 | 状态 |
+|---|---|---|
+| P2-1 | `UserCallDispatcher` 的 `LocalTarget` / `PeerCaller` / `Outcome` / `kickOut(...)` 全部写死为踢人 | **已完成**：通用入口 `call(userId, UserCall)`，`kickOut` 是它的一个用法；路由与候选询问逻辑不变 |
+| P2-2 | 口令校验在每个 `*Operation.register(token)` 里各写一遍（踢人、账号解析、实名、物品…） | **已完成**：收敛为 `peer.TokenGuard`，口径由 `TokenGuardTest` 守一次，见 §8.9 |
+| P2-3 | `PeerKickOutOperation.register` 逐方法登记，注释写明「将来加方法时要改用 `registerContract` 或等价的事前冲突检查」 | **未做**，触发条件：有人往 `UserCallContract` 里加第二个方法时同步改为 `registerContract`，并加「同操作名重复登记 → 启动失败」用例。新操作另建契约（如 `user.item`）则不需要 |
+
+**约束不变**：通用的是「怎么找到玩家所在的进程、怎么问、怎么汇总」，不是「传任意代码」。
+每个操作仍然是有类型的契约方法 + 手写编解码，两端同时上线（见 §3.1 与 `platform-refactor-plan-12` §12.1）。
+有副作用的操作（发奖 / 补偿）仍以 P4 的可靠投递为前置。
 
 #### P3 去重表的三个已知边界（`platform-refactor-plan-12` 开头「共同前置」点名）
 
-| 边界 | 现状 | 处理 |
+**状态（2026-12-13）**：第 1、2 行已处理（见 §8.7）；第 3 行不在本文范围。
+
+| 边界 | 处理前的状况 | 处理 |
 |---|---|---|
-| 不绑定请求内容 | 同一 `requestId` 换了 `userId` 重发，会重放第一次的结论 | 加载荷摘要：同键不同内容回 `REJECTED`；补用例 |
-| 容量 64、FIFO 淘汰 | 被淘汰的 id 再出现会当「第一次」重新执行；**执行中的占位也会被淘汰** | 至少把淘汰次数上报；容量是否可配置等 P2 的第一条操作确定后再定 |
+| 不绑定请求内容 | 同一 `requestId` 换了 `userId` 重发，会重放第一次的结论 | **已完成**：记录绑定内容指纹，同键不同内容回 `REQUEST_ID_CONFLICT`；用例已补 |
+| 容量 64、FIFO 淘汰 | 被淘汰的 id 再出现会当「第一次」重新执行；**执行中的占位也会被淘汰** | **已加上报**：`evictions()` 计数，发生淘汰时处理器打 WARN。容量是否可配置仍未定，等第二条操作确定后再议 |
 | 不落盘 | 重启后表清空 | 不在本篇做，归 `platform-refactor-plan-12` §12.2 |
 
-判据：`RequestIdDedupTest` 增加「同键不同载荷被拒绝」；淘汰有计数出口。**P3 的第一行是 P2 的前置**：在有副作用的第二条操作上线前必须完成。
+**P3 的第一行是 P2 的前置**：这一点已满足，在有副作用的第二条操作上线前不必再为它等待。
 
 #### P4 不可丢操作（发奖 / 补偿）
 
@@ -392,17 +581,38 @@ B 侧 `已踢下线` + `LAUNCHER_TARGET_KICK_CLOSED true`；离线 id → `noRou
 
 #### P5 跨服（按战区）方向
 
-本文对「按用户投递」已有完整链路；「按战区」目前只有 `CrossServerRouter` 的接口，本文未核对 `crossserver` 模块里是否已有真实调用方。**这是一项待办的对账**，不是已完成的结论：需要单独核对后在 §9.2 补一行。
+**对账结果（2026-12-13）**：按战区的跨服调用已有自己的一套，不由本文的按用户投递器承载：
+
+| 部分 | 位置 |
+|---|---|
+| 契约与路由接口 | `server-rpc` 的 `rpc.crossserver`（`CrossServerRouter` / `CrossServerContracts`） |
+| 路由实现 | `crossserver` 模块的 `ShardedCrossServerRouter`、`server-rpc` 的 `WarZoneCrossServerRouter` |
+| 游戏服侧网关 | `mainserver` 的 `crossserver.CrossServerGateway` / `CrossServerRouterGateway`，由两个扩展在启动时安装 |
+
+游戏服的业务代码里目前**没有任何调用方**使用这套网关：`CrossServerRuntime.current(...)` 与
+`CrossServerRouterRuntime` 只在 `crossserver` 包自己的扩展和用例里出现。它的设计与进度以
+`cross-server-sharding-design-2026-12-07.md` 为准，本文不再重复。
+
+所以「按战区」方向在本文里没有待施工项；有真实业务调用方时，按那份文档接入，不要在
+`UserCallDispatcher` 上再加一种路由。
 
 ### 9.4 顺序与决策点
 
-顺序：**P0 → P1 →（等真实调用方）P3 → P2**。P0 与 P1 互不依赖；P5 的对账可随时插入。
+顺序（2026-12-13 更新）：P0（含 P0-3）、P1、P2-1、P2-2、P3 第 1–2 行、P5 的对账均已完成。
+只剩 P2-3 一项等触发条件，不主动开工（有人往 `UserCallContract` 加第二个方法时改用 `registerContract`）。
 
-需要用户决定：
+已定（用户 2026-12-13）：
 
-1. P1-3：是否确认 `LocalUserJob` 的「不可丢」语义已无其它消费者，可以删除；
-2. 下一条按用户操作选哪个，或暂不选（不选则 P2 / P3 只做 P3 的载荷摘要绑定）；
-3. §9.1 的修正是就地改写 §1–§8，还是保留原文、只在各节顶部加「已被 §9 取代」的指引。
+- 过期章节**就地修正**，不保留原文另加指引 —— 已执行，见 §9.1 的处理状态；
+- 去除 `LocalUserJob` 三个类 —— 已执行，见 P1 的完成记录；
+- 去重表绑定请求内容（P3 第 1 行）—— 已执行，见 §8.7；
+- 未启用的一组代码与无引用的 `UserOfflineException` 删除 —— 已执行，见 P1 的完成记录第 2 点；
+- 「让另一个进程对某个玩家做某事」按**类似 RPC 的通用调用**提供，具体操作由业务场景决定 —— 已执行，见 §8.8。
+
+待用户决定的一项（补登记时发现，见 §9.2）：`user.mail.deliver` 要不要加口令。它是目前唯一不校验口令的写操作，
+邮件可以带物品附件，调用方是跨服进程。加口令需要跨服一侧同步配置，所以没有自行改动。
+
+除此之外没有待决定的事项。具体业务场景出现时，按 §8.8 的四步接入即可。
 
 ### 9.5 明确不做
 

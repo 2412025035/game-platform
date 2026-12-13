@@ -49,10 +49,6 @@ public final class HikariPools {
 
     private static final Logger LOG = LoggerFactory.getLogger(HikariPools.class);
 
-    /** 记录性键：不是池参数，但允许出现在同一段配置里（见 {@link #requireConsumed}）。 */
-    private static final java.util.Set<String> RECORD_ONLY_KEYS =
-            java.util.Collections.singleton("connPoolClassName");
-
     private HikariPools() {
     }
 
@@ -159,8 +155,9 @@ public final class HikariPools {
     /**
      * 把其余连接池参数搬到 {@link HikariConfig}。
      *
-     * <p>属性名就是 Hikari 的 setter 名（配置表已经按这套写好了）；HikariConfig 没有的属性
-     * （例如外部装配用的 {@code connPoolClassName}）会被 {@code BeanUtils} 静默忽略。
+     * <p>属性名就是 Hikari 的 setter 名（配置表已经按这套写好了）。<b>传进来的表里只能有池参数</b>：
+     * 「怎么读配置」一类的指示键（例如资源库里的 {@code connPoolClassName} / {@code connPoolProperties}）
+     * 由调用方在读配置时取走，不该出现在这里 —— 出现了就按拼写错误处理。
      *
      * <p><b>为什么不吞掉异常</b>：属性值不合法（例如 {@code maximumPoolSize=abc}）静默忽略，
      * 结果是「配了 200 却按默认 10 跑」，那种问题只会在压测时暴露，而那时已经很难归因到配置。
@@ -184,16 +181,17 @@ public final class HikariPools {
      * {@code maximumPoolSize}）时，池会按默认值跑，症状是「配了 200 却只有 10 条连接」，
      * 只会在压测或生产高峰暴露，而那时根本不会怀疑到配置键的拼写。
      *
-     * <p><b>唯一的白名单</b>：{@code connPoolClassName} —— 它不是池参数，而是「配置里写的是哪个
-     * 连接池实现」的记录（建池固定走本类，见 {@code ResourceDbConfigLoader} 的常量注释），
-     * 外部装配时代遗留在同一段配置里。其余未知键一律失败。
+     * <p><b>没有白名单</b>：建池层不认识任何具体配置表的键名。资源库 {@code connPool} 段里的
+     * {@code connPoolClassName}（连哪个连接池实现的记录）与 {@code connPoolProperties}（去哪一段取
+     * 池参数的指示）由 {@code ResourceDbConfigLoader} 在读配置时取走，不会传到这里。
+     * 以后在配置段里新增「不是池参数」的键，同样在读配置的那一层取走，不要到这里来放行。
      *
-     * @throws IllegalStateException 有属性既不在 Hikari 的 setter 上、也不是已知的记录性键
+     * @throws IllegalStateException 有属性在 HikariConfig 上没有对应的单参 setter
      */
     private static void requireConsumed(HikariConfig config, Map<String, String> properties) {
         for (Map.Entry<String, String> entry : properties.entrySet()) {
             String key = entry.getKey();
-            if (key == null || RECORD_ONLY_KEYS.contains(key) || "".equals(entry.getValue())) {
+            if (key == null || "".equals(entry.getValue())) {
                 continue;
             }
             if (!hasSetter(config, key)) {

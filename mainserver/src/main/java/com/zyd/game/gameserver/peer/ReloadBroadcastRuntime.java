@@ -3,11 +3,11 @@ package com.zyd.game.gameserver.peer;
 import java.util.Optional;
 
 /**
- * <b>「配置刷新广播」的进程级持有者</b>：由 {@code EngineRuntimeExtension} 在启动期装、关闭期拆，
+ * <b>「配置刷新广播」的进程级持有者</b>：由 {@code PeerExtension} 在启动期装、关闭期拆，
  * GM 命令通过它拿到发起广播的能力。
  *
  * <p><b>为什么需要一个持有者，而不是把实例挂到扩展上</b>：{@code ServerContext} 没有
- * 「按类型取扩展实例」的能力（见 {@code EngineRuntimeExtension} 的类注释），
+ * 「按类型取扩展实例」的能力，
  * 而 GM 处理器是在 {@code AdminCommandDispatcher} 里静态建的 —— 它拿不到那个扩展对象。
  * 与 {@code CrossServerRuntime} / {@code UserRuntime} 同一套做法。
  *
@@ -37,7 +37,7 @@ public final class ReloadBroadcastRuntime {
         }
         if (current != null) {
             throw new IllegalStateException("<ReloadBroadcastRuntime> 已经安装过："
-                    + "广播能力是进程级单例，重复安装说明有人绕过了 EngineRuntimeExtension 的生命周期");
+                    + "广播能力是进程级单例，重复安装说明有人绕过了 PeerExtension 的生命周期");
         }
         current = broadcast;
     }

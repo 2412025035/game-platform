@@ -27,6 +27,7 @@ import com.zyd.game.rpc.account.UserResolveOutcome;
 import com.zyd.game.rpc.account.UserResolveReply;
 import com.zyd.game.rpc.account.UserResolveRequest;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -42,8 +43,8 @@ class LoginControllerTest {
     private final LoginProperties properties = new LoginProperties(
             new LoginProperties.Session(3600),
             new LoginProperties.Redis("session", "127.0.0.1", 6379, 8, 4, 1000, 1000, 1000),
-            List.of(new LoginProperties.Zone(1, 11, "s1", "10.0.0.1:7001", true),
-                    new LoginProperties.Zone(2, 22, "s2", "10.0.0.2:7002", false)),
+            List.of(new LoginProperties.Zone(1, 11, "s1", "10.0.0.1:7001", true, null),
+                    new LoginProperties.Zone(2, 22, "s2", "10.0.0.2:7002", false, null)),
             new LoginProperties.Account("", "", 1000), new LoginProperties.Resource("", "", "", "", 60_000L),
             LoginProperties.RateLimit.disabled(), LoginProperties.Channel.none());
 
@@ -301,7 +302,25 @@ class LoginControllerTest {
                 List.of(broken), properties.account(), properties.resource(), properties.rateLimit(),
                 properties.channel());
 
-        mvc(routing, configured).perform(post("/login/choose").contentType(MediaType.APPLICATION_JSON)
+        com.zyd.game.loginserver.zone.ZoneDirectory brokenDirectory =
+                new com.zyd.game.loginserver.zone.ZoneDirectory() {
+                    @Override
+                    public List<LoginProperties.Zone> all() {
+                        return configured.zones();
+                    }
+
+                    @Override
+                    public java.util.Optional<LoginProperties.Zone> find(int zoneId) {
+                        return java.util.Optional.of(configured.zones().get(0));
+                    }
+
+                    @Override
+                    public java.util.Optional<com.zyd.game.loginserver.zone.ZoneRoute> route(int zoneId) {
+                        return java.util.Optional.of(com.zyd.game.loginserver.zone.ZoneRoute.unavailable(17, 18));
+                    }
+                };
+        mvc(routing, configured, brokenDirectory)
+                .perform(post("/login/choose").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"loginTicket\":\"" + ticket + "\",\"zoneId\":17}"))
                 .andExpect(status().isServiceUnavailable())
                 .andExpect(jsonPath("$.reason").value("ZONE_PEER_UNAVAILABLE"));

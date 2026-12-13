@@ -36,7 +36,7 @@
  * {@code UserManager} 的关服时机），只负责「怎么保存、失败了怎么办」。
  * 反过来不要在 {@code user} 包里直接写 SQL 或拼表名 —— 表结构只在本包的 DAO 里出现。
  *
- * <p><b>并发</b>：{@code UserOnlineRecord} 的跨日作业与在线秒数累加靠 Actor 串行（同一 userId 落在同一个
+ * <p><b>并发</b>：{@code UserOnlineRecord} 的跨日作业靠 Actor 串行（同一 userId 落在同一个
  * {@code UserActor}），{@code UserOnlineSaveRetryQueue} 内部用显式锁保护队列与冷却时间戳
  * （模块约定禁用 {@code synchronized}）。{@code UserDrainOnShutdown} 无状态，只在关服单线程上被调用一次。
  *

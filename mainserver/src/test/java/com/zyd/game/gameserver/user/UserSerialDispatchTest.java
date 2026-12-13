@@ -11,6 +11,8 @@ import org.junit.After;
 import org.junit.Test;
 
 import com.zyd.game.gameserver.constant.ResultConst;
+import com.zyd.game.gameserver.constant.UserPropKey;
+import com.zyd.game.gameserver.zone.Zone;
 
 /**
  * {@link UserSerialDispatch} 的<b>投递顺序</b>：优先该用户自己的 Actor（按 userId），投不出去才回落。
@@ -81,6 +83,134 @@ public class UserSerialDispatchTest {
         ResultConst result = UserSerialDispatch.post(USER_ID, null);
 
         assertEquals(ResultConst.PARAM_ERROR.getId(), result.getId());
+    }
+
+    // ========== postIfStillOnline：执行时再确认玩家仍在线 ==========
+
+    @Test
+    public void shouldRunTheWorkWithTheUserWhoIsStillOnline() {
+        RecordingActor actor = new RecordingActor();
+        UserSerialDispatch.installForTest(actor);
+        User user = new FakeUser(USER_ID);
+        List<Long> ranFor = new ArrayList<>();
+
+        ResultConst result = UserSerialDispatch.postIfStillOnline(USER_ID, id -> user, u -> ranFor.add(u.getId()));
+
+        assertTrue("成功时返回 SUCCESS（已入队）", result.isSuccess());
+        assertEquals("投递时不执行", 0, ranFor.size());
+        actor.runAll();
+        assertEquals("执行时玩家仍在线：对传来的那个玩家执行", List.of(USER_ID), ranFor);
+    }
+
+    @Test
+    public void shouldDoNothingWhenTheUserLoggedOutBeforeTheWorkRuns() {
+        RecordingActor actor = new RecordingActor();
+        UserSerialDispatch.installForTest(actor);
+        List<String> ran = new ArrayList<>();
+
+        ResultConst result = UserSerialDispatch.postIfStillOnline(USER_ID, id -> null, u -> ran.add("ran"));
+
+        assertTrue(result.isSuccess());
+        // 玩家在「投递」与「执行」之间下线：这是正常情况，不是异常。
+        actor.runAll();
+
+        assertEquals("已下线就不执行", 0, ran.size());
+    }
+
+    @Test
+    public void shouldReportFailureWithoutRunningWhenNoChannelIsAvailableForStillOnlineWork() {
+        RecordingActor refusing = new RecordingActor();
+        refusing.accept = false;
+        UserSerialDispatch.installForTest(refusing);
+        List<String> ran = new ArrayList<>();
+
+        ResultConst result = UserSerialDispatch.postIfStillOnline(USER_ID, id -> new FakeUser(USER_ID),
+                u -> ran.add("ran"));
+
+        assertFalse("没有通道时必须返回失败，由调用点决定怎么办", result.isSuccess());
+        assertEquals(ResultConst.EXCEPTION.getId(), result.getId());
+        assertEquals("绝不能直跑", 0, ran.size());
+    }
+
+    @Test
+    public void shouldOnlyLookTheUserUpWhenTheWorkRuns() {
+        RecordingActor actor = new RecordingActor();
+        UserSerialDispatch.installForTest(actor);
+        List<Long> lookedUp = new ArrayList<>();
+
+        UserSerialDispatch.postIfStillOnline(USER_ID, id -> {
+            lookedUp.add(id);
+            return null;
+        }, u -> { });
+
+        assertEquals("投递时不查在线（查了也只是一个随后会变的答案）", 0, lookedUp.size());
+        actor.runAll();
+        assertEquals(List.of(USER_ID), lookedUp);
+    }
+
+    /** 最小 User 实现：只实现身份方法，其余抛 {@link UnsupportedOperationException}。 */
+    private static final class FakeUser implements User {
+
+        private final long userId;
+
+        private FakeUser(long userId) {
+            this.userId = userId;
+        }
+
+        @Override
+        public Integer getSessionIdKey() {
+            return (int) userId;
+        }
+
+        @Override
+        public long getRegisterTimeNS() {
+            return 1000L;
+        }
+
+        @Override
+        public String getIP() {
+            return "127.0.0.1";
+        }
+
+        @Override
+        public Long getIdKey() {
+            return userId;
+        }
+
+        @Override
+        public long getId() {
+            return userId;
+        }
+
+        @Override
+        public Zone getZone() {
+            throw new UnsupportedOperationException("本用例不使用");
+        }
+
+        @Override
+        public <T> T getUserPropDirectly(UserPropKey propKey) {
+            throw new UnsupportedOperationException("本用例不使用");
+        }
+
+        @Override
+        public <T> T getUserPropMaybeNull(UserPropKey propKey) {
+            throw new UnsupportedOperationException("本用例不使用");
+        }
+
+        @Override
+        public <T> T putUserProp(UserPropKey propKey, T propValue) {
+            throw new UnsupportedOperationException("本用例不使用");
+        }
+
+        @Override
+        public <T> T deleteUserProp(UserPropKey propKey) {
+            throw new UnsupportedOperationException("本用例不使用");
+        }
+
+        @Override
+        public <T> T getUserPropNotNull(UserPropKey propKey, UserPropBuilder<T> builder) {
+            throw new UnsupportedOperationException("本用例不使用");
+        }
     }
 
     /** 假 actor 执行器：记录<b>尝试</b>（无论接受与否）；可配置「拒绝」。 */

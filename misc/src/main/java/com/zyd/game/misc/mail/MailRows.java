@@ -24,7 +24,7 @@ public final class MailRows {
      */
     public static final String COLUMNS =
             "MailId, UserId, MailType, Title, Body, Attachments, Operator, Reason,"
-                    + " CreatedAtMs, ExpireAtMs, ReadAtMs, ClaimedAtMs, WithdrawnAtMs";
+                    + " CreatedAtMs, ExpireAtMs, ReadAtMs, ClaimedAtMs, WithdrawnAtMs, ClaimCommandId";
 
     private MailRows() {
     }
@@ -48,7 +48,8 @@ public final class MailRows {
                 rs.getLong("ExpireAtMs"),
                 nullableLong(rs, "ReadAtMs"),
                 nullableLong(rs, "ClaimedAtMs"),
-                nullableLong(rs, "WithdrawnAtMs"));
+                nullableLong(rs, "WithdrawnAtMs"),
+                rs.getString("ClaimCommandId"));
     }
 
     private static Long nullableLong(ResultSet rs, String column) throws SQLException {

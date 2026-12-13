@@ -23,7 +23,7 @@ import com.zyd.game.misc.storage.snapshot.SnapshotStore;
  *
  * <h2>写入口在哪里</h2>
  * 写入口是互调操作 {@code user.item.grant}（{@code PeerItemGrantOperation}），
- * 由 {@code EngineRuntimeExtension} 在<b>本类可用时</b>登记；不可用时不登记 —— 对端拿到
+ * 由 {@code PeerExtension} 在<b>本类可用时</b>登记；不可用时不登记 —— 对端拿到
  * {@code UNSUPPORTED}（= 这个部署没有写入口），而不是 {@code ITEM_SERVICE_NOT_AVAILABLE}
  * （= 部署故障、值得重试）。命令身份（{@code changeSetId}）由调用方生成并携带，
  * 服务端只校验形态与判重（见 {@code ItemChangeContext.of}）。

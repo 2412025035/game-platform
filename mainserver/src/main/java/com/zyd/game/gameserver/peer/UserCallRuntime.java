@@ -3,7 +3,7 @@ package com.zyd.game.gameserver.peer;
 import java.util.Optional;
 
 /**
- * <b>「按用户投递」的进程级持有者</b>：启动期由 {@code EngineRuntimeExtension} 装，
+ * <b>「按用户投递」的进程级持有者</b>：启动期由 {@code PeerExtension} 装，
  * 关闭期拆；GM 命令通过它拿到出站投递能力。
  *
  * <p><b>为什么需要持有者</b>：GM 处理器在 {@code AdminCommandDispatcher} 里静态建，
@@ -36,7 +36,7 @@ public final class UserCallRuntime {
         }
         if (current != null) {
             throw new IllegalStateException("<UserCallRuntime> 已经安装过："
-                    + "投递能力是进程级单例，重复安装说明有人绕过了 EngineRuntimeExtension 的生命周期");
+                    + "投递能力是进程级单例，重复安装说明有人绕过了 PeerExtension 的生命周期");
         }
         current = dispatcher;
     }

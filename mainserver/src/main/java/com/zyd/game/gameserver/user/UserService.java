@@ -7,15 +7,11 @@ import com.zyd.game.gameserver.constant.UserPropKey;
 import com.zyd.game.gameserver.db.shard.ShardRouters;
 import com.zyd.game.gameserver.db.shard.UserShardCatalog;
 import com.zyd.game.gameserver.log.MainLogger;
-import com.zyd.game.gameserver.user.job.LocalUserJob;
-import com.zyd.game.gameserver.user.job.LocalUserJob4User;
-import com.zyd.game.gameserver.user.job.SimpleCannotDropLocalUserJob;
 import com.zyd.game.gameserver.user.job.SessionHelper;
 import com.zyd.game.gameserver.user.playstate.OwnerPlayStates;
 import com.zyd.game.gameserver.user.playstate.PlayStateService;
 import com.zyd.game.gameserver.user.record.UserLoginRecord;
 import com.zyd.game.gameserver.user.record.UserOnlineRecord;
-import com.zyd.game.gameserver.zone.Zone;
 import com.zyd.game.gameserver.zone.ZoneUnit;
 import com.zyd.game.gameserver.zone.ZoneService;
 import com.zyd.game.gameserver.zone.config.ZoneUnitConfig;
@@ -44,12 +40,9 @@ public class UserService {
 
 	private final Set<Long> cheatUserIds = Collections.newSetFromMap(new ConcurrentHashMap<>());
 	private final boolean enableAntiAddiction = initEnableAntiAddiction();
-	private final Consumer<Long> nothingToDo4OfflineUser;
 	private final Function<Long, User> onlineUserGetterInCurrentProcess;
 
 	private UserService() {
-		this.nothingToDo4OfflineUser = userId -> {
-		};
 		this.onlineUserGetterInCurrentProcess = userId -> UserService.this.getOnlineUserByUserId(userId);
 	}
 
@@ -442,61 +435,22 @@ public class UserService {
 		UserManager.instance.clearOfflineCache();
 	}
 
-	public void runIfOnlineInCurrentProcess(Long userId, Consumer<User> onlineExecutor) {
-		this.runIfOnline(userId, onlineUserGetterInCurrentProcess, onlineExecutor);
-	}
-
+	/**
+	 * 给合服单元里的在线玩家投递任务：在该玩家的串行上下文里执行。
+	 * 玩家此刻不在线、或任务没投出去时，什么都不做（后者记一条 WARN）。
+	 */
 	public void runIfOnlineInZoneUnit(Long userId, ZoneUnit zoneUnit, Consumer<User> onlineExecutor) {
-		this.runIfOnline(userId, zoneUnit.getOnlineUserGetter(), onlineExecutor);
-	}
-
-	public void runIfOnlineInZone(Long userId, Zone zone, Consumer<User> onlineExecutor) {
-		this.runIfOnline(userId, zone.getOnlineUserGetter(), onlineExecutor);
-	}
-
-	public void runIfOnline(Long userId, Function<Long, User> onlineUserGetter, Consumer<User> onlineExecutor) {
-		this.runIfOnlineOrOffline(userId, onlineUserGetter, onlineExecutor, nothingToDo4OfflineUser);
-	}
-
-	public void runIfOnlineOrOffline(Long userId, Function<Long, User> onlineUserGetter, Consumer<User> onlineExecutor, Consumer<Long> offlineExecutor) {
-		Objects.requireNonNull(userId, "<UserService> userId can't be null while runOnlineOrOffline!");
-		Objects.requireNonNull(onlineUserGetter, "<UserService> onlineUserGetter can't be null while runOnlineOrOffline!");
-		Objects.requireNonNull(onlineExecutor, "<UserService> onlineExecutor can't be null while runOnlineOrOffline!");
-		Objects.requireNonNull(offlineExecutor, "<UserService> offlineExecutor can't be null while runOnlineOrOffline!");
-		User user = onlineUserGetter.apply(userId);
-		if (user != null) {
-			final ResultConst resultConst = UserSerialDispatch.post(userId, () -> {
-				User user1 = onlineUserGetter.apply(userId);
-				if (user1 != null) {
-					onlineExecutor.accept(user1);
-				} else {
-					offlineExecutor.accept(userId);
-				}
-			});
-			if (resultConst.isSuccess()) {
-				return;
-			}
-			MainLogger.userLog.warn("<UserService> postJob2User failed user={} resultConst={}", userId, resultConst.getId());
-			offlineExecutor.accept(userId);
+		Objects.requireNonNull(userId, "<UserService> userId can't be null while runIfOnlineInZoneUnit!");
+		Objects.requireNonNull(zoneUnit, "<UserService> zoneUnit can't be null while runIfOnlineInZoneUnit!");
+		Objects.requireNonNull(onlineExecutor, "<UserService> onlineExecutor can't be null while runIfOnlineInZoneUnit!");
+		Function<Long, User> onlineUserGetter = zoneUnit.getOnlineUserGetter();
+		if (onlineUserGetter.apply(userId) == null) {
 			return;
 		}
-		offlineExecutor.accept(userId);
-	}
-
-	/**
-	 * 给指定本地在线玩家投递任务，失败有返回值，要求玩家此刻在本进程
-	 */
-	public ResultConst runIfOnline(Long userId, Consumer<User> userConsumer) {
-		return this.runIfOnline(userId, new SimpleCannotDropLocalUserJob(userConsumer));
-	}
-
-	/**
-	 * 给指定本地在线玩家投递任务，失败有返回值，要求玩家此刻在本进程
-	 */
-	public ResultConst runIfOnline(Long userId, LocalUserJob localUserJob) {
-		// 投递交给 UserSerialDispatch：首选「该用户自己的 Actor」（按 userId 串行、不同用户并行），
-		// 投不出去才回落到会话 lane。见 UserSerialDispatch 的回落链说明。
-		return UserSerialDispatch.post(userId, new LocalUserJob4User(userId, localUserJob));
+		ResultConst resultConst = UserSerialDispatch.postIfStillOnline(userId, onlineUserGetter, onlineExecutor);
+		if (!resultConst.isSuccess()) {
+			MainLogger.userLog.warn("<UserService> postJob2User failed user={} resultConst={}", userId, resultConst.getId());
+		}
 	}
 
 	// 2026-11-16 删掉三块外部引擎专属的入口（连同 userjob 一起退出）：

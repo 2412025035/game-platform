@@ -215,8 +215,8 @@ public final class ConfigCaches {
      * 本进程真·游戏服配置的指纹段（{@code common=… packageState=…}）。
      *
      * <p><b>为什么只出这一段</b>：玩法配置那一段由活动模块的
-     * {@code ActivityConfigCaches#fingerprint()} 给出，组合根把两段拼成完整指纹
-     * （见 {@code EngineRuntimeExtension}）。这样「配置指纹」的定义仍只有 {@link ConfigFingerprint} 一处，
+     * {@code ActivityConfigCaches#fingerprint()} 给出，{@code PeerExtension} 把两段拼成完整指纹。
+     * 这样「配置指纹」的定义仍只有 {@link ConfigFingerprint} 一处，
      * 而公共配置包不必认识玩法配置。
      *
      * <p><b>未初始化时返回 {@link ConfigFingerprint#NOT_INITIALIZED} 而不是抛</b>：广播的入站处理器

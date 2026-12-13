@@ -30,7 +30,7 @@ import io.grpc.StatusRuntimeException;
  * {@code requestId} 只挡得住<b>同一次</b>广播的重复投递；运维<b>分两次</b>敲命令、
  * 或者别的服已经刷过一轮，都会是新的 {@code requestId}。真正要回答的问题是
  * 「你那边的配置和我这边一样吗」—— 一样就不必重读、更不该把玩家再踢一遍。
- * 指纹由组合根 {@code EngineRuntimeExtension#configFingerprint()} 给出（真配置两段 + 玩法配置一段；内容一致 = 同一版本），
+ * 指纹由 {@code PeerExtension#configFingerprint()} 给出（真配置两段 + 玩法配置一段；内容一致 = 同一版本），
  * 接收方的比对逻辑见 {@link PeerReloadOperation}。
  *
  * <h2>为什么每台单独给结论，而不是「一台失败就整体失败」</h2>

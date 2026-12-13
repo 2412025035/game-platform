@@ -5,6 +5,7 @@ import org.springframework.boot.health.contributor.HealthIndicator;
 import org.springframework.stereotype.Component;
 
 import com.zyd.game.loginserver.LoginProperties;
+import com.zyd.game.loginserver.zone.ResourceZoneDirectory;
 import com.zyd.game.loginserver.zone.ZoneDirectory;
 import com.zyd.game.redis.RedisNode;
 
@@ -49,6 +50,9 @@ public class LoginReadinessHealthIndicator implements HealthIndicator {
                         directoryReady = false;
                         break;
                     }
+                }
+                if (zones instanceof ResourceZoneDirectory resourceDirectory) {
+                    directoryReady &= resourceDirectory.allRoutesHavePeers();
                 }
             }
         } catch (RuntimeException e) {

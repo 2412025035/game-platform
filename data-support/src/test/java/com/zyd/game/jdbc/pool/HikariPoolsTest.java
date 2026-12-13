@@ -93,15 +93,39 @@ public class HikariPoolsTest {
     }
 
     @Test
-    public void unknownExtraPropertyIsIgnored() {
-        HikariConfig config = new HikariConfig();
+    public void unknownExtraPropertyIsRejected() {
         Map<String, String> props = new HashMap<String, String>();
-        props.put("connPoolClassName", "some.ExternalPool");
+        props.put("notAHikariProperty", "1");
 
-        // 不抛异常就是通过：connPoolClassName 是「记录性键」（外部装配时代遗留在同一段配置里），
-        // 不是池参数，也不是拼写错误。
-        HikariPools.populateExtraProperties(config, props);
-        assertNull("非 Hikari 属性不应当被写进任何字段", config.getDriverClassName());
+        // 建池层没有任何白名单：不是 Hikari 属性名的键一律失败
+        try {
+            HikariPools.populateExtraProperties(new HikariConfig(), props);
+            fail("非 Hikari 属性必须抛");
+        } catch (IllegalStateException expected) {
+            assertTrue(String.valueOf(expected.getMessage()).contains("notAHikariProperty"));
+        }
+    }
+
+    /**
+     * 资源库 {@code connPool} 段里的两个非池参数键，传到建池层时必须按拼写错误处理。
+     *
+     * <p>{@code connPoolClassName}（连哪个连接池实现的记录）与 {@code connPoolProperties}
+     * （去哪一段取池属性的指示）由 {@code ResourceDbConfigLoader} 在读配置时取走。
+     * 这里若放行它们，等于建池层认识某一张配置表的键名；一旦加载器漏取，错误会被吞掉。
+     */
+    @Test
+    public void resourceConfDirectiveKeysAreRejected() {
+        for (String key : new String[] {"connPoolProperties", "connPoolClassName"}) {
+            Map<String, String> props = new HashMap<String, String>();
+            props.put(key, "connPool");
+            try {
+                HikariPools.populateExtraProperties(new HikariConfig(), props);
+                fail("非池参数的键必须由读配置的那一层取走，不能传到建池层：" + key);
+            } catch (IllegalStateException expected) {
+                assertTrue("要点名是哪个键：" + expected.getMessage(),
+                        String.valueOf(expected.getMessage()).contains(key));
+            }
+        }
     }
 
     /**

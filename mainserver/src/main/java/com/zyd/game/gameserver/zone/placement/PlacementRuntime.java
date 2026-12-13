@@ -130,7 +130,7 @@ public final class PlacementRuntime {
         Objects.requireNonNull(runtime, "runtime");
         if (current != null) {
             throw new IllegalStateException("<PlacementRuntime> 已经安装过："
-                    + "归属快照是进程级单例，重复安装说明有人绕过了 EngineRuntimeExtension 的生命周期");
+                    + "归属快照是进程级单例，重复安装说明有人绕过了 PlacementExtension 的生命周期");
         }
         current = runtime;
     }

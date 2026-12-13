@@ -6,6 +6,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 import com.zaxxer.hikari.HikariDataSource;
+import com.zyd.game.gm.user.GmItemProperties;
 import com.zyd.game.gm.user.GmItemScopePolicy;
 import com.zyd.game.jdbc.Jdbc;
 import com.zyd.game.jdbc.pool.HikariPools;

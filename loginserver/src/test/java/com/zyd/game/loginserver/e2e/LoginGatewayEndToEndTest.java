@@ -82,7 +82,7 @@ class LoginGatewayEndToEndTest {
     private final LoginProperties properties = new LoginProperties(
             new LoginProperties.Session(3600),
             new LoginProperties.Redis("session", "127.0.0.1", 6379, 8, 4, 1000, 1000, 1000),
-            List.of(new LoginProperties.Zone(ZONE_ID, ZONE_UNIT_ID, "s1", "10.0.0.1:7001", true)),
+            List.of(new LoginProperties.Zone(ZONE_ID, ZONE_UNIT_ID, "s1", "10.0.0.1:7001", true, null)),
             new LoginProperties.Account("", "", 1000),
             new LoginProperties.Resource("", "", "", "", 60_000L),
             LoginProperties.RateLimit.disabled(),

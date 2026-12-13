@@ -12,9 +12,9 @@ import com.zyd.game.gameserver.user.login.UserLoginParam4Test;
 /**
  * <b>user 模块的命令监听器</b>：{@code 0_0}/{@code 0_1}/{@code 0_2}/{@code 0_3} 四条命令。
  *
- * <p><b>为什么从扩展里拆出来</b>：这些方法要用 {@code UserHandler} / {@code UserResponses} /
- * {@code UserLoginParam4*} 等<b>包内</b>类型，而引擎扩展（{@code runtime.EngineRuntimeExtension}）
- * 是引擎级组合根、不该在 {@code user} 包里。引擎的
+ * <p><b>为什么单独成类</b>：这些方法要用 {@code UserHandler} / {@code UserResponses} /
+ * {@code UserLoginParam4*} 等<b>包内</b>类型；{@code UserExtension} 负责引擎生命周期与注册，
+ * 监听器本身不继承 {@code Extension}。引擎的
  * {@code ExtensionManager#addListeners(Object)} 是 public 的，所以监听器可以由扩展在启动期注册。
  *
  * <p><b>为什么登录方法最后一个参数写 {@link Session} 而不是 {@code SessionIdentifier}</b>：

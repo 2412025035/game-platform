@@ -1,7 +1,6 @@
 package com.zyd.game.gameserver.user.item;
 
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -15,6 +14,7 @@ import com.zyd.game.rpc.useritem.ItemSnapshotRequest;
 import com.zyd.game.rpc.useritem.UserItemCalls;
 import com.zyd.game.rpc.useritem.UserItemContract;
 import com.zyd.game.gameserver.peer.PeerOperations;
+import com.zyd.game.gameserver.peer.TokenGuard;
 
 /**
  * <b>入站操作 {@code user.item.snapshot}：回答某个用户的物品快照</b>（ITEM02 的读侧）。
@@ -77,7 +77,7 @@ public final class PeerItemSnapshotOperation {
     /**
      * 登记入站操作。<b>必须在 {@code PeerService} 启动之前调</b>。
      *
-     * @param lookup        物品仓储取值器（生产实现见 {@code EngineRuntimeExtension}）
+     * @param lookup        物品仓储取值器（仓储由 {@code ItemStoreExtension} 装配，入站登记见 {@code PeerExtension}）
      * @param expectedToken 期望口令；空串 = 不校验（与 {@code user.call.kickOut} 同一口径）
      */
     public static void register(StoreLookup lookup, String expectedToken) {
@@ -100,26 +100,11 @@ public final class PeerItemSnapshotOperation {
 
     static Map<String, PeerCallHandler> bind(StoreLookup lookup, String expectedToken,
                                              UserDirectory directory) {
-        String token = expectedToken == null ? "" : expectedToken.trim();
         UserDirectory effective = directory == null ? UserDirectory.unavailable() : directory;
         Map<String, PeerCallHandler> handlers = PeerBindings.bind(UserItemContract.class,
                 new SnapshotService(lookup, effective), UserItemCalls.codecs());
-        if (token.isEmpty()) {
-            return handlers;
-        }
-        Map<String, PeerCallHandler> guarded = new LinkedHashMap<>();
-        for (Map.Entry<String, PeerCallHandler> entry : handlers.entrySet()) {
-            PeerCallHandler delegate = entry.getValue();
-            guarded.put(entry.getKey(), call -> {
-                if (!token.equals(call.contextOrEmpty("token"))) {
-                    // 读快照也算敏感：它能被用来判断某个 id 是否是真实玩家。
-                    throw new PeerCallRejectedException("BAD_TOKEN",
-                            "口令不匹配：user.item.snapshot 只接受配置里 token 一致的对端");
-                }
-                return delegate.handle(call);
-            });
-        }
-        return guarded;
+        // 读快照也算敏感：它能被用来判断某个 id 是否是真实玩家。
+        return TokenGuard.guard(handlers, expectedToken);
     }
 
     /** 契约实现：取值 → 读两类持有 → 组快照。包内可见，用例可直接构造。 */

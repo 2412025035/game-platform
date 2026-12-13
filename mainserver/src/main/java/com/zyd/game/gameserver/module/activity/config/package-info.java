@@ -22,8 +22,8 @@
  * 静默退回「不启用」会让运维以为配置在热更、实际从来没读过。
  *
  * <h2>与真配置的协作</h2>
- * 「一起刷」「一起算指纹」由组合根（{@code AdminHandler_ReloadConfig} /
- * {@code EngineRuntimeExtension}）把两边拼起来；本包不反向依赖 {@code config} 的缓存持有者，
+ * 「一起刷」「一起算指纹」由 {@code AdminHandler_ReloadConfig} /
+ * {@code PeerExtension} 把两边拼起来；本包不反向依赖 {@code config} 的缓存持有者，
  * 只依赖它的纯函数工具（{@code ConfigFingerprint}）与通用装载机制。
  */
 package com.zyd.game.gameserver.module.activity.config;

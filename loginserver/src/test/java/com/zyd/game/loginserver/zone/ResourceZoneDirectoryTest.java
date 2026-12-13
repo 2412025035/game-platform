@@ -45,7 +45,7 @@ class ResourceZoneDirectoryTest {
     }
 
     private static LoginProperties.Zone zone(int id, boolean open) {
-        return new LoginProperties.Zone(id, id, "s" + id, "10.0.0.1:" + (7000 + id), open);
+        return new LoginProperties.Zone(id, id, "s" + id, "10.0.0.1:" + (7000 + id), open, null);
     }
 
     private final AtomicLong now = new AtomicLong(1_000L);

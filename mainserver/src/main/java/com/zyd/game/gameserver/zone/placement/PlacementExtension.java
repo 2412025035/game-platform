@@ -63,7 +63,7 @@ public final class PlacementExtension extends Extension {
     @Override
     public void init() {
         int localNodeId = NodeIdConfig.configured().orElse(0);
-        // 与原 EngineRuntimeExtension 相同：资源库是基础设施，连接失败不回退成静态拓扑。
+        // 资源库是基础设施：连接失败不回退成静态拓扑。
         Db resourceDb = resourceDb();
         PlacementRuntime runtime = null;
         boolean installed = false;

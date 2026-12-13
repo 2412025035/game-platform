@@ -18,14 +18,10 @@ import com.zyd.game.rpc.warzone.consumer.WarZoneGameServerRole;
 /**
  * <b>游戏服侧的战区模块</b>：把「查询客户端 + 游戏服角色」装配成游戏服生命周期里的一段。
  *
- * <p><b>定位</b>：引擎无关的组合根。{@code EngineRuntimeExtension} 只在 {@code init()} /
+ * <p><b>定位</b>：引擎无关的装配层。{@code WarZoneExtension} 只在 {@code init()} /
  * {@code destroy()} 里转调本类 —— 这样「起/停顺序」与「装配」都能在没有引擎的用例里验证
  * （引擎一启动就要配置目录、描述符与端口，用真实引擎测这一段代价过大，而它本来也不依赖引擎）。
- *
- * <p><b>为什么挂在引擎级组合根上而不是新写一个扩展</b>：多一个扩展就要改部署的
- * {@code extension.yaml}，漏配的表现是「模块根本没起，日志里什么都没有」。而那个扩展
- * 是自有引擎上已经被真实登录链验证过的那一个。代价是它从此不只管 user 模块 ——
- * 所以业务逻辑全部留在本类，扩展里只转调，不写装配。
+ * 业务逻辑全部留在本类，扩展负责引擎生命周期、运行时登记与错误日志。
  *
  * <p><b>启动不因「拉不到」而失败</b>：{@link #start} 的首轮拉取是同步的，但传输故障只会让
  * {@link SyncReport.Outcome} 变成 {@code FAILED}（角色继续按间隔重试），<b>不会抛</b>。
@@ -105,7 +101,7 @@ public final class WarZoneGameModule implements AutoCloseable, WarZoneStatus {
      *
      * <p><b>为什么非法配置要抛</b>：配置存在说明部署方<b>打算</b>用战区；把它折成「跳过」
      * 会让活动上线时才发现没有战区，而那时离配置改动已经隔了很多天。
-     * 抛出去之后由调用方（扩展）记 ERROR —— 见 {@code EngineRuntimeExtension.init()} 里的取舍说明。
+     * 抛出去之后由调用方（扩展）记 ERROR —— 见 {@code WarZoneExtension.init()} 里的取舍说明。
      */
     public static Optional<WarZoneGameModule> startIfConfigured(LogSink logSink) {
         Objects.requireNonNull(logSink, "logSink");

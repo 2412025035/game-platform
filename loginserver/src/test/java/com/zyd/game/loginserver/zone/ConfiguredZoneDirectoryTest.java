@@ -17,7 +17,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ConfiguredZoneDirectoryTest {
 
     private static LoginProperties.Zone zone(int id, boolean open) {
-        return new LoginProperties.Zone(id, id, "s" + id, "10.0.0.1:" + (7000 + id), open);    }
+        return new LoginProperties.Zone(id, id, "s" + id, "10.0.0.1:" + (7000 + id), open, null);
+    }
 
     @Test
     void findsByIdAndFiltersOpen() {

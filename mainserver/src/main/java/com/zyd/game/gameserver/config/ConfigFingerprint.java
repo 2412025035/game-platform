@@ -35,7 +35,7 @@ import com.zyd.game.misc.gameplayconfig.GameplayConfigVersion;
  *
  * <p><b>定位</b>：公共的指纹拼装器（纯函数、无副作用、可跨线程调用）。它只依赖 {@code misc} 的快照类型，
  * 不认识任何模块：{@code config} 用 {@link #ofConfig} 拼真配置两段，活动模块用 {@link #ofGameplay}
- * 拼玩法一段，组合根（{@code EngineRuntimeExtension}）把两段拼成完整指纹 ——
+ * 拼玩法一段，{@code PeerExtension} 把两段拼成完整指纹 ——
  * 这样「配置指纹」的定义只有一处，而各模块之间不必互相认识。
  */
 public final class ConfigFingerprint {
@@ -60,8 +60,8 @@ public final class ConfigFingerprint {
      * <p><b>为什么还留着这个三参数版本</b>：它描述「本进程当前加载到的三份配置」的完整指纹，
      * 格式（{@code common=… packageState=… gameplay=…}）是跨进程广播比较用的线上口径。
      * 拆分模块之后，两段来自 {@code config}、一段来自 {@code module.activity}，
-     * 组合根用 {@link #ofConfig} + {@link #ofGameplay} 拼出同样的字符串 —— 所以这里保留它，
-     * 让「完整指纹」仍然只有一个定义处。
+     * 两段缓存分别通过 {@link #ofConfig} 与 {@link #ofGameplay} 生成，再由 {@code PeerExtension}
+     * 拼成同样的字符串 —— 所以这里保留它，让「完整指纹」仍然只有一个定义处。
      *
      * @param common       公共配置快照（键 → 值）
      * @param packageState 包状态配置快照（键 → 行）

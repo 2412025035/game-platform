@@ -140,6 +140,48 @@ CREATE TABLE IF NOT EXISTS `user_mail_outbox` (
 
 
 -- ---------------------------------------------------------------------------
+-- 全服/区服邮件模板（2026-12-13）
+--
+-- 一条模板只表示「运营发布了一封什么邮件、对哪些原始区生效」，不按玩家复制。
+-- 玩家个人的已读/领取状态懒写在 user_z*.mail_broadcast_state。
+-- ALL 不写 mail_broadcast_zone；ZONE/UNIT 的原始区集合在创建时冻结，避免之后
+-- 合服改变旧邮件的可见人群。
+--
+-- 停止领取只把 Status 改为 TERMINATED，不删除模板、不追回已领取物品。
+-- 幂等键按操作员隔离：同一操作员用同一个 IdempotencyKey 重试必须命中同一模板；
+-- 同键但内容不同由应用层按载荷摘要拒绝。
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `mail_broadcast` (
+  `BroadcastId`    BIGINT       NOT NULL COMMENT '模板 id（GM 应用侧生成；玩家协议里用负数虚拟 mailId）',
+  `Operator`       VARCHAR(64)  NOT NULL COMMENT '创建人（认证会话）',
+  `IdempotencyKey` VARCHAR(128) NOT NULL COMMENT '创建请求幂等键；重试保持不变',
+  `PayloadDigest`  CHAR(64)     NOT NULL COMMENT '完整范围与邮件内容摘要；同键不同载荷拒绝',
+  `ScopeType`      VARCHAR(16)  NOT NULL COMMENT 'ALL / ZONE / UNIT',
+  `ScopeId`        BIGINT       NULL COMMENT 'ZONE=原始区号；UNIT=合服单元 id；ALL 为空',
+  `IncludeFuture`  TINYINT(1)   NOT NULL DEFAULT 0 COMMENT '是否允许创建后新注册角色看到',
+  `MailType`       VARCHAR(16)  NOT NULL COMMENT 'SYSTEM / ACTIVITY / COMPENSATION',
+  `Title`          VARCHAR(64)  NOT NULL,
+  `Body`           VARCHAR(1024) NOT NULL DEFAULT '',
+  `Attachments`    TEXT         NULL COMMENT '规范化附件文本 type:defineId:amount;...',
+  `Reason`         VARCHAR(32)  NOT NULL,
+  `CreatedAtMs`    BIGINT       NOT NULL,
+  `ExpireAtMs`     BIGINT       NOT NULL,
+  `Status`         VARCHAR(16)  NOT NULL DEFAULT 'ACTIVE' COMMENT 'ACTIVE / TERMINATED',
+  `TerminatedAtMs` BIGINT       NULL,
+  PRIMARY KEY (`BroadcastId`),
+  UNIQUE KEY `Uk_Operator_Idempotency` (`Operator`, `IdempotencyKey`),
+  KEY `Idx_Status_Expire` (`Status`, `ExpireAtMs`),
+  KEY `Idx_Created` (`CreatedAtMs`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='全服/区服邮件模板（不按玩家复制）';
+
+CREATE TABLE IF NOT EXISTS `mail_broadcast_zone` (
+  `BroadcastId`  BIGINT NOT NULL,
+  `OriginZoneId` INT    NOT NULL COMMENT '创建时冻结的原始区号',
+  PRIMARY KEY (`BroadcastId`, `OriginZoneId`),
+  KEY `Idx_Zone_Broadcast` (`OriginZoneId`, `BroadcastId`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='全服模板的原始区范围；ALL 无行';
+
+-- ---------------------------------------------------------------------------
 -- actor 额度扩容记录（2026-12-08 加）：游戏服写、GM 只读。
 --
 -- 为什么要有这张表：

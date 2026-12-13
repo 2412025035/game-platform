@@ -1,6 +1,6 @@
 # EngineRuntimeExtension 瘦身改造方案
 
-日期：2026-12-13　状态：Phase A–H 已完成，待 Phase I（UserExtension 终态改名、旧注释清理与最终顺序复核）
+日期：2026-12-13　状态：✅ Phase A–I 全部完成；代码验收与真实进程优雅关服顺序实测均通过
 
 > **工作区警告（Phase C 实测）**：本仓库同时有多条并行工作流在改同一批文件（TimeScope、ItemSnapshotReply/Codec、ReloadBroadcast(Config)、PeerServiceConfig、UserCallConfig、msConfig.xml 等）。每次编辑前必须重新 Read 目标区域，不能依赖几分钟前的行号/内容；迁移方法时以磁盘最新版为准（Phase C 因此中途改写了两次：`PeerItemSnapshotOperation.register` 新增 `UserDirectory` 参数、`ReloadBroadcast` 改为动态 `Peers` 地址簿 + `defaults()` 配置）。`mvn test-compile` 当前有与本方案无关的既有失败：`TimeScopeTest` 引用已删除的常量、`PeerItemSnapshotOperationTest` 引用 ItemSnapshotReply 新字段（并行改动未同步测试）——判断编译是否通过看 **main + ops-toolkit 的 `compile`**，不要把这两处算到迁移头上。
 >
@@ -106,4 +106,5 @@
 - [x] Phase D：itemStore 迁移完成（2026-12-12：新建 `user.item.ItemStoreExtension`，物品装配/刷库/看门狗/补写/排空/outbox/关池整体迁入；fat 删除全部 item 字段、常量与方法（约 −390 行，diff 干净无换行重写）；yaml 重排为 fat→admin→item→permit→mailbox→peer 并加顺序注释；两探针同步；`mvn -pl mainserver,ops-toolkit -am compile` 通过）
 - [x] Phase E：placement 迁移完成（2026-12-13：新建 `zone.placement.PlacementExtension`，快照/来源/资源库/drain 协调器整体迁入；fat 删除字段、常量、方法与全部相关 import（fat 降至 ~250 行；相对 HEAD 累计 +5/−629）；yaml 重排为 fat→admin→item→placement→permit→mailbox→peer；两探针同步；`mvn -pl mainserver,ops-toolkit -am compile` 通过）
 - [x] Phase F/G/H：warzone / crossGw / routerGw（2026-12-13 核对：`WarZoneExtension`、`CrossServerGatewayExtension`、`CrossServerRouterGatewayExtension` 已存在，生产 yaml 与 `ServerLauncherProbe` / `OwnEngineLoginProbe` 均已按同一顺序登记；胖扩展中的 start/stop 与字段已删除。`ServerLauncherEngineConfigTest` 增加随包扩展清单的完整顺序、类型与 `(int)` 构造守卫）
-- [ ] Phase I：UserExtension 终态 + 全局 destroy 推演 + 死代码清理 + javadoc 重写（当前胖扩展已只剩 user 端口、三类监听器、会话关闭与 `UserRuntime.destroy`；死 getter 已无引用。**尚未做**：`EngineRuntimeExtension` → `user.UserExtension` 的全仓改名、旧 javadoc 中「由 EngineRuntimeExtension 装配」的批量更新、最终真实进程 destroy 顺序实测）
+- [x] Phase I 代码收口：`user.UserExtension` 已成为正式实现，生产 yaml 与两个 ops 探针已切换；旧 `runtime.EngineRuntimeExtension` 保留为 `@Deprecated` 兼容子类（**新旧类不能同时登记**，否则重复安装用户端口）。35 个 Java 文件的旧归属注释与 `runtime/package-info.java` 已更新，死 getter 已无引用；`mainserver,ops-toolkit -am compile`、`mainserver javadoc:javadoc`、扩展顺序/用户运行时/生命周期定向测试均通过。
+- [x] 真实进程优雅关服实测（2026-12-13）：用 `OwnEngineLoginProbe --flow=admin` 装载完整 10 个扩展，`ENGINE_RUNNING true`、`print_info` / `placement_info` 均 `resultCode=1`，`reload_proto` 两轮均 `handlers=4 failures=0`，`SHUTDOWN_TERMINATED true`、`INFRA_INIT_COMPLETED 1`、`INFRA_DESTROY_COMPLETED 1`、退出码 0；引擎实际打印的 destroy 顺序为 `Peer(9) → Mailbox(8) → PermitLog(7) → Placement(6) → ItemStore(5) → RouterGw(4) → CrossGw(3) → WarZone(2) → Admin(1) → User(0)`，无扩展 init/destroy error。运行需显式传 `configSnapshotJdbcUrl/User/Password/configEnv`（直启引擎的探针不经过 `ServerLauncher` 的 Resource_URL 推导），并把自有 `.ds` / mapping 汇总到临时 `proto_desc_set` / `proto_mapping`；证据日志：`%TEMP%\phase-i-shutdown-20261213-114502\probe.out.log`。

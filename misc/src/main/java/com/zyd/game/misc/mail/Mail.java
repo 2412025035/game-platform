@@ -34,11 +34,22 @@ import java.util.Objects;
  * @param readAtMs      已读时刻；{@code null} = 未读
  * @param claimedAtMs   领取时刻；{@code null} = 未领取
  * @param withdrawnAtMs 撤回时刻；{@code null} = 未撤回
+ * @param persistedClaimCommandId 数据库保存的领取命令身份；{@code null} = 旧行，
+ *                                按 {@code mail:<userId>:<mailId>} 回退
  */
 public record Mail(long mailId, long userId, MailType type, String title, String body,
                    List<MailAttachment> attachments, String operator, String reason,
                    long createdAtMs, long expireAtMs, Long readAtMs, Long claimedAtMs,
-                   Long withdrawnAtMs) {
+                   Long withdrawnAtMs, String persistedClaimCommandId) {
+
+    /** 旧构造入口：测试与尚未读取该列的调用方使用，领取命令身份按旧规则派生。 */
+    public Mail(long mailId, long userId, MailType type, String title, String body,
+                List<MailAttachment> attachments, String operator, String reason,
+                long createdAtMs, long expireAtMs, Long readAtMs, Long claimedAtMs,
+                Long withdrawnAtMs) {
+        this(mailId, userId, type, title, body, attachments, operator, reason,
+                createdAtMs, expireAtMs, readAtMs, claimedAtMs, withdrawnAtMs, null);
+    }
 
     /** 标题的字符上限（与 DDL 的 {@code VARCHAR(64)} 对齐）。 */
     public static final int MAX_TITLE_CHARS = 64;
@@ -93,7 +104,9 @@ public record Mail(long mailId, long userId, MailType type, String title, String
      * 里撞成同一条命令 —— 后一个玩家会被判成「已经领过」，奖励静默不发。
      */
     public String claimCommandId() {
-        return "mail:" + userId + ":" + mailId;
+        return persistedClaimCommandId == null || persistedClaimCommandId.isBlank()
+                ? "mail:" + userId + ":" + mailId
+                : persistedClaimCommandId;
     }
 
     /** 该邮件在 {@code nowMs} 时刻能否领取。 */

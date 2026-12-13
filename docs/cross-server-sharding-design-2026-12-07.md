@@ -10,7 +10,8 @@
 > 回源三通道端口 + 32 条用例 + 3 次 1:1 敏感性验证；补齐控制面 gRPC 客户端）。
 > P4 已完成基础设施六项（2026-12-08/10：发行打包 + 游戏服多路网关 + 回源入站通道 A/B +
 > **跨服侧回源三通道（`PeerGameServerGateway`）** + GM 工作台（REST + `gm-web` 页面）+
-> 承载/租约真实库契约）；**剩真实多 JVM 端到端**（见 §11）。
+> 承载/租约真实库契约）；四条核心场景的多 JVM 自动化验收已于 2026-12-11 全部跑通并纳入回归（见 §10 P4、§11）。
+> 完整生产拓扑与跨机网络部署不属于本轮自动化验收范围。
 > **适用范围**：`game-platform/misc`、`game-platform/db/schema`、`game-platform/proto`、`game-platform/server-rpc`、新建 `game-platform/crossserver`、`game-platform/mainserver`、`game-platform/gm`、`game-platform/gm-web`。
 
 ---

@@ -87,8 +87,7 @@ public class ResourceDbShardingConsistencyTest {
     }
 
     private static ConnPoolSpec pool(String url) {
-        Map<String, String> props = new LinkedHashMap<String, String>();
-        props.put("connPoolClassName", "own");
-        return new ConnPoolSpec("own", "", url, "root", "pwd", props);
+        // 池属性里只有 Hikari 参数：connPoolClassName 这类指示键由 ResourceDbConfigLoader 取走
+        return new ConnPoolSpec("own", "", url, "root", "pwd", Collections.emptyMap());
     }
 }

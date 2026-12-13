@@ -4,6 +4,7 @@ import java.util.Objects;
 
 import com.zyd.game.jdbc.SqlExecutor;
 import com.zyd.game.misc.mail.MailAttachments;
+import com.zyd.game.misc.mail.MailIds;
 import com.zyd.game.misc.mail.outbox.OutboxMail;
 
 /**
@@ -55,15 +56,11 @@ final class JdbcMailShardGateway implements MailShardGateway {
             "DELETE FROM user_mail WHERE UserId = ? AND " + DELETABLE
                     + " ORDER BY CreatedAtMs ASC, MailId ASC LIMIT ?";
 
-    /**
-     * 分配 {@code MailId} 与插入同一条语句：{@code MAX(MailId)+1} 是该用户的下一个序号。
-     * 聚合子查询在无行时返回 NULL，{@code COALESCE} 成 1。
-     */
+    /** MailId 由 {@link MailIds} 持久分配；删除旧邮件不会让序号回退。 */
     private static final String SQL_INSERT_FROM_OUTBOX =
             "INSERT INTO user_mail(UserId, MailId, OutboxId, MailType, Title, Body, Attachments,"
-                    + " Operator, Reason, CreatedAtMs, ExpireAtMs)"
-                    + " SELECT ?, COALESCE(MAX(MailId), 0) + 1, ?, ?, ?, ?, ?, ?, ?, ?, ?"
-                    + " FROM user_mail WHERE UserId = ?";
+                    + " Operator, Reason, CreatedAtMs, ExpireAtMs, ClaimCommandId)"
+                    + " VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
     private static final String SQL_WITHDRAW_BY_OUTBOX =
             "UPDATE user_mail SET WithdrawnAtMs = ?"
@@ -119,10 +116,12 @@ final class JdbcMailShardGateway implements MailShardGateway {
         if (existing > 0) {
             return false;
         }
+        long mailId = MailIds.next(shard, row.userId());
         int affected = shard.update(SQL_INSERT_FROM_OUTBOX,
-                row.userId(), row.outboxId(), row.type().name(), row.title(), row.body(),
+                row.userId(), mailId, row.outboxId(), row.type().name(), row.title(), row.body(),
                 MailAttachments.format(row.attachments()), row.operator(), row.reason(),
-                row.createdAtMs(), row.expireAtMs(), row.userId());
+                row.createdAtMs(), row.expireAtMs(),
+                MailIds.legacyClaimCommandId(row.userId(), mailId));
         return affected > 0;
     }
 

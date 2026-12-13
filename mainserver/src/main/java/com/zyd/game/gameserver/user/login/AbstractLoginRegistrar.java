@@ -293,7 +293,7 @@ public abstract class AbstractLoginRegistrar implements LoginRegisterPlan {
      * 会话关闭后的清理：通知 {@code ISessionCloseListener}、把用户标离线并放回离线缓存。
      *
      * <p><b>为什么参数是 engine-api 会话</b>：调用方是 {@code UserRuntime.onSessionClose}
-     * （由 {@code EngineRuntimeExtension} 订阅会话关闭），它拿到的就是引擎会话。
+     * （由 {@code UserExtension} 订阅会话关闭），它拿到的就是引擎会话。
      * 写成两个重载会让
      * 「按值摘除」这类守卫各写一份，迟早有一份漏掉（漏掉的表现是：迟到的旧会话关闭把已经重新登录的
      * 用户标成离线，并把他的对象塞回离线缓存 —— 新会话还在用同一个对象）。

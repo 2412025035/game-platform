@@ -1,17 +1,23 @@
 package com.zyd.game.loginserver.account;
 
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.jupiter.api.Test;
 
+import com.zyd.game.rpc.account.AccountCalls;
 import com.zyd.game.rpc.account.AccountResolveCodec;
 import com.zyd.game.rpc.account.AccountResolveReply;
 import com.zyd.game.rpc.account.AccountResolveRequest;
 import com.zyd.game.rpc.account.UserResolveCodec;
 import com.zyd.game.rpc.account.UserResolveReply;
 import com.zyd.game.rpc.account.UserResolveRequest;
+import com.zyd.game.rpc.core.RpcServer;
+import com.zyd.game.rpc.peer.PeerCallHandler;
 import com.zyd.game.rpc.peer.PeerCallReply;
+import com.zyd.game.rpc.peer.PeerCallServer;
 import com.zyd.game.rpc.peer.PeerStatus;
+import com.zyd.game.rpc.peer.contract.PeerBindings;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -42,6 +48,40 @@ class PeerAccountServiceTest {
         IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
                 () -> new PeerAccountService("", 1, 500, ""));
         assertTrue(error.getMessage().contains("host"));
+    }
+
+    @Test
+    void userResolutionCanBeSentToAnotherOwnerPeer() throws Exception {
+        AtomicInteger defaultCalls = new AtomicInteger();
+        AtomicInteger routedCalls = new AtomicInteger();
+        RpcServer defaultServer = userServer(18, defaultCalls);
+        RpcServer routedServer = userServer(20, routedCalls);
+        try {
+            PeerAccountService service = new PeerAccountService(
+                    "127.0.0.1", defaultServer.port(), 2_000, "");
+            UserResolveRequest request = new UserResolveRequest(100, 17, "", "", "");
+
+            assertEquals(18, service.resolveOrCreateUser(request).zoneId());
+            String routedAddress = "127.0.0.1:" + routedServer.port();
+            UserResolveReply reply = service.resolveOrCreateUser(request, routedAddress);
+
+            assertEquals(20, reply.zoneId());
+            assertEquals(1, defaultCalls.get());
+            assertEquals(1, routedCalls.get());
+        } finally {
+            defaultServer.close();
+            routedServer.close();
+        }
+    }
+
+    private static RpcServer userServer(int zoneId, AtomicInteger calls) throws Exception {
+        Map<String, PeerCallHandler> handlers = PeerBindings.bind(
+                com.zyd.game.rpc.account.UserResolveContract.class,
+                request -> {
+                    calls.incrementAndGet();
+                    return UserResolveReply.ok(7, false, zoneId, zoneId, "127.0.0.1:60201");
+                }, AccountCalls.userCodecs());
+        return RpcServer.start(0, new PeerCallServer(handlers).bind());
     }
 
     @Test

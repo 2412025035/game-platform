@@ -201,6 +201,40 @@ CREATE TABLE IF NOT EXISTS `user_mail` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='奖励邮件（玩家资产；库存仍在 user_item）';
 
 -- ---------------------------------------------------------------------------
+-- 每用户持久邮件序号（2026-12-13）
+--
+-- MailId 曾经用 MAX(MailId)+1 分配。邮件被懒删除或过期清理后，最大值可能回退，
+-- 新邮件于是复用旧 MailId；而领取命令身份是 mail:<userId>:<mailId>，只要旧命令
+-- 记录还在，新邮件就可能被当成旧命令重放，甚至触发载荷冲突。
+--
+-- 本表只前进、不随 user_mail 删除而回退。首次访问用该用户现有 MAX(MailId)+1
+-- 初始化，之后由应用侧 CAS 取号；崩溃或插入失败最多留下空洞，绝不复用。
+-- 本表行不参与邮件保留清理。
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `user_mail_seq` (
+  `UserId`     BIGINT NOT NULL COMMENT '收件人（分片键）',
+  `NextMailId` BIGINT NOT NULL COMMENT '下一个可分配的 MailId；只增不减',
+  PRIMARY KEY (`UserId`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='玩家邮箱持久发号（删除邮件不回退）';
+
+-- ---------------------------------------------------------------------------
+-- 全服/区服邮件的玩家懒状态（2026-12-13）
+--
+-- 模板与可见范围在 platform_gm.mail_broadcast / mail_broadcast_zone；本表只存
+-- 玩家个人的已读、领取事实。没有行 = 未读、未领，因此全服发送不需要为每个
+-- 玩家复制一行邮件。BroadcastId 是全局 id，不是 user_mail.MailId。
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `mail_broadcast_state` (
+  `UserId`         BIGINT       NOT NULL COMMENT '玩家 id（分片键）',
+  `BroadcastId`    BIGINT       NOT NULL COMMENT 'platform_gm.mail_broadcast.BroadcastId',
+  `ReadAtMs`       BIGINT       NULL COMMENT '首次已读时刻；NULL = 未读',
+  `ClaimedAtMs`    BIGINT       NULL COMMENT '领取时刻；NULL = 未领取',
+  `ClaimCommandId` VARCHAR(64)  NULL COMMENT 'broadcast:<broadcastId>:<userId>，首次状态迁移时写入',
+  PRIMARY KEY (`UserId`, `BroadcastId`),
+  KEY `Idx_User_Claimed` (`UserId`, `ClaimedAtMs`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='全服邮件的玩家已读/领取状态（懒写入）';
+
+-- ---------------------------------------------------------------------------
 -- 读法与约束（改表前必读）
 --
 -- 1) 「未领取」必须同时满足：`ClaimedAtMs IS NULL`、`WithdrawnAtMs IS NULL`、`ExpireAtMs > now`。
@@ -227,6 +261,18 @@ CREATE TABLE IF NOT EXISTS `user_mail` (
 --    表一大就退化成 O(n²)。
 --    （邮件可以按时间清，这是它和 user_item 最大的区别。）
 -- ---------------------------------------------------------------------------
+
+-- ---------------------------------------------------------------------------
+-- 幂等补列：领取命令身份（2026-12-13）
+--
+-- 新邮件在插入时就写 ClaimCommandId；旧邮件为 NULL，读取与领取时回退到
+-- mail:<userId>:<mailId>。不能因为以后调整 id 规则而改变历史命令身份。
+-- ---------------------------------------------------------------------------
+SET @has_claim_command := (SELECT COUNT(*) FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'user_mail' AND COLUMN_NAME = 'ClaimCommandId');
+SET @ddl := IF(@has_claim_command = 0,
+  'ALTER TABLE `user_mail` ADD COLUMN `ClaimCommandId` VARCHAR(64) NULL COMMENT ''领取命令身份；旧行为空时回退 mail:<userId>:<mailId>''', 'DO 0');
+PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
 
 -- ---------------------------------------------------------------------------
 -- 幂等补列：跨服投递的持久幂等键（2026-12-08，P4-2）

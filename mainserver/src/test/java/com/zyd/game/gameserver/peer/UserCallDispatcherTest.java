@@ -3,12 +3,16 @@ package com.zyd.game.gameserver.peer;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 
 import java.util.ArrayList;
 import java.util.List;
 
 import org.junit.Test;
 
+import com.zyd.game.rpc.peer.PeerResult;
+import com.zyd.game.rpc.peer.contract.PeerMethodCodec;
+import com.zyd.game.rpc.usercall.KickOutCodec;
 import com.zyd.game.rpc.usercall.KickOutReply;
 import com.zyd.game.rpc.usercall.KickOutRequest;
 
@@ -21,8 +25,12 @@ import com.zyd.game.rpc.usercall.KickOutRequest;
  * 所以这类情况必须是 {@code FAILED} 并带上逐台原因。
  *
  * <h2>敏感性（1:1）</h2>
- * 把 {@code catch} 里的 {@code allRepliedOffline = false} 去掉 →
- * {@link #peerFailureIsNotReportedAsOffline()} 红（会把「对端超时」报成「不在线」）。
+ * 把 {@code catch} 里的 {@code allNotHere = false} 去掉 →
+ * {@link #peerFailureIsNotReportedAsOffline()} 与
+ * {@link #genericReplyThatIsNeitherDoneNorNotHereIsFailed()} 红（会把「对端没给结论」报成「不在线」）。
+ *
+ * <p>后半部分用第二个操作（{@link EchoCall}）验证通用调用路径：投递器只认 {@link UserCall} 的描述，
+ * 不依赖踢人的类型。
  */
 public class UserCallDispatcherTest {
 
@@ -50,14 +58,109 @@ public class UserCallDispatcherTest {
 
         private final List<String> called = new ArrayList<String>();
 
+        private final KickOutCodec codec = new KickOutCodec();
+
         @Override
-        public KickOutReply call(String peer, KickOutRequest request) throws Exception {
+        public PeerResult call(String peer, UserCall<?> call, byte[] requestPayload) throws Exception {
             called.add(peer);
             KickOutReply reply = replies.get(peer);
             if (reply == null) {
                 throw new IllegalStateException("transport=UNAVAILABLE");
             }
-            return reply;
+            return PeerResult.of(codec.encodeReply(reply));
+        }
+    }
+
+    /** 第二个操作（用例专用的「回声」）：用来证明投递器不依赖踢人。 */
+    private static final class EchoCall implements UserCall<String> {
+
+        /** 本地是否完成；{@code false} = 本地回「不在这里」。 */
+        private boolean localDone;
+
+        private final String requestId;
+
+        private final java.util.List<Long> localTargets = new ArrayList<Long>();
+
+        EchoCall(String requestId) {
+            this.requestId = requestId;
+        }
+
+        @Override
+        public String operation() {
+            return "test.echo";
+        }
+
+        @Override
+        public PeerMethodCodec codec() {
+            return ECHO_CODEC;
+        }
+
+        @Override
+        public String requestId() {
+            return requestId;
+        }
+
+        @Override
+        public Object[] arguments(long userId) {
+            return new Object[] {userId};
+        }
+
+        @Override
+        public String callLocally(long userId) {
+            localTargets.add(userId);
+            return localDone ? "DONE" : "NOT_HERE";
+        }
+
+        @Override
+        public boolean completed(String reply) {
+            return "DONE".equals(reply);
+        }
+
+        @Override
+        public boolean userNotHere(String reply) {
+            return "NOT_HERE".equals(reply);
+        }
+    }
+
+    /** 最简编解码：请求是一个 long，应答是一个字符串。 */
+    private static final PeerMethodCodec ECHO_CODEC = new PeerMethodCodec() {
+
+        @Override
+        public byte[] encodeRequest(Object[] arguments) {
+            return java.nio.ByteBuffer.allocate(8).putLong((Long) arguments[0]).array();
+        }
+
+        @Override
+        public Object[] decodeRequest(byte[] payload) {
+            return new Object[] {java.nio.ByteBuffer.wrap(payload).getLong()};
+        }
+
+        @Override
+        public byte[] encodeReply(Object result) {
+            return ((String) result).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        }
+
+        @Override
+        public Object decodeReply(byte[] payload) {
+            return new String(payload, java.nio.charset.StandardCharsets.UTF_8);
+        }
+    };
+
+    /** 给回声操作用的假调用器：按「对端 → 应答」编排，并记下每台收到的目标玩家。 */
+    private static final class EchoCaller implements UserCallDispatcher.PeerCaller {
+
+        private final java.util.Map<String, String> replies = new java.util.HashMap<>();
+
+        private final java.util.Map<String, Long> askedFor = new java.util.HashMap<>();
+
+        @Override
+        public PeerResult call(String peer, UserCall<?> call, byte[] requestPayload) throws Exception {
+            askedFor.put(peer, (Long) call.codec().decodeRequest(requestPayload)[0]);
+            String reply = replies.get(peer);
+            if (reply == null) {
+                throw new IllegalStateException("transport=UNAVAILABLE");
+            }
+            return PeerResult.of(call.codec().encodeReply(reply));
         }
     }
 
@@ -209,6 +312,84 @@ public class UserCallDispatcherTest {
         assertFalse(outcome.kicked());
         assertEquals("自定义拒绝不是「不在线」", UserCallDispatcher.Outcome.FAILED, outcome.reason());
         assertTrue(outcome.detail().contains("SOME_CUSTOM_REJECT"));
+    }
+
+    // ========== 通用调用：投递器不依赖踢人 ==========
+
+    @Test
+    public void genericCallIsCompletedByTheFirstPeerThatAnswersDone() {
+        EchoCaller caller = new EchoCaller();
+        caller.replies.put("p2:2", "DONE");
+        UserCallDispatcher dispatcher = new UserCallDispatcher((userId, prompt) -> false,
+                userId -> List.of("p1:1", "p2:2"), caller);
+        EchoCall call = new EchoCall("echo-1");
+
+        UserCallDispatcher.Result<String> result = dispatcher.call(9L, call);
+
+        assertTrue(result.isCompleted());
+        assertEquals("应答原样交回给调用方", "DONE", result.reply());
+        assertEquals("明细写清是哪一台完成的", "p2:2", result.peer());
+        assertEquals("本地先问过一次", List.of(9L), call.localTargets);
+        assertEquals("发出去的请求带着目标玩家", Long.valueOf(9L), caller.askedFor.get("p2:2"));
+    }
+
+    @Test
+    public void genericCallIsCompletedLocallyWithoutAskingPeers() {
+        EchoCaller caller = new EchoCaller();
+        UserCallDispatcher dispatcher = new UserCallDispatcher((userId, prompt) -> false,
+                userId -> List.of("p1:1"), caller);
+        EchoCall call = new EchoCall("echo-2");
+        call.localDone = true;
+
+        UserCallDispatcher.Result<String> result = dispatcher.call(9L, call);
+
+        assertEquals(UserCallDispatcher.Result.Status.COMPLETED, result.status());
+        assertEquals(UserCallDispatcher.LOCAL, result.peer());
+        assertTrue("本地完成了就不问对端", caller.askedFor.isEmpty());
+    }
+
+    @Test
+    public void genericCallReportsUserNotHereOnlyWhenEveryCandidateSaysSo() {
+        EchoCaller caller = new EchoCaller();
+        caller.replies.put("p1:1", "NOT_HERE");
+        caller.replies.put("p2:2", "NOT_HERE");
+        UserCallDispatcher dispatcher = new UserCallDispatcher((userId, prompt) -> false,
+                userId -> List.of("p1:1", "p2:2"), caller);
+
+        UserCallDispatcher.Result<String> result = dispatcher.call(9L, new EchoCall("echo-3"));
+
+        assertEquals(UserCallDispatcher.Result.Status.USER_NOT_HERE, result.status());
+    }
+
+    @Test
+    public void genericReplyThatIsNeitherDoneNorNotHereIsFailed() {
+        EchoCaller caller = new EchoCaller();
+        caller.replies.put("p1:1", "RETRY_LATER");
+        UserCallDispatcher dispatcher = new UserCallDispatcher((userId, prompt) -> false,
+                userId -> List.of("p1:1"), caller);
+
+        UserCallDispatcher.Result<String> result = dispatcher.call(9L, new EchoCall("echo-4"));
+
+        assertEquals("既没完成、也不是「不在我这」：结果未知", UserCallDispatcher.Result.Status.FAILED,
+                result.status());
+        assertTrue("明细里要带得出对端的应答：" + result.detail(), result.detail().contains("RETRY_LATER"));
+    }
+
+    @Test
+    public void invalidArgumentsAreRejectedBeforeAnythingRunsLocally() {
+        FakeLocal local = new FakeLocal();
+        local.online = true;
+        UserCallDispatcher dispatcher = new UserCallDispatcher(local, userId -> List.of(), new FakeCaller());
+        String tooLongPrompt = "长".repeat(KickOutRequest.MAX_PROMPT_LENGTH + 1);
+
+        try {
+            dispatcher.kickOut(1L, tooLongPrompt, "req-invalid");
+            fail("非法参数必须被拒绝");
+        } catch (IllegalArgumentException expected) {
+            assertTrue(expected.getMessage().contains("prompt"));
+        }
+        assertEquals("参数非法时本地也不能先踢（否则对端会因载荷非法而拒绝，两边分叉）",
+                List.of(), local.kicked);
     }
 
     private static UserCallDispatcher dispatcher(FakeLocal local, List<String> peers, FakeCaller caller) {

@@ -7,9 +7,9 @@ import java.util.concurrent.locks.ReentrantLock;
 /**
  * 进程级的 {@link CrossServerRouterGateway} 持有者（与 {@link CrossServerRuntime} 同款）。
  *
- * <p><b>为什么用静态持有者</b>：业务与排障命令拿不到 {@code EngineRuntimeExtension} 实例
+ * <p><b>为什么用静态持有者</b>：业务与排障命令拿不到 {@code CrossServerRouterGatewayExtension} 实例
  * （{@code ServerContext} 没有暴露它），而它们需要「当前这台游戏服的跨服网关」。
- * 由组合根在启停时安装/拆除，其余代码只读。
+ * 由该扩展在启停时安装/拆除，其余代码只读。
  *
  * <p><b>为什么只允许一个</b>：两个网关意味着两条刷新线程与两套路由表，调用方从哪一个拿到结论
  * 取决于注册顺序 —— 那正是「同一请求两次结论不同」的来源。

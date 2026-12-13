@@ -1,7 +1,6 @@
 package com.zyd.game.gameserver.user.item;
 
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -22,6 +21,7 @@ import com.zyd.game.rpc.useritem.UserItemCalls;
 import com.zyd.game.rpc.useritem.UserItemGrantContract;
 import com.zyd.game.gameserver.peer.PeerMailDeliverOperation;
 import com.zyd.game.gameserver.peer.PeerOperations;
+import com.zyd.game.gameserver.peer.TokenGuard;
 import com.zyd.game.gameserver.user.UserService;
 import com.zyd.game.gameserver.user.mail.MailboxRuntime;
 
@@ -99,7 +99,7 @@ public final class PeerItemGrantOperation {
     /**
      * 登记入站操作。<b>必须在 {@code PeerService} 启动之前调</b>。
      *
-     * @param lookup        写服务取值器（生产实现见 {@code EngineRuntimeExtension}）
+     * @param lookup        写服务取值器（写服务由 {@code ItemStoreExtension} 装配，入站登记见 {@code PeerExtension}）
      * @param expectedToken 期望口令；空串 = 不校验（与快照同口径）
      */
     public static void register(ServiceLookup lookup, String expectedToken) {
@@ -125,25 +125,10 @@ public final class PeerItemGrantOperation {
                                              UserItemWriteGate gate,
                                              UserItemWriteGate.OnlineCheck onlineCheck,
                                              Supplier<Optional<PeerMailDeliverOperation.Delivery>> mailDelivery) {
-        String token = expectedToken == null ? "" : expectedToken.trim();
         Map<String, PeerCallHandler> handlers = PeerBindings.bind(UserItemGrantContract.class,
                 new GrantService(lookup, gate, onlineCheck, mailDelivery), UserItemCalls.grantCodecs());
-        if (token.isEmpty()) {
-            return handlers;
-        }
-        Map<String, PeerCallHandler> guarded = new LinkedHashMap<>();
-        for (Map.Entry<String, PeerCallHandler> entry : handlers.entrySet()) {
-            PeerCallHandler delegate = entry.getValue();
-            guarded.put(entry.getKey(), call -> {
-                if (!token.equals(call.contextOrEmpty("token"))) {
-                    // 写操作比读更需要口令：能发东西的人就能凭空造资产。
-                    throw new PeerCallRejectedException("BAD_TOKEN",
-                            "口令不匹配：" + entry.getKey() + " 只接受配置里 token 一致的对端");
-                }
-                return delegate.handle(call);
-            });
-        }
-        return guarded;
+        // 写操作比读更需要口令：能发东西的人就能凭空造资产 —— 生产部署务必配置 token。
+        return TokenGuard.guard(handlers, expectedToken);
     }
 
     /**

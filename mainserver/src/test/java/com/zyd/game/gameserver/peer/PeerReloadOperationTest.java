@@ -75,6 +75,21 @@ public class PeerReloadOperationTest {
     }
 
     @Test
+    public void shouldIgnoreWhitespaceAroundTheConfiguredToken() {
+        // 与其余入站操作同一口径（TokenGuard）：配置里值两侧的空白不算口令的一部分。
+        PeerReloadOperation.handle(call("r-1", "false", "s3cret"), target, "  s3cret ");
+
+        assertEquals("配置里的口令两侧带空白时也应通过", 1, target.reloads);
+    }
+
+    @Test
+    public void shouldNotCheckWhenTheConfiguredTokenIsBlank() {
+        PeerReloadOperation.handle(call("r-1", "false", null), target, "   ");
+
+        assertEquals("纯空白的口令 = 没配口令 = 不校验", 1, target.reloads);
+    }
+
+    @Test
     public void shouldRequireRequestId() {
         try {
             PeerReloadOperation.handle(call(null, "false", null), target, "");

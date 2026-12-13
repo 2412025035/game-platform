@@ -12,7 +12,7 @@ import com.zyd.game.rpc.crossserver.CrossServerClient;
 /**
  * <b>游戏服侧的跨服网关</b>：持有到跨服进程的连接，把「一次跨服调用」发出去并解回结论。
  *
- * <p><b>定位</b>：引擎无关的装配层。{@code EngineRuntimeExtension} 只在 {@code init()} /
+ * <p><b>定位</b>：引擎无关的装配层。{@code CrossServerGatewayExtension} 只在 {@code init()} /
  * {@code destroy()} 里转调本类 —— 与 {@code WarZoneGameModule} 同一套路（那边管战区快照，
  * 这边管跨服调用）。
  *

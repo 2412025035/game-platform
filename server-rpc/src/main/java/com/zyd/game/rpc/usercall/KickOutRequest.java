@@ -39,4 +39,17 @@ public record KickOutRequest(long userId, String prompt, String requestId) {
                     + " > " + MAX_REQUEST_ID_LENGTH);
         }
     }
+
+    /**
+     * 请求内容的指纹：接收方的去重表按 {@code requestId} 判重时同时比对它。
+     *
+     * <p>同一 {@code requestId} 只有在内容也相同时才算重试（重放第一次的结论）；
+     * 同一 {@code requestId} 配了不同的用户或提示，会被明确拒绝而不是被当成重试。
+     * 所以<b>不要</b>只按 {@code userId} 生成 {@code requestId} 后又改动其它字段。
+     *
+     * @return 由全部业务字段拼成的字符串；同一内容必然得到同一指纹
+     */
+    public String contentFingerprint() {
+        return userId + "\n" + prompt;
+    }
 }

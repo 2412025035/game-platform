@@ -70,11 +70,6 @@ public record LoginProperties(Session session, Redis redis, List<Zone> zones, Ac
      *                   资源库目录会用 {@code nodeconfig.PeerHostPort} 显式填充。
      */
     public record Zone(int zoneId, int zoneUnitId, String name, String hostPort, boolean open, String peer) {
-
-        /** 兼容原有五项构造：未指定 peer 时沿用默认 account peer。 */
-        public Zone(int zoneId, int zoneUnitId, String name, String hostPort, boolean open) {
-            this(zoneId, zoneUnitId, name, hostPort, open, null);
-        }
     }
 
     /**

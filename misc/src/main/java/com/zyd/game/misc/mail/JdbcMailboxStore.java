@@ -1,14 +1,14 @@
 package com.zyd.game.misc.mail;
 
-import java.util.List;
-import java.util.Objects;
-import java.util.Optional;
-
 import com.zyd.game.jdbc.Jdbc;
 import com.zyd.game.jdbc.SqlExecutor;
 import com.zyd.game.misc.storage.PlatformWriteModes;
 import com.zyd.game.misc.storage.WriteMode;
 import com.zyd.game.misc.storage.WriteModeGuard;
+
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
 
 /**
  * {@link MailboxStore} 的 MySQL 实现（表结构见 {@code game-platform/db/schema/20-user_z.schema.sql}）。
@@ -32,33 +32,33 @@ import com.zyd.game.misc.storage.WriteModeGuard;
  */
 public final class JdbcMailboxStore implements MailboxStore {
 
-    /** {@link #listVisible} 的默认条数（与邮箱上限同量级，避免一次把整箱拉出来）。 */
+    /**
+     * {@link #listVisible} 的默认条数（与邮箱上限同量级，避免一次把整箱拉出来）。
+     */
     static final int DEFAULT_LIMIT = 100;
 
     private static final String SQL_INSERT =
             "INSERT INTO user_mail(MailId, UserId, MailType, Title, Body, Attachments, Operator, Reason,"
-                    + " CreatedAtMs, ExpireAtMs) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                    + " CreatedAtMs, ExpireAtMs, ClaimCommandId) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
     /**
-     * 幂等投递的<b>普通 INSERT</b>：序号在同一条语句里按该用户 {@code MAX(MailId)+1} 分配
-     * （不用「先 SELECT 再 INSERT」：{@code Jdbc} 每次调用借一条连接，两步会落在两条连接上）。
+     * 幂等投递的普通 INSERT。MailId 已由 {@link MailIds} 持久分配，不能再用 MAX+1。
      *
      * <p><b>为什么不用 {@code ON DUPLICATE KEY UPDATE} 吞重复键</b>：这里有两类重复键 ——
-     * {@code Uk_User_SourceCmd}（幂等命中）与 {@code (UserId, MailId)}（两个投递器抢到同一个
-     * {@code MAX+1} 的错误）。用 upsert 吞掉会把后者静默记成「已投递」，那封邮件就丢了。
+     * {@code Uk_User_SourceCmd}（幂等命中）与 {@code (UserId, MailId)}（发号器缺陷/旧写入端）。
+     * 用 upsert 吞掉会把后者静默记成「已投递」，那封邮件就丢了。
      * 正确做法是普通 INSERT + 异常后按幂等键复查（见 {@code deliverIfAbsent}）。
      */
     private static final String SQL_INSERT_BY_SOURCE =
             "INSERT INTO user_mail(UserId, MailId, MailType, Title, Body, Attachments, Operator, Reason,"
-                    + " CreatedAtMs, ExpireAtMs, SourceCommandId)"
-                    + " SELECT ?, COALESCE(MAX(MailId), 0) + 1, ?, ?, ?, ?, ?, ?, ?, ?, ?"
-                    + " FROM user_mail WHERE UserId = ?";
+                    + " CreatedAtMs, ExpireAtMs, SourceCommandId, ClaimCommandId)"
+                    + " VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
     private static final String SQL_MAIL_ID_BY_SOURCE =
             "SELECT MailId FROM user_mail WHERE UserId = ? AND SourceCommandId = ?";
 
-    private static final String SQL_EXISTS_BY_SOURCE =
-            "SELECT COUNT(*) AS Cnt FROM user_mail WHERE UserId = ? AND SourceCommandId = ?";
+    private static final String SQL_FIND_BY_SOURCE =
+            "SELECT " + MailRows.COLUMNS + " FROM user_mail WHERE UserId = ? AND SourceCommandId = ?";
 
     private static final String SQL_LIST_VISIBLE =
             "SELECT " + MailRows.COLUMNS
@@ -79,7 +79,7 @@ public final class JdbcMailboxStore implements MailboxStore {
                     + " WHERE MailId = ? AND UserId = ? AND ReadAtMs IS NULL AND WithdrawnAtMs IS NULL";
 
     private static final String SQL_CLAIM =
-            "UPDATE user_mail SET ClaimedAtMs = ?, ClaimCommandId = ?"
+            "UPDATE user_mail SET ClaimedAtMs = ?, ClaimCommandId = COALESCE(ClaimCommandId, ?)"
                     + " WHERE MailId = ? AND UserId = ? AND ClaimedAtMs IS NULL"
                     + " AND WithdrawnAtMs IS NULL AND ExpireAtMs > ?";
 
@@ -100,6 +100,21 @@ public final class JdbcMailboxStore implements MailboxStore {
         this.jdbc = Objects.requireNonNull(jdbc, "jdbc 不能为 null（连接由组合根给，本模块不建池）");
     }
 
+    /**
+     * 重试可以晚一点到达，但不能借同一个 sourceCommandId 换掉原邮件内容。
+     */
+    private static void assertSameIntent(String sourceCommandId, Mail existing, MailDraft retry) {
+        String before = MailDigest.withoutCreatedAt(existing.userId(), existing.type(), existing.title(),
+                existing.body(), existing.attachments(), existing.operator(), existing.reason(),
+                existing.expireAtMs());
+        String after = MailDigest.withoutCreatedAt(retry.userId(), retry.type(), retry.title(), retry.body(),
+                retry.attachments(), retry.operator(), retry.reason(), retry.expireAtMs());
+        if (!before.equals(after)) {
+            throw new MailDeliveryConflictException("sourceCommandId 已用于另一封内容不同的邮件："
+                    + sourceCommandId + "（userId=" + retry.userId() + "）");
+        }
+    }
+
     @Override
     public void insert(Mail mail) {
         Objects.requireNonNull(mail, "mail 不能为 null");
@@ -107,7 +122,7 @@ public final class JdbcMailboxStore implements MailboxStore {
         // 不接住 insertAndReturnId 的返回值 —— 这里根本不需要它。
         jdbc.update(SQL_INSERT, mail.mailId(), mail.userId(), mail.type().name(), mail.title(),
                 mail.body(), MailAttachments.format(mail.attachments()), mail.operator(),
-                mail.reason(), mail.createdAtMs(), mail.expireAtMs());
+                mail.reason(), mail.createdAtMs(), mail.expireAtMs(), mail.claimCommandId());
     }
 
     @Override
@@ -116,28 +131,35 @@ public final class JdbcMailboxStore implements MailboxStore {
         if (sourceCommandId == null || sourceCommandId.isBlank()) {
             throw new IllegalArgumentException("sourceCommandId 不能为空：幂等投递必须能判重");
         }
-        if (existsBySource(draft.userId(), sourceCommandId)) {
+        Optional<Mail> existing = findBySource(draft.userId(), sourceCommandId);
+        if (existing.isPresent()) {
+            assertSameIntent(sourceCommandId, existing.get(), draft);
             return Optional.empty();
         }
+        long mailId = MailIds.next(jdbc, draft.userId());
+        String claimCommandId = MailIds.legacyClaimCommandId(draft.userId(), mailId);
         try {
             jdbc.update(SQL_INSERT_BY_SOURCE,
-                    draft.userId(), draft.type().name(), draft.title(), draft.body(),
+                    draft.userId(), mailId, draft.type().name(), draft.title(), draft.body(),
                     MailAttachments.format(draft.attachments()), draft.operator(), draft.reason(),
-                    draft.createdAtMs(), draft.expireAtMs(), sourceCommandId, draft.userId());
+                    draft.createdAtMs(), draft.expireAtMs(), sourceCommandId, claimCommandId);
         } catch (RuntimeException e) {
             // 重复键有两类：并发同键（幂等命中）与 MAX+1 抢号（调用方该重试）。
             // 复查幂等键才能区分；吞掉后者会让那封邮件静默丢失。
-            if (existsBySource(draft.userId(), sourceCommandId)) {
+            Optional<Mail> raced = findBySource(draft.userId(), sourceCommandId);
+            if (raced.isPresent()) {
+                assertSameIntent(sourceCommandId, raced.get(), draft);
                 return Optional.empty();
             }
             throw e;
         }
-        java.util.OptionalLong mailId = jdbc.queryLong(SQL_MAIL_ID_BY_SOURCE, draft.userId(), sourceCommandId);
-        return mailId.isPresent() ? Optional.of(mailId.getAsLong()) : Optional.empty();
+        java.util.OptionalLong insertedMailId = jdbc.queryLong(SQL_MAIL_ID_BY_SOURCE,
+                draft.userId(), sourceCommandId);
+        return insertedMailId.isPresent() ? Optional.of(insertedMailId.getAsLong()) : Optional.empty();
     }
 
-    private boolean existsBySource(long userId, String sourceCommandId) {
-        return jdbc.queryLong(SQL_EXISTS_BY_SOURCE, userId, sourceCommandId).orElse(0L) > 0;
+    private Optional<Mail> findBySource(long userId, String sourceCommandId) {
+        return jdbc.queryOne(SQL_FIND_BY_SOURCE, MailRows::map, userId, sourceCommandId);
     }
 
     @Override
@@ -183,9 +205,19 @@ public final class JdbcMailboxStore implements MailboxStore {
 
     @Override
     public boolean claim(long mailId, long userId, long nowMs) {
+        return claim(MailIds.legacyClaimCommandId(userId, mailId), mailId, userId, nowMs);
+    }
+
+    @Override
+    public boolean claim(Mail mail, long nowMs) {
+        Objects.requireNonNull(mail, "mail");
+        return claim(mail.claimCommandId(), mail.mailId(), mail.userId(), nowMs);
+    }
+
+    private boolean claim(String claimCommandId, long mailId, long userId, long nowMs) {
         // 条件 UPDATE 决定成败：affectedRows=1 才是「本次抢到」。
-        // 命令身份必须带 userId：MailId 只在用户内唯一（主键 (UserId, MailId)）。
-        int affected = jdbc.update(SQL_CLAIM, nowMs, "mail:" + userId + ":" + mailId, mailId, userId, nowMs);
+        // COALESCE 只补旧行的空命令身份，绝不覆盖插入时持久化的值。
+        int affected = jdbc.update(SQL_CLAIM, nowMs, claimCommandId, mailId, userId, nowMs);
         return affected > 0;
     }
 

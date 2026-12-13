@@ -45,9 +45,11 @@ import com.zyd.game.gm.user.GmUserItemController;
 public class GmMailController {
 
     private final GmMailService service;
+    private final GmDirectMailService directService;
 
-    public GmMailController(GmMailService service) {
+    public GmMailController(GmMailService service, GmDirectMailService directService) {
         this.service = service;
+        this.directService = directService;
     }
 
     /**
@@ -62,6 +64,16 @@ public class GmMailController {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "缺少请求体");
         }
         return service.send(requireOperator(authentication), request);
+    }
+
+    /** 指定玩家直接经 RPC 投递，不写 outbox；逐人返回结果。 */
+    @PostMapping("/direct")
+    public GmDirectMailView sendDirect(@RequestBody GmDirectMailRequest request,
+                                       Authentication authentication) {
+        if (request == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "缺少请求体");
+        }
+        return directService.send(requireOperator(authentication), request);
     }
 
     /** 撤回一封未领取的邮件（{@code outboxId} = 受理行 id）。 */

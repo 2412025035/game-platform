@@ -1,6 +1,5 @@
 package com.zyd.game.gameserver.user.account;
 
-import java.util.LinkedHashMap;
 import java.util.Map;
 
 import com.zyd.game.gameserver.constant.IdGeneratorNames;
@@ -17,6 +16,7 @@ import com.zyd.game.rpc.peer.PeerCallHandler;
 import com.zyd.game.rpc.peer.PeerCallRejectedException;
 import com.zyd.game.rpc.peer.contract.PeerBindings;
 import com.zyd.game.gameserver.peer.PeerOperations;
+import com.zyd.game.gameserver.peer.TokenGuard;
 
 /**
  * <b>入站操作 {@code account.resolveOrCreate}</b>：渠道身份 → 账号 id。
@@ -56,24 +56,9 @@ public final class PeerAccountResolveOperation {
     }
 
     static Map<String, PeerCallHandler> bind(String expectedToken) {
-        String token = expectedToken == null ? "" : expectedToken.trim();
         Map<String, PeerCallHandler> handlers = PeerBindings.bind(AccountContract.class,
                 new ResolveService(), AccountCalls.accountCodecs());
-        if (token.isEmpty()) {
-            return handlers;
-        }
-        Map<String, PeerCallHandler> guarded = new LinkedHashMap<>();
-        for (Map.Entry<String, PeerCallHandler> entry : handlers.entrySet()) {
-            PeerCallHandler delegate = entry.getValue();
-            guarded.put(entry.getKey(), call -> {
-                if (!token.equals(call.contextOrEmpty("token"))) {
-                    throw new PeerCallRejectedException("BAD_TOKEN",
-                            "口令不匹配：account.resolveOrCreate 只接受配置里 token 一致的对端");
-                }
-                return delegate.handle(call);
-            });
-        }
-        return guarded;
+        return TokenGuard.guard(handlers, expectedToken);
     }
 
     /** 契约实现（包内可见，用例可直接构造）。 */

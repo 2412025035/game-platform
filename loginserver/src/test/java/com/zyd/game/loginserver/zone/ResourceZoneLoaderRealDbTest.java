@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Test;
 import com.zyd.game.jdbc.DriverManagerDataSource;
 import com.zyd.game.loginserver.LoginProperties;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -57,7 +58,8 @@ class ResourceZoneLoaderRealDbTest {
 
     @Test
     void readsTheRealDirectory() {
-        List<LoginProperties.Zone> zones = loader.load(System.currentTimeMillis());
+        LoadedZones snapshot = loader.loadSnapshot(System.currentTimeMillis());
+        List<LoginProperties.Zone> zones = snapshot.zones();
 
         assertFalse(zones.isEmpty(), "真实资源库的 zoneconfig 不应为空（为空说明连错库或表被清空）");
         for (LoginProperties.Zone zone : zones) {
@@ -69,9 +71,33 @@ class ResourceZoneLoaderRealDbTest {
             } else {
                 assertTrue(zone.hostPort().contains(":"), "地址必须是 host:port：" + zone);
             }
+            if (zone.open()) {
+                assertTrue(zone.peer() != null && zone.peer().contains(":"),
+                        "可登录区服必须配置 nodeconfig.PeerHostPort：" + zone);
+            }
+        }
+        for (ZoneRoute route : snapshot.routes().values()) {
+            assertTrue(route.zoneUnitId() > 0, "路由目标单元必须为正：" + route);
+            assertFalse(route.peerMissing(), "资源库路由缺 PeerHostPort：" + route);
+            assertTrue(route.peer().contains(":"), "peer 必须是 host:port：" + route);
         }
         // 目录不变量（zoneId 唯一、合服单元自洽）已由 ZoneDirectorySnapshot 在 load 内部校验，
         // 能走到这里说明它们成立。
+    }
+
+    @Test
+    void configuredMergeRouteCanBeVerifiedAgainstRealSchema() {
+        String oldZone = System.getProperty("login.it.old-zone-id");
+        String expectedUnit = System.getProperty("login.it.expected-unit-id");
+        String expectedPeer = System.getProperty("login.it.expected-peer");
+        Assumptions.assumeTrue(oldZone != null && expectedUnit != null && expectedPeer != null,
+                "未提供 login.it.old-zone-id/expected-unit-id/expected-peer，跳过指定合服路由断言");
+
+        ZoneRoute route = loader.loadSnapshot(System.currentTimeMillis())
+                .route(Integer.parseInt(oldZone))
+                .orElseThrow(() -> new AssertionError("合服老区没有路由：" + oldZone));
+        assertEquals(Integer.parseInt(expectedUnit), route.zoneUnitId());
+        assertEquals(expectedPeer, route.peer());
     }
 
     @Test

@@ -94,6 +94,8 @@ public final class PlatformWriteModes {
                 WriteSemantics.APPEND, 0L,
                 "读表刷库记录：每张表一行，只追加；与数据刷新不是同一个事务，所以写失败要单独告警");
         immediate("user_mail_outbox", "GM 发信 outbox：状态机会更新同一行，跨进程可见");
+        immediate("mail_broadcast", "全服邮件模板：GM 发布/停止后 mainserver 立刻要读到");
+        immediate("mail_broadcast_zone", "全服邮件冻结的原始区范围：读路径每次判定都依赖");
 
         // 20-player-schema：玩家资产与邮箱。
         TableWritePolicy.registerIfAbsent("user_item", WriteMode.SNAPSHOT,
@@ -106,6 +108,8 @@ public final class PlatformWriteModes {
                 WriteSemantics.APPEND, 10_000L,
                 "命令判重：只追加，靠主键幂等；判重读内存+库");
         immediate("user_mail", "玩家邮箱：跨进程按 id 查、领取标记必须立刻可见");
+        immediate("user_mail_seq", "玩家邮箱持久发号：CAS 取号必须立即对其他写者可见");
+        immediate("mail_broadcast_state", "全服邮件已读/领取状态：条件更新必须立刻可见");
     }
 
     private static void immediate(String table, String reason) {

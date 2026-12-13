@@ -25,7 +25,8 @@ import com.zyd.game.rpc.usercall.UserCallContract;
 
 /**
  * {@code user.call.kickOut} 入站处理器的四条口径：<b>在线才踢、不在要显式回 USER_OFFLINE、
- * 同一 requestId 不执行两次、重试重放第一次的结论（而不是笼统的 DUPLICATE）</b>。
+ * 同一 requestId 不执行两次、重试重放第一次的结论（而不是笼统的 DUPLICATE）、
+ * 同一 requestId 换了内容明确拒绝</b>。
  *
  * <h2>为什么走完整的「契约 → 处理器 → 编解码」链路</h2>
  * 只测 {@link PeerKickOutOperation.KickOutService} 会漏掉两件最容易错的事：
@@ -127,6 +128,22 @@ public class PeerKickOutOperationTest {
                 KickOutReply.USER_OFFLINE, second.reason());
         assertFalse(second.kicked());
         assertEquals("结论已定案，第二次不必再调目标", 1, target.calls);
+    }
+
+    @Test
+    public void sameRequestIdWithAnotherUserIsNeitherExecutedNorReplayed() {
+        RecordingTarget target = new RecordingTarget();
+        target.online = false;
+        PeerCallHandler handler = handler(target);
+
+        KickOutReply first = call(handler, new KickOutRequest(1007L, "提示", "shared-id"));
+        KickOutReply other = call(handler, new KickOutRequest(9999L, "提示", "shared-id"));
+
+        assertEquals("第一次：这个人不在本进程", KickOutReply.USER_OFFLINE, first.reason());
+        assertFalse(other.kicked());
+        assertEquals("同一个 requestId 换了用户：不是重试，既不执行，也不能把「不在线」回给它",
+                KickOutReply.REQUEST_ID_CONFLICT, other.reason());
+        assertEquals("只有第一个用户被处理过", 1, target.calls);
     }
 
     @Test

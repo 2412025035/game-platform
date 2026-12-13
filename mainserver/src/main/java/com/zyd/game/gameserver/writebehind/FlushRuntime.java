@@ -9,8 +9,8 @@ import com.zyd.game.misc.writebehind.FlushRegistry;
  * <b>刷库注册表的进程级持有者</b>：启动期装、关闭期拆；{@code print_info} 与 {@code reload_config}
  * 通过它读状态。
  *
- * <p><b>为什么要有这个类</b>：注册表由组合根（{@code EngineRuntimeExtension}）建，
- * 而管理命令在完全另一个包（{@code admin}）。让管理命令去认识组合根的内部字段，
+ * <p><b>为什么要有这个类</b>：注册表由 {@code ItemStoreExtension} 建，
+ * 而管理命令在完全另一个包（{@code admin}）。让管理命令去认识物品扩展的内部字段，
  * 会把「谁负责装配」与「谁负责查询」混在一起；这里只暴露一个只读入口。
  *
  * <p><b>为什么未安装时返回空而不是抛</b>：管理命令在任何时刻都可能被调到（包括启动早期、
@@ -39,7 +39,7 @@ public final class FlushRuntime {
         }
         if (registry != null) {
             throw new IllegalStateException("<FlushRuntime> 已经安装过：刷库注册表是进程级单例，"
-                    + "重复安装说明有人绕过了 EngineRuntimeExtension 的生命周期");
+                    + "重复安装说明有人绕过了 ItemStoreExtension 的生命周期");
         }
         registry = value;
     }

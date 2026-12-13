@@ -752,7 +752,9 @@ classpath 用
 **第 ③ 步实际删了什么**（2026-11-16，`mainserver/src/main/java` 的 pjc5 import 64 行 → **1 行**）：
 
 - `user/MyRequestExecutor`、`user/job/*` 里除 `LocalUserJob` / `LocalUserJob4User` /
-  `SimpleCannotDropLocalUserJob` / `SessionHelper` 之外的整块（worker 服务、本地消费、RMI 注册门面、监控埋点）；
+  `SimpleCannotDropLocalUserJob` / `SessionHelper` 之外的整块（worker 服务、本地消费、RMI 注册门面、监控埋点）
+  （其中 `LocalUserJob` 一组三个类已于 2026-12-13 删除：它们的「可丢 / 不可丢」标记已无读取方，
+  见 `docs/rpc04-task-contract-design-2026-11-23.md` §9.3 的 P1）；
 - 假人登录四件套（`GlobalFake...` / `LocalFake...` / `AbstractFake...` / `UserLoginParam4Fake`）
   与 `DefaultJobSessionIdentifier` / `LocalUserSerializableJob4CloseSession`；
 - `rmi` 整包（`RMIProvider` / `RemoteZoneEventService` / `RemoteZoneEventRMIServiceImpl`）；

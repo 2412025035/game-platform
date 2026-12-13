@@ -121,7 +121,7 @@ public class ZoneOpenDayScheduler {
 
         private void notifyZoneOpenDayChange(int zoneOpenDays) {
             zoneUnit.getOnlineUsers().forEach(user ->
-                    UserService.instance.runIfOnline(user.getId(), zoneUnit.getOnlineUserGetter(),
+                    UserService.instance.runIfOnlineInZoneUnit(user.getId(), zoneUnit,
                             user1 -> EventBus.COMMON_SYN.post(new ZoneOpenDaysChangeEvent(user1,zoneOpenDays))));
         }
     }

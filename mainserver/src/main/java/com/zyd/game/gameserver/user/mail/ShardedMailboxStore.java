@@ -94,6 +94,12 @@ public final class ShardedMailboxStore implements MailboxStore {
     }
 
     @Override
+    public boolean claim(Mail mail, long nowMs) {
+        Objects.requireNonNull(mail, "mail");
+        return shardOf(mail.userId()).store().claim(mail, nowMs);
+    }
+
+    @Override
     @Deprecated
     public boolean withdraw(long mailId, long nowMs) {
         throw unsupported("withdraw(long mailId, long nowMs)");

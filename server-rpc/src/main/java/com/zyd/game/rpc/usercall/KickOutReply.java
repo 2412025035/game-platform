@@ -8,7 +8,7 @@ package com.zyd.game.rpc.usercall;
  *
  * @param kicked 是否真的把该用户的会话踢下线（{@code false} 时看 {@code reason}）
  * @param reason 机器可读原因（{@code OK} / {@code USER_OFFLINE} / {@code DUPLICATE} /
- *               {@code EXECUTION_FAILED} / 自定义）
+ *               {@code EXECUTION_FAILED} / {@code REQUEST_ID_CONFLICT} / 自定义）
  */
 public record KickOutReply(boolean kicked, String reason) {
 
@@ -34,6 +34,14 @@ public record KickOutReply(boolean kicked, String reason) {
      */
     public static final String EXECUTION_FAILED = "EXECUTION_FAILED";
 
+    /**
+     * 同一 {@code requestId} 配了<b>不同的请求内容</b>（例如换了目标用户）：既没有执行，也没有重放结论。
+     *
+     * <p>它几乎总是说明调用方的幂等键生成有误（一批操作共用了同一个 id）。调用方要为不同的内容
+     * 换一个新的 {@code requestId}；原样重发只会一直得到这个结论。
+     */
+    public static final String REQUEST_ID_CONFLICT = "REQUEST_ID_CONFLICT";
+
     public KickOutReply {
         if (reason == null || reason.isBlank()) {
             throw new IllegalArgumentException("reason 不能为空（调用方按它决定动作）");
@@ -54,5 +62,9 @@ public record KickOutReply(boolean kicked, String reason) {
 
     public static KickOutReply executionFailed() {
         return new KickOutReply(false, EXECUTION_FAILED);
+    }
+
+    public static KickOutReply requestIdConflict() {
+        return new KickOutReply(false, REQUEST_ID_CONFLICT);
     }
 }

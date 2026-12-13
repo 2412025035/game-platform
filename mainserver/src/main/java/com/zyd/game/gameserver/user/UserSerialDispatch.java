@@ -1,6 +1,9 @@
 package com.zyd.game.gameserver.user;
 
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
+import java.util.function.Function;
+import java.util.Objects;
 
 import com.zyd.game.engine.api.SessionRequestExecutor;
 import com.zyd.game.gameserver.constant.ResultConst;
@@ -63,6 +66,31 @@ public final class UserSerialDispatch {
         MainLogger.userLog.warn("<UserSerialDispatch> 没有可用的投递通道，工作未投出：userId={} laneInstalled={}",
                 userId, lane != null);
         return ResultConst.EXCEPTION;
+    }
+
+    /**
+     * 投给该用户的串行上下文，<b>执行时</b>再确认玩家仍在线：已下线就什么都不做（不抛异常）。
+     *
+     * <p><b>为什么在执行时再确认</b>：投递与执行之间玩家可能已经注销。定时广播这类动作对此无事可做，
+     * 把「正常下线」抛成异常，只会在执行线程的通用异常处理里留下一条看不出问题的堆栈。
+     *
+     * <p><b>不预检查</b>：是否在线只以执行时的结果为准；投递前多查一次，只会多一个随后会变的答案。
+     *
+     * @param userId            用户
+     * @param onlineUserGetter  按 userId 取在线玩家，取不到返回 {@code null}（必须线程安全）
+     * @param work              对仍在线的玩家执行的工作
+     * @return {@link ResultConst#SUCCESS} = 已投出（不保证已执行，也不保证执行时玩家仍在线）；其它 = 没投出去
+     */
+    public static ResultConst postIfStillOnline(long userId, Function<Long, User> onlineUserGetter,
+                                                Consumer<User> work) {
+        Objects.requireNonNull(onlineUserGetter, "onlineUserGetter");
+        Objects.requireNonNull(work, "work");
+        return post(userId, () -> {
+            User user = onlineUserGetter.apply(userId);
+            if (user != null) {
+                work.accept(user);
+            }
+        });
     }
 
     /**

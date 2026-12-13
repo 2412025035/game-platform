@@ -9,7 +9,9 @@
  *   <li>{@code UserCallContract} —— 操作名与载荷形状（{@code @PeerContract}）；</li>
  *   <li>{@code KickOutCodec} —— 手写二进制编解码（线格式就是这段代码，改它必须改版本号）；</li>
  *   <li>{@code RequestIdDedup} —— {@code requestId} 去重表（容量 64 FIFO）：占位 → 执行 → 记录结论，
- *       重试重放<b>第一次的结论</b>（成功或不在线），只有仍在执行中才回 {@code DUPLICATE}。</li>
+ *       重试重放<b>第一次的结论</b>（成功或不在线），只有仍在执行中才回 {@code DUPLICATE}；
+ *       记录同时绑定<b>请求内容的指纹</b>，同一 {@code requestId} 配了不同内容回 {@code REQUEST_ID_CONFLICT}
+ *       （不执行、不重放）。</li>
  * </ul>
  *
  * <p><b>不在这里做的事</b>（否则本包会变成业务模块）：谁处理、怎么路由、踢人怎么实现 ——

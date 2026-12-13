@@ -120,6 +120,11 @@ public interface MailboxStore {
      */
     boolean claim(long mailId, long userId, long nowMs);
 
+    /** 用已读出的邮件领取：保留数据库中的稳定 ClaimCommandId，旧行回退旧格式。 */
+    default boolean claim(Mail mail, long nowMs) {
+        return claim(mail.mailId(), mail.userId(), nowMs);
+    }
+
     /**
      * 撤回（不带收件人，<b>已废弃</b>）。
      *

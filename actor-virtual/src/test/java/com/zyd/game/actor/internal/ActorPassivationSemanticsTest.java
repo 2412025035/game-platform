@@ -279,9 +279,10 @@ public class ActorPassivationSemanticsTest {
             Object mailbox = ActorRuntimeTestSupport.mailboxMapOf(runtime).get(actorId);
             assertNotNull("邮箱应已创建", mailbox);
 
-            // 投递 passivation；它进入 onPassivate 后阻塞，保证随后那条业务消息排在它「之后」。
-            assertTrue("首次最终 passivation 应被投递",
-                    ActorRuntimeTestSupport.requestShutdownPassivation(mailbox));
+            // 初始化任务的 latch 在任务体内归零，running 可能尚未完成时间片收尾；
+            // 生产补投循环遇到这个窗口会稍后重试，这里按同样语义等待，而不是要求第一次调用必然入队。
+            assertTrue("首次最终 passivation 应被投递", waitUntil(
+                    () -> ActorRuntimeTestSupport.requestShutdownPassivation(mailbox), 10L));
             assertTrue("passivation 应进入 onPassivate", passivationEntered.await(10, TimeUnit.SECONDS));
 
             // 此时 passivation 正在执行、队列为空：投一条业务消息排在它之后（同 actor 串行保证先 passivation 后消息）。

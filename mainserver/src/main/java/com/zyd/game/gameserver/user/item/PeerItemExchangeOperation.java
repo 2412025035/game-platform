@@ -1,11 +1,11 @@
 package com.zyd.game.gameserver.user.item;
 
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
 import com.zyd.game.gameserver.peer.PeerOperations;
+import com.zyd.game.gameserver.peer.TokenGuard;
 import com.zyd.game.misc.item.Item;
 import com.zyd.game.misc.item.ItemResult;
 import com.zyd.game.misc.item.ItemType;
@@ -57,24 +57,9 @@ public final class PeerItemExchangeOperation {
     /** 用例入口：注入写闸门，避免依赖 UserService / Actor / 归属运行时。 */
     static Map<String, PeerCallHandler> bind(ServiceLookup lookup, String expectedToken,
                                              UserItemWriteGate gate) {
-        String token = expectedToken == null ? "" : expectedToken.trim();
         Map<String, PeerCallHandler> handlers = PeerBindings.bind(UserItemExchangeContract.class,
                 new ExchangeService(lookup, gate), UserItemCalls.exchangeCodecs());
-        if (token.isEmpty()) {
-            return handlers;
-        }
-        Map<String, PeerCallHandler> guarded = new LinkedHashMap<>();
-        for (Map.Entry<String, PeerCallHandler> entry : handlers.entrySet()) {
-            PeerCallHandler delegate = entry.getValue();
-            guarded.put(entry.getKey(), call -> {
-                if (!token.equals(call.contextOrEmpty("token"))) {
-                    throw new PeerCallRejectedException("BAD_TOKEN",
-                            "口令不匹配：" + entry.getKey() + " 只接受配置里 token 一致的对端");
-                }
-                return delegate.handle(call);
-            });
-        }
-        return guarded;
+        return TokenGuard.guard(handlers, expectedToken);
     }
 
     static final class ExchangeService implements UserItemExchangeContract {

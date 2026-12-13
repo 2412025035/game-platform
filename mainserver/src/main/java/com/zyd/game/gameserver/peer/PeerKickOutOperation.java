@@ -1,11 +1,9 @@
 package com.zyd.game.gameserver.peer;
 
-import java.util.LinkedHashMap;
 import java.util.Map;
 
 import com.zyd.game.gameserver.log.MainLogger;
 import com.zyd.game.rpc.peer.PeerCallHandler;
-import com.zyd.game.rpc.peer.PeerCallRejectedException;
 import com.zyd.game.rpc.peer.contract.PeerBindings;
 import com.zyd.game.rpc.usercall.KickOutCodec;
 import com.zyd.game.rpc.usercall.KickOutReply;
@@ -27,7 +25,8 @@ import com.zyd.game.rpc.usercall.UserCallContract;
  *   <li><b>{@code requestId} 去重记的是「结论」而不是「见过」</b>（{@link RequestIdDedup}，容量 64 FIFO）：
  *       重试拿到第一次的结论 —— 第一次是 {@code USER_OFFLINE}，重试仍是 {@code USER_OFFLINE}；
  *       第一次真的踢了，重试仍是 {@code OK}。只有<b>还在执行中</b>才回 {@code DUPLICATE}
- *       （那是「尚未定案」，调用方不能当成功）；</li>
+ *       （那是「尚未定案」，调用方不能当成功）；同一个 {@code requestId} 配了<b>不同内容</b>（换了用户或提示）
+ *       回 {@code REQUEST_ID_CONFLICT}，既不执行也不重放第一次的结论；</li>
  *   <li><b>先占用再去执行</b>：反过来的话「执行成功、应答丢失」的重试会再执行一次。
  *       执行抛异常时记为 {@code EXECUTION_FAILED} 并原样抛出：结果未知，重试也不再重放执行
  *       （at-most-once；要重来必须换 {@code requestId}）。</li>
@@ -66,7 +65,7 @@ public final class PeerKickOutOperation {
     /**
      * 登记入站操作，不校验口令。
      *
-     * @param target 踢人动作（生产实现见 {@code EngineRuntimeExtension}）
+     * @param target 踢人动作（生产实现见 {@code PeerExtension}）
      */
     public static void register(Target target) {
         register(target, "");
@@ -83,7 +82,7 @@ public final class PeerKickOutOperation {
      * <p><b>不匹配时回 {@code REJECTED/BAD_TOKEN}</b>，不是静默成功、也不是 {@code FAILED}：
      * 前者会让运维以为踢成功了，后者会被调用方当成「对端坏了」去重试 —— 而重试永远不会成功。
      *
-     * @param target        踢人动作（生产实现见 {@code EngineRuntimeExtension}）
+     * @param target        踢人动作（生产实现见 {@code PeerExtension}）
      * @param expectedToken 期望口令；空串 = 不校验
      */
     public static void register(Target target, String expectedToken) {
@@ -96,25 +95,10 @@ public final class PeerKickOutOperation {
 
     /** 绑定出处理器表（包内可见：用例要能测口令，而不碰进程级的 {@link PeerOperations}）。 */
     static Map<String, PeerCallHandler> bind(Target target, String expectedToken) {
-        String token = expectedToken == null ? "" : expectedToken.trim();
         Map<String, PeerCallHandler> handlers = PeerBindings.bind(UserCallContract.class,
                 new KickOutService(target, new RequestIdDedup()),
                 Map.of(METHOD_KICK_OUT, new KickOutCodec()));
-        if (token.isEmpty()) {
-            return handlers;
-        }
-        Map<String, PeerCallHandler> guarded = new LinkedHashMap<String, PeerCallHandler>();
-        for (Map.Entry<String, PeerCallHandler> entry : handlers.entrySet()) {
-            PeerCallHandler delegate = entry.getValue();
-            guarded.put(entry.getKey(), call -> {
-                if (!token.equals(call.contextOrEmpty("token"))) {
-                    throw new PeerCallRejectedException("BAD_TOKEN",
-                            "口令不匹配：user.call.kickOut 只接受配置里 token 一致的对端");
-                }
-                return delegate.handle(call);
-            });
-        }
-        return guarded;
+        return TokenGuard.guard(handlers, expectedToken);
     }
 
     /** 契约实现：去重 → 踢人 → 结论。包内可见，用例可直接构造（不必起 gRPC）。 */
@@ -132,38 +116,53 @@ public final class PeerKickOutOperation {
         @Override
         public KickOutReply kickOut(KickOutRequest request) {
             String requestId = request.requestId();
-            String concluded = dedup.completedOutcome(requestId);
-            if (concluded != null) {
+            String fingerprint = request.contentFingerprint();
+            long evictionsBefore = dedup.evictions();
+            RequestIdDedup.Attempt attempt = dedup.begin(requestId, fingerprint);
+            if (dedup.evictions() != evictionsBefore) {
+                // 并发请求也可能刚好挤掉了一条：这里只作提示，说明重试窗口正在被新请求挤占。
+                MainLogger.defaultLog.warn("<PeerKickOutOperation> 去重表发生淘汰（累计 {} 条）："
+                        + "被淘汰的 requestId 再来会被当成第一次执行", dedup.evictions());
+            }
+            if (attempt.verdict() == RequestIdDedup.Verdict.REPLAY) {
                 // 已经定案：**重放第一次的结论**。回笼统的 DUPLICATE 会让「第一次不在线」的重试
                 // 被调用方误读成「做过了」，那是把人没被踢报成成功。
+                String concluded = attempt.outcome();
                 MainLogger.defaultLog.info("<PeerKickOutOperation> user.call.kickOut requestId={} 重复投递，"
                         + "重放原结论：userId={} reason={}", requestId, request.userId(), concluded);
                 return new KickOutReply(KickOutReply.OK.equals(concluded), concluded);
             }
-            if (!dedup.tryBegin(requestId)) {
+            if (attempt.verdict() == RequestIdDedup.Verdict.IN_PROGRESS) {
                 // 还在执行中：既不能执行第二次，也不能报成功 —— 结论尚未定案。
                 MainLogger.defaultLog.warn("<PeerKickOutOperation> user.call.kickOut requestId={} 仍在执行中，"
                         + "本次既不执行也不报成功：userId={}", requestId, request.userId());
                 return KickOutReply.duplicate();
+            }
+            if (attempt.verdict() == RequestIdDedup.Verdict.CONFLICT) {
+                // 同一个 requestId 配了不同的内容：这不是重试，不能执行，也不能把第一次的结论回给它
+                // （「用户 A 不在线」会被回给用户 B 的请求）。多半是调用方的幂等键生成有误。
+                MainLogger.defaultLog.warn("<PeerKickOutOperation> user.call.kickOut requestId={} 与之前的请求"
+                        + "内容不同（按调用方错误拒绝，未执行）：userId={}", requestId, request.userId());
+                return KickOutReply.requestIdConflict();
             }
             boolean kicked;
             try {
                 kicked = target.kickOut(request.userId(), request.prompt());
             } catch (RuntimeException e) {
                 // 异常可能发生在副作用之后：记为终态，重试不再重放执行（at-most-once）。
-                dedup.complete(requestId, KickOutReply.EXECUTION_FAILED);
+                dedup.complete(requestId, fingerprint, KickOutReply.EXECUTION_FAILED);
                 MainLogger.defaultLog.error("<PeerKickOutOperation> user.call.kickOut requestId={} 执行抛异常，"
                         + "记为 EXECUTION_FAILED（重试不会重放执行）：userId={}", requestId, request.userId(), e);
                 throw e;
             }
             if (!kicked) {
                 // 不在本进程是**正常结论**：调用方据此去问别的服，或回 GM「这个人不在线」。
-                dedup.complete(requestId, KickOutReply.USER_OFFLINE);
+                dedup.complete(requestId, fingerprint, KickOutReply.USER_OFFLINE);
                 MainLogger.defaultLog.info("<PeerKickOutOperation> user.call.kickOut requestId={} 目标用户不在本进程："
                         + "userId={}（回 USER_OFFLINE）", requestId, request.userId());
                 return KickOutReply.userOffline();
             }
-            dedup.complete(requestId, KickOutReply.OK);
+            dedup.complete(requestId, fingerprint, KickOutReply.OK);
             MainLogger.defaultLog.info("<PeerKickOutOperation> user.call.kickOut requestId={} 已踢下线：userId={}",
                     requestId, request.userId());
             return KickOutReply.ok();

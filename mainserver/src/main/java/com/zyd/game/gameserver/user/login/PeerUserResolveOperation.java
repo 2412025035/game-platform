@@ -1,6 +1,5 @@
 package com.zyd.game.gameserver.user.login;
 
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -8,6 +7,7 @@ import com.zyd.game.base.util.Collects;
 import com.zyd.game.gameserver.id.ZoneUserIdAllocator;
 import com.zyd.game.gameserver.log.MainLogger;
 import com.zyd.game.gameserver.peer.PeerOperations;
+import com.zyd.game.gameserver.peer.TokenGuard;
 import com.zyd.game.gameserver.user.AccountDAO;
 import com.zyd.game.gameserver.user.UserDAO;
 import com.zyd.game.gameserver.user.UserData;
@@ -42,24 +42,9 @@ public final class PeerUserResolveOperation {
     }
 
     static Map<String, PeerCallHandler> bind(String expectedToken) {
-        String token = expectedToken == null ? "" : expectedToken.trim();
         Map<String, PeerCallHandler> handlers = PeerBindings.bind(UserResolveContract.class,
                 new ResolveService(), AccountCalls.userCodecs());
-        if (token.isEmpty()) {
-            return handlers;
-        }
-        Map<String, PeerCallHandler> guarded = new LinkedHashMap<>();
-        for (Map.Entry<String, PeerCallHandler> entry : handlers.entrySet()) {
-            PeerCallHandler delegate = entry.getValue();
-            guarded.put(entry.getKey(), call -> {
-                if (!token.equals(call.contextOrEmpty("token"))) {
-                    throw new PeerCallRejectedException("BAD_TOKEN",
-                            "口令不匹配：user.resolveOrCreate 只接受配置里 token 一致的对端");
-                }
-                return delegate.handle(call);
-            });
-        }
-        return guarded;
+        return TokenGuard.guard(handlers, expectedToken);
     }
 
     static final class ResolveService implements UserResolveContract {

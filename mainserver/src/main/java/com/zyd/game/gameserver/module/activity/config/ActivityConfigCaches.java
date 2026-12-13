@@ -27,8 +27,8 @@ import com.zyd.game.misc.gameplayconfig.JdbcGameplayConfigStore;
  * <h2>与 {@code ConfigCaches} 的分工</h2>
  * 两者是<b>同一个库（{@code platform_config}）的两个用途</b>，但启用与否互不影响：
  * 只关心其中一个的部署不该被迫配另一个。所以这里<b>独立</b>建连接、独立刷新、独立报状态。
- * 跨模块的「一起刷」「一起算指纹」由组合根（{@code AdminHandler_ReloadConfig} /
- * {@code EngineRuntimeExtension}）把两边拼起来，而不是让任意一方去认识另一方。
+ * 跨模块的「一起刷」「一起算指纹」由 {@code AdminHandler_ReloadConfig} /
+ * {@code PeerExtension} 把两边拼起来，而不是让任意一方去认识另一方。
  *
  * <h2>失败语义</h2>
  * 刷新失败<b>不换快照</b>（保留上一版继续服务），失败计数与最近原因留在各自的缓存里；

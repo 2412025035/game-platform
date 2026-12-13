@@ -14,9 +14,9 @@ import com.zyd.game.misc.storage.snapshot.SnapshotStore;
  *
  * <p><b>命令监听器 {@link MailListeners} 不在这里</b>：三条命令总要注册 —— 邮箱不可用时要回
  * {@code status=mailDisabled}，而不是让引擎报「cmd 映射不存在」（那看起来像配置错误）。
- * 监听器留在组合根（{@code EngineRuntimeExtension}，终态为 UserExtension）里注册，本扩展只装服务。
+ * 监听器由 {@code UserExtension} 注册，本扩展只装邮箱服务。
  *
- * <p><b>init 必须在物品装配之后</b>（yaml 中位于组合根之后即满足）：领取要发物品，
+ * <p><b>init 必须在物品装配之后</b>（yaml 中位于 {@code ItemStoreExtension} 之后即满足）：领取要发物品，
  * {@link MailboxService} 构造时捕获 {@link UserItemRuntime} 的写服务与余额快照的
  * {@code flushOwner}（跨模式提交屏障：先刷余额快照、再标已领）。
  *

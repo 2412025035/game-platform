@@ -73,6 +73,11 @@ public final class ResourceZoneDirectory implements ZoneDirectory {
         return current().route(zoneId);
     }
 
+    /** 包括只出现在合服记录里的老区：就绪检查不能只看当前展示列表。 */
+    public boolean allRoutesHavePeers() {
+        return current().routes().values().stream().noneMatch(ZoneRoute::peerMissing);
+    }
+
     private LoadedZones current() {
         LoadedZones cached = snapshot;
         long now = clock.getAsLong();

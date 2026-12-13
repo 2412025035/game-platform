@@ -21,7 +21,7 @@
  * </ul>
  * 这些是玩法/活动数据，不是游戏服基础配置。把它们留在本包会让公共配置包认识每个玩法，
  * 这正是拆分要消除的耦合。需要「一起刷 / 一起算指纹」的地方由组合根
- * （{@code AdminHandler_ReloadConfig} / {@code EngineRuntimeExtension}）把各模块拼起来。
+ * （{@code AdminHandler_ReloadConfig} / {@code PeerExtension}）把各模块拼起来。
  *
  * <p><b>为什么读配置不能走引擎</b>：这些键在第一段基础设施（资源库）就要用，
  * 而那时引擎还没起来 —— 走引擎会 NPE，且现象会被读成「引擎起不来」。

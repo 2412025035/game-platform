@@ -3,8 +3,6 @@ package com.zyd.game.gameserver.user.record;
 import com.zyd.game.base.util.Dates;
 import com.zyd.game.gameserver.constant.TimeScope;
 import com.zyd.game.gameserver.constant.UserPropKey;
-import com.zyd.game.gameserver.event.EventBus;
-import com.zyd.game.gameserver.event.user.UserOnlineSecondChangeEvent;
 import com.zyd.game.gameserver.scheduler.JobContext;
 import com.zyd.game.gameserver.scheduler.ScheduleType;
 import com.zyd.game.gameserver.user.User;
@@ -58,20 +56,6 @@ public class UserOnlineRecord {
 				AccountOnlineRecordDAO.increaseLoginCount(notTodayLoginAccountIdAndUserIdList, todayDate);
 			}
 		}, ScheduleType.AtFixedRate, delay, period, TimeUnit.MILLISECONDS, "UserOnlineRecord");
-	}
-
-	public static JobContext createJobContextForTotalOnlineSecond() {
-		return new JobContext(new Runnable() {
-			@Override
-			public void run() {
-				// 不直接获取User对象列表，因为有可能处理过程中，玩家就已经下线了
-				for (User onlineUser : UserService.instance.getOnlineUsers()) {
-					UserService.instance.runIfOnline(onlineUser.getId(), user -> {
-						EventBus.COMMON_SYN.post(new UserOnlineSecondChangeEvent(onlineUser));
-					});
-				}
-			}
-		}, ScheduleType.AtFixedRate, 0, 60, TimeUnit.SECONDS, "UserTotalOnlineRecord");
 	}
 
 	public static UserOnlineRecord getUserOnlineRecord(User user) {

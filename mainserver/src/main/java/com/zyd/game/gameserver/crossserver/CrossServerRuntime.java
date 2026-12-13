@@ -8,7 +8,7 @@ import java.util.concurrent.ConcurrentHashMap;
 /**
  * <b>本进程里那些跨服网关的登记处</b>：给业务与排障命令一个稳定的取用点。
  *
- * <p><b>为什么需要它</b>：网关由 {@code EngineRuntimeExtension} 在引擎生命周期里创建，而使用者
+ * <p><b>为什么需要它</b>：网关由 {@code CrossServerGatewayExtension} 在引擎生命周期里创建，而使用者
  * （管理命令的处理器是 {@code AdminCommandDispatcher.HANDLERS} 里的一次性实例；业务处理器也在别的包里）
  * 拿不到那个扩展实例 —— {@code ServerContext} 只有注册监听器的方法，<b>没有「按类型取扩展」</b>
  * （2026-11-09 核对 {@code engine-api} 的 {@code ServerContext}）。所以「一个静态登记点」是当前唯一
@@ -24,7 +24,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * —— 与 {@code WarZoneRuntime.uninstall} 同一条理由。
  *
  * <p><b>它不负责关闭</b>：注销只是让使用者看不到；{@code close()} 仍由创建方
- * （{@code EngineRuntimeExtension}）调用，且顺序是「先注销再关闭」（关的过程中不该还有人往里发请求）。
+ * （{@code CrossServerGatewayExtension}）调用，且顺序是「先注销再关闭」（关的过程中不该还有人往里发请求）。
  *
  * <p><b>并发</b>：{@link ConcurrentHashMap} 的原子操作，无锁（本模块禁用 {@code synchronized}）。
  * 读取者要么看到网关、要么看到空，不会看到半个状态。

@@ -21,6 +21,8 @@ import com.zyd.game.engine.handler.admin.AdminResultCode;
 import com.zyd.game.gameserver.peer.UserCallDispatcher;
 import com.zyd.game.gameserver.peer.UserCallRouter;
 import com.zyd.game.gameserver.peer.ZoneUserCallRouter;
+import com.zyd.game.rpc.peer.PeerResult;
+import com.zyd.game.rpc.usercall.KickOutCodec;
 import com.zyd.game.rpc.usercall.KickOutReply;
 import com.zyd.game.rpc.usercall.KickOutRequest;
 
@@ -42,6 +44,13 @@ import com.zyd.game.rpc.usercall.KickOutRequest;
  */
 public class AdminHandler_KickOutUserTest {
 
+    private static final KickOutCodec CODEC = new KickOutCodec();
+
+    /** 假对端：按线格式把应答编码，走的是与生产相同的「编解码 → 投递器解码」路径。 */
+    private static PeerResult encoded(KickOutReply reply) {
+        return PeerResult.of(CODEC.encodeReply(reply));
+    }
+
     @Test
     public void shouldBeRegisteredInTheDispatcherTable() {
         assertTrue("命令必须真的注册进表里（漏掉一行 put 的表现是 GM 敲命令回 UNSUPPORTED）",
@@ -60,9 +69,9 @@ public class AdminHandler_KickOutUserTest {
                     return false;
                 },
                 userId -> List.of("p1:1"),
-                (peer, request) -> {
+                (peer, call, requestPayload) -> {
                     fail("all/* 不能扇出到对端");
-                    return KickOutReply.ok();
+                    return encoded(KickOutReply.ok());
                 }));
 
         handler.handleEvent(event("*"));
@@ -81,7 +90,10 @@ public class AdminHandler_KickOutUserTest {
         handler.dispatcher = Optional.of(new UserCallDispatcher(
                 (userId, prompt) -> false,
                 userId -> List.of("p1:1"),
-                (peer, request) -> request.userId() == 100L ? KickOutReply.userOffline() : KickOutReply.ok()));
+                (peer, call, requestPayload) -> {
+                    KickOutRequest request = (KickOutRequest) CODEC.decodeRequest(requestPayload)[0];
+                    return encoded(request.userId() == 100L ? KickOutReply.userOffline() : KickOutReply.ok());
+                }));
 
         handler.handleEvent(event("100,200"));
 
@@ -101,7 +113,7 @@ public class AdminHandler_KickOutUserTest {
         handler.dispatcher = Optional.of(new UserCallDispatcher(
                 (userId, prompt) -> false,
                 userId -> List.of("p1:1"),
-                (peer, request) -> {
+                (peer, call, requestPayload) -> {
                     throw new IllegalStateException("transport=DEADLINE_EXCEEDED");
                 }));
 
@@ -123,9 +135,9 @@ public class AdminHandler_KickOutUserTest {
                     throw new UserCallRouter.NoRouteException(ZoneUserCallRouter.REASON_NO_ROUTE,
                             "zoneId=77 没有配对端");
                 },
-                (peer, request) -> {
+                (peer, call, requestPayload) -> {
                     fail("路由失败时不该去问任何对端");
-                    return KickOutReply.ok();
+                    return encoded(KickOutReply.ok());
                 }));
 
         handler.handleEvent(event("500"));
@@ -144,9 +156,9 @@ public class AdminHandler_KickOutUserTest {
         handler.dispatcher = Optional.of(new UserCallDispatcher(
                 (userId, prompt) -> false,
                 userId -> List.of("p1:1"),
-                (peer, request) -> {
-                    requestIds.add(request.requestId());
-                    return KickOutReply.ok();
+                (peer, call, requestPayload) -> {
+                    requestIds.add(call.requestId());
+                    return encoded(KickOutReply.ok());
                 }));
 
         handler.handleEvent(event("100,200"));

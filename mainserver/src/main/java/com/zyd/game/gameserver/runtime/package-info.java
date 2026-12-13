@@ -1,21 +1,20 @@
 /**
- * <b>引擎级组合根</b>：自有引擎上「整个进程要装什么」的地方。
+ * <b>历史兼容入口</b>：引擎扩展已按业务模块拆到各自包，进程扩展顺序由
+ * {@code mainserver-config/extension.yaml} 统一声明。
  *
- * <p><b>为什么单独一个包</b>（2026-11-09）：这个扩展原先叫 {@code EngineUserExtension} 且放在
- * {@code user} 包里，但它后来还要起战区模块（{@code warzone}）与跨服网关（{@code crossserver}）——
- * 那是<b>引擎级</b>的装配，不是 user 模块的一部分。放在 user 包下会让「进程装配」藏在某个业务模块里，
- * 读代码的人会以为它只服务登录。
- *
- * <p><b>分工</b>：
+ * <p>当前分工：
  * <ul>
- *   <li>本包：引擎扩展（生命周期、启动顺序、失败取舍）；</li>
- *   <li>{@code user}：{@code UserRuntime}（装端口 / 初始化模块）与 {@code UserCommandListeners}
- *       （四条用户命令）。包内实现仍然包内可见；</li>
- *   <li>{@code warzone} / {@code crossserver}：各自的组合根，本包只负责「何时 start / close」。</li>
+ *   <li>{@code user.UserExtension}：用户端口、命令 / 配置握手 / 邮箱监听器与会话关闭；</li>
+ *   <li>{@code item.ItemStoreExtension}、{@code placement.PlacementExtension}、
+ *       {@code mail.MailboxExtension}、{@code peer.PeerExtension}：物品、归属排空、邮箱与互调；</li>
+ *   <li>{@code warzone.WarZoneExtension}、{@code crossserver.CrossServerGatewayExtension} /
+ *       {@code CrossServerRouterGatewayExtension}：战区与跨服网关；</li>
+ *   <li>本包仅保留已废弃的 {@code EngineRuntimeExtension} 子类，兼容尚未更新的外部扩展清单。
+ *       新配置不要再使用它，也不要与 {@code UserExtension} 同时登记。</li>
  * </ul>
  *
- * <p><b>启动顺序</b>：user 端口与模块 → 用户命令监听器 → 战区模块 → 跨服网关。
- * 关闭严格逆序（先停跨服、再停战区、最后拆 user 模块）：反过来的话，
- * 刷新线程/网关可能在依赖已经拆掉之后还跑一轮。
+ * <p><b>启动 / 关闭顺序</b>：yaml 列表顺序即 init 顺序，destroy 严格逆序。物品先于邮箱 / 互调，
+ * 归属先于互调；关闭时先停入站与排空调度，再由物品扩展排空刷库，最后拆用户运行时。
+ * 修改顺序时必须同步 {@code ServerLauncherEngineConfigTest} 的随包清单守卫与 ops 探针。
  */
 package com.zyd.game.gameserver.runtime;

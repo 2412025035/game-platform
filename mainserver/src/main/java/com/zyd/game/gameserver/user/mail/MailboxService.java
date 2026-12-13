@@ -264,7 +264,7 @@ public final class MailboxService {
         }
         if (mail.attachments().isEmpty()) {
             // 无附件的邮件（只有 SYSTEM 允许）：领取 = 标上状态，没有物品可加。
-            store.claim(mailId, userId, nowMs);
+            store.claim(mail, nowMs);
             return ClaimResult.claimed(List.of());
         }
 
@@ -280,7 +280,7 @@ public final class MailboxService {
         durabilityBarrier.flushOwner(userId);
         // 物品已落库（本次新增，或判重重放）。这里标记失败也不影响正确性：
         // 邮件仍是未领取，玩家再点一次会被命令判重挡下，然后重新走到这里。
-        store.claim(mailId, userId, nowMs);
+        store.claim(mail, nowMs);
         return ClaimResult.claimed(mail.attachments());
     }
 

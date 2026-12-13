@@ -5,7 +5,6 @@ import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 
 import com.zyd.game.rpc.peer.contract.PeerMethodCodec;
 
@@ -30,20 +29,12 @@ public final class MailDeliverCodec implements PeerMethodCodec {
     /** 线格式版本；改字段必须 +1，且两端同时上线。 */
     public static final byte VERSION = 1;
 
-    static final int MAX_COMMAND_ID_BYTES = 256;
-
-    static final int MAX_MAIL_TYPE_BYTES = 32;
-
-    /** 与 DDL 的 {@code VARCHAR(64)} 对齐（UTF-8 最多 4 字节/字符）。 */
-    static final int MAX_TITLE_BYTES = 512;
-
-    /** 与 DDL 的 {@code VARCHAR(1024)} 对齐。 */
-    static final int MAX_BODY_BYTES = 4_096;
-
-    /** 附件是 TEXT（命令行工具与 GM 同款写法），给足余量但不无限。 */
-    static final int MAX_ATTACHMENTS_BYTES = 16_384;
-
-    static final int MAX_REASON_BYTES = 64;
+    static final int MAX_COMMAND_ID_BYTES = MailWire.MAX_COMMAND_ID_BYTES;
+    static final int MAX_MAIL_TYPE_BYTES = MailWire.MAX_MAIL_TYPE_BYTES;
+    static final int MAX_TITLE_BYTES = MailWire.MAX_TITLE_BYTES;
+    static final int MAX_BODY_BYTES = MailWire.MAX_BODY_BYTES;
+    static final int MAX_ATTACHMENTS_BYTES = MailWire.MAX_ATTACHMENTS_BYTES;
+    static final int MAX_REASON_BYTES = MailWire.MAX_REASON_BYTES;
 
     @Override
     public byte[] encodeRequest(Object[] arguments) {
@@ -55,11 +46,11 @@ public final class MailDeliverCodec implements PeerMethodCodec {
         try (DataOutputStream out = new DataOutputStream(buffer)) {
             out.writeByte(VERSION);
             out.writeLong(request.userId());
-            writeString(out, request.sourceCommandId(), MAX_COMMAND_ID_BYTES, "sourceCommandId");
-            writeString(out, request.mailType(), MAX_MAIL_TYPE_BYTES, "mailType");
-            writeString(out, request.title(), MAX_TITLE_BYTES, "title");
-            writeString(out, request.body(), MAX_BODY_BYTES, "body");
-            writeString(out, request.attachments(), MAX_ATTACHMENTS_BYTES, "attachments");
+            MailWire.writeString(out, request.sourceCommandId(), MAX_COMMAND_ID_BYTES, "sourceCommandId");
+            MailWire.writeString(out, request.mailType(), MAX_MAIL_TYPE_BYTES, "mailType");
+            MailWire.writeString(out, request.title(), MAX_TITLE_BYTES, "title");
+            MailWire.writeString(out, request.body(), MAX_BODY_BYTES, "body");
+            MailWire.writeString(out, request.attachments(), MAX_ATTACHMENTS_BYTES, "attachments");
             out.writeLong(request.expireAtMs());
         } catch (IOException e) {
             throw new IllegalStateException("编码邮件投递请求失败（内存流不该抛 IOException）", e);
@@ -75,13 +66,13 @@ public final class MailDeliverCodec implements PeerMethodCodec {
         try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(payload))) {
             requireVersion(in);
             long userId = in.readLong();
-            String sourceCommandId = readString(in, MAX_COMMAND_ID_BYTES, "sourceCommandId");
-            String mailType = readString(in, MAX_MAIL_TYPE_BYTES, "mailType");
-            String title = readString(in, MAX_TITLE_BYTES, "title");
-            String body = readString(in, MAX_BODY_BYTES, "body");
-            String attachments = readString(in, MAX_ATTACHMENTS_BYTES, "attachments");
+            String sourceCommandId = MailWire.readString(in, MAX_COMMAND_ID_BYTES, "sourceCommandId");
+            String mailType = MailWire.readString(in, MAX_MAIL_TYPE_BYTES, "mailType");
+            String title = MailWire.readString(in, MAX_TITLE_BYTES, "title");
+            String body = MailWire.readString(in, MAX_BODY_BYTES, "body");
+            String attachments = MailWire.readString(in, MAX_ATTACHMENTS_BYTES, "attachments");
             long expireAtMs = in.readLong();
-            requireNoTrailingBytes(in);
+            MailWire.requireNoTrailingBytes(in);
             return new Object[] {new MailDeliverRequest(userId, sourceCommandId, mailType, title, body,
                     attachments, expireAtMs)};
         } catch (IOException e) {
@@ -100,7 +91,7 @@ public final class MailDeliverCodec implements PeerMethodCodec {
             out.writeByte(VERSION);
             out.writeByte(reply.delivered() ? 1 : 0);
             out.writeLong(reply.mailId());
-            writeString(out, reply.reason(), MAX_REASON_BYTES, "reason");
+            MailWire.writeString(out, reply.reason(), MAX_REASON_BYTES, "reason");
         } catch (IOException e) {
             throw new IllegalStateException("编码邮件投递响应失败（内存流不该抛 IOException）", e);
         }
@@ -119,8 +110,8 @@ public final class MailDeliverCodec implements PeerMethodCodec {
                 throw new IllegalArgumentException("邮件投递响应的 delivered 只能是 0/1，实际：" + delivered);
             }
             long mailId = in.readLong();
-            String reason = readString(in, MAX_REASON_BYTES, "reason");
-            requireNoTrailingBytes(in);
+            String reason = MailWire.readString(in, MAX_REASON_BYTES, "reason");
+            MailWire.requireNoTrailingBytes(in);
             return new MailDeliverReply(delivered == 1, mailId, reason);
         } catch (IOException e) {
             throw new IllegalArgumentException("邮件投递响应载荷被截断：" + e.getMessage(), e);
@@ -132,34 +123,6 @@ public final class MailDeliverCodec implements PeerMethodCodec {
         if (version != VERSION) {
             throw new IllegalArgumentException("邮件投递载荷版本不支持：" + version + "（本端是 " + VERSION
                     + "；两端必须同时上线）");
-        }
-    }
-
-    private static void writeString(DataOutputStream out, String value, int maxBytes, String field)
-            throws IOException {
-        byte[] bytes = value.getBytes(StandardCharsets.UTF_8);
-        if (bytes.length > maxBytes) {
-            throw new IllegalArgumentException(field + " 的 UTF-8 字节数超上限：" + bytes.length + " > " + maxBytes);
-        }
-        out.writeInt(bytes.length);
-        out.write(bytes);
-    }
-
-    private static String readString(DataInputStream in, int maxBytes, String field) throws IOException {
-        int length = in.readInt();
-        if (length < 0 || length > maxBytes) {
-            throw new IllegalArgumentException(field + " 的长度非法：" + length + "（上限 " + maxBytes
-                    + "）；不校验就会让对端按一个伪造长度分配内存");
-        }
-        byte[] bytes = new byte[length];
-        in.readFully(bytes);
-        return new String(bytes, StandardCharsets.UTF_8);
-    }
-
-    private static void requireNoTrailingBytes(DataInputStream in) throws IOException {
-        if (in.available() > 0) {
-            throw new IllegalArgumentException("邮件投递载荷尾部还有 " + in.available()
-                    + " 字节未消费（两端版本不一致？）");
         }
     }
 }

@@ -48,7 +48,7 @@ public final class ItemStoreExtension extends Extension {
     /**
      * 关服排空的预算（毫秒）：8 秒，够扛住「库重启中」这类抖动的一部分，
      * 又不会把关服拖成分钟级；排空失败后还有 {@link FlushSpill} 兜底。
-     * <p><b>与 {@code EngineRuntimeExtension} 里的同名常量同值</b>：归属切换的 drain 也用这个预算。
+     * <p><b>与 {@code PlacementExtension} 里的同名常量同值</b>：归属切换的 drain 也用这个预算。
      */
     private static final long FLUSH_DRAIN_BUDGET_MS = 8_000L;
 

@@ -34,7 +34,7 @@ public interface PbResponseSender {
      */
     PbResponseSender NOT_INSTALLED = (cmd, message, target) -> {
         throw new IllegalStateException("<PbResponseSender> 回包出口尚未安装：组合根必须在启动期调 "
-                + "setPbResponseSender(...)（见 EngineRuntimeExtension）。cmd=" + cmd + " target=" + target);
+                + "setPbResponseSender(...)（由 UserExtension 经 UserRuntime 安装）。cmd=" + cmd + " target=" + target);
     };
 
     /**

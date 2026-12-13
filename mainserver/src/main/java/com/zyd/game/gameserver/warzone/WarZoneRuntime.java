@@ -7,7 +7,7 @@ import java.util.concurrent.atomic.AtomicReference;
 /**
  * <b>本进程里那个战区模块的登记处</b>：给管理命令（{@code warzone_status}）一个稳定的取用点。
  *
- * <p><b>为什么需要它</b>：模块由 {@code EngineRuntimeExtension} 在引擎生命周期里创建，
+ * <p><b>为什么需要它</b>：模块由 {@code WarZoneExtension} 在引擎生命周期里创建，
  * 而管理命令的处理器是<b>静态表里的一次性实例</b>（{@code AdminCommandDispatcher.HANDLERS}），
  * 两者之间没有构造期可传的引用。进程里同一个用途只有一个模块，所以「一个静态登记点」是符合事实的模型
  * —— 与仓库里 {@code UserHandler.instance} / {@code UserService.instance} 同一套路。

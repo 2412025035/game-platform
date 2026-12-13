@@ -32,7 +32,8 @@ import com.zyd.game.jdbc.RowMapper;
  *   <li>作用域形状：{@code db} → {@code [库组, 库别名]}；{@code dbGroup} → {@code [库组]}；
  *       {@code connPool} → {@code [物理库名, accountLevel, 库组]}；</li>
  *   <li>{@code connPool/connPoolProperties} 的<b>值是一个 confType 名</b>（默认 {@code connPool}），
- *       真正取属性时用它再查一次；</li>
+ *       真正取属性时用它再查一次；它和 {@code connPool/connPoolClassName} 本身不是池参数，
+ *       由本类从取出来的整段里取走（见 {@link #KEY_CONN_POOL_PROPERTIES}）；</li>
  *   <li>{@code url} 里的 {@code ${IP}} / {@code ${Port}} 用物理库定义替换；</li>
  *   <li>{@code accountLevel} 选 {@code PhysicalDbSource.AccountLevel1..3}（越界夹到 1..3）；</li>
  *   <li>口令在 {@code cipherPwd=true} 时用 {@link PwdCrypt} 解密（与外部同一算法，见 {@code PwdCryptTest}）。</li>
@@ -76,6 +77,19 @@ public final class ResourceDbConfigLoader {
      */
     public static final String DEFAULT_CONN_POOL_CLASS = "com.zyd.game.gameserver.db.runtime.C3P0ConnPool";
 
+    /**
+     * 资源库 {@code connPool} 段里两个<b>不是池参数</b>的键：一个是「用哪个连接池实现」的记录，
+     * 一个是「去哪一段取池参数」的指示。它们由本类取走，<b>不会</b>进入 {@link ConnPoolSpec#properties()}
+     * —— 建池层（{@code HikariPools}）只认 Hikari 的属性名，没有白名单。
+     *
+     * <p>以后在 {@code connPool} 段里新增「不是池参数」的键，照这两个的样子在这里取走。
+     */
+    static final String KEY_CONN_POOL_CLASS_NAME = "connPoolClassName";
+    static final String KEY_CONN_POOL_PROPERTIES = "connPoolProperties";
+
+    private static final Set<String> DIRECTIVE_KEYS = new LinkedHashSet<String>(
+            Arrays.asList(KEY_CONN_POOL_CLASS_NAME, KEY_CONN_POOL_PROPERTIES));
+
     private static final String TYPE_DB = "db";
     private static final String TYPE_DB_GROUP = "dbGroup";
     private static final String TYPE_CONN_POOL = "connPool";
@@ -102,12 +116,34 @@ public final class ResourceDbConfigLoader {
             throw new IllegalArgumentException("<ResourceDbConfigLoader> jdbc 不能为 null");
         }
         ScopedConf conf = ScopedConf.fromRows(appScopes, readResourceConf(jdbc));
+        return build(appScopes, conf, readLogicDbs(jdbc),
+                new ArrayList<PhysicalDb>(readPhysicalDbs(jdbc).values()));
+    }
+
+    /**
+     * 把已读出来的行装配成配置树（{@link #load} 读表之后调用的就是它）。
+     *
+     * <p><b>为什么单独拆出来</b>：{@link #load} 要连库，真实库用例在没有资源库时会被跳过；
+     * 「读出来的池参数能不能交给建池层」这类问题于是只能在启动期暴露。这一层只吃行，
+     * 用例可以用写死的行把「配置行 → 配置树 → 建池」整条路径跑一遍。
+     *
+     * @param appScopes  应用范围（见 {@link #load}）
+     * @param conf       已解析的 {@code resourceconf}
+     * @param logicDbs   {@code LogicDbSource} 的行
+     * @param physicalDbs {@code PhysicalDbSource} 的行
+     * @return 按 {@code logicDbs} 顺序的库组列表
+     */
+    static List<DbGroupSpec> build(String[] appScopes, ScopedConf conf, List<LogicDb> logicDbs,
+                                   List<PhysicalDb> physicalDbs) {
         Set<String> availableGroups = splitToSet(
                 conf.getConfStringValue(TYPE_DB_GROUP, "availableDbGroups", DEFAULT_AVAILABLE_GROUPS, null));
-        Map<String, PhysicalDb> physicalDbs = readPhysicalDbs(jdbc);
+        Map<String, PhysicalDb> physicalDbByName = new LinkedHashMap<String, PhysicalDb>(physicalDbs.size());
+        for (PhysicalDb physicalDb : physicalDbs) {
+            physicalDbByName.put(physicalDb.name, physicalDb);
+        }
 
         Map<String, GroupBuilder> builders = new LinkedHashMap<String, GroupBuilder>();
-        for (LogicDb logicDb : readLogicDbs(jdbc)) {
+        for (LogicDb logicDb : logicDbs) {
             if (!availableGroups.contains(logicDb.groupName)) {
                 continue;
             }
@@ -120,7 +156,7 @@ public final class ResourceDbConfigLoader {
                         conf.getConfMap(TYPE_DB_GROUP, new String[]{logicDb.groupName}));
                 builders.put(logicDb.groupName, builder);
             }
-            builder.dbs.add(toDbSpec(conf, logicDb, physicalDbs));
+            builder.dbs.add(toDbSpec(conf, logicDb, physicalDbByName));
         }
 
         List<DbGroupSpec> groups = new ArrayList<DbGroupSpec>(builders.size());
@@ -189,12 +225,12 @@ public final class ResourceDbConfigLoader {
                 continue;
             }
             String[] poolScopes = {physicalDbName, String.valueOf(accountLevel), logicDb.groupName};
-            String poolClassName = conf.getConfStringValue(TYPE_CONN_POOL, "connPoolClassName",
+            String poolClassName = conf.getConfStringValue(TYPE_CONN_POOL, KEY_CONN_POOL_CLASS_NAME,
                     DEFAULT_CONN_POOL_CLASS, poolScopes);
             // 这一行的值本身是一个 confType 名（默认 connPool），真正取属性时用它再查一次
-            String propertiesType = conf.getConfStringValue(TYPE_CONN_POOL, "connPoolProperties",
+            String propertiesType = conf.getConfStringValue(TYPE_CONN_POOL, KEY_CONN_POOL_PROPERTIES,
                     TYPE_CONN_POOL, poolScopes);
-            Map<String, String> properties = conf.getConfMap(propertiesType, poolScopes);
+            Map<String, String> properties = withoutDirectives(conf.getConfMap(propertiesType, poolScopes));
             Account account = physicalDb.account(accountLevel, logicDb.groupName, logicDb.aliasName);
             String password = cipherPwd ? PwdCrypt.decrypt(account.password) : account.password;
             String url = urlTemplate.replace("${IP}", physicalDb.ip)
@@ -203,6 +239,23 @@ public final class ResourceDbConfigLoader {
         }
         return new DbSpec(logicDb.aliasName, logicDb.realName, logicDb.groupName, enableDbMonitor,
                 enableMasterSlave, enableJdbcMonitor, connPools);
+    }
+
+    /**
+     * 从取出来的整段配置里去掉「怎么读配置」的两个指示键，剩下的才是池参数。
+     *
+     * <p>{@code connPoolProperties} 的值指向 {@code connPool} 自身时（缺省就是这样），这个键会和真正的
+     * 池参数落在同一段里。不去掉的话，它会一路传到建池层，被 {@code HikariPools} 当成拼写错误 ——
+     * 2026-12-13 实测：资源库里有这一行时，进程在 {@code ZoneService.init} 建池处启动失败。
+     */
+    private static Map<String, String> withoutDirectives(Map<String, String> section) {
+        Map<String, String> properties = new LinkedHashMap<String, String>();
+        for (Map.Entry<String, String> entry : section.entrySet()) {
+            if (!DIRECTIVE_KEYS.contains(entry.getKey())) {
+                properties.put(entry.getKey(), entry.getValue());
+            }
+        }
+        return properties;
     }
 
     private static void requireMonitorSupport(List<DbGroupSpec> groups) {
@@ -269,14 +322,14 @@ public final class ResourceDbConfigLoader {
     }
 
     /** {@code LogicDbSource} 的一行。 */
-    private static final class LogicDb {
+    static final class LogicDb {
 
         private final String aliasName;
         private final String realName;
         private final String groupName;
         private final String[] physicalDbs;
 
-        private LogicDb(String aliasName, String realName, String groupName, String[] physicalDbs) {
+        LogicDb(String aliasName, String realName, String groupName, String[] physicalDbs) {
             this.aliasName = aliasName;
             this.realName = realName;
             this.groupName = groupName;
@@ -285,14 +338,14 @@ public final class ResourceDbConfigLoader {
     }
 
     /** {@code PhysicalDbSource} 的一行：IP / Port / 三档账号。 */
-    private static final class PhysicalDb {
+    static final class PhysicalDb {
 
         private final String name;
         private final String ip;
         private final int port;
         private final String[] accounts;
 
-        private PhysicalDb(String name, String ip, int port, String level1, String level2, String level3) {
+        PhysicalDb(String name, String ip, int port, String level1, String level2, String level3) {
             this.name = name;
             this.ip = ip;
             this.port = port;

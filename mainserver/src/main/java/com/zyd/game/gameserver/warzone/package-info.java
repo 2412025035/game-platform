@@ -4,8 +4,8 @@
  * <p><b>定位</b>：消费侧组合根。它只用到 {@code server-rpc} 的<b>查询面</b> —— 发布（写）在本进程里
  * 没有任何入口：写服务只在发布进程里 bind，游戏服即使拿到通道也调不到。
  *
- * <p><b>生命周期</b>：由 {@code com.zyd.game.gameserver.runtime.EngineRuntimeExtension} 的
- * {@code init()} / {@code destroy()} 转调（启动在 user 模块初始化之后、关闭在它之前）。
+ * <p><b>生命周期</b>：由 {@code com.zyd.game.gameserver.warzone.WarZoneExtension} 的
+ * {@code init()} / {@code destroy()} 转调。
  * 默认<b>关闭</b>：{@code -Dcom.zyd.game.warzone.gameConfigPath} 未设置时不启动，只打一行 INFO。
  *
  * <p><b>边界（业务必须知道）</b>：

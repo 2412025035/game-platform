@@ -1,7 +1,7 @@
 # 登录网关（login）规划
 
 编写日期：2026-12-11
-状态：**P1–P5 已落地；2026-12-13 完成安全与契约闭环修订，并在隔离 Docker + 真实 Redis/MySQL + 真实 mainserver 上跑通 HTTP→游戏服 `0_1` 登录、合服重定向、轮换/在线踢人撤销和实名状态；管理员离线会话撤销已于同日补齐代码与定向测试**。`envId`、完整区服列表过滤、跨节点选服、封号/改密事件接入等仍未完成。本文档不构成后续阶段的实施授权。
+状态：**P1–P5 已落地；2026-12-13 完成安全与契约闭环修订，并在隔离 Docker + 真实 Redis/MySQL + 真实 mainserver 上跑通 HTTP→游戏服 `0_1` 登录、合服重定向、轮换/在线踢人撤销和实名状态；管理员离线会话撤销已于同日补齐代码与定向测试**。`envId`、完整区服列表过滤、按账号查角色列表、封号/改密事件接入等仍未完成；按资源库 `zoneUnit → PeerHostPort` 的跨节点选服路由已补代码与定向/真实 SQL 测试，但真实双 mainserver E2E 尚未验收。本文档不构成后续阶段的实施授权。
 
 > **2026-12-13 修订（当前接口以 §3–§5 与本节为准）**：
 > ① 修复 `/login/choose` 只凭请求体 `accountId` 即可给任意账号签会话的越权：改为 `loginTicket`（5 分钟、可重复用于选服），实名使用独立的 `idCardTicket`（5 分钟、原子一次性消费）；两类票据用途隔离，请求体中的额外 `accountId` 按未知字段拒绝。
@@ -13,9 +13,11 @@
 >
 > **真实环境发现（未在本轮改变方案）**：外部 `account.schema.sql` 把 `accountidcard.Name` 定义为 `VARCHAR`，而现有 `AccountDAO` 对 Name 使用 `AES_ENCRYPT`；在本次 MySQL/MariaDB 连接字符集下报 `1366 Incorrect string value`。验收时仅在临时容器把该列改为 `VARBINARY(60)` 后通过。生产部署前必须核对真实库列类型/连接字符集并单独决定兼容迁移；**不要把该临时 ALTER 当成已交付迁移**。`IdCard` 本身是明文存储，此前“身份证 AES 加密”的注释已纠正。
 >
-> **验收证据（2026-12-13）**：最终 `loginserver test` 全绿，共 **77 条：75 通过、2 条真实库用例缺省跳过**（`-am` 上游依赖模块同步通过）；真实 Redis 的 `JedisRedisNodeTest` 通过；mainserver 全量 **1085 条：1056 通过、0 失败、0 错误、29 跳过**（含账号/用户/会话/路由与 `DrainCoordinatorTest`；首次全量曾命中选服锁的 `synchronized` 规范，改为分段 `ReentrantLock` 后复测全绿）。隔离环境端到端验收在收尾复核前执行（收尾新增的严格 JSON、实名入口长度校验、静态目录显示与迁移分支未重跑整套环境）：首次账号 `firstLogin=true`、首次角色 `createdUser=true`、重复角色 `false`；请求 17（停用并配置 17→18）返回有效 18；游戏服 `0_1` 成功；旧 token 轮换后与在线管理员踢人后均回 `2027`，普通断线重连成功；实名首次 `OK`、重复 `ALREADY_AUTHENTICATED`，重新登录与游戏服回包均为 `hadAuth=true/adult=true`；真实 `ResourceZoneLoaderRealDbTest` 通过。验收容器与临时凭据已清理。
+> **验收证据（2026-12-13，安全闭环阶段）**：当时 `loginserver test` 全绿，共 **77 条：75 通过、2 条真实库用例缺省跳过**（后续离线撤销与跨节点路由又新增用例，最新数字见下方补充）（`-am` 上游依赖模块同步通过）；真实 Redis 的 `JedisRedisNodeTest` 通过；mainserver 全量 **1085 条：1056 通过、0 失败、0 错误、29 跳过**（含账号/用户/会话/路由与 `DrainCoordinatorTest`；首次全量曾命中选服锁的 `synchronized` 规范，改为分段 `ReentrantLock` 后复测全绿）。隔离环境端到端验收在收尾复核前执行（收尾新增的严格 JSON、实名入口长度校验、静态目录显示与迁移分支未重跑整套环境）：首次账号 `firstLogin=true`、首次角色 `createdUser=true`、重复角色 `false`；请求 17（停用并配置 17→18）返回有效 18；游戏服 `0_1` 成功；旧 token 轮换后与在线管理员踢人后均回 `2027`，普通断线重连成功；实名首次 `OK`、重复 `ALREADY_AUTHENTICATED`，重新登录与游戏服回包均为 `hadAuth=true/adult=true`；真实 `ResourceZoneLoaderRealDbTest` 通过。验收容器与临时凭据已清理。
 >
 > **收尾复核补充（2026-12-13）**：JSON 严格化增加流式 `STRICT_DUPLICATE_DETECTION`，直接绑定 DTO 的重复字段也返回 400；实名姓名/证件号、平台名与渠道第三方账号按 RPC 上限提前校验；票据 Redis 故障统一折 503，启动期验证 Redis 连通性，就绪检查覆盖 Redis/目录且不泄露地址；静态目录中缺地址的项不再标为可选。另发现归属迁移排空复用管理员踢人会误撤 token，已拆出 `kickOutUserForPlacementDrain`：迁移只断开旧主连接并禁止旧用户对象复用，**保留 token 供新主重连**。管理员踢人的真实 Redis 验收已完成；迁移分支尚未做双节点真实故障切换/重连验收，不能记为已验证。
+>
+> **跨节点选服补充（2026-12-13）**：新增 `ZoneRoute`/`MergeRouteIndex` 与 `PeerAccountService` 的按 peer 用户解析；资源目录缓存展示列表与路由的同一快照，启动/就绪检查覆盖合服老区的 peer 完整性。静态配置新增可选 `login.zones[].peer`。`PeerAccountServiceTest` 用两个环回 gRPC owner 验证默认端与目标端各调用一次，`LoginControllerTest` 验证路由选择和缺 peer fail-closed；真实隔离 MySQL 执行 `zoneconfig/zoneunit/nodeconfig/zonemergerecord` 查询并断言 17→18→`127.0.0.1:16220`，临时容器/凭据已清理。最终 `loginserver test` 共 **84 条：81 通过、3 条真实库用例缺省跳过、0 失败**。这不是双 mainserver E2E：尚未验证两个真实游戏进程的账号库共享、跨节点建号/登录与切主，也未把 `game_unit_lease` 的动态 owner 接入网关。
 >
 > **离线撤销补充（2026-12-13）**：管理员显式踢人在 `UserManager` 中找不到在线对象时，也会通过进程级共享 `session` 节点按 `si_{userId}` 条件删除当前 `st_/si_`。GM 协议仍保持 `USER_OFFLINE`/`kicked=false`，不把“不在线”改写成“踢下线成功”；本地 Redis 异常会进入 `FAILED` 汇总，继续询问候选 peer，未安装 dispatcher 的批量本地命令也不会因单个用户异常中断。`SessionRevocationTest` 4 条、`UserCallDispatcherTest` 10 条、`AdminHandler_KickOutUserTest` 8 条及 `PeerKickOutOperationTest`、`SourceHygieneTest` 定向通过。**尚未重跑真实 GM→Redis→游戏服拒绝旧 token 的离线 E2E；封号/改密入口也尚未接入。** 本轮 mainserver 全量复测受到工作区另一组并发 Maven 构建写同一 `target` 的干扰（上游出现类缺失/坏 jar），已停止本任务启动的安装进程；不把这次中止记为代码全绿，最近一次无干扰全量结果仍是此前的 1085 条通过、29 跳过、0 失败。
 
@@ -163,7 +165,7 @@ login（新模块：对外 HTTP 网关，Spring Boot 4.2，JDK 25）
 - 票据无效/过期/用途不符：401；未知 JSON 字段、非法 JSON、字段超长：400；
 - 区服拒绝：409 + `reason=ZONE_NOT_FOUND/ZONE_CLOSED/ZONE_FULL/ZONE_MIGRATING/ZONE_DISABLED`；
 - 对端/Redis 不可用或内部数据不一致：503；限流：429。
-- **单个 account peer 只覆盖该进程加载的区服单元；跨节点选服、按账号查角色列表尚未实现。**
+- **选服 RPC 已支持按目录路由**：资源库模式读取 `zoneunit.NodeId → nodeconfig.PeerHostPort`，并按 `zonemergerecord` 的老区/单元链解析最终 owner；静态模式可用每个 `login.zones[].peer`，未填则沿用默认 account peer。账号解析与实名仍走默认 account peer。已知单元缺 peer 返回 503 `ZONE_PEER_UNAVAILABLE`，未登记区号仍交默认 owner 做兼容重定向。**按账号查角色列表尚未实现；真实双节点登录/合服切换、动态 placement 租约路由未验收。**
 
 ### 4.6 明确不做
 充值回调、公告、聊天监控、统计、IP 归属地。需要时另建入口或先有 `server-rpc` 契约。
@@ -240,7 +242,7 @@ si_{userId} →  { token }                                     TTL = 24h
 | P0 设计冻结 | 确认 §5 的 token 方案、Redis 键与查询接口；契约签名评审 | 与 `SessionHelper` / `UserLoginParam4Normal` 的调用点逐一对照 |
 | P1 模块骨架 | 新建 `loginserver`，Boot 4.2 启动；无操作员配置时拒绝启动（同 `gm`） | `mvn -pl loginserver install` 通过，依赖树无私有构件 |
 | P2 只读查询 | `/login/zones`（资源库/静态目录） | ✅ 简化版已落地并通过真实资源库只读用例；标签、注册上限、可见性、上次登录仍未做 |
-| P3 会话签发 | `/login/choose` + 建号契约 + Redis + 游戏服 token 校验 | ✅ 已完成真实 Redis/MySQL/mainserver 登录、合服、轮换与在线管理员踢人；离线管理员撤销已补代码/定向测试但未跑 E2E；跨节点路由未做；迁移保留 token 的双节点重连待验收 |
+| P3 会话签发 | `/login/choose` + 建号契约 + Redis + 游戏服 token 校验 | ✅ 已完成真实 Redis/MySQL/mainserver 登录、合服、轮换与在线管理员踢人；离线管理员撤销已补代码/定向测试但未跑 E2E；目录级跨节点 peer 路由与合服链已实现并通过真实 SQL/环回 gRPC，真实双节点 E2E 待验收；迁移保留 token 的双节点重连待验收 |
 | P4 实名 | `/login/authIdCard` 契约化 | ✅ 已完成真实库首次/重复实名与状态回读；Name 列兼容迁移待部署核对 |
 | P5 收尾 | 限流、日志脱敏、敏感数据审计、原子票据/会话 | ✅ 已落地；多实例分布式限流仍需由网关/代理层另行解决 |
 | P6 安全与契约闭环 | 登录票/实名票、RPC v2、有效区服、恢复窗口、部署件 | ✅ 2026-12-13 完成并通过隔离真实环境验收 |
@@ -254,7 +256,7 @@ si_{userId} →  { token }                                     TTL = 24h
 3. 支付回调的归宿（建议独立入口，涉及合规审计）。
 4. `loginTicket` / `idCardTicket` 的 5 分钟有效期是否需要延长（取决于选服与实名流程耗时）。
 5. 许可证：新增依赖必须声明 `<licenses>`；不得引入 GPL-2.0-only 构件。
-6. **多游戏节点选服**：当前单个 `login.account.peer` 只能解析该进程加载的区服；需要全局 `zoneUnit → peer` 路由或统一账号入口。
+6. **多游戏节点选服的剩余验收与动态归属**：静态拓扑下网关已能按 `zoneUnit → PeerHostPort` 路由，并解析 `zonemergerecord` 单元链；但真实双 mainserver 的账号/分片库共享、跨节点建号与登录尚未 E2E，`game_unit_lease` 切换后的动态 owner 也尚未接入网关。若生产使用租约归属，下一步应让目录/路由读取 owner 快照或由统一账号入口转发，不能只依赖静态 `ZoneUnit.NodeId`。
 7. **封号/改密等安全事件撤销**：管理员 GM 踢人已覆盖在线与离线会话：离线时按 `si_{userId}` 条件删除 `st_/si_`，但 GM 仍返回 `USER_OFFLINE`/`kicked=false`，因为“当前不在线”和“已撤销凭证”是两个事实；Redis 故障会进入 `FAILED` 而不是误报离线。封号、改密目前没有对应业务入口，需在这些安全事件发生处显式调用同一撤销能力。配置更新踢人、区服销毁/受控关服与迁移排空是否应撤销 token，需按各自安全与重连语义分别接入，不能笼统复用管理员踢人；迁移分支已保留 token，但双节点切换尚未实测。
 8. **账号/角色恢复的并发窗口**：已用幂等补写处理缺失主体行，但跨库提交没有事务；生产仍需监控“补齐主体行”告警并核对极端并发。
 9. **实名 Name 列兼容**：真实部署前核对 `AES_ENCRYPT(Name)` 的二进制结果与列类型/字符集，必要时另出迁移，不要沿用临时容器的未交付 ALTER。

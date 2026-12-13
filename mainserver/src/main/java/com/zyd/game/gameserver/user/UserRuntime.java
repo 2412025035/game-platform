@@ -11,13 +11,12 @@ import com.zyd.game.gameserver.user.login.AbstractLoginRegistrar;
  * <b>user 模块的装配入口</b>：装三个端口、初始化/销毁模块、处理会话关闭。
  *
  * <p><b>定位</b>：这是 {@code user} 包<b>对外</b>的唯一装配面。引擎侧的扩展
- * （{@code com.zyd.game.gameserver.runtime.EngineRuntimeExtension}）只调这里，
+ * （{@code com.zyd.game.gameserver.user.UserExtension}）只调这里，
  * 不直接碰 {@code UserHandler} / {@code UserModuleLifecycle} 这些包内实现 ——
  * 那些类型保持包内可见，正是为了让「谁可以动 user 的内部」有个边界。
  *
- * <p><b>为什么需要这一层</b>（2026-11-09）：引擎扩展原先叫 {@code EngineUserExtension} 且放在
- * {@code user} 包里，但它后来还要起战区模块与跨服网关 —— 那是<b>引擎级</b>的组合根，不该藏在
- * 某个业务模块的包下。拆分之后：扩展在 {@code runtime}，user 侧只留「装什么、怎么装」。
+ * <p><b>当前边界</b>：战区、跨服、归属、物品、邮箱与互调已分别由各自业务包的 Extension 装配；
+ * {@code UserExtension} 已回到 {@code user} 包，user 侧只留「装什么、怎么装」。
  *
  * <p><b>顺序不能换</b>：三个端口必须<b>先</b>装好再初始化模块 ——
  * 否则 {@code UserManager} 的定时任务或登录路径可能在装好之前就用到默认的外部实现。

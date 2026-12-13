@@ -44,6 +44,7 @@ import com.zyd.game.rpc.peer.PeerResult;
  * <h2>口令</h2>
  * 配置里写了 {@code token} 就校验（不匹配回 {@code REJECTED/BAD_TOKEN}）。
  * 互调层本身没有鉴权（与跨服互调同级别，内网信任），口令是「谁能让我们刷新」的唯一收窄手段。
+ * 比对规则与其它入站操作共用 {@link TokenGuard#require}（口令两侧的空白不算数）。
  *
  * <h2>顺序与失败</h2>
  * 与本地链路一致：<b>先刷新、刷新成功才踢人</b>。刷新失败直接抛（对端会收到 {@code FAILED}），
@@ -71,7 +72,7 @@ public final class PeerReloadOperation {
         int kickAllOnlineUsers();
 
         /**
-         * 本进程当前加载到的配置指纹（生产实现 = {@code EngineRuntimeExtension#configFingerprint()}：
+         * 本进程当前加载到的配置指纹（生产实现 = {@code PeerExtension#configFingerprint()}：
          * 真配置两段 + 活动配置的玩法配置一段拼成）。
          *
          * <p><b>为什么它属于 Target</b>：比对与刷新必须看<b>同一份</b>快照 ——
@@ -131,7 +132,7 @@ public final class PeerReloadOperation {
      * 登记入站操作。<b>必须在 {@code PeerService} 启动之前调</b>（服务定义在启动时固定，
      * 之后登记不会生效，调用方只会看到 {@code UNSUPPORTED}）。
      *
-     * @param target 刷新与踢人的目标（生产实现见 {@code EngineRuntimeExtension}）
+     * @param target 刷新与踢人的目标（生产实现见 {@code PeerExtension}）
      * @param config 提供可选的口令
      */
     public static void register(Target target, ReloadBroadcastConfig config) {
@@ -144,16 +145,13 @@ public final class PeerReloadOperation {
      *
      * @param call          一次互调请求
      * @param target        刷新与踢人的目标
-     * @param expectedToken 期望口令；空串 = 不校验
+     * @param expectedToken 期望口令；空串或纯空白 = 不校验（规则见 {@link TokenGuard#require}）
      * @return 负载为空、上下文里带 {@code summary}（发起方读它做逐台结论）
      * @throws PeerCallRejectedException 口令不对 / 缺 {@code requestId}
      */
     static PeerResult handle(PeerCall call, Target target, String expectedToken) {
-        String token = call.contextOrEmpty("token");
-        if (!expectedToken.isEmpty() && !expectedToken.equals(token)) {
-            throw new PeerCallRejectedException("BAD_TOKEN",
-                    "口令不匹配：这个操作只接受配置里 token 一致的对端");
-        }
+        // 口令口径与其余入站操作共用一份定义（去空白、原因码、提示语），校验在去重与刷新之前。
+        TokenGuard.require(OPERATION, call, expectedToken);
         String requestId = call.contextOrEmpty("requestId");
         if (requestId.isEmpty()) {
             // 没有 requestId 就无法去重，重复投递会把配置刷两遍、人也踢两遍。

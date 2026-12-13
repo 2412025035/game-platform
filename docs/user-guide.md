@@ -176,10 +176,18 @@ MySQL 5.7.44，`getDriverName()` 显示 `MariaDB Connector/J`）。
 说明去重失效（实测启动期 14 × `minimumIdle=20` = 280 条连接，超过 MySQL 默认
 `max_connections=200`，日志 60 条 `Too many connections`）。
 
-**配置里有一列现在不参与建池**：`ResourceConf` 里 `ConfType='connPool'`、`ConfKey='connPoolClassName'`
-那一行（历史上指向外部 `HikariCPConnPool` 或本工程曾经的 `OwnConnPool`）。现在建池固定走
-`DbManager` + `data-support` 的 `HikariPools`，**改它不会有任何效果**；`OwnConnPool` 这个类也已删除。
-留着这一行不会报错，只是没有读者。
+**配置里有两行不是池参数**：`ResourceConf` 里 `ConfType='connPool'` 段的 `connPoolClassName` 和
+`connPoolProperties`。
+
+- `connPoolClassName`（历史上指向外部 `HikariCPConnPool` 或本工程曾经的 `OwnConnPool`）只是「配置里
+  写的是哪个连接池实现」的记录。建池固定走 `DbManager` + `data-support` 的 `HikariPools`，**改它不会有
+  任何效果**；`OwnConnPool` 这个类也已删除。
+- `connPoolProperties` 的值是一个配置类型名（缺省就是 `connPool`），表示「去哪一段取池参数」。
+
+这两行由 `ResourceDbConfigLoader` 读配置时取走，不会传给建池层。`HikariPools` 只认 Hikari 的属性名、
+**没有任何白名单**：`connPool` 段里其余的键写错（例如把 `maximumPoolSize` 写成 `maxPoolSize`）会在
+启动期失败，而不是静默按默认值跑。以后要在 `connPool` 段里加「不是池参数」的键，在
+`ResourceDbConfigLoader` 里照这两个键的样子取走。
 
 **驱动那一列的三态行为**（`HikariPools.applyDriverIfUsable`，2026-11-17 实测）：
 

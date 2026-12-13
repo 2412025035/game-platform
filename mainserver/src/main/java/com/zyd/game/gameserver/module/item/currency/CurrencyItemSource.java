@@ -28,7 +28,7 @@ import com.zyd.game.misc.item.ItemType;
  * 落在类型包：货币是流水物品，材料不是（材料只有单格堆叠上限、没有持有上限，也没有审计需求）。
  *
  * <p><b>它同时是 {@code user_item_ledger} 在运行期唯一的写入来源</b>：所有定义都声明 {@code ROW}
- * 时，{@code EngineRuntimeExtension} 装配的流水日志与刷库步骤虽然存在，却一行也写不出来
+ * 时，{@code ItemStoreExtension} 装配的流水日志与刷库步骤虽然存在，却一行也写不出来
  * （2026-12-11 核对发现的问题）。货币声明成 {@code LEDGER} 之后，货币的每次变更都会追加一行，
  * 流水不再只由用例写入。
  *

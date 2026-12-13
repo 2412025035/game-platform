@@ -140,8 +140,8 @@ public class ZoneService {
 	 * 玩家资产库路由的<b>唯一真源</b>（原始区号 → {@code user_z<originZoneId>}，含已合服老区）。
 	 *
 	 * <p><b>为什么从服务这里暴露</b>：物品 / 流水 / 命令记录 / 邮件四条仓储都要按它路由，
-	 * 而它们拿不到 {@code ZoneManager}。组合根（{@code EngineRuntimeExtension}）把它作为
-	 * {@code Supplier} 传给各仓储的配置，热更后自动看到新表（不要把它缓存成字段）。
+	 * 而它们拿不到 {@code ZoneManager}。{@code ItemStoreExtension} 与 {@code MailboxExtension}
+	 * 把它作为 {@code Supplier} 传给各仓储的配置，热更后自动看到新表（不要把它缓存成字段）。
 	 */
 	public com.zyd.game.gameserver.zone.config.UserDbRouteTable getUserDbRouteTable() {
 		return requireManager().getUserDbRouteTable();

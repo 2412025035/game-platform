@@ -6,7 +6,7 @@
  * 两侧共用 {@code server-rpc} 的 {@code peer} 协议（操作名 + 上下文 + 字节负载）——
  * 用户 2026-11-09 的口径是「方向不固定，同一套调用机制」，所以这里<b>不含任何业务字段</b>。
  *
- * <p><b>生命周期</b>：由 {@code com.zyd.game.gameserver.runtime.EngineRuntimeExtension} 的
+ * <p><b>生命周期</b>：由 {@code com.zyd.game.gameserver.peer.PeerExtension} 的
  * {@code init()} / {@code destroy()} 起停（在跨服网关之后起、之前停：入站处理器可能要用出站网关）。
  * 默认<b>关闭</b>：{@code -Dcom.zyd.game.peer.serviceConfigPath} 未设置时不监听，只打一行 INFO。
  *

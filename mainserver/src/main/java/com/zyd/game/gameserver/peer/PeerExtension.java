@@ -33,9 +33,9 @@ import com.zyd.game.rpc.peer.PeerCallRejectedException;
  * <b>互调模块扩展</b>：登记跨服 / GM 入站操作、启动 {@link PeerService}，并安装「按用户投递」的
  * 出站路由（{@link UserCallRuntime}）。
  *
- * <p><b>init 顺序</b>：物品的存储 / 刷库装配仍在组合根（{@code EngineRuntimeExtension}，Phase D
- * 才迁走），它在本扩展之前 init，因此这里登记物品操作时 {@link UserItemRuntime} 已就绪；
- * 归属快照由 {@link PlacementRuntime#current()} 读取（没起来时回落静态 {@code ZoneUnit.NodeId} 口径）。
+ * <p><b>init 顺序</b>：物品的存储 / 刷库已由 {@code ItemStoreExtension} 装配，它在本扩展之前
+ * init，因此这里登记物品操作时 {@link UserItemRuntime} 已就绪；归属快照由
+ * {@link PlacementRuntime#current()} 读取（没起来时回落静态 {@code ZoneUnit.NodeId} 口径）。
  *
  * <p><b>为什么所有入站操作必须在 {@link PeerService#startIfConfigured} 之前登记</b>：
  * 服务定义在启动时固定（{@code PeerOperations#sealed}），之后登记不会生效，对端只会看到
@@ -48,8 +48,8 @@ import com.zyd.game.rpc.peer.PeerCallRejectedException;
  * 各操作的登记与路由明细只在 DEBUG，避免模块一多启动日志就刷屏。
  *
  * <p><b>destroy</b>：先卸 {@link UserCallRuntime} / {@link ReloadBroadcastRuntime}，再关入站服务。
- * 物品库的排空与关池仍在组合根（Phase D 迁移），执行时入站已经停了，
- * 不会有新调用打到正在拆的物品服务上。
+ * 物品库的排空与关池由 {@code ItemStoreExtension} 负责；按 yaml 逆序，本扩展先停入站，
+ * 之后才轮到物品库排空与关池，不会有新调用打到正在拆的物品服务上。
  *
  * <p><b>并发</b>：{@code init()}/{@code destroy()} 在引擎生命周期线程上单次调用。
  */
@@ -76,6 +76,7 @@ public final class PeerExtension extends Extension {
             registerUserCallOperations(userCallConfig);
             registerUserItemOperations(userCallConfig);
             registerMailDeliverOperation();
+            PeerMailSendOperation.register(userCallConfig == null ? "" : userCallConfig.token());
             installUserCall(userCallConfig);
             peerService = PeerService.startIfConfigured(new EngineLogSink()).orElse(null);
         } catch (RuntimeException e) {
@@ -329,9 +330,9 @@ public final class PeerExtension extends Extension {
      * 刷新本进程的两类配置：真·游戏服配置（{@link ConfigCaches}）与活动配置
      * （{@link ActivityConfigCaches}）。
      *
-     * <p><b>为什么由组合根拼，而不是让某一方去调另一方</b>：两类配置分属两个模块，
+     * <p><b>为什么由 {@code PeerExtension} 拼，而不是让某一方去调另一方</b>：两类配置分属两个模块，
      * 互相不认识。{@code reload_config} 与跨进程广播要的是「本进程的两类配置都刷了」，
-     * 这是组合根的职责。任一方失败都会抛出 —— 与重构前 {@code ConfigCaches.reloadNow()}
+     * 这是互调装配侧的职责。任一方失败都会抛出 —— 与重构前 {@code ConfigCaches.reloadNow()}
      * 在玩法配置刷新失败时也抛的语义一致（「玩法配置没刷上就踢人」等于让玩家重连后拿到的还是旧玩法）。
      *
      * @return 两类刷新的摘要（中间用空格分开，便于日志与 GM 回包）
