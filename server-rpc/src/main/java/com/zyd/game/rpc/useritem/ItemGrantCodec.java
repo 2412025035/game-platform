@@ -14,12 +14,16 @@ import com.zyd.game.rpc.peer.contract.PeerMethodCodec;
 /**
  * {@link UserItemGrantContract#grant} 的手写二进制编解码（线格式就是这段代码）。
  *
- * <h2>线格式（版本 1）</h2>
+ * <h2>线格式</h2>
  * <pre>
- * 请求： [byte version=1][str commandId][long userId][str reason][str operator]
- *        [int itemCount][每项: str type][int defineId][long amount]
- * 应答： [byte version=1][str commandId][str outcome][str resultCode][str message]
+ * 请求 v1： [byte version=1][str commandId][long userId][str reason][str operator]
+ *           [int itemCount][每项: str type][int defineId][long amount]
+ * 请求 v2： v1 的全部字段后 [byte hasConfirmation]；为 1 时继续：
+ *           [str deliveryPath][str cacheInstanceId][long cacheRevision]
+ *           [str definitionDigest][byte checkFreshness]
+ * 应答 v1： [byte version=1][str commandId][str outcome][str resultCode][str message]
  * </pre>
+ * 应答保持 v1：升级时允许新游戏服先读 v1 请求，不需要旧 GM 理解 v2 应答。
  * 其中 {@code str} = {@code [int 字节数][UTF-8 字节]}。
  *
  * <h2>请求里为什么没有「数量」以外的校验位</h2>
@@ -35,8 +39,20 @@ import com.zyd.game.rpc.peer.contract.PeerMethodCodec;
  */
 public final class ItemGrantCodec implements PeerMethodCodec {
 
-    /** 线格式版本；改字段必须 +1，且两端同时上线。 */
+    /** 旧版请求版本；应答也一直使用这个版本。 */
     public static final byte VERSION = 1;
+
+    /** 带确认上下文的请求版本。 */
+    public static final byte VERSION_WITH_CONFIRMATION = 2;
+
+    /** 兼容旧测试/旧调用的当前请求版本引用。 */
+    public static final byte REQUEST_VERSION = VERSION_WITH_CONFIRMATION;
+
+    private static final int MAX_PATH_BYTES = 16;
+
+    private static final int MAX_INSTANCE_BYTES = 64;
+
+    private static final int MAX_DEFINITION_DIGEST_BYTES = 64;
 
     /** 种类名的 UTF-8 字节上限（{@code currency} / {@code prop} 都只有个位数）。 */
     private static final int MAX_TYPE_BYTES = 16;
@@ -65,7 +81,7 @@ public final class ItemGrantCodec implements PeerMethodCodec {
         }
         ByteArrayOutputStream buffer = new ByteArrayOutputStream(64 + request.items().size() * 24);
         try (DataOutputStream out = new DataOutputStream(buffer)) {
-            out.writeByte(VERSION);
+            out.writeByte(request.confirmation() == null ? VERSION : VERSION_WITH_CONFIRMATION);
             writeString(out, request.commandId(), ItemGrantRequest.MAX_COMMAND_ID_BYTES, "commandId");
             out.writeLong(request.userId());
             writeString(out, request.reason(), ItemGrantRequest.MAX_REASON_BYTES, "reason");
@@ -75,6 +91,16 @@ public final class ItemGrantCodec implements PeerMethodCodec {
                 writeString(out, row.type(), MAX_TYPE_BYTES, "type");
                 out.writeInt(row.defineId());
                 out.writeLong(row.amount());
+            }
+            if (request.confirmation() != null) {
+                ItemGrantConfirmation confirmation = request.confirmation();
+                out.writeByte(1);
+                writeString(out, confirmation.deliveryPath(), MAX_PATH_BYTES, "deliveryPath");
+                writeString(out, confirmation.cacheInstanceId(), MAX_INSTANCE_BYTES, "cacheInstanceId");
+                out.writeLong(confirmation.cacheRevision());
+                writeString(out, confirmation.definitionDigest(), MAX_DEFINITION_DIGEST_BYTES,
+                        "definitionDigest");
+                out.writeByte(confirmation.checkFreshness() ? 1 : 0);
             }
         } catch (IOException e) {
             throw new IllegalStateException("编码 grant 请求失败（内存流不该抛 IOException）", e);
@@ -88,7 +114,11 @@ public final class ItemGrantCodec implements PeerMethodCodec {
             throw new IllegalArgumentException("grant 请求载荷为空");
         }
         try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(payload))) {
-            requireVersion(in);
+            int version = in.readUnsignedByte();
+            if (version != VERSION && version != VERSION_WITH_CONFIRMATION) {
+                throw new IllegalArgumentException("grant 请求版本不支持：" + version + "（本端接受 "
+                        + VERSION + "/" + VERSION_WITH_CONFIRMATION + "）");
+            }
             String commandId = readString(in, ItemGrantRequest.MAX_COMMAND_ID_BYTES, "commandId");
             long userId = in.readLong();
             String reason = readString(in, ItemGrantRequest.MAX_REASON_BYTES, "reason");
@@ -105,8 +135,28 @@ public final class ItemGrantCodec implements PeerMethodCodec {
                 long amount = in.readLong();
                 items.add(new ItemGrantRequest.Row(type, defineId, amount));
             }
+            ItemGrantConfirmation confirmation = null;
+            if (version == VERSION_WITH_CONFIRMATION) {
+                int hasConfirmation = in.readUnsignedByte();
+                if (hasConfirmation != 1) {
+                    throw new IllegalArgumentException("grant v2 必须携带确认上下文标记 1，实际："
+                            + hasConfirmation);
+                }
+                String deliveryPath = readString(in, MAX_PATH_BYTES, "deliveryPath");
+                String cacheInstanceId = readString(in, MAX_INSTANCE_BYTES, "cacheInstanceId");
+                long cacheRevision = in.readLong();
+                String definitionDigest = readString(in, MAX_DEFINITION_DIGEST_BYTES,
+                        "definitionDigest");
+                int freshness = in.readUnsignedByte();
+                if (freshness != 0 && freshness != 1) {
+                    throw new IllegalArgumentException("checkFreshness 只能是 0/1：" + freshness);
+                }
+                confirmation = new ItemGrantConfirmation(deliveryPath, cacheInstanceId, cacheRevision,
+                        definitionDigest, freshness == 1);
+            }
             requireNoTrailingBytes(in, "请求");
-            return new Object[] {new ItemGrantRequest(commandId, userId, reason, operator, items)};
+            return new Object[] {new ItemGrantRequest(commandId, userId, reason, operator, items,
+                    confirmation)};
         } catch (IOException e) {
             throw new IllegalArgumentException("grant 请求载荷被截断：" + e.getMessage(), e);
         }

@@ -2,7 +2,6 @@ package com.zyd.game.gm.mail;
 
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
-import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -92,33 +91,25 @@ public class GmMailConfig {
     }
 
     @Bean(destroyMethod = "close")
-    public HikariDataSource gmMailResourceDataSource(GmMailProperties properties) {
+    public GmMailZoneDirectory gmMailZoneDirectory(GmMailProperties properties) {
         GmMailProperties.Jdbc resource = properties.resourceJdbc();
         if (resource != null && resource.url() != null && !resource.url().isBlank()) {
-            return HikariPools.create(resource.url(), resource.username(), resource.password(),
-                    resource.driver(), null, "gm-mail-zone");
+            return JdbcGmMailZoneDirectory.connected(resource.url(), resource.username(),
+                    resource.password(), resource.driver());
         }
         GmMailProperties.Jdbc gm = properties.jdbc();
         String url = gm == null ? null : gm.url();
         String resourceUrl = url == null ? null : url.replaceFirst("/platform_gm([?;]|$)", "/resource$1");
-        if (resourceUrl == null || resourceUrl.equals(url)) {
-            throw new IllegalStateException("广播 ZONE/UNIT 需要 gm.mail.resource-jdbc.url；"
-                    + "未配置且无法从 gm.mail.jdbc.url 将 /platform_gm 换成 /resource。"
-                    + "ALL 虽不需要区服表，但本进程仍统一装配目录，请显式配置");
+        if (resourceUrl != null && !resourceUrl.equals(url)) {
+            return JdbcGmMailZoneDirectory.connected(resourceUrl, gm.username(), gm.password(),
+                    gm.driver());
         }
-        return HikariPools.create(resourceUrl, gm.username(), gm.password(), gm.driver(),
-                null, "gm-mail-zone");
+        return JdbcGmMailZoneDirectory.unavailable(
+                "请配置 gm.mail.resource-jdbc.url（或让 gm.mail.jdbc.url 使用 platform_gm 库名）");
     }
 
     @Bean
-    public GmMailZoneDirectory gmMailZoneDirectory(
-            @Qualifier("gmMailResourceDataSource") HikariDataSource dataSource) {
-        return new JdbcGmMailZoneDirectory(new Jdbc(dataSource));
-    }
-
-    @Bean
-    public GmBroadcastMailService gmBroadcastMailService(
-            @Qualifier("gmMailDataSource") HikariDataSource dataSource,
+    public GmBroadcastMailService gmBroadcastMailService(HikariDataSource dataSource,
             GmMailZoneDirectory zones, GmItemScopePolicy scopePolicy, GmMailProperties properties) {
         return new GmBroadcastMailService(new JdbcMailBroadcastStore(new Jdbc(dataSource)), zones,
                 scopePolicy, new LocalIdGenerator(properties.nodeId()), System::currentTimeMillis);

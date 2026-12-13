@@ -24,6 +24,7 @@ public class AccountDAO {
 					+ " VALUES(?,?,?,?,?,?,NOW())";
 	private static final String UPDATE_ACCOUNT_DATA = "UPDATE accountdata SET LatestLoginTime=?,LatestLogoutTime=? WHERE AccountId=?";
 	private static final String SELECT_ACCOUNT2ZONE = "SELECT ZoneId, UserId FROM account2zone WHERE AccountId=? AND ZoneId IN (#ZoneId#) ORDER BY ZoneId ASC";
+	private static final String SELECT_ALL_ACCOUNT2ZONE = "SELECT ZoneId, UserId FROM account2zone WHERE AccountId=? ORDER BY ZoneId ASC, UserId ASC";
 	private static final String INSERT_ACCOUNT2ZONE = "INSERT INTO account2zone(AccountId,ZoneId,UserId)VALUES(?,?,?)";
 	private static final String KEY_ACCOUNT_LOGIN = "kal";
 
@@ -84,6 +85,16 @@ public class AccountDAO {
 		String sql = SELECT_ACCOUNT2ZONE.replace("#ZoneId#", Strings.join(zoneIdList, ","));
 		return router.databaseOf(accountId)
 				.query(sql, rs -> ZoneIdUserId.convertor.convert(rs), accountId);
+	}
+
+	/** 查询账号在所有原始区服下的 mapping；角色列表不能先按当前区服过滤，否则会漏掉合服前角色。 */
+	public static List<ZoneIdUserId> selectAllZoneIdUserIdByAccount(long accountId) {
+		return selectAllZoneIdUserIdByAccount(accountRouter("account2zone"), accountId);
+	}
+
+	public static List<ZoneIdUserId> selectAllZoneIdUserIdByAccount(ShardRouter router, long accountId) {
+		return router.databaseOf(accountId)
+				.query(SELECT_ALL_ACCOUNT2ZONE, rs -> ZoneIdUserId.convertor.convert(rs), accountId);
 	}
 
 	public static void insertAccount2Zone(long accountId, int zoneId, long userId) {

@@ -58,6 +58,11 @@ class LoginControllerTest {
         public UserResolveReply resolveOrCreateUser(UserResolveRequest request) {
             return UserResolveReply.ok(USER_ID, true, request.zoneId(), 11, "10.0.0.1:7001");
         }
+
+        @Override
+        public com.zyd.game.rpc.account.UserRolesReply listRoles(long accountId) {
+            return new com.zyd.game.rpc.account.UserRolesReply(java.util.List.of());
+        }
     };
 
     private final LoginTicketStore loginTickets = new LoginTicketStore(redis, tokens, 300);
@@ -324,6 +329,77 @@ class LoginControllerTest {
                         .content("{\"loginTicket\":\"" + ticket + "\",\"zoneId\":17}"))
                 .andExpect(status().isServiceUnavailable())
                 .andExpect(jsonPath("$.reason").value("ZONE_PEER_UNAVAILABLE"));
+    }
+
+    @Test
+    void rolesRequireTicketAndRejectExplicitAccountId() throws Exception {
+        mvc().perform(post("/login/roles").contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isUnauthorized());
+        String ticket = loginTicket();
+        mvc().perform(post("/login/roles").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"loginTicket\":\"" + ticket + "\",\"accountId\":999}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void rolesReturnOnlyTicketAccountsMappings() throws Exception {
+        String ticket = loginTicket();
+        java.util.List<Long> requestedAccounts = new java.util.ArrayList<>();
+        AccountService rolesService = new AccountService() {
+            @Override
+            public AccountResolveReply resolveOrCreateAccount(String p, int c, String t) {
+                return new AccountResolveReply(ACCOUNT_ID, false, false, false);
+            }
+
+            @Override
+            public UserResolveReply resolveOrCreateUser(UserResolveRequest request) {
+                throw new AssertionError("roles 不应调用选服");
+            }
+
+            @Override
+            public com.zyd.game.rpc.account.UserRolesReply listRoles(long accountId) {
+                requestedAccounts.add(accountId);
+                return new com.zyd.game.rpc.account.UserRolesReply(java.util.List.of(
+                        new com.zyd.game.rpc.account.UserRoleSummary(17, USER_ID, 1234L, true),
+                        new com.zyd.game.rpc.account.UserRoleSummary(18, 8L, 0L, false)));
+            }
+        };
+
+        mvc(rolesService, properties).perform(post("/login/roles").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"loginTicket\":\"" + ticket + "\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.roles.length()").value(2))
+                .andExpect(jsonPath("$.roles[0].zoneId").value(17))
+                .andExpect(jsonPath("$.roles[0].userId").value(USER_ID))
+                .andExpect(jsonPath("$.roles[0].lastLoginTimeMs").value(1234))
+                .andExpect(jsonPath("$.roles[0].dataAvailable").value(true))
+                .andExpect(jsonPath("$.roles[1].dataAvailable").value(false));
+        assertEquals(java.util.List.of(ACCOUNT_ID), requestedAccounts);
+    }
+
+    @Test
+    void roleServiceFailureIs503() throws Exception {
+        String ticket = loginTicket();
+        AccountService broken = new AccountService() {
+            @Override
+            public AccountResolveReply resolveOrCreateAccount(String p, int c, String t) {
+                return new AccountResolveReply(ACCOUNT_ID, false, false, false);
+            }
+
+            @Override
+            public UserResolveReply resolveOrCreateUser(UserResolveRequest request) {
+                throw new AssertionError();
+            }
+
+            @Override
+            public com.zyd.game.rpc.account.UserRolesReply listRoles(long accountId) {
+                throw new IllegalStateException("db unavailable");
+            }
+        };
+
+        mvc(broken, properties).perform(post("/login/roles").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"loginTicket\":\"" + ticket + "\"}"))
+                .andExpect(status().isServiceUnavailable());
     }
 
     @Test

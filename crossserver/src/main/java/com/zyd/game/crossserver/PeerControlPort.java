@@ -73,6 +73,12 @@ final class PeerControlPort implements CrossShardCoordinator.ControlPort {
         return result.accepted() ? Optional.of(result.ownerNodeId()) : Optional.empty();
     }
 
+    @Override
+    public List<CrossNodeInfo> nodeDirectory() {
+        // 空池 = 全部：启动自检要找的就是「本节点」这一行，不能因为它在别的池里就漏掉。
+        return placementQuery.nodeDirectory("");
+    }
+
     private List<Integer> zoneIdsOf(ShardLease lease) {
         WarZoneQueryClient.SnapshotReply reply = warZoneQuery.snapshotOfVersion(lease.purpose(),
                 lease.snapshotVersion());

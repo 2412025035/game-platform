@@ -45,8 +45,10 @@ public final class JdbcMailBroadcastStore implements MailBroadcastStore {
 
     private static final String SQL_LIST_FOR_ZONE =
             "SELECT " + prefixedColumns("b.")
-                    + " FROM mail_broadcast b LEFT JOIN mail_broadcast_zone z ON z.BroadcastId=b.BroadcastId"
-                    + " WHERE b.ExpireAtMs > ? AND (b.ScopeType='ALL' OR z.OriginZoneId=?)"
+                    + " FROM mail_broadcast b"
+                    + " WHERE b.ExpireAtMs > ? AND (b.ScopeType='ALL' OR EXISTS ("
+                    + " SELECT 1 FROM mail_broadcast_zone z WHERE z.BroadcastId=b.BroadcastId"
+                    + " AND z.OriginZoneId=?))"
                     + " ORDER BY b.CreatedAtMs DESC, b.BroadcastId DESC LIMIT ?";
 
     private static String prefixedColumns(String prefix) {

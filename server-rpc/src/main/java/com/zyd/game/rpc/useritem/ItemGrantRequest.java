@@ -21,8 +21,21 @@ import java.util.List;
  * @param reason    变更原因（{@code ItemChangeReason} 里的常量）
  * @param operator  操作员标识（GM 用户名）；空串 = 调用方没给（审计里会看出来）
  * @param items     要发放的物品（至少一项）
+ * @param confirmation GM 预览确认上下文；{@code null} = 旧 v1 调用，按本次在线状态选择路径
  */
-public record ItemGrantRequest(String commandId, long userId, String reason, String operator, List<Row> items) {
+public record ItemGrantRequest(String commandId, long userId, String reason, String operator, List<Row> items,
+                               ItemGrantConfirmation confirmation) {
+
+    /** 经用户所有者直接写库存。 */
+    public static final String PATH_INVENTORY = "INVENTORY";
+
+    /** 不写离线库存，按既有规则投递待领邮件。 */
+    public static final String PATH_MAIL = "MAIL";
+
+    /** 旧五参构造：v1 兼容调用，没有固定路径与新鲜度上下文。 */
+    public ItemGrantRequest(String commandId, long userId, String reason, String operator, List<Row> items) {
+        this(commandId, userId, reason, operator, items, null);
+    }
 
     /**
      * 单项上限。

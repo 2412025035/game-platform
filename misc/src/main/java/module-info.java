@@ -139,6 +139,7 @@ module com.zyd.game.misc {
     exports com.zyd.game.misc.time;
     exports com.zyd.game.misc.objectstorage;
     exports com.zyd.game.misc.zone;
+    exports com.zyd.game.misc.node;
     exports com.zyd.game.misc.warzone;
     exports com.zyd.game.misc.warzone.placement;
     exports com.zyd.game.misc.warzone.publish;

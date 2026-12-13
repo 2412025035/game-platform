@@ -14,6 +14,7 @@ import org.junit.Test;
 
 import com.zyd.game.gameserver.peer.PeerMailDeliverOperation;
 import com.zyd.game.misc.item.Item;
+import com.zyd.game.misc.item.ItemCatalog;
 import com.zyd.game.misc.item.ItemChangeReason;
 import com.zyd.game.misc.item.ItemDefine;
 import com.zyd.game.misc.item.ItemGrantPlan;
@@ -744,6 +745,95 @@ public class UserItemServiceTest {
             fail("同一个定义 id 配两次：谁生效取决于顺序");
         } catch (IllegalArgumentException expected) {
             assertTrue(expected.getMessage().contains("重复"));
+        }
+    }
+
+    @Test
+    public void successfulGrantReplayReturnsOriginalBeforeCurrentDefinitionOrLimit() {
+        FakeStore store = new FakeStore();
+        RecordingCommandStore commands = new RecordingCommandStore();
+        UserItemService service = new UserItemService(catalog, store, new FakeAudit(), commands);
+        ItemChangeContext first = ItemChangeContext.of(7L, ItemChangeReason.GM_GRANT, "replay-grant",
+                List.of(Item.of(ItemType.PROP, 102, 2)));
+
+        assertEquals(ItemResult.SUCCESS, service.grant(first));
+        long before = store.amount(7L, ItemType.PROP, 102);
+        int writesBefore = store.writes.size();
+
+        // 定义目录整体失效、当前余额也已到上限：重放仍必须先回答“这条命令做过，结果是成功”。
+        ItemCatalog unavailable = (type, id) -> {
+            throw new AssertionError("历史命令重放不得重新查询定义");
+        };
+        UserItemService replayService = new UserItemService(unavailable, store, new FakeAudit(), commands);
+        ItemChangeContext replay = ItemChangeContext.of(7L, ItemChangeReason.GM_GRANT, "replay-grant",
+                List.of(Item.of(ItemType.PROP, 102, 2)));
+        assertEquals(ItemResult.SUCCESS, replayService.grant(replay));
+        assertEquals(before, store.amount(7L, ItemType.PROP, 102));
+        assertEquals(writesBefore, store.writes.size());
+        assertEquals(1, commands.records.size());
+    }
+
+    @Test
+    public void successfulReduceReplayDoesNotRecheckInsufficientBalance() {
+        FakeStore store = new FakeStore();
+        RecordingCommandStore commands = new RecordingCommandStore();
+        UserItemService service = new UserItemService(catalog, store, new FakeAudit(), commands);
+        store.add(7L, ItemType.PROP, 101, 10L);
+
+        assertEquals(ItemResult.SUCCESS, service.reduce(ItemChangeContext.of(7L,
+                ItemChangeReason.CONSUME, "replay-reduce",
+                List.of(Item.of(ItemType.PROP, 101, 8)))));
+        assertEquals(2L, store.amount(7L, ItemType.PROP, 101));
+
+        // 余额已不足再次扣 8；若先 plan 就会得到 NOT_ENOUGH，而不是原 SUCCESS。
+        ItemResult replayed = service.reduce(ItemChangeContext.of(7L, ItemChangeReason.CONSUME,
+                "replay-reduce", List.of(Item.of(ItemType.PROP, 101, 8))));
+        assertEquals(ItemResult.SUCCESS, replayed);
+        assertEquals(2L, store.amount(7L, ItemType.PROP, 101));
+        assertEquals(1, commands.records.size());
+    }
+
+    @Test
+    public void changedPayloadForExistingCommandConflictsBeforeDefinitionLookup() {
+        RecordingCommandStore commands = new RecordingCommandStore();
+        ItemCommand original = new ItemCommand("replay-conflict", 7L, ItemChangeReason.GM_GRANT,
+                List.of(new ItemCommand.Delta(ItemType.PROP, 102, 2L)));
+        commands.save(new ItemCommandRecordStore.Record("replay-conflict", 7L,
+                ItemCommandDigests.digestOf(original), ItemResult.SUCCESS.name(), 1L));
+        ItemCatalog unavailable = (type, id) -> {
+            throw new AssertionError("载荷冲突应在定义查询之前拒绝");
+        };
+        UserItemService service = new UserItemService(unavailable, new FakeStore(),
+                new FakeAudit(), commands);
+
+        try {
+            service.grant(ItemChangeContext.of(7L, ItemChangeReason.GM_GRANT, "replay-conflict",
+                    List.of(Item.of(ItemType.PROP, 102, 3))));
+            fail("同 commandId 换数量必须冲突");
+        } catch (ItemCommandConflictException expected) {
+            assertTrue(expected.getMessage().contains("不能被复用"));
+        }
+    }
+
+    /** 只保存成功记录的测试判重口。 */
+    private static final class RecordingCommandStore implements ItemCommandRecordStore {
+
+        private final Map<String, Record> records = new LinkedHashMap<>();
+
+        @Override
+        public Optional<Record> find(long userId, String commandId) {
+            Record record = records.get(commandId);
+            return record != null && record.userId() == userId ? Optional.of(record) : Optional.empty();
+        }
+
+        @Override
+        public void save(Record record) {
+            records.put(record.commandId(), record);
+        }
+
+        @Override
+        public void saveAll(List<Record> records) {
+            records.forEach(this::save);
         }
     }
 

@@ -130,6 +130,7 @@ public final class PeerExtension extends Extension {
         // 库不可用时它们抛异常（FAILED），不会返回假 id。
         PeerAccountResolveOperation.register(token);
         PeerUserResolveOperation.register(token);
+        com.zyd.game.gameserver.user.login.PeerUserRolesOperation.register(token);
         PeerAuthIdCardOperation.register(token);
     }
 

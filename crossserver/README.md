@@ -22,13 +22,30 @@
 
 ## 3. 启动
 
+源码树里用脚本起（自动编译 + 拼 classpath）：
+
+```powershell
+.\scripts\dev-run.bat crossserver
+```
+
+Git Bash / Linux 用同一功能的 `./scripts/dev-run.sh crossserver`。
+
+发行包里直接跑脚本，配置读 `config/crossserver.properties`：
+
+```powershell
+.\crossserver.bat              # Linux: ./crossserver.sh
+```
+
+手写命令时只有一处不可省：classpath 必须同时含跨服 class、玩法 jar、依赖与日志绑定。
+
 ```powershell
 java -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 `
      -cp "<crossserver + 玩法 jar + 依赖 + 日志绑定>" `
-     com.zyd.game.crossserver.CrossServerBootstrap --config=<properties 文件>
+     com.zyd.game.crossserver.CrossServerBootstrap
 ```
 
-参数：`--config=<path>`（必需）、`--seconds=<n>`（冒烟）、`--help`。
+参数全部可选：`--config=<path>`（缺省 `config/crossserver.properties`，相对当前目录）、
+`--seconds=<n>`（冒烟）、`--help`。
 
 退出码：`0` 正常关闭；`1` 启动失败（无日志绑定 / 没有玩法模块 / 连不上控制面 / 端口占用）；
 `2` 用法或配置错误。

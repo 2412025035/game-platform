@@ -65,8 +65,12 @@ public final class GmDirectMailService {
         }
         MailType type = GmMailView.parseType(request.type());
         List<MailAttachment> attachments = toAttachments(request.attachments());
+        if (request.expireAtMs() == null) {
+            throw new IllegalArgumentException("expireAtMs 必填：RPC 超时后没有 outbox 可恢复首次过期时刻，"
+                    + "重试必须原样带回它");
+        }
         long now = clockMs.getAsLong();
-        long expireAt = request.expireAtMs() == null ? now + type.defaultExpiryMs() : request.expireAtMs();
+        long expireAt = request.expireAtMs();
         if (expireAt <= now) {
             throw new IllegalArgumentException("expireAtMs 必须晚于当前时刻");
         }

@@ -27,6 +27,10 @@ public final class UserItemCalls {
     public static final String OPERATION_EXCHANGE =
             PeerContracts.operationOf(UserItemExchangeContract.class, "exchange");
 
+    /** 操作名：{@code user.item.preview}（发放前只读演算）。 */
+    public static final String OPERATION_PREVIEW =
+            PeerContracts.operationOf(UserItemPreviewContract.class, "preview");
+
     /** 方法名（绑定 codec 的键，必须与契约里的方法名一致）。 */
     public static final String METHOD_SNAPSHOT = "snapshot";
 
@@ -35,6 +39,9 @@ public final class UserItemCalls {
 
     /** 方法名：兑换。 */
     public static final String METHOD_EXCHANGE = "exchange";
+
+    /** 方法名：预览。 */
+    public static final String METHOD_PREVIEW = "preview";
 
     private UserItemCalls() {
     }
@@ -63,5 +70,10 @@ public final class UserItemCalls {
     /** 兑换操作绑定时用的编解码表（必须与 {@link UserItemExchangeContract} 的唯一方法一致）。 */
     public static Map<String, PeerMethodCodec> exchangeCodecs() {
         return Map.of(METHOD_EXCHANGE, new ItemExchangeCodec());
+    }
+
+    /** 预览操作编解码表。 */
+    public static Map<String, PeerMethodCodec> previewCodecs() {
+        return Map.of(METHOD_PREVIEW, new ItemPreviewCodec());
     }
 }

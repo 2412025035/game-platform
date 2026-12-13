@@ -29,6 +29,7 @@ import com.zyd.game.rpc.account.AccountResolveReply;
 import com.zyd.game.rpc.account.UserResolveOutcome;
 import com.zyd.game.rpc.account.UserResolveReply;
 import com.zyd.game.rpc.account.UserResolveRequest;
+import com.zyd.game.rpc.account.UserRolesReply;
 
 /** 对外登录接口：渠道登录、区服列表、选服签发。 */
 @RestController
@@ -135,6 +136,30 @@ public class LoginController {
         } catch (RuntimeException e) {
             auditLog.zoneListFailed(client, "zone_directory_unavailable");
             throw unavailable("区服目录暂不可用");
+        }
+    }
+
+    @PostMapping("/roles")
+    public UserRolesReply roles(@RequestBody(required = false) RoleListRequest request,
+                                jakarta.servlet.http.HttpServletRequest http) {
+        String client = ClientAddress.resolve(http, properties.rateLimit().trustForwardedFor());
+        rateLimiter.check(client);
+        long accountId;
+        try {
+            accountId = requireAccount(request == null ? null : request.loginTicket(), client, "roles");
+        } catch (ResponseStatusException e) {
+            throw e;
+        } catch (RuntimeException e) {
+            auditLog.rolesFailed(client, 0L, "ticket_store_failed");
+            throw unavailable("票据存储暂不可用");
+        }
+        try {
+            UserRolesReply reply = accountService.listRoles(accountId);
+            auditLog.rolesSucceeded(client, accountId, reply.roles().size());
+            return reply;
+        } catch (IllegalStateException e) {
+            auditLog.rolesFailed(client, accountId, safeReason(e));
+            throw unavailable("角色服务暂不可用");
         }
     }
 

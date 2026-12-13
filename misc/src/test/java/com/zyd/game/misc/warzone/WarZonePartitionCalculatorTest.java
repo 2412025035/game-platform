@@ -309,6 +309,20 @@ public class WarZonePartitionCalculatorTest {
     }
 
     @Test
+    public void remainderShouldBeKeptAsSmallerLastGroupWhenAccepted() {
+        ZoneDirectorySnapshot directory = Fixtures.directory(1L, T0,
+                Fixtures.zone(1, T0, ZoneStatus.OPEN, 1),
+                Fixtures.zone(2, T0 + Fixtures.DAY, ZoneStatus.OPEN, 2),
+                Fixtures.zone(3, T0 + 2 * Fixtures.DAY, ZoneStatus.OPEN, 3));
+        PartitionPlan plan = WarZonePartitionCalculator.plan(
+                Fixtures.grouped("ranking", "p", 1L, 2, 0, RemainderPolicy.ACCEPT), directory, T0 + 10 * Fixtures.DAY);
+        assertEquals("ACCEPT 不丢服：末组照常成为一组", 2, plan.groups().size());
+        assertEquals(List.of(1, 2), plan.groups().get(0).zoneIds());
+        assertEquals("末组可以比其他组小", List.of(3), plan.groups().get(1).zoneIds());
+        assertTrue("ACCEPT 不产生排除项", plan.exclusions().isEmpty());
+    }
+
+    @Test
     public void tieOnOpenTimeShouldBreakByZoneId() {
         ZoneDirectorySnapshot directory = Fixtures.directory(1L, T0,
                 Fixtures.zone(9, T0, ZoneStatus.OPEN, 9),

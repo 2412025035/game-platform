@@ -353,7 +353,7 @@ mvn -B -o -pl actor-virtual,actor-pool,engine,windowbench clean install
 - [x] `ActorParityWithVirtualTest` 通过，无未登记分叉、无已同步但残留的过时登记。
 - [x] `ActorPublicApiSurfaceTest` 与 `ActorRuntimeConfigUnknownKeyTest` 在两模块均通过。
 - [x] `engine` 与 `windowbench` 通过 `mvn -B -o -pl engine,windowbench clean install`（特别确认 `ActorRuntimeBudgetTest` 与 `BenchExecutorConfigTest` 通过）。**2026-12-13 最终联合 `clean install` 复跑成功**：engine 384（0 失败、2 跳过）、windowbench 323 + 10（0 失败、10 跳过），上述两个重点用例分别为 1 条、7 条全绿，javadoc 生成。
-- [ ] 至少执行一次全聚合验证 `mvn -B -o test`（或 `install`），确认下游 `mainserver` / `engine-demo` 无编译或测试回归。**命令已执行，但当前工作树未达到全聚合零失败**：2026-12-13 12:46 在并行邮件 WIP 的 `misc` 主源码编译处停止（`JdbcMailBroadcastStore.java:72`：`Tx` 不能传给 `SqlExecutor`）；此前 reactor 中 `server-rpc` 的 `WarZoneDualJvmTest` 在全量下反复出现子进程超时、单独复跑通过。14:20 复跑已越过该编译错误且 `server-rpc` 251 条全绿，但 mainserver 1136 条中 `ShardRoutingExplicitnessTest` 因并行邮件广播的 `MailBroadcastConfig` 未显式传路由而失败 1 条；mainserver 此前另有 1097 条全绿记录，engine-demo 13:22 复跑 17 条全绿。详见末尾「最终验收补记」与 `platform-results/2026-12-13_actor-plan-acceptance/README.md`。
+- [x] 至少执行一次全聚合验证 `mvn -B -o test`（或 `install`），确认下游 `mainserver` / `engine-demo` 无编译或测试回归。**2026-12-13 18:56 最终 `mvn -B test` BUILD SUCCESS，24 个 reactor 项目全部通过**：mainserver **1140**（0 失败、30 跳过）、engine-demo **17**、server-rpc **254**、ops-toolkit **88**、crossserver **71**、GM **282**、loginserver **84** 等；全 reactor 汇总约 **3814 条，0 失败、0 错误、133 跳过**。过程中曾受并行邮件 WIP 的编译、路由守卫、测试 ID 编码及 GM `dist` 哈希不一致影响，均已在最终运行前解决；历史双 JVM 超时仍作为独立稳定性风险留档。详见末尾「最终验收补记」与 `platform-results/2026-12-13_actor-plan-acceptance/README.md`。
 - [x] Phase 3 的 `ActorThroughputBench` 改造前后对比数据已落盘至 `platform-results/`。本次落盘 `platform-results/2026-12-13_actor-plan-acceptance/`；基线为 `6d2bc2c`，不是仅队列替换前的单变量基线。
 - [x] 新增 `.java` 注释与代码不含 `synchronized`、不含 Markdown 语法、中文不含 ASCII 引号。按本批 Actor 改动的新增行扫描：无代码级 `synchronized`、无 Markdown 注释；6 处中文叙述 ASCII 引号已改为全角，XML/Java 示例中的代码字面量保留。
 
@@ -692,6 +692,19 @@ misc 的 `javadoc:jar` 通过。
   `MailBroadcastConfig.java` 的 `UserDAO.selectUserData(...)` 未显式传路由。该失败仍属并行邮件广播 WIP，
   与 Actor 无关；reactor 因此在 mainserver 停止，后续 ops/GM/登录未在该轮执行。
   此前 `server-rpc` 双 JVM 用例在全量 reactor 下的超时记录继续保留为独立稳定性风险。
-  因此 §6 第 5 项保留未勾选，待邮件路由调用修正后再执行一次全聚合。
+  因此当时将 §6 第 5 项保留未勾选；该项已在 18:56 全聚合通过后补勾，见下节。
 - 同日并行提交 `22e7c33` 收录了上述 passivation 测试时序修正及其他账号/邮件改动；
   本任务没有创建提交。最终工作树仍有其他并行 WIP，测试数字均按执行时间与当时源码状态区分。
+
+### 全聚合通过（2026-12-13 18:56）
+
+- 为清除最后一个路由守卫失败，`MailBroadcastConfig.registerTimeMs` 的
+  `UserDAO.selectUserData(userId)` 改为显式传入 `UserDAO.userDataCatalog()`，行为不变。
+- 执行 `gm-web/frontend` 既有 `npm run build`，重新生成与并行邮件前端源码一致的 `dist`；
+  `GmWebBundleTest` 4 条随后全绿。并行邮件任务还修正了 `BroadcastMailboxServiceTest`
+  的玩家 ID（`18_000_001` 实际属于 1 服，18 服应为 `180_000_001`）。
+- 最终 `mvn -B test`：**BUILD SUCCESS，24 个 reactor 项目，20 分 42 秒**。
+  各模块汇总均为 0 失败、0 错误；主要数字为 actor 201+15 / 211+15、engine 384、
+  misc 406、server-rpc 254、mainserver 1140、ops 88、sql-console 64、proto-gen 24、
+  crossserver 71、engine-demo 17、windowbench 323+10、gm-web 4、GM 282、loginserver 84。
+  **§6 七项验收现已全部勾选。**

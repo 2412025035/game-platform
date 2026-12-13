@@ -8,6 +8,7 @@ import io.grpc.CallOptions;
 import io.grpc.ManagedChannel;
 import io.grpc.ManagedChannelBuilder;
 import io.grpc.MethodDescriptor;
+import io.grpc.StatusRuntimeException;
 import io.grpc.stub.ClientCalls;
 
 /**
@@ -45,8 +46,25 @@ public final class RpcChannel implements AutoCloseable {
 
     /** 一次 unary 调用（失败抛 {@link io.grpc.StatusRuntimeException}，由调用方决定怎么映射）。 */
     public DynamicMessage call(MethodDescriptor<DynamicMessage, DynamicMessage> method, DynamicMessage request) {
-        return ClientCalls.blockingUnaryCall(channel, method,
-                CallOptions.DEFAULT.withDeadlineAfter(deadlineMs, TimeUnit.MILLISECONDS), request);
+        long startNanos = System.nanoTime();
+        try {
+            DynamicMessage reply = ClientCalls.blockingUnaryCall(channel, method,
+                    CallOptions.DEFAULT.withDeadlineAfter(deadlineMs, TimeUnit.MILLISECONDS), request);
+            RpcMetrics.INSTANCE.record(methodName(method), elapsedMs(startNanos), null);
+            return reply;
+        } catch (StatusRuntimeException e) {
+            // 失败也记耗时与状态码：DEADLINE_EXCEEDED 与 UNAVAILABLE 必须能分开看。
+            RpcMetrics.INSTANCE.record(methodName(method), elapsedMs(startNanos), e.getStatus().getCode().name());
+            throw e;
+        }
+    }
+
+    private static String methodName(MethodDescriptor<?, ?> method) {
+        return method.getServiceName() + "/" + method.getBareMethodName();
+    }
+
+    private static long elapsedMs(long startNanos) {
+        return TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos);
     }
 
     @Override

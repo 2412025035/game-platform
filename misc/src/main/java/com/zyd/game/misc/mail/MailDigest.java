@@ -6,34 +6,42 @@ import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import java.util.List;
 
-/** 邮件意图的稳定 SHA-256 摘要；用于幂等重试时识别“同键不同内容”。 */
+/** 邮件意图的稳定 SHA-256 摘要；每个字段带长度，避免正文里的分隔符造成拼接歧义。 */
 public final class MailDigest {
 
     private MailDigest() {
     }
 
-    /** 普通邮件草稿的完整业务内容；不含数据库生成的 id 与状态。 */
     public static String of(MailDraft draft) {
-        return sha256(String.join("\n",
-                Long.toString(draft.userId()),
-                draft.type().name(),
-                draft.title(),
-                draft.body(),
-                MailAttachments.format(draft.attachments()) == null
-                        ? "" : MailAttachments.format(draft.attachments()),
-                draft.operator(),
-                draft.reason(),
-                Long.toString(draft.createdAtMs()),
+        return sha256(fields(Long.toString(draft.userId()), draft.type().name(), draft.title(),
+                draft.body(), nullToEmpty(MailAttachments.format(draft.attachments())),
+                draft.operator(), draft.reason(), Long.toString(draft.createdAtMs()),
                 Long.toString(draft.expireAtMs())));
     }
 
-    /** 不包含创建时刻的摘要：GM 重试会由服务端重新决定 createdAtMs。 */
+    /** 不包含创建时刻：重试只比较业务意图与绝对过期时刻。 */
     public static String withoutCreatedAt(long userId, MailType type, String title, String body,
                                           List<MailAttachment> attachments, String operator,
                                           String reason, long expireAtMs) {
-        return sha256(String.join("\n", Long.toString(userId), type.name(), title, body == null ? "" : body,
+        return sha256(fields(Long.toString(userId), type.name(), title, body,
                 nullToEmpty(MailAttachments.format(attachments)), operator, reason,
                 Long.toString(expireAtMs)));
+    }
+
+    /** 广播摘要的范围部分；集合必须已排序去重。 */
+    public static String broadcast(String mailDigest, String scopeType, Long scopeId,
+                                   List<Integer> originZones, boolean includeFuture) {
+        return sha256(fields(mailDigest, scopeType, scopeId == null ? "" : scopeId.toString(),
+                originZones.toString(), Boolean.toString(includeFuture)));
+    }
+
+    private static String fields(String... values) {
+        StringBuilder text = new StringBuilder();
+        for (String value : values) {
+            String normalized = nullToEmpty(value);
+            text.append(normalized.length()).append(':').append(normalized).append(';');
+        }
+        return text.toString();
     }
 
     private static String nullToEmpty(String value) {

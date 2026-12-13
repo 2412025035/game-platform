@@ -194,6 +194,20 @@ public final class ItemChangeContext {
         state = State.FINISHED;
     }
 
+    /**
+     * 供 {@code UserItemService} 命中历史命令、直接返回原结果时调用。
+     *
+     * <p>重放不再用<b>当前</b>定义和余额重新演算，因此不能假装走过本轮
+     * {@link State#VALIDATED}；但仍要把这个一次性 context 置为结束，避免调用方
+     * 拿同一个对象继续执行。NEW → FINISHED 是这条专用路径，不是跳过真实写入的校验。
+     */
+    void setReplayed() {
+        if (state != State.NEW) {
+            throw new IllegalStateException("只有尚未演算的命令可以标记为重放结束：当前 " + state);
+        }
+        state = State.FINISHED;
+    }
+
     private static String describe(State state) {
         return switch (state) {
             case NEW -> "校验过";

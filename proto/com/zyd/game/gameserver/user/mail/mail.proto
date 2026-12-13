@@ -31,8 +31,9 @@ message MailAttachmentEntry {
 
 // 列表里的一封邮件。
 message MailEntry {
-  // 邮件序号：**只在收件人自己的邮箱内唯一**（主键 (UserId, MailId)），不是全局 id。
-  // 领取时服务端由 (userId, mailId) 派生命令身份（mail:<userId>:<mailId>），所以重试永不重复发放。
+  // 普通邮件为正数；全服/区服模板使用负数虚拟 id：mailId = -broadcastId。
+  // 客户端必须原样回传，不能按无符号数解析，也不能假设所有 id 都是 user_mail 行号。
+  // 普通邮件的领取命令持久化在 ClaimCommandId；广播为 broadcast:<broadcastId>:<userId>。
   int64 mailId = 1;
   // SYSTEM / ACTIVITY / COMPENSATION（字符串而非枚举：加一类不需要客户端同步升级）。
   string mailType = 2;
@@ -73,7 +74,7 @@ message MailReadRequest {
 
 // @resp 90_2_1 标记已读下行
 message MailReadResponse {
-  // 本次真正标记成功的封数（已读的、别人的、已撤回的不计入）。
+  // 本次真正标记成功的封数（已读的、别人的、已撤回的不计入）；mailIds 同样接受负数广播 id。
   int32 updated = 1;
   int32 unclaimed = 2;
   string status = 3;

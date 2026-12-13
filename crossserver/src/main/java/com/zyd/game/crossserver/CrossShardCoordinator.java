@@ -56,6 +56,17 @@ public final class CrossShardCoordinator {
          * @return 回退后的持有者节点 id；控制面拒绝（代次不符 / 没有原主）返回空
          */
         Optional<String> revertHandoff(ShardKey key, long ownerEpoch, String nodeId, String reason);
+
+        /**
+         * 控制面当前登记的节点目录（全部池）。
+         *
+         * <p>启动自检用：把本进程配置里的地址与「控制面记得的本节点地址」比一次，
+         * 不一致时现象是「节点在目录里但连不上」，而这条现象在日志里分散在两侧、很难归因。
+         * 默认返回空表示「这个实现不提供目录」（用例替身不必实现）。
+         */
+        default List<CrossNodeInfo> nodeDirectory() {
+            return List.of();
+        }
     }
 
     /**
@@ -96,6 +107,9 @@ public final class CrossShardCoordinator {
     public static final String EVENT_FENCE = "cross.lease.fenced";
 
     public static final String EVENT_MISSING_ZONES = "crossserver.shard.missing.zones";
+
+    /** 静态配置与控制面登记的地址不一致：启动期失败，不等某次调用超时才发现。 */
+    public static final String EVENT_NODE_ADDRESS_CONFLICT = "crossserver.node.address.conflict";
 
     private final String nodeId;
 
@@ -144,6 +158,17 @@ public final class CrossShardCoordinator {
     /** 启动时：确认代次并登记初始分片（已授予的才登记）。 */
     public void bootstrap(CrossNodeInfo self) {
         this.self = Objects.requireNonNull(self, "self");
+        try {
+            // 必须在 register 之前查：register 会就地覆盖本节点那一行，之后再比永远是「一致」。
+            verifyRegisteredAddress(self);
+        } catch (RuntimeException e) {
+            // 地址对不上是部署错误：继续装载只会让调用方一直连不上，宁可启动期就暴露。
+            logSink.log(LogLevel.ERROR, EVENT_NODE_ADDRESS_CONFLICT, Logs.fields(
+                    "nodeId", nodeId,
+                    "error", e.getMessage(),
+                    "action", "拒绝启动：把配置里的 advertiseHost/listenPort 与控制面登记对齐后再起"));
+            throw e;
+        }
         CrossNodeInfo confirmed = control.register(withGeneration(self, generation));
         generation = confirmed.generation();
         for (ShardAssignment assignment : control.assignmentsOf(nodeId)) {
@@ -303,5 +328,35 @@ public final class CrossShardCoordinator {
     private static CrossNodeInfo withGeneration(CrossNodeInfo self, long generation) {
         return new CrossNodeInfo(self.nodeId(), self.role(), self.status(), self.nodePools(),
                 self.enabledPurposes(), self.weight(), self.host(), self.port(), generation);
+    }
+
+    /**
+     * 启动自检：控制面登记的「本节点地址」必须与本次配置一致。
+     *
+     * <p>不一致的典型场景是换了机器只改了一侧（配置改了、库里旧行还在，或相反），
+     * 现象是「能查到节点但连不上」。这里把两份来源对齐成一次可断言的检查。
+     * 控制面没有这个节点（首次注册）或实现不提供目录时视为通过。
+     *
+     * @throws IllegalStateException 地址或端口不一致
+     */
+    private void verifyRegisteredAddress(CrossNodeInfo self) {
+        List<CrossNodeInfo> directory = control.nodeDirectory();
+        for (CrossNodeInfo registered : directory) {
+            if (!registered.nodeId().equals(self.nodeId())) {
+                continue;
+            }
+            List<String> mismatches = new ArrayList<>();
+            if (!registered.host().equals(self.host())) {
+                mismatches.add("host：配置=" + self.host() + "，控制面登记=" + registered.host());
+            }
+            if (registered.port() > 0 && self.port() > 0 && registered.port() != self.port()) {
+                mismatches.add("port：配置=" + self.port() + "，控制面登记=" + registered.port());
+            }
+            if (!mismatches.isEmpty()) {
+                throw new IllegalStateException("节点 " + self.nodeId() + " 的地址与配置不一致："
+                        + String.join("；", mismatches));
+            }
+            return;
+        }
     }
 }

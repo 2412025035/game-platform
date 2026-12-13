@@ -129,7 +129,13 @@ public class GmMailController {
                 .body(new GmUserItemController.UserItemError(e.reasonCode(), e.getMessage()));
     }
 
-    /** 业务拒绝（邮箱满 / 不可撤回 / 已领取）→ 409。 */
+    /** 区服目录等运行依赖未配置 → 503，而不是 400 或误报成 ALL。 */
+    @ExceptionHandler(IllegalStateException.class)
+    public ResponseEntity<GmUserItemController.UserItemError> unavailable(IllegalStateException e) {
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .body(new GmUserItemController.UserItemError("MAIL_DEPENDENCY_UNAVAILABLE", e.getMessage()));
+    }
+
     @ExceptionHandler(GmMailRejectedException.class)
     public ResponseEntity<GmUserItemController.UserItemError> rejected(GmMailRejectedException e) {
         return ResponseEntity.status(HttpStatus.CONFLICT)

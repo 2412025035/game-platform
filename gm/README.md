@@ -106,14 +106,21 @@ GM 管理端**后端**。独立进程、纯 API，Spring Boot 4.2 + JDK 25。
   `.jdbc.*`（目标库）、`.tables`（白名单，**空 = 一个都不许刷**）、`.max-bytes`；
   记录写 `platform_config.table_reload_log`（用 `gm.params.jdbc` 的连接池，所以两个开关必须同开）。
   边界与失败语义见 `gm/README.md` 与本包的 `package-info`；
-- **奖励邮件（2026-11-30；2026-12-03 改走 outbox；2026-12-04 邮件 id 改按用户分配）**：
-  `POST /api/gm/mails` 发邮件（`GM_OPERATOR`）、
-  `POST /api/gm/mails/{outboxId}/withdraw` 撤回（`GM_OPERATOR`）、
-  `GET /api/gm/mails?userId=` 与 `GET /api/gm/mails/{outboxId}` 查询（`GM_VIEWER`）。
-  **GM 只写 `platform_gm`.`user_mail_outbox`（单行 INSERT），不碰玩家库存、也不持有玩家分片凭据** ——
-  邮件是玩家资产（权威行在 `user_z<originZoneId>.user_mail`），由离线投递器
-  `com.zyd.game.gameserver.ops.mail.MailOutboxDeliverMain` 按 `userId` 落到分片；
-  玩家领取时才由游戏服加物品（命令身份 `mail:<userId>:<mailId>`，靠 `user_item_command` 判重）。
+- **奖励邮件（2026-12-13：RPC 指定玩家 + 全服模板；历史 outbox 保留）**：
+  - `POST /api/gm/mails/direct`：body 含 `requestKey`、最多 100 个去重 `userIds`、**必填绝对
+    `expireAtMs`**。逐人返回 `OK/DUPLICATE/SOURCE_CONFLICT/UNKNOWN`；不写 outbox。
+    `UNKNOWN` 表示超时/断连/对端失败，可能已投递，只能按原键和原请求重试。
+  - `POST /api/gm/mails/broadcasts`：`scopeType=ALL/ZONE/UNIT`、`scopeId`、`includeFuture`、
+    `requestKey` 与邮件内容。模板和冻结原始区存 `platform_gm`，不逐人复制。
+    `POST /api/gm/mails/broadcasts/{id}/terminate` 停止新领取，不追回物品；
+    `GET /api/gm/mails/broadcasts/zones|units` 提供范围目录。
+  - 历史接口：`POST /api/gm/mails` 仍写 outbox，供旧调用方和积压兼容；
+    `POST /api/gm/mails/{outboxId}/withdraw` 只允许 `PENDING`；
+    `GET /api/gm/mails?userId=` 与 `GET /api/gm/mails/{outboxId}` 查询历史受理行。
+  - RPC 使用 `gm.item.peer.host/port/deadlineMs/token` 与 mainserver 通信，入站共用 peer token；
+    广播 ZONE/UNIT 需要 `gm.mail.resource-jdbc.*`（未配时可从 platform_gm URL 推导 resource）。
+  - 普通邮件 `MailId` 由 `user_mail_seq` 持久发号；广播在玩家协议中为 `-broadcastId`。
+    领取仍由游戏服 `MailboxService` 走 `grant → flushOwner → claim`，不直接改库存。
   三类邮件：`SYSTEM`（公告，不可撤回、允许无附件）/ `ACTIVITY`（默认 7 天）/
   `COMPENSATION`（默认 30 天）；**撤回只允许 `PENDING`**（已投递的邮件**不撤回**：
   玩家可能已经看到；也**不提供**删除已投递邮件的接口 —— 删除不可逆，风险远大于收益，
@@ -124,9 +131,9 @@ GM 管理端**后端**。独立进程、纯 API，Spring Boot 4.2 + JDK 25。
   附件受 `gm.security.operators[*].scope` 白名单约束（与直发同一份规则）。
   **默认关闭**（`gm.mail.enabled=false`），关着时接口不存在（404）；
   开启后缺 `gm.mail.jdbc.url` 拒绝启动。
-  **GM 侧的身份是 `OutboxId`**（受理行 id，`gm.mail.node-id` + 应用侧生成，
-  **同一环境内每个进程必须不同**）；玩家分片里的 `MailId` 是「该用户邮箱内的序号」，
-  由投递器按用户 `MAX+1` 分配 —— GM 页面/接口不再出现「邮件 id」这个概念；
+  **历史 outbox 的身份是 `OutboxId`**（`gm.mail.node-id` + 应用侧生成，
+  **同一环境内每个进程必须不同**）；广播 id 也由该生成器产生。玩家分片普通 `MailId`
+  由 `user_mail_seq` 分配，不再使用 `MAX+1`；
 - **口令摘要生成工具** `com.zyd.game.gm.tools.GmPasswordHash`；
 - **跨域（2026-11-30）**：`gm.security.cors.allowed-origins` 显式列出前端来源
   （默认空 = 只接受同源 / 反向代理）；预检放行、允许 `Authorization` 头与凭据。

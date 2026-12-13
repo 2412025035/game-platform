@@ -807,9 +807,16 @@ actor 支持**观测驱动的 lane 窗口自动扩容**（类型覆写 `ActorTyp
 
 ### 3.7 玩家邮箱（`com.zyd.game.mailStoreConfigPath`，可选）
 
-奖励邮件的**读侧**在游戏服：GM 受理时只写 `platform_gm.user_mail_outbox`（`db/schema/13-platform_gm.schema.sql`），
-由投递器 `MailOutboxDeliverMain`（下一节）按 `userId` 落到玩家分片 `user_z<originZoneId>.user_mail`
-（`db/schema/20-user_z.schema.sql`）；玩家点「领取」时才真正把物品加进库存。
+奖励邮件的**读侧**在游戏服。2026-12-13 起两条发送通道并存：
+
+- **指定少量玩家**：GM 直接调用 mainserver `user.mail.send`，不写 outbox；请求必须带稳定
+  `requestKey` 和绝对 `expireAtMs`。超时/断连返回逐人 `UNKNOWN`，可能已经投递，重试必须沿用原键、
+  原内容和原过期时间，不能换键。
+- **全服/原始区/合服单元**：只在 `platform_gm.mail_broadcast` 保存一份模板和冻结区集合，
+  不按玩家复制；玩家已读/领取才懒写 `mail_broadcast_state`。
+- **历史 outbox**：`user_mail_outbox` + `MailOutboxDeliverMain` 只承接升级前的 PENDING 行。
+
+玩家点「领取」时才真正把物品加进库存。
 **默认不配 = 玩家侧邮箱不可用**，三条命令都回 `status=mailDisabled`（不是「命令不存在」，那看起来像配置错误）。
 
 | 项 | 内容 |
@@ -819,8 +826,8 @@ actor 支持**观测驱动的 lane 窗口自动扩容**（类型覆写 `ActorTyp
 | 还要什么 | 物品写服务必须可用（物品库 `-Dcom.zyd.game.itemStoreConfigPath` + JSONL 配置）——领取要发物品，缺它邮箱装配不上，启动日志写原因 |
 | 判据 | 启动日志 `<MailboxExtension> 邮箱已启用（玩家侧 cmd 90_2_0 / 90_2_1 / 90_2_2 …）` |
 
-**投递（运维步骤，2026-12-03 起）**：GM 只写 outbox，邮件不会自己出现在玩家邮箱里。
-由离线 CLI 按 `userId → 原始区号 → user_z*` 落到分片，默认 **dry-run**（不写任何一行）：
+**历史 outbox 投递（仅升级前积压）**：由离线 CLI 按 `userId → 原始区号 → user_z*`
+落到分片，默认 **dry-run**（不写任何一行）：
 
 ```powershell
 java -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 -cp <ops-toolkit classpath> `
@@ -857,8 +864,13 @@ java -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 -cp <ops-toolkit classpath>
 | `90_2_1` | `MailReadRequest{mailIds}` | `MailReadResponse{updated,unclaimed,status}` | 只记**首次**已读时间，重复标记幂等 |
 | `90_2_2` | `MailClaimRequest{mailId}` | `MailClaimResponse{outcome,granted,status}` | `outcome` ∈ `CLAIMED` / `NOT_CLAIMABLE` / `NOT_FOUND` / `GRANT_REJECTED` |
 
-三条都要在**登录后**（会话已验证）才有效，且都在该会话的串行上下文中执行 ——
-这就是「同一玩家同时只跑一次领取」的保证，服务层不再自己加锁。
+`MailEntry.mailId` 对普通邮件为正数，对广播为负数 `-broadcastId`；客户端必须按有符号 64 位整数
+原样回传，不能拒绝负数或按无符号数解析。广播的 `IncludeFuture=false` 时只对创建时已注册角色可见；
+`TERMINATED` 只停止新领取，不追回已领物品。广播模板库故障会在列表 `status` 中带
+`mailBroadcastUnavailable`，此时普通邮件仍返回，不能把该状态误解为“没有全服邮件”。
+
+三条都要在**登录后**（会话已验证）才有效。领取（普通与广播）在用户串行上下文中执行，
+与 GM 物品写共用同一道闸门；列表/已读在会话 lane 上执行。
 
 **领取的两种崩溃窗口**：服务端是「先发物品、后标记已领取」。反过来（先标记）在标记成功、
 发放前崩溃会变成「邮件显示已领、物品从没到账」且**不可自愈**；现在这个顺序下重试会被

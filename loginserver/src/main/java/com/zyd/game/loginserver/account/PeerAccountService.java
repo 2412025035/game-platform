@@ -12,6 +12,9 @@ import com.zyd.game.rpc.account.AuthIdCardRequest;
 import com.zyd.game.rpc.account.UserResolveCodec;
 import com.zyd.game.rpc.account.UserResolveReply;
 import com.zyd.game.rpc.account.UserResolveRequest;
+import com.zyd.game.rpc.account.UserRolesCodec;
+import com.zyd.game.rpc.account.UserRolesReply;
+import com.zyd.game.rpc.account.UserRolesRequest;
 import com.zyd.game.rpc.peer.PeerCallClient;
 import com.zyd.game.rpc.peer.PeerCallReply;
 
@@ -37,6 +40,7 @@ public final class PeerAccountService implements AccountService, IdCardService {
 
     private final AccountResolveCodec accountCodec = new AccountResolveCodec();
     private final UserResolveCodec userCodec = new UserResolveCodec();
+    private final UserRolesCodec rolesCodec = new UserRolesCodec();
     private final AuthIdCardCodec authIdCardCodec = new AuthIdCardCodec();
 
     /**
@@ -86,6 +90,17 @@ public final class PeerAccountService implements AccountService, IdCardService {
             return (UserResolveReply) userCodec.decodeReply(reply.payload());
         } catch (IllegalArgumentException e) {
             throw new IllegalStateException("用户契约应答格式非法（两端版本是否一致？）", e);
+        }
+    }
+
+    @Override
+    public UserRolesReply listRoles(long accountId) {
+        byte[] payload = rolesCodec.encodeRequest(new Object[] {new UserRolesRequest(accountId)});
+        PeerCallReply reply = call(AccountCalls.OPERATION_USER_ROLES, payload);
+        try {
+            return (UserRolesReply) rolesCodec.decodeReply(reply.payload());
+        } catch (IllegalArgumentException e) {
+            throw new IllegalStateException("角色列表契约应答格式非法（两端版本是否一致？）", e);
         }
     }
 

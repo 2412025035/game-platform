@@ -16,6 +16,7 @@ public class AccountCodecsTest {
 
     private final AccountResolveCodec account = new AccountResolveCodec();
     private final UserResolveCodec user = new UserResolveCodec();
+    private final UserRolesCodec roles = new UserRolesCodec();
 
     private static AccountResolveReply accountReply(boolean created) {
         return new AccountResolveReply(42, created, true, false);
@@ -50,6 +51,31 @@ public class AccountCodecsTest {
         assertEquals(userReply(), user.decodeReply(user.encodeReply(userReply())));
         UserResolveReply rejected = UserResolveReply.rejected(UserResolveOutcome.ZONE_FULL);
         assertEquals(rejected, user.decodeReply(user.encodeReply(rejected)));
+    }
+
+    @Test
+    public void roleListRoundTripsIncludingMissingUserData() {
+        UserRolesRequest request = new UserRolesRequest(100);
+        assertArrayEquals(new Object[] {request}, roles.decodeRequest(
+                roles.encodeRequest(new Object[] {request})));
+        UserRolesReply reply = new UserRolesReply(Arrays.asList(
+                new UserRoleSummary(17, 70000000001L, 123456789L, true),
+                new UserRoleSummary(18, 70000000002L, 0L, false)));
+        assertEquals(reply, roles.decodeReply(roles.encodeReply(reply)));
+    }
+
+    @Test
+    public void roleListRejectsForgedCountAndTrailingBytes() {
+        byte[] reply = roles.encodeReply(new UserRolesReply(java.util.List.of()));
+        reply[1] = 0x7f;
+        reply[2] = 0x7f;
+        reply[3] = 0x7f;
+        reply[4] = 0x7f;
+        assertThrows(IllegalArgumentException.class, () -> roles.decodeReply(reply));
+
+        byte[] valid = roles.encodeReply(new UserRolesReply(java.util.List.of()));
+        assertThrows(IllegalArgumentException.class,
+                () -> roles.decodeReply(Arrays.copyOf(valid, valid.length + 1)));
     }
 
     @Test
@@ -88,6 +114,7 @@ public class AccountCodecsTest {
     public void operationNamesAreDerivedNotHandwritten() {
         assertEquals("account.resolveOrCreate", AccountCalls.OPERATION_ACCOUNT);
         assertEquals("user.resolveOrCreate", AccountCalls.OPERATION_USER);
+        assertEquals("user.listRoles", AccountCalls.OPERATION_USER_ROLES);
         assertEquals("account.authIdCard", AccountCalls.OPERATION_AUTH_ID_CARD);
     }
 

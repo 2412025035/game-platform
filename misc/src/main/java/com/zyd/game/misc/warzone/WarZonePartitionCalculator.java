@@ -192,14 +192,16 @@ public final class WarZonePartitionCalculator {
                 if (rule.remainderPolicy() == RemainderPolicy.REJECT) {
                     violations.add(new WarZoneRuleViolation(ValidationCode.GROUP_SIZE_MISMATCH,
                             "末组只有 " + last.size() + " 个合服单元，小于 groupSize=" + rule.groupSize()
-                                    + "；处置为 REJECT（若确实要丢，请显式配置 DROP）"));
-                } else {
+                                    + "；处置为 REJECT（若末组偏小可以接受，请显式配置 ACCEPT；"
+                                    + "若确实要丢，请显式配置 DROP）"));
+                } else if (rule.remainderPolicy() == RemainderPolicy.DROP) {
                     for (UnitView unit : last) {
                         exclusions.add(new Exclusion(unit.representativeZoneId,
                                 "末组不足 groupSize=" + rule.groupSize() + "，按 RemainderPolicy.DROP 排除"));
                     }
                     chunks.remove(chunks.size() - 1);
                 }
+                // ACCEPT：保留末组原样（它可以比其他组小），既不丢服也不阻断发布。
             }
         }
 

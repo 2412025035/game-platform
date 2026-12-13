@@ -40,24 +40,22 @@ public final class GmBroadcastMailService {
         String key = requireKey(request.requestKey());
         MailBroadcastScope scope = parseScope(request.scopeType());
         Long scopeId = request.scopeId();
-        List<Integer> originZones = resolveZones(scope, scopeId).stream()
-                .distinct().sorted().toList();
         MailType type = GmMailView.parseType(request.type());
         List<MailAttachment> attachments = attachments(request.attachments());
         long now = clockMs.getAsLong();
-        long expire = request.expireAtMs() == null ? now + type.defaultExpiryMs() : request.expireAtMs();
-        if (expire <= now) {
-            throw new IllegalArgumentException("expireAtMs 必须晚于当前时刻");
-        }
-        // 复用普通邮件的标题/正文/附件/类型规则；userId=1 只用于通过正数校验，不参与广播语义。
-        new com.zyd.game.misc.mail.MailDraft(1L, type, request.title(), request.body(), attachments,
-                operator, request.reason(), now, expire);
-        checkScope(operator, scope, originZones, attachments);
-        String digest = MailDigest.withoutCreatedAt(0L, type, request.title(), request.body(),
-                attachments, operator, request.reason(), expire)
-                + "|" + scope + "|" + scopeId + "|" + originZones + "|" + request.includeFuture();
-
         var existing = store.findByIdempotencyKey(operator, key);
+        // 幂等重试先回读冻结范围：即使资源库后来不可用，也不能挡住原请求的重试。
+        List<Integer> originZones = existing.map(MailBroadcast::originZoneIds)
+                .orElseGet(() -> resolveZones(scope, scopeId).stream()
+                        .distinct().sorted().toList());
+        // 重试可以省略 expireAtMs：沿用首次的绝对时刻；即使邮件已过期，也应返回原模板而不是拒绝重试。
+        long expire = request.expireAtMs() != null ? request.expireAtMs()
+                : existing.map(MailBroadcast::expireAtMs).orElse(now + type.defaultExpiryMs());
+        String mailDigest = MailDigest.withoutCreatedAt(0L, type, request.title(), request.body(),
+                attachments, operator, request.reason(), expire);
+        String digest = MailDigest.broadcast(mailDigest, scope.name(), scopeId, originZones,
+                request.includeFuture());
+
         if (existing.isPresent()) {
             if (!existing.get().payloadDigest().equals(digest)) {
                 throw new GmMailRejectedException("IDEMPOTENCY_CONFLICT",
@@ -65,6 +63,13 @@ public final class GmBroadcastMailService {
             }
             return GmBroadcastMailView.of(existing.get());
         }
+        if (expire <= now) {
+            throw new IllegalArgumentException("expireAtMs 必须晚于当前时刻");
+        }
+        // 新模板才做完整草稿校验；旧模板的过期重试走上面的幂等返回。
+        new com.zyd.game.misc.mail.MailDraft(1L, type, request.title(), request.body(), attachments,
+                operator, request.reason(), now, expire);
+        checkScope(operator, scope, originZones, attachments);
         long id = ids.next();
         MailBroadcastDraft draft = new MailBroadcastDraft(key, digest, scope, scopeId, originZones,
                 request.includeFuture(), type, request.title(), request.body(), attachments,

@@ -2,6 +2,7 @@ package com.zyd.game.crossserver;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 import java.util.ArrayList;
@@ -46,6 +47,8 @@ public class CrossShardCoordinatorTest {
 
         int renewCalls;
 
+        List<CrossNodeInfo> directory = List.of();
+
         @Override
         public CrossNodeInfo register(CrossNodeInfo self) {
             return confirmed;
@@ -74,6 +77,11 @@ public class CrossShardCoordinatorTest {
         public Optional<String> revertHandoff(ShardKey key, long ownerEpoch, String nodeId, String reason) {
             // 本用例不触发对账失败；返回「控制面接受回退」的形态，避免把未覆盖路径伪装成拒绝
             return Optional.of(nodeId);
+        }
+
+        @Override
+        public List<CrossNodeInfo> nodeDirectory() {
+            return directory;
         }
     }
 
@@ -275,5 +283,55 @@ public class CrossShardCoordinatorTest {
     private static CrossNodeInfo self() {
         return new CrossNodeInfo(NODE, CrossNodeRole.PRIMARY, CrossNodeStatus.UP, Set.of("default"),
                 Set.of(PURPOSE), 1, "10.0.0.1", 9101, 1L);
+    }
+
+    @Test
+    public void bootstrapShouldPassWhenRegisteredAddressMatches() {
+        FakeControl control = new FakeControl();
+        control.directory = List.of(new CrossNodeInfo(NODE, CrossNodeRole.PRIMARY, CrossNodeStatus.UP,
+                Set.of("default"), Set.of(PURPOSE), 1, "10.0.0.1", 9101, 5L));
+        CrossShardCoordinator coordinator = new CrossShardCoordinator(NODE, 2_000L, control,
+                new LeaseRegistry(15_000L, 0L), new RecordingListener(), NOOP_LOG, () -> 0L);
+
+        coordinator.bootstrap(self());
+
+        assertEquals(5L, coordinator.generation());
+    }
+
+    @Test
+    public void bootstrapShouldFailLoudlyWhenRegisteredHostDiffers() {
+        FakeControl control = new FakeControl();
+        control.directory = List.of(new CrossNodeInfo(NODE, CrossNodeRole.PRIMARY, CrossNodeStatus.UP,
+                Set.of("default"), Set.of(PURPOSE), 1, "10.0.0.9", 9101, 5L));
+        CrossShardCoordinator coordinator = new CrossShardCoordinator(NODE, 2_000L, control,
+                new LeaseRegistry(15_000L, 0L), new RecordingListener(), NOOP_LOG, () -> 0L);
+
+        IllegalStateException error = assertThrows(IllegalStateException.class, () -> coordinator.bootstrap(self()));
+
+        assertTrue(error.getMessage().contains("10.0.0.9"));
+    }
+
+    @Test
+    public void bootstrapShouldFailLoudlyWhenRegisteredPortDiffers() {
+        FakeControl control = new FakeControl();
+        control.directory = List.of(new CrossNodeInfo(NODE, CrossNodeRole.PRIMARY, CrossNodeStatus.UP,
+                Set.of("default"), Set.of(PURPOSE), 1, "10.0.0.1", 9202, 5L));
+        CrossShardCoordinator coordinator = new CrossShardCoordinator(NODE, 2_000L, control,
+                new LeaseRegistry(15_000L, 0L), new RecordingListener(), NOOP_LOG, () -> 0L);
+
+        assertThrows(IllegalStateException.class, () -> coordinator.bootstrap(self()));
+    }
+
+    @Test
+    public void bootstrapShouldIgnoreOtherNodesInDirectory() {
+        FakeControl control = new FakeControl();
+        control.directory = List.of(new CrossNodeInfo("cross-2", CrossNodeRole.PRIMARY, CrossNodeStatus.UP,
+                Set.of("default"), Set.of(PURPOSE), 1, "10.0.0.9", 9999, 5L));
+        CrossShardCoordinator coordinator = new CrossShardCoordinator(NODE, 2_000L, control,
+                new LeaseRegistry(15_000L, 0L), new RecordingListener(), NOOP_LOG, () -> 0L);
+
+        coordinator.bootstrap(self());
+
+        assertEquals(5L, coordinator.generation());
     }
 }

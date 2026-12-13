@@ -187,15 +187,36 @@ Windows PowerShell 使用反引号续行、分号分隔 classpath，并用 `$(Ge
 配置路径只来自系统属性，不会从 classpath 猜测。完整接入与排障步骤见
 [docs/user-guide.md](docs/user-guide.md)。
 
-### 启动 `mainserver`
+### 启动服务（源码树，零参数）
 
-开发入口是 `com.zyd.game.gameserver.ServerLauncher`。未显式传入配置路径时，它会使用模块自带的
-`classpath:mainserver-config/`；完整启动仍需要可用的资源库、Redis、业务库表和协议产物。
+```powershell
+.\scripts\dev-run.bat mainserver     # Windows：mainserver / crossserver / loginserver / gm ...
+```
 
-生产/部署布局使用 [mainserver/src/main/dist/mainserver.bat](mainserver/src/main/dist/mainserver.bat)
-或 `mainserver.sh`，脚本通过 `MS_HOME`、`MS_WORKSPACE`、`MS_ENGINE_CONFIG`、`MS_PROTO_ROOT`
-等环境变量组装参数。配置文件、目录布局、端口约束和回滚步骤见
-[mainserver/docs/own-engine-deployment.md](mainserver/docs/own-engine-deployment.md)。
+```bash
+./scripts/dev-run.sh crossserver    # Linux / macOS / Git Bash，目标相同
+```
+
+不带目标运行会列出全部目标：`mainserver`、`crossserver`、`loginserver`、`gm`、
+`warzone-publish`、`rpc-crossserver`、`engine-demo`、`windowbench`、`config-studio`、
+`proto-gen-web`、`sql-console`。
+
+脚本只做三件事：`mvn compile`、生成依赖 classpath（缓存在 `target/dev-run/`）、
+`java -cp "<各模块 target\classes>;<依赖>" <主类>`。各入口自带配置默认值：
+
+- `mainserver`：`ServerLauncher` 未显式传 `-D` 时使用模块自带的
+  `classpath:mainserver-config/`（引擎 5 个 yaml + 业务 2 个 XML），proto 路径从
+  `msConfig.xml` 的 `ProtoDescSetPath` / `ProtoMappingPath` 读取（指向仓库 `proto/`）。
+  完整启动仍需要可用的资源库、Redis、业务库表。
+- `crossserver`：未给 `--config` 时读当前目录的 `config/crossserver.properties`，
+  例如 `.\scripts\dev-run.bat crossserver --config=crossserver\src\main\dist\config\crossserver.properties`。
+- `loginserver` / `gm`：Spring Boot 进程，参数即 Spring 配置（例如 GM 的操作员表必须给，
+  否则拒绝启动；见 [gm/README.md](gm/README.md)）。
+
+生产/部署布局用 `mainserver/src/main/dist/` 与 `crossserver/src/main/dist/` 下的启动脚本
+（配置放部署根的 `config/`，脚本自己拼 `-D` 与 classpath）。各参数的完整说明见
+[mainserver/docs/own-engine-deployment.md](mainserver/docs/own-engine-deployment.md)、
+[crossserver/README.md](crossserver/README.md)。
 
 ### 启动登录网关
 
@@ -230,11 +251,14 @@ HTTP 接口为 `POST /login/auth`、`/login/zones`、`/login/choose`、`/login/a
 
 ### 启动独立跨服进程
 
-`crossserver` 通过 properties 指定节点、玩法、gRPC 端口、控制面和租约参数：
+`crossserver` 通过 properties 指定节点、玩法、gRPC 端口、控制面和租约参数。
+源码树用 `.\scripts\dev-run.bat crossserver`（或 `./scripts/dev-run.sh crossserver`）；
+发行包用 `crossserver.bat` / `crossserver.sh`（配置在 `config/crossserver.properties`）。
+手写命令时 classpath 必须含跨服 class、玩法 jar、依赖与日志绑定：
 
 ```powershell
 java -cp "<crossserver + 玩法 jar + 依赖 + 日志绑定>" `
-     com.zyd.game.crossserver.CrossServerBootstrap --config=<properties 文件>
+     com.zyd.game.crossserver.CrossServerBootstrap
 ```
 
 玩法通过 `ServiceLoader` 实现 `CrossFeatureModule` 接入。完整配置键、回源地址、退出码和

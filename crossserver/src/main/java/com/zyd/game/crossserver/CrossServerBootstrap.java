@@ -167,15 +167,24 @@ public final class CrossServerBootstrap {
 
     private static void printUsage(PrintStream stream) {
         stream.println("用法：java -cp <crossserver + 玩法 jar + 日志绑定> " + CrossServerBootstrap.class.getName()
-                + " --config=<properties 文件> [--seconds=<n>]");
-        stream.println("  --config=<path>   必需。跨服宿主配置；键表见 crossserver/README.md");
+                + " [--config=<properties 文件>] [--seconds=<n>]");
+        stream.println("  --config=<path>   跨服宿主配置；缺省读当前目录的 config/crossserver.properties"
+                + "（发行包的启动脚本正是这样传的）。键表见 crossserver/README.md");
         stream.println("  --seconds=<n>     跑 n 秒后自行关闭（冒烟/自动化）；0 或缺省 = 常驻，等 SIGTERM / Ctrl+C");
         stream.println("  --help            打印本说明");
         stream.println("退出码：0 = 正常关闭；1 = 启动失败（无日志绑定 / 无玩法模块 / 连不上控制面 / 端口占用）；"
                 + "2 = 用法或配置错误");
     }
 
-    private record Options(Path config, long seconds, boolean help) {
+    record Options(Path config, long seconds, boolean help) {
+
+        /**
+         * 没给 {@code --config} 时的默认值：部署根下的 {@code config/crossserver.properties}。
+         *
+         * <p>相对当前目录解析，与发行包脚本 cd 到部署根后传的路径是同一个位置。配置文件不存在时
+         * 由 {@link CrossServerHostConfig#load} 报出绝对路径，不会静默跑在默认值上。
+         */
+        static final Path DEFAULT_CONFIG = Path.of("config", "crossserver.properties");
 
         static Options parse(String[] args) {
             Path config = null;
@@ -209,7 +218,7 @@ public final class CrossServerBootstrap {
                 throw new IllegalArgumentException("不认识的参数 " + unknown + "（只接受 --config / --seconds / --help）");
             }
             if (!help && config == null) {
-                throw new IllegalArgumentException("缺少 --config=<properties 文件>");
+                config = DEFAULT_CONFIG;
             }
             return new Options(config, seconds, help);
         }

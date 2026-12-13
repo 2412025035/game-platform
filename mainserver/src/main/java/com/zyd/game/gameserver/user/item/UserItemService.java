@@ -22,6 +22,7 @@ import com.zyd.game.misc.item.ItemType;
 import com.zyd.game.misc.mail.MailAttachment;
 import com.zyd.game.misc.mail.MailDraft;
 import com.zyd.game.misc.mail.MailType;
+import com.zyd.game.misc.storage.snapshot.SnapshotStore;
 
 /**
  * <b>用户物品写入的唯一入口</b>：发放、扣减、转移；<b>先把整批校验完，再执行</b>。
@@ -142,17 +143,27 @@ public final class UserItemService {
      *         {@code EXCEED_LIMIT} = 一项都没写；其它 = 一项都没写
      */
     public ItemResult grant(ItemChangeContext context) {
+        return grant(context, null);
+    }
+
+    /**
+     * 带首次预览新鲜度守卫的发放。{@code guard=null} 只用于旧协议；重试时即使传入守卫，
+     * 也必须由调用方把 {@link PreviewGuard#checkFreshness()} 设为 false。
+     */
+    public ItemResult grant(ItemChangeContext context, PreviewGuard guard) {
         Objects.requireNonNull(context, "context");
+        ItemCommand original = originalCommand(context, true);
+        ItemResult replayed = replayResult(original);
+        if (replayed != null) {
+            context.setReplayed();
+            return replayed;
+        }
+        verifyFreshness(context, guard);
         Plan plan = plan(context, true, false);
         if (!plan.result().isSuccess()) {
             return plan.result();
         }
         ItemCommand command = fullCommand(context, plan, true);
-        ItemResult replayed = replayResult(command);
-        if (replayed != null) {
-            context.setFinished();
-            return replayed;
-        }
         deliverOverflowMail(context, plan);
         store.applyDeltas(context.userId(), balanceDeltas(plan, true));
         recordAudit(context, plan, command);
@@ -182,19 +193,20 @@ public final class UserItemService {
      */
     ItemResult reduce(ItemChangeContext context, String recordPayloadDigest) {
         Objects.requireNonNull(context, "context");
+        ItemCommand original = originalCommand(context, false);
+        String effectiveDigest = recordPayloadDigest == null
+                ? ItemCommandDigests.digestOf(original) : recordPayloadDigest;
+        ItemResult replayed = replayResult(original, effectiveDigest);
+        if (replayed != null) {
+            context.setReplayed();
+            return replayed;
+        }
         boolean allowOverdraft = ItemChangeReason.allowsOverdraft(context.reason());
         Plan plan = plan(context, false, allowOverdraft);
         if (!plan.result().isSuccess()) {
             return plan.result();
         }
         ItemCommand command = fullCommand(context, plan, false);
-        String effectiveDigest = recordPayloadDigest == null
-                ? ItemCommandDigests.digestOf(command) : recordPayloadDigest;
-        ItemResult replayed = replayResult(command, effectiveDigest);
-        if (replayed != null) {
-            context.setFinished();
-            return replayed;
-        }
         // 生产快照仓储把整批增减合并为一次状态替换；兼容 ItemStore 仍可能逐项写。
         if (!store.applyDeltas(context.userId(), balanceDeltas(plan, false), allowOverdraft)) {
             context.setFinished();
@@ -298,11 +310,12 @@ public final class UserItemService {
      */
     private record Plan(ItemResult result, List<Item> rowItems, List<ItemCommand.Delta> deltas,
                         List<Item> requestedRowItems, List<ItemCommand.Delta> requestedDeltas,
-                        List<ItemGrantPlan> overflows, MailDraft overflowMail,
-                        PeerMailDeliverOperation.Delivery mailDrop) {
+                        List<ItemGrantPlan> overflows, List<ItemGrantPlan> evaluations,
+                        MailDraft overflowMail, PeerMailDeliverOperation.Delivery mailDrop) {
 
         static Plan rejected(ItemResult result) {
-            return new Plan(result, List.of(), List.of(), List.of(), List.of(), List.of(), null, null);
+            return new Plan(result, List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
+                    null, null);
         }
 
         boolean audited() {
@@ -327,6 +340,7 @@ public final class UserItemService {
         List<Item> requestedRowItems = new ArrayList<>();
         List<ItemCommand.Delta> requestedDeltas = new ArrayList<>();
         List<ItemGrantPlan> overflows = new ArrayList<>();
+        List<ItemGrantPlan> evaluations = new ArrayList<>();
         ItemResult result = ItemResult.SUCCESS;
         long applied = 0L;
         // 溢出转邮件的投递口：**每次校验时解析**（邮箱在启动链后段才装，缓存住就把「谁先初始化」
@@ -373,6 +387,7 @@ public final class UserItemService {
             long current = define.limited() ? currentOf(context.userId(), item, holdings) : 0L;
             // 纯函数算「实发 / 溢出 / 去向」，本类只按结果写 —— 发放点不再各写一套上限判断。
             ItemGrantPlan grantPlan = ItemGrantPlanner.plan(define, current, item.amount());
+            evaluations.add(grantPlan);
             if (!landable(grantPlan, mailDrop)) {
                 // 这一件不落地，但**不让同一命令里的其它物品跟着失败**（§4.2 约束 2：
                 // 整单失败是最差的结果 —— 玩家做完任务什么都没拿到，客服还得手工补）。
@@ -416,7 +431,60 @@ public final class UserItemService {
         // 折算目标那一层见 {@link #recordConverted}）。
         MailDraft overflowMail = mailDrop == null ? null : overflowMail(context, overflows);
         return new Plan(ItemResult.SUCCESS, rowItems, deltas, requestedRowItems, requestedDeltas,
-                overflows, overflowMail, mailDrop);
+                overflows, evaluations, overflowMail, mailDrop);
+    }
+
+    /**
+     * 只读预览：复用真实发放的 plan，但不投递溢出邮件、不改余额、不写审计或命令记录。
+     * 返回的 context 已结束，调用方不得再拿它执行。
+     */
+    Preview inspectGrant(ItemChangeContext context) {
+        Plan plan = plan(context, true, false);
+        context.setReplayed();
+        return new Preview(plan.result(), plan.evaluations());
+    }
+
+    /** 预览内部结果；调用方负责在用户串行上下文中使用。 */
+    record Preview(ItemResult result, List<ItemGrantPlan> plans) {
+    }
+
+    private void verifyFreshness(ItemChangeContext context, PreviewGuard guard) {
+        if (guard == null || !guard.checkFreshness()) {
+            return;
+        }
+        if (!(store instanceof SnapshotItemStore snapshotStore)) {
+            throw new ItemPreviewStaleException("当前物品仓储不支持缓存修订预览，请重新预览");
+        }
+        SnapshotStore.VersionedValue<ItemSnapshot> versioned =
+                snapshotStore.snapshots().getVersioned(context.userId());
+        String currentInstance = ItemRuntimeIds.cacheInstanceId(snapshotStore);
+        if (!Objects.equals(guard.cacheInstanceId(), currentInstance)
+                || guard.cacheRevision() != versioned.version()) {
+            throw new ItemPreviewStaleException("预览后用户 " + context.userId()
+                    + " 的库存已变化（预览 revision=" + guard.cacheRevision() + "，当前 revision="
+                    + versioned.version() + "）；本次未执行，请重新预览");
+        }
+        String currentDefinitions = definitionDigest(context);
+        if (!Objects.equals(guard.definitionDigest(), currentDefinitions)) {
+            throw new ItemPreviewStaleException("预览后相关物品定义已变化；本次未执行，请重新预览");
+        }
+    }
+
+    /** 当前请求涉及定义的稳定摘要；查询失败按部署故障抛出，不能当成“定义没变”。 */
+    String definitionDigest(ItemChangeContext context) {
+        return ItemDefinitionDigest.of(catalog, context.mergedItems());
+    }
+
+    /** 预览回复里的缓存实例标识；非快照仓储没有实例概念，回空。 */
+    String cacheInstanceId() {
+        return store instanceof SnapshotItemStore snapshotStore
+                ? ItemRuntimeIds.cacheInstanceId(snapshotStore) : "";
+    }
+
+    /** 预览回复里的缓存修订；非快照仓储回 0。 */
+    long cacheRevision(long userId) {
+        return store instanceof SnapshotItemStore snapshotStore
+                ? snapshotStore.snapshots().getVersioned(userId).version() : 0L;
     }
 
     /**
@@ -616,6 +684,22 @@ public final class UserItemService {
                     .merge(delta.defineId(), delta.delta(), Math::addExact);
         }
         return result;
+    }
+
+    /**
+     * 不依赖定义与当前余额的原始命令：供执行前判重。
+     *
+     * <p>{@link #fullCommand} 里的 requested 清单来自 plan；而 plan 会先查定义。
+     * 已成功命令的重试必须在「定义已下架 / 当前余额不足 / 上限已变化」时仍能返回原结果，
+     * 所以这里直接使用 context 的规范化原始物品。两种方法算出的普通命令摘要必须完全一致。
+     */
+    private static ItemCommand originalCommand(ItemChangeContext context, boolean grant) {
+        List<ItemCommand.Delta> deltas = new ArrayList<>(context.mergedItems().size());
+        for (Item item : context.mergedItems()) {
+            deltas.add(new ItemCommand.Delta(item.type(), item.defineId(),
+                    grant ? item.amount() : Math.negateExact(item.amount())));
+        }
+        return new ItemCommand(context.changeSetId(), context.userId(), context.reason(), deltas);
     }
 
     /**

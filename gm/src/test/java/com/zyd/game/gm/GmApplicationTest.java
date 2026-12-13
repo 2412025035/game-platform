@@ -207,6 +207,16 @@ class GmApplicationTest {
     }
 
     @Test
+    void newMailWriteEndpointsAreNotOpenToReadOnlyOperators() throws Exception {
+        // 即使邮件功能关闭，授权也必须先于 404：否则开启后只读角色会直接获得写权限。
+        for (String path : List.of("/api/gm/mails/direct", "/api/gm/mails/broadcasts",
+                "/api/gm/mails/broadcasts/1/terminate")) {
+            assertStatus(403, post(path, VIEWER_USER, VIEWER_PASSWORD, "{}"),
+                    "只有 GM_VIEWER 不能写 " + path);
+        }
+    }
+
+    @Test
     void grantIsNotOpenToReadOnlyOperators() throws Exception {
         // 「只读角色」如果也能发东西，这个名字就名不副实，审计里也分不出谁能改资产。
         assertStatus(401, post("/api/gm/item-commands", null, null, grantBody()), "发放不带凭据");

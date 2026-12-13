@@ -57,7 +57,7 @@ public final class UserCallDispatcher {
     /**
      * 调一台对端。<b>失败要抛</b>（与 {@code ReloadBroadcast.PeerCaller} 同一口径）。
      *
-     * @param requestPayload 已按 {@link UserCall#codec()} 编好的请求负载
+     * <p>{@code call} 的 {@code requestPayload} 实参是已按 {@link UserCall#codec()} 编好的请求负载。
      */
     public interface PeerCaller {
 
@@ -169,7 +169,7 @@ public final class UserCallDispatcher {
      *
      * @param userId 目标玩家
      * @param call   调用的描述（操作名、编解码、本地执行、应答判读）
-     * @return 结论；{@link Result#FAILED} 时明细里带逐台原因
+     * @return 结论；{@link Result.Status#FAILED} 时明细里带逐台原因
      */
     public <REP> Result<REP> call(long userId, UserCall<REP> call) {
         String requestId = call.requestId();

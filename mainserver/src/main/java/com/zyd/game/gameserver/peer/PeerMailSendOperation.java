@@ -1,11 +1,12 @@
 package com.zyd.game.gameserver.peer;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.Supplier;
 
-import com.zyd.game.gameserver.user.mail.MailboxService;
 import com.zyd.game.gameserver.user.mail.MailboxRuntime;
+import com.zyd.game.misc.mail.MailAttachment;
 import com.zyd.game.misc.mail.MailDeliveryConflictException;
 import com.zyd.game.misc.mail.MailDraft;
 import com.zyd.game.misc.mail.MailType;
@@ -22,16 +23,20 @@ public final class PeerMailSendOperation {
 
     public static final String OPERATION = MailSendCalls.OPERATION;
 
+    @FunctionalInterface
+    public interface Delivery {
+        Optional<Long> deliver(String sourceCommandId, MailDraft draft);
+    }
+
     private PeerMailSendOperation() {
     }
 
     public static void register(String expectedToken) {
-        Map<String, PeerCallHandler> handlers = PeerBindings.bind(MailSendContract.class,
-                new Sender(() -> MailboxRuntime.service()), MailSendCalls.codecs());
-        TokenGuard.guard(handlers, expectedToken).forEach(PeerOperations::register);
+        bind(() -> MailboxRuntime.service().map(service -> (Delivery) service::deliver),
+                expectedToken).forEach(PeerOperations::register);
     }
 
-    static Map<String, PeerCallHandler> bind(Supplier<Optional<MailboxService>> mailbox, String token) {
+    static Map<String, PeerCallHandler> bind(Supplier<Optional<Delivery>> mailbox, String token) {
         Map<String, PeerCallHandler> handlers = PeerBindings.bind(MailSendContract.class,
                 new Sender(mailbox), MailSendCalls.codecs());
         return TokenGuard.guard(handlers, token);
@@ -39,9 +44,9 @@ public final class PeerMailSendOperation {
 
     private static final class Sender implements MailSendContract {
 
-        private final Supplier<Optional<MailboxService>> mailbox;
+        private final Supplier<Optional<Delivery>> mailbox;
 
-        private Sender(Supplier<Optional<MailboxService>> mailbox) {
+        private Sender(Supplier<Optional<Delivery>> mailbox) {
             this.mailbox = mailbox;
         }
 
@@ -56,12 +61,17 @@ public final class PeerMailSendOperation {
             } catch (RuntimeException e) {
                 return MailSendReply.rejected("BAD_REQUEST", "未知邮件类型");
             }
+            List<MailAttachment> attachments;
+            try {
+                attachments = MailAttachments.parse(request.attachments());
+            } catch (RuntimeException e) {
+                return MailSendReply.rejected("BAD_REQUEST", e.getMessage());
+            }
             try {
                 long now = System.currentTimeMillis();
                 MailDraft draft = new MailDraft(request.userId(), type, request.title(), request.body(),
-                        MailAttachments.parse(request.attachments()), request.operator(), request.reason(),
-                        now, request.expireAtMs());
-                Optional<MailboxService> service = mailbox.get();
+                        attachments, request.operator(), request.reason(), now, request.expireAtMs());
+                Optional<Delivery> service = mailbox.get();
                 if (service.isEmpty()) {
                     return MailSendReply.rejected("MAIL_DISABLED", "本进程未启用邮箱或物品写服务");
                 }

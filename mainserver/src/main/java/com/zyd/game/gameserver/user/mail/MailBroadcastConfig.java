@@ -9,6 +9,7 @@ import java.util.Properties;
 import com.zaxxer.hikari.HikariDataSource;
 import com.zyd.game.gameserver.config.tables.ConfigSnapshotSources;
 import com.zyd.game.gameserver.config.RuntimeSettings;
+import com.zyd.game.gameserver.db.crypto.PwdCrypt;
 import com.zyd.game.gameserver.user.UserDAO;
 import com.zyd.game.jdbc.Jdbc;
 import com.zyd.game.jdbc.pool.HikariPools;
@@ -60,7 +61,7 @@ public final class MailBroadcastConfig implements AutoCloseable {
                 return Optional.empty();
             }
             user = RuntimeSettings.xmlValue("Resource_User").orElse("");
-            password = RuntimeSettings.xmlValue("Resource_Password").orElse("");
+            password = resourcePassword();
         }
         HikariDataSource pool = HikariPools.create(url, user, password, driver, null, "mail-broadcast-read");
         return Optional.of(new MailBroadcastConfig(pool,
@@ -71,10 +72,23 @@ public final class MailBroadcastConfig implements AutoCloseable {
         return store;
     }
 
-    /** 注册时间查询；0 = 无法确定，由广播可见性判为不满足“发送前已有角色”。 */
+    /**
+     * 注册时间查询。显式传 {@link UserDAO#userDataCatalog()} 的现行角色库路由；
+     * 不能改走资产分片目录。查询失败由广播可见性 fail closed。
+     */
     public static long registerTimeMs(long userId) {
         var data = UserDAO.selectUserData(UserDAO.userDataCatalog(), userId);
         return data == null || data.getRegisterTime() == null ? 0L : data.getRegisterTime().getTime();
+    }
+
+    /** Resource_Password 支持 PwdCrypt 密文，与扩容/邮箱配置同一口径。 */
+    private static String resourcePassword() {
+        String password = RuntimeSettings.xmlValue("Resource_Password").orElse("");
+        if (password.isEmpty()
+                || !Boolean.parseBoolean(RuntimeSettings.xmlValue("Resource_CipherPwd").orElse("false"))) {
+            return password;
+        }
+        return PwdCrypt.decrypt(password);
     }
 
     @Override

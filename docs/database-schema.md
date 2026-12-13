@@ -538,16 +538,20 @@ SELECT Env, SnapshotId, Bytes, Operator, CreatedAtMs FROM config_snapshot WHERE 
 | 表 | 位置 | 用途 | 当前代码 |
 |---|---|---|---|
 | `user_mail` | `user_z<originZoneId>` | 一封邮件一行：类型、标题/正文、规范化附件文本、发送人、原因、发送/过期/已读/已领/撤回时刻 | `misc` 的 `com.zyd.game.misc.mail.JdbcMailboxStore`（写 + 读 + 状态迁移）；游戏服侧 `com.zyd.game.gameserver.user.mail.MailboxService` |
-| `user_mail_outbox` | `platform_gm` | 投递受理：邮件正文 + `DeliveryStatus` / `AttemptCount` / `DeliveredAtMs` / `LastError` / `WithdrawnAtMs` | `misc` 的 `com.zyd.game.misc.mail.outbox.JdbcGmMailOutboxStore`（GM 侧写、投递器读/改状态） |
+| `user_mail_outbox` | `platform_gm` | **历史/兼容通道**的投递受理：正文 + 状态 + 重试计数。2026-12-13 起新的指定玩家 RPC 不再写它 | `JdbcGmMailOutboxStore` / `MailOutboxDeliverMain` |
+| `mail_broadcast` | `platform_gm` | 全服/区服邮件的**一份模板**、幂等键、是否包含未来角色、ACTIVE/TERMINATED | `JdbcMailBroadcastStore`；GM 写、mainserver 只读 |
+| `mail_broadcast_zone` | `platform_gm` | 模板创建时冻结的原始区集合；ALL 无行，ZONE 一行，UNIT 为解析后的全部原始区 | 同上 |
+| `user_mail_seq` | `user_z<originZoneId>` | 每用户持久 `NextMailId`，CAS 取号，删除邮件不回退 | `MailIds` |
+| `mail_broadcast_state` | `user_z<originZoneId>` | 玩家对广播的懒状态：已读、已领、稳定领取命令 id；无行 = 未读未领 | `JdbcBroadcastStateStore` / `ShardedBroadcastStateStore` |
 
 `user_mail` 的几条边界（读这张表之前先看）：
 
 - **不是玩家库存**：附件只是「待领清单」，真正加物品在领取时写 `user_item`。
   两表不在一个事务里，也不需要 —— 领取的判重靠 `user_item_command` 的 `mail:<userId>:<mailId>`；
-- **主键是 `(UserId, MailId)`，`MailId` 只是「该用户邮箱内的序号」**（2026-12-04 用户定）：
-  它由投递器在插入时按用户分配（`SELECT COALESCE(MAX(MailId),0)+1 ... WHERE UserId=?`，
-  与 INSERT 同一条语句），**不需要全局发号器**。代价是领取的命令身份必须带 `userId`
-  （两个用户都会有 `mailId=1`）—— 见 `Mail#claimCommandId()`；
+- **主键是 `(UserId, MailId)`，`MailId` 是该用户邮箱内的持久序号**（2026-12-13 修订）：
+  由 `MailIds` 对 `user_mail_seq` 做 CAS 取号；首次用现有 `MAX(MailId)+1` 初始化，之后只增不减。
+  **不要再改回 `MAX+1`**：邮件删除后最大值会回退，旧领取命令键可能撞上新邮件。
+  `ClaimCommandId` 保存领取命令身份；旧行 NULL 时回退 `mail:<userId>:<mailId>`；
 - **投递幂等键是 `(UserId, OutboxId)`**：`OutboxId` 是 GM 受理行的 id
   （`platform_gm.user_mail_outbox.OutboxId`）。没有它，「插入成功、还没标 outbox 就崩溃」
   会重发一封新 id 的邮件；有了唯一键，重投命中重复键 → 视为已投递；
@@ -556,9 +560,11 @@ SELECT Env, SnapshotId, Bytes, Operator, CreatedAtMs FROM config_snapshot WHERE 
   由 `user_mail` 增列 + 唯一键 `Uk_User_SourceCmd` 承担。**NULL 在唯一索引里彼此不相等**，
   所以 GM 邮件（走 `OutboxId`）与老数据不受影响。
   实现口径与 `OutboxId` 一致：**先按幂等键查一次 → 普通 INSERT → 异常后再查一次**，
-  用后一次查的结果区分「并发同键（幂等命中）」与「`MAX+1` 抢号（重试）」——
+  用后一次查的结果区分「并发同键（幂等命中）」与「发号/主键冲突（重试）」——
   **不要**改成 `ON DUPLICATE KEY UPDATE`，那会把后者静默吞成「已投递」，邮件就丢了。
-  实现：`JdbcMailboxStore#deliverIfAbsent`（`MAX+1` 与 INSERT 在同一条语句里）；
+  实现：`JdbcMailboxStore#deliverIfAbsent` + `MailIds`；
+  GM RPC 的键为 `gm:<requestKey>:<userId>`，显式过期时间参与同键载荷比较；
+  跨服默认 `expireAtMs=0` 重试会重新推算有效期，不比较该时间；
   入站操作：`user.mail.deliver`（`mainserver` 的 `PeerMailDeliverOperation`）。
 - **跨服实时动作（砍价、即时扣费）不走邮件**：它们直接调 `user.item.grant`
   （已有 `commandId` 持久判重，见 §4.6g），语义是「当场定案」，与「信送到、玩家再领」不同；
@@ -584,15 +590,30 @@ SELECT Env, SnapshotId, Bytes, Operator, CreatedAtMs FROM config_snapshot WHERE 
   为什么需要单独的 `Idx_Expire`：`Idx_User_Expire` 的前缀是 `UserId`，全表按 `ExpireAtMs`
   过滤用不上它（MySQL 5.7 没有 index skip scan），表一大每批 DELETE 都要扫全索引。
   三种类型的默认过期：`SYSTEM` 30 天、`ACTIVITY` 7 天、`COMPENSATION` 30 天；
-- **撤回只对未领取生效**，且 `SYSTEM` 类型不允许撤回（撤回公告等于篡改内容）。
+- **普通邮件撤回只允许 outbox `PENDING`**，且 `SYSTEM` 不允许撤回；已投递普通邮件不提供撤回。
+  旧投递器中的 `DELIVERED + WithdrawnAtMs` 同步只用于兼容历史数据。
+  广播模板由 GM 调 `TERMINATED` **停止新领取**，不追回已领物品；停止后在过期前仍显示为失效。
+- **全服广播不是 N 行邮件**：`mail_broadcast` 只有一份内容，`mail_broadcast_zone` 冻结原始区；
+  玩家列表按 `userId` 原始区 + 注册时间（`IncludeFuture=false` 时）过滤，
+  已读/领取才写 `mail_broadcast_state`。协议用负数 `mailId=-BroadcastId` 区分；
+  领取命令为 `broadcast:<broadcastId>:<userId>`，同样走串行闸门、`grant → flushOwner → claim state`。
+  模板库读取失败必须显式降级为 `mailBroadcastUnavailable`，不能假装“没有广播”。
 
 **谁来连这个库**（三个执行点、三套配置键，别配混）：
 
 | 进程 | 配置键 | 干什么 |
 |---|---|---|
-| `gm` | `gm.mail.jdbc.url/user/password`（`gm.mail.enabled=true` 才生效） | 受理 / 撤回 / 查询；**只写 `platform_gm.user_mail_outbox`**，不持有玩家分片凭据 |
-| `ops-toolkit` | `MailOutboxDeliverMain --gm-db=<properties> --resource-db=<properties>`（缺省 dry-run） | 按 `userId → originZoneId → user_z*` 把 outbox 落到分片 `user_mail`，并把撤回同步回分片 |
-| `mainserver` | 文件 `-Dcom.zyd.game.mailStoreConfigPath`（`routingMode=zone-prefix` 时 `url` 可不配） | 玩家侧列表 / 标记已读 / 领取 |
+| `gm` | `gm.mail.jdbc.url/user/password`；广播 ZONE/UNIT 另用 `gm.mail.resource-jdbc.*`（可从 platform_gm URL 推导 resource） | 指定玩家 RPC、广播创建/停止、历史 outbox 查询/撤回；不持有玩家分片凭据 |
+| `ops-toolkit` | `MailOutboxDeliverMain --gm-db=<properties> --resource-db=<properties>`（缺省 dry-run） | 只投递历史 outbox；新的 RPC 邮件不经此队列 |
+| `mainserver` | `-Dcom.zyd.game.mailStoreConfigPath`；广播读侧 `-Dcom.zyd.game.mailBroadcastConfigPath`（缺省从 Resource_URL 推导 platform_gm） | 普通邮件 + 广播列表/已读/领取；注册时间走角色主数据现行路由 |
+
+**2026-12-13 发布迁移约束**：先执行 `13-platform_gm.schema.sql` 与每个 `user_z*` 的
+`20-user_z.schema.sql`，补 `user_mail.ClaimCommandId`、`user_mail_seq`、`mail_broadcast_state`
+及广播模板表。初始化 `user_mail_seq` 时必须确认没有旧版 `MAX+1` 写入端仍在运行：
+新用户首次初始化为 `COALESCE(MAX(user_mail.MailId),0)+1`；对已有序号行只能核对并取
+`GREATEST(NextMailId, MAX(MailId)+1)`，**绝不允许调低**。
+新旧写入端混用会增加主键冲突与重复领取风险；RPC 入站与 GM/mainserver 需同批发布。
+尚未完成真实 MySQL 5.7 迁移、双分片与多 JVM 端到端验收，不能把上述约束视为已验证。
 
 `mainserver` 侧**另外要求物品写服务可用**（`-Dcom.zyd.game.itemStoreConfigPath` + JSONL 配置）——
 领取要发物品，缺它邮箱装配不上（启动日志写原因，三条命令回 `status=mailDisabled`）。

@@ -6,6 +6,7 @@ import com.zyd.game.gameserver.compat.AdminSupport;
 import com.zyd.game.gameserver.config.ConfigCaches;
 import com.zyd.game.gameserver.module.activity.config.ActivityConfigCaches;
 import com.zyd.game.gameserver.monitor.EngineCounterSink;
+import com.zyd.game.rpc.core.RpcMetrics;
 import com.zyd.game.gameserver.user.UserService;
 import com.zyd.game.gameserver.writebehind.FlushRuntime;
 
@@ -63,6 +64,8 @@ class AdminHandler_PrintInfo extends AdminHandler {
 		sb.append("flush").append(':').append(FlushRuntime.status()).append('\n');
 		// 计数器读数：调度器的四个指标在这里可见（外部监控栈退出后唯一的读数出口）。
 		appendCounters(sb, EngineCounterSink.INSTANCE.snapshot(), EngineCounterSink.INSTANCE.droppedCount());
+		// 跨进程调用：调用次数 / 失败（按 gRPC 状态码）/ 累计耗时，口径见 RpcMetrics。
+		appendRpcCounters(sb, RpcMetrics.INSTANCE.snapshot());
 		//
 		sendAdminResponse(AdminResultCode.SUCCESS, sb.toString(), event.session);
 	}
@@ -86,6 +89,21 @@ class AdminHandler_PrintInfo extends AdminHandler {
 		}
 		if (dropped > 0) {
 			sb.append("counters.dropped").append(':').append(dropped).append('\n');
+		}
+	}
+
+	/**
+	 * 追加跨进程调用的计数行：{@code rpc.seriesCount:N} + 每个序列一行 {@code rpc.<键路径>:值}。
+	 *
+	 * <p>口径见 {@link RpcMetrics}：{@code Rpc|Call|<服务>/<方法>} 是调用数，
+	 * {@code Rpc|CallFailed|<服务>/<方法>|<状态码>} 是失败数，{@code Rpc|CallLatencyMs|...} 是累计毫秒。
+	 * 与 {@code counters.*} 分行而不是混在一起：前者是业务调度指标，后者是跨进程链路，
+	 * 排查时读的人不同。
+	 */
+	static void appendRpcCounters(StringBuilder sb, Map<String, Long> counters) {
+		sb.append("rpc.seriesCount").append(':').append(counters.size()).append('\n');
+		for (Map.Entry<String, Long> entry : counters.entrySet()) {
+			sb.append("rpc.").append(entry.getKey()).append(':').append(entry.getValue()).append('\n');
 		}
 	}
 

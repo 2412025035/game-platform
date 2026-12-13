@@ -162,11 +162,9 @@ public class GmSecurityConfig {
                         .hasRole(ROLE_OPERATOR)
                         // 邮件：发信与撤回是写（GM_OPERATOR），查询是读（走下面的只读规则）。
                         // 只按路径声明（不分方法）会把「查询」也抬成写权限，只读角色就看不到邮件了。
-                        .requestMatchers(HttpMethod.POST, "/api/gm/mails")
+                        .requestMatchers(HttpMethod.POST, "/api/gm/mails", "/api/gm/mails/**")
                         .hasRole(ROLE_OPERATOR)
-                        .requestMatchers(HttpMethod.POST, "/api/gm/mails/*/withdraw")
-                        .hasRole(ROLE_OPERATOR)
-                        .requestMatchers(HttpMethod.GET, "/api/gm/mails", "/api/gm/mails/*")
+                        .requestMatchers(HttpMethod.GET, "/api/gm/mails", "/api/gm/mails/**")
                         .hasRole(ROLE_VIEWER)
                         // 运营参数的写同理：PUT / DELETE 要 GM_OPERATOR，GET 走下面的只读规则。
                         // 只按路径声明（不分方法）会把「读」也抬成写权限，只读角色就看不到参数了。

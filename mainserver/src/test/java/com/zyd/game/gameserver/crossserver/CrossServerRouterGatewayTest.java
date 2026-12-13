@@ -77,6 +77,14 @@ public class CrossServerRouterGatewayTest {
 
     private static CrossServerRouterGateway gateway(FakeCaller caller, PlacementSnapshot placement,
                                                     NodeDirectory directory, WarZoneSnapshot warZone) {
+        return gateway(caller, placement, directory, warZone,
+                com.zyd.game.gameserver.zone.config.NodeDirectory.empty(), (level, event, fields) -> { });
+    }
+
+    private static CrossServerRouterGateway gateway(FakeCaller caller, PlacementSnapshot placement,
+                                                    NodeDirectory directory, WarZoneSnapshot warZone,
+                                                    com.zyd.game.gameserver.zone.config.NodeDirectory staticDirectory,
+                                                    com.zyd.game.base.util.LogSink logSink) {
         CrossServerRouterGateway.PlacementFeed placementFeed = new CrossServerRouterGateway.PlacementFeed() {
             @Override
             public Optional<PlacementSnapshot> latest(String purpose, long snapshotVersion) {
@@ -94,8 +102,7 @@ public class CrossServerRouterGatewayTest {
                 return Optional.ofNullable(warZone);
             }
         };
-        return new CrossServerRouterGateway(config(), placementFeed, warZoneFeed, caller,
-                (level, event, fields) -> { });
+        return new CrossServerRouterGateway(config(), placementFeed, warZoneFeed, caller, logSink, staticDirectory);
     }
 
     @Test
@@ -206,8 +213,46 @@ public class CrossServerRouterGatewayTest {
     }
 
     @Test
-    public void closeShouldStopServing() {
-        FakeCaller caller = new FakeCaller();
+    public void addressConflictBetweenStaticAndRuntimeDirectoryShouldBeLoggedAsError() {
+        List<String> events = new ArrayList<>();
+        com.zyd.game.gameserver.zone.config.NodeDirectory staticDirectory =
+                com.zyd.game.gameserver.zone.config.NodeDirectory.of(Map.of(1,
+                        new com.zyd.game.gameserver.zone.config.NodeDirectory.Node(1,
+                                "10.0.0.11:6001", "10.0.0.11:9101")));
+        // 运行期登记的是另一个 host：静态表没改 = 能查到节点但连不上。
+        CrossNodeInfo moved = new CrossNodeInfo("1", CrossNodeRole.PRIMARY, CrossNodeStatus.UP,
+                Set.of("default"), Set.of(PURPOSE), 1, "10.0.0.99", 9101, 1L);
+        CrossServerRouterGateway gateway = gateway(new FakeCaller(), placement("cross-1", "cross-2"),
+                new NodeDirectory(List.of(CROSS_1, CROSS_2, moved)), warZone(), staticDirectory,
+                (level, event, fields) -> events.add(event));
+
+        gateway.refresh();
+
+        assertTrue("地址不一致必须记 ERROR 事件：" + events,
+                events.contains(CrossServerRouterGateway.EVENT_NODE_ADDRESS_CONFLICT));
+    }
+
+    @Test
+    public void matchingAddressShouldNotLogConflict() {
+        List<String> events = new ArrayList<>();
+        com.zyd.game.gameserver.zone.config.NodeDirectory staticDirectory =
+                com.zyd.game.gameserver.zone.config.NodeDirectory.of(Map.of(1,
+                        new com.zyd.game.gameserver.zone.config.NodeDirectory.Node(1,
+                                "10.0.0.11:6001", "10.0.0.11:9101")));
+        CrossNodeInfo same = new CrossNodeInfo("1", CrossNodeRole.PRIMARY, CrossNodeStatus.UP,
+                Set.of("default"), Set.of(PURPOSE), 1, "10.0.0.11", 9101, 1L);
+        CrossServerRouterGateway gateway = gateway(new FakeCaller(), placement("cross-1", "cross-2"),
+                new NodeDirectory(List.of(CROSS_1, CROSS_2, same)), warZone(), staticDirectory,
+                (level, event, fields) -> events.add(event));
+
+        gateway.refresh();
+
+        assertFalse("地址一致不应报冲突：" + events,
+                events.contains(CrossServerRouterGateway.EVENT_NODE_ADDRESS_CONFLICT));
+    }
+
+    @Test
+    public void closeShouldStopServing() {    FakeCaller caller = new FakeCaller();
         CrossServerRouterGateway gateway = gateway(caller, placement("cross-1", "cross-2"),
                 new NodeDirectory(List.of(CROSS_1, CROSS_2)), warZone());
         gateway.refresh();

@@ -100,15 +100,20 @@ public final class JdbcMailboxStore implements MailboxStore {
         this.jdbc = Objects.requireNonNull(jdbc, "jdbc 不能为 null（连接由组合根给，本模块不建池）");
     }
 
-    /**
-     * 重试可以晚一点到达，但不能借同一个 sourceCommandId 换掉原邮件内容。
-     */
-    private static void assertSameIntent(String sourceCommandId, Mail existing, MailDraft retry) {
+    /** GM 的绝对过期时间参与比较；跨服默认有效期重试时会重新计算，不比较该值。 */
+    private static boolean includeExpiryInIntent(String sourceCommandId) {
+        return sourceCommandId.startsWith("gm:");
+    }
+
+    private static void assertSameIntent(String sourceCommandId, Mail existing, MailDraft retry,
+                                         boolean compareExpiry) {
+        long existingExpiry = compareExpiry ? existing.expireAtMs() : 0L;
+        long retryExpiry = compareExpiry ? retry.expireAtMs() : 0L;
         String before = MailDigest.withoutCreatedAt(existing.userId(), existing.type(), existing.title(),
                 existing.body(), existing.attachments(), existing.operator(), existing.reason(),
-                existing.expireAtMs());
+                existingExpiry);
         String after = MailDigest.withoutCreatedAt(retry.userId(), retry.type(), retry.title(), retry.body(),
-                retry.attachments(), retry.operator(), retry.reason(), retry.expireAtMs());
+                retry.attachments(), retry.operator(), retry.reason(), retryExpiry);
         if (!before.equals(after)) {
             throw new MailDeliveryConflictException("sourceCommandId 已用于另一封内容不同的邮件："
                     + sourceCommandId + "（userId=" + retry.userId() + "）");
@@ -133,7 +138,8 @@ public final class JdbcMailboxStore implements MailboxStore {
         }
         Optional<Mail> existing = findBySource(draft.userId(), sourceCommandId);
         if (existing.isPresent()) {
-            assertSameIntent(sourceCommandId, existing.get(), draft);
+            assertSameIntent(sourceCommandId, existing.get(), draft,
+                    includeExpiryInIntent(sourceCommandId));
             return Optional.empty();
         }
         long mailId = MailIds.next(jdbc, draft.userId());
@@ -148,7 +154,8 @@ public final class JdbcMailboxStore implements MailboxStore {
             // 复查幂等键才能区分；吞掉后者会让那封邮件静默丢失。
             Optional<Mail> raced = findBySource(draft.userId(), sourceCommandId);
             if (raced.isPresent()) {
-                assertSameIntent(sourceCommandId, raced.get(), draft);
+                assertSameIntent(sourceCommandId, raced.get(), draft,
+                        includeExpiryInIntent(sourceCommandId));
                 return Optional.empty();
             }
             throw e;

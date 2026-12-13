@@ -158,8 +158,8 @@ public final class JdbcWarZoneRuleSource implements WarZoneRuleSource {
         }
         if (row.remainderPolicy() == null) {
             throw new IllegalStateException("warzone_rule.RemainderPolicy 为空（" + where + "，RuleType="
-                    + TYPE_OPEN_TIME_GROUPED + "）；" + RemainderPolicy.REJECT + " 与 " + RemainderPolicy.DROP
-                    + " 语义不同，不能替你选");
+                    + TYPE_OPEN_TIME_GROUPED + "）；" + RemainderPolicy.REJECT + " / " + RemainderPolicy.ACCEPT
+                    + " / " + RemainderPolicy.DROP + " 语义不同，不能替你选");
         }
         Set<ZoneStatus> statuses = parseStatuses(row.includedStatuses(), where);
         return new WarZoneRule.OpenTimeGrouped(purpose, periodKey, row.ruleVersion(), row.groupSize(),

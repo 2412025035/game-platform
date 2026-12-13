@@ -61,7 +61,7 @@ public sealed interface WarZoneRule {
      *
      * @param groupSize         每组的目标服数（必须为正）
      * @param minOpenDays       最低开服天数（按 {@code basisMs} 计算，<b>不按任务运行时刻</b>）
-     * @param remainderPolicy   末组不足时的处置（默认 {@link RemainderPolicy#REJECT}）
+     * @param remainderPolicy   末组不足时的处置（{@code REJECT} / {@code ACCEPT} / {@code DROP}，必填）
      * @param includedStatuses  参与筛选的状态集合（空集合会被拒绝：那等于「一个服都不选」）
      */
     record OpenTimeGrouped(String purpose, String periodKey, long ruleVersion, int groupSize, int minOpenDays,

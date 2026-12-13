@@ -13,11 +13,16 @@ import java.util.concurrent.atomic.AtomicLong;
 import com.zyd.game.base.util.LogLevel;
 import com.zyd.game.base.util.LogSink;
 import com.zyd.game.base.util.Logs;
+import com.zyd.game.misc.node.NodeDirectoryConflict;
+import com.zyd.game.misc.node.NodeRegistrations;
+import com.zyd.game.misc.node.NodeRegistrySnapshot;
+import com.zyd.game.misc.node.NodeRole;
 import com.zyd.game.misc.warzone.WarZone;
 import com.zyd.game.misc.warzone.WarZoneSnapshot;
 import com.zyd.game.misc.warzone.placement.CrossNodeInfo;
 import com.zyd.game.misc.warzone.placement.GroupPlacement;
 import com.zyd.game.misc.warzone.placement.NodeDirectory;
+import com.zyd.game.misc.warzone.placement.PlacementNodeRegistrations;
 import com.zyd.game.misc.warzone.placement.PlacementSnapshot;
 import com.zyd.game.rpc.peer.PeerCallReply;
 import com.zyd.game.rpc.peer.PeerStatus;
@@ -56,6 +61,9 @@ public final class CrossServerRouterGateway implements AutoCloseable {
     public static final String EVENT_REFRESH_FAILED = "crossserver.router.refresh_failed";
 
     public static final String EVENT_NOT_OWNER = "crossserver.router.not_owner";
+
+    /** 静态 {@code nodeconfig} 与跨服节点目录里同一节点的地址对不上。 */
+    public static final String EVENT_NODE_ADDRESS_CONFLICT = "crossserver.router.node_address_conflict";
 
     public static final String REASON_NO_ROUTE = "NO_ROUTE";
 
@@ -135,6 +143,10 @@ public final class CrossServerRouterGateway implements AutoCloseable {
 
     private volatile NodeDirectory directory = NodeDirectory.empty();
 
+    /** 静态节点目录（资源库 {@code nodeconfig}）；与运行期跨服目录比对地址用，空 = 不做检查。 */
+    private volatile com.zyd.game.gameserver.zone.config.NodeDirectory staticNodes =
+            com.zyd.game.gameserver.zone.config.NodeDirectory.empty();
+
     private volatile long lastNotOwnerRefreshAtMs = Long.MIN_VALUE / 2;
 
     /** 限频判定的互斥（禁用 {@code synchronized}：仓库全局约定）。 */
@@ -144,11 +156,24 @@ public final class CrossServerRouterGateway implements AutoCloseable {
 
     public CrossServerRouterGateway(CrossServerRouterGatewayConfig config, PlacementFeed placementFeed,
                                     WarZoneFeed warZoneFeed, NodeCaller nodeCaller, LogSink logSink) {
+        this(config, placementFeed, warZoneFeed, nodeCaller, logSink,
+                com.zyd.game.gameserver.zone.config.NodeDirectory.empty());
+    }
+
+    /**
+     * @param staticNodeDirectory 资源库 {@code nodeconfig} 的静态目录；用于与跨服节点目录比对地址
+     *                            （传空目录表示不检查）
+     */
+    public CrossServerRouterGateway(CrossServerRouterGatewayConfig config, PlacementFeed placementFeed,
+                                    WarZoneFeed warZoneFeed, NodeCaller nodeCaller, LogSink logSink,
+                                    com.zyd.game.gameserver.zone.config.NodeDirectory staticNodeDirectory) {
         this.config = Objects.requireNonNull(config, "config");
         this.placementFeed = Objects.requireNonNull(placementFeed, "placementFeed");
         this.warZoneFeed = Objects.requireNonNull(warZoneFeed, "warZoneFeed");
         this.nodeCaller = Objects.requireNonNull(nodeCaller, "nodeCaller");
         this.logSink = Objects.requireNonNull(logSink, "logSink");
+        this.staticNodes = staticNodeDirectory == null
+                ? com.zyd.game.gameserver.zone.config.NodeDirectory.empty() : staticNodeDirectory;
         this.scheduler = Executors.newSingleThreadScheduledExecutor(runnable -> {
             Thread thread = new Thread(runnable, "crossserver-router-refresh");
             thread.setDaemon(true);
@@ -170,9 +195,32 @@ public final class CrossServerRouterGateway implements AutoCloseable {
         PeerPlacementFeed placement = new PeerPlacementFeed(cfg.controlHost(), cfg.controlPort(), cfg.deadlineMs());
         PeerWarZoneFeed warZone = new PeerWarZoneFeed(cfg.controlHost(), cfg.controlPort(), cfg.deadlineMs());
         PeerNodeCaller caller = new PeerNodeCaller(cfg.deadlineMs());
-        CrossServerRouterGateway gateway = new CrossServerRouterGateway(cfg, placement, warZone, caller, logSink);
+        CrossServerRouterGateway gateway = new CrossServerRouterGateway(cfg, placement, warZone, caller, logSink,
+                staticNodeDirectoryOrEmpty());
         gateway.start();
         return Optional.of(gateway);
+    }
+
+    /**
+     * 读资源库 {@code nodeconfig} 的静态目录；区服还没加载时按「没有拓扑」处理。
+     *
+     * <p>降级方向是「跳过地址比对」，不会静默发网络请求，也不会挡网关启动 ——
+     * 比对本身只是把「两份来源对不上」提前暴露，而不是路由的前置条件。
+     */
+    private static com.zyd.game.gameserver.zone.config.NodeDirectory staticNodeDirectoryOrEmpty() {
+        try {
+            com.zyd.game.gameserver.zone.config.NodeDirectory directory =
+                    com.zyd.game.gameserver.zone.ZoneService.instance.getTopologySnapshot().nodeDirectory();
+            return directory == null ? com.zyd.game.gameserver.zone.config.NodeDirectory.empty() : directory;
+        } catch (RuntimeException e) {
+            return com.zyd.game.gameserver.zone.config.NodeDirectory.empty();
+        }
+    }
+
+    /** 热更 {@code nodeconfig} 后替换静态目录（下一次刷新生效）。 */
+    public void staticNodeDirectory(com.zyd.game.gameserver.zone.config.NodeDirectory directory) {
+        this.staticNodes = directory == null
+                ? com.zyd.game.gameserver.zone.config.NodeDirectory.empty() : directory;
     }
 
     /** 拉一次路由表并启动周期刷新。 */
@@ -229,6 +277,7 @@ public final class CrossServerRouterGateway implements AutoCloseable {
         }
         try {
             directory = placementFeed.directory();
+            crossCheckNodeAddresses(directory);
         } catch (RuntimeException e) {
             failedRefreshCount.incrementAndGet();
             logSink.log(LogLevel.WARN, EVENT_REFRESH_FAILED, Logs.fields(
@@ -238,6 +287,38 @@ public final class CrossServerRouterGateway implements AutoCloseable {
         }
         routes = Map.copyOf(next);
         refreshCount.incrementAndGet();
+    }
+
+    /**
+     * 地址一致性检查：资源库 {@code nodeconfig}（静态）与跨服节点目录（运行期注册）必须对得上。
+     *
+     * <p><b>为什么是告警而不是启动失败</b>：这里是周期刷新线程，节点目录随时可能变化
+     * （跨服进程滚动重启、换机器），把一次不一致变成停机等于「跨服抖动 = 游戏服重启」。
+     * 不一致时记 ERROR 并带上两侧地址，让运维能直接定位是哪一行写错了；
+     * 真正「绝不能带着错配置启动」的检查在跨服进程自己的 bootstrap 里。
+     */
+    private void crossCheckNodeAddresses(NodeDirectory runtimeDirectory) {
+        com.zyd.game.gameserver.zone.config.NodeDirectory staticDirectory = staticNodes;
+        if (staticDirectory == null || staticDirectory.size() == 0 || runtimeDirectory.nodes().isEmpty()) {
+            return;
+        }
+        NodeRegistrySnapshot staticRegistry = new NodeRegistrySnapshot(staticDirectory.nodeIds().stream()
+                .map(nodeId -> NodeRegistrations.ofHostPorts(Integer.toString(nodeId.intValue()),
+                        Set.of(NodeRole.GAME), "default",
+                        staticDirectory.tcpHostPortOf(nodeId.intValue()).orElse(""),
+                        staticDirectory.peerHostPortOf(nodeId.intValue()).orElse(""), 0L))
+                .toList());
+        NodeRegistrySnapshot runtimeRegistry = new NodeRegistrySnapshot(runtimeDirectory.nodes().stream()
+                .map(PlacementNodeRegistrations::of)
+                .toList());
+        for (NodeDirectoryConflict conflict : NodeRegistrySnapshot.crossCheck(staticRegistry, runtimeRegistry)) {
+            logSink.log(LogLevel.ERROR, EVENT_NODE_ADDRESS_CONFLICT, Logs.fields(
+                    "nodeId", conflict.nodeId(),
+                    "field", conflict.field(),
+                    "expected", conflict.expected(),
+                    "actual", conflict.actual(),
+                    "action", "核对 nodeconfig 与跨服节点注册是否有一侧没改；否则会出现「能查到节点但连不上」"));
+        }
     }
 
     private static PurposeRoutes build(WarZoneSnapshot warZone, PlacementSnapshot placement) {

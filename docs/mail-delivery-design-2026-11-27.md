@@ -1,8 +1,16 @@
 # 奖励邮件：把 GM 直发改成「写邮件 + 玩家领取」（2026-11-27）
 
-**状态：🚧 实施中（2026-11-30 用户定：现在做；原「⏸ 待定」作废）。**
+**状态：🚧 实施中（2026-12-13 已完成主体收口与全服模板编码，真库/多 JVM 验收待补）。**
 
-> **2026-12-03 修订（当前形态以这段为准）**：邮件改属**玩家分片** —— `user_mail` 与 `user_item` 同库
+> **2026-12-13 修订（当前施工口径）**：
+> 1. 指定少数玩家改走 GM → mainserver `user.mail.send` RPC，**不写 outbox**；`user_mail_outbox` 只承接历史待投递行。
+> 2. 全服/原始区/合服单元邮件采用 `platform_gm.mail_broadcast` + `mail_broadcast_zone` 模板，**不按玩家复制**；玩家已读/领取懒写入 `user_z*.mail_broadcast_state`。
+> 3. 广播在玩家协议中使用负数虚拟 `mailId = -broadcastId`；是否包含未来角色由 `IncludeFuture` 决定，UNIT 范围在创建时冻结原始区。
+> 4. 普通邮件改用 `user_mail_seq` 持久发号，删除后不回退；`ClaimCommandId` 保存领取命令身份，旧行回退 `mail:<userId>:<mailId>`。
+> 5. 普通已投递邮件不撤回；PENDING 历史行可撤。广播用 `TERMINATED` 停止新领取，不追回已领物品。
+> 6. 以下旧段落中的 `platform_mail`、`AUTO_INCREMENT`、`MAX+1`、`mail:<MailId>`、满 100 拒收、已投递未领取可撤均为**历史方案**，不再作为实现依据。
+>
+> **2026-12-03 修订（历史）**：邮件改属**玩家分片** —— `user_mail` 与 `user_item` 同库
 > （`user_z<originZoneId>`，DDL 在 `db/schema/20-user_z.schema.sql`），GM 只写
 > `platform_gm.user_mail_outbox`，由离线投递器 `MailOutboxDeliverMain` 按 `userId` 落到分片。
 > `platform_mail` 库已删除，`MailId` 也不再用 `AUTO_INCREMENT`（由 `LocalIdGenerator` 在应用侧生成）。

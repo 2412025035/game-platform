@@ -48,6 +48,15 @@ public final class AuditLog {
         LOG.warn("action=login.zones client={} outcome=failed reason={}", client, reason);
     }
 
+    public void rolesSucceeded(String client, long accountId, int count) {
+        LOG.info("action=login.roles client={} accountId={} outcome=ok count={}", client, accountId, count);
+    }
+
+    public void rolesFailed(String client, long accountId, String reason) {
+        LOG.warn("action=login.roles client={} accountId={} outcome=failed reason={}",
+                client, accountId, reason);
+    }
+
     public void idCardSucceeded(String client, long accountId, boolean adult) {
         LOG.info("action=login.authIdCard client={} accountId={} adult={} outcome=ok", client, accountId, adult);
     }

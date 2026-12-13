@@ -56,4 +56,22 @@ public class AdminHandler_PrintInfoTest {
 
         assertTrue("丢弃过就必须可见（超上限或键非法）：" + sb, sb.toString().contains("counters.dropped:7\n"));
     }
+
+    @Test
+    public void rpcCountersPrintOwnSeriesCountAndKeepKeyPath() {
+        Map<String, Long> rpc = new TreeMap<String, Long>();
+        rpc.put("Rpc|Call|zyd.rpc.warzone.v1.WarZoneQueryService/GetWarZoneSnapshot", 4L);
+        rpc.put("Rpc|CallFailed|zyd.rpc.warzone.v1.WarZoneQueryService/GetWarZoneSnapshot|DEADLINE_EXCEEDED", 2L);
+
+        StringBuilder sb = new StringBuilder();
+        AdminHandler_PrintInfo.appendRpcCounters(sb, rpc);
+
+        String text = sb.toString();
+        assertTrue("与 counters.* 分开报，首行是序列数：" + text, text.startsWith("rpc.seriesCount:2\n"));
+        assertTrue("调用数原样保留键路径：" + text,
+                text.contains("rpc.Rpc|Call|zyd.rpc.warzone.v1.WarZoneQueryService/GetWarZoneSnapshot:4\n"));
+        assertTrue("失败必须带状态码分片：" + text,
+                text.contains("rpc.Rpc|CallFailed|zyd.rpc.warzone.v1.WarZoneQueryService/GetWarZoneSnapshot"
+                        + "|DEADLINE_EXCEEDED:2\n"));
+    }
 }

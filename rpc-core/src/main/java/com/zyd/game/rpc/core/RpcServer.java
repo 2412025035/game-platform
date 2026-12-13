@@ -39,7 +39,8 @@ public final class RpcServer implements AutoCloseable {
      * @param definitions 要挂上的服务定义（至少一个）
      */
     public static RpcServer start(int port, ServerServiceDefinition... definitions) {
-        return startWithInterceptors(port, List.of(), definitions);
+        // 计数拦截器总是装上：它是观测，不改变调用语义（不像故障注入拦截器）。
+        return startWithInterceptors(port, List.of(new RpcServerMetrics()), definitions);
     }
 
     /**

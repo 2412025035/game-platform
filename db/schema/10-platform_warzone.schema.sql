@@ -122,7 +122,7 @@ CREATE TABLE IF NOT EXISTS `warzone_rule` (
   `RuleVersion`      BIGINT UNSIGNED NOT NULL DEFAULT 1 COMMENT '规则版本（进 digest）：同一期改了内容必须 +1，否则幂等判定会把新内容当成重发',
   `GroupSize`        INT             NULL COMMENT 'OPEN_TIME_GROUPED：每组几个合服单元',
   `MinOpenDays`      INT             NULL COMMENT 'OPEN_TIME_GROUPED：开服满几天才可入选',
-  `RemainderPolicy`  VARCHAR(16)     NULL COMMENT 'OPEN_TIME_GROUPED：REJECT（末组不足即拒绝）/ DROP（排除并逐个标出）',
+  `RemainderPolicy`  VARCHAR(16)     NULL COMMENT 'OPEN_TIME_GROUPED：REJECT（末组不足即拒绝）/ ACCEPT（保留为较小的末组）/ DROP（排除并逐个标出）',
   `IncludedStatuses` VARCHAR(64)     NULL COMMENT 'OPEN_TIME_GROUPED：逗号分隔的 ZoneStatus（OPEN / CLOSED / MAINTENANCE），空 = 不选任何服',
   `Note`             VARCHAR(255)    NULL COMMENT '人读的说明：NOT_SCHEDULED 的「为什么不开」、或这期规则是谁为什么改的',
   `RangeConfig`      VARCHAR(1000)   NULL COMMENT 'ZONE_RANGE_GROUPED：min-max,min-max（闭区间，顺序即组号）',

@@ -205,7 +205,14 @@ public final class OpenServerMain {
             "^\\s*(?:DROP|TRUNCATE|DELETE|RENAME)\\s",
             Pattern.CASE_INSENSITIVE);
 
-    private static final int TOTAL_STEPS = 10;
+    private static final int DATABASE_STEPS = 10;
+
+    private static final int ZONE_STEPS = 5;
+
+    private enum RunMode {
+        DATABASE,
+        ZONE
+    }
 
     public static void main(String[] args) {
         Options options;
@@ -283,6 +290,8 @@ public final class OpenServerMain {
     }
 
     // ------------------------------------------------------------------ 工具：步骤序号
+
+    private static final int TOTAL_STEPS = 10;
 
     private static void step(int index, String text) {
         System.out.println();
