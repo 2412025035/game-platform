@@ -71,6 +71,14 @@ public final class OwnEngineLoginProbe {
     private static final String ENGINE_PEER_EXTENSION_CLASS =
             "com.zyd.game.gameserver.peer.PeerExtension";
 
+    /** 物品库扩展：必须排在邮箱 / 互调之前（后两者启动期要读 UserItemRuntime）。 */
+    private static final String ENGINE_ITEM_STORE_EXTENSION_CLASS =
+            "com.zyd.game.gameserver.user.item.ItemStoreExtension";
+
+    /** 归属扩展：必须排在互调之前（peer 构造按用户投递路由时读 PlacementRuntime），且在物品库之后。 */
+    private static final String ENGINE_PLACEMENT_EXTENSION_CLASS =
+            "com.zyd.game.gameserver.zone.placement.PlacementExtension";
+
     private static final int EXIT_OK = 0;
 
     private static final int EXIT_USAGE = 2;
@@ -143,10 +151,12 @@ public final class OwnEngineLoginProbe {
         // business/admin 流程镜像生产的扩展表（带上扩容落库与邮箱）；mechanism 只装 dev 扩展。
         String[] extensions = admin
                 ? new String[] {ENGINE_EXTENSION_CLASS, ENGINE_ADMIN_EXTENSION_CLASS,
+                        ENGINE_ITEM_STORE_EXTENSION_CLASS, ENGINE_PLACEMENT_EXTENSION_CLASS,
                         ENGINE_PERMIT_EXTENSION_CLASS, ENGINE_MAILBOX_EXTENSION_CLASS,
                         ENGINE_PEER_EXTENSION_CLASS}
                 : business
-                        ? new String[] {ENGINE_EXTENSION_CLASS, ENGINE_PERMIT_EXTENSION_CLASS,
+                        ? new String[] {ENGINE_EXTENSION_CLASS, ENGINE_ITEM_STORE_EXTENSION_CLASS,
+                                ENGINE_PLACEMENT_EXTENSION_CLASS, ENGINE_PERMIT_EXTENSION_CLASS,
                                 ENGINE_MAILBOX_EXTENSION_CLASS, ENGINE_PEER_EXTENSION_CLASS}
                         : new String[] {EXTENSION_CLASS};
         prepare(workDir, sourceConfigDir, port, extensions);

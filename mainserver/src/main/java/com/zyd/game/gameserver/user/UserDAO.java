@@ -19,6 +19,7 @@ import java.util.Map;
 public class UserDAO {
 
 	private static final String insertUserData = "INSERT INTO userdata(UserId,AccountId,ZoneId,RegisterTime)VALUES(?,?,?,NOW())";
+	private static final String insertUserDataIgnore = "INSERT IGNORE INTO userdata(UserId,AccountId,ZoneId,RegisterTime)VALUES(?,?,?,NOW())";
 	private static final String selectUserData = "SELECT * FROM userdata WHERE UserId=?";
 	private static final String selectUserDatas = "SELECT * FROM userdata WHERE UserId in (%s)";
 	private static final String updateUserData = "UPDATE userdata SET LatestLoginTime=?,LatestLogoutTime=?,LatestDeviceInfo=?,AddictionSeconds=?,IsAssistAccount=? WHERE UserId=?";
@@ -38,6 +39,14 @@ public class UserDAO {
 	/** 分片版本：{@code userId} 决定落哪个库。 */
 	public static void insertUserData(UserShardRouter router, long userId, long accountId, int zoneId) {
 		router.databaseOf(userId).update(insertUserData, userId, accountId, zoneId);
+	}
+
+	/**
+	 * 恢复 account2zone 已存在但 userdata 缺失的窗口；主键冲突时忽略，绝不覆盖已有角色。
+	 * 调用方必须先确认 mapping 与 userId 前缀，并在插入前读取确认 userdata 不存在。
+	 */
+	public static void insertUserDataIgnore(UserShardRouter router, long userId, long accountId, int zoneId) {
+		router.databaseOf(userId).update(insertUserDataIgnore, userId, accountId, zoneId);
 	}
 
 	public static UserData selectUserData(long userId) {

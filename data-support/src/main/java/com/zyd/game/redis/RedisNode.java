@@ -28,6 +28,21 @@ public interface RedisNode {
     /** 写一个键（无过期时间）；返回 {@code OK}。 */
     String set(String key, String value);
 
+    /** 原子写入并设置 TTL（秒）；返回 {@code OK}。 */
+    String setex(String key, String value, int seconds);
+
+    /** 原子读取并删除；键不存在/已过期返回 {@code null}。 */
+    String getDel(String key);
+
+    /**
+     * 仅当键当前值等于 {@code expected} 时，原子写入新值并刷新 TTL。
+     * {@code expected == null} 表示仅当键不存在时成功（Redis 的 nil 与空串不同）。
+     */
+    boolean compareAndSet(String key, String expected, String newValue, int ttlSeconds);
+
+    /** 仅当 primaryKey 的当前值等于 expected 时，原子删除 primaryKey 与 secondaryKey。 */
+    boolean compareAndDeleteBoth(String primaryKey, String secondaryKey, String expected);
+
     /** 删一个键；返回实际删除的个数（0 或 1）。 */
     Long del(String key);
 

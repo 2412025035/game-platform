@@ -14,27 +14,29 @@ import com.zyd.game.loginserver.LoginProperties;
 import com.zyd.game.loginserver.account.AccountService;
 import com.zyd.game.loginserver.audit.AuditLog;
 import com.zyd.game.loginserver.channel.PassthroughChannelVerifier;
+import com.zyd.game.loginserver.config.JacksonConfig;
 import com.zyd.game.loginserver.location.SessionLocationWriter;
+import com.zyd.game.loginserver.session.IdCardTicketStore;
+import com.zyd.game.loginserver.session.LoginTicketStore;
 import com.zyd.game.loginserver.session.RedisSessionStore;
 import com.zyd.game.loginserver.session.SessionTokens;
-import com.zyd.game.loginserver.session.WebSessionStore;
 import com.zyd.game.loginserver.testsupport.FakeRedisNode;
 import com.zyd.game.loginserver.zone.ConfiguredZoneDirectory;
+import com.zyd.game.rpc.account.AccountResolveReply;
+import com.zyd.game.rpc.account.UserResolveOutcome;
+import com.zyd.game.rpc.account.UserResolveReply;
+import com.zyd.game.rpc.account.UserResolveRequest;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-/**
- * 登录链路的 HTTP 语义：鉴权失败拒绝、选服未开放拒绝、成功时写出会话与位置。
- *
- * <p>用 standalone MockMvc 而不是 {@code @SpringBootTest}：本模块的装配需要真实 Redis，
- * 而这些断言只关心控制器与端口协作者的契约。装配本身的正确性由部署探针与
- * {@code SessionConfig} 的启动期校验负责。
- */
 class LoginControllerTest {
 
-    private final FakeRedisNode redis = new FakeRedisNode();
+    private static final long ACCOUNT_ID = 100;
+    private static final long USER_ID = 7;
+
+    private final FlakyRedis redis = new FlakyRedis();
     private final SessionTokens tokens = new SessionTokens();
     private final Clock clock = Clock.fixed(Instant.ofEpochMilli(1_000L), ZoneOffset.UTC);
     private final LoginProperties properties = new LoginProperties(
@@ -42,35 +44,46 @@ class LoginControllerTest {
             new LoginProperties.Redis("session", "127.0.0.1", 6379, 8, 4, 1000, 1000, 1000),
             List.of(new LoginProperties.Zone(1, 11, "s1", "10.0.0.1:7001", true),
                     new LoginProperties.Zone(2, 22, "s2", "10.0.0.2:7002", false)),
-            new LoginProperties.Account("", "", 1000),
-            new LoginProperties.Resource("", "", "", "", 60_000L),
-            LoginProperties.RateLimit.disabled(),
-            LoginProperties.Channel.none());
+            new LoginProperties.Account("", "", 1000), new LoginProperties.Resource("", "", "", "", 60_000L),
+            LoginProperties.RateLimit.disabled(), LoginProperties.Channel.none());
 
     private final AccountService accountService = new AccountService() {
         @Override
-        public long resolveOrCreateAccount(String platform, int channelId, String thirdAccount) {
-            return 100;
+        public AccountResolveReply resolveOrCreateAccount(String platform, int channelId, String thirdAccount) {
+            return new AccountResolveReply(ACCOUNT_ID, false, true, true);
         }
 
         @Override
-        public long resolveOrCreateUser(long accountId, int zoneId) {
-            return 7;
+        public UserResolveReply resolveOrCreateUser(UserResolveRequest request) {
+            return UserResolveReply.ok(USER_ID, true, request.zoneId(), 11, "10.0.0.1:7001");
         }
     };
 
-    private MockMvc mvc() {
-        LoginController controller = new LoginController(new PassthroughChannelVerifier(), accountService,
-                new ConfiguredZoneDirectory(properties.zones()),
-                new RedisSessionStore(redis, tokens, clock, 3600),
-                new WebSessionStore(redis, tokens, 300),
-                new SessionLocationWriter(redis), properties,
-                rateLimiter(), new AuditLog());
-        return MockMvcBuilders.standaloneSetup(controller).build();
+    private final LoginTicketStore loginTickets = new LoginTicketStore(redis, tokens, 300);
+    private final IdCardTicketStore idCardTickets = new IdCardTicketStore(redis, tokens, 300);
+
+    private MockMvc mvc(AccountService accounts, LoginProperties config) {
+        LoginController controller = new LoginController(new PassthroughChannelVerifier(), accounts,
+                new ConfiguredZoneDirectory(config.zones()), new RedisSessionStore(redis, tokens, clock, 3600),
+                loginTickets, idCardTickets, new SessionLocationWriter(redis), config,
+                new com.zyd.game.loginserver.ratelimit.RateLimiter(config.rateLimit(), System::nanoTime),
+                new AuditLog());
+        tools.jackson.databind.json.JsonMapper.Builder jsonBuilder =
+                tools.jackson.databind.json.JsonMapper.builder();
+        new JacksonConfig().strictLoginJson().customize(jsonBuilder);
+        tools.jackson.databind.json.JsonMapper mapper = jsonBuilder.build();
+        return MockMvcBuilders.standaloneSetup(controller)
+                .setControllerAdvice(new ApiExceptionHandler())
+                .setMessageConverters(new org.springframework.http.converter.json.JacksonJsonHttpMessageConverter(mapper))
+                .build();
     }
 
-    private com.zyd.game.loginserver.ratelimit.RateLimiter rateLimiter() {
-        return new com.zyd.game.loginserver.ratelimit.RateLimiter(properties.rateLimit(), System::nanoTime);
+    private MockMvc mvc() {
+        return mvc(accountService, properties);
+    }
+
+    private String loginTicket() {
+        return loginTickets.issue(ACCOUNT_ID);
     }
 
     @Test
@@ -78,29 +91,25 @@ class LoginControllerTest {
         LoginProperties limited = new LoginProperties(properties.session(), properties.redis(),
                 properties.zones(), properties.account(), properties.resource(),
                 new LoginProperties.RateLimit(true, 1, 100, false), properties.channel());
-        LoginController controller = new LoginController(new PassthroughChannelVerifier(), accountService,
-                new ConfiguredZoneDirectory(properties.zones()),
-                new RedisSessionStore(redis, tokens, clock, 3600),
-                new WebSessionStore(redis, tokens, 300),
-                new SessionLocationWriter(redis), limited,
-                new com.zyd.game.loginserver.ratelimit.RateLimiter(limited.rateLimit(), System::nanoTime),
-                new AuditLog());
-        MockMvc mvc = MockMvcBuilders.standaloneSetup(controller).build();
-
-        mvc.perform(post("/login/auth").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"platform\":\"sdk\",\"token\":\"openid-1\"}"))
+        MockMvc mvc = mvc(accountService, limited);
+        String body = "{\"platform\":\"sdk\",\"token\":\"openid-1\"}";
+        mvc.perform(post("/login/auth").contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isOk());
-        mvc.perform(post("/login/auth").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"platform\":\"sdk\",\"token\":\"openid-1\"}"))
+        mvc.perform(post("/login/auth").contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isTooManyRequests());
     }
 
     @Test
-    void loginIssuesWebSession() throws Exception {
+    void loginIssuesTwoScopedTicketsAndAccountState() throws Exception {
         mvc().perform(post("/login/auth").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"platform\":\"sdk\",\"token\":\"openid-1\"}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.accountId").value(100));
+                .andExpect(jsonPath("$.accountId").value(ACCOUNT_ID))
+                .andExpect(jsonPath("$.loginTicket").isString())
+                .andExpect(jsonPath("$.idCardTicket").isString())
+                .andExpect(jsonPath("$.firstLogin").value(false))
+                .andExpect(jsonPath("$.hadAuth").value(true))
+                .andExpect(jsonPath("$.isAdult").value(true));
     }
 
     @Test
@@ -111,58 +120,143 @@ class LoginControllerTest {
     }
 
     @Test
-    void chooseSignsSessionAndWritesLocation() throws Exception {
+    void loginRejectsPlatformLongerThanRpcContract() throws Exception {
+        mvc().perform(post("/login/auth").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"platform\":\"" + "p".repeat(33) + "\",\"token\":\"openid-1\"}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void chooseWithoutTicketIsUnauthorized() throws Exception {
         mvc().perform(post("/login/choose").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"accountId\":100,\"zoneId\":1}"))
+                        .content("{\"zoneId\":1}"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void chooseRejectsExplicitAccountIdEvenWithValidTicket() throws Exception {
+        String ticket = loginTicket();
+        mvc().perform(post("/login/choose").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"loginTicket\":\"" + ticket + "\",\"accountId\":999,\"zoneId\":1}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void chooseRejectsDuplicateJsonFields() throws Exception {
+        String ticket = loginTicket();
+        mvc().perform(post("/login/choose").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"loginTicket\":\"" + ticket + "\",\"zoneId\":999,\"zoneId\":1}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void idCardTicketCannotChoose() throws Exception {
+        String ticket = idCardTickets.issue(ACCOUNT_ID);
+        mvc().perform(post("/login/choose").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"loginTicket\":\"" + ticket + "\",\"zoneId\":1}"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void chooseUsesResolvedEffectiveZoneAndCreatedFlag() throws Exception {
+        String ticket = loginTicket();
+        AccountService merged = new AccountService() {
+            @Override
+            public AccountResolveReply resolveOrCreateAccount(String p, int c, String t) {
+                return new AccountResolveReply(ACCOUNT_ID, false, false, false);
+            }
+
+            @Override
+            public UserResolveReply resolveOrCreateUser(UserResolveRequest request) {
+                return UserResolveReply.ok(USER_ID, true, 18, 18, "10.0.0.18:60201");
+            }
+        };
+        mvc(merged, properties).perform(post("/login/choose").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"loginTicket\":\"" + ticket + "\",\"zoneId\":1}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.userId").value(7))
-                .andExpect(jsonPath("$.zoneId").value(1));
-
-        if (redis.get("si_7") == null) {
-            throw new AssertionError("必须写入游戏服认的会话键 si_7");
-        }
-        if (!"11_1_10.0.0.1:7001".equals(redis.get("sloc_7"))) {
-            throw new AssertionError("位置值必须是 zoneUnitId_zoneId_hostPort，实际 " + redis.get("sloc_7"));
-        }
+                .andExpect(jsonPath("$.userId").value(USER_ID))
+                .andExpect(jsonPath("$.accountId").value(ACCOUNT_ID))
+                .andExpect(jsonPath("$.zoneId").value(18))
+                .andExpect(jsonPath("$.zoneUnitId").value(18))
+                .andExpect(jsonPath("$.hostPort").value("10.0.0.18:60201"))
+                .andExpect(jsonPath("$.createdUser").value(true));
+        org.junit.jupiter.api.Assertions.assertEquals("18_18_10.0.0.18:60201", redis.get("sloc_" + USER_ID));
     }
 
     @Test
-    void chooseRejectsClosedZone() throws Exception {
-        mvc().perform(post("/login/choose").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"accountId\":100,\"zoneId\":2}"))
-                .andExpect(status().isConflict());
-    }
+    void chooseRejectsClosedZoneFromOwner() throws Exception {
+        String ticket = loginTicket();
+        AccountService closed = new AccountService() {
+            @Override
+            public AccountResolveReply resolveOrCreateAccount(String p, int c, String t) {
+                return new AccountResolveReply(ACCOUNT_ID, false, false, false);
+            }
 
-    @Test
-    void chooseRejectsUnknownZone() throws Exception {
-        mvc().perform(post("/login/choose").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"accountId\":100,\"zoneId\":99}"))
-                .andExpect(status().isConflict());
+            @Override
+            public UserResolveReply resolveOrCreateUser(UserResolveRequest request) {
+                return UserResolveReply.rejected(UserResolveOutcome.ZONE_FULL);
+            }
+        };
+        mvc(closed, properties).perform(post("/login/choose").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"loginTicket\":\"" + ticket + "\",\"zoneId\":1}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.reason").value("ZONE_FULL"));
     }
 
     @Test
     void chooseReportsUnavailableAccountContract() throws Exception {
+        String ticket = loginTicket();
         AccountService unavailable = new AccountService() {
             @Override
-            public long resolveOrCreateAccount(String platform, int channelId, String thirdAccount) {
+            public AccountResolveReply resolveOrCreateAccount(String p, int c, String t) {
                 throw new IllegalStateException("no contract");
             }
 
             @Override
-            public long resolveOrCreateUser(long accountId, int zoneId) {
+            public UserResolveReply resolveOrCreateUser(UserResolveRequest request) {
                 throw new IllegalStateException("no contract");
             }
         };
-        LoginController controller = new LoginController(new PassthroughChannelVerifier(), unavailable,
-                new ConfiguredZoneDirectory(properties.zones()),
-                new RedisSessionStore(redis, tokens, clock, 3600),
-                new WebSessionStore(redis, tokens, 300),
-                new SessionLocationWriter(redis), properties,
-                rateLimiter(), new AuditLog());
-
-        MockMvcBuilders.standaloneSetup(controller).build()
-                .perform(post("/login/choose").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"accountId\":100,\"zoneId\":1}"))
+        mvc(unavailable, properties).perform(post("/login/choose").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"loginTicket\":\"" + ticket + "\",\"zoneId\":1}"))
                 .andExpect(status().isServiceUnavailable());
+    }
+
+    @Test
+    void ticketStoreFailuresAreServiceUnavailable() throws Exception {
+        redis.failReads = true;
+        mvc().perform(post("/login/auth").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"platform\":\"sdk\",\"token\":\"openid-1\"}"))
+                .andExpect(status().isServiceUnavailable());
+
+        redis.failReads = false;
+        String ticket = loginTicket();
+        redis.failReads = true;
+        mvc().perform(post("/login/choose").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"loginTicket\":\"" + ticket + "\",\"zoneId\":1}"))
+                .andExpect(status().isServiceUnavailable());
+    }
+
+    @Test
+    void zonesRequireLoginTicket() throws Exception {
+        mvc().perform(post("/login/zones").contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isUnauthorized());
+        String ticket = loginTicket();
+        mvc().perform(post("/login/zones").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"loginTicket\":\"" + ticket + "\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.zones.length()").value(2));
+    }
+
+    private static final class FlakyRedis extends FakeRedisNode {
+        private boolean failReads;
+
+        @Override
+        public String get(String key) {
+            if (failReads) {
+                throw new IllegalStateException("redis unavailable");
+            }
+            return super.get(key);
+        }
     }
 }

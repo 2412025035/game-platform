@@ -54,7 +54,7 @@ public final class PlanFactory {
      * {@code moduleGate} 的额度闸门该加在哪个模块上。
      * <p>
      * <b>为什么需要这个判定（2026-09-29 定案）</b>：{@code moduleGate} 靠子进程的临时 XML 写一条
-     * {@code <Module name="..." maxConcurrentTasks="..."/>} 来扫额度，"写哪个模块名"决定这次扫描
+     * {@code <Type name="..." cap="..."/>} 来扫类型上限，“targetModule 填哪个 actorType”决定这次扫描
      * 有没有意义。它原本**固定写驱动模块** {@link BenchPlan#DRIVER_MODULE}（{@code windowbench}）——
      * 对内置模拟负载是对的（负载确实投进这个模块），但一旦配了 {@code --adapterClass}，
      * 真实负载走的是**适配器自己声明的业务模块**，于是：

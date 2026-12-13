@@ -111,14 +111,11 @@ public class GameServerEngine implements ServerContext, SessionRuntimeView {
 	/** 服务器是否已完全终止（关闭完成） */
 	private boolean isTerminated = true;
 	/**
-	 * 启动期"actor 模块配置自检"的结论：配置里写了 {@code <Module>} 但没有任何模块登记的名字。
+	 * 启动收尾的 actor {@code <Type>} 配置校验状态。
 	 * <p>
-	 * {@code null} 表示自检<b>没跑</b>（还没 start，或 start 失败），空表表示跑了且没发现问题。
-	 * 两者必须能区分 —— 否则"没跑"会被读成"没问题"。
-	 * <p>
-	 * 为什么记在引擎上而不是只打日志：本仓库的测试树没有日志捕获设施，
-	 * 只打日志的话"引擎到底有没有在启动末尾调这个自检"就<b>无法被用例守住</b>
-	 * （删掉那行调用，所有用例照样绿）。这个字段让接线变成可断言的。
+	 * {@code null} 表示校验<b>没跑完</b>（还没 start，或 start 失败），空表表示校验已执行且通过。
+	 * 未匹配的 {@code <Type>} 会直接抛出异常并进入启动失败/回滚路径，而不是记录成一条 WARN 后继续运行。
+	 * 字段保留是为了让「引擎确实在启动末尾调用了校验」可以被测试断言。
 	 */
 	private volatile List<String> startupActorConfigAudit;
 	/**
@@ -231,43 +228,19 @@ public class GameServerEngine implements ServerContext, SessionRuntimeView {
 	}
 
 	/**
-	 * 启动末尾的 actor 模块配置自检：配置里写了 {@code <Module>} 但没有任何模块登记的，各打一条 WARN。
+	 * 启动末尾的 actor 类型配置严格校验。
 	 * <p>
-	 * <b>为什么这条自检必须存在</b>：框架里另有一条周期上报也在查同一件事，但它被
-	 * {@code ActorObservation.ENABLED} 门控、<b>默认关闭</b>。于是默认部署下
-	 * {@code <Module name="ms_sesion">} 这种笔误<b>一个字都不会提示</b>：覆盖不生效、
-	 * 额度仍用 {@code Common.moduleMaxConcurrentTasks}，而启动日志的
-	 * {@code source=default(Common)} 与"故意没配"逐字一样 —— 连"配了"这个事实都看不出来。
-	 * <p>
-	 * <b>为什么放在这里</b>：模块是陆续登记的（每个 {@code ActorTypeEntry} 构造时登记一个），
-	 * 在第一个模块登记时查会把还没登记的模块全报成"配了没生效"。
-	 * {@code listCommand.execute()} 返回时命令链已经跑完，模块集合就稳定了。
-	 * <p>
-	 * <b>绝不能让自检影响启动</b>：它只是诊断，任何异常都降级成一条 WARN
-	 * （一条配置告警不该有能力让服务起不来）。
+	 * 类型入口由各命令与扩展陆续登记，因此必须等命令链完成后再检查。
+	 * 未匹配的 {@code <Type>} 会抛出异常，由 {@link #start()} 的失败路径回滚；
+	 * 这里不再捕获后降级为 WARN。
 	 */
 	private void auditActorModuleConfiguration() {
-		try {
-			List<String> unmatched = ActorRuntimeControl.auditConfiguredModules();
-			this.startupActorConfigAudit = Collections.unmodifiableList(unmatched);
-		} catch (Throwable t) {
-			// 读不到就当"没查成"，不写空表 —— 空表意味着"查了、没问题"，两者不能混。
-			this.startupActorConfigAudit = null;
-			EngineLogger.defaultLog.warn(
-					"<GameServerEngine> actor 模块配置自检失败（不影响启动），"
-							+ "配置里 <Module> 与实际登记的模块可能对不上", t);
-		}
+		List<String> unmatched = ActorRuntimeControl.requireConfiguredTypesRegistered();
+		this.startupActorConfigAudit = Collections.unmodifiableList(unmatched);
 	}
 
 	/**
-	 * 启动期 actor 模块配置自检的结论。
-	 * <p>
-	 * 定位：<b>诊断读数</b>，不是业务 API。{@code null} = 自检没跑（还没 start，或 start 失败），
-	 * 空表 = 跑了且"配置里每个 {@code <Module>} 都有模块登记"。
-	 * <p>
-	 * 两者必须能区分：把"没跑"读成"没问题"正是这类自检最常见的误用。
-	 *
-	 * @return 配置里写了 {@code <Module>} 但没有任何模块登记的名字（只读）；自检未运行时为 {@code null}
+	 * 启动收尾校验状态。{@code null} = 尚未完成校验，空表 = 所有 {@code <Type>} 均已匹配。
 	 */
 	public List<String> startupActorConfigAudit() {
 		return startupActorConfigAudit;

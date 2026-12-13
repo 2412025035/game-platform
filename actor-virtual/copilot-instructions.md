@@ -4,7 +4,10 @@
 > 执行资源按 lane 分配（`ActorLane`：`CRITICAL` / `NORMAL` / `BEST_EFFORT`，每档窗口独立），
 > lane 属性为 `window` / `windowFactor`（**二选一**）以及 `maxMessagesPerSchedule` / `mailboxCapacity` / `lifecycle`；
 > `ActorRuntimeProfile`、`<Global>` / `<Sworn>` / `<Module>`、`maxConcurrentTasks` 均已删除，写出来会按未知节点/属性 **启动期失败**；
-> 类型只在实测热点上显式声明 `cap`（同一 lane 内 `Σ(cap) ≤ 窗口`），新增 actor 类型零配置。
+> 类型只在实测热点上显式声明 `cap`（同一 lane 内 `Σ(显式 cap) ≤ 窗口`）。代码构造器 cap 优先，
+> 未写代码 cap 时 `<Type cap>` 生效；两者都没有才共享 lane，新增无 cap 类型仍为零配置。
+> 窗口公式是 `window` 逐字值或 `核数 × windowFactor`，**没有隐藏的 32 倍下界**；
+> 未匹配的 `<Type>` 在引擎启动收尾直接失败。
 > 本文下文出现的旧名字 / 旧节点属于历史描述，以本节与 `game-platform/docs/actor-lane-and-scope-refactor-2026-12-09.md` 为准。
 >
 > **2026-12-10 已落地**：执行资源维度已从「按 actor 类型分档位」改为「按服务等级分 lane」——
@@ -164,7 +167,7 @@ lane 的**集合**可扩展（`ActorLane.define`），**语义**仍只由代码�
 
 ## 四、包结构：已按 JPMS 拆成"导出包 + internal 包"（2026-10-10 落地）
 
-**现状**：两个包 —— `com.zyd.game.actor`（**导出**，30 个 public 顶层类型）+
+**现状**：两个包 —— `com.zyd.game.actor`（**导出**，29 个 public 顶层类型）+
 `com.zyd.game.actor.internal`（**不导出**，26 个类型，在那里必须是 `public`）。
 `module-info.java` 只写 `exports com.zyd.game.actor;`。
 
@@ -217,7 +220,7 @@ JPMS 禁止的是**模块**环，不是**包**环。上面那张双向依赖表�
 
 ### 四·五、2026-10-24 复核：**维持"不拆"**（判据与数据）
 
-**实测（2026-12-09 复核为 30 / 26）**：导出包 **30 个 public 顶层类型**；`internal` **26 个类型（全部 public）**，
+**实测（2026-12-13 复核为 29 / 27）**：导出包 **29 个 public 顶层类型**；`internal` **27 个类型（全部 public）**，
 其中仍有约 **91 处包内可见成员**（`ActorMailbox` 40、`ActorRuntime` 20 最多）。
 
 **为什么不再往子包拆**：
@@ -672,7 +675,7 @@ protected boolean isSubjectRecyclable(long subjectId) {
 改成恒 `false` → "离线主体的 actor 必须被回收"红（对照那条先挂，说明它不空转）。
 示例侧的 `UserOnlineLifecycleEntryTest`（3 条）另做一次同样注入（恒 `true` → 2 条红）。
 
-## 六、用例（**211 条** = `default-test` 196 + `observation-enabled-test` 15；2026-12-10 复核，含新增 `ActorLaneRegistryTest` 12 条）
+## 六、用例（**216 条** = `default-test` 201 + `observation-enabled-test` 15；2026-12-13 全量与新增守卫复核）
 
 运行：`cd game-platform/actor-virtual && mvn -B -o test`
 
@@ -710,7 +713,7 @@ inFlight）在观测关闭时**恒为 0** —— 同一个 JVM 里这两批不�
 | 桥（都在 `src/test/java/com/zyd/game/actor/`） | 代替什么 | 为什么不是"改成 public" |
 |---|---|---|
 | `ActorEntryTestAccess` | `ActorTypeEntry#resolveMailboxConfig(String)`（包内可见）、`#invoke`（protected）、`StatefulActorTypeEntry#invokeActor`（protected） | 前者一改就把"邮箱配置怎么算"变成对外 API；后两个是刻意的 protected（只有类型入口自己能发起关键调用） |
-| `ActorRuntimeConfigTestAccess` | `ActorRuntimeConfig#parse` / `#validateWindowFactor` / `#validateMinWindowFactor`（都包内可见） | `ActorPublicApiSurfaceTest` 存在的意义就是逼人显式决定公开面；为测试放宽生产可见性正是它要挡的 |
+| `ActorRuntimeConfigTestAccess` | `ActorRuntimeConfig#parse` / `#validateWindowFactor`（都包内可见） | `ActorPublicApiSurfaceTest` 存在的意义就是逼人显式决定公开面；为测试放宽生产可见性正是它要挡的 |
 | `Throws` | JUnit 4.13 的 `assertThrows` | 父 pom 钉 junit **4.12**（本模块与 上游工程 都是），4.13 的 API 在 `mvn` 下测试编译阶段就失败 |
 
 **失效条件**：若哪天把 `internal` 包也导出（不该发生，`ActorPublicApiSurfaceTest` 会拦），
@@ -720,7 +723,7 @@ inFlight）在观测关闭时**恒为 0** —— 同一个 JVM 里这两批不�
 
 | 用例 | 条数 | 守什么 |
 |---|---|---|
-| `ActorRuntimeConfigTest` | 10 | 配置解析：每个已登记 lane 缺省/重复必败、`window`/`windowFactor` 二选一、`<Type>` cap 非法/重复必败、默认配置单例加载 |
+| `ActorRuntimeConfigTest` | 12 | 配置解析、cap 选择优先级与来源、lane 窗口来源、`<Type>` 非法/重复必败、默认配置单例加载 |
 | `ActorLaneRegistryTest` | 12 | lane 登记表：内置三个、自定义 `define` 与策略冲突/幂等、名字规则与 ≤16 字符、冻结后拒绝与可操作提示、配置与登记集合等号 |
 | `ActorRuntimeSmokeTest` | 2 | 同 key 串行 + FIFO、跨 key 并行（真 runtime，不碰 engine） |
 | `ActorPublicApiSurfaceTest` | 4 | ① 公开 API 边界冻结（含 `LanePolicy`，见 §五）；② module-info 只导出 `com.zyd.game.actor`（见 §四·四）；③ **导出包的公开成员不得出现 internal 类型** |
@@ -744,7 +747,7 @@ inFlight）在观测关闭时**恒为 0** —— 同一个 JVM 里这两批不�
 | `internal/ActorRuntimeOverflowTest` | 1 | ready 队列溢出时消息不丢、顺序不乱（溢出槽） |
 | `internal/ActorRuntimeRecycleRaceTest` | 2 | 激进回收下同 actor 仍串行、退休邮箱拒绝提交 |
 | `internal/ActorRuntimeShutdownTest` | 4 | 关闭语义：必须消费的排空、可丢弃的丢弃、关闭后提交快速失败、索引清空、try-with-resources |
-| `internal/ActorRuntimeWindowSizingTest` | 12 | 窗口推导：按核数×倍数、IO 下界、档位覆盖、`validateWindowFactor`/`minWindowFactor` 的失败与边界 |
+| `internal/ActorRuntimeWindowSizingTest` | 9 | 窗口推导：显式 window、核数×倍数、无隐藏下界、异常核数/倍数防御、runtime 实际装配与非法倍数失败 |
 | `internal/ActorScheduleFailureTest` | 3 | 执行器提交失败：短暂失败后消息仍送达、连续失败后快速失败不悬挂 |
 | `internal/ActorShutdownPassivationTest` | 2 | 关服时把状态 actor 落库、残余 actor 收到 `onDestroy` |
 | `internal/ActorStatefulTest` | 9 | 有状态 actor：恰好创建一次、无需业务锁串行、passivation→销毁、新消息取消销毁、onCreate 失败可恢复、查询逃逸后仍完成 |
@@ -764,7 +767,7 @@ inFlight）在观测关闭时**恒为 0** —— 同一个 JVM 里这两批不�
    旧写法 **3/3 通过（假阴性）**，新写法失败 `expected:<200> but was:<201>`。
 2. **`ActorManagerRoutingTest` 走 `ActorRuntimeFactory.resolveWindow`**（生产 javadoc 声明的唯一入口），
    不再自己拼 `resolveMaxConcurrentTasks` —— 后者只拿得到 `Common` 级倍数与默认下界，
-   一旦某档位配了 `windowFactor` / `minWindowFactor` 覆盖，用例算出的窗口就和实际不一致。
+   一旦某 lane 配了自己的 `windowFactor`，用例算出的窗口就必须与该 lane 的实际配置一致。
 3. **`ActorTypeRebindGuardTest` 的丢弃循环**：`discarded += …` 且以 `orphanMailboxCount() > 0` 为条件
    （原写法以"本次返回 0"为条件，会丢掉部分成功的计数）。
 

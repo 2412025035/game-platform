@@ -14,7 +14,7 @@ import com.zyd.game.loginserver.LoginProperties;
  * {@link #check(String)} 直接返回，不建桶、不计数。
  *
  * <p><b>为什么按地址而不是按账号</b>：登录时还没有账号（渠道鉴权之前），
- * 实名时虽有 webSessionId，但攻击者可以不断换凭证；地址是此时唯一可用的维度。
+ * 实名时虽有一次性 idCardTicket，但攻击者可以不断换凭证；地址是此时唯一可用的维度。
  */
 public final class RateLimiter {
 
@@ -49,6 +49,6 @@ public final class RateLimiter {
 
     /** 受保护的路径（用于部署文档与用例对齐）。 */
     public static List<String> protectedPaths() {
-        return List.of("/login/auth", "/login/choose", "/login/authIdCard");
+        return List.of("/login/auth", "/login/zones", "/login/choose", "/login/authIdCard");
     }
 }

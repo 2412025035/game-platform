@@ -38,8 +38,8 @@ import static com.zyd.game.actor.ActorRuntimeConfig.TYPE_ELEMENT;
  * <b>写错的节点名或属性名</b>都直接抛异常：带着「以为配了其实没生效」的配置启动，
  * 排查成本远高于启动失败。
  * <p>
- * <b>唯一的两处例外</b>是 {@code lifecycle} / {@code recycleTrigger} 写了不认识的枚举名 ——
- * 那只会让回收不生效、不会让 runtime 停摆，所以回退到默认值并打 WARN（回退必须可见）。
+ * <b>唯一的例外</b>是 {@code lifecycle} 写了不认识的枚举名：它只影响回收策略，
+ * 因此回退到默认值并打 WARN（回退必须可见）。已删除的回收触发键不属于例外，仍按未知属性失败。
  *
  * <h2>线程与调用时机</h2>
  * 只在类初始化（{@code ActorRuntimeConfig.SharedConfig}）或单测里调用；不持有锁、无可变静态状态。
@@ -246,18 +246,9 @@ final class ActorRuntimeConfigParser {
         return new LaneConfig(
                 window,
                 windowFactor,
-                SharedConfig.INHERIT_WINDOW_FACTOR,
                 maxMessagesPerSchedule,
                 mailboxCapacity,
-                lifecycle,
-                SharedConfig.DEFAULT_MAILBOX_RECYCLER_CHECK_MS,
-                SharedConfig.DEFAULT_RECYCLE_TRIGGER_PRESET,
-                SharedConfig.DEFAULT_RECYCLE_COUNT_TRIGGER_THRESHOLD,
-                SharedConfig.DEFAULT_RECYCLE_COUNT_TRIGGER_MIN_GROWTH,
-                SharedConfig.DEFAULT_RECYCLE_COUNT_TRIGGER_COOLDOWN_MS,
-                SharedConfig.DEFAULT_RECYCLE_PRESSURE_PERMIT_USAGE_PERCENT,
-                SharedConfig.DEFAULT_RECYCLE_PRESSURE_READY_QUEUE_USAGE_PERCENT,
-                SharedConfig.DEFAULT_RECYCLE_PRESSURE_TRIGGER_COOLDOWN_MS
+                lifecycle
         );
     }
 

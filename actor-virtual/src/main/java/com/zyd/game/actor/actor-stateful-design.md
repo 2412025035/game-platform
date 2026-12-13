@@ -3,8 +3,10 @@
 > **2026-12-10 变更**：入口类改为 `ActorTypeEntry` / `StatefulActorTypeEntry`，构造器为
 > `(actorType, lane[, cap])`；`ActorRuntimeProfile` 已删除，改为 `ActorLane`；
 > 归属域由 `scopeOf(ActorKey)` 声明，`closeScope` 按归属域批量关闭。
-> 本文下文出现的 `ModuleActorEntry` / `GLOBAL` / `SWORN` / `<Module>` 属于历史描述，
-> 以本节与 `game-platform/docs/actor-lane-and-scope-refactor-2026-12-09.md` 为准。
+> 本文下文出现的 `ModuleActorEntry` / `GLOBAL` / `SWORN` / `<Module>`、32 倍窗口下界、
+> `minWindowFactor` 与回收 XML 微调键均属于历史实测记录，不是现行配置规则。
+> 现行窗口为显式 `window` 或 `核数 × windowFactor`，无隐藏下界；回收参数为框架内建默认。
+> 以本节、`actor-key-rules.md` 与 `game-platform/docs/actor-lane-and-scope-refactor-2026-12-09.md` 为准。
 >
 > 目标：让 actor **自己持有内部属性**，业务向它投递操作消息，由它修改自身状态；状态是否可丢
 > **完全由业务继承的 Actor 类决定**，框架不预设持久化策略。

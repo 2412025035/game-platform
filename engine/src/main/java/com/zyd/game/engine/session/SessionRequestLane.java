@@ -24,11 +24,10 @@ import com.zyd.game.actor.ActorTypeEntry;
  * 因此不继承 {@code StatefulActorTypeEntry}、不覆写 {@code actorFactoryOf}
  * （默认返回 null）—— 回收路径零 passivation 开销。
  * <p>
- * <b>并发额度</b>：由 {@code actor/actor_runtime.xml} 解析
- * （{@code Module name="ms_session"} 覆盖 → {@code Common.moduleMaxConcurrentTasks} 默认值），
- * 不在代码里写死数字。改额度只需改 XML，不用重新编译。
- * 额度是"模块级并发许可"，上限是所属档位窗口，且同一档位 {@code Σ(模块额度) <= 窗口}
- * （违反时登记期直接抛异常，不会静默降级）。
+ * <b>并发容量</b>：session 类型不声明独立 cap，共享 {@code NORMAL} lane 窗口；
+ * 窗口由 {@code actor/actor_runtime.xml} 的 {@code <Lane name="NORMAL">} 决定。
+ * 只有实测确认 session 本身是热点时，才为它增加 {@code <Type name="session" cap="..."/>}；
+ * 同一 lane 内显式 cap 之和超过窗口会在登记期直接失败。
  * <p>
  * <b>并发约定</b>：{@link #submit} / {@link #submitDroppable} 只入队并请求调度，立即返回；
  * 任务体在目标 actor 自己的串行上下文里执行。同一 sessionIdKey 的任务严格 FIFO，不同 key 之间并行。

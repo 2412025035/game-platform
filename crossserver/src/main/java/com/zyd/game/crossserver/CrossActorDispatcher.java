@@ -11,9 +11,9 @@ import com.zyd.game.actor.ActorTypeEntry;
 /**
  * 把一次业务处理投递到对应 Actor 上串行执行。
  *
- * <p><b>为什么按 {@code purpose} 一个 module</b>：{@code actor-virtual} 的模块级并发额度是按
- * module 配置的（{@code actor_runtime.xml} 的 {@code <Module>}）。一个热点活动（例如全服砍价）
- * 占满额度时不应该连带另一个活动排队，所以按 purpose 分模块，额度可以分别调。
+ * <p><b>actorType 固定为 {@code cross_activity}</b>：{@code purpose} 只放在 variant 中做业务分类，
+ * 不参与 lane、路由或 cap 决策。所有活动共享 {@code NORMAL} lane，新增 purpose 不需要新增配置；
+ * 若某个活动需要独立的爆炸半径，应拆成独立 actorType，而不是按动态 purpose 建类型。
  *
  * <p><b>默认 ActorKey</b>：{@code ActorKey.of(purpose, "shard", groupIndex)} ——
  * 同一逻辑战区串行、不同战区并行。热点玩法（只有一个组的全服唯一域）由

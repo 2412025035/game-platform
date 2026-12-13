@@ -196,7 +196,7 @@ public class ActorManagerRoutingTest {
      * <p>
      * 必须走 {@link ActorRuntimeFactory#resolveWindow} 这个<b>唯一入口</b>（生产 javadoc 就是这么写的），
      * 而不是自己拼 {@code resolveMaxConcurrentTasks}：后者只拿得到 {@code Common} 级倍数与默认下界，
-     * 一旦某个档位配了 {@code windowFactor} / {@code minWindowFactor} 覆盖，自己拼出来的值就和实际窗口
+     * 一旦某个 lane 配了自己的 {@code windowFactor}，自己拼出来的值就和实际窗口
      * 不一致 —— 用例于是拿一个不存在的窗口去算额度，表现是"校验说没超、用例却挂了"。
      * （线程池版还会在此基础上被 {@code sharedWorkerPoolSize} 封顶；封顶本身由那边的
      * ActorRuntimeWindowSizingTest 覆盖，本方法只负责"取同一个入口"。）

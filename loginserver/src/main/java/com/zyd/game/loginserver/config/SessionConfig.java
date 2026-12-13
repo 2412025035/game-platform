@@ -55,7 +55,15 @@ public class SessionConfig {
         RedisManager.instance().init(java.util.List.of(new RedisNodeSpec(
                 redis.name(), redis.host(), redis.port(), redis.maxTotal(), redis.maxIdle(),
                 redis.maxWaitMillis(), true, redis.connectionTimeoutMs(), redis.soTimeoutMs())));
-        return RedisManager.instance().getRedisNode(redis.name());
+        RedisNode node = RedisManager.instance().getRedisNode(redis.name());
+        try {
+            // 只发一条只读 PING 等价 GET；连不上就在启动期失败，不把故障留到首次登录。
+            node.get("__login_startup_check__");
+        } catch (RuntimeException e) {
+            node.close();
+            throw new IllegalStateException("会话 Redis 连接不可用：" + redis.host() + ":" + redis.port(), e);
+        }
+        return node;
     }
 
     @Bean

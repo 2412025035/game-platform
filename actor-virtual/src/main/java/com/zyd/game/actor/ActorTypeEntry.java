@@ -102,18 +102,47 @@ public abstract class ActorTypeEntry {
         // 传方法引用而不是取值：构造器里子类字段还没初始化，此刻取值只会拿到「未初始化」的答案。
         ActorManager.INSTANCE.registerType(
                 actorType, this.lane, this::resolveMailboxConfig, this::scopeOf, getClass());
+        CapResolution resolution = resolveCap(actorType, cap, ActorRuntimeConfig.getInstance());
         if (cap > 0) {
-            this.typePermit = ActorManager.INSTANCE.typePermit(actorType, cap, this::modulePermitExpansionPolicy);
+            int configuredCap = ActorRuntimeConfig.getInstance().typeCap(actorType).orElse(cap);
+            if (configuredCap != cap) {
+                ActorLog.defaultLog.warn(
+                        "<ActorTypeEntry> code type cap takes precedence over config, actorType={}, "
+                                + "codeCap={}, configuredCap={}",
+                        actorType, cap, configuredCap);
+            }
+        }
+        if (resolution.cap() > 0) {
+            this.typePermit = ActorManager.INSTANCE.typePermit(
+                    actorType, resolution.cap(), resolution.source(), this::modulePermitExpansionPolicy);
             ActorLog.defaultLog.info(
-                    "<ActorTypeEntry> type cap ready, actorType={}, lane={}, cap={}",
-                    actorType, this.lane, typePermit.maxConcurrentTasks());
+                    "<ActorTypeEntry> type cap ready, actorType={}, lane={}, cap={}, source={}",
+                    actorType, this.lane, typePermit.maxConcurrentTasks(), resolution.source());
         } else {
-            // 不声明 cap：共享 lane 窗口，提交路径零额外开销（没有 gate 往返）。
+            // 代码与配置都未声明 cap：共享 lane 窗口，提交路径零额外开销。
             this.typePermit = null;
         }
         // 启动「按类型额度使用情况」的周期上报：它幂等，只需启动一次。
         // 放这里而不是让各服务端自己起：类型登记是所有服务端都会走的路（主服、跨服、压测端）。
         TypePermitReporter.startIfNeeded();
+    }
+
+    /** cap 选择结果：0 表示共享 lane，不创建类型许可。 */
+    record CapResolution(int cap, String source) {
+    }
+
+    /**
+     * 代码显式 cap 优先；代码未声明时读取 {@code <Type cap>}；两者都没有则共享 lane。
+     * 抽成纯函数是为了用解析后的独立配置对象验证优先级，不污染全局配置单例。
+     */
+    static CapResolution resolveCap(String actorType, int codeCap, ActorRuntimeConfig config) {
+        if (codeCap > 0) {
+            return new CapResolution(codeCap, "code(<constructor>)");
+        }
+        int configured = config.typeCap(actorType).orElse(0);
+        return configured > 0
+                ? new CapResolution(configured, "config(<Type>)")
+                : new CapResolution(0, "lane");
     }
 
     /**

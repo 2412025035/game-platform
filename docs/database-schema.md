@@ -131,7 +131,7 @@ DDL 全部在 `game-platform/db/schema/` 下；这里只记「哪张表、干什
 | `account` | 账号主表（`FacilityId` 用于设备绑定；含 `Wechat*` 四列） | `AccountDAO` | `20200218_183816` + `20201201_212244` + `20250527_173212` |
 | `accountdata` | 注册/最近登录登出时间 | `AccountDAO` | `20200218_183816` |
 | `account2zone` | 账号在哪些区服有哪些 `UserId` | `AccountDAO` | `20200218_183816` |
-| `accountidcard` | 实名信息（写入 `AES_ENCRYPT`，读回是密文） | `AccountDAO` | `20201029_152800` |
+| `accountidcard` | 实名信息（现有 `AccountDAO` 只对 `Name` 使用 `AES_ENCRYPT`；`IdCard` 明文存储，读取后直接校验） | `AccountDAO` | `20201029_152800` |
 | `accountonlinerecord` | 账号级每日在线秒数/登录次数 | `AccountOnlineRecordDAO` | `20200218_183816` |
 | `c_accountcounter` | 账号级计数器 | `CounterProvider` | `20200219_184053` |
 

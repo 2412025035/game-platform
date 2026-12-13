@@ -29,3 +29,7 @@ hs_err_pid*.log
 **/frontend/node_modules/
 # 前端依赖（任意层级，构建机本地）
 node_modules/
+actor-pool/src/test/java/com/zyd/game/actor/pool/internal/ActorTypePermitIsolationTest.java
+.workbuddy/memory/2026-12-12.md
+.gitignore
+.gitignore

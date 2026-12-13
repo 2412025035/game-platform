@@ -347,7 +347,7 @@ public final class SingleRunMain {
         Report.line("推荐窗口      : " + recommended + "（本档位）");
         Report.line("换算成 XML    : 本机 " + cores + " 核 -> windowFactor = "
                 + BenchResult.windowFactorFor(recommended, cores)
-                + "（注意框架还有 MIN_AUTO_WINDOW_FACTOR=32 的下界：配得比它小会按下界生效）");
+                + "（窗口 = 核数 × windowFactor；也可以在目标 Lane 上显式写 window）");
         Report.blank();
         Report.line("下一步建议：用 sweep 在推荐窗口附近验证（--windows="
                 + Math.max(1, recommended / 2) + "," + recommended + "," + (recommended * 2) + "）");
@@ -363,7 +363,7 @@ public final class SingleRunMain {
                         + "换算 windowFactor = " + BenchResult.windowFactorFor(recommended, cores),
                 List.of("服务时长若来自模拟负载，只代表框架与调度开销，不含真实下游容量。",
                         "真实业务负载请用业务侧埋点的服务时长（--serviceMs），不要用端到端延迟。",
-                        "框架有 MIN_AUTO_WINDOW_FACTOR=32 的下界；想压到更小要显式写 maxConcurrentTasks。"));
+                        "窗口公式为 核数 × windowFactor；需要精确窗口时在目标 Lane 上显式写 window。"));
     }
 
     /**
@@ -412,7 +412,7 @@ public final class SingleRunMain {
         Report.line("        denied > 0                → 曾经被额度挡过；但「加大」还要同时满足下一条判据");
         Report.line("        denied=0 且 peak=0        → 数据不足，既不能加大也不能调小（先确认有没有流量）；");
         Report.line("        denied=0 且 peak>=1 且 peak*2 <= permit → 额度有富余，可调小；");
-        Report.line("        source=default(Common)    → 这个值不是给本模块定的，只是继承了 Common。");
+        Report.line("        source=lane               → 该类型未声明 cap，共享 lane 窗口。");
         Report.line("      不要只看吞吐曲线：吞吐到平台期 ≠ 额度够，要同时看 denied 是否归零。");
         Report.line("      也别相信太短的运行：同一配置下 20 万条（0.5 秒）测到 36 万 msg/s，");
         Report.line("      4000 万条（23 秒）测到 174 万 msg/s —— 差 4.8 倍，全部来自 JIT 预热。");
@@ -435,7 +435,7 @@ public final class SingleRunMain {
                         "判据是报告里「被测模块」行的 denied / peak，不是 peakRunning："
                                 + "denied>0 = 不够；denied=0 且 peak=0 = 数据不足（别动）；"
                                 + "denied=0 且 peak>=1 且 peak*2<=permit = 有富余。",
-                        "source=default(Common) 说明这个 permit 不是给本模块配的，只是继承默认值。"));
+                        "source=lane 表示该类型没有声明 cap，实际使用 lane 共享窗口。"));
     }
 
     /**
@@ -444,7 +444,7 @@ public final class SingleRunMain {
      * 与 {@link #moduleGate} 的分工：{@code moduleGate} 固定一个负载、扫<b>额度闸门本身</b>的规律
      * （它扫的是基准自己的驱动模块），回答"额度是不是在拦"；
      * 本命令面向<b>一批真实业务模块</b>，回答"每个模块各该拿多少"——
-     * 它是 {@code <Module name="..." maxConcurrentTasks="..."/>} 这个配置面的产出端。
+     * 它是 {@code <Type name="..." cap="..."/>} 配置面的产出端。
      * <p>
      * 每个模块独立扫描，因此没有计入模块之间的窗口挤占（建议里会写明这一点）：
      * 混压要等"多模块同时压"的能力，在那之前，"建议额度之和 ≤ 窗口"是必须人工满足的硬前提。
@@ -513,7 +513,7 @@ public final class SingleRunMain {
      * 单个模块在某个额度档位下的计划。
      * <p>
      * 两处关键映射：{@code withTargetModule} 把额度闸门对准<b>这个业务模块</b>
-     * （子进程临时配置会为该模块写 {@code <Module>} 覆盖），
+     * （子进程临时配置会为该 actorType 写 {@code <Type cap>}），
      * 适配器则换成驱动该模块的那一个 —— 否则所有模块都会被"同一个适配器"压成同一个东西。
      */
     private static BenchPlan planFor(Map<String, String> options, ModuleTargets.Target target, int permit) {

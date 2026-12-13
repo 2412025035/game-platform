@@ -71,6 +71,46 @@ public class SessionHelper {
         user.getZone().getRedisNode(RedisNames.SESSION).set(key, orderId + "," + productId);
 	}
 	
+	/**
+	 * 显式安全注销：删除当前 token 索引与 si_ 反向索引。
+	 *
+	 * <p>只在 {@code si_} 仍指向该 token 时删除 {@code st_}，避免迟到的踢人/登出删除用户刚轮换的新会话。
+	 * Redis 异常向上抛给调用方的安全路径记录；普通断线仍走 {@link #clearSession(User)}，不能调用本方法。
+	 */
+	public static boolean revokeCurrentSession(User user) {
+		return revokeStoredSession(user.getZone().getRedisNode(RedisNames.SESSION), user.getId());
+	}
+
+	/**
+	 * 用户不在线时，也要撤销 Redis 中可能仍可用于重新登录的旧会话。
+	 *
+	 * <p>离线用户没有可提供 Redis 节点的在线 Zone，因此从进程级 {@link RedisManager} 取
+	 * 所有游戏服共享的 {@code session} 节点。没有 {@code si_} 索引时无法定位孤立的 {@code st_}，
+	 * 返回 {@code false} 只表示本次没有可条件删除的当前会话，不表示该用户曾经在线。
+	 */
+	public static boolean revokeStoredSession(long userId) {
+		return revokeStoredSession(RedisManager.instance().getRedisNode(RedisNames.SESSION), userId);
+	}
+
+	/** 可注入 Redis 节点的撤销实现；仅当 {@code si_} 仍指向读到的 token 时删除两键。 */
+	public static boolean revokeStoredSession(RedisNode redisNode, long userId) {
+		if (userId <= 0) {
+			throw new IllegalArgumentException("userId 必须为正：" + userId);
+		}
+		String sessionIdKey = RedisKeys.buildKey(RedisKeys.SessionNode.SESSION_ID_KEY_PREFIX, userId);
+		String token = redisNode.get(sessionIdKey);
+		if (token == null || token.isBlank()) {
+			return false;
+		}
+		String tokenKey = RedisKeys.buildKey(RedisKeys.SessionNode.SESSION_TOKEN_KEY_PREFIX, token);
+		return revokeIfCurrent(redisNode, sessionIdKey, tokenKey, token);
+	}
+
+	/** 条件撤销的共享入口；脚本语义：仅当 si_ == token 时删 st_ 与 si_。 */
+	public static boolean revokeIfCurrent(RedisNode redisNode, String sessionIdKey, String tokenKey, String token) {
+		return redisNode.compareAndDeleteBoth(sessionIdKey, tokenKey, token);
+	}
+
 	public static void clearSession(User user) {
 		try {
 			long userId = user.getId();

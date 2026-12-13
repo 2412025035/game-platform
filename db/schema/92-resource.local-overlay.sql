@@ -30,9 +30,8 @@ INSERT INTO `resourceconf` (`ConfType`, `ConfScopes`, `AppScopes`, `ConfKey`, `C
   ('dbGroup', '%', '%', 'availableDbGroups',
    'resource,config,account,user,userlog,zone,zonelog,warzone,channel,battle,gm,gmlog,stat,sdk,userzone,zoneunit',
    '可用的库组（逗号分隔；与 logicdbsource 的 GroupName 对应）'),
-  ('dbGroup', '%', '%', 'dbGroupClassName',
-   'com.zyd.game.gameserver.db.runtime.SingleDbGroup',
-   '库组算法（默认）：只登记一个库的组用 SingleDbGroup（按类名后缀分派，见 DbSelector）'),
+  -- 默认库组算法不在这里写：没配时用 ResourceDbConfigLoader.DEFAULT_DB_GROUP_CLASS
+  -- （同为 SingleDbGroup，按类名后缀分派，见 DbSelector）。
   -- 下面六个组**不改**生产契约的算法，只把参数调成本地单库能跑的形状：
   --   * user / account / userlog 生产上是 IdSegmentHashDbGroup（先分段再哈希）。
   --     本地只登记一个库（user_0_0 这类 `组名_index_hash` 命名），所以把 hashDivisor 设成 1：
@@ -69,11 +68,14 @@ INSERT INTO `resourceconf` (`ConfType`, `ConfScopes`, `AppScopes`, `ConfKey`, `C
    '连接串模板；${IP}/${Port} 由 PhysicalDbSource 替换'),
   ('db', '%', '%', 'accountLevel', '2', '使用哪一档账号（1..3）'),
   ('db', '%', '%', 'cipherPwd', 'false', 'PhysicalDbSource 里的口令是否加密'),
-  ('db', '%', '%', 'enableMasterSlave', 'false', '本地不做主从'),
+  -- 保留这一行是刻意的：enableMasterSlave 的代码缺省值是 true，删掉它反而会写成"开着主从"。
+  -- 它读进 DbSpec 后无人消费，但值是部署事实（每个库只配一个池）。
+  ('db', '%', '%', 'enableMasterSlave', 'false', '本地不做主从（缺省是 true，所以显式写 false）'),
   ('db', '%', '%', 'enableJdbcMonitor', 'false', 'P6Spy 监控；本地关闭（jar 不在 classpath）'),
-  ('db', '%', '%', 'enableDbMonitor', 'false', 'SQL 监控；本地关闭'),
-  ('connPool', '%/%/%', '%', 'connPoolClassName', 'own', '建池实现；`own` = data-support 的 HikariCP 装配'),
-  ('connPool', '%/%/%', '%', 'connPoolProperties', 'connPool', '这一行的值本身是 confType 名（再查一次取属性）')
+  -- connPoolClassName 不参与建池，但会被读进 ConnPoolSpec.className 并出现在诊断输出里；
+  -- 写 own 表示自有装配（不写会退回缺省的外部类名 C3P0ConnPool，反而误导）。
+  ('connPool', '%/%/%', '%', 'connPoolClassName', 'own', '仅记录：建池固定走 DbManager + HikariCP')
+  -- connPoolProperties 不种：缺省值就是 connPool，且查到的属性最终都被 Hikari 忽略。
 ON DUPLICATE KEY UPDATE `ConfValue` = VALUES(`ConfValue`), `Description` = VALUES(`Description`);
 
 -- ---------------------------------------------------------------------
@@ -214,9 +216,7 @@ ON DUPLICATE KEY UPDATE `Description` = VALUES(`Description`);
 --    键名必须逐字节一致（大小写混用是既有事实，不要「顺手统一」）。
 -- ---------------------------------------------------------------------
 INSERT INTO `commonconfig` (`Name`, `Value`) VALUES
-  ('envName', 'dev'),
   ('enableMemoryDb', 'false'),
-  ('mainServerEventMonitorSampleInternal', '-1'),
   ('needPreventAddictionPackageIds', ''),
   ('IdCardValidatorURL', ''),
   ('IdCardValidatorAppCode', ''),

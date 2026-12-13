@@ -1,28 +1,18 @@
 package com.zyd.game.loginserver.session;
 
 import java.time.Clock;
-import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
+import java.util.Objects;
 
 import com.zyd.game.redis.RedisNode;
 
 /**
- * {@link SessionStore} 的 Redis 实现：<b>token 为索引、{@code si_} 为游戏服认的会话键</b>。
+ * Redis 会话存储：{@code st_{token}} 是会话事实，{@code si_{userId}} 指向当前 token。
  *
- * <p><b>写入的形状</b>（节点 {@code session}，与游戏服共享同一实例）：
- * <ul>
- *   <li>{@code si_{userId}} → token（TTL = 会话时长）—— 游戏服登录时读它做比对；</li>
- *   <li>{@code st_{token}} → 会话事实（字段用 {@code |} 分隔；TTL 同上）—— 网关查询与撤销用；</li>
- *   <li>{@code sloc_{userId}} / {@code sploc_{userId}} → 位置值（由选服链路另行写入，见 {@code SessionLocation}）。</li>
- * </ul>
- *
- * <p><b>为什么 issue 先撤旧再写新</b>：同一用户同一时刻只允许一个有效会话。
- * 只写不撤会让两个 token 都指向同一个 {@code si_} 键，而游戏服只认最后那个 ——
- * 旧 token 在 {@code st_} 里仍然「查得到」，于是网关说有效、登录说无效，两边说法不一致。
- *
- * <p><b>并发</b>：{@link RedisNode} 线程安全；本类无可变状态。
- * 两个并发 issue 的最终结果是「后写者赢」，与游戏服「后登录者踢前一个」的语义一致。
+ * <p>签发顺序保证「当前 si_ 指向的 st_ 一定已经完整写入」：
+ * 先 SETEX 新 st_，再用 compare-and-set 替换 si_，成功后才删除旧 st_。
+ * CAS 失败说明另一个登录请求抢先轮换：删除本次未生效的 st_ 并抛并发冲突，
+ * 绝不删除胜方 token。崩溃留下的孤儿 st_ 只占空间，由 TTL 清理。
  */
 public final class RedisSessionStore implements SessionStore {
 
@@ -33,12 +23,6 @@ public final class RedisSessionStore implements SessionStore {
     private final Clock clock;
     private final int ttlSeconds;
 
-    /**
-     * @param redis      会话 Redis 节点（misc 的 {@code RedisNames.SESSION}）
-     * @param tokens     token 生成器
-     * @param clock      时钟（测试注入；过期由 Redis TTL 强制，时钟只用于记录签发时刻）
-     * @param ttlSeconds 会话有效期（秒）；必须为正
-     */
     public RedisSessionStore(RedisNode redis, SessionTokens tokens, Clock clock, int ttlSeconds) {
         this.redis = Objects.requireNonNull(redis, "redis");
         this.tokens = Objects.requireNonNull(tokens, "tokens");
@@ -52,23 +36,24 @@ public final class RedisSessionStore implements SessionStore {
     @Override
     public String issue(SessionRecord record) {
         Objects.requireNonNull(record, "record");
-        // 先撤销该用户已有的会话（若有）：读 si_ 得旧 token，删掉它的 st_ 索引。
         String sessionKey = SessionKeys.of(SessionKeys.SESSION_ID_PREFIX, record.userId());
         String previous = redis.get(sessionKey);
-        if (previous != null) {
-            redis.del(SessionKeys.of(SessionKeys.TOKEN_PREFIX, previous));
-        }
 
         long now = clock.millis();
         SessionRecord stamped = new SessionRecord(record.userId(), record.accountId(), record.ip(),
                 record.zoneId(), now);
         String token = tokens.newToken();
         String tokenKey = SessionKeys.of(SessionKeys.TOKEN_PREFIX, token);
+        redis.setex(tokenKey, encode(stamped), ttlSeconds);
 
-        redis.set(tokenKey, encode(stamped));
-        redis.expire(tokenKey, ttlSeconds);
-        redis.set(sessionKey, token);
-        redis.expire(sessionKey, ttlSeconds);
+        boolean switched = redis.compareAndSet(sessionKey, previous, token, ttlSeconds);
+        if (!switched) {
+            redis.del(tokenKey);
+            throw new ConcurrentSessionRotationException("同一用户的会话已被另一个登录请求轮换，请重试选服");
+        }
+        if (previous != null && !previous.isBlank() && !previous.equals(token)) {
+            redis.del(SessionKeys.of(SessionKeys.TOKEN_PREFIX, previous));
+        }
         return token;
     }
 
@@ -86,16 +71,14 @@ public final class RedisSessionStore implements SessionStore {
         if (token == null || token.isBlank()) {
             return false;
         }
-        Optional<SessionRecord> record = find(token);
-        Long removed = redis.del(SessionKeys.of(SessionKeys.TOKEN_PREFIX, token));
-        if (record.isPresent()) {
-            // 只在 si_ 仍指向这个 token 时才删，避免把用户刚签发的新会话误删。
-            String sessionKey = SessionKeys.of(SessionKeys.SESSION_ID_PREFIX, record.get().userId());
-            if (SessionTokens.constantTimeEquals(token, redis.get(sessionKey))) {
-                redis.del(sessionKey);
-            }
+        String tokenKey = SessionKeys.of(SessionKeys.TOKEN_PREFIX, token);
+        String raw = redis.get(tokenKey);
+        if (raw == null) {
+            return false;
         }
-        return removed != null && removed > 0;
+        SessionRecord record = decode(raw);
+        String sessionKey = SessionKeys.of(SessionKeys.SESSION_ID_PREFIX, record.userId());
+        return redis.compareAndDeleteBoth(sessionKey, tokenKey, token);
     }
 
     private static String encode(SessionRecord record) {
@@ -106,25 +89,30 @@ public final class RedisSessionStore implements SessionStore {
     private static SessionRecord decode(String raw) {
         String[] parts = raw.split("\\" + FIELD_SEPARATOR, -1);
         if (parts.length != 5) {
-            throw new IllegalStateException("会话记录格式非法（期望 5 段）：" + raw);
+            throw new IllegalStateException("会话记录格式非法（期望 5 段）");
         }
-        return new SessionRecord(Long.parseLong(parts[0]), Long.parseLong(parts[1]), parts[2],
-                Integer.parseInt(parts[3]), Long.parseLong(parts[4]));
+        long userId = Long.parseLong(parts[0]);
+        long accountId = Long.parseLong(parts[1]);
+        int zoneId = Integer.parseInt(parts[3]);
+        if (userId <= 0 || accountId <= 0 || zoneId <= 0) {
+            throw new IllegalStateException("会话记录中的 id 非法");
+        }
+        return new SessionRecord(userId, accountId, parts[2], zoneId, Long.parseLong(parts[4]));
     }
 
-    /** 诊断用：不打印 token 与会话内容。 */
     @Override
     public String toString() {
         return "RedisSessionStore[ttlSeconds=" + ttlSeconds + "]";
     }
 
-    /** 供组合根注入时钟的工厂（Spring 配置里用）。 */
     public static RedisSessionStore withSystemClock(RedisNode redis, int ttlSeconds) {
         return new RedisSessionStore(redis, new SessionTokens(), Clock.systemUTC(), ttlSeconds);
     }
 
-    /** 会话事实里参与 Redis 写入的全部字段（供用例断言）。 */
-    static Map<String, String> fieldsOf(SessionRecord record) {
-        return Map.of("userId", Long.toString(record.userId()), "zoneId", Integer.toString(record.zoneId()));
+    /** 并发轮换失败；控制器可映射为 409/503，客户端用原 loginTicket 重试。 */
+    public static final class ConcurrentSessionRotationException extends IllegalStateException {
+        public ConcurrentSessionRotationException(String message) {
+            super(message);
+        }
     }
 }

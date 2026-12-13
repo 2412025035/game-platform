@@ -159,6 +159,18 @@ public class AdminHandler_KickOutUserTest {
     }
 
     @Test
+    public void localFailureDoesNotAbortBatchOrReportOffline() {
+        Capturing handler = new Capturing();
+        handler.failLocalKicks = true;
+
+        handler.handleEvent(event("400,401"));
+
+        assertEquals(AdminResultCode.EXECUTE_FAIL, handler.resultCode);
+        assertTrue(handler.text.contains("total=2 kicked=0 offline=0 noRoute=0 failed=2"));
+        assertEquals(List.of(400L, 401L), handler.kickedLocally);
+    }
+
+    @Test
     public void withoutDispatcherExplicitIdsFallBackToLocal() {
         Capturing handler = new Capturing();
         handler.localKicks.put(400L, true);
@@ -201,6 +213,8 @@ public class AdminHandler_KickOutUserTest {
 
         private boolean dispatcherQueried;
 
+        private boolean failLocalKicks;
+
         private int resultCode = Integer.MIN_VALUE;
 
         private String text;
@@ -217,6 +231,9 @@ public class AdminHandler_KickOutUserTest {
         @Override
         boolean kickOutLocally(long userId, String kickOutPrompt) {
             kickedLocally.add(userId);
+            if (failLocalKicks) {
+                throw new IllegalStateException("redis unavailable");
+            }
             return Boolean.TRUE.equals(localKicks.get(userId));
         }
 

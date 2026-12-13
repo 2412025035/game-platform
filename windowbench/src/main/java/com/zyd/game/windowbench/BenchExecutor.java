@@ -204,8 +204,8 @@ public final class BenchExecutor {
     /**
      * 为指定窗口生成临时配置文件目录。
      * <p>
-     * 关键点：把 {@code maxConcurrentTasks} 写成<b>显式值</b>而不是调 windowFactor ——
-     * 显式值会绕过自动推导与 IO 下界，因此窗口精确等于要测的数字，不会因为核数取整而偏移。
+     * 关键点：目标 lane 写显式 {@code window} 而不是 windowFactor，
+     * 因此窗口精确等于要测的数字，不会因为核数取整而偏移。
      * 其余配置项照抄生产 XML 的形状，保证"只改窗口"这一个变量。
      */
     static Path writeTempConfig(BenchPlan plan) throws IOException {
@@ -218,65 +218,43 @@ public final class BenchExecutor {
     }
 
     /**
-     * 生成测试用 XML：被测档位用显式窗口，另一档位保持自动推导。
+     * 生成当前 lane/type schema 的临时配置。
      * <p>
-     * <b>额度怎么分（2026-09-21 改，配合框架的额度预算校验）</b>：框架要求同一档位
-     * {@code Σ(各模块额度) <= 窗口}，所以这里把预算切成"驱动模块 1 + 被测模块 其余全部"：
-     * <ul>
-     *   <li>{@code Common}（驱动模块 {@code windowbench} 用）固定写 <b>1</b> ——
-     *       它几乎不接业务消息，给它 1 个额度就够，且保证不会成为意外瓶颈；</li>
-     *   <li>被测模块（{@link BenchPlan#effectiveTargetModule()}）拿到
-     *       {@code 窗口 - 1}（{@link BenchPlan#effectiveModulePermit()} 为"不限制"时）
-     *       或显式指定的额度。</li>
-     * </ul>
-     * 于是"不限制"被测模块 = 它可以用掉几乎整个窗口，{@code sweep} 测到的仍是<b>窗口</b>的能力。
-     * <p>
-     * <b>旧写法为什么必须改</b>：过去 {@code Common} 与被测模块都写 {@code Integer.MAX_VALUE}，
-     * 靠"窗口按分母收敛"来收尾。分母取消后那个配置直接超预算，子进程会在模块登记期抛异常。
-     * 这类"工具自己生成的配置不合法"的问题不会在单测里暴露（单测只比对 XML 文本），
-     * 只会等到真跑一次才炸 —— 所以这里显式留了 {@code BenchExecutorConfigTest} 守住它。
-     * <p>
-     * 模块额度走<b>按模块覆盖</b>（{@code <Module name="被测模块" .../>}）而不是只写 {@code Common}：
-     * 这样"扫业务模块的额度需求"只需要换一个模块名，不必改业务代码 —— 也正是
-     * {@code advise} 命令能对真实模块出建议的原因。
+     * 目标 lane 写精确 window，保证扫描值不被核数取整；其他已登记 lane 也必须各有一条
+     * 合法的窗口来源，因此沿用其当前配置的 windowFactor 或显式 window。
+     * {@code modulePermit > 0} 时才为目标 actorType 写 {@code <Type cap>}；
+     * 为 0 时不写 Type，让它共享 lane 窗口。不再给驱动类型预留旧的 module permit。
      */
     static String configXml(BenchPlan plan) {
-        String tested = plan.profile() == ActorLane.CRITICAL ? "Sworn" : "Global";
-        String other = "Sworn".equals(tested) ? "Global" : "Sworn";
         int window = Math.max(1, plan.window());
-        int targetPermit = Math.max(1, Math.min(plan.effectiveModulePermit(), window - DRIVER_MODULE_PERMIT));
         StringBuilder sb = new StringBuilder();
         sb.append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
         sb.append("<ActorRuntimeConfig>\n");
-        sb.append("    <Common readyQueueCapacity=\"").append(plan.readyQueueCapacity())
-                .append("\" moduleMaxConcurrentTasks=\"").append(DRIVER_MODULE_PERMIT)
-                .append("\" windowFactor=\"2\"/>\n");
-        sb.append("    <Module name=\"").append(plan.effectiveTargetModule())
-                .append("\" maxConcurrentTasks=\"").append(targetPermit).append("\"/>\n");
-        sb.append(profileXml(tested, plan.window(), plan.mailboxCapacity()));
-        sb.append(profileXml(other, 0, plan.mailboxCapacity()));
+        sb.append("    <Common readyQueueCapacity=\"").append(plan.readyQueueCapacity()).append("\"/>\n");
+        for (ActorLane lane : ActorLane.registered()) {
+            if (lane == plan.profile()) {
+                sb.append(laneXml(lane.name(), "window=\"" + window + "\"", plan.mailboxCapacity()));
+            } else {
+                var config = com.zyd.game.actor.ActorRuntimeConfig.getInstance().laneConfig(lane);
+                String source = config.explicitWindow() > 0
+                        ? "window=\"" + config.explicitWindow() + "\""
+                        : "windowFactor=\"" + Math.max(1, config.windowFactor()) + "\"";
+                sb.append(laneXml(lane.name(), source, plan.mailboxCapacity()));
+            }
+        }
+        if (plan.modulePermit() > 0) {
+            int cap = Math.min(plan.modulePermit(), window);
+            sb.append("    <Type name=\"").append(plan.effectiveTargetModule())
+                    .append("\" cap=\"").append(cap).append("\"/>\n");
+        }
         sb.append("</ActorRuntimeConfig>\n");
         return sb.toString();
     }
 
-    /**
-     * 驱动模块（模拟负载自己那个 module）分到的额度。
-     * <p>
-     * 取 1 的理由：它几乎不接业务消息（负载投给被测模块），所以 1 个就够；
-     * 而它<b>必须</b>占用预算 —— 写 0 会被框架当成非法额度直接拒绝。
-     * 留 1 给它的同时，被测模块拿 {@code 窗口 - 1}，两者之和恰好等于窗口。
-     */
-    static final int DRIVER_MODULE_PERMIT = 1;
-
-    /**
-     * 单个档位节点。{@code window <= 0} 表示自动推导（不测的档位用）。
-     */
-    private static String profileXml(String name, int window, int mailboxCapacity) {
-       // Phase 2：档位只接受 5 个业务旋钮。回收/触发参数已收回框架内置默认值，
-       // 这里不再拼它们（旧版本拼的那 8 个键现在会被解析器当成未知属性拒绝）。
-       return "    <" + name + " maxConcurrentTasks=\"" + Math.max(0, window)
-               + "\" maxMessagesPerSchedule=\"24\" mailboxCapacity=\"" + mailboxCapacity
-               + "\" lifecycle=\"ALWAYS_ALIVE\"/>\n";
+    private static String laneXml(String name, String windowSource, int mailboxCapacity) {
+        return "    <Lane name=\"" + name + "\" " + windowSource
+                + " maxMessagesPerSchedule=\"24\" mailboxCapacity=\"" + mailboxCapacity
+                + "\" lifecycle=\"ALWAYS_ALIVE\"/>\n";
     }
 
     /**

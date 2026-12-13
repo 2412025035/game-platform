@@ -56,12 +56,10 @@ public record BenchPlan(
     }
 
     /**
-     * 指定"额度闸门作用在哪个模块"（{@code advise} 扫业务模块时用）。
+     * 指定 cap 闸门作用在哪个 actorType（{@code advise} 扫业务类型时用）。
      * <p>
-     * 不指定时就是 {@link #DRIVER_MODULE}（模拟负载自己的模块）。
-     * 指定成业务模块名（例如 {@code sworn_user}）后，子进程的临时配置会为该模块写一条
-     * {@code <Module maxConcurrentTasks="..."/>} 覆盖 —— 于是"扫某个业务模块需要多少额度"这件事
-     * 就变成了给它的配置换值，而不需要改任何业务代码。
+     * 不指定时就是 {@link #DRIVER_MODULE}。指定后，子进程临时配置会为该类型写
+     * {@code <Type cap="..."/>}；未指定 modulePermit 时不写 Type，类型共享 lane。
      */
     public BenchPlan withTargetModule(String newTargetModule) {
         return new BenchPlan(window, profile, messages, actors, ioMillis, cpuMicros, cpuPercent,
@@ -96,20 +94,6 @@ public record BenchPlan(
         return Math.floorMod(index, Math.max(1, actors));
     }
 
-    /**
-     * 实际作用在<b>被测模块</b>上的并发额度。
-     * <p>
-     * {@code --modulePermit=0} 表示"不人为限制"：传 {@link Integer#MAX_VALUE}，
-     * 由框架的<b>额度预算</b>约束（2026-09-21 改）：模块额度逐字生效，
-     * 且同一档位 {@code Σ(各模块额度) <= 窗口}。所以基准的临时配置里：
-     * 驱动模块（{@code windowbench}）只拿 1 个额度，被测模块拿"剩下的全部" ——
-     * 这样被测模块实际上就是"能用到整个窗口"，{@code sweep} 测到的才是<b>窗口</b>的能力。
-     * 旧写法（驱动与被测都拿 {@code Integer.MAX_VALUE}）在新设计下会直接超预算失败。
-     * 要知道某个业务模块需要多少，用 {@code advise --targets=...}（它把这条覆盖写到该模块名下）。
-     */
-    public int effectiveModulePermit() {
-        return modulePermit > 0 ? modulePermit : Integer.MAX_VALUE;
-    }
     /**
      * 按窗口与负载规模推导等待上限：给 5 倍余量、60s 下限。
      * <p>

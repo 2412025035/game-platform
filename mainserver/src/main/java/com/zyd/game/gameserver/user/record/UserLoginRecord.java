@@ -25,7 +25,7 @@ public class UserLoginRecord {
 
     static {
         // 日索引的锚点 = 2000-01-01 + 服务器刷新时刻。时刻部分取自 TimeScope（唯一来源），
-        // 不要硬编码 08:00 —— 刷新时间改了而这里没改，会让「登录日索引」与其它按服务器日算的功能错开一天。
+        // 不要硬编码 04:00 —— 刷新时间改了而这里没改，会让「登录日索引」与其它按服务器日算的功能错开一天。
         java.time.LocalTime refresh = TimeScope.SERVER_DAILY_REFRESH.getRefreshTimeOfDay();
         Calendar c = Calendar.getInstance();
         c.setTime(Dates.parseYMDHMS("2000-01-01 00:00:00"));

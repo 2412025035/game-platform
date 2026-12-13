@@ -15,7 +15,7 @@ public final class Redaction {
     }
 
     /**
-     * 描述一个不透明 token（会话 token、渠道 token、webSessionId）。
+     * 描述一个不透明 token（会话 token、渠道 token、loginTicket/idCardTicket）。
      *
      * @return 例如 {@code token(len=22)}；空值返回 {@code token(empty)}
      */

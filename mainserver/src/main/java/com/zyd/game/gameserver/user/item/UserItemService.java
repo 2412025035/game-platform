@@ -143,7 +143,7 @@ public final class UserItemService {
      */
     public ItemResult grant(ItemChangeContext context) {
         Objects.requireNonNull(context, "context");
-        Plan plan = plan(context, true);
+        Plan plan = plan(context, true, false);
         if (!plan.result().isSuccess()) {
             return plan.result();
         }
@@ -154,12 +154,7 @@ public final class UserItemService {
             return replayed;
         }
         deliverOverflowMail(context, plan);
-        for (Item item : plan.rowItems()) {
-            store.add(context.userId(), item.type(), item.defineId(), item.amount());
-        }
-        for (ItemCommand.Delta delta : plan.deltas()) {
-            store.add(context.userId(), delta.type(), delta.defineId(), delta.delta());
-        }
+        store.applyDeltas(context.userId(), balanceDeltas(plan, true));
         recordAudit(context, plan, command);
         saveRecord(command);
         context.setFinished();
@@ -170,7 +165,8 @@ public final class UserItemService {
      * 扣减。
      *
      * @return {@code SUCCESS} = 全部扣成功（或这条命令之前已经成功过）；
-     *         {@code NOT_ENOUGH} = 持有不足（一项都没扣）；其它 = 定义问题
+     *         {@code NOT_ENOUGH} = 持有不足（生产快照仓储整批不写；兼容 ItemStore 的默认逐项
+     *         实现可能已部分写入，见 {@link ItemStore#applyDeltas}）；其它 = 定义问题
      */
     public ItemResult reduce(ItemChangeContext context) {
         return reduce(context, null);
@@ -186,7 +182,8 @@ public final class UserItemService {
      */
     ItemResult reduce(ItemChangeContext context, String recordPayloadDigest) {
         Objects.requireNonNull(context, "context");
-        Plan plan = plan(context, false);
+        boolean allowOverdraft = ItemChangeReason.allowsOverdraft(context.reason());
+        Plan plan = plan(context, false, allowOverdraft);
         if (!plan.result().isSuccess()) {
             return plan.result();
         }
@@ -198,20 +195,10 @@ public final class UserItemService {
             context.setFinished();
             return replayed;
         }
-        // 逐项条件更新：校验通过到执行之间若被并发扣走，subtract 会返回 false。
-        // 那时前面的项已经扣了（本路径不承诺跨项原子），所以立刻停下并如实回报「不足」。
-        for (Item item : plan.rowItems()) {
-            if (!store.subtract(context.userId(), item.type(), item.defineId(), item.amount())) {
-                context.setFinished();
-                return ItemResult.NOT_ENOUGH;
-            }
-        }
-        for (ItemCommand.Delta delta : plan.deltas()) {
-            // 流水里存的是负增量；单行表的扣减接口要正数。
-            if (!store.subtract(context.userId(), delta.type(), delta.defineId(), -delta.delta())) {
-                context.setFinished();
-                return ItemResult.NOT_ENOUGH;
-            }
+        // 生产快照仓储把整批增减合并为一次状态替换；兼容 ItemStore 仍可能逐项写。
+        if (!store.applyDeltas(context.userId(), balanceDeltas(plan, false), allowOverdraft)) {
+            context.setFinished();
+            return ItemResult.NOT_ENOUGH;
         }
         recordAudit(context, plan, command);
         saveRecord(command, effectiveDigest);
@@ -241,41 +228,29 @@ public final class UserItemService {
             throw new IllegalArgumentException("上下文与 userId 不一致：from=" + fromContext.userId()
                     + "/" + fromUserId + " to=" + toContext.userId() + "/" + toUserId);
         }
-        Plan fromPlan = plan(fromContext, false);
+        Plan fromPlan = plan(fromContext, false,
+                ItemChangeReason.allowsOverdraft(fromContext.reason()));
         if (!fromPlan.result().isSuccess()) {
             return fromPlan.result();
         }
-        Plan toPlan = plan(toContext, true);
+        Plan toPlan = plan(toContext, true, false);
         if (!toPlan.result().isSuccess()) {
             return toPlan.result();
         }
 
         if (replayResult(fullCommand(fromContext, fromPlan, false)) == null) {
-            for (Item item : fromPlan.rowItems()) {
-                if (!store.subtract(fromUserId, item.type(), item.defineId(), item.amount())) {
-                    fromContext.setFinished();
-                    toContext.setFinished();
-                    return ItemResult.NOT_ENOUGH;
-                }
-            }
-            for (ItemCommand.Delta delta : fromPlan.deltas()) {
-                if (!store.subtract(fromUserId, delta.type(), delta.defineId(), -delta.delta())) {
-                    fromContext.setFinished();
-                    toContext.setFinished();
-                    return ItemResult.NOT_ENOUGH;
-                }
+            if (!store.applyDeltas(fromUserId, balanceDeltas(fromPlan, false),
+                    ItemChangeReason.allowsOverdraft(fromContext.reason()))) {
+                fromContext.setFinished();
+                toContext.setFinished();
+                return ItemResult.NOT_ENOUGH;
             }
             recordAudit(fromContext, fromPlan, fullCommand(fromContext, fromPlan, false));
             saveRecord(fullCommand(fromContext, fromPlan, false));
         }
         if (replayResult(fullCommand(toContext, toPlan, true)) == null) {
             deliverOverflowMail(toContext, toPlan);
-            for (Item item : toPlan.rowItems()) {
-                store.add(toUserId, item.type(), item.defineId(), item.amount());
-            }
-            for (ItemCommand.Delta delta : toPlan.deltas()) {
-                store.add(toUserId, delta.type(), delta.defineId(), delta.delta());
-            }
+            store.applyDeltas(toUserId, balanceDeltas(toPlan, true));
             recordAudit(toContext, toPlan, fullCommand(toContext, toPlan, true));
             saveRecord(fullCommand(toContext, toPlan, true));
         }
@@ -337,6 +312,14 @@ public final class UserItemService {
 
     /** 校验整批，并决定哪些项要记审计、每项实发多少（溢出策略在这里生效）。 */
     private Plan plan(ItemChangeContext context, boolean grant) {
+        return plan(context, grant, false);
+    }
+
+    /**
+     * @param allowOverdraft 扣减时是否允许把余额扣成负数（<b>只有追缴 / 追扣</b>为 true，
+     *                       见 {@code ItemChangeReason#allowsOverdraft}）
+     */
+    private Plan plan(ItemChangeContext context, boolean grant, boolean allowOverdraft) {
         context.checkBeforeValidate();
         Map<ItemType, Map<Integer, Long>> holdings = new HashMap<>();
         List<Item> rowItems = new ArrayList<>();
@@ -376,7 +359,8 @@ public final class UserItemService {
 
             // 余额权威：上限、溢出、「够不够」都读余额表。
             if (!grant) {
-                if (currentOf(context.userId(), item, holdings) < item.amount()) {
+                // 追缴允许透支（欠款语义）：仍要算出实扣量并更新持有量缓存，只是不因不足而中止。
+                if (currentOf(context.userId(), item, holdings) < item.amount() && !allowOverdraft) {
                     result = ItemResult.NOT_ENOUGH;
                     break;
                 }
@@ -614,6 +598,24 @@ public final class UserItemService {
         }
         auditStore.recordOverflow(context.changeSetId(), context.userId(),
                 ItemCommandDigests.digestOf(command), context.reason(), plan.overflows());
+    }
+
+    /**
+     * 把执行计划转换成余额仓储的一次批量增量：形态 R 的行物品与形态 L 的审计物品合在一起，
+     * 保留正负方向。相同 (类型, 定义 id) 先合并，避免批量实现收到重复键。
+     */
+    private static Map<ItemType, Map<Integer, Long>> balanceDeltas(Plan plan, boolean grant) {
+        Map<ItemType, Map<Integer, Long>> result = new LinkedHashMap<>();
+        for (Item item : plan.rowItems()) {
+            long signed = grant ? item.amount() : Math.negateExact(item.amount());
+            result.computeIfAbsent(item.type(), ignored -> new LinkedHashMap<>())
+                    .merge(item.defineId(), signed, Math::addExact);
+        }
+        for (ItemCommand.Delta delta : plan.deltas()) {
+            result.computeIfAbsent(delta.type(), ignored -> new LinkedHashMap<>())
+                    .merge(delta.defineId(), delta.delta(), Math::addExact);
+        }
+        return result;
     }
 
     /**

@@ -121,7 +121,7 @@ public class BenchResultTest {
      */
     @Test
     public void targetModulePermitSummarySurvivesRoundTrip() {
-        String moduleSegment = "module=sworn_team, profile=SWORN, permit=16, source=override(<Module>),"
+        String moduleSegment = "actorType=sworn_team, lane=CRITICAL, cap=16, source=config(<Type>),"
                 + " inFlight=13, peak=13, usage=81%, denied=0";
         BenchResult original = withStats("GLOBAL mailboxes=2000 running=12"
                 + " " + BenchResult.TARGET_MODULE_MARKER + moduleSegment);

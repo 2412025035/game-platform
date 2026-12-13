@@ -46,7 +46,7 @@ CREATE TABLE IF NOT EXISTS `account2zone` (
   PRIMARY KEY (`AccountId`, `ZoneId`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
--- 出处：20201029_152800（IdCard 写入时 AES_ENCRYPT，读回是密文）
+-- 出处：20201029_152800。现有 AccountDAO 的 AES_ENCRYPT 只作用于 Name；IdCard 明文存储。
 CREATE TABLE IF NOT EXISTS `accountidcard` (
   `AccountId` BIGINT(20) NOT NULL,
   `Name`      VARCHAR(30) NOT NULL,

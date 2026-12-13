@@ -732,7 +732,7 @@ java -cp "<同上>" com.zyd.game.config.export.ParamPublishMain `
 |---|---|---|
 | `<Common>` | `readyQueueCapacity` | 跨 lane 待调度队列的背压闸门（默认 65536） |
 | `<Lane>` | `name` / `window` / `windowFactor` / `maxMessagesPerSchedule` / `mailboxCapacity` / `lifecycle` | 每个执行资源档位一条。**必须与代码里登记的 lane 一一对应**（少一条 = 该 lane 窗口 0、消息永久阻塞；多一条 = 白占一个调度器），且 `window` 与 `windowFactor` **恰好写一个** |
-| `<Type>` | `name` / `cap` | 只给实测热点；同一 lane 上 `Σ(cap) ≤ 该 lane 的窗口`，超了在登记期失败并列出每个类型的 cap |
+| `<Type>` | `name` / `cap` | 只给实测热点；同一 lane 上 `Σ(显式 cap) ≤ 该 lane 的窗口`，超了在登记期失败并列出每个类型的 cap。**代码构造器显式 cap 优先于这里的配置**，两者不同会打 WARN；代码和 XML 都没给 cap 的类型共享 lane，不参与求和 |
 
 > 注：`actor-pool`（线程池版）的 `<Common>` 还接受 `sharedWorkerPoolSize` / `sharedWorkerQueueCapacity`（共享工作池）；
 > 游戏服使用的 `actor-virtual` 只有 `readyQueueCapacity` 一个属性。
@@ -756,7 +756,8 @@ java -cp "<同上>" com.zyd.game.config.export.ParamPublishMain `
 | `NORMAL` | `windowFactor=32` | 384 | 常规业务，大机器自动放大 |
 | `BEST_EFFORT` | `window=32`（固定值） | 32 | 可丢/可重建：小窗口 + 快丢 |
 
-- 窗口公式：写 `window` 逐字生效；写 `windowFactor` 则 **窗口 = 核数 × 倍数**（倍数 < 1 启动失败）。
+- 窗口公式：写 `window` 逐字生效；写 `windowFactor` 则 **窗口 = 核数 × 倍数**（倍数 < 1 启动失败），没有额外的隐藏下界。
+- `<Type name>` 必须对应已登记的 actorType：引擎在命令链与扩展入口全部登记完成后严格校验，未匹配项会使启动失败并走回滚，而不是只打 WARN。
 - 启动日志有一行 `<ActorRuntimeFactory> window resolved, autoSized=…, windowFactor=…, resolved=N`
   ——「配置里写的」与「实际生效的」同源，怀疑窗口没生效先搜这一行。
 - 时间片 / 邮箱容量 / 生命周期等参数的语义见 `actor-virtual` 的 `actor-key-rules.md`；

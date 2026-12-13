@@ -45,6 +45,7 @@ public class ShardRoutingExplicitnessTest {
             "UserDAO.updateUserData(",
             "UserDAO.updateUserDate(",
             "UserDAO.insertUserData(",
+            "UserDAO.insertUserDataIgnore(",
             "AccountDAO.selectAccount(",
             "AccountDAO.updateAccountData(",
             "AccountDAO.insertAccountData(",

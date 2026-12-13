@@ -115,12 +115,22 @@ public final class UserCallDispatcher {
      * @param requestId 幂等键（重试必须复用；接收方按它去重）
      */
     public Outcome kickOut(long userId, String prompt, String requestId) {
-        if (local.kickOut(userId, prompt)) {
-            return Outcome.localOk();
-        }
-        KickOutRequest request = new KickOutRequest(userId, prompt, requestId);
         StringBuilder failures = new StringBuilder();
         boolean allRepliedOffline = true;
+        try {
+            if (local.kickOut(userId, prompt)) {
+                return Outcome.localOk();
+            }
+        } catch (RuntimeException e) {
+            // 例如离线撤销时 Redis 故障：不能当成“不在线”，也不能中断整批 GM 命令。
+            // 继续询问候选节点；只有其它节点给出确定成功结论时才算完成。
+            allRepliedOffline = false;
+            failures.append("\n  local FAIL ").append(e.getClass().getSimpleName())
+                    .append(": ").append(e.getMessage());
+            MainLogger.defaultLog.warn("<UserCallDispatcher> user.call.kickOut requestId={} 本地执行失败，"
+                    + "继续询问候选对端：userId={} error={}", requestId, userId, e.toString());
+        }
+        KickOutRequest request = new KickOutRequest(userId, prompt, requestId);
         List<String> candidates;
         try {
             candidates = router.candidates(userId);
@@ -129,6 +139,10 @@ public final class UserCallDispatcher {
             MainLogger.defaultLog.warn("<UserCallDispatcher> user.call.kickOut requestId={} 路由解析失败"
                     + "（重发不会变好，先修配置）：userId={} reason={} message={}",
                     requestId, userId, e.reason(), e.getMessage());
+            if (!allRepliedOffline) {
+                return Outcome.failed("本地执行失败且没有可用路由：" + failures
+                        + "\n  route=" + e.reason() + "：" + e.getMessage());
+            }
             return Outcome.noRoute(e.reason() + "：" + e.getMessage());
         }
         for (String peer : candidates) {

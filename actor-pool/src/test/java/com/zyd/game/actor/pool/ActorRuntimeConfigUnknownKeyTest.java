@@ -170,6 +170,23 @@ public class ActorRuntimeConfigUnknownKeyTest {
         assertEquals(384, config.readyQueueCapacity());
     }
 
+    @Test
+    public void removedWindowFloorAndRecycleKeysStillFailFast() {
+        for (String key : new String[]{
+                "minWindowFactor",
+                "mailboxRecyclerCheckMs",
+                "recycleTrigger",
+                "recycleCountTriggerThreshold",
+                "recyclePressurePermitUsagePercent"}) {
+            String xml = baseline("").replace(
+                    "windowFactor=\"32\"",
+                    "windowFactor=\"32\" " + key + "=\"1\"");
+            String message = expectFailure(xml);
+            assertTrue("已删除的旧键必须按未知属性失败: " + key + " -> " + message,
+                    message.contains("Unknown attribute " + key));
+        }
+    }
+
     /**
      * 白名单冻结：属性表一旦变化，必须有人显式改这份期望值。
      */

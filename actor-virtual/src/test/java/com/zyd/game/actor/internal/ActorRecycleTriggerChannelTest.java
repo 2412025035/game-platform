@@ -3,7 +3,6 @@ package com.zyd.game.actor.internal;
 import com.zyd.game.actor.ActorIdleTimeoutPolicy;
 import com.zyd.game.actor.ActorLifecyclePolicy;
 import com.zyd.game.actor.ActorRecycleStats;
-import com.zyd.game.actor.ActorRecycleTriggerPreset;
 import com.zyd.game.actor.ActorTask;
 import org.junit.After;
 import org.junit.Test;
@@ -193,7 +192,7 @@ public class ActorRecycleTriggerChannelTest {
      * 在 {@code ActorRecycleTriggerState} 里是"关闭该通道"，字段注释也这么写 ——
      * 那么 {@code supportsCountTrigger()} 就必须一起返回 false，否则
      * "回收线程启动判定"与"实际触发判定"会给出相反答案（生产默认
-     * {@code recycleCountTriggerThreshold=0} 正好落在这个组合上）。
+     * 数量阈值为 0 时正好落在这个组合上）。
      * <p>
      * 判别力来自右侧那一半：同样的 {@code HYBRID_ALL}，阈值从 0 改成 1 就必须变成"启用"。
      * 只断言左侧（false）时，"supportsCountTrigger 永远返回 false"也能通过。

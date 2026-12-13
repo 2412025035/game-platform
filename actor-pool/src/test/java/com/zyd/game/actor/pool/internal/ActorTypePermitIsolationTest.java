@@ -21,8 +21,8 @@ import static org.junit.Assert.assertTrue;
  *   <li>M 的第二条消息拿到窗口许可 2 后<b>阻塞在模块 M 许可上</b> → 窗口已满；</li>
  *   <li>N 的消息明明有自己的模块许可，却只能等 M 的慢消息结束。</li>
  * </ol>
- * 修复方式：dispatcher 先 {@code tryAcquire} 模块许可（拿不到就退让 1ms 后回队尾，不占窗口），
- * 再取窗口许可；模块许可随执行收尾归还。修复后实测 N 的延迟 ≈1ms。
+ * 修复方式：dispatcher 先尝试获取类型许可；拿不到就进入该类型的等待队列并退出调度，不占窗口许可；
+ * 执行收尾归还许可时唤醒一个等待邮箱。
  */
 public class ActorTypePermitIsolationTest {
     private ActorRuntime runtime;
@@ -58,7 +58,7 @@ public class ActorTypePermitIsolationTest {
         });
         assertTrue("慢消息应开始执行", slowStarted.await(5, TimeUnit.SECONDS));
 
-        // 2) 模块 M 的第二条消息：只能抢到模块许可之外的窗口许可（修复前它会占住第二个窗口许可并干等）
+        // 2) 类型 M 的第二条消息：应停在类型许可等待队列（修复前会占住第二个窗口许可干等）
         runtime.submit("permit-m:task:2", (ActorTask) () -> {
         });
         ActorRuntimeTestSupport.sleepMillisUninterruptibly(150L);

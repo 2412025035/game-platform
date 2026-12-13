@@ -108,6 +108,7 @@ final class TypeRegistry {
     private record RegisteredCap(
             ActorLane lane,
             TypePermitGate gate,
+            String source,
             Supplier<ActorPermitExpansionPolicy> expansionPolicySupplier
     ) {
         ActorPermitExpansionPolicy expansionPolicy() {
@@ -311,17 +312,19 @@ final class TypeRegistry {
      * @throws IllegalStateException    cap 超过窗口，或该 lane {@code Σ(cap) > 窗口}
      */
     TypePermitGate typePermit(String actorType, int cap, WindowResolver windowResolver) {
-        return typePermit(actorType, cap, windowResolver, null);
+        return typePermit(actorType, cap, "code", windowResolver, null);
     }
 
     /**
      * 同 {@link #typePermit(String, int, WindowResolver)}，并登记该类型的自动扩容策略供给器。
      *
+     * @param source                 实际 cap 来源（code / config(<Type>)），用于只读观测
      * @param expansionPolicySupplier 策略供给器；{@code null} 视为「不扩容」
      */
     TypePermitGate typePermit(
             String actorType,
             int cap,
+            String source,
             WindowResolver windowResolver,
             Supplier<ActorPermitExpansionPolicy> expansionPolicySupplier
     ) {
@@ -348,7 +351,9 @@ final class TypeRegistry {
             int window = windowResolver.windowOf(lane);
             requireCapFitsBudget(actorType, lane, window, cap);
             TypePermitGate permit = new TypePermitGate(cap);
-            typeCaps.put(actorType, new RegisteredCap(lane, permit, expansionPolicySupplier));
+            typeCaps.put(actorType, new RegisteredCap(
+                    lane, permit, source == null || source.isBlank() ? "code" : source,
+                    expansionPolicySupplier));
             logCapBudget(lane, window);
             return permit;
         } finally {
@@ -433,8 +438,8 @@ final class TypeRegistry {
      *
      * @throws IllegalStateException 存在未匹配的 {@code <Type name>}
      */
-    void requireConfiguredTypesRegistered() {
-        requireConfiguredTypesRegistered(ActorRuntimeConfig.getInstance().configuredTypes());
+    List<String> requireConfiguredTypesRegistered() {
+        return requireConfiguredTypesRegistered(ActorRuntimeConfig.getInstance().configuredTypes());
     }
 
     /**
@@ -447,9 +452,9 @@ final class TypeRegistry {
      * @param configured 配置里声明的类型名（来自 {@code <Type name>}）
      * @throws IllegalStateException 存在未匹配的 {@code <Type name>}
      */
-    void requireConfiguredTypesRegistered(Set<String> configured) {
+    List<String> requireConfiguredTypesRegistered(Set<String> configured) {
         if (configured == null || configured.isEmpty()) {
-            return;
+            return List.of();
         }
         Set<String> registered = registeredTypes();
         List<String> unmatched = new ArrayList<>();
@@ -465,13 +470,14 @@ final class TypeRegistry {
                             + "。配置项没有对应实体（笔误，或代码删了没清配置）；"
                             + "静默忽略等于「以为限流了其实没有」，所以启动期直接失败。");
         }
+        return List.of();
     }
 
     /**
      * 一条「类型 + lane + cap 许可」快照。观测面据此组装 {@code TypePermitStats}，
      * 而 {@code denied} 计数由调用方去 runtime 取（本类不认识 runtime）。
      */
-    record PermitEntry(String actorType, ActorLane lane, TypePermitGate permit) {
+    record PermitEntry(String actorType, ActorLane lane, TypePermitGate permit, String source) {
     }
 
     /**
@@ -486,7 +492,8 @@ final class TypeRegistry {
             if (binding == null) {
                 continue;
             }
-            result.add(new PermitEntry(entry.getKey(), entry.getValue().lane(), entry.getValue().gate()));
+            result.add(new PermitEntry(entry.getKey(), entry.getValue().lane(),
+                    entry.getValue().gate(), entry.getValue().source()));
         }
         return result;
     }

@@ -11,6 +11,11 @@ import java.util.Optional;
 
 import com.zyd.game.loginserver.LoginProperties;
 
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
+
 /**
  * 真实渠道校验器：把渠道 token 交给各平台的验签端点，按应答判断身份。
  *
@@ -31,6 +36,10 @@ import com.zyd.game.loginserver.LoginProperties;
  * <p><b>并发</b>：{@link HttpClient} 线程安全，本类无状态，可并发使用。
  */
 public final class HttpChannelVerifier implements ChannelVerifier {
+
+    private static final int MAX_RESPONSE_BYTES = 64 * 1024;
+    private static final ObjectMapper JSON = JsonMapper.builder()
+            .enable(DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY).build();
 
     private final Map<String, LoginProperties.Endpoint> endpoints;
     private final HttpClient http;
@@ -66,11 +75,11 @@ public final class HttpChannelVerifier implements ChannelVerifier {
                     .POST(HttpRequest.BodyPublishers.ofString(
                             "{\"token\":\"" + jsonEscape(token) + "\"}", StandardCharsets.UTF_8))
                     .build();
-            HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
-            if (response.statusCode() / 100 != 2) {
+            HttpResponse<byte[]> response = http.send(request, HttpResponse.BodyHandlers.ofByteArray());
+            if (response.statusCode() / 100 != 2 || response.body().length > MAX_RESPONSE_BYTES) {
                 return Optional.empty();
             }
-            return parse(platform, response.body(), endpoint);
+            return parse(platform, new String(response.body(), StandardCharsets.UTF_8), endpoint);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return Optional.empty();
@@ -82,145 +91,33 @@ public final class HttpChannelVerifier implements ChannelVerifier {
 
     /**
      * 解析验签应答：{@code {"code":1,"data":{"channelID":N,"thirdAccount":"..."}}}。
-     * 这里只做最小解析（不引 JSON 库），因为网关只关心三个值。
+     * 使用 Jackson 树模型并禁止重复字段，避免字符串搜索把嵌套位置或重复键误当成功应答。
      */
     private static Optional<ChannelIdentity> parse(String platform, String body,
                                                    LoginProperties.Endpoint endpoint) {
-        if (body == null) {
+        if (body == null || body.isBlank()) {
             return Optional.empty();
-        }
-        Integer code = intField(body, "code");
-        if (code == null || code != 1) {
-            return Optional.empty();
-        }
-        String data = objectField(body, "data");
-        if (data == null) {
-            return Optional.empty();
-        }
-        Integer channelId = intField(data, endpoint.channelIdField());
-        String thirdAccount = stringField(data, endpoint.thirdAccountField());
-        if (channelId == null || thirdAccount == null || thirdAccount.isBlank()) {
-            return Optional.empty();
-        }
-        return Optional.of(new ChannelIdentity(platform, channelId, thirdAccount));
-    }
-
-    private static Integer intField(String json, String name) {
-        String raw = scalarField(json, name);
-        if (raw == null) {
-            return null;
         }
         try {
-            return Integer.valueOf(raw.trim());
-        } catch (NumberFormatException e) {
-            return null;
-        }
-    }
-
-    private static String stringField(String json, String name) {
-        String raw = scalarField(json, name);
-        if (raw == null || !raw.trim().startsWith("\"")) {
-            return null;
-        }
-        return unquote(raw.trim());
-    }
-
-    /** 取 {@code "name": value} 的值（值可以是数字、字符串或对象，返回原文）。 */
-    private static String scalarField(String json, String name) {
-        int index = json.indexOf("\"" + name + "\"");
-        if (index < 0) {
-            return null;
-        }
-        int colon = json.indexOf(':', index + name.length() + 2);
-        if (colon < 0) {
-            return null;
-        }
-        return valueAt(json, colon + 1);
-    }
-
-    /** 取对象字段的内容（不含最外层花括号）。 */
-    private static String objectField(String json, String name) {
-        String raw = scalarField(json, name);
-        if (raw == null) {
-            return null;
-        }
-        String trimmed = raw.trim();
-        if (!trimmed.startsWith("{")) {
-            return null;
-        }
-        return trimmed.substring(1, trimmed.length() - 1);
-    }
-
-    private static String valueAt(String json, int start) {
-        int i = start;
-        while (i < json.length() && Character.isWhitespace(json.charAt(i))) {
-            i++;
-        }
-        if (i >= json.length()) {
-            return null;
-        }
-        char first = json.charAt(i);
-        if (first == '"') {
-            StringBuilder value = new StringBuilder("\"");
-            i++;
-            boolean escaped = false;
-            while (i < json.length()) {
-                char c = json.charAt(i);
-                if (escaped) {
-                    value.append('\\').append(c);
-                    escaped = false;
-                } else if (c == '\\') {
-                    escaped = true;
-                } else if (c == '"') {
-                    return value.append('"').toString();
-                } else {
-                    value.append(c);
-                }
-                i++;
+            JsonNode root = JSON.readTree(body);
+            JsonNode code = root.path("code");
+            JsonNode data = root.path("data");
+            if (!code.isIntegralNumber() || code.asInt() != 1 || !data.isObject()) {
+                return Optional.empty();
             }
-            return null;
-        }
-        if (first == '{' || first == '[') {
-            int depth = 0;
-            for (int j = i; j < json.length(); j++) {
-                char c = json.charAt(j);
-                if (c == '{' || c == '[') {
-                    depth++;
-                } else if (c == '}' || c == ']') {
-                    depth--;
-                    if (depth == 0) {
-                        return json.substring(i, j + 1);
-                    }
-                }
+            JsonNode channelId = data.get(endpoint.channelIdField());
+            JsonNode thirdAccount = data.get(endpoint.thirdAccountField());
+            if (channelId == null || !channelId.isIntegralNumber() || !channelId.canConvertToInt()
+                    || thirdAccount == null || !thirdAccount.isTextual()
+                    || thirdAccount.asText().isBlank()
+                    || thirdAccount.asText().getBytes(StandardCharsets.UTF_8).length
+                            > com.zyd.game.rpc.account.AccountResolveRequest.MAX_THIRD_ACCOUNT_BYTES) {
+                return Optional.empty();
             }
-            return null;
+            return Optional.of(new ChannelIdentity(platform, channelId.asInt(), thirdAccount.asText()));
+        } catch (Exception e) {
+            return Optional.empty();
         }
-        int end = i;
-        while (end < json.length() && ",}]".indexOf(json.charAt(end)) < 0) {
-            end++;
-        }
-        return json.substring(i, end).trim();
-    }
-
-    private static String unquote(String quoted) {
-        StringBuilder out = new StringBuilder(quoted.length());
-        for (int i = 1; i < quoted.length() - 1; i++) {
-            char c = quoted.charAt(i);
-            if (c == '\\' && i + 1 < quoted.length() - 1) {
-                char next = quoted.charAt(++i);
-                out.append(switch (next) {
-                    case 'n' -> '\n';
-                    case 't' -> '\t';
-                    case 'r' -> '\r';
-                    case 'b' -> '\b';
-                    case 'f' -> '\f';
-                    default -> next;
-                });
-            } else {
-                out.append(c);
-            }
-        }
-        return out.toString();
     }
 
     private static String jsonEscape(String value) {

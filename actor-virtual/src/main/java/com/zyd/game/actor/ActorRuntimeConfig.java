@@ -251,9 +251,11 @@ public final class ActorRuntimeConfig {
     }
 
     /**
-     * 某类型 cap 的来源说明：{@code config(<Type>)} 表示被配置覆盖，{@code lane} 表示共享 lane 窗口。
+     * 某类型在 <b>XML 配置面</b>的来源说明：{@code config(<Type>)} 表示声明了 cap，
+     * {@code lane} 表示没有 XML cap。
      * <p>
-     * 单独要一个方法，是因为报告里必须能区分「这个类型特意限流」与「它只是没配 cap」。
+     * 这不是运行时最终来源：构造器显式 cap 优先于 XML。实际生效值与来源请看
+     * {@link TypePermitStats#permitSource()}，不要用本方法推断代码 cap 是否被覆盖。
      */
     public String typePermitSource(String actorType) {
         return actorType != null && typeCaps.containsKey(actorType) ? "config(<Type>)" : "lane";
@@ -319,46 +321,6 @@ public final class ActorRuntimeConfig {
         static final ActorLifecyclePolicy DEFAULT_LIFECYCLE = ActorRuntimeDefaults.LIFECYCLE_POLICY;
 
         /**
-         * 邮箱回收线程扫描周期默认值。&lt;=0 表示让工厂按策略/兜底值决定。
-         */
-        static final long DEFAULT_MAILBOX_RECYCLER_CHECK_MS = -1L;
-
-        /**
-         * 回收触发预设默认值。{@code recycleTrigger} 缺省时用它。
-         */
-        static final ActorRecycleTriggerPreset DEFAULT_RECYCLE_TRIGGER_PRESET = ActorRecycleTriggerPreset.HYBRID_INTERVAL_AND_COUNT;
-
-        /**
-         * 数量触发默认阈值。0 表示关闭这条通道，而不是用负数。
-         */
-        static final int DEFAULT_RECYCLE_COUNT_TRIGGER_THRESHOLD = 0;
-
-        /**
-         * 数量触发默认最小增长量。要求 &gt;= 1：否则每次新建 actor 都会触发一次扫描。
-         */
-        static final int DEFAULT_RECYCLE_COUNT_TRIGGER_MIN_GROWTH = 128;
-
-        /**
-         * 数量触发默认冷却时间（毫秒）。防止「持续新建 actor 时不停扫描」。
-         */
-        static final long DEFAULT_RECYCLE_COUNT_TRIGGER_COOLDOWN_MS = 120_000L;
-
-        /**
-         * 压力触发默认并发许可使用率阈值（百分比）。
-         */
-        static final int DEFAULT_RECYCLE_PRESSURE_PERMIT_USAGE_PERCENT = 90;
-
-        /**
-         * 压力触发默认 ready 队列占用率阈值（百分比）。
-         */
-        static final int DEFAULT_RECYCLE_PRESSURE_READY_QUEUE_USAGE_PERCENT = 80;
-
-        /**
-         * 压力触发默认冷却时间（毫秒）。避免高压期间每来一条消息就扫一次。
-         */
-        static final long DEFAULT_RECYCLE_PRESSURE_TRIGGER_COOLDOWN_MS = 10_000L;
-
-        /**
          * 进程内单例。只在启动时加载一次，运行期只读 —— 改配置必须重启。
          */
         private static final ActorRuntimeConfig INSTANCE = loadFromXml();
@@ -367,29 +329,19 @@ public final class ActorRuntimeConfig {
     /**
      * 单个 lane 的强类型配置。加载期的解析结果收成不可变对象。
      * <p>
-     * 只保存数值配置，不使用策略字符串。
-     * lifecycle 与 trigger 分离：
-     * <ul>
-     *   <li>lifecycle：「是否可回收」；</li>
-     *   <li>recycleTrigger：「何时发起扫描」（枚举名）；</li>
-     *   <li>recyclePressure* / recycleCount*：触发策略参数。</li>
-     * </ul>
+     * 这里只保存配置面公开的五个旋钮；回收扫描周期与触发阈值是框架内建稳定性参数，
+     * 统一由 {@link ActorRuntimeDefaults} 与 {@code ActorRecycleTriggerPolicy} 提供。
      */
     public static final class LaneConfig {
         /**
-         * lane 并发上限（显式 {@code window}）。&lt;= 0 表示「未显式配置」，
-         * 由 {@link ActorRuntimeFactory} 按 {@code windowFactor} 与核数推导；
-         * 因此这里不做下限保护，避免把「自动」误改成 1。
+         * 显式窗口。&lt;= 0 表示未配置，由 {@link ActorRuntimeFactory} 按
+         * {@code windowFactor} 与核数推导。
          */
-        private final int maxConcurrentTasks;
+        private final int explicitWindow;
         /**
-         * lane 窗口推导倍数。0 表示该 lane 没有 factor（必须配显式 window）。
+         * lane 窗口推导倍数。0 表示该 lane 选择了显式 window。
          */
         private final int windowFactor;
-        /**
-         * 逐 lane 自动推导下界覆盖。0 表示沿用 {@link ActorRuntimeDefaults#MIN_AUTO_WINDOW_FACTOR}。
-         */
-        private final int minWindowFactor;
         /**
          * 单 actor 单次调度时间片上限。让热点 actor 不能长时间霸占窗口名额。
          */
@@ -402,78 +354,34 @@ public final class ActorRuntimeConfig {
          * lane 默认生命周期策略。
          */
         private final ActorLifecyclePolicy defaultLifecyclePolicy;
-        private final long mailboxRecyclerCheckMs;
-        private final ActorRecycleTriggerPreset recycleTriggerPreset;
-        private final int recycleCountTriggerThreshold;
-        private final int recycleCountTriggerMinGrowth;
-        private final long recycleCountTriggerCooldownMs;
-        private final int recyclePressurePermitUsagePercent;
-        private final int recyclePressureReadyQueueUsagePercent;
-        private final long recyclePressureTriggerCooldownMs;
 
         LaneConfig(
-                int maxConcurrentTasks,
+                int explicitWindow,
                 int windowFactor,
-                int minWindowFactor,
                 int maxMessagesPerSchedule,
                 int mailboxCapacity,
-                ActorLifecyclePolicy defaultLifecyclePolicy,
-                long mailboxRecyclerCheckMs,
-                ActorRecycleTriggerPreset recycleTriggerPreset,
-                int recycleCountTriggerThreshold,
-                int recycleCountTriggerMinGrowth,
-                long recycleCountTriggerCooldownMs,
-                int recyclePressurePermitUsagePercent,
-                int recyclePressureReadyQueueUsagePercent,
-                long recyclePressureTriggerCooldownMs
+                ActorLifecyclePolicy defaultLifecyclePolicy
         ) {
-            this.maxConcurrentTasks = maxConcurrentTasks;
-            // 0 表示「继承/未配置」、不做下限保护；>0 时已在加载期校验 >= 1。
+            this.explicitWindow = explicitWindow;
+            // 0 表示未配置；>0 时已在加载期校验 >= 1。
             this.windowFactor = Math.max(0, windowFactor);
-            this.minWindowFactor = Math.max(0, minWindowFactor);
             this.maxMessagesPerSchedule = Math.max(1, maxMessagesPerSchedule);
             this.mailboxCapacity = Math.max(1, mailboxCapacity);
             this.defaultLifecyclePolicy = defaultLifecyclePolicy;
-            this.mailboxRecyclerCheckMs = mailboxRecyclerCheckMs;
-            this.recycleTriggerPreset = recycleTriggerPreset;
-            this.recycleCountTriggerThreshold = Math.max(0, recycleCountTriggerThreshold);
-            this.recycleCountTriggerMinGrowth = Math.max(1, recycleCountTriggerMinGrowth);
-            this.recycleCountTriggerCooldownMs = Math.max(1_000L, recycleCountTriggerCooldownMs);
-            this.recyclePressurePermitUsagePercent = clampPercent(recyclePressurePermitUsagePercent);
-            this.recyclePressureReadyQueueUsagePercent = clampPercent(recyclePressureReadyQueueUsagePercent);
-            this.recyclePressureTriggerCooldownMs = Math.max(1_000L, recyclePressureTriggerCooldownMs);
         }
 
         /**
-         * 百分比参数约束到 [0,100]。加载期就钳住，避免运行期出现负阈值。
+         * 显式 lane 窗口。&lt;= 0 表示按 {@code windowFactor} 自动推导。
          */
-        private static int clampPercent(int percent) {
-            if (percent < 0) {
-                return 0;
-            }
-            return Math.min(percent, 100);
-        }
-
-        /**
-         * lane 并发窗口配置值。&lt;= 0 表示按 {@code windowFactor} 自动推导。
-         */
-        public int maxConcurrentTasks() {
-            return maxConcurrentTasks;
+        public int explicitWindow() {
+            return explicitWindow;
         }
 
         /**
          * 本 lane 的窗口推导倍数。0 表示没有 factor。
          */
-        public int windowFactorOverride() {
+        public int windowFactor() {
             return windowFactor;
-        }
-
-        /**
-         * 本 lane 的自动推导下界覆盖。0 表示继承
-         * {@link ActorRuntimeDefaults#MIN_AUTO_WINDOW_FACTOR}。
-         */
-        public int minWindowFactorOverride() {
-            return minWindowFactor;
         }
 
         public int maxMessagesPerSchedule() {
@@ -486,38 +394,6 @@ public final class ActorRuntimeConfig {
 
         public ActorLifecyclePolicy defaultLifecyclePolicy() {
             return defaultLifecyclePolicy;
-        }
-
-        public long mailboxRecyclerCheckMs() {
-            return mailboxRecyclerCheckMs;
-        }
-
-        public ActorRecycleTriggerPreset recycleTriggerPreset() {
-            return recycleTriggerPreset;
-        }
-
-        public int recycleCountTriggerThreshold() {
-            return recycleCountTriggerThreshold;
-        }
-
-        public int recycleCountTriggerMinGrowth() {
-            return recycleCountTriggerMinGrowth;
-        }
-
-        public long recycleCountTriggerCooldownMs() {
-            return recycleCountTriggerCooldownMs;
-        }
-
-        public int recyclePressurePermitUsagePercent() {
-            return recyclePressurePermitUsagePercent;
-        }
-
-        public int recyclePressureReadyQueueUsagePercent() {
-            return recyclePressureReadyQueueUsagePercent;
-        }
-
-        public long recyclePressureTriggerCooldownMs() {
-            return recyclePressureTriggerCooldownMs;
         }
     }
 }

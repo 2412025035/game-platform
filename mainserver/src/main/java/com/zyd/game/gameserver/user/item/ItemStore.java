@@ -73,6 +73,56 @@ public interface ItemStore {
     }
 
     /**
+     * 一次应用一条物品命令的<b>全部类型与定义增量</b>。
+     *
+     * <p><b>原子性取决于实现</b>：默认实现只是逐项调用 {@link #add} / {@link #subtract}，
+     * 中途失败可能留下前几项；生产用的 {@link SnapshotItemStore} 覆盖本方法，在一次不可变
+     * 快照更新中应用整批变化，任一项不足或数值溢出都不会发布半份新状态。
+     *
+     * <p>无论哪种实现，调用方都必须先在该用户的串行上下文里完成整批预检。
+     *
+     * @return {@code true} = 全部应用；{@code false} = 某项扣减不足（默认实现可能已部分写入，
+     *         因此只有明确覆盖为原子实现时，false 才表示整批未写）
+     */
+    default boolean applyDeltas(long userId, Map<ItemType, Map<Integer, Long>> deltas) {
+        return applyDeltas(userId, deltas, false);
+    }
+
+    /**
+     * 同上，但可选择<b>允许透支</b>（把余额扣成负数）。
+     *
+     * <p>{@code allowOverdraft} 只应由追缴 / 追扣路径传 {@code true}
+     * （判定见 {@code ItemChangeReason.allowsOverdraft}）：欠款必须能扣下去。
+     * 正常消耗传 {@code false}，持有不足即整批拒绝。
+     *
+     * <p>默认实现只有 {@link #add} / {@link #subtract}，无法表示负余额，所以
+     * {@code allowOverdraft = true} 时直接报不支持 —— <b>不能静默少扣一部分</b>。
+     * 生产快照实现覆盖了这条路径。
+     */
+    default boolean applyDeltas(long userId, Map<ItemType, Map<Integer, Long>> deltas,
+                                boolean allowOverdraft) {
+        if (allowOverdraft) {
+            throw new UnsupportedOperationException(
+                    "该 ItemStore 实现不支持透支扣减（只有快照实现能表示负余额）");
+        }
+        for (Map.Entry<ItemType, Map<Integer, Long>> byType : deltas.entrySet()) {
+            for (Map.Entry<Integer, Long> entry : byType.getValue().entrySet()) {
+                int defineId = entry.getKey();
+                long delta = entry.getValue();
+                if (delta == 0L) {
+                    continue;
+                }
+                if (delta > 0L) {
+                    add(userId, byType.getKey(), defineId, delta);
+                } else if (!subtract(userId, byType.getKey(), defineId, Math.negateExact(delta))) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    /**
      * 扣减。
      *
      * @return {@code true} = 扣成功；{@code false} = 持有不足

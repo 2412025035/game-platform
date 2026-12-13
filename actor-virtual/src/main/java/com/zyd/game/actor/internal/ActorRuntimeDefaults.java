@@ -10,8 +10,8 @@ import com.zyd.game.actor.ActorRuntimeStats;
  * 集中放置的目的是让 {@link ActorRuntime} / {@link ActorMailbox} 只保留"状态与流程"，
  * 避免常量与实例字段混排；这些值都<b>不可通过配置覆盖</b>，属于框架稳定性参数（改它们要重新验证用例）。
  * <p>
- * 可配置项（并发窗口、时间片、邮箱容量、回收策略…）不在这里，见 {@link ActorRuntimeConfig}
- * 与 {@link ActorRuntimeSettings}。
+ * XML 可配置项（窗口来源、时间片、邮箱容量、生命周期）见 {@link ActorRuntimeConfig}；
+ * 回收扫描周期与触发阈值的内建默认值也集中在本类，测试可直接构造 {@link ActorRuntimeSettings} 覆盖。
  */
 public final class ActorRuntimeDefaults {
     /**
@@ -23,29 +23,24 @@ public final class ActorRuntimeDefaults {
      */
     public static final long READY_QUEUE_POLL_TIMEOUT_MS = 200L;
     /**
-     * 自动推导并发窗口时的"每核倍数下界"。我加下界是因为纯按核数推导会把 IO 型玩法限制住。
-     * <p>
-     * 为什么需要下界：窗口的正确口径是 Little's Law —— {@code 窗口 ≈ 目标吞吐 × 单条消息等待时长}，
-     * 与核数无关；而业务消息以 DB/Redis/RPC 等待为主（非 CPU 密集），10ms 的往返下
-     * "核数 × 2" 会把 8 核机器的吞吐上限压到 1000 出头 msg/s。实测（12 核、2000 条消息、每条模拟 10ms IO）：
-     * 窗口 16 → 1335 msg/s；64 → 4474；256 → 17391；1024 → 17699（已饱和）。
-     * <p>
-     * 因此自动推导的每核倍数不低于本值（8 核机器 = 256 个窗口，对应 10ms IO 下约 2.5 万 msg/s 的能力）。
-     * 配置里把 {@code Common.windowFactor} 配得更大时按配置走；要"更小的窗口"（CPU 密集型）
-     * 请在档位节点显式写 {@code maxConcurrentTasks} —— 那条路径完全按原值生效，不受本常量影响。
-     * <p>
-     * 仍然有界，三个必须同时满足的前提：
-     * <ul>
-     *   <li>真正并行度由 carrier 池（{@code jdk.virtualThreadScheduler.parallelism}，默认 = 核数）决定，
-     *       窗口大于它只会让消息体里的 CPU 段排队（尾延迟上升），不会提升 CPU 吞吐；</li>
-     *   <li>下游连接池必须能承接同样多的在途请求，否则排队位置只是从 actor 挪到连接池，
-     *       还失去了 {@link ActorRuntimeStats#rejectedSubmissions()} 这个背压信号；</li>
-     *   <li>窗口是"邮箱满"之后最后一道背压闸门，不建议为了数字好看继续放大。</li>
-     * </ul>
+     * 默认回收扫描周期（毫秒）。配置面不再暴露这个内部节拍；测试可直接构造
+     * {@link ActorRuntimeSettings} 使用更短周期。
      */
-    public static final int MIN_AUTO_WINDOW_FACTOR = 32;
+    public static final long DEFAULT_MAILBOX_RECYCLER_CHECK_MS = 30_000L;
+    /** 默认数量触发阈值：可回收邮箱达到该数量后才考虑数量通道。 */
+    static final int DEFAULT_RECYCLE_COUNT_THRESHOLD = 10_000;
+    /** 默认数量触发最小增长量，避免少量新建就反复触发全量扫描。 */
+    static final int DEFAULT_RECYCLE_COUNT_MIN_GROWTH = 500;
+    /** 默认数量触发兜底冷却时间（毫秒）。 */
+    static final long DEFAULT_RECYCLE_COUNT_COOLDOWN_MS = 180_000L;
+    /** 默认压力触发的窗口使用率阈值（百分比）。 */
+    static final int DEFAULT_RECYCLE_PRESSURE_PERMIT_PERCENT = 90;
+    /** 默认压力触发的 ready 队列使用率阈值（百分比）。 */
+    static final int DEFAULT_RECYCLE_PRESSURE_READY_QUEUE_PERCENT = 80;
+    /** 默认压力触发冷却时间（毫秒）。 */
+    static final long DEFAULT_RECYCLE_PRESSURE_COOLDOWN_MS = 10_000L;
     /**
-     * 回收扫描周期下限（毫秒）。我加它是为了防止把周期配得过密、白占控制面线程。
+     * 回收扫描周期下限（毫秒）。仅内部测试与显式构造 settings 时约束密度。
      */
     static final long MIN_MAILBOX_RECYCLER_CHECK_MS = 1000L;
     /**
@@ -145,14 +140,6 @@ public final class ActorRuntimeDefaults {
      * 未显式指定生命周期策略时的全局兜底策略。我取"永久保活"：不回收比按猜的时长回收安全。
      */
     public static final ActorLifecyclePolicy LIFECYCLE_POLICY = ActorLifecyclePolicy.ALWAYS_ALIVE;
-    /**
-     * 等待模块许可失败后的重试退让（毫秒）。我用 1ms：够让出 CPU，又不至于把延迟拉长。
-     * <p>
-     * 为什么需要：拿不到模块许可时邮箱会重新入队，若队列里只有它一个，dispatcher 会
-     * "出队 → tryAcquire 失败 → 入队"地空转（CPU 打满且无进展）。退让 1ms 把空转压到最多 1000 次/秒，
-     * 而模块许可通常在消息执行结束后立刻释放，因此 1ms 的额外延迟可以忽略。
-     */
-    public static final long MODULE_PERMIT_RETRY_PARK_MS = 1L;
     /**
      * 优雅关闭的默认等待时长（毫秒）。我按"够排空常见收尾"来定，超时就强制收敛。
      */

@@ -126,9 +126,10 @@ ActorRuntimeSettings  不可变参数集（原 13 参构造方法的替代）
       返回 `null` 表示不参与域级关闭
     - 归属切换（排空 / 交接）时调用 `ActorRuntimeControl.closeScope(scope, disposition, timeoutMs)` 批量排空并摘除该域下全部 actor
 - 类型级 cap（只给实测热点，新增类型零配置）：
-    - 没有声明 `<Type name cap>` 的类型直接共享所属 lane 的窗口；只有热点类型才通过 `<Type>` 或构造器声明 `cap`
+    - 构造器显式 `cap > 0` 优先；未声明代码 cap 时读取 `<Type name cap>`；两者都没有才共享 lane。
+      代码与 XML 的 cap 不同会打 WARN，观测中的 `permitSource` 记录实际来源
     - 同一 `actorType` 的 `TypePermitGate` 全进程共享；`cap` 必须 `>= 1`（`<= 0` 直接抛 `IllegalArgumentException`）
-    - 同一 lane 上 **`Σ(有 cap 的类型) <= 该 lane 的窗口`**，超了在登记期直接抛 `IllegalStateException` 并列出各类型 cap；
+    - 同一 lane 上 **`Σ(显式 cap 的类型) <= 该 lane 的窗口`**，超了在登记期直接抛 `IllegalStateException` 并列出各类型 cap；
       配置的 `<Type>` 若没有对应已登记类型，在启动校验（`requireConfiguredTypesRegistered`）直接失败
     - `ActorTypeEntry` 构造时先登记 lane、再按需取 cap 许可
     - 同一 `actorType` 被不同 cap 重复注册时保留首次值并打印告警，不再出现“后注册者静默覆盖”

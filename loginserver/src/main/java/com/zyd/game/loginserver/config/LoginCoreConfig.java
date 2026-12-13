@@ -4,8 +4,9 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 import com.zyd.game.loginserver.LoginProperties;
+import com.zyd.game.loginserver.session.IdCardTicketStore;
+import com.zyd.game.loginserver.session.LoginTicketStore;
 import com.zyd.game.loginserver.session.SessionTokens;
-import com.zyd.game.loginserver.session.WebSessionStore;
 import com.zyd.game.loginserver.zone.ConfiguredZoneDirectory;
 import com.zyd.game.loginserver.zone.ResourceZoneDirectory;
 import com.zyd.game.loginserver.zone.ResourceZoneLoader;
@@ -15,8 +16,8 @@ import com.zyd.game.redis.RedisNode;
 /**
  * 区服目录与短时凭证的装配。
  *
- * <p>{@code webSessionId} 的有效期默认 5 分钟（规划 §4.4）：它只用于「刚登录」之后的
- * 实名 / 选服，太长等于多一个长期凭据。
+ * <p>登录票与实名票的有效期默认 5 分钟（规划 §4）：只用于「刚登录」之后的选服 / 实名，
+ * 太长等于多一个长期凭据。
  */
 @Configuration
 public class LoginCoreConfig {
@@ -27,7 +28,10 @@ public class LoginCoreConfig {
     public ZoneDirectory zoneDirectory(LoginProperties properties, java.time.Clock clock) {
         LoginProperties.Resource resource = properties.resource();
         if (resource == null || resource.url() == null || resource.url().isBlank()) {
-            // 未配资源库：用配置化目录（部署方显式给出的静态清单）。
+            // 未配资源库：用配置化目录（部署方显式给出的静态清单）；空清单是部署错误。
+            if (properties.zones() == null || properties.zones().isEmpty()) {
+                throw new IllegalStateException("区服目录为空：请配置 login.resource.url 或至少一个 login.zones");
+            }
             return new ConfiguredZoneDirectory(properties.zones());
         }
         if (resource.driver() != null && !resource.driver().isBlank()) {
@@ -40,12 +44,21 @@ public class LoginCoreConfig {
         javax.sql.DataSource dataSource = new com.zyd.game.jdbc.DriverManagerDataSource(
                 resource.url(), resource.user(), resource.password());
         long refreshMs = resource.refreshMs() <= 0 ? 60_000L : resource.refreshMs();
-        return ResourceZoneDirectory.of(new ResourceZoneLoader(dataSource), clock, refreshMs);
+        ResourceZoneDirectory directory = ResourceZoneDirectory.of(new ResourceZoneLoader(dataSource), clock,
+                refreshMs);
+        // 启动期就证明资源库可读且目录非空；首次失败不接收流量。
+        directory.all();
+        return directory;
     }
 
     @Bean
-    public WebSessionStore webSessionStore(RedisNode sessionRedisNode, SessionTokens sessionTokens) {
-        return new WebSessionStore(sessionRedisNode, sessionTokens, WEB_SESSION_TTL_SECONDS);
+    public LoginTicketStore loginTicketStore(RedisNode sessionRedisNode, SessionTokens sessionTokens) {
+        return new LoginTicketStore(sessionRedisNode, sessionTokens, WEB_SESSION_TTL_SECONDS);
+    }
+
+    @Bean
+    public IdCardTicketStore idCardTicketStore(RedisNode sessionRedisNode, SessionTokens sessionTokens) {
+        return new IdCardTicketStore(sessionRedisNode, sessionTokens, WEB_SESSION_TTL_SECONDS);
     }
 
     @Bean

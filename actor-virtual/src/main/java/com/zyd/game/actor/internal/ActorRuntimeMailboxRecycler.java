@@ -46,7 +46,7 @@ import java.util.concurrent.atomic.LongAdder;
  * <h2>事件触发必须<b>立刻</b>扫，不能只置信号等节拍（2026-09-24）</h2>
  * 数量/压力两条通道原先只做 {@code signalPending.set(true)}，而信号只在<b>下个扫描节拍</b>
  * 被消费 —— 于是它们的实际语义是"最多提前 0 秒"：响应延迟完全由扫描周期决定
- * （生产 {@code mailboxRecyclerCheckMs="-1"} → 30s）。在全量混合模式（生产 {@code recycleTrigger="HYBRID_ALL"}）下更彻底：
+ * （生产内建扫描周期 30s）。在全量混合触发策略（周期、数量、压力三条通道均开启）下更彻底：
  * {@code shouldTriggerOnTick()} 恒为 {@code true}，信号对"要不要扫"没有任何影响，
  * 两条通道成了纯装饰 —— <b>配了但没生效</b>。
  * <p>

@@ -263,7 +263,7 @@ public final class ActorRuntimeConfig {
     }
 
     /**
-     * 某类型 cap 的来源说明。
+     * 某类型在 XML 配置面的来源说明；实际运行时代码 cap 优先，最终来源见 TypePermitStats。
      */
     public String typePermitSource(String actorType) {
         return actorType != null && typeCaps.containsKey(actorType) ? "config(<Type>)" : "lane";
@@ -345,15 +345,6 @@ public final class ActorRuntimeConfig {
          */
         static final ActorLifecyclePolicy DEFAULT_LIFECYCLE = ActorRuntimeDefaults.LIFECYCLE_POLICY;
 
-        static final long DEFAULT_MAILBOX_RECYCLER_CHECK_MS = -1L;
-        static final ActorRecycleTriggerPreset DEFAULT_RECYCLE_TRIGGER_PRESET = ActorRecycleTriggerPreset.HYBRID_INTERVAL_AND_COUNT;
-        static final int DEFAULT_RECYCLE_COUNT_TRIGGER_THRESHOLD = 0;
-        static final int DEFAULT_RECYCLE_COUNT_TRIGGER_MIN_GROWTH = 128;
-        static final long DEFAULT_RECYCLE_COUNT_TRIGGER_COOLDOWN_MS = 120_000L;
-        static final int DEFAULT_RECYCLE_PRESSURE_PERMIT_USAGE_PERCENT = 90;
-        static final int DEFAULT_RECYCLE_PRESSURE_READY_QUEUE_USAGE_PERCENT = 80;
-        static final long DEFAULT_RECYCLE_PRESSURE_TRIGGER_COOLDOWN_MS = 10_000L;
-
         /**
          * 进程内单例。只在启动时加载一次，运行期只读。
          */
@@ -361,73 +352,37 @@ public final class ActorRuntimeConfig {
     }
 
     /**
-     * 单个 lane 的强类型配置。
+     * 单个 lane 的强类型配置。只保留配置面公开的五个旋钮；回收参数由内部默认值提供。
      */
     public static final class LaneConfig {
-        private final int maxConcurrentTasks;
+        private final int explicitWindow;
         private final int windowFactor;
-        private final int minWindowFactor;
         private final int maxMessagesPerSchedule;
         private final int mailboxCapacity;
         private final ActorLifecyclePolicy defaultLifecyclePolicy;
-        private final long mailboxRecyclerCheckMs;
-        private final ActorRecycleTriggerPreset recycleTriggerPreset;
-        private final int recycleCountTriggerThreshold;
-        private final int recycleCountTriggerMinGrowth;
-        private final long recycleCountTriggerCooldownMs;
-        private final int recyclePressurePermitUsagePercent;
-        private final int recyclePressureReadyQueueUsagePercent;
-        private final long recyclePressureTriggerCooldownMs;
 
         LaneConfig(
-                int maxConcurrentTasks,
+                int explicitWindow,
                 int windowFactor,
-                int minWindowFactor,
                 int maxMessagesPerSchedule,
                 int mailboxCapacity,
-                ActorLifecyclePolicy defaultLifecyclePolicy,
-                long mailboxRecyclerCheckMs,
-                ActorRecycleTriggerPreset recycleTriggerPreset,
-                int recycleCountTriggerThreshold,
-                int recycleCountTriggerMinGrowth,
-                long recycleCountTriggerCooldownMs,
-                int recyclePressurePermitUsagePercent,
-                int recyclePressureReadyQueueUsagePercent,
-                long recyclePressureTriggerCooldownMs
+                ActorLifecyclePolicy defaultLifecyclePolicy
         ) {
-            this.maxConcurrentTasks = maxConcurrentTasks;
+            this.explicitWindow = explicitWindow;
             this.windowFactor = Math.max(0, windowFactor);
-            this.minWindowFactor = Math.max(0, minWindowFactor);
             this.maxMessagesPerSchedule = Math.max(1, maxMessagesPerSchedule);
             this.mailboxCapacity = Math.max(1, mailboxCapacity);
             this.defaultLifecyclePolicy = defaultLifecyclePolicy;
-            this.mailboxRecyclerCheckMs = mailboxRecyclerCheckMs;
-            this.recycleTriggerPreset = recycleTriggerPreset;
-            this.recycleCountTriggerThreshold = Math.max(0, recycleCountTriggerThreshold);
-            this.recycleCountTriggerMinGrowth = Math.max(1, recycleCountTriggerMinGrowth);
-            this.recycleCountTriggerCooldownMs = Math.max(1_000L, recycleCountTriggerCooldownMs);
-            this.recyclePressurePermitUsagePercent = clampPercent(recyclePressurePermitUsagePercent);
-            this.recyclePressureReadyQueueUsagePercent = clampPercent(recyclePressureReadyQueueUsagePercent);
-            this.recyclePressureTriggerCooldownMs = Math.max(1_000L, recyclePressureTriggerCooldownMs);
         }
 
-        private static int clampPercent(int percent) {
-            if (percent < 0) {
-                return 0;
-            }
-            return Math.min(percent, 100);
+        /** 显式窗口；&lt;= 0 表示按 windowFactor 与核数推导。 */
+        public int explicitWindow() {
+            return explicitWindow;
         }
 
-        public int maxConcurrentTasks() {
-            return maxConcurrentTasks;
-        }
-
-        public int windowFactorOverride() {
+        /** 窗口推导倍数；0 表示该 lane 选择了显式 window。 */
+        public int windowFactor() {
             return windowFactor;
-        }
-
-        public int minWindowFactorOverride() {
-            return minWindowFactor;
         }
 
         public int maxMessagesPerSchedule() {
@@ -440,38 +395,6 @@ public final class ActorRuntimeConfig {
 
         public ActorLifecyclePolicy defaultLifecyclePolicy() {
             return defaultLifecyclePolicy;
-        }
-
-        public long mailboxRecyclerCheckMs() {
-            return mailboxRecyclerCheckMs;
-        }
-
-        public ActorRecycleTriggerPreset recycleTriggerPreset() {
-            return recycleTriggerPreset;
-        }
-
-        public int recycleCountTriggerThreshold() {
-            return recycleCountTriggerThreshold;
-        }
-
-        public int recycleCountTriggerMinGrowth() {
-            return recycleCountTriggerMinGrowth;
-        }
-
-        public long recycleCountTriggerCooldownMs() {
-            return recycleCountTriggerCooldownMs;
-        }
-
-        public int recyclePressurePermitUsagePercent() {
-            return recyclePressurePermitUsagePercent;
-        }
-
-        public int recyclePressureReadyQueueUsagePercent() {
-            return recyclePressureReadyQueueUsagePercent;
-        }
-
-        public long recyclePressureTriggerCooldownMs() {
-            return recyclePressureTriggerCooldownMs;
         }
     }
 }

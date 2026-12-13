@@ -109,6 +109,7 @@ public final class BenchRunner {
         AtomicInteger accepted = new AtomicInteger();
         AtomicInteger rejected = new AtomicInteger();
 
+        verifyRequestedTypeCap(plan);
         Sampler sampler = Sampler.start(plan.profile());
         long wallStart = System.nanoTime();
         for (int i = 0; i < total; i++) {
@@ -140,6 +141,39 @@ public final class BenchRunner {
         Sampler.Sample sample = sampler.stop();
         return aggregate(plan, load, submittedNanos, doneNanos,
                 accepted.get(), rejected.get(), !finished, wallMs, sample);
+    }
+
+    /**
+     * 配置 cap 与入口代码 cap 同时存在时，代码值优先。压测若仍按请求的 XML 值解读曲线，
+     * 会得到“扫描了某个额度”的假结论，因此在发压前直接失败并说明修法。
+     */
+    private static void verifyRequestedTypeCap(BenchPlan plan) {
+        String actorType = plan.effectiveTargetModule();
+        TypePermitStats stats = ActorRuntimeMonitor.modulePermitSnapshot(actorType);
+        if (plan.modulePermit() <= 0) {
+            if (stats != null) {
+                throw new IllegalStateException(
+                        "本次请求 modulePermit=0（不声明 XML cap），但目标类型 " + actorType
+                                + " 仍有实际 cap=" + stats.maxConcurrentTasks()
+                                + "（source=" + stats.permitSource() + "），无法作为共享 lane 的无界基线。"
+                                + "请移除入口构造器中的固定 cap，或改用该固定值进行有界扫描。");
+            }
+            return;
+        }
+        if (stats == null) {
+            throw new IllegalStateException(
+                    "目标类型 " + actorType + " 没有已生效的 Type cap，无法扫描 modulePermit="
+                            + plan.modulePermit() + "。请确认适配器已在 prepare 阶段登记该入口，"
+                            + "且 --targetModule 填的是 actorType。");
+        }
+        int requested = Math.min(plan.modulePermit(), plan.window());
+        if (stats.maxConcurrentTasks() != requested) {
+            throw new IllegalStateException(
+                    "目标类型 " + actorType + " 的实际 cap=" + stats.maxConcurrentTasks()
+                            + "，与本次请求的 " + requested + " 不一致（source=" + stats.permitSource()
+                            + "）。代码构造器显式 cap 优先于临时 XML；请移除该代码 cap，"
+                            + "或直接扫描代码中固定的 cap 值。");
+        }
     }
 
     /**
@@ -264,7 +298,7 @@ public final class BenchRunner {
         long cpu = longOf(options, "cpu", 0L);
         return new BenchPlan(
                 window,
-                ActorLane.valueOf(options.getOrDefault("profile", "GLOBAL").toUpperCase()),
+                Options.profileOf(options.getOrDefault("profile", "NORMAL")),
                 messages,
                 intOf(options, "actors", 500),
                 io,

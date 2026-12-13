@@ -18,7 +18,7 @@ import java.util.List;
 public class AccountDAO {
 
 	public static final String SELECT_ACCOUNT = "SELECT * FROM account WHERE AccountId = ?;";
-	private static final String INSERT_ACCOUNT_DATA = "INSERT INTO accountdata(AccountId,RegisterTime)VALUES(?,NOW())";
+	private static final String INSERT_ACCOUNT_DATA = "INSERT IGNORE INTO accountdata(AccountId,RegisterTime)VALUES(?,NOW())";
 	private static final String INSERT_ACCOUNT =
 			"INSERT IGNORE INTO account(AccountId,PackageId,LoginType,ChannelId,ThirdAccount,ThirdUserName,ActiveTime)"
 					+ " VALUES(?,?,?,?,?,?,NOW())";

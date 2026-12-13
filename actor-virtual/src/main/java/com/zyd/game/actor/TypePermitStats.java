@@ -9,7 +9,7 @@ import com.zyd.game.actor.internal.TypePermitGate;
  * <ul>
  *   <li>"这个模块配了多少额度、这个数字是哪来的"：{@code maxConcurrentTasks}（逐字生效的实际值）
  *       与 {@code permitSource}。两者必须一起看 —— 同样是 {@code permit=128}，
- *       {@code override(<Module>)} 表示"已经特意调过"，{@code default(Common)} 表示
+ *       {@code code(<constructor>)} / {@code config(<Type>)} 表示 cap 来源，{@code lane} 表示
  *       "还没按模块调过、跟着全局默认值走"，后者才是"该给它定值"的信号。
  *       只报数字不报来源，看的人会把"没配过"误读成"配好了"；</li>
  *   <li>"额度到底在拦还是没拦住"：{@code deniedAcquires} 是<b>精确</b>答案 ——
@@ -25,8 +25,8 @@ import com.zyd.game.actor.internal.TypePermitGate;
  * @param actorType           模块名（与 {@code ActorTypeEntry} 登记的一致）
  * @param lane                该模块所属 runtime 档位
  * @param maxConcurrentTasks  实际生效的额度（模块配置的值，逐字生效）
- * @param permitSource        这个额度的来源：{@code override(<Module>)} 表示被 {@code <Module>} 特意覆盖，
- *                            {@code default(Common)} 表示跟着 {@code Common.moduleMaxConcurrentTasks} 走
+ * @param permitSource        实际 cap 来源：{@code code(<constructor>)}、{@code config(<Type>)}；
+ *                            共享 lane 且没有 gate 时不会产生本快照
  *                            （即这个模块<b>还没按模块调过</b>）
  * @param inFlight            当前被本模块占用的额度数（= 额度 - 可用）；<b>瞬时值</b>
  * @param peakInFlight        自上次上报以来本模块用到的最高在管数（区间高水位）；

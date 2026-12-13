@@ -274,7 +274,7 @@ public record BenchResult(
 
     /**
      * {@code stats} 里"被测模块额度快照"那一段（形如
-     * {@code module=sworn_team, profile=SWORN, permit=16, source=override(<Module>), inFlight=13, peak=13, usage=81%, denied=0}）；
+     * {@code actorType=sworn_team, lane=CRITICAL, cap=16, source=config(<Type>), inFlight=13, peak=13, usage=81%, denied=0}）；
      * 没有该段时返回空串。
      * <p>
      * <b>为什么 {@code moduleGate} 必须把它打出来</b>：这个命令的全部目的就是"某个模块该配多少额度"，

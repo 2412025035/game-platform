@@ -1,6 +1,7 @@
 package com.zyd.game.loginserver.api;
 
-import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.locks.ReentrantLock;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -14,22 +15,21 @@ import com.zyd.game.loginserver.account.AccountService;
 import com.zyd.game.loginserver.audit.AuditLog;
 import com.zyd.game.loginserver.channel.ChannelIdentity;
 import com.zyd.game.loginserver.channel.ChannelVerifier;
-import com.zyd.game.loginserver.ratelimit.RateLimiter;
-import com.zyd.game.loginserver.session.SessionRecord;
-import com.zyd.game.loginserver.session.SessionStore;
-import com.zyd.game.loginserver.session.WebSessionStore;
 import com.zyd.game.loginserver.location.SessionLocation;
 import com.zyd.game.loginserver.location.SessionLocationWriter;
+import com.zyd.game.loginserver.ratelimit.RateLimiter;
+import com.zyd.game.loginserver.session.IdCardTicketStore;
+import com.zyd.game.loginserver.session.LoginTicketStore;
+import com.zyd.game.loginserver.session.RedisSessionStore;
+import com.zyd.game.loginserver.session.SessionRecord;
+import com.zyd.game.loginserver.session.SessionStore;
 import com.zyd.game.loginserver.zone.ZoneDirectory;
+import com.zyd.game.rpc.account.AccountResolveReply;
+import com.zyd.game.rpc.account.UserResolveOutcome;
+import com.zyd.game.rpc.account.UserResolveReply;
+import com.zyd.game.rpc.account.UserResolveRequest;
 
-/**
- * 对外登录接口（最小集）：登录、区服列表、选服签发。
- *
- * <p><b>状态码口径</b>：渠道鉴权失败 401；区服不存在 / 未开放 409（客户端能重选）；
- * 入参不合法 400；账号契约未配置 503（部署问题，不是玩家的问题）。
- *
- * <p><b>不打印敏感数据</b>：渠道 token、会话 token、身份证一律不进日志。
- */
+/** 对外登录接口：渠道登录、区服列表、选服签发。 */
 @RestController
 @RequestMapping("/login")
 public class LoginController {
@@ -38,94 +38,235 @@ public class LoginController {
     private final AccountService accountService;
     private final ZoneDirectory zoneDirectory;
     private final SessionStore sessionStore;
-    private final WebSessionStore webSessionStore;
+    private final LoginTicketStore loginTickets;
+    private final IdCardTicketStore idCardTickets;
     private final SessionLocationWriter locationWriter;
     private final LoginProperties properties;
     private final RateLimiter rateLimiter;
     private final AuditLog auditLog;
 
-    public LoginController(ChannelVerifier channelVerifier, AccountService accountService,
+    /**
+     * 同一登录票的选服串行。固定分段锁避免按票据建映射后的删除竞态与无限增长；
+     * 不同票据哈希到同一段只会短暂互相等待，不影响授权隔离。
+     */
+    private final ReentrantLock[] chooseLocks = new ReentrantLock[64];
+
+    {
+        for (int i = 0; i < chooseLocks.length; i++) {
+            chooseLocks[i] = new ReentrantLock();
+        }
+    }
+
+    public LoginController(ChannelVerifier channelVerifier,
+                           @org.springframework.beans.factory.annotation.Qualifier("accountService")
+                           AccountService accountService,
                            ZoneDirectory zoneDirectory, SessionStore sessionStore,
-                           WebSessionStore webSessionStore, SessionLocationWriter locationWriter,
-                           LoginProperties properties, RateLimiter rateLimiter, AuditLog auditLog) {
+                           LoginTicketStore loginTickets, IdCardTicketStore idCardTickets,
+                           SessionLocationWriter locationWriter, LoginProperties properties,
+                           RateLimiter rateLimiter, AuditLog auditLog) {
         this.channelVerifier = channelVerifier;
         this.accountService = accountService;
         this.zoneDirectory = zoneDirectory;
         this.sessionStore = sessionStore;
-        this.webSessionStore = webSessionStore;
+        this.loginTickets = loginTickets;
+        this.idCardTickets = idCardTickets;
         this.locationWriter = locationWriter;
         this.properties = properties;
         this.rateLimiter = rateLimiter;
         this.auditLog = auditLog;
     }
 
-    /** 渠道鉴权 → accountId + 短时凭证。 */
     @PostMapping("/auth")
-    public LoginResult login(@RequestBody LoginRequest request, jakarta.servlet.http.HttpServletRequest http) {
+    public LoginResult login(@RequestBody(required = false) LoginRequest request,
+                             jakarta.servlet.http.HttpServletRequest http) {
         String client = ClientAddress.resolve(http, properties.rateLimit().trustForwardedFor());
         rateLimiter.check(client);
         if (request == null || isBlank(request.platform()) || isBlank(request.token())) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "platform 与 token 必填");
+            throw badRequest("platform 与 token 必填");
+        }
+        if (utf8Length(request.platform()) > LoginRequest.MAX_PLATFORM_BYTES
+                || utf8Length(request.token()) > LoginRequest.MAX_TOKEN_BYTES
+                || utf8Length(request.facilityId()) > 512
+                || utf8Length(request.os()) > 64
+                || utf8Length(request.clientVersion()) > 64) {
+            throw badRequest("登录字段过长");
         }
         ChannelIdentity identity = channelVerifier.verify(request.platform(), request.token())
                 .orElseThrow(() -> {
                     auditLog.authRejected(client, request.platform());
                     return new ResponseStatusException(HttpStatus.UNAUTHORIZED, "渠道鉴权失败");
                 });
-        long accountId;
+        AccountResolveReply account;
         try {
-            accountId = accountService.resolveOrCreateAccount(
+            account = accountService.resolveOrCreateAccount(
                     identity.platform(), identity.channelId(), identity.thirdAccount());
         } catch (IllegalStateException e) {
-            auditLog.authFailed(client, e.getMessage());
-            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, e.getMessage(), e);
+            auditLog.authFailed(client, safeReason(e));
+            throw unavailable("账号服务暂不可用");
         }
-        auditLog.authSucceeded(client, accountId);
-        return new LoginResult(accountId, webSessionStore.issue(accountId));
+        auditLog.authSucceeded(client, account.accountId());
+        try {
+            return new LoginResult(account.accountId(), loginTickets.issue(account.accountId()),
+                    idCardTickets.issue(account.accountId()), account.created(), account.hadAuth(), account.adult());
+        } catch (RuntimeException e) {
+            auditLog.authFailed(client, "ticket_store_failed");
+            throw unavailable("票据存储暂不可用");
+        }
     }
 
-    /** 区服列表（只读目录；不返回任何凭据）。 */
     @PostMapping("/zones")
-    public List<LoginProperties.Zone> zones() {
-        return zoneDirectory.all();
-    }
-
-    /**
-     * 选服并签发会话。
-     *
-     * <p>顺序：校验可登录 → 解析或创建用户 → 签发 token → 写位置。
-     * 位置写入失败会让整个请求失败（不能回「登录成功但位置未知」）。
-     */
-    @PostMapping("/choose")
-    public ChooseZoneResult choose(@RequestBody ChooseZoneRequest request,
+    public ZoneDirectoryView zones(@RequestBody(required = false) ZoneListRequest request,
                                    jakarta.servlet.http.HttpServletRequest http) {
         String client = ClientAddress.resolve(http, properties.rateLimit().trustForwardedFor());
         rateLimiter.check(client);
-        if (request == null || request.accountId() <= 0) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "accountId 必填");
-        }
-        LoginProperties.Zone zone = zoneDirectory.findOpen(request.zoneId())
-                .orElseThrow(() -> {
-                    auditLog.chooseRejected(client, request.accountId(), request.zoneId(), "zone_unavailable");
-                    return new ResponseStatusException(HttpStatus.CONFLICT,
-                            "区服不存在或未开放：" + request.zoneId());
-                });
-
-        long userId;
         try {
-            userId = accountService.resolveOrCreateUser(request.accountId(), zone.zoneId());
-        } catch (IllegalStateException e) {
-            auditLog.chooseFailed(client, request.accountId(), request.zoneId(), e.getMessage());
-            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, e.getMessage(), e);
+            requireAccount(request == null ? null : request.loginTicket(), client, "zones");
+        } catch (ResponseStatusException e) {
+            throw e;
+        } catch (RuntimeException e) {
+            throw ticketStoreUnavailable(client, "zones");
         }
-        String sessionId = sessionStore.issue(new SessionRecord(userId, request.accountId(),
-                client, zone.zoneId(), 0L));
-        locationWriter.write(userId, new SessionLocation(zone.zoneUnitId(), zone.zoneId(), zone.hostPort()));
-        auditLog.chooseSucceeded(client, request.accountId(), userId, zone.zoneId());
-        return new ChooseZoneResult(sessionId, userId, zone.zoneId(), false);
+        if (request != null && request.packageId() != null && request.packageId().length() > 100) {
+            throw badRequest("packageId 过长");
+        }
+        try {
+            return ZoneDirectoryView.from(zoneDirectory.all());
+        } catch (RuntimeException e) {
+            auditLog.zoneListFailed(client, "zone_directory_unavailable");
+            throw unavailable("区服目录暂不可用");
+        }
+    }
+
+    @PostMapping("/choose")
+    public ChooseZoneResult choose(@RequestBody(required = false) ChooseZoneRequest request,
+                                    jakarta.servlet.http.HttpServletRequest http) {
+        String client = ClientAddress.resolve(http, properties.rateLimit().trustForwardedFor());
+        rateLimiter.check(client);
+        long accountId;
+        try {
+            accountId = requireAccount(request == null ? null : request.loginTicket(), client, "choose");
+        } catch (ResponseStatusException e) {
+            throw e;
+        } catch (RuntimeException e) {
+            throw ticketStoreUnavailable(client, "choose");
+        }
+        if (request == null) {
+            throw badRequest("请求体必填");
+        }
+        if (request.zoneId() <= 0) {
+            throw badRequest("zoneId 必填");
+        }
+        validateDeviceFields(request);
+
+        ReentrantLock lock = lockFor(request.loginTicket());
+        lock.lock();
+        try {
+            // 等锁期间票据可能已过期/被重新登录轮换，必须重新读取。
+            try {
+                accountId = requireAccount(request.loginTicket(), client, "choose");
+            } catch (ResponseStatusException e) {
+                throw e;
+            } catch (RuntimeException e) {
+                throw ticketStoreUnavailable(client, "choose");
+            }
+            UserResolveReply resolved;
+            try {
+                resolved = accountService.resolveOrCreateUser(new UserResolveRequest(accountId,
+                        request.zoneId(), nullToEmpty(request.deviceInfo()), nullToEmpty(request.os()),
+                        nullToEmpty(request.clientVersion())));
+            } catch (IllegalStateException e) {
+                auditLog.chooseFailed(client, accountId, request.zoneId(), safeReason(e));
+                throw unavailable("角色服务暂不可用");
+            }
+            if (resolved.outcome() != UserResolveOutcome.OK) {
+                auditLog.chooseRejected(client, accountId, request.zoneId(), resolved.outcome().name());
+                throw zoneConflict(resolved.outcome());
+            }
+
+            String sessionId;
+            try {
+                sessionId = sessionStore.issue(new SessionRecord(resolved.userId(), accountId,
+                        client, resolved.zoneId(), 0L));
+                locationWriter.write(resolved.userId(), new SessionLocation(resolved.zoneUnitId(),
+                        resolved.zoneId(), resolved.hostPort()));
+            } catch (RedisSessionStore.ConcurrentSessionRotationException e) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "登录状态正在轮换，请使用同一票据重试");
+            } catch (RuntimeException e) {
+                auditLog.chooseFailed(client, accountId, request.zoneId(), "session_store_failed");
+                throw unavailable("会话存储暂不可用");
+            }
+            auditLog.chooseSucceeded(client, accountId, resolved.userId(), resolved.zoneId());
+            return new ChooseZoneResult(sessionId, resolved.userId(), accountId, resolved.zoneId(),
+                    resolved.zoneUnitId(), resolved.hostPort(), resolved.created());
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    private long requireAccount(String ticket, String client, String action) {
+        Optional<Long> accountId = loginTickets.find(ticket);
+        if (accountId.isEmpty()) {
+            auditLog.ticketInvalid(client, "login", action);
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "loginTicket 无效或已过期");
+        }
+        return accountId.get();
+    }
+
+    private ReentrantLock lockFor(String ticket) {
+        return chooseLocks[Math.floorMod(ticket.hashCode(), chooseLocks.length)];
+    }
+
+    private static void validateDeviceFields(ChooseZoneRequest request) {
+        if (utf8Length(request.deviceInfo()) > UserResolveRequest.MAX_DEVICE_BYTES
+                || utf8Length(request.os()) > UserResolveRequest.MAX_OS_BYTES
+                || utf8Length(request.clientVersion()) > UserResolveRequest.MAX_CLIENT_VERSION_BYTES) {
+            throw badRequest("设备或版本字段过长");
+        }
+    }
+
+    private static int utf8Length(String value) {
+        return value == null ? 0 : value.getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
+    }
+
+    private static String nullToEmpty(String value) {
+        return value == null ? "" : value;
     }
 
     private static boolean isBlank(String value) {
         return value == null || value.isBlank();
+    }
+
+    private static ResponseStatusException badRequest(String message) {
+        return new ResponseStatusException(HttpStatus.BAD_REQUEST, message);
+    }
+
+    private static ResponseStatusException unavailable(String message) {
+        return new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, message);
+    }
+
+    private static ResponseStatusException zoneConflict(UserResolveOutcome outcome) {
+        String reason = switch (outcome) {
+            case ZONE_NOT_FOUND -> "ZONE_NOT_FOUND";
+            case ZONE_CLOSED -> "ZONE_CLOSED";
+            case ZONE_FULL -> "ZONE_FULL";
+            case ZONE_MIGRATING -> "ZONE_MIGRATING";
+            case ZONE_DISABLED -> "ZONE_DISABLED";
+            case OK -> throw new IllegalArgumentException("OK 不是拒绝");
+        };
+        return new ResponseStatusException(HttpStatus.CONFLICT, reason);
+    }
+
+    private ResponseStatusException ticketStoreUnavailable(String client, String action) {
+        if ("zones".equals(action)) {
+            auditLog.zoneListFailed(client, "ticket_store_failed");
+        } else {
+            auditLog.chooseFailed(client, 0L, 0, "ticket_store_failed");
+        }
+        return unavailable("票据存储暂不可用");
+    }
+
+    /** 只保留异常类型，避免把 SQL、地址或内部 message 回显/写入普通审计。 */
+    private static String safeReason(Throwable error) {
+        return error == null ? "unknown" : error.getClass().getSimpleName();
     }
 }

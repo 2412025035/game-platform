@@ -1,15 +1,9 @@
 package com.zyd.game.loginserver.api;
 
-/**
- * 登录接口的请求体。
- *
- * <p><b>字段口径</b>：{@code platform} 与 {@code token} 是渠道鉴权的输入；
- * {@code os} / {@code clientVersion} 只记录，不参与判定。
- *
- * @param platform      平台标识（{@code sdk} / {@code ckt}）
- * @param token         渠道 token
- * @param os            客户端系统
- * @param clientVersion 客户端版本
- */
-public record LoginRequest(String platform, String token, String os, String clientVersion) {
+/** 渠道登录请求；facilityId/os/clientVersion 目前只记录与限制长度，不参与区服准入。 */
+public record LoginRequest(String platform, String token, String facilityId, String os, String clientVersion) {
+
+    /** 与 {@code AccountResolveRequest.MAX_PLATFORM_BYTES} 保持一致，避免 RPC 编码期才失败。 */
+    public static final int MAX_PLATFORM_BYTES = 32;
+    public static final int MAX_TOKEN_BYTES = 4096;
 }

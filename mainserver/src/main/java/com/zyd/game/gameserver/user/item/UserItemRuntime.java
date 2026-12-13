@@ -8,7 +8,7 @@ import com.zyd.game.gameserver.module.item.stuff.StuffCatalog;
 import com.zyd.game.misc.storage.snapshot.SnapshotStore;
 
 /**
- * <b>物品写服务的进程级持有者</b>：启动期由 {@code EngineRuntimeExtension} 装，关闭期拆。
+ * <b>物品写服务的进程级持有者</b>：启动期由 {@code ItemStoreExtension} 装，关闭期拆。
  *
  * <h2>什么时候「可用」</h2>
  * 写物品要同时知道两件事，缺一个就只能在运行期炸：
@@ -75,7 +75,7 @@ public final class UserItemRuntime {
         }
         if (service != null) {
             throw new IllegalStateException("<UserItemRuntime> 已经安装过：物品写服务是进程级单例，"
-                    + "重复安装说明有人绕过了 EngineRuntimeExtension 的生命周期");
+                    + "重复安装说明有人绕过了 ItemStoreExtension 的生命周期");
         }
         service = userItemService;
         UserItemRuntime.exchangeService = exchangeService;

@@ -1,10 +1,15 @@
 package com.zyd.game.loginserver.api;
 
 /**
- * 登录结果。
+ * 渠道登录结果。
  *
- * @param accountId    账号 id
- * @param webSessionId 短时凭证（实名等后续接口用它证明「刚登录过」）；<b>不是</b>游戏会话 token
+ * @param accountId    账号 id（仅用于展示/关联，不作为后续接口的授权凭据）
+ * @param loginTicket  选服凭证，5 分钟内可重复使用
+ * @param idCardTicket 实名专用一次性凭证，与 loginTicket 不能互换
+ * @param firstLogin   本次是否首次创建账号
+ * @param hadAuth      是否已有有效实名
+ * @param isAdult      当前是否成年；未实名时为 false
  */
-public record LoginResult(long accountId, String webSessionId) {
+public record LoginResult(long accountId, String loginTicket, String idCardTicket, boolean firstLogin,
+                          boolean hadAuth, boolean isAdult) {
 }

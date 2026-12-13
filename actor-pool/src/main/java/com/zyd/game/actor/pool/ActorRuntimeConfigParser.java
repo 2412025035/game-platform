@@ -228,18 +228,9 @@ final class ActorRuntimeConfigParser {
         return new LaneConfig(
                 window,
                 windowFactor,
-                SharedConfig.INHERIT_WINDOW_FACTOR,
                 maxMessagesPerSchedule,
                 mailboxCapacity,
-                lifecycle,
-                SharedConfig.DEFAULT_MAILBOX_RECYCLER_CHECK_MS,
-                SharedConfig.DEFAULT_RECYCLE_TRIGGER_PRESET,
-                SharedConfig.DEFAULT_RECYCLE_COUNT_TRIGGER_THRESHOLD,
-                SharedConfig.DEFAULT_RECYCLE_COUNT_TRIGGER_MIN_GROWTH,
-                SharedConfig.DEFAULT_RECYCLE_COUNT_TRIGGER_COOLDOWN_MS,
-                SharedConfig.DEFAULT_RECYCLE_PRESSURE_PERMIT_USAGE_PERCENT,
-                SharedConfig.DEFAULT_RECYCLE_PRESSURE_READY_QUEUE_USAGE_PERCENT,
-                SharedConfig.DEFAULT_RECYCLE_PRESSURE_TRIGGER_COOLDOWN_MS
+                lifecycle
         );
     }
 

@@ -10,13 +10,13 @@ import java.util.Date;
 import com.zyd.game.gameserver.constant.TimeScope;
 
 /**
- * <b>开服天数口径（纯函数）</b>：以「当天 08:00」为跨天基准，开服当天算第 1 天；未到开服时间返回 0。
+ * <b>开服天数口径（纯函数）</b>：以「当天 04:00」为跨天基准，开服当天算第 1 天；未到开服时间返回 0。
  *
  * <p><b>为什么抽成独立类</b>：同一个口径有两类调用方 —— 活着的区服（{@link ZoneConfig#getOpenDays(long)}）
  * 与<b>已被合掉的老区</b>（运行期只保留了它的开服时间，没有完整配置）。两处各写一遍必然漂移，
  * 而漂移的表现是「合服后同一个玩家看到的活动天数变了」，不报错。
  *
- * <p><b>刷新时间基准</b>来自 {@link TimeScope#SERVER_DAILY_REFRESH}（当前是每天 08:00），
+ * <p><b>刷新时间基准</b>来自 {@link TimeScope#SERVER_DAILY_REFRESH}（当前是每天 04:00），
  * 本类<b>不硬编码</b> —— 改刷新时间只改那一处。用本机时区把时间点换算成「服务器日」再相减。
  *
  * <p><b>null 开服时间返回 0</b>：调用方（合服后的老区查询）可能拿不到开服时间；
@@ -55,7 +55,7 @@ public final class ZoneOpenDays {
         return (int) Math.max(0L, nowDate.toEpochDay() - openDate.toEpochDay() + 1);
     }
 
-    /** 把 epoch 毫秒换算成「服务器日」：08:00 之前算前一天。 */
+    /** 把 epoch 毫秒换算成「服务器日」：04:00 之前算前一天。 */
     private static LocalDate serverDay(long epochMs) {
         LocalDateTime dateTime = Instant.ofEpochMilli(epochMs)
                 .atZone(ZoneId.systemDefault())

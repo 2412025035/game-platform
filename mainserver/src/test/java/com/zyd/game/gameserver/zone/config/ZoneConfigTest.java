@@ -12,7 +12,7 @@ import static org.junit.Assert.*;
  * {@link ZoneConfig} 的口径（纯逻辑，不连库）。
  *
  * <h2>为什么值得单独测</h2>
- * 两个"静默算错"的口径都在这里：<b>开服天数以 08:00 跨天</b>、
+ * 两个"静默算错"的口径都在这里：<b>开服天数以 04:00 跨天</b>、
  * <b>是否在运行期/展示期用库时间而不是本机时钟</b>。
  * 算错的表现是"活动提前一天开/关""灰度机器认为自己在运行期而别人认为不在"，都不会抛异常。
  *
@@ -23,7 +23,7 @@ import static org.junit.Assert.*;
  * 继续在这里测「按用途取 host:port」只会让旧模型看起来还活着。
  *
  * <h2>敏感性（1:1）</h2>
- * 把 {@link ZoneOpenDays} 里的 08:00 跨天判断去掉 → {@link #openDaysUsesTheEightOClockBoundary()} 红；改回即绿。
+ * 把 {@link ZoneOpenDays} 里的 04:00 跨天判断去掉 → {@link #openDaysUsesTheFourOClockBoundary()} 红；改回即绿。
  */
 public class ZoneConfigTest {
 
@@ -53,21 +53,21 @@ public class ZoneConfigTest {
     }
 
     @Test
-    public void openDaysUsesTheEightOClockBoundary() {
+    public void openDaysUsesTheFourOClockBoundary() {
         long open = day(11, 1, 9, 0);
         ZoneConfig config = simple(open, day(11, 1, 9, 0));
 
         assertEquals("开服当天 10:00 算第 1 天", 1, config.getOpenDays(day(11, 1, 10, 0)));
-        assertEquals("次日 07:59 仍是第 1 天（08:00 之前算前一天）", 1, config.getOpenDays(day(11, 2, 7, 59)));
-        assertEquals("次日 08:00 起算第 2 天", 2, config.getOpenDays(day(11, 2, 8, 0)));
-        assertEquals("第 3 天 08:00 之后", 3, config.getOpenDays(day(11, 3, 12, 0)));
+        assertEquals("次日 03:59 仍是第 1 天（04:00 之前算前一天）", 1, config.getOpenDays(day(11, 2, 3, 59)));
+        assertEquals("次日 04:00 起算第 2 天", 2, config.getOpenDays(day(11, 2, 4, 0)));
+        assertEquals("第 3 天 04:00 之后", 3, config.getOpenDays(day(11, 3, 12, 0)));
         assertEquals("开服之前返回 0，不返回负数", 0, config.getOpenDays(day(10, 30, 12, 0)));
     }
 
     @Test
     public void openingBeforeTheBoundaryCountsThePreviousServerDay() {
-        // 11-01 05:00 开服：05:00 早于 08:00，所以它的"服务器日"是 10-31
-        ZoneConfig config = simple(day(11, 1, 5, 0), day(11, 1, 5, 0));
+        // 11-01 03:00 开服：03:00 早于 04:00，所以它的"服务器日"是 10-31
+        ZoneConfig config = simple(day(11, 1, 3, 0), day(11, 1, 3, 0));
         assertEquals("开服当天 09:00 已经是第 2 天（因为开服时刻落在上一服务器日）",
                 2, config.getOpenDays(day(11, 1, 9, 0)));
     }

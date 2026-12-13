@@ -10,6 +10,7 @@ import com.zyd.game.loginserver.testsupport.FakeRedisNode;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -24,7 +25,8 @@ class RedisSessionStoreTest {
 
     private final FakeRedisNode redis = new FakeRedisNode();
     private final Clock clock = Clock.fixed(Instant.ofEpochMilli(1_000_000L), ZoneOffset.UTC);
-    private final RedisSessionStore store = new RedisSessionStore(redis, new SessionTokens(), clock, TTL);
+    private final SessionTokens tokens = new SessionTokens();
+    private final RedisSessionStore store = new RedisSessionStore(redis, tokens, clock, TTL);
 
     @Test
     void issueWritesSiAndTokenKeysWithTtl() {
@@ -88,6 +90,33 @@ class RedisSessionStoreTest {
         redis.advanceSeconds(TTL);
 
         assertTrue(store.find(token).isEmpty(), "过期由存储 TTL 强制，不看客户端时间戳");
+    }
+
+    @Test
+    void failedCompareAndSwitchDoesNotDeleteWinner() {
+        String winner = store.issue(new SessionRecord(7, 100, "127.0.0.1", 3, 0));
+        class CompetingRedis extends FakeRedisNode {
+            private boolean firstCompare = true;
+
+            @Override
+            public synchronized boolean compareAndSet(String key, String expected, String newValue, int ttl) {
+                if (firstCompare) {
+                    firstCompare = false;
+                    // 模拟另一个实例在 GET 之后抢先轮换。
+                    setex("st_winner-token", "winner-fact", ttl);
+                    super.compareAndSet(key, expected, "winner-token", ttl);
+                    return false;
+                }
+                return super.compareAndSet(key, expected, newValue, ttl);
+            }
+        }
+        FakeRedisNode competing = new CompetingRedis();
+        RedisSessionStore concurrent = new RedisSessionStore(competing, tokens, clock, TTL);
+        assertThrows(RedisSessionStore.ConcurrentSessionRotationException.class,
+                () -> concurrent.issue(new SessionRecord(7, 100, "127.0.0.1", 3, 0)));
+        assertEquals("winner-token", competing.get("si_7"));
+        assertTrue(competing.has("st_winner-token"));
+        assertEquals(winner, redis.get("si_7"));
     }
 
     @Test

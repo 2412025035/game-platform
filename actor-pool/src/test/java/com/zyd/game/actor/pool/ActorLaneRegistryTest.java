@@ -161,7 +161,7 @@ public class ActorLaneRegistryTest {
 
         ActorLane mail = registry.byName("MAIL");
         assertNotNull(mail);
-        assertEquals("配置里的窗口要落到这个 lane 上", 4, config.laneConfig(mail).maxConcurrentTasks());
+        assertEquals("配置里的窗口要落到这个 lane 上", 4, config.laneConfig(mail).explicitWindow());
     }
 
     @Test

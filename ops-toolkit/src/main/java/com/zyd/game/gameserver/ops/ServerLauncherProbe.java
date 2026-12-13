@@ -15,9 +15,11 @@ import com.zyd.game.gameserver.config.AppConfig;
 import com.zyd.game.gameserver.observation.PermitExpansionLogExtension;
 import com.zyd.game.gameserver.peer.PeerExtension;
 import com.zyd.game.gameserver.runtime.EngineRuntimeExtension;
+import com.zyd.game.gameserver.user.item.ItemStoreExtension;
 import com.zyd.game.gameserver.user.mail.MailboxExtension;
 import com.zyd.game.gameserver.zone.Zone;
 import com.zyd.game.gameserver.zone.ZoneService;
+import com.zyd.game.gameserver.zone.placement.PlacementExtension;
 
 /**
  * D 步探针：走<b>生产入口</b> {@link ServerLauncher#launch(String...)} 启动，
@@ -178,6 +180,7 @@ public final class ServerLauncherProbe {
 
         OwnEngineWorkDir.prepare(workDir, sourceConfigDir, port,
                 new String[] {EngineRuntimeExtension.class.getName(), EngineAdminExtension.class.getName(),
+                        ItemStoreExtension.class.getName(), PlacementExtension.class.getName(),
                         PermitExpansionLogExtension.class.getName(), MailboxExtension.class.getName(),
                         PeerExtension.class.getName()},
                 true);

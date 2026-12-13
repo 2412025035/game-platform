@@ -22,8 +22,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /**
  * 周期性把<b>每个模块的并发额度使用情况</b>打到日志。我只读、不改任何运行态。
  * <p>
- * <b>为什么需要它</b>：{@code actor_runtime.xml} 的 {@code <Module name="..." maxConcurrentTasks="..."/>}
- * 是"按模块分配资源"的唯一手段，但要给某个模块定多少额度，必须有<b>运行数据</b>：
+ * <b>为什么需要它</b>：{@code actor_runtime.xml} 的 {@code <Type name="..." cap="..."/>}
+ * 是给热点类型设置独立并发上限的配置手段，但 cap 是否合适必须有<b>运行数据</b>：
  * 额度给小了，这个模块的吞吐被限制住（而表现只是"慢"，不报错）；给大了，白占窗口与内存。
  * 在这之前 {@link ActorRuntimeMonitor#modulePermitSnapshot()} 虽然已经实现了，但
  * <b>生产代码里没有任何地方调用它</b> —— 也就是说这个观测出口只存在于压测工程里，
@@ -31,9 +31,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * <p>
  * 每次上报一行/模块，形如：
  * <pre>{@code
- * <ActorModulePermit> module=sworn_user, profile=SWORN, permit=128, source=default(Common), inFlight=37, peak=41, usage=29%, denied=0（本周期）  ← 本周期峰值 41 / 额度 128（不到一半）：额度有富余，可按峰值留 1.5~2 倍余量后调小
- * <ActorModulePermit> module=sworn_team, profile=SWORN, permit=64, source=override(<Module>), inFlight=64, peak=64, usage=100%, denied=812（本周期）  ← 本周期被额度挡回去 812 次：额度不够，考虑加大 <Module name="sworn_team"/> 的值
- * <ActorModulePermit> module=sworn_global, profile=SWORN, permit=128, source=default(Common), inFlight=0, peak=0, usage=0%, denied=0（本周期）  ← 本周期未观察到额度获取（peak=0）：数据不足，既不能据此加大也不能据此调小；先确认这一轮到底有没有流量进这个模块
+ * <ActorModulePermit> actorType=user, lane=NORMAL, cap=128, source=code(<constructor>), inFlight=37, peak=41, usage=29%, denied=0（本周期）  ← 峰值 41 / cap 128：有富余，可按峰值留余量后调小
+ * <ActorModulePermit> actorType=hot_team, lane=CRITICAL, cap=64, source=config(<Type>), inFlight=64, peak=64, usage=100%, denied=812（本周期）  ← 被 cap 挡回 812 次：考虑加大 <Type name="hot_team" cap="..."/>
+ * <ActorModulePermit> actorType=idle_type, lane=NORMAL, cap=128, source=code(<constructor>), inFlight=0, peak=0, usage=0%, denied=0（本周期）  ← 未观察到许可获取：数据不足，先确认是否有流量
  * }</pre>
  *
  * <h2>怎么用它给 {@code <Module>} 定值</h2>
@@ -60,9 +60,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
  *       而不是"额度配大了" —— 当时那几行没有任何注解，只能靠人去猜。</li>
  * </ul>
  *
- * <h2>还有一件事：找出"配了但没生效"的 {@code <Module>}</h2>
- * 模块名写错时，覆盖会<b>静默</b>回退到 {@code Common.moduleMaxConcurrentTasks}。
- * 这里把"配置里出现过的名字"与"实际登记过的模块"做差集，每个未匹配的名字只告警一次。
+ * <h2>还有一件事：周期诊断未匹配的 {@code <Type>}</h2>
+ * 这里把配置中的类型名与已登记 actorType 做差集并对每个名字 WARN 一次。
+ * 启动收尾的严格校验会让未匹配项直接失败，本方法只保留为周期观测诊断。
  *
  * <h2>生命周期与开销</h2>
  * <ul>
@@ -299,7 +299,7 @@ public final class TypePermitReporter {
     }
 
     /**
-     * 一次上报。我在这里算要打印的行、更新基线，并对"配了但没登记"的 {@code <Module>} 各告警一次。
+     * 一次上报。计算打印行、更新基线，并对“配了但没登记”的 {@code <Type>} 各告警一次。
      * <p>
      * 返回行而不自己落日志，是为了让用例能<b>同步</b>断言整条链路
      * （采集 → 算增量 → 措辞）而不必去抓日志输出、也不必等一个周期 ——
@@ -339,41 +339,26 @@ public final class TypePermitReporter {
         }
     }
 
-    /**
-     * 找出"配置里写了 {@code <Module>} 但没有任何模块登记"的名字。我要求每个只告警一次：这是"配了没生效"的唯一线索。
-     * <p>
-     * 保留它作为周期上报的入口（行为不变），但<b>启动期不再依赖它</b>：
-     * 周期上报被观测开关门控，而这条检查必须在默认配置下也跑 —— 见
-     * {@link #auditConfiguredModulesOnce()}。
-     */
+    /** 周期上报中的未匹配 Type 诊断；启动期另有严格失败校验，不依赖这里的 WARN。 */
     private static void warnUnmatchedModulesOnce() {
-        auditConfiguredModulesOnce();
+        auditConfiguredTypesOnce();
     }
 
     /**
-     * 找出"配置里写了 {@code <Module>} 但没有任何模块登记"的名字，并对每个只告警一次。
+     * 找出配置中存在、但没有任何已登记入口的 {@code <Type>}，每个名字只 WARN 一次。
      * <p>
-     * <b>与 {@link #reportOnce} 的关系</b>：周期上报也调它，但周期上报被
-     * {@code ActorObservation.ENABLED} 门控、默认关闭 —— 所以本方法必须是<b>独立入口</b>，
-     * 由启动路径无条件调用（{@code ActorRuntimeControl#auditConfiguredModules()}）。
-     * 否则"配置的模块名写错"在默认部署下<b>一个字都不会提示</b>：覆盖不生效、额度仍用
-     * {@code Common} 默认值，而启动日志的 {@code source=default(Common)} 与"故意没配"逐字一样。
-     * <p>
-     * 幂等：同一个名字只告警一次（{@link #WARNED_UNMATCHED}）。启动时调一次、周期上报再调，
-     * 不会重复刷屏。
-     *
-     * @return 本次<b>新</b>告警的名字（已被告警过的不再返回）；无配置或全部匹配时返回空表
+     * 该方法只服务周期观测。启动收尾应调用
+     * {@code ActorRuntimeControl#requireConfiguredTypesRegistered()}，直接失败而不是继续运行。
      */
-    public static List<String> auditConfiguredModulesOnce() {
+    public static List<String> auditConfiguredTypesOnce() {
         Set<String> configured = ActorRuntimeConfig.getInstance().configuredTypes();
         Set<String> registered = ActorManager.INSTANCE.registeredTypes();
         List<String> warned = new ArrayList<>();
         for (String name : unmatchedConfiguredModules(configured, registered)) {
             if (WARNED_UNMATCHED.add(name)) {
                 ActorLog.defaultLog.warn(
-                        "<ActorModulePermit> 配置的 <Module> 没有任何模块登记，这条覆盖不会生效"
-                                + "（额度仍用 Common.moduleMaxConcurrentTasks）：name={},"
-                                + " 已登记的模块={}；多半是模块名写错了",
+                        "<ActorModulePermit> 配置的 <Type> 没有对应 actorType，这条 cap 不会生效："
+                                + "name={}, 已登记的 actorType={}；多半是类型名写错或入口尚未加载",
                         name, registered);
                 warned.add(name);
             }

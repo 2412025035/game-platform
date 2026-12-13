@@ -328,8 +328,7 @@ public class ActorManager {
             // 而这是只读的观测路径，观测不该有副作用（会凭空多出一个 dispatcher 线程）。
             ActorRuntime bound = runtimes.get(entry.lane());
             long denied = bound == null ? 0L : bound.modulePermitDenied(entry.actorType());
-            String source = ActorRuntimeConfig.getInstance().typePermitSource(entry.actorType());
-            result.add(new TypePermitStats(entry.actorType(), entry.lane(), max, source, inFlight,
+            result.add(new TypePermitStats(entry.actorType(), entry.lane(), max, entry.source(), inFlight,
                     peakInFlight, usagePercent, denied));
         }
         return result;
@@ -389,7 +388,7 @@ public class ActorManager {
     public TypePermitGate typePermit(String actorType, int cap) {
         // 实现见 TypeRegistry#typePermit：那里持有锁与「Σcap <= lane 窗口」的校验。
         // 窗口由本类提供（与 runtime 实际使用的窗口同源），避免两处各算一遍而漂移。
-        return registry.typePermit(actorType, cap, this::windowOf, null);
+        return registry.typePermit(actorType, cap, "code", this::windowOf, null);
     }
 
     /**
@@ -405,7 +404,17 @@ public class ActorManager {
             int cap,
             Supplier<ActorPermitExpansionPolicy> expansionPolicySupplier
     ) {
-        return registry.typePermit(actorType, cap, this::windowOf, expansionPolicySupplier);
+        return typePermit(actorType, cap, "code", expansionPolicySupplier);
+    }
+
+    /** 同 {@link #typePermit(String, int, Supplier)}，并记录实际 cap 来源。 */
+    public TypePermitGate typePermit(
+            String actorType,
+            int cap,
+            String source,
+            Supplier<ActorPermitExpansionPolicy> expansionPolicySupplier
+    ) {
+        return registry.typePermit(actorType, cap, source, this::windowOf, expansionPolicySupplier);
     }
 
     /**
@@ -638,8 +647,8 @@ public class ActorManager {
      * 只应在启动完成、所有入口类都登记之后调用一次。存在未匹配项时抛异常
      * （配置项没有对应实体，一定是笔误或代码删了没清配置）。
      */
-    public void requireConfiguredTypesRegistered() {
-        registry.requireConfiguredTypesRegistered();
+    public List<String> requireConfiguredTypesRegistered() {
+        return registry.requireConfiguredTypesRegistered();
     }
 
     /**

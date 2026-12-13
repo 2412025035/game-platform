@@ -93,6 +93,13 @@ class HttpChannelVerifierTest {
     }
 
     @Test
+    void rejectsThirdAccountBeyondRpcLimit() throws IOException {
+        String tooLong = "x".repeat(com.zyd.game.rpc.account.AccountResolveRequest.MAX_THIRD_ACCOUNT_BYTES + 1);
+        String url = stub(200, "{\"code\":1,\"data\":{\"channelID\":7,\"thirdAccount\":\"" + tooLong + "\"}}");
+        assertTrue(verifier(url).verify("sdk", "tok").isEmpty());
+    }
+
+    @Test
     void rejectsMalformedJson() throws IOException {
         String url = stub(200, "not json at all");
         assertTrue(verifier(url).verify("sdk", "tok").isEmpty());

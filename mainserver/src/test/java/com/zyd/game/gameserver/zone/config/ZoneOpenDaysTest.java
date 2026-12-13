@@ -9,7 +9,7 @@ import java.util.Date;
 import org.junit.Test;
 
 /**
- * {@link ZoneOpenDays} 的纯逻辑：08:00 跨天基准、开服当天算第 1 天、未开服返回 0。
+ * {@link ZoneOpenDays} 的纯逻辑：04:00 跨天基准、开服当天算第 1 天、未开服返回 0。
  *
  * <h2>为什么值得单独测</h2>
  * 这个口径同时服务「活着的区服」与「已被合掉的老区」。算错的表现是「合服后玩家的活动天数变了」
@@ -17,7 +17,7 @@ import org.junit.Test;
  *
  * <h2>敏感性（1:1）</h2>
  * 把 {@link ZoneOpenDays} 里的 {@code isBefore(REFRESH_TIME)} 去掉 →
- * {@link #beforeEightAmStillCountsAsPreviousServerDay()} 与 {@link #openBeforeEightAmBelongsToPreviousDay()} 红。
+ * {@link #beforeFourAmStillCountsAsPreviousServerDay()} 与 {@link #openBeforeFourAmBelongsToPreviousDay()} 红。
  */
 public class ZoneOpenDaysTest {
 
@@ -35,20 +35,20 @@ public class ZoneOpenDaysTest {
     }
 
     @Test
-    public void beforeEightAmStillCountsAsPreviousServerDay() {
-        // 2026-01-02 07:59 仍属于 2026-01-01 这个服务器日
-        assertEquals(1, ZoneOpenDays.between(ms(2026, 1, 1, 10, 0), ms(2026, 1, 2, 7, 59)));
+    public void beforeFourAmStillCountsAsPreviousServerDay() {
+        // 2026-01-02 03:59 仍属于 2026-01-01 这个服务器日
+        assertEquals(1, ZoneOpenDays.between(ms(2026, 1, 1, 10, 0), ms(2026, 1, 2, 3, 59)));
     }
 
     @Test
-    public void atEightAmItIsTheNextServerDay() {
-        assertEquals(2, ZoneOpenDays.between(ms(2026, 1, 1, 10, 0), ms(2026, 1, 2, 8, 0)));
+    public void atFourAmItIsTheNextServerDay() {
+        assertEquals(2, ZoneOpenDays.between(ms(2026, 1, 1, 10, 0), ms(2026, 1, 2, 4, 0)));
     }
 
     @Test
-    public void openBeforeEightAmBelongsToPreviousDay() {
-        // 开服 2026-01-01 07:00 → 服务器日 2025-12-31；当前 2026-01-01 09:00 → 2026-01-01
-        assertEquals(2, ZoneOpenDays.between(ms(2026, 1, 1, 7, 0), ms(2026, 1, 1, 9, 0)));
+    public void openBeforeFourAmBelongsToPreviousDay() {
+        // 开服 2026-01-01 03:00 → 服务器日 2025-12-31；当前 2026-01-01 05:00 → 2026-01-01
+        assertEquals(2, ZoneOpenDays.between(ms(2026, 1, 1, 3, 0), ms(2026, 1, 1, 5, 0)));
     }
 
     @Test

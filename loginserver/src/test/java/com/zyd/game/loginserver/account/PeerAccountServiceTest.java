@@ -51,15 +51,18 @@ class PeerAccountServiceTest {
         UserResolveCodec user = new UserResolveCodec();
 
         PeerCallReply ok = new PeerCallReply(PeerStatus.OK, "",
-                account.encodeReply(new AccountResolveReply(9, true)), "", Map.of());
-        assertEquals(9, ((AccountResolveReply) account.decodeReply(ok.payload())).accountId());
+                account.encodeReply(new AccountResolveReply(9, true, true, true)), "", Map.of());
+        AccountResolveReply accountReply = (AccountResolveReply) account.decodeReply(ok.payload());
+        assertEquals(9, accountReply.accountId());
+        assertTrue(accountReply.hadAuth());
+        assertTrue(accountReply.adult());
 
         PeerCallReply userOk = new PeerCallReply(PeerStatus.OK, "",
-                user.encodeReply(new UserResolveReply(7, false, 3, 33)), "", Map.of());
+                user.encodeReply(UserResolveReply.ok(7, false, 18, 33, "127.0.0.1:60201")), "", Map.of());
         assertEquals(33, ((UserResolveReply) user.decodeReply(userOk.payload())).zoneUnitId());
 
-        assertEquals(new UserResolveRequest(1, 2), user.decodeRequest(
-                user.encodeRequest(new Object[] {new UserResolveRequest(1, 2)}))[0]);
+        assertEquals(new UserResolveRequest(1, 2, "d", "os", "v"), user.decodeRequest(
+                user.encodeRequest(new Object[] {new UserResolveRequest(1, 2, "d", "os", "v")}))[0]);
         assertEquals(new AccountResolveRequest("sdk", 0, "x"), account.decodeRequest(
                 account.encodeRequest(new Object[] {new AccountResolveRequest("sdk", 0, "x")}))[0]);
     }

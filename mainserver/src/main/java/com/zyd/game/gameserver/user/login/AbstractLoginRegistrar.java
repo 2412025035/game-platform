@@ -75,50 +75,28 @@ public abstract class AbstractLoginRegistrar implements LoginRegisterPlan {
             return LoginRegisterPlan.Validation.failed(UserResultConst.CLIENT_VERSION_IS_WRONG, UserConstTextIdHelper.CLIENT_VERSION_IS_WRONG);
         }
         int zoneId = userLoginParam.zoneId;
-        // 验证岛对不对
-        Zone zone = zoneId <= 0 ? ZoneService.instance.getDefaultZone() : ZoneService.instance.getZone(zoneId);
-        if (zone == null && zoneId > 0) {
-            // 老区号已被合服：老行 IsUsing=0 不再加载，直接查会得到 null 并回 PARAM_ERROR(101)，
-            // 与「区服不存在」无法区分。这里按合服记录把老区号重定向到目标单元里本进程活着的区服；
-            // 客户端从登录回包里拿到新 zoneId（无感迁移）。
-            Integer redirected = ZoneService.instance.resolveZoneIdAfterMerge(zoneId);
-            if (redirected != null) {
-                zone = ZoneService.instance.getZone(redirected);
-                if (zone != null) {
-                    this.redirectedZoneId = redirected.intValue();
-                    MainLogger.userLog.info("<AbstractLoginRegistrar> 老区号已合服，重定向到目标区："
-                            + "oldZoneId={} newZoneId={}", zoneId, redirected);
-                }
-            }
+        LoginZoneAccess.Result access = LoginZoneAccess.resolveAndCheck(zoneId);
+        Zone zone = access.zone();
+        if (zone != null && zone.getZoneId() != zoneId) {
+            this.redirectedZoneId = zone.getZoneId();
+            MainLogger.userLog.info("<AbstractLoginRegistrar> 老区号已合服，重定向到目标区："
+                    + "oldZoneId={} newZoneId={}", zoneId, zone.getZoneId());
         }
-        if (zone == null) {
-            return LoginRegisterPlan.Validation.failed(UserResultConst.PARAM_ERROR, UserConstTextIdHelper.LOGIN_PROMPT_ZONE_NOT_EXIST);
-        } else if (zone.isUserFull()) {
-            return LoginRegisterPlan.Validation.failed(UserResultConst.ZONE_IS_FULL, UserConstTextIdHelper.LOGIN_PROMPT_ZONE_IS_FULL);
-        } else if (!zone.isOpen()) {
-            return LoginRegisterPlan.Validation.failed(UserResultConst.ZONE_UNOPEN, UserConstTextIdHelper.LOGIN_PROMPT_ZONE_UNOPEN);
-        } else if (zone.isWillDestroy()) {
-            return LoginRegisterPlan.Validation.failed(UserResultConst.ZONE_IS_CLOSING, UserConstTextIdHelper.LOGIN_PROMPT_ZONE_IS_CLOSING);
-        }
-        // 归属闸：正在排空/已失权的单元不接新登录。没有归属记录（P0 静态口径）放行。
-        LoginPlacementGate.Decision placement = LoginPlacementGate.check(zone.getZoneUnitId());
-        if (placement == LoginPlacementGate.Decision.MIGRATING) {
-            // 复用 ZONE_IS_CLOSING：客户端已经会处理这个码；新增码需要客户端同步，P1 不做。
-            return LoginRegisterPlan.Validation.failed(UserResultConst.ZONE_IS_CLOSING,
-                    UserConstTextIdHelper.LOGIN_PROMPT_ZONE_IS_CLOSING);
-        }
-        if (placement == LoginPlacementGate.Decision.NOT_OWNER) {
-            // 没有重定向协议：明确拒绝，不假装登录成功（玩家应去新主）。
-            return LoginRegisterPlan.Validation.failed(UserResultConst.CAN_NOT_LOGIN,
-                    UserConstTextIdHelper.CAN_NOT_LOGIN);
-        }
-        String disableLoginZone = ConfigCaches.common().getValueAsString(CommonConfigKeys.DISABLE_LOGIN_ZONE.getKey(), "").trim();
-        if ("*".equals(disableLoginZone)){
-            return LoginRegisterPlan.Validation.failed(UserResultConst.CAN_NOT_LOGIN, UserConstTextIdHelper.CAN_NOT_LOGIN);
-        } else if (Strings.isNotEmpty(disableLoginZone)){
-            if (Strings.splitToInts(disableLoginZone, "#").contains(zone.getZoneId())) {
-                return LoginRegisterPlan.Validation.failed(UserResultConst.CAN_NOT_LOGIN, UserConstTextIdHelper.CAN_NOT_LOGIN);
-            }
+        if (!access.allowed()) {
+            return switch (access.rejection()) {
+                case ZONE_NOT_FOUND -> LoginRegisterPlan.Validation.failed(UserResultConst.PARAM_ERROR,
+                        UserConstTextIdHelper.LOGIN_PROMPT_ZONE_NOT_EXIST);
+                case ZONE_FULL -> LoginRegisterPlan.Validation.failed(UserResultConst.ZONE_IS_FULL,
+                        UserConstTextIdHelper.LOGIN_PROMPT_ZONE_IS_FULL);
+                case ZONE_CLOSED -> zone != null && zone.isWillDestroy()
+                        ? LoginRegisterPlan.Validation.failed(UserResultConst.ZONE_IS_CLOSING,
+                                UserConstTextIdHelper.LOGIN_PROMPT_ZONE_IS_CLOSING)
+                        : LoginRegisterPlan.Validation.failed(UserResultConst.ZONE_UNOPEN,
+                                UserConstTextIdHelper.LOGIN_PROMPT_ZONE_UNOPEN);
+                case ZONE_MIGRATING, ZONE_DISABLED -> LoginRegisterPlan.Validation.failed(
+                        UserResultConst.CAN_NOT_LOGIN, UserConstTextIdHelper.CAN_NOT_LOGIN);
+                case OK -> throw new IllegalStateException("拒绝结果不能是 OK");
+            };
         }
         // 预处理登录参数
         ResultConst preprocessResult = userLoginParam.preprocess(zone);

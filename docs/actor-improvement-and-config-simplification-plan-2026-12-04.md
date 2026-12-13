@@ -627,3 +627,48 @@ parity 全绿；javadoc 生成。
 同步写 append → 阻塞断言红；失败即丢 → 重试用例红；新行插到待重试之前 → 顺序断言红）；
 mainserver 957 条（含 `StorageModeCoverageTest` 双向覆盖 + golden）；GM 174 条（新增控制器 6 条）；
 misc 的 `javadoc:jar` 通过。
+
+---
+
+## 附录：规划收尾（2026-12-13）
+
+状态：**本规划已收尾**。Phase 1 / 3 / 4 的主体沿用前文执行记录，未重复改动；Phase 2 不恢复旧节点，
+而是按 `actor-lane-and-scope-refactor-2026-12-09.md` 的 `<Common>/<Lane>/<Type>` 模型补齐剩余迁移。
+本批的实施清单见 `.trae/documents/actor-improvement-completion_plan.md`。
+
+实际补齐：
+
+- `LaneConfig` 删除 `minWindowFactor`、`mailboxRecyclerCheckMs` 与 8 个回收触发字段；
+  窗口统一为显式 `window` 或 `核数 × windowFactor`，不再有隐藏 32 倍下界。
+  回收扫描周期（30s）与 `HYBRID_ALL` 阈值收回 `ActorRuntimeDefaults`，内部测试仍可直接构造触发策略。
+- `ActorRecycleTriggerPreset` 移入 `internal`，公开顶层类型 30 → 29；javadoc 与 parity 均通过。
+- `<Type cap>` 以前只解析、不装配；现改为代码显式 cap 优先、否则使用 XML cap、都没有则共享 lane。
+  实际来源记录为 `code(<constructor>)` / `config(<Type>)`，代码与 XML 冲突会 WARN。
+- 引擎启动收尾调用 `requireConfiguredTypesRegistered()`，未匹配 `<Type>` 直接失败并回滚，不再只 WARN。
+- `windowbench` 不再生成旧 `Common.moduleMaxConcurrentTasks` / `<Module>` / `<Global>` / `<Sworn>`；
+  目标 lane 使用精确 window，其他已登记 lane 生成合法窗口来源；驱动入口与采样统一使用 `--profile`。
+  `advise` 的输出改为 `<Type name cap>`。`advise --targets` 自己的 `<Modules>/<Module>` 输入格式保留。
+
+验证（2026-12-13 实测）：
+
+- `mvn -B -pl actor-virtual,actor-pool clean install`：EXIT=0。新增 1 条旧键 fail-fast 守卫后，
+  最终源码又执行 `mvn -B -pl actor-virtual,actor-pool clean verify`：EXIT=0，
+  virtual **216**（201 + 15）、pool **226**（211 + 15），均 0 失败；parity、公开 API 冻结通过，
+  两模块 `*-javadoc.jar` 均实际生成。
+- `mvn -B -pl engine,windowbench test`：EXIT=0；engine 全绿；windowbench 默认 execution
+  **323** 条（0 失败、10 跳过）+ codec **10** 条全绿。
+- `engine-api`、`engine-demo`、`crossserver`、`ops-toolkit` 的 `test-compile` 通过。
+- `mvn -B -pl mainserver -am clean test-compile -DskipTests`：EXIT=0，434 个主源文件与 187 个测试源文件
+  连同当前源码依赖真实重编通过。单独构建 mainserver 时若引用旧的本地仓 jar，会出现
+  `UserResolveOutcome` / `VersionedValue` 等无关符号缺失，必须用 `-am` 连同当前工作树依赖构建。
+- 敏感性：临时让 XML cap 选择恒为 0 → `typeCapResolutionUsesConfigOnlyWhenCodeDoesNotDeclareIt`
+  红（expected 7, actual 0）；恢复 32 倍下界 → 小倍数窗口用例红（expected 8, actual 256）；
+  恢复实现并重编后均转绿。
+- 最终源码重新 `install` 时，Windows 上的本地仓 `actor-virtual-1.0.0.jar` 被其他进程锁定，
+  Maven 无法用临时文件替换它；因此最终验收以 `clean verify` 与 `-am` reactor 编译为准。
+  关闭占用该 jar 的进程后再执行 `mvn -pl actor-virtual,actor-pool install -DskipTests` 即可刷新本地仓。
+- 构建环境：父 POM 的 `maven-compiler-plugin` 从 3.13.0 升到 **3.15.0**。3.13.0 的
+  `ModuleInfoTransformer` 内置 ASM 不识别 JDK 25（major 69），`clean` 重编必失败；3.15.0 可正常执行。
+
+未做：原 Phase 4.3 的队列替换此前已完成并保留；本轮没有重新跑吞吐基准（仅配置/工具迁移，
+未改调度算法或邮箱队列），也没有把历史附录中的旧窗口数字改写成当前实测。

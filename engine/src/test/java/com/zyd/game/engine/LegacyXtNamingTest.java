@@ -90,7 +90,12 @@ public class LegacyXtNamingTest {
         boolean frozenKeySeen = false;
 
         List<Path> sources = new ArrayList<Path>();
-        Path evidenceRoot = platformRoot.resolve("results");
+        // 证据目录有两个名字：`platform-results/`（当前）与 `results/`（历史名）。
+        // 2026-12-12 修复：这里原先只排除 `results/`，而实际目录已改叫 `platform-results/`，
+        // 于是本地一带证据快照（该目录被 gitignore，CI 看不到）这条守卫就误抓快照里的旧名字。
+        List<Path> evidenceRoots = List.of(
+                platformRoot.resolve("platform-results"),
+                platformRoot.resolve("results"));
         try (Stream<Path> stream = Files.walk(platformRoot)) {
             stream.filter(p -> p.toString().endsWith(".java"))
                     .filter(p -> !p.toString().contains("target"))
@@ -106,7 +111,7 @@ public class LegacyXtNamingTest {
                     // 守卫抓住 2 处，于是整个聚合构建红了三天没人发现（因为那段时间没人跑全量）。
                     // 判据：守卫要守的是「还会被编译的源码」；把证据目录算进来，只会逼人不敢留证据，
                     // 或者把证据改成 .txt（那就失去了「可直接还原」的价值）。
-                    .filter(p -> !p.startsWith(evidenceRoot))
+                    .filter(p -> evidenceRoots.stream().noneMatch(p::startsWith))
                     .forEach(sources::add);
         }
         assertTrue("没扫到任何源码（路径推断错了？）：" + platformRoot, sources.size() > 100);

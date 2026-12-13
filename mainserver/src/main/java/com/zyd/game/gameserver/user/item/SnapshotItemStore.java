@@ -1,5 +1,6 @@
 package com.zyd.game.gameserver.user.item;
 
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 import com.zyd.game.misc.item.ItemType;
@@ -72,5 +73,78 @@ public final class SnapshotItemStore implements ItemStore {
             return;
         }
         snapshots.update(userId, state -> state.withDeltas(type, deltas));
+    }
+
+    @Override
+    public boolean applyDeltas(long userId, Map<ItemType, Map<Integer, Long>> deltas) {
+        return applyDeltas(userId, deltas, false);
+    }
+
+    /**
+     * <b>整用户、跨类型的一次原子状态替换</b>：所有增减先在旧快照上计算并检查，
+     * 全部通过后才发布新快照；任一项不足、数量溢出或类型/定义非法都不会留下前半批。
+     *
+     * <p>这里的「原子」是<b>进程内缓存</b>口径：一次 update 只发布一个不可变
+     * {@link ItemSnapshot}，刷库线程不会读到半批；它不等于数据库事务，也不改变
+     * 「余额与命令记录/流水不在同一提交边界」这一持久化限制。
+     *
+     * @param allowOverdraft 是否允许把余额扣成负数。<b>只有追缴 / 追扣</b>传 {@code true}
+     *                       （欠款语义，见 {@code ItemChangeReason#allowsOverdraft}）；
+     *                       正常消耗传 {@code false}，任一项不足则整批不写。
+     */
+    @Override
+    public boolean applyDeltas(long userId, Map<ItemType, Map<Integer, Long>> deltas,
+                               boolean allowOverdraft) {
+        if (deltas == null || deltas.isEmpty()) {
+            return true;
+        }
+        try {
+            snapshots.update(userId, state -> {
+                ItemSnapshot working = state;
+                for (Map.Entry<ItemType, Map<Integer, Long>> byType : deltas.entrySet()) {
+                    ItemType type = byType.getKey();
+                    if (type == null) {
+                        throw new IllegalArgumentException("批量物品增量不能有 null ItemType");
+                    }
+                    Map<Integer, Long> normalized = new LinkedHashMap<>();
+                    for (Map.Entry<Integer, Long> entry : byType.getValue().entrySet()) {
+                        int defineId = entry.getKey();
+                        long delta = entry.getValue();
+                        if (defineId <= 0) {
+                            throw new IllegalArgumentException("defineId 必须为正：" + defineId);
+                        }
+                        if (delta == 0L) {
+                            continue;
+                        }
+                        // 同一 (type, defineId) 若出现两次，先合并；重复项不能靠两次更新绕过不足检查。
+                        long combined = Math.addExact(normalized.getOrDefault(defineId, 0L), delta);
+                        normalized.put(defineId, combined);
+                    }
+                    for (Map.Entry<Integer, Long> entry : normalized.entrySet()) {
+                        int defineId = entry.getKey();
+                        long delta = entry.getValue();
+                        if (!allowOverdraft && delta < 0L && (delta == Long.MIN_VALUE
+                                || working.amount(type, defineId) < -delta)) {
+                            // 阻止 SnapshotStore 发布新值；异常在下面转成 false，不穿出写路径。
+                            throw new BatchInsufficientException();
+                        }
+                    }
+                    working = working.withDeltas(type, normalized);
+                }
+                return working;
+            });
+            return true;
+        } catch (BatchInsufficientException e) {
+            return false;
+        }
+    }
+
+    /** 只用于中止本次快照更新；不是存储故障，不向调用方抛。 */
+    private static final class BatchInsufficientException extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+
+        BatchInsufficientException() {
+            super(null, null, false, false);
+        }
     }
 }

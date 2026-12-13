@@ -120,11 +120,17 @@ class AdminHandler_KickOutUser extends AdminHandler {
 
 	/** 未安装投递器（启动未完成 / 用例直调）：保持本地直调，但结论形状不变。 */
 	private UserCallDispatcher.Outcome localFallback(long userId, String kickOutPrompt) {
-		if (kickOutLocally(userId, kickOutPrompt)) {
-			return new UserCallDispatcher.Outcome(true, UserCallDispatcher.Outcome.OK, "local（未启用跨进程投递）");
+		try {
+			if (kickOutLocally(userId, kickOutPrompt)) {
+				return new UserCallDispatcher.Outcome(true, UserCallDispatcher.Outcome.OK, "local（未启用跨进程投递）");
+			}
+			return new UserCallDispatcher.Outcome(false, UserCallDispatcher.Outcome.USER_OFFLINE,
+					"本地不在线（未启用跨进程投递）");
+		} catch (RuntimeException e) {
+			// Redis 撤销失败不能中断同批后续用户，也不能把“结果未知”报成离线。
+			return new UserCallDispatcher.Outcome(false, UserCallDispatcher.Outcome.FAILED,
+					"本地执行异常（未启用跨进程投递）：" + e.getClass().getSimpleName());
 		}
-		return new UserCallDispatcher.Outcome(false, UserCallDispatcher.Outcome.USER_OFFLINE,
-				"本地不在线（未启用跨进程投递）");
 	}
 
 	/** 把明细折成一行：逐用户明细必须一人一行，换行会把表格拆坏。 */

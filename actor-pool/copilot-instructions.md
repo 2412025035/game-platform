@@ -4,7 +4,8 @@
 > 执行资源按 lane 分配（`ActorLane`：`CRITICAL` / `NORMAL` / `BEST_EFFORT`，每档窗口独立），
 > lane 属性为 `window` / `windowFactor`（**二选一**）以及 `maxMessagesPerSchedule` / `mailboxCapacity` / `lifecycle`；
 > `ActorRuntimeProfile`、`<Global>` / `<Sworn>` / `<Module>`、`maxConcurrentTasks` 均已删除，写出来会按未知节点/属性 **启动期失败**；
-> 类型只在实测热点上显式声明 `cap`（同一 lane 内 `Σ(cap) ≤ 窗口`），新增 actor 类型零配置。
+> 类型只在实测热点上显式声明 `cap`（同一 lane 内 `Σ(显式 cap) ≤ 窗口`）。代码 cap 优先于 `<Type cap>`，
+> 两者都没有才共享 lane；窗口公式无隐藏 32 倍下界，未匹配 `<Type>` 在启动收尾直接失败。
 > 本文下文出现的旧名字 / 旧节点属于历史描述，以本节与 `game-platform/docs/actor-lane-and-scope-refactor-2026-12-09.md` 为准。
 >
 > **2026-12-10 已落地**：执行资源维度改按 `ActorLane`（内置 `CRITICAL` / `NORMAL` / `BEST_EFFORT`，
@@ -28,7 +29,7 @@
 | 配置资源 | `actor/actor_runtime.xml` | `actor-pool/actor_runtime.xml` |
 | 日志器名 | `com.zyd.game.actor.default` | `com.zyd.game.actor.pool.default` |
 | 观测开关 | `com.zyd.game.actor.observe` | `com.zyd.game.actor.pool.observe` |
-| 用例 | 211 条（196 + 15） | 220 条（205 + 15，2026-12-10 复核） |
+| 用例 | 216 条（201 + 15） | 226 条（211 + 15，2026-12-13 全量与新增守卫复核） |
 | 包结构 | 导出包 public + `internal`（全 public） | 导出包 public + `internal`（全 public）；**不拆子包的判据见 `actor-virtual` 文档 §四·五** |
 
 **两个模块互不依赖、也不可互换**：`ActorKey` / `ActorTypeEntry` / `ActorLane` / `ManagedActor` 在两边是不同类型，
@@ -103,7 +104,7 @@
 | 项 | 池版原写法 | 为什么两边都该这样 |
 |---|---|---|
 | `ActorPassivationSemanticsTest` | 先 `waitUntil(destroyCalls >= iterations)` 再断言"恰好一次"，并留 200ms 观察期 | `onDestroy` 是投递到执行器**异步**执行的，虚拟线程同样异步 —— 原来"派发返回后立刻断言"是构造上的竞态（V1 实测 8 次运行 0 次失败，只是概率低）。等待 + 观察期反而**加强**了"多调用一次"的检出 |
-| `ActorManagerRoutingTest` | 走 `ActorRuntimeFactory.resolveWindow`（生产 javadoc 声明的唯一入口） | 原写法自己拼 `resolveMaxConcurrentTasks`，只拿得到 `Common` 级倍数与默认下界；一旦某档位配了 `windowFactor` / `minWindowFactor` 覆盖，用例算出的窗口就和实际不一致 |
+| `ActorManagerRoutingTest` | 走 `ActorRuntimeFactory.resolveWindow`（生产 javadoc 声明的唯一入口） | 原写法自己拼 `resolveMaxConcurrentTasks`，只拿得到 `Common` 级倍数；一旦某 lane 配了自己的 `windowFactor`，用例算出的窗口就和实际不一致 |
 | `ActorTypeRebindGuardTest` | `discarded += …` + 以 `orphanMailboxCount() > 0` 为循环条件 | 原写法以"本次返回 0"为条件、且丢掉部分成功的计数；新写法与 API 契约（"未成功的稍后可再调一次"）一致，并把根因（shutdownModule 的 20ms 补投落在 passivation 退避边界上）写进注释 |
 | `ActorScheduleFailureTest`（2026-11-13） | 读并发许可前先 `assertPermitsReturnedTo(4)`（`waitUntil` 轮询到 4，20 秒上限） | `permits.release()` 在 `runMailbox` 的 `finally` 里，**消息执行完、future 已完成之后**才跑 —— 所以"future 已完成"不等于"许可已还"，立刻读会读到少一个的中间态。实测：全聚合满载构建里 `expected:<4> but was:<3>`，而单独跑该用例 4/4 全绿。等待不削弱断言：真泄漏永远回不到 4，20 秒后照样失败并打印当时的实际值（敏感性验证：把目标改成 3 → 20.21 秒后失败） |
 
@@ -130,11 +131,11 @@ javadoc 里"会长期占用窗口与**工作线程**"（虚拟线程版是"与 *
    本轮就是这么定位到第 38 行的。
 3. 修完再跑 parity，绿了才算同步完成。
 
-## 四、用例：220 条，两个 surefire execution（2026-12-10 复核）
+## 四、用例：226 条，两个 surefire execution（2026-12-13 全量与新增守卫复核）
 
 运行：`cd game-platform/actor-pool && mvn -B -o test`
 
-- `default-test`：205 条（观测面保持生产默认：关；含新增 `ActorLaneRegistryTest` 12 条）
+- `default-test`：211 条（观测面保持生产默认：关；含 `ActorLaneRegistryTest` 12 条与 parity 5 条）
 - `observation-enabled-test`：15 条（`TypePermitReporterTest`，带 `-Dcom.zyd.game.actor.pool.observe=true`）
 
 **为什么必须分两个 JVM**：与 `actor-virtual` 完全相同 —— `TypePermitGateTest` 守"观测关着时热路径不写原子量"，
@@ -146,7 +147,7 @@ javadoc 里"会长期占用窗口与**工作线程**"（虚拟线程版是"与 *
 
 **本模块独有的三条守卫**：
 - `ActorParityWithVirtualTest`（3 条）：与 `actor-virtual` 的差异清单（见 §三）—— 这是"两份实现不许悄悄分叉"的唯一机制；
-- `ActorPublicApiSurfaceTest`（4 条）：公开面冻结（30 个 public 顶层类型）、`module-info` 只导出
+- `ActorPublicApiSurfaceTest`（4 条）：公开面冻结（29 个 public 顶层类型）、`module-info` 只导出
   `com.zyd.game.actor.pool`、导出包的公开成员不得出现 `internal` 类型；
 - `internal/ActorThreadPoolExecutionTest`（5 条）：池大小封顶窗口、CallerRunsPolicy 下不饿死其它 actor、
   `sharedWorkerPoolSize` / `sharedWorkerQueueCapacity` 的校验。

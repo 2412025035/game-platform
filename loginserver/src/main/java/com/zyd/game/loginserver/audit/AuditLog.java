@@ -44,6 +44,10 @@ public final class AuditLog {
                 client, accountId, zoneId, reason);
     }
 
+    public void zoneListFailed(String client, String reason) {
+        LOG.warn("action=login.zones client={} outcome=failed reason={}", client, reason);
+    }
+
     public void idCardSucceeded(String client, long accountId, boolean adult) {
         LOG.info("action=login.authIdCard client={} accountId={} adult={} outcome=ok", client, accountId, adult);
     }
@@ -62,5 +66,9 @@ public final class AuditLog {
 
     public void webSessionInvalid(String client) {
         LOG.info("action=login.authIdCard client={} outcome=invalid_web_session", client);
+    }
+
+    public void ticketInvalid(String client, String purpose, String action) {
+        LOG.info("action={} client={} ticketPurpose={} outcome=invalid_ticket", action, client, purpose);
     }
 }

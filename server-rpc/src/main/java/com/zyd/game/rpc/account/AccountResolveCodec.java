@@ -15,7 +15,7 @@ import com.zyd.game.rpc.peer.contract.PeerMethodCodec;
  * <h2>线格式（版本 1）</h2>
  * <pre>
  * 请求： [byte version=1][int platformLen][platform UTF-8][int channelId][int thirdLen][thirdAccount UTF-8]
- * 应答： [byte version=1][long accountId][byte created]
+ * 应答 v2： [byte version=2][long accountId][byte created][byte hadAuth][byte adult]
  * </pre>
  *
  * <p><b>长度必须先校验</b>：长度前缀是攻击面，不校验就 {@code new byte[len]}，
@@ -25,8 +25,8 @@ import com.zyd.game.rpc.peer.contract.PeerMethodCodec;
  */
 public final class AccountResolveCodec implements PeerMethodCodec {
 
-    /** 线格式版本；改字段必须 +1，且两端同时上线。 */
-    public static final byte VERSION = 1;
+    /** v2 增加 hadAuth/adult；与 v1 不兼容，网关和游戏服必须同批发布。 */
+    public static final byte VERSION = 2;
 
     @Override
     public byte[] encodeRequest(Object[] arguments) {
@@ -75,6 +75,8 @@ public final class AccountResolveCodec implements PeerMethodCodec {
             out.writeByte(VERSION);
             out.writeLong(reply.accountId());
             out.writeByte(reply.created() ? 1 : 0);
+            out.writeByte(reply.hadAuth() ? 1 : 0);
+            out.writeByte(reply.adult() ? 1 : 0);
         } catch (IOException e) {
             throw new IllegalStateException("编码 account.resolveOrCreate 应答失败（内存流不该抛 IOException）", e);
         }
@@ -89,12 +91,11 @@ public final class AccountResolveCodec implements PeerMethodCodec {
         try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(payload))) {
             requireVersion(in);
             long accountId = in.readLong();
-            int created = in.readUnsignedByte();
-            if (created != 0 && created != 1) {
-                throw new IllegalArgumentException("created 只能是 0/1，实际 " + created);
-            }
+            boolean created = readBooleanByte(in, "created");
+            boolean hadAuth = readBooleanByte(in, "hadAuth");
+            boolean adult = readBooleanByte(in, "adult");
             requireNoTrailingBytes(in, "应答");
-            return new AccountResolveReply(accountId, created == 1);
+            return new AccountResolveReply(accountId, created, hadAuth, adult);
         } catch (IOException e) {
             throw new IllegalArgumentException("account.resolveOrCreate 应答载荷被截断：" + e.getMessage(), e);
         }
@@ -128,6 +129,14 @@ public final class AccountResolveCodec implements PeerMethodCodec {
         byte[] bytes = new byte[length];
         in.readFully(bytes);
         return new String(bytes, StandardCharsets.UTF_8);
+    }
+
+    private static boolean readBooleanByte(DataInputStream in, String field) throws IOException {
+        int value = in.readUnsignedByte();
+        if (value != 0 && value != 1) {
+            throw new IllegalArgumentException(field + " 只能是 0/1，实际 " + value);
+        }
+        return value == 1;
     }
 
     private static void requireNoTrailingBytes(DataInputStream in, String what) throws IOException {

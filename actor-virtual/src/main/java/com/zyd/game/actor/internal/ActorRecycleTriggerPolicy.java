@@ -1,7 +1,6 @@
 package com.zyd.game.actor.internal;
 
 import com.zyd.game.actor.ActorLifecyclePolicy;
-import com.zyd.game.actor.ActorRecycleTriggerPreset;
 
 /**
  * 回收扫描触发策略（runtime 级）。我把三条通道的阈值与冷却都收在这里，好让预设只决定"开哪条"。
@@ -201,7 +200,7 @@ public final class ActorRecycleTriggerPolicy {
      * 后者是刻意的：{@link ActorRecycleTriggerState#tryMarkCountTriggered} 把
      * {@code threshold <= 0} 当作"关闭该通道"，字段注释也是这么写的 ——
      * 若这里只看 preset，就会出现"启动判定认为通道启用、实际判定永远返回 false"的两套口径
-     * （生产默认 {@code recycleCountTriggerThreshold=0}，正好落在这个组合上）。
+     * （数量阈值为 0 时正好落在这个组合上；仅内部测试会这样构造）。
      */
     boolean supportsCountTrigger() {
         return preset.usesCountChannel() && countThreshold > 0;

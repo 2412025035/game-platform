@@ -77,7 +77,7 @@ public class ActorRuntimeXmlResourceTest {
         for (ActorLane lane : ActorLane.registered()) {
             ActorRuntimeConfig.LaneConfig laneConfig = config.laneConfig(lane);
             assertTrue("每个 lane 必须声明窗口来源: " + lane,
-                    laneConfig.maxConcurrentTasks() > 0 || laneConfig.windowFactorOverride() > 0);
+                    laneConfig.explicitWindow() > 0 || laneConfig.windowFactor() > 0);
             assertTrue("lane 窗口必须 >= 1: " + lane, config.laneWindow(lane) >= 1);
         }
 

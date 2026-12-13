@@ -3,7 +3,7 @@ package com.zyd.game.actor;
 /**
  * 模块并发额度的<b>自动扩容</b>策略：可选、显式、有上限。默认 {@link #none()} 不扩容。
  * <p>
- * <b>它解决什么</b>：{@code <Module maxConcurrentTasks>} 只能靠人估计。估小了的表现是
+ * <b>它解决什么</b>：lane 窗口只能靠人估计。估小了的表现是
  * 「不报错，只是慢」—— 精确信号是 {@code TypePermitStats#deniedAcquires()}（被额度挡回去的次数），
  * 但过去没人照着它改数：{@code TypePermitReporter} 只在日志里写「考虑加大」。
  * 打开这个策略后，周期上报发现 {@code denied > 0} 就当场把额度按比例抬高一步。

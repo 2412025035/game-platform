@@ -10,6 +10,7 @@ import com.zyd.game.gameserver.log.MainLogger;
 import com.zyd.game.gameserver.user.job.LocalUserJob;
 import com.zyd.game.gameserver.user.job.LocalUserJob4User;
 import com.zyd.game.gameserver.user.job.SimpleCannotDropLocalUserJob;
+import com.zyd.game.gameserver.user.job.SessionHelper;
 import com.zyd.game.gameserver.user.playstate.OwnerPlayStates;
 import com.zyd.game.gameserver.user.playstate.PlayStateService;
 import com.zyd.game.gameserver.user.record.UserLoginRecord;
@@ -306,9 +307,35 @@ public class UserService {
 	}
 
 	public boolean kickOutUser4Amdin(Long userId, String kickOutPrompt) {
+		return kickOutUser(userId, kickOutPrompt, true);
+	}
+
+	/**
+	 * 归属迁移/排空时断开旧主上的连接，但<b>不撤销登录 token</b>：
+	 * 新主接管后玩家仍需用同一凭证重连，这不是封号或管理员注销。
+	 * 旧进程的用户对象仍不可复用，避免新主加载后旧对象又回到离线缓存。
+	 */
+	public boolean kickOutUserForPlacementDrain(Long userId, String kickOutPrompt) {
+		return kickOutUser(userId, kickOutPrompt, false);
+	}
+
+	private boolean kickOutUser(Long userId, String kickOutPrompt, boolean revokeSession) {
 		UserImpl user = UserManager.instance.getOnlineUserByUserId(userId);
-		if (user != null && user.setWillLogout()) {
-			user.setUnreusable();// 当被管理员踢下线时，该对象将不再重用
+		if (user == null) {
+			if (revokeSession) {
+				// 离线不等于没有有效会话：si_ 可能仍指向断线前的 token。管理员踢人/封禁必须一并撤销，
+				// 否则玩家可在 TTL 内直接重连。返回值仍为 false，保持 GM“当前不在线”的既有语义。
+				SessionHelper.revokeStoredSession(userId);
+			}
+			return false;
+		}
+		if (revokeSession) {
+			// 显式安全事件必须撤销 token；普通断线与迁移排空不能走这个分支。
+			// 先撤销再占用 willLogout：Redis 失败时不消耗踢人状态，运维可以重试；异常由 RPC 记为执行失败。
+			SessionHelper.revokeCurrentSession(user);
+		}
+		if (user.setWillLogout()) {
+			user.setUnreusable();// 管理员踢人/迁移接管后，旧对象均不再重用
 			UserHandler.instance.kickOutSession(user, user.getId(), UserConst.SESSION_CLOSE_REASON_ADMIN_KICK_OUT, kickOutPrompt, true);
 			return true;
 		}

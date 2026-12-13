@@ -208,6 +208,7 @@ import com.zyd.game.actor.pool.internal.ActorMailboxInventoryPort;
 import com.zyd.game.actor.pool.internal.ActorManager;
 import com.zyd.game.actor.pool.internal.ActorObservation;
 import com.zyd.game.actor.pool.internal.ActorRecycleTriggerPolicy;
+import com.zyd.game.actor.pool.internal.ActorRecycleTriggerPreset;
 import com.zyd.game.actor.pool.internal.ActorRecycleTriggerState;
 import com.zyd.game.actor.pool.internal.ActorRuntime;
 import com.zyd.game.actor.pool.internal.ActorRuntimeDefaults;

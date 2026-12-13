@@ -206,7 +206,8 @@ public final class PeerItemExchangeOperation {
 
         private static String describe(ItemExchangeResult result, ItemExchangeRequest request) {
             if (result.outcome() == ItemExchangeResult.Outcome.NOT_ENOUGH) {
-                return "持有不足，本次没有扣减或发放：" + summarize(request.deduct());
+                return "持有不足，扣减未成功；生产快照仓储不会留下半批，发放未执行："
+                        + summarize(request.deduct());
             }
             ItemResult failed = result.grant() != null && !result.grant().isSuccess()
                     ? result.grant() : result.deduct();

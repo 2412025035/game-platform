@@ -1,5 +1,6 @@
 package com.zyd.game.loginserver.account;
 
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -19,6 +20,7 @@ import com.zyd.game.loginserver.LoginProperties;
 public class AccountPeerConfig {
 
     @Bean
+    @Qualifier("accountService")
     public AccountService configuredAccountService(LoginProperties properties) {
         return peerService(properties);
     }
@@ -29,6 +31,7 @@ public class AccountPeerConfig {
      * {@link MissingAccountService}，这里单独给出说明实名缺什么的实现。
      */
     @Bean
+    @Qualifier("idCardService")
     public IdCardService configuredIdCardService(LoginProperties properties) {
         AccountService account = peerService(properties);
         return account instanceof PeerAccountService peer ? peer : new MissingIdCardService();

@@ -42,6 +42,16 @@ public final class ItemChangeReason {
     public static final String COMPENSATION = "COMPENSATION";
 
     /**
+     * <b>追缴 / 追扣</b>（2026-12-13 加）：Bug 多发后把东西扣回去。
+     *
+     * <p><b>为什么单独一个原因</b>：它是<b>唯一允许把余额扣成负数</b>的写路径
+     * （欠款 / 贷款语义）。正常消耗「不够就是不够」，不能悄悄透支；
+     * 追缴则必须能扣下去，否则欠款只能挂账在别处，账更乱。
+     * 允许透支的判定见 {@link #allowsOverdraft(String)}。
+     */
+    public static final String RECLAIM = "RECLAIM";
+
+    /**
      * 玩家<b>领取邮件附件</b>（2026-11-30 加）。
      *
      * <p><b>为什么不复用 {@link #GM_GRANT} 或 {@link #COMPENSATION}</b>：邮件领取的
@@ -55,6 +65,21 @@ public final class ItemChangeReason {
     public static final String TRANSFER = "TRANSFER";
 
     private ItemChangeReason() {
+    }
+
+    /**
+     * 这个原因是否允许把余额扣成负数（透支）。
+     *
+     * <p><b>只有 {@link #RECLAIM} 允许</b>（2026-12-13 用户定案）：追缴 / 追扣是欠款语义，
+     * 必须能扣下去；正常消耗（{@link #CONSUME}、{@link #EXCHANGE} 扣减侧、
+     * {@link #TRANSFER} 来源侧等）持有不足就整条命令拒绝。
+     *
+     * <p><b>为什么不给调用方一个布尔开关</b>：那样任何一个 handler 都能顺手传 {@code true}，
+     * 「只有追缴能透支」就退化成一句注释。判定绑在原因上，而原因又会进命令记录与审计流水，
+     * 事后能回答「这笔负数是谁造成的」。
+     */
+    public static boolean allowsOverdraft(String reason) {
+        return RECLAIM.equals(requireValid(reason));
     }
 
     /**

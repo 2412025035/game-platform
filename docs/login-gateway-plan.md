@@ -1,7 +1,21 @@
 # 登录网关（login）规划
 
 编写日期：2026-12-11
-状态：**P1–P5 已落地；真实渠道校验器、真实资源库集成用例、端到端联调（环回）已完成（2026-12-11）**；真实 Redis + 真实分片库的部署联调待做。本文档不构成后续阶段的实施授权。
+状态：**P1–P5 已落地；2026-12-13 完成安全与契约闭环修订，并在隔离 Docker + 真实 Redis/MySQL + 真实 mainserver 上跑通 HTTP→游戏服 `0_1` 登录、合服重定向、轮换/踢人撤销和实名状态**。`envId`、完整区服列表过滤、跨节点选服、离线踢人等仍未完成。本文档不构成后续阶段的实施授权。
+
+> **2026-12-13 修订（当前接口以 §3–§5 与本节为准）**：
+> ① 修复 `/login/choose` 只凭请求体 `accountId` 即可给任意账号签会话的越权：改为 `loginTicket`（5 分钟、可重复用于选服），实名使用独立的 `idCardTicket`（5 分钟、原子一次性消费）；两类票据用途隔离，请求体中的额外 `accountId` 按未知字段拒绝。
+> ② `AccountResolveReply` v2 返回 `created/hadAuth/adult`；`UserResolveRequest` v2 携带设备/版本，`UserResolveReply` v2 返回 `outcome/userId/created/有效 zoneId/zoneUnitId/hostPort`。**mainserver 与 loginserver 必须同批发布，不能与 v1 混部**。
+> ③ 选服准入复用游戏服的开放/满员/关闭/迁移/禁用规则；合服老区由 owner 重定向，网关按返回的有效区服写 `st_` 与位置。`createdUser` 不再写死。
+> ④ Redis 新增 `SETEX/GETDEL/CAS/条件双删` 的原子端口；票据一次性消费、会话轮换与撤销不再依赖“先 GET 再 DEL”。普通断线仍允许同一 token 重连，在线管理员踢人会撤销 `st_/si_`；**离线踢人尚未接入**。
+> ⑤ 账号/角色 mapping 与主体行的可恢复窗口已补：重试会幂等补建缺失的 `account/accountdata` 与同一 `userId` 的 `userdata`，不覆盖已有角色；若 mapping 与已有 userdata 的账号/区号不一致则响亮失败。
+> ⑥ 新增完整 Spring 上下文装配测试、票据并发测试、真实 Redis Lua 用例、部署包与 `bin/login.*`/`conf/application.yml.example`。
+>
+> **真实环境发现（未在本轮改变方案）**：外部 `account.schema.sql` 把 `accountidcard.Name` 定义为 `VARCHAR`，而现有 `AccountDAO` 对 Name 使用 `AES_ENCRYPT`；在本次 MySQL/MariaDB 连接字符集下报 `1366 Incorrect string value`。验收时仅在临时容器把该列改为 `VARBINARY(60)` 后通过。生产部署前必须核对真实库列类型/连接字符集并单独决定兼容迁移；**不要把该临时 ALTER 当成已交付迁移**。`IdCard` 本身是明文存储，此前“身份证 AES 加密”的注释已纠正。
+>
+> **验收证据（2026-12-13）**：最终 `loginserver test` 全绿，共 **77 条：75 通过、2 条真实库用例缺省跳过**（`-am` 上游依赖模块同步通过）；真实 Redis 的 `JedisRedisNodeTest` 通过；mainserver 全量 **1085 条：1056 通过、0 失败、0 错误、29 跳过**（含账号/用户/会话/路由与 `DrainCoordinatorTest`；首次全量曾命中选服锁的 `synchronized` 规范，改为分段 `ReentrantLock` 后复测全绿）。隔离环境端到端验收在收尾复核前执行（收尾新增的严格 JSON、实名入口长度校验、静态目录显示与迁移分支未重跑整套环境）：首次账号 `firstLogin=true`、首次角色 `createdUser=true`、重复角色 `false`；请求 17（停用并配置 17→18）返回有效 18；游戏服 `0_1` 成功；旧 token 轮换后与在线管理员踢人后均回 `2027`，普通断线重连成功；实名首次 `OK`、重复 `ALREADY_AUTHENTICATED`，重新登录与游戏服回包均为 `hadAuth=true/adult=true`；真实 `ResourceZoneLoaderRealDbTest` 通过。验收容器与临时凭据已清理。
+>
+> **收尾复核补充（2026-12-13）**：JSON 严格化增加流式 `STRICT_DUPLICATE_DETECTION`，直接绑定 DTO 的重复字段也返回 400；实名姓名/证件号、平台名与渠道第三方账号按 RPC 上限提前校验；票据 Redis 故障统一折 503，启动期验证 Redis 连通性，就绪检查覆盖 Redis/目录且不泄露地址；静态目录中缺地址的项不再标为可选。另发现归属迁移排空复用管理员踢人会误撤 token，已拆出 `kickOutUserForPlacementDrain`：迁移只断开旧主连接并禁止旧用户对象复用，**保留 token 供新主重连**。管理员踢人的真实 Redis 验收已完成；迁移分支尚未做双节点真实故障切换/重连验收，不能记为已验证。
 
 > **P1 落地记录**：新建 `game-platform/loginserver` 模块（Boot 4.2 / JDK 25，不继承父 pom，同 `gm`），
 > 已交付：会话凭证核心（`SecureRandom` 128 位 token、Redis 存储 `st_`/`si_`、撤销与轮换、TTL）、
@@ -116,37 +130,40 @@ login（新模块：对外 HTTP 网关，Spring Boot 4.2，JDK 25）
 
 ## 4. 对外 HTTP 接口（最小集）
 
+> **以下 §4.1–§4.4 是 2026-12-11 的原始目标。2026-12-13 实际冻结路径统一在 `/login/*`，
+> 并以本节末尾的「当前 HTTP 契约」为准；`{envId}`、`/zone/list`、`/zone/choose` 尚未实现。**
+
 ### 4.1 登录（渠道鉴权）
-`POST /login/{envId}`
-- 入参：`platform`、渠道 token、`facilityId`、`os`、`clientVersion`。
-- 处理：渠道 OAuth 校验 → `(packageId, channelId, thirdAccount)`；
-  账号解析走契约 `account.resolveOrCreate`（不存在则建）。
-- 出参：`accountId`、`webSessionId`、`firstLogin`、`hadAuth`、`isAdult`。
+原始目标：`POST /login/{envId}`；当前：`POST /login/auth`。
+- 入参：`platform`、`token`；`facilityId/os/clientVersion` 目前只作为可选字段，未参与包体/版本准入。
+- 处理：渠道 HTTP 校验 → `(channelId, thirdAccount)`；账号解析走 `account.resolveOrCreate`。
+- 出参：`accountId`、`loginTicket`、`idCardTicket`、`firstLogin`、`hadAuth`、`isAdult`。
 
 ### 4.2 区服列表
-`POST /zone/list/{envId}`
-- 入参：`accountId`、`packageId`、客户端 IP。
-- 处理：`misc` 区服目录 + 状态规则（维护 / 未开 / 注册上限）+ 标签过滤。
-- 出参：`zoneId`、状态、名称、host:port、可见性、上次登录标记。
+原始目标：`POST /zone/list/{envId}`；当前：`POST /login/zones`。
+- 入参：`loginTicket`、可选 `packageId`（只校验长度）。
+- 处理：资源库/静态目录的 `OPEN/CLOSED` 与地址存在性；**注册上限、标签过滤、可见性、上次登录标记未实现**。
+- 出参：`zones[]`，每项含 `zoneId/zoneUnitId/name/hostPort/state/selectable/mergedFrom`。
 
 ### 4.3 选择区服（签发会话）
-`POST /zone/choose`
-- 入参：`accountId`、`zoneId`、`deviceInfo`。
-- 处理：
-  1. `misc` 校验可登录、合服重定向（返回有效 `zoneId`）；
-  2. 契约 `user.resolveOrCreate(accountId, zoneId)` → `userId`；
-  3. 生成 `sessionId`（格式见 §5）；
-  4. Redis 写 `si_{userId}` 与 `sloc_/sploc_` 位置键。
-- 出参：`sessionId`、`userId`、`createUser`、`zoneId`（合服后的有效值）。
+当前：`POST /login/choose`。
+- 入参：`loginTicket`、`zoneId`、可选 `deviceInfo/os/clientVersion`；不接受 `accountId`。
+- 处理：owner 解析/重定向与准入 → `user.resolveOrCreate` → 生成 token → 写 `st_/si_` 与位置。
+- 出参：`sessionId/userId/accountId/zoneId/zoneUnitId/hostPort/createdUser`；zone 为有效区。
 
 ### 4.4 实名认证
-`POST /auth`
-- 入参：`accountId`、`webSessionId`、`name`、`idCard`。
-- 处理：`webSessionId` 校验（短时有效的一次性凭证，5 分钟）→
-  契约 `account.authIdCard`（落到 `mainserver` 的 `UserHandler#handleIdCardAuth` 同一逻辑）。
-- 出参：`isAdult`。
+当前：`POST /login/authIdCard`。
+- 入参：`idCardTicket`、`name`、`idCard`；不接受 `accountId`。
+- 处理：票据原子一次性消费 → `account.authIdCard`。
+- 出参：`outcome`、`adult`。
 
-### 4.5 明确不做
+### 4.5 当前错误与限制
+- 票据无效/过期/用途不符：401；未知 JSON 字段、非法 JSON、字段超长：400；
+- 区服拒绝：409 + `reason=ZONE_NOT_FOUND/ZONE_CLOSED/ZONE_FULL/ZONE_MIGRATING/ZONE_DISABLED`；
+- 对端/Redis 不可用或内部数据不一致：503；限流：429。
+- **单个 account peer 只覆盖该进程加载的区服单元；跨节点选服、按账号查角色列表尚未实现。**
+
+### 4.6 明确不做
 充值回调、公告、聊天监控、统计、IP 归属地。需要时另建入口或先有 `server-rpc` 契约。
 
 ## 5. 会话凭证（P0 必须冻结）
@@ -176,7 +193,7 @@ session_token:{token}  →  { userId, accountId, ip, zoneId, createTimeMs, expir
 1. **随机性**：`SecureRandom`，≥128 位；禁止自增、时间戳、用户信息拼接。
 2. **不透明**：所有信息在服务端；客户端拿到的只是一串随机值。
 3. **TTL 由存储强制**：过期由 Redis TTL 决定，而不是客户端时间戳。
-4. **可撤销**：登出、封号、改密时删除对应键；踢人时按 `si_{userId}` 找到 token 再删。
+4. **可撤销**：显式登出、封号、改密、管理员踢人时删除对应键；踢人时按 `si_{userId}` 找到 token 再条件删除。**普通断线与归属迁移排空不撤销**，否则无法用同一 token 重连到原节点或新主；迁移后的双节点重连仍待真实环境验收。
 5. **轮换**：登录成功或权限变化时签发新 token，旧 token 立即失效（防会话固定）。
 6. **绑定**：记录 IP 与设备信息；IP 不严格拒绝（移动网络会变），只做风险记录或段级校验。
 7. **传输**：只在专用协议字段或 `HttpOnly` cookie 中传递，不放在 URL。
@@ -215,17 +232,23 @@ session_token:{token}  →  { userId, accountId, ip, zoneId, createTimeMs, expir
 |---|---|---|
 | P0 设计冻结 | 确认 §5 的 token 方案、Redis 键与查询接口；契约签名评审 | 与 `SessionHelper` / `UserLoginParam4Normal` 的调用点逐一对照 |
 | P1 模块骨架 | 新建 `loginserver`，Boot 4.2 启动；无操作员配置时拒绝启动（同 `gm`） | `mvn -pl loginserver install` 通过，依赖树无私有构件 |
-| P2 只读查询 | `/login` + `/zone/list`（走 `misc`） | 🚧 已落地：`ResourceZoneDirectory`（资源库 `zoneconfig`/`zoneunit`/`nodeconfig` 只读 + 缓存，复用 `misc` 的 `ZoneDirectorySnapshot` 校验）；对真实资源库的只读集成用例待做 |
-| P3 会话签发 | `/zone/choose` + 建号契约 + Redis 写入（§5.3 的游戏服改动一并落地） | ✅ 已落地：契约、游戏服按 token 校验；真实客户端走通登录与撤销失效待端到端联调 |
-| P4 实名 | `/auth` 契约化 | ✅ 已落地：`account.authIdCard` + `/login/authIdCard`；三类返回码映射有单测 |
-| P5 收尾 | 限流、日志脱敏、敏感数据审计 | ✅ 已落地：令牌桶限流（可配）、审计日志与脱敏、`RedactionTest` 断言原值不出现在输出里 |
+| P2 只读查询 | `/login/zones`（资源库/静态目录） | ✅ 简化版已落地并通过真实资源库只读用例；标签、注册上限、可见性、上次登录仍未做 |
+| P3 会话签发 | `/login/choose` + 建号契约 + Redis + 游戏服 token 校验 | ✅ 已完成真实 Redis/MySQL/mainserver 登录、合服、轮换与在线管理员踢人；跨节点路由、离线踢人未做；迁移保留 token 的双节点重连待验收 |
+| P4 实名 | `/login/authIdCard` 契约化 | ✅ 已完成真实库首次/重复实名与状态回读；Name 列兼容迁移待部署核对 |
+| P5 收尾 | 限流、日志脱敏、敏感数据审计、原子票据/会话 | ✅ 已落地；多实例分布式限流仍需由网关/代理层另行解决 |
+| P6 安全与契约闭环 | 登录票/实名票、RPC v2、有效区服、恢复窗口、部署件 | ✅ 2026-12-13 完成并通过隔离真实环境验收 |
 
-依赖：P3 依赖 P1 的 `server-rpc` 契约；P4 依赖 P2 的 `webSessionId` 机制。
+依赖：P3 依赖 P1 的 `server-rpc` 契约；P4 依赖短时票据机制。RPC v2 要求 mainserver 与 loginserver 同批发布。
 
 ## 8. 风险与待决问题
 
 1. 渠道 OAuth 先支持哪个平台（登录服有 `_CKT` 与 `_SDK` 两套实现）。
 2. Redis 是否与游戏服共享同一实例（当前假设共享，节点名 `session`）。
 3. 支付回调的归宿（建议独立入口，涉及合规审计）。
-4. `webSessionId` 的 5 分钟有效期是否需要延长（取决于实名流程的界面耗时）。
+4. `loginTicket` / `idCardTicket` 的 5 分钟有效期是否需要延长（取决于选服与实名流程耗时）。
 5. 许可证：新增依赖必须声明 `<licenses>`；不得引入 GPL-2.0-only 构件。
+6. **多游戏节点选服**：当前单个 `login.account.peer` 只能解析该进程加载的区服；需要全局 `zoneUnit → peer` 路由或统一账号入口。
+7. **离线踢人/封号/改密撤销**：需要按 `userId` 定位并删除 `si_` 指向的旧 token；本轮只覆盖在线管理员踢人。配置更新踢人、区服销毁/受控关服与迁移排空是否应撤销 token，需按各自安全与重连语义分别接入，不能笼统复用管理员踢人；迁移分支已保留 token，但双节点切换尚未实测。
+8. **账号/角色恢复的并发窗口**：已用幂等补写处理缺失主体行，但跨库提交没有事务；生产仍需监控“补齐主体行”告警并核对极端并发。
+9. **实名 Name 列兼容**：真实部署前核对 `AES_ENCRYPT(Name)` 的二进制结果与列类型/字符集，必要时另出迁移，不要沿用临时容器的未交付 ALTER。
+10. **完整区服目录**：`envId/packageId`、注册上限、维护/标签/可见性、按账号的上次登录与角色列表仍需新的查询契约。

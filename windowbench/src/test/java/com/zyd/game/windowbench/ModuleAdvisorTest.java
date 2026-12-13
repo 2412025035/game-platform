@@ -359,8 +359,8 @@ public class ModuleAdvisorTest {
                 module("sworn_team", 1000, points(8, 1000.0, 64, 1000.0))));
 
         String snippet = report.xmlSnippet();
-        assertTrue(snippet.contains("<Module name=\"sworn_user\" maxConcurrentTasks=\"16\"/>"));
-        assertTrue(snippet.contains("<Module name=\"sworn_team\" maxConcurrentTasks=\"8\"/>"));
+        assertTrue(snippet.contains("<Type name=\"sworn_user\" cap=\"16\"/>"));
+        assertTrue(snippet.contains("<Type name=\"sworn_team\" cap=\"8\"/>"));
         assertTrue("片段要带上前提（目标总速率与窗口关系），否则贴进去就丢了上下文",
                 snippet.contains("目标总速率") && snippet.contains("窗口"));
         assertFalse("窗口装得下时不该出现削减警告", snippet.contains("装不下"));

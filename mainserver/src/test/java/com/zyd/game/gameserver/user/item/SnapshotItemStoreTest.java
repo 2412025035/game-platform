@@ -4,6 +4,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -12,7 +13,12 @@ import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 
+import com.zyd.game.misc.item.Item;
+import com.zyd.game.misc.item.ItemChangeReason;
+import com.zyd.game.misc.item.ItemDefine;
+import com.zyd.game.misc.item.ItemResult;
 import com.zyd.game.misc.item.ItemType;
+import com.zyd.game.misc.item.SimpleItemCatalog;
 import com.zyd.game.misc.storage.PlatformWriteModes;
 import com.zyd.game.misc.storage.snapshot.SnapshotEntry;
 import com.zyd.game.misc.storage.snapshot.SnapshotSource;
@@ -66,10 +72,118 @@ public class SnapshotItemStoreTest {
     }
 
     @Test
+    public void failedBatchLeavesNoEarlierItemAndDoesNotAdvanceRevision() {
+        FakeSource source = new FakeSource();
+        SnapshotStore<Long, ItemSnapshot> snapshots = new SnapshotStore<>("user_item", source);
+        SnapshotItemStore store = new SnapshotItemStore(snapshots);
+        store.add(7L, ItemType.CURRENCY, 1, 100L);
+        store.add(7L, ItemType.PROP, 2, 1L);
+        long before = snapshots.getVersioned(7L).version();
+
+        Map<ItemType, Map<Integer, Long>> deltas = new LinkedHashMap<>();
+        deltas.put(ItemType.CURRENCY, Map.of(1, -40L));
+        deltas.put(ItemType.PROP, Map.of(2, -2L));
+
+        assertFalse("第二项不足必须让整批失败", store.applyDeltas(7L, deltas));
+        assertEquals("第一项不能在第二项失败前被扣掉", 100L,
+                store.read(7L, ItemType.CURRENCY).get(1).longValue());
+        assertEquals(1L, store.read(7L, ItemType.PROP).get(2).longValue());
+        assertEquals("失败的批量不能发布新快照版本", before,
+                snapshots.getVersioned(7L).version());
+    }
+
+    @Test
+    public void successfulCrossTypeBatchPublishesOneSnapshotVersion() {
+        FakeSource source = new FakeSource();
+        SnapshotStore<Long, ItemSnapshot> snapshots = new SnapshotStore<>("user_item", source);
+        SnapshotItemStore store = new SnapshotItemStore(snapshots);
+
+        Map<ItemType, Map<Integer, Long>> deltas = new LinkedHashMap<>();
+        deltas.put(ItemType.CURRENCY, Map.of(1, 100L));
+        deltas.put(ItemType.PROP, Map.of(42, 3L));
+
+        assertTrue(store.applyDeltas(7L, deltas));
+        assertEquals(100L, store.read(7L, ItemType.CURRENCY).get(1).longValue());
+        assertEquals(3L, store.read(7L, ItemType.PROP).get(42).longValue());
+        assertEquals("跨类型整批只发布一次状态更新", 1L,
+                snapshots.getVersioned(7L).version());
+    }
+
+    @Test
+    public void userItemServiceUsesOneAtomicBatchForMultiTypeReduce() {
+        FakeSource source = new FakeSource();
+        SnapshotStore<Long, ItemSnapshot> snapshots = new SnapshotStore<>("user_item", source);
+        SnapshotItemStore store = new SnapshotItemStore(snapshots);
+        store.add(7L, ItemType.CURRENCY, 1, 100L);
+        store.add(7L, ItemType.PROP, 2, 5L);
+        long before = snapshots.getVersioned(7L).version();
+
+        SimpleItemCatalog catalog = SimpleItemCatalog.of(
+                ItemDefine.unlimited(ItemType.CURRENCY, 1),
+                ItemDefine.unlimited(ItemType.PROP, 2));
+        UserItemService service = new UserItemService(catalog, store);
+        ItemResult result = service.reduce(ItemChangeContext.ofGenerated(7L, ItemChangeReason.CONSUME,
+                List.of(Item.of(ItemType.CURRENCY, 1, 40L),
+                        Item.of(ItemType.PROP, 2, 1L))));
+
+        assertEquals(ItemResult.SUCCESS, result);
+        assertEquals(60L, store.read(7L, ItemType.CURRENCY).get(1).longValue());
+        assertEquals(4L, store.read(7L, ItemType.PROP).get(2).longValue());
+        assertEquals("一条多类型命令只发布一次用户快照", before + 1L,
+                snapshots.getVersioned(7L).version());
+    }
+
+    @Test
     public void readOfUnknownUserIsEmpty() {
         FakeSource source = new FakeSource();
         SnapshotItemStore store = new SnapshotItemStore(new SnapshotStore<>("user_item", source));
         assertTrue(store.read(404L, ItemType.CURRENCY).isEmpty());
+    }
+
+    @Test
+    public void normalConsumeCannotGoNegative() {
+        FakeSource source = new FakeSource();
+        SnapshotItemStore store = new SnapshotItemStore(new SnapshotStore<>("user_item", source));
+        store.add(7L, ItemType.CURRENCY, 1, 5L);
+        UserItemService service = new UserItemService(
+                SimpleItemCatalog.of(ItemDefine.unlimited(ItemType.CURRENCY, 1)), store);
+
+        ItemResult result = service.reduce(ItemChangeContext.ofGenerated(7L, ItemChangeReason.CONSUME,
+                List.of(Item.of(ItemType.CURRENCY, 1, 10L))));
+
+        assertEquals(ItemResult.NOT_ENOUGH, result);
+        assertEquals("正常消耗不足时余额一个字节都不能变", 5L,
+                store.read(7L, ItemType.CURRENCY).get(1).longValue());
+    }
+
+    @Test
+    public void reclaimMayOverdrawIntoDebt() {
+        FakeSource source = new FakeSource();
+        SnapshotItemStore store = new SnapshotItemStore(new SnapshotStore<>("user_item", source));
+        store.add(7L, ItemType.CURRENCY, 1, 5L);
+        UserItemService service = new UserItemService(
+                SimpleItemCatalog.of(ItemDefine.unlimited(ItemType.CURRENCY, 1)), store);
+
+        ItemResult result = service.reduce(ItemChangeContext.ofGenerated(7L, ItemChangeReason.RECLAIM,
+                List.of(Item.of(ItemType.CURRENCY, 1, 8L))));
+
+        assertEquals("追缴必须能扣下去（欠款语义）", ItemResult.SUCCESS, result);
+        assertEquals("余额变成负数就是欠款", -3L,
+                store.read(7L, ItemType.CURRENCY).get(1).longValue());
+    }
+
+    @Test
+    public void applyDeltasOverdraftIsExplicit() {
+        FakeSource source = new FakeSource();
+        SnapshotItemStore store = new SnapshotItemStore(new SnapshotStore<>("user_item", source));
+        store.add(7L, ItemType.CURRENCY, 1, 5L);
+        Map<ItemType, Map<Integer, Long>> deltas = Map.of(ItemType.CURRENCY, Map.of(1, -8L));
+
+        assertFalse("不允许透支时整批不写", store.applyDeltas(7L, deltas));
+        assertEquals(5L, store.read(7L, ItemType.CURRENCY).get(1).longValue());
+
+        assertTrue("显式允许透支才扣成负数", store.applyDeltas(7L, deltas, true));
+        assertEquals(-3L, store.read(7L, ItemType.CURRENCY).get(1).longValue());
     }
 
     /** 内存里的 {@code user_item}：key 是 userId，值是 defineId → amount。 */

@@ -181,10 +181,15 @@ main ERROR appender RollingFile has no parameter that matches element ThresholdF
 > 同一实例仍由 `StartAttemptGate` 限制为只能尝试启动一次，端口冲突由传输层真实 `bind()` 报告。
 > 同目录多实例会覆盖固定名称的状态文件，这两个文件不是实例注册表。
 > 引擎侧 49 条相关用例、mainserver 的 `ServerLauncherEngineConfigTest` +
-> `EngineLifecycleBridgeTest` 共 11 条曾通过，`ops-toolkit` 主源码也曾编译通过。
-> **未完成的验证**：`ServerLauncherProbe → LAUNCHER_OK` 未跑 —— 当前工作区缺少
-> `ops.properties` / `proto_desc_set` / `proto_mapping`，且随后其他批次的并行改动使
-> `mainserver` 出现与本次无关的编译错误；待这些条件恢复后补跑。
+> `EngineLifecycleBridgeTest` 共 11 条通过，`mainserver` 433 个主源文件与 `ops-toolkit` 主源码编译通过。
+> **端到端验证（2026-12-12 21:35）**：`ServerLauncherProbe` 返回 **`LAUNCHER_OK`**，
+> `LAUNCHER_LOGIN resultConst=1 userId=180001001`、管理命令 / placement / reload / kick / shutdown
+> 均成功，`PORT_CLOSED true`、`INFRA_INIT_COMPLETED 1`、`INFRA_DESTROY_COMPLETED 1`；
+> 临时工作区写出 `port.txt=60431`、`pid.txt`，且没有 `.engine.lock`。
+> 本次未提供 `--handshake-ds`，配置握手用例按设计跳过；跨进程踢人参数也未启用。
+> 为跑真实登录，临时配置副本打开了 `EnableBackdoor`，并向本地 `user_z18` 补建了幂等的
+> `db/schema/90-external/user.schema.sql` 登录表（只建表，未删数据、未改仓库配置）。
+> 日志中仍有与本任务无关的 `userlog` 区段及 `ZoneManager` NPE，未在本轮处理。
 > 以下保留改造前的分析，作为历史背景。
 
 原位置：`engine/src/main/java/com/zyd/game/engine/core/AvoidMultipleStartup.java`（已删除）
@@ -238,6 +243,6 @@ main ERROR appender RollingFile has no parameter that matches element ThresholdF
 ## 9. 下一步建议顺序
 
 1. 先跑 §4 的命令确认 22 条用例仍绿（换 IDE 后环境可能有差异）。
-2. ~~做 §7.1 的 `AvoidMultipleStartup` 重构~~（已于 2026-12-12 完成；待补 `ServerLauncherProbe` 端到端验证）。
+2. ~~做 §7.1 的 `AvoidMultipleStartup` 重构~~（已于 2026-12-12 完成，含 `ServerLauncherProbe → LAUNCHER_OK` 端到端验证）。
 3. 定 §7.2 的 `behaviorLog` 写入规范，再动代码。
 4. 若需要长期维护本文，再登记进 `plan-status.md`。

@@ -77,7 +77,6 @@ public class ActorPublicApiSurfaceTest {
 			"ActorIdleTimeoutPolicy",
 			"ActorLifecyclePolicy",
 			"ActorLifecyclePreset",
-			"ActorRecycleTriggerPreset",
 			"ActorSubjectOfflinePolicy",
 			 // —— 运行时核心：关服门面是我在本模块新增的，单独列出来
 			"ActorRuntimeControl",

@@ -8,6 +8,7 @@ import com.zyd.game.gameserver.id.IdGeneratorProvider;
 import com.zyd.game.gameserver.log.MainLogger;
 import com.zyd.game.gameserver.user.AccountDAO;
 import com.zyd.game.gameserver.user.ChannelDAO;
+import com.zyd.game.gameserver.user.idcard.IdCardUtil;
 import com.zyd.game.rpc.account.AccountCalls;
 import com.zyd.game.rpc.account.AccountContract;
 import com.zyd.game.rpc.account.AccountResolveReply;
@@ -91,7 +92,7 @@ public final class PeerAccountResolveOperation {
             }
             Long existing = ChannelDAO.instance.getAccountId(request.channelId(), request.thirdAccount());
             if (existing != null) {
-                return new AccountResolveReply(existing, false);
+                return existingAccount(existing, request);
             }
             long accountId = IdGeneratorProvider.instance
                     .getDbIdGenerator(IdGeneratorNames.ACCOUNT_ID_GENERATOR).nextId();
@@ -103,16 +104,46 @@ public final class PeerAccountResolveOperation {
                 if (winner == null) {
                     // 主键冲突却读不到：不能猜，交给上层重试。
                     throw new IllegalStateException("渠道映射写入被拒（已存在），但回读不到：channelId="
-                            + request.channelId() + " thirdAccount=" + request.thirdAccount());
+                            + request.channelId());
                 }
-                return new AccountResolveReply(winner, false);
+                return existingAccount(winner, request);
             }
-            AccountDAO.insertAccount(AccountDAO.router(), accountId, null, 0, request.channelId(),
-                    request.thirdAccount(), "");
+            boolean created = ensureAccountRows(accountId, request);
+            MainLogger.userLog.info("<PeerAccountResolveOperation> 解析账号完成：accountId={} channelId={} created={}",
+                    accountId, request.channelId(), created);
+            return reply(accountId, created);
+        }
+
+        private static AccountResolveReply existingAccount(long accountId, AccountResolveRequest request) {
+            // 上一次可能在渠道映射提交后、账号主体写入前失败；幂等补齐，不能把它当完整老账号。
+            // created 仍为 false：渠道映射此前已存在，firstLogin 表示首次渠道注册而非本次补行。
+            ensureAccountRows(accountId, request);
+            return reply(accountId, false);
+        }
+
+        /** @return 账号主体是否本次创建；accountdata 始终幂等补齐。 */
+        private static boolean ensureAccountRows(long accountId, AccountResolveRequest request) {
+            boolean created = AccountDAO.selectAccount(AccountDAO.router(), accountId) == null;
+            if (created) {
+                if (request == null) {
+                    throw new IllegalStateException("渠道映射指向缺失的账号主体，缺少原渠道身份，拒绝猜测补建：accountId="
+                            + accountId);
+                }
+                AccountDAO.insertAccount(AccountDAO.router(), accountId, null, 0, request.channelId(),
+                        request.thirdAccount(), "");
+                if (AccountDAO.selectAccount(AccountDAO.router(), accountId) == null) {
+                    throw new IllegalStateException("账号主体写入后仍读取不到：accountId=" + accountId);
+                }
+            }
             AccountDAO.insertAccountData(AccountDAO.router(), accountId);
-            MainLogger.userLog.info("<PeerAccountResolveOperation> 新建账号：accountId={} channelId={}",
-                    accountId, request.channelId());
-            return new AccountResolveReply(accountId, true);
+            return created;
+        }
+
+        private static AccountResolveReply reply(long accountId, boolean created) {
+            String idCard = AccountDAO.selectIdCard(AccountDAO.router(), accountId);
+            boolean hadAuth = IdCardUtil.isIdCardRight(idCard);
+            boolean adult = hadAuth && IdCardUtil.isAdult(new java.util.Date(), idCard);
+            return new AccountResolveReply(accountId, created, hadAuth, adult);
         }
     }
 }

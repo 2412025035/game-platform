@@ -1809,7 +1809,7 @@ public final class RunOwnEngineBaseline {
      * @param deniedAcquires      拿不到模块额度被挡回去的次数（累计）；&gt;0 说明额度不够
      * @param registered          该模块是否已登记（未登记时其余字段无意义）
      * @param permit              生效的模块额度；未登记时为 -1
-     * @param permitSource        额度来源（{@code override(<Module>)} / {@code default(Common)}）
+     * @param permitSource        cap 来源（{@code code(<constructor>)} / {@code config(<Type>)}）
      * @param peakInFlight        本区间内该模块用到的最高在管数（额度该配多大的直接依据）
      */
     private record LaneStats(long rejectedSubmissions, long deniedAcquires, boolean registered,

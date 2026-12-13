@@ -56,13 +56,35 @@ public class ActorRuntimeConfigTest {
         ActorRuntimeConfig config = ActorRuntimeConfig.parse(stream(document(
                 "<Type name=\"hot_type\" cap=\"7\"/>")));
 
-        assertEquals(64, config.laneConfig(ActorLane.CRITICAL).maxConcurrentTasks());
-        assertEquals(32, config.laneConfig(ActorLane.NORMAL).windowFactorOverride());
+        assertEquals(64, config.laneConfig(ActorLane.CRITICAL).explicitWindow());
+        assertEquals(32, config.laneConfig(ActorLane.NORMAL).windowFactor());
         assertEquals(7, config.typeCap("hot_type").getAsInt());
         assertTrue("没有声明的类型 cap 必须为空（共享 lane 窗口，不是 0）",
                 config.typeCap("no_such_type").isEmpty());
         assertEquals("config(<Type>)", config.typePermitSource("hot_type"));
         assertEquals("lane", config.typePermitSource("no_such_type"));
+    }
+
+    @Test
+    public void typeCapResolutionUsesConfigOnlyWhenCodeDoesNotDeclareIt() throws Exception {
+        ActorRuntimeConfig config = ActorRuntimeConfig.parse(stream(document(
+                "<Type name=\"configured_only\" cap=\"7\"/>"
+                        + "<Type name=\"code_and_config\" cap=\"8\"/>")));
+
+        ActorTypeEntry.CapResolution configured =
+                ActorTypeEntry.resolveCap("configured_only", 0, config);
+        assertEquals(7, configured.cap());
+        assertEquals("config(<Type>)", configured.source());
+
+        ActorTypeEntry.CapResolution code =
+                ActorTypeEntry.resolveCap("code_and_config", 3, config);
+        assertEquals(3, code.cap());
+        assertEquals("code(<constructor>)", code.source());
+
+        ActorTypeEntry.CapResolution shared =
+                ActorTypeEntry.resolveCap("no_cap", 0, config);
+        assertEquals(0, shared.cap());
+        assertEquals("lane", shared.source());
     }
 
     /**
@@ -174,7 +196,7 @@ public class ActorRuntimeConfigTest {
         for (ActorLane lane : ActorLane.registered()) {
             ActorRuntimeConfig.LaneConfig laneConfig = config.laneConfig(lane);
             assertTrue("默认配置必须给每个已登记 lane 声明窗口来源: " + lane,
-                    laneConfig.maxConcurrentTasks() > 0 || laneConfig.windowFactorOverride() > 0);
+                    laneConfig.explicitWindow() > 0 || laneConfig.windowFactor() > 0);
         }
         assertTrue("发布的默认配置里不能带 <Type>：它必须对应一个已登记类型，"
                         + "否则消费方照默认值启动就会因为「未匹配的 <Type>」直接失败。实际="

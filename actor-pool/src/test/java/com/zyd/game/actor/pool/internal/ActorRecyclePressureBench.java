@@ -4,7 +4,6 @@ import com.zyd.game.actor.pool.ActorIdleTimeoutPolicy;
 import com.zyd.game.actor.pool.ActorLifecyclePolicy;
 import com.zyd.game.actor.pool.ActorMailboxConfig;
 import com.zyd.game.actor.pool.ActorRecycleStats;
-import com.zyd.game.actor.pool.ActorRecycleTriggerPreset;
 import com.zyd.game.actor.pool.ActorRuntimeStats;
 import com.zyd.game.actor.pool.ActorTask;
 

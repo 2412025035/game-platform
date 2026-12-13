@@ -126,6 +126,40 @@ public class JedisRedisNodeTest {
     }
 
     @Test
+    public void atomicCasAndGetDelWorkOnRealRedis() {
+        String endpoint = System.getProperty("platform.redis.endpoint");
+        Assume.assumeTrue("需要真实 Redis 验证 Lua；用 -Dplatform.redis.endpoint=host:port", endpoint != null);
+        int colon = endpoint.lastIndexOf(':');
+        Assume.assumeTrue(colon > 0);
+        RedisNode node = new JedisRedisNode("real_redis_atomic_test",
+                poolFor(endpoint.substring(0, colon), Integer.parseInt(endpoint.substring(colon + 1))));
+        String key = KEY_PREFIX + "cas";
+        String secondary = KEY_PREFIX + "cas_st";
+        try {
+            node.del(key);
+            node.del(secondary);
+            assertTrue(node.compareAndSet(key, null, "first", 60));
+            org.junit.Assert.assertFalse(node.compareAndSet(key, null, "second", 60));
+            assertTrue(node.compareAndSet(key, "first", "current", 60));
+            assertEquals("current", node.get(key));
+            assertEquals("current", node.getDel(key));
+            assertNull(node.get(key));
+            // getDel 已删除 current；重新写入后验证条件删除不会误删其它 token。
+            node.setex(key, "current", 60);
+            node.set(secondary, "fact");
+            org.junit.Assert.assertFalse(node.compareAndDeleteBoth(key, secondary, "old"));
+            assertEquals("fact", node.get(secondary));
+            assertTrue(node.compareAndDeleteBoth(key, secondary, "current"));
+            assertNull(node.get(key));
+            assertNull(node.get(secondary));
+        } finally {
+            node.del(key);
+            node.del(secondary);
+            node.close();
+        }
+    }
+
+    @Test
     public void msetRejectsEmptyMap() {
         try (RespServerDouble server = RespServerDouble.start()) {
             RedisNode node = new JedisRedisNode("resp_double_mset_empty", poolFor("127.0.0.1", server.port()));

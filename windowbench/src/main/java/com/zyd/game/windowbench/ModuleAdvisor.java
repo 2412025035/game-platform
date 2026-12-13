@@ -7,11 +7,11 @@ import java.util.Locale;
 
 /**
  * 由“逐额度实测”推出<b>每个模块该拿多少并发额度</b>，并给出可直接粘贴进
- * {@code actor_runtime.xml} 的 {@code <Module>} 片段。
+ * {@code actor_runtime.xml} 的 {@code <Type cap>} 片段。
  *
  * <h2>为什么需要它</h2>
- * 框架给了两道闸门（并发窗口、每模块额度），但“每个模块各拿多少”过去只能靠平均分：
- * {@code Common.moduleMaxConcurrentTasks} 是一个全局值，三个模块一律拿到同一个数。
+ * 框架提供 lane 窗口与可选的类型 cap。本工具按历史习惯仍以“模块”称呼被测 actorType，
+ * 给出每个类型的 cap 建议；未声明 cap 的类型共享 lane 窗口，不参与 cap 预算求和。
  * 而模块之间的运行特征差别很大 —— 高频极短的消息要的是“额度”（同时有几条在跑），
  * 低频含 DB/RMI 往返的消息要的是“等待时间 × 频率”。用同一个数字配它们，
  * 结果必然是“有的模块在排队、有的模块在浪费额度”。
@@ -318,7 +318,7 @@ public final class ModuleAdvisor {
         }
 
         /**
-         * 可直接粘贴进 {@code actor_runtime.xml} 的 {@code <Module>} 片段。
+         * 可直接粘贴进 {@code actor_runtime.xml} 的 {@code <Type cap>} 片段。
          * <p>
          * 写的是<b>分配后</b>的额度（不是需求量）：配置要能直接生效，而不是"贴上去之后还得自己算"。
          * 被削减的模块会在注释里写明原因，避免以后有人看到数字比建议表小就以为是笔误。
@@ -337,8 +337,8 @@ public final class ModuleAdvisor {
             for (Advice advice : advices()) {
                 Allocation entry = allocationOf(advice.module());
                 int granted = entry == null ? advice.recommendedPermit() : entry.granted();
-                sb.append("<Module name=\"").append(advice.module())
-                        .append("\" maxConcurrentTasks=\"").append(granted).append("\"/>")
+                sb.append("<Type name=\"").append(advice.module())
+                        .append("\" cap=\"").append(granted).append("\"/>")
                         .append("    <!-- λ=").append(advice.targetQps()).append("，")
                         .append(advice.loadNature()).append("，").append(advice.protection());
                 if (entry != null && entry.cut()) {

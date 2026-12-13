@@ -1,0 +1,56 @@
+package com.zyd.game.loginserver.api;
+
+import java.util.Map;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.server.ResponseStatusException;
+
+/** 统一错误体：稳定 reason + 可展示消息，不回显请求内容或内部异常。 */
+@RestControllerAdvice
+public class ApiExceptionHandler {
+
+    @ExceptionHandler(ResponseStatusException.class)
+    public ResponseEntity<Map<String, String>> handleStatus(ResponseStatusException error) {
+        HttpStatus status = HttpStatus.resolve(error.getStatusCode().value());
+        String reason = error.getReason() == null || error.getReason().isBlank()
+                ? (status == null ? "REQUEST_REJECTED" : status.name()) : error.getReason();
+        String code = status == null ? "REQUEST_REJECTED" : status.name();
+        // 区服拒绝的 reason 本身是稳定机器码；其余对外消息保持简短、无异常栈。
+        String message = switch (reason) {
+            case "ZONE_NOT_FOUND", "ZONE_CLOSED", "ZONE_FULL", "ZONE_MIGRATING", "ZONE_DISABLED" -> reason;
+            default -> safeMessage(status, reason);
+        };
+        return ResponseEntity.status(error.getStatusCode()).body(Map.of("reason", reason, "message", message,
+                "code", code));
+    }
+
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<Map<String, String>> handleUnreadable(HttpMessageNotReadableException error) {
+        return ResponseEntity.badRequest().body(Map.of("reason", "INVALID_REQUEST",
+                "message", "请求 JSON 非法、字段未知或类型错误", "code", "BAD_REQUEST"));
+    }
+
+    @ExceptionHandler(Exception.class)
+    public ResponseEntity<Map<String, String>> handleUnexpected(Exception error) {
+        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(Map.of("reason", "INTERNAL_ERROR",
+                "message", "服务内部错误", "code", "INTERNAL_SERVER_ERROR"));
+    }
+
+    private static String safeMessage(HttpStatus status, String fallback) {
+        if (status == null) {
+            return "请求被拒绝";
+        }
+        return switch (status) {
+            case UNAUTHORIZED -> "身份凭证无效或已过期";
+            case TOO_MANY_REQUESTS -> "请求过于频繁，请稍后再试";
+            case SERVICE_UNAVAILABLE -> fallback;
+            case CONFLICT -> fallback;
+            case BAD_REQUEST -> fallback;
+            default -> "请求未完成";
+        };
+    }
+}

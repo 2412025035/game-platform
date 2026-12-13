@@ -1,0 +1,55 @@
+# 复制为 conf/application.yml 后由 bin/login.sh|bat 加载。
+# 公网部署必须位于 TLS 反向代理之后；只有受信代理才能打开 trust-forwarded-for。
+server:
+  address: ${LOGIN_BIND_ADDRESS:127.0.0.1}
+  port: ${LOGIN_PORT:17100}
+  shutdown: graceful
+
+spring:
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+
+login:
+  session:
+    ttl-seconds: ${LOGIN_SESSION_TTL_SECONDS:86400}
+  redis:
+    name: session
+    host: ${LOGIN_REDIS_HOST:127.0.0.1}
+    port: ${LOGIN_REDIS_PORT:6379}
+    maxTotal: 16
+    maxIdle: 8
+    maxWaitMillis: 2000
+    connectionTimeoutMs: 2000
+    soTimeoutMs: 2000
+  resource:
+    url: ${LOGIN_RESOURCE_URL:}
+    user: ${LOGIN_RESOURCE_USER:}
+    password: ${LOGIN_RESOURCE_PASSWORD:}
+    driver: org.mariadb.jdbc.Driver
+    refreshMs: 60000
+  zones: []
+  account:
+    # mainserver 的 peer 地址；与 loginserver 必须同批升级（RPC v2）。
+    peer: ${LOGIN_ACCOUNT_PEER:}
+    token: ${LOGIN_ACCOUNT_TOKEN:}
+    deadlineMs: 2000
+  channel:
+    platforms: {}
+    # sdk:
+    #   url: https://channel.example/verify
+    #   connectTimeoutMs: 2000
+    #   readTimeoutMs: 5000
+  rateLimit:
+    enabled: ${LOGIN_RATE_LIMIT_ENABLED:true}
+    permitsPerSecond: ${LOGIN_RATE_LIMIT_PER_SECOND:20}
+    maxClients: 10000
+    trustForwardedFor: ${LOGIN_RATE_LIMIT_TRUST_XFF:false}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never

@@ -51,6 +51,54 @@ final class JedisRedisNode implements RedisNode {
     }
 
     @Override
+    public String setex(String key, String value, int seconds) {
+        if (seconds <= 0) {
+            throw new IllegalArgumentException("TTL 必须为正（秒）：" + seconds);
+        }
+        try (Jedis jedis = borrow()) {
+            return jedis.setex(key, seconds, value);
+        }
+    }
+
+    @Override
+    public String getDel(String key) {
+        try (Jedis jedis = borrow()) {
+            Object result = jedis.eval(
+                    "local v=redis.call('GET',KEYS[1]); if v then redis.call('DEL',KEYS[1]) end; return v",
+                    1, key);
+            return result == null ? null : result.toString();
+        }
+    }
+
+    @Override
+    public boolean compareAndSet(String key, String expected, String newValue, int ttlSeconds) {
+        if (ttlSeconds <= 0) {
+            throw new IllegalArgumentException("TTL 必须为正（秒）：" + ttlSeconds);
+        }
+        // ARGV[1]=1 表示比较 expected；为 0 表示仅当键不存在。
+        String script = "local v=redis.call('GET',KEYS[1]); "
+                + "if ARGV[1]=='0' then if v then return 0 end "
+                + "elseif v~=ARGV[2] then return 0 end; "
+                + "redis.call('SET',KEYS[1],ARGV[3],'EX',ARGV[4]); return 1";
+        try (Jedis jedis = borrow()) {
+            Object result = jedis.eval(script, 1, key,
+                    expected == null ? "0" : "1", expected == null ? "" : expected,
+                    newValue, Integer.toString(ttlSeconds));
+            return Long.valueOf(1L).equals(result);
+        }
+    }
+
+    @Override
+    public boolean compareAndDeleteBoth(String primaryKey, String secondaryKey, String expected) {
+        String script = "if redis.call('GET',KEYS[1])~=ARGV[1] then return 0 end; "
+                + "redis.call('DEL',KEYS[1],KEYS[2]); return 1";
+        try (Jedis jedis = borrow()) {
+            Object result = jedis.eval(script, 2, primaryKey, secondaryKey, expected);
+            return Long.valueOf(1L).equals(result);
+        }
+    }
+
+    @Override
     public Long del(String key) {
         try (Jedis jedis = borrow()) {
             return jedis.del(key);

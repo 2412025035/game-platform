@@ -73,6 +73,24 @@ public class UserItemServiceStorageModeTest {
             amounts.put(key(type, defineId), amount);
         }
 
+        @Override
+        public boolean applyDeltas(long userId, Map<ItemType, Map<Integer, Long>> deltas,
+                                   boolean allowOverdraft) {
+            for (Map.Entry<ItemType, Map<Integer, Long>> byType : deltas.entrySet()) {
+                for (Map.Entry<Integer, Long> entry : byType.getValue().entrySet()) {
+                    long current = amounts.getOrDefault(key(byType.getKey(), entry.getKey()), 0L);
+                    if (!allowOverdraft && entry.getValue() < 0 && current < -entry.getValue()) {
+                        return false;
+                    }
+                }
+            }
+            deltas.forEach((type, byType) -> byType.forEach((defineId, delta) -> {
+                writes.add((delta > 0 ? "add " : "subtract ") + key(type, defineId) + "x" + Math.abs(delta));
+                amounts.merge(key(type, defineId), delta, Long::sum);
+            }));
+            return true;
+        }
+
         long amount(ItemType type, int defineId) {
             return amounts.getOrDefault(key(type, defineId), 0L);
         }
@@ -226,6 +244,31 @@ public class UserItemServiceStorageModeTest {
         assertTrue(audit.recorded.isEmpty());
         assertTrue(records.records.isEmpty());
         assertEquals(5L, balance.amount(ItemType.CURRENCY, 2));
+    }
+
+    @Test
+    public void 追缴可以扣成负数并记命令() {
+        balance.put(ItemType.CURRENCY, 2, 5L);
+        ItemChangeContext context = ItemChangeContext.ofGenerated(7L, ItemChangeReason.RECLAIM,
+                List.of(Item.of(ItemType.CURRENCY, 2, 8)));
+
+        assertEquals("追缴必须能扣下去", ItemResult.SUCCESS, service.reduce(context));
+
+        assertEquals("扣成负数 = 欠款", -3L, balance.amount(ItemType.CURRENCY, 2));
+        assertEquals("追缴也是正常命令：判重记录必须落", 1, records.records.size());
+        assertEquals("负数可解释：流水里有这条 -8", -8L,
+                audit.recorded.values().iterator().next().deltas().get(0).delta());
+    }
+
+    @Test
+    public void 正常消耗不允许透支() {
+        balance.put(ItemType.CURRENCY, 2, 5L);
+        ItemChangeContext context = ItemChangeContext.ofGenerated(7L, ItemChangeReason.CONSUME,
+                List.of(Item.of(ItemType.CURRENCY, 2, 8)));
+
+        assertEquals(ItemResult.NOT_ENOUGH, service.reduce(context));
+        assertEquals("正常消耗不足时余额不能变", 5L, balance.amount(ItemType.CURRENCY, 2));
+        assertTrue(records.records.isEmpty());
     }
 
     @Test

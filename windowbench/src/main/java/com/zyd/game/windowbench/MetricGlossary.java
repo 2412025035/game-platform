@@ -62,7 +62,7 @@ public final class MetricGlossary {
                     "邮箱打满后提交被拒绝（或被丢弃）的次数。",
                     "正常水位必须是 0。>0 说明提交速率已超过消费能力，此时测的是“被拒绝的负载”。"),
             new Entry("profile", "档位",
-                    "被测模块的 ActorLane（GLOBAL / SWORN …）。",
+                    "被测类型的 ActorLane（CRITICAL / NORMAL / BEST_EFFORT；旧结果里的 GLOBAL/SWORN 分别对应 NORMAL/CRITICAL）。",
                     "不同档位窗口独立，数字不可混在一张表里比较。"),
             new Entry("adapter", "负载来源",
                     "内置模拟负载，或真实业务适配器类名。",
@@ -326,7 +326,7 @@ public final class MetricGlossary {
                 "Number of submissions rejected (or dropped) after the mailbox filled up.",
                 "The normal level must be 0. Above 0 means the submission rate exceeds consumption, so what was measured is the rejected load.");
         en(map, "profile", "Profile",
-                "ActorLane of the measured module (GLOBAL / SWORN ...).",
+                "ActorLane of the measured type (CRITICAL / NORMAL / BEST_EFFORT; legacy GLOBAL/SWORN map to NORMAL/CRITICAL).",
                 "Windows differ per profile; numbers must not be compared in one table.");
         en(map, "adapter", "Load source",
                 "Built-in simulated load, or the real business adapter class name.",

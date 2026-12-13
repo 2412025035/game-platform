@@ -10,10 +10,12 @@ import com.zyd.game.gameserver.log.MainLogger;
 import com.zyd.game.gameserver.peer.PeerOperations;
 import com.zyd.game.gameserver.user.AccountDAO;
 import com.zyd.game.gameserver.user.UserDAO;
+import com.zyd.game.gameserver.user.UserData;
+import com.zyd.game.gameserver.zone.LocalEndpoint;
 import com.zyd.game.gameserver.zone.Zone;
-import com.zyd.game.gameserver.zone.ZoneService;
 import com.zyd.game.rpc.account.AccountCalls;
 import com.zyd.game.rpc.account.UserResolveContract;
+import com.zyd.game.rpc.account.UserResolveOutcome;
 import com.zyd.game.rpc.account.UserResolveReply;
 import com.zyd.game.rpc.account.UserResolveRequest;
 import com.zyd.game.rpc.peer.PeerCallHandler;
@@ -21,34 +23,18 @@ import com.zyd.game.rpc.peer.PeerCallRejectedException;
 import com.zyd.game.rpc.peer.contract.PeerBindings;
 
 /**
- * <b>入站操作 {@code user.resolveOrCreate}</b>：{@code (accountId, zoneId)} → {@code userId}。
+ * 入站操作 {@code user.resolveOrCreate}：账号 + 请求区服 → 真实用户与有效连接地址。
  *
- * <h2>为什么在 login 包里</h2>
- * 建号的区号确认（{@link UserIdZoneConfirmation}）与发号（{@link ZoneUserIdAllocator}）
- * 已经在这里，而且它们正是「请求区服」与「注册区服」不一致时的判定规则。
- * 在别处重写一遍就会得到第二套规则。
- *
- * <h2>合服重定向</h2>
- * 请求的 {@code zoneId} 可能已被合掉：先查本进程活着的区服，查不到再问
- * {@link ZoneService#resolveZoneIdAfterMerge(int)}。应答里带<b>有效</b> zoneId，
- * 客户端必须按它连接（网关据此签发会话与位置）。
- *
- * <h2>并发的建号</h2>
- * {@code account2zone} 的主键 {@code (AccountId, ZoneId)} 是唯一性来源：
- * 插入失败说明别的实例刚建过，此时<b>回读并返回已有号</b>，而不是继续写 userdata
- * （否则会留下一条没有 mapping 的用户行）。
- *
- * <p><b>并发</b>：无状态；唯一性由存储保证。
+ * <p>区服解析与准入复用 {@link LoginZoneAccess}；唯一键 {@code account2zone} 负责并发建号裁决。
+ * 应答中的 zoneId/hostPort 永远是当前可连接的有效区，原始注册区号只用于校验 userId 前缀。
  */
 public final class PeerUserResolveOperation {
 
-    /** 操作名（由契约推导）。 */
     public static final String OPERATION = AccountCalls.OPERATION_USER;
 
     private PeerUserResolveOperation() {
     }
 
-    /** 登记入站操作。<b>必须在 {@code PeerService} 启动之前调</b>。 */
     public static void register(String expectedToken) {
         for (Map.Entry<String, PeerCallHandler> entry : bind(expectedToken).entrySet()) {
             PeerOperations.register(entry.getKey(), entry.getValue());
@@ -76,7 +62,6 @@ public final class PeerUserResolveOperation {
         return guarded;
     }
 
-    /** 契约实现（包内可见，用例可构造）。 */
     static final class ResolveService implements UserResolveContract {
 
         @Override
@@ -87,14 +72,18 @@ public final class PeerUserResolveOperation {
             if (request.accountId() <= 0) {
                 throw new PeerCallRejectedException("BAD_REQUEST", "accountId 必须为正：" + request.accountId());
             }
-            Zone zone = resolveZone(request.zoneId());
+            LoginZoneAccess.Result access = LoginZoneAccess.resolveAndCheck(request.zoneId());
+            if (!access.allowed()) {
+                return UserResolveReply.rejected(access.rejection());
+            }
+            Zone zone = access.zone();
             int validZoneId = zone.getZoneId();
             List<Integer> unitZoneIds = zone.getZoneUnit().getResourceConfig().getZoneIdList();
 
             List<AccountDAO.ZoneIdUserId> existing = AccountDAO.selectZoneIdUserIdByAccountZone(
                     AccountDAO.router(), request.accountId(), unitZoneIds);
             if (!Collects.isEmpty(existing)) {
-                return reuse(existing, validZoneId, zone);
+                return reuse(existing, validZoneId, zone, request.accountId());
             }
 
             int originZoneId = UserIdZoneConfirmation.confirmCreationZone(validZoneId, unitZoneIds);
@@ -102,48 +91,54 @@ public final class PeerUserResolveOperation {
             try {
                 AccountDAO.insertAccount2Zone(AccountDAO.router(), request.accountId(), originZoneId, newUserId);
             } catch (RuntimeException conflict) {
-                // 竞争失败：另一个实例刚建过。回读，不写 userdata（否则留下无 mapping 的用户行）。
                 List<AccountDAO.ZoneIdUserId> winner = AccountDAO.selectZoneIdUserIdByAccountZone(
                         AccountDAO.router(), request.accountId(), unitZoneIds);
                 if (Collects.isEmpty(winner)) {
                     throw conflict;
                 }
-                return reuse(winner, validZoneId, zone);
+                return reuse(winner, validZoneId, zone, request.accountId());
             }
-            UserDAO.insertUserData(UserDAO.userDataCatalog(), newUserId, request.accountId(), originZoneId);
+            insertMissingUserData(request.accountId(), originZoneId, newUserId);
             MainLogger.userLog.info("<PeerUserResolveOperation> 新建角色：accountId={} zoneId={} userId={}",
                     request.accountId(), originZoneId, newUserId);
-            return new UserResolveReply(newUserId, true, originZoneId, zone.getZoneUnitId());
+            return ok(newUserId, true, zone);
         }
 
         private static UserResolveReply reuse(List<AccountDAO.ZoneIdUserId> existing, int requestedZoneId,
-                                              Zone zone) {
+                                              Zone zone, long accountId) {
             AccountDAO.ZoneIdUserId chosen = existing.stream()
                     .filter(zu -> zu.zoneId == requestedZoneId)
                     .findFirst()
                     .orElse(existing.get(0));
             List<Integer> unitZoneIds = zone.getZoneUnit().getResourceConfig().getZoneIdList();
             long userId = UserIdZoneConfirmation.confirmExisting(chosen.userId, chosen.zoneId, unitZoneIds);
+            UserData userData = UserDAO.selectUserData(UserDAO.userDataCatalog(), userId);
+            if (userData == null) {
+                // 这是 mapping 已提交、userdata 未提交的可恢复窗口。只补同一个 userId 的空角色行；
+                // 如果行其实存在但读取异常，异常会向上抛出，不会走到这里。
+                insertMissingUserData(accountId, chosen.zoneId, userId);
+                MainLogger.userLog.warn("<PeerUserResolveOperation> 补齐缺失的 userdata：accountId={} zoneId={} userId={}",
+                        accountId, chosen.zoneId, userId);
+            } else if (userData.getAccountId() != accountId || userData.getZoneId() != chosen.zoneId) {
+                throw new IllegalStateException("userdata 与 account2zone 不一致：userId=" + userId
+                        + " mappingAccount=" + accountId + " dataAccount=" + userData.getAccountId()
+                        + " mappingZone=" + chosen.zoneId + " dataZone=" + userData.getZoneId());
+            }
             if (chosen.zoneId != requestedZoneId) {
                 MainLogger.userLog.info("<PeerUserResolveOperation> 复用已有角色：请求 zoneId={} 但注册区号={}"
                         + " userId={}（同单元内以注册区为准）", requestedZoneId, chosen.zoneId, userId);
             }
-            return new UserResolveReply(userId, false, chosen.zoneId, zone.getZoneUnitId());
+            return ok(userId, false, zone);
         }
 
-        /** 请求区服 → 本进程活着的区服（含合服重定向）。 */
-        private static Zone resolveZone(int requestedZoneId) {
-            Zone zone = ZoneService.instance.getZone(requestedZoneId);
-            if (zone != null) {
-                return zone;
-            }
-            Integer redirected = ZoneService.instance.resolveZoneIdAfterMerge(requestedZoneId);
-            Zone target = redirected == null ? null : ZoneService.instance.getZone(redirected);
-            if (target == null) {
-                throw new PeerCallRejectedException("ZONE_NOT_FOUND",
-                        "区服 " + requestedZoneId + " 在本进程没有活着区服，也不是可重定向的合服老区号");
-            }
-            return target;
+        private static void insertMissingUserData(long accountId, int originZoneId, long userId) {
+            // INSERT IGNORE：并发恢复同一个 mapping 时只有一个写入；已存在的角色内容绝不覆盖。
+            UserDAO.insertUserDataIgnore(UserDAO.userDataCatalog(), userId, accountId, originZoneId);
+        }
+
+        private static UserResolveReply ok(long userId, boolean created, Zone zone) {
+            return UserResolveReply.ok(userId, created, zone.getZoneId(), zone.getZoneUnitId(),
+                    LocalEndpoint.hostPort());
         }
     }
 }

@@ -90,7 +90,7 @@ public class PeerItemExchangeOperationTest {
         assertEquals(ItemExchangeReply.OUTCOME_NOT_ENOUGH, reply.outcome());
         assertEquals(ItemResult.NOT_ENOUGH.name(), reply.deductResult());
         assertNull(reply.grantResult());
-        assertTrue(reply.message().contains("没有扣减或发放"));
+        assertTrue(reply.message().contains("不会留下半批"));
         assertEquals(50L, store.amount(ItemType.CURRENCY, 1));
         assertEquals(0, store.writeCount());
         assertEquals(0, records.size());

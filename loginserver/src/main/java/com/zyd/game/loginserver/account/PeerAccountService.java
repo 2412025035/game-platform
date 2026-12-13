@@ -63,33 +63,37 @@ public final class PeerAccountService implements AccountService, IdCardService {
     }
 
     @Override
-    public long resolveOrCreateAccount(String platform, int channelId, String thirdAccount) {
+    public AccountResolveReply resolveOrCreateAccount(String platform, int channelId, String thirdAccount) {
         byte[] request = accountCodec.encodeRequest(new Object[] {
                 new AccountResolveRequest(platform, channelId, thirdAccount)});
         PeerCallReply reply = call(AccountCalls.OPERATION_ACCOUNT, request);
-        AccountResolveReply decoded = (AccountResolveReply) accountCodec.decodeReply(reply.payload());
-        return decoded.accountId();
+        try {
+            return (AccountResolveReply) accountCodec.decodeReply(reply.payload());
+        } catch (IllegalArgumentException e) {
+            throw new IllegalStateException("账号契约应答格式非法（两端版本是否一致？）", e);
+        }
     }
 
     @Override
-    public long resolveOrCreateUser(long accountId, int zoneId) {
-        byte[] request = userCodec.encodeRequest(new Object[] {new UserResolveRequest(accountId, zoneId)});
-        PeerCallReply reply = call(AccountCalls.OPERATION_USER, request);
-        UserResolveReply decoded = (UserResolveReply) userCodec.decodeReply(reply.payload());
-        if (decoded.zoneId() != zoneId) {
-            // 合服重定向会改变有效区服，但当前接口还没有把有效值带回控制器；
-            // 静默接受会让「客户端连的是旧服」而登录看起来成功。
-            throw new IllegalStateException("用户解析返回的有效区服（" + decoded.zoneId()
-                    + "）与请求（" + zoneId + "）不同：合服重定向需要控制器改用返回值");
+    public UserResolveReply resolveOrCreateUser(UserResolveRequest request) {
+        byte[] payload = userCodec.encodeRequest(new Object[] {request});
+        PeerCallReply reply = call(AccountCalls.OPERATION_USER, payload);
+        try {
+            return (UserResolveReply) userCodec.decodeReply(reply.payload());
+        } catch (IllegalArgumentException e) {
+            throw new IllegalStateException("用户契约应答格式非法（两端版本是否一致？）", e);
         }
-        return decoded.userId();
     }
 
     @Override
     public AuthIdCardReply auth(AuthIdCardRequest request) {
         byte[] payload = authIdCardCodec.encodeRequest(new Object[] {request});
         PeerCallReply reply = call(AccountCalls.OPERATION_AUTH_ID_CARD, payload);
-        return (AuthIdCardReply) authIdCardCodec.decodeReply(reply.payload());
+        try {
+            return (AuthIdCardReply) authIdCardCodec.decodeReply(reply.payload());
+        } catch (IllegalArgumentException e) {
+            throw new IllegalStateException("实名契约应答格式非法（两端版本是否一致？）", e);
+        }
     }
 
     private PeerCallReply call(String operation, byte[] request) {

@@ -91,6 +91,36 @@ public class UserCallDispatcherTest {
     }
 
     @Test
+    public void localFailureDoesNotAbortAndPeerCanComplete() {
+        FakeCaller caller = new FakeCaller();
+        caller.replies.put("p1:1", KickOutReply.ok());
+        UserCallDispatcher dispatcher = new UserCallDispatcher((userId, prompt) -> {
+            throw new IllegalStateException("redis unavailable");
+        }, userId -> List.of("p1:1"), caller);
+
+        UserCallDispatcher.Outcome outcome = dispatcher.kickOut(2L, "提示", "req-local-fail");
+
+        assertTrue(outcome.kicked());
+        assertEquals(UserCallDispatcher.Outcome.OK, outcome.reason());
+        assertEquals(List.of("p1:1"), caller.called);
+    }
+
+    @Test
+    public void localFailureWithOnlyOfflinePeersIsFailedNotOffline() {
+        FakeCaller caller = new FakeCaller();
+        caller.replies.put("p1:1", KickOutReply.userOffline());
+        UserCallDispatcher dispatcher = new UserCallDispatcher((userId, prompt) -> {
+            throw new IllegalStateException("redis unavailable");
+        }, userId -> List.of("p1:1"), caller);
+
+        UserCallDispatcher.Outcome outcome = dispatcher.kickOut(2L, "提示", "req-local-fail");
+
+        assertFalse(outcome.kicked());
+        assertEquals(UserCallDispatcher.Outcome.FAILED, outcome.reason());
+        assertTrue(outcome.detail().contains("local FAIL"));
+    }
+
+    @Test
     public void allCandidatesOfflineReturnsUserOffline() {
         FakeLocal local = new FakeLocal();
         FakeCaller caller = new FakeCaller();

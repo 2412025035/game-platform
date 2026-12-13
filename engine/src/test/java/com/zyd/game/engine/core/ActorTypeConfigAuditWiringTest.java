@@ -15,13 +15,11 @@ import java.nio.file.Path;
 import static org.junit.Assert.*;
 
 /**
- * 守住"引擎启动末尾真的做了 actor 模块配置自检"这条接线。
+ * 守住“引擎启动末尾真的执行了 actor Type 配置校验”这条接线。
  * <p>
- * <b>为什么需要这条用例</b>：自检本身的判据（配置里有 {@code <Module>}、但没有任何模块登记）
- * 已经有纯函数用例（{@code TypePermitReporterTest.unmatchedConfiguredModulesAreDetected}），
- * 但那条用例<b>证明不了引擎会调它</b>。而默认配置下"没人调"的后果是：
- * {@code <Module name="ms_sesion">} 这种笔误一个字都不会提示 —— 覆盖不生效、额度仍用
- * {@code Common} 默认值，启动日志的 {@code source=default(Common)} 与"故意没配"逐字一样。
+ * 未匹配 {@code <Type>} 的判定已有纯函数与 Registry 用例；本类只证明完整启动链
+ * 在命令与扩展登记完成后确实调用了严格校验。未匹配项现在会使启动失败，
+ * 不再只是一条可被忽略的 WARN。
  * <p>
  * <b>为什么断言的是 {@code startupActorConfigAudit()} 而不是日志</b>：本仓库测试树没有日志捕获设施
  * （{@code slf4j-simple} 在初始化时就抓住了 {@code System.err}，事后换流无效）。
@@ -107,7 +105,7 @@ public class ActorTypeConfigAuditWiringTest {
 
     /**
      * 核心断言：完整启动成功后，自检<b>一定跑过</b>（字段非 null），
-     * 且引擎随包发布的 {@code actor/actor_runtime.xml} 里没有生效的 {@code <Module>}，
+     * 且引擎随包发布的 {@code actor/actor_runtime.xml} 里没有生效的 {@code <Type>}，
      * 所以结论必须是空表。
      */
     @Test
@@ -119,7 +117,7 @@ public class ActorTypeConfigAuditWiringTest {
         assertTrue("前置条件：引擎必须真的起来了，否则观察不到自检", engine.isRunning());
         assertNotNull("启动成功后自检必须跑过（null 表示 GameServerEngine.start() 里那行调用被删了）",
                 engine.startupActorConfigAudit());
-        assertEquals("engine 随包发布的 actor_runtime.xml 没有生效的 <Module>，自检结论必须是空表",
+        assertEquals("engine 随包发布的 actor_runtime.xml 没有生效的 <Type>，自检结论必须是空表",
                 java.util.Collections.emptyList(), engine.startupActorConfigAudit());
     }
 

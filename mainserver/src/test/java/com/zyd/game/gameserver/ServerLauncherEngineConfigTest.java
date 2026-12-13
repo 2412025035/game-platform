@@ -1,6 +1,9 @@
 package com.zyd.game.gameserver;
 
+import com.zyd.game.engine.api.extension.Extension;
+import com.zyd.game.engine.config.EngineConfig;
 import com.zyd.game.engine.config.SystemPropertyKeys;
+import com.zyd.game.engine.extension.ExtensionFactoryConfig;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Rule;
@@ -10,6 +13,7 @@ import org.junit.rules.TemporaryFolder;
 import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Paths;
+import java.util.List;
 
 import static org.junit.Assert.*;
 
@@ -121,6 +125,34 @@ public class ServerLauncherEngineConfigTest {
         assertNotNull("classpath 上没有 engine.yaml 时必须给出说明", message);
         assertTrue("要打出实际找的资源名：" + message,
                 message.contains("classpath:no-such-dir/engine.yaml"));
+    }
+
+    @Test
+    public void bundledExtensionOrderKeepsItemBeforePlacementBeforePeer() throws Throwable {
+        System.clearProperty(SystemPropertyKeys.CONFIG_PATH);
+        System.clearProperty(SystemPropertyKeys.WORKSPACE_CONFIG_PATH);
+        EngineConfig config = new EngineConfig();
+        config.execute();
+        List<ExtensionFactoryConfig.ExtensionConfig> extensions = ExtensionFactoryConfig
+                .fromYaml(config.getExtensionFactoryYaml()).extensionConfigList;
+
+        List<String> expected = List.of(
+                "com.zyd.game.gameserver.runtime.EngineRuntimeExtension",
+                "com.zyd.game.gameserver.admin.EngineAdminExtension",
+                "com.zyd.game.gameserver.user.item.ItemStoreExtension",
+                "com.zyd.game.gameserver.zone.placement.PlacementExtension",
+                "com.zyd.game.gameserver.observation.PermitExpansionLogExtension",
+                "com.zyd.game.gameserver.user.mail.MailboxExtension",
+                "com.zyd.game.gameserver.peer.PeerExtension");
+        assertEquals("扩展列表顺序就是 init 顺序，destroy 严格逆序；不要只按 id 判断",
+                expected, extensions.stream().map(e -> e.className).toList());
+
+        for (ExtensionFactoryConfig.ExtensionConfig extension : extensions) {
+            Class<?> type = Class.forName(extension.className);
+            assertTrue(extension.className + " 必须是 Extension", Extension.class.isAssignableFrom(type));
+            assertNotNull(extension.className + " 缺少引擎反射要求的 (int) 构造",
+                    type.getDeclaredConstructor(int.class));
+        }
     }
 
     @Test

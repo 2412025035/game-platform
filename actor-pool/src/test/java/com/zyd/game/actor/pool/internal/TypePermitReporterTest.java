@@ -163,7 +163,7 @@ public class TypePermitReporterTest {
     @Test
     public void reportLineFlagsInsufficientPermitWhenDeniedDeltaIsPositive() {
         TypePermitStats stat = new TypePermitStats(
-                "sworn_team", ActorLane.CRITICAL, 64, "override(<Type>)", 64, 64, 100, 900L);
+                "sworn_team", ActorLane.CRITICAL, 64, "config(<Type>)", 64, 64, 100, 900L);
         // 上次基线 100 → 本周期增量 800
         List<String> lines = TypePermitReporter.lines(List.of(stat), Map.of("sworn_team", 100L), 60_000L);
 
@@ -182,7 +182,7 @@ public class TypePermitReporterTest {
     @Test
     public void firstReportUsesCumulativeValueAsDelta() {
         TypePermitStats stat = new TypePermitStats(
-                "sworn_user", ActorLane.CRITICAL, 128, "default(Common)", 3, 5, 2, 42L);
+                "sworn_user", ActorLane.CRITICAL, 128, "code(<constructor>)", 3, 5, 2, 42L);
         List<String> lines = TypePermitReporter.lines(List.of(stat), Map.of(), 60_000L);
         assertTrue("第一次上报要把累计值当增量显示: " + lines.get(0), lines.get(0).contains("denied=42"));
     }
@@ -194,7 +194,7 @@ public class TypePermitReporterTest {
     @Test
     public void highUsageWithoutDenialsDoesNotClaimInsufficientPermit() {
         TypePermitStats stat = new TypePermitStats(
-                "sworn_user", ActorLane.CRITICAL, 128, "default(Common)", 128, 128, 100, 7L);
+                "sworn_user", ActorLane.CRITICAL, 128, "code(<constructor>)", 128, 128, 100, 7L);
         List<String> lines = TypePermitReporter.lines(List.of(stat), Map.of("sworn_user", 7L), 60_000L);
         String line = lines.get(0);
         assertTrue("本周期无拒绝: " + line, line.contains("denied=0"));
@@ -218,7 +218,7 @@ public class TypePermitReporterTest {
     @Test
     public void idleTypeReportsInsufficientDataInsteadOfHeadroom() {
         TypePermitStats stat = new TypePermitStats(
-                "sworn_global", ActorLane.CRITICAL, 128, "default(Common)", 0, 0, 0, 5L);
+                "sworn_global", ActorLane.CRITICAL, 128, "code(<constructor>)", 0, 0, 0, 5L);
         List<String> lines = TypePermitReporter.lines(List.of(stat), Map.of("sworn_global", 5L), 60_000L);
         String line = lines.get(0);
         assertTrue(line.contains("denied=0"));
@@ -233,26 +233,26 @@ public class TypePermitReporterTest {
      * 报告必须带上额度的<b>来源</b>：{@code permit=128} 是"特意配的"还是"还没配过"，含义相反，
      * 而只报数字时两者长得一样。
      * <p>
-     * 实测场景：生产 XML 里一个 {@code <Type>} 都没有，三个模块全是 {@code default(Common)} = 128
+     * 实测场景：生产 XML 里一个 {@code <Type>} 都没有，三个模块全是 {@code code(<constructor>)} = 128
      * —— 这恰恰是"该按模块调了"的信号，但报告里只有 {@code permit=128}，
      * 看不出这个模块是"调过"还是"没调过"。
      */
     @Test
     public void reportLineCarriesPermitSource() {
         TypePermitStats overridden = new TypePermitStats(
-                "sworn_user", ActorLane.CRITICAL, 96, "override(<Type>)", 40, 48, 42, 0L);
+                "sworn_user", ActorLane.CRITICAL, 96, "config(<Type>)", 40, 48, 42, 0L);
         TypePermitStats fallback = new TypePermitStats(
-                "sworn_global", ActorLane.CRITICAL, 128, "default(Common)", 40, 48, 31, 0L);
+                "sworn_global", ActorLane.CRITICAL, 128, "code(<constructor>)", 40, 48, 31, 0L);
 
         String overriddenLine = TypePermitReporter.lines(List.of(overridden), Map.of(), 60_000L).get(0);
         String fallbackLine = TypePermitReporter.lines(List.of(fallback), Map.of(), 60_000L).get(0);
 
         assertTrue("要能看出是特意配的: " + overriddenLine,
-                overriddenLine.contains("source=override(<Type>)"));
+                overriddenLine.contains("source=config(<Type>)"));
         assertTrue("要能看出是跟着默认值走: " + fallbackLine,
-                fallbackLine.contains("source=default(Common)"));
+                fallbackLine.contains("source=code(<constructor>)"));
         assertTrue("summary() 也要带上它，日志与上报才一致: " + overridden.summary(),
-                overridden.summary().contains("source=override(<Type>)"));
+                overridden.summary().contains("source=config(<Type>)"));
     }
 
     /**
@@ -265,7 +265,7 @@ public class TypePermitReporterTest {
     @Test
     public void lowConcurrencyWithTrafficAdvisesShrinkingPermit() {
         TypePermitStats stat = new TypePermitStats(
-                "sworn_user", ActorLane.CRITICAL, 128, "default(Common)", 0, 1, 0, 5L);
+                "sworn_user", ActorLane.CRITICAL, 128, "code(<constructor>)", 0, 1, 0, 5L);
         List<String> lines = TypePermitReporter.lines(List.of(stat), Map.of("sworn_user", 5L), 60_000L);
         String line = lines.get(0);
         assertTrue("要报出区间峰值: " + line, line.contains("peak=1"));

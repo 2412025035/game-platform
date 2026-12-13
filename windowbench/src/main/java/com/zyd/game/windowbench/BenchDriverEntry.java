@@ -43,9 +43,9 @@ public final class BenchDriverEntry extends ActorTypeEntry {
     private final BenchPlan plan;
 
     private BenchDriverEntry(BenchPlan plan) {
-        // 压测驱动是可丢/可重建的负载：固定 BEST_EFFORT lane（小窗口 + 快丢），
-        // 不让基准自己吃掉业务 lane 的容量。lane 只能由代码声明，配置不能改。
-        super(MODULE, ActorLane.BEST_EFFORT);
+        // 驱动与采样必须使用 plan.profile()：临时 XML 精确调整的是这个 lane，
+        // 内置模拟负载也实际跑在这里。真实业务适配器仍由其入口类自己声明 lane。
+        super(MODULE, plan.profile());
         this.plan = plan;
     }
 

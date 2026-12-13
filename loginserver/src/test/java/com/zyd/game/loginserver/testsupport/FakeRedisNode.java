@@ -11,7 +11,7 @@ import com.zyd.game.redis.RedisNode;
  * <p>只实现语义相关的部分：键值、过期（按秒记录，`get` 时检查）、mset 的原子性。
  * 时间由用例控制（{@link #advanceSeconds}），不读墙上时钟。
  */
-public final class FakeRedisNode implements RedisNode {
+public class FakeRedisNode implements RedisNode {
 
     private final Map<String, String> values = new HashMap<>();
     private final Map<String, Long> expireAt = new HashMap<>();
@@ -30,6 +30,44 @@ public final class FakeRedisNode implements RedisNode {
         values.put(key, value);
         expireAt.remove(key);
         return "OK";
+    }
+
+    @Override
+    public synchronized String setex(String key, String value, int seconds) {
+        set(key, value);
+        expire(key, seconds);
+        return "OK";
+    }
+
+    @Override
+    public synchronized String getDel(String key) {
+        String value = get(key);
+        if (value != null) {
+            del(key);
+        }
+        return value;
+    }
+
+    @Override
+    public synchronized boolean compareAndSet(String key, String expected, String newValue, int ttlSeconds) {
+        String current = get(key);
+        boolean matches = expected == null ? current == null : expected.equals(current);
+        if (!matches) {
+            return false;
+        }
+        setex(key, newValue, ttlSeconds);
+        return true;
+    }
+
+    @Override
+    public synchronized boolean compareAndDeleteBoth(String primaryKey, String secondaryKey, String expected) {
+        String current = get(primaryKey);
+        if (current == null || !current.equals(expected)) {
+            return false;
+        }
+        del(primaryKey);
+        del(secondaryKey);
+        return true;
     }
 
     @Override

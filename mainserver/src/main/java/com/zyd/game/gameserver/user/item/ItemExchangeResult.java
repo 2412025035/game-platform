@@ -34,7 +34,12 @@ public record ItemExchangeResult(Outcome outcome, ItemResult deduct, ItemResult 
         /** 扣减被拒（定义问题）：<b>一个字节都没写</b>，改配置后再提交。 */
         REJECTED,
 
-        /** 持有不足：<b>一个字节都没写</b>，玩家余额够了再来。 */
+        /**
+         * 持有不足：生产快照仓储的整批扣减未发布，玩家余额够了再来。
+         *
+         * <p>使用非原子 {@code ItemStore} 兼容实现时不能承诺「一个字节都没写」；
+         * 生产路径以 {@code SnapshotItemStore.applyDeltas} 的整批语义为准。
+         */
         NOT_ENOUGH,
 
         /**

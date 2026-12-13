@@ -1,6 +1,6 @@
 # EngineRuntimeExtension 瘦身改造方案
 
-日期：2026-12-12　状态：Phase A/B/C 已完成，待 Phase D（itemStore）
+日期：2026-12-13　状态：Phase A/B/C/D/E 已完成，待 Phase F/G/H（warzone / crossGw / routerGw）
 
 > **工作区警告（Phase C 实测）**：本仓库同时有多条并行工作流在改同一批文件（TimeScope、ItemSnapshotReply/Codec、ReloadBroadcast(Config)、PeerServiceConfig、UserCallConfig、msConfig.xml 等）。每次编辑前必须重新 Read 目标区域，不能依赖几分钟前的行号/内容；迁移方法时以磁盘最新版为准（Phase C 因此中途改写了两次：`PeerItemSnapshotOperation.register` 新增 `UserDirectory` 参数、`ReloadBroadcast` 改为动态 `Peers` 地址簿 + `defaults()` 配置）。`mvn test-compile` 当前有与本方案无关的既有失败：`TimeScopeTest` 引用已删除的常量、`PeerItemSnapshotOperationTest` 引用 ItemSnapshotReply 新字段（并行改动未同步测试）——判断编译是否通过看 **main + ops-toolkit 的 `compile`**，不要把这两处算到迁移头上。
 
@@ -78,12 +78,17 @@
   - 日志收敛：PeerService 自身已有一条启动/未启用 INFO（端口+操作清单），各操作登记 / 路由明细降为 DEBUG；失败仍 catch + ERROR（语义=不接受互调，不挡其它模块）。
   - 删除死 getter `peerService()`（零调用）。`warZoneModule()` / `crossServerGateway()` 留到 I。
   - **D 注意**：`PeerItemSnapshotOperation` 的 `UserDirectory`（在线检查 `UserService.isOnline` + `UserDAO.selectUserData`）与 reload 的动态 `nodeConfigPeers()` 都已在 PeerExtension 内，D 不需要再动它们。
-- **itemStore（D）**：字段一大家子一起迁（itemStoreConfig / itemSnapshotStore / itemStore / itemJournals / itemOutboxes / itemFlushJob / 看门狗 / CommandJournalSink…）；peer 与 mailbox 的入站操作通过 holder 引用。D 后 destroy 顺序为 item 在 peer 之后拆（入站先停，安全方向）。
-- **placement（E）**：`PlacementRuntime` 原本先于 `startPeerService()` 安装（按用户投递的路由读它）。迁出后 placement 在 yaml 中位于 peer **之后** —— 原注释写明「没起来时路由回落到静态 ZoneUnit.NodeId」，若 `UserCallRouter` 是 per-call 读取则窗口期行为一致；Phase E 时核实读取时机，若是 init 期捕获则改惰性。
-- **warzone / crossGw / routerGw（F/G/H）**：只依赖各自配置与 actor/引擎，与后续模块无 init 依赖（入站处理器运行期才用出站网关）；跨服网关登记到 `CrossServerRuntime` 的模式照搬。
+- **itemStore（D，已完成）**：`user.item.ItemStoreExtension` 整体接管 `startItemStore` / `stopItemRuntime` 及全部刷库 helper（flushTick / flushWatchdog / replayFlushSpill / drainFlushOnShutdown / outbox 目录与常量）。
+  - **yaml 顺序重排（重要）**：id 只是身份/去重，顺序看列表（引擎同 stage 稳定排序，见 `ListCommand.resolvedCommandOrder` L71-75；destroy 严格逆序 L107-112）。最终顺序：`fat(0) → admin(1) → item(2) → permit(3) → mailbox(4) → peer(5)`。item 必须在 mailbox/peer **之前** init（后两者启动期读 `UserItemRuntime`），因而 destroy 时 peer/mailbox 先停、item 后排空关池，满足「先停入站再排空」。以后新增模块按依赖插入，不要机械追加到末尾。
+  - `FLUSH_DRAIN_BUDGET_MS` 保留在 fat（placement 的 drain 也用），item 内有同值常量（8s）。`FlushRuntime` 是全局 registry 持有者：placement drain 经 `FlushRuntime.registry()` 触发；item destroy 时 `FlushRuntime.uninstall()`，发生在 fat 的 placement 停止**之前**（item 先 destroy）——即关服逆序下 placement 后停，但 drain 只在切主 tick 中发生，关服时 drain 调度在 `stopPlacement` 才停，存在极短窗口：item 已 uninstall registry 后若 drain tick 触发，会拿不到 registry 而跳过刷库（与原行为相比：原来 stopPeerService 先 drain + uninstall registry，再 stopPlacement，窗口相同，未恶化）。
+- **placement（E，已完成）**：`zone.placement.PlacementExtension` 整体接管 `startPlacement` / `stopPlacement` / `resourceDb` / `placementSource` / `startDrain` / `tickDrain`（含并行新增的 `kickOutUserForPlacementDrain`，原样保留）。
+  - yaml 顺序：`fat(0) → admin(1) → item(2) → placement(3) → permit(4) → mailbox(5) → peer(6)`。placement 在 peer 前（peer init 读 `PlacementRuntime.current()`）、在 item 后（drain 用 `FlushRuntime`）。
+  - destroy 逆序：peer → mailbox → permit → **placement** → item → admin → fat。placement 先停 drain 调度，item 后卸载 registry，Phase D 记录的「registry 已卸载但 drain tick 还在跑」窗口已消除。
+  - `FLUSH_DRAIN_BUDGET_MS` / `PLACEMENT_REFRESH_INTERVAL_MS` 随迁；fat 不再有任何 placement/db/drain 相关 import。
+- **warzone / crossGw / routerGw（F/G/H）**：只依赖各自配置与 actor/引擎，与已迁模块无 init 依赖（入站处理器运行期才用出站网关）；跨服网关登记到 `CrossServerRuntime` 的模式照搬。它们目前仍在 fat 内，迁移时插在 fat 之后的任何位置即可（建议按 F→G→H 顺序放在 admin 之后、item 之前，保持「基础设施先于业务」）；注意 fat 的 `crossServerGateway()` / `warZoneModule()` 死 getter 在对应 Phase 删除（已核实零调用）。
 - **终态（I）**：
-  - 全局 destroy 顺序按新逆序完整推演一遍（routerGw → crossGw → warzone → placement → item → peer → mailbox → permit → admin → user），确认入站先于出站、排空先于 user 拆除。
-  - 删除死 getter：`warZoneModule()` / `crossServerGateway()` / `peerService()`（当前零调用，已核实）。
+  - 全局 destroy 顺序按最终 yaml 逆序完整推演一遍（当前为 peer → mailbox → permit → placement → item → admin → fat；F/G/H 迁入后重排），确认入站先于出站、排空先于 user 拆除。
+  - 删除死 getter：`warZoneModule()` / `crossServerGateway()`（当前零调用，已核实；`peerService()` 已在 C 删除）。
   - 胖扩展类 javadoc（「五件事」）整体重写。
   - 三个监听器并入 UserExtension 后，确认命令注册顺序与现在一致（分发按注册序，命令集互不相交，无冲突）。
 
@@ -93,7 +98,7 @@
 - [x] Phase A：permitLog 迁移完成（2026-12-12：新建 `observation/PermitExpansionLogExtension.java`；胖扩展删除 import/字段/init/destroy 调用/start-stop 方法；yaml 加 id2；OwnEngineWorkDir 模板泛化为 N 个扩展；ServerLauncherProbe 与 OwnEngineLoginProbe（business/admin 流程）镜像生产扩展表；`mvn -pl mainserver,ops-toolkit -am compile` 通过）
 - [x] Phase B：mailbox 迁移完成（2026-12-12：新建 `user.mail.MailboxExtension`；`UserItemRuntime` 增加三参 install + `snapshotStore()` holder；胖扩展删除 mailbox 字段/start-stop/init/destroy 调用/两个 import，物品装配处改为三参 install；`MailboxRuntime` javadoc 与异常文案改指 MailboxExtension；yaml 加 id3；两个探针镜像（OwnEngineLoginProbe 改为统一 extensions 数组 + `String.join` 打印）；`compile` 与 `test-compile` 均通过）
 - [x] Phase C：peer 迁移完成（2026-12-12：新建 `peer.PeerExtension`，整体搬迁互调操作登记 / PeerService / UserCall / Reload 动态地址簿；`UserItemRuntime` 改持 `SnapshotItemStore` 并加 `itemStore()`；胖扩展删除 peer 字段/getter/start-stop/helper 与相关 import，物品装配保留并改名 `startItemStore`/`stopItemRuntime`；yaml id4；两探针镜像；mainserver+ops-toolkit `compile` 通过。test-compile 的失败为并行工作流既有问题，见顶部警告）
-- [ ] Phase D：itemStore（把 `startItemStore` / `stopItemRuntime` 整体迁入 `user.item` 包的 Extension；注意 yaml 位置：peer id4 已在新物品扩展之前 —— 物品扩展 init 更晚，但 peer 的物品操作全部是运行期 Supplier 解析，无 init 期捕获；destroy 时物品扩展先于 peer 关闭，与原「先停入站再排空」顺序相反，需评估：建议 D 把物品排空仍留给 fat 或调整 yaml id 顺序，确保 peer 先 close）
-- [ ] Phase E：placement（核实 UserCallRouter 读取时机）
+- [x] Phase D：itemStore 迁移完成（2026-12-12：新建 `user.item.ItemStoreExtension`，物品装配/刷库/看门狗/补写/排空/outbox/关池整体迁入；fat 删除全部 item 字段、常量与方法（约 −390 行，diff 干净无换行重写）；yaml 重排为 fat→admin→item→permit→mailbox→peer 并加顺序注释；两探针同步；`mvn -pl mainserver,ops-toolkit -am compile` 通过）
+- [x] Phase E：placement 迁移完成（2026-12-13：新建 `zone.placement.PlacementExtension`，快照/来源/资源库/drain 协调器整体迁入；fat 删除字段、常量、方法与全部相关 import（fat 降至 ~250 行；相对 HEAD 累计 +5/−629）；yaml 重排为 fat→admin→item→placement→permit→mailbox→peer；两探针同步；`mvn -pl mainserver,ops-toolkit -am compile` 通过）
 - [ ] Phase F/G/H：warzone / crossGw / routerGw
 - [ ] Phase I：UserExtension 终态 + 全局 destroy 推演 + 死代码清理 + javadoc 重写

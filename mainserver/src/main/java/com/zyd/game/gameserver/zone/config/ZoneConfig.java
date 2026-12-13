@@ -16,8 +16,8 @@ import java.util.Set;
  *
  * <p><b>几条必须照抄的口径（改了就静默算错）</b>：
  * <ul>
- *   <li><b>{@link #getOpenDays(long)} 的跨天基准是"当天 08:00"</b>：08:00 之前算前一天。
- *       所以"开服第 1 天"是开服当天 08:00 之后到次日 08:00 之前；把基准改成 00:00 会让所有
+ *   <li><b>{@link #getOpenDays(long)} 的跨天基准是"当天 04:00"</b>：04:00 之前算前一天。
+ *       所以"开服第 1 天"是开服当天 04:00 之后到次日 04:00 之前；把基准改成 00:00 会让所有
  *       按"开服天数"的活动提前一天；</li>
  *   <li><b>{@link #isAtRunTime()} / {@link #isDisplayTime()} 用配置里的 {@code NowDateTime}</b>
  *       （SQL 的 {@code NOW()}），<b>不是</b>本机时钟：多台机器时钟不一致时，用本机时钟会让
@@ -187,10 +187,10 @@ public final class ZoneConfig implements Serializable {
     }
 
     /**
-     * 开服天数：以"当天 08:00"为跨天基准，开服当天算第 1 天；未到开服时间返回 0。
+     * 开服天数：以"当天 04:00"为跨天基准，开服当天算第 1 天；未到开服时间返回 0。
      *
      * <p>刷新时间基准来自 {@link com.zyd.game.gameserver.constant.TimeScope#SERVER_DAILY_REFRESH}
-     * （当前每天 08:00），换算逻辑抽在 {@link ZoneOpenDays} 一处 —— 已被合掉的老区用的是同一口径。
+     * （当前每天 04:00），换算逻辑抽在 {@link ZoneOpenDays} 一处 —— 已被合掉的老区用的是同一口径。
      */
     public int getOpenDays(long timeMs) {
         return ZoneOpenDays.between(openDateTime, timeMs);

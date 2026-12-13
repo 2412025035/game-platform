@@ -16,9 +16,14 @@ import static org.junit.Assert.*;
  *
  * <h2>它守的是「统一成一个版本」这件事</h2>
  * 2026-11-12 之前，同一套口径存在两份（本类 + 外部的 {@code misc.util.TimeScope}），
- * 而平台里各有一处调用 —— 也就是说"服务器日"取决于调用点导入了哪一份。
- * 现在只保留本类；{@link #allScopesStillResolveByName()} 与
- * {@link #twoWeekScopeIsTheLongest()} 守住从外部实现并入的 5 个口径没有漏。
+ * 而平台里各有一处调用 —— 也就是说"服务器日"取决于调用点导入了哪一份。现在只保留本类。
+ *
+ * <p><b>2026-12-12 收窄口径</b>：枚举只保留实际被用到的三项 —— {@code EVERY_DAY_AM_4}
+ * （服务器日的定义）、{@code EVERY_DAY_AM_0}、{@code EVERY_DAY_AM_8}。周 / 双周等口径
+ * 在平台内没有调用，已删除；本测试因此不再断言那些已删项（断言一个没有调用方的常量
+ * 只会把死代码锁死）。
+ *
+ * <p><b>2026-12-13 服务器日改成 04:00</b>（原 08:00）：跨天点前移，凌晨 4 点前的时刻归前一天。
  *
  * <h2>为什么断言用相对量而不是绝对时间</h2>
  * {@code checkOutdate()} 依赖 {@code System.currentTimeMillis()}（周期会随真实时间推进），
@@ -28,38 +33,31 @@ import static org.junit.Assert.*;
 public class TimeScopeTest {
 
     private static final long ONE_DAY_MS = 24L * 60 * 60 * 1000;
-    private static final long ONE_WEEK_MS = 7 * ONE_DAY_MS;
 
     @Test
-    public void serverDailyRefreshIsEveryDayAm8() {
-        assertSame("服务器日 = 每天 8 点（改这里等于改全服的跨天口径）",
-                TimeScope.EVERY_DAY_AM_8, TimeScope.SERVER_DAILY_REFRESH);
+    public void serverDailyRefreshIsEveryDayAm4() {
+        assertSame("服务器日 = 每天 4 点（改这里等于改全服的跨天口径）",
+                TimeScope.EVERY_DAY_AM_4, TimeScope.SERVER_DAILY_REFRESH);
     }
 
     @Test
     public void refreshTimeOfDayIsTheSingleSourceForDailyBoundaries() {
         assertEquals("刷新时刻必须与枚举定义一致，按服务器日算天数的调用方都读它",
-                java.time.LocalTime.of(8, 0), TimeScope.SERVER_DAILY_REFRESH.getRefreshTimeOfDay());
+                java.time.LocalTime.of(4, 0), TimeScope.SERVER_DAILY_REFRESH.getRefreshTimeOfDay());
     }
 
     @Test
     public void durationsMatchTheDocumentedPeriod() {
         assertEquals(ONE_DAY_MS, TimeScope.EVERY_DAY_AM_0.getDuration());
-        assertEquals(ONE_DAY_MS, TimeScope.EVERY_DAY_AM_6.getDuration());
-        assertEquals(ONE_DAY_MS, TimeScope.EVERY_DAY_PM_10.getDuration());
-        assertEquals(ONE_WEEK_MS, TimeScope.EVERY_WEEK_AM_3.getDuration());
-        assertEquals(ONE_WEEK_MS, TimeScope.EVERY_WEEK_SATURDAY_AM_3.getDuration());
-        assertEquals("两周口径的 duration 必须是 14 天，否则 getPreEndTimeMs 会落错周期",
-                14 * ONE_DAY_MS, TimeScope.EVERY_TWO_WEEK_AM_4.getDuration());
+        assertEquals(ONE_DAY_MS, TimeScope.EVERY_DAY_AM_4.getDuration());
+        assertEquals(ONE_DAY_MS, TimeScope.EVERY_DAY_AM_8.getDuration());
     }
 
     @Test
-    public void twoWeekScopeIsTheLongest() {
-        long max = 0;
+    public void allScopesShareTheDailyPeriod() {
         for (TimeScope scope : TimeScope.values()) {
-            max = Math.max(max, scope.getDuration());
+            assertEquals(scope.name() + "：现存口径都按整日滚动", ONE_DAY_MS, scope.getDuration());
         }
-        assertEquals("并入的 EVERY_TWO_WEEK_AM_4 是最长周期", 14 * ONE_DAY_MS, max);
     }
 
     @Test
@@ -68,8 +66,6 @@ public class TimeScopeTest {
             assertSame("按枚举名要能查回自己（配置串就是这样解析的）",
                     scope, TimeScope.getTimeScope(scope.name()));
         }
-        assertNotNull("从外部实现并入的口径不能漏", TimeScope.getTimeScope("EVERY_TWO_WEEK_AM_4"));
-        assertNotNull(TimeScope.getTimeScope("EVERY_WEEK_SATURDAY_AM_3"));
         assertNull("未知名字返回 null（调用方按默认口径处理）", TimeScope.getTimeScope("NOT_A_SCOPE"));
     }
 
@@ -91,26 +87,26 @@ public class TimeScopeTest {
 
     @Test
     public void fix2BeginDateTimeMsAlignsTimeOfDayAndRollsBackBeforeTheBoundary() {
-        TimeScope scope = TimeScope.EVERY_DAY_AM_8;
+        TimeScope scope = TimeScope.EVERY_DAY_AM_4;
 
-        // 刷新时刻之后：落在当天 08:00
+        // 刷新时刻之后：落在当天 04:00
         Calendar after = Calendar.getInstance();
         after.set(2026, Calendar.NOVEMBER, 12, 10, 30, 0);
         after.set(Calendar.MILLISECOND, 0);
         Calendar expectedSameDay = Calendar.getInstance();
-        expectedSameDay.set(2026, Calendar.NOVEMBER, 12, 8, 0, 0);
+        expectedSameDay.set(2026, Calendar.NOVEMBER, 12, 4, 0, 0);
         expectedSameDay.set(Calendar.MILLISECOND, 0);
         assertEquals("10:30 属于当天这一周期", expectedSameDay.getTimeInMillis(),
                 scope.fix2BeginDateTimeMs(after.getTimeInMillis()));
 
-        // 刷新时刻之前：落到前一天 08:00（本周期起点还没到）
+        // 刷新时刻之前：落到前一天 04:00（本周期起点还没到）
         Calendar before = Calendar.getInstance();
-        before.set(2026, Calendar.NOVEMBER, 12, 7, 30, 0);
+        before.set(2026, Calendar.NOVEMBER, 12, 3, 30, 0);
         before.set(Calendar.MILLISECOND, 0);
         Calendar expectedPreviousDay = Calendar.getInstance();
-        expectedPreviousDay.set(2026, Calendar.NOVEMBER, 11, 8, 0, 0);
+        expectedPreviousDay.set(2026, Calendar.NOVEMBER, 11, 4, 0, 0);
         expectedPreviousDay.set(Calendar.MILLISECOND, 0);
-        assertEquals("07:30 属于上一周期（不要\"修正\"成四舍五入，否则跨天统计多算一天）",
+        assertEquals("03:30 属于上一周期（不要\"修正\"成四舍五入，否则跨天统计多算一天）",
                 expectedPreviousDay.getTimeInMillis(),
                 scope.fix2BeginDateTimeMs(before.getTimeInMillis()));
     }

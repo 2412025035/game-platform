@@ -95,7 +95,7 @@ T01 基线
 | T17 | P5 | 排空接 `closeScope` | T16 | mainserver/ops | 3 文件 | 已完成（补交接顺序断言） |
 | T18 | P6 | 观测（lane window + cap + scope） | T17 | actor × 2 + mainserver | 5 文件 | 已完成 |
 | T19 | P6 | 文档同步 | T18 | docs | 7 文件 | 已完成 |
-| T20 | P7 | 全量验收 | T19 | 全部 | 只读 | **部分**：mainserver/ops 被并行 WIP 卡住 |
+| T20 | P7 | 全量验收 | T19 | 全部 | 只读 | 已完成（全模块 0 失败 + 8 份 javadoc） |
 | T21 | P7 | 敏感性验证（12 条） | T20 | actor × 2 | 只读+注入 | 已完成（12 条注入留档） |
 
 **状态口径**：`已完成` = 代码/配置落地且本轮实测核对通过；`补记` = 当时没留档、事后补的数字（不等于
@@ -739,11 +739,12 @@ DRAINING → 踢人 → 等 0 在线 → 刷库（FLUSHED）
 
 ### T20 全量验收
 
-> **状态：部分完成**（2026-12-12 实测）。已达成：actor-virtual **216**（201+15）、actor-pool **226**
-> （211+15）全绿，两模块 `install` 且 `*-javadoc.jar` 真落盘，engine/mainserver/crossserver/windowbench/
-> engine-demo 的 `test-compile` 全绿。未达成：mainserver 与 ops-toolkit 的绿灯 —— 工作树上有并行 WIP
-> （`TimeScope` 重构、`SnapshotStore.VersionedValue` 等新方法尚未进本地仓库），mainserver 连全量编译都
-> 过不去，与本次改造无关。收尾 WIP 并全量 `install` 一次后需重跑本任务。
+> **状态：已完成**（2026-12-12 20:46 实测）。actor-virtual **216**、actor-pool **226**、engine **384**、
+> mainserver **1081**（0 失败 / 0 错误 / 29 跳过）、crossserver **71**、engine-demo **17**、
+> windowbench **329**、ops-toolkit **88** —— 全部 0 失败。八个模块的 `*-javadoc.jar` 均已生成
+> （`javadoc:jar` 逐个 BUILD SUCCESS）。
+> <br>唯一未走通的是**全量 `install`**：离线仓库缺 `maven-assembly-plugin` 的三个依赖，
+> crossserver 的 `dist` 执行失败 —— 属环境限制，与代码无关。
 
 | 项 | 内容 |
 |---|---|

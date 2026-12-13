@@ -3,9 +3,6 @@ package com.zyd.game.actor;
 import com.zyd.game.actor.internal.ActorManager;
 
 import com.zyd.game.actor.internal.ActorRuntimeDefaults;
-import com.zyd.game.actor.internal.TypePermitReporter;
-
-import java.util.List;
 
 /**
  * Actor 运行时的<b>控制出口</b>。我把"改"单独放一个门面，与只读的 {@link ActorRuntimeMonitor} 分开。
@@ -45,28 +42,12 @@ public final class ActorRuntimeControl {
     }
 
     /**
-     * 启动期配置自检：找出"配置里写了 {@code <Module>} 但没有任何模块登记"的名字，各打一条 WARN。
+     * 启动收尾校验：每个 {@code <Type name="...">} 必须对应一个已登记的 actorType。
      * <p>
-     * <b>为什么必须由调用方在"启动完成"时调一次</b>：框架里另有一条周期上报也在查同一件事，
-     * 但它被 {@code ActorObservation.ENABLED} 门控、<b>默认关闭</b>。于是默认部署下
-     * {@code <Module name="ms_sesion">} 这种笔误<b>一个字都不会提示</b>：覆盖不生效、
-     * 额度仍用 {@code Common.moduleMaxConcurrentTasks}，而启动日志的
-     * {@code source=default(Common)} 与"故意没配"逐字一样。
-     * <p>
-     * <b>为什么需要外部传"启动完成"这个时点</b>：模块是<b>陆续登记</b>的
-     * （每个 {@link ActorTypeEntry} 构造时登记一个）。在第一个模块登记时就查，
-     * 会把还没登记的模块全报成"配了没生效" —— 那是误报，比不报更糟。
-     * 所以本方法<b>不自己找时机</b>，由知道"所有模块都登记完了"的一方
-     * （{@code GameServerEngine.start()} 在命令链跑完之后）调用。
-     * <p>
-     * 幂等：同一个名字只告警一次，重复调用不会刷屏。
-     * <p>
-     * 并发约定：只读配置与已登记模块集合，写一个 {@code ConcurrentHashMap.newKeySet()} 去重表；
-     * 可在任意线程调用，不阻塞消息路径。
-     *
-     * @return 本次<b>新</b>告警的名字（已告警过的不再返回）；配置为空或全部匹配时返回空表
+     * 必须在扩展与业务入口都完成登记后调用。未匹配项直接失败，不能只 WARN：
+     * {@code <Type cap>} 表达的是显式限流，静默忽略会让热点类型实际共享整个 lane。
      */
-    public static List<String> auditConfiguredModules() {
-        return TypePermitReporter.auditConfiguredModulesOnce();
+    public static java.util.List<String> requireConfiguredTypesRegistered() {
+        return ActorManager.INSTANCE.requireConfiguredTypesRegistered();
     }
 }
