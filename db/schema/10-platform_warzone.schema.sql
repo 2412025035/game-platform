@@ -126,6 +126,7 @@ CREATE TABLE IF NOT EXISTS `warzone_rule` (
   `IncludedStatuses` VARCHAR(64)     NULL COMMENT 'OPEN_TIME_GROUPED：逗号分隔的 ZoneStatus（OPEN / CLOSED / MAINTENANCE），空 = 不选任何服',
   `Note`             VARCHAR(255)    NULL COMMENT '人读的说明：NOT_SCHEDULED 的「为什么不开」、或这期规则是谁为什么改的',
   `RangeConfig`      VARCHAR(1000)   NULL COMMENT 'ZONE_RANGE_GROUPED：min-max,min-max（闭区间，顺序即组号）',
+  `AllowMergeUnitSplit` TINYINT(1)   NOT NULL DEFAULT 0 COMMENT '1 = 允许把同一合服单元拆到不同战区（仅当该用途不共享写入时）；0 = 拆开即拒绝',
   `SourceRuleNote`   VARCHAR(255)    NULL COMMENT 'GM 由哪条规则生成后微调；直接手填时为空',
   `UpdatedBy`        VARCHAR(64)     NOT NULL DEFAULT '' COMMENT '最后改这一行的人（账号/工单号）；空串表示不知道，不编造',
   `UpdatedAtMs`      BIGINT          NOT NULL DEFAULT 0 COMMENT '最后修改时刻',
@@ -292,6 +293,14 @@ SET @has_previous_node := (SELECT COUNT(*) FROM information_schema.COLUMNS
 SET @ddl := IF(@has_previous_node = 0,
   'ALTER TABLE cross_shard_lease ADD COLUMN PreviousNodeId VARCHAR(64) NULL COMMENT ''交接前的持有者：对账不通过时回退给它''', 'DO 0');
 PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+-- 2026-12-14：合服单元是否允许按用途拆分（默认 0 = 拒绝，保持跨服设计的硬不变量）。
+SET @has_allow_split := (SELECT COUNT(*) FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'warzone_rule' AND COLUMN_NAME = 'AllowMergeUnitSplit');
+SET @ddl := IF(@has_allow_split = 0,
+  'ALTER TABLE `warzone_rule` ADD COLUMN `AllowMergeUnitSplit` TINYINT(1) NOT NULL DEFAULT 0 COMMENT ''1 = 允许把同一合服单元拆到不同战区''', 'DO 0');
+PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
 SET @has_source_rule_note := (SELECT COUNT(*) FROM information_schema.COLUMNS
   WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'warzone_rule' AND COLUMN_NAME = 'SourceRuleNote');
 SET @ddl := IF(@has_source_rule_note = 0,

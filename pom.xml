@@ -181,6 +181,10 @@
              与 gm 同样是 Spring Boot 独立进程、不继承本父 pom，放在聚合里只是为了「一条 mvn install 构建全部」；
              它不依赖 mainserver，见 docs/login-gateway-plan.md。 -->
         <module>loginserver</module>
+        <!-- paymentserver：支付回调入口（收回调 → 验签 → 幂等落账 → 投递发货 → 对账）。
+             同上：Boot 独立进程，不继承本父 pom；不持玩家库写权限，发货经 server-rpc 的 user.pay.deliver。
+             见 docs/payment-callback-plan.md。 -->
+        <module>paymentserver</module>
     </modules>
 
     <properties>

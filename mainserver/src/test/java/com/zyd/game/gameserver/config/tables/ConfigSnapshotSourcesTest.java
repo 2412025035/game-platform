@@ -131,6 +131,18 @@ public class ConfigSnapshotSourcesTest {
                         "jdbc:mysql://host:3306/?useSSL=false"));
     }
 
+    /**
+     * 默认缓存目录固定在用户目录下，与工作目录无关：否则从仓库根和 mainserver 目录
+     * 启动会各留一份 {@code config-cache}。
+     */
+    @Test
+    public void defaultCacheDirIsUnderUserHomeNotWorkingDirectory() {
+        String expected = java.nio.file.Path.of(System.getProperty("user.home"),
+                ".game-platform", "config-cache").toAbsolutePath().normalize().toString();
+        assertEquals(expected,
+                ConfigSnapshotSources.defaultCacheDir().toAbsolutePath().normalize().toString());
+    }
+
     @Test
     public void snapshotUrlIsNotGuessedFromUnknownUrlForms() {
         assertNull("没有 // 段的形态不猜（猜错会让查询打到别的库）",

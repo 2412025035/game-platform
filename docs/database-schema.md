@@ -942,7 +942,7 @@ $schema = 'G:\c5001D_JDK21\game-platform\db\schema'
 & cmd /c "`"$mysql`" --defaults-extra-file=`"$cnf`" < `"$schema\00-server.create-databases.sql`""
 # 其余：目标库 = 文件名第 2 段（- 之后、第一个 . 之前）
 foreach ($f in @('05-resource.schema.sql','06-resource.schema.sql','10-platform_warzone.schema.sql',
-                 '11-platform_config.schema.sql','13-platform_gm.schema.sql',
+                 '11-platform_config.schema.sql','13-platform_gm.schema.sql','14-platform_pay.schema.sql',
                  '92-resource.local-overlay.sql')) {
   $db = ($f -split '-')[1].Split('.')[0]
   & cmd /c "`"$mysql`" --defaults-extra-file=`"$cnf`" --database=$db < `"$schema\$f`""
@@ -1225,7 +1225,7 @@ mvn -o install -Preal-db-tests `
 ```powershell
 # 建一个空库，然后按文件名顺序应用 schema（00 只建库，单独执行；其余都落到这个库）
 #   05-resource → 06-resource → 10-platform_warzone → 11-platform_config
-#   → 13-platform_gm → 20-user_z → 92-resource.local-overlay
+#   → 13-platform_gm → 14-platform_pay → 20-user_z → 92-resource.local-overlay
 # 实测：7 个脚本退出码全 0，得到 42 张表；warzone_rule* / config_snapshot / cross_shard_lease 都在。
 # 跑全量（未给 warzone.db.properties 时 server-rpc 回退到 platform.db.properties，所以一个键就够）：
 mvn -o clean install -Preal-db-tests `

@@ -64,7 +64,7 @@ public final class JdbcWarZoneRuleSource implements WarZoneRuleSource {
 
     private static final String SQL_RULE =
             "SELECT RuleType, RuleVersion, GroupSize, MinOpenDays, RemainderPolicy, IncludedStatuses, RangeConfig, "
-                    + "Note FROM warzone_rule WHERE Purpose = ? AND PeriodKey = ?";
+                    + "AllowMergeUnitSplit, Note FROM warzone_rule WHERE Purpose = ? AND PeriodKey = ?";
 
     private static final String SQL_GROUPS =
             "SELECT GroupIndex, ZoneId FROM warzone_rule_group "
@@ -93,7 +93,8 @@ public final class JdbcWarZoneRuleSource implements WarZoneRuleSource {
                 return RuleLookup.notScheduled(noteOr(row.note(), "未填 Note"));
             case TYPE_EXPLICIT:
                 return RuleLookup.found(new WarZoneRule.ExplicitList(
-                        purpose, periodKey, row.ruleVersion(), loadGroups(purpose, periodKey)));
+                        purpose, periodKey, row.ruleVersion(), row.allowMergeUnitSplit(),
+                        loadGroups(purpose, periodKey)));
             case TYPE_OPEN_TIME_GROUPED:
                 return RuleLookup.found(openTimeGrouped(purpose, periodKey, row, where));
             case TYPE_ZONE_RANGE_GROUPED:
@@ -144,7 +145,8 @@ public final class JdbcWarZoneRuleSource implements WarZoneRuleSource {
         }
         Set<ZoneStatus> statuses = parseStatuses(row.includedStatuses(), where);
         int minOpenDays = row.minOpenDays() == null ? 0 : row.minOpenDays();
-        return new WarZoneRule.ZoneRangeGrouped(purpose, periodKey, row.ruleVersion(), ranges, minOpenDays, statuses);
+        return new WarZoneRule.ZoneRangeGrouped(purpose, periodKey, row.ruleVersion(), ranges, minOpenDays, statuses,
+                row.allowMergeUnitSplit());
     }
 
     private WarZoneRule openTimeGrouped(String purpose, String periodKey, RuleRow row, String where) {
@@ -223,6 +225,7 @@ public final class JdbcWarZoneRuleSource implements WarZoneRuleSource {
                 rs.getString("RemainderPolicy"),
                 rs.getString("IncludedStatuses"),
                 rs.getString("RangeConfig"),
+                rs.getBoolean("AllowMergeUnitSplit"),
                 rs.getString("Note"));
     }
 
@@ -232,7 +235,8 @@ public final class JdbcWarZoneRuleSource implements WarZoneRuleSource {
     }
 
     private record RuleRow(String type, long ruleVersion, Integer groupSize, Integer minOpenDays,
-                           String remainderPolicy, String includedStatuses, String rangeConfig, String note) {
+                           String remainderPolicy, String includedStatuses, String rangeConfig,
+                           boolean allowMergeUnitSplit, String note) {
     }
 
     private record GroupRow(int groupIndex, int zoneId) {

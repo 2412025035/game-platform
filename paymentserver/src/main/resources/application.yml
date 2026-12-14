@@ -1,0 +1,59 @@
+# 支付回调入口进程配置。
+#
+# 只写「不配也必须能起来」的键：缺关键配置时启动失败并指名是哪一项，
+# 而不是静默降级（没有订单库就落不了账；没有渠道密钥就验不了签）。
+# 默认只监听回环地址；对外暴露必须由部署方显式改 server.address，并在 TLS 入口之后。
+
+server:
+  address: ${PAY_BIND_ADDRESS:127.0.0.1}
+  port: ${PAY_PORT:17200}
+  shutdown: graceful
+
+spring:
+  application:
+    name: payment
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+
+pay:
+  db:
+    # 订单账本：platform_pay。MySQL URL 必须带 permitMysqlScheme=true（MariaDB 驱动 3.x 起拒收 jdbc:mysql:// 前缀）。
+    url: ${PAY_DB_URL:}
+    user: ${PAY_DB_USER:}
+    password: ${PAY_DB_PASSWORD:}
+    driver: ${PAY_DB_DRIVER:org.mariadb.jdbc.Driver}
+
+  # 渠道标识 → 验签配置。未列出的渠道一律拒绝（fail-closed）。
+  # 密钥只从环境变量 / 资源库注入，不落仓库。
+  channels: {}
+  #  hmac:
+  #    verifier: hmac
+  #    secret: ${PAY_HMAC_SECRET:}
+  #    replayWindowSeconds: 300
+
+  deliver:
+    # 游戏服互调地址；不配时回调仍落账，但发货一律 UNKNOWN，由对账在配好后推进。
+    peer: ${PAY_DELIVER_PEER:}
+    token: ${PAY_DELIVER_TOKEN:}
+    deadlineMs: ${PAY_DELIVER_DEADLINE_MS:2000}
+
+  reconcile:
+    enabled: ${PAY_RECONCILE_ENABLED:true}
+    intervalMs: ${PAY_RECONCILE_INTERVAL_MS:60000}
+    backoffBaseMs: ${PAY_RECONCILE_BACKOFF_MS:30000}
+    maxAttempts: ${PAY_RECONCILE_MAX_ATTEMPTS:20}
+
+  rateLimit:
+    enabled: ${PAY_RATE_LIMIT_ENABLED:false}
+    permitsPerSecond: ${PAY_RATE_LIMIT_PER_SECOND:20}
+    maxClients: ${PAY_RATE_LIMIT_MAX_CLIENTS:10000}
+    trustForwardedFor: ${PAY_RATE_LIMIT_TRUST_XFF:false}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never

@@ -38,6 +38,12 @@ CREATE DATABASE IF NOT EXISTS `platform_gm`
   DEFAULT CHARACTER SET utf8mb4
   COLLATE utf8mb4_bin;
 
+-- 支付入口（2026-12-14 加）：见 14-platform_pay.schema.sql。
+-- 单独一个库：它持支付密钥，只授权给 paymentserver，且不得包含玩家资产。
+CREATE DATABASE IF NOT EXISTS `platform_pay`
+  DEFAULT CHARACTER SET utf8mb4
+  COLLATE utf8mb4_bin;
+
 -- 玩家数据（物品 / 流水 / 命令记录 / 邮箱）**不在这里建库**（2026-12-03 修订）。
 --
 -- 它们按 userId 归属，必须落玩家分片库 user_z<originZoneId>，结构见 20-user_z.schema.sql。

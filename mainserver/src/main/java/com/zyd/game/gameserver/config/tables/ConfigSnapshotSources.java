@@ -44,7 +44,7 @@ public final class ConfigSnapshotSources {
     /** 快照库口令的系统属性名（未设时沿用 {@code Resource_Password}，密文由 {@code PwdCrypt} 解）。 */
     public static final String SNAPSHOT_JDBC_PASSWORD_PROPERTY = "com.zyd.game.configSnapshotJdbcPassword";
 
-    /** 解包缓存目录的系统属性名（默认工作目录下的 {@code config-cache}）。 */
+    /** 解包缓存目录的系统属性名（默认 {@code %USERPROFILE%\.game-platform\config-cache}）。 */
     public static final String SNAPSHOT_CACHE_DIR_PROPERTY = "com.zyd.game.configSnapshotCacheDir";
 
     /**
@@ -190,7 +190,7 @@ public final class ConfigSnapshotSources {
             String user = trim(System.getProperty(SNAPSHOT_JDBC_USER_PROPERTY));
             String password = System.getProperty(SNAPSHOT_JDBC_PASSWORD_PROPERTY, "");
             String cache = trim(System.getProperty(SNAPSHOT_CACHE_DIR_PROPERTY));
-            Path cacheRoot = Path.of(cache == null ? "config-cache" : cache);
+            Path cacheRoot = cache == null ? defaultCacheDir() : Path.of(cache);
             Jdbc jdbc = new Jdbc(new DriverManagerDataSource(url, user == null ? "" : user, password));
             return new JdbcConfigSnapshotSource(new JdbcConfigSnapshotStore(jdbc), env, cacheRoot);
         }
@@ -214,6 +214,19 @@ public final class ConfigSnapshotSources {
         public String snapshotId() {
             return "";
         }
+    }
+
+    /**
+     * 默认解包缓存目录：{@code <user.home>/.game-platform/config-cache}。
+     *
+     * <p><b>为什么不再用相对路径</b>：相对路径按进程工作目录解析，从仓库根启动
+     * 与从 {@code mainserver} 目录启动会各生成一份 {@code config-cache}，
+     * 同一份快照在多处重复解包。固定到用户目录后，无论从哪里启动都只有一份
+     * （与 config-studio 的 {@code ~/.config-studio} 同一思路）；仍然可以用
+     * {@code -D}{@value #SNAPSHOT_CACHE_DIR_PROPERTY} 覆盖。
+     */
+    static Path defaultCacheDir() {
+        return Path.of(System.getProperty("user.home"), ".game-platform", "config-cache");
     }
 
     /** 空串与空白视为「没配」。 */

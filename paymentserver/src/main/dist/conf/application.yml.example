@@ -1,0 +1,46 @@
+# 复制为 conf/application.yml 后由 bin/pay.sh|bat 加载。
+# 公网部署必须位于 TLS 反向代理之后；只有受信代理才能打开 trust-forwarded-for。
+server:
+  address: ${PAY_BIND_ADDRESS:127.0.0.1}
+  port: ${PAY_PORT:17200}
+  shutdown: graceful
+
+spring:
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+
+pay:
+  db:
+    # 订单账本：platform_pay。口令不进仓库。
+    url: ${PAY_DB_URL:}
+    user: ${PAY_DB_USER:}
+    password: ${PAY_DB_PASSWORD:}
+    driver: org.mariadb.jdbc.Driver
+  channels: {}
+  #  hmac:
+  #    verifier: hmac
+  #    secret: ${PAY_HMAC_SECRET:}
+  #    replayWindowSeconds: 300
+  deliver:
+    peer: ${PAY_DELIVER_PEER:}
+    token: ${PAY_DELIVER_TOKEN:}
+    deadlineMs: 2000
+  reconcile:
+    enabled: true
+    intervalMs: 60000
+    backoffBaseMs: 30000
+    maxAttempts: 20
+  rateLimit:
+    enabled: ${PAY_RATE_LIMIT_ENABLED:true}
+    permitsPerSecond: 20
+    maxClients: 10000
+    trustForwardedFor: false
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never

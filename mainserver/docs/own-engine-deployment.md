@@ -324,7 +324,7 @@ GM → mainserver 都用同一套互调机制（`server-rpc` 的 `peer` 协议�
 -Dcom.zyd.game.configSnapshotJdbcUrl=jdbc:mysql://<host>:3306/platform_config
 -Dcom.zyd.game.configSnapshotJdbcUser=<用户>
 -Dcom.zyd.game.configSnapshotJdbcPassword=<口令>
-# 可选：解包缓存目录（默认工作目录下的 config-cache）
+# 可选：解包缓存目录（默认 <user.home>/.game-platform/config-cache，与启动目录无关）
 -Dcom.zyd.game.configSnapshotCacheDir=<目录>
 ```
 

@@ -86,6 +86,7 @@ GM 的管理数据可在非游戏服角色内使用受控事务。
 **必须证明以下二者共同成立**：库存副作用已持久化；同一命令的身份、摘要和结果也可恢复。
 先加物品再写去重表，或先写去重表再加物品，都有崩溃窗口。
 当前 `user_item` 逐项 SQL 不具备这条边界，不能直接推广为可靠批量发放。
+（**2026-12-14 注**：逐项 SQL 写已于 2026-12-03 换成快照 + 只追加日志；结论不变 —— 余额、命令记录、流水之间仍无共同提交边界，崩溃窗口见 `storage-modes.md` §5。）
 
 游戏服不增加显式事务。候选方案与容量验证在物品设计 §5 单独维护；
 实验没通过前只开放查询/演算，不能把「后续再保证」当上线条件。
@@ -129,7 +130,7 @@ GM 的事务只覆盖它自己的管理库（受理意图/审批/审计），碰
 > 「重放可识别」「负数可解释」。实现：`ItemCommandRecordStore.find`（判重）→ 写余额 →
 > `ItemAuditStore.record`（追加流水）→ `ItemCommandRecordStore.record`（记命令结果）；
 > 三者不一致时由写代码的人判断以谁为准。
-> 性能方向（用户定）：**优先写缓存 + 定时批量刷库** —— 已实现，见本文 §3.2.2 末尾。
+> 性能方向（用户定）：**优先写缓存 + 定时批量刷库**。**2026-12-14 注**：这里说的 `BufferedItemStore` / `BufferedItemCommandRecordStore` / `BufferedItemAuditStore` + `ItemWriteBuffer` 已在 2026-12-03 删除，现为 `SnapshotItemStore`（缓存权威、定时整行绝对值写回）+ `ItemFlushTarget`（按间隔刷，顺序 余额 → 命令记录 → 流水）；节奏仍由 `misc.writebehind` 管理，运营参数 `item.flushIntervalMs` 不变，见 `storage-modes.md`。
 
 游戏服不开事务，那么「多行原子 + 历史命令幂等」只能靠**一条语句**同时做到。
 可行的做法是把**命令幂等键放进唯一键**：
@@ -160,13 +161,16 @@ VALUES (?,?,?,?,?), (?,?,?,?,?)     -- 唯一键 (CommandId, ItemType, DefineId)
 纯余额形态在流水里没有行，用流水判重会让这类命令重试时重复加钱。
 余额仍由 `ItemStore` 写、读路径只读余额表；`UserItemService` 写路径 =
 判重 → 余额 → 流水 → 命令记录（只记成功），12 条服务层用例。
-**写缓存 + 定时批量刷库已接运行期**：`BufferedItemStore` / `BufferedItemAuditStore` /
+**写缓存 + 定时批量刷库已接运行期**（以下类是 2026-11-26 的实现）：`BufferedItemStore` / `BufferedItemAuditStore` /
 `BufferedItemCommandRecordStore` 攒内存，`ItemWriteBuffer.flush()` 按「余额 → 命令记录 → 流水」
 批量写，`ItemStoreExtension` 按间隔批量刷（14 条用例）。
 节奏自 2026-11-29 起由通用抽象 `misc.writebehind` 管理：固定 200ms 节拍 + 运营参数
 `item.flushIntervalMs`（默认 1000ms、可热改）；关服时 8 秒预算内重试排空，
 仍失败则落盘兜底并在下次启动补写（见 `docs/user-guide.md` 与
 `mainserver/docs/own-engine-deployment.md`）。
+**2026-12-14 注**：`BufferedItemStore` / `BufferedItemAuditStore` / `BufferedItemCommandRecordStore` / `ItemWriteBuffer`
+已随 2026-12-03 的写路径变更删除，现为 `SnapshotItemStore` + 两个 `AppendOnlyJournal`，由 `ItemFlushTarget` 按顺序刷；
+节奏与运营参数不变，见 `storage-modes.md` §4–§5。
 **尚未接**：并发上限的实测判据、崩溃窗口的对账脚本。管理写入口（ITEM04）已于 2026-11-27 落地：
 游戏服登记 `user.item.grant`，GM 侧有受理状态机与 `platform_gm.gm_item_command`
 （先落意图 → 条件 UPDATE 领派发权 → 派发 → 写结果；`UNKNOWN` 按原身份推进）。
@@ -331,7 +335,7 @@ B 侧的写才生效。这条是**跨进程唯一**的来源 —— 两个进程
 | 要求 | 强度 | 理由 |
 |---|---|---|
 | 同一命令重放不重复生效 | **必须** | 应答丢失后重试是常态（唯一键方案已满足，见 §3.2.2） |
-| 一条命令的多行写入要么全成、要么全不成 | **必须** | 半成功要人工核对；单条多行 INSERT 已满足 |
+| 一条命令的多行写入要么全成、要么全不成 | **必须** | 半成功要人工核对；**2026-12-14 注**：2026-11-27 时靠单条多行 INSERT 满足，2026-12-03 起改为 余额快照 → 命令记录 → 流水 的顺序写（各步各自幂等，但无共同提交边界，崩溃窗口见 `storage-modes.md` §5） |
 | 同一进程内同一用户只有一个写者 | **必须（2026-11-27 已落地）** | `UserItemWriteGate`：在线投给该用户自己的 Actor，离线按 userId 加锁。实测 8 线程 × 25 次对同一用户发上限 100 的物品 → 成功 100（去掉串行化 → 104） |
 | 扣减把余额扣成负数 | **仅追缴/补偿允许**（贷款/欠款语义） | 追扣必须能扣下去；但正常消耗（`CONSUME` / 兑换 / 转移来源）持有不足必须拒绝，不能悄悄欠款。2026-12-13 收窄 |
 | 负数必须「可解释」 | **必须** | 给定负余额要能列出导致它的命令 + 原因 + 操作员；列不出来的负数就是缺陷 |

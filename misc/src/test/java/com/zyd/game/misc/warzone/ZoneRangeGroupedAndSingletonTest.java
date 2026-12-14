@@ -148,6 +148,32 @@ public class ZoneRangeGroupedAndSingletonTest {
         }
     }
 
+    @Test
+    public void mergeUnitSplitShouldBeAllowedOnlyWhenRuleSaysSo() {
+        // 合服单元 7 = 服 10 与 11。默认拒绝；规则显式允许后按各自区间拆开。
+        ZoneDirectorySnapshot directory = Fixtures.directory(7L, T0,
+                Fixtures.zone(10, T0, ZoneStatus.OPEN, 7),
+                Fixtures.zone(11, T0, ZoneStatus.OPEN, 7));
+        WarZoneRule strict = Fixtures.rangeGrouped("activity_a", "p", 1L, 0,
+                List.of(new int[] {1, 10}, new int[] {11, 20}));
+        try {
+            WarZonePartitionCalculator.plan(strict, directory, T0 + 10 * Fixtures.DAY);
+            fail("默认必须拒绝");
+        } catch (WarZoneRuleException expected) {
+            assertTrue(expected.has(ValidationCode.MERGE_UNIT_SPLIT));
+        }
+
+        WarZoneRule permissive = new WarZoneRule.ZoneRangeGrouped("activity_a", "p", 1L,
+                List.of(new ZoneIdRange(1, 10), new ZoneIdRange(11, 20)), 0, java.util.Set.of(ZoneStatus.OPEN), true);
+        PartitionPlan plan = WarZonePartitionCalculator.plan(permissive, directory, T0 + 10 * Fixtures.DAY);
+        assertEquals(2, plan.groups().size());
+        assertEquals(List.of(10), plan.groups().get(0).zoneIds());
+        assertEquals(List.of(11), plan.groups().get(1).zoneIds());
+        assertEquals("拆开后两个战区各自记录涉及的合服单元",
+                List.of(7), plan.groups().get(0).resourceIds());
+        assertEquals(List.of(7), plan.groups().get(1).resourceIds());
+    }
+
     // ------------------------------------------------------------------ 全服唯一域
 
     @Test

@@ -1,0 +1,154 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  支付回调入口：对外 HTTP 入口（收回调 → 验签 → 幂等落账 → 投递发货 → 对账）。
+
+  ## 为什么不继承 game-platform 父 pom
+
+  与 `gm` / `loginserver` 同一理由：本模块是 Spring Boot 4.2 的独立进程，第三方版本由 Boot 父层治理；
+  自有模块（misc / data-support / server-rpc）用 ${project.version} 引用，
+  所以本 pom 的 version 必须与 game-platform 父 pom 一致（守卫用例 PayVersionAlignmentTest）。
+
+  ## 边界
+
+  不依赖 mainserver（不得引用 User / Session / 单例实现类）；
+  不直连玩家分片库改资产：发货必须经 server-rpc 契约 user.pay.deliver 请求用户所有者。
+  规划与阶段见 docs/payment-callback-plan.md。
+-->
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-parent</artifactId>
+        <version>4.2.0</version>
+        <relativePath/>
+    </parent>
+
+    <groupId>com.zyd.game</groupId>
+    <artifactId>paymentserver</artifactId>
+    <version>1.0.0</version>
+    <packaging>jar</packaging>
+
+    <name>paymentserver</name>
+    <description>
+        支付回调入口：验签、订单账本、发货投递与对账。
+        不持有玩家库写权限；不依赖 mainserver（见 docs/payment-callback-plan.md）。
+    </description>
+
+    <properties>
+        <java.version>25</java.version>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
+    </properties>
+
+    <dependencies>
+        <!-- 对外 HTTP 接口与 JSON（回调是表单/JSON 混用，渠道各自不同）。 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-web</artifactId>
+        </dependency>
+
+        <!-- 就绪/存活探针：部署侧靠它判断支付入口能否接流量。 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-actuator</artifactId>
+        </dependency>
+
+        <!-- 数据访问层：JDBC 薄封装 + 连接池。订单账本在 platform_pay，只连这一个库。 -->
+        <dependency>
+            <groupId>com.zyd.game</groupId>
+            <artifactId>data-support</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+
+        <!-- 内部契约与互调客户端：发货请求用户所有者（游戏服），支付进程不直连分片库。 -->
+        <dependency>
+            <groupId>com.zyd.game</groupId>
+            <artifactId>server-rpc</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+
+        <!-- 共享常量（ItemChangeReason、MailAttachments 等）只读引用。 -->
+        <dependency>
+            <groupId>com.zyd.game</groupId>
+            <artifactId>misc</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+
+        <!-- platform_pay 的 JDBC 驱动（LGPL-2.1，与 loginserver 一致）。
+             URL 为 jdbc:mysql:// 时必须带 permitMysqlScheme=true。 -->
+        <dependency>
+            <groupId>org.mariadb.jdbc</groupId>
+            <artifactId>mariadb-java-client</artifactId>
+            <scope>runtime</scope>
+        </dependency>
+
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <!-- 独立进程：产出一份可执行 jar。 -->
+            <plugin>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-maven-plugin</artifactId>
+            </plugin>
+
+            <!-- 可执行部署包：bin/pay.* + conf/application.yml.example + 许可。 -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-assembly-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>deploy-assembly</id>
+                        <phase>package</phase>
+                        <goals>
+                            <goal>single</goal>
+                        </goals>
+                        <configuration>
+                            <descriptors>
+                                <descriptor>src/main/assembly/assembly.xml</descriptor>
+                            </descriptors>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+
+            <!-- 重分发第三方库（Spring / HikariCP 等），许可声明确必须随包走。 -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-resources-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>copy-license-notices</id>
+                        <phase>process-resources</phase>
+                        <goals>
+                            <goal>copy-resources</goal>
+                        </goals>
+                        <configuration>
+                            <outputDirectory>${project.build.outputDirectory}/META-INF</outputDirectory>
+                            <overwrite>true</overwrite>
+                            <resources>
+                                <resource>
+                                    <directory>${project.basedir}/..</directory>
+                                    <includes>
+                                        <include>LICENSE</include>
+                                        <include>NOTICE</include>
+                                        <include>THIRD-PARTY-LICENSES.md</include>
+                                        <include>COMMERCIAL-LICENSE.md</include>
+                                    </includes>
+                                </resource>
+                            </resources>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
+</project>

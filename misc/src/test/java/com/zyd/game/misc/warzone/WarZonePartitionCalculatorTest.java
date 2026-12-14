@@ -189,6 +189,28 @@ public class WarZonePartitionCalculatorTest {
     }
 
     @Test
+    public void explicitMergeUnitSplitShouldBeAllowedOnlyWhenRuleSaysSo() {
+        ZoneDirectorySnapshot directory = Fixtures.directory(1L, T0,
+                Fixtures.zone(11, T0, ZoneStatus.OPEN, 7),
+                Fixtures.zone(12, T0, ZoneStatus.OPEN, 7));
+        try {
+            WarZonePartitionCalculator.plan(
+                    Fixtures.explicit("ranking", "p", 1L, List.of(List.of(11), List.of(12))), directory,
+                    T0 + 10 * Fixtures.DAY);
+            fail("默认必须拒绝");
+        } catch (WarZoneRuleException expected) {
+            assertTrue(expected.has(ValidationCode.MERGE_UNIT_SPLIT));
+        }
+
+        WarZoneRule permissive = new WarZoneRule.ExplicitList("ranking", "p", 1L, true,
+                List.of(List.of(11), List.of(12)));
+        PartitionPlan plan = WarZonePartitionCalculator.plan(permissive, directory, T0 + 10 * Fixtures.DAY);
+        assertEquals(2, plan.groups().size());
+        assertEquals(List.of(11), plan.groups().get(0).zoneIds());
+        assertEquals(List.of(12), plan.groups().get(1).zoneIds());
+    }
+
+    @Test
     public void explicitIsolationMixShouldBeReported() {
         ZoneDirectorySnapshot directory = Fixtures.directory(1L, T0,
                 Fixtures.zoneIn(1, T0, ZoneStatus.OPEN, 1, "cn"),
@@ -273,6 +295,40 @@ public class WarZonePartitionCalculatorTest {
     }
 
     // ------------------------------------------------------------------ 末组不足
+
+    @Test
+    public void openTimeGroupedIsolationMixShouldBeReported() {
+        // 与显式名单同一条判据：同一组混了不同隔离域就拒绝。
+        // 自动分组尤其容易撞上它：两个地域的服开服时间相近，会自然被切进同一组。
+        ZoneDirectorySnapshot directory = Fixtures.directory(1L, T0,
+                Fixtures.zoneIn(1, T0, ZoneStatus.OPEN, 1, "cn"),
+                Fixtures.zoneIn(2, T0, ZoneStatus.OPEN, 2, "us"));
+        try {
+            WarZonePartitionCalculator.plan(
+                    Fixtures.grouped("ranking", "p", 1L, 2, 0, RemainderPolicy.REJECT), directory,
+                    T0 + 10 * Fixtures.DAY);
+            fail("自动分组把不同隔离域切进同一组必须拒绝");
+        } catch (WarZoneRuleException expected) {
+            assertTrue(expected.has(ValidationCode.ISOLATION_VIOLATION));
+            assertTrue("消息要指名组号、两个隔离域与 zoneId，实际：" + expected.getMessage(),
+                    expected.getMessage().contains("第 0 组")
+                            && expected.getMessage().contains("cn")
+                            && expected.getMessage().contains("us")
+                            && expected.getMessage().contains("zoneId="));
+        }
+    }
+
+    @Test
+    public void openTimeGroupedSameIsolationShouldPass() {
+        ZoneDirectorySnapshot directory = Fixtures.directory(1L, T0,
+                Fixtures.zoneIn(1, T0, ZoneStatus.OPEN, 1, "cn"),
+                Fixtures.zoneIn(2, T0, ZoneStatus.OPEN, 2, "cn"));
+        PartitionPlan plan = WarZonePartitionCalculator.plan(
+                Fixtures.grouped("ranking", "p", 1L, 2, 0, RemainderPolicy.REJECT), directory,
+                T0 + 10 * Fixtures.DAY);
+        assertEquals(1, plan.groups().size());
+        assertEquals(List.of(1, 2), plan.groups().get(0).zoneIds());
+    }
 
     @Test
     public void remainderShouldBeRejectedByDefault() {

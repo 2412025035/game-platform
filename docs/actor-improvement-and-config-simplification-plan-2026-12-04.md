@@ -155,6 +155,8 @@
 
 ## 3. Phase 2（P1）：配置模型彻底精简（方案 B）
 
+> **⚠️ 本节（含 §3.1–§3.4）作废，仅作历史记录（2026-12-14 标注）**：这里写下的 `<Common>` / `<Global>` / `<Sworn>` / `<Module>` 节点、`ActorRuntimeProfile` 档位与「permit 绑在 actor 类型上」已被 `docs/actor-lane-and-scope-refactor-2026-12-09.md` 取代（执行资源按 `ActorLane` 分配，节点改为 `<Lane>` / `<Type>`）。**不要照本节写配置**，现行配置以 lane/type 文档与随包 `actor/actor_runtime.xml` 为准；本节保留只为说明当初为什么这样定。
+
 ### 3.1 设计目标与核心原则
 把 `actor_runtime.xml` 从 **31 个属性 + 3 个强制节点** 精简到 **核心 6~7 个业务旋钮 + 全部节点可选**，同时坚持项目既有的两条安全红线：
 - **红线 1（未知键 fail-fast 不放松）**：拼错节点名、拼错属性名、重复必需/唯一节点、非法值依然在加载期直接抛异常，并给出 `did you mean`。

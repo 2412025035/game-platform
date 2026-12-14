@@ -3,6 +3,8 @@
 任务书 §4.1 第 3 行、§8、§10 的设计交付物。**本轮只做设计**：不新增模块、不改代码、不引依赖。
 标「建议」的是本文档的主张；标「待确认」的是必须由后续实验或业务拍板的。
 
+> **状态（2026-12-14）**：设计已落地，§4 的待确认项已全部定案（见 §4 表格），节点目录统一读模型与地址一致性检查也已完成。
+
 ## 0. 范围与前置
 
 | 项 | 本轮结论 |
@@ -70,6 +72,10 @@ public record WarZoneSnapshot(String purpose,
                               long effectiveToMs,      // 开区间；-1 表示「直到下一个版本」
                               List<WarZone> warZones,
                               String digest) {}
+
+// 实现备注（2026-12-14 对账）：快照不带「替代了哪个版本」的字段。替代关系由发布记录的
+// Revision（单调递增）+ Forced（强改留痕）+ 上一版本被落成的 EffectiveToMs 表达；
+// 快照本身也不携带排除清单（排除原因留在预览 PartitionPlan.exclusions 里）。
 
 public record WarZone(WarZoneRef ref, List<Integer> zoneIds, List<Integer> resourceIds) {}
 
@@ -143,7 +149,9 @@ public interface WarZonePublicationService {
 - `snapshotVersion` 每个 purpose 单调递增，由**持久化侧**分配（不是 JVM 计数器）；
 - `digest` 计算输入：`purpose` + `periodKey` + 排序后的 `(groupIndex, zoneId)` + `directoryVersion` + `ruleVersion`；
   输入相同 → 摘要相同；成员变一个 → 摘要必变；
-- **同一版本不原地修改**：改安排 = 新版本（`supersedes` 指向前一版），历史版本只读。
+- **同一版本不原地修改**：改安排 = 发布新版本，历史版本只读。实现上不是用 `supersedes` 指针，
+  而是 `warzone_publication.Revision` 单调递增 + `Forced` 标记强改 + 上一版本的 `EffectiveToMs`
+  被 `EffectiveWindows` 落成新版本起点（`db/schema/10-platform_warzone.schema.sql`）；
 
 ### 2.5 预览 vs 发布
 
@@ -210,12 +218,12 @@ public interface WarZonePublicationService {
 
 | # | 待确认 | 为什么不能现在定 | 怎么定 |
 |---|---|---|---|
-| 1 | 合服单元是否允许在某些用途里按原始逻辑服拆分 | 任务书要求「在 W01 确认，不藏在默认算法里」 | 业务确认；默认按 §2.3 的 `MERGE_UNIT_SPLIT` 拒绝 |
-| 2 | `remainderPolicy` 默认值 | 影响成员，属业务口径 | 业务确认（建议默认 `REJECT`） |
-| 3 | 发布记录存哪（现有配置存储？新表？） | 需要 DBA/运维结论 | M02 前确认；本文档只要求「存储侧版本比较」 |
-| 4 | gRPC/protoc/protobuf 版本组合 | 需要联网实验 | RPC02：先做 `grpc-netty-shaded` + 独立 JVM 往返 + 与玩家协议同进程共存 |
-| 5 | 节点发现是否沿用心跳库 | 需要运维结论 | RPC02 之后；先做静态节点表测试样例 |
-| 6 | 调用频率与失败率 | 本仓库无消费者，测不到 | 见 §3.1 的三条补证路径 |
+| 1 | 合服单元是否允许在某些用途里按原始逻辑服拆分 | **已定（2026-12-14，用户拍板）**：允许，但默认拒绝、按用途显式打开 | 落在 `WarZoneRule.allowsMergeUnitSplit()`（默认 `false`）；`warzone_rule.AllowMergeUnitSplit` 列配置。跨服设计的「合服单元不拆散」硬不变量仍默认成立 |
+| 2 | `remainderPolicy` 默认值 | **已定**：不给默认值，`OPEN_TIME_GROUPED` 必须显式填（`WarZoneRule` 构造校验 + `JdbcWarZoneRuleSource` 缺列即报错） | 代码：`RemainderPolicy` 三个值语义不同（`REJECT` / `ACCEPT` / `DROP`），替你选会静默改结果 |
+| 3 | 发布记录存哪（现有配置存储？新表？） | **已落地**：`platform_warzone` 下的 `warzone_publication` / `warzone_publication_zone` / `warzone_publication_resource` 等表 | 代码：`JdbcWarZoneStore` 读写这些表；版本比较在存储侧完成 |
+| 4 | gRPC/protoc/protobuf 版本组合 | **已落地**：gRPC 1.84.1 + protobuf 4.36.2 + netty 4.2.20（DEP02 第八组，2026-12-01） | 代码：`pom.xml` 的 `grpc.version`；实际用 `grpc-netty`（不是 shaded），跨服 `peer.proto` 往返用例已跑 |
+| 5 | 节点发现是否沿用心跳库 | **已落地**：用 `cross_node_registry` 表 + 注册/心跳 upsert（代次只前进），静态节点表与运行时快照有 `crossCheck` | 代码：`JdbcCrossNodeStore` / `CrossNodeStore` / `NodeRegistrySnapshot.crossCheck` |
+| 6 | 调用频率与失败率 | **不再考虑（2026-12-14，用户拍板）**：旧 RMI/userjob 机制已全部删除，没有可迁移的流量 | — |
 
 ## 5. 与后续任务的接口
 

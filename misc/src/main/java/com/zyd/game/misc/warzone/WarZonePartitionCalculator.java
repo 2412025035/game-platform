@@ -116,7 +116,7 @@ public final class WarZonePartitionCalculator {
             groups.add(new ZoneAssignment(groupIndex, members, resourceIds));
         }
 
-        violations.addAll(mergeUnitSplits(zoneToGroup, directory));
+        violations.addAll(mergeUnitSplits(zoneToGroup, directory, rule.allowMergeUnitSplit()));
 
         // 遗漏：目录里 OPEN 却没被任何组收走的服 —— 这是「管理员漏写一行」的唯一可检出点。
         // 不检出的后果是：发布成功、活动开始，而那个服没有任何战区归属，玩家进去看不到活动，
@@ -209,9 +209,19 @@ public final class WarZonePartitionCalculator {
         for (int groupIndex = 0; groupIndex < chunks.size(); groupIndex++) {
             List<Integer> zoneIds = new ArrayList<>();
             List<Integer> resourceIds = new ArrayList<>();
+            String isolationKey = null;
             for (UnitView unit : chunks.get(groupIndex)) {
                 zoneIds.addAll(unit.zoneIds);
                 resourceIds.add(unit.resourceId);
+                if (unit.isolationKey != null) {
+                    if (isolationKey == null) {
+                        isolationKey = unit.isolationKey;
+                    } else if (!isolationKey.equals(unit.isolationKey)) {
+                        violations.add(new WarZoneRuleViolation(ValidationCode.ISOLATION_VIOLATION,
+                                "第 " + groupIndex + " 组混了不同隔离域：" + isolationKey + " 与 "
+                                        + unit.isolationKey + "（zoneId=" + unit.representativeZoneId + "）"));
+                    }
+                }
             }
             zoneIds.sort(Integer::compare);
             resourceIds.sort(Integer::compare);
@@ -234,9 +244,10 @@ public final class WarZonePartitionCalculator {
      * 按 zoneId 区间分组：区间下标即组号；空区间不产出组。
      *
      * <p><b>为什么这里也要过「合服单元」这一层</b>：区间的两端口径是运营按编号段说的，
-     * 而合服单元是数据上的原子成员。两者冲突时（单元横跨区间边界）必须报
+     * 而合服单元是数据上的原子成员。两者冲突时（单元横跨区间边界）默认必须报
      * {@link ValidationCode#MERGE_UNIT_SPLIT} —— 否则同一个单元的两个服会进两个逻辑战区，
-     * 两边同时写同一份数据。
+     * 两边同时写同一份数据。只有规则显式 {@code allowMergeUnitSplit}（确认该用途不共享写入）时
+     * 才按 zone 各自落区间。
      */
     private static PartitionPlan planZoneRangeGrouped(WarZoneRule.ZoneRangeGrouped rule,
             ZoneDirectorySnapshot directory, long basisMs) {
@@ -256,7 +267,11 @@ public final class WarZonePartitionCalculator {
         }
 
         Map<Integer, UnitView> units = buildUnits(directory);
-        Map<Integer, List<UnitView>> byRange = new TreeMap<>();
+        // 允许拆单元时按 zone 落区间（同一单元的不同服可以进不同战区）；否则按单元整体落区间。
+        Map<Integer, List<Integer>> byRangeZones = new TreeMap<>();
+        Map<Integer, List<Integer>> byRangeResources = new TreeMap<>();
+        Map<Integer, String> rangeIsolation = new TreeMap<>();
+        Map<Integer, Integer> rangeIsolationZone = new TreeMap<>();
         for (UnitView unit : units.values()) {
             if (!rule.includedStatuses().contains(unit.status)) {
                 exclusions.add(new Exclusion(unit.representativeZoneId,
@@ -268,74 +283,24 @@ public final class WarZonePartitionCalculator {
                         "按 basisMs 计算开服天数不足 " + rule.minOpenDays() + " 天"));
                 continue;
             }
-
-            int rangeIndex = -1;
-            boolean straddled = false;
-            for (int i = 0; i < ranges.size(); i++) {
-                ZoneIdRange range = ranges.get(i);
-                int inside = 0;
-                for (int zoneId : unit.zoneIds) {
-                    if (range.contains(zoneId)) {
-                        inside++;
-                    }
-                }
-                if (inside == 0) {
-                    continue;
-                }
-                if (inside < unit.zoneIds.size()) {
-                    violations.add(new WarZoneRuleViolation(ValidationCode.MERGE_UNIT_SPLIT,
-                            "合服单元 resourceId=" + unit.resourceId + " 横跨区间 " + range + " 的边界"
-                                    + "（成员 " + unit.sortedZoneIds() + "）：区间不能把同一合服单元拆到两个战区"));
-                    straddled = true;
-                    break;
-                }
-                if (rangeIndex < 0) {
-                    // 完全落在多个重叠区间时保留第一个 —— 重叠本身已报 OVERLAPPING_RANGE，这次计算一定会失败。
-                    rangeIndex = i;
-                }
+            if (!rule.allowMergeUnitSplit()) {
+                placeWholeUnit(unit, ranges, directory, violations, exclusions, byRangeZones, byRangeResources,
+                        rangeIsolation, rangeIsolationZone);
+            } else {
+                placeSplitUnit(unit, ranges, directory, violations, exclusions, byRangeZones, byRangeResources,
+                        rangeIsolation, rangeIsolationZone);
             }
-            if (straddled) {
-                continue;
-            }
-            if (rangeIndex < 0) {
-                if (unit.status == com.zyd.game.misc.zone.ZoneStatus.OPEN) {
-                    violations.add(new WarZoneRuleViolation(ValidationCode.MISSING_ZONE,
-                            "zoneId=" + unit.representativeZoneId + "（resourceId=" + unit.resourceId
-                                    + "）在目录（版本 " + directory.directoryVersion()
-                                    + "）里是 OPEN，但不在任何一个区间内"));
-                } else {
-                    exclusions.add(new Exclusion(unit.representativeZoneId,
-                            "不在任何区间内，状态 " + unit.status));
-                }
-                continue;
-            }
-            byRange.computeIfAbsent(rangeIndex, key -> new ArrayList<>()).add(unit);
         }
 
         List<ZoneAssignment> groups = new ArrayList<>();
         int groupIndex = 0;
-        for (Map.Entry<Integer, List<UnitView>> entry : byRange.entrySet()) {
-            List<UnitView> members = entry.getValue();
-            if (members.isEmpty()) {
+        for (Map.Entry<Integer, List<Integer>> entry : byRangeZones.entrySet()) {
+            List<Integer> zoneIds = entry.getValue();
+            if (zoneIds.isEmpty()) {
                 continue;
             }
-            List<Integer> zoneIds = new ArrayList<>();
-            List<Integer> resourceIds = new ArrayList<>();
-            String isolationKey = null;
-            for (UnitView unit : members) {
-                zoneIds.addAll(unit.zoneIds);
-                resourceIds.add(unit.resourceId);
-                if (unit.isolationKey != null) {
-                    if (isolationKey == null) {
-                        isolationKey = unit.isolationKey;
-                    } else if (!isolationKey.equals(unit.isolationKey)) {
-                        violations.add(new WarZoneRuleViolation(ValidationCode.ISOLATION_VIOLATION,
-                                "区间 " + ranges.get(entry.getKey()) + " 混了不同隔离域：" + isolationKey + " 与 "
-                                        + unit.isolationKey + "（zoneId=" + unit.representativeZoneId + "）"));
-                    }
-                }
-            }
             zoneIds.sort(Integer::compare);
+            List<Integer> resourceIds = new ArrayList<>(byRangeResources.getOrDefault(entry.getKey(), List.of()));
             resourceIds.sort(Integer::compare);
             groups.add(new ZoneAssignment(groupIndex++, zoneIds, resourceIds));
         }
@@ -348,6 +313,110 @@ public final class WarZonePartitionCalculator {
                 rule.ruleVersion(), groups);
         return new PartitionPlan(rule.purpose(), rule.periodKey(), rule.ruleVersion(), directory.directoryVersion(),
                 basisMs, groups, exclusions, digest);
+    }
+
+    // ------------------------------------------------------------------ 区间落位
+
+    /** 整单元落区间：单元必须完整落在一个区间里，横跨边界即报 {@code MERGE_UNIT_SPLIT}。 */
+    private static void placeWholeUnit(UnitView unit, List<ZoneIdRange> ranges, ZoneDirectorySnapshot directory,
+            List<WarZoneRuleViolation> violations, List<Exclusion> exclusions,
+            Map<Integer, List<Integer>> byRangeZones, Map<Integer, List<Integer>> byRangeResources,
+            Map<Integer, String> rangeIsolation, Map<Integer, Integer> rangeIsolationZone) {
+        int rangeIndex = -1;
+        for (int i = 0; i < ranges.size(); i++) {
+            ZoneIdRange range = ranges.get(i);
+            int inside = 0;
+            for (int zoneId : unit.zoneIds) {
+                if (range.contains(zoneId)) {
+                    inside++;
+                }
+            }
+            if (inside == 0) {
+                continue;
+            }
+            if (inside < unit.zoneIds.size()) {
+                violations.add(new WarZoneRuleViolation(ValidationCode.MERGE_UNIT_SPLIT,
+                        "合服单元 resourceId=" + unit.resourceId + " 横跨区间 " + range + " 的边界"
+                                + "（成员 " + unit.sortedZoneIds() + "）：区间不能把同一合服单元拆到两个战区。"
+                                + "若该用途确认不共享写入，请在规则里显式打开 allowMergeUnitSplit"));
+                return;
+            }
+            if (rangeIndex < 0) {
+                // 完全落在多个重叠区间时保留第一个 —— 重叠本身已报 OVERLAPPING_RANGE，这次计算一定会失败。
+                rangeIndex = i;
+            }
+        }
+        if (rangeIndex < 0) {
+            reportNotInAnyRange(unit, directory, violations, exclusions);
+            return;
+        }
+        byRangeZones.computeIfAbsent(rangeIndex, key -> new ArrayList<>()).addAll(unit.zoneIds);
+        byRangeResources.computeIfAbsent(rangeIndex, key -> new ArrayList<>()).add(unit.resourceId);
+        noteIsolation(unit.isolationKey, unit.representativeZoneId, rangeIndex, ranges, violations,
+                rangeIsolation, rangeIsolationZone);
+    }
+
+    /** 允许拆单元：每个 zone 各自落区间（同一单元可以进多个战区）。 */
+    private static void placeSplitUnit(UnitView unit, List<ZoneIdRange> ranges, ZoneDirectorySnapshot directory,
+            List<WarZoneRuleViolation> violations, List<Exclusion> exclusions,
+            Map<Integer, List<Integer>> byRangeZones, Map<Integer, List<Integer>> byRangeResources,
+            Map<Integer, String> rangeIsolation, Map<Integer, Integer> rangeIsolationZone) {
+        boolean any = false;
+        for (int zoneId : unit.zoneIds) {
+            int rangeIndex = indexOf(ranges, zoneId);
+            if (rangeIndex < 0) {
+                continue;
+            }
+            any = true;
+            byRangeZones.computeIfAbsent(rangeIndex, key -> new ArrayList<>()).add(zoneId);
+            List<Integer> resources = byRangeResources.computeIfAbsent(rangeIndex, key -> new ArrayList<>());
+            if (!resources.contains(unit.resourceId)) {
+                resources.add(unit.resourceId);
+            }
+            noteIsolation(unit.isolationKey, zoneId, rangeIndex, ranges, violations,
+                    rangeIsolation, rangeIsolationZone);
+        }
+        if (!any) {
+            reportNotInAnyRange(unit, directory, violations, exclusions);
+        }
+    }
+
+    private static int indexOf(List<ZoneIdRange> ranges, int zoneId) {
+        for (int i = 0; i < ranges.size(); i++) {
+            if (ranges.get(i).contains(zoneId)) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private static void reportNotInAnyRange(UnitView unit, ZoneDirectorySnapshot directory,
+            List<WarZoneRuleViolation> violations, List<Exclusion> exclusions) {
+        if (unit.status == com.zyd.game.misc.zone.ZoneStatus.OPEN) {
+            violations.add(new WarZoneRuleViolation(ValidationCode.MISSING_ZONE,
+                    "zoneId=" + unit.representativeZoneId + "（resourceId=" + unit.resourceId
+                            + "）在目录（版本 " + directory.directoryVersion()
+                            + "）里是 OPEN，但不在任何一个区间内"));
+        } else {
+            exclusions.add(new Exclusion(unit.representativeZoneId, "不在任何区间内，状态 " + unit.status));
+        }
+    }
+
+    /** 同组混不同隔离域 → {@code ISOLATION_VIOLATION}（每个组只报第一条，避免同一组刷 N 条）。 */
+    private static void noteIsolation(String isolationKey, int zoneId, int rangeIndex, List<ZoneIdRange> ranges,
+            List<WarZoneRuleViolation> violations, Map<Integer, String> rangeIsolation,
+            Map<Integer, Integer> rangeIsolationZone) {
+        if (isolationKey == null) {
+            return;
+        }
+        String previous = rangeIsolation.putIfAbsent(rangeIndex, isolationKey);
+        if (previous == null) {
+            rangeIsolationZone.put(rangeIndex, zoneId);
+        } else if (!previous.equals(isolationKey)) {
+            violations.add(new WarZoneRuleViolation(ValidationCode.ISOLATION_VIOLATION,
+                    "区间 " + ranges.get(rangeIndex) + " 混了不同隔离域：" + previous + " 与 " + isolationKey
+                            + "（zoneId=" + rangeIsolationZone.get(rangeIndex) + " 与 " + zoneId + "）"));
+        }
     }
 
     // ------------------------------------------------------------------ 全服唯一域
@@ -425,9 +494,13 @@ public final class WarZonePartitionCalculator {
         return units;
     }
 
-    /** 同一合服单元的成员被分到不同组 → MERGE_UNIT_SPLIT（逐单元报，便于一次改完）。 */
+    /** 同一合服单元的成员被分到不同组 → MERGE_UNIT_SPLIT（逐单元报，便于一次改完）。
+     *  {@code allowSplit = true} 时跳过（规则显式声明该用途不共享写入）。 */
     private static List<WarZoneRuleViolation> mergeUnitSplits(Map<Integer, Integer> zoneToGroup,
-            ZoneDirectorySnapshot directory) {
+            ZoneDirectorySnapshot directory, boolean allowSplit) {
+        if (allowSplit) {
+            return List.of();
+        }
         List<WarZoneRuleViolation> violations = new ArrayList<>();
         for (Map.Entry<Integer, List<Integer>> entry : directory.resourceGroups().entrySet()) {
             Integer seenGroup = null;

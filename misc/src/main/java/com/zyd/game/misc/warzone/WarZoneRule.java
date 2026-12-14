@@ -26,6 +26,11 @@ import com.zyd.game.misc.zone.ZoneStatus;
  */
 public sealed interface WarZoneRule {
 
+    /** 该规则是否允许拆开合服单元；默认拒绝（{@code MERGE_UNIT_SPLIT}）。 */
+    default boolean allowsMergeUnitSplit() {
+        return false;
+    }
+
     /** 用途（配置数据，例如 {@code ranking}）。 */
     String purpose();
 
@@ -38,10 +43,23 @@ public sealed interface WarZoneRule {
     /**
      * 显式名单策略：管理员直接给分组。
      *
+     * @param allowMergeUnitSplit {@code false}（默认）= 同一合服单元的服必须在同一组，拆开即拒绝；
+     *                            {@code true} = 允许拆开（仅当该用途确认不共享写入时使用）
      * @param groups 每个元素是一组 zoneId；组内顺序不影响结果（计算时会排序）
      */
-    record ExplicitList(String purpose, String periodKey, long ruleVersion, List<List<Integer>> groups)
+    record ExplicitList(String purpose, String periodKey, long ruleVersion, boolean allowMergeUnitSplit,
+                        List<List<Integer>> groups)
             implements WarZoneRule {
+
+        @Override
+        public boolean allowsMergeUnitSplit() {
+            return allowMergeUnitSplit;
+        }
+
+        /** 默认不拆合服单元。 */
+        public ExplicitList(String purpose, String periodKey, long ruleVersion, List<List<Integer>> groups) {
+            this(purpose, periodKey, ruleVersion, false, groups);
+        }
 
         public ExplicitList {
             Objects.requireNonNull(purpose, "purpose");
@@ -103,9 +121,23 @@ public sealed interface WarZoneRule {
      * @param ranges           区间列表，<b>顺序即组号</b>；不能为空
      * @param minOpenDays      最低开服天数（按 {@code basisMs} 计算，不按任务运行时刻）
      * @param includedStatuses 参与筛选的状态集合（空集合会被拒绝）
+     * @param allowMergeUnitSplit {@code false}（默认）= 合服单元横跨区间边界即拒绝；
+     *                            {@code true} = 允许拆开（仅当该用途确认不共享写入时使用）
      */
     record ZoneRangeGrouped(String purpose, String periodKey, long ruleVersion, List<ZoneIdRange> ranges,
-                            int minOpenDays, Set<ZoneStatus> includedStatuses) implements WarZoneRule {
+                            int minOpenDays, Set<ZoneStatus> includedStatuses, boolean allowMergeUnitSplit)
+            implements WarZoneRule {
+
+        @Override
+        public boolean allowsMergeUnitSplit() {
+            return allowMergeUnitSplit;
+        }
+
+        /** 默认不拆合服单元。 */
+        public ZoneRangeGrouped(String purpose, String periodKey, long ruleVersion, List<ZoneIdRange> ranges,
+                                int minOpenDays, Set<ZoneStatus> includedStatuses) {
+            this(purpose, periodKey, ruleVersion, ranges, minOpenDays, includedStatuses, false);
+        }
 
         public ZoneRangeGrouped {
             Objects.requireNonNull(purpose, "purpose");

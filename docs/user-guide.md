@@ -553,7 +553,7 @@ serverObserver:
 
 | 项 | 内容 |
 |---|---|
-| 从库读需要的属性 | 默认自动推导；要连**别的实例/环境**时用 `-Dcom.zyd.game.configEnv=dev|test|prod`、`-Dcom.zyd.game.configSnapshotJdbcUrl/User/Password` 覆盖；缓存目录 `-Dcom.zyd.game.configSnapshotCacheDir`（默认 `config-cache`） |
+| 从库读需要的属性 | 默认自动推导；要连**别的实例/环境**时用 `-Dcom.zyd.game.configEnv=dev|test|prod`、`-Dcom.zyd.game.configSnapshotJdbcUrl/User/Password` 覆盖；缓存目录 `-Dcom.zyd.game.configSnapshotCacheDir`（默认 `%USERPROFILE%\.game-platform\config-cache`，与启动目录无关） |
 | 目录内容（`file` 模式） | `item_tb<表名>.json` + `manifest.jsonl`（sha256 + 字节数），必须一起部署；当前是 `item_tbcurrency.json`（188 行）+ `item_tbstuff.json`（15 行） |
 | 产物从哪来 | `game-platform/export/luban/` 的 Excel → `LubanExportMain` 导出（见 `export/luban/README.md`） |
 | 配了但不对 | 启动失败并指名**缺哪个属性 / 文件 / 期望与实际哈希 / 缺哪张表 / 业务规则第几条**（不跳过坏行；**不静默退回文件**） |

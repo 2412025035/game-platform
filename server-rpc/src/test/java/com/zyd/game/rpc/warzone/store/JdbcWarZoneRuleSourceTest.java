@@ -1,6 +1,7 @@
 package com.zyd.game.rpc.warzone.store;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
@@ -147,6 +148,25 @@ public class JdbcWarZoneRuleSourceTest {
     }
 
     @Test
+    public void allowMergeUnitSplitColumnShouldReachTheRule() {
+        String purpose = newPurpose();
+        insertRuleWithSplit(purpose, JdbcWarZoneRuleSource.TYPE_EXPLICIT, true);
+        insertGroup(purpose, 0, 0, 1);
+        insertGroup(purpose, 1, 0, 2);
+
+        RuleLookup lookup = source.ruleFor(purpose, PERIOD);
+
+        WarZoneRule rule = ((RuleLookup.Found) lookup).rule();
+        assertTrue("表里的开关要原样带回规则，实际：" + rule, rule.allowsMergeUnitSplit());
+
+        String strictPurpose = newPurpose();
+        insertRule(strictPurpose, JdbcWarZoneRuleSource.TYPE_EXPLICIT, 1L, null, null, null, null, null);
+        insertGroup(strictPurpose, 0, 0, 1);
+        WarZoneRule strict = ((RuleLookup.Found) source.ruleFor(strictPurpose, PERIOD)).rule();
+        assertFalse("默认必须是不允许拆分", strict.allowsMergeUnitSplit());
+    }
+
+    @Test
     public void openTimeGroupedWithoutRemainderPolicyShouldFailLoudly() {
         String purpose = newPurpose();
         insertRule(purpose, JdbcWarZoneRuleSource.TYPE_OPEN_TIME_GROUPED, 1L, 4, 30, null, "OPEN", null);
@@ -201,6 +221,14 @@ public class JdbcWarZoneRuleSourceTest {
                         + "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 purpose, PERIOD, type, Long.valueOf(ruleVersion), groupSize, minOpenDays, remainderPolicy,
                 includedStatuses, note, "test", Long.valueOf(1_700_000_000_000L));
+    }
+
+    private void insertRuleWithSplit(String purpose, String type, boolean allowSplit) {
+        createdPurposes.add(purpose);
+        jdbc.update("INSERT INTO warzone_rule(Purpose, PeriodKey, RuleType, RuleVersion, AllowMergeUnitSplit, "
+                        + "UpdatedBy, UpdatedAtMs) VALUES(?, ?, ?, ?, ?, ?, ?)",
+                purpose, PERIOD, type, Long.valueOf(1L), Boolean.valueOf(allowSplit), "test",
+                Long.valueOf(1_700_000_000_000L));
     }
 
     private void insertGroup(String purpose, int groupIndex, int position, int zoneId) {
