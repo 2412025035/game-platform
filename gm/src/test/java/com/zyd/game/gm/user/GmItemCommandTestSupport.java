@@ -114,4 +114,64 @@ final class GmItemCommandTestSupport {
             return next;
         }
     }
+
+    /** 内存审批证据存储：语义对齐 {@code Uk_FinalCommand}（一条命令最多一个最终决定）。 */
+    static final class FakeApprovalStore implements GmItemApprovalStore {
+
+        final Map<String, List<GmItemApproval>> rows = new LinkedHashMap<>();
+
+        @Override
+        public GmItemApproval insertPending(GmItemApproval approval) {
+            if (approval.decision() != GmItemApproval.Decision.PENDING) {
+                throw new IllegalArgumentException("insertPending 只接受 PENDING 行");
+            }
+            rows.computeIfAbsent(approval.commandId(), key -> new ArrayList<>()).add(approval);
+            return approval;
+        }
+
+        @Override
+        public void insertFinal(GmItemApproval approval) {
+            if (!approval.decision().isFinal()) {
+                throw new IllegalArgumentException("insertFinal 只接受最终决定行");
+            }
+            List<GmItemApproval> history = rows.computeIfAbsent(approval.commandId(), key -> new ArrayList<>());
+            boolean decided = history.stream().anyMatch(existing -> existing.decision().isFinal());
+            if (decided) {
+                throw new IllegalStateException("命令 " + approval.commandId() + " 已有最终审批决定");
+            }
+            history.add(approval);
+        }
+
+        @Override
+        public Optional<GmItemApproval> findLatest(String commandId) {
+            List<GmItemApproval> history = rows.get(commandId);
+            return history == null || history.isEmpty()
+                    ? Optional.empty()
+                    : Optional.of(history.get(history.size() - 1));
+        }
+    }
+
+    /** 内存规则表：默认空（于是走 defaultRequire）。 */
+    static final class FakeRuleStore implements GmApprovalRuleStore {
+
+        List<GmApprovalRule> rules = new ArrayList<>();
+
+        @Override
+        public List<GmApprovalRule> findAll() {
+            return rules;
+        }
+
+        @Override
+        public List<GmApprovalRule> replaceAll(List<GmApprovalRule.Draft> drafts, String updatedBy,
+                                               long nowMs) {
+            List<GmApprovalRule> written = new ArrayList<>(drafts.size());
+            long id = 1;
+            for (GmApprovalRule.Draft draft : drafts) {
+                written.add(new GmApprovalRule(id++, draft.itemType(), draft.defineId(),
+                        draft.amountAtLeast(), draft.alwaysApprove(), draft.enabled()));
+            }
+            rules = written;
+            return rules;
+        }
+    }
 }

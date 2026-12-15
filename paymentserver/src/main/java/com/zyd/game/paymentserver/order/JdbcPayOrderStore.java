@@ -132,6 +132,12 @@ public final class JdbcPayOrderStore implements PayOrderStore {
                 """, LOADED, state.name(), dueBeforeMs, limit);
     }
 
+    @Override
+    public long countByState(PayOrderState state) {
+        // COUNT(*) 永远有一行，所以 queryLong 一定非空；空表时是 0。
+        return jdbc.queryLong("SELECT COUNT(*) FROM pay_order WHERE State = ?", state.name()).orElse(0L);
+    }
+
     private static Loaded mapLoaded(ResultSet rs) throws SQLException {
         return new Loaded(rs.getString("OrderId"), rs.getString("ThirdOrderId"), rs.getLong("UserId"),
                 rs.getInt("ZoneId"), rs.getString("ProductId"), rs.getLong("AmountCent"),

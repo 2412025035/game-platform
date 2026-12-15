@@ -81,7 +81,7 @@ mainserver 实际用到外部引擎 `ServerEngine` 的 **24 个成员**（31 个
 
 | 键 | 调用点 | 性质 |
 |---|---|---|
-| `Resource_AppScopes` / `Resource_Driver` / `Resource_URL` / `Resource_User` / `Resource_Password` / `Resource_CipherPwd` | `MyResourceRoot.java:10-15` | 数据库连接 |
+| `Resource_AppScopes` / `Resource_Driver` / `Resource_URL` / `Resource_User` / `Resource_Password` / `Resource_CipherPwd` | 当时为 `MyResourceRoot.java:10-15`；2026-12-14 改名为 `ResourceRoot` | 数据库连接 |
 | `TimeMillisOffsetGMT` | `config/MSWorkspaceConfigInitial.java:16` | 时区 |
 | `RMIHost` / `RMIPort` | `rmi/RMIProvider.java:52-53` | 跨进程 |
 | `UserJobClientWorkerChoiceStrategy` | `user/MyRequestExecutor.java:84-85` | 用户任务 |

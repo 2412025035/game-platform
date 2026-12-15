@@ -53,8 +53,8 @@ public final class RedisConfigLoader {
     /**
      * 读取全部<b>允许使用</b>的节点。
      *
-     * @param jdbc      资源库连接（{@code MyResourceRoot.jdbc()}）
-     * @param appScopes 本进程的应用范围（{@code MyResourceRoot.appScopes()}）；<b>不能漏传</b> ——
+     * @param jdbc      资源库连接（{@code ResourceRoot.jdbc()}）
+     * @param appScopes 本进程的应用范围（{@code ResourceRoot.appScopes()}）；<b>不能漏传</b> ——
      *                  漏了会让所有按应用范围配的行都不生效
      * @return 节点规格列表，顺序与 {@code RedisSource} 的返回顺序一致
      * @throws IllegalStateException 配置缺键、值不是数字、多地址、或要求主从读

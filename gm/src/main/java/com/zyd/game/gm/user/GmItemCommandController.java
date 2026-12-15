@@ -122,6 +122,18 @@ public class GmItemCommandController {
     }
 
     /**
+     * 审批门禁拒绝 → 409。
+     *
+     * <p>不是 400（请求本身合法）、不是 403（不是权限问题，是同意的载荷/状态不对）：
+     * 409 表示「与当前资源状态冲突」，客户端应刷新命令与审批状态后再决定。
+     */
+    @ExceptionHandler(GmApprovalException.class)
+    public ResponseEntity<GmUserItemController.UserItemError> approvalConflict(GmApprovalException e) {
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(new GmUserItemController.UserItemError(e.reason(), e.getMessage()));
+    }
+
+    /**
      * 越权 → 403（请求本身没问题，是操作员的范围不允许）。
      *
      * <p>不并进 400：客户端与运维看到 403 才会去改授权，看到 400 只会去改请求。

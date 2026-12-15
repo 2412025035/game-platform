@@ -56,6 +56,14 @@
             <artifactId>spring-boot-starter-actuator</artifactId>
         </dependency>
 
+        <!-- 指标出口：/actuator/prometheus 暴露 pay_deliver_total 等（版本由 Boot 父层治理）。
+             没有它时指标只是内存里的数字，告警无从接线。 -->
+        <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-registry-prometheus</artifactId>
+            <scope>runtime</scope>
+        </dependency>
+
         <!-- 数据访问层：JDBC 薄封装 + 连接池。订单账本在 platform_pay，只连这一个库。 -->
         <dependency>
             <groupId>com.zyd.game</groupId>
@@ -88,6 +96,14 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+
+        <!-- 真库用例读现成的 application.yml（-Dplatform.db.config 或默认 gm 配置）时需要解析 YAML；
+             版本由 Boot 父层治理，只在测试期使用。 -->
+        <dependency>
+            <groupId>org.yaml</groupId>
+            <artifactId>snakeyaml</artifactId>
             <scope>test</scope>
         </dependency>
     </dependencies>

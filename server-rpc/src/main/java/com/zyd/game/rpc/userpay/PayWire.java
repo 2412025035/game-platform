@@ -18,6 +18,7 @@ final class PayWire {
     static final int MAX_ORDER_ID_BYTES = 64;
     static final int MAX_PRODUCT_ID_BYTES = 64;
     static final int MAX_CHANNEL_BYTES = 32;
+    static final int MAX_DELIVER_VIA_BYTES = 16;
     static final int MAX_ITEMS_TEXT_BYTES = 16_384;
     static final int MAX_DIGEST_BYTES = 64;
     static final int MAX_OUTCOME_BYTES = 16;

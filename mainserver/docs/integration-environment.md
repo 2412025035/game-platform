@@ -84,18 +84,18 @@ java "@target\probe.args"
   证据：`platform-results/2026-10-28_T00-baseline/53-t04-zone-load-spi.log`。
 - 未改动任何生产启动路径：探针只在手工调用时执行，`DevMinimalServer` 仍然不连库。
 
-### 6.3 基础设施链（`MyServerObserver`，实测通过）
+### 6.3 基础设施链（历史记录；当前入口为 `EngineServerObserver`）
 
-新增 `gameserver/MyServerObserver`（**只做基础设施**，不含任何 zz 玩法初始化）：
+当时新增 `gameserver/MyServerObserver`（**只做基础设施**，不含任何 zz 玩法初始化；该类后来已删除）：
 
 ```
-MyResourceRoot.init()
+ResourceRoot.init()
   → ConfigInitialManager.initial()   // 工作区配置 → 库组/连接池 → Redis → 计数器 → 对象存储
                                      //   → 调度 → 公共配置缓存 → 异步日志 → RMI
   → EventService.init()              // 事件监控采样（依赖上面的调度器）
 ```
 
-关闭时反序：`EventService.destroy()` → `ConfigInitialManager.destory()`（内部也是反序）→ `MyResourceRoot.destroy()`。
+关闭时反序：`EventService.destroy()` → `ConfigInitialManager.destory()`（内部也是反序）→ `ResourceRoot.destroy()`。
 
 实测（`InfraStartupTest`，退出码 0，6.4s，日志 `67-infra-it-run.log`）：9 段初始化全部成功并按反序释放。
 用例默认**跳过**（需要外部依赖），显式开启：

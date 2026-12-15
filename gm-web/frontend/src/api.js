@@ -2,17 +2,18 @@
  * GM 后端的 HTTP 客户端。
  *
  * <p>前端（gm-web）与后端（gm）是**两个部署件**：页面由静态托管 / nginx 提供，接口在另一个来源。
- * 所以这里不再依赖「浏览器在同源请求里自动带 Basic 凭据」—— 凭据由登录表单收集，
- * 按 Authorization 头逐请求发送（跨域时会触发预检，后端 CORS 必须显式允许这个头）。
+ * 认证走**服务端会话**（表单登录）：凭据只发送一次给 {@code POST /api/gm/login}，
+ * 之后靠 {@code JSESSIONID} cookie 识别操作员。前端不再保存口令或 Basic 头。
  *
- * <p>凭据存 sessionStorage 而不是 localStorage：Basic 头只是 base64，等价于明文口令。
- * 关掉标签页就失效，比「下次开机自动登录」更接近管理端的默认姿态。
- * 失效条件：要「记住我」或换成服务端会话 / 令牌时，这一段与 App.vue 的登录态要一起改。
+ * <p><b>CSRF</b>：会话 cookie 会被浏览器自动携带，所以写请求必须带 CSRF 令牌。
+ * 令牌在 {@code XSRF-TOKEN} cookie 里（非 HttpOnly，脚本可读），回传到
+ * {@code X-XSRF-TOKEN} 头。启动时先 {@code GET /api/gm/csrf} 把 cookie 种下。
+ *
+ * <p><b>跨域</b>：同站跨源部署时 cookie 用默认的 {@code SameSite=Lax}；
+ * 所有请求都带 {@code credentials: "include"}，后端 CORS 必须显式允许来源与凭据。
  */
 
 import { t } from "./i18n.js";
-
-const STORAGE_KEY = "gm.basic";
 
 /** 后端基地址：优先读部署目录里的 config.js（改配置不用重新构建），其次构建期变量，最后同源。 */
 export function apiBase() {
@@ -25,47 +26,28 @@ function url(path) {
   return apiBase() + path;
 }
 
-function readStored() {
-  try {
-    return sessionStorage.getItem(STORAGE_KEY) || "";
-  } catch (e) {
-    // 隐私模式 / 禁用存储：退化成仅内存，刷新后要重新登录。
+const CSRF_COOKIE = "XSRF-TOKEN";
+const CSRF_HEADER = "X-XSRF-TOKEN";
+
+function readCookie(name) {
+  if (typeof document === "undefined") {
     return "";
   }
-}
-
-let authorization = readStored();
-
-function encodeBasic(username, password) {
-  // 先按 UTF-8 取字节再 base64：btoa 直接吃字符串会在非 ASCII 口令上抛 InvalidCharacterError。
-  const bytes = new TextEncoder().encode(username + ":" + password);
-  let binary = "";
-  for (const byte of bytes) {
-    binary += String.fromCharCode(byte);
+  const prefix = name + "=";
+  for (const part of document.cookie.split(";")) {
+    const trimmed = part.trim();
+    if (trimmed.startsWith(prefix)) {
+      return decodeURIComponent(trimmed.slice(prefix.length));
+    }
   }
-  return "Basic " + btoa(binary);
+  return "";
 }
+
+// 登录态只在前端内存里表示；刷新页面后由 /api/gm/info 的结果（401 或 200）决定是否已登录。
+let authenticated = false;
 
 export function hasCredentials() {
-  return authorization !== "";
-}
-
-export function setCredentials(username, password) {
-  authorization = encodeBasic(username, password);
-  try {
-    sessionStorage.setItem(STORAGE_KEY, authorization);
-  } catch (e) {
-    // 存不进去也不影响本次会话：authorization 已在内存里。
-  }
-}
-
-export function clearCredentials() {
-  authorization = "";
-  try {
-    sessionStorage.removeItem(STORAGE_KEY);
-  } catch (e) {
-    // 同上，忽略。
-  }
+  return authenticated;
 }
 
 function notifyUnauthorized() {
@@ -93,23 +75,26 @@ function safeJson(text) {
 
 async function request(path, options = {}) {
   const headers = { ...(options.headers || {}) };
-  if (authorization) {
-    headers.Authorization = authorization;
+  const method = (options.method || "GET").toUpperCase();
+  if (method !== "GET" && method !== "HEAD" && method !== "OPTIONS") {
+    const token = readCookie(CSRF_COOKIE);
+    if (token) {
+      headers[CSRF_HEADER] = token;
+    }
   }
   let response;
   try {
-    // credentials: include —— 后端允许跨域凭据；Basic 头仍然要手动带（浏览器不会替跨域请求加）。
     response = await fetch(url(path), { ...options, headers, credentials: "include" });
   } catch (e) {
     throw new ApiError(0, "NETWORK", t("error.network", { msg: e.message }));
   }
   if (response.status === 401) {
-    clearCredentials();
+    authenticated = false;
     notifyUnauthorized();
     throw new ApiError(401, "UNAUTHENTICATED", t("error.unauthorized"));
   }
   if (response.status === 403) {
-    // 跨域被拒时后端也回 403（Invalid CORS request），提示里要同时覆盖「角色不足」与「来源没配」。
+    // 跨域被拒时后端也回 403（Invalid CORS request / CSRF 校验失败），提示要同时覆盖几种可能。
     throw new ApiError(403, "FORBIDDEN", t("error.forbidden"));
   }
   const text = await response.text();
@@ -140,8 +125,9 @@ function query(params) {
  */
 async function upload(path, formData) {
   const headers = {};
-  if (authorization) {
-    headers.Authorization = authorization;
+  const token = readCookie(CSRF_COOKIE);
+  if (token) {
+    headers[CSRF_HEADER] = token;
   }
   let response;
   try {
@@ -155,7 +141,7 @@ async function upload(path, formData) {
     throw new ApiError(0, "NETWORK", t("error.network", { msg: e.message }));
   }
   if (response.status === 401) {
-    clearCredentials();
+    authenticated = false;
     notifyUnauthorized();
     throw new ApiError(401, "UNAUTHENTICATED", t("error.unauthorized"));
   }
@@ -169,6 +155,35 @@ async function upload(path, formData) {
       (data && data.message) || text.slice(0, 200) || "HTTP " + response.status);
   }
   return data;
+}
+
+/** 种下 CSRF cookie（非破坏性：已存在时后端不会重设）。 */
+async function ensureCsrf() {
+  if (readCookie(CSRF_COOKIE)) {
+    return;
+  }
+  await fetch(url("/api/gm/csrf"), { credentials: "include" });
+}
+
+export async function login(username, password) {
+  await ensureCsrf();
+  const body = new URLSearchParams({ username, password: password });
+  await request("/api/gm/login", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: body.toString(),
+  });
+  authenticated = true;
+}
+
+export async function logout() {
+  try {
+    if (readCookie(CSRF_COOKIE)) {
+      await request("/api/gm/logout", { method: "POST" });
+    }
+  } finally {
+    authenticated = false;
+  }
 }
 
 export const api = {

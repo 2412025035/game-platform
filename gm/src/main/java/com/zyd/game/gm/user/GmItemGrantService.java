@@ -55,6 +55,12 @@ public final class GmItemGrantService {
 
     private final UserItemGrantClient client;
 
+    private final GmApprovalRuleStore ruleStore;
+
+    private final GmItemApprovalStore approvalStore;
+
+    private final boolean defaultRequireApproval;
+
     private final LongSupplier clockMs;
 
     private final Supplier<String> commandIdSupplier;
@@ -64,21 +70,31 @@ public final class GmItemGrantService {
     /**
      * 生产构造：系统时钟、随机命令身份、默认租约。
      *
-     * @param store  受理存储（不可为空；没有它不允许发放）
-     * @param client 发放出口（不可为空；未配置对端时由占位实现抛「未配置」）
+     * @param store                 受理存储（不可为空；没有它不允许发放）
+     * @param client                发放出口（不可为空；未配置对端时由占位实现抛「未配置」）
+     * @param ruleStore             审批阈值规则的唯一来源（不可为空；读失败 = 拒绝写操作）
+     * @param approvalStore         审批证据存储（不可为空）
+     * @param defaultRequireApproval 没有规则命中时是否默认要求审批
      */
-    public GmItemGrantService(GmItemCommandStore store, UserItemGrantClient client) {
-        this(store, client, System::currentTimeMillis,
+    public GmItemGrantService(GmItemCommandStore store, UserItemGrantClient client,
+                              GmApprovalRuleStore ruleStore, GmItemApprovalStore approvalStore,
+                              boolean defaultRequireApproval) {
+        this(store, client, ruleStore, approvalStore, defaultRequireApproval, System::currentTimeMillis,
                 () -> "gm-" + ID_TIME.format(Instant.now()) + "-"
                         + UUID.randomUUID().toString().substring(0, 8),
                 DEFAULT_LEASE_MS);
     }
 
     /** 用例入口：注入时钟、命令身份与租约，让「重试」「租约过期」可被确定性地测到。 */
-    GmItemGrantService(GmItemCommandStore store, UserItemGrantClient client, LongSupplier clockMs,
+    GmItemGrantService(GmItemCommandStore store, UserItemGrantClient client,
+                       GmApprovalRuleStore ruleStore, GmItemApprovalStore approvalStore,
+                       boolean defaultRequireApproval, LongSupplier clockMs,
                        Supplier<String> commandIdSupplier, long leaseMs) {
         this.store = Objects.requireNonNull(store, "store");
         this.client = Objects.requireNonNull(client, "client");
+        this.ruleStore = Objects.requireNonNull(ruleStore, "ruleStore");
+        this.approvalStore = Objects.requireNonNull(approvalStore, "approvalStore");
+        this.defaultRequireApproval = defaultRequireApproval;
         this.clockMs = Objects.requireNonNull(clockMs, "clockMs");
         this.commandIdSupplier = Objects.requireNonNull(commandIdSupplier, "commandIdSupplier");
         if (leaseMs <= 0) {
@@ -106,8 +122,18 @@ public final class GmItemGrantService {
         long nowMs = clockMs.getAsLong();
         GmItemCommand command = GmItemCommand.accepted(commandIdSupplier.get(), operator, userId,
                 reason, items, nowMs);
+        // 先判定要不要审批：规则读不出来就抛（fail-closed），此时一个字节都没落库。
+        GmApprovalDecider.Decision decision = new GmApprovalDecider(ruleStore.findAll(),
+                defaultRequireApproval).decide(command.items());
         // 先落意图：这一行存在之后，「已受理」才是可恢复的事实。
         store.insert(command);
+        if (decision.requireApproval()) {
+            // 待审批：写证据后停在这里，不派发。派发门禁（dispatch）会再检查一次。
+            approvalStore.insertPending(new GmItemApproval(0L, command.commandId(),
+                    GmItemApproval.Decision.PENDING, null, null, command.payloadDigest(),
+                    decision.ruleSnapshot(), null, nowMs, null));
+            return command;
+        }
         return dispatch(command.commandId());
     }
 
@@ -126,6 +152,7 @@ public final class GmItemGrantService {
         if (command.isFinal()) {
             return command;
         }
+        requireApprovedForDispatch(command);
         long nowMs = clockMs.getAsLong();
         if (!store.claimForDispatch(commandId, nowMs, leaseMs)) {
             // 别人已经领走（PROCESSING 未过期）或刚刚定案：返回当前事实，不派发第二次。
@@ -194,5 +221,43 @@ public final class GmItemGrantService {
         }
         return store.find(commandId).orElseThrow(() -> new IllegalArgumentException(
                 "没有这条命令：「" + commandId + "」（命令身份由受理时生成，不能凭空重试）"));
+    }
+
+    /**
+     * 派发门禁：需要审批的命令必须有「已批准且载荷未变」的证据。
+     *
+     * <p>三种情形：
+     * <ul>
+     *   <li>没有任何审批行：受理时判定器认为不需要审批，放行；</li>
+     *   <li>最新是 {@code PENDING}：拒绝（还有人在等第二个人）；</li>
+     *   <li>最新是最终决定：只有 {@code APPROVED} 且
+     *       {@code approval.payloadDigest == command.payloadDigest} 才放行。</li>
+     * </ul>
+     *
+     * <p><b>为什么必须比对摘要</b>：审批冻结的是「当时的载荷」。只查「有没有批准行」，
+     * 批准之后把数量改大再派发就能绕过双人控制 —— 摘要一致才证明批准的就是现在要发的。
+     *
+     * <p>被否决 / 作废的命令不在这里报错，而是由审批动作把它写成终态；
+     * 若库里出现「未定案但审批不是批准」的行，同样拒绝（失败方向是「卡住、需要人看」）。
+     */
+    private void requireApprovedForDispatch(GmItemCommand command) {
+        var latest = approvalStore.findLatest(command.commandId());
+        if (latest.isEmpty()) {
+            return;
+        }
+        GmItemApproval approval = latest.get();
+        if (approval.decision() == GmItemApproval.Decision.PENDING) {
+            throw new GmApprovalException("APPROVAL_PENDING",
+                    "命令 " + command.commandId() + " 正在等待第二人审批，不派发");
+        }
+        if (!approval.allowsDispatch()) {
+            throw new GmApprovalException("APPROVAL_" + approval.decision().name(),
+                    "命令 " + command.commandId() + " 的审批结论是 " + approval.decision() + "，不派发");
+        }
+        if (!approval.payloadDigest().equals(command.payloadDigest())) {
+            throw new GmApprovalException(GmApprovalException.REASON_DIGEST_MISMATCH,
+                    "审批的载荷摘要与命令当前摘要不一致（审批后被改过）：批准 "
+                            + approval.payloadDigest() + "，当前 " + command.payloadDigest());
+        }
     }
 }

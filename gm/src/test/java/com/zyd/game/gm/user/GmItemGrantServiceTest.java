@@ -1,6 +1,7 @@
 package com.zyd.game.gm.user;
 
 import static com.zyd.game.gm.user.GmItemCommandTestSupport.oneRow;
+import static com.zyd.game.gm.user.GmItemCommandTestSupport.row;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -27,10 +28,16 @@ class GmItemGrantServiceTest {
 
     private final GmItemCommandTestSupport.FakeClient client = new GmItemCommandTestSupport.FakeClient();
 
+    private final GmItemCommandTestSupport.FakeApprovalStore approvals =
+            new GmItemCommandTestSupport.FakeApprovalStore();
+
+    private final GmItemCommandTestSupport.FakeRuleStore rules = new GmItemCommandTestSupport.FakeRuleStore();
+
     private final AtomicLong now = new AtomicLong(1_000_000L);
 
+    /** 默认不要求审批：这些用例守的是派发状态机本身，不是审批策略。 */
     private GmItemGrantService service() {
-        return new GmItemGrantService(store, client, now::get, () -> "cmd-1", 60_000L);
+        return new GmItemGrantService(store, client, rules, approvals, false, now::get, () -> "cmd-1", 60_000L);
     }
 
     @Test
@@ -113,7 +120,7 @@ class GmItemGrantServiceTest {
     @Test
     void storeUnavailableRejectsBeforeAnyDispatch() {
         GmItemGrantService service = new GmItemGrantService(new UnavailableGmItemCommandStore(), client,
-                now::get, () -> "cmd-1", 60_000L);
+                rules, approvals, false, now::get, () -> "cmd-1", 60_000L);
 
         UserItemUnavailableException error = assertThrows(UserItemUnavailableException.class,
                 () -> service.submit("alice", 7L, "GM_GRANT", oneRow()));
@@ -186,5 +193,96 @@ class GmItemGrantServiceTest {
         service.submit("alice", 7L, "GM_GRANT", oneRow());
 
         assertTrue(service.findUnfinished(10).isEmpty(), "已提交的命令不是「待处理」");
+    }
+
+    @Test
+    void approvalRequiredStopsBeforeDispatch() {
+        rules.rules = List.of(new GmApprovalRule(1, "currency", null, 100L, false, true));
+        GmItemGrantService service = new GmItemGrantService(store, client, rules, approvals, true,
+                now::get, () -> "cmd-1", 60_000L);
+
+        GmItemCommand pending = service.submit("alice", 7L, "GM_GRANT", oneRow());
+
+        assertEquals(GmItemCommandStatus.ACCEPTED, pending.status(), "待审批：受理了但不派发");
+        assertTrue(client.calls.isEmpty(), "未审批不能派发");
+        assertEquals(GmItemApproval.Decision.PENDING,
+                approvals.findLatest("cmd-1").orElseThrow().decision());
+
+        GmApprovalException blocked = assertThrows(GmApprovalException.class, () -> service.dispatch("cmd-1"));
+        assertEquals("APPROVAL_PENDING", blocked.reason());
+        assertTrue(client.calls.isEmpty(), "重试同样被门禁拦住");
+    }
+
+    @Test
+    void approvedWithMatchingDigestDispatches() {
+        rules.rules = List.of(new GmApprovalRule(1, "currency", null, 100L, false, true));
+        GmItemGrantService service = new GmItemGrantService(store, client, rules, approvals, true,
+                now::get, () -> "cmd-1", 60_000L);
+        service.submit("alice", 7L, "GM_GRANT", oneRow());
+        String digest = store.rows.get("cmd-1").payloadDigest();
+        approvals.insertFinal(new GmItemApproval(0L, "cmd-1", GmItemApproval.Decision.APPROVED, "cmd-1",
+                "bob", digest, "rule 1", "ok", now.get(), now.get()));
+
+        GmItemCommand committed = service.dispatch("cmd-1");
+
+        assertEquals(GmItemCommandStatus.COMMITTED, committed.status());
+        assertEquals(1, client.calls.size());
+    }
+
+    @Test
+    void approvedButTamperedPayloadIsRejected() {
+        rules.rules = List.of(new GmApprovalRule(1, "currency", null, 100L, false, true));
+        GmItemGrantService service = new GmItemGrantService(store, client, rules, approvals, true,
+                now::get, () -> "cmd-1", 60_000L);
+        service.submit("alice", 7L, "GM_GRANT", oneRow());
+        // 另一个载荷的批准摘要（例如批准的是 1 个，后来改成 500）。
+        String otherDigest = GmItemCommand.digestOf(7L, "GM_GRANT", List.of(row("currency", 1, 1)));
+        approvals.insertFinal(new GmItemApproval(0L, "cmd-1", GmItemApproval.Decision.APPROVED, "cmd-1",
+                "bob", otherDigest, "rule 1", "ok", now.get(), now.get()));
+
+        GmApprovalException error = assertThrows(GmApprovalException.class, () -> service.dispatch("cmd-1"));
+
+        assertEquals(GmApprovalException.REASON_DIGEST_MISMATCH, error.reason());
+        assertTrue(client.calls.isEmpty(), "摘要不一致绝不能派发");
+    }
+
+    @Test
+    void deniedApprovalBlocksDispatch() {
+        rules.rules = List.of(new GmApprovalRule(1, "currency", null, null, true, true));
+        GmItemGrantService service = new GmItemGrantService(store, client, rules, approvals, true,
+                now::get, () -> "cmd-1", 60_000L);
+        service.submit("alice", 7L, "GM_GRANT", oneRow());
+        String digest = store.rows.get("cmd-1").payloadDigest();
+        approvals.insertFinal(new GmItemApproval(0L, "cmd-1", GmItemApproval.Decision.DENIED, "cmd-1",
+                "bob", digest, "rule 1", "不行", now.get(), now.get()));
+
+        GmApprovalException error = assertThrows(GmApprovalException.class, () -> service.dispatch("cmd-1"));
+
+        assertEquals("APPROVAL_DENIED", error.reason());
+        assertTrue(client.calls.isEmpty());
+    }
+
+    @Test
+    void ruleStoreFailureFailsClosedBeforeAnythingIsStored() {
+        GmApprovalRuleStore broken = new GmApprovalRuleStore() {
+            @Override
+            public List<GmApprovalRule> findAll() {
+                throw new UserItemUnavailableException(
+                        UserItemUnavailableException.REASON_STORE_NOT_CONFIGURED, "库不可达", null);
+            }
+
+            @Override
+            public List<GmApprovalRule> replaceAll(List<GmApprovalRule.Draft> rules, String updatedBy,
+                                                   long nowMs) {
+                throw new UnsupportedOperationException("本用例不写规则");
+            }
+        };
+        GmItemGrantService service = new GmItemGrantService(store, client, broken, approvals, false,
+                now::get, () -> "cmd-1", 60_000L);
+
+        assertThrows(UserItemUnavailableException.class,
+                () -> service.submit("alice", 7L, "GM_GRANT", oneRow()));
+        assertTrue(store.rows.isEmpty(), "读不出规则时不能落任何命令，更不能免审批放行");
+        assertTrue(client.calls.isEmpty());
     }
 }

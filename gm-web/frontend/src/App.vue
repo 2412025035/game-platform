@@ -2,10 +2,9 @@
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import {
   api,
-  clearCredentials,
   describeError,
-  hasCredentials,
-  setCredentials,
+  login as loginRequest,
+  logout as logoutRequest,
 } from "./api.js";
 import InfoView from "./views/InfoView.vue";
 import AuditView from "./views/AuditView.vue";
@@ -22,7 +21,7 @@ const active = ref("info");
 const info = ref(null);
 const error = ref(null);
 
-const authed = ref(hasCredentials());
+const authed = ref(false);
 const username = ref("");
 const password = ref("");
 const loginError = ref(null);
@@ -55,12 +54,15 @@ const titleKeys = {
 const current = computed(() => views[active.value]);
 const title = computed(() => t(titleKeys[active.value]));
 
-async function loadInfo() {
+// 刷新后没有内存登录态：靠服务端会话再探一次。401 时 api.js 会广播 gm:unauthorized，
+// 界面保持登录页；成功则直接进入。
+async function restoreSession() {
   try {
     info.value = await api.info();
+    authed.value = true;
     error.value = null;
   } catch (e) {
-    error.value = describeError(e);
+    authed.value = false;
   }
 }
 
@@ -68,25 +70,27 @@ async function login() {
   loginError.value = null;
   loggingIn.value = true;
   try {
-    // 先用输入的凭据探一次 /api/gm/info：口令错、角色不足、跨域没配都会在这里暴露，
+    // 先登录再探一次 /api/gm/info：口令错、角色不足、跨域没配都会在这里暴露，
     // 而不是等进入页面后每个卡片各报一次错。
-    setCredentials(username.value.trim(), password.value);
+    await loginRequest(username.value.trim(), password.value);
     info.value = await api.info();
     authed.value = true;
     password.value = "";
   } catch (e) {
-    clearCredentials();
     loginError.value = describeError(e);
   } finally {
     loggingIn.value = false;
   }
 }
 
-function logout() {
-  clearCredentials();
-  authed.value = false;
-  info.value = null;
-  error.value = null;
+async function logout() {
+  try {
+    await logoutRequest();
+  } finally {
+    authed.value = false;
+    info.value = null;
+    error.value = null;
+  }
 }
 
 // api.js 在任意请求拿到 401 时会广播这个事件：凭据在别处失效（改口令、过期）时
@@ -98,9 +102,9 @@ function onUnauthorized() {
 
 onMounted(() => {
   window.addEventListener("gm:unauthorized", onUnauthorized);
-  if (authed.value) {
-    loadInfo();
-  }
+  // 刷新页面后前端内存里没有登录态，但服务端会话可能仍然有效：
+  // 试一次 /api/gm/info，成功就直接进界面，401 会由 api.js 广播回登录页。
+  restoreSession();
 });
 
 onBeforeUnmount(() => {

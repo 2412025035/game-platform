@@ -64,6 +64,16 @@ public final class ItemChangeReason {
     /** 转移（转给另一个用户）。 */
     public static final String TRANSFER = "TRANSFER";
 
+    /**
+     * <b>充值发货</b>（2026-12-14 加）：支付入口经 {@code user.pay.deliver} 请求的发放。
+     *
+     * <p><b>为什么不复用 {@link #GM_GRANT} 或 {@link #ACTIVITY_REWARD}</b>：充值是玩家真实付费
+     * 换来的资产，统计口径与客服口径都要能与「管理员发放」「活动奖励」分开；
+     * 混成一个原因之后，只能靠命令 id 的 {@code pay:} 前缀反推，而那是一次没写进契约的隐式约定。
+     * 命名的来源是订单（{@code pay_order}）而不是渠道：同一笔订单可能来自任何渠道。
+     */
+    public static final String PAYMENT = "PAYMENT";
+
     private ItemChangeReason() {
     }
 

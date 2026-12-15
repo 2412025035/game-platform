@@ -13,10 +13,14 @@ import com.zyd.game.rpc.peer.contract.PeerMethodCodec;
  *
  * <h2>线格式（版本 1）</h2>
  * <pre>
- * 请求： [byte ver=1][str commandId][str orderId][long userId][int zoneId][str productId]
- *        [long amountCent][str channel][long paidTimeMs][str itemsText][str payloadDigest]
+ * 请求： [byte ver=2][str commandId][str orderId][long userId][int zoneId][str productId]
+ *        [long amountCent][str channel][long paidTimeMs][str deliverVia][str itemsText][str payloadDigest]
  * 应答： [byte ver=1][str commandId][str outcome][str resultCode][str message]
  * </pre>
+ *
+ * <p><b>版本 2</b>（2026-12-14）：请求加了 {@code deliverVia}（发货通道冻结值）。
+ * 不兼容改动只在请求侧；应答不变，所以应答仍是版本 1 的字段序列，
+ * 但两者共用一个 {@link #VERSION} 字节 —— 因此应答也随之为 2，两端必须同时上线。
  *
  * <p><b>每一段都先比上限再分配</b>：长度前缀是攻击面，不校验就 {@code new byte[len]}，
  * 一个伪造的 {@code 0x7fffffff} 能让对端分配 2GB。解码还要求<b>没有剩余字节</b>：
@@ -27,7 +31,7 @@ import com.zyd.game.rpc.peer.contract.PeerMethodCodec;
 public final class PayDeliverCodec implements PeerMethodCodec {
 
     /** 线格式版本；改字段必须 +1，且两端同时上线。 */
-    public static final byte VERSION = 1;
+    public static final byte VERSION = 2;
 
     @Override
     public byte[] encodeRequest(Object[] arguments) {
@@ -46,6 +50,7 @@ public final class PayDeliverCodec implements PeerMethodCodec {
             out.writeLong(request.amountCent());
             PayWire.writeString(out, request.channel(), PayWire.MAX_CHANNEL_BYTES, "channel");
             out.writeLong(request.paidTimeMs());
+            PayWire.writeString(out, request.deliverVia(), PayWire.MAX_DELIVER_VIA_BYTES, "deliverVia");
             PayWire.writeString(out, request.itemsText(), PayWire.MAX_ITEMS_TEXT_BYTES, "itemsText");
             PayWire.writeString(out, request.payloadDigest(), PayWire.MAX_DIGEST_BYTES, "payloadDigest");
         } catch (IOException e) {
@@ -69,11 +74,12 @@ public final class PayDeliverCodec implements PeerMethodCodec {
             long amountCent = in.readLong();
             String channel = PayWire.readString(in, PayWire.MAX_CHANNEL_BYTES, "channel");
             long paidTimeMs = in.readLong();
+            String deliverVia = PayWire.readString(in, PayWire.MAX_DELIVER_VIA_BYTES, "deliverVia");
             String itemsText = PayWire.readString(in, PayWire.MAX_ITEMS_TEXT_BYTES, "itemsText");
             String payloadDigest = PayWire.readString(in, PayWire.MAX_DIGEST_BYTES, "payloadDigest");
             PayWire.requireNoTrailingBytes(in);
             return new Object[] {new PayDeliverRequest(commandId, orderId, userId, zoneId, productId,
-                    amountCent, channel, paidTimeMs, itemsText, payloadDigest)};
+                    amountCent, channel, paidTimeMs, deliverVia, itemsText, payloadDigest)};
         } catch (IOException e) {
             throw new IllegalArgumentException("支付发货请求载荷被截断：" + e.getMessage(), e);
         }

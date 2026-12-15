@@ -21,6 +21,7 @@ import com.zyd.game.gameserver.user.item.PeerItemSnapshotOperation;
 import com.zyd.game.gameserver.user.item.UserItemRuntime;
 import com.zyd.game.gameserver.user.login.PeerUserResolveOperation;
 import com.zyd.game.gameserver.user.mail.MailboxRuntime;
+import com.zyd.game.gameserver.user.pay.PeerPayDeliverOperation;
 import com.zyd.game.gameserver.warzone.EngineLogSink;
 import com.zyd.game.gameserver.zone.NodeIdConfig;
 import com.zyd.game.gameserver.zone.ZoneService;
@@ -76,6 +77,7 @@ public final class PeerExtension extends Extension {
             registerUserCallOperations(userCallConfig);
             registerUserItemOperations(userCallConfig);
             registerMailDeliverOperation();
+            registerPayDeliverOperation(userCallConfig);
             PeerMailSendOperation.register(userCallConfig == null ? "" : userCallConfig.token());
             installUserCall(userCallConfig);
             peerService = PeerService.startIfConfigured(new EngineLogSink()).orElse(null);
@@ -163,6 +165,27 @@ public final class PeerExtension extends Extension {
     private void registerMailDeliverOperation() {
         PeerMailDeliverOperation.register(() ->
                 MailboxRuntime.service().map(service -> (PeerMailDeliverOperation.Delivery) service::deliver));
+    }
+
+    /**
+     * 支付发货的入站操作（{@code user.pay.deliver}）：支付入口（{@code paymentserver}）把一笔已落账的订单
+     * 请求到这里发货。
+     *
+     * <p><b>物品写服务可用才登记</b>：与发放 / 兑换同口径 —— 不可用时不登记，对端看到
+     * {@code UNSUPPORTED}（=「这个部署没有写入口」），而不是一个「部署故障、值得重试」的业务拒绝。
+     * 邮件通道不依赖物品库，但一笔订单的通道在建单时已冻结；没有物品写服务的部署本来就无法交付任何订单。
+     *
+     * <p><b>口令</b>：能凭空造资产，生产必须与支付入口配置同一个 token。
+     */
+    private void registerPayDeliverOperation(UserCallConfig config) {
+        if (!UserItemRuntime.isAvailable()) {
+            return;
+        }
+        String token = config == null ? "" : config.token();
+        PeerPayDeliverOperation.register(() -> UserItemRuntime.service().orElse(null), token,
+                () -> MailboxRuntime.service().map(service -> (PeerMailDeliverOperation.Delivery) service::deliver));
+        EngineLogger.defaultLog.debug("<PeerExtension> 支付发货入站操作已登记：{}",
+                PeerPayDeliverOperation.OPERATION);
     }
 
     /**

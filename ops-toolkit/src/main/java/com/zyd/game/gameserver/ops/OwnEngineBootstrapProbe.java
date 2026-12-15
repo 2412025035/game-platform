@@ -20,7 +20,7 @@ import com.zyd.game.gameserver.config.AppConfig;
  * A 步探针：用<b>自有引擎</b>（{@code game-platform/engine} 的 {@link GameServerEngine}）起一次
  * 「生命周期桥 + 基础设施 9 段 + 传输」，回答一个问题 —— 桥接在自有引擎下成不成立。
  *
- * <p><b>为什么是独立进程而不是测试样例</b>：基础设施里有一批静态单例（{@code MyResourceRoot}、
+ * <p><b>为什么是独立进程而不是测试样例</b>：基础设施里有一批静态单例（{@code ResourceRoot}、
  * {@code ConfigInitialManager}、{@code ZoneManager}、{@code UserManager}），在外部引擎下已经初始化过；
  * 同一个 JVM 里再起自有引擎，它们不会重新初始化，于是「起没起来」这件事根本测不出来。
  * 所以本类是一个 {@code main}，由外部单独起一个 JVM（见 {@code docs/engine-migration-step2.md} §5.1）。

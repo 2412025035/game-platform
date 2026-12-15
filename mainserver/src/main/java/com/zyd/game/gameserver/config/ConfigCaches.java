@@ -1,6 +1,6 @@
 package com.zyd.game.gameserver.config;
 
-import com.zyd.game.gameserver.MyResourceRoot;
+import com.zyd.game.gameserver.ResourceRoot;
 import com.zyd.game.gameserver.db.DbNames;
 import com.zyd.game.gameserver.db.config.ConnPoolSpec;
 import com.zyd.game.gameserver.db.config.DbGroupSpec;
@@ -336,7 +336,7 @@ public final class ConfigCaches {
      * 从库有复制延迟，读到旧配置的表现是「改了配置过一会儿才生效」，而那种现象会被归因到缓存刷新周期上。
      */
     private static DataSource createResourceDataSource() {
-        List<DbGroupSpec> groups = ResourceDbConfigLoader.load(MyResourceRoot.jdbc(), MyResourceRoot.appScopes());
+        List<DbGroupSpec> groups = ResourceDbConfigLoader.load(ResourceRoot.jdbc(), ResourceRoot.appScopes());
         if (groups.isEmpty()) {
             throw new IllegalStateException("<ConfigCaches> 资源库里没有读到任何库组定义（availableDbGroups 为空？）");
         }

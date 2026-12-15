@@ -107,6 +107,13 @@ GM 停机不影响玩家登录与库存；游戏服不可达时 GM 明确显示�
 所以这两件事在同一段注释里绑定了。角色目前只有全局 `GM_VIEWER`；
 按环境/区服细分范围、审计库 `platform_gm`、操作员迁库都还没做。
 
+**2026-12-14 更新**：表单登录与 CSRF 已完成（Basic 已移除）：
+`POST /api/gm/login` + `IF_REQUIRED` 会话（会话固定防护 `changeSessionId`），
+CSRF 用非 HttpOnly 的 `XSRF-TOKEN` cookie，前端回传 `X-XSRF-TOKEN`；
+`GET /api/gm/csrf` 供前端首次取令牌；cookie 的 `SameSite`/`Secure`/超时已做成配置
+（默认 `lax`、非 secure、30 分钟）。`gm` 全量 286 条通过（28 条真库用例跳过）。
+按环境/区服细分范围、审批流、操作员迁库、导出仍未做。
+
 ### 13.3 第一版做什么
 
 | 能力 | 第一版内容 | 不包含 |

@@ -18,13 +18,13 @@ import jakarta.servlet.http.HttpServletResponse;
 /**
  * 把每条请求的结论写进审计表。
  *
- * <p><b>在过滤链里的位置</b>：<b>Basic 认证之前</b>（见 {@code GmSecurityConfig}）。
+ * <p><b>在过滤链里的位置</b>：<b>CSRF 与认证之前</b>（见 {@code GmSecurityConfig}）。
  * 这个位置是刻意的：
  *
  * <ul>
- * <li>放在 Basic 之后 → 口令错误时 {@code BasicAuthenticationFilter} 直接
- * {@code commence(401)} 并返回，链不再往下走，于是「谁在爆破」这类最该记的事件<b>记不到</b>；</li>
- * <li>放在 Basic 之前 → 本过滤器包住 Basic，无论成功、401 还是 403 都会回到
+ * <li>放在认证之后 → 登录失败时失败处理器直接写 401 并返回，链不再往下走，
+ * 于是「谁在爆破」这类最该记的事件<b>记不到</b>；CSRF 被拒的 403 同理；</li>
+ * <li>放在之前 → 本过滤器包住整条认证链，无论成功、401 还是 403 都会回到
  * {@link #doFilterInternal} 的收尾逻辑；认证成功时 {@code SecurityContextHolder} 里的
  * 认证信息在整条链（含本过滤器）执行完之前不会被清掉，所以这里读得到操作员。</li>
  * </ul>

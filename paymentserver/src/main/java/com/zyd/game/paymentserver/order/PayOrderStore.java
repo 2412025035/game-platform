@@ -72,6 +72,9 @@ public interface PayOrderStore {
     /** 对账用：按状态与退避条件取一批待推进订单（按 LastRetryTimeMs 升序）。 */
     java.util.List<Loaded> findDue(PayOrderState state, long dueBeforeMs, int limit);
 
+    /** 指标用：某状态当前的订单数（对账大板按它画积压）。 */
+    long countByState(PayOrderState state);
+
     /** 一行订单的完整读模型（对账与排障都需要看到状态与结果）。 */
     record Loaded(String orderId, String thirdOrderId, long userId, int zoneId, String productId,
                   long amountCent, String channel, String deliverVia, String itemsText, String payloadDigest,

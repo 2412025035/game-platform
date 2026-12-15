@@ -130,7 +130,7 @@ public class PayCallbackController {
         if (result == CallbackSettlement.Result.ACCEPTED) {
             try {
                 // 同步推进一小步：正常情况下渠道回包前就发货完成；失败由对账兜底。
-                delivery.runOnce(nowMs, nowMs);
+                delivery.runOnce(nowMs);
             } catch (RuntimeException ignored) {
                 // 回渠道不受发货影响：订单已持久化，对账会继续推进。
             }

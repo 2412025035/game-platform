@@ -36,7 +36,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  * （原 9 小步；RMI 注册中心已于 2026-11-16 随外部引擎路径删除），
  * 它自己用 {@code index} 记进度，失败时 {@code destory()} 会从 {@code index-1} 逆序收回 ——
  * 如果等它成功返回才记账，那半截就永远没人收。其余三步的 stop 都已核对为幂等/空安全
- * （{@code MyResourceRoot.destroy} 空实现、{@code ZoneService.destroy} 先 stop 再 destroy
+ * （{@code ResourceRoot.destroy} 空实现、{@code ZoneService.destroy} 先 stop 再 destroy
  * 且对未初始化的管理者判空）。
  *
  * <p><b>并发</b>：调用方（引擎）保证 init/destroy 不并发、且成对调用；本类不加锁，
@@ -101,14 +101,14 @@ public class InfrastructureBootstrap {
      * 生产顺序：资源库 → 配置链 → 事件监控 → 区服。
      *
      * <p>为什么用 lambda 而不是方法引用直接取单例：方法引用会在<b>构造本对象</b>时触发
-     * {@code ZoneManager} / {@code MyResourceRoot} 的类初始化，而这两个类的静态块会读配置、建监听器 ——
+     * {@code ZoneManager} / {@code ResourceRoot} 的类初始化，而这两个类的静态块会读配置、建监听器 ——
      * 那会把「类初始化时点」提前到「观察者被反射创建时」，与原来的启动顺序不一致。
      * lambda 只在步骤真正执行时才触达单例，时点与改造前一致。
      */
     static List<Step> defaultSteps() {
         List<Step> list = new ArrayList<Step>(4);
         list.add(new NamedStep("资源库",
-                () -> MyResourceRoot.init(), () -> MyResourceRoot.destroy()));
+                () -> ResourceRoot.init(), () -> ResourceRoot.destroy()));
         list.add(new NamedStep("配置链（DB/Redis/计数器/对象存储/调度/公共配置/异步日志）",
                 () -> ConfigInitialManager.INSTANCE.initial(), () -> ConfigInitialManager.INSTANCE.destory()));
         list.add(new NamedStep("区服加载",

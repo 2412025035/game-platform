@@ -48,7 +48,7 @@
 
 | 库组常量 | 本工程用途 | 谁在用 |
 |---|---|---|
-| `RESOURCE` | 资源/配置（只读） | `MyResourceRoot` → `ResourceDbConfigLoader` |
+| `RESOURCE` | 资源/配置（只读） | `ResourceRoot` → `ResourceDbConfigLoader` |
 | `CONFIG` | 通用计数器、对象存储 | `CounterProvider`（`C_Counter`）、`objectstorage` |
 | `USER` | 用户数据、在线/登录记录、用户计数 | `UserDAO`、`UserOnlineRecordDAO`、`UserLoginRecordDAO`、`MyRequestExecutor`、`UserService` |
 | `USER_LOG` | 用户行为日志（按天分表） | `UserLogWriter` |
@@ -61,7 +61,7 @@
 
 **库组 → 物理库（host/port/账号/口令）的映射不在本仓库**：由部署方**资源库**里的 `resourceconf` /
 `LogicDbSource` / `PhysicalDbSource` 三张表提供（自有 `ResourceDbConfigLoader` 读出来装配成配置树，
-`MyResourceRoot` 只提供资源库连接本身）。所以「这个库组连到哪台机器」
+`ResourceRoot` 只提供资源库连接本身）。所以「这个库组连到哪台机器」
 必须在部署环境里查，不能从 pom/源码推断。
 
 ### 3.1 命名约定（2026-11-03 用户定）
@@ -157,7 +157,7 @@ DDL 全部在 `game-platform/db/schema/` 下；这里只记「哪张表、干什
 
 **权威结构是 `game-platform/db/schema/05-resource.schema.sql`（2026-12-02 起）**：16 张表一份最终 `CREATE`，
 由 `LocalResourceDbInitializer` 从空库建出来（§5.0）。`mainserver` 只通过 `ResourceDbConfigLoader`
-（连接来自 `MyResourceRoot.jdbc()`）读配置，
+（连接来自 `ResourceRoot.jdbc()`）读配置，
 **不建表、不写**（心跳表 `ZoneState` / `ZonePlatformState` 除外，它们是 `REPLACE` 写入）。
 外部迁移链（`server/db/**`）只作为历史参考，不再参与建库。
 

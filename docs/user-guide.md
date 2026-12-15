@@ -140,7 +140,7 @@ MySQL Connector/J 仍然支持，但要**由部署方自备**（它是 GPL-2.0�
 | 口令是密文怎么办 | `Resource_CipherPwd=true` 时口令是 DES 密文，需要 `-Dwindowbench.workspace.cipherKey=<密钥>`；**本工具不再内置密钥**（那是目标系统的密钥），不传就明确报错。也可以把配置改成明文（`Resource_CipherPwd=false`） |
 
 **驱动怎么选（2026-11-19 起，比上一版简单）**：连接**不再依赖任何一处配置里的驱动名** ——
-文件里的 `Resource_Driver` **不再被读**（自有 `MyResourceRoot` 用 `DriverManagerDataSource`），
+文件里的 `Resource_Driver` **不再被读**（自有 `ResourceRoot` 用 `DriverManagerDataSource`），
 表里的 `ResourceConf.Driver` 只当**建议值**：加载得到就照它指定，加载不到就**不指定**并交给
 JDBC 4 按 URL 前缀自动发现（同时记一条 WARN）。
 

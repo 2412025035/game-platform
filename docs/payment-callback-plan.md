@@ -206,8 +206,9 @@ HTTP 入口：`POST /pay/callback/{channel}`（每渠道一个 Controller 方法
 
 ## 7. 内部契约（`server-rpc` 新增）
 
-> **2026-12-14 进展**：契约与 codec 已落地（`PayDeliverCodecTest` 9 条通过）。接收方
-> `mainserver` 的 `PeerPayDeliverOperation` 与 `paymentserver` 模块尚未实施。
+> **2026-12-14 进展**：契约与 codec 已落地（`PayDeliverCodecTest` 11 条通过）；接收方
+> `mainserver` 的 `PeerPayDeliverOperation` 已实施（`PeerPayDeliverOperationTest` 11 条通过）；
+> `paymentserver` 模块见 §8/§11。
 
 包：`server-rpc/src/main/java/com/zyd/game/rpc/userpay/`，文件与 `usermail` 一一对应：
 
@@ -218,20 +219,27 @@ HTTP 入口：`POST /pay/callback/{channel}`（每渠道一个 Controller 方法
 | `PayDeliverReply.java` | 三态应答 + `resultCode` + `message` |
 | `PayDeliverCodec.java` | 手写二进制 codec（版本字节、长度上限、尾部字节校验） |
 | `PayWire.java` | 长度前缀字符串与上限常量 |
+| `PayPayloads.java` | 发货载荷的规范化与 sha256 摘要（<b>两侧共用一份</b>，避免各写一份导致摘要永远对不上） |
 | `UserPayCalls.java` | `METHOD_DELIVER = "deliver"`、`OPERATION = PeerContracts.operationOf(...)`、`codecs()` |
 
 操作名：`user.pay.deliver`（`UserPayCalls.OPERATION`，由 `PeerContracts.operationOf` 推导）。
 
-### 7.1 线格式（版本 1）
+### 7.1 线格式（版本 2）
 
 ```
-请求： [byte ver=1][str commandId][str orderId][long userId][int zoneId][str productId]
-        [long amountCent][str channel][long paidTimeMs][str itemsText][str payloadDigest]
-应答： [byte ver=1][str commandId][str outcome][str resultCode][str message]
+请求： [byte ver=2][str commandId][str orderId][long userId][int zoneId][str productId]
+        [long amountCent][str channel][long paidTimeMs][str deliverVia][str itemsText][str payloadDigest]
+应答： [byte ver=2][str commandId][str outcome][str resultCode][str message]
 ```
 
-上限（`PayWire`）：`commandId` 64、`orderId` 64、`productId` 64、`channel` 32、
+> **版本 2**（2026-12-14）：请求新增 `deliverVia`（`INVENTORY` / `MAIL`，建单时冻结）。
+> 两端共用一个版本字节，必须同时上线。
+
+上限（`PayWire`）：`commandId` 64、`orderId` 64、`productId` 64、`channel` 32、`deliverVia` 16、
 `itemsText` 16 384、`payloadDigest` 64、`resultCode` 32、`message` 512 字节。
+
+`payloadDigest` 的规范化只有一份实现（`PayPayloads`，两侧共用）：`pay-v1` 版本前缀 +
+固定字段顺序的 `key=value` 行。摘要不一致时接收方回 `REJECTED / PAYLOAD_MISMATCH`，不执行。
 
 `outcome` 取值与 `ItemGrantReply` 完全一致：`COMMITTED` / `REJECTED` / `UNKNOWN`；
 `UNKNOWN` 不由服务端正常路径产生，由调用方在超时/断连分支自己记。
@@ -309,6 +317,21 @@ PayDelivery               -- 真正落地：按 DeliverVia 走物品或邮件
 | P3 发货 | `server-rpc` 契约 + codec + `mainserver` 的 `PeerPayDeliverOperation` + 写闸门 | 第 7、8 节的类 | 同一订单多次投递只发一次货（物品/邮件各一例） |
 | P4 对账 | 后台 worker、未定案扫描、按原 id 重查、退避、告警 | `DeliveryPump`、`PayReconcileJob` | 模拟游戏服不可用后能补齐；模拟成功但应答丢失不重复发货 |
 | P5 收尾 | 脱敏审计、监控指标、部署件（`bin/pay.*`、`conf/application.yml.example`） | assembly + 指标 | 资损路径全部有指标与告警 |
+
+**P4 落地记录（2026-12-14）**：`DeliveryWorker` 改为逐单指数退避（`base × 2^(n-1)`，上限 24h），
+达到 `maxAttempts` 后停止自动投递、保持 `UNKNOWN` 等人工；`PayMetrics`（Micrometer）记录
+`pay_deliver_total{outcome,result}`、`pay_deliver_exhausted_total` 与 `pay_order_{created,unknown,rejected}`
+积压 Gauge（`PayReconcileJob` 每轮刷新）；`DeliveryWorkerTest` 6 条覆盖端到端闭环、
+重复回调、成功但应答丢失只发一次货、明确拒绝为终态、逐单退避、重试用尽转人工。
+
+**P5 落地记录（2026-12-14）**：指标经 `micrometer-registry-prometheus` 从 `/actuator/prometheus` 输出；
+告警规则与 runbook 见 `docs/payment-alert-rules.md`（未发货积压、未定案堆积、转人工、明确拒绝、
+同键冲突、传输失败）；脱敏核对：日志只打 `token=required|none`、审计只存报文 sha256（原文不入库），
+`PeerExtension`/`PeerPayDeliverOperation` 均不打印 token 或完整报文；`PayMetricsTest` 4 条守卫计数与
+Gauge 刷新口径。真实库用例 `JdbcPayOrderStoreDbTest` 改为默认读仓库里现成的 gm 配置
+（`-Dplatform.db.properties` → `-Dplatform.db.config` → 默认 `gm/src/main/resources/application.yml`），
+在 `platform_test_pay` 里执行 `14-platform_pay.schema.sql` 后增删行，不碰 `platform_pay`。
+阈值是起点，需按线上量调。
 
 每阶段结束更新 `docs/plan-status.md` 对应行（当前 P1/P2 骨架与落账已落地，见该表）。
 

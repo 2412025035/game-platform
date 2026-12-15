@@ -1,6 +1,6 @@
 package com.zyd.game.gameserver.redis;
 
-import com.zyd.game.gameserver.MyResourceRoot;
+import com.zyd.game.gameserver.ResourceRoot;
 import com.zyd.game.gameserver.config.ConfigInitial;
 import com.zyd.game.gameserver.log.MainLogger;
 import com.zyd.game.gameserver.zone.Zone;
@@ -35,7 +35,7 @@ public final class RedisProvider implements ConfigInitial {
 
 	@Override
 	public void initial() {
-		List<RedisNodeSpec> specs = RedisConfigLoader.load(MyResourceRoot.jdbc(), MyResourceRoot.appScopes());
+		List<RedisNodeSpec> specs = RedisConfigLoader.load(ResourceRoot.jdbc(), ResourceRoot.appScopes());
 		RedisManager.instance().init(specs);
 		MainLogger.defaultLog.info("<RedisProvider> Redis 命令级指标未启用：自有监控出口不提供 Jedis 命令钩子"
 				+ "（节点注册与读写不受影响）");

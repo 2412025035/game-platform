@@ -81,6 +81,11 @@ class CallbackSettlementTest {
         public java.util.List<Loaded> findDue(PayOrderState state, long dueBeforeMs, int limit) {
             return java.util.List.of();
         }
+
+        @Override
+        public long countByState(PayOrderState state) {
+            return 0L;
+        }
     }
 
     @Test

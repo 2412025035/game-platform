@@ -223,3 +223,64 @@ CREATE TABLE IF NOT EXISTS `actor_permit_expansion_log` (
   KEY `Idx_Time` (`OccurredAtMs`),
   KEY `Idx_Module_Time` (`Module`, `OccurredAtMs`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='actor 额度扩容记录（游戏服写、GM 只读；只增不改）';
+
+-- ---------------------------------------------------------------------------
+-- 审批阈值规则（2026-12-14 加，设计见 docs/gm-item-approval-design-2026-12-14.md §3）
+--
+-- 这张表只属于 GM 的审批功能：游戏服进程不读它，也不随 reload_tables 热更。
+-- 「静态表」指结构固定、内容由运营维护，不是每次运行生成的临时表。
+--
+-- 设计要点：
+--   1) 表是运行期唯一来源；.jsonl 只作导入种子/备份，导入是显式管理操作并记录文件 sha256；
+--   2) 规则在命令受理那一刻快照进 gm_item_approval.RuleSnapshot，之后改规则不影响已受理的命令；
+--   3) 读取失败时 fail-closed（拒绝新的物品写操作），不回退成「免审批」；
+--   4) 修改规则是受审计的高危写操作：关掉一条规则等于放宽双人控制。
+--
+-- 匹配：最具体的一条生效（定义 id 优先于种类，种类优先于通配）；
+-- 都不命中时由 gm.approval.default-require 决定（见 application.yml）。
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `gm_approval_rule` (
+  `RuleId`        BIGINT      NOT NULL AUTO_INCREMENT,
+  `ItemType`      VARCHAR(16) NULL     COMMENT 'NULL = 任意种类',
+  `DefineId`      INT         NULL     COMMENT 'NULL = 任意定义',
+  `AmountAtLeast` BIGINT      NULL     COMMENT '单项数量达到该值即需审批；NULL = 不看数量',
+  `AlwaysApprove` TINYINT(1)  NOT NULL DEFAULT 0 COMMENT '1 = 无论数量都要审批',
+  `Enabled`       TINYINT(1)  NOT NULL DEFAULT 1,
+  `UpdatedBy`     VARCHAR(64) NOT NULL COMMENT '最后修改的操作员',
+  `UpdatedAtMs`   BIGINT      NOT NULL,
+  PRIMARY KEY (`RuleId`),
+  KEY `Idx_Enabled` (`Enabled`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='GM 物品审批阈值规则（仅 GM 使用，运营可改，改动留痕）';
+
+-- ---------------------------------------------------------------------------
+-- 审批证据（2026-12-14 加）：每次「需审批 / 批准 / 否决」一行，只增不改。
+--
+-- 为什么不只是在 gm_item_command 上加列：
+--   审批是追责证据，加列会被反复 UPDATE 覆盖历史；出事时要能回答
+--   「是谁、在哪个载荷摘要上批的」。与 gm_audit_log 同一哲学。
+--
+-- 设计要点：
+--   1) PENDING 行在受理时写入，保存当时的 PayloadDigest 与命中的规则快照；
+--   2) 最终决定（APPROVED / DENIED / SUPERSEDED）另起一行；
+--      FinalCommandId 在最终行等于 CommandId、PENDING 行为 NULL，
+--      配合唯一键保证一条命令最多一个最终决定（并发批准只有一个成功）；
+--   3) 派发前必须校验：命令当前 PayloadDigest 与最终批准行的 PayloadDigest 一致；
+--   4) 审批人必须不同于发起人，且自身通过发放范围校验。
+--
+-- 读写方：gm 模块的 com.zyd.game.gm.user.JdbcGmItemApprovalStore。
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `gm_item_approval` (
+  `ApprovalId`    BIGINT       NOT NULL AUTO_INCREMENT,
+  `CommandId`     VARCHAR(64)  NOT NULL COMMENT '被审批的命令',
+  `Decision`      VARCHAR(16)  NOT NULL COMMENT 'PENDING / APPROVED / DENIED / SUPERSEDED',
+  `FinalCommandId` VARCHAR(64) NULL     COMMENT '最终决定行 = CommandId；PENDING 为 NULL（唯一键防重复决定）',
+  `Approver`      VARCHAR(64)  NULL     COMMENT '审批人；PENDING 为 NULL，最终决定必填且不同于发起人',
+  `PayloadDigest` CHAR(64)     NOT NULL COMMENT '该行记录时的意图摘要（冻结载荷）',
+  `RuleSnapshot`  VARCHAR(1024) NULL    COMMENT '受理时命中的规则完整内容或默认值；事后可重建为何需要审批',
+  `Reason`        VARCHAR(512) NULL     COMMENT '审批意见',
+  `CreatedAtMs`   BIGINT       NOT NULL COMMENT '该行写入时刻',
+  `DecidedAtMs`   BIGINT       NULL     COMMENT '最终决定时刻；PENDING 为 NULL',
+  PRIMARY KEY (`ApprovalId`),
+  UNIQUE KEY `Uk_FinalCommand` (`FinalCommandId`),
+  KEY `Idx_Command` (`CommandId`, `ApprovalId`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='GM 物品写操作的审批证据（只增不改）';

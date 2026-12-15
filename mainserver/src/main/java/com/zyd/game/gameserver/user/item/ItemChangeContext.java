@@ -53,6 +53,9 @@ public final class ItemChangeContext {
 
     private State state = State.NEW;
 
+    /** 本次执行是否是「命中历史命令、直接返回原结果」。 */
+    private boolean replayed;
+
     /**
      * 命令身份（{@code changeSetId}）的合法形态：1~64 个 {@code [A-Za-z0-9._:-]}。
      *
@@ -206,6 +209,16 @@ public final class ItemChangeContext {
             throw new IllegalStateException("只有尚未演算的命令可以标记为重放结束：当前 " + state);
         }
         state = State.FINISHED;
+        replayed = true;
+    }
+
+    /**
+     * 本次执行是否是对历史命令的幂等重放（调用方据此区分 {@code OK} 与 {@code DUPLICATE}）。
+     *
+     * <p>只读；{@link #setReplayed()} 之后为 {@code true}，真实执行完成后为 {@code false}。
+     */
+    public boolean replayed() {
+        return replayed;
     }
 
     private static String describe(State state) {

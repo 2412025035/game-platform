@@ -1,7 +1,6 @@
 package com.zyd.game.paymentserver.order;
 
 import com.zyd.game.paymentserver.channel.CallbackNotification;
-import com.zyd.game.paymentserver.channel.CallbackDigests;
 import com.zyd.game.paymentserver.deliver.PayDeliverClient;
 
 /**
@@ -74,21 +73,14 @@ public final class CallbackSettlement {
     }
 
     /**
-     * 规范化发货载荷并算摘要。<b>下单与回调必须用同一个方法</b>，否则摘要不可比。
-     *
-     * <p>规范化：字段按固定顺序、以 {@code \n} 连接；不含原文里可能变化的空白。
+     * 规范化发货载荷并算摘要。<b>与接收方共用</b> {@link com.zyd.game.rpc.userpay.PayPayloads}：
+     * 两边各写一份规范化，摘要必然对不上，而表现是「支付永远发不出货」或「为了让它对上而放松判重」。
      *
      * @return sha256 hex
      */
     public static String payloadDigest(PayOrder order) {
-        return CallbackDigests.sha256Hex(String.join("\n",
-                "orderId=" + order.orderId(),
-                "userId=" + order.userId(),
-                "zoneId=" + order.zoneId(),
-                "productId=" + order.productId(),
-                "amountCent=" + order.amountCent(),
-                "channel=" + order.channel(),
-                "deliverVia=" + order.deliverVia(),
-                "items=" + order.itemsText()));
+        return com.zyd.game.rpc.userpay.PayPayloads.sha256Hex(com.zyd.game.rpc.userpay.PayPayloads.canonical(
+                order.orderId(), order.userId(), order.zoneId(), order.productId(), order.amountCent(),
+                order.channel(), order.deliverVia(), order.itemsText()));
     }
 }

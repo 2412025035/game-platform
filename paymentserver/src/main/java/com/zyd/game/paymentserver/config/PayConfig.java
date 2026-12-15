@@ -13,6 +13,7 @@ import com.zyd.game.paymentserver.channel.HmacPayChannelVerifier;
 import com.zyd.game.paymentserver.channel.PayChannelVerifier;
 import com.zyd.game.paymentserver.deliver.DeliveryWorker;
 import com.zyd.game.paymentserver.deliver.PayDeliverClient;
+import com.zyd.game.paymentserver.deliver.PayMetrics;
 import com.zyd.game.paymentserver.deliver.PeerPayDeliverClient;
 import com.zyd.game.paymentserver.order.CallbackSettlement;
 import com.zyd.game.paymentserver.order.JdbcPayOrderStore;
@@ -102,13 +103,20 @@ public class PayConfig {
     }
 
     @Bean
-    public DeliveryWorker deliveryWorker(PayOrderStore payOrderStore, PayDeliverClient payDeliverClient) {
-        return new DeliveryWorker(payOrderStore, payDeliverClient);
+    public PayMetrics payMetrics(io.micrometer.core.instrument.MeterRegistry registry) {
+        return PayMetrics.of(registry);
     }
 
     @Bean
-    public PayReconcileJob payReconcileJob(DeliveryWorker deliveryWorker, PayProperties properties) {
-        return new PayReconcileJob(deliveryWorker, properties.reconcile());
+    public DeliveryWorker deliveryWorker(PayOrderStore payOrderStore, PayDeliverClient payDeliverClient,
+                                         PayMetrics payMetrics, PayProperties properties) {
+        return new DeliveryWorker(payOrderStore, payDeliverClient, payMetrics, properties.reconcile());
+    }
+
+    @Bean
+    public PayReconcileJob payReconcileJob(DeliveryWorker deliveryWorker, PayOrderStore payOrderStore,
+                                           PayMetrics payMetrics, PayProperties properties) {
+        return new PayReconcileJob(deliveryWorker, payOrderStore, payMetrics, properties.reconcile());
     }
 
     @Bean

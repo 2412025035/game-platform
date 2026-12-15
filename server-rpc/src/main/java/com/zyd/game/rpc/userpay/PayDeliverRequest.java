@@ -24,18 +24,26 @@ package com.zyd.game.rpc.userpay;
  * @param amountCent    支付金额（分）；整型，不出现浮点
  * @param channel       支付渠道标识
  * @param paidTimeMs    渠道给出的支付时刻；{@code 0} = 渠道未给，落账时用收到时刻
+ * @param deliverVia    发货通道（{@code INVENTORY} / {@code MAIL}）；建单时冻结，重试不得改变
  * @param itemsText     规范化附件文本（{@code type:defineId:amount;...}，与邮件附件同格式）
  * @param payloadDigest 发货载荷摘要（sha256 hex）：同键不同内容据此拒绝
  */
 public record PayDeliverRequest(String commandId, String orderId, long userId, int zoneId, String productId,
-                                long amountCent, String channel, long paidTimeMs, String itemsText,
-                                String payloadDigest) {
+                                long amountCent, String channel, long paidTimeMs, String deliverVia,
+                                String itemsText, String payloadDigest) {
 
     /** 命令身份前缀；与 {@code pay_order.DeliverCommandId} 同一口径。 */
     public static final String COMMAND_ID_PREFIX = "pay:";
 
     /** 分步发货时步骤号前面的分隔符：{@code pay:<orderId>:<step>}。 */
     public static final char STEP_SEPARATOR = ':';
+
+    /** 发货通道：直接进背包（在线写库存）。 */
+    public static final String VIA_INVENTORY = "INVENTORY";
+
+    /** 发货通道：投递到邮箱（离线或不希望直接入包时）。 */
+    public static final String VIA_MAIL = "MAIL";
+
 
     public PayDeliverRequest {
         if (orderId == null || orderId.isBlank()) {
@@ -66,6 +74,10 @@ public record PayDeliverRequest(String commandId, String orderId, long userId, i
         }
         if (paidTimeMs < 0) {
             throw new IllegalArgumentException("paidTimeMs 不能为负：" + paidTimeMs);
+        }
+        if (!VIA_INVENTORY.equals(deliverVia) && !VIA_MAIL.equals(deliverVia)) {
+            throw new IllegalArgumentException("deliverVia 只能是 " + VIA_INVENTORY + " 或 " + VIA_MAIL
+                    + "（建单时冻结，重试不得改变），实际：" + deliverVia);
         }
         if (itemsText == null || itemsText.isBlank()) {
             throw new IllegalArgumentException("itemsText 不能为空：没有发货内容的支付不该走到这里");

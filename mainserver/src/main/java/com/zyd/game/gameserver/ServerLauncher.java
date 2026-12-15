@@ -179,7 +179,7 @@ public final class ServerLauncher {
         setIfBlank(ConfigTablesInitial.CONFIG_ENV_PROPERTY, AppConfig.get("Config_Env"));
     }
 
-    /** 资源库口令：{@code Resource_CipherPwd=true} 时先解成明文（与 {@code MyResourceRoot} 同一口径）。 */
+    /** 资源库口令：{@code Resource_CipherPwd=true} 时先解成明文（与 {@code ResourceRoot} 同一口径）。 */
     private static String resourcePassword() {
         String password = AppConfig.get("Resource_Password");
         if (password == null) {

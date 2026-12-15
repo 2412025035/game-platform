@@ -1,6 +1,6 @@
 package com.zyd.game.gameserver.config;
 
-import com.zyd.game.gameserver.MyResourceRoot;
+import com.zyd.game.gameserver.ResourceRoot;
 import com.zyd.game.gameserver.db.DbDriverPreflight;
 import com.zyd.game.gameserver.db.config.DbGroupSpec;
 import com.zyd.game.gameserver.db.config.ResourceDbConfigLoader;
@@ -35,7 +35,7 @@ class DbConfigInitial implements ConfigInitial {
 
 	@Override
 	public void initial() {
-		List<DbGroupSpec> groups = ResourceDbConfigLoader.load(MyResourceRoot.jdbc(), MyResourceRoot.appScopes());
+		List<DbGroupSpec> groups = ResourceDbConfigLoader.load(ResourceRoot.jdbc(), ResourceRoot.appScopes());
 		DbDriverPreflight.report(groups);
 		DbManager.getInstance().init(groups);
 	}

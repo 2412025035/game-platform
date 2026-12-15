@@ -11,6 +11,21 @@ server:
   address: ${GM_BIND_ADDRESS:127.0.0.1}
   port: ${GM_PORT:17000}
   shutdown: graceful
+  servlet:
+    session:
+      # 表单登录后的会话（JSESSIONID）。空闲 30 分钟失效，上限 8 小时：
+      # 管理端不应留下「昨天登录、今天还开着」的会话。
+      timeout: ${GM_SESSION_TIMEOUT:30m}
+      cookie:
+        http-only: true
+        # SameSite 按部署拓扑选：
+        # - 同站跨源（子域 / 不同端口，推荐）：lax，默认值即可；
+        # - 完全跨站：none，此时 secure 必须为 true（生产必须 HTTPS）；
+        # - 走同源反向代理：lax 同样适用。
+        same-site: ${GM_SESSION_COOKIE_SAME_SITE:lax}
+        # 只有 HTTPS 部署才置 true；在纯 HTTP 下置 true 会让浏览器直接丢弃 cookie
+        # （现象是「登录返回 200，下一个请求仍 401」）。
+        secure: ${GM_SESSION_COOKIE_SECURE:false}
 
 spring:
   application:
@@ -55,6 +70,12 @@ gm:
         #   itemTypes: [currency, prop]
         #   defineIds: [9001]
         #   zoneIds: [1, 2]
+
+  # 物品审批（gm_approval_rule / gm_item_approval，见 docs/gm-item-approval-design-2026-12-14.md）。
+  # default-require：没有任何规则命中时是否要求审批。默认 true（最保守：清单为空 = 全部审批）。
+  # 配成 false 等于「没写规则的一律免审批」—— 只有在明确知道自己在放宽双人控制时才改。
+  approval:
+    default-require: ${GM_APPROVAL_DEFAULT_REQUIRE:true}
 
   # 物品查询：GM 只问一台游戏服（当前接的那台），不维护候选清单与路由 —— 那是所有者的职责。
   # 不配 host 时物品接口回 503 ITEM_PEER_NOT_CONFIGURED（不是空背包）。

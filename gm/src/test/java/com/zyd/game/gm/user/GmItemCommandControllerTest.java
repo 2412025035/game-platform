@@ -30,12 +30,19 @@ class GmItemCommandControllerTest {
 
     private final GmItemCommandTestSupport.FakeClient client = new GmItemCommandTestSupport.FakeClient();
 
+    private final GmItemCommandTestSupport.FakeApprovalStore approvals =
+            new GmItemCommandTestSupport.FakeApprovalStore();
+
+    private final GmItemCommandTestSupport.FakeRuleStore rules = new GmItemCommandTestSupport.FakeRuleStore();
+
     private final AtomicLong now = new AtomicLong(1_000_000L);
 
+    private GmItemGrantService service() {
+        return new GmItemGrantService(store, client, rules, approvals, false, now::get, () -> "cmd-1", 60_000L);
+    }
+
     private GmItemCommandController controller() {
-        return new GmItemCommandController(
-                new GmItemGrantService(store, client, now::get, () -> "cmd-1", 60_000L),
-                unrestrictedPolicy());
+        return new GmItemCommandController(service(), unrestrictedPolicy());
     }
 
     /** 测试用：一个不受发放范围限制的操作员表（只关心 role/scope 结构，不关心口令强度）。 */
@@ -72,7 +79,7 @@ class GmItemCommandControllerTest {
     @Test
     void outOfScopeGrantIsDeniedBeforeAnythingIsStored() {
         GmItemCommandController controller = new GmItemCommandController(
-                new GmItemGrantService(store, client, now::get, () -> "cmd-1", 60_000L),
+                new GmItemGrantService(store, client, rules, approvals, false, now::get, () -> "cmd-1", 60_000L),
                 restrictedPolicy());
 
         // oneRow() 是 currency:1x1，而白名单只允许 prop:9001 —— 必须被拒。
@@ -98,7 +105,7 @@ class GmItemCommandControllerTest {
 
         // 再用受限策略重建控制器：同一 operator 名，但白名单只允许 prop:9001。
         GmItemCommandController restricted = new GmItemCommandController(
-                new GmItemGrantService(store, client, now::get, () -> "cmd-1", 60_000L),
+                new GmItemGrantService(store, client, rules, approvals, false, now::get, () -> "cmd-1", 60_000L),
                 restrictedPolicy());
 
         GmItemScopeException error = assertThrows(GmItemScopeException.class,
@@ -136,8 +143,8 @@ class GmItemCommandControllerTest {
     @Test
     void unavailableStoreBecomes503() {
         GmItemCommandController controller = new GmItemCommandController(
-                new GmItemGrantService(new UnavailableGmItemCommandStore(), client, now::get,
-                        () -> "cmd-1", 60_000L),
+                new GmItemGrantService(new UnavailableGmItemCommandStore(), client, rules, approvals, false,
+                        now::get, () -> "cmd-1", 60_000L),
                 unrestrictedPolicy());
 
         UserItemUnavailableException error = assertThrows(UserItemUnavailableException.class,
@@ -182,5 +189,21 @@ class GmItemCommandControllerTest {
 
         assertEquals(1, pending.size(), "未定案的命令要能被恢复流程看到");
         assertEquals(GmItemCommandStatus.UNKNOWN, pending.get(0).status());
+    }
+
+    @Test
+    void approvalGateBecomes409() {
+        rules.rules = List.of(new GmApprovalRule(1, "currency", null, 100L, false, true));
+        GmItemCommandController controller = new GmItemCommandController(
+                new GmItemGrantService(store, client, rules, approvals, true, now::get, () -> "cmd-1", 60_000L),
+                unrestrictedPolicy());
+        controller.grant(new GmItemGrantRequest(7L, "GM_GRANT", oneRow()), alice());
+
+        GmApprovalException error = assertThrows(GmApprovalException.class,
+                () -> controller.retry("cmd-1", alice()));
+        ResponseEntity<GmUserItemController.UserItemError> response = controller.approvalConflict(error);
+
+        assertEquals(409, response.getStatusCode().value(), "审批门禁是 409，不是 400/403/503");
+        assertEquals("APPROVAL_PENDING", response.getBody().reason());
     }
 }

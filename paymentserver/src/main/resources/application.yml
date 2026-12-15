@@ -53,7 +53,9 @@ management:
   endpoints:
     web:
       exposure:
-        include: health
+        # health 给部署探针；prometheus 给告警（见 docs/payment-alert-rules.md）。
+        # 只读指标，不含订单内容；对外仍应只经内网或受信代理访问管理端口。
+        include: health,prometheus
   endpoint:
     health:
       show-details: never

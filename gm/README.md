@@ -32,7 +32,7 @@ GM 管理端**后端**。独立进程、纯 API，Spring Boot 4.2 + JDK 25。
 | `gm`（本模块） | `gm-1.0.0.jar`（Boot fat jar） | `/api/**` + `/actuator/health` |
 | `gm-web` | `gm-web-1.0.0.jar` / `frontend/dist/`（静态站点） | 页面、登录表单、运行时配置 `config.js` |
 
-代价：跨域从「浏览器同源自动带 Basic 凭据」变成「前端自己收集凭据、后端显式放行来源」，
+代价：跨域从「浏览器同源自动带凭据」变成「前端登录后靠会话 cookie、后端显式放行来源」，
 见下面的「跨域」一节。
 
 ## 当前状态（GM01 + 认证，2026-11-25；界面 2026-11-27；**前后端拆分 2026-11-30**）
@@ -43,7 +43,8 @@ GM 管理端**后端**。独立进程、纯 API，Spring Boot 4.2 + JDK 25。
 - 启动装配 `com.zyd.game.gm.GmApplication`；
 - `GET /api/gm/info`：返回构建版本、JDK、SLF4J 与 Spring 版本、启动时刻（用于确认「我连的是哪个构建」）；
 - `GET /actuator/health`：健康探针，免认证；
-- **认证与授权**：HTTP Basic + 内存操作员表，`fail-closed`（不配操作员就无法启动），
+- **认证与授权**：表单登录（`POST /api/gm/login`）+ 有状态会话 + CSRF（`XSRF-TOKEN` cookie → `X-XSRF-TOKEN` 头），
+  内存操作员表，`fail-closed`（不配操作员就无法启动），
   默认拒绝一切未登记路径；口令只接受 `{bcrypt}` 摘要；
 - **审计**：每条请求一行写进 GM 自己的库（`platform_gm`.`gm_audit_log`），
   含被拒绝的请求；开了审计却没配库就**拒绝启动**，运行期写库失败只 WARN 不影响响应；
@@ -136,10 +137,10 @@ GM 管理端**后端**。独立进程、纯 API，Spring Boot 4.2 + JDK 25。
   由 `user_mail_seq` 分配，不再使用 `MAX+1`；
 - **口令摘要生成工具** `com.zyd.game.gm.tools.GmPasswordHash`；
 - **跨域（2026-11-30）**：`gm.security.cors.allowed-origins` 显式列出前端来源
-  （默认空 = 只接受同源 / 反向代理）；预检放行、允许 `Authorization` 头与凭据。
-  前端（`gm-web`）的登录表单按请求头发 Basic 凭据 —— 浏览器不再因为导航到本进程而弹口令框；
-- **后端用例 159 条（2026-12-01，其中 11 条需要真库的按条件跳过）**：审计写入 11 + 查询参数 7 +
-  控制器 6 + 真库审计 4（跳过）+ HTTP/认证/跨域面 19 + 操作员表拒绝路径 9 + 摘要工具 2 +
+  （默认空 = 只接受同源 / 反向代理）；预检放行、允许 `Content-Type` 与 `X-XSRF-TOKEN` 头与凭据。
+  前端（`gm-web`）登录一次后靠 `JSESSIONID` 会话 cookie 识别操作员，写请求另带 CSRF 令牌；
+- **后端用例 286 条（2026-12-14，其中 28 条需要真库的按条件跳过）**：审计写入 11 + 查询参数 7 +
+  控制器 6 + 真库审计 4（跳过）+ HTTP/认证/跨域面 24 + 操作员表拒绝路径 9 + 摘要工具 2 +
   版本对齐守卫 1 + 物品查询 4 + 发放命令 6 + 意图文本 5 + 受理状态机 12 + 发放接口 7 +
   真库命令表 7（跳过）+ 运营参数 18 + 邮件 8 + **部署包守卫 8** + **部署工具 11**。
   **前端产物守卫 4 条在 `gm-web`**（源码与 `dist/` 的一致性、`config.js` 是否随产物发布）。
@@ -157,7 +158,7 @@ npm run build    # 产物写到 ../dist/，一起提交
 [`gm-web/README.md`](../gm-web/README.md)。
 
 **未完成**：权限范围（按区服/环境细分，当前发放与查询同属 `GM_VIEWER`/`GM_OPERATOR`）、
-表单登录与 CSRF（当前是 Basic + 无状态会话，所以 `csrf().disable()` 是对的）、审批流、导出。
+审批流、导出。表单登录与 CSRF 已于 2026-12-14 完成（Basic 认证已移除）。
 
 ## 生成口令摘要
 
@@ -266,8 +267,12 @@ bin\gm.bat
 | **同源（推荐）** | 留空 | 留空 | nginx 同一个站点：`/` 与 `/assets/**` 指向前端目录，`/api` 与 `/actuator` 反代到 `127.0.0.1:17000`。不需要跨域，也不需要放宽 CORS |
 | 跨域 | 后端完整来源，例如 `http://gm-api.example.com` | 前端的完整来源，例如 `https://gm.example.com` | 必须两边都配：只配一边的表现是「预检没有 ACAO 头」或「403 Invalid CORS request」 |
 
-跨域时浏览器会先发预检（前端用 `Authorization` 头带 Basic 凭据，那是非简单头）。
+跨域时浏览器会先发预检（前端写请求带 `Content-Type` 与 `X-XSRF-TOKEN` 头，都是非简单头）。
 后端只放行配置里列出的来源，**默认一个都不放行** —— 管理端不放宽边界是默认姿态。
+
+**会话 cookie 的 SameSite（2026-12-14）**：默认 `lax`，即「同站跨源」（子域或不同端口）即可正常携带会话；
+完全跨站部署才需要 `GM_SESSION_COOKIE_SAME_SITE=none` 且 `GM_SESSION_COOKIE_SECURE=true`（必须 HTTPS）。
+在纯 HTTP 下把 `secure` 置 true，浏览器会直接丢弃 cookie，现象是「登录返回 200，下一个请求仍 401」。
 
 nginx 同源示例：
 
@@ -327,7 +332,7 @@ server {
 | 开了审计但没配 `GM_AUDIT_DB_URL` | 拒绝启动 | 「以为在记、其实没记」比不记更危险 |
 | 运行期写库失败 | WARN + 照常响应 | 库挂了的时候更需要能问「我连的是哪个构建」 |
 
-审计过滤器在 **Basic 认证之前**：放到之后会漏掉口令错误的 401（那是爆破信号）。
+审计过滤器在 **CSRF 与认证之前**：放到之后会漏掉口令错误的 401 与被 CSRF 拒绝的 403。
 实测证据与 1:1 注入验证见 `platform-results/2026-11-25_gm03-audit/`。
 
 **只跳过健康探针**（`GmAuditProperties.DEFAULT_SKIP_PATHS` = `/actuator/health`）。

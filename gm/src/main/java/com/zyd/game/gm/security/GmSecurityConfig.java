@@ -2,6 +2,7 @@ package com.zyd.game.gm.security;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -10,21 +11,31 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.crypto.factory.PasswordEncoderFactories;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.provisioning.InMemoryUserDetailsManager;
 import org.springframework.security.web.SecurityFilterChain;
-import org.springframework.security.web.authentication.www.BasicAuthenticationFilter;
+import org.springframework.security.web.authentication.HttpStatusEntryPoint;
+import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
+import org.springframework.security.web.csrf.CsrfFilter;
+import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
 import com.zyd.game.gm.audit.AuditFilter;
+
+import jakarta.servlet.http.HttpServletResponse;
 
 /**
  * 认证与授权装配。
@@ -39,15 +50,15 @@ import com.zyd.game.gm.audit.AuditFilter;
  * 前者要求「新接口必须显式声明谁能访问」，后者是「登录了就行」—— 后者在新增一条高权限接口时
  * 不会提醒任何人，前者会在联调时直接 403，逼出那次声明。
  *
- * <p><b>会话</b>：{@code STATELESS}。Basic 认证每次请求自带凭据，不需要会话；
- * 这也让 {@code csrf().disable()} 成为正确选择（没有 cookie，就没有浏览器自动携带的凭据）。
- * 接入表单登录时必须同时恢复 CSRF 并改回有状态会话 —— 这两件事是一起的，不能只改一半。
+ * <p><b>会话与 CSRF（2026-12-14 起）</b>：表单登录（{@code POST /api/gm/login}）+ 有状态会话，
+ * 因此 CSRF 防护是<b>开启</b>的：令牌放在非 HttpOnly 的 {@code XSRF-TOKEN} cookie 里，
+ * 前端读取后按 {@code X-XSRF-TOKEN} 头回传。两者必须同时存在 —— 有 cookie 凭据却没有 CSRF，
+ * 或开了 CSRF 却仍用无状态 Basic，都是半套配置。Basic 认证已移除（脚本也走登录接口）。
  *
  * <p><b>跨域</b>：前端（{@code gm-web}）是独立部署件，页面不再由本进程托管。
- * 因此这里没有「页面外壳要求 GM_VIEWER 以便浏览器弹口令框」那条规则 ——
- * 那条规则的前提是浏览器直接导航到本进程；现在凭据由前端登录表单收集并按请求头发送。
- * 跨域来源必须由 {@code gm.security.cors.allowed-origins} 显式列出（见
- * {@link GmSecurityProperties.Cors}），默认一个都不放行。
+ * 生产建议走同源反向代理（开发期用 Vite 代理），这样会话 cookie 用默认的
+ * {@code SameSite=Lax} 即可；确实要跨站携带会话时，必须 HTTPS 并显式配置
+ * {@code SameSite=None; Secure}，不在代码里默认放宽。
  */
 @Configuration
 @EnableConfigurationProperties(GmSecurityProperties.class)
@@ -64,6 +75,27 @@ public class GmSecurityConfig {
      * 给同一个操作员配 {@code GM_VIEWER} + {@code GM_OPERATOR} 两个角色即可。
      */
     public static final String ROLE_OPERATOR = "GM_OPERATOR";
+
+    /**
+     * 审批角色：能批准 / 否决他人发起的物品写操作。
+     *
+     * <p><b>为什么与 {@code GM_OPERATOR} 分开</b>：双人控制的意义在于「发起」与「批准」
+     * 不是同一个人。把审批塞进操作员角色，等于谁都能自己批自己（代码里另外拦了
+     * 「审批人 ≠ 发起人」，但角色分开让授权本身也更清楚）。
+     */
+    public static final String ROLE_APPROVER = "GM_APPROVER";
+
+    /**
+     * 规则管理角色：能整体替换审批阈值规则。
+     *
+     * <p><b>为什么单独一个角色</b>：关掉一条规则等于放宽双人控制，它的权限面
+     * 与「发物品」「批物品」都不同；能批的人不应该同时能改「什么需要批」。
+     */
+    public static final String ROLE_RULE_ADMIN = "GM_RULE_ADMIN";
+
+    /** CSRF 令牌的 cookie 名（Spring 的默认值）与前端回传用的头名。 */
+    public static final String CSRF_COOKIE = "XSRF-TOKEN";
+    public static final String CSRF_HEADER = "X-XSRF-TOKEN";
 
     private static final Logger log = LoggerFactory.getLogger(GmSecurityConfig.class);
 
@@ -99,8 +131,9 @@ public class GmSecurityConfig {
      * <p><b>为什么不是「配了才注册 bean」</b>：显式注册一个「空来源列表」的配置，
      * 跨域请求一律被拒、同源（无 Origin 头）不受影响，行为是确定的，排查时只需看这一个 bean。
      *
-     * <p><b>为什么允许 Authorization 头</b>：前端按请求头发 Basic 凭据，这是非简单头，
-     * 浏览器会先发预检；不列它，所有接口在跨域部署下都会卡在预检。
+     * <p><b>为什么允许这些头</b>：前端发送 {@code Content-Type} 与 CSRF 头
+     * （{@code X-XSRF-TOKEN}），两者都是非简单头，浏览器会先发预检；不列它们，
+     * 所有写接口在跨域部署下都会卡在预检。
      */
     @Bean
     public CorsConfigurationSource corsConfigurationSource(GmSecurityProperties properties) {
@@ -111,7 +144,7 @@ public class GmSecurityConfig {
         } else {
             config.setAllowedOrigins(origins);
             config.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "OPTIONS"));
-            config.setAllowedHeaders(List.of("Authorization", "Content-Type", "Accept"));
+            config.setAllowedHeaders(List.of("Content-Type", "Accept", CSRF_HEADER));
             // 只读接口不额外暴露响应头；需要读自定义头（例如重试提示）时在这里加。
             config.setExposedHeaders(List.of());
             // 带凭据：来源已经显式列出，所以这里不是通配。前端 fetch 也用 credentials: include。
@@ -124,8 +157,23 @@ public class GmSecurityConfig {
         return source;
     }
 
+    /**
+     * CSRF 令牌仓库：cookie 里存令牌，且<b>非 HttpOnly</b>，前端才能读取它放进请求头。
+     *
+     * <p>非 HttpOnly 不是疏忽：双提交式防护的前提就是「脚本能读到令牌、别的站点读不到」。
+     * 令牌本身不是凭据，真正起作用的是「攻击者无法读取本域 cookie」这条同源策略。
+     */
+    @Bean
+    public CookieCsrfTokenRepository csrfTokenRepository() {
+        CookieCsrfTokenRepository repository = CookieCsrfTokenRepository.withHttpOnlyFalse();
+        repository.setCookieName(CSRF_COOKIE);
+        repository.setHeaderName(CSRF_HEADER);
+        return repository;
+    }
+
     @Bean
     public SecurityFilterChain gmFilterChain(HttpSecurity http, GmOperatorTable table,
+                                            CookieCsrfTokenRepository csrfRepository,
                                             ObjectProvider<AuditFilter> auditFilter) throws Exception {
         // table 参数在这里不是为了使用它，而是为了让校验先于过滤链发生（见类注释）。
         AuditFilter audit = auditFilter.getIfAvailable();
@@ -134,16 +182,24 @@ public class GmSecurityConfig {
             // 「这段时间有没有记录」，答案要在启动日志里就能找到。
             log.warn("<GmSecurity> 审计已关闭（gm.audit.enabled=false）：本进程的请求不会留下操作记录");
         } else {
-            // 必须在 Basic 认证之前：放在之后会漏掉口令错误的 401（BasicAuthenticationFilter
-            // 直接 commence 并返回，链不再往下走），而错误口令的连续 401 正是「爆破」信号。
-            // 实测（platform-results/2026-11-25_gm03-audit/）：挪到之后，错误口令那次请求
-            // 在审计表里是 0 行；无凭据的 401 不受影响（它由更下游的 AuthorizationFilter 产生）。
-            http.addFilterBefore(audit, BasicAuthenticationFilter.class);
+            // 放在 CSRF 与认证之前：这样失败登录（401）、CSRF 拒绝（403）也各留一行。
+            // 若放在 UsernamePasswordAuthenticationFilter 之后，失败登录会直接
+            // 由失败处理器返回，链不再往下走，而「连续失败」正是爆破信号，最该记。
+            // 位置在 SecurityContextHolderFilter 之后，所以 finally 里仍读得到本次认证结果。
+            http.addFilterBefore(audit, CsrfFilter.class);
         }
         http
-                .csrf(AbstractHttpConfigurer::disable)
+                .csrf(csrf -> csrf
+                        .csrfTokenRepository(csrfRepository)
+                        // 用不加掩码的 handler：JSON API 不把令牌渲染进 HTML，不存在
+                        // BREACH 的前提；而前端从 cookie 读到的必须是原样令牌，才能与
+                        // 请求头逐一比对（XOR 掩码方案下 cookie 值与可回传值不同）。
+                        .csrfTokenRequestHandler(new CsrfTokenRequestAttributeHandler()))
                 .cors(Customizer.withDefaults())
-                .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .sessionManagement(session -> session
+                        .sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED)
+                        // 登录前后换 session id：防会话固定（攻击者先塞一个已知 id）。
+                        .sessionFixation(fixation -> fixation.changeSessionId()))
                 .authorizeHttpRequests(auth -> auth
                         // 跨域预检不带凭据，必须放行：否则浏览器根本发不出真正的请求。
                         // 真正的来源校验在 CORS 层（见 corsConfigurationSource），这里只是别拦 OPTIONS。
@@ -153,13 +209,25 @@ public class GmSecurityConfig {
                         .requestMatchers("/actuator/health").permitAll()
                         // 错误转发要放行，否则真实的 500 会被翻译成 403，排查方向会被带偏。
                         .requestMatchers("/error").permitAll()
+                        // 登录/登出/取 CSRF 令牌是认证入口本身，不能要求已认证；
+                        // 但 login 与 logout 仍是 POST，依旧受 CSRF 保护（防登录 CSRF）。
+                        .requestMatchers(HttpMethod.GET, "/api/gm/csrf").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/gm/login", "/api/gm/logout").permitAll()
                         // 发放（写）必须单独声明：放在 /api/** 之后就会被「只读角色也能写」盖掉。
                         // 顺序在这里有意义 —— 先匹配到的规则生效。
                         // 2026-12-11 修正：原来整条路径（不分方法）都要求 GM_OPERATOR，结果纯只读的
                         // GM_VIEWER 连「查一条发放推进到哪了」都做不到 —— 而那正是运维看「有没有卡住」
                         // 的入口。按方法拆开：POST（受理 / 重试）是写，GET（查结果 / 列表）是读。
+                        // 审批（2026-12-15）：批准 / 否决是独立角色，且不能是发起人（代码里再判一次）。
+                        // 必须放在 item-commands 的 POST 规则之前：先匹配到的规则生效。
+                        .requestMatchers(HttpMethod.POST, "/api/gm/item-commands/*/approve",
+                                "/api/gm/item-commands/*/reject")
+                        .hasRole(ROLE_APPROVER)
                         .requestMatchers(HttpMethod.POST, "/api/gm/item-commands", "/api/gm/item-commands/**")
                         .hasRole(ROLE_OPERATOR)
+                        // 规则维护：整体替换阈值规则是 GM_RULE_ADMIN；读与导出走只读规则。
+                        .requestMatchers(HttpMethod.POST, "/api/gm/approval-rules/import")
+                        .hasRole(ROLE_RULE_ADMIN)
                         // 邮件：发信与撤回是写（GM_OPERATOR），查询是读（走下面的只读规则）。
                         // 只按路径声明（不分方法）会把「查询」也抬成写权限，只读角色就看不到邮件了。
                         .requestMatchers(HttpMethod.POST, "/api/gm/mails", "/api/gm/mails/**")
@@ -191,7 +259,68 @@ public class GmSecurityConfig {
                         .hasRole(ROLE_OPERATOR)
                         .requestMatchers("/api/**").hasRole(ROLE_VIEWER)
                         .anyRequest().denyAll())
-                .httpBasic(Customizer.withDefaults());
+                .formLogin(form -> form
+                        .loginProcessingUrl("/api/gm/login")
+                        .successHandler((request, response, authentication) ->
+                                writeJson(response, HttpStatus.OK,
+                                        Map.of("username", authentication.getName())))
+                        .failureHandler((request, response, exception) ->
+                                writeJson(response, HttpStatus.UNAUTHORIZED,
+                                        Map.of("error", "UNAUTHENTICATED",
+                                                "message", "用户名或口令错误")))
+                        .permitAll())
+                .logout(logout -> logout
+                        .logoutUrl("/api/gm/logout")
+                        .logoutSuccessHandler((request, response, authentication) ->
+                                writeJson(response, HttpStatus.OK, Map.of("loggedOut", true)))
+                        .invalidateHttpSession(true)
+                        .deleteCookies("JSESSIONID")
+                        .permitAll())
+                // 未认证的 API 请求回 401 JSON，不重定向到登录页：前端是 SPA，重定向只会
+                // 得到一个 200 的 HTML 页面，fetch 解析 JSON 时失败，提示变成「网络错误」。
+                .exceptionHandling(handler -> handler
+                        .authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED))
+                        // CSRF 校验先于授权，所以未登录的 POST 默认会得到 403，前端会误判成
+                        // 「权限不足」而不再回登录页。这里按身份区分：匿名 → 401，已登录 → 403。
+                        .accessDeniedHandler((request, response, exception) -> {
+                            Authentication authentication =
+                                    SecurityContextHolder.getContext().getAuthentication();
+                            boolean anonymous = authentication == null
+                                    || authentication instanceof AnonymousAuthenticationToken;
+                            writeJson(response,
+                                    anonymous ? HttpStatus.UNAUTHORIZED : HttpStatus.FORBIDDEN,
+                                    anonymous
+                                            ? Map.of("error", "UNAUTHENTICATED",
+                                                    "message", "未登录或会话已失效")
+                                            : Map.of("error", "FORBIDDEN", "message", "权限不足"));
+                        }))
+                // 不用「请求保存 → 登录后跳回原地址」：没有页面跳转，所有入口都是 JSON。
+                .requestCache(AbstractHttpConfigurer::disable);
         return http.build();
+    }
+
+    private static void writeJson(HttpServletResponse response, HttpStatus status,
+                                  Map<String, Object> body) throws java.io.IOException {
+        response.setStatus(status.value());
+        response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+        response.setCharacterEncoding("UTF-8");
+        // 只回固定字段，不回异常细节：失败原因（用户不存在 / 口令错）不能区分。
+        StringBuilder json = new StringBuilder("{");
+        boolean first = true;
+        for (Map.Entry<String, Object> entry : body.entrySet()) {
+            if (!first) {
+                json.append(',');
+            }
+            first = false;
+            json.append('"').append(entry.getKey()).append("\":");
+            Object value = entry.getValue();
+            if (value instanceof Boolean || value instanceof Number) {
+                json.append(value);
+            } else {
+                json.append('"').append(String.valueOf(value)
+                        .replace("\\", "\\\\").replace("\"", "\\\"")).append('"');
+            }
+        }
+        response.getWriter().write(json.append('}').toString());
     }
 }

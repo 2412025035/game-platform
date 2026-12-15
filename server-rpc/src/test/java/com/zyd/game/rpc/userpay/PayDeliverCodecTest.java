@@ -18,7 +18,8 @@ public class PayDeliverCodecTest {
 
     private static PayDeliverRequest request(String commandId) {
         return new PayDeliverRequest(commandId, "ORD-2026-1201", 1001L, 18, "gem_pack_1", 600L,
-                "alipay", 1_766_000_000_000L, "currency:1:60;prop:7:2", "a".repeat(64));
+                "alipay", 1_766_000_000_000L, PayDeliverRequest.VIA_INVENTORY,
+                "currency:1:60;prop:7:2", "a".repeat(64));
     }
 
     @Test
@@ -76,7 +77,8 @@ public class PayDeliverCodecTest {
     @Test
     public void oversizedItemsTextShouldBeRejectedBeforeWriting() {
         PayDeliverRequest huge = new PayDeliverRequest("pay:ORD-1", "ORD-1", 1L, 1, "p", 1L,
-                "alipay", 0L, "x".repeat(PayWire.MAX_ITEMS_TEXT_BYTES + 1), "a".repeat(64));
+                "alipay", 0L, PayDeliverRequest.VIA_MAIL,
+                "x".repeat(PayWire.MAX_ITEMS_TEXT_BYTES + 1), "a".repeat(64));
         try {
             codec.encodeRequest(new Object[] {huge});
             fail("超长附件必须在编码期拒绝：否则对端按长度分配内存");
@@ -123,5 +125,26 @@ public class PayDeliverCodecTest {
         } catch (IllegalArgumentException expected) {
             assertTrue(expected.getMessage().contains("版本不支持"));
         }
+    }
+
+    @Test
+    public void deliverViaMustBeOneOfTheFrozenChannels() {
+        try {
+            new PayDeliverRequest("pay:ORD-1", "ORD-1", 1L, 1, "p", 1L, "alipay", 0L, "GIFT",
+                    "currency:1:1", "a".repeat(64));
+            fail("未知通道必须拒绝：重试时改变通道会让同一订单发两次不同的东西");
+        } catch (IllegalArgumentException expected) {
+            assertTrue(expected.getMessage().contains("deliverVia"));
+        }
+    }
+
+    @Test
+    public void sharedDigestMatchesTheRequest() {
+        PayDeliverRequest request = new PayDeliverRequest("pay:ORD-1", "ORD-1", 1L, 1, "p", 100L,
+                "alipay", 0L, PayDeliverRequest.VIA_INVENTORY, "currency:1:5", "a".repeat(64));
+
+        assertEquals(64, PayPayloads.digest(request).length());
+        assertEquals(PayPayloads.digest(request), PayPayloads.digest(request));
+        assertTrue(!PayPayloads.digest(request).equals(PayPayloads.sha256Hex("other")));
     }
 }
