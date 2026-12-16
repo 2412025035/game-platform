@@ -1386,10 +1386,13 @@ bin\gm.bat                                 # 2) 起后端（默认 127.0.0.1:170
 | `GET /api/gm/item-commands?limit=100` | 列出未定案的命令（启动恢复看这里，**不自动重放**） |
 
 返回体的 `status` 是推进状态：`ACCEPTED`（已受理未派发）、`PROCESSING`、
-`COMMITTED`（**已在游戏服内存中生效**）、`REJECTED`（确定没执行，**不重试**）、`UNKNOWN`
+`COMMITTED`（**游戏服已成功定案**）、`REJECTED`（确定没执行，**不重试**）、`UNKNOWN`
 （没拿到结论，按原 `commandId` 再查/重试 —— 换 id 重发会重复发放）。
-`COMMITTED` 不等于「已写进库」：物品写走游戏服自己的批量刷库节奏（默认 1 秒），
-进程崩溃最多丢「刷库间隔 + 节拍」内的变更（正常关服不丢，见 `mainserver/docs/own-engine-deployment.md`）。
+`COMMITTED + SUCCESS` 表示在线库存变更已在所有者内存快照发布；`COMMITTED + MAILED`
+表示离线发放已写入邮件、等待玩家领取；幂等重放也回 `COMMITTED`，不会重复改余额。
+`COMMITTED` 不等于「在线库存与命令记录已写进库」：物品写走游戏服自己的批量刷库节奏（默认 1 秒），
+进程崩溃最多丢「刷库间隔 + 节拍」内的变更（正常关服不丢，见 `mainserver/docs/own-engine-deployment.md`）；
+`MAILED` 则以邮件已入库为准。
 业务拒绝是 **HTTP 200 + `status=REJECTED`**，不是 4xx/5xx；只有参数非法（400）与
 依赖不可用（503，原因码含 `ITEM_COMMAND_STORE_NOT_CONFIGURED` / `ITEM_PEER_*`）才是错误状态。
 

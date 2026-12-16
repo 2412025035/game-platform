@@ -36,4 +36,25 @@ public interface UserItemGrantClient {
      * @throws UserItemUnavailableException 未配置对端、不可达、超时，或对端明确回「本进程没装配写服务」
      */
     GmItemGrantView grant(String commandId, long userId, String reason, String operator, List<GmItemCommand.Row> items);
+
+    /**
+     * 带审批冻结上下文的发放（请求 v2）。
+     *
+     * <p>审批通过的命令必须用它：{@code confirmation} 里是审批时冻结的定义摘要与缓存修订，
+     * 游戏服在首次执行前复核，不符就拒绝执行。默认实现忽略上下文，只为兼容旧的出口实现
+     * （它们没有确认通道）；真实实现（{@code PeerUserItemClient}）必须覆盖它。
+     *
+     * @param commandId    命令身份
+     * @param userId       目标用户
+     * @param reason       变更原因
+     * @param operator     操作员
+     * @param items        物品
+     * @param confirmation 审批冻结的上下文；{@code null} = 免审批
+     * @return 对端的定案结论
+     */
+    default GmItemGrantView grant(String commandId, long userId, String reason, String operator,
+                                  List<GmItemCommand.Row> items,
+                                  com.zyd.game.rpc.useritem.ItemGrantConfirmation confirmation) {
+        return grant(commandId, userId, reason, operator, items);
+    }
 }

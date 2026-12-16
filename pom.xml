@@ -260,14 +260,6 @@
         -->
         <hikaricp.version>6.3.3</hikaricp.version>
         <!--
-          连接池属性注入（把配置表里的键按 setter 名写进 HikariConfig）。Apache-2.0。
-          2026-11-30 由 1.9.2 升到 1.9.4（DEP02 第 1 组）：1.9.2 存在
-          CVE-2019-10086（`BeanUtils.populate` 与 `PropertyUtils` 的类加载器相关缺陷）
-          与 CVE-2014-0114（`class` 属性可被利用）。本工程只调 `BeanUtils.populate`
-          做「按 setter 名灌连接池参数」，1.9.4 的同名 API 签名与行为不变，可直接替换。
-        -->
-        <commons.beanutils.version>1.9.4</commons.beanutils.version>
-        <!--
           Redis 客户端版本集中一处（data-support 的 redis 包与 mainserver 探针都引用）。
           MIT；与 AGPL-3.0 + 商业双许可兼容。
 
@@ -498,6 +490,16 @@
                 <artifactId>slf4j-simple</artifactId>
                 <version>${slf4j.version}</version>
             </dependency>
+            <!--
+              JCL → SLF4J 桥：提供 org.apache.commons.logging 这套旧 API，内部转到 SLF4J。
+              依赖它的模块必须同时排除真正的 commons-logging，否则两者在模块路径上是 split package
+              （启动期硬错误），classpath 下则取决于加载顺序。版本与 slf4j-api 对齐，都走 ${slf4j.version}。
+            -->
+            <dependency>
+                <groupId>org.slf4j</groupId>
+                <artifactId>jcl-over-slf4j</artifactId>
+                <version>${slf4j.version}</version>
+            </dependency>
 
             <!--
               连接池：jdbc-pool 与 mainserver 都引用，版本在这里钉一处。
@@ -510,15 +512,11 @@
                 <version>${hikaricp.version}</version>
             </dependency>
             <!--
-              把配置表里的连接池参数按 setter 名写进 HikariConfig（data-support 的 HikariPools 用）。
-              2026-11-30 升 1.9.2 → 1.9.4（CVE-2019-10086 / CVE-2014-0114）；
-              调用点只有 `BeanUtils.populate`，签名与行为不变。
+              **commons-beanutils 已于 2026-12-15 移除**：唯一调用点是
+              data-support 的 `HikariPools.populateExtraProperties`，已改为本模块内的反射 setter 写入
+              （只覆盖 Hikari 实际用到的标量类型）。它也是 commons-logging 的来源之一，
+              移除后 data-support 不再需要 JCL 排除。
             -->
-            <dependency>
-                <groupId>commons-beanutils</groupId>
-                <artifactId>commons-beanutils</artifactId>
-                <version>${commons.beanutils.version}</version>
-            </dependency>
 
             <!--
               **commons-lang3 已于 2026-11-30 移除（零消费方）**：DEP01 核查发现全仓
@@ -788,8 +786,58 @@
                 <artifactId>mariadb-java-client</artifactId>
                 <version>3.4.1</version>
             </dependency>
+
+            <!--
+              以下四条为 dependencyConvergence 服务：这些构件在依赖图里被第三方库以多个版本
+              传递带入（实测来源见括号），不钉住就会「谁先解析谁生效」。
+              取值一律为图中最高的那个版本（最短路径若不同，由这里的直接声明统一）。
+              这些是编译期注解/工具类（error_prone_annotations、checker-qual）或向后兼容的
+              工具库（commons-io、commons-codec），升到最高版本风险最低。
+              不要删：删掉后 enforcer 的 dependencyConvergence 会在对应模块失败。
+            -->
+            <!-- POI 5.4.1（2.18.0）↔ commons-compress 1.27.1（2.16.1） -->
+            <dependency>
+                <groupId>commons-io</groupId>
+                <artifactId>commons-io</artifactId>
+                <version>2.18.0</version>
+            </dependency>
+            <!-- POI 5.4.1（1.18.0）↔ commons-compress 1.27.1（1.17.1） -->
+            <dependency>
+                <groupId>commons-codec</groupId>
+                <artifactId>commons-codec</artifactId>
+                <version>1.18.0</version>
+            </dependency>
+            <!-- gRPC 1.84.1（2.50.0）↔ Guava 33.6.0（2.47.0）、protobuf-java-util（2.18.0）、
+                 waffle-jna → caffeine 2.9.3（2.10.0） -->
+            <dependency>
+                <groupId>com.google.errorprone</groupId>
+                <artifactId>error_prone_annotations</artifactId>
+                <version>2.50.0</version>
+            </dependency>
+            <!-- waffle-jna → caffeine 2.9.3（3.19.0）↔ waffle-jna（3.32.0） -->
+            <dependency>
+                <groupId>org.checkerframework</groupId>
+                <artifactId>checker-qual</artifactId>
+                <version>3.32.0</version>
+            </dependency>
         </dependencies>
     </dependencyManagement>
+
+    <dependencies>
+        <!--
+          JCL → SLF4J 桥，所有模块统一带上：
+          第三方库里仍有一批用 org.apache.commons.logging 旧 API（Spring、waffle-jna 等）。
+          这里提供这套 API 的实现（内部转 SLF4J）。**真正的 commons-logging 必须被排除**：
+          两者导出同一个包，模块路径上是 split package 启动期硬错误，classpath 下看加载顺序。
+          排除点：gm / loginserver / paymentserver（spring-core 传递）。
+          只排除不提供，会在模块里变成运行期 NoClassDefFoundError，所以两者成对出现。
+          版本由上面的 dependencyManagement 统一为 ${slf4j.version}，与 slf4j-api 同步升级。
+        -->
+        <dependency>
+            <groupId>org.slf4j</groupId>
+            <artifactId>jcl-over-slf4j</artifactId>
+        </dependency>
+    </dependencies>
 
     <build>
         <!--
@@ -911,8 +959,59 @@
                     <artifactId>maven-assembly-plugin</artifactId>
                     <version>3.7.1</version>
                 </plugin>
+
+                <!--
+                  依赖规则守卫：不满足规则就让构建在 validate 阶段失败。
+                  版本必须钉住（理由同 surefire：Maven 默认版本可能不在离线仓库里）。
+                -->
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-enforcer-plugin</artifactId>
+                    <version>3.5.0</version>
+                </plugin>
             </plugins>
         </pluginManagement>
+
+        <!--
+          真正启用 enforcer：只有写在 pluginManagement 里的插件不会跑，必须在 plugins 里声明。
+          规则一：禁止 commons-logging。它和 jcl-over-slf4j 导出同一个包
+          （org.apache.commons.logging）：模块路径上是 split package 启动期硬错误，
+          classpath 下则取决于谁先加载、日志悄悄走错实现。
+          JCL API 由父 pom 统一声明的 jcl-over-slf4j 提供，排除它不会缺类。
+          规则二：dependencyConvergence。同一个 artifact 在依赖图里出现多个版本就失败，
+          避免「谁先解析谁生效」只在运行期暴露。为让它通过，dependencyManagement 里钉了
+          commons-io / commons-codec / error_prone_annotations / checker-qual 四个版本
+          （理由写在那四条依赖的注释里）；新增第三方依赖若引入版本分叉，在这里失败，
+          处理方式是把最高版本钉进 dependencyManagement，而不是删规则。
+
+          若某模块确实需要真正的 commons-logging（例如测试 JCL 行为），在该模块用
+          <enforcer.skip>true</enforcer.skip> 或单独覆盖 execution 的规则，并写明理由。
+        -->
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-enforcer-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>enforce-dependency-rules</id>
+                        <goals>
+                            <goal>enforce</goal>
+                        </goals>
+                        <configuration>
+                            <rules>
+                                <bannedDependencies>
+                                    <excludes>
+                                        <exclude>commons-logging:commons-logging</exclude>
+                                    </excludes>
+                                    <message>commons-logging 与 jcl-over-slf4j 是 split package（JPMS 启动期硬错误）。请排除 commons-logging，JCL API 由父 pom 统一声明的 jcl-over-slf4j 提供。</message>
+                                </bannedDependencies>
+                                <dependencyConvergence/>
+                            </rules>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
     </build>
 
 </project>

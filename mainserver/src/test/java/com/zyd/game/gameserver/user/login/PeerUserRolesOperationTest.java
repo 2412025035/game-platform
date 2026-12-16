@@ -6,13 +6,16 @@ import java.util.Map;
 
 import org.junit.Test;
 
+import com.zyd.game.gameserver.peer.TokenGuard;
 import com.zyd.game.gameserver.user.AccountDAO;
 import com.zyd.game.gameserver.user.UserData;
 import com.zyd.game.rpc.account.AccountCalls;
 import com.zyd.game.rpc.account.UserRoleSummary;
 import com.zyd.game.rpc.account.UserRolesReply;
 import com.zyd.game.rpc.account.UserRolesRequest;
+import com.zyd.game.rpc.peer.PeerCall;
 import com.zyd.game.rpc.peer.PeerCallHandler;
+import com.zyd.game.rpc.peer.PeerCallRejectedException;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -27,6 +30,18 @@ public class PeerUserRolesOperationTest {
     public void operationBindsUnderDerivedName() {
         Map<String, PeerCallHandler> handlers = PeerUserRolesOperation.bind("");
         assertTrue(handlers.containsKey(AccountCalls.OPERATION_USER_ROLES));
+    }
+
+    @Test
+    public void tokenGuardRejectsWrongTokenBeforeDecodingRequest() {
+        Map<String, PeerCallHandler> handlers = PeerUserRolesOperation.bind("secret");
+        PeerCall call = new PeerCall(AccountCalls.OPERATION_USER_ROLES,
+                Map.of(TokenGuard.CONTEXT_KEY, "wrong"), new byte[0]);
+
+        PeerCallRejectedException error = assertThrows(PeerCallRejectedException.class,
+                () -> handlers.get(AccountCalls.OPERATION_USER_ROLES).handle(call));
+
+        assertEquals(TokenGuard.REASON_BAD_TOKEN, error.reason());
     }
 
     @Test

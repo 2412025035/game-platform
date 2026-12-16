@@ -100,6 +100,14 @@
             <groupId>com.zyd.game</groupId>
             <artifactId>data-support</artifactId>
         </dependency>
+        <!--
+          探针 {@code ResourceDbProbe} 直接 new {@code Jedis} 发一次 PING（不经 RedisNode），
+          所以本模块需要编译期可见的 Jedis（MIT）；版本由父 pom 的 dependencyManagement 钉一处。
+        -->
+        <dependency>
+            <groupId>redis.clients</groupId>
+            <artifactId>jedis</artifactId>
+        </dependency>
         <dependency>
             <groupId>com.zyd.game</groupId>
             <artifactId>protobuf-support</artifactId>

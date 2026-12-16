@@ -37,8 +37,8 @@
 
       ## 依赖面
 
-      HikariCP（Apache-2.0）+ commons-beanutils（Apache-2.0）+ Jedis（MIT）+ slf4j-api（MIT）。
-      四者都与 game-platform/ 的 AGPL-3.0 + 商业双许可兼容。
+      HikariCP（Apache-2.0）+ Jedis（MIT）+ slf4j-api（MIT）。
+      三者都与 game-platform/ 的 AGPL-3.0 + 商业双许可兼容。
 
       关于「misc 要不要因此带上 Hikari/Jedis」：misc 现在依赖本模块（它要用 `com.zyd.game.jdbc`
       读写配置表与对象存储）。这是有意的取舍 —— misc 是游戏服 / GM / 跨服 / 战斗服共用的模块，
@@ -63,16 +63,16 @@
     </build>
 
     <dependencies>
+        <!-- 字符串 → 类型转换（Converts）：零第三方依赖的底层工具。 -->
+        <dependency>
+            <groupId>com.zyd.game</groupId>
+            <artifactId>base-util</artifactId>
+        </dependency>
+
         <!-- 连接池本体。版本在父 pom 的 dependencyManagement 里钉一处（当前 2.7.2，离线仓库里唯一可用）。 -->
         <dependency>
             <groupId>com.zaxxer</groupId>
             <artifactId>HikariCP</artifactId>
-        </dependency>
-
-        <!-- 把配置表里的其余连接池参数按 setter 名搬到 HikariConfig（HikariConfig 没有的键被静默忽略）。 -->
-        <dependency>
-            <groupId>commons-beanutils</groupId>
-            <artifactId>commons-beanutils</artifactId>
         </dependency>
 
         <!-- Redis 客户端：2.7.2 的理由见父 pom 的 jedis.version 注释与 JedisRedisNode 的类注释。 -->

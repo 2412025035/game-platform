@@ -15,6 +15,7 @@ import com.zyd.game.misc.mail.MailType;
 import com.zyd.game.rpc.peer.PeerCallHandler;
 import com.zyd.game.rpc.peer.PeerCallRejectedException;
 import com.zyd.game.rpc.peer.contract.PeerBindings;
+import com.zyd.game.rpc.useritem.ItemGrantConfirmation;
 import com.zyd.game.rpc.useritem.ItemGrantReply;
 import com.zyd.game.rpc.useritem.ItemGrantRequest;
 import com.zyd.game.rpc.useritem.UserItemCalls;
@@ -206,7 +207,7 @@ public final class PeerItemGrantOperation {
                 // 串行化闸门：在线投给用户 Actor，离线按 userId 加锁。
                 // 它可能抛 ItemWriteUnknownException（结果未知）—— 这里不接，让框架折成 FAILED，
                 // 由 GM 记成「未定案」。折成 REJECTED 会让人换 id 重发 = 重复发放。
-                result = gate.call(request.userId(), () -> service.grant(context));
+                result = gate.call(request.userId(), () -> service.grant(context, previewGuard(request)));
             } catch (ItemWriteRejectedException e) {
                 // 归属层拒绝：确定没有执行。MIGRATING 可等切主后按原 id 重试；
                 // NOT_OWNER 要先改路由/等切主，重试原命令不会变好。
@@ -216,6 +217,10 @@ public final class PeerItemGrantOperation {
                 // 同键不同载荷：确定没执行（判重阶段就挡住了），且不能用同一个 id 再发。
                 return new ItemGrantReply(commandId, ItemGrantReply.OUTCOME_REJECTED,
                         "COMMAND_CONFLICT", e.getMessage());
+            } catch (ItemPreviewStaleException e) {
+                // 审批后定义/库存变了：确定没执行。GM 要重新预览再审批，不能换 id 重发。
+                return new ItemGrantReply(commandId, ItemGrantReply.OUTCOME_REJECTED,
+                        ItemPreviewStaleException.REASON, e.getMessage());
             }
             if (result.isSuccess()) {
                 // 不在这里刷库：GM 发放与游戏内写入走同一个节奏（游戏服的 write-behind 周期任务）。
@@ -275,8 +280,22 @@ public final class PeerItemGrantOperation {
                                     + "（同一 commandId 之前已投递过，未重复入箱）"));
         }
 
-        private static Item toItem(ItemGrantRequest.Row row) {
-            if (row == null) {
+        /**
+         * 请求里的确认上下文 → 服务层的新鲜度守卫。
+         *
+         * <p>{@code null}（旧 v1 调用 / 免审批）表示不做复核，与 C4 之前一致。
+         * {@code checkFreshness=false} 的重试仍携带路径与上下文，服务层据此只跳过复核。
+         */
+        private static PreviewGuard previewGuard(ItemGrantRequest request) {
+            ItemGrantConfirmation confirmation = request.confirmation();
+            if (confirmation == null) {
+                return null;
+            }
+            return new PreviewGuard(confirmation.cacheInstanceId(), confirmation.cacheRevision(),
+                    confirmation.definitionDigest(), confirmation.checkFreshness());
+        }
+
+        private static Item toItem(ItemGrantRequest.Row row) {            if (row == null) {
                 throw new PeerCallRejectedException("BAD_REQUEST", "发放项里有 null");
             }
             ItemType type = parseType(row.type());

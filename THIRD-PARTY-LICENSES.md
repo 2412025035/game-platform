@@ -1,7 +1,7 @@
 # 第三方许可清单（THIRD-PARTY LICENSES）
 
-本文件登记**以源码形式纳入本仓库**的第三方代码。以二进制依赖形式引入的库（Maven 依赖）
-不在此列，它们的许可由各自的 pom / jar 携带。
+本文件登记**以源码形式纳入本仓库**的第三方代码，以及**二进制依赖（Maven 运行期闭包）的许可汇总**（§5）。
+源码形式的条目逐条给出上游、许可与合规要点；二进制依赖的许可以由各自的 pom / jar 携带，§5 只是可复核的汇总。
 
 > **许可范围：只有 `game-platform/` 这个目录适用本套许可（AGPL-3.0 + 商业授权）。**
 > 仓库根下其它目录（`server/` 等）是为参考而放入的第三方代码，版权归各自作者，
@@ -205,3 +205,204 @@ SOFTWARE.
 | 为什么只保留两个类 | `java-json` 生成的 bean 继承 `luban.AbstractBean`、抽象类型反序列化抛 `luban.SerializationException`；`ByteBuf` 只服务二进制目标，本工程不用，故不纳入 |
 | 合规要点 | 生成的 `.java` 文件头保留了 auto-generated 标记；MIT 的「保留版权与许可声明」由本文件承担（随仓库与 jar 的 `META-INF/` 分发） |
 | 升级方式 | 换 Luban 版本后重新导出（`--code`），比对 `luban/` 两个类是否需要同步；模板改动走 `export/luban/Templates/` |
+
+
+## 5. 二进制依赖（Maven 运行期闭包）
+
+本节的清单由工具生成，覆盖全部 25 个模块的 `runtime` 闭包（去重、去掉自有 `com.zyd.game` 构件）。
+**这是发行包内 lib/ 的完整清单**：分发产物时必须随包提供本节表格与相应的许可全文。
+
+### 5.1 如何重新生成
+
+数据来源是 `mvn dependency:list -DincludeScope=runtime` 与各构件 pom 的 `<licenses>`（沿 parent 链解析）：
+
+```powershell
+# 1) 每个模块的运行期依赖（写入各模块 target/runtime-deps.txt）
+mvn -o -B org.apache.maven.plugins:maven-dependency-plugin:3.7.0:list -DincludeScope=runtime -DoutputFile=${project.build.directory}/runtime-deps.txt
+
+# 2) 去重聚合（去掉自有构件），再逐条读本地仓库里的 pom <licenses>
+#    脚本：target/license-scan.ps1 → target/runtime-licenses.csv → target/license-md.ps1 → 下表
+```
+
+重新生成后**必须与本表逐行比对**：新增构件要补许可全文，删除构件要删掉对应条目。
+`commons-logging` 与 `commons-beanutils` 已不在运行期闭包里（见 §5.3），若再次出现说明有人把它们加回来了。
+
+### 5.2 许可分布
+
+| 许可 | 数量 | 代表构件 |
+|---|---|---|
+| Apache-2.0 | 111 | Netty、gRPC、Spring、log4j、Guava、HikariCP、xmlbeans、netty native classifier |
+| MIT | 8 | SLF4J、Jedis、waffle-jna、checker-qual、animal-sniffer-annotations |
+| BSD-3-Clause | 3 | protobuf-java / protobuf-java-util、curvesapi |
+| BSD-2-Clause / CC0 | 1 | HdrHistogram |
+| EPL-2.0 / LGPL-2.1-only | 2 | logback-classic / logback-core（只在 `gm` 等 Spring Boot 模块） |
+| EPL-2.0 / GPL2+CPE | 1 | jakarta.annotation-api |
+| LGPL-2.1(-or-later) | 4 | mariadb-java-client（两个版本）、jna / jna-platform（双许可，可择 Apache-2.0） |
+| Public Domain | 2 | org.json（两个版本） |
+| Plexus（BSD 风格） | 1 | dom4j |
+
+### 5.3 JCL 提供者（split package 的处理，2026-12-15）
+
+`commons-logging` 与 `jcl-over-slf4j` 都提供 `org.apache.commons.logging` / `.impl`。
+两者同时在模块路径上是**启动期硬错误**，classpath 下则取决于加载顺序。处理方式：
+
+| 模块 | 排除点 | 原因 |
+|---|---|---|
+| `gm` / `loginserver` / `paymentserver` | `spring-core` → `commons-logging` | spring-core 经多个 starter 传递，exclusion 必须写在直接声明的 `spring-core` 上 |
+
+原先 `data-support` 经 `commons-beanutils` 也带进 `commons-logging`；2026-12-15 已把
+`commons-beanutils` 整个移除（`HikariPools` 改为本模块内的反射 setter 写入），所以那里不再需要排除。
+父 pom 统一声明 `org.slf4j:jcl-over-slf4j`，为仍使用旧 JCL API 的第三方库提供实现。
+
+验证：`mvn -o -B org.apache.maven.plugins:maven-dependency-plugin:3.7.0:tree -Dincludes=commons-logging`
+在 25 个模块中无输出；`data-support` 与三个 Spring Boot 模块的测试均通过。
+
+### 5.4 需要人工确认的条目
+
+1. **`mariadb-java-client`（LGPL-2.1 / LGPL-2.1-or-later）**：作为 runtime 驱动随发行包分发。
+   LGPL 的再分发条件（提供对应源码或可替换方式）应在发布前由合规负责人确认；
+   项目已有的说明见 `mainserver/pom.xml` 与本文档开头的 MySQL 驱动段落。
+2. **`jna` / `jna-platform`（Apache-2.0 或 LGPL-2.1-or-later 双许可）**：本工程按 **Apache-2.0** 使用，
+   清单中已写明该选择。
+3. **`logback-classic` / `logback-core`（EPL-2.0 或 LGPL-2.1-only 双许可）**：由 Spring Boot 的
+   `spring-boot-starter-logging` 带入 `gm` / `loginserver` / `paymentserver`。EPL-2.0 与 LGPL-2.1 均可再分发，
+   选择一个并在清单中固定。
+4. **`jakarta.annotation-api`（EPL-2.0 或 GPL2+CPE）**：随 Spring Boot 传递；按 EPL-2.0 再分发即可。
+
+### 5.5 完整清单（133 个构件）
+
+| 构件（groupId:artifactId:version） | 声明许可 |
+|---|---|
+| `ch.qos.logback:logback-classic:1.6.6` | EPL-2.0 / LGPL-2.1-only |
+| `ch.qos.logback:logback-core:1.6.6` | EPL-2.0 / LGPL-2.1-only |
+| `com.fasterxml.jackson.core:jackson-annotations:2.21` | Apache-2.0 |
+| `com.github.ben-manes.caffeine:caffeine:2.9.3` | Apache-2.0 |
+| `com.github.virtuald:curvesapi:1.08` | BSD-3-Clause |
+| `com.github.waffle:waffle-jna:3.3.0` | MIT |
+| `com.google.android:annotations:4.1.1.4` | Apache-2.0 |
+| `com.google.api.grpc:proto-google-common-protos:2.64.1` | Apache-2.0 |
+| `com.google.code.findbugs:jsr305:3.0.2` | Apache-2.0 |
+| `com.google.code.gson:gson:2.14.0` | Apache-2.0 |
+| `com.google.code.gson:gson:2.8.9` | Apache-2.0 |
+| `com.google.errorprone:error_prone_annotations:2.18.0` | Apache-2.0 |
+| `com.google.errorprone:error_prone_annotations:2.48.0` | Apache-2.0 |
+| `com.google.errorprone:error_prone_annotations:2.50.0` | Apache-2.0 |
+| `com.google.guava:failureaccess:1.0.3` | Apache-2.0 |
+| `com.google.guava:guava:33.6.0-android` | Apache-2.0 |
+| `com.google.guava:listenablefuture:9999.0-empty-to-avoid-conflict-with-guava` | Apache-2.0 |
+| `com.google.j2objc:j2objc-annotations:3.1` | Apache-2.0 |
+| `com.google.protobuf:protobuf-java:4.36.2` | BSD-3-Clause |
+| `com.google.protobuf:protobuf-java-util:4.36.2` | BSD-3-Clause |
+| `com.zaxxer:HikariCP:6.3.3` | Apache-2.0 |
+| `com.zaxxer:HikariCP:7.1.0` | Apache-2.0 |
+| `com.zaxxer:SparseBitSet:1.3` | Apache-2.0 |
+| `commons-cli:commons-cli:1.3.1` | Apache-2.0 |
+| `commons-codec:commons-codec:1.18.0` | Apache-2.0 |
+| `commons-io:commons-io:2.18.0` | Apache-2.0 |
+| `io.grpc:grpc-api:1.84.1` | Apache-2.0 |
+| `io.grpc:grpc-context:1.84.1` | Apache-2.0 |
+| `io.grpc:grpc-core:1.84.1` | Apache-2.0 |
+| `io.grpc:grpc-netty:1.84.1` | Apache-2.0 |
+| `io.grpc:grpc-protobuf:1.84.1` | Apache-2.0 |
+| `io.grpc:grpc-protobuf-lite:1.84.1` | Apache-2.0 |
+| `io.grpc:grpc-stub:1.84.1` | Apache-2.0 |
+| `io.grpc:grpc-util:1.84.1` | Apache-2.0 |
+| `io.micrometer:micrometer-commons:1.18.0` | Apache-2.0 |
+| `io.micrometer:micrometer-core:1.18.0` | Apache-2.0 |
+| `io.micrometer:micrometer-jakarta9:1.18.0` | Apache-2.0 |
+| `io.micrometer:micrometer-observation:1.18.0` | Apache-2.0 |
+| `io.micrometer:micrometer-registry-prometheus:1.18.0` | Apache-2.0 |
+| `io.netty:netty-buffer:4.2.20.Final` | Apache-2.0 |
+| `io.netty:netty-codec-base:4.2.20.Final` | Apache-2.0 |
+| `io.netty:netty-codec-compression:4.2.20.Final` | Apache-2.0 |
+| `io.netty:netty-codec-http:4.2.20.Final` | Apache-2.0 |
+| `io.netty:netty-codec-http2:4.2.20.Final` | Apache-2.0 |
+| `io.netty:netty-codec-socks:4.2.20.Final` | Apache-2.0 |
+| `io.netty:netty-common:4.2.20.Final` | Apache-2.0 |
+| `io.netty:netty-handler:4.2.20.Final` | Apache-2.0 |
+| `io.netty:netty-handler-proxy:4.2.20.Final` | Apache-2.0 |
+| `io.netty:netty-resolver:4.2.20.Final` | Apache-2.0 |
+| `io.netty:netty-transport:4.2.20.Final` | Apache-2.0 |
+| `io.netty:netty-transport-classes-epoll:4.2.20.Final` | Apache-2.0 |
+| `io.netty:netty-transport-native-epoll:linux-x86_64` | Apache-2.0（父 pom；classifier 构件无独立 pom） |
+| `io.netty:netty-transport-native-unix-common:4.2.20.Final` | Apache-2.0 |
+| `io.perfmark:perfmark-api:0.27.0` | Apache-2.0 |
+| `io.prometheus:prometheus-metrics-config:1.10.0` | Apache-2.0 |
+| `io.prometheus:prometheus-metrics-core:1.10.0` | Apache-2.0 |
+| `io.prometheus:prometheus-metrics-exposition-formats:1.10.0` | Apache-2.0 |
+| `io.prometheus:prometheus-metrics-exposition-textformats:1.10.0` | Apache-2.0 |
+| `io.prometheus:prometheus-metrics-model:1.10.0` | Apache-2.0 |
+| `io.prometheus:prometheus-metrics-tracer-common:1.10.0` | Apache-2.0 |
+| `jakarta.annotation:jakarta.annotation-api:3.0.0` | EPL 2.0 / GPL2 w/ CPE |
+| `net.java.dev.jna:jna:5.13.0` | Apache-2.0 / LGPL-2.1-or-later |
+| `net.java.dev.jna:jna-platform:5.13.0` | Apache-2.0 / LGPL-2.1-or-later |
+| `org.apache.commons:commons-collections4:4.4` | Apache-2.0 |
+| `org.apache.commons:commons-compress:1.27.1` | Apache-2.0 |
+| `org.apache.commons:commons-lang3:3.16.0` | Apache-2.0 |
+| `org.apache.commons:commons-math3:3.6.1` | Apache-2.0 |
+| `org.apache.commons:commons-pool2:2.12.0` | Apache-2.0 |
+| `org.apache.commons:commons-pool2:2.13.1` | Apache-2.0 |
+| `org.apache.logging.log4j:log4j-api:2.26.1` | Apache-2.0 |
+| `org.apache.logging.log4j:log4j-core:2.26.1` | Apache-2.0 |
+| `org.apache.logging.log4j:log4j-slf4j2-impl:2.26.1` | Apache-2.0 |
+| `org.apache.logging.log4j:log4j-to-slf4j:2.26.1` | Apache-2.0 |
+| `org.apache.poi:poi:5.4.1` | Apache-2.0 |
+| `org.apache.poi:poi-ooxml:5.4.1` | Apache-2.0 |
+| `org.apache.poi:poi-ooxml-lite:5.4.1` | Apache-2.0 |
+| `org.apache.tomcat.embed:tomcat-embed-core:11.0.27` | Apache-2.0 |
+| `org.apache.tomcat.embed:tomcat-embed-el:11.0.27` | Apache-2.0 |
+| `org.apache.tomcat.embed:tomcat-embed-websocket:11.0.27` | Apache-2.0 |
+| `org.apache.xmlbeans:xmlbeans:5.3.0` | Apache-2.0 |
+| `org.checkerframework:checker-qual:3.32.0` | The MIT License |
+| `org.codehaus.mojo:animal-sniffer-annotations:1.27` | MIT license |
+| `org.dom4j:dom4j:2.1.4` | Plexus（BSD 风格） |
+| `org.hdrhistogram:HdrHistogram:2.2.2` | BSD-2-Clause / CC0-1.0 |
+| `org.json:json:20240303` | Public Domain |
+| `org.json:json:20260719` | Public Domain |
+| `org.jspecify:jspecify:1.0.0` | The Apache License, Version 2.0 |
+| `org.jspecify:jspecify:1.0.1` | The Apache License, Version 2.0 |
+| `org.mariadb.jdbc:mariadb-java-client:3.4.1` | LGPL-2.1 |
+| `org.mariadb.jdbc:mariadb-java-client:3.5.11` | LGPL-2.1-or-later |
+| `org.slf4j:jcl-over-slf4j:2.0.20` | Apache-2.0 |
+| `org.slf4j:jul-to-slf4j:2.0.20` | MIT |
+| `org.slf4j:slf4j-api:2.0.20` | MIT |
+| `org.springframework.boot:spring-boot:4.2.0` | Apache-2.0 |
+| `org.springframework.boot:spring-boot-actuator:4.2.0` | Apache-2.0 |
+| `org.springframework.boot:spring-boot-actuator-autoconfigure:4.2.0` | Apache-2.0 |
+| `org.springframework.boot:spring-boot-autoconfigure:4.2.0` | Apache-2.0 |
+| `org.springframework.boot:spring-boot-health:4.2.0` | Apache-2.0 |
+| `org.springframework.boot:spring-boot-http-converter:4.2.0` | Apache-2.0 |
+| `org.springframework.boot:spring-boot-jackson:4.2.0` | Apache-2.0 |
+| `org.springframework.boot:spring-boot-micrometer-metrics:4.2.0` | Apache-2.0 |
+| `org.springframework.boot:spring-boot-micrometer-observation:4.2.0` | Apache-2.0 |
+| `org.springframework.boot:spring-boot-security:4.2.0` | Apache-2.0 |
+| `org.springframework.boot:spring-boot-servlet:4.2.0` | Apache-2.0 |
+| `org.springframework.boot:spring-boot-starter:4.2.0` | Apache-2.0 |
+| `org.springframework.boot:spring-boot-starter-actuator:4.2.0` | Apache-2.0 |
+| `org.springframework.boot:spring-boot-starter-jackson:4.2.0` | Apache-2.0 |
+| `org.springframework.boot:spring-boot-starter-logging:4.2.0` | Apache-2.0 |
+| `org.springframework.boot:spring-boot-starter-micrometer-metrics:4.2.0` | Apache-2.0 |
+| `org.springframework.boot:spring-boot-starter-security:4.2.0` | Apache-2.0 |
+| `org.springframework.boot:spring-boot-starter-tomcat:4.2.0` | Apache-2.0 |
+| `org.springframework.boot:spring-boot-starter-tomcat-runtime:4.2.0` | Apache-2.0 |
+| `org.springframework.boot:spring-boot-starter-web:4.2.0` | Apache-2.0 |
+| `org.springframework.boot:spring-boot-tomcat:4.2.0` | Apache-2.0 |
+| `org.springframework.boot:spring-boot-webmvc:4.2.0` | Apache-2.0 |
+| `org.springframework.boot:spring-boot-web-server:4.2.0` | Apache-2.0 |
+| `org.springframework.security:spring-security-config:7.2.0` | Apache-2.0 |
+| `org.springframework.security:spring-security-core:7.2.0` | Apache-2.0 |
+| `org.springframework.security:spring-security-crypto:7.2.0` | Apache-2.0 |
+| `org.springframework.security:spring-security-web:7.2.0` | Apache-2.0 |
+| `org.springframework:spring-aop:7.1.0` | Apache-2.0 |
+| `org.springframework:spring-beans:7.1.0` | Apache-2.0 |
+| `org.springframework:spring-context:7.1.0` | Apache-2.0 |
+| `org.springframework:spring-core:7.1.0` | Apache-2.0 |
+| `org.springframework:spring-expression:7.1.0` | Apache-2.0 |
+| `org.springframework:spring-web:7.1.0` | Apache-2.0 |
+| `org.springframework:spring-webmvc:7.1.0` | Apache-2.0 |
+| `org.yaml:snakeyaml:2.7` | Apache-2.0 |
+| `redis.clients.authentication:redis-authx-core:0.1.1-beta2` | MIT |
+| `redis.clients:jedis:5.2.0` | MIT |
+| `redis.clients:jedis:8.0.2` | MIT |
+| `tools.jackson.core:jackson-core:3.1.8` | Apache-2.0 |
+| `tools.jackson.core:jackson-databind:3.1.8` | Apache-2.0 |

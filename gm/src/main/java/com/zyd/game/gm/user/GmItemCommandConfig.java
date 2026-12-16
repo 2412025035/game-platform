@@ -67,8 +67,10 @@ public class GmItemCommandConfig {
     public GmItemApprovalService gmItemApprovalService(GmItemCommandStore store,
                                                        GmItemApprovalStore approvalStore,
                                                        GmItemGrantService grantService,
-                                                       GmItemScopePolicy scopePolicy) {
-        return new GmItemApprovalService(store, approvalStore, grantService, scopePolicy);
+                                                       GmItemScopePolicy scopePolicy,
+                                                       org.springframework.beans.factory.ObjectProvider<UserItemPreviewClient> previewClient) {
+        return new GmItemApprovalService(store, approvalStore, grantService, scopePolicy,
+                previewClient.getIfAvailable());
     }
 
     /**

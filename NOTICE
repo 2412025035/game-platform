@@ -49,8 +49,12 @@ Third-party attribution notices
 3. Binary dependencies
 
    This source tree does not bundle third-party binaries. Each dependency's
-   license is declared in its own POM/JAR and summarized in
-   THIRD-PARTY-LICENSES.md. Two notes worth knowing before redistributing:
+   license is declared in its own POM/JAR. THIRD-PARTY-LICENSES.md section 5
+   lists the complete Maven runtime closure (135 artifacts, generated from
+   `mvn dependency:list` and each artifact's POM) and flags the entries that
+   need a compliance decision (LGPL mariadb-java-client, dual-licensed JNA and
+   logback, EPL jakarta.annotation-api). Two notes worth knowing before
+   redistributing:
 
    - MySQL Connector/J is GPL-2.0 with the FOSS exception and is deliberately
      NOT a dependency of this project; it is provided by the deployer at runtime

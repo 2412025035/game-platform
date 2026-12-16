@@ -1,5 +1,6 @@
 package com.zyd.game.gm.user;
 
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -30,6 +31,16 @@ final class UnavailableGmItemApprovalStore implements GmItemApprovalStore {
 
     @Override
     public Optional<GmItemApproval> findLatest(String commandId) {
+        throw unavailable();
+    }
+
+    @Override
+    public List<GmItemApproval> findPending(int limit) {
+        throw unavailable();
+    }
+
+    @Override
+    public void insertFinalAll(List<GmItemApproval> approvals) {
         throw unavailable();
     }
 }

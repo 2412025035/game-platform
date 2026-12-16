@@ -10,6 +10,8 @@ import InfoView from "./views/InfoView.vue";
 import AuditView from "./views/AuditView.vue";
 import ItemsView from "./views/ItemsView.vue";
 import GrantView from "./views/GrantView.vue";
+import ApprovalView from "./views/ApprovalView.vue";
+import ApprovalRulesView from "./views/ApprovalRulesView.vue";
 import ParamsView from "./views/ParamsView.vue";
 import MailsView from "./views/MailsView.vue";
 import ConfigTablesView from "./views/ConfigTablesView.vue";
@@ -32,6 +34,8 @@ const views = {
   audit: AuditView,
   items: ItemsView,
   grant: GrantView,
+  approval: ApprovalView,
+  approvalRules: ApprovalRulesView,
   params: ParamsView,
   mails: MailsView,
   tables: ConfigTablesView,
@@ -44,6 +48,8 @@ const titleKeys = {
   audit: "nav.audit",
   items: "nav.items",
   grant: "nav.grant",
+  approval: "nav.approval",
+  approvalRules: "nav.approvalRules",
   params: "nav.params",
   mails: "nav.mails",
   tables: "nav.tables",
@@ -157,6 +163,8 @@ onBeforeUnmount(() => {
           <el-menu-item index="audit">{{ t("nav.audit") }}</el-menu-item>
           <el-menu-item index="items">{{ t("nav.items") }}</el-menu-item>
           <el-menu-item index="grant">{{ t("nav.grant") }}</el-menu-item>
+          <el-menu-item index="approval">{{ t("nav.approval") }}</el-menu-item>
+          <el-menu-item index="approvalRules">{{ t("nav.approvalRules") }}</el-menu-item>
           <el-menu-item index="params">{{ t("nav.params") }}</el-menu-item>
           <el-menu-item index="mails">{{ t("nav.mails") }}</el-menu-item>
           <el-menu-item index="tables">{{ t("nav.tables") }}</el-menu-item>

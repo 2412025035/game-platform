@@ -1,7 +1,7 @@
 package com.zyd.game.gm.user;
 
+import java.util.List;
 import java.util.Optional;
-
 /**
  * <b>审批证据的持久化</b>（{@code platform_gm.gm_item_approval}）。
  *
@@ -39,4 +39,25 @@ public interface GmItemApprovalStore {
      * @return 最近一条；从未写过审批时为空
      */
     Optional<GmItemApproval> findLatest(String commandId);
+
+    /**
+     * 取仍待审批的证据：该命令的最新一条是 {@code PENDING}，且还没有任何最终决定。
+     *
+     * <p>审批队列读它。最旧的在前（先来的先审）。
+     *
+     * @param limit 最多取几行
+     * @return 待审批证据
+     */
+    List<GmItemApproval> findPending(int limit);
+
+    /**
+     * 一次写入多条最终决定（批量审批）。
+     *
+     * <p><b>全或无</b>：实现必须在一个事务里插完，任何一条失败（含唯一键冲突）整批回滚。
+     * 部分写入会让「批量批准」变成「批准了一半还报告成功」。
+     *
+     * @param approvals 最终决定行（非空、每行都是最终决定）
+     * @throws IllegalStateException 任一行冲突（如该命令已有最终决定）
+     */
+    void insertFinalAll(List<GmItemApproval> approvals);
 }

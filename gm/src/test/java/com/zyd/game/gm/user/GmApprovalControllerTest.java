@@ -38,7 +38,7 @@ class GmApprovalControllerTest {
                 now::get, () -> "cmd-1", 60_000L);
         GmItemApprovalService approvalService = new GmItemApprovalService(store, approvals, grant,
                 unrestrictedPolicy(), now::get);
-        return new GmApprovalController(approvalService, rules, null);
+        return new GmApprovalController(approvalService, rules, store, null);
     }
 
     private static GmItemScopePolicy unrestrictedPolicy() {
@@ -116,5 +116,59 @@ class GmApprovalControllerTest {
 
         assertTrue(body.contains("\"itemType\":\"currency\""), body);
         assertTrue(body.endsWith("\n"), "每行一个对象，末尾带换行");
+    }
+
+    @Test
+    void approvalQueueListsOnlyStillPendingCommands() {
+        submitPending();
+
+        List<GmApprovalController.ApprovalQueueEntry> queue = controller().approvalQueue(10);
+
+        assertEquals(1, queue.size());
+        assertEquals("cmd-1", queue.get(0).command().commandId());
+        assertEquals("alice", queue.get(0).command().operator(), "队列带完整意图，审批人不必只看 id");
+        assertEquals(GmItemApproval.Decision.PENDING, queue.get(0).approval().decision());
+
+        controller().approve("cmd-1", null, bob());
+        assertTrue(controller().approvalQueue(10).isEmpty(), "已决定的命令离开队列");
+    }
+
+    @Test
+    void initiatorSupersedesPendingCommandThroughController() {
+        submitPending();
+        UsernamePasswordAuthenticationToken alice = new UsernamePasswordAuthenticationToken("alice", "n/a",
+                AuthorityUtils.createAuthorityList("ROLE_GM_OPERATOR"));
+
+        GmItemCommand result = controller().supersede("cmd-1",
+                new GmApprovalController.ApprovalDecisionRequest("填错数量"), alice);
+
+        assertEquals(GmItemCommandStatus.CANCELLED, result.status());
+        assertTrue(controller().approvalQueue(10).isEmpty());
+    }
+
+    @Test
+    void batchApproveThroughController() {
+        submitPending();
+
+        List<GmItemCommand> result = controller().approveBatch(
+                new GmApprovalController.BatchDecisionRequest(List.of("cmd-1"), "整批同意"), bob());
+
+        assertEquals(1, result.size());
+        assertEquals(GmItemCommandStatus.COMMITTED, result.get(0).status());
+        assertEquals("bob", approvals.findLatest("cmd-1").orElseThrow().approver());
+    }
+
+    @Test
+    void batchRequiresRequestBodyAndAuthenticatedApprover() {
+        submitPending();
+
+        assertThrows(IllegalArgumentException.class, () -> controller().approveBatch(null, bob()));
+
+        AnonymousAuthenticationToken anonymous = new AnonymousAuthenticationToken("key", "anonymousUser",
+                AuthorityUtils.createAuthorityList("ROLE_ANONYMOUS"));
+        ResponseStatusException error = assertThrows(ResponseStatusException.class,
+                () -> controller().rejectBatch(
+                        new GmApprovalController.BatchDecisionRequest(List.of("cmd-1"), null), anonymous));
+        assertEquals(403, error.getStatusCode().value());
     }
 }

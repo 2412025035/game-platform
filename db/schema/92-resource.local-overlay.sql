@@ -77,7 +77,7 @@ INSERT INTO `resourceconf` (`ConfType`, `ConfScopes`, `AppScopes`, `ConfKey`, `C
   -- connPoolProperties 的值是一个配置类型名：真正的池属性去那一段取。写成 connPool 表示「就在本段」。
   -- 它和上一行都不是池参数，ResourceDbConfigLoader 读配置时会取走，不会传给 HikariPools。
   ('connPool', '%/%/%', '%', 'connPoolProperties', 'connPool', '池属性所在的配置类型（缺省即 connPool）'),
-  -- 下面四个是**真正的 Hikari 属性名**（HikariConfig 的 setter 名，由 HikariPools 用 BeanUtils 写入）。
+  -- 下面四个是**真正的 Hikari 属性名**（HikariConfig 的 setter 名，由 HikariPools 按 setter 写入）。
   -- HikariPools 现在会拒绝没有对应 setter 的键：写成 maxPoolSize 这类拼写错误会启动期失败，
   -- 而不是静默按默认值跑。本地单机一个池足够，取值故意保守。
   ('connPool', '%/%/%', '%', 'maximumPoolSize', '10', '池内最大连接数（Hikari maximumPoolSize）'),

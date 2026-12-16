@@ -131,7 +131,7 @@ public final class GmItemGrantService {
             // 待审批：写证据后停在这里，不派发。派发门禁（dispatch）会再检查一次。
             approvalStore.insertPending(new GmItemApproval(0L, command.commandId(),
                     GmItemApproval.Decision.PENDING, null, null, command.payloadDigest(),
-                    decision.ruleSnapshot(), null, nowMs, null));
+                    decision.ruleSnapshot(), null, null, nowMs, null));
             return command;
         }
         return dispatch(command.commandId());
@@ -161,7 +161,7 @@ public final class GmItemGrantService {
         GmItemGrantView view;
         try {
             view = client.grant(command.commandId(), command.userId(), command.reason(),
-                    command.operator(), command.items());
+                    command.operator(), command.items(), confirmationFor(command));
         } catch (UserItemUnavailableException e) {
             if (UserItemUnavailableException.REASON_UNREACHABLE.equals(e.reason())
                     || UserItemUnavailableException.REASON_PEER_FAILED.equals(e.reason())) {
@@ -213,6 +213,24 @@ public final class GmItemGrantService {
         // （可能已经执行）。按未定案处理，并把人读原文带上。
         store.finish(commandId, GmItemCommandStatus.UNKNOWN, "UNRECOGNIZED_OUTCOME",
                 "对端回了未知的 outcome「" + view.outcome() + "」：" + view.message(), nowMs);
+    }
+
+    /**
+     * 派发时带回的预览确认上下文：只有「已批准且审批行冻结了预览上下文」才有。
+     *
+     * <p>{@code checkFreshness} 只在<b>首次</b>派发时为真（{@code attemptCount == 0}）：
+     * 重试时对端可能已经执行过，再按修订号复核只会因为「自己上次的写入」而误判过期。
+     * 即便如此，投递路径仍必须原样携带，防止在线状态变化把库存命令改写成邮件（或反过来）。
+     */
+    private com.zyd.game.rpc.useritem.ItemGrantConfirmation confirmationFor(GmItemCommand command) {
+        GmItemApproval latest = approvalStore.findLatest(command.commandId()).orElse(null);
+        if (latest == null || !latest.allowsDispatch() || latest.preview() == null) {
+            return null;
+        }
+        GmItemApproval.Preview preview = latest.preview();
+        return new com.zyd.game.rpc.useritem.ItemGrantConfirmation(preview.deliveryPath(),
+                preview.cacheInstanceId(), preview.cacheRevision(), preview.definitionDigest(),
+                command.attemptCount() == 0);
     }
 
     private GmItemCommand require(String commandId) {

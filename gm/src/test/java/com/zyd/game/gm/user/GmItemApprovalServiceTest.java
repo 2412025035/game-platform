@@ -138,4 +138,183 @@ class GmItemApprovalServiceTest {
     void unknownCommandIsRejected() {
         assertThrows(IllegalArgumentException.class, () -> service().approve("bob", "nope", "同意"));
     }
+
+    @Test
+    void initiatorCanSupersedeOwnPendingCommand() {
+        submitPending();
+
+        GmItemCommand result = service().supersede("alice", "cmd-1", "填错数量");
+
+        assertEquals(GmItemCommandStatus.CANCELLED, result.status());
+        assertEquals("APPROVAL_SUPERSEDED", result.resultCode());
+        assertEquals(GmItemApproval.Decision.SUPERSEDED, approvals.findLatest("cmd-1").orElseThrow().decision());
+        assertTrue(client.calls.isEmpty(), "撤回的命令不派发");
+        assertTrue(service().pending(10).isEmpty(), "撤回后离开审批队列");
+    }
+
+    @Test
+    void approverCannotSupersedeSomeoneElsesCommand() {
+        submitPending();
+
+        GmApprovalException error = assertThrows(GmApprovalException.class,
+                () -> service().supersede("bob", "cmd-1", "我不想要"));
+
+        assertEquals("APPROVAL_NOT_INITIATOR", error.reason());
+        assertEquals(GmItemApproval.Decision.PENDING, approvals.findLatest("cmd-1").orElseThrow().decision());
+    }
+
+    @Test
+    void supersedeAfterDecisionIsRejected() {
+        submitPending();
+        service().approve("bob", "cmd-1", "同意");
+
+        GmApprovalException error = assertThrows(GmApprovalException.class,
+                () -> service().supersede("alice", "cmd-1", "反悔"));
+
+        assertEquals("APPROVAL_ALREADY_DECIDED", error.reason());
+    }
+
+    @Test
+    void approveFreezesPreviewContextAndDispatchCarriesIt() {
+        submitPending();
+        GmItemCommandTestSupport.FakePreviewClient previews = new GmItemCommandTestSupport.FakePreviewClient();
+        GmItemGrantService grant = new GmItemGrantService(store, client, rules, approvals, true,
+                now::get, () -> "cmd-1", 60_000L);
+
+        GmItemCommand result = new GmItemApprovalService(store, approvals, grant, unrestrictedPolicy(),
+                now::get, previews).approve("bob", "cmd-1", "同意");
+
+        assertEquals(GmItemCommandStatus.COMMITTED, result.status());
+        assertEquals(1, previews.calls, "批准前必须问一次预览");
+        GmItemApproval.Preview frozen = approvals.findLatest("cmd-1").orElseThrow().preview();
+        assertEquals("def-digest", frozen.definitionDigest(), "审批行冻结定义摘要");
+        assertEquals("INVENTORY", frozen.deliveryPath());
+        assertTrue(client.confirmations.get(0).checkFreshness(), "首次派发要复核新鲜度");
+        assertEquals("def-digest", client.confirmations.get(0).definitionDigest(),
+                "派发时带回审批冻结的定义摘要");
+    }
+
+    @Test
+    void approveIsRefusedWhenPreviewUnavailable() {
+        submitPending();
+        GmItemCommandTestSupport.FakePreviewClient previews = new GmItemCommandTestSupport.FakePreviewClient();
+        previews.nextError = new UserItemUnavailableException(
+                UserItemUnavailableException.REASON_UNREACHABLE, "连不上", null);
+        GmItemGrantService grant = new GmItemGrantService(store, client, rules, approvals, true,
+                now::get, () -> "cmd-1", 60_000L);
+
+        GmApprovalException error = assertThrows(GmApprovalException.class,
+                () -> new GmItemApprovalService(store, approvals, grant, unrestrictedPolicy(),
+                        now::get, previews).approve("bob", "cmd-1", "同意"));
+
+        assertEquals("APPROVAL_PREVIEW_UNAVAILABLE", error.reason());
+        assertEquals(GmItemApproval.Decision.PENDING, approvals.findLatest("cmd-1").orElseThrow().decision(),
+                "预览失败时命令保持待审批，不能留下批准");
+        assertTrue(client.calls.isEmpty());
+    }
+
+    // ---- C5：批量审批（集合冻结、全或无） ----
+
+    /** 受理三条待审批命令（id 依次为 cmd-1 / cmd-2 / cmd-3）。 */
+    private void submitPending(int count) {
+        rules.rules = List.of(new GmApprovalRule(1, "currency", null, 100L, false, true));
+        java.util.concurrent.atomic.AtomicInteger seq = new java.util.concurrent.atomic.AtomicInteger(0);
+        for (int i = 0; i < count; i++) {
+            new GmItemGrantService(store, client, rules, approvals, true, now::get,
+                    () -> "cmd-" + (seq.incrementAndGet()), 60_000L)
+                    .submit("alice", 7L + i, "GM_GRANT", oneRow());
+        }
+    }
+
+    @Test
+    void batchApproveDecidesAllWithOneBatchId() {
+        submitPending(3);
+
+        List<GmItemCommand> result = service().decideBatch("bob",
+                List.of("cmd-3", "cmd-1", "cmd-2"), GmItemApproval.Decision.APPROVED, "整批同意");
+
+        assertEquals(3, result.size());
+        result.forEach(command -> assertEquals(GmItemCommandStatus.COMMITTED, command.status()));
+        assertEquals(3, client.calls.size(), "每条都要派发一次");
+        String batchId = approvals.findLatest("cmd-1").orElseThrow().batchId();
+        assertTrue(batchId != null && batchId.startsWith("B"), "批次号要可辨认，实际：" + batchId);
+        for (String id : List.of("cmd-1", "cmd-2", "cmd-3")) {
+            assertEquals(batchId, approvals.findLatest(id).orElseThrow().batchId(),
+                    "同一次批量审批的证据共用一个批次号");
+        }
+    }
+
+    @Test
+    void batchIsFrozenWhenOneCommandAlreadyDecided() {
+        submitPending(3);
+        service().approve("bob", "cmd-2", "单独批了");
+
+        GmApprovalException error = assertThrows(GmApprovalException.class,
+                () -> service().decideBatch("carol", List.of("cmd-1", "cmd-2", "cmd-3"),
+                        GmItemApproval.Decision.APPROVED, "整批"));
+
+        assertEquals("APPROVAL_ALREADY_DECIDED", error.reason());
+        assertEquals(GmItemApproval.Decision.PENDING, approvals.findLatest("cmd-1").orElseThrow().decision(),
+                "整批失败时不能写下任何一条的决定");
+        assertEquals(GmItemApproval.Decision.PENDING, approvals.findLatest("cmd-3").orElseThrow().decision());
+        assertEquals(1, client.calls.size(), "只有之前那一条单独批准的派发了");
+    }
+
+    @Test
+    void batchRejectsInitiatorAndScopeViolationsBeforeWriting() {
+        submitPending(2);
+
+        GmApprovalException self = assertThrows(GmApprovalException.class,
+                () -> service().decideBatch("alice", List.of("cmd-1", "cmd-2"),
+                        GmItemApproval.Decision.APPROVED, "自己批"));
+        assertEquals("APPROVAL_SELF_NOT_ALLOWED", self.reason());
+        assertEquals(GmItemApproval.Decision.PENDING, approvals.findLatest("cmd-2").orElseThrow().decision());
+    }
+
+    @Test
+    void batchRejectsDuplicateOrOversizedSets() {
+        submitPending(2);
+
+        assertThrows(IllegalArgumentException.class,
+                () -> service().decideBatch("bob", List.of("cmd-1", "cmd-1"),
+                        GmItemApproval.Decision.APPROVED, "重复"));
+        assertThrows(IllegalArgumentException.class,
+                () -> service().decideBatch("bob", List.of(),
+                        GmItemApproval.Decision.APPROVED, "空"));
+        java.util.List<String> tooMany = new java.util.ArrayList<>();
+        for (int i = 0; i <= GmItemApprovalService.MAX_BATCH_SIZE; i++) {
+            tooMany.add("x-" + i);
+        }
+        assertThrows(IllegalArgumentException.class,
+                () -> service().decideBatch("bob", tooMany, GmItemApproval.Decision.APPROVED, "太多"));
+    }
+
+    @Test
+    void batchRejectTerminatesAllWithoutDispatch() {
+        submitPending(2);
+
+        List<GmItemCommand> result = service().decideBatch("bob", List.of("cmd-1", "cmd-2"),
+                GmItemApproval.Decision.DENIED, "整批否决");
+
+        result.forEach(command -> {
+            assertEquals(GmItemCommandStatus.REJECTED, command.status());
+            assertEquals("APPROVAL_DENIED", command.resultCode());
+        });
+        assertTrue(client.calls.isEmpty(), "否决不派发");
+    }
+
+    @Test
+    void batchIsAllOrNothingOnConcurrentDecision() {
+        submitPending(2);
+        // 模拟「校验之后、写入之前」有人抢先批准了 cmd-2：批量写入必须整批回滚。
+        service().approve("bob", "cmd-2", "抢先");
+
+        GmApprovalException error = assertThrows(GmApprovalException.class,
+                () -> service().decideBatch("carol", List.of("cmd-1", "cmd-2"),
+                        GmItemApproval.Decision.APPROVED, "整批"));
+
+        assertEquals("APPROVAL_ALREADY_DECIDED", error.reason());
+        assertEquals(GmItemApproval.Decision.PENDING, approvals.findLatest("cmd-1").orElseThrow().decision(),
+                "整批回滚：cmd-1 不能留下批准");
+    }
 }

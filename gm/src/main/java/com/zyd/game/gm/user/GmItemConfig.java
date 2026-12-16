@@ -52,6 +52,22 @@ public class GmItemConfig {
         return new PeerUserItemClient(peer.host().trim(), requirePort(peer), deadlineOf(peer), peer.token());
     }
 
+    /**
+     * 预览出口（只读演算）。
+     *
+     * <p>没配游戏服地址时给 {@code null}：审批仍可用，只是审批行不冻结定义版本
+     * （与 C4 之前的行为一致）。这与查询/发放的「占位实现」不同 —— 占位实现会抛，
+     * 而预览缺失在审批流程里应当是「退化为不含定义版本」，不是让整个审批不可用。
+     */
+    @Bean
+    public UserItemPreviewClient userItemPreviewClient(GmItemProperties properties) {
+        GmItemProperties.Peer peer = properties == null ? null : properties.peer();
+        if (peer == null || peer.host() == null || peer.host().isBlank()) {
+            return null;
+        }
+        return new PeerUserItemClient(peer.host().trim(), requirePort(peer), deadlineOf(peer), peer.token());
+    }
+
     private static int requirePort(GmItemProperties.Peer peer) {
         Integer port = peer.port();
         if (port == null || port <= 0 || port > 65535) {

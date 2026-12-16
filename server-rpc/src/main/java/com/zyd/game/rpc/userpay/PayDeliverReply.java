@@ -5,7 +5,7 @@ package com.zyd.game.rpc.userpay;
  *
  * <h2>为什么是三态而不是布尔</h2>
  * {@code outcome} 回答「这笔命令定案了没有」，{@code resultCode} 回答「业务结论是什么」。
- * 混成一个字段会让「已提交但业务拒绝」和「没定案、要再查」看起来一样，
+ * 混成一个字段会让「已定案但业务拒绝」和「没定案、要再查」看起来一样，
  * 而调用方对它们的动作完全相反：前者归档，后者必须按原 {@code commandId} 重查
  * （见 {@code docs/reliable-delivery-design-2026-11-24.md} §2）。
  *
@@ -19,7 +19,11 @@ package com.zyd.game.rpc.userpay;
  */
 public record PayDeliverReply(String commandId, String outcome, String resultCode, String message) {
 
-    /** 已定案：发货完成（或这条命令此前已经成功过，本次是重放）。 */
+    /**
+     * 已定案：游戏服已接受发货成功（含幂等重放）。
+     * 在线库存场景是所有者内存口径、离线邮件场景是邮件已入库；
+     * 不代表在线库存与命令记录已共同持久化提交。
+     */
     public static final String OUTCOME_COMMITTED = "COMMITTED";
 
     /** 已定案：确定没有执行。不要用同一个 {@code commandId} 再发一次。 */

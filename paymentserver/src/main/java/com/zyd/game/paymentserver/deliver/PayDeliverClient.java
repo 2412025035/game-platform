@@ -8,7 +8,7 @@ import com.zyd.game.rpc.userpay.PayDeliverRequest;
  *
  * <p><b>三态语义</b>（与 {@code docs/reliable-delivery-design-2026-11-24.md} §2 一致）：
  * <ul>
- *   <li>{@code COMMITTED}：已定案，发货完成或幂等重放 → 订单归档；</li>
+ *   <li>{@code COMMITTED}：已定案，游戏服返回发货成功或幂等重放（在线库存为内存口径，不代表已刷库）→ 订单归档；</li>
  *   <li>{@code REJECTED}：已定案，确定没执行 → 告警，人工处理，不自动重试；</li>
  *   <li>{@code UNKNOWN}：没拿到结论（超时/连不上） → 订单停在 {@code UNKNOWN}，
  *       由对账按<b>原 commandId</b> 重查，绝不换 id 重发。</li>

@@ -50,6 +50,18 @@
             <artifactId>spring-boot-starter-web</artifactId>
         </dependency>
 
+        <!-- 同上：排除 spring-core 传递的 commons-logging（split package 见 data-support/pom.xml）。 -->
+        <dependency>
+            <groupId>org.springframework</groupId>
+            <artifactId>spring-core</artifactId>
+            <exclusions>
+                <exclusion>
+                    <groupId>commons-logging</groupId>
+                    <artifactId>commons-logging</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
+
         <!-- 就绪/存活探针：部署侧靠它判断支付入口能否接流量。 -->
         <dependency>
             <groupId>org.springframework.boot</groupId>

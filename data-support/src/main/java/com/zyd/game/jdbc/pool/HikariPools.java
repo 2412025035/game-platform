@@ -1,16 +1,18 @@
 package com.zyd.game.jdbc.pool;
 
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.util.Map;
 import java.util.Objects;
 
-import org.apache.commons.beanutils.BeanUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
+import com.zyd.game.base.util.Converts;
 
 /**
  * <b>连接池装配</b>：把一份配置变成 {@link HikariDataSource}，与外部 {@code HikariCPConnPool}
@@ -166,16 +168,45 @@ public final class HikariPools {
         if (properties == null || properties.isEmpty()) {
             return;
         }
-        try {
-            BeanUtils.populate(config, properties);
-        } catch (Throwable t) {
-            throw new IllegalStateException("<HikariPools> 连接池属性无法应用到 HikariConfig：" + properties, t);
-        }
+        applyProperties(config, properties);
         requireConsumed(config, properties);
     }
 
     /**
-     * <b>配了就必须生效</b>：属性名不是 Hikari 的 setter 时 {@link BeanUtils} 会静默忽略。
+     * 把 {@code 键 → 字符串值} 逐个写进 {@link HikariConfig}。
+     *
+     * <p>只认识 Hikari 的<b>单参 setter</b>；键没有对应 setter 时在这里静默跳过，
+     * 由 {@link #requireConsumed} 统一报错（错误信息要能一次列出所有坏键，而不是第一个就中断）。
+     *
+     * <p><b>空值跳过</b>：{@code key=} 表示「没配」，保持 Hikari 默认值；把它转成 {@code 0}
+     * 反而会把 {@code maximumPoolSize} 之类改成非法值。
+     *
+     * <p><b>类型转换</b>交给 {@link Converts#to(String, Class)}（base-util）：
+     * 覆盖面按 JDK 类型逐个列出，不支持的类型会带目标类型报错，而不是猜。
+     */
+    private static void applyProperties(HikariConfig config, Map<String, String> properties) {
+        for (Map.Entry<String, String> entry : properties.entrySet()) {
+            String key = entry.getKey();
+            String value = entry.getValue();
+            if (key == null || value == null || value.isEmpty()) {
+                continue;
+            }
+            Method setter = findSetter(config, key);
+            if (setter == null) {
+                continue;
+            }
+            Class<?> type = setter.getParameterTypes()[0];
+            try {
+                setter.invoke(config, Converts.to(value, type));
+            } catch (IllegalAccessException | InvocationTargetException | IllegalArgumentException e) {
+                throw new IllegalStateException("<HikariPools> 连接池属性无法应用到 HikariConfig："
+                        + key + "=" + value + "（目标类型=" + type.getSimpleName() + "）", e);
+            }
+        }
+    }
+
+    /**
+     * <b>配了就必须生效</b>：属性名不是 Hikari 的 setter 时必须失败，不能静默忽略。
      *
      * <p><b>为什么不能静默</b>：写成 {@code maxPoolSize=200}（Hikari 里叫
      * {@code maximumPoolSize}）时，池会按默认值跑，症状是「配了 200 却只有 10 条连接」，
@@ -203,13 +234,20 @@ public final class HikariPools {
     }
 
     private static boolean hasSetter(HikariConfig config, String key) {
+        return findSetter(config, key) != null;
+    }
+
+    private static Method findSetter(HikariConfig config, String key) {
+        if (key == null || key.isEmpty()) {
+            return null;
+        }
         String setter = "set" + Character.toUpperCase(key.charAt(0)) + key.substring(1);
-        for (java.lang.reflect.Method method : config.getClass().getMethods()) {
+        for (Method method : config.getClass().getMethods()) {
             if (method.getName().equals(setter) && method.getParameterCount() == 1) {
-                return true;
+                return method;
             }
         }
-        return false;
+        return null;
     }
 
     /**

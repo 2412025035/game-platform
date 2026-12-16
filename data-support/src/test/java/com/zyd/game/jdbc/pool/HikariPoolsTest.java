@@ -131,7 +131,7 @@ public class HikariPoolsTest {
     /**
      * 拼错的池参数必须失败，不能静默按默认值跑。
      *
-     * <p>{@code maxPoolSize} 是 {@code maximumPoolSize} 的常见误写。BeanUtils 会静默忽略它，
+     * <p>{@code maxPoolSize} 是 {@code maximumPoolSize} 的常见误写。没有对应 setter 的键会被静默跳过，
      * 症状是「配了 200 却只有 10 条连接」—— 只在压测/生产高峰暴露，且不会让人怀疑到拼写。
      */
     @Test

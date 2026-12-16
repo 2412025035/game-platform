@@ -1,6 +1,6 @@
 # GM 物品写操作的审批与写意图设计
 
-编写日期：2026-12-14。状态：**C1 已实施，C2–C5 未做**（见 §9 与 §11）。
+编写日期：2026-12-14。状态：**C1–C4 已实施，C5 未做**（见 §9 与 §11）；`SUPERSEDED` 写入路径已补（§14），审批表真库用例已补（§15），定义版本核对已补（§16）。
 上级任务书：`platform-refactor-plan-13-gm-and-item.md` §13（GM03 + ITEM04）。
 相关文档：`generic-item-system-2026-11-24.md`（物品领域）、`reliable-delivery-design-2026-11-24.md`（投递语义）、
 `rpc04-task-contract-design-2026-11-23.md`（跨进程命令契约）。
@@ -164,7 +164,7 @@ CREATE TABLE IF NOT EXISTS `gm_item_approval` (
 | 场景 | 处理 |
 |---|---|
 | 审批后、派发前崩溃 | 恢复时按同一 commandId 继续，沿用同一审批 |
-| 游戏服已提交、GM 回写失败 | 保持 `UNKNOWN`，用同一 commandId 查询，绝不重发 |
+| 游戏服已成功定案、GM 回写失败 | 保持 `UNKNOWN`，用同一 commandId 查询，绝不重发；`COMMITTED` 的在线库存为内存口径，不等于已刷库 |
 | 审批与重试并发 | 派发权用现有条件 UPDATE（CAS）领取，输了的一方只能读取结果 |
 | 重复点击「批准」 | 幂等：第二次返回当前审批状态，不新增审批行 |
 | 审批行写入失败 | 拒绝该审批；管理记录不可写时不推进状态（任务书 §13.4） |
@@ -184,14 +184,14 @@ CREATE TABLE IF NOT EXISTS `gm_item_approval` (
 | **C1** | 阈值表 `gm_approval_rule` + 纯函数判定器；审批表与 `ApprovalId`；派发入口强制 `APPROVED` + 摘要一致 | 纯后端；用例钉「未审批不能派发」「摘要不一致拒绝」「判定器 1:1 注入」 |
 | **C2** | `GM_APPROVER` 角色、approve/reject 接口、审批人范围与「≠ 发起人」校验；阈值表维护接口（含 `.jsonl` 导入/导出，需独立角色 `GM_RULE_ADMIN`） | 控制器用例 + 真库用例 |
 | **C3** | 前端审批队列与冻结载荷展示 | `gm-web` 构建 + 产物守卫 |
-| **C4** | 定义版本纳入派发核对（需游戏服回报版本） | 跨模块，视物品目录进度再做 |
+| **C4** | 定义版本纳入派发核对（需游戏服回报版本） | 已完成（§16）：审批冻结预览上下文，派发 v2 带回，游戏服首次执行前复核 |
 | **C5** | 批次审批（目标集合冻结） | 等单用户流程稳定后 |
 
 ## 10. 待确认
 
 1. 阈值规则的具体取值（哪些定义必须审批、金额阈值多少）—— 属于运营决定，代码只提供机制。
 2. `default-require` 的默认值：本文建议「清单为空 = 全部审批」，即默认最保守。
-3. 定义版本（C4）是否本轮就做：它是唯一牵涉 `server-rpc` 的部分。
+3. 定义版本（C4）是否本轮就做：它是唯一牵涉 `server-rpc` 的部分。**已在 §16 落地。**
 
 ## 11. C1 落地记录（2026-12-14）
 
@@ -223,3 +223,98 @@ CREATE TABLE IF NOT EXISTS `gm_item_approval` (
 - 用例：`GmApprovalRuleJsonlTest` 8、`GmItemApprovalServiceTest` 7、`GmApprovalControllerTest` 6 条通过。
 - 仍未做：`SUPERSEDED` 的写入路径（新命令取代旧待审命令）、前端审批队列（C3）、
   定义版本核对（C4）、批次审批（C5）、真库用例（`gm.db.properties` 开启时）。
+
+## 13. C3 落地记录（2026-12-15）
+
+- 后端补一个读接口：`GET /api/gm/approval-queue?limit=100`（`GM_VIEWER`）。每行是
+  `{command, approval}`：命令全文（目标用户、物品行、原因、操作员、摘要）+ 待审批证据（含命中规则快照）。
+  审批人不能只看 commandId 就批准，所以队列一次给全意图。
+- `GmItemApprovalStore.findPending`：只取「最新一行为 `PENDING` 且该命令没有任何最终决定」的证据
+  （`NOT EXISTS FinalCommandId`），最旧在前。已决定的命令自动离开队列。
+- 前端（`gm-web/frontend`）：
+  - `ApprovalView.vue`：审批队列。每条展示冻结载荷与摘要，批准/否决都要二次确认并填意见。
+  - `ApprovalRulesView.vue`：规则列表 + `.jsonl` 导出/导入（导入前确认「整体替换」）。
+  - `api.js` 增加队列 / 批准 / 否决 / 规则读写的调用；`App.vue` 增加两个导航项；中英文案齐全。
+- 验证：`mvn -pl gm -am test` 通过；`npm run build` 通过（产物在 `gm-web/dist`）。
+- 仍未做：定义版本核对（C4）、批次审批（C5）、`SUPERSEDED` 写入路径、真库用例。
+
+## 14. `SUPERSEDED` 写入路径（2026-12-15）
+
+§4 规则 4 的「旧命令的待审记录置 `SUPERSEDED`」原先只有枚举、没有写入路径，本轮补上：
+
+- `POST /api/gm/item-commands/{commandId}/supersede`（`GM_OPERATOR`）：发起人撤回自己仍待审批的命令。
+- `GmItemApprovalService.supersede`：只对「最新证据为 `PENDING`」的命令生效，写一行 `SUPERSEDED`
+  最终证据（`Approver` = 撤回人、`PayloadDigest` 冻结当时载荷）并把命令终结为 `CANCELLED`
+  （`resultCode=APPROVAL_SUPERSEDED`）。唯一键保证与并发的批准/否决只有一个赢家。
+- 为什么只有发起人能撤回：审批人要阻止它应当**否决**（留下 `DENIED` 证据），替发起人作废会丢失
+  「是谁不同意」这一事实。越权撤回回 `APPROVAL_NOT_INITIATOR`（409）。
+- 前端审批队列加了「撤回」按钮（确认 + 填理由）。
+- 与设计文字的一处取舍：§4 说「修改意图产生新命令、旧命令置 SUPERSEDED」，但当前没有「在原命令上修改」
+  的入口（摘要绑定意味着改一个字节就是另一条命令），所以这里由发起人**显式撤回**触发，
+  而不是在受理新命令时自动猜「哪条旧命令被取代」。
+- 用例：`GmItemApprovalServiceTest` 新增 3 条、`GmApprovalControllerTest` 新增 1 条；`mvn -pl gm -am test`
+  331 条通过（28 跳过），`npm run build` 通过。
+
+## 15. 审批证据的真库用例（2026-12-15）
+
+任务书 GM03+ITEM04 的验收列了「审核后篡改载荷被拒」和真库判据。篡改拒绝在服务层已有
+（`GmItemGrantServiceTest.approvedButTamperedPayloadIsRejected`），缺的是审批表的真实读写：
+
+- 新增 `JdbcGmItemApprovalStoreTest`（认 `-Dgm.db.properties`，缺省跳过）：PENDING 行往返
+  （含 `RuleSnapshot`）、最终决定后离开队列、`Uk_FinalCommand` 拒绝第二个最终决定、
+  多个 PENDING 行的 NULL 被唯一键放行且 `findLatest`/`findPending` 只认最新一条。
+- 本机 `platform_gm` 原先没有这两张表（DDL 只在 schema 文件里），已用
+  `db/schema/13-platform_gm.schema.sql` 实建；真库 10 条（命令 7 + 审批 3）全绿。
+- 全量 `mvn -pl gm -am test`：334 条通过、31 跳过、0 失败（跳过的是未给 `gm.db.properties` 的真实库用例）。
+
+## 16. 定义版本纳入派发核对（C4，2026-12-15）
+
+§5 的残余漏洞「同一 defineId 在审批后改了上限或规则，载荷摘要不变」本轮闭合。链路是三段：
+
+1. **审批时冻结**（GM）：批准前调用 `user.item.preview`（`UserItemPreviewClient`），把成功应答的
+   `deliveryPath / cacheInstanceId / cacheRevision / definitionDigest` 写进审批行的
+   `PreviewContext`（单列，`path|instance|revision|digest`）。拿不到预览或预览被业务拒绝时
+   **拒绝批准**（`APPROVAL_PREVIEW_UNAVAILABLE` / `APPROVAL_PREVIEW_REJECTED`，命令留在 `PENDING`）：
+   批准一个不知道定义版本的载荷，等于把漏洞留在原地还让人以为核对过了。
+   只有整个部署没有预览出口（没配游戏服地址）时才退化为不冻结 —— 那时审批照常可用。
+2. **派发时带回**（GM）：`GmItemGrantService.confirmationFor` 只对「已批准且审批行有
+   `PreviewContext`」的命令构造 `ItemGrantConfirmation`，随 `user.item.grant` 的 v2 请求发出。
+   `checkFreshness` 仅在首次派发（`attemptCount == 0`）为真：重试时对端可能已执行过，
+   再按修订号复核只会因「自己上次的写入」误判过期；但投递路径始终携带，
+   防止在线状态变化把库存命令改写成邮件（或反过来）。
+3. **执行前复核**（mainserver）：`PeerItemGrantOperation` 把确认上下文转成 `PreviewGuard`
+   传给 `UserItemService.grant(context, guard)`；不一致时 `ItemPreviewStaleException`
+   折成 `REJECTED / PREVIEW_STALE`（确定没执行，GM 归档并要求重新预览审批，不能换 id 重发）。
+
+- DDL：`gm_item_approval.PreviewContext VARCHAR(256) NULL`（本地 `platform_gm` 需 `ALTER TABLE`）。
+- 用例：`GmItemApprovalServiceTest` 新增 3 条（批准冻结上下文并带回、预览不可用拒绝批准、
+  预览失败不留下批准）、`ItemGrantCodecTest` 新增 2 条（v2 往返、重试不复核）、
+  `PeerItemGrantOperationTest` 新增 2 条（过期拒绝且不写入、重试跳过复核仍成功）。
+- 仍未做：批次审批（C5）。
+
+## 17. 批次审批（C5，2026-12-15）
+
+§4 的「一条一条批」在大批量发放时是运维负担：审批人逐条点，容易漏看，也容易在两条之间
+状态变化（别人批了、发起人撤回）后才发现。C5 让一次请求决定一组命令，而**原子性**是它的核心：
+
+1. **集合冻结**：请求里的 `commandIds` 就是这一批的全集（非空、去重后排序、1..50 条）。
+   服务在事务内逐条重读最新审批行，任何一条已不是 `PENDING`（别人批过 / 撤回 / 摘要变了）
+   或载荷摘要与命令当前摘要不一致，**整批拒绝并指名是哪一条**，一行证据都不写。
+2. **全或无写入**：`JdbcGmItemApprovalStore.insertFinalAll` 在一个事务里写完整批最终决定行；
+   `Uk_FinalCommand` 的唯一键仍兜底「同一条命令第二个最终决定」。一半成功一半失败不存在。
+3. **批次号**：`BatchId = B<sha256(排序后集合)前16位>-<时刻>`，整批共用，`Idx_Batch` 可按批次
+   回查一整个决定。它只是证据上的分组标签，不是幂等键（重复提交会因「已不是 PENDING」被拒）。
+4. **派发在提交之后**：批准成功后逐条走既有的派发路径（与单条批准同一份代码），
+   派发失败不回滚审批决定 —— 证据已落库，命令停在可重试状态。
+5. **权限**：`POST /api/gm/item-commands/approve-batch|reject-batch` 需要 `GM_APPROVER`，
+   且审批人不能是这一批里任何一条的发起人。
+
+- DDL：`gm_item_approval.BatchId VARCHAR(64) NULL` + `KEY Idx_Batch (BatchId)`
+  （历史库执行 `db/history/2026-12-15/10-gm-item-approval-preview-batch.sql`，幂等）。
+- 接口：请求体 `{commandIds: [...], reason}`，应答是这一批命令的最终状态列表。
+- 前端：审批队列加多选框、「全选本页」与批量批准 / 否决按钮（`ApprovalView.vue`，中英文案齐全）。
+- 用例：`GmItemApprovalServiceTest` 覆盖整批成功、部分已决定整批不写、摘要变化、越权、
+  超上限、重复 id；`GmApprovalControllerTest` 覆盖两个端点与请求体缺失；真库
+  `JdbcGmItemApprovalStoreTest` 覆盖同批次多行写入与冲突时全或无回滚。
+- 真库连接配置：仓库根下的 `gm/gm-db.properties`（`-Dgm.db.properties=<绝对路径>`；
+  注意 `driver` 要显式写，别留空）。补列后 gm 真库 16 条（审计 4 + 审批 5 + 命令 7）全绿。

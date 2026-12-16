@@ -49,6 +49,33 @@ public class ItemGrantCodecTest {
     }
 
     @Test
+    public void roundTripsRequestWithConfirmation() {
+        // v2：审批冻结的上下文必须逐字段往返（投递路径、实例、修订、定义摘要、是否复核）。
+        ItemGrantRequest original = new ItemGrantRequest("GM20261126001", 10086L, "GM_GRANT", "alice",
+                List.of(new ItemGrantRequest.Row("currency", 1, 500L)),
+                new ItemGrantConfirmation(ItemGrantRequest.PATH_INVENTORY, "inst-1", 42L, "def-digest", true));
+
+        Object[] decoded = codec.decodeRequest(codec.encodeRequest(new Object[] {original}));
+
+        assertEquals(original, decoded[0]);
+        assertEquals("带确认上下文的请求必须是 v2",
+                ItemGrantCodec.VERSION_WITH_CONFIRMATION, codec.encodeRequest(new Object[] {original})[0]);
+    }
+
+    @Test
+    public void retryConfirmationRoundTripsWithFreshnessOff() {
+        ItemGrantRequest original = new ItemGrantRequest("GM20261126002", 7L, "GM_GRANT", "",
+                List.of(new ItemGrantRequest.Row("prop", 42, 1L)),
+                ItemGrantConfirmation.retry(ItemGrantRequest.PATH_MAIL));
+
+        Object[] decoded = codec.decodeRequest(codec.encodeRequest(new Object[] {original}));
+
+        ItemGrantRequest roundTripped = (ItemGrantRequest) decoded[0];
+        assertEquals(ItemGrantRequest.PATH_MAIL, roundTripped.confirmation().deliveryPath());
+        assertFalse("重试不再复核新鲜度", roundTripped.confirmation().checkFreshness());
+    }
+
+    @Test
     public void roundTripsReply() {
         ItemGrantReply original = new ItemGrantReply("GM20261126001",
                 ItemGrantReply.OUTCOME_REJECTED, "EXCEED_LIMIT", "超出持有上限：currency:1x20");

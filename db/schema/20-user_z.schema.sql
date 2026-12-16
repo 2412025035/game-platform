@@ -27,8 +27,9 @@
 -- 物品持有（权威余额）
 --
 -- 设计要点：
---   1) 主键是 (UserId, ItemType, DefineId)：一个用户一个定义只有一行，
---      并发发放靠 ON DUPLICATE KEY UPDATE 的原子加法，不需要应用层锁；
+--   1) 主键是 (UserId, ItemType, DefineId)：一个用户一个定义只有一行；
+--      2026-12-03 起不再靠 ON DUPLICATE KEY UPDATE 做并发增量：同一用户的命令先在串行上下文中
+--      修改内存快照，刷库时按主键写回整行绝对值（见 SnapshotItemStore / ItemSnapshotSource）；
 --   2) Amount 用 BIGINT：参考实现用 int，但道具上限与大 R 补偿都可能超过 21 亿；
 --   3) 没有外键、没有触发器：定义来自配置而不是本库，跨库外键不可用；
 --   4) 读写方：mainserver 的 com.zyd.game.gameserver.user.item.SnapshotItemStore
@@ -40,7 +41,7 @@ CREATE TABLE IF NOT EXISTS `user_item` (
   `UserId`      BIGINT      NOT NULL COMMENT '用户 id',
   `ItemType`    VARCHAR(16) NOT NULL COMMENT '种类：currency（货币）/ prop（道具），见 ItemType.storageName',
   `DefineId`    INT         NOT NULL COMMENT '定义 id（来自配置表，本库不存定义）',
-  `Amount`      BIGINT      NOT NULL DEFAULT 0 COMMENT '持有量，>= 0',
+  `Amount`      BIGINT      NOT NULL DEFAULT 0 COMMENT '持有量；现行规则正常 >= 0，仅 RECLAIM 透支可为负（历史负余额可能来自旧规则）',
   `UpdatedAtMs` BIGINT      NOT NULL COMMENT '最后一次变更的毫秒时间戳',
   PRIMARY KEY (`UserId`, `ItemType`, `DefineId`),
   KEY `Idx_Type_Define` (`ItemType`, `DefineId`)
@@ -51,23 +52,31 @@ CREATE TABLE IF NOT EXISTS `user_item` (
 --
 -- 关系（不要再按「流水聚合出余额」去理解）：
 --   `user_item`  = 权威余额（所有物品都在这张表里）；
---   `user_item_ledger` = 每次变更的账（**只给需要审计的物品记**，由 ItemDefine.storage 声明）。
---   两者不一致时**不自动裁决** —— 以谁为准由写这段代码的人按业务判断，文档里写清楚。
+--   `user_item_ledger` = 每次变更的账：普通逐项行只给 ItemDefine.storage = ledger 的物品记；
+--   截断 / 拒收 / 折算余数 / 转邮件等溢出事实与物品形态无关，都会追加溢出行。
+--   两者不一致时**不自动改写余额**：当前口径以 user_item 为权威余额，流水只做审计；
+--   差异由对账脚本列出并交人工按业务记录核实，不能用流水 SUM 直接覆盖余额。
 --
 -- 为什么流水要单独保留、不做「压缩」：
---   流水是账。它回答的是「这条命令当时改了什么、为什么、谁批的」，这个问题不会随时间失效。
+--   流水是账。它回答「这条命令当时改了什么、为什么」；GM 来源的操作员与审批人需凭 CommandId
+--   回查 platform_gm 的 gm_item_command / gm_item_approval，本表不保存这些身份字段。
 --   把流水汇总成快照再把旧行删掉，等于把「可查的账」换成「一个数」—— 余额表已经有一个数了，
 --   不需要第二个。所以本表只追加，不汇总、不清理（保留期若要定，是另一件事）。
 --
 -- 写入顺序与失败窗口（没有事务，见 .github/copilot-instructions.md §八）：
+--   **2026-12-15 注：下面的三步是 2026-11-26 的逐项写实现，已被 2026-12-03 的快照写路径取代**。
+--   现状是：判重读 `user_item_command`（内存 + 库）→ 缓存在 `SnapshotItemStore` 中权威变更 →
+--   定时按「余额 → 命令记录 → 流水」顺序批量落库（见 misc.storage.OrderedFlushTarget）。
+--   仍然没有跨表事务；余额与命令记录不是同一持久化提交，进程崩溃会丢掉一个刷库间隔内的变更。
+-- 历史记录（原逐项写）：
 --   1) 先查本表判重（同 commandId 同载荷 = 已生效，跳过余额写入）；
 --   2) 再写余额（权威，单条语句逐项）；
 --   3) 最后追加本表（一条多行 INSERT）。
 --   第 2 步之后、第 3 步之前失败 → 余额已改、审计缺失（账少一条，钱没少）。
 --   反过来先写流水再写余额的窗口是「账有、钱没到」，重试会被流水挡住 → **漏发**。
 --   两者都不理想；选「账少一条」是因为它可被发现（对账），而漏发无法自愈。
---   真正的闭合手段是用户 2026-11-26 定的性能方向：**优先写缓存 + 定时批量刷库**，
---   在串行上下文/缓存层里做判重与合并（尚未实现）。
+--   当时设想的闭合手段是「优先写缓存 + 定时批量刷库」，
+--   在串行上下文/缓存层里做判重与合并 —— **2026-12-03 已按此方向实现**。
 --
 -- 为什么带 PayloadDigest：
 --   「同键同内容返回原结果、同键不同内容明确拒绝」需要能比较内容。
@@ -75,8 +84,10 @@ CREATE TABLE IF NOT EXISTS `user_item` (
 --   后者是真正的缺陷（一条历史命令的资产结果被另一份意图顶替）。
 --
 -- 为什么 Delta 允许为负：
---   Bug 追扣直接扣成负数就是欠款语义（用户 2026-11-25 拍板）。
---   代价是读取方必须能处理负值，且每条负向命令都要能解释（Reason 列）。
+--   负 Delta 只表示扣减，不自动等于「允许欠款」。2026-12-13 起只有 Reason = RECLAIM
+--   （追缴 / 追扣）允许把持有量扣成负数；CONSUME / EXCHANGE / TRANSFER 等正常消耗持有不足时
+--   整条命令拒绝（NOT_ENOUGH）。读取方仍必须能处理 RECLAIM 与历史负余额；
+--   每条负向命令都要能凭 CommandId + Reason 解释。
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS `user_item_ledger` (
   `Seq`           BIGINT      NOT NULL AUTO_INCREMENT COMMENT '全局递增；审计与对账用，不做水位',
@@ -84,9 +95,9 @@ CREATE TABLE IF NOT EXISTS `user_item_ledger` (
   `UserId`        BIGINT      NOT NULL COMMENT '用户 id',
   `ItemType`      VARCHAR(16) NOT NULL COMMENT '种类：currency / prop',
   `DefineId`      INT         NOT NULL COMMENT '定义 id',
-  `Delta`         BIGINT      NOT NULL COMMENT '增量，可正可负（负 = 扣减，欠款语义）',
+  `Delta`         BIGINT      NOT NULL COMMENT '增量；负 = 扣减。现行规则仅 RECLAIM 允许形成负余额（历史行可能来自旧规则），正常消耗不足会被拒绝',
   `PayloadDigest` CHAR(64)    NOT NULL COMMENT '命令载荷摘要（sha256 小写十六进制）：同键不同载荷必须被拒绝',
-  `Reason`        VARCHAR(64) NOT NULL COMMENT '变更原因（ItemChangeReason）；负数必须能解释',
+  `Reason`        VARCHAR(64) NOT NULL COMMENT '变更原因（ItemChangeReason）；现行规则仅 RECLAIM 允许透支，历史行可能来自旧规则',
   `OccurredAtMs`  BIGINT      NOT NULL COMMENT '变更时刻（毫秒）',
   PRIMARY KEY (`Seq`),
   UNIQUE KEY `Uk_Command_Item` (`CommandId`, `ItemType`, `DefineId`),
@@ -119,7 +130,7 @@ CREATE TABLE IF NOT EXISTS `user_item_command` (
   `UserId`        BIGINT      NOT NULL COMMENT '目标用户',
   `PayloadDigest` CHAR(64)    NOT NULL COMMENT '载荷摘要：同键不同载荷必须被拒绝',
   `Result`        VARCHAR(32) NOT NULL COMMENT '结论（ItemResult 名）；同键同载荷重试返回它',
-  `CreatedAtMs`   BIGINT      NOT NULL COMMENT '受理时刻（毫秒）；保留期按它清理',
+  `CreatedAtMs`   BIGINT      NOT NULL COMMENT '命令成功执行并生成结果记录的时刻（毫秒，可能早于批量落库）；保留期按它清理',
   PRIMARY KEY (`CommandId`),
   KEY `Idx_User_Created` (`UserId`, `CreatedAtMs`),
   KEY `Idx_Created` (`CreatedAtMs`)

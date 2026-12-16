@@ -201,6 +201,56 @@ export const api = {
   retry: (commandId) =>
     request("/api/gm/item-commands/" + encodeURIComponent(commandId) + "/retry", { method: "POST" }),
   unfinished: (limit = 100) => request("/api/gm/item-commands?limit=" + limit),
+  // 审批（C3）：队列带命令全文；批准/否决需要 GM_APPROVER 角色，且审批人不能是发起人。
+  approvalQueue: (limit = 100) =>
+    request("/api/gm/approval-queue?limit=" + limit),
+  approve: (commandId, reason) =>
+    request("/api/gm/item-commands/" + encodeURIComponent(commandId) + "/approve", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ reason }),
+    }),
+  reject: (commandId, reason) =>
+    request("/api/gm/item-commands/" + encodeURIComponent(commandId) + "/reject", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ reason }),
+    }),
+  // 批量批准/否决（C5）：整批全或无 —— 集合里任一条已不是待审（别人批过、被撤回、摘要变了）
+  // 就整批拒绝，不写任何证据。后端上限 50 条。
+  approveBatch: (commandIds, reason) =>
+    request("/api/gm/item-commands/approve-batch", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ commandIds, reason }),
+    }),
+  rejectBatch: (commandIds, reason) =>
+    request("/api/gm/item-commands/reject-batch", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ commandIds, reason }),
+    }),
+  // 撤回（作废）：只有发起人能撤回自己仍待审批的命令；审批人应改用否决。
+  supersede: (commandId, reason) =>
+    request("/api/gm/item-commands/" + encodeURIComponent(commandId) + "/supersede", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ reason }),
+    }),
+  approvalRules: () => request("/api/gm/approval-rules"),
+  exportApprovalRules: async () => {
+    const response = await fetch(url("/api/gm/approval-rules/export"), { credentials: "include" });
+    if (!response.ok) {
+      throw new ApiError(response.status, "EXPORT_FAILED", "导出失败：HTTP " + response.status);
+    }
+    return response.text();
+  },
+  importApprovalRules: (text) =>
+    request("/api/gm/approval-rules/import", {
+      method: "POST",
+      headers: { "Content-Type": "text/plain" },
+      body: text,
+    }),
   configParams: (table) => request("/api/gm/config-params?" + query({ table })),
   overrideParam: (table, key, body) => request(
     "/api/gm/config-params/" + encodeURIComponent(table) + "/" + encodeURIComponent(key),

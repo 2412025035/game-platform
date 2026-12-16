@@ -42,7 +42,7 @@ CREATE TABLE IF NOT EXISTS `gm_audit_log` (
 --   只记一条摘要或只写审计日志，进程重启后都无法重放，于是「已受理」这件事就丢了。
 --
 -- 与 user_item_command 的分工（别混）：
---   * 本表在 GM 库，回答「谁批的、批了什么、推进到哪」；
+--   * 本表与 gm_item_approval 在 GM 库，一起回答「谁发起、谁审批、批了什么、推进到哪」；
 --   * user_item_command 在游戏服，回答「这条命令在库存侧做过没有」。
 --   两张表都写不代表存在共同事务；防重复的最终依据仍是游戏服那一侧。
 --
@@ -66,12 +66,12 @@ CREATE TABLE IF NOT EXISTS `gm_audit_log` (
 
 CREATE TABLE IF NOT EXISTS `gm_item_command` (
   `CommandId`      VARCHAR(64)  NOT NULL COMMENT '命令身份；受理时生成一次，重试/恢复复用',
-  `Operator`       VARCHAR(64)  NOT NULL COMMENT '发起（并批准）这次发放的操作员登录名',
+  `Operator`       VARCHAR(64)  NOT NULL COMMENT '发起人登录名；需要第二人审批时，审批人另见 gm_item_approval.Approver',
   `UserId`         BIGINT       NOT NULL COMMENT '目标用户',
   `Reason`         VARCHAR(32)  NOT NULL COMMENT '变更原因（ItemChangeReason 常量）',
   `ItemsText`      TEXT         NOT NULL COMMENT '完整意图（规范化文本 type:defineId:amount;...，已排序合并），重启后可重放',
   `PayloadDigest`  CHAR(64)     NOT NULL COMMENT '意图摘要（sha256 hex，排序后拼接，与书写顺序无关）',
-  `Status`         VARCHAR(16)  NOT NULL COMMENT 'ACCEPTED / PROCESSING / COMMITTED / REJECTED / UNKNOWN / EXPIRED / CANCELLED',
+  `Status`         VARCHAR(16)  NOT NULL COMMENT 'ACCEPTED / PROCESSING / COMMITTED / REJECTED / UNKNOWN / EXPIRED / CANCELLED；COMMITTED=游戏服成功定案（在线为内存口径、不代表已刷库，MAILED=邮件已入库）',
   `ResultCode`     VARCHAR(32)  NULL COMMENT '业务结论码（游戏服回的 resultCode，例如 SUCCESS / EXCEED_LIMIT）',
   `ResultDetail`   VARCHAR(512) NULL COMMENT '人读说明；不含凭据与完整载荷',
   `AttemptCount`   INT          NOT NULL DEFAULT 0 COMMENT '已派发次数（含恢复后的重试）',
@@ -277,10 +277,13 @@ CREATE TABLE IF NOT EXISTS `gm_item_approval` (
   `Approver`      VARCHAR(64)  NULL     COMMENT '审批人；PENDING 为 NULL，最终决定必填且不同于发起人',
   `PayloadDigest` CHAR(64)     NOT NULL COMMENT '该行记录时的意图摘要（冻结载荷）',
   `RuleSnapshot`  VARCHAR(1024) NULL    COMMENT '受理时命中的规则完整内容或默认值；事后可重建为何需要审批',
+  `PreviewContext` VARCHAR(256) NULL    COMMENT '审批时冻结的预览上下文（C4）：deliveryPath|cacheInstanceId|revision|definitionDigest；null = 未预览/免审批',
   `Reason`        VARCHAR(512) NULL     COMMENT '审批意见',
+  `BatchId`       VARCHAR(64)  NULL     COMMENT '批次号：同一次批量审批写下的行共用；null = 单条（C5）',
   `CreatedAtMs`   BIGINT       NOT NULL COMMENT '该行写入时刻',
   `DecidedAtMs`   BIGINT       NULL     COMMENT '最终决定时刻；PENDING 为 NULL',
   PRIMARY KEY (`ApprovalId`),
   UNIQUE KEY `Uk_FinalCommand` (`FinalCommandId`),
-  KEY `Idx_Command` (`CommandId`, `ApprovalId`)
+  KEY `Idx_Command` (`CommandId`, `ApprovalId`),
+  KEY `Idx_Batch` (`BatchId`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='GM 物品写操作的审批证据（只增不改）';

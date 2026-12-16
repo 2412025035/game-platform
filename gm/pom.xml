@@ -84,6 +84,22 @@
             <artifactId>spring-boot-starter-web</artifactId>
         </dependency>
 
+        <!-- spring-core 的 pom 依赖 commons-logging（JCL）。本模块同时有 jcl-over-slf4j
+             提供同一套 org.apache.commons.logging API，两者并存就是 split package：
+             模块路径上启动即失败，classpath 下取决于加载顺序。
+             Maven 的 exclusion 只能写在具体依赖声明上，而 spring-core 经多个 starter 传递进来，
+             所以这里直接声明它（版本由 Boot 父 pom 管理）并排除 commons-logging。 -->
+        <dependency>
+            <groupId>org.springframework</groupId>
+            <artifactId>spring-core</artifactId>
+            <exclusions>
+                <exclusion>
+                    <groupId>commons-logging</groupId>
+                    <artifactId>commons-logging</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
+
         <!-- 就绪与存活探针：部署侧要靠它判断 GM 能不能接流量。
              不能用「页面打得开」代替 —— 页面打得开不代表 RPC 通道可用。 -->
         <dependency>

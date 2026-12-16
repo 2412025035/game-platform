@@ -13,6 +13,9 @@ import com.zyd.game.rpc.account.AccountResolveRequest;
 import com.zyd.game.rpc.account.UserResolveCodec;
 import com.zyd.game.rpc.account.UserResolveReply;
 import com.zyd.game.rpc.account.UserResolveRequest;
+import com.zyd.game.rpc.account.UserRoleSummary;
+import com.zyd.game.rpc.account.UserRolesContract;
+import com.zyd.game.rpc.account.UserRolesReply;
 import com.zyd.game.rpc.core.RpcServer;
 import com.zyd.game.rpc.peer.PeerCallHandler;
 import com.zyd.game.rpc.peer.PeerCallReply;
@@ -27,9 +30,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * 出站账号客户端的失败语义：连不上要抛（不是返回 0），拒绝要带原因。
  *
- * <p>用未监听的端口制造「连不上」，不依赖任何外部服务。
- * 成功路径需要真实对端，由 P3 的端到端验证覆盖；这里只测「必须失败」的部分，
- * 因为它们才是把故障伪装成成功的来源。
+ * <p>用未监听的端口制造「连不上」，不依赖任何外部服务；成功路径由环回 gRPC
+ * 与共享 codec 用例覆盖。连不上时必须失败，因为把故障伪装成成功会返回错误身份。
  */
 class PeerAccountServiceTest {
 
@@ -72,6 +74,33 @@ class PeerAccountServiceTest {
         } finally {
             defaultServer.close();
             routedServer.close();
+        }
+    }
+
+    @Test
+    void roleListUsesDefaultAccountOwnerAndSharedCodec() throws Exception {
+        AtomicInteger calls = new AtomicInteger();
+        Map<String, PeerCallHandler> handlers = PeerBindings.bind(UserRolesContract.class,
+                request -> {
+                    assertEquals(100L, request.accountId());
+                    calls.incrementAndGet();
+                    return new UserRolesReply(List.of(
+                            new UserRoleSummary(17, 7001L, 1234L, true),
+                            new UserRoleSummary(18, 7002L, 0L, false)));
+                }, AccountCalls.userRolesCodecs());
+        RpcServer server = RpcServer.start(0, new PeerCallServer(handlers).bind());
+        try {
+            PeerAccountService service = new PeerAccountService(
+                    "127.0.0.1", server.port(), 2_000, "");
+
+            UserRolesReply reply = service.listRoles(100L);
+
+            assertEquals(1, calls.get());
+            assertEquals(2, reply.roles().size());
+            assertEquals(new UserRoleSummary(17, 7001L, 1234L, true), reply.roles().get(0));
+            assertEquals(new UserRoleSummary(18, 7002L, 0L, false), reply.roles().get(1));
+        } finally {
+            server.close();
         }
     }
 

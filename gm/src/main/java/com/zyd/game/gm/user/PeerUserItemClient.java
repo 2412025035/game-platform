@@ -8,8 +8,12 @@ import com.zyd.game.rpc.peer.PeerCallClient;
 import com.zyd.game.rpc.peer.PeerCallReply;
 import com.zyd.game.rpc.peer.PeerStatus;
 import com.zyd.game.rpc.useritem.ItemGrantCodec;
+import com.zyd.game.rpc.useritem.ItemGrantConfirmation;
 import com.zyd.game.rpc.useritem.ItemGrantReply;
 import com.zyd.game.rpc.useritem.ItemGrantRequest;
+import com.zyd.game.rpc.useritem.ItemPreviewCodec;
+import com.zyd.game.rpc.useritem.ItemPreviewReply;
+import com.zyd.game.rpc.useritem.ItemPreviewRequest;
 import com.zyd.game.rpc.useritem.ItemSnapshotCodec;
 import com.zyd.game.rpc.useritem.ItemSnapshotReply;
 import com.zyd.game.rpc.useritem.ItemSnapshotRequest;
@@ -28,7 +32,7 @@ import com.zyd.game.rpc.useritem.UserItemCalls;
  *
  * <p><b>并发</b>：无状态（每次调用自建客户端），可被并发使用。
  */
-public final class PeerUserItemClient implements UserItemClient, UserItemGrantClient {
+public final class PeerUserItemClient implements UserItemClient, UserItemGrantClient, UserItemPreviewClient {
 
     private final String host;
 
@@ -41,6 +45,8 @@ public final class PeerUserItemClient implements UserItemClient, UserItemGrantCl
     private final ItemSnapshotCodec codec = new ItemSnapshotCodec();
 
     private final ItemGrantCodec grantCodec = new ItemGrantCodec();
+
+    private final ItemPreviewCodec previewCodec = new ItemPreviewCodec();
 
     /**
      * @param host       对端地址
@@ -108,12 +114,26 @@ public final class PeerUserItemClient implements UserItemClient, UserItemGrantCl
     @Override
     public GmItemGrantView grant(String commandId, long userId, String reason, String operator,
                                  List<GmItemCommand.Row> items) {
+        return grant(commandId, userId, reason, operator, items, null);
+    }
+
+    /**
+     * 带审批冻结上下文的发放。
+     *
+     * <p>{@code confirmation} 非空时走请求 v2：游戏服在<b>首次执行</b>前复核定义摘要与缓存修订，
+     * 不符就拒绝执行 —— 这正是「审批后定义被改」的残余漏洞的补丁。
+     *
+     * @param confirmation 审批行冻结的上下文；{@code null} = 免审批或旧调用
+     */
+    @Override
+    public GmItemGrantView grant(String commandId, long userId, String reason, String operator,
+                                 List<GmItemCommand.Row> items, ItemGrantConfirmation confirmation) {
         List<ItemGrantRequest.Row> rows = new ArrayList<>(items.size());
         for (GmItemCommand.Row row : items) {
             rows.add(new ItemGrantRequest.Row(row.type(), row.defineId(), row.amount()));
         }
         byte[] payload = grantCodec.encodeRequest(new Object[] {
-                new ItemGrantRequest(commandId, userId, reason, operator, rows)});
+                new ItemGrantRequest(commandId, userId, reason, operator, rows, confirmation)});
         Map<String, String> context = token.isEmpty() ? Map.of() : Map.of("token", token);
         PeerCallReply reply;
         try (PeerCallClient client = PeerCallClient.connect(host, port, deadlineMs)) {
@@ -139,5 +159,38 @@ public final class PeerUserItemClient implements UserItemClient, UserItemGrantCl
         ItemGrantReply decoded = (ItemGrantReply) grantCodec.decodeReply(reply.payload());
         return new GmItemGrantView(decoded.commandId(), decoded.outcome(), decoded.resultCode(),
                 decoded.message());
+    }
+
+    /**
+     * 预览一次发放（只读演算）。
+     *
+     * <p>失败一律抛 {@link UserItemUnavailableException}：审批要冻结定义摘要，
+     * 拿不到就<b>不能</b>当成「定义没变」。
+     */
+    @Override
+    public UserItemPreviewView preview(long userId, String reason, List<GmItemCommand.Row> items) {
+        List<ItemPreviewRequest.Row> rows = new ArrayList<>(items.size());
+        for (GmItemCommand.Row row : items) {
+            rows.add(new ItemPreviewRequest.Row(row.type(), row.defineId(), row.amount()));
+        }
+        byte[] payload = previewCodec.encodeRequest(new Object[] {
+                new ItemPreviewRequest(userId, reason, rows)});
+        Map<String, String> context = token.isEmpty() ? Map.of() : Map.of("token", token);
+        PeerCallReply reply;
+        try (PeerCallClient client = PeerCallClient.connect(host, port, deadlineMs)) {
+            reply = client.call(UserItemCalls.OPERATION_PREVIEW, context, payload);
+        } catch (Exception e) {
+            throw new UserItemUnavailableException(UserItemUnavailableException.REASON_UNREACHABLE,
+                    "连不上用户所有者 " + host + ":" + port + "（" + e.getMessage() + "）", e);
+        }
+        if (!reply.ok()) {
+            // 预览是只读的：对端拒绝（没装配物品服务 / 口令不对）都确定没有副作用。
+            throw new UserItemUnavailableException(UserItemUnavailableException.REASON_REJECTED,
+                    "对端拒绝预览：" + reply.status() + " " + reply.reason() + " " + reply.message(), null);
+        }
+        ItemPreviewReply decoded = (ItemPreviewReply) previewCodec.decodeReply(reply.payload());
+        return new UserItemPreviewView(decoded.outcome(), decoded.resultCode(), decoded.message(),
+                decoded.online(), decoded.deliveryPath(), decoded.cacheInstanceId(), decoded.cacheRevision(),
+                decoded.definitionDigest());
     }
 }

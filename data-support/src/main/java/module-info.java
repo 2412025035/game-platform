@@ -24,14 +24,13 @@
  *       而 2.7.2 是自动模块，名字由<b>文件名</b>推导成 {@code HikariCP} ——
  *       这就是「按文件名推导」与「显式声明」的差别：升版本改了这一行，否则报
  *       「找不到模块: com.zaxxer.hikari」（报错点在 module-info，与"依赖没下下来"极像）；</li>
- *   <li>{@code commons.beanutils} —— 来自 {@code commons-beanutils-1.9.4.jar}（仍无
- *       {@code Automatic-Module-Name}，按文件名推导）；</li>
  *   <li>{@code redis.clients.jedis} —— <b>2026-11-30 起</b>来自 {@code jedis-5.2.0.jar}：
  *       该版本 manifest 里声明了 {@code Automatic-Module-Name: redis.clients.jedis}；
  *       2.7.2 时是按文件名推导出来的 {@code jedis}。升版本后名字变了，这里必须跟着改；</li>
- *   <li>{@code org.slf4j} —— slf4j-api 的 manifest 里声明了，与版本无关。</li>
+ *   <li>{@code org.slf4j} —— slf4j-api 的 manifest 里声明了，与版本无关；</li>
+ *   <li>{@code com.zyd.game.base.util} —— base-util 的显式模块名（字符串转换 Converts 用它）。</li>
  * </ul>
- * 判据：改这三个构件的版本后，先用 JDK 的 jar 工具以 describe-module 方式读该 jar 看模块名，
+ * 判据：改这些构件的版本后，先用 JDK 的 jar 工具以 describe-module 方式读该 jar 看模块名，
  * 再决定要不要动这里 —— 名字对不上是编译错误，不是运行期问题，但报错位置很误导。
  */
 module com.zyd.game.data {
@@ -40,9 +39,9 @@ module com.zyd.game.data {
     requires java.logging;
 
     requires com.zaxxer.hikari;
-    requires commons.beanutils;
     requires redis.clients.jedis;
     requires org.slf4j;
+    requires com.zyd.game.base.util;
 
     exports com.zyd.game.jdbc;
     exports com.zyd.game.jdbc.pool;

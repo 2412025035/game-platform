@@ -62,12 +62,15 @@ public class GmApprovalController {
 
     private final GmApprovalRuleStore ruleStore;
 
+    private final GmItemCommandStore commandStore;
+
     private final ObjectProvider<AuditStore> auditStore;
 
     public GmApprovalController(GmItemApprovalService approvalService, GmApprovalRuleStore ruleStore,
-                                ObjectProvider<AuditStore> auditStore) {
+                                GmItemCommandStore commandStore, ObjectProvider<AuditStore> auditStore) {
         this.approvalService = approvalService;
         this.ruleStore = ruleStore;
+        this.commandStore = commandStore;
         this.auditStore = auditStore;
     }
 
@@ -89,11 +92,68 @@ public class GmApprovalController {
         return approvalService.reject(approver, commandId, request == null ? null : request.reason());
     }
 
+    /** 发起人撤回自己待审批的命令（写 SUPERSEDED 证据，命令终结为 CANCELLED）。 */
+    @PostMapping("/item-commands/{commandId}/supersede")
+    public GmItemCommand supersede(@PathVariable("commandId") String commandId,
+                                   @RequestBody(required = false) ApprovalDecisionRequest request,
+                                   Authentication authentication) {
+        String actor = requireOperator(authentication);
+        return approvalService.supersede(actor, commandId, request == null ? null : request.reason());
+    }
+
+    /**
+     * 批量批准：一次批准一组待审命令（全或无）。
+     *
+     * <p>集合就是这次请求里的 {@code commandIds}：其中任何一条已不是待审（别人批过、
+     * 被撤回、摘要变了）整批拒绝，不写任何证据。
+     */
+    @PostMapping("/item-commands/approve-batch")
+    public List<GmItemCommand> approveBatch(@RequestBody(required = false) BatchDecisionRequest request,
+                                            Authentication authentication) {
+        String approver = requireOperator(authentication);
+        if (request == null) {
+            throw new IllegalArgumentException("缺少请求体（commandIds 必填）");
+        }
+        return approvalService.decideBatch(approver, request.commandIds(),
+                GmItemApproval.Decision.APPROVED, request.reason());
+    }
+
+    /** 批量否决：同批准，但把整批命令终结为 REJECTED（不派发）。 */
+    @PostMapping("/item-commands/reject-batch")
+    public List<GmItemCommand> rejectBatch(@RequestBody(required = false) BatchDecisionRequest request,
+                                           Authentication authentication) {
+        String approver = requireOperator(authentication);
+        if (request == null) {
+            throw new IllegalArgumentException("缺少请求体（commandIds 必填）");
+        }
+        return approvalService.decideBatch(approver, request.commandIds(),
+                GmItemApproval.Decision.DENIED, request.reason());
+    }
+
     /** 读一条命令的最近审批证据（详情页 / 审批队列）。 */
     @GetMapping("/item-commands/{commandId}/approval")
     public GmItemApproval approval(@PathVariable("commandId") String commandId) {
         return approvalService.findLatest(commandId).orElseThrow(() -> new ResponseStatusException(
                 HttpStatus.NOT_FOUND, "命令 " + commandId + " 没有审批记录"));
+    }
+
+    /**
+     * 审批队列：仍待审批的命令 + 冻结载荷 + 审批证据。
+     *
+     * <p><b>为什么一次返回命令全文</b>：审批人不能只看 commandId 就批准。
+     * 返回体里带完整意图（物品行、目标用户、原因、操作员、摘要），页面据此展示。
+     *
+     * @param limit 最多几条（默认 100）
+     * @return 最旧的待审批在前
+     */
+    @GetMapping("/approval-queue")
+    public List<ApprovalQueueEntry> approvalQueue(
+            @RequestParam(name = "limit", defaultValue = "100") int limit) {
+        return approvalService.pending(limit).stream()
+                .map(approval -> new ApprovalQueueEntry(
+                        commandStore.find(approval.commandId()).orElse(null), approval))
+                .filter(entry -> entry.command() != null)
+                .toList();
     }
 
     /** 列全部规则（含停用）。 */
@@ -217,5 +277,23 @@ public class GmApprovalController {
      * @param reason 审批意见（可空）
      */
     public record ApprovalDecisionRequest(String reason) {
+    }
+
+    /**
+     * 批量审批请求体。
+     *
+     * @param commandIds 待审命令集合（非空、无重复、最多 {@code MAX_BATCH_SIZE} 条）
+     * @param reason     审批意见（可空）
+     */
+    public record BatchDecisionRequest(List<String> commandIds, String reason) {
+    }
+
+    /**
+     * 审批队列的一行：命令全文 + 当前待审批证据。
+     *
+     * @param command  命令（完整意图，审批人据此判断）
+     * @param approval 待审批证据（含命中规则快照）
+     */
+    public record ApprovalQueueEntry(GmItemCommand command, GmItemApproval approval) {
     }
 }

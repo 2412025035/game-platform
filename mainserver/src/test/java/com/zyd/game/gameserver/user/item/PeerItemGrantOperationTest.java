@@ -26,6 +26,7 @@ import com.zyd.game.rpc.peer.PeerCall;
 import com.zyd.game.rpc.peer.PeerCallHandler;
 import com.zyd.game.rpc.peer.PeerCallRejectedException;
 import com.zyd.game.rpc.useritem.ItemGrantCodec;
+import com.zyd.game.rpc.useritem.ItemGrantConfirmation;
 import com.zyd.game.rpc.useritem.ItemGrantReply;
 import com.zyd.game.rpc.useritem.ItemGrantRequest;
 import com.zyd.game.rpc.useritem.UserItemCalls;
@@ -285,6 +286,34 @@ public class PeerItemGrantOperationTest {
     }
 
     @Test
+    public void previewGuardContextIsPassedToServiceOnFirstDispatch() {
+        // 审批冻结的上下文（C4）：首次派发要复核新鲜度；摘要不一致时游戏服拒绝执行。
+        ItemGrantConfirmation confirmation = new ItemGrantConfirmation(
+                ItemGrantRequest.PATH_INVENTORY, "inst-1", 42L, "def-digest", true);
+
+        ItemGrantReply reply = call(handlers(service, ""),
+                requestWithConfirmation("cmd-c4", 7L, confirmation, row("currency", 1, 5)));
+
+        assertEquals(ItemGrantReply.OUTCOME_REJECTED, reply.outcome());
+        assertEquals(ItemPreviewStaleException.REASON, reply.resultCode());
+        assertTrue("要说明是预览过期：" + reply.message(), reply.message().contains("重新预览"));
+        assertTrue("过期时一项都不该写", balance.writes.isEmpty());
+    }
+
+    @Test
+    public void retryWithConfirmationSkipsFreshnessButKeepsPath() {
+        // checkFreshness=false 的重试：不因修订号复核而误判过期（对端可能已执行过）。
+        ItemGrantConfirmation confirmation = new ItemGrantConfirmation(
+                ItemGrantRequest.PATH_INVENTORY, "stale-instance", 1L, "stale-digest", false);
+
+        ItemGrantReply reply = call(handlers(service, ""),
+                requestWithConfirmation("cmd-c4-retry", 7L, confirmation, row("currency", 1, 5)));
+
+        assertEquals(ItemGrantReply.OUTCOME_COMMITTED, reply.outcome());
+        assertEquals(5L, balance.amount(ItemType.CURRENCY, 1));
+    }
+
+    @Test
     public void wrongTokenIsRejected() {
         Map<String, PeerCallHandler> handlers = handlers(service, "secret");
 
@@ -493,6 +522,13 @@ public class PeerItemGrantOperationTest {
 
     private static ItemGrantRequest request(String commandId, long userId, ItemGrantRequest.Row... rows) {
         return new ItemGrantRequest(commandId, userId, ItemChangeReason.GM_GRANT, "alice", List.of(rows));
+    }
+
+    private static ItemGrantRequest requestWithConfirmation(String commandId, long userId,
+                                                            ItemGrantConfirmation confirmation,
+                                                            ItemGrantRequest.Row... rows) {
+        return new ItemGrantRequest(commandId, userId, ItemChangeReason.GM_GRANT, "alice", List.of(rows),
+                confirmation);
     }
 
     private static ItemGrantRequest.Row row(String type, int defineId, long amount) {

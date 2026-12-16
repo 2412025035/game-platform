@@ -96,6 +96,8 @@ final class GmItemCommandTestSupport {
 
         final List<Long> users = new ArrayList<>();
 
+        final List<com.zyd.game.rpc.useritem.ItemGrantConfirmation> confirmations = new ArrayList<>();
+
         GmItemGrantView next = new GmItemGrantView("cmd-1", GmItemGrantView.OUTCOME_COMMITTED,
                 "SUCCESS", "");
 
@@ -104,8 +106,38 @@ final class GmItemCommandTestSupport {
         @Override
         public GmItemGrantView grant(String commandId, long userId, String reason, String operator,
                                      List<GmItemCommand.Row> items) {
+            return grant(commandId, userId, reason, operator, items, null);
+        }
+
+        @Override
+        public GmItemGrantView grant(String commandId, long userId, String reason, String operator,
+                                     List<GmItemCommand.Row> items,
+                                     com.zyd.game.rpc.useritem.ItemGrantConfirmation confirmation) {
             calls.add(commandId);
             users.add(userId);
+            confirmations.add(confirmation);
+            if (nextError != null) {
+                RuntimeException error = nextError;
+                nextError = null;
+                throw error;
+            }
+            return next;
+        }
+    }
+
+    /** 预览替身：记调用次数；结论/异常由用例摆好。 */
+    static final class FakePreviewClient implements UserItemPreviewClient {
+
+        int calls;
+
+        UserItemPreviewView next = new UserItemPreviewView(UserItemPreviewView.OUTCOME_OK, "SUCCESS", "",
+                true, "INVENTORY", "inst-1", 42L, "def-digest");
+
+        RuntimeException nextError;
+
+        @Override
+        public UserItemPreviewView preview(long userId, String reason, List<GmItemCommand.Row> items) {
+            calls++;
             if (nextError != null) {
                 RuntimeException error = nextError;
                 nextError = null;
@@ -148,6 +180,31 @@ final class GmItemCommandTestSupport {
             return history == null || history.isEmpty()
                     ? Optional.empty()
                     : Optional.of(history.get(history.size() - 1));
+        }
+
+        @Override
+        public List<GmItemApproval> findPending(int limit) {
+            return rows.values().stream()
+                    .filter(history -> !history.isEmpty()
+                            && history.get(history.size() - 1).decision() == GmItemApproval.Decision.PENDING
+                            && history.stream().noneMatch(row -> row.decision().isFinal()))
+                    .map(history -> history.get(history.size() - 1))
+                    .limit(limit)
+                    .toList();
+        }
+
+        @Override
+        public void insertFinalAll(List<GmItemApproval> approvals) {
+            // 语义对齐事务：先全部检查，再一次性写入（任何一条冲突都不写）。
+            for (GmItemApproval approval : approvals) {
+                List<GmItemApproval> history = rows.getOrDefault(approval.commandId(), List.of());
+                if (history.stream().anyMatch(existing -> existing.decision().isFinal())) {
+                    throw new IllegalStateException("命令 " + approval.commandId() + " 已有最终审批决定");
+                }
+            }
+            for (GmItemApproval approval : approvals) {
+                rows.computeIfAbsent(approval.commandId(), key -> new ArrayList<>()).add(approval);
+            }
         }
     }
 

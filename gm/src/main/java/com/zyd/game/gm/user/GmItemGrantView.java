@@ -7,7 +7,7 @@ package com.zyd.game.gm.user;
  * {@code server-rpc} 的传输对象 —— 那种耦合会让「改线格式」看起来像「改页面」。
  *
  * <p><b>{@code outcome} 与 {@code resultCode} 不能合成一个字段</b>：前者回答「这笔命令定案了没有」，
- * 后者回答「业务结论是什么」。合成一个之后，「已提交但业务拒绝」与「未定案、要再查」
+ * 后者回答「业务结论是什么」。合成一个之后，「已定案但业务拒绝」与「未定案、要再查」
  * 会长得一样，而调用方对两者的动作相反（归档 vs 按原身份重查）。
  *
  * @param commandId  原样回显的命令身份
@@ -17,7 +17,10 @@ package com.zyd.game.gm.user;
  */
 public record GmItemGrantView(String commandId, String outcome, String resultCode, String message) {
 
-    /** 已定案：库存已写入（或这条命令之前成功过，本次是重放）。 */
+    /**
+     * 已定案：游戏服已返回成功（含重放）。{@code SUCCESS} 是在线内存口径，
+     * {@code MAILED} 是邮件已入库；均不代表在线库存已完成持久化提交。
+     */
     public static final String OUTCOME_COMMITTED = "COMMITTED";
 
     /** 已定案：确定没有执行。 */

@@ -27,7 +27,7 @@ public final class PlatformWriteModes {
     /**
      * 确保声明已登记（幂等）。
      *
-     * <p>启动链与仓储构造点都可以调用；它只做 26 次 map 写入，代价可以忽略。
+     * <p>启动链与仓储构造点都可以调用；它只做 28 次 map 写入，代价可以忽略。
      */
     public static void ensureRegistered() {
         registerAll();
@@ -96,6 +96,16 @@ public final class PlatformWriteModes {
         immediate("user_mail_outbox", "GM 发信 outbox：状态机会更新同一行，跨进程可见");
         immediate("mail_broadcast", "全服邮件模板：GM 发布/停止后 mainserver 立刻要读到");
         immediate("mail_broadcast_zone", "全服邮件冻结的原始区范围：读路径每次判定都依赖");
+        // 审批规则（2026-12-14）：运营在 GM 后台改，写路径是「整表删除 + 重插」（JdbcGmApprovalRuleStore）。
+        // IMMEDIATE：规则是审批判定的唯一运行期来源，改完必须马上对下一次受理生效。
+        immediate("gm_approval_rule", "审批阈值规则：运营整表改完后，下一次受理必须立刻使用新规则");
+        // 审批证据（2026-12-14）：PENDING / APPROVED / DENIED / SUPERSEDED 各一行，只增不改
+        // （JdbcGmItemApprovalStore 没有 UPDATE/DELETE，唯一键 Uk_FinalCommand 防重复决定）。
+        // APPEND_ONLY：它不参与业务判定（判定读的是 gm_item_command），晚一点落库无所谓；
+        // 最大陈旧度取 0：写侧自己在受理/决定时刷，不需要 write-behind 再延迟。
+        TableWritePolicy.registerIfAbsent("gm_item_approval", WriteMode.APPEND_ONLY,
+                WriteSemantics.APPEND, 0L,
+                "审批证据：每次受理/决定一行，只追加；追责用，不参与业务判定");
 
         // 20-player-schema：玩家资产与邮箱。
         TableWritePolicy.registerIfAbsent("user_item", WriteMode.SNAPSHOT,

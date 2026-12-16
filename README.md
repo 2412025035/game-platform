@@ -245,7 +245,7 @@ java -jar loginserver/target/loginserver-1.0.0.jar \
   `trust-forwarded-for`。
 
 默认监听 `127.0.0.1:17100`（`LOGIN_PORT`），健康检查为 `GET /actuator/health`。
-HTTP 接口为 `POST /login/auth`、`/login/zones`、`/login/choose`、`/login/authIdCard`。
+HTTP 接口为 `POST /login/auth`、`/login/zones`、`/login/roles`、`/login/choose`、`/login/authIdCard`。
 配置样例见 [loginserver/src/main/dist/conf/application.yml.example](loginserver/src/main/dist/conf/application.yml.example)，
 当前契约、错误码和验收边界见 [docs/login-gateway-plan.md](docs/login-gateway-plan.md)。
 

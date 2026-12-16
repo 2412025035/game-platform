@@ -221,7 +221,9 @@ public class GmSecurityConfig {
                         // 审批（2026-12-15）：批准 / 否决是独立角色，且不能是发起人（代码里再判一次）。
                         // 必须放在 item-commands 的 POST 规则之前：先匹配到的规则生效。
                         .requestMatchers(HttpMethod.POST, "/api/gm/item-commands/*/approve",
-                                "/api/gm/item-commands/*/reject")
+                                "/api/gm/item-commands/*/reject",
+                                "/api/gm/item-commands/approve-batch",
+                                "/api/gm/item-commands/reject-batch")
                         .hasRole(ROLE_APPROVER)
                         .requestMatchers(HttpMethod.POST, "/api/gm/item-commands", "/api/gm/item-commands/**")
                         .hasRole(ROLE_OPERATOR)

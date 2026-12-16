@@ -83,6 +83,9 @@ public class StorageModeCoverageTest {
         expected.put("config_param", WriteMode.IMMEDIATE);
         expected.put("warzone_rule", WriteMode.IMMEDIATE);
         expected.put("gm_item_command", WriteMode.IMMEDIATE);
+        // 2026-12-14 GM 审批：规则整表重写、改完立刻生效；审批证据只增不改。
+        expected.put("gm_approval_rule", WriteMode.IMMEDIATE);
+        expected.put("gm_item_approval", WriteMode.APPEND_ONLY);
         // 2026-12-08：actor 额度扩容记录 —— 游戏服写、GM 只读，只追加不更新。
         expected.put("actor_permit_expansion_log", WriteMode.APPEND_ONLY);
         // 2026-12-07 承载分片（跨服外层）：租约与承载方案必须立刻跨进程可见 ——

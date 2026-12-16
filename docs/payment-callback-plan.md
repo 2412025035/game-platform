@@ -159,7 +159,7 @@ pay_callback_log
 |---|---|---|
 | `CREATED` | 已落账，未发货 | 投递发货 |
 | `DELIVERING` | 已投递，等待应答 | 超时转 `UNKNOWN` |
-| `DELIVERED` | 发货已提交（含幂等重放） | 归档 |
+| `DELIVERED` | 游戏服已返回发货成功定案（含幂等重放；在线库存为内存口径，不代表已刷库） | 归档 |
 | `REJECTED` | 发货被明确拒绝 | 告警，人工处理，不自动重试 |
 | `UNKNOWN` | 超时 / 断连，结果未确认 | **按原 commandId 重查**，不重发新命令 |
 | `REFUNDING` / `REFUNDED` | 补偿路径 | 只由人工或对账任务推进 |
@@ -242,7 +242,9 @@ HTTP 入口：`POST /pay/callback/{channel}`（每渠道一个 Controller 方法
 固定字段顺序的 `key=value` 行。摘要不一致时接收方回 `REJECTED / PAYLOAD_MISMATCH`，不执行。
 
 `outcome` 取值与 `ItemGrantReply` 完全一致：`COMMITTED` / `REJECTED` / `UNKNOWN`；
-`UNKNOWN` 不由服务端正常路径产生，由调用方在超时/断连分支自己记。
+`COMMITTED` 是游戏服成功定案（含幂等重放），在线库存为内存口径、不代表已刷库，
+不等于库存与命令记录已共同持久化提交；`UNKNOWN` 不由服务端正常路径产生，
+由调用方在超时/断连分支自己记。
 
 ### 7.2 身份与幂等规则
 
@@ -288,7 +290,7 @@ PayDelivery               -- 真正落地：按 DeliverVia 走物品或邮件
 ```
 扫描 State IN ('CREATED','UNKNOWN') AND (LastRetryTimeMs IS NULL OR now - LastRetryTimeMs > backoff)
   ├─ 先用原 commandId 查询权威结果（契约 GET 语义，或本地 user_pay_command 记录）
-  ├─ 已提交 → DELIVERED
+  ├─ 已成功定案 → DELIVERED
   ├─ 明确拒绝 → REJECTED + 告警
   └─ 仍未知 → 指数退避重投（上限 N 次后转人工，State 不变，只堆 RetryCount）
 ```

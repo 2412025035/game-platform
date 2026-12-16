@@ -269,14 +269,15 @@ DDL 出处：`game-platform/db/schema/11-platform_config.schema.sql`（**建库�
 通用物品原型的表。**余额表是权威，流水表只做审计，命令表做判重**（2026-11-26 用户定案）：
 `user_item` 回答「现在有多少」，`user_item_ledger` 回答「这条命令当时改了什么、为什么」，
 `user_item_command` 回答「这条命令做过没有、结果是什么」。
-**当前有适配器与用例，尚未接入 mainserver 的用户生命周期。**
+**2026-12-15 注：已接入 mainserver**（`itemStore` 扩展装配 `SnapshotItemStore` + `UserItemService`，
+GM 经 `user.item.grant` / `snapshot` / `exchange` 互调访问，见 `rpc04-task-contract-design-2026-11-23.md` §9.2）。
 用户库存的权威写入应归属于游戏服，不因数据在独立库就允许 GM 或跨服直接更新。
 
 | 表 | 用途 | 写模式与当前代码 |
 |---|---|---|
 | `user_item` | **权威余额**：每个用户每个物品一行（数量 + 最后变更时间） | **SNAPSHOT**：缓存即权威，读只读缓存，定时整行绝对值写回。代码 `ItemSnapshot` / `ItemSnapshotSource` / `SnapshotItemStore`（`SnapshotStore` 提供版本与脏标记） |
 | `user_item_ledger` | **审计流水**：唯一键 `(CommandId, ItemType, DefineId)`，`Delta` 可正可负，带 `PayloadDigest` 与 `Reason`；另有溢出五列 `Requested` / `Granted` / `Overflow` / `Policy` / `Remainder`（`Delta = 0` 也允许，只要 `Overflow > 0` 有事实要解释） | **APPEND_ONLY**：入队后批量 INSERT，`ON DUPLICATE KEY UPDATE` 幂等。代码 `LedgerRow` / `LedgerJournalSink` / `JournalItemAuditStore`；**只追加、不汇总、不压缩、不清理**；哪些物品要记由 `ItemDefine.storage = ledger` 声明。溢出（截断 / 拒收 / 折算余数 / 转邮件）**与形态无关**一律出行：命令里有审计物品时与普通行按（类型, 定义 id）合并成一行，一个审计物品都没有时走 `ItemAuditStore.recordOverflow` |
-| `user_item_command` | **命令记录（判重与结果）**：主键 `CommandId`，存请求载荷摘要、结果码、结果详情、发生时间 | **APPEND_ONLY**：同上。代码 `CommandRow` / `CommandJournalSink` / `JournalItemCommandRecordStore`（判重读「内存 + 库」）；**按时间清理**，保留窗口必须覆盖「客户端/上游会重试的那段时间」。清理工具 `com.zyd.game.misc.item.retention.ItemCommandRetentionMain`（离线 CLI，默认 dry-run，可按 `Idx_Created` 归档后再删） |
+| `user_item_command` | **命令记录（判重与结果）**：主键 `CommandId`，存请求载荷摘要、结果码、记录生成时间；不存结果详情或操作者字段 | **APPEND_ONLY**：同上。代码 `CommandRow` / `CommandJournalSink` / `JournalItemCommandRecordStore`（判重读「内存 + 库」）；**按时间清理**，保留窗口必须覆盖「客户端/上游会重试的那段时间」。清理工具 `com.zyd.game.misc.item.retention.ItemCommandRetentionMain`（离线 CLI，默认 dry-run，可按 `Idx_Created` 归档后再删） |
 
 DDL 出处：`game-platform/db/schema/20-user_z.schema.sql`（应用到每个 `user_z<originZoneId>`，**脚本不含 `USE`**；
 本地由 `LocalResourceDbInitializer` 应用到 `user_z18`）。
@@ -332,7 +333,9 @@ DDL 出处：`game-platform/db/schema/20-user_z.schema.sql`（应用到每个 `u
   配置发布与版本语义见物品设计，不在这里重复维护。
 
 物品系统的目标边界与原子持久化实验见 `generic-item-system-2026-11-24.md` §1、§5；
-可靠命令见 `reliable-delivery-design-2026-11-24.md`。**本次只是规划，没有更改现有 DDL。**
+可靠命令见 `reliable-delivery-design-2026-11-24.md`。
+**2026-12-15 注：本节早先写的「本次只是规划，没有更改现有 DDL」已过期** ——
+三张表已落在 `db/schema/20-user_z.schema.sql`，表结构以该文件与本清单 §4.6c 为准。
 未来的新修订/幂等结构必须在存储方案通过后同时更新 SQL 与本清单，不把原型的逐项增减
 宣称为已具备可靠发放；也不在 GM 中直接装配这份仓储作为捷径。
 
@@ -351,7 +354,7 @@ GM 管理端自己的库：**只存「谁在什么时候做了什么」这类证
 
 - **它不是玩家库存**：GM 只记录「谁批的、批了什么、推进到哪」；库存的权威在游戏服的
   `user_item`，两者不一致时以游戏服为准。GM 不直连用户库，写入经 `user.item.grant`；
-- **受理先于派发**：状态 `ACCEPTED` 的行代表「已授权、尚未证明库存提交」。管理库不可用时
+- **受理先于派发**：状态 `ACCEPTED` 的行代表「已授权、尚未证明游戏服成功执行」。管理库不可用时
   **不派发**（发出去的东西必须能追溯），接口回 503 并给原因码 `ITEM_COMMAND_STORE_NOT_CONFIGURED`；
 - **`ItemsText` 是规范化文本**（`type:defineId:amount;...`，已排序、同键行已合并），不是 JSON：
   它只服务「重启后按原样重放」。`PayloadDigest` 是它的 sha256（含 userId 与 reason），
@@ -361,6 +364,8 @@ GM 管理端自己的库：**只存「谁在什么时候做了什么」这类证
   最终防重复靠游戏服按 `CommandId` 判重；
 - **状态迁移**：`ACCEPTED → PROCESSING → COMMITTED / REJECTED / UNKNOWN`；
   `UNKNOWN` 可再推进；`COMMITTED` / `REJECTED` / `EXPIRED` / `CANCELLED` 是终态。
+  `COMMITTED` 只表示游戏服成功定案：在线 `SUCCESS` 为所有者内存口径（不代表已刷库），
+  `MAILED` 为邮件已入库；它不等于库存与命令记录已共同持久化提交。
   `UNKNOWN`（超时/连接中断）**不能**当「确定没执行」；
 - **启动不自动重放**：`findUnfinished` 只列出待处理命令（`ACCEPTED` / `PROCESSING` / `UNKNOWN`），
   推进由人按原身份触发。自动重放会替运维做「这笔奖励该不该发」的判断；

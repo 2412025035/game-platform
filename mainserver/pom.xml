@@ -264,14 +264,11 @@
           （包 {@code com.zyd.game.redis}，与 JDBC / 连接池同一个模块）。本模块只保留两件
           「游戏服特有」的事：{@code RedisConfigLoader}（读资源库哪张表、怎么解析）与
           {@code RedisProvider}（启动/关闭接线）。
-          本模块仍<b>直接</b>声明 jedis：探针 {@code ResourceDbProbe} 直接 new {@code Jedis} 发一次 PING，
-          不是通过 RedisNode。
-          版本由父 pom 的 {@code dependencyManagement} 钉一处（{@code jedis.version=2.7.2}）。
+          本模块<b>不再直接声明 jedis</b>（2026-12-15 T07 清理）：直接 new {@code Jedis} 的探针
+          {@code ResourceDbProbe} 在 {@code ops-toolkit}，由那个模块自己声明；
+          本模块主源码与测试源码都没有 {@code redis.clients} 的 import。
+          版本由父 pom 的 {@code dependencyManagement} 钉一处。
         -->
-        <dependency>
-            <groupId>redis.clients</groupId>
-            <artifactId>jedis</artifactId>
-        </dependency>
         <!--
            公共领域模型（时间参数 / 全局区服 / 公共配置 / 公共常量）已于 2026-11-17 全部自有化：
            {@code misc}（配置缓存与常量）+ {@code mainserver} 内的 {@code zone.global} /

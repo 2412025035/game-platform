@@ -369,6 +369,12 @@ public final class PlacementRuntime {
      *
      * <p><b>没有记录 / 本机节点未知 → {@link PlacementDecision#UNKNOWN}</b>：P0 静态口径下
      * 这是常态，调用方按接入前的行为处理（放行）。把它当成拒绝会让没有归属快照的部署直接不可用。
+     *
+     * <p><b>与本地自裁的关系</b>：{@link #resolveLocalFences} 在新快照里<b>没有</b>该单元记录时也会
+     * 解除自裁。这只在快照能完整表达归属时是安全的；若来源可能间歇性缺行，自裁会被过早解除，
+     * 之后这里对缺行回 UNKNOWN，写闸/登录闸按上面的旧约定<b>放行</b>。因此缺行是否等于
+     * 「归属已明确不是本机」由 {@code PlacementSource} 的完整性保证决定，不能只靠本类推断
+     * （待验证，见 docs/plan-status.md 第三节）。
      */
     public PlacementDecision decisionOf(int unitId) {
         if (isLocallyFenced(unitId)) {
