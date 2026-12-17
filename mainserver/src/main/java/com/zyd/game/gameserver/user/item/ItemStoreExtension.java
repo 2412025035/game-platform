@@ -310,13 +310,25 @@ public final class ItemStoreExtension extends Extension {
         }
     }
 
-    /** 兜底文件：工作目录下的固定名字（与「这个进程的那套库」绑定）。 */
+    /**
+     * 运行时数据目录：与引擎的 port.txt / pid.txt 同处（{@code %TEMP%/mainserver-runtime}），
+     * 不再落在工作目录下。
+     *
+     * <p>不叫「临时」而叫「运行时」：Java 的临时目录在系统重启或清理策略下会被删，
+     * 里面的 outbox / 兜底文件只是<em>降级期间的缓冲</em>，正常关服会排空并删除；
+     * 真要在掉电后保住它们，部署时应把 outbox 指到数据盘（见各自的系统属性）。
+     */
+    private static java.nio.file.Path runtimeDataDirectory() {
+        return java.nio.file.Path.of(System.getProperty("java.io.tmpdir"), "mainserver-runtime");
+    }
+
+    /** 兜底文件：运行时目录下的固定名字（与「这个进程的那套库」绑定）。 */
     private static java.nio.file.Path flushSpillFile() {
-        return java.nio.file.Path.of("item-flush-spill.jsonl");
+        return runtimeDataDirectory().resolve("item-flush-spill.jsonl");
     }
 
     /**
-     * outbox 目录：默认工作目录下的 {@code item-outbox}，可用 {@code -Dcom.zyd.game.itemOutboxDir}
+     * outbox 目录：默认在运行时目录下的 {@code item-outbox}，可用 {@code -Dcom.zyd.game.itemOutboxDir}
      * 覆盖。
      *
      * <p><b>必须放在本地持久卷</b>：它是「库不可用时也不丢审计行」的最后一级缓冲；
@@ -325,7 +337,7 @@ public final class ItemStoreExtension extends Extension {
     private static java.nio.file.Path itemOutboxDirectory() {
         String configured = System.getProperty("com.zyd.game.itemOutboxDir");
         return configured == null || configured.isBlank()
-                ? java.nio.file.Path.of("item-outbox")
+                ? runtimeDataDirectory().resolve("item-outbox")
                 : java.nio.file.Path.of(configured.trim());
     }
 

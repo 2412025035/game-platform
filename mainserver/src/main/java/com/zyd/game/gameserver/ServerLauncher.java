@@ -7,6 +7,8 @@ import com.zyd.game.gameserver.config.tables.ConfigSnapshotSources;
 import com.zyd.game.gameserver.config.tables.ConfigTablesInitial;
 import com.zyd.game.gameserver.db.crypto.PwdCrypt;
 import com.zyd.game.gameserver.log.MainLogger;
+import com.zyd.game.gameserver.monitor.MetricsConfig;
+import com.zyd.game.gameserver.monitor.MetricsRuntime;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -358,8 +360,20 @@ public final class ServerLauncher {
         return base + fileName;
     }
 
+    /** 启动指标出口；未配置端口时返回 {@code null}，不改变原有启动行为。 */
+    private static MetricsRuntime startMetrics() {
+        try {
+            return MetricsRuntime.startFromSettings().orElse(null);
+        } catch (IOException e) {
+            throw new IllegalStateException("<ServerLauncher> Prometheus 指标出口启动失败："
+                    + "检查 metrics.port 是否被占用、metrics.bindAddress 是否可绑定（"
+                    + "可用 -D" + MetricsConfig.PORT_PROPERTY + " / -D"
+                    + MetricsConfig.BIND_ADDRESS_PROPERTY + " 覆盖）", e);
+        }
+    }
+
     /**
-     * 建引擎 → 挂关闭钩子 → 启动。
+     * 建引擎 → 启动可选指标出口 → 挂关闭钩子 → 启动。
      *
      * <p><b>为什么不给任何「引擎静态门面」赋值</b>：业务代码只认 {@code ServerContext} 与端口
      * （见 {@code compat} 包），静态门面会让「当前引擎是哪个」变成隐式的全局状态，
@@ -374,13 +388,29 @@ public final class ServerLauncher {
             throw new IllegalStateException(problem);
         }
         GameServerEngine engine = new GameServerEngine();
+        // 指标出口默认关闭（未配 metrics.port 时返回空）；启用时必须在 engine.start() 之前
+        // 注册 EngineMetrics，否则启动阶段的会话/帧回调会落到 NOOP。
+        MetricsRuntime metrics = startMetrics();
+        if (metrics != null) {
+            engine.setMetrics(metrics.engineMetrics());
+        }
         Runtime.getRuntime().addShutdownHook(new Thread("OwnEngine-ShutdownHookThread") {
             @Override
             public void run() {
-                engine.shutdown();
+                try {
+                    engine.shutdown();
+                } finally {
+                    MetricsRuntime.closeCurrent();
+                }
             }
         });
-        engine.start();
+        try {
+            engine.start();
+        } catch (RuntimeException e) {
+            // 引擎没起来时没有 onServerDestroy，这里必须把已监听的 HTTP 端口释放掉。
+            MetricsRuntime.closeCurrent();
+            throw e;
+        }
         MainLogger.defaultLog.info("<ServerLauncher> 引擎已启动（running={}）", engine.isRunning());
     }
 }

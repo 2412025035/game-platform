@@ -117,6 +117,11 @@ public final class PlatformWriteModes {
         TableWritePolicy.registerIfAbsent("user_item_command", WriteMode.APPEND_ONLY,
                 WriteSemantics.APPEND, 10_000L,
                 "命令判重：只追加，靠主键幂等；判重读内存+库");
+        // 风控行为信号（2026-12-16）：只追加的事实行，不参与任何业务判定；
+        // 晚一点落库无所谓，但绝不能反过来阻塞玩家请求，所以走 APPEND_ONLY 的异步批量写。
+        TableWritePolicy.registerIfAbsent("risk_signal_log", WriteMode.APPEND_ONLY,
+                WriteSemantics.APPEND, 0L,
+                "风控行为信号：只追加，靠主键幂等；供离线评分与溯源，不参与在线判定");
         immediate("user_mail", "玩家邮箱：跨进程按 id 查、领取标记必须立刻可见");
         immediate("user_mail_seq", "玩家邮箱持久发号：CAS 取号必须立即对其他写者可见");
         immediate("mail_broadcast_state", "全服邮件已读/领取状态：条件更新必须立刻可见");

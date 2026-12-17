@@ -95,7 +95,12 @@ public final class PeerAccountService implements AccountService, IdCardService {
 
     @Override
     public UserRolesReply listRoles(long accountId) {
-        byte[] payload = rolesCodec.encodeRequest(new Object[] {new UserRolesRequest(accountId)});
+        return listRoles(new UserRolesRequest(accountId));
+    }
+
+    @Override
+    public UserRolesReply listRoles(UserRolesRequest request) {
+        byte[] payload = rolesCodec.encodeRequest(new Object[] {request.normalized()});
         PeerCallReply reply = call(AccountCalls.OPERATION_USER_ROLES, payload);
         try {
             return (UserRolesReply) rolesCodec.decodeReply(reply.payload());

@@ -15,8 +15,11 @@ import com.zyd.game.loginserver.account.AccountService;
 import com.zyd.game.loginserver.audit.AuditLog;
 import com.zyd.game.loginserver.channel.ChannelIdentity;
 import com.zyd.game.loginserver.channel.ChannelVerifier;
+import com.zyd.game.loginserver.device.DeviceFingerprint;
+import com.zyd.game.loginserver.device.DeviceProfileRecorder;
 import com.zyd.game.loginserver.location.SessionLocation;
 import com.zyd.game.loginserver.location.SessionLocationWriter;
+import com.zyd.game.loginserver.ratelimit.DimensionRateLimiter;
 import com.zyd.game.loginserver.ratelimit.RateLimiter;
 import com.zyd.game.loginserver.session.IdCardTicketStore;
 import com.zyd.game.loginserver.session.LoginTicketStore;
@@ -30,6 +33,7 @@ import com.zyd.game.rpc.account.UserResolveOutcome;
 import com.zyd.game.rpc.account.UserResolveReply;
 import com.zyd.game.rpc.account.UserResolveRequest;
 import com.zyd.game.rpc.account.UserRolesReply;
+import com.zyd.game.rpc.account.UserRolesRequest;
 
 /** 对外登录接口：渠道登录、区服列表、选服签发。 */
 @RestController
@@ -46,6 +50,7 @@ public class LoginController {
     private final LoginProperties properties;
     private final RateLimiter rateLimiter;
     private final AuditLog auditLog;
+    private final DeviceProfileRecorder deviceRecorder;
 
     /**
      * 同一登录票的选服串行。固定分段锁避免按票据建映射后的删除竞态与无限增长；
@@ -60,12 +65,26 @@ public class LoginController {
     }
 
     public LoginController(ChannelVerifier channelVerifier,
-                           @org.springframework.beans.factory.annotation.Qualifier("accountService")
                            AccountService accountService,
                            ZoneDirectory zoneDirectory, SessionStore sessionStore,
                            LoginTicketStore loginTickets, IdCardTicketStore idCardTickets,
                            SessionLocationWriter locationWriter, LoginProperties properties,
                            RateLimiter rateLimiter, AuditLog auditLog) {
+        this(channelVerifier, accountService, zoneDirectory, sessionStore, loginTickets, idCardTickets,
+                locationWriter, properties, rateLimiter, auditLog, null);
+    }
+
+    /**
+     * @param deviceRecorder 设备档案记录器；{@code null} = 不记录（单测与未配置的部署）
+     */
+    @org.springframework.beans.factory.annotation.Autowired
+    public LoginController(ChannelVerifier channelVerifier,
+                           @org.springframework.beans.factory.annotation.Qualifier("accountService")
+                           AccountService accountService,
+                           ZoneDirectory zoneDirectory, SessionStore sessionStore,
+                           LoginTicketStore loginTickets, IdCardTicketStore idCardTickets,
+                           SessionLocationWriter locationWriter, LoginProperties properties,
+                           RateLimiter rateLimiter, AuditLog auditLog, DeviceProfileRecorder deviceRecorder) {
         this.channelVerifier = channelVerifier;
         this.accountService = accountService;
         this.zoneDirectory = zoneDirectory;
@@ -76,13 +95,24 @@ public class LoginController {
         this.properties = properties;
         this.rateLimiter = rateLimiter;
         this.auditLog = auditLog;
+        this.deviceRecorder = deviceRecorder;
     }
 
     @PostMapping("/auth")
     public LoginResult login(@RequestBody(required = false) LoginRequest request,
                              jakarta.servlet.http.HttpServletRequest http) {
         String client = ClientAddress.resolve(http, properties.rateLimit().trustForwardedFor());
-        rateLimiter.check(client);
+        String deviceKey = DimensionRateLimiter.key(DimensionRateLimiter.DEVICE,
+                request == null ? null : request.facilityId());
+        rateLimiter.check(client, deviceKey);
+        switch (rateLimiter.checkShared(deviceKey)) {
+            case REJECT -> throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "请求过于频繁，请稍后再试");
+            case CHALLENGE -> throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,
+                    "CHALLENGE_REQUIRED");
+            case ALLOW -> {
+                // 放行
+            }
+        }
         if (request == null || isBlank(request.platform()) || isBlank(request.token())) {
             throw badRequest("platform 与 token 必填");
         }
@@ -107,6 +137,16 @@ public class LoginController {
             throw unavailable("账号服务暂不可用");
         }
         auditLog.authSucceeded(client, account.accountId());
+        // 设备档案是旁路数据：失败不影响登录（DeviceProfileRecorder 内部 fail-open）。
+        DeviceProfileRecorder.Outcome deviceOutcome = deviceRecorder == null
+                ? new DeviceProfileRecorder.Outcome(false, false, 0)
+                : deviceRecorder.record(
+                        DeviceFingerprint.of(request.facilityId(), request.os(), request.clientVersion()),
+                        account.accountId());
+        if (deviceOutcome.recorded()) {
+            auditLog.deviceProfiled(client, account.accountId(), deviceOutcome.newPair(),
+                    deviceOutcome.accountCount());
+        }
         try {
             return new LoginResult(account.accountId(), loginTickets.issue(account.accountId()),
                     idCardTickets.issue(account.accountId()), account.created(), account.hadAuth(), account.adult());
@@ -153,8 +193,17 @@ public class LoginController {
             auditLog.rolesFailed(client, 0L, "ticket_store_failed");
             throw unavailable("票据存储暂不可用");
         }
+        int zoneId = request == null || request.zoneId() == null ? 0 : request.zoneId();
+        if (zoneId < 0) {
+            throw badRequest("zoneId 不能为负");
+        }
+        String roleName = request == null ? null : request.roleName();
+        if (roleName != null && utf8Length(roleName) > UserRolesRequest.MAX_ROLE_NAME_BYTES) {
+            throw badRequest("roleName 过长");
+        }
         try {
-            UserRolesReply reply = accountService.listRoles(accountId);
+            UserRolesRequest rolesRequest = new UserRolesRequest(accountId, roleName, zoneId).normalized();
+            UserRolesReply reply = accountService.listRoles(rolesRequest);
             auditLog.rolesSucceeded(client, accountId, reply.roles().size());
             return reply;
         } catch (IllegalStateException e) {

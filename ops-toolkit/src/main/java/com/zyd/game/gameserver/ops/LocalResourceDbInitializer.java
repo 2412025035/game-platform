@@ -144,6 +144,7 @@ public final class LocalResourceDbInitializer {
             createLocalDatabases(connection, options.playerDb);
             applySchemaScripts(connection);
             applyPlayerSchema(connection, options.playerDb);
+            applyExternalUserSchemaToPlayerDb(connection, options.playerDb);
             fillPhysicalDbAccount(connection, user, password);
             verify(connection, options.playerDb);
         }
@@ -242,6 +243,30 @@ public final class LocalResourceDbInitializer {
         OpenServerMain.assertNonDestructive(statements, PLAYER_SCHEMA_SCRIPT);
         exec(connection, "CREATE DATABASE IF NOT EXISTS `" + playerDb
                 + "` DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci");
+        connection.setCatalog(playerDb);
+        try {
+            for (String statement : statements) {
+                exec(connection, statement);
+            }
+        } finally {
+            connection.setCatalog(OpenServerMain.RESOURCE_DB);
+        }
+        System.out.println("applied " + script.getFileName() + " -> " + playerDb
+                + " (" + statements.size() + " 条语句)");
+    }
+
+    /**
+     * 外部 user.schema.sql 同时包含账号登录主表与 majesty 角色名。当前 UserDAO 按 userId
+     * 路由到 user_z&lt;originZoneId&gt;，所以本地默认分片也必须有这些表；只建外部 user 库
+     * 会让角色列表在真实路由上报「表不存在」。多区服环境需对每个 user_z* 执行同一脚本。
+     */
+    private void applyExternalUserSchemaToPlayerDb(Connection connection, String playerDb) throws SQLException {
+        Path script = schemaDir.resolve("90-external").resolve("user.schema.sql");
+        if (!Files.isRegularFile(script)) {
+            throw new IllegalStateException("找不到外部用户结构脚本：" + script);
+        }
+        List<String> statements = SqlStatementSplitter.split(readUtf8(script));
+        OpenServerMain.assertNonDestructive(statements, script.getFileName().toString());
         connection.setCatalog(playerDb);
         try {
             for (String statement : statements) {

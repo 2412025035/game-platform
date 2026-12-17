@@ -92,8 +92,19 @@ public record LoginProperties(Session session, Redis redis, List<Zone> zones, Ac
      * @param trustForwardedFor 是否信任 {@code X-Forwarded-For}。
      *        <b>只在网关位于受信反向代理之后时</b>才可打开：否则客户端可以随意伪造来源地址，
      *        限流与审计都会记错人
+     * @param sharedWindowSeconds 跨实例共享计数的窗口（秒）；{@code 0} = 不启用共享计数
+     * @param sharedSoftLimit 共享计数的软阈值（超过要求人机校验）
+     * @param sharedHardLimit 共享计数的硬阈值（超过直接拒绝）
      */
-    public record RateLimit(boolean enabled, double permitsPerSecond, int maxClients, boolean trustForwardedFor) {
+    public record RateLimit(boolean enabled, double permitsPerSecond, int maxClients, boolean trustForwardedFor,
+                            int sharedWindowSeconds, long sharedSoftLimit, long sharedHardLimit) {
+
+        /**
+         * 兼容旧配置：不带共享计数。
+         */
+        public RateLimit(boolean enabled, double permitsPerSecond, int maxClients, boolean trustForwardedFor) {
+            this(enabled, permitsPerSecond, maxClients, trustForwardedFor, 0, 0, 0);
+        }
 
         public RateLimit {
             if (enabled && permitsPerSecond <= 0) {
@@ -102,6 +113,19 @@ public record LoginProperties(Session session, Redis redis, List<Zone> zones, Ac
             if (maxClients <= 0) {
                 maxClients = 10_000;
             }
+            if (sharedWindowSeconds < 0) {
+                throw new IllegalArgumentException(
+                        "login.rateLimit.sharedWindowSeconds 不能为负：" + sharedWindowSeconds);
+            }
+            if (sharedSoftLimit < 0 || sharedHardLimit < sharedSoftLimit) {
+                throw new IllegalArgumentException("login.rateLimit 共享阈值非法（要求 0 <= soft <= hard）：soft="
+                        + sharedSoftLimit + " hard=" + sharedHardLimit);
+            }
+        }
+
+        /** 是否启用跨实例共享计数（需要同时打开限流与正窗口）。 */
+        public boolean sharedEnabled() {
+            return enabled && sharedWindowSeconds > 0;
         }
 
         /** 关闭限流。 */

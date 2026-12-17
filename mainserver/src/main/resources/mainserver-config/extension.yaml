@@ -28,3 +28,7 @@ extensionFactory:
       className: "com.zyd.game.gameserver.user.mail.MailboxExtension"
     - id: 9
       className: "com.zyd.game.gameserver.peer.PeerExtension"
+    # 风控行为信号：排在 ItemStore 之后（共用 DbManager 的连接池；destroy 逆序时先停采集）。
+    # 不想要采集就在部署 yaml 里删掉这一行。
+    - id: 10
+      className: "com.zyd.game.gameserver.risk.RiskSignalExtension"

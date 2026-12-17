@@ -13,6 +13,9 @@ import com.zyd.game.gameserver.user.User;
 import com.zyd.game.gameserver.user.item.ItemWriteUnknownException;
 import com.zyd.game.gameserver.util.MessageUtil;
 import com.zyd.game.misc.mail.Mail;
+import com.zyd.game.risk.CommandClass;
+import com.zyd.game.risk.CommandType;
+import com.zyd.game.risk.Feature;
 import com.zyd.game.misc.mail.MailAttachment;
 import com.zyd.game.protobuf.support.Message;
 
@@ -45,6 +48,7 @@ import com.zyd.game.protobuf.support.Message;
  * <p><b>并发</b>：本类无可变状态。三个方法都在各自的会话 lane 上执行，
  * 不同会话可以并发；跨会话共享的只有 {@link MailboxRuntime} 的 {@code volatile} 引用。
  */
+@CommandClass(CommandType.READ)
 public final class MailListeners {
 
     /** 列表：{@code MailListRequest} → {@code MailListResponse}。 */
@@ -156,6 +160,8 @@ public final class MailListeners {
      * 界面用它弹「获得了 X」。重复领（含崩溃后重试）仍然回 {@code CLAIMED} 但 {@code granted} 为空 ——
      * 物品早已到账，再弹一次会说谎。
      */
+    @CommandClass(value = CommandType.VALUE, features = {Feature.MAIL, Feature.REWARD},
+            tags = {"mail-claim", "reward"})
     @ListenCmdPbRequest(CMD_CLAIM)
     public void handleClaim(String cmd, Message requestMsg, Session session) {
         User user = requireLogin(cmd, session);

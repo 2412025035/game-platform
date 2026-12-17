@@ -8,6 +8,8 @@ import com.zyd.game.engine.api.extension.request.pb.ListenCmdPbRequest;
 import com.zyd.game.protobuf.support.Message;
 import com.zyd.game.gameserver.user.login.UserLoginParam4Normal;
 import com.zyd.game.gameserver.user.login.UserLoginParam4Test;
+import com.zyd.game.risk.CommandClass;
+import com.zyd.game.risk.CommandType;
 
 /**
  * <b>user 模块的命令监听器</b>：{@code 0_0}/{@code 0_1}/{@code 0_2}/{@code 0_3} 四条命令。
@@ -29,6 +31,7 @@ import com.zyd.game.gameserver.user.login.UserLoginParam4Test;
  *
  * <p><b>并发</b>：监听方法在会话 lane（虚拟线程）上按会话串行执行，同一会话不会并发进入。
  */
+@CommandClass(CommandType.SESSION)
 public final class UserCommandListeners {
 
     private final ServerContext server;
@@ -96,6 +99,7 @@ public final class UserCommandListeners {
     }
 
     /** 用户行为（{@code 0_3}）：原样把 {@code typeId} 回给客户端（客户端靠它配对）。 */
+    @CommandClass(CommandType.GAMEPLAY)
     @ListenCmdPbRequest(UserResponses.CMD_USER_BEHAVIOR)
     public void handlerUserBehavior(String cmd, Message requestMsg, Session session) {
         User user = requireLogin(cmd, session);

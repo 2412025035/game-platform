@@ -54,14 +54,35 @@ public class AccountCodecsTest {
     }
 
     @Test
-    public void roleListRoundTripsIncludingMissingUserData() {
-        UserRolesRequest request = new UserRolesRequest(100);
-        assertArrayEquals(new Object[] {request}, roles.decodeRequest(
-                roles.encodeRequest(new Object[] {request})));
+    public void roleListRoundTripsFiltersAndRoleNames() {
+        UserRolesRequest request = new UserRolesRequest(100, " 云长 ", 17).normalized();
+        assertArrayEquals(new Object[] {new UserRolesRequest(100, "云长", 17)},
+                roles.decodeRequest(roles.encodeRequest(new Object[] {request})));
         UserRolesReply reply = new UserRolesReply(Arrays.asList(
-                new UserRoleSummary(17, 70000000001L, 123456789L, true),
-                new UserRoleSummary(18, 70000000002L, 0L, false)));
+                new UserRoleSummary(17, 70000000001L, 123456789L, true, "云长"),
+                new UserRoleSummary(18, 70000000002L, 0L, false, null)));
         assertEquals(reply, roles.decodeReply(roles.encodeReply(reply)));
+
+        UserRolesRequest all = new UserRolesRequest(100);
+        assertArrayEquals(new Object[] {all}, roles.decodeRequest(roles.encodeRequest(new Object[] {all})));
+    }
+
+    @Test
+    public void roleListRejectsV1InsteadOfIgnoringFilters() {
+        byte[] payload = roles.encodeRequest(new Object[] {new UserRolesRequest(100, "云长", 17)});
+        payload[0] = 1;
+        assertThrows(IllegalArgumentException.class, () -> roles.decodeRequest(payload));
+
+        byte[] reply = roles.encodeReply(new UserRolesReply(java.util.List.of()));
+        reply[0] = 1;
+        assertThrows(IllegalArgumentException.class, () -> roles.decodeReply(reply));
+    }
+
+    @Test
+    public void roleListRejectsOverlongNameAndInvalidZone() {
+        assertThrows(IllegalArgumentException.class,
+                () -> new UserRolesRequest(100, "角".repeat(25), 0));
+        assertThrows(IllegalArgumentException.class, () -> new UserRolesRequest(100, null, -1));
     }
 
     @Test

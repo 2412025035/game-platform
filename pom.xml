@@ -139,6 +139,10 @@
              游戏服 / GM / 跨服 / 战斗服共用；它依赖数据层（配置缓存与对象存储要读写表），
              但**不认识** engine / actor / mainserver。 -->
         <module>misc</module>
+        <!-- risk：风控共享策略层（纯计算：档位、指令分类、限频规则、评分规则、快照编解码、指纹规范化）。
+             登录网关 / 游戏服 / 独立风控服务共用，语义只有一份；无 IO、无存储、无引擎依赖。
+             它只依赖 JDK，放在 misc 之后、mainserver 之前即可。 -->
+        <module>risk</module>
         <!-- data-support：数据访问层（JDBC 薄封装 + 连接池装配 + Redis 客户端）。
              2026-11-19 由 jdbc-support / jdbc-pool / redis-support 合并成一个模块：
              三者都是数据层操作，拆开会让每个消费方声明三行依赖、IDE 模块树拉成一长串。
@@ -314,6 +318,18 @@
           仍保留的一条纪律：**版本只在父 pom 钉一处**，模块不写 version。
         -->
         <junit.version>4.13.2</junit.version>
+
+        <!--
+          Micrometer（指标门面）+ Prometheus registry 版本（2026-12-17 接入）。
+          **必须与 Spring Boot 4.2.0 治理的 1.18.0 对齐**：gm / loginserver / paymentserver
+          走 Boot 父 pom，主服走本父 pom；两边各用一套 Micrometer 会让同一仓库的
+          指标语义与传递依赖分叉。1.18.0 的 core/commons/observation 已在本机仓库，
+          registry 1.18.0 会连带 prometheus-metrics 1.10.0（首次构建需能访问 nexus）。
+          许可证：Apache-2.0（Prometheus client_java 同为 Apache-2.0），与 AGPL-3.0
+          + 商业双许可兼容；新增后须按 THIRD-PARTY-LICENSES.md §5 重新生成清单。
+          不要为了用旧的离线缓存改成 1.11.4：那会与 Boot 4.2 的 1.18.0 形成两套版本。
+        -->
+        <micrometer.version>1.18.0</micrometer.version>
     </properties>
 
     <!--
@@ -337,6 +353,11 @@
             <dependency>
                 <groupId>com.zyd.game</groupId>
                 <artifactId>misc</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.zyd.game</groupId>
+                <artifactId>risk</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
@@ -476,6 +497,19 @@
                 <groupId>io.netty</groupId>
                 <artifactId>netty-bom</artifactId>
                 <version>${netty.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+
+            <!--
+              Micrometer BOM：只统一版本，不引入依赖。主服显式声明 micrometer-core 与
+              micrometer-registry-prometheus；gm/loginserver/paymentserver 由 Boot 4.2.0
+              治理到同一版本（见 properties 的 micrometer.version 说明）。
+            -->
+            <dependency>
+                <groupId>io.micrometer</groupId>
+                <artifactId>micrometer-bom</artifactId>
+                <version>${micrometer.version}</version>
                 <type>pom</type>
                 <scope>import</scope>
             </dependency>
@@ -719,6 +753,18 @@
                 <groupId>io.grpc</groupId>
                 <artifactId>grpc-netty</artifactId>
                 <version>${grpc.version}</version>
+            </dependency>
+
+            <!--
+              jspecify：纯注解库（JSpecify 空值注解，Apache-2.0），由多方传递引入：
+              grpc-api → guava 带 1.0.0，micrometer-core 及其子模块带 1.0.1。
+              mainserver 的 enforcer DependencyConvergence 因此失败。这里钉 1.0.1（较高版本，
+              注解库向后兼容），而不是为了个别路径去降 guava 或 micrometer。
+            -->
+            <dependency>
+                <groupId>org.jspecify</groupId>
+                <artifactId>jspecify</artifactId>
+                <version>1.0.1</version>
             </dependency>
 
             <!--

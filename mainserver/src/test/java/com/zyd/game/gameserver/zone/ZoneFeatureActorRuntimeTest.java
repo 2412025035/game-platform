@@ -14,6 +14,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.Test;
 
 import com.zyd.game.actor.ActorKey;
+import com.zyd.game.risk.Feature;
 
 /**
  * <b>服级功能 Actor 的真实行为</b>：同一 {@code (unitId, feature)} 严格串行，

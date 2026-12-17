@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.zyd.game</groupId>
+        <artifactId>game-platform</artifactId>
+        <version>1.0.0</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+
+    <artifactId>risk</artifactId>
+    <packaging>jar</packaging>
+
+    <name>risk</name>
+    <description>风控共享策略层（纯计算）：档位、指令分类、限频规则、评分规则、快照编解码、指纹规范化。供 loginserver / mainserver / 独立风控服务共用，语义只有一份。</description>
+
+    <!--
+      ## 为什么要有这个模块（2026-12-17）
+
+      风控已经分布在三个进程里：loginserver（入口限流）、mainserver（指令守卫）与将来的独立
+      风控服务（决策与状态）。「档位怎么算」「什么算 VALUE 类指令」「快照长什么样」这些问题
+      如果每个进程各写一份，改一处就会漏掉另一处。
+
+      本模块只放**纯计算**：无 IO、无存储、无引擎依赖、无单例。
+      执行点（本地令牌桶、读快照）留在各自进程；决策与状态归风控服务。
+
+      ## 依赖为什么是零第三方（测试除外）
+
+      它会被登录网关与游戏服同时依赖，一旦引入某个库，两边都继承那个库。
+      需要哈希时用 JDK 的 MessageDigest；时间一律是显式参数，不读墙上时钟。
+    -->
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-source-plugin</artifactId>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-javadoc-plugin</artifactId>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+            </plugin>
+        </plugins>
+    </build>
+
+    <dependencies>
+        <!-- 只用于测试。 -->
+        <dependency>
+            <groupId>junit</groupId>
+            <artifactId>junit</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+</project>

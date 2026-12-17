@@ -1,7 +1,7 @@
 # 登录网关（login）规划
 
 编写日期：2026-12-11
-状态：**P1–P6 已落地；2026-12-13 完成安全与契约闭环修订，并在隔离 Docker + 真实 Redis/MySQL + 真实 mainserver 上跑通 HTTP→游戏服 `0_1` 登录、合服重定向、轮换/在线踢人撤销和实名状态；管理员离线会话撤销已于同日补齐代码与定向测试；2026-12-16 核对并补齐按账号查角色列表的环回 gRPC/口令守卫测试**。`envId`、完整区服列表过滤、封号/改密事件接入等仍未完成；角色列表已有 `/login/roles` 与 `user.listRoles`，但真实账号/用户分片库及 HTTP→mainserver E2E 尚未验收；按资源库 `zoneUnit → PeerHostPort` 的跨节点选服路由已补代码与定向/真实 SQL 测试，但真实双 mainserver E2E 尚未验收。本文档不构成后续阶段的实施授权。
+状态：**P1–P6 已落地；2026-12-13 完成安全与契约闭环修订，并在隔离 Docker + 真实 Redis/MySQL + 真实 mainserver 上跑通 HTTP→游戏服 `0_1` 登录、合服重定向、轮换/在线踢人撤销和实名状态；管理员离线会话撤销已于同日补齐代码与定向测试；2026-12-17 完成角色名/区服过滤及真实双分片 + HTTP→真实 mainserver 角色列表 E2E**。`envId`、完整区服列表过滤、封号/改密事件接入等仍未完成；角色列表返回 `roleName`，支持名称包含与原始区服精确筛选，职业/等级/外观过滤明确不做；按资源库 `zoneUnit → PeerHostPort` 的跨节点选服路由已补代码与定向/真实 SQL 测试，但真实双 mainserver E2E 尚未验收。本文档不构成后续阶段的实施授权。
 
 > **2026-12-13 修订（当前接口以 §3–§5 与本节为准）**：
 > ① 修复 `/login/choose` 只凭请求体 `accountId` 即可给任意账号签会话的越权：改为 `loginTicket`（5 分钟、可重复用于选服），实名使用独立的 `idCardTicket`（5 分钟、原子一次性消费）；两类票据用途隔离，请求体中的额外 `accountId` 按未知字段拒绝。
@@ -21,7 +21,9 @@
 >
 > **离线撤销补充（2026-12-13）**：管理员显式踢人在 `UserManager` 中找不到在线对象时，也会通过进程级共享 `session` 节点按 `si_{userId}` 条件删除当前 `st_/si_`。GM 协议仍保持 `USER_OFFLINE`/`kicked=false`，不把“不在线”改写成“踢下线成功”；本地 Redis 异常会进入 `FAILED` 汇总，继续询问候选 peer，未安装 dispatcher 的批量本地命令也不会因单个用户异常中断。`SessionRevocationTest` 4 条、`UserCallDispatcherTest` 10 条、`AdminHandler_KickOutUserTest` 8 条及 `PeerKickOutOperationTest`、`SourceHygieneTest` 定向通过。**尚未重跑真实 GM→Redis→游戏服拒绝旧 token 的离线 E2E；封号/改密入口也尚未接入。** 本轮 mainserver 全量复测受到工作区另一组并发 Maven 构建写同一 `target` 的干扰（上游出现类缺失/坏 jar），已停止本任务启动的安装进程；不把这次中止记为代码全绿，最近一次无干扰全量结果仍是此前的 1085 条通过、29 跳过、0 失败。
 >
-> **角色列表核对补充（2026-12-16）**：代码中已有 `POST /login/roles`、`user.listRoles` v1 契约及 mainserver 实现，此前“按账号查角色列表未实现”的文档口径已修正。请求只接受 `loginTicket`，额外 `accountId` 由严格 JSON 拒绝；网关从票据取账号并调用默认 account peer（mapping 按 accountId 分片，无需广播）。mainserver 按 `account2zone` 的全部原始 zone mapping 读取，再按 userId 分片批量查 `userdata`，返回 `zoneId/userId/lastLoginTimeMs/dataAvailable`；主体行缺失标 `dataAvailable=false`，账号或原区号不一致则失败，角色上限 256。本次新增 `PeerAccountServiceTest.roleListUsesDefaultAccountOwnerAndSharedCodec` 环回 gRPC 用例，并把 `PeerUserRolesOperation` 的独立口令包装收敛为 `TokenGuard`（新增错口令在请求解码前被拒绝的断言）。验收：`mvn -B -o -pl loginserver -am test` **88 条：85 通过、0 失败、0 错误、3 条真实资源库用例跳过**；`AccountCodecsTest` 17 条、`PeerUserRolesOperationTest` 5 条、`TokenGuardTest` 5 条通过。**未跑真实账号/用户分片库的角色查询，也未跑 HTTP→真实 mainserver 的角色列表 E2E；不代表角色名/职业/等级或按区服过滤已实现。**
+> **角色列表核对与筛选验收（2026-12-17）**：`POST /login/roles` 使用 `loginTicket + roleName? + zoneId?`，额外 `accountId` 由严格 JSON 拒绝；账号只从票据取得。`user.listRoles` 升级为 **v2**：请求带名称/区服条件，应答带可空 `roleName`，v1 明确拒绝，新旧进程必须同批发布，避免旧端忽略筛选条件。mainserver 先按 `account2zone` 与原始 `zoneId` 缩小 mapping，再按 userId 分片批量读 `userdata` 和 `majesty.Nickname`，最后在 Java 中做**区分大小写的名称包含匹配**；`%`、`_` 不是 SQL 通配符。无名称条件时，主体/majesty 缺失的 mapping 仍返回（名称为 null）；带名称条件时缺少名称的行不命中；账号或区号与 mapping 不一致仍响亮失败。角色上限 256，名称条件 UTF-8 ≤72 字节。职业、等级、外观过滤不做。
+>
+> 验收：`server-rpc` 全量 **271 条：263 通过、8 跳过、0 失败/错误**；loginserver 全量 **114 条：111 通过、3 跳过、0 失败/错误**；mainserver 角色/TokenGuard/SQL 表名定向 **15 条通过**。真实 E2E 使用独立 MySQL 5.7（3308）与 Redis（6380）、真实 mainserver（60210）和 Spring Boot 网关（17100），账号 `917001` 的两个合法 userId 分别落在 `user_z17/user_z18`；经真实 `lt_` 票据与 HTTP 验证全量、17 区、名称包含、名称+区服、大小写命中/不命中、字面 `%`、无结果及 `zoneId=-1` 400 共 **9 个场景全部符合预期**，中文角色名往返正确。临时进程与含口令配置已清理。**这是单 mainserver、两个真实用户分片的验收，不是双节点/合服切换 E2E；不包含角色职业、等级或外观数据。**
 
 > **P1 落地记录**：新建 `game-platform/loginserver` 模块（Boot 4.2 / JDK 25，不继承父 pom，同 `gm`），
 > 已交付：会话凭证核心（`SecureRandom` 128 位 token、Redis 存储 `st_`/`si_`、撤销与轮换、TTL）、
@@ -163,18 +165,18 @@ login（新模块：对外 HTTP 网关，Spring Boot 4.2，JDK 25）
 - 处理：票据原子一次性消费 → `account.authIdCard`。
 - 出参：`outcome`、`adult`。
 
-### 4.5 角色列表（2026-12-16 核对补登）
-当前：`POST /login/roles`。
-- 入参：`loginTicket`；不接受 `accountId`，票据无效/过期/用途不符为 401。
-- 处理：从票据取 `accountId`，经 `user.listRoles` 请求**默认 account peer**。mapping 按 `accountId` 分片，因此不需要按区服广播；mainserver 读取该账号全部原始 zone 的 `account2zone`，再按 `userId` 分片批量读取 `userdata`。
-- 出参：`roles[]`，按 `zoneId/userId` 升序，每项含 `zoneId/userId/lastLoginTimeMs/dataAvailable`。`dataAvailable=false` 表示 mapping 对应的主体行缺失、待修复；主体行的账号或原区号与 mapping 不一致时响亮失败。最多 256 条。
-- 边界：这是账号在各原始区服的角色 mapping/摘要，不是角色详情；**尚无角色名、职业、等级、外观、按选定区服过滤或“上次登录区服”标记**。真实分片库与 HTTP→真实 mainserver E2E 未验收。
+### 4.5 角色列表（2026-12-17 补角色名与筛选）
+当前：`POST /login/roles`，RPC 为 `user.listRoles` v2。
+- 入参：`loginTicket`、可选 `roleName`、可选 `zoneId`。不接受 `accountId`；票据无效/过期/用途不符为 401，名称超 72 UTF-8 字节或 `zoneId<0` 为 400。空白名称等价于不筛选，`zoneId=0/缺省` 表示全部原始区服。
+- 处理：从票据取 `accountId`，经 `user.listRoles` 请求**默认 account peer**。mapping 按 `accountId` 分片，因此不需要按区服广播；mainserver 先按原始 `zoneId` 过滤 mapping，再按 `userId` 分片批量读取 `userdata` 与 `majesty.Nickname`，最后做名称**包含、区分大小写**匹配。`%`/`_` 按普通字符处理。
+- 出参：`roles[]`，按 `zoneId/userId` 升序，每项含 `zoneId/userId/lastLoginTimeMs/dataAvailable/roleName`。`roleName` 可为 null（majesty 资料缺失）；`dataAvailable=false` 表示 mapping 对应的 userdata 主体行缺失、待修复；主体行的账号或原区号与 mapping 不一致时响亮失败。最多 256 条。
+- 边界：这是账号在各原始区服的角色 mapping/摘要，不是完整角色详情；**职业、等级、外观过滤明确不做**，也暂无“上次登录区服”标记。2026-12-17 已完成单 mainserver + 两个真实用户分片的 HTTP E2E；生产完整 `majesty` 表由外部迁移链维护。
 
 ### 4.6 当前错误与限制
 - 票据无效/过期/用途不符：401；未知 JSON 字段、非法 JSON、字段超长：400；
 - 区服拒绝：409 + `reason=ZONE_NOT_FOUND/ZONE_CLOSED/ZONE_FULL/ZONE_MIGRATING/ZONE_DISABLED`；
 - 对端/Redis 不可用或内部数据不一致：503；限流：429。
-- **选服 RPC 已支持按目录路由**：资源库模式读取 `zoneunit.NodeId → nodeconfig.PeerHostPort`，并按 `zonemergerecord` 的老区/单元链解析最终 owner；静态模式可用每个 `login.zones[].peer`，未填则沿用默认 account peer。账号解析、角色列表与实名仍走默认 account peer。已知单元缺 peer 返回 503 `ZONE_PEER_UNAVAILABLE`，未登记区号仍交默认 owner 做兼容重定向。**真实双节点登录/合服切换、动态 placement 租约路由未验收。**
+- **选服 RPC 已支持按目录路由**：资源库模式读取 `zoneunit.NodeId → nodeconfig.PeerHostPort`，并按 `zonemergerecord` 的老区/单元链解析最终 owner；静态模式可用每个 `login.zones[].peer`，未填则沿用默认 account peer。账号解析、角色列表（mapping 按 accountId 分片）与实名仍走默认 account peer；角色列表的用户资料由该 owner 按 userId 分片批量读取。已知单元缺 peer 返回 503 `ZONE_PEER_UNAVAILABLE`，未登记区号仍交默认 owner 做兼容重定向。**真实双节点登录/合服切换、动态 placement 租约路由未验收。**
 
 ### 4.7 明确不做
 充值回调、公告、聊天监控、统计、IP 归属地。需要时另建入口或先有 `server-rpc` 契约。
@@ -239,7 +241,7 @@ si_{userId} →  { token }                                     TTL = 24h
 | `account.resolveOrCreate` | 渠道账号 → `accountId`，不存在则建 | 幂等（同一 thirdAccount 只建一次）✅ 已实现 |
 | `account.channelMap` | `(channelId, thirdAccount)` → `accountId` | 只读（已并入 `resolveOrCreate` 的查询路径） |
 | `user.resolveOrCreate` | `(accountId, zoneId)` → `userId`，建号建用户 | 幂等 ✅ 已实现 |
-| `user.listRoles` | `accountId` → 全部原始区服的角色 mapping 与最近登录摘要 | 只读 ✅ 已实现（真实分片库 E2E 待验收） |
+| `user.listRoles` v2 | `(accountId, roleName?, zoneId?)` → 角色名与最近登录摘要 | 只读 ✅ 已实现（真实双分片 + HTTP E2E 已验收；v1 不兼容） |
 | `account.authIdCard` | 写入实名，返回是否成年 | 幂等（已实名直接返回）✅ 已实现 |
 
 原则：网关不配置分片库写账号；写入必须经过状态所有者（`mainserver`），
@@ -270,4 +272,4 @@ si_{userId} →  { token }                                     TTL = 24h
 7. **封号/改密等安全事件撤销**：管理员 GM 踢人已覆盖在线与离线会话：离线时按 `si_{userId}` 条件删除 `st_/si_`，但 GM 仍返回 `USER_OFFLINE`/`kicked=false`，因为“当前不在线”和“已撤销凭证”是两个事实；Redis 故障会进入 `FAILED` 而不是误报离线。封号、改密目前没有对应业务入口，需在这些安全事件发生处显式调用同一撤销能力。配置更新踢人、区服销毁/受控关服与迁移排空是否应撤销 token，需按各自安全与重连语义分别接入，不能笼统复用管理员踢人；迁移分支已保留 token，但双节点切换尚未实测。
 8. **账号/角色恢复的并发窗口**：已用幂等补写处理缺失主体行，但跨库提交没有事务；生产仍需监控“补齐主体行”告警并核对极端并发。
 9. **实名 Name 列兼容**：真实部署前核对 `AES_ENCRYPT(Name)` 的二进制结果与列类型/字符集，必要时另出迁移，不要沿用临时容器的未交付 ALTER。
-10. **完整区服目录与角色展示**：`envId/packageId`、注册上限、维护/标签/可见性、按账号的“上次登录区服”标记仍需新的查询契约。`/login/roles` 已能返回各原始区服的 `zoneId/userId/lastLoginTimeMs/dataAvailable`，但角色名/职业/等级等详情、按区服过滤、真实分片库与 HTTP→mainserver E2E 仍未做。
+10. **完整区服目录与角色展示**：`envId/packageId`、注册上限、维护/标签/可见性、按账号的“上次登录区服”标记仍需新的查询契约。`/login/roles` 已返回 `zoneId/userId/lastLoginTimeMs/dataAvailable/roleName`，并支持角色名包含与原始区服过滤；职业/等级/外观及相应过滤明确不做。真实双分片与单 mainserver HTTP E2E 已于 2026-12-17 完成，双节点/合服切换仍未验收。

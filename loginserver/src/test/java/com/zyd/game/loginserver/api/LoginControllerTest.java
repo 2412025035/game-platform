@@ -378,6 +378,51 @@ class LoginControllerTest {
     }
 
     @Test
+    void rolesPassNameAndZoneFiltersFromVerifiedTicket() throws Exception {
+        String ticket = loginTicket();
+        java.util.List<com.zyd.game.rpc.account.UserRolesRequest> requests = new java.util.ArrayList<>();
+        AccountService rolesService = new AccountService() {
+            @Override
+            public AccountResolveReply resolveOrCreateAccount(String p, int c, String t) {
+                return new AccountResolveReply(ACCOUNT_ID, false, false, false);
+            }
+
+            @Override
+            public UserResolveReply resolveOrCreateUser(UserResolveRequest request) {
+                throw new AssertionError("roles 不应调用选服");
+            }
+
+            @Override
+            public com.zyd.game.rpc.account.UserRolesReply listRoles(
+                    com.zyd.game.rpc.account.UserRolesRequest request) {
+                requests.add(request);
+                return new com.zyd.game.rpc.account.UserRolesReply(java.util.List.of(
+                        new com.zyd.game.rpc.account.UserRoleSummary(17, USER_ID, 1234L, true, "Cloud云长")));
+            }
+        };
+
+        mvc(rolesService, properties).perform(post("/login/roles").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"loginTicket\":\"" + ticket
+                                + "\",\"roleName\":\" 云长 \",\"zoneId\":17}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.roles.length()").value(1))
+                .andExpect(jsonPath("$.roles[0].roleName").value("Cloud云长"));
+
+        assertEquals(1, requests.size());
+        assertEquals(ACCOUNT_ID, requests.get(0).accountId());
+        assertEquals("云长", requests.get(0).roleName());
+        assertEquals(17, requests.get(0).zoneId());
+
+        mvc(rolesService, properties).perform(post("/login/roles").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"loginTicket\":\"" + ticket + "\",\"zoneId\":-1}"))
+                .andExpect(status().isBadRequest());
+        mvc(rolesService, properties).perform(post("/login/roles").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"loginTicket\":\"" + ticket
+                                + "\",\"roleName\":\"角角角角角角角角角角角角角角角角角角角角角角角角角\"}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
     void roleServiceFailureIs503() throws Exception {
         String ticket = loginTicket();
         AccountService broken = new AccountService() {

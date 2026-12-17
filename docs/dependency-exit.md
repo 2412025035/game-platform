@@ -287,8 +287,14 @@ GM 命令表 13 条（`ClientEntryPointsTest` 覆盖）；探针 `print_info` �
   且那 1 红是 `PackageInfoCoverageTest` 指着 `com.zyd.game.gameserver.user.account`（2026-12-11 另一个任务
   新增的包缺 `package-info.java`），与本次改动无关 —— 本次只动了 `config` 包，该包已有 `package-info`。
 
-**仍未做**：没有任何指标后端（Prometheus / Micrometer）—— 出口仍是「进程内聚合 + GM 通道」，
-接采集端时只改 `EngineCounterSink`，调用点不动（键名与时机已定好口径）。
+**后续更新（2026-12-17）：Prometheus 出口已落地**。主服引入 Micrometer 1.18.0 +
+`micrometer-registry-prometheus`，配置 `metrics.port` 后由 JDK HttpServer 暴露 `GET /metrics`
+（默认关闭、默认绑 `127.0.0.1`）。`EngineCounterSink` / `RpcMetrics` 保留原采集面与 GM 输出，
+由 `LegacySeriesBridge` 在抓取时映射为带标签指标；`EngineMetrics` 由新的
+`MicrometerEngineMetrics` 接入生产（此前只有 demo/探针实现），配置缓存轮数也直接暴露。
+配置与指标清单见 `mainserver/docs/own-engine-deployment.md` §4.8，施工计划见
+`.trae/documents/prometheus-metrics_plan.md`。**仍未做**：Prometheus/Grafana 的部署、
+看板、告警规则与服务发现；指标出口本身已不再是空白。
 
 **补记：`reload_proto` 不需要往 `AdminSupport` 加方法（2026-11-20 更正一条旧结论）**
 GM 工具发的是**引擎 admin 通道**（`AdminRequest`），而 `reload_proto` 由

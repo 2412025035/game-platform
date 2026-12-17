@@ -13,6 +13,8 @@ import com.zyd.game.engine.api.ServerContext;
 import com.zyd.game.engine.api.extension.request.pb.ListenCmdPbRequest;
 import com.zyd.game.engine.api.session.Session;
 import com.zyd.game.gameserver.log.MainLogger;
+import com.zyd.game.risk.CommandClass;
+import com.zyd.game.risk.CommandType;
 import com.zyd.game.gameserver.module.activity.config.ActivityConfigCaches;
 import com.zyd.game.gameserver.module.activity.config.GameplayConfigCache;
 import com.zyd.game.gameserver.util.MessageUtil;
@@ -59,6 +61,7 @@ import com.zyd.game.protobuf.support.Message;
  * 同一会话不会并发进入；不同会话可以并发。本类无状态（只持 {@link ServerContext}），
  * 读的是 {@link GameplayConfigCache} 的 {@code volatile} 快照。
  */
+@CommandClass(CommandType.READ)
 public final class ConfigHandshakeListeners {
 
     /** 自有 cmd：外部映射里 {@code 90_*} 前缀一条都没有（实测），属于本工程自留段。 */

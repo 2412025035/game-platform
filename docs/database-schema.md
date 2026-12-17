@@ -112,7 +112,8 @@ DDL 全部在 `game-platform/db/schema/` 下；这里只记「哪张表、干什
 
 | 表 | 用途 | 谁在用 | DDL 出处 |
 |---|---|---|---|
-| `userdata` | 用户主表（`LatestLoginTime`/`LatestLogoutTime`/`LatestDeviceInfo`/`AddictionSeconds`/`IsAssistAccount`/`IdCard`/`SdkUserId`） | `UserDAO` | `20200220_184517` + `20201029_143500` + `20210424_195322` + `20211019_150724` + `20260511_183107` |
+| `userdata` | 用户主表（`LatestLoginTime`/`LatestLogoutTime`/`LatestDeviceInfo`/`AddictionSeconds`/`IsAssistAccount`/`IdCard`/`SdkUserId`）；按 `userId` 路由到 `user_z<原始区号>` | `UserDAO` | `20200220_184517` + `20201029_143500` + `20210424_195322` + `20211019_150724` + `20260511_183107` |
+| `majesty` | 角色主体资料；`user.listRoles` 只批量读 `UserId/Nickname` 做角色名展示与包含筛选。与 `userdata` 同属 `user_z<原始区号>`，不是账号渠道昵称 `ThirdUserName` | `UserDAO.selectRoleNames` / `PeerUserRolesOperation` | 外部 `20200806_160855`；本地最小列集见 `schema/90-external/user.schema.sql`，生产完整表由外部迁移链维护 |
 | `useronlinerecord` | 每天每用户在线秒数（注销时累加） | `UserOnlineRecordDAO` | `20200220_184517` + `20220424_175901`（`armyId`） |
 | `userloginrecord` | 登录记录位图（按 `LoginIndex` 分片，位或累加） | `UserLoginRecordDAO` | `20200220_184517` |
 | `userplaystate` | 玩家的游玩状态（防沉迷时长 / 限时活动）；登录校验会读 | `OwnerPlayStates` / `UserData` | `20200220_184517` |

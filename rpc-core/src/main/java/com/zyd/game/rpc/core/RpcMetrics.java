@@ -85,4 +85,15 @@ public final class RpcMetrics {
     public int seriesCount() {
         return series.size();
     }
+
+    /**
+     * 读取单条序列的当前值；不存在时返回 {@code 0}。
+     *
+     * <p>供 mainserver 的 Prometheus 桥接以 {@code FunctionCounter} 直接绑定累计值；
+     * 与 {@code EngineCounterSink#value} 同一用途，避免抓取时复制后重复累加。
+     */
+    public long value(String seriesName) {
+        AtomicLong counter = series.get(seriesName);
+        return counter == null ? 0L : counter.get();
+    }
 }

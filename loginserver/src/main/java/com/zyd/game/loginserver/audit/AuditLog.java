@@ -80,4 +80,13 @@ public final class AuditLog {
     public void ticketInvalid(String client, String purpose, String action) {
         LOG.info("action={} client={} ticketPurpose={} outcome=invalid_ticket", action, client, purpose);
     }
+
+    /**
+     * 设备档案已记录。只记数量与是否新关联，<b>不记设备 id</b>：
+     * 它是可关联到具体玩家的标识，排查时按 accountId 反查即可。
+     */
+    public void deviceProfiled(String client, long accountId, boolean newPair, long accountCount) {
+        LOG.info("action=device.profile client={} accountId={} newPair={} accountCount={} outcome=ok",
+                client, accountId, newPair, accountCount);
+    }
 }

@@ -1,5 +1,7 @@
 package com.zyd.game.gameserver;
 
+import com.zyd.game.gameserver.monitor.MetricsRuntime;
+
 /**
  * <b>自有引擎</b>（{@code game-platform/engine}）的生命周期适配器：把 {@link InfrastructureBootstrap}
  * 接到 {@code com.zyd.game.engine.api.observer.ServerObserver} 的链内钩子上。
@@ -40,6 +42,11 @@ public class EngineServerObserver extends com.zyd.game.engine.api.observer.Serve
 
     @Override
     public void onServerDestroy() {
-        bootstrap.destroy();
+        try {
+            bootstrap.destroy();
+        } finally {
+            // 指标出口最后关闭：销毁过程中若还有关闭回调，仍能被采集到。
+            MetricsRuntime.closeCurrent();
+        }
     }
 }

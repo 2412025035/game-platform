@@ -1,5 +1,6 @@
 package com.zyd.game.engine.extension.request;
 
+import com.zyd.game.engine.api.extension.request.CmdRequestGuard;
 import com.zyd.game.engine.api.extension.request.CmdRequestListener;
 import com.zyd.game.engine.api.extension.request.CmdRequestType;
 import com.zyd.game.engine.api.extension.request.pb.ListenCmdPbRequest;
@@ -63,8 +64,22 @@ public class CmdRequestDispatcher {
 	 */
 	private final ReentrantLock listenerRegistrationLock = new ReentrantLock();
 
+	/**
+	 * 分发前的守卫（风控等）。默认放行；由组合根在启动期安装。
+	 * <p>
+	 * volatile：安装发生在启动线程，读取发生在 actor 串行上下文。
+	 */
+	private volatile CmdRequestGuard guard = CmdRequestGuard.ALLOW_ALL;
+
 	public CmdRequestDispatcher(CmdRequestType focusOnType) {
 		this.focusOnType = focusOnType;
+	}
+
+	/**
+	 * 安装请求守卫（启动期一次）。传入 {@code null} 恢复默认放行。
+	 */
+	public void setGuard(CmdRequestGuard guard) {
+		this.guard = guard == null ? CmdRequestGuard.ALLOW_ALL : guard;
 	}
 
 	public void addListeners(Object instance) {
@@ -130,6 +145,13 @@ public class CmdRequestDispatcher {
 
 	public void dispatch(CmdRequest request, Session recipient, int inByteNum) {
 		Object cmd = request.getCmd();
+		// 守卫在查表之前：它要能拦下「不存在的 cmd」以外的策略性拒绝（风控/封禁），
+		// 且必须是快路径（实现不得做 IO）。默认实现放行，无守卫时行为不变。
+		if (!guard.allow(request, recipient)) {
+			EngineLogger.defaultLog.debug("<CmdRequestDispatcher> request rejected by guard. type={}, cmd={}, sessionId={}",
+					focusOnType, cmd, recipient == null ? null : recipient.getSessionIdKey());
+			return;
+		}
 		CmdRequestListener listener = cmd_CmdRequestListener.get(cmd);
 		if (listener == null) {
 			EngineLogger.defaultLog.warn("<CmdRequestDispatcher> Can't find CmdRequestListener, while cmd is {}", cmd);

@@ -659,6 +659,80 @@ nodeId=zone-1
 **不启用就不写**：这些键都没有默认值，缺键 = 模块不启用（与「不配 = 不提供」的既有口径一致）。
 配了就必须有效：值非法会让对应模块在启动期失败并指名键名。
 
+### 4.8 Prometheus 指标出口（可选，2026-12-17）
+
+主服可以直接被 Prometheus 抓取，**不是** Spring Boot Actuator：进程内置一个只服务
+`GET /metrics` 的 JDK HTTP 服务，输出 Prometheus 文本（Micrometer 1.18.0 +
+`micrometer-registry-prometheus`）。
+
+默认**关闭**。两种等价配置方式（`-D` 优先于 XML）：
+
+| 配置 | `-D` | `msConfig.xml` 键 |
+|---|---|---|
+| 端口（必填才启用；`0` = 系统分配，仅测试） | `com.zyd.game.metrics.port` | `MetricsPort` |
+| 绑定地址（默认 `127.0.0.1`） | `com.zyd.game.metrics.bindAddress` | `MetricsBindAddress` |
+
+XML 示例：
+
+```xml
+<KeyValueBatch>
+  <MetricsPort>9100</MetricsPort>
+  <!-- 只在需要跨机抓取时改成内网地址，并用防火墙限定来源 -->
+  <MetricsBindAddress>127.0.0.1</MetricsBindAddress>
+</KeyValueBatch>
+```
+
+启动成功日志：
+
+```
+<MetricsRuntime> Prometheus 指标出口已启动：http://127.0.0.1:9100/metrics（…）
+```
+
+抓取示例：
+
+```powershell
+Invoke-WebRequest -UseBasicParsing http://127.0.0.1:9100/metrics
+```
+
+**安全红线**：该端点没有鉴权，会暴露在线会话、调度作业、RPC 方法与内部配置刷新情况。
+默认只绑回环地址；跨机抓取时绑**内网网卡**，用安全组/防火墙只允许 Prometheus 来源，
+**绝不能直接暴露公网**。同一台机器多开主服时，每个进程必须用不同端口。
+
+主要指标（完整命名以代码 `monitor/LegacySeriesBridge.java` 与
+`MicrometerEngineMetrics.java` 为准）：
+
+| 指标 | 用途 |
+|---|---|
+| `game_engine_sessions_active` | 当前活跃会话（Gauge；持续为负说明开关路径不平衡） |
+| `game_engine_inbound_frames_total{msg_type}` / `..._bytes_total` | 入站帧与流量 |
+| `game_engine_request_duration_seconds{msg_type,success}` | 请求分发耗时（count/sum，不含异步业务执行） |
+| `game_engine_requests_rejected_total` | 背压拒绝；非 0 先查会话邮箱额度与下游变慢 |
+| `game_engine_compressed_frames_total{result}` | 压缩帧接受/拒绝；拒绝非 0 说明对端实现有问题 |
+| `game_engine_cleartext_cmdpb_requests_total` | 未压缩 CmdPb 请求，用于看客户端升级率 |
+| `game_scheduler_submitted_total{job}` / `..._finished_total` | 各作业提交/完成速率与堆积 |
+| `game_scheduler_running_seconds_total` / `..._async_delay_seconds_total` | 调度耗时与异步延迟 |
+| `game_rpc_calls_total{service,method}` / `game_rpc_call_failures_total{status}` | 跨进程调用量与失败状态码 |
+| `game_config_reload_rounds_total{cache}` | 配置刷新轮数；长期不涨 = 周期任务停了 |
+| `game_config_reload_failures_total{cache}` | 配置刷新累计失败（直接读缓存） |
+| `jvm_memory_used_bytes` / `jvm_gc_*` / `jvm_threads_live_threads` | JVM 标准指标 |
+
+**怎么确认不是「端点活着但没数据」**：登录/心跳后 `game_engine_inbound_frames_total`
+与 `game_engine_request_duration_seconds_count` 应增长；`reload_config` 后
+`game_config_reload_rounds_total{cache="common"}` 应增加。GM `print_info` 的
+`counters.*` / `rpc.*` 行保持原样，可与 Prometheus 读数交叉核对。
+
+Prometheus 抓取配置示例（每台主服一个 target）：
+
+```yaml
+scrape_configs:
+  - job_name: game-server
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["10.0.0.11:9100", "10.0.0.12:9100"]
+```
+
+本次只交付端点与指标；Grafana 看板、告警规则与服务发现属于后续部署工作。
+
 ## 5. 启动与判据
 
 **用 `mainserver/src/main/dist/mainserver.bat`（Linux 用 `mainserver.sh`）启动**，它把下面那串
@@ -809,7 +883,7 @@ classpath 用
 | 适配器 | 删 `compat/LegacySessions` / `LegacySessionAdapter` / `LegacyIdentifierAdapter` / `LegacySessionCloser` / `LegacyPbResponseSender` / `LegacyAdminSupport` |
 | 会话身份 | `User` 不再 `extends` 外部引擎的 `SessionIdentifier`（只留 `engine-api` 那一种）；`UserImpl` 删掉外部 `login(Session,...)` 重载与 `UserSessionIdentifier` 的外部分支；`UserConst` / `SimpleUserWithProp` / `ProbeSessionUser` 同步 |
 | 工具 | 自有 `util/CopyAndClearList`（`ReentrantLock` + 取走即清空 + 收缩），取代旧引擎的同名工具；用例 6 条，**敏感性已确认**（去掉清空 → 4 条红） |
-| 计数出口 | `monitor/EngineCounterSink` 不再转发引擎监控门面：当前无外部指标后端，改为「一次 INFO 说明 + 调用点不变」，接后端时只改这一个类 |
+| 计数出口 | `monitor/EngineCounterSink` 不再转发引擎监控门面：2026-11-19 起先改为进程内聚合 + GM `print_info`；**2026-12-17 起新增可选 Prometheus 出口**（见 §4.8），GM 格式不变 |
 
 判据：`mainserver/src/main/java` 对旧引擎的 import **0 行**、`dependency:tree` 里 **0 条外部引擎构件**、
 `mainserver` **323 / 0 / 3 跳过**、全聚合 14 模块 BUILD SUCCESS（含 doclint）。

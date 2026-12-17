@@ -6,10 +6,17 @@
  * 外部监控栈（{@code MonitorSingletonHolder} / {@code KuMonitorFacade}）已于 2026-11-19 退出，
  * 「有没有装配」这个问题不再存在 —— 本工程只有自有计数出口。
  *
- * <p><b>读数出口（2026-11-23 起）</b>：计数在进程内按「键路径」聚合，由 GM {@code print_info}
- * 的 {@code counters.*} 行读取（{@code counters.seriesCount} + 每序列一行 + 丢弃过时的
- * {@code counters.dropped}）。这就是当前的指标后端；接外部后端时只改 {@link EngineCounterSink}，
- * 调用点不动。序列数有上限（默认 256），作业类型被拼成无限多时不会变成内存泄漏。
+ * <p><b>两个读数出口（2026-12-17 起）</b>：
+ * <ul>
+ *   <li>GM {@code print_info} 的 {@code counters.*} 行：进程内键路径聚合，格式保持不变；</li>
+ *   <li>Prometheus：配置 {@code metrics.port} 后由 {@link MetricsHttpServer} 暴露
+ *       {@code GET /metrics}。{@link LegacySeriesBridge} 在抓取前把自有键路径映射成
+ *       带标签的 Micrometer 指标；{@link MicrometerEngineMetrics} 把 {@code EngineMetrics}
+ *       的帧/会话/压缩回调接入同一 registry；{@link MetricsRuntime} 统一持有生命周期。</li>
+ * </ul>
+ * 未配置端口时 Prometheus 出口完全不启动，行为与只有 GM 通道时一致。
+ * 序列数有上限（默认 256），作业类型被拼成无限多时不会变成内存泄漏；
+ * Prometheus 标签同样禁止使用用户/请求级唯一值。
  *
  * <p><b>依赖方向</b>（实测）：依赖 {@code log}。
  *

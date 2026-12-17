@@ -62,12 +62,36 @@ public class LoginCoreConfig {
     }
 
     @Bean
-    public com.zyd.game.loginserver.ratelimit.RateLimiter rateLimiter(LoginProperties properties) {
-        return new com.zyd.game.loginserver.ratelimit.RateLimiter(properties.rateLimit(), System::nanoTime);
+    public com.zyd.game.loginserver.ratelimit.RateLimiter rateLimiter(
+            LoginProperties properties,
+            @org.springframework.beans.factory.annotation.Qualifier("sessionRedisNode")
+            RedisNode sessionRedisNode) {
+        LoginProperties.RateLimit rateLimit = properties.rateLimit();
+        com.zyd.game.loginserver.ratelimit.RateLimitService shared = null;
+        if (rateLimit.sharedEnabled()) {
+            // 共享计数复用会话 Redis：登录网关已经依赖它，不引入第二个存储。
+            shared = new com.zyd.game.loginserver.ratelimit.RateLimitService(
+                    new com.zyd.game.loginserver.ratelimit.RedisSharedCounter(sessionRedisNode),
+                    rateLimit.sharedWindowSeconds(), rateLimit.sharedSoftLimit(), rateLimit.sharedHardLimit());
+        }
+        return new com.zyd.game.loginserver.ratelimit.RateLimiter(rateLimit, System::nanoTime, shared);
     }
 
     @Bean
     public com.zyd.game.loginserver.audit.AuditLog auditLog() {
         return new com.zyd.game.loginserver.audit.AuditLog();
+    }
+
+    /**
+     * 设备档案记录器：指纹是纯计算，档案写会话 Redis（与限流计数同一处，多实例共享）。
+     * 登录入口对它 fail-open：存储抖动只影响分析，不影响登录。
+     */
+    @Bean
+    public com.zyd.game.loginserver.device.DeviceProfileRecorder deviceProfileRecorder(
+            @org.springframework.beans.factory.annotation.Qualifier("sessionRedisNode")
+            RedisNode sessionRedisNode) {
+        return new com.zyd.game.loginserver.device.DeviceProfileRecorder(
+                new com.zyd.game.loginserver.device.DeviceFingerprintService(),
+                new com.zyd.game.loginserver.device.RedisDeviceRegistry(sessionRedisNode));
     }
 }

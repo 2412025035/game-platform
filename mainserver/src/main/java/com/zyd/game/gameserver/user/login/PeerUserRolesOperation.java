@@ -19,7 +19,7 @@ import com.zyd.game.rpc.peer.PeerCallHandler;
 import com.zyd.game.rpc.peer.PeerCallRejectedException;
 import com.zyd.game.rpc.peer.contract.PeerBindings;
 
-/** {@code user.listRoles}：从账号分片读全部 mapping，再按 userId 分片批量读角色摘要。 */
+/** {@code user.listRoles}：从账号分片读 mapping，再按 userId 分片批量读角色摘要与名称。 */
 public final class PeerUserRolesOperation {
 
     public static final String OPERATION = AccountCalls.OPERATION_USER_ROLES;
@@ -49,45 +49,69 @@ public final class PeerUserRolesOperation {
         List<UserData> load(List<Long> userIds);
     }
 
+    @FunctionalInterface
+    interface RoleNameLoader {
+        Map<Long, String> load(List<Long> userIds);
+    }
+
     static final class ResolveService implements UserRolesContract {
 
         private final MappingLoader mappingLoader;
         private final UserDataLoader userDataLoader;
+        private final RoleNameLoader roleNameLoader;
 
         ResolveService() {
             this(AccountDAO::selectAllZoneIdUserIdByAccount,
-                    ids -> UserDAO.selectUserDatas(UserDAO.userDataCatalog(), ids));
+                    ids -> UserDAO.selectUserDatas(UserDAO.userDataCatalog(), ids),
+                    ids -> UserDAO.selectRoleNames(UserDAO.userDataCatalog(), ids));
         }
 
         ResolveService(MappingLoader mappingLoader, UserDataLoader userDataLoader) {
+            this(mappingLoader, userDataLoader, ids -> Map.of());
+        }
+
+        ResolveService(MappingLoader mappingLoader, UserDataLoader userDataLoader,
+                       RoleNameLoader roleNameLoader) {
             this.mappingLoader = mappingLoader;
             this.userDataLoader = userDataLoader;
+            this.roleNameLoader = roleNameLoader;
         }
 
         @Override
-        public UserRolesReply listRoles(UserRolesRequest request) {
-            if (request == null || request.accountId() <= 0) {
+        public UserRolesReply listRoles(UserRolesRequest originalRequest) {
+            if (originalRequest == null || originalRequest.accountId() <= 0) {
                 throw new PeerCallRejectedException("BAD_REQUEST", "角色查询缺少合法 accountId");
             }
+            UserRolesRequest request = originalRequest.normalized();
             List<AccountDAO.ZoneIdUserId> mappings = mappingLoader.load(request.accountId());
             if (mappings.size() > UserRolesReply.MAX_ROLES) {
                 throw new IllegalStateException("账号角色映射超过上限：accountId=" + request.accountId()
                         + " count=" + mappings.size());
             }
-            if (mappings.isEmpty()) {
+            List<AccountDAO.ZoneIdUserId> selected = new ArrayList<>(mappings.size());
+            for (AccountDAO.ZoneIdUserId mapping : mappings) {
+                if (!request.hasZoneFilter() || mapping.zoneId == request.zoneId()) {
+                    selected.add(mapping);
+                }
+            }
+            if (selected.isEmpty()) {
                 return new UserRolesReply(List.of());
             }
-            List<Long> userIds = mappings.stream().map(mapping -> mapping.userId).distinct().toList();
+            List<Long> userIds = selected.stream().map(mapping -> mapping.userId).distinct().toList();
             Map<Long, UserData> dataByUser = new HashMap<>();
             for (UserData data : userDataLoader.load(userIds)) {
                 dataByUser.put(data.getUserId(), data);
             }
+            Map<Long, String> names = roleNameLoader.load(userIds);
 
-            List<UserRoleSummary> roles = new ArrayList<>(mappings.size());
-            for (AccountDAO.ZoneIdUserId mapping : mappings) {
+            List<UserRoleSummary> roles = new ArrayList<>(selected.size());
+            for (AccountDAO.ZoneIdUserId mapping : selected) {
                 UserData data = dataByUser.get(mapping.userId);
+                String roleName = names.get(mapping.userId);
                 if (data == null) {
-                    roles.add(new UserRoleSummary(mapping.zoneId, mapping.userId, 0L, false));
+                    if (!request.hasNameFilter() || roleName != null && roleName.contains(request.roleName())) {
+                        roles.add(new UserRoleSummary(mapping.zoneId, mapping.userId, 0L, false, roleName));
+                    }
                     continue;
                 }
                 if (data.getAccountId() != request.accountId() || data.getZoneId() != mapping.zoneId) {
@@ -95,8 +119,12 @@ public final class PeerUserRolesOperation {
                             + " mappingAccount=" + request.accountId() + " dataAccount=" + data.getAccountId()
                             + " mappingZone=" + mapping.zoneId + " dataZone=" + data.getZoneId());
                 }
+                if (request.hasNameFilter()
+                        && (roleName == null || !roleName.contains(request.roleName()))) {
+                    continue;
+                }
                 long lastLogin = data.getLatestLoginTime() == null ? 0L : data.getLatestLoginTime().getTime();
-                roles.add(new UserRoleSummary(mapping.zoneId, mapping.userId, lastLogin, true));
+                roles.add(new UserRoleSummary(mapping.zoneId, mapping.userId, lastLogin, true, roleName));
             }
             return new UserRolesReply(roles);
         }

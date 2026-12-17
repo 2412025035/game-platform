@@ -20,6 +20,13 @@ Thumbs.db
 *.log
 hs_err_pid*.log
 
+# 风控信号 outbox 溢出段（默认已改到运行时目录；旧配置/手工覆盖时兜底）
+risk-outbox/
+
+# 物品 outbox 溢出段与关服兜底文件（默认已改到运行时目录；旧配置/手工覆盖时兜底）
+item-outbox/
+item-flush-spill.jsonl
+
 # 导表产物写在 platform/common_conf/（与描述符目录 platform/export/ 同级），
 # 随仓库提交：服务端读的就是这一份，重导一次逐字节相同（sha256 不变）。
 # 旧规则 config/out/ 已随 2026-11-29 的目录调整移除。

@@ -22,6 +22,7 @@ public class UserDAO {
 	private static final String insertUserDataIgnore = "INSERT IGNORE INTO userdata(UserId,AccountId,ZoneId,RegisterTime)VALUES(?,?,?,NOW())";
 	private static final String selectUserData = "SELECT * FROM userdata WHERE UserId=?";
 	private static final String selectUserDatas = "SELECT * FROM userdata WHERE UserId in (%s)";
+	private static final String selectRoleNames = "SELECT UserId, Nickname FROM majesty WHERE UserId in (%s)";
 	private static final String updateUserData = "UPDATE userdata SET LatestLoginTime=?,LatestLogoutTime=?,LatestDeviceInfo=?,AddictionSeconds=?,IsAssistAccount=? WHERE UserId=?";
 	private static final String selectAllUserIds = "SELECT UserId FROM userdata";
 	private static final String selectLatestLoginUserIdsV1 = "SELECT UserId From userdata WHERE LatestLoginTime>=? and userId in (%s)";
@@ -87,6 +88,34 @@ public class UserDAO {
 			String sql = String.format(selectUserDatas, userIds);
 			result.addAll(router.databaseFor(entry.getKey())
 					.query(sql, rs -> UserData.builder.convert(rs)));
+		}
+		return result;
+	}
+
+	/**
+	 * 按 userId 分片批量读取角色名。majesty 与 userdata 同属玩家库，不能只查第一个分片。
+	 * 返回 Map 而不是实体：登录角色列表只需要 Nickname，不应加载整份角色养成数据。
+	 */
+	public static Map<Long, String> selectRoleNames(UserShardRouter router, List<Long> userIdList) {
+		if (Collects.isEmpty(userIdList)) {
+			return Collections.emptyMap();
+		}
+		Map<String, List<Long>> byTarget = new LinkedHashMap<String, List<Long>>();
+		for (Long userId : userIdList) {
+			if (userId != null) {
+				byTarget.computeIfAbsent(router.targetOf(userId), ignored -> new ArrayList<Long>()).add(userId);
+			}
+		}
+		Map<Long, String> result = new LinkedHashMap<Long, String>();
+		for (Map.Entry<String, List<Long>> entry : byTarget.entrySet()) {
+			String userIds = Strings.join(entry.getValue(), ",");
+			String sql = String.format(selectRoleNames, userIds);
+			List<Map.Entry<Long, String>> names = router.databaseFor(entry.getKey()).query(sql,
+					rs -> new java.util.AbstractMap.SimpleImmutableEntry<Long, String>(
+							rs.getLong("UserId"), rs.getString("Nickname")));
+			for (Map.Entry<Long, String> name : names) {
+				result.put(name.getKey(), name.getValue());
+			}
 		}
 		return result;
 	}

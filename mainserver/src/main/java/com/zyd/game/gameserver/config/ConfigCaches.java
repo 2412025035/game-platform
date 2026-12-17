@@ -212,6 +212,46 @@ public final class ConfigCaches {
     }
 
     /**
+     * 两个配置缓存的累计刷新轮数（Prometheus 桥接用）。
+     *
+     * <p>未初始化时返回 {@code 0} 而不是抛：指标抓取可能发生在配置链起来之前的启动窗口，
+     * 那时 {@code /metrics} 仍应能返回 JVM 与引擎指标。轮数只增不减；配了周期刷新后
+     * 长时间不增长说明调度任务停了（对应 {@code dependency-exit.md} §6.5 的可观测性判据）。
+     */
+    public static long reloadRounds(String cache) {
+        ConfigCaches current = instance;
+        if (current == null) {
+            return 0L;
+        }
+        if ("common".equals(cache)) {
+            return current.common.getReloadCount();
+        }
+        if ("packageState".equals(cache)) {
+            return current.packageState.getReloadCount();
+        }
+        throw new IllegalArgumentException("未知配置缓存名：" + cache);
+    }
+
+    /**
+     * 两个配置缓存的累计刷新失败数（Prometheus 桥接用）；未初始化时返回 {@code 0}。
+     * 与 {@link ReloadFailureReporter} 推给 {@code EngineCounterSink} 的增量不同，
+     * 这里直接暴露缓存自己的累计值，服务重启后归零。
+     */
+    public static long reloadFailures(String cache) {
+        ConfigCaches current = instance;
+        if (current == null) {
+            return 0L;
+        }
+        if ("common".equals(cache)) {
+            return current.common.getReloadFailureCount();
+        }
+        if ("packageState".equals(cache)) {
+            return current.packageState.getReloadFailureCount();
+        }
+        throw new IllegalArgumentException("未知配置缓存名：" + cache);
+    }
+
+    /**
      * 本进程真·游戏服配置的指纹段（{@code common=… packageState=…}）。
      *
      * <p><b>为什么只出这一段</b>：玩法配置那一段由活动模块的

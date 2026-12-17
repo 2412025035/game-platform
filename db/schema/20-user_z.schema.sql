@@ -1,7 +1,7 @@
 -- =====================================================================
 -- 玩家分片库（user_z<originZoneId>）的最终结构
 --
--- 这里放的是**按 userId 归属的玩家数据**：物品（余额 / 流水 / 命令记录）与邮箱。
+-- 这里放的是**按 userId 归属的玩家数据**：物品（余额 / 流水 / 命令记录）、邮箱与风控信号。
 -- 它们必须和玩家在同一个库里，理由：
 --   1) 玩家登录 / 领奖只连一个库；跨库协调（物品在 A 库、邮件在 B 库）只会制造
 --      「两边日志都正常、数据对不上」的问题；
@@ -360,3 +360,41 @@ SET @has_ledger_remainder := (SELECT COUNT(*) FROM information_schema.COLUMNS
 SET @ddl := IF(@has_ledger_remainder = 0,
   'ALTER TABLE `user_item_ledger` ADD COLUMN `Remainder` BIGINT NOT NULL DEFAULT 0 COMMENT ''折算余数（凑不满一份，按截断丢弃）''', 'DO 0');
 PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+-- ---------------------------------------------------------------------------
+-- 风控行为信号（2026-12-16）
+--
+-- 一条 = 「谁、何时、哪条指令、间隔多少、结论如何」，不记业务内容（物品、坐标、
+-- 聊天、完整 payload 一律不进来）。脚本识别看的是间隔分布与被拦次数，不是内容；
+-- 内容进来只会让量级爆炸，也有隐私与合规风险。
+--
+-- 为什么在玩家分片库：信号的主键第一个字段是 UserId，查询永远按玩家（「这个人
+-- 最近做了什么」），与物品 / 邮箱同一条路由。放全局库就要把 userId 当普通列，
+-- 分区与归档都得另建一套。
+--
+-- 主键 (UserId, ServerTsMs, Seq, Cmd)：采集点自然给出、同一毫秒内不会撞，
+-- 所以重试与 outbox 回放命中同一个键就变成空操作（写入 ON DUPLICATE KEY UPDATE）。
+-- 不用自增主键：那会让回放把一次操作记成两次，间隔分布被污染。
+--
+-- IntervalMs：与上一条同 (UserId, Cmd) 的间隔；-1 = 本进程内首条。
+--   脚本的特征是「间隔太规律」，这一个字段就能支撑大部分规则。
+--
+-- ResultCode：ALLOWED / GATE_REJECTED / THROTTLED / WHITELISTED。
+--
+-- 清理：只按时间清（Idx_ServerTs），由离线 CLI 批量删除；明细保留期比聚合短。
+-- 写方：mainserver 的 com.zyd.game.gameserver.risk.RiskSignalJournalSink（APPEND_ONLY，
+--   有界队列 + 本地 outbox + 定时批量写，绝不阻塞玩家请求）。
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `risk_signal_log` (
+  `UserId`       BIGINT      NOT NULL COMMENT '玩家 id（分片键；主键第一部分）',
+  `ServerTsMs`   BIGINT      NOT NULL COMMENT '服务端时刻（毫秒）',
+  `Seq`          BIGINT      NOT NULL COMMENT '该 (UserId, Cmd) 在本进程内的序号（从 1 起）',
+  `Cmd`          VARCHAR(32) NOT NULL COMMENT '指令字',
+  `AccountId`    BIGINT      NOT NULL DEFAULT 0 COMMENT '账号 id；0 = 采集时拿不到（不为它查库）',
+  `CommandType`  VARCHAR(16) NOT NULL DEFAULT '' COMMENT '指令粗分类（CommandType）；空串 = 未分类',
+  `IntervalMs`   BIGINT      NOT NULL DEFAULT -1 COMMENT '与上一条同 (UserId, Cmd) 的间隔；-1 = 首条',
+  `ResultCode`   VARCHAR(16) NOT NULL COMMENT 'ALLOWED / GATE_REJECTED / THROTTLED / WHITELISTED',
+  PRIMARY KEY (`UserId`, `ServerTsMs`, `Seq`, `Cmd`),
+  KEY `Idx_ServerTs` (`ServerTsMs`),
+  KEY `Idx_User_Time` (`UserId`, `ServerTsMs`),
+  KEY `Idx_Cmd_Time` (`Cmd`, `ServerTsMs`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='风控行为信号（只追加；按时间清理）';

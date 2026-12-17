@@ -22,8 +22,9 @@ import java.util.concurrent.atomic.AtomicLong;
  *   counters.SchedulerStatus|main|DailyJob|SubmitTaskNum:3
  *   counters.dropped:0        （只在丢弃过时出现）
  * </pre>
- * 这就是当前的「指标后端」：**GM 通道**。接 Micrometer / Prometheus / 自有上报时只改本类，
- * 调用点（{@code SchedulerJobMonitor} 的四个计数）不用动 —— 键名与调用时机是已经定好的口径。
+ * GM 通道。2026-12-17 起新增 Prometheus 出口：{@link LegacySeriesBridge} 在抓取前把这里的
+ * 键路径映射为带标签的 Micrometer 指标，调用点（{@code SchedulerJobMonitor} 的四个计数）
+ * 不用动，GM 输出格式也不变。键名与调用时机是已经定好的口径，改名会同时影响两条读数路径。
  *
  * <h2>三条必须知道的行为</h2>
  * <ul>
@@ -113,8 +114,8 @@ public final class EngineCounterSink {
             counter.addAndGet(increment);
             if (noticed.compareAndSet(false, true)) {
                 MainLogger.defaultLog.info("<EngineCounterSink> 计数器已接通调用点并在进程内聚合；"
-                        + "用 GM print_info 的 counters.* 行读取（当前没有外部指标后端）。"
-                        + "首个键路径：{}", name);
+                        + "用 GM print_info 的 counters.* 行读取；配置 metrics.port 后也可由 "
+                        + "Prometheus 抓取 /metrics。首个键路径：{}", name);
             }
         } catch (Throwable ignored) {
             // 观测失败不影响业务：计入 dropped，绝不把异常抛回调度线程。
@@ -133,6 +134,18 @@ public final class EngineCounterSink {
             copy.put(entry.getKey(), entry.getValue().get());
         }
         return copy;
+    }
+
+    /**
+     * 读取单条序列的当前值；序列不存在时返回 {@code 0}。
+     *
+     * <p>供 Prometheus 桥接注册 {@code Gauge} 时作为 supplier 使用：Micrometer 每次抓取
+     * 都直接读这里的 {@link AtomicLong}，而不是在同步时复制累计值后再累加 —— 后者会在
+     * 「每次抓取都 sync」的路径上重复计数。
+     */
+    public long value(String seriesName) {
+        AtomicLong counter = series.get(seriesName);
+        return counter == null ? 0L : counter.get();
     }
 
     /** 已登记的序列数。 */

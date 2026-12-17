@@ -8,6 +8,7 @@ import com.zyd.game.actor.ActorKey;
 import com.zyd.game.actor.ActorLane;
 import com.zyd.game.actor.ActorScope;
 import com.zyd.game.actor.ActorTypeEntry;
+import com.zyd.game.risk.Feature;
 
 /**
  * <b>服级功能的 Actor 入口</b>：<b>一个 {@code (unitId, feature)} 一个 actor</b>，

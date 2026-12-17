@@ -69,6 +69,10 @@ login:
     permitsPerSecond: ${LOGIN_RATE_LIMIT_PER_SECOND:20}
     maxClients: ${LOGIN_RATE_LIMIT_MAX_CLIENTS:10000}
     trustForwardedFor: ${LOGIN_RATE_LIMIT_TRUST_XFF:false}
+    # 跨实例共享计数（复用会话 Redis）。0 = 不启用；多实例部署时打开。
+    sharedWindowSeconds: ${LOGIN_RATE_LIMIT_SHARED_WINDOW_SECONDS:0}
+    sharedSoftLimit: ${LOGIN_RATE_LIMIT_SHARED_SOFT:60}
+    sharedHardLimit: ${LOGIN_RATE_LIMIT_SHARED_HARD:120}
 
 management:
   endpoints:

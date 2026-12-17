@@ -38,6 +38,15 @@ CREATE TABLE IF NOT EXISTS `userdata` (
   PRIMARY KEY (`UserId`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
+-- 角色名来源：外部工程的 majesty 主体表还有大量养成列；本文件只建 game-platform
+-- 代码实际读取的最小列集。user.listRoles 按 UserId 批量读 Nickname，不能用
+-- ThirdUserName（那是渠道账号昵称，不是游戏角色名）。生产由外部迁移链维护完整表。
+CREATE TABLE IF NOT EXISTS `majesty` (
+  `UserId`   BIGINT(20) UNSIGNED NOT NULL,
+  `Nickname` VARCHAR(18) NOT NULL,
+  PRIMARY KEY (`UserId`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+
 -- 出处：20200220_184517
 -- 在线时长记录（登录 / 下线时写）
 CREATE TABLE IF NOT EXISTS `useronlinerecord` (

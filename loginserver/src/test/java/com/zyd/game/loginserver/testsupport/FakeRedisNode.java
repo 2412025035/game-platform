@@ -80,8 +80,10 @@ public class FakeRedisNode implements RedisNode {
 
     @Override
     public Long incr(String key) {
-        long next = Long.parseLong(values.getOrDefault(key, "0")) + 1;
-        set(key, Long.toString(next));
+        // 与真实 Redis 一致：已过期的键视为不存在，从 0 重新开始；自增不清除已有的 TTL。
+        String current = get(key);
+        long next = Long.parseLong(current == null ? "0" : current) + 1;
+        values.put(key, Long.toString(next));
         return next;
     }
 

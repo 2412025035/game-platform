@@ -93,6 +93,15 @@ public class ExtensionManager extends ListCommand {
 		return requestDispatcherMap.get(type);
 	}
 
+	/**
+	 * 给所有类型的分发器安装同一个请求守卫（启动期一次）。
+	 *
+	 * <p>守卫是引擎级端口，业务侧（风控）实现它；引擎只负责在分发前调用。
+	 */
+	public void setRequestGuard(com.zyd.game.engine.api.extension.request.CmdRequestGuard guard) {
+		requestDispatcherMap.values().forEach(requestDispatcher -> requestDispatcher.setGuard(guard));
+	}
+
 	public void addListeners(Object instance) {
 		requestDispatcherMap.values().forEach(requestDispatcher -> {
 			requestDispatcher.addListeners(instance);
