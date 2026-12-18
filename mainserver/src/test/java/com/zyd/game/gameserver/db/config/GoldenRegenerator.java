@@ -27,7 +27,7 @@ import com.zyd.game.jdbc.Jdbc;
  * （库组算法按生产契约分组：{@code user}/{@code account}/{@code userlog} 仍是分段+哈希，
  * 但 {@code hashDivisor=1} 让本地单库可用；{@code zone}/{@code zonelog}/{@code sdk} 按 id 单库；
  * {@code user_z18} 独立成 {@code userzone} 组），golden 必须跟着变。
- * 生成方式与 {@code docs/dbconnector-exit-plan.md} §15 的口径一致：用自有加载器对基线跑一遍、固化。
+ * 生成方式与 {@code docs/plans/done/dbconnector-exit-plan.md} §15 的口径一致：用自有加载器对基线跑一遍、固化。
  *
  * <p><b>怎么用</b>：{@code mvn -o test -Dtest=GoldenRegenerator -Dgolden.regenerate=true
  * -Dplatform.resource.db.properties=<资源库 properties>}。默认跳过 —— 让它平时也跑，

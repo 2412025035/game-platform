@@ -58,7 +58,7 @@ Third-party attribution notices
 
    - MySQL Connector/J is GPL-2.0 with the FOSS exception and is deliberately
      NOT a dependency of this project; it is provided by the deployer at runtime
-     (see game-platform/docs/user-guide.md).
+     (see game-platform/docs/reference/user-guide.md).
    - Source-form third-party code is registered in THIRD-PARTY-LICENSES.md:
      currently the KCP Java port (section 1) and the bundled Vue / Element Plus
      builds (section 3). Add an entry there when you vendor or bundle anything.

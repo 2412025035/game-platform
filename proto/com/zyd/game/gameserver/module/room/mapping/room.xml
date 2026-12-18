@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+    由 game-platform/tools/proto-gen 依据 .proto 里的 @req / @req-oneway / @resp / @push
+    注释生成，请勿手改：改协议后重新运行 proto-gen（用法见 game-platform/proto/README.md）。
+-->
+<ProtoMapping>
+  <File file="room.proto" package="com.zyd.game.gameserver.module.room">
+    <req cmd="2_0" message="CreateRoomReq" desc="创建房间上行"/>
+    <req cmd="2_1" message="JoinRoomReq" desc="加入或重连房间上行（roomId 相同且已在座时幂等）"/>
+    <req cmd="2_2" message="LeaveRoomReq" desc="离开房间上行"/>
+    <req cmd="2_3" message="ReadyReq" desc="准备或取消准备上行"/>
+    <req cmd="2_4" message="NextRoundReq" desc="再来一局投票上行"/>
+    <resp cmd="2_0" message="CreateRoomResp" desc="创建房间下行"/>
+    <resp cmd="2_1" message="JoinRoomResp" desc="加入或重连房间下行（房间状态随后由 2_100 全量下发）"/>
+    <resp cmd="2_2" message="LeaveRoomResp" desc="离开房间下行"/>
+    <resp cmd="2_3" message="ReadyResp" desc="准备或取消准备下行（座位状态由 2_100 全量下发）"/>
+    <resp cmd="2_4" message="NextRoundResp" desc="再来一局投票下行"/>
+    <resp cmd="2_100" message="RoomStateNotify" kind="push" desc="房间全量状态（重连 / 开局 / 座位变化后均下发）"/>
+    <resp cmd="2_101" message="SettlementNotify" kind="push" desc="本局结算"/>
+    <resp cmd="2_102" message="RoomDismissedNotify" kind="push" desc="房间解散"/>
+    <resp cmd="2_200" message="RoomErrorNotify" kind="push" desc="房间错误"/>
+  </File>
+</ProtoMapping>

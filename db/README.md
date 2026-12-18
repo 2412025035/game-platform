@@ -1,7 +1,7 @@
 # game-platform/db —— 建表 SQL 的专门目录
 
 > **规则（2026-11-03 用户定）**：`game-platform` 相关的建表 SQL **一律放本目录**，不要写进 Markdown。
-> 改表 = 改这里的 `.sql` + 改 `../docs/database-schema.md` 的清单，两处必须同时改。
+> 改表 = 改这里的 `.sql` + 改 `../docs/reference/database-schema.md` 的清单，两处必须同时改。
 > 规则原文见 `.github/copilot-instructions.md` §八。
 
 ## 目录结构（2026-12-02 起）
@@ -67,7 +67,7 @@ game-platform/db/
 ### 分片库（`user_z*` / `zone_u*`）与单库（`resource` / `platform_*`）的 DDL 怎么执行
 
 玩家库与单元库会随开服 / 合服不断增加，且可能分散在不同实例上 —— 用离线工具
-`com.zyd.game.gameserver.ops.ddl.DdlBatchMain`（见 `../docs/user-guide.md` §4.4）：
+`com.zyd.game.gameserver.ops.ddl.DdlBatchMain`（见 `../docs/reference/user-guide.md` §4.4）：
 
 - **分片库**（`--scope=user|zone|all`）：实例与账号来自资源库（`LogicDbSource` / `PhysicalDbSource`），
   库名来自实例上的 `SHOW DATABASES`；**只执行目标段匹配的脚本**
@@ -92,11 +92,11 @@ game-platform/db/
 | `schema/13-platform_gm.schema.sql` | `game-platform` 自己的表：`gm_audit_log`（GM 每条请求一行的操作审计，只增不改）+ `gm_item_command`（GM 物品发放命令受理/派发状态机）+ `user_mail_outbox`（邮件 outbox：GM 只写这里，由投递器落到玩家分片）+ `actor_permit_expansion_log`（actor 额度扩容记录：游戏服写、GM 只读，只增不改） | **交付物**；实现见 `../gm` 的 `com.zyd.game.gm.audit.JdbcAuditStore`、`com.zyd.game.gm.user.JdbcGmItemCommandStore`、`../misc` 的 `com.zyd.game.misc.mail.outbox.JdbcGmMailOutboxStore` 与 `../misc` 的 `com.zyd.game.misc.observation.permit.PermitExpansionEventWriter`（读侧 `JdbcPermitExpansionEventQueryStore`）。GM 只连这个库，不碰玩家数据 |
 | `schema/20-user_z.schema.sql` | **玩家分片结构**：`user_item`（**权威余额**）+ `user_item_ledger`（**审计流水**，只追加）+ `user_item_command`（**命令记录**，判重与结果）+ `user_mail`（玩家邮箱）。由 `DdlBatchMain --scope=user` 应用到每个 `user_z*`；本地由 `LocalResourceDbInitializer` 应用到 `--player-db`（默认 `user_z18`） | **交付物**；物品实现见 `../mainserver` 的 `com.zyd.game.gameserver.user.item`，邮件见 `../misc` 的 `com.zyd.game.misc.mail`。**为什么和玩家同库**：玩家登录 / 领奖只连一个库；按功能拆库会让「物品在 A 库、邮件在 B 库」，而 GM 只有一个连接时邮件必然投不到 |
 | `schema/90-external/*.schema.sql` | 外部库中 **`game-platform` 代码实际读写的表**（`user` 6 张 / `account` 6 张 / `channel` 2 张 / `zone` 2 张 / `config` 2 张 / `warzone` 1 张）。本地要跑**真实登录 / 合并 / 计数**，这些表必须存在 | **本地开发用，不是交付物**（版权归原作者；权威来源 `server/db/**`）。已删掉 `business_open_record`（唯一引用它的查询零调用方）与两张单日日志表（写入方按天自动建表） |
-| `schema/92-resource.local-overlay.sql` | **资源库的本地取值**（无 DDL）：连接池 / 库组（**算法按生产契约分组** —— `user`/`account`/`userlog` 分段+哈希、`zone`/`zonelog`/`sdk` 按 id 单库，只把参数调成本地单库能跑的形状；原因见 `../docs/dbconnector-exit-plan.md` §15.5）/ 物理库 / 逻辑库 / Redis / 节点目录 / 本地区服 18 / 发号器 / 公共配置 | **本地开发用，不是交付物**；唯一「本地怎么配」的出处。执行者见 `../ops-toolkit/.../ops/LocalResourceDbInitializer` |
+| `schema/92-resource.local-overlay.sql` | **资源库的本地取值**（无 DDL）：连接池 / 库组（**算法按生产契约分组** —— `user`/`account`/`userlog` 分段+哈希、`zone`/`zonelog`/`sdk` 按 id 单库，只把参数调成本地单库能跑的形状；原因见 `../docs/plans/done/dbconnector-exit-plan.md` §15.5）/ 物理库 / 逻辑库 / Redis / 节点目录 / 本地区服 18 / 发号器 / 公共配置 | **本地开发用，不是交付物**；唯一「本地怎么配」的出处。执行者见 `../ops-toolkit/.../ops/LocalResourceDbInitializer` |
 | `test-fixtures/95-platform_test_zone.fixture.sql` | 测试库 `platform_test_zone` 的 `zoneconfig` / `zoneunit`（**只含 `JdbcZoneDirectorySource` 读取的列**，不是镜像） | **只在真实库用例里用**；用例只在自己建的库里增删行，不碰 `resource` |
 | `test-fixtures/96-platform_test_config.fixture.sql` | 测试库 `platform_test_config` 的 `commonconfig` / `packagestateconfig`（配置缓存用例用，只含被读取的列） | **只在真实库用例里用**（`JdbcConfigRowSourceTest`）；不碰 `resource` |
 | `test-fixtures/97-platform_test_zone_runtime.fixture.sql` | 测试库 `platform_test_zone_runtime` 的 `nodeconfig` / `zoneconfig`（**全列，含 `UserDbAlias`**）/ `zoneconfiglegacy`（缺三列，验旧库兼容）/ `zoneunit`（含 `NodeId`）/ `zonemergerecord` / `zonestate`；另有幂等迁移块补列/删旧列（旧夹具库也能直接用） | **只在真实库用例里用**（`ZoneConfigRowTest` / `ZoneHotReloadWithRealDatabaseTest`）；不碰 `resource` |
-| `history/2026-11-25/98-item-commit-experiment.sql` | 测试库 `platform_item` 的实验表 `exp_item_plain` / `exp_item_guarded` / `exp_command` / `exp_ledger` / `exp_snapshot`：比较「两语句无事务 / 单语句多行 / 单语句带命令守卫 / 显式事务」四种提交方案 | **已退役，不是交付物**；结论已写进 `../docs/reliable-delivery-design-2026-11-24.md` §3.2.1，跑法见 `../ops-toolkit` 的 `com.zyd.game.gameserver.ops.ItemCommitExperiment`（需要复跑时手工指定该绝对路径） |
+| `history/2026-11-25/98-item-commit-experiment.sql` | 测试库 `platform_item` 的实验表 `exp_item_plain` / `exp_item_guarded` / `exp_command` / `exp_ledger` / `exp_snapshot`：比较「两语句无事务 / 单语句多行 / 单语句带命令守卫 / 显式事务」四种提交方案 | **已退役，不是交付物**；结论已写进 `../docs/plans/todo/reliable-delivery-design-2026-11-24.md` §3.2.1，跑法见 `../ops-toolkit` 的 `com.zyd.game.gameserver.ops.ItemCommitExperiment`（需要复跑时手工指定该绝对路径） |
 | `history/2026-12-10/99-rename-zone-resource-to-zone-unit.sql` | 一次性迁移：资源库的表 `zoneresource`（或 `ZoneResource`）→ `zoneunit`、列 `ZoneResourceId` → `ZoneUnitId`（`zoneunit` / `zoneconfig` / `game_unit_lease` 三处） | **不是交付物，不参与建库**；只给「2026-12-10 之前建好的库」用一次。新库直接用 `schema/05`、`06`（已是新名）。每步有 `information_schema` 守卫，可重复执行 |
 
 **为什么外部库结构也放这里、但标注「不是交付物」**：本地要跑真实登录 / 合并 / 计数就必须有这些表，而
@@ -201,13 +201,13 @@ $cp = "ops-toolkit\target\classes;$(Get-Content ops-toolkit\target\cp.txt -Raw)"
 （`user_item` / `user_item_ledger` / `user_item_command` / `user_mail`）与关键列（`VERIFY_OK`）。
 **口令只从仓库外的 properties 读**，本目录里没有、也不该有口令。
 `--platform-db-dir` 可以指向 `game-platform/db` 或 `game-platform/db/schema`（两者都认）。
-细节与实测见 `../docs/database-schema.md` §5.0。
+细节与实测见 `../docs/reference/database-schema.md` §5.0。
 
 **只想手工跑本目录的脚本**（不经过 Java 工具）：按文件名的目标段选库，**不要**在脚本里写 `USE`：
 
 ```powershell
 $mysql = 'G:\mysql-5.7.44-winx64\bin\mysql.exe'
-$cnf   = "$env:LOCALAPPDATA\mysql-client.cnf"     # 仓库之外，见 ../docs/database-schema.md §5
+$cnf   = "$env:LOCALAPPDATA\mysql-client.cnf"     # 仓库之外，见 ../docs/reference/database-schema.md §5
 $schema = 'G:\c5001D_JDK21\game-platform\db\schema'
 # 00- 只建库：不选库执行
 & cmd /c "`"$mysql`" --defaults-extra-file=`"$cnf`" < `"$schema\00-server.create-databases.sql`""
@@ -251,12 +251,12 @@ foreach ($f in Get-ChildItem "$schema\90-external" -Filter '*.sql' | Sort-Object
 日志：`platform-results/2026-11-03_DB-schema/02-renamed-and-verified.log`。
 
 > 执行时发现一处**原迁移脚本建不出来**：`business_open_record` 把可空列放进主键
-> （MySQL `ERROR 1171`）。`90-` 里已补成 `NOT NULL` 并注明差异，见 `../docs/database-schema.md` §6。
+> （MySQL `ERROR 1171`）。`90-` 里已补成 `NOT NULL` 并注明差异，见 `../docs/reference/database-schema.md` §6。
 
 ## 写这里的 SQL 时
 
 - 当前需要的脚本写 `schema/`；**退役的脚本移到 `history/<日期>/`**，不要留在 `schema/` 里靠注释区分；
 - 只写 **DDL**；`UPDATE` / `DELETE` / 数据初始化**不要**放这里（会重复执行、会改已有数据）；
 - 口令、连接串里的账号、密文**一律不进仓库**（用 `--defaults-extra-file`，见文档 §5）；
-- 表结构改动的**理由**写在 `../docs/database-schema.md`（为什么这么设计、失效条件），
+- 表结构改动的**理由**写在 `../docs/reference/database-schema.md`（为什么这么设计、失效条件），
   不要把长篇说明写入 `.sql` 注释 —— 但每条「不这么写会静默出错」的约束要留在建表语句旁边。

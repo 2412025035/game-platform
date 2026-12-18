@@ -123,7 +123,8 @@ public final class PeerUserRolesOperation {
                         && (roleName == null || !roleName.contains(request.roleName()))) {
                     continue;
                 }
-                long lastLogin = data.getLatestLoginTime() == null ? 0L : data.getLatestLoginTime().getTime();
+                long lastLogin = data.getRawLatestLoginTime() == null
+                        ? 0L : data.getRawLatestLoginTime().getTime();
                 roles.add(new UserRoleSummary(mapping.zoneId, mapping.userId, lastLogin, true, roleName));
             }
             return new UserRolesReply(roles);

@@ -62,6 +62,14 @@ public class LoginCoreConfig {
     }
 
     @Bean
+    public com.zyd.game.loginserver.ip.IpRiskService ipRiskService(LoginProperties properties) {
+        LoginProperties.IpRisk config = properties.ipRisk();
+        return com.zyd.game.loginserver.ip.IpRiskService.load(config.enabled(), config.rangesFile(),
+                config.levels(),
+                message -> org.slf4j.LoggerFactory.getLogger("login.ip-risk").warn("{}", message));
+    }
+
+    @Bean
     public com.zyd.game.loginserver.ratelimit.RateLimiter rateLimiter(
             LoginProperties properties,
             @org.springframework.beans.factory.annotation.Qualifier("sessionRedisNode")

@@ -157,7 +157,7 @@ public class ScopedConfParityTest {
      * 再让本用例逐行比对 —— 证明力与「实时对照」相同，只是答案不再现场算。
      *
      * <p><b>失效条件</b>：改了配置解析的语义（例如新增一个优先级维度）时，必须重新生成 golden，
-     * 否则这条会退化成「守住旧行为」。生成方式见 {@code docs/dbconnector-exit-plan.md} §15。
+     * 否则这条会退化成「守住旧行为」。生成方式见 {@code docs/plans/done/dbconnector-exit-plan.md} §15。
      */
     @Test
     public void matchesGoldenVectorsFromTheExternalImplementation() throws Exception {

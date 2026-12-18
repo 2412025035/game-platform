@@ -6,7 +6,7 @@ import java.util.Set;
 /**
  * <b>一条通用配置</b>：{@code app_config} 里的一行。
  *
- * <h2>两类 Scope 的区别（改之前先读 {@code docs/config-strategy.md} §9.3）</h2>
+ * <h2>两类 Scope 的区别（改之前先读 {@code docs/reference/config-strategy.md} §9.3）</h2>
  * <ul>
  * <li>{@link Scope#ENV} —— <b>环境配置</b>：DEBUG 日志级别、慢查询阈值、采样率这类「运维/部署在意」的项。
  *     进程<b>启动期读一次</b>；改了要么走热更桥、要么<b>重启</b>（看 {@link #restartRequired()}）。</li>

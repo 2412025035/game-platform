@@ -32,3 +32,6 @@ extensionFactory:
     # 不想要采集就在部署 yaml 里删掉这一行。
     - id: 10
       className: "com.zyd.game.gameserver.risk.RiskSignalExtension"
+    # 通用房间：依赖 actor 入口与调度器（引擎启动后可用），回包要用会话，所以排在用户模块之后。
+    - id: 11
+      className: "com.zyd.game.gameserver.module.room.RoomExtension"

@@ -7,7 +7,7 @@ import java.util.Objects;
 import com.zyd.game.misc.warzone.placement.PinOverride;
 
 /**
- * {@code cross_placement_policy.PinOverrides} 的文本读写（格式见 {@code docs/database-schema.md} §4.6c）。
+ * {@code cross_placement_policy.PinOverrides} 的文本读写（格式见 {@code docs/reference/database-schema.md} §4.6c）。
  *
  * <p><b>为什么不用 JSON</b>：读侧只需要拆分号、等号、@、减号；为此引入一个 JSON 解析依赖
  * 换不到任何东西，而格式错误在解析时响亮失败，不会静默变成「无指定」。

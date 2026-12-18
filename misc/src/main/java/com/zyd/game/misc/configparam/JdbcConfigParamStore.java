@@ -8,7 +8,7 @@ import com.zyd.game.jdbc.Jdbc;
 
 /**
  * {@link ConfigParamStore} 的 JDBC 实现：读 {@code platform_config} 库的两张表
- * （结构见 {@code db/schema/11-platform_config.schema.sql}，口径见 {@code docs/config-strategy.md} §9）。
+ * （结构见 {@code db/schema/11-platform_config.schema.sql}，口径见 {@code docs/reference/config-strategy.md} §9）。
  *
  * <p><b>两条查询、一次合并</b>：先读本环境全部 base，再读本环境<b>未撤销</b>的覆盖，
  * 然后交给 {@link ConfigParamMerger} 合并。

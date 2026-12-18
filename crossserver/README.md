@@ -2,7 +2,7 @@
 
 > **定位**：跑「跨服两层分片」里**外层承载**的那台进程。一个进程可以同时装多个 `purpose`，
 > 每个 `purpose` 内可以同时跑多个逻辑战区（`groupIndex`），新旧两期可以共存。
-> 设计见 `../docs/cross-server-sharding-design-2026-12-07.md`。
+> 设计见 `../docs/plans/done/cross-server-sharding-design-2026-12-07.md`。
 
 ## 1. 它做什么 / 不做什么
 

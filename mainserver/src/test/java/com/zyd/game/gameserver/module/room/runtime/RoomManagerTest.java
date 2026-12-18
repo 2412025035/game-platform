@@ -1,0 +1,314 @@
+package com.zyd.game.gameserver.module.room.runtime;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Random;
+
+import org.junit.Test;
+
+import com.zyd.game.misc.room.core.GameCommand;
+import com.zyd.game.misc.room.core.GameContext;
+import com.zyd.game.misc.room.core.GameHandler;
+import com.zyd.game.misc.room.core.GameView;
+import com.zyd.game.misc.room.core.JoinResult;
+import com.zyd.game.misc.room.core.Room;
+import com.zyd.game.misc.room.core.RoomLinks;
+import com.zyd.game.misc.room.core.RoomType;
+import com.zyd.game.misc.room.core.SettlementOutcome;
+import com.zyd.game.misc.room.core.StartResult;
+import com.zyd.game.misc.room.core.TimerScheduler;
+
+/**
+ * {@link RoomManager} 的房间表、索引与串行投递。
+ *
+ * <p>用同步执行器代替房间 actor：在单线程里断言「操作都被投递并执行」，
+ * 不依赖 actor 运行时的启动。
+ */
+public class RoomManagerTest {
+
+    static final class SyncExecutor implements RoomManager.RoomExecutor {
+        final List<String> order = new ArrayList<>();
+
+        @Override
+        public void submit(String roomId, Runnable task) {
+            order.add(roomId);
+            task.run();
+        }
+    }
+
+    static final class RecordingLinks implements RoomLinks {
+        final List<String> events = new ArrayList<>();
+
+        @Override
+        public void send(long userId, String cmd, Object msg) {
+            events.add("send:" + userId + ":" + cmd);
+        }
+
+        @Override
+        public void broadcast(String cmd, Object msg) {
+            events.add("broadcast:" + cmd);
+        }
+
+        @Override
+        public void publishState(Room room) {
+            events.add("state:" + room.roomId() + ":" + room.phase());
+        }
+
+        @Override
+        public void publishSettlement(Room room, SettlementOutcome outcome) {
+            events.add("settle:" + room.roomId() + ":" + outcome.summary());
+        }
+
+        @Override
+        public void publishDismissed(Room room, String reason) {
+            events.add("dismissed:" + room.roomId() + ":" + reason);
+        }
+
+        @Override
+        public void publishError(long userId, int resultConst, String message) {
+            events.add("error:" + userId + ":" + resultConst);
+        }
+    }
+
+    /** 两人一局、点一下就得分的假游戏。 */
+    static final class TapGame implements GameHandler {
+        @Override
+        public String gameType() {
+            return "tap";
+        }
+
+        @Override
+        public StartResult onStart(GameContext ctx) {
+            return StartResult.success();
+        }
+
+        @Override
+        public void onCommand(GameContext ctx, long userId, GameCommand cmd) {
+            ctx.endRound();
+        }
+
+        @Override
+        public void onPlayerExit(GameContext ctx, long userId) {
+        }
+
+        @Override
+        public void onTimeout(GameContext ctx, String kind) {
+        }
+
+        @Override
+        public Optional<GameCommand> trusteeMove(GameContext ctx, long userId) {
+            return Optional.empty();
+        }
+
+        @Override
+        public GameView viewFor(GameContext ctx, long userId) {
+            return GameView.empty();
+        }
+
+        @Override
+        public SettlementOutcome settle(GameContext ctx) {
+            return new SettlementOutcome(Map.of(0, 1L), 0, "tap", new byte[0]);
+        }
+    }
+
+    static final class ManualTimers implements TimerScheduler {
+        final List<Runnable> pending = new ArrayList<>();
+
+        @Override
+        public TimerHandle scheduleOnce(long delayMillis, Runnable task) {
+            pending.add(task);
+            return () -> pending.remove(task);
+        }
+
+        void fireAll() {
+            List<Runnable> snapshot = new ArrayList<>(pending);
+            pending.clear();
+            snapshot.forEach(Runnable::run);
+        }
+    }
+
+    private static final RoomType TYPE = new RoomType("tap-2p", "tap", 2, 2, 0,
+            Map.of("settlement", 5_000L, "offlineGrace", 1_000L));
+
+    private final SyncExecutor executor = new SyncExecutor();
+    private final ManualTimers timers = new ManualTimers();
+    private final List<String> settlements = new ArrayList<>();
+
+    private RoomManager newManager() {
+        RoomManager manager = new RoomManager(executor, (roomId, type) -> new RecordingLinks(),
+                (roomId, round, type, outcome) -> settlements.add(roomId + ":" + round + ":" + outcome.summary()),
+                roomId -> timers, System::currentTimeMillis, new Random(7));
+        manager.registerRoomType(TYPE);
+        manager.registerGameHandler(new TapGame());
+        return manager;
+    }
+
+    @Test
+    public void createRoomRegistersOwnerAndSeat() {
+        RoomManager manager = newManager();
+        String roomId = manager.createRoom(100L, TYPE.typeId());
+        assertEquals("tap-2p-1", roomId);
+        assertEquals(roomId, manager.roomIdOf(100L));
+        assertNotNull(manager.room(roomId));
+        assertEquals(100L, manager.room(roomId).seatOf(100L).userId());
+        assertEquals("tap-2p-2", manager.createRoom(200L, TYPE.typeId()));
+    }
+
+    @Test
+    public void joinTracksPlayerIndexAndIsIdempotent() throws Exception {
+        RoomManager manager = newManager();
+        String roomId = manager.createRoom(100L, TYPE.typeId());
+        assertEquals(JoinResult.JOINED, manager.join(roomId, 101L).get());
+        assertEquals(roomId, manager.roomIdOf(101L));
+        assertEquals(JoinResult.REJOINED, manager.join(roomId, 101L).get());
+        assertEquals(JoinResult.ROOM_FULL, manager.join(roomId, 102L).get());
+        assertNull(manager.roomIdOf(102L));
+    }
+
+    @Test
+    public void unknownRoomDoesNotThrowForJoin() throws Exception {
+        RoomManager manager = newManager();
+        assertEquals(JoinResult.GAME_IN_PROGRESS, manager.join("nope", 100L).get());
+        assertFalse(manager.leave("nope", 100L).get());
+        assertFalse(manager.ready("nope", 100L).get());
+    }
+
+    @Test
+    public void operationsAreSubmittedInOrder() throws Exception {
+        RoomManager manager = newManager();
+        String roomId = manager.createRoom(100L, TYPE.typeId());
+        manager.join(roomId, 101L).get();
+        manager.ready(roomId, 100L).get();
+        manager.ready(roomId, 101L).get();
+        assertEquals(List.of(roomId, roomId, roomId), executor.order);
+        assertEquals(1, manager.room(roomId).round());
+    }
+
+    @Test
+    public void leaveClearsPlayerIndex() throws Exception {
+        RoomManager manager = newManager();
+        String roomId = manager.createRoom(100L, TYPE.typeId());
+        manager.join(roomId, 101L).get();
+        assertTrue(manager.leave(roomId, 101L).get());
+        assertNull(manager.roomIdOf(101L));
+    }
+
+    @Test
+    public void duplicateRoomTypeOrGameIsRejected() {
+        RoomManager manager = newManager();
+        try {
+            manager.registerRoomType(TYPE);
+            fail("重复注册必须失败");
+        } catch (IllegalStateException expected) {
+            assertTrue(expected.getMessage().contains("tap-2p"));
+        }
+        try {
+            manager.registerGameHandler(new TapGame());
+            fail("重复注册必须失败");
+        } catch (IllegalStateException expected) {
+            assertTrue(expected.getMessage().contains("tap"));
+        }
+    }
+
+    @Test
+    public void unregisteredTypeOrGameIsRejectedOnCreate() {
+        RoomManager manager = newManager();
+        try {
+            manager.createRoom(100L, "missing");
+            fail("未注册类型必须失败");
+        } catch (IllegalArgumentException expected) {
+            assertTrue(expected.getMessage().contains("missing"));
+        }
+    }
+
+    @Test
+    public void settledRoomIsReportedToSettlementPort() throws Exception {
+        RoomManager manager = newManager();
+        String roomId = manager.createRoom(100L, TYPE.typeId());
+        manager.join(roomId, 101L).get();
+        manager.ready(roomId, 100L).get();
+        manager.ready(roomId, 101L).get();
+        Room room = manager.room(roomId);
+        room.command(100L, new GameCommand(100L, "tap", null));
+        assertEquals(1, settlements.size());
+        assertEquals(roomId + ":1:tap", settlements.get(0));
+    }
+
+    @Test
+    public void closeDismissesRoomsAndRejectsLaterOperations() {
+        RoomManager manager = newManager();
+        String roomId = manager.createRoom(100L, TYPE.typeId());
+        Room room = manager.room(roomId);
+        manager.close();
+        assertTrue(room.isDestroyed());
+        assertEquals(0, manager.roomCount());
+        try {
+            manager.createRoom(200L, TYPE.typeId());
+            fail("关闭后不能建房");
+        } catch (IllegalStateException expected) {
+            assertTrue(expected.getMessage().contains("已关闭"));
+        }
+    }
+
+    @Test
+    public void rejectedExecutorSurfacesAsError() {
+        RoomManager manager = new RoomManager((roomId, task) -> {
+            throw new java.util.concurrent.RejectedExecutionException("full");
+        }, (roomId, type) -> new RecordingLinks(), (roomId, round, type, outcome) -> {
+        }, roomId -> timers, System::currentTimeMillis, new Random(7));
+        manager.registerRoomType(TYPE);
+        manager.registerGameHandler(new TapGame());
+        String roomId = manager.createRoom(100L, TYPE.typeId());
+        try {
+            manager.join(roomId, 101L);
+            fail("执行器拒绝必须显式失败");
+        } catch (IllegalStateException expected) {
+            assertTrue(expected.getMessage().contains("房间忙"));
+        }
+    }
+
+    @Test
+    public void resultConstMapping() {
+        assertEquals(0, RoomManager.resultConstOf(JoinResult.JOINED));
+        assertEquals(0, RoomManager.resultConstOf(JoinResult.REJOINED));
+        assertEquals(com.zyd.game.misc.room.core.RoomResultConst.ROOM_FULL,
+                RoomManager.resultConstOf(JoinResult.ROOM_FULL));
+        assertEquals(com.zyd.game.misc.room.core.RoomResultConst.GAME_IN_PROGRESS,
+                RoomManager.resultConstOf(JoinResult.GAME_IN_PROGRESS));
+    }
+
+    @Test
+    public void offlineRoutesToOwningRoom() throws Exception {
+        RoomManager manager = newManager();
+        String roomId = manager.createRoom(100L, TYPE.typeId());
+        manager.join(roomId, 101L).get();
+        manager.offline(101L);
+        assertNull("等待阶段断线释放座位", manager.room(roomId).seatOf(101L));
+        manager.offline(999L); // 不在房间：无副作用
+    }
+
+    @Test
+    public void voteNextRoundForwardsToRoom() throws Exception {
+        RoomManager manager = newManager();
+        String roomId = manager.createRoom(100L, TYPE.typeId());
+        manager.join(roomId, 101L).get();
+        manager.ready(roomId, 100L).get();
+        manager.ready(roomId, 101L).get();
+        Room room = manager.room(roomId);
+        room.command(100L, new GameCommand(100L, "tap", null));
+        assertEquals(com.zyd.game.misc.room.core.RoomPhase.SETTLEMENT, room.phase());
+        manager.voteNextRound(roomId, 100L);
+        manager.voteNextRound(roomId, 101L);
+        assertEquals(2, room.round());
+        assertEquals(com.zyd.game.misc.room.core.RoomPhase.PLAYING, room.phase());
+    }
+}

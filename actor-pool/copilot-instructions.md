@@ -6,7 +6,7 @@
 > `ActorRuntimeProfile`、`<Global>` / `<Sworn>` / `<Module>`、`maxConcurrentTasks` 均已删除，写出来会按未知节点/属性 **启动期失败**；
 > 类型只在实测热点上显式声明 `cap`（同一 lane 内 `Σ(显式 cap) ≤ 窗口`）。代码 cap 优先于 `<Type cap>`，
 > 两者都没有才共享 lane；窗口公式无隐藏 32 倍下界，未匹配 `<Type>` 在启动收尾直接失败。
-> 本文下文出现的旧名字 / 旧节点属于历史描述，以本节与 `game-platform/docs/actor-lane-and-scope-refactor-2026-12-09.md` 为准。
+> 本文下文出现的旧名字 / 旧节点属于历史描述，以本节与 `game-platform/docs/plans/done/actor-lane-and-scope-refactor-2026-12-09.md` 为准。
 >
 > **2026-12-10 已落地**：执行资源维度改按 `ActorLane`（内置 `CRITICAL` / `NORMAL` / `BEST_EFFORT`，
 > 并已开放 `ActorLane.define(name, LanePolicy)` 供下游扩展，详见 `actor-virtual/copilot-instructions.md` §三·二）、
@@ -15,7 +15,7 @@
 > **不保留兼容层**，且 **必须与 `actor-virtual` 同一批次同步改**（`ActorParityWithVirtualTest` 会拦住单边改动）。
 > 当前形态与 `actor-virtual` 逐项对齐；线程池版额外保留 `Common.sharedWorkerPoolSize` /
 > `sharedWorkerQueueCapacity` 两个键（窗口按池大小封顶）。完整清单见
-> **`game-platform/docs/actor-lane-and-scope-refactor-2026-12-09.md`**。
+> **`game-platform/docs/plans/done/actor-lane-and-scope-refactor-2026-12-09.md`**。
 本文件登记 `actor-pool`（线程池版 Actor 运行时）的 **局部约定与踩过的坑**。
 跨模块通用的规则见仓库根 `.github/copilot-instructions.md`；两边都涉及同一件事时只写一处、另一处指过来。
 

@@ -10,7 +10,7 @@
 
 本目录放**工作簿**（`*.xlsx`）与**表描述符**（`*.table.xml`）：读哪个工作簿、哪个 Sheet、
 从第几行开始是数据、有哪些字段、什么类型。Excel 只填数据，类型与默认值一律在这里声明 ——
-理由见 [`../docs/config-strategy.md`](../docs/config-strategy.md) §4.2 / §4.4。
+理由见 [`../docs/reference/config-strategy.md`](../docs/reference/config-strategy.md) §4.2 / §4.4。
 
 **布局（2026-11-29 用户定）**：描述符与它读的工作簿放在同一个目录（`export/物品/`），
 产物落在**与 `export/` 同级**的 `game-platform/common_conf/` —— 与旧工程的
@@ -21,13 +21,13 @@
 读侧**不读描述符**（`config-schema` 在那里只提供 `ConfigProblem` 这个问题的形状），
 字段名写在消费方的 `fromJson` 里 —— 两侧对齐靠「产物本身就是契约」：
 导出侧改了字段名而读侧没改，产物里就没有那个键，`fromJson` 立刻报「缺少字段」。
-理由见 `docs/config-strategy.md` §14.4。
+理由见 `docs/reference/config-strategy.md` §14.4。
 
 ---
 
 ## 1. 登记表（工作簿 → 产物）
 
-产物规范第 10 条要求「产物名与登记表一致」（`docs/config-strategy.md` §12.1.1），
+产物规范第 10 条要求「产物名与登记表一致」（`docs/reference/config-strategy.md` §12.1.1），
 所以**新增产物必须先在这里登记**，再写描述符。
 
 现状（2026-11-26）：`基础货币` 与 `材料` 已完成迁移（同一个描述符 `item.prop.table.xml`，
@@ -157,7 +157,7 @@ java -cp "<同上>" com.zyd.game.config.export.ConfigExportMain `
 
 运营参数（活动开关、消耗、概率这类「随时要改、又不能发版」的键）**不产出 `.jsonl`**：
 它们落在 `platform_config`.`config_param`，由导出侧生成增量 SQL。口径见
-`docs/config-strategy.md` §9 / §10，表结构见 `docs/database-schema.md` §4.6e。
+`docs/reference/config-strategy.md` §9 / §10，表结构见 `docs/reference/database-schema.md` §4.6e。
 
 ```powershell
 java -cp "<config-export 的 classpath>" com.zyd.game.config.export.ParamPublishMain `
@@ -206,7 +206,7 @@ Currency c = loaded.get("1101001");
 ```
 
 业务不变量（孤儿行、`useType=None` 却填了参数、变长集合为空）只能由消费方判 ——
-它们随业务变化，**不进 `config-schema`**（`docs/config-strategy.md` §8.2 第 7~12 条）。
+它们随业务变化，**不进 `config-schema`**（`docs/reference/config-strategy.md` §8.2 第 7~12 条）。
 
 跨表规则的骨架在 `mainserver` 的 `ConfigCrossTableChecks`（读完未安装时跑，失败则一张表都不装）。
 **当前只有一条**「同一 `ItemType` 下定义 id 不重叠」；孤儿行那几条要等 `prop` / `conversion`

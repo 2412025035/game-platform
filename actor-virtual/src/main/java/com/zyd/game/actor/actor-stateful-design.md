@@ -6,7 +6,7 @@
 > 本文下文出现的 `ModuleActorEntry` / `GLOBAL` / `SWORN` / `<Module>`、32 倍窗口下界、
 > `minWindowFactor` 与回收 XML 微调键均属于历史实测记录，不是现行配置规则。
 > 现行窗口为显式 `window` 或 `核数 × windowFactor`，无隐藏下界；回收参数为框架内建默认。
-> 以本节、`actor-key-rules.md` 与 `game-platform/docs/actor-lane-and-scope-refactor-2026-12-09.md` 为准。
+> 以本节、`actor-key-rules.md` 与 `game-platform/docs/plans/done/actor-lane-and-scope-refactor-2026-12-09.md` 为准。
 >
 > 目标：让 actor **自己持有内部属性**，业务向它投递操作消息，由它修改自身状态；状态是否可丢
 > **完全由业务继承的 Actor 类决定**，框架不预设持久化策略。
@@ -1334,7 +1334,7 @@ scenario.withBody(() -> userDao.loadSwornTeam(teamId));   // 真实 DB 调用
 > 但语义与本节不同 —— 现在是 `record ActorScope(String kind, long id)`（`unit` / `guild` / `user`），
 > 只用于 `closeScope` 的归属域索引，**不承载回收规则、也不维护在线表**。
 > 回收规则仍由 `mailboxLifecyclePolicyOf` / `isSubjectRecyclable` 表达。
-> 见 `game-platform/docs/actor-lane-and-scope-refactor-2026-12-09.md` §4.5。
+> 见 `game-platform/docs/plans/done/actor-lane-and-scope-refactor-2026-12-09.md` §4.5。
 
 **需求原话**：将来会区分"用户维度的 Actor"与"服务器维度的 Actor" ——
 **用户在线时，用户维度的 Actor 不希望被回收**；服务器维度或其它维度按各自的规则回收。

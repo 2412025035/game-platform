@@ -8,7 +8,7 @@
 > 未写代码 cap 时 `<Type cap>` 生效；两者都没有才共享 lane，新增无 cap 类型仍为零配置。
 > 窗口公式是 `window` 逐字值或 `核数 × windowFactor`，**没有隐藏的 32 倍下界**；
 > 未匹配的 `<Type>` 在引擎启动收尾直接失败。
-> 本文下文出现的旧名字 / 旧节点属于历史描述，以本节与 `game-platform/docs/actor-lane-and-scope-refactor-2026-12-09.md` 为准。
+> 本文下文出现的旧名字 / 旧节点属于历史描述，以本节与 `game-platform/docs/plans/done/actor-lane-and-scope-refactor-2026-12-09.md` 为准。
 >
 > **2026-12-10 已落地**：执行资源维度已从「按 actor 类型分档位」改为「按服务等级分 lane」——
 > `ActorLane`（内置 `CRITICAL` / `NORMAL` / `BEST_EFFORT`，并已改为可扩展登记表：下游可通过
@@ -21,7 +21,7 @@
 > `TypePermitGate`、`TypePermitReporter`、`TypePermitStats`、`ActorScopeIndex`；
 > 配置为 `<Common readyQueueCapacity>` + 每个已登记 lane 一个 `<Lane name window|windowFactor ...>` + 可选 `<Type name cap>`。
 > 完整清单、配置新形态与 12 条敏感性验证见
-> **`game-platform/docs/actor-lane-and-scope-refactor-2026-12-09.md`**。
+> **`game-platform/docs/plans/done/actor-lane-and-scope-refactor-2026-12-09.md`**。
 本文件登记 `actor-virtual`（ **虚拟线程版** Actor 运行时）的 **局部约定与踩过的坑**。
 跨模块通用的规则见仓库根 `.github/copilot-instructions.md`；两边都涉及同一件事时只写一处、另一处指过来。
 

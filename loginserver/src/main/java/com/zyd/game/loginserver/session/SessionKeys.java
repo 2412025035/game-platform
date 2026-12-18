@@ -10,7 +10,7 @@ package com.zyd.game.loginserver.session;
  *
  * <p><b>为什么前缀在这里再写一遍</b>：{@code RedisKeys} 在 mainserver 模块里，而本模块
  * <b>不允许依赖 mainserver</b>（不得引用 User / Session / 单例）。所以这里保留同样的格式串，
- * 并由用例与 docs/login-gateway-plan.md 一起守住「两处一致」；节点名引用 misc 的
+ * 并由用例与 docs/plans/todo/login-gateway-plan.md 一起守住「两处一致」；节点名引用 misc 的
  * {@code RedisNames.SESSION}，不复制。
  */
 final class SessionKeys {

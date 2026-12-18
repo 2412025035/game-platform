@@ -48,7 +48,7 @@ import java.util.Properties;
  * </ul>
  * 显式给了 {@code -Dwarzone.db.properties} 时仍<b>原样使用</b>它的 URL（老脚本不会变行为）。
  *
- * <p>属性键（都在仓库之外的文件里，见 {@code game-platform/docs/database-schema.md} §5）：
+ * <p>属性键（都在仓库之外的文件里，见 {@code game-platform/docs/reference/database-schema.md} §5）：
  * {@code url} / {@code user} / {@code password} / {@code driver}；
  * 需要区服目录的用例会把 {@code url} 的库名换成 {@code platform_test_zone}（见 {@link #fixtureSchema()}）。
  *
@@ -398,7 +398,7 @@ public final class TestDatabases {
                 executeScript(connection, sql);
             } catch (SQLException e) {
                 throw new IllegalStateException("执行 " + WARZONE_SCHEMA_SCRIPT + " 失败（库=" + database + "）："
-                        + e.getMessage() + "；手工执行见 game-platform/docs/database-schema.md §5", e);
+                        + e.getMessage() + "；手工执行见 game-platform/docs/reference/database-schema.md §5", e);
             }
             warzoneSchemaEnsured = true;
         } finally {
@@ -459,7 +459,7 @@ public final class TestDatabases {
             statement.execute("CREATE DATABASE IF NOT EXISTS `" + database + "` DEFAULT CHARACTER SET utf8mb4");
         } catch (SQLException e) {
             throw new IllegalStateException("建库 " + database + " 失败（账号没有建库权限？）：" + e.getMessage()
-                    + "；也可以先手工建库再跑，见 game-platform/docs/database-schema.md §5", e);
+                    + "；也可以先手工建库再跑，见 game-platform/docs/reference/database-schema.md §5", e);
         }
     }
 

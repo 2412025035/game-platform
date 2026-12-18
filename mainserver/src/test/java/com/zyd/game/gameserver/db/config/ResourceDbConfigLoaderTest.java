@@ -41,7 +41,7 @@ import com.zyd.game.jdbc.Jdbc;
  * 不可再分发）。答案由外部 {@code DbResource} 对基线资源库跑一遍后固化；证明力不变。
  * <b>失效条件</b>：基线资源库（{@code game-platform/db/schema/90-*.sql} + {@code 92-local-*.sql}）改了
  * 库组 / 库 / 池参数时，必须重新生成 golden，否则这条会守住旧配置。生成方式见
- * {@code docs/dbconnector-exit-plan.md} §15。
+ * {@code docs/plans/done/dbconnector-exit-plan.md} §15。
  *
  * <h2>为什么用独立属性文件</h2>
  * 别的真实库用例用 {@code -Dplatform.db.properties} 指向业务库；本用例必须指向<b>资源库</b>

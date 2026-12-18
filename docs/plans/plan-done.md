@@ -1,0 +1,32 @@
+# 已完成的规划与设计
+
+> **用途**：`docs/plans/done/` 下已交付并验收的规划 / 设计文档一览（每份文档一行）。
+> **配套**：未完成项见 `docs/plans/plan-todo.md`；完整状态与验收证据的原始登记表仍保留在 `docs/history/plan-status.md`。
+> **判定口径**：文档声明的目标已交付并验收才算完成。分阶段文档只在全部阶段收口后进入本表，
+> 中途状态留在 `plan-todo.md`。
+> **最后核对**：2026-12-18（并入原 `.trae/documents` 下的计划文档，未重跑测试）。
+
+## 一览
+
+| 文档 | 类型 | 完成日期 | 结果与验收证据（摘要） |
+|---|---|---|---|
+| `docs/plans/done/cross-server-sharding-design-2026-12-07.md` | 架构设计 + 实施蓝图 | 2026-12-11（P1–P4） | 独立跨服服务器与两层自动分片：P1–P3 完成，P4 六项基础设施及四条核心场景的多 JVM 自动化验收跑通并纳入回归（15 条场景用例全绿，见 §10 P4 与 §11）。完整生产拓扑、跨机网络部署不在本轮验收范围 |
+| `docs/plans/done/actor-lane-and-scope-refactor-2026-12-09.md` | 设计 | 2026-12-13（T01–T21 全量复跑） | 执行资源分 lane、下游扩展自定义 lane、按归属域批量关闭 actor。T20 全量验收复跑通过：全模块 0 失败（actor 216/226、mainserver 1112、engine 384、crossserver 71、windowbench 333、engine-demo 17、ops 88），8 份 `*-javadoc.jar` 已生成；T21 12 条注入留档见 `platform-results/2026-12-12_actor-lane-baseline/baseline-and-acceptance.md` |
+| `docs/plans/done/actor-lane-and-scope-refactor-tasks-2026-12-09.md` | 任务编排 | 2026-12-13 | T01–T21 逐条落地；测试类 `Module*`→`Type*` 与生产 API 的 `Module`→`Type` 改名完成，`reportFlushed` 严格化为「没记到 FLUSHED 就不交接」 |
+| `docs/plans/done/actor-improvement-and-config-simplification-plan-2026-12-04.md` | 实施规划 | 2026-12-13（§6 七项全部通过） | 旧配置残留、`<Type cap>`、未匹配启动校验、windowbench 迁移均完成；最终全聚合 `mvn -B test` BUILD SUCCESS（约 3814 条 0 失败、133 跳过）。吞吐与 10 万空邮箱内存数据见 `platform-results/2026-12-13_actor-plan-acceptance/`。**注意**：Phase 2 配置形态章节已被 lane/type 文档取代，仅作历史 |
+| `docs/plans/done/engine-runtime-extension-split-plan-2026-12-12.md` | 重构实施规划 | 2026-12-13（Phase A–I） | permitLog / mailbox / peer / itemStore / placement / warzone / crossGw / routerGw 迁入独立 Extension；`UserExtension` 接替旧类；mainserver 全量 1112 条 0 失败；进程级优雅关服实测通过（10 个扩展、销毁顺序与 yaml 严格逆序） |
+| `docs/plans/done/rpc04-task-contract-design-2026-11-23.md` | 设计 + 施工计划 | 2026-12-13（施工项）；2026-12-14 补跑全量回归 | 契约、入站、出站、GM 接线与路由落地；`runIfOnline*` 收敛、去重表绑定请求内容、`UserCallDispatcher`、`TokenGuard`、`PeerOperations.registerAll` 等完成；mainserver 全量 1152+ 条 0 失败。后续规划另见文档 §9 |
+| `docs/plans/done/zone-model-and-rpc-design-2026-10-30.md` | 设计 | 2026-12-14（§4 待确认项全部定案） | 公共区服模型、战区规则与互调契约。`misc.node` 统一节点读模型、地址冲突拒绝启动、合服单元按用途拆分可配置（默认拒绝）已落地；mainserver 全量回归 1152 条 0 失败（2026-12-14） |
+| `docs/plans/done/dbconnector-exit-plan.md` | 施工计划 | 2026-11-19（S1–S5） | `dbconnector` 完全退出（含 test 作用域）：主源码零引用、依赖树无该构件、parity 改为 golden 向量；端到端 `LAUNCHER_OK`。2026-12-13 补强资源库 `connPool` 配置行解析 |
+| `docs/plans/done/payment-callback-plan.md` | 规划 | 2026-12-14（P1–P5） | `user.pay.deliver` 契约、独立 `paymentserver`（HMAC 验签、CAS 订单状态机、发货 worker、指标、对账任务）、`pay_order` / `pay_callback_log` 表、mainserver 入站发货操作；核心闭环用例 20 条通过，真实库用例 6 条本机全绿；告警规则见 `docs/reference/payment-alert-rules.md` |
+| `docs/plans/done/gm-item-approval-design-2026-12-14.md` | 设计 | 2026-12-15（C1–C5） | 审批表与判定器、审批角色与接口、审批队列前端、预览上下文冻结、批量审批；gm 全量 346 条 0 失败（33 跳过），真库审计/审批/命令 16 条全绿 |
+| `docs/plans/done/classification-and-dependencies-2026-10-30.md` | 盘点 | 2026-10-30（C01 + S01 + DEP01） | 内容/功能分类与依赖升级盘点的交付物；只做盘点与结论，未改代码 |
+| `docs/plans/done/baseline-2026-10-28-T00.md` | 基线记录 | 2026-10-28（T00） | 任务书 T00 基线：编译与单测有证据；集成 / 进程启动 / 业务闭环未验证（文档已注明） |
+| `docs/plans/done/actor-improvement-completion_plan.md` | 收尾实施计划 | 2026-12-13 | Lane/Type 配置迁移收尾：与原规划 §6 七项验收全部完成，`mvn -B test` BUILD SUCCESS（24 个 reactor、约 3814 条 0 失败、133 跳过）。原位于 `.trae/documents/`，2026-12-18 迁入 |
+| `docs/plans/done/avoid-multiple-startup-plan.md` | 实施计划 | 2026-12-12 | 把 `AvoidMultipleStartup` 拆为只管工作区状态文件的 `RuntimeStatusFileCommand`；同目录多实例不再互斥，`pid.txt` / `port.txt` 明确为「最后写入者」语义（`RuntimeStatusFileCommandTest`） |
+| `docs/plans/done/login-gateway-completion-plan.md` | 实施计划 | 2026-12-13 | 登录网关安全与契约闭环（P6）：`loginTicket` 选服、一次性 `idCardTicket` 实名、RPC v2、原子会话轮换、管理员踢人撤销；真实 Redis/MySQL/mainserver 隔离环境验证通过。未做项保留在原规划中 |
+| `docs/plans/done/prometheus-metrics_plan.md` | 实施计划 | 2026-12-17 | 主服 Prometheus 指标出口：Micrometer 1.18.0 + `/metrics`，mainserver 全量 1280 条 0 失败，真实进程抓取 HTTP 200；证据 `platform-results/2026-12-17_prometheus-metrics/`。`LAUNCHER_OK` 登录链路因本机缺外部协议集未跑 |
+
+## 相关
+
+- `docs/plans/todo/dependency-exit.md` 虽已完成大部分退出工作，但仍作为长期进度表维护，列在 `plan-todo.md`。

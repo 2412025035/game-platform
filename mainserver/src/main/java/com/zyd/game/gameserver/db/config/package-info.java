@@ -2,7 +2,7 @@
  * 数据库<b>配置树</b>：把资源库的三张表读成 {@code DbGroupSpec → DbSpec → ConnPoolSpec}。
  *
  * <p><b>定位</b>：退出外部数据库访问层（{@code dbconnector}）的 S2 产物，对应外部的
- * {@code DbResource}。施工计划见 {@code docs/dbconnector-exit-plan.md}。
+ * {@code DbResource}。施工计划见 {@code docs/plans/done/dbconnector-exit-plan.md}。
  *
  * <p><b>依赖方向</b>（实测）：本包依赖 {@code db.conf}（优先级解析）、{@code db.crypto}（口令解密）、
  * {@code db}（建池前置校验）与 {@code data-support}（只读查询）；<b>不依赖任何外部构件类型</b> ——

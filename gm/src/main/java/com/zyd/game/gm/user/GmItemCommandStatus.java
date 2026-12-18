@@ -3,7 +3,7 @@ package com.zyd.game.gm.user;
 /**
  * <b>一条 GM 物品发放命令的推进状态</b>（{@code gm_item_command.Status}）。
  *
- * <p>取值与语义按 {@code docs/reliable-delivery-design-2026-11-24.md} §2 冻结，改名字要一起改
+ * <p>取值与语义按 {@code docs/plans/todo/reliable-delivery-design-2026-11-24.md} §2 冻结，改名字要一起改
  * DDL 注释、文档与 GM 页面。
  *
  * <h2>允许的迁移</h2>

@@ -7,7 +7,7 @@
 > `<Module>` / `<Global>` / `<Sworn>` / `ActorRuntimeProfile` / `maxConcurrentTasks` 已删除（写出来会在启动期失败）。
 > 本文档里讲 `<Module>` 与「档位（GLOBAL / SWORN）」的段落属于**历史描述**；`--profile` 现取
 > `CRITICAL` / `NORMAL` / `BEST_EFFORT`（旧名 `GLOBAL` / `SWORN` 仅作为别名被 `Options.profileOf` 接受）。
-> 以 `../docs/actor-lane-and-scope-refactor-2026-12-09.md` 与 `../docs/user-guide.md` §3.5b 为准。
+> 以 `../docs/plans/done/actor-lane-and-scope-refactor-2026-12-09.md` 与 `../docs/reference/user-guide.md` §3.5b 为准。
 >> **本模块的约定见 [`copilot-instructions.md`](copilot-instructions.md)** ——
 > 测试脚本一律用 Java 写、三个模式不混、配置文件一律 XML、结果必须落盘。
 
@@ -47,7 +47,7 @@
 > `<Module>` / `<Global>` / `<Sworn>` / `ActorRuntimeProfile` / `maxConcurrentTasks` 已删除（写出来会在启动期失败）。
 > 本文档里讲 `<Module>` 与「档位（GLOBAL / SWORN）」的段落属于**历史描述**；`--profile` 现取
 > `CRITICAL` / `NORMAL` / `BEST_EFFORT`（旧名 `GLOBAL` / `SWORN` 仅作为别名被 `Options.profileOf` 接受）。
-> 以 `../docs/actor-lane-and-scope-refactor-2026-12-09.md` 与 `../docs/user-guide.md` §3.5b 为准。
+> 以 `../docs/plans/done/actor-lane-and-scope-refactor-2026-12-09.md` 与 `../docs/reference/user-guide.md` §3.5b 为准。
 >> **本模块的约定见 [`copilot-instructions.md`](copilot-instructions.md)** ——
 > 测试脚本一律用 Java 写、三个模式不混、配置文件一律 XML、结果必须落盘。
 >

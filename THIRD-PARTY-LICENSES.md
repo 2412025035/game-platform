@@ -30,7 +30,7 @@
 > 实测 `com.legacy.*` 归零，`utils` / `dbconnector` / `protobuf3-wrapper` / `message-api` /
 > `redismoudle` / `kumisc` / `counterfacade` / `idcard` / `objectstorage` 等全部退出，
 > 由自有模块（`base-util` / `data-support` / `protobuf-support` / `misc`）顶替。
-> 明细与逐条替换理由见 `docs/dependency-exit.md`（那份是当前状态的唯一出处）。
+> 明细与逐条替换理由见 `docs/plans/todo/dependency-exit.md`（那份是当前状态的唯一出处）。
 >
 > **仍然有效的两条**：
 > <ul>

@@ -141,6 +141,11 @@ public class UserData {
         return latestLoginTime == null ? registerTime : latestLoginTime;
     }
 
+    /** 数据库原始最近登录时间；从未登录时为 null。角色目录不能把注册时间误当登录时间。 */
+    public Date getRawLatestLoginTime() {
+        return latestLoginTime;
+    }
+
     public Date getLatestLogoutTime() {
         return latestLogoutTime == null ? getLatestLoginTime() : latestLogoutTime;
     }

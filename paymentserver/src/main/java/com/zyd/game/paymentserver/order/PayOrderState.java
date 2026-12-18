@@ -5,7 +5,7 @@ package com.zyd.game.paymentserver.order;
  *
  * <p><b>为什么是字符串而不是枚举序号落库</b>：序号会随枚举重排静默改变含义。
  *
- * <p><b>迁移只能由条件 UPDATE 完成</b>（见 {@code docs/payment-callback-plan.md} §5.3）：
+ * <p><b>迁移只能由条件 UPDATE 完成</b>（见 {@code docs/plans/done/payment-callback-plan.md} §5.3）：
  * 读后写会让两个 worker 同时推进同一订单。
  */
 public enum PayOrderState {

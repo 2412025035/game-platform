@@ -7,7 +7,7 @@ package com.zyd.game.rpc.userpay;
  * {@code outcome} 回答「这笔命令定案了没有」，{@code resultCode} 回答「业务结论是什么」。
  * 混成一个字段会让「已定案但业务拒绝」和「没定案、要再查」看起来一样，
  * 而调用方对它们的动作完全相反：前者归档，后者必须按原 {@code commandId} 重查
- * （见 {@code docs/reliable-delivery-design-2026-11-24.md} §2）。
+ * （见 {@code docs/plans/todo/reliable-delivery-design-2026-11-24.md} §2）。
  *
  * <h2>为什么回显 {@code commandId}</h2>
  * 支付进程可能并发投递多笔订单，应答到达顺序不确定。回显让调用方能把应答对回订单。

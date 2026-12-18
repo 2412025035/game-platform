@@ -26,7 +26,7 @@ import com.zyd.game.rpc.userpay.PayDeliverRequest;
  * <p><b>为什么不在应答丢失时直接重投</b>：重投会并发出两条同 id 命令；
  * 虽然对端判重能挡住，但「先查后发」更省且结果更可解释（{@code UNKNOWN} 的订单先查询权威结果）。
  * 当前对端没有单独的查询操作，所以第一版用「原 id 重投」：对端判重保证只发一次货
- * （{@code docs/payment-callback-plan.md} §9 已登记这一取舍）。
+ * （{@code docs/plans/done/payment-callback-plan.md} §9 已登记这一取舍）。
  *
  * <p><b>逐单退避</b>：第 {@code n} 次重试前至少等 {@code base × 2^(n-1)}（有上限）。
  * 达到 {@code maxAttempts} 的订单不再自动投递，只留在 {@code UNKNOWN} 等人工，

@@ -30,7 +30,8 @@ public class CommandClassificationCoverageTest {
     private static final List<Class<?>> LISTENER_CLASSES = List.of(
             com.zyd.game.gameserver.user.UserCommandListeners.class,
             com.zyd.game.gameserver.module.activity.ConfigHandshakeListeners.class,
-            com.zyd.game.gameserver.user.mail.MailListeners.class);
+            com.zyd.game.gameserver.user.mail.MailListeners.class,
+            com.zyd.game.gameserver.module.room.RoomCommandListeners.class);
 
     @Test
     public void everyListenerClassDeclaresItsCommandClass() {

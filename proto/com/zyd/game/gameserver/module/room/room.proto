@@ -1,0 +1,127 @@
+// =====================================================================
+// 通用房间框架协议（2_* 第一段，见 proto/README.md 的号段分配）
+//
+// 目录与 package 镜像消费方 com.zyd.game.gameserver.module.room（RoomCommandListeners）。
+// 段内约定：0-99 上行请求，100-199 下行推送，200-299 通知与错误。
+// 游戏专属命令（如斗地主）放在各自的段里（3_*）。
+// =====================================================================
+syntax = "proto3";
+
+package com.zyd.game.gameserver.module.room;
+
+// @mapping room.xml
+
+// 房间里的一个座位（全量视图用）。
+message SeatView {
+  int32 index = 1;
+  // 空座为 0。
+  uint64 userId = 2;
+  // 座位状态名：EMPTY / OCCUPIED / READY / OFFLINE / TRUSTEE。
+  string state = 3;
+  // 离线起始时刻（epoch 毫秒），非离线为 0。
+  int64 offlineSinceMs = 4;
+}
+
+// 房间元信息。
+message RoomInfo {
+  string roomId = 1;
+  string roomType = 2;
+  string gameType = 3;
+  string phase = 4;
+  int32 round = 5;
+  uint64 stateVersion = 6;
+  // 当前计时器截止时刻（epoch 毫秒），无计时器为 0。
+  int64 deadlineMs = 7;
+  int32 maxSeats = 8;
+}
+
+// @req 2_0 创建房间上行
+message CreateRoomReq {
+  string roomType = 1;
+}
+
+// @resp 2_0 创建房间下行
+message CreateRoomResp {
+  int32 resultConst = 1;
+  string resultMsg = 2;
+  string roomId = 3;
+  int32 seat = 4;
+}
+
+// @req 2_1 加入或重连房间上行（roomId 相同且已在座时幂等）
+message JoinRoomReq {
+  string roomId = 1;
+}
+
+// @resp 2_1 加入或重连房间下行（房间状态随后由 2_100 全量下发）
+message JoinRoomResp {
+  int32 resultConst = 1;
+  string resultMsg = 2;
+}
+
+// @req 2_2 离开房间上行
+message LeaveRoomReq {
+  string roomId = 1;
+}
+
+// @resp 2_2 离开房间下行
+message LeaveRoomResp {
+  int32 resultConst = 1;
+  string resultMsg = 2;
+}
+
+// @req 2_3 准备或取消准备上行
+message ReadyReq {
+  string roomId = 1;
+}
+
+// @resp 2_3 准备或取消准备下行（座位状态由 2_100 全量下发）
+message ReadyResp {
+  int32 resultConst = 1;
+  string resultMsg = 2;
+}
+
+// @req 2_4 再来一局投票上行
+message NextRoundReq {
+  string roomId = 1;
+}
+
+// @resp 2_4 再来一局投票下行
+message NextRoundResp {
+  int32 resultConst = 1;
+}
+
+// @push 2_100 房间全量状态（重连 / 开局 / 座位变化后均下发）
+message RoomStateNotify {
+  RoomInfo room = 1;
+  repeated SeatView seats = 2;
+  // 该观察者的游戏视图（游戏自定义消息的编码字节），不在座时为空。
+  bytes gameView = 3;
+}
+
+// 结算里的一个座位分数。
+message SeatScore {
+  int32 seat = 1;
+  int64 delta = 2;
+}
+
+// @push 2_101 本局结算
+message SettlementNotify {
+  string roomId = 1;
+  int32 round = 2;
+  repeated SeatScore scoreDeltas = 3;
+  int32 winnerSeat = 4;
+  string summary = 5;
+}
+
+// @push 2_102 房间解散
+message RoomDismissedNotify {
+  string roomId = 1;
+  string reason = 2;
+}
+
+// @push 2_200 房间错误
+message RoomErrorNotify {
+  int32 resultConst = 1;
+  string resultMsg = 2;
+}

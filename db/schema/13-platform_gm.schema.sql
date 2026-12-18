@@ -37,7 +37,7 @@ CREATE TABLE IF NOT EXISTS `gm_audit_log` (
 -- 物品发放的受理状态（2026-11-27 加）。
 --
 -- 为什么这张表存在（不是「多记一份日志」）：
---   GM 受理与玩家库存提交是两个确认点（见 docs/reliable-delivery-design-2026-11-24.md §1）。
+--   GM 受理与玩家库存提交是两个确认点（见 docs/plans/todo/reliable-delivery-design-2026-11-24.md §1）。
 --   GM 侧必须能回答「这条命令授权时到底要发什么、推进到哪、结果是什么」——
 --   只记一条摘要或只写审计日志，进程重启后都无法重放，于是「已受理」这件事就丢了。
 --
@@ -225,7 +225,7 @@ CREATE TABLE IF NOT EXISTS `actor_permit_expansion_log` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='actor 额度扩容记录（游戏服写、GM 只读；只增不改）';
 
 -- ---------------------------------------------------------------------------
--- 审批阈值规则（2026-12-14 加，设计见 docs/gm-item-approval-design-2026-12-14.md §3）
+-- 审批阈值规则（2026-12-14 加，设计见 docs/plans/done/gm-item-approval-design-2026-12-14.md §3）
 --
 -- 这张表只属于 GM 的审批功能：游戏服进程不读它，也不随 reload_tables 热更。
 -- 「静态表」指结构固定、内容由运营维护，不是每次运行生成的临时表。

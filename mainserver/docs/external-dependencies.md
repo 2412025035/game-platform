@@ -2,13 +2,13 @@
 
 
 
-> **当前进度以 `game-platform/docs/dependency-exit.md` 为准**（2026-11-18 起）。
+> **当前进度以 `game-platform/docs/plans/todo/dependency-exit.md` 为准**（2026-11-18 起）。
 > 本文是 2026-10-28 的盘点与历史细节；「还剩哪些、换什么、什么顺序」看那份。
 
 > **2026-11-19 更新：`dbconnector` 已完全退出（含 test 作用域）。**
 > 三条 parity 用例改成 golden 向量（`mainserver/src/test/resources/golden/*.tsv`），
 > `mvn test` 不再需要外部构件；`dependency:tree` 里 `com.legacy.*` 只剩
-> `utils` + `kumonitor-core`。详见 `game-platform/docs/dbconnector-exit-plan.md` §15。
+> `utils` + `kumonitor-core`。详见 `game-platform/docs/plans/done/dbconnector-exit-plan.md` §15。
 >
 > **2026-11-17 更新：pjc5 依赖已全部退出。**
 > userjob / RMI（第 ③ 步）与 dbconnector SPI（第 ④ 步）都已删除：
@@ -909,7 +909,7 @@ doRegisterLocal(attach, preMachineLocationInfo)
 
 | 步 | 现状 | 依据 |
 |---|---|---|
-| 1 | 已完成 | `server-rpc` 的 `peer.contract`（`@PeerContract` / `PeerMethodCodec`）已用于 9 个契约接口的 9 个入站处理器，见 `docs/rpc04-task-contract-design-2026-11-23.md` §9.2 |
+| 1 | 已完成 | `server-rpc` 的 `peer.contract`（`@PeerContract` / `PeerMethodCodec`）已用于 9 个契约接口的 9 个入站处理器，见 `docs/plans/done/rpc04-task-contract-design-2026-11-23.md` §9.2 |
 | 2 | 已完成（2026-12-13） | `UserService.runIfOnline*` 只剩 `runIfOnlineInZoneUnit`，投递走 `UserSerialDispatch`；表中另外两条路径（假人登录、`RemoteZoneEventRMIServiceImpl`）已随外部引擎删除 |
 | 3 | 已失效 | `closeJobSession` 的代码引用为 0：userjob 路径已删，没有「最后一个 job」可挂 |
 | 4 | 已完成（2026-11-16） | `DefaultLocalJobConsumeService` / `fakeUser*` / 假人登录四件套均已删除，见 `own-engine-deployment.md`「第 ③ 步实际删了什么」 |
@@ -1315,7 +1315,7 @@ lane 是**进程内**的投递，跨进程投递仍然要 RPC04。
 
 
 
-完整记录见 `game-platform/docs/baseline-2026-10-28-T00.md`，原始证据在
+完整记录见 `game-platform/docs/plans/done/baseline-2026-10-28-T00.md`，原始证据在
 
 
 `platform-results/2026-10-28_T00-baseline/`。这里只放与本模块直接相关的结论。

@@ -3,7 +3,7 @@
 --
 -- 规则：game-platform 自己的库表，建表 SQL 一律放 game-platform/db/schema/（见 README.md 与
 -- .github/copilot-instructions.md §八）。外部工程的各业务库（user / account / …）不在这里建，
--- 它们由 server/db/** 的迁移链维护（见 ../docs/database-schema.md §5）。
+-- 它们由 server/db/** 的迁移链维护（见 ../docs/reference/database-schema.md §5）。
 --
 -- 字符集为什么是 utf8mb4 + utf8mb4_bin：
 --   utf8mb4 覆盖 emoji（玩家昵称会带）；bin 让字符串比较按字节，

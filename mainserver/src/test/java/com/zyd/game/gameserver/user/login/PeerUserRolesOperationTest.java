@@ -123,6 +123,18 @@ public class PeerUserRolesOperationTest {
     }
 
     @Test
+    public void registrationTimeIsNotReportedAsLatestLogin() {
+        PeerUserRolesOperation.ResolveService service = new PeerUserRolesOperation.ResolveService(
+                account -> List.of(mapping(17, 7001)),
+                ids -> List.of(userData(7001, 17, ACCOUNT, 0L)));
+
+        UserRoleSummary role = service.listRoles(new UserRolesRequest(ACCOUNT)).roles().get(0);
+
+        assertEquals(0L, role.lastLoginTimeMs());
+        assertTrue(role.dataAvailable());
+    }
+
+    @Test
     public void mismatchedAccountOrZoneFailsLoudlyEvenWhenNameWouldFilterOut() {
         PeerUserRolesOperation.ResolveService wrongAccount = new PeerUserRolesOperation.ResolveService(
                 account -> List.of(mapping(17, 7001)),

@@ -26,7 +26,7 @@ import com.zyd.game.paymentserver.order.PayOrderStore;
 /**
  * 渠道回调入口：{@code POST /pay/callback/{channel}}。
  *
- * <p><b>处理顺序</b>（见 {@code docs/payment-callback-plan.md} §6）：
+ * <p><b>处理顺序</b>（见 {@code docs/plans/done/payment-callback-plan.md} §6）：
  * <ol>
  *   <li>找到渠道的验签实现（未配置 → 404，fail-closed）；</li>
  *   <li>验签 + 解析（失败 → 渠道约定的失败应答，只写审计）；</li>

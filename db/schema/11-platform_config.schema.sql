@@ -60,7 +60,7 @@ CREATE TABLE IF NOT EXISTS `gameplay_config` (
 -- **状态（2026-12-10 定稿，待实现）：本段的三张表要退场。**
 --   config_override 删除；config_param 并入 app_config 的 Scope='BIZ'。
 --   GM 可改的通用配置按 ENV / BIZ 两类 Scope 划分（ENV 启动期读、可能要重启；BIZ 周期刷新），
---   硬边界（哪些项不能进库）、ValueType 校验与版本行轮询见 docs/config-strategy.md §9.3。
+--   硬边界（哪些项不能进库）、ValueType 校验与版本行轮询见 docs/reference/config-strategy.md §9.3。
 --   **不要再往这三张表加列/加键**；新需求等 app_config 落地后按 Scope 加。
 --
 -- 为什么两张表而不是一张表加「来源」列：
@@ -208,7 +208,7 @@ CREATE TABLE IF NOT EXISTS `table_reload_log` (
 -- 那是 Scope + RestartRequired 两列能表达的属性。拆两张表的唯一后果是多一个
 -- 「这个键该放哪张」的判断点，而那正是 config_param / config_override 并存时的病根。
 --
--- 分层与硬边界的唯一出处：docs/config-strategy.md §9.3（必读，改这里之前先看）。
+-- 分层与硬边界的唯一出处：docs/reference/config-strategy.md §9.3（必读，改这里之前先看）。
 --   活动运行参数（一活动可多张宽表）→ 走 /api/gm/table-reload 整表替换，不进本表；
 --   凡「连库之前就要用」的项（日志初始级别、连接串、口令、超时、端口）一律不进库。
 --

@@ -374,7 +374,7 @@ public final class PlacementRuntime {
      * 解除自裁。这只在快照能完整表达归属时是安全的；若来源可能间歇性缺行，自裁会被过早解除，
      * 之后这里对缺行回 UNKNOWN，写闸/登录闸按上面的旧约定<b>放行</b>。因此缺行是否等于
      * 「归属已明确不是本机」由 {@code PlacementSource} 的完整性保证决定，不能只靠本类推断
-     * （待验证，见 docs/plan-status.md 第三节）。
+     * （待验证，见 docs/history/plan-status.md 第三节）。
      */
     public PlacementDecision decisionOf(int unitId) {
         if (isLocallyFenced(unitId)) {

@@ -1,0 +1,186 @@
+# 主服指标告警规则（Prometheus rule group）。
+#
+# 指标名以 mainserver 的 monitor/LegacySeriesBridge.java 与 MicrometerEngineMetrics.java 为准：
+#   - 自建 Timer 只导出 _count / _sum（没有直方图桶），所以只能算平均耗时，算不了 P99；
+#   - 失败计数 game.config.reload.failures.total 是绝对累计值（直接读缓存），适合 increase()；
+#   - game.config.reload.reporter.failures 是 reporter 推的增量累计，只用于交叉核对。
+#
+# 阈值是起点，按实际量调整。每条都写「为什么」和「怎么查」。
+
+groups:
+  - name: game-server
+    rules:
+      # ---------------------------------------------------------------- 可用性
+      - alert: GameServerDown
+        expr: up{job="game-server"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "主服 {{ $labels.instance }} 抓不到（up=0）"
+          description: "持续 2 分钟。先确认进程在跑、指标端口已配置且监听在抓取地址；未配置 metrics.port 时主服本来就不监听，那不是故障。"
+
+      - alert: GameServerRestarted
+        expr: process_uptime_seconds{job="game-server"} < 300
+        for: 0m
+        labels:
+          severity: info
+        annotations:
+          summary: "主服 {{ $labels.instance }} 最近 5 分钟内重启过"
+          description: "启动不足 5 分钟（process_uptime_seconds）。确认是有意发布/重启，而不是崩溃拉起；配合下面的指标看是否马上又出问题。"
+
+      # ---------------------------------------------------------------- 会话
+      - alert: GameEngineSessionsNegative
+        expr: game_engine_sessions_active{job="game-server"} < 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "活跃会话数为负（{{ $value }}）"
+          description: "onSessionClosed 比 onSessionOpened 多了一次，说明开关路径不平衡。指标刻意不截断，让问题暴露出来；查最近改过的会话关闭/复用路径。"
+
+      # ---------------------------------------------------------------- 请求链路
+      - alert: GameEngineRequestsRejected
+        expr: |
+          sum by (instance) (rate(game_engine_requests_rejected_total{job="game-server"}[5m]))
+            / clamp_min(sum by (instance) (rate(game_engine_inbound_frames_total{job="game-server"}[5m])), 1e-9)
+            > 0.05
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "背压拒绝比例 > 5%（{{ $value | humanizePercentage }}）"
+          description: "持续 10 分钟。先查会话邮箱额度与下游变慢（调度异步延迟、RPC 耗时），不要先调大额度。"
+
+      - alert: GameEngineRequestLatencyHigh
+        expr: |
+          sum by (instance) (rate(game_engine_request_duration_seconds_sum{job="game-server"}[5m]))
+            / clamp_min(sum by (instance) (rate(game_engine_request_duration_seconds_count{job="game-server"}[5m])), 1e-9)
+            > 0.2
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "请求平均分发耗时 > 200ms（{{ $value | humanizeDuration }}）"
+          description: "这是平均耗时（没有直方图桶，算不了 P99）。按 msg_type 拆开看是哪个处理器慢；异步处理器不含业务执行时间，业务慢要看调度指标。"
+
+      - alert: GameEngineCompressedFramesRejected
+        expr: increase(game_engine_compressed_frames_total{job="game-server",result="rejected"}[10m]) > 0
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "有压缩帧被拒绝（{{ $value }} 帧/10 分钟）"
+          description: "通常是对端压缩实现有问题（或版本不匹配）。查客户端版本与压缩配置。"
+
+      # ---------------------------------------------------------------- 调度器
+      - alert: GameSchedulerBacklogGrowing
+        expr: |
+          sum by (instance, job) (rate(game_scheduler_submitted_total{job="game-server"}[5m]))
+            - sum by (instance, job) (rate(game_scheduler_finished_total{job="game-server"}[5m]))
+            > 1
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "调度作业 {{ $labels.job }} 积压增长（提交 > 完成 持续 15 分钟）"
+          description: "作业在堆积。看 game_scheduler_running_seconds_total 的增速（单个作业变慢？）和 game_scheduler_async_delay_seconds_total（队列等待变长？）。"
+
+      - alert: GameSchedulerAsyncDelayHigh
+        expr: |
+          sum by (instance, job) (rate(game_scheduler_async_delay_seconds_total{job="game-server"}[5m]))
+            / clamp_min(sum by (instance, job) (rate(game_scheduler_finished_total{job="game-server"}[5m])), 1e-9)
+            > 0.5
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "调度作业 {{ $labels.job }} 平均异步延迟 > 500ms"
+          description: "任务在队列里等太久，通常是某类任务占满了执行资源或下游阻塞。结合 GameSchedulerBacklogGrowing 一起看。"
+
+      # ---------------------------------------------------------------- 跨进程调用
+      - alert: GameRpcCallFailureRateHigh
+        expr: |
+          sum by (instance) (rate(game_rpc_call_failures_total{job="game-server"}[5m]))
+            / clamp_min(sum by (instance) (rate(game_rpc_calls_total{job="game-server"}[5m])), 1e-9)
+            > 0.1
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "RPC 失败率 > 10%（{{ $value | humanizePercentage }}）"
+          description: "按 status 看是 DEADLINE_EXCEEDED（对端慢/网络，注意 deadlineMs 要覆盖握手，跨机按 ≥8×RTT 估）还是 UNAVAILABLE（对端没起）。"
+
+      - alert: GameRpcDeadlineExceeded
+        expr: increase(game_rpc_call_failures_total{job="game-server",status="DEADLINE_EXCEEDED"}[10m]) > 5
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "10 分钟内 DEADLINE_EXCEEDED > 5 次"
+          description: "注意：超时不等于对端没执行，重试前先看对端日志里的同一 requestId。"
+
+      # ---------------------------------------------------------------- 配置刷新
+      - alert: GameConfigReloadFailures
+        expr: increase(game_config_reload_failures_total{job="game-server"}[10m]) > 0
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "配置缓存 {{ $labels.cache }} 刷新失败（10 分钟内 {{ $value }} 次）"
+          description: "缓存保持旧快照继续服务（这是设计），但旧值可能已经不对。查库连接与配置表内容；GM print_info 的 configReload 行可交叉核对。"
+
+      - alert: GameConfigReloadStalled
+        expr: |
+          increase(game_config_reload_rounds_total{job="game-server",cache="common"}[10m]) == 0
+            and up{job="game-server"} == 1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "配置刷新 10 分钟没有涨轮数（common）"
+          description: "进程在但 30 秒周期的刷新停了。查调度器里刷新作业是否还在、是否被异常吞掉。"
+
+      # ---------------------------------------------------------------- 桥接自身
+      - alert: GameCounterBridgeSkipped
+        expr: increase(game_counter_bridge_skipped{job="game-server"}[30m]) > 0
+        for: 0m
+        labels:
+          severity: info
+        annotations:
+          summary: "有自有序列无法映射成指标，被跳过（{{ $value }} 条）"
+          description: "新增的计数键形状与桥接规则不符：指标会静默缺失。对照 LegacySeriesBridge 的键路径表补映射。"
+
+      - alert: GameCounterSinkDropped
+        expr: increase(game_counter_sink_dropped{job="game-server"}[30m]) > 0
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "计数出口丢弃了调用（{{ $value }} 次/30 分钟）"
+          description: "键非法、超过序列上限或内部异常。丢弃意味着指标偏小，不要忽略。"
+
+      # ---------------------------------------------------------------- JVM
+      - alert: JvmHeapUsageHigh
+        expr: |
+          sum by (instance) (jvm_memory_used_bytes{job="game-server",area="heap"})
+            / clamp_min(sum by (instance) (jvm_memory_max_bytes{job="game-server",area="heap"}), 1)
+            > 0.9
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "堆使用率 > 90% 持续 10 分钟"
+          description: "先看是否只是没扩堆（-Xmx），再看 jvm_gc 指标是否停顿变长；结合活跃会话数判断是容量问题还是泄漏。"
+
+      - alert: JvmGcPauseHigh
+        expr: |
+          sum by (instance) (rate(jvm_gc_pause_seconds_sum{job="game-server"}[5m]))
+            / clamp_min(sum by (instance) (rate(jvm_gc_pause_seconds_count{job="game-server"}[5m])), 1e-9)
+            > 0.2
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "平均 GC 停顿 > 200ms"
+          description: "停顿长会直接抬高请求耗时。看堆使用率与分配速率，必要时调整堆或 GC 参数。"

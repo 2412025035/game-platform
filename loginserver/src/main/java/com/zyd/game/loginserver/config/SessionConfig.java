@@ -42,7 +42,7 @@ public class SessionConfig {
         LoginProperties.Redis redis = properties.redis();
         if (redis == null) {
             throw new IllegalStateException("缺少配置 login.redis（会话 Redis 节点）；"
-                    + "网关签不出会话就不能运行，见 docs/login-gateway-plan.md §5");
+                    + "网关签不出会话就不能运行，见 docs/plans/todo/login-gateway-plan.md §5");
         }
         if (!RedisNames.SESSION.equals(redis.name())) {
             throw new IllegalStateException("login.redis.name 必须是 " + RedisNames.SESSION

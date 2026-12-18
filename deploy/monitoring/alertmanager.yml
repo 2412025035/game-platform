@@ -1,0 +1,36 @@
+# Alertmanager 最小配置（开发/内网起点）。
+#
+# 现在没有接真实的通知渠道：告警只会在 Alertmanager 的 UI（http://localhost:9093）里可见。
+# 上线前把 receivers 换成邮件 / 企业微信 / 钉钉 / Slack 等，并按 severity 做路由。
+# 注意：webhook 地址含密钥时用环境变量或外部文件，不要提交进仓库。
+
+global:
+  resolve_timeout: 5m
+
+route:
+  receiver: default
+  group_by: ["alertname", "instance"]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+  routes:
+    - matchers: ['severity="critical"']
+      receiver: default
+      repeat_interval: 1h
+    - matchers: ['severity="info"']
+      receiver: default
+      repeat_interval: 24h
+
+receivers:
+  - name: default
+    # 占位：没有通知渠道时留空，告警仍在 UI 中可见。
+    # 接渠道时示例（取消注释并填地址）：
+    # webhook_configs:
+    #   - url: "https://example.invalid/webhook"
+    #     send_resolved: true
+
+inhibit_rules:
+  # 进程都抓不到了，就别再报它的派生告警（延迟、积压、JVM）。
+  - source_matchers: ['alertname="GameServerDown"']
+    target_matchers: ['severity=~"warning|info"']
+    equal: ["instance"]

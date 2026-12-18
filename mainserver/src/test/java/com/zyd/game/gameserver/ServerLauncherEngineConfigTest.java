@@ -149,7 +149,8 @@ public class ServerLauncherEngineConfigTest {
                 "com.zyd.game.gameserver.observation.PermitExpansionLogExtension",
                 "com.zyd.game.gameserver.user.mail.MailboxExtension",
                 "com.zyd.game.gameserver.peer.PeerExtension",
-                "com.zyd.game.gameserver.risk.RiskSignalExtension");
+                "com.zyd.game.gameserver.risk.RiskSignalExtension",
+                "com.zyd.game.gameserver.module.room.RoomExtension");
         assertEquals("扩展列表顺序就是 init 顺序，destroy 严格逆序；不要只按 id 判断",
                 expected, classNames);
 

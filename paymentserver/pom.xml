@@ -12,7 +12,7 @@
 
   不依赖 mainserver（不得引用 User / Session / 单例实现类）；
   不直连玩家分片库改资产：发货必须经 server-rpc 契约 user.pay.deliver 请求用户所有者。
-  规划与阶段见 docs/payment-callback-plan.md。
+  规划与阶段见 docs/plans/done/payment-callback-plan.md。
 -->
 <project xmlns="http://maven.apache.org/POM/4.0.0"
          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
@@ -34,7 +34,7 @@
     <name>paymentserver</name>
     <description>
         支付回调入口：验签、订单账本、发货投递与对账。
-        不持有玩家库写权限；不依赖 mainserver（见 docs/payment-callback-plan.md）。
+        不持有玩家库写权限；不依赖 mainserver（见 docs/plans/done/payment-callback-plan.md）。
     </description>
 
     <properties>

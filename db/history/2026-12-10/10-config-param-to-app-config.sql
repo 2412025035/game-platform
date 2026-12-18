@@ -6,7 +6,7 @@
 --
 -- 迁的是什么（背景，决定为什么必须迁）：
 --   旧读侧是「config_param(base) + config_override(覆盖) 两层，读时 override ?? base」。
---   新读侧只有 app_config 一层，且只取 Scope='BIZ'（见 docs/config-strategy.md §9.3）。
+--   新读侧只有 app_config 一层，且只取 Scope='BIZ'（见 docs/reference/config-strategy.md §9.3）。
 --   游戏服一起到新读侧，而表里还没有数据 —— 表现是「所有键都回默认值」，
 --   日志里只有一行 keys=0。所以本脚本是切换的前置条件，不是可选的清理。
 --

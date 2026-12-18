@@ -66,7 +66,7 @@
     <description>
         GM 管理端后端：操作员身份与权限、预览与审批、操作审计（纯 API）。
         页面由 gm-web 独立部署；用户库存的写权限不在本模块
-        （见 docs/platform-refactor-plan-13-gm-and-item.md 13.1 / 13.4）。
+        （见 docs/plans/todo/platform-refactor-plan-13-gm-and-item.md 13.1 / 13.4）。
     </description>
 
     <properties>
@@ -109,7 +109,7 @@
 
         <!-- 认证与授权：管理端不能自己拼一套会话/口令校验。
              **fail-closed**：没配操作员就拒绝启动，不存在「先上来再说」的默认账号
-             （见 docs/platform-refactor-plan-13-gm-and-item.md 13.4）。 -->
+             （见 docs/plans/todo/platform-refactor-plan-13-gm-and-item.md 13.4）。 -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-security</artifactId>
@@ -117,7 +117,7 @@
 
         <!-- 数据访问层（JDBC 薄封装 + 连接池装配）。GM 只用它连**自己的**管理库
              （platform_gm：审计 / 审批 / 操作记录），不连用户库 —— 用户数据只经 RPC 取。
-             这条边界在 docs/platform-refactor-plan-13-gm-and-item.md §13.1 里画过：gm → data-support 允许，
+             这条边界在 docs/plans/todo/platform-refactor-plan-13-gm-and-item.md §13.1 里画过：gm → data-support 允许，
              gm → mainserver/engine 不允许。 -->
         <dependency>
             <groupId>com.zyd.game</groupId>
@@ -136,7 +136,7 @@
 
         <!-- 进程间契约与客户端：GM 查用户物品时请求**用户所有者**，不直连玩家库。
              server-rpc 只带契约、codec 与通用互调层，不带 mainserver 的实现
-             （依赖方向见 docs/platform-refactor-plan-13-gm-and-item.md §13.1）。 -->
+             （依赖方向见 docs/plans/todo/platform-refactor-plan-13-gm-and-item.md §13.1）。 -->
         <dependency>
             <groupId>com.zyd.game</groupId>
             <artifactId>server-rpc</artifactId>

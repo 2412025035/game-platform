@@ -36,7 +36,7 @@ import com.zyd.game.gameserver.user.mail.MailboxRuntime;
  *
  * <h2>为什么离线用户走邮件而不是直接写库存</h2>
  * 离线直写库存等于给 GM 开第二条写库存的路（口径见
- * {@code docs/generic-item-system-2026-11-24.md} §3.3）：那条路没有 Actor、没有上限判断的
+ * {@code docs/plans/todo/generic-item-system-2026-11-24.md} §3.3）：那条路没有 Actor、没有上限判断的
  * 现场、也没有「玩家登录后领取」这一步，一旦写错只能靠对账发现。邮件把「发」拆成
  * 「信送到」与「玩家登录后领取」，领取仍走 {@code MailboxService}
  * —— <b>库存只有一条写路径</b>。

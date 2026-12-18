@@ -6,7 +6,7 @@ package com.zyd.game.gameserver.zone.config;
  * <h2>本类是委托，实现不在这里</h2>
  * 规则的唯一实现在 {@code com.zyd.game.misc.zone.ZoneUserIdCodec}（2026-12-11 下沉）。
  * 原因：GM 也要用同一条规则做「按区服细分」的授权判断（见 {@code GmItemScopePolicy}），
- * 而 GM 不允许依赖 mainserver（见 {@code docs/platform-refactor-plan-13-gm-and-item.md} §13.1）。
+ * 而 GM 不允许依赖 mainserver（见 {@code docs/plans/todo/platform-refactor-plan-13-gm-and-item.md} §13.1）。
  * 两处各写一份的后果是漂移，漂移的表现是「游戏服认为 7 服、GM 认为 70 服」，越权校验静默放行。
  *
  * <p><b>为什么保留这个同名类而不是改掉全部调用点</b>：它在 mainserver 与 ops-toolkit 里有

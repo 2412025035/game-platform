@@ -48,7 +48,7 @@ jdbc:mysql://<host>:3306/<db>?permitMysqlScheme=true
 ```
 
 换回 MySQL 原生驱动：把 `mysql-connector-j-*.jar` 放进发行根 `lib/`，改上面两处类名，重启。
-理由与实测矩阵见 `game-platform/docs/user-guide.md` §驱动。
+理由与实测矩阵见 `game-platform/docs/reference/user-guide.md` §驱动。
 
 ## 2. 目录布局
 
@@ -166,7 +166,7 @@ admin:
 ### 3.5 `transport.yaml`
 
 不写即可（默认走 `engine.yaml` 的 `tcpServerPort`）。要多端点（TCP + UDP/KCP）时见
-`game-platform/docs/user-guide.md` §3.3。
+`game-platform/docs/reference/user-guide.md` §3.3。
 
 ## 4. 七个 `-D`（外部部署用；IDE 零参数可起）
 
@@ -348,7 +348,7 @@ GM → mainserver 都用同一套互调机制（`server-rpc` 的 `peer` 协议�
 
 **服务器只校验自己读的字段**（id 正整数、名字非空、子类 1/2/3、上下架 0/1、两个上限非负、
 同一类型的 id 不重叠），类型 / 必填 / 枚举由导出期（Luban schema）负责。依据与取舍见
-`game-platform/docs/config-strategy.md` §8.2 与 §14.4。
+`game-platform/docs/reference/config-strategy.md` §8.2 与 §14.4。
 
 **这两张表就是物品定义的来源**：`JsonlItemCatalog` 把它们接成 `ItemCatalog`，
 `UserItemService` 的发放 / 扣减按它校验。语义只映射已确认的部分 ——
@@ -379,7 +379,7 @@ GM → mainserver 都用同一套互调机制（`server-rpc` 的 `peer` 协议�
 （默认工作目录下的 `item-outbox`），库恢复后自动回放、成功一段删一段 —— 必须放本地持久卷。
 落库顺序固定为 **余额快照 → 命令记录 → 流水**（命令记录早于余额会让重试少发），
 由 `ItemFlushTarget` 内部的 `OrderedFlushTarget` 保证。写模式、决策树与崩溃窗口见
-`docs/storage-modes.md`。
+`docs/reference/storage-modes.md`。
 
 **刷库节奏是通用抽象 `misc.writebehind`**（2026-11-29）：固定 **200ms 节拍** +
 每个模块自己的间隔（运营参数 **`<模块>.flushIntervalMs`**，物品是 `item.flushIntervalMs`，
@@ -489,14 +489,14 @@ GM 发信只写 `platform_gm`.`user_mail_outbox` 一行，**不碰库存、也�
 （命令身份 `mail:<userId>:<mailId>`，由 `user_item_command` 判重）。协议在
 `game-platform/proto/com/zyd/game/gameserver/user/mail/mail.proto`（cmd `90_2_0/1/2` = 列表 / 标记已读 / 领取），
 表结构见 `game-platform/db/schema/20-user_z.schema.sql`（玩家分片）与 `schema/13-platform_gm.schema.sql`（outbox），
-清单见 `docs/database-schema.md` §4.6f。
+清单见 `docs/reference/database-schema.md` §4.6f。
 
 **投递是运维步骤，不会自动发生**：GM 写完 outbox 后，邮件仍在 GM 库里。要用
 `com.zyd.game.gameserver.ops.mail.MailOutboxDeliverMain --gm-db=… --resource-db=… --apply`
 （缺省 dry-run）才会落到分片；**每人邮箱上限（默认 500 封）是懒删除**：投递成功后按发送时间
 最早删「附件已领取 / 无附件」的邮件，未领取的附件邮件不删（全是这类时超过上限也照旧保存）；
 「投递前已过期」同样在投递器里判。
-跑法与退出码见 `docs/user-guide.md` §3.7。
+跑法与退出码见 `docs/reference/user-guide.md` §3.7。
 
 **两个执行点，领取必须跨过去**（本节最容易被忽略的一条）：引擎把入站命令分发到
 **会话 lane**（`MessageAsynHandler#handleRequest` → `SessionRequestLane`），而 GM 直发走
@@ -631,7 +631,7 @@ nodeId=zone-1
 绝不阻塞 actor 的周期上报线程。所以「GM 里少了一条扩容记录」有两种可能 —— 真没扩，
 或落库被丢；后者会打限流 WARN（日志器线程名 `actor-permit-expansion-log`）。
 
-配置键细节见 `docs/user-guide.md` §3.6，表结构见 `docs/database-schema.md` §4.6d。
+配置键细节见 `docs/reference/user-guide.md` §3.6，表结构见 `docs/reference/database-schema.md` §4.6d。
 
 ### 4.7 可选模块的 XML 键（`msConfig.xml`，2026-12-12）
 
@@ -732,6 +732,11 @@ scrape_configs:
 ```
 
 本次只交付端点与指标；Grafana 看板、告警规则与服务发现属于后续部署工作。
+
+**部署侧配置（2026-12-18 已落地一部分）**：仓库根的 `deploy/monitoring/` 提供了 Prometheus 抓取配置、
+主服告警规则、Alertmanager 路由与 Grafana 总览看板，`docker-compose.yml` 里是 `monitoring` profile
+（`docker compose --profile monitoring up -d`）。**仍未做**：真实的通知渠道、服务发现（静态 target 起步）、
+生产环境的 Prometheus/Grafana 部署。说明与告警口径见 `deploy/monitoring/README.md`。
 
 ## 5. 启动与判据
 
@@ -849,7 +854,7 @@ classpath 用
 - `user/MyRequestExecutor`、`user/job/*` 里除 `LocalUserJob` / `LocalUserJob4User` /
   `SimpleCannotDropLocalUserJob` / `SessionHelper` 之外的整块（worker 服务、本地消费、RMI 注册门面、监控埋点）
   （其中 `LocalUserJob` 一组三个类已于 2026-12-13 删除：它们的「可丢 / 不可丢」标记已无读取方，
-  见 `docs/rpc04-task-contract-design-2026-11-23.md` §9.3 的 P1）；
+  见 `docs/plans/done/rpc04-task-contract-design-2026-11-23.md` §9.3 的 P1）；
 - 假人登录四件套（`GlobalFake...` / `LocalFake...` / `AbstractFake...` / `UserLoginParam4Fake`）
   与 `DefaultJobSessionIdentifier` / `LocalUserSerializableJob4CloseSession`；
 - `rmi` 整包（`RMIProvider` / `RemoteZoneEventService` / `RemoteZoneEventRMIServiceImpl`）；
@@ -950,6 +955,6 @@ import **0 行**、`dependency:tree` 里不再有 `com.legacy.game:pjc5-*`、`Mi
 ## 10. 这份文档的边界
 
 - 只覆盖**单进程、TCP** 的部署。多端点（UDP/KCP）、TLS、每会话密钥见
-  `game-platform/docs/user-guide.md` §3.3 与 `engine/copilot-instructions.md` §十九。
-- 不覆盖 windowbench 压测端的连法（见 `game-platform/docs/user-guide.md` §6）。
+  `game-platform/docs/reference/user-guide.md` §3.3 与 `engine/copilot-instructions.md` §十九。
+- 不覆盖 windowbench 压测端的连法（见 `game-platform/docs/reference/user-guide.md` §6）。
 - 已知差异表是**当前状态**，不是设计目标；补齐某一项要单独排期（例如给引擎加直接内存访问器属 engine 模块）。

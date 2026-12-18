@@ -7,7 +7,7 @@ import com.zyd.game.rpc.account.AuthIdCardRequest;
  * 实名的<b>内部契约端口</b>：网关向账号所有者（游戏服）请求核验并写入。
  *
  * <p><b>网关不做核验</b>：第三方核验器、账号表写权限都在 {@code mainserver}；
- * 网关只转发已鉴权的请求（见 docs/login-gateway-plan.md §6）。
+ * 网关只转发已鉴权的请求（见 docs/plans/todo/login-gateway-plan.md §6）。
  *
  * <p><b>幂等由对端保证</b>：已实名的账号再次请求返回 {@code ALREADY_AUTHENTICATED}。
  */

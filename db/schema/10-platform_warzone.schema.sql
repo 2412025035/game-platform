@@ -199,7 +199,7 @@ CREATE TABLE IF NOT EXISTS `cross_placement_policy` (
   `MaxZonesPerNode`     INT          NOT NULL DEFAULT 0 COMMENT '每台最多承载区服数；0 = 不限',
   `MaxGroupsPerNode`    INT          NOT NULL DEFAULT 0 COMMENT '每台最多承载逻辑战区数；0 = 不限',
   `StickyPrev`          TINYINT(1)   NOT NULL DEFAULT 0 COMMENT '1 = 自动均衡时尽量沿用上期归属',
-  `PinOverrides`        TEXT         NULL COMMENT '显式指定；格式见 docs/database-schema.md §4.6c',
+  `PinOverrides`        TEXT         NULL COMMENT '显式指定；格式见 docs/reference/database-schema.md §4.6c',
   `UpdatedBy`           VARCHAR(64)  NOT NULL DEFAULT '' COMMENT '最后改这一行的人；空串表示不知道',
   `UpdatedAtMs`         BIGINT       NOT NULL DEFAULT 0,
   PRIMARY KEY (`Purpose`)

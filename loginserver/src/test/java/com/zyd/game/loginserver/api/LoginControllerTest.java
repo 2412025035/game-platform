@@ -46,7 +46,7 @@ class LoginControllerTest {
             List.of(new LoginProperties.Zone(1, 11, "s1", "10.0.0.1:7001", true, null),
                     new LoginProperties.Zone(2, 22, "s2", "10.0.0.2:7002", false, null)),
             new LoginProperties.Account("", "", 1000), new LoginProperties.Resource("", "", "", "", 60_000L),
-            LoginProperties.RateLimit.disabled(), LoginProperties.Channel.none());
+            LoginProperties.RateLimit.disabled(), LoginProperties.Channel.none(), LoginProperties.IpRisk.disabled());
 
     private final AccountService accountService = new AccountService() {
         @Override
@@ -101,7 +101,7 @@ class LoginControllerTest {
     void enabledRateLimitRejectsAfterBurst() throws Exception {
         LoginProperties limited = new LoginProperties(properties.session(), properties.redis(),
                 properties.zones(), properties.account(), properties.resource(),
-                new LoginProperties.RateLimit(true, 1, 100, false), properties.channel());
+                new LoginProperties.RateLimit(true, 1, 100, false), properties.channel(), properties.ipRisk());
         MockMvc mvc = mvc(accountService, limited);
         String body = "{\"platform\":\"sdk\",\"token\":\"openid-1\"}";
         mvc.perform(post("/login/auth").contentType(MediaType.APPLICATION_JSON).content(body))
@@ -273,7 +273,7 @@ class LoginControllerTest {
                 false, "peer18:16210");
         LoginProperties configured = new LoginProperties(properties.session(), properties.redis(),
                 List.of(routed), properties.account(), properties.resource(), properties.rateLimit(),
-                properties.channel());
+                properties.channel(), properties.ipRisk());
 
         mvc(routing, configured).perform(post("/login/choose").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"loginTicket\":\"" + ticket + "\",\"zoneId\":17}"))
@@ -305,7 +305,7 @@ class LoginControllerTest {
                 false, "");
         LoginProperties configured = new LoginProperties(properties.session(), properties.redis(),
                 List.of(broken), properties.account(), properties.resource(), properties.rateLimit(),
-                properties.channel());
+                properties.channel(), properties.ipRisk());
 
         com.zyd.game.loginserver.zone.ZoneDirectory brokenDirectory =
                 new com.zyd.game.loginserver.zone.ZoneDirectory() {
@@ -455,7 +455,76 @@ class LoginControllerTest {
         mvc().perform(post("/login/zones").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"loginTicket\":\"" + ticket + "\"}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.zones.length()").value(2));
+                .andExpect(jsonPath("$.zones.length()").value(2))
+                .andExpect(jsonPath("$.lastLoginStatus").value("NONE"))
+                .andExpect(jsonPath("$.lastLoginZoneId").value(0));
+    }
+
+    @Test
+    void zonesAnnotateLatestRoleLogin() throws Exception {
+        String ticket = loginTicket();
+        java.util.List<com.zyd.game.rpc.account.UserRolesRequest> requests = new java.util.ArrayList<>();
+        AccountService service = new AccountService() {
+            @Override
+            public AccountResolveReply resolveOrCreateAccount(String p, int c, String t) {
+                return new AccountResolveReply(ACCOUNT_ID, false, false, false);
+            }
+
+            @Override
+            public UserResolveReply resolveOrCreateUser(UserResolveRequest request) {
+                throw new AssertionError();
+            }
+
+            @Override
+            public com.zyd.game.rpc.account.UserRolesReply listRoles(
+                    com.zyd.game.rpc.account.UserRolesRequest request) {
+                requests.add(request);
+                return new com.zyd.game.rpc.account.UserRolesReply(List.of(
+                        new com.zyd.game.rpc.account.UserRoleSummary(1, 10000001L, 1000L, true, "first"),
+                        new com.zyd.game.rpc.account.UserRoleSummary(2, 20000001L, 2000L, true, "second"),
+                        new com.zyd.game.rpc.account.UserRoleSummary(1, 10000002L, 0L, false, null)));
+            }
+        };
+
+        mvc(service, properties).perform(post("/login/zones").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"loginTicket\":\"" + ticket + "\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.lastLoginStatus").value("AVAILABLE"))
+                .andExpect(jsonPath("$.lastLoginZoneId").value(2))
+                .andExpect(jsonPath("$.lastLoginAtMs").value(2000))
+                .andExpect(jsonPath("$.zones[0].lastLogin").value(false))
+                .andExpect(jsonPath("$.zones[1].lastLogin").value(true));
+        assertEquals(ACCOUNT_ID, requests.get(0).accountId());
+    }
+
+    @Test
+    void zonesRemainAvailableWhenLastLoginLookupFails() throws Exception {
+        String ticket = loginTicket();
+        AccountService broken = new AccountService() {
+            @Override
+            public AccountResolveReply resolveOrCreateAccount(String p, int c, String t) {
+                return new AccountResolveReply(ACCOUNT_ID, false, false, false);
+            }
+
+            @Override
+            public UserResolveReply resolveOrCreateUser(UserResolveRequest request) {
+                throw new AssertionError();
+            }
+
+            @Override
+            public com.zyd.game.rpc.account.UserRolesReply listRoles(
+                    com.zyd.game.rpc.account.UserRolesRequest request) {
+                throw new IllegalStateException("role db unavailable");
+            }
+        };
+
+        mvc(broken, properties).perform(post("/login/zones").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"loginTicket\":\"" + ticket + "\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.zones.length()").value(2))
+                .andExpect(jsonPath("$.lastLoginStatus").value("UNAVAILABLE"))
+                .andExpect(jsonPath("$.lastLoginZoneId").value(0))
+                .andExpect(jsonPath("$.lastLoginAtMs").value(0));
     }
 
     private static final class FlakyRedis extends FakeRedisNode {

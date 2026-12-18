@@ -183,11 +183,11 @@
         <module>gm</module>
         <!-- loginserver：登录网关（对外 HTTP 入口：渠道鉴权 → 选服 → 签发会话凭证 → 写 Redis）。
              与 gm 同样是 Spring Boot 独立进程、不继承本父 pom，放在聚合里只是为了「一条 mvn install 构建全部」；
-             它不依赖 mainserver，见 docs/login-gateway-plan.md。 -->
+             它不依赖 mainserver，见 docs/plans/todo/login-gateway-plan.md。 -->
         <module>loginserver</module>
         <!-- paymentserver：支付回调入口（收回调 → 验签 → 幂等落账 → 投递发货 → 对账）。
              同上：Boot 独立进程，不继承本父 pom；不持玩家库写权限，发货经 server-rpc 的 user.pay.deliver。
-             见 docs/payment-callback-plan.md。 -->
+             见 docs/plans/done/payment-callback-plan.md。 -->
         <module>paymentserver</module>
     </modules>
 
@@ -824,7 +824,7 @@
               （同一 URL 实测两边都能连），于是「换驱动」只改 {@code Resource_Driver} 一个键。
 
               替换部署：把驱动 jar 放进发行根 {@code lib/}，把 {@code Resource_Driver} 改成
-              {@code com.mysql.cj.jdbc.Driver}，URL 不用动。见 docs/user-guide.md §驱动 与
+              {@code com.mysql.cj.jdbc.Driver}，URL 不用动。见 docs/reference/user-guide.md §驱动 与
               mainserver/docs/own-engine-deployment.md。
             -->
             <dependency>

@@ -1,5 +1,6 @@
 package com.zyd.game.loginserver.api;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.locks.ReentrantLock;
 
@@ -51,6 +52,7 @@ public class LoginController {
     private final RateLimiter rateLimiter;
     private final AuditLog auditLog;
     private final DeviceProfileRecorder deviceRecorder;
+    private final com.zyd.game.loginserver.ip.IpRiskService ipRisk;
 
     /**
      * 同一登录票的选服串行。固定分段锁避免按票据建映射后的删除竞态与无限增长；
@@ -71,11 +73,12 @@ public class LoginController {
                            SessionLocationWriter locationWriter, LoginProperties properties,
                            RateLimiter rateLimiter, AuditLog auditLog) {
         this(channelVerifier, accountService, zoneDirectory, sessionStore, loginTickets, idCardTickets,
-                locationWriter, properties, rateLimiter, auditLog, null);
+                locationWriter, properties, rateLimiter, auditLog, null, null);
     }
 
     /**
      * @param deviceRecorder 设备档案记录器；{@code null} = 不记录（单测与未配置的部署）
+     * @param ipRisk         IP 号段风险；{@code null} = 不评估
      */
     @org.springframework.beans.factory.annotation.Autowired
     public LoginController(ChannelVerifier channelVerifier,
@@ -84,7 +87,8 @@ public class LoginController {
                            ZoneDirectory zoneDirectory, SessionStore sessionStore,
                            LoginTicketStore loginTickets, IdCardTicketStore idCardTickets,
                            SessionLocationWriter locationWriter, LoginProperties properties,
-                           RateLimiter rateLimiter, AuditLog auditLog, DeviceProfileRecorder deviceRecorder) {
+                           RateLimiter rateLimiter, AuditLog auditLog, DeviceProfileRecorder deviceRecorder,
+                           com.zyd.game.loginserver.ip.IpRiskService ipRisk) {
         this.channelVerifier = channelVerifier;
         this.accountService = accountService;
         this.zoneDirectory = zoneDirectory;
@@ -96,6 +100,7 @@ public class LoginController {
         this.rateLimiter = rateLimiter;
         this.auditLog = auditLog;
         this.deviceRecorder = deviceRecorder;
+        this.ipRisk = ipRisk;
     }
 
     @PostMapping("/auth")
@@ -112,6 +117,14 @@ public class LoginController {
             case ALLOW -> {
                 // 放行
             }
+        }
+        // IP 号段只是「提高验证等级」：数据中心/代理出口要求一次人机校验，绝不单独封禁。
+        // 未启用、地址解析失败、号段表缺失时都是放行（IpRiskService 内部 fail-open）。
+        com.zyd.game.risk.IpRisk ipVerdict = ipRisk == null
+                ? com.zyd.game.risk.IpRisk.clean() : ipRisk.evaluate(client);
+        if (ipVerdict.requiresChallenge()) {
+            auditLog.ipChallenged(client, ipVerdict.kind().name(), ipVerdict.label());
+            throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "CHALLENGE_REQUIRED");
         }
         if (request == null || isBlank(request.platform()) || isBlank(request.token())) {
             throw badRequest("platform 与 token 必填");
@@ -161,8 +174,9 @@ public class LoginController {
                                    jakarta.servlet.http.HttpServletRequest http) {
         String client = ClientAddress.resolve(http, properties.rateLimit().trustForwardedFor());
         rateLimiter.check(client);
+        final long accountId;
         try {
-            requireAccount(request == null ? null : request.loginTicket(), client, "zones");
+            accountId = requireAccount(request == null ? null : request.loginTicket(), client, "zones");
         } catch (ResponseStatusException e) {
             throw e;
         } catch (RuntimeException e) {
@@ -171,12 +185,35 @@ public class LoginController {
         if (request != null && request.packageId() != null && request.packageId().length() > 100) {
             throw badRequest("packageId 过长");
         }
+        final List<com.zyd.game.loginserver.LoginProperties.Zone> zones;
         try {
-            return ZoneDirectoryView.from(zoneDirectory.all());
+            zones = zoneDirectory.all();
         } catch (RuntimeException e) {
             auditLog.zoneListFailed(client, "zone_directory_unavailable");
             throw unavailable("区服目录暂不可用");
         }
+        ZoneDirectoryView.LastLogin lastLogin = null;
+        String lastLoginStatus = ZoneDirectoryView.LAST_LOGIN_NONE;
+        try {
+            com.zyd.game.rpc.account.UserRolesReply roles = accountService.listRoles(
+                    new UserRolesRequest(accountId));
+            lastLogin = ZoneDirectoryView.selectLastLogin(roles.roles());
+            if (lastLogin != null) {
+                lastLoginStatus = ZoneDirectoryView.LAST_LOGIN_AVAILABLE;
+            }
+        } catch (RuntimeException e) {
+            // 上次登录只是目录的辅助标记：角色服务故障不能把“选哪个服”也变成不可用。
+            lastLoginStatus = ZoneDirectoryView.LAST_LOGIN_UNAVAILABLE;
+            auditLog.zoneLastLoginFailed(client, accountId, safeReason(e));
+        }
+        return ZoneDirectoryView.from(zones, lastLogin, lastLoginStatus, zoneId -> {
+            try {
+                return zoneDirectory.route(zoneId)
+                        .map(com.zyd.game.loginserver.zone.ZoneRoute::zoneUnitId).orElse(0);
+            } catch (RuntimeException e) {
+                return 0;
+            }
+        });
     }
 
     @PostMapping("/roles")

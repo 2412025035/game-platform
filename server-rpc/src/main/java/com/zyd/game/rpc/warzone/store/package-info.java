@@ -24,6 +24,6 @@
  * 不靠 JVM 锁 —— 多实例部署时 JVM 锁没有任何作用。
  *
  * <p><b>表结构</b>：{@code game-platform/db/schema/10-platform_warzone.schema.sql}（四张表）；结构说明见
- * {@code game-platform/docs/database-schema.md} §7。
+ * {@code game-platform/docs/reference/database-schema.md} §7。
  */
 package com.zyd.game.rpc.warzone.store;

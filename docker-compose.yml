@@ -44,6 +44,61 @@ services:
       timeout: 5s
       retries: 10
 
+  # ---------------------------------------------------------------- 监控（可选 profile）
+  # 只在本机开发/联调时用：docker compose --profile monitoring up -d
+  # 配置源在 deploy/monitoring/，说明见那里的 README.md。
+  # 主服必须先打开指标端口（-Dcom.zyd.game.metrics.port=9100），否则抓取一直 up=0。
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    container_name: zyd-game-prometheus
+    profiles: ["monitoring"]
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+    ports:
+      - "${PROMETHEUS_HOST_PORT:-9090}:9090"
+    volumes:
+      - ./deploy/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./deploy/monitoring/alert-rules.yml:/etc/prometheus/alert-rules.yml:ro
+      - zyd-game-prometheus-data:/prometheus
+    extra_hosts:
+      # Linux 上让 host.docker.internal 指向宿主机；Docker Desktop 自带。
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      - alertmanager
+
+  alertmanager:
+    image: prom/alertmanager:v0.28.1
+    container_name: zyd-game-alertmanager
+    profiles: ["monitoring"]
+    restart: unless-stopped
+    ports:
+      - "${ALERTMANAGER_HOST_PORT:-9093}:9093"
+    volumes:
+      - ./deploy/monitoring/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+
+  grafana:
+    image: grafana/grafana:12.1.0
+    container_name: zyd-game-grafana
+    profiles: ["monitoring"]
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    ports:
+      - "${GRAFANA_HOST_PORT:-3000}:3000"
+    volumes:
+      - ./deploy/monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./deploy/monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - zyd-game-grafana-data:/var/lib/grafana
+    depends_on:
+      - prometheus
+
 volumes:
   zyd-game-mysql-data:
   zyd-game-redis-data:
+  zyd-game-prometheus-data:
+  zyd-game-grafana-data:

@@ -4,7 +4,7 @@ package com.zyd.game.paymentserver.channel;
  * 验签通过后的回调内容（渠道无关的规范形态）。
  *
  * <p><b>为什么只保留规范字段，不留原文</b>：原文含签名与渠道凭据片段，落库/日志都会扩散敏感数据
- * （见 {@code docs/payment-callback-plan.md} §10）。需要复现时由渠道凭 {@code thirdOrderId} 重查。
+ * （见 {@code docs/plans/done/payment-callback-plan.md} §10）。需要复现时由渠道凭 {@code thirdOrderId} 重查。
  *
  * @param orderId      我方订单号（渠道带回）
  * @param thirdOrderId 渠道订单号

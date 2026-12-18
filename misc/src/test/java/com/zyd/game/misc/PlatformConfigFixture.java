@@ -42,7 +42,7 @@ import com.zyd.game.jdbc.Jdbc;
  */
 public final class PlatformConfigFixture {
 
-    /** 仓库外的 JDBC properties（见 {@code docs/database-schema.md} §5.2）。 */
+    /** 仓库外的 JDBC properties（见 {@code docs/reference/database-schema.md} §5.2）。 */
     public static final String PROPERTY = "platform.db.properties";
 
     /** 建表脚本：与 {@code game-platform/db/schema/} 下的文件保持一致（这是唯一的结构来源）。 */

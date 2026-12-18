@@ -11,7 +11,7 @@ import com.zyd.game.gameserver.db.runtime.ResultSetConvertor;
  *
  * <p><b>分表规则</b>：表名是运行时拼出来的（{@code Channel2Account%s}，后缀取
  * {@code Math.abs(channelId % 100)}）。这类表<b>不在</b>迁移链里，由运行期自动建
- * （见 {@code game-platform/docs/database-schema.md} 的「运行期自动建的分表」一节）——
+ * （见 {@code game-platform/docs/reference/database-schema.md} 的「运行期自动建的分表」一节）——
  * 所以「表不存在」不是配置错误，查空表才是要排查的方向。
  *
  * <p><b>并发</b>：无状态单例，每次调用现取 {@code Db}（走连接池）；没有本地缓存 ——

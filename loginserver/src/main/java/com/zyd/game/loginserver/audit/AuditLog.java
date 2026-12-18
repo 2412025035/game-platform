@@ -48,6 +48,11 @@ public final class AuditLog {
         LOG.warn("action=login.zones client={} outcome=failed reason={}", client, reason);
     }
 
+    public void zoneLastLoginFailed(String client, long accountId, String reason) {
+        LOG.warn("action=login.zones client={} accountId={} field=lastLogin outcome=unavailable reason={}",
+                client, accountId, reason);
+    }
+
     public void rolesSucceeded(String client, long accountId, int count) {
         LOG.info("action=login.roles client={} accountId={} outcome=ok count={}", client, accountId, count);
     }
@@ -71,6 +76,14 @@ public final class AuditLog {
 
     public void rateLimited(String client, String path) {
         LOG.warn("action=rate_limit client={} path={} outcome=limited", client, path);
+    }
+
+    /**
+     * IP 号段命中并要求人机校验。只记类别与号段标签，不记玩家信息（此时还没认证）。
+     */
+    public void ipChallenged(String client, String kind, String label) {
+        LOG.warn("action=ip_risk client={} kind={} range={} outcome=challenge_required",
+                client, kind, label == null || label.isBlank() ? "-" : label);
     }
 
     public void webSessionInvalid(String client) {

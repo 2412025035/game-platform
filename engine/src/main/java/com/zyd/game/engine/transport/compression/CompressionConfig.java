@@ -10,7 +10,7 @@ package com.zyd.game.engine.transport.compression;
  * <h2>它是"出站压缩"的开关，入站解压不受它控制</h2>
  * 服务端<b>永远</b>能收压缩帧（S1 已落地，{@code CompressedEnvelope}）。本配置只决定
  * <b>要不要把响应压回去</b>。所以关掉它不会让已经按 103 发请求的客户端失去响应 ——
- * 它们只是收到明文（客户端本来就必须能解析明文，见 {@code docs/user-guide.md} 五·五）。
+ * 它们只是收到明文（客户端本来就必须能解析明文，见 {@code docs/reference/user-guide.md} 五·五）。
  *
  * <h2>响应永远跟随请求</h2>
  * 只有在"客户端用 103 发过请求"（{@code SessionImpl.peerSupportsCompression()}）时才会压缩响应。

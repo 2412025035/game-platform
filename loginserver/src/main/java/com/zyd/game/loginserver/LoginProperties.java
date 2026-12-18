@@ -20,19 +20,20 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  */
 @ConfigurationProperties(prefix = "login")
 public record LoginProperties(Session session, Redis redis, List<Zone> zones, Account account,
-                              Resource resource, RateLimit rateLimit, Channel channel) {
+                              Resource resource, RateLimit rateLimit, Channel channel, IpRisk ipRisk) {
 
     public LoginProperties {
         zones = zones == null ? List.of() : List.copyOf(zones);
         rateLimit = rateLimit == null ? RateLimit.disabled() : rateLimit;
         channel = channel == null ? Channel.none() : channel;
+        ipRisk = ipRisk == null ? IpRisk.disabled() : ipRisk;
     }
 
     /**
      * 资源库连接（只读：{@code zoneconfig} / {@code zoneunit} / {@code nodeconfig}）。
      *
      * <p><b>为什么网关直连资源库读目录</b>：目录是公共只读配置，不属于任何「状态所有者」；
-     * 账号/用户库才必须经 {@code server-rpc}（见 docs/login-gateway-plan.md §6）。
+     * 账号/用户库才必须经 {@code server-rpc}（见 docs/plans/todo/login-gateway-plan.md §6）。
      *
      * @param url      JDBC URL（MySQL 需带 {@code permitMysqlScheme=true}）
      * @param user     数据库账号
@@ -131,6 +132,30 @@ public record LoginProperties(Session session, Redis redis, List<Zone> zones, Ac
         /** 关闭限流。 */
         public static RateLimit disabled() {
             return new RateLimit(false, 0, 10_000, false);
+        }
+    }
+
+    /**
+     * IP 号段风险（登录入口）。
+     *
+     * <p><b>为什么不直接拒绝</b>：IP 是共享的（网吧、公司出口、运营商 NAT、加速器），
+     * 命中数据中心/代理段最多要求一次人机校验，绝不单独封禁。
+     *
+     * @param enabled     是否启用
+     * @param rangesFile  号段文件路径（每行 {@code CIDR[,类别[,标签]]}，类别为
+     *                    {@code DATACENTER} / {@code PROXY} / {@code RESERVED}）；空 = 只用内置保留段
+     * @param levels      类别 → 档位名 的覆盖（如 {@code DATACENTER: L4_CHALLENGE}）；空 = 用默认策略
+     */
+    public record IpRisk(boolean enabled, String rangesFile, Map<String, String> levels) {
+
+        public IpRisk {
+            rangesFile = rangesFile == null ? "" : rangesFile.trim();
+            levels = levels == null ? Map.of() : Map.copyOf(levels);
+        }
+
+        /** 关闭。 */
+        public static IpRisk disabled() {
+            return new IpRisk(false, "", Map.of());
         }
     }
 

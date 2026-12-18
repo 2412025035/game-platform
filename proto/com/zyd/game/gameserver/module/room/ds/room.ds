@@ -1,0 +1,67 @@
+
+Ù
+
+room.proto#com.zyd.game.gameserver.module.room"v
+SeatView
+index (Rindex
+userId (RuserId
+state (	Rstate&
+offlineSinceMs (RofflineSinceMs"æ
+RoomInfo
+roomId (	RroomId
+roomType (	RroomType
+gameType (	RgameType
+phase (	Rphase
+round (Rround"
+stateVersion (RstateVersion
+
+deadlineMs (R
+deadlineMs
+maxSeats (RmaxSeats"+
+CreateRoomReq
+roomType (	RroomType"|
+CreateRoomResp 
+resultConst (RresultConst
+	resultMsg (	R	resultMsg
+roomId (	RroomId
+seat (Rseat"%
+JoinRoomReq
+roomId (	RroomId"N
+JoinRoomResp 
+resultConst (RresultConst
+	resultMsg (	R	resultMsg"&
+LeaveRoomReq
+roomId (	RroomId"O
+LeaveRoomResp 
+resultConst (RresultConst
+	resultMsg (	R	resultMsg""
+ReadyReq
+roomId (	RroomId"K
+	ReadyResp 
+resultConst (RresultConst
+	resultMsg (	R	resultMsg"&
+NextRoundReq
+roomId (	RroomId"1
+NextRoundResp 
+resultConst (RresultConst"µ
+RoomStateNotifyA
+room (2-.com.zyd.game.gameserver.module.room.RoomInfoRroomC
+seats (2-.com.zyd.game.gameserver.module.room.SeatViewRseats
+gameView (RgameView"5
+	SeatScore
+seat (Rseat
+delta (Rdelta"Ì
+SettlementNotify
+roomId (	RroomId
+round (RroundP
+scoreDeltas (2..com.zyd.game.gameserver.module.room.SeatScoreRscoreDeltas
+
+winnerSeat (R
+winnerSeat
+summary (	Rsummary"E
+RoomDismissedNotify
+roomId (	RroomId
+reason (	Rreason"Q
+RoomErrorNotify 
+resultConst (RresultConst
+	resultMsg (	R	resultMsgbproto3

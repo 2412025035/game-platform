@@ -5,7 +5,7 @@
 > 逐项进度见 `own-engine-deployment.md` §6.4。本文保留为当时的能力盘点依据。
 
 日期：2026-10-28
-任务：`game-platform/docs/platform-refactor-plan.md` §T03
+任务：`game-platform/docs/plans/todo/platform-refactor-plan.md` §T03
 核对基线：T00 快照（`platform-results/2026-10-28_T00-baseline/07-snapshot-manifest.tsv`）+
 2026-10-28 11:00–11:40 的 `engine-api` / `engine` 源码（期间另一写入者正在做 `Ku*` → `Event*`
 重命名，本表只用与重命名无关的成员，结论不受影响）。
@@ -87,7 +87,7 @@ mainserver 实际用到外部引擎 `ServerEngine` 的 **24 个成员**（31 个
 | `UserJobClientWorkerChoiceStrategy` | `user/MyRequestExecutor.java:84-85` | 用户任务 |
 | `OfflineUserCacheExpiredTimeMS` / `OfflineUserCacheSize` | `user/UserManager.java:36-37` | 应用缓存 |
 | `EnableBackdoor` | `user/UserConst.java:83`（`ENABLE_BACK_DOOR`） | 测试后门开关 |
-| `ReloadKey` | `reload/ReloadManager.java:26` | 热更标识 —— **2026-11-18 随 `reload` 包整体删除**（见 `docs/dependency-exit.md` 第 6 节） |
+| `ReloadKey` | `reload/ReloadManager.java:26` | 热更标识 —— **2026-11-18 随 `reload` 包整体删除**（见 `docs/plans/todo/dependency-exit.md` 第 6 节） |
 | `EnableAntiAddiction` | `user/UserService.java:86`（**整段已注释**，`initEnableAntiAddiction()` 恒 `false`） | 业务开关 |
 
 **没有任何一个是引擎键**。所以：mainserver 建自己的配置读取；引擎配置继续用 `EngineConfig` 的具名 getter。

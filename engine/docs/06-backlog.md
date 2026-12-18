@@ -372,7 +372,7 @@
     **"压缩比不压缩更低效"确实存在**：随机/已压缩内容压缩比 1.00x（会回落到明文，
     但 64 KB 白花 1.43 ms deflate；`minBodyBytes` 看不出熵）；protobuf 的小包则"省得少、花得多"。
     **未解决**：`minBodyBytes` 看不出熵（已压缩内容白花 deflate；64 KB 约 1.43 ms），只能在"知道自己在压什么"的前提下用。
-    客户端契约见 `docs/user-guide.md` 五·五 / 五·六。
+    客户端契约见 `docs/reference/user-guide.md` 五·五 / 五·六。
     **`requireCompressedRequests` 改用指标**（2026-12-10）：`EngineMetrics.onCleartextCmdPbRequest(msgType)`
     只对 CmdPb 族（2/4）计数明文请求。行为零变化（不拒绝任何帧），所以配错也打不死端点；
     与 `onCompressedFrame` 一起读就是灰度进度（cleartext 趋于 0 = 全部升级），

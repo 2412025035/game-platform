@@ -217,7 +217,7 @@ artifactId 是 `engine`、文档里全叫「引擎」，**只有包名还留着�
 | 包名（`package` / `import` / 目录） | **改** → `com.zyd.game.engine.*` | — | 只决定「源码里 import 怎么写」；漏改会编译失败（好抓） |
 | 线程名 / 事件总线 id / `MS*` 类名前缀 | **改**（见 §十四·一） | — | 名字不解释自己，每天增加阅读成本 |
 | 日志器名前缀（`EngineLogger.LOGGER_NAME_PREFIX`） | 保留旧前缀 | **改** → `com.zyd.game.engine` | 当时判据是「消费方 log4j2 按名匹配，改了日志静默落到 root」；实际全仓只有 `engine-demo/log4j2.xml` 与文档引用，跟着改即可 —— **判据从「有没有外部消费方」变成「有没有跟着一起改的清单」** |
-| 4 个系统属性键（`SystemPropertyKeys` 的值） | 保留旧前缀 | **改** → `com.zyd.game.engine.*` | 同上：启动脚本要一起改，改完在 `docs/user-guide.md` 里只留一套写法 |
+| 4 个系统属性键（`SystemPropertyKeys` 的值） | 保留旧前缀 | **改** → `com.zyd.game.engine.*` | 同上：启动脚本要一起改，改完在 `docs/reference/user-guide.md` 里只留一套写法 |
 | `setServerContext(...)` 方法名、`Init Engine Logger fail!` 文案 | 概念名 | **改** | 旧名带的是上游产品名，留着它等于把上游名字写进对外 API |
 
 **规模（实测）**：754 处引用 / 195 个文件（engine 658、engine-demo 68、windowbench 18、

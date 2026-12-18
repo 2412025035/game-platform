@@ -25,7 +25,7 @@
       <h2>当前状态（2026-11-19 起）</h2>
 
       <p>所有无许可证声明的外部基础设施依赖与旧引擎均已完全退出（详见
-      {@code docs/dependency-exit.md}）：{@code ServerLauncher} 只启动自有
+      {@code docs/plans/todo/dependency-exit.md}）：{@code ServerLauncher} 只启动自有
       {@code game-platform/engine}，协议/缓存/调度/事件总线/DB/Redis 全部为自有实现。
 
       <h2>与父 pom 的分工</h2>
@@ -209,7 +209,7 @@
         <!--
           杂项（id 生成 / destruct / reload v1）已于 2026-11-18 全部退出：
           id 生成 → 自有 {@code id} 包；自毁倒计时 → 删掉（零回调注册，触发后什么也不做）；
-          reload v1 → 删掉（表驱动自动重载从未启动，只剩手动 GM 命令，见 docs/dependency-exit.md）。
+          reload v1 → 删掉（表驱动自动重载从未启动，只剩手动 GM 命令，见 docs/plans/todo/dependency-exit.md）。
           连带退掉的还有 {@code kureload}（它的全部用处就是给 reload 框架做注册表）。
         -->
         <!--
@@ -238,7 +238,7 @@
 
           历史（不要走回头路）：S4 时它一度降到 test 作用域 —— 发行阻断已解除，但外部开发者
           拿不到构件时用例会以「找不到符号」失败；S5 之后还债完成。
-          生成 golden 的方式与失效条件见 docs/dbconnector-exit-plan.md §15。
+          生成 golden 的方式与失效条件见 docs/plans/done/dbconnector-exit-plan.md §15。
         -->
         <!--
           连接池实现必须由消费方提供：早期外部 dbconnector 把 HikariCP 声明成

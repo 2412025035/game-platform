@@ -116,7 +116,7 @@ mvn -pl ops-toolkit -am package
 - 跨服 P1–P4 的基础设施和核心场景已完成自动化验收，但完整生产网络、跨机部署与故障演练
   不在已验收范围内。
 
-各规划和设计文档的实时状态、测试证据与下一步统一登记在 [docs/plan-status.md](docs/plan-status.md)。
+各规划和设计文档按完成情况汇总在 [docs/plans/plan-done.md](docs/plans/plan-done.md) 与 [docs/plans/plan-todo.md](docs/plans/plan-todo.md)，完整状态、测试证据与已知不一致登记在 [docs/history/plan-status.md](docs/history/plan-status.md)。
 
 ## 快速开始
 
@@ -156,7 +156,7 @@ java -cp "target/test-classes;target/classes;$(Get-Content cp.txt -Raw)" `
 
 bash / Git Bash 下将 classpath 分隔符改为 `:`，并使用 `$(cat cp.txt)`。
 结果写入 `windowbench/results/<时间戳>-<模式>-<链路>/`，其中包含该轮实际使用的引擎配置。
-更多模式、`--in-flight`、弱网与外部引擎接法见 [docs/user-guide.md](docs/user-guide.md)。
+更多模式、`--in-flight`、弱网与外部引擎接法见 [docs/reference/user-guide.md](docs/reference/user-guide.md)。
 
 ### 启动独立引擎示例
 
@@ -185,7 +185,7 @@ Windows PowerShell 使用反引号续行、分号分隔 classpath，并用 `$(Ge
 
 引擎只使用 SLF4J 门面，运行方必须提供日志绑定；`engine-demo` 已自带 Log4j2 绑定。
 配置路径只来自系统属性，不会从 classpath 猜测。完整接入与排障步骤见
-[docs/user-guide.md](docs/user-guide.md)。
+[docs/reference/user-guide.md](docs/reference/user-guide.md)。
 
 ### 启动服务（源码树，零参数）
 
@@ -247,7 +247,7 @@ java -jar loginserver/target/loginserver-1.0.0.jar \
 默认监听 `127.0.0.1:17100`（`LOGIN_PORT`），健康检查为 `GET /actuator/health`。
 HTTP 接口为 `POST /login/auth`、`/login/zones`、`/login/roles`、`/login/choose`、`/login/authIdCard`。
 配置样例见 [loginserver/src/main/dist/conf/application.yml.example](loginserver/src/main/dist/conf/application.yml.example)，
-当前契约、错误码和验收边界见 [docs/login-gateway-plan.md](docs/login-gateway-plan.md)。
+当前契约、错误码和验收边界见 [docs/plans/todo/login-gateway-plan.md](docs/plans/todo/login-gateway-plan.md)。
 
 ### 启动独立跨服进程
 
@@ -296,16 +296,17 @@ mvn -pl tools/config-export -am package
 
 | 文档 | 内容 |
 |---|---|
-| [docs/user-guide.md](docs/user-guide.md) | 使用手册：配置、客户端接入、数据库、运维操作、排障与压测 |
-| [docs/development-index.md](docs/development-index.md) | 开发索引：模块详细定位，以及“改什么读哪份文档” |
-| [docs/plan-status.md](docs/plan-status.md) | 规划/设计文档状态、验收证据、已知不一致与下一步 |
-| [docs/config-strategy.md](docs/config-strategy.md) | 内容表、运营参数与常量的分层和配置流程 |
+| [docs/reference/user-guide.md](docs/reference/user-guide.md) | 使用手册：配置、客户端接入、数据库、运维操作、排障与压测 |
+| [docs/reference/development-index.md](docs/reference/development-index.md) | 开发索引：模块详细定位，以及“改什么读哪份文档” |
+| [docs/plans/plan-done.md](docs/plans/plan-done.md) / [docs/plans/plan-todo.md](docs/plans/plan-todo.md) | 已完成的规划 / 未完成的规划（每份文档一行；状态索引见 [docs/README.md](docs/README.md)） |
+| [docs/history/plan-status.md](docs/history/plan-status.md) | 规划/设计文档状态总表（历史登记）、验收证据与已知不一致 |
+| [docs/reference/config-strategy.md](docs/reference/config-strategy.md) | 内容表、运营参数与常量的分层和配置流程 |
 | [export/luban/README.md](export/luban/README.md) | Luban 工程结构、工作簿、模板与导出命令 |
 | [proto/README.md](proto/README.md) | 自有协议目录规则、cmd 标签、描述符生成与运行时加载 |
-| [docs/database-schema.md](docs/database-schema.md) | 库组、表清单、初始化流程与校验入口 |
-| [docs/storage-modes.md](docs/storage-modes.md) | 存储模式、落库顺序、outbox 与崩溃窗口等不变量 |
+| [docs/reference/database-schema.md](docs/reference/database-schema.md) | 库组、表清单、初始化流程与校验入口 |
+| [docs/reference/storage-modes.md](docs/reference/storage-modes.md) | 存储模式、落库顺序、outbox 与崩溃窗口等不变量 |
 | [mainserver/docs/own-engine-deployment.md](mainserver/docs/own-engine-deployment.md) | `mainserver` 配置、部署目录、启动判据与回滚 |
-| [docs/login-gateway-plan.md](docs/login-gateway-plan.md) | 登录 HTTP 契约、会话/票据、RPC v2、配置与已知限制 |
+| [docs/plans/todo/login-gateway-plan.md](docs/plans/todo/login-gateway-plan.md) | 登录 HTTP 契约、会话/票据、RPC v2、配置与已知限制 |
 | [crossserver/README.md](crossserver/README.md) | 跨服宿主配置、玩法接入、租约交接与回源通道 |
 | [gm/README.md](gm/README.md) / [gm-web/README.md](gm-web/README.md) | GM 后端功能边界、部署与前端构建方式 |
 

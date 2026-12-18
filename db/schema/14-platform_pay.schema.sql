@@ -8,18 +8,18 @@
 --
 -- 为什么单独一个库（不并进 platform_gm / user_z*）：
 --   1) 它持密钥与证书，只该授权给支付进程（权限隔离，见
---      docs/cross-server-sharding-design-2026-12-07.md）；
+--      docs/plans/done/cross-server-sharding-design-2026-12-07.md）；
 --   2) 订单的保留期、备份粒度与 GM 审计 / 玩家资产都不同；
 --   3) 支付进程不得配置 user_z* 写账号。
 --
 -- 设计要点：
 --   1) pay_order 同时是**发货 outbox**：回调事务只写这张表，后台 worker 读它推进。
---      不引入消息中间件 —— 换 MQ 也不能替代业务幂等（docs/reliable-delivery-design-2026-11-24.md）。
+--      不引入消息中间件 —— 换 MQ 也不能替代业务幂等（docs/plans/todo/reliable-delivery-design-2026-11-24.md）。
 --   2) 唯一键 (OrderId 主键, ThirdOrderId) 是「同一回调重复推送只落一行」的判据；
 --      并发重复推送靠 INSERT 撞唯一键识别，不靠先查后插。
 --   3) DeliverCommandId 在建单时冻结（pay:<OrderId> 或 pay:<OrderId>:<步骤>），
 --      重试必须复用：换 id 等于允许重复发货。
---   4) State 的每次迁移都是条件 UPDATE（CAS），不读后写；见 docs/payment-callback-plan.md §5.3。
+--   4) State 的每次迁移都是条件 UPDATE（CAS），不读后写；见 docs/plans/done/payment-callback-plan.md §5.3。
 --   5) 金额一律「分」（BIGINT），不出现浮点。
 --   6) 时间用 BIGINT 毫秒：与 user_item.UpdatedAtMs / gm_audit_log 同一口径，不受时区影响。
 --

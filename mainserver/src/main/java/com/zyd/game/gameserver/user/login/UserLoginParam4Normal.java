@@ -20,7 +20,7 @@ import com.zyd.game.gameserver.zone.Zone;
  *
  * <p><b>为什么不再本地解密</b>：旧方案是 DES 密文 {@code userId|ip|timestamp}，
  * 解出来就能伪造合法值，且 token 泄漏用户 id 与 IP。新方案可撤销、可轮换，
- * 撤销后 {@code st_} 键一删，下一次登录立即失败（见 docs/login-gateway-plan.md §5）。
+ * 撤销后 {@code st_} 键一删，下一次登录立即失败（见 docs/plans/todo/login-gateway-plan.md §5）。
  *
  * <p><b>有效期</b>：由 Redis TTL 强制（网关签发时设置），这里不再比较时间戳，
  * 也不依赖客户端时钟。

@@ -15,6 +15,6 @@ final class MissingIdCardService implements IdCardService {
     public AuthIdCardReply auth(AuthIdCardRequest request) {
         throw new IllegalStateException(
                 "没有配置账号契约对端（login.account.peer）：account.authIdCard 不可用"
-                        + "（见 docs/login-gateway-plan.md §6）。");
+                        + "（见 docs/plans/todo/login-gateway-plan.md §6）。");
     }
 }

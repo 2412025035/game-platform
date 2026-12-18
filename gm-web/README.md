@@ -161,4 +161,4 @@ server {
 | 想知道什么 | 看哪里 |
 |---|---|
 | 后端接口、权限、审计、配置键 | [`gm/README.md`](../gm/README.md) |
-| GM 为什么这样切、与物品系统的边界 | `docs/platform-refactor-plan-13-gm-and-item.md`（原任务书 §13） |
+| GM 为什么这样切、与物品系统的边界 | `docs/plans/todo/platform-refactor-plan-13-gm-and-item.md`（原任务书 §13） |

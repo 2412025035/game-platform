@@ -10,6 +10,10 @@ platform-results/
 
 # IDE / 系统
 .idea/
+.trae/
+.vscode/
+.workbuddy/
+.screenshots/
 *.iml
 *.ipr
 *.iws

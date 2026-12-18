@@ -35,7 +35,7 @@
 --   4) 读写方：mainserver 的 com.zyd.game.gameserver.user.item.SnapshotItemStore
 --      （**SNAPSHOT 模式**：缓存是读写的唯一权威，按用户定时把整行绝对值写回本表；
 --       不再有「UPDATE ... WHERE Amount >= ?」这种扣减原子性，改由「同一用户只有一个写者」
---       （UserItemWriteGate / 用户 Actor）保证。见 docs/storage-modes.md）。
+--       （UserItemWriteGate / 用户 Actor）保证。见 docs/reference/storage-modes.md）。
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS `user_item` (
   `UserId`      BIGINT      NOT NULL COMMENT '用户 id',

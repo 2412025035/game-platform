@@ -26,7 +26,7 @@ import java.util.Map;
  * 这里只有三个端点、单用户、无认证需求，{@code HttpServer} 够用且<b>不新增依赖</b>：
  * Boot 的价值（静态资源、JSON 绑定、fat jar）在这个规模上换来的是「多一个模块 + 一套版本治理」，
  * 而 {@code gm} 已经为那套治理付过一次代价（见 {@code gm/pom.xml} 的注释）。
- * 方案选择本身（本地 Web vs 桌面 vs Excel 插件）见 {@code docs/config-strategy.md} §11。
+ * 方案选择本身（本地 Web vs 桌面 vs Excel 插件）见 {@code docs/reference/config-strategy.md} §11。
  *
  * <h2>为什么只监听 127.0.0.1</h2>
  * 它能读本机任意路径的 xlsx 并写产物目录 —— 对外暴露等于把「任意文件读 + 写」挂到网上。

@@ -1,0 +1,14 @@
+apiVersion: 1
+
+# 看板自动加载：启动时从磁盘读，UI 里的修改不会写回文件。
+providers:
+  - name: game-platform
+    orgId: 1
+    folder: Game Platform
+    type: file
+    disableDeletion: false
+    updateIntervalSeconds: 30
+    allowUiUpdates: true
+    options:
+      path: /var/lib/grafana/dashboards
+      foldersFromFilesStructure: false

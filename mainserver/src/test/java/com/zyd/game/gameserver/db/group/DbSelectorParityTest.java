@@ -38,7 +38,7 @@ import com.zyd.game.jdbc.Jdbc;
  * 外部 {@code dbconnector} 已于 2026-11-19 从 test 作用域删除（无 {@code <licenses>} 声明 =
  * 不可再分发）。答案由外部实现跑一遍后固化成文件；证明力不变，只是不再现场算。
  * <b>失效条件</b>：改了选库语义（例如分段/哈希公式）时必须重新生成 golden，
- * 否则这条会退化成「守住旧行为」。生成方式见 {@code docs/dbconnector-exit-plan.md} §15。
+ * 否则这条会退化成「守住旧行为」。生成方式见 {@code docs/plans/done/dbconnector-exit-plan.md} §15。
  *
  * <h2>两类输入</h2>
  * <ul>

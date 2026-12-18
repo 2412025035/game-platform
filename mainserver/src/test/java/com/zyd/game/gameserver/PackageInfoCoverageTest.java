@@ -44,10 +44,14 @@ public class PackageInfoCoverageTest {
     private static final String[][] PENDING = {
             // 2026-11-02：define / expr.conditional / container 三个包已删除（S02），
             // rmi 包已补 package-info —— 登记表清空。
-            // 2026-12-11：入站账号解析单独成包，包级职责与 user 包的边界还没定稿，
-            // 先登记待补（类本身的文档是完整的）。
-            {"com.zyd.game.gameserver.user.account",
-                    "只有 PeerAccountResolveOperation 一个类；包级职责与 user 包的分界待定稿后补 package-info"},
+            // 2026-12-18：user.account 已补 package-info（账号入站操作：解析 / 实名）。
+            // 同日：房间框架（module.room / module.room.runtime）仍是在建工作，
+            // 设计是草案（docs/plans/todo/room-framework-design-2026-12-17.md），
+            // 包级职责与 runtime 的分界随设计定稿后再补文档。
+            {"com.zyd.game.gameserver.module.room",
+                    "通用房间框架，2026-12-17 设计草案仍在施工；包级职责定稿后补 package-info"},
+            {"com.zyd.game.gameserver.module.room.runtime",
+                    "同上：房间 actor 承载 / 房间表，与 core 的分界随设计定稿后补"},
     };
 
     @Test

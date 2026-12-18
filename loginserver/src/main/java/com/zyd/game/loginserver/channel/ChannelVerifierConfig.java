@@ -43,7 +43,7 @@ public class ChannelVerifierConfig {
         return (platform, token) -> {
             throw new IllegalStateException(
                     "没有配置渠道校验器（ChannelVerifier）。登录网关不做「无鉴权」模式："
-                            + "请提供一个 ChannelVerifier 实现（见 docs/login-gateway-plan.md §4.1）。");
+                            + "请提供一个 ChannelVerifier 实现（见 docs/plans/todo/login-gateway-plan.md §4.1）。");
         };
     }
 }

@@ -74,6 +74,14 @@ login:
     sharedSoftLimit: ${LOGIN_RATE_LIMIT_SHARED_SOFT:60}
     sharedHardLimit: ${LOGIN_RATE_LIMIT_SHARED_HARD:120}
 
+  # IP 号段风险（登录入口）：命中数据中心/代理段只要求一次人机校验，绝不单独封禁。
+  # 号段文件每行 CIDR[,类别[,标签]]，类别为 DATACENTER / PROXY / RESERVED；空 = 只用内置保留段。
+  # 内网/回环/组播等保留段总是生效，不需要写进文件。
+  ipRisk:
+    enabled: ${LOGIN_IP_RISK_ENABLED:false}
+    rangesFile: ${LOGIN_IP_RISK_RANGES_FILE:}
+    levels: {}
+
 management:
   endpoints:
     web:

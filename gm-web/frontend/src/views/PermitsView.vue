@@ -9,7 +9,7 @@ import { t } from "../i18n.js";
  * <p>数据来自 GM 后端 {@code GET /api/gm/actor-permits/expansions}，源头是游戏服写的
  * {@code platform_gm.actor_permit_expansion_log}。这一页没有任何写入口 ——
  * 扩容由游戏服按运行观测（本周期被额度挡回去的次数 > 0）自动执行，
- * GM 改额度会让「人工值」与「自动值」互相覆盖（见 {@code docs/database-schema.md} §4.6d）。
+ * GM 改额度会让「人工值」与「自动值」互相覆盖（见 {@code docs/reference/database-schema.md} §4.6d）。
  *
  * <p>{@code deniedInWindow} 是这张表最该看的一列：它说明「为什么扩」。
  * 没有它，只能看到一个数字变大，事后无法区分「因为被拒而扩」与「因为配置改而变」。

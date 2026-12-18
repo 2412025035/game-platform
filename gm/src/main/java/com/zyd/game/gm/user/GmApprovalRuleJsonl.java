@@ -9,7 +9,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * <b>审批规则的 {@code .jsonl} 编解码</b>（一行一个 JSON 对象，与 {@code docs/config-strategy.md} 的约定一致）。
+ * <b>审批规则的 {@code .jsonl} 编解码</b>（一行一个 JSON 对象，与 {@code docs/reference/config-strategy.md} 的约定一致）。
  *
  * <p><b>严格解析</b>：未知字段、缺字段、类型错误、重复规则都拒绝，并指出<b>行号</b>。
  * 规则表决定「哪些操作要双人」，宽松解析（例如忽略拼错的键）会把一条限制静默变成

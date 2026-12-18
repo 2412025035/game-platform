@@ -20,6 +20,6 @@
  * 由 {@link com.zyd.game.rpc.userpay.PayDeliverRequest} 在构造期强制。
  * 重试<b>必须</b>复用同一个身份；换 id 等于允许重复发货。
  *
- * <p>规划见 {@code docs/payment-callback-plan.md}。
+ * <p>规划见 {@code docs/plans/done/payment-callback-plan.md}。
  */
 package com.zyd.game.rpc.userpay;

@@ -77,7 +77,7 @@ GM 管理端**后端**。独立进程、纯 API，Spring Boot 4.2 + JDK 25。
   **只读、没有写入口**：扩容判据（本周期被额度挡回去的次数 > 0）只有运行 actor 的游戏进程里有，
   让 GM 改额度会造成「人工值」与「自动值」两个写者互相覆盖。默认最近 24 小时、每页 50 行，
   时间跨度上限 31 天（越界回 400）；`gm.audit.enabled=false`（没有运营库）时接口 404。
-  边界与丢弃语义见 `docs/database-schema.md` §4.6d；
+  边界与丢弃语义见 `docs/reference/database-schema.md` §4.6d；
 - **内容表快照上传与生效（2026-12-07 上传；2026-12-09 加「切换生效并通知」）**：
   `POST /api/gm/config-tables`（`GM_OPERATOR`，multipart，一个 zip 或一组含 `manifest.jsonl` 的文件）→
   用与游戏服同一个 `ConfigManifest` 校验（清单在、每个文件字节数与 sha256 都对、zip 条目不越界），
@@ -322,7 +322,7 @@ server {
 ## 审计
 
 每条请求一行写进 `platform_gm`.`gm_audit_log`（DDL：`db/schema/13-platform_gm.schema.sql`，
-清单：`docs/database-schema.md` §4.6d）。**被拒绝的请求也记** —— 连续 401 是口令爆破，
+清单：`docs/reference/database-schema.md` §4.6d）。**被拒绝的请求也记** —— 连续 401 是口令爆破，
 连续 403 是越权试探，只记成功请求等于把这两类信号丢掉。
 
 两条方向相反的失败政策（别记混）：
@@ -370,8 +370,8 @@ curl.exe -u ops:口令 "http://127.0.0.1:17000/api/gm/audit?operator=ops&outcome
 ## 运营参数
 
 `config_param`（base，**只由导出流程写**）与 `config_override`（GM 的临时覆盖）合成生效值：
-`生效值 = override ?? base`。口径见 `docs/config-strategy.md` §9，表结构见
-`docs/database-schema.md` §4.6e，读取侧实现见 `misc` 的 `com.zyd.game.misc.configparam`。
+`生效值 = override ?? base`。口径见 `docs/reference/config-strategy.md` §9，表结构见
+`docs/reference/database-schema.md` §4.6e，读取侧实现见 `misc` 的 `com.zyd.game.misc.configparam`。
 
 ```powershell
 # 看参数（GM_VIEWER）：base → 覆盖 → 谁/为什么/何时到期
@@ -430,7 +430,7 @@ curl.exe -u ops:口令 -X DELETE "http://127.0.0.1:17000/api/gm/config-params/ac
 | 想知道什么 | 看哪里 |
 |---|---|
 | 前端怎么构建、怎么部署、运行时配置在哪 | [`gm-web/README.md`](../gm-web/README.md) |
-| GM 为什么这样切、与物品系统的边界 | `docs/platform-refactor-plan-13-gm-and-item.md`（原任务书 §13） |
-| 物品系统六个写侧缺口与原子性门槛 | `docs/generic-item-system-2026-11-24.md` |
+| GM 为什么这样切、与物品系统的边界 | `docs/plans/todo/platform-refactor-plan-13-gm-and-item.md`（原任务书 §13） |
+| 物品系统六个写侧缺口与原子性门槛 | `docs/plans/todo/generic-item-system-2026-11-24.md` |
 | 框架兼容实验的过程与证据 | `platform-results/2026-11-25_springboot-gm-probe/` |
 | GM01 壳的构建与真进程验证 | `platform-results/2026-11-25_gm01-skeleton/` |

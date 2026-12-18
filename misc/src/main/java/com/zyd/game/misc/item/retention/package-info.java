@@ -26,6 +26,6 @@
  * 本工具<b>会删</b>，回答「过了重试窗口的命令记录该不该继续占着表」。两者都不补发任何东西。
  *
  * <p>表结构与索引见 {@code game-platform/db/schema/20-user_z.schema.sql}；
- * 运维步骤见 {@code docs/user-guide.md}。
+ * 运维步骤见 {@code docs/reference/user-guide.md}。
  */
 package com.zyd.game.misc.item.retention;

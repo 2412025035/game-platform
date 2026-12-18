@@ -17,7 +17,7 @@
     <description>独立跨服进程宿主（自有）：多用途 / 多期共存、逻辑战区隔离、租约自我 Fence、回源三通道装配点。</description>
 
     <!--
-      ## 为什么是独立模块（2026-12-07 用户拍板，见 docs/cross-server-sharding-design-2026-12-07.md §0）
+      ## 为什么是独立模块（2026-12-07 用户拍板，见 docs/plans/done/cross-server-sharding-design-2026-12-07.md §0）
 
       跨服不嵌进游戏服：故障爆炸半径、发布/维护窗口、资源画像与外网安全边界都不该共用。
       所以它有自己的进程入口（本模块），而不是 mainserver 的一个可选装配。

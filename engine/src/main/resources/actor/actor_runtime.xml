@@ -11,7 +11,7 @@
   - 类型级 cap 一律不声明：user / zone_feature / session 等类型共享 lane 窗口，
     新增类型零配置。只有实测热点才写 Type name / cap。
 
-  取值依据（见 docs/actor-lane-and-scope-refactor-2026-12-09.md 第 9.2 节）：
+  取值依据（见 docs/plans/done/actor-lane-and-scope-refactor-2026-12-09.md 第 9.2 节）：
   - CRITICAL window=64：关键路径量小，固定值保证行为不随部署机变化。
   - NORMAL windowFactor=32：12 核得到 384（峰值的 32 倍，覆盖 IO 抖动；大机器自动放大）。
   - BEST_EFFORT window=32：可丢/可重建，小窗口 + 快丢。

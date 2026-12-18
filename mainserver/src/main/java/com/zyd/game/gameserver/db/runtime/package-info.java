@@ -2,7 +2,7 @@
  * 数据库<b>运行期</b>：连接池 + {@code Db} 查询门面 + 库组选库入口。
  *
  * <p><b>定位</b>：退出外部数据库访问层（{@code dbconnector}）的 S3 产物，对应外部的
- * {@code Db} / {@code DbGroup} / {@code DbManager}。施工计划见 {@code docs/dbconnector-exit-plan.md}。
+ * {@code Db} / {@code DbGroup} / {@code DbManager}。施工计划见 {@code docs/plans/done/dbconnector-exit-plan.md}。
  *
  * <p><b>分层</b>：
  * <ul>

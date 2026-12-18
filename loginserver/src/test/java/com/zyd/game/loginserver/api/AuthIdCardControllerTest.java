@@ -28,7 +28,7 @@ class AuthIdCardControllerTest {
             new LoginProperties.Redis("session", "127.0.0.1", 6379, 8, 4, 1000, 1000, 1000),
             java.util.List.of(), new LoginProperties.Account("", "", 1000),
             new LoginProperties.Resource("", "", "", "", 60_000L),
-            LoginProperties.RateLimit.disabled(), LoginProperties.Channel.none());
+            LoginProperties.RateLimit.disabled(), LoginProperties.Channel.none(), LoginProperties.IpRisk.disabled());
 
     private MockMvc mvc(IdCardService service) {
         tools.jackson.databind.json.JsonMapper.Builder jsonBuilder =

@@ -10,7 +10,7 @@ package com.zyd.game.gameserver.module.item.currency;
  *
  * <p>产物里还有品质、显示权重、特效等级、资源路径、副本来源、描述、背景说明 ——
  * 那些是<b>客户端展示</b>用的，服务器读了也不做判断，所以不在这里出现。
- * 这不是「暂时没做」：读侧的原则是「读什么就校验什么」（docs/config-strategy.md §14.4），
+ * 这不是「暂时没做」：读侧的原则是「读什么就校验什么」（docs/reference/config-strategy.md §14.4），
  * 多读一个字段就多一条要维护、要校验、要跟着改的规则。
  *
  * <p><b>并发</b>：不可变，可跨线程传递。

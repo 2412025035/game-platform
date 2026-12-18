@@ -41,7 +41,7 @@ import com.zyd.game.misc.storage.snapshot.SnapshotStore;
  * 执行顺序：判重 → 投递溢出邮件 → 写余额 → 记流水 → 记命令记录。邮件排在余额之前，是因为
  * 它幂等（{@code (userId, sourceCommandId)} 唯一键判重）：先写余额再投递，一旦投递失败，
  * 重放时还没有命令记录，余额会被再加一遍。失败窗口是「余额已改、记录/流水缺失」，
- * 选它的理由见 {@code docs/config-strategy.md} 与 {@code com.zyd.game.misc.storage} 的包说明。
+ * 选它的理由见 {@code docs/reference/config-strategy.md} 与 {@code com.zyd.game.misc.storage} 的包说明。
  *
  * <h2>判重语义</h2>
  * 同一条命令（{@code changeSetId}）重试：查到记录且载荷一致 → 直接返回<b>原结果</b>，

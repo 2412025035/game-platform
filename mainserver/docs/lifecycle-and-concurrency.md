@@ -1,7 +1,7 @@
 # 用户 / 区服生命周期与并发收尾（T04，第一阶段）
 
 日期：2026-10-28
-任务：`game-platform/docs/platform-refactor-plan.md` §T04
+任务：`game-platform/docs/plans/todo/platform-refactor-plan.md` §T04
 前置：T01（行为与守卫）、T02（最小运行闭环）、T03（能力归属表）
 
 本文件记录**状态与所有权**、**本轮修掉的竞态**、**锁与回调重入的实际集合**，

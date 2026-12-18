@@ -17,11 +17,11 @@
     <description>策划配置的校验与预览工具：读 xlsx、按表头 schema 校验、输出可定位的问题与表格预览。独立进程，不进任何服务端运行时。</description>
 
     <!--
-      决策与依据见 game-platform/docs/config-strategy.md。这里只记录「构建上为什么长这样」。
+      决策与依据见 game-platform/docs/reference/config-strategy.md。这里只记录「构建上为什么长这样」。
 
       ## 已经包含「写产物」（2026-11-26 更新）
 
-      产物格式（服务端 JSONL）已在 docs/config-strategy.md §12.1 定下，实现是
+      产物格式（服务端 JSONL）已在 docs/reference/config-strategy.md §12.1 定下，实现是
       JsonlWriter / ManifestWriter / ConfigExporter，由 CLI 的输出目录参数触发导出。
       **本模块仍然不得被任何服务端模块依赖**（见下面的硬约束）：服务端只读产物，不读 xlsx。
 

@@ -1,0 +1,46 @@
+# 未完成的规划与设计
+
+> **用途**：`docs/plans/todo/` 下仍在进行、只有草案、或仍在持续维护的规划文档一览（每份文档一行）。
+> **配套**：已完成项见 `docs/plans/plan-done.md`；完整状态与验收证据的原始登记表仍保留在 `docs/history/plan-status.md`。
+> **收口时**：把文档从 `docs/plans/todo/` 移到 `docs/plans/done/`，并在两份清单间搬动对应行。
+> **最后核对**：2026-12-18（并入原 `.trae/documents` 与 `.trae/specs` 下的计划文档，未重跑测试）。
+
+## 一览
+
+| 文档 | 类型 | 状态 | 下一步 / 缺口 |
+|---|---|---|---|
+| `docs/plans/todo/platform-refactor-plan.md`（含分卷 `-08`…`-13`） | 总体任务书 | 🚧 进行中 | 主线剩 placement/排空边界、C02/S02、T07 发行目录验收、T08；RPC05 旧 RMI/userjob 接线已删除，不再按「六步退出」施工。继续计划见 `docs/plans/todo/platform-refactor-continuation_plan.md`。最近全聚合基线 26 个 reactor 成功、4207 条 / 0 失败 / 140 跳过 |
+| `docs/plans/todo/login-gateway-plan.md` | 规划 | 🚧 进行中（P1–P6 已完成） | 未做：`envId`、标签/注册上限/区服上次登录标记、封号/改密事件接入、双 mainserver 与合服切换 E2E；`accountidcard.Name` 加密列类型需部署前核对 |
+| `docs/plans/todo/generic-item-system-2026-11-24.md` | 设计 | 🚧 进行中（ITEM01 完成；ITEM02/03 部分；ITEM04 未做） | ITEM02 跨重启持久修订与条件读写、ITEM03 余额与命令/流水同一持久化事务、ITEM04 预览/审批。跨重启持久修订号已决策「暂不实施」，触发条件见文档 §4.4 末尾 |
+| `docs/plans/todo/reliable-delivery-design-2026-11-24.md` | 设计 | 🚧 进行中 | 命令绑定定义版本/有效期、启动自动恢复与 `EXPIRED`/`CANCELLED` 实际迁移、跨用户批次部分完成视图、完整前后修订与最老等待观测；透支命令的操作员/审批证据在游戏服侧缺失；两个边界待专项验证（见 `docs/history/plan-status.md` 第三节第 5 条） |
+| `docs/plans/todo/mail-delivery-design-2026-11-27.md` | 设计 | 🚧 进行中（2026-12-13 主体编码完成） | 真实 MySQL 5.7 DDL/迁移与并发发号、双分片、GM HTTP→RPC→领取端到端、多节点路由、protoc 注释产物刷新；发布须先停旧 `MAX+1` 写入（见 `docs/reference/database-schema.md` §4.6f） |
+| `docs/plans/todo/room-framework-design-2026-12-17.md` | 设计 | 🚧 进行中（R0 核心完成；R1 起） | R1 通用服务端：匹配队列、房间空闲回收、结算落库（由具体游戏注入端口）；之后 R2 斗地主插件 → R3 客户端 → R4 加固 |
+| `docs/plans/todo/doudizhu-h5-plan-2026-12-17.md` | 实施计划 | 📝 草案（未授权实施） | M0 规则引擎 → R2 斗地主插件（`90_4_*` 段）→ M2 PixiJS 客户端 → M3 大厅 → M4 加固 |
+| `docs/plans/todo/h5-client-tech-stack-plan-2026-12-17.md` | 规划 | 📝 草案（选型讨论记录） | 待定：共享客户端 SDK 与渲染层选型（Phaser 3 / PixiJS / Godot 演示）的最终取舍 |
+| `docs/plans/todo/risk-unified-entry-plan-2026-12-17.md` | 实施计划 | 📝 草案（P6 决策 D9–D15 已记录，未授权实施） | 统一风控入口 + 灰度：决策面在 `gm`、画像走 Redis、快照 v2、执行面留在各服务。P0「修复 risk 迁移中间态」已可核对关闭，其余阶段未开始 |
+| `docs/plans/todo/t07-independent-delivery-2026-12-15.md` | 核对 + 施工记录 | ✅ 本轮三项收口；最终验收待后续 | 发行目录的启动/停止/诊断验收；`mainserver` jar 若单独分发需补 `META-INF` 许可副本 |
+| `docs/plans/todo/dependency-exit.md` | 进度（长期维护） | 🚧 进行中 | 外部构件已基本退出；监控部署侧配置（`deploy/monitoring/`）已落地，剩余生产部署、通知渠道与服务发现 |
+| `docs/plans/todo/anti-bot-account-farming-plan.md` / `docs/plans/todo/anti-bot-implementation-checklist.md` | 方案 + 实现清单 | 📝 草案（未登记状态，按文档内容判断未实施） | SLG 防刷号：注册限流、设备指纹、行为评分、经济分析、联盟/地图关联、GM 审核。仓库中尚无对应实现代码 |
+| `docs/plans/todo/log-system-handoff-2026-12-12.md` | 交接 | 🚧 进行中（本轮改造已交付） | `behaviorLog` 通道还没有真实写入点；文档登记见其 §7 |
+| `docs/plans/todo/open-server-init-handoff-2026-12-12.md` | 交接 | 🚧 进行中（`OpenServerMain` 已改造） | 后续项：收敛 `scripts/init-local-db.ps1`、本地多服实测、按 §5 验收清单逐条勾选（`RecreateServerMain` 后来已落地，交接单的 P0 需回填） |
+| `docs/plans/todo/handoff-generic-item-exchange-2026-12-12.md` | 交接 | 🚧 进行中 | 兑换已有代码 + 用例 + 内部 RPC，但未接 GM 或具体玩法调用方；下一步优先持久化修订与提交边界（若有需求）、GM 兑换受理/审批 |
+| `docs/plans/todo/mail-delivery-broadcast_plan.md` | 实施计划 | 🚧 进行中 | 邮件链路收口：RPC 单发、全服邮件「全局模板 + 分区范围 + 玩家懒状态」、负数虚 `mailId` 协议兼容、发布窗口内停止旧写入并初始化 `user_mail_seq`。原位于 `.trae/documents/`，2026-12-18 迁入 |
+| `docs/plans/todo/platform-refactor-continuation_plan.md` | 继续计划 | 🚧 进行中 | 任务书主线的后续施工顺序：placement/排空边界、C02/S02 残留清理、T07 发行目录验收、T08。原位于 `.trae/documents/`，2026-12-18 迁入 |
+| `docs/plans/todo/item-gm-preview-confirm-spec.md` / `docs/plans/todo/item-gm-preview-confirm-tasks.md` | 规格 + 实施计划 | 🚧 进行中（Task 1 完成，Task 2–8 待做） | 物品 GM 预览确认与可靠重放：命令判重提前、真实所有者预览、二次确认、同步结果展示。原位于 `.trae/specs/item-gm-preview-confirm/`，2026-12-18 迁入 |
+
+## 已被取代 / 仅作历史的设计
+
+这些文档保留下来只为说明「当初为什么这样定」，现行口径一律以新文档为准。
+目前记录在案的是**文档内的章节级取代**（不是整份文档），所以在原文件里就地标注、未拆分移动：
+
+| 被取代的内容 | 所在文档 | 现行出处 |
+|---|---|---|
+| Phase 2 配置形态（`<Common>` / `<Global>` / `<Sworn>` / `<Module>` 节点、`ActorRuntimeProfile`、permit 绑在 actor 类型上） | `docs/plans/done/actor-improvement-and-config-simplification-plan-2026-12-04.md` §3 | `docs/plans/done/actor-lane-and-scope-refactor-2026-12-09.md` + 随包 `actor/actor_runtime.xml` |
+| 首版 RPC04 实现描述、旧 RMI/userjob 六步退出表 | `docs/plans/done/rpc04-task-contract-design-2026-11-23.md`、`docs/plans/todo/platform-refactor-plan-10-rpc.md`、`mainserver/docs/external-dependencies.md` §2.4.3 | `docs/plans/todo/platform-refactor-plan.md` §4.1 对账 |
+| DEP02 第七/八组结论 | `docs/plans/todo/platform-refactor-plan-11-dependency-upgrade.md` | 文档内 2026-12-01 更新块 |
+
+## 历史资料（docs/history/）
+
+| 文档 | 说明 |
+|---|---|
+| `docs/history/plan-status.md` | 规划/设计文档状态总表（本清单的原始来源）。其中被取代的章节（如 `actor-improvement…` 的 Phase 2 配置形态）保留作演化历史，现行口径以新文档为准 |

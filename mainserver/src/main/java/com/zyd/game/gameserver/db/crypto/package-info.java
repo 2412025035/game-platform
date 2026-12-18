@@ -3,7 +3,7 @@
  *
  * <p><b>定位</b>：退出外部数据库访问层（{@code dbconnector}）的第 1 片产物。
  * 资源库 {@code PhysicalDbSource.AccountLevel1..3} 里存的是<b>加密后</b>的口令，
- * 连库前必须用这里解出明文。施工计划见 {@code docs/dbconnector-exit-plan.md}。
+ * 连库前必须用这里解出明文。施工计划见 {@code docs/plans/done/dbconnector-exit-plan.md}。
  *
  * <p><b>依赖方向</b>（实测）：不依赖本模块任何包，只用 JDK 的 JCE。
  * 这是有意的 —— 这一层要在「基础设施第 1 段」被用到，那时日志链与配置链都还没起来。

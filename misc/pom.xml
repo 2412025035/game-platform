@@ -114,7 +114,7 @@
           surefire 里测试作用域与运行期作用域是同一条 classpath，装了驱动那条守卫就量不出区别了。
           所以默认 classpath 保持干净，要跑真实库用例时显式开这个 profile。
 
-          用法（本机 MySQL + 仓库外的 properties，见 docs/database-schema.md §校验）：
+          用法（本机 MySQL + 仓库外的 properties，见 docs/reference/database-schema.md §校验）：
             mvn -o -Preal-db-tests -pl misc test -Dplatform.db.properties=<仓库外的 properties>
 
           驱动是 MariaDB Connector/J（LGPL-2.1，与 AGPL-3.0 兼容，版本由父 pom 管）；
