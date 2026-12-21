@@ -47,11 +47,29 @@ public final class RiskScoringRules {
 
     private final RuleThresholds thresholds;
 
+    /**
+     * 机械度（{@link CommandSequenceFeatures}）达到它才加一次分；{@code 1.0} 以上 = 关闭。
+     * 由组合根按运营参数构造，默认保守。
+     */
+    private final double likenessForL2;
+
     /** 各档的分数下界（从高到低比较）：与规则权重对齐，周期性命中 L3 规则即达 L3。 */
     private final int[] levelBounds = {60, 30, 10};
 
     public RiskScoringRules(RuleThresholds thresholds) {
+        this(thresholds, 0.9);
+    }
+
+    /**
+     * @param thresholds     阈值
+     * @param likenessForL2  机械度达到它加一次分（{@code >= 1.0} 表示不启用）
+     */
+    public RiskScoringRules(RuleThresholds thresholds, double likenessForL2) {
         this.thresholds = thresholds == null ? RuleThresholds.DEFAULT : thresholds;
+        if (!(likenessForL2 >= 0)) {
+            throw new IllegalArgumentException("likenessForL2 不能为负：" + likenessForL2);
+        }
+        this.likenessForL2 = likenessForL2;
     }
 
     public static RiskScoringRules defaults() {
@@ -65,6 +83,17 @@ public final class RiskScoringRules {
      * @return 分数、档位与命中的规则名
      */
     public RiskScore score(RiskFacts facts) {
+        return score(facts, 0);
+    }
+
+    /**
+     * 评分（带机械度）。
+     *
+     * @param facts          聚合事实（可空 = 无风险）
+     * @param sequenceLikeness 0~1 的机械度（来自 {@link CommandSequenceFeatures}；负数 = 没有）
+     * @return 分数、档位与命中的规则名
+     */
+    public RiskScore score(RiskFacts facts, double sequenceLikeness) {
         if (facts == null) {
             return RiskScore.none();
         }
@@ -94,6 +123,11 @@ public final class RiskScoringRules {
         if (facts.minIntervalMs() >= 0 && facts.minIntervalMs() <= thresholds.minIntervalMsForL2()) {
             score += 20;
             reasons.add("minInterval");
+        }
+        if (sequenceLikeness >= 0 && sequenceLikeness >= likenessForL2) {
+            // 机械度是综合特征：只在「明显机械」时加一次分，与周期性命中 L1 同权重。
+            score += 10;
+            reasons.add("sequenceLikeness");
         }
 
         return new RiskScore(score, levelOf(score), reasons);

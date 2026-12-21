@@ -41,6 +41,7 @@ public class ItemSnapshotCodecTest {
     @Test
     public void roundTripsReplyWithBothTypes() {
         ItemSnapshotReply original = new ItemSnapshotReply(7L, ItemSnapshotReply.SOURCE_STORE, 1234567890L,
+                null, null, null, null,
                 List.of(new ItemSnapshotReply.Row(ItemType.CURRENCY, 1, 500L),
                         new ItemSnapshotReply.Row(ItemType.PROP, 42, 3L)));
 
@@ -90,7 +91,8 @@ public class ItemSnapshotCodecTest {
 
     @Test
     public void roundTripsEmptySnapshot() {
-        ItemSnapshotReply original = new ItemSnapshotReply(8L, ItemSnapshotReply.SOURCE_STORE, 1L, List.of());
+        ItemSnapshotReply original = new ItemSnapshotReply(8L, ItemSnapshotReply.SOURCE_STORE, 1L,
+                null, null, null, null, List.of());
 
         ItemSnapshotReply decoded = (ItemSnapshotReply) codec.decodeReply(codec.encodeReply(original));
 
@@ -98,7 +100,7 @@ public class ItemSnapshotCodecTest {
     }
 
     @Test
-    public void decodesLegacyV1ReplyWithUnknownNewFields() throws Exception {
+    public void rejectsLegacyV1Reply() throws Exception {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         try (java.io.DataOutputStream out = new java.io.DataOutputStream(bytes)) {
             out.writeByte(1);
@@ -111,13 +113,12 @@ public class ItemSnapshotCodecTest {
             out.writeLong(500L);
         }
 
-        ItemSnapshotReply decoded = (ItemSnapshotReply) codec.decodeReply(bytes.toByteArray());
-
-        assertEquals(7L, decoded.userId());
-        assertEquals(1, decoded.rows().size());
-        assertNull(decoded.revision());
-        assertNull(decoded.online());
-        assertNull(decoded.userExists());
+        try {
+            codec.decodeReply(bytes.toByteArray());
+            fail("v1 应答不再兼容：缺 revision/online/userExists 时宁可响亮失败");
+        } catch (IllegalArgumentException e) {
+            assertTrue(e.getMessage().contains("版本"));
+        }
     }
 
     @Test
@@ -163,7 +164,8 @@ public class ItemSnapshotCodecTest {
         for (int i = 0; i <= ItemSnapshotReply.MAX_ROWS; i++) {
             rows.add(new ItemSnapshotReply.Row(ItemType.PROP, i, 1L));
         }
-        ItemSnapshotReply tooBig = new ItemSnapshotReply(1L, ItemSnapshotReply.SOURCE_STORE, 1L, rows);
+        ItemSnapshotReply tooBig = new ItemSnapshotReply(1L, ItemSnapshotReply.SOURCE_STORE, 1L,
+                null, null, null, null, rows);
 
         // 编码端先拦：对端解码时也会按上限校验，但那已经是在分配内存之前能做的最后一步。
         try {
@@ -177,7 +179,7 @@ public class ItemSnapshotCodecTest {
     @Test
     public void rejectsRowWithoutType() {
         ItemSnapshotReply broken = new ItemSnapshotReply(1L, ItemSnapshotReply.SOURCE_STORE, 1L,
-                List.of(new ItemSnapshotReply.Row(null, 1, 1L)));
+                null, null, null, null, List.of(new ItemSnapshotReply.Row(null, 1, 1L)));
 
         try {
             codec.encodeReply(broken);

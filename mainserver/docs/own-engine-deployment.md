@@ -141,8 +141,6 @@ extensionFactory:
 
 > **顺序即 init 顺序，destroy 严格逆序**（id 只用于身份 / 去重）。不要随意把 ItemStore 排到
 > Mailbox / Peer 之后，也不要把 Placement 排到 Peer 之后；原因见随包 `extension.yaml` 顶部注释。
-> 旧类名 `runtime.EngineRuntimeExtension` 仅作为 `UserExtension` 的兼容壳保留，
-> **不要与 `UserExtension` 同时登记**（会重复安装用户端口）。
 
 > **构造签名必须是 `(int id)`**。引擎的 `extension.yaml` 注释里写「无参构造」是**错的** ——
 > `ExtensionManager` 用的是 `getDeclaredConstructor(int.class)`，写错只打一条
@@ -341,7 +339,6 @@ GM → mainserver 都用同一套互调机制（`server-rpc` 的 `peer` 协议�
 > 默认 db 而既没有 `Resource_URL` 也没配 `-D` 时**启动失败并指名缺哪个属性** ——
 > 不会静默退回「不加载配置」。环境名同样不猜：`-Dcom.zyd.game.configEnv` 与
 > `Config_Env` 都没有时启动失败（猜错会读到别的环境的快照）。
-> 旧属性名 `com.zyd.game.jsonlConfigDir` 仍被接受（迁移期兼容）。
 
 产物内容：`item_tbcurrency.json`（188 行）+ `item_tbstuff.json`（15 行）+ `manifest.jsonl`
 （每张表的 sha256 与字节数，启动时逐个比对）。

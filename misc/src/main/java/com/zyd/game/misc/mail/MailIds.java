@@ -35,8 +35,18 @@ public final class MailIds {
     private MailIds() {
     }
 
-    /** 旧邮件/未显式保存命令身份时的兼容格式。 */
-    public static String legacyClaimCommandId(long userId, long mailId) {
+    /**
+     * 领取命令身份的<b>唯一</b>格式：{@code mail:<userId>:<mailId>}。
+     *
+     * <p><b>为什么必须带 userId</b>：{@code MailId} 是「该用户邮箱内的序号」
+     * （主键 {@code (UserId, MailId)}），两个用户都会有 {@code mailId=1}。
+     * 只写 {@code mail:<mailId>} 会让两个人的领取在 {@code user_item_command}（主键全局唯一）
+     * 里撞成同一条命令 —— 后一个玩家会被判成「已经领过」，奖励静默不发。
+     *
+     * <p>投递时把这个值持久化进 {@code user_mail.ClaimCommandId}；领取时优先用持久化的那份
+     * （{@link Mail#claimCommandId()}），只有旧行没有该列值时才会现算。
+     */
+    public static String claimCommandId(long userId, long mailId) {
         return "mail:" + userId + ":" + mailId;
     }
 

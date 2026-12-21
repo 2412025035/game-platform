@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.zyd.game</groupId>
+        <artifactId>game-platform</artifactId>
+        <version>1.0.0</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+
+    <artifactId>games</artifactId>
+    <packaging>pom</packaging>
+
+    <name>games</name>
+    <description>玩法聚合：每个游戏一个独立的规则模块（纯计算，零第三方依赖）。</description>
+
+    <!--
+      ## 这一层装什么
+
+      「玩法」的判据是**与部署位置无关的游戏规则**：牌型识别、压牌比较、叫分、计分。
+      它被游戏服（本服房间）、跨服房间、客户端同构校验、GM 复盘与离线模拟共用，
+      所以不能长在任何一个部署单元（mainserver / crossserver）里。
+
+      ## 为什么一个游戏一个子模块
+
+      1. 规则互不干扰：一个玩法的改动不会让另一个玩法的测试或依赖跟着变。
+      2. 可以单独构建/测试：`mvn -pl games/doudizhu test`。
+      3. 依赖边界清楚：规则模块零第三方依赖，任何消费方引用它都不会被拖进别的依赖树。
+
+      ## 聚合与继承是分开的
+
+      本 pom 只做**聚合**（modules），子模块的 <parent> 仍然直接指向 game-platform/pom.xml：
+      版本、编译目标、插件版本都从 game-platform 继承，中间不插一层。
+      与 tools/pom.xml 同一约定。
+    -->
+
+    <modules>
+        <module>doudizhu</module>
+    </modules>
+
+</project>

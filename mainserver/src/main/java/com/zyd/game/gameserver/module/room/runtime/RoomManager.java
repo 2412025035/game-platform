@@ -10,6 +10,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.LongSupplier;
 import java.util.random.RandomGenerator;
 
+import com.zyd.game.misc.room.core.GameCommand;
 import com.zyd.game.misc.room.core.GameHandler;
 import com.zyd.game.misc.room.core.JoinResult;
 import com.zyd.game.misc.room.core.Room;
@@ -201,6 +202,39 @@ public final class RoomManager {
             return;
         }
         submit(roomId, () -> room.voteNextRound(userId));
+    }
+
+    /**
+     * 游戏命令（串行执行）：交给房间的核心校验后由插件处理。
+     *
+     * <p>与其它操作一样只投递、不阻塞；回包由监听器在会话 lane 上做，
+     * 游戏内的具体错误由插件经 {@code 3_200} 推送。
+     *
+     * @param roomId 房号
+     * @param userId 玩家
+     * @param cmd    游戏命令（cmd 字符串 + 已解析的载荷）
+     * @return 完成信号；房间不存在或执行器拒绝时异常完成
+     */
+    public CompletableFuture<Void> command(String roomId, long userId, GameCommand cmd) {
+        CompletableFuture<Void> future = new CompletableFuture<>();
+        Room room = rooms.get(roomId);
+        if (room == null) {
+            future.completeExceptionally(new IllegalArgumentException("房间不存在: " + roomId));
+            return future;
+        }
+        try {
+            submit(roomId, () -> {
+                try {
+                    room.command(userId, cmd);
+                    future.complete(null);
+                } catch (RuntimeException e) {
+                    future.completeExceptionally(e);
+                }
+            });
+        } catch (IllegalStateException e) {
+            future.completeExceptionally(e);
+        }
+        return future;
     }
 
     /**

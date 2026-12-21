@@ -28,11 +28,6 @@ public record UserItemView(long userId, String source, long readAtMs, Long revis
                            String revisionScope, Boolean online, Boolean userExists,
                            List<Row> rows) {
 
-    /** 兼容旧构造/测试：新增目录与版本字段均未知。 */
-    public UserItemView(long userId, String source, long readAtMs, List<Row> rows) {
-        this(userId, source, readAtMs, null, null, null, null, rows);
-    }
-
     public UserItemView {
         rows = rows == null ? List.of() : List.copyOf(rows);
     }

@@ -277,7 +277,7 @@ public class PeerItemGrantOperationTest {
         // 「至少一项」的校验是第二道防线，正常路径到不了 —— 用例守的是「线格式不接受空命令」。
         try {
             new ItemGrantCodec().encodeRequest(new Object[] {
-                    new ItemGrantRequest("cmd-1", 7L, "GM_GRANT", "", List.of())});
+                    new ItemGrantRequest("cmd-1", 7L, "GM_GRANT", "", List.of(), null)});
             fail("空命令不该能编码：它只会在服务端白走一趟校验");
         } catch (IllegalArgumentException expected) {
             assertTrue(true);
@@ -521,7 +521,7 @@ public class PeerItemGrantOperationTest {
     }
 
     private static ItemGrantRequest request(String commandId, long userId, ItemGrantRequest.Row... rows) {
-        return new ItemGrantRequest(commandId, userId, ItemChangeReason.GM_GRANT, "alice", List.of(rows));
+        return new ItemGrantRequest(commandId, userId, ItemChangeReason.GM_GRANT, "alice", List.of(rows), null);
     }
 
     private static ItemGrantRequest requestWithConfirmation(String commandId, long userId,

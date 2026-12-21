@@ -59,7 +59,7 @@ public class LoginPlacementGateTest {
                 return "test";
             }
         };
-        runtime = new PlacementRuntime(source, 60_000L, 1, () -> T0, message -> { });
+        runtime = new PlacementRuntime(source, 60_000L, 1, () -> T0, (line, abnormal) -> { });
         runtime.refreshNow();
         PlacementRuntime.uninstall();
         PlacementRuntime.install(runtime);

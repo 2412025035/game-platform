@@ -53,6 +53,11 @@ public class LoginController {
     private final AuditLog auditLog;
     private final DeviceProfileRecorder deviceRecorder;
     private final com.zyd.game.loginserver.ip.IpRiskService ipRisk;
+    private final com.zyd.game.loginserver.challenge.ChallengeService challenge;
+    private final com.zyd.game.loginserver.trust.TrustStateService trust;
+    private final com.zyd.game.loginserver.risk.LoginDenyReader denyReader;
+    private final com.zyd.game.loginserver.risk.LoginSignalPublisher signalPublisher;
+    private final com.zyd.game.loginserver.risk.LoginAdmission admission;
 
     /**
      * 同一登录票的选服串行。固定分段锁避免按票据建映射后的删除竞态与无限增长；
@@ -80,6 +85,84 @@ public class LoginController {
      * @param deviceRecorder 设备档案记录器；{@code null} = 不记录（单测与未配置的部署）
      * @param ipRisk         IP 号段风险；{@code null} = 不评估
      */
+    public LoginController(ChannelVerifier channelVerifier,
+                           AccountService accountService,
+                           ZoneDirectory zoneDirectory, SessionStore sessionStore,
+                           LoginTicketStore loginTickets, IdCardTicketStore idCardTickets,
+                           SessionLocationWriter locationWriter, LoginProperties properties,
+                           RateLimiter rateLimiter, AuditLog auditLog, DeviceProfileRecorder deviceRecorder,
+                           com.zyd.game.loginserver.ip.IpRiskService ipRisk) {
+        this(channelVerifier, accountService, zoneDirectory, sessionStore, loginTickets, idCardTickets,
+                locationWriter, properties, rateLimiter, auditLog, deviceRecorder, ipRisk, null);
+    }
+
+    /**
+     * @param deviceRecorder 设备档案记录器；{@code null} = 不记录（单测与未配置的部署）
+     * @param ipRisk         IP 号段风险；{@code null} = 不评估
+     * @param challenge      人机校验；{@code null} = 不校验（单测与未配置的部署）
+     */
+    public LoginController(ChannelVerifier channelVerifier,
+                           @org.springframework.beans.factory.annotation.Qualifier("accountService")
+                           AccountService accountService,
+                           ZoneDirectory zoneDirectory, SessionStore sessionStore,
+                           LoginTicketStore loginTickets, IdCardTicketStore idCardTickets,
+                           SessionLocationWriter locationWriter, LoginProperties properties,
+                           RateLimiter rateLimiter, AuditLog auditLog, DeviceProfileRecorder deviceRecorder,
+                           com.zyd.game.loginserver.ip.IpRiskService ipRisk,
+                           com.zyd.game.loginserver.challenge.ChallengeService challenge) {
+        this(channelVerifier, accountService, zoneDirectory, sessionStore, loginTickets, idCardTickets,
+                locationWriter, properties, rateLimiter, auditLog, deviceRecorder, ipRisk, challenge, null);
+    }
+
+    /**
+     * @param deviceRecorder 设备档案记录器；{@code null} = 不记录（单测与未配置的部署）
+     * @param ipRisk         IP 号段风险；{@code null} = 不评估
+     * @param challenge      人机校验；{@code null} = 不校验（单测与未配置的部署）
+     * @param trust          信任分级；{@code null} = 不评估
+     */
+    public LoginController(ChannelVerifier channelVerifier,
+                           @org.springframework.beans.factory.annotation.Qualifier("accountService")
+                           AccountService accountService,
+                           ZoneDirectory zoneDirectory, SessionStore sessionStore,
+                           LoginTicketStore loginTickets, IdCardTicketStore idCardTickets,
+                           SessionLocationWriter locationWriter, LoginProperties properties,
+                           RateLimiter rateLimiter, AuditLog auditLog, DeviceProfileRecorder deviceRecorder,
+                           com.zyd.game.loginserver.ip.IpRiskService ipRisk,
+                           com.zyd.game.loginserver.challenge.ChallengeService challenge,
+                           com.zyd.game.loginserver.trust.TrustStateService trust) {
+        this(channelVerifier, accountService, zoneDirectory, sessionStore, loginTickets, idCardTickets,
+                locationWriter, properties, rateLimiter, auditLog, deviceRecorder, ipRisk, challenge, trust,
+                null, null);
+    }
+
+    /**
+     * 完整构造器（Spring 注入用）。
+     *
+     * @param denyReader 登录拒绝读取器；{@code null} = 不检查（单测与未配置的部署）
+     * @param signalPublisher 登录服信号发布器（决策面输入）；{@code null} = 不发布
+     */
+    public LoginController(ChannelVerifier channelVerifier,
+                           @org.springframework.beans.factory.annotation.Qualifier("accountService")
+                           AccountService accountService,
+                           ZoneDirectory zoneDirectory, SessionStore sessionStore,
+                           LoginTicketStore loginTickets, IdCardTicketStore idCardTickets,
+                           SessionLocationWriter locationWriter, LoginProperties properties,
+                           RateLimiter rateLimiter, AuditLog auditLog, DeviceProfileRecorder deviceRecorder,
+                           com.zyd.game.loginserver.ip.IpRiskService ipRisk,
+                           com.zyd.game.loginserver.challenge.ChallengeService challenge,
+                           com.zyd.game.loginserver.trust.TrustStateService trust,
+                           com.zyd.game.loginserver.risk.LoginDenyReader denyReader,
+                           com.zyd.game.loginserver.risk.LoginSignalPublisher signalPublisher) {
+        this(channelVerifier, accountService, zoneDirectory, sessionStore, loginTickets, idCardTickets,
+                locationWriter, properties, rateLimiter, auditLog, deviceRecorder, ipRisk, challenge, trust,
+                denyReader, signalPublisher, null);
+    }
+
+    /**
+     * 完整构造器（Spring 注入用，含准入判定）。
+     *
+     * @param admission 登录准入（快照档位 + 拒绝镜像）；{@code null} = 只查拒绝镜像（旧行为）
+     */
     @org.springframework.beans.factory.annotation.Autowired
     public LoginController(ChannelVerifier channelVerifier,
                            @org.springframework.beans.factory.annotation.Qualifier("accountService")
@@ -88,7 +171,12 @@ public class LoginController {
                            LoginTicketStore loginTickets, IdCardTicketStore idCardTickets,
                            SessionLocationWriter locationWriter, LoginProperties properties,
                            RateLimiter rateLimiter, AuditLog auditLog, DeviceProfileRecorder deviceRecorder,
-                           com.zyd.game.loginserver.ip.IpRiskService ipRisk) {
+                           com.zyd.game.loginserver.ip.IpRiskService ipRisk,
+                           com.zyd.game.loginserver.challenge.ChallengeService challenge,
+                           com.zyd.game.loginserver.trust.TrustStateService trust,
+                           com.zyd.game.loginserver.risk.LoginDenyReader denyReader,
+                           com.zyd.game.loginserver.risk.LoginSignalPublisher signalPublisher,
+                           com.zyd.game.loginserver.risk.LoginAdmission admission) {
         this.channelVerifier = channelVerifier;
         this.accountService = accountService;
         this.zoneDirectory = zoneDirectory;
@@ -101,6 +189,11 @@ public class LoginController {
         this.auditLog = auditLog;
         this.deviceRecorder = deviceRecorder;
         this.ipRisk = ipRisk;
+        this.challenge = challenge;
+        this.trust = trust;
+        this.denyReader = denyReader;
+        this.signalPublisher = signalPublisher;
+        this.admission = admission;
     }
 
     @PostMapping("/auth")
@@ -112,8 +205,7 @@ public class LoginController {
         rateLimiter.check(client, deviceKey);
         switch (rateLimiter.checkShared(deviceKey)) {
             case REJECT -> throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "请求过于频繁，请稍后再试");
-            case CHALLENGE -> throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,
-                    "CHALLENGE_REQUIRED");
+            case CHALLENGE -> requireChallenge(client, "rate_limit", request == null ? null : request.deviceClass());
             case ALLOW -> {
                 // 放行
             }
@@ -124,7 +216,7 @@ public class LoginController {
                 ? com.zyd.game.risk.IpRisk.clean() : ipRisk.evaluate(client);
         if (ipVerdict.requiresChallenge()) {
             auditLog.ipChallenged(client, ipVerdict.kind().name(), ipVerdict.label());
-            throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "CHALLENGE_REQUIRED");
+            requireChallenge(client, "ip_risk", request == null ? null : request.deviceClass());
         }
         if (request == null || isBlank(request.platform()) || isBlank(request.token())) {
             throw badRequest("platform 与 token 必填");
@@ -133,7 +225,8 @@ public class LoginController {
                 || utf8Length(request.token()) > LoginRequest.MAX_TOKEN_BYTES
                 || utf8Length(request.facilityId()) > 512
                 || utf8Length(request.os()) > 64
-                || utf8Length(request.clientVersion()) > 64) {
+                || utf8Length(request.clientVersion()) > 64
+                || utf8Length(request.deviceClass()) > 16) {
             throw badRequest("登录字段过长");
         }
         ChannelIdentity identity = channelVerifier.verify(request.platform(), request.token())
@@ -150,6 +243,25 @@ public class LoginController {
             throw unavailable("账号服务暂不可用");
         }
         auditLog.authSucceeded(client, account.accountId());
+        // 登录准入（GM 审核台下发）：拒绝镜像 + 档位快照。
+        // 没装准入判定时退回只查拒绝镜像（旧行为）；读失败按「提高验证等级」处理，见 LoginAdmission。
+        if (admission != null) {
+            com.zyd.game.loginserver.risk.LoginAdmission.Verdict verdict =
+                    admission.evaluate(client, account.accountId());
+            if (verdict.denied()) {
+                auditLog.loginDenied(client, verdict.entityType() == null ? "a" : verdict.entityType(),
+                        account.accountId(), verdict.untilMs());
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "LOGIN_DENIED");
+            }
+            if (verdict.requiresChallenge()) {
+                auditLog.riskAdmission(client, account.accountId(), verdict.level().name(), verdict.reason(),
+                        verdict.outcome().name());
+                requireChallenge(client, "risk_" + verdict.reason(),
+                        request == null ? null : request.deviceClass());
+            }
+        } else {
+            requireNotDenied(client, account.accountId());
+        }
         // 设备档案是旁路数据：失败不影响登录（DeviceProfileRecorder 内部 fail-open）。
         DeviceProfileRecorder.Outcome deviceOutcome = deviceRecorder == null
                 ? new DeviceProfileRecorder.Outcome(false, false, 0)
@@ -160,9 +272,25 @@ public class LoginController {
             auditLog.deviceProfiled(client, account.accountId(), deviceOutcome.newPair(),
                     deviceOutcome.accountCount());
         }
+        // 信任分级（旁路）：只影响返回给客户端的档位，绝不影响登录成败。
+        String trustTier = null;
+        if (trust != null && properties.trust().enabled()) {
+            com.zyd.game.risk.TrustTier tier = trust.record(account.accountId(), account.hadAuth(),
+                    deviceOutcome.accountCount());
+            if (tier != null) {
+                trustTier = tier.name();
+                auditLog.trustEvaluated(client, account.accountId(), tier.name(), deviceOutcome.accountCount());
+            }
+        }
+        // 信号发布（旁路，来源 ls）：给决策面提供登录侧证据；失败不影响登录。
+        if (signalPublisher != null) {
+            signalPublisher.publish(account.accountId(), client, deviceOutcome.accountCount(),
+                    trustTier, System.currentTimeMillis());
+        }
         try {
             return new LoginResult(account.accountId(), loginTickets.issue(account.accountId()),
-                    idCardTickets.issue(account.accountId()), account.created(), account.hadAuth(), account.adult());
+                    idCardTickets.issue(account.accountId()), account.created(), account.hadAuth(), account.adult(),
+                    trustTier);
         } catch (RuntimeException e) {
             auditLog.authFailed(client, "ticket_store_failed");
             throw unavailable("票据存储暂不可用");
@@ -326,6 +454,70 @@ public class LoginController {
         } finally {
             lock.unlock();
         }
+    }
+
+    /**
+     * 账号或来源 IP 被 GM 拒绝时抛 403。
+     *
+     * <p>为什么不拒绝整个登录：拒绝是运营处置（作弊/刷号/风控），
+     * 403 让客户端能明确提示「账号受限」，而不是混在 401 里让人以为是口令错。
+     */
+    private void requireNotDenied(String client, long accountId) {
+        if (denyReader == null) {
+            return;
+        }
+        long accountUntil = denyReader.deniedUntilMs("a", Long.toString(accountId));
+        if (accountUntil > 0L) {
+            auditLog.loginDenied(client, "account", accountId, accountUntil);
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "LOGIN_DENIED");
+        }
+        long ipUntil = denyReader.deniedUntilMs("i", client);
+        if (ipUntil > 0L) {
+            auditLog.loginDenied(client, "ip", accountId, ipUntil);
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "LOGIN_DENIED");
+        }
+    }
+
+    /**
+     * 要求人机校验：未启用校验器时退回纯 429（与之前的行为一致）。
+     *
+     * @param deviceClass 机型档位提示（可空；只用于抬升难度，不可信）
+     */
+    private void requireChallenge(String client, String source, String deviceClass) {
+        if (challenge == null || !properties.challenge().enabled()) {
+            throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "CHALLENGE_REQUIRED");
+        }
+        if (challenge.passed(client)) {
+            return;
+        }
+        java.util.Optional<com.zyd.game.loginserver.challenge.ChallengeService.Challenge> issued =
+                challenge.issue(client, deviceClass);
+        if (issued.isEmpty()) {
+            // 存储不可用：不能整体挡住登录，退回放行（与限流的 fail-open 一致）。
+            return;
+        }
+        auditLog.challengeIssued(client, source, issued.get().difficultyBits());
+        throw new com.zyd.game.loginserver.challenge.ChallengeRequiredException(issued.get());
+    }
+
+    /**
+     * 兑换人机校验：客户端解出 nonce 后调用，成功返回 {@code {"passed": true}}，
+     * 随后重发原登录请求即可。
+     */
+    @PostMapping("/challenge")
+    public java.util.Map<String, Boolean> challenge(@RequestBody(required = false) ChallengeRequest request,
+                                                   jakarta.servlet.http.HttpServletRequest http) {
+        String client = ClientAddress.resolve(http, properties.rateLimit().trustForwardedFor());
+        if (challenge == null || !properties.challenge().enabled()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "未启用");
+        }
+        boolean passed = request != null
+                && challenge.verify(request.token(), request.nonce(), client);
+        auditLog.challengeResult(client, passed);
+        if (!passed) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "CHALLENGE_FAILED");
+        }
+        return java.util.Map.of("passed", true);
     }
 
     private long requireAccount(String ticket, String client, String action) {

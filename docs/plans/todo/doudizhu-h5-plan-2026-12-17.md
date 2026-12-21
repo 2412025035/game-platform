@@ -161,6 +161,11 @@ mainserver/.../module/doudizhu/
 
 **验收**：`mvn -pl mainserver test` 中规则用例全绿；随机对局模拟 1 万局无非法状态。
 
+**状态：M0 规则层已完成（2026-12-20）**。规则落在独立纯 Java 模块 `doudizhu/`（`com.zyd.game.doudizhu`）：
+`Card` / `Deck` / `PatternType` / `CardPattern` / `PlayValidator` / `GameScorer`，36 条用例通过
+（`mvn -o -pl games/doudizhu test`）。**尚未做**：随机对局 1 万局的无非法状态模拟（需要先有完整对局驱动器，
+随房间插件一起补）；golden 向量文件也随客户端同构校验一起做。
+
 ### M1 协议与房间服务端
 
 - `doudizhu.proto` + proto-gen 产物入库；`DoudizhuListeners` 注册进 `DoudizhuExtension`。
@@ -177,6 +182,17 @@ mainserver/.../module/doudizhu/
 - 与 M1 服务端联调，完成一整局可视化对战。
 
 **验收**：浏览器中三名玩家（三个标签页）打完一整局，无丢包错位。
+
+**状态：初版已完成（2026-12-20）**。工程在 `client/`（Vite + TS + Vue 3 + PixiJS 8 + protobufjs）：
+- 共享协议 SDK：引擎帧编解码（长度前缀 + CmdPb 带/不带序号）、protobufjs 动态解析 `proto/` 原文、
+  WebSocket 分帧/心跳/指数退避重连（重连后重放登录与幂等进房）。
+- 纯 TS 规则包：牌型识别、压牌比较、出牌校验、启发式提示，与服务端 `doudizhu` 模块同构，
+  用同一批向量测试（`client/test/rules.test.ts`）。
+- PixiJS 牌桌：手牌扇形（选中上移）、出牌区、底牌、对手张数、轮次提示；DOM 覆盖层放按钮、
+  倒计时、结算弹窗。
+- Vue 大厅：WebSocket 地址、sessionId 登录、建房/加入。
+- 验证：`vitest` 31 条通过、`vue-tsc --noEmit` 严格检查通过、`vite build` 通过。
+- **尚未做**：三个真实标签页与真实服务端的联调验收（需要先跑起 MySQL 与服务端）、正式登录网关（HTTP 换票）。
 
 ### M3 大厅与房间 UI
 

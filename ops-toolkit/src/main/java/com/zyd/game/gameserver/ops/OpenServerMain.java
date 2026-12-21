@@ -632,7 +632,7 @@ public final class OpenServerMain {
                 continue;
             }
             List<String> statements = SqlStatementSplitter.split(
-                    LocalResourceDbInitializer.rewriteLegacyNames(parsed.text()));
+                    LocalResourceDbInitializer.rejectLegacyNames(parsed.text(), relative));
             if (statements.isEmpty()) {
                 System.out.println("skipped(empty) " + relative);
                 continue;
@@ -705,7 +705,7 @@ public final class OpenServerMain {
                 continue;
             }
             List<String> statements = SqlStatementSplitter.split(
-                    LocalResourceDbInitializer.rewriteLegacyNames(parsed.text()));
+                    LocalResourceDbInitializer.rejectLegacyNames(parsed.text(), relative));
             assertNonDestructive(statements, relative);
         }
 
@@ -727,7 +727,7 @@ public final class OpenServerMain {
                         + "；确实不写基线加 --no-seed");
             }
             List<String> statements = SqlStatementSplitter.split(
-                    LocalResourceDbInitializer.rewriteLegacyNames(readUtf8(seed)));
+                    LocalResourceDbInitializer.rejectLegacyNames(readUtf8(seed), seed.getFileName().toString()));
             assertNonDestructive(statements, seed.getFileName().toString());
         }
         System.out.println("preflight=non-destructive-ok（所有待执行脚本均通过语句级检查）");
@@ -773,7 +773,7 @@ public final class OpenServerMain {
         }
         connection.setCatalog(RESOURCE_DB);
         List<String> statements = SqlStatementSplitter.split(
-                LocalResourceDbInitializer.rewriteLegacyNames(readUtf8(seed)));
+                LocalResourceDbInitializer.rejectLegacyNames(readUtf8(seed), seed.getFileName().toString()));
         int executed = 0;
         int skipped = 0;
         for (String statement : statements) {

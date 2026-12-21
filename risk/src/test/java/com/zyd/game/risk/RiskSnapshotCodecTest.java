@@ -69,4 +69,49 @@ public class RiskSnapshotCodecTest {
     public void missingLevelIsNormal() {
         assertEquals(RiskLevel.L0_NORMAL, RiskSnapshot.EMPTY.levelOf(999L));
     }
+
+    @Test
+    public void entityLevelsRoundTrip() {
+        RiskSnapshot snapshot = new RiskSnapshot(
+                Map.of(7L, RiskLevel.L3_RESTRICT_FEATURE), Set.of(),
+                RiskWhitelist.EMPTY,
+                Map.of(new EntityKey("a", "9001"), RiskLevel.L4_CHALLENGE,
+                        new EntityKey("d", "device-1"), RiskLevel.L2_THROTTLE));
+
+        RiskSnapshot decoded = RiskSnapshotCodec.decode(RiskSnapshotCodec.encode(snapshot));
+
+        assertEquals(snapshot.entityLevels(), decoded.entityLevels());
+        assertEquals(RiskLevel.L4_CHALLENGE, decoded.levelOf("a", "9001"));
+        assertEquals(RiskLevel.L0_NORMAL, decoded.levelOf("a", "unknown"));
+        assertEquals(snapshot.levels(), decoded.levels());
+    }
+
+    @Test
+    public void v1TextDecodesWithEmptyEntityLevels() {
+        RiskSnapshot decoded = RiskSnapshotCodec.decode("level=1:L2_THROTTLE\ndisabled=MAIL\n");
+        assertEquals(Map.of(1L, RiskLevel.L2_THROTTLE), decoded.levels());
+        assertTrue(decoded.entityLevels().isEmpty());
+        assertTrue("没有实体行时不输出 v2 字段", !decoded.hasEntityLevels());
+    }
+
+    @Test
+    public void noEntityLevelsEncodesAsV1() {
+        RiskSnapshot v1 = new RiskSnapshot(Map.of(1L, RiskLevel.L2_THROTTLE), Set.of(Feature.MAIL),
+                RiskWhitelist.EMPTY);
+        String text = RiskSnapshotCodec.encode(v1);
+        assertTrue("v1 兼容：不出现 entity 行", !text.contains("entity="));
+        assertEquals("level=1:L2_THROTTLE\ndisabled=MAIL\n", text);
+    }
+
+    @Test
+    public void dirtyEntityLineIsSkipped() {
+        RiskSnapshot decoded = RiskSnapshotCodec.decode("""
+                entity=a:1:L4_CHALLENGE
+                entity=broken
+                entity=::L4_CHALLENGE
+                entity=d:2:NOT_A_LEVEL
+                """);
+        assertEquals(1, decoded.entityLevels().size());
+        assertEquals(RiskLevel.L4_CHALLENGE, decoded.levelOf("a", "1"));
+    }
 }

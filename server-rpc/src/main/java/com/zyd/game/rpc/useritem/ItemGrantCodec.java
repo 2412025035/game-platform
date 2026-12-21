@@ -39,14 +39,11 @@ import com.zyd.game.rpc.peer.contract.PeerMethodCodec;
  */
 public final class ItemGrantCodec implements PeerMethodCodec {
 
-    /** 旧版请求版本；应答也一直使用这个版本。 */
+    /** 应答版本（也是不带确认上下文的请求版本）。 */
     public static final byte VERSION = 1;
 
     /** 带确认上下文的请求版本。 */
     public static final byte VERSION_WITH_CONFIRMATION = 2;
-
-    /** 兼容旧测试/旧调用的当前请求版本引用。 */
-    public static final byte REQUEST_VERSION = VERSION_WITH_CONFIRMATION;
 
     private static final int MAX_PATH_BYTES = 16;
 

@@ -54,9 +54,11 @@ docker compose --profile monitoring up -d
 
 | 文件 | 作用 |
 |---|---|
-| `prometheus.yml` | 抓取配置 + 规则/告警接线；target 列表是静态的 |
+| `prometheus.yml` | 抓取配置 + 规则/告警接线；target 走 `targets/*.yml`（file_sd） |
+| `targets/game-server.yml` | 主服 target 列表：加一台就加一行，30 秒内自动生效，不用重启 |
 | `alert-rules.yml` | 主服告警规则（可用性、会话、请求链路、调度、RPC、配置刷新、桥接自身、JVM） |
-| `alertmanager.yml` | 分组/抑制规则；`receivers` 目前是占位 |
+| `alertmanager.yml` | 路由/抑制规则；当前唯一真实渠道是邮件 → `2412025035@qq.com`（SMTP 凭据走环境变量） |
+| `alertmanager.webhook.yml.example` | 其它渠道（企业微信 / 钉钉 / Slack / 通用 webhook）的模板 |
 | `grafana/provisioning/` | 数据源与看板自动加载 |
 | `grafana/dashboards/game-server-overview.json` | 总览看板（概览、请求链路、调度、RPC、配置刷新） |
 
@@ -74,10 +76,13 @@ docker compose --profile monitoring up -d
 
 ## 4. 已知限制 / 后续
 
-- **服务发现**：目前是静态 `targets`。换成 `file_sd`、Consul 或 Kubernetes 服务发现时，
-  只改 `prometheus.yml`，指标与看板不用动。
-- **通知渠道**：`alertmanager.yml` 的 `receivers` 是占位。接邮件/企业微信/钉钉/Slack 时，
-  密钥走环境变量或外部文件，不要提交进仓库。
+- **服务发现**：target 走 `file_sd`（`targets/*.yml`，加服不用重启 Prometheus）。换成 Consul 或
+  Kubernetes 服务发现时，只改 `prometheus.yml`，指标与看板不用动。
+- **通知渠道（2026-12-18 推迟）**：配置已就绪（邮件 → `2412025035@qq.com`），但真实 SMTP 凭据 / 其它渠道
+  **暂不配置** —— 项目开源，每份真实地址或密钥都会增加上传负担，而收益只在部署环境里。
+  需要时在部署环境提供 `ALERT_SMTP_SMARTHOST` / `ALERT_SMTP_FROM` / `ALERT_SMTP_USERNAME` /
+  `ALERT_SMTP_PASSWORD`（compose 已透传）即可，不用改代码。未提供时配置仍然合法，告警只在
+  Alertmanager UI 里可见。企业微信/钉钉/Slack 参考 `alertmanager.webhook.yml.example`。
 - **Grafana 持久化**：看板可以改，但 UI 里的修改不会写回 `deploy/monitoring/` 的 JSON；
   以文件为准（`allowUiUpdates` 打开只是为了调试）。
 - 不同版本镜像的配置格式可能有差异（尤其是 Alertmanager 的 `matchers` 语法，
@@ -99,4 +104,30 @@ docker compose --profile monitoring up -d
 本机已有常驻 MySQL 占用 3306 时，MySQL 容器会起不来（`ports are not available`）并让整条命令报错，
 但监控服务本身不受影响 —— 此时只起需要的服务：`up -d prometheus alertmanager grafana`，
 或用 `MYSQL_HOST_PORT` 换端口。
+
+## 6. 生产部署（容器）
+
+监控栈用容器部署。**是否与主服同机由你决定**，配置上只影响 `targets/`：
+
+| 场景 | `targets/*.yml` 里的地址 |
+|---|---|
+| 监控与主服同一台机器 | `host.docker.internal:9100`（Docker Desktop；Linux 靠 compose 的 `extra_hosts`） |
+| 监控在另一台机器 | 主服的内网 IP，如 `10.0.0.11:9100`（每台主服一行） |
+| Prometheus 不在容器里 | `127.0.0.1:9100` 或内网 IP |
+
+前提只有三条：
+
+1. 每台主服开了指标端口（`-Dcom.zyd.game.metrics.port=9100`）；跨机时还要绑内网地址
+   （`-Dcom.zyd.game.metrics.bindAddress=内网IP`）。
+2. 网络可达：监控机 → 主服的 9100；`/metrics` 没有鉴权，只让 Prometheus 来源访问。
+3. 一台机器多开主服时，每个进程用不同端口。
+
+起法：
+
+```powershell
+docker compose --profile monitoring up -d prometheus alertmanager grafana
+```
+
+长期运行时建议在监控机上放一份 `deploy/monitoring/` 的副本并把 `targets/` 作为可编辑目录，
+告警邮件的 SMTP 凭据由部署环境注入环境变量（或 `.env`，不入库）。
 

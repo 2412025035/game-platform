@@ -15,13 +15,8 @@ final class MissingAccountService implements AccountService {
     }
 
     @Override
-    public UserResolveReply resolveOrCreateUser(UserResolveRequest request) {
+    public UserResolveReply resolveOrCreateUser(UserResolveRequest request, String peer) {
         throw unavailable("user.resolveOrCreate");
-    }
-
-    @Override
-    public UserRolesReply listRoles(long accountId) {
-        throw unavailable("user.listRoles");
     }
 
     @Override

@@ -16,6 +16,7 @@ import com.zyd.game.rpc.account.UserResolveRequest;
 import com.zyd.game.rpc.account.UserRoleSummary;
 import com.zyd.game.rpc.account.UserRolesContract;
 import com.zyd.game.rpc.account.UserRolesReply;
+import com.zyd.game.rpc.account.UserRolesRequest;
 import com.zyd.game.rpc.core.RpcServer;
 import com.zyd.game.rpc.peer.PeerCallHandler;
 import com.zyd.game.rpc.peer.PeerCallReply;
@@ -64,7 +65,7 @@ class PeerAccountServiceTest {
                     "127.0.0.1", defaultServer.port(), 2_000, "");
             UserResolveRequest request = new UserResolveRequest(100, 17, "", "", "");
 
-            assertEquals(18, service.resolveOrCreateUser(request).zoneId());
+            assertEquals(18, service.resolveOrCreateUser(request, null).zoneId());
             String routedAddress = "127.0.0.1:" + routedServer.port();
             UserResolveReply reply = service.resolveOrCreateUser(request, routedAddress);
 
@@ -85,20 +86,20 @@ class PeerAccountServiceTest {
                     assertEquals(100L, request.accountId());
                     calls.incrementAndGet();
                     return new UserRolesReply(List.of(
-                            new UserRoleSummary(17, 7001L, 1234L, true),
-                            new UserRoleSummary(18, 7002L, 0L, false)));
+                            new UserRoleSummary(17, 7001L, 1234L, true, null),
+                            new UserRoleSummary(18, 7002L, 0L, false, null)));
                 }, AccountCalls.userRolesCodecs());
         RpcServer server = RpcServer.start(0, new PeerCallServer(handlers).bind());
         try {
             PeerAccountService service = new PeerAccountService(
                     "127.0.0.1", server.port(), 2_000, "");
 
-            UserRolesReply reply = service.listRoles(100L);
+            UserRolesReply reply = service.listRoles(new UserRolesRequest(100L));
 
             assertEquals(1, calls.get());
             assertEquals(2, reply.roles().size());
-            assertEquals(new UserRoleSummary(17, 7001L, 1234L, true), reply.roles().get(0));
-            assertEquals(new UserRoleSummary(18, 7002L, 0L, false), reply.roles().get(1));
+            assertEquals(new UserRoleSummary(17, 7001L, 1234L, true, null), reply.roles().get(0));
+            assertEquals(new UserRoleSummary(18, 7002L, 0L, false, null), reply.roles().get(1));
         } finally {
             server.close();
         }

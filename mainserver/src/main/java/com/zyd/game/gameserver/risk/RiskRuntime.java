@@ -70,6 +70,19 @@ public final class RiskRuntime {
     }
 
     /**
+     * 某实体（账号 / 设备 / IP / 联盟）的档位；不在快照里即 L0。
+     *
+     * <p>实体维度没有本地评分叠加：本地评分只产出玩家维度（{@link #updateLocalLevels}），
+     * 实体档位一律来自风控服务下发的快照。
+     *
+     * @param type 实体类型短码（与 {@code RiskEntitySignal} 一致：{@code a}/{@code d}/{@code i}/{@code g}）
+     * @param id   实体 id
+     */
+    public static RiskLevel levelOf(String type, String id) {
+        return currentSnapshot.levelOf(type, id);
+    }
+
+    /**
      * 整体替换本地评分的档位（评分任务调用）。
      *
      * <p>只放本地算出的 {@code <= L3} 的档位：更高档必须来自风控服务与人工确认。

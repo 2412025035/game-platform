@@ -90,6 +90,41 @@ public final class AuditLog {
         LOG.info("action=login.authIdCard client={} outcome=invalid_web_session", client);
     }
 
+    /** 已下发人机校验挑战。只记来源与难度，不记令牌与前缀（它们是一次性的）。 */
+    public void challengeIssued(String client, String source, int difficultyBits) {
+        LOG.info("action=challenge client={} source={} difficulty={} outcome=issued",
+                client, source, difficultyBits);
+    }
+
+    /** 人机校验兑换结果。 */
+    public void challengeResult(String client, boolean passed) {
+        LOG.info("action=challenge client={} outcome={}", client, passed ? "passed" : "failed");
+    }
+
+    /** 信任分级评估结果：只记档位与设备账号数，不记设备 id。 */
+    public void trustEvaluated(String client, long accountId, String tier, long accountsOnDevice) {
+        LOG.info("action=trust client={} accountId={} tier={} accountsOnDevice={} outcome=ok",
+                client, accountId, tier, accountsOnDevice);
+    }
+
+    /**
+     * 命中登录拒绝（GM 审核台下发）。
+     *
+     * <p>只记实体类别与截止时刻，<b>不记实体 id 之外的内容</b>；accountId 是内部标识，可以记。
+     */
+    public void loginDenied(String client, String entityType, long accountId, long untilMs) {
+        LOG.warn("action=login.deny client={} entity={} accountId={} untilMs={} outcome=denied",
+                client, entityType, accountId, untilMs);
+    }
+
+    /**
+     * 准入判定按档位给出的结论（挑战 / 拒绝）。只记档位与原因，不记快照原文。
+     */
+    public void riskAdmission(String client, long accountId, String level, String reason, String outcome) {
+        LOG.warn("action=login.admission client={} accountId={} level={} reason={} outcome={}",
+                client, accountId, level, reason, outcome);
+    }
+
     public void ticketInvalid(String client, String purpose, String action) {
         LOG.info("action={} client={} ticketPurpose={} outcome=invalid_ticket", action, client, purpose);
     }

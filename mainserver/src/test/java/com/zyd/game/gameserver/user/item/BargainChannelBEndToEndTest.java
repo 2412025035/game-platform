@@ -243,7 +243,7 @@ public class BargainChannelBEndToEndTest {
     private ItemGrantReply grant(String commandId, long userId) {
         ItemGrantRequest request = new ItemGrantRequest(commandId, userId,
                 ItemChangeReason.ACTIVITY_REWARD, "cross-server",
-                List.of(new ItemGrantRequest.Row(ItemType.CURRENCY.storageName(), DEFINE_ID, AMOUNT)));
+                List.of(new ItemGrantRequest.Row(ItemType.CURRENCY.storageName(), DEFINE_ID, AMOUNT)), null);
         ItemGrantCodec codec = new ItemGrantCodec();
         PeerCallReply reply = client.call(PeerItemGrantOperation.OPERATION, context(userId, commandId),
                 codec.encodeRequest(new Object[] {request}));

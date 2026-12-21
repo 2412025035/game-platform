@@ -35,7 +35,7 @@ public class ItemGrantCodecTest {
     private static ItemGrantRequest request() {
         return new ItemGrantRequest("GM20261126001", 10086L, "GM_GRANT", "alice",
                 List.of(new ItemGrantRequest.Row("currency", 1, 500L),
-                        new ItemGrantRequest.Row("prop", 42, 3L)));
+                        new ItemGrantRequest.Row("prop", 42, 3L)), null);
     }
 
     @Test
@@ -206,7 +206,7 @@ public class ItemGrantCodecTest {
 
         try {
             codec.encodeRequest(new Object[] {new ItemGrantRequest("cmd-1", 1L, "GM_GRANT", "",
-                    rows)});
+                    rows, null)});
             fail("超过项数上限必须拒绝");
         } catch (IllegalArgumentException expected) {
             assertTrue(true);
@@ -219,7 +219,7 @@ public class ItemGrantCodecTest {
 
         try {
             codec.encodeRequest(new Object[] {new ItemGrantRequest(tooLong, 1L, "GM_GRANT", "",
-                    List.of(new ItemGrantRequest.Row("currency", 1, 1L)))});
+                    List.of(new ItemGrantRequest.Row("currency", 1, 1L)), null)});
             fail("超长 commandId 必须在编码端拒绝，而不是让对端按长度前缀解出错值");
         } catch (IllegalArgumentException e) {
             assertTrue("错误消息要指出字段名，实际：" + e.getMessage(),

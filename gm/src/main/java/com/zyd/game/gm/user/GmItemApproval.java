@@ -24,26 +24,6 @@ public record GmItemApproval(long approvalId, String commandId, Decision decisio
                              String reason, String batchId, long createdAtMs, Long decidedAtMs) {
 
     /**
-     * 兼容构造（C5 之前的调用，没有批次号）。
-     */
-    public GmItemApproval(long approvalId, String commandId, Decision decision, String finalCommandId,
-                          String approver, String payloadDigest, String ruleSnapshot, Preview preview,
-                          String reason, long createdAtMs, Long decidedAtMs) {
-        this(approvalId, commandId, decision, finalCommandId, approver, payloadDigest, ruleSnapshot,
-                preview, reason, null, createdAtMs, decidedAtMs);
-    }
-
-    /**
-     * 兼容旧构造（没有预览上下文，也没有批次号）：审批行不携带定义版本，派发时不带确认上下文。
-     */
-    public GmItemApproval(long approvalId, String commandId, Decision decision, String finalCommandId,
-                          String approver, String payloadDigest, String ruleSnapshot, String reason,
-                          long createdAtMs, Long decidedAtMs) {
-        this(approvalId, commandId, decision, finalCommandId, approver, payloadDigest, ruleSnapshot, null,
-                reason, null, createdAtMs, decidedAtMs);
-    }
-
-    /**
      * 审批时冻结的预览上下文（来自 {@code user.item.preview} 的成功应答）。
      *
      * <p>四个字段都必须原样带回：游戏服复核的是「同一条投递路径、同一个缓存实例与修订、

@@ -143,7 +143,7 @@ public final class JdbcMailboxStore implements MailboxStore {
             return Optional.empty();
         }
         long mailId = MailIds.next(jdbc, draft.userId());
-        String claimCommandId = MailIds.legacyClaimCommandId(draft.userId(), mailId);
+        String claimCommandId = MailIds.claimCommandId(draft.userId(), mailId);
         try {
             jdbc.update(SQL_INSERT_BY_SOURCE,
                     draft.userId(), mailId, draft.type().name(), draft.title(), draft.body(),
@@ -182,16 +182,6 @@ public final class JdbcMailboxStore implements MailboxStore {
     }
 
     @Override
-    @Deprecated
-    public Optional<Mail> find(long mailId) {
-        // MailId 只在用户内唯一（主键 (UserId, MailId)）：单参数版本会返回「任意一个用户」的同号邮件。
-        // 与其给出一个可能张冠李戴的结果，不如响亮失败 —— 这正是 ShardedMailboxStore 的做法。
-        throw new UnsupportedOperationException(
-                "<JdbcMailboxStore> MailId 只在用户内唯一，find(long mailId) 无法确定是哪个人；"
-                        + "改用 find(userId, mailId)。mailId=" + mailId);
-    }
-
-    @Override
     public Optional<Mail> find(long userId, long mailId) {
         return jdbc.queryOne(SQL_FIND_FOR_USER, MailRows::map, mailId, userId);
     }
@@ -212,7 +202,7 @@ public final class JdbcMailboxStore implements MailboxStore {
 
     @Override
     public boolean claim(long mailId, long userId, long nowMs) {
-        return claim(MailIds.legacyClaimCommandId(userId, mailId), mailId, userId, nowMs);
+        return claim(MailIds.claimCommandId(userId, mailId), mailId, userId, nowMs);
     }
 
     @Override
@@ -226,14 +216,6 @@ public final class JdbcMailboxStore implements MailboxStore {
         // COALESCE 只补旧行的空命令身份，绝不覆盖插入时持久化的值。
         int affected = jdbc.update(SQL_CLAIM, nowMs, claimCommandId, mailId, userId, nowMs);
         return affected > 0;
-    }
-
-    @Override
-    @Deprecated
-    public boolean withdraw(long mailId, long nowMs) {
-        throw new UnsupportedOperationException(
-                "<JdbcMailboxStore> MailId 只在用户内唯一，withdraw(long mailId, long nowMs) 无法确定是哪个人；"
-                        + "改用 withdraw(userId, mailId, nowMs)。mailId=" + mailId);
     }
 
     @Override

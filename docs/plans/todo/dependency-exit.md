@@ -293,12 +293,10 @@ GM 命令表 13 条（`ClientEntryPointsTest` 覆盖）；探针 `print_info` �
 由 `LegacySeriesBridge` 在抓取时映射为带标签指标；`EngineMetrics` 由新的
 `MicrometerEngineMetrics` 接入生产（此前只有 demo/探针实现），配置缓存轮数也直接暴露。
 配置与指标清单见 `mainserver/docs/own-engine-deployment.md` §4.8，施工计划见
-`docs/plans/done/prometheus-metrics_plan.md`。**仍未做**：Prometheus/Grafana 的部署、
-看板、告警规则与服务发现；指标出口本身已不再是空白。
+`docs/plans/done/prometheus-metrics_plan.md`。
 
-**后续更新（2026-12-18）：部署侧配置已落地**。`deploy/monitoring/` 提供抓取配置、告警规则、
-Alertmanager 路由与 Grafana 总览看板，`docker-compose.yml` 加了 `monitoring` profile
-（本机开发一键起）。**仍未做**：真实通知渠道、服务发现、生产部署。说明见 `deploy/monitoring/README.md`。
+> **监控的部署与告警不归本文件**（2026-12-18 移出）：抓取、告警规则、看板、通知渠道属于运维部署，
+> 见 `deploy/monitoring/README.md`。本文件只关心「指标出口是否存在」，那一项已交付。
 
 **补记：`reload_proto` 不需要往 `AdminSupport` 加方法（2026-11-20 更正一条旧结论）**
 GM 工具发的是**引擎 admin 通道**（`AdminRequest`），而 `reload_proto` 由

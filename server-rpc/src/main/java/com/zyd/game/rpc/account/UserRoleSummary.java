@@ -26,9 +26,4 @@ public record UserRoleSummary(int zoneId, long userId, long lastLoginTimeMs, boo
             throw new IllegalArgumentException("roleName 超过 UTF-8 字节上限：" + userId);
         }
     }
-
-    /** 兼容只关心账号映射/登录时间的既有调用与测试；角色名未知。 */
-    public UserRoleSummary(int zoneId, long userId, long lastLoginTimeMs, boolean dataAvailable) {
-        this(zoneId, userId, lastLoginTimeMs, dataAvailable, null);
-    }
 }

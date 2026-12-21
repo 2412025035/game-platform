@@ -67,11 +67,14 @@
 - [已完成，2026-12-16] `DeviceFingerprintService`：把客户端上报的原始特征（`facilityId` / `os` / `clientVersion`，以及可选的 UA、屏幕、时区、语言、Canvas hash）规范化（trim + 小写，空值不参与）后做 SHA-256，得到定长稳定 `DeviceId`。缺字段不等于空字段，避免「什么都没报」的客户端被合并成同一台设备。客户端可以伪造 `facilityId`，所以它只提高刷号成本、不能证明身份。
 - [已完成，2026-12-16] `DeviceProfileRecorder` + `DeviceRegistry`（`RedisDeviceRegistry`）：`/login/auth` 在账号解析成功后记录「设备-账号」关联（`rd:pair:<deviceId>:<accountId>`，带 TTL）与设备维度的累计账号数（`rd:acct:<deviceId>`）。已知关联不重复计数（否则同一账号重登会把自己算成新号）。档案放会话 Redis：登录网关不直接读写账号分片库（见 `AccountService` 边界），多实例天然共享；需要长期分析时再由离线任务导出，因此暂不建 `risk_device` / `risk_account_device` 表。记录失败 fail-open：档案是旁路数据，不影响登录。审计只记 `newPair` 与 `accountCount`，不记设备 id。
   - 待办：`proto` 扩展字段（UA、屏幕、时区、语言、Canvas hash）目前客户端还不能上报，指纹只用已有字段。
-- [新增] `IpRiskService`：IP 归属/号段识别、数据中心/代理号段判定，命中只提高验证等级。
+- [已完成，2026-12-17] `IpRiskService`：IP 归属/号段识别、数据中心/代理号段判定，命中只提高验证等级。
+- [已完成，2026-12-17] 人机校验闭环：`ProofOfWork`（`risk` 模块，SHA-256 前导零比特）+ `ChallengeService`（签发一次性挑战令牌、绑定客户端地址、通过后短时免挑战）+ `POST /login/challenge` 兑换端点。`/login/auth` 被限流或 IP 号段命中时返回 429 并带 `challengeToken` / `challengePrefix` / `difficultyBits`，客户端解出 nonce 兑换后重发登录即可通过。存储不可用时 fail-open 放行；默认关闭（客户端支持前打开会卡住玩家）。配置：`login.challenge.*`。
 
 ### 2.3 分级账号与新手奖励后置
 
 - [改造] `userdata` 增列（或独立表）`AccountLevel`（基础/可信），默认基础。
+- [已完成，2026-12-18] 账号信任分级的核心：`TrustTier` + `AccountTrustPolicy`（`risk` 模块，纯计算：实名、连续登录天数、同设备账号数三项同时满足才升到可信）+ `TrustStateService`（`loginserver`，按自然日累计连续登录天数，状态放会话 Redis，同一天重复登录不加速、断档重置）。`/login/auth` 在登录成功后评估并返回 `trustTier`（未启用时为 `null`，不改变登录结果；存储抖动 fail-open）。配置：`login.trust.*`，默认关闭。
+  - 待办：`userdata.AccountLevel` 持久列（目前档位不落分片库，只在登录期计算并返回）；新手奖励按里程碑发放、入盟/交易门槛——`mainserver` 目前还没有联盟/交易/引导玩法模块，等相应模块落地后再接。
 - [新增] `AccountTrustService`：根据实名、手机号、连续登录、引导完成度升到可信。
 - [改造] 新手奖励发放逻辑：由一次性发放改为按行为里程碑发放，未达门槛的号不可领奖、不可加入联盟、不可交易。
 
@@ -90,7 +93,7 @@
 - [已完成，2026-12-16] 指令入口采集：`RiskGuard` 在 `CmdRequestDispatcher.dispatch` 上采集 `userId`、`accountId`（已加载数据里取，缺失写 0）、`cmd`、`commandType`、`seq`、`serverTs`、`intervalMs`（同玩家同指令间隔，脚本特征）、`resultCode`。**不记 payload 内容。**
 - [已完成] 异步有界队列 + 本地 outbox + 批量写库（`RiskSignalExtension` / `AppendOnlyJournal` / `Outbox`），热路径零 IO；队列满时丢弃并计数，绝不阻塞。
 - [已完成] 采样：L≥1 全采、`VALUE` 全采、白名单/新号全采（仍记录）、普通玩家默认 5%；可用运营参数 `risksignal.*SampleRate` 调整。
-- [待做] 客户端上报（`clientTs`、`payloadHash`）：需要 proto 与客户端配合，见 §8.1。
+- [部分完成，2026-12-19] 客户端上报（`clientTs`、`payloadHash`）：服务端校验已就绪（`risk` 模块 `ClientReportValidator`：时间戳双向偏差默认 5 分钟、SHA-256 载荷指纹、脏输入一律拒绝并可由调用方计数）；仍缺 proto 字段与客户端发送端，见 §8.1。
 - [已完成，2026-12-16] 心跳采样：`RiskOnlineConcurrencyJob` 每 30 秒快照在线玩家 → IP，`OnlineConcurrencyAnalyzer` 算同 IP 在线号数并发布到 `RiskOnlineConcurrency`；同 IP 多号的玩家补一条全采信号（`cmd=online_concurrency`），供离线关联。只作特征，不做处置（网吧/NAT 会误伤）。
 - [已完成，2026-12-16] 离线清理 CLI：`RiskSignalRetentionMain` 按 `Idx_ServerTs` 分批删除过期明细（与 `MailRetentionMain` 同一做法；dry-run 默认，`--apply` 才删；逐分片执行）。
 - 存储：本进程明细落 `user_z*.risk_signal_log`（APPEND_ONLY）；聚合与评分在风控服务/离线侧。
@@ -105,6 +108,10 @@
 | 在线模式 | 24h 覆盖、连续在线时长、异常时段 |
 | 输入特征 | 有无鼠标轨迹、坐标重复率、按键间隔均匀度 |
 | 无人类噪声 | 误点、回看、界面切换次数 |
+
+- [已完成，2026-12-18] 特征计算的纯计算部分：`CommandSequenceFeatures`（`risk` 模块）按指令分开统计间隔均值/标准差/变异系数、一阶自相关（固定周期趋近 1）、最长近似等间隔连击，并合成 0~1 的机械度。样本不足时保持中性（不因两三个间隔就判脚本）。它只输出特征，档位判定仍归 `RiskScoringRules`；接入采集侧的事件流与离线评分待后续。
+- [已完成，2026-12-18] 接入采集侧：`SequenceFeatureAggregator`（`risk` 模块，有界内存：10 分钟窗口、每人 60 条、最多 10 万玩家，LRU 淘汰）与计数聚合器吃同一条事实流，指令字用进程内小整数表存储以免重复长字符串。`RiskScoringRules.score(facts, likeness)` 在机械度达到阈值时加一次分（`sequenceLikeness`，默认阈值 0.9、可关闭），`RiskScoringJob` 每轮取最高机械度参与本地评分（仍最高 L3）。`RiskSignalRecorder` 新增可空的序列出口，失败不影响落库。阈值可用运营参数 `risksignal.sequenceLikenessForL2` 调整（与采样率同一配置路径）。
+- [待做] 跨号序列相似度、输入特征（鼠标轨迹、按键间隔均匀度）、无人类噪声：需要客户端上报，见 §8.1。
 
 ### 3.3 评分与处置
 
@@ -170,6 +177,7 @@
 
 - [已完成，2026-12-16] 资源转移分析的数据基础：`ResourceFlowAnalyzer` 直接消费现有物品流水 `user_item_ledger`（`CommandId/UserId/ItemType/DefineId/Delta/Reason`），按命令聚合出净流向边，并识别「同一命令下既有正又有负」= 跨用户转移；不新增表、不改写入路径。
 - [新增] 资源转移采集：交易、联盟仓库、掠夺、赠送等入口写 `risk_resource_flow`。
+- [已完成，2026-12-18] 离线图分析的纯计算部分：`ResourceFlowGraphAnalyzer`（`risk` 模块）把「账号→账号」转移边聚成有向加权图，识别三类可疑结构：多来源**汇聚**、强连通分量**环路**（迭代版 Kosaraju，大图不递归）、短窗口**高频**（滑动窗口）。阈值全部参数化，只输出团伙 id 集合与理由，不做处置。取数（流水 → 转移边）仍由离线任务负责：现有 `ResourceFlowAnalyzer` 只能给出净流向，真正的对手方匹配需要交易/仓库/赠送入口写入 `risk_resource_flow`。
 - [新增] 离线图分析任务（ops-toolkit 或独立 job）：
   - 构建「账号 → 账号」有向加权图；
   - 识别多对一汇聚、环路、短时间高频转移；
@@ -201,11 +209,37 @@
 
 ## 7. 运营与工具
 
-- [改造] `gm` / `gm-web`：查询风险分、处置、解封、申诉处理页。
-- [新增] 批量处置：按设备/IP/团伙 ID 批量封禁，带二次确认与审计。
-- [新增] 指标看板（gm-web 前端）：
-  - 单设备账号数分布、资源集中度、每日处置量、封禁命中率、误封率、申诉通过率。
-- [新增] 审计日志：所有处置动作写 `risk_action`，记录操作人。
+- [已完成，2026-12-18] `gm` / `gm-web` 审核台：查询线索、处置、解封、白名单与登录拒绝。
+  - 表（`db/schema/13-platform_gm.schema.sql`）：`risk_review`（审核队列）、`risk_action`（处置流水，只增不改）、`risk_whitelist`（带环境与过期）、`risk_login_deny`（登录拒绝，权威 + 审计）。
+  - 后端（`gm` 的 `com.zyd.game.gm.risk`）：`GmRiskService` / `DefaultGmRiskService`（每个改变都进流水；改变玩家体验的动作必须有上限内的到期时间；重复处理只有一个赢家）、四个 `Jdbc*Store`、`RiskDenyMirror` + `RedisRiskDenyMirror`（GM 写镜像）、`GmRiskController`（身份只取会话）。默认关闭：`gm.risk.enabled=false` 时接口 404。
+  - 登录服（`loginserver` 的 `com.zyd.game.loginserver.risk.LoginDenyReader`）：`/login/auth` 在账号解析后检查账号与来源 IP 的镜像键 `rs:deny:<type>:<id>`，命中回 403 `LOGIN_DENIED`；Redis 故障 fail-open（存储抖动不能挡住所有人）。
+  - 前端（`gm-web`）：`RiskView.vue`（审核队列、处置与历史、白名单、登录拒绝），接口在 `api.js`、文案在 `i18n.js`（中英）。
+  - 配置（`gm/src/main/resources/application.yml`）：`gm.risk.enabled`、`gm.risk.environment`（白名单只在该环境生效）、`gm.risk.deny-mirror.host/port`（指向会话 Redis，不配则拒绝只写库）、`gm.risk.max-deny-hours` / `max-whitelist-hours`。
+- [已完成，2026-12-19] 手工登记线索：决策面落地前，工单 / 举报 / 截图得到的线索经 `POST /api/gm/risk/reviews` 进同一队列（`source=manual`、档位必须 L0..L6、处置流水写 `REVIEW`、操作员来自会话）。
+- [已完成，2026-12-19] 看板统计（完整版）：`GET /api/gm/risk/stats?windowHours=24` 在计数之上给出**比率与分布**。
+  - 比率（`RiskMetrics`，纯计算、可单测）：线索确认率 =（BANNED + APPROVED）/ 已处理线索、误报率 = DISMISSED / 已处理线索、申诉通过率 = ACCEPTED / 已处理申诉。分母为 0 时返回 0（不是 NaN）。
+  - 分布（`RiskReviewStore.breakdownSince`）：窗口内线索按档位（L0..L6）与来源（`decision-plane` / `manual` …）拆分。
+  - 页面：概览卡片显示三个比率与两组分布，中英文案在 `i18n.js`。
+  - 真库用例 `JdbcRiskStoresTest` 已在本机 MySQL 5.7 上验证（包含新的分组查询），并在结束时按唯一前缀清理自己写的行。
+- [已完成，2026-12-19] 决策面最小版（自动入队）：`gm` 的 `RiskDecisionJob`（默认周期 20 秒，`gm.risk.decision-plane.*`）。
+  - 规则（`RiskDecisionRules`，纯函数）：证据 → 档位 L0..L5，阈值可配；规则**永不产生 L6（封禁）**；`TRUSTED` 只降一档不豁免。
+  - 效果（`RiskDecisionPlanner`）：L5 写审核线索（`source=decision-plane`，带规则命中与计数证据）+ `REVIEW` 流水；L1..L4 只写 `OBSERVE` 流水。
+  - 执行（`RiskDecisionService`）与去重（`DecisionCooldown`，按去重键冷却，默认 30 分钟）：每 20 秒一轮不会把同一结论刷满队列；单条失败不影响其余，下一轮重试。
+  - 输入（`RiskEvidenceCollector`）：进程内汇聚点，容量有界。目前没有上游聚合器，证据来源默认为空（`Supplier`）；游戏服 / 登录服把信号写进 Redis 后，换读取器即可，规则与执行层不变。
+  - 配置：`gm.risk.decision-plane.enabled`（默认 false）/ `period-seconds`（10..3600）/ `cooldown-minutes`。
+- [已完成，2026-12-19] 上游信号接入（决策面的真实输入）：`rs:sig:<type>:<id>` 单键覆盖写 + TTL，不做键扫描。
+  - 格式（`risk` 模块的 `RiskEntitySignal`）：`accounts=… loginFail=… throttled=… gateRejected=… maxRepeat=… minInterval=… trust=…`；格式只有一份定义，写入方与读取方共用。
+  - 写入（`mainserver`）：`RiskScoringJob` 每轮把聚合事实（限频/门禁/周期连击/最小间隔）经 `RedisRiskSignalWriter` 覆盖写到会话 Redis（`SETEX`，默认 600 秒）。覆盖而不是累加：衰减交给上游的 60 秒窗口，键只负责传输；写入失败只记 WARN 并计数，绝不影响玩家请求或本地评分。
+  - 读取（`gm`）：`RedisRiskSignalReader` + `RedisEvidenceSource` 按实体索引读回并转成 `RiskEvidence`（全零、未知类型、坏值都跳过）；实体来源 `RecentEntityIndex`（去重、有界、最旧淘汰），由 `POST /api/gm/risk/entities/hint` 登记（运行时提示，不写任何处置）。
+  - 配置：写入沿用会话 Redis；读取复用 `gm.risk.deny-mirror.host/port`（两者必须指向同一实例与逻辑库）。
+- [部分完成，2026-12-19] 指标看板：封禁命中率、误封率、申诉通过率已由 `stats` 给出（见上面「看板统计（完整版）」）。仍缺**设备维度**的分布（单设备账号数、资源集中度）：需要设备档案导出与长期聚合，`risk` 里的 `ResourceFlowGraphAnalyzer` 等纯计算已就绪。
+- [已完成，2026-12-19] 申诉处理：`risk_appeal` 表（实体键 + `UserId` + 原文 + 终态 + 处理结论 + 处理人）。
+  - 后端：`POST /api/gm/risk/appeals` 登记（原文只进申诉表，处置流水只记摘要）、`GET /api/gm/risk/appeals` 队列、`POST /api/gm/risk/appeals/{id}/decide` 处理。
+  - 处理语义：条件更新（并发只有一个赢家）；**接受**时先记终态再解除该实体生效中的登录拒绝并刷新镜像，解除失败回 503 并提示手工处理（不会出现「已通过却仍被拒」）；**驳回**只留证据。
+  - 统计：`GET /api/gm/risk/stats` 的 `appeals` 给出窗口内提交 / 处理（按终态）与当前待处理。
+  - 页面：`RiskView.vue` 的「申诉」卡片（登记、处理、状态），文案在 `i18n.js`（中英）。
+- [已完成，2026-12-18] 审计日志：所有处置动作写 `risk_action`，记录操作人与原因。
+- [已完成，2026-12-18] 批量处置：按同类型实体集合批量执行同一动作（`POST /api/gm/risk/actions/batch`，上限 100）。先整体校验（集合非空、id 合法、时限在范围内），任何一项不合法则一条都不执行；执行阶段逐条独立，失败逐条返回，已成功的行不回滚。页面在批量处置卡片里二次确认后提交。
 
 ---
 

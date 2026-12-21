@@ -95,8 +95,16 @@ public class LocalResourceDbInitializerTest {
     }
 
     @Test
-    public void legacyPrefixIsStrippedInMemory() {
+    public void legacyPrefixIsRejectedNotRewritten() {
+        try {
+            LocalResourceDbInitializer.rejectLegacyNames(
+                    "CREATE DATABASE `pjc5_resource`", "03-resource.schema.sql");
+            fail("旧的 pjc5_ 前缀必须报错，而不是被静默改写");
+        } catch (IllegalArgumentException expected) {
+            assertTrue(expected.getMessage().contains("pjc5_"));
+        }
         assertEquals("CREATE DATABASE `resource`",
-                LocalResourceDbInitializer.rewriteLegacyNames("CREATE DATABASE `pjc5_resource`"));
+                LocalResourceDbInitializer.rejectLegacyNames(
+                        "CREATE DATABASE `resource`", "03-resource.schema.sql"));
     }
 }

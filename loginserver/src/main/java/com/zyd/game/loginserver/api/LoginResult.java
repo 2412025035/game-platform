@@ -9,7 +9,8 @@ package com.zyd.game.loginserver.api;
  * @param firstLogin   本次是否首次创建账号
  * @param hadAuth      是否已有有效实名
  * @param isAdult      当前是否成年；未实名时为 false
+ * @param trustTier    信任档位（{@code BASIC} / {@code TRUSTED}）；未启用信任分级时为 {@code null}
  */
 public record LoginResult(long accountId, String loginTicket, String idCardTicket, boolean firstLogin,
-                          boolean hadAuth, boolean isAdult) {
+                          boolean hadAuth, boolean isAdult, String trustTier) {
 }

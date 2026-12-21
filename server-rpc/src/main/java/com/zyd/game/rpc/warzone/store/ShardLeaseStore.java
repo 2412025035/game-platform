@@ -45,11 +45,6 @@ public interface ShardLeaseStore {
     Optional<ShardLease> completeHandoff(ShardKey key, long expectedEpoch, long nowMs, long leaseTtlMs,
                                          String stateDigest);
 
-    /** 不带摘要的旧写法：等价于 {@code stateDigest=""}（不做对账）。 */
-    default Optional<ShardLease> completeHandoff(ShardKey key, long expectedEpoch, long nowMs, long leaseTtlMs) {
-        return completeHandoff(key, expectedEpoch, nowMs, leaseTtlMs, "");
-    }
-
     /**
      * 交接对账不通过：把组退回给交接前的持有者（代次再 +1，摘要清空）。
      *

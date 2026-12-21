@@ -16,8 +16,10 @@ public interface RoomHost {
     /**
      * 本地执行器：提交进房间串行上下文（actor）。
      *
-     * @param roomId 房号
-     * @param task   任务
+     * <p>返回值是 {@code (roomId, task) -> …} 的串行执行器；参数含义由
+     * {@link RoomManager.RoomExecutor} 定义（房号 + 待执行任务）。
+     *
+     * @param actors 房间 actor 入口
      * @return 串行执行器
      */
     static RoomManager.RoomExecutor localExecutor(RoomActorRuntime actors) {

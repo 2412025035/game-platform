@@ -4,9 +4,11 @@
 #   -Dcom.zyd.game.metrics.port=9100 [-Dcom.zyd.game.metrics.bindAddress=内网地址]
 # 未配置端口时主服不监听，抓取会一直 up=0 —— 那不是故障，是没启用。
 #
-# 每台主服一个 target。多服部署靠 Prometheus 的 instance 标签区分进程，
-# 指标本身不再带 nodeId/zoneId（见 MetricsRuntime 类注释）。
-# 服务发现（file_sd / consul / k8s）属于后续工作：把 targets 换掉即可，指标不用改。
+# target 列表走 file_sd：改 deploy/monitoring/targets/*.yml 即可增删主服，
+# Prometheus 每个 refresh_interval 自动重读，不用重启、不用 reload。
+# 每台主服一个 target；多服由 Prometheus 的 instance 标签区分进程，
+# 指标本身不带 nodeId/zoneId（见 MetricsRuntime 类注释）。
+# 换成 Consul / Kubernetes 服务发现时只改本文件，指标与看板不用动。
 
 global:
   scrape_interval: 15s
@@ -23,10 +25,6 @@ alerting:
 scrape_configs:
   - job_name: game-server
     metrics_path: /metrics
-    static_configs:
-      # Windows/macOS 的 Docker Desktop 用 host.docker.internal 访问宿主机；
-      # Linux 需要 compose 里的 extra_hosts: ["host.docker.internal:host-gateway"]。
-      # 直接跑在宿主机上的 Prometheus 则改成 127.0.0.1:9100 或内网 IP。
-      - targets: ["host.docker.internal:9100"]
-        labels:
-          env: dev
+    file_sd_configs:
+      - files: ["/etc/prometheus/targets/*.yml"]
+        refresh_interval: 30s

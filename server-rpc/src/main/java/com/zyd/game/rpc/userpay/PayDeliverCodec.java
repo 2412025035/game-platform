@@ -11,7 +11,7 @@ import com.zyd.game.rpc.peer.contract.PeerMethodCodec;
 /**
  * {@link UserPayContract#deliver} 的<b>手写二进制编解码</b>（线格式就是这段代码）。
  *
- * <h2>线格式（版本 1）</h2>
+ * <h2>线格式</h2>
  * <pre>
  * 请求： [byte ver=2][str commandId][str orderId][long userId][int zoneId][str productId]
  *        [long amountCent][str channel][long paidTimeMs][str deliverVia][str itemsText][str payloadDigest]
@@ -19,8 +19,8 @@ import com.zyd.game.rpc.peer.contract.PeerMethodCodec;
  * </pre>
  *
  * <p><b>版本 2</b>（2026-12-14）：请求加了 {@code deliverVia}（发货通道冻结值）。
- * 不兼容改动只在请求侧；应答不变，所以应答仍是版本 1 的字段序列，
- * 但两者共用一个 {@link #VERSION} 字节 —— 因此应答也随之为 2，两端必须同时上线。
+ * 不兼容改动只在请求侧；应答字段不变，所以应答仍是版本 1。两者<b>各自有版本常量</b>
+ * （{@link #REQUEST_VERSION} / {@link #REPLY_VERSION}）：只改请求时不必推进应答版本。
  *
  * <p><b>每一段都先比上限再分配</b>：长度前缀是攻击面，不校验就 {@code new byte[len]}，
  * 一个伪造的 {@code 0x7fffffff} 能让对端分配 2GB。解码还要求<b>没有剩余字节</b>：
@@ -30,8 +30,17 @@ import com.zyd.game.rpc.peer.contract.PeerMethodCodec;
  */
 public final class PayDeliverCodec implements PeerMethodCodec {
 
-    /** 线格式版本；改字段必须 +1，且两端同时上线。 */
-    public static final byte VERSION = 2;
+    /** 请求版本；改请求字段必须 +1，且两端同时上线。 */
+    public static final byte REQUEST_VERSION = 2;
+
+    /**
+     * 应答版本。
+     *
+     * <p>与请求版本<b>分开</b>：2026-12-14 请求加了 {@code deliverVia}，应答字段一个都没变。
+     * 以前两者共用一个 {@code VERSION} 字节，结果是「只改了请求」也要把应答版本一起推进，
+     * 旧端读新应答会报版本不支持 —— 明明字节序列完全一样。
+     */
+    public static final byte REPLY_VERSION = 1;
 
     @Override
     public byte[] encodeRequest(Object[] arguments) {
@@ -41,7 +50,7 @@ public final class PayDeliverCodec implements PeerMethodCodec {
         }
         ByteArrayOutputStream buffer = new ByteArrayOutputStream(256);
         try (DataOutputStream out = new DataOutputStream(buffer)) {
-            out.writeByte(VERSION);
+            out.writeByte(REQUEST_VERSION);
             PayWire.writeString(out, request.commandId(), PayWire.MAX_COMMAND_ID_BYTES, "commandId");
             PayWire.writeString(out, request.orderId(), PayWire.MAX_ORDER_ID_BYTES, "orderId");
             out.writeLong(request.userId());
@@ -65,7 +74,7 @@ public final class PayDeliverCodec implements PeerMethodCodec {
             throw new IllegalArgumentException("支付发货请求载荷为空");
         }
         try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(payload))) {
-            requireVersion(in);
+            requireVersion(in, REQUEST_VERSION);
             String commandId = PayWire.readString(in, PayWire.MAX_COMMAND_ID_BYTES, "commandId");
             String orderId = PayWire.readString(in, PayWire.MAX_ORDER_ID_BYTES, "orderId");
             long userId = in.readLong();
@@ -93,7 +102,7 @@ public final class PayDeliverCodec implements PeerMethodCodec {
         }
         ByteArrayOutputStream buffer = new ByteArrayOutputStream(128);
         try (DataOutputStream out = new DataOutputStream(buffer)) {
-            out.writeByte(VERSION);
+            out.writeByte(REPLY_VERSION);
             PayWire.writeString(out, reply.commandId(), PayWire.MAX_COMMAND_ID_BYTES, "commandId");
             PayWire.writeString(out, reply.outcome(), PayWire.MAX_OUTCOME_BYTES, "outcome");
             PayWire.writeString(out, reply.resultCode(), PayWire.MAX_RESULT_CODE_BYTES, "resultCode");
@@ -110,7 +119,7 @@ public final class PayDeliverCodec implements PeerMethodCodec {
             throw new IllegalArgumentException("支付发货响应载荷为空");
         }
         try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(payload))) {
-            requireVersion(in);
+            requireVersion(in, REPLY_VERSION);
             String commandId = PayWire.readString(in, PayWire.MAX_COMMAND_ID_BYTES, "commandId");
             String outcome = PayWire.readString(in, PayWire.MAX_OUTCOME_BYTES, "outcome");
             String resultCode = PayWire.readString(in, PayWire.MAX_RESULT_CODE_BYTES, "resultCode");
@@ -122,10 +131,10 @@ public final class PayDeliverCodec implements PeerMethodCodec {
         }
     }
 
-    private static void requireVersion(DataInputStream in) throws IOException {
+    private static void requireVersion(DataInputStream in, byte expected) throws IOException {
         int version = in.readUnsignedByte();
-        if (version != VERSION) {
-            throw new IllegalArgumentException("支付发货载荷版本不支持：" + version + "（本端是 " + VERSION
+        if (version != expected) {
+            throw new IllegalArgumentException("支付发货载荷版本不支持：" + version + "（本端是 " + expected
                     + "；两端必须同时上线）");
         }
     }

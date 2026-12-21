@@ -77,11 +77,6 @@ public final class PeerAccountService implements AccountService, IdCardService {
     }
 
     @Override
-    public UserResolveReply resolveOrCreateUser(UserResolveRequest request) {
-        return resolveOrCreateUser(request, null);
-    }
-
-    @Override
     public UserResolveReply resolveOrCreateUser(UserResolveRequest request, String peer) {
         PeerAddress target = peer == null || peer.isBlank() ? defaultAddress : parseAddress(peer);
         byte[] payload = userCodec.encodeRequest(new Object[] {request});
@@ -91,11 +86,6 @@ public final class PeerAccountService implements AccountService, IdCardService {
         } catch (IllegalArgumentException e) {
             throw new IllegalStateException("用户契约应答格式非法（两端版本是否一致？）", e);
         }
-    }
-
-    @Override
-    public UserRolesReply listRoles(long accountId) {
-        return listRoles(new UserRolesRequest(accountId));
     }
 
     @Override

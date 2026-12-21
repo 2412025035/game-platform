@@ -148,6 +148,13 @@
             <artifactId>misc</artifactId>
             <version>${project.version}</version>
         </dependency>
+        <!-- 风控共享策略层（纯计算）：决策面的信号格式、实体类型与规则常量必须与
+             游戏服/登录服的写入方只有一份定义，否则一边改字段另一边静默读成 0。 -->
+        <dependency>
+            <groupId>com.zyd.game</groupId>
+            <artifactId>risk</artifactId>
+            <version>${project.version}</version>
+        </dependency>
         <!--
           内容表产物的清单模型（`ConfigManifest`）：GM 上传后用**服务端同一个实现**校验
           「这份 zip 是不是一份完整快照」（manifest 在、每个文件字节数与哈希都对）。

@@ -81,4 +81,14 @@ public class CmdPbRequestListener implements CmdRequestListener {
 	public Object getCmd() {
 		return cmd;
 	}
+
+	/**
+	 * 被反射调用的业务实例（只读）。
+	 *
+	 * <p>供启动期的索引扫描使用（例如风控按实例上的注解建指令分类表），
+	 * 不参与运行期分发。
+	 */
+	public Object listenerInstance() {
+		return instance;
+	}
 }

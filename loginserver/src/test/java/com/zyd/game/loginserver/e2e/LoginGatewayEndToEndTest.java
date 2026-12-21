@@ -86,7 +86,8 @@ class LoginGatewayEndToEndTest {
             new LoginProperties.Account("", "", 1000),
             new LoginProperties.Resource("", "", "", "", 60_000L),
             LoginProperties.RateLimit.disabled(),
-            LoginProperties.Channel.none(), LoginProperties.IpRisk.disabled());
+            LoginProperties.Channel.none(), LoginProperties.IpRisk.disabled(),
+            LoginProperties.Challenge.disabled(), LoginProperties.Trust.disabled(), "testgame", LoginProperties.Mobile.DEFAULT);
 
     private RpcServer server;
     private PeerAccountService accountService;

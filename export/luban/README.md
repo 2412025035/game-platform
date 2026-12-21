@@ -106,7 +106,6 @@ java ... -Dcom.zyd.game.configDir=<指向 common_conf/server 的绝对路径>
 
 - 不配这个 `-D` = 本进程不加载内容表（默认关闭，避免升级即启动失败）；
 - 配了就必须成功：目录不存在、清单缺失、哈希不符、缺表、业务规则不过，一律**启动失败**；
-- 旧属性名 `com.zyd.game.jsonlConfigDir` 仍被接受（迁移期兼容），新名优先。
 
 **热更 = 换快照**：把导出好的产物目录传给 `ConfigTablesInitial.reload(Path)`，
 或直接用管理命令：

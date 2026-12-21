@@ -127,6 +127,14 @@ for d in */target/classes */*/target/classes; do
 done
 CP="$MODULE_CP$SEP$(cat "$CP_FILE")"
 
+# engine-demo: point the engine at the repo's own config and protocol artifacts.
+# RunEngine has the same defaults, but the script knows the repo root for sure.
+EXTRA_JAVA_ARGS=""
+if [ "$APP" = "engine-demo" ]; then
+    EXTRA_JAVA_ARGS="-Dcom.zyd.game.engine.configPath=classpath:config/ -Dcom.zyd.game.engine.workspaceConfigPath=$REPO/target/run-engine/workspace.yaml -Dcom.zyd.game.engine.protoDescSetPath=$REPO/proto -Dcom.zyd.game.engine.protoMappingPath=$REPO/proto"
+fi
+
 echo "[dev-run] java -cp <module classes + deps> $MAIN $*"
+# shellcheck disable=SC2086  # EXTRA_JAVA_ARGS is a deliberately split "-D a -D b" list
 exec "$JAVA" -Dfile.encoding=UTF-8 -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 \
-    -cp "$CP" "$MAIN" "$@"
+    $EXTRA_JAVA_ARGS -cp "$CP" "$MAIN" "$@"

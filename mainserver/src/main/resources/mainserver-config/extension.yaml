@@ -35,3 +35,6 @@ extensionFactory:
     # 通用房间：依赖 actor 入口与调度器（引擎启动后可用），回包要用会话，所以排在用户模块之后。
     - id: 11
       className: "com.zyd.game.gameserver.module.room.RoomExtension"
+    # 斗地主：往通用房间运行时注册房型与游戏插件，所以必须排在 RoomExtension 之后。
+    - id: 12
+      className: "com.zyd.game.gameserver.module.doudizhu.DoudizhuExtension"

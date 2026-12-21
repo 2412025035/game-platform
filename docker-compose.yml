@@ -62,6 +62,8 @@ services:
     volumes:
       - ./deploy/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./deploy/monitoring/alert-rules.yml:/etc/prometheus/alert-rules.yml:ro
+      # file_sd 目标列表：改这里不用重启 Prometheus。
+      - ./deploy/monitoring/targets:/etc/prometheus/targets:ro
       - zyd-game-prometheus-data:/prometheus
     extra_hosts:
       # Linux 上让 host.docker.internal 指向宿主机；Docker Desktop 自带。
@@ -78,6 +80,15 @@ services:
       - "${ALERTMANAGER_HOST_PORT:-9093}:9093"
     volumes:
       - ./deploy/monitoring/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+    environment:
+      # 邮件通知用的 SMTP 凭据（见 alertmanager.yml 头部说明）；未设置时邮件发不出去。
+      ALERT_SMTP_SMARTHOST: ${ALERT_SMTP_SMARTHOST:-}
+      ALERT_SMTP_FROM: ${ALERT_SMTP_FROM:-}
+      ALERT_SMTP_USERNAME: ${ALERT_SMTP_USERNAME:-}
+      ALERT_SMTP_PASSWORD: ${ALERT_SMTP_PASSWORD:-}
+      # 其它渠道（webhook）的地址，供 alertmanager.webhook.yml.example 使用。
+      ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
+      ALERT_DIGEST_WEBHOOK_URL: ${ALERT_DIGEST_WEBHOOK_URL:-}
 
   grafana:
     image: grafana/grafana:12.1.0

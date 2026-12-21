@@ -14,13 +14,13 @@
 | `docs/plans/todo/generic-item-system-2026-11-24.md` | 设计 | 🚧 进行中（ITEM01 完成；ITEM02/03 部分；ITEM04 未做） | ITEM02 跨重启持久修订与条件读写、ITEM03 余额与命令/流水同一持久化事务、ITEM04 预览/审批。跨重启持久修订号已决策「暂不实施」，触发条件见文档 §4.4 末尾 |
 | `docs/plans/todo/reliable-delivery-design-2026-11-24.md` | 设计 | 🚧 进行中 | 命令绑定定义版本/有效期、启动自动恢复与 `EXPIRED`/`CANCELLED` 实际迁移、跨用户批次部分完成视图、完整前后修订与最老等待观测；透支命令的操作员/审批证据在游戏服侧缺失；两个边界待专项验证（见 `docs/history/plan-status.md` 第三节第 5 条） |
 | `docs/plans/todo/mail-delivery-design-2026-11-27.md` | 设计 | 🚧 进行中（2026-12-13 主体编码完成） | 真实 MySQL 5.7 DDL/迁移与并发发号、双分片、GM HTTP→RPC→领取端到端、多节点路由、protoc 注释产物刷新；发布须先停旧 `MAX+1` 写入（见 `docs/reference/database-schema.md` §4.6f） |
-| `docs/plans/todo/room-framework-design-2026-12-17.md` | 设计 | 🚧 进行中（R0 核心完成；R1 起） | R1 通用服务端：匹配队列、房间空闲回收、结算落库（由具体游戏注入端口）；之后 R2 斗地主插件 → R3 客户端 → R4 加固 |
-| `docs/plans/todo/doudizhu-h5-plan-2026-12-17.md` | 实施计划 | 📝 草案（未授权实施） | M0 规则引擎 → R2 斗地主插件（`90_4_*` 段）→ M2 PixiJS 客户端 → M3 大厅 → M4 加固 |
+| `docs/plans/todo/room-framework-design-2026-12-17.md` | 设计 | 🚧 进行中（R0/R1 服务端完成；R2 服务端完成 2026-12-20） | R1 剩余：匹配队列、房间空闲回收、结算落库（由具体游戏注入端口）；R2 斗地主：规则层（`doudizhu`）＋房间插件（`DoudizhuHandler`/`DdzRound`/`3_*` 协议/`DoudizhuExtension`）已完成并有全链路用例 → R3 客户端 → R4 加固 |
+| `docs/plans/todo/doudizhu-h5-plan-2026-12-17.md` | 实施计划 | 🚧 进行中（M0 规则引擎、R2 服务端插件、M2 客户端初版完成 2026-12-20） | `doudizhu` 模块（36 条）+ `mainserver` 斗地主插件（`DdzRoundTest` 10 条、`DoudizhuRoomIntegrationTest` 6 条、`DoudizhuProtoContractTest` 4 条）+ `client/`（Vue 大厅 + PixiJS 牌桌，规则/帧编解码 31 条 vitest、`vue-tsc` 严格检查、`vite build` 通过）；下一步 M3 大厅完善 → M4 加固 |
 | `docs/plans/todo/h5-client-tech-stack-plan-2026-12-17.md` | 规划 | 📝 草案（选型讨论记录） | 待定：共享客户端 SDK 与渲染层选型（Phaser 3 / PixiJS / Godot 演示）的最终取舍 |
-| `docs/plans/todo/risk-unified-entry-plan-2026-12-17.md` | 实施计划 | 📝 草案（P6 决策 D9–D15 已记录，未授权实施） | 统一风控入口 + 灰度：决策面在 `gm`、画像走 Redis、快照 v2、执行面留在各服务。P0「修复 risk 迁移中间态」已可核对关闭，其余阶段未开始 |
+| `docs/plans/todo/risk-unified-entry-plan-2026-12-17.md` | 实施计划 | 🚧 进行中（P0 ✅、P2 ✅、P3 核心 ✅ 2026-12-20；P4/P5 待做） | 统一风控入口 + 灰度：决策面在 `gm`、画像走 Redis、快照 v2 已分组多实体、决策面已能把结论下发成 `risk:snapshot:{group}`。下一步：P4 执行面闭环（封禁踢人、登录准入、审核处理）、P5 区服灰度分流 |
 | `docs/plans/todo/t07-independent-delivery-2026-12-15.md` | 核对 + 施工记录 | ✅ 本轮三项收口；最终验收待后续 | 发行目录的启动/停止/诊断验收；`mainserver` jar 若单独分发需补 `META-INF` 许可副本 |
-| `docs/plans/todo/dependency-exit.md` | 进度（长期维护） | 🚧 进行中 | 外部构件已基本退出；监控部署侧配置（`deploy/monitoring/`）已落地，剩余生产部署、通知渠道与服务发现 |
-| `docs/plans/todo/anti-bot-account-farming-plan.md` / `docs/plans/todo/anti-bot-implementation-checklist.md` | 方案 + 实现清单 | 📝 草案（未登记状态，按文档内容判断未实施） | SLG 防刷号：注册限流、设备指纹、行为评分、经济分析、联盟/地图关联、GM 审核。仓库中尚无对应实现代码 |
+| `docs/plans/todo/dependency-exit.md` | 进度（长期维护） | 🚧 进行中 | 只剩两条判据：`mainserver` 全量用例绿、`THIRD-PARTY-LICENSES.md` 里没有「无许可证声明」的构件。监控部署与通知渠道不归本文件（见 `deploy/monitoring/README.md`） |
+| `docs/plans/todo/anti-bot-account-farming-plan.md` / `docs/plans/todo/anti-bot-implementation-checklist.md` | 方案 + 实现清单 | 🚧 进行中（登录层多项已落地） | SLG 防刷号：注册限流、设备指纹、IP 风控、人机校验（PoW）、信任分级已在 `loginserver`/`risk` 实现；行为评分、经济分析、联盟/地图关联（部分纯计算已落 `risk`）已部分落地；GM 审核台（审核队列/处置/白名单/登录拒绝/申诉）已于 2026-12-18/19 落地（`gm` + `loginserver` + `gm-web`）；决策面最小版（规则评分 → 自动入队，可冷却去重）已于 2026-12-19 落地（`gm` 的 `RiskDecisionJob`），上游信号接入（`rs:sig:*` 覆盖写 + TTL、游戏服写入、GM 按索引读回）也于同日完成；指标看板已给出确认率 / 误报率 / 申诉通过率与线索分布。剩余：设备维度的分布（单设备账号数、资源集中度） |
 | `docs/plans/todo/log-system-handoff-2026-12-12.md` | 交接 | 🚧 进行中（本轮改造已交付） | `behaviorLog` 通道还没有真实写入点；文档登记见其 §7 |
 | `docs/plans/todo/open-server-init-handoff-2026-12-12.md` | 交接 | 🚧 进行中（`OpenServerMain` 已改造） | 后续项：收敛 `scripts/init-local-db.ps1`、本地多服实测、按 §5 验收清单逐条勾选（`RecreateServerMain` 后来已落地，交接单的 P0 需回填） |
 | `docs/plans/todo/handoff-generic-item-exchange-2026-12-12.md` | 交接 | 🚧 进行中 | 兑换已有代码 + 用例 + 内部 RPC，但未接 GM 或具体玩法调用方；下一步优先持久化修订与提交边界（若有需求）、GM 兑换受理/审批 |

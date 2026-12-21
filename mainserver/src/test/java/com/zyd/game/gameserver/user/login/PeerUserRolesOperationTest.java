@@ -56,8 +56,8 @@ public class PeerUserRolesOperationTest {
         UserRolesReply reply = service.listRoles(new UserRolesRequest(ACCOUNT));
 
         assertEquals(List.of(
-                new UserRoleSummary(17, 7001, 1234L, true),
-                new UserRoleSummary(18, 7002, 0L, false)), reply.roles());
+                new UserRoleSummary(17, 7001, 1234L, true, null),
+                new UserRoleSummary(18, 7002, 0L, false, null)), reply.roles());
     }
 
     @Test

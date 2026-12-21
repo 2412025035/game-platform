@@ -21,7 +21,7 @@ class GmUserItemControllerTest {
     @Test
     void returnsSnapshotWithSourceAndReadTime() {
         GmUserItemController controller = new GmUserItemController(userId -> new UserItemView(
-                userId, "store", 1234L,
+                userId, "store", 1234L, null, null, null, null,
                 List.of(new UserItemView.Row("currency", 1, 500L),
                         new UserItemView.Row("prop", 42, 3L))));
 

@@ -84,7 +84,7 @@ public final class LocalResourceDbInitializer {
     /** 预留的本地单元分片库（当前无表；表落地后把 {@code zoneunit.ZoneDbName} 指过来）。 */
     private static final String DEFAULT_ZONE_DB = "zone_u18";
 
-    /** 本地镜像里外部工程库名前缀（迁移脚本里带着它，本地库名不带）。 */
+    /** 本地镜像里外部工程库名前缀：脚本里出现它就拒绝执行（见 {@link #rejectLegacyNames}）。 */
     private static final String LEGACY_DB_PREFIX = "pjc5_";
 
     private static final String LOCAL_HOST_PATTERN = "jdbc:[a-z0-9]+://([^/:?]+)";
@@ -180,7 +180,8 @@ public final class LocalResourceDbInitializer {
                 // 玩家分片结构要落到 user_z*，不能跟着资源库的 setCatalog 建到 resource 里。
                 continue;
             }
-            List<String> statements = SqlStatementSplitter.split(rewriteLegacyNames(parsed.text()));
+            List<String> statements = SqlStatementSplitter.split(
+                    rejectLegacyNames(parsed.text(), script.getFileName().toString()));
             if (statements.isEmpty()) {
                 System.out.println("skipped(empty) " + script.getFileName());
                 continue;
@@ -441,14 +442,24 @@ public final class LocalResourceDbInitializer {
     }
 
     /**
-     * 把脚本里的外部库名前缀去掉（本地镜像的库名不带前缀）。
+     * 拦下带外部工程库名前缀的脚本（本地镜像的库名不带前缀）。
      *
-     * <p>只在内存里替换，<b>不动磁盘上的脚本</b>。`game-platform/db/schema/` 里的文件本来就不带前缀，
-     * 这一步是给「有人把外部迁移脚本临时放进 schema 目录」兜底 —— 那种情况会被改写而不是失败，
-     * 但更推荐直接不混放（见 {@code db/README.md}）。
+     * <p>以前这里是<b>静默改写</b>（把 {@code pjc5_} 删掉再执行）：那会让「有人把外部迁移脚本临时放进
+     * schema 目录」看起来一切正常，而实际执行的 SQL 已经和磁盘上的文件不一致。现在改为当场失败，
+     * 让错误发生在第一条 SQL 之前，并且指名是哪个脚本。
+     *
+     * @param sql    脚本内容
+     * @param source 脚本名（只用于错误信息）
+     * @return 原样返回 {@code sql}（没有前缀时）
+     * @throws IllegalArgumentException 脚本里出现 {@link #LEGACY_DB_PREFIX}
      */
-    static String rewriteLegacyNames(String sql) {
-        return sql.replace(LEGACY_DB_PREFIX, "");
+    static String rejectLegacyNames(String sql, String source) {
+        if (sql != null && sql.contains(LEGACY_DB_PREFIX)) {
+            throw new IllegalArgumentException("脚本 " + source + " 含外部库名前缀 `" + LEGACY_DB_PREFIX
+                    + "`：本地镜像的库名不带前缀。请把脚本里的库名改成目标名，不要靠运行时改写"
+                    + "（改写会让执行的 SQL 与磁盘文件不一致）");
+        }
+        return sql;
     }
 
     private static String readUtf8(Path file) {

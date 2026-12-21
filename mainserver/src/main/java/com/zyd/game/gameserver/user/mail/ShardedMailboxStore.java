@@ -73,12 +73,6 @@ public final class ShardedMailboxStore implements MailboxStore {
     }
 
     @Override
-    @Deprecated
-    public Optional<Mail> find(long mailId) {
-        throw unsupported("find(long mailId)");
-    }
-
-    @Override
     public Optional<Mail> find(long userId, long mailId) {
         return shardOf(userId).store().find(userId, mailId);
     }
@@ -100,12 +94,6 @@ public final class ShardedMailboxStore implements MailboxStore {
     }
 
     @Override
-    @Deprecated
-    public boolean withdraw(long mailId, long nowMs) {
-        throw unsupported("withdraw(long mailId, long nowMs)");
-    }
-
-    @Override
     public boolean withdraw(long userId, long mailId, long nowMs) {
         return shardOf(userId).store().withdraw(userId, mailId, nowMs);
     }
@@ -116,11 +104,6 @@ public final class ShardedMailboxStore implements MailboxStore {
      */
     private ShardHandle<JdbcMailboxStore> shardOf(long userId) {
         return stores.handleOf(userId);
-    }
-
-    private static UnsupportedOperationException unsupported(String method) {
-        return new UnsupportedOperationException("<ShardedMailboxStore> 分片模式必须传 userId，禁止广播扫全库："
-                + method + "。改用带 userId 的重载（find(userId, mailId) / withdraw(userId, mailId, nowMs)）");
     }
 
     @Override

@@ -43,11 +43,6 @@ public record ItemSnapshotReply(long userId, String source, long readAtMs, Long 
     /** 单次快照的行数上限：防止一个异常用户让应答过大（解码端按它校验，不只靠服务端自觉）。 */
     public static final int MAX_ROWS = 4096;
 
-    /** 旧四参形状：没有修订号、在线状态与用户存在性；新入口应尽量使用完整构造。 */
-    public ItemSnapshotReply(long userId, String source, long readAtMs, List<Row> rows) {
-        this(userId, source, readAtMs, null, null, null, null, rows);
-    }
-
     public ItemSnapshotReply {
         rows = rows == null ? List.of() : List.copyOf(rows);
         if (revision != null && revision < 0) {

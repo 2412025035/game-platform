@@ -1,5 +1,5 @@
 /**
- * <b>历史兼容入口</b>：引擎扩展已按业务模块拆到各自包，进程扩展顺序由
+ * <b>进程级扩展清单的说明</b>：引擎扩展已按业务模块拆到各自包，进程扩展顺序由
  * {@code mainserver-config/extension.yaml} 统一声明。
  *
  * <p>当前分工：
@@ -8,10 +8,11 @@
  *   <li>{@code item.ItemStoreExtension}、{@code placement.PlacementExtension}、
  *       {@code mail.MailboxExtension}、{@code peer.PeerExtension}：物品、归属排空、邮箱与互调；</li>
  *   <li>{@code warzone.WarZoneExtension}、{@code crossserver.CrossServerGatewayExtension} /
- *       {@code CrossServerRouterGatewayExtension}：战区与跨服网关；</li>
- *   <li>本包仅保留已废弃的 {@code EngineRuntimeExtension} 子类，兼容尚未更新的外部扩展清单。
- *       新配置不要再使用它，也不要与 {@code UserExtension} 同时登记。</li>
+ *       {@code CrossServerRouterGatewayExtension}：战区与跨服网关。</li>
  * </ul>
+ *
+ * <p>本包不再有扩展类：旧的 {@code EngineRuntimeExtension} 兼容壳已删除，
+ * 新配置一律直接登记各业务包下的 {@code Extension}。
  *
  * <p><b>启动 / 关闭顺序</b>：yaml 列表顺序即 init 顺序，destroy 严格逆序。物品先于邮箱 / 互调，
  * 归属先于互调；关闭时先停入站与排空调度，再由物品扩展排空刷库，最后拆用户运行时。

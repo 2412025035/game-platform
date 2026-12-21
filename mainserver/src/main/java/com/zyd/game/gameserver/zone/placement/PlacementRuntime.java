@@ -9,7 +9,6 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
-import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.LongSupplier;
 
@@ -74,8 +73,7 @@ public final class PlacementRuntime {
      * @param refreshIntervalMs 刷新间隔（必须为正）
      * @param localNodeId       本进程节点 id；{@code <= 0} = 未知（观测里原样打印）
      * @param clockMs           时钟（用例注入）
-     * @param statusSink        状态日志出口（不能为 {@code null}；用例可传一个收集器，见
-     *                          {@link #PlacementRuntime(PlacementSource, long, int, LongSupplier, Consumer)}）
+     * @param statusSink        状态日志出口（不能为 {@code null}；用例可传一个收集器）
      */
     public PlacementRuntime(PlacementSource source, long refreshIntervalMs, int localNodeId,
                             LongSupplier clockMs, StatusSink statusSink) {
@@ -88,14 +86,6 @@ public final class PlacementRuntime {
         this.clockMs = Objects.requireNonNull(clockMs, "clockMs");
         this.statusSink = Objects.requireNonNull(statusSink, "statusSink");
         this.snapshot = PlacementSnapshot.empty(source.name(), 0L);
-    }
-
-    /**
-     * 只关心「有输出」的出口（用例用）：丢弃异常标记，与历史签名兼容。
-     */
-    public PlacementRuntime(PlacementSource source, long refreshIntervalMs, int localNodeId,
-                            LongSupplier clockMs, Consumer<String> statusSink) {
-        this(source, refreshIntervalMs, localNodeId, clockMs, (line, abnormal) -> statusSink.accept(line));
     }
 
     /**

@@ -1,0 +1,37 @@
+# 接通知渠道时的 Alertmanager 配置模板。
+#
+# 用法：把需要的 receiver 复制进 alertmanager.yml 的 receivers，并用环境变量提供地址
+# （Alertmanager 会展开配置里的 $VAR；compose 里通过 environment 传入）。
+# 不要把真实的 webhook / token 提交进仓库。
+#
+# 示例（企业微信机器人 / 钉钉 / Slack 都是 webhook）：
+#
+# route:
+#   receiver: ops
+#   group_by: ["alertname", "instance"]
+#   routes:
+#     - matchers: ['severity="critical"']
+#       receiver: ops
+#       repeat_interval: 1h
+#     - matchers: ['severity="info"']
+#       receiver: digest
+#       repeat_interval: 24h
+#
+# receivers:
+#   - name: ops
+#     webhook_configs:
+#       - url: "$ALERT_WEBHOOK_URL"
+#         send_resolved: true
+#         max_alerts: 0
+#   - name: digest
+#     webhook_configs:
+#       - url: "$ALERT_DIGEST_WEBHOOK_URL"
+#         send_resolved: false
+#
+# 环境变量（未设置时 Alertmanager 会展开成空串 → 配置无效，所以只在启用时提供）：
+#   ALERT_WEBHOOK_URL         critical / warning 的地址
+#   ALERT_DIGEST_WEBHOOK_URL  info 的汇总地址
+#
+# 不同渠道的载荷格式不同（企业微信要 {"msgtype":"markdown",...}，钉钉要签名），
+# Alertmanager 原生 webhook 发的是它自己的 JSON —— 直接对接需要一个小中继，
+# 或改用对应渠道的专门集成（如 Slack 用 slack_configs）。

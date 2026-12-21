@@ -1,0 +1,155 @@
+// =====================================================================
+// 斗地主游戏协议（3_* 第一段，见 proto/README.md 的号段分配）
+//
+// 目录与 package 镜像消费方 com.zyd.game.gameserver.module.doudizhu（DoudizhuListeners）。
+// 段内约定（与 room.proto 相同）：0-99 上行请求，100-199 下行推送，200-299 通知与错误。
+// 建房 / 加入 / 准备 / 离开 / 结算走通用房间协议（2_*），本文件只放游戏内命令与推送。
+// =====================================================================
+syntax = "proto3";
+
+package com.zyd.game.gameserver.module.doudizhu;
+
+// @mapping doudizhu.xml
+
+// 一个座位的公开信息（不含手牌）。
+message DdzPlayerView {
+  int32 seat = 1;
+  uint64 userId = 2;
+  // 剩余手牌数：对手只能看到张数。
+  int32 handCount = 3;
+  // 是否地主。
+  bool landlord = 4;
+  // 本轮是否已叫分 / 已出过牌（用于界面置灰）。
+  bool acted = 5;
+  // 是否托管。
+  bool trustee = 6;
+}
+
+// 牌桌上的最后一手牌。
+message DdzTablePlay {
+  int32 seat = 1;
+  // 牌编号（0..53）。
+  repeated int32 cards = 2;
+  // 牌型名（如 STRAIGHT），过牌为空串。
+  string pattern = 3;
+}
+
+// @req 3_0 叫分上行（score=0 表示不叫）
+message BidReq {
+  string roomId = 1;
+  // 1..3 或 0（不叫）。
+  int32 score = 2;
+}
+
+// @resp 3_0 叫分下行（合法性由 3_200 通知，这里只回执）
+message BidResp {
+  int32 resultConst = 1;
+  string resultMsg = 2;
+}
+
+// @req 3_1 出牌上行
+message PlayReq {
+  string roomId = 1;
+  // 牌编号（0..53），必须是自己手里的牌。
+  repeated int32 cards = 2;
+}
+
+// @resp 3_1 出牌下行
+message PlayResp {
+  int32 resultConst = 1;
+  string resultMsg = 2;
+}
+
+// @req 3_2 过牌上行
+message PassReq {
+  string roomId = 1;
+}
+
+// @resp 3_2 过牌下行
+message PassResp {
+  int32 resultConst = 1;
+  string resultMsg = 2;
+}
+
+// @req 3_3 提示上行（请求最小可压牌）
+message HintReq {
+  string roomId = 1;
+}
+
+// @resp 3_3 提示下行（由插件在房间线程里回，cards 为空表示只能过）
+message HintResp {
+  int32 resultConst = 1;
+  string resultMsg = 2;
+  repeated int32 cards = 3;
+}
+
+// @push 3_100 发牌（只含自己的手牌与底牌归属，别人的手牌永远不下发）
+message DealNotify {
+  // 自己的手牌（升序）。
+  repeated int32 hand = 1;
+  // 底牌：地主可见，其他人看不到（空）。
+  repeated int32 bottom = 2;
+  // 地主座位；叫分结束前为 -1。
+  int32 landlordSeat = 3;
+  // 自己的座位。
+  int32 seat = 4;
+}
+
+// @push 3_101 轮到谁
+message TurnNotify {
+  int32 seat = 1;
+  // 截止时刻（epoch 毫秒）。
+  int64 deadlineMs = 2;
+  // 当前阶段：BIDDING / PLAYING。
+  string stage = 3;
+  // 当前需要压的牌（自由出牌时为空）。
+  DdzTablePlay target = 4;
+}
+
+// @push 3_102 某玩家出牌或过牌
+message PlayedNotify {
+  int32 seat = 1;
+  repeated int32 cards = 2;
+  string pattern = 3;
+  // 剩余的牌数（任一玩家出牌后全体都收到，用于显示张数）。
+  repeated DdzPlayerView players = 4;
+  // 是否重开了新的一轮（其余人都过牌，出牌权回到最后出牌者）。
+  bool newTrick = 5;
+}
+
+// @push 3_103 托管状态变化
+message TrusteeNotify {
+  int32 seat = 1;
+  bool trustee = 2;
+}
+
+// 观察者自己的全量视图（编码进 RoomStateNotify.gameView，重连时唯一恢复路径）。
+// 每个观察者拿到的都是自己的那份：别人的手牌只有张数，从不出现牌面。
+message DdzView {
+  // 自己的座位。
+  int32 seat = 1;
+  // 自己的手牌（升序）。
+  repeated int32 hand = 2;
+  // 底牌：只有地主看得到，其他人是空。
+  repeated int32 bottom = 3;
+  // 地主座位；还未定则为 -1。
+  int32 landlordSeat = 4;
+  // 当前阶段：BIDDING / PLAYING / SETTLED。
+  string stage = 5;
+  // 当前轮到谁。
+  int32 turnSeat = 6;
+  // 截止时刻（epoch 毫秒），无计时为 0。
+  int64 deadlineMs = 7;
+  // 三个座位的公开信息。
+  repeated DdzPlayerView players = 8;
+  // 桌面最后一手牌（无则空）。
+  DdzTablePlay table = 9;
+  // 自己叫的分（-1 未叫，0 不叫）。
+  int32 myBid = 10;
+}
+
+// @push 3_200 游戏错误（只发给犯错的玩家，不广播、不改变局面）
+message DdzErrorNotify {
+  int32 resultConst = 1;
+  string resultMsg = 2;
+}

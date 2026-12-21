@@ -41,14 +41,10 @@ public final class ConfigTablesInitial implements ConfigInitial {
     /**
      * 产物目录的系统属性名。
      *
-     * <p>旧名 {@code com.zyd.game.jsonlConfigDir} 仍然被接受（迁移期兼容），新名优先。
-     * 写成公开常量是因为部署方按它设 {@code -D}、使用手册按它写，
+     * <p>写成公开常量是因为部署方按它设 {@code -D}、使用手册按它写，
      * 写成包内可见会逼出第二份字符串字面量，而漂移的表现是「设了没生效」。
      */
     public static final String CONFIG_DIR_PROPERTY = "com.zyd.game.configDir";
-
-    /** 旧属性名（迁移期兼容），新属性为空时回落到它。 */
-    public static final String LEGACY_CONFIG_DIR_PROPERTY = "com.zyd.game.jsonlConfigDir";
 
     /**
      * 配置来源：{@code db}（默认）或 {@code file}。
@@ -98,9 +94,6 @@ public final class ConfigTablesInitial implements ConfigInitial {
             return;
         }
         String dir = System.getProperty(CONFIG_DIR_PROPERTY);
-        if (dir == null || dir.isBlank()) {
-            dir = System.getProperty(LEGACY_CONFIG_DIR_PROPERTY);
-        }
         if (dir == null || dir.isBlank()) {
             MainLogger.defaultLog.info("<ConfigTablesInitial> {} 未配置（文件模式），本进程不加载内容表配置",
                     CONFIG_DIR_PROPERTY);

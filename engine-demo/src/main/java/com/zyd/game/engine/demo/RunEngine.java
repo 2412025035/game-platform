@@ -5,6 +5,7 @@ import com.zyd.game.engine.config.SystemPropertyKeys;
 import com.zyd.game.engine.demo.metrics.RateLoggingMetrics;
 import com.zyd.game.engine.transport.AbstractTransportEngine;
 
+import java.io.File;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
@@ -33,15 +34,16 @@ import java.util.concurrent.TimeUnit;
  * 热路径上没有任何计数器、探针与分支判断 —— 这正是"默认配置下基线与改造前逐字节可比"的前提
  * （帧压缩 T1 的验收就是在这个前提下做的）。样例若自己注册，等于一 import 就改变了引擎的
  * 默认行为与开销，那"未开启指标时的基线"就再也复现不出来。所以注册权留给启动参数。
- * 引擎的配置与 proto 资源路径<b>只来自系统属性</b>（与启动脚本一致，见 {@link SystemPropertyKeys}）：
+ * 引擎的配置与 proto 资源路径来自系统属性（与启动脚本一致，见 {@link SystemPropertyKeys}）。
+ * 本类为开发场景补了一组默认值（<b>显式 -D 永远优先</b>，见 {@link #applyDevDefaults()}）：
  * <pre>
- * -Dcom.zyd.game.engine.configPath=&lt;配置目录&gt;
- * -Dcom.zyd.game.engine.workspaceConfigPath=&lt;工作区 yaml&gt;
- * -Dcom.zyd.game.engine.protoDescSetPath=&lt;描述符集目录或 .ds&gt;
- * -Dcom.zyd.game.engine.protoMappingPath=&lt;cmd 映射目录或 xml&gt;
+ * -Dcom.zyd.game.engine.configPath=classpath:config/            # engine 模块自带的 5 个默认 yaml
+ * -Dcom.zyd.game.engine.workspaceConfigPath=target/run-engine/workspace.yaml
+ * -Dcom.zyd.game.engine.protoDescSetPath=&lt;仓库&gt;/proto
+ * -Dcom.zyd.game.engine.protoMappingPath=&lt;仓库&gt;/proto
  * </pre>
- * 后两个<b>没配就是启动期失败</b>（见 engine 模块文档 §八·8）。本类<b>不</b>替它们兜底、
- * 也不补默认值：失败原样抛出，异常消息里已经指名缺哪个键。
+ * proto 的默认值只在能从当前目录向上找到仓库 {@code proto/} 时生效；找不到时保持缺失，
+ * 引擎照旧在启动期失败并指名缺哪个键（见 engine 模块文档 §八·8）—— 本类不猜一个不存在的路径。
  *
  * <h2>我让它做什么 / 不做什么</h2>
  * <ul>
@@ -94,6 +96,7 @@ public final class RunEngine {
     public static void main(String[] args) throws Exception {
         Options options = parseArgs(args);
         final int seconds = options.seconds();
+        applyDevDefaults();
         printConfigSources();
 
         GameServerEngine engine = new GameServerEngine();
@@ -160,11 +163,56 @@ public final class RunEngine {
     }
 
     private static void printConfigSources() {
-        System.out.println("[RunEngine] 配置来源（引擎只读系统属性，未配的走引擎默认值）：");
+        System.out.println("[RunEngine] 配置来源（显式 -D 优先，未配的用下方开发默认值）：");
         printProperty(SystemPropertyKeys.CONFIG_PATH);
         printProperty(SystemPropertyKeys.WORKSPACE_CONFIG_PATH);
         printProperty(SystemPropertyKeys.PROTO_DESCRIPTOR_SET_PATH);
         printProperty(SystemPropertyKeys.PROTO_MAPPING_PATH);
+    }
+
+    /**
+     * 开发场景的默认值：<b>只补空值，不覆盖显式 -D</b>。
+     * <p>
+     * 配置目录默认指向 {@code classpath:config/}（engine 模块自带的 5 个 yaml，经
+     * {@code YamlHelper} 的 classpath 支持从 classpath 读）；工作区落到 {@code target/run-engine/}，
+     * 让 {@code pid.txt/port.txt} 不污染仓库根。proto 两个键指向仓库 {@code proto/}，
+     * 但<b>只在真的找到它时</b>才设：猜一个不存在的路径只会把启动失败改成"扫到空目录、
+     * 发消息时才报 type not exist"，比缺键更难查。
+     * <p>
+     * 生产/部署方仍应显式给全部 4 个 -D（见 dev-run 脚本与 user-guide），这里的默认值只是
+     * "源码树里零参数能起"。
+     */
+    static void applyDevDefaults() {
+        setIfBlank(SystemPropertyKeys.CONFIG_PATH, "classpath:config/");
+        setIfBlank(SystemPropertyKeys.WORKSPACE_CONFIG_PATH,
+                new File("target/run-engine/workspace.yaml").getPath());
+        String protoRoot = findProtoRoot();
+        if (protoRoot != null) {
+            setIfBlank(SystemPropertyKeys.PROTO_DESCRIPTOR_SET_PATH, protoRoot);
+            setIfBlank(SystemPropertyKeys.PROTO_MAPPING_PATH, protoRoot);
+        }
+    }
+
+    private static void setIfBlank(String key, String value) {
+        String current = System.getProperty(key);
+        if (current == null || current.isBlank()) {
+            System.setProperty(key, value);
+        }
+    }
+
+    /**
+     * 从当前目录向上找仓库根的 {@code proto/}（自有协议的单一出处）。
+     * <p>
+     * 找不到返回 {@code null}：由调用方决定是否保持缺失，本方法不猜一个不存在的路径。
+     */
+    private static String findProtoRoot() {
+        for (File dir = new File("").getAbsoluteFile(); dir != null; dir = dir.getParentFile()) {
+            File proto = new File(dir, "proto");
+            if (proto.isDirectory()) {
+                return proto.getAbsolutePath();
+            }
+        }
+        return null;
     }
 
     private static void printProperty(String key) {

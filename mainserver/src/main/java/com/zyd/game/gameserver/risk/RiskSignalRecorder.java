@@ -44,6 +44,9 @@ public final class RiskSignalRecorder {
 
     private final RiskFactSink factSink;
 
+    /** 序列特征聚合器；{@code null} = 不算机械度。 */
+    private final RiskFactSink sequenceSink;
+
     /** 因为队列与 outbox 都满而被丢掉的事件数（应当为 0；非 0 说明库和磁盘都出问题了）。 */
     private long dropped;
 
@@ -70,11 +73,27 @@ public final class RiskSignalRecorder {
                               RiskSignalIntervalTracker intervals,
                               RiskSignalSamplingPolicy sampling, LongSupplier clockMs,
                               RiskFactSink factSink) {
+        this(journal, intervals, sampling, clockMs, factSink, null);
+    }
+
+    /**
+     * @param journal     落库日志；{@code null} = 关闭采集（零开销）
+     * @param intervals   间隔跟踪
+     * @param sampling    采样策略
+     * @param clockMs     epoch 毫秒时钟
+     * @param factSink    聚合事实出口（在采样判断之前调用；可空 = 不聚合）
+     * @param sequenceSink 序列特征出口（同样在采样之前；可空 = 不算机械度）
+     */
+    public RiskSignalRecorder(AppendOnlyJournal<RiskSignal> journal,
+                              RiskSignalIntervalTracker intervals,
+                              RiskSignalSamplingPolicy sampling, LongSupplier clockMs,
+                              RiskFactSink factSink, RiskFactSink sequenceSink) {
         this.journal = journal;
         this.intervals = java.util.Objects.requireNonNull(intervals, "intervals");
         this.sampling = sampling == null ? RiskSignalSamplingPolicy.DEFAULT : sampling;
         this.clockMs = clockMs == null ? System::currentTimeMillis : clockMs;
         this.factSink = factSink == null ? RiskFactSink.NONE : factSink;
+        this.sequenceSink = sequenceSink == null ? RiskFactSink.NONE : sequenceSink;
     }
 
     /** 关闭采集（不跟踪间隔、不入队）。 */
@@ -112,6 +131,11 @@ public final class RiskSignalRecorder {
                 factSink.onFact(userId, cmd, sample.intervalMs(), level, result);
             } catch (RuntimeException ignored) {
                 // 聚合失败不影响落库判断。
+            }
+            try {
+                sequenceSink.onFact(userId, cmd, sample.intervalMs(), level, result);
+            } catch (RuntimeException ignored) {
+                // 序列特征失败同样不影响落库判断。
             }
             if (!sampling.sample(userId, cmd, now, level, type, force)) {
                 return;

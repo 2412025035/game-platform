@@ -85,29 +85,6 @@ public class ShardedMailboxStoreTest {
     }
 
     @Test
-    public void legacyFindWithoutUserIdIsRejected() {
-        try {
-            store.find(1001L);
-            fail("没有 userId 的查询在分片模式下必须直接拒绝，不能广播扫全库");
-        } catch (UnsupportedOperationException expected) {
-            assertTrue("消息要指明必须传 userId：" + expected.getMessage(),
-                    expected.getMessage().contains("userId"));
-        }
-        assertEquals("拒绝时不能碰任何库", 0, zone7.queries().size() + zone8.queries().size());
-    }
-
-    @Test
-    public void legacyWithdrawWithoutUserIdIsRejected() {
-        try {
-            store.withdraw(1001L, NOW);
-            fail("没有 userId 的撤回在分片模式下必须直接拒绝");
-        } catch (UnsupportedOperationException expected) {
-            assertTrue(expected.getMessage().contains("userId"));
-        }
-        assertEquals("拒绝时不能碰任何库", 0, zone7.updates().size() + zone8.updates().size());
-    }
-
-    @Test
     public void sameShardReusesTheSameUnderlyingStore() {
         store.insert(mail(1001L, USER_ZONE7));
         store.insert(mail(1002L, USER_ZONE7));

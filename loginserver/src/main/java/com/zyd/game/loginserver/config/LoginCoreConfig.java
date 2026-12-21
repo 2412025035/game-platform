@@ -62,6 +62,87 @@ public class LoginCoreConfig {
     }
 
     @Bean
+    public com.zyd.game.loginserver.challenge.ChallengeService challengeService(
+            LoginProperties properties,
+            @org.springframework.beans.factory.annotation.Qualifier("sessionRedisNode") RedisNode sessionRedisNode,
+            SessionTokens sessionTokens) {
+        LoginProperties.Challenge config = properties.challenge();
+        return new com.zyd.game.loginserver.challenge.ChallengeService(sessionRedisNode, sessionTokens,
+                config.difficultyBits(), config.ttlSeconds(), config.passedTtlSeconds(),
+                config.powDifficultyByClass());
+    }
+
+    @Bean
+    public com.zyd.game.loginserver.trust.TrustStateService trustStateService(
+            LoginProperties properties,
+            @org.springframework.beans.factory.annotation.Qualifier("sessionRedisNode") RedisNode sessionRedisNode) {
+        return new com.zyd.game.loginserver.trust.TrustStateService(sessionRedisNode,
+                properties.trust().toPolicy());
+    }
+
+    /**
+     * 登录拒绝读取器：读 GM 审核台写在会话 Redis 上的镜像（{@code rs:deny:*}）。
+     *
+     * <p>与限流计数同一处 Redis：登录网关已经依赖它，不引入第二个存储。
+     * 读失败在 {@link LoginDenyReader} 内 fail-open。
+     */
+    @Bean
+    public com.zyd.game.loginserver.risk.LoginDenyReader loginDenyReader(
+            @org.springframework.beans.factory.annotation.Qualifier("sessionRedisNode")
+            RedisNode sessionRedisNode) {
+        return new com.zyd.game.loginserver.risk.LoginDenyReader(sessionRedisNode);
+    }
+
+    /**
+     * 登录准入：读一次档位快照与拒绝镜像，决定放行 / 要求验证 / 拒绝。
+     *
+     * <p>读失败按「提高验证等级」处理（冒一次人机校验），不放行无验证的新会话；
+     * 语义见 {@link com.zyd.game.loginserver.risk.LoginAdmission}。
+     *
+     * @param snapshotGroup 快照分组，必须与游戏服 {@code risk:snapshot:{group}} 的轮询组一致
+     */
+    @Bean
+    public com.zyd.game.loginserver.risk.LoginAdmission loginAdmission(
+            @org.springframework.beans.factory.annotation.Qualifier("sessionRedisNode")
+            RedisNode sessionRedisNode,
+            @org.springframework.beans.factory.annotation.Value("${login.risk.snapshot-group:default}")
+            String snapshotGroup) {
+        return new com.zyd.game.loginserver.risk.LoginAdmission(sessionRedisNode, snapshotGroup);
+    }
+
+    /**
+     * 登录服信号发布器（来源 {@code ls}）：把登录期证据写进会话 Redis，决策面按来源合并读取。
+     *
+     * <p>fail-open：写入失败只记 WARN，不影响登录（见 {@link com.zyd.game.loginserver.risk.LoginSignalPublisher}）。
+     */
+    @Bean
+    public com.zyd.game.loginserver.risk.LoginSignalPublisher loginSignalPublisher(
+            LoginProperties properties,
+            @org.springframework.beans.factory.annotation.Qualifier("sessionRedisNode")
+            RedisNode sessionRedisNode) {
+        return new com.zyd.game.loginserver.risk.LoginSignalPublisher(sessionRedisNode,
+                properties.product(), com.zyd.game.risk.RiskEntitySignal.DEFAULT_TTL_SECONDS);
+    }
+
+    /**
+     * 客户端上报的受理入口：时间戳可信度（手机默认 10 分钟偏差）+ {@code reportId} 去重。
+     *
+     * <p>偏差来自 {@code LoginProperties.mobile()}；去重窗口 10 分钟（设计文档 §7.3）。
+     * 两者都 fail-open，绝不参与安全决策。
+     */
+    @Bean
+    public com.zyd.game.loginserver.risk.ClientReportIntake clientReportIntake(
+            LoginProperties properties,
+            @org.springframework.beans.factory.annotation.Qualifier("sessionRedisNode")
+            RedisNode sessionRedisNode) {
+        com.zyd.game.risk.ClientReportValidator validator =
+                new com.zyd.game.risk.ClientReportValidator(properties.mobile().maxClockSkewMs());
+        com.zyd.game.loginserver.risk.ClientReportDeduper deduper =
+                new com.zyd.game.loginserver.risk.ClientReportDeduper(sessionRedisNode, properties.product());
+        return new com.zyd.game.loginserver.risk.ClientReportIntake(validator, deduper);
+    }
+
+    @Bean
     public com.zyd.game.loginserver.ip.IpRiskService ipRiskService(LoginProperties properties) {
         LoginProperties.IpRisk config = properties.ipRisk();
         return com.zyd.game.loginserver.ip.IpRiskService.load(config.enabled(), config.rangesFile(),

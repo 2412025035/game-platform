@@ -20,6 +20,8 @@ import com.zyd.game.rpc.account.AuthIdCardOutcome;
 import com.zyd.game.rpc.account.AuthIdCardReply;
 import com.zyd.game.rpc.account.UserResolveReply;
 import com.zyd.game.rpc.account.UserResolveRequest;
+import com.zyd.game.rpc.account.UserRolesReply;
+import com.zyd.game.rpc.account.UserRolesRequest;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -75,8 +77,13 @@ class LoginApplicationContextTest {
                 }
 
                 @Override
-                public UserResolveReply resolveOrCreateUser(UserResolveRequest request) {
+                public UserResolveReply resolveOrCreateUser(UserResolveRequest request, String peer) {
                     return UserResolveReply.ok(7, false, 18, 18, "127.0.0.1:16021");
+                }
+
+                @Override
+                public UserRolesReply listRoles(UserRolesRequest request) {
+                    return new UserRolesReply(java.util.List.of());
                 }
             };
         }

@@ -32,11 +32,6 @@ public record ItemGrantRequest(String commandId, long userId, String reason, Str
     /** 不写离线库存，按既有规则投递待领邮件。 */
     public static final String PATH_MAIL = "MAIL";
 
-    /** 旧五参构造：v1 兼容调用，没有固定路径与新鲜度上下文。 */
-    public ItemGrantRequest(String commandId, long userId, String reason, String operator, List<Row> items) {
-        this(commandId, userId, reason, operator, items, null);
-    }
-
     /**
      * 单项上限。
      *

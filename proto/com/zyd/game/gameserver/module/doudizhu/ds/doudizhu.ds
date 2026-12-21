@@ -1,0 +1,77 @@
+
+ž
+doudizhu.proto'com.zyd.game.gameserver.module.doudizhu"¥
+DdzPlayerView
+seat (Rseat
+userId (RuserId
+	handCount (R	handCount
+landlord (Rlandlord
+acted (Racted
+trustee (Rtrustee"R
+DdzTablePlay
+seat (Rseat
+cards (Rcards
+pattern (	Rpattern"6
+BidReq
+roomId (	RroomId
+score (Rscore"I
+BidResp 
+resultConst (RresultConst
+	resultMsg (	R	resultMsg"7
+PlayReq
+roomId (	RroomId
+cards (Rcards"J
+PlayResp 
+resultConst (RresultConst
+	resultMsg (	R	resultMsg"!
+PassReq
+roomId (	RroomId"J
+PassResp 
+resultConst (RresultConst
+	resultMsg (	R	resultMsg"!
+HintReq
+roomId (	RroomId"`
+HintResp 
+resultConst (RresultConst
+	resultMsg (	R	resultMsg
+cards (Rcards"p
+
+DealNotify
+hand (Rhand
+bottom (Rbottom"
+landlordSeat (RlandlordSeat
+seat (Rseat"¥
+
+TurnNotify
+seat (Rseat
+
+deadlineMs (R
+deadlineMs
+stage (	RstageM
+target (25.com.zyd.game.gameserver.module.doudizhu.DdzTablePlayRtarget"À
+PlayedNotify
+seat (Rseat
+cards (Rcards
+pattern (	RpatternP
+players (26.com.zyd.game.gameserver.module.doudizhu.DdzPlayerViewRplayers
+newTrick (RnewTrick"=
+TrusteeNotify
+seat (Rseat
+trustee (Rtrustee"ô
+DdzView
+seat (Rseat
+hand (Rhand
+bottom (Rbottom"
+landlordSeat (RlandlordSeat
+stage (	Rstage
+turnSeat (RturnSeat
+
+deadlineMs (R
+deadlineMsP
+players (26.com.zyd.game.gameserver.module.doudizhu.DdzPlayerViewRplayersK
+table	 (25.com.zyd.game.gameserver.module.doudizhu.DdzTablePlayRtable
+myBid
+ (RmyBid"P
+DdzErrorNotify 
+resultConst (RresultConst
+	resultMsg (	R	resultMsgbproto3

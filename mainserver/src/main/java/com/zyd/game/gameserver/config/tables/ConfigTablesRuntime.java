@@ -122,15 +122,12 @@ public final class ConfigTablesRuntime {
     }
 
     /**
-     * 本进程配置的产物目录（{@code -Dcom.zyd.game.configDir}，兼容旧名）。
+     * 本进程配置的产物目录（{@code -Dcom.zyd.game.configDir}）。
      *
      * @return 目录；没配置返回 {@code null}
      */
     public static Path liveDir() {
         String dir = System.getProperty(ConfigTablesInitial.CONFIG_DIR_PROPERTY);
-        if (dir == null || dir.isBlank()) {
-            dir = System.getProperty(ConfigTablesInitial.LEGACY_CONFIG_DIR_PROPERTY);
-        }
         return dir == null || dir.isBlank() ? null : Path.of(dir.trim()).toAbsolutePath().normalize();
     }
 }

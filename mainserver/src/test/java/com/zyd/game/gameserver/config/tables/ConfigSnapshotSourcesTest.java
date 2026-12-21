@@ -27,7 +27,6 @@ public class ConfigSnapshotSourcesTest {
     private static final String[] KEYS = {
             ConfigTablesInitial.CONFIG_SOURCE_PROPERTY,
             ConfigTablesInitial.CONFIG_DIR_PROPERTY,
-            ConfigTablesInitial.LEGACY_CONFIG_DIR_PROPERTY,
             ConfigTablesInitial.CONFIG_ENV_PROPERTY,
             "com.zyd.game.configSnapshotJdbcUrl",
             "com.zyd.game.configSnapshotJdbcUser",

@@ -287,3 +287,125 @@ CREATE TABLE IF NOT EXISTS `gm_item_approval` (
   KEY `Idx_Command` (`CommandId`, `ApprovalId`),
   KEY `Idx_Batch` (`BatchId`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='GM 物品写操作的审批证据（只增不改）';
+
+-- ---------------------------------------------------------------------------
+-- 风控审核台（2026-12-18 加，设计见 docs/plans/todo/anti-bot-implementation-checklist.md §7）
+--
+-- 四张表的分工：
+--   * risk_review       审核队列：一条待人看的线索（决策面/离线任务写，GM 处理）
+--   * risk_action       处置流水：每次处置一行，只增不改（谁、为什么、依据什么）
+--   * risk_whitelist    白名单：压测 / VIP，必须带环境与过期时间
+--   * risk_login_deny   登录拒绝：loginserver 读 Redis 镜像，本表是权威与审计
+--
+-- 设计要点：
+--   1) 实体用 (EntityType, EntityId) 两列表达（a=账号 d=设备 i=IP u=玩家），
+--      与 risk-unified-entry-plan §4 的键规范一致；不做成四张表，否则每条查询都写四遍；
+--   2) 时间一律 BIGINT 毫秒（与 gm_audit_log 同一口径），不受时区影响；
+--   3) 状态列用短字符串而不是 TINYINT：DBA 直接看表就能读懂，迁移也不怕编号错位；
+--   4) 审核队列只存事实与上下文摘要，不存实名内容、不存 payload 原文（最小暴露）。
+--
+-- 写方：
+--   risk_review     = 风控决策面 / 离线任务（本仓库暂无决策面，GM 可手工登记）
+--   risk_action     = gm 模块（每次处置由 GmRiskReviewService 写）
+--   risk_whitelist  = gm 模块（GmRiskWhitelistService，写动作进 risk_action）
+--   risk_login_deny = gm 模块（GmRiskDenyService）；loginserver 只读 Redis 镜像 rs:deny:*
+--
+-- 保留期由部署方定：risk_action 是追责证据，不建议清理；risk_review 已处理的行可归档。
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `risk_review` (
+  `ReviewId`     BIGINT       NOT NULL AUTO_INCREMENT,
+  `EntityType`   VARCHAR(8)   NOT NULL COMMENT '实体类型：a=账号 d=设备 i=IP u=玩家',
+  `EntityId`     VARCHAR(64)  NOT NULL COMMENT '实体 id（账号/玩家是数字串，设备是指纹，IP 是地址）',
+  `Level`        VARCHAR(16)  NOT NULL COMMENT '送审时的档位 L0..L6',
+  `Reason`       VARCHAR(64)  NOT NULL COMMENT '为什么进队列（规则名/来源，不含玩家内容）',
+  `Signals`      VARCHAR(2048) NULL COMMENT '证据摘要（计数与规则命中，JSON 或 key=value 文本）',
+  `Status`       VARCHAR(16)  NOT NULL DEFAULT 'PENDING' COMMENT 'PENDING / APPROVED / BANNED / DISMISSED',
+  `Source`       VARCHAR(32)  NOT NULL COMMENT '来源：decision-plane / offline-job / manual',
+  `CreatedAtMs`  BIGINT       NOT NULL,
+  `DecidedAtMs`  BIGINT       NULL,
+  `DecidedBy`    VARCHAR(64)  NULL COMMENT '处理人（GM 操作员）',
+  `Decision`     VARCHAR(512) NULL COMMENT '处理意见',
+  PRIMARY KEY (`ReviewId`),
+  KEY `Idx_Status_Time` (`Status`, `CreatedAtMs`),
+  KEY `Idx_Entity` (`EntityType`, `EntityId`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='风控审核队列（待人工判断的线索）';
+
+CREATE TABLE IF NOT EXISTS `risk_action` (
+  `ActionId`     BIGINT       NOT NULL AUTO_INCREMENT,
+  `EntityType`   VARCHAR(8)   NOT NULL,
+  `EntityId`     VARCHAR(64)  NOT NULL,
+  `Action`       VARCHAR(24)  NOT NULL COMMENT 'OBSERVE / THROTTLE / RESTRICT / CHALLENGE / REVIEW / BAN / UNBAN / WHITELIST_ADD / WHITELIST_REMOVE / DENY_LOGIN / ALLOW_LOGIN',
+  `Reason`       VARCHAR(512) NOT NULL COMMENT '处置原因（人读）',
+  `Evidence`     VARCHAR(2048) NULL COMMENT '依据摘要（规则命中/审核队列 id/信号）',
+  `Operator`     VARCHAR(64)  NOT NULL COMMENT '操作员；自动处置写 system',
+  `ExpireAtMs`   BIGINT       NULL COMMENT '到期时刻；NULL = 不自动到期（人工解除）',
+  `CreatedAtMs`  BIGINT       NOT NULL,
+  PRIMARY KEY (`ActionId`),
+  KEY `Idx_Entity_Time` (`EntityType`, `EntityId`, `CreatedAtMs`),
+  KEY `Idx_Time` (`CreatedAtMs`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='风控处置流水（只增不改，追责证据）';
+
+CREATE TABLE IF NOT EXISTS `risk_whitelist` (
+  `WhitelistId`  BIGINT       NOT NULL AUTO_INCREMENT,
+  `TargetType`   VARCHAR(8)   NOT NULL COMMENT 'a/d/i/u（与 risk_review.EntityType 同一套）',
+  `TargetValue`  VARCHAR(64)  NOT NULL,
+  `Environment`  VARCHAR(16)  NOT NULL COMMENT '只有该环境生效（如 test / prod）；生产默认不生效',
+  `Reason`       VARCHAR(512) NOT NULL,
+  `Operator`     VARCHAR(64)  NOT NULL,
+  `ExpireAtMs`   BIGINT       NOT NULL COMMENT '必须有过期时间：临时放宽不能变永久后门',
+  `CreatedAtMs`  BIGINT       NOT NULL,
+  `RevokedAtMs`  BIGINT       NULL,
+  PRIMARY KEY (`WhitelistId`),
+  KEY `Idx_Target` (`TargetType`, `TargetValue`),
+  KEY `Idx_Expire` (`ExpireAtMs`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='风控白名单（压测/VIP；带环境与过期）';
+
+-- 申诉（2026-12-19 加）。
+--
+-- 为什么与 risk_review 分开：
+--   审核线索是「我们怀疑你」，申诉是「玩家说你们搞错了」。两者都要人看，但证据方向、
+--   处理结果和要回答的问题都不同（线索 → 封不封；申诉 → 解不解），混在一张表里
+--   会让「误封率 / 申诉通过率」这类指标算不清。
+--
+-- 设计要点：
+--   1) 与审核台同一套实体键（EntityType, EntityId）：申诉对象可以是账号，也可以是
+--      被拒登录的设备 / IP；与 risk_login_deny / risk_whitelist 的键规范一致；
+--   2) UserId 是提交申诉的玩家（清单 §1.1 的约定）；Content 是玩家原话，
+--      但页面与导出只显示摘要，原文不进处置流水（最小暴露）；
+--   3) Status 迁移：PENDING → ACCEPTED / REJECTED；处理是条件更新
+--      （WHERE Status = 'PENDING'），两个 GM 同时处理只有一个赢家；
+--   4) HandleResult 记处理结论，Operator / DecidedAtMs 记谁在何时处理的（追责）；
+--   5) 接受申诉时由服务层解除该实体生效中的登录拒绝并刷新镜像，再写 ACCEPTED：
+--      只把申诉改成 ACCEPTED 而不解除拒绝，等于玩家被告知「解了」却依然进不来。
+--
+-- 读写方：gm 模块的 com.zyd.game.gm.risk.JdbcRiskAppealStore（客服入口将来可写 PENDING 行）。
+-- 保留期由部署方定：已处理的行可归档，PENDING 的行不要清理。
+CREATE TABLE IF NOT EXISTS `risk_appeal` (
+  `AppealId`     BIGINT       NOT NULL AUTO_INCREMENT,
+  `EntityType`   VARCHAR(8)   NOT NULL COMMENT '申诉对象类型：a=账号 d=设备 i=IP u=玩家',
+  `EntityId`     VARCHAR(64)  NOT NULL,
+  `UserId`       BIGINT       NULL     COMMENT '提交申诉的玩家；客服代录时可为空',
+  `Content`      VARCHAR(2048) NOT NULL COMMENT '玩家申诉原文（页面只显示摘要）',
+  `Status`       VARCHAR(16)  NOT NULL DEFAULT 'PENDING' COMMENT 'PENDING / ACCEPTED / REJECTED',
+  `HandleResult` VARCHAR(512) NULL     COMMENT '处理结论（GM 填写）',
+  `Operator`     VARCHAR(64)  NULL     COMMENT '处理人；未处理为 NULL',
+  `CreatedAtMs`  BIGINT       NOT NULL,
+  `DecidedAtMs`  BIGINT       NULL,
+  PRIMARY KEY (`AppealId`),
+  KEY `Idx_Status_Time` (`Status`, `CreatedAtMs`),
+  KEY `Idx_Entity` (`EntityType`, `EntityId`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='风控申诉（玩家对处置的申辩与处理结果）';
+
+CREATE TABLE IF NOT EXISTS `risk_login_deny` (
+  `DenyId`       BIGINT       NOT NULL AUTO_INCREMENT,
+  `EntityType`   VARCHAR(8)   NOT NULL,
+  `EntityId`     VARCHAR(64)  NOT NULL,
+  `Reason`       VARCHAR(256) NOT NULL,
+  `Operator`     VARCHAR(64)  NOT NULL,
+  `UntilMs`      BIGINT       NOT NULL COMMENT '拒绝到什么时候；必须给截止时间，不提供永久拒绝',
+  `CreatedAtMs`  BIGINT       NOT NULL,
+  `RevokedAtMs`  BIGINT       NULL,
+  PRIMARY KEY (`DenyId`),
+  KEY `Idx_Entity` (`EntityType`, `EntityId`),
+  KEY `Idx_Until` (`UntilMs`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='登录/连接拒绝（loginserver 读 Redis 镜像 rs:deny:*）';

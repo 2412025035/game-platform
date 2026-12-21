@@ -204,8 +204,7 @@ public final class ServerLauncher {
         if (source != null && !source.trim().isEmpty()) {
             return "file".equalsIgnoreCase(source.trim());
         }
-        return isSet(ConfigTablesInitial.CONFIG_DIR_PROPERTY)
-                || isSet(ConfigTablesInitial.LEGACY_CONFIG_DIR_PROPERTY);
+        return isSet(ConfigTablesInitial.CONFIG_DIR_PROPERTY);
     }
 
     private static boolean isSet(String key) {

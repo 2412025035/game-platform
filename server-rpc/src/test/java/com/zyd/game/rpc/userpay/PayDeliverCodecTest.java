@@ -104,7 +104,7 @@ public class PayDeliverCodecTest {
     public void forgedLengthShouldBeRejectedWithoutAllocating() throws Exception {
         ByteArrayOutputStream buffer = new ByteArrayOutputStream();
         try (DataOutputStream out = new DataOutputStream(buffer)) {
-            out.writeByte(PayDeliverCodec.VERSION);
+            out.writeByte(PayDeliverCodec.REQUEST_VERSION);
             out.writeInt(Integer.MAX_VALUE);
         }
         try {

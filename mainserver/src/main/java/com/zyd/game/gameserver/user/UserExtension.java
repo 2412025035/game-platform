@@ -25,10 +25,8 @@ import com.zyd.game.misc.storage.PlatformWriteModes;
  * {@link UserRuntime#onSessionClose}。
  *
  * <p><b>构造签名必须是 {@code (int id)}</b>：引擎反射调用该构造。
- * 本类保留非 final，仅为兼容旧配置中的 {@code runtime.EngineRuntimeExtension} 类名；
- * 新部署应直接使用本类。
  */
-public class UserExtension extends Extension {
+public final class UserExtension extends Extension {
 
     private ServerContext serverContext;
 

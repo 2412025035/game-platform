@@ -45,6 +45,8 @@ public final class Room {
     private long deadlineMs;
     private int settlementVotes;
     private boolean destroyed;
+    /** 插件私有状态（每房一份，见 {@link GameContext#state()}）。 */
+    private Object pluginState;
 
     private final GameContext context = new Context();
 
@@ -631,6 +633,21 @@ public final class Room {
         @Override
         public RandomGenerator random() {
             return random;
+        }
+
+        @Override
+        public long nowMillis() {
+            return nowMillis.getAsLong();
+        }
+
+        @Override
+        public Object state() {
+            return pluginState;
+        }
+
+        @Override
+        public void setState(Object state) {
+            pluginState = state;
         }
     }
 

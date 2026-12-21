@@ -28,6 +28,18 @@ public class ApiExceptionHandler {
                 "code", code));
     }
 
+    @ExceptionHandler(com.zyd.game.loginserver.challenge.ChallengeRequiredException.class)
+    public ResponseEntity<Map<String, String>> handleChallenge(
+            com.zyd.game.loginserver.challenge.ChallengeRequiredException error) {
+        com.zyd.game.loginserver.challenge.ChallengeService.Challenge challenge = error.challenge();
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).body(Map.of(
+                "reason", "CHALLENGE_REQUIRED", "message", "需要完成人机校验",
+                "code", "TOO_MANY_REQUESTS",
+                "challengeToken", challenge.token(),
+                "challengePrefix", challenge.prefix(),
+                "difficultyBits", Integer.toString(challenge.difficultyBits())));
+    }
+
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<Map<String, String>> handleUnreadable(HttpMessageNotReadableException error) {
         return ResponseEntity.badRequest().body(Map.of("reason", "INVALID_REQUEST",

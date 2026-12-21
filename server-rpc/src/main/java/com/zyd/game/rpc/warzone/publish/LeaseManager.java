@@ -72,11 +72,6 @@ public final class LeaseManager {
         return leases.completeHandoff(key, expectedEpoch, nowMs, leaseTtlMs, stateDigest);
     }
 
-    /** 不带摘要的旧写法：等价于 {@code stateDigest=""}。 */
-    public Optional<ShardLease> completeHandoff(ShardKey key, long expectedEpoch, long nowMs) {
-        return completeHandoff(key, expectedEpoch, nowMs, "");
-    }
-
     /** 交接对账不通过：退回给交接前的持有者（代次再 +1）。 */
     public Optional<ShardLease> revertHandoff(ShardKey key, long expectedEpoch, long nowMs) {
         return leases.revertHandoff(key, expectedEpoch, nowMs, leaseTtlMs);

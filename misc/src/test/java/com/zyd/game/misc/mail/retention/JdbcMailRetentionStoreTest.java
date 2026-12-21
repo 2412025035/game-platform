@@ -178,7 +178,7 @@ public class JdbcMailRetentionStoreTest {
 
         assertEquals("执行失败：" + err.toString(StandardCharsets.UTF_8), 0, code);
         assertEquals("只剩未过期的那封", 1, countRows());
-        assertTrue("未过期的必须还在", mailbox.find(live).isPresent());
+        assertTrue("未过期的必须还在", mailbox.find(USER, live).isPresent());
 
         List<Path> files;
         try (var stream = Files.list(archiveDir)) {

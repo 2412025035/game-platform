@@ -71,4 +71,35 @@ public interface GameContext {
 
     /** 服务端安全随机源；插件不得使用 {@link Math#random()}。 */
     RandomGenerator random();
+
+    /**
+     * 当前时刻（epoch 毫秒，来自注入的时钟）。
+     *
+     * <p>插件算「截止时刻 = 现在 + 超时」时要它；用例里是固定时钟，所以不要自己读
+     * {@link System#currentTimeMillis()}（那样测试不可复现）。
+     *
+     * @return 当前时刻
+     */
+    long nowMillis();
+
+    /**
+     * 本房间的插件私有状态槽（默认 {@code null}）。
+     *
+     * <p><b>为什么需要</b>：{@link GameHandler} 实例被同类型的所有房间共用，
+     * 插件不能把局面存在自己的字段里（那是跨房间串局）。状态必须挂在房间上，
+     * 而插件拿不到 {@link Room} 本身，所以由上下文提供一个槽。
+     *
+     * <p>读写只发生在房间串行上下文里，不需要同步；房间回收前由插件在
+     * {@link GameHandler#onDestroy} 里清空。
+     *
+     * @return 插件上一次存进去的对象
+     */
+    Object state();
+
+    /**
+     * 写插件私有状态。
+     *
+     * @param state 新状态；{@code null} 表示清空
+     */
+    void setState(Object state);
 }

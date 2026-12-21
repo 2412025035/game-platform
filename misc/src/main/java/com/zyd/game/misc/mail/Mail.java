@@ -106,7 +106,7 @@ public record Mail(long mailId, long userId, MailType type, String title, String
      */
     public String claimCommandId() {
         return persistedClaimCommandId == null || persistedClaimCommandId.isBlank()
-                ? "mail:" + userId + ":" + mailId
+                ? MailIds.claimCommandId(userId, mailId)
                 : persistedClaimCommandId;
     }
 

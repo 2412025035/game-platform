@@ -154,7 +154,7 @@ public final class GmItemApprovalService {
         try {
             approvalStore.insertFinal(new GmItemApproval(0L, commandId,
                     GmItemApproval.Decision.SUPERSEDED, commandId, actor, command.payloadDigest(),
-                    latest.ruleSnapshot(), latest.preview(), reason, nowMs, nowMs));
+                    latest.ruleSnapshot(), latest.preview(), reason, null, nowMs, nowMs));
         } catch (IllegalStateException e) {
             throw new GmApprovalException("APPROVAL_ALREADY_DECIDED",
                     "命令 " + commandId + " 已被别人审批（唯一键冲突）");

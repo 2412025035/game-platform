@@ -18,7 +18,5 @@
  * 不设 {@code com.zyd.game.configDir} 时本包什么都不做：已有部署件里没有这些产物，
  * 强制要求会让升级即启动失败。设了之后，目录不存在、清单缺失、哈希不符、缺表、
  * 业务规则不过，一律启动失败并指名位置。
- *
- * <p>旧的 {@code com.zyd.game.jsonlConfigDir} 仍被接受（迁移期兼容），新名优先。
  */
 package com.zyd.game.gameserver.config.tables;

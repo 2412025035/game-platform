@@ -1,5 +1,7 @@
 package com.zyd.game.gm.user;
 
+import java.util.List;
+
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -44,9 +46,25 @@ public class GmItemConfig {
     public UserItemGrantClient userItemGrantClient(GmItemProperties properties) {
         GmItemProperties.Peer peer = properties == null ? null : properties.peer();
         if (peer == null || peer.host() == null || peer.host().isBlank()) {
-            return (commandId, userId, reason, operator, items) -> {
-                throw new UserItemUnavailableException(UserItemUnavailableException.REASON_NOT_CONFIGURED,
-                        "本进程未配置游戏服地址（gm.item.peer.host），无法发放物品", null);
+            return new UserItemGrantClient() {
+                @Override
+                public GmItemGrantView grant(String commandId, long userId, String reason,
+                                             String operator, List<GmItemCommand.Row> items) {
+                    throw notConfigured();
+                }
+
+                @Override
+                public GmItemGrantView grant(String commandId, long userId, String reason,
+                                             String operator, List<GmItemCommand.Row> items,
+                                             com.zyd.game.rpc.useritem.ItemGrantConfirmation confirmation) {
+                    throw notConfigured();
+                }
+
+                private UserItemUnavailableException notConfigured() {
+                    return new UserItemUnavailableException(
+                            UserItemUnavailableException.REASON_NOT_CONFIGURED,
+                            "本进程未配置游戏服地址（gm.item.peer.host），无法发放物品", null);
+                }
             };
         }
         return new PeerUserItemClient(peer.host().trim(), requirePort(peer), deadlineOf(peer), peer.token());

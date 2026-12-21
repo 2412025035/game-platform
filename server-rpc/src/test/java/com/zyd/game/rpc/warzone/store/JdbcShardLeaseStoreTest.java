@@ -228,8 +228,8 @@ public class JdbcShardLeaseStoreTest {
         assertFalse("原主在交接期不许继续续租", draining.granted());
         assertEquals(LeaseDirective.DRAIN, draining.directive());
 
-        assertEquals(Optional.empty(), leases.completeHandoff(key, 99L, NOW, TTL));
-        ShardLease handedOff = leases.completeHandoff(key, 1L, NOW, TTL).orElseThrow();
+        assertEquals(Optional.empty(), leases.completeHandoff(key, 99L, NOW, TTL, ""));
+        ShardLease handedOff = leases.completeHandoff(key, 1L, NOW, TTL, "").orElseThrow();
         assertEquals(second, handedOff.ownerNodeId());
         assertEquals(2L, handedOff.ownerEpoch());
         assertEquals(LeaseState.ACTIVE, handedOff.state());

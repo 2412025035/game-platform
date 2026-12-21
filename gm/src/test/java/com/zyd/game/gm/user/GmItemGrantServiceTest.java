@@ -221,7 +221,7 @@ class GmItemGrantServiceTest {
         service.submit("alice", 7L, "GM_GRANT", oneRow());
         String digest = store.rows.get("cmd-1").payloadDigest();
         approvals.insertFinal(new GmItemApproval(0L, "cmd-1", GmItemApproval.Decision.APPROVED, "cmd-1",
-                "bob", digest, "rule 1", "ok", now.get(), now.get()));
+                "bob", digest, "rule 1", null, "ok", null, now.get(), now.get()));
 
         GmItemCommand committed = service.dispatch("cmd-1");
 
@@ -238,7 +238,7 @@ class GmItemGrantServiceTest {
         // 另一个载荷的批准摘要（例如批准的是 1 个，后来改成 500）。
         String otherDigest = GmItemCommand.digestOf(7L, "GM_GRANT", List.of(row("currency", 1, 1)));
         approvals.insertFinal(new GmItemApproval(0L, "cmd-1", GmItemApproval.Decision.APPROVED, "cmd-1",
-                "bob", otherDigest, "rule 1", "ok", now.get(), now.get()));
+                "bob", otherDigest, "rule 1", null, "ok", null, now.get(), now.get()));
 
         GmApprovalException error = assertThrows(GmApprovalException.class, () -> service.dispatch("cmd-1"));
 
@@ -254,7 +254,7 @@ class GmItemGrantServiceTest {
         service.submit("alice", 7L, "GM_GRANT", oneRow());
         String digest = store.rows.get("cmd-1").payloadDigest();
         approvals.insertFinal(new GmItemApproval(0L, "cmd-1", GmItemApproval.Decision.DENIED, "cmd-1",
-                "bob", digest, "rule 1", "不行", now.get(), now.get()));
+                "bob", digest, "rule 1", null, "不行", null, now.get(), now.get()));
 
         GmApprovalException error = assertThrows(GmApprovalException.class, () -> service.dispatch("cmd-1"));
 

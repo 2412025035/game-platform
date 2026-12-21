@@ -130,6 +130,15 @@
         </dependency>
 
         <!--
+          斗地主规则引擎（自有）：纯计算层，游戏服、GM 回放与压测共用同一套牌型 / 计分规则。
+          房间插件（module.doudizhu）直接用它，所以显式声明，不靠传递。
+        -->
+        <dependency>
+            <groupId>com.zyd.game</groupId>
+            <artifactId>doudizhu</artifactId>
+        </dependency>
+
+        <!--
           数据访问层（自有）：`ConfigCaches` 直接用它（`Jdbc` + `DriverManagerDataSource`）
           给 `misc.config` 的 `JdbcConfigRowSource` 提供数据来源；`db.runtime.DbManager` 用它建池；
           `redis` 包用它拿节点表与命令。

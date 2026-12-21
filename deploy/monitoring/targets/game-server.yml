@@ -1,0 +1,12 @@
+# 主服抓取目标（file_sd，Prometheus 自动重读）。
+#
+# 每个元素 = 一台主服的指标端点。加一台就加一行，存盘后 30 秒内生效。
+# Windows/macOS 的 Docker Desktop 用 host.docker.internal 访问宿主机；
+# Linux 依赖 compose 里的 extra_hosts（host.docker.internal:host-gateway）。
+# 直接跑在宿主机上的 Prometheus 则写 127.0.0.1:9100 或内网 IP。
+#
+# 每台主服必须开自己的指标端口（同一台机器多开时端口不能重复）。
+- targets: ["host.docker.internal:9100"]
+  labels:
+    env: dev
+    zone: dev-1

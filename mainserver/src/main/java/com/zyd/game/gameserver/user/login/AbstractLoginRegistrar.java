@@ -111,6 +111,12 @@ public abstract class AbstractLoginRegistrar implements LoginRegisterPlan {
         }
         // 获取userId
         final long userId = userLoginParam.getUserId();
+        // 风控准入：拒绝镜像（u / i）或封禁档（L6）。网关已严格准入，这里是第二道；
+        // 存储故障时放行（见 RiskLoginGate），恢复后由 RiskKickJob 补踢。
+        if (com.zyd.game.gameserver.risk.RiskLoginGate.denied(zone, userId, session.getIP())) {
+            MainLogger.userLog.warn("<AbstractLoginRegistrar> 风控拒绝登录 userId={} ip={}", userId, session.getIP());
+            return LoginRegisterPlan.Validation.failed(UserResultConst.CAN_NOT_LOGIN, UserConstTextIdHelper.CAN_NOT_LOGIN);
+        }
         //判断是否登录受限
         if (loginLimit(userId, session.getIP())) {
             return LoginRegisterPlan.Validation.failed(UserResultConst.ZONE_IS_CLOSING, UserConstTextIdHelper.LOGIN_PROMPT_ZONE_IS_CLOSING);

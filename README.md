@@ -5,8 +5,8 @@
 覆盖 Actor 运行时、网络引擎、动态协议、服务器间 RPC、数据访问、游戏服基础架构、
 登录网关、独立跨服宿主，以及配置与协议工具链、压测工具和 GM 管理端。
 
-根 POM 聚合 20 个顶层模块（其中 `tools` 是工具聚合 POM），`tools` 下另有 3 个工具模块，
-共 23 个被聚合模块（不含根 POM 自身）。`gm` 与 `loginserver` 使用 Spring Boot 父 POM，
+根 POM 聚合 23 个顶层模块（其中 `tools` 与 `games` 是聚合 POM），`tools` 下另有 3 个工具模块、
+`games` 下另有 1 个玩法规则模块，共 27 个被聚合模块（不含根 POM 自身）。`gm` 与 `loginserver` 使用 Spring Boot 父 POM，
 但同样纳入聚合构建。
 项目只依赖许可证明确的公开第三方库，不依赖私有仓库构件；Luban、`protoc` 等外部工具
 只在重新生成配置或协议产物时需要。
@@ -60,9 +60,11 @@
 | `tools/config-export` | 导表与运营参数工具：驱动 Luban、生成清单、本地 config-studio 页面、参数快照与发布 SQL；不进服务端运行时 |
 | `tools/sql-console` | 本机离线 SQL 控制台：执行 SQL、查看结果、导出 CSV，并复用 `ops-toolkit` 的批量 DDL 发现与执行逻辑 |
 | `tools/proto-gen` | 协议产物生成与校验：由 `.proto` 注释标签生成描述符集和 cmd 映射，提供命令行与本地页面 |
+| `games/doudizhu` | 斗地主规则层（纯计算）：牌、牌型识别与比较、合法出牌、叫分与计分；零第三方依赖，游戏服与跨服房间共用 |
 | `ops-toolkit` | 随发布件交付的人工运维工具：开服/删档重建、资源库初始化、探针、批量 DDL、邮件 outbox 投递、放置与协议验证 |
 | `protobuf-support` | 描述符池、cmd 映射、动态 protobuf 消息与 JSON 载荷 |
 | `misc` | 跨进程共享的领域契约：区服目录、合服单元、战区规则与快照、配置缓存、时间参数、Redis key、物品/邮件共享模型 |
+| `risk` | 风控规则与信号（纯计算 + 存储契约）：档位、证据合并、拒绝键、快照；游戏服、登录网关与 GM 共用 |
 | `rpc-core` | gRPC 传输底座：描述符加载、服务与通道、拦截器、超时控制；不含业务消息 |
 | `server-rpc` | 服务器间契约与实现：通用 Peer 互调、账号/用户/实名、战区查询发布、跨服路由与存储 |
 | `crossserver` | 独立跨服进程宿主：租约与分片装载、归属/代次/版本校验、多期共存、交接排空、实时/邮件/通知回源通道 |
@@ -74,12 +76,17 @@
 | `engine-demo` | 示例扩展和可独立启动的引擎入口 `RunEngine` |
 | `mainserver` | 游戏服组合根：配置、调度、监控、DAO、Redis、ID、在线用户、区服放置，以及用户、物品、邮件和 Peer 等通用服务 |
 | `loginserver` | 登录网关（Spring Boot 4.2 独立进程）：渠道鉴权、选服、实名、会话票据与 Redis 位置写入；不依赖 `mainserver`，不直连玩家分片库 |
+| `paymentserver` | 支付回调入口（独立进程）：收回调、验签、幂等落账、投递发货与对账 |
 | `windowbench` | 独立压测交付件：承载量、Actor 窗口、引擎基准与 fleet 模式 |
 | `gm` | GM 管理端后端：认证授权、审计、物品/邮件/配置/战区等 API；不直接写玩家物品库 |
 | `gm-web` | GM 前端：Vue + Element Plus 静态站点；`frontend/` 为源码，`dist/` 为随仓库提交的构建产物 |
 
-`tools/` 只聚合**离线工具**；`ops-toolkit` 虽也是工具，但随生产发布件交付并由人工执行，因此与
+`tools/` 只聚合**离线工具**；`games/` 聚合**玩法规则模块**（每个游戏一个纯计算 jar，
+零第三方依赖，与部署位置无关）。`ops-toolkit` 虽也是工具，但随生产发布件交付并由人工执行，因此与
 `mainserver` 同级。`windowbench` 是独立压测交付件，也保留在顶层。
+
+`games/` 是 Maven 聚合，子模块的 parent 仍直接指向根 POM（与 `tools/` 同一约定）：
+`-pl games` 只选择聚合 POM，不会展开子模块，单独构建规则层用 `-pl games/doudizhu`。
 
 `proto/` 是自有 `.proto` 的唯一出处；`db/schema/` 是本仓库建库、建表和本地初始化脚本的集中位置，
 `db/history/` 保存退役脚本；`export/luban/` 是当前内容表工程，生成物位于 `common_conf/server/`。
@@ -160,27 +167,27 @@ bash / Git Bash 下将 classpath 分隔符改为 `:`，并使用 `$(cat cp.txt)`
 
 ### 启动独立引擎示例
 
-先构建 `engine-demo` 及其依赖并取得 classpath：
+```powershell
+.\scripts\dev-run.bat engine-demo     # Linux / Git Bash：./scripts/dev-run.sh engine-demo
+```
+
+脚本编译 `engine-demo` 及其依赖，并把仓库内的引擎配置（`classpath:config/`，即 `engine`
+模块自带的 5 个默认 yaml）和 `proto/` 路径显式传给 `RunEngine`。`RunEngine` 自己也有一组
+同样的开发默认值，所以手工 `java` 启动时这 4 个 `-D` 可以省略（显式 `-D` 永远优先）：
 
 ```bash
-mvn -q -pl engine-demo -am install -DskipTests
 cd engine-demo
+mvn -q -pl engine-demo -am install -DskipTests
 mvn -q dependency:build-classpath -Dmdep.outputFile=cp.txt
+java -cp "target/classes;$(Get-Content cp.txt -Raw)" com.zyd.game.engine.demo.RunEngine
 ```
 
-然后传入外部配置目录启动 `com.zyd.game.engine.demo.RunEngine`：
+`--metrics`（注册样例指标）、`--seconds=<n>`（到点自行关闭）跟在目标名之后，
+例如 `.\scripts\dev-run.bat engine-demo --metrics --seconds=30`。
 
-```bash
-java -Dcom.zyd.game.engine.configPath=/path/to/config \
-     -Dcom.zyd.game.engine.workspaceConfigPath=/path/to/config/workspace.yaml \
-     -Dcom.zyd.game.engine.protoDescSetPath=/path/to/proto \
-     -Dcom.zyd.game.engine.protoMappingPath=/path/to/proto \
-     -cp "target/classes:$(cat cp.txt)" \
-     com.zyd.game.engine.demo.RunEngine
-```
-
-Windows PowerShell 使用反引号续行、分号分隔 classpath，并用 `$(Get-Content cp.txt -Raw)`
-读取依赖路径。自有协议可将两个 proto 属性直接指向仓库的 `proto/` 根（目录会递归扫描）；
+默认配置指向 `classpath:config/`；要读外部配置目录时显式传
+`-Dcom.zyd.game.engine.configPath=<目录>`（`workspaceConfigPath` 同理）。
+自有协议可将两个 proto 属性直接指向仓库的 `proto/` 根（目录会递归扫描）；
 外部部署通常分别指向 `proto_desc_set/` 与 `proto_mapping/`。
 
 引擎只使用 SLF4J 门面，运行方必须提供日志绑定；`engine-demo` 已自带 Log4j2 绑定。
@@ -210,6 +217,8 @@ Windows PowerShell 使用反引号续行、分号分隔 classpath，并用 `$(Ge
   完整启动仍需要可用的资源库、Redis、业务库表。
 - `crossserver`：未给 `--config` 时读当前目录的 `config/crossserver.properties`，
   例如 `.\scripts\dev-run.bat crossserver --config=crossserver\src\main\dist\config\crossserver.properties`。
+- `engine-demo`：零参数即可起（脚本传入仓库内配置与 `proto/`；`RunEngine` 自身也有一组
+  同样的开发默认值），见下一节。
 - `loginserver` / `gm`：Spring Boot 进程，参数即 Spring 配置（例如 GM 的操作员表必须给，
   否则拒绝启动；见 [gm/README.md](gm/README.md)）。
 
@@ -309,6 +318,7 @@ mvn -pl tools/config-export -am package
 | [docs/plans/todo/login-gateway-plan.md](docs/plans/todo/login-gateway-plan.md) | 登录 HTTP 契约、会话/票据、RPC v2、配置与已知限制 |
 | [crossserver/README.md](crossserver/README.md) | 跨服宿主配置、玩法接入、租约交接与回源通道 |
 | [gm/README.md](gm/README.md) / [gm-web/README.md](gm-web/README.md) | GM 后端功能边界、部署与前端构建方式 |
+| [client/README.md](client/README.md) | 斗地主 H5 客户端（Vue 3 + PixiJS）：协议 SDK、同构规则包、牌桌渲染与本地运行方式 |
 
 模块自身的 `README.md`、`docs/`、`copilot-instructions.md` 和源码 Javadoc 记录实现细节与约束。
 

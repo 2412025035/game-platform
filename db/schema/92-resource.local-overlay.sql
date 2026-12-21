@@ -52,9 +52,15 @@ INSERT INTO `resourceconf` (`ConfType`, `ConfScopes`, `AppScopes`, `ConfKey`, `C
   ('dbGroup', 'account', '%', 'availableIdRanges', '1-999999', '本地测试 id 都在这段里'),
   ('dbGroup', 'userlog', '%', 'dbGroupClassName',
    'com.zyd.game.gameserver.db.runtime.IdSegmentHashDbGroup', '生产契约；本地参数同 user 组'),
-  ('dbGroup', 'userlog', '%', 'segmentedStep', '1000000', '每段 100 万个 id'),
+  -- userlog 不能用 user 组那套参数：分片键是**按区号编码的玩家 id**
+  -- （originZoneId * 10_000_000 + seq，18 服从 180000001 起），远超 1-999999 的区段，
+  -- 若照抄 user 组，本地 18 服的玩家日志会因「分片键不在可用区段内」被整条丢弃。
+  -- 本地只有一个库 userlog_0_0，所以把分段拉大到覆盖全部合法 id：
+  -- index = id / segmentedStep = 0、hash = id % segmentedStep % 1 = 0，恒落 userlog_0_0。
+  ('dbGroup', 'userlog', '%', 'segmentedStep', '1000000000', '本地单库：所有 id 都归到分段 0'),
   ('dbGroup', 'userlog', '%', 'hashDivisor', '1', '本地只有一个库 → hash 恒为 0'),
-  ('dbGroup', 'userlog', '%', 'availableIdRanges', '1-999999', '本地测试 id 都在这段里'),
+  ('dbGroup', 'userlog', '%', 'availableIdRanges', '1-999999999',
+   '覆盖 zone*1e7+seq 的玩家 id（最大区号 9 亿时仍小于 1e10）'),
   ('dbGroup', 'zone', '%', 'dbGroupClassName',
    'com.zyd.game.gameserver.db.runtime.IdSingleDbGroup', '生产契约；库名 zone_0 → index=0'),
   ('dbGroup', 'zonelog', '%', 'dbGroupClassName',

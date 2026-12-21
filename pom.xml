@@ -139,6 +139,12 @@
              游戏服 / GM / 跨服 / 战斗服共用；它依赖数据层（配置缓存与对象存储要读写表），
              但**不认识** engine / actor / mainserver。 -->
         <module>misc</module>
+        <!-- games：玩法聚合（每个游戏一个纯规则模块）。
+             根 pom 只登记这一个聚合器，新增玩法时只在 games/pom.xml 里加一行。
+             规则层与部署位置无关：游戏服、跨服房间、客户端同构、GM 复盘共用同一份语义。
+             依赖方向：games/* 不依赖 misc / risk / engine，排在 misc 前后皆可；
+             这里放在 misc 之后只是「公共能力在前、玩法在后」的阅读顺序。 -->
+        <module>games</module>
         <!-- risk：风控共享策略层（纯计算：档位、指令分类、限频规则、评分规则、快照编解码、指纹规范化）。
              登录网关 / 游戏服 / 独立风控服务共用，语义只有一份；无 IO、无存储、无引擎依赖。
              它只依赖 JDK，放在 misc 之后、mainserver 之前即可。 -->
@@ -356,6 +362,10 @@
                 <version>${project.version}</version>
             </dependency>
             <dependency>
+                <groupId>com.zyd.game</groupId>
+                <artifactId>doudizhu</artifactId>
+                <version>${project.version}</version>
+            </dependency>            <dependency>
                 <groupId>com.zyd.game</groupId>
                 <artifactId>risk</artifactId>
                 <version>${project.version}</version>

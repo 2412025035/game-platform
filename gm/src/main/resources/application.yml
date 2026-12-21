@@ -144,6 +144,33 @@ gm:
       token: ${GM_CONFIG_TABLES_APPLY_TOKEN:}
       deadline-ms: ${GM_CONFIG_TABLES_APPLY_DEADLINE_MS:2000}
 
+  # 风控审核台（risk_review / risk_action / risk_whitelist / risk_login_deny）。
+  # **默认关闭**：关着时 /api/gm/risk/** 全部 404。启用需要 platform_gm 连接（复用审计库的池）。
+  # environment：白名单只在这个环境名生效；生产部署必须显式配成自己的环境名。
+  # deny-mirror：登录拒绝要下发给 loginserver 时配置（指向会话 Redis）；不配则只能写库。
+  # max-deny-hours / max-whitelist-hours：单次时长上限，防「临时」变永久。
+  risk:
+    enabled: ${GM_RISK_ENABLED:false}
+    environment: ${GM_RISK_ENVIRONMENT:local}
+    # 产品短名：信号键前缀 rs:<product>:sig:...，必须与写入方（游戏服 / 登录服）一致。
+    product: ${GM_RISK_PRODUCT:default}
+    # 每款游戏的策略文件（阈值 / 信任 / 手机端参数）；空 = 内置默认。
+    policy-file: ${GM_RISK_POLICY_FILE:}
+    deny-mirror:
+      host: ${GM_RISK_DENY_MIRROR_HOST:}
+      port: ${GM_RISK_DENY_MIRROR_PORT:6379}
+    max-deny-hours: ${GM_RISK_MAX_DENY_HOURS:720}
+    max-whitelist-hours: ${GM_RISK_MAX_WHITELIST_HOURS:720}
+    # 决策面（自动入队）：默认关闭。开启后周期取证据 → 规则评分 →
+    # L5 写审核队列、L1..L4 写观察流水；同一结论在 cooldown-minutes 内只落一次。
+    # period-seconds 允许 10..3600，越界回落 20。
+    decision-plane:
+      enabled: ${GM_RISK_DECISION_PLANE_ENABLED:false}
+      period-seconds: ${GM_RISK_DECISION_PLANE_PERIOD_SECONDS:20}
+      cooldown-minutes: ${GM_RISK_DECISION_PLANE_COOLDOWN_MINUTES:30}
+      # 快照分组：发布到 risk:snapshot:{group}，游戏服按同名分组轮询。
+      snapshot-group: ${GM_RISK_DECISION_PLANE_SNAPSHOT_GROUP:default}
+
 management:
   endpoints:
     web:

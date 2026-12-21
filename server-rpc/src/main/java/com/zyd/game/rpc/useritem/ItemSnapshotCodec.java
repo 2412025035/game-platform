@@ -24,9 +24,8 @@ import com.zyd.game.rpc.peer.contract.PeerMethodCodec;
  *        [byte userExistsPresent][byte userExists]
  *        [int rowCount][每行: int typeLen][type UTF-8][int defineId][long amount]
  * </pre>
- * presence = 0 表示 null，后面不带值；= 1 表示有值。编码始终用 v2；解码同时接受 v1，
- * 把 v1 没有的字段还原为 null，因此新 GM 可以读旧游戏服，旧 GM 仍不能读 v2 应答
- * （滚动发布时先升 GM，再升游戏服）。
+ * presence = 0 表示 null，后面不带值；= 1 表示有值。编码与解码都只用 v2：
+ * 应答字段变化后 v1 已不再被接受（新旧两端必须同批上线）。
  *
  * <p><b>种类的写法</b>：用 {@link ItemType#storageName()} 的字符串，而不是枚举序号。
  * 序号会随枚举重排静默改变含义（把货币读成道具），而字符串要么匹配、要么在解码期报错。
@@ -39,17 +38,11 @@ import com.zyd.game.rpc.peer.contract.PeerMethodCodec;
  */
 public final class ItemSnapshotCodec implements PeerMethodCodec {
 
-    /** 兼容旧引用：当前应答版本。 */
-    public static final byte VERSION = 2;
-
     /** 请求体没有变化，仍是版本 1。 */
     public static final byte REQUEST_VERSION = 1;
 
     /** 应答增加 revision / online / userExists，版本升到 2。 */
     public static final byte REPLY_VERSION = 2;
-
-    /** 旧应答没有扩展字段；仅解码兼容，不再编码。 */
-    private static final byte LEGACY_REPLY_VERSION = 1;
 
     /** {@code source} 的 UTF-8 字节上限。 */
     private static final int MAX_SOURCE_BYTES = 32;
@@ -130,25 +123,18 @@ public final class ItemSnapshotCodec implements PeerMethodCodec {
         }
         try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(payload))) {
             int version = in.readUnsignedByte();
-            if (version != REPLY_VERSION && version != LEGACY_REPLY_VERSION) {
+            if (version != REPLY_VERSION) {
                 throw new IllegalArgumentException("snapshot 应答版本不支持：" + version
-                        + "（本端接受 " + LEGACY_REPLY_VERSION + "/" + REPLY_VERSION
-                        + "；两端版本不一致？）");
+                        + "（本端期望 " + REPLY_VERSION + "；两端版本不一致？）");
             }
             long userId = in.readLong();
             long readAtMs = in.readLong();
             String source = readString(in, MAX_SOURCE_BYTES, "source");
-            Long revision = null;
-            String revisionScope = null;
-            Boolean online = null;
-            Boolean userExists = null;
-            if (version >= REPLY_VERSION) {
-                revision = readNullableLong(in);
-                revisionScope = emptyToNull(
-                        readString(in, MAX_SOURCE_BYTES, "revisionScope"));
-                online = readNullableBoolean(in, "online");
-                userExists = readNullableBoolean(in, "userExists");
-            }
+            Long revision = readNullableLong(in);
+            String revisionScope = emptyToNull(
+                    readString(in, MAX_SOURCE_BYTES, "revisionScope"));
+            Boolean online = readNullableBoolean(in, "online");
+            Boolean userExists = readNullableBoolean(in, "userExists");
             int rowCount = in.readInt();
             if (rowCount < 0 || rowCount > ItemSnapshotReply.MAX_ROWS) {
                 throw new IllegalArgumentException("快照行数非法：" + rowCount

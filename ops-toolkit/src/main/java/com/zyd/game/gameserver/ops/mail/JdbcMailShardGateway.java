@@ -121,7 +121,7 @@ final class JdbcMailShardGateway implements MailShardGateway {
                 row.userId(), mailId, row.outboxId(), row.type().name(), row.title(), row.body(),
                 MailAttachments.format(row.attachments()), row.operator(), row.reason(),
                 row.createdAtMs(), row.expireAtMs(),
-                MailIds.legacyClaimCommandId(row.userId(), mailId));
+                MailIds.claimCommandId(row.userId(), mailId));
         return affected > 0;
     }
 

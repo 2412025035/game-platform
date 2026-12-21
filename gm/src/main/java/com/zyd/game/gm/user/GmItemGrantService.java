@@ -131,7 +131,7 @@ public final class GmItemGrantService {
             // 待审批：写证据后停在这里，不派发。派发门禁（dispatch）会再检查一次。
             approvalStore.insertPending(new GmItemApproval(0L, command.commandId(),
                     GmItemApproval.Decision.PENDING, null, null, command.payloadDigest(),
-                    decision.ruleSnapshot(), null, null, nowMs, null));
+                    decision.ruleSnapshot(), null, null, null, nowMs, null));
             return command;
         }
         return dispatch(command.commandId());

@@ -143,6 +143,22 @@ public class CmdRequestDispatcher {
 		return true;
 	}
 
+	/**
+	 * 已注册的监听器实例（只读视图）。
+	 *
+	 * <p>给「启动期需要按监听器建立索引」的业务用（例如风控的指令分类表）：
+	 * 它只读，不改变分发行为。视图不可变；只反映调用时的状态（注册只应在启动期发生）。
+	 */
+	public java.util.Collection<Object> listenerInstances() {
+		java.util.List<Object> instances = new java.util.ArrayList<>();
+		for (CmdRequestListener listener : cmd_CmdRequestListener.values()) {
+			if (listener instanceof com.zyd.game.engine.api.extension.request.pb.CmdPbRequestListener pb) {
+				instances.add(pb.listenerInstance());
+			}
+		}
+		return java.util.Collections.unmodifiableList(instances);
+	}
+
 	public void dispatch(CmdRequest request, Session recipient, int inByteNum) {
 		Object cmd = request.getCmd();
 		// 守卫在查表之前：它要能拦下「不存在的 cmd」以外的策略性拒绝（风控/封禁），

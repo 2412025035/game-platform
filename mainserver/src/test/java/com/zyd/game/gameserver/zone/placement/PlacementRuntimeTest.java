@@ -85,7 +85,7 @@ public class PlacementRuntimeTest {
     public void refreshSuccessReplacesSnapshotAndCounts() {
         FakeSource source = new FakeSource();
         source.next.set(snapshot(T0, unit(70, 1, PlacementState.ACTIVE)));
-        runtime = new PlacementRuntime(source, 60_000L, 1, () -> T0, message -> { });
+        runtime = new PlacementRuntime(source, 60_000L, 1, () -> T0, (line, abnormal) -> { });
 
         runtime.refreshNow();
 
@@ -99,7 +99,7 @@ public class PlacementRuntimeTest {
     public void refreshFailureKeepsPreviousSnapshot() {
         FakeSource source = new FakeSource();
         source.next.set(snapshot(T0, unit(70, 1, PlacementState.ACTIVE)));
-        runtime = new PlacementRuntime(source, 60_000L, 1, () -> T0, message -> { });
+        runtime = new PlacementRuntime(source, 60_000L, 1, () -> T0, (line, abnormal) -> { });
         runtime.refreshNow();
         PlacementSnapshot previous = runtime.snapshot();
 
@@ -117,7 +117,7 @@ public class PlacementRuntimeTest {
         FakeSource source = new FakeSource();
         source.next.set(snapshot(T0, unit(70, 1, PlacementState.ACTIVE)));
         AtomicLong clock = new AtomicLong(T0);
-        runtime = new PlacementRuntime(source, 60_000L, 1, clock::get, message -> { });
+        runtime = new PlacementRuntime(source, 60_000L, 1, clock::get, (line, abnormal) -> { });
         runtime.refreshNow();
 
         clock.set(T0 + 1_500L);
@@ -131,7 +131,7 @@ public class PlacementRuntimeTest {
                 unit(70, 1, PlacementState.ACTIVE),
                 unit(71, 1, PlacementState.DRAINING),
                 unit(72, 2, PlacementState.ACTIVE)));
-        runtime = new PlacementRuntime(source, 60_000L, 1, () -> T0, message -> { });
+        runtime = new PlacementRuntime(source, 60_000L, 1, () -> T0, (line, abnormal) -> { });
         runtime.refreshNow();
 
         assertTrue("ACTIVE 且 owner=本机：是持有者", runtime.isOwner(70));
@@ -150,7 +150,7 @@ public class PlacementRuntimeTest {
                 unit(73, 2, PlacementState.ACTIVE),
                 unit(74, 1, PlacementState.FENCED),
                 unit(75, 0, PlacementState.UNKNOWN)));
-        runtime = new PlacementRuntime(source, 60_000L, 1, () -> T0, message -> { });
+        runtime = new PlacementRuntime(source, 60_000L, 1, () -> T0, (line, abnormal) -> { });
         runtime.refreshNow();
 
         assertEquals(PlacementDecision.ALLOW, runtime.decisionOf(70));
@@ -169,7 +169,7 @@ public class PlacementRuntimeTest {
     public void localFenceBlocksWritesUntilSnapshotCatchesUp() {
         FakeSource source = new FakeSource();
         source.next.set(snapshot(T0, unit(70, 1, PlacementState.ACTIVE)));
-        runtime = new PlacementRuntime(source, 60_000L, 1, () -> T0, message -> { });
+        runtime = new PlacementRuntime(source, 60_000L, 1, () -> T0, (line, abnormal) -> { });
         runtime.refreshNow();
         assertEquals("交接前：本机持有，放行", PlacementDecision.ALLOW, runtime.decisionOf(70));
 
@@ -190,7 +190,7 @@ public class PlacementRuntimeTest {
     public void localFenceReleasesWhenSnapshotShowsNewOwner() {
         FakeSource source = new FakeSource();
         source.next.set(snapshot(T0, unit(70, 1, PlacementState.ACTIVE)));
-        runtime = new PlacementRuntime(source, 60_000L, 1, () -> T0, message -> { });
+        runtime = new PlacementRuntime(source, 60_000L, 1, () -> T0, (line, abnormal) -> { });
         runtime.refreshNow();
         runtime.fenceLocally(70, 1, 1L);
 
@@ -207,7 +207,7 @@ public class PlacementRuntimeTest {
     public void localFenceReleasesOnlyOnHigherEpochFromTheSameOwner() {
         FakeSource source = new FakeSource();
         source.next.set(snapshot(T0, unit(70, 1, PlacementState.ACTIVE)));
-        runtime = new PlacementRuntime(source, 60_000L, 1, () -> T0, message -> { });
+        runtime = new PlacementRuntime(source, 60_000L, 1, () -> T0, (line, abnormal) -> { });
         runtime.refreshNow();
         runtime.fenceLocally(70, 1, 1L);
 
@@ -234,7 +234,7 @@ public class PlacementRuntimeTest {
             }
         };
         source.next.set(snapshot(T0, unit(70, 1, PlacementState.ACTIVE)));
-        runtime = new PlacementRuntime(source, 10L, 1, () -> T0, message -> { });
+        runtime = new PlacementRuntime(source, 10L, 1, () -> T0, (line, abnormal) -> { });
 
         runtime.start();
         runtime.start();
@@ -249,7 +249,7 @@ public class PlacementRuntimeTest {
     public void installRejectsDuplicateAndUninstallIsIdempotent() {
         FakeSource source = new FakeSource();
         source.next.set(snapshot(T0, unit(70, 1, PlacementState.ACTIVE)));
-        runtime = new PlacementRuntime(source, 60_000L, 1, () -> T0, message -> { });
+        runtime = new PlacementRuntime(source, 60_000L, 1, () -> T0, (line, abnormal) -> { });
 
         PlacementRuntime.install(runtime);
         try {

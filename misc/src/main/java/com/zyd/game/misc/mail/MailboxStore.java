@@ -22,8 +22,7 @@ import java.util.Optional;
  * <ul>
  *   <li><b>{@code userId} 是分片键</b>：生产部署按收件人落 {@code user_z<originZoneId>}，
  *       不同用户可能在不同物理库；</li>
- *   <li><b>禁止不带 {@code userId} 的方法</b>：那种方法只能广播扫全库。旧签名保留为
- *       {@code @Deprecated} 并由分片实现直接抛 {@link UnsupportedOperationException}；</li>
+ *       <li><b>禁止不带 {@code userId} 的方法</b>：那种方法只能广播扫全库；</li>
  *   <li><b>排障</b>：分片实现（游戏服的 {@code ShardedMailboxStore}）会给每条 SQL 打上目标标记，
  *       DEBUG 日志形如 {@code <shard user_z7.user_mail> update INSERT ...}；
  *       需要主动问时用它的 {@code targetOf(long)}。</li>
@@ -82,16 +81,6 @@ public interface MailboxStore {
     int countUnclaimed(long userId, long nowMs);
 
     /**
-     * 按身份查一封（<b>已废弃</b>）。
-     *
-     * @deprecated {@code MailId} 只在用户内唯一（主键 {@code (UserId, MailId)}），
-     *             单参数版本无法确定是哪个人 —— 所有实现都直接抛
-     *             {@link UnsupportedOperationException}。用 {@link #find(long, long)}。
-     */
-    @Deprecated
-    Optional<Mail> find(long mailId);
-
-    /**
      * 按 {@code (userId, mailId)} 查一封。
      *
      * <p><b>为什么必须带 {@code userId}</b>：邮件按收件人分片（{@code user_z<originZoneId>}）。
@@ -115,28 +104,16 @@ public interface MailboxStore {
      * 若判断与写入分开，两方都会通过判断、各加一次物品。
      * 条件 UPDATE 让数据库串行化这一步，成功的那一方才去发物品。
      *
+     * <p><b>优先用 {@link #claim(Mail, long)}</b>：这个方法在旧行没有持久化命令身份时会现算
+     * {@code mail:<userId>:<mailId>}，与投递时写入的值一致；但已读出的邮件里可能带着别的稳定身份。
+     *
      * @return {@code true} = 本次领取抢到了（调用方可以发物品）；
      *         {@code false} = 已领过 / 已撤回 / 已过期 / 不存在
      */
     boolean claim(long mailId, long userId, long nowMs);
 
-    /** 用已读出的邮件领取：保留数据库中的稳定 ClaimCommandId，旧行回退旧格式。 */
-    default boolean claim(Mail mail, long nowMs) {
-        return claim(mail.mailId(), mail.userId(), nowMs);
-    }
-
-    /**
-     * 撤回（不带收件人，<b>已废弃</b>）。
-     *
-     * <p>类型层面的「能不能撤回」由 {@link MailType#withdrawable()} 判（GM 侧先查再调）。
-     * 这里只管<b>状态</b>：已领取或已撤回的邮件返回 {@code false}。
-     *
-     * @deprecated {@code MailId} 只在用户内唯一，单参数版本无法确定是哪个人 ——
-     *             所有实现都直接抛 {@link UnsupportedOperationException}。
-     *             用 {@link #withdraw(long, long, long)}。
-     */
-    @Deprecated
-    boolean withdraw(long mailId, long nowMs);
+    /** 用已读出的邮件领取：保留数据库中的稳定 ClaimCommandId（没有时回退到规范格式）。 */
+    boolean claim(Mail mail, long nowMs);
 
     /**
      * 撤回（带收件人，分片安全）：条件 UPDATE（未领取 + 未撤回 + <b>属于该用户</b>）。

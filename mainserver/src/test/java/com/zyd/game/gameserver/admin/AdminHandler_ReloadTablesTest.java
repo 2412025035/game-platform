@@ -49,7 +49,6 @@ public class AdminHandler_ReloadTablesTest {
     public void setUp() {
         originalDir = System.getProperty(ConfigTablesInitial.CONFIG_DIR_PROPERTY);
         System.clearProperty(ConfigTablesInitial.CONFIG_DIR_PROPERTY);
-        System.clearProperty(ConfigTablesInitial.LEGACY_CONFIG_DIR_PROPERTY);
         ConfigTablesRuntime.install(new ConfigTablesInitial(List.of(ItemConfigTables.INSTANCE)));
     }
 
@@ -57,7 +56,6 @@ public class AdminHandler_ReloadTablesTest {
     public void tearDown() {
         ConfigTablesRuntime.uninstall();
         restore(ConfigTablesInitial.CONFIG_DIR_PROPERTY, originalDir);
-        System.clearProperty(ConfigTablesInitial.LEGACY_CONFIG_DIR_PROPERTY);
     }
 
     @Test

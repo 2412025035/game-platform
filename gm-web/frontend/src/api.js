@@ -238,6 +238,65 @@ export const api = {
       body: JSON.stringify({ reason }),
     }),
   approvalRules: () => request("/api/gm/approval-rules"),
+  // 风控审核台（默认关闭：gm.risk.enabled=false 时全部 404）。
+  // 读要 GM_VIEWER，写要 GM_OPERATOR；实体类型短码 a=账号 d=设备 i=IP u=玩家。
+  riskOverview: (recentLimit = 20) => request("/api/gm/risk/overview?recentLimit=" + recentLimit),
+  riskStats: (windowHours = 24) => request("/api/gm/risk/stats?windowHours=" + windowHours),
+  enqueueRiskReview: (body) => request("/api/gm/risk/reviews", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  }),
+  riskReviews: (params = {}) => request("/api/gm/risk/reviews?" + query(params)),
+  decideRiskReview: (reviewId, body) => request(
+    "/api/gm/risk/reviews/" + encodeURIComponent(reviewId) + "/decide",
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) },
+  ),
+  riskAction: (body) => request("/api/gm/risk/actions", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  }),
+  riskActionBatch: (body) => request("/api/gm/risk/actions/batch", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  }),
+  riskHistory: (entityType, entityId, limit = 50) => request(
+    "/api/gm/risk/entities/" + encodeURIComponent(entityType) + "/" + encodeURIComponent(entityId)
+      + "/history?limit=" + limit),
+  riskWhitelist: (limit = 100) => request("/api/gm/risk/whitelist?limit=" + limit),
+  addRiskWhitelist: (body) => request("/api/gm/risk/whitelist", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  }),
+  revokeRiskWhitelist: (whitelistId, reason) => request(
+    "/api/gm/risk/whitelist/" + encodeURIComponent(whitelistId) + "/revoke",
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ reason }) },
+  ),
+  riskDenies: (limit = 100) => request("/api/gm/risk/denies?limit=" + limit),
+  denyRiskLogin: (body) => request("/api/gm/risk/denies", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  }),
+  allowRiskLogin: (body) => request("/api/gm/risk/denies/allow", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  }),
+  // 申诉：玩家对处置的申辩。接受会解除生效中的登录拒绝，驳回只留证据。
+  riskAppeals: (params = {}) => request("/api/gm/risk/appeals?" + query(params)),
+  fileRiskAppeal: (body) => request("/api/gm/risk/appeals", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  }),
+  decideRiskAppeal: (appealId, body) => request(
+    "/api/gm/risk/appeals/" + encodeURIComponent(appealId) + "/decide",
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) },
+  ),
   exportApprovalRules: async () => {
     const response = await fetch(url("/api/gm/approval-rules/export"), { credentials: "include" });
     if (!response.ok) {

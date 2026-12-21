@@ -55,4 +55,20 @@ public class RiskScoringRulesTest {
         org.junit.Assert.assertThrows(IllegalArgumentException.class,
                 () -> new RiskScoringRules.RuleThresholds(10, 5, 20, 1, 1, 1));
     }
+
+    @Test
+    public void sequenceLikenessAddsScoreOnlyWhenHigh() {
+        RiskFacts human = facts(1, 100, 0, 0, 1, 800);
+        assertEquals(0, RiskScoringRules.defaults().score(human, 0.5).score());
+        RiskScore machine = RiskScoringRules.defaults().score(human, 0.95);
+        assertEquals(10, machine.score());
+        assertTrue(machine.reasons().contains("sequenceLikeness"));
+        assertEquals("负数 = 没有特征", 0, RiskScoringRules.defaults().score(human, -1).score());
+    }
+
+    @Test
+    public void sequenceLikenessCanBeDisabled() {
+        RiskScoringRules off = new RiskScoringRules(RiskScoringRules.RuleThresholds.DEFAULT, 1.0);
+        assertEquals(0, off.score(facts(1, 100, 0, 0, 1, 800), 0.99).score());
+    }
 }

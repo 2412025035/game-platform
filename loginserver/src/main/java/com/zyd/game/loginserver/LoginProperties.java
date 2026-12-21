@@ -17,16 +17,43 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * @param zones   区服目录（兜底：配置化的只读目录；配了 {@code resource} 时以资源库为准）
  * @param account 内部契约对端（账号/用户解析）
  * @param resource 资源库（区服目录的真实来源；为空时退回 {@code zones}）
+ * @param product  产品短名（信号键前缀 {@code rs:<product>:sig:...}）；空 = {@code default}
+ * @param mobile   手机端 / 客户端上报参数
  */
 @ConfigurationProperties(prefix = "login")
 public record LoginProperties(Session session, Redis redis, List<Zone> zones, Account account,
-                              Resource resource, RateLimit rateLimit, Channel channel, IpRisk ipRisk) {
+                              Resource resource, RateLimit rateLimit, Channel channel, IpRisk ipRisk,
+                              Challenge challenge, Trust trust, String product, Mobile mobile) {
 
     public LoginProperties {
         zones = zones == null ? List.of() : List.copyOf(zones);
         rateLimit = rateLimit == null ? RateLimit.disabled() : rateLimit;
         channel = channel == null ? Channel.none() : channel;
         ipRisk = ipRisk == null ? IpRisk.disabled() : ipRisk;
+        challenge = challenge == null ? Challenge.disabled() : challenge;
+        trust = trust == null ? Trust.disabled() : trust;
+        mobile = mobile == null ? Mobile.DEFAULT : mobile;
+        product = product == null || product.isBlank()
+                ? com.zyd.game.risk.RiskEntitySignal.DEFAULT_PRODUCT : product.trim();
+    }
+
+    /**
+     * 手机端 / 客户端上报参数。
+     *
+     * <p>手机时钟漂移比桌面大：默认允许 10 分钟的 {@code clientTs} 偏差
+     * （桌面口径是 5 分钟）。它只决定「这条上报值不值得分析」，不参与安全决策。
+     *
+     * @param maxClockSkewMs 客户端时间戳允许的最大偏差（毫秒）
+     */
+    public record Mobile(long maxClockSkewMs) {
+
+        public static final Mobile DEFAULT = new Mobile(10 * 60_000L);
+
+        public Mobile {
+            if (maxClockSkewMs <= 0) {
+                maxClockSkewMs = DEFAULT.maxClockSkewMs;
+            }
+        }
     }
 
     /**
@@ -100,13 +127,6 @@ public record LoginProperties(Session session, Redis redis, List<Zone> zones, Ac
     public record RateLimit(boolean enabled, double permitsPerSecond, int maxClients, boolean trustForwardedFor,
                             int sharedWindowSeconds, long sharedSoftLimit, long sharedHardLimit) {
 
-        /**
-         * 兼容旧配置：不带共享计数。
-         */
-        public RateLimit(boolean enabled, double permitsPerSecond, int maxClients, boolean trustForwardedFor) {
-            this(enabled, permitsPerSecond, maxClients, trustForwardedFor, 0, 0, 0);
-        }
-
         public RateLimit {
             if (enabled && permitsPerSecond <= 0) {
                 throw new IllegalArgumentException("login.rateLimit.permitsPerSecond 必须为正：" + permitsPerSecond);
@@ -131,7 +151,7 @@ public record LoginProperties(Session session, Redis redis, List<Zone> zones, Ac
 
         /** 关闭限流。 */
         public static RateLimit disabled() {
-            return new RateLimit(false, 0, 10_000, false);
+            return new RateLimit(false, 0, 10_000, false, 0, 0, 0);
         }
     }
 
@@ -156,6 +176,103 @@ public record LoginProperties(Session session, Redis redis, List<Zone> zones, Ac
         /** 关闭。 */
         public static IpRisk disabled() {
             return new IpRisk(false, "", Map.of());
+        }
+    }
+
+    /**
+     * 人机校验（工作量证明）配置。
+     *
+     * <p><b>为什么默认关闭</b>：没有客户端实现时开启会让被挑战的玩家卡在登录界面。
+     * 只有在客户端已经会解 PoW 的版本上线后才打开。
+     *
+     * <p><b>难度只升不降</b>：机型档位（{@code low}/{@code mid}/{@code high}）只能把难度
+     * 抬到 {@code difficultyBits} 之上，不能低于它。机型提示来自客户端，天然不可信；
+     * 允许自选更低难度等于让脚本谎报「我是低端机」。
+     *
+     * @param enabled         是否启用
+     * @param difficultyBits  基准难度（前导零比特；{@link com.zyd.game.risk.ProofOfWork#MAX_DIFFICULTY_BITS} 为上限）
+     * @param ttlSeconds      挑战有效期（秒）
+     * @param passedTtlSeconds 通过后免挑战的时长（秒）
+     * @param powDifficultyByClass 机型档位 → 难度（可空；未列出的档位用基准难度）
+     */
+    public record Challenge(boolean enabled, int difficultyBits, int ttlSeconds, int passedTtlSeconds,
+                            Map<String, Integer> powDifficultyByClass) {
+
+        /** 机型档位的合法名字（与 risk-policy 的 mobile 段一致）。 */
+        public static final List<String> DEVICE_CLASSES = List.of("low", "mid", "high");
+
+        public Challenge {
+            if (difficultyBits < 0
+                    || difficultyBits > com.zyd.game.risk.ProofOfWork.MAX_DIFFICULTY_BITS) {
+                throw new IllegalArgumentException(
+                        "login.challenge.difficultyBits 必须在 0.."
+                                + com.zyd.game.risk.ProofOfWork.MAX_DIFFICULTY_BITS + "：" + difficultyBits);
+            }
+            ttlSeconds = ttlSeconds <= 0 ? 300 : ttlSeconds;
+            passedTtlSeconds = passedTtlSeconds <= 0 ? 1800 : passedTtlSeconds;
+            powDifficultyByClass = powDifficultyByClass == null ? Map.of() : Map.copyOf(powDifficultyByClass);
+            for (Map.Entry<String, Integer> entry : powDifficultyByClass.entrySet()) {
+                if (!DEVICE_CLASSES.contains(entry.getKey())) {
+                    throw new IllegalArgumentException("未知机型档位：" + entry.getKey()
+                            + "（允许 " + DEVICE_CLASSES + "）");
+                }
+                if (entry.getValue() == null || entry.getValue() < 0
+                        || entry.getValue() > com.zyd.game.risk.ProofOfWork.MAX_DIFFICULTY_BITS) {
+                    throw new IllegalArgumentException("机型难度越界：" + entry);
+                }
+            }
+        }
+
+        /** 兼容旧配置：没有机型档位表。 */
+        public Challenge(boolean enabled, int difficultyBits, int ttlSeconds, int passedTtlSeconds) {
+            this(enabled, difficultyBits, ttlSeconds, passedTtlSeconds, Map.of());
+        }
+
+        /**
+         * 某机型档位的实际难度：不超过基准难度的档位被抬到基准（只升不降）。
+         *
+         * @param deviceClass 机型档位提示（可空 / 未知 = 基准难度）
+         */
+        public int difficultyFor(String deviceClass) {
+            Integer hint = deviceClass == null ? null : powDifficultyByClass.get(deviceClass);
+            return hint == null ? difficultyBits : Math.max(difficultyBits, hint);
+        }
+
+        /** 关闭。 */
+        public static Challenge disabled() {
+            return new Challenge(false, 0, 300, 1800);
+        }
+    }
+
+    /**
+     * 账号信任分级（基础 / 可信）。
+     *
+     * <p><b>为什么默认关闭</b>：档位一旦被业务用于领奖/入盟/交易门槛，打开前必须先有对应的
+     * 业务侧消费方与降级方案；当前只做登录期评估与返回。
+     *
+     * @param enabled              是否启用
+     * @param minConsecutiveDays   升到可信所需的最少连续登录天数
+     * @param maxAccountsPerDevice 同一设备上允许的账号数上限
+     */
+    public record Trust(boolean enabled, int minConsecutiveDays, long maxAccountsPerDevice) {
+
+        public Trust {
+            if (minConsecutiveDays <= 0) {
+                minConsecutiveDays = 3;
+            }
+            if (maxAccountsPerDevice <= 0) {
+                maxAccountsPerDevice = 3;
+            }
+        }
+
+        /** 关闭。 */
+        public static Trust disabled() {
+            return new Trust(false, 3, 3);
+        }
+
+        /** 对应的纯策略。 */
+        public com.zyd.game.risk.AccountTrustPolicy toPolicy() {
+            return new com.zyd.game.risk.AccountTrustPolicy(minConsecutiveDays, maxAccountsPerDevice);
         }
     }
 

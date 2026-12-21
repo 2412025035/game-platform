@@ -82,6 +82,41 @@ login:
     rangesFile: ${LOGIN_IP_RISK_RANGES_FILE:}
     levels: {}
 
+  # 人机校验（工作量证明）：被限流或 IP 号段命中时下发挑战，客户端解出 nonce 后兑换。
+  # 默认关闭：客户端还不支持解 PoW 时打开会让被挑战的玩家卡在登录界面。
+  challenge:
+    enabled: ${LOGIN_CHALLENGE_ENABLED:false}
+    difficultyBits: ${LOGIN_CHALLENGE_DIFFICULTY_BITS:16}
+    # 机型档位 → 难度（只升不降：低于基准的档位会被抬到基准）。
+    # 机型提示来自客户端，不可信；这里只允许它把难度抬高，不能降低。
+    powDifficultyByClass:
+      low: ${LOGIN_CHALLENGE_BITS_LOW:16}
+      mid: ${LOGIN_CHALLENGE_BITS_MID:18}
+      high: ${LOGIN_CHALLENGE_BITS_HIGH:20}
+    ttlSeconds: ${LOGIN_CHALLENGE_TTL_SECONDS:300}
+    passedTtlSeconds: ${LOGIN_CHALLENGE_PASSED_TTL_SECONDS:1800}
+
+    # 账号信任分级（基础 / 可信）：实名 + 连续登录 + 设备账号数三项同时满足才升到可信。
+  # 默认关闭：打开前业务侧（领奖/入盟/交易）要有消费方与降级方案。
+  trust:
+    enabled: ${LOGIN_TRUST_ENABLED:false}
+    minConsecutiveDays: ${LOGIN_TRUST_MIN_DAYS:3}
+    maxAccountsPerDevice: ${LOGIN_TRUST_MAX_ACCOUNTS_PER_DEVICE:3}
+
+  # 产品短名：风控信号键的前缀 rs:<product>:sig:...。
+  # 多款游戏共用一个 Redis 实例时必须各不相同；本地开发可不配（default）。
+  product: ${LOGIN_PRODUCT:default}
+
+  # 风控准入：登录前读一次档位快照 risk:snapshot:{group} 与拒绝镜像 rs:deny:*。
+  # 分组必须与游戏服轮询的组一致；读取失败会要求一次人机校验，而不是直接放行。
+  risk:
+    snapshot-group: ${LOGIN_RISK_SNAPSHOT_GROUP:default}
+
+  # 手机端 / 客户端上报：手机时钟漂移更大，clientTs 允许 10 分钟偏差（桌面口径 5 分钟）。
+  # 只决定「这条上报值不值得分析」，不参与安全决策。
+  mobile:
+    maxClockSkewMs: ${LOGIN_MOBILE_MAX_SKEW_MS:600000}
+
 management:
   endpoints:
     web:

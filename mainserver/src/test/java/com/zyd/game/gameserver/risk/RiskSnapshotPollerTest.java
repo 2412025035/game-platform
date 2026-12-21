@@ -62,4 +62,19 @@ public class RiskSnapshotPollerTest {
         assertEquals(RiskLevel.L0_NORMAL, RiskRuntime.levelOf(9L));
         assertTrue(RiskRuntime.disabledFeatures().isEmpty());
     }
+
+    @Test
+    public void groupSelectsKey() {
+        assertEquals("risk:snapshot:default", new RiskSnapshotPoller(nodeReturning(null, false)).key());
+        assertEquals("risk:snapshot:zone-a",
+                new RiskSnapshotPoller(nodeReturning(null, false), "zone-a").key());
+    }
+
+    @Test
+    public void entityLevelAppliedFromSnapshot() {
+        new RiskSnapshotPoller(nodeReturning("entity=a:9001:L4_CHALLENGE\n", false)).run();
+
+        assertEquals(RiskLevel.L4_CHALLENGE, RiskRuntime.levelOf("a", "9001"));
+        assertEquals("另一组不受影响", RiskLevel.L0_NORMAL, RiskRuntime.levelOf("a", "9002"));
+    }
 }

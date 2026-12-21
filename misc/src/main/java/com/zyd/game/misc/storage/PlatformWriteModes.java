@@ -125,6 +125,13 @@ public final class PlatformWriteModes {
         immediate("user_mail", "玩家邮箱：跨进程按 id 查、领取标记必须立刻可见");
         immediate("user_mail_seq", "玩家邮箱持久发号：CAS 取号必须立即对其他写者可见");
         immediate("mail_broadcast_state", "全服邮件已读/领取状态：条件更新必须立刻可见");
+        // GM 风控审核台（2026-12-16/19）：都是低频人工操作，必须立刻可见（两个 GM 同时处理
+        // 同一条线索靠条件更新决出唯一赢家）；证据与流水只增不改。
+        immediate("risk_review", "待审线索：处理状态的条件更新必须立刻对其他 GM 可见");
+        immediate("risk_whitelist", "白名单：加了就要在下一次判定生效，撤销同理");
+        immediate("risk_appeal", "玩家申诉：接受/驳回的条件更新必须唯一胜出");
+        immediate("risk_action", "处置流水：只增不改，处置下发前必须已落库");
+        immediate("risk_login_deny", "登录拒绝：loginserver 按镜像立刻拒绝，撤销也必须立刻可见");
     }
 
     private static void immediate(String table, String reason) {

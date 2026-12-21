@@ -1,33 +1,44 @@
-# Alertmanager 最小配置（开发/内网起点）。
+# Alertmanager 配置（开发/内网起点）。
 #
-# 现在没有接真实的通知渠道：告警只会在 Alertmanager 的 UI（http://localhost:9093）里可见。
-# 上线前把 receivers 换成邮件 / 企业微信 / 钉钉 / Slack 等，并按 severity 做路由。
-# 注意：webhook 地址含密钥时用环境变量或外部文件，不要提交进仓库。
+# 当前唯一真实的渠道：邮件 → 2412025035@qq.com。
+# SMTP 凭据不写进仓库，由环境变量提供（compose 已透传，见 docker-compose.yml 的 alertmanager 服务）：
+#   ALERT_SMTP_SMARTHOST   SMTP 服务器，例如 smtp.qq.com:587（QQ 邮箱用 587 + STARTTLS）
+#   ALERT_SMTP_FROM        发件地址（通常与认证账号相同）
+#   ALERT_SMTP_USERNAME    SMTP 账号
+#   ALERT_SMTP_PASSWORD    SMTP 授权码（不是登录密码；QQ 邮箱在设置里生成）
+# 未提供时配置仍然合法，但邮件发不出去（Alertmanager 日志里会报错，UI 里告警仍然可见）。
+#
+# 其它渠道（企业微信 / 钉钉 / Slack）的模板见 alertmanager.webhook.yml.example。
 
 global:
   resolve_timeout: 5m
+  smtp_smarthost: "${ALERT_SMTP_SMARTHOST}"
+  smtp_from: "${ALERT_SMTP_FROM}"
+  smtp_auth_username: "${ALERT_SMTP_USERNAME}"
+  smtp_auth_password: "${ALERT_SMTP_PASSWORD}"
+  smtp_require_tls: true
 
 route:
-  receiver: default
+  receiver: email-ops
   group_by: ["alertname", "instance"]
   group_wait: 30s
   group_interval: 5m
   repeat_interval: 4h
   routes:
     - matchers: ['severity="critical"']
-      receiver: default
+      receiver: email-ops
       repeat_interval: 1h
     - matchers: ['severity="info"']
-      receiver: default
+      receiver: email-ops
       repeat_interval: 24h
 
 receivers:
-  - name: default
-    # 占位：没有通知渠道时留空，告警仍在 UI 中可见。
-    # 接渠道时示例（取消注释并填地址）：
-    # webhook_configs:
-    #   - url: "https://example.invalid/webhook"
-    #     send_resolved: true
+  - name: email-ops
+    email_configs:
+      - to: "2412025035@qq.com"
+        send_resolved: true
+        headers:
+          Subject: '[game-server] {{ .Status | toUpper }} {{ .CommonLabels.alertname }} ({{ .Alerts.Firing | len }} firing)'
 
 inhibit_rules:
   # 进程都抓不到了，就别再报它的派生告警（延迟、积压、JVM）。

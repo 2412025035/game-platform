@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+    由 game-platform/tools/proto-gen 依据 .proto 里的 @req / @req-oneway / @resp / @push
+    注释生成，请勿手改：改协议后重新运行 proto-gen（用法见 game-platform/proto/README.md）。
+-->
+<ProtoMapping>
+  <File file="doudizhu.proto" package="com.zyd.game.gameserver.module.doudizhu">
+    <req cmd="3_0" message="BidReq" desc="叫分上行（score=0 表示不叫）"/>
+    <req cmd="3_1" message="PlayReq" desc="出牌上行"/>
+    <req cmd="3_2" message="PassReq" desc="过牌上行"/>
+    <req cmd="3_3" message="HintReq" desc="提示上行（请求最小可压牌）"/>
+    <resp cmd="3_0" message="BidResp" desc="叫分下行（合法性由 3_200 通知，这里只回执）"/>
+    <resp cmd="3_1" message="PlayResp" desc="出牌下行"/>
+    <resp cmd="3_2" message="PassResp" desc="过牌下行"/>
+    <resp cmd="3_3" message="HintResp" desc="提示下行（由插件在房间线程里回，cards 为空表示只能过）"/>
+    <resp cmd="3_100" message="DealNotify" kind="push" desc="发牌（只含自己的手牌与底牌归属，别人的手牌永远不下发）"/>
+    <resp cmd="3_101" message="TurnNotify" kind="push" desc="轮到谁"/>
+    <resp cmd="3_102" message="PlayedNotify" kind="push" desc="某玩家出牌或过牌"/>
+    <resp cmd="3_103" message="TrusteeNotify" kind="push" desc="托管状态变化"/>
+    <resp cmd="3_200" message="DdzErrorNotify" kind="push" desc="游戏错误（只发给犯错的玩家，不广播、不改变局面）"/>
+  </File>
+</ProtoMapping>

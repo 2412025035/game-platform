@@ -142,8 +142,7 @@ public final class ConfigSnapshotSources {
             }
             return new LazyJdbcSource();
         }
-        if (trim(System.getProperty(ConfigTablesInitial.CONFIG_DIR_PROPERTY)) != null
-                || trim(System.getProperty(ConfigTablesInitial.LEGACY_CONFIG_DIR_PROPERTY)) != null) {
+        if (trim(System.getProperty(ConfigTablesInitial.CONFIG_DIR_PROPERTY)) != null) {
             // 部署方已经用 configDir 指向目录：按文件模式，不动它。
             return null;
         }

@@ -121,6 +121,17 @@ goto collect
 pushd "%SCRIPT_DIR%.." || goto fail3
 set "REPO=%CD%"
 
+rem engine-demo: point the engine at the repo's own config and protocol artifacts.
+rem RunEngine has the same defaults, but the script knows the repo root for sure --
+rem passing them explicitly keeps behavior independent of the current directory.
+rem These are JVM -D args (placed before the main class); user args after the
+rem target name still go to RunEngine itself, so an explicit -D on the java
+rem command line (when invoked by hand) always wins over these.
+set "EXTRA_JAVA_ARGS="
+if /i "%APP%"=="engine-demo" (
+    set "EXTRA_JAVA_ARGS=-Dcom.zyd.game.engine.configPath=classpath:config/ -Dcom.zyd.game.engine.workspaceConfigPath=%REPO%\target\run-engine\workspace.yaml -Dcom.zyd.game.engine.protoDescSetPath=%REPO%\proto -Dcom.zyd.game.engine.protoMappingPath=%REPO%\proto"
+)
+
 if defined JAVA_HOME (
     set "JAVA=%JAVA_HOME%\bin\java.exe"
 ) else (
@@ -161,23 +172,19 @@ if errorlevel 1 (
 
 rem Own module first, then every other compiled module (depth 2 covers
 rem top-level modules and tools\*), so edited classes win over installed jars.
-set "MODULE_CP=%MODULE%\target\classes"
-for /d %%D in (*) do (
-    if /i not "%%D"=="%MODULE%" if exist "%%D\target\classes" set "MODULE_CP=!MODULE_CP!;%%D\target\classes"
-    for /d %%E in ("%%D\*") do (
-        if /i not "%%E"=="%MODULE%" if exist "%%E\target\classes" set "MODULE_CP=!MODULE_CP!;%%E\target\classes"
-    )
-)
-rem set /p truncates at 1023 characters, and the dependency list is longer
-rem (mainserver's is several KB), so splice the file in with for /f instead:
-rem it reads line by line, and a classpath file is a single line.
-set "DEPS="
-for /f "usebackq delims=" %%L in ("%CP_FILE%") do set "DEPS=!DEPS!%%L"
-set "CP=!MODULE_CP!;!DEPS!"
+rem Do NOT build the final classpath inside cmd: cmd variables are capped at
+rem 8191 characters, and mainserver's module paths + dependency list are
+rem already longer -- the assignment then fails SILENTLY and java gets
+rem -cp "" (symptom: ClassNotFoundException for the main class). The helper
+rem below assembles it in PowerShell (no such limit) and writes a java
+rem argument file; cmd only ever holds the file path.
+set "ARGFILE=%CD%\target\dev-run\%APP%-java.args"
+powershell -NoProfile -ExecutionPolicy Bypass -File "%SCRIPT_DIR%dev-run-args.ps1" -RepoRoot "%CD%" -Module "%MODULE%" -ClasspathFile "%CP_FILE%" -ArgFile "%ARGFILE%"
+if errorlevel 1 (popd & goto fail1)
 
-echo [dev-run] java -cp ^<module classes + deps^> %MAIN% !ARGS!
+echo [dev-run] java @<args file: -cp module classes + deps> %MAIN% !ARGS!
 chcp 65001 >nul
-"%JAVA%" -Dfile.encoding=UTF-8 -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 -cp "!CP!" %MAIN% !ARGS!
+"%JAVA%" -Dfile.encoding=UTF-8 -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 !EXTRA_JAVA_ARGS! "@%ARGFILE%" %MAIN% !ARGS!
 set "CODE=%ERRORLEVEL%"
 if defined OLD_CP chcp %OLD_CP% >nul
 popd

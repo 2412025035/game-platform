@@ -157,6 +157,9 @@ rs:deny:{type}:{id}                            -> "reason|untilMs|operator"，TT
 
 ### P0 修复 `risk` 模块迁移中间态（阻塞项）
 
+> **状态：✅ 已完成（2026-12-17 修复，2026-12-20 复核）**。包名已统一为 `com.zyd.game.risk`，
+> `RiskWhitelist.entries()` 已补齐，`risk` 模块用例全绿；`docs/history/plan-status.md` §三.0 已关闭。
+
 - **范围**：统一包名（以目录 `com.zyd.game.risk` 为准）；修正 `RiskSnapshotCodec` 与
   `RiskWhitelist` 的 API 不一致（按 `RiskWhitelist` 的实际能力二选一：补 `entries()` 或改 codec）。
   与并行工作的负责人协调，避免互相覆盖。
@@ -191,6 +194,11 @@ rs:deny:{type}:{id}                            -> "reason|untilMs|operator"，TT
 
 ### P2 快照 v2：多实体 + 分组 + 向后兼容
 
+> **状态：✅ 已完成（2026-12-20）**。`EntityKey` + `RiskSnapshot.entityLevels` / `levelOf(type,id)`、
+> 编解码 `entity=` 行（无实体行时输出与 v1 逐字节一致）、`RiskSnapshotPoller` 改为 `risk:snapshot:{group}`
+> 分组键、`RiskRuntime.levelOf(String,String)`。用例：`RiskSnapshotCodecTest` 9 条、
+> `RiskSnapshotPollerTest` 5 条、风控全量 94 条 0 失败。
+
 - **范围**：
   - `RiskSnapshot` 增加 `Map<EntityKey, RiskLevel> entityLevels`（`EntityKey = type + id`），
     `levelOf(long userId)` 保持原语义。
@@ -202,6 +210,14 @@ rs:deny:{type}:{id}                            -> "reason|untilMs|operator"，TT
   （A 组快照不影响 B 组）；`RiskRuntime` 并发读一致性用例；全量测试 0 失败。
 
 ### P3 决策面最小版（`gm` 后端）
+
+> **状态：✅ 核心已收口（2026-12-20，补上快照下发）**。已有：`RiskDecisionJob` / 规则集
+> （`RiskRule` + `RiskRuleSet`）/ 策略文件 `/ 冷却去重 / 审核队列与观察流水 / 实体来源。
+> 本轮新增 `RiskSnapshotSink` 端口 + `RedisRiskSnapshotSink`（把本轮 L1..L4 结论投影成
+> `risk:snapshot:{group}` 文本，玩家维度双写旧 `level=` 行，TTL 默认 300 秒），
+> `RiskDecisionJob` 每轮结束发布一次，发布失败不影响已落库结论。
+> 键名统一定义在 `risk/.../RiskSnapshotKeys.java`（决策面与执行面共用一份）。
+> 用例：GM 风控 106 条（7 条跳过 = 未传真库配置）、`risk` 143 条、mainserver 风控 94 条，均 0 失败。
 
 - **范围**：
   - `com.zyd.game.gm.risk`：`RiskDecisionJob`（周期 10~30 秒，可配）、规则表加载
@@ -218,6 +234,19 @@ rs:deny:{type}:{id}                            -> "reason|untilMs|operator"，TT
 
 ### P4 执行面闭环
 
+- **状态**：🚧 代码主体已完成（2026-12-21）；真实 Redis + 两进程 E2E 待做。
+- **已完成**：
+  - `mainserver`：`RiskGuard` 由 `RiskSignalExtension` 装到 `ExtensionManager.setRequestGuard`
+    （分类表从已注册监听器扫描，经 `CmdRequestDispatcher.listenerInstances`）；
+    `RiskRefreshJob` + `RiskSnapshotPoller` 轮询 `risk:snapshot:{group}`；
+    `RiskKickJob` 周期性把在线且 L6 / `rs:deny:u:*` 的玩家经 `UserCallDispatcher.kickOut` 踢下线；
+    `AbstractLoginRegistrar.validateLogin` 增加 `RiskLoginGate`（`u`/`i` 拒绝镜像 + L6，
+    Redis 故障放行并记 WARN，网关已严格准入）。
+  - `loginserver`：`LoginAdmission` 读快照与 `rs:deny:{a,i}`，L4/L5 → 人机校验、L6/镜像 → 403、
+    读失败 → 要求校验（不放行无验证的新会话）；`LoginController` 接入并记 `login.admission` 审计；
+    `login.risk.snapshot-group` 配置。
+  - `risk`：新增 `RiskDenyKeys`（`rs:deny:<type>:<id>` 的唯一来源，GM 写、登录服/游戏服读）。
+  - `gm`：审核台页面与解封/白名单操作（P3 已交付，均写 `risk_action` 审计）。
 - **范围**：
   - `mainserver`：L3 功能门禁（已有 `Feature`）、L6 会话踢人（复用 `UserCallDispatcher.kickOut`
     与 `peer` 踢人操作）；连接建立/登录时检查 `rs:deny:*`。
@@ -322,3 +351,6 @@ rs:deny:{type}:{id}                            -> "reason|untilMs|operator"，TT
 | 2026-12-17 | 初稿：确定 P0–P6 任务与验收判据 |
 | 2026-12-17 | 追加 D9–D15：高防/清洗 → 游戏网关 → 区服；网关与登录服不合并、抽共享内核；默认网关 + 受控直连 `directTicket`；P6 改为“决策已定，实施待排期” |
 | 2026-12-18 | 追加 D26–D42：境内合规、审核台不展示实名内容、`account2channel` 多绑定、Account/User 职责边界与 ID 不复用、延迟可撤销删角、归属转移（预留不开放）、决策面不直读分片库（Redis 属性 + outbox 事件）、独立 Netty 网关、TCP+UDP 同网关、KCP 在逻辑侧、UDP 反射放大防护、直连阈值 40ms 且默认关闭、Ed25519 票签名 |
+| 2026-12-20 | P0 复核关闭；P2 完成：快照 v2（`EntityKey`、`entity=` 行、v1 双向兼容）、分组键 `risk:snapshot:{group}`、`RiskRuntime` 实体档位读取；风控全量 94 条 0 失败 |
+| 2026-12-20 | P3 收口：新增 `RiskSnapshotSink` / `RedisRiskSnapshotSink`（决策面结论投影为分组快照，只发 L1..L4，TTL 300s），`RiskDecisionJob` 每轮发布；键名抽到 `RiskSnapshotKeys` 由决策面与执行面共用；`gm.risk.decision-plane.snapshot-group` 可配。GM 风控 106 条、`risk` 143 条、mainserver 风控 94 条全绿 |
+| 2026-12-21 | P4 代码主体：`mainserver` 装上 `RiskGuard`（请求守卫）、快照轮询、`RiskKickJob` 封禁踢人、登录准入 `RiskLoginGate`；`loginserver` 新增 `LoginAdmission`（L4/L5 挑战、L6/镜像 403、读失败要求校验）；`risk` 新增 `RiskDenyKeys` 统一 `rs:deny:*` 键；`CmdRequestDispatcher.listenerInstances` 只读入口 |

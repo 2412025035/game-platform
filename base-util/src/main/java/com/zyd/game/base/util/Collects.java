@@ -1,7 +1,6 @@
 package com.zyd.game.base.util;
 
 import java.util.Collection;
-import java.util.List;
 import java.util.Map;
 
 /**
@@ -26,9 +25,5 @@ public final class Collects {
     /** {@code null} 或空 Map 返回 {@code true}。 */
     public static boolean isEmpty(Map<?, ?> map) {
         return map == null || map.isEmpty();
-    }
-
-    public static boolean isNotEmpty(List<?> existing) {
-        return !isEmpty(existing);
     }
 }

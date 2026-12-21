@@ -80,12 +80,12 @@ class JdbcGmItemApprovalStoreTest {
 
     private GmItemApproval pending(long nowMs) {
         return new GmItemApproval(0L, commandId, GmItemApproval.Decision.PENDING, null, null, digest,
-                "rule 1", null, nowMs, null);
+                "rule 1", null, null, null, nowMs, null);
     }
 
     private GmItemApproval finalDecision(GmItemApproval.Decision decision, long nowMs) {
-        return new GmItemApproval(0L, commandId, decision, commandId, "bob", digest, "rule 1", "ok",
-                nowMs, nowMs);
+        return new GmItemApproval(0L, commandId, decision, commandId, "bob", digest, "rule 1", null, "ok",
+                null, nowMs, nowMs);
     }
 
     private void cleanup() {
@@ -162,13 +162,13 @@ class JdbcGmItemApprovalStoreTest {
         try {
             store.insertPending(pending(now));
             store.insertPending(new GmItemApproval(0L, second, GmItemApproval.Decision.PENDING, null, null,
-                    digest, "rule 1", null, now, null));
+                    digest, "rule 1", null, null, null, now, null));
             String batchId = "B0123456789abcdef-" + now;
 
             store.insertFinalAll(List.of(
                     withBatch(finalDecision(GmItemApproval.Decision.APPROVED, now), batchId),
                     withBatch(new GmItemApproval(0L, second, GmItemApproval.Decision.APPROVED, second, "bob",
-                            digest, "rule 1", "ok", now, now), batchId)));
+                            digest, "rule 1", null, "ok", null, now, now), batchId)));
 
             assertEquals(batchId, store.findLatest(commandId).orElseThrow().batchId(),
                     "批量写入的行必须带批次号（真库 VARCHAR 列能存能读）");
@@ -186,15 +186,15 @@ class JdbcGmItemApprovalStoreTest {
         try {
             store.insertPending(pending(now));
             store.insertPending(new GmItemApproval(0L, second, GmItemApproval.Decision.PENDING, null, null,
-                    digest, "rule 1", null, now, null));
+                    digest, "rule 1", null, null, null, now, null));
             // 第二条已经有一个最终决定：整批必须回滚，第一条不能留下。
             store.insertFinal(new GmItemApproval(0L, second, GmItemApproval.Decision.DENIED, second, "carol",
-                    digest, "rule 1", "no", now, now));
+                    digest, "rule 1", null, "no", null, now, now));
 
             assertThrows(IllegalStateException.class, () -> store.insertFinalAll(List.of(
                     finalDecision(GmItemApproval.Decision.APPROVED, now),
                     new GmItemApproval(0L, second, GmItemApproval.Decision.APPROVED, second, "bob",
-                            digest, "rule 1", "ok", now, now))));
+                            digest, "rule 1", null, "ok", null, now, now))));
 
             assertEquals(GmItemApproval.Decision.PENDING, store.findLatest(commandId).orElseThrow().decision(),
                     "整批回滚：第一条不能留下批准");

@@ -73,4 +73,22 @@ public class RiskScoringJobTest {
         new RiskScoringJob(aggregator, RiskScoringRules.defaults()).run();
         assertTrue("没有事实时整体替换为空表，不留旧档位", RiskRuntime.localLevels().isEmpty());
     }
+
+    @Test
+    public void sequenceFeaturesContributeToLocalLevel() {
+        RiskFactAggregator aggregator = new RiskFactAggregator(60_000, 100);
+        java.util.concurrent.atomic.AtomicLong clock =
+                new java.util.concurrent.atomic.AtomicLong(System.currentTimeMillis());
+        com.zyd.game.risk.SequenceFeatureAggregator sequences =
+                new com.zyd.game.risk.SequenceFeatureAggregator(60_000, 60, 100, clock::get);
+        // 事实本身不足以降档（无连击、无限频），但序列是恒定的 1 秒节奏（时钟可控，不睡眠）。
+        for (int i = 0; i < 10; i++) {
+            aggregator.onFact(7L, "march", -1, RiskLevel.L0_NORMAL, RiskSignalResult.ALLOWED);
+            sequences.onFact(7L, "march", -1, RiskLevel.L0_NORMAL, RiskSignalResult.ALLOWED);
+            clock.addAndGet(1000);
+        }
+        new RiskScoringJob(aggregator, RiskScoringRules.defaults(), sequences).run();
+        assertEquals("机械节奏把玩家推到 L1 观察", RiskLevel.L1_OBSERVE,
+                RiskRuntime.localLevels().get(7L));
+    }
 }

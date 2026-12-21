@@ -259,6 +259,13 @@ public class GmSecurityConfig {
                         // 只读角色能传文件等于能安排一次线上替换，权限必须抬到 GM_OPERATOR。
                         .requestMatchers(HttpMethod.POST, "/api/gm/config-tables", "/api/gm/config-tables/**")
                         .hasRole(ROLE_OPERATOR)
+                        // 风控审核台（默认关闭，gm.risk.enabled=false 时路径 404）：
+                        // 读走只读角色；处理线索、处置、白名单、登录拒绝都是写，必须 GM_OPERATOR。
+                        // 按方法拆开，否则只读角色会连队列都看不到。
+                        .requestMatchers(HttpMethod.POST, "/api/gm/risk/**")
+                        .hasRole(ROLE_OPERATOR)
+                        .requestMatchers(HttpMethod.GET, "/api/gm/risk/**")
+                        .hasRole(ROLE_VIEWER)
                         .requestMatchers("/api/**").hasRole(ROLE_VIEWER)
                         .anyRequest().denyAll())
                 .formLogin(form -> form
