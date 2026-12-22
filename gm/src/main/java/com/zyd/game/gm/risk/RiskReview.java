@@ -18,10 +18,20 @@ package com.zyd.game.gm.risk;
  * @param decidedAtMs 处理时刻；未处理为 {@code null}
  * @param decidedBy  处理人；未处理为 {@code null}
  * @param decision   处理意见；未处理为 {@code null}
+ * @param group      灰度/规则分组（旧行默认 {@code default}）
  */
 public record RiskReview(long reviewId, EntityType entityType, String entityId, String level,
                          String reason, String signals, Status status, String source,
-                         long createdAtMs, Long decidedAtMs, String decidedBy, String decision) {
+                         long createdAtMs, Long decidedAtMs, String decidedBy, String decision,
+                         RiskGroup group) {
+
+    /** 兼容旧调用点：未指定分组归默认组。 */
+    public RiskReview(long reviewId, EntityType entityType, String entityId, String level,
+                      String reason, String signals, Status status, String source,
+                      long createdAtMs, Long decidedAtMs, String decidedBy, String decision) {
+        this(reviewId, entityType, entityId, level, reason, signals, status, source,
+                createdAtMs, decidedAtMs, decidedBy, decision, RiskGroup.DEFAULT);
+    }
 
     /** 审核状态。 */
     public enum Status {
@@ -53,11 +63,19 @@ public record RiskReview(long reviewId, EntityType entityType, String entityId, 
      * @param signals    证据摘要（可空）
      * @param source     来源
      * @param createdAtMs 入队时刻
+     * @param group      灰度/规则分组；{@code null} = 默认组
      */
     public record NewReview(EntityType entityType, String entityId, String level, String reason,
-                            String signals, String source, long createdAtMs) {
+                            String signals, String source, long createdAtMs, RiskGroup group) {
+
+        /** 兼容旧调用点：未指定分组归默认组。 */
+        public NewReview(EntityType entityType, String entityId, String level, String reason,
+                         String signals, String source, long createdAtMs) {
+            this(entityType, entityId, level, reason, signals, source, createdAtMs, RiskGroup.DEFAULT);
+        }
 
         public NewReview {
+            group = group == null ? RiskGroup.DEFAULT : group;
             if (entityType == null) {
                 throw new IllegalArgumentException("entityType 不能为空");
             }

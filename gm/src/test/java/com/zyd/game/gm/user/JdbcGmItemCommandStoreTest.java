@@ -106,6 +106,32 @@ class JdbcGmItemCommandStoreTest {
     }
 
     @Test
+    void previewRoundTripsAndCanBeConfirmedOnlyOnceBeforeExpiry() {
+        long now = System.currentTimeMillis();
+        GmItemCommand preview = GmItemCommand.preview(commandId, "alice", 7L, "GM_GRANT",
+                List.of(new GmItemCommand.Row("currency", 1, 500)), "INVENTORY",
+                "a".repeat(64), "path=INVENTORY; currency:1 requested=500", "INVENTORY|inst|42|digest",
+                now + GmItemCommand.PREVIEW_TTL_MS, now);
+        try {
+            store.insert(preview);
+
+            assertEquals(preview, store.find(commandId).orElseThrow());
+            assertFalse(store.confirmPreview(commandId, "b".repeat(64), now + 1));
+            assertFalse(store.confirmPreview(commandId, preview.previewDigest(),
+                    preview.previewExpiresAtMs() + 1));
+            assertEquals(GmItemCommandStatus.PREVIEW, store.find(commandId).orElseThrow().status());
+
+            assertTrue(store.confirmPreview(commandId, preview.previewDigest(), now + 1));
+            assertFalse(store.confirmPreview(commandId, preview.previewDigest(), now + 2));
+            GmItemCommand confirmed = store.find(commandId).orElseThrow();
+            assertEquals(GmItemCommandStatus.ACCEPTED, confirmed.status());
+            assertEquals(now + 1, confirmed.confirmedAtMs());
+        } finally {
+            cleanup();
+        }
+    }
+
+    @Test
     void duplicateInsertIsRejected() {
         long now = System.currentTimeMillis();
         try {

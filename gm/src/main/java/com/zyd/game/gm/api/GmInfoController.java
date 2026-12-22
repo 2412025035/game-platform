@@ -1,10 +1,12 @@
 package com.zyd.game.gm.api;
 
 import java.time.Instant;
+import java.util.List;
 
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationContext;
+import org.springframework.security.core.Authentication;
 import org.springframework.core.SpringVersion;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -41,13 +43,20 @@ public class GmInfoController {
     }
 
     @GetMapping("/info")
-    public GmInfo info() {
+    public GmInfo info(Authentication authentication) {
+        List<String> roles = authentication == null ? List.of()
+                : authentication.getAuthorities().stream()
+                .map(org.springframework.security.core.GrantedAuthority::getAuthority)
+                .filter(authority -> authority.startsWith("ROLE_"))
+                .sorted()
+                .toList();
         return new GmInfo(
                 "gm",
                 version,
                 System.getProperty("java.version"),
                 slf4jVersion,
                 SpringVersion.getVersion(),
-                startedAt);
+                startedAt,
+                roles);
     }
 }

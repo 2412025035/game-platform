@@ -259,8 +259,11 @@ rs:deny:{type}:{id}                            -> "reason|untilMs|operator"，TT
   - Redis 故障时：游戏可玩、登录降级不放行“无验证”的新账号。
 - **依赖**：P3。
 
-### P5 灰度
+### P5 灰度（完成）
 
+- **状态**：2026-12-22 完成。`loginserver` 新增 `CanaryRouter`（账号+版本稳定哈希 / 版本白名单 → 灰度组；区服 `canary:<组>` 标签控制可见性；`enabled=false` 或百分比归零即回滚），`/login/zones` 按组过滤并回显 `canaryGroup`，`/login/choose` 拒绝直接选被隐藏的区服（403 `ZONE_CANARY_HIDDEN`），资源库 `zoneconfig.Tags` 已读进目录；`LoginAdmission.evaluate(ip, account, group)` 按组读 `risk:snapshot:{group}`（`snapshotGroupOf` 可让多组共用规则）。
+- **看板按组统计**：GM 全链路透传 `RiskGroup`：`risk_review` / `risk_action` / `risk_appeal` / `risk_login_deny` 四表加 `RiskGroup` 列（幂等迁移 `db/history/2026-12-21/20-risk-group-stats.sql`，旧行归 `default`）；决策面以自己的 `snapshotGroup` 打标，人工处置 / 申诉接口可带 `group`；`GET /api/gm/risk/stats` 的 `groups` 段按组返回拒绝数（DENY_LOGIN+BAN）、申诉数、误伤数（ACCEPTED）、线索数；gm-web 风控页展示分组输入框、申诉分组列与按组统计卡片。
+- **验收现状**：同账号在两组看到不同区服、`100%→0%` 回滚、组间快照隔离都有用例；看板按组统计有服务层 + 决策面透传 + JDBC 真库用例覆盖。
 - **范围**：
   - 区服分流：`loginserver` 的 `/login/zones`、`/login/choose` 按 `clientVersion`、
     账号哈希百分比、区服标签返回不同 `hostPort`（`ChooseZoneResult` 已携带 `hostPort`）。
@@ -354,3 +357,5 @@ rs:deny:{type}:{id}                            -> "reason|untilMs|operator"，TT
 | 2026-12-20 | P0 复核关闭；P2 完成：快照 v2（`EntityKey`、`entity=` 行、v1 双向兼容）、分组键 `risk:snapshot:{group}`、`RiskRuntime` 实体档位读取；风控全量 94 条 0 失败 |
 | 2026-12-20 | P3 收口：新增 `RiskSnapshotSink` / `RedisRiskSnapshotSink`（决策面结论投影为分组快照，只发 L1..L4，TTL 300s），`RiskDecisionJob` 每轮发布；键名抽到 `RiskSnapshotKeys` 由决策面与执行面共用；`gm.risk.decision-plane.snapshot-group` 可配。GM 风控 106 条、`risk` 143 条、mainserver 风控 94 条全绿 |
 | 2026-12-21 | P4 代码主体：`mainserver` 装上 `RiskGuard`（请求守卫）、快照轮询、`RiskKickJob` 封禁踢人、登录准入 `RiskLoginGate`；`loginserver` 新增 `LoginAdmission`（L4/L5 挑战、L6/镜像 403、读失败要求校验）；`risk` 新增 `RiskDenyKeys` 统一 `rs:deny:*` 键；`CmdRequestDispatcher.listenerInstances` 只读入口 |
+| 2026-12-21 | P5 代码主体：`loginserver` 新增 `CanaryRouter`（账号+版本稳定哈希分组，区服 `canary:<组>` 标签可见性），`/zones` 按组过滤并回显 `canaryGroup`、`/choose` 拒绝隐藏区服；`LoginAdmission` 支持按组读快照；资源库 `zoneconfig.Tags` 已读取；`login.canary.*` 配置化（默认关闭）。看板按组统计待补（GM 表无 group 列），当前按组观测走审计日志 |
+| 2026-12-22 | P5 收口：GM 全链路 `RiskGroup`——四张风控表加 `RiskGroup` 列（幂等迁移 `db/history/2026-12-21/20-risk-group-stats.sql`），决策面 / 人工处置 / 申诉均打标，`GET /api/gm/risk/stats` 返回 `groups` 按组拒绝数/申诉数/误伤数/线索数，gm-web 展示分组与按组统计；新增 `RiskGroupTest` / `RiskDecisionServiceGroupTest` / 服务层按组统计用例 |

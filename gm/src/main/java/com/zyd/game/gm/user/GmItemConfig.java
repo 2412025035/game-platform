@@ -78,6 +78,7 @@ public class GmItemConfig {
      * 而预览缺失在审批流程里应当是「退化为不含定义版本」，不是让整个审批不可用。
      */
     @Bean
+    @org.springframework.context.annotation.Primary
     public UserItemPreviewClient userItemPreviewClient(GmItemProperties properties) {
         GmItemProperties.Peer peer = properties == null ? null : properties.peer();
         if (peer == null || peer.host() == null || peer.host().isBlank()) {

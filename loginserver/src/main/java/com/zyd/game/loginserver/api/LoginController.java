@@ -58,6 +58,8 @@ public class LoginController {
     private final com.zyd.game.loginserver.risk.LoginDenyReader denyReader;
     private final com.zyd.game.loginserver.risk.LoginSignalPublisher signalPublisher;
     private final com.zyd.game.loginserver.risk.LoginAdmission admission;
+    /** 灰度分流；{@code null} = 不分流（全部默认组，与旧行为一致）。 */
+    private final com.zyd.game.loginserver.zone.CanaryRouter canary;
 
     /**
      * 同一登录票的选服串行。固定分段锁避免按票据建映射后的删除竞态与无限增长；
@@ -177,6 +179,30 @@ public class LoginController {
                            com.zyd.game.loginserver.risk.LoginDenyReader denyReader,
                            com.zyd.game.loginserver.risk.LoginSignalPublisher signalPublisher,
                            com.zyd.game.loginserver.risk.LoginAdmission admission) {
+        this(channelVerifier, accountService, zoneDirectory, sessionStore, loginTickets, idCardTickets,
+                locationWriter, properties, rateLimiter, auditLog, deviceRecorder, ipRisk, challenge, trust,
+                denyReader, signalPublisher, admission, null);
+    }
+
+    /**
+     * 完整构造器（含灰度分流）。
+     *
+     * @param canary 灰度分流；{@code null} = 不分流（全部默认组）
+     */
+    public LoginController(ChannelVerifier channelVerifier,
+                           @org.springframework.beans.factory.annotation.Qualifier("accountService")
+                           AccountService accountService,
+                           ZoneDirectory zoneDirectory, SessionStore sessionStore,
+                           LoginTicketStore loginTickets, IdCardTicketStore idCardTickets,
+                           SessionLocationWriter locationWriter, LoginProperties properties,
+                           RateLimiter rateLimiter, AuditLog auditLog, DeviceProfileRecorder deviceRecorder,
+                           com.zyd.game.loginserver.ip.IpRiskService ipRisk,
+                           com.zyd.game.loginserver.challenge.ChallengeService challenge,
+                           com.zyd.game.loginserver.trust.TrustStateService trust,
+                           com.zyd.game.loginserver.risk.LoginDenyReader denyReader,
+                           com.zyd.game.loginserver.risk.LoginSignalPublisher signalPublisher,
+                           com.zyd.game.loginserver.risk.LoginAdmission admission,
+                           com.zyd.game.loginserver.zone.CanaryRouter canary) {
         this.channelVerifier = channelVerifier;
         this.accountService = accountService;
         this.zoneDirectory = zoneDirectory;
@@ -194,6 +220,7 @@ public class LoginController {
         this.denyReader = denyReader;
         this.signalPublisher = signalPublisher;
         this.admission = admission;
+        this.canary = canary;
     }
 
     @PostMapping("/auth")
@@ -246,8 +273,11 @@ public class LoginController {
         // 登录准入（GM 审核台下发）：拒绝镜像 + 档位快照。
         // 没装准入判定时退回只查拒绝镜像（旧行为）；读失败按「提高验证等级」处理，见 LoginAdmission。
         if (admission != null) {
+            // 灰度：同一账号按分组读不同的快照；未启用灰度时组恒为 default（旧行为）。
+            String group = canaryGroupOf(account.accountId(), request == null ? null : request.clientVersion());
+            String snapshotGroup = canary == null ? null : canary.snapshotGroupOf(group);
             com.zyd.game.loginserver.risk.LoginAdmission.Verdict verdict =
-                    admission.evaluate(client, account.accountId());
+                    admission.evaluate(client, account.accountId(), snapshotGroup);
             if (verdict.denied()) {
                 auditLog.loginDenied(client, verdict.entityType() == null ? "a" : verdict.entityType(),
                         account.accountId(), verdict.untilMs());
@@ -320,6 +350,11 @@ public class LoginController {
             auditLog.zoneListFailed(client, "zone_directory_unavailable");
             throw unavailable("区服目录暂不可用");
         }
+        // 灰度：只展示对该组可见的区服（无 canary 标签的区服对所有组可见，未启用灰度时全部可见）。
+        final String canaryGroup = canaryGroupOf(accountId, request == null ? null : request.clientVersion());
+        final List<com.zyd.game.loginserver.LoginProperties.Zone> visibleZones = canary == null
+                ? zones
+                : zones.stream().filter(zone -> canary.visible(zone, canaryGroup)).toList();
         ZoneDirectoryView.LastLogin lastLogin = null;
         String lastLoginStatus = ZoneDirectoryView.LAST_LOGIN_NONE;
         try {
@@ -334,14 +369,14 @@ public class LoginController {
             lastLoginStatus = ZoneDirectoryView.LAST_LOGIN_UNAVAILABLE;
             auditLog.zoneLastLoginFailed(client, accountId, safeReason(e));
         }
-        return ZoneDirectoryView.from(zones, lastLogin, lastLoginStatus, zoneId -> {
+        return ZoneDirectoryView.from(visibleZones, lastLogin, lastLoginStatus, zoneId -> {
             try {
                 return zoneDirectory.route(zoneId)
                         .map(com.zyd.game.loginserver.zone.ZoneRoute::zoneUnitId).orElse(0);
             } catch (RuntimeException e) {
                 return 0;
             }
-        });
+        }, canaryGroup);
     }
 
     @PostMapping("/roles")
@@ -421,6 +456,21 @@ public class LoginController {
             if (route.peerMissing()) {
                 auditLog.chooseRejected(client, accountId, request.zoneId(), "ZONE_PEER_UNAVAILABLE");
                 throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "ZONE_PEER_UNAVAILABLE");
+            }
+            // 灰度：列表里已按组隐藏的区服，直接选也必须拒绝（否则绕过 /zones 的筛选）。
+            if (canary != null) {
+                String group = canaryGroupOf(accountId, request.clientVersion());
+                java.util.Optional<LoginProperties.Zone> target;
+                try {
+                    target = zoneDirectory.find(request.zoneId());
+                } catch (RuntimeException e) {
+                    auditLog.chooseFailed(client, accountId, request.zoneId(), "zone_route_unavailable");
+                    throw unavailable("区服路由暂不可用");
+                }
+                if (target.isPresent() && !canary.visible(target.get(), group)) {
+                    auditLog.chooseRejected(client, accountId, request.zoneId(), "ZONE_CANARY_HIDDEN");
+                    throw new ResponseStatusException(HttpStatus.FORBIDDEN, "ZONE_CANARY_HIDDEN");
+                }
             }
             UserResolveReply resolved;
             try {
@@ -531,6 +581,13 @@ public class LoginController {
 
     private ReentrantLock lockFor(String ticket) {
         return chooseLocks[Math.floorMod(ticket.hashCode(), chooseLocks.length)];
+    }
+
+    /** 灰度分组；未装配分流器时恒为默认组。 */
+    private String canaryGroupOf(long accountId, String clientVersion) {
+        return canary == null
+                ? com.zyd.game.loginserver.zone.CanaryRouter.DEFAULT_GROUP
+                : canary.groupOf(accountId, clientVersion);
     }
 
     private static void validateDeviceFields(ChooseZoneRequest request) {

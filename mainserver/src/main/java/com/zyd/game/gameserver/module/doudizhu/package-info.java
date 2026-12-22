@@ -4,8 +4,10 @@
  * <h2>分层</h2>
  * <ul>
  *   <li>{@code com.zyd.game.doudizhu}：纯规则（牌型、压牌、计分），不认识房间与协议；</li>
- *   <li>本包：局面（{@code DdzRound}）、房间生命周期回调（{@code DoudizhuHandler}）、
- *       协议入口（{@code DoudizhuListeners}）与启动注册（{@code DoudizhuExtension}）；</li>
+ *   <li>{@code games/doudizhu-room}（同一 Java 包，独立 jar）：局面（{@code DdzRound}）
+ *       与房间生命周期回调（{@code DoudizhuHandler}），游戏服与跨服房间共用；</li>
+ *   <li>本包：协议入口（{@code DoudizhuListeners}）与启动注册（{@code DoudizhuExtension}），
+ *       依赖引擎与 User / Session，只属于游戏服；</li>
  *   <li>{@code com.zyd.game.misc.room.core}：通用的座位、阶段、计时器与结算。</li>
  * </ul>
  *

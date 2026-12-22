@@ -314,6 +314,66 @@ public class PeerItemGrantOperationTest {
     }
 
     @Test
+    public void fixedInventoryPathRetryStaysInventoryAfterUserGoesOffline() {
+        FakeMailbox mailbox = new FakeMailbox();
+        java.util.concurrent.atomic.AtomicBoolean online = new java.util.concurrent.atomic.AtomicBoolean(true);
+        Map<String, PeerCallHandler> handlers = PeerItemGrantOperation.bind(() -> service, "",
+                inlineGate(), userId -> online.get(), () -> Optional.of(mailbox::deliver));
+        ItemGrantConfirmation confirmation = ItemGrantConfirmation.retry(ItemGrantRequest.PATH_INVENTORY);
+
+        assertEquals(ItemGrantReply.OUTCOME_COMMITTED, call(handlers,
+                requestWithConfirmation("cmd-path-inv", 7L, confirmation,
+                        row("currency", 1, 5))).outcome());
+        online.set(false);
+        ItemGrantReply retry = call(handlers,
+                requestWithConfirmation("cmd-path-inv", 7L, confirmation, row("currency", 1, 5)));
+
+        assertEquals("重试复用原结果，不因当前离线改走邮件",
+                ItemGrantReply.OUTCOME_COMMITTED, retry.outcome());
+        assertEquals(ItemResult.SUCCESS.name(), retry.resultCode());
+        assertEquals("库存只发一次", 5L, balance.amount(ItemType.CURRENCY, 1));
+        assertTrue("INVENTORY 路径的重试不得改投邮件", mailbox.drafts.isEmpty());
+    }
+
+    @Test
+    public void fixedMailPathRetryStaysMailAfterUserComesOnline() {
+        FakeMailbox mailbox = new FakeMailbox();
+        java.util.concurrent.atomic.AtomicBoolean online = new java.util.concurrent.atomic.AtomicBoolean(false);
+        Map<String, PeerCallHandler> handlers = PeerItemGrantOperation.bind(() -> service, "",
+                inlineGate(), userId -> online.get(), () -> Optional.of(mailbox::deliver));
+        ItemGrantConfirmation confirmation = ItemGrantConfirmation.retry(ItemGrantRequest.PATH_MAIL);
+
+        assertEquals(ItemGrantReply.OUTCOME_COMMITTED, call(handlers,
+                requestWithConfirmation("cmd-path-mail", 7L, confirmation,
+                        row("currency", 1, 5))).outcome());
+        online.set(true);
+        ItemGrantReply retry = call(handlers,
+                requestWithConfirmation("cmd-path-mail", 7L, confirmation, row("currency", 1, 5)));
+
+        assertEquals(PeerItemGrantOperation.RESULT_MAILED, retry.resultCode());
+        assertEquals("MAIL 路径的重试不得写库存", 0L, balance.amount(ItemType.CURRENCY, 1));
+        assertTrue(balance.writes.isEmpty());
+        assertEquals("同一 commandId 只入箱一封", 1, mailbox.drafts.size());
+    }
+
+    @Test
+    public void fixedMailPathGoesToMailEvenIfUserIsOnline() {
+        // 预览在离线时固定为 MAIL；确认时玩家已经上线，仍按固定路径走邮件。
+        FakeMailbox mailbox = new FakeMailbox();
+        Map<String, PeerCallHandler> handlers = PeerItemGrantOperation.bind(() -> service, "",
+                inlineGate(), userId -> true, () -> Optional.of(mailbox::deliver));
+        ItemGrantConfirmation confirmation = ItemGrantConfirmation.retry(ItemGrantRequest.PATH_MAIL);
+
+        ItemGrantReply reply = call(handlers,
+                requestWithConfirmation("cmd-path-mail-2", 7L, confirmation, row("currency", 1, 5)));
+
+        assertEquals(ItemGrantReply.OUTCOME_COMMITTED, reply.outcome());
+        assertEquals(PeerItemGrantOperation.RESULT_MAILED, reply.resultCode());
+        assertTrue("MAIL 路径不该写库存", balance.writes.isEmpty());
+        assertEquals(1, mailbox.drafts.size());
+    }
+
+    @Test
     public void wrongTokenIsRejected() {
         Map<String, PeerCallHandler> handlers = handlers(service, "secret");
 

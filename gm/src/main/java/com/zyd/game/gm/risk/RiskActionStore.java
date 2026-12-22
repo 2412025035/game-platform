@@ -30,4 +30,15 @@ public interface RiskActionStore {
      * @return 动作名 → 条数（没有的动作不出现）
      */
     java.util.Map<String, Long> countsByActionSince(long sinceMs);
+
+    /**
+     * 时间窗内按「分组 + 动作」计数（看板按组统计拒绝数用）。
+     *
+     * <p>默认返回空表：测试桩 / 未升级的实现不影响旧调用，真实 JDBC 实现覆盖本方法。
+     *
+     * @return 分组 → 动作 → 条数；没有记录的不出现
+     */
+    default java.util.Map<String, java.util.Map<String, Long>> countsByGroupAndActionSince(long sinceMs) {
+        return java.util.Map.of();
+    }
 }

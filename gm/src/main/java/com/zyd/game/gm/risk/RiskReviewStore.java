@@ -65,14 +65,21 @@ public interface RiskReviewStore {
      *
      * @param byLevel  按档位（{@code L0..L6}）计数
      * @param bySource 按来源（{@code decision-plane} / {@code manual} / …）计数
+     * @param byGroup  按灰度/规则分组计数（看板按组分布）
      */
-    record Breakdown(java.util.Map<String, Long> byLevel, java.util.Map<String, Long> bySource) {
+    record Breakdown(java.util.Map<String, Long> byLevel, java.util.Map<String, Long> bySource,
+                     java.util.Map<String, Long> byGroup) {
 
         public static final Breakdown EMPTY = new Breakdown(java.util.Map.of(), java.util.Map.of());
+
+        public Breakdown(java.util.Map<String, Long> byLevel, java.util.Map<String, Long> bySource) {
+            this(byLevel, bySource, java.util.Map.of());
+        }
 
         public Breakdown {
             byLevel = byLevel == null ? java.util.Map.of() : byLevel;
             bySource = bySource == null ? java.util.Map.of() : bySource;
+            byGroup = byGroup == null ? java.util.Map.of() : byGroup;
         }
     }
 

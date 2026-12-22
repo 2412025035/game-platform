@@ -215,9 +215,8 @@ public class GmSecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/gm/login", "/api/gm/logout").permitAll()
                         // 发放（写）必须单独声明：放在 /api/** 之后就会被「只读角色也能写」盖掉。
                         // 顺序在这里有意义 —— 先匹配到的规则生效。
-                        // 2026-12-11 修正：原来整条路径（不分方法）都要求 GM_OPERATOR，结果纯只读的
-                        // GM_VIEWER 连「查一条发放推进到哪了」都做不到 —— 而那正是运维看「有没有卡住」
-                        // 的入口。按方法拆开：POST（受理 / 重试）是写，GET（查结果 / 列表）是读。
+                        // 2026-12-21：预览、确认、重试与旧入口拦截均明确要求 GM_OPERATOR；
+                        // GET（查结果 / 列表）仍由只读角色访问。
                         // 审批（2026-12-15）：批准 / 否决是独立角色，且不能是发起人（代码里再判一次）。
                         // 必须放在 item-commands 的 POST 规则之前：先匹配到的规则生效。
                         .requestMatchers(HttpMethod.POST, "/api/gm/item-commands/*/approve",
@@ -225,7 +224,12 @@ public class GmSecurityConfig {
                                 "/api/gm/item-commands/approve-batch",
                                 "/api/gm/item-commands/reject-batch")
                         .hasRole(ROLE_APPROVER)
-                        .requestMatchers(HttpMethod.POST, "/api/gm/item-commands", "/api/gm/item-commands/**")
+                        .requestMatchers(HttpMethod.POST, "/api/gm/item-commands",
+                                "/api/gm/item-commands/preview",
+                                "/api/gm/item-commands/*/confirm",
+                                "/api/gm/item-commands/*/retry")
+                        .hasRole(ROLE_OPERATOR)
+                        .requestMatchers(HttpMethod.POST, "/api/gm/item-commands/**")
                         .hasRole(ROLE_OPERATOR)
                         // 规则维护：整体替换阈值规则是 GM_RULE_ADMIN；读与导出走只读规则。
                         .requestMatchers(HttpMethod.POST, "/api/gm/approval-rules/import")

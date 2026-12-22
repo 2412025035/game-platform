@@ -98,6 +98,15 @@ class LoginControllerTest {
                         com.zyd.game.loginserver.challenge.ChallengeService challenge,
                         com.zyd.game.loginserver.ratelimit.RateLimitService shared,
                         com.zyd.game.loginserver.trust.TrustStateService trust) {
+        return mvc(accounts, config, directory, challenge, shared, trust, null);
+    }
+
+    private MockMvc mvc(AccountService accounts, LoginProperties config,
+                        com.zyd.game.loginserver.zone.ZoneDirectory directory,
+                        com.zyd.game.loginserver.challenge.ChallengeService challenge,
+                        com.zyd.game.loginserver.ratelimit.RateLimitService shared,
+                        com.zyd.game.loginserver.trust.TrustStateService trust,
+                        com.zyd.game.loginserver.zone.CanaryRouter canary) {
         LoginController controller = new LoginController(new PassthroughChannelVerifier(), accounts,
                 directory, new RedisSessionStore(redis, tokens, clock, 3600),
                 loginTickets, idCardTickets, new SessionLocationWriter(redis), config,
@@ -106,7 +115,7 @@ class LoginControllerTest {
                 new com.zyd.game.loginserver.device.DeviceProfileRecorder(
                         new com.zyd.game.loginserver.device.DeviceFingerprintService(),
                         new com.zyd.game.loginserver.device.RedisDeviceRegistry(redis)),
-                null, challenge, trust);
+                null, challenge, trust, null, null, null, canary);
         tools.jackson.databind.json.JsonMapper.Builder jsonBuilder =
                 tools.jackson.databind.json.JsonMapper.builder();
         new JacksonConfig().strictLoginJson().customize(jsonBuilder);
@@ -417,6 +426,47 @@ class LoginControllerTest {
                 .andExpect(status().isOk());
 
         assertEquals(List.of("peer18:16210"), peers);
+    }
+
+    @Test
+    void canaryGroupSeesOnlyItsZonesAndCannotChooseHiddenZone() throws Exception {
+        String ticket = loginTicket();
+        LoginProperties.Canary canary = new LoginProperties.Canary(true, java.util.Map.of("canary-a", 100),
+                java.util.Map.of(), "canary:", java.util.Map.of());
+        LoginProperties.Zone common = new LoginProperties.Zone(1, 11, "s1", "10.0.0.1:7001", true, null);
+        LoginProperties.Zone canaryOnly = new LoginProperties.Zone(2, 22, "s2", "10.0.0.2:7002", true, null,
+                "canary:canary-a");
+        LoginProperties configured = new LoginProperties(properties.session(), properties.redis(),
+                List.of(common, canaryOnly), properties.account(), properties.resource(), properties.rateLimit(),
+                properties.channel(), properties.ipRisk(), properties.challenge(), properties.trust(),
+                properties.product(), properties.mobile(), canary);
+        com.zyd.game.loginserver.zone.CanaryRouter router =
+                new com.zyd.game.loginserver.zone.CanaryRouter(canary);
+        MockMvc mvc = mvc(accountService, configured, new ConfiguredZoneDirectory(configured.zones()), null,
+                null, null, router);
+
+        // 100% 灰度：列表同时能看到灰度区，并回显组名。
+        mvc.perform(post("/login/zones").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"loginTicket\":\"" + ticket + "\",\"clientVersion\":\"1.0.0\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.canaryGroup").value("canary-a"))
+                .andExpect(jsonPath("$.zones.length()").value(2));
+
+        // 默认组看不到灰度区。
+        MockMvc defaultMvc = mvc(accountService, configured, new ConfiguredZoneDirectory(configured.zones()),
+                null, null, null, new com.zyd.game.loginserver.zone.CanaryRouter(
+                        new LoginProperties.Canary(false, java.util.Map.of(),
+                                java.util.Map.of(), "canary:", java.util.Map.of())));
+        defaultMvc.perform(post("/login/zones").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"loginTicket\":\"" + ticket + "\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.canaryGroup").value("default"))
+                .andExpect(jsonPath("$.zones.length()").value(1));
+
+        // 直接选被隐藏的区服必须拒绝（不能绕过列表筛选）。
+        defaultMvc.perform(post("/login/choose").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"loginTicket\":\"" + ticket + "\",\"zoneId\":2}"))
+                .andExpect(status().isForbidden());
     }
 
     @Test

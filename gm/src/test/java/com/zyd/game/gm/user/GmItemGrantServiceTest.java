@@ -3,10 +3,16 @@ package com.zyd.game.gm.user;
 import static com.zyd.game.gm.user.GmItemCommandTestSupport.oneRow;
 import static com.zyd.game.gm.user.GmItemCommandTestSupport.row;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicLong;
 
 import org.junit.jupiter.api.Test;
@@ -28,6 +34,9 @@ class GmItemGrantServiceTest {
 
     private final GmItemCommandTestSupport.FakeClient client = new GmItemCommandTestSupport.FakeClient();
 
+    private final GmItemCommandTestSupport.FakePreviewClient previewClient =
+            new GmItemCommandTestSupport.FakePreviewClient();
+
     private final GmItemCommandTestSupport.FakeApprovalStore approvals =
             new GmItemCommandTestSupport.FakeApprovalStore();
 
@@ -38,6 +47,11 @@ class GmItemGrantServiceTest {
     /** 默认不要求审批：这些用例守的是派发状态机本身，不是审批策略。 */
     private GmItemGrantService service() {
         return new GmItemGrantService(store, client, rules, approvals, false, now::get, () -> "cmd-1", 60_000L);
+    }
+
+    private GmItemGrantService previewService() {
+        return new GmItemGrantService(store, client, rules, approvals, false,
+                now::get, () -> "cmd-1", 60_000L, previewClient);
     }
 
     @Test
@@ -284,5 +298,130 @@ class GmItemGrantServiceTest {
                 () -> service.submit("alice", 7L, "GM_GRANT", oneRow()));
         assertTrue(store.rows.isEmpty(), "读不出规则时不能落任何命令，更不能免审批放行");
         assertTrue(client.calls.isEmpty());
+    }
+
+    @Test
+    void previewMustBePersistedAndExplicitlyConfirmedBeforeOneSynchronousDispatch() {
+        GmItemPreview preview = previewService().preview("alice", 7L, "GM_GRANT", oneRow());
+
+        assertEquals(1, previewClient.calls);
+        assertEquals(0, client.calls.size(), "预览只能读取，不能派发资产写入");
+        assertEquals(GmItemCommandStatus.PREVIEW, store.rows.get("cmd-1").status());
+        assertEquals(preview.previewDigest(), store.rows.get("cmd-1").previewDigest());
+        assertEquals("INVENTORY", store.rows.get("cmd-1").deliveryPath());
+        assertTrue(store.findUnfinished(10).isEmpty(), "待确认草稿不进入未定案重试列表");
+
+        GmItemCommand result = previewService().confirm("alice", preview.commandId(), preview.previewDigest());
+
+        assertEquals(List.of("insert:PREVIEW", "confirm", "claim", "finish:COMMITTED"), store.log);
+        assertEquals(GmItemCommandStatus.COMMITTED, result.status());
+        assertEquals(List.of("cmd-1"), client.calls);
+        assertEquals("INVENTORY", client.confirmations.get(0).deliveryPath());
+        assertTrue(client.confirmations.get(0).checkFreshness(),
+                "首次派发须复核预览时的所有者上下文");
+    }
+
+    @Test
+    void previewRetryCannotBypassConfirmationAndWrongDigestDoesNotDispatch() {
+        GmItemPreview preview = previewService().preview("alice", 7L, "GM_GRANT", oneRow());
+        GmApprovalException unconfirmed = assertThrows(GmApprovalException.class,
+                () -> previewService().dispatch(preview.commandId()));
+        assertEquals("PREVIEW_REQUIRED", unconfirmed.reason());
+
+        GmApprovalException mismatch = assertThrows(GmApprovalException.class,
+                () -> previewService().confirm("alice", preview.commandId(), "0".repeat(64)));
+
+        assertEquals("PREVIEW_DIGEST_MISMATCH", mismatch.reason());
+        assertEquals(GmItemCommandStatus.PREVIEW, store.rows.get(preview.commandId()).status());
+        assertTrue(client.calls.isEmpty());
+    }
+
+    @Test
+    void concurrentConfirmationsDispatchOnlyOnce() throws Exception {
+        GmItemGrantService service = previewService();
+        GmItemPreview preview = service.preview("alice", 7L, "GM_GRANT", oneRow());
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<GmItemCommand> first = executor.submit(() -> {
+                ready.countDown();
+                start.await();
+                return service.confirm("alice", preview.commandId(), preview.previewDigest());
+            });
+            Future<GmItemCommand> second = executor.submit(() -> {
+                ready.countDown();
+                start.await();
+                return service.confirm("alice", preview.commandId(), preview.previewDigest());
+            });
+            ready.await();
+            start.countDown();
+
+            assertEquals(preview.commandId(), first.get().commandId());
+            assertEquals(preview.commandId(), second.get().commandId());
+        } finally {
+            executor.shutdownNow();
+        }
+
+        assertEquals(1, client.calls.size(), "两个并发确认最多只有一次资产派发");
+        assertEquals(GmItemCommandStatus.COMMITTED, store.rows.get(preview.commandId()).status());
+    }
+
+    @Test
+    void expiredPreviewIsSealedAndCannotBeConfirmed() {
+        GmItemPreview preview = previewService().preview("alice", 7L, "GM_GRANT", oneRow());
+        now.addAndGet(GmItemCommand.PREVIEW_TTL_MS + 1);
+
+        GmApprovalException expired = assertThrows(GmApprovalException.class,
+                () -> previewService().confirm("alice", preview.commandId(), preview.previewDigest()));
+
+        assertEquals("PREVIEW_EXPIRED", expired.reason());
+        assertEquals(GmItemCommandStatus.EXPIRED, store.rows.get(preview.commandId()).status());
+        assertEquals("PREVIEW_EXPIRED", store.rows.get(preview.commandId()).resultCode());
+        assertTrue(client.calls.isEmpty());
+    }
+
+    @Test
+    void stalePreviewResultIsFinalAndNeverReportedAsCommitted() {
+        previewClient.next = new UserItemPreviewView(UserItemPreviewView.OUTCOME_OK, "SUCCESS", "",
+                true, "INVENTORY", "inst-1", 42L, "def-digest");
+        previewService().preview("alice", 7L, "GM_GRANT", oneRow());
+        client.next = new GmItemGrantView("cmd-1", GmItemGrantView.OUTCOME_REJECTED,
+                "PREVIEW_STALE", "库存或定义已变化，请重新预览");
+
+        GmItemCommand result = previewService().confirm("alice", "cmd-1",
+                store.rows.get("cmd-1").previewDigest());
+
+        assertEquals(GmItemCommandStatus.REJECTED, result.status());
+        assertEquals("PREVIEW_STALE", result.resultCode());
+        assertEquals(1, client.calls.size());
+        assertEquals(GmItemCommandStatus.REJECTED, previewService().dispatch("cmd-1").status());
+        assertEquals(1, client.calls.size(), "stale 后 retry 不得再次派发");
+    }
+
+    @Test
+    void rejectedOwnerPreviewIsNotPersistedAsConfirmable() {
+        previewClient.next = new UserItemPreviewView(UserItemPreviewView.OUTCOME_REJECTED,
+                "INVALID_ITEM", "定义不存在", true, "INVENTORY", "inst-1", 42L, "def-digest");
+
+        GmItemPreview result = previewService().preview("alice", 7L, "GM_GRANT", oneRow());
+
+        assertFalse(result.confirmable());
+        assertNull(result.commandId());
+        assertTrue(store.rows.isEmpty());
+        assertTrue(client.calls.isEmpty());
+    }
+
+    @Test
+    void unavailableOwnerPreviewIsAnErrorAndIsNotPersisted() {
+        previewClient.next = new UserItemPreviewView(UserItemPreviewView.OUTCOME_UNAVAILABLE,
+                "ITEM_STORE_NOT_CONFIGURED", "用户物品服务不可用", false, "", "", 0L, "");
+
+        UserItemUnavailableException unavailable = assertThrows(UserItemUnavailableException.class,
+                () -> previewService().preview("alice", 7L, "GM_GRANT", oneRow()));
+
+        assertEquals(UserItemUnavailableException.REASON_REJECTED, unavailable.reason());
+        assertTrue(store.rows.isEmpty(), "不可用不能伪装成可确认预览");
+        assertTrue(client.calls.isEmpty(), "预览不可用时不得发放");
     }
 }

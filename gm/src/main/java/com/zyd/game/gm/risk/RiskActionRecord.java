@@ -15,10 +15,19 @@ package com.zyd.game.gm.risk;
  * @param operator   操作员；自动处置为 {@code system}
  * @param expireAtMs 到期时刻；{@code null} = 不自动到期
  * @param createdAtMs 发生时刻
+ * @param group      灰度/规则分组（看板按组统计用；旧行默认 {@code default}）
  */
 public record RiskActionRecord(long actionId, EntityType entityType, String entityId,
                                RiskActionType action, String reason, String evidence,
-                               String operator, Long expireAtMs, long createdAtMs) {
+                               String operator, Long expireAtMs, long createdAtMs, RiskGroup group) {
+
+    /** 兼容旧调用点：未指定分组归默认组。 */
+    public RiskActionRecord(long actionId, EntityType entityType, String entityId,
+                            RiskActionType action, String reason, String evidence,
+                            String operator, Long expireAtMs, long createdAtMs) {
+        this(actionId, entityType, entityId, action, reason, evidence, operator, expireAtMs, createdAtMs,
+                RiskGroup.DEFAULT);
+    }
 
     /**
      * 一条待写入的处置。
@@ -31,12 +40,22 @@ public record RiskActionRecord(long actionId, EntityType entityType, String enti
      * @param operator   操作员
      * @param expireAtMs 到期时刻（可空）
      * @param createdAtMs 发生时刻
+     * @param group      灰度/规则分组；{@code null} = 默认组
      */
     public record NewAction(EntityType entityType, String entityId, RiskActionType action,
                             String reason, String evidence, String operator, Long expireAtMs,
-                            long createdAtMs) {
+                            long createdAtMs, RiskGroup group) {
+
+        /** 兼容旧调用点：未指定分组归默认组。 */
+        public NewAction(EntityType entityType, String entityId, RiskActionType action,
+                         String reason, String evidence, String operator, Long expireAtMs,
+                         long createdAtMs) {
+            this(entityType, entityId, action, reason, evidence, operator, expireAtMs, createdAtMs,
+                    RiskGroup.DEFAULT);
+        }
 
         public NewAction {
+            group = group == null ? RiskGroup.DEFAULT : group;
             if (entityType == null || action == null) {
                 throw new IllegalArgumentException("entityType 与 action 不能为空");
             }

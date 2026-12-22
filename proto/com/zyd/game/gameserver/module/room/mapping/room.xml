@@ -10,11 +10,17 @@
     <req cmd="2_2" message="LeaveRoomReq" desc="离开房间上行"/>
     <req cmd="2_3" message="ReadyReq" desc="准备或取消准备上行"/>
     <req cmd="2_4" message="NextRoundReq" desc="再来一局投票上行"/>
+    <req cmd="2_5" message="MatchReq" desc="快速匹配上行（多游戏服共享 Redis 队列）"/>
+    <req cmd="2_6" message="MatchCancelReq" desc="取消匹配上行"/>
     <resp cmd="2_0" message="CreateRoomResp" desc="创建房间下行"/>
     <resp cmd="2_1" message="JoinRoomResp" desc="加入或重连房间下行（房间状态随后由 2_100 全量下发）"/>
     <resp cmd="2_2" message="LeaveRoomResp" desc="离开房间下行"/>
     <resp cmd="2_3" message="ReadyResp" desc="准备或取消准备下行（座位状态由 2_100 全量下发）"/>
     <resp cmd="2_4" message="NextRoundResp" desc="再来一局投票下行"/>
+    <resp cmd="2_5" message="MatchResp" desc="快速匹配下行（结果随后由 2_103 推送）"/>
+    <resp cmd="2_6" message="MatchCancelResp" desc="取消匹配下行"/>
+    <resp cmd="2_103" message="MatchResultNotify" kind="push" desc="匹配结果：凑齐一桌后推给每个玩家"/>
+    <resp cmd="2_104" message="MatchAckNotify" kind="push" desc="匹配确认：已入队 / 已取消（等待期间的即时回执）"/>
     <resp cmd="2_100" message="RoomStateNotify" kind="push" desc="房间全量状态（重连 / 开局 / 座位变化后均下发）"/>
     <resp cmd="2_101" message="SettlementNotify" kind="push" desc="本局结算"/>
     <resp cmd="2_102" message="RoomDismissedNotify" kind="push" desc="房间解散"/>

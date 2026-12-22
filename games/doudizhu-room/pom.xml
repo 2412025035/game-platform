@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.zyd.game</groupId>
+        <artifactId>game-platform</artifactId>
+        <version>1.0.0</version>
+        <relativePath>../../pom.xml</relativePath>
+    </parent>
+
+    <artifactId>doudizhu-room</artifactId>
+    <packaging>jar</packaging>
+
+    <name>doudizhu-room</name>
+    <description>斗地主房间插件层（局面推进 + GameHandler）：游戏服与跨服房间共用同一份插件实现。</description>
+
+    <!--
+      ## 为什么从 mainserver 拆出来（2026-12-22，跨服匹配规划 P0 决策）
+
+      房间插件会在两个部署单元里跑：本服房间（mainserver）与将来的跨服房间（crossserver）。
+      放在 mainserver 私包里，crossserver 就必须复制一份局面推进代码，违背单一权威。
+      拆成独立 jar 后，两侧都依赖同一份 DoudizhuHandler/DdzRound。
+
+      ## 为什么 Java 包名仍是 com.zyd.game.gameserver.module.doudizhu
+
+      proto 描述符按「Java 包名 + 消息名」查找（proto/com/zyd/game/gameserver/module/doudizhu/
+      doudizhu.proto 的 package 同名）。保留包名让描述符、客户端解码与既有集成测试都不用改。
+      本模块只是物理位置独立，逻辑命名空间不变。
+
+      ## 依赖
+
+      - doudizhu：纯规则层（牌型 / 压牌 / 计分）；
+      - misc.room.core：GameHandler / GameContext / RoomResultConst 等房间 SPI；
+      - protobuf-support：DdzView 等协议消息的编解码。
+
+      不依赖 engine / mainserver / User / Session —— 插件不该知道它跑在哪个进程。
+    -->
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-source-plugin</artifactId>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-javadoc-plugin</artifactId>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+            </plugin>
+        </plugins>
+    </build>
+
+    <dependencies>
+        <dependency>
+            <groupId>com.zyd.game</groupId>
+            <artifactId>doudizhu</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.zyd.game</groupId>
+            <artifactId>misc</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.zyd.game</groupId>
+            <artifactId>protobuf-support</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>junit</groupId>
+            <artifactId>junit</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+</project>

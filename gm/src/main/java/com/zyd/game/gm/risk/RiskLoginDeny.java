@@ -14,9 +14,18 @@ package com.zyd.game.gm.risk;
  * @param untilMs     拒绝到什么时候
  * @param createdAtMs 创建时刻
  * @param revokedAtMs 解除时刻；{@code null} = 未解除
+ * @param group      灰度/规则分组（旧行默认 {@code default}）
  */
 public record RiskLoginDeny(long denyId, EntityType entityType, String entityId, String reason,
-                            String operator, long untilMs, long createdAtMs, Long revokedAtMs) {
+                            String operator, long untilMs, long createdAtMs, Long revokedAtMs,
+                            RiskGroup group) {
+
+    /** 兼容旧调用点：未指定分组归默认组。 */
+    public RiskLoginDeny(long denyId, EntityType entityType, String entityId, String reason,
+                         String operator, long untilMs, long createdAtMs, Long revokedAtMs) {
+        this(denyId, entityType, entityId, reason, operator, untilMs, createdAtMs, revokedAtMs,
+                RiskGroup.DEFAULT);
+    }
 
     /** 在给定时刻是否仍然生效。 */
     public boolean activeAt(long nowMs) {

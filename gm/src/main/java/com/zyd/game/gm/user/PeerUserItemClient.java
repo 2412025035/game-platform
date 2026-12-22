@@ -189,8 +189,15 @@ public final class PeerUserItemClient implements UserItemClient, UserItemGrantCl
                     "对端拒绝预览：" + reply.status() + " " + reply.reason() + " " + reply.message(), null);
         }
         ItemPreviewReply decoded = (ItemPreviewReply) previewCodec.decodeReply(reply.payload());
+        List<UserItemPreviewView.Row> previewRows = new ArrayList<>(decoded.rows().size());
+        for (ItemPreviewReply.Row row : decoded.rows()) {
+            previewRows.add(new UserItemPreviewView.Row(row.type(), row.defineId(), row.requested(),
+                    row.currentAmount(), row.granted(), row.overflow(), row.policy(), row.mailed(),
+                    row.convertedType(), row.convertedDefineId(), row.convertedAmount(),
+                    row.convertedRemainder(), row.rejected(), row.rejectReason()));
+        }
         return new UserItemPreviewView(decoded.outcome(), decoded.resultCode(), decoded.message(),
                 decoded.online(), decoded.deliveryPath(), decoded.cacheInstanceId(), decoded.cacheRevision(),
-                decoded.definitionDigest());
+                decoded.definitionDigest(), previewRows, decoded.mailNotice());
     }
 }

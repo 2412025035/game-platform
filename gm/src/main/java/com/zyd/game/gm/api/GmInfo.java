@@ -1,6 +1,7 @@
 package com.zyd.game.gm.api;
 
 import java.time.Instant;
+import java.util.List;
 
 /**
  * GM 自身的身份与运行环境快照。
@@ -20,6 +21,7 @@ import java.time.Instant;
  * @param slf4jVersion SLF4J 实现的版本；必须是 2.x，否则说明依赖被父层旧钉值压住了
  * @param springVersion Spring Framework 的版本，用于确认跑的是哪一代框架
  * @param startedAt   进程启动的 UTC 时刻
+ * @param roles       当前认证会话的 authorities；供界面隐藏无权使用的写操作
  */
 public record GmInfo(
         String name,
@@ -27,5 +29,10 @@ public record GmInfo(
         String jdk,
         String slf4jVersion,
         String springVersion,
-        Instant startedAt) {
+        Instant startedAt,
+        List<String> roles) {
+
+    public GmInfo {
+        roles = roles == null ? List.of() : List.copyOf(roles);
+    }
 }

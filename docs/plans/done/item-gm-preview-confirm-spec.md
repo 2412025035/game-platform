@@ -1,5 +1,7 @@
 # 物品 GM 预览确认与可靠重放 - 产品需求文档
 
+> **状态**：✅ 当前实施范围已验收（2026-12-22）；真实资产页面派发 E2E 也已通过：使用隔离的一次性 MySQL、GM、真实 Peer RPC 与 Edge 浏览器，在线库存和离线邮件路径、二次确认幂等及重复领取均已核验。证据见 `platform-results/2026-12-21_item-e2e/dispatch-pass.log` 与四张页面截图。
+
 ## Overview
 
 - **Summary**：联合收口 `reliable-delivery-design-2026-11-24.md` 与 `generic-item-system-2026-11-24.md` 中尚未完成的 GM 写路径：修复命令重放顺序与投递路径漂移，增加真实所有者预览、二次确认和同步结果展示，并同步两份设计、数据库说明与计划状态。

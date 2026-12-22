@@ -5,7 +5,8 @@
   "description": "GM 管理端前端（Vue 3 + Element Plus）。独立部署件，构建产物提交在 ../dist/，mvn install 不依赖 node。",
   "scripts": {
     "dev": "vite",
-    "build": "vite build"
+    "build": "vite build",
+    "test": "node --test"
   },
   "dependencies": {
     "element-plus": "2.8.8",

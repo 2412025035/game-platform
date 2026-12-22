@@ -1,5 +1,7 @@
 # 物品 GM 预览确认与可靠重放 - 实施计划
 
+> **状态**：✅ Task 1–8 已完成（2026-12-22）。`mainserver -am` 初次失败后已重编并于 2026-12-21 全聚合通过（14 modules、6104 tests、0 failures/errors、164 skipped）；2026-12-22 真实资产页面派发 E2E 在隔离 MySQL/GM/Peer/Edge 环境通过。
+
 ## Task 1: 将命令判重提前到余额与定义演算之前
 
 - **Status**: `completed`
@@ -24,7 +26,11 @@
 
 ## Task 2: 固定命令投递路径并演进 grant 线契约
 
-- **Status**: `pending`
+- **Status**: `completed`
+- **Completion Evidence**:
+  - 2026-12-21：`PeerItemGrantOperation.GrantService.grant` 对携带 `ItemGrantConfirmation` 的请求按 `confirmation.deliveryPath()` 固定投递路径（`MAIL` 一律走 `mailOffline`，`INVENTORY` 一律经 `UserItemWriteGate` 写库存，不再按本次在线状态重判）；`confirmation == null` 的 v1 请求保留原「按本次在线状态判定」兼容行为。
+  - `PeerItemGrantOperationTest` 新增 3 条路径固定用例（`fixedInventoryPathRetryStaysInventoryAfterUserGoesOffline`、`fixedMailPathRetryStaysMailAfterUserComesOnline`、`fixedMailPathGoesToMailEvenIfUserIsOnline`），全类 26 条通过；`ItemGrantCodecTest` 16 条通过（v1/v2 往返、非法版本/长度/项数/尾字节）。
+  - `PREVIEW_STALE` 由 `ItemPreviewStaleException.REASON` 返回；`PREVIEW_EXPIRED` / `PREVIEW_REQUIRED` 是 GM 侧结果码，随 Task 4/5 的确认状态机与直接提交拦截落地。
 - **Priority**: high
 - **Depends On**: Task 1
 - **Description**:
@@ -43,7 +49,12 @@
 
 ## Task 3: 新增所有者侧真实预览操作
 
-- **Status**: `pending`
+- **Status**: `completed`
+- **Completion Evidence**:
+  - 2026-12-21：`PeerItemPreviewOperation` 已在 `PeerExtension.registerUserItemOperations` 登记（物品写服务可用时，与发放/兑换同一处）；非法 userId / 物品行 / 类型 / 原因统一回 `BAD_REQUEST`（不再折成 `FAILED`）。
+  - 修复两处既有缺陷：预览的 `currentAmount` 占位恒为 0（现由 `UserItemService.Plan` 记录发放前持有量并按索引映射到 `ItemPreviewReply.Row`）；`UserItemService.inspectGrant` 成功后调用 `setReplayed()` 触发状态机异常（现以只读演算专用的 `ItemChangeContext.setPreviewed()` 封口，不冒充重放）。
+  - 新增 `PeerItemPreviewOperationTest` 10 条（在线 clamp/当前余额、reject 不连坐 + convert、mail 溢出、离线 MAIL、未装配抛错、非法入参、错口令、预览与真实发放结果一致）与 `ItemPreviewCodecTest` 11 条；物品面回归 misc 47（7 跳过）/ server-rpc 48 / mainserver 206（11 跳过）0 失败。
+  - 预览摘要（绑定规范化意图 + 路径 + 所有者上下文 + 定义摘要 + 预览结果 + 过期时间）随 Task 4 的预览草稿持久化生成。
 - **Priority**: high
 - **Depends On**: Task 2
 - **Description**:
@@ -62,7 +73,10 @@
 
 ## Task 4: GM 预览草稿、确认绑定与状态机持久化
 
-- **Status**: `pending`
+- **Status**: `completed`
+- **Completion Evidence**:
+  - 2026-12-21：GM 命令持久化真实所有者预览及固定路径；`PREVIEW` 默认 5 分钟，仅 digest 匹配且未过期的条件更新可进入 `ACCEPTED`；首次派发复核上下文，stale 定案拒绝；未确认草稿不能 retry，旧 `ACCEPTED` 保留兼容。
+  - 服务测试覆盖持久预览、确认后单次派发、错误摘要、过期、stale、业务拒绝/不可用不落可确认命令、并发确认只派发一次；JDBC 条件更新用例已编译，真库部分因未配置 GM DB 属性跳过。
 - **Priority**: high
 - **Depends On**: Task 3
 - **Description**:
@@ -83,7 +97,10 @@
 
 ## Task 5: GM HTTP 接口与权限闭环
 
-- **Status**: `pending`
+- **Status**: `completed`
+- **Completion Evidence**:
+  - 2026-12-21：新增 `/preview` 与 `/{commandId}/confirm`；旧直接 POST 固定返回 409 `PREVIEW_REQUIRED`；preview/confirm/retry 显式要求 `GM_OPERATOR`，读取保持 viewer 可用；确认与重试均校验目标范围。
+  - `GmApplicationTest` 验证 viewer 对 preview/confirm/retry 的 403、旧入口拦截及不可用对端不伪造预览；控制器用例覆盖确认越权在派发前拒绝。匿名请求按当前 Basic Auth 行为返回 401。
 - **Priority**: high
 - **Depends On**: Task 4
 - **Description**:
@@ -100,7 +117,11 @@
 
 ## Task 6: GM Web 预览、确认与结果视图
 
-- **Status**: `pending`
+- **Status**: `completed`
+- **Completion Evidence**:
+  - 2026-12-21：GM Web 完成两步操作、逐项结果/路径/摘要/有效期展示、stale/过期重预览提示、unknown 原 id retry、mailed 与缓存口径说明；按认证角色隐藏只读写操作。
+  - 2026-12-22：本机 headless Edge 使用隔离 mock API 完成页面预览→确认交互；页面显示目标、数量、预计结果和待确认状态，确认后显示 `COMMITTED / SUCCESS`。截图：`platform-results/2026-12-22_generic-item-system/gm-grant-preview-mock.png`。该检查不访问后端或真库，不代表真实资产派发 E2E。
+  - 首次目视检查发现预览描述标签过窄、中文逐字换行；已设置标签最小宽度并复查截图。`npm run build` 成功；使用 JDK 25 执行 `mvn.cmd -q -pl gm-web test`，`GmWebBundleTest` 4 条通过。
 - **Priority**: medium
 - **Depends On**: Task 5
 - **Description**:
@@ -118,7 +139,14 @@
 
 ## Task 7: 数据库迁移、真库与全量回归验证
 
-- **Status**: `pending`
+- **Status**: `completed`
+- **Completion Evidence**:
+  - 2026-12-22：基础 schema 与逐列 `information_schema` 幂等迁移已应用到配置的 `platform_gm`，连续执行两次成功；6 个预览字段均存在且可空，不回填旧命令。显式以 `-Dgm.db.properties=gm-db.properties` 读取 `gm/gm-db.properties` 后，`JdbcGmItemCommandStoreTest` 真库 8/8 通过。该属性仍是有意保留的真库测试 opt-in，参数盘点另立计划。
+  - GM 默认全量 `mvn.cmd -q -pl gm test`：460 tests，0 failures / 0 errors / 41 skipped（外部数据库用例缺省跳过）。物品面定向回归：misc 47（7 skipped）、server-rpc 48、mainserver 206（11 skipped），0 failures；mainserver 单模块全量 1360 tests，0 failures / 0 errors / 30 skipped。
+  - **首次验证结果**：`mvn.cmd -q -pl mainserver -am test` 当时因上游 `data-support` 的旧 Redis 错误桩编译失败；该问题由后续全聚合复测解决（见下）。当时 GM Web 构建、bundle tests 及 mock API 浏览器交互检查通过，真实页面派发尚未执行。
+  - **后续复测（2026-12-21 18:40）**：先前错误来自 `data-support/target/classes` 中携带 `Unresolved compilation problem` 的旧编译错误桩；JDK 25 Maven 重编生产/测试源码后，原命令 `mvn.cmd -B -pl mainserver -am test` 全聚合 `BUILD SUCCESS`，14 个 reactor 模块、518 suites / 6104 tests、0 failures、0 errors、164 skipped。未修改 Redis 源码或依赖配置。
+  - **真实页面派发 E2E（2026-12-22）**：日志确认首次写请求 403 的原因是 Spring 登录后轮换 CSRF token、前端仍持有旧 token；`api.js` 已改为登录前后刷新，并新增 Node 回归测试（`npm test` 1/1）。Edge 159 使用构建后的 `gm-web/dist` 登录真实 GM，通过 Peer RPC 操作隔离 MySQL：离线 `180000001` 产生唯一 `MAILED` 邮件，确认两次仍 `AttemptCount=1`，领取一次成功、重复领取 `NOT_CLAIMABLE`；在线 `180000002` 得到一条库存、一条命令与一条 `GM_GRANT` 流水。GM 审计中预览与两条确认路径均各记录两次 200。完整记录及四张预览/确认截图位于 `platform-results/2026-12-21_item-e2e/`；退出后 Edge、GM、Peer、MySQL 与临时目录均已清理。
+  - `git diff --check` 收尾复核；未创建 Git commit。
 - **Priority**: high
 - **Depends On**: Task 6
 - **Description**:
@@ -137,7 +165,9 @@
 
 ## Task 8: 回写设计、运维说明与计划状态
 
-- **Status**: `pending`
+- **Status**: `completed`
+- **Completion Evidence**:
+  - 2026-12-22：复核并更新 generic-item、reliable-delivery、GM 使用说明、schema 索引、GM README、计划总表与本任务状态；补齐真库迁移/JDBC、mainserver 单模块及 `-am` 聚合、真实页面派发 E2E 证据，并将外部集成测试参数盘点独立登记为待办。
 - **Priority**: high
 - **Depends On**: Task 7
 - **Description**:

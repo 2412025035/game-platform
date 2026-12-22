@@ -2,7 +2,7 @@
 
 > **读者**：换到另一个 IDE / 另一个会话继续做通用物品系统的人（以及我自己下一次接手时）。
 > **状态**：兑换功能**代码 + 用例 + 文档**都已落地并跑绿；**没有接任何生产调用方**。
-> **唯一出处**：设计与取舍以 `docs/plans/todo/generic-item-system-2026-11-24.md` §4.4 为准；
+> **唯一出处**：设计与取舍以 `docs/plans/done/generic-item-system-2026-11-24.md` §4.4 为准；
 > 本文只记「交接必须知道的事」，不复制设计论证。
 
 > **2026-12-12 二次接手更新（优先于下文旧状态）**：兑换已随 `bb6f975` 提交；此后又增加了
@@ -20,6 +20,8 @@
 > 下一步优先项因此是：持久化修订与提交边界（若确有需求）、GM 兑换受理/审批，
 > 而不是重复实现上述读字段或缓存批量原子。
 
+> **2026-12-22 用户范围裁决（优先于本文其他建议）**：当前 GM 物品发放（在线库存、离线邮件）已满足需求；不实现 GM 兑换或扣减/删除类操作，因资产减少的原子性无法保证。已交付的内部兑换服务/RPC 保留，但不接入 GM 或无明确需求的玩法调用方。下方“下一步”清单仅作历史交接，不是当前施工任务。
+
 ## 1. 一句话状态
 
 兑换 = **两条各自幂等的物品命令**（`<exchangeId>:d` 扣、`<exchangeId>:g` 发），
@@ -35,7 +37,7 @@
 | `mainserver/src/main/java/com/zyd/game/gameserver/user/item/UserItemExchangeService.java` | `A` + 后续 `M` | 兑换实现：查两侧记录 → 发放定义预检 → 扣 → 发；`deductCommandId` / `grantCommandId` 静态方法供对账使用 |
 | `mainserver/src/main/java/com/zyd/game/gameserver/user/item/package-info.java` | `M` | 说明「兑换为什么放在写侧包而不是玩法包」 |
 | `mainserver/src/test/java/com/zyd/game/gameserver/user/item/UserItemExchangeServiceTest.java` | `A` + 后续 `M` | 11 条用例 |
-| `docs/plans/todo/generic-item-system-2026-11-24.md` | `M` | 新增 §4.4；更新 ITEM04 进度、§4 初始操作表、§7「兑换不凭空增减」判据 |
+| `docs/plans/done/generic-item-system-2026-11-24.md` | `M` | 新增 §4.4；更新 ITEM04 进度、§4 初始操作表、§7「兑换不凭空增减」判据 |
 | `docs/history/plan-status.md` | `M` | 该文档状态行里的「兑换未做」已改为「已交付」 |
 
 **没有改动**：`UserItemService`（grant / reduce / transfer）、`ItemGrantPlanner`、任何 SQL / 表结构、
@@ -71,7 +73,7 @@ mvn -pl mainserver -am test "-Dtest=UserItem*,Item*,*Item*Test" "-Dsurefire.fail
 
 **2026-12-12 实跑结果**：兑换用例 11/11 通过；物品面 `BUILD SUCCESS`（mainserver 160 条 0 失败）。
 
-## 5. 未完成 / 下一步（按建议优先级）
+## 5. 历史建议（已由 2026-12-22 范围裁决暂缓）
 
 1. **接调用方**（最可能的下一步）。当前 `UserItemExchangeService` **没有任何生产调用方**：
    没有 RPC（`user.item.exchange` 不存在）、没有 GM 接口、没有组合根装配。接之前先定两件事：
@@ -127,8 +129,8 @@ mvn -pl mainserver -am test "-Dtest=UserItem*,Item*,*Item*Test" "-Dsurefire.fail
 
 | 想做什么 | 看哪里 |
 |---|---|
-| 兑换的设计取舍与执行顺序表 | `docs/plans/todo/generic-item-system-2026-11-24.md` §4.4 |
+| 兑换的设计取舍与执行顺序表 | `docs/plans/done/generic-item-system-2026-11-24.md` §4.4 |
 | 写路径不变量（快照 + 只追加日志） | `docs/reference/storage-modes.md` |
 | 发放 / 扣减 / 判重 / 溢出策略 | `UserItemService`、`ItemCommandDigests`、`ItemGrantPlanner` |
 | 对账（按单号查两行） | `SELECT * FROM user_item_command WHERE CommandId LIKE '<exchangeId>:%'`；CLI 见 `ItemCrashWindowReconcileMain` |
-| 全部验收判据现状 | `docs/plans/todo/generic-item-system-2026-11-24.md` §7 末尾表格 |
+| 全部验收判据现状 | `docs/plans/done/generic-item-system-2026-11-24.md` §7 末尾表格 |

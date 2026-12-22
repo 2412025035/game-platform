@@ -67,6 +67,9 @@ public final class GmItemGrantService {
 
     private final long leaseMs;
 
+    /** 所有者预览出口；{@code null} = 本部署没有预览能力（新确认流程不可用）。 */
+    private final UserItemPreviewClient previewClient;
+
     /**
      * 生产构造：系统时钟、随机命令身份、默认租约。
      *
@@ -82,7 +85,17 @@ public final class GmItemGrantService {
         this(store, client, ruleStore, approvalStore, defaultRequireApproval, System::currentTimeMillis,
                 () -> "gm-" + ID_TIME.format(Instant.now()) + "-"
                         + UUID.randomUUID().toString().substring(0, 8),
-                DEFAULT_LEASE_MS);
+                DEFAULT_LEASE_MS, null);
+    }
+
+    /** 生产构造（带所有者预览出口）。 */
+    public GmItemGrantService(GmItemCommandStore store, UserItemGrantClient client,
+                              GmApprovalRuleStore ruleStore, GmItemApprovalStore approvalStore,
+                              boolean defaultRequireApproval, UserItemPreviewClient previewClient) {
+        this(store, client, ruleStore, approvalStore, defaultRequireApproval, System::currentTimeMillis,
+                () -> "gm-" + ID_TIME.format(Instant.now()) + "-"
+                        + UUID.randomUUID().toString().substring(0, 8),
+                DEFAULT_LEASE_MS, previewClient);
     }
 
     /** 用例入口：注入时钟、命令身份与租约，让「重试」「租约过期」可被确定性地测到。 */
@@ -90,6 +103,16 @@ public final class GmItemGrantService {
                        GmApprovalRuleStore ruleStore, GmItemApprovalStore approvalStore,
                        boolean defaultRequireApproval, LongSupplier clockMs,
                        Supplier<String> commandIdSupplier, long leaseMs) {
+        this(store, client, ruleStore, approvalStore, defaultRequireApproval, clockMs,
+                commandIdSupplier, leaseMs, null);
+    }
+
+    /** 用例入口（带预览出口）。 */
+    GmItemGrantService(GmItemCommandStore store, UserItemGrantClient client,
+                       GmApprovalRuleStore ruleStore, GmItemApprovalStore approvalStore,
+                       boolean defaultRequireApproval, LongSupplier clockMs,
+                       Supplier<String> commandIdSupplier, long leaseMs,
+                       UserItemPreviewClient previewClient) {
         this.store = Objects.requireNonNull(store, "store");
         this.client = Objects.requireNonNull(client, "client");
         this.ruleStore = Objects.requireNonNull(ruleStore, "ruleStore");
@@ -101,6 +124,7 @@ public final class GmItemGrantService {
             throw new IllegalArgumentException("leaseMs 必须为正：" + leaseMs);
         }
         this.leaseMs = leaseMs;
+        this.previewClient = previewClient;
     }
 
     /**
@@ -138,6 +162,117 @@ public final class GmItemGrantService {
     }
 
     /**
+     * 生成一份可确认的发放预览（<b>不产生任何资产副作用</b>）。
+     *
+     * <p>经所有者 {@code user.item.preview} 取得当前余额、定义摘要、投递路径与逐项演算结果：
+     * 可执行时把完整预览以 {@code PREVIEW} 状态落库并返回 {@code commandId} 与预览摘要；
+     * 业务拒绝（例如一件都发不出去）只返回说明、<b>不落库</b>，因此不能被确认。
+     *
+     * @param operator 操作员（认证会话产生）
+     * @param userId   目标用户
+     * @param reason   变更原因
+     * @param items    完整意图
+     * @return 预览结果（含 commandId / previewDigest / 有效期）
+     * @throws IllegalArgumentException   参数非法（一个字节都不写、也不请求预览）
+     * @throws UserItemUnavailableException 未配置预览出口 / 对端不可达 / 管理库不可用
+     */
+    public GmItemPreview preview(String operator, long userId, String reason, List<GmItemCommand.Row> items) {
+        validatePreviewRequest(operator, userId, reason, items);
+        long nowMs = clockMs.getAsLong();
+        String commandId = commandIdSupplier.get();
+        String payloadDigest = GmItemCommand.digestOf(userId, reason, items);
+        UserItemPreviewClient previews = previewClient;
+        if (previews == null) {
+            throw new UserItemUnavailableException(UserItemUnavailableException.REASON_NOT_CONFIGURED,
+                    "本进程未配置游戏服预览出口（gm.item.peer.host），无法生成可确认的预览", null);
+        }
+        UserItemPreviewView view = previews.preview(userId, reason, items);
+        if (UserItemPreviewView.OUTCOME_UNAVAILABLE.equals(view.outcome())) {
+            throw new UserItemUnavailableException(UserItemUnavailableException.REASON_REJECTED,
+                    "用户所有者暂时无法生成物品预览："
+                            + (view.message() == null || view.message().isBlank()
+                            ? view.resultCode() : view.message()), null);
+        }
+        if (!UserItemPreviewView.OUTCOME_OK.equals(view.outcome())) {
+            if (!UserItemPreviewView.OUTCOME_REJECTED.equals(view.outcome())) {
+                throw new UserItemUnavailableException(UserItemUnavailableException.REASON_PEER_FAILED,
+                        "用户所有者返回了未知预览结论：" + view.outcome(), null);
+            }
+            // 所有者明确业务拒绝：展示原因，但不生成可确认的命令。
+            return new GmItemPreview(null, false, view.outcome(), view.resultCode(), view.message(),
+                    view, "", "", nowMs, 0L);
+        }
+        String context = previewContextOf(view);
+        long expiresAtMs;
+        try {
+            expiresAtMs = Math.addExact(nowMs, GmItemCommand.PREVIEW_TTL_MS);
+        } catch (ArithmeticException e) {
+            throw new IllegalStateException("预览过期时刻溢出：nowMs=" + nowMs, e);
+        }
+        String previewDigest = GmItemPreviewDigest.of(payloadDigest, context, expiresAtMs, view);
+        String previewResult = GmItemPreviewText.of(view);
+        GmItemCommand draft = GmItemCommand.preview(commandId, operator, userId, reason, items,
+                view.deliveryPath(), previewDigest, previewResult, context, expiresAtMs, nowMs);
+        store.insert(draft);
+        return new GmItemPreview(commandId, true, view.outcome(), view.resultCode(), view.message(),
+                view, previewDigest, context, nowMs, expiresAtMs);
+    }
+
+    /** Validate user intent before a controller applies scope policy or makes an owner RPC. */
+    public void validatePreviewRequest(String operator, long userId, String reason,
+                                       List<GmItemCommand.Row> items) {
+        GmItemCommand.accepted("preview-validation", operator, userId, reason, items, clockMs.getAsLong());
+    }
+
+    /**
+     * 确认一条待确认预览并尝试派发（<b>二次确认</b>）。
+     *
+     * <p>条件更新绑定 {@code commandId + PREVIEW + PreviewDigest + 未过期}；确认成功才进入
+     * {@code ACCEPTED}；二次确认不代表独立双人审批。确认成功后同步尝试派发。
+     *
+     * @param operator      确认人（认证会话产生；范围校验在控制器按命令的 userId/items 执行）
+     * @param commandId     预览返回的命令 id
+     * @param previewDigest 预览返回的摘要（原样回传）
+     * @return 确认并尝试派发后的命令视图
+     * @throws IllegalArgumentException 命令不存在或摘要形态非法
+     * @throws GmApprovalException      摘要不符 / 已过期 / 状态冲突
+     */
+    public GmItemCommand confirm(String operator, String commandId, String previewDigest) {
+        if (operator == null || operator.isBlank()) {
+            throw new IllegalArgumentException("操作员不能为空");
+        }
+        if (previewDigest == null || !previewDigest.matches("[0-9a-f]{64}")) {
+            throw new IllegalArgumentException("previewDigest 必须是 64 位小写十六进制（sha256）：" + previewDigest);
+        }
+        GmItemCommand command = require(commandId);
+        if (command.status() != GmItemCommandStatus.PREVIEW) {
+            // 终态、已确认/在途/未知都只返回当前结果：重复确认不触发新的资产副作用。
+            return command;
+        }
+        long nowMs = clockMs.getAsLong();
+        if (command.previewExpiresAtMs() == null || nowMs > command.previewExpiresAtMs()) {
+            store.expirePreview(commandId, nowMs);
+            throw new GmApprovalException("PREVIEW_EXPIRED",
+                    "命令 " + commandId + " 的预览已过期（有效期至 " + command.previewExpiresAtMs()
+                            + "）：本次未执行，请重新预览");
+        }
+        if (!Objects.equals(command.previewDigest(), previewDigest)) {
+            throw new GmApprovalException("PREVIEW_DIGEST_MISMATCH",
+                    "预览摘要与命令 " + commandId + " 记录的不一致：请重新预览，不能确认过期的预览内容");
+        }
+        boolean confirmed = store.confirmPreview(commandId, previewDigest, nowMs);
+        if (!confirmed) {
+            GmItemCommand current = require(commandId);
+            if (current.status() != GmItemCommandStatus.PREVIEW) {
+                return current;
+            }
+            throw new GmApprovalException("PREVIEW_CONFIRM_CONFLICT",
+                    "命令 " + commandId + " 的确认未生效（已被别人确认或状态已变化），请刷新后查看当前状态");
+        }
+        return dispatch(commandId);
+    }
+
+    /**
      * 推进一条已受理的命令（也是「重试」的唯一入口）。
      *
      * <p>终态命令直接返回，不重发；{@code PROCESSING} 且租约未过期时也不重发 ——
@@ -151,6 +286,17 @@ public final class GmItemGrantService {
         GmItemCommand command = require(commandId);
         if (command.isFinal()) {
             return command;
+        }
+        if (command.status() == GmItemCommandStatus.PREVIEW) {
+            long nowMs = clockMs.getAsLong();
+            if (command.previewExpiresAtMs() != null && nowMs > command.previewExpiresAtMs()) {
+                store.expirePreview(commandId, nowMs);
+                throw new GmApprovalException("PREVIEW_EXPIRED",
+                        "命令 " + commandId + " 的预览已过期（有效期至 " + command.previewExpiresAtMs()
+                                + "）：本次未执行，请重新预览");
+            }
+            throw new GmApprovalException("PREVIEW_REQUIRED",
+                    "命令 " + commandId + " 尚未二次确认：请先确认预览，不能直接派发");
         }
         requireApprovedForDispatch(command);
         long nowMs = clockMs.getAsLong();
@@ -216,7 +362,7 @@ public final class GmItemGrantService {
     }
 
     /**
-     * 派发时带回的预览确认上下文：只有「已批准且审批行冻结了预览上下文」才有。
+     * 派发时带回的预览确认上下文：优先用审批行冻结的预览，其次用命令确认时固定的预览。
      *
      * <p>{@code checkFreshness} 只在<b>首次</b>派发时为真（{@code attemptCount == 0}）：
      * 重试时对端可能已经执行过，再按修订号复核只会因为「自己上次的写入」而误判过期。
@@ -224,13 +370,56 @@ public final class GmItemGrantService {
      */
     private com.zyd.game.rpc.useritem.ItemGrantConfirmation confirmationFor(GmItemCommand command) {
         GmItemApproval latest = approvalStore.findLatest(command.commandId()).orElse(null);
-        if (latest == null || !latest.allowsDispatch() || latest.preview() == null) {
-            return null;
+        if (latest != null && latest.allowsDispatch() && latest.preview() != null) {
+            GmItemApproval.Preview preview = latest.preview();
+            return new com.zyd.game.rpc.useritem.ItemGrantConfirmation(preview.deliveryPath(),
+                    preview.cacheInstanceId(), preview.cacheRevision(), preview.definitionDigest(),
+                    command.attemptCount() == 0);
         }
-        GmItemApproval.Preview preview = latest.preview();
-        return new com.zyd.game.rpc.useritem.ItemGrantConfirmation(preview.deliveryPath(),
-                preview.cacheInstanceId(), preview.cacheRevision(), preview.definitionDigest(),
-                command.attemptCount() == 0);
+        if (command.deliveryPath() != null && command.previewContext() != null) {
+            return confirmationFromContext(command.deliveryPath(), command.previewContext(),
+                    command.attemptCount() == 0);
+        }
+        return null;
+    }
+
+    /** 预览上下文（{@code path|instance|revision|digest}）→ 发放确认上下文。 */
+    private static com.zyd.game.rpc.useritem.ItemGrantConfirmation confirmationFromContext(
+            String deliveryPath, String previewContext, boolean checkFreshness) {
+        String[] parts = previewContext.split("\\|", -1);
+        if (parts.length != 4 || !deliveryPath.equals(parts[0])) {
+            throw new IllegalStateException("命令的预览上下文损坏（需要 path|instance|revision|digest）："
+                    + previewContext);
+        }
+        long revision;
+        try {
+            revision = Long.parseLong(parts[2]);
+        } catch (NumberFormatException e) {
+            throw new IllegalStateException("命令的预览上下文修订号不是数字：" + previewContext, e);
+        }
+        return new com.zyd.game.rpc.useritem.ItemGrantConfirmation(parts[0], parts[1], revision,
+                parts[3], checkFreshness);
+    }
+
+    /** 预览上下文文本；字段里含分隔符视为对端协议异常（不能拼出有歧义的上下文）。 */
+    private static String previewContextOf(UserItemPreviewView view) {
+        String path = view.deliveryPath();
+        if (!com.zyd.game.rpc.useritem.ItemGrantRequest.PATH_INVENTORY.equals(path)
+                && !com.zyd.game.rpc.useritem.ItemGrantRequest.PATH_MAIL.equals(path)) {
+            throw new UserItemUnavailableException(UserItemUnavailableException.REASON_PEER_FAILED,
+                    "预览应答的投递路径非法：" + path, null);
+        }
+        String instance = view.cacheInstanceId() == null ? "" : view.cacheInstanceId();
+        String digest = view.definitionDigest() == null ? "" : view.definitionDigest();
+        if (instance.indexOf('|') >= 0 || digest.indexOf('|') >= 0) {
+            throw new UserItemUnavailableException(UserItemUnavailableException.REASON_PEER_FAILED,
+                    "预览应答的所有者上下文含有非法分隔符", null);
+        }
+        if (com.zyd.game.rpc.useritem.ItemGrantRequest.PATH_INVENTORY.equals(path) && digest.isBlank()) {
+            throw new UserItemUnavailableException(UserItemUnavailableException.REASON_PEER_FAILED,
+                    "在线预览缺少定义摘要：不能生成可确认的预览", null);
+        }
+        return path + '|' + instance + '|' + view.cacheRevision() + '|' + digest;
     }
 
     private GmItemCommand require(String commandId) {

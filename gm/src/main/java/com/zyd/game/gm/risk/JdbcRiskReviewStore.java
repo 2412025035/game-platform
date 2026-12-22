@@ -22,12 +22,12 @@ public final class JdbcRiskReviewStore implements RiskReviewStore {
     private static final java.util.List<String> LEVELS =
             java.util.List.of("L0", "L1", "L2", "L3", "L4", "L5", "L6");
 
-    private static final String COLUMNS = "ReviewId, EntityType, EntityId, Level, Reason, Signals, Status,"
-            + " Source, CreatedAtMs, DecidedAtMs, DecidedBy, Decision";
+    private static final String COLUMNS = "ReviewId, RiskGroup, EntityType, EntityId, Level, Reason,"
+            + " Signals, Status, Source, CreatedAtMs, DecidedAtMs, DecidedBy, Decision";
 
     private static final String SQL_INSERT = "INSERT INTO risk_review"
-            + "(EntityType, EntityId, Level, Reason, Signals, Status, Source, CreatedAtMs)"
-            + " VALUES(?, ?, ?, ?, ?, 'PENDING', ?, ?)";
+            + "(RiskGroup, EntityType, EntityId, Level, Reason, Signals, Status, Source, CreatedAtMs)"
+            + " VALUES(?, ?, ?, ?, ?, ?, 'PENDING', ?, ?)";
 
     private static final String SQL_FIND = "SELECT " + COLUMNS + " FROM risk_review WHERE ReviewId = ?";
 
@@ -45,8 +45,9 @@ public final class JdbcRiskReviewStore implements RiskReviewStore {
         if (review == null) {
             throw new IllegalArgumentException("review 不能为 null");
         }
-        long id = jdbc.insertAndReturnId(SQL_INSERT, review.entityType().code(), review.entityId(),
-                review.level(), review.reason(), review.signals(), review.source(), review.createdAtMs());
+        long id = jdbc.insertAndReturnId(SQL_INSERT, review.group().name(), review.entityType().code(),
+                review.entityId(), review.level(), review.reason(), review.signals(),
+                review.source(), review.createdAtMs());
         if (id <= 0) {
             throw new IllegalStateException("risk_review 插入后没有拿到自增 id");
         }
@@ -139,7 +140,13 @@ public final class JdbcRiskReviewStore implements RiskReviewStore {
                 rs -> new Object[] { rs.getString(1), rs.getLong(2) }, sinceMs)) {
             bySource.put((String) row[0], (Long) row[1]);
         }
-        return new Breakdown(byLevel, bySource);
+        java.util.Map<String, Long> byGroup = new java.util.LinkedHashMap<>();
+        for (Object[] row : jdbc.query("SELECT RiskGroup, COUNT(*) FROM risk_review"
+                        + " WHERE CreatedAtMs >= ? GROUP BY RiskGroup ORDER BY 2 DESC",
+                rs -> new Object[] { rs.getString(1), rs.getLong(2) }, sinceMs)) {
+            byGroup.put((String) row[0], (Long) row[1]);
+        }
+        return new Breakdown(byLevel, bySource, byGroup);
     }
 
     private static RiskReview map(ResultSet rs) throws SQLException {
@@ -157,6 +164,7 @@ public final class JdbcRiskReviewStore implements RiskReviewStore {
                 rs.getLong("CreatedAtMs"),
                 decidedAtMs,
                 rs.getString("DecidedBy"),
-                rs.getString("Decision"));
+                rs.getString("Decision"),
+                RiskGroup.of(rs.getString("RiskGroup")));
     }
 }

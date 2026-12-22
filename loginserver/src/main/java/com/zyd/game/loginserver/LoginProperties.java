@@ -19,12 +19,23 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * @param resource 资源库（区服目录的真实来源；为空时退回 {@code zones}）
  * @param product  产品短名（信号键前缀 {@code rs:<product>:sig:...}）；空 = {@code default}
  * @param mobile   手机端 / 客户端上报参数
+ * @param canary   灰度分流（区服可见性与规则快照分组）；未配置 = 全部走默认组
  */
 @ConfigurationProperties(prefix = "login")
 public record LoginProperties(Session session, Redis redis, List<Zone> zones, Account account,
                               Resource resource, RateLimit rateLimit, Channel channel, IpRisk ipRisk,
-                              Challenge challenge, Trust trust, String product, Mobile mobile) {
+                              Challenge challenge, Trust trust, String product, Mobile mobile, Canary canary) {
 
+    /** 兼容没有灰度配置的调用点（单测与旧部署）：等价于关闭灰度。 */
+    public LoginProperties(Session session, Redis redis, List<Zone> zones, Account account,
+                           Resource resource, RateLimit rateLimit, Channel channel, IpRisk ipRisk,
+                           Challenge challenge, Trust trust, String product, Mobile mobile) {
+        this(session, redis, zones, account, resource, rateLimit, channel, ipRisk, challenge, trust,
+                product, mobile, Canary.disabled());
+    }
+
+    /** 规范构造器（Spring 绑定用它；存在多个构造器时必须显式标注）。 */
+    @org.springframework.boot.context.properties.bind.ConstructorBinding
     public LoginProperties {
         zones = zones == null ? List.of() : List.copyOf(zones);
         rateLimit = rateLimit == null ? RateLimit.disabled() : rateLimit;
@@ -35,6 +46,60 @@ public record LoginProperties(Session session, Redis redis, List<Zone> zones, Ac
         mobile = mobile == null ? Mobile.DEFAULT : mobile;
         product = product == null || product.isBlank()
                 ? com.zyd.game.risk.RiskEntitySignal.DEFAULT_PRODUCT : product.trim();
+        canary = canary == null ? Canary.disabled() : canary;
+    }
+
+    /**
+     * 灰度分流配置（{@code login.canary.*}）。
+     *
+     * <p><b>为什么按「账号 + 客户端版本」的稳定哈希分桶</b>：同一账号在同一客户端版本上必须
+     * 每次都落进同一组，否则玩家会在两个区服地址之间来回跳（换服 = 换角色）。稳定哈希保证
+     * 「改配置之前分组不变」，而改百分比只是移动阈值，天然可回滚。
+     *
+     * <p><b>区服标签</b>：目录里的区服（静态配置的 {@code tag} 或资源库
+     * {@code zoneconfig.Tags}）可写 {@code canary:<组名>}，声明「这个区只对某组可见」。
+     * 没有标签的区服对所有组可见，所以未配置灰度时行为与之前完全一致。
+     *
+     * @param enabled         是否启用分流；关闭时全部落 {@code default}
+     * @param groups          灰度组：组名 → 覆盖百分比（0..100）；不在表里的组为 0%
+     * @param versionGroups   客户端版本 → 组名（精确匹配）；命中时优先于百分比
+     * @param tagPrefix       区服标签前缀（默认 {@code canary:}）
+     * @param snapshotGroupOf 组 → 风控快照分组（{@code risk:snapshot:{group}}；缺省 = 组名本身）
+     */
+    public record Canary(boolean enabled, Map<String, Integer> groups, Map<String, String> versionGroups,
+                         String tagPrefix, Map<String, String> snapshotGroupOf) {
+
+        public static final String DEFAULT_TAG_PREFIX = "canary:";
+
+        public Canary {
+            groups = groups == null ? Map.of() : Map.copyOf(groups);
+            versionGroups = versionGroups == null ? Map.of() : Map.copyOf(versionGroups);
+            snapshotGroupOf = snapshotGroupOf == null ? Map.of() : Map.copyOf(snapshotGroupOf);
+            tagPrefix = tagPrefix == null || tagPrefix.isBlank() ? DEFAULT_TAG_PREFIX : tagPrefix.trim();
+            for (Map.Entry<String, Integer> entry : groups.entrySet()) {
+                if (!validGroupName(entry.getKey())) {
+                    throw new IllegalArgumentException("login.canary.groups 组名非法（需要 [A-Za-z0-9_-]{1,16}）："
+                            + entry.getKey());
+                }
+                if (entry.getValue() == null || entry.getValue() < 0 || entry.getValue() > 100) {
+                    throw new IllegalArgumentException("login.canary.groups 百分比必须在 0..100：" + entry);
+                }
+            }
+            for (Map.Entry<String, String> entry : versionGroups.entrySet()) {
+                if (!validGroupName(entry.getValue())) {
+                    throw new IllegalArgumentException("login.canary.versionGroups 组名非法：" + entry);
+                }
+            }
+        }
+
+        /** 关闭灰度（全部落默认组）。 */
+        public static Canary disabled() {
+            return new Canary(false, Map.of(), Map.of(), DEFAULT_TAG_PREFIX, Map.of());
+        }
+
+        private static boolean validGroupName(String name) {
+            return name != null && name.matches("[A-Za-z0-9_-]{1,16}");
+        }
     }
 
     /**
@@ -96,8 +161,22 @@ public record LoginProperties(Session session, Redis redis, List<Zone> zones, Ac
      * @param open       是否开放（false = 维护/未开，列表里展示但不可选）
      * @param peer       该单元 owner 的内部互调地址；{@code null}/空 = 沿用默认 account peer。
      *                   资源库目录会用 {@code nodeconfig.PeerHostPort} 显式填充。
+     * @param tag        灰度标签（资源库来自 {@code zoneconfig.Tags}，静态目录可手写）；
+     *                   含 {@code canary:<组>} 表示只对该灰度组可见，空 = 对所有组可见
      */
-    public record Zone(int zoneId, int zoneUnitId, String name, String hostPort, boolean open, String peer) {
+    public record Zone(int zoneId, int zoneUnitId, String name, String hostPort, boolean open, String peer,
+                       String tag) {
+
+        /** 兼容没有标签的调用点：等价于对所有灰度组可见。 */
+        public Zone(int zoneId, int zoneUnitId, String name, String hostPort, boolean open, String peer) {
+            this(zoneId, zoneUnitId, name, hostPort, open, peer, "");
+        }
+
+        /** 规范构造器（Spring 绑定用它；存在多个构造器时必须显式标注）。 */
+        @org.springframework.boot.context.properties.bind.ConstructorBinding
+        public Zone {
+            tag = tag == null ? "" : tag.trim();
+        }
     }
 
     /**

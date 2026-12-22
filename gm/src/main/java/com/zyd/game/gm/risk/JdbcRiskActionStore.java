@@ -13,12 +13,12 @@ import com.zyd.game.jdbc.Jdbc;
  */
 public final class JdbcRiskActionStore implements RiskActionStore {
 
-    private static final String COLUMNS = "ActionId, EntityType, EntityId, Action, Reason, Evidence,"
-            + " Operator, ExpireAtMs, CreatedAtMs";
+    private static final String COLUMNS = "ActionId, RiskGroup, EntityType, EntityId, Action, Reason,"
+            + " Evidence, Operator, ExpireAtMs, CreatedAtMs";
 
     private static final String SQL_INSERT = "INSERT INTO risk_action"
-            + "(EntityType, EntityId, Action, Reason, Evidence, Operator, ExpireAtMs, CreatedAtMs)"
-            + " VALUES(?, ?, ?, ?, ?, ?, ?, ?)";
+            + "(RiskGroup, EntityType, EntityId, Action, Reason, Evidence, Operator, ExpireAtMs, CreatedAtMs)"
+            + " VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
     private final Jdbc jdbc;
 
@@ -34,15 +34,15 @@ public final class JdbcRiskActionStore implements RiskActionStore {
         if (action == null) {
             throw new IllegalArgumentException("action 不能为 null");
         }
-        long id = jdbc.insertAndReturnId(SQL_INSERT, action.entityType().code(), action.entityId(),
-                action.action().name(), action.reason(), action.evidence(), action.operator(),
-                action.expireAtMs(), action.createdAtMs());
+        long id = jdbc.insertAndReturnId(SQL_INSERT, action.group().name(), action.entityType().code(),
+                action.entityId(), action.action().name(), action.reason(), action.evidence(),
+                action.operator(), action.expireAtMs(), action.createdAtMs());
         if (id <= 0) {
             throw new IllegalStateException("risk_action 插入后没有拿到自增 id");
         }
         return new RiskActionRecord(id, action.entityType(), action.entityId(), action.action(),
                 action.reason(), action.evidence(), action.operator(), action.expireAtMs(),
-                action.createdAtMs());
+                action.createdAtMs(), action.group());
     }
 
     @Override
@@ -74,6 +74,18 @@ public final class JdbcRiskActionStore implements RiskActionStore {
                         java.util.Map.Entry::getValue, (a, b) -> a, java.util.LinkedHashMap::new));
     }
 
+    @Override
+    public java.util.Map<String, java.util.Map<String, Long>> countsByGroupAndActionSince(long sinceMs) {
+        java.util.Map<String, java.util.Map<String, Long>> result = new java.util.LinkedHashMap<>();
+        for (Object[] row : jdbc.query("SELECT RiskGroup, Action, COUNT(*) AS n FROM risk_action"
+                        + " WHERE CreatedAtMs >= ? GROUP BY RiskGroup, Action ORDER BY RiskGroup, Action",
+                rs -> new Object[] { rs.getString(1), rs.getString(2), rs.getLong(3) }, sinceMs)) {
+            result.computeIfAbsent((String) row[0], k -> new java.util.LinkedHashMap<>())
+                    .put((String) row[1], (Long) row[2]);
+        }
+        return result;
+    }
+
     private static RiskActionRecord map(ResultSet rs) throws SQLException {
         long expire = rs.getLong("ExpireAtMs");
         Long expireAtMs = rs.wasNull() ? null : expire;
@@ -86,6 +98,7 @@ public final class JdbcRiskActionStore implements RiskActionStore {
                 rs.getString("Evidence"),
                 rs.getString("Operator"),
                 expireAtMs,
-                rs.getLong("CreatedAtMs"));
+                rs.getLong("CreatedAtMs"),
+                RiskGroup.of(rs.getString("RiskGroup")));
     }
 }

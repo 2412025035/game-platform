@@ -139,6 +139,16 @@
         </dependency>
 
         <!--
+          斗地主房间插件（自有）：局面推进与 GameHandler 实现，已从 mainserver 私包拆出。
+          本服房间注册与 DoudizhuListeners 都直接用它，所以显式声明。
+          将来 crossserver 承载斗地主房间时依赖同一个 jar，保证语义只有一份。
+        -->
+        <dependency>
+            <groupId>com.zyd.game</groupId>
+            <artifactId>doudizhu-room</artifactId>
+        </dependency>
+
+        <!--
           数据访问层（自有）：`ConfigCaches` 直接用它（`Jdbc` + `DriverManagerDataSource`）
           给 `misc.config` 的 `JdbcConfigRowSource` 提供数据来源；`db.runtime.DbManager` 用它建池；
           `redis` 包用它拿节点表与命令。

@@ -165,7 +165,8 @@ public class GmRiskConfig {
         DecisionCooldown cooldown = new DecisionCooldown(
                 config.cooldownMinutes() * 60_000L, 100_000);
         RiskDecisionService service = new RiskDecisionService(riskReviewStore, riskActionStore, cooldown,
-                actionHandler.getIfAvailable(() -> RiskActionHandler.NONE));
+                actionHandler.getIfAvailable(() -> RiskActionHandler.NONE),
+                RiskGroup.of(config.snapshotGroup()));
         RedisEvidenceSource evidenceSource = new RedisEvidenceSource(signalReader,
                 entitySource);
         RiskDecisionJob job = new RiskDecisionJob(evidenceSource, RiskRuleSet.defaults(),

@@ -1,5 +1,6 @@
 package com.zyd.game.redis;
 
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -58,6 +59,34 @@ public interface RedisNode {
      * @param keyValues 键值对；不允许为空（空 Map 在 Redis 里是语法错误）
      */
     String mset(Map<String, String> keyValues);
+
+    // ---------------------------------------------------------------- ZSET（有序集合）
+
+    /**
+     * 按 score 升序取 ZSET 的前 {@code count} 个成员（score 相同按字典序）。
+     * 键不存在返回空列表。
+     *
+     * <p>default 抛异常：只有需要 ZSET 的消费方（如跨服匹配队列）才必须覆盖它。
+     */
+    default List<String> zrange(String key, int start, int stop) {
+        throw new UnsupportedOperationException("<RedisNode> 该节点不支持 zrange：node=" + this);
+    }
+
+    /**
+     * 向 ZSET 写入 / 覆盖一个成员。同一个 member 重复写入会<b>更新 score</b>（匹配队列用它保证幂等入队）。
+     *
+     * <p>default 抛异常，同 {@link #zrange(String, int, int)}。
+     */
+    default Long zadd(String key, double score, String member) {
+        throw new UnsupportedOperationException("<RedisNode> 该节点不支持 zadd：node=" + this);
+    }
+
+    /**
+     * 从 ZSET 删除若干成员，返回实际删除数。default 抛异常，同 {@link #zrange(String, int, int)}。
+     */
+    default Long zrem(String key, String... members) {
+        throw new UnsupportedOperationException("<RedisNode> 该节点不支持 zrem：node=" + this);
+    }
 
     /**
      * 关闭本节点（释放连接池）。<b>幂等</b>；关闭后再发命令抛 {@link IllegalStateException} ——

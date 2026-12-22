@@ -138,6 +138,7 @@ class GmApplicationTest {
         assertContains(response.body, "\"jdk\":\"2", "JDK 版本（编译目标是 25，运行时可更新）");
         assertContains(response.body, "\"springVersion\":\"7.", "Spring Framework 必须是 7.x");
         assertContains(response.body, "\"slf4jVersion\":\"2.", "SLF4J 必须是 2.x");
+        assertContains(response.body, "\"roles\":[\"ROLE_GM_VIEWER\"]", "当前会话的只读角色");
     }
 
     @Test
@@ -252,17 +253,24 @@ class GmApplicationTest {
         assertStatus(401, post("/api/gm/item-commands", null, grantBody()), "发放不带凭据");
         Session viewer = session(VIEWER_USER, VIEWER_PASSWORD);
         assertStatus(403, post("/api/gm/item-commands", viewer, grantBody()), "只有 GM_VIEWER 不能发放");
+        assertStatus(403, post("/api/gm/item-commands/preview", viewer, grantBody()),
+                "只有 GM_VIEWER 不能预览发放");
+        assertStatus(403, post("/api/gm/item-commands/whatever/confirm", viewer,
+                "{\"previewDigest\":\"" + "0".repeat(64) + "\"}"), "只有 GM_VIEWER 不能确认发放");
         assertStatus(403, post("/api/gm/item-commands/whatever/retry", viewer, ""), "只有 GM_VIEWER 不能重试");
     }
 
     @Test
-    void grantWithOperatorRoleReportsMissingStoreInsteadOfPretending() throws Exception {
-        // 本类关掉了审计（因此没有管理库）：受理意图无处落盘时必须回 503，
-        // 而不是「受理成功」—— 后者会让一笔资产变更没有任何记录。
-        Response response = post("/api/gm/item-commands", session(OPERATOR_USER, OPERATOR_PASSWORD), grantBody());
+    void directGrantIsRejectedAndPreviewRequiresConfiguredOwner() throws Exception {
+        Session operator = session(OPERATOR_USER, OPERATOR_PASSWORD);
+        Response direct = post("/api/gm/item-commands", operator, grantBody());
 
-        assertStatus(503, response, "没有管理库时的发放");
-        assertContains(response.body, "ITEM_COMMAND_STORE_NOT_CONFIGURED", "原因码");
+        assertStatus(409, direct, "旧直接提交入口必须要求预览确认");
+        assertContains(direct.body, "PREVIEW_REQUIRED", "原因码");
+
+        Response preview = post("/api/gm/item-commands/preview", operator, grantBody());
+        assertStatus(503, preview, "未配置所有者时不能生成本地假预览");
+        assertContains(preview.body, "ITEM_PEER_NOT_CONFIGURED", "原因码");
     }
 
     @Test

@@ -1,5 +1,6 @@
 package com.zyd.game.redis;
 
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -153,6 +154,30 @@ final class JedisRedisNode implements RedisNode {
     public void close() {
         if (closed.compareAndSet(false, true)) {
             pool.close();
+        }
+    }
+
+    @Override
+    public List<String> zrange(String key, int start, int stop) {
+        try (Jedis jedis = borrow()) {
+            return jedis.zrange(key, start, stop);
+        }
+    }
+
+    @Override
+    public Long zadd(String key, double score, String member) {
+        try (Jedis jedis = borrow()) {
+            return jedis.zadd(key, score, member);
+        }
+    }
+
+    @Override
+    public Long zrem(String key, String... members) {
+        if (members == null || members.length == 0) {
+            return 0L;
+        }
+        try (Jedis jedis = borrow()) {
+            return jedis.zrem(key, members);
         }
     }
 

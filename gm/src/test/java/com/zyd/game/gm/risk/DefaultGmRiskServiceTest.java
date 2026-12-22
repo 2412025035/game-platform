@@ -144,6 +144,29 @@ class DefaultGmRiskServiceTest {
     }
 
     @Test
+    void statsGroupsDeniesAndFalsePositiveAppeals() {
+        RiskGroup canaryA = new RiskGroup("canary-a");
+        RiskGroup canaryB = new RiskGroup("canary-b");
+        // canary-a：1 次封禁（拒绝）+ 1 条成立申诉（误伤）
+        service().act("alice", RiskActionType.BAN, EntityType.ACCOUNT, "42", "作弊", null, 2L, canaryA);
+        RiskAppeal accepted = service().fileAppeal("alice", EntityType.ACCOUNT, "42", null, "误封", canaryA);
+        service().decideAppeal("alice", accepted.appealId(), RiskAppeal.Status.ACCEPTED, "误封成立");
+        // canary-b：1 次拒绝登录，无申诉
+        service().denyLogin("alice", EntityType.ACCOUNT, "43", "风险", 2L);
+        RiskAppeal rejected = service().fileAppeal("alice", EntityType.ACCOUNT, "44", null, "复核", canaryB);
+        service().decideAppeal("alice", rejected.appealId(), RiskAppeal.Status.REJECTED, "维持");
+
+        GmRiskService.GroupStats groups = service().stats(24).groups();
+
+        assertEquals(1L, groups.deniesByGroup().get("canary-a"));
+        assertEquals(1L, groups.deniesByGroup().get("default"));
+        assertEquals(1L, groups.falsePositivesByGroup().get("canary-a"));
+        assertEquals(0L, groups.falsePositivesByGroup().getOrDefault("canary-b", 0L));
+        assertEquals(1L, groups.appealsByGroup().get("canary-a"));
+        assertEquals(1L, groups.appealsByGroup().get("canary-b"));
+    }
+
+    @Test
     void statsIncludesRatesAndBreakdown() {
         service().enqueueReview("alice", EntityType.ACCOUNT, "42", "L5", "举报", null);
         service().enqueueReview("alice", EntityType.DEVICE, "abc", "L4", "举报", null);
@@ -247,7 +270,7 @@ class DefaultGmRiskServiceTest {
         public RiskReview insert(RiskReview.NewReview review) {
             RiskReview row = new RiskReview(next++, review.entityType(), review.entityId(),
                     review.level(), review.reason(), review.signals(), RiskReview.Status.PENDING,
-                    review.source(), review.createdAtMs(), null, null, null);
+                    review.source(), review.createdAtMs(), null, null, null, review.group());
             rows.add(row);
             return row;
         }
@@ -276,7 +299,7 @@ class DefaultGmRiskServiceTest {
                 if (r.reviewId() == reviewId && r.status().pending()) {
                     rows.set(i, new RiskReview(r.reviewId(), r.entityType(), r.entityId(), r.level(),
                             r.reason(), r.signals(), status, r.source(), r.createdAtMs(), decidedAtMs,
-                            decidedBy, decision));
+                            decidedBy, decision, r.group()));
                     return true;
                 }
             }
@@ -308,14 +331,16 @@ class DefaultGmRiskServiceTest {
         public Breakdown breakdownSince(long sinceMs) {
             java.util.Map<String, Long> byLevel = new java.util.LinkedHashMap<>();
             java.util.Map<String, Long> bySource = new java.util.LinkedHashMap<>();
+            java.util.Map<String, Long> byGroup = new java.util.LinkedHashMap<>();
             for (RiskReview row : rows) {
                 if (row.createdAtMs() < sinceMs) {
                     continue;
                 }
                 byLevel.merge(row.level(), 1L, Long::sum);
                 bySource.merge(row.source(), 1L, Long::sum);
+                byGroup.merge(row.group().name(), 1L, Long::sum);
             }
-            return new Breakdown(byLevel, bySource);
+            return new Breakdown(byLevel, bySource, byGroup);
         }
     }
 
@@ -327,7 +352,7 @@ class DefaultGmRiskServiceTest {
         public RiskActionRecord append(RiskActionRecord.NewAction action) {
             RiskActionRecord row = new RiskActionRecord(rows.size() + 1L, action.entityType(),
                     action.entityId(), action.action(), action.reason(), action.evidence(),
-                    action.operator(), action.expireAtMs(), action.createdAtMs());
+                    action.operator(), action.expireAtMs(), action.createdAtMs(), action.group());
             rows.add(row);
             return row;
         }
@@ -352,6 +377,18 @@ class DefaultGmRiskServiceTest {
                 }
             }
             return counts;
+        }
+
+        @Override
+        public java.util.Map<String, java.util.Map<String, Long>> countsByGroupAndActionSince(long sinceMs) {
+            java.util.Map<String, java.util.Map<String, Long>> result = new java.util.LinkedHashMap<>();
+            for (RiskActionRecord row : rows) {
+                if (row.createdAtMs() >= sinceMs) {
+                    result.computeIfAbsent(row.group().name(), k -> new java.util.LinkedHashMap<>())
+                            .merge(row.action().name(), 1L, Long::sum);
+                }
+            }
+            return result;
         }
     }
 
@@ -455,7 +492,7 @@ class DefaultGmRiskServiceTest {
         public RiskAppeal insert(RiskAppeal.NewAppeal appeal) {
             RiskAppeal row = new RiskAppeal(rows.size() + 1L, appeal.entityType(), appeal.entityId(),
                     appeal.userId(), appeal.content(), RiskAppeal.Status.PENDING, null, null,
-                    appeal.createdAtMs(), null);
+                    appeal.createdAtMs(), null, appeal.group());
             rows.add(row);
             return row;
         }
@@ -483,7 +520,8 @@ class DefaultGmRiskServiceTest {
                 RiskAppeal r = rows.get(i);
                 if (r.appealId() == appealId && r.status().pending()) {
                     rows.set(i, new RiskAppeal(r.appealId(), r.entityType(), r.entityId(), r.userId(),
-                            r.content(), status, handleResult, operator, r.createdAtMs(), decidedAtMs));
+                            r.content(), status, handleResult, operator, r.createdAtMs(), decidedAtMs,
+                            r.group()));
                     return true;
                 }
             }
@@ -508,7 +546,15 @@ class DefaultGmRiskServiceTest {
                                     && r.decidedAtMs() >= sinceMs).count());
                 }
             }
-            return new Counts(queued, decided, countPending(), byStatus);
+            java.util.Map<String, java.util.Map<String, Long>> byGroup = new java.util.LinkedHashMap<>();
+            for (RiskAppeal row : rows) {
+                if (row.createdAtMs() < sinceMs) {
+                    continue;
+                }
+                byGroup.computeIfAbsent(row.group().name(), k -> new java.util.LinkedHashMap<>())
+                        .merge(row.status().name(), 1L, Long::sum);
+            }
+            return new Counts(queued, decided, countPending(), byStatus, byGroup);
         }
     }
 

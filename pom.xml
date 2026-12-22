@@ -365,6 +365,11 @@
                 <groupId>com.zyd.game</groupId>
                 <artifactId>doudizhu</artifactId>
                 <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.zyd.game</groupId>
+                <artifactId>doudizhu-room</artifactId>
+                <version>${project.version}</version>
             </dependency>            <dependency>
                 <groupId>com.zyd.game</groupId>
                 <artifactId>risk</artifactId>

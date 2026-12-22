@@ -17,23 +17,28 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
 /**
- * 物品发放命令的受理、查询与推进（{@code /api/gm/item-commands}）。
+ * 物品发放命令的预览、确认、查询与推进（{@code /api/gm/item-commands}）。
  *
  * <h2>它只做三件事</h2>
  * 取操作员（来自认证会话）→ 交给 {@link GmItemGrantService} → 把结论原样返回。
  * 它<b>不做</b>：生成命令身份（服务里生成一次并落库）、直连玩家库（只经 RPC）、
  * 缓存状态（页面的状态必须来自库里的那一行）。
  *
- * <h2>为什么 {@code POST} 就能受理</h2>
- * 本版没有独立的审批流：调用这个接口的人就是批准人，操作员与时间都进
- * {@code gm_item_command}。将来加审批时，改动点是「谁写 {@code ACCEPTED}」，
- * 而不是这个接口的语义 —— 它始终是「受理并尝试派发」。
+ * <h2>两步写：先预览、再确认</h2>
+ * 新的发放必须走 {@code POST /preview}（向用户所有者取真实预览并持久化待确认草稿）
+ * → {@code POST /{commandId}/confirm}（回传预览摘要，条件更新后尝试派发）。
+ * 旧的直接 {@code POST /api/gm/item-commands} 不再受理，固定回 {@code PREVIEW_REQUIRED}，
+ * 不能成为绕过预览/二次确认的隐藏入口。
  *
  * <h2>失败映射</h2>
  * <ul>
- *   <li><b>503</b>：管理库或对端不可用（受理意图无处落盘 / 无法派发）。用 503 而不是 500 ——
+ *   <li><b>503</b>：管理库或对端不可用（预览/受理意图无处落盘 / 无法派发）。用 503 而不是 500 ——
  *       这是依赖不可用，要修的东西不在 GM 代码里；</li>
- *   <li><b>400</b>：参数非法（数量非正、项数超限、userId 非正）。</li>
+ *   <li><b>400</b>：参数非法（数量非正、项数超限、userId 非正）；</li>
+ *   <li><b>403</b>：越权（范围白名单）；</li>
+ *   <li><b>404</b>：按 id 查询/确认时命令不存在；</li>
+ *   <li><b>409</b>：审批门禁或预览状态冲突（{@code PREVIEW_REQUIRED} / {@code PREVIEW_EXPIRED} /
+ *       {@code PREVIEW_DIGEST_MISMATCH} 等，机器可读 {@code reason}）。</li>
  * </ul>
  * <b>业务拒绝不是 HTTP 错误</b>：它体现在返回体的 {@code status=REJECTED} 与 {@code resultCode} 上。
  *
@@ -53,23 +58,66 @@ public class GmItemCommandController {
     }
 
     /**
-     * 受理并尝试派发一次发放。
+     * 旧的一步直接提交：<b>固定拒绝</b>，要求先预览再确认。
      *
-     * <p><b>顺序</b>：先过发放范围（白名单），再受理。越权必须在产生副作用之前变成 403 ——
-     * 先受理再拒，会在库里留下一条「已受理但注定越权」的命令，运维看到的是「一直 UNKNOWN」。
+     * <p>保留这个路径是为了让仍在调用旧接口的客户端/脚本得到机器可读的 {@code PREVIEW_REQUIRED}，
+     * 而不是被静默改造成「已预览」或「已执行」。不产生任何行或资产副作用。
+     */
+    @PostMapping
+    public GmItemCommand grant(@RequestBody(required = false) GmItemGrantRequest request,
+                               Authentication authentication) {
+        requireOperator(authentication);
+        throw new GmApprovalException("PREVIEW_REQUIRED",
+                "直接提交已停用：请先调用 POST /api/gm/item-commands/preview 生成预览，"
+                        + "核对后再调用 POST /api/gm/item-commands/{commandId}/confirm 确认执行");
+    }
+
+    /**
+     * 生成发放预览（只读演算 + 持久化待确认草稿）。
+     *
+     * <p><b>顺序</b>：先过发放范围（白名单），再请求所有者预览。越权必须在产生任何副作用之前
+     * 变成 403 —— 既不落 GM 命令行，也不向游戏服发起预览。
      *
      * @param request        目标用户、原因、物品
      * @param authentication 当前认证（操作员由它产生）
-     * @return 命令视图；{@code status} 说明推进到哪一步
+     * @return 预览结果（{@code confirmable=true} 时带 commandId / previewDigest / expiresAtMs）
      */
-    @PostMapping
-    public GmItemCommand grant(@RequestBody GmItemGrantRequest request, Authentication authentication) {
+    @PostMapping("/preview")
+    public GmItemPreview preview(@RequestBody GmItemGrantRequest request, Authentication authentication) {
         if (request == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "缺少请求体");
         }
         String operator = requireOperator(authentication);
+        service.validatePreviewRequest(operator, request.userId(), request.reason(), request.items());
         scopePolicy.check(operator, request.userId(), request.items());
-        return service.submit(operator, request.userId(), request.reason(), request.items());
+        return service.preview(operator, request.userId(), request.reason(), request.items());
+    }
+
+    /**
+     * 二次确认一条待确认预览并同步尝试派发。
+     *
+     * @param commandId      预览返回的命令 id
+     * @param request        必须回传 {@code previewDigest}
+     * @param authentication 当前认证（确认人由它产生，需再次过范围白名单）
+     * @return 命令视图（可能是 COMMITTED / REJECTED / UNKNOWN / PROCESSING）
+     */
+    @PostMapping("/{commandId}/confirm")
+    public GmItemCommand confirm(@PathVariable("commandId") String commandId,
+                                 @RequestBody(required = false) ConfirmRequest request,
+                                 Authentication authentication) {
+        String operator = requireOperator(authentication);
+        if (request == null || request.previewDigest() == null || request.previewDigest().isBlank()) {
+            throw new IllegalArgumentException("缺少 previewDigest：确认必须回传预览返回的摘要");
+        }
+        GmItemCommand command = service.find(commandId).orElseThrow(() -> new ResponseStatusException(
+                HttpStatus.NOT_FOUND, "没有这条命令：「" + commandId + "」"));
+        // 确认同样要过范围白名单：用命令自己的 userId/items，防止低权限操作员确认别人的命令。
+        scopePolicy.check(operator, command.userId(), command.items());
+        return service.confirm(operator, commandId, request.previewDigest());
+    }
+
+    /** 二次确认请求体。 */
+    public record ConfirmRequest(String previewDigest) {
     }
 
     /** 按命令身份查结果。 */
@@ -92,7 +140,9 @@ public class GmItemCommandController {
     @PostMapping("/{commandId}/retry")
     public GmItemCommand retry(@PathVariable("commandId") String commandId, Authentication authentication) {
         String operator = requireOperator(authentication);
-        service.find(commandId).ifPresent(command -> scopePolicy.check(operator, command.userId(), command.items()));
+        GmItemCommand command = service.find(commandId).orElseThrow(() -> new ResponseStatusException(
+                HttpStatus.NOT_FOUND, "没有这条命令：「" + commandId + "」"));
+        scopePolicy.check(operator, command.userId(), command.items());
         return service.dispatch(commandId);
     }
 

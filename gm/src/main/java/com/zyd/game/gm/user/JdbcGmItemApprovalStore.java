@@ -21,7 +21,8 @@ public final class JdbcGmItemApprovalStore implements GmItemApprovalStore {
     private static final String COLUMNS = "ApprovalId, CommandId, Decision, FinalCommandId, Approver,"
             + " PayloadDigest, RuleSnapshot, PreviewContext, Reason, BatchId, CreatedAtMs, DecidedAtMs";
 
-    private static final String SQL_INSERT = "INSERT INTO gm_item_approval"
+    /** 包内可见：{@link JdbcGmItemCommandStore#confirmPreview} 在同一事务里复用这条 INSERT。 */
+    static final String SQL_INSERT = "INSERT INTO gm_item_approval"
             + "(CommandId, Decision, FinalCommandId, Approver, PayloadDigest, RuleSnapshot, PreviewContext, Reason,"
             + " BatchId, CreatedAtMs, DecidedAtMs) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 

@@ -52,10 +52,13 @@ GM 管理端**后端**。独立进程、纯 API，Spring Boot 4.2 + JDK 25。
   （只读、有边界：默认最近 24 小时、`limit` 上限 200、跨度上限 31 天）；
 - **用户物品快照**：`GET /api/gm/users/{userId}/items` —— 经 `user.item.snapshot` 问
   **用户所有者**（游戏服），GM 不连玩家库；拿不到时回 503 + 原因码，**绝不回空列表**；
-- **物品发放（2026-11-27）**：`POST /api/gm/item-commands` 受理并尝试派发，
-  `GET /api/gm/item-commands/{commandId}` 查结果，`POST .../{commandId}/retry` 按原身份推进，
-  `GET /api/gm/item-commands` 列出未定案命令。受理意图先落 `platform_gm`.`gm_item_command`
-  （完整载荷 + 摘要 + 状态），管理库不可用就**不派发**（503）；真正的库存写入在游戏服；
+- **物品发放（2026-12-21）**：`POST /api/gm/item-commands/preview` 向用户所有者取真实预览并保存
+  5 分钟有效的待确认草稿；`POST /api/gm/item-commands/{commandId}/confirm` 回传预览摘要后同步执行。
+  旧的 `POST /api/gm/item-commands` 固定返回 `PREVIEW_REQUIRED`；`GET .../{commandId}` 查结果、
+  `POST .../{commandId}/retry` 按原身份/固定路径推进，`GET /api/gm/item-commands` 只列未定案命令。
+  `PREVIEW` 不进入重试列表；确认需要 `GM_OPERATOR` 认证会话，不新增第二人审批要求。
+  命令、完整载荷、投递路径、预览上下文及结果保存在 `platform_gm`.`gm_item_command`；
+  管理库不可用就**不创建可派发命令**（503），真正的库存写入在游戏服；
 - **运营参数（2026-11-27；2026-12-09 加「一键发布」）**：
   `GET /api/gm/config-params?table=` 看 base 与覆盖（`GM_VIEWER`），
   `PUT /api/gm/config-params/{table}/{key}` 设覆盖、`DELETE .../{table}/{key}` 撤销（`GM_OPERATOR`）。
@@ -300,12 +303,12 @@ server {
 | `gm.security.operators` | **无默认** | 操作员表；**缺这项进程拒绝启动**（fail-closed） |
 | `gm.security.operators[*].username` | — | 登录名，不允许重复 |
 | `gm.security.operators[*].password` | — | 只接受 `{bcrypt}$2a$...` 摘要；明文与 `{noop}` 都会被拒 |
-| `gm.security.operators[*].roles` | — | 角色名，**不写 `ROLE_` 前缀**（框架会自动补）。`GM_VIEWER` = 只读；`GM_OPERATOR` = 可发起物品发放（`/api/gm/item-commands`）。只读角色**不能**发放 |
+| `gm.security.operators[*].roles` | — | 角色名，**不写 `ROLE_` 前缀**（框架会自动补）。`GM_VIEWER` = 只读查询；`GM_OPERATOR` = 可预览、确认、重试物品命令。只读角色**不能**写入 |
 | `GM_AUDIT_ENABLED` | `true` | 是否记审计。关掉等于放弃追责能力，启动日志会留一条 WARN |
 | `GM_AUDIT_DB_URL` | **无默认** | GM 管理库（`platform_gm`）的 JDBC URL；`enabled=true` 时缺它就**拒绝启动** |
 | `GM_AUDIT_DB_USER` / `GM_AUDIT_DB_PASSWORD` | — | 库账号。**口令不进仓库**，只用环境变量 |
 | `GM_AUDIT_DB_DRIVER` | 空 | 驱动类名；留空按 URL 自动发现。仓库不声明 GPL 的 MySQL 驱动，由部署方提供 |
-| `GM_ITEM_PEER_HOST` | **无默认** | 游戏服互调地址。不配 = 物品查询回 `503 ITEM_PEER_NOT_CONFIGURED`（**不是**空背包） |
+| `GM_ITEM_PEER_HOST` | **无默认** | 游戏服互调地址。不配 = 物品快照/发放预览回 `503 ITEM_PEER_NOT_CONFIGURED`，**不是**空背包或本地假预览 |
 | `GM_ITEM_PEER_PORT` | `0` | 对端互调端口；配了 host 就必须有效，否则启动报错 |
 | `GM_ITEM_PEER_DEADLINE_MS` | `2000` | 单次查询超时；不提供「无限等」 |
 | `GM_ITEM_PEER_TOKEN` | 空 | 出站口令；对端配了 `userCall.token` 时必须一致（否则对端回 `BAD_TOKEN`） |
@@ -431,6 +434,6 @@ curl.exe -u ops:口令 -X DELETE "http://127.0.0.1:17000/api/gm/config-params/ac
 |---|---|
 | 前端怎么构建、怎么部署、运行时配置在哪 | [`gm-web/README.md`](../gm-web/README.md) |
 | GM 为什么这样切、与物品系统的边界 | `docs/plans/todo/platform-refactor-plan-13-gm-and-item.md`（原任务书 §13） |
-| 物品系统六个写侧缺口与原子性门槛 | `docs/plans/todo/generic-item-system-2026-11-24.md` |
+| 物品系统设计范围、GM 发放与原子性约束 | `docs/plans/done/generic-item-system-2026-11-24.md` |
 | 框架兼容实验的过程与证据 | `platform-results/2026-11-25_springboot-gm-probe/` |
 | GM01 壳的构建与真进程验证 | `platform-results/2026-11-25_gm01-skeleton/` |

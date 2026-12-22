@@ -91,6 +91,53 @@ message NextRoundResp {
   int32 resultConst = 1;
 }
 
+// @req 2_5 快速匹配上行（多游戏服共享 Redis 队列）
+message MatchReq {
+  // 房型 id（如 doudizhu）。
+  string roomType = 1;
+  // 匹配评分（斗地主初期 0，等价于纯 FIFO）。
+  int32 rating = 2;
+}
+
+// @resp 2_5 快速匹配下行（结果随后由 2_103 推送）
+message MatchResp {
+  int32 resultConst = 1;
+  string resultMsg = 2;
+}
+
+// @req 2_6 取消匹配上行
+message MatchCancelReq {
+  string roomType = 1;
+  // 评分桶（= rating / 300），与 MatchReq 的 rating 对应；不传房间 id。
+  int32 ratingBucket = 2;
+}
+
+// @resp 2_6 取消匹配下行
+message MatchCancelResp {
+  int32 resultConst = 1;
+  string resultMsg = 2;
+}
+
+// @push 2_103 匹配结果：凑齐一桌后推给每个玩家
+message MatchResultNotify {
+  string roomId = 1;
+  string roomType = 2;
+  // linkMode = A（经游戏服转发）或 B（客户端直连跨服网关，P4 才启用）。
+  string linkMode = 3;
+  // 路由信息（purpose / groupIndex / ownerNodeId），由服务端决定，客户端不能自选。
+  string route = 4;
+  repeated uint64 userIds = 5;
+}
+
+// @push 2_104 匹配确认：已入队 / 已取消（等待期间的即时回执）
+message MatchAckNotify {
+  string roomType = 1;
+  // 状态：QUEUED / CANCELLED。
+  string status = 2;
+  // 当前排队位置（从 1 开始；CANCELLED 时为 0）。
+  int32 position = 3;
+}
+
 // @push 2_100 房间全量状态（重连 / 开局 / 座位变化后均下发）
 message RoomStateNotify {
   RoomInfo room = 1;

@@ -112,6 +112,17 @@ login:
   risk:
     snapshot-group: ${LOGIN_RISK_SNAPSHOT_GROUP:default}
 
+  # 灰度分流：按「客户端版本 → 组」或「账号+版本稳定哈希百分比」分组。
+  # 区服标签写 canary:<组> 表示只对该组可见（无标签 = 所有组可见）；改配置即可回滚。
+  # 例：groups: { "canary-a": 5 } → 5% 的账号进 canary-a，它们读 risk:snapshot:canary-a。
+  canary:
+    enabled: ${LOGIN_CANARY_ENABLED:false}
+    groups: {}
+    versionGroups: {}
+    tagPrefix: ${LOGIN_CANARY_TAG_PREFIX:canary:}
+    # 组 → 快照分组（缺省用组名本身）；用于让多个灰度组共用一个规则集。
+    snapshotGroupOf: {}
+
   # 手机端 / 客户端上报：手机时钟漂移更大，clientTs 允许 10 分钟偏差（桌面口径 5 分钟）。
   # 只决定「这条上报值不值得分析」，不参与安全决策。
   mobile:

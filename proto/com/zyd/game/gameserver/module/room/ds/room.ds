@@ -1,5 +1,5 @@
 
-Ù
+ƒ
 
 room.proto#com.zyd.game.gameserver.module.room"v
 SeatView
@@ -43,7 +43,29 @@ deadlineMs
 NextRoundReq
 roomId (	RroomId"1
 NextRoundResp 
-resultConst (RresultConst"µ
+resultConst (RresultConst">
+MatchReq
+roomType (	RroomType
+rating (Rrating"K
+	MatchResp 
+resultConst (RresultConst
+	resultMsg (	R	resultMsg"P
+MatchCancelReq
+roomType (	RroomType"
+ratingBucket (RratingBucket"Q
+MatchCancelResp 
+resultConst (RresultConst
+	resultMsg (	R	resultMsg"“
+MatchResultNotify
+roomId (	RroomId
+roomType (	RroomType
+linkMode (	RlinkMode
+route (	Rroute
+userIds (RuserIds"`
+MatchAckNotify
+roomType (	RroomType
+status (	Rstatus
+position (Rposition"µ
 RoomStateNotifyA
 room (2-.com.zyd.game.gameserver.module.room.RoomInfoRroomC
 seats (2-.com.zyd.game.gameserver.module.room.SeatViewRseats

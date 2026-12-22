@@ -36,7 +36,7 @@ import com.zyd.game.gameserver.user.mail.MailboxRuntime;
  *
  * <h2>为什么离线用户走邮件而不是直接写库存</h2>
  * 离线直写库存等于给 GM 开第二条写库存的路（口径见
- * {@code docs/plans/todo/generic-item-system-2026-11-24.md} §3.3）：那条路没有 Actor、没有上限判断的
+  * {@code docs/plans/done/generic-item-system-2026-11-24.md} §3.3）：那条路没有 Actor、没有上限判断的
  * 现场、也没有「玩家登录后领取」这一步，一旦写错只能靠对账发现。邮件把「发」拆成
  * 「信送到」与「玩家登录后领取」，领取仍走 {@code MailboxService}
  * —— <b>库存只有一条写路径</b>。
@@ -198,10 +198,18 @@ public final class PeerItemGrantOperation {
                 return new ItemGrantReply(commandId, ItemGrantReply.OUTCOME_REJECTED,
                         ItemResult.PARAM_ERROR.name(), e.getMessage());
             }
-            if (!onlineCheck.isOnline(request.userId())) {
-                // 离线：不碰库存，只写一封待领邮件（2026-12-11 裁决 D1）。
+            ItemGrantConfirmation confirmation = request.confirmation();
+            if (confirmation == null) {
+                // 旧 v1 请求：保留「按本次在线状态选择路径」的兼容行为。
+                if (!onlineCheck.isOnline(request.userId())) {
+                    // 离线：不碰库存，只写一封待领邮件（2026-12-11 裁决 D1）。
+                    return mailOffline(request, commandId);
+                }
+            } else if (ItemGrantRequest.PATH_MAIL.equals(confirmation.deliveryPath())) {
+                // 预览/审批确认时已固定为邮件：后续首次执行与重试都不得因玩家上线改走库存。
                 return mailOffline(request, commandId);
             }
+            // PATH_INVENTORY（或旧协议在线分支）：经用户所有者串行写库存。
             ItemResult result;
             try {
                 // 串行化闸门：在线投给用户 Actor，离线按 userId 加锁。

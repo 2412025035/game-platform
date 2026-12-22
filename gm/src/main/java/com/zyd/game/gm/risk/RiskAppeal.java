@@ -17,10 +17,19 @@ package com.zyd.game.gm.risk;
  * @param operator    处理人；未处理为 {@code null}
  * @param createdAtMs 提交时刻
  * @param decidedAtMs 处理时刻；未处理为 {@code null}
+ * @param group      灰度/规则分组（看板按组统计误伤申诉数用；旧行默认 {@code default}）
  */
 public record RiskAppeal(long appealId, EntityType entityType, String entityId, Long userId,
                          String content, Status status, String handleResult, String operator,
-                         long createdAtMs, Long decidedAtMs) {
+                         long createdAtMs, Long decidedAtMs, RiskGroup group) {
+
+    /** 兼容旧调用点：未指定分组归默认组。 */
+    public RiskAppeal(long appealId, EntityType entityType, String entityId, Long userId,
+                      String content, Status status, String handleResult, String operator,
+                      long createdAtMs, Long decidedAtMs) {
+        this(appealId, entityType, entityId, userId, content, status, handleResult, operator,
+                createdAtMs, decidedAtMs, RiskGroup.DEFAULT);
+    }
 
     /** 申诉状态。 */
     public enum Status {
@@ -47,11 +56,19 @@ public record RiskAppeal(long appealId, EntityType entityType, String entityId, 
      * @param userId     提交申诉的玩家（可空）
      * @param content    玩家申诉原文
      * @param createdAtMs 提交时刻
+     * @param group      灰度/规则分组；{@code null} = 默认组
      */
     public record NewAppeal(EntityType entityType, String entityId, Long userId, String content,
-                            long createdAtMs) {
+                            long createdAtMs, RiskGroup group) {
+
+        /** 兼容旧调用点：未指定分组归默认组。 */
+        public NewAppeal(EntityType entityType, String entityId, Long userId, String content,
+                         long createdAtMs) {
+            this(entityType, entityId, userId, content, createdAtMs, RiskGroup.DEFAULT);
+        }
 
         public NewAppeal {
+            group = group == null ? RiskGroup.DEFAULT : group;
             if (entityType == null) {
                 throw new IllegalArgumentException("entityType 不能为空");
             }

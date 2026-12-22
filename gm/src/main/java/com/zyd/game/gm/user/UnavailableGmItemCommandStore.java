@@ -34,6 +34,18 @@ final class UnavailableGmItemCommandStore implements GmItemCommandStore {
     }
 
     @Override
+    public boolean confirmPreview(String commandId, String previewDigest, long nowMs) {
+        throw new UserItemUnavailableException(UserItemUnavailableException.REASON_STORE_NOT_CONFIGURED,
+                MESSAGE, null);
+    }
+
+    @Override
+    public boolean expirePreview(String commandId, long nowMs) {
+        throw new UserItemUnavailableException(UserItemUnavailableException.REASON_STORE_NOT_CONFIGURED,
+                MESSAGE, null);
+    }
+
+    @Override
     public boolean claimForDispatch(String commandId, long nowMs, long leaseMs) {
         throw new UserItemUnavailableException(UserItemUnavailableException.REASON_STORE_NOT_CONFIGURED,
                 MESSAGE, null);

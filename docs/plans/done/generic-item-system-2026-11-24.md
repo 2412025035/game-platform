@@ -34,6 +34,23 @@
 >    区服判定用 `userId = originZoneId * 10_000_000 + seq` 的十进制前缀解码
 >    （`originZoneId = userId / 10_000_000`），不随合服变化。对应 §6.1。
 
+> **2026-12-22 核对（以代码、真库与测试为准，覆盖上方旧进度）**：
+> - **ITEM01 已完成**；ITEM02 查询快照、所有者/在线/用户存在性字段已完成，跨重启持久修订号按
+>   2026-12-15 的触发条件暂缓。ITEM03 的命令幂等、并发上限与生产缓存内整批发布已实现；余额、命令、
+>   流水之间的共同持久化提交边界和崩溃窗口是 2026-12-11 已接受的风险，不作为当前施工门槛。
+> - **ITEM04 发放与内部兑换代码已交付**：GM 发放预览确认按 5 分钟 TTL 持久化 `PREVIEW`，摘要匹配后
+>   确认派发；旧一步接口返回 `PREVIEW_REQUIRED`，确认要求 `GM_OPERATOR`，不要求第二审批人；审批 C1–C5
+>   仍为独立能力。内部同用户兑换通过 `user.item.exchange` 暴露，但 GM 兑换受理与具体玩法调用方尚未交付。
+> - **验收证据**：GM 默认全量 460 条（0 失败/错误，41 跳过）；显式用 `gm/gm-db.properties` 配置运行
+>   `JdbcGmItemCommandStoreTest` 真库 8/8 通过，GM 迁移在 `platform_gm` 连续执行两次成功，6 个新增列可空。
+>   mainserver 单模块全量 1360 条（0 失败/错误，30 跳过）；物品面 misc 47（7 跳过）/ server-rpc 48 /
+>   mainserver 206（11 跳过）均无失败。2026-12-21 重编 `data-support` 后，`mvn.cmd -B -pl mainserver -am test`
+>   全聚合通过：14 个 reactor 模块、6104 tests、0 failures/errors、164 skipped（518 suites）。
+>   GM Web 构建、4 条 bundle 测试通过；隔离 mock API 的 headless Edge 页面检查完成预览→确认，截图见
+>   `platform-results/2026-12-22_generic-item-system/gm-grant-preview-mock.png` 为 mock 页面检查；真实派发 E2E 已于 2026-12-22 在隔离 MySQL/GM/Peer/Edge 环境通过，记录与截图见 `platform-results/2026-12-21_item-e2e/`。
+> - **范围裁决（2026-12-22，用户确认）**：GM 物品发放（在线进库存、离线走邮件）满足当前需求；不新增 GM 兑换、扣减/删除类操作，避免无法保证原子性的资产减少。已实现的内部同用户兑换服务/RPC 保留为未接入能力，不连接 GM 或未指定的玩法调用方；具体玩法、批量与实例类扩展仅在明确需求后启动。
+> - **当前状态：本阶段范围已完成**。GM 兑换、GM 扣减/删除、具体玩法调用方与 ITEM05 均是明确排除/按需项，不是本计划未完成任务。真库测试参数治理另立计划，不属于本物品系统实现范围。
+
 **状态**：**ITEM01 已完成（2026-11-24）**——共享模型留在 `misc.item`，用户库存写侧
 （`ItemStore` / `SnapshotItemStore` / `ItemChangeContext` / `UserItemService`）已移到
 `mainserver` 的 `com.zyd.game.gameserver.user.item`。原子提交与幂等是 ITEM03 的前置
@@ -406,8 +423,7 @@ GM 快照只是展示字段（`revisionScope=cache`）；预览新鲜度用 `Pre
 （`SET Amount=?, Revision=Revision+1 WHERE … AND Revision=?`），由数据库推进修订；
 不单独建修订表，也不把修订号兼作幂等键（幂等仍按 `commandId`）。
 
-**未做**：GM 兑换受理 / 审计 / 审批、具体玩法调用方、兑换预览（物品侧没有 dry-run），
-以及「库存与命令结果同一提交边界」——后者是 ITEM03 遗留的同一个问题，不是兑换引入的。
+**2026-12-22 范围裁决**：当前由 GM 发放（在线库存 / 离线邮件）满足物品发送需求。GM 兑换受理与 GM 扣减/删除不纳入当前产品范围；后者不能保证物品余额与命令记录原子提交。已有 `UserItemExchangeService` / `user.item.exchange` 仅保留为内部基础能力，不开放 GM，也不接入无明确需求的玩法调用方。余额与命令结果共同持久化提交边界依 2026-12-11 决策作为已接受限制，不是本期门槛。
 
 ## 5. 持久化与原子性：这是写功能的门槛
 
@@ -596,8 +612,8 @@ GM：登录鉴权 → 选择环境/目标用户 → 查询快照 → 预览变�
 |---|---|---|
 | ITEM01 | 划分共享值对象与游戏服写实现，更新文档与可见性 | 先迁测试和调用面；GM 可编译使用共享模型，但不能拿到用户仓储；无生产双写过渡 |
 | ITEM02 | 用户库存所有者、定义版本、只读快照与查询 RPC | ITEM01；用户不存在、离线快照、在线快照分得开；同用户查询与修改有一致修订。**进度（2026-11-25）**：查询 RPC 已通（`user.item.snapshot`，GM → 所有者 → 持久化，两进程实测见 `platform-results/2026-11-25_item02-read-rpc/`）；**2026-12-11 核对**：读侧已通，且写路径已改为「快照缓存即权威」；**2026-12-12 读侧补全**：已有 `revision`（仅 `cache` 进程内版本）、`source=owner`、`online`、`userExists`；**持久化修订号仍未做**（见 §4.4 末尾续作段） |
-| ITEM03 | 原子持久化/幂等实验并改写服务 | ITEM02；重复、并发上限、同键改载荷、提交前后崩溃、响应丢失、旧所有者写入均有判据。**进度（2026-11-26）**：**按同日定案实现** —— 余额权威在 `user_item`；`user_item_ledger` 只做审计（唯一键 `(CommandId, ItemType, DefineId)` + `PayloadDigest` + `Reason`），适配器 `JdbcItemAuditStore`（只追加，7 条真实库用例）；判重与结果单独落 `user_item_command`（`JdbcItemCommandRecordStore`，6 条用例）；`UserItemService` 写路径 = 判重 → 余额 → 流水 → 命令记录，重试不重复写余额，12 条服务层用例；写缓存 + 1 秒批量刷库已接运行期（`ItemWriteBuffer`，14 条用例）。**2026-11-27**：并发上限有了实测判据（`UserItemCapConcurrencyTest`，8 线程 × 25 次 → 成功 100/100，去掉串行化 → 104）；管理写入口已开放（ITEM04）。**2026-11-30**：崩溃窗口对账 CLI 已交付（`ItemCrashWindowReconcileMain`，只读比对 `gm_item_command` / `user_item_command` / `user_item_ledger`，退出码 0 / 1 / 2，真库端到端 `JdbcItemReconcileReaderTest`，运维入口见 `user-guide.md`）。**未做**：多物品命令的跨项原子、重启后判重依据的刷库窗口（见末尾「验收判据现状」） |
-| ITEM04 | 单用户管理增减及同用户兑换 | ITEM03 + GM 权限/审计；预览不能被用作过期执行许可；一次命令只产生一次资产结果。**进度（2026-11-27）**：服务端 `user.item.grant`（协议 + 入站处理器 + 只在装配成功时登记，27 条用例）；GM 侧受理状态机 `GmItemGrantService` + `gm_item_command`（先落意图、条件 UPDATE 领派发权、`UNKNOWN` 按原身份推进，11 条服务用例 + 7 条真实库用例 + 7 条接口用例）。**2026-12-11 核对（已闭环）**：GM 角色细分**已完成** —— `/api/gm/item-commands` 按方法拆开（`POST` 受理 / 重试要求 `GM_OPERATOR`，`GET` 命令历史放宽到 `GM_VIEWER`）；物品范围由 `GmItemScopePolicy` 按种类 / 定义 id / **区服**（`scope.zoneIds`，区号从 `userId` 前缀解码）三维白名单校验，越权在写 `gm_item_command` 之前就是 403。**未做**：预览（物品侧没有 dry-run）、审批流、游戏服侧的「库存与命令结果同一提交边界」。**2026-12-12**：同用户兑换已落地 —— `UserItemExchangeService` 把「扣 A / 得 B」组合成两条各自幂等的命令（`<exchangeId>:d` / `:g`），新增 `ItemChangeReason.EXCHANGE`，结论用 `ItemExchangeResult` 区分「整单完成 / 什么都没写 / 扣了没发」（11 条用例）；设计取舍见 §4.4。**2026-12-12 续作**：内部 `user.item.exchange` 契约、codec、入站操作与组合根登记已完成，经 `UserItemWriteGate` 串行执行；整单意图绑定到 `:d` 摘要，并新增 `CONFLICT` / `NEEDS_RECONCILE`。**仍未接 GM 或具体玩法调用方**（无 GM 受理 / 审批入口），详见 §4.4 续作段 |
+| ITEM03 | 原子持久化/幂等实验并改写服务 | ITEM02；重复、并发上限、同键改载荷、提交前后崩溃、响应丢失、旧所有者写入均有判据。**已实现**：余额权威 `user_item`、只追加审计 `user_item_ledger`、命令结果 `user_item_command`；判重、并发上限、生产 `SnapshotItemStore.applyDeltas` 的缓存内整批发布与崩溃对账 CLI 均有实现和测试。⚠️ 余额、命令、流水尚无共同持久化提交边界；2026-12-11 已接受对应崩溃窗口并以人工对账/补偿兜底，故该项作为已裁决限制而非当前施工门槛。 |
+| ITEM04 | 单用户 GM 发放与同用户兑换基础能力 | ITEM03 + GM 权限/审计；预览不能被用作过期执行许可；一次命令只产生一次资产结果。**2026-12-22 当前范围验收完成**：GM grant 预览/二次确认、旧入口拦截、固定 retry 路径和 owner stale 守卫已实现；真库迁移重复执行成功，`JdbcGmItemCommandStoreTest` 8/8，mainserver 单模块全量 1360 条无失败；GM Web 构建、4 条 bundle 测试、mock API 浏览器检查均通过。2026-12-21 `mainserver -am` 全聚合 6104 tests / 0 failures / 0 errors / 164 skipped，`BUILD SUCCESS`。2026-12-22 真实页面派发 E2E 通过：离线用户只产生一封待领邮件、重复确认只执行一次、重复领取被拒；在线用户仅写一份库存/命令/GM_GRANT 流水；页面审计与截图核验通过，证据见 `platform-results/2026-12-21_item-e2e/dispatch-pass.log`。既有 GM 审批 C1–C5 单独保留。内部兑换服务与 `user.item.exchange` RPC 已交付（`<exchangeId>:d` / `:g`，结果含 `CONFLICT` / `NEEDS_RECONCILE`），但不接入 GM 或未指定的玩法调用方。按用户裁决，不实现 GM 兑换及 GM 扣减/删除；具体玩法调用仅由明确需求触发。持久化提交边界按 ITEM03 裁决接受，跨重启修订按 2026-12-15 触发条件暂缓，见 §4.4 与上方核对。 |
 | ITEM05 | 持久批量、离线处理与实例类扩展 | 分别由真实需求启动；不把跨用户转移混入单用户写服务。**进度（2026-12-11）**：未启动；离线发放口径已定 —— GM 对离线用户走邮件，Actor 任务受理后下线允许执行完（见 §3.3），ITEM05 的离线范围收窄为邮件投递链路与批量任务 |
 
 关键用例必须验证真实存储状态与恢复结果，不只看返回码：

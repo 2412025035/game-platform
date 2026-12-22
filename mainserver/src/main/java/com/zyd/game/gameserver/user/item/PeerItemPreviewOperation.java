@@ -22,6 +22,9 @@ import com.zyd.game.gameserver.user.UserService;
 /** 入站 {@code user.item.preview}：在用户串行上下文中只读演算。 */
 public final class PeerItemPreviewOperation {
 
+    /** 操作名：与契约推导出的名字一致（见 {@code UserItemCalls.OPERATION_PREVIEW}）。 */
+    public static final String OPERATION = UserItemCalls.OPERATION_PREVIEW;
+
     private static final String MAIL_NOTICE =
             "用户当前离线：整单将作为待领邮件投递；玩家领取时才按当时的定义、上限和邮箱状态处理，"
                     + "因此这里不承诺入包时的具体实发/溢出数量。";
@@ -103,9 +106,11 @@ public final class PeerItemPreviewOperation {
                         service.definitionDigest(context), List.of(), "");
             }
             List<ItemPreviewReply.Row> rows = new ArrayList<>(preview.plans().size());
-            for (ItemGrantPlan plan : preview.plans()) {
+            for (int i = 0; i < preview.plans().size(); i++) {
+                ItemGrantPlan plan = preview.plans().get(i);
+                long current = i < preview.currents().size() ? preview.currents().get(i) : 0L;
                 rows.add(new ItemPreviewReply.Row(plan.type().storageName(), plan.defineId(),
-                        plan.requested(), currentAmount(service, request.userId(), plan),
+                        plan.requested(), current,
                         plan.granted(), plan.overflow(), plan.policy().configName(), plan.mailed(),
                         plan.converted() == null ? "" : plan.converted().type().storageName(),
                         plan.converted() == null ? 0 : plan.converted().defineId(),
@@ -126,12 +131,6 @@ public final class PeerItemPreviewOperation {
             return new ItemPreviewReply(ItemPreviewReply.OUTCOME_OK, "MAIL", MAIL_NOTICE,
                     request.userId(), online, path, System.currentTimeMillis(), "", 0L, "",
                     rows, MAIL_NOTICE);
-        }
-
-        private static long currentAmount(UserItemService service, long userId, ItemGrantPlan plan) {
-            // Plan 不保留 current；为避免再读一次并产生跨版本不一致，当前值由快照整体读取。
-            // 该方法由下面的快照上下文覆盖；占位由 inventoryPreview 传入映射。
-            return 0L;
         }
 
         private static String instanceId(UserItemService service, long userId) {
@@ -162,7 +161,29 @@ public final class PeerItemPreviewOperation {
                     || request.items().size() > ItemPreviewRequest.MAX_ITEMS) {
                 throw new PeerCallRejectedException("BAD_REQUEST", "预览物品项数非法");
             }
-            ItemChangeReason.requireValid(request.reason());
+            for (ItemPreviewRequest.Row row : request.items()) {
+                if (row == null) {
+                    throw new PeerCallRejectedException("BAD_REQUEST", "预览物品项里有 null");
+                }
+                if (row.defineId() <= 0) {
+                    throw new PeerCallRejectedException("BAD_REQUEST",
+                            "defineId 必须为正：" + row.defineId());
+                }
+                if (row.amount() <= 0) {
+                    throw new PeerCallRejectedException("BAD_REQUEST",
+                            "预览数量必须为正：" + row.amount() + "（扣减走另一条命令）");
+                }
+                try {
+                    com.zyd.game.misc.item.ItemType.ofStorageName(row.type());
+                } catch (IllegalArgumentException e) {
+                    throw new PeerCallRejectedException("BAD_REQUEST", e.getMessage());
+                }
+            }
+            try {
+                ItemChangeReason.requireValid(request.reason());
+            } catch (IllegalArgumentException e) {
+                throw new PeerCallRejectedException("BAD_REQUEST", e.getMessage());
+            }
         }
 
         private static String describe(com.zyd.game.misc.item.ItemResult result,

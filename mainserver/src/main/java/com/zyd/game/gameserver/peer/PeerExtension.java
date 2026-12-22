@@ -17,6 +17,7 @@ import com.zyd.game.gameserver.user.account.PeerAccountResolveOperation;
 import com.zyd.game.gameserver.user.account.PeerAuthIdCardOperation;
 import com.zyd.game.gameserver.user.item.PeerItemExchangeOperation;
 import com.zyd.game.gameserver.user.item.PeerItemGrantOperation;
+import com.zyd.game.gameserver.user.item.PeerItemPreviewOperation;
 import com.zyd.game.gameserver.user.item.PeerItemSnapshotOperation;
 import com.zyd.game.gameserver.user.item.UserItemRuntime;
 import com.zyd.game.gameserver.user.login.PeerUserResolveOperation;
@@ -138,7 +139,7 @@ public final class PeerExtension extends Extension {
 
     /**
      * 物品相关入站操作：快照读总是登记（缺库时明确回 {@code ITEM_STORE_NOT_CONFIGURED}），
-     * 发放 / 兑换只在写服务可用时登记（不可用时不登记 = 对端看到 {@code UNSUPPORTED}，
+     * 发放 / 预览 / 兑换只在写服务可用时登记（不可用时不登记 = 对端看到 {@code UNSUPPORTED}，
      * 即「这个部署没有写入口」，而不是「部署故障、值得重试」）。
      */
     private void registerUserItemOperations(UserCallConfig config) {
@@ -150,10 +151,12 @@ public final class PeerExtension extends Extension {
                         userId -> UserDAO.selectUserData(userId) != null));
         if (UserItemRuntime.isAvailable()) {
             PeerItemGrantOperation.register(() -> UserItemRuntime.service().orElse(null), token);
+            PeerItemPreviewOperation.register(() -> UserItemRuntime.service().orElse(null), token);
             PeerItemExchangeOperation.register(
                     () -> UserItemRuntime.exchangeService().orElse(null), token);
-            EngineLogger.defaultLog.debug("<PeerExtension> 物品发放 / 兑换入站操作已登记：{}、{}",
-                    PeerItemGrantOperation.OPERATION, PeerItemExchangeOperation.OPERATION);
+            EngineLogger.defaultLog.debug("<PeerExtension> 物品发放 / 预览 / 兑换入站操作已登记：{}、{}、{}",
+                    PeerItemGrantOperation.OPERATION, PeerItemPreviewOperation.OPERATION,
+                    PeerItemExchangeOperation.OPERATION);
         }
     }
 

@@ -62,6 +62,10 @@ const titleKeys = {
 
 const current = computed(() => views[active.value]);
 const title = computed(() => t(titleKeys[active.value]));
+const canOperateItems = computed(() => Boolean(info.value?.roles?.includes("ROLE_GM_OPERATOR")));
+const currentProps = computed(() => active.value === "grant"
+  ? { canOperate: canOperateItems.value }
+  : {});
 
 // 刷新后没有内存登录态：靠服务端会话再探一次。401 时 api.js 会广播 gm:unauthorized，
 // 界面保持登录页；成功则直接进入。
@@ -196,7 +200,7 @@ onBeforeUnmount(() => {
         <div class="content">
           <el-alert v-if="error" :title="error" type="error" show-icon :closable="false"
                     style="margin-bottom: 16px" />
-          <component :is="current" />
+          <component :is="current" v-bind="currentProps" />
         </div>
       </div>
     </div>

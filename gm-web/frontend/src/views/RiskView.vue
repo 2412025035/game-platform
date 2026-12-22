@@ -23,10 +23,11 @@ const environment = ref("");
 const filter = reactive({ status: "PENDING", entityType: "", entityId: "" });
 const actionForm = reactive({
   entityType: "ACCOUNT", entityId: "", action: "OBSERVE", reason: "", evidence: "", expireHours: null,
+  group: "default",
 });
 const whitelistForm = reactive({ entityType: "ACCOUNT", entityId: "", reason: "", expireHours: 24 });
 const denyForm = reactive({ entityType: "ACCOUNT", entityId: "", reason: "", untilHours: 24 });
-const appealForm = reactive({ entityType: "ACCOUNT", entityId: "", userId: null, content: "" });
+const appealForm = reactive({ entityType: "ACCOUNT", entityId: "", userId: null, content: "", group: "default" });
 const batchForm = reactive({ entityType: "ACCOUNT", action: "BAN", reason: "", expireHours: 24, idsText: "" });
 const batchResult = ref(null);
 
@@ -56,6 +57,21 @@ const hasBreakdown = computed(() => {
   const b = stats.value?.breakdown;
   return !!b && (Object.keys(b.byLevel || {}).length > 0 || Object.keys(b.bySource || {}).length > 0);
 });
+
+// 按组统计：新旧后端都安全（缺字段时返回空）。
+const groupStats = computed(() => stats.value?.groups || {});
+const groupNames = computed(() => {
+  const g = groupStats.value;
+  const names = new Set();
+  for (const map of [g.deniesByGroup, g.appealsByGroup, g.falsePositivesByGroup, g.reviewsByGroup]) {
+    Object.keys(map || {}).forEach((k) => names.add(k));
+  }
+  return [...names].sort();
+});
+const hasGroups = computed(() => groupNames.value.length > 0);
+function groupCount(map, name) {
+  return Number(map?.[name] || 0);
+}
 
 function active(entry) {
   const now = Date.now();
@@ -230,6 +246,7 @@ async function fileAppeal() {
       entityId: appealForm.entityId,
       userId: appealForm.userId || null,
       content: appealForm.content,
+      group: appealForm.group || "default",
     });
     ElMessage.success(t("risk.appealFiled", { id: appeal.appealId }));
     appealForm.entityId = "";
@@ -371,6 +388,17 @@ onMounted(loadAll);
       <el-statistic :title="t('risk.stats.byLevel')" :value="summary(stats.breakdown.byLevel)" />
       <el-statistic :title="t('risk.stats.bySource')" :value="summary(stats.breakdown.bySource)" />
     </div>
+    <div v-if="stats && hasGroups" class="stat-grid">
+      <el-statistic v-for="name in groupNames" :key="name"
+                    :title="t('risk.stats.byGroup', {
+                      group: name,
+                      denies: groupCount(groupStats.deniesByGroup, name),
+                      appeals: groupCount(groupStats.appealsByGroup, name),
+                      falsePositives: groupCount(groupStats.falsePositivesByGroup, name),
+                      reviews: groupCount(groupStats.reviewsByGroup, name),
+                    })"
+                    :value="groupCount(groupStats.deniesByGroup, name)" />
+    </div>
     <el-alert v-if="error" :title="error" type="error" show-icon :closable="false" />
   </el-card>
 
@@ -451,7 +479,8 @@ onMounted(loadAll);
         <el-option v-for="a in ACTIONS" :key="a" :label="a" :value="a" />
       </el-select>
       <el-input v-model="actionForm.expireHours" type="number" :placeholder="t('risk.expireHours')"
-                style="width: 240px" />
+                style="width: 200px" />
+      <el-input v-model="actionForm.group" :placeholder="t('risk.groupPlaceholder')" style="width: 130px" />
     </div>
     <div class="form-row">
       <el-input v-model="actionForm.reason" :placeholder="t('risk.reason')" style="width: 320px" />
@@ -515,6 +544,7 @@ onMounted(loadAll);
       </el-select>
       <el-input v-model="appealForm.entityId" :placeholder="t('risk.entityPlaceholder')" style="width: 200px" />
       <el-input v-model="appealForm.userId" type="number" :placeholder="t('risk.appealUserId')" style="width: 160px" />
+      <el-input v-model="appealForm.group" :placeholder="t('risk.groupPlaceholder')" style="width: 130px" />
       <el-input v-model="appealForm.content" :placeholder="t('risk.appealContent')" style="width: 320px" />
       <el-button :loading="busy === 'appeal-file'" @click="fileAppeal">{{ t("risk.appealFile") }}</el-button>
     </div>
@@ -522,6 +552,9 @@ onMounted(loadAll);
       <el-table-column prop="appealId" label="#" width="70" />
       <el-table-column :label="t('risk.entity')" width="160">
         <template #default="{ row }">{{ entityLabel(row.entityType) }} {{ row.entityId }}</template>
+      </el-table-column>
+      <el-table-column prop="group" :label="t('risk.group')" width="100">
+        <template #default="{ row }">{{ row.group || "default" }}</template>
       </el-table-column>
       <el-table-column :label="t('risk.col.content')" min-width="240">
         <template #default="{ row }"><span class="muted">{{ row.content }}</span></template>

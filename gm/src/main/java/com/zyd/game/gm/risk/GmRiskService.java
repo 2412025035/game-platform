@@ -23,6 +23,16 @@ public interface GmRiskService {
      */
     Stats stats(int windowHours);
 
+    /** 按灰度/规则分组的看板汇总（拒绝数、误伤申诉数、线索数）。 */
+    record GroupStats(java.util.Map<String, Long> deniesByGroup,
+                      java.util.Map<String, Long> appealsByGroup,
+                      java.util.Map<String, Long> falsePositivesByGroup,
+                      java.util.Map<String, Long> reviewsByGroup) {
+
+        static final GroupStats EMPTY = new GroupStats(java.util.Map.of(), java.util.Map.of(),
+                java.util.Map.of(), java.util.Map.of());
+    }
+
     /** 审核队列（按状态 / 实体过滤；最新的在前）。 */
     List<RiskReview> reviews(RiskReview.Status status, EntityType entityType, String entityId, int limit);
 
@@ -62,6 +72,12 @@ public interface GmRiskService {
      */
     RiskActionRecord act(String operator, RiskActionType action, EntityType type, String entityId,
                          String reason, String evidence, Long expireHours);
+
+    /** 同一个实体执行处置并指定灰度/规则分组。 */
+    default RiskActionRecord act(String operator, RiskActionType action, EntityType type, String entityId,
+                                 String reason, String evidence, Long expireHours, RiskGroup group) {
+        return act(operator, action, type, entityId, reason, evidence, expireHours);
+    }
 
     /** 一个实体的处置历史。 */
     List<RiskActionRecord> history(EntityType type, String entityId, int limit);
@@ -124,6 +140,12 @@ public interface GmRiskService {
     RiskAppeal fileAppeal(String operator, EntityType type, String entityId, Long userId,
                           String content);
 
+    /** 登记申诉并指定灰度/规则分组（误伤申诉按组统计的来源）。 */
+    default RiskAppeal fileAppeal(String operator, EntityType type, String entityId, Long userId,
+                                  String content, RiskGroup group) {
+        return fileAppeal(operator, type, entityId, userId, content);
+    }
+
     /** 申诉队列（按状态 / 实体过滤；最新的在前）。 */
     List<RiskAppeal> appeals(RiskAppeal.Status status, EntityType entityType, String entityId,
                             int limit);
@@ -167,7 +189,15 @@ public interface GmRiskService {
     record Stats(int windowHours, long sinceMs, RiskReviewStore.Counts reviews,
                  java.util.Map<String, Long> actionsByType, long activeDenies, long activeWhitelist,
                  RiskAppealStore.Counts appeals, RiskReviewStore.Breakdown breakdown,
-                 Metrics metrics) {
+                 Metrics metrics, GroupStats groups) {
+
+        public Stats(int windowHours, long sinceMs, RiskReviewStore.Counts reviews,
+                     java.util.Map<String, Long> actionsByType, long activeDenies, long activeWhitelist,
+                     RiskAppealStore.Counts appeals, RiskReviewStore.Breakdown breakdown,
+                     Metrics metrics) {
+            this(windowHours, sinceMs, reviews, actionsByType, activeDenies, activeWhitelist,
+                    appeals, breakdown, metrics, GroupStats.EMPTY);
+        }
     }
 
     /**

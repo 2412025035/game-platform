@@ -52,6 +52,11 @@ public class LoginCoreConfig {
     }
 
     @Bean
+    public com.zyd.game.loginserver.zone.CanaryRouter canaryRouter(LoginProperties properties) {
+        return new com.zyd.game.loginserver.zone.CanaryRouter(properties.canary());
+    }
+
+    @Bean
     public LoginTicketStore loginTicketStore(RedisNode sessionRedisNode, SessionTokens sessionTokens) {
         return new LoginTicketStore(sessionRedisNode, sessionTokens, WEB_SESSION_TTL_SECONDS);
     }

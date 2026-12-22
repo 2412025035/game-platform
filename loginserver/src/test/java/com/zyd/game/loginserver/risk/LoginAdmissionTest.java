@@ -89,6 +89,26 @@ class LoginAdmissionTest {
     }
 
     @Test
+    void canaryGroupSnapshotIsIsolatedFromDefault() {
+        // 同一 Redis 里两组各有快照：灰度组的 L6 不影响默认组（D4 快照隔离）。
+        FakeRedisNode redis = new FakeRedisNode();
+        redis.set(RiskSnapshotKeys.key("default"),
+                RiskSnapshotCodec.encode(new RiskSnapshot(java.util.Map.of(), java.util.Set.of(),
+                        RiskWhitelist.EMPTY, java.util.Map.of(
+                                new com.zyd.game.risk.EntityKey("a", "100"), RiskLevel.L1_OBSERVE))));
+        redis.set(RiskSnapshotKeys.key("canary-a"),
+                RiskSnapshotCodec.encode(new RiskSnapshot(java.util.Map.of(), java.util.Set.of(),
+                        RiskWhitelist.EMPTY, java.util.Map.of(
+                                new com.zyd.game.risk.EntityKey("a", "100"), RiskLevel.L6_BAN))));
+        LoginAdmission admission = new LoginAdmission(redis, "default");
+
+        assertEquals(LoginAdmission.Outcome.ALLOW, admission.evaluate(null, 100L).outcome());
+        assertEquals(LoginAdmission.Outcome.DENY, admission.evaluate(null, 100L, "canary-a").outcome());
+        assertEquals(LoginAdmission.Outcome.ALLOW, admission.evaluate(null, 100L, "canary-b").outcome(),
+                "未配置快照的灰度组读不到规则 = 全放行，不能继承默认组");
+    }
+
+    @Test
     void blankGroupFallsBackToDefault() {
         FakeRedisNode other = new FakeRedisNode();
         other.set(RiskSnapshotKeys.key("default"),

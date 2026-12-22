@@ -71,12 +71,18 @@ CREATE TABLE IF NOT EXISTS `gm_item_command` (
   `Reason`         VARCHAR(32)  NOT NULL COMMENT '变更原因（ItemChangeReason 常量）',
   `ItemsText`      TEXT         NOT NULL COMMENT '完整意图（规范化文本 type:defineId:amount;...，已排序合并），重启后可重放',
   `PayloadDigest`  CHAR(64)     NOT NULL COMMENT '意图摘要（sha256 hex，排序后拼接，与书写顺序无关）',
-  `Status`         VARCHAR(16)  NOT NULL COMMENT 'ACCEPTED / PROCESSING / COMMITTED / REJECTED / UNKNOWN / EXPIRED / CANCELLED；COMMITTED=游戏服成功定案（在线为内存口径、不代表已刷库，MAILED=邮件已入库）',
+  `Status`         VARCHAR(16)  NOT NULL COMMENT 'PREVIEW / ACCEPTED / PROCESSING / COMMITTED / REJECTED / UNKNOWN / EXPIRED / CANCELLED；COMMITTED=游戏服成功定案（在线为内存口径、不代表已刷库，MAILED=邮件已入库）',
   `ResultCode`     VARCHAR(32)  NULL COMMENT '业务结论码（游戏服回的 resultCode，例如 SUCCESS / EXCEED_LIMIT）',
   `ResultDetail`   VARCHAR(512) NULL COMMENT '人读说明；不含凭据与完整载荷',
   `AttemptCount`   INT          NOT NULL DEFAULT 0 COMMENT '已派发次数（含恢复后的重试）',
   `CreatedAtMs`    BIGINT       NOT NULL COMMENT '受理时刻（写意图那一刻，不是派发时刻）',
   `UpdatedAtMs`    BIGINT       NOT NULL COMMENT '最后一次状态变化时刻',
+  `DeliveryPath`   VARCHAR(16)  NULL COMMENT '确认时固定的投递路径：INVENTORY / MAIL；旧命令为 NULL',
+  `PreviewDigest`  CHAR(64)     NULL COMMENT '绑定完整载荷、预览结果、上下文与过期时刻的 sha256',
+  `PreviewResult`  TEXT         NULL COMMENT '预览时的逐项结果摘要（仅展示/审计，不参与重放）',
+  `PreviewContext` VARCHAR(256) NULL COMMENT '预览时所有者上下文：deliveryPath|cacheInstanceId|revision|definitionDigest',
+  `PreviewExpiresAtMs` BIGINT   NULL COMMENT '预览过期时刻；超过后不能确认',
+  `ConfirmedAtMs`  BIGINT       NULL COMMENT '二次确认时刻；旧命令为 NULL',
   `DispatchedAtMs` BIGINT       NULL COMMENT '最近一次派发时刻；PROCESSING 的租约按它算',
   `FinishedAtMs`   BIGINT       NULL COMMENT '定案时刻（COMMITTED / REJECTED / EXPIRED / CANCELLED）',
   PRIMARY KEY (`CommandId`),
@@ -314,6 +320,7 @@ CREATE TABLE IF NOT EXISTS `gm_item_approval` (
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS `risk_review` (
   `ReviewId`     BIGINT       NOT NULL AUTO_INCREMENT,
+  `RiskGroup`    VARCHAR(32)  NOT NULL DEFAULT 'default' COMMENT '灰度/规则分组；旧行默认组，按组统计与隔离用',
   `EntityType`   VARCHAR(8)   NOT NULL COMMENT '实体类型：a=账号 d=设备 i=IP u=玩家',
   `EntityId`     VARCHAR(64)  NOT NULL COMMENT '实体 id（账号/玩家是数字串，设备是指纹，IP 是地址）',
   `Level`        VARCHAR(16)  NOT NULL COMMENT '送审时的档位 L0..L6',
@@ -327,11 +334,13 @@ CREATE TABLE IF NOT EXISTS `risk_review` (
   `Decision`     VARCHAR(512) NULL COMMENT '处理意见',
   PRIMARY KEY (`ReviewId`),
   KEY `Idx_Status_Time` (`Status`, `CreatedAtMs`),
+  KEY `Idx_Group_Time` (`RiskGroup`, `CreatedAtMs`),
   KEY `Idx_Entity` (`EntityType`, `EntityId`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='风控审核队列（待人工判断的线索）';
 
 CREATE TABLE IF NOT EXISTS `risk_action` (
   `ActionId`     BIGINT       NOT NULL AUTO_INCREMENT,
+  `RiskGroup`    VARCHAR(32)  NOT NULL DEFAULT 'default' COMMENT '灰度/规则分组；按组统计拒绝数用',
   `EntityType`   VARCHAR(8)   NOT NULL,
   `EntityId`     VARCHAR(64)  NOT NULL,
   `Action`       VARCHAR(24)  NOT NULL COMMENT 'OBSERVE / THROTTLE / RESTRICT / CHALLENGE / REVIEW / BAN / UNBAN / WHITELIST_ADD / WHITELIST_REMOVE / DENY_LOGIN / ALLOW_LOGIN',
@@ -342,7 +351,9 @@ CREATE TABLE IF NOT EXISTS `risk_action` (
   `CreatedAtMs`  BIGINT       NOT NULL,
   PRIMARY KEY (`ActionId`),
   KEY `Idx_Entity_Time` (`EntityType`, `EntityId`, `CreatedAtMs`),
-  KEY `Idx_Time` (`CreatedAtMs`)
+  KEY `Idx_Time` (`CreatedAtMs`),
+  KEY `Idx_Group_Time` (`RiskGroup`, `CreatedAtMs`),
+  KEY `Idx_Group_Action_Time` (`RiskGroup`, `Action`, `CreatedAtMs`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='风控处置流水（只增不改，追责证据）';
 
 CREATE TABLE IF NOT EXISTS `risk_whitelist` (
@@ -382,6 +393,7 @@ CREATE TABLE IF NOT EXISTS `risk_whitelist` (
 -- 保留期由部署方定：已处理的行可归档，PENDING 的行不要清理。
 CREATE TABLE IF NOT EXISTS `risk_appeal` (
   `AppealId`     BIGINT       NOT NULL AUTO_INCREMENT,
+  `RiskGroup`    VARCHAR(32)  NOT NULL DEFAULT 'default' COMMENT '灰度/规则分组；按组统计误伤申诉数用',
   `EntityType`   VARCHAR(8)   NOT NULL COMMENT '申诉对象类型：a=账号 d=设备 i=IP u=玩家',
   `EntityId`     VARCHAR(64)  NOT NULL,
   `UserId`       BIGINT       NULL     COMMENT '提交申诉的玩家；客服代录时可为空',
@@ -393,11 +405,13 @@ CREATE TABLE IF NOT EXISTS `risk_appeal` (
   `DecidedAtMs`  BIGINT       NULL,
   PRIMARY KEY (`AppealId`),
   KEY `Idx_Status_Time` (`Status`, `CreatedAtMs`),
+  KEY `Idx_Group_Status_Time` (`RiskGroup`, `Status`, `CreatedAtMs`),
   KEY `Idx_Entity` (`EntityType`, `EntityId`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='风控申诉（玩家对处置的申辩与处理结果）';
 
 CREATE TABLE IF NOT EXISTS `risk_login_deny` (
   `DenyId`       BIGINT       NOT NULL AUTO_INCREMENT,
+  `RiskGroup`    VARCHAR(32)  NOT NULL DEFAULT 'default' COMMENT '灰度/规则分组；按组统计拒绝数用',
   `EntityType`   VARCHAR(8)   NOT NULL,
   `EntityId`     VARCHAR(64)  NOT NULL,
   `Reason`       VARCHAR(256) NOT NULL,
@@ -407,5 +421,6 @@ CREATE TABLE IF NOT EXISTS `risk_login_deny` (
   `RevokedAtMs`  BIGINT       NULL,
   PRIMARY KEY (`DenyId`),
   KEY `Idx_Entity` (`EntityType`, `EntityId`),
-  KEY `Idx_Until` (`UntilMs`)
+  KEY `Idx_Until` (`UntilMs`),
+  KEY `Idx_Group` (`RiskGroup`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='登录/连接拒绝（loginserver 读 Redis 镜像 rs:deny:*）';

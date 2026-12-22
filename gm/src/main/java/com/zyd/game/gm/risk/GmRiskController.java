@@ -67,6 +67,13 @@ public class GmRiskController {
         return service.stats(windowHours);
     }
 
+    /** 看板按组汇总（拒绝数 / 误伤申诉数 / 线索数）。 */
+    @GetMapping("/stats/groups")
+    public GmRiskService.GroupStats groupStats(
+            @RequestParam(name = "windowHours", defaultValue = "24") int windowHours) {
+        return service.stats(windowHours).groups();
+    }
+
     /**
      * 手工登记一条线索（决策面落地前，工单 / 举报 / 截图得到的线索走这里）。
      *
@@ -114,7 +121,8 @@ public class GmRiskController {
             throw new IllegalArgumentException("缺少请求体（action / entityType / entityId / reason 必填）");
         }
         return service.act(operator, request.action(), request.entityType(), request.entityId(),
-                request.reason(), request.evidence(), request.expireHours());
+                request.reason(), request.evidence(), request.expireHours(),
+                RiskGroup.of(request.group()));
     }
 
     /** 一个实体的处置历史。 */
@@ -185,7 +193,7 @@ public class GmRiskController {
             throw new IllegalArgumentException("缺少请求体（entityType / entityId / content 必填）");
         }
         return service.fileAppeal(operator, request.entityType(), request.entityId(), request.userId(),
-                request.content());
+                request.content(), RiskGroup.of(request.group()));
     }
 
     /** 申诉队列（默认看全部，可按状态过滤）。 */
@@ -328,9 +336,16 @@ public class GmRiskController {
      * @param reason      原因
      * @param evidence    依据（可空）
      * @param expireHours 到期小时数（改变玩家体验的动作必填）
+     * @param group       灰度/规则分组（看板按组统计用；可空 = default）
      */
     public record ActionRequest(RiskActionType action, EntityType entityType, String entityId,
-                                String reason, String evidence, Long expireHours) {
+                                String reason, String evidence, Long expireHours, String group) {
+
+        /** 兼容旧调用点：未指定分组归默认组。 */
+        public ActionRequest(RiskActionType action, EntityType entityType, String entityId,
+                             String reason, String evidence, Long expireHours) {
+            this(action, entityType, entityId, reason, evidence, expireHours, null);
+        }
     }
 
     /**
@@ -394,9 +409,15 @@ public class GmRiskController {
      * @param entityId   申诉对象 id
      * @param userId     提交申诉的玩家（可空）
      * @param content    玩家原文
+     * @param group      灰度/规则分组（误伤申诉按组统计用；可空 = default）
      */
     public record AppealRequest(EntityType entityType, String entityId, Long userId,
-                                String content) {
+                                String content, String group) {
+
+        /** 兼容旧调用点：未指定分组归默认组。 */
+        public AppealRequest(EntityType entityType, String entityId, Long userId, String content) {
+            this(entityType, entityId, userId, content, null);
+        }
     }
 
     /**

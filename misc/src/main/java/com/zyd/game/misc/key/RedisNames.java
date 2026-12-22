@@ -15,6 +15,8 @@ public class RedisNames {
     public static final String COUNTER = "counter";
     public static final String SESSION = "session";
     public static final String MAP = "map";
+    /** 跨服匹配队列（2026-12-22 新增）：{@code match:<roomType>:<bucket>}。 */
+    public static final String MATCH = "match";
 
     private RedisNames() {
     }

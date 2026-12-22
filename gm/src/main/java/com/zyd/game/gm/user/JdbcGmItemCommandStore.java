@@ -26,13 +26,26 @@ import com.zyd.game.jdbc.Jdbc;
 public final class JdbcGmItemCommandStore implements GmItemCommandStore {
 
     private static final String COLUMNS = "CommandId, Operator, UserId, Reason, ItemsText, PayloadDigest,"
-            + " Status, ResultCode, ResultDetail, AttemptCount, CreatedAtMs, UpdatedAtMs";
+            + " Status, ResultCode, ResultDetail, AttemptCount, CreatedAtMs, UpdatedAtMs,"
+            + " DeliveryPath, PreviewDigest, PreviewResult, PreviewContext, PreviewExpiresAtMs, ConfirmedAtMs";
 
     private static final String SQL_INSERT = "INSERT INTO gm_item_command"
             + "(" + COLUMNS + ", DispatchedAtMs, FinishedAtMs)"
-            + " VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL)";
+            + " VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL)";
 
     private static final String SQL_SELECT = "SELECT " + COLUMNS + " FROM gm_item_command WHERE CommandId = ?";
+
+    /** 预览确认：PREVIEW → ACCEPTED；摘要不符、已过期或已被确认都不会命中。 */
+    private static final String SQL_CONFIRM_PREVIEW = "UPDATE gm_item_command"
+            + " SET Status = 'ACCEPTED', ConfirmedAtMs = ?, UpdatedAtMs = ?"
+            + " WHERE CommandId = ? AND Status = 'PREVIEW' AND PreviewDigest = ?"
+            + " AND PreviewExpiresAtMs >= ?";
+
+    /** 过期封口：PREVIEW → EXPIRED（未派发过，确定无副作用）。 */
+    private static final String SQL_EXPIRE_PREVIEW = "UPDATE gm_item_command"
+            + " SET Status = 'EXPIRED', ResultCode = 'PREVIEW_EXPIRED',"
+            + " ResultDetail = '预览已过期，未确认执行；请重新预览', UpdatedAtMs = ?, FinishedAtMs = ?"
+            + " WHERE CommandId = ? AND Status = 'PREVIEW' AND PreviewExpiresAtMs < ?";
 
     /**
      * 领取派发权。
@@ -94,7 +107,32 @@ public final class JdbcGmItemCommandStore implements GmItemCommandStore {
                 command.resultDetail(),
                 command.attemptCount(),
                 command.createdAtMs(),
-                command.updatedAtMs());
+                command.updatedAtMs(),
+                command.deliveryPath(),
+                command.previewDigest(),
+                command.previewResult(),
+                command.previewContext(),
+                command.previewExpiresAtMs(),
+                command.confirmedAtMs());
+    }
+
+    @Override
+    public boolean confirmPreview(String commandId, String previewDigest, long nowMs) {
+        if (commandId == null || commandId.isBlank()) {
+            throw new IllegalArgumentException("commandId 不能为空");
+        }
+        if (previewDigest == null || !previewDigest.matches("[0-9a-f]{64}")) {
+            throw new IllegalArgumentException("previewDigest 必须是 64 位小写十六进制（sha256）：" + previewDigest);
+        }
+        return jdbc.update(SQL_CONFIRM_PREVIEW, nowMs, nowMs, commandId, previewDigest, nowMs) > 0;
+    }
+
+    @Override
+    public boolean expirePreview(String commandId, long nowMs) {
+        if (commandId == null || commandId.isBlank()) {
+            throw new IllegalArgumentException("commandId 不能为空");
+        }
+        return jdbc.update(SQL_EXPIRE_PREVIEW, nowMs, nowMs, commandId, nowMs) > 0;
     }
 
     @Override
@@ -150,6 +188,17 @@ public final class JdbcGmItemCommandStore implements GmItemCommandStore {
                 rs.getString("ResultDetail"),
                 rs.getInt("AttemptCount"),
                 rs.getLong("CreatedAtMs"),
-                rs.getLong("UpdatedAtMs"));
+                rs.getLong("UpdatedAtMs"),
+                rs.getString("DeliveryPath"),
+                rs.getString("PreviewDigest"),
+                rs.getString("PreviewResult"),
+                rs.getString("PreviewContext"),
+                nullableLong(rs, "PreviewExpiresAtMs"),
+                nullableLong(rs, "ConfirmedAtMs"));
+    }
+
+    private static Long nullableLong(ResultSet rs, String column) throws SQLException {
+        long value = rs.getLong(column);
+        return rs.wasNull() ? null : value;
     }
 }

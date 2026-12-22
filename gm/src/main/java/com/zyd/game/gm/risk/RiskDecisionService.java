@@ -39,11 +39,23 @@ public final class RiskDecisionService {
      */
     public RiskDecisionService(RiskReviewStore reviews, RiskActionStore actions,
                                DecisionCooldown cooldown, RiskActionHandler handler) {
+        this(reviews, actions, cooldown, handler, RiskGroup.DEFAULT);
+    }
+
+    /**
+     * @param handler 动作执行端；{@link RiskActionHandler#NONE} = 只记流水
+     * @param group   决策面所属灰度/规则分组（写进流水，供看板按组统计）
+     */
+    public RiskDecisionService(RiskReviewStore reviews, RiskActionStore actions,
+                               DecisionCooldown cooldown, RiskActionHandler handler, RiskGroup group) {
         this.reviews = Objects.requireNonNull(reviews, "reviews");
         this.actions = Objects.requireNonNull(actions, "actions");
         this.cooldown = Objects.requireNonNull(cooldown, "cooldown");
         this.handler = handler == null ? RiskActionHandler.NONE : handler;
+        this.group = group == null ? RiskGroup.DEFAULT : group;
     }
+
+    private final RiskGroup group;
 
     /**
      * 执行一批效果。
@@ -71,18 +83,18 @@ public final class RiskDecisionService {
                     RiskDecision decision = effect.decision();
                     reviews.insert(new RiskReview.NewReview(decision.entityType(), decision.entityId(),
                             decision.levelCode(), effect.reason(), effect.evidence(), "decision-plane",
-                            nowMs));
+                            nowMs, group));
                     actions.append(new RiskActionRecord.NewAction(decision.entityType(),
                             decision.entityId(), RiskActionType.REVIEW,
                             "决策面入队：" + effect.reason(), effect.evidence(), "decision-plane",
-                            null, nowMs));
+                            null, nowMs, group));
                     queued++;
                 } else {
                     RiskDecision decision = effect.decision();
                     actions.append(new RiskActionRecord.NewAction(decision.entityType(),
                             decision.entityId(), RiskActionType.OBSERVE,
                             "决策面观察（" + decision.level() + "）：" + effect.reason(),
-                            effect.evidence(), "decision-plane", null, nowMs));
+                            effect.evidence(), "decision-plane", null, nowMs, group));
                     observed++;
                 }
                 // 先落流水，再执行，执行结果补一行（operator=system）。
@@ -124,7 +136,7 @@ public final class RiskDecisionService {
         try {
             actions.append(new RiskActionRecord.NewAction(decision.entityType(), decision.entityId(),
                     action, "执行结果 result=" + truncate(result.resultCode(), 400),
-                    truncate(decision.evidenceSummary(), 2000), "system", null, nowMs));
+                    truncate(decision.evidenceSummary(), 2000), "system", null, nowMs, group));
         } catch (RuntimeException e) {
             return result.status() == ActionResult.Status.SUCCEEDED;
         }

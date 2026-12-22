@@ -74,8 +74,39 @@ public final class DefaultGmRiskService implements GmRiskService {
                 RiskMetrics.confirmRate(reviewCounts.byStatus()),
                 RiskMetrics.falsePositiveRate(reviewCounts.byStatus()),
                 RiskMetrics.appealAcceptRate(appealCounts.byStatus()));
+
+        // 按组统计：拒绝数取处置流水（DENY_LOGIN / BAN），误伤申诉数取 ACCEPTED 申诉。
+        java.util.Map<String, java.util.Map<String, Long>> actionByGroup =
+                actions.countsByGroupAndActionSince(since);
+        java.util.Map<String, Long> deniesByGroup = new java.util.LinkedHashMap<>();
+        for (java.util.Map.Entry<String, java.util.Map<String, Long>> e : actionByGroup.entrySet()) {
+            long n = e.getValue().getOrDefault(RiskActionType.DENY_LOGIN.name(), 0L)
+                    + e.getValue().getOrDefault(RiskActionType.BAN.name(), 0L);
+            if (n > 0) {
+                deniesByGroup.put(e.getKey(), n);
+            }
+        }
+        java.util.Map<String, Long> appealsByGroup = new java.util.LinkedHashMap<>();
+        java.util.Map<String, Long> falsePositivesByGroup = new java.util.LinkedHashMap<>();
+        for (java.util.Map.Entry<String, java.util.Map<String, Long>> e
+                : appealCounts.byGroup().entrySet()) {
+            long total = 0L;
+            for (long n : e.getValue().values()) {
+                total += n;
+            }
+            if (total > 0) {
+                appealsByGroup.put(e.getKey(), total);
+            }
+            long accepted = e.getValue().getOrDefault(RiskAppeal.Status.ACCEPTED.name(), 0L);
+            if (accepted > 0) {
+                falsePositivesByGroup.put(e.getKey(), accepted);
+            }
+        }
+        GroupStats groups = new GroupStats(deniesByGroup, appealsByGroup, falsePositivesByGroup,
+                reviews.breakdownSince(since).byGroup());
         return new Stats(hours, since, reviewCounts, actions.countsByActionSince(since),
-                activeDenies, activeWhitelist, appealCounts, reviews.breakdownSince(since), metrics);
+                activeDenies, activeWhitelist, appealCounts, reviews.breakdownSince(since), metrics,
+                groups);
     }
 
     @Override
@@ -124,16 +155,23 @@ public final class DefaultGmRiskService implements GmRiskService {
     @Override
     public RiskActionRecord act(String operator, RiskActionType action, EntityType type, String entityId,
                                 String reason, String evidence, Long expireHours) {
+        return act(operator, action, type, entityId, reason, evidence, expireHours, RiskGroup.DEFAULT);
+    }
+
+    @Override
+    public RiskActionRecord act(String operator, RiskActionType action, EntityType type, String entityId,
+                                String reason, String evidence, Long expireHours, RiskGroup group) {
         requireOperator(operator);
         Objects.requireNonNull(action, "action");
         Objects.requireNonNull(type, "type");
+        RiskGroup g = group == null ? RiskGroup.DEFAULT : group;
         long now = clock.getAsLong();
         Long expireAtMs = expireAt(expireHours, now, action, "md");
         RiskActionRecord record = appendAction(new RiskActionRecord.NewAction(type, entityId, action,
-                reason, evidence, operator, expireAtMs, now));
+                reason, evidence, operator, expireAtMs, now, g));
         // 封禁/解封与拒绝登录共用同一套运行期开关：它们最终都是「这个实体能不能进来」。
         if (action == RiskActionType.BAN) {
-            deny(type, entityId, reason, operator, expireAtMs == null ? defaultUntil(now) : expireAtMs, now);
+            deny(g, type, entityId, reason, operator, expireAtMs == null ? defaultUntil(now) : expireAtMs, now);
         } else if (action == RiskActionType.UNBAN) {
             allow(type, entityId, reason, operator, now);
         }
@@ -269,11 +307,18 @@ public final class DefaultGmRiskService implements GmRiskService {
     @Override
     public RiskAppeal fileAppeal(String operator, EntityType type, String entityId, Long userId,
                                  String content) {
+        return fileAppeal(operator, type, entityId, userId, content, RiskGroup.DEFAULT);
+    }
+
+    @Override
+    public RiskAppeal fileAppeal(String operator, EntityType type, String entityId, Long userId,
+                                 String content, RiskGroup group) {
         requireOperator(operator);
         Objects.requireNonNull(type, "type");
+        RiskGroup g = group == null ? RiskGroup.DEFAULT : group;
         long now = clock.getAsLong();
         // 申诉原文只进 risk_appeal；处置流水只记摘要（id + 对象 + 长度），不复制玩家内容。
-        RiskAppeal appeal = appeals.insert(new RiskAppeal.NewAppeal(type, entityId, userId, content, now));
+        RiskAppeal appeal = appeals.insert(new RiskAppeal.NewAppeal(type, entityId, userId, content, now, g));
         appendAction(new RiskActionRecord.NewAction(type, appeal.entityId(), RiskActionType.REVIEW,
                 "申诉登记 #" + appeal.appealId(), "appeal=" + appeal.appealId()
                         + " contentLength=" + appeal.content().length(), operator, null, now));
@@ -335,8 +380,13 @@ public final class DefaultGmRiskService implements GmRiskService {
     /** 写库 + 刷新镜像（镜像失败上抛，库里已经生效）。 */
     private RiskLoginDeny deny(EntityType type, String entityId, String reason, String operator,
                                long untilMs, long now) {
+        return deny(RiskGroup.DEFAULT, type, entityId, reason, operator, untilMs, now);
+    }
+
+    private RiskLoginDeny deny(RiskGroup group, EntityType type, String entityId, String reason,
+                               String operator, long untilMs, long now) {
         String id = type.normalizeId(entityId);
-        RiskLoginDeny deny = denies.insert(type, id, reason, operator, untilMs, now);
+        RiskLoginDeny deny = denies.insert(group, type, id, reason, operator, untilMs, now);
         refreshMirror(type, id, now);
         return deny;
     }

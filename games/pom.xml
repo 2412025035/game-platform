@@ -38,6 +38,7 @@
 
     <modules>
         <module>doudizhu</module>
+        <module>doudizhu-room</module>
     </modules>
 
 </project>

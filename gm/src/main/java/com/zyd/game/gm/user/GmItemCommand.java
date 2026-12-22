@@ -35,10 +35,18 @@ import java.util.List;
  * @param attemptCount 已派发次数
  * @param createdAtMs  受理时刻（写意图那一刻）
  * @param updatedAtMs  最后一次状态变化时刻
+ * @param deliveryPath 预览确认时固定的投递路径（{@code INVENTORY} / {@code MAIL}）；旧命令为 {@code null}
+ * @param previewDigest 预览摘要（sha256 hex）；旧命令为 {@code null}
+ * @param previewResult 预览结果摘要文本（展示用，不参与判重）；旧命令为 {@code null}
+ * @param previewContext 预览时固定的所有者上下文（{@code path|instance|revision|digest}）；旧命令为 {@code null}
+ * @param previewExpiresAtMs 预览过期时刻；旧命令为 {@code null}
+ * @param confirmedAtMs 二次确认时刻；未确认为 {@code null}
  */
 public record GmItemCommand(String commandId, String operator, long userId, String reason, List<Row> items,
                             String payloadDigest, GmItemCommandStatus status, String resultCode,
-                            String resultDetail, int attemptCount, long createdAtMs, long updatedAtMs) {
+                            String resultDetail, int attemptCount, long createdAtMs, long updatedAtMs,
+                            String deliveryPath, String previewDigest, String previewResult,
+                            String previewContext, Long previewExpiresAtMs, Long confirmedAtMs) {
 
     /** 一次发放的单项上限：与协议层 {@code ItemGrantRequest.MAX_ITEMS} 同一口径。 */
     public static final int MAX_ITEMS = 100;
@@ -57,6 +65,20 @@ public record GmItemCommand(String commandId, String operator, long userId, Stri
 
     /** 结果说明的字符上限（与 DDL 的 {@code VARCHAR(512)} 对齐）。 */
     public static final int MAX_RESULT_DETAIL_CHARS = 512;
+
+    /** 预览结果说明文本的字符上限（DDL 用 TEXT）。 */
+    public static final int MAX_PREVIEW_RESULT_CHARS = 8000;
+
+    /** 预览有效期：默认 5 分钟。 */
+    public static final long PREVIEW_TTL_MS = 300_000L;
+
+    /** 旧构造（无预览确认字段）：旧流程 / 历史行兼容。 */
+    public GmItemCommand(String commandId, String operator, long userId, String reason, List<Row> items,
+                         String payloadDigest, GmItemCommandStatus status, String resultCode,
+                         String resultDetail, int attemptCount, long createdAtMs, long updatedAtMs) {
+        this(commandId, operator, userId, reason, items, payloadDigest, status, resultCode, resultDetail,
+                attemptCount, createdAtMs, updatedAtMs, null, null, null, null, null, null);
+    }
 
     public GmItemCommand {
         requireCommandId(commandId);
@@ -97,6 +119,79 @@ public record GmItemCommand(String commandId, String operator, long userId, Stri
             // 超长说明有人把整批载荷写进了说明；在入口截断，别让库以「数据过长」失败。
             resultDetail = resultDetail.substring(0, MAX_RESULT_DETAIL_CHARS);
         }
+        if (deliveryPath != null
+                && !com.zyd.game.rpc.useritem.ItemGrantRequest.PATH_INVENTORY.equals(deliveryPath)
+                && !com.zyd.game.rpc.useritem.ItemGrantRequest.PATH_MAIL.equals(deliveryPath)) {
+            throw new IllegalArgumentException("deliveryPath 只能是 INVENTORY / MAIL：" + deliveryPath);
+        }
+        if (previewDigest != null && !previewDigest.matches("[0-9a-f]{64}")) {
+            throw new IllegalArgumentException("previewDigest 必须是 64 位小写十六进制（sha256）：" + previewDigest);
+        }
+        if (previewResult != null && previewResult.length() > MAX_PREVIEW_RESULT_CHARS) {
+            previewResult = previewResult.substring(0, MAX_PREVIEW_RESULT_CHARS);
+        }
+        if (previewContext != null) {
+            String[] parts = previewContext.split("\\|", -1);
+            if (parts.length != 4) {
+                throw new IllegalArgumentException("previewContext 需要 4 段（path|instance|revision|digest）："
+                        + previewContext);
+            }
+            if (deliveryPath != null && !deliveryPath.equals(parts[0])) {
+                throw new IllegalArgumentException("previewContext 的路径与 deliveryPath 不一致：" + previewContext);
+            }
+            try {
+                if (Long.parseLong(parts[2]) < 0) {
+                    throw new IllegalArgumentException("previewContext 的修订号不能为负：" + previewContext);
+                }
+            } catch (NumberFormatException e) {
+                throw new IllegalArgumentException("previewContext 的修订号不是数字：" + previewContext, e);
+            }
+        }
+        if (previewExpiresAtMs != null && previewExpiresAtMs <= 0) {
+            throw new IllegalArgumentException("previewExpiresAtMs 必须为正：" + previewExpiresAtMs);
+        }
+        if (confirmedAtMs != null && confirmedAtMs < createdAtMs) {
+            throw new IllegalArgumentException("confirmedAtMs 早于 createdAtMs：" + confirmedAtMs + " < "
+                    + createdAtMs);
+        }
+        if (status == GmItemCommandStatus.PREVIEW) {
+            if (deliveryPath == null || previewDigest == null || previewResult == null
+                    || previewContext == null || previewExpiresAtMs == null) {
+                throw new IllegalArgumentException("PREVIEW 状态必须带完整预览字段（deliveryPath / "
+                        + "previewDigest / previewResult / previewContext / previewExpiresAtMs）");
+            }
+            if (previewExpiresAtMs <= createdAtMs) {
+                throw new IllegalArgumentException("预览过期时刻必须晚于创建时刻：" + previewExpiresAtMs
+                        + " <= " + createdAtMs);
+            }
+            if (confirmedAtMs != null) {
+                throw new IllegalArgumentException("PREVIEW 状态不能已有确认时刻：" + confirmedAtMs);
+            }
+        }
+    }
+
+    /**
+     * 组装一条刚完成预览、等待二次确认的命令（状态 {@link GmItemCommandStatus#PREVIEW}）。
+     *
+     * @param commandId          命令 id（由 {@link GmItemGrantService} 生成一次）
+     * @param operator           发起操作员
+     * @param userId             目标用户
+     * @param reason             变更原因
+     * @param items              完整意图
+     * @param deliveryPath       预览固定的投递路径
+     * @param previewDigest      预览摘要
+     * @param previewResult      预览结果文本
+     * @param previewContext     预览时的所有者上下文
+     * @param previewExpiresAtMs 预览过期时刻
+     * @param nowMs              创建时刻
+     */
+    public static GmItemCommand preview(String commandId, String operator, long userId, String reason,
+                                        List<Row> items, String deliveryPath, String previewDigest,
+                                        String previewResult, String previewContext, long previewExpiresAtMs,
+                                        long nowMs) {
+        return new GmItemCommand(commandId, operator, userId, reason, items,
+                digestOf(userId, reason, items), GmItemCommandStatus.PREVIEW, null, null, 0, nowMs, nowMs,
+                deliveryPath, previewDigest, previewResult, previewContext, previewExpiresAtMs, null);
     }
 
     /** 是否已定案（不再迁移）。 */

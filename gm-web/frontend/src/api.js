@@ -7,7 +7,7 @@
  *
  * <p><b>CSRF</b>：会话 cookie 会被浏览器自动携带，所以写请求必须带 CSRF 令牌。
  * 令牌在 {@code XSRF-TOKEN} cookie 里（非 HttpOnly，脚本可读），回传到
- * {@code X-XSRF-TOKEN} 头。启动时先 {@code GET /api/gm/csrf} 把 cookie 种下。
+ * {@code X-XSRF-TOKEN} 头。登录会轮换令牌，所以登录前后都要 GET {@code /api/gm/csrf}。
  *
  * <p><b>跨域</b>：同站跨源部署时 cookie 用默认的 {@code SameSite=Lax}；
  * 所有请求都带 {@code credentials: "include"}，后端 CORS 必须显式允许来源与凭据。
@@ -18,7 +18,7 @@ import { t } from "./i18n.js";
 /** 后端基地址：优先读部署目录里的 config.js（改配置不用重新构建），其次构建期变量，最后同源。 */
 export function apiBase() {
   const runtime = typeof window !== "undefined" ? window.__GM_API_BASE__ : "";
-  const buildTime = import.meta.env.VITE_GM_API_BASE || "";
+  const buildTime = import.meta.env?.VITE_GM_API_BASE || "";
   return String(runtime || buildTime || "").replace(/\/+$/, "");
 }
 
@@ -157,22 +157,24 @@ async function upload(path, formData) {
   return data;
 }
 
-/** 种下 CSRF cookie（非破坏性：已存在时后端不会重设）。 */
-async function ensureCsrf() {
-  if (readCookie(CSRF_COOKIE)) {
-    return;
+/** 读取当前 CSRF 令牌，同时让后端在 cookie 缺失时种下新令牌。 */
+async function refreshCsrf() {
+  const response = await fetch(url("/api/gm/csrf"), { credentials: "include" });
+  if (!response.ok) {
+    throw new ApiError(response.status, "CSRF_UNAVAILABLE",
+      "获取安全令牌失败：HTTP " + response.status);
   }
-  await fetch(url("/api/gm/csrf"), { credentials: "include" });
 }
 
 export async function login(username, password) {
-  await ensureCsrf();
+  await refreshCsrf();
   const body = new URLSearchParams({ username, password: password });
   await request("/api/gm/login", {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: body.toString(),
   });
+  await refreshCsrf();
   authenticated = true;
 }
 
@@ -192,11 +194,17 @@ export const api = {
   // actor 模块额度的扩容记录（只读）：源头是游戏服写的 platform_gm.actor_permit_expansion_log。
   permitExpansions: (params) => request("/api/gm/actor-permits/expansions?" + query(params)),
   userItems: (userId) => request("/api/gm/users/" + encodeURIComponent(userId) + "/items"),
-  grant: (body) => request("/api/gm/item-commands", {
+  previewGrant: (body) => request("/api/gm/item-commands/preview", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   }),
+  confirmGrant: (commandId, previewDigest) =>
+    request("/api/gm/item-commands/" + encodeURIComponent(commandId) + "/confirm", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ previewDigest }),
+    }),
   command: (commandId) => request("/api/gm/item-commands/" + encodeURIComponent(commandId)),
   retry: (commandId) =>
     request("/api/gm/item-commands/" + encodeURIComponent(commandId) + "/retry", { method: "POST" }),

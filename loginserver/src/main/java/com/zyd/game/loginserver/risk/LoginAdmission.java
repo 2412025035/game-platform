@@ -79,9 +79,22 @@ public final class LoginAdmission {
      * @param accountId 账号 id（{@code <= 0} 时跳过账号维度）
      */
     public Verdict evaluate(String clientIp, long accountId) {
+        return evaluate(clientIp, accountId, snapshotGroup);
+    }
+
+    /**
+     * 按指定快照分组判定一次登录（灰度：不同组读不同的 {@code risk:snapshot:{group}}）。
+     *
+     * @param clientIp      来源 IP（可空：空时跳过 IP 维度）
+     * @param accountId     账号 id（{@code <= 0} 时跳过账号维度）
+     * @param snapshotGroup 快照分组；空白取默认组
+     */
+    public Verdict evaluate(String clientIp, long accountId, String snapshotGroup) {
+        String group = snapshotGroup == null || snapshotGroup.isBlank()
+                ? RiskSnapshotKeys.DEFAULT_GROUP : snapshotGroup.trim();
         RiskSnapshot snapshot;
         try {
-            snapshot = RiskSnapshotCodec.decode(redis.get(RiskSnapshotKeys.key(snapshotGroup)));
+            snapshot = RiskSnapshotCodec.decode(redis.get(RiskSnapshotKeys.key(group)));
         } catch (RuntimeException e) {
             // 降级：不放行「无验证」的登录，见类注释。
             return new Verdict(Outcome.CHALLENGE, RiskLevel.L0_NORMAL, null, 0L, "snapshot_unavailable");

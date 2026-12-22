@@ -160,6 +160,29 @@ public class JedisRedisNodeTest {
     }
 
     @Test
+    public void zsetCommandsWorkOnRealRedis() {
+        String endpoint = System.getProperty("platform.redis.endpoint");
+        Assume.assumeTrue("ZSET 需要真实 Redis；用 -Dplatform.redis.endpoint=host:port", endpoint != null);
+        int colon = endpoint.lastIndexOf(':');
+        Assume.assumeTrue(colon > 0);
+        RedisNode node = new JedisRedisNode("real_redis_zset_test",
+                poolFor(endpoint.substring(0, colon), Integer.parseInt(endpoint.substring(colon + 1))));
+        String key = KEY_PREFIX + "zset";
+        try {
+            node.del(key);
+            node.zadd(key, 2.0, "b");
+            node.zadd(key, 1.0, "a");
+            node.zadd(key, 1.0, "a"); // 覆盖写入，成员不重复
+            assertEquals("按 score 升序", java.util.List.of("a", "b"), node.zrange(key, 0, -1));
+            assertEquals(1L, node.zrem(key, "a").longValue());
+            assertEquals(java.util.List.of("b"), node.zrange(key, 0, -1));
+        } finally {
+            node.del(key);
+            node.close();
+        }
+    }
+
+    @Test
     public void msetRejectsEmptyMap() {
         try (RespServerDouble server = RespServerDouble.start()) {
             RedisNode node = new JedisRedisNode("resp_double_mset_empty", poolFor("127.0.0.1", server.port()));

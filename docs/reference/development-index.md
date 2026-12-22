@@ -63,7 +63,7 @@
 | 改 GM 页面 / 登录 / 前端部署 | `gm-web/README.md`（构建、`config.js`、同源与跨域两种接法、产物守卫） |
 | **改界面语言 / 新增一条界面文案** | 四个可视化模块各自一份字典，互不共享：`gm-web/frontend/src/i18n.js`、`tools/config-export/frontend/src/i18n.js`、`tools/sql-console/src/main/resources/console/assets/sql-console-i18n.js`、`tools/proto-gen/src/main/resources/proto-gen/index.html`（内联）。默认中文，`zh` / `en` 必须同时补 key；前两个改完要 `npm run build`，否则 `*BundleTest` 红 |
 | GM 的规划与边界（权限/审计/RPC/分阶段交付） | `docs\plans\todo\platform-refactor-plan-13-gm-and-item.md`（原任务书 §13） |
-| 物品共享模型、用户归属与可靠写入 | `docs\plans\todo\generic-item-system-2026-11-24.md`；`misc` 共享定义/值对象，游戏服拥有库存，GM/跨服不直写；投递语义见 `docs\plans\todo\reliable-delivery-design-2026-11-24.md` |
+| 物品共享模型、用户归属与可靠写入 | `docs\plans\done\generic-item-system-2026-11-24.md`；`misc` 共享定义/值对象，游戏服拥有库存，GM/跨服不直写；投递语义见 `docs\plans\todo\reliable-delivery-design-2026-11-24.md` |
 | **决定某张表能不能延迟刷 / 新增一张需要缓存的表 / 改落库顺序** | **`docs/reference/storage-modes.md`**（三种写模式、决策树、不变量、outbox、崩溃窗口、新增表的步骤） |
 | **加/改策划配置表（物品、武将、掉落…），或决定某份配置该放文件还是数据库** | **`docs/reference/config-strategy.md`**（三层分法、Excel 表头约定、拆分粒度、校验清单、产物规范）+ **`export/luban/README.md`**（Luban 工程结构、加表流程、导出命令）；服务端怎么接：`-Dcom.zyd.game.configDir`，见 `mainserver/docs/own-engine-deployment.md` §4.4 |
 | **运营参数：改一个值 / 一键发布一份 `params.jsonl` / 排查「推了没生效」** | `docs/reference/user-guide.md` §3.5a（导出与发布三条路径）+ §4.3（GM 接口与配置键）+ `docs/reference/database-schema.md` §4.6e（三张表与各自的写者）+ `misc` 的 `com.zyd.game.misc.configparam.publish` 包注释（两个写入器的分工） |
@@ -96,4 +96,3 @@
 - **不需要先构建仓库根的 `server/`**（2026-11-23 实测）：外部私有构件已于 2026-11-17/19 全部退出，
   把 `game-platform/` 复制到没有 `server/` 兄弟目录的位置跑 `mvn -o install` 仍 BUILD SUCCESS，
   证据见 `platform-results/2026-11-23_t07-no-server/`。`server/` 只是参考代码。
-

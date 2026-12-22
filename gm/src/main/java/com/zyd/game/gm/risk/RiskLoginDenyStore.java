@@ -14,6 +14,12 @@ public interface RiskLoginDenyStore {
     RiskLoginDeny insert(EntityType entityType, String entityId, String reason, String operator,
                          long untilMs, long createdAtMs);
 
+    /** 插入一条拒绝并指定灰度/规则分组；默认实现忽略分组（兼容旧实现）。 */
+    default RiskLoginDeny insert(RiskGroup group, EntityType entityType, String entityId, String reason,
+                                 String operator, long untilMs, long createdAtMs) {
+        return insert(entityType, entityId, reason, operator, untilMs, createdAtMs);
+    }
+
     /** 按 id 查。 */
     Optional<RiskLoginDeny> find(long denyId);
 

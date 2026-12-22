@@ -18,8 +18,8 @@ import com.zyd.game.jdbc.Jdbc;
  */
 public final class JdbcRiskLoginDenyStore implements RiskLoginDenyStore {
 
-    private static final String COLUMNS = "DenyId, EntityType, EntityId, Reason, Operator, UntilMs,"
-            + " CreatedAtMs, RevokedAtMs";
+    private static final String COLUMNS = "DenyId, RiskGroup, EntityType, EntityId, Reason, Operator,"
+            + " UntilMs, CreatedAtMs, RevokedAtMs";
 
     private final Jdbc jdbc;
 
@@ -33,6 +33,13 @@ public final class JdbcRiskLoginDenyStore implements RiskLoginDenyStore {
     @Override
     public RiskLoginDeny insert(EntityType entityType, String entityId, String reason, String operator,
                                 long untilMs, long createdAtMs) {
+        return insert(RiskGroup.DEFAULT, entityType, entityId, reason, operator, untilMs, createdAtMs);
+    }
+
+    @Override
+    public RiskLoginDeny insert(RiskGroup group, EntityType entityType, String entityId, String reason,
+                                String operator, long untilMs, long createdAtMs) {
+        RiskGroup g = group == null ? RiskGroup.DEFAULT : group;
         String id = entityType.normalizeId(entityId);
         if (reason == null || reason.isBlank() || reason.length() > 256) {
             throw new IllegalArgumentException("reason 必填且不超过 256 字符");
@@ -44,9 +51,9 @@ public final class JdbcRiskLoginDenyStore implements RiskLoginDenyStore {
             throw new IllegalArgumentException("截止时刻必须晚于现在：" + untilMs);
         }
         long denyId = jdbc.insertAndReturnId("INSERT INTO risk_login_deny"
-                        + "(EntityType, EntityId, Reason, Operator, UntilMs, CreatedAtMs)"
-                        + " VALUES(?, ?, ?, ?, ?, ?)",
-                entityType.code(), id, reason, operator, untilMs, createdAtMs);
+                        + "(RiskGroup, EntityType, EntityId, Reason, Operator, UntilMs, CreatedAtMs)"
+                        + " VALUES(?, ?, ?, ?, ?, ?, ?)",
+                g.name(), entityType.code(), id, reason, operator, untilMs, createdAtMs);
         if (denyId <= 0) {
             throw new IllegalStateException("risk_login_deny 插入后没有拿到自增 id");
         }
@@ -96,6 +103,7 @@ public final class JdbcRiskLoginDenyStore implements RiskLoginDenyStore {
                 rs.getString("Operator"),
                 rs.getLong("UntilMs"),
                 rs.getLong("CreatedAtMs"),
-                revokedAtMs);
+                revokedAtMs,
+                RiskGroup.of(rs.getString("RiskGroup")));
     }
 }

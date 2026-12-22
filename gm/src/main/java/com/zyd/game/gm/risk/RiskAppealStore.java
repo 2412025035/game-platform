@@ -58,7 +58,13 @@ public interface RiskAppealStore {
      * @param decided  窗口内处理的条数
      * @param pending  当前仍待处理的条数（不受窗口影响）
      * @param byStatus 已处理的按终态拆分（ACCEPTED / REJECTED）
+     * @param byGroup  按灰度/规则分组展开的计数：每组 → 状态 → 条数（看板按组统计误伤申诉数）
      */
-    record Counts(long queued, long decided, long pending, java.util.Map<String, Long> byStatus) {
+    record Counts(long queued, long decided, long pending, java.util.Map<String, Long> byStatus,
+                  java.util.Map<String, java.util.Map<String, Long>> byGroup) {
+
+        public Counts(long queued, long decided, long pending, java.util.Map<String, Long> byStatus) {
+            this(queued, decided, pending, byStatus, java.util.Map.of());
+        }
     }
 }

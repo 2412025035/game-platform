@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.function.IntUnaryOperator;
 
 import com.zyd.game.loginserver.LoginProperties;
+import com.zyd.game.risk.RiskSnapshotKeys;
 
 /**
  * 区服列表的对外只读视图；不暴露注册人数等未实现字段。
@@ -12,9 +13,10 @@ import com.zyd.game.loginserver.LoginProperties;
  *                        区分“查到了登录记录”“确实没有记录”和“角色服务不可用”
  * @param lastLoginZoneId 最近一次登录的原始区服；无记录/未知为 0
  * @param lastLoginAtMs   最近一次登录时间；无记录/未知为 0
+ * @param canaryGroup     本次分流命中的灰度组（未启用灰度为 {@code default}）
  */
 public record ZoneDirectoryView(List<ZoneView> zones, String lastLoginStatus,
-                                int lastLoginZoneId, long lastLoginAtMs) {
+                                int lastLoginZoneId, long lastLoginAtMs, String canaryGroup) {
 
     public static final String LAST_LOGIN_AVAILABLE = "AVAILABLE";
     public static final String LAST_LOGIN_NONE = "NONE";
@@ -58,6 +60,17 @@ public record ZoneDirectoryView(List<ZoneView> zones, String lastLoginStatus,
      */
     public static ZoneDirectoryView from(List<LoginProperties.Zone> source, LastLogin lastLogin,
                                          String lastLoginStatus, IntUnaryOperator unitResolver) {
+        return from(source, lastLogin, lastLoginStatus, unitResolver, RiskSnapshotKeys.DEFAULT_GROUP);
+    }
+
+    /**
+     * @param unitResolver 原始区号 → 合服后的目标 unit；查不到返回 0。
+     *                     用于原始区服已从展示列表移除时标记其有效目标服。
+     * @param canaryGroup  本次分流命中的灰度组（只用于回显，不参与筛选：筛选由调用方做）
+     */
+    public static ZoneDirectoryView from(List<LoginProperties.Zone> source, LastLogin lastLogin,
+                                         String lastLoginStatus, IntUnaryOperator unitResolver,
+                                         String canaryGroup) {
         int lastZoneId = lastLogin == null ? 0 : lastLogin.zoneId();
         int lastUnitId = lastLogin == null ? 0 : unitResolver.applyAsInt(lastZoneId);
         final int markedUnitId = lastUnitId;
@@ -71,6 +84,8 @@ public record ZoneDirectoryView(List<ZoneView> zones, String lastLoginStatus,
                 })
                 .toList();
         return new ZoneDirectoryView(result, lastLoginStatus, lastZoneId,
-                lastLogin == null ? 0L : lastLogin.atMs());
+                lastLogin == null ? 0L : lastLogin.atMs(),
+                canaryGroup == null || canaryGroup.isBlank()
+                        ? RiskSnapshotKeys.DEFAULT_GROUP : canaryGroup.trim());
     }
 }

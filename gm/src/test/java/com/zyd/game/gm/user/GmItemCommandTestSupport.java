@@ -36,12 +36,12 @@ final class GmItemCommandTestSupport {
         final List<String> log = new ArrayList<>();
 
         @Override
-        public Optional<GmItemCommand> find(String commandId) {
+        public synchronized Optional<GmItemCommand> find(String commandId) {
             return Optional.ofNullable(rows.get(commandId));
         }
 
         @Override
-        public void insert(GmItemCommand command) {
+        public synchronized void insert(GmItemCommand command) {
             log.add("insert:" + command.status());
             if (rows.putIfAbsent(command.commandId(), command) != null) {
                 throw new IllegalStateException("主键冲突：" + command.commandId());
@@ -49,7 +49,38 @@ final class GmItemCommandTestSupport {
         }
 
         @Override
-        public boolean claimForDispatch(String commandId, long nowMs, long leaseMs) {
+        public synchronized boolean confirmPreview(String commandId, String previewDigest, long nowMs) {
+            GmItemCommand command = rows.get(commandId);
+            if (command == null || command.status() != GmItemCommandStatus.PREVIEW) {
+                return false;
+            }
+            if (command.previewDigest() == null || !command.previewDigest().equals(previewDigest)) {
+                return false;
+            }
+            if (command.previewExpiresAtMs() == null || nowMs > command.previewExpiresAtMs()) {
+                return false;
+            }
+            log.add("confirm");
+            rows.put(commandId, withState(command, GmItemCommandStatus.ACCEPTED, command.resultCode(),
+                    command.resultDetail(), command.attemptCount(), nowMs, nowMs));
+            return true;
+        }
+
+        @Override
+        public synchronized boolean expirePreview(String commandId, long nowMs) {
+            GmItemCommand command = rows.get(commandId);
+            if (command == null || command.status() != GmItemCommandStatus.PREVIEW
+                    || command.previewExpiresAtMs() == null || nowMs <= command.previewExpiresAtMs()) {
+                return false;
+            }
+            log.add("expire");
+            rows.put(commandId, withState(command, GmItemCommandStatus.EXPIRED, "PREVIEW_EXPIRED",
+                    "预览已过期，未确认执行", command.attemptCount(), nowMs, command.confirmedAtMs()));
+            return true;
+        }
+
+        @Override
+        public synchronized boolean claimForDispatch(String commandId, long nowMs, long leaseMs) {
             GmItemCommand command = rows.get(commandId);
             if (command == null) {
                 return false;
@@ -63,29 +94,39 @@ final class GmItemCommandTestSupport {
             }
             log.add("claim");
             dispatchedAt.put(commandId, nowMs);
-            rows.put(commandId, new GmItemCommand(command.commandId(), command.operator(), command.userId(),
-                    command.reason(), command.items(), command.payloadDigest(),
-                    GmItemCommandStatus.PROCESSING, command.resultCode(), command.resultDetail(),
-                    command.attemptCount() + 1, command.createdAtMs(), nowMs));
+            rows.put(commandId, withState(command, GmItemCommandStatus.PROCESSING, command.resultCode(),
+                    command.resultDetail(), command.attemptCount() + 1, nowMs, command.confirmedAtMs()));
             return true;
         }
 
         @Override
-        public void finish(String commandId, GmItemCommandStatus status, String resultCode,
+        public synchronized void finish(String commandId, GmItemCommandStatus status, String resultCode,
                            String resultDetail, long nowMs) {
             log.add("finish:" + status);
             GmItemCommand command = rows.get(commandId);
-            rows.put(commandId, new GmItemCommand(command.commandId(), command.operator(), command.userId(),
-                    command.reason(), command.items(), command.payloadDigest(), status, resultCode,
-                    resultDetail, command.attemptCount(), command.createdAtMs(), nowMs));
+            rows.put(commandId, withState(command, status, resultCode, resultDetail,
+                    command.attemptCount(), nowMs, command.confirmedAtMs()));
         }
 
         @Override
-        public List<GmItemCommand> findUnfinished(int limit) {
+        public synchronized List<GmItemCommand> findUnfinished(int limit) {
+            // 与 JdbcGmItemCommandStore 的 SQL 同口径：PREVIEW 不属于「未定案需重试」。
             return rows.values().stream()
-                    .filter(command -> !command.isFinal())
+                    .filter(command -> command.status() == GmItemCommandStatus.ACCEPTED
+                            || command.status() == GmItemCommandStatus.PROCESSING
+                            || command.status() == GmItemCommandStatus.UNKNOWN)
                     .limit(limit)
                     .toList();
+        }
+
+        private static GmItemCommand withState(GmItemCommand command, GmItemCommandStatus status,
+                                               String resultCode, String resultDetail, int attemptCount,
+                                               long updatedAtMs, Long confirmedAtMs) {
+            return new GmItemCommand(command.commandId(), command.operator(), command.userId(),
+                    command.reason(), command.items(), command.payloadDigest(), status, resultCode,
+                    resultDetail, attemptCount, command.createdAtMs(), updatedAtMs,
+                    command.deliveryPath(), command.previewDigest(), command.previewResult(),
+                    command.previewContext(), command.previewExpiresAtMs(), confirmedAtMs);
         }
     }
 

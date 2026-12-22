@@ -348,7 +348,7 @@ GM 管理端自己的库：**只存「谁在什么时候做了什么」这类证
 | 表 | 用途 | 当前代码 |
 |---|---|---|
 | `gm_audit_log` | 每条 HTTP 请求一行：操作员、方法、路径、状态、结论、耗时、来源地址 | `gm` 的 `com.zyd.game.gm.audit.JdbcAuditStore`（只写）；查询直接查库，接口未开 |
-| `gm_item_command` | **物品发放的受理意图 + 推进状态 + 结果**（2026-11-27 加）：主键 `CommandId`，存规范化载荷、载荷摘要、状态、结果码、派发次数与时刻 | `gm` 的 `com.zyd.game.gm.user.JdbcGmItemCommandStore`（`find` / `insert` / `claimForDispatch` / `finish` / `findUnfinished`），状态机在 `GmItemGrantService` |
+| `gm_item_command` | **物品发放的待确认预览、受理意图 + 推进状态 + 结果**（2026-11-27 加；2026-12-21 扩展）：主键 `CommandId`，存规范化载荷/摘要、固定路径、预览摘要/结果/所有者上下文/过期与确认时刻 | `gm` 的 `com.zyd.game.gm.user.JdbcGmItemCommandStore`（`find` / `insert` / `confirmPreview` / `expirePreview` / `claimForDispatch` / `finish` / `findUnfinished`），状态机在 `GmItemGrantService` |
 | `actor_permit_expansion_log` | **actor 模块额度扩容记录**（2026-12-08 加）：每行一次已发生的扩容（模块 / 档位 / `FromPermit -> ToPermit` / 触发它的本周期 `denied` 次数 / 模块上限），只增不改 | 写：`mainserver` 的 `com.zyd.game.gameserver.observation.ActorPermitExpansionLogConfig`（经 `misc` 的 `PermitExpansionEventWriter` 异步批量写）；读：`gm` 的 `GET /api/gm/actor-permits/expansions`（`misc` 的 `JdbcPermitExpansionEventQueryStore`） |
 
 `gm_item_command` 的几条边界（读这张表之前先看）：
@@ -357,19 +357,30 @@ GM 管理端自己的库：**只存「谁在什么时候做了什么」这类证
   `user_item`，两者不一致时以游戏服为准。GM 不直连用户库，写入经 `user.item.grant`；
 - **受理先于派发**：状态 `ACCEPTED` 的行代表「已授权、尚未证明游戏服成功执行」。管理库不可用时
   **不派发**（发出去的东西必须能追溯），接口回 503 并给原因码 `ITEM_COMMAND_STORE_NOT_CONFIGURED`；
+- **新写入必须预览确认**：`PREVIEW` 表示所有者已返回真实预览、GM 已持久化完整待确认草稿；
+  `DeliveryPath` 固定 `INVENTORY` / `MAIL`，`PreviewDigest` 绑定意图、逐项结果、所有者上下文和过期时刻。
+  `POST /preview` 创建，`POST /{commandId}/confirm` 条件更新为 `ACCEPTED` 并同步派发；
+  旧一步 `POST /api/gm/item-commands` 返回 `PREVIEW_REQUIRED`。`PREVIEW` 不进入未定案重试列表，
+  默认有效 5 分钟；首次派发发现所有者上下文变化时返回 `PREVIEW_STALE`，不改资产。
+  旧 `ACCEPTED` 行保留原 retry 兼容；这次确认是操作员本人二次确认，不代表新增双人审批或共同事务；
 - **`ItemsText` 是规范化文本**（`type:defineId:amount;...`，已排序、同键行已合并），不是 JSON：
   它只服务「重启后按原样重放」。`PayloadDigest` 是它的 sha256（含 userId 与 reason），
   「同一个 `CommandId` 换了内容」必须被拒；
 - **派发权是条件 UPDATE**（`ACCEPTED` / `UNKNOWN` / 租约过期的 `PROCESSING` → `PROCESSING`），
   两个操作员同时点重试只有一方领到。租约 60 秒；过期可被重新领取，但**不证明**旧执行者已停 ——
   最终防重复靠游戏服按 `CommandId` 判重；
-- **状态迁移**：`ACCEPTED → PROCESSING → COMMITTED / REJECTED / UNKNOWN`；
+- **状态迁移**：新命令 `PREVIEW → ACCEPTED → PROCESSING → COMMITTED / REJECTED / UNKNOWN`；
+  预览确认成功后设 `ConfirmedAtMs`，旧版 `ACCEPTED` 行仍可按原路径 retry；
   `UNKNOWN` 可再推进；`COMMITTED` / `REJECTED` / `EXPIRED` / `CANCELLED` 是终态。
   `COMMITTED` 只表示游戏服成功定案：在线 `SUCCESS` 为所有者内存口径（不代表已刷库），
   `MAILED` 为邮件已入库；它不等于库存与命令记录已共同持久化提交。
   `UNKNOWN`（超时/连接中断）**不能**当「确定没执行」；
 - **启动不自动重放**：`findUnfinished` 只列出待处理命令（`ACCEPTED` / `PROCESSING` / `UNKNOWN`），
+  不含待人工确认或过期的 `PREVIEW`；
   推进由人按原身份触发。自动重放会替运维做「这笔奖励该不该发」的判断；
+- **升级**：新建表列在 `db/schema/13-platform_gm.schema.sql`；既有库执行
+  `db/history/2026-12-21/10-gm-item-preview-confirm.sql`（刷新 `Status` 注释、逐列检查 `information_schema` 后幂等补列）。
+  历史命令新增列均为 `NULL`，不伪造预览；schema 和迁移均不删表、不重写旧命令；
 - **保留期由部署方定**：已定案的行可归档后删除（按 `Idx_Status_Time`）；未定案的行删掉就丢了
   「已受理」这件事，不要清理。
 

@@ -58,9 +58,10 @@ public class GmItemCommandConfig {
     public GmItemGrantService gmItemGrantService(GmItemCommandStore store, UserItemGrantClient client,
                                                  GmApprovalRuleStore ruleStore,
                                                  GmItemApprovalStore approvalStore,
-                                                 GmApprovalProperties approvalProperties) {
+                                                 GmApprovalProperties approvalProperties,
+                                                 ObjectProvider<UserItemPreviewClient> previewClient) {
         return new GmItemGrantService(store, client, ruleStore, approvalStore,
-                approvalProperties.requireByDefault());
+                approvalProperties.requireByDefault(), previewClient.getIfAvailable());
     }
 
     @Bean

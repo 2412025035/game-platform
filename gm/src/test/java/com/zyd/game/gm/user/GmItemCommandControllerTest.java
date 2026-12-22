@@ -30,6 +30,9 @@ class GmItemCommandControllerTest {
 
     private final GmItemCommandTestSupport.FakeClient client = new GmItemCommandTestSupport.FakeClient();
 
+    private final GmItemCommandTestSupport.FakePreviewClient previewClient =
+            new GmItemCommandTestSupport.FakePreviewClient();
+
     private final GmItemCommandTestSupport.FakeApprovalStore approvals =
             new GmItemCommandTestSupport.FakeApprovalStore();
 
@@ -38,7 +41,8 @@ class GmItemCommandControllerTest {
     private final AtomicLong now = new AtomicLong(1_000_000L);
 
     private GmItemGrantService service() {
-        return new GmItemGrantService(store, client, rules, approvals, false, now::get, () -> "cmd-1", 60_000L);
+        return new GmItemGrantService(store, client, rules, approvals, false,
+                now::get, () -> "cmd-1", 60_000L, previewClient);
     }
 
     private GmItemCommandController controller() {
@@ -67,8 +71,15 @@ class GmItemCommandControllerTest {
     }
 
     @Test
-    void grantUsesOperatorFromAuthentication() {
-        GmItemCommand view = controller().grant(new GmItemGrantRequest(7L, "GM_GRANT", oneRow()), alice());
+    void grantRequiresPreviewAndUsesOperatorFromAuthentication() {
+        GmItemCommandController controller = controller();
+        GmApprovalException oldEndpoint = assertThrows(GmApprovalException.class,
+                () -> controller.grant(new GmItemGrantRequest(7L, "GM_GRANT", oneRow()), alice()));
+        assertEquals("PREVIEW_REQUIRED", oldEndpoint.reason());
+
+        GmItemPreview preview = controller.preview(new GmItemGrantRequest(7L, "GM_GRANT", oneRow()), alice());
+        GmItemCommand view = controller.confirm(preview.commandId(),
+                new GmItemCommandController.ConfirmRequest(preview.previewDigest()), alice());
 
         assertEquals(GmItemCommandStatus.COMMITTED, view.status());
         assertEquals("alice", view.operator(), "操作员必须来自认证会话");
@@ -84,7 +95,7 @@ class GmItemCommandControllerTest {
 
         // oneRow() 是 currency:1x1，而白名单只允许 prop:9001 —— 必须被拒。
         GmItemScopeException error = assertThrows(GmItemScopeException.class,
-                () -> controller.grant(new GmItemGrantRequest(7L, "GM_GRANT", oneRow()), alice()));
+                () -> controller.preview(new GmItemGrantRequest(7L, "GM_GRANT", oneRow()), alice()));
 
         assertEquals(GmItemScopePolicy.REASON_DENIED, error.reasonCode());
         assertTrue(error.getMessage().contains("prop") && error.getMessage().contains("9001"),
@@ -98,15 +109,26 @@ class GmItemCommandControllerTest {
     }
 
     @Test
-    void retryAlsoChecksScopeSoRestrictedOperatorCannotPushOthersCommands() {
+    void confirmAndRetryCheckScopeForRestrictedOperators() {
         // 先让高权限操作员受理一条白名单外的命令（用不受限的 policy 受理）。
-        GmItemCommand accepted = controller().grant(new GmItemGrantRequest(7L, "GM_GRANT", oneRow()), alice());
-        assertEquals(GmItemCommandStatus.COMMITTED, accepted.status());
+        GmItemCommandController unrestricted = controller();
+        GmItemPreview preview = unrestricted.preview(
+                new GmItemGrantRequest(7L, "GM_GRANT", oneRow()), alice());
 
         // 再用受限策略重建控制器：同一 operator 名，但白名单只允许 prop:9001。
         GmItemCommandController restricted = new GmItemCommandController(
                 new GmItemGrantService(store, client, rules, approvals, false, now::get, () -> "cmd-1", 60_000L),
                 restrictedPolicy());
+
+        GmItemScopeException confirmDenied = assertThrows(GmItemScopeException.class,
+                () -> restricted.confirm(preview.commandId(),
+                        new GmItemCommandController.ConfirmRequest(preview.previewDigest()), alice()));
+        assertEquals(GmItemScopePolicy.REASON_DENIED, confirmDenied.reasonCode());
+        assertTrue(client.calls.isEmpty(), "越权确认不能派发");
+
+        GmItemCommand accepted = unrestricted.confirm(preview.commandId(),
+                new GmItemCommandController.ConfirmRequest(preview.previewDigest()), alice());
+        assertEquals(GmItemCommandStatus.COMMITTED, accepted.status());
 
         GmItemScopeException error = assertThrows(GmItemScopeException.class,
                 () -> restricted.retry(accepted.commandId(), alice()));
@@ -134,7 +156,9 @@ class GmItemCommandControllerTest {
         client.next = new GmItemGrantView("cmd-1", GmItemGrantView.OUTCOME_REJECTED, "EXCEED_LIMIT",
                 "超出持有上限：currency:1x500");
 
-        GmItemCommand view = controller().grant(new GmItemGrantRequest(7L, "GM_GRANT", oneRow()), alice());
+        GmItemPreview preview = controller().preview(new GmItemGrantRequest(7L, "GM_GRANT", oneRow()), alice());
+        GmItemCommand view = controller().confirm(preview.commandId(),
+                new GmItemCommandController.ConfirmRequest(preview.previewDigest()), alice());
 
         assertEquals(GmItemCommandStatus.REJECTED, view.status(), "业务拒绝是正常结论，不是 4xx/5xx");
         assertEquals("EXCEED_LIMIT", view.resultCode());
@@ -144,11 +168,11 @@ class GmItemCommandControllerTest {
     void unavailableStoreBecomes503() {
         GmItemCommandController controller = new GmItemCommandController(
                 new GmItemGrantService(new UnavailableGmItemCommandStore(), client, rules, approvals, false,
-                        now::get, () -> "cmd-1", 60_000L),
+                        now::get, () -> "cmd-1", 60_000L, previewClient),
                 unrestrictedPolicy());
 
         UserItemUnavailableException error = assertThrows(UserItemUnavailableException.class,
-                () -> controller.grant(new GmItemGrantRequest(7L, "GM_GRANT", oneRow()), alice()));
+                () -> controller.preview(new GmItemGrantRequest(7L, "GM_GRANT", oneRow()), alice()));
         ResponseEntity<GmUserItemController.UserItemError> response = controller.unavailable(error);
 
         assertEquals(503, response.getStatusCode().value(), "依赖不可用是 503，不是 500");
@@ -173,7 +197,9 @@ class GmItemCommandControllerTest {
                 () -> controller.find("nope"));
         assertEquals(404, notFound.getStatusCode().value());
 
-        controller.grant(new GmItemGrantRequest(7L, "GM_GRANT", oneRow()), alice());
+        GmItemPreview preview = controller.preview(new GmItemGrantRequest(7L, "GM_GRANT", oneRow()), alice());
+        controller.confirm(preview.commandId(),
+                new GmItemCommandController.ConfirmRequest(preview.previewDigest()), alice());
         assertEquals("cmd-1", controller.retry("cmd-1", alice()).commandId());
         assertEquals(1, client.calls.size(), "已提交的命令重试不会重发");
     }
@@ -183,7 +209,9 @@ class GmItemCommandControllerTest {
         client.nextError = new UserItemUnavailableException(
                 UserItemUnavailableException.REASON_UNREACHABLE, "超时", null);
         GmItemCommandController controller = controller();
-        controller.grant(new GmItemGrantRequest(7L, "GM_GRANT", oneRow()), alice());
+        GmItemPreview preview = controller.preview(new GmItemGrantRequest(7L, "GM_GRANT", oneRow()), alice());
+        controller.confirm(preview.commandId(),
+                new GmItemCommandController.ConfirmRequest(preview.previewDigest()), alice());
 
         List<GmItemCommand> pending = controller.unfinished(10);
 
@@ -197,7 +225,11 @@ class GmItemCommandControllerTest {
         GmItemCommandController controller = new GmItemCommandController(
                 new GmItemGrantService(store, client, rules, approvals, true, now::get, () -> "cmd-1", 60_000L),
                 unrestrictedPolicy());
-        controller.grant(new GmItemGrantRequest(7L, "GM_GRANT", oneRow()), alice());
+        GmItemCommand accepted = GmItemCommand.accepted("cmd-1", "alice", 7L, "GM_GRANT",
+                oneRow(), now.get());
+        store.insert(accepted);
+        approvals.insertPending(new GmItemApproval(0L, "cmd-1", GmItemApproval.Decision.PENDING,
+                null, null, accepted.payloadDigest(), "rule 1", null, null, null, now.get(), null));
 
         GmApprovalException error = assertThrows(GmApprovalException.class,
                 () -> controller.retry("cmd-1", alice()));

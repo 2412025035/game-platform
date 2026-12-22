@@ -8,6 +8,7 @@ package com.zyd.game.gm.user;
  *
  * <h2>允许的迁移</h2>
  * <ul>
+ *   <li>{@link #PREVIEW} → {@link #ACCEPTED}（二次确认成功，或等待/免审批）/ {@link #EXPIRED}（超过预览有效期）；</li>
  *   <li>{@link #ACCEPTED} → {@link #PROCESSING}（领取派发权）、{@link #CANCELLED} /
  *       {@link #EXPIRED}（只在<b>确定没派发过</b>时）；</li>
  *   <li>{@link #PROCESSING} → {@link #COMMITTED} / {@link #REJECTED} / {@link #UNKNOWN}；</li>
@@ -23,7 +24,13 @@ package com.zyd.game.gm.user;
  */
 public enum GmItemCommandStatus {
 
-    /** GM 已持久受理，尚未派发或尚未证明游戏服成功执行；可按原身份推进。 */
+    /**
+     * 预览草稿：已向用户所有者取得真实预览并持久化，等待同一次人工“二次确认”。
+     * <b>不可派发</b>（{@link #isDispatchable()} 为 false），也不进入“未定案”清单。
+     */
+    PREVIEW,
+
+    /** GM 已持久受理（经二次确认或旧流程），尚未派发或尚未证明游戏服成功执行；可按原身份推进。 */
     ACCEPTED,
 
     /** 已领取派发权、正在执行；不再启动第二次并行副作用（租约过期除外）。 */

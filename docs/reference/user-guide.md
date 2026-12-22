@@ -1374,19 +1374,27 @@ bin\gm.bat                                 # 2) 起后端（默认 127.0.0.1:170
 `ITEM_PEER_REJECTED`（对端拒绝，例如它没配物品库或口令不对）。空 `rows` 只表示
 「这个用户没有物品行」，**不代表**用户不存在、也不代表查询失败。
 
-**物品发放**（`/api/gm/item-commands`，2026-11-27 加）：GM 只受理与推进，
-真正的库存写入由游戏服的 `user.item.grant` 完成。受理前先写意图
-（`platform_gm`.`gm_item_command`，含完整载荷与摘要），**管理库不可用就不派发**。
+**物品发放**（`/api/gm/item-commands`，2026-12-21 完成两步预览确认）：GM 先向游戏服用户所有者取
+真实预览，操作员核对后确认；真正的库存写入由 `user.item.grant` 完成。待确认预览与受理意图
+保存在 `platform_gm`.`gm_item_command`，**管理库不可用就不创建可派发命令**。预览默认 5 分钟有效；
+确认由具备 `GM_OPERATOR` 权限的认证会话完成，不要求另一名审批人。
 
 | 方法 / 路径 | 作用 |
 |---|---|
-| `POST /api/gm/item-commands` | 受理并尝试派发。体：`{"userId":7,"reason":"GM_GRANT","items":[{"type":"currency","defineId":1,"amount":500}]}`。**不含 `commandId` 与 `operator`**：前者由服务端生成一次，后者取自认证会话 |
+| `POST /api/gm/item-commands/preview` | 取所有者真实预览并持久化 `PREVIEW` 草稿。体：`{"userId":7,"reason":"GM_GRANT","items":[{"type":"currency","defineId":1,"amount":500}]}`。**不含 `commandId`、`operator`、投递路径或修订**：身份与上下文由服务端生成/读取 |
+| `POST /api/gm/item-commands/{commandId}/confirm` | 确认并同步尝试执行。体：`{"previewDigest":"<预览返回的摘要>"}`。摘要、状态、有效期由服务端条件核验；命令 id 和投递路径不变 |
+| `POST /api/gm/item-commands` | 旧一步提交入口固定返回 **409 `PREVIEW_REQUIRED`**；不能绕过预览确认 |
 | `GET /api/gm/item-commands/{commandId}` | 按身份查结果 |
-| `POST /api/gm/item-commands/{commandId}/retry` | 按原身份推进。终态不重发；`PROCESSING` 且租约（60 秒）未过期也不重发 |
+| `POST /api/gm/item-commands/{commandId}/retry` | 按原身份和首次确认的固定路径推进。`PREVIEW` 不可 retry；终态不重发；`PROCESSING` 且租约（60 秒）未过期也不重发 |
 | `GET /api/gm/item-commands?limit=100` | 列出未定案的命令（启动恢复看这里，**不自动重放**） |
 
-返回体的 `status` 是推进状态：`ACCEPTED`（已受理未派发）、`PROCESSING`、
-`COMMITTED`（**游戏服已成功定案**）、`REJECTED`（确定没执行，**不重试**）、`UNKNOWN`
+预览返回 `deliveryPath`（`INVENTORY` / `MAIL`）、当前余额、预计实发、溢出/折算、缓存实例与修订、
+定义摘要、`previewDigest` 和失效时刻；`MAIL` 表示附件进入邮箱、领取时再按当时定义与上限处理。
+`PREVIEW_STALE` 以 `status=REJECTED` 返回，`PREVIEW_EXPIRED` / 摘要冲突以 409 返回；
+这些情况都不可继续确认，须重新预览。
+
+返回体的 `status` 是推进状态：`PREVIEW`（待确认，不进入重试清单）、`ACCEPTED`（已确认、待派发）、
+`PROCESSING`、`COMMITTED`（**游戏服已成功定案**）、`REJECTED`（确定没执行，**不重试**）、`UNKNOWN`
 （没拿到结论，按原 `commandId` 再查/重试 —— 换 id 重发会重复发放）。
 `COMMITTED + SUCCESS` 表示在线库存变更已在所有者内存快照发布；`COMMITTED + MAILED`
 表示离线发放已写入邮件、等待玩家领取；幂等重放也回 `COMMITTED`，不会重复改余额。

@@ -305,17 +305,19 @@ public final class UserItemService {
      * @param requestedRowItems 应发的余额项（判重身份用）
      * @param requestedDeltas   应发的审计项（判重身份用）
      * @param overflows         本次要留记录的溢出计划（含命令里没有审计物品的那些）
+     * @param currents          与 {@code evaluations} 一一对应的发放前持有量（预览展示「当前余额」用）
      * @param overflowMail      溢出转邮件的那封；{@code null} = 没有要投递的部分
      * @param mailDrop          投递口；{@code null} = 本进程没有邮箱（此时不会有 {@code overflowMail}）
      */
     private record Plan(ItemResult result, List<Item> rowItems, List<ItemCommand.Delta> deltas,
                         List<Item> requestedRowItems, List<ItemCommand.Delta> requestedDeltas,
                         List<ItemGrantPlan> overflows, List<ItemGrantPlan> evaluations,
+                        List<Long> currents,
                         MailDraft overflowMail, PeerMailDeliverOperation.Delivery mailDrop) {
 
         static Plan rejected(ItemResult result) {
             return new Plan(result, List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
-                    null, null);
+                    List.of(), null, null);
         }
 
         boolean audited() {
@@ -341,6 +343,7 @@ public final class UserItemService {
         List<ItemCommand.Delta> requestedDeltas = new ArrayList<>();
         List<ItemGrantPlan> overflows = new ArrayList<>();
         List<ItemGrantPlan> evaluations = new ArrayList<>();
+        List<Long> currents = new ArrayList<>();
         ItemResult result = ItemResult.SUCCESS;
         long applied = 0L;
         // 溢出转邮件的投递口：**每次校验时解析**（邮箱在启动链后段才装，缓存住就把「谁先初始化」
@@ -388,6 +391,7 @@ public final class UserItemService {
             // 纯函数算「实发 / 溢出 / 去向」，本类只按结果写 —— 发放点不再各写一套上限判断。
             ItemGrantPlan grantPlan = ItemGrantPlanner.plan(define, current, item.amount());
             evaluations.add(grantPlan);
+            currents.add(current);
             if (!landable(grantPlan, mailDrop)) {
                 // 这一件不落地，但**不让同一命令里的其它物品跟着失败**（§4.2 约束 2：
                 // 整单失败是最差的结果 —— 玩家做完任务什么都没拿到，客服还得手工补）。
@@ -431,7 +435,7 @@ public final class UserItemService {
         // 折算目标那一层见 {@link #recordConverted}）。
         MailDraft overflowMail = mailDrop == null ? null : overflowMail(context, overflows);
         return new Plan(ItemResult.SUCCESS, rowItems, deltas, requestedRowItems, requestedDeltas,
-                overflows, evaluations, overflowMail, mailDrop);
+                overflows, evaluations, currents, overflowMail, mailDrop);
     }
 
     /**
@@ -440,12 +444,12 @@ public final class UserItemService {
      */
     Preview inspectGrant(ItemChangeContext context) {
         Plan plan = plan(context, true, false);
-        context.setReplayed();
-        return new Preview(plan.result(), plan.evaluations());
+        context.setPreviewed();
+        return new Preview(plan.result(), plan.evaluations(), plan.currents());
     }
 
-    /** 预览内部结果；调用方负责在用户串行上下文中使用。 */
-    record Preview(ItemResult result, List<ItemGrantPlan> plans) {
+    /** 预览内部结果；{@code currents} 与 {@code plans} 一一对应。调用方负责在用户串行上下文中使用。 */
+    record Preview(ItemResult result, List<ItemGrantPlan> plans, List<Long> currents) {
     }
 
     private void verifyFreshness(ItemChangeContext context, PreviewGuard guard) {

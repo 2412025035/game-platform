@@ -213,6 +213,20 @@ public final class ItemChangeContext {
     }
 
     /**
+     * 供只读演算（预览）结束后调用：把一次性 context 置为结束，<b>不表示发生过写入或重放</b>。
+     *
+     * <p>预览复用 {@code plan()} 但没有真正执行，成功时状态是 {@code VALIDATED}、被业务拒绝时仍是
+     * {@code NEW}；两条路都必须封住，避免调用方拿同一个 context 再去执行。
+     */
+    void setPreviewed() {
+        if (state == State.FINISHED) {
+            throw new IllegalStateException("这次变更已经结束，不能再次标记预览结束：changeSetId="
+                    + changeSetId);
+        }
+        state = State.FINISHED;
+    }
+
+    /**
      * 本次执行是否是对历史命令的幂等重放（调用方据此区分 {@code OK} 与 {@code DUPLICATE}）。
      *
      * <p>只读；{@link #setReplayed()} 之后为 {@code true}，真实执行完成后为 {@code false}。

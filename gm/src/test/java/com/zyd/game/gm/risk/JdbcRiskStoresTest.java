@@ -192,4 +192,34 @@ class JdbcRiskStoresTest {
         assertEquals(1L, counts.byStatus().get("ACCEPTED"));
         assertEquals(0L, counts.byStatus().get("REJECTED"));
     }
+
+    @Test
+    void groupIsPersistedAndSplitInStats() {
+        RiskGroup canary = new RiskGroup("canary-a");
+        long base = now + 40_000L;
+
+        JdbcRiskActionStore actions = new JdbcRiskActionStore(jdbc);
+        JdbcRiskAppealStore appeals = new JdbcRiskAppealStore(jdbc);
+        JdbcRiskLoginDenyStore denies = new JdbcRiskLoginDenyStore(jdbc);
+        JdbcRiskReviewStore reviews = new JdbcRiskReviewStore(jdbc);
+
+        RiskActionRecord action = actions.append(new RiskActionRecord.NewAction(EntityType.ACCOUNT,
+                tag + "-grp", RiskActionType.DENY_LOGIN, "封禁", null, "alice", null, base, canary));
+        RiskAppeal appeal = appeals.insert(new RiskAppeal.NewAppeal(EntityType.ACCOUNT, tag + "-grp",
+                7L, "误封", base, canary));
+        RiskLoginDeny deny = denies.insert(canary, EntityType.ACCOUNT, tag + "-grp", "封禁", "alice",
+                base + 3_600_000L, base);
+        RiskReview review = reviews.insert(new RiskReview.NewReview(EntityType.ACCOUNT, tag + "-grp",
+                "L5", "test", null, "decision-plane", base, canary));
+
+        assertEquals("canary-a", action.group().name());
+        assertEquals("canary-a", appeal.group().name());
+        assertEquals("canary-a", deny.group().name());
+        assertEquals("canary-a", review.group().name());
+        assertEquals(1L, actions.countsByGroupAndActionSince(base).get("canary-a")
+                .get("DENY_LOGIN"));
+        assertEquals(1L, appeals.countsSince(base).byGroup().get("canary-a")
+                .get("PENDING"));
+        assertEquals(1L, reviews.breakdownSince(base).byGroup().get("canary-a"));
+    }
 }

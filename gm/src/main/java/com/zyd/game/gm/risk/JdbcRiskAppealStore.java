@@ -17,12 +17,12 @@ import com.zyd.game.jdbc.Jdbc;
  */
 public final class JdbcRiskAppealStore implements RiskAppealStore {
 
-    private static final String COLUMNS = "AppealId, EntityType, EntityId, UserId, Content, Status,"
-            + " HandleResult, Operator, CreatedAtMs, DecidedAtMs";
+    private static final String COLUMNS = "AppealId, RiskGroup, EntityType, EntityId, UserId, Content,"
+            + " Status, HandleResult, Operator, CreatedAtMs, DecidedAtMs";
 
     private static final String SQL_INSERT = "INSERT INTO risk_appeal"
-            + "(EntityType, EntityId, UserId, Content, Status, CreatedAtMs)"
-            + " VALUES(?, ?, ?, ?, 'PENDING', ?)";
+            + "(RiskGroup, EntityType, EntityId, UserId, Content, Status, CreatedAtMs)"
+            + " VALUES(?, ?, ?, ?, ?, 'PENDING', ?)";
 
     private final Jdbc jdbc;
 
@@ -38,8 +38,8 @@ public final class JdbcRiskAppealStore implements RiskAppealStore {
         if (appeal == null) {
             throw new IllegalArgumentException("appeal 不能为 null");
         }
-        long id = jdbc.insertAndReturnId(SQL_INSERT, appeal.entityType().code(), appeal.entityId(),
-                appeal.userId(), appeal.content(), appeal.createdAtMs());
+        long id = jdbc.insertAndReturnId(SQL_INSERT, appeal.group().name(), appeal.entityType().code(),
+                appeal.entityId(), appeal.userId(), appeal.content(), appeal.createdAtMs());
         if (id <= 0) {
             throw new IllegalStateException("risk_appeal 插入后没有拿到自增 id");
         }
@@ -114,7 +114,14 @@ public final class JdbcRiskAppealStore implements RiskAppealStore {
             byStatus.put(status.name(), jdbc.queryLong("SELECT COUNT(*) FROM risk_appeal"
                     + " WHERE Status = ? AND DecidedAtMs >= ?", status.name(), sinceMs).orElse(0L));
         }
-        return new Counts(queued, decided, countPending(), byStatus);
+        java.util.Map<String, java.util.Map<String, Long>> byGroup = new java.util.LinkedHashMap<>();
+        for (Object[] row : jdbc.query("SELECT RiskGroup, Status, COUNT(*) AS n FROM risk_appeal"
+                        + " WHERE CreatedAtMs >= ? GROUP BY RiskGroup, Status ORDER BY RiskGroup, Status",
+                rs -> new Object[] { rs.getString(1), rs.getString(2), rs.getLong(3) }, sinceMs)) {
+            byGroup.computeIfAbsent((String) row[0], k -> new java.util.LinkedHashMap<>())
+                    .put((String) row[1], (Long) row[2]);
+        }
+        return new Counts(queued, decided, countPending(), byStatus, byGroup);
     }
 
     private static RiskAppeal map(ResultSet rs) throws SQLException {
@@ -132,6 +139,7 @@ public final class JdbcRiskAppealStore implements RiskAppealStore {
                 rs.getString("HandleResult"),
                 rs.getString("Operator"),
                 rs.getLong("CreatedAtMs"),
-                decidedAtMs);
+                decidedAtMs,
+                RiskGroup.of(rs.getString("RiskGroup")));
     }
 }

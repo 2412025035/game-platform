@@ -41,7 +41,7 @@ import com.zyd.game.misc.zone.ZoneUnitDefinition;
 public class ResourceZoneLoader {
 
     private static final String SQL_ZONES =
-            "SELECT ZoneId, Name, ZoneUnitId, OpenDateTime, IsUsing, "
+            "SELECT ZoneId, Name, ZoneUnitId, OpenDateTime, IsUsing, Tags, "
                     + "NULLIF(RunStartDateTime, '0000-00-00 00:00:00') AS RunStartDateTime, "
                     + "NULLIF(RunEndDateTime, '0000-00-00 00:00:00') AS RunEndDateTime "
                     + "FROM zoneconfig ORDER BY ZoneId";
@@ -118,11 +118,15 @@ public class ResourceZoneLoader {
 
         List<LoginProperties.Zone> result = new ArrayList<>(zones.size());
         Map<Integer, ZoneRoute> routes = new LinkedHashMap<>();
+        Map<Integer, String> tagByZone = new LinkedHashMap<>();
+        for (ZoneRow row : zoneRows) {
+            tagByZone.put(row.zoneId(), row.tags());
+        }
         for (ZoneDefinition zone : zones) {
             NodeRow node = nodeById.get(nodeByResource.get(zone.resourceId()));
             String hostPort = node == null ? "" : node.tcpHostPort();
             String peer = peerByUnit.getOrDefault(zone.resourceId(), "");
-            result.add(toZone(zone, hostPort, peer));
+            result.add(toZone(zone, hostPort, peer, tagByZone.get(zone.zoneId())));
             routes.put(zone.zoneId(), new ZoneRoute(zone.zoneId(), zone.resourceId(), peer));
         }
         routes.putAll(MergeRouteIndex.build(merges, peerByUnit));
@@ -173,11 +177,12 @@ public class ResourceZoneLoader {
         return ZoneStatus.OPEN;
     }
 
-    private static LoginProperties.Zone toZone(ZoneDefinition zone, String hostPort, String peer) {
+    private static LoginProperties.Zone toZone(ZoneDefinition zone, String hostPort, String peer,
+                                               String tag) {
         String address = trimToEmpty(hostPort);
         boolean open = zone.status() == ZoneStatus.OPEN && !address.isBlank();
         return new LoginProperties.Zone(zone.zoneId(), zone.resourceId(), zone.name(),
-                address, open, trimToEmpty(peer));
+                address, open, trimToEmpty(peer), trimToEmpty(tag));
     }
 
     private static String trimToEmpty(String value) {
@@ -192,7 +197,8 @@ public class ResourceZoneLoader {
                 millisOrZero(rs.getTimestamp("OpenDateTime")),
                 rs.getInt("IsUsing") > 0,
                 millisOrNull(rs.getTimestamp("RunStartDateTime")),
-                millisOrNull(rs.getTimestamp("RunEndDateTime")));
+                millisOrNull(rs.getTimestamp("RunEndDateTime")),
+                rs.getString("Tags"));
     }
 
     private static ResourceRow mapResource(ResultSet rs) throws SQLException {
@@ -233,7 +239,7 @@ public class ResourceZoneLoader {
     }
 
     private record ZoneRow(int zoneId, String name, int resourceId, long openTimeMs, boolean isUsing,
-                           Long runStartMs, Long runEndMs) {
+                           Long runStartMs, Long runEndMs, String tags) {
     }
 
     private record ResourceRow(int resourceId, int nodeId) {

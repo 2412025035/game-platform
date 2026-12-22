@@ -6,7 +6,7 @@
 登录网关、独立跨服宿主，以及配置与协议工具链、压测工具和 GM 管理端。
 
 根 POM 聚合 23 个顶层模块（其中 `tools` 与 `games` 是聚合 POM），`tools` 下另有 3 个工具模块、
-`games` 下另有 1 个玩法规则模块，共 27 个被聚合模块（不含根 POM 自身）。`gm` 与 `loginserver` 使用 Spring Boot 父 POM，
+`games` 下另有 2 个玩法模块（规则层与房间插件层），共 28 个被聚合模块（不含根 POM 自身）。`gm` 与 `loginserver` 使用 Spring Boot 父 POM，
 但同样纳入聚合构建。
 项目只依赖许可证明确的公开第三方库，不依赖私有仓库构件；Luban、`protoc` 等外部工具
 只在重新生成配置或协议产物时需要。
@@ -61,6 +61,7 @@
 | `tools/sql-console` | 本机离线 SQL 控制台：执行 SQL、查看结果、导出 CSV，并复用 `ops-toolkit` 的批量 DDL 发现与执行逻辑 |
 | `tools/proto-gen` | 协议产物生成与校验：由 `.proto` 注释标签生成描述符集和 cmd 映射，提供命令行与本地页面 |
 | `games/doudizhu` | 斗地主规则层（纯计算）：牌、牌型识别与比较、合法出牌、叫分与计分；零第三方依赖，游戏服与跨服房间共用 |
+| `games/doudizhu-room` | 斗地主房间插件层：局面推进与 `GameHandler` 实现；与规则层同一 Java 包名（proto 描述符按包名查找），游戏服与将来跨服房间共用同一份 |
 | `ops-toolkit` | 随发布件交付的人工运维工具：开服/删档重建、资源库初始化、探针、批量 DDL、邮件 outbox 投递、放置与协议验证 |
 | `protobuf-support` | 描述符池、cmd 映射、动态 protobuf 消息与 JSON 载荷 |
 | `misc` | 跨进程共享的领域契约：区服目录、合服单元、战区规则与快照、配置缓存、时间参数、Redis key、物品/邮件共享模型 |

@@ -4,7 +4,7 @@
 > **配套**：未完成项见 `docs/plans/plan-todo.md`；完整状态与验收证据的原始登记表仍保留在 `docs/history/plan-status.md`。
 > **判定口径**：文档声明的目标已交付并验收才算完成。分阶段文档只在全部阶段收口后进入本表，
 > 中途状态留在 `plan-todo.md`。
-> **最后核对**：2026-12-18（并入原 `.trae/documents` 下的计划文档，未重跑测试）。
+> **最后核对**：2026-12-22（收口通用物品系统当前需求范围）。
 
 ## 一览
 
@@ -24,6 +24,8 @@
 | `docs/plans/done/baseline-2026-10-28-T00.md` | 基线记录 | 2026-10-28（T00） | 任务书 T00 基线：编译与单测有证据；集成 / 进程启动 / 业务闭环未验证（文档已注明） |
 | `docs/plans/done/actor-improvement-completion_plan.md` | 收尾实施计划 | 2026-12-13 | Lane/Type 配置迁移收尾：与原规划 §6 七项验收全部完成，`mvn -B test` BUILD SUCCESS（24 个 reactor、约 3814 条 0 失败、133 跳过）。原位于 `.trae/documents/`，2026-12-18 迁入 |
 | `docs/plans/done/avoid-multiple-startup-plan.md` | 实施计划 | 2026-12-12 | 把 `AvoidMultipleStartup` 拆为只管工作区状态文件的 `RuntimeStatusFileCommand`；同目录多实例不再互斥，`pid.txt` / `port.txt` 明确为「最后写入者」语义（`RuntimeStatusFileCommandTest`） |
+| `docs/plans/done/generic-item-system-2026-11-24.md` | 设计 | 2026-12-22（当前需求范围） | ITEM01–04 当前范围交付并验收；GM 发放支持在线库存、离线邮件及预览确认。根据用户裁决，不实现 GM 兑换、扣减/删除，不接无明确需求的玩法调用方；ITEM05 按需启动。真库迁移/JDBC 8/8、mainserver 单模块 1360 条、GM 460 条、Web 构建与页面检查通过；`mainserver -am` 全聚合 6104 tests / 0 failures/errors / 164 skipped；2026-12-22 隔离真实页面派发 E2E 通过（在线库存、离线邮件、二次确认幂等、重复领取），日志与截图见 `platform-results/2026-12-21_item-e2e/` |
+| `docs/plans/done/item-gm-preview-confirm-spec.md` / `docs/plans/done/item-gm-preview-confirm-tasks.md` | 规格 + 实施计划 | 2026-12-22（Task 1–8） | GM grant 预览确认、固定路径重放、真实 `platform_gm` 迁移/JDBC 测试、GM/mainserver 回归与页面检查完成。`mainserver -am` 全聚合 BUILD SUCCESS（14 modules，6104 tests，0 failures/errors，164 skipped）；隔离真实页面派发 E2E 通过，证据见 `platform-results/2026-12-21_item-e2e/dispatch-pass.log` 与截图 |
 | `docs/plans/done/login-gateway-completion-plan.md` | 实施计划 | 2026-12-13 | 登录网关安全与契约闭环（P6）：`loginTicket` 选服、一次性 `idCardTicket` 实名、RPC v2、原子会话轮换、管理员踢人撤销；真实 Redis/MySQL/mainserver 隔离环境验证通过。未做项保留在原规划中 |
 | `docs/plans/done/prometheus-metrics_plan.md` | 实施计划 | 2026-12-17 | 主服 Prometheus 指标出口：Micrometer 1.18.0 + `/metrics`，mainserver 全量 1280 条 0 失败，真实进程抓取 HTTP 200；证据 `platform-results/2026-12-17_prometheus-metrics/`。`LAUNCHER_OK` 登录链路因本机缺外部协议集未跑 |
 | `docs/plans/done/risk-generic-capability-and-mobile-plan-2026-12-19.md` | 设计 + 迁移计划 | 2026-12-20（迁移步骤 1–6） | 风控通用化与手机端适配：产品前缀信号键 `rs:<product>:sig:<type>:<id>:<src>`、`RiskPolicy`/`RiskPolicyCodec` 每游戏策略文件、`RiskActionHandler` 执行端口、`RiskRule`/`RiskRuleSet` 规则扩展、`EntitySource` 可注册来源、PoW 机型分档（只升不降）与上报去重。`risk`/`gm`/`loginserver` 全量用例通过；§10 开放问题留待客户端与运营决定 |

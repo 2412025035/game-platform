@@ -37,6 +37,28 @@ public interface GmItemCommandStore {
     void insert(GmItemCommand command);
 
     /**
+     * 把一条待确认预览（{@code PREVIEW}）条件更新为 {@code ACCEPTED}，写确认时刻。
+     *
+     * <p>条件：状态仍是 {@code PREVIEW}、{@code PreviewDigest} 一致、且 {@code PreviewExpiresAtMs >= nowMs}。
+     * 通过时返回 {@code true}；过期/已被别人确认/已定案都返回 {@code false}（不产生副作用）。
+     *
+     * @param commandId              命令身份
+     * @param previewDigest          确认时回传的预览摘要（必须与行上记录一致）
+     * @param nowMs                  当前时刻
+     * @return {@code true} = 本次确认成功；{@code false} = 条件不满足（未修改任何行）
+     */
+    boolean confirmPreview(String commandId, String previewDigest, long nowMs);
+
+    /**
+     * 把一条已过期的 {@code PREVIEW} 条件更新为 {@code EXPIRED}（未派发过，确定无副作用）。
+     *
+     * @param commandId 命令身份
+     * @param nowMs     当前时刻
+     * @return {@code true} = 确实把一条过期的 PREVIEW 改成了 EXPIRED
+     */
+    boolean expirePreview(String commandId, long nowMs);
+
+    /**
      * 领取派发权：把「可派发」改成 {@code PROCESSING}，派发次数 +1。
      *
      * <p>可领取的状态：{@code ACCEPTED}、{@code UNKNOWN}，以及租约已过期的 {@code PROCESSING}
@@ -66,6 +88,7 @@ public interface GmItemCommandStore {
      *
      * <p>启动恢复与「有没有卡住的命令」都读它。{@code PROCESSING} 也在内：它可能是
      * 上一个进程崩溃时留下的，租约过期后可以被重新领取。
+     * <b>{@code PREVIEW} 不在内</b>：它还没确认，不属于「未定案需重试」。
      *
      * @param limit 最多取几行
      * @return 命令列表
