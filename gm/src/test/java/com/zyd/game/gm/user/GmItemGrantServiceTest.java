@@ -70,7 +70,7 @@ class GmItemGrantServiceTest {
     @Test
     void businessRejectionIsFinalAndNotRetried() {
         client.next = new GmItemGrantView("cmd-1", GmItemGrantView.OUTCOME_REJECTED, "EXCEED_LIMIT",
-                "超出持有上限：currency:1x500");
+                "超出持有上限：currency:1x500", 0L);
 
         GmItemCommand rejected = service().submit("alice", 7L, "GM_GRANT", oneRow());
 
@@ -97,7 +97,7 @@ class GmItemGrantServiceTest {
         assertEquals(UserItemUnavailableException.REASON_UNREACHABLE, unknown.resultCode());
         assertEquals(1, unknown.attemptCount());
 
-        client.next = new GmItemGrantView("cmd-1", GmItemGrantView.OUTCOME_COMMITTED, "SUCCESS", "");
+        client.next = new GmItemGrantView("cmd-1", GmItemGrantView.OUTCOME_COMMITTED, "SUCCESS", "", 0L);
         GmItemCommand committed = service().dispatch("cmd-1");
 
         assertEquals(GmItemCommandStatus.COMMITTED, committed.status());
@@ -185,7 +185,7 @@ class GmItemGrantServiceTest {
 
     @Test
     void unrecognizedOutcomeBecomesUnknown() {
-        client.next = new GmItemGrantView("cmd-1", "SOMETHING_NEW", "X", "对端升级了？");
+        client.next = new GmItemGrantView("cmd-1", "SOMETHING_NEW", "X", "对端升级了？", 0L);
 
         GmItemCommand command = service().submit("alice", 7L, "GM_GRANT", oneRow());
 
@@ -322,6 +322,34 @@ class GmItemGrantServiceTest {
     }
 
     @Test
+    void successfulDispatchRecordsRevisionBeforeAndAfter() {
+        GmItemGrantService service = previewService();
+        GmItemPreview preview = service.preview("alice", 7L, "GM_GRANT", oneRow());
+        client.next = new GmItemGrantView("cmd-1", GmItemGrantView.OUTCOME_COMMITTED,
+                "SUCCESS", "", 43L);
+
+        GmItemCommand result = service.confirm("alice", preview.commandId(), preview.previewDigest());
+
+        assertEquals(GmItemCommandStatus.COMMITTED, result.status());
+        assertEquals(Long.valueOf(42L), result.revisionBefore(), "预览上下文里的缓存修订 42 应落成前修订");
+        assertEquals(Long.valueOf(43L), result.revisionAfter(), "发放应答里的修订 43 应落成后修订");
+    }
+
+    @Test
+    void rejectedDispatchKeepsRevisionBeforeAndLeavesAfterUnknown() {
+        GmItemGrantService service = previewService();
+        GmItemPreview preview = service.preview("alice", 7L, "GM_GRANT", oneRow());
+        client.next = new GmItemGrantView("cmd-1", GmItemGrantView.OUTCOME_REJECTED,
+                "EXCEED_LIMIT", "超出上限", 0L);
+
+        GmItemCommand result = service.confirm("alice", preview.commandId(), preview.previewDigest());
+
+        assertEquals(GmItemCommandStatus.REJECTED, result.status());
+        assertEquals(Long.valueOf(42L), result.revisionBefore());
+        assertNull(result.revisionAfter());
+    }
+
+    @Test
     void previewRetryCannotBypassConfirmationAndWrongDigestDoesNotDispatch() {
         GmItemPreview preview = previewService().preview("alice", 7L, "GM_GRANT", oneRow());
         GmApprovalException unconfirmed = assertThrows(GmApprovalException.class,
@@ -387,7 +415,7 @@ class GmItemGrantServiceTest {
                 true, "INVENTORY", "inst-1", 42L, "def-digest");
         previewService().preview("alice", 7L, "GM_GRANT", oneRow());
         client.next = new GmItemGrantView("cmd-1", GmItemGrantView.OUTCOME_REJECTED,
-                "PREVIEW_STALE", "库存或定义已变化，请重新预览");
+                "PREVIEW_STALE", "库存或定义已变化，请重新预览", 0L);
 
         GmItemCommand result = previewService().confirm("alice", "cmd-1",
                 store.rows.get("cmd-1").previewDigest());

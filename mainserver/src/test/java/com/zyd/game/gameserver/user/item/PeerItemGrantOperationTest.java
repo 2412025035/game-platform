@@ -156,6 +156,22 @@ public class PeerItemGrantOperationTest {
         assertEquals(ItemResult.SUCCESS.name(), reply.resultCode());
         assertEquals("成功时不该有给人看的错误说明", "", reply.message());
         assertEquals(500L, balance.amount(ItemType.CURRENCY, 1));
+        assertEquals("发放命令记录必须保存操作员，负余额/追缴才有可解释证据",
+                "alice", records.records.get("GM20261126001").operator());
+        assertEquals(ItemChangeReason.GM_GRANT, records.records.get("GM20261126001").reason());
+    }
+
+    @Test
+    public void reclaimWithoutOperatorIsRejectedBeforeAnyWrite() {
+        ItemGrantRequest request = new ItemGrantRequest("reclaim-1", 7L, ItemChangeReason.RECLAIM, "",
+                List.of(row("currency", 1, 5)), null);
+
+        ItemGrantReply reply = call(handlers(service, ""), request);
+
+        assertEquals(ItemGrantReply.OUTCOME_REJECTED, reply.outcome());
+        assertEquals(ItemResult.PARAM_ERROR.name(), reply.resultCode());
+        assertEquals("被拒绝的 RECLAIM 一个字节都不该写", 0L, balance.amount(ItemType.CURRENCY, 1));
+        assertTrue(records.records.isEmpty());
     }
 
     @Test

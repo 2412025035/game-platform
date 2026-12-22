@@ -309,20 +309,21 @@ public final class GmItemGrantService {
             view = client.grant(command.commandId(), command.userId(), command.reason(),
                     command.operator(), command.items(), confirmationFor(command));
         } catch (UserItemUnavailableException e) {
+            Long before = revisionBeforeOf(command);
             if (UserItemUnavailableException.REASON_UNREACHABLE.equals(e.reason())
                     || UserItemUnavailableException.REASON_PEER_FAILED.equals(e.reason())) {
                 // 没拿到应答 / 对端执行时抛了异常：请求可能已经到达并提交。
                 // 记未定案，等按原身份再查 —— 说成「没执行」会让调用方换 id 重发。
                 store.finish(commandId, GmItemCommandStatus.UNKNOWN, e.reason(), e.getMessage(),
-                        clockMs.getAsLong());
+                        before, null, clockMs.getAsLong());
             } else {
                 // NOT_CONFIGURED / REJECTED / STORE_NOT_CONFIGURED：都发生在业务之前，确定没执行。
                 store.finish(commandId, GmItemCommandStatus.REJECTED, e.reason(), e.getMessage(),
-                        clockMs.getAsLong());
+                        before, null, clockMs.getAsLong());
             }
             return require(commandId);
         }
-        applyOutcome(commandId, view);
+        applyOutcome(command, view);
         return require(commandId);
     }
 
@@ -341,24 +342,48 @@ public final class GmItemGrantService {
         return store.findUnfinished(limit);
     }
 
-    private void applyOutcome(String commandId, GmItemGrantView view) {
+    private void applyOutcome(GmItemCommand command, GmItemGrantView view) {
+        String commandId = command.commandId();
         long nowMs = clockMs.getAsLong();
+        Long before = revisionBeforeOf(command);
         if (GmItemGrantView.OUTCOME_COMMITTED.equals(view.outcome())) {
-            store.finish(commandId, GmItemCommandStatus.COMMITTED, view.resultCode(), view.message(), nowMs);
+            Long after = view.revision() > 0 ? Long.valueOf(view.revision()) : null;
+            store.finish(commandId, GmItemCommandStatus.COMMITTED, view.resultCode(), view.message(),
+                    before, after, nowMs);
             return;
         }
         if (GmItemGrantView.OUTCOME_REJECTED.equals(view.outcome())) {
-            store.finish(commandId, GmItemCommandStatus.REJECTED, view.resultCode(), view.message(), nowMs);
+            store.finish(commandId, GmItemCommandStatus.REJECTED, view.resultCode(), view.message(),
+                    before, null, nowMs);
             return;
         }
         if (GmItemGrantView.OUTCOME_UNKNOWN.equals(view.outcome())) {
-            store.finish(commandId, GmItemCommandStatus.UNKNOWN, view.resultCode(), view.message(), nowMs);
+            store.finish(commandId, GmItemCommandStatus.UNKNOWN, view.resultCode(), view.message(),
+                    before, null, nowMs);
             return;
         }
         // 对端回了本端不认识的定案状态：既不能当成功（资产可能没到），也不能当拒绝
         // （可能已经执行）。按未定案处理，并把人读原文带上。
         store.finish(commandId, GmItemCommandStatus.UNKNOWN, "UNRECOGNIZED_OUTCOME",
-                "对端回了未知的 outcome「" + view.outcome() + "」：" + view.message(), nowMs);
+                "对端回了未知的 outcome「" + view.outcome() + "」：" + view.message(), before, null, nowMs);
+    }
+
+    /** 从预览上下文（{@code path|instance|revision|digest}）提取预览时缓存修订号。 */
+    private static Long revisionBeforeOf(GmItemCommand command) {
+        String context = command.previewContext();
+        if (context == null) {
+            return null;
+        }
+        String[] parts = context.split("\\|", -1);
+        if (parts.length != 4) {
+            return null;
+        }
+        try {
+            long revision = Long.parseLong(parts[2]);
+            return revision > 0 ? Long.valueOf(revision) : null;
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 
     /**

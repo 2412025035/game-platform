@@ -102,10 +102,21 @@ final class GmItemCommandTestSupport {
         @Override
         public synchronized void finish(String commandId, GmItemCommandStatus status, String resultCode,
                            String resultDetail, long nowMs) {
+            finish(commandId, status, resultCode, resultDetail, null, null, nowMs);
+        }
+
+        @Override
+        public synchronized void finish(String commandId, GmItemCommandStatus status, String resultCode,
+                           String resultDetail, Long revisionBefore, Long revisionAfter, long nowMs) {
             log.add("finish:" + status);
             GmItemCommand command = rows.get(commandId);
-            rows.put(commandId, withState(command, status, resultCode, resultDetail,
-                    command.attemptCount(), nowMs, command.confirmedAtMs()));
+            rows.put(commandId, new GmItemCommand(command.commandId(), command.operator(), command.userId(),
+                    command.reason(), command.items(), command.payloadDigest(), status, resultCode,
+                    resultDetail, command.attemptCount(), command.createdAtMs(), nowMs,
+                    command.deliveryPath(), command.previewDigest(), command.previewResult(),
+                    command.previewContext(), command.previewExpiresAtMs(), command.confirmedAtMs(),
+                    revisionBefore != null ? revisionBefore : command.revisionBefore(),
+                    revisionAfter != null ? revisionAfter : command.revisionAfter()));
         }
 
         @Override
@@ -126,7 +137,8 @@ final class GmItemCommandTestSupport {
                     command.reason(), command.items(), command.payloadDigest(), status, resultCode,
                     resultDetail, attemptCount, command.createdAtMs(), updatedAtMs,
                     command.deliveryPath(), command.previewDigest(), command.previewResult(),
-                    command.previewContext(), command.previewExpiresAtMs(), confirmedAtMs);
+                    command.previewContext(), command.previewExpiresAtMs(), confirmedAtMs,
+                    command.revisionBefore(), command.revisionAfter());
         }
     }
 
@@ -140,7 +152,7 @@ final class GmItemCommandTestSupport {
         final List<com.zyd.game.rpc.useritem.ItemGrantConfirmation> confirmations = new ArrayList<>();
 
         GmItemGrantView next = new GmItemGrantView("cmd-1", GmItemGrantView.OUTCOME_COMMITTED,
-                "SUCCESS", "");
+                "SUCCESS", "", 0L);
 
         RuntimeException nextError;
 

@@ -6,7 +6,7 @@
  * 物品的权威在<b>用户所有者</b>（游戏服）手里：在线用户的库存可能还有未落库的在途变更，
  * 只有拥有该用户串行上下文的那条路径能给出「此刻」的值。GM、跨服或玩法调用方不能自己连库读、
  * 自己并发写，而应通过本包契约请求所有者执行。当前包含快照、GM 发放与内部同用户兑换；
- * 写命令的持久幂等与跨项原子性边界见 {@code docs/plans/todo/reliable-delivery-design-2026-11-24.md}
+ * 写命令的持久幂等与跨项原子性边界见 {@code docs/plans/done/reliable-delivery-design-2026-11-24.md}
   * 与 {@code docs/plans/done/generic-item-system-2026-11-24.md} §4.4。
  *
  * <h2>为什么单独立一个契约前缀</h2>

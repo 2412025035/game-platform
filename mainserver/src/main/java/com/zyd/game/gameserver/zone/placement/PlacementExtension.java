@@ -11,6 +11,7 @@ import com.zyd.game.gameserver.db.DbNames;
 import com.zyd.game.gameserver.db.runtime.Db;
 import com.zyd.game.gameserver.db.runtime.DbManager;
 import com.zyd.game.gameserver.user.UserService;
+import com.zyd.game.gameserver.user.item.UserItemWriteGate;
 import com.zyd.game.gameserver.writebehind.FlushRuntime;
 import com.zyd.game.gameserver.zone.NodeIdConfig;
 import com.zyd.game.gameserver.zone.ZoneService;
@@ -155,7 +156,7 @@ public final class PlacementExtension extends Extension {
                 }
             };
         };
-        DrainCoordinator.FlushAction flush = () -> {
+        DrainCoordinator.FlushAction flush = () -> UserItemWriteGate.runInDrainBarrier(() -> {
             FlushRuntime.registry().ifPresent(registry -> {
                 FlushRegistry.DrainResult result = registry.drainOnShutdown(FLUSH_DRAIN_BUDGET_MS);
                 if (!result.clean()) {
@@ -164,7 +165,7 @@ public final class PlacementExtension extends Extension {
                 }
             });
             UserService.instance.drainOnlineUsersForShutdown(FLUSH_DRAIN_BUDGET_MS);
-        };
+        });
         PlacementLeaseWriter writer = resourceDb == null
                 ? (unitId, epoch) -> false
                 : new JdbcPlacementLeaseWriter(resourceDb, System::currentTimeMillis);

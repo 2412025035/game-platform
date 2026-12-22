@@ -29,6 +29,6 @@
  * <h2>与 GM / 跨服的关系</h2>
  * GM 与跨服<b>不编译依赖本包</b>。它们提交命令，由接收方（用户所有者）在本包里执行，
  * 再把结果与库存修订号回传。可靠发放（重试不重复）的前置条件见
- * {@code docs/plans/todo/reliable-delivery-design-2026-11-24.md}。
+ * {@code docs/plans/done/reliable-delivery-design-2026-11-24.md}。
  */
 package com.zyd.game.gameserver.user.item;

@@ -256,7 +256,10 @@ public final class PlacementRuntime {
      * <ul>
      *   <li>该单元 owner 已不是自裁时的 owner（归属已明确改变）→ 解除；</li>
      *   <li>owner 相同但代次更高（控制面确实又交回本机）→ 解除；</li>
-     *   <li>owner 与代次都没变（旧快照，或切主还没落库）→ <b>保持</b>。</li>
+     *   <li>owner 与代次都没变（旧快照，或切主还没落库）→ <b>保持</b>；</li>
+     *   <li>新快照里<b>没有该单元记录</b>（缺行/来源不完整）→ <b>保持</b>：
+     *       缺行不是「归属已明确改变」，解除后 {@link #decisionOf} 会对缺行回
+     *       {@code UNKNOWN}，而写闸/登录闸按旧约定放行，旧主会重新接受该单元的写/登录。</li>
      * </ul>
      */
     private void resolveLocalFences(PlacementSnapshot loaded) {
@@ -266,9 +269,9 @@ public final class PlacementRuntime {
             if (fence == null) {
                 continue;
             }
-            boolean release = placement == null
-                    || placement.ownerNodeId() != fence.ownerNodeId()
-                    || placement.ownerEpoch() > fence.ownerEpoch();
+            boolean release = placement != null
+                    && (placement.ownerNodeId() != fence.ownerNodeId()
+                    || placement.ownerEpoch() > fence.ownerEpoch());
             if (release) {
                 localFences.remove(unitId);
                 MainLogger.defaultLog.info("<PlacementRuntime> 解除本地自裁 unit={}：快照={}，自裁时={}",
@@ -360,11 +363,11 @@ public final class PlacementRuntime {
      * <p><b>没有记录 / 本机节点未知 → {@link PlacementDecision#UNKNOWN}</b>：P0 静态口径下
      * 这是常态，调用方按接入前的行为处理（放行）。把它当成拒绝会让没有归属快照的部署直接不可用。
      *
-     * <p><b>与本地自裁的关系</b>：{@link #resolveLocalFences} 在新快照里<b>没有</b>该单元记录时也会
-     * 解除自裁。这只在快照能完整表达归属时是安全的；若来源可能间歇性缺行，自裁会被过早解除，
-     * 之后这里对缺行回 UNKNOWN，写闸/登录闸按上面的旧约定<b>放行</b>。因此缺行是否等于
-     * 「归属已明确不是本机」由 {@code PlacementSource} 的完整性保证决定，不能只靠本类推断
-     * （待验证，见 docs/history/plan-status.md 第三节）。
+     * <p><b>与本地自裁的关系</b>：{@link #resolveLocalFences} 在新快照里<b>没有</b>该单元记录时
+     * 保持自裁（不解除）。缺行不能当作「归属已明确改变」：若来源间歇性缺行或快照尚未包含该单元，
+     * 一旦提前解除自裁，这里对缺行回 UNKNOWN，写闸/登录闸按上面的旧约定<b>放行</b>，
+     * 旧主就会重新接受该单元的写/登录。只有快照明确给出「owner 变了」或「同 owner 更高代次」
+     * 才解除自裁；没有自裁记录的单元缺行仍按旧约定回 UNKNOWN。
      */
     public PlacementDecision decisionOf(int unitId) {
         if (isLocallyFenced(unitId)) {

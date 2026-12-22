@@ -74,8 +74,8 @@ public final class JournalItemCommandRecordStore implements ItemCommandRecordSto
             // 已经排过队：重复 save 不再入队（入队也不会重复记账，但会白占队列）。
             return;
         }
-        journal.append(new CommandRow(record.commandId(), record.userId(),
-                record.payloadDigest(), record.result(), record.createdAtMs()));
+        journal.append(new CommandRow(record.commandId(), record.userId(), record.payloadDigest(),
+                record.result(), record.createdAtMs(), record.operator(), record.reason()));
     }
 
     @Override

@@ -78,18 +78,41 @@ public class ItemGrantCodecTest {
     @Test
     public void roundTripsReply() {
         ItemGrantReply original = new ItemGrantReply("GM20261126001",
-                ItemGrantReply.OUTCOME_REJECTED, "EXCEED_LIMIT", "超出持有上限：currency:1x20");
+                ItemGrantReply.OUTCOME_COMMITTED, "SUCCESS", "", 43L);
 
         ItemGrantReply decoded = (ItemGrantReply) codec.decodeReply(codec.encodeReply(original));
 
         assertEquals(original, decoded);
+        assertEquals(43L, decoded.revision());
+    }
+
+    @Test
+    public void rejectsReplyWithOldVersion() {
+        // 应答线格式已整体升级，不保留旧版本兼容：旧版本号必须明确拒绝。
+        ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+        try (DataOutputStream out = new DataOutputStream(buffer)) {
+            out.writeByte(ItemGrantCodec.VERSION);
+            writeString(out, "cmd-old");
+            writeString(out, ItemGrantReply.OUTCOME_COMMITTED);
+            writeString(out, "SUCCESS");
+            writeString(out, "");
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
+
+        try {
+            codec.decodeReply(buffer.toByteArray());
+            fail("旧版本应答必须拒绝，不能静默解出错值");
+        } catch (IllegalArgumentException e) {
+            assertTrue("错误消息要提到版本，实际：" + e.getMessage(), e.getMessage().contains("版本"));
+        }
     }
 
     @Test
     public void emptyMessageRoundTripsAsEmptyString() {
         // 成功应答的 message 是空串；null 也要能编码（否则服务端得先判空才能回成功）。
         ItemGrantReply decoded = (ItemGrantReply) codec.decodeReply(codec.encodeReply(
-                new ItemGrantReply("cmd-1", ItemGrantReply.OUTCOME_COMMITTED, "SUCCESS", null)));
+                new ItemGrantReply("cmd-1", ItemGrantReply.OUTCOME_COMMITTED, "SUCCESS", null, 0L)));
 
         assertEquals("", decoded.message());
     }
@@ -234,7 +257,7 @@ public class ItemGrantCodecTest {
         String message = "超".repeat(400);
 
         ItemGrantReply decoded = (ItemGrantReply) codec.decodeReply(codec.encodeReply(
-                new ItemGrantReply("cmd-1", ItemGrantReply.OUTCOME_REJECTED, "EXCEED_LIMIT", message)));
+                new ItemGrantReply("cmd-1", ItemGrantReply.OUTCOME_REJECTED, "EXCEED_LIMIT", message, 0L)));
 
         byte[] bytes = decoded.message().getBytes(StandardCharsets.UTF_8);
         assertTrue("截断后不该超过上限：" + bytes.length, bytes.length <= 512);

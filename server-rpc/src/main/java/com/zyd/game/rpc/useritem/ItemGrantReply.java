@@ -19,8 +19,16 @@ package com.zyd.game.rpc.useritem;
  *                   另有两个归属层拒绝码 {@code MIGRATING} / {@code NOT_OWNER}，它们同样是「确定没执行」，
  *                   但调用方动作不同：前者等切主完成后按原 {@code commandId} 重试，后者先改路由/等切主
  * @param message   人读说明（拒绝原因、超出多少…）；成功时为空串
+ * @param revision  在线库存成功后的所有者缓存修订号；离线邮件/拒绝/未执行时为 0（未知）
  */
-public record ItemGrantReply(String commandId, String outcome, String resultCode, String message) {
+public record ItemGrantReply(String commandId, String outcome, String resultCode, String message,
+                             long revision) {
+
+    public ItemGrantReply {
+        if (revision < 0) {
+            throw new IllegalArgumentException("revision 不能为负：" + revision);
+        }
+    }
 
     /**
      * 已定案：游戏服已接受并成功执行（或这条命令之前已经成功过，本次是重放）。

@@ -14,8 +14,16 @@ package com.zyd.game.gm.user;
  * @param outcome    {@link #OUTCOME_COMMITTED} / {@link #OUTCOME_REJECTED} / {@link #OUTCOME_UNKNOWN}
  * @param resultCode 业务结论码（{@code SUCCESS} / {@code EXCEED_LIMIT} / {@code COMMAND_CONFLICT} …）
  * @param message    人读说明；成功时为空串
+ * @param revision   在线库存成功后的所有者缓存修订号；离线/拒绝/旧对端时为 0（未知）
  */
-public record GmItemGrantView(String commandId, String outcome, String resultCode, String message) {
+public record GmItemGrantView(String commandId, String outcome, String resultCode, String message,
+                              long revision) {
+
+    public GmItemGrantView {
+        if (revision < 0) {
+            throw new IllegalArgumentException("revision 不能为负：" + revision);
+        }
+    }
 
     /**
      * 已定案：游戏服已返回成功（含重放）。{@code SUCCESS} 是在线内存口径，

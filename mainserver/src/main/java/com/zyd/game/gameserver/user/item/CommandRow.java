@@ -19,9 +19,11 @@ import com.zyd.game.misc.storage.append.JournalCodec;
  * @param payloadDigest 载荷摘要
  * @param result        结论名（{@code ItemResult} 的 {@code name()}）
  * @param createdAtMs   受理时刻（保留期按它清理）
+ * @param operator      操作员标识（GM 认证会话产生；非 GM 为空串）
+ * @param reason        变更原因（{@code ItemChangeReason} 常量；旧记录为空串）
  */
 public record CommandRow(String commandId, long userId, String payloadDigest, String result,
-                         long createdAtMs) {
+                         long createdAtMs, String operator, String reason) {
 
     public CommandRow {
         if (commandId == null || commandId.isBlank()) {
@@ -36,9 +38,15 @@ public record CommandRow(String commandId, long userId, String payloadDigest, St
         if (result == null || result.isBlank()) {
             throw new IllegalArgumentException("result 不能为空");
         }
+        if (operator == null) {
+            operator = "";
+        }
+        if (reason == null) {
+            reason = "";
+        }
     }
 
-    /** 编解码（关服兜底与 outbox 用）。 */
+    /** 编解码（关服兜底与 outbox 用）；旧 outbox 段缺少 operator/reason 时按空串回放。 */
     public static final JournalCodec<CommandRow> CODEC = new JournalCodec<>() {
 
         @Override
@@ -48,7 +56,9 @@ public record CommandRow(String commandId, long userId, String payloadDigest, St
                     "userId", row.userId(),
                     "payloadDigest", row.payloadDigest(),
                     "result", row.result(),
-                    "createdAtMs", row.createdAtMs());
+                    "createdAtMs", row.createdAtMs(),
+                    "operator", row.operator(),
+                    "reason", row.reason());
         }
 
         @Override
@@ -58,7 +68,9 @@ public record CommandRow(String commandId, long userId, String payloadDigest, St
                     ((Number) row.get("userId")).longValue(),
                     String.valueOf(row.get("payloadDigest")),
                     String.valueOf(row.get("result")),
-                    ((Number) row.get("createdAtMs")).longValue());
+                    ((Number) row.get("createdAtMs")).longValue(),
+                    row.get("operator") == null ? "" : String.valueOf(row.get("operator")),
+                    row.get("reason") == null ? "" : String.valueOf(row.get("reason")));
         }
     };
 }

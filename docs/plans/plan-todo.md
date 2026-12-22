@@ -3,7 +3,7 @@
 > **用途**：`docs/plans/todo/` 下仍在进行、只有草案、或仍在持续维护的规划文档一览（每份文档一行）。
 > **配套**：已完成项见 `docs/plans/plan-done.md`；完整状态与验收证据的原始登记表仍保留在 `docs/history/plan-status.md`。
 > **收口时**：把文档从 `docs/plans/todo/` 移到 `docs/plans/done/`，并在两份清单间搬动对应行。
-> **最后核对**：2026-12-22（新增外部集成测试配置与真库副作用治理计划）。
+> **最后核对**：2026-12-22（收口可靠投递设计，移入 `plan-done.md`；新增外部集成测试配置与真库副作用治理计划）。
 
 ## 一览
 
@@ -11,7 +11,6 @@
 |---|---|---|---|
 | `docs/plans/todo/platform-refactor-plan.md`（含分卷 `-08`…`-13`） | 总体任务书 | 🚧 进行中 | 主线剩 placement/排空边界、C02/S02、T07 发行目录验收、T08；RPC05 旧 RMI/userjob 接线已删除，不再按「六步退出」施工。继续计划见 `docs/plans/todo/platform-refactor-continuation_plan.md`。最近全聚合基线 26 个 reactor 成功、4207 条 / 0 失败 / 140 跳过 |
 | `docs/plans/todo/login-gateway-plan.md` | 规划 | 🚧 进行中（P1–P6 已完成） | 未做：`envId`、标签/注册上限/区服上次登录标记、封号/改密事件接入、双 mainserver 与合服切换 E2E；`accountidcard.Name` 加密列类型需部署前核对 |
-| `docs/plans/todo/reliable-delivery-design-2026-11-24.md` | 设计 | 🚧 进行中 | 2026-12-21 已补记 GM `PREVIEW → confirm → ACCEPTED`、5 分钟 TTL、旧入口拦截和固定路径 retry；剩余：命令定义版本/有效期、启动自动恢复与 `EXPIRED`/`CANCELLED` 实际迁移、跨用户批次部分完成视图、完整前后修订与最老等待观测；游戏服库存/命令共同提交边界未完成，透支命令操作员/审批证据仍缺，两个边界待专项验证（见 `docs/history/plan-status.md` 第三节第 5 条） |
 | `docs/plans/todo/mail-delivery-design-2026-11-27.md` | 设计 | 🚧 进行中（2026-12-13 主体编码完成） | 真实 MySQL 5.7 DDL/迁移与并发发号、双分片、GM HTTP→RPC→领取端到端、多节点路由、protoc 注释产物刷新；发布须先停旧 `MAX+1` 写入（见 `docs/reference/database-schema.md` §4.6f） |
 | `docs/plans/todo/room-framework-design-2026-12-17.md` | 设计 | 🚧 进行中（R0/R1 服务端完成；R2 服务端完成 2026-12-20） | R1 剩余：匹配队列、房间空闲回收、结算落库（由具体游戏注入端口）；R2 斗地主：规则层（`doudizhu`）＋房间插件（`DoudizhuHandler`/`DdzRound`/`3_*` 协议/`DoudizhuExtension`）已完成并有全链路用例 → R3 客户端 → R4 加固 |
 | `docs/plans/todo/cross-server-matchmaking-plan-2026-12-21.md` | 规划 | 🚧 P0 已落地、P1 匹配核心已落地（2026-12-22） | P0：`games/doudizhu-room` 模块已建、插件已迁、mainserver 全量绿；P1：`misc.match` 凑桌裁决 + Redis ZSET 队列已落地（RedisNode 扩展 ZSET default 方法），15 模块 clean test 全绿；剩余 P1：crossserver `ddz-match` purpose / RPC 契约 / mainserver `2_5` 入口 → P2 SPI 下沉 + 跨服房间承载 → P3 结算幂等 → P4 票据 → P5 加固 |

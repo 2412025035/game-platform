@@ -14,7 +14,7 @@
 --
 -- 设计要点：
 --   1) pay_order 同时是**发货 outbox**：回调事务只写这张表，后台 worker 读它推进。
---      不引入消息中间件 —— 换 MQ 也不能替代业务幂等（docs/plans/todo/reliable-delivery-design-2026-11-24.md）。
+--      不引入消息中间件 —— 换 MQ 也不能替代业务幂等（docs/plans/done/reliable-delivery-design-2026-11-24.md）。
 --   2) 唯一键 (OrderId 主键, ThirdOrderId) 是「同一回调重复推送只落一行」的判据；
 --      并发重复推送靠 INSERT 撞唯一键识别，不靠先查后插。
 --   3) DeliverCommandId 在建单时冻结（pay:<OrderId> 或 pay:<OrderId>:<步骤>），

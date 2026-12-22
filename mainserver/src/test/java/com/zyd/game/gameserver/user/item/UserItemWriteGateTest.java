@@ -77,6 +77,52 @@ public class UserItemWriteGateTest {
     }
 
     @Test
+    public void drainBarrierWaitsForInFlightWriteAndBlocksNewWrites() throws Exception {
+        FakeDispatcher dispatcher = new FakeDispatcher();
+        UserItemWriteGate gate = gateOffline(dispatcher);
+        CountDownLatch writeEntered = new CountDownLatch(1);
+        CountDownLatch releaseWrite = new CountDownLatch(1);
+        List<String> sequence = new java.util.concurrent.CopyOnWriteArrayList<>();
+        ExecutorService pool = Executors.newFixedThreadPool(3);
+        try {
+            java.util.concurrent.Future<String> inFlight = pool.submit(() -> gate.call(USER_ID, () -> {
+                sequence.add("write-start");
+                writeEntered.countDown();
+                try {
+                    assertTrue(releaseWrite.await(5, TimeUnit.SECONDS));
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException(e);
+                }
+                sequence.add("write-end");
+                return "done";
+            }));
+            assertTrue(writeEntered.await(5, TimeUnit.SECONDS));
+
+            java.util.concurrent.Future<?> drain = pool.submit(() ->
+                    UserItemWriteGate.runInDrainBarrier(() -> sequence.add("flush")));
+            Thread.sleep(100);
+            assertFalse("在途写未结束时刷库屏障不能进入", sequence.contains("flush"));
+
+            java.util.concurrent.Future<String> nextWrite = pool.submit(() -> gate.call(USER_ID, () -> {
+                sequence.add("next-write");
+                return "next";
+            }));
+            Thread.sleep(100);
+            assertFalse("屏障持有期间新写不能插入", sequence.contains("next-write"));
+
+            releaseWrite.countDown();
+            assertEquals("done", inFlight.get(5, TimeUnit.SECONDS));
+            drain.get(5, TimeUnit.SECONDS);
+            assertEquals("next", nextWrite.get(5, TimeUnit.SECONDS));
+            assertEquals("铁律：在途写结束 → 刷库屏障 → 后续写",
+                    List.of("write-start", "write-end", "flush", "next-write"), sequence);
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
     public void onlineGoesToTheActorAndReturnsItsResult() {
         FakeDispatcher dispatcher = new FakeDispatcher();
         UserItemWriteGate gate = gateOnline(dispatcher);

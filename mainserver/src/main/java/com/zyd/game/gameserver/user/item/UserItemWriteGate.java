@@ -7,7 +7,9 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.concurrent.locks.ReentrantReadWriteLock;
 
 import com.zyd.game.gameserver.constant.ResultConst;
 import com.zyd.game.gameserver.user.UserSerialDispatch;
@@ -57,6 +59,11 @@ import com.zyd.game.gameserver.zone.placement.PlacementRuntime;
  *       用户上线」不会产生第二个写者；这条前提在物品接入用户生命周期时要重新核对。</li>
  * </ul>
  *
+ * <h2>排空刷库屏障</h2>
+ * 每个 {@link #call} 全程持有 {@link #DRAIN_BARRIER} 的读锁；切主排空在刷库前通过
+ * {@link #runInDrainBarrier(Runnable)} 取得写锁，等待已通过归属检查、仍在 Actor/离线锁里执行的在途写全部结束，
+ * 并阻止新的写调用在刷库期间插入。配合 DRAINING 状态下的归属拒绝，保证上报 FLUSHED 后不会再有本机写落缓存。
+ *
  * <p><b>并发</b>：无状态（锁是静态分片），可被任意线程调用；同一 userId 的并发调用会被串行化。
  */
 public final class UserItemWriteGate {
@@ -77,9 +84,27 @@ public final class UserItemWriteGate {
 
     private static final ReentrantLock[] LOCKS = new ReentrantLock[STRIPES];
 
+    /** 写路径全程持读锁；排空刷库持写锁，等待在途写结束后再执行。公平锁避免写屏障饿死。 */
+    private static final ReentrantReadWriteLock DRAIN_BARRIER = new ReentrantReadWriteLock(true);
+
     static {
         for (int i = 0; i < STRIPES; i++) {
             LOCKS[i] = new ReentrantLock();
+        }
+    }
+
+    /**
+     * 在排空刷库屏障内执行（独占：等所有在途 {@link #call} 结束后才运行，期间新的写调用等待）。
+     * 用在切主排空的 flush 动作里，保证刷库与上报 FLUSHED 不会与在途写重叠。
+     */
+    public static void runInDrainBarrier(Runnable action) {
+        Objects.requireNonNull(action, "action");
+        Lock write = DRAIN_BARRIER.writeLock();
+        write.lock();
+        try {
+            action.run();
+        } finally {
+            write.unlock();
         }
     }
 
@@ -157,6 +182,16 @@ public final class UserItemWriteGate {
         if (action == null) {
             throw new IllegalArgumentException("action 不能为 null");
         }
+        Lock read = DRAIN_BARRIER.readLock();
+        read.lock();
+        try {
+            return callSerialized(userId, action);
+        } finally {
+            read.unlock();
+        }
+    }
+
+    private <T> T callSerialized(long userId, Action<T> action) {
         PlacementDecision decision = ownershipCheck.check(userId);
         if (decision == PlacementDecision.MIGRATING) {
             throw new ItemWriteRejectedException(ItemWriteRejectedException.REASON_MIGRATING,

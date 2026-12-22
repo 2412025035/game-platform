@@ -131,6 +131,8 @@ CREATE TABLE IF NOT EXISTS `user_item_command` (
   `PayloadDigest` CHAR(64)    NOT NULL COMMENT '载荷摘要：同键不同载荷必须被拒绝',
   `Result`        VARCHAR(32) NOT NULL COMMENT '结论（ItemResult 名）；同键同载荷重试返回它',
   `CreatedAtMs`   BIGINT      NOT NULL COMMENT '命令成功执行并生成结果记录的时刻（毫秒，可能早于批量落库）；保留期按它清理',
+  `Operator`      VARCHAR(64) NULL COMMENT '操作员标识（GM 认证会话产生；非 GM/旧记录为 NULL）—— 负余额/追缴可解释证据',
+  `Reason`        VARCHAR(32) NULL COMMENT '变更原因（ItemChangeReason 常量；旧记录为 NULL）',
   PRIMARY KEY (`CommandId`),
   KEY `Idx_User_Created` (`UserId`, `CreatedAtMs`),
   KEY `Idx_Created` (`CreatedAtMs`)

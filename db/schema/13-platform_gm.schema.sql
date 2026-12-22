@@ -37,7 +37,7 @@ CREATE TABLE IF NOT EXISTS `gm_audit_log` (
 -- 物品发放的受理状态（2026-11-27 加）。
 --
 -- 为什么这张表存在（不是「多记一份日志」）：
---   GM 受理与玩家库存提交是两个确认点（见 docs/plans/todo/reliable-delivery-design-2026-11-24.md §1）。
+--   GM 受理与玩家库存提交是两个确认点（见 docs/plans/done/reliable-delivery-design-2026-11-24.md §1）。
 --   GM 侧必须能回答「这条命令授权时到底要发什么、推进到哪、结果是什么」——
 --   只记一条摘要或只写审计日志，进程重启后都无法重放，于是「已受理」这件事就丢了。
 --
@@ -83,6 +83,8 @@ CREATE TABLE IF NOT EXISTS `gm_item_command` (
   `PreviewContext` VARCHAR(256) NULL COMMENT '预览时所有者上下文：deliveryPath|cacheInstanceId|revision|definitionDigest',
   `PreviewExpiresAtMs` BIGINT   NULL COMMENT '预览过期时刻；超过后不能确认',
   `ConfirmedAtMs`  BIGINT       NULL COMMENT '二次确认时刻；旧命令为 NULL',
+  `RevisionBefore` BIGINT       NULL COMMENT '预览时所有者缓存修订号（来自 previewContext）；旧命令为 NULL',
+  `RevisionAfter`  BIGINT       NULL COMMENT '发放成功后所有者缓存修订号（来自发放应答）；离线/拒绝/未定案为 NULL',
   `DispatchedAtMs` BIGINT       NULL COMMENT '最近一次派发时刻；PROCESSING 的租约按它算',
   `FinishedAtMs`   BIGINT       NULL COMMENT '定案时刻（COMMITTED / REJECTED / EXPIRED / CANCELLED）',
   PRIMARY KEY (`CommandId`),

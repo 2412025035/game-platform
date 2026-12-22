@@ -799,7 +799,7 @@ public class UserItemServiceTest {
         ItemCommand original = new ItemCommand("replay-conflict", 7L, ItemChangeReason.GM_GRANT,
                 List.of(new ItemCommand.Delta(ItemType.PROP, 102, 2L)));
         commands.save(new ItemCommandRecordStore.Record("replay-conflict", 7L,
-                ItemCommandDigests.digestOf(original), ItemResult.SUCCESS.name(), 1L));
+                ItemCommandDigests.digestOf(original), ItemResult.SUCCESS.name(), 1L, "", ""));
         ItemCatalog unavailable = (type, id) -> {
             throw new AssertionError("载荷冲突应在定义查询之前拒绝");
         };
@@ -813,6 +813,64 @@ public class UserItemServiceTest {
         } catch (ItemCommandConflictException expected) {
             assertTrue(expected.getMessage().contains("不能被复用"));
         }
+    }
+
+    @Test
+    public void reclaimOverdraftRequiresOperatorAndRecordsOperatorAndReason() {
+        ItemStore store = new ItemStore() {
+            private final Map<Integer, Long> balances = new LinkedHashMap<>();
+
+            @Override
+            public Map<Integer, Long> read(long userId, ItemType type) {
+                return new LinkedHashMap<>(balances);
+            }
+
+            @Override
+            public void add(long userId, ItemType type, int defineId, long amount) {
+                balances.merge(defineId, amount, Long::sum);
+            }
+
+            @Override
+            public boolean subtract(long userId, ItemType type, int defineId, long amount) {
+                long current = balances.getOrDefault(defineId, 0L);
+                if (current < amount) {
+                    return false;
+                }
+                balances.put(defineId, current - amount);
+                return true;
+            }
+
+            @Override
+            public boolean applyDeltas(long userId, Map<ItemType, Map<Integer, Long>> deltas,
+                                       boolean allowOverdraft) {
+                for (Map.Entry<ItemType, Map<Integer, Long>> byType : deltas.entrySet()) {
+                    for (Map.Entry<Integer, Long> entry : byType.getValue().entrySet()) {
+                        long next = balances.getOrDefault(entry.getKey(), 0L) + entry.getValue();
+                        if (!allowOverdraft && next < 0L) {
+                            return false;
+                        }
+                        balances.put(entry.getKey(), next);
+                    }
+                }
+                return true;
+            }
+        };
+        RecordingCommandStore commands = new RecordingCommandStore();
+        UserItemService service = new UserItemService(catalog, store, new FakeAudit(), commands);
+
+        ItemResult denied = service.reduce(ItemChangeContext.of(7L, ItemChangeReason.RECLAIM,
+                "reclaim-1", List.of(Item.of(ItemType.PROP, 102, 1))));
+        assertEquals("RECLAIM 没有操作员必须拒绝", ItemResult.PARAM_ERROR, denied);
+        assertTrue("拒绝时不能写命令记录", commands.records.isEmpty());
+        assertEquals(0L, store.read(7L, ItemType.PROP).getOrDefault(102, 0L).longValue());
+
+        ItemResult ok = service.reduce(ItemChangeContext.of(7L, ItemChangeReason.RECLAIM,
+                "reclaim-2", List.of(Item.of(ItemType.PROP, 102, 3)), "gm-alice"));
+        assertEquals(ItemResult.SUCCESS, ok);
+        assertEquals(-3L, store.read(7L, ItemType.PROP).getOrDefault(102, 0L).longValue());
+        ItemCommandRecordStore.Record rec = commands.records.get("reclaim-2");
+        assertEquals("gm-alice", rec.operator());
+        assertEquals(ItemChangeReason.RECLAIM, rec.reason());
     }
 
     /** 只保存成功记录的测试判重口。 */

@@ -55,6 +55,13 @@ public class GmItemCommandConfig {
     }
 
     @Bean
+    public GmItemCommandMetrics gmItemCommandMetrics(GmItemCommandStore store,
+                                                     ObjectProvider<io.micrometer.core.instrument.MeterRegistry> registries) {
+        // 没有 MeterRegistry（极简配置/测试）时不注册指标，不影响发放入口。
+        return new GmItemCommandMetrics(store, registries.getIfAvailable(), System::currentTimeMillis);
+    }
+
+    @Bean
     public GmItemGrantService gmItemGrantService(GmItemCommandStore store, UserItemGrantClient client,
                                                  GmApprovalRuleStore ruleStore,
                                                  GmItemApprovalStore approvalStore,

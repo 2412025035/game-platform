@@ -105,6 +105,6 @@ public class JdbcItemCommandRecordStoreTest {
     }
 
     private static ItemCommandRecordStore.Record record(String commandId, long userId, String digest) {
-        return new ItemCommandRecordStore.Record(commandId, userId, digest, "SUCCESS", 1L);
+        return new ItemCommandRecordStore.Record(commandId, userId, digest, "SUCCESS", 1L, "", "");
     }
 }

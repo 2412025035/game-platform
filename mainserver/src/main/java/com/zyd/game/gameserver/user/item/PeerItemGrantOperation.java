@@ -190,13 +190,20 @@ public final class PeerItemGrantOperation {
                         "本进程未装配物品写服务（需要物品库 + JSONL 配置都在），无法执行发放；"
                                 + "不要把它当成「被业务拒绝」");
             }
+            if (com.zyd.game.misc.item.ItemChangeReason.RECLAIM.equals(request.reason())
+                    && (request.operator() == null || request.operator().isBlank())) {
+                return new ItemGrantReply(commandId, ItemGrantReply.OUTCOME_REJECTED,
+                        ItemResult.PARAM_ERROR.name(),
+                        "RECLAIM（追缴/透支）命令必须携带非空 operator，保证负余额可解释", 0L);
+            }
             ItemChangeContext context;
             try {
-                context = ItemChangeContext.of(request.userId(), request.reason(), commandId, items);
+                context = ItemChangeContext.of(request.userId(), request.reason(), commandId, items,
+                        request.operator());
             } catch (IllegalArgumentException e) {
                 // reason / commandId 形态问题：这是调用方传错，属于确定没执行。
                 return new ItemGrantReply(commandId, ItemGrantReply.OUTCOME_REJECTED,
-                        ItemResult.PARAM_ERROR.name(), e.getMessage());
+                        ItemResult.PARAM_ERROR.name(), e.getMessage(), 0L);
             }
             ItemGrantConfirmation confirmation = request.confirmation();
             if (confirmation == null) {
@@ -211,24 +218,32 @@ public final class PeerItemGrantOperation {
             }
             // PATH_INVENTORY（或旧协议在线分支）：经用户所有者串行写库存。
             ItemResult result;
+            long[] revisionAfter = new long[] {0L};
             try {
                 // 串行化闸门：在线投给用户 Actor，离线按 userId 加锁。
                 // 它可能抛 ItemWriteUnknownException（结果未知）—— 这里不接，让框架折成 FAILED，
                 // 由 GM 记成「未定案」。折成 REJECTED 会让人换 id 重发 = 重复发放。
-                result = gate.call(request.userId(), () -> service.grant(context, previewGuard(request)));
+                result = gate.call(request.userId(), () -> {
+                    ItemResult applied = service.grant(context, previewGuard(request));
+                    if (applied.isSuccess()) {
+                        // 同一次串行执行内取执行后的缓存修订，GM 用作「后修订」观测。
+                        revisionAfter[0] = service.cacheRevision(request.userId());
+                    }
+                    return applied;
+                });
             } catch (ItemWriteRejectedException e) {
                 // 归属层拒绝：确定没有执行。MIGRATING 可等切主后按原 id 重试；
                 // NOT_OWNER 要先改路由/等切主，重试原命令不会变好。
                 return new ItemGrantReply(commandId, ItemGrantReply.OUTCOME_REJECTED,
-                        e.reason(), e.getMessage());
+                        e.reason(), e.getMessage(), 0L);
             } catch (ItemCommandConflictException e) {
                 // 同键不同载荷：确定没执行（判重阶段就挡住了），且不能用同一个 id 再发。
                 return new ItemGrantReply(commandId, ItemGrantReply.OUTCOME_REJECTED,
-                        "COMMAND_CONFLICT", e.getMessage());
+                        "COMMAND_CONFLICT", e.getMessage(), 0L);
             } catch (ItemPreviewStaleException e) {
                 // 审批后定义/库存变了：确定没执行。GM 要重新预览再审批，不能换 id 重发。
                 return new ItemGrantReply(commandId, ItemGrantReply.OUTCOME_REJECTED,
-                        ItemPreviewStaleException.REASON, e.getMessage());
+                        ItemPreviewStaleException.REASON, e.getMessage(), 0L);
             }
             if (result.isSuccess()) {
                 // 不在这里刷库：GM 发放与游戏内写入走同一个节奏（游戏服的 write-behind 周期任务）。
@@ -237,7 +252,8 @@ public final class PeerItemGrantOperation {
             }
             return new ItemGrantReply(commandId,
                     result.isSuccess() ? ItemGrantReply.OUTCOME_COMMITTED : ItemGrantReply.OUTCOME_REJECTED,
-                    result.name(), result.isSuccess() ? "" : describe(result, request));
+                    result.name(), result.isSuccess() ? "" : describe(result, request),
+                    result.isSuccess() ? revisionAfter[0] : 0L);
         }
         /**
          * 离线用户的发放：写成「待领邮件」，<b>不碰库存</b>。
@@ -254,7 +270,7 @@ public final class PeerItemGrantOperation {
                 // 邮件要求「有发送人才能追责」；GM 侧一定会带，这里只是把缺失折成可归档的结论。
                 return new ItemGrantReply(commandId, ItemGrantReply.OUTCOME_REJECTED,
                         ItemResult.PARAM_ERROR.name(),
-                        "缺少 operator：离线用户改走邮件，邮件必须能追到发送人");
+                        "缺少 operator：离线用户改走邮件，邮件必须能追到发送人", 0L);
             }
             List<MailAttachment> attachments = new ArrayList<>(request.items().size());
             for (ItemGrantRequest.Row row : request.items()) {
@@ -267,7 +283,7 @@ public final class PeerItemGrantOperation {
                         RESULT_MAIL_NOT_AVAILABLE,
                         "用户 " + request.userId() + " 当前离线，发放必须走邮件，但本进程邮箱未启用（"
                                 + MailboxRuntime.unavailableReason().orElse("原因未知")
-                                + "）：库存与邮箱都没有写；启用邮箱后请重新受理这笔发放");
+                                + "）：库存与邮箱都没有写；启用邮箱后请重新受理这笔发放", 0L);
             }
             MailType type = MailType.COMPENSATION;
             long nowMs = System.currentTimeMillis();
@@ -278,14 +294,14 @@ public final class PeerItemGrantOperation {
             } catch (IllegalArgumentException e) {
                 // 附件项数/金额在 MailAttachment 构造期已校验，这里兜的是标题/正文/有效期形态。
                 return new ItemGrantReply(commandId, ItemGrantReply.OUTCOME_REJECTED,
-                        ItemResult.PARAM_ERROR.name(), "离线转邮件的参数不合法：" + e.getMessage());
+                        ItemResult.PARAM_ERROR.name(), "离线转邮件的参数不合法：" + e.getMessage(), 0L);
             }
             Optional<Long> mailId = delivery.get().deliver(commandId, draft);
             return new ItemGrantReply(commandId, ItemGrantReply.OUTCOME_COMMITTED, RESULT_MAILED,
                     mailId.map(id -> "用户 " + request.userId() + " 当前离线，已转为邮件（MailId=" + id
                                     + "），玩家登录后在邮箱领取")
                             .orElseGet(() -> "用户 " + request.userId() + " 当前离线，本次已转为邮件"
-                                    + "（同一 commandId 之前已投递过，未重复入箱）"));
+                                    + "（同一 commandId 之前已投递过，未重复入箱）"), 0L);
         }
 
         /**

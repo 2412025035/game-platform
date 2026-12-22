@@ -164,8 +164,8 @@ public class SnapshotItemStoreTest {
         UserItemService service = new UserItemService(
                 SimpleItemCatalog.of(ItemDefine.unlimited(ItemType.CURRENCY, 1)), store);
 
-        ItemResult result = service.reduce(ItemChangeContext.ofGenerated(7L, ItemChangeReason.RECLAIM,
-                List.of(Item.of(ItemType.CURRENCY, 1, 8L))));
+        ItemResult result = service.reduce(ItemChangeContext.of(7L, ItemChangeReason.RECLAIM,
+                "reclaim-overdraft", List.of(Item.of(ItemType.CURRENCY, 1, 8L)), "gm-alice"));
 
         assertEquals("追缴必须能扣下去（欠款语义）", ItemResult.SUCCESS, result);
         assertEquals("余额变成负数就是欠款", -3L,

@@ -33,13 +33,14 @@ import com.zyd.game.jdbc.SqlExecutor;
 public final class JdbcItemCommandRecordStore implements ItemCommandRecordStore {
 
     private static final String SQL_SELECT =
-            "SELECT UserId, PayloadDigest, Result, CreatedAtMs FROM user_item_command"
+            "SELECT UserId, PayloadDigest, Result, CreatedAtMs, Operator, Reason FROM user_item_command"
                     + " WHERE CommandId = ? AND UserId = ?";
 
     private static final String SQL_INSERT_HEAD =
-            "INSERT INTO user_item_command(CommandId, UserId, PayloadDigest, Result, CreatedAtMs) VALUES ";
+            "INSERT INTO user_item_command(CommandId, UserId, PayloadDigest, Result, CreatedAtMs,"
+                    + " Operator, Reason) VALUES ";
 
-    private static final String SQL_INSERT_ROW = "(?, ?, ?, ?, ?)";
+    private static final String SQL_INSERT_ROW = "(?, ?, ?, ?, ?, ?, ?)";
 
     private static final String SINGLE_TARGET = "item.user_item_command";
 
@@ -77,7 +78,8 @@ public final class JdbcItemCommandRecordStore implements ItemCommandRecordStore 
         ShardHandle<SqlExecutor> shard = shards.handleOf(userId);
         return shard.store().queryOne(SQL_SELECT,
                 rs -> new Record(commandId, rs.getLong("UserId"), rs.getString("PayloadDigest"),
-                        rs.getString("Result"), rs.getLong("CreatedAtMs")),
+                        rs.getString("Result"), rs.getLong("CreatedAtMs"),
+                        rs.getString("Operator"), rs.getString("Reason")),
                 commandId, userId);
     }
 
@@ -99,7 +101,7 @@ public final class JdbcItemCommandRecordStore implements ItemCommandRecordStore 
             String targetId = router.targetOf(record.userId());
             rowsByTarget.computeIfAbsent(targetId, key -> new ArrayList<Object[]>())
                     .add(new Object[] {record.commandId(), record.userId(), record.payloadDigest(),
-                            record.result(), record.createdAtMs()});
+                            record.result(), record.createdAtMs(), record.operator(), record.reason()});
         }
         try {
             ShardedBatchWriter.write(id -> shards.forTarget(id)::update,

@@ -57,7 +57,7 @@ class PeerUserItemClientGrantTest {
     @Test
     void committedReplyRoundTripsThroughTheWire() {
         int port = startServer(request -> new ItemGrantReply(request.commandId(),
-                ItemGrantReply.OUTCOME_COMMITTED, "SUCCESS", ""));
+                ItemGrantReply.OUTCOME_COMMITTED, "SUCCESS", "", 43L));
 
         GmItemGrantView view = new PeerUserItemClient("127.0.0.1", port, 3_000L, "")
                 .grant("gm-1", 7L, "GM_GRANT", "alice", oneRow());
@@ -66,12 +66,13 @@ class PeerUserItemClientGrantTest {
         assertEquals(GmItemGrantView.OUTCOME_COMMITTED, view.outcome());
         assertEquals("SUCCESS", view.resultCode());
         assertEquals("", view.message());
+        assertEquals(43L, view.revision(), "在线发放成功后的库存修订要随应答透传");
     }
 
     @Test
     void businessRejectionIsReturnedNotThrown() {
         int port = startServer(request -> new ItemGrantReply(request.commandId(),
-                ItemGrantReply.OUTCOME_REJECTED, "EXCEED_LIMIT", "超出持有上限：currency:1x500"));
+                ItemGrantReply.OUTCOME_REJECTED, "EXCEED_LIMIT", "超出持有上限：currency:1x500", 0L));
 
         GmItemGrantView view = new PeerUserItemClient("127.0.0.1", port, 3_000L, "")
                 .grant("gm-1", 7L, "GM_GRANT", "alice", oneRow());
@@ -116,7 +117,7 @@ class PeerUserItemClientGrantTest {
     void unreachablePeerIsUnreachableNotRejected() {
         // 关掉的端口：请求一定没到达，但对调用方来说「没拿到应答」与超时同类 —— 都记未定案。
         int port = startServer(request -> new ItemGrantReply(request.commandId(),
-                ItemGrantReply.OUTCOME_COMMITTED, "SUCCESS", ""));
+                ItemGrantReply.OUTCOME_COMMITTED, "SUCCESS", "", 0L));
         server.close();
         server = null;
 
@@ -139,7 +140,7 @@ class PeerUserItemClientGrantTest {
                     .append(request.items().get(0).defineId()).append('x')
                     .append(request.items().get(0).amount());
             return new ItemGrantReply(request.commandId(), ItemGrantReply.OUTCOME_COMMITTED,
-                    "SUCCESS", "");
+                    "SUCCESS", "", 0L);
         });
 
         new PeerUserItemClient("127.0.0.1", port, 3_000L, "")

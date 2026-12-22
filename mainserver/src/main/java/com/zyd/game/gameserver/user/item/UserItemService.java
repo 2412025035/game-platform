@@ -167,7 +167,7 @@ public final class UserItemService {
         deliverOverflowMail(context, plan);
         store.applyDeltas(context.userId(), balanceDeltas(plan, true));
         recordAudit(context, plan, command);
-        saveRecord(command);
+        saveRecord(command, context.operator());
         context.setFinished();
         return ItemResult.SUCCESS;
     }
@@ -202,6 +202,10 @@ public final class UserItemService {
             return replayed;
         }
         boolean allowOverdraft = ItemChangeReason.allowsOverdraft(context.reason());
+        if (allowOverdraft && (context.operator() == null || context.operator().isBlank())) {
+            // 负余额必须可解释：追缴/透支命令必须带操作员，且这里在任何写入之前拒绝。
+            return ItemResult.PARAM_ERROR;
+        }
         Plan plan = plan(context, false, allowOverdraft);
         if (!plan.result().isSuccess()) {
             return plan.result();
@@ -213,7 +217,7 @@ public final class UserItemService {
             return ItemResult.NOT_ENOUGH;
         }
         recordAudit(context, plan, command);
-        saveRecord(command, effectiveDigest);
+        saveRecord(command, effectiveDigest, context.operator());
         context.setFinished();
         return ItemResult.SUCCESS;
     }
@@ -258,13 +262,13 @@ public final class UserItemService {
                 return ItemResult.NOT_ENOUGH;
             }
             recordAudit(fromContext, fromPlan, fullCommand(fromContext, fromPlan, false));
-            saveRecord(fullCommand(fromContext, fromPlan, false));
+            saveRecord(fullCommand(fromContext, fromPlan, false), fromContext.operator());
         }
         if (replayResult(fullCommand(toContext, toPlan, true)) == null) {
             deliverOverflowMail(toContext, toPlan);
             store.applyDeltas(toUserId, balanceDeltas(toPlan, true));
             recordAudit(toContext, toPlan, fullCommand(toContext, toPlan, true));
-            saveRecord(fullCommand(toContext, toPlan, true));
+            saveRecord(fullCommand(toContext, toPlan, true), toContext.operator());
         }
         fromContext.setFinished();
         toContext.setFinished();
@@ -758,16 +762,17 @@ public final class UserItemService {
         }
     }
 
-    private void saveRecord(ItemCommand command) {
-        saveRecord(command, ItemCommandDigests.digestOf(command));
+    private void saveRecord(ItemCommand command, String operator) {
+        saveRecord(command, ItemCommandDigests.digestOf(command), operator);
     }
 
-    private void saveRecord(ItemCommand command, String payloadDigest) {
+    private void saveRecord(ItemCommand command, String payloadDigest, String operator) {
         if (commandStore == null) {
             return;
         }
         commandStore.save(new ItemCommandRecordStore.Record(command.commandId(), command.userId(),
-                payloadDigest, ItemResult.SUCCESS.name(), System.currentTimeMillis()));
+                payloadDigest, ItemResult.SUCCESS.name(), System.currentTimeMillis(),
+                operator, command.reason()));
     }
 
     private ItemAuditStore requireAuditStore() {

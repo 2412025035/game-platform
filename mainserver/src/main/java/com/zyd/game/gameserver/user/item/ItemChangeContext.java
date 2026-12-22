@@ -49,6 +49,9 @@ public final class ItemChangeContext {
 
     private final String changeSetId;
 
+    /** 操作员标识（GM 认证会话产生）；非 GM 来源可为空串。用于负余额/追缴命令的可解释证据。 */
+    private final String operator;
+
     private final List<Item> items;
 
     private State state = State.NEW;
@@ -70,13 +73,18 @@ public final class ItemChangeContext {
     private static final java.util.regex.Pattern CHANGE_SET_ID =
             java.util.regex.Pattern.compile("[A-Za-z0-9._:-]{1,64}");
 
-    private ItemChangeContext(long userId, String reason, String changeSetId, List<Item> items) {
+    private ItemChangeContext(long userId, String reason, String changeSetId, List<Item> items,
+                              String operator) {
         if (userId <= 0) {
             throw new IllegalArgumentException("userId 必须为正：" + userId);
         }
         this.userId = userId;
         this.reason = ItemChangeReason.requireValid(reason);
         this.changeSetId = requireChangeSetId(changeSetId);
+        this.operator = operator == null ? "" : operator;
+        if (this.operator.length() > 64) {
+            throw new IllegalArgumentException("operator 过长（最多 64 字符）：" + this.operator.length());
+        }
         this.items = List.copyOf(items);
         if (this.items.isEmpty()) {
             throw new IllegalArgumentException("一次变更至少要有一件物品（空变更只会白走一趟校验）");
@@ -108,7 +116,7 @@ public final class ItemChangeContext {
      * @param items  物品（至少一件）
      */
     public static ItemChangeContext ofGenerated(long userId, String reason, List<Item> items) {
-        return new ItemChangeContext(userId, reason, UUID.randomUUID().toString(), items);
+        return new ItemChangeContext(userId, reason, UUID.randomUUID().toString(), items, "");
     }
 
     /**
@@ -120,7 +128,17 @@ public final class ItemChangeContext {
      * @param changeSetId 命令身份，1~64 个 {@code [A-Za-z0-9._:-]}，不可为空
      */
     public static ItemChangeContext of(long userId, String reason, String changeSetId, List<Item> items) {
-        return new ItemChangeContext(userId, reason, changeSetId, items);
+        return new ItemChangeContext(userId, reason, changeSetId, items, "");
+    }
+
+    /**
+     * 构造一次带操作员身份的变更（GM/受信任入口使用）。
+     *
+     * @param operator 操作员标识；{@code null} 归一为空串。{@code RECLAIM} 命令必须非空
+     */
+    public static ItemChangeContext of(long userId, String reason, String changeSetId, List<Item> items,
+                                       String operator) {
+        return new ItemChangeContext(userId, reason, changeSetId, items, operator);
     }
 
     public long userId() {
@@ -133,6 +151,11 @@ public final class ItemChangeContext {
 
     public String changeSetId() {
         return changeSetId;
+    }
+
+    /** 操作员标识；非 GM 来源为空串。 */
+    public String operator() {
+        return operator;
     }
 
     /** 原始物品（不可变）。 */
@@ -246,7 +269,7 @@ public final class ItemChangeContext {
     @Override
     public String toString() {
         return "ItemChangeContext[userId=" + userId + " reason=" + reason + " changeSetId=" + changeSetId
-                + " state=" + state + " items=" + items.size() + "]";
+                + " state=" + state + " items=" + items.size() + " operator=" + operator + "]";
     }
 
     @Override
@@ -258,11 +281,11 @@ public final class ItemChangeContext {
             return false;
         }
         return userId == that.userId && reason.equals(that.reason) && changeSetId.equals(that.changeSetId)
-                && items.equals(that.items);
+                && items.equals(that.items) && operator.equals(that.operator);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(userId, reason, changeSetId, items);
+        return Objects.hash(userId, reason, changeSetId, items, operator);
     }
 }

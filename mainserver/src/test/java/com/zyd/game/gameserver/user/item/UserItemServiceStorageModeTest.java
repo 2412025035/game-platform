@@ -249,8 +249,8 @@ public class UserItemServiceStorageModeTest {
     @Test
     public void 追缴可以扣成负数并记命令() {
         balance.put(ItemType.CURRENCY, 2, 5L);
-        ItemChangeContext context = ItemChangeContext.ofGenerated(7L, ItemChangeReason.RECLAIM,
-                List.of(Item.of(ItemType.CURRENCY, 2, 8)));
+        ItemChangeContext context = ItemChangeContext.of(7L, ItemChangeReason.RECLAIM,
+                "reclaim-overdraft", List.of(Item.of(ItemType.CURRENCY, 2, 8)), "gm-alice");
 
         assertEquals("追缴必须能扣下去", ItemResult.SUCCESS, service.reduce(context));
 
@@ -311,7 +311,7 @@ public class UserItemServiceStorageModeTest {
         balance.put(ItemType.CURRENCY, 1, 10L);
         audit.record(new ItemCommand("cmd-1", 7L, ItemChangeReason.GM_GRANT,
                 List.of(new ItemCommand.Delta(ItemType.CURRENCY, 2, 5))));
-        records.save(new ItemCommandRecordStore.Record("cmd-1", 7L, "d", "SUCCESS", 1L));
+        records.save(new ItemCommandRecordStore.Record("cmd-1", 7L, "d", "SUCCESS", 1L, "", ""));
 
         Map<Integer, Long> currency = service.holdings(7L).get(ItemType.CURRENCY);
 

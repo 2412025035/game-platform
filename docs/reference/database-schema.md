@@ -278,7 +278,7 @@ GM 经 `user.item.grant` / `snapshot` / `exchange` 互调访问，见 `rpc04-tas
 |---|---|---|
 | `user_item` | **权威余额**：每个用户每个物品一行（数量 + 最后变更时间） | **SNAPSHOT**：缓存即权威，读只读缓存，定时整行绝对值写回。代码 `ItemSnapshot` / `ItemSnapshotSource` / `SnapshotItemStore`（`SnapshotStore` 提供版本与脏标记） |
 | `user_item_ledger` | **审计流水**：唯一键 `(CommandId, ItemType, DefineId)`，`Delta` 可正可负，带 `PayloadDigest` 与 `Reason`；另有溢出五列 `Requested` / `Granted` / `Overflow` / `Policy` / `Remainder`（`Delta = 0` 也允许，只要 `Overflow > 0` 有事实要解释） | **APPEND_ONLY**：入队后批量 INSERT，`ON DUPLICATE KEY UPDATE` 幂等。代码 `LedgerRow` / `LedgerJournalSink` / `JournalItemAuditStore`；**只追加、不汇总、不压缩、不清理**；哪些物品要记由 `ItemDefine.storage = ledger` 声明。溢出（截断 / 拒收 / 折算余数 / 转邮件）**与形态无关**一律出行：命令里有审计物品时与普通行按（类型, 定义 id）合并成一行，一个审计物品都没有时走 `ItemAuditStore.recordOverflow` |
-| `user_item_command` | **命令记录（判重与结果）**：主键 `CommandId`，存请求载荷摘要、结果码、记录生成时间；不存结果详情或操作者字段 | **APPEND_ONLY**：同上。代码 `CommandRow` / `CommandJournalSink` / `JournalItemCommandRecordStore`（判重读「内存 + 库」）；**按时间清理**，保留窗口必须覆盖「客户端/上游会重试的那段时间」。清理工具 `com.zyd.game.misc.item.retention.ItemCommandRetentionMain`（离线 CLI，默认 dry-run，可按 `Idx_Created` 归档后再删） |
+| `user_item_command` | **命令记录（判重与结果）**：主键 `CommandId`，存请求载荷摘要、结果码、记录生成时间、操作者 `Operator` 与原因 `Reason`（2026-12-22 加，负余额/追缴可凭命令 + 原因 + 操作员解释）；不存结果详情 | **APPEND_ONLY**：同上。代码 `CommandRow` / `CommandJournalSink` / `JournalItemCommandRecordStore`（判重读「内存 + 库」）；**按时间清理**，保留窗口必须覆盖「客户端/上游会重试的那段时间」。清理工具 `com.zyd.game.misc.item.retention.ItemCommandRetentionMain`（离线 CLI，默认 dry-run，可按 `Idx_Created` 归档后再删） |
 
 DDL 出处：`game-platform/db/schema/20-user_z.schema.sql`（应用到每个 `user_z<originZoneId>`，**脚本不含 `USE`**；
 本地由 `LocalResourceDbInitializer` 应用到 `user_z18`）。
@@ -348,7 +348,7 @@ GM 管理端自己的库：**只存「谁在什么时候做了什么」这类证
 | 表 | 用途 | 当前代码 |
 |---|---|---|
 | `gm_audit_log` | 每条 HTTP 请求一行：操作员、方法、路径、状态、结论、耗时、来源地址 | `gm` 的 `com.zyd.game.gm.audit.JdbcAuditStore`（只写）；查询直接查库，接口未开 |
-| `gm_item_command` | **物品发放的待确认预览、受理意图 + 推进状态 + 结果**（2026-11-27 加；2026-12-21 扩展）：主键 `CommandId`，存规范化载荷/摘要、固定路径、预览摘要/结果/所有者上下文/过期与确认时刻 | `gm` 的 `com.zyd.game.gm.user.JdbcGmItemCommandStore`（`find` / `insert` / `confirmPreview` / `expirePreview` / `claimForDispatch` / `finish` / `findUnfinished`），状态机在 `GmItemGrantService` |
+| `gm_item_command` | **物品发放的待确认预览、受理意图 + 推进状态 + 结果**（2026-11-27 加；2026-12-21 扩展；2026-12-22 增 `RevisionBefore`/`RevisionAfter`）：主键 `CommandId`，存规范化载荷/摘要、固定路径、预览摘要/结果/所有者上下文/过期与确认时刻、库存前后修订 | `gm` 的 `com.zyd.game.gm.user.JdbcGmItemCommandStore`（`find` / `insert` / `confirmPreview` / `expirePreview` / `claimForDispatch` / `finish` / `findUnfinished`），状态机在 `GmItemGrantService` |
 | `actor_permit_expansion_log` | **actor 模块额度扩容记录**（2026-12-08 加）：每行一次已发生的扩容（模块 / 档位 / `FromPermit -> ToPermit` / 触发它的本周期 `denied` 次数 / 模块上限），只增不改 | 写：`mainserver` 的 `com.zyd.game.gameserver.observation.ActorPermitExpansionLogConfig`（经 `misc` 的 `PermitExpansionEventWriter` 异步批量写）；读：`gm` 的 `GET /api/gm/actor-permits/expansions`（`misc` 的 `JdbcPermitExpansionEventQueryStore`） |
 
 `gm_item_command` 的几条边界（读这张表之前先看）：

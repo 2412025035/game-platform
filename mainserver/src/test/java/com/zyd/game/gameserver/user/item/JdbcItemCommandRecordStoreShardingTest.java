@@ -87,21 +87,21 @@ public class JdbcItemCommandRecordStoreShardingTest {
 
         assertEquals("同库同表合成一条语句", 1, zone7.updates().size());
         assertEquals(0, zone8.updates().size());
-        assertEquals("两行各 5 个参数", 10, zone7.updates().get(0).args().length);
+        assertEquals("两行各 7 个参数", 14, zone7.updates().get(0).args().length);
     }
 
     private static void assertOnlyUserIds(RecordingShardExecutor executor, long expectedUserId) {
         for (RecordingShardExecutor.UpdateCall call : executor.updates()) {
             Object[] args = call.args();
-            assertTrue("参数行数应是 5 的整数倍：" + args.length, args.length % 5 == 0);
-            for (int i = 1; i < args.length; i += 5) {
+            assertTrue("参数行数应是 7 的整数倍：" + args.length, args.length % 7 == 0);
+            for (int i = 1; i < args.length; i += 7) {
                 assertEquals("这条语句里只能有本分片的用户", expectedUserId, ((Number) args[i]).longValue());
             }
         }
     }
 
     private static ItemCommandRecordStore.Record record(String commandId, long userId) {
-        return new ItemCommandRecordStore.Record(commandId, userId, "digest-" + commandId, "SUCCESS", 1L);
+        return new ItemCommandRecordStore.Record(commandId, userId, "digest-" + commandId, "SUCCESS", 1L, "", "");
     }
 
     private static UserDbRouteTable routeTable() {

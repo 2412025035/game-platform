@@ -41,12 +41,15 @@ import java.util.List;
  * @param previewContext 预览时固定的所有者上下文（{@code path|instance|revision|digest}）；旧命令为 {@code null}
  * @param previewExpiresAtMs 预览过期时刻；旧命令为 {@code null}
  * @param confirmedAtMs 二次确认时刻；未确认为 {@code null}
+ * @param revisionBefore 预览时所有者缓存修订号（来自 previewContext）；旧命令/未取到为 {@code null}
+ * @param revisionAfter 派发成功后所有者缓存修订号（来自发放应答）；离線/拒绝/未定案为 {@code null}
  */
 public record GmItemCommand(String commandId, String operator, long userId, String reason, List<Row> items,
                             String payloadDigest, GmItemCommandStatus status, String resultCode,
                             String resultDetail, int attemptCount, long createdAtMs, long updatedAtMs,
                             String deliveryPath, String previewDigest, String previewResult,
-                            String previewContext, Long previewExpiresAtMs, Long confirmedAtMs) {
+                            String previewContext, Long previewExpiresAtMs, Long confirmedAtMs,
+                            Long revisionBefore, Long revisionAfter) {
 
     /** 一次发放的单项上限：与协议层 {@code ItemGrantRequest.MAX_ITEMS} 同一口径。 */
     public static final int MAX_ITEMS = 100;
@@ -77,7 +80,18 @@ public record GmItemCommand(String commandId, String operator, long userId, Stri
                          String payloadDigest, GmItemCommandStatus status, String resultCode,
                          String resultDetail, int attemptCount, long createdAtMs, long updatedAtMs) {
         this(commandId, operator, userId, reason, items, payloadDigest, status, resultCode, resultDetail,
-                attemptCount, createdAtMs, updatedAtMs, null, null, null, null, null, null);
+                attemptCount, createdAtMs, updatedAtMs, null, null, null, null, null, null, null, null);
+    }
+
+    /** 兼容旧构造（无前后修订字段）。 */
+    public GmItemCommand(String commandId, String operator, long userId, String reason, List<Row> items,
+                         String payloadDigest, GmItemCommandStatus status, String resultCode,
+                         String resultDetail, int attemptCount, long createdAtMs, long updatedAtMs,
+                         String deliveryPath, String previewDigest, String previewResult,
+                         String previewContext, Long previewExpiresAtMs, Long confirmedAtMs) {
+        this(commandId, operator, userId, reason, items, payloadDigest, status, resultCode, resultDetail,
+                attemptCount, createdAtMs, updatedAtMs, deliveryPath, previewDigest, previewResult,
+                previewContext, previewExpiresAtMs, confirmedAtMs, null, null);
     }
 
     public GmItemCommand {
@@ -154,6 +168,12 @@ public record GmItemCommand(String commandId, String operator, long userId, Stri
             throw new IllegalArgumentException("confirmedAtMs 早于 createdAtMs：" + confirmedAtMs + " < "
                     + createdAtMs);
         }
+        if (revisionBefore != null && revisionBefore < 0) {
+            throw new IllegalArgumentException("revisionBefore 不能为负：" + revisionBefore);
+        }
+        if (revisionAfter != null && revisionAfter < 0) {
+            throw new IllegalArgumentException("revisionAfter 不能为负：" + revisionAfter);
+        }
         if (status == GmItemCommandStatus.PREVIEW) {
             if (deliveryPath == null || previewDigest == null || previewResult == null
                     || previewContext == null || previewExpiresAtMs == null) {
@@ -191,7 +211,8 @@ public record GmItemCommand(String commandId, String operator, long userId, Stri
                                         long nowMs) {
         return new GmItemCommand(commandId, operator, userId, reason, items,
                 digestOf(userId, reason, items), GmItemCommandStatus.PREVIEW, null, null, 0, nowMs, nowMs,
-                deliveryPath, previewDigest, previewResult, previewContext, previewExpiresAtMs, null);
+                deliveryPath, previewDigest, previewResult, previewContext, previewExpiresAtMs, null,
+                null, null);
     }
 
     /** 是否已定案（不再迁移）。 */

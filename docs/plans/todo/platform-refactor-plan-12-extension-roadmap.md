@@ -30,7 +30,7 @@
 （`ItemStore` / `JdbcItemStore` / `ItemChangeContext` / `UserItemService`）在 `mainserver`
 的 `com.zyd.game.gameserver.user.item`，GM 与跨服在编译期拿不到仓储。
 但**尚未接入用户生命周期或生产入口**：下一步不是装一个全局 `ItemRuntime` 开发放命令，
-而是先按 `docs/plans/todo/reliable-delivery-design-2026-11-24.md` 解决原子提交与重试语义。
+而是先按 `docs/plans/done/reliable-delivery-design-2026-11-24.md` 解决原子提交与重试语义。
 `Item` 是统称，当前种类保留 `CURRENCY` / `PROP`。
 
 ### 12.1 通用远程执行：先做命令平台，代码执行另设边界

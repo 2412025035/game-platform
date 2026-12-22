@@ -84,6 +84,30 @@ public interface GmItemCommandStore {
                 long nowMs);
 
     /**
+     * 写结果并记录库存前后修订（观测字段；{@code null} 表示未知，不覆盖已有值）。
+     *
+     * <p>默认委托到不带修订的 {@link #finish}，供不关心修订的实现/用例使用。
+     */
+    default void finish(String commandId, GmItemCommandStatus status, String resultCode, String resultDetail,
+                        Long revisionBefore, Long revisionAfter, long nowMs) {
+        finish(commandId, status, resultCode, resultDetail, nowMs);
+    }
+
+    /**
+     * 某状态的命令数（观测指标用）。默认 0，供不连库的实现使用。
+     */
+    default long countByStatus(GmItemCommandStatus status) {
+        return 0L;
+    }
+
+    /**
+     * 未定案命令里最早的 CreatedAtMs；没有未定案命令时返回 0（观测指标用）。
+     */
+    default long oldestUnfinishedCreatedAtMs() {
+        return 0L;
+    }
+
+    /**
      * 取尚未定案的命令（{@code ACCEPTED} / {@code PROCESSING} / {@code UNKNOWN}），最旧的在前。
      *
      * <p>启动恢复与「有没有卡住的命令」都读它。{@code PROCESSING} 也在内：它可能是

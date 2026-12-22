@@ -6,7 +6,7 @@ package com.zyd.game.rpc.userpay;
  * <h2>为什么命令身份从订单号推导，而不是让调用方随便给</h2>
  * 订单号是渠道与账本共同认可的天然业务身份。若允许调用方自选 {@code commandId}，
  * 「换一个 id 重发」就会绕过接收方的判重，同一笔支付可以发多次货
- * （见 {@code docs/plans/todo/reliable-delivery-design-2026-11-24.md} §2）。
+ * （见 {@code docs/plans/done/reliable-delivery-design-2026-11-24.md} §2）。
  * 这里在构造期就要求 {@code commandId} 绑定 {@code orderId}：
  * 要么等于 {@code pay:<orderId>}，要么是以 {@code pay:<orderId>:} 开头的分步身份
  * （多步骤发货时步骤号在建单时冻结）。

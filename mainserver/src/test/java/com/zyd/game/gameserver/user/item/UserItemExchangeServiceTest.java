@@ -275,7 +275,7 @@ public class UserItemExchangeServiceTest {
         String grantId = UserItemExchangeService.grantCommandId("ex-orphan");
         String digest = ItemCommandDigests.digestOf(7L, ItemChangeReason.EXCHANGE,
                 List.of(new ItemCommand.Delta(ItemType.CURRENCY, 2, 1L)));
-        records.save(new ItemCommandRecordStore.Record(grantId, 7L, digest, "SUCCESS", 0L));
+        records.save(new ItemCommandRecordStore.Record(grantId, 7L, digest, "SUCCESS", 0L, "", ""));
 
         assertThrows(IllegalStateException.class, () -> exchange.exchange(7L, "ex-orphan",
                 List.of(Item.of(ItemType.CURRENCY, 1, 100)),

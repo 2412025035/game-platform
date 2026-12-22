@@ -62,6 +62,19 @@ public class JournalItemCommandRecordStoreTest {
     }
 
     @Test
+    public void operatorAndReasonSurviveJournalRoundTrip() {
+        store.save(new ItemCommandRecordStore.Record("c-op", 7L, "d1", "SUCCESS", 1_700_000_000_000L,
+                "gm-alice", "RECLAIM"));
+
+        journal.flush();
+
+        Optional<ItemCommandRecordStore.Record> found = store.find(7L, "c-op");
+        assertTrue(found.isPresent());
+        assertEquals("gm-alice", found.orElseThrow().operator());
+        assertEquals("RECLAIM", found.orElseThrow().reason());
+    }
+
+    @Test
     public void sameCommandIdWithDifferentPayloadIsRejected() {
         store.save(record("c1", 7L, "d1"));
         try {
@@ -90,7 +103,7 @@ public class JournalItemCommandRecordStoreTest {
     }
 
     private static ItemCommandRecordStore.Record record(String commandId, long userId, String digest) {
-        return new ItemCommandRecordStore.Record(commandId, userId, digest, "SUCCESS", 1_700_000_000_000L);
+        return new ItemCommandRecordStore.Record(commandId, userId, digest, "SUCCESS", 1_700_000_000_000L, "", "");
     }
 
     /** 批量写入口：把行登记进「库」。 */
@@ -102,7 +115,8 @@ public class JournalItemCommandRecordStoreTest {
         public void write(List<CommandRow> batch) {
             for (CommandRow row : batch) {
                 db.put(row.commandId(), new ItemCommandRecordStore.Record(row.commandId(),
-                        row.userId(), row.payloadDigest(), row.result(), row.createdAtMs()));
+                        row.userId(), row.payloadDigest(), row.result(), row.createdAtMs(),
+                        row.operator(), row.reason()));
             }
         }
     }

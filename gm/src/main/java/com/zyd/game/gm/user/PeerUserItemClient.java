@@ -158,7 +158,7 @@ public final class PeerUserItemClient implements UserItemClient, UserItemGrantCl
         }
         ItemGrantReply decoded = (ItemGrantReply) grantCodec.decodeReply(reply.payload());
         return new GmItemGrantView(decoded.commandId(), decoded.outcome(), decoded.resultCode(),
-                decoded.message());
+                decoded.message(), decoded.revision());
     }
 
     /**

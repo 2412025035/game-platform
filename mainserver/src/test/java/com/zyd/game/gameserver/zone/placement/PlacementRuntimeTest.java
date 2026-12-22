@@ -223,6 +223,23 @@ public class PlacementRuntimeTest {
     }
 
     @Test
+    public void localFenceStaysWhenNextSnapshotMissesTheUnit() {
+        FakeSource source = new FakeSource();
+        source.next.set(snapshot(T0, unit(70, 1, PlacementState.ACTIVE)));
+        runtime = new PlacementRuntime(source, 60_000L, 1, () -> T0, (line, abnormal) -> { });
+        runtime.refreshNow();
+        runtime.fenceLocally(70, 1, 1L);
+
+        // 新快照缺该单元记录：不能当成「归属已明确改变」，否则旧主会因 UNKNOWN 被写闸放行。
+        source.next.set(snapshot(T0, unit(71, 1, PlacementState.ACTIVE)));
+        runtime.refreshNow();
+
+        assertEquals(1, runtime.locallyFencedCount());
+        assertEquals("缺行保持自裁：拒绝，等快照给出明确归属结论",
+                PlacementDecision.NOT_OWNER, runtime.decisionOf(70));
+    }
+
+    @Test
     public void startAndStopAreIdempotent() throws Exception {
         CountDownLatch loaded = new CountDownLatch(1);
         FakeSource source = new FakeSource() {

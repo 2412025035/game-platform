@@ -154,7 +154,7 @@ class GmItemCommandControllerTest {
     @Test
     void businessRejectionIsNotAnHttpError() {
         client.next = new GmItemGrantView("cmd-1", GmItemGrantView.OUTCOME_REJECTED, "EXCEED_LIMIT",
-                "超出持有上限：currency:1x500");
+                "超出持有上限：currency:1x500", 0L);
 
         GmItemPreview preview = controller().preview(new GmItemGrantRequest(7L, "GM_GRANT", oneRow()), alice());
         GmItemCommand view = controller().confirm(preview.commandId(),

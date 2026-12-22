@@ -50,8 +50,20 @@ public interface ItemCommandRecordStore {
      * @param payloadDigest 载荷摘要（{@link ItemCommandDigests} 的产物）
      * @param result        结论名（{@code ItemResult} 的 {@code name()}）
      * @param createdAtMs   受理时刻（保留期按它清理）
+     * @param operator      操作员标识（GM 认证会话产生；非 GM 为空串）—— 负余额/追缴可解释证据
+     * @param reason        变更原因（{@code ItemChangeReason} 常量；旧记录为空串）
      */
-    record Record(String commandId, long userId, String payloadDigest, String result, long createdAtMs) {
+    record Record(String commandId, long userId, String payloadDigest, String result, long createdAtMs,
+                  String operator, String reason) {
+
+        public Record {
+            if (operator == null) {
+                operator = "";
+            }
+            if (reason == null) {
+                reason = "";
+            }
+        }
     }
 
     /**

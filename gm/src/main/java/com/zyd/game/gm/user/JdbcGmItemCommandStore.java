@@ -11,7 +11,7 @@ import com.zyd.game.jdbc.Jdbc;
  * {@code gm_item_command} 的 JDBC 实现（{@code game-platform/db/schema/13-platform_gm.schema.sql}）。
  *
  * <p>每条操作都是<b>一条语句</b>：GM 不持有显式事务（与游戏服同一取向，见
- * {@code docs/plans/todo/reliable-delivery-design-2026-11-24.md} §3.1）—— 需要原子性的地方用
+ * {@code docs/plans/done/reliable-delivery-design-2026-11-24.md} §3.1）—— 需要原子性的地方用
  * 「带条件的单条 UPDATE」，而不是「先查再改」。
  *
  * <p><b>为什么 {@link #claimForDispatch} 不用 {@code SELECT ... FOR UPDATE}</b>：
@@ -27,11 +27,12 @@ public final class JdbcGmItemCommandStore implements GmItemCommandStore {
 
     private static final String COLUMNS = "CommandId, Operator, UserId, Reason, ItemsText, PayloadDigest,"
             + " Status, ResultCode, ResultDetail, AttemptCount, CreatedAtMs, UpdatedAtMs,"
-            + " DeliveryPath, PreviewDigest, PreviewResult, PreviewContext, PreviewExpiresAtMs, ConfirmedAtMs";
+            + " DeliveryPath, PreviewDigest, PreviewResult, PreviewContext, PreviewExpiresAtMs, ConfirmedAtMs,"
+            + " RevisionBefore, RevisionAfter";
 
     private static final String SQL_INSERT = "INSERT INTO gm_item_command"
             + "(" + COLUMNS + ", DispatchedAtMs, FinishedAtMs)"
-            + " VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL)";
+            + " VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL)";
 
     private static final String SQL_SELECT = "SELECT " + COLUMNS + " FROM gm_item_command WHERE CommandId = ?";
 
@@ -61,16 +62,25 @@ public final class JdbcGmItemCommandStore implements GmItemCommandStore {
             + " OR (Status = 'PROCESSING' AND DispatchedAtMs < ?))";
 
     private static final String SQL_FINISH_FINAL = "UPDATE gm_item_command"
-            + " SET Status = ?, ResultCode = ?, ResultDetail = ?, UpdatedAtMs = ?, FinishedAtMs = ?"
+            + " SET Status = ?, ResultCode = ?, ResultDetail = ?,"
+            + " RevisionBefore = COALESCE(RevisionBefore, ?), RevisionAfter = COALESCE(RevisionAfter, ?),"
+            + " UpdatedAtMs = ?, FinishedAtMs = ?"
             + " WHERE CommandId = ?";
 
     private static final String SQL_FINISH_OPEN = "UPDATE gm_item_command"
-            + " SET Status = ?, ResultCode = ?, ResultDetail = ?, UpdatedAtMs = ?, FinishedAtMs = NULL"
+            + " SET Status = ?, ResultCode = ?, ResultDetail = ?,"
+            + " RevisionBefore = COALESCE(RevisionBefore, ?), RevisionAfter = COALESCE(RevisionAfter, ?),"
+            + " UpdatedAtMs = ?, FinishedAtMs = NULL"
             + " WHERE CommandId = ?";
 
     private static final String SQL_UNFINISHED = "SELECT " + COLUMNS + " FROM gm_item_command"
             + " WHERE Status IN ('ACCEPTED', 'PROCESSING', 'UNKNOWN')"
             + " ORDER BY UpdatedAtMs ASC LIMIT ?";
+
+    private static final String SQL_COUNT_BY_STATUS = "SELECT COUNT(*) FROM gm_item_command WHERE Status = ?";
+
+    private static final String SQL_OLDEST_UNFINISHED = "SELECT MIN(CreatedAtMs) FROM gm_item_command"
+            + " WHERE Status IN ('ACCEPTED', 'PROCESSING', 'UNKNOWN')";
 
     private final Jdbc jdbc;
 
@@ -113,7 +123,9 @@ public final class JdbcGmItemCommandStore implements GmItemCommandStore {
                 command.previewResult(),
                 command.previewContext(),
                 command.previewExpiresAtMs(),
-                command.confirmedAtMs());
+                command.confirmedAtMs(),
+                command.revisionBefore(),
+                command.revisionAfter());
     }
 
     @Override
@@ -149,6 +161,12 @@ public final class JdbcGmItemCommandStore implements GmItemCommandStore {
     @Override
     public void finish(String commandId, GmItemCommandStatus status, String resultCode, String resultDetail,
                        long nowMs) {
+        finish(commandId, status, resultCode, resultDetail, null, null, nowMs);
+    }
+
+    @Override
+    public void finish(String commandId, GmItemCommandStatus status, String resultCode, String resultDetail,
+                       Long revisionBefore, Long revisionAfter, long nowMs) {
         if (commandId == null || commandId.isBlank()) {
             throw new IllegalArgumentException("commandId 不能为空");
         }
@@ -160,10 +178,12 @@ public final class JdbcGmItemCommandStore implements GmItemCommandStore {
             detail = detail.substring(0, GmItemCommand.MAX_RESULT_DETAIL_CHARS);
         }
         if (status.isFinal()) {
-            jdbc.update(SQL_FINISH_FINAL, status.name(), resultCode, detail, nowMs, nowMs, commandId);
+            jdbc.update(SQL_FINISH_FINAL, status.name(), resultCode, detail,
+                    revisionBefore, revisionAfter, nowMs, nowMs, commandId);
         } else {
             // UNKNOWN 不是定案：不写 FinishedAtMs，恢复流程还要按原身份再查。
-            jdbc.update(SQL_FINISH_OPEN, status.name(), resultCode, detail, nowMs, commandId);
+            jdbc.update(SQL_FINISH_OPEN, status.name(), resultCode, detail,
+                    revisionBefore, revisionAfter, nowMs, commandId);
         }
     }
 
@@ -173,6 +193,24 @@ public final class JdbcGmItemCommandStore implements GmItemCommandStore {
             throw new IllegalArgumentException("limit 必须为正：" + limit);
         }
         return jdbc.query(SQL_UNFINISHED, JdbcGmItemCommandStore::map, limit);
+    }
+
+    @Override
+    public long countByStatus(GmItemCommandStatus status) {
+        if (status == null) {
+            throw new IllegalArgumentException("status 不能为空");
+        }
+        List<Long> rows = jdbc.query(SQL_COUNT_BY_STATUS, rs -> rs.getLong(1), status.name());
+        return rows.isEmpty() ? 0L : rows.get(0);
+    }
+
+    @Override
+    public long oldestUnfinishedCreatedAtMs() {
+        List<Long> rows = jdbc.query(SQL_OLDEST_UNFINISHED, rs -> {
+            long value = rs.getLong(1);
+            return rs.wasNull() ? 0L : value;
+        });
+        return rows.isEmpty() ? 0L : rows.get(0);
     }
 
     private static GmItemCommand map(ResultSet rs) throws SQLException {
@@ -194,7 +232,9 @@ public final class JdbcGmItemCommandStore implements GmItemCommandStore {
                 rs.getString("PreviewResult"),
                 rs.getString("PreviewContext"),
                 nullableLong(rs, "PreviewExpiresAtMs"),
-                nullableLong(rs, "ConfirmedAtMs"));
+                nullableLong(rs, "ConfirmedAtMs"),
+                nullableLong(rs, "RevisionBefore"),
+                nullableLong(rs, "RevisionAfter"));
     }
 
     private static Long nullableLong(ResultSet rs, String column) throws SQLException {

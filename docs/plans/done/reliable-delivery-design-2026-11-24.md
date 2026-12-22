@@ -23,13 +23,25 @@
 > 首次派发验证预览上下文，stale 确定拒绝且不改资产；未知结果按同一 commandId 和固定投递路径查询/重试。
 > GM 模块 459 条测试 0 失败/0 错误/41 跳过；数据库测试因未配置 MySQL 跳过，未做真实迁移演练。
 
+> **2026-12-22 更新（剩余点裁决与实施）**：逐项定案并落地：
+> ① **库存与命令结果维持现状**：不引入余额/命令记录/流水的共同持久化提交，接受 `storage-modes.md` §5 崩溃窗口；不为此补启动自动恢复，少量物品丢失走人工核对补发。
+> ② **逐条玩家命令的定义版本/有效期不做**：只在 GM 预览/确认侧保留定义快照与 5 分钟 TTL；玩家命令沿用载荷摘要 + `user_item_command` 判重，不重复记录定义版本/有效期。
+> ③ **不做启动自恢复**：崩溃/离线窗口造成的数据差异由人工补偿，不引入常驻自愈代码。
+> ④ **批量操作不新增独立指令与日志**：统一复用 `platform_gm.gm_item_command` 的逐目标行；后续如需批次视图只加可选 `BatchId` 汇总，不放宽逐用户投递与幂等，该批次汇总尚未实现。
+> ⑤ **观测已落地**：发放应答线格式统一升级 v2（带所有者缓存修订 `revision`，不保留 v1 兼容，GM 与游戏服需同批发布）；`gm_item_command` 增 `RevisionBefore`/`RevisionAfter`；新增 `gm.item.command.status{status}`、`gm.item.command.unfinished`、`gm.item.command.oldest.unfinished.age` 指标。
+> ⑥ **透支证据已落地**：`RECLAIM` 在游戏服强制要求非空 `operator`，缺失直接 `PARAM_ERROR` 且一个字节都不写；`user_item_command` 增 `Operator`/`Reason`，发放/追缴把操作员与原因写入命令记录（`user_item_ledger` 已有 `Reason`/`CommandId`）；新增幂等迁移 `db/history/2026-12-22/20-user-item-command-operator-reason.sql` 与 `10-gm-item-revision-observability.sql`（仅交付文件，未对真实库执行）。
+> ⑦ **两处归属边界已修复**：`PlacementRuntime.resolveLocalFences` 在下一快照缺少该单元时保持本地自裁，仅在 owner 改变或同 owner 更高 epoch 时解除；`UserItemWriteGate` 新增排空屏障，`PlacementExtension` 的排空 flush 等待在途写并阻塞新写，`FLUSHED` 后不再有离线写落缓存。
+> 验证：server-rpc `ItemGrantCodecTest` 17 条、mainserver 定向 130 条（1 条真库用例因未配置跳过）、mainserver 单模块全量 1355 条（30 跳过；唯一失败为与本改动无关的既有 `RoomProtoContractTest.mappingCmdsMatchLinkConstants` 命令常量不匹配）、gm 58 条（8 条真库跳过）通过；真实库迁移与目标环境全量回归仍需补做。
+
+**状态（2026-12-22 收口）**：本文范围内可执行项已完成并归档至 `docs/plans/done/`；提交边界按用户裁决维持现状、接受崩溃窗口，未实现项仅为明确不做或可选的批次 `BatchId` 汇总。
+
 **GM 与所有者的投递边界**：`platform_gm.gm_item_command` 保存预览草稿、受理意图、尝试和结果；
 派发权使用条件 UPDATE，`UNKNOWN` 可按原身份推进，启动不自动重放。
 在线库存成功仍只是所有者内存快照已发布，邮件成功表示邮件已入库；库存与命令结果目前仍无同一持久化提交边界。
 具体状态/API 见 `database-schema.md` §4.6d 与 `user-guide.md` 物品发放段。审批 C1–C5
 （审批人 ≠ 发起人、范围与规则、批量审批、冻结预览）已于 2026-12-15 落地，
 见 `gm-item-approval-design-2026-12-14.md`，与发放流程的操作员二次确认相互独立。
-仍未做：游戏服侧的「库存与命令结果同一原子边界」、跨用户批次的部分完成视图。
+仍未做（非本轮计划）：游戏服侧「库存与命令结果同一原子边界」（2026-12-22 用户裁决维持现状、接受崩溃窗口，不做启动自恢复）；跨用户批次部分完成视图（不新增独立日志，可选在统一 `gm_item_command` 上加 `BatchId` 汇总，尚未实现）。
 
 ## 1. 必须分开的三个确认点
 

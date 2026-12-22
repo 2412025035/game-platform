@@ -6,7 +6,7 @@ import com.zyd.game.rpc.userpay.PayDeliverRequest;
 /**
  * 向用户所有者投递发货命令的唯一端口。
  *
- * <p><b>三态语义</b>（与 {@code docs/plans/todo/reliable-delivery-design-2026-11-24.md} §2 一致）：
+ * <p><b>三态语义</b>（与 {@code docs/plans/done/reliable-delivery-design-2026-11-24.md} §2 一致）：
  * <ul>
  *   <li>{@code COMMITTED}：已定案，游戏服返回发货成功或幂等重放（在线库存为内存口径，不代表已刷库）→ 订单归档；</li>
  *   <li>{@code REJECTED}：已定案，确定没执行 → 告警，人工处理，不自动重试；</li>
