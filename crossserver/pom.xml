@@ -100,6 +100,14 @@
             <groupId>com.zyd.game</groupId>
             <artifactId>server-rpc</artifactId>
         </dependency>
+        <!--
+          斗地主房间插件（纯规则 + room/core + protobuf-support，不依赖 mainserver / engine）：
+          跨服房间单元用它承载对局。放在插件模块而不是 crossserver 里，是为了游戏服与跨服共用同一份。
+        -->
+        <dependency>
+            <groupId>com.zyd.game</groupId>
+            <artifactId>doudizhu-room</artifactId>
+        </dependency>
         <dependency>
             <groupId>junit</groupId>
             <artifactId>junit</artifactId>

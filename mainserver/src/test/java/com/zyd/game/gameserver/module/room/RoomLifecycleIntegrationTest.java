@@ -25,7 +25,7 @@ import com.zyd.game.engine.api.session.Session;
 import com.zyd.game.engine.api.session.SessionIdentifier;
 import com.zyd.game.gameserver.module.room.runtime.CountingGameHandler;
 import com.zyd.game.gameserver.module.room.runtime.RoomHost;
-import com.zyd.game.gameserver.module.room.runtime.RoomManager;
+import com.zyd.game.misc.room.runtime.RoomManager;
 import com.zyd.game.gameserver.user.User;
 import com.zyd.game.misc.room.core.Room;
 import com.zyd.game.misc.room.core.RoomPhase;

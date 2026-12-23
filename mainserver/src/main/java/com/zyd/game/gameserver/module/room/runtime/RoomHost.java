@@ -4,6 +4,7 @@ import com.zyd.game.gameserver.module.room.RoomPushLinks;
 import com.zyd.game.gameserver.module.room.RoomTimerScheduler;
 import com.zyd.game.misc.room.core.RoomType;
 import com.zyd.game.misc.room.core.TimerScheduler;
+import com.zyd.game.misc.room.runtime.RoomManager;
 
 /**
  * <b>房间承载接口</b>：房间核心与运行时之间的边界（见设计 §14 决策 0）。

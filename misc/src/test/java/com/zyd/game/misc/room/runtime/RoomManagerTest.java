@@ -1,4 +1,4 @@
-package com.zyd.game.gameserver.module.room.runtime;
+package com.zyd.game.misc.room.runtime;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;

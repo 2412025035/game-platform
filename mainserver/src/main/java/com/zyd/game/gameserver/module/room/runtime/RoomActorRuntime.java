@@ -8,6 +8,7 @@ import com.zyd.game.actor.ActorLane;
 import com.zyd.game.actor.ActorLifecyclePolicy;
 import com.zyd.game.actor.ActorLifecyclePreset;
 import com.zyd.game.actor.ActorTypeEntry;
+import com.zyd.game.misc.room.runtime.RoomManager;
 
 /**
  * <b>房间 actor 入口</b>：<b>一个房间一个 actor</b>，同一房间内严格串行、不同房间并行。

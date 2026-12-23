@@ -24,7 +24,7 @@ import com.zyd.game.gameserver.module.room.RoomCommandListeners;
 import com.zyd.game.gameserver.module.room.RoomPushLinks;
 import com.zyd.game.gameserver.module.room.RoomRuntime;
 import com.zyd.game.gameserver.module.room.RoomTestLinks;
-import com.zyd.game.gameserver.module.room.runtime.RoomManager;
+import com.zyd.game.misc.room.runtime.RoomManager;
 import com.zyd.game.gameserver.user.User;
 import com.zyd.game.misc.room.core.Room;
 import com.zyd.game.misc.room.core.RoomPhase;

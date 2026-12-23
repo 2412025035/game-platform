@@ -5,7 +5,7 @@ import com.zyd.game.engine.api.ServerContext;
 import com.zyd.game.engine.api.extension.Extension;
 import com.zyd.game.engine.api.log.EngineLogger;
 import com.zyd.game.gameserver.module.room.RoomRuntime;
-import com.zyd.game.gameserver.module.room.runtime.RoomManager;
+import com.zyd.game.misc.room.runtime.RoomManager;
 import com.zyd.game.misc.room.core.GameHandler;
 import com.zyd.game.misc.room.core.RoomType;
 

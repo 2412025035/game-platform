@@ -1,4 +1,4 @@
-package com.zyd.game.gameserver.module.room.runtime;
+package com.zyd.game.misc.room.runtime;
 
 import java.util.ArrayList;
 import java.util.HashMap;

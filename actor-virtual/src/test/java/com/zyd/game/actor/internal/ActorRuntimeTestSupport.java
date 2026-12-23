@@ -205,6 +205,21 @@ final class ActorRuntimeTestSupport {
     }
 
     /**
+     * 把邮箱的"时间片开始时间"往前拨，模拟一片已经跑了很久（不真的睡）。
+     * <p>
+     * 用它测"结束补判"：不依赖看门狗 tick 恰好落在窗口内，也不需要等真实时间。
+     */
+    static void backdateSliceStart(Object mailbox, long elapsedMillis) {
+        try {
+            Field field = mailbox.getClass().getDeclaredField("sliceStartedAtMillis");
+            field.setAccessible(true);
+            field.setLong(mailbox, System.currentTimeMillis() - elapsedMillis);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("回拨 sliceStartedAtMillis 失败", e);
+        }
+    }
+
+    /**
      * 我做不可中断的毫秒级等待：测试线程被中断时继续等到超时点。
      * <p>
      * 语义要点：不吞掉中断标志（恢复后立刻 interrupt 回去），只是不让它提前结束等待 ——

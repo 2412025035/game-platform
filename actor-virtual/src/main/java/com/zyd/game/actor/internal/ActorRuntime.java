@@ -156,9 +156,16 @@ public class ActorRuntime implements AutoCloseable, ActorMailboxInventoryPort, A
      */
     private final AtomicBoolean dispatcherSubmitting = new AtomicBoolean(false);
     /**
-     * dispatcher 看门狗定时任务句柄。我留着句柄，关闭时才能取消它。
+     * dispatcher 自愈定时任务句柄。我留着句柄，关闭时才能取消它。
+     * <p>
+     * 它<b>只做自愈</b>：慢时间片告警已搬到进程级 ticker（见
+     * {@link ActorControlPlane#watchdogTicker()}），两者不再共用一个节拍。
      */
     private final Future<?> dispatcherWatchdogFuture;
+    /**
+     * 慢时间片告警在进程级 ticker 里的注销句柄。我留着它，关闭时才能把本 runtime 摘出去。
+     */
+    private final Runnable watchdogRegistration;
     /**
      * dispatcher 连续提交失败的计数（成功一次即清零）。我用它避免执行器不可用时高频自旋。
      */
@@ -280,11 +287,24 @@ public class ActorRuntime implements AutoCloseable, ActorMailboxInventoryPort, A
         this.observability = new ActorRuntimeObservability(this);
         ensureDispatcherRunning();
         this.dispatcherWatchdogFuture = ActorControlPlane.scheduler().scheduleWithFixedDelay(
-                this::watchDispatcherOnce,
+                this::ensureDispatcherRunning,
                 ActorRuntimeDefaults.DISPATCHER_WATCHDOG_MS,
                 ActorRuntimeDefaults.DISPATCHER_WATCHDOG_MS,
                 TimeUnit.MILLISECONDS
         );
+        // 告警单独登记到进程级 ticker：节拍独立于 runtime 数量，也不与回收扫描抢线程。
+        this.watchdogRegistration = ActorControlPlane.watchdogTicker().register(
+                new ActorControlPlane.WatchdogTarget() {
+                    @Override
+                    public boolean isAlive() {
+                        return active.get();
+                    }
+
+                    @Override
+                    public void warnSlowSlices() {
+                        observability.warnSlowSlices();
+                    }
+                });
         recycler.startIfNeeded();
     }
 
@@ -513,13 +533,14 @@ public class ActorRuntime implements AutoCloseable, ActorMailboxInventoryPort, A
     }
 
     /**
-     * dispatcher 看门狗主循环。我让它只做"探活 + 重启"，不参与调度决策。
+     * dispatcher 自愈。我让它只做"探活 + 重启"，不参与调度决策。
      * <p>
-     * 两件事：① dispatcher 异常退出后重新拉起；② 检查"执行时间超长的消息时间片"并告警
-     * （见 {@link ActorRuntimeDefaults#SLOW_SLICE_WARN_MS}）。
+     * 慢时间片告警<b>不在这里</b>：它由进程级 ticker 驱动（见
+     * {@link ActorControlPlane#watchdogTicker()}）。两者曾经共用这一个定时任务，
+     * 结果告警的 1 秒节拍被回收扫描或大量 runtime 的排队推迟，短窗口内的慢时间片就漏报了。
      * <p>
      * 异常路径：
-     * - 看门狗自身异常仅记录日志，循环继续，避免一次故障导致永久失护。
+     * - 自愈自身异常仅记录日志，循环继续，避免一次故障导致永久失护。
      */
     private void watchDispatcherOnce() {
         if (!active.get()) {
@@ -527,7 +548,6 @@ public class ActorRuntime implements AutoCloseable, ActorMailboxInventoryPort, A
         }
         try {
             ensureDispatcherRunning();
-            observability.warnSlowSlices();
         } catch (Throwable t) {
             ActorLog.defaultLog.error("<ActorRuntime> dispatcher watchdog failure", t);
         }
@@ -1221,6 +1241,8 @@ public class ActorRuntime implements AutoCloseable, ActorMailboxInventoryPort, A
             ActorLog.defaultLog.error("<ActorRuntime> mailbox run failure", t);
         } finally {
             runningSlices.remove(mailbox);
+            // 先补判再清开始时间：告警的第二个触发点是"时间片结束"，它不依赖看门狗的 tick 落点。
+            observability.onSliceFinished(mailbox, System.currentTimeMillis());
             mailbox.markSliceFinished();
             permits.release();
             mailbox.releaseTypePermit();
@@ -1362,6 +1384,8 @@ public class ActorRuntime implements AutoCloseable, ActorMailboxInventoryPort, A
         if (dispatcherWatchdogFuture != null) {
             dispatcherWatchdogFuture.cancel(true);
         }
+        // 从进程级告警 ticker 里摘出去：否则它会每 tick 都读到这个已关闭的 runtime。
+        watchdogRegistration.run();
         recycler.cancel();
         readyMailboxes.clear();
         overflowMailboxes.clear();

@@ -8,7 +8,7 @@ import com.zyd.game.engine.api.extension.request.pb.ListenCmdPbRequest;
 import com.zyd.game.engine.api.log.EngineLogger;
 import com.zyd.game.engine.api.session.Session;
 import com.zyd.game.gameserver.module.room.RoomRuntime;
-import com.zyd.game.gameserver.module.room.runtime.RoomManager;
+import com.zyd.game.misc.room.runtime.RoomManager;
 import com.zyd.game.gameserver.user.User;
 import com.zyd.game.misc.room.core.GameCommand;
 import com.zyd.game.misc.room.core.RoomResultConst;

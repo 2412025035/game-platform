@@ -21,9 +21,11 @@ import com.zyd.game.misc.mail.MailboxStore;
  * 收件人所在库由 {@code UserDbRouteTable} 决定（老区玩家仍落 {@code user_z<老区号>}）。
  *
  * <h2>为什么拒绝没有 {@code userId} 的旧方法</h2>
- * {@link MailboxStore#find(long)} 与 {@link MailboxStore#withdraw(long, long)} 没有分片键，
+ * 历史上 {@code find(MailId)} 与 {@code withdraw(MailId, nowMs)} 不带收件人，没有分片键，
  * 唯一能实现的方式是<b>广播扫全部库</b> —— 那既是性能灾难，也会把别的库里的同名 id 当成命中。
- * 所以这里<b>直接抛</b>并指明「必须传 userId」，不提供任何降级实现。
+ * 所以本类只实现带 {@code userId} 的 {@link MailboxStore#find(long, long)} 与
+ * {@link MailboxStore#withdraw(long, long, long)}，对旧签名<b>直接抛</b>并指明「必须传 userId」，
+ * 不提供任何降级实现。
  *
  * <h2>缓存</h2>
  * 目标标识 → {@link JdbcMailboxStore} 缓存一次，交给 {@link ShardedStore}：

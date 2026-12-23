@@ -85,6 +85,10 @@ interface State {
   settlement: { round: number; scoreDeltas: { seat: number; delta: number }[]; winnerSeat: number; summary: string } | null;
   /** 提示牌（3_3 回包），由牌桌高亮。 */
   hint: number[];
+  /** 匹配等待态（2_104 回执）：null = 没在匹配。 */
+  matching: { roomType: string; status: string; position: number } | null;
+  /** 最近一次匹配结果（2_103）：凑齐一桌后由服务端推来。 */
+  matchResult: { roomId: string; roomType: string; linkMode: string; route: string; userIds: number[] } | null;
 }
 
 const state = reactive<State>({
@@ -98,6 +102,8 @@ const state = reactive<State>({
   error: '',
   settlement: null,
   hint: [],
+  matching: null,
+  matchResult: null,
 });
 
 let connection: GameConnection | null = null;
@@ -178,6 +184,16 @@ export async function ready(): Promise<void> {
 
 export async function nextRound(): Promise<void> {
   await send(RoomCmd.NEXT_ROUND, { roomId: state.roomId });
+}
+
+/** 快速匹配：入队，等待 2_103 推送结果。 */
+export async function startMatch(roomType = 'doudizhu', rating = 0): Promise<void> {
+  await send(RoomCmd.MATCH, { roomType, rating });
+}
+
+/** 取消匹配（幂等）。 */
+export async function cancelMatch(roomType = 'doudizhu', ratingBucket = 0): Promise<void> {
+  await send(RoomCmd.MATCH_CANCEL, { roomType, ratingBucket });
 }
 
 export async function bid(score: number): Promise<void> {
@@ -268,6 +284,37 @@ async function onIncoming(cmd: string, payload: Uint8Array): Promise<void> {
       state.room = null;
       state.seats = [];
       state.ddz = null;
+      return;
+    }
+    case RoomCmd.MATCH: {
+      const resultConst = Number(message.resultConst ?? -1);
+      if (resultConst !== 0) {
+        state.error = `匹配失败(${resultConst}): ${String(message.resultMsg ?? '')}`;
+        state.matching = null;
+      }
+      return;
+    }
+    case RoomCmd.MATCH_CANCEL: {
+      state.matching = null;
+      return;
+    }
+    case RoomCmd.MATCH_ACK: {
+      state.matching = {
+        roomType: String(message.roomType ?? ''),
+        status: String(message.status ?? ''),
+        position: Number(message.position ?? 0),
+      };
+      return;
+    }
+    case RoomCmd.MATCH_RESULT: {
+      state.matching = null;
+      state.matchResult = {
+        roomId: String(message.roomId ?? ''),
+        roomType: String(message.roomType ?? ''),
+        linkMode: String(message.linkMode ?? ''),
+        route: String(message.route ?? ''),
+        userIds: ((message.userIds as number[] | undefined) ?? []).map(Number),
+      };
       return;
     }
     case RoomCmd.ERROR:

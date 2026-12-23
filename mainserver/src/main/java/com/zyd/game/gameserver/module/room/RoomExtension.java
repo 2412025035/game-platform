@@ -12,7 +12,7 @@ import com.zyd.game.engine.api.session.SessionCloseEvent;
 import com.zyd.game.gameserver.module.room.runtime.CountingGameHandler;
 import com.zyd.game.gameserver.module.room.runtime.RoomActorRuntime;
 import com.zyd.game.gameserver.module.room.runtime.RoomHost;
-import com.zyd.game.gameserver.module.room.runtime.RoomManager;
+import com.zyd.game.misc.room.runtime.RoomManager;
 import com.zyd.game.gameserver.user.User;
 import com.zyd.game.gameserver.user.UserService;
 
@@ -67,6 +67,10 @@ public final class RoomExtension extends Extension {
         manager.registerRoomType(RoomHost.debugRoomType());
         manager.registerGameHandler(new CountingGameHandler());
         RoomRuntime.install(manager);
+
+        // 跨服房间的下行投影（通道 C）转会话推送：必须在 peer 服务启动前登记。
+        PeerRoomPushOperation.register(() -> (cmd, message, target) ->
+                serverContext.sendCmdPbResponse(cmd, message, java.util.List.of(target)));
 
         listeners = new RoomCommandListeners(serverContext);
         engine.getExtensionManager().addListeners(listeners);

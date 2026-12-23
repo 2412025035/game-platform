@@ -7,13 +7,28 @@ import com.zyd.game.engine.api.ServerContext;
 import com.zyd.game.engine.api.extension.request.pb.ListenCmdPbRequest;
 import com.zyd.game.engine.api.log.EngineLogger;
 import com.zyd.game.engine.api.session.Session;
-import com.zyd.game.gameserver.module.room.runtime.RoomManager;
+import com.zyd.game.misc.room.runtime.RoomManager;
+import com.zyd.game.gameserver.crossserver.CrossServerRouterGateway;
+import com.zyd.game.gameserver.crossserver.CrossServerRouterRuntime;
 import com.zyd.game.gameserver.user.User;
 import com.zyd.game.misc.room.core.JoinResult;
 import com.zyd.game.misc.room.core.RoomResultConst;
 import com.zyd.game.protobuf.support.Message;
 import com.zyd.game.risk.CommandClass;
 import com.zyd.game.risk.CommandType;
+import com.zyd.game.rpc.match.MatchCalls;
+import com.zyd.game.rpc.match.MatchCancelCodec;
+import com.zyd.game.rpc.match.MatchCancelReply;
+import com.zyd.game.rpc.match.MatchCancelRequest;
+import com.zyd.game.rpc.match.MatchJoinCodec;
+import com.zyd.game.rpc.match.MatchJoinReply;
+import com.zyd.game.rpc.match.MatchJoinRequest;
+import com.zyd.game.rpc.match.RoomCalls;
+import com.zyd.game.rpc.match.RoomEnterCodec;
+import com.zyd.game.rpc.match.RoomEnterReply;
+import com.zyd.game.rpc.match.RoomEnterRequest;
+import com.zyd.game.rpc.peer.PeerCallReply;
+import com.zyd.game.rpc.peer.PeerStatus;
 
 /**
  * <b>通用房间的五条命令</b>（{@code 2_0}–{@code 2_4}，定义见
@@ -85,6 +100,12 @@ public final class RoomCommandListeners {
             return;
         }
         String roomId = requestMsg.getString("roomId");
+        if (manager.room(roomId) == null) {
+            // 本地没有这张桌子：它可能在跨服分片里（匹配凑桌后由跨服建房）。
+            if (enterCrossRoom(cmd, session, user, roomId)) {
+                return;
+            }
+        }
         try {
             manager.join(roomId, user.getId()).whenComplete((result, error) ->
                     onSession(cmd, session, () -> {
@@ -164,6 +185,112 @@ public final class RoomCommandListeners {
         } catch (IllegalStateException e) {
             send(cmd, busyMessage(), session);
         }
+    }
+
+    /**
+     * {@code 2_5} 快速匹配：把意图送到跨服匹配队列（{@code ddz-match}）。
+     *
+     * <p>凑桌结果由跨服在 {@code 2_103} 推送，本命令只回 {@code resultConst}。
+     * 跨服网关没启用（单机联调）时回 {@code ROOM_BUSY}，不假装入队。
+     */
+    @ListenCmdPbRequest(RoomPushLinks.CMD_MATCH)
+    public void handleMatch(String cmd, Message requestMsg, Session session) {
+        User user = requireLogin(cmd, session);
+        if (user == null) {
+            return;
+        }
+        int zoneId = user.getZone().getZoneId();
+        String roomType = requestMsg.getString("roomType");
+        int rating = requestMsg.getInt("rating");
+        CrossServerRouterGateway gateway = requireGateway(cmd, session, user);
+        if (gateway == null) {
+            return;
+        }
+        byte[] payload = new MatchJoinCodec().encodeRequest(new Object[] {new MatchJoinRequest(
+                matchRequestId(user, "join"), user.getId(), zoneId, roomType, rating,
+                System.currentTimeMillis())});
+        PeerCallReply reply = gateway.call(MatchCalls.PURPOSE, zoneId, MatchCalls.OPERATION_JOIN, payload);
+        if (reply.status() != PeerStatus.OK) {
+            onMatchFailure(cmd, session, user, reply);
+            return;
+        }
+        MatchJoinReply join = (MatchJoinReply) new MatchJoinCodec().decodeReply(reply.payload());
+        send(cmd, Message.create()
+                .putInt("resultConst", join.accepted() ? 0 : RoomResultConst.INTERNAL)
+                .putString("resultMsg", join.reason()), session);
+    }
+
+    /** {@code 2_6} 取消匹配（幂等：不在队列里也回成功）。 */
+    @ListenCmdPbRequest(RoomPushLinks.CMD_MATCH_CANCEL)
+    public void handleMatchCancel(String cmd, Message requestMsg, Session session) {
+        User user = requireLogin(cmd, session);
+        if (user == null) {
+            return;
+        }
+        int zoneId = user.getZone().getZoneId();
+        String roomType = requestMsg.getString("roomType");
+        int ratingBucket = requestMsg.getInt("ratingBucket");
+        CrossServerRouterGateway gateway = requireGateway(cmd, session, user);
+        if (gateway == null) {
+            return;
+        }
+        byte[] payload = new MatchCancelCodec().encodeRequest(new Object[] {new MatchCancelRequest(
+                matchRequestId(user, "cancel"), user.getId(), roomType, ratingBucket)});
+        PeerCallReply reply = gateway.call(MatchCalls.PURPOSE, zoneId, MatchCalls.OPERATION_CANCEL, payload);
+        if (reply.status() != PeerStatus.OK) {
+            onMatchFailure(cmd, session, user, reply);
+            return;
+        }
+        MatchCancelReply cancel = (MatchCancelReply) new MatchCancelCodec().decodeReply(reply.payload());
+        send(cmd, Message.create().putInt("resultConst", 0).putString("resultMsg", cancel.reason()), session);
+    }
+
+    /** 取跨服网关；未启用时已回包并返回 {@code null}。 */
+    private CrossServerRouterGateway requireGateway(String cmd, Session session, User user) {
+        CrossServerRouterGateway gateway = CrossServerRouterRuntime.current().orElse(null);
+        if (gateway == null) {
+            EngineLogger.defaultLog.warn("<RoomCommandListeners> 跨服网关未启用，匹配不可用 cmd={} userId={}",
+                    cmd, user.getId());
+            send(cmd, busyMessage(), session);
+        }
+        return gateway;
+    }
+
+    private void onMatchFailure(String cmd, Session session, User user, PeerCallReply reply) {
+        EngineLogger.defaultLog.warn("<RoomCommandListeners> 匹配调用失败 cmd={} userId={} status={} reason={}",
+                cmd, user.getId(), reply.status(), reply.reason());
+        send(cmd, Message.create().putInt("resultConst", RoomResultConst.ROOM_BUSY)
+                .putString("resultMsg", "匹配服务暂不可用"), session);
+    }
+
+    /** 幂等 id：同一用户同一动作在同一毫秒内可重投去重。 */
+    private static String matchRequestId(User user, String action) {
+        return "match:" + action + ":" + user.getId() + ":" + System.currentTimeMillis();
+    }
+
+    /**
+     * 本地没有这张桌子时，尝试进跨服房间。
+     *
+     * @return {@code true} = 已把请求交给跨服（并已回包）；{@code false} = 本地处理（跨服未启用）
+     */
+    private boolean enterCrossRoom(String cmd, Session session, User user, String roomId) {
+        CrossServerRouterGateway gateway = CrossServerRouterRuntime.current().orElse(null);
+        if (gateway == null) {
+            return false;
+        }
+        int zoneId = user.getZone().getZoneId();
+        byte[] payload = new RoomEnterCodec().encodeRequest(new Object[] {new RoomEnterRequest(
+                "room:enter:" + user.getId() + ":" + roomId, user.getId(), zoneId, roomId, "doudizhu")});
+        PeerCallReply reply = gateway.call(RoomCalls.PURPOSE, zoneId, RoomCalls.OPERATION_ENTER, payload);
+        if (reply.status() != PeerStatus.OK) {
+            onMatchFailure(cmd, session, user, reply);
+            return true;
+        }
+        RoomEnterReply enter = (RoomEnterReply) new RoomEnterCodec().decodeReply(reply.payload());
+        send(cmd, Message.create()
+                .putInt("resultConst", enter.joined() ? 0 : RoomResultConst.ROOM_NOT_FOUND)
+                .putString("resultMsg", enter.joined() ? "" : enter.resultCode()), session);
+        return true;
     }
 
     /** 会话断开：把玩家从房间侧标记离线（对局中会启动宽限计时）。 */

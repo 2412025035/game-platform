@@ -2,7 +2,7 @@ package com.zyd.game.gameserver.module.room;
 
 import java.util.Optional;
 
-import com.zyd.game.gameserver.module.room.runtime.RoomManager;
+import com.zyd.game.misc.room.runtime.RoomManager;
 
 /**
  * <b>房间运行时的进程级持有者</b>：启动期由 {@link RoomExtension} 装，关闭期拆。

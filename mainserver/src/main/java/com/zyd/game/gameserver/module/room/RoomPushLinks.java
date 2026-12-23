@@ -40,12 +40,20 @@ public final class RoomPushLinks implements RoomLinks {
     public static final String CMD_READY = "2_3";
     /** 再来一局投票上行。 */
     public static final String CMD_NEXT_ROUND = "2_4";
+    /** 快速匹配上行（跨服匹配队列）。 */
+    public static final String CMD_MATCH = "2_5";
+    /** 取消匹配上行。 */
+    public static final String CMD_MATCH_CANCEL = "2_6";
     /** 全量房间状态下行（推送）。 */
     public static final String CMD_STATE = "2_100";
     /** 本局结算下行（推送）。 */
     public static final String CMD_SETTLEMENT = "2_101";
     /** 房间解散下行（推送）。 */
     public static final String CMD_DISMISSED = "2_102";
+    /** 快速匹配结果下行（推送）。 */
+    public static final String CMD_MATCH_RESULT = "2_103";
+    /** 匹配确认 / 等待中下行（推送）。 */
+    public static final String CMD_MATCH_ACK = "2_104";
     /** 房间错误下行（推送）。 */
     public static final String CMD_ERROR = "2_200";
 

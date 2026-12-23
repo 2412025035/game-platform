@@ -197,8 +197,11 @@ public class ActorRuntimeMaintenanceTest {
         ActorRuntime runtime = ActorRuntimeTestSupport.newInMemoryRuntime(4, 8, 256, 64);
         try {
             String actorId = "obs-slow-slice:team:1";
+            // 消息体要比阈值多睡出一个"看门狗周期 + 余量"：告警只能在
+            // [阈值, 消息体结束) 这段窗口里被观察到，窗口若只剩 2s，
+            // 一次被推迟的 tick（整套用例共享只有 2 线程的控制面调度器）就会让标记永远写不上。
             runtime.submit(actorId, (ActorTask) () -> ActorRuntimeTestSupport.sleepMillisUninterruptibly(
-                    ActorRuntimeDefaults.SLOW_SLICE_WARN_MS + 2_000L));
+                    ActorRuntimeDefaults.SLOW_SLICE_WARN_MS + 3L * ActorRuntimeDefaults.DISPATCHER_WATCHDOG_MS));
             assertTrue("邮箱应已创建", ActorRuntimeTestSupport.waitUntil(
                     () -> ActorRuntimeTestSupport.mailboxMapOf(runtime).containsKey(actorId), 5L));
             Object mailbox = ActorRuntimeTestSupport.mailboxMapOf(runtime).get(actorId);
@@ -207,6 +210,30 @@ public class ActorRuntimeMaintenanceTest {
             assertTrue("执行超时的时间片必须被告警（限流标记 = 告警确实发出过）",
                     ActorRuntimeTestSupport.waitUntil(
                             () -> ActorRuntimeTestSupport.slowSliceWarnedAtMillisOf(mailbox) > 0L, 20L));
+        } finally {
+            ActorRuntimeTestSupport.shutdownQuietly(runtime);
+        }
+    }
+
+    @Test(timeout = 60_000L)
+    public void sliceFinishedAfterThresholdWarnsWithoutWaitingForTick() throws Exception {
+        ActorRuntime runtime = ActorRuntimeTestSupport.newInMemoryRuntime(4, 8, 256, 64);
+        try {
+            String actorId = "obs-slow-finish:team:1";
+            // 不睡：直接在时间片里把开始时间推回到阈值之前，模拟"这一片已经跑了很久"。
+            runtime.submit(actorId, (ActorTask) () -> {
+                Object mailbox = ActorRuntimeTestSupport.mailboxMapOf(runtime).get(actorId);
+                ActorRuntimeTestSupport.backdateSliceStart(mailbox,
+                        ActorRuntimeDefaults.SLOW_SLICE_WARN_MS + 1L);
+            });
+            assertTrue("邮箱应已创建", ActorRuntimeTestSupport.waitUntil(
+                    () -> ActorRuntimeTestSupport.mailboxMapOf(runtime).containsKey(actorId), 5L));
+            Object mailbox = ActorRuntimeTestSupport.mailboxMapOf(runtime).get(actorId);
+
+            // 结束补判是确定性的：不依赖看门狗 tick 恰好落在 [阈值, 结束) 窗口内。
+            assertTrue("时间片结束时已超阈值就必须告警（不依赖 tick 落点）",
+                    ActorRuntimeTestSupport.waitUntil(
+                            () -> ActorRuntimeTestSupport.slowSliceWarnedAtMillisOf(mailbox) > 0L, 5L));
         } finally {
             ActorRuntimeTestSupport.shutdownQuietly(runtime);
         }

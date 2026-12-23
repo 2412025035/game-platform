@@ -40,15 +40,18 @@ import com.zyd.game.protobuf.support.ProtobufMappingPool.ProtobufMappingType;
  */
 public class RoomProtoContractTest {
 
-    /** 上行：五条请求。 */
+    /** 上行：七条请求（含匹配入队 / 取消）。 */
     private static final List<String> EXPECTED_REQUEST_CMDS = List.of(
             RoomPushLinks.CMD_CREATE, RoomPushLinks.CMD_JOIN, RoomPushLinks.CMD_LEAVE,
-            RoomPushLinks.CMD_READY, RoomPushLinks.CMD_NEXT_ROUND);
+            RoomPushLinks.CMD_READY, RoomPushLinks.CMD_NEXT_ROUND,
+            RoomPushLinks.CMD_MATCH, RoomPushLinks.CMD_MATCH_CANCEL);
 
-    /** 下行：五条回包 + 四条推送（顺序即映射文件里的顺序）。 */
+    /** 下行：七条回包 + 六条推送（顺序即映射文件里的顺序）。 */
     private static final List<String> EXPECTED_RESPONSE_CMDS = List.of(
             RoomPushLinks.CMD_CREATE, RoomPushLinks.CMD_JOIN, RoomPushLinks.CMD_LEAVE,
             RoomPushLinks.CMD_READY, RoomPushLinks.CMD_NEXT_ROUND,
+            RoomPushLinks.CMD_MATCH, RoomPushLinks.CMD_MATCH_CANCEL,
+            RoomPushLinks.CMD_MATCH_RESULT, RoomPushLinks.CMD_MATCH_ACK,
             RoomPushLinks.CMD_STATE, RoomPushLinks.CMD_SETTLEMENT,
             RoomPushLinks.CMD_DISMISSED, RoomPushLinks.CMD_ERROR);
 
@@ -58,18 +61,22 @@ public class RoomProtoContractTest {
         Map<String, String> requests = entries(xml, "req");
         Map<String, String> responses = entries(xml, "resp");
 
-        assertEquals("映射表里的请求 cmd 必须正好是这五条", EXPECTED_REQUEST_CMDS,
+        assertEquals("映射表里的请求 cmd 必须正好是这七条", EXPECTED_REQUEST_CMDS,
                 new ArrayList<>(requests.keySet()));
-        assertEquals("映射表里的下行 cmd 必须正好是这九条", EXPECTED_RESPONSE_CMDS,
+        assertEquals("映射表里的下行 cmd 必须正好是这十三条", EXPECTED_RESPONSE_CMDS,
                 new ArrayList<>(responses.keySet()));
         assertEquals("CreateRoomReq", requests.get(RoomPushLinks.CMD_CREATE));
         assertEquals("JoinRoomReq", requests.get(RoomPushLinks.CMD_JOIN));
         assertEquals("LeaveRoomReq", requests.get(RoomPushLinks.CMD_LEAVE));
         assertEquals("ReadyReq", requests.get(RoomPushLinks.CMD_READY));
         assertEquals("NextRoundReq", requests.get(RoomPushLinks.CMD_NEXT_ROUND));
+        assertEquals("MatchReq", requests.get(RoomPushLinks.CMD_MATCH));
+        assertEquals("MatchCancelReq", requests.get(RoomPushLinks.CMD_MATCH_CANCEL));
         assertEquals("RoomStateNotify", responses.get(RoomPushLinks.CMD_STATE));
         assertEquals("SettlementNotify", responses.get(RoomPushLinks.CMD_SETTLEMENT));
         assertEquals("RoomDismissedNotify", responses.get(RoomPushLinks.CMD_DISMISSED));
+        assertEquals("MatchResultNotify", responses.get(RoomPushLinks.CMD_MATCH_RESULT));
+        assertEquals("MatchAckNotify", responses.get(RoomPushLinks.CMD_MATCH_ACK));
         assertEquals("RoomErrorNotify", responses.get(RoomPushLinks.CMD_ERROR));
     }
 
@@ -88,9 +95,12 @@ public class RoomProtoContractTest {
         assertTrue(ProtobufMappingPool.instance.isPush(RoomPushLinks.CMD_STATE));
         assertTrue(ProtobufMappingPool.instance.isPush(RoomPushLinks.CMD_SETTLEMENT));
         assertTrue(ProtobufMappingPool.instance.isPush(RoomPushLinks.CMD_DISMISSED));
+        assertTrue(ProtobufMappingPool.instance.isPush(RoomPushLinks.CMD_MATCH_RESULT));
+        assertTrue(ProtobufMappingPool.instance.isPush(RoomPushLinks.CMD_MATCH_ACK));
         assertTrue(ProtobufMappingPool.instance.isPush(RoomPushLinks.CMD_ERROR));
         assertFalse("建房回包不是推送", ProtobufMappingPool.instance.isPush(RoomPushLinks.CMD_CREATE));
         assertFalse("加入回包不是推送", ProtobufMappingPool.instance.isPush(RoomPushLinks.CMD_JOIN));
+        assertFalse("匹配上行回包不是推送", ProtobufMappingPool.instance.isPush(RoomPushLinks.CMD_MATCH));
         assertEquals("com.zyd.game.gameserver.module.room.RoomStateNotify",
                 ProtobufMappingPool.instance.getMsgClsName(ProtobufMappingType.RESPONSE,
                         RoomPushLinks.CMD_STATE));
@@ -115,6 +125,8 @@ public class RoomProtoContractTest {
         assertHasFields(file, "LeaveRoomReq", List.of("roomId"));
         assertHasFields(file, "ReadyReq", List.of("roomId"));
         assertHasFields(file, "NextRoundReq", List.of("roomId"));
+        assertHasFields(file, "MatchReq", List.of("roomType", "rating"));
+        assertHasFields(file, "MatchCancelReq", List.of("roomType", "ratingBucket"));
     }
 
     /** 回包与推送的字段名同样按名读写；漏一个字段客户端会恒为 0 而服务端日志一切正常。 */

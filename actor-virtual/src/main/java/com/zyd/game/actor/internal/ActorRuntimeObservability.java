@@ -202,20 +202,45 @@ public final class ActorRuntimeObservability {
         }
         long now = System.currentTimeMillis();
         for (ActorMailbox mailbox : running) {
-            long startedAt = mailbox.sliceStartedAtMillis();
-            if (startedAt <= 0L) {
-                continue;
-            }
-            long elapsed = now - startedAt;
-            if (elapsed < ActorRuntimeDefaults.SLOW_SLICE_WARN_MS) {
-                continue;
-            }
-            if (!mailbox.tryMarkSlowSliceWarned(now, ActorRuntimeDefaults.SLOW_SLICE_WARN_INTERVAL_MS)) {
-                continue;
-            }
-            ActorLog.defaultLog.warn(
-                    "<ActorRuntime> slice still running, possible blocking message body, actorId={}, elapsedMs={}",
-                    mailbox.actorId(), elapsed);
+            warnIfSlow(mailbox, now);
         }
+    }
+
+    /**
+     * 时间片<b>结束</b>时的补判：若这一片已经超过阈值，也告警一次。
+     * <p>
+     * <b>为什么需要第二个触发点</b>：看门狗每秒才看一次，而告警只在
+     * {@code [阈值, 时间片结束)} 这个窗口里能被观察到。窗口短于一次 tick 的抖动时，
+     * 告警就永远发不出来（表现为"偶发失败"，而不是代码错了）。
+     * 结束时补判把窗口上界从"下一次 tick"变成"确定会发生的结束点"。
+     * <p>
+     * 它<b>不能取代</b>看门狗：真正卡住不返回的消息体永远走不到这里，
+     * 那正是 {@link #warnSlowSlices()} 存在的主要理由。
+     * <p>
+     * 与看门狗共用同一份限流标记，所以同一次慢时间片最多告警一次。
+     *
+     * @param mailbox 刚结束的时间片的邮箱
+     * @param nowMillis 结束时刻
+     */
+    public void onSliceFinished(ActorMailbox mailbox, long nowMillis) {
+        warnIfSlow(mailbox, nowMillis);
+    }
+
+    /** 两个触发点共用的判定与限流：慢就告警，同一邮箱在限流间隔内只发一次。 */
+    private void warnIfSlow(ActorMailbox mailbox, long nowMillis) {
+        long startedAt = mailbox.sliceStartedAtMillis();
+        if (startedAt <= 0L) {
+            return;
+        }
+        long elapsed = nowMillis - startedAt;
+        if (elapsed < ActorRuntimeDefaults.SLOW_SLICE_WARN_MS) {
+            return;
+        }
+        if (!mailbox.tryMarkSlowSliceWarned(nowMillis, ActorRuntimeDefaults.SLOW_SLICE_WARN_INTERVAL_MS)) {
+            return;
+        }
+        ActorLog.defaultLog.warn(
+                "<ActorRuntime> slice still running, possible blocking message body, actorId={}, elapsedMs={}",
+                mailbox.actorId(), elapsed);
     }
 }
