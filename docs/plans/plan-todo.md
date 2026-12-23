@@ -3,7 +3,7 @@
 > **用途**：`docs/plans/todo/` 下仍在进行、只有草案、或仍在持续维护的规划文档一览（每份文档一行）。
 > **配套**：已完成项见 `docs/plans/plan-done.md`；完整状态与验收证据的原始登记表仍保留在 `docs/history/plan-status.md`。
 > **收口时**：把文档从 `docs/plans/todo/` 移到 `docs/plans/done/`，并在两份清单间搬动对应行。
-> **最后核对**：2026-12-22（收口可靠投递设计，移入 `plan-done.md`；新增外部集成测试配置与真库副作用治理计划）。
+> **最后核对**：2026-12-22（收口可靠投递设计，移入 `plan-done.md`；新增外部集成测试配置与真库副作用治理计划；新增客户端资源热更设计）。
 
 ## 一览
 
@@ -25,6 +25,7 @@
 | `docs/plans/todo/handoff-generic-item-exchange-2026-12-12.md` | 交接 | ⏸️ 按 2026-12-22 用户范围决策暂缓 | 内部同用户兑换实现保留但不接 GM/玩法；GM 发放（在线库存、离线邮件）满足当前需求。GM 扣减/删除不做，因无法保证原子性；仅在出现明确业务需求后重新评估 |
 | `docs/plans/todo/mail-delivery-broadcast_plan.md` | 实施计划 | 🚧 进行中 | 邮件链路收口：RPC 单发、全服邮件「全局模板 + 分区范围 + 玩家懒状态」、负数虚 `mailId` 协议兼容、发布窗口内停止旧写入并初始化 `user_mail_seq`。原位于 `.trae/documents/`，2026-12-18 迁入 |
 | `docs/plans/todo/platform-refactor-continuation_plan.md` | 继续计划 | 🚧 进行中 | 任务书主线的后续施工顺序：placement/排空边界、C02/S02 残留清理、T07 发行目录验收、T08。原位于 `.trae/documents/`，2026-12-18 迁入 |
+| `docs/plans/todo/client-asset-hot-update-plan-2026-12-22.md` | 设计 | 📝 设计定稿，未实施 | H5 客户端资源热更：外壳 + 多游戏应用、清单/CAS、灰度解析链（默认跟随账号灰度组，可独立覆盖）、大厅静默更新/牌桌提示、nginx 起步可切 CDN、GM app×group 发布页；分阶段 R0–R4 |
 | `docs/plans/todo/external-integration-test-configuration-cleanup-2026-12-22.md` | 盘点 + 整治计划 | 📝 待启动 | 盘点 GM / mainserver / crossserver / loginserver 等外部 DB、Redis 测试的配置入口和写入副作用；保留默认构建安全隔离，建立显式集成测试入口与真库清理验收标准 |
 
 ## 已被取代 / 仅作历史的设计
