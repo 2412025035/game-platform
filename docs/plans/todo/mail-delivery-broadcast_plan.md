@@ -1,5 +1,10 @@
 # 邮件链路收口、RPC 单发与全服模板实施计划
 
+> **实施进度**：2026-12-23 已完成真实 MySQL 5.7 DDL/迁移与并发发号验收（含旧结构迁移模拟、
+> `db/history/2026-12-23/10-mail-seq-init.sql`）及真实双分片验收（`DualShardMailRealDbTest` 3 条 +
+> mainserver 邮件测试包 31 条，证据 `platform-results/2026-12-23_mail-real-db/`）。
+> 剩余：GM HTTP→RPC→领取端到端、多节点路由、protoc 注释产物刷新。
+
 ## 一、已核对的现状
 
 `docs/plans/todo/mail-delivery-design-2026-11-27.md` 顶部“GM 接口与页面、proto/handler、数据库清单未完成”已过时。当前已有：

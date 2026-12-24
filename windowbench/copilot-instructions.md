@@ -30,7 +30,7 @@
 |---|---|---|
 | `src/main/java`、`src/test/java` | 源码。**11 个包每个都有 `package-info.java`**（定位 / 依赖方向 / 并发约定 / 边界），由 `PackageDocumentationTest` 守着 | javac |
 | `src/main/resources/windowbench/` | 打包进 jar 的 classpath 资源：`fleet.xml` 与两个内置场景 | `FleetConfig` / `ScenarioMain` |
-| `src/main/resources/windowbench/report/` | `report.html` 的内联资源：`report.css`、`report-app.js`、vendored `vue.global.prod.js`（Vue 3.5.13 全局构建）。`HtmlReport` 在渲染时整段内联，报告本身**不引用任何外部资源** | `HtmlReport` |
+| `src/main/resources/windowbench/report/` | `report.html` 的内联资源：`report.css`、`report-app.js`、vendored `vue.global.prod.js`（Vue 3.5.48 全局构建）。`HtmlReport` 在渲染时整段内联，报告本身**不引用任何外部资源** | `HtmlReport` |
 | `src/main/dist/`、`src/main/assembly/` | 发行包资产（启动脚本、`config/README.md`、assembly 描述）。由 `AssemblyDescriptorTest` 守住「描述里的目录必须真实存在」 | `mvn package`（profile 已移除，见 pom 顶部） |
 | `accounts/swpool.tsv` | 账号池样本（`--accountPool=` 固定号复用，配合 LRU 发放） | 手工运行时 |
 | `loads/required-jars.txt` | 必需 jar 清单（数据文件，换版本只改它） | `ClasspathAssembler` |

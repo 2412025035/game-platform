@@ -628,9 +628,22 @@ SELECT Env, SnapshotId, Bytes, Operator, CreatedAtMs FROM config_snapshot WHERE 
 `20-user_z.schema.sql`，补 `user_mail.ClaimCommandId`、`user_mail_seq`、`mail_broadcast_state`
 及广播模板表。初始化 `user_mail_seq` 时必须确认没有旧版 `MAX+1` 写入端仍在运行：
 新用户首次初始化为 `COALESCE(MAX(user_mail.MailId),0)+1`；对已有序号行只能核对并取
-`GREATEST(NextMailId, MAX(MailId)+1)`，**绝不允许调低**。
+`GREATEST(NextMailId, MAX(MailId)+1)`，**绝不允许调低**。已有库的序号初始化/校正脚本：
+`db/history/2026-12-23/10-mail-seq-init.sql`（按 `user_z*` 逐库执行，幂等，只前进）。
 新旧写入端混用会增加主键冲突与重复领取风险；RPC 入站与 GM/mainserver 需同批发布。
-尚未完成真实 MySQL 5.7 迁移、双分片与多 JVM 端到端验收，不能把上述约束视为已验证。
+
+**2026-12-23 真实 MySQL 5.7.44 验收**：`13-platform_gm.schema.sql`（`platform_gm`）与
+`20-user_z.schema.sql`（`user_z18`）各连续执行两遍均退出码 0；模拟旧结构（无
+`ClaimCommandId`/`SourceCommandId`/新表）执行 schema 后自动补列建表（16 列，旧行
+`ClaimCommandId` 为 NULL 走回退），再执行 `10-mail-seq-init.sql` 得到
+`MAX(MailId)+1`，重跑时已有序号行的更高值保持不变、偏低值被抬到 `MAX+1`，校验 SQL 0 行。
+并发发号 `MailIdsTest` 4 条（8 线程 × 10 次 80 个唯一号、删除最高邮件不回退、首次从
+`MAX+1` 起步、已有序号不被调低）与邮件模块真库启用模式 43 条 0 失败（顺带修正保留清理
+扫描按接口约定改为 `MailId` 升序）。**双分片**：`DualShardMailRealDbTest` 3 条用两个真实
+分片库（`platform_test_mail_shard_a/b`）+ `ZoneUserShardRouter` 验证普通邮件投递/发号/领取
+只落收件人分片、广播懒状态只在操作者分片建行、广播领取物品与命令只落本人分片；mainserver
+邮件测试包 31 条 0 失败。证据：`platform-results/2026-12-23_mail-real-db/`。
+多 JVM 与 GM HTTP→RPC→领取端到端仍未验收。
 
 `mainserver` 侧**另外要求物品写服务可用**（`-Dcom.zyd.game.itemStoreConfigPath` + JSONL 配置）——
 领取要发物品，缺它邮箱装配不上（启动日志写原因，三条命令回 `status=mailDisabled`）。

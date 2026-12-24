@@ -9,8 +9,8 @@ package com.zyd.game.gameserver.constant;
  *   <li>用户退出，并且 <code>autoRemoveWhileLogout</code> 为 <code>true</code>，按属性类型申明顺序倒序移除；
  *       此时如果属性对象实现了 <code>UserLogoutListerner</code> 接口，将调用其 <code>onUserLogout</code> 方法；
  *       此时如果属性对象实现了 <code>AutoCloseable</code> 接口，将调用其 <code>close</code> 方法；</li>
- *   <li>用户对象被调用 <code>finalize</code> 方法时，按属性类型申明顺序倒序移除；
- *       此时如果属性对象实现了 <code>AutoCloseable</code> 接口，将调用其 <code>close</code> 方法。</li>
+ *   <li>用户对象被 GC 回收时（Cleaner 兜底），按属性类型申明顺序倒序关闭仍存在的
+ *       <code>AutoCloseable</code> 属性；不保证执行、也不保证及时。</li>
  * </ul>
  */
 public enum UserPropKey {

@@ -138,6 +138,8 @@ public class RoomProtoContractTest {
         assertHasFields(file, "LeaveRoomResp", List.of("resultConst", "resultMsg"));
         assertHasFields(file, "ReadyResp", List.of("resultConst", "resultMsg"));
         assertHasFields(file, "NextRoundResp", List.of("resultConst"));
+        assertHasFields(file, "MatchResultNotify",
+                List.of("roomId", "roomType", "linkMode", "route", "userIds"));
         assertHasFields(file, "RoomStateNotify", List.of("room", "seats", "gameView"));
         assertHasFields(file, "RoomInfo", List.of("roomId", "roomType", "gameType", "phase", "round",
                 "stateVersion", "deadlineMs", "maxSeats"));

@@ -385,6 +385,15 @@ export const api = {
       + "/shards/" + encodeURIComponent(groupIndex) + "/switchover",
     { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) },
   ),
+  // 客户端资源发布（默认关闭：gm.asset-release.enabled=false 时这些路径 404）。
+  // 只改「组 → buildId」指针，不搬资源：回滚就是把组指回旧版本。
+  assetReleaseMatrix: () => request("/api/gm/asset-release/matrix"),
+  assetReleaseJournal: (limit = 50) => request("/api/gm/asset-release/journal?limit=" + limit),
+  promoteAssetRelease: (body) => request("/api/gm/asset-release/promote", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  }),
 };
 
 /** 把 ApiError 压成一句给 el-alert 的话。 */

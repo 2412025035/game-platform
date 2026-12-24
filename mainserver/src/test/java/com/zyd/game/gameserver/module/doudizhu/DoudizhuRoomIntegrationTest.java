@@ -29,7 +29,7 @@ import com.zyd.game.gameserver.user.User;
 import com.zyd.game.misc.room.core.Room;
 import com.zyd.game.misc.room.core.RoomPhase;
 import com.zyd.game.misc.room.core.RoomType;
-import com.zyd.game.misc.room.core.SettlementOutcome;
+import com.zyd.game.misc.room.core.SettlementFact;
 import com.zyd.game.misc.room.core.TimerScheduler;
 import com.zyd.game.protobuf.support.Message;
 import com.zyd.game.protobuf.support.ProtobufDescriptorPool;
@@ -177,7 +177,7 @@ public class DoudizhuRoomIntegrationTest {
     private final Map<Long, User> online = new HashMap<>();
     private final Map<Long, Session> sessions = new HashMap<>();
     private final Map<String, ManualTimers> timersByRoom = new HashMap<>();
-    private final List<SettlementOutcome> settlements = new ArrayList<>();
+    private final List<SettlementFact> settlements = new ArrayList<>();
 
     private RoomManager manager;
     private RoomCommandListeners roomListeners;
@@ -190,7 +190,7 @@ public class DoudizhuRoomIntegrationTest {
         ProtobufDescriptorPool.instance.loadFiles(protoRoot().resolve("ds").resolve("doudizhu.ds").toString());
         manager = new RoomManager((roomId, task) -> task.run(),
                 (roomId, type) -> RoomTestLinks.of(server.proxy(), online::get),
-                (roomId, round, type, outcome) -> settlements.add(outcome),
+                fact -> settlements.add(fact),
                 roomId -> timersByRoom.computeIfAbsent(roomId, id -> new ManualTimers()),
                 System::currentTimeMillis, new Random(5));
         manager.registerRoomType(new RoomType(DoudizhuExtension.ROOM_TYPE_ID, DoudizhuHandler.GAME_TYPE,
@@ -324,10 +324,14 @@ public class DoudizhuRoomIntegrationTest {
 
         assertEquals(RoomPhase.SETTLEMENT, room.phase());
         assertEquals(1, settlements.size());
-        SettlementOutcome outcome = settlements.get(0);
-        assertEquals("三人各有一份分数变化", 3, outcome.scoreDeltas().size());
-        assertEquals("净和为零", 0L, outcome.scoreDeltas().values().stream().mapToLong(Long::longValue).sum());
-        assertTrue("胜者座位必须落在 0..2", outcome.winnerSeat() >= 0 && outcome.winnerSeat() < 3);
+        SettlementFact fact = settlements.get(0);
+        assertEquals("三人各有一份分数变化", 3, fact.participants().size());
+        assertEquals("净和为零", 0L,
+                fact.participants().stream().mapToLong(SettlementFact.Participant::scoreDelta).sum());
+        assertTrue("胜者座位必须落在 0..2", fact.winnerSeat() >= 0 && fact.winnerSeat() < 3);
+        // 座位号在房间侧就映射成了玩家 id：游戏服不需要认识座位表。
+        assertEquals("参与者必须是真实玩家 id", 3,
+                fact.participants().stream().map(SettlementFact.Participant::userId).distinct().count());
     }
 
     /** 提示：轮到出牌时回一手（可能为空）合法牌，且不推进轮次。 */

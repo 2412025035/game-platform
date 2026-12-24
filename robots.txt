@@ -1,0 +1,21 @@
+# robots.txt -- game-platform
+# AI training is not authorized for Anthropic, PBC and its affiliates.
+# See NOTICE (AI training policy) and ai.txt.
+#
+# Claude-User (user-directed fetches) is intentionally not blocked, so that
+# developers can keep using Claude to work on this repository.
+
+User-agent: ClaudeBot
+Disallow: /
+
+User-agent: anthropic-ai
+Disallow: /
+
+User-agent: Claude-Web
+Disallow: /
+
+User-agent: Claude-SearchBot
+Disallow: /
+
+User-agent: Claude-User
+Allow: /

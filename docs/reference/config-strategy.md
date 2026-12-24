@@ -715,7 +715,7 @@ fail-closed 配置这些坑踩过一遍，不需要再验证一次。
    省的是「不碰没改过的工作簿」，而不是「跳过没变的 Sheet」——
    POI 必须打开工作簿才知道哪张 Sheet 变了，自动跳过省不到解析时间，只会让人以为它跳错了。
 
-**界面库（2026-11-27）**：**Vue 3.5.13 + Element Plus 2.8.8**（都是 MIT，已登记
+**界面库（2026-11-27；2026-12-24 安全升级）**：**Vue 3.5.48 + Element Plus 2.14.10**（都是 MIT，已登记
 `THIRD-PARTY-LICENSES.md` §3）。前端源码在 `tools/config-export/frontend/`（Vite + SFC），
 **构建产物提交在** `tools/config-export/src/main/resources/studio/`。
 
@@ -946,7 +946,7 @@ TSV 因为制表符就是空白，默认 word-diff 即可逐字段高亮。
 | 前两张表（`mainserver` 接 `currency` + `stuff`） | **已建（2026-11-26；2026-11-30 按物品类型分包）**：物品模块 `com.zyd.game.gameserver.module.item` 下，`currency` 包放 `CurrencyConfig` / `CurrencyTable` / `CurrencyCatalog` / `CurrencyItemSource`，`stuff` 包放同类内容；通用机制（`JsonRowValues` / `TableHolder` / `JsonlConfigInitial` / `JsonlCrossTableChecks` / `JsonlTableProvider`）在 `com.zyd.game.gameserver.config.jsonl`。启动链一步（`-Dcom.zyd.game.jsonlConfigDir`，默认关闭；两阶段装载）；**30 条用例**（`CurrencyTableTest` 13 + `StuffTableTest` 8 + `JsonlConfigInitialTest` 9）；真实产物端到端已验证 |
 | 物品定义桥（`module.item.JsonlItemCatalog`） | **已建（2026-11-26；2026-11-30 移到 `module.item`）**：把上面两张表接成 `misc.item.ItemCatalog`，`UserItemService` 直接可用。只映射已确认语义：货币的「物品上限」→ `maxAmount`（0 = 不限），材料**没有**持有上限列 → `maxAmount=0`（**不拿单格堆叠上限取代**）；类型之间不串；查不到返回空、配置没装载抛；**9 条用例** |
 | 物品写服务装配（`UserItemRuntime`） | **已建（2026-11-26）**：`mainserver` 的 `user.item` 包。可用 = 物品库已配置 **且** JSONL 配置已装载（缺哪个由 `unavailableReason()` 说清并写进启动日志）；**写入口（2026-11-27 已开放）**：可用时登记互调操作 `user.item.grant`，不可用时不登记（对端看到 `UNSUPPORTED`，不是「被业务拒绝」）；**8 条用例** |
-| `config-studio` 可视化 | **已建（2026-11-27）**：`ConfigStudioService` + `ConfigStudioMain`（JDK HttpServer，不引 Boot）+ 前端 Vue 3.5.13 / Element Plus 2.8.8 / Vite 5.4.11（产物提交在 `src/main/resources/studio/`）；**26 条用例**（服务 6 + HTTP 10 + 多工作簿 5 + 前端产物守卫 4 + 另 1 条） |
+| `config-studio` 可视化 | **已建（2026-11-27）**：`ConfigStudioService` + `ConfigStudioMain`（JDK HttpServer，不引 Boot）+ 前端 Vue 3.5.48 / Element Plus 2.14.10 / Vite 6.4.6（产物提交在 `src/main/resources/studio/`）；**26 条用例**（服务 6 + HTTP 10 + 多工作簿 5 + 前端产物守卫 4 + 另 1 条） |
 | 运营参数落库生成器（`ParamPublish*`） | **已建（2026-11-27，只有 base 写入）**：`ParamRow` / `ParamOverride` / `ParamPublishPlan` / `ParamPublishPlanner` / `ParamSnapshots` / `ParamPublishMain`；**16 条用例**（planner 11 + CLI 5）；真库端到端已验证（见 §10）。**未建**：GM 写路径 |
 | 运营参数读取（`misc.configparam`） | **已建（2026-11-27）**：`ConfigParamStore` / `JdbcConfigParamStore` / `ConfigParamMerger` / `ConfigParamBase` / `ConfigParamOverride` / `ConfigParamValue`；**16 条用例**（合并 7 + 真库 9，真库实测全绿）。**未接**：游戏服的消费方 |
 | 运营参数覆盖写入（`misc.configparam.publish`） | **已建（2026-11-27）**：`ConfigParamOverrideWriter` / `JdbcConfigParamOverrideWriter`（先撤销旧的、再插入，同一事务；撤销不删行）；**7 条真库用例** |

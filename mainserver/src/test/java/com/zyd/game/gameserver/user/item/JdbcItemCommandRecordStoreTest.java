@@ -11,6 +11,7 @@ import org.junit.Before;
 import org.junit.BeforeClass;
 import org.junit.Test;
 
+import com.zyd.game.gameserver.db.shard.SingleUserShardRouter;
 import com.zyd.game.jdbc.Jdbc;
 
 /**
@@ -86,6 +87,17 @@ public class JdbcItemCommandRecordStoreTest {
             assertTrue(e.getMessage(), e.getMessage().contains("两次"));
         }
         assertEquals("原记录不能被覆盖", "d1", store.find(1L, "c1").orElseThrow().payloadDigest());
+    }
+
+    @Test
+    public void 命令日志落库保留操作员与原因() {
+        new CommandJournalSink(new SingleUserShardRouter(jdbc, "item.user_item_command"))
+                .write(List.of(new CommandRow("c-log", 1L, "d-log", "SUCCESS", 2L,
+                        "admin", "MAIL_CLAIM")));
+
+        ItemCommandRecordStore.Record found = store.find(1L, "c-log").orElseThrow();
+        assertEquals("admin", found.operator());
+        assertEquals("MAIL_CLAIM", found.reason());
     }
 
     @Test

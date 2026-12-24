@@ -31,7 +31,7 @@ import com.zyd.game.misc.room.core.Room;
 import com.zyd.game.misc.room.core.RoomPhase;
 import com.zyd.game.misc.room.core.RoomResultConst;
 import com.zyd.game.misc.room.core.RoomType;
-import com.zyd.game.misc.room.core.SettlementOutcome;
+import com.zyd.game.misc.room.core.SettlementFact;
 import com.zyd.game.misc.room.core.TimerScheduler;
 import com.zyd.game.protobuf.support.Message;
 
@@ -163,7 +163,7 @@ public class RoomLifecycleIntegrationTest {
     private final Map<Long, User> online = new HashMap<>();
     private final Map<Long, Session> sessions = new HashMap<>();
     private final Map<String, ManualTimers> timersByRoom = new HashMap<>();
-    private final List<SettlementOutcome> settlements = new ArrayList<>();
+    private final List<SettlementFact> settlements = new ArrayList<>();
 
     private RoomManager manager;
     private RoomCommandListeners listeners;
@@ -172,7 +172,7 @@ public class RoomLifecycleIntegrationTest {
     public void setUp() {
         manager = new RoomManager((roomId, task) -> task.run(),
                 (roomId, type) -> new RoomPushLinks(server.proxy(), online::get),
-                (roomId, round, type, outcome) -> settlements.add(outcome),
+                fact -> settlements.add(fact),
                 roomId -> timersByRoom.computeIfAbsent(roomId, id -> new ManualTimers()), System::currentTimeMillis, new Random(3));
         RoomType type = RoomHost.debugRoomType();
         manager.registerRoomType(type);

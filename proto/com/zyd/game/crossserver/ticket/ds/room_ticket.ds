@@ -1,0 +1,15 @@
+
+õ
+room_ticket.protocom.zyd.game.crossserver.ticket"¶
+
+RoomTicket
+userId (RuserId
+roomId (	RroomId
+
+leaseEpoch (R
+leaseEpoch
+
+expireAtMs (R
+expireAtMs
+nonce (	Rnonce"
+ratingDigest (	RratingDigestbproto3

@@ -17,6 +17,7 @@ import com.zyd.game.misc.room.core.Room;
 import com.zyd.game.misc.room.core.RoomLinks;
 import com.zyd.game.misc.room.core.RoomResultConst;
 import com.zyd.game.misc.room.core.RoomType;
+import com.zyd.game.misc.room.core.SettlementFact;
 import com.zyd.game.misc.room.core.SettlementOutcome;
 import com.zyd.game.misc.room.core.TimerScheduler;
 
@@ -47,10 +48,15 @@ public final class RoomManager {
         RoomLinks create(String roomId, RoomType roomType);
     }
 
-    /** 结算端口：房间结算后落库（必须幂等，见设计 §8）。 */
+    /**
+     * 结算端口：房间结算后产出事实（必须幂等，见设计 §8）。
+     *
+     * <p>端口拿到的是已经展开到玩家的 {@link SettlementFact}：座位号在房间侧就映射成了
+     * {@code userId}，接收方（游戏服）不需要认识房间的座位表。
+     */
     @FunctionalInterface
     public interface SettlementPort {
-        void settled(String roomId, int round, RoomType roomType, SettlementOutcome outcome);
+        void settled(SettlementFact fact);
     }
 
     private final RoomExecutor executor;
@@ -382,10 +388,22 @@ public final class RoomManager {
         public void publishSettlement(Room room, SettlementOutcome outcome) {
             // 先落库再下发：落库失败也要下发（端口负责幂等与对账，见设计 §8）。
             try {
-                settlementPort.settled(roomId, room.round(), roomType, outcome);
+                settlementPort.settled(SettlementFact.of(roomId, roomType.typeId(), room.round(),
+                        seatUsers(room), outcome));
             } finally {
                 delegate.publishSettlement(room, outcome);
             }
+        }
+
+        /** 在座座位 → 玩家 id；离线的座位也在里面（结算按座位，不按在线状态）。 */
+        private static Map<Integer, Long> seatUsers(Room room) {
+            Map<Integer, Long> seats = new HashMap<>();
+            for (com.zyd.game.misc.room.core.Seat seat : room.seats()) {
+                if (seat.seated()) {
+                    seats.put(seat.index(), seat.userId());
+                }
+            }
+            return seats;
         }
 
         @Override

@@ -23,7 +23,7 @@
 
 ## 十、Netty：为什么不用 `netty-all`（升级前必读）
 
-**现状**：engine 用 **显式模块** `4.2.20.Final`（`<netty.version>` 属性集中一处），
+**现状**：engine 用 **显式模块** `4.2.22.Final`（`<netty.version>` 属性集中一处），
 清单由代码里实际用到的 `io.netty.*` 导入反推：
 `netty-common / netty-buffer / netty-transport / netty-codec-base / netty-codec-http / netty-handler`
 \+ `netty-transport-native-epoll`（**必须带 `<classifier>linux-x86_64</classifier>`**）。

@@ -32,7 +32,8 @@ import com.zyd.game.rpc.match.RoomEnterRequest;
  * <p><b>推送回源</b>：{@link CrossRoomLinks} 经通道 C 通知玩家所属游戏服；离线时丢推送，
  * 重连由进房重放全量状态恢复。
  *
- * <p><b>结算落库</b>：P2 只记日志；回源与幂等落库在 P3（{@code SettlementFact}）。
+ * <p><b>结算落库</b>：{@link SettlementForwardingPort} 把结算事实按座位回源到各玩家所属游戏服，
+ * 由游戏服按 {@code (roundId, userId)} 幂等入账（P3）。跨服自身不写玩家库。
  */
 final class DdzRoomUnit implements WarZoneUnit {
 
@@ -47,10 +48,6 @@ final class DdzRoomUnit implements WarZoneUnit {
 
     private static final RoomEnterCodec ENTER_CODEC = new RoomEnterCodec();
 
-    /** P2 的结算端口：只记录；回源与幂等落库在 P3（{@code SettlementFact}）。 */
-    private static final RoomManager.SettlementPort LOGGING_SETTLEMENT = (roomId, round, type, outcome) -> {
-    };
-
     private final RoomManager manager;
 
     /** userId → 所在区服：推送寻址与离线通知用。 */
@@ -60,25 +57,32 @@ final class DdzRoomUnit implements WarZoneUnit {
 
     /** 生产装配：房间任务投回本 purpose 的分片 Actor。 */
     DdzRoomUnit(CrossActorDispatcher dispatcher, GameServerGateway gateway, RandomGenerator random) {
+        this(dispatcher, gateway, random, new com.zyd.game.rpc.warzone.publish.Slf4jLogSink());
+    }
+
+    /** 生产装配（可注入日志出口，用例断言回源日志用）。 */
+    DdzRoomUnit(CrossActorDispatcher dispatcher, GameServerGateway gateway, RandomGenerator random,
+                com.zyd.game.base.util.LogSink logSink) {
         this.manager = new RoomManager(
                 executorOf(dispatcher),
                 (roomId, type) -> new CrossRoomLinks(gateway, zoneOfUser),
-                LOGGING_SETTLEMENT,
+                // 读 fenced 字段而不是捕获构造时的值：Fence 是运行期发生的。
+                new SettlementForwardingPort(gateway, zoneOfUser, () -> fenced, logSink),
                 timers(dispatcher),
                 System::currentTimeMillis,
                 random);
     }
 
     /**
-     * 可注入装配：执行器 / 推送出口 / 计时器由调用方给。
+     * 可注入装配：执行器 / 推送出口 / 结算端口 / 计时器由调用方给。
      *
      * <p>用例用它注入同步执行器与记录型出口，断言不依赖 actor 运行时与协议描述符池；
      * 生产路径见 {@link #DdzRoomUnit(CrossActorDispatcher, GameServerGateway, RandomGenerator)}。
      */
     DdzRoomUnit(RoomManager.RoomExecutor executor, RoomManager.LinksFactory linksFactory,
-                TimerScheduler.Factory timers, RandomGenerator random) {
+                RoomManager.SettlementPort settlementPort, TimerScheduler.Factory timers, RandomGenerator random) {
         this.manager = new RoomManager(
-                executor, linksFactory, LOGGING_SETTLEMENT, timers, System::currentTimeMillis, random);
+                executor, linksFactory, settlementPort, timers, System::currentTimeMillis, random);
     }
 
     /** 把「按 roomId 串行投递」接到分片 Actor。 */

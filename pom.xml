@@ -62,10 +62,9 @@
       <licenses> 段写在父 pom 一处即可：Maven 继承给全部子模块（7 个模块的有效 pom
       都带同一条声明，改一处、不会漂移）。
       **许可范围只有 game-platform/ 这个目录**：LICENSE 是 AGPL-3.0 全文，NOTICE 是归属声明
-      （含 KCP 的 MIT 声明），COMMERCIAL-LICENSE.md 说明什么情况要付费，
+      （含 KCP 的 MIT 声明与 AI 训练声明），COMMERCIAL-LICENSE.md 说明什么情况要付费，
       CLA.md 是贡献者协议，THIRD-PARTY-LICENSES.md 登记以源码形式纳入的第三方代码。
-      仓库根下其它目录（server/ 等）是为参考而放入的第三方代码，版权归各自作者，
-      **不在本许可范围内** —— 所以这些文件都放在 game-platform/ 而不是仓库根。
+      本仓库根目录就是 game-platform/；历史上参考用的第三方目录（server/ 等）已不在仓库中。
     -->
     <licenses>
         <license>
@@ -213,7 +212,8 @@
           Netty 版本集中一处。升级前必读下面 netty-transport-native-epoll 处的注释：
           4.1.70 起 netty-all 是空壳，直接改 netty-all 的版本号会让 classpath 上一个 Netty 类都没有。
         -->
-        <netty.version>4.2.20.Final</netty.version>
+        <!-- 2026-12-24：4.2.20 → 4.2.22.Final，与 Spring Boot 4.2.1 治理的版本对齐。 -->
+        <netty.version>4.2.22.Final</netty.version>
         <!--
           epoll 原生库的 classifier。**不能省**：原生库不在 classpath 时 Epoll.isAvailable()
           只是静默返回 false，引擎悄悄退回 NIO —— 功能都对，生产吞吐与连接数变差，不报错。
@@ -297,7 +297,8 @@
         <jedis.version>5.2.0</jedis.version>
         <!--
           gRPC 版本集中一处（RPC02 实验后的可行组合，见任务书 §10.6.1）：
-          **gRPC 1.84.1 + protobuf 4.36.2 + netty 4.2.20**（2026-12-01 DEP02 第八组）。
+          **gRPC 1.84.1 + protobuf 4.36.2 + netty 4.2.22**（2026-12-01 DEP02 第八组；
+          2026-12-24 随 Spring Boot 4.2.1 对齐，netty 由 4.2.20 升到 4.2.22.Final）。
 
           为什么不是更低的版本：gRPC ≤ 1.34 的 `GrpcHttp2HeadersUtils`（继承 netty 的
           `AbstractHttp2Headers`）没有实现 `iterator()`，而 netty 的
@@ -327,15 +328,15 @@
 
         <!--
           Micrometer（指标门面）+ Prometheus registry 版本（2026-12-17 接入）。
-          **必须与 Spring Boot 4.2.0 治理的 1.18.0 对齐**：gm / loginserver / paymentserver
+          **必须与 Spring Boot 4.2.1 治理的 1.18.1 对齐**：gm / loginserver / paymentserver
           走 Boot 父 pom，主服走本父 pom；两边各用一套 Micrometer 会让同一仓库的
-          指标语义与传递依赖分叉。1.18.0 的 core/commons/observation 已在本机仓库，
-          registry 1.18.0 会连带 prometheus-metrics 1.10.0（首次构建需能访问 nexus）。
+          指标语义与传递依赖分叉。1.18.1 的 core/commons/observation 已在本机仓库，
+          registry 1.18.1 会连带 prometheus-metrics 1.10.0（首次构建需能访问 nexus）。
           许可证：Apache-2.0（Prometheus client_java 同为 Apache-2.0），与 AGPL-3.0
           + 商业双许可兼容；新增后须按 THIRD-PARTY-LICENSES.md §5 重新生成清单。
-          不要为了用旧的离线缓存改成 1.11.4：那会与 Boot 4.2 的 1.18.0 形成两套版本。
+          不要为了用旧的离线缓存改成 1.11.4：那会与 Boot 4.2 的 1.18.1 形成两套版本。
         -->
-        <micrometer.version>1.18.0</micrometer.version>
+        <micrometer.version>1.18.1</micrometer.version>
     </properties>
 
     <!--
@@ -518,7 +519,7 @@
 
             <!--
               Micrometer BOM：只统一版本，不引入依赖。主服显式声明 micrometer-core 与
-              micrometer-registry-prometheus；gm/loginserver/paymentserver 由 Boot 4.2.0
+              micrometer-registry-prometheus；gm/loginserver/paymentserver 由 Boot 4.2.1
               治理到同一版本（见 properties 的 micrometer.version 说明）。
             -->
             <dependency>
@@ -568,15 +569,44 @@
             -->
 
             <!--
-              **commons-lang3 已于 2026-11-30 移除（零消费方）**：DEP01 核查发现全仓
-              `src/main` 与 `src/test` 都没有 `org.apache.commons.lang3.*` 的 import ——
-              `base-util` 的 `Strings` 只是**按 commons-lang3 的语义自己实现**（注释里提到
-              它，但代码不依赖它），此前管理这个版本是「外部 utils 传递进来」的遗留。
-              留一条**没有消费方的版本声明**的坏处是：它会让下一个人以为存在这个依赖，
-              并且升级时会为一个不存在的调用点做兼容性评估。
-              重启条件：真有模块需要它时，按「新增依赖必须声明 `<licenses>`」重新引入
-              （commons-lang3 是 Apache-2.0，合规上没问题）。
+              **commons-lang3（2026-12-24 为安全修复重新纳管）**：
+              2026-11-30 曾因「全仓自有代码零消费方」移除；但 POI 5.4.1 → commons-compress 1.27.1
+              仍会把它传递带入 tools/config-export，解析到 3.16.0，命中
+              GHSA-j288-q9x7-2f5v / CVE-2025-48924（长输入导致无界递归，MODERATE，修复于 3.18.0）。
+              这里钉 3.22.0（Apache-2.0，与 3.x 向后兼容），只压传递版本；
+              自有代码仍然不直接 import，不要在业务代码里新增对它的调用。
             -->
+            <dependency>
+                <groupId>org.apache.commons</groupId>
+                <artifactId>commons-lang3</artifactId>
+                <version>3.22.0</version>
+            </dependency>
+
+            <!--
+              org.json:json：jedis 5.2.0 传递带入 20240303，命中
+              GHSA-ghc9-756g-vrcv / CVE-2026-59171（数字串解析无界资源消耗 DoS，修复于 20260719）。
+              钉 20260719（与三个 Boot 模块经 jedis 8.0.2 解析到的版本一致，避免同一仓库两套版本）。
+            -->
+            <dependency>
+                <groupId>org.json</groupId>
+                <artifactId>json</artifactId>
+                <version>20260719</version>
+            </dependency>
+
+            <!--
+              guava：grpc-api 1.84.1 传递带入 33.6.0-android，命中
+              GHSA-xxph-c9ww-hj94 / CVE-2026-102554（CompactHashMap/MapMakerInternalMap
+              反序列化触发无界内存分配，HIGH，修复于 33.7.2-android）。
+              2026-12-24 升到当前最新 33.8.0-android：一是拿到 33.7.2 之后的修复，
+              二是避开部分扫描器把 `33.7.2-android` 当预发布版本、仍按 `< 33.7.2` 误报的问题。
+              Spring Boot 父 pom 不治理 Guava，三个 Boot 模块（gm / loginserver / paymentserver）
+              不继承本父 pom，所以它们的 pom 里各重复了同一条 dependencyManagement。
+            -->
+            <dependency>
+                <groupId>com.google.guava</groupId>
+                <artifactId>guava</artifactId>
+                <version>33.8.0-android</version>
+            </dependency>
 
             <!--
               Redis 客户端：data-support 的 redis 包与 mainserver（探针直接发 PING）都引用，
@@ -841,11 +871,15 @@
               替换部署：把驱动 jar 放进发行根 {@code lib/}，把 {@code Resource_Driver} 改成
               {@code com.mysql.cj.jdbc.Driver}，URL 不用动。见 docs/reference/user-guide.md §驱动 与
               mainserver/docs/own-engine-deployment.md。
+
+              **2026-12-24：3.4.1 → 3.5.11**。3.4.1 命中 9 条 GHSA（CVE-2026-119276/119279/119280/119281、
+              CVE-2026-55856/55857/55858、CVE-2026-61700、CVE-2026-119210），均已在 3.4.5 或 3.5.11 修复；
+              选 3.5.11 同时与三个 Boot 模块（Boot 4.2.1 治理的就是 3.5.11）统一成同一版本。
             -->
             <dependency>
                 <groupId>org.mariadb.jdbc</groupId>
                 <artifactId>mariadb-java-client</artifactId>
-                <version>3.4.1</version>
+                <version>3.5.11</version>
             </dependency>
 
             <!--
@@ -862,20 +896,23 @@
                 <artifactId>commons-io</artifactId>
                 <version>2.18.0</version>
             </dependency>
-            <!-- POI 5.4.1（1.18.0）↔ commons-compress 1.27.1（1.17.1） -->
+            <!-- POI 5.4.1（1.18.0）↔ commons-compress 1.27.1（1.17.1）。
+                 2026-12-24 升到 1.23.0：修 CVE-2026-119078（Blake3 key derivation 文档/行为缺陷，
+                 影响 1.16.0–1.22.x）与 CVE-2026-124077（GitIdentifiers 未拒绝 NUL 字节，影响 1.22.0）。 -->
             <dependency>
                 <groupId>commons-codec</groupId>
                 <artifactId>commons-codec</artifactId>
-                <version>1.18.0</version>
+                <version>1.23.0</version>
             </dependency>
-            <!-- gRPC 1.84.1（2.50.0）↔ Guava 33.6.0（2.47.0）、protobuf-java-util（2.18.0）、
-                 waffle-jna → caffeine 2.9.3（2.10.0） -->
+            <!-- gRPC 1.84.1（2.50.0）↔ Guava 33.8.0（2.52.0，仍由本段统一到 2.50.0）、
+                 protobuf-java-util（2.18.0） -->
             <dependency>
                 <groupId>com.google.errorprone</groupId>
                 <artifactId>error_prone_annotations</artifactId>
                 <version>2.50.0</version>
             </dependency>
-            <!-- waffle-jna → caffeine 2.9.3（3.19.0）↔ waffle-jna（3.32.0） -->
+            <!-- checker-qual：waffle-jna 已随 MariaDB Connector/J 3.5.11 退出闭包，当前无消费方；
+                 保留此钉值以防其它传递路径再次带入不同版本导致 dependencyConvergence 失败。 -->
             <dependency>
                 <groupId>org.checkerframework</groupId>
                 <artifactId>checker-qual</artifactId>
@@ -929,11 +966,12 @@
 
                 <!-- 发行物里的 AGPL / MIT 声明：子模块用 copy-resources 把仓库根的
                      LICENSE / NOTICE / THIRD-PARTY-LICENSES.md / COMMERCIAL-LICENSE.md
-                     复制进 jar 的 META-INF/。版本必须钉住，理由同 surefire。 -->
+                     复制进 jar 的 META-INF/。版本必须钉住，理由同 surefire。
+                    3.5.0 起 copy-resources 的 overwrite 参数已弃用，改用 changeDetection。 -->
                 <plugin>
                     <groupId>org.apache.maven.plugins</groupId>
                     <artifactId>maven-resources-plugin</artifactId>
-                    <version>3.3.1</version>
+                    <version>3.5.0</version>
                 </plugin>
 
                 <plugin>

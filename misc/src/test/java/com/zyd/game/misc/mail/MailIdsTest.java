@@ -70,4 +70,33 @@ public class MailIdsTest {
         assertTrue("删除最大邮件后序号不得回退：first=" + first + " second=" + second,
                 second > first);
     }
+
+    @Test
+    public void firstAllocationStartsAfterExistingMaxMailId() {
+        insertMail(3);
+        insertMail(7);
+
+        long allocated = MailIds.next(jdbc, USER);
+
+        assertEquals("首次发号必须从现有 MAX(MailId)+1 开始", 8L, allocated);
+    }
+
+    @Test
+    public void existingSequenceRowIsNeverLowered() {
+        jdbc.update("INSERT INTO user_mail_seq(UserId, NextMailId) VALUES(?, ?)", USER, 50L);
+        insertMail(7);
+
+        long allocated = MailIds.next(jdbc, USER);
+
+        assertEquals("已有 user_mail_seq 只能前进，不得被 MAX(MailId)+1 覆盖", 50L, allocated);
+        assertEquals(51L, jdbc.queryLong("SELECT NextMailId FROM user_mail_seq WHERE UserId=?", USER)
+                .orElseThrow());
+    }
+
+    private void insertMail(long mailId) {
+        jdbc.update("INSERT INTO user_mail(MailId,UserId,MailType,Title,Body,Operator,Reason,"
+                + "CreatedAtMs,ExpireAtMs) VALUES(?,?,?,?,?,?,?,?,?)",
+                mailId, USER, "SYSTEM", "t", "", "op", "GM_GRANT",
+                1_700_000_000_000L, 1_800_000_000_000L);
+    }
 }

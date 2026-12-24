@@ -189,7 +189,7 @@ public class CrossRoomThreeZoneTest {
             // 出口要拿单元的区服映射，而映射属于单元：构造后再回填持有者（lambda 只在建房后才跑）。
             unit = new DdzRoomUnit(new SyncExecutor(),
                     (roomId, type) -> new CrossRoomLinks(gateway, holder[0].zoneOfUser()),
-                    ownerId -> new ManualTimers(), new Random(7));
+                    fact -> { }, ownerId -> new ManualTimers(), new Random(7));
             holder[0] = unit;
             unit.onLoad();
         }

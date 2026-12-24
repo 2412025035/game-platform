@@ -1,6 +1,7 @@
 package com.zyd.game.gm.user;
 
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -28,7 +29,8 @@ import com.zyd.game.jdbc.Jdbc;
 public class GmItemCommandConfig {
 
     @Bean
-    public GmApprovalRuleStore gmApprovalRuleStore(ObjectProvider<HikariDataSource> auditDataSource) {
+    public GmApprovalRuleStore gmApprovalRuleStore(
+            @Qualifier("gmAuditDataSource") ObjectProvider<HikariDataSource> auditDataSource) {
         HikariDataSource dataSource = auditDataSource.getIfAvailable();
         if (dataSource == null) {
             return new UnavailableGmApprovalRuleStore();
@@ -37,7 +39,8 @@ public class GmItemCommandConfig {
     }
 
     @Bean
-    public GmItemApprovalStore gmItemApprovalStore(ObjectProvider<HikariDataSource> auditDataSource) {
+    public GmItemApprovalStore gmItemApprovalStore(
+            @Qualifier("gmAuditDataSource") ObjectProvider<HikariDataSource> auditDataSource) {
         HikariDataSource dataSource = auditDataSource.getIfAvailable();
         if (dataSource == null) {
             return new UnavailableGmItemApprovalStore();
@@ -46,7 +49,8 @@ public class GmItemCommandConfig {
     }
 
     @Bean
-    public GmItemCommandStore gmItemCommandStore(ObjectProvider<HikariDataSource> auditDataSource) {
+    public GmItemCommandStore gmItemCommandStore(
+            @Qualifier("gmAuditDataSource") ObjectProvider<HikariDataSource> auditDataSource) {
         HikariDataSource dataSource = auditDataSource.getIfAvailable();
         if (dataSource == null) {
             return new UnavailableGmItemCommandStore();

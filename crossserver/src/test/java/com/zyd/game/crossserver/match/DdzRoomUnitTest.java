@@ -33,7 +33,8 @@ public class DdzRoomUnitTest {
     private final List<String> pushed = new ArrayList<>();
 
     private final DdzRoomUnit unit = new DdzRoomUnit(
-            new SyncExecutor(), (roomId, type) -> recordingLinks(), ownerId -> new ManualTimers(), new Random(1));
+            new SyncExecutor(), (roomId, type) -> recordingLinks(), fact -> { }, ownerId -> new ManualTimers(),
+            new Random(1));
 
     @Test
     public void enterSeatsPlayerAndRepliesSeat() {

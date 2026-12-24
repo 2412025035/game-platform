@@ -1,5 +1,6 @@
 package com.zyd.game.gm.audit;
 
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
@@ -55,7 +56,8 @@ public class GmAuditConfig {
 
     @Bean
     @ConditionalOnProperty(name = "gm.audit.enabled", havingValue = "true", matchIfMissing = true)
-    public JdbcAuditStore auditStore(HikariDataSource gmAuditDataSource) {
+    public JdbcAuditStore auditStore(
+            @Qualifier("gmAuditDataSource") HikariDataSource gmAuditDataSource) {
         // 返回具体类型而不是 AuditStore：调用方分别按 AuditStore（过滤链，只写）与
         // AuditQueryStore（查询接口，只读）注入同一个实例。若这里只声明 AuditStore，
         // 查询接口就注入不到这个 bean。

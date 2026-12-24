@@ -1,5 +1,6 @@
 package com.zyd.game.gm.mail;
 
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -109,7 +110,8 @@ public class GmMailConfig {
     }
 
     @Bean
-    public GmBroadcastMailService gmBroadcastMailService(HikariDataSource dataSource,
+    public GmBroadcastMailService gmBroadcastMailService(
+            @Qualifier("gmMailDataSource") HikariDataSource dataSource,
             GmMailZoneDirectory zones, GmItemScopePolicy scopePolicy, GmMailProperties properties) {
         return new GmBroadcastMailService(new JdbcMailBroadcastStore(new Jdbc(dataSource)), zones,
                 scopePolicy, new LocalIdGenerator(properties.nodeId()), System::currentTimeMillis);

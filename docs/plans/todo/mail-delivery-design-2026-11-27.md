@@ -1,6 +1,14 @@
 # 奖励邮件：把 GM 直发改成「写邮件 + 玩家领取」（2026-11-27）
 
-**状态：🚧 实施中（2026-12-13 已完成主体收口与全服模板编码，真库/多 JVM 验收待补）。**
+**状态：🚧 实施中（2026-12-13 已完成主体收口与全服模板编码；2026-12-23 真实 MySQL 5.7 DDL/迁移、并发发号与双分片已验收，多 JVM 与 GM HTTP→RPC→领取端到端待补）。**
+
+> **2026-12-23 验收**：真实 MySQL 5.7.44 上 `13-platform_gm.schema.sql` / `20-user_z.schema.sql`
+> 各连续两遍退出码 0；新增 `db/history/2026-12-23/10-mail-seq-init.sql`（已有库按
+> `GREATEST(NextMailId, MAX(MailId)+1)` 幂等初始化序号，只前进不调低）；旧结构模拟迁移与
+> 并发发号通过（`MailIdsTest` 4 条、邮件真库 43 条 0 失败）。**双分片**：新增
+> `DualShardMailRealDbTest` 3 条，在两个真实分片库验证普通邮件/广播懒状态/广播领取均按
+> 收件人区号前缀路由且互不污染；mainserver 邮件测试包 31 条 0 失败。证据
+> `platform-results/2026-12-23_mail-real-db/`。
 
 > **2026-12-13 修订（当前施工口径）**：
 > 1. 指定少数玩家改走 GM → mainserver `user.mail.send` RPC，**不写 outbox**；`user_mail_outbox` 只承接历史待投递行。

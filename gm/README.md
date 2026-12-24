@@ -413,7 +413,7 @@ curl.exe -u ops:口令 -X DELETE "http://127.0.0.1:17000/api/gm/config-params/ac
 
 ## 与 game-platform 父 pom 的关系（改 pom 前必读）
 
-本模块的 `<parent>` 是 `spring-boot-starter-parent:4.2.0`，**不是** `game-platform`。
+本模块的 `<parent>` 是 `spring-boot-starter-parent:4.2.1`，**不是** `game-platform`。
 原因与代价写在 `pom.xml` 顶部注释里，摘要：
 
 - game-platform 父 pom 钉 `slf4j-api 1.7.36` / `log4j2 2.17.2`，Boot 4.2 要求 slf4j 2.x，

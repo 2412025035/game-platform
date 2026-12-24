@@ -191,22 +191,43 @@
 - **验收**：三个不同 zoneId 的客户端经各自游戏服连入同一跨服房间，完成一局斗地主；
   强制切主后旧实例收到 `NOT_OWNER` 并停止服务，新实例接管；断线重连恢复座位。
 
-### P3：结算回源与幂等
+### P3：结算回源与幂等 ✅（2026-12-23 落地）
 - 跨服结算端口产出 `SettlementFact(roundId, roomId, participants, summary, scoreDelta)`，
   通过 RPC / 邮件回源到各玩家所属游戏服。
 - 游戏服按 `(roundId, userId)` 幂等键落战绩 / 积分，夺权后再写（沿用 `reliable-delivery` 约束）。
 - **验收**：同一 `roundId` 重投 5 次，玩家积分只变一次；跨服切主期间结算重复投递不双写。
+- **落地**：
+  - `misc`：`SettlementFact`（含 `Participant`）；`RoomManager.SettlementPort` 改为收事实。
+  - `server-rpc`：`SettlementContract` / `SettlementApplyRequest` / `SettlementApplyReply` /
+    `SettlementApplyCodec` / `SettlementWire` / `SettlementCalls`（操作名 `user.settlement.apply`）。
+  - `crossserver`：`SettlementForwardingPort` 按座位拆成一人一份，经通道 B 投递；
+    Fence 后停止，未知区服跳过（绝不兜底），失败只记日志不折成成功。
+  - `mainserver`：`user_settlement` 表（主键 `(RoundId, UserId)`）、`SettlementRecordStore` /
+    `JdbcSettlementRecordStore` / `SettlementService`（先记身份再加分）/ `SettlementRuntime` /
+    `PeerSettlementApplyOperation`；`PlatformWriteModes` 登记该表为 IMMEDIATE。
+  - 用例：`SettlementApplyCodecTest`、`SettlementForwardingPortTest`、`SettlementServiceTest`、
+    `JdbcSettlementRecordStoreTest`、`PeerSettlementApplyOperationTest`。
 
-### P4：路径 B 契约（不实现网关）
+### P4：路径 B 契约 ✅（2026-12-24 落地；不实现网关）
 - 定义一次性房间票据 proto（`userId/roomId/leaseEpoch/expireAt/nonce/ratingDigest`），
   签发方游戏服、消费方跨服入口，用 Redis `GETDEL` 防重放（复用 `TicketRedisStore` 思路）。
 - `MatchResult.linkMode` 字段预留；网关实现与灰度规则列为后续独立规划。
 - **验收**：票据签发 → 消费 → 重放被拒的单元用例；`linkMode` 字段不会改变房间核心行为。
+- **落地**：
+  - `proto/com/zyd/game/crossserver/ticket/room_ticket.proto`（字段号 1–6 冻结、无 cmd 标签，
+    只产出 `.ds` 供 `ProtobufDescriptorPool` 动态读值，不生成 Java 类）；
+  - `misc/key/RoomTicketKeys`：`roomticket:<nonce>` 键空间，与登录票据隔离；
+  - `crossserver/ticket`：`RoomTicket`（字段校验 + protobuf 编解码）、`RoomTicketStore`
+    （签发写 `SETEX` + 消费 `GETDEL` + 毫秒级过期 + 四态拒绝理由）、`package-info`；
+  - `RoomTicketStoreTest`（10 条）、`RoomTicketContractTest`（3 条）、
+    `RoomProtoContractTest` 补 `MatchResultNotify` 字段断言。
 
-### P5：加固与运维
+### P5：加固与运维 ⏸️（2026-12-24 暂停；先做网关与灰度发布的大刀阔斧改造）
 - 指标：匹配等待时长、凑桌成功率、房间数 / actor 数、切主次数、结算重投次数。
 - GM 工作台：查看匹配队列 / 房间分片占用 / 强制解散（仅控制面，不进热路径）。
 - **验收**：压测报告（并发匹配 1000 人）、混沌测试（杀跨服节点后租约过期接管）、GM 操作审计记录。
+- **暂停原因**：用户决定先对网关与灰度发布做整体改造；路径 B 网关实现与灰度规则也并入该改造，
+  不在本规划里单独推进。P5 的指标与 GM 工作台待该改造落地后再排期。
 
 ## 5. 风险与开放问题
 

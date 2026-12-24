@@ -58,7 +58,7 @@ public final class JdbcMailRetentionStore implements MailRetentionStore {
     public List<Mail> scanEligible(long cutoffMs, Long userId, int limit) {
         String sql = "SELECT " + MailRows.COLUMNS + " FROM user_mail WHERE ExpireAtMs <= ?"
                 + (userId == null ? "" : " AND UserId = ?")
-                + " ORDER BY UserId, MailId LIMIT ?";
+                + " ORDER BY MailId, UserId LIMIT ?";
         if (userId == null) {
             return jdbc.query(sql, MailRows::map, cutoffMs, limit);
         }

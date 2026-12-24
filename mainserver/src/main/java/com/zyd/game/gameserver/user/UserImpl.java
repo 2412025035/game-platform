@@ -5,16 +5,23 @@ import com.zyd.game.gameserver.constant.UserPropKey;
 import com.zyd.game.gameserver.log.MainLogger;
 import com.zyd.game.gameserver.zone.Zone;
 
+import java.lang.ref.Cleaner;
 import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.ReentrantLock;
 
 public class UserImpl implements User, AutoCloseable {
 
+	private static final Cleaner CLEANER = Cleaner.create();
+
 	private final Long userId;
 	private final EnumMap<UserPropKey, Object> propMap = new EnumMap<>(UserPropKey.class);
+	/** 仅保存 AutoCloseable 属性，供 Cleaner 兜底关闭；不能持有 propMap（其中属性可能反向持有 user，会阻止回收）。 */
+	private final ConcurrentHashMap<UserPropKey, AutoCloseable> autoCloseableProps = new ConcurrentHashMap<>();
+	private final Cleaner.Cleanable cleanable;
 	/** 互斥用户属性惰性构建与 {@link #updateUserString()}，替代原先的 {@code synchronized (this)}。 */
 	private final ReentrantLock stateLock = new ReentrantLock();
 	// 作用：最新（最近）的Session标识，当session断线时，session引用将被移除，但标识保留
@@ -34,6 +41,7 @@ public class UserImpl implements User, AutoCloseable {
 	public UserImpl(Long userId) {
 		this.userId = userId;
 		this.propMap.put(UserPropKey.PROP_BUILD_SET, new UserPropBuildSet());
+		this.cleanable = CLEANER.register(this, new AutoCloseableCleanup(userId, autoCloseableProps));
 	}
 
 	// =========== 对象重用操作 ==========
@@ -141,6 +149,7 @@ public class UserImpl implements User, AutoCloseable {
 	@Override
 	public <T> T deleteUserProp(UserPropKey propKey) {
 		Objects.requireNonNull(propKey);
+		autoCloseableProps.remove(propKey);
 		return (T) propMap.remove(propKey);
 	}
 
@@ -148,6 +157,11 @@ public class UserImpl implements User, AutoCloseable {
 	@Override
 	public <T> T putUserProp(UserPropKey propKey, T propValue) {
 		Objects.requireNonNull(propKey);
+		if (propValue instanceof AutoCloseable) {
+			autoCloseableProps.put(propKey, (AutoCloseable) propValue);
+		} else {
+			autoCloseableProps.remove(propKey);
+		}
 		return (T) propMap.put(propKey, propValue);
 	}
 
@@ -231,24 +245,47 @@ public class UserImpl implements User, AutoCloseable {
 		for (int i = userPropKeys.length - 1; i >= 0; i--) {
 			UserPropKey propKey = userPropKeys[i];
 			Object propValue = deleteUserProp(propKey);
-			if (propValue != null && propValue instanceof AutoCloseable) {
-				AutoCloseable autoCloseable = (AutoCloseable) propValue;
-				try {
-					autoCloseable.close();
-				} catch (Throwable t) {
-					MainLogger.userLog.error("<UserImpl> auto close prop error. propKey={} user={}", propKey, this, t);
-				}
+			if (propValue instanceof AutoCloseable) {
+				closePropQuietly(propKey, (AutoCloseable) propValue, userId);
 			}
+		}
+		cleanable.clean();
+	}
+
+	// 兜底销毁。正常路径下对象在"离开离线缓存"时就已被销毁：
+	// 过期与容量挤出由 OfflineUserCacheLifecycle 的淘汰回调销毁，换机器不复用由 UserManager.takeOfflineUser 销毁。
+	// Cleaner 只覆盖漏网路径（例如 GM 的 remove_offline_user 把对象摘出缓存、但没人负责销毁）——
+	// 它不保证执行、也不保证及时，所以是兜底而不是回收手段。
+	private static void closePropQuietly(UserPropKey propKey, AutoCloseable autoCloseable, Long userId) {
+		try {
+			autoCloseable.close();
+		} catch (Throwable t) {
+			MainLogger.userLog.error("<UserImpl> auto close prop error. propKey={} userId={}", propKey, userId, t);
 		}
 	}
 
-	@Override
-	protected void finalize() throws Throwable {
-		// 兜底销毁。正常路径下对象在"离开离线缓存"时就已被销毁：
-		// 过期与容量挤出由 OfflineUserCacheLifecycle 的淘汰回调销毁，换机器不复用由 UserManager.takeOfflineUser 销毁。
-		// 保留 finalize 只覆盖漏网路径（例如 GM 的 remove_offline_user 把对象摘出缓存、但没人负责销毁）——
-		// 它不保证执行、也不保证及时，所以是兜底而不是回收手段。
-		close();
+	/** Cleaner 清理动作：只持有 AutoCloseable 属性，不能捕获 UserImpl（否则对象永远无法被回收）。 */
+	private static final class AutoCloseableCleanup implements Runnable {
+
+		private final Long userId;
+		private final ConcurrentHashMap<UserPropKey, AutoCloseable> autoCloseableProps;
+
+		private AutoCloseableCleanup(Long userId, ConcurrentHashMap<UserPropKey, AutoCloseable> autoCloseableProps) {
+			this.userId = userId;
+			this.autoCloseableProps = autoCloseableProps;
+		}
+
+		@Override
+		public void run() {
+			UserPropKey[] userPropKeys = UserPropKey.values();
+			for (int i = userPropKeys.length - 1; i >= 0; i--) {
+				UserPropKey propKey = userPropKeys[i];
+				AutoCloseable autoCloseable = autoCloseableProps.remove(propKey);
+				if (autoCloseable != null) {
+					closePropQuietly(propKey, autoCloseable, userId);
+				}
+			}
+		}
 	}
 
 	// =========== 其他类结构 ==========

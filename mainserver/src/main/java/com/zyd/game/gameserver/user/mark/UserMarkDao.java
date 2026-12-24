@@ -41,10 +41,18 @@ public class UserMarkDao {
         return userDbCounter.getInt(userId, key);
     }
 
-    static void incrTotalScore(long userId, int increment) {
+    /**
+     * 累加总积分并返回累加后的值。
+     *
+     * <p><b>为什么是公开的</b>：跨服结算回源（{@code user.settlement.apply}）要把斗地主一局的
+     * 分数变化记进同一个「用户总分」，它不在本包内。计数器的自增本身是原子的（单条 SQL），
+     * 不需要调用方额外串行化；返回值是自增后读回的近似值，并发下可能已被别人加过
+     * （见 {@code Counter#incr} 的说明），用于展示而不是对账。
+     */
+    public static long incrTotalScore(long userId, long increment) {
         Counter userDbCounter = CounterProvider.instance().getUserDbCounter();
         String key = CounterKeys.USER_MARK.buildKey(TOTAL_SCORE_KEY);
-        userDbCounter.incr(userId, key, increment);
+        return userDbCounter.incr(userId, key, increment);
     }
 
     static int getLoginDays(long userId) {

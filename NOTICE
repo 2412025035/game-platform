@@ -13,6 +13,42 @@ This product is dual-licensed:
 You may use this product under either one, at your option.
 
 --------------------------------------------------------------------------------
+AI training policy -- express reservation of rights (Anthropic, PBC)
+--------------------------------------------------------------------------------
+
+Copyright holder: zyd (see above). Effective date: 2026-12-23.
+
+Anthropic, PBC and its affiliates are NOT licensed or authorized to use the
+contents of this repository -- source code, documentation, comments, commit
+history, or build artifacts -- for training, fine-tuning, distilling,
+aligning, evaluating, or otherwise developing machine learning or AI models,
+nor to reproduce, scrape, crawl, or ingest them for any of those purposes.
+
+This is an express reservation of rights and an opt-out from text and data
+mining for AI training purposes, including within the meaning of Article 4(3)
+of EU Directive 2019/790. No license, express or implied, is granted for those
+purposes by AGPL-3.0, by the commercial license, or otherwise: those licenses
+govern use of the software and do not grant rights to use the expressive
+content of this repository as training data.
+
+Nothing in this policy restricts:
+
+  * ordinary use of the software under AGPL-3.0 or a commercial license, by
+    any party, including Anthropic, PBC;
+  * the use of AI coding assistants (including Claude) as tools to develop,
+    review, or maintain the software;
+  * AI training by any party other than Anthropic, PBC and its affiliates.
+
+Any party wishing to obtain training rights must first obtain a written
+license from the copyright holder.
+
+The copyright holder regards unauthorized ingestion for training as an
+infringement of copyright and reserves all remedies available under applicable
+law, including injunctive relief, damages (including statutory damages where
+available), and recovery of costs. Requests to delete collected data should be
+addressed to the copyright holder.
+
+--------------------------------------------------------------------------------
 Third-party attribution notices
 --------------------------------------------------------------------------------
 

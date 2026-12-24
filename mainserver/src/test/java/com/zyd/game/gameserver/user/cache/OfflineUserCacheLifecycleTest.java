@@ -10,8 +10,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.junit.Assert.*;
 
 /**
- * 离线用户缓存<b>淘汰即销毁</b>的回归 —— {@link UserImpl#finalize()} 的注释说的正是这件事
- * （「正常路径下对象在离开离线缓存时就已被销毁，finalize 只是兜底」）。
+ * 离线用户缓存<b>淘汰即销毁</b>的回归 —— UserImpl 的 Cleaner 兜底注释说的正是这件事
+ * （「正常路径下对象在离开离线缓存时就已被销毁，Cleaner 只是兜底」）。
  *
  * <h2>为什么必须有这条用例</h2>
  * 淘汰有两条路（过期 / 容量挤出），两条路都<b>不会报错</b>，只是对象的属性
@@ -56,7 +56,7 @@ public class OfflineUserCacheLifecycleTest {
         Thread.sleep(5L);
         cache.prune();
 
-        assertEquals("过期淘汰必须销毁 UserImpl（否则属性只能等 finalize）", 1, destroyed.get());
+        assertEquals("过期淘汰必须销毁 UserImpl（否则属性只能等 Cleaner 兜底）", 1, destroyed.get());
         assertNull("销毁后属性必须已释放", user.getUserPropDirectly(PROBE_PROP_KEY));
         assertEquals("被淘汰的对象不得留在缓存里", 0, cache.size());
     }

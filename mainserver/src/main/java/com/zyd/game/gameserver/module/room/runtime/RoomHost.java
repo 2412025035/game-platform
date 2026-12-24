@@ -55,9 +55,10 @@ public interface RoomHost {
      * @return 端口
      */
     static RoomManager.SettlementPort loggingSettlementPort() {
-        return (roomId, round, type, outcome) -> com.zyd.game.gameserver.log.MainLogger.defaultLog.info(
-                "<RoomSettlement> roomId={} round={} type={} summary={}",
-                roomId, round, type.typeId(), outcome.summary());
+        return fact -> com.zyd.game.gameserver.log.MainLogger.defaultLog.info(
+                "<RoomSettlement> roundId={} roomId={} type={} summary={} participants={}",
+                fact.roundId(), fact.roomId(), fact.roomTypeId(), fact.summary(),
+                fact.participants().size());
     }
 
     /**

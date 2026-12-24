@@ -27,7 +27,7 @@ public final class PlatformWriteModes {
     /**
      * 确保声明已登记（幂等）。
      *
-     * <p>启动链与仓储构造点都可以调用；它只做 28 次 map 写入，代价可以忽略。
+     * <p>启动链与仓储构造点都可以调用；它只做几十次 map 写入，代价可以忽略。
      */
     public static void ensureRegistered() {
         registerAll();
@@ -122,6 +122,10 @@ public final class PlatformWriteModes {
         TableWritePolicy.registerIfAbsent("risk_signal_log", WriteMode.APPEND_ONLY,
                 WriteSemantics.APPEND, 0L,
                 "风控行为信号：只追加，靠主键幂等；供离线评分与溯源，不参与在线判定");
+        // 跨服结算入账（2026-12-23，P3）：判重身份行，先写它再加分。
+        // IMMEDIATE：重投 / 切主后的重复投递可能在另一个线程、甚至另一个进程里查同一对
+        // (RoundId, UserId)；延迟刷会让第二次投递查不到第一次的记录，于是重复加分。
+        immediate("user_settlement", "结算入账判重：唯一键行必须立刻可见，否则重投会重复加分");
         immediate("user_mail", "玩家邮箱：跨进程按 id 查、领取标记必须立刻可见");
         immediate("user_mail_seq", "玩家邮箱持久发号：CAS 取号必须立即对其他写者可见");
         immediate("mail_broadcast_state", "全服邮件已读/领取状态：条件更新必须立刻可见");

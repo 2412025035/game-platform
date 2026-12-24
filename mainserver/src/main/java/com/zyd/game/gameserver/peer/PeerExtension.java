@@ -23,6 +23,7 @@ import com.zyd.game.gameserver.user.item.UserItemRuntime;
 import com.zyd.game.gameserver.user.login.PeerUserResolveOperation;
 import com.zyd.game.gameserver.user.mail.MailboxRuntime;
 import com.zyd.game.gameserver.user.pay.PeerPayDeliverOperation;
+import com.zyd.game.gameserver.user.settlement.SettlementRuntime;
 import com.zyd.game.gameserver.warzone.EngineLogSink;
 import com.zyd.game.gameserver.zone.NodeIdConfig;
 import com.zyd.game.gameserver.zone.ZoneService;
@@ -78,6 +79,7 @@ public final class PeerExtension extends Extension {
             registerUserCallOperations(userCallConfig);
             registerUserItemOperations(userCallConfig);
             registerMailDeliverOperation();
+            registerSettlementApplyOperation();
             registerPayDeliverOperation(userCallConfig);
             PeerMailSendOperation.register(userCallConfig == null ? "" : userCallConfig.token());
             installUserCall(userCallConfig);
@@ -168,6 +170,17 @@ public final class PeerExtension extends Extension {
     private void registerMailDeliverOperation() {
         PeerMailDeliverOperation.register(() ->
                 MailboxRuntime.service().map(service -> (PeerMailDeliverOperation.Delivery) service::deliver));
+    }
+
+    /**
+     * 跨服结算回源的入站操作（{@code user.settlement.apply}）。
+     *
+     * <p><b>总是登记</b>：结算服务由物品库装配（{@code ItemStoreExtension}，在 yaml 里更早），
+     * 这里按调用时解析。没装配时处理器会明确抛「不可用」（部署故障），而不是让对端看到
+     * {@code UNSUPPORTED}（那看起来像「这个部署没有结算功能」）。
+     */
+    private void registerSettlementApplyOperation() {
+        PeerSettlementApplyOperation.register(() -> SettlementRuntime.service().orElse(null));
     }
 
     /**

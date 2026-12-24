@@ -1,8 +1,10 @@
 # 客户端资源热更设计（H5 外壳 + 多游戏应用）
 
-> 状态：设计定稿，**未实施**。
+> 状态：设计定稿，**R0–R4 已实施**（2026-12-23）。
 > 日期：2026-12-22。
 > 范围：H5 客户端（`client/`）及其后续游戏应用（`games/*/client/`）的**资源热更**，不含服务端代码热更与玩法配置热更（后者已有 `90_1_0` 配置握手链路）。
+> 灰度使用范围以 `docs/plans/todo/canary-release-scope-and-upgrade-plan-2026-12-24.md` §2 为准：本设计属于白名单 W1（客户端资源）。
+> **加载链路补完设计**：R0–R4 的清单/校验/原子指针已落地，但页面尚未按缓存桶加载；方案 A（Service Worker + 固定引导页）与方案 B（外壳与游戏工程拆分）的对比与迁移见 `docs/plans/todo/client-hot-update-ab-design-2026-12-24.md`。
 
 ## 1. 结论
 
@@ -178,13 +180,22 @@ games/<new>/client/         以后的新游戏
 
 ## 13. 分阶段
 
-| 阶段 | 内容 | 验收 |
-|---|---|---|
-| R0 | 构建产出外壳 + app 清单、CAS 目录 | 可重复、哈希一致、跨 app 去重 |
-| R1 | 外壳 loader：比对 → 下载 → 校验 → 原子切换 → 回退 | 断网/半包/坏包用例 |
-| R2 | app 懒加载 + `logical` 映射（B 类） | 新增一个 app 只加目录不改 loader |
-| R3 | 灰度解析链（覆盖 > 灰度组 > default） | 两组加载不同版本、回滚即恢复 |
-| R4 | GM app×group 矩阵页 + 指标 | 可观测、可回滚 |
+| 阶段 | 内容 | 验收 | 状态 |
+|---|---|---|---|
+| R0 | 构建产出外壳 + app 清单、CAS 目录 | 可重复、哈希一致、跨 app 去重 | ✅ `scripts/gen-hotupdate.mjs` + `client` 的 `npm run release` |
+| R1 | 外壳 loader：比对 → 下载 → 校验 → 原子切换 → 回退 | 断网/半包/坏包用例 | ✅ `client/src/hotupdate/loader.ts`（指针与资源分离，失败保留旧版） |
+| R2 | app 懒加载 + `logical` 映射（B 类） | 新增一个 app 只加目录不改 loader | ✅ `assets.ts`（逻辑名解析）+ `runtime.ts`（按 app 聚合结果） |
+| R3 | 灰度解析链（覆盖 > 灰度组 > default） | 两组加载不同版本、回滚即恢复 | ✅ `groups.ts` + `prefs.ts` + `bootstrap.ts` |
+| R4 | GM app×group 矩阵页 + 指标 | 可观测、可回滚 | ✅ `gm` 的 `asset` 模块（矩阵 / 提升 / 流水）+ `gm-web` 的「客户端资源」页 |
+
+**测试**：`client` 56 条 vitest（新增 25 条覆盖解析链、清单校验、完整性、更新事务、回退语义、启动崩溃保护与指标）、`vue-tsc` 严格检查与 `vite build` 通过；`gm` 新增 `AssetReleaseStoreTest` 8 条，GM 模块全量测试通过；`gm-web/frontend` 构建通过。
+
+**接线情况**：
+- `main.ts` 在挂载前跑一次 `bootstrapUpdates`，挂载成功才 `markHealthy`（清除启动标记）。
+- `App.vue` 离开房间时再检查一次，有新版显示提示条；在牌桌内只提示不刷新。
+- 启动崩溃保护（`bootGuard.ts`）：同一 build 连续失败 3 次自动回退指针。
+- 指标（`metrics.ts`）：进程内计数，控制台 `h5UpdateMetrics()` 可查。
+- `bootstrapUpdates` 仍然默认关闭，只有部署时配置 `VITE_ASSET_BASE_URL` 才启用（开发期没有 `/h5/` 目录，无条件请求只会制造 404 噪音）。
 
 ## 14. 风险与开放细节
 

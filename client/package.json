@@ -7,6 +7,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vue-tsc --noEmit && vite build",
+    "release": "npm run build && node ../scripts/gen-hotupdate.mjs --dist dist --out ../h5-dist --shell --apps doudizhu && node ../scripts/gen-hotupdate.mjs --dist dist --out ../h5-dist --app doudizhu --group default",
     "preview": "vite preview",
     "typecheck": "vue-tsc --noEmit",
     "test": "vitest run"

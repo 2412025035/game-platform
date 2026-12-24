@@ -234,7 +234,7 @@
         <!--
           指标出口（2026-12-17）：micrometer-core 提供 MeterRegistry / Counter / Timer / Gauge，
           registry-prometheus 把指标渲染成 Prometheus 文本，由 monitor.MetricsHttpServer 暴露 /metrics。
-          版本由父 pom 的 micrometer-bom 统一（1.18.0，与 Spring Boot 4.2.0 对齐）。
+          版本由父 pom 的 micrometer-bom 统一（1.18.1，与 Spring Boot 4.2.1 对齐）。
           两者均为 Apache-2.0；不要换成无 <licenses> 声明的旧监控构件。
           为什么不用 spring-boot-starter-actuator：mainserver 不是 Boot 进程，引入它会把整套
           Boot 自动装配与日志版本治理带进来；这里只需要 registry + 一个 JDK HttpServer。

@@ -145,7 +145,7 @@ public class RoomManagerTest {
 
     private RoomManager newManager() {
         RoomManager manager = new RoomManager(executor, (roomId, type) -> new RecordingLinks(),
-                (roomId, round, type, outcome) -> settlements.add(roomId + ":" + round + ":" + outcome.summary()),
+                fact -> settlements.add(fact.roomId() + ":" + fact.round() + ":" + fact.summary()),
                 roomId -> timers, System::currentTimeMillis, new Random(7));
         manager.registerRoomType(TYPE);
         manager.registerGameHandler(new TapGame());
@@ -263,7 +263,7 @@ public class RoomManagerTest {
     public void rejectedExecutorSurfacesAsError() {
         RoomManager manager = new RoomManager((roomId, task) -> {
             throw new java.util.concurrent.RejectedExecutionException("full");
-        }, (roomId, type) -> new RecordingLinks(), (roomId, round, type, outcome) -> {
+        }, (roomId, type) -> new RecordingLinks(), fact -> {
         }, roomId -> timers, System::currentTimeMillis, new Random(7));
         manager.registerRoomType(TYPE);
         manager.registerGameHandler(new TapGame());

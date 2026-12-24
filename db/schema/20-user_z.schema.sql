@@ -139,6 +139,36 @@ CREATE TABLE IF NOT EXISTS `user_item_command` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='物品命令记录（判重与结果；按时间清理）';
 
 -- ---------------------------------------------------------------------------
+-- 跨服结算入账记录（P3，2026-12-23 加）
+--
+-- 身份是 (RoundId, UserId)：一局一个玩家只有一条结算。跨服重投、切主后的重复投递、
+-- RPC 超时重试都带同一个 roundId，判定「这局这个人算过了吗」只看本表。
+--
+-- 为什么不是只看累计分（c_usercounter 的 ts）：
+--   累计分只能回答「现在多少」，回答不了「这一份算过没有」。重投两次与正常加两次
+--   在累计分上完全一样，事后无法区分。
+--
+-- 写入顺序：先写本表（判重身份）再加分。崩溃时留下「有记录、分没加」——可被对账发现；
+--   反过来「分加了、没记录」会让下次重投再加一次，不可自愈。
+--
+-- 分片：UserId 是分片键（与物品 / 邮箱同源，落同一个 user_z<originZoneId>）。
+--   查询必须带 UserId（SettlementRecordStore.find(userId, roundId)），否则只能广播扫库。
+-- 保留期：按时间清理（Idx_Applied），保留窗口必须覆盖允许的重试窗口。
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `user_settlement` (
+  `RoundId`      VARCHAR(128) NOT NULL COMMENT '一局身份（roomId#round）',
+  `UserId`       BIGINT       NOT NULL COMMENT '玩家 id（分片键）',
+  `RoomId`       VARCHAR(64)  NOT NULL COMMENT '房号（复盘）',
+  `RoomTypeId`   VARCHAR(64)  NOT NULL COMMENT '房型（复盘）',
+  `Seat`         INT          NOT NULL COMMENT '座位号（复盘）',
+  `ScoreDelta`   BIGINT       NOT NULL COMMENT '本局分数变化（可为负）',
+  `AppliedAtMs`  BIGINT       NOT NULL COMMENT '入账时刻（毫秒；保留期按它清理）',
+  PRIMARY KEY (`RoundId`, `UserId`),
+  KEY `Idx_User_Applied` (`UserId`, `AppliedAtMs`),
+  KEY `Idx_Applied` (`AppliedAtMs`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='跨服结算入账记录（按 (RoundId,UserId) 判重；按时间清理）';
+
+-- ---------------------------------------------------------------------------
 -- 奖励邮件（玩家邮箱）：GM 受理（写 platform_gm.user_mail_outbox）→ 投递器落到本表 →
 -- 玩家在游戏内读 / 领取。
 --

@@ -22,7 +22,7 @@
     <parent>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-starter-parent</artifactId>
-        <version>4.2.0</version>
+        <version>4.2.1</version>
         <relativePath/>
     </parent>
 
@@ -41,7 +41,39 @@
         <java.version>25</java.version>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
+        <!--
+          Jackson 3 的 patch 升级：Boot 4.2.1 治理的是 3.1.9，而 3.1.9 命中 2026-12-15 披露的
+          CVE-2026-142547（jackson-core）、CVE-2026-142546 / CVE-2026-150521（jackson-databind），
+          官方修复版本为 3.1.10（同 3.1 线）与 3.3.1。这里只抬 patch 线，避免跨 minor。
+        -->
+        <jackson-bom.version>3.1.10</jackson-bom.version>
     </properties>
+
+    <dependencyManagement>
+        <dependencies>
+            <!--
+              guava：grpc-api 1.84.1（经 server-rpc → rpc-core）传递带入 33.6.0-android，命中
+              GHSA-xxph-c9ww-hj94 / CVE-2026-102554。Spring Boot 父 pom 不治理 Guava，本模块
+              也不继承 game-platform 父 pom，所以在各自这里压到 33.8.0-android（与根 pom 同值；
+              同时避开扫描器把 33.7.2-android 当预发布版本的误报）。
+            -->
+            <dependency>
+                <groupId>com.google.guava</groupId>
+                <artifactId>guava</artifactId>
+                <version>33.8.0-android</version>
+            </dependency>
+            <!--
+              objenesis：mockito-core 5.24.0（spring-boot-starter-test 传递）带入 3.3，命中
+              CVE-2026-116486 / GHSA-743r-26gf-97ff（同类名跨 classloader 对象替换）；修复于 3.6。
+              Boot 父 pom 不治理它，这里只压测试依赖版本。
+            -->
+            <dependency>
+                <groupId>org.objenesis</groupId>
+                <artifactId>objenesis</artifactId>
+                <version>3.6</version>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
 
     <dependencies>
         <!-- 对外 HTTP 接口与 JSON（回调是表单/JSON 混用，渠道各自不同）。 -->
@@ -109,6 +141,15 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-test</artifactId>
             <scope>test</scope>
+            <exclusions>
+                <!-- jsonassert 默认带 2013 年的 android-json 快照（无新版本，持续被扫描器标漏洞）；
+                     本模块运行期已经经 jedis 8.0.2 带了维护中的 org.json:json 20260719，
+                     排除后 JSONAssert 直接使用它。 -->
+                <exclusion>
+                    <groupId>com.vaadin.external.google</groupId>
+                    <artifactId>android-json</artifactId>
+                </exclusion>
+            </exclusions>
         </dependency>
 
         <!-- 真库用例读现成的 application.yml（-Dplatform.db.config 或默认 gm 配置）时需要解析 YAML；
@@ -161,7 +202,7 @@
                         </goals>
                         <configuration>
                             <outputDirectory>${project.build.outputDirectory}/META-INF</outputDirectory>
-                            <overwrite>true</overwrite>
+                            <changeDetection>always</changeDetection>
                             <resources>
                                 <resource>
                                     <directory>${project.basedir}/..</directory>

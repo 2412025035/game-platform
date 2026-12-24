@@ -18,6 +18,7 @@ import ConfigTablesView from "./views/ConfigTablesView.vue";
 import PermitsView from "./views/PermitsView.vue";
 import WarZoneView from "./views/WarZoneView.vue";
 import RiskView from "./views/RiskView.vue";
+import AssetReleaseView from "./views/AssetReleaseView.vue";
 import { elementLocale, locale, localeOptions, setLocale, t } from "./i18n.js";
 
 const active = ref("info");
@@ -43,6 +44,7 @@ const views = {
   permits: PermitsView,
   warzone: WarZoneView,
   risk: RiskView,
+  assetRelease: AssetReleaseView,
 };
 
 const titleKeys = {
@@ -58,6 +60,7 @@ const titleKeys = {
   permits: "nav.permits",
   warzone: "nav.warzone",
   risk: "nav.risk",
+  assetRelease: "nav.assetRelease",
 };
 
 const current = computed(() => views[active.value]);
@@ -178,6 +181,7 @@ onBeforeUnmount(() => {
           <el-menu-item index="permits">{{ t("nav.permits") }}</el-menu-item>
           <el-menu-item index="warzone">{{ t("nav.warzone") }}</el-menu-item>
           <el-menu-item index="risk">{{ t("nav.risk") }}</el-menu-item>
+          <el-menu-item index="assetRelease">{{ t("nav.assetRelease") }}</el-menu-item>
         </el-menu>
         <div class="foot">
           <div v-if="info">{{ info.name }} {{ info.version }}</div>

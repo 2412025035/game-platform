@@ -13,8 +13,8 @@ import com.zyd.game.gameserver.user.UserManager;
  * 离线缓存的淘汰有两条路 —— 过期（{@link RemoveReason#EXPIRED}）与容量满挤出
  * （{@link RemoveReason#STRATEGY_WEED_OUT}），两条路走完都不会再有人碰那个 {@link UserImpl}。
  * 不在这里销毁，{@code UserPropKey} 里的对象与 {@code AutoCloseable} 资源就只能等
- * {@link UserImpl#finalize()} —— 那是不保证执行、也不保证及时的方式
- * （{@code UserImpl#finalize} 的 FIXME 说的正是"拿不到缓存废弃事件"这件事，本类就是那个事件）。
+ * {@link UserImpl} 的 Cleaner 兜底 —— 那是不保证执行、也不保证及时的方式
+ * （{@code UserImpl} 的说明说的正是"拿不到缓存废弃事件"这件事，本类就是那个事件）。
  *
  * <h2>为什么 {@link RemoveReason#MANUAL_REMOVE} 不销毁</h2>
  * 显式 {@code remove} 的调用方自己决定后续：{@link UserManager#takeOfflineUser} 就是

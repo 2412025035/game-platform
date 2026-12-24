@@ -107,7 +107,7 @@
   classpath 取 pom 声明的版本 —— Netty 的 **7 个显式模块**（`netty-common` / `netty-buffer` /
   `netty-transport` / **`netty-codec-base`**（4.2 起真正的 codec 类在这里；`netty-codec` 只剩空壳） /
   `netty-codec-http` / `netty-handler` +
-  `netty-transport-native-epoll` 的 `linux-x86_64` classifier，统一 `4.2.20.Final`，见 §十；
+  `netty-transport-native-epoll` 的 `linux-x86_64` classifier，统一 `4.2.22.Final`，见 §十；
   **没有 `netty-all` 了**）、`org/slf4j/slf4j-api/2.0.20`、`org/dom4j/dom4j/2.1.4`、
   `org/yaml/snakeyaml/2.7`、`com/zyd/game/protobuf-support/1.0.0/protobuf-support-1.0.0.jar`（协议层，自有）、
   `com/上游/common/utils/1.0.126`，另需

@@ -26,9 +26,10 @@ import com.zyd.game.misc.storage.append.JournalSink;
 public final class CommandJournalSink implements JournalSink<CommandRow> {
 
     private static final String SQL_HEAD =
-            "INSERT INTO user_item_command(CommandId, UserId, PayloadDigest, Result, CreatedAtMs) VALUES ";
+            "INSERT INTO user_item_command(CommandId, UserId, PayloadDigest, Result, CreatedAtMs,"
+                    + " Operator, Reason) VALUES ";
 
-    private static final String SQL_ROW = "(?, ?, ?, ?, ?)";
+    private static final String SQL_ROW = "(?, ?, ?, ?, ?, ?, ?)";
 
     private static final String SQL_TAIL = " ON DUPLICATE KEY UPDATE Result = Result";
 
@@ -54,7 +55,7 @@ public final class CommandJournalSink implements JournalSink<CommandRow> {
         for (CommandRow row : batch) {
             rowsByTarget.computeIfAbsent(shards.targetOf(row.userId()), ignored -> new ArrayList<>())
                     .add(new Object[] {row.commandId(), row.userId(), row.payloadDigest(),
-                            row.result(), row.createdAtMs()});
+                            row.result(), row.createdAtMs(), row.operator(), row.reason()});
         }
         ShardedBatchWriter.write(id -> shards.forTarget(id)::update, SQL_HEAD, SQL_ROW, SQL_TAIL,
                 rowsByTarget);

@@ -11,6 +11,9 @@ import com.zyd.game.gameserver.scheduler.JobContext;
 import com.zyd.game.gameserver.scheduler.ScheduleType;
 import com.zyd.game.gameserver.scheduler.SchedulerManager;
 import com.zyd.game.gameserver.user.mail.MailboxRuntime;
+import com.zyd.game.gameserver.user.settlement.JdbcSettlementRecordStore;
+import com.zyd.game.gameserver.user.settlement.SettlementRuntime;
+import com.zyd.game.gameserver.user.settlement.SettlementService;
 import com.zyd.game.gameserver.zone.ZoneService;
 import com.zyd.game.gameserver.writebehind.FlushRuntime;
 import com.zyd.game.gameserver.writebehind.GameParamsFlushSource;
@@ -148,6 +151,10 @@ public final class ItemStoreExtension extends Extension {
             UserItemExchangeService exchangeService = new UserItemExchangeService(
                     JsonlItemCatalog.INSTANCE, itemService, commandStore);
             UserItemRuntime.install(itemService, exchangeService, store);
+            // 结算入账（跨服回源）：记录口与积分账户同库同分片，服务本身无状态。
+            SettlementRuntime.install(new SettlementService(
+                    new JdbcSettlementRecordStore(itemStoreConfig.routerFor("user_settlement")),
+                    SettlementService.USER_MARK_SCORES));
             // 刷库节奏：读运营参数 item.flushIntervalMs（未启用参数库 = 空快照 = 默认 1 秒）。
             // 每轮重新读快照，所以改值后最多等一次参数刷新（30 秒）或 reload_config 就生效。
             // 注册表是通用的（misc.writebehind）：以后邮件、统计等模块各自实现一个 FlushTarget 即可。
@@ -189,6 +196,7 @@ public final class ItemStoreExtension extends Extension {
     @Override
     public void destroy() {
         UserItemRuntime.uninstall();
+        SettlementRuntime.uninstall();
         // 物品写路径：先停调度、带重试地排空，还不行就落盘兜底（见 drainFlushOnShutdown）。
         drainFlushOnShutdown();
         SnapshotStore<Long, ItemSnapshot> snapshots = itemSnapshotStore;

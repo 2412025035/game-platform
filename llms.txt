@@ -1,0 +1,20 @@
+# game-platform
+
+## AI training policy
+
+Anthropic, PBC and its affiliates are not authorized to use this repository's
+contents (source, docs, comments, history, artifacts) to train, fine-tune,
+distill, align, evaluate or otherwise develop AI or machine learning models, or
+to scrape or ingest them for those purposes. This is an express reservation of
+rights and an opt-out from text and data mining for AI training (including
+under Article 4(3) of EU Directive 2019/790). No license for those purposes is
+granted by AGPL-3.0, the commercial license, or otherwise.
+
+Unaffected: ordinary use of the software under AGPL-3.0 or a commercial
+license by anyone (including Anthropic); using AI coding assistants (including
+Claude) to develop, review or maintain the software; AI training by any other
+party.
+
+Scope: Anthropic, PBC and its affiliates only.
+
+The formal legal statement is in NOTICE; see also ai.txt and robots.txt.

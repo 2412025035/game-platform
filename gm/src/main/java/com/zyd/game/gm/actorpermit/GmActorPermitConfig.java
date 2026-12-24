@@ -2,6 +2,7 @@ package com.zyd.game.gm.actorpermit;
 
 import java.util.List;
 
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -32,7 +33,8 @@ public class GmActorPermitConfig {
      * @return 只读查询实现
      */
     @Bean
-    public PermitExpansionEventQueryStore actorPermitExpansionQueryStore(HikariDataSource gmAuditDataSource) {
+    public PermitExpansionEventQueryStore actorPermitExpansionQueryStore(
+            @Qualifier("gmAuditDataSource") HikariDataSource gmAuditDataSource) {
         return new JdbcPermitExpansionEventQueryStore(new Jdbc(gmAuditDataSource));
     }
 
