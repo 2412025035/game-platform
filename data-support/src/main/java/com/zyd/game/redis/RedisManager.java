@@ -132,7 +132,7 @@ public final class RedisManager {
      * 4000ms 不同 —— 表现是「Redis 慢一点就从成功变超时」，配置上却看不出差别。
      *
      * <p><b>池参数</b>：{@code maxTotal} / {@code maxIdle} / {@code maxWait} / {@code testOnBorrow}
-     * 一一对应 {@link RedisNodeSpec}。{@code commons-pool2 2.12} 用
+     * 一一对应 {@link RedisNodeSpec}。{@code commons-pool2 2.13.1} 用
      * {@link Duration} 表达等待上限（{@code setMaxWaitMillis} 已废弃）。
      */
     private static JedisPool createPool(RedisNodeSpec spec) {

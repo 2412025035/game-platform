@@ -1,6 +1,7 @@
 package com.zyd.game.config.export;
 
 import com.zyd.game.config.params.ParamEntry;
+import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.Workbook;
@@ -110,6 +111,36 @@ public class ParamSnapshotMainTest {
 
         List<ParamEntry> readBack = ParamSnapshots.readParams(first);
         assertEquals(rows, readBack);
+    }
+
+    @Test
+    public void formulaCellKeepsFormulaTextInsteadOfCachedValue() throws IOException {
+        Path file = Files.createTempFile("params-formula-", ".xlsx");
+        try (Workbook wb = new XSSFWorkbook()) {
+            Sheet sheet = wb.createSheet("运营参数");
+            Row header = sheet.createRow(0);
+            header.createCell(0).setCellValue("表");
+            header.createCell(1).setCellValue("键");
+            header.createCell(2).setCellValue("值");
+
+            Row row = sheet.createRow(1);
+            row.createCell(0).setCellValue("activity");
+            row.createCell(1).setCellValue("formulaParam");
+            Cell value = row.createCell(2);
+            value.setCellFormula("1+2");
+            wb.getCreationHelper().createFormulaEvaluator().evaluateFormulaCell(value);
+
+            try (OutputStream out = Files.newOutputStream(file)) {
+                wb.write(out);
+            }
+        }
+
+        List<ParamEntry> rows = ParamSnapshotMain.read(file, null);
+
+        assertEquals(1, rows.size());
+        assertEquals("activity.formulaParam", rows.get(0).id());
+        assertEquals("POI 6 默认会导出公式缓存值（3）；这里显式保持升级前行为，导出公式文本（1+2）",
+                "1+2", rows.get(0).value());
     }
 
     private static void write(Path out, List<ParamEntry> rows) throws IOException {

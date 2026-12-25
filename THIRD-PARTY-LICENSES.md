@@ -114,18 +114,18 @@ SOFTWARE.
 
 ---
 
-## 2. Jedis —— `redis.clients:jedis` 5.2.0
+## 2. Jedis —— `redis.clients:jedis` 8.0.2
 
 | 项 | 内容 |
 |---|---|
 | 上游 | <https://github.com/redis/jedis>（2.7.2 时代的仓库是 `xetorthio/jedis`） |
-| 构件 | `redis.clients:jedis:5.2.0`；pom 里声明 `<licenses><license><name>MIT</name>` |
+| 构件 | `redis.clients:jedis:8.0.2`；pom 里声明 `<licenses><license><name>MIT</name>` |
 | 许可 | **MIT** |
 | 版权 | 见上游 `LICENSE.txt`。**构件 jar 内没有 LICENSE 条目** —— 分发时要自行附上上游许可全文 |
 | 本仓库位置 | `data-support/pom.xml` 的 compile 依赖（2026-11-19 起与 JDBC / 连接池合并在该数据层模块；`mainserver` 仍直接声明，探针要直接 new `Jedis` 发 PING）。此前经外部 Redis 客户端模块传递 |
-| 版本沿革 | 2026-11-19 退出外部模块时用 2.7.2（classpath 上实际解析到的版本）；**2026-11-30 升到 5.2.0**（DEP02 第 3 组），理由：2.7.2 是 2015 年的版本、早已停止维护 |
-| 升级时必须同步改的两处 | ① **模块名**：2.7.2 按文件名推导成 `jedis`，5.2.0 的 manifest 声明 `Automatic-Module-Name: redis.clients.jedis`（`data-support/module-info.java` 的 `requires` 要改）；② **`ShardedJedis` / `JedisShardInfo` / `ShardedJedisPool` 在 5.x 已被删除**，而原实现为了拿「读超时」正用着它们 —— 改成 `JedisPool` + `DefaultJedisClientConfig`（同时给 `connectionTimeoutMillis` 与 `socketTimeoutMillis`），超时语义不变 |
-| 传递依赖 | `org.apache.commons:commons-pool2`（Apache-2.0；5.2.0 带 2.12.0）、`org.slf4j:slf4j-api`（1.7.36，与父 pom 钉值一致） |
+| 版本沿革 | 2026-11-19 退出外部模块时用 2.7.2；**2026-11-30 升到 5.2.0**（DEP02 第 3 组）；**2026-12-25 升到 8.0.2**（阶段 A1），与三个 Boot 模块经 Boot 4.2.1 解析的版本统一，消除同仓双版本 |
+| 升级注意点 | ① 2.7.2→5.2.0 时模块名从按文件名推导的 `jedis` 变为 `Automatic-Module-Name: redis.clients.jedis`，`data-support/module-info.java` 的 `requires` 跟着改；5.2.0→8.0.2 模块名不变；② `ShardedJedis` / `JedisShardInfo` / `ShardedJedisPool` 在 5.x 已被删除，改用 `JedisPool` + `DefaultJedisClientConfig`（同时给 `connectionTimeoutMillis` 与 `socketTimeoutMillis`），超时语义不变 |
+| 传递依赖 | `org.apache.commons:commons-pool2`（Apache-2.0；8.0.2 带 **2.13.1**）、`com.google.code.gson:gson`（Apache-2.0；8.0.2 带 **2.14.0**，由父 pom 统一到 **2.15.0**）、`org.json:json`（Public Domain；8.0.2 带 **20260719**，由父 pom 统一）、`redis.clients.authentication:redis-authx-core:0.1.1-beta2`（**MIT**，8.0.2 新增；见 §5.5）、`org.slf4j:slf4j-api`（pom 声明 1.7.36，父 pom 钉 2.0.20） |
 | 怎么验证 | `JedisRedisNodeTest` 默认连**本机 RESP 替身**（`RespServerDouble`，随机端口）跑六条命令往返 + `mset` 空 Map 拒绝；传 `-Dplatform.redis.endpoint=host:port` 时改连真 Redis（两者互补，不互相替代）。1:1 敏感性：把 `mset` 的键值顺序对调 → 该用例红 |
 
 **合规要点**：MIT 的唯一硬性义务是「保留版权声明与许可文本」—— 分发 jar / 安装包时把
@@ -209,7 +209,7 @@ SOFTWARE.
 
 ## 5. 二进制依赖（Maven 运行期闭包）
 
-本节的清单由工具生成，覆盖全部 25 个模块的 `runtime` 闭包（去重、去掉自有 `com.zyd.game` 构件）。
+本节的清单由工具生成，覆盖全部 Maven 模块（当前 29 个 reactor 项目）的 `runtime` 闭包（去重、去掉自有 `com.zyd.game` 构件）。
 **这是发行包内 lib/ 的完整清单**：分发产物时必须随包提供本节表格与相应的许可全文。
 
 ### 5.1 如何重新生成
@@ -231,8 +231,8 @@ mvn -o -B org.apache.maven.plugins:maven-dependency-plugin:3.7.0:list -DincludeS
 
 | 许可 | 数量 | 代表构件 |
 |---|---|---|
-| Apache-2.0 | 108 | Netty、gRPC、Spring、log4j、Guava、HikariCP、xmlbeans、jspecify、netty native classifier |
-| MIT | 6 | SLF4J、Jedis、animal-sniffer-annotations |
+| Apache-2.0 | 104 | Netty、gRPC、Spring、log4j、Guava、HikariCP、xmlbeans、jspecify、netty native classifier |
+| MIT | 5 | SLF4J、Jedis、animal-sniffer-annotations |
 | BSD-3-Clause | 3 | protobuf-java / protobuf-java-util、curvesapi |
 | BSD-2-Clause / CC0 | 1 | HdrHistogram |
 | EPL-2.0 / LGPL-2.1-only | 2 | logback-classic / logback-core（只在 `gm` 等 Spring Boot 模块） |
@@ -255,7 +255,7 @@ mvn -o -B org.apache.maven.plugins:maven-dependency-plugin:3.7.0:list -DincludeS
 父 pom 统一声明 `org.slf4j:jcl-over-slf4j`，为仍使用旧 JCL API 的第三方库提供实现。
 
 验证：`mvn -o -B org.apache.maven.plugins:maven-dependency-plugin:3.7.0:tree -Dincludes=commons-logging`
-在 25 个模块中无输出；`data-support` 与三个 Spring Boot 模块的测试均通过。
+在全部模块中无输出；`data-support` 与三个 Spring Boot 模块的测试均通过。
 
 ### 5.4 需要人工确认的条目
 
@@ -270,7 +270,7 @@ mvn -o -B org.apache.maven.plugins:maven-dependency-plugin:3.7.0:list -DincludeS
 > 2026-12-24：MariaDB Connector/J 由 3.4.1 升到 3.5.11 后不再传递带入 `waffle-jna` / `jna` / `jna-platform`，
 > 因此上一版清单中的 `jna` 双许可条目已随依赖退出，无需再确认。
 
-### 5.5 完整清单（124 个构件）
+### 5.5 完整清单（119 个构件）
 
 | 构件（groupId:artifactId:version） | 声明许可 |
 |---|---|
@@ -281,30 +281,27 @@ mvn -o -B org.apache.maven.plugins:maven-dependency-plugin:3.7.0:list -DincludeS
 | `com.google.android:annotations:4.1.1.4` | Apache-2.0 |
 | `com.google.api.grpc:proto-google-common-protos:2.64.1` | Apache-2.0 |
 | `com.google.code.findbugs:jsr305:3.0.2` | Apache-2.0 |
-| `com.google.code.gson:gson:2.14.0` | Apache-2.0 |
-| `com.google.code.gson:gson:2.8.9` | Apache-2.0 |
-| `com.google.errorprone:error_prone_annotations:2.48.0` | Apache-2.0 |
-| `com.google.errorprone:error_prone_annotations:2.50.0` | Apache-2.0 |
+| `com.google.code.gson:gson:2.15.0` | Apache-2.0 |
+| `com.google.errorprone:error_prone_annotations:2.52.0` | Apache-2.0 |
 | `com.google.guava:failureaccess:1.0.3` | Apache-2.0 |
 | `com.google.guava:guava:33.8.0-android` | Apache-2.0 |
 | `com.google.guava:listenablefuture:9999.0-empty-to-avoid-conflict-with-guava` | Apache-2.0 |
 | `com.google.j2objc:j2objc-annotations:3.1` | Apache-2.0 |
 | `com.google.protobuf:protobuf-java:4.36.2` | BSD-3-Clause |
 | `com.google.protobuf:protobuf-java-util:4.36.2` | BSD-3-Clause |
-| `com.zaxxer:HikariCP:6.3.3` | Apache-2.0 |
 | `com.zaxxer:HikariCP:7.1.0` | Apache-2.0 |
 | `com.zaxxer:SparseBitSet:1.3` | Apache-2.0 |
 | `commons-cli:commons-cli:1.3.1` | Apache-2.0 |
 | `commons-codec:commons-codec:1.23.0` | Apache-2.0 |
-| `commons-io:commons-io:2.18.0` | Apache-2.0 |
-| `io.grpc:grpc-api:1.84.1` | Apache-2.0 |
-| `io.grpc:grpc-context:1.84.1` | Apache-2.0 |
-| `io.grpc:grpc-core:1.84.1` | Apache-2.0 |
-| `io.grpc:grpc-netty:1.84.1` | Apache-2.0 |
-| `io.grpc:grpc-protobuf:1.84.1` | Apache-2.0 |
-| `io.grpc:grpc-protobuf-lite:1.84.1` | Apache-2.0 |
-| `io.grpc:grpc-stub:1.84.1` | Apache-2.0 |
-| `io.grpc:grpc-util:1.84.1` | Apache-2.0 |
+| `commons-io:commons-io:2.22.0` | Apache-2.0 |
+| `io.grpc:grpc-api:1.86.0` | Apache-2.0 |
+| `io.grpc:grpc-context:1.86.0` | Apache-2.0 |
+| `io.grpc:grpc-core:1.86.0` | Apache-2.0 |
+| `io.grpc:grpc-netty:1.86.0` | Apache-2.0 |
+| `io.grpc:grpc-protobuf:1.86.0` | Apache-2.0 |
+| `io.grpc:grpc-protobuf-lite:1.86.0` | Apache-2.0 |
+| `io.grpc:grpc-stub:1.86.0` | Apache-2.0 |
+| `io.grpc:grpc-util:1.86.0` | Apache-2.0 |
 | `io.micrometer:micrometer-commons:1.18.1` | Apache-2.0 |
 | `io.micrometer:micrometer-core:1.18.1` | Apache-2.0 |
 | `io.micrometer:micrometer-jakarta9:1.18.1` | Apache-2.0 |
@@ -332,24 +329,23 @@ mvn -o -B org.apache.maven.plugins:maven-dependency-plugin:3.7.0:list -DincludeS
 | `io.prometheus:prometheus-metrics-model:1.10.0` | Apache-2.0 |
 | `io.prometheus:prometheus-metrics-tracer-common:1.10.0` | Apache-2.0 |
 | `jakarta.annotation:jakarta.annotation-api:3.0.0` | EPL 2.0 / GPL2 w/ CPE |
-| `org.apache.commons:commons-collections4:4.4` | Apache-2.0 |
-| `org.apache.commons:commons-compress:1.27.1` | Apache-2.0 |
+| `org.apache.commons:commons-collections4:4.6.0` | Apache-2.0 |
+| `org.apache.commons:commons-compress:1.28.0` | Apache-2.0 |
 | `org.apache.commons:commons-lang3:3.22.0` | Apache-2.0 |
 | `org.apache.commons:commons-math3:3.6.1` | Apache-2.0 |
-| `org.apache.commons:commons-pool2:2.12.0` | Apache-2.0 |
 | `org.apache.commons:commons-pool2:2.13.1` | Apache-2.0 |
 | `org.apache.logging.log4j:log4j-api:2.26.1` | Apache-2.0 |
 | `org.apache.logging.log4j:log4j-core:2.26.1` | Apache-2.0 |
 | `org.apache.logging.log4j:log4j-slf4j2-impl:2.26.1` | Apache-2.0 |
 | `org.apache.logging.log4j:log4j-to-slf4j:2.26.1` | Apache-2.0 |
-| `org.apache.poi:poi:5.4.1` | Apache-2.0 |
-| `org.apache.poi:poi-ooxml:5.4.1` | Apache-2.0 |
-| `org.apache.poi:poi-ooxml-lite:5.4.1` | Apache-2.0 |
+| `org.apache.poi:poi:6.0.1` | Apache-2.0 |
+| `org.apache.poi:poi-ooxml:6.0.1` | Apache-2.0 |
+| `org.apache.poi:poi-ooxml-lite:6.0.1` | Apache-2.0 |
 | `org.apache.tomcat.embed:tomcat-embed-core:11.0.30` | Apache-2.0 |
 | `org.apache.tomcat.embed:tomcat-embed-el:11.0.30` | Apache-2.0 |
 | `org.apache.tomcat.embed:tomcat-embed-websocket:11.0.30` | Apache-2.0 |
-| `org.apache.xmlbeans:xmlbeans:5.3.0` | Apache-2.0 |
-| `org.codehaus.mojo:animal-sniffer-annotations:1.27` | MIT license |
+| `org.apache.xmlbeans:xmlbeans:5.4.1` | Apache-2.0 |
+| `org.codehaus.mojo:animal-sniffer-annotations:1.28` | MIT license |
 | `org.dom4j:dom4j:2.1.4` | Plexus（BSD 风格） |
 | `org.hdrhistogram:HdrHistogram:2.2.2` | BSD-2-Clause / CC0-1.0 |
 | `org.json:json:20260719` | Public Domain |
@@ -394,7 +390,6 @@ mvn -o -B org.apache.maven.plugins:maven-dependency-plugin:3.7.0:list -DincludeS
 | `org.springframework:spring-webmvc:7.1.1` | Apache-2.0 |
 | `org.yaml:snakeyaml:2.7` | Apache-2.0 |
 | `redis.clients.authentication:redis-authx-core:0.1.1-beta2` | MIT |
-| `redis.clients:jedis:5.2.0` | MIT |
 | `redis.clients:jedis:8.0.2` | MIT |
 | `tools.jackson.core:jackson-core:3.1.10` | Apache-2.0 |
 | `tools.jackson.core:jackson-databind:3.1.10` | Apache-2.0 |

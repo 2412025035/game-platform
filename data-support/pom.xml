@@ -69,13 +69,13 @@
             <artifactId>base-util</artifactId>
         </dependency>
 
-        <!-- 连接池本体。版本在父 pom 的 dependencyManagement 里钉一处（当前 2.7.2，离线仓库里唯一可用）。 -->
+        <!-- 连接池本体。版本在父 pom 的 dependencyManagement 里钉一处（当前 7.1.0，与 Boot 模块统一）。 -->
         <dependency>
             <groupId>com.zaxxer</groupId>
             <artifactId>HikariCP</artifactId>
         </dependency>
 
-        <!-- Redis 客户端：2.7.2 的理由见父 pom 的 jedis.version 注释与 JedisRedisNode 的类注释。 -->
+        <!-- Redis 客户端：版本理由见父 pom 的 jedis.version 注释与 JedisRedisNode 的类注释（当前 8.0.2）。 -->
         <dependency>
             <groupId>redis.clients</groupId>
             <artifactId>jedis</artifactId>

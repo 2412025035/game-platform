@@ -45,6 +45,10 @@ import java.util.Map;
  * 与 {@code ConfigParamBase} 同一条：存储层不猜类型。Excel 里的数字读出来是
  * {@code 200} 还是 {@code 200.0} 取决于单元格格式，替它决定类型会在改语义时被迫改表。
  *
+ * <p><b>公式单元格</b>：POI 6.0.0 起 {@link DataFormatter} 默认返回公式缓存值；这里显式调用
+ * {@code setUseCachedValuesForFormulaCells(false)} 保持升级前行为 —— 导出公式文本（如
+ * {@code A1+B1}）而不是缓存计算结果，避免同表导出值在依赖升级后悄悄变化。
+ *
  * <p><b>并发</b>：一次进程一个调用。
  */
 public final class ParamSnapshotMain {
@@ -138,6 +142,9 @@ public final class ParamSnapshotMain {
                 throw new IllegalArgumentException("表头是空的：" + xlsx);
             }
             DataFormatter formatter = new DataFormatter();
+            // POI 6.0.0 起公式单元格默认改用缓存值；显式关闭以保持升级前行为（返回公式文本），
+            // 避免运营参数表含公式时导出值在升级后悄悄变化。
+            formatter.setUseCachedValuesForFormulaCells(false);
             Map<String, Integer> columns = readHeader(formatter, header);
             int tableCol = require(columns, COLUMN_TABLE);
             int keyCol = require(columns, COLUMN_KEY);

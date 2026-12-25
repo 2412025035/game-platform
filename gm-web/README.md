@@ -1,6 +1,6 @@
 # gm-web
 
-GM 管理端**前端**：独立部署的静态站点（Vue 3.5.48 + Element Plus 2.14.10，Vite 6 构建）。
+GM 管理端**前端**：独立部署的静态站点（Vue 3.5.48 + Element Plus 2.14.10，Vite 8.4.6 构建）。
 后端是同级的 [`gm`](../gm/README.md)（纯 API，Spring Boot）。
 
 ## 定位

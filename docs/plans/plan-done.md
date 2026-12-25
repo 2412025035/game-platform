@@ -4,12 +4,13 @@
 > **配套**：未完成项见 `docs/plans/plan-todo.md`；完整状态与验收证据的原始登记表仍保留在 `docs/history/plan-status.md`。
 > **判定口径**：文档声明的目标已交付并验收才算完成。分阶段文档只在全部阶段收口后进入本表，
 > 中途状态留在 `plan-todo.md`。
-> **最后核对**：2026-12-22（收口通用物品系统当前需求范围；收口可靠投递设计）。
+> **最后核对**：2026-12-25（收口依赖版本收敛与升级规划：阶段 A/B/A5 完成，C1 gRPC 1.86.0 与 D1 POI 6.0.1 实测后升级）；此前 2026-12-22（收口通用物品系统当前需求范围；收口可靠投递设计）。
 
 ## 一览
 
 | 文档 | 类型 | 完成日期 | 结果与验收证据（摘要） |
 |---|---|---|---|
+| `docs/plans/done/dependency-consolidation-plan-2026-12-24.md` | 规划 + 实施 | 2026-12-25 | 阶段 A：全仓统一 Jedis 8.0.2 / HikariCP 7.1.0，删除 `checker-qual` 死配置，许可清单 119 构件（Apache-2.0 104、MIT 5）；HikariCP 7 `setDriverClassName` 行为变化已适配测试并记录。阶段 B：`client` vite 8.4.6 / vue-tsc 3.4.4；gm-web/config-export 统一 Vite 8.4.6 + plugin-vue 6.1.2 并重建 `dist`/`studio`（同步 `i18n.js`，两处 audit 0）。A5：新增 `DependencyVersionAlignmentTest`（2/2，含 gRPC / Boot 版本对齐）。C1/D1：gRPC 1.84.1 → 1.86.0（三个 Boot 模块用 `grpc-java.version=1.86.0` 覆盖 Boot BOM 的 1.84.1），Gson 统一到 2.15.0、error_prone_annotations 统一到 2.52.0；POI 5.4.1 → 6.0.1 + commons-io 2.22.0，`ParamSnapshotMain` 用 `setUseCachedValuesForFormulaCells(false)` 保持公式文本行为并新增公式回归用例（config-export 50 条）。验证：全聚合 `mvn -B -o test` 29 模块 BUILD SUCCESS（ParamSnapshotMainTest 6/6、GmWebBundleTest 4/4、StudioBundleTest 4/4、DependencyVersionAlignmentTest 2/2）；`mvn -B install -DskipTests` 成功；目标版本 OSV 0；证据 `platform-results/2026-12-25_dependency-consolidation/`（`A/`、`B/`、`A5/`、`C-D/`） |
 | `docs/plans/done/cross-server-sharding-design-2026-12-07.md` | 架构设计 + 实施蓝图 | 2026-12-11（P1–P4） | 独立跨服服务器与两层自动分片：P1–P3 完成，P4 六项基础设施及四条核心场景的多 JVM 自动化验收跑通并纳入回归（15 条场景用例全绿，见 §10 P4 与 §11）。完整生产拓扑、跨机网络部署不在本轮验收范围 |
 | `docs/plans/done/actor-lane-and-scope-refactor-2026-12-09.md` | 设计 | 2026-12-13（T01–T21 全量复跑） | 执行资源分 lane、下游扩展自定义 lane、按归属域批量关闭 actor。T20 全量验收复跑通过：全模块 0 失败（actor 216/226、mainserver 1112、engine 384、crossserver 71、windowbench 333、engine-demo 17、ops 88），8 份 `*-javadoc.jar` 已生成；T21 12 条注入留档见 `platform-results/2026-12-12_actor-lane-baseline/baseline-and-acceptance.md` |
 | `docs/plans/done/actor-lane-and-scope-refactor-tasks-2026-12-09.md` | 任务编排 | 2026-12-13 | T01–T21 逐条落地；测试类 `Module*`→`Type*` 与生产 API 的 `Module`→`Type` 改名完成，`reportFlushed` 严格化为「没记到 FLUSHED 就不交接」 |

@@ -32,7 +32,9 @@ import com.zyd.game.base.util.Converts;
  * <h2>三种情况（{@link #applyDriverIfUsable} 的行为约定）</h2>
  * <ol>
  *   <li>驱动为空 / null → <b>不指定</b>，走自动发现；</li>
- *   <li>驱动非空且能在当前 classpath 上加载 → 照旧指定。保留这条是因为「同一 classpath 上有
+ *   <li>驱动非空且能在当前 classpath 上加载、并可实例化为 {@link java.sql.Driver} → 照旧指定。
+ *       （HikariCP 7 的 {@code setDriverClassName} 会实例化并校验驱动类型，失败会抛异常；
+ *       下面的 catch 会把它归入「不可用」分支。）保留这条是因为「同一 classpath 上有
  *       多个驱动」时，自动发现按 URL 前缀挑可能挑到不是你想要的那个；</li>
  *   <li>驱动非空但加载不到 → <b>不指定</b>并记一条 WARN。这一条就是「换驱动只换 jar」的实现。</li>
  * </ol>
@@ -149,8 +151,8 @@ public final class HikariPools {
         } catch (Throwable t) {
             // 不指定驱动，让 DriverManager 按 URL 自动发现。这不是错误：配置里写的是「部署方
             // 原本打算用的驱动」，而当前 classpath 上有另一个能处理该 URL 的驱动 —— 正是要支持的情况。
-            LOG.warn("<HikariPools> 配置里的驱动类在 classpath 上加载不到，改为按 URL 自动发现："
-                    + "driver={} url={} 原因={}", trimmed, url, t.toString());
+            LOG.warn("<HikariPools> 配置里的驱动类在 classpath 上加载不到或无法实例化为 java.sql.Driver，"
+                    + "改为按 URL 自动发现：driver={} url={} 原因={}", trimmed, url, t.toString());
         }
     }
 

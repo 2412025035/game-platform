@@ -1,7 +1,7 @@
 # 依赖版本收敛与升级规划（2026-12-24）
 
 > 日期：2026-12-24。
-> 状态：📝 草案（规划，**未实施**）。
+> 状态：✅ 已完成（2026-12-25：阶段 A、B、A5 及 C1 gRPC 1.86.0、D1 POI 6.0.1 均已实施并验证）。
 > 关联：`docs/plans/todo/platform-refactor-plan-11-dependency-upgrade.md`（DEP01–DEP03 治理原则）、
 > `THIRD-PARTY-LICENSES.md`（当前运行期闭包清单）、`docs/history/plan-status.md`。
 
@@ -10,6 +10,30 @@
 **先消掉「同一个仓库两套版本」和年久失修的运行期库，再谈追新；每一批只动一个兼容组，行为变化必须单独验证，可一键回退。**
 
 本文只规划下一轮依赖整理，不涉及业务规则、协议、表结构或 JDK/数据库/Redis 服务端版本变更。
+
+## 0.1 实施进展（2026-12-25）
+
+**阶段 A（P0）已完成**：
+
+| 项 | 结果 |
+|---|---|
+| A1 Jedis | 根 pom `5.2.0 → 8.0.2`；全仓统一 8.0.2；`commons-pool2 2.13.1`、`gson 2.14.0`、`org.json 20260719`、`redis-authx-core 0.1.1-beta2`（MIT，已加入许可清单） |
+| A2 Gson | 根 pom `2.8.9 → 2.14.0`；全仓统一 2.14.0（JPMS 模块名仍为 `com.google.gson`）；后续 C1 再统一到 **2.15.0** |
+| A3 HikariCP | 根 pom `6.3.3 → 7.1.0`；全仓统一 7.1.0。发现 7.x `setDriverClassName` 会实例化并校验 `java.sql.Driver`：`HikariPoolsTest` 的替身由 `java.lang.String` 改为实现 `Driver` 的 `FakeDriver`，`HikariPools` 文档与根 pom 注释已记录 |
+| A4 清理与统一 | 删除 `checker-qual:3.32.0` 死钉值；三个 Boot pom 补 `error_prone_annotations:2.50.0` 管理；全仓统一 2.50.0（Gson 声明 2.48.0 / Guava 声明 2.52.0，仅编译期注解）；后续 C1 再统一到 **2.52.0** |
+| 验证 | `mvn -B -o install -DskipTests` 全 29 模块 BUILD SUCCESS；`mvn -B -o test -pl '!gm-web'` 28 模块 BUILD SUCCESS（`data-support` 47 条、2 条真 Redis 用例按缺省跳过）；OSV 对 Jedis/Gson/HikariCP/commons-pool2/error_prone_annotations/redis-authx-core 查询均为 0 |
+| 许可清单 | `THIRD-PARTY-LICENSES.md` 更新为 119 个运行期构件（Apache-2.0 104、MIT 5；旧版 5 个重复版本行已删除） |
+| B1 client | `vite 8.4.4 → 8.4.6`、`vue-tsc 3.4.3 → 3.4.4`（更新 `package-lock.json`）；`npm audit` 0、`npm test` 56/56、`typecheck` 与 `build` 成功（`client/dist` 随之重建） |
+| B2 Vite 8 统一 | `gm-web/frontend` 与 `tools/config-export/frontend`：`vite 6.4.6 → 8.4.6`、`@vitejs/plugin-vue 5.2.4 → 6.1.2`；重建 `gm-web/dist`（同步了新提交的 `i18n.js`）与 `studio/`；两处 `npm audit` 0；`GmWebBundleTest` 4/4、`StudioBundleTest` 4/4、config-export 49 条通过；仅有 Rolldown 的 chunk > 500 kB 提示 |
+| A5 版本一致性守卫 | 新增 `gm/src/test/java/com/zyd/game/gm/DependencyVersionAlignmentTest.java`：校验根 pom 的 Jedis/Gson/HikariCP/Guava/error_prone_annotations/grpc 基线与三个 Boot 模块的 Boot 父版本/Guava/Gson/error_prone/objenesis/jackson-bom/grpc-java 基线；`mvn -B -o -pl gm test -Dtest=DependencyVersionAlignmentTest` 2/2 通过 |
+| C1 gRPC | `grpc.version 1.84.1 → 1.86.0`；Boot 4.2.1 BOM 原治理 1.84.1，三个 Boot pom 用 `<grpc-java.version>1.86.0</grpc-java.version>` 同步覆盖；Gson 2.14.0 → **2.15.0**、error_prone_annotations 2.50.0 → **2.52.0**（根与三个 Boot pom 同步管理）；受影响模块测试通过 |
+| D1 POI | `poi.version 5.4.1 → 6.0.1`、`commons-io 2.18.0 → 2.22.0`；传递组 xmlbeans 5.4.1 / commons-compress 1.28.0 / commons-collections4 4.6.0 / animal-sniffer 1.28；`ParamSnapshotMain` 显式 `setUseCachedValuesForFormulaCells(false)` 保持升级前公式文本行为，`ParamSnapshotMainTest` 新增公式单元格回归；config-export 50 条通过（3 跳过） |
+
+> 规划时最新补丁为 Vite 8.4.5；实施时 npm 最新为 **8.4.6**，三条前端统一到 8.4.6（Node 24.12 满足引擎要求 `^20.19.0 || >=22.12.0`）。
+
+**遗留说明（已在 B2 解决）**：阶段 A 期间 `GmWebBundleTest` 因新提交的 `gm-web/frontend/src/i18n.js` 未重建 `dist` 而失败；B2 重建 `gm-web/dist` 后已恢复，全量回归结果见 B 证据目录。
+
+**证据**：`platform-results/2026-12-25_dependency-consolidation/A/`、`.../B/`、`.../A5/` 与 `.../C-D/`。
 
 ## 1. 背景与已完成的前置基线（2026-12-24）
 
@@ -33,6 +57,8 @@
 **验证记录（2026-12-24）**：全模块 `mvn -B install -DskipTests` BUILD SUCCESS；受影响 9 个模块测试通过（含 `paymentserver` 真实 MySQL 用例）；`GmWebBundleTest` 4/4、`StudioBundleTest` 4/4、`HtmlReportTest` 9/9；三份前端 `npm audit` 均为 0。
 
 ## 2. 当前仍存在的问题（本轮要解决的）
+
+> 2.1 的双版本与 2.2 的死配置已由阶段 A 于 2026-12-25 解决，2.3 的前端工具链差异已由阶段 B 解决；以下保留作为规划基线与前后对照。
 
 ### 2.1 同仓双版本的运行期依赖
 
@@ -86,7 +112,7 @@ Vite 8 要求 Node `^20.19.0 || >=22.12.0`；本机 Node 24.12 满足。两份�
 
 > 原则：按“兼容组”小批施工；每批独立编译、测试、生成证据、可回滚。禁止为了通过构建而同时塞两份运行库、关闭测试或放宽断言。
 
-### 阶段 A（P0，建议立即执行）：运行期依赖版本收敛
+### 阶段 A（P0，✅ 已完成 2026-12-25）：运行期依赖版本收敛
 
 #### A1. Jedis 5.2.0 → 8.0.2（根 pom）
 
@@ -137,16 +163,16 @@ Vite 8 要求 Node `^20.19.0 || >=22.12.0`；本机 Node 24.12 满足。两份�
 
 ### 阶段 B（P1，建议随后执行）：前端工具链
 
-#### B1. `client` 补丁更新（不改代码）
+#### B1. `client` 补丁更新（不改代码，✅ 已完成 2026-12-25）
 
-- `npm update`：`vite 8.4.4 → 8.4.5`、`vue-tsc 3.4.3 → 3.4.4`（均在现有 `^` 范围）；提交 `package-lock.json`。
+- `npm update`：`vite 8.4.4 → 8.4.6`（规划时 8.4.5，实施时最新补丁 8.4.6）、`vue-tsc 3.4.3 → 3.4.4`（均在现有 `^` 范围）；提交 `package-lock.json`。
 - **不**升级 `typescript 5.9.3 → 7.1.2`（大版本）与 `vitest 4.1.12 → 5.1.2`（大版本），留作独立工具链评估。
 - **验证**：`npm test`（vitest）、`npx vue-tsc --noEmit`、`npm run build`；如需发版再跑 `npm run release` 并核对 `h5-dist/` 影响范围（本批次默认不重建 `h5-dist`）。
 - **回退**：恢复 lockfile。
 
-#### B2. `gm-web/frontend` 与 `tools/config-export/frontend` 统一到 Vite 8
+#### B2. `gm-web/frontend` 与 `tools/config-export/frontend` 统一到 Vite 8（✅ 已完成 2026-12-25）
 
-- **变更**：两个 `package.json` 的 `vite 6.4.6 → 8.4.5`、`@vitejs/plugin-vue 5.2.4 → 6.1.2`；`npm install` 更新 lockfile；`npm run build` 重建 `gm-web/dist/` 与 `tools/config-export/src/main/resources/studio/`。
+- **变更**：两个 `package.json` 的 `vite 6.4.6 → 8.4.6`（规划时 8.4.5，实施时最新补丁 8.4.6）、`@vitejs/plugin-vue 5.2.4 → 6.1.2`；`npm install` 更新 lockfile；`npm run build` 重建 `gm-web/dist/` 与 `tools/config-export/src/main/resources/studio/`。
 - **理由**：与 `client` 统一工具链，减少三套 Vite 配置的长期维护成本；纯构建期，无运行期库语义变化（两处配置均显式 `target: es2020`）。
 - **前置条件**：开发/构建机 Node 满足 Vite 8 要求（`^20.19.0 || >=22.12.0`）；部署机不装 node，不受影响。
 - **风险**：产物哈希/文件名、CSS/JS 压缩结果与 `build-info.json` 变化；必须整目录替换产物，禁止新旧文件混用。
@@ -154,18 +180,16 @@ Vite 8 要求 Node `^20.19.0 || >=22.12.0`；本机 Node 24.12 满足。两份�
 - **回退**：恢复两个 `package.json`/`package-lock.json` 与旧 `dist`/`studio` 目录（或重新用旧版本构建）。
 - **交付物**：manifest、lockfile、重建产物、bundle 守卫结果。
 
-### 阶段 C（P2，按需单独立项）：gRPC 1.84.1 → 1.86.0
+### 阶段 C（P2，✅ 已完成 2026-12-25）：gRPC 1.84.1 → 1.86.0
 
-- 先核对 gRPC 1.86.0 发布说明、对 Netty 4.2.22 / protobuf 4.36.2 的最低版本要求，以及与 `grpc-netty` 的绑定关系；确认无 breaking API。
-- 仅 `rpc-core` / `server-rpc` / 依赖 RPC 的模块受影响；验证 `server-rpc` 全量 loopback、`windowbench` 线格式、`mainserver`（必要时）、`crossserver` 路由用例。
-- 不在 A/B 批次中顺带升级；若无明确安全/性能需求可继续留在 1.84.1。
+- 已核对 gRPC 1.86.0 发布说明、对 Netty / protobuf 的最低版本要求与 `grpc-netty` 绑定关系；实际解析 netty 4.2.22.Final（高于要求的 4.2.17.Final）、protobuf 4.36.2。
+- 仅 `rpc-core` / `server-rpc` / 依赖 RPC 的模块受影响；已验证 `rpc-core`、`server-rpc`、`windowbench`、`crossserver`、`mainserver`、`gm`、`loginserver`、`paymentserver` 测试与全聚合构建。
+- 实际做法见 §7.1（含 Boot 模块 `grpc-java.version` 覆盖、Gson 2.15.0 / error_prone 2.52.0 统一）。
 
-### 阶段 D（P2，按需评估）：POI 6.0.1 与传递组
+### 阶段 D（P2，✅ 已完成 2026-12-25）：POI 6.0.1 与传递组
 
-- 仅 `tools/config-export` 使用 POI。若评估升级到 **POI 6.0.1**，应把传递组作为一组处理：
-  `commons-io 2.18.0 → 2.22.0`、`commons-compress 1.27.1 → 1.28.0`、`commons-collections4 4.4 → 4.6.0`、`xmlbeans 5.3.0 → 5.4.1`、`dom4j 2.1.4 → 2.2.0`。
-- 前置：阅读 POI 6 breaking changes、核对本仓实际使用的 xlsx 读写 API；准备 xlsx 样本/配置导出回归（`ConfigArtifactsUpToDateTest`、`StudioBundleTest` 及发布流程用例）。
-- 结论若为“暂不升级”，应在文档回写理由与触发条件（如出现 CVE 或必须使用的新功能），不要零散追传递库。
+- 仅 `tools/config-export` 使用 POI。已升级到 **POI 6.0.1**，实际传递组：`commons-io 2.18.0 → 2.22.0`、`commons-compress 1.27.1 → 1.28.0`、`commons-collections4 4.4 → 4.6.0`、`xmlbeans 5.3.0 → 5.4.1`（POI 6 不再传递 dom4j；engine 等模块自己的 dom4j 2.1.4 保留）。
+- 已核对本仓实际使用的 xlsx 读写 API，并为 `DataFormatter` 公式行为变化加 `setUseCachedValuesForFormulaCells(false)` 与回归用例；`config-export` 50 条用例通过（`ParamSnapshotMainTest` 6 条、`StudioBundleTest` 4 条、`ConfigArtifactsUpToDateTest` 按缺省跳过 1 条）。
 
 ### 明确暂缓清单
 
@@ -203,7 +227,7 @@ Vite 8 要求 Node `^20.19.0 || >=22.12.0`；本机 Node 24.12 满足。两份�
 | Gson 2.8.9→2.14.0 JSON 解析严格度/序列化输出差异 | A2 | `config-tables` 快照、`engine` 线格式与 `CmdPbWireFormatTest`、`gm` JSONL 解析用例 | 恢复 2.8.9 |
 | HikariCP 6→7 配置项/生命周期差异 | A3 | `HikariPoolsTest` + 真库连接池用例 + 进程启动关闭 | 恢复 6.3.3 |
 | Vite 8 构建产物哈希/压缩差异 | B2 | 整目录替换 dist/studio；bundle 守卫 + 前端冒烟 | 恢复旧 manifest/lock/dist |
-| gRPC/POI 升级的隐藏行为变化 | C/D | 仅独立立项后按模块全量验证；无需求不升 | 整组恢复旧 pom |
+| gRPC/POI 升级的隐藏行为变化 | C/D | 已实测升级：gRPC 受影响模块 + 全聚合回归；POI 增加公式单元格回归并用 `setUseCachedValuesForFormulaCells(false)` 保持旧行为 | 整组恢复旧 pom（gRPC 1.84.1 / Gson 2.14.0 / error_prone 2.50.0 / POI 5.4.1 / commons-io 2.18.0） |
 
 - 所有批次都**不涉及数据迁移与协议变更**，回退只需恢复版本与重建产物；严禁“只改版本号、不重建产物/不更新 lock”。
 - 若某批次出现无法归因的失败：按 §11.3 失败规则处理——不得用双份运行库、关闭测试、放宽断言或手工 classpath 绕过。
@@ -212,24 +236,40 @@ Vite 8 要求 Node `^20.19.0 || >=22.12.0`；本机 Node 24.12 满足。两份�
 
 | 任务 | 内容 | 依赖 | 状态 |
 |---|---|---|---|
-| **A1** | Jedis 5.2.0 → 8.0.2，统一 `commons-pool2` | — | 📝 待办 |
-| **A2** | Gson 2.8.9 → 2.14.0 | — | 📝 待办 |
-| **A3** | HikariCP 6.3.3 → 7.1.0 | — | 📝 待办 |
-| **A4** | 删除 `checker-qual` 死管理项；统一 `error_prone_annotations` | A1–A3 | 📝 待办 |
-| **A5** | （可选）跨模块版本一致性守卫 | A1–A4 | 📝 待评估 |
-| **B1** | `client` 补丁：vite 8.4.5 / vue-tsc 3.4.4 | — | 📝 待办 |
-| **B2** | gm-web/config-export 统一 Vite 8.4.5 + plugin-vue 6.1.2 并重建产物 | B1 可并行 | 📝 待确认是否纳入本轮 |
-| **C1** | gRPC 1.84.1 → 1.86.0 评估 | A 阶段完成 | 📝 待评估 |
-| **D1** | POI 6.0.1 + 传递组评估 | 需求触发 | 📝 暂缓 |
+| **A1** | Jedis 5.2.0 → 8.0.2，统一 `commons-pool2` | — | ✅ 已完成（2026-12-25） |
+| **A2** | Gson 2.8.9 → 2.14.0（C1 再统一到 2.15.0） | — | ✅ 已完成（2026-12-25） |
+| **A3** | HikariCP 6.3.3 → 7.1.0 | — | ✅ 已完成（2026-12-25） |
+| **A4** | 删除 `checker-qual` 死管理项；统一 `error_prone_annotations`（C1 再统一到 2.52.0） | A1–A3 | ✅ 已完成（2026-12-25） |
+| **A5** | 跨模块版本一致性守卫 | A1–A4 | ✅ 已完成（2026-12-25） |
+| **B1** | `client` 补丁：vite 8.4.6 / vue-tsc 3.4.4 | — | ✅ 已完成（2026-12-25） |
+| **B2** | gm-web/config-export 统一 Vite 8.4.6 + plugin-vue 6.1.2 并重建产物 | B1 可并行 | ✅ 已完成（2026-12-25） |
+| **C1** | gRPC 1.84.1 → 1.86.0（含 Boot 模块 `grpc-java.version` 覆盖；Gson 2.15.0 / error_prone 2.52.0 统一） | A 阶段完成 | ✅ 已完成（2026-12-25） |
+| **D1** | POI 5.4.1 → 6.0.1 + commons-io 2.22.0，适配 `DataFormatter` 公式行为 | 需求触发 | ✅ 已完成（2026-12-25） |
 
 **建议顺序**：A1 → A2 → A3 → A4（每项单独提交/单独验证，或作为一个 A 批次分小步，但失败可分别回退）→ B1 → B2（如确认）→ C1 / D1 另行评审。
 
-## 8. 待用户确认的决策点
+## 7.1 阶段 C/D 实测与升级结果（2026-12-25）
 
-1. **B2（Vite 8 统一）是否纳入本轮？** 建议纳入：纯构建期、已有 bundle 守卫，但需确认开发/构建机 Node 版本满足 `^20.19.0 || >=22.12.0`。
-2. **C1（gRPC 1.86.0）与 D1（POI 6.0.1）是否本轮排期？** 建议先不动，仅做评估；无明确安全或功能需求时保持现状。
-3. **A 阶段验证环境**：是否有可用的真 Redis 与 MySQL 5.7.44 环境跑 A1/A3 回归？若没有，至少保留本机 RESP 替身与真库用例的跳过记录（不能把“跳过”写成“通过”）。
-4. **A5 版本一致性守卫**：是否接受新增一个轻量守卫测试/脚本，防止 Boot 与根模块再次出现双版本？
+### C1 gRPC 1.84.1 → 1.86.0：已升级
+
+- 实测：Maven Central 最新稳定为 **1.86.0**（2026-11-24）；OSV 对 1.86.0 `grpc-api` / `grpc-netty` 均为 0；试验升级后 `rpc-core` / `server-rpc` / `windowbench` / `crossserver` / `mainserver` / `gm` / `loginserver` / `paymentserver` 测试通过。
+- 变更与统一：根 pom `grpc.version 1.84.1 → 1.86.0`；Boot 4.2.1 BOM 原治理 `grpc-java.version=1.84.1`，三个 Boot poms 用 `<grpc-java.version>1.86.0</grpc-java.version>` 同步覆盖（否则 Boot 模块回落到 1.84.1）；随 `grpc-core` 声明把 Gson 统一到 **2.15.0**、随 `grpc-api` / Guava 声明把 error_prone_annotations 统一到 **2.52.0**（根 pom 与三个 Boot poms 同值）；netty 保持 4.2.22.Final（高于 1.86.0 要求的 4.2.17.Final），protobuf 保持 4.36.2。
+- 行为变化：默认启用 Pick First Leaf LoadBalancer、unary/server-streaming 延迟反序列化、HPACK bucket 增至 64；已由受影响模块测试与全聚合回归覆盖。
+- 守卫：`DependencyVersionAlignmentTest` 已加入 `grpc.version` / `grpc-java.version` 一致性校验，防止 Boot 模块再次回落到 Boot BOM 的旧版本。
+
+### D1 POI 5.4.1 → 6.0.1：已升级
+
+- 实测：Maven Central 最新为 **6.0.1**（2026-12-13）；OSV 对 `poi` / `poi-ooxml` 6.0.1 均为 0；POI 6 最低 Java 17（本工程 release 25 满足）。
+- 变更与统一：根 pom `poi.version 5.4.1 → 6.0.1`、`commons-io 2.18.0 → 2.22.0`；实际传递组为 xmlbeans 5.4.1、commons-compress 1.28.0、commons-collections4 4.6.0、commons-codec 1.23.0、log4j-api 2.26.1、animal-sniffer-annotations 1.28（POI 6 不再传递 dom4j；dom4j 2.1.4 仍由 engine 等模块使用，保留）。
+- 代码适配：POI 6.0.0 起 `DataFormatter` 对公式单元格默认改用缓存值（实测对比：POI 5.4.1 默认返回公式文本 `A1+B1`，POI 6.0.1 默认返回缓存值 `0`）；`ParamSnapshotMain` 显式 `formatter.setUseCachedValuesForFormulaCells(false)` 保持升级前行为，并在 `ParamSnapshotMainTest` 新增公式单元格回归用例（`formulaCellKeepsFormulaTextInsteadOfCachedValue`）。
+- 验证：`config-export` **50 条测试通过**（3 跳过，0 失败），全聚合回归见 `C-D/` 证据；`THIRD-PARTY-LICENSES.md` 版本同步后仍为 119 个构件。
+
+## 8. 决策与验证结论
+
+1. **B2（Vite 8 统一）**：已确认纳入并完成（2026-12-25，Node 24.12 满足引擎要求）。
+2. **C1（gRPC 1.86.0）与 D1（POI 6.0.1）**：实测通过后已升级（见 §7.1）；Gson 2.15.0 / error_prone_annotations 2.52.0 同步统一，POI 公式行为由代码适配保持。
+3. **验证环境**：MySQL 5.7.44 真库用例已跑通（paymentserver `JdbcPayOrderStoreDbTest` 6/6，0 跳过）；真 Redis 2 条仍按缺省跳过（本机未提供 `platform.redis.endpoint`），保持本机 RESP 替身覆盖。
+4. **A5 版本一致性守卫**：已落地 `DependencyVersionAlignmentTest`（2/2 通过），校验根 pom 与三个 Boot 模块的共享依赖、Boot 父版本、Jackson BOM 与 gRPC 覆盖版本，防止再次漂移。
 
 ---
 

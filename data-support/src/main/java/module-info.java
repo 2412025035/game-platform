@@ -19,12 +19,14 @@
  * <p><b>模块描述符</b>：本模块被 {@code mainserver}（非模块化）与 {@code misc}（具名模块）共用，
  * 所以显式声明名字。{@code requires} 的名字：
  * <ul>
- *   <li>{@code com.zaxxer.hikari} —— <b>2026-11-30 起</b>来自 {@code HikariCP-6.3.3.jar}：
+ *   <li>{@code com.zaxxer.hikari} —— <b>2026-12-25 起</b>来自 {@code HikariCP-7.1.0.jar}
+ *       （2026-11-30 起为 6.3.3）：
  *       该版本已带 {@code module-info.class}，模块名是<b>显式声明</b>的 {@code com.zaxxer.hikari}。
  *       而 2.7.2 是自动模块，名字由<b>文件名</b>推导成 {@code HikariCP} ——
  *       这就是「按文件名推导」与「显式声明」的差别：升版本改了这一行，否则报
  *       「找不到模块: com.zaxxer.hikari」（报错点在 module-info，与"依赖没下下来"极像）；</li>
- *   <li>{@code redis.clients.jedis} —— <b>2026-11-30 起</b>来自 {@code jedis-5.2.0.jar}：
+ *   <li>{@code redis.clients.jedis} —— <b>2026-12-25 起</b>来自 {@code jedis-8.0.2.jar}
+ *       （2026-11-30 起为 5.2.0）：
  *       该版本 manifest 里声明了 {@code Automatic-Module-Name: redis.clients.jedis}；
  *       2.7.2 时是按文件名推导出来的 {@code jedis}。升版本后名字变了，这里必须跟着改；</li>
  *   <li>{@code org.slf4j} —— slf4j-api 的 manifest 里声明了，与版本无关；</li>

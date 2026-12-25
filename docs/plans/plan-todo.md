@@ -3,7 +3,7 @@
 > **用途**：`docs/plans/todo/` 下仍在进行、只有草案、或仍在持续维护的规划文档一览（每份文档一行）。
 > **配套**：已完成项见 `docs/plans/plan-done.md`；完整状态与验收证据的原始登记表仍保留在 `docs/history/plan-status.md`。
 > **收口时**：把文档从 `docs/plans/todo/` 移到 `docs/plans/done/`，并在两份清单间搬动对应行。
-> **最后核对**：2026-12-24（新增依赖版本收敛与升级规划（草案）；跨服匹配 P0–P4 落地，一次性房间票据 GETDEL 防重放验收通过；新增**灰度发布总纲**统一全部口径、灰度使用范围与改造方案、客户端热更方案 A/B 对比与迁移设计、游戏内分层灰度设计、进程组灰度落地设计；此前 2026-12-23：邮件真实库 DDL/迁移与并发发号验收通过、跨服匹配 P0–P3 落地；2026-12-22：收口可靠投递设计，移入 `plan-done.md`；新增外部集成测试配置与真库副作用治理计划；新增客户端资源热更设计）。
+> **最后核对**：2026-12-25（依赖版本收敛规划收口并移入 `plan-done.md`：阶段 A/B/A5 完成，C1 gRPC 1.86.0 / D1 POI 6.0.1 实测后升级；新增 `actor-virtual` 精简与修正设计）；此前 2026-12-24（新增依赖版本收敛与升级规划（草案）；跨服匹配 P0–P4 落地，一次性房间票据 GETDEL 防重放验收通过；新增**灰度发布总纲**统一全部口径、灰度使用范围与改造方案、客户端热更方案 A/B 对比与迁移设计、游戏内分层灰度设计、**控制面统一归属服务端灰度目标形态（M0–M3）与 A0–A6/M1/M2/M3/S1/S3 施工设计**；此前 2026-12-23：邮件真实库 DDL/迁移与并发发号验收通过、跨服匹配 P0–P3 落地；2026-12-22：收口可靠投递设计，移入 `plan-done.md`；新增外部集成测试配置与真库副作用治理计划；新增客户端资源热更设计）。
 
 ## 一览
 
@@ -19,7 +19,6 @@
 | `docs/plans/todo/risk-unified-entry-plan-2026-12-17.md` | 实施计划 | 🚧 主体完成（P0–P5 ✅ 2026-12-22；仅 P6 待排期） | 统一风控入口 + 灰度：决策面在 `gm`、画像走 Redis、快照 v2 分组多实体、执行面闭环（封禁踢人/登录准入/审核处理）、区服灰度分流（CanaryRouter + 按组快照）、GM 全链路 group 与看板按组统计均已落地。四模块（risk/loginserver/mainserver/gm）全量测试通过；剩余 P6「边缘形态与游戏网关」决策已定、实施待排期 |
 | `docs/plans/todo/t07-independent-delivery-2026-12-15.md` | 核对 + 施工记录 | ✅ 本轮三项收口；最终验收待后续 | 发行目录的启动/停止/诊断验收；`mainserver` jar 若单独分发需补 `META-INF` 许可副本 |
 | `docs/plans/todo/dependency-exit.md` | 进度（长期维护） | 🚧 进行中 | 只剩两条判据：`mainserver` 全量用例绿、`THIRD-PARTY-LICENSES.md` 里没有「无许可证声明」的构件。监控部署与通知渠道不归本文件（见 `deploy/monitoring/README.md`） |
-| `docs/plans/todo/dependency-consolidation-plan-2026-12-24.md` | 规划 | 📝 草案（未实施） | 2026-12-24 安全收口后的版本收敛：A 批次统一 Jedis 8.0.2 / Gson 2.14.0 / HikariCP 7.1.0，并清理 `checker-qual` 死配置；B 批次 `client` 补丁与 gm-web/config-export 统一 Vite 8；gRPC 1.86 / POI 6 按需评估；MariaDB 4、Jackson 3.3.1、TS 7、Vitest 5、JUnit 迁移暂缓；待确认 B2/C1/D1 与验证环境 |
 | `docs/plans/todo/anti-bot-account-farming-plan.md` / `docs/plans/todo/anti-bot-implementation-checklist.md` | 方案 + 实现清单 | 🚧 进行中（登录层多项已落地） | SLG 防刷号：注册限流、设备指纹、IP 风控、人机校验（PoW）、信任分级已在 `loginserver`/`risk` 实现；行为评分、经济分析、联盟/地图关联（部分纯计算已落 `risk`）已部分落地；GM 审核台（审核队列/处置/白名单/登录拒绝/申诉）已于 2026-12-18/19 落地（`gm` + `loginserver` + `gm-web`）；决策面最小版（规则评分 → 自动入队，可冷却去重）已于 2026-12-19 落地（`gm` 的 `RiskDecisionJob`），上游信号接入（`rs:sig:*` 覆盖写 + TTL、游戏服写入、GM 按索引读回）也于同日完成；指标看板已给出确认率 / 误报率 / 申诉通过率与线索分布。剩余：设备维度的分布（单设备账号数、资源集中度） |
 | `docs/plans/todo/log-system-handoff-2026-12-12.md` | 交接 | 🚧 进行中（本轮改造已交付） | `behaviorLog` 通道还没有真实写入点；文档登记见其 §7 |
 | `docs/plans/todo/open-server-init-handoff-2026-12-12.md` | 交接 | 🚧 进行中（`OpenServerMain` 已改造） | 后续项：收敛 `scripts/init-local-db.ps1`、本地多服实测、按 §5 验收清单逐条勾选（`RecreateServerMain` 后来已落地，交接单的 P0 需回填） |
@@ -28,11 +27,18 @@
 | `docs/plans/todo/platform-refactor-continuation_plan.md` | 继续计划 | 🚧 进行中 | 任务书主线的后续施工顺序：placement/排空边界、C02/S02 残留清理、T07 发行目录验收、T08。原位于 `.trae/documents/`，2026-12-18 迁入 |
 | `docs/plans/todo/client-asset-hot-update-plan-2026-12-22.md` | 设计 | ✅ R0–R4 已实施（2026-12-23） | H5 客户端资源热更：外壳 + 多游戏应用、清单/CAS、灰度解析链（默认跟随账号灰度组，可独立覆盖）、大厅静默更新/牌桌提示、nginx 起步可切 CDN、GM app×group 发布页。client 56 条 vitest 全绿 + vue-tsc + build 通过；gm 新增 `AssetReleaseStoreTest` 8 条、GM 全量测试通过。已接：启动崩溃自动回退、房间内提示、进程内指标。剩余：`bootstrapUpdates` 默认关闭（部署配 `VITE_ASSET_BASE_URL` 启用）、指标上报服务端 |
 | `docs/plans/todo/external-integration-test-configuration-cleanup-2026-12-22.md` | 盘点 + 整治计划 | 📝 待启动 | 盘点 GM / mainserver / crossserver / loginserver 等外部 DB、Redis 测试的配置入口和写入副作用；保留默认构建安全隔离，建立显式集成测试入口与真库清理验收标准 |
-| `docs/plans/todo/canary-release-master-plan-2026-12-24.md` | **总纲 / 唯一决策入口** | 📝 方案待评审 | 以「一致性边界」统一全部灰度策略：四层正交架构（客户端地基 + 游戏间 + 游戏内分层 + 服务端进程组）、策略选择器、A0–A6/S1–S5/G0–G5/P0–P5 统一路线图、明确不做清单、标准作业流程；口径冲突时以本文件为准 |
-| `docs/plans/todo/canary-release-scope-and-upgrade-plan-2026-12-24.md` | 范围 + 改造方案 | 📝 方案待评审 | 灰度使用范围权威表：白名单 W1–W6、黑名单 B1–B6、条件放行 C1–C2；服务端玩法规则首选进程组灰度，C1 降级为备选；S0–S5 分阶段改造 |
+| `docs/plans/todo/canary-release-master-plan-2026-12-24.md` | **总纲 / 唯一决策入口** | 📝 方案待评审 | 以「一致性边界」统一全部灰度策略：四层正交架构（客户端地基 + 游戏间 + 游戏内分层 + 服务端控制面统一归属）、策略选择器、A0–A6/S1–S5/G0–G5/M0–M3 统一路线图（含 M1/M2/M3 施工设计）、明确不做清单、标准作业流程；口径冲突时以本文件为准 |
+| `docs/plans/todo/canary-release-scope-and-upgrade-plan-2026-12-24.md` | 范围 + 改造方案 | 📝 方案待评审 | 灰度使用范围权威表：白名单 W1–W6、黑名单 B1–B6、条件放行 C1–C2；服务端玩法规则首选控制面统一归属的进程组灰度（M0–M3），C1 降级为备选；S0–S5 分阶段改造 |
 | `docs/plans/todo/client-hot-update-ab-design-2026-12-24.md` | 设计对比 + 迁移 | 📝 待评审（未实施） | 指出 R0–R4 已落地部分「下载链路与加载链路脱节」等 D1–D8 缺陷；方案 A（Service Worker + 固定引导页，推荐起步）vs 方案 B（外壳与游戏工程拆分，多游戏目标形态），A0–A6 迁移步骤与 B 的触发条件 |
-| `docs/plans/todo/in-game-canary-layering-design-2026-12-24.md` | 设计 | 📝 待评审（未实施） | 单个游戏内的细粒度灰度：分层正交分桶（每层独立 salt）+ 切片登记表（`scope` 白名单 + `prerequisite` 守卫），覆盖资源/入口/参数/风控/区服可见性；**`RULE_POOL` 前置改为进程组灰度就绪**（C1 降级为备选）；G0–G5 落地步骤 |
-| `docs/plans/todo/process-group-canary-design-2026-12-24.md` | 设计 | 📝 待评审（未实施） | 服务端玩法与协议的首选灰度路径：新旧进程组并存、区服单元整块路由；**2026-12-24 代码核查后上调为「高成本」**，需先补三项底座（统一归属权威 + 登录网关读动态 owner、按单元 flush、按 `release_group` 观测与熔断），短期零代码方案为 `canary:<组>` + 手工 `ZoneUnit.NodeId`/`nodeconfig` 物理隔离 |
+| `docs/plans/todo/in-game-canary-layering-design-2026-12-24.md` | 设计 | 📝 待评审（未实施） | 单个游戏内的细粒度灰度：分层正交分桶（每层独立 salt）+ 切片登记表（`scope` 白名单 + `prerequisite` 守卫），覆盖资源/入口/参数/风控/区服可见性；**`RULE_POOL` 前置为控制面 M2 就绪**（C1 降级为备选）；G0–G5 落地步骤 |
+| `docs/plans/todo/process-group-canary-design-2026-12-24.md` | 设计 | 📝 待评审（未实施） | **控制面统一归属：服务端灰度目标形态**（M0 手工物理隔离 → M1 控制面接管 `game_unit_lease` 唯一写权 + 按单元 flush → M2 版本化路由快照 + `ZoneRoute` 扩展 + 版本门槛 → M3 `cross_shard_lease` 纳入统一编排与按组熔断）；代码核查确认三处归属来源尚未统一（跨服侧已有 `JdbcShardLeaseStore` 控制侧，游戏服单元仅手工 CLI），故定位为高成本、分阶段可回退演进 |
+| `docs/plans/todo/m1-control-plane-drain-design-2026-12-24.md` | 施工设计 | 📝 待评审（未实施） | M1 详细施工：控制面最小 API（接管 `game_unit_lease` 写权 + 审计）、数据面四项改动（动态模式 fail-closed、按单元 `flush(unitId)`、`PlacementSwitchover` 收敛为紧急入口）、发布/回滚时序与确定性测试清单；核心风险是 `FlushRegistry.drainOnShutdown` 目前全局刷库 |
+| `docs/plans/todo/m2-dynamic-route-snapshot-design-2026-12-24.md` | 施工设计 | 📝 待评审（未实施） | M2 详细施工：控制面版本化路由快照契约、`ZoneRoute` 向后兼容扩展（保留旧 3 参构造）、`ResourceZoneDirectory` 动态覆盖层（TTL 超期 fail-closed 不回落静态 peer）、`/zones` 展示与 `/choose` 403 `CLIENT_VERSION_TOO_OLD` 硬拦；前置 M1 与 A0–A6 的 `minClientAsset` 联动 |
+| `docs/plans/todo/m3-unified-orchestration-design-2026-12-24.md` | 施工设计 | 📝 待评审（未实施） | M3 详细施工：统一发布状态机（PREPARE→CANARY→STEP→PROMOTE→DONE / ROLLBACK）、复用既有 `JdbcShardLeaseStore` 而非重建跨服控制面、`release_group` 抓取侧标签优先（尊重 `MetricsRuntime` 只挂 `application` 的设计意图）、自动熔断闭环与 GM 发布控制面板；权限统一 `GM_OPERATOR` |
+| `docs/plans/todo/a0-a6-client-loading-design-2026-12-24.md` | 施工设计 | 📝 待评审（未实施） | A0–A6 详细施工：固定引导页 + SW build 桶 + `boot.js` 接线（先启动后后台更新、按指针键分桶 `h5.boot.{key}`、超时重试与 prune）+ `rememberCanaryGroup` + GM promote 重写 `group` 与 `GM_OPERATOR` 收口 + B 类 `logical` 映射；明确 A6 前 M2 不得启用 `minClientAsset` |
+| `docs/plans/todo/s1-group-observability-design-2026-12-25.md` | 施工设计 | 📝 待评审（未实施） | S1 详细施工：登录 `AuditLog` 按 `canaryGroup` 内存聚合（不新增外部依赖、不记 PII）、客户端 `metrics.ts` 上报到服务端、GM 一页汇总看板（登录/风控/资源/客户端指标 + 一键回滚），显式收口 `/api/gm/asset-release/promote` 与 rollback 接口为 `GM_OPERATOR`；S1 验收前禁止按百分比扩量 |
+| `docs/plans/todo/s3-protocol-evolution-gate-design-2026-12-25.md` | 施工设计 | 📝 待评审（未实施） | S3 详细施工：在 `tools/proto-gen` 加基线字段号校验（删除/改类型/复用已发布字段号即拒绝）、号段表登记校验、PR 三步兼容证明检查单与 CI `--check` 门禁；覆盖 gRPC `.proto`，命令行与网页 `/api/check` 共用校验入口 |
+| `docs/plans/todo/actor-virtual-simplification-and-cleanup-plan-2026-12-25.md` | 设计 + 实施记录 | ✅ 已实施并验证（2026-12-25） | `actor-virtual` 文档计数/节序/旧术语修正、`TypePermitReporter` 冗余未匹配 `<Type>` 周期 WARN 删除；同步 `actor-pool`，两边 `mvn -B -o test` 全绿（217 条 / parity 守卫通过） |
 
 ## 已被取代 / 仅作历史的设计
 

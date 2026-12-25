@@ -1,5 +1,5 @@
 {
   "format": 1,
-  "sourcesHash": "9cfb2545df1eed2d970e16255d00a4df0cab1de9b8a2579ce5c147ed9f65d2aa",
+  "sourcesHash": "e3474afeba0a32020f9a7feca52c6f0be8676340c31fcd060df49612fde3d584",
   "note": "由 npm run build 生成；改了 frontend/src 必须重新构建，否则 StudioBundleTest 会红"
 }

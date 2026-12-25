@@ -2,7 +2,7 @@
 
 > 日期：2026-12-24。
 > 状态：**设计待评审，未实施**。
-> 前置：`docs/plans/todo/canary-release-master-plan-2026-12-24.md`（总纲）、`docs/plans/todo/client-hot-update-ab-design-2026-12-24.md`（方案 A/B）、`docs/plans/todo/canary-release-scope-and-upgrade-plan-2026-12-24.md`（灰度范围 W1–W6 / B1–B6 / C1–C2）、`docs/plans/todo/process-group-canary-design-2026-12-24.md`（进程组灰度）。
+> 前置：`docs/plans/todo/canary-release-master-plan-2026-12-24.md`（总纲）、`docs/plans/todo/client-hot-update-ab-design-2026-12-24.md`（方案 A/B）、`docs/plans/todo/canary-release-scope-and-upgrade-plan-2026-12-24.md`（灰度范围 W1–W6 / B1–B6 / C1–C2）、`docs/plans/todo/process-group-canary-design-2026-12-24.md`（控制面统一归属）。
 
 ## 1. 问题陈述
 
@@ -30,7 +30,7 @@ hash(accountId + "|" + layerId + "|" + salt) % 100  → bucket
 | `asset.<appId>` | 客户端资源灰度（现有 `assetGroup` 覆盖） | 按 appId 派生 | 其他游戏内层 |
 | `game.<appId>.params` | 游戏内参数/数值/开关 | 按 appId 派生 | 资源、玩法池 |
 | `game.<appId>.mode` | 游戏内玩法入口/房型可见性 | 按 appId 派生 | 参数、资源 |
-| `game.<appId>.pool` | 匹配池 / 规则版本（**进程组灰度就绪**，C1 为备选） | 按 appId 派生 | 其余各层 |
+| `game.<appId>.pool` | 匹配池 / 规则版本（**控制面 M2 就绪**，C1 为备选） | 按 appId 派生 | 其余各层 |
 
 要点：
 - **与现有 CanaryRouter 兼容**：`platform.zone` 层暂沿用 `CanaryRouter.bucketOf(accountId, clientVersion)` 以不破坏已上线分组；其余层用新公式，互不污染。
@@ -68,7 +68,7 @@ slices:
     rollout:
       default: 0
       canary-a: 100               # 仅限 canary-a 进程组所辖区服
-    prerequisite: PROCESS_GROUP   # 进程组灰度未就绪前禁止启用（C1 仅作同服细分备选）
+    prerequisite: CONTROL_PLANE_M2   # 控制面动态归属快照未就绪前禁止启用（C1 仅作同服细分备选）
 ```
 
 ### 2.3 切片范围分类（与范围表对齐）
@@ -80,10 +80,10 @@ slices:
 | `PARAMETER` | 数值、超时、功能开关（不影响同局一致性） | `game.<appId>.params` | W4 🟡 |
 | `RISK_RULE` | 风控规则与快照 | `platform.risk` | W3 ✅ |
 | `ZONE_VISIBILITY` | 区服可见性 | `platform.zone` | W2 ✅ |
-| `RULE_POOL` | 服务端玩法规则/结算/协议 | `game.<appId>.pool` + **进程组 × 区服单元**（C1 备选） | C1 条件放行；**首选进程组灰度，见 `process-group-canary-design-2026-12-24.md`** |
+| `RULE_POOL` | 服务端玩法规则/结算/协议 | `game.<appId>.pool` + **控制面 `release_group` × 区服单元**（C1 备选） | C1 条件放行；**首选控制面统一归属，见 `process-group-canary-design-2026-12-24.md`** |
 | `PROTOCOL` | 协议线格式 | 不按账号分流 | B2 / C2（向后兼容三步切换） |
 
-任何新切片若 `scope=RULE_POOL` 且前置 **进程组灰度未就绪**，配置校验直接拒绝启动/拒绝生效，不靠人自觉。
+任何新切片若 `scope=RULE_POOL` 且前置 **控制面 M2 未就绪**，配置校验直接拒绝启动/拒绝生效，不靠人自觉。
 
 ## 3. 客户端与服务端的取值链路
 
@@ -103,7 +103,7 @@ slices:
 服务端
   ├─ 参数/开关：按账号读对应层的切片配置（热路径只读本地快照，不改协议）
   ├─ 入口列表：大厅/房型列表按 mode 层过滤
-  └─ 进程组（P0–P5 落地后）：pool 层决定 release_group，整块区服单元路由到对应进程组
+  └─ 控制面（M2 落地后）：pool 层决定 release_group，整块区服单元路由到对应进程组
 ```
 
 **关键约束**：
@@ -132,12 +132,12 @@ slices:
 | G2 | 接入 W4 参数层（运营参数/超时/开关按 `game.<appId>.params` 取值） | 两组读不同参数，改配置即回滚 |
 | G3 | 接入 W6 入口层（房型/活动入口按 `game.<appId>.mode` 过滤） | 组内可见、组外不可见，绕过直接分配被拒 |
 | G4 | 接入按层观测与 GM 切片矩阵（每组成功率/错误率/等待时长） | 一页能看到每个切片在各组的放量与该组指标 |
-| G5 | **进程组灰度就绪后**解锁 `RULE_POOL` 切片 | 两组永不混桌；可安全放服务端玩法规则 |
+| G5 | **控制面 M2 就绪后**解锁 `RULE_POOL` 切片 | 两组永不混桌；可安全放服务端玩法规则 |
 
 > G0–G4 不依赖方案 B 的拆工程，可以在现有 `client/` 上先做；B 的拆分只影响「清单按 app 组织」，不影响分层分桶。
 
 ## 6. 明确不做
 
 - 不按账号分流协议线格式（B2 / C2 的向后兼容流程不变）。
-- **进程组灰度未就绪前，不放行任何 `RULE_POOL` 切片**（C1 仅作同服内按账号细分玩法时的备选）。
+- **控制面 M2 未就绪前，不放行任何 `RULE_POOL` 切片**（C1 仅作同服内按账号细分玩法时的备选）。
 - 不做「所有层共用一组」的简单做法：会让资源、参数、入口三个维度的观测无法归因，也无法独立回滚。

@@ -136,11 +136,12 @@
           读 xlsx。用 poi-ooxml（含 poi-ooxml-lite），不用 poi-ooxml-schemas（3.x/4.x 的旧坐标）。
           版本由父 pom 的 poi.version 统一钉住，本模块不写版本 —— 依赖版本只在一处定义。
 
-          许可证：Apache-2.0（poi 与 poi-ooxml 的 5.2.2 pom 都声明了 <licenses>，实测 2026-11-26），
-          与 AGPL-3.0 + 商业授权双许可兼容。
+          许可证：Apache-2.0（poi 与 poi-ooxml 的 5.2.2 pom 都声明了 <licenses>，实测 2026-11-26；
+          6.0.1 同样声明），与 AGPL-3.0 + 商业授权双许可兼容。
 
           **不要排除 log4j-api**：POI 5.2.2 的 {@code IOUtils} 静态初始化直接引用
-          {@code LogManager}，排掉它会在 WorkbookFactory.create 里抛
+          {@code LogManager}（6.0.1 仍需 log4j-api，版本由父 pom 的 log4j2.version 统一），
+          排掉它会在 WorkbookFactory.create 里抛
           NoClassDefFoundError: org/apache/logging/log4j/LogManager（实测）。
           它缺 log4j-core 时会在启动往 stderr 打一行 "StatusLogger ... Using SimpleLogger"，
           那行噪音由 ConfigExportMain 用 log4j2.loggerContextFactory=SimpleLoggerContextFactory 关掉
@@ -158,7 +159,7 @@
           （同一套「一行一条、键值显式」的读法），运维不必为这一处再记一种转义规则；
           而且值里可能出现逗号、制表符、引号，CSV 的转义规则比 JSON 更容易写错。
 
-          版本由父 pom 的 dependencyManagement 统一钉住（2.8.9），本模块不写版本号。
+          版本由父 pom 的 dependencyManagement 统一钉住（当前 2.15.0），本模块不写版本号。
           许可证：Apache-2.0，与 AGPL-3.0 + 商业授权双许可兼容。
         -->
         <dependency>

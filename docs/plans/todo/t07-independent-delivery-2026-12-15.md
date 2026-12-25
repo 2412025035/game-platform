@@ -48,8 +48,10 @@ mvn -o -B '-Dmaven.repo.local=C:\Users\dell\AppData\Local\Temp\t07-repo' '-Dmave
      在 25 个模块中已无输出；`data-support`（46 个用例，1 跳过）与三个 Spring Boot 模块的测试均通过。
      enforcer 的 `bannedDependencies` 与 `dependencyConvergence` 两条规则都已在父 pom 启用
      （`maven-enforcer-plugin` 3.5.0），`mvn -o validate` 25 个模块全部通过。
-     为满足 convergence，在父 pom `dependencyManagement` 钉了四个传递依赖的最高版本：
-     commons-io 2.18.0、commons-codec 1.18.0、error_prone_annotations 2.50.0、checker-qual 3.32.0。
+     为满足 convergence，在父 pom `dependencyManagement` 钉传递依赖版本（2026-12-15 时为四个：
+     commons-io 2.18.0、commons-codec 1.18.0、error_prone_annotations 2.50.0、checker-qual 3.32.0；
+     **2026-12-25 更新**：commons-io 2.22.0、commons-codec 1.23.0、error_prone_annotations 2.52.0，
+     checker-qual 已随 waffle-jna 退出而删除，最新清单以 `THIRD-PARTY-LICENSES.md` 为准）。
      回归：`mvn -o -DskipTests package` 全 reactor 成功；
      `-pl tools/config-export,rpc-core,windowbench -am test` 通过（windowbench 323 个用例，10 跳过）。
   2. **大量自动模块**：gRPC 全家、Guava、Jedis、commons-cli、dom4j、protobuf（`-util`）等都没有
@@ -77,7 +79,7 @@ mvn -o -B '-Dmaven.repo.local=C:\Users\dell\AppData\Local\Temp\t07-repo' '-Dmave
 `data-support`（`ConfigCaches` / `DbManager` / redis 包直接用）、`misc` / `config-tables` /
 `server-rpc` / `engine` / `engine-api` / `actor-virtual`（均有直接 import）。
 
-## 4. 发行许可清单核对（部分完成）
+## 4. 发行许可清单核对（部分完成；以下为 2026-12-15 快照，最新见 `THIRD-PARTY-LICENSES.md`）
 
 `mainserver` 的运行期闭包共 67 个构件（`mvn dependency:list -DincludeScope=runtime` 输出到
 `mainserver/target/runtime-deps.txt`），逐个查 `pom.xml` 的 `<licenses>`（沿 parent 链解析）：

@@ -49,8 +49,11 @@ public class HikariPoolsTest {
 
     private static final String ABSENT_DRIVER = "com.example.absent.jdbc.Driver";
 
-    /** 一个肯定能在 classpath 上加载到的类名。这里不需要真的是驱动：setter 只存字符串。 */
-    private static final String PRESENT_CLASS = "java.lang.String";
+    /**
+     * 一个肯定能在 classpath 上加载到的驱动类名。HikariCP 7 的 setDriverClassName 会实例化并校验
+     * {@link java.sql.Driver}，所以不能用任意类（如 java.lang.String）冒充，必须提供公开的测试驱动实现。
+     */
+    private static final String PRESENT_CLASS = FakeDriver.class.getName();
 
     @Test
     public void blankDriverIsNotApplied() {
@@ -76,6 +79,15 @@ public class HikariPoolsTest {
         HikariPools.applyDriverIfUsable(config, "  " + PRESENT_CLASS + "  ", "jdbc:mysql://h/db");
         assertEquals("能加载的驱动要照旧指定（同一 classpath 上有多个驱动时靠它来选），且去掉首尾空白",
                 PRESENT_CLASS, config.getDriverClassName());
+    }
+
+    @Test
+    public void loadableNonDriverClassIsNotApplied() {
+        HikariConfig config = new HikariConfig();
+        HikariPools.applyDriverIfUsable(config, "java.lang.String", "jdbc:mysql://h/db");
+        assertNull("能加载但不是 java.sql.Driver 实现的类不能被指定为驱动"
+                        + "（HikariCP 7 setDriverClassName 会实例化并校验，失败后按 URL 自动发现）",
+                config.getDriverClassName());
     }
 
     @Test
@@ -190,47 +202,50 @@ public class HikariPoolsTest {
      */
     @Test
     public void servableUrlPasses() throws Exception {
-        Driver fake = new Driver() {
-            @Override
-            public Connection connect(String url, Properties info) {
-                return null;
-            }
-
-            @Override
-            public boolean acceptsURL(String url) {
-                return url != null && url.startsWith("jdbc:fake:");
-            }
-
-            @Override
-            public DriverPropertyInfo[] getPropertyInfo(String url, Properties info) {
-                return new DriverPropertyInfo[0];
-            }
-
-            @Override
-            public int getMajorVersion() {
-                return 1;
-            }
-
-            @Override
-            public int getMinorVersion() {
-                return 0;
-            }
-
-            @Override
-            public boolean jdbcCompliant() {
-                return false;
-            }
-
-            @Override
-            public Logger getParentLogger() {
-                return Logger.getGlobal();
-            }
-        };
+        Driver fake = new FakeDriver();
         DriverManager.registerDriver(fake);
         try {
             HikariPools.checkUrlServable("jdbc:fake:anything", null);
         } finally {
             DriverManager.deregisterDriver(fake);
+        }
+    }
+
+    /** 测试用驱动替身：公开类 + 公开无参构造，满足 HikariCP 7 的实例化与类型校验。 */
+    public static class FakeDriver implements Driver {
+        @Override
+        public Connection connect(String url, Properties info) {
+            return null;
+        }
+
+        @Override
+        public boolean acceptsURL(String url) {
+            return url != null && url.startsWith("jdbc:fake:");
+        }
+
+        @Override
+        public DriverPropertyInfo[] getPropertyInfo(String url, Properties info) {
+            return new DriverPropertyInfo[0];
+        }
+
+        @Override
+        public int getMajorVersion() {
+            return 1;
+        }
+
+        @Override
+        public int getMinorVersion() {
+            return 0;
+        }
+
+        @Override
+        public boolean jdbcCompliant() {
+            return false;
+        }
+
+        @Override
+        public Logger getParentLogger() {
+            return Logger.getGlobal();
         }
     }
 }

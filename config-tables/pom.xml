@@ -41,7 +41,7 @@
     </build>
 
     <dependencies>
-        <!-- 生成代码用 Gson 解析 JSON；版本由父 pom 统一钉在 2.8.9（自带 JPMS 模块名 com.google.gson）。 -->
+        <!-- 生成代码用 Gson 解析 JSON；版本由父 pom 统一钉在 2.15.0（自带 JPMS 模块名 com.google.gson）。 -->
         <dependency>
             <groupId>com.google.code.gson</groupId>
             <artifactId>gson</artifactId>

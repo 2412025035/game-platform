@@ -221,7 +221,7 @@ public interface WarZonePublicationService {
 | 1 | 合服单元是否允许在某些用途里按原始逻辑服拆分 | **已定（2026-12-14，用户拍板）**：允许，但默认拒绝、按用途显式打开 | 落在 `WarZoneRule.allowsMergeUnitSplit()`（默认 `false`）；`warzone_rule.AllowMergeUnitSplit` 列配置。跨服设计的「合服单元不拆散」硬不变量仍默认成立 |
 | 2 | `remainderPolicy` 默认值 | **已定**：不给默认值，`OPEN_TIME_GROUPED` 必须显式填（`WarZoneRule` 构造校验 + `JdbcWarZoneRuleSource` 缺列即报错） | 代码：`RemainderPolicy` 三个值语义不同（`REJECT` / `ACCEPT` / `DROP`），替你选会静默改结果 |
 | 3 | 发布记录存哪（现有配置存储？新表？） | **已落地**：`platform_warzone` 下的 `warzone_publication` / `warzone_publication_zone` / `warzone_publication_resource` 等表 | 代码：`JdbcWarZoneStore` 读写这些表；版本比较在存储侧完成 |
-| 4 | gRPC/protoc/protobuf 版本组合 | **已落地**：gRPC 1.84.1 + protobuf 4.36.2 + netty 4.2.20（DEP02 第八组，2026-12-01） | 代码：`pom.xml` 的 `grpc.version`；实际用 `grpc-netty`（不是 shaded），跨服 `peer.proto` 往返用例已跑 |
+| 4 | gRPC/protoc/protobuf 版本组合 | **已落地**：gRPC 1.86.0 + protobuf 4.36.2 + netty 4.2.22.Final（2026-12-25 由 1.84.1/4.2.20 升级，DEP02 第八组原为 1.84.1/4.2.20） | 代码：`pom.xml` 的 `grpc.version`；Boot 模块用 `grpc-java.version` 覆盖 Boot BOM；实际用 `grpc-netty`（不是 shaded），跨服 `peer.proto` 往返用例已跑 |
 | 5 | 节点发现是否沿用心跳库 | **已落地**：用 `cross_node_registry` 表 + 注册/心跳 upsert（代次只前进），静态节点表与运行时快照有 `crossCheck` | 代码：`JdbcCrossNodeStore` / `CrossNodeStore` / `NodeRegistrySnapshot.crossCheck` |
 | 6 | 调用频率与失败率 | **不再考虑（2026-12-14，用户拍板）**：旧 RMI/userjob 机制已全部删除，没有可迁移的流量 | — |
 

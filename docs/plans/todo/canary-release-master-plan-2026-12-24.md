@@ -6,7 +6,13 @@
 > - `docs/plans/todo/canary-release-scope-and-upgrade-plan-2026-12-24.md`（范围权威表 + 策略选择器）
 > - `docs/plans/todo/client-hot-update-ab-design-2026-12-24.md`（客户端加载链路 A/B）
 > - `docs/plans/todo/in-game-canary-layering-design-2026-12-24.md`（游戏内分层切片）
-> - `docs/plans/todo/process-group-canary-design-2026-12-24.md`（进程组灰度）
+> - `docs/plans/todo/process-group-canary-design-2026-12-24.md`（**控制面统一归属：服务端灰度目标形态**，M0–M3）
+> - `docs/plans/todo/m1-control-plane-drain-design-2026-12-24.md`（M1 施工设计：控制面接管写权与按单元排空）
+> - `docs/plans/todo/m2-dynamic-route-snapshot-design-2026-12-24.md`（M2 施工设计：版本化路由快照与登录期版本门槛）
+> - `docs/plans/todo/m3-unified-orchestration-design-2026-12-24.md`（M3 施工设计：统一编排、发布状态机与按组熔断）
+> - `docs/plans/todo/a0-a6-client-loading-design-2026-12-24.md`（A0–A6 施工设计：客户端加载链路）
+> - `docs/plans/todo/s1-group-observability-design-2026-12-25.md`（S1 施工设计：按组观测与 GM 汇总看板）
+> - `docs/plans/todo/s3-protocol-evolution-gate-design-2026-12-25.md`（S3 施工设计：协议演进门禁）
 
 ## 1. 第一性原理：一致性边界决定策略
 
@@ -53,28 +59,30 @@
 │    asset.<appId> / game.<appId>.params / game.<appId>.mode 各层独立 salt
 │    决定「这个游戏里哪些功能对哪些账号放开」
 │
-└─ 维度 3｜服务端（进程组灰度）：新旧进程组并存 + 区服整块路由
-     决定「哪些区服跑哪套服务端规则/协议」
+└─ 维度 3｜服务端（控制面统一归属 + 进程组）：唯一权威 + 区服整块路由
+     ├─ 控制面：unit_assignment（归属/release_group/epoch/版本门槛）＋ 发布状态机 ＋ 排空编排
+     ├─ 数据面：loginserver 读版本化路由快照；游戏服只认 ownerEpoch + fence
+     └─ 演进：M0 手工物理隔离 → M1 控制面接管写权 → M2 动态快照 → M3 统一编排与熔断
 ```
 
 **组合关系**：
 - 客户端资源（维度 1/2）与服务端进程组（维度 3）**正交**，互不绑定；
 - 但新进程组的区服设 `minClientAsset` / `minClientVersion` 门槛，登录期挡住旧客户端；
-- 游戏内分层里 `scope=RULE_POOL` 的切片直接映射到维度 3（进程组 + 区服），不再依赖匹配队列加 group；
+- 游戏内分层里 `scope=RULE_POOL` 的切片直接映射到维度 3（控制面 `release_group` × 区服），不再依赖匹配队列加 group；
 - 推荐放量顺序：**客户端资源 → 进程组规则 → 游戏内参数/入口**（先放最容易回退的）。
 
 ## 4. 口径修订（统一后的定论）
 
 | 旧口径 | 新定论 |
 |---|---|
-| C1 匹配池加 group 是服务端玩法灰度首选 | **进程组灰度为首选**；C1 降级为「同服内必须按账号细分玩法」时的备选，非必要不做 |
-| `RULE_POOL` 前置 = C1 匹配池隔离 | `RULE_POOL` 前置 = **进程组灰度就绪**（排空边界 + 版本门槛 + 按组观测） |
+| C1 匹配池加 group 是服务端玩法灰度首选 | **控制面统一归属的进程组灰度为首选（M0–M3）**；C1 降级为「同服内必须按账号细分玩法」时的备选，非必要不做 |
+| `RULE_POOL` 前置 = C1 匹配池隔离 | `RULE_POOL` 前置 = **控制面 M2 就绪**（动态归属快照 + 版本门槛 + 按组观测） |
 | 范围表只列 W/B/C 三类，无策略判据 | 范围表增加「策略选择器」章节，以一致性边界为唯一判据 |
 | 客户端 R0–R4 已实施 = W1 已生效 | R0–R4 只是库与后台；**须完成方案 A（A0–A6）才算端到端生效** |
 
 ## 5. 统一路线图（合并所有分册阶段）
 
-> **成本校正（2026-12-24 代码核查后）**：总纲初稿把进程组底座写得过于乐观。真实情况是：`ZoneRoute` 只有静态 `zoneId→zoneUnitId→peer`；登录网关不读任何 lease；`game_unit_lease`（游戏服归属）与 `cross_shard_lease`（跨服分片）是两套未统一的权威；`DrainCoordinator.flush` 仍是全局而非按单元；`release_group` 指标标签代码零实现。因此 **P0–P5 不是「配置+编排」小改，而是控制面 + 路由 + 观测的中大型工程**；在它就绪前，B1 的短期可行做法仍是 `canary:<组>` 区服标签 + 手工调整 `ZoneUnit.NodeId`/`nodeconfig` 的物理隔离（零代码、可回滚）。详见 §8。
+> **成本校正（2026-12-24 代码核查后）**：总纲初稿把进程组底座写得过于乐观。真实情况是：`ZoneRoute` 只有静态 `zoneId→zoneUnitId→peer`；登录网关不读任何 lease；`game_unit_lease`（游戏服归属，只有手工 CLI）与 `cross_shard_lease`（跨服分片，已有 `JdbcShardLeaseStore` 控制侧）尚未统一到同一发布状态机与观测口径；`DrainCoordinator.flush` 仍是全局而非按单元；`release_group` 指标标签代码零实现。因此服务端目标形态改为**控制面统一归属**（M0–M3 分阶段演进，见 `process-group-canary-design-2026-12-24.md`）而非在静态目录上堆手工流程；在 M0 之后、控制面就绪前，B1 的短期可行做法仍是 `canary:<组>` 区服标签 + 手工调整 `ZoneUnit.NodeId`/`nodeconfig` 的物理隔离（零代码、可回滚）。
 
 | 阶段 | 归属维度 | 内容 | 前置 | 验收 | 成本 |
 |---|---|---|---|---|---|
@@ -83,11 +91,11 @@
 | **S2 / G0–G3** | 游戏内 | 分层正交 `LayerRouter` + 切片校验；参数层、入口层接入 | A、S1 | 同层互斥/跨层正交；两组读不同参数、看不同入口 | 中 |
 | **S3** | 协议门禁 | 字段号/cmd 冻结检查写进 `proto/README.md` 与 PR 检查 | 无 | 协议变更有兼容性证明 | 低 |
 | **B** | 游戏间 | 拆外壳工程与各游戏 app 工程、独立构建与清单 | 触发条件满足时 | 新增游戏不改加载器 | 中 |
-| **P0–P5** | 服务端 | 统一归属权威与动态路由、`zoneUnit → release_group` 映射、按单元 flush、版本门槛、按 `release_group` 观测与熔断、按区服渐进演练 | **先完成底座三项**（见 §8.2） | 新旧组并存不串、FLUSHED 无残留写、一键路由回退 | **高** |
+| **M0–M3** | 服务端控制面 | **M0** 手工物理隔离（零代码）；**M1** 控制面成为 `game_unit_lease` 唯一写者 + 按单元 flush + 缺失归属 fail-closed；**M2** 版本化路由快照 + `ZoneRoute` 扩展 + 版本门槛；**M3** `cross_shard_lease` 纳入统一编排 + 发布状态机 + 按组熔断 | M1 依赖 `DRAIN_BARRIER`（已具备）；M2 依赖 A0–A6 版本门槛 | 新旧组并存不串、FLUSHED 无残留写、一键路由回退、声明式按区服渐进 | **高**（分阶段可回退） |
 | **S5** | 接入层 | P6 独立游戏网关按节点/区服灰度 | P6 | 网关可独立扩容与回滚 | 中 |
-| **G5** | 解锁 | 进程组就绪后放行 `RULE_POOL` 切片 | P0–P5 | 两组永不混桌 | — |
+| **G5** | 解锁 | **控制面 M2 就绪后**放行 `RULE_POOL` 切片 | M2 | 两组永不混桌 | — |
 
-> 当前状态：W1 库与 GM 后台已落地（缺 A0–A6 加载链路）；W2/W3 与风控按组统计已落地；其余为待评审/待实施。**本轮不修改实现代码。**
+> 当前状态：W1 库与 GM 后台已落地（缺 A0–A6 加载链路）；W2/W3 与风控按组统计已落地；服务端控制面目标形态见 `process-group-canary-design-2026-12-24.md`。其余为待评审/待实施。**本轮不修改实现代码。**
 
 ## 6. 明确不做
 
@@ -113,20 +121,20 @@
 |---|---|---|
 | 客户端 W1 | `client/src/hotupdate/*` 10 个库文件、清单/SRI/CAS/原子指针、`scripts/gen-hotupdate.mjs`、GM `AssetReleaseStore` 矩阵与 `promote`、GM-Web 资源页 | **加载链路未接**：`client/dist/index.html` 仍静态引用 hash JS；`rememberCanaryGroup` 无调用点；`AssetCache.prune` 无调用点；GM `promote` 不重写 `group`；`/api/gm/asset-release/promote` 权限落在 `ROLE_VIEWER` 而非声明的 `GM_OPERATOR`（`GmSecurityConfig.java:49-51,273-274`） |
 | 登录分流 / 风控 W2/W3 | `CanaryRouter` 组计算与区服可见、`/login/zones` 回显、`/login/choose` 重校验、`RiskSnapshotKeys` 按组快照、GM 按组统计 | 只有单一 `platform.zone` 分组；组名校验口径不一致（`LoginProperties` `[A-Za-z0-9_-]{1,16}` vs 客户端/GM `[A-Za-z0-9_.-]{1,32}`）；无按层切片 |
-| 服务端路由 / 排空 | `ZoneRoute` / `ResourceZoneLoader`（静态 `zoneUnit→peer`，60s 缓存刷新）、`CrossServerHost.onDrain` 七步已实测、`game_unit_lease` + `PlacementRuntime` 缺行保持自裁 + `DRAIN_BARRIER`（2026-12-22 修复） | `ZoneRoute` **无 release_group/版本/epoch**；登录网关**不读 lease**；`release_group` **代码零实现**；`DrainCoordinator.flush` 是**全局**而非按单元；`game_unit_lease` 与 `cross_shard_lease` 两套归属权威未统一；`minClientAsset/minClientVersion` 门槛无实现；`nodeconfig` 多组广播未隔离 |
+| 服务端路由 / 排空 | `ZoneRoute` / `ResourceZoneLoader`（静态 `zoneUnit→peer`，60s 缓存刷新）、`CrossServerHost.onDrain` 七步已实测、`game_unit_lease` + `PlacementRuntime` 缺行保持自裁 + `DRAIN_BARRIER`（2026-12-22 修复）、`JdbcShardLeaseStore` 跨服控制侧 | `ZoneRoute` **无 release_group/版本/epoch**；登录网关**不读 lease**；`release_group` **代码零实现**；`DrainCoordinator.flush` 是**全局**而非按单元；游戏服单元与跨服分片**尚未统一到同一发布状态机与观测口径**；`minClientAsset/minClientVersion` 门槛无实现；`nodeconfig` 多组广播未隔离 |
 | 观测 | `/metrics` + Prometheus/Grafana/告警规则（按 `instance` 聚合） | Metrics 公共标签只有 `application=game-server`，刻意不做 nodeId/zoneId；自建 Timer 无直方图桶算不了 P99；通知渠道未配；无 `release_group` 标签与看板 |
 | 配置下发 | `90_1_0` 按 family 版本整族下发；`/login/zones` 已回显 `canaryGroup` | `90_1_0` 无分组维度、默认 `disabled`；分层结果下发需在 `/login/zones` 追加字段（低代价） |
 
 ### 8.2 短期可行 vs 长期目标（针对 B1 服务端玩法规则）
 
 - **今天就能做、零代码**：`canary:<组>` 区服标签 + 手工调整 `ZoneUnit.NodeId` / `nodeconfig`，把若干区服整块指向独立部署的新进程组。区服可见性、`.onDrain` 七步、`DRAIN_BARRIER` 已提供基础；**缺的是自动化控制面与按组观测**，所以放量步长要保守（1 个内部服 → 1 个小服 → 少量区服）。
-- **要投入中大型工程才能自动化**：P0–P5 的三项底座必须先补齐——① 统一 `game_unit_lease` / `cross_shard_lease` 归属权威，并让登录网关读动态 owner/release_group；② `DrainCoordinator.flush` 改为按单元；③ 加 `release_group` 指标标签 + 按组看板/熔断。做完这三项，才有「一键路由回退 + 按区服渐进」的进程组灰度。
+- **要投入中大型工程才能自动化**：按 `process-group-canary-design-2026-12-24.md` 的 M1–M3 收敛——① 控制面成为 `game_unit_lease` 唯一写者，登录网关改读版本化动态路由快照；② `DrainCoordinator.flush` 改为按单元，并把游戏服单元与既有跨服控制侧统一到同一发布状态机；③ 加 `release_group` 抓取侧指标标签 + 按组看板/熔断。做完 M2 才有「一键路由回退 + 按区服渐进」的自动化进程组灰度。
 
 ### 8.3 抛开现有代码，有没有更好的方案？
 
-**有，而且更干净——但仅对「新平台」成立；在现有系统上它不是免费午餐。**
+**有，而且更干净——但仅对「新平台」成立；在现有系统上它不是免费午餐。已作为目标形态正文落在 `docs/plans/todo/process-group-canary-design-2026-12-24.md`（M0–M3 演进）。**
 
-Greenfield 最优解不是「登录网关读静态目录 + 游戏服各自管归属」，而是**控制面统一归属 + 数据面按版本路由 + 声明式放量**：
+控制面统一归属 + 数据面按版本路由 + 声明式放量的形态：
 
 ```
 控制面（单独部署，唯一权威）
@@ -147,10 +155,10 @@ Greenfield 最优解不是「登录网关读静态目录 + 游戏服各自管归
 |---|---|---|---|
 | 归属权威 | `ZoneUnit.NodeId` 静态 + `game_unit_lease` + `cross_shard_lease` 三处 | 控制面唯一权威 | 当前是历史演进结果，不是设计选择 |
 | 路由切换 | 改资源库/重启游戏服 + 手工切主 | 声明式、秒级、可审计 | 当前改 `ZoneUnit.NodeId` 无需改 Java/重启登录服（60s 刷新），但游戏服需重载 |
-| 排空 | 两套独立机制、flush 全局 | 按单元 flush + 统一编排 | 当前最痛的点 |
+| 排空 | 游戏服 flush 全局；跨服侧已有 `JdbcShardLeaseStore` 的 digest/回退语义 | 按单元 flush + 统一发布编排 | 游戏服按单元 flush 与两套统一编排是当前的重点 |
 | 观测 | `application=game-server`，`instance` 聚合 | `release_group` 一等标签 | 当前 Prometheus 标签刻意克制，加组标签需改代码 |
 | 客户端 | 静态 index.html + 更新库（未接） | 固定引导页 + SW build 桶 | 方案 A 已覆盖 |
 
-**迁移路径不是推翻现有系统，而是「先补齐控制面三件事，再逐步收敛」**：把静态 `ZoneUnit.NodeId` 作为控制面初始快照；控制面开始写 `game_unit_lease` 并作为唯一 owner；登录网关改读控制面快照；最后停掉跨服独立 lease。这样**不重写游戏服、不重写协议**，还可分阶段验收；比「另起炉灶」成本低得多，也比继续堆补丁更干净。
+**迁移路径不是推翻现有系统，而是「先补齐游戏服控制面，再逐步统一编排」**：把静态 `ZoneUnit.NodeId` 作为控制面初始快照；控制面开始写 `game_unit_lease` 并作为唯一 owner；登录网关改读控制面快照；跨服侧复用既有 `JdbcShardLeaseStore` 纳入同一发布状态机与 `release_group` 观测（不重建、不合表）。这样**不重写游戏服、不重写协议**，还可分阶段验收；比「另起炉灶」成本低得多，也比继续堆补丁更干净。
 
 **结论**：总纲的一致性边界策略、四层正交、进程组方向是成立的；但对当前系统而言，真实的重点是**先补控制面与加载链路**——客户端 A0–A6（中）、登录下发与按组观测 S1（中低）、服务端控制面三件事（高）。抛开代码的最优解正好是这套「控制面统一归属」的演进目标，不是另一套互斥方案。

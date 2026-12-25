@@ -238,80 +238,75 @@
         <!--
           导表工具（config-export）读 xlsx 用。Apache-2.0，与 AGPL-3.0 + 商业双许可兼容，
           归属登记在 THIRD-PARTY-LICENSES.md。
-          **5.2.2 → 5.4.1（2026-12-01，DEP02 第五组）**：5.2.2 是本机仓库里当时唯一可用的版本，
-          升版本要联网把整条传递链（poi-ooxml-lite / xmlbeans / commons-compress / commons-io /
-          log4j-api）一起拉下来 —— 2026-12-01 实测 nexus 可达，`dependency:get` 拉全后 config-export
-          全量用例绿（含真实工作簿导出，产物 sha256 与基线一致）。
+          **5.2.2 → 5.4.1（2026-12-01，DEP02 第五组），2026-12-25 升到 6.0.1**：
+          POI 6 要求 Java 17（本工程 release 25 满足）；传递组与现有钉值对齐：
+          xmlbeans 5.4.1、commons-compress 1.28.0、commons-io 2.22.0、
+          commons-collections4 4.6.0、commons-codec 1.23.0、log4j-api 2.26.1。
+          POI 6.0.0 起 DataFormatter 对公式单元格默认改用缓存值，ParamSnapshotMain 已显式
+          `setUseCachedValuesForFormulaCells(false)` 保持升级前行为，并由 ParamSnapshotMainTest 覆盖。
           它只被 config-export（一个独立工具，不进任何服务端运行时）使用；
           判据：`mvn -pl tools/config-export test` + 聚合 `mvn install`。
         -->
-        <poi.version>5.4.1</poi.version>
+        <poi.version>6.0.1</poi.version>
         <!--
           连接池版本集中一处（data-support 的 HikariPools 与 mainserver 的 DbManager 都引用）。
 
-          **2026-11-30 由 2.7.2 升到 6.3.3**（DEP02 第 2 组）。2.7.2 是 2017 年的版本，
-          早已不再维护。选择 6.3.x 而不是 7.x 的理由：6.x 的 Java 基线是 11，7.x 抬到 17；
-          本工程虽在 25 上，但 6.x 已包含全部安全与稳定性修复，升级幅度更小、行为差异更少。
+          **2026-11-30 由 2.7.2 升到 6.3.3**（DEP02 第 2 组），**2026-12-25 由 6.3.3 升到 7.1.0**
+          （阶段 A3）：三个 Boot 模块经 Boot 4.2.1 已解析到 7.1.0，根模块统一到 7.1.0，消除同仓双版本。
+          7.x 的 Java 基线是 17，本工程 `maven.compiler.release=25` 满足。
+          模块名不变，仍是显式声明的 `<b>com.zaxxer.hikari</b>`（`module-info` 不需要改）。
 
-          升级时**必须同时改 module-info**：2.7.2 是自动模块（名字由文件名推导成 `HikariCP`），
-          6.3.3 带 `module-info.class`、模块名是 `<b>com.zaxxer.hikari</b>`。
-          核对办法（注意本段是 XML 注释，不能写连续减号的命令行开关）：
-          用 JDK 的 jar 工具以 describe-module 方式读该 jar，输出第一行就是模块名。
-
-          slf4j 兼容性已核对（这是最容易踩的地方）：5.x / 6.x 的 pom 里 `slf4j.version` 声明的是
-          1.7.36，而本工程 2026-12-01 起钉 **2.0.20**。两者只用到 `Logger` 的基础方法
-          （info/warn/error/isXxxEnabled），2.0 对调用方是二进制兼容的，HikariCP 不需要换版本。
+          slf4j 兼容性已核对：7.1.0 的 pom 声明 `slf4j.version=2.0.17`，本工程钉 **2.0.20**，
+          同属 2.0 线、二进制兼容；只用到 `Logger` 的基础方法（info/warn/error/isXxxEnabled）。
           （绑定构件必须换成 `log4j-slf4j2-impl`，见下方日志段；旧的 1.7 绑定在 2.x 上会静默变 NOP。）
 
-          已核对的调用面（全部是 HikariCP 2→6 未变更的 API）：
+          已核对的调用面（HikariCP 2→7 未变更的 API）：
           `HikariConfig` 的 setJdbcUrl / setUsername / setPassword / setDriverClassName /
           getPoolName / setPoolName，`new HikariDataSource(HikariConfig)`，`close()`，
           `getPoolName()`（关服日志用）。装配细节见 `HikariPools`。
+          **7.x 行为变化**：`setDriverClassName` 会实例化并校验 `java.sql.Driver`；HikariPools 的
+          catch 会把不可实例化/非驱动类归入「加载不到」并回退到 URL 自动发现（记 WARN）。
+          真实 MySQL/MariaDB 驱动不受影响；测试替身须实现 Driver（见 HikariPoolsTest）。
         -->
-        <hikaricp.version>6.3.3</hikaricp.version>
+        <hikaricp.version>7.1.0</hikaricp.version>
         <!--
           Redis 客户端版本集中一处（data-support 的 redis 包与 mainserver 探针都引用）。
           MIT；与 AGPL-3.0 + 商业双许可兼容。
 
-          **2026-11-30 由 2.7.2 升到 5.2.0**（DEP02 第 3 组）。2.7.2 是 2015 年的版本，
-          早已停止维护。这次不是"只改版本号"，有两处必须同步改（改漏都在编译期报错，
-          但报错位置很误导）：
-          <ul>
-            <li><b>模块名变了</b>：2.7.2 的自动模块名由文件名推导成 `jedis`，5.2.0 的 manifest
-                声明了 `Automatic-Module-Name: redis.clients.jedis`
-                —— `data-support/module-info.java` 的 `requires` 要跟着改；</li>
-            <li><b>{@code ShardedJedis} / {@code JedisShardInfo} / {@code ShardedJedisPool}
-                在 5.x 已被删除</b>（实测 `jedis-5.2.0.jar` 里没有这三个类）。
-                原实现为了拿到「读超时」才用单分片 {@code ShardedJedisPool}
-                （2.7.2 的 {@code JedisPool} 没有 soTimeout 参数）；5.x 的
-                {@code DefaultJedisClientConfig} 同时提供
-                {@code connectionTimeoutMillis} 与 {@code socketTimeoutMillis}，
-                所以改成 {@code JedisPool} + 显式 client config，<b>超时语义不变</b>
-                （连接超时 = 配置的 ConnectionTimeout，读超时 = 配置的 SoTimeout）。</li>
-          </ul>
-          slf4j 已核对：5.2.0 的 pom 声明 `slf4j.version=1.7.36`，本工程钉 2.0.20；
-          它只用到 `Logger` 的基础方法，2.0 对调用方二进制兼容，不需要换 Jedis 版本。
-          它同时带 `commons-pool2 2.12.0`（Apache-2.0）。
+          **2026-11-30 由 2.7.2 升到 5.2.0**（DEP02 第 3 组），**2026-12-25 由 5.2.0 升到 8.0.2**
+          （阶段 A1）：三个 Boot 模块经 Boot 4.2.1 已解析到 8.0.2，根模块统一到 8.0.2，
+          消除同仓跨大版本混搭。8.0.2 仍是自动模块，manifest 声明
+          `Automatic-Module-Name: redis.clients.jedis`，`data-support/module-info.java` 无需改动。
+          8.0.2 的传递依赖与本工程其他钉值一致：commons-pool2 2.13.1、gson 2.15.0、
+          org.json 20260719，并新增 redis-authx-core 0.1.1-beta2（见 THIRD-PARTY-LICENSES.md）。
+          调用面（JedisPool / JedisPoolConfig / DefaultJedisClientConfig / Jedis 基础命令）
+          在 5.x→8.x 保持兼容，2026-12-25 全聚合构建与 data-support 用例验证。
+
+          slf4j 已核对：8.0.2 的 pom 仍声明 `slf4j.version=1.7.36`，本工程钉 2.0.20；
+          只用到 `Logger` 的基础方法，2.0 对调用方二进制兼容。
           装配细节见 `data-support` 的 `RedisManager` / `JedisRedisNode`。
         -->
-        <jedis.version>5.2.0</jedis.version>
+        <jedis.version>8.0.2</jedis.version>
         <!--
           gRPC 版本集中一处（RPC02 实验后的可行组合，见任务书 §10.6.1）：
-          **gRPC 1.84.1 + protobuf 4.36.2 + netty 4.2.22**（2026-12-01 DEP02 第八组；
-          2026-12-24 随 Spring Boot 4.2.1 对齐，netty 由 4.2.20 升到 4.2.22.Final）。
+          **gRPC 1.86.0 + protobuf 4.36.2 + netty 4.2.22.Final**（2026-12-01 DEP02 第八组取 1.84.1；
+          2026-12-25 评估后升到 1.86.0）。
 
           为什么不是更低的版本：gRPC ≤ 1.34 的 `GrpcHttp2HeadersUtils`（继承 netty 的
           `AbstractHttp2Headers`）没有实现 `iterator()`，而 netty 的
           `DefaultHttp2ConnectionDecoder.onHeadersRead` 会遍历 headers —— 服务端抛
           `UnsupportedOperationException`，客户端只看到 `UNKNOWN`（2026-11-02 五组 loopback 实测）。
 
-          为什么是 1.84.1 而不是 1.82.0：1.83 起 `grpc-netty` 要求 **netty 4.2.x**
-          （1.83.0 → 4.2.15、1.84.1 → 4.2.16）。本轮把 netty 一起升到 **4.2.20**（同 4.2 线），
-          所以可以直接取 1.84.1；netty 4.2 的模块重排（`netty-codec` → `netty-codec-base`）
-          已在父 pom 的 netty 段说明。判据：server-rpc 全量（含 loopback）+ engine 传输用例
-          + windowbench 线格式用例 + 聚合构建。
+          1.86.0 的依赖关系（2026-12-25 实测解析）：grpc-netty 声明 netty **4.2.17.Final**
+          （本工程钉 4.2.22.Final，同 4.2 线更高 patch）；grpc-protobuf 声明 protobuf-java
+          **3.25.9**（本工程钉 4.36.2，历史兼容已由字节向量用例覆盖）；grpc-api/core 声明
+          guava 33.7.2-android（本工程钉 33.8.0-android）、gson **2.15.0**（本工程已统一到 2.15.0）、
+          error_prone_annotations 2.51.0（本工程统一到 2.52.0）。
+          1.86.0 行为变化：默认启用 Pick First Leaf LoadBalancer、unary/server-streaming 延迟反序列化、
+          HPACK bucket 增至 64；判据：rpc-core / server-rpc / windowbench / crossserver / mainserver /
+          gm / loginserver / paymentserver 测试 + 全聚合构建。
         -->
-        <grpc.version>1.84.1</grpc.version>
+        <grpc.version>1.86.0</grpc.version>
         <!--
           用例依赖显式钉版本，不要靠传递依赖决定 junit 版本。
           实测踩到（2026-09-20）：某模块的用例用了 Assert.assertThrows（JUnit 4.13 才有），
@@ -502,7 +497,7 @@
 
               触发条件：gRPC 的 grpc-netty 会把 `netty-codec-http2` / `netty-handler-proxy` /
               `netty-transport-native-unix-common` / `netty-codec-socks` 按**它自己声明的版本**
-              带进来（1.82.0 → 4.1.133；1.84.1 → 4.2.16），这四个**不在**上面的显式清单里，
+              带进来（1.82.0 → 4.1.133；1.84.1 → 4.2.16；1.86.0 → 4.2.17.Final），这四个**不在**上面的显式清单里，
               于是解析出「本工程版本 + gRPC 版本」的混搭（2026-12-01 实测过 4.1.139 + 4.1.133 那种）。
               后果：Netty 明确要求所有模块同版本，混搭在用到跨模块内部 API 时会抛
               NoSuchMethodError / IllegalStateException，而且**可能只在某条 HTTP/2 路径上出现**。
@@ -573,6 +568,7 @@
               2026-11-30 曾因「全仓自有代码零消费方」移除；但 POI 5.4.1 → commons-compress 1.27.1
               仍会把它传递带入 tools/config-export，解析到 3.16.0，命中
               GHSA-j288-q9x7-2f5v / CVE-2025-48924（长输入导致无界递归，MODERATE，修复于 3.18.0）。
+              2026-12-25 起 POI 6.0.1 → commons-compress 1.28.0 本身声明 3.22.0，与此钉值一致；
               这里钉 3.22.0（Apache-2.0，与 3.x 向后兼容），只压传递版本；
               自有代码仍然不直接 import，不要在业务代码里新增对它的调用。
             -->
@@ -583,9 +579,10 @@
             </dependency>
 
             <!--
-              org.json:json：jedis 5.2.0 传递带入 20240303，命中
+              org.json:json：jedis 5.2.0 传递带入 20240303（命中
               GHSA-ghc9-756g-vrcv / CVE-2026-59171（数字串解析无界资源消耗 DoS，修复于 20260719）。
               钉 20260719（与三个 Boot 模块经 jedis 8.0.2 解析到的版本一致，避免同一仓库两套版本）。
+              2026-12-25 起根模块也升级到 jedis 8.0.2，它自带的就是 20260719。
             -->
             <dependency>
                 <groupId>org.json</groupId>
@@ -594,11 +591,11 @@
             </dependency>
 
             <!--
-              guava：grpc-api 1.84.1 传递带入 33.6.0-android，命中
+              guava：原 grpc-api 1.84.1 传递带入 33.6.0-android，命中
               GHSA-xxph-c9ww-hj94 / CVE-2026-102554（CompactHashMap/MapMakerInternalMap
               反序列化触发无界内存分配，HIGH，修复于 33.7.2-android）。
-              2026-12-24 升到当前最新 33.8.0-android：一是拿到 33.7.2 之后的修复，
-              二是避开部分扫描器把 `33.7.2-android` 当预发布版本、仍按 `< 33.7.2` 误报的问题。
+              2026-12-24 升到当前最新 33.8.0-android（gRPC 1.86.0 声明 33.7.2-android，本钉值更高）：
+              一是拿到 33.7.2 之后的修复，二是避开部分扫描器把 `33.7.2-android` 当预发布版本误报的问题。
               Spring Boot 父 pom 不治理 Guava，三个 Boot 模块（gm / loginserver / paymentserver）
               不继承本父 pom，所以它们的 pom 里各重复了同一条 dependencyManagement。
             -->
@@ -611,7 +608,7 @@
             <!--
               Redis 客户端：data-support 的 redis 包与 mainserver（探针直接发 PING）都引用，
               版本在父 pom 的属性里钉一处（见 `jedis.version` 的注释，含 2.7.2 → 5.2.0 的两处
-              必须同步改：模块名、`ShardedJedis*` 已删）。
+              必须同步改：模块名、`ShardedJedis*` 已删；2026-12-25 起统一到 8.0.2，模块名不变）。
             -->
             <dependency>
                 <groupId>redis.clients</groupId>
@@ -660,7 +657,7 @@
               后者是 3.x/4.x 的旧坐标，5.x 起由 poi-ooxml-lite 承载（体积小一个数量级）。
               它会传递带来 commons-compress / commons-collections4 / commons-io / log4j-api /
               SparseBitSet / commons-math3 / curvesapi。**log4j-api 由本文件的 log4j2.version
-              压到 2.17.2**（POI 自己声明的更高），否则同一个 log4j-api 会出现两个版本，
+              钉到 2.26.1**（与 POI 6.0.1 声明一致），否则同一个 log4j-api 会出现两个版本，
               而这类冲突只在运行期表现为某个类找不到。
             -->
             <dependency>
@@ -743,7 +740,7 @@
               protobuf-java-util：JsonFormat（JSON 载荷格式的解析与打印）。
               只在 com.zyd.game:proto 内部使用，但版本同样在这里统一 —— 它必须与 protobuf-java
               同版本，两处各自写版本号迟早会漂移。
-              它自己声明 gson 2.8.9（与本工程的 gson 钉值一致）与 guava（Apache-2.0），
+              它自己声明 gson 2.8.9（由本工程 dependencyManagement 统一到 2.15.0）与 guava（Apache-2.0），
               模块名 `com.google.protobuf.util` 保持不变（`protobuf-support` 的 requires 依赖它）。
             -->
             <dependency>
@@ -763,14 +760,16 @@
               看模块描述符（describe module）：2.8.5 → 无 module-info（自动模块 `gson`）；
               2.8.6 / 2.8.9 / 2.10.1 → `com.google.gson`。
 
-              钉 2.8.9 而不是最新：**protobuf-java-util 4.36.2 声明的就是 2.8.9**（2026-12-01 升级后
-              仍然一致，见它自己的 pom），所以这次 protobuf 大版本升级不需要连带升 gson。
-              升级 gson 是另一件事（要单独验证 JsonParser 的 API 变化），不混在这一批里。
+              **2026-12-25 由 2.8.9 升到 2.14.0**（阶段 A2），随后 **2.14.0 → 2.15.0**（随 gRPC
+              1.86.0 的 grpc-core 声明对齐，根 pom 与三个 Boot 模块统一）：2.15.0 的 JPMS 模块名仍是
+              `com.google.gson`（multi-release jar，module-info 在 META-INF/versions/9）。
+              `protobuf-java-util 4.36.2` 自己声明 gson 2.8.9，由这里统一覆盖；
+              Gson 2.15.0 声明的 error_prone_annotations 2.50.0 也由下方钉值统一到 2.52.0。
             -->
             <dependency>
                 <groupId>com.google.code.gson</groupId>
                 <artifactId>gson</artifactId>
-                <version>2.8.9</version>
+                <version>2.15.0</version>
             </dependency>
 
             <!--
@@ -883,20 +882,20 @@
             </dependency>
 
             <!--
-              以下四条为 dependencyConvergence 服务：这些构件在依赖图里被第三方库以多个版本
+              以下三条为 dependencyConvergence 服务：这些构件在依赖图里被第三方库以多个版本
               传递带入（实测来源见括号），不钉住就会「谁先解析谁生效」。
               取值一律为图中最高的那个版本（最短路径若不同，由这里的直接声明统一）。
-              这些是编译期注解/工具类（error_prone_annotations、checker-qual）或向后兼容的
+              这些是编译期注解（error_prone_annotations）或向后兼容的
               工具库（commons-io、commons-codec），升到最高版本风险最低。
               不要删：删掉后 enforcer 的 dependencyConvergence 会在对应模块失败。
             -->
-            <!-- POI 5.4.1（2.18.0）↔ commons-compress 1.27.1（2.16.1） -->
+            <!-- POI 6.0.1 声明 commons-io 2.22.0（旧链为 2.18.0），2026-12-25 随 POI 升级对齐。 -->
             <dependency>
                 <groupId>commons-io</groupId>
                 <artifactId>commons-io</artifactId>
-                <version>2.18.0</version>
+                <version>2.22.0</version>
             </dependency>
-            <!-- POI 5.4.1（1.18.0）↔ commons-compress 1.27.1（1.17.1）。
+            <!-- POI 6.0.1（1.23.0）↔ commons-compress 1.28.0（1.23.0）。
                  2026-12-24 升到 1.23.0：修 CVE-2026-119078（Blake3 key derivation 文档/行为缺陷，
                  影响 1.16.0–1.22.x）与 CVE-2026-124077（GitIdentifiers 未拒绝 NUL 字节，影响 1.22.0）。 -->
             <dependency>
@@ -904,20 +903,17 @@
                 <artifactId>commons-codec</artifactId>
                 <version>1.23.0</version>
             </dependency>
-            <!-- gRPC 1.84.1（2.50.0）↔ Guava 33.8.0（2.52.0，仍由本段统一到 2.50.0）、
-                 protobuf-java-util（2.18.0） -->
+            <!-- error_prone_annotations：gRPC 1.86.0 声明 2.51.0；Guava 33.8.0 声明 2.52.0；
+                 Gson 2.15.0 声明 2.50.0。均为编译期注解，统一到图中最高 2.52.0；
+                 三个 Boot 模块的 pom 也同步了同样的 dependencyManagement。 -->
             <dependency>
                 <groupId>com.google.errorprone</groupId>
                 <artifactId>error_prone_annotations</artifactId>
-                <version>2.50.0</version>
+                <version>2.52.0</version>
             </dependency>
-            <!-- checker-qual：waffle-jna 已随 MariaDB Connector/J 3.5.11 退出闭包，当前无消费方；
-                 保留此钉值以防其它传递路径再次带入不同版本导致 dependencyConvergence 失败。 -->
-            <dependency>
-                <groupId>org.checkerframework</groupId>
-                <artifactId>checker-qual</artifactId>
-                <version>3.32.0</version>
-            </dependency>
+            <!-- checker-qual 已于 2026-12-25 删除：waffle-jna 早已随 MariaDB Connector/J 3.5.11
+                 退出闭包，当前全仓无消费方，保留钉值反而误导排查。若将来重新引入需先核对
+                 dependencyConvergence。 -->
         </dependencies>
     </dependencyManagement>
 
@@ -1079,8 +1075,9 @@
           JCL API 由父 pom 统一声明的 jcl-over-slf4j 提供，排除它不会缺类。
           规则二：dependencyConvergence。同一个 artifact 在依赖图里出现多个版本就失败，
           避免「谁先解析谁生效」只在运行期暴露。为让它通过，dependencyManagement 里钉了
-          commons-io / commons-codec / error_prone_annotations / checker-qual 四个版本
-          （理由写在那四条依赖的注释里）；新增第三方依赖若引入版本分叉，在这里失败，
+          commons-io / commons-codec / error_prone_annotations 三个版本
+          （理由写在那三条依赖的注释里；checker-qual 已随 waffle-jna 退出，2026-12-25 删除钉值）；
+          新增第三方依赖若引入版本分叉，在这里失败，
           处理方式是把最高版本钉进 dependencyManagement，而不是删规则。
 
           若某模块确实需要真正的 commons-logging（例如测试 JCL 行为），在该模块用

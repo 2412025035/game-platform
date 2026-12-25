@@ -172,7 +172,8 @@ gRPC 默认没有 deadline，调用方必须设置；没有应用重试策略也
 **仍未覆盖**：跨机/跨进程（RPC03）、TLS/认证、升级后 `protobuf-support` 的兼容（DEP02）。
 
 > **2026-12-01 更新（DEP02 第七/八组，本节结论已被取代）**：
-> 组合现在是 **gRPC 1.84.1 + protobuf 4.36.2 + netty 4.2.20**。
+> 2026-12-01 时为 **gRPC 1.84.1 + protobuf 4.36.2 + netty 4.2.20**；
+> **2026-12-25 起为 gRPC 1.86.0 + protobuf 4.36.2 + netty 4.2.22.Final**（Boot 模块以 `grpc-java.version=1.86.0` 覆盖 Boot BOM 的 1.84.1，见 `docs/plans/done/dependency-consolidation-plan-2026-12-24.md` §7.1）。
 > 路径：1.83 起 `grpc-netty` 要求 netty 4.2（1.84.1 → 4.2.16），于是 netty 先升到 4.2.20；
 > 4.2 把真正的 codec 类挪到 `netty-codec-base`（`netty-codec` 只剩空壳、模块名
 > `io.netty.codec.unused`，而 `netty-codec-base` 的模块名仍是 `io.netty.codec`，

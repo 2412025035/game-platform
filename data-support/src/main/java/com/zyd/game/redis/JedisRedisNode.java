@@ -15,7 +15,7 @@ import redis.clients.jedis.JedisPool;
  * 若配置里出现多地址，消费方的加载器会启动期失败 —— 悄悄只连第一个会让键落到
  * 别的分片、读不到旧数据，而从外部完全看不出来。
  *
- * <p><b>2026-11-30 起用 {@link JedisPool}（jedis 5.x）</b>：2.7.2 时代为了拿到「读超时」
+ * <p><b>2026-11-30 起用 {@link JedisPool}（jedis 5.x，2026-12-25 起为 8.0.2）</b>：2.7.2 时代为了拿到「读超时」
  * 用过单分片 {@code ShardedJedisPool}，而 5.x 把 {@code ShardedJedis} / {@code JedisShardInfo}
  * 整套删除了。现在连接超时与读超时都由 {@code DefaultJedisClientConfig} 显式指定
  * （见 {@link RedisManager} 的建池处），<b>超时语义与替换前一致</b>，

@@ -90,7 +90,7 @@
         </dependency>
         <!--
           gson：`misc.writebehind.SpillFormat` 的落盘兜底要用它序列化。
-          Apache-2.0，版本由父 pom 统一钉（2.8.9）。它是纯 Java 的 JSON 库，
+          Apache-2.0，版本由父 pom 统一钉（当前 2.15.0）。它是纯 Java 的 JSON 库，
           不碰 I/O、不碰网络、不需要凭据 —— 不破坏「GM 查询进程不要求资源库凭据」这条边界。
         -->
         <dependency>

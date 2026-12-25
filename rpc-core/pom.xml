@@ -57,7 +57,7 @@
     </build>
 
     <dependencies>
-        <!-- 版本由父 pom 统一（grpc.version），见父 pom 里「为什么是 1.84.1 而不是 1.82.0」。 -->
+        <!-- 版本由父 pom 统一（grpc.version，当前 1.86.0），见父 pom 的 grpc.version 注释。 -->
         <dependency>
             <groupId>io.grpc</groupId>
             <artifactId>grpc-api</artifactId>

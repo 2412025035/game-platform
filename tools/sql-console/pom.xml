@@ -31,7 +31,7 @@
       ## 依赖：gson + mariadb + ops-toolkit
 
       - gson：连接配置与执行历史落盘（JSON），以及 HTTP 响应的 JSON 编码。
-        版本由父 pom 的 dependencyManagement 统一钉住（2.8.9），本模块不写版本。
+        版本由父 pom 的 dependencyManagement 统一钉住（当前 2.15.0），本模块不写版本。
       - mariadb-java-client（runtime）：默认驱动。选它而不是 MySQL Connector/J 的理由与
         ops-toolkit / engine 相同（LGPL-2.1 可随 AGPL-3.0 分发）；换 MySQL 原生驱动时
         把 jar 放进发行包 lib/，在连接配置里填驱动类名即可，URL 不用改。

@@ -16,13 +16,13 @@
 
 ## 2. 为什么需要控制面（当前三处权威的代价）
 
-代码核查确认存在三处事实上的归属来源，且互不相通：
+代码核查确认存在三处事实上的归属来源，但**控制侧成熟度不同**：游戏服单元归属只有手工 CLI、无服务化控制面；跨服分片已有 `JdbcShardLeaseStore` 控制侧（`SELECT ... FOR UPDATE`、`StateDigest`/`PreviousNodeId`），只是与游戏服单元尚未纳入同一发布状态机与观测口径（详见 `m3-unified-orchestration-design-2026-12-24.md` §2）。
 
 | 位置 | 真实形态 | 问题 |
 |---|---|---|
 | `db/schema/05-resource.schema.sql:179-186,203-210` | `ZoneUnit.NodeId` + `nodeconfig` 静态配置；`ZoneRoute(zoneId, zoneUnitId, peer)`（`ZoneRoute.java:4-25`）无 group/epoch/version | 登录网关只读静态目录，**不读任何 lease**；切换要改资源库 + 游戏服重载 |
 | `db/schema/06-resource.schema.sql:21-31` | `game_unit_lease`：`ZoneUnitId → OwnerNodeId(Integer)/OwnerEpoch/State/LeaseExpireAtMs`；无行 = 按静态 NodeId ACTIVE/epoch=1 | 当前**没有控制面写状态**，靠运维执行 `PlacementSwitchover`；`DrainCoordinator.java:277-280` 明确 flush 是全局的 |
-| `db/schema/10-platform_warzone.schema.sql:245-259,280-294` | `cross_shard_lease`：`(Purpose,SnapshotVersion,GroupIndex) → OwnerNodeId(VARCHAR)/OwnerEpoch/State/TargetNodeId/StateDigest/PreviousNodeId` | 跨服分片独立一套，与游戏服归属**两套编排**；`CrossServerHost.onDrain` 七步已实测，但由节点自驱，非控制面统一编排 |
+| `db/schema/10-platform_warzone.schema.sql:245-259,280-294` | `cross_shard_lease`：`(Purpose,SnapshotVersion,GroupIndex) → OwnerNodeId(VARCHAR)/OwnerEpoch/State/TargetNodeId/StateDigest/PreviousNodeId` | 已有完整控制侧（`server-rpc/.../JdbcShardLeaseStore.java:23-80`、`gm/warzone/package-info.java:25`），与游戏服单元**尚未统一到同一发布状态机、审计与 `release_group` 观测**；`CrossServerHost.onDrain` 七步已实测，数据面仍由节点自驱执行 |
 
 再叠加观测缺口：`MetricsRuntime.java:28-32` 公共标签只有 `application=game-server`，`release_group` 代码零实现；自建 Timer 无直方图桶算不了 P99。
 
@@ -124,7 +124,7 @@ CP: 发布新版本路由快照 → loginserver 刷新 → 新登录落新组
 
 ## 6. 观测与熔断
 
-在 `MetricsRuntime.java:28-32` 的公共标签中加入 `release_group`（与 `application` 并列），Prometheus file_sd 与 Grafana 看板按组对比：
+按 `MetricsRuntime.java:28-32` 既有设计（公共标签只挂 `application`，多服由 Prometheus `instance` 区分），**优先在抓取侧标签加入 `release_group`**（见 `deploy/monitoring/targets/game-server.yml` 与 M3 施工设计 §4.2），仅在需要进程内动态切组时才扩展 `MetricsRuntime` 公共标签；Grafana 看板按组对比：
 
 | 指标 | 熔断建议 |
 |---|---|
@@ -141,7 +141,7 @@ CP: 发布新版本路由快照 → loginserver 刷新 → 新登录落新组
 | **M0（零代码，今天可做）** | `canary:<组>` 区服标签 + 手工调整 `ZoneUnit.NodeId`/`nodeconfig`，独立部署新进程组实现物理隔离 | 新旧组同时在线、两组永不混桌；放量只走 1 内部服 → 1 小服 → 少量区服 | 改回 `NodeId`/`nodeconfig` |
 | **M1（控制面接管写权）** | 建控制面服务，**成为 `game_unit_lease` 唯一写者**；`DrainCoordinator.flush` 改按单元；`LoginPlacementGate`/`PlacementRuntime` 区分「未启用/未就绪/权威删除」 | `FLUSHED` 后无残留写；缺失归属 fail-closed；无控制面自驱切主 | 控制面停止写行 → 退回静态 `NodeId` 语义 |
 | **M2（动态路由快照）** | 控制面发布 versioned 路由快照；loginserver 改读快照，`ZoneRoute` 扩展 `releaseGroup/ownerEpoch/minClientVersion`；登录期版本门槛生效 | 改一次归属全链路 60s 内一致；控制面失联超 TTL fail-closed；旧客户端被挡在新组门外 | 快照切回静态目录源 |
-| **M3（统一编排与自动化）** | `cross_shard_lease` 纳入同一控制面（共享 `release_group` + epoch 签发 + `StateDigest`/`PreviousNodeId`）；发布状态机 + 按组熔断 + GM 控制面板 | 声明式按区服渐进 1→5→25→50→100%，含一次自动熔断与强制回滚演练；`release_group` 看板一页可见 | 状态机回退一档；紧急时切回 M2 静态源 |
+| **M3（统一编排与自动化）** | `cross_shard_lease` 已有控制侧纳入同一控制面发布状态机（共享 `release_group`、epoch 签发与审计；不重建、不合表），`MetricsRuntime` 保持只挂 `application`、优先在抓取侧加 `release_group` 标签 + 补 P99 直方图；加 GM 控制面板与按组熔断 | 声明式按区服渐进 1→5→25→50→100%，含一次自动熔断与强制回滚演练；`release_group` 看板一页可见 | 状态机回退一档；紧急时切回 M2 静态源 |
 
 > M1–M3 **不重写游戏服规则、不改协议线格式**；`game_unit_lease` 无行即静态归属的设计（`06-resource.schema.sql:13-14`）天然保证每一阶段可独立回退。
 
