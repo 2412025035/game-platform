@@ -1,9 +1,10 @@
 package com.zyd.game.loginserver.zone;
 
+import com.zyd.game.loginserver.LoginProperties;
+
 import java.util.List;
 import java.util.Optional;
-
-import com.zyd.game.loginserver.LoginProperties;
+import java.util.Set;
 
 /**
  * 区服目录的<b>只读查询</b>（P2 第一版：配置化目录）。
@@ -29,6 +30,15 @@ public interface ZoneDirectory {
      */
     default Optional<LoginProperties.Zone> findOpen(int zoneId) {
         return find(zoneId).filter(LoginProperties.Zone::open);
+    }
+
+    /**
+     * 满员区服 id 快照（来自权威累计计数 + 区服注册上限配置）；未知/未启用时为空集。
+     *
+     * <p>只用于 {@code /zones} 展示：{@code /choose} 仍由 owner 判定（已有角色不受上限影响）。
+     */
+    default Set<Integer> registerFullZoneIds() {
+        return Set.of();
     }
 
     /**

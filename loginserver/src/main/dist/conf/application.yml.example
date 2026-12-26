@@ -16,6 +16,8 @@ login:
     name: session
     host: ${LOGIN_REDIS_HOST:127.0.0.1}
     port: ${LOGIN_REDIS_PORT:6379}
+    # 多环境复用同一 Redis 实例时，每个环境必须使用不同的逻辑库编号，防止会话串服
+    database: ${LOGIN_REDIS_DB:0}
     maxTotal: 16
     maxIdle: 8
     maxWaitMillis: 2000
@@ -39,7 +41,7 @@ login:
   #     peer: 127.0.0.1:16210
   account:
     # 默认账号/实名 owner；静态 zone 未显式配置 peer 时也作为选服 owner。
-    # mainserver 与 loginserver 必须同批升级（RPC v2）。
+    # mainserver 与 loginserver 必须同批升级发布（契约只保留一个最终格式）。
     peer: ${LOGIN_ACCOUNT_PEER:}
     token: ${LOGIN_ACCOUNT_TOKEN:}
     deadlineMs: 2000
@@ -54,6 +56,19 @@ login:
     permitsPerSecond: ${LOGIN_RATE_LIMIT_PER_SECOND:20}
     maxClients: 10000
     trustForwardedFor: ${LOGIN_RATE_LIMIT_TRUST_XFF:false}
+
+  # 包状态/公共配置刷新（资源库模式）：defaultPackageVersion 与 PackageStateConfig 缓存周期。
+  package-state:
+    refreshMs: ${LOGIN_PACKAGE_STATE_REFRESH_MS:30000}
+
+  # 多环境（可选）：顶层 login.* 为共享默认，environments 声明进程内环境；
+  # 未配置时等价于单一环境 1。HTTP 路径统一为 /login/{envId}/*。
+  # 同一 Redis 实例复用不同环境时必须配置不同 database；每个环境独立目录/账号 peer/渠道/缓存。
+  # environments:
+  #   - id: 1
+  #     redis: { name: session, host: 127.0.0.1, port: 6379, database: 0, maxTotal: 16, maxIdle: 8, maxWaitMillis: 2000, connectionTimeoutMs: 2000, soTimeoutMs: 2000 }
+  #   - id: 2
+  #     redis: { name: session, host: 127.0.0.1, port: 6379, database: 1, maxTotal: 16, maxIdle: 8, maxWaitMillis: 2000, connectionTimeoutMs: 2000, soTimeoutMs: 2000 }
 
 management:
   endpoints:

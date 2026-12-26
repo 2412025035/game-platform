@@ -1,23 +1,10 @@
 package com.zyd.game.loginserver.e2e;
 
-import java.time.Clock;
-import java.time.Instant;
-import java.time.ZoneOffset;
-import java.util.List;
-import java.util.Map;
-import java.util.Optional;
-
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-import org.springframework.http.MediaType;
-import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.test.web.servlet.setup.MockMvcBuilders;
-
 import com.zyd.game.loginserver.LoginProperties;
 import com.zyd.game.loginserver.account.PeerAccountService;
 import com.zyd.game.loginserver.api.AuthIdCardController;
 import com.zyd.game.loginserver.api.LoginController;
+import com.zyd.game.loginserver.api.LoginGatewayController;
 import com.zyd.game.loginserver.audit.AuditLog;
 import com.zyd.game.loginserver.channel.ChannelIdentity;
 import com.zyd.game.loginserver.channel.ChannelVerifier;
@@ -32,22 +19,30 @@ import com.zyd.game.loginserver.zone.ConfiguredZoneDirectory;
 import com.zyd.game.rpc.account.AccountCalls;
 import com.zyd.game.rpc.account.AccountContract;
 import com.zyd.game.rpc.account.AccountResolveReply;
-import com.zyd.game.rpc.account.AccountResolveRequest;
 import com.zyd.game.rpc.account.AuthIdCardContract;
 import com.zyd.game.rpc.account.AuthIdCardOutcome;
 import com.zyd.game.rpc.account.AuthIdCardReply;
-import com.zyd.game.rpc.account.AuthIdCardRequest;
 import com.zyd.game.rpc.account.UserResolveContract;
 import com.zyd.game.rpc.account.UserResolveReply;
-import com.zyd.game.rpc.account.UserResolveRequest;
 import com.zyd.game.rpc.core.RpcServer;
 import com.zyd.game.rpc.peer.PeerCallHandler;
 import com.zyd.game.rpc.peer.PeerCallServer;
 import com.zyd.game.rpc.peer.contract.PeerBindings;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -81,13 +76,13 @@ class LoginGatewayEndToEndTest {
     private final Clock clock = Clock.fixed(Instant.ofEpochMilli(1_000L), ZoneOffset.UTC);
     private final LoginProperties properties = new LoginProperties(
             new LoginProperties.Session(3600),
-            new LoginProperties.Redis("session", "127.0.0.1", 6379, 8, 4, 1000, 1000, 1000),
+            new LoginProperties.Redis("session", "127.0.0.1", 6379, 0, 8, 4, 1000, 1000, 1000),
             List.of(new LoginProperties.Zone(ZONE_ID, ZONE_UNIT_ID, "s1", "10.0.0.1:7001", true, null)),
             new LoginProperties.Account("", "", 1000),
             new LoginProperties.Resource("", "", "", "", 60_000L),
             LoginProperties.RateLimit.disabled(),
             LoginProperties.Channel.none(), LoginProperties.IpRisk.disabled(),
-            LoginProperties.Challenge.disabled(), LoginProperties.Trust.disabled(), "testgame", LoginProperties.Mobile.DEFAULT);
+            LoginProperties.Challenge.disabled(), LoginProperties.Trust.disabled(), "testgame", LoginProperties.Mobile.DEFAULT, LoginProperties.Canary.disabled(), LoginProperties.PackageState.DEFAULT, LoginProperties.Risk.DEFAULT, List.of());
 
     private RpcServer server;
     private PeerAccountService accountService;
@@ -119,17 +114,28 @@ class LoginGatewayEndToEndTest {
         loginTicketStore = new LoginTicketStore(redis, tokens, 300);
         idCardTicketStore = new IdCardTicketStore(redis, tokens, 300);
         RateLimiter rateLimiter = new RateLimiter(properties.rateLimit(), System::nanoTime);
-        AuditLog auditLog = new AuditLog();
+        AuditLog auditLog = new AuditLog(1);
 
         ChannelVerifier channel = (platform, token) -> Optional.of(new ChannelIdentity(platform, 0, "openid-1"));
+        com.zyd.game.loginserver.zone.PackageVisibility packageVisibility =
+                com.zyd.game.loginserver.zone.PackageVisibility.disabled(1);
+        com.zyd.game.loginserver.zone.ConfiguredZoneDirectory directory =
+                new ConfiguredZoneDirectory(properties.zones());
         LoginController loginController = new LoginController(channel, accountService,
-                new ConfiguredZoneDirectory(properties.zones()),
+                directory,
                 new RedisSessionStore(redis, tokens, clock, 3600),
                 loginTicketStore, idCardTicketStore,
-                new SessionLocationWriter(redis), properties, rateLimiter, auditLog);
-        loginMvc = MockMvcBuilders.standaloneSetup(loginController).build();
-        idCardMvc = MockMvcBuilders.standaloneSetup(
-                new AuthIdCardController(idCardTicketStore, accountService, rateLimiter, auditLog, properties)).build();
+                new SessionLocationWriter(redis), properties, rateLimiter, auditLog, null, null, null,
+                null, null, null, null, null, packageVisibility);
+        AuthIdCardController idCardController = new AuthIdCardController(idCardTicketStore, accountService,
+                rateLimiter, auditLog, properties);
+        com.zyd.game.loginserver.env.LoginEnvironment environment =
+                new com.zyd.game.loginserver.env.LoginEnvironment(1, properties, redis, directory,
+                        packageVisibility, loginController, idCardController, null);
+        LoginGatewayController gateway = new LoginGatewayController(
+                new com.zyd.game.loginserver.env.LoginEnvironmentRegistry(java.util.List.of(environment)));
+        loginMvc = MockMvcBuilders.standaloneSetup(gateway).build();
+        idCardMvc = loginMvc;
     }
 
     @AfterEach
@@ -142,7 +148,7 @@ class LoginGatewayEndToEndTest {
     @Test
     void fullLoginFlowIssuesATokenTheGameServerAccepts() throws Exception {
         // 1. 登录：渠道鉴权 → 建账号 → 短时凭证。
-        String authBody = loginMvc.perform(post("/login/auth").contentType(MediaType.APPLICATION_JSON)
+        String authBody = loginMvc.perform(post("/login/1/auth").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"platform\":\"sdk\",\"token\":\"openid-1\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.accountId").value(ACCOUNT_ID))
@@ -152,8 +158,8 @@ class LoginGatewayEndToEndTest {
         assertNotNull(loginTicket);
 
         // 2. 选服：票据 → 解析用户 → 签发 token → 写 si_ / st_ / 位置。
-        String chooseBody = loginMvc.perform(post("/login/choose").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"loginTicket\":\"" + loginTicket + "\",\"zoneId\":" + ZONE_ID + "}"))
+        String chooseBody = loginMvc.perform(post("/login/1/choose").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"packageId\":\"1\",\"loginTicket\":\"" + loginTicket + "\",\"zoneId\":" + ZONE_ID + "}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.userId").value(USER_ID))
                 .andExpect(jsonPath("$.zoneId").value(ZONE_ID))
@@ -177,8 +183,8 @@ class LoginGatewayEndToEndTest {
         assertEquals(expectedLocation, redis.get("sploc_" + USER_ID));
 
         // 5. 重新选服 = 轮换：旧 token 立即失效（游戏服的下一次校验必须失败）。
-        loginMvc.perform(post("/login/choose").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"loginTicket\":\"" + loginTicket + "\",\"zoneId\":" + ZONE_ID + "}"))
+        loginMvc.perform(post("/login/1/choose").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"packageId\":\"1\",\"loginTicket\":\"" + loginTicket + "\",\"zoneId\":" + ZONE_ID + "}"))
                 .andExpect(status().isOk());
         assertEquals(null, redis.get("st_" + token), "轮换后旧 token 必须被删除");
         assertTrue(redis.get("si_" + USER_ID) != null);
@@ -189,21 +195,21 @@ class LoginGatewayEndToEndTest {
         String webSessionId = idCardTicketStore.issue(ACCOUNT_ID);
         String body = "{\"idCardTicket\":\"" + webSessionId + "\",\"name\":\"张三\",\"idCard\":\"110101199001011234\"}";
 
-        idCardMvc.perform(post("/login/authIdCard").contentType(MediaType.APPLICATION_JSON).content(body))
+        idCardMvc.perform(post("/login/1/authIdCard").contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.outcome").value("OK"))
                 .andExpect(jsonPath("$.adult").value(true));
 
         // 一次性：同一凭证不能用第二次。
-        idCardMvc.perform(post("/login/authIdCard").contentType(MediaType.APPLICATION_JSON).content(body))
+        idCardMvc.perform(post("/login/1/authIdCard").contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isUnauthorized());
     }
 
     @Test
     void choosePassesRequestedZoneToOwnerAndDoesNotWriteSessionOnRejection() throws Exception {
         String ticket = loginTicketStore.issue(ACCOUNT_ID);
-        loginMvc.perform(post("/login/choose").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"loginTicket\":\"" + ticket + "\",\"zoneId\":99}"))
+        loginMvc.perform(post("/login/1/choose").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"packageId\":\"1\",\"loginTicket\":\"" + ticket + "\",\"zoneId\":99}"))
                 .andExpect(status().isOk());
         // 目录不再是授权依据：是否存在/开放由 mainserver 决定。本夹具的 owner 固定允许，
         // 真正的拒绝分支由 LoginControllerTest 的 ZONE_FULL 与 mainserver 准入用例覆盖。

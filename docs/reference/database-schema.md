@@ -24,7 +24,9 @@
    `game-platform/db/schema/11-platform_config.schema.sql`（玩法配置的版本与内容，2026-11-20 加，见 §4.6b / §7.1）。
 
 **本地开发的资源库完全在本机**（2026-11-17 起；2026-12-02 起**不再依赖外部迁移链**）：
-`resource` 库由 `game-platform/db/schema/05-resource.schema.sql` 建结构、`92-resource.local-overlay.sql`
+`resource` 库由 `game-platform/db/schema/05-resource.schema.sql` 建结构、`06-resource.schema.sql` 补运行期租约（
+`game_unit_lease`）、
+`07-resource.schema.sql` 补注册人数上限计数/预留表（§4.6k）、`92-resource.local-overlay.sql`
 灌本地取值。一条命令的做法见 §5.0；实测见 `platform-results/2026-11-17_local-resource-db/`
 （那份记录的是迁移链时期的做法，结论仍然有效：共享库上「改一行配置」不是本地动作）。
 
@@ -157,6 +159,8 @@ DDL 全部在 `game-platform/db/schema/` 下；这里只记「哪张表、干什
 ### 4.5 `resource`（库组 `RESOURCE`，只读）
 
 **权威结构是 `game-platform/db/schema/05-resource.schema.sql`（2026-12-02 起）**：16 张表一份最终 `CREATE`，
+另有 `06-resource.schema.sql` 的 `game_unit_lease`（§4.6i）与 `07-resource.schema.sql` 的
+`zone_register_counter` / `zone_register_reservation`（注册人数上限，§4.6k），
 由 `LocalResourceDbInitializer` 从空库建出来（§5.0）。`mainserver` 只通过 `ResourceDbConfigLoader`
 （连接来自 `ResourceRoot.jdbc()`）读配置，
 **不建表、不写**（心跳表 `ZoneState` / `ZonePlatformState` 除外，它们是 `REPLACE` 写入）。
@@ -542,15 +546,19 @@ SELECT Env, SnapshotId, Bytes, Operator, CreatedAtMs FROM config_snapshot WHERE 
 
 ### 4.6g 玩家分片库的 `user_mail`（2026-11-30 加；2026-12-03 改属玩家分片，DDL 在 `schema/20-user_z.schema.sql`）
 
-奖励邮件：**GM 受理（写 outbox）→ 投递器落到玩家分片 → 玩家在游戏内读 / 领取**。GM 不再当场改库存，
-所以「钱动了」与「命令做过了」不再是两条必须同时成立的 SQL —— 写邮件是**单行 INSERT**，
-领取时才走已有的发放路径（命令身份 `mail:<userId>:<mailId>`，判重由 `user_item_command` 闭合）。
+奖励邮件：**GM 受理 → mainserver `user.mail.send` RPC 直投到收件人分片 → 玩家在游戏内读 / 领取**。
+GM 不再当场改库存，所以「钱动了」与「命令做过了」不再是两条必须同时成立的 SQL —— 写邮件是**单行 INSERT**，
+领取时才走已有的发放路径（命令身份持久化在 `ClaimCommandId`，旧行回退 `mail:<userId>:<mailId>`，
+判重由 `user_item_command` 闭合）。全服/区服广播是 `platform_gm.mail_broadcast` 一份模板 + 玩家懒状态
+（见本节末尾与 §4.6g 的广播条目），历史 `user_mail_outbox` 只承接升级前的 PENDING 行。
 
 **为什么邮件属于玩家资产**（2026-12-03 修订）：邮件的键是 `UserId`，读的人是玩家，
 附件领取时写的是同一个玩家的 `user_item`。把它单独放一个库，会让「同一玩家的资产分布在两个库」；
 而分片模式下 GM 又只有一个连接 —— 写一处、玩家从另一处读，邮件必然收不到。
-所以 `user_mail` 与 `user_item` 同库（同 `user_z<originZoneId>`），GM 的投递由
-`platform_gm.user_mail_outbox` + 投递器 `MailOutboxDeliverMain` 完成。
+所以 `user_mail` 与 `user_item` 同库（同 `user_z<originZoneId>`）。指定玩家的新邮件走
+GM → mainserver `user.mail.send` RPC；入口节点本机路由表查不到收件人区号时，由
+`PeerMailSendForwarder` 按 `ZoneUserCallRouter` 转发到归属节点（仍是同一契约，「本机能解析则本地投递」）；
+历史 `platform_gm.user_mail_outbox` 积压仍由 `MailOutboxDeliverMain` 投递。
 
 | 表 | 位置 | 用途 | 当前代码 |
 |---|---|---|---|
@@ -564,7 +572,8 @@ SELECT Env, SnapshotId, Bytes, Operator, CreatedAtMs FROM config_snapshot WHERE 
 `user_mail` 的几条边界（读这张表之前先看）：
 
 - **不是玩家库存**：附件只是「待领清单」，真正加物品在领取时写 `user_item`。
-  两表不在一个事务里，也不需要 —— 领取的判重靠 `user_item_command` 的 `mail:<userId>:<mailId>`；
+  两表不在一个事务里，也不需要 —— 领取的判重靠 `user_item_command` 的 `ClaimCommandId`（旧行回退
+  `mail:<userId>:<mailId>`）；
 - **主键是 `(UserId, MailId)`，`MailId` 是该用户邮箱内的持久序号**（2026-12-13 修订）：
   由 `MailIds` 对 `user_mail_seq` 做 CAS 取号；首次用现有 `MAX(MailId)+1` 初始化，之后只增不减。
   **不要再改回 `MAX+1`**：邮件删除后最大值会回退，旧领取命令键可能撞上新邮件。
@@ -642,8 +651,23 @@ SELECT Env, SnapshotId, Bytes, Operator, CreatedAtMs FROM config_snapshot WHERE 
 扫描按接口约定改为 `MailId` 升序）。**双分片**：`DualShardMailRealDbTest` 3 条用两个真实
 分片库（`platform_test_mail_shard_a/b`）+ `ZoneUserShardRouter` 验证普通邮件投递/发号/领取
 只落收件人分片、广播懒状态只在操作者分片建行、广播领取物品与命令只落本人分片；mainserver
-邮件测试包 31 条 0 失败。证据：`platform-results/2026-12-23_mail-real-db/`。
-多 JVM 与 GM HTTP→RPC→领取端到端仍未验收。
+邮件测试包 31 条 0 失败。证据：`platform-results/2026-12-23_mail-real-db/`。 **2026-12-23 单节点 GM HTTP→RPC→领取 E2E
+已通过**（真实 mainserver + 真实 GM；
+证据 `platform-results/2026-12-23_mail-e2e/`：直投 OK → 同键 DUPLICATE → 同键异载荷 SOURCE_CONFLICT
+→ 玩家列表 → 领取 CLAIMED → 重复领取 NOT_CLAIMABLE）。**2026-12-26 多节点转发**：
+`PeerMailSendForwarder` 在入口节点本地路由表查不到收件人区号时按 `ZoneUserCallRouter` 转发到归属节点
+（路由失败 `REJECTED`，转发/归属节点执行失败回 `FAILED` 由 GM 记 `UNKNOWN` 按原 `requestKey` 重试）；
+`PeerMailSendForwarderTest` 12 条（含真实 gRPC loopback 双节点）、`PeerMailSendOperationTest` 5 条、
+`PeerExtensionMailForwarderTest` 3 条（2026-12-26 补 GAP-1..6：空候选落本地、对端拒绝/不支持映射 `PEER_REJECTED`
+、多候选按序切换与全失败、非法 peer、装配退化、入参 `BAD_REQUEST`）；单测 20 条，邮件包 + 转发/真库 53 条 0 失败 0 跳过。
+**2026-12-26 真实库转发补强**：新增 `ForwardedMailRealDbTest` 2 条——真实 gRPC 入口节点 A（本机无收件人区号路由、
+本地投递计数为 0）→ 转发到归属节点 B（生产 `ShardedMailboxStore` + `ZoneUserShardRouter` 写真实 MySQL 分片
+`platform_test_mail_forward`），覆盖字段/序号、`DUPLICATE`、`SOURCE_CONFLICT`（含异 `expireAtMs`）、可领取、
+错误 token 不落行；带真库配置复跑 mainserver 真库用例全集 **181 条 / 0 失败 / 1 跳过**（跳过项为需独立
+`-Dplatform.resource.db.properties` 的 `ResourceDbConfigLoaderTest`），证据 `platform-results/2026-12-26_mail-forwarding/`
+（用例明细 `TEST-CASES.md`、待补清单 `TEST-CASE-GAPS.md` 已全部勾选，日志 `mainserver-real-db-tests-after-gap.log`）。
+**2026-12-26 收口**：邮件设计与实施计划移入 `docs/plans/done/`；可选加测「真实双 mainserver 进程启动式转发 E2E」未做
+（同一链路已由真实 gRPC 双节点 + 真实 MySQL 用例覆盖）。
 
 `mainserver` 侧**另外要求物品写服务可用**（`-Dcom.zyd.game.itemStoreConfigPath` + JSONL 配置）——
 领取要发物品，缺它邮箱装配不上（启动日志写原因，三条命令回 `status=mailDisabled`）。
@@ -849,6 +873,54 @@ publish 整表替换 + `RowsWritten`/`RowsDeleted`；`GmAppConfigServiceTest`（
 `mainserver` 的 `AppConfigParamStoreTest`（4 条）与 `GameParamCacheTest`（新增 4 条，共 8 条）
 覆盖「只取 BIZ」、全局项映射成 `global`、版本没变不拉全表。
 
+### 4.6k 资源库的注册人数上限计数/预留（2026-12-26 加；DDL 在 `schema/07-resource.schema.sql`）
+
+登录网关选服建号的上限口径见 `docs/plans/done/login-gateway-registration-limit-plan-2026-12-26.md`：
+**历史累计注册角色数**，删除角色不释放名额、合服累加、迁移携带；达到上限只拦新建角色，已有角色正常登录。
+DDL 唯一出处是 `db/schema/07-resource.schema.sql`（两张表，可重复执行）。
+
+**`zone_register_counter`（按合服单元归集的累计注册数）**
+
+| 列              | 含义                                                                        |
+|-----------------|-----------------------------------------------------------------------------|
+| `ZoneUnitId`    | 合服单元 id（主键，= `zoneunit.ZoneUnitId`）                                |
+| `RegisterCount` | 历史累计注册人数（含已删除角色），只增不减（除建号失败/并发冲突的补偿回退） |
+| `UpdatedAtMs`   | 最后一次变更时刻（epoch 毫秒）                                              |
+
+**`zone_register_reservation`（建号幂等键 + 预留状态机）**
+
+| 列                             | 含义                                                                                                                                 |
+|--------------------------------|--------------------------------------------------------------------------------------------------------------------------------------|
+| `AccountId` / `ZoneUnitId`     | 联合主键：一账号在一合服单元只允许一个建号请求/一条幂等记录                                                                          |
+| `ZoneId`                       | 本次建号解析出的有效区服 id（审计/对账用）                                                                                           |
+| `State`                        | `0=PENDING`（已占幂等键、未计数）/ `1=RESERVED`（已加计数、待 `account2zone` 确认）/ `2=CONFIRMED`（角色已创建，保留作历史注册记录） |
+| `Token`                        | 本次预留尝试令牌；确认/释放必须匹配，防止旧请求误操作接管后的预留                                                                    |
+| `ReservedAtMs` / `UpdatedAtMs` | 预留占用时刻 / 最后状态变更时刻（超时接管与残留清理用）                                                                              |
+
+**写者与状态机**
+
+- **唯一写者**：`mainserver` 的 `user.resolveOrCreate` 新建路径 → `ZoneRegisterLimiter`（`reserve → confirm/release`）。
+  名额扣减是单条条件更新 `RegisterCount = RegisterCount + 1 WHERE RegisterCount < MaxRegisterCount`，
+  多进程/多网关并发不超发；同账号并发重试只有一个有效预留（另一个收到 `InProgressException`，不双扣）；
+  进程在 `RESERVED` 后崩溃留下的预留超过 `RESERVATION_TTL_MS`（30s）可被同账号接管，接管不重复计数。
+- **已有角色登录**直接走复用分支，不经过上限判断，也不改计数。
+- **开关**：`zoneconfig.EnableLimitRegister=1` 且 `MaxRegisterCount>0` 才启用；上限值取有效区服配置。
+- **`zoneconfig.CurRegisterCount` 不是事实源**：不回写、不双写；对账只报告差异。
+- **满员展示**：`loginserver` 只读 `zone_register_counter`（按区服所属单元）生成 `/zones` 的
+  `state=FULL` / `selectable=false`；`/choose` 仍由 `mainserver` 裁决，超限返回 `409 ZONE_REGISTER_LIMIT`
+  （`UserResolveOutcome.ZONE_REGISTER_LIMIT`）。
+- **合服 / 对账 / 修复**：`ZoneRegisterReconciler`（`ops-toolkit` 的 `ZoneRegisterReconcileMain`，默认 dry-run、加 `--apply`
+  才写）：
+  按 `zonemergerecord.FromZoneRIds → ToZoneRId` 把老单元计数并入目标单元（单条自连接 `UPDATE`，可重跑不重复累加）；
+  累计数低于 `RESERVED+CONFIRMED` 行数时上调下界（只上调不下调）；清理超时 `PENDING`；
+  超时 `RESERVED` 只报告不改（删掉可能释放不该释放的名额）。合服窗口后应执行一次 `--apply`。
+
+**真实库验收**（2026-12-26，夹具 `db/test-fixtures/100-platform_test_register.fixture.sql`，独立库
+`platform_test_register`，不碰 `resource`）：`ZoneRegisterLimiterRealDbTest` 6 条（并发不超发、失败释放、
+超时接管不重扣、确认后删角色再注册占新名额）；`ZoneRegisterReconcilerRealDbTest` 5 条（合服累加与多级合服、
+欠账补齐、超时残留、满员/差异只读报告、幂等重跑）；`ops-toolkit` 的 `ZoneRegisterReconcileMain`
+对 Docker 资源库 dry-run 冒烟通过。进程级真实 `mainserver` + 网关建号链路 E2E 仍待验收。
+
 ### 4.7 资源库里 `game-platform` **只读**的表（外部的结构）
 
 | 表 | 用途 | 谁在用 |
@@ -884,7 +956,9 @@ publish 整表替换 + `RowsWritten`/`RowsDeleted`；`GmAppConfigServiceTest`（
 
 
 **权威结构是 `game-platform/db/schema/05-resource.schema.sql`（2026-12-02 起）**：
-`game-platform` 只读写的 16 张资源库表由 `05-resource.schema.sql` 这一份 `CREATE TABLE IF NOT EXISTS` 给出；`06-resource.schema.sql` 另加可选的 `game_unit_lease`（运行期归属/租约，见 §4.6i），**不再依赖**
+`game-platform` 只读写的 16 张资源库表由 `05-resource.schema.sql` 这一份 `CREATE TABLE IF NOT EXISTS` 给出；
+`06-resource.schema.sql` 另加可选的 `game_unit_lease`（运行期归属/租约，见 §4.6i）；
+`07-resource.schema.sql` 另加 `zone_register_counter` / `zone_register_reservation`（注册人数上限，见 §4.6k），**不再依赖**
 `server/db/**` 的迁移链（那条链只作为历史参考，外部工程的结构不再影响本工程）。
 `LocalResourceDbInitializer` 按相对路径顺序执行 `schema/` 下的脚本（目标库由文件名决定，脚本里没有 `USE`）
 就能从空库建出全套结构 + 本地取值，
@@ -892,8 +966,10 @@ publish 整表替换 + `RowsWritten`/`RowsDeleted`；`GmAppConfigServiceTest`（
 `platform_test_zone`（`game-platform/db/test-fixtures/95-platform_test_zone.fixture.sql`，战区目录用）、
 `platform_test_config`（`game-platform/db/test-fixtures/96-platform_test_config.fixture.sql`，配置缓存用，**只含 10 列**）、
 `platform_test_zone_runtime`（`game-platform/db/test-fixtures/97-platform_test_zone_runtime.fixture.sql`，**运行期区服配置全列**
-含 `UserDbAlias` / `NodeId`，另有旧库形态 `ZoneConfigLegacy` 验证缺列回落）。
-三个测试库都**不碰 `resource`**。
+含 `UserDbAlias` / `NodeId`，另有旧库形态 `ZoneConfigLegacy` 验证缺列回落）、
+`platform_test_login`（`99-platform_test_login.fixture.sql`，多环境登录/包体过滤 E2E）、
+`platform_test_register`（`100-platform_test_register.fixture.sql`，注册上限/对账真实库用例）。
+这些测试库都**不碰 `resource`**。
 
 `PackageStateConfig` 的 `IsUsing` 是 `tinyint(4)`：JDBC 取字符串得到 `"1"`，
 所以自有的 `PackageStateConfig.parseUsing` 把 `"1"` / `"true"` 认成 true ——
@@ -930,14 +1006,14 @@ $cp = "ops-toolkit\target\classes;$(Get-Content ops-toolkit\target\cp.txt -Raw)"
 
 `LocalResourceDbInitializer` 依次执行：
 
-| 步骤 | 输入 | 结果 |
-|---|---|---|
-| 1 | `--db-properties`（仓库外） | 连本机 MySQL，幂等 `CREATE DATABASE IF NOT EXISTS resource`；不删除任何库 |
-| 2 | `game-platform/db/schema/`（**除 `20-` 外全部**，按相对路径升序） | 目标库取自文件名：`00-` 只建库（不切库）→ `05-` 资源库 16 张表 → `10-`/`11-`/`13-` 业务表 → `90-external/` 外部库结构 → `92-` 本地取值 |
-| 3 | `20-user_z.schema.sql` → `--player-db`（默认 `user_z18`） | 4 张玩家资产表（`user_item` / `user_item_ledger` / `user_item_command` / `user_mail`）。它是**分片**脚本（文件名 target=`user_z`），不能跟着第 2 步落到 `resource` |
-| 4 | 本地专用库 | 8 个外部库（`user`/`account`/`channel`/`zone`/`config`/`warzone`/`userlog`/`zonelog`）+ 5 个空库（`gm`/`gmlog`/`battle`/`stat`/`sdk_0`）+ 预留 `zone_u18`。**它们不是交付物**，所以不写进 `00-` |
-| 5 | `--db-properties` 里的账号 | 填 `PhysicalDbSource` 三档账号（**口令不落仓库**） |
-| 6 | 结构校验 | 16 张资源库表 + 4 张玩家表齐全、`zoneconfig.UserDbAlias` / `zoneunit.NodeId` 存在、旧列不存在 → `VERIFY_OK`（`game_unit_lease` 可选，不参与必需项） |
+| 步骤 | 输入                                                              | 结果                                                                                                                                                                                                        |
+|------|-------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 1    | `--db-properties`（仓库外）                                       | 连本机 MySQL，幂等 `CREATE DATABASE IF NOT EXISTS resource`；不删除任何库                                                                                                                                   |
+| 2    | `game-platform/db/schema/`（**除 `20-` 外全部**，按相对路径升序） | 目标库取自文件名：`00-` 只建库（不切库）→ `05-` 资源库 16 张表 → `06-` 租约 → `07-` 注册计数/预留 → `10-`/`11-`/`13-` 业务表 → `90-external/` 外部库结构 → `92-` 本地取值                                   |
+| 3    | `20-user_z.schema.sql` → `--player-db`（默认 `user_z18`）         | 4 张玩家资产表（`user_item` / `user_item_ledger` / `user_item_command` / `user_mail`）。它是**分片**脚本（文件名 target=`user_z`），不能跟着第 2 步落到 `resource`                                          |
+| 4    | 本地专用库                                                        | 8 个外部库（`user`/`account`/`channel`/`zone`/`config`/`warzone`/`userlog`/`zonelog`）+ 5 个空库（`gm`/`gmlog`/`battle`/`stat`/`sdk_0`）+ 预留 `zone_u18`。**它们不是交付物**，所以不写进 `00-`             |
+| 5    | `--db-properties` 里的账号                                        | 填 `PhysicalDbSource` 三档账号（**口令不落仓库**）                                                                                                                                                          |
+| 6    | 结构校验                                                          | 16 张资源库表 + `zone_register_counter` / `zone_register_reservation` + 4 张玩家表齐全、`zoneconfig.UserDbAlias` / `zoneunit.NodeId` 存在、旧列不存在 → `VERIFY_OK`（`game_unit_lease` 可选，不参与必需项） |
 
 **三个必须知道的细节**：
 
@@ -971,7 +1047,7 @@ $schema = 'G:\c5001D_JDK21\game-platform\db\schema'
 # 00- 只建库：不选库
 & cmd /c "`"$mysql`" --defaults-extra-file=`"$cnf`" < `"$schema\00-server.create-databases.sql`""
 # 其余：目标库 = 文件名第 2 段（- 之后、第一个 . 之前）
-foreach ($f in @('05-resource.schema.sql','06-resource.schema.sql','10-platform_warzone.schema.sql',
+foreach ($f in @('05-resource.schema.sql','06-resource.schema.sql','07-resource.schema.sql','10-platform_warzone.schema.sql',
                  '11-platform_config.schema.sql','13-platform_gm.schema.sql','14-platform_pay.schema.sql',
                  '92-resource.local-overlay.sql')) {
   $db = ($f -split '-')[1].Split('.')[0]

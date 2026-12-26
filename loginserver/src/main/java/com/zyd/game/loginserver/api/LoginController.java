@@ -1,16 +1,5 @@
 package com.zyd.game.loginserver.api;
 
-import java.util.List;
-import java.util.Optional;
-import java.util.concurrent.locks.ReentrantLock;
-
-import org.springframework.http.HttpStatus;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.server.ResponseStatusException;
-
 import com.zyd.game.loginserver.LoginProperties;
 import com.zyd.game.loginserver.account.AccountService;
 import com.zyd.game.loginserver.audit.AuditLog;
@@ -35,10 +24,19 @@ import com.zyd.game.rpc.account.UserResolveReply;
 import com.zyd.game.rpc.account.UserResolveRequest;
 import com.zyd.game.rpc.account.UserRolesReply;
 import com.zyd.game.rpc.account.UserRolesRequest;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 
-/** 对外登录接口：渠道登录、区服列表、选服签发。 */
-@RestController
-@RequestMapping("/login")
+import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.locks.ReentrantLock;
+
+/**
+ * 单个环境的登录处理器：渠道登录、区服列表、选服签发。
+ *
+ * <p>HTTP 路由由 {@link LoginGatewayController} 按 {@code /login/{envId}/*} 解析环境后委托到本类；
+ * 本类持有的全部依赖都属于该环境。
+ */
 public class LoginController {
 
     private final ChannelVerifier channelVerifier;
@@ -60,6 +58,10 @@ public class LoginController {
     private final com.zyd.game.loginserver.risk.LoginAdmission admission;
     /** 灰度分流；{@code null} = 不分流（全部默认组，与旧行为一致）。 */
     private final com.zyd.game.loginserver.zone.CanaryRouter canary;
+    /**
+     * 包体可见性；每个环境一个实例，未配置资源库时不过滤。
+     */
+    private final com.zyd.game.loginserver.zone.PackageVisibility packageVisibility;
 
     /**
      * 同一登录票的选服串行。固定分段锁避免按票据建映射后的删除竞态与无限增长；
@@ -78,123 +80,6 @@ public class LoginController {
                            ZoneDirectory zoneDirectory, SessionStore sessionStore,
                            LoginTicketStore loginTickets, IdCardTicketStore idCardTickets,
                            SessionLocationWriter locationWriter, LoginProperties properties,
-                           RateLimiter rateLimiter, AuditLog auditLog) {
-        this(channelVerifier, accountService, zoneDirectory, sessionStore, loginTickets, idCardTickets,
-                locationWriter, properties, rateLimiter, auditLog, null, null);
-    }
-
-    /**
-     * @param deviceRecorder 设备档案记录器；{@code null} = 不记录（单测与未配置的部署）
-     * @param ipRisk         IP 号段风险；{@code null} = 不评估
-     */
-    public LoginController(ChannelVerifier channelVerifier,
-                           AccountService accountService,
-                           ZoneDirectory zoneDirectory, SessionStore sessionStore,
-                           LoginTicketStore loginTickets, IdCardTicketStore idCardTickets,
-                           SessionLocationWriter locationWriter, LoginProperties properties,
-                           RateLimiter rateLimiter, AuditLog auditLog, DeviceProfileRecorder deviceRecorder,
-                           com.zyd.game.loginserver.ip.IpRiskService ipRisk) {
-        this(channelVerifier, accountService, zoneDirectory, sessionStore, loginTickets, idCardTickets,
-                locationWriter, properties, rateLimiter, auditLog, deviceRecorder, ipRisk, null);
-    }
-
-    /**
-     * @param deviceRecorder 设备档案记录器；{@code null} = 不记录（单测与未配置的部署）
-     * @param ipRisk         IP 号段风险；{@code null} = 不评估
-     * @param challenge      人机校验；{@code null} = 不校验（单测与未配置的部署）
-     */
-    public LoginController(ChannelVerifier channelVerifier,
-                           @org.springframework.beans.factory.annotation.Qualifier("accountService")
-                           AccountService accountService,
-                           ZoneDirectory zoneDirectory, SessionStore sessionStore,
-                           LoginTicketStore loginTickets, IdCardTicketStore idCardTickets,
-                           SessionLocationWriter locationWriter, LoginProperties properties,
-                           RateLimiter rateLimiter, AuditLog auditLog, DeviceProfileRecorder deviceRecorder,
-                           com.zyd.game.loginserver.ip.IpRiskService ipRisk,
-                           com.zyd.game.loginserver.challenge.ChallengeService challenge) {
-        this(channelVerifier, accountService, zoneDirectory, sessionStore, loginTickets, idCardTickets,
-                locationWriter, properties, rateLimiter, auditLog, deviceRecorder, ipRisk, challenge, null);
-    }
-
-    /**
-     * @param deviceRecorder 设备档案记录器；{@code null} = 不记录（单测与未配置的部署）
-     * @param ipRisk         IP 号段风险；{@code null} = 不评估
-     * @param challenge      人机校验；{@code null} = 不校验（单测与未配置的部署）
-     * @param trust          信任分级；{@code null} = 不评估
-     */
-    public LoginController(ChannelVerifier channelVerifier,
-                           @org.springframework.beans.factory.annotation.Qualifier("accountService")
-                           AccountService accountService,
-                           ZoneDirectory zoneDirectory, SessionStore sessionStore,
-                           LoginTicketStore loginTickets, IdCardTicketStore idCardTickets,
-                           SessionLocationWriter locationWriter, LoginProperties properties,
-                           RateLimiter rateLimiter, AuditLog auditLog, DeviceProfileRecorder deviceRecorder,
-                           com.zyd.game.loginserver.ip.IpRiskService ipRisk,
-                           com.zyd.game.loginserver.challenge.ChallengeService challenge,
-                           com.zyd.game.loginserver.trust.TrustStateService trust) {
-        this(channelVerifier, accountService, zoneDirectory, sessionStore, loginTickets, idCardTickets,
-                locationWriter, properties, rateLimiter, auditLog, deviceRecorder, ipRisk, challenge, trust,
-                null, null);
-    }
-
-    /**
-     * 完整构造器（Spring 注入用）。
-     *
-     * @param denyReader 登录拒绝读取器；{@code null} = 不检查（单测与未配置的部署）
-     * @param signalPublisher 登录服信号发布器（决策面输入）；{@code null} = 不发布
-     */
-    public LoginController(ChannelVerifier channelVerifier,
-                           @org.springframework.beans.factory.annotation.Qualifier("accountService")
-                           AccountService accountService,
-                           ZoneDirectory zoneDirectory, SessionStore sessionStore,
-                           LoginTicketStore loginTickets, IdCardTicketStore idCardTickets,
-                           SessionLocationWriter locationWriter, LoginProperties properties,
-                           RateLimiter rateLimiter, AuditLog auditLog, DeviceProfileRecorder deviceRecorder,
-                           com.zyd.game.loginserver.ip.IpRiskService ipRisk,
-                           com.zyd.game.loginserver.challenge.ChallengeService challenge,
-                           com.zyd.game.loginserver.trust.TrustStateService trust,
-                           com.zyd.game.loginserver.risk.LoginDenyReader denyReader,
-                           com.zyd.game.loginserver.risk.LoginSignalPublisher signalPublisher) {
-        this(channelVerifier, accountService, zoneDirectory, sessionStore, loginTickets, idCardTickets,
-                locationWriter, properties, rateLimiter, auditLog, deviceRecorder, ipRisk, challenge, trust,
-                denyReader, signalPublisher, null);
-    }
-
-    /**
-     * 完整构造器（Spring 注入用，含准入判定）。
-     *
-     * @param admission 登录准入（快照档位 + 拒绝镜像）；{@code null} = 只查拒绝镜像（旧行为）
-     */
-    @org.springframework.beans.factory.annotation.Autowired
-    public LoginController(ChannelVerifier channelVerifier,
-                           @org.springframework.beans.factory.annotation.Qualifier("accountService")
-                           AccountService accountService,
-                           ZoneDirectory zoneDirectory, SessionStore sessionStore,
-                           LoginTicketStore loginTickets, IdCardTicketStore idCardTickets,
-                           SessionLocationWriter locationWriter, LoginProperties properties,
-                           RateLimiter rateLimiter, AuditLog auditLog, DeviceProfileRecorder deviceRecorder,
-                           com.zyd.game.loginserver.ip.IpRiskService ipRisk,
-                           com.zyd.game.loginserver.challenge.ChallengeService challenge,
-                           com.zyd.game.loginserver.trust.TrustStateService trust,
-                           com.zyd.game.loginserver.risk.LoginDenyReader denyReader,
-                           com.zyd.game.loginserver.risk.LoginSignalPublisher signalPublisher,
-                           com.zyd.game.loginserver.risk.LoginAdmission admission) {
-        this(channelVerifier, accountService, zoneDirectory, sessionStore, loginTickets, idCardTickets,
-                locationWriter, properties, rateLimiter, auditLog, deviceRecorder, ipRisk, challenge, trust,
-                denyReader, signalPublisher, admission, null);
-    }
-
-    /**
-     * 完整构造器（含灰度分流）。
-     *
-     * @param canary 灰度分流；{@code null} = 不分流（全部默认组）
-     */
-    public LoginController(ChannelVerifier channelVerifier,
-                           @org.springframework.beans.factory.annotation.Qualifier("accountService")
-                           AccountService accountService,
-                           ZoneDirectory zoneDirectory, SessionStore sessionStore,
-                           LoginTicketStore loginTickets, IdCardTicketStore idCardTickets,
-                           SessionLocationWriter locationWriter, LoginProperties properties,
                            RateLimiter rateLimiter, AuditLog auditLog, DeviceProfileRecorder deviceRecorder,
                            com.zyd.game.loginserver.ip.IpRiskService ipRisk,
                            com.zyd.game.loginserver.challenge.ChallengeService challenge,
@@ -202,7 +87,8 @@ public class LoginController {
                            com.zyd.game.loginserver.risk.LoginDenyReader denyReader,
                            com.zyd.game.loginserver.risk.LoginSignalPublisher signalPublisher,
                            com.zyd.game.loginserver.risk.LoginAdmission admission,
-                           com.zyd.game.loginserver.zone.CanaryRouter canary) {
+                           com.zyd.game.loginserver.zone.CanaryRouter canary,
+                           com.zyd.game.loginserver.zone.PackageVisibility packageVisibility) {
         this.channelVerifier = channelVerifier;
         this.accountService = accountService;
         this.zoneDirectory = zoneDirectory;
@@ -221,10 +107,23 @@ public class LoginController {
         this.signalPublisher = signalPublisher;
         this.admission = admission;
         this.canary = canary;
+        this.packageVisibility = packageVisibility;
     }
 
-    @PostMapping("/auth")
-    public LoginResult login(@RequestBody(required = false) LoginRequest request,
+    private static ResponseStatusException zoneConflict(UserResolveOutcome outcome) {
+        String reason = switch (outcome) {
+            case ZONE_NOT_FOUND -> "ZONE_NOT_FOUND";
+            case ZONE_CLOSED -> "ZONE_CLOSED";
+            case ZONE_FULL -> "ZONE_FULL";
+            case ZONE_MIGRATING -> "ZONE_MIGRATING";
+            case ZONE_DISABLED -> "ZONE_DISABLED";
+            case ZONE_REGISTER_LIMIT -> "ZONE_REGISTER_LIMIT";
+            case OK -> throw new IllegalArgumentException("OK 不是拒绝");
+        };
+        return new ResponseStatusException(HttpStatus.CONFLICT, reason);
+    }
+
+    public LoginResult login(LoginRequest request,
                              jakarta.servlet.http.HttpServletRequest http) {
         String client = ClientAddress.resolve(http, properties.rateLimit().trustForwardedFor());
         String deviceKey = DimensionRateLimiter.key(DimensionRateLimiter.DEVICE,
@@ -327,8 +226,7 @@ public class LoginController {
         }
     }
 
-    @PostMapping("/zones")
-    public ZoneDirectoryView zones(@RequestBody(required = false) ZoneListRequest request,
+    public ZoneDirectoryView zones(ZoneListRequest request,
                                    jakarta.servlet.http.HttpServletRequest http) {
         String client = ClientAddress.resolve(http, properties.rateLimit().trustForwardedFor());
         rateLimiter.check(client);
@@ -340,9 +238,13 @@ public class LoginController {
         } catch (RuntimeException e) {
             throw ticketStoreUnavailable(client, "zones");
         }
-        if (request != null && request.packageId() != null && request.packageId().length() > 100) {
-            throw badRequest("packageId 过长");
+        String packageId = com.zyd.game.loginserver.zone.PackageVisibility.normalizePackageId(
+                request == null ? null : request.packageId());
+        if (packageId == null) {
+            throw badRequest("packageId 必填且须为 1-10 位不以 0 开头的数字");
         }
+        final com.zyd.game.loginserver.zone.PackageVisibility.Decision packageDecision =
+                resolvePackageDecision(client, packageId);
         final List<com.zyd.game.loginserver.LoginProperties.Zone> zones;
         try {
             zones = zoneDirectory.all();
@@ -350,11 +252,12 @@ public class LoginController {
             auditLog.zoneListFailed(client, "zone_directory_unavailable");
             throw unavailable("区服目录暂不可用");
         }
-        // 灰度：只展示对该组可见的区服（无 canary 标签的区服对所有组可见，未启用灰度时全部可见）。
+        // 灰度与包体：只展示两者同时允许的区服。
         final String canaryGroup = canaryGroupOf(accountId, request == null ? null : request.clientVersion());
-        final List<com.zyd.game.loginserver.LoginProperties.Zone> visibleZones = canary == null
-                ? zones
-                : zones.stream().filter(zone -> canary.visible(zone, canaryGroup)).toList();
+        final List<com.zyd.game.loginserver.LoginProperties.Zone> visibleZones = zones.stream()
+                .filter(packageDecision::displayable)
+                .filter(zone -> canary == null || canary.visible(zone, canaryGroup))
+                .toList();
         ZoneDirectoryView.LastLogin lastLogin = null;
         String lastLoginStatus = ZoneDirectoryView.LAST_LOGIN_NONE;
         try {
@@ -369,6 +272,14 @@ public class LoginController {
             lastLoginStatus = ZoneDirectoryView.LAST_LOGIN_UNAVAILABLE;
             auditLog.zoneLastLoginFailed(client, accountId, safeReason(e));
         }
+        java.util.Set<Integer> loadedFullZones;
+        try {
+            loadedFullZones = zoneDirectory.registerFullZoneIds();
+        } catch (RuntimeException e) {
+            // 满员快照只是展示辅助：读取失败不阻断列表，也不能把未知状态误报成满员。
+            loadedFullZones = java.util.Set.of();
+        }
+        final java.util.Set<Integer> registerFullZones = loadedFullZones;
         return ZoneDirectoryView.from(visibleZones, lastLogin, lastLoginStatus, zoneId -> {
             try {
                 return zoneDirectory.route(zoneId)
@@ -376,11 +287,10 @@ public class LoginController {
             } catch (RuntimeException e) {
                 return 0;
             }
-        }, canaryGroup);
+        }, canaryGroup, registerFullZones);
     }
 
-    @PostMapping("/roles")
-    public UserRolesReply roles(@RequestBody(required = false) RoleListRequest request,
+    public UserRolesReply roles(RoleListRequest request,
                                 jakarta.servlet.http.HttpServletRequest http) {
         String client = ClientAddress.resolve(http, properties.rateLimit().trustForwardedFor());
         rateLimiter.check(client);
@@ -409,100 +319,6 @@ public class LoginController {
         } catch (IllegalStateException e) {
             auditLog.rolesFailed(client, accountId, safeReason(e));
             throw unavailable("角色服务暂不可用");
-        }
-    }
-
-    @PostMapping("/choose")
-    public ChooseZoneResult choose(@RequestBody(required = false) ChooseZoneRequest request,
-                                    jakarta.servlet.http.HttpServletRequest http) {
-        String client = ClientAddress.resolve(http, properties.rateLimit().trustForwardedFor());
-        rateLimiter.check(client);
-        long accountId;
-        try {
-            accountId = requireAccount(request == null ? null : request.loginTicket(), client, "choose");
-        } catch (ResponseStatusException e) {
-            throw e;
-        } catch (RuntimeException e) {
-            throw ticketStoreUnavailable(client, "choose");
-        }
-        if (request == null) {
-            throw badRequest("请求体必填");
-        }
-        if (request.zoneId() <= 0) {
-            throw badRequest("zoneId 必填");
-        }
-        validateDeviceFields(request);
-
-        ReentrantLock lock = lockFor(request.loginTicket());
-        lock.lock();
-        try {
-            // 等锁期间票据可能已过期/被重新登录轮换，必须重新读取。
-            try {
-                accountId = requireAccount(request.loginTicket(), client, "choose");
-            } catch (ResponseStatusException e) {
-                throw e;
-            } catch (RuntimeException e) {
-                throw ticketStoreUnavailable(client, "choose");
-            }
-            ZoneRoute route;
-            try {
-                // 目录未登记的区号仍交给默认 owner：它可能持有额外的合服重定向信息。
-                route = zoneDirectory.route(request.zoneId())
-                        .orElse(ZoneRoute.defaultPeer(request.zoneId(), 0));
-            } catch (RuntimeException e) {
-                auditLog.chooseFailed(client, accountId, request.zoneId(), "zone_route_unavailable");
-                throw unavailable("区服路由暂不可用");
-            }
-            if (route.peerMissing()) {
-                auditLog.chooseRejected(client, accountId, request.zoneId(), "ZONE_PEER_UNAVAILABLE");
-                throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "ZONE_PEER_UNAVAILABLE");
-            }
-            // 灰度：列表里已按组隐藏的区服，直接选也必须拒绝（否则绕过 /zones 的筛选）。
-            if (canary != null) {
-                String group = canaryGroupOf(accountId, request.clientVersion());
-                java.util.Optional<LoginProperties.Zone> target;
-                try {
-                    target = zoneDirectory.find(request.zoneId());
-                } catch (RuntimeException e) {
-                    auditLog.chooseFailed(client, accountId, request.zoneId(), "zone_route_unavailable");
-                    throw unavailable("区服路由暂不可用");
-                }
-                if (target.isPresent() && !canary.visible(target.get(), group)) {
-                    auditLog.chooseRejected(client, accountId, request.zoneId(), "ZONE_CANARY_HIDDEN");
-                    throw new ResponseStatusException(HttpStatus.FORBIDDEN, "ZONE_CANARY_HIDDEN");
-                }
-            }
-            UserResolveReply resolved;
-            try {
-                resolved = accountService.resolveOrCreateUser(new UserResolveRequest(accountId,
-                        request.zoneId(), nullToEmpty(request.deviceInfo()), nullToEmpty(request.os()),
-                        nullToEmpty(request.clientVersion())), route.peer());
-            } catch (IllegalStateException e) {
-                auditLog.chooseFailed(client, accountId, request.zoneId(), safeReason(e));
-                throw unavailable("角色服务暂不可用");
-            }
-            if (resolved.outcome() != UserResolveOutcome.OK) {
-                auditLog.chooseRejected(client, accountId, request.zoneId(), resolved.outcome().name());
-                throw zoneConflict(resolved.outcome());
-            }
-
-            String sessionId;
-            try {
-                sessionId = sessionStore.issue(new SessionRecord(resolved.userId(), accountId,
-                        client, resolved.zoneId(), 0L));
-                locationWriter.write(resolved.userId(), new SessionLocation(resolved.zoneUnitId(),
-                        resolved.zoneId(), resolved.hostPort()));
-            } catch (RedisSessionStore.ConcurrentSessionRotationException e) {
-                throw new ResponseStatusException(HttpStatus.CONFLICT, "登录状态正在轮换，请使用同一票据重试");
-            } catch (RuntimeException e) {
-                auditLog.chooseFailed(client, accountId, request.zoneId(), "session_store_failed");
-                throw unavailable("会话存储暂不可用");
-            }
-            auditLog.chooseSucceeded(client, accountId, resolved.userId(), resolved.zoneId());
-            return new ChooseZoneResult(sessionId, resolved.userId(), accountId, resolved.zoneId(),
-                    resolved.zoneUnitId(), resolved.hostPort(), resolved.created());
-        } finally {
-            lock.unlock();
         }
     }
 
@@ -550,24 +366,110 @@ public class LoginController {
         throw new com.zyd.game.loginserver.challenge.ChallengeRequiredException(issued.get());
     }
 
-    /**
-     * 兑换人机校验：客户端解出 nonce 后调用，成功返回 {@code {"passed": true}}，
-     * 随后重发原登录请求即可。
-     */
-    @PostMapping("/challenge")
-    public java.util.Map<String, Boolean> challenge(@RequestBody(required = false) ChallengeRequest request,
-                                                   jakarta.servlet.http.HttpServletRequest http) {
+    public ChooseZoneResult choose(ChooseZoneRequest request,
+                                    jakarta.servlet.http.HttpServletRequest http) {
         String client = ClientAddress.resolve(http, properties.rateLimit().trustForwardedFor());
-        if (challenge == null || !properties.challenge().enabled()) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "未启用");
+        rateLimiter.check(client);
+        long accountId;
+        try {
+            accountId = requireAccount(request == null ? null : request.loginTicket(), client, "choose");
+        } catch (ResponseStatusException e) {
+            throw e;
+        } catch (RuntimeException e) {
+            throw ticketStoreUnavailable(client, "choose");
         }
-        boolean passed = request != null
-                && challenge.verify(request.token(), request.nonce(), client);
-        auditLog.challengeResult(client, passed);
-        if (!passed) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "CHALLENGE_FAILED");
+        if (request == null) {
+            throw badRequest("请求体必填");
         }
-        return java.util.Map.of("passed", true);
+        if (request.zoneId() <= 0) {
+            throw badRequest("zoneId 必填");
+        }
+        validateDeviceFields(request);
+        String packageId = com.zyd.game.loginserver.zone.PackageVisibility.normalizePackageId(
+                request.packageId());
+        if (packageId == null) {
+            throw badRequest("packageId 必填且须为 1-10 位不以 0 开头的数字");
+        }
+
+        ReentrantLock lock = lockFor(request.loginTicket());
+        lock.lock();
+        try {
+            // 等锁期间票据可能已过期/被重新登录轮换，必须重新读取。
+            try {
+                accountId = requireAccount(request.loginTicket(), client, "choose");
+            } catch (ResponseStatusException e) {
+                throw e;
+            } catch (RuntimeException e) {
+                throw ticketStoreUnavailable(client, "choose");
+            }
+            ZoneRoute route;
+            try {
+                // 目录未登记的区号仍交给默认 owner：它可能持有额外的合服重定向信息。
+                route = zoneDirectory.route(request.zoneId())
+                        .orElse(ZoneRoute.defaultPeer(request.zoneId(), 0));
+            } catch (RuntimeException e) {
+                auditLog.chooseFailed(client, accountId, request.zoneId(), "zone_route_unavailable");
+                throw unavailable("区服路由暂不可用");
+            }
+            if (route.peerMissing()) {
+                auditLog.chooseRejected(client, accountId, request.zoneId(), "ZONE_PEER_UNAVAILABLE");
+                throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "ZONE_PEER_UNAVAILABLE");
+            }
+            // 灰度与包体：列表里已隐藏/拒绝的区服，直接选也必须拒绝（否则绕过 /zones 的筛选）。
+            final com.zyd.game.loginserver.zone.PackageVisibility.Decision packageDecision =
+                    resolvePackageDecision(client, packageId);
+            java.util.Optional<LoginProperties.Zone> target;
+            try {
+                target = zoneDirectory.find(request.zoneId());
+            } catch (RuntimeException e) {
+                auditLog.chooseFailed(client, accountId, request.zoneId(), "zone_route_unavailable");
+                throw unavailable("区服路由暂不可用");
+            }
+            if (canary != null) {
+                String group = canaryGroupOf(accountId, request.clientVersion());
+                if (target.isPresent() && !canary.visible(target.get(), group)) {
+                    auditLog.chooseRejected(client, accountId, request.zoneId(), "ZONE_CANARY_HIDDEN");
+                    throw new ResponseStatusException(HttpStatus.FORBIDDEN, "ZONE_CANARY_HIDDEN");
+                }
+            }
+            if (target.isPresent()
+                    && packageDecision.verdict(target.get())
+                    == com.zyd.game.loginserver.zone.PackageVisibility.Verdict.DENY) {
+                auditLog.packageDenied(client, accountId, request.zoneId(), packageId);
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "ZONE_PACKAGE_DENIED");
+            }
+            UserResolveReply resolved;
+            try {
+                resolved = accountService.resolveOrCreateUser(new UserResolveRequest(accountId,
+                        request.zoneId(), nullToEmpty(request.deviceInfo()), nullToEmpty(request.os()),
+                        nullToEmpty(request.clientVersion())), route.peer());
+            } catch (IllegalStateException e) {
+                auditLog.chooseFailed(client, accountId, request.zoneId(), safeReason(e));
+                throw unavailable("角色服务暂不可用");
+            }
+            if (resolved.outcome() != UserResolveOutcome.OK) {
+                auditLog.chooseRejected(client, accountId, request.zoneId(), resolved.outcome().name());
+                throw zoneConflict(resolved.outcome());
+            }
+
+            String sessionId;
+            try {
+                sessionId = sessionStore.issue(new SessionRecord(resolved.userId(), accountId,
+                        client, resolved.zoneId(), 0L));
+                locationWriter.write(resolved.userId(), new SessionLocation(resolved.zoneUnitId(),
+                        resolved.zoneId(), resolved.hostPort()));
+            } catch (RedisSessionStore.ConcurrentSessionRotationException e) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "登录状态正在轮换，请使用同一票据重试");
+            } catch (RuntimeException e) {
+                auditLog.chooseFailed(client, accountId, request.zoneId(), "session_store_failed");
+                throw unavailable("会话存储暂不可用");
+            }
+            auditLog.chooseSucceeded(client, accountId, resolved.userId(), resolved.zoneId());
+            return new ChooseZoneResult(sessionId, resolved.userId(), accountId, resolved.zoneId(),
+                    resolved.zoneUnitId(), resolved.hostPort(), resolved.created());
+        } finally {
+            lock.unlock();
+        }
     }
 
     private long requireAccount(String ticket, String client, String action) {
@@ -581,6 +483,25 @@ public class LoginController {
 
     private ReentrantLock lockFor(String ticket) {
         return chooseLocks[Math.floorMod(ticket.hashCode(), chooseLocks.length)];
+    }
+
+    /**
+     * 兑换人机校验：客户端解出 nonce 后调用，成功返回 {@code {"passed": true}}，
+     * 随后重发原登录请求即可。
+     */
+    public java.util.Map<String, Boolean> challenge(ChallengeRequest request,
+                                                   jakarta.servlet.http.HttpServletRequest http) {
+        String client = ClientAddress.resolve(http, properties.rateLimit().trustForwardedFor());
+        if (challenge == null || !properties.challenge().enabled()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "未启用");
+        }
+        boolean passed = request != null
+                && challenge.verify(request.token(), request.nonce(), client);
+        auditLog.challengeResult(client, passed);
+        if (!passed) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "CHALLENGE_FAILED");
+        }
+        return java.util.Map.of("passed", true);
     }
 
     /** 灰度分组；未装配分流器时恒为默认组。 */
@@ -618,16 +539,18 @@ public class LoginController {
         return new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, message);
     }
 
-    private static ResponseStatusException zoneConflict(UserResolveOutcome outcome) {
-        String reason = switch (outcome) {
-            case ZONE_NOT_FOUND -> "ZONE_NOT_FOUND";
-            case ZONE_CLOSED -> "ZONE_CLOSED";
-            case ZONE_FULL -> "ZONE_FULL";
-            case ZONE_MIGRATING -> "ZONE_MIGRATING";
-            case ZONE_DISABLED -> "ZONE_DISABLED";
-            case OK -> throw new IllegalArgumentException("OK 不是拒绝");
-        };
-        return new ResponseStatusException(HttpStatus.CONFLICT, reason);
+    /**
+     * 计算一次包体判定；来源已启用但配置缺失/未启用时记告警审计（fail-open）。
+     */
+    private com.zyd.game.loginserver.zone.PackageVisibility.Decision resolvePackageDecision(
+            String client, String packageId) {
+        com.zyd.game.loginserver.zone.PackageVisibility visibility = packageVisibility == null
+                ? com.zyd.game.loginserver.zone.PackageVisibility.disabled(1) : packageVisibility;
+        com.zyd.game.loginserver.zone.PackageVisibility.Decision decision = visibility.evaluate(packageId);
+        if (visibility.enabled() && !decision.filtered()) {
+            auditLog.packageFilterBypassed(client, packageId, decision.bypassReason());
+        }
+        return decision;
     }
 
     private ResponseStatusException ticketStoreUnavailable(String client, String action) {

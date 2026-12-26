@@ -1,16 +1,14 @@
 package com.zyd.game.gameserver.redis;
 
-import java.sql.ResultSet;
-import java.sql.SQLException;
+import com.zyd.game.gameserver.db.conf.ScopedConf;
+import com.zyd.game.jdbc.Jdbc;
+import com.zyd.game.redis.RedisNodeSpec;
+
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-
-import com.zyd.game.gameserver.db.conf.ScopedConf;
-import com.zyd.game.jdbc.Jdbc;
-import com.zyd.game.redis.RedisNodeSpec;
 
 /**
  * 把资源库里的 Redis 配置读成 {@link RedisNodeSpec} 列表。
@@ -93,19 +91,41 @@ public final class RedisConfigLoader {
                     + "。改成单个 host:port，或先把「主从 / 分片」做出来"
                     + "（悄悄只连第一个会让键落到别的分片、读不到旧数据）");
         }
-        int colon = urls.lastIndexOf(':');
-        if (colon <= 0 || colon == urls.length() - 1) {
-            throw new IllegalStateException("<RedisConfigLoader> 节点地址格式必须是 host:port：node="
+        String rawUrl = urls.trim();
+        int slash = rawUrl.lastIndexOf('/');
+        int database = 0;
+        String hostPort = rawUrl;
+        if (slash >= 0) {
+            if (slash == rawUrl.length() - 1) {
+                throw new IllegalStateException("<RedisConfigLoader> 节点地址带空逻辑库编号：node=" + aliasName
+                        + " urls=" + urls + "；格式应为 host:port 或 host:port/db");
+            }
+            hostPort = rawUrl.substring(0, slash).trim();
+            String dbText = rawUrl.substring(slash + 1).trim();
+            try {
+                database = Integer.parseInt(dbText);
+            } catch (NumberFormatException e) {
+                throw new IllegalStateException("<RedisConfigLoader> 节点地址的逻辑库编号不是整数：node="
+                        + aliasName + " urls=" + urls, e);
+            }
+            if (database < 0) {
+                throw new IllegalStateException("<RedisConfigLoader> 节点地址的逻辑库编号不能为负：node="
+                        + aliasName + " urls=" + urls);
+            }
+        }
+        int colon = hostPort.lastIndexOf(':');
+        if (colon <= 0 || colon == hostPort.length() - 1) {
+            throw new IllegalStateException("<RedisConfigLoader> 节点地址格式必须是 host:port 或 host:port/db：node="
                     + aliasName + " urls=" + urls);
         }
-        String host = urls.substring(0, colon).trim();
-        int port = parseInt(urls.substring(colon + 1).trim(), "Urls.port", aliasName);
+        String host = hostPort.substring(0, colon).trim();
+        int port = parseInt(hostPort.substring(colon + 1).trim(), "Urls.port", aliasName);
 
         if (parseBoolean(params, "IsStartReadFromSlave", aliasName)) {
             throw new IllegalStateException("<RedisConfigLoader> 当前实现不支持从库读（IsStartReadFromSlave=true）：node="
                     + aliasName + "。改回 false，或先把主从读做出来");
         }
-        return new RedisNodeSpec(aliasName, host, port,
+        return new RedisNodeSpec(aliasName, host, port, database,
                 requireInt(params, "MaxTotal", aliasName),
                 requireInt(params, "MaxIdle", aliasName),
                 requireInt(params, "MaxWaitMillis", aliasName),

@@ -12,7 +12,11 @@ public enum UserResolveOutcome {
     ZONE_CLOSED(3),
     ZONE_FULL(4),
     ZONE_MIGRATING(5),
-    ZONE_DISABLED(6);
+    ZONE_DISABLED(6),
+    /**
+     * 新建角色时命中区服累计注册人数上限；已有角色登录不受影响。
+     */
+    ZONE_REGISTER_LIMIT(7);
 
     private final int wireId;
 

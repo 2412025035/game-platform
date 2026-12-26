@@ -812,6 +812,12 @@ actor 支持**观测驱动的 lane 窗口自动扩容**（类型覆写 `ActorTyp
 - **指定少量玩家**：GM 直接调用 mainserver `user.mail.send`，不写 outbox；请求必须带稳定
   `requestKey` 和绝对 `expireAtMs`。超时/断连返回逐人 `UNKNOWN`，可能已经投递，重试必须沿用原键、
   原内容和原过期时间，不能换键。
+- **多节点**：GM 只配一个 `gm.item.peer.host:port` 入口。入口进程自己承载该玩家（本机
+  `UserDbRouteTable` 能查到库别名）时本地投递；否则由 `PeerMailSendForwarder` 按
+  `ZoneUserCallRouter`（`userId → 区号 → 单元 → nodeId → peerHostPort`）把原请求转发到归属节点。
+  路由解析失败回 `REJECTED`（如 `NO_ROUTE`）；转发传输失败或归属节点执行失败回 `FAILED`，
+  GM 记为 `UNKNOWN` 并按原 `requestKey` 重试（`sourceCommandId` 持久判重）。未配本进程节点 id
+  时不做转发，退化为仅本地投递。
 - **全服/原始区/合服单元**：只在 `platform_gm.mail_broadcast` 保存一份模板和冻结区集合，
   不按玩家复制；玩家已读/领取才懒写 `mail_broadcast_state`。
 - **历史 outbox**：`user_mail_outbox` + `MailOutboxDeliverMain` 只承接升级前的 PENDING 行。

@@ -1,5 +1,8 @@
 package com.zyd.game.gameserver.ops;
 
+import com.zyd.game.gameserver.ops.ddl.DdlScript;
+import com.zyd.game.gameserver.ops.ddl.SqlStatementSplitter;
+
 import java.io.IOException;
 import java.io.Reader;
 import java.io.UncheckedIOException;
@@ -17,9 +20,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Properties;
 import java.util.stream.Stream;
-
-import com.zyd.game.gameserver.ops.ddl.DdlScript;
-import com.zyd.game.gameserver.ops.ddl.SqlStatementSplitter;
 
 /**
  * <b>把本地库建起来</b>：执行 {@code game-platform/db/schema/} 下的脚本（含 {@code 90-external/}）。
@@ -338,7 +338,7 @@ public final class LocalResourceDbInitializer {
         String[] requiredTables = {"resourceconf", "logicdbsource", "physicaldbsource", "redissource",
                 "redisresourceconf", "commonconfig", "packagestateconfig", "idgenerator", "idgeneratorw",
                 "zoneconfig", "zoneunit", "zonemergerecord", "nodeconfig", "zonestate", "zoneplatformstate",
-                "zone_user_seq"};
+                "zone_user_seq", "zone_register_counter", "zone_register_reservation"};
         List<String> missing = new ArrayList<String>();
         for (String table : requiredTables) {
             if (!tableExists(connection, OpenServerMain.RESOURCE_DB, table)) {

@@ -1,13 +1,13 @@
 package com.zyd.game.loginserver.api;
 
-import java.util.Map;
-
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.server.ResponseStatusException;
+
+import java.util.Map;
 
 /** 统一错误体：稳定 reason + 可展示消息，不回显请求内容或内部异常。 */
 @RestControllerAdvice
@@ -44,6 +44,19 @@ public class ApiExceptionHandler {
     public ResponseEntity<Map<String, String>> handleUnreadable(HttpMessageNotReadableException error) {
         return ResponseEntity.badRequest().body(Map.of("reason", "INVALID_REQUEST",
                 "message", "请求 JSON 非法、字段未知或类型错误", "code", "BAD_REQUEST"));
+    }
+
+    /**
+     * 未匹配到任何接口（含已移除的旧路径 {@code /login/*}）必须是 404，而不是被通用异常兜底成 500。
+     *
+     * <p>Spring MVC 对未命中的请求可能抛 {@code NoResourceFoundException}（静态资源处理器）或
+     * {@code NoHandlerFoundException}；两者都不是「服务内部错误」。
+     */
+    @ExceptionHandler({org.springframework.web.servlet.resource.NoResourceFoundException.class,
+            org.springframework.web.servlet.NoHandlerFoundException.class})
+    public ResponseEntity<Map<String, String>> handleNotFound(Exception error) {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of(
+                "reason", "NOT_FOUND", "message", "接口不存在", "code", "NOT_FOUND"));
     }
 
     @ExceptionHandler(Exception.class)

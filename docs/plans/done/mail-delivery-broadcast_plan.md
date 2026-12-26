@@ -1,13 +1,26 @@
 # 邮件链路收口、RPC 单发与全服模板实施计划
 
-> **实施进度**：2026-12-23 已完成真实 MySQL 5.7 DDL/迁移与并发发号验收（含旧结构迁移模拟、
+> **实施进度：✅ 已完成并验收（2026-12-26 收口，由 `docs/plans/todo/` 移入 `docs/plans/done/`）。**
+> 2026-12-23 已完成真实 MySQL 5.7 DDL/迁移与并发发号验收（含旧结构迁移模拟、
 > `db/history/2026-12-23/10-mail-seq-init.sql`）及真实双分片验收（`DualShardMailRealDbTest` 3 条 +
 > mainserver 邮件测试包 31 条，证据 `platform-results/2026-12-23_mail-real-db/`）。
-> 剩余：GM HTTP→RPC→领取端到端、多节点路由、protoc 注释产物刷新。
+> 2026-12-23 另完成单节点 **GM HTTP→RPC→领取端到端**实测（真实 mainserver + 真实 GM，
+> `platform-results/2026-12-23_mail-e2e/`）。
+> 2026-12-26：**多节点路由**落地（`PeerMailSendForwarder` 按 `ZoneUserCallRouter` 把请求转发到
+> 归属节点；`PeerMailSendForwarderTest` 12 条含真实 gRPC loopback，`PeerMailSendOperationTest` 5 条，
+> 新增 `PeerExtensionMailForwarderTest` 3 条；补空候选落本地、对端拒绝/不支持映射、多候选切换、非法 peer、
+> 装配退化与入参 `BAD_REQUEST`）；**protoc 注释**刷新（注释不进 `.ds`，映射标签未变，
+> `MailProtoContractTest` 3 条）。**真实库转发补强**：新增 `ForwardedMailRealDbTest` 2 条（真实 gRPC
+> 入口 A → 归属 B → 真实 MySQL 分片 `platform_test_mail_forward`），带真库配置复跑 mainserver
+> 真库用例全集 **181 条 / 0 失败 / 1 跳过**（跳过项为需独立 `-Dplatform.resource.db.properties` 的
+> `ResourceDbConfigLoaderTest`），证据 `platform-results/2026-12-26_mail-forwarding/`
+> （`TEST-CASES.md`、`TEST-CASE-GAPS.md`、`mainserver-real-db-tests-after-gap.log`）。
+> 仍为可选的加测：真实双 mainserver 进程启动式转发端到端（未做，不阻塞收口；同一链路已由真实 gRPC
+> 双节点 + 真实 MySQL 用例覆盖）。发布前运维窗口须先停旧 `MAX+1` 写入并执行 `10-mail-seq-init.sql`。
 
 ## 一、已核对的现状
 
-`docs/plans/todo/mail-delivery-design-2026-11-27.md` 顶部“GM 接口与页面、proto/handler、数据库清单未完成”已过时。当前已有：
+`docs/plans/done/mail-delivery-design-2026-11-27.md` 顶部“GM 接口与页面、proto/handler、数据库清单未完成”已过时。当前已有：
 
 - GM 发信、查询、撤回接口与 `MailsView.vue`，但单发仍写 `platform_gm.user_mail_outbox`，不是 RPC。
 - `user_mail_outbox` → `MailOutboxDeliverMain` → `user_z<originZoneId>.user_mail` 的离线投递、重试、幂等与懒删除。
@@ -155,7 +168,8 @@ NextMailId BIGINT NOT NULL
 - `gm/.../mail/`：RPC 客户端、直接发送服务、广播创建/查询/停止、区服范围解析与授权。
 - `gm-web/frontend/src/views/MailsView.vue`、`api.js`、`i18n.js`：多玩家 RPC、全服范围、未来角色选项、幂等重试和停止领取；撤回按钮只依据真实 `deliveryStatus`。
 - `proto/.../mail.proto`、`.ds`、`mapping/mail.xml`：负数虚拟 id 与可选新字段说明，必要时重新生成产物。
-- `docs/plans/todo/mail-delivery-design-2026-11-27.md`、`docs/reference/database-schema.md`、`docs/reference/user-guide.md`、`gm/README.md`、`docs/history/plan-status.md`：以现行实现覆盖过时表述，并登记验收证据。
+- `docs/plans/done/mail-delivery-design-2026-11-27.md`、`docs/reference/database-schema.md`、
+  `docs/reference/user-guide.md`、`gm/README.md`、`docs/history/plan-status.md`：以现行实现覆盖过时表述，并登记验收证据。
 
 ## 五、实施顺序
 
@@ -188,7 +202,10 @@ NextMailId BIGINT NOT NULL
 - **客户端把 mailId 当无符号数或拒绝负数**：实施前检查现有客户端使用方式；若不能透传负数，则改为新增 `broadcastId` 字段和独立命令，不能假装协议天然兼容。
 - **新旧 MailId 分配器并发**：要求发布窗口内停止旧写入并初始化 `user_mail_seq`；文档明确禁止滚动混用。
 - **RegisterTime 时区、缺失或外部角色库不可用**：统一按 `UserData` 的 epoch 毫秒比较；缺失/查询失败时 fail closed 并给出明确状态，不默认放行。
-- **GM 固定的 mainserver 入口不拥有目标用户**：先验证现有 `ShardedMailboxStore` 的全目标路由和连接权限；若生产按单元隔离导致无法写其他分片，必须补基于 `ZoneUserCallRouter` 的 RPC 转发后才能宣称多节点可用。
+- **GM 固定的 mainserver 入口不拥有目标用户**：先验证现有 `ShardedMailboxStore` 的全目标路由和连接权限；若生产按单元隔离导致无法写其他分片，必须补基于
+  `ZoneUserCallRouter` 的 RPC 转发后才能宣称多节点可用。**2026-12-26 已核实并处理**：`ZoneTopologySnapshot` 只装本机承载区服，
+  `UserDbRouteTable` 也只覆盖本机单元，入口节点确实写不到别的节点的玩家；新增 `PeerMailSendForwarder`（本机能解析则本地投递，否则按
+  `ZoneUserCallRouter` 转发到归属节点，仍是 `user.mail.send` 同一契约）并用真实 gRPC loopback 双节点用例验证。
 - **platform_gm 故障导致全服邮件静默消失**：读失败显式上报，不返回“无全服邮件”。
 - **范围在合服后变化**：UNIT 创建时把解析出的原始区集合冻结到 `mail_broadcast_zone`；拓扑解析失败或集合为空时拒绝创建，不允许退化成“全服”。
 - **工作区已有并行改动**：不整文件覆盖、不回退他人修改；每轮只核对本次 Edit 片段和测试结果。

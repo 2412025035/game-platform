@@ -25,6 +25,8 @@ login:
     name: session
     host: ${LOGIN_REDIS_HOST:127.0.0.1}
     port: ${LOGIN_REDIS_PORT:6379}
+    # 多环境复用同一 Redis 实例时必须各用不同逻辑库（DB index），防止会话串服。
+    database: ${LOGIN_REDIS_DB:0}
     maxTotal: ${LOGIN_REDIS_MAX_TOTAL:16}
     maxIdle: ${LOGIN_REDIS_MAX_IDLE:8}
     maxWaitMillis: ${LOGIN_REDIS_MAX_WAIT_MS:2000}
@@ -111,6 +113,43 @@ login:
   # 分组必须与游戏服轮询的组一致；读取失败会要求一次人机校验，而不是直接放行。
   risk:
     snapshot-group: ${LOGIN_RISK_SNAPSHOT_GROUP:default}
+
+  # 包状态/公共配置刷新（资源库模式）：defaultPackageVersion 与 PackageStateConfig 缓存周期。
+  package-state:
+    refreshMs: ${LOGIN_PACKAGE_STATE_REFRESH_MS:30000}
+
+  # 多环境（可选）：顶层 login.* 是共享默认配置，environments 声明进程内服务的环境。
+  # 未配置时等价于只有环境 1，全部使用顶层配置；路径统一为 /login/{envId}/*。
+  # 每个环境可按配置块整块覆盖（未写的块继承顶层）；同一 Redis 实例必须使用不同 database。
+  # environments:
+  #   - id: 1
+  #     redis:
+  #       name: session
+  #       host: 127.0.0.1
+  #       port: 6379
+  #       database: 0
+  #       maxTotal: 16
+  #       maxIdle: 8
+  #       maxWaitMillis: 2000
+  #       connectionTimeoutMs: 2000
+  #       soTimeoutMs: 2000
+  #   - id: 2
+  #     redis:
+  #       name: session
+  #       host: 127.0.0.1
+  #       port: 6379
+  #       database: 1
+  #       maxTotal: 16
+  #       maxIdle: 8
+  #       maxWaitMillis: 2000
+  #       connectionTimeoutMs: 2000
+  #       soTimeoutMs: 2000
+  #     zones:
+  #       - zone-id: 18
+  #         zone-unit-id: 18
+  #         name: s18
+  #         host-port: 127.0.0.1:60201
+  #         open: true
 
   # 灰度分流：按「客户端版本 → 组」或「账号+版本稳定哈希百分比」分组。
   # 区服标签写 canary:<组> 表示只对该组可见（无标签 = 所有组可见）；改配置即可回滚。

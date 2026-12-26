@@ -1,10 +1,11 @@
 package com.zyd.game.loginserver.api;
 
-import java.util.List;
-import java.util.function.IntUnaryOperator;
-
 import com.zyd.game.loginserver.LoginProperties;
 import com.zyd.game.risk.RiskSnapshotKeys;
+
+import java.util.List;
+import java.util.Set;
+import java.util.function.IntUnaryOperator;
 
 /**
  * 区服列表的对外只读视图；不暴露注册人数等未实现字段。
@@ -71,16 +72,32 @@ public record ZoneDirectoryView(List<ZoneView> zones, String lastLoginStatus,
     public static ZoneDirectoryView from(List<LoginProperties.Zone> source, LastLogin lastLogin,
                                          String lastLoginStatus, IntUnaryOperator unitResolver,
                                          String canaryGroup) {
+        return from(source, lastLogin, lastLoginStatus, unitResolver, canaryGroup, Set.of());
+    }
+
+    /**
+     * 带满员快照的构造：注册人数达到上限的区服展示为 {@code FULL} 且不可选。
+     * 只影响列表展示；{@code /choose} 仍由区服 owner 按是否新建角色裁决（已有角色可正常登录）。
+     */
+    public static ZoneDirectoryView from(List<LoginProperties.Zone> source, LastLogin lastLogin,
+                                         String lastLoginStatus, IntUnaryOperator unitResolver,
+                                         String canaryGroup, Set<Integer> registerFullZoneIds) {
         int lastZoneId = lastLogin == null ? 0 : lastLogin.zoneId();
         int lastUnitId = lastLogin == null ? 0 : unitResolver.applyAsInt(lastZoneId);
         final int markedUnitId = lastUnitId;
+        final Set<Integer> fullZones = registerFullZoneIds == null ? Set.of() : registerFullZoneIds;
         List<ZoneView> result = source.stream()
                 .map(zone -> {
-                    boolean selectable = zone.open() && zone.hostPort() != null && !zone.hostPort().isBlank();
+                    boolean openSelectable = zone.open() && zone.hostPort() != null
+                            && !zone.hostPort().isBlank();
+                    boolean registerFull = openSelectable
+                            && fullZones.contains(Integer.valueOf(zone.zoneId()));
+                    boolean selectable = openSelectable && !registerFull;
                     boolean last = lastLogin != null && (zone.zoneId() == lastZoneId
                             || markedUnitId != 0 && zone.zoneUnitId() == markedUnitId);
+                    String state = !openSelectable ? "CLOSED" : registerFull ? "FULL" : "OPEN";
                     return new ZoneView(zone.zoneId(), zone.zoneUnitId(), zone.name(), zone.hostPort(),
-                            selectable ? "OPEN" : "CLOSED", selectable, List.of(), last);
+                            state, selectable, List.of(), last);
                 })
                 .toList();
         return new ZoneDirectoryView(result, lastLoginStatus, lastZoneId,

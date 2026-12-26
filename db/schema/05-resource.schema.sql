@@ -73,7 +73,7 @@ CREATE TABLE IF NOT EXISTS `logicdbsource` (
 -- ---------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS `redissource` (
   `AliasName` VARCHAR(50)  NOT NULL,
-  `Urls`      VARCHAR(200) NOT NULL COMMENT '单实例 host:port（当前实现不支持多地址）',
+  `Urls`      VARCHAR(200) NOT NULL COMMENT '单实例 host:port 或 host:port/db（可选逻辑库编号，默认 0；当前实现不支持多地址）',
   `IsUsing`   TINYINT(3)   NOT NULL,
   PRIMARY KEY (`AliasName`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci

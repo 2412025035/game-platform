@@ -1,18 +1,17 @@
 package com.zyd.game.redis;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import redis.clients.jedis.DefaultJedisClientConfig;
+import redis.clients.jedis.HostAndPort;
+import redis.clients.jedis.JedisPool;
+import redis.clients.jedis.JedisPoolConfig;
+
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantLock;
-
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-
-import redis.clients.jedis.DefaultJedisClientConfig;
-import redis.clients.jedis.HostAndPort;
-import redis.clients.jedis.JedisPool;
-import redis.clients.jedis.JedisPoolConfig;
 
 /**
  * 本进程的 Redis 节点表：<b>按别名建池、按名取节点</b>。
@@ -144,6 +143,7 @@ public final class RedisManager {
         DefaultJedisClientConfig clientConfig = DefaultJedisClientConfig.builder()
                 .connectionTimeoutMillis(spec.connectionTimeoutMs())
                 .socketTimeoutMillis(spec.soTimeoutMs())
+                .database(spec.database())
                 .build();
         return new JedisPool(config, new HostAndPort(spec.host(), spec.port()), clientConfig);
     }

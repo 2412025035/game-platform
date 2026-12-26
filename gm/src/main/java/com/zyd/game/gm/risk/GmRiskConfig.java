@@ -1,16 +1,15 @@
 package com.zyd.game.gm.risk;
 
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.boot.context.properties.EnableConfigurationProperties;
-import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Configuration;
-
 import com.zaxxer.hikari.HikariDataSource;
 import com.zyd.game.jdbc.Jdbc;
 import com.zyd.game.redis.RedisManager;
 import com.zyd.game.redis.RedisNodeSpec;
 import com.zyd.game.risk.RiskPolicy;
 import com.zyd.game.risk.RiskPolicyCodec;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
 
 /**
  * 风控审核台的装配。
@@ -71,7 +70,7 @@ public class GmRiskConfig {
         }
         RedisManager manager = RedisManager.instance();
         manager.init(java.util.List.of(new RedisNodeSpec(DENY_MIRROR_REDIS, config.host().trim(),
-                config.port() <= 0 ? 6379 : config.port(),
+                config.port() <= 0 ? 6379 : config.port(), 0,
                 8, 4, 1000L, true, 2000, 2000)));
         return new RedisRiskDenyMirror(manager.getRedisNode(DENY_MIRROR_REDIS), System::currentTimeMillis);
     }

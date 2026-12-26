@@ -1,13 +1,13 @@
 package com.zyd.game.loginserver.zone;
 
+import com.zyd.game.loginserver.LoginProperties;
+
 import java.time.Clock;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.LongSupplier;
-
-import com.zyd.game.loginserver.LoginProperties;
 
 /**
  * 资源库驱动的区服目录：{@link ZoneDirectory} 的<b>带缓存实现</b>。
@@ -71,6 +71,11 @@ public final class ResourceZoneDirectory implements ZoneDirectory {
     @Override
     public Optional<ZoneRoute> route(int zoneId) {
         return current().route(zoneId);
+    }
+
+    @Override
+    public java.util.Set<Integer> registerFullZoneIds() {
+        return current().registerFullZoneIds();
     }
 
     /** 包括只出现在合服记录里的老区：就绪检查不能只看当前展示列表。 */

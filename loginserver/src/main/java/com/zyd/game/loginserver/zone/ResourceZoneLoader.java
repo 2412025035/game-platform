@@ -1,15 +1,5 @@
 package com.zyd.game.loginserver.zone;
 
-import java.sql.ResultSet;
-import java.sql.SQLException;
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Objects;
-
-import javax.sql.DataSource;
-
 import com.zyd.game.jdbc.Jdbc;
 import com.zyd.game.loginserver.LoginProperties;
 import com.zyd.game.misc.zone.ZoneDefinition;
@@ -17,6 +7,16 @@ import com.zyd.game.misc.zone.ZoneDirectoryException;
 import com.zyd.game.misc.zone.ZoneDirectorySnapshot;
 import com.zyd.game.misc.zone.ZoneStatus;
 import com.zyd.game.misc.zone.ZoneUnitDefinition;
+
+import javax.sql.DataSource;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 
 /**
  * 从<b>资源库</b>读一次区服目录：{@code zoneconfig} + {@code zoneunit} + {@code nodeconfig}。
@@ -55,6 +55,15 @@ public class ResourceZoneLoader {
     private static final String SQL_MERGES =
             "SELECT FromZoneRIds, ToZoneRId, FromZoneIds FROM zonemergerecord ORDER BY RecordDateTime ASC";
 
+    /**
+     * 满员快照：按合服单元累计计数与区服上限配置比较。
+     * 与 05/07 schema 的列名一致；旧库未跑 07 迁移（无 zone_register_counter）时由
+     * {@link #loadRegisterFullZoneIds()} 捕获并返回空集，不阻断目录加载。
+     */
+    private static final String SQL_REGISTER_FULL =
+            "SELECT z.ZoneId, z.EnableLimitRegister, z.MaxRegisterCount, COALESCE(c.RegisterCount, 0) "
+                    + "FROM zoneconfig z LEFT JOIN zone_register_counter c ON c.ZoneUnitId = z.ZoneUnitId";
+
     private final Jdbc jdbc;
 
     /**
@@ -74,6 +83,10 @@ public class ResourceZoneLoader {
      */
     public List<LoginProperties.Zone> load(long nowMs) {
         return loadSnapshot(nowMs).zones();
+    }
+
+    private static RegisterRow mapRegister(ResultSet rs) throws SQLException {
+        return new RegisterRow(rs.getInt(1), rs.getInt(2) > 0, rs.getInt(3), rs.getLong(4));
     }
 
     /** 同时读取节点互调地址与合服记录；路由和展示列表共用同一次目录内容。 */
@@ -130,7 +143,7 @@ public class ResourceZoneLoader {
             routes.put(zone.zoneId(), new ZoneRoute(zone.zoneId(), zone.resourceId(), peer));
         }
         routes.putAll(MergeRouteIndex.build(merges, peerByUnit));
-        return new LoadedZones(result, routes);
+        return new LoadedZones(result, routes, loadRegisterFullZoneIds());
     }
 
     private List<MergeRouteIndex.Merge> loadMergeRows() {
@@ -209,6 +222,28 @@ public class ResourceZoneLoader {
         return new NodeRow(rs.getInt("NodeId"), rs.getString("TcpHostPort"), rs.getString("PeerHostPort"));
     }
 
+    /**
+     * 读满员区服快照。只读、失败降级为空集并 WARN（旧库/瞬时故障不得让目录不可用，
+     * 也不得据此误报满员）。
+     */
+    private Set<Integer> loadRegisterFullZoneIds() {
+        try {
+            java.util.Set<Integer> full = new java.util.LinkedHashSet<>();
+            for (RegisterRow row : jdbc.query(SQL_REGISTER_FULL, ResourceZoneLoader::mapRegister)) {
+                if (row.enableLimitRegister && row.maxRegisterCount > 0
+                        && row.registerCount >= row.maxRegisterCount) {
+                    full.add(Integer.valueOf(row.zoneId));
+                }
+            }
+            return Set.copyOf(full);
+        } catch (RuntimeException e) {
+            org.slf4j.LoggerFactory.getLogger(ResourceZoneLoader.class).warn(
+                    "读取区服满员快照失败（可能尚未执行 07-resource.schema.sql），本次不标记满员：{}",
+                    e.getClass().getSimpleName());
+            return Set.of();
+        }
+    }
+
     private static MergeRouteIndex.Merge mapMerge(ResultSet rs) throws SQLException {
         return new MergeRouteIndex.Merge(splitIds(rs.getString("FromZoneRIds")), rs.getInt("ToZoneRId"),
                 splitIds(rs.getString("FromZoneIds")));
@@ -246,6 +281,10 @@ public class ResourceZoneLoader {
     }
 
     private record NodeRow(int nodeId, String tcpHostPort, String peerHostPort) {
+    }
+
+    private record RegisterRow(int zoneId, boolean enableLimitRegister, int maxRegisterCount,
+                               long registerCount) {
     }
 
 }

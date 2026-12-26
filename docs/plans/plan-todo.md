@@ -3,15 +3,13 @@
 > **用途**：`docs/plans/todo/` 下仍在进行、只有草案、或仍在持续维护的规划文档一览（每份文档一行）。
 > **配套**：已完成项见 `docs/plans/plan-done.md`；完整状态与验收证据的原始登记表仍保留在 `docs/history/plan-status.md`。
 > **收口时**：把文档从 `docs/plans/todo/` 移到 `docs/plans/done/`，并在两份清单间搬动对应行。
-> **最后核对**：2026-12-26（新增 `engine-demo` 定位收敛与死示例清理规划（草案）、`engine` 热路径 GC 治理与精简规划、`actor-virtual` 精简与修正独立实施规划）；此前 2026-12-25（依赖版本收敛规划收口并移入 `plan-done.md`：阶段 A/B/A5 完成，C1 gRPC 1.86.0 / D1 POI 6.0.1 实测后升级；新增 `actor-virtual` 精简与修正设计）；此前 2026-12-24（新增依赖版本收敛与升级规划（草案）；跨服匹配 P0–P4 落地，一次性房间票据 GETDEL 防重放验收通过；新增**灰度发布总纲**统一全部口径、灰度使用范围与改造方案、客户端热更方案 A/B 对比与迁移设计、游戏内分层灰度设计、**控制面统一归属服务端灰度目标形态（M0–M3）与 A0–A6/M1/M2/M3/S1/S3 施工设计**；此前 2026-12-23：邮件真实库 DDL/迁移与并发发号验收通过、跨服匹配 P0–P3 落地；2026-12-22：收口可靠投递设计，移入 `plan-done.md`；新增外部集成测试配置与真库副作用治理计划；新增客户端资源热更设计）。
+> **最后核对**：2026-12-26（收口登录网关主规划、包体/环境设计、注册上限设计与剩余待办清单并移入 `plan-done.md`；收口邮件投递设计与实施计划并移入 `plan-done.md`：多节点转发、真实库双节点转发补强、测试 GAP-1..6 补齐与真库全集 181 条复跑；新增 `engine-demo` 定位收敛与死示例清理规划（草案）、`engine` 热路径 GC 治理与精简规划、`actor-virtual` 精简与修正独立实施规划）；此前 2026-12-25（依赖版本收敛规划收口并移入 `plan-done.md`：阶段 A/B/A5 完成，C1 gRPC 1.86.0 / D1 POI 6.0.1 实测后升级；新增 `actor-virtual` 精简与修正设计）；此前 2026-12-24（新增依赖版本收敛与升级规划（草案）；跨服匹配 P0–P4 落地，一次性房间票据 GETDEL 防重放验收通过；新增**灰度发布总纲**统一全部口径、灰度使用范围与改造方案、客户端热更方案 A/B 对比与迁移设计、游戏内分层灰度设计、**控制面统一归属服务端灰度目标形态（M0–M3）与 A0–A6/M1/M2/M3/S1/S3 施工设计**；此前 2026-12-23：邮件真实库 DDL/迁移与并发发号验收通过、跨服匹配 P0–P3 落地；2026-12-22：收口可靠投递设计，移入 `plan-done.md`；新增外部集成测试配置与真库副作用治理计划；新增客户端资源热更设计）。
 
 ## 一览
 
 | 文档 | 类型 | 状态 | 下一步 / 缺口 |
 |---|---|---|---|
 | `docs/plans/todo/platform-refactor-plan.md`（含分卷 `-08`…`-13`） | 总体任务书 | 🚧 进行中 | 主线剩 placement/排空边界、C02/S02、T07 发行目录验收、T08；RPC05 旧 RMI/userjob 接线已删除，不再按「六步退出」施工。继续计划见 `docs/plans/todo/platform-refactor-continuation_plan.md`。最近全聚合基线 26 个 reactor 成功、4207 条 / 0 失败 / 140 跳过 |
-| `docs/plans/todo/login-gateway-plan.md` | 规划 | 🚧 进行中（P1–P6 已完成） | 未做：`envId`、标签/注册上限/区服上次登录标记、封号/改密事件接入、双 mainserver 与合服切换 E2E；`accountidcard.Name` 加密列类型需部署前核对 |
-| `docs/plans/todo/mail-delivery-design-2026-11-27.md` | 设计 | 🚧 进行中（2026-12-13 主体编码完成；2026-12-23 真库 DDL/迁移与并发发号验收通过） | 双分片、GM HTTP→RPC→领取端到端、多节点路由、protoc 注释产物刷新；发布须先停旧 `MAX+1` 写入并执行 `db/history/2026-12-23/10-mail-seq-init.sql`（见 `docs/reference/database-schema.md` §4.6f） |
 | `docs/plans/todo/room-framework-design-2026-12-17.md` | 设计 | 🚧 进行中（R0/R1 服务端完成；R2 服务端完成 2026-12-20） | R1 剩余：匹配队列、房间空闲回收、结算落库（由具体游戏注入端口）；R2 斗地主：规则层（`doudizhu`）＋房间插件（`DoudizhuHandler`/`DdzRound`/`3_*` 协议/`DoudizhuExtension`）已完成并有全链路用例 → R3 客户端 → R4 加固 |
 | `docs/plans/todo/cross-server-matchmaking-plan-2026-12-21.md` | 规划 | 🚧 P0–P4 已落地（2026-12-24） | P0：`games/doudizhu-room` 模块已建、插件已迁、mainserver 全量绿；P1：`misc.match` 凑桌裁决 + Redis ZSET 队列已落地（RedisNode 扩展 ZSET default 方法）；P2：跨服房间承载（`DdzRoomUnit`/`RoomManager` 下沉 `misc`、三区服端到端用例）；P3：结算回源与幂等（`SettlementFact` → `SettlementPort` → 通道 B `user.settlement.apply` → 游戏服 `user_settlement` 判重入账，重投 5 次只落账一次）；P4：一次性房间票据 proto + `RoomTicketStore`（Redis `GETDEL` 防重放、四态拒绝理由），`MatchResult.linkMode` 预留且未改房间核心；剩余 P5 加固 |
 | `docs/plans/todo/doudizhu-h5-plan-2026-12-17.md` | 实施计划 | 🚧 进行中（M0 规则引擎、R2 服务端插件、M2 客户端初版完成 2026-12-20） | `doudizhu` 模块（36 条）+ `mainserver` 斗地主插件（`DdzRoundTest` 10 条、`DoudizhuRoomIntegrationTest` 6 条、`DoudizhuProtoContractTest` 4 条）+ `client/`（Vue 大厅 + PixiJS 牌桌，规则/帧编解码 31 条 vitest、`vue-tsc` 严格检查、`vite build` 通过）；下一步 M3 大厅完善 → M4 加固 |
@@ -23,7 +21,6 @@
 | `docs/plans/todo/log-system-handoff-2026-12-12.md` | 交接 | 🚧 进行中（本轮改造已交付） | `behaviorLog` 通道还没有真实写入点；文档登记见其 §7 |
 | `docs/plans/todo/open-server-init-handoff-2026-12-12.md` | 交接 | 🚧 进行中（`OpenServerMain` 已改造） | 后续项：收敛 `scripts/init-local-db.ps1`、本地多服实测、按 §5 验收清单逐条勾选（`RecreateServerMain` 后来已落地，交接单的 P0 需回填） |
 | `docs/plans/todo/handoff-generic-item-exchange-2026-12-12.md` | 交接 | ⏸️ 按 2026-12-22 用户范围决策暂缓 | 内部同用户兑换实现保留但不接 GM/玩法；GM 发放（在线库存、离线邮件）满足当前需求。GM 扣减/删除不做，因无法保证原子性；仅在出现明确业务需求后重新评估 |
-| `docs/plans/todo/mail-delivery-broadcast_plan.md` | 实施计划 | 🚧 进行中 | 邮件链路收口：RPC 单发、全服邮件「全局模板 + 分区范围 + 玩家懒状态」、负数虚 `mailId` 协议兼容、发布窗口内停止旧写入并初始化 `user_mail_seq`。原位于 `.trae/documents/`，2026-12-18 迁入 |
 | `docs/plans/todo/platform-refactor-continuation_plan.md` | 继续计划 | 🚧 进行中 | 任务书主线的后续施工顺序：placement/排空边界、C02/S02 残留清理、T07 发行目录验收、T08。原位于 `.trae/documents/`，2026-12-18 迁入 |
 | `docs/plans/todo/client-asset-hot-update-plan-2026-12-22.md` | 设计 | ✅ R0–R4 已实施（2026-12-23） | H5 客户端资源热更：外壳 + 多游戏应用、清单/CAS、灰度解析链（默认跟随账号灰度组，可独立覆盖）、大厅静默更新/牌桌提示、nginx 起步可切 CDN、GM app×group 发布页。client 56 条 vitest 全绿 + vue-tsc + build 通过；gm 新增 `AssetReleaseStoreTest` 8 条、GM 全量测试通过。已接：启动崩溃自动回退、房间内提示、进程内指标。剩余：`bootstrapUpdates` 默认关闭（部署配 `VITE_ASSET_BASE_URL` 启用）、指标上报服务端 |
 | `docs/plans/todo/external-integration-test-configuration-cleanup-2026-12-22.md` | 盘点 + 整治计划 | 📝 待启动 | 盘点 GM / mainserver / crossserver / loginserver 等外部 DB、Redis 测试的配置入口和写入副作用；保留默认构建安全隔离，建立显式集成测试入口与真库清理验收标准 |

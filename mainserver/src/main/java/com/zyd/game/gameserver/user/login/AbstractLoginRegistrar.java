@@ -93,7 +93,7 @@ public abstract class AbstractLoginRegistrar implements LoginRegisterPlan {
                                 UserConstTextIdHelper.LOGIN_PROMPT_ZONE_IS_CLOSING)
                         : LoginRegisterPlan.Validation.failed(UserResultConst.ZONE_UNOPEN,
                                 UserConstTextIdHelper.LOGIN_PROMPT_ZONE_UNOPEN);
-                case ZONE_MIGRATING, ZONE_DISABLED -> LoginRegisterPlan.Validation.failed(
+                case ZONE_MIGRATING, ZONE_DISABLED, ZONE_REGISTER_LIMIT -> LoginRegisterPlan.Validation.failed(
                         UserResultConst.CAN_NOT_LOGIN, UserConstTextIdHelper.CAN_NOT_LOGIN);
                 case OK -> throw new IllegalStateException("拒绝结果不能是 OK");
             };

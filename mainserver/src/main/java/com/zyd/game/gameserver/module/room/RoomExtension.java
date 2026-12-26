@@ -1,8 +1,5 @@
 package com.zyd.game.gameserver.module.room;
 
-import java.security.SecureRandom;
-import java.util.Random;
-
 import com.zyd.game.engine.GameServerEngine;
 import com.zyd.game.engine.api.ServerContext;
 import com.zyd.game.engine.api.event.Subscribe;
@@ -12,9 +9,14 @@ import com.zyd.game.engine.api.session.SessionCloseEvent;
 import com.zyd.game.gameserver.module.room.runtime.CountingGameHandler;
 import com.zyd.game.gameserver.module.room.runtime.RoomActorRuntime;
 import com.zyd.game.gameserver.module.room.runtime.RoomHost;
-import com.zyd.game.misc.room.runtime.RoomManager;
+import com.zyd.game.gameserver.monitor.MetricsRuntime;
+import com.zyd.game.gameserver.monitor.MicrometerRoomMetrics;
 import com.zyd.game.gameserver.user.User;
-import com.zyd.game.gameserver.user.UserService;
+import com.zyd.game.misc.room.core.RoomMetrics;
+import com.zyd.game.misc.room.runtime.RoomManager;
+
+import java.security.SecureRandom;
+import java.util.Random;
 
 /**
  * <b>通用房间扩展</b>：装配 {@link RoomManager}（房间 actor + 调度器计时器 + 推送出口）、
@@ -57,13 +59,21 @@ public final class RoomExtension extends Extension {
         }
         RoomActorRuntime actors = RoomActorRuntime.instance();
         actors.ensureRegistered();
+        // 指标：只在 MetricsRuntime 已启用（配置了 metrics.port）时接入；否则用 NOOP，不注册任何 Meter。
+        MetricsRuntime metricsRuntime = MetricsRuntime.current();
+        MicrometerRoomMetrics roomMetrics = metricsRuntime == null
+                ? null : new MicrometerRoomMetrics(metricsRuntime.registry());
         RoomManager manager = new RoomManager(
                 RoomHost.localExecutor(actors),
                 RoomHost.localLinks(serverContext),
                 RoomHost.loggingSettlementPort(),
                 RoomHost.localTimers(actors),
                 System::currentTimeMillis,
-                new Random(new SecureRandom().nextLong()));
+                new Random(new SecureRandom().nextLong()),
+                roomMetrics == null ? RoomMetrics.NOOP : roomMetrics);
+        if (roomMetrics != null) {
+            roomMetrics.bindActiveRooms(manager::roomCount);
+        }
         manager.registerRoomType(RoomHost.debugRoomType());
         manager.registerGameHandler(new CountingGameHandler());
         RoomRuntime.install(manager);

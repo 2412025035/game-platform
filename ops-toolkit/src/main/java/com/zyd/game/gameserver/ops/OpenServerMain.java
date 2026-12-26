@@ -187,7 +187,8 @@ public final class OpenServerMain {
     private static final String[] RESOURCE_TABLES = {
             "resourceconf", "logicdbsource", "physicaldbsource", "redissource", "redisresourceconf",
             "commonconfig", "packagestateconfig", "idgenerator", "idgeneratorw", "zoneconfig", "zoneunit",
-            "zonemergerecord", "nodeconfig", "zonestate", "zoneplatformstate", "zone_user_seq"};
+            "zonemergerecord", "nodeconfig", "zonestate", "zoneplatformstate", "zone_user_seq",
+            "zone_register_counter", "zone_register_reservation"};
 
     /**
      * 玩家分片库必须有的表。

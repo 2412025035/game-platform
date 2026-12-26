@@ -1,40 +1,53 @@
 package com.zyd.game.loginserver;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
  * 网关配置（{@code login.*}）。
  *
+ * <p><b>多环境模型</b>：本文件顶层所有字段是<b>共享默认配置</b>；
+ * {@code login.environments[]} 声明进程内服务的环境（正整数 {@code id}），
+ * 每个环境可按配置块整体覆盖（未写的块继承顶层共享值，显式指向同一资源即复用）。
+ * 未配置 {@code environments} 时等价于只有一个环境 {@code 1}，全部使用顶层配置。
+ *
  * <p><b>缺配置的表现必须是启动失败并指名是哪一项</b>，而不是静默降级：
  * 没有 Redis 就签不出会话，没有区服目录就选不了服。
  *
- * @param session 会话凭证
- * @param redis   会话 Redis（与游戏服共享同一实例，节点名 {@code session}）
- * @param zones   区服目录（兜底：配置化的只读目录；配了 {@code resource} 时以资源库为准）
- * @param account 内部契约对端（账号/用户解析）
- * @param resource 资源库（区服目录的真实来源；为空时退回 {@code zones}）
- * @param product  产品短名（信号键前缀 {@code rs:<product>:sig:...}）；空 = {@code default}
- * @param mobile   手机端 / 客户端上报参数
- * @param canary   灰度分流（区服可见性与规则快照分组）；未配置 = 全部走默认组
+ * @param session      会话凭证
+ * @param redis        会话 Redis（与游戏服共享同一实例，节点别名 {@code session}）
+ * @param zones        区服目录（兜底：配置化的只读目录；配了 {@code resource} 时以资源库为准）
+ * @param account      内部契约对端（账号/用户解析）
+ * @param resource     资源库（区服目录、包状态与公共配置的真实来源；为空时退回 {@code zones}）
+ * @param product      产品短名（信号键前缀 {@code rs:<product>:sig:...}）；空 = {@code default}
+ * @param mobile       手机端 / 客户端上报参数
+ * @param canary       灰度分流（区服可见性与规则快照分组）；未配置 = 全部走默认组
+ * @param packageState 包状态/公共配置刷新参数
+ * @param risk         风控准入参数（快照分组）
+ * @param environments 多环境声明；空 = 单一环境 {@code 1}
  */
 @ConfigurationProperties(prefix = "login")
 public record LoginProperties(Session session, Redis redis, List<Zone> zones, Account account,
                               Resource resource, RateLimit rateLimit, Channel channel, IpRisk ipRisk,
-                              Challenge challenge, Trust trust, String product, Mobile mobile, Canary canary) {
+                              Challenge challenge, Trust trust, String product, Mobile mobile, Canary canary,
+                              PackageState packageState, Risk risk, List<Environment> environments) {
 
-    /** 兼容没有灰度配置的调用点（单测与旧部署）：等价于关闭灰度。 */
-    public LoginProperties(Session session, Redis redis, List<Zone> zones, Account account,
-                           Resource resource, RateLimit rateLimit, Channel channel, IpRisk ipRisk,
-                           Challenge challenge, Trust trust, String product, Mobile mobile) {
-        this(session, redis, zones, account, resource, rateLimit, channel, ipRisk, challenge, trust,
-                product, mobile, Canary.disabled());
-    }
+    /**
+     * 包状态的缺省刷新周期（毫秒）。
+     */
+    public static final long DEFAULT_PACKAGE_STATE_REFRESH_MS = 30_000L;
 
-    /** 规范构造器（Spring 绑定用它；存在多个构造器时必须显式标注）。 */
+    /**
+     * 未配置 {@code CommonConfig.defaultPackageVersion} 时的包版本。
+     */
+    public static final String DEFAULT_PACKAGE_VERSION = "1.0";
+
+    /** 规范构造器（Spring 绑定用它）。 */
     @org.springframework.boot.context.properties.bind.ConstructorBinding
     public LoginProperties {
         zones = zones == null ? List.of() : List.copyOf(zones);
@@ -47,6 +60,104 @@ public record LoginProperties(Session session, Redis redis, List<Zone> zones, Ac
         product = product == null || product.isBlank()
                 ? com.zyd.game.risk.RiskEntitySignal.DEFAULT_PRODUCT : product.trim();
         canary = canary == null ? Canary.disabled() : canary;
+        packageState = packageState == null ? PackageState.DEFAULT : packageState;
+        risk = risk == null ? Risk.DEFAULT : risk;
+        if (environments == null || environments.isEmpty()) {
+            environments = List.of(Environment.inherit(1));
+        } else {
+            Set<Integer> ids = new HashSet<>();
+            for (Environment env : environments) {
+                if (env == null) {
+                    throw new IllegalArgumentException("login.environments 不允许 null 元素");
+                }
+                if (!ids.add(env.id())) {
+                    throw new IllegalArgumentException("login.environments 的 id 重复：" + env.id());
+                }
+            }
+            environments = List.copyOf(environments);
+        }
+    }
+
+    /**
+     * 某环境的生效配置：未覆盖的块继承顶层共享值，结果不再带 {@code environments}。
+     */
+    public LoginProperties effectiveFor(Environment env) {
+        if (env == null) {
+            throw new IllegalArgumentException("env 不能为 null");
+        }
+        return new LoginProperties(
+                env.session() != null ? env.session() : session,
+                env.redis() != null ? env.redis() : redis,
+                env.zones() != null ? env.zones() : zones,
+                env.account() != null ? env.account() : account,
+                env.resource() != null ? env.resource() : resource,
+                env.rateLimit() != null ? env.rateLimit() : rateLimit,
+                env.channel() != null ? env.channel() : channel,
+                env.ipRisk() != null ? env.ipRisk() : ipRisk,
+                env.challenge() != null ? env.challenge() : challenge,
+                env.trust() != null ? env.trust() : trust,
+                env.product() != null && !env.product().isBlank() ? env.product() : product,
+                env.mobile() != null ? env.mobile() : mobile,
+                env.canary() != null ? env.canary() : canary,
+                packageState, risk, List.of());
+    }
+
+    /**
+     * 一个环境对共享配置的覆盖块。
+     *
+     * <p>每个字段为 {@code null} = 继承顶层共享值；非 {@code null} = 整块使用本环境的值
+     * （例如 {@code redis} 写了就必须包含完整连接参数，缺失由启动校验指名）。
+     *
+     * @param id 环境 id（正整数，路径 {@code /login/{envId}/*} 使用）
+     */
+    public record Environment(Integer id, Session session, Redis redis, List<Zone> zones, Account account,
+                              Resource resource, RateLimit rateLimit, Channel channel, IpRisk ipRisk,
+                              Challenge challenge, Trust trust, String product, Mobile mobile, Canary canary) {
+
+        public Environment {
+            if (id == null || id <= 0) {
+                throw new IllegalArgumentException("login.environments[].id 必须是正整数：" + id);
+            }
+        }
+
+        /**
+         * 全部继承共享配置的环境（用于缺省单一环境 1）。
+         */
+        public static Environment inherit(int id) {
+            return new Environment(id, null, null, null, null, null, null, null, null, null, null,
+                    null, null, null);
+        }
+    }
+
+    /**
+     * 包状态/公共配置刷新参数（{@code login.package-state.*}）。
+     *
+     * @param refreshMs 周期刷新毫秒（默认 30000）
+     */
+    public record PackageState(long refreshMs) {
+
+        public static final PackageState DEFAULT = new PackageState(DEFAULT_PACKAGE_STATE_REFRESH_MS);
+
+        public PackageState {
+            if (refreshMs <= 0) {
+                refreshMs = DEFAULT_PACKAGE_STATE_REFRESH_MS;
+            }
+        }
+    }
+
+    /**
+     * 风控准入参数（{@code login.risk.*}）。
+     *
+     * @param snapshotGroup 快照分组（{@code risk:snapshot:{group}}）；空白 = {@code default}
+     */
+    public record Risk(String snapshotGroup) {
+
+        public static final Risk DEFAULT = new Risk("default");
+
+        public Risk {
+            snapshotGroup = snapshotGroup == null || snapshotGroup.isBlank()
+                    ? "default" : snapshotGroup.trim();
+        }
     }
 
     /**
@@ -125,7 +236,7 @@ public record LoginProperties(Session session, Redis redis, List<Zone> zones, Ac
      * 资源库连接（只读：{@code zoneconfig} / {@code zoneunit} / {@code nodeconfig}）。
      *
      * <p><b>为什么网关直连资源库读目录</b>：目录是公共只读配置，不属于任何「状态所有者」；
-     * 账号/用户库才必须经 {@code server-rpc}（见 docs/plans/todo/login-gateway-plan.md §6）。
+     * 账号/用户库才必须经 {@code server-rpc}（见 docs/plans/done/login-gateway-plan.md §6）。
      *
      * @param url      JDBC URL（MySQL 需带 {@code permitMysqlScheme=true}）
      * @param user     数据库账号
@@ -143,12 +254,23 @@ public record LoginProperties(Session session, Redis redis, List<Zone> zones, Ac
     }
 
     /**
-     * @param name 节点别名，必须是 {@code session}（与游戏服同一节点）
-     * @param host Redis 地址
-     * @param port Redis 端口
+     * @param name        节点别名，必须是 {@code session}（与游戏服同一节点）
+     * @param host        Redis 地址
+     * @param port        Redis 端口
+     * @param database    Redis 逻辑库编号（默认 0）；多环境复用同一 Redis 时必须按环境使用不同编号
      */
-    public record Redis(String name, String host, int port, int maxTotal, int maxIdle, long maxWaitMillis,
-                        int connectionTimeoutMs, int soTimeoutMs) {
+    public record Redis(String name, String host, int port, int database, int maxTotal, int maxIdle,
+                        long maxWaitMillis, int connectionTimeoutMs, int soTimeoutMs) {
+
+        /**
+         * 规范构造器（Spring 绑定用它）。
+         */
+        @org.springframework.boot.context.properties.bind.ConstructorBinding
+        public Redis {
+            if (database < 0) {
+                throw new IllegalArgumentException("login.redis.database 不能为负：" + database);
+            }
+        }
     }
 
     /**

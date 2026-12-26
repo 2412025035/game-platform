@@ -1,36 +1,22 @@
 package com.zyd.game.loginserver;
 
-import java.time.Clock;
-import java.util.List;
-
+import com.zyd.game.loginserver.env.LoginEnvironmentRegistry;
+import com.zyd.game.loginserver.testsupport.FakeRedisNode;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
-import com.zyd.game.loginserver.account.AccountService;
-import com.zyd.game.loginserver.account.IdCardService;
-import com.zyd.game.loginserver.channel.ChannelVerifier;
-import com.zyd.game.loginserver.channel.PassthroughChannelVerifier;
-import com.zyd.game.loginserver.session.SessionTokens;
-import com.zyd.game.loginserver.testsupport.FakeRedisNode;
-import com.zyd.game.loginserver.zone.ZoneDirectory;
-import com.zyd.game.rpc.account.AccountResolveReply;
-import com.zyd.game.rpc.account.AuthIdCardOutcome;
-import com.zyd.game.rpc.account.AuthIdCardReply;
-import com.zyd.game.rpc.account.UserResolveReply;
-import com.zyd.game.rpc.account.UserResolveRequest;
-import com.zyd.game.rpc.account.UserRolesReply;
-import com.zyd.game.rpc.account.UserRolesRequest;
-
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** 完整组合根必须能启动；防止一个实现两个端口时出现 Bean 二义性。 */
+/**
+ * 完整组合根必须能启动；覆盖缺省单环境与多环境配置绑定/会话 Redis 隔离。
+ */
 class LoginApplicationContextTest {
 
     private final ApplicationContextRunner runner = new ApplicationContextRunner()
             .withAllowBeanDefinitionOverriding(true)
-            .withUserConfiguration(LoginApplication.class, Stubs.class, TestRedisConfig.class)
+            .withUserConfiguration(LoginApplication.class, TestRedisConfig.class)
             .withPropertyValues(
                     "login.redis.name=session",
                     "login.redis.host=127.0.0.1",
@@ -48,49 +34,45 @@ class LoginApplicationContextTest {
                     "spring.main.allow-bean-definition-overriding=true");
 
     @Test
-    void contextStartsWithBothAccountPorts() {
-        runner.run(context -> assertThat(context).hasNotFailed());
+    void contextStartsWithDefaultSingleEnvironment() {
+        runner.run(context -> {
+            assertThat(context).hasNotFailed();
+            LoginEnvironmentRegistry registry = context.getBean(LoginEnvironmentRegistry.class);
+            assertThat(registry.all()).hasSize(1);
+            assertThat(registry.all().get(0).id()).isEqualTo(1);
+        });
+    }
+
+    @Test
+    void contextBindsMultipleEnvironmentsWithRedisOverride() {
+        runner.withPropertyValues(
+                        "login.environments[0].id=1",
+                        "login.environments[1].id=2",
+                        "login.environments[1].redis.name=session",
+                        "login.environments[1].redis.host=127.0.0.1",
+                        "login.environments[1].redis.port=6379",
+                        "login.environments[1].redis.database=1",
+                        "login.environments[1].redis.maxTotal=8",
+                        "login.environments[1].redis.maxIdle=4",
+                        "login.environments[1].redis.maxWaitMillis=1000",
+                        "login.environments[1].redis.connectionTimeoutMs=1000",
+                        "login.environments[1].redis.soTimeoutMs=1000")
+                .run(context -> {
+                    assertThat(context).hasNotFailed();
+                    LoginEnvironmentRegistry registry = context.getBean(LoginEnvironmentRegistry.class);
+                    assertThat(registry.all()).hasSize(2);
+                    assertThat(registry.find(1)).isPresent();
+                    assertThat(registry.find(2)).isPresent();
+                    assertThat(registry.find(2).orElseThrow().properties().redis().database()).isEqualTo(1);
+                    assertThat(registry.find(2).orElseThrow().properties().zones()).hasSize(1);
+                });
     }
 
     @Configuration(proxyBeanMethods = false)
     static class TestRedisConfig {
         @Bean
-        com.zyd.game.redis.RedisNode sessionRedisNode() {
-            return new FakeRedisNode();
-        }
-    }
-
-    @Configuration(proxyBeanMethods = false)
-    static class Stubs {
-
-        @Bean
-        ChannelVerifier channelVerifier() {
-            return new PassthroughChannelVerifier();
-        }
-
-        @Bean
-        AccountService accountService() {
-            return new AccountService() {
-                @Override
-                public AccountResolveReply resolveOrCreateAccount(String p, int c, String t) {
-                    return new AccountResolveReply(100, false, false, false);
-                }
-
-                @Override
-                public UserResolveReply resolveOrCreateUser(UserResolveRequest request, String peer) {
-                    return UserResolveReply.ok(7, false, 18, 18, "127.0.0.1:16021");
-                }
-
-                @Override
-                public UserRolesReply listRoles(UserRolesRequest request) {
-                    return new UserRolesReply(java.util.List.of());
-                }
-            };
-        }
-
-        @Bean
-        IdCardService idCardService() {
-            return request -> new AuthIdCardReply(AuthIdCardOutcome.OK, true);
+        com.zyd.game.loginserver.env.SessionRedisFactory sessionRedisFactory() {
+            return (envId, redis) -> new FakeRedisNode();
         }
     }
 }

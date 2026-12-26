@@ -1,17 +1,14 @@
 package com.zyd.game.rpc.account;
 
-import java.util.Arrays;
-
 import org.junit.Test;
 
-import static org.junit.Assert.assertArrayEquals;
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertThrows;
-import static org.junit.Assert.assertTrue;
-import static org.junit.Assert.fail;
+import java.util.Arrays;
 
-/** 账号 / 用户解析线格式守卫：v2 往返、截断、伪造长度、版本与尾部字节。 */
+import static org.junit.Assert.*;
+
+/**
+ * 账号 / 用户解析线格式守卫：往返、截断、伪造长度、版本与尾部字节。
+ */
 public class AccountCodecsTest {
 
     private final AccountResolveCodec account = new AccountResolveCodec();
@@ -51,6 +48,9 @@ public class AccountCodecsTest {
         assertEquals(userReply(), user.decodeReply(user.encodeReply(userReply())));
         UserResolveReply rejected = UserResolveReply.rejected(UserResolveOutcome.ZONE_FULL);
         assertEquals(rejected, user.decodeReply(user.encodeReply(rejected)));
+        UserResolveReply registerLimit = UserResolveReply.rejected(UserResolveOutcome.ZONE_REGISTER_LIMIT);
+        assertEquals(registerLimit, user.decodeReply(user.encodeReply(registerLimit)));
+        assertEquals(7, UserResolveOutcome.ZONE_REGISTER_LIMIT.wireId());
     }
 
     @Test

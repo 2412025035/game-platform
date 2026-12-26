@@ -1,10 +1,10 @@
 package com.zyd.game.loginserver.zone;
 
-import java.util.ArrayList;
-import java.util.List;
-
 import com.zyd.game.loginserver.LoginProperties;
 import com.zyd.game.risk.RiskSnapshotKeys;
+
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * <b>灰度分流（纯计算）</b>：决定一个账号这次落在哪个灰度组、能看到哪些区服。
@@ -100,14 +100,16 @@ public final class CanaryRouter {
         return declared.isEmpty() || declared.contains(normalized);
     }
 
-    /** 标签里声明的 canary 组（逗号或分号分隔的多个标签也支持）。 */
+    /**
+     * 标签里声明的 canary 组（兼容 {@code # , ; |} 与空白分隔的多个标签）。
+     */
     public List<String> canaryGroups(String tag) {
         List<String> result = new ArrayList<>();
         if (tag == null || tag.isBlank()) {
             return result;
         }
         String prefix = config.tagPrefix();
-        for (String part : tag.split("[,;|\\s]+")) {
+        for (String part : tag.trim().split("[#\\s,;|]+")) {
             String item = part.trim();
             if (item.startsWith(prefix)) {
                 String name = item.substring(prefix.length()).trim();

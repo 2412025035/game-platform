@@ -1,5 +1,7 @@
 package com.zyd.game.rpc.account;
 
+import com.zyd.game.rpc.peer.contract.PeerMethodCodec;
+
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
@@ -9,13 +11,11 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.zyd.game.rpc.peer.contract.PeerMethodCodec;
-
 /**
- * {@code user.listRoles} 的紧凑二进制 v2。
+ * {@code user.listRoles} 的紧凑二进制格式。
  *
  * <p>请求：账号 id + 区服过滤 + 角色名包含过滤；应答每项额外带可空角色名。
- * v2 故意不兼容 v1：如果新旧进程混跑，旧端必须明确报版本不支持，不能忽略过滤条件后
+ * 只保留这一个最终格式：不兼容的旧进程必须明确报版本不支持，不能忽略过滤条件后
  * 返回未筛选的角色列表。
  */
 public final class UserRolesCodec implements PeerMethodCodec {

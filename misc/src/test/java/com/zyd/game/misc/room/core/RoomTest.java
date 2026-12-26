@@ -1,18 +1,13 @@
 package com.zyd.game.misc.room.core;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertNotNull;
-import static org.junit.Assert.assertNull;
-import static org.junit.Assert.assertTrue;
-import static org.junit.Assert.fail;
+import org.junit.Test;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
-import org.junit.Test;
+import static org.junit.Assert.*;
 
 /**
  * {@link Room} 的状态机、座位、计时器代数与重连语义。
@@ -26,55 +21,25 @@ public class RoomTest {
 
     // ------------------------------------------------------------ 测试替身
 
-    /** 手动计时器：用例自己决定什么时候触发。 */
-    static final class ManualTimers implements TimerScheduler {
-        final List<Task> tasks = new ArrayList<>();
+    @Test
+    public void offlineDoesNotClobberPluginTimer() {
+        Room room = playingRoom();
+        game.lastCtx.armTimer(2_000L, "turn");
+        long turnGen = room.timerGeneration();
 
-        static final class Task implements TimerHandle {
-            final long delay;
-            final Runnable runnable;
-            boolean cancelled;
+        room.offline(101L);
 
-            Task(long delay, Runnable runnable) {
-                this.delay = delay;
-                this.runnable = runnable;
-            }
+        assertEquals("断线不能打断对局倒计时", "turn", room.timerKind());
+        assertEquals(turnGen, room.timerGeneration());
+        assertEquals("离线宽限占独立槽位", now + 1_000L, room.graceDeadlineMs());
+        assertEquals("deadlineMs 取最早到期者", now + 1_000L, room.deadlineMs());
 
-            @Override
-            public void cancel() {
-                cancelled = true;
-            }
-        }
-
-        @Override
-        public TimerHandle scheduleOnce(long delayMillis, Runnable task) {
-            Task t = new Task(delayMillis, task);
-            tasks.add(t);
-            return t;
-        }
-
-        /** 触发最后一个未取消的任务。 */
-        void fireLatest() {
-            for (int i = tasks.size() - 1; i >= 0; i--) {
-                Task t = tasks.get(i);
-                if (!t.cancelled) {
-                    t.cancelled = true;
-                    t.runnable.run();
-                    return;
-                }
-            }
-            fail("没有可触发的计时器");
-        }
-
-        int activeCount() {
-            int n = 0;
-            for (Task t : tasks) {
-                if (!t.cancelled) {
-                    n++;
-                }
-            }
-            return n;
-        }
+        timers.fireFirst();
+        assertTrue("对局计时器照常回调插件", game.calls.contains("timeout:turn"));
+        timers.fireLatest();
+        assertEquals(SeatState.TRUSTEE, room.seatOf(101L).state());
+        assertFalse("框架维护类计时器不能进插件 onTimeout",
+                game.calls.stream().anyMatch(c -> c.contains(TimeoutKinds.OFFLINE_GRACE)));
     }
 
     /** 记录型出口。 */
@@ -113,67 +78,18 @@ public class RoomTest {
         }
     }
 
-    /** 极简插件：记录回调，视图里把「手牌」只发给本人。 */
-    static final class FakeGame implements GameHandler {
-        final List<String> calls = new ArrayList<>();
-        boolean startOk = true;
-        int timeoutCount;
+    @Test
+    public void reconnectWithinGraceCancelsGraceTimer() {
+        Room room = playingRoom();
+        room.offline(101L);
+        assertTrue(room.graceDeadlineMs() > 0L);
 
-        @Override
-        public String gameType() {
-            return "fake";
-        }
+        assertEquals(JoinResult.REJOINED, room.join(101L));
 
-        @Override
-        public StartResult onStart(GameContext ctx) {
-            calls.add("start:round=" + ctx.round());
-            return startOk ? StartResult.success() : StartResult.fail("nope");
-        }
-
-        @Override
-        public void onCommand(GameContext ctx, long userId, GameCommand cmd) {
-            calls.add("command:" + userId + ":" + cmd.cmd());
-        }
-
-        @Override
-        public void onPlayerOffline(GameContext ctx, long userId) {
-            calls.add("offline:" + userId);
-        }
-
-        @Override
-        public void onPlayerOnline(GameContext ctx, long userId) {
-            calls.add("online:" + userId);
-        }
-
-        @Override
-        public void onPlayerExit(GameContext ctx, long userId) {
-            calls.add("exit:" + userId);
-        }
-
-        @Override
-        public void onTimeout(GameContext ctx, String kind) {
-            timeoutCount++;
-            calls.add("timeout:" + kind);
-        }
-
-        @Override
-        public Optional<GameCommand> trusteeMove(GameContext ctx, long userId) {
-            return Optional.of(new GameCommand(userId, "trustee", null));
-        }
-
-        @Override
-        public GameView viewFor(GameContext ctx, long userId) {
-            // 手牌只给本人：座位 0 的私有内容不进入别人的视图。
-            Seat seat = ctx.seatOf(userId);
-            String payload = seat.index() == 0 ? "private-" + userId : "public";
-            return new GameView(payload.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-        }
-
-        @Override
-        public SettlementOutcome settle(GameContext ctx) {
-            calls.add("settle");
-            return new SettlementOutcome(Map.of(0, 3L, 1, -3L), 0, "fake-settle", new byte[] {1});
-        }
+        assertEquals(SeatState.OCCUPIED, room.seatOf(101L).state());
+        assertEquals("重连后不再有离线宽限", 0L, room.graceDeadlineMs());
+        assertEquals("没有其它待触发的计时器", 0, timers.activeCount());
+        assertTrue(game.calls.contains("online:101"));
     }
 
     private static final RoomType TYPE =
@@ -418,6 +334,265 @@ public class RoomTest {
             fail("解散后的房间不能再加入");
         } catch (IllegalStateException expected) {
             assertEquals("房间已解散: r-1", expected.getMessage());
+        }
+    }
+
+    // ------------------------------------------------------------ 离线宽限独立槽位
+
+    @Test
+    public void offlineGraceMarksOnlyDueSeatsAndReArmsForLater() {
+        Room room = playingRoom();
+        room.offline(101L);            // 到期 1_001_000
+        now += 400L;
+        room.offline(102L);            // 到期 1_001_400；最早到期仍是 101
+        assertEquals(1_001_000L, room.graceDeadlineMs());
+
+        timers.fireLatest();
+        assertEquals("先到期的先转托管", SeatState.TRUSTEE, room.seatOf(101L).state());
+        assertEquals("后断线的还没到期", SeatState.OFFLINE, room.seatOf(102L).state());
+        assertEquals("为剩余离线座位重新武装", 1_001_400L, room.graceDeadlineMs());
+
+        timers.fireLatest();
+        assertEquals(SeatState.TRUSTEE, room.seatOf(102L).state());
+        assertEquals(0L, room.graceDeadlineMs());
+    }
+
+    @Test
+    public void allOfflineArmsReclaimAndDismissesWhenNobodyReturns() {
+        Room room = playingRoom();
+        room.offline(100L);
+        room.offline(101L);
+        assertFalse("还有人在线时不能武装回收", room.reclaimDeadlineMs() > 0L);
+        room.offline(102L);
+
+        assertEquals(now + TimeoutKinds.DEFAULT_EMPTY_RECLAIM_MS, room.reclaimDeadlineMs());
+        assertFalse(room.isDestroyed());
+
+        timers.fireAll();  // 宽限全员转托管 → 回收计时到期解散
+        assertTrue("全员离线且超时无人回来必须回收", room.isDestroyed());
+        assertEquals("emptyReclaim", room.dismissReason());
+        assertTrue(links.events.stream().anyMatch(e -> e.startsWith("dismissed:emptyReclaim")));
+    }
+
+    @Test
+    public void reclaimIsCancelledWhenAnySeatRejoins() {
+        Room room = playingRoom();
+        room.offline(100L);
+        room.offline(101L);
+        room.offline(102L);
+        assertTrue(room.reclaimDeadlineMs() > 0L);
+
+        assertEquals(JoinResult.REJOINED, room.join(102L));
+
+        assertEquals("有人回来即取消空房回收", 0L, room.reclaimDeadlineMs());
+        timers.fireAll();
+        assertFalse("仍有在线玩家，不能回收", room.isDestroyed());
+        assertEquals(SeatState.OCCUPIED, room.seatOf(102L).state());
+        assertEquals(SeatState.TRUSTEE, room.seatOf(100L).state());
+        assertEquals(SeatState.TRUSTEE, room.seatOf(101L).state());
+    }
+
+    // ------------------------------------------------------------ 空房回收
+
+    @Test
+    public void allOfflineInWaitingReleasesSeatsInsteadOfReclaim() {
+        // 等待 / 结算阶段的断线语义是「立即释放座位」，不武装宽限，也不武装空房回收。
+        Room waiting = newRoom(200L);
+        waiting.join(201L);
+        waiting.offline(201L);
+        assertNull(waiting.seatOf(201L));
+        assertEquals("等待阶段没有宽限计时", 0L, waiting.graceDeadlineMs());
+        assertEquals("等待阶段没有回收计时", 0L, waiting.reclaimDeadlineMs());
+        assertEquals(0, timers.activeCount());
+    }
+
+    @Test
+    public void trusteeSeatsReleasedAtRoundEnd() {
+        Room room = playingRoom();
+        room.offline(101L);
+        timers.fireLatest();
+        assertEquals(SeatState.TRUSTEE, room.seatOf(101L).state());
+
+        room.endRound("test");
+
+        assertEquals(RoomPhase.SETTLEMENT, room.phase());
+        assertNull("托管玩家到本局结束仍未回来 → 释放座位", room.seatOf(101L));
+        assertEquals(2, room.seatedCount());
+        assertTrue("释放座位的玩家交给 runtime 清索引", room.drainReleasedUsers().contains(101L));
+        assertTrue(links.events.stream().anyMatch(e -> e.startsWith("settlement:")));
+    }
+
+    @Test
+    public void offlineSeatReleasedWhenGraceExpiresAfterRoundEnd() {
+        Room room = playingRoom();
+        room.offline(101L);           // 宽限内断线
+        room.endRound("test");        // 局末：宽限内的座位先保留
+        assertEquals(RoomPhase.SETTLEMENT, room.phase());
+        assertEquals(SeatState.OFFLINE, room.seatOf(101L).state());
+
+        timers.fireFirst();           // 宽限到期时对局已结束 → 直接释放
+
+        assertNull(room.seatOf(101L));
+        assertEquals(2, room.seatedCount());
+        assertFalse(room.isDestroyed());
+    }
+
+    // ------------------------------------------------------------ 局末释放托管座位
+
+    @Test
+    public void dismissCancelsAllTimersAndRemembersReason() {
+        Room room = playingRoom();
+        room.offline(101L);
+        game.lastCtx.armTimer(5_000L, "turn");
+        assertTrue(timers.activeCount() >= 2);
+
+        room.dismiss("manual");
+
+        assertEquals("manual", room.dismissReason());
+        assertEquals(0, timers.activeCount());
+    }
+
+    /** 手动计时器：用例自己决定什么时候触发。 */
+    static final class ManualTimers implements TimerScheduler {
+        final List<Task> tasks = new ArrayList<>();
+
+        static final class Task implements TimerHandle {
+            final long delay;
+            final Runnable runnable;
+            boolean cancelled;
+
+            Task(long delay, Runnable runnable) {
+                this.delay = delay;
+                this.runnable = runnable;
+            }
+
+            @Override
+            public void cancel() {
+                cancelled = true;
+            }
+        }
+
+        @Override
+        public TimerHandle scheduleOnce(long delayMillis, Runnable task) {
+            Task t = new Task(delayMillis, task);
+            tasks.add(t);
+            return t;
+        }
+
+        /** 触发最后一个未取消的任务。 */
+        void fireLatest() {
+            for (int i = tasks.size() - 1; i >= 0; i--) {
+                Task t = tasks.get(i);
+                if (!t.cancelled) {
+                    t.cancelled = true;
+                    t.runnable.run();
+                    return;
+                }
+            }
+            fail("没有可触发的计时器");
+        }
+
+        /**
+         * 触发最早排入且未取消的任务（先到期的先触发）。
+         */
+        void fireFirst() {
+            for (Task t : tasks) {
+                if (!t.cancelled) {
+                    t.cancelled = true;
+                    t.runnable.run();
+                    return;
+                }
+            }
+            fail("没有可触发的计时器");
+        }
+
+        /**
+         * 按排入顺序触发当前所有未取消的任务（快照后执行）。
+         */
+        void fireAll() {
+            List<Task> snapshot = new ArrayList<>(tasks);
+            for (Task t : snapshot) {
+                if (!t.cancelled) {
+                    t.cancelled = true;
+                    t.runnable.run();
+                }
+            }
+        }
+
+        int activeCount() {
+            int n = 0;
+            for (Task t : tasks) {
+                if (!t.cancelled) {
+                    n++;
+                }
+            }
+            return n;
+        }
+    }
+
+    /** 极简插件：记录回调，视图里把「手牌」只发给本人。 */
+    static final class FakeGame implements GameHandler {
+        final List<String> calls = new ArrayList<>();
+        boolean startOk = true;
+        int timeoutCount;
+        /** 最近一次 onStart 拿到的上下文：用例用它模拟插件武装「回合倒计时」。 */
+        GameContext lastCtx;
+
+        @Override
+        public String gameType() {
+            return "fake";
+        }
+
+        @Override
+        public StartResult onStart(GameContext ctx) {
+            lastCtx = ctx;
+            calls.add("start:round=" + ctx.round());
+            return startOk ? StartResult.success() : StartResult.fail("nope");
+        }
+
+        @Override
+        public void onCommand(GameContext ctx, long userId, GameCommand cmd) {
+            calls.add("command:" + userId + ":" + cmd.cmd());
+        }
+
+        @Override
+        public void onPlayerOffline(GameContext ctx, long userId) {
+            calls.add("offline:" + userId);
+        }
+
+        @Override
+        public void onPlayerOnline(GameContext ctx, long userId) {
+            calls.add("online:" + userId);
+        }
+
+        @Override
+        public void onPlayerExit(GameContext ctx, long userId) {
+            calls.add("exit:" + userId);
+        }
+
+        @Override
+        public void onTimeout(GameContext ctx, String kind) {
+            timeoutCount++;
+            calls.add("timeout:" + kind);
+        }
+
+        @Override
+        public Optional<GameCommand> trusteeMove(GameContext ctx, long userId) {
+            return Optional.of(new GameCommand(userId, "trustee", null));
+        }
+
+        @Override
+        public GameView viewFor(GameContext ctx, long userId) {
+            // 手牌只给本人：座位 0 的私有内容不进入别人的视图。
+            Seat seat = ctx.seatOf(userId);
+            String payload = seat.index() == 0 ? "private-" + userId : "public";
+            return new GameView(payload.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        }
+
+        @Override
+        public SettlementOutcome settle(GameContext ctx) {
+            calls.add("settle");
+            return new SettlementOutcome(Map.of(0, 3L, 1, -3L), 0, "fake-settle", new byte[] {1});
         }
     }
 }

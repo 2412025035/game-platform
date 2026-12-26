@@ -1,20 +1,5 @@
 package com.zyd.game.misc.room.runtime;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertNotNull;
-import static org.junit.Assert.assertNull;
-import static org.junit.Assert.assertTrue;
-import static org.junit.Assert.fail;
-
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Map;
-import java.util.Optional;
-import java.util.Random;
-
-import org.junit.Test;
-
 import com.zyd.game.misc.room.core.GameCommand;
 import com.zyd.game.misc.room.core.GameContext;
 import com.zyd.game.misc.room.core.GameHandler;
@@ -26,6 +11,15 @@ import com.zyd.game.misc.room.core.RoomType;
 import com.zyd.game.misc.room.core.SettlementOutcome;
 import com.zyd.game.misc.room.core.StartResult;
 import com.zyd.game.misc.room.core.TimerScheduler;
+import org.junit.Test;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Random;
+
+import static org.junit.Assert.*;
 
 /**
  * {@link RoomManager} 的房间表、索引与串行投递。
@@ -310,5 +304,65 @@ public class RoomManagerTest {
         manager.voteNextRound(roomId, 101L);
         assertEquals(2, room.round());
         assertEquals(com.zyd.game.misc.room.core.RoomPhase.PLAYING, room.phase());
+    }
+
+    // ------------------------------------------------------------ 空闲回收与玩家索引
+
+    @Test
+    public void offlineInWaitingClearsPlayerIndex() throws Exception {
+        RoomManager manager = newManager();
+        String roomId = manager.createRoom(100L, TYPE.typeId());
+        manager.join(roomId, 101L).get();
+        manager.offline(101L);
+        assertNull("等待阶段断线释放座位后必须清掉玩家索引", manager.roomIdOf(101L));
+        assertNull(manager.room(roomId).seatOf(101L));
+    }
+
+    @Test
+    public void leaveDuringPlayKeepsPlayerIndexUntilSeatReleased() throws Exception {
+        RoomManager manager = newManager();
+        String roomId = manager.createRoom(100L, TYPE.typeId());
+        manager.join(roomId, 101L).get();
+        manager.ready(roomId, 100L).get();
+        manager.ready(roomId, 101L).get();
+        assertTrue(manager.leave(roomId, 101L).get());
+        assertEquals("对局中离开只交给插件，座位仍占着，索引保留", roomId, manager.roomIdOf(101L));
+    }
+
+    @Test
+    public void trusteeSeatReleasedAtRoundEndClearsPlayerIndex() throws Exception {
+        RoomManager manager = newManager();
+        String roomId = manager.createRoom(100L, TYPE.typeId());
+        manager.join(roomId, 101L).get();
+        manager.ready(roomId, 100L).get();
+        manager.ready(roomId, 101L).get();
+        manager.offline(101L);
+        timers.fireAll();  // 宽限到期 → TRUSTEE
+        assertEquals(com.zyd.game.misc.room.core.SeatState.TRUSTEE,
+                manager.room(roomId).seatOf(101L).state());
+
+        manager.command(roomId, 100L, new GameCommand(100L, "tap", null)).get();  // 立即结算
+
+        assertNull("托管座位局末释放后索引清掉", manager.roomIdOf(101L));
+        assertEquals(1, manager.room(roomId).seatedCount());
+    }
+
+    @Test
+    public void allOfflineReclaimDismissesRoomAndClearsTables() throws Exception {
+        RoomManager manager = newManager();
+        String roomId = manager.createRoom(100L, TYPE.typeId());
+        manager.join(roomId, 101L).get();
+        manager.ready(roomId, 100L).get();
+        manager.ready(roomId, 101L).get();
+        manager.offline(100L);
+        manager.offline(101L);
+        assertNotNull("回收前房间仍在表里", manager.room(roomId));
+
+        timers.fireAll();  // 宽限 → 托管 → 空房回收解散
+
+        assertNull("回收后摘表", manager.room(roomId));
+        assertNull(manager.roomIdOf(100L));
+        assertNull(manager.roomIdOf(101L));
+        assertEquals(0, manager.roomCount());
     }
 }

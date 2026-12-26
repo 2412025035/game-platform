@@ -4,7 +4,7 @@
  * <h2>规则（按顺序，先命中先用）</h2>
  * <ol>
  *   <li>显式 {@code assetGroup} 覆盖（实验 / 定向验证）；</li>
- *   <li>账号灰度组 {@code canaryGroup}（登录网关 {@code /login/zones} 回显）——默认路径；</li>
+ *   <li>账号灰度组 {@code canaryGroup}（登录网关 {@code /login/{envId}/zones} 回显）——默认路径；</li>
  *   <li>{@code default}。</li>
  * </ol>
  *

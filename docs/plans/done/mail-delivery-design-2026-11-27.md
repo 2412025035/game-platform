@@ -1,6 +1,45 @@
 # 奖励邮件：把 GM 直发改成「写邮件 + 玩家领取」（2026-11-27）
 
-**状态：🚧 实施中（2026-12-13 已完成主体收口与全服模板编码；2026-12-23 真实 MySQL 5.7 DDL/迁移、并发发号与双分片已验收，多 JVM 与 GM HTTP→RPC→领取端到端待补）。**
+**状态：✅ 已完成并验收（2026-12-26 收口，由 `docs/plans/todo/` 移入 `docs/plans/done/`。主体收口与全服模板编码 2026-12-13；真实
+MySQL 5.7 DDL/迁移、并发发号与双分片 2026-12-23；GM HTTP→RPC→领取端到端同日单节点实测通过；2026-12-26
+补齐多节点转发、真实库双节点转发补强、协议注释刷新、转发链路测试 GAP-1..6 与全量真库复跑。真实双 mainserver 进程启动式 E2E
+为可选加测、未做；同一链路由真实 gRPC 双节点 + 真实 MySQL 用例覆盖。发布前运维窗口仍须先停旧 `MAX+1` 写入并执行
+`db/history/2026-12-23/10-mail-seq-init.sql`，见 `docs/reference/database-schema.md` §4.6f）。**
+
+> **2026-12-26 收口**：
+> 1. **GM HTTP→RPC→领取端到端**（单节点 mainserver）：2026-12-23 已实测通过，证据
+>    `platform-results/2026-12-23_mail-e2e/`（`mail_e2e.py` + `e2e-run.log`）。真实 mainserver
+>    （游戏端口 60231 / 互调端口 60232）+ 真实 GM 进程（HTTP 17080）：玩家 `0_0` 登录 →
+>    GM 表单登录与 CSRF → `POST /api/gm/mails/direct` 首投 `OK mailId=1` → 同键同载荷
+>    `DUPLICATE` → 同键不同载荷 `SOURCE_CONFLICT` → 玩家 `90_2_0` 列表看到邮件 →
+>    `90_2_2` 领取 `CLAIMED` 且附件入账 → 重复领取 `NOT_CLAIMABLE`。
+> 2. **多节点路由**：入口节点本机 `UserDbRouteTable` 只含本机承载区服，收件人属于别的节点时
+>    `ZoneUserShardRouter` 查不到库别名。新增 `PeerMailSendForwarder`：本机路由表可解析则本地投递；
+>    否则按 `ZoneUserCallRouter`（`userId → 区号 → 单元 → nodeId → peerHostPort`）把**原请求**
+>    转发到归属节点（仍是同一个 `user.mail.send` 契约）；路由解析失败回 `REJECTED`；
+>    转发传输失败或归属节点执行 `FAILED` 抛异常，由框架回 `FAILED`、GM 记 `UNKNOWN`
+>    并按原 `requestKey` 重试（`sourceCommandId` 持久判重）。未配本进程节点 id 时不启用转发，
+>    退化为仅本地投递（单服兼容）。新增 `PeerMailSendForwarderTest` 12 条（含真实 gRPC loopback
+>    入口 → 归属节点、归属节点失败回 `FAILED`；2026-12-26 补空候选落本地、对端拒绝/不支持映射、多候选切换与非法 peer 共 6
+>    条）、`PeerExtensionMailForwarderTest` 3 条（装配退化）通过。
+> 3. **协议注释产物刷新**：`mail.proto` 顶部（GM RPC 直投、广播模板负数虚拟 id、历史 outbox）与
+>    `MailClaimResponse` 判重说明（`ClaimCommandId` / `broadcast:<broadcastId>:<userId>`）已改为现行口径。
+>    `proto-gen` 写 `.ds` 前会清空 `source_code_info`，普通注释本就不进产物；映射只读 `@req/@resp`
+>    标签，本次未改标签，故 `.ds` / `mapping/mail.xml` 字节不变；`MailProtoContractTest` 3 条通过。
+> 4. **真实库双节点转发补强**：新增 `ForwardedMailRealDbTest` 2 条（真实 gRPC 入口节点 A + 归属节点 B +
+>    真实 MySQL 分片 `platform_test_mail_forward`）。A 本机没有收件人区号路由且本地投递计数为 0；
+>    B 用生产 `ShardedMailboxStore` 写 `user_mail`，断言行字段/`user_mail_seq` 推进、同键同载荷
+>    `DUPLICATE`、同键异载荷与异 `expireAtMs` 均 `SOURCE_CONFLICT`、落库邮件可领取、错误 token
+>    `REJECTED/BAD_TOKEN` 不落行。带真库配置跑 mainserver 真库用例全集：**161 条 0 失败 0 错误
+>    1 跳过**（跳过项为需独立 `-Dplatform.resource.db.properties` 的 `ResourceDbConfigLoaderTest`），
+>    证据 `platform-results/2026-12-26_mail-forwarding/`。
+> 5. **测试补强收口（GAP-1..6，2026-12-26）**：补齐转发/入站/装配 9 条用例 →
+>    `PeerMailSendForwarderTest` 12 条、`PeerMailSendOperationTest` 5 条、`PeerExtensionMailForwarderTest` 3 条；
+>    单测 20 条、邮件包 + 转发/真库合并 53 条 0 失败 0 跳过；带真库配置复跑 mainserver 真库用例全集
+>    **181 条 / 0 失败 / 1 跳过**（`ResourceDbConfigLoaderTest`，同上）。用例明细与待补清单见
+>    `platform-results/2026-12-26_mail-forwarding/TEST-CASES.md`、`TEST-CASE-GAPS.md`（已全部勾选），
+>    日志 `mail-package-after-gap6.log`、`mainserver-real-db-tests-after-gap.log`。可选加测「真实双 mainserver
+>    进程启动式 E2E」未做，不阻塞收口。
 
 > **2026-12-23 验收**：真实 MySQL 5.7.44 上 `13-platform_gm.schema.sql` / `20-user_z.schema.sql`
 > 各连续两遍退出码 0；新增 `db/history/2026-12-23/10-mail-seq-init.sql`（已有库按

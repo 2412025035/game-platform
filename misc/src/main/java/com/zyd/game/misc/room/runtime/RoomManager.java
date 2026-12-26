@@ -1,5 +1,17 @@
 package com.zyd.game.misc.room.runtime;
 
+import com.zyd.game.misc.room.core.GameCommand;
+import com.zyd.game.misc.room.core.GameHandler;
+import com.zyd.game.misc.room.core.JoinResult;
+import com.zyd.game.misc.room.core.Room;
+import com.zyd.game.misc.room.core.RoomLinks;
+import com.zyd.game.misc.room.core.RoomMetrics;
+import com.zyd.game.misc.room.core.RoomResultConst;
+import com.zyd.game.misc.room.core.RoomType;
+import com.zyd.game.misc.room.core.SettlementFact;
+import com.zyd.game.misc.room.core.SettlementOutcome;
+import com.zyd.game.misc.room.core.TimerScheduler;
+
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -9,17 +21,6 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.LongSupplier;
 import java.util.random.RandomGenerator;
-
-import com.zyd.game.misc.room.core.GameCommand;
-import com.zyd.game.misc.room.core.GameHandler;
-import com.zyd.game.misc.room.core.JoinResult;
-import com.zyd.game.misc.room.core.Room;
-import com.zyd.game.misc.room.core.RoomLinks;
-import com.zyd.game.misc.room.core.RoomResultConst;
-import com.zyd.game.misc.room.core.RoomType;
-import com.zyd.game.misc.room.core.SettlementFact;
-import com.zyd.game.misc.room.core.SettlementOutcome;
-import com.zyd.game.misc.room.core.TimerScheduler;
 
 /**
  * <b>房间表与房间任务入口</b>：房号分配、玩家 → 房间索引、容量控制、空闲回收。
@@ -65,6 +66,7 @@ public final class RoomManager {
     private final TimerScheduler.Factory timers;
     private final LongSupplier nowMillis;
     private final RandomGenerator random;
+    private final RoomMetrics metrics;
     private final Map<String, RoomType> roomTypes = new ConcurrentHashMap<>();
     private final Map<String, GameHandler> gameHandlers = new ConcurrentHashMap<>();
     private final Map<String, Room> rooms = new ConcurrentHashMap<>();
@@ -83,12 +85,28 @@ public final class RoomManager {
      */
     public RoomManager(RoomExecutor executor, LinksFactory linksFactory, SettlementPort settlementPort,
                        TimerScheduler.Factory timers, LongSupplier nowMillis, RandomGenerator random) {
+        this(executor, linksFactory, settlementPort, timers, nowMillis, random, RoomMetrics.NOOP);
+    }
+
+    /**
+     * @param executor       房间任务执行器（actor / 同步）
+     * @param linksFactory   推送出口工厂
+     * @param settlementPort 结算端口
+     * @param timers         计时器工厂（每个房间一个）
+     * @param nowMillis      时钟
+     * @param random         安全随机源
+     * @param metrics        指标出口（{@code null} 视为不采集）
+     */
+    public RoomManager(RoomExecutor executor, LinksFactory linksFactory, SettlementPort settlementPort,
+                       TimerScheduler.Factory timers, LongSupplier nowMillis, RandomGenerator random,
+                       RoomMetrics metrics) {
         this.executor = Objects.requireNonNull(executor, "executor");
         this.linksFactory = Objects.requireNonNull(linksFactory, "linksFactory");
         this.settlementPort = Objects.requireNonNull(settlementPort, "settlementPort");
         this.timers = Objects.requireNonNull(timers, "timers");
         this.nowMillis = Objects.requireNonNull(nowMillis, "nowMillis");
         this.random = Objects.requireNonNull(random, "random");
+        this.metrics = metrics == null ? RoomMetrics.NOOP : metrics;
     }
 
     /** 注册一种房间类型。 */
@@ -124,9 +142,10 @@ public final class RoomManager {
         String roomId = typeId + "-" + n;
         RoomLinks links = new SettlementReportingLinks(linksFactory.create(roomId, type), roomId, type);
         Room room = Room.create(roomId, type, handler, links, timers.create(roomId),
-                nowMillis, random, ownerUserId);
+                nowMillis, random, ownerUserId, metrics);
         rooms.put(roomId, room);
         playerRoom.put(ownerUserId, roomId);
+        metrics.roomCreated(type.typeId());
         return roomId;
     }
 
@@ -168,13 +187,7 @@ public final class RoomManager {
             future.complete(Boolean.FALSE);
             return future;
         }
-        submit(roomId, () -> {
-            boolean accepted = room.leave(userId);
-            if (accepted) {
-                playerRoom.remove(userId, roomId);
-            }
-            future.complete(accepted);
-        });
+        submit(roomId, () -> future.complete(room.leave(userId)));
         return future;
     }
 
@@ -298,10 +311,19 @@ public final class RoomManager {
         playerRoom.clear();
     }
 
-    /** 由房间在解散时回调，清掉两张表。 */
+    /**
+     * 由房间在解散时回调，清掉两张表并记一次解散指标。
+     *
+     * <p>可能来自 {@code submit} 任务结束的清理，也可能来自计时器回调（回收 / 结算超时）里的
+     * {@code publishDismissed}：用 {@code rooms.remove(key, value)} 的返回值保证指标只记一次。
+     */
     void onRoomDismissed(Room room) {
-        rooms.remove(room.roomId(), room);
+        if (rooms.remove(room.roomId(), room)) {
+            String reason = room.dismissReason();
+            metrics.roomDismissed(room.roomType().typeId(), reason == null ? "" : reason);
+        }
         playerRoom.values().removeIf(room.roomId()::equals);
+        room.drainReleasedUsers();
     }
 
     private void submit(String roomId, Runnable task) {
@@ -317,6 +339,11 @@ public final class RoomManager {
                 } finally {
                     if (room.isDestroyed()) {
                         onRoomDismissed(room);
+                    } else {
+                        // 座位可能在任务里被释放（离线 / 离开 / 局末释放托管），同步清掉玩家索引。
+                        for (long released : room.drainReleasedUsers()) {
+                            playerRoom.remove(released, roomId);
+                        }
                     }
                 }
             });
@@ -408,6 +435,8 @@ public final class RoomManager {
 
         @Override
         public void publishDismissed(Room room, String reason) {
+            // 计时器回调（空闲回收 / 结算超时）不经过 submit 的 finally，必须在这里摘表。
+            onRoomDismissed(room);
             delegate.publishDismissed(room, reason);
         }
 

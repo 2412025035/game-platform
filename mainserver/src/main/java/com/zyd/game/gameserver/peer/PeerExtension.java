@@ -1,9 +1,5 @@
 package com.zyd.game.gameserver.peer;
 
-import java.util.ArrayList;
-import java.util.List;
-import java.util.function.Supplier;
-
 import com.zyd.game.engine.api.extension.Extension;
 import com.zyd.game.engine.api.log.EngineLogger;
 import com.zyd.game.gameserver.config.ConfigCaches;
@@ -31,6 +27,10 @@ import com.zyd.game.gameserver.zone.placement.PlacementRuntime;
 import com.zyd.game.gameserver.zone.placement.PlacementSnapshot;
 import com.zyd.game.gameserver.zone.placement.PlacementStats;
 import com.zyd.game.rpc.peer.PeerCallRejectedException;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Supplier;
 
 /**
  * <b>互调模块扩展</b>：登记跨服 / GM 入站操作、启动 {@link PeerService}，并安装「按用户投递」的
@@ -69,26 +69,14 @@ public final class PeerExtension extends Extension {
         super(id);
     }
 
-    @Override
-    public void init() {
-        try {
-            // 入站操作必须在 PeerService 启动**之前**登记：服务定义在启动时固定，
-            // 之后登记不会生效，对端只会看到 UNSUPPORTED（见 PeerOperations#sealed）。
-            registerReloadBroadcast();
-            UserCallConfig userCallConfig = loadUserCallConfig();
-            registerUserCallOperations(userCallConfig);
-            registerUserItemOperations(userCallConfig);
-            registerMailDeliverOperation();
-            registerSettlementApplyOperation();
-            registerPayDeliverOperation(userCallConfig);
-            PeerMailSendOperation.register(userCallConfig == null ? "" : userCallConfig.token());
-            installUserCall(userCallConfig);
-            peerService = PeerService.startIfConfigured(new EngineLogSink()).orElse(null);
-        } catch (RuntimeException e) {
-            peerService = null;
-            EngineLogger.defaultLog.error("<PeerExtension> 互调服务端启动失败，本进程不接受跨服 / GM 的"
-                    + "互调调用（登录、战区与出站跨服不受影响）：{}", e.getMessage(), e);
-        }
+    /**
+     * 邮件 RPC 的跨节点转发器；{@code null} = 未配本进程节点 id，保持本地投递。
+     *
+     * <p>不传 {@code fallbackPeers}：邮件是写操作，解析不出归属时应当明确拒绝（{@code NO_ROUTE}），
+     * 而不是把同一封邮件广播给若干候选节点。
+     */
+    static PeerMailSendOperation.Forwarder mailForwarder(UserCallConfig config) {
+        return mailForwarder(NodeIdConfig.configured().orElse(0), config);
     }
 
     @Override
@@ -170,6 +158,76 @@ public final class PeerExtension extends Extension {
     private void registerMailDeliverOperation() {
         PeerMailDeliverOperation.register(() ->
                 MailboxRuntime.service().map(service -> (PeerMailDeliverOperation.Delivery) service::deliver));
+    }
+
+    /**
+     * 转发器装配本体（包内可见静态，便于直接验证两个分支）；{@code localNodeId <= 0} → {@code null}。
+     *
+     * <p>单参重载只负责读 {@link NodeIdConfig}：测试类路径自带 {@code msConfig.xml}（{@code NodeId=1}），
+     * 所以「未配节点 id」这一分支只能经本重载传入 {@code <=0} 来观测。
+     */
+    static PeerMailSendOperation.Forwarder mailForwarder(int localNodeId, UserCallConfig config) {
+        if (localNodeId <= 0) {
+            return null;
+        }
+        UserCallConfig effective = config == null ? UserCallConfig.defaults() : config;
+        PlacementRuntime placement = PlacementRuntime.current().orElse(null);
+        Supplier<PlacementSnapshot> placementSupplier = placement == null ? () -> null : placement::snapshot;
+        PlacementStats placementStats = placement == null ? null : placement.stats();
+        UserCallRouter router = new ZoneUserCallRouter(
+                ZoneService.instance::getTopologySnapshot, localNodeId, List.of(),
+                placementSupplier, placementStats);
+        return new PeerMailSendForwarder(PeerExtension::locallyRouted, router,
+                PeerMailSendForwarder.grpcSender(effective));
+    }
+
+    /**
+     * 本机 {@code UserDbRouteTable} 能查到该玩家的资产库别名 = 收件人归本进程。
+     */
+    private static boolean locallyRouted(long userId) {
+        try {
+            com.zyd.game.gameserver.zone.config.ZoneTopologySnapshot snapshot =
+                    ZoneService.instance.getTopologySnapshot();
+            return snapshot != null && snapshot.userDbRouteTable().userDbAliasOfUser(userId).isPresent();
+        } catch (RuntimeException e) {
+            // 拓扑还没加载完：按「本机不确定归自己」处理，让路由再判；查不到路由会明确拒绝。
+            return false;
+        }
+    }
+
+    @Override
+    public void init() {
+        try {
+            // 入站操作必须在 PeerService 启动**之前**登记：服务定义在启动时固定，
+            // 之后登记不会生效，对端只会看到 UNSUPPORTED（见 PeerOperations#sealed）。
+            registerReloadBroadcast();
+            UserCallConfig userCallConfig = loadUserCallConfig();
+            registerUserCallOperations(userCallConfig);
+            registerUserItemOperations(userCallConfig);
+            registerMailDeliverOperation();
+            registerSettlementApplyOperation();
+            registerPayDeliverOperation(userCallConfig);
+            registerMailSendOperation(userCallConfig);
+            installUserCall(userCallConfig);
+            peerService = PeerService.startIfConfigured(new EngineLogSink()).orElse(null);
+        } catch (RuntimeException e) {
+            peerService = null;
+            EngineLogger.defaultLog.error("<PeerExtension> 互调服务端启动失败，本进程不接受跨服 / GM 的"
+                    + "互调调用（登录、战区与出站跨服不受影响）：{}", e.getMessage(), e);
+        }
+    }
+
+    /**
+     * GM 指定玩家邮件的入站操作（{@code user.mail.send}）：收件人不归本进程时按拓扑转发到归属节点。
+     *
+     * <p><b>为什么需要转发</b>：GM 只配一个固定入口，而 {@code UserDbRouteTable} 只含本机的区服；
+     * 入口碰上别的节点的玩家时本地解析不出分片，只能转给 {@code ZoneUserCallRouter} 推导出的节点。
+     * 本机路由表能查到收件人的库别名时仍本地投递（单服 / 滚动升级期间与旧行为一致）；
+     * 没配节点 id 时整条转发不启用，退化成「只做本地投递」。
+     */
+    private void registerMailSendOperation(UserCallConfig config) {
+        String token = config == null ? "" : config.token();
+        PeerMailSendOperation.register(token, mailForwarder(config));
     }
 
     /**

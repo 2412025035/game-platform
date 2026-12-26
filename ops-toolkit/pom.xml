@@ -24,7 +24,8 @@
       - **探针**：ServerLauncherProbe / OwnEngineLoginProbe / OwnEngineBootstrapProbe /
         ResourceDbProbe / ItemSnapshotPeerProbe / GameplayConfigPublishProbe；
       - **离线批处理**：DdlBatchMain（分片库与单库的幂等 DDL）、LocalResourceDbInitializer
-        （资源库建库）、ItemCommitExperiment（已退役实验，保留复跑能力）；
+        （资源库建库）、ItemCommitExperiment（已退役实验，保留复跑能力）、
+        login.ZoneRegisterReconcileMain（注册人数上限对账/修复，默认 dry-run）；
       - **手写协议客户端**：LoginClient / AdminClient / ConfigHandshakeClient。
 
       ## 「不参与启动」不等于「不进发布件」

@@ -1,10 +1,12 @@
 // =====================================================================
 // 玩家邮箱：列表 / 标记已读 / 领取附件。
 //
-// 这三条是玩家侧命令（GM 发信走的是 GM 的 HTTP 接口，不在这份协议里）：
-// GM 只往 platform_gm.user_mail_outbox 写一行，由离线投递器 MailOutboxDeliverMain
-// 按 userId 落到玩家分片 user_z<originZoneId>.user_mail；玩家登录后才在下行看到它，
-// 点「领取」时才真把物品加进库存（见 misc.mail 与主服 MailboxService）。
+// 这三条是玩家侧命令（GM 发信走的是 GM 的 HTTP 接口 → mainserver 的 user.mail.send RPC，
+// 不在这份协议里）：普通邮件落玩家分片 user_z<originZoneId>.user_mail，
+// 全服 / 原始区 / 合服单元邮件只保存一份模板（platform_gm.mail_broadcast + mail_broadcast_zone），
+// 在协议里用负数虚拟 id（mailId = -broadcastId）表示；玩家首次已读 / 领取时才在本人分片惰性写
+// mail_broadcast_state。历史 PENDING 行仍可由离线投递器 MailOutboxDeliverMain 落到分片。
+// 玩家登录后才在下行看到邮件，点「领取」时才真把物品加进库存（见 misc.mail 与主服 MailboxService）。
 //
 // 为什么「已读」与「领取」是两个独立命令、不是一次「打开即领取」：
 //   看过的邮件不一定当场领（背包满、上限到顶都要先清仓），
@@ -92,7 +94,8 @@ message MailClaimResponse {
   // （与 MailboxService.ClaimOutcome 同名；客户端按字符串分支，不解析数字）。
   // CLAIMED 表示「物品已在账上」——可能是本次领的，也可能是崩溃后重试的重放。
   // CLAIM_UNKNOWN = 服务端等该用户的串行上下文超时，**结果未知**：
-  // 客户端应稍后按同一封邮件的 mailId 再请求一次（服务端按 mail:<userId>:<mailId> 判重，重试永不重复发放），
+  // 客户端应稍后按同一封邮件的 mailId 再请求一次（普通邮件按 user_mail.ClaimCommandId 判重，
+  // 广播按 broadcast:<broadcastId>:<userId> 判重；重试永不重复发放），
   // 不要当成失败、不要让玩家重登，也不要换成别的邮件。
   string outcome = 1;
   // 本次实际发放的附件（重放、拒绝、结果未知时为空）。

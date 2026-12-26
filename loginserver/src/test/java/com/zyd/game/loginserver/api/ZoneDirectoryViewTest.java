@@ -1,16 +1,12 @@
 package com.zyd.game.loginserver.api;
 
-import java.util.List;
-
-import org.junit.jupiter.api.Test;
-
 import com.zyd.game.loginserver.LoginProperties;
 import com.zyd.game.rpc.account.UserRoleSummary;
+import org.junit.jupiter.api.Test;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
 
 class ZoneDirectoryViewTest {
 
@@ -45,6 +41,18 @@ class ZoneDirectoryViewTest {
         assertTrue(merged.zones().get(1).lastLogin());
         assertEquals(17, merged.lastLoginZoneId());
         assertEquals(1234L, merged.lastLoginAtMs());
+    }
+
+    @Test
+    void registerFullZoneIsShownAsFullAndNotSelectable() {
+        ZoneDirectoryView view = ZoneDirectoryView.from(zones, null,
+                ZoneDirectoryView.LAST_LOGIN_NONE, zoneId -> 0,
+                com.zyd.game.risk.RiskSnapshotKeys.DEFAULT_GROUP, java.util.Set.of(19));
+
+        assertEquals("OPEN", view.zones().get(0).state());
+        assertTrue(view.zones().get(0).selectable());
+        assertEquals("FULL", view.zones().get(1).state());
+        assertFalse(view.zones().get(1).selectable());
     }
 
     @Test

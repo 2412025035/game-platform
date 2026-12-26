@@ -1,5 +1,7 @@
 package com.zyd.game.rpc.account;
 
+import com.zyd.game.rpc.peer.contract.PeerMethodCodec;
+
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
@@ -7,12 +9,10 @@ import java.io.DataOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 
-import com.zyd.game.rpc.peer.contract.PeerMethodCodec;
-
 /**
  * {@link UserResolveContract#resolveOrCreate} 的手写二进制编解码。
  *
- * <h2>线格式 v2</h2>
+ * <h2>线格式</h2>
  * <pre>
  * 请求： [byte version=2][long accountId][int zoneId]
  *        [deviceInfo UTF-8][os UTF-8][clientVersion UTF-8]
@@ -21,7 +21,7 @@ import com.zyd.game.rpc.peer.contract.PeerMethodCodec;
  * </pre>
  *
  * <p>字符串一律先写 UTF-8 字节长度并在分配前校验上限；应答尾部字节必须为 0。
- * v2 与 v1 不兼容，网关和游戏服必须同批发布。
+ * 当前只保留这一个最终格式，网关和游戏服必须同批发布。
  */
 public final class UserResolveCodec implements PeerMethodCodec {
 

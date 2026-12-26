@@ -121,7 +121,10 @@ GM 管理端**后端**。独立进程、纯 API，Spring Boot 4.2 + JDK 25。
   - 历史接口：`POST /api/gm/mails` 仍写 outbox，供旧调用方和积压兼容；
     `POST /api/gm/mails/{outboxId}/withdraw` 只允许 `PENDING`；
     `GET /api/gm/mails?userId=` 与 `GET /api/gm/mails/{outboxId}` 查询历史受理行。
-  - RPC 使用 `gm.item.peer.host/port/deadlineMs/token` 与 mainserver 通信，入站共用 peer token；
+  - RPC 使用 `gm.item.peer.host/port/deadlineMs/token` 与 mainserver 通信，入站共用 peer token； **GM 只需配一个入口**
+    ：入口进程本机路由表能解析收件人分片时本地投递，否则由 mainserver
+    `PeerMailSendForwarder` 按拓扑把同一 `user.mail.send` 请求转到归属节点（路由失败回 `REJECTED`，
+    转发/归属节点执行失败回 `UNKNOWN`，按原 `requestKey` 重试）。
     广播 ZONE/UNIT 需要 `gm.mail.resource-jdbc.*`（未配时可从 platform_gm URL 推导 resource）。
   - 普通邮件 `MailId` 由 `user_mail_seq` 持久发号；广播在玩家协议中为 `-broadcastId`。
     领取仍由游戏服 `MailboxService` 走 `grant → flushOwner → claim`，不直接改库存。

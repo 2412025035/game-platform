@@ -1,5 +1,7 @@
 package com.zyd.game.rpc.account;
 
+import com.zyd.game.rpc.peer.contract.PeerMethodCodec;
+
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
@@ -7,15 +9,13 @@ import java.io.DataOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 
-import com.zyd.game.rpc.peer.contract.PeerMethodCodec;
-
 /**
  * {@link AccountContract#resolveOrCreate} 的手写二进制编解码（线格式就是这段代码）。
  *
- * <h2>线格式（版本 1）</h2>
+ * <h2>线格式</h2>
  * <pre>
- * 请求： [byte version=1][int platformLen][platform UTF-8][int channelId][int thirdLen][thirdAccount UTF-8]
- * 应答 v2： [byte version=2][long accountId][byte created][byte hadAuth][byte adult]
+ * 请求： [byte version=2][int platformLen][platform UTF-8][int channelId][int thirdLen][thirdAccount UTF-8]
+ * 应答： [byte version=2][long accountId][byte created][byte hadAuth][byte adult]
  * </pre>
  *
  * <p><b>长度必须先校验</b>：长度前缀是攻击面，不校验就 {@code new byte[len]}，
@@ -25,7 +25,9 @@ import com.zyd.game.rpc.peer.contract.PeerMethodCodec;
  */
 public final class AccountResolveCodec implements PeerMethodCodec {
 
-    /** v2 增加 hadAuth/adult；与 v1 不兼容，网关和游戏服必须同批发布。 */
+    /**
+     * 当前唯一格式的协议版本字节；网关和游戏服必须同批发布。
+     */
     public static final byte VERSION = 2;
 
     @Override

@@ -43,10 +43,13 @@
   独立 `crossserver` 按租约装载逻辑战区单元，支持多期共存、归属/代次校验、切主、排空和回源。
 - **数据访问**：自有 JDBC 薄封装、HikariCP 连接池、驱动体检、分片路由与 Redis 客户端；
   支持懒建池、物品命令判重、流水/账本和邮件 outbox 等持久化机制。
-- **登录网关**：`loginserver` 提供渠道鉴权、区服列表、选服、实名和会话签发；使用短时
-  `loginTicket` / 一次性 `idCardTicket`，支持合服重定向、按区服 owner 路由、原子会话轮换与撤销、
-  进程内限流及健康检查。
-- **运维工具**：资源库初始化、开服检查、只读探针、批量 DDL、邮件投递、区服切换等 CLI；
+- **登录网关**：`loginserver` 在 `/login/{envId}/*` 下提供渠道鉴权、区服列表/路由、角色摘要、选服、实名和会话签发；
+  单进程可服务多个环境（每环境独立目录、会话 Redis 逻辑库、账号对端、渠道与包体缓存，配置可按块继承/覆盖）；
+  使用短时 `loginTicket` / 一次性 `idCardTicket`，支持合服重定向、按区服 owner 路由、
+  原子会话轮换与撤销、进程内限流、`packageId` 包体标签过滤、区服注册人数上限（累计计数 + 建号幂等预留）及健康检查；
+  登录准入、人机校验与灰度分流作为扩展接入相邻规划。
+- **运维工具**：资源库初始化、开服检查、只读探针、批量 DDL、邮件投递、区服切换、注册计数对账
+  （`ZoneRegisterReconcileMain`，默认 dry-run）等 CLI；
   删档重建统一走 `RecreateServerMain`，必须携带与计划一致的确认令牌。
 - **压测与 GM**：`windowbench` 支持 pingpong、lane、broadcast 等模式及 tcp/udp/kcp 链路；
   `gm` / `gm-web` 提供独立 API 进程与静态管理站点，覆盖物品、邮件、参数、内容表、审计和战区等工作台。
@@ -110,12 +113,16 @@ mvn -pl ops-toolkit -am package
 单元测试，扩展到多 JVM 进程、真实 Redis/MySQL、gRPC 环回、跨服交接和实际进程关闭顺序；
 但不同模块的成熟度不同，**测试通过不等于所有生产拓扑和业务流程都已验收**。
 
-截至 2026-12-13，需要特别注意：
+截至 2026-12-26，需要特别注意：
 
-- **登录网关与 `mainserver` 必须同批发布**：当前账号/用户解析使用 RPC v2，不能与 v1 混部。
-- 登录侧尚未完成 `envId`、完整区服标签/可见性/注册上限/上次登录信息、按账号查询角色列表、
-  封号/改密事件撤销和多实例分布式限流；真实双 `mainserver` 选服、动态 placement owner 路由，
-  以及迁移排空后的双节点重连尚未完成端到端验收。
+- **登录网关与 `mainserver` 必须同批发布**：当前账号/用户解析只保留一个最终契约，不兼容旧格式。
+- 登录网关已支持 `/login/{envId}/*` 多环境（按环境隔离会话 Redis 逻辑库/目录/账号/渠道，允许配置继承复用）
+  与 `packageId` 必填的包体标签过滤（`Allowed/Hidden/DenyZoneTags`），并已在真实 MySQL 5.7 + Redis
+  隔离环境通过多环境/包体 E2E；注册人数上限（`07-resource` 计数/预留表、`ZoneRegisterLimiter`、
+  对账工具 `ZoneRegisterReconcileMain`、`/zones` FULL 与 `ZONE_REGISTER_LIMIT`）已实现，并通过真实
+  MySQL 用例以及真实 `mainserver` + 网关进程链路 E2E（顺序建号/满员拒绝/已有角色登录/主服重启/并发不超发）；
+  真实双 `mainserver` 选服、动态 placement owner 路由，以及迁移排空后的双节点重连尚未完成端到端验收。
+  封号/改密事件撤销、风控准入、灰度分流与动态 owner 归属相邻规划，见登录规划 §9。
 - 部署前必须核对生产 `accountidcard.Name` 的列类型、字符集与现有 `AES_ENCRYPT` 写入方式是否兼容；
   隔离验收中曾需要临时修改列类型，该临时变更**不是**已交付的数据库迁移。
 - 物品的跨重启持久化修订/条件读写、余额与命令/流水的同一事务边界、GM 预览审批仍有待办；
@@ -249,15 +256,19 @@ java -jar loginserver/target/loginserver-1.0.0.jar \
 
 - `login.redis`：与游戏服共享的 `session` 节点；启动时检查连通性。
 - 区服目录：配置 `login.resource.url` 等资源库只读连接，或提供非空的 `login.zones`。
-- 可接收真实登录流量还需要 `login.account.peer` / `token` 与 `login.channel.platforms`；
-  就绪检查会覆盖渠道、账号对端、Redis 和区服目录，但不会因此阻止进程本身启动。
+- 启动期会逐环境校验配置：`login.redis` 必须可连通、区服目录非空、`login.account.peer` 与
+  `login.channel.platforms` 必须配置；任一环境配置/连接/首次加载失败都会拒绝启动。
+  同一 Redis 实例被多个环境复用时，必须通过 `login.environments[].redis.database` 使用不同逻辑库。
 - 对外暴露时必须显式修改绑定地址并置于 TLS 反向代理之后；只有受信代理才能启用
   `trust-forwarded-for`。
 
 默认监听 `127.0.0.1:17100`（`LOGIN_PORT`），健康检查为 `GET /actuator/health`。
-HTTP 接口为 `POST /login/auth`、`/login/zones`、`/login/roles`、`/login/choose`、`/login/authIdCard`。
+HTTP 接口为 `POST /login/{envId}/auth`、`/login/{envId}/zones`、`/login/{envId}/roles`、
+`/login/{envId}/choose`、`/login/{envId}/authIdCard`；启用防刷人机校验时另有
+`POST /login/{envId}/challenge`。未配置 `login.environments` 时默认只服务环境 `1`；
+非法 `envId` 返回 400 `INVALID_ENV_ID`，未配置环境返回 404 `ENV_NOT_FOUND`；旧 `/login/*` 路径已移除。
 配置样例见 [loginserver/src/main/dist/conf/application.yml.example](loginserver/src/main/dist/conf/application.yml.example)，
-当前契约、错误码和验收边界见 [docs/plans/todo/login-gateway-plan.md](docs/plans/todo/login-gateway-plan.md)。
+当前契约、错误码和验收边界见 [docs/plans/done/login-gateway-plan.md](docs/plans/done/login-gateway-plan.md)。
 
 ### 启动独立跨服进程
 
@@ -304,22 +315,22 @@ mvn -pl tools/config-export -am package
 
 ## 文档
 
-| 文档 | 内容 |
-|---|---|
-| [docs/reference/user-guide.md](docs/reference/user-guide.md) | 使用手册：配置、客户端接入、数据库、运维操作、排障与压测 |
-| [docs/reference/development-index.md](docs/reference/development-index.md) | 开发索引：模块详细定位，以及“改什么读哪份文档” |
+| 文档                                                                                                    | 内容                                                                                     |
+|---------------------------------------------------------------------------------------------------------|------------------------------------------------------------------------------------------|
+| [docs/reference/user-guide.md](docs/reference/user-guide.md)                                            | 使用手册：配置、客户端接入、数据库、运维操作、排障与压测                                 |
+| [docs/reference/development-index.md](docs/reference/development-index.md)                              | 开发索引：模块详细定位，以及“改什么读哪份文档”                                           |
 | [docs/plans/plan-done.md](docs/plans/plan-done.md) / [docs/plans/plan-todo.md](docs/plans/plan-todo.md) | 已完成的规划 / 未完成的规划（每份文档一行；状态索引见 [docs/README.md](docs/README.md)） |
-| [docs/history/plan-status.md](docs/history/plan-status.md) | 规划/设计文档状态总表（历史登记）、验收证据与已知不一致 |
-| [docs/reference/config-strategy.md](docs/reference/config-strategy.md) | 内容表、运营参数与常量的分层和配置流程 |
-| [export/luban/README.md](export/luban/README.md) | Luban 工程结构、工作簿、模板与导出命令 |
-| [proto/README.md](proto/README.md) | 自有协议目录规则、cmd 标签、描述符生成与运行时加载 |
-| [docs/reference/database-schema.md](docs/reference/database-schema.md) | 库组、表清单、初始化流程与校验入口 |
-| [docs/reference/storage-modes.md](docs/reference/storage-modes.md) | 存储模式、落库顺序、outbox 与崩溃窗口等不变量 |
-| [mainserver/docs/own-engine-deployment.md](mainserver/docs/own-engine-deployment.md) | `mainserver` 配置、部署目录、启动判据与回滚 |
-| [docs/plans/todo/login-gateway-plan.md](docs/plans/todo/login-gateway-plan.md) | 登录 HTTP 契约、会话/票据、RPC v2、配置与已知限制 |
-| [crossserver/README.md](crossserver/README.md) | 跨服宿主配置、玩法接入、租约交接与回源通道 |
-| [gm/README.md](gm/README.md) / [gm-web/README.md](gm-web/README.md) | GM 后端功能边界、部署与前端构建方式 |
-| [client/README.md](client/README.md) | 斗地主 H5 客户端（Vue 3 + PixiJS）：协议 SDK、同构规则包、牌桌渲染与本地运行方式 |
+| [docs/history/plan-status.md](docs/history/plan-status.md)                                              | 规划/设计文档状态总表（历史登记）、验收证据与已知不一致                                  |
+| [docs/reference/config-strategy.md](docs/reference/config-strategy.md)                                  | 内容表、运营参数与常量的分层和配置流程                                                   |
+| [export/luban/README.md](export/luban/README.md)                                                        | Luban 工程结构、工作簿、模板与导出命令                                                   |
+| [proto/README.md](proto/README.md)                                                                      | 自有协议目录规则、cmd 标签、描述符生成与运行时加载                                       |
+| [docs/reference/database-schema.md](docs/reference/database-schema.md)                                  | 库组、表清单、初始化流程与校验入口                                                       |
+| [docs/reference/storage-modes.md](docs/reference/storage-modes.md)                                      | 存储模式、落库顺序、outbox 与崩溃窗口等不变量                                            |
+| [mainserver/docs/own-engine-deployment.md](mainserver/docs/own-engine-deployment.md)                    | `mainserver` 配置、部署目录、启动判据与回滚                                              |
+| [docs/plans/done/login-gateway-plan.md](docs/plans/done/login-gateway-plan.md)                          | 登录 HTTP 契约、会话/票据、与 mainserver 的 RPC 契约、配置与已知限制                     |
+| [crossserver/README.md](crossserver/README.md)                                                          | 跨服宿主配置、玩法接入、租约交接与回源通道                                               |
+| [gm/README.md](gm/README.md) / [gm-web/README.md](gm-web/README.md)                                     | GM 后端功能边界、部署与前端构建方式                                                      |
+| [client/README.md](client/README.md)                                                                    | 斗地主 H5 客户端（Vue 3 + PixiJS）：协议 SDK、同构规则包、牌桌渲染与本地运行方式         |
 
 模块自身的 `README.md`、`docs/`、`copilot-instructions.md` 和源码 Javadoc 记录实现细节与约束。
 

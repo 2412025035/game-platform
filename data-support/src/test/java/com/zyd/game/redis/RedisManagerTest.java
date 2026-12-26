@@ -1,14 +1,11 @@
 package com.zyd.game.redis;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertTrue;
-import static org.junit.Assert.fail;
+import org.junit.Test;
 
 import java.util.ArrayList;
 import java.util.List;
 
-import org.junit.Test;
+import static org.junit.Assert.*;
 
 /**
  * {@link RedisManager} 的账本语义：<b>不需要真 Redis</b>（连接池是惰性建连的）。
@@ -35,7 +32,7 @@ public class RedisManagerTest {
 
     /** 指向一个不存在的端口：连接池是惰性的，构造不会连，所以这个地址只是占位。 */
     private static RedisNodeSpec spec(String name) {
-        return new RedisNodeSpec(name, "127.0.0.1", 1, 2, 2, 100L, false, 200, 200);
+        return new RedisNodeSpec(name, "127.0.0.1", 1, 0, 2, 2, 100L, false, 200, 200);
     }
 
     @Test

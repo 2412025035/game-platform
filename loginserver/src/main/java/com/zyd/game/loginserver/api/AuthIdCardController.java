@@ -1,14 +1,5 @@
 package com.zyd.game.loginserver.api;
 
-import java.util.Optional;
-
-import org.springframework.http.HttpStatus;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.server.ResponseStatusException;
-
 import com.zyd.game.loginserver.LoginProperties;
 import com.zyd.game.loginserver.account.IdCardService;
 import com.zyd.game.loginserver.audit.AuditLog;
@@ -17,10 +8,14 @@ import com.zyd.game.loginserver.session.IdCardTicketStore;
 import com.zyd.game.rpc.account.AuthIdCardOutcome;
 import com.zyd.game.rpc.account.AuthIdCardReply;
 import com.zyd.game.rpc.account.AuthIdCardRequest;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 
-/** 实名接口：账号只从一次性 idCardTicket 获得。 */
-@RestController
-@RequestMapping("/login")
+import java.util.Optional;
+
+/**
+ * 单个环境的实名处理器：账号只从一次性 idCardTicket 获得。HTTP 路由见 {@link LoginGatewayController}。
+ */
 public class AuthIdCardController {
 
     private final IdCardTicketStore ticketStore;
@@ -29,9 +24,7 @@ public class AuthIdCardController {
     private final AuditLog auditLog;
     private final LoginProperties properties;
 
-    public AuthIdCardController(IdCardTicketStore ticketStore,
-                                @org.springframework.beans.factory.annotation.Qualifier("idCardService")
-                                IdCardService idCardService,
+    public AuthIdCardController(IdCardTicketStore ticketStore, IdCardService idCardService,
                                 RateLimiter rateLimiter, AuditLog auditLog, LoginProperties properties) {
         this.ticketStore = ticketStore;
         this.idCardService = idCardService;
@@ -40,8 +33,7 @@ public class AuthIdCardController {
         this.properties = properties;
     }
 
-    @PostMapping("/authIdCard")
-    public AuthIdCardApiRequest.Result authIdCard(@RequestBody(required = false) AuthIdCardApiRequest request,
+    public AuthIdCardApiRequest.Result authIdCard(AuthIdCardApiRequest request,
                                                   jakarta.servlet.http.HttpServletRequest http) {
         String client = ClientAddress.resolve(http, properties.rateLimit().trustForwardedFor());
         rateLimiter.check(client);
