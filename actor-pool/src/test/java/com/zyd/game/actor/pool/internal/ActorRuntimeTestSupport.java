@@ -48,14 +48,14 @@ final class ActorRuntimeTestSupport {
      * 一个工厂同时扮演“排除回收”和“启用回收”两种角色时，读用例的人永远猜不到前提是哪一个。
      */
     static ActorRuntime newInMemoryRuntime(
-            int maxConcurrentTasks,
+            int window,
             int maxMessagesPerSchedule,
             int readyQueueCapacity,
             int mailboxCapacity
     ) {
         // 生命周期固定 ALWAYS_ALIVE + 只做周期扫描：屏蔽回收相关的干扰，专测提交/调度/执行。
         return ActorRuntime.create(new ActorRuntimeSettings(
-                maxConcurrentTasks,
+                window,
                 maxMessagesPerSchedule,
                 readyQueueCapacity,
                 mailboxCapacity,
@@ -74,9 +74,9 @@ final class ActorRuntimeTestSupport {
      *
      * @param actorFactory 业务 actor 工厂；null 表示全部按无状态 actor 处理
      */
-    static ActorRuntime newRecyclableRuntime(int maxConcurrentTasks, int mailboxCapacity, ActorFactory<?> actorFactory) {
+    static ActorRuntime newRecyclableRuntime(int window, int mailboxCapacity, ActorFactory<?> actorFactory) {
         ActorRuntime created = ActorRuntime.create(new ActorRuntimeSettings(
-                maxConcurrentTasks,
+                window,
                 64,
                 256,
                 mailboxCapacity,
@@ -453,13 +453,13 @@ final class ActorRuntimeTestSupport {
     /**
      * 我读 runtime 实际生效的并发窗口大小（不是配置里写的那个）：窗口会被运行时按核数等条件重算。
      */
-    static int maxConcurrentTasksOf(ActorRuntime runtime) {
+    static int windowOf(ActorRuntime runtime) {
         try {
-            Field field = ActorRuntime.class.getDeclaredField("maxConcurrentTasks");
+            Field field = ActorRuntime.class.getDeclaredField("window");
             field.setAccessible(true);
             return (Integer) field.get(runtime);
         } catch (ReflectiveOperationException e) {
-            throw new IllegalStateException("读取 maxConcurrentTasks 失败", e);
+            throw new IllegalStateException("读取 window 失败", e);
         }
     }
 
@@ -489,13 +489,13 @@ final class ActorRuntimeTestSupport {
      * 我用指定 mailbox 执行器创建 runtime，专门验证“执行器不可用”时的失败收尾路径。
      */
     static ActorRuntime newRuntimeWithMailboxExecutor(
-            int maxConcurrentTasks,
+            int window,
             int mailboxCapacity,
             ExecutorService mailboxExecutor
     ) {
         return ActorRuntime.createWithMailboxExecutor(
                 new ActorRuntimeSettings(
-                        maxConcurrentTasks,
+                        window,
                         32,
                         64,
                         mailboxCapacity,
@@ -510,9 +510,9 @@ final class ActorRuntimeTestSupport {
     /**
      * 我给单测准备一套内存参数（不启动回收线程时用）。
      */
-    static ActorRuntimeSettings inMemorySettings(int maxConcurrentTasks, int maxMessagesPerSchedule, int mailboxCapacity) {
+    static ActorRuntimeSettings inMemorySettings(int window, int maxMessagesPerSchedule, int mailboxCapacity) {
         return new ActorRuntimeSettings(
-                maxConcurrentTasks,
+                window,
                 maxMessagesPerSchedule,
                 256,
                 mailboxCapacity,

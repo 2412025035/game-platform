@@ -36,8 +36,9 @@ import java.util.Set;
  * <h2>为什么窗口在 lane 上、cap 在类型上</h2>
  * 窗口是「同时执行消息数上限」，一个 lane 一个窗口就是 lane 级的并发闸门；
  * cap 是「单个热点类型在该 lane 内的并发上限」，防止一个类型吃满窗口。
- * 两者不是同一件事，所以不共用同一个键名（旧配置里两个不同的东西都叫
- * {@code maxConcurrentTasks}，这是最大的命名坑）。
+ * 两者不是同一件事，所以不共用同一个键名（旧配置把窗口和类型 cap 都叫
+ * {@code maxConcurrentTasks}，这是最大的命名坑；代码里的字段名也已分别收敛为
+ * {@code window} 与 {@code cap}）。
  *
  * <h2>校验（全部在加载期快速失败）</h2>
  * <ul>

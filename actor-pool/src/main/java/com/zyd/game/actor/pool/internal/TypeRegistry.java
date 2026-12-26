@@ -337,11 +337,11 @@ final class TypeRegistry {
             RegisteredCap existing = typeCaps.get(actorType);
             if (existing != null) {
                 TypePermitGate gate = existing.gate();
-                if (gate.maxConcurrentTasks() != cap) {
+                if (gate.cap() != cap) {
                     // 同一类型被不同 cap 重复注册时，保持首次 cap 并显式告警：静默失效比报错难查。
                     ActorLog.defaultLog.warn(
                             "<ActorManager> type cap already initialized, actorType={}, inUse={}, requested={}",
-                            actorType, gate.maxConcurrentTasks(), cap);
+                            actorType, gate.cap(), cap);
                 }
                 return gate;
             }
@@ -408,7 +408,7 @@ final class TypeRegistry {
             // 用许可条目自带的 lane，而不是反查 typeBindings：注销会先删绑定、后放 cap，
             // 中间这段窗口里反查会拿到 null 并错误回退到 NORMAL（见 typeCaps 的注释）。
             if (entry.getValue().lane() == lane) {
-                granted.put(entry.getKey(), entry.getValue().gate().maxConcurrentTasks());
+                granted.put(entry.getKey(), entry.getValue().gate().cap());
             }
         }
         return granted;

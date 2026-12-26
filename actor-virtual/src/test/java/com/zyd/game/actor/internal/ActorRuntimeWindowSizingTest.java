@@ -78,7 +78,7 @@ public class ActorRuntimeWindowSizingTest {
                     ActorRuntimeConfig.getInstance().laneConfig(ActorLane.NORMAL),
                     Runtime.getRuntime().availableProcessors());
             assertEquals("runtime 实际窗口必须等于按核数推导的值",
-                    expected, ActorRuntimeTestSupport.maxConcurrentTasksOf(runtime));
+                    expected, ActorRuntimeTestSupport.windowOf(runtime));
         } finally {
             ActorRuntimeTestSupport.shutdownQuietly(runtime);
         }
@@ -98,7 +98,7 @@ public class ActorRuntimeWindowSizingTest {
 
         ActorRuntime criticalRuntime = ActorRuntimeTestSupport.runtimesOf(ActorManager.INSTANCE)
                 .get(ActorLane.CRITICAL);
-        assertEquals(configured, ActorRuntimeTestSupport.maxConcurrentTasksOf(criticalRuntime));
+        assertEquals(configured, ActorRuntimeTestSupport.windowOf(criticalRuntime));
     }
 
     @Test

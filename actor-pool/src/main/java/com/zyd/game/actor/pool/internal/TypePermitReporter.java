@@ -3,7 +3,6 @@ package com.zyd.game.actor.pool.internal;
 import com.zyd.game.actor.pool.ActorLog;
 import com.zyd.game.actor.pool.ActorPermitExpansion;
 import com.zyd.game.actor.pool.ActorPermitExpansionListener;
-import com.zyd.game.actor.pool.ActorRuntimeConfig;
 import com.zyd.game.actor.pool.ActorRuntimeMonitor;
 import com.zyd.game.actor.pool.ActorTypeEntry;
 import com.zyd.game.actor.pool.TypePermitStats;
@@ -20,29 +19,29 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * 周期性把<b>每个模块的并发额度使用情况</b>打到日志。我只读、不改任何运行态。
+ * 周期性把<b>每个类型的 cap 使用情况</b>打到日志。我只读、不改任何运行态。
  * <p>
  * <b>为什么需要它</b>：{@code actor_runtime.xml} 的 {@code <Type name="..." cap="..."/>}
  * 是给热点类型设置独立并发上限的配置手段，但 cap 是否合适必须有<b>运行数据</b>：
- * 额度给小了，这个模块的吞吐被限制住（而表现只是"慢"，不报错）；给大了，白占窗口与内存。
+ * 额度给小了，这个类型的吞吐被限制住（而表现只是"慢"，不报错）；给大了，白占窗口与内存。
  * 在这之前 {@link ActorRuntimeMonitor#typePermitSnapshot()} 虽然已经实现了，但
  * <b>生产代码里没有任何地方调用它</b> —— 也就是说这个观测出口只存在于压测工程里，
- * 线上拿不到数据，于是 {@code <Module>} 只能靠猜。
+ * 线上拿不到数据，于是 {@code <Type ... cap="..."/>} 只能靠猜。
  * <p>
- * 每次上报一行/模块，形如：
+ * 每次上报一行/类型，形如：
  * <pre>{@code
  * <ActorTypePermit> actorType=user, lane=NORMAL, cap=128, source=code(<constructor>), inFlight=37, peak=41, usage=29%, denied=0（本周期）  ← 峰值 41 / cap 128：有富余，可按峰值留余量后调小
  * <ActorTypePermit> actorType=hot_team, lane=CRITICAL, cap=64, source=config(<Type>), inFlight=64, peak=64, usage=100%, denied=812（本周期）  ← 被 cap 挡回 812 次：考虑加大 <Type name="hot_team" cap="..."/>
  * <ActorTypePermit> actorType=idle_type, lane=NORMAL, cap=128, source=code(<constructor>), inFlight=0, peak=0, usage=0%, denied=0（本周期）  ← 未观察到许可获取：数据不足，先确认是否有流量
  * }</pre>
  *
- * <h2>怎么用它给 {@code <Module>} 定值</h2>
+ * <h2>怎么用它给 {@code <Type ... cap="..."/>} 定值</h2>
  * 下面四条与 {@link #lines} 里的分支<b>一一对应，这是唯一的判据词典</b>（改代码必须同步改这里）：
  * <ol>
- *   <li>{@code denied}（本周期增量）&gt; 0 → 额度<b>不够</b>，加大该模块的值。这是唯一"确定不够"的证据；</li>
+ *   <li>{@code denied}（本周期增量）&gt; 0 → 额度<b>不够</b>，加大该类型的 cap。这是唯一"确定不够"的证据；</li>
  *   <li>{@code peak == 0} → <b>数据不足</b>：本周期没有观察到任何额度获取，既不能据此加大、也不能据此调小。
- *       先确认这一轮到底有没有流量进这个模块 —— 流量没进 Actor（走读模型、被上游挡住、建队失败）时
- *       报出来的就是这一行，而它长得和"这个模块很闲"一模一样；</li>
+ *       先确认这一轮到底有没有流量进这个类型 —— 流量没进 Actor（走读模型、被上游挡住、建队失败）时
+ *       报出来的就是这一行，而它长得和"这个类型很闲"一模一样；</li>
  *   <li>{@code denied == 0} 且 {@code peak >= 1} 且 {@code peak * 2 <= permit} → 额度有富余，可以调小，
  *       把余量让给别人；</li>
  *   <li>{@code usage >= 90%} 且无拒绝 → 可能只是刚好忙、也可能下游到顶，<b>先看吞吐是否已到平台期</b>
@@ -51,11 +50,11 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * 两个容易读错的地方：
  * <ul>
  *   <li>判据是 {@code denied} 而不是 {@code usage}：{@code usage} 是采样值，
- *       分不清"这个模块只是忙"和"它被额度限制住了"；{@code denied} 只在<b>确实拿不到额度</b>时 +1，
+ *       分不清"这个类型只是忙"和"它被额度限制住了"；{@code denied} 只在<b>确实拿不到额度</b>时 +1，
  *       是精确信号（见 {@link TypePermitStats#deniedAcquires()}）。</li>
  *   <li>判"富余"必须看 {@code peak}（区间高水位）而不是 {@code inFlight}（瞬时值），
  *       并且必须带上 {@code peak >= 1} 的前提：瞬时值低只说明"这一刻刚好不忙"。
- *       <b>实测踩到过</b>：2026-09-29 主服 + 跨服连续 157 个周期、3 个模块全部 {@code peak=0, denied=0}，
+ *       <b>实测踩到过</b>：2026-09-29 主服 + 跨服连续 157 个周期、3 个类型全部 {@code peak=0, denied=0}，
  *       那 157 行是"没流量"（远端共享跨服占着建队入口，`Can't find method` 59 条），
  *       而不是"额度配大了" —— 当时那几行没有任何注解，只能靠人去猜。</li>
  * </ul>
@@ -66,16 +65,16 @@ import java.util.concurrent.atomic.AtomicBoolean;
  *
  * <h2>生命周期与开销</h2>
  * <ul>
- *   <li>首个模块登记时启动（{@link ActorTypeEntry} 构造路径），幂等；</li>
+ *   <li>首个类型登记时启动（{@link ActorTypeEntry} 构造路径），幂等；</li>
  *   <li><b>单线程 daemon</b>：JVM 退出不需要等它，也不需要显式关闭；</li>
  *   <li>关闭时丢失的内容：只是最后不到一个周期的采样 —— 这个数据本来就是趋势性的，
  *       丢一个周期不影响任何判断（这也是它不需要 MUST_CONSUME 语义的原因）；</li>
  *   <li>周期任务本身不做任何锁操作，只读 {@code Semaphore.availablePermits()}、一个原子计数与
- *       各模块的区间峰值，因此不会与 dispatcher 争抢，所以不会影响被测系统的吞吐；</li>
+ *       各类型的区间峰值，因此不会与 dispatcher 争抢，所以不会影响被测系统的吞吐；</li>
  *   <li>周期由系统属性 {@link #INTERVAL_PROPERTY} 控制（毫秒），{@code <= 0} 表示关闭；</li>
  *   <li><b>观测面总开关关闭时这个线程根本不启动</b>（{@link ActorObservation}，生产默认关闭）：
  *       关掉之后 {@code peak} 与 {@code denied} 都不再维护，所以"日志里没有上报行"≠"额度没问题"，
- *       而是"没人看"—— 要定 {@code <Module>} 就必须先打开它。
+ *       而是"没人看"—— 要定 {@code <Type ... cap="..."/>} 就必须先打开它。
  *       为了让这个区别不必靠人记忆，关闭时会由 {@link #disabledNotice()} 打<b>一行</b>启动声明
  *       （只说"没收集"与"开关放哪"，不含任何会被误读的数字）。</li>
  * </ul>
@@ -85,7 +84,7 @@ public final class TypePermitReporter {
     /**
      * 上报周期（毫秒）。我用 {@code <= 0} 表示关闭，与"总开关"分开：一个管跑不跑，一个管多久打一行。
      * <p>
-     * 默认 60 秒：一次上报每模块一行，3 个模块就是每分钟 3 行 ——
+     * 默认 60 秒：一次上报每类型一行，3 个类型就是每分钟 3 行 ——
      * 对日志量可以忽略，而对"额度够不够"这种趋势判断已经足够密。
      * <p>
      * <b>名字是冻结的运行时契约</b>；2026-10-27 删掉了旧前缀的兜底名（见
@@ -96,7 +95,7 @@ public final class TypePermitReporter {
     /** 默认上报周期。我取 60 秒：够看出趋势，又不至于把日志刷爆。 */
     static final long DEFAULT_INTERVAL_MILLIS = 60_000L;
 
-    /** 启动幂等标记。我加它是为了多模块登记时只启动一个周期任务。 */
+    /** 启动幂等标记。我加它是为了多类型登记时只启动一个周期任务。 */
     private static final AtomicBoolean STARTED = new AtomicBoolean(false);
 
     /** "关闭"提示的幂等标记。我只在总开关关闭时用它，且与 {@link #STARTED} 互斥。 */
@@ -104,9 +103,6 @@ public final class TypePermitReporter {
 
     /** 上次上报时的 {@code deniedAcquires} 基线。我用它算本周期增量 —— 累计值看不出"这一分钟有没有被挡"。 */
     private static final Map<String, Long> LAST_DENIED = new ConcurrentHashMap<>();
-
-    /** 已告警过的"配了但没登记"的模块名。我要求每个只报一次，避免每分钟刷屏。 */
-    private static final Set<String> WARNED_UNMATCHED = ConcurrentHashMap.newKeySet();
 
     private TypePermitReporter() {
     }
@@ -129,7 +125,7 @@ public final class TypePermitReporter {
     }
 
     /**
-     * 对"本周期确实被额度挡回去过"的模块尝试扩容一步，并返回要打印的扩容行。
+     * 对"本周期确实被额度挡回去过"的类型尝试扩容一步，并返回要打印的扩容行。
      * <p>
      * <b>判据只有一条</b>：{@code denied} 增量 {@code > 0}。它在"确实拿不到额度"时才 +1，
      * 所以不会把"只是忙"误判成"额度不够"（{@code usage} 是采样值，会）。
@@ -153,7 +149,7 @@ public final class TypePermitReporter {
      * 真实路径里 {@code expander} 是 {@link ActorManager#tryExpandTypePermit}。
      *
      * @param lastDenied 上次上报的 {@code deniedAcquires} 基线（会被本方法读取，不修改）
-     * @param expander   给定模块与增量，返回扩容事件；{@code null} 表示没扩
+     * @param expander   给定类型与增量，返回扩容事件；{@code null} 表示没扩
      */
     static List<String> expandDeniedTypes(
             List<TypePermitStats> stats,
@@ -212,15 +208,15 @@ public final class TypePermitReporter {
     }
 
     /**
-     * 启动周期上报。我让它幂等，并由模块登记路径调用 —— 那是所有服务端都会走的路。
+     * 启动周期上报。我让它幂等，并由类型登记路径调用 —— 那是所有服务端都会走的路。
      * <p>
      * 周期为 0 或负数时<b>什么都不做</b>（连线程都不建）—— 用不上观测的部署不该多一个线程。
      */
     public static void startIfNeeded() {
         if (!ActorObservation.ENABLED) {
             // 总开关关闭时我不启动上报。为什么不是"继续打印 peak=0 也行"：
-            // peak=0 有两种含义 —— "这个模块这一轮真没流量"与"观测被关了"，
-            // 而读的人只会按前者理解，得出"这个模块不需要额度"的反结论。
+            // peak=0 有两种含义 —— "这个类型这一轮真没流量"与"观测被关了"，
+            // 而读的人只会按前者理解，得出"这个类型不需要 cap"的反结论。
             // 观测面宁可什么都不输出，也不能输出会被误读的数字。
             //
             // 但"这次没开"本身必须可见（2026-09-22）：上面的取舍让关闭态**没有任何输出**，
@@ -246,8 +242,8 @@ public final class TypePermitReporter {
             thread.setDaemon(true);
             return thread;
         });
-        // 我把首次延迟设成一个周期：确保所有模块都已登记完（启动期是秒级，等 60 秒足够），
-        // 否则会把"还没轮到登记"的模块误报成"配了但没登记"。
+        // 我把首次延迟设成一个周期：确保所有类型都已登记完（启动期是秒级，等 60 秒足够），
+        // 否则会在启动前看到不完整的快照。
         executor.scheduleWithFixedDelay(() -> tick(interval), interval, interval, TimeUnit.MILLISECONDS);
         ActorLog.defaultLog.info(
                 "<ActorTypePermit> module permit reporter started, intervalMillis={}"
@@ -299,14 +295,14 @@ public final class TypePermitReporter {
     }
 
     /**
-     * 一次上报。计算打印行、更新基线，并对“配了但没登记”的 {@code <Type>} 各告警一次。
+     * 一次上报。计算打印行、更新基线。
      * <p>
      * 返回行而不自己落日志，是为了让用例能<b>同步</b>断言整条链路
      * （采集 → 算增量 → 措辞）而不必去抓日志输出、也不必等一个周期 ——
      * 抓日志要引入日志实现依赖，等周期会让用例变慢且不稳定。
      *
      * @param intervalMillis 上报周期，仅用于措辞
-     * @return 本次要打印的行（顺序与模块快照一致）
+     * @return 本次要打印的行（顺序与类型快照一致）
      */
     static List<String> reportOnce(long intervalMillis) {
         List<TypePermitStats> stats = ActorManager.INSTANCE.typePermitStats();
@@ -320,7 +316,6 @@ public final class TypePermitReporter {
         // （表现是"某个周期明明空闲却报出很高的 peak"）。放在采集之后：
         // 本次打印的 peak 因此恰好覆盖"从上次清零到现在"这一整段。
         ActorManager.INSTANCE.resetTypePermitPeaks();
-        warnUnmatchedTypesOnce();
         return lines;
     }
 
@@ -335,35 +330,8 @@ public final class TypePermitReporter {
                 ActorLog.defaultLog.info(line);
             }
         } catch (Throwable t) {
-            ActorLog.defaultLog.warn("<ActorTypePermit> module permit report failed", t);
+            ActorLog.defaultLog.warn("<ActorTypePermit> type permit report failed", t);
         }
-    }
-
-    /** 周期上报中的未匹配 Type 诊断；启动期另有严格失败校验，不依赖这里的 WARN。 */
-    private static void warnUnmatchedTypesOnce() {
-        auditConfiguredTypesOnce();
-    }
-
-    /**
-     * 找出配置中存在、但没有任何已登记入口的 {@code <Type>}，每个名字只 WARN 一次。
-     * <p>
-     * 该方法只服务周期观测。启动收尾应调用
-     * {@code ActorRuntimeControl#requireConfiguredTypesRegistered()}，直接失败而不是继续运行。
-     */
-    public static List<String> auditConfiguredTypesOnce() {
-        Set<String> configured = ActorRuntimeConfig.getInstance().configuredTypes();
-        Set<String> registered = ActorManager.INSTANCE.registeredTypes();
-        List<String> warned = new ArrayList<>();
-        for (String name : unmatchedConfiguredTypes(configured, registered)) {
-            if (WARNED_UNMATCHED.add(name)) {
-                ActorLog.defaultLog.warn(
-                        "<ActorTypePermit> 配置的 <Type> 没有对应 actorType，这条 cap 不会生效："
-                                + "name={}, 已登记的 actorType={}；多半是类型名写错或入口尚未加载",
-                        name, registered);
-                warned.add(name);
-            }
-        }
-        return warned;
     }
 
     /**
@@ -371,7 +339,7 @@ public final class TypePermitReporter {
      * <p>
      * 抽成静态纯函数是为了能直接断言措辞与判据，而不必去启动线程、等一个周期。
      *
-     * @param stats          当前各模块的额度快照
+     * @param stats          当前各类型的额度快照
      * @param previousDenied 上次上报时的 {@code deniedAcquires} 基线（缺失表示第一次上报）
      * @param intervalMillis 上报周期，仅用于措辞（{@code >0} 时说明"本周期"）
      */
@@ -385,7 +353,7 @@ public final class TypePermitReporter {
             StringBuilder line = new StringBuilder(160);
             line.append("<ActorTypePermit> actorType=").append(stat.actorType())
                     .append(", lane=").append(stat.lane())
-                    .append(", cap=").append(stat.maxConcurrentTasks())
+                    .append(", cap=").append(stat.cap())
                     .append(", source=").append(stat.permitSource())
                     .append(", inFlight=").append(stat.inFlight())
                     .append(", peak=").append(stat.peakInFlight())
@@ -406,21 +374,21 @@ public final class TypePermitReporter {
                 // 注意 peak=0 也可能伴随 inFlight>0（跨上报周期仍持有的许可），
                 // 所以措辞只说"没有观察到额度获取"，不说"没有流量"。
                 line.append("  ← 本周期未观察到额度获取（peak=0）：数据不足，"
-                        + "既不能据此加大也不能据此调小；先确认这一轮到底有没有流量进这个模块");
+                        + "既不能据此加大也不能据此调小；先确认这一轮到底有没有流量进这个类型");
             } else if (stat.usagePercent() >= 90) {
                 // 采样贴顶但没有拒绝时我不下结论：可能只是刚好忙，也可能是下游到顶。
                 line.append("  ← 本次采样占用 ≥90%（未出现额度拒绝）：先确认吞吐是否已到平台期，"
                         + "再决定加额度还是查下游");
             } else if (stat.peakInFlight() >= 1
-                    && stat.peakInFlight() * 2 <= stat.maxConcurrentTasks()) {
+                    && stat.peakInFlight() * 2 <= stat.cap()) {
                 // 峰值不到额度一半时，我把它当"额度配大了"的直接证据。
                 // 用 peak 而不是 inFlight 下这个结论：瞬时值低只说明"这一刻刚好不忙"，
                 // 而 peak 低说明"整段时间都不忙"，后者才是能据以调小配置的证据。
                 // 必须再要求 peak >= 1：peak=0 有两种解释 —— "真没流量"和"有流量但从不并发"，
-                // 只有后者支持"调小额度"。不区分就会把"这个模块根本没被用过"说成"额度富余"，
-                // 而按那句话去调小一个从未压过的模块，是把容量交给猜测。
+                // 只有后者支持"调小额度"。不区分就会把"这个类型根本没被用过"说成"额度富余"，
+                // 而按那句话去调小一个从未压过的类型，是把容量交给猜测。
                 line.append("  ← 本周期峰值 ").append(stat.peakInFlight()).append(" / 额度 ")
-                        .append(stat.maxConcurrentTasks())
+                        .append(stat.cap())
                         .append("（不到一半）：额度有富余，可按峰值留 1.5~2 倍余量后调小");
             }
             result.add(line.toString());
@@ -429,7 +397,7 @@ public final class TypePermitReporter {
     }
 
     /**
-     * 可测核心：配置里出现过、但没有任何模块登记的名字。我要求能列出它们 —— 这些 {@code <Module>} 永远不会生效。
+     * 可测核心：配置里出现过、但没有任何已登记类型的名字（启动期由 {@code ActorRuntimeControl#requireConfiguredTypesRegistered()} 直接失败）。
      */
     static List<String> unmatchedConfiguredTypes(Set<String> configured, Set<String> registered) {
         List<String> unmatched = new ArrayList<>();

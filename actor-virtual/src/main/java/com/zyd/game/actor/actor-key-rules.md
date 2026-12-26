@@ -23,10 +23,8 @@
 | **对外 API** | `ActorTypeEntry` / `StatefulActorTypeEntry` / `ManagedActor`                                                                                                                                       | 业务唯一需要接触的三个类型（类型入口模板 + 有状态 actor 基类）                     |
 | 对外 API（只读） | `ActorRuntimeConfig` / `ActorLane` / `LanePolicy` / `ActorScope` / `ActorLifecyclePolicy` / `ActorMailboxConfig`                                                                                                           | 入口类构造时会用到（声明/扩展 lane 与语义、归属域、覆写邮箱参数/生命周期策略）                            |
 | 对外 API（观测） | `ActorRuntimeMonitor` / `ActorRuntimeStats`                                                                                                                                                             | 只读：定时采样运行态（邮箱数、队列深度、背压/调度/passivation 计数），不能改任何状态 |
-| 工具脚本       | `actor-window-tune.ps1`（+ 同目录 `actor_runtime.xml.pristine` 原始副本）                                                                                                                                          | 手动试窗口/模块额度：`show` / `set` / `setprofile` / `setfactor` / `restore` / `bench`；不是运行时 API |
-| 容量测试工程   | `src/test/.../actor/ActorWindowBench`（+ `ActorBenchScenario` / `ActorBenchHarness` / `ActorBenchResult`）                                                                                                          | 量出所需窗口：`sweep` / `single` / `calibrate` / `moduleGate`；**测试源集**，不进生产 jar、不进 surefire |
-| **内部实现**   | `ActorRuntime` / `ActorMailbox` / `ActorManager` / `PendingItem`+实现 / `ActorRuntimeSettings` / `ActorRuntimeDefaults` / `ActorControlPlane` / `ActorRecycleTriggerPolicy` / `ActorRecycleTriggerState` | 包内可见（default），**改动不保证兼容**，业务不要直接引用                       |
-| 业务动作       | `ActorTypeEntry#ensureRegistered()`（显式/重复登记，幂等）/ `#shutdownModule()`（卸载：注销 + 摘除邮箱）                                                                                                                   | 启动/下线路径显式调用，不依赖"谁先碰到入口类"；具体模块类常再包一层 `bootstrap()` 便于业务调用 |
+| **内部实现**   | `com.zyd.game.actor.internal` 包中的 28 个类型（`ActorRuntime` / `ActorMailbox` / `ActorManager` / `TypeRegistry` / `TypePermitGate` / `PendingItem`+实现 / `ActorRuntimeSettings` / `ActorRuntimeDefaults` / `ActorRecycleTriggerPolicy` / `ActorRecycleTriggerState` 等） | JPMS 下**不导出**：即使类型声明为 `public`，模块外也不可引用；**改动不保证兼容** |
+| 业务动作       | `ActorTypeEntry#ensureRegistered()`（显式/重复登记，幂等）/ `#shutdownType()`（卸载：注销 + 摘除邮箱）/ `ActorRuntimeControl#closeScope(...)`（按归属域批量关闭） | 启动/下线路径显式调用，不依赖"谁先碰到入口类"；具体模块类常再包一层 `bootstrap()` 便于业务调用 |
 
 职责划分（原来全部堆在 `ActorRuntime` 一个类里，现已拆分）：
 
@@ -232,10 +230,10 @@ ActorRuntimeSettings  不可变参数集（原 13 参构造方法的替代）
         - 实测参考（12 核、2000 条消息、每条模拟 10ms IO）：
           窗口 16 → 1335 msg/s；32 → 2506；64 → 4474；256 → 17391；1024 → 17699（已饱和）；
           256 已到峰值 98.3%，所以 8 核下 `windowFactor=32`（→256）正落在饱和拐点：**不能调小、不必调大**
-        - **窗口该配多大要实测**：用 `ActorWindowBench sweep`（见 §21）量出"窗口 - 吞吐"曲线与
+        - **窗口该配多大要实测**：用 `windowbench` 的实测基准量出"窗口 - 吞吐"曲线与
           平台点。三条经验规则：
             1) 吞吐仍随窗口线性上升 = 还没到平台，窗口不够（继续扩大重测）；
-            2) 吞吐到平台且 CPU 不高 = 瓶颈在下游容量或类型 cap（用 `moduleGate` 确认）；
+            2) 吞吐到平台且 CPU 不高 = 瓶颈在下游容量或类型 cap（用类型 cap 压测确认）；
             3) `peakInFlight < 窗口` = 被"同时活跃 actor 数"限制，窗口配多大都用不上
     - 时间片 `maxMessagesPerSchedule`：单次调度最多消费多少条消息；
       越小越公平（单个 actor 占位时间越短）、尾延迟越稳，建议 `16~32`，
@@ -380,7 +378,7 @@ ActorRuntimeSettings  不可变参数集（原 13 参构造方法的替代）
       创建虚拟线程失败可能抛 `Error`，漏掉会留下"许可永久泄漏 + 邮箱 running 永远为 true"的持久损伤；
     - 连续失败达 `SCHEDULE_FAILURE_TOLERANCE`（8 次）后不再重新入队，改为让该邮箱待处理消息快速失败 + 告警
       （否则 ready 队列始终非空 → `pollFirst` 立即返回 → 高频自旋，消息既不执行也不失败）
-- 类型卸载（`ActorTypeEntry#shutdownModule()`）：
+- 类型卸载（`ActorTypeEntry#shutdownType()`）：
     - 三件事一起做：先移除绑定（此后该 `actorType` 的新提交立刻以未登记失败）→
       再摘除存量邮箱（投递一次 passivation、等待、超时即停）→ 最后回收类型许可；
     - 摘除时**生命周期策略不参与**，但"状态未保存成功"仍会拒绝摘除：邮箱必须空闲

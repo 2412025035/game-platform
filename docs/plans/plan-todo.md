@@ -3,7 +3,7 @@
 > **用途**：`docs/plans/todo/` 下仍在进行、只有草案、或仍在持续维护的规划文档一览（每份文档一行）。
 > **配套**：已完成项见 `docs/plans/plan-done.md`；完整状态与验收证据的原始登记表仍保留在 `docs/history/plan-status.md`。
 > **收口时**：把文档从 `docs/plans/todo/` 移到 `docs/plans/done/`，并在两份清单间搬动对应行。
-> **最后核对**：2026-12-25（依赖版本收敛规划收口并移入 `plan-done.md`：阶段 A/B/A5 完成，C1 gRPC 1.86.0 / D1 POI 6.0.1 实测后升级；新增 `actor-virtual` 精简与修正设计）；此前 2026-12-24（新增依赖版本收敛与升级规划（草案）；跨服匹配 P0–P4 落地，一次性房间票据 GETDEL 防重放验收通过；新增**灰度发布总纲**统一全部口径、灰度使用范围与改造方案、客户端热更方案 A/B 对比与迁移设计、游戏内分层灰度设计、**控制面统一归属服务端灰度目标形态（M0–M3）与 A0–A6/M1/M2/M3/S1/S3 施工设计**；此前 2026-12-23：邮件真实库 DDL/迁移与并发发号验收通过、跨服匹配 P0–P3 落地；2026-12-22：收口可靠投递设计，移入 `plan-done.md`；新增外部集成测试配置与真库副作用治理计划；新增客户端资源热更设计）。
+> **最后核对**：2026-12-26（新增 `engine-demo` 定位收敛与死示例清理规划（草案）、`engine` 热路径 GC 治理与精简规划、`actor-virtual` 精简与修正独立实施规划）；此前 2026-12-25（依赖版本收敛规划收口并移入 `plan-done.md`：阶段 A/B/A5 完成，C1 gRPC 1.86.0 / D1 POI 6.0.1 实测后升级；新增 `actor-virtual` 精简与修正设计）；此前 2026-12-24（新增依赖版本收敛与升级规划（草案）；跨服匹配 P0–P4 落地，一次性房间票据 GETDEL 防重放验收通过；新增**灰度发布总纲**统一全部口径、灰度使用范围与改造方案、客户端热更方案 A/B 对比与迁移设计、游戏内分层灰度设计、**控制面统一归属服务端灰度目标形态（M0–M3）与 A0–A6/M1/M2/M3/S1/S3 施工设计**；此前 2026-12-23：邮件真实库 DDL/迁移与并发发号验收通过、跨服匹配 P0–P3 落地；2026-12-22：收口可靠投递设计，移入 `plan-done.md`；新增外部集成测试配置与真库副作用治理计划；新增客户端资源热更设计）。
 
 ## 一览
 
@@ -38,7 +38,10 @@
 | `docs/plans/todo/a0-a6-client-loading-design-2026-12-24.md` | 施工设计 | 📝 待评审（未实施） | A0–A6 详细施工：固定引导页 + SW build 桶 + `boot.js` 接线（先启动后后台更新、按指针键分桶 `h5.boot.{key}`、超时重试与 prune）+ `rememberCanaryGroup` + GM promote 重写 `group` 与 `GM_OPERATOR` 收口 + B 类 `logical` 映射；明确 A6 前 M2 不得启用 `minClientAsset` |
 | `docs/plans/todo/s1-group-observability-design-2026-12-25.md` | 施工设计 | 📝 待评审（未实施） | S1 详细施工：登录 `AuditLog` 按 `canaryGroup` 内存聚合（不新增外部依赖、不记 PII）、客户端 `metrics.ts` 上报到服务端、GM 一页汇总看板（登录/风控/资源/客户端指标 + 一键回滚），显式收口 `/api/gm/asset-release/promote` 与 rollback 接口为 `GM_OPERATOR`；S1 验收前禁止按百分比扩量 |
 | `docs/plans/todo/s3-protocol-evolution-gate-design-2026-12-25.md` | 施工设计 | 📝 待评审（未实施） | S3 详细施工：在 `tools/proto-gen` 加基线字段号校验（删除/改类型/复用已发布字段号即拒绝）、号段表登记校验、PR 三步兼容证明检查单与 CI `--check` 门禁；覆盖 gRPC `.proto`，命令行与网页 `/api/check` 共用校验入口 |
-| `docs/plans/todo/actor-virtual-simplification-and-cleanup-plan-2026-12-25.md` | 设计 + 实施记录 | ✅ 已实施并验证（2026-12-25） | `actor-virtual` 文档计数/节序/旧术语修正、`TypePermitReporter` 冗余未匹配 `<Type>` 周期 WARN 删除；同步 `actor-pool`，两边 `mvn -B -o test` 全绿（217 条 / parity 守卫通过） |
+| `docs/plans/todo/actor-virtual-simplification-and-cleanup-plan-2026-12-25.md` | 设计 + 实施记录 | ✅ 已实施并验证（2026-12-25） | `actor-virtual` 文档计数/节序/旧术语修正、`maxConcurrentTasks` 按「lane 窗口 / 类型 cap」拆分命名、`TypePermitReporter` 冗余未匹配 `<Type>` 周期 WARN 删除；同步 `actor-pool` 与 `windowbench`，两边 `mvn -B -o test` 全绿（217 / 227 条，parity 守卫通过） |
+| `docs/plans/todo/actor-virtual-cleanup-implementation-plan-2026-12-26.md` | 独立规划（实施记录） | ✅ 已实施并验证（2026-12-25 实施，2026-12-26 成文） | 将 `actor-virtual` 精简与修正整理为独立施工规划：T1 文档计数/节序/笔误、T2 现行类注释术语、T3 删除 `TypePermitReporter` 冗余周期 WARN、T4 `maxConcurrentTasks` 按 `window`/`cap` 拆分、T5 parity 同步与全量验收； `actor-virtual` 217 / `actor-pool` 227（parity 5/5）/ `windowbench -am` 全绿 / javadoc 0 warning |
+| `docs/plans/todo/engine-demo-repositioning-and-cleanup-plan-2026-12-26.md` | 规划 | 📝 待评审（未实施） | `engine-demo` 定位从「示例扩展」收敛为「裸引擎入口 + 部署自检工具箱」；P1 删 11 个零引用死示例并收窄 `module-info` 的 `exports`/`opens`，P2 统一 `README.md`/开发索引/`engine`/`windowbench` 口径，P3 全量与 `RunEngine`/`CheckPlatform`/外部压测验收；`RunEngine`、`RateLoggingMetrics`、`LoggingBindingTest`、`UserOnlineLifecycleEntry`、`CheckPlatform` 全保留，D/E 类工具迁出留 P4 评估 |
+| `docs/plans/todo/engine-hot-path-gc-and-simplification-plan-2026-12-26.md` | 规划 | 📝 待评审（未实施） | `engine` 热路径每请求/每数据报分配热点（入站帧池化、`LogContext` 去分配化、异步派发包装合并、KCP 分段/AEAD 缓冲复用、压缩器 ThreadLocal 复用、响应单次分配）与死代码清理；P0 前先跑 `RunOwnEngineBaseline` 改造前基线，逐阶段用 `PARANOID` 泄漏检测与重复 ≥3 次对照验收 |
 
 ## 已被取代 / 仅作历史的设计
 

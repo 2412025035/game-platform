@@ -62,7 +62,7 @@ import java.util.function.Supplier;
  * 3) 执行段（虚拟线程）：按时间片串行消费该 mailbox 的消息，终于释放许可并按需重新调度。
  * <p>
  * 关键参数（全部来自 {@link ActorRuntimeSettings}）：
- * - 并发窗口 {@code maxConcurrentTasks}：同时在跑的 mailbox 上限，未显式配置时按核数推导（见 {@link ActorRuntimeFactory}）；
+ * - 并发窗口 {@code window}：同时在跑的 mailbox 上限，未显式配置时按核数推导（见 {@link ActorRuntimeFactory}）；
  * - 时间片 {@code maxMessagesPerSchedule}：单个 mailbox 一次调度最多消费多少条消息；
  * - 邮箱容量 {@code mailboxCapacity}：单 actor 有界队列，写满即拒绝提交（背压）；
  * - ready 队列容量：跨 actor 待调度 mailbox 上限，写满时进入溢出队列，由 dispatcher 回填，不丢消息。
@@ -99,7 +99,7 @@ public class ActorRuntime implements AutoCloseable, ActorMailboxInventoryPort, A
     /**
      * 允许并发执行 mailbox 的上限。我按"同时在跑的 mailbox 数"定义它，不是"线程数"。
      */
-    private final int maxConcurrentTasks;
+    private final int window;
     /**
      * 单个 mailbox 每次调度的时间片。我加它是为了让热点 actor 不能长时间霸占窗口名额。
      */
@@ -274,9 +274,9 @@ public class ActorRuntime implements AutoCloseable, ActorMailboxInventoryPort, A
      */
     private ActorRuntime(ActorLane lane, ActorRuntimeSettings settings, ExecutorService mailboxExecutor) {
         this.lane = lane == null ? ActorLane.NORMAL : lane;
-        this.permits = new Semaphore(settings.maxConcurrentTasks());
-        this.maxConcurrentTasks = settings.maxConcurrentTasks();
-        this.currentWindow = new AtomicInteger(settings.maxConcurrentTasks());
+        this.permits = new Semaphore(settings.window());
+        this.window = settings.window();
+        this.currentWindow = new AtomicInteger(settings.window());
         this.maxMessagesPerSchedule = settings.maxMessagesPerSchedule();
         this.readyMailboxes = new LinkedBlockingDeque<>(settings.readyQueueCapacity());
         this.mailboxCapacity = settings.mailboxCapacity();

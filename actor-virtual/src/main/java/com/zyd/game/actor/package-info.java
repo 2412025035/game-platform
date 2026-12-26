@@ -119,7 +119,7 @@
  *           <b>成员数就是这次拆分的耦合账单，超过 ~8 个要重新想</b>）</td></tr>
  * </table>
  * <p>
- * <b>文件目录（53 个 .java，按功能分组 —— 找文件用这张表）</b>
+ * <b>文件目录（62 个 .java：导出包 34 个文件含 31 个 public 顶层类型 + {@code internal} 28 个不导出类型，按功能分组 —— 找文件用这张表）</b>
  * <p>
  * 与上面"按谁拥有什么分四组"的分工：上面讲<b>职责与所有权</b>，这里只负责<b>找文件</b>。
  * <b>包结构与"拆成子包"这件事（2026-10-10 已落地）</b>：
@@ -158,7 +158,8 @@
  *       外加单 actor 的状态机与进程级门面。
  *       {@link ActorRuntime} / {@link ActorMailbox} / {@link ActorManager} / {@link ActorControlPlane} /
  *       {@link ActorRuntimeControl}（本模块相对上游新增：{@code ActorManager} 与其
- *       {@code shutdown()} 都是包内可见，"关服时关闭 runtime"在包外没有入口，本类只暴露这一个方法）</li>
+ *       {@code shutdown()} 都是包内可见，本类暴露 {@code shutdownGracefully()} 与
+ *       {@code requireConfiguredTypesRegistered()} 两个方法作为公开门面）</li>
  *   <li><b>runtime 的三个协作者（6 个）</b> —— 每个都是"只碰一张共享结构"才拆出来的
  *       （判据见 {@code copilot-instructions.md} §四）。每个协作者配一个 {@code *Port}：
  *       <b>它向 runtime 索取能力的那个端口</b>（runtime 是唯一实现方）——

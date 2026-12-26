@@ -75,7 +75,7 @@ public class ActorRuntimeWindowSizingTest {
             int expected = capToWorkerPool(ActorRuntimeFactory.resolveMaxConcurrentTasks(
                     configured, Runtime.getRuntime().availableProcessors(), configuredFactor()));
             assertEquals("runtime 实际窗口必须等于推导值再按工作池封顶",
-                    expected, ActorRuntimeTestSupport.maxConcurrentTasksOf(runtime));
+                    expected, ActorRuntimeTestSupport.windowOf(runtime));
         } finally {
             ActorRuntimeTestSupport.shutdownQuietly(runtime);
         }
@@ -96,7 +96,7 @@ public class ActorRuntimeWindowSizingTest {
         ActorRuntime criticalRuntime = ActorRuntimeTestSupport.runtimesOf(ActorManager.INSTANCE)
                 .get(ActorLane.CRITICAL);
         assertEquals(capToWorkerPool(configured),
-                ActorRuntimeTestSupport.maxConcurrentTasksOf(criticalRuntime));
+                ActorRuntimeTestSupport.windowOf(criticalRuntime));
     }
 
     @Test

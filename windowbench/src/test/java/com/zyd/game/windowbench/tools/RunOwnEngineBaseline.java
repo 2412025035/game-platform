@@ -1844,7 +1844,7 @@ public final class RunOwnEngineBaseline {
         if (permit == null) {
             return new LaneStats(rejected, 0, false, -1, "n/a", 0, false);
         }
-        return new LaneStats(rejected, permit.deniedAcquires(), true, permit.maxConcurrentTasks(),
+        return new LaneStats(rejected, permit.deniedAcquires(), true, permit.cap(),
                 permit.permitSource(), permit.peakInFlight(), false);
     }
 

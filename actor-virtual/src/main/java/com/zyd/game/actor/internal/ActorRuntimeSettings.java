@@ -17,7 +17,7 @@ import java.util.Objects;
  * </ul>
  * 所有字段在紧凑构造器里做下限收敛（见各字段说明），运行期只读、不再动态读取配置。
  *
- * @param maxConcurrentTasks     并发窗口：同时在跑的 mailbox 上限（下限 1）
+ * @param window     并发窗口：同时在跑的 mailbox 上限（下限 1）
  * @param maxMessagesPerSchedule 时间片：单个 mailbox 一次调度最多消费的消息数（下限 1）
  * @param readyQueueCapacity     中央 ready 队列容量（下限 1）
  * @param mailboxCapacity        单 actor 默认邮箱容量（下限 1）
@@ -27,7 +27,7 @@ import java.util.Objects;
  *                               不含"关服 passivation"开关 —— 那是框架的硬性语义，不可配置
  */
 public record ActorRuntimeSettings(
-        int maxConcurrentTasks,
+        int window,
         int maxMessagesPerSchedule,
         int readyQueueCapacity,
         int mailboxCapacity,
@@ -36,7 +36,7 @@ public record ActorRuntimeSettings(
         ActorRecycleTriggerPolicy recycleTriggerPolicy
 ) {
     public ActorRuntimeSettings {
-        maxConcurrentTasks = Math.max(1, maxConcurrentTasks);
+        window = Math.max(1, window);
         maxMessagesPerSchedule = Math.max(1, maxMessagesPerSchedule);
         readyQueueCapacity = Math.max(1, readyQueueCapacity);
         mailboxCapacity = Math.max(1, mailboxCapacity);

@@ -111,7 +111,7 @@ public class ActorManagerRoutingTest {
         TypePermitGate first = ActorManager.INSTANCE.typePermit("actortest-permit-share", 1);
         TypePermitGate second = ActorManager.INSTANCE.typePermit("actortest-permit-share", 2);
         assertSame("同一 module 必须复用同一个许可池，不能被后注册者覆盖", first, second);
-        assertEquals("重复注册必须保留首次额度", 1, first.maxConcurrentTasks());
+        assertEquals("重复注册必须保留首次额度", 1, first.cap());
     }
 
     /**
@@ -168,7 +168,7 @@ public class ActorManagerRoutingTest {
         TypePermitGate hog = ActorManager.INSTANCE.typePermit(
                 "actortest-budget-a", window - SWORN_ENTRY_PERMIT);
         assertEquals("额度必须逐字生效（不再被窗口按分母收敛）",
-                window - SWORN_ENTRY_PERMIT, hog.maxConcurrentTasks());
+                window - SWORN_ENTRY_PERMIT, hog.cap());
 
         try {
             new BudgetExtraEntry();
@@ -188,7 +188,7 @@ public class ActorManagerRoutingTest {
      */
     @Test
     public void shouldHonorTypePermitBelowWindowCap() {
-        assertEquals(2, ActorManager.INSTANCE.typePermit("actortest-cap-small", 2).maxConcurrentTasks());
+        assertEquals(2, ActorManager.INSTANCE.typePermit("actortest-cap-small", 2).cap());
     }
 
     /**

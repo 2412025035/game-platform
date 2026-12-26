@@ -45,7 +45,7 @@ public class TypePermitGateTest {
         }
         assertFalse("额度用尽后必须拒绝", gate.tryAcquire());
         assertEquals("拒绝不能让在管数变大", permit, gate.inFlight());
-        assertEquals("生效额度必须逐字等于构造参数（不再被窗口收敛）", permit, gate.maxConcurrentTasks());
+        assertEquals("生效额度必须逐字等于构造参数（不再被窗口收敛）", permit, gate.cap());
     }
 
     /** 释放之后必须能再申请到 —— 否则额度是"一次性"的，跑一轮就永久限制住。 */

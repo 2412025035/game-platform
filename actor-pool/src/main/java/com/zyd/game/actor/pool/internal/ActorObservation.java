@@ -5,7 +5,7 @@ import com.zyd.game.actor.pool.TypePermitStats;
 /**
  * Actor 框架<b>观测面</b>的总开关与清单：集中回答"加在哪、代价多少、怎么一次关掉"。
  * <h2>为什么需要这个类</h2>
- * 为了给 {@code actor_runtime.xml} 的 {@code <Module>} 定值，框架里加了几处观测代码。
+ * 为了给 {@code actor_runtime.xml} 的 {@code <Type ... cap="..."/>} 定值，框架里加了几处观测代码。
  * 它们落在<b>生产类</b>里（{@code ActorRuntime} / {@code ActorRuntimeObservability} /
  * {@code ActorMailbox} / {@code ActorManager}），
  * 所以必须有一个地方集中回答三个问题：<b>加在哪、代价多少、怎么一次关掉</b>。
@@ -21,13 +21,13 @@ import com.zyd.game.actor.pool.TypePermitStats;
  *   <tr><th>位置</th><th>触发频率</th><th>代价</th><th>受总开关控制</th></tr>
  *   <tr>
  *     <td>{@link TypePermitGate#tryAcquire()} 的峰值更新</td>
- *     <td><b>热路径</b>：每次"拿到模块许可"一次（粒度是邮箱时间片，不是单条消息）</td>
+ *     <td><b>热路径</b>：每次"拿到类型 cap 许可"一次（粒度是邮箱时间片，不是单条消息）</td>
  *     <td>一次 {@code AtomicInteger.accumulateAndGet}（无分配、无锁）</td>
  *     <td>是</td>
  *   </tr>
  *   <tr>
  *     <td>{@code ActorRuntimeObservability#recordTypePermitDenied}</td>
- *     <td>慢路径：只在<b>拿不到</b>模块许可时（该分支本来就要 park 1ms）</td>
+ *     <td>慢路径：只在<b>拿不到</b>类型 cap 许可时（该分支本来就要 park 1ms）</td>
  *     <td>一次 map 查找 + 一次 {@code LongAdder} 自增（外加一次 actorId 解析）</td>
  *     <td>是（关闭时连这个计数都不维护：观测面要么全开、要么全关，
  *         不留"关掉了但还有一半在跑"这种需要逐处确认的状态）</td>
@@ -35,7 +35,7 @@ import com.zyd.game.actor.pool.TypePermitStats;
  *   <tr>
  *     <td>{@code TypePermitReporter} 的周期上报</td>
  *     <td>默认每 60 秒一次，单线程 daemon</td>
- *     <td>一次快照分配（每模块一个 {@code TypePermitStats} 记录 + 一行字符串）</td>
+ *     <td>一次快照分配（每类型一个 {@code TypePermitStats} 记录 + 一行字符串）</td>
  *     <td>是</td>
  *   </tr>
  *   <tr>
@@ -59,7 +59,7 @@ import com.zyd.game.actor.pool.TypePermitStats;
  *   </tr>
  *   <tr>
  *     <td>{@code ActorTypeEntry} 构造时的一行启动日志</td>
- *     <td>启动期每模块一次</td>
+ *     <td>启动期每类型一次</td>
  *     <td>一行日志</td>
  *     <td>否（启动期，可忽略）</td>
  *   </tr>
@@ -71,7 +71,7 @@ import com.zyd.game.actor.pool.TypePermitStats;
  * 而同一模块的许可只由<b>该档位的单个 dispatcher 线程</b>获取，
  * 所以这个计数器在生产里是<b>无竞争</b>的，8.10 ns 就是真实值（不是竞争下的悲观值）。
  * 换算：100 万次/秒 = 8.10 ms/s = 单核的 <b>0.81%</b>；1000 万次/秒才到单核的 8.1%。
- * 而模块许可的获取粒度是<b>邮箱时间片</b>（不是单条消息），
+ * 而类型 cap 许可的获取粒度是<b>邮箱时间片</b>（不是单条消息），
  * 所以"每秒百万次"只有时间片极短时才可能出现。
  * <p>
  * 端到端也量过：内置模拟负载（{@code --io=0}，约 180 万 msg/s）开关各 8 次，
@@ -82,7 +82,7 @@ import com.zyd.game.actor.pool.TypePermitStats;
  * 其余两处（{@link TypePermitStats}、{@code TypePermitReporter}）都不在任何热路径上：
  * 前者是上报时才分配的数据载体，后者是 60 秒一次的 daemon 线程任务。完整清单见本类上方的表。
  * <p>
- * 但"实测过"不等于"该一直开着"：这套观测是"为了定 {@code <Module>} 临时要的数据"，
+ * 但"实测过"不等于"该一直开着"：这套观测是"为了定类型 cap 临时要的数据"，
  * 不是服务运行的必要条件，所以<b>生产默认关闭</b>（见下节）。
  *
  * <h2>怎么开 / 怎么关</h2>
@@ -92,17 +92,17 @@ import com.zyd.game.actor.pool.TypePermitStats;
  * }</pre>
  * 关闭时：峰值不再统计，<b>周期上报也一起停</b>。
  * <p>
- * <b>为什么生产默认关闭</b>：这套观测是"为了定 {@code <Module>} 而临时要的数据"，
+ * <b>为什么生产默认关闭</b>：这套观测是"为了定类型 cap 而临时要的数据"，
  * 不是服务运行的必要条件。默认关闭意味着<b>线上零观测开销、零额外日志</b>，
  * 代价只是"要数据时必须显式打开并重启"。反过来（默认开启）会让每一台生产机
  * 都在为一个大多数时候没人看的目标付出代价，而且"怎么关"要靠人去查文档。
  * <p>
  * <b>为什么上报必须跟着一起停</b>，而不是继续打印 {@code peak=0}：{@code peak=0} 有两种含义 ——
- * "这个模块这一轮真没流量"与"观测被关了"，而读的人只会按前者理解，
+ * "这个类型这一轮真没流量"与"观测被关了"，而读的人只会按前者理解，
  * 得出"这个模块不需要额度"的反结论。观测面宁可什么都不输出，也不能输出会被误读的数字。
  * <p>
  * 另外 {@code TypePermitReporter} 自己还有一个周期开关
- * （{@code com.zyd.game.actor.pool.modulePermitReportMillis}），它只在<b>总开关已开</b>时才起作用：
+ * （{@code TypePermitReporter#INTERVAL_PROPERTY}，即 {@code com.zyd.game.actor.pool.modulePermitReportMillis}），它只在<b>总开关已开</b>时才起作用：
  * 总开关决定"这套观测跑不跑"，周期开关决定"跑起来多久打一行"。
  *
  * <h2>取值时机</h2>
@@ -151,7 +151,7 @@ public final class ActorObservation {
      * <p>
      * 为什么不用"只要不是 false 就算开"那种宽松写法：那样 {@code -D...observe=0}
      * 会被当成开启，而写 {@code 0} 的人显然是想关掉它（与
-     * {@code modulePermitReportMillis=0} 表示关闭的习惯一致）。白名单比黑名单更不容易误判。
+     * {@code com.zyd.game.actor.pool.modulePermitReportMillis=0} 表示关闭的习惯一致）。白名单比黑名单更不容易误判。
      *
      * @param rawPropertyValue 系统属性的原始值，可为 null
      * @return 是否开启

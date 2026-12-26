@@ -32,18 +32,18 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 
 /**
- * 公共 actor 门面（进程内单例）。我把它做成<b>包内实现</b>：业务只能通过 {@link ActorTypeEntry} 提交，绕不过模块契约。
+ * 公共 actor 门面（进程内单例）。我把它做成<b>包内实现</b>：业务只能通过 {@link ActorTypeEntry} 提交，绕不过 actor 契约。
  * <p>
  * 为什么本类不声明 {@code public}：它只被本包（入口模板、运行时、单测）使用，包外零引用；
  * 对外入口是 {@link ActorTypeEntry} / {@link StatefulActorTypeEntry}。
  * 早先它声明为 public，却同时被 {@code package-info} 描述为"内部实现" —— 注释与代码不一致，
- * 且会给业务一种"可以直接用 ActorManager 提交"的错觉（那会绕过模块契约与结构化 key）。
+ * 且会给业务一种"可以直接用 ActorManager 提交"的错觉（那会绕过 actor 契约与结构化 key）。
  * <p>
  * 职责：
  * <ul>
  *   <li>按 actorId 的 module 前缀，把提交路由到对应 {@link ActorLane} 的 runtime；</li>
  *   <li>按需创建 runtime；<b>未登记的 module 提交时直接失败</b>（不静默回退到全局档位）；</li>
- *   <li>把"模块登记 / 额度预算校验 / 注销守卫"委托给 {@link TypeRegistry} ——
+ *   <li>把"类型登记 / cap 预算校验 / 注销守卫"委托给 {@link TypeRegistry} ——
  *       那三条不变量（一个 module 一个入口类、Σ额度 ≤ 窗口、注销后遗留邮箱）都收在那里，
  *       本类只剩路由与转发。</li>
  * </ul>
@@ -55,7 +55,7 @@ public class ActorManager {
      */
     public static final ActorManager INSTANCE = SharedManager.INSTANCE;
     /**
-     * 模块登记表与额度表（含自己的锁与预算校验）。我把"一个 module 一个入口类"、
+     * 类型登记表与 cap 表（含自己的锁与预算校验）。我把"一个 actorType 一个入口类"、
      * "Σ额度 ≤ 窗口"、"注销后遗留邮箱守卫"三条不变量都收在那里 ——
      * 本类只负责"按 actorId 路由到 runtime"与"转发提交"。
      */
@@ -123,12 +123,12 @@ public class ActorManager {
     /**
      * 按 module 路由到对应 runtime。我要求 module 必须已登记：未登记直接失败，不静默落到默认档位。
      * <p>
-     * <b>未登记的 module 直接失败</b>，不再静默回退到全局档位：回退会让"档位、模块许可、邮箱参数
-     * （含有状态 actor 工厂）"全部变成默认值 —— 无状态模块表现为额度算错，有状态模块则要等到消息
+     * <b>未登记的 actorType 直接失败</b>，不再静默回退到全局档位：回退会让"档位、类型 cap、邮箱参数
+     * （含有状态 actor 工厂）"全部变成默认值 —— 无类型入口表现为额度算错，有状态类型则要等到消息
      * 执行时才因拿不到 actor 工厂而失败，两者都难以定位。登记由 {@link ActorTypeEntry} 的构造完成，
      * 启动路径应显式触发（见入口类的 {@code bootstrap()}），不要让登记时机取决于"谁先碰到入口类"。
      *
-     * @param module  目标模块（来自 actorKey）
+     * @param module  目标 actorType（来自 actorKey）
      * @param actorId 完整 actorId，仅用于失败时的定位信息
      */
     private ActorRuntime runtimeFor(String actorType, String actorId) {
@@ -166,7 +166,7 @@ public class ActorManager {
     }
 
     /**
-     * 注销模块绑定并<b>摘除该模块的全部邮箱</b>。我要求两件事一起做，否则会给人"已经卸载"的错觉。
+     * 注销类型绑定并<b>摘除该 actorType 的全部邮箱</b>。我要求两件事一起做，否则会给人"已经卸载"的错觉。
      * <p>
      * 三件事必须一起做，缺一不可（否则会给人"已经卸载"的错觉）：
      * <ol>
@@ -174,14 +174,14 @@ public class ActorManager {
      *       "module not registered" 立即失败 —— 这是卸载能收敛的前提（存量队列只会变空）；</li>
      *   <li><b>再摘除邮箱</b>：走 runtime 的 {@code removeMailboxesOfType}（含 passivation、等待、超时）；
      *       若只做第 1 步，存量邮箱仍会继续跑业务代码、也不会被回收；</li>
-     *   <li><b>最后回收并发许可</b>：避免模块表里留下无用条目（许可本身随邮箱执行结束自然归还）。</li>
+     *   <li><b>最后回收并发许可</b>：避免类型表里留下无用条目（许可本身随邮箱执行结束自然归还）。</li>
      * </ol>
-     * 语义务必注意：<b>卸载会丢弃该模块所有未持久化的 actor 状态</b>，只有 passivation 成功落库的部分得以保留；
-     * passivation 失败的邮箱不会被摘除（保留 + 告警），但模块已经注销，后续无法再通过入口访问它。
+     * 语义务必注意：<b>卸载会丢弃该 actorType 所有未持久化的 actor 状态</b>，只有 passivation 成功落库的部分得以保留；
+     * passivation 失败的邮箱不会被摘除（保留 + 告警），但类型已经注销，后续无法再通过入口访问它。
      * 因此"卸载"只适合确定要下线该玩法的场景，不适合当"重置缓存"用。
      *
-     * @param module    模块名
-     * @param entryType 当前绑定的入口类（防止"别的入口类把别人的模块注销掉"）
+     * @param module    actorType 名
+     * @param entryType 当前绑定的入口类（防止"别的入口类把别人的类型注销掉"）
      * @return 被摘除的邮箱数量
      * @throws IllegalStateException 该 module 未登记，或当前绑定的不是 {@code entryType}
      */
@@ -193,10 +193,10 @@ public class ActorManager {
     }
 
     /**
-     * 释放某个模块的额度登记。我要求把额度还给该档位的预算，否则反复重绑会把预算吃光。
+     * 释放某个类型的 cap 登记。我要求把额度还给该档位的预算，否则反复重绑会把预算吃光。
      * <p>
      * 为什么必须还：额度预算是"同一档位 Σ(额度) &lt;= 窗口"，登记只增不减的话，
-     * 反复注销/重绑同一模块会把预算吃光，最后连它自己都注册不回来
+     * 反复注销/重绑同一 actorType 会把预算吃光，最后连它自己都注册不回来
      * （表现是"重启后能起、热重载后起不来"）。所以注销路径与用例清理都走这里。
      * <p>
      * 只摘除登记，<b>不动</b>已经在跑的邮箱：那些邮箱仍持有自己的许可对象，
@@ -256,7 +256,7 @@ public class ActorManager {
      *       返回值是实际丢弃数量，未成功的稍后可再调一次。</li>
      * </ul>
      *
-     * @param module 已注销的模块名
+     * @param module 已注销的 actorType 名
      * @return 实际丢弃的邮箱数量
      * @throws IllegalStateException module 仍在绑定中
      */
@@ -284,12 +284,10 @@ public class ActorManager {
     }
 
     /**
-     * 已登记模块的只读名字集合。我保证它只读、不创建任何东西 —— 观测路径不该有副作用。
+     * 已登记 actorType 的只读名字集合。我保证它只读、不创建任何东西 —— 观测路径不该有副作用。
      * <p>
-     * 用途：和 {@code ActorRuntimeConfig.modulePermitOverrides()} 的键做差集，
-     * 找出"配置了 {@code <Module>} 但没有任何模块登记"的名字 —— 那些覆盖永远不会生效，
-     * 而过去的表现是<b>静默回退到 Common 默认值</b>，只有对着启动日志逐条比对才能发现。
-     */
+     * 用途：供 {@code TypeRegistry#requireConfiguredTypesRegistered()} 与 {@code ActorRuntimeControl} 在启动期
+     * 找出配置了 {@code <Type>} 但没有对应已登记 actorType 的名字，直接失败而不是静默忽略。
     Set<String> registeredTypes() {
         return registry.registeredTypes();
     }
@@ -306,20 +304,20 @@ public class ActorManager {
     }
 
     /**
-     * 采集所有已注册模块的并发额度快照。我按已注册模块逐条给，读的人不必对着配置拼。
+     * 采集所有已注册类型的 cap 快照。我按已注册类型逐条给，读的人不必对着配置拼。
      * <p>
      * 只读 {@code Semaphore.availablePermits()}，不加锁、不改状态：这个方法是给监控与压测报告用的，
      * 它必须能在热路径之外被高频调用而不影响被测系统。
      * <p>
-     * 模块所属档位从 {@link TypeRegistry} 取（额度的预算上限就是这个档位的窗口）；
-     * 绑定已被反注册（模块下线）时不返回 —— 那说明该额度已经不再生效，报出来只会误导。
+     * 类型所属 lane 从 {@link TypeRegistry} 取（cap 的预算上限就是这个 lane 的窗口）；
+     * 绑定已被反注册（类型下线）时不返回 —— 那说明该额度已经不再生效，报出来只会误导。
      */
     public List<TypePermitStats> typePermitStats() {
         List<TypeRegistry.PermitEntry> entries = registry.permitEntries();
         List<TypePermitStats> result = new ArrayList<>(entries.size());
         for (TypeRegistry.PermitEntry entry : entries) {
             TypePermitGate permit = entry.permit();
-            int max = permit.maxConcurrentTasks();
+            int max = permit.cap();
             int inFlight = permit.inFlight();
             int peakInFlight = permit.peakInFlight();
             int usagePercent = max <= 0 ? 0 : (int) Math.round(inFlight * 100.0d / max);
@@ -335,14 +333,14 @@ public class ActorManager {
     }
 
     /**
-     * 清零所有模块的区间峰值。我让 {@link TypePermitReporter} 每次上报后调它，好让"本周期峰值"有意义。
+     * 清零所有类型的区间峰值。我让 {@link TypePermitReporter} 每次上报后调它，好让"本周期峰值"有意义。
      * <p>
      * 为什么由上报方主动清零，而不是让采集方自己算"上次上报以来的峰值"：上报是唯一知道
      * "一个区间有多长"的地方（周期可配），把区间边界交给它，峰值语义才能和
      * {@code denied} 的"本周期增量"对齐 —— 两行数字出自同一个区间，读的人才能放在一起比。
      * <p>
      * 只清峰值，<b>不动</b> {@code denied} 与许可本身：后者是累计计数器与并发控制，
-     * 清掉会破坏语义（累计计数被清零后就再也答不出"这个模块总共被挡过多少次"）。
+     * 清掉会破坏语义（累计计数被清零后就再也答不出"这个类型总共被挡过多少次"）。
      */
     void resetTypePermitPeaks() {
         registry.resetTypePermitPeaks();
@@ -351,39 +349,38 @@ public class ActorManager {
     /**
      * 取某个 module 的共享并发许可。我按 module 全进程共享：多个入口不会各拿一份额度。
      * <p>
-     * 同一 module 只会创建一个许可池：多个入口注册同一 module 时共享同一额度，
+     * 取某个 actorType 的共享 cap 许可。我按 actorType 全进程共享：多个入口不会各拿一份额度。
+     * <p>
+     * 同一 actorType 只会创建一个许可池：多个入口注册同一 actorType 时共享同一 cap，
      * 后注册者不会覆盖前者（额度不同时保留首次值并打印告警）。
      * <p>
-     * <b>额度逐字生效</b>（2026-09-21 改）：{@code maxConcurrentTasks} 就是生效值，
+     * <b>cap 逐字生效</b>（2026-09-21 改）：{@code cap} 就是生效值，
      * 不再被窗口按分母收敛。取而代之的是一条<b>显式的预算校验</b>：
-     * 同一档位上 {@code Σ(各模块额度) <= 窗口}，不满足就<b>直接抛异常</b>。
+     * 同一 lane 上 {@code Σ(各类型 cap) <= 窗口}，不满足就<b>直接抛异常</b>。
      * <p>
-     * <b>为什么这样改（原来用 {@code moduleWindowDivisor} 收敛）</b>：
-     * 旧做法的目的是"防止单个模块占满整个窗口"，但实现方式是<b>静默改写一个显式配置的数字</b>
+     * <b>为什么这样改（历史上曾用 {@code moduleWindowDivisor} 收敛）</b>：
+     * 旧做法的目的是"防止单个类型占满整个窗口"，但实现方式是<b>静默改写一个显式配置的数字</b>
      * （你写 128、系统给你 64，只留一行 warn），带来四个问题：
      * <ul>
      *   <li>生效额度依赖<b>机器核数</b>（窗口 = 核数 × 倍数），同一份 XML 换台机器就变了；</li>
-     *   <li>"至少还能并行一个同规模模块"这个保证只在<b>恰好 2 个模块</b>时成立，
-     *       加第 3 个模块后 {@code 2 × 窗口/2 = 窗口}，第 3 个照样饿死且无任何提示；</li>
-     *   <li>分母是 {@code Common} 级（全局）的，而正确取值是"按该档位有几个模块"定的
-     *       —— 主服 SWORN 有 2 个模块、跨服只有 1 个，一个常量不可能同时对；</li>
-     *   <li>它与自动窗口的下界（{@code 核数 × 32}）叠乘，会让 {@code windowFactor} 变成
+     *   <li>"至少还能并行一个同规模类型"这个保证只在<b>恰好 2 个类型</b>时成立，
+     *       加第 3 个类型后 {@code 2 × 窗口/2 = 窗口}，第 3 个照样饿死且无任何提示；</li>
+     *   <li>分母是 {@code Common} 级（全局）的，而正确取值是"按该 lane 有几个类型"定的
+     *       —— 主服 SWORN 有 2 个类型、跨服只有 1 个，一个常量不可能同时对；</li>
+     *   <li>它与旧自动窗口的下界（{@code 核数 × 32}）叠乘，会让 {@code windowFactor} 变成
      *       一个"怎么配都不生效"的旋钮（12 核时上限恒 ≥ 192 &gt; 128）。</li>
      * </ul>
-     * 改成"预算校验"后：额度逐字生效、不依赖核数、不假设模块数、
-     * 配错在<b>启动期直接失败并列出逐模块清单</b>，而不是静默钳制。
+     * 改成"预算校验"后：cap 逐字生效、不依赖核数、不假设类型数、
+     * 配错在<b>启动期直接失败并列出逐类型清单</b>，而不是静默钳制。
      * <p>
-     * <b>这条校验如何保证"没有模块能饿死别人"</b>：派发时一个邮箱持有
-     * 恰好 1 个模块许可 + 1 个窗口许可（自续跑只做容量探测，不额外占许可）。
-     * 于是当模块 B 有消息要跑时，其它模块最多占 {@code Σ_{m≠B} 额度_m}
-     * {@code <= 窗口 - 额度_B} 个窗口许可，<b>至少还剩 额度_B 个给 B</b> —— B 立即拿到，
-     * 不必等任何人的时间片结束。该保证只依赖"Σ ≤ 窗口"，与模块数量、核数都无关。
-     *
-     * @param maxConcurrentTasks 期望的并发额度，必须 &gt;= 1；<b>该值会逐字生效</b>。
-     * @throws IllegalArgumentException {@code maxConcurrentTasks <= 0} 时抛出：额度为 0 会让该模块所有消息
+     * <b>这条校验如何保证"没有类型能饿死别人"</b>：派发时一个邮箱持有
+     * 恰好 1 个类型 cap 许可 + 1 个窗口许可（自续跑只做容量探测，不额外占许可）。
+     * 于是当类型 B 有消息要跑时，其它类型最多占 {@code Σ_{t≠B} cap_t}
+     * {@code <= 窗口 - cap_B} 个窗口许可，<b>至少还剩 cap_B 个给 B</b> —— B 立即拿到，
+     * 不必等任何人的时间片结束。该保证只依赖"Σ ≤ 窗口"，与类型数量、核数都无关。
      *                                  永久阻塞，并持续占用 runtime 并发许可，必须直接拒绝而不是默认成 1。
      * @throws IllegalStateException    额度超过窗口，或该档位 {@code Σ(额度) > 窗口} 时抛出。
-     *                                  这两种配置都无法满足"模块之间互不饿死"，必须在启动期暴露。
+     *                                  这两种配置都无法满足"类型之间互不饿死"，必须在启动期暴露。
      */
     public TypePermitGate typePermit(String actorType, int cap) {
         // 实现见 TypeRegistry#typePermit：那里持有锁与「Σcap <= lane 窗口」的校验。
@@ -392,9 +389,9 @@ public class ActorManager {
     }
 
     /**
-     * 同 {@link #typePermit(String, int)}，并登记该模块的<b>自动扩容策略供给器</b>。
+     * 同 {@link #typePermit(String, int)}，并登记该类型的<b>自动扩容策略供给器</b>。
      * <p>
-     * 传供给器而不是策略值：模块入口在构造器里登记，那一刻子类字段还没初始化，
+     * 传供给器而不是策略值：类型入口在构造器里登记，那一刻子类字段还没初始化，
      * 直接取值只能拿到"未初始化"的答案；真正取值推迟到扩容那一刻（见 {@code TypeRegistry}）。
      *
      * @param expansionPolicySupplier 由入口提供的策略供给器；{@code null} = 不扩容
@@ -418,7 +415,7 @@ public class ActorManager {
     }
 
     /**
-     * 按观测到的拒绝次数给某模块扩一步额度（供 {@code TypePermitReporter} 调用）。
+     * 按观测到的拒绝次数给某类型扩一步 cap（供 {@code TypePermitReporter} 调用）。
      * <p>
      * 判据、上限与"Σ额度 <= 窗口"的夹取都在 {@code TypeRegistry#tryExpandPermit} 里，
      * 本方法只负责把窗口口径传下去 —— 与登记校验共用同一个 {@link #windowOf}。
@@ -470,7 +467,7 @@ public class ActorManager {
     /**
      * mailbox 参数解析入口。我按 actorId 的 module 找注册的解析器，未注册时退回默认配置而不是失败。
      * <p>
-     * 实现见 {@link TypeRegistry#resolveMailboxConfig(String)} —— 解析器登记在模块表里，
+     * 实现见 {@link TypeRegistry#resolveMailboxConfig(String)} —— 解析器登记在类型表里，
      * 让本类只剩"路由 + 转发"。
      */
     private ActorMailboxConfig resolveMailboxConfig(String actorId) {

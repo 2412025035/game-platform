@@ -41,8 +41,8 @@
 | 对外 API（观测） | `ActorRuntimeMonitor` / `ActorRuntimeStats`                                                                                                                                                             | 只读：定时采样运行态（邮箱数、队列深度、背压/调度/passivation 计数），不能改任何状态 |
 | 工具脚本       | 无（`actor-window-tune.ps1` 与 `ActorWindowBench` 属于**虚拟线程版**，本包未提供）                                                                                                                                          | 本包调窗口/额度的旋钮是 `Common.sharedWorkerPoolSize` + `windowFactor`；先用观测面（`-Dcom.zyd.game.actor.pool.observe=true`）拿数据再改 |
 | 容量测试工程   | 无（虚拟线程版的 `src/test/.../actor/ActorWindowBench` 不适用于本包：它的口径建立在"窗口不占平台线程"上）                                                                                                          | 本包要量窗口，直接用观测面的 `peak` / `denied` 判据（见下文"模块额度"） |
-| **内部实现**   | `ActorRuntime` / `ActorMailbox` / `ActorManager` / `PendingItem`+实现 / `ActorRuntimeSettings` / `ActorRuntimeDefaults` / `ActorControlPlane` / `ActorRecycleTriggerPolicy` / `ActorRecycleTriggerState` | 包内可见（default），**改动不保证兼容**，业务不要直接引用                       |
-| 业务动作       | `ActorTypeEntry#ensureRegistered()`（显式/重复登记，幂等）/ `#shutdownModule()`（卸载：注销 + 摘除邮箱）                                                                                                                   | 启动/下线路径显式调用，不依赖"谁先碰到入口类"；具体模块类常再包一层 `bootstrap()` 便于业务调用 |
+| **内部实现**   | `com.zyd.game.actor.pool.internal` 包中的 28 个类型（`ActorRuntime` / `ActorMailbox` / `ActorManager` / `TypeRegistry` / `TypePermitGate` / `PendingItem`+实现 / `ActorRuntimeSettings` / `ActorRuntimeDefaults` / `ActorRecycleTriggerPolicy` / `ActorRecycleTriggerState` 等） | JPMS 下**不导出**：即使类型声明为 `public`，模块外也不可引用；**改动不保证兼容** |
+| 业务动作       | `ActorTypeEntry#ensureRegistered()`（显式/重复登记，幂等）/ `#shutdownType()`（卸载：注销 + 摘除邮箱）/ `ActorRuntimeControl#closeScope(...)`（按归属域批量关闭） | 启动/下线路径显式调用，不依赖"谁先碰到入口类"；具体模块类常再包一层 `bootstrap()` 便于业务调用 |
 
 职责划分（原来全部堆在 `ActorRuntime` 一个类里，现已拆分）：
 
@@ -395,7 +395,7 @@ ActorRuntimeSettings  不可变参数集（原 13 参构造方法的替代）
       漏掉会留下"许可永久泄漏 + 邮箱 running 永远为 true"的持久损伤；
     - 连续失败达 `SCHEDULE_FAILURE_TOLERANCE`（8 次）后不再重新入队，改为让该邮箱待处理消息快速失败 + 告警
       （否则 ready 队列始终非空 → `pollFirst` 立即返回 → 高频自旋，消息既不执行也不失败）
-- 类型卸载（`ActorTypeEntry#shutdownModule()`）：
+- 类型卸载（`ActorTypeEntry#shutdownType()`）：
     - 三件事一起做：先移除绑定（此后该 `actorType` 的新提交立刻以未登记失败）→
       再摘除存量邮箱（投递一次 passivation、等待、超时即停）→ 最后回收类型许可；
     - 摘除时**生命周期策略不参与**，但"状态未保存成功"仍会拒绝摘除：邮箱必须空闲

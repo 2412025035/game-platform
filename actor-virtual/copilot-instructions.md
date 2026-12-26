@@ -146,7 +146,7 @@ lane 的**集合**可扩展（`ActorLane.define`），**语义**仍只由代码�
 
 **为什么是"失败"而不是"WARN"**：枚举名写错（`lifecycle`）回退时至少还有
 一条 WARN 留痕；属性名写错**连痕迹都没有**。而 WARN 会被忽略，守卫就退化成一条没人看的日志。
-另外，`<Type name cap>` 若没有对应已登记类型，同样在启动校验（`TypeRegistry.requireConfiguredTypesRegistered`）
+另外，`<Type name cap>` 若没有对应已登记类型，同样在启动校验（`ActorRuntimeControl.requireConfiguredTypesRegistered`）
 **直接失败**（2026-12-10 起不再只靠登记期 near-miss WARN，旧 `TypePermitNearMissWarnTest` 已删除）。
 
 **守卫**：`ActorRuntimeConfigUnknownKeyTest`（**11 条**）逐条钉住"它真的会抛"，
@@ -167,8 +167,8 @@ lane 的**集合**可扩展（`ActorLane.define`），**语义**仍只由代码�
 
 ## 四、包结构：已按 JPMS 拆成"导出包 + internal 包"（2026-10-10 落地）
 
-**现状**：两个包 —— `com.zyd.game.actor`（**导出**，29 个 public 顶层类型）+
-`com.zyd.game.actor.internal`（**不导出**，26 个类型，在那里必须是 `public`）。
+**现状**：两个包 —— `com.zyd.game.actor`（**导出**，31 个 public 顶层类型）+
+`com.zyd.game.actor.internal`（**不导出**，28 个类型，在那里必须是 `public`）。
 `module-info.java` 只写 `exports com.zyd.game.actor;`。
 
 **这条结论是 2026-10-10 改的**：本节原先写"**不要拆**，唯一值得拆的时机是引入 JPMS"，
@@ -220,7 +220,7 @@ JPMS 禁止的是**模块**环，不是**包**环。上面那张双向依赖表�
 
 ### 四·五、2026-10-24 复核：**维持"不拆"**（判据与数据）
 
-**实测（2026-12-13 复核为 29 / 27）**：导出包 **29 个 public 顶层类型**；`internal` **27 个类型（全部 public）**，
+**实测（2026-12-25 复核为 31 / 28）**：导出包 **31 个 public 顶层类型**；`internal` **28 个类型（全部 public）**，
 其中仍有约 **91 处包内可见成员**（`ActorMailbox` 40、`ActorRuntime` 20 最多）。
 
 **为什么不再往子包拆**：
@@ -675,7 +675,7 @@ protected boolean isSubjectRecyclable(long subjectId) {
 改成恒 `false` → "离线主体的 actor 必须被回收"红（对照那条先挂，说明它不空转）。
 示例侧的 `UserOnlineLifecycleEntryTest`（3 条）另做一次同样注入（恒 `true` → 2 条红）。
 
-## 六、用例（**216 条** = `default-test` 201 + `observation-enabled-test` 15；2026-12-13 全量与新增守卫复核）
+## 六、用例（**217 条** = `default-test` 202 + `observation-enabled-test` 15；2026-12-25 全量复核）
 
 运行：`cd game-platform/actor-virtual && mvn -B -o test`
 
@@ -684,7 +684,7 @@ protected boolean isSubjectRecyclable(long subjectId) {
 
 > **与线程池版（`game-platform/actor-pool`）的关系**：本模块是**源**，那边是**同步出来的副本**。
 > "哪些文件允许不同"由 `game-platform/actor-pool` 的 `ActorParityWithVirtualTest` 守（可执行断言，
-> **主源码 9 项 + 测试源码 3 项 + 2 个 pool 独有文件**，另有逐字相同文件数下限）。
+> **主源码 9 项 + 测试源码 5 项 + 文档 1 项 + pool 独有 2 个文件 / 本模块独有 1 个文件**，另有逐字相同文件数下限）。
 > **改本模块的实现或用例后要跑一次那边的那条用例**，否则"改了 V1 忘了同步 V2"不会被任何人发现。
 > 规则写在 `game-platform/actor-pool/copilot-instructions.md` §三。
 
@@ -723,37 +723,50 @@ inFlight）在观测关闭时**恒为 0** —— 同一个 JVM 里这两批不�
 
 | 用例 | 条数 | 守什么 |
 |---|---|---|
-| `ActorRuntimeConfigTest` | 12 | 配置解析、cap 选择优先级与来源、lane 窗口来源、`<Type>` 非法/重复必败、默认配置单例加载 |
+| `ActorKeyTest` | 9 | 结构化 key：`of`/`encode`/`decode` 互逆、非法分隔符与空段校验 |
 | `ActorLaneRegistryTest` | 12 | lane 登记表：内置三个、自定义 `define` 与策略冲突/幂等、名字规则与 ≤16 字符、冻结后拒绝与可操作提示、配置与登记集合等号 |
-| `ActorRuntimeSmokeTest` | 2 | 同 key 串行 + FIFO、跨 key 并行（真 runtime，不碰 engine） |
+| `ActorPermitExpansionPolicyTest` | 5 | 额度自动扩容策略：步长、上限与边界值 |
 | `ActorPublicApiSurfaceTest` | 4 | ① 公开 API 边界冻结（含 `LanePolicy`，见 §五）；② module-info 只导出 `com.zyd.game.actor`（见 §四·四）；③ **导出包的公开成员不得出现 internal 类型** |
+| `ActorRuntimeConfigTest` | 12 | 配置解析、cap 选择优先级与来源、lane 窗口来源、`<Type>` 非法/重复必败、默认配置单例加载 |
+| `ActorRuntimeConfigUnknownKeyTest` | 12 | 未知节点/属性启动期必败、就近拼写提示、属性白名单冻结与确定性报错 |
+| `ActorRuntimeSmokeTest` | 2 | 同 key 串行 + FIFO、跨 key 并行（真 runtime，不碰 engine） |
 | `ActorRuntimeXmlResourceTest` | 2 | classpath 上那份 `actor/actor_runtime.xml`：注释里不得出现 `--`、必须能真正解析且覆盖表自洽 |
-| `internal/TypePermitGateTest` | 4 | **额度语义**：用尽即拒、释放后可再用、跨线程抢不超过额度、观测关闭时 `peakInFlight()` 恒为 0（见 §九·一） |
-| `internal/ActorObservationTest` | 4 | **观测开关判据**：只有字面量 `true` 才开；属性名 `com.zyd.game.actor.observe` 冻结 + 旧名兜底 |
+| `ActorSubmitRetryTest` | 5 | 有界提交重试：值语义、仅对邮箱满重试、退避与端到端接线 |
+| `internal/ActorLifecyclePolicyTest` | 9 | 生命周期策略：按 id/主体分离、入口覆盖档位默认、从 XML 解析 preset（非法名回退并 WARN） |
 | `internal/ActorMailboxBackpressureTest` | 1 | **背压不变量**：有限次提交内一定会被拒、被接受的每一条都按 FIFO 执行完（见 §九·二） |
-| `internal/ActorLifecyclePolicyTest` | 10 | 生命周期策略：按 id/主体分离、入口覆盖档位默认、从 XML 解析 preset（非法名回退并 WARN） |
+| `internal/ActorMailboxFullWarnRateTest` | 5 | 邮箱满告警限流：同一 actor 不刷屏 |
 | `internal/ActorManagerRoutingTest` | 7 | 按 lane 路由到各自 runtime、邮箱容量按 lane 取 |
 | `internal/ActorManagerRuntimeRebuildTest` | 1 | runtime 被关闭后能重建（热重载路径） |
-| `internal/ActorTypeContractTest` | 5 | 模块入口契约：同 module 可重复绑定同类型入口、拒绝跨类型接管、`ActorKey` 类型段校验 |
-| `internal/ActorTypePermitIsolationTest` | 2 | 模块额度隔离：一个模块等额度时不能饿死别的模块、单模块并发仍有上限 |
-| `internal/ActorTypeRebindGuardTest` | 4 | **D2**：遗留邮箱挡住重绑（报错含数量/样例/处理建议）、显式丢弃后可重绑且拿到新实例、干净卸载可直接重绑 |
-| `internal/ActorTypeUnregisterTest` | 3 | 卸载后摘邮箱并停止路由、可重绑、passivation 失败时保留邮箱 |
-| `internal/ActorPassivationSemanticsTest` | 3 | 并发下 `onDestroy` 恰好一次（先等计数到位 + 200ms 观察期，见 §六·四）、失败按退避重试、有新消息时重新变回"需要保存" |
+| `internal/ActorObservationTest` | 4 | **观测开关判据**：只有字面量 `true` 才开；属性名 `com.zyd.game.actor.observe` 冻结 + 旧名兜底 |
+| `internal/ActorPassivationSemanticsTest` | 4 | 并发下 `onDestroy` 恰好一次（先等计数到位 + 200ms 观察期，见 §六·四）、失败按退避重试、有新消息时重新变回"需要保存" |
 | `internal/ActorRecycleIdleGuardTest` | 5 | **空转短路**：没有邮箱要求回收时，扫描节拍/压力探针/数量触发三条路径都不做工作 |
-| `internal/ActorRecyclerActivationTest` | 2 | 回收线程的启动条件（策略需要回收才启动） |
 | `internal/ActorRecycleTriggerChannelTest` | 9 | 三条触发通道（周期/数量/压力）各自计数、立即扫描不等节拍 |
 | `internal/ActorRecycleTriggerStateTest` | 8 | 触发状态机：压力/数量各自"每周期只许一个赢家"、冷却窗口内只触发一次 |
-| `internal/ActorRuntimeMaintenanceTest` | 8 | 维护面读数（邮箱数、拒绝计数）与 monitor 快照一致 |
+| `internal/ActorRecyclerActivationTest` | 2 | 回收线程的启动条件（策略需要回收才启动） |
+| `internal/ActorRuntimeMaintenanceTest` | 9 | 维护面读数（邮箱数、拒绝计数）与 monitor 快照一致 |
 | `internal/ActorRuntimeOverflowTest` | 1 | ready 队列溢出时消息不丢、顺序不乱（溢出槽） |
 | `internal/ActorRuntimeRecycleRaceTest` | 2 | 激进回收下同 actor 仍串行、退休邮箱拒绝提交 |
-| `internal/ActorRuntimeShutdownTest` | 4 | 关闭语义：必须消费的排空、可丢弃的丢弃、关闭后提交快速失败、索引清空、try-with-resources |
+| `internal/ActorRuntimeShutdownTest` | 5 | 关闭语义：必须消费的排空、可丢弃的丢弃、关闭后提交快速失败、索引清空、try-with-resources |
 | `internal/ActorRuntimeWindowSizingTest` | 9 | 窗口推导：显式 window、核数×倍数、无隐藏下界、异常核数/倍数防御、runtime 实际装配与非法倍数失败 |
 | `internal/ActorScheduleFailureTest` | 3 | 执行器提交失败：短暂失败后消息仍送达、连续失败后快速失败不悬挂 |
-| `internal/ActorShutdownPassivationTest` | 2 | 关服时把状态 actor 落库、残余 actor 收到 `onDestroy` |
+| `internal/ActorScopeAndCapTest` | 10 | 归属域与 cap 预算：Σ(显式 cap) ≤ 窗口、cap 来源优先级、未匹配 `<Type>` 启动失败 |
+| `internal/ActorShutdownPassivationTest` | 5 | 关服时把状态 actor 落库、残余 actor 收到 `onDestroy` |
 | `internal/ActorStatefulTest` | 9 | 有状态 actor：恰好创建一次、无需业务锁串行、passivation→销毁、新消息取消销毁、onCreate 失败可恢复、查询逃逸后仍完成 |
+| `internal/ActorSubjectOnlineTransitionTest` | 1 | 主体在线状态切换与离线回收判据接线 |
+| `internal/ActorTypeContractTest` | 5 | 模块入口契约：同 module 可重复绑定同类型入口、拒绝跨类型接管、`ActorKey` 类型段校验 |
+| `internal/ActorTypePermitIsolationTest` | 2 | 模块额度隔离：一个模块等额度时不能饿死别的模块、单模块并发仍有上限 |
+| `internal/ActorTypePermitWaitQueueTest` | 2 | 类型 cap 等待队列：拿不到许可不入 ready 队列空转、释放后按序唤醒 |
+| `internal/ActorTypeRebindGuardTest` | 4 | **D2**：遗留邮箱挡住重绑（报错含数量/样例/处理建议）、显式丢弃后可重绑且拿到新实例、干净卸载可直接重绑 |
+| `internal/ActorTypeRegistryConcurrencyTest` | 2 | 类型登记表的并发安全与后注册者不覆盖首次 cap |
+| `internal/ActorTypeUnregisterTest` | 3 | 卸载后摘邮箱并停止路由、可重绑、passivation 失败时保留邮箱 |
+| `internal/ActorWindowExpansionTest` | 3 | 观测驱动的 lane 窗口扩容：上限、增量、外部监听器通知 |
+| `internal/SubmitRetryLoopTest` | 5 | 重试循环算术、上限与中断处理 |
+| `internal/TypePermitGateTest` | 4 | **额度语义**：用尽即拒、释放后可再用、跨线程抢不超过额度、观测关闭时 `peakInFlight()` 恒为 0（见 §九·一） |
 | `internal/TypePermitReporterTest` | 15 | **额度上报**（需观测开启，见 §六·一）：denied 精确计数、peak 跨真实邮箱执行、按模块产出报表 |
 
-另有 `internal/ActorRecyclePressureBench`（**不是用例**，是 `main` 入口的压测工具，surefire 不会收集）。
+另有 4 个非用例文件（`ActorEntryTestAccess` / `ActorRuntimeConfigTestAccess` / `Throws` / `internal/ActorRecyclePressureBench`；其中 `ActorRecyclePressureBench` 是 `main` 入口的压测工具），surefire 不会收集。
+
+
 
 ### 六·四、三条"池版先踩到、已回迁到本模块"的写法（2026-10-21）
 
@@ -796,41 +809,6 @@ inFlight）在观测关闭时**恒为 0** —— 同一个 JVM 里这两批不�
 **做法**：看到这条红先单跑确认，再重跑全量；**不要**把 `await(30s)` 调大或去掉 ——
 那样会让「串行化被破坏、消息真的卡住」这种真缺陷也变成假绿。
 证据：`platform-results/2026-11-20_reload-broadcast/full-build-attempt1-flaky-actor.log`（红）与 `full-build.log`（绿）。
-## 九、两条"读数会骗人"的地方（2026-10-20 补用例时实测确认）
-
-### 九·一、观测关闭时 `peakInFlight()` 恒为 0
-
-`TypePermitGate.tryAcquire()` 里那次峰值原子写被 `if (ActorObservation.ENABLED)` 包着 ——
-**观测没开就不做**（热路径省一次原子写）。所以：
-
-- `inFlight()` **永远准**（它只是算 `max - availablePermits`）；
-- `peakInFlight()` / `peakAndReset()` 在观测关闭时**恒为 0**，而 **0 正好会被读成"这个模块从没忙过"** ——
-  于是"额度配多少"的判断会建立在"没采集"上。
-
-**判据**：引用 `peak`/`denied` 做调参之前，先确认 `-Dcom.zyd.game.actor.observe=true` 是开着的
-（**2026-10-27 起只有这一个名字**：`windowbench.actor.observe` 那个旧前缀兜底名已删除。
-删除理由不是"图省事"：兜底名是上游产品的名字，而"什么时候能删"永远等不到答案；
-删之前已确认全仓没有调用方在读旧名（当轮全量用例验证）。
-`ActorObservationTest.propertyNamesAreFrozenRuntimeContracts` 现在断言的是**旧名必须失效** ——
-若哪天有人为了"兼容"把兜底加回来，那条断言会失败，因为那等于让
-"我写了新名=false 却被旧名打开"这种反直觉情况重新出现。
-`modulePermitReportMillis` 同理，只有 `com.zyd.game.actor.pool.modulePermitReportMillis` 一个名字）；
-`TypePermitGateTest.peakStaysZeroWhileObservationIsDisabled` 把这条写成了断言，
-免得下一个人把它当 bug 去"修"。
-
-**为什么这条没被测成"开着的分支"**：`ActorObservation.ENABLED` 是**类初始化时**读一次的
-`static final`，同一 JVM 里改系统属性无效（要先 `-D` 再启动）。要覆盖它得另起子进程，
-我把这个限制写在用例注释里，而不是写一个"看起来测了其实没测"的用例。
-
-### 九·二、"容量"与"实际能塞几条"不是一一对应（溢出槽）
-
-我第一版背压用例断言"容量 1 → 第 3 条必被拒"，**实测第 3 条被接受了**。
-原因是邮箱满时还有一条**溢出槽**路径（`ActorMailbox.tryMarkOverflowQueued` /
-`ActorRuntime.overflowQueueDepth()`）—— 刻意留一个"至少别丢这一条"的位置，不是缺陷。
-
-**所以背压用例守的是不变量而不是容量**：① 有限次提交内一定会被拒；② 被接受的按 FIFO 执行完。
-写新用例时不要按"容量 = N 就必然在第 N+1 条拒绝"去断言，那条等式不成立。
-
 
 ## 七、与 engine 的关系（待办）
 
@@ -838,7 +816,7 @@ inFlight）在观测关闭时**恒为 0** —— 同一个 JVM 里这两批不�
   `actor/actor_runtime.xml`（见 §三）。
 - `ActorRuntimeControl` 是本模块相对上游新增的类：`ActorManager` 是包内可见、
   `shutdown()` 也是包内可见，于是"关服时关闭 runtime"在包外**没有入口**。
-  本类只暴露这一个方法作为公开门面。
+  本类暴露 `shutdownGracefully()` 与 `requireConfiguredTypesRegistered()` 两个方法作为公开门面。
 - 上游还有一份**线程池版**（`actor_v2`），**没有**被抽进本模块。
   本模块只有虚拟线程版。若将来要合入，注意两者的窗口/额度旋钮不同
   （线程池版的旋钮是 `Common.sharedWorkerPoolSize` + `windowFactor`）。
@@ -910,3 +888,38 @@ inFlight）在观测关闭时**恒为 0** —— 同一个 JVM 里这两批不�
 
 **判据**：`mvn -o -pl <模块> javadoc:jar` 的告警条数（当前 **0**，实测 4 个模块）。
 要重新收紧时把 `-missing` 去掉，并按模块逐个补文档 —— 那是一项独立任务，不是一次格式化。
+
+## 九、两条"读数会骗人"的地方（2026-10-20 补用例时实测确认）
+
+### 九·一、观测关闭时 `peakInFlight()` 恒为 0
+
+`TypePermitGate.tryAcquire()` 里那次峰值原子写被 `if (ActorObservation.ENABLED)` 包着 ——
+**观测没开就不做**（热路径省一次原子写）。所以：
+
+- `inFlight()` **永远准**（它只是算 `max - availablePermits`）；
+- `peakInFlight()` / `peakAndReset()` 在观测关闭时**恒为 0**，而 **0 正好会被读成"这个模块从没忙过"** ——
+  于是"额度配多少"的判断会建立在"没采集"上。
+
+**判据**：引用 `peak`/`denied` 做调参之前，先确认 `-Dcom.zyd.game.actor.observe=true` 是开着的
+（**2026-10-27 起只有这一个名字**：`windowbench.actor.observe` 那个旧前缀兜底名已删除。
+删除理由不是"图省事"：兜底名是上游产品的名字，而"什么时候能删"永远等不到答案；
+删之前已确认全仓没有调用方在读旧名（当轮全量用例验证）。
+`ActorObservationTest.propertyNamesAreFrozenRuntimeContracts` 现在断言的是**旧名必须失效** ——
+若哪天有人为了"兼容"把兜底加回来，那条断言会失败，因为那等于让
+"我写了新名=false 却被旧名打开"这种反直觉情况重新出现。
+`modulePermitReportMillis` 同理，本模块只有 `com.zyd.game.actor.modulePermitReportMillis` 一个名字（`actor-pool` 对应 `com.zyd.game.actor.pool.modulePermitReportMillis`））;
+`TypePermitGateTest.peakStaysZeroWhileObservationIsDisabled` 把这条写成了断言，
+免得下一个人把它当 bug 去"修"。
+
+**为什么这条没被测成"开着的分支"**：`ActorObservation.ENABLED` 是**类初始化时**读一次的
+`static final`，同一 JVM 里改系统属性无效（要先 `-D` 再启动）。要覆盖它得另起子进程，
+我把这个限制写在用例注释里，而不是写一个"看起来测了其实没测"的用例。
+
+### 九·二、"容量"与"实际能塞几条"不是一一对应（溢出槽）
+
+我第一版背压用例断言"容量 1 → 第 3 条必被拒"，**实测第 3 条被接受了**。
+原因是邮箱满时还有一条**溢出槽**路径（`ActorMailbox.tryMarkOverflowQueued` /
+`ActorRuntime.overflowQueueDepth()`）—— 刻意留一个"至少别丢这一条"的位置，不是缺陷。
+
+**所以背压用例守的是不变量而不是容量**：① 有限次提交内一定会被拒；② 被接受的按 FIFO 执行完。
+写新用例时不要按"容量 = N 就必然在第 N+1 条拒绝"去断言，那条等式不成立。

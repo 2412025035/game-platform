@@ -116,7 +116,7 @@ public class ActorTypeRegistryConcurrencyTest {
 
         registry.registerType("sworn-heavy", ActorLane.CRITICAL, RESOLVER, key -> null, swornEntry, NO_ORPHANS);
         TypePermitGate swornGate = registry.typePermit("sworn-heavy", 90, windows);
-        assertEquals(90, swornGate.maxConcurrentTasks());
+        assertEquals(90, swornGate.cap());
 
         // 开始卸载：先摘绑定（许可仍在，模拟 removeMailboxesOfType 的等待窗口）。
         ActorLane owner = registry.unregisterType("sworn-heavy", swornEntry);
@@ -126,7 +126,7 @@ public class ActorTypeRegistryConcurrencyTest {
         registry.registerType("global-mod", ActorLane.NORMAL, RESOLVER, key -> null, globalEntry, NO_ORPHANS);
         TypePermitGate globalGate = registry.typePermit("global-mod", 90, windows);
         assertNotNull(globalGate);
-        assertEquals("GLOBAL 新模块的额度应逐字生效", 90, globalGate.maxConcurrentTasks());
+        assertEquals("GLOBAL 新模块的额度应逐字生效", 90, globalGate.cap());
     }
 
     /** 作为「入口类 A」的占位类型（{@code registerType} 只比较 Class 身份）。 */

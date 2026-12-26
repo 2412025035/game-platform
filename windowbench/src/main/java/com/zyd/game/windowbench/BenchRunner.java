@@ -154,7 +154,7 @@ public final class BenchRunner {
             if (stats != null) {
                 throw new IllegalStateException(
                         "本次请求 modulePermit=0（不声明 XML cap），但目标类型 " + actorType
-                                + " 仍有实际 cap=" + stats.maxConcurrentTasks()
+                                + " 仍有实际 cap=" + stats.cap()
                                 + "（source=" + stats.permitSource() + "），无法作为共享 lane 的无界基线。"
                                 + "请移除入口构造器中的固定 cap，或改用该固定值进行有界扫描。");
             }
@@ -167,9 +167,9 @@ public final class BenchRunner {
                             + "且 --targetModule 填的是 actorType。");
         }
         int requested = Math.min(plan.modulePermit(), plan.window());
-        if (stats.maxConcurrentTasks() != requested) {
+        if (stats.cap() != requested) {
             throw new IllegalStateException(
-                    "目标类型 " + actorType + " 的实际 cap=" + stats.maxConcurrentTasks()
+                    "目标类型 " + actorType + " 的实际 cap=" + stats.cap()
                             + "，与本次请求的 " + requested + " 不一致（source=" + stats.permitSource()
                             + "）。代码构造器显式 cap 优先于临时 XML；请移除该代码 cap，"
                             + "或直接扫描代码中固定的 cap 值。");

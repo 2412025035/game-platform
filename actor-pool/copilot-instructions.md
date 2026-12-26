@@ -29,7 +29,7 @@
 | 配置资源 | `actor/actor_runtime.xml` | `actor-pool/actor_runtime.xml` |
 | 日志器名 | `com.zyd.game.actor.default` | `com.zyd.game.actor.pool.default` |
 | 观测开关 | `com.zyd.game.actor.observe` | `com.zyd.game.actor.pool.observe` |
-| 用例 | 216 条（201 + 15） | 226 条（211 + 15，2026-12-13 全量与新增守卫复核） |
+| 用例 | 217 条（202 + 15） | 227 条（212 + 15，2026-12-25 全量与新增守卫复核） |
 | 包结构 | 导出包 public + `internal`（全 public） | 导出包 public + `internal`（全 public）；**不拆子包的判据见 `actor-virtual` 文档 §四·五** |
 
 **两个模块互不依赖、也不可互换**：`ActorKey` / `ActorTypeEntry` / `ActorLane` / `ManagedActor` 在两边是不同类型，
@@ -131,11 +131,11 @@ javadoc 里"会长期占用窗口与**工作线程**"（虚拟线程版是"与 *
    本轮就是这么定位到第 38 行的。
 3. 修完再跑 parity，绿了才算同步完成。
 
-## 四、用例：226 条，两个 surefire execution（2026-12-13 全量与新增守卫复核）
+## 四、用例：227 条，两个 surefire execution（2026-12-25 全量与新增守卫复核）
 
 运行：`cd game-platform/actor-pool && mvn -B -o test`
 
-- `default-test`：211 条（观测面保持生产默认：关；含 `ActorLaneRegistryTest` 12 条与 parity 5 条）
+- `default-test`：212 条（观测面保持生产默认：关；含 `ActorLaneRegistryTest` 12 条与 parity 5 条）
 - `observation-enabled-test`：15 条（`TypePermitReporterTest`，带 `-Dcom.zyd.game.actor.pool.observe=true`）
 
 **为什么必须分两个 JVM**：与 `actor-virtual` 完全相同 —— `TypePermitGateTest` 守"观测关着时热路径不写原子量"，
@@ -147,7 +147,7 @@ javadoc 里"会长期占用窗口与**工作线程**"（虚拟线程版是"与 *
 
 **本模块独有的三条守卫**：
 - `ActorParityWithVirtualTest`（3 条）：与 `actor-virtual` 的差异清单（见 §三）—— 这是"两份实现不许悄悄分叉"的唯一机制；
-- `ActorPublicApiSurfaceTest`（4 条）：公开面冻结（29 个 public 顶层类型）、`module-info` 只导出
+- `ActorPublicApiSurfaceTest`（4 条）：公开面冻结（31 个 public 顶层类型）、`module-info` 只导出
   `com.zyd.game.actor.pool`、导出包的公开成员不得出现 `internal` 类型；
 - `internal/ActorThreadPoolExecutionTest`（5 条）：池大小封顶窗口、CallerRunsPolicy 下不饿死其它 actor、
   `sharedWorkerPoolSize` / `sharedWorkerQueueCapacity` 的校验。
@@ -216,7 +216,7 @@ javadoc 里"会长期占用窗口与**工作线程**"（虚拟线程版是"与 *
 这与本模块既有约定一致 —— 带着"以为配了其实没生效"的配置启动，排查成本远高于启动失败。
 唯一的例外仍是 `lifecycle` 写了不认识的枚举名（回退 + WARN）：
 那至少还有一条痕迹，而属性名写错连痕迹都没有。
-另外，`<Type name cap>` 若没有对应已登记类型，同样在启动校验（`TypeRegistry.requireConfiguredTypesRegistered`）
+另外，`<Type name cap>` 若没有对应已登记类型，同样在启动校验（`ActorRuntimeControl.requireConfiguredTypesRegistered`）
 **直接失败**（2026-12-10 起不再只靠登记期 near-miss WARN，旧 `TypePermitNearMissWarnTest` 已删除）。
 
 **守卫**：`ActorRuntimeConfigUnknownKeyTest`（**13 条**）：与虚拟线程版的 **11 条逐条对应**

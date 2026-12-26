@@ -147,8 +147,8 @@ public class TypePermitReporterTest {
 
         int peak = gate.peakInFlight();
         assertTrue("3 条消息真跑过之后，闸门必须记下峰值 >= 1；实测=" + peak, peak >= 1);
-        assertTrue("峰值不得越过额度（不变量）: peak=" + peak + ", permit=" + gate.maxConcurrentTasks(),
-                peak <= gate.maxConcurrentTasks());
+        assertTrue("峰值不得越过额度（不变量）: peak=" + peak + ", permit=" + gate.cap(),
+                peak <= gate.cap());
         int cleared = gate.peakAndReset();
         assertEquals("peakAndReset 必须返回清零前的峰值（读+清是一次原子操作）", peak, cleared);
         assertEquals("清零后再次读取必须为 0（区间语义）", 0, gate.peakInFlight());

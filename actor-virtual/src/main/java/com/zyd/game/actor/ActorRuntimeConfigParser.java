@@ -61,7 +61,8 @@ final class ActorRuntimeConfigParser {
     /**
      * 启用「候选名以它结尾」这条包含判据的最短键名长度。
      * <p>
-     * 取 8 的理由：{@code maxConcurrentTasks} 这类长名要能命中包含判据，
+     * 取 8 的理由：{@code maxMessagesPerSchedule} 这类长名要能命中包含判据（旧长名
+ *       {@code maxConcurrentTasks} 亦覆盖），
      * 而 {@code name}（4）/ {@code size}（4）这类短碎片不该因为「恰好是某个长名的后缀」而乱提示。
      */
     private static final int MIN_SUFFIX_SUGGESTION_LENGTH = 8;

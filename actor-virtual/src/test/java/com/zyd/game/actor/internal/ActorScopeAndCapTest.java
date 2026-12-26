@@ -244,7 +244,7 @@ public class ActorScopeAndCapTest {
         registry.registerType("b", ActorLane.NORMAL, id -> com.zyd.game.actor.ActorMailboxConfig.DEFAULT,
                 key -> null, EntryB.class, (type, lane) -> { });
         TypePermitGate first = registry.typePermit("a", 6, windows);
-        assertEquals(6, first.maxConcurrentTasks());
+        assertEquals(6, first.cap());
         boolean rejected = false;
         try {
             registry.typePermit("b", 6, windows);

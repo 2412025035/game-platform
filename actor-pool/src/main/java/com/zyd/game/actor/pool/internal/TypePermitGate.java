@@ -28,7 +28,7 @@ import java.util.function.IntBinaryOperator;
  * 之间若有其它线程 release，算出来的 {@code inUse} 会偏小 —— 对"估计需要多大额度"这个用途，
  * 偏小是可接受的（它只会让我们保守，不会让我们高估容量）。
  * <p>
- * <b>不变量</b>：{@code 0 <= peakInFlight() <= maxConcurrentTasks()}。
+ * <b>不变量</b>：{@code 0 <= peakInFlight() <= cap()}。
  * 由 {@code Semaphore} 的许可总数保证 —— 峰值只在 {@code tryAcquire()} 成功后按
  * {@code max - availablePermits()} 计算，而 {@code availablePermits()} 永远 {@code >= 0}。
  */
@@ -42,7 +42,7 @@ public final class TypePermitGate {
      * 允许读到"扩容前"的旧值：那只影响一次 {@code inFlight} 的算法基准，
      * 而 {@link #expandTo(int)} 先放许可再改字段，两者都改完之后才稳定。
      */
-    private volatile int maxConcurrentTasks;
+    private volatile int cap;
     /**
      * 自动扩容策略。默认 {@link ActorPermitExpansionPolicy#none()}（不扩容）。
      * <p>
@@ -105,17 +105,17 @@ public final class TypePermitGate {
      */
     private final AtomicInteger waiterCount = new AtomicInteger();
 
-    public TypePermitGate(int maxConcurrentTasks) {
-        this(maxConcurrentTasks, ActorPermitExpansionPolicy.none());
+    public TypePermitGate(int cap) {
+        this(cap, ActorPermitExpansionPolicy.none());
     }
 
     /**
-     * @param maxConcurrentTasks 初始额度（{@code >= 1}）
+     * @param cap 初始额度（{@code >= 1}）
      * @param expansionPolicy    自动扩容策略；{@code null} 视为 {@link ActorPermitExpansionPolicy#none()}
      */
-    public TypePermitGate(int maxConcurrentTasks, ActorPermitExpansionPolicy expansionPolicy) {
-        this.maxConcurrentTasks = maxConcurrentTasks;
-        this.semaphore = new Semaphore(maxConcurrentTasks);
+    public TypePermitGate(int cap, ActorPermitExpansionPolicy expansionPolicy) {
+        this.cap = cap;
+        this.semaphore = new Semaphore(cap);
         this.expansionPolicy = expansionPolicy == null ? ActorPermitExpansionPolicy.none() : expansionPolicy;
     }
 
@@ -136,12 +136,12 @@ public final class TypePermitGate {
      * @return 真的扩了返回 {@code true}；{@code newPermit <= 当前值} 时返回 {@code false}（幂等）
      */
     boolean expandTo(int newPermit) {
-        int current = maxConcurrentTasks;
+        int current = cap;
         if (newPermit <= current) {
             return false;
         }
         semaphore.release(newPermit - current);
-        this.maxConcurrentTasks = newPermit;
+        this.cap = newPermit;
         return true;
     }
 
@@ -259,7 +259,7 @@ public final class TypePermitGate {
         if (ActorObservation.ENABLED) {
             // 我只有拿到许可后才算 inUse：失败路径上 availablePermits()==0，拿它算会得出错的在管数。
             // 算出来的 inUse 恰好等于 max，会把峰值虚高到额度上限，让报告显示"额度一直占满"。
-            int inUse = maxConcurrentTasks - semaphore.availablePermits();
+            int inUse = cap - semaphore.availablePermits();
             peakInFlight.accumulateAndGet(inUse, PEAK_MAX);
         }
     }
@@ -268,7 +268,7 @@ public final class TypePermitGate {
      * 当前在管数（瞬时值）。我明确它只供日志与测试：用它判额度够不够会被采样骗到。
      */
     public int inFlight() {
-        return maxConcurrentTasks - semaphore.availablePermits();
+        return cap - semaphore.availablePermits();
     }
 
     /**
@@ -299,7 +299,7 @@ public final class TypePermitGate {
     /**
      * 生效额度。我按配置值原样返回，不做二次收敛。
      */
-    public int maxConcurrentTasks() {
-        return maxConcurrentTasks;
+    public int cap() {
+        return cap;
     }
 }

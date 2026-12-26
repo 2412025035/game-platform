@@ -117,7 +117,7 @@ public abstract class ActorTypeEntry {
                     actorType, resolution.cap(), resolution.source(), this::modulePermitExpansionPolicy);
             ActorLog.defaultLog.info(
                     "<ActorTypeEntry> type cap ready, actorType={}, lane={}, cap={}, source={}",
-                    actorType, this.lane, typePermit.maxConcurrentTasks(), resolution.source());
+                    actorType, this.lane, typePermit.cap(), resolution.source());
         } else {
             // 代码与配置都未声明 cap：共享 lane 窗口，提交路径零额外开销。
             this.typePermit = null;
