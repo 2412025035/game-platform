@@ -3,6 +3,7 @@ package com.zyd.game.loginserver.api;
 import com.zyd.game.loginserver.LoginProperties;
 import com.zyd.game.loginserver.account.AccountService;
 import com.zyd.game.loginserver.audit.AuditLog;
+import com.zyd.game.loginserver.audit.GroupMetrics;
 import com.zyd.game.loginserver.channel.PassthroughChannelVerifier;
 import com.zyd.game.loginserver.config.JacksonConfig;
 import com.zyd.game.loginserver.location.SessionLocationWriter;
@@ -160,6 +161,18 @@ class LoginControllerTest {
                         com.zyd.game.loginserver.trust.TrustStateService trust,
                         com.zyd.game.loginserver.zone.CanaryRouter canary,
                         com.zyd.game.loginserver.zone.PackageVisibility packageVisibility) {
+        return mvc(accounts, config, directory, challenge, shared, trust, canary, packageVisibility,
+                new GroupMetrics());
+    }
+
+    private MockMvc mvc(AccountService accounts, LoginProperties config,
+                        com.zyd.game.loginserver.zone.ZoneDirectory directory,
+                        com.zyd.game.loginserver.challenge.ChallengeService challenge,
+                        com.zyd.game.loginserver.ratelimit.RateLimitService shared,
+                        com.zyd.game.loginserver.trust.TrustStateService trust,
+                        com.zyd.game.loginserver.zone.CanaryRouter canary,
+                        com.zyd.game.loginserver.zone.PackageVisibility packageVisibility,
+                        GroupMetrics groupMetrics) {
         LoginController controller = new LoginController(new PassthroughChannelVerifier(), accounts,
                 directory, new RedisSessionStore(redis, tokens, clock, 3600),
                 loginTickets, idCardTickets, new SessionLocationWriter(redis), config,
@@ -168,10 +181,10 @@ class LoginControllerTest {
                 new com.zyd.game.loginserver.device.DeviceProfileRecorder(
                         new com.zyd.game.loginserver.device.DeviceFingerprintService(),
                         new com.zyd.game.loginserver.device.RedisDeviceRegistry(redis)),
-                null, challenge, trust, null, null, null, canary, packageVisibility);
+                null, challenge, trust, null, null, null, canary, packageVisibility, groupMetrics);
         com.zyd.game.loginserver.env.LoginEnvironment environment =
                 new com.zyd.game.loginserver.env.LoginEnvironment(1, config, redis, directory,
-                        packageVisibility, controller, null, null);
+                        packageVisibility, controller, null, null, null);
         LoginGatewayController gateway = new LoginGatewayController(
                 new com.zyd.game.loginserver.env.LoginEnvironmentRegistry(List.of(environment)));
         tools.jackson.databind.json.JsonMapper.Builder jsonBuilder =
@@ -533,6 +546,50 @@ class LoginControllerTest {
         defaultMvc.perform(post("/login/1/choose").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"packageId\":\"1\",\"loginTicket\":\"" + ticket + "\",\"zoneId\":2}"))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void groupMetricsCountZonesAndChooseRejectionsByGroup() throws Exception {
+        String ticket = loginTicket();
+        LoginProperties.Canary canary = new LoginProperties.Canary(true, java.util.Map.of("canary-a", 100),
+                java.util.Map.of(), "canary:", java.util.Map.of());
+        LoginProperties.Zone common = new LoginProperties.Zone(1, 11, "s1", "10.0.0.1:7001", true, null);
+        LoginProperties.Zone hiddenForA = new LoginProperties.Zone(2, 22, "s2", "10.0.0.2:7002", true, null,
+                "canary:canary-b");
+        LoginProperties configured = new LoginProperties(properties.session(), properties.redis(),
+                List.of(common, hiddenForA), properties.account(), properties.resource(), properties.rateLimit(),
+                properties.channel(), properties.ipRisk(), properties.challenge(), properties.trust(),
+                properties.product(), properties.mobile(), canary, LoginProperties.PackageState.DEFAULT,
+                LoginProperties.Risk.DEFAULT, List.of());
+        GroupMetrics metrics = new GroupMetrics();
+        MockMvc mvc = mvc(accountService, configured, new ConfiguredZoneDirectory(configured.zones()),
+                null, null, null,
+                new com.zyd.game.loginserver.zone.CanaryRouter(canary),
+                com.zyd.game.loginserver.zone.PackageVisibility.disabled(1), metrics);
+
+        mvc.perform(post("/login/1/zones").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"packageId\":\"1\",\"loginTicket\":\"" + ticket + "\",\"clientVersion\":\"1.0.0\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.canaryGroup").value("canary-a"));
+        mvc.perform(post("/login/1/choose").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"packageId\":\"1\",\"loginTicket\":\"" + ticket + "\",\"zoneId\":1}"))
+                .andExpect(status().isOk());
+        // 选被灰度隐藏的区服：拒绝必须记到 canary-a 的 ZONE_CANARY_HIDDEN
+        mvc.perform(post("/login/1/choose").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"packageId\":\"1\",\"loginTicket\":\"" + ticket + "\",\"zoneId\":2}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.reason").value("ZONE_CANARY_HIDDEN"));
+
+        GroupMetrics.Snapshot snapshot = metrics.snapshot();
+        GroupMetrics.LoginGroupMetrics group = snapshot.loginGroups().stream()
+                .filter(row -> row.canaryGroup().equals("canary-a")).findFirst().orElseThrow();
+        assertEquals(1L, group.zoneListTotal());
+        assertEquals(0L, group.zoneListFailed());
+        assertEquals(2L, group.chooseTotal());
+        assertEquals(1L, group.chooseOk());
+        assertEquals(1L, group.chooseRejected());
+        assertEquals(0L, group.chooseFailed());
+        assertEquals(1L, group.rejectedReasons().get("ZONE_CANARY_HIDDEN"));
     }
 
     @Test

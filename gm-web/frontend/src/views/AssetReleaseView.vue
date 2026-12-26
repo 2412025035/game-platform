@@ -19,8 +19,8 @@ const busy = ref(false);
 const form = reactive({ appId: "", fromGroup: "", toGroup: "", force: false, reason: "" });
 
 const appIds = computed(() => {
-  const apps = Object.keys(matrix.value?.apps || {});
-  return matrix.value?.shell ? ["shell", ...apps] : apps;
+  // 外壳清单不分组（只有一个 manifest.json），不能提升；只列各应用。
+  return Object.keys(matrix.value?.apps || {});
 });
 
 const groupOptions = computed(() => {
@@ -142,7 +142,7 @@ onMounted(load);
       </el-select>
       <el-input v-model="form.reason" :placeholder="t('assetRelease.reason')" style="width: 240px" />
       <el-checkbox v-model="form.force">{{ t("assetRelease.force") }}</el-checkbox>
-      <el-button type="primary" :loading="busy" :disabled="form.appId === 'shell'" @click="promote">
+      <el-button type="primary" :loading="busy" @click="promote">
         {{ t("assetRelease.submit") }}
       </el-button>
     </div>

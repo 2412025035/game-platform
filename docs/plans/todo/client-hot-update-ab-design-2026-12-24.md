@@ -1,7 +1,7 @@
 # 客户端资源热更：方案 A / B 对比与迁移设计
 
 > 日期：2026-12-24。
-> 状态：**设计与评审文档，未实施**。
+> 状态：**方案 A 已按 A0–A6 实施**（2026-12-26，详见 `a0-a6-client-loading-design-2026-12-24.md` §9）；方案 B 为多游戏目标形态，未启动。
 > 前置：`docs/plans/todo/client-asset-hot-update-plan-2026-12-22.md`（R0–R4 已落地）、`docs/plans/todo/canary-release-scope-and-upgrade-plan-2026-12-24.md`（灰度范围 W1）。
 > 配套：B 管游戏之间的独立发布，单个游戏内部的细粒度灰度见 `docs/plans/todo/in-game-canary-layering-design-2026-12-24.md`。
 

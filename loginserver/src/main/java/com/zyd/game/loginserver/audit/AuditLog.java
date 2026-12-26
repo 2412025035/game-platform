@@ -45,22 +45,39 @@ public final class AuditLog {
     }
 
     public void chooseSucceeded(String client, long accountId, long userId, int zoneId) {
-        LOG.info("env={} action=login.choose client={} accountId={} userId={} zoneId={} outcome=ok",
-                envId, client, accountId, userId, zoneId);
+        chooseSucceeded(client, accountId, userId, zoneId, null);
+    }
+
+    public void chooseSucceeded(String client, long accountId, long userId, int zoneId, String group) {
+        LOG.info("env={} action=login.choose client={} accountId={} userId={} zoneId={} outcome=ok group={}",
+                envId, client, accountId, userId, zoneId, groupOr(group));
     }
 
     public void chooseRejected(String client, long accountId, int zoneId, String reason) {
-        LOG.info("env={} action=login.choose client={} accountId={} zoneId={} outcome=rejected reason={}",
-                envId, client, accountId, zoneId, reason);
+        chooseRejected(client, accountId, zoneId, reason, null);
+    }
+
+    public void chooseRejected(String client, long accountId, int zoneId, String reason, String group) {
+        LOG.info("env={} action=login.choose client={} accountId={} zoneId={} outcome=rejected reason={} group={}",
+                envId, client, accountId, zoneId, reason, groupOr(group));
     }
 
     public void chooseFailed(String client, long accountId, int zoneId, String reason) {
-        LOG.warn("env={} action=login.choose client={} accountId={} zoneId={} outcome=failed reason={}",
-                envId, client, accountId, zoneId, reason);
+        chooseFailed(client, accountId, zoneId, reason, null);
+    }
+
+    public void chooseFailed(String client, long accountId, int zoneId, String reason, String group) {
+        LOG.warn("env={} action=login.choose client={} accountId={} zoneId={} outcome=failed reason={} group={}",
+                envId, client, accountId, zoneId, reason, groupOr(group));
     }
 
     public void zoneListFailed(String client, String reason) {
-        LOG.warn("env={} action=login.zones client={} outcome=failed reason={}", envId, client, reason);
+        zoneListFailed(client, reason, null);
+    }
+
+    public void zoneListFailed(String client, String reason, String group) {
+        LOG.warn("env={} action=login.zones client={} outcome=failed reason={} group={}",
+                envId, client, reason, groupOr(group));
     }
 
     public void zoneLastLoginFailed(String client, long accountId, String reason) {
@@ -178,7 +195,16 @@ public final class AuditLog {
      * 包体规则拒绝选服（{@code ZONE_PACKAGE_DENIED}）。只记包 id 与区服 id。
      */
     public void packageDenied(String client, long accountId, int zoneId, String packageId) {
-        LOG.info("env={} action=login.choose client={} accountId={} zoneId={} packageId={} outcome=rejected reason=ZONE_PACKAGE_DENIED",
-                envId, client, accountId, zoneId, packageId);
+        packageDenied(client, accountId, zoneId, packageId, null);
+    }
+
+    public void packageDenied(String client, long accountId, int zoneId, String packageId, String group) {
+        LOG.info("env={} action=login.choose client={} accountId={} zoneId={} packageId={} outcome=rejected reason=ZONE_PACKAGE_DENIED group={}",
+                envId, client, accountId, zoneId, packageId, groupOr(group));
+    }
+
+    /** 组名缺失时回落到 default，保证既有字段与字段顺序不变（新字段只追加在行尾）。 */
+    private static String groupOr(String group) {
+        return group == null || group.isBlank() ? "default" : group.trim();
     }
 }

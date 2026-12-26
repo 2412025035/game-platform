@@ -1,7 +1,7 @@
 # A0–A6 施工设计：客户端加载链路（让 W1 真正生效）
 
 > 日期：2026-12-24。
-> 状态：**施工设计，待评审；未实施**。
+> 状态：**A0–A6 已实施**（2026-12-26），实施记录见 §9。
 > 总纲：`docs/plans/todo/canary-release-master-plan-2026-12-24.md` §5、§8。
 > 方案对比：`docs/plans/todo/client-hot-update-ab-design-2026-12-24.md`（方案 A 起步、B 为目标形态）。
 > 前置事实：`client/src/hotupdate/*`、`client/dist/index.html`、`scripts/gen-hotupdate.mjs`、`gm/.../asset/AssetReleaseStore.java`。
@@ -125,3 +125,17 @@ boot.js
 - 断网可用、坏包 3 次回退真加载旧入口、两组拿不同清单、GM 组指针切回即生效；
 - `client` 全部 vitest + `vue-tsc` + `vite build` 通过，`gm` 全量测试通过；
 - M2 的 `minClientAsset` 可在 A6 验收后安全启用。
+
+## 9. 实施记录（2026-12-26）
+
+| 项 | 落地内容 | 证据 |
+|---|---|---|
+| A0 | 固定引导层 `client/boot/index.html`、`boot.ts`、`sw.ts` 独立构建为 `boot-dist/{index.html,boot.js,sw.js}`；`vite.config.ts` 构建期 `base: './'`；`gen-hotupdate.mjs` 增 `--boot`、`--groups`、`entry` 标记与可选 `--logical-map`；`npm run release` 生成 `h5-dist` 根引导层 + `builds/<shellBuildId>` + `apps/doudizhu/g/{default,canary-a,canary-b}/manifest.json` | `npm run release` 成功；`h5-dist` 含固定引导层与三组清单 |
+| A1 | `client/src/hotupdate/swCore.ts`：按 URL 内 buildId 选桶、命中缓存直出、未命中下载 + SRI 校验后写桶（无元数据只透传）、篡改 502、导航回固定引导页（离线回缓存副本）；`boot/sw.ts` 接线 `skipWaiting`/`clients.claim`/`SET_ACTIVE` 状态持久化到 `h5-meta` | `client/test/sw.test.ts` 8 条；浏览器实测 SW `active/activated`、scope `/h5/` |
+| A2 | `bootGuard.ts` 按指针键分桶 `h5.boot.shell` / `h5.boot.<appId>`；`loader.ts` 超时 2s + 有限指数退避重试（4xx 不重试）、缓存写入带 `Content-Type`（修复刷新后模块脚本 MIME 被拒导致白屏）、更新后 `prune` 保留当前 + 上一代（保留 `h5-meta`）；`boot.ts` 先回退/登记/按指针加载，`main.ts` 挂载后后台更新 | `bootGuard.test.ts` 8 条、`hotupdate.test.ts` 27 条；浏览器刷新后大厅正常渲染 |
+| A3 | `client/src/sdk/loginGateway.ts` 对接 `/login/{envId}/zones`，登录成功回包后后台同步 `canaryGroup` 到 `prefs`；`LoginProperties` 组名正则放宽为 `[A-Za-z0-9_.-]{1,32}` 与客户端/GM 对齐 | `bootstrap.test.ts` 6 条（含覆盖优先/非法组名回 default）；`CanaryRouterTest` 增组名口径用例通过 |
+| A4 | `AssetReleaseStore.promote` 拒绝 shell 提升、重写目标清单 `group` 字段且保留 `files/integrity`；`GmSecurityConfig` 显式收口 POST `/api/gm/asset-release/promote` 为 `GM_OPERATOR`；`updateApp` 校验 `manifest.group`；`AssetReleaseView` 不再把 shell 列入可提升应用 | `AssetReleaseStoreTest` 增 2 条、`GmApplicationTest` 增角色授权用例通过；gm-web 构建通过 |
+| A5 | 清单支持 `entry` 字段；`assets.ts` 增 `entryPathOf/entryUrlOf/logicalUrlOf/buildRootOf`；`runtime.ts` 登记当前 app 清单并提供 `resolveLogicalAssetUrl/resolveEntryUrl`，`bootstrap.ts` 暴露 `resolveLogicalAsset/resolveAppEntry` | `hotupdate.test.ts` 覆盖 logical/entry 解析与清单登记 |
+| A6 | 浏览器真机链路演练：首次访问引导页 → 加载归档入口 → 后台更新写入 `h5.shell.buildId` / `h5.app.buildId.doudizhu` → 刷新后经 SW 缓存正常渲染；回滚/坏包由 `bootGuard`、SW 旧桶服务与 GM 组提升用例覆盖 | 见本轮浏览器验证与测试记录 |
+
+**遗留 / 待办**：客户端指标上报服务端（S1）、部署脚本为引导层输出 `no-cache` 响应头、M2 `minClientAsset` 联动可在本轮 A6 后启用。

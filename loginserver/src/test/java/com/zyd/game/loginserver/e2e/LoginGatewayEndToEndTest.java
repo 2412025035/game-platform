@@ -136,12 +136,12 @@ class LoginGatewayEndToEndTest {
                 new RedisSessionStore(redis, tokens, clock, 3600),
                 loginTicketStore, idCardTicketStore,
                 new SessionLocationWriter(redis), properties, rateLimiter, auditLog, null, null, null,
-                null, null, null, null, null, packageVisibility);
+                null, null, null, null, null, packageVisibility, null);
         AuthIdCardController idCardController = new AuthIdCardController(idCardTicketStore, accountService,
                 rateLimiter, auditLog, properties);
         com.zyd.game.loginserver.env.LoginEnvironment environment =
                 new com.zyd.game.loginserver.env.LoginEnvironment(1, properties, redis, directory,
-                        packageVisibility, loginController, idCardController, null);
+                        packageVisibility, loginController, idCardController, null, null);
         LoginGatewayController gateway = new LoginGatewayController(
                 new com.zyd.game.loginserver.env.LoginEnvironmentRegistry(java.util.List.of(environment)));
         loginMvc = MockMvcBuilders.standaloneSetup(gateway).build();

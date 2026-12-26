@@ -19,6 +19,7 @@ import PermitsView from "./views/PermitsView.vue";
 import WarZoneView from "./views/WarZoneView.vue";
 import RiskView from "./views/RiskView.vue";
 import AssetReleaseView from "./views/AssetReleaseView.vue";
+import CanaryDashboardView from "./views/CanaryDashboardView.vue";
 import { elementLocale, locale, localeOptions, setLocale, t } from "./i18n.js";
 
 const active = ref("info");
@@ -45,6 +46,7 @@ const views = {
   warzone: WarZoneView,
   risk: RiskView,
   assetRelease: AssetReleaseView,
+  canaryDashboard: CanaryDashboardView,
 };
 
 const titleKeys = {
@@ -61,14 +63,18 @@ const titleKeys = {
   warzone: "nav.warzone",
   risk: "nav.risk",
   assetRelease: "nav.assetRelease",
+  canaryDashboard: "nav.canaryDashboard",
 };
 
 const current = computed(() => views[active.value]);
 const title = computed(() => t(titleKeys[active.value]));
 const canOperateItems = computed(() => Boolean(info.value?.roles?.includes("ROLE_GM_OPERATOR")));
-const currentProps = computed(() => active.value === "grant"
-  ? { canOperate: canOperateItems.value }
-  : {});
+const currentProps = computed(() => {
+  if (active.value === "grant" || active.value === "canaryDashboard") {
+    return { canOperate: canOperateItems.value };
+  }
+  return {};
+});
 
 // 刷新后没有内存登录态：靠服务端会话再探一次。401 时 api.js 会广播 gm:unauthorized，
 // 界面保持登录页；成功则直接进入。
@@ -182,6 +188,7 @@ onBeforeUnmount(() => {
           <el-menu-item index="warzone">{{ t("nav.warzone") }}</el-menu-item>
           <el-menu-item index="risk">{{ t("nav.risk") }}</el-menu-item>
           <el-menu-item index="assetRelease">{{ t("nav.assetRelease") }}</el-menu-item>
+          <el-menu-item index="canaryDashboard">{{ t("nav.canaryDashboard") }}</el-menu-item>
         </el-menu>
         <div class="foot">
           <div v-if="info">{{ info.name }} {{ info.version }}</div>

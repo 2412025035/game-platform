@@ -19,5 +19,5 @@
     "jsx": "preserve",
     "noEmit": true
   },
-  "include": ["src/**/*.ts", "src/**/*.vue", "test/**/*.ts", "vite.config.ts"]
+  "include": ["src/**/*.ts", "src/**/*.vue", "boot/**/*.ts", "test/**/*.ts", "vite.config.ts"]
 }

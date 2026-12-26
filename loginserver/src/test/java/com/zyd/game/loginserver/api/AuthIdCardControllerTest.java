@@ -53,7 +53,7 @@ class AuthIdCardControllerTest {
         com.zyd.game.loginserver.env.LoginEnvironment environment =
                 new com.zyd.game.loginserver.env.LoginEnvironment(1, properties, redis,
                         new com.zyd.game.loginserver.zone.ConfiguredZoneDirectory(java.util.List.of()),
-                        packageVisibility, null, controller, null);
+                        packageVisibility, null, controller, null, null);
         LoginGatewayController gateway = new LoginGatewayController(
                 new com.zyd.game.loginserver.env.LoginEnvironmentRegistry(java.util.List.of(environment)));
         return MockMvcBuilders.standaloneSetup(gateway)

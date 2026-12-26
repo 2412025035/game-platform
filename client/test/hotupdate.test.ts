@@ -2,17 +2,27 @@ import { createHash } from 'node:crypto';
 
 import { describe, expect, it } from 'vitest';
 
-import { logicalMapOf, resolveAsset } from '../src/hotupdate/assets';
+import { entryPathOf, entryUrlOf, logicalMapOf, logicalUrlOf, resolveAsset } from '../src/hotupdate/assets';
 import { DEFAULT_GROUP, manifestUrl, normalizeGroup, resolveGroup, shellManifestUrl } from '../src/hotupdate/groups';
-import { parseIntegrity, verifyIntegrity } from '../src/hotupdate/integrity';
+import { fetchVerified, parseIntegrity, verifyIntegrity } from '../src/hotupdate/integrity';
 import {
+  contentTypeOf,
+  keepBuckets,
   memoryAssets,
   memoryPointer,
+  peekShellManifest,
   updateApp,
   updateShell,
   type LoaderEnv,
 } from '../src/hotupdate/loader';
 import { parseAppManifest, parseShellManifest, shellSatisfies } from '../src/hotupdate/manifest';
+import {
+  activeAppManifest,
+  checkForUpdates,
+  clearActiveManifests,
+  resolveEntryUrl,
+  resolveLogicalAssetUrl,
+} from '../src/hotupdate/runtime';
 
 function sri(bytes: Buffer): string {
   return `sha256-${createHash('sha256').update(bytes).digest('base64')}`;
@@ -122,7 +132,15 @@ describe('integrity：完整性校验', () => {
 describe('loader：更新事务（原子切换 / 一致不下载 / 失败保留旧版）', () => {
   function env(routes: Record<string, { body: Buffer | string; status?: number }>): LoaderEnv & { calls: string[] } {
     const { impl, calls } = fakeFetch(routes);
-    return { baseUrl: '/h5/', fetchImpl: impl, pointer: memoryPointer(), cache: memoryAssets(), calls };
+    return {
+      baseUrl: '/h5/',
+      fetchImpl: impl,
+      pointer: memoryPointer(),
+      cache: memoryAssets(),
+      calls,
+      retryDelayMs: 0,
+      sleep: async () => undefined,
+    };
   }
 
   const shellManifest = {
@@ -201,5 +219,201 @@ describe('loader：更新事务（原子切换 / 一致不下载 / 失败保留�
       '/h5/apps/doudizhu/builds/b-ddz-1/assets/bg.png',
     );
     expect(() => resolveAsset(map, 'table/missing', '/h5/', 'x')).toThrow(/未知资源/);
+  });
+
+  it('app 清单 group 与请求组不一致时拒绝（不把串组清单当目标组用）', async () => {
+    const appManifest = {
+      schema: 2,
+      appId: 'doudizhu',
+      buildId: 'b-ddz-1',
+      group: 'canary-a',
+      files: [{ path: 'a.js', integrity: sri(JS) }],
+    };
+    const e = env({ '/h5/apps/doudizhu/g/default/manifest.json': { body: JSON.stringify(appManifest) } });
+    await expect(updateApp('doudizhu', 'default', e)).rejects.toThrow(/group 不匹配/);
+  });
+
+  it('清单请求：5xx 有限重试后成功；4xx 不重试', async () => {
+    let attempts = 0;
+    const flakyFetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === '/h5/manifest.json') {
+        attempts++;
+        if (attempts < 3) {
+          return new Response('busy', { status: 503 });
+        }
+        return new Response(JSON.stringify(shellManifest));
+      }
+      if (url === '/h5/builds/b-shell-1/index.html') {
+        return new Response(new Uint8Array(JS));
+      }
+      return new Response('not found', { status: 404 });
+    }) as typeof fetch;
+    const e: LoaderEnv = {
+      baseUrl: '/h5/',
+      fetchImpl: flakyFetch,
+      pointer: memoryPointer(),
+      cache: memoryAssets(),
+      retries: 2,
+      retryDelayMs: 0,
+      sleep: async () => undefined,
+    };
+    const result = await updateShell(e);
+    expect(result.updated).toBe(true);
+    expect(attempts).toBe(3);
+
+    let notFoundCalls = 0;
+    const missingFetch = (async () => {
+      notFoundCalls++;
+      return new Response('not found', { status: 404 });
+    }) as typeof fetch;
+    await expect(updateShell({ ...e, fetchImpl: missingFetch })).rejects.toThrow(/404/);
+    expect(notFoundCalls).toBe(1);
+  });
+
+  it('半包 / 哈希不匹配：丢弃重下，连续失败后放弃本次更新', async () => {
+    let calls = 0;
+    const halfPackFetch = (async () => {
+      calls++;
+      return new Response(calls === 1 ? 'tampered' : new Uint8Array(JS));
+    }) as typeof fetch;
+    const bytes = await fetchVerified('/h5/x', sri(JS), halfPackFetch, {
+      retries: 1,
+      retryDelayMs: 0,
+      sleep: async () => undefined,
+    });
+    expect(Buffer.from(bytes).toString()).toBe(JS.toString());
+    expect(calls).toBe(2);
+
+    const alwaysBad = (async () => new Response('tampered')) as typeof fetch;
+    await expect(
+      fetchVerified('/h5/x', sri(JS), alwaysBad, { retries: 2, retryDelayMs: 0, sleep: async () => undefined }),
+    ).rejects.toThrow(/完整性/);
+  });
+
+  it('首次启动可只读清单拿到 shellBuildId，不下载业务文件', async () => {
+    const { impl, calls } = fakeFetch({
+      '/h5/manifest.json': { body: JSON.stringify(shellManifest) },
+    });
+    const manifest = await peekShellManifest('/h5/', { fetchImpl: impl, retryDelayMs: 0, sleep: async () => undefined });
+    expect(manifest.shellBuildId).toBe('b-shell-1');
+    expect(calls).toEqual(['/h5/manifest.json']);
+  });
+});
+
+describe('loader：缓存裁剪保留当前 + 上一代', () => {
+  it('keepBuckets 收集外壳与各 app 的当前/上一代', () => {
+    const pointer = memoryPointer();
+    pointer.set('h5.shell.buildId', 'b-shell-2');
+    pointer.set('h5.shell.previous', 'b-shell-1');
+    pointer.set('h5.app.buildId.doudizhu', 'b-ddz-2');
+    pointer.set('h5.app.previous.doudizhu', 'b-ddz-1');
+    expect(keepBuckets(['doudizhu'], pointer).sort()).toEqual(
+      ['b-ddz-1', 'b-ddz-2', 'b-shell-1', 'b-shell-2'].sort(),
+    );
+  });
+
+  it('updateShell 切换后旧桶仍在（回滚落点），运行时裁剪只删更老的桶', async () => {
+    const pointer = memoryPointer();
+    pointer.set('h5.shell.buildId', 'b-shell-0');
+    pointer.set('h5.shell.previous', 'b-shell-00');
+    const cache = memoryAssets();
+    await cache.put('b-shell-00', 'index.html', new ArrayBuffer(1));
+    await cache.put('b-shell-0', 'index.html', new ArrayBuffer(1));
+    await cache.put('b-shell-ancient', 'index.html', new ArrayBuffer(1));
+    const shellManifest = {
+      schema: 2,
+      shellBuildId: 'b-shell-1',
+      apps: ['doudizhu'],
+      files: [{ path: 'index.html', integrity: sri(JS) }],
+    };
+    const { impl } = fakeFetch({
+      '/h5/manifest.json': { body: JSON.stringify(shellManifest) },
+      '/h5/builds/b-shell-1/index.html': { body: JS },
+    });
+    const env: LoaderEnv = {
+      baseUrl: '/h5/',
+      fetchImpl: impl,
+      pointer,
+      cache,
+      retryDelayMs: 0,
+      sleep: async () => undefined,
+    };
+    await updateShell(env);
+    // 指针：当前 b-shell-1，上一个 b-shell-0
+    expect(pointer.get('h5.shell.buildId')).toBe('b-shell-1');
+    expect(pointer.get('h5.shell.previous')).toBe('b-shell-0');
+    await cache.prune(keepBuckets(['doudizhu'], pointer));
+    expect(await cache.has('b-shell-1', 'index.html')).toBe(true);
+    expect(await cache.has('b-shell-0', 'index.html')).toBe(true);
+    expect(await cache.has('b-shell-00', 'index.html')).toBe(false);
+    expect(await cache.has('b-shell-ancient', 'index.html')).toBe(false);
+  });
+});
+
+describe('loader：缓存响应类型', () => {
+  it('按扩展名给出 Content-Type（module script 被 text/plain 服务会被浏览器拒绝执行）', () => {
+    expect(contentTypeOf('index.html')).toBe('text/html; charset=utf-8');
+    expect(contentTypeOf('assets/index-abc.js')).toBe('text/javascript; charset=utf-8');
+    expect(contentTypeOf('assets/index-abc.css')).toBe('text/css; charset=utf-8');
+    expect(contentTypeOf('assets/bg.PNG')).toBe('image/png');
+    expect(contentTypeOf('assets/data.json')).toBe('application/json; charset=utf-8');
+  });
+});
+
+describe('runtime：逻辑名与入口映射（A5）与收尾（A2）', () => {
+  const JS = Buffer.from('console.log("app");');
+  const PNG = Buffer.from('fake-png-bytes');
+
+  it('更新后登记清单：logical 与 entry 可经运行时解析，不再孤立', async () => {
+    clearActiveManifests();
+    const shellManifest = {
+      schema: 2,
+      shellBuildId: 'b-shell-1',
+      apps: ['doudizhu'],
+      files: [{ path: 'index.html', entry: true, integrity: sri(JS) }],
+    };
+    const appManifest = {
+      schema: 2,
+      appId: 'doudizhu',
+      buildId: 'b-ddz-1',
+      group: 'default',
+      files: [
+        { path: 'index.html', entry: true, integrity: sri(JS) },
+        { path: 'assets/bg.png', logical: 'table/bg', integrity: sri(PNG), size: PNG.length },
+      ],
+    };
+    const { impl } = fakeFetch({
+      '/h5/manifest.json': { body: JSON.stringify(shellManifest) },
+      '/h5/builds/b-shell-1/index.html': { body: JS },
+      '/h5/apps/doudizhu/g/default/manifest.json': { body: JSON.stringify(appManifest) },
+      '/h5/apps/doudizhu/builds/b-ddz-1/index.html': { body: JS },
+      '/h5/apps/doudizhu/builds/b-ddz-1/assets/bg.png': { body: PNG },
+    });
+    const pointer = memoryPointer();
+    const cache = memoryAssets();
+    const env: LoaderEnv = {
+      baseUrl: '/h5/',
+      fetchImpl: impl,
+      pointer,
+      cache,
+      retryDelayMs: 0,
+      sleep: async () => undefined,
+    };
+    const outcome = await checkForUpdates(['doudizhu'], {}, { roomId: '' }, env);
+    expect(outcome.failures).toEqual({});
+    expect(outcome.pruned).toBe(true);
+    expect(activeAppManifest('doudizhu')?.buildId).toBe('b-ddz-1');
+    expect(resolveLogicalAssetUrl('doudizhu', 'table/bg', '/h5/')).toBe(
+      '/h5/apps/doudizhu/builds/b-ddz-1/assets/bg.png',
+    );
+    expect(resolveEntryUrl('doudizhu', '/h5/')).toBe('/h5/apps/doudizhu/builds/b-ddz-1/index.html');
+    expect(entryPathOf(parseAppManifest(appManifest))).toBe('index.html');
+    expect(entryUrlOf(parseAppManifest(appManifest), '/h5/')).toBe('/h5/apps/doudizhu/builds/b-ddz-1/index.html');
+    expect(logicalUrlOf(parseAppManifest(appManifest), 'table/bg', '/h5/')).toBe(
+      '/h5/apps/doudizhu/builds/b-ddz-1/assets/bg.png',
+    );
+    clearActiveManifests();
+    expect(() => resolveLogicalAssetUrl('doudizhu', 'table/bg', '/h5/')).toThrow(/尚未加载/);
   });
 });

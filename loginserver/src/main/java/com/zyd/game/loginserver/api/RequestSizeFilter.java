@@ -21,7 +21,8 @@ public class RequestSizeFilter extends OncePerRequestFilter {
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        return !request.getRequestURI().startsWith("/login/");
+        String uri = request.getRequestURI();
+        return !(uri.startsWith("/login/") || uri.startsWith("/h5/metrics/"));
     }
 
     @Override

@@ -54,8 +54,10 @@ class RequestSizeFilterTest {
     @Test
     void loginPathsAreFilteredAndOthersAreNot() {
         MockHttpServletRequest login = new MockHttpServletRequest("POST", "/login/choose");
+        MockHttpServletRequest metrics = new MockHttpServletRequest("POST", "/h5/metrics/client");
         MockHttpServletRequest health = new MockHttpServletRequest("GET", "/actuator/health");
         assertEquals(false, filter.shouldNotFilter(login));
+        assertEquals(false, filter.shouldNotFilter(metrics));
         assertEquals(true, filter.shouldNotFilter(health));
     }
 }

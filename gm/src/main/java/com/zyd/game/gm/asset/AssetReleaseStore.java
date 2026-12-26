@@ -12,6 +12,7 @@ import java.util.TreeMap;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
+import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -143,22 +144,31 @@ public final class AssetReleaseStore {
         if (!NAME.matcher(appId).matches() || !NAME.matcher(fromGroup).matches() || !NAME.matcher(toGroup).matches()) {
             return ReleaseResult.rejected(AssetReleaseReason.BAD_INPUT, "appId / 组名只允许 [A-Za-z0-9_.-]{1,32}");
         }
+        // 外壳清单不分组（只有一个 manifest.json），没有可提升的组维度；与 GM 页面口径一致。
+        if ("shell".equals(appId)) {
+            return ReleaseResult.rejected(AssetReleaseReason.BAD_INPUT, "外壳清单不区分灰度组，不能提升");
+        }
         if (fromGroup.equals(toGroup)) {
             return ReleaseResult.rejected(AssetReleaseReason.BAD_INPUT, "源组与目标组相同");
         }
-        Path source = manifestPath("shell".equals(appId) ? null : appId, fromGroup);
+        Path source = manifestPath(appId, fromGroup);
         if (source == null || !Files.isRegularFile(source)) {
             return ReleaseResult.rejected(AssetReleaseReason.SOURCE_EMPTY, "源组没有清单：" + fromGroup);
         }
         byte[] bytes = Files.readAllBytes(source);
-        Path target = manifestPath("shell".equals(appId) ? null : appId, toGroup);
+        Path target = manifestPath(appId, toGroup);
         if (target == null) {
             return ReleaseResult.rejected(AssetReleaseReason.BAD_INPUT, "非法目标路径");
+        }
+        // 复制后重写 target 清单的 group 字段：文件列表与 integrity 不变，元数据与所在目录一致。
+        byte[] targetBytes = rewriteGroup(bytes, toGroup);
+        if (targetBytes == null) {
+            return ReleaseResult.rejected(AssetReleaseReason.BAD_INPUT, "源组清单不是合法 JSON");
         }
         if (Files.isRegularFile(target)) {
             byte[] existing = Files.readAllBytes(target);
             // 按 buildId 判等而不是字节：清单里带 group 字段，同一版本复制到不同组字节必然不同。
-            if (readBuildId(existing).equals(readBuildId(bytes))) {
+            if (readBuildId(existing).equals(readBuildId(targetBytes))) {
                 return ReleaseResult.rejected(AssetReleaseReason.UNCHANGED, "目标组已经是这个版本");
             }
             if (!force) {
@@ -168,13 +178,32 @@ public final class AssetReleaseStore {
         }
         Files.createDirectories(target.getParent());
         Path tmp = Files.createTempFile(target.getParent(), ".manifest-", ".tmp");
-        Files.write(tmp, bytes);
+        Files.write(tmp, targetBytes);
         Files.move(tmp, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING,
                 java.nio.file.StandardCopyOption.ATOMIC_MOVE);
-        JournalEntry entry = new JournalEntry(clock.millis(), operator, appId, fromGroup, toGroup, readBuildId(bytes),
-                force, reason == null ? "" : reason);
+        JournalEntry entry = new JournalEntry(clock.millis(), operator, appId, fromGroup, toGroup,
+                readBuildId(targetBytes), force, reason == null ? "" : reason);
         appendJournal(entry);
         return ReleaseResult.done(entry);
+    }
+
+    /**
+     * 把清单里的 {@code group} 改为目标组；只改元数据，{@code files} 与 integrity 原样保留。
+     *
+     * @return 重写后的字节；源清单不是 JSON 对象或没有 buildId 时返回 null
+     */
+    private static byte[] rewriteGroup(byte[] bytes, String toGroup) {
+        try {
+            JsonObject json = JsonParser.parseString(new String(bytes, StandardCharsets.UTF_8)).getAsJsonObject();
+            if (!json.has("buildId")) {
+                return null;
+            }
+            json.addProperty("group", toGroup);
+            return (new GsonBuilder().setPrettyPrinting().create().toJson(json) + "\n")
+                    .getBytes(StandardCharsets.UTF_8);
+        } catch (RuntimeException e) {
+            return null;
+        }
     }
 
     private Path manifestPath(String appId, String group) {

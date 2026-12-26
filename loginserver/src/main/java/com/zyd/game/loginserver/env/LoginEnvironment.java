@@ -3,6 +3,7 @@ package com.zyd.game.loginserver.env;
 import com.zyd.game.loginserver.LoginProperties;
 import com.zyd.game.loginserver.api.AuthIdCardController;
 import com.zyd.game.loginserver.api.LoginController;
+import com.zyd.game.loginserver.audit.GroupMetrics;
 import com.zyd.game.loginserver.zone.PackageVisibility;
 import com.zyd.game.loginserver.zone.ZoneDirectory;
 import com.zyd.game.redis.RedisNode;
@@ -24,12 +25,13 @@ public final class LoginEnvironment {
     private final PackageVisibility packageVisibility;
     private final LoginController loginController;
     private final AuthIdCardController idCardController;
+    private final GroupMetrics groupMetrics;
     private final Runnable closeAction;
     private final AtomicBoolean closed = new AtomicBoolean(false);
 
     public LoginEnvironment(int id, LoginProperties properties, RedisNode sessionRedis, ZoneDirectory zoneDirectory,
                             PackageVisibility packageVisibility, LoginController loginController,
-                            AuthIdCardController idCardController, Runnable closeAction) {
+                            AuthIdCardController idCardController, GroupMetrics groupMetrics, Runnable closeAction) {
         this.id = id;
         this.properties = properties;
         this.sessionRedis = sessionRedis;
@@ -37,6 +39,7 @@ public final class LoginEnvironment {
         this.packageVisibility = packageVisibility;
         this.loginController = loginController;
         this.idCardController = idCardController;
+        this.groupMetrics = groupMetrics;
         this.closeAction = closeAction;
     }
 
@@ -69,6 +72,11 @@ public final class LoginEnvironment {
 
     public AuthIdCardController idCardController() {
         return idCardController;
+    }
+
+    /** 该环境的按组指标窗口（S1）；测试构造的环境可能为 null。 */
+    public GroupMetrics groupMetrics() {
+        return groupMetrics;
     }
 
     /**

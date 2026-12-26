@@ -270,6 +270,14 @@ public class GmSecurityConfig {
                         .hasRole(ROLE_OPERATOR)
                         .requestMatchers(HttpMethod.GET, "/api/gm/risk/**")
                         .hasRole(ROLE_VIEWER)
+                        // 客户端资源发布（默认关闭，gm.asset-release.enabled=true 时才注册接口）：
+                        // 提升是「放量 / 回滚」写操作，必须 GM_OPERATOR；读（矩阵/流水）走下面的只读规则。
+                        .requestMatchers(HttpMethod.POST, "/api/gm/asset-release/promote")
+                        .hasRole(ROLE_OPERATOR)
+                        // 灰度看板回滚（S1 §3.4）：登录/资源维度的一键回滚都是写操作，必须 GM_OPERATOR；
+                        // 看板读取（GET /api/gm/canary/dashboard）走下面的只读规则。
+                        .requestMatchers(HttpMethod.POST, "/api/gm/canary/rollback/**")
+                        .hasRole(ROLE_OPERATOR)
                         .requestMatchers("/api/**").hasRole(ROLE_VIEWER)
                         .anyRequest().denyAll())
                 .formLogin(form -> form

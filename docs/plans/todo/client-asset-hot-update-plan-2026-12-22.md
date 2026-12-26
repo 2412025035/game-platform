@@ -4,7 +4,7 @@
 > 日期：2026-12-22。
 > 范围：H5 客户端（`client/`）及其后续游戏应用（`games/*/client/`）的**资源热更**，不含服务端代码热更与玩法配置热更（后者已有 `90_1_0` 配置握手链路）。
 > 灰度使用范围以 `docs/plans/todo/canary-release-scope-and-upgrade-plan-2026-12-24.md` §2 为准：本设计属于白名单 W1（客户端资源）。
-> **加载链路补完设计**：R0–R4 的清单/校验/原子指针已落地，但页面尚未按缓存桶加载；方案 A（Service Worker + 固定引导页）与方案 B（外壳与游戏工程拆分）的对比与迁移见 `docs/plans/todo/client-hot-update-ab-design-2026-12-24.md`。
+> **加载链路补完**：R0–R4 的清单/校验/原子指针已落地；方案 A（Service Worker + 固定引导页）已按 `docs/plans/todo/a0-a6-client-loading-design-2026-12-24.md` A0–A6 实施（2026-12-26），页面已按 build 桶经 SW 加载，回退/灰度/入口注入真正生效；方案 B（外壳与游戏工程拆分）仍为多游戏目标形态，见 `docs/plans/todo/client-hot-update-ab-design-2026-12-24.md`。
 
 ## 1. 结论
 

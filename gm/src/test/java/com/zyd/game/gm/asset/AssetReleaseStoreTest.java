@@ -15,6 +15,9 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.http.HttpStatus;
@@ -65,6 +68,36 @@ class AssetReleaseStoreTest {
         assertEquals(1, journal.size());
         assertEquals("alice", journal.get(0).operator());
         assertEquals("b-2", journal.get(0).buildId());
+    }
+
+    @Test
+    void promoteRewritesTargetGroupButKeepsFilesAndIntegrity() throws IOException {
+        writeManifest("doudizhu", "canary-a", "b-2");
+        Path source = root.resolve("apps/doudizhu/g/canary-a/manifest.json");
+        JsonObject sourceJson = JsonParser.parseString(Files.readString(source, StandardCharsets.UTF_8)).getAsJsonObject();
+        String sourceFiles = sourceJson.getAsJsonArray("files").toString();
+
+        AssetReleaseStore.ReleaseResult result = store().promote("alice", "doudizhu", "canary-a", "default", false, "放量");
+        assertTrue(result.ok());
+        Path target = root.resolve("apps/doudizhu/g/default/manifest.json");
+        JsonObject targetJson = JsonParser.parseString(Files.readString(target, StandardCharsets.UTF_8)).getAsJsonObject();
+        assertEquals("default", targetJson.get("group").getAsString());
+        assertEquals("b-2", targetJson.get("buildId").getAsString());
+        assertEquals(sourceFiles, targetJson.getAsJsonArray("files").toString());
+        // 源组清单不被改写
+        JsonObject stillSource = JsonParser.parseString(Files.readString(source, StandardCharsets.UTF_8)).getAsJsonObject();
+        assertEquals("canary-a", stillSource.get("group").getAsString());
+    }
+
+    @Test
+    void shellPromoteIsRejected() throws IOException {
+        Files.writeString(root.resolve("manifest.json"),
+                "{\"schema\":2,\"shellBuildId\":\"b-shell-1\",\"apps\":[\"doudizhu\"],"
+                        + "\"files\":[{\"path\":\"index.html\",\"integrity\":\"sha256-AA==\"}]}",
+                StandardCharsets.UTF_8);
+        AssetReleaseStore.ReleaseResult result = store().promote("alice", "shell", "default", "canary-a", false, "");
+        assertFalse(result.ok());
+        assertEquals(AssetReleaseReason.BAD_INPUT, result.reason());
     }
 
     @Test

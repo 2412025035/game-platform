@@ -6,8 +6,9 @@
   "description": "斗地主 H5 客户端：Vue 3 大厅 + PixiJS 牌桌 + 共享协议 SDK",
   "scripts": {
     "dev": "vite",
-    "build": "vue-tsc --noEmit && vite build",
-    "release": "npm run build && node ../scripts/gen-hotupdate.mjs --dist dist --out ../h5-dist --shell --apps doudizhu && node ../scripts/gen-hotupdate.mjs --dist dist --out ../h5-dist --app doudizhu --group default",
+    "build": "vue-tsc --noEmit && vite build && npm run build:boot",
+    "build:boot": "node scripts/build-boot.mjs",
+    "release": "npm run build && node ../scripts/gen-hotupdate.mjs --dist dist --out ../h5-dist --boot boot-dist --shell --apps doudizhu && node ../scripts/gen-hotupdate.mjs --dist dist --out ../h5-dist --app doudizhu --groups default,canary-a,canary-b",
     "preview": "vite preview",
     "typecheck": "vue-tsc --noEmit",
     "test": "vitest run"

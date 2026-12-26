@@ -8,10 +8,28 @@
  * <h2>为什么失败不抛出</h2>
  * 更新是增强而不是启动前提：清单 404、网络抖动、某个 app 坏掉，
  * 都应该「继续用本地版本」，而不是让游戏进不去。失败进 {@link CheckOutcome#failures}，由界面决定是否提示。
+ *
+ * <h2>更新完成后的收尾（A2 / A5）</h2>
+ * <ul>
+ *   <li>裁剪本地缓存桶，只保留当前 + 上一代（外壳与各 app 各自保留）——配额清理；</li>
+ *   <li>同步生效状态给 Service Worker（当前 buildId 与各文件 integrity）；</li>
+ *   <li>登记各 app 当前清单，供 {@code logical} 逻辑名与入口解析使用。</li>
+ * </ul>
  */
+import { entryUrlOf, logicalUrlOf } from './assets';
 import { resolveGroup, type GroupInputs } from './groups';
-import { localStoragePointer, updateApp, updateShell, type LoaderEnv, type UpdateResult } from './loader';
+import {
+  cacheStorageAssets,
+  keepBuckets,
+  localStoragePointer,
+  updateApp,
+  updateShell,
+  type LoaderEnv,
+  type UpdateResult,
+} from './loader';
+import type { AppManifest, ShellManifest } from './manifest';
 import { METRIC_NAMES, inc } from './metrics';
+import { syncSwState } from './swBridge';
 
 /** 更新检查的结果。 */
 export interface CheckOutcome {
@@ -19,6 +37,8 @@ export interface CheckOutcome {
   apps: Record<string, UpdateResult>;
   /** 有新版但当前不宜刷新（在房间内）。 */
   deferred: boolean;
+  /** 已经尝试裁剪缓存（保留当前 + 上一代）。 */
+  pruned?: boolean;
   /** 失败的项：错误信息（不阻断其他 app）。 */
   failures: Record<string, string>;
 }
@@ -27,6 +47,50 @@ export interface CheckOutcome {
 export interface RuntimeContext {
   /** 当前房间号，空串表示不在房间。 */
   roomId: string;
+}
+
+/** 当前生效的 app 清单（逻辑名 / 入口解析用）。 */
+const activeManifests = new Map<string, AppManifest>();
+
+/** 登记当前生效清单（A5：让 logical 映射不再是孤岛）。 */
+export function rememberAppManifest(manifest: AppManifest): void {
+  activeManifests.set(manifest.appId, manifest);
+}
+
+/** 读已登记的清单；没有则为 null。 */
+export function activeAppManifest(appId: string): AppManifest | null {
+  return activeManifests.get(appId) ?? null;
+}
+
+/** 清空登记（单测用）。 */
+export function clearActiveManifests(): void {
+  activeManifests.clear();
+}
+
+/**
+ * 解析 app 的 B 类资源（纹理/音频等）地址：代码只写逻辑名，不写哈希文件名。
+ *
+ * @throws 清单未加载或逻辑名不存在
+ */
+export function resolveLogicalAssetUrl(appId: string, logical: string, baseUrl: string): string {
+  const manifest = activeManifests.get(appId);
+  if (manifest === undefined) {
+    throw new Error(`应用 ${appId} 的清单尚未加载`);
+  }
+  return logicalUrlOf(manifest, logical, baseUrl);
+}
+
+/** 解析 app 的入口文件地址（清单中的 entry 条目）。 */
+export function resolveEntryUrl(appId: string, baseUrl: string): string {
+  const manifest = activeManifests.get(appId);
+  if (manifest === undefined) {
+    throw new Error(`应用 ${appId} 的清单尚未加载`);
+  }
+  const url = entryUrlOf(manifest, baseUrl);
+  if (url === null) {
+    throw new Error(`应用 ${appId} 的清单缺少入口文件`);
+  }
+  return url;
 }
 
 /**
@@ -58,11 +122,17 @@ export async function checkForUpdates(
   }
 
   const apps: Record<string, UpdateResult> = {};
+  const appManifests: Record<string, AppManifest | undefined> = {};
   for (const appId of appIds) {
     try {
       const group = resolveGroup(groups[appId] ?? {});
-      apps[appId] = await updateApp(appId, group, env);
-      if (apps[appId].updated) {
+      const result = await updateApp(appId, group, env);
+      apps[appId] = result;
+      if (result.manifest !== undefined && 'appId' in result.manifest && result.manifest.appId === appId) {
+        appManifests[appId] = result.manifest;
+        rememberAppManifest(result.manifest);
+      }
+      if (result.updated) {
         inc(METRIC_NAMES.appUpdated);
       } else {
         inc(METRIC_NAMES.unchanged);
@@ -78,10 +148,32 @@ export async function checkForUpdates(
   if (deferred) {
     inc(METRIC_NAMES.deferred);
   }
+
+  // 收尾：清旧桶（保留当前 + 上一代）、同步 SW 状态（即使本次只是比对了清单，也顺带校正 buildId）。
+  const pointer = env.pointer ?? localStoragePointer();
+  let pruned = false;
+  if (anyUpdated) {
+    try {
+      const cache = env.cache ?? cacheStorageAssets();
+      await cache.prune(keepBuckets(appIds, pointer));
+      pruned = true;
+    } catch {
+      // 配额清理失败不影响本次更新结果
+    }
+  }
+  const shellManifest: ShellManifest | null =
+    shell?.manifest !== undefined && 'shellBuildId' in shell.manifest ? shell.manifest : null;
+  try {
+    syncSwState(pointer, appIds, { shell: shellManifest, apps: appManifests });
+  } catch {
+    // SW 未就绪 / 非浏览器环境：忽略
+  }
+
   return {
     shell,
     apps,
     deferred,
+    pruned,
     failures,
   };
 }

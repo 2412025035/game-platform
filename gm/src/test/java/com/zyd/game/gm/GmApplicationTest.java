@@ -348,6 +348,44 @@ class GmApplicationTest {
                 "一键发布关闭时的接口");
     }
 
+    @Test
+    void assetReleasePromoteRequiresOperatorRole() throws Exception {
+        // 资源发布默认关闭（gm.asset-release.enabled=false）时接口不存在，但授权先于 MVC：
+        // 只读角色必须在安全链被拒（403），操作员才允许走到 404（接口未启用）。
+        String body = "{\"appId\":\"doudizhu\",\"fromGroup\":\"canary-a\",\"toGroup\":\"default\","
+                + "\"force\":false,\"reason\":\"放量\"}";
+        assertStatus(401, post("/api/gm/asset-release/promote", null, body), "提升不带凭据");
+        assertStatus(403, post("/api/gm/asset-release/promote", session(VIEWER_USER, VIEWER_PASSWORD), body),
+                "只有 GM_VIEWER 不能提升资源组");
+        assertStatus(404, post("/api/gm/asset-release/promote", session(OPERATOR_USER, OPERATOR_PASSWORD), body),
+                "资源发布关闭时接口不存在");
+    }
+
+    @Test
+    void canaryDashboardReadableByViewerAndRollbackRequiresOperator() throws Exception {
+        Session viewer = session(VIEWER_USER, VIEWER_PASSWORD);
+        Session operator = session(OPERATOR_USER, OPERATOR_PASSWORD);
+
+        // 看板 GET 走只读角色；缺源（未配置登录指标/风控/资源发布）必须降级为 200 而不是 500。
+        Response dashboard = get("/api/gm/canary/dashboard", viewer);
+        assertStatus(200, dashboard, "只读角色看灰度看板");
+        assertContains(dashboard.body, "\"loginGroups\"", "登录组字段");
+        assertContains(dashboard.body, "\"clientMetrics\"", "客户端指标字段");
+        assertContains(dashboard.body, "\"serverReleaseGroups\"", "服务端组占位");
+        assertContains(dashboard.body, "\"rollbackActions\"", "回滚入口");
+
+        // 回滚是写操作：未认证 401、只读 403；操作员通过安全链后因未配置回滚地址/流水返回 503。
+        String body = "{\"envId\":1,\"reason\":\"回滚\"}";
+        assertStatus(401, post("/api/gm/canary/rollback/login", null, body), "回滚不带凭据");
+        assertStatus(403, post("/api/gm/canary/rollback/login", viewer, body),
+                "只有 GM_VIEWER 不能回滚登录灰度");
+        assertStatus(403, post("/api/gm/canary/rollback/asset", viewer,
+                "{\"appId\":\"doudizhu\",\"fromGroup\":\"default\",\"toGroup\":\"canary-a\","
+                        + "\"force\":true,\"reason\":\"回滚\"}"), "只有 GM_VIEWER 不能回滚资源组");
+        assertStatus(503, post("/api/gm/canary/rollback/login", operator, body),
+                "操作员通过授权后，未配置回滚流水/地址时拒绝执行");
+    }
+
     private static String paramBody() {
         return "{\"value\":\"180\",\"reason\":\"救火\"}";
     }

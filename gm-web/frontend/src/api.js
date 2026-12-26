@@ -394,6 +394,18 @@ export const api = {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   }),
+  // 灰度观测看板（S1）：读走 GM_VIEWER，回滚写操作要求 GM_OPERATOR 且后端写审计。
+  canaryDashboard: (windowHours = 24) => request("/api/gm/canary/dashboard?windowHours=" + windowHours),
+  rollbackCanaryLogin: (body) => request("/api/gm/canary/rollback/login", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  }),
+  rollbackCanaryAsset: (body) => request("/api/gm/canary/rollback/asset", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  }),
 };
 
 /** 把 ApiError 压成一句给 el-alert 的话。 */

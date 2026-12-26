@@ -168,8 +168,8 @@ class LoginEnvironmentRoutingTest {
     void duplicateSessionRedisTargetRejectedAtStartup() {
         LoginProperties props = config("http://127.0.0.1:1/verify", 16210);
         LoginProperties effective = props.effectiveFor(LoginProperties.Environment.inherit(1));
-        LoginEnvironment first = new LoginEnvironment(1, effective, null, null, null, null, null, null);
-        LoginEnvironment second = new LoginEnvironment(2, effective, null, null, null, null, null, null);
+        LoginEnvironment first = new LoginEnvironment(1, effective, null, null, null, null, null, null, null);
+        LoginEnvironment second = new LoginEnvironment(2, effective, null, null, null, null, null, null, null);
         IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
                 () -> new LoginEnvironmentRegistry(java.util.List.of(first, second)));
         org.junit.jupiter.api.Assertions.assertTrue(error.getMessage().contains("Redis"), error.getMessage());

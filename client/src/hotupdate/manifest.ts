@@ -16,6 +16,8 @@ export interface ManifestFile {
   path: string;
   /** B 类资源（纹理/音频等）的逻辑名，例如 {@code table/bg}；A 类可省略。 */
   logical?: string;
+  /** 入口文件标记（通常只有 {@code index.html}）；A5 约定可省略，用 logical='entry' 亦可。 */
+  entry?: boolean;
   /** 字节数（展示进度用，校验以 integrity 为准）。 */
   size?: number;
   /** SRI 形式的哈希，例如 {@code sha256-<base64>}。 */
@@ -80,6 +82,12 @@ function asFiles(value: unknown): ManifestFile[] {
     const file: ManifestFile = { path, integrity };
     if (item.logical !== undefined) {
       file.logical = asString(item.logical, `files[${index}].logical`);
+    }
+    if (item.entry !== undefined) {
+      if (typeof item.entry !== 'boolean') {
+        throw new ManifestError(`files[${index}].entry 必须是布尔值`);
+      }
+      file.entry = item.entry;
     }
     if (item.size !== undefined) {
       if (typeof item.size !== 'number' || !Number.isFinite(item.size) || item.size < 0) {

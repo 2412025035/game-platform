@@ -16,6 +16,9 @@ import { reactive } from 'vue';
 
 import { GameConnection, type ConnectionState } from '../sdk/connection';
 import { DdzCmd, RequestType, ResponseType, RoomCmd, UserCmd } from '../sdk/commands';
+import { syncCanaryGroupFromLogin } from '../sdk/loginGateway';
+import { clearAuthTicket, setAuthTicket } from '../sdk/authTicket';
+import { reportClientMetrics } from '../hotupdate/metricsReporter';
 import { decodePb, encodePb } from '../sdk/pb';
 import type { CardPattern } from '../rules/cards';
 import { parsePattern } from '../rules/pattern';
@@ -106,6 +109,9 @@ const state = reactive<State>({
   matchResult: null,
 });
 
+/** 客户端版本（同时用于灰度分组与登录上报）。 */
+export const CLIENT_VERSION = 'h5-ddz-0.1';
+
 let connection: GameConnection | null = null;
 let credentials: { sessionId: string; zoneId: number } | null = null;
 
@@ -154,11 +160,13 @@ async function send(cmd: string, value: Record<string, unknown>): Promise<void> 
 
 export async function login(sessionId: string, zoneId: number): Promise<void> {
   credentials = { sessionId, zoneId };
+  // 登录票据同时用于灰度同步与指标上报鉴权（只存内存，不落盘）。
+  setAuthTicket(sessionId);
   await send(UserCmd.LOGIN, {
     sessionId,
     zoneId,
     reconnect: state.loggedIn,
-    clientVersion: 'h5-ddz-0.1',
+    clientVersion: CLIENT_VERSION,
     deviceInfo: navigator.userAgent,
     os: 'web',
   });
@@ -226,11 +234,18 @@ async function onIncoming(cmd: string, payload: Uint8Array): Promise<void> {
       if (resultConst !== 0) {
         state.error = `登录失败(${resultConst}): ${String(message.resultMsg ?? '')}`;
         credentials = null;
+        clearAuthTicket();
         return;
       }
       state.loggedIn = true;
       state.userId = Number(message.userId ?? 0);
       state.error = '';
+      // 登录成功后向登录网关同步本次分流命中的灰度组（未配置网关时不请求，失败不影响登录）。
+      if (credentials !== null) {
+        void syncCanaryGroupFromLogin(credentials.sessionId, CLIENT_VERSION);
+        // 拿到票据后补报一次客户端指标（启动时未登录所以跳过，这里补上）。
+        void reportClientMetrics('login');
+      }
       if (state.roomId !== '') {
         await joinRoom(state.roomId); // 重连：登录后重放进房
       }

@@ -32,45 +32,47 @@ import com.zyd.game.protobuf.support.ProtobufMessage;
  */
 abstract class AbstractCmdPbRequest extends CmdRequest implements CmdPbRequest {
 
-	private final CmdWireMode wireMode;
-	private final CmdPayloadFormat format;
-	private final int seq;
-	private final String cmd;
-	private final byte[] payloadBytes;
-	private final int payloadOff;
-	private final int payloadLen;
+    private final CmdWireMode wireMode;
+    private final CmdPayloadFormat format;
+    private final int seq;
+    private final String cmd;
+    private final byte[] payloadBytes;
+    private final int payloadOff;
+    private final int payloadLen;
 
-	protected AbstractCmdPbRequest(MyByteBuffer input, CmdWireMode wireMode, CmdPayloadFormat format) {
-		this.wireMode = wireMode;
-		this.format = format;
-		this.seq = wireMode.hasSeq() ? input.getInt() : 0;
-		this.cmd = input.getPrefixedString(format.cmdPrefixLength());
-		// 顺序不能改：array() 取底层数组，arrayOffset()+position()/remaining() 是"读完 seq 与 cmd 之后"的位置。
-		// 三个值必须来自同一个读指针状态，否则载荷切片会包含 cmd 的字节。
-		// 池化堆缓冲的 arrayOffset() 通常非 0（Arena 切块），必须计入，否则 PB 载荷整体错位。
-		this.payloadBytes = input.array();
-		this.payloadOff = input.arrayOffset() + input.position();
-		this.payloadLen = input.remaining();
-	}
+    protected AbstractCmdPbRequest(MyByteBuffer input, CmdWireMode wireMode, CmdPayloadFormat format) {
+        this.wireMode = wireMode;
+        this.format = format;
+        this.seq = wireMode.hasSeq() ? input.getInt() : 0;
+        this.cmd = input.getPrefixedString(format.cmdPrefixLength());
+        // 顺序不能改：array() 取底层数组，arrayOffset()+position()/remaining() 是"读完 seq 与 cmd 之后"的位置。
+        // 三个值必须来自同一个读指针状态，否则载荷切片会包含 cmd 的字节。
+        // 池化堆缓冲的 arrayOffset() 通常非 0（Arena 切块），必须计入，否则 PB 载荷整体错位。
+        this.payloadBytes = input.array();
+        this.payloadOff = input.arrayOffset() + input.position();
+        this.payloadLen = input.remaining();
+    }
 
-	@Override
-	public final byte getMessageType() {
-		return wireMode.messageType();
-	}
+    @Override
+    public final byte getMessageType() {
+        return wireMode.messageType();
+    }
 
-	@Override
-	public final String getCmd() {
-		return cmd;
-	}
+    @Override
+    public final String getCmd() {
+        return cmd;
+    }
 
-	@Override
-	public final ProtobufMessage toProtobufMessage(String msgClsName) {
-		return format.decode(msgClsName, payloadBytes, payloadOff, payloadLen);
-	}
+    @Override
+    public final ProtobufMessage toProtobufMessage(String msgClsName) {
+        return format.decode(msgClsName, payloadBytes, payloadOff, payloadLen);
+    }
 
-	/** 读到的序号；无序号帧恒为 0（不会有人读它，见 {@link AbstractCmdPbWithoutSeqRequest}）。 */
-	protected final int seq() {
-		return seq;
-	}
+    /**
+     * 读到的序号；无序号帧恒为 0（不会有人读它，见 {@link AbstractCmdPbWithoutSeqRequest}）。
+     */
+    protected final int seq() {
+        return seq;
+    }
 
 }

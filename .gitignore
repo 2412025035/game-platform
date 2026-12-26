@@ -3,6 +3,7 @@ target/
 
 # 客户端资源热更产物（由 client 的 npm run release 生成，只增不删，不进仓库）
 h5-dist/
+client/boot-dist/
 
 # 本地归档目录：已移到平级的私有仓库 platform-results/
 # 这里再排除一次，防止误提交（万一有残留目录）
@@ -45,8 +46,6 @@ item-flush-spill.jsonl
 node_modules/
 actor-pool/src/test/java/com/zyd/game/actor/pool/internal/ActorTypePermitIsolationTest.java
 .workbuddy/memory/2026-12-12.md
-.gitignore
-.gitignore
 .trae/rules/plan-status-registration.md
 /client/dist/assets/browserAll-BvvoBfPY.js
 /client/dist/assets/browserAll-BvvoBfPY.js.map
@@ -69,3 +68,4 @@ actor-pool/src/test/java/com/zyd/game/actor/pool/internal/ActorTypePermitIsolati
 /client/dist/assets/WebGPURenderer-CxZkLjO-.js.map
 /client/dist/assets/webworkerAll-BNjX-YQs.js
 /client/dist/
+/config-cache

@@ -3,6 +3,7 @@ package com.zyd.game.loginserver.api;
 import com.zyd.game.loginserver.LoginProperties;
 import com.zyd.game.loginserver.account.AccountService;
 import com.zyd.game.loginserver.audit.AuditLog;
+import com.zyd.game.loginserver.audit.GroupMetrics;
 import com.zyd.game.loginserver.channel.ChannelIdentity;
 import com.zyd.game.loginserver.channel.ChannelVerifier;
 import com.zyd.game.loginserver.device.DeviceFingerprint;
@@ -64,6 +65,10 @@ public class LoginController {
      * 包体可见性；每个环境一个实例，未配置资源库时不过滤。
      */
     private final com.zyd.game.loginserver.zone.PackageVisibility packageVisibility;
+    /**
+     * 按灰度组的窗口计数（S1 §3.1）；{@code null} 时退回进程内默认实例（便于旧用例构造）。
+     */
+    private final GroupMetrics groupMetrics;
 
     /**
      * 同一登录票的选服串行。固定分段锁避免按票据建映射后的删除竞态与无限增长；
@@ -90,7 +95,8 @@ public class LoginController {
                            com.zyd.game.loginserver.risk.LoginSignalPublisher signalPublisher,
                            com.zyd.game.loginserver.risk.LoginAdmission admission,
                            com.zyd.game.loginserver.zone.CanaryRouter canary,
-                           com.zyd.game.loginserver.zone.PackageVisibility packageVisibility) {
+                           com.zyd.game.loginserver.zone.PackageVisibility packageVisibility,
+                           GroupMetrics groupMetrics) {
         this.channelVerifier = channelVerifier;
         this.accountService = accountService;
         this.zoneDirectory = zoneDirectory;
@@ -110,6 +116,27 @@ public class LoginController {
         this.admission = admission;
         this.canary = canary;
         this.packageVisibility = packageVisibility;
+        this.groupMetrics = groupMetrics == null ? new GroupMetrics() : groupMetrics;
+    }
+
+    /** 按组计数（内部指标接口 / 客户端上报共用）。 */
+    public GroupMetrics groupMetrics() {
+        return groupMetrics;
+    }
+
+    /** 登录票据存储（客户端指标上报鉴权复用登录票据）。 */
+    public LoginTicketStore loginTicketStore() {
+        return loginTickets;
+    }
+
+    /** 登录限流器（客户端指标上报限流复用）。 */
+    public RateLimiter rateLimiter() {
+        return rateLimiter;
+    }
+
+    /** 灰度分流器（登录侧一键回滚：运行时禁用分流）。 */
+    public com.zyd.game.loginserver.zone.CanaryRouter canary() {
+        return canary;
     }
 
     private static ResponseStatusException zoneConflict(UserResolveOutcome outcome) {
@@ -275,9 +302,11 @@ public class LoginController {
         } catch (RuntimeException e) {
             throw ticketStoreUnavailable(client, "zones");
         }
+        final String canaryGroup = canaryGroupOf(accountId, request == null ? null : request.clientVersion());
         String packageId = com.zyd.game.loginserver.zone.PackageVisibility.normalizePackageId(
                 request == null ? null : request.packageId());
         if (packageId == null) {
+            groupMetrics.recordZoneListFailed(canaryGroup);
             throw badRequest("packageId 必填且须为 1-10 位不以 0 开头的数字");
         }
         final com.zyd.game.loginserver.zone.PackageVisibility.Decision packageDecision =
@@ -286,11 +315,11 @@ public class LoginController {
         try {
             zones = zoneDirectory.all();
         } catch (RuntimeException e) {
-            auditLog.zoneListFailed(client, "zone_directory_unavailable");
+            auditLog.zoneListFailed(client, "zone_directory_unavailable", canaryGroup);
+            groupMetrics.recordZoneListFailed(canaryGroup);
             throw unavailable("区服目录暂不可用");
         }
         // 灰度与包体：只展示两者同时允许的区服。
-        final String canaryGroup = canaryGroupOf(accountId, request == null ? null : request.clientVersion());
         final List<com.zyd.game.loginserver.LoginProperties.Zone> visibleZones = zones.stream()
                 .filter(packageDecision::displayable)
                 .filter(zone -> canary == null || canary.visible(zone, canaryGroup))
@@ -317,6 +346,7 @@ public class LoginController {
             loadedFullZones = java.util.Set.of();
         }
         final java.util.Set<Integer> registerFullZones = loadedFullZones;
+        groupMetrics.recordZoneListOk(canaryGroup);
         return ZoneDirectoryView.from(visibleZones, lastLogin, lastLoginStatus, zoneId -> {
             try {
                 return zoneDirectory.route(zoneId)
@@ -439,17 +469,20 @@ public class LoginController {
             } catch (RuntimeException e) {
                 throw ticketStoreUnavailable(client, "choose");
             }
+            final String group = canaryGroupOf(accountId, request.clientVersion());
             ZoneRoute route;
             try {
                 // 目录未登记的区号仍交给默认 owner：它可能持有额外的合服重定向信息。
                 route = zoneDirectory.route(request.zoneId())
                         .orElse(ZoneRoute.defaultPeer(request.zoneId(), 0));
             } catch (RuntimeException e) {
-                auditLog.chooseFailed(client, accountId, request.zoneId(), "zone_route_unavailable");
+                auditLog.chooseFailed(client, accountId, request.zoneId(), "zone_route_unavailable", group);
+                groupMetrics.recordChooseFailed(group, "zone_route_unavailable");
                 throw unavailable("区服路由暂不可用");
             }
             if (route.peerMissing()) {
-                auditLog.chooseRejected(client, accountId, request.zoneId(), "ZONE_PEER_UNAVAILABLE");
+                auditLog.chooseRejected(client, accountId, request.zoneId(), "ZONE_PEER_UNAVAILABLE", group);
+                groupMetrics.recordChooseRejected(group, "ZONE_PEER_UNAVAILABLE");
                 throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "ZONE_PEER_UNAVAILABLE");
             }
             // 灰度与包体：列表里已隐藏/拒绝的区服，直接选也必须拒绝（否则绕过 /zones 的筛选）。
@@ -459,20 +492,20 @@ public class LoginController {
             try {
                 target = zoneDirectory.find(request.zoneId());
             } catch (RuntimeException e) {
-                auditLog.chooseFailed(client, accountId, request.zoneId(), "zone_route_unavailable");
+                auditLog.chooseFailed(client, accountId, request.zoneId(), "zone_route_unavailable", group);
+                groupMetrics.recordChooseFailed(group, "zone_route_unavailable");
                 throw unavailable("区服路由暂不可用");
             }
-            if (canary != null) {
-                String group = canaryGroupOf(accountId, request.clientVersion());
-                if (target.isPresent() && !canary.visible(target.get(), group)) {
-                    auditLog.chooseRejected(client, accountId, request.zoneId(), "ZONE_CANARY_HIDDEN");
-                    throw new ResponseStatusException(HttpStatus.FORBIDDEN, "ZONE_CANARY_HIDDEN");
-                }
+            if (canary != null && target.isPresent() && !canary.visible(target.get(), group)) {
+                auditLog.chooseRejected(client, accountId, request.zoneId(), "ZONE_CANARY_HIDDEN", group);
+                groupMetrics.recordChooseRejected(group, "ZONE_CANARY_HIDDEN");
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "ZONE_CANARY_HIDDEN");
             }
             if (target.isPresent()
                     && packageDecision.verdict(target.get())
                     == com.zyd.game.loginserver.zone.PackageVisibility.Verdict.DENY) {
-                auditLog.packageDenied(client, accountId, request.zoneId(), packageId);
+                auditLog.packageDenied(client, accountId, request.zoneId(), packageId, group);
+                groupMetrics.recordChooseRejected(group, "ZONE_PACKAGE_DENIED");
                 throw new ResponseStatusException(HttpStatus.FORBIDDEN, "ZONE_PACKAGE_DENIED");
             }
             UserResolveReply resolved;
@@ -481,11 +514,14 @@ public class LoginController {
                         request.zoneId(), nullToEmpty(request.deviceInfo()), nullToEmpty(request.os()),
                         nullToEmpty(request.clientVersion())), route.peer());
             } catch (IllegalStateException e) {
-                auditLog.chooseFailed(client, accountId, request.zoneId(), safeReason(e));
+                String reason = safeReason(e);
+                auditLog.chooseFailed(client, accountId, request.zoneId(), reason, group);
+                groupMetrics.recordChooseFailed(group, reason);
                 throw unavailable("角色服务暂不可用");
             }
             if (resolved.outcome() != UserResolveOutcome.OK) {
-                auditLog.chooseRejected(client, accountId, request.zoneId(), resolved.outcome().name());
+                auditLog.chooseRejected(client, accountId, request.zoneId(), resolved.outcome().name(), group);
+                groupMetrics.recordChooseRejected(group, resolved.outcome().name());
                 throw zoneConflict(resolved.outcome());
             }
 
@@ -496,12 +532,15 @@ public class LoginController {
                 locationWriter.write(resolved.userId(), new SessionLocation(resolved.zoneUnitId(),
                         resolved.zoneId(), resolved.hostPort()));
             } catch (RedisSessionStore.ConcurrentSessionRotationException e) {
+                groupMetrics.recordChooseFailed(group, "session_rotation");
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "登录状态正在轮换，请使用同一票据重试");
             } catch (RuntimeException e) {
-                auditLog.chooseFailed(client, accountId, request.zoneId(), "session_store_failed");
+                auditLog.chooseFailed(client, accountId, request.zoneId(), "session_store_failed", group);
+                groupMetrics.recordChooseFailed(group, "session_store_failed");
                 throw unavailable("会话存储暂不可用");
             }
-            auditLog.chooseSucceeded(client, accountId, resolved.userId(), resolved.zoneId());
+            auditLog.chooseSucceeded(client, accountId, resolved.userId(), resolved.zoneId(), group);
+            groupMetrics.recordChooseOk(group);
             return new ChooseZoneResult(sessionId, resolved.userId(), accountId, resolved.zoneId(),
                     resolved.zoneUnitId(), resolved.hostPort(), resolved.created());
         } finally {

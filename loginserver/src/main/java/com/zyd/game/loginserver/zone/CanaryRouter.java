@@ -34,8 +34,25 @@ public final class CanaryRouter {
 
     private final LoginProperties.Canary config;
 
+    /**
+     * 运行时紧急回滚开关（S1 §3.3）：置位后等价 {@code login.canary.enabled=false}，
+     * 所有账号回落到默认组；进程重启后恢复配置文件的值。
+     */
+    private final java.util.concurrent.atomic.AtomicBoolean runtimeDisabled =
+            new java.util.concurrent.atomic.AtomicBoolean(false);
+
     public CanaryRouter(LoginProperties.Canary config) {
         this.config = config == null ? LoginProperties.Canary.disabled() : config;
+    }
+
+    /** 运行时关闭分流（幂等；供 GM 一键回滚调用）。 */
+    public void disable() {
+        runtimeDisabled.set(true);
+    }
+
+    /** 是否被运行时禁用。 */
+    public boolean runtimeDisabled() {
+        return runtimeDisabled.get();
     }
 
     /**
@@ -59,7 +76,7 @@ public final class CanaryRouter {
      * @return 组名；未启用或未命中时 {@link #DEFAULT_GROUP}
      */
     public String groupOf(long accountId, String clientVersion) {
-        if (!config.enabled()) {
+        if (!config.enabled() || runtimeDisabled.get()) {
             return DEFAULT_GROUP;
         }
         String version = clientVersion == null ? "" : clientVersion.trim();

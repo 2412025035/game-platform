@@ -204,7 +204,7 @@ public record LoginProperties(Session session, Redis redis, List<Zone> zones, Ac
             tagPrefix = tagPrefix == null || tagPrefix.isBlank() ? DEFAULT_TAG_PREFIX : tagPrefix.trim();
             for (Map.Entry<String, Integer> entry : groups.entrySet()) {
                 if (!validGroupName(entry.getKey())) {
-                    throw new IllegalArgumentException("login.canary.groups 组名非法（需要 [A-Za-z0-9_-]{1,16}）："
+                    throw new IllegalArgumentException("login.canary.groups 组名非法（需要 [A-Za-z0-9_.-]{1,32}）："
                             + entry.getKey());
                 }
                 if (entry.getValue() == null || entry.getValue() < 0 || entry.getValue() > 100) {
@@ -225,8 +225,9 @@ public record LoginProperties(Session session, Redis redis, List<Zone> zones, Ac
             return new Canary(false, Map.of(), Map.of(), DEFAULT_TAG_PREFIX, Map.of());
         }
 
+        /** 与客户端 groups.ts / GM AssetReleaseStore 的组名口径一致（允许 . 且最长 32）。 */
         private static boolean validGroupName(String name) {
-            return name != null && name.matches("[A-Za-z0-9_-]{1,16}");
+            return name != null && name.matches("[A-Za-z0-9_.-]{1,32}");
         }
     }
 

@@ -1,7 +1,7 @@
 # S1 施工设计：按组观测与 GM 汇总看板
 
 > 日期：2026-12-25。
-> 状态：**施工设计，待评审；未实施**。
+> 状态：**✅ 已实施（2026-12-27），实施记录见文末 §8**。
 > 总纲：`docs/plans/todo/canary-release-master-plan-2026-12-24.md` §5、§8。
 > 范围表：`docs/plans/todo/canary-release-scope-and-upgrade-plan-2026-12-24.md` §4。
 > 前置事实：`loginserver/.../audit/AuditLog.java`、`gm/.../risk/GmRiskController.java`、`client/src/hotupdate/metrics.ts`、`gm/.../asset/AssetReleaseController.java`、`mainserver/.../monitor/MetricsRuntime.java`。
@@ -95,3 +95,39 @@ S1 完成后的最小放量证据：每档至少能在 GM 看板同时看到「�
 - 一页能看到每个账号组（`default` / `canary-*`）与每个资源组的当前 build、登录失败率、客户端失败/回退数、风控按组统计；
 - 每个维度都有一键回滚入口且要求 `GM_OPERATOR`、写审计；
 - 无 PII 泄漏；`loginserver`、`gm`、`client` 全部相关单测与回归通过。
+
+## 8. 实施记录（2026-12-27）
+
+按 §3.1–§3.4 全量落地，未新增外部依赖；旧日志字段与既有接口语义保持兼容。
+
+### 8.1 登录侧按组计数（§3.1）
+
+- `loginserver/.../audit/GroupMetrics.java`（新）：进程内滚动窗口（默认 5 个 1 分钟桶 = 5 分钟，可注入 `Clock`/桶长/桶数用于测试），按 `canaryGroup` 聚合 `zoneListTotal/zoneListFailed`、`chooseTotal/chooseOk/chooseRejected/chooseFailed` 与 `rejectedReasons/failedReasons` 分布，并输出 `zoneListFailureRate`/`chooseFailureRate`；线程安全（`ReentrantLock`），过期桶惰性重置，重启清零；同时承载 §3.2 的客户端上报聚合 `(canaryGroup, assetGroup, shellBuildId)`（计数器白名单、单桶 key 上限防膨胀）。
+- `AuditLog.java`：`zoneListFailed` / `chooseSucceeded` / `chooseRejected` / `chooseFailed` / `packageDenied` 新增带 `group` 重载，文本行**只在行尾追加** `group={}`（缺省 `default`），既有字段与顺序不变；旧签名保留并委托新重载。
+- `LoginController.java`：`/zones` 在算完 `canaryGroup` 后计数（区服目录不可用、非法 `packageId` 记为失败，成功记 ok）；`/choose` 的每个出口按组计数：`ZONE_PEER_UNAVAILABLE`、`ZONE_CANARY_HIDDEN`、`ZONE_PACKAGE_DENIED`、角色服务返回冲突/失败、会话轮换冲突、会话存储失败、成功。构造器新增 `GroupMetrics` 参数（其余调用点已同步）。
+- `InternalCanaryController.java`（新）：`GET /internal/metrics/groups` 返回各环境窗口快照（`environments[].snapshot.loginGroups/clientMetrics`）。
+
+### 8.2 客户端上报（§3.2）
+
+- 服务端 `ClientMetricsController.java`（新）：`POST /h5/metrics/client?envId=1`，`Authorization: Bearer <loginTicket>` 复用环境 `LoginTicketStore` 鉴权（401），限流复用 `ClientAddress` + 环境 `RateLimiter`（429），字段白名单校验（组名 `[A-Za-z0-9_.-]{1,32}`、buildId、scenario、已知计数器名与非负值、条目上限；未知字段由严格 JSON 拒绝，400），成功 202；载荷无账号 id / token / 设备 id，票据不落指标。`RequestSizeFilter` 将 `/h5/metrics/` 纳入 16KiB 限制。
+- 客户端 `client/src/hotupdate/metricsReporter.ts`（新）：`reportClientMetrics(scenario)` 收集 `canaryGroup/assetGroup/shellBuildId/appBuildIds/counters/scenario`，票据只放 `Authorization: Bearer` 头；未配置登录网关或没有票据时只保留本地计数不发请求；失败指数退避（`retryBaseMs * 2^n`，有上限）且会话内最多 6 次，不发异常、不阻塞。
+- 接线：`main.ts` 在 `markHealthy()` 后上报 `healthy`；`bootstrap.ts` 回退与更新失败立即上报 `rollback`/`failure`；`state/session.ts` 登录成功记录内存票据（`sdk/authTicket.ts`，不落盘）并补报 `login`，登录失败清除票据。
+
+### 8.3 GM 汇总看板与回滚（§3.3 / §3.4）
+
+- `gm/.../canary/`（新包）：`CanaryDashboardController` 暴露 `GET /api/gm/canary/dashboard?windowHours=24`，`CanaryDashboardService` 汇总 `loginGroups`（`HttpLoginMetricsFetcher` 拉取 loginserver `GET /internal/metrics/groups`）、`clientMetrics`、`riskGroups`（包装 `GmRiskService.stats(windowHours).groups()`，未启用/异常降级）、`assetMatrix`（`AssetReleaseStore.matrix()`，未启用/异常降级）、`serverReleaseGroups`（M3 占位 `enabled=false`）、`rollbackActions`（login/asset/server 三维度入口、角色与可执行标记）。缺源只带 `error` 文案与空列表，不返回 500。
+- 回滚写操作：`POST /api/gm/canary/rollback/login`（`CanaryRollbackJournal` 写 `canary-rollback-journal.jsonl`，先落 `REQUESTED` 再调 loginserver `POST /internal/canary/rollback` 运行时关闭灰度分流即等价 `login.canary.enabled=false`，无审计目录/地址则拒绝 503，失败 502 并写失败流水）；`POST /api/gm/canary/rollback/asset` 复用 `AssetReleaseStore.promote` 与 `release-journal.jsonl`。loginserver `CanaryRouter` 增加 `disable()`/`runtimeDisabled()`，`InternalCanaryController` 提供回滚端点，进程重启恢复配置。
+- `GmSecurityConfig`：显式增加 `POST /api/gm/canary/rollback/**` 要求 `ROLE_OPERATOR`（与既有 `POST /api/gm/asset-release/promote` 一致）；看板 GET 走 `/api/**` 的 `ROLE_VIEWER`。配置项 `gm.canary.login-metrics-url / login-rollback-url / journal-root / timeout-ms`（默认留空不阻塞启动）。
+- `gm-web`：新增 `views/CanaryDashboardView.vue`（登录组/客户端指标/风控按组/资源矩阵/服务端占位/回滚入口；回滚按钮非 `GM_OPERATOR` 置灰，矩阵内按组一键回滚到默认组），在 `App.vue`、`api.js`、`i18n.js`（中英）注册；`npm run build` 产物已更新到 `gm-web/dist`。
+
+### 8.4 验证
+
+- loginserver：`GroupMetricsTest`（4）、`ClientMetricsControllerTest`（5）、`LoginControllerTest`（31，含新增按组计数用例）、`RequestSizeFilterTest`、`LoginGatewayEndToEndTest`、`LoginEnvironmentRoutingTest`、`CanaryRouterTest`、`AuthIdCardControllerTest`、`LoginApplicationContextTest` 全部通过。
+- gm：`CanaryDashboardControllerTest`（6）、`AssetReleaseStoreTest`（10）、`GmApplicationTest`（26，含看板只读 200 与回滚 401/403/503 权限用例）全部通过。
+- client：`metricsReporter.test.ts`（8）+ 既有 vitest 共 88 条全绿，`vue-tsc --noEmit`、`vite build`、`build:boot` 通过；gm-web `vite build` 通过。
+
+### 8.5 与设计差异/边界
+
+- 登录侧一键回滚通过 loginserver 新增内部端点 `POST /internal/canary/rollback` 运行时置位 `CanaryRouter.runtimeDisabled` 实现（等价 `login.canary.enabled=false`，重启恢复配置），而不是让 GM 改 loginserver 配置文件。
+- 客户端在启动时未登录拿不到登录票据，因此除健康启动上报外，还在登录成功拿到票据后补报一次（`scenario=login`），保证服务端实际收到样本。
+- 服务端 `release_group` 维度与 M1/M3 控制面自动熔断仍按设计未实施，看板显式显示占位与不可执行标记。

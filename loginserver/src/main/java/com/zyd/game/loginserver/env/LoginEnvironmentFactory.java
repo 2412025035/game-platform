@@ -165,6 +165,10 @@ public final class LoginEnvironmentFactory {
             AccountService accountService = peer;
             IdCardService idCardService = peer;
             AuditLog auditLog = new AuditLog(envId);
+            com.zyd.game.loginserver.audit.GroupMetrics groupMetrics =
+                    new com.zyd.game.loginserver.audit.GroupMetrics(clock,
+                            com.zyd.game.loginserver.audit.GroupMetrics.DEFAULT_BUCKET_MILLIS,
+                            com.zyd.game.loginserver.audit.GroupMetrics.DEFAULT_BUCKET_COUNT);
 
             LoginTicketStore loginTicketStore = new LoginTicketStore(redis, tokens, WEB_SESSION_TTL_SECONDS);
             IdCardTicketStore idCardTicketStore = new IdCardTicketStore(redis, tokens, WEB_SESSION_TTL_SECONDS);
@@ -191,7 +195,7 @@ public final class LoginEnvironmentFactory {
             LoginController loginController = new LoginController(channelVerifier, accountService,
                     zoneDirectory, sessionStore, loginTicketStore, idCardTicketStore, locationWriter,
                     properties, rateLimiter, auditLog, deviceRecorder, ipRisk, challenge, trust,
-                    denyReader, signalPublisher, admission, canary, packageVisibility);
+                    denyReader, signalPublisher, admission, canary, packageVisibility, groupMetrics);
             AuthIdCardController idCardController = new AuthIdCardController(idCardTicketStore,
                     idCardService, rateLimiter, auditLog, properties);
 
@@ -208,7 +212,7 @@ public final class LoginEnvironmentFactory {
                 }
             };
             return new LoginEnvironment(envId, properties, redis, zoneDirectory, packageVisibility,
-                    loginController, idCardController, closeAction);
+                    loginController, idCardController, groupMetrics, closeAction);
         } catch (RuntimeException e) {
             if (configScheduler != null) {
                 configScheduler.shutdown();

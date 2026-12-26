@@ -1,5 +1,15 @@
 /// <reference types="vite/client" />
 
+interface ImportMetaEnv {
+  readonly VITE_ASSET_BASE_URL?: string;
+  readonly VITE_LOGIN_BASE_URL?: string;
+  readonly VITE_LOGIN_ENV_ID?: string;
+}
+
+interface ImportMeta {
+  readonly env: ImportMetaEnv;
+}
+
 declare module '*.vue' {
   import type { DefineComponent } from 'vue';
 

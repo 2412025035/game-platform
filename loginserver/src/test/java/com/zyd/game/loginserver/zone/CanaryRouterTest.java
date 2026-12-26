@@ -125,4 +125,17 @@ class CanaryRouterTest {
         assertThrows(IllegalArgumentException.class,
                 () -> new LoginProperties.Canary(true, Map.of(), Map.of("1.0", "bad/group"), "canary:", Map.of()));
     }
+
+    @Test
+    void groupNameRulesAlignWithClientAndGm() {
+        // 客户端 groups.ts 与 GM AssetReleaseStore 允许 . 且最长 32：服务端不能再把这类有效组名拒掉。
+        String dotted = "canary_a.1";
+        String longest = "a".repeat(32);
+        LoginProperties.Canary accepted = new LoginProperties.Canary(true,
+                Map.of(dotted, 100, longest, 100), Map.of(), "canary:", Map.of());
+        assertTrue(accepted.groups().containsKey(dotted));
+        assertTrue(accepted.groups().containsKey(longest));
+        assertThrows(IllegalArgumentException.class,
+                () -> new LoginProperties.Canary(true, Map.of("a".repeat(33), 100), Map.of(), "canary:", Map.of()));
+    }
 }
