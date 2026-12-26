@@ -111,34 +111,34 @@ GM 管理端**后端**。独立进程、纯 API，Spring Boot 4.2 + JDK 25。
   记录写 `platform_config.table_reload_log`（用 `gm.params.jdbc` 的连接池，所以两个开关必须同开）。
   边界与失败语义见 `gm/README.md` 与本包的 `package-info`；
 - **奖励邮件（2026-12-13：RPC 指定玩家 + 全服模板；历史 outbox 保留）**：
-  - `POST /api/gm/mails/direct`：body 含 `requestKey`、最多 100 个去重 `userIds`、**必填绝对
-    `expireAtMs`**。逐人返回 `OK/DUPLICATE/SOURCE_CONFLICT/UNKNOWN`；不写 outbox。
-    `UNKNOWN` 表示超时/断连/对端失败，可能已投递，只能按原键和原请求重试。
-  - `POST /api/gm/mails/broadcasts`：`scopeType=ALL/ZONE/UNIT`、`scopeId`、`includeFuture`、
-    `requestKey` 与邮件内容。模板和冻结原始区存 `platform_gm`，不逐人复制。
-    `POST /api/gm/mails/broadcasts/{id}/terminate` 停止新领取，不追回物品；
-    `GET /api/gm/mails/broadcasts/zones|units` 提供范围目录。
-  - 历史接口：`POST /api/gm/mails` 仍写 outbox，供旧调用方和积压兼容；
-    `POST /api/gm/mails/{outboxId}/withdraw` 只允许 `PENDING`；
-    `GET /api/gm/mails?userId=` 与 `GET /api/gm/mails/{outboxId}` 查询历史受理行。
-  - RPC 使用 `gm.item.peer.host/port/deadlineMs/token` 与 mainserver 通信，入站共用 peer token； **GM 只需配一个入口**
-    ：入口进程本机路由表能解析收件人分片时本地投递，否则由 mainserver
-    `PeerMailSendForwarder` 按拓扑把同一 `user.mail.send` 请求转到归属节点（路由失败回 `REJECTED`，
-    转发/归属节点执行失败回 `UNKNOWN`，按原 `requestKey` 重试）。
-    广播 ZONE/UNIT 需要 `gm.mail.resource-jdbc.*`（未配时可从 platform_gm URL 推导 resource）。
-  - 普通邮件 `MailId` 由 `user_mail_seq` 持久发号；广播在玩家协议中为 `-broadcastId`。
-    领取仍由游戏服 `MailboxService` 走 `grant → flushOwner → claim`，不直接改库存。
-    三类邮件：`SYSTEM`（公告，不可撤回、允许无附件）/ `ACTIVITY`（默认 7 天）/
-    `COMPENSATION`（默认 30 天）；**撤回只允许 `PENDING`**（已投递的邮件**不撤回**：
-    玩家可能已经看到；也**不提供**删除已投递邮件的接口 —— 删除不可逆，风险远大于收益，
-    真要清就用运维 SQL）； **每人邮箱上限由投递器在目标分片上判**（默认 500 封，`--mailbox-limit`）：超了不是拒收，
-    而是投递成功后**按发送时间最早删「附件已领取 / 无附件」的邮件**；未领取的附件邮件一封都不删，
-    全是这类时超过上限也照旧保存。在 GM 侧按 outbox 计数是错的 —— 玩家领完之后 outbox 仍非空；
-    附件受 `gm.security.operators[*].scope` 白名单约束（与直发同一份规则）。 **默认关闭**（`gm.mail.enabled=false`
-    ），关着时接口不存在（404）；
-    开启后缺 `gm.mail.jdbc.url` 拒绝启动。 **历史 outbox 的身份是 `OutboxId`**（`gm.mail.node-id` + 应用侧生成，
-    **同一环境内每个进程必须不同**）；广播 id 也由该生成器产生。玩家分片普通 `MailId`
-    由 `user_mail_seq` 分配，不再使用 `MAX+1`；
+    - `POST /api/gm/mails/direct`：body 含 `requestKey`、最多 100 个去重 `userIds`、**必填绝对
+      `expireAtMs`**。逐人返回 `OK/DUPLICATE/SOURCE_CONFLICT/UNKNOWN`；不写 outbox。
+      `UNKNOWN` 表示超时/断连/对端失败，可能已投递，只能按原键和原请求重试。
+    - `POST /api/gm/mails/broadcasts`：`scopeType=ALL/ZONE/UNIT`、`scopeId`、`includeFuture`、
+      `requestKey` 与邮件内容。模板和冻结原始区存 `platform_gm`，不逐人复制。
+      `POST /api/gm/mails/broadcasts/{id}/terminate` 停止新领取，不追回物品；
+      `GET /api/gm/mails/broadcasts/zones|units` 提供范围目录。
+    - 历史接口：`POST /api/gm/mails` 仍写 outbox，供旧调用方和积压兼容；
+      `POST /api/gm/mails/{outboxId}/withdraw` 只允许 `PENDING`；
+      `GET /api/gm/mails?userId=` 与 `GET /api/gm/mails/{outboxId}` 查询历史受理行。
+    - RPC 使用 `gm.item.peer.host/port/deadlineMs/token` 与 mainserver 通信，入站共用 peer token； **GM 只需配一个入口**
+      ：入口进程本机路由表能解析收件人分片时本地投递，否则由 mainserver
+      `PeerMailSendForwarder` 按拓扑把同一 `user.mail.send` 请求转到归属节点（路由失败回 `REJECTED`，
+      转发/归属节点执行失败回 `UNKNOWN`，按原 `requestKey` 重试）。
+      广播 ZONE/UNIT 需要 `gm.mail.resource-jdbc.*`（未配时可从 platform_gm URL 推导 resource）。
+    - 普通邮件 `MailId` 由 `user_mail_seq` 持久发号；广播在玩家协议中为 `-broadcastId`。
+      领取仍由游戏服 `MailboxService` 走 `grant → flushOwner → claim`，不直接改库存。
+      三类邮件：`SYSTEM`（公告，不可撤回、允许无附件）/ `ACTIVITY`（默认 7 天）/
+      `COMPENSATION`（默认 30 天）；**撤回只允许 `PENDING`**（已投递的邮件**不撤回**：
+      玩家可能已经看到；也**不提供**删除已投递邮件的接口 —— 删除不可逆，风险远大于收益，
+      真要清就用运维 SQL）； **每人邮箱上限由投递器在目标分片上判**（默认 500 封，`--mailbox-limit`）：超了不是拒收，
+      而是投递成功后**按发送时间最早删「附件已领取 / 无附件」的邮件**；未领取的附件邮件一封都不删，
+      全是这类时超过上限也照旧保存。在 GM 侧按 outbox 计数是错的 —— 玩家领完之后 outbox 仍非空；
+      附件受 `gm.security.operators[*].scope` 白名单约束（与直发同一份规则）。 **默认关闭**（`gm.mail.enabled=false`
+      ），关着时接口不存在（404）；
+      开启后缺 `gm.mail.jdbc.url` 拒绝启动。 **历史 outbox 的身份是 `OutboxId`**（`gm.mail.node-id` + 应用侧生成，
+      **同一环境内每个进程必须不同**）；广播 id 也由该生成器产生。玩家分片普通 `MailId`
+      由 `user_mail_seq` 分配，不再使用 `MAX+1`；
 - **口令摘要生成工具** `com.zyd.game.gm.tools.GmPasswordHash`；
 - **跨域（2026-11-30）**：`gm.security.cors.allowed-origins` 显式列出前端来源
   （默认空 = 只接受同源 / 反向代理）；预检放行、允许 `Content-Type` 与 `X-XSRF-TOKEN` 头与凭据。

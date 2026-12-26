@@ -68,7 +68,11 @@ public final class ServerLauncher {
     }
 
     public static void main(String[] args) {
-        launch(args);
+        // 引擎启动失败时 GameServerEngine.start() 会回滚并返回（isRunning=false）而不是抛出；
+        // 生产入口必须据此给出非零退出码，否则启动脚本/编排器会把失败当成启动成功。
+        if (!launchEngine()) {
+            System.exit(1);
+        }
     }
 
     /**
@@ -378,7 +382,7 @@ public final class ServerLauncher {
      * （见 {@code compat} 包），静态门面会让「当前引擎是哪个」变成隐式的全局状态，
      * 而那种状态在用例里几乎不可能被正确装配。
      */
-    private static void launchEngine() {
+    private static boolean launchEngine() {
         applyBundledConfigDefaults();
         String problem = missingEngineYamlMessage();
         if (problem != null) {
@@ -410,6 +414,8 @@ public final class ServerLauncher {
             MetricsRuntime.closeCurrent();
             throw e;
         }
-        MainLogger.defaultLog.info("<ServerLauncher> 引擎已启动（running={}）", engine.isRunning());
+        boolean started = engine.isRunning();
+        MainLogger.defaultLog.info("<ServerLauncher> 引擎已启动（running={}）", started);
+        return started;
     }
 }

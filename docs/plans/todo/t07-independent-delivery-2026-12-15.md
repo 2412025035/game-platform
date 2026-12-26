@@ -99,6 +99,7 @@ mvn -o -B '-Dmaven.repo.local=C:\Users\dell\AppData\Local\Temp\t07-repo' '-Dmave
   （KCP / Jedis 源码说明 / Vue / Luban），**没有**二进制依赖的许可汇总。
 - `mainserver` 的 jar 里没有 `META-INF/LICENSE` 等条目（只复制到了 `gm` / `gm-web` / `loginserver` /
   `paymentserver`）。若 `mainserver` 的 jar 会被单独分发，需要按父 pom 第 822 行的约定补 copy-resources。
+  **2026-12-26 已补齐**，见 §7.1。
 
 ## 5. 资源显式化
 
@@ -118,5 +119,69 @@ mvn -o -B '-Dmaven.repo.local=C:\Users\dell\AppData\Local\Temp\t07-repo' '-Dmave
    见 §2 与 `THIRD-PARTY-LICENSES.md` §5.3）；
 3. ~~为二进制依赖生成完整的发行许可清单~~（**已完成**：`THIRD-PARTY-LICENSES.md` §5，133 个运行期构件逐条列出，
    含分布与需人工确认的条目）；
-4. `mainserver` jar 若单独分发，补 `META-INF` 许可副本；
-5. T07 的最终验收（发行目录能按文档启动/停止/诊断）仍属于后续工作。
+4. ~~`mainserver` jar 若单独分发，补 `META-INF` 许可副本~~（**已完成 2026-12-26**：`mainserver/pom.xml` 增加
+   `copy-license-notices`，jar 的 `META-INF/` 含 `LICENSE` / `NOTICE` / `THIRD-PARTY-LICENSES.md` /
+   `COMMERCIAL-LICENSE.md`）；
+5. ~~T07 的最终验收（发行目录能按文档启动/停止/诊断）仍属于后续工作~~（**已完成 2026-12-26**：见 §7）。
+
+## 7. 最终发行验收（2026-12-26，通过）
+
+证据目录：`platform-results/2026-12-26_t07-release-acceptance/`（含 README、全部命令日志、探针 JSON 与部署目录）。
+
+### 7.1 发行包与布局
+
+- `mainserver/pom.xml` 新增 `dist` assembly（描述符 `mainserver/src/main/assembly/assembly.xml`）：
+  `mvn -B -o -pl mainserver -am -DskipTests package` 退出码 0，产出
+  `mainserver/target/mainserver-1.0.0-dist/{mainserver/, .tar.gz, .zip}`。
+  布局：`bin/`（classes）、`lib/`（74 个运行期 jar）、`config/`（随包默认配置与 log4j2）、
+  `proto/proto_desc_set`（`*.ds`）、`proto/proto_mapping`（`*.xml`）、`mainserver.bat|.sh`、
+  许可四个文件。最终 zip：24,465,542 字节，
+  SHA-256 `A5523B516EE8D4138599FD5C9AD5E76343A86A46D0DDA4E2F99113194C4D2CBF`。
+- `mainserver-1.0.0.jar` 已核对含 `META-INF/LICENSE`、`META-INF/NOTICE`、
+  `META-INF/THIRD-PARTY-LICENSES.md`、`META-INF/COMMERCIAL-LICENSE.md`。
+- 随包默认 `msConfig.xml` 仍为 `EnableBackdoor=false`；验收只在从 zip 解压出的部署目录临时改为 `true` 以跑 `0_0` 测试登录。
+- 依赖/许可核对：`THIRD-PARTY-LICENSES.md` §5.5 当前 119 个运行期构件（2026-12-24/25 依赖收敛后版本）；
+  发行包 `lib/` 不含 `commons-logging` / `commons-beanutils` / `jna`。发布前法务确认项仍是
+  `mariadb-java-client`（LGPL-2.1-or-later）与 Spring Boot 模块的 `logback`（EPL-2.0 / LGPL-2.1-only 双许可）；
+  `jna` 已随 MariaDB 3.5.11 退出，不再是阻塞项。
+
+### 7.2 启动 / 探针 / 停止（从解压后的实际发行目录）
+
+- 扩展顺序守卫：`mvn -B -o -pl mainserver -am -Dtest=ServerLauncherEngineConfigTest -Dsurefire.failIfNoSpecifiedTests=false test`
+  退出码 0。
+- 启动判据全中且无 ERROR：`区服加载完成 ... [18]`、`基础设施初始化完成`、`user 端口已安装`、
+  `管理通道已就绪，共 16 条命令`、`listening on ...:60201`、`running=true`。
+- 真实登录探针：`0_0` 回 `resultConst=1 / resultMsg=success / userId=180004001`。
+- 管理探针：`print_info` 回 `resultCode=1`，含 `userOnlineCount:1`。
+- 受控关服：`shutdown` 回 `resultCode=1`；进程 `EXIT_CODE=0`；60201/60210 关闭；日志按逆序出现
+  `PeerService` → … → `RedisProvider` → `DbConfigInit` → `ConfigTablesInitial` →
+  `InfrastructureBootstrap 销毁 资源库` → `基础设施销毁完成` → `shutdown over`；无残留 java 进程，无需手工 kill。
+
+### 7.3 启动失败诊断（三类都退出码 1、无残留进程）
+
+| 场景 | 复现方式 | 日志判据 | 退出码 |
+|---|---|---|---|
+| 缺 JDBC 驱动 | 移走 `lib/mariadb-java-client-3.5.11.jar` | 指名缺驱动；`基础设施销毁完成`；`running=false` | 1 |
+| 错误数据库配置 | `Resource_URL` 端口改为 3399 | 带 `127.0.0.1:3399` 连接拒绝与 SQL；`基础设施销毁完成`；`running=false` | 1 |
+| 端口占用 | 先占用 `0.0.0.0:60201` | `绑定 /0.0.0.0:60201 失败` + 排查命令；`基础设施销毁完成`；`running=false` | 1 |
+
+### 7.4 验收中修正（均已回归）
+
+1. `extension.yaml`：`RoomExtension` 原先排在 `PeerExtension` 之后，启动即报 `peer service already started`，
+   跨服房间下行操作未登记。现已调到 `PeerExtension` 之前（`DoudizhuExtension` 仍在其后），并同步
+   `ServerLauncherEngineConfigTest` 的期望顺序。
+2. `ServerLauncher.main`：引擎启动失败时 `isRunning=false`，原先仍以 0 退出；现改为 `System.exit(1)`
+   （`launch()` 供同进程探针使用的语义不变），三类失败实测均为退出码 1。
+3. `PeerMailSendOperation` 类级 javadoc 的不合法 `@return` / `@throws` 阻塞默认 `mvn package`；
+   已改为普通段落，默认生命周期恢复通过。
+4. 本机资源库 `userlog` 的 `availableIdRanges` 还是旧值 `1-999999`（overlay 漂移），导致登录时
+   `UserLogWriter` 报分片键不在区段；重新应用 `db/schema/92-resource.local-overlay.sql` 后为 `1-999999999`，
+   登录/登出日志写入不再报 ERROR（环境数据修正，不改代码）。
+
+### 7.5 局限与未验证
+
+- `0_0` 测试登录依赖 `EnableBackdoor=true`（仅验收部署配置打开）；正常客户端 `0_1` 登录需登录网关与 Redis 票据，
+  属于登录网关专项，不在本次 mainserver 发行目录验收范围。
+- Windows 启动日志有 Netty native `epoll` 回退 NIO 的 INFO（功能正常）；原生 Linux/epoll 性能验证留给 T08。
+- 本轮未重跑 25/29 模块的完整独立构建与全量测试；已验证 mainserver 及上游（`-pl mainserver -am`）默认打包通过，
+  并跑了与本次改动直接相关的扩展顺序守卫测试。

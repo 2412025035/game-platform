@@ -25,7 +25,7 @@
 | `actor-pool` | 同一套 Actor 运行时的**线程池版**（`com.zyd.game:actor-pool`，包 `com.zyd.game.actor.pool`）：只有 mailbox 的执行载体不同（固定平台线程池，窗口被池大小封顶） | 需要固定平台线程数、不想让 actor 占虚拟线程时 |
 | `engine-api` | 契约层：消息模型与抽象、会话/传输/处理器抽象、扩展点、日志出口 | 要写扩展、处理器、客户端 |
 | `engine` | 引擎本体：传输（TCP / WebSocket / UDP / KCP）、会话、配置、请求链路 | 要部署、改配置、排障 |
-| `engine-demo` | 示例扩展 + **可单独起引擎的入口** `RunEngine` | 要在本机起一个引擎进程 |
+| `engine-demo` | 裸引擎入口 `RunEngine` + 部署自检 `CheckPlatform`；看业务接线去 `mainserver` | 要在无外部依赖下起一个引擎进程、做部署自检或作压测对端 |
 | `mainserver` | 游戏服**基础架构层**（`com.zyd.game:mainserver`，包 `com.zyd.game.gameserver`）：配置/常量/日志/调度/监控/DAO/Redis/ID/计数器/对象存储/热更/事件总线/在线用户/区服。**不含任何玩法业务**；入口 `ServerLauncher` **只有自有引擎**（`game-platform/engine`），没有「选引擎」参数；回滚是「用旧部署」（原 jar + 原启动脚本，未改动）。外部构件的清单与替换顺序见该模块自己的 `docs/external-dependencies.md`；部署见 `mainserver/docs/own-engine-deployment.md`（§6 讲回滚与外部路径的退出进度）；**战区消费侧**（`warzone` 包：把发布快照拉进本地缓存，由 `warzone.WarZoneExtension` 起停；跨服调用见 `crossserver.CrossServerGatewayExtension`，同样默认关闭），默认关闭）见同一文档 §4.1 | 要建一个新的游戏服；想知道还差哪些替换才能独立交付；想试自有引擎部署 |
 | `windowbench` | 压测工具（承载量、Actor 窗口、自有引擎基准） | 要量「能扛多少」 |
 | `gm` | **GM 管理端后端**（`com.zyd.game:gm`，包 `com.zyd.game.gm`）：独立进程、**纯 API**，Spring Boot 4.2 + JDK 25。管操作员身份、权限范围、预览审批与操作记录；**没有用户库存的写权限**（写侧在 `mainserver`，见 `docs/plans/todo/platform-refactor-plan-13-gm-and-item.md` 13.1 / 13.4）。页面不在本模块（见 `gm-web`），`/` 与 `/assets/**` 不再由它托管；跨域来源由 `gm.security.cors.allowed-origins` 显式放行。**战区工作台**（`warzone` 包：查版本 / 承载看板 / 发布承载方案 / 手工切主，走控制面 gRPC 不直连库）默认关闭（`gm.warzone.enabled`），页面待 `gm-web` 补。部署脚本与模板统一在模块根的 `gm/tools/`（`bin/` 启动与 `gm-tool` 部署工具、`conf/` 模板、`nginx/` 样例），`mvn package` 产出部署包 `target/gm-1.0.0-deploy.zip`（映射成包里的 `bin/`、`conf/`、`web/`、`nginx/`；部署工具 `GmDeploy` 提供 `init/hash/check`，守卫 `DeployKitTest` + `GmDeployTest`）。**它不继承本父 pom**（历史上是因为 Boot 4.2 的 slf4j 2.x 与本父 pom 的 1.7.36 混搭会在启动期崩；2026-12-01 父 pom 已升到 slf4j 2.0.20 + log4j2 2.26.1，障碍消失，但仍保持 Boot 父 pom —— 版本治理单一来源 + 回归要重做启动验证），代价与守卫见 `gm/pom.xml` 顶部注释 | 要加管理接口、操作审批、审计；想知道「GM 为什么不叫 mainserver 的一个 handler」 |
@@ -37,6 +37,16 @@
 只构建离线工具链用 `mvn -pl tools/config-export,tools/sql-console,tools/proto-gen install`
 （`-pl tools` 只构建聚合 pom，**不含**子模块）；构建线上运维脚本用 `mvn -pl ops-toolkit install`。
 `windowbench` 也是工具，但它是独立交付件，仍留在顶层。
+
+**「看什么去哪看」对照（引擎相关）**：
+
+| 想看什么 | 去哪看 |
+|---|---|
+| 业务侧怎么真实接引擎（`Extension` / `ActorTypeEntry` / `EngineMetrics` 生产实现 / 进程入口） | `mainserver`（`ServerLauncher`、`MicrometerEngineMetrics` 与各 Extension） |
+| 零外部依赖起一个裸引擎、`[RunEngine] READY` 契约、部署自检、样例指标 | `engine-demo`（`RunEngine` / `CheckPlatform` / `RateLoggingMetrics`） |
+| 用户在线回收这类**业务侧接线示例**（只用公开类型） | `engine-demo` 的 `demo.actor` |
+| 引擎内部实现、扩展点反射契约与踩坑 | `engine`（`engine/docs/`、`copilot-instructions.md`） |
+| 压测对端与 `--engine=external` 连通方式 | `windowbench` + `engine-demo` 的 `RunEngine` |
 
 ## 2. 我要做什么 → 看哪份文档
 

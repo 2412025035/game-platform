@@ -77,7 +77,7 @@
   `G:\apache-maven-3.9.9\repository`）。历史绕过办法是 `mvn -s <自建 settings.xml>`，
   继续用也不会错，但不再必需。
 - **构建入口是 `game-platform/pom.xml`**：`cd game-platform && mvn install`（或历史写法
-  `mvn -s <settings> install`）一条命令按 actor → engine → engine-demo → windowbench 的顺序
+  `mvn -s <settings> install`）一条命令按 actor → engine → engine-demo（裸引擎与工具模块）→ windowbench 的顺序
   构建四个模块。只构建 engine 时用 `mvn -pl engine`
   （**注意**：engine 依赖的是**本地仓库里的** actor jar，改了 actor 必须重装，见根文件 §五）。
 - **`failOnError=false` 会把"产物过期"变成静默问题，不要用**。

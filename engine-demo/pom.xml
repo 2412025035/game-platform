@@ -13,7 +13,7 @@
     <artifactId>engine-demo</artifactId>
 
     <name>engine-demo</name>
-    <description>引擎的示例与联调客户端：演示扩展、消息处理器与最小客户端。</description>
+    <description>裸引擎入口 RunEngine、部署自检 CheckPlatform 与联调工具箱。</description>
 
     <!--
       groupId / version / maven.compiler.release / 源码编码 / 插件版本 全部继承父 pom。

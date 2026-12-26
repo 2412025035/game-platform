@@ -130,6 +130,14 @@
 4. 将命令、退出码、发行包摘要、日志和局限写入带日期的 `platform-results`，并更新 `docs/plans/todo/t07-independent-delivery-2026-12-15.md` 与 `plan-status.md`。
 5. LGPL/JNA 合规确认单列为“发布前外部阻塞”，测试通过不表示法务批准。
 
+> **2026-12-26 完成记录**：阶段 4 已完成。`mainserver` 增加 `dist` assembly（实际发行目录）与 jar 内 `META-INF`
+> 许可副本；从 `mainserver-1.0.0-dist.zip` 解压后的目录完成启动判据、`0_0` 登录、`print_info`、受控关服与逆序回收，
+> 以及缺驱动 / 错误数据库 / 端口占用三类失败（均退出码 1、无残留进程）；同时修正了扩展顺序
+> （`RoomExtension` 必须在 `PeerExtension` 之前）、启动失败退出码与一处 javadoc 构建阻塞。
+> 证据：`platform-results/2026-12-26_t07-release-acceptance/`，细节见 `t07-independent-delivery-2026-12-15.md` §7。
+> `jna` 已随 MariaDB 3.5.11 退出；发布前外部阻塞只剩 MariaDB 驱动（LGPL-2.1-or-later）与 Spring Boot 模块
+> `logback`（EPL-2.0 / LGPL-2.1-only）的法务确认。T08 尚未开始。
+
 ### 阶段 5：T08 容量与性能验证
 
 只有在阶段 2、4 完成且原生 Linux 环境可用时开始：

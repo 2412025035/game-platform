@@ -2,8 +2,6 @@ package com.zyd.game.actor;
 
 import com.zyd.game.actor.internal.ActorMailbox;
 
-import com.zyd.game.actor.internal.ActorRuntimeMailboxRecycler;
-
 /**
  * Actor 生命周期策略。我只让它回答一个问题：<b>这个 actor 现在能不能被回收</b>。
  * <h2>两种实现（各有自己的文件）</h2>
@@ -37,7 +35,7 @@ import com.zyd.game.actor.internal.ActorRuntimeMailboxRecycler;
  * "框架要不要维护一张在线表"已决定为 <b>不做</b>
  * （2026-09-24，理由与代价见 {@code actor-stateful-design.md} §25.7）。
  * <p>
- * <b>可抄的完整接线</b>（"用户在线就不回收"）：
+ * <b>可抄的完整接线</b>（"用户在线就不回收"，业务侧主实现见 {@code mainserver}）：
  * {@code game-platform/engine-demo/.../demo/actor/UserOnlineLifecycleEntry.java}。
  */
 public interface ActorLifecyclePolicy {

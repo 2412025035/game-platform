@@ -65,8 +65,8 @@ public final class PeerMailSendOperation {
     /**
      * 跨节点转发入口。
      *
-     * @return 对端应答；<b>空</b> = 收件人归本进程（或未启用跨节点路由），调用方继续本地投递
-     * @throws RuntimeException 转发过程失败（结果未知，由框架折成 {@code FAILED}）
+     * <p>返回对端应答；<b>空</b> = 收件人归本进程（或未启用跨节点路由），调用方继续本地投递。
+     * 转发过程失败抛 {@link RuntimeException}（结果未知，由框架折成 {@code FAILED}）。
      */
     @FunctionalInterface
     public interface Forwarder {

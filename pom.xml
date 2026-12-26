@@ -10,7 +10,7 @@
 
     <name>game-platform</name>
     <description>
-        自有平台模块的父工程（底层架构包 + 引擎 + 示例 + 压测工具）。
+        自有平台模块的父工程（底层架构包 + 引擎 + 裸引擎与工具模块 + 压测工具）。
     </description>
 
     <!--

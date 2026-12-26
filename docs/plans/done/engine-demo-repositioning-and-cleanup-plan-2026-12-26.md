@@ -1,7 +1,7 @@
 # `engine-demo` 定位收敛与死示例清理规划
 
 > 日期：2026-12-26。
-> 状态：**规划草案，待评审；未实施**。
+> 状态：**已实施并收口（2026-12-26）**；实施记录见文末 §7。
 > 目标模块：`engine-demo`（源）；联动模块：`engine`、`engine-api`、`actor-virtual`、`actor-pool`、`windowbench`。
 > 前置事实：`engine-demo/pom.xml`、`engine-demo/src/main/java/module-info.java`、`mainserver/src/main/java/com/zyd/game/gameserver/ServerLauncher.java`、`windowbench/docs/04-own-engine-baseline.md` §130–150、`docs/plans/done/classification-and-dependencies-2026-10-30.md` §2.1。
 
@@ -119,3 +119,15 @@
 - 全聚合 `mvn -B -o test` 0 失败；
 - `README.md`、`docs/reference/development-index.md`、`engine/docs/` 与 `windowbench/docs/` 的现行口径全部指向「裸引擎入口 / 自检工具箱」，且明确「看实现去 `mainserver`」；
 - 按 `.trae/rules/plan-status-registration.md` 在 `docs/history/plan-status.md` 登记实施日期与验收证据，并同步 `docs/plans/plan-todo.md` / `docs/plans/plan-done.md`；收口时把本文件移入 `docs/plans/done/`。
+
+## 7. 实施记录（2026-12-26）
+
+- **P1**：删除 C 类 11 个 `.java`（4 个空包一并移除）；`engine-demo/src/main/java/module-info.java` 删除 4 条 `exports` 与 2 条 `opens` 并重写文件头；同步 `engine-demo/package-info.java`、`demo/actor/package-info.java`、`engine-demo/pom.xml` 描述，以及 `engine/docs/02-architecture.md`、`05-pitfalls.md`、`06-backlog.md` 与 `engine/src/main/java/module-info.java` 的现行口径。
+- **P2**：`README.md`、`docs/reference/development-index.md`（新增「看什么去哪看」对照表）、`engine/copilot-instructions.md`、`actor-virtual`/`actor-pool` 接线示例注释、`windowbench/docs/04-own-engine-baseline.md` 与根 `pom.xml` 口径对齐；`RunEngine` 契约、`LoggingBindingTest`、`RateLoggingMetrics`、`CheckPlatform` 与 B/D/E 类文件不动。
+- **P3 验收**：
+  - `mvn -B -o -pl engine-demo -am test`：`engine-demo` 17/17、`engine` `PackageStructureTest` 6/6，BUILD SUCCESS；`jdeps --module-path <deps> -s target/classes` 确认 `requires` 清单与改动前一致（无新增/失效依赖）。
+  - `RunEngine --metrics --seconds=3`：`[RunEngine] READY TCPNettyEngine=61234`、`[RunEngine] 指标：已注册 RateLoggingMetrics`、`[RunEngine] 引擎已终止：true`。
+  - `CheckPlatform`：Windows 11 预期 NIO，退出码 0（Linux 无 epoll 时退出码 1 的契约未改）。
+  - `windowbench --engine=external --host=127.0.0.1 --port=<READY 端口> --mode=pingpong --transport=tcp --conns=2 --duration=3 --warmup=1`：失败=0（11380 往返/秒；按 §3 口径仅证明通路，不作容量结论）。
+  - 全聚合 `mvn -B -o test`（29 reactor）与 `-Dmaven.test.failure.ignore=true` 全量收集：仅 2 条既有基线用例失败并在干净 HEAD 复跑证实**同样失败**、与本次清理无关 —— `actor-pool/ActorStatefulTest.shouldSerializeStateMutationWithoutBusinessLocks`（`MailboxFullException`）与 `gm-web/GmWebBundleTest.源码哈希与构建时一致`（前端 dist 哈希漂移）；其余 0 失败。
+- **状态**：本文档移入 `docs/plans/done/`，并同步 `docs/plans/plan-todo.md`、`docs/plans/plan-done.md` 与 `docs/history/plan-status.md`。P4 `client/*` 与 `CommentStyleReport` 迁移仍留独立评估。

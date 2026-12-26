@@ -45,8 +45,10 @@
 3. 全服邮件只保存一份模板与可见范围；玩家首次已读/领取时才写个人状态。
 4. 页面创建全服邮件时二次确认范围；创建请求使用幂等键，重试不产生第二个模板。
 5. “发送时已有角色”与“未来新角色”由发送选项决定：
-  - 不允许未来角色：按玩家 `userdata.RegisterTime <= 模板创建时刻` 判定；
-  - 允许未来角色：不做注册时间限制。
+
+- 不允许未来角色：按玩家 `userdata.RegisterTime <= 模板创建时刻` 判定；
+- 允许未来角色：不做注册时间限制。
+
 6. 全服模板可停止领取，但**不追回已领取物品**；停止后不可再领，不做逐人扣款。
 7. 普通邮件 `MailId` 改为持久发号，删除/清理邮件不回退；同时把领取命令身份持久化，避免以后编号规则变化影响判重。
 8. 撤回统一为：普通邮件仅 `PENDING` 的历史 outbox 记录可撤回；已投递普通邮件不提供撤回。全服模板使用独立的 `TERMINATED`
@@ -64,9 +66,9 @@
 - 每个请求携带客户端生成并在重试中保持不变的 `requestKey`；服务端派生稳定的 `sourceCommandId`，例如
   `gm:<requestKey>:<userId>`。
 - RPC 携带 `operator`、`reason` 和完整载荷摘要。mainserver 按 `(UserId, SourceCommandId)` 判重：
-  - 同键同载荷：返回 `DUPLICATE`，不重复插入；
-  - 同键不同载荷：明确返回 `SOURCE_CONFLICT`，不能静默当成功；
-  - 超时/连接失败/`FAILED`：结果可能未知，页面保留原 `requestKey`，只允许按原键重试，不换键重发。
+    - 同键同载荷：返回 `DUPLICATE`，不重复插入；
+    - 同键不同载荷：明确返回 `SOURCE_CONFLICT`，不能静默当成功；
+    - 超时/连接失败/`FAILED`：结果可能未知，页面保留原 `requestKey`，只允许按原键重试，不换键重发。
 - 多收件人不做全批事务：逐人返回 `DELIVERED` / `DUPLICATE` / `REJECTED` / `UNKNOWN`，页面可只重试未确定项。
 - 现有 outbox 与 `MailOutboxDeliverMain` 仅用于历史 `PENDING` 行和升级兼容，不再承接新的 GM 单发；待积压排空后再决定是否退役，本轮不删表、不删
   CLI。
@@ -199,10 +201,10 @@ NextMailId BIGINT NOT NULL
 
 - `misc`：附件/摘要、CAS 发号并发、删除后编号不复用、同 `sourceCommandId` 同/不同载荷。
 - `mainserver`：
-  - 普通邮件 RPC 幂等、超时 UNKNOWN 后原键重试、同键不同载荷拒绝；
-  - 8 次并发领取只发一次；发放后/刷盘后/标记前各崩溃窗口可自愈；
-  - 广播 ALL/ZONE/UNIT、IncludeFuture true/false、合并后的原始区判断、过期、停止、已领不追回、别人的广播状态不可探测；
-  - 广播领取同样满足命令判重与 `flushOwner` 后标记。
+    - 普通邮件 RPC 幂等、超时 UNKNOWN 后原键重试、同键不同载荷拒绝；
+    - 8 次并发领取只发一次；发放后/刷盘后/标记前各崩溃窗口可自愈；
+    - 广播 ALL/ZONE/UNIT、IncludeFuture true/false、合并后的原始区判断、过期、停止、已领不追回、别人的广播状态不可探测；
+    - 广播领取同样满足命令判重与 `flushOwner` 后标记。
 - `ops-toolkit`：outbox 历史行仍可投递；抢号/重复 `OutboxId`/插入失败不会静默丢信。
 - `gm`：权限范围、幂等创建、参数校验、RPC 故障映射、控制器认证和 400/403/404/409/503。
 - 真实 MySQL：执行幂等 DDL 和旧序号初始化；验证两个用户分片及广播懒状态。具备条件时做 GM HTTP → RPC → 邮箱领取端到端。

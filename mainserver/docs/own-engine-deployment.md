@@ -52,22 +52,34 @@ jdbc:mysql://<host>:3306/<db>?permitMysqlScheme=true
 
 ## 2. 目录布局
 
+**发行包由 `mvn -pl mainserver -am -DskipTests package` 产出**（assembly id `dist`）：
+`mainserver/target/mainserver-1.0.0-dist/{mainserver/, .tar.gz, .zip}`。解压后的部署目录：
+
 ```
 <deploy>/
-  engine.yaml            # 引擎：端口、会话超时、打印开关
-  observer.yaml          # 引擎：挂 InfrastructureBootstrap（本模块的 EngineServerObserver）
-  extension.yaml         # 引擎：UserExtension + Admin + 各业务模块 Extension（完整清单见 §3.3）
-  handler.yaml           # 引擎：管理通道凭据（不写 = 普通 admin 关闭）
-  log4j2.xml
-  workspace.yaml         # 不要创建这个文件！见 §4 的第 2 条
-  msConfig.xml           # 业务：原样复制
-  msWorkspaceConfig.xml  # 业务：原样复制
-  ip_white.txt
-  ip_block.txt
-proto/
-  proto_desc_set/
-  proto_mapping/
+  mainserver.bat / mainserver.sh   # 启动脚本：按部署根拼好 -cp 与全部 -D
+  bin/                             # 本模块 classes（脚本里 -cp "bin;lib\*" 直接读目录）
+  lib/                             # 运行期依赖 jar
+  config/                          # 脚本把业务与引擎两套配置目录都指向这里
+    engine.yaml                    # 引擎：端口、会话超时、打印开关
+    observer.yaml                  # 引擎：挂 InfrastructureBootstrap（本模块的 EngineServerObserver）
+    extension.yaml                 # 引擎：UserExtension + Admin + 各业务模块 Extension（完整清单见 §3.3）
+    handler.yaml                   # 引擎：管理通道凭据（不写 = 普通 admin 关闭）
+    transport.yaml                 # 可选：多端点（默认不写）
+    log4j2.xml / log4j2-prod.xml
+    workspace.yaml                 # 不要创建这个文件！见 §4 的第 2 条
+    msConfig.xml                   # 业务：随包默认值按环境替换
+    msWorkspaceConfig.xml          # 业务：随包默认值按环境替换
+    ip_white.txt / ip_block.txt    # 可选（业务按需放这里）
+    port.txt / pid.txt             # 运行期自动写入的工作区状态文件
+  proto/
+    proto_desc_set/                # 自家协议描述符（*.ds）
+    proto_mapping/                 # 自家协议映射（*.xml）
+  LICENSE / NOTICE / COMMERCIAL-LICENSE.md / THIRD-PARTY-LICENSES.md
 ```
+
+> 随包 `config/` 是默认配置模板（本地默认 `EnableBackdoor=false`），部署前必须替换其中的地址、账号与口令；
+> 手动部署若不用脚本默认布局，可用 `MS_HOME` / `MS_WORKSPACE` / `MS_ENGINE_CONFIG` / `MS_PROTO_ROOT` 显式指定。
 
 ## 3. 五个 yaml 的最小内容
 
@@ -135,12 +147,20 @@ extensionFactory:
       className: "com.zyd.game.gameserver.observation.PermitExpansionLogExtension"
     - id: 8
       className: "com.zyd.game.gameserver.user.mail.MailboxExtension"
+    - id: 11
+      className: "com.zyd.game.gameserver.module.room.RoomExtension"
     - id: 9
       className: "com.zyd.game.gameserver.peer.PeerExtension"
+    - id: 10
+      className: "com.zyd.game.gameserver.risk.RiskSignalExtension"
+    - id: 12
+      className: "com.zyd.game.gameserver.module.doudizhu.DoudizhuExtension"
 ```
 
 > **顺序即 init 顺序，destroy 严格逆序**（id 只用于身份 / 去重）。不要随意把 ItemStore 排到
-> Mailbox / Peer 之后，也不要把 Placement 排到 Peer 之后；原因见随包 `extension.yaml` 顶部注释。
+> Mailbox / Peer 之后，不要把 Placement 排到 Peer 之后，也不要把 Room 排到 Peer 之后
+> （Peer 启动会冻结互调操作表，`RoomExtension` 晚登记会报 `peer service already started` 并丢失
+> 跨服房间下行操作）；`DoudizhuExtension` 必须在 `RoomExtension` 之后。原因见随包 `extension.yaml` 顶部注释。
 
 > **构造签名必须是 `(int id)`**。引擎的 `extension.yaml` 注释里写「无参构造」是**错的** ——
 > `ExtensionManager` 用的是 `getDeclaredConstructor(int.class)`，写错只打一条
@@ -752,7 +772,8 @@ mainserver.bat
 
 | 判据 | 期望 |
 |---|---|
-| 启动日志 | 有 `基础设施初始化完成`、`<UserExtension> user 端口已安装`、`<EngineAdminExtension> 管理通道已就绪，共 14 条命令` |
+| 启动日志 | 有 `基础设施初始化完成`、`<UserExtension> user 端口已安装`、`<EngineAdminExtension> 管理通道已就绪，共 16 条命令` |
+| 失败退出 | 引擎启动失败（如缺驱动 / 数据库连不上 / 端口占用）时进程退出码为 `1`，并先完成基础设施回滚 |
 | 区服 | 有 `区服加载完成 hostPort=… 本机区服=N 个 [..] 库里区服=M 个`，且 **N 与你预期一致**（N=0 时同一行会追加诊断并升为 WARN，见 §5.1） |
 | 端口 | 配置的 `tcpServerPort` 可连 |
 | 登录 | 真实客户端登录回 `resultConst=1` 且 `userId>0` |
@@ -948,6 +969,7 @@ import **0 行**、`dependency:tree` 里不再有 `com.legacy.game:pjc5-*`、`Mi
 | 外部入口回归（历史记录，该路径已移除） | `platform-results/2026-10-31_T05-C/{32,36}/` |
 | 启动前置检查（`engine.yaml` 缺失时响亮失败） | `ServerLauncherEngineConfigTest` 9 条 |
 | 删掉 8 个零引用类之后 | `platform-results/2026-11-02_S02-cleanup/`（用例 110/2 + 四条端到端全绿） |
+| 从 `mainserver-1.0.0-dist.zip` 解压目录完成启动五判据 / `0_0` 登录 / `print_info` / 受控关服 / 三类启动失败退出码 1 | `platform-results/2026-12-26_t07-release-acceptance/`（T07 最终发行验收） |
 
 ## 10. 这份文档的边界
 

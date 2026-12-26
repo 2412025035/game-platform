@@ -128,7 +128,7 @@ java -Dstdout.encoding=UTF-8 -cp "target\test-classes;target\classes;<cp-test.tx
 | `engineSessions` / `engineClosedSessions` | 引擎内部计数 | **`-1`**（读不到，别读成 0） |
 | 泳道读数（额度 / denied / 拒绝提交） | 进程内观测 | **「不可得」**（在另一个进程里） |
 
-- 引擎侧入口：`engine-demo` 的 `com.zyd.game.engine.demo.RunEngine`
+- 引擎侧入口：`engine-demo`（裸引擎与工具模块）的 `com.zyd.game.engine.demo.RunEngine`
   （`--seconds=<n>` 可选；启动后打一行 `[RunEngine] READY <引擎类名>=<端口>`，脚本靠它拿端口 ——
   配置里写 `tcpServerPort: 0` 时只有它知道绑到哪）。配置与 proto 路径照旧由系统属性给：
   `-Dcom.zyd.game.engine.configPath` / `workspaceConfigPath` / `protoDescSetPath` / `protoMappingPath`。

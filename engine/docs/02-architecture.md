@@ -217,8 +217,10 @@ engine-api 的 `PackageStructureTest`（6 条，含"契约层不得依赖运行�
 | `sendTCPResponse2Session(ByteBuf, ...)` | `sendResponseToSession(...)` | `ISessionManager` + `SessionManager` |
 | `AdminMessageHandler` 的私有 `sendResponse(Session,int,String)` | `sendAdminResponse(...)` | 避免与新的 `sendResponse` 同名歧义 |
 
-调用点共 6 处（`CmdUtil` 2 / `AdminMessageHandler` 1 / `PingPongMessageHandler` 1 /
-engine-demo 的 `Demo`+`Benchmark` 各 1），全在自有代码内，编译期即可拦住漏改。
+历史调用点：2026-10-12 改名时共 6 处（`CmdUtil` 2 / `AdminMessageHandler` 1 /
+`PingPongMessageHandler` 1 / `engine-demo` 的 `Demo`+`Benchmark` 各 1），
+其中 `engine-demo` 的 2 个示例处理器已在 2026-12 随死示例清理，当前仅余自有引擎内的 4 处；
+全在自有代码内，编译期即可拦住漏改。
 
 **守卫用例**：`PackageStructureTest`（4 条）—— 每个包必须有 `package-info.java`；
 `module-info` 的 exports 必须与源码里的包完全一致；包依赖**不得有**双向边

@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  发行包布局（沿用 crossserver / windowbench 的现成约定）：
+    mainserver/
+      mainserver.bat / mainserver.sh   启动脚本（按部署根拼 -D 与 classpath）
+      bin/                             本模块的 classes（-cp "bin;lib\*" 直接读目录）
+      lib/                             运行期依赖 jar
+      config/                          随包默认配置（引擎 5 个 yaml + 业务 2 个 XML + log4j2）
+      proto/proto_desc_set/            自家协议描述符（*.ds，按目录递归扫描）
+      proto/proto_mapping/             自家协议映射（*.xml）
+      LICENSE / NOTICE / COMMERCIAL-LICENSE.md / THIRD-PARTY-LICENSES.md
+                                       许可与归属声明（AGPL-3.0 要求随分发提供副本）
+  formats 同时给 tar.gz 与 zip：Linux 上 tar.gz 能保留 .sh 的可执行位，zip 不一定。
+-->
+<assembly xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+          xmlns="http://maven.apache.org/plugins/maven-assembly-plugin/assembly/1.1.2"
+          xsi:schemaLocation="http://maven.apache.org/plugins/maven-assembly-plugin/assembly/1.1.2 http://maven.apache.org/xsd/assembly-1.1.2.xsd">
+    <id>dist</id>
+    <formats>
+        <format>dir</format>
+        <format>tar.gz</format>
+        <format>zip</format>
+    </formats>
+    <baseDirectory>mainserver</baseDirectory>
+
+    <dependencySets>
+        <dependencySet>
+            <useProjectArtifact>false</useProjectArtifact>
+            <outputDirectory>lib</outputDirectory>
+        </dependencySet>
+    </dependencySets>
+
+    <fileSets>
+        <!-- 本模块自己的 class：放 bin/，与启动脚本里的 -cp "bin;lib\*" 对应 -->
+        <fileSet>
+            <directory>${project.build.outputDirectory}</directory>
+            <outputDirectory>bin</outputDirectory>
+        </fileSet>
+
+        <!-- 启动脚本：.sh 必须可执行（0755），.bat 不带执行位 -->
+        <fileSet>
+            <directory>src/main/dist</directory>
+            <outputDirectory>.</outputDirectory>
+            <includes>
+                <include>*.sh</include>
+            </includes>
+            <fileMode>0755</fileMode>
+        </fileSet>
+        <fileSet>
+            <directory>src/main/dist</directory>
+            <outputDirectory>.</outputDirectory>
+            <includes>
+                <include>*.bat</include>
+            </includes>
+        </fileSet>
+
+        <!--
+          随包默认配置：脚本把 config/ 作为业务与引擎两套配置目录。
+          使用者应按部署环境替换其中的地址、账号与口令（见 own-engine-deployment.md）。
+        -->
+        <fileSet>
+            <directory>src/main/resources/mainserver-config</directory>
+            <outputDirectory>config</outputDirectory>
+        </fileSet>
+        <fileSet>
+            <directory>src/main/resources</directory>
+            <outputDirectory>config</outputDirectory>
+            <includes>
+                <include>log4j2.xml</include>
+                <include>log4j2-prod.xml</include>
+            </includes>
+        </fileSet>
+
+        <!--
+          自家协议产物：启动脚本把 proto/proto_desc_set 与 proto/proto_mapping 分别传给引擎，
+          引擎按目录递归并按扩展名过滤，所以保留仓库里的嵌套路径即可。
+        -->
+        <fileSet>
+            <directory>../proto</directory>
+            <outputDirectory>proto/proto_desc_set</outputDirectory>
+            <includes>
+                <include>**/*.ds</include>
+            </includes>
+        </fileSet>
+        <fileSet>
+            <directory>../proto</directory>
+            <outputDirectory>proto/proto_mapping</outputDirectory>
+            <includes>
+                <include>**/*.xml</include>
+            </includes>
+        </fileSet>
+
+        <!--
+          许可与归属声明：AGPL-3.0 要求接收方拿到许可证副本。
+          相对路径 .. 是 game-platform 目录（本模块在 game-platform/mainserver 下）。
+        -->
+        <fileSet>
+            <directory>..</directory>
+            <outputDirectory>.</outputDirectory>
+            <includes>
+                <include>LICENSE</include>
+                <include>NOTICE</include>
+                <include>COMMERCIAL-LICENSE.md</include>
+                <include>THIRD-PARTY-LICENSES.md</include>
+            </includes>
+        </fileSet>
+    </fileSets>
+</assembly>

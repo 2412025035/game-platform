@@ -21,8 +21,9 @@
  * <h2>为什么这里没有 opens</h2>
  * 本模块的反射都发生在<b>模块内</b>（{@code MessageHandlerFactory} / {@code ExtensionManager}
  * 按配置里的类名实例化 handler / extension），同模块访问不受强封装限制。
- * 反过来，<b>别的模块</b>里被反射实例化的那些包要由那个模块自己 {@code opens} 给本模块 ——
- * 见 {@code engine-demo} 的 module-info。
+ * 反过来，<b>别的模块</b>里被反射实例化的那些包要由被反射方自己 {@code opens} 给本模块 ——
+ * 规则见 {@code engine/docs/05-pitfalls.md} §十二·二（原 {@code engine-demo} 的示例类已清理，
+ * 它现在不再有 opens）。
  */
 module com.zyd.game.engine {
 

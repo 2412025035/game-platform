@@ -467,9 +467,10 @@
     **约束（每一片都适用）**：`PackageStructureTest` 禁止新增**双向**跨包边（单向新增可以，但要在代码注释里说明理由）；每抽一个就跑一次全量用例，**不要一次抽完**（回滚成本会很高）。
     **为什么到此为止（2026-12-08 复核，证据）**：再往下抽需要改**处理器的构造契约**
     `(byte, boolean, GameServerEngine)` —— 它是跨模块的公开扩展点，不是内部细节：
-    `game-platform/engine-demo` 的 `DemoMessageHandler` / `BenchmarkMessageHandler` 就按这个签名被
-    `MessageHandlerFactory.createInstance` 反射构造，`MessageHandlerFactoryConfig` 还允许在 YAML 里
-    按类名登记外部处理器。改它 = 破坏外部实现（且失败形态是启动期
+    `game-platform/engine-demo` 原 `DemoMessageHandler` / `BenchmarkMessageHandler` 就按这个签名被
+    `MessageHandlerFactory.createInstance` 反射构造（那两个示例类已于 2026-12 清理）；
+    该签名是**公开反射扩展点**，`MessageHandlerFactoryConfig` 仍允许在 YAML 里按类名登记外部处理器，
+    `mainserver` 侧由 `ExtensionManager` 与各 `Extension` 承担实际接线。改它 = 破坏外部实现（且失败形态是启动期
     `NoSuchMethodException`，对使用方是"升级后起不来"）。
     `MessageHandlerFactory` 自己也只有 3 处用到引擎（`getConfig().getMessageHandlerFactoryYaml()`、
     `protoResourceLoadState().beginBatch()` ×2），但把这三处抽掉**仍然**要在建处理器时传引擎 ——

@@ -1375,15 +1375,15 @@ DDL：`game-platform/db/schema/11-platform_config.schema.sql` 末尾（表结构
 状态说明，避免下一个人误以为已经能用：
 
 - **已做**：
-  - DDL（本机 MySQL 5.7.44 连跑两遍退出码 0，幂等）+ 本文件与 `docs/reference/config-strategy.md` §9 的口径对齐；
-  - **导出侧写 base**：`config-export` 的 `ParamPublishMain` 生成只写 `config_param` 的增量 SQL，
-    并报告被 GM 覆盖遮蔽的键（`docs/reference/config-strategy.md` §10 有用法、实测与三条边界）；
-  - **读取侧**（2026-11-27）：`misc` 的 `com.zyd.game.misc.configparam` ——
-    `ConfigParamStore`（只读）+ `JdbcConfigParamStore`（两条查询：本环境全部 base、本环境
-    `IsActive=1` 且未到期的覆盖）+ `ConfigParamMerger`（`override ?? base` 合并，纯函数）。 **16 条用例**（合并规则 7 + 真库
-    9，真库实测 2026-11-27 全绿）。
-    四条规则：覆盖优先、到期即失效（判据 `ExpireAtMs > now`，不看 `IsActive`）、
-    只有覆盖没有 base 的键也保留（GM 的动作必须立刻生效）、同一键两条生效覆盖直接抛。
+    - DDL（本机 MySQL 5.7.44 连跑两遍退出码 0，幂等）+ 本文件与 `docs/reference/config-strategy.md` §9 的口径对齐；
+    - **导出侧写 base**：`config-export` 的 `ParamPublishMain` 生成只写 `config_param` 的增量 SQL，
+      并报告被 GM 覆盖遮蔽的键（`docs/reference/config-strategy.md` §10 有用法、实测与三条边界）；
+    - **读取侧**（2026-11-27）：`misc` 的 `com.zyd.game.misc.configparam` ——
+      `ConfigParamStore`（只读）+ `JdbcConfigParamStore`（两条查询：本环境全部 base、本环境
+      `IsActive=1` 且未到期的覆盖）+ `ConfigParamMerger`（`override ?? base` 合并，纯函数）。 **16 条用例**（合并规则 7 + 真库
+      9，真库实测 2026-11-27 全绿）。
+      四条规则：覆盖优先、到期即失效（判据 `ExpireAtMs > now`，不看 `IsActive`）、
+      只有覆盖没有 base 的键也保留（GM 的动作必须立刻生效）、同一键两条生效覆盖直接抛。
 - **未做**：任何真正的消费方 —— 游戏服还没读这些参数。
 - **已完成（2026-11-27）**：GM 侧的读写接口 —— `game-platform/gm` 的 `com.zyd.game.gm.configparam`
   （`GET /api/gm/config-params` 要 `GM_VIEWER`；`PUT` / `DELETE` 要 `GM_OPERATOR`），

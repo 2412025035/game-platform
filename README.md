@@ -77,7 +77,7 @@
 | `actor-pool` | 同一 Actor 运行时的固定线程池版 |
 | `engine-api` | 引擎契约：消息、会话、传输、处理器、扩展点与日志出口 |
 | `engine` | 引擎本体：TCP/WebSocket/UDP/KCP、会话、编解码、配置、请求链路与生命周期 |
-| `engine-demo` | 示例扩展和可独立启动的引擎入口 `RunEngine` |
+| `engine-demo` | 裸引擎入口 `RunEngine` + 部署自检工具箱 `CheckPlatform`（看业务接线去 `mainserver`） |
 | `mainserver` | 游戏服组合根：配置、调度、监控、DAO、Redis、ID、在线用户、区服放置，以及用户、物品、邮件和 Peer 等通用服务 |
 | `loginserver` | 登录网关（Spring Boot 4.2 独立进程）：渠道鉴权、选服、实名、会话票据与 Redis 位置写入；不依赖 `mainserver`，不直连玩家分片库 |
 | `paymentserver` | 支付回调入口（独立进程）：收回调、验签、幂等落账、投递发货与对账 |
@@ -173,7 +173,10 @@ bash / Git Bash 下将 classpath 分隔符改为 `:`，并使用 `$(cat cp.txt)`
 结果写入 `windowbench/results/<时间戳>-<模式>-<链路>/`，其中包含该轮实际使用的引擎配置。
 更多模式、`--in-flight`、弱网与外部引擎接法见 [docs/reference/user-guide.md](docs/reference/user-guide.md)。
 
-### 启动独立引擎示例
+### 启动裸引擎
+
+`engine-demo` 是零外部依赖的裸引擎入口（`RunEngine`）与部署自检工具箱（`CheckPlatform`）：
+业务侧怎么真实接引擎看 `mainserver`，起裸引擎 / 自检 / 做压测对端看这里。
 
 ```powershell
 .\scripts\dev-run.bat engine-demo     # Linux / Git Bash：./scripts/dev-run.sh engine-demo

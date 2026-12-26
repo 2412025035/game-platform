@@ -1,7 +1,8 @@
 # 登录网关（loginserver）规划
 
 > 状态：**已完成并验收（2026-12-26 由 `docs/plans/todo/` 移入 `docs/plans/done/`）**：核心阶段 P1–P6 已交付验收；§9.1 中
-> L1/L2 已实现并通过真实资源库/Redis E2E 验收，L3 注册上限已实现并通过真实 MySQL 用例与真实 `mainserver` + 网关进程链路 E2E
+> L1/L2 已实现并通过真实资源库/Redis E2E 验收，L3 注册上限已实现并通过真实 MySQL 用例与真实 `mainserver` + 网关进程链路
+> E2E
 > 验收。§8/§10 的双 `mainserver`/合服切换 E2E 与 `accountidcard.Name` 兼容迁移作为上线前复核项保留在文档中。本文是唯一现行口径，不保留历史修订层。
 > 执行与验收记录：`docs/plans/done/login-gateway-completion-plan.md`。
 > 本规划只负责「渠道鉴权 → 选服 → 签发会话 → 实名」主线；风控准入、灰度分流、动态路由与观测归属相邻规划，见 §9。

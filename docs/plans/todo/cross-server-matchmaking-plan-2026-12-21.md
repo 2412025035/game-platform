@@ -23,11 +23,13 @@
 让「跨服匹配 → 分配房间实例 → 对局 → 结算回源」成为通用能力，斗地主作为第一个接入玩法。
 
 **一句话边界**：
+
 - 匹配器只做**仲裁**：选分片、分配 `roomId`、签发票据；不持有对局状态。
 - 房间实例是**单一权威**：跑在一个跨服分片 actor 上，受租约 / 代次 / 版本 Fence 保护。
 - 结算只产出**事实**：跨服不写玩家库；玩家所属游戏服按幂等键落账。
 
 **非目标**（本轮不做）：
+
 - 不做跨机房低延迟专线、不做匹配评分 / 段位算法（先 FIFO + 房型过滤）。
 - 不做跨服外网网关（路径 B 只留接口与票据格式，不实现前置网关）。
 - 不做房间状态持久化 / 跨重启恢复（沿用房间框架 v1 决策）。
@@ -35,16 +37,16 @@
 
 ## 1. 现状盘点与设计依据（2026-12-21 基线；2026-12-26 代码审计见 §8）
 
-| 现状 | 证据 | 结论 |
-|---|---|---|
-| 斗地主是本地房 | `mainserver/module/room/runtime/RoomManager.java` 按 `roomId.hashCode()` 串行；`DoudizhuHandler` 把回合态放进 `Room.pluginState` | 不同服玩家进不了同一局 |
-| 入房只校验登录态与 `roomId` | `RoomCommandListeners.java` 的 `2_1` 处理 | 无 zone 概念、无匹配入口 |
-| 没有匹配器 | `module/room/` 下无 `match/` 包，`2_0~2_4` 为建房 / 加入 / 离开 / 准备 / 再来一局 | 快速匹配需要从零做 |
-| 跨服有承载底座 | `crossserver`：`ShardedCrossServerRouter` 校验 purpose/版本/租约/代次；`PeerGameServerGateway` 三通道回源 | 可复用，但不是房间 |
-| 跨服没有房间 | `crossserver` 无 Room/RoomManager；README 明确「不提供外网入口、不认识会话」 | 需要新增玩法模块 |
-| 边界正确 | `crossserver/pom.xml` 生产依赖只含 `base-util/misc/actor-virtual/rpc-core/server-rpc`；**不依赖 mainserver** | 这条红线不能破 |
-| 入口路径已定 | `room-framework-design` §14 决策 0：服务端在 `JoinRoom` 应答里决定 A/B；路径 B 用一次性房间票据 | 本规划延续，不重新决策 |
-| `RoomHost` 位置有冲突 | `RoomHost` 接口在 `mainserver/.../module/room/runtime/`，而 crossserver 不能依赖 mainserver | 必须先把 SPI 下沉 |
+| 现状                        | 证据                                                                                                                             | 结论                     |
+|-----------------------------|----------------------------------------------------------------------------------------------------------------------------------|--------------------------|
+| 斗地主是本地房              | `mainserver/module/room/runtime/RoomManager.java` 按 `roomId.hashCode()` 串行；`DoudizhuHandler` 把回合态放进 `Room.pluginState` | 不同服玩家进不了同一局   |
+| 入房只校验登录态与 `roomId` | `RoomCommandListeners.java` 的 `2_1` 处理                                                                                        | 无 zone 概念、无匹配入口 |
+| 没有匹配器                  | `module/room/` 下无 `match/` 包，`2_0~2_4` 为建房 / 加入 / 离开 / 准备 / 再来一局                                                | 快速匹配需要从零做       |
+| 跨服有承载底座              | `crossserver`：`ShardedCrossServerRouter` 校验 purpose/版本/租约/代次；`PeerGameServerGateway` 三通道回源                        | 可复用，但不是房间       |
+| 跨服没有房间                | `crossserver` 无 Room/RoomManager；README 明确「不提供外网入口、不认识会话」                                                     | 需要新增玩法模块         |
+| 边界正确                    | `crossserver/pom.xml` 生产依赖只含 `base-util/misc/actor-virtual/rpc-core/server-rpc`；**不依赖 mainserver**                     | 这条红线不能破           |
+| 入口路径已定                | `room-framework-design` §14 决策 0：服务端在 `JoinRoom` 应答里决定 A/B；路径 B 用一次性房间票据                                  | 本规划延续，不重新决策   |
+| `RoomHost` 位置有冲突       | `RoomHost` 接口在 `mainserver/.../module/room/runtime/`，而 crossserver 不能依赖 mainserver                                      | 必须先把 SPI 下沉        |
 
 ## 2. 目标架构
 
@@ -56,22 +58,22 @@
                     └──────────────── 结算 / 事件回源（邮件 / RPC 入队 / 推流）────┘
 ```
 
-| 角色 | 进程 | 职责 | 不做什么 |
-|---|---|---|---|
-| 游戏服 | `mainserver` | 登录态 / 风控 / 命令入口 / 结算落账 | 不持有跨服对局状态 |
-| 匹配器 | `crossserver`（独立 purpose，无状态单元） | 收匹配意图 → 凑桌 → 选分片 → 分配 `roomId` → 签票据 | 不跑房间、不碰玩家库 |
-| 房间分片 | `crossserver`（有状态单元） | 房间 actor、回合、计时、推送投影、产出结算事实 | 不写玩家库、不认识会话 |
+| 角色     | 进程                                      | 职责                                                | 不做什么               |
+|----------|-------------------------------------------|-----------------------------------------------------|------------------------|
+| 游戏服   | `mainserver`                              | 登录态 / 风控 / 命令入口 / 结算落账                 | 不持有跨服对局状态     |
+| 匹配器   | `crossserver`（独立 purpose，无状态单元） | 收匹配意图 → 凑桌 → 选分片 → 分配 `roomId` → 签票据 | 不跑房间、不碰玩家库   |
+| 房间分片 | `crossserver`（有状态单元）               | 房间 actor、回合、计时、推送投影、产出结算事实      | 不写玩家库、不认识会话 |
 
 匹配器与房间分片可以是同一进程内的不同 `purpose`，也可以分开部署；接口不绑定拓扑。
 
 ### 2.2 四个权威（贯穿全文的不变量）
 
-| 权威 | 归属 | 约束 |
-|---|---|---|
-| 玩家归属 | 登录网关 + 游戏服 | 决定数据所有权、风控、结算落账目标 |
-| 房间实例 | 跨服分片（租约 + `ownerEpoch` Fence） | 同一时刻只有一个 actor；`NOT_OWNER` 必须拒绝服务 |
-| 对局结果 | 跨服房间产生 `roundId + summary` | 只产出事实；不写任何玩家库 |
-| 结算落账 | 玩家所属游戏服 | 幂等键绑定 `roundId + userId + 业务身份`，夺权后再写 |
+| 权威     | 归属                                  | 约束                                                 |
+|----------|---------------------------------------|------------------------------------------------------|
+| 玩家归属 | 登录网关 + 游戏服                     | 决定数据所有权、风控、结算落账目标                   |
+| 房间实例 | 跨服分片（租约 + `ownerEpoch` Fence） | 同一时刻只有一个 actor；`NOT_OWNER` 必须拒绝服务     |
+| 对局结果 | 跨服房间产生 `roundId + summary`      | 只产出事实；不写任何玩家库                           |
+| 结算落账 | 玩家所属游戏服                        | 幂等键绑定 `roundId + userId + 业务身份`，夺权后再写 |
 
 ### 2.3 两条入口路径（沿用已定决策）
 
@@ -105,14 +107,14 @@
 
 ### 3.2 新增模块归属
 
-| 能力 | 放置 | 理由 |
-|---|---|---|
-| 匹配规则（FIFO / 房型过滤 / 凑桌） | `misc/match/core`（纯计算，注入 `Clock`） | 与 `room/core` 同级，可单测、可被两端复用 |
-| 匹配器单元（RPC 入口 + 分片选择 + 票据签发） | `crossserver` 新 `CrossFeatureModule`（`purpose="ddz-match"`） | 无状态、可随跨服集群扩缩 |
-| 跨服房间单元 | `crossserver` 新 `CrossFeatureModule`（`purpose="ddz-room"`） | 复用 `misc/room/core` + 下沉后的 SPI |
-| 斗地主规则 | `games/doudizhu`（已存在，纯计算） | 不动 |
-| 斗地主房间插件 | `mainserver/module/doudizhu`（已存在）→ **新建 `games/doudizhu-room` 模块（2026-12-22 拍板）** | 插件要被跨服房间单元复用，不能留在 mainserver 私包 |
-| 客户端 | `client/`（已存在） | 不改技术栈，只加匹配入口 UI |
+| 能力                                         | 放置                                                                                           | 理由                                               |
+|----------------------------------------------|------------------------------------------------------------------------------------------------|----------------------------------------------------|
+| 匹配规则（FIFO / 房型过滤 / 凑桌）           | `misc/match/core`（纯计算，注入 `Clock`）                                                      | 与 `room/core` 同级，可单测、可被两端复用          |
+| 匹配器单元（RPC 入口 + 分片选择 + 票据签发） | `crossserver` 新 `CrossFeatureModule`（`purpose="ddz-match"`）                                 | 无状态、可随跨服集群扩缩                           |
+| 跨服房间单元                                 | `crossserver` 新 `CrossFeatureModule`（`purpose="ddz-room"`）                                  | 复用 `misc/room/core` + 下沉后的 SPI               |
+| 斗地主规则                                   | `games/doudizhu`（已存在，纯计算）                                                             | 不动                                               |
+| 斗地主房间插件                               | `mainserver/module/doudizhu`（已存在）→ **新建 `games/doudizhu-room` 模块（2026-12-22 拍板）** | 插件要被跨服房间单元复用，不能留在 mainserver 私包 |
+| 客户端                                       | `client/`（已存在）                                                                            | 不改技术栈，只加匹配入口 UI                        |
 
 > **代码现状（2026-12-26 审计）**：`MatchCalls.PURPOSE = "ddz-match"`，而 `RoomCalls.PURPOSE = MatchCalls.PURPOSE`，
 > 所以 `DdzRoomModule.purpose()` 目前也返回 `"ddz-match"`，与上表「两个 purpose」的目标冲突；
@@ -161,6 +163,7 @@
 ## 4. 实施阶段
 
 ### P0：决策与接口冻结 ✅（2026-12-22 完成）
+
 - 拍板 `DoudizhuHandler/DdzRound` → `games/doudizhu-room`；Extension/Listeners 留 mainserver。
 - 拍板匹配队列 → Redis ZSET 全局共享，匹配器保持无状态。
 - **已落地**：新建 `games/doudizhu-room` 模块（`doudizhu-room` jar，10 条用例），
@@ -244,44 +247,47 @@
 - **现状**：仅覆盖了「进程内进房/推送寻址/重连/旧实例 Fence」的单元级行为；生产闭环与验收不成立。
 
 ### P3：结算回源与幂等 ✅（2026-12-23 落地）
+
 - 跨服结算端口产出 `SettlementFact(roundId, roomId, participants, summary, scoreDelta)`，
   通过 RPC / 邮件回源到各玩家所属游戏服。
 - 游戏服按 `(roundId, userId)` 幂等键落战绩 / 积分，夺权后再写（沿用 `reliable-delivery` 约束）。
 - **验收**：同一 `roundId` 重投 5 次，玩家积分只变一次；跨服切主期间结算重复投递不双写。
 - **落地**：
-  - `misc`：`SettlementFact`（含 `Participant`）；`RoomManager.SettlementPort` 改为收事实。
-  - `server-rpc`：`SettlementContract` / `SettlementApplyRequest` / `SettlementApplyReply` /
-    `SettlementApplyCodec` / `SettlementWire` / `SettlementCalls`（操作名 `user.settlement.apply`）。
-  - `crossserver`：`SettlementForwardingPort` 按座位拆成一人一份，经通道 B 投递；
-    Fence 后停止，未知区服跳过（绝不兜底），失败只记日志不折成成功。
-  - `mainserver`：`user_settlement` 表（主键 `(RoundId, UserId)`）、`SettlementRecordStore` /
-    `JdbcSettlementRecordStore` / `SettlementService`（先记身份再加分）/ `SettlementRuntime` /
-    `PeerSettlementApplyOperation`；`PlatformWriteModes` 登记该表为 IMMEDIATE。
-  - 用例：`SettlementApplyCodecTest`、`SettlementForwardingPortTest`、`SettlementServiceTest`、
-    `JdbcSettlementRecordStoreTest`、`PeerSettlementApplyOperationTest`。
-  - **2026-12-26 审计核对**：上述类与 `user_settlement` 表（`db/schema/20-user_z.schema.sql`）存在；
-    `PlatformWriteModes` 已把 `user_settlement` 登记为 IMMEDIATE；`ItemStoreExtension` 安装 `SettlementRuntime`，
-    `PeerExtension` 登记 `PeerSettlementApplyOperation`。注意跨服侧 `SettlementForwardingPort` 只在
-    `DdzRoomUnit` 构造中注入，而 `DdzRoomUnit` 尚未生产接线（见 §9 A4）。
+    - `misc`：`SettlementFact`（含 `Participant`）；`RoomManager.SettlementPort` 改为收事实。
+    - `server-rpc`：`SettlementContract` / `SettlementApplyRequest` / `SettlementApplyReply` /
+      `SettlementApplyCodec` / `SettlementWire` / `SettlementCalls`（操作名 `user.settlement.apply`）。
+    - `crossserver`：`SettlementForwardingPort` 按座位拆成一人一份，经通道 B 投递；
+      Fence 后停止，未知区服跳过（绝不兜底），失败只记日志不折成成功。
+    - `mainserver`：`user_settlement` 表（主键 `(RoundId, UserId)`）、`SettlementRecordStore` /
+      `JdbcSettlementRecordStore` / `SettlementService`（先记身份再加分）/ `SettlementRuntime` /
+      `PeerSettlementApplyOperation`；`PlatformWriteModes` 登记该表为 IMMEDIATE。
+    - 用例：`SettlementApplyCodecTest`、`SettlementForwardingPortTest`、`SettlementServiceTest`、
+      `JdbcSettlementRecordStoreTest`、`PeerSettlementApplyOperationTest`。
+    - **2026-12-26 审计核对**：上述类与 `user_settlement` 表（`db/schema/20-user_z.schema.sql`）存在；
+      `PlatformWriteModes` 已把 `user_settlement` 登记为 IMMEDIATE；`ItemStoreExtension` 安装 `SettlementRuntime`，
+      `PeerExtension` 登记 `PeerSettlementApplyOperation`。注意跨服侧 `SettlementForwardingPort` 只在
+      `DdzRoomUnit` 构造中注入，而 `DdzRoomUnit` 尚未生产接线（见 §9 A4）。
 
 ### P4：路径 B 契约 ✅（2026-12-24 契约/存储落地；2026-12-26 审计：未接调用方）
+
 - 定义一次性房间票据 proto（`userId/roomId/leaseEpoch/expireAt/nonce/ratingDigest`），
   签发方游戏服、消费方跨服入口，用 Redis `GETDEL` 防重放（复用 `TicketRedisStore` 思路）。
 - `MatchResult.linkMode` 字段预留；网关实现与灰度规则列为后续独立规划。
 - **验收**：票据签发 → 消费 → 重放被拒的单元用例；`linkMode` 字段不会改变房间核心行为。
 - **落地**：
-  - `proto/com/zyd/game/crossserver/ticket/room_ticket.proto`（字段号 1–6 冻结、无 cmd 标签，
-    只产出 `.ds` 供 `ProtobufDescriptorPool` 动态读值，不生成 Java 类）；
-  - `misc/key/RoomTicketKeys`：`roomticket:<nonce>` 键空间，与登录票据隔离；
-  - `crossserver/ticket`：`RoomTicket`（字段校验 + protobuf 编解码）、`RoomTicketStore`
-    （签发写 `SETEX` + 消费 `GETDEL` + 毫秒级过期 + 四态拒绝理由）、`package-info`；
-  - `RoomTicketStoreTest`（10 条）、`RoomTicketContractTest`（3 条）、
-    `RoomProtoContractTest` 补 `MatchResultNotify` 字段断言。
-  - **2026-12-26 审计**：`RoomTicketStore` 只在上述测试中被引用，生产代码没有签发方（游戏服）也没有消费方
-    （跨服入口）；`2_103` 的 `MatchResultNotify` 字段里也没有票据。作为「路径 B 契约层」成立，
-    但连路径 A 的 `room.enter` 目前也未携带/校验票据或 `leaseEpoch`（见 §8 第 7、8 行）。
+    - `proto/com/zyd/game/crossserver/ticket/room_ticket.proto`（字段号 1–6 冻结、无 cmd 标签，
+      只产出 `.ds` 供 `ProtobufDescriptorPool` 动态读值，不生成 Java 类）；
+    - `misc/key/RoomTicketKeys`：`roomticket:<nonce>` 键空间，与登录票据隔离；
+    - `crossserver/ticket`：`RoomTicket`（字段校验 + protobuf 编解码）、`RoomTicketStore`
+      （签发写 `SETEX` + 消费 `GETDEL` + 毫秒级过期 + 四态拒绝理由）、`package-info`；
+    - `RoomTicketStoreTest`（10 条）、`RoomTicketContractTest`（3 条）、
+      `RoomProtoContractTest` 补 `MatchResultNotify` 字段断言。
+    - **2026-12-26 审计**：`RoomTicketStore` 只在上述测试中被引用，生产代码没有签发方（游戏服）也没有消费方
+      （跨服入口）；`2_103` 的 `MatchResultNotify` 字段里也没有票据。作为「路径 B 契约层」成立，
+      但连路径 A 的 `room.enter` 目前也未携带/校验票据或 `leaseEpoch`（见 §8 第 7、8 行）。
 
 ### P5：加固与运维 ⏸️（2026-12-24 暂停；先做网关与灰度发布的大刀阔斧改造）
+
 - 指标：匹配等待时长、凑桌成功率、房间数 / actor 数、切主次数、结算重投次数。
 - GM 工作台：查看匹配队列 / 房间分片占用 / 强制解散（仅控制面，不进热路径）。
 - **验收**：压测报告（并发匹配 1000 人）、混沌测试（杀跨服节点后租约过期接管）、GM 操作审计记录。
@@ -293,14 +299,14 @@
 
 ## 5. 风险与开放问题
 
-| 风险 / 问题 | 处置 |
-|---|---|
+| 风险 / 问题                                              | 处置                                                                                               |
+|----------------------------------------------------------|----------------------------------------------------------------------------------------------------|
 | `DoudizhuHandler/DdzRound` 留在 mainserver，跨服无法复用 | **已决策（2026-12-22）**：迁到 `games/doudizhu-room` 独立模块；Extension/Listeners 留在 mainserver |
-| 匹配队列落点 | **已决策（2026-12-22）**：Redis ZSET 全局共享，不设本地内存过渡；已落地 |
-| 跨服不认识会话，如何校验「这个 userId 有权进这个房间」 | 路径 A 由游戏服代理校验；路径 B 用一次性房间票据；房间入口只认票据摘要与代次 |
-| 切主 / 合服时房间断裂 | 沿用租约 `ownerEpoch` Fence + DRAIN → FLUSHED 交接；房间不跨重启恢复，断裂即结算/解散需产品定策略 |
-| 跨服回源延迟影响结算体验 | 结算走邮箱通道异步，先回「对局结束」事实；积分落账可稍后 |
-| `RoomHost` 下沉波及现有本地房 | 下沉只搬接口声明，本地实现 factory 原样保留；全量回归 `mainserver` 用例 |
+| 匹配队列落点                                             | **已决策（2026-12-22）**：Redis ZSET 全局共享，不设本地内存过渡；已落地                            |
+| 跨服不认识会话，如何校验「这个 userId 有权进这个房间」   | 路径 A 由游戏服代理校验；路径 B 用一次性房间票据；房间入口只认票据摘要与代次                       |
+| 切主 / 合服时房间断裂                                    | 沿用租约 `ownerEpoch` Fence + DRAIN → FLUSHED 交接；房间不跨重启恢复，断裂即结算/解散需产品定策略  |
+| 跨服回源延迟影响结算体验                                 | 结算走邮箱通道异步，先回「对局结束」事实；积分落账可稍后                                           |
+| `RoomHost` 下沉波及现有本地房                            | 下沉只搬接口声明，本地实现 factory 原样保留；全量回归 `mainserver` 用例                            |
 
 ## 6. 验收总表
 

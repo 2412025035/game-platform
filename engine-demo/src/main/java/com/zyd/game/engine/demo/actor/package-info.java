@@ -5,8 +5,8 @@
  * <b>为什么放在 engine-demo</b>：这条接线属于<b>业务侧</b>（游戏服）的入口类，框架不提供"维度"
  * 这个概念（见 {@code actor-virtual} 的 {@code actor-stateful-design.md} §25.7：按维度注册规则
  * 与在线表曾被实现，因"6 个概念 / 722 行 / 业务侧零使用"被整体移除）。本包把它做成一个
- * <b>可编译、可跑、可抄</b>的示例，位置在消费方一侧 —— 与 {@code demo.handler} / {@code demo.extension}
- * 同一个理由：示例必须是"外部怎么接"的样子。
+ * <b>可编译、可跑、可抄</b>的示例，位置在消费方一侧 —— 与 {@code demo.metrics}
+ * 同一个理由：示例必须是"外部怎么接"的样子。业务侧的完整接线见 {@code mainserver}。
  *
  * <p>
  * <b>内容</b>：{@link com.zyd.game.engine.demo.actor.UserOnlineLifecycleEntry}

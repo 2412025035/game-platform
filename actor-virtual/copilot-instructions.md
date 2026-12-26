@@ -640,7 +640,8 @@ RoomEntry.submit(room.key(), r -> r.broadcast(frame));    // 扇出发生在同�
 
 **可抄的完整示例**：`game-platform/engine-demo/src/main/java/com/zyd/game/engine/demo/actor/UserOnlineLifecycleEntry.java`
 （配 `UserOnlineQuery`）。放在 engine-demo 是有意的 —— 它是消费方示例的位置，
-且证明这套接线**只用公开类型**就能编过（`com.zyd.game.actor.internal` 没被导出）。
+且证明这套接线**只用公开类型**就能编过（`com.zyd.game.actor.internal` 没被导出）；
+业务侧的真实接线见 `mainserver`。
 
 ```java
 @Override

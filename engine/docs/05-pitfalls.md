@@ -116,7 +116,7 @@ OSV 查询结果（`io.netty:*`，Maven 生态）：
 |---|---|---|
 | actor | `com.zyd.game.actor` | 只导出对外包，`.internal` 不导出（见 actor 模块文档 §四） |
 | engine | `com.zyd.game.engine` | 本模块；无 `opens` |
-| engine-demo | `com.zyd.game.engine.demo` | `opens` 两个 demo 包给 engine（见下） |
+| engine-demo | `com.zyd.game.engine.demo` | 2026-12 清理死示例后已无 `opens`（见下） |
 | windowbench | `com.zyd.game.windowbench` | `requires java.compiler`（`ToolProvider` 就地编译） |
 
 ### 十二·一、`requires` 由 jdeps 推导，不要手写
@@ -142,16 +142,18 @@ jdeps --multi-release 25 --generate-module-info <输出目录> --module-path <�
 
 本模块的反射都发生在**模块内**（`MessageHandlerFactory` / `ExtensionManager` 按配置里的类名
 实例化 handler / extension），同模块访问不受强封装限制。
-但**别的模块**里被反射实例化的类要由那个模块自己打开 —— `engine-demo` 的 module-info 里：
+但**别的模块**里被反射实例化的类要由那个模块自己打开 —— 规则是：
+**被反射方自身声明 opens 给 `com.zyd.game.engine`**；原 `engine-demo` 的示例 handler /
+extension 类已在 2026-12 清理，故 `engine-demo` 不再有 `opens`。
+若将来在新模块按类名反射实例化非 public 类，仍须由该模块自己 opens，例如：
 
 ```java
-opens com.zyd.game.engine.demo.handler   to com.zyd.game.engine;
-opens com.zyd.game.engine.demo.extension to com.zyd.game.engine;
+opens com.example.myhandlers to com.zyd.game.engine;
 ```
 
-（那些示例类里有 package-private 的 `DemoMessageHandler`。）
 在 classpath 上跑没有这层限制 —— 这条声明只在模块路径上生效，
-等于把"引擎能反射进哪些包"从隐式成立变成显式声明。
+等于把"引擎能反射进哪些包"从隐式成立变成显式声明；
+缺 opens 的症状是运行期 `InaccessibleObjectException`。
 
 ### 十二·三、engine-demo 的两个包**改名**了（JPMS 的硬前提）
 
@@ -159,10 +161,11 @@ opens com.zyd.game.engine.demo.extension to com.zyd.game.engine;
 实测 engine 与 engine-demo 曾共享 `com.zyd.game.engine.handler`（11 + 2 个类）与
 `...engine.extension`（4 + 2 个类），模块系统直接拒绝解析。
 
-**做法**：把 engine-demo 的那 4 个示例类移到
+**做法（历史，2026-10 实测）**：当时把 engine-demo 的那 4 个示例类移到
 `com.zyd.game.engine.demo.handler` / `...demo.extension`，
 并同步改 `engine/src/main/resources/config/engine.yaml` 里那行**注释掉的示例**
 （`# clazz: "com.zyd.game.engine.demo.handler.DemoMessageHandler"`）。
+**这些示例类已于 2026-12 清理**，此处只保留 split package 的历史事实与改名结论。
 
 **注意**：同一个 `engine.yaml` 里指向 `com.zyd.game.engine.handler.xt.*` 的那几行注释
 在 2026-10-10 之前是**旧路径**（当时那些类在 `...engine.handler` 下，没有 `.xt` 子包）；

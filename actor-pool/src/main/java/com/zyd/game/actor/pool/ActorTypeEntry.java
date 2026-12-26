@@ -1,13 +1,10 @@
 package com.zyd.game.actor.pool;
 
 import com.zyd.game.actor.pool.internal.ActorManager;
-
 import com.zyd.game.actor.pool.internal.TypePermitGate;
 import com.zyd.game.actor.pool.internal.TypePermitReporter;
 
-import java.util.Set;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 
 /**
@@ -390,6 +387,7 @@ public abstract class ActorTypeEntry {
      * <b>不做</b>（2026-09-24：3 个类型 + 2 个进程级静态状态，而业务侧零使用，见 §25.7）。
      * <p>
      * <b>可抄的完整接线</b>（"用户在线就不回收"）：
+     * 业务侧接线主实现见 {@code mainserver}；可抄的完整示例见
      * {@code game-platform/engine-demo/.../demo/actor/UserOnlineLifecycleEntry.java}；
      * 端到端守卫是 {@code ActorSubjectOnlineTransitionTest}（在线不被收、标离线后必须被收）。
      */

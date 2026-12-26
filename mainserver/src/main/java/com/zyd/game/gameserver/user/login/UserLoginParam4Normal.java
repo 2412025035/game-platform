@@ -27,50 +27,52 @@ import java.util.Optional;
  */
 public class UserLoginParam4Normal extends UserLoginParam {
 
-	private final String sessionId;
-	private long userId = -1L;
+    private final String sessionId;
+    private long userId = -1L;
 
-	public UserLoginParam4Normal(String sessionId, int zoneId, boolean reconnect, String clientVersion, String deviceInfo, String os) {
-		super(zoneId, reconnect, clientVersion, deviceInfo, os);
-		this.sessionId = sessionId;
-	}
+    public UserLoginParam4Normal(String sessionId, int zoneId, boolean reconnect, String clientVersion, String deviceInfo, String os) {
+        super(zoneId, reconnect, clientVersion, deviceInfo, os);
+        this.sessionId = sessionId;
+    }
 
-	@Override
-	public ResultConst preprocess(Zone zone) {
-		if (sessionId == null || sessionId.isBlank() || sessionId.length() > 250) {// 避免超长字符串带来性能损耗
-			return UserResultConst.PARAM_ERROR;
-		}
-		Optional<SessionTokenRecord> record = SessionHelper.findSessionByToken(zone, sessionId);
-		if (record.isEmpty()) {
-			return UserResultConst.SESSION_WRONG;
-		}
-		long tokenUserId = record.get().userId();
-		// 校验会话仍有效：si_{userId} 必须指向本 token（轮换/踢人后旧 token 立即失效）。
-		String userSessionId = SessionHelper.getUserSessionId(zone, tokenUserId);
-		if (!constantTimeEquals(sessionId, userSessionId)) {
-			return UserResultConst.SESSION_WRONG;
-		}
-		this.userId = tokenUserId;
-		return UserResultConst.SUCCESS;
-	}
+    /**
+     * 常量时间比较：普通 equals 会在第一个不同字符处提前返回，时间差可被利用。
+     */
+    private static boolean constantTimeEquals(String a, String b) {
+        if (a == null || b == null) {
+            return false;
+        }
+        return java.security.MessageDigest.isEqual(
+                a.getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                b.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    }
 
-	/** 常量时间比较：普通 equals 会在第一个不同字符处提前返回，时间差可被利用。 */
-	private static boolean constantTimeEquals(String a, String b) {
-		if (a == null || b == null) {
-			return false;
-		}
-		return java.security.MessageDigest.isEqual(
-				a.getBytes(java.nio.charset.StandardCharsets.UTF_8),
-				b.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-	}
+    @Override
+    public ResultConst preprocess(Zone zone) {
+        if (sessionId == null || sessionId.isBlank() || sessionId.length() > 250) {// 避免超长字符串带来性能损耗
+            return UserResultConst.PARAM_ERROR;
+        }
+        Optional<SessionTokenRecord> record = SessionHelper.findSessionByToken(zone, sessionId);
+        if (record.isEmpty()) {
+            return UserResultConst.SESSION_WRONG;
+        }
+        long tokenUserId = record.get().userId();
+        // 校验会话仍有效：si_{userId} 必须指向本 token（轮换/踢人后旧 token 立即失效）。
+        String userSessionId = SessionHelper.getUserSessionId(zone, tokenUserId);
+        if (!constantTimeEquals(sessionId, userSessionId)) {
+            return UserResultConst.SESSION_WRONG;
+        }
+        this.userId = tokenUserId;
+        return UserResultConst.SUCCESS;
+    }
 
-	@Override
-	public long getUserId() {
-		return userId;
-	}
+    @Override
+    public long getUserId() {
+        return userId;
+    }
 
-	@Override
-	public boolean isTest() {
-		return false;
-	}
+    @Override
+    public boolean isTest() {
+        return false;
+    }
 }

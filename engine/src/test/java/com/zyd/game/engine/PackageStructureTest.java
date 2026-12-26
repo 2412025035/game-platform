@@ -1,8 +1,7 @@
 package com.zyd.game.engine;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertTrue;
-import static org.junit.Assert.fail;
+import org.junit.BeforeClass;
+import org.junit.Test;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -19,8 +18,7 @@ import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import org.junit.BeforeClass;
-import org.junit.Test;
+import static org.junit.Assert.*;
 
 /**
  * 守住"功能按包区分清楚"这件事：包有职责说明、模块描述符与源码一致、包依赖图不新增双向边。
@@ -340,7 +338,7 @@ public class PackageStructureTest {
      * <b>注释里提到历史名不算违规</b>（那是"它当时叫什么"的事实），只查字面量。
      *
      * <p>
-     * <b>覆盖范围</b>：全部自有模块的源码根（actor / engine / engine-api / engine-demo / windowbench）——
+     * <b>覆盖范围</b>：全部自有模块的源码根（actor / engine / engine-api / engine-demo 裸引擎入口模块 / windowbench）——
      * 被改掉的那批类里 {@code MSLogger} 就在 engine-api，只查 engine 会漏掉它。
      * 全仓只有这一处守这条规则；**新增自有模块时往下面的 {@code SCOPES} 加一行**。
      *
