@@ -83,7 +83,7 @@
 | **接 Prometheus / 配告警 / 看看板** | `deploy/monitoring/README.md`（抓取、规则口径、compose profile）+ `mainserver/docs/own-engine-deployment.md` §4.8（指标出口与安全红线） |
 | **起一个生产 mainserver 进程** | `mainserver/src/main/dist/mainserver.bat` / `.sh`（部署根布局、环境变量都写在脚本头部；说明见 `own-engine-deployment.md` §5） |
 | 知道第三方代码从哪来、什么许可 | `THIRD-PARTY-LICENSES.md`（本目录下；KCP 是 MIT 移植） |
-| 要分发、要合规审查 | `LICENSE`（AGPL-3.0 全文）+ `NOTICE`（归属声明）+ `COMMERCIAL-LICENSE.md`（何时要付费）+ `CLA.md`（贡献者）+ `THIRD-PARTY-LICENSES.md`（都在本目录） |
+| 要分发、要合规审查 | `LICENSE`（AGPL-3.0 全文）+ `NOTICE`（归属声明）+ `COMMERCIAL-LICENSE.md`（何时要付费）+ `CLA.md`（贡献者）+ `THIRD-PARTY-LICENSES.md` + 含 EPL 构件时的 `EPL-2.0.txt` + 含 MariaDB 驱动时的 `LGPL-2.1.txt`、`THIRD-PARTY-SOURCES.md`、`third-party-sources/mariadb-java-client-3.5.11-sources.jar`（都在本目录） |
 
 ## 3. 文档分工（别混）
 

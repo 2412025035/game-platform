@@ -2,6 +2,10 @@
 
 > **这份是当前状态的唯一出处**（2026-11-18 起）。`mainserver/docs/external-dependencies.md`
 > 是 2026-10-28 的盘点（含大量历史细节），进度以本文件为准。
+>
+> **状态（2026-12-26 收口归档）**：外部依赖已全部退出（`com.legacy.*` 14 → 0，2026-11-19），
+> 本文件 §4 的收口判据已于 2026-12-26 实测通过（见 §7），文档从 `docs/plans/todo/` 移入
+> `docs/plans/done/`；下文作为退出过程、替换对照与热更重新设计的最终状态出处保留。
 
 ## 0. 为什么这件事是硬阻断
 
@@ -92,11 +96,12 @@
 ## 4. 判据
 
 - `mvn -B -o -pl mainserver dependency:list -DincludeScope=runtime` 里 `com.legacy` 条数逐步下降；
-- 每退一个都要：全量用例绿（**当前基线 `mainserver` 983 用例 / 28 跳过 / 1 红**，2026-12-12 实测，默认构建不传
-  `-Dplatform.db.properties`；那 1 红是 `PackageInfoCoverageTest` 指着 `user.account` 包缺 `package-info`，
-  属 2026-12-11 另一任务的遗留，与依赖退出无关 —— 见 §6.8 判据）+ 端到端 `LAUNCHER_OK`；
-  （2026-11-18 的旧基线 341/0/7 只覆盖当时已有的用例，别拿它与现在的用例数比）；
-- 全部退完后，`THIRD-PARTY-LICENSES.md` 里不应再有「无许可证声明」的构件。
+- 每退一个都要：全量用例绿 + 端到端 `LAUNCHER_OK`；
+  （2026-11-18 的旧基线 341/0/7 只覆盖当时已有的用例；2026-12-12 的基线 `mainserver` 983 用例 / 28 跳过 / 1 红
+  指的是另一任务遗留的 `PackageInfoCoverageTest`（`user.account` 包缺 `package-info`），该 `package-info` 已补齐；
+  **2026-12-26 收口实测 `mainserver` 1400 用例 / 0 失败 / 0 错误 / 37 跳过** —— 见 §7）；
+- 全部退完后，`THIRD-PARTY-LICENSES.md` 里不应再有「无许可证声明」的构件 —— **2026-12-26 复核通过**（运行期闭包 118 个构件
+  全部带声明许可；`mariadb-java-client` 的 LGPL-2.1-or-later 是发布前法务确认项，另记于 T07 文档）。
 
 ## 5. 注意：`server/` 不在本工程范围内
 
@@ -559,3 +564,19 @@ GM 工具发的是**引擎 admin 通道**（`AdminRequest`），而 `reload_prot
   留底：`platform-results/2026-11-20_reload-broadcast/`（单进程两条路径）、
   `platform-results/2026-11-20_reload-broadcast-2proc/`（两进程，同机）、
   `platform-results/2026-11-20_reload-broadcast-wsl/`（**跨主机**：环境搭建步骤、9 条坑、复跑时序）。
+
+## 7. 收口（2026-12-26 归档）
+
+本文件是外部依赖退出的长期进度表。§4 的收口判据于 2026-12-26 实测通过，文档由 `docs/plans/todo/` 移入
+`docs/plans/done/`：外部依赖全部退出（`com.legacy.*` 14 → 0，§1–§3）、热更重新设计三阶段与指标出口
+（§6.5–§6.8）均为已完成状态；监控部署 / 看板 / 告警不属本文件范围（见 `deploy/monitoring/README.md`）。
+
+**收口判据实测**（留底 `platform-results/2026-12-26_dependency-exit-closure/`）：
+
+| 判据 | 命令 / 来源 | 结果 |
+|---|---|---|
+| 运行期依赖树无 `com.legacy.*` | `mvn -B -o -pl mainserver dependency:list -DincludeScope=runtime` | `com.legacy` 命中 **0**，BUILD SUCCESS（`mainserver-runtime-deps.log`） |
+| `mainserver` 全量用例绿 | `mvn -B -o -pl mainserver test`（默认构建，不传 `-Dplatform.db.properties`） | **1400 用例 / 0 失败 / 0 错误 / 37 跳过**，BUILD SUCCESS（`mainserver-test.log`）；§4 提到的 `PackageInfoCoverageTest` 已补齐 `user.account` 的 `package-info`，现 2/0/0/0 |
+| 许可清单无「无许可证声明」构件 | 复核 `THIRD-PARTY-LICENSES.md` §5.2 / §5.5 | 运行期闭包 118 个构件全部有声明许可（分布见 §5.2），无「无许可证声明」条目；`mariadb-java-client` 的 LGPL-2.1-or-later 是发布前法务确认项（记于 T07 文档），不属「无许可声明」 |
+
+**读法**：§1 中各条退出当时的用例数字（如 405/0/0/0）是彼时基线，保留作历史；当前全量基线以本节 2026-12-26 实测为准。

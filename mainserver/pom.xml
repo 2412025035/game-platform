@@ -25,7 +25,7 @@
       <h2>当前状态（2026-11-19 起）</h2>
 
       <p>所有无许可证声明的外部基础设施依赖与旧引擎均已完全退出（详见
-      {@code docs/plans/todo/dependency-exit.md}）：{@code ServerLauncher} 只启动自有
+      {@code docs/plans/done/dependency-exit.md}）：{@code ServerLauncher} 只启动自有
       {@code game-platform/engine}，协议/缓存/调度/事件总线/DB/Redis 全部为自有实现。
 
       <h2>与父 pom 的分工</h2>
@@ -102,6 +102,8 @@
                                         <include>NOTICE</include>
                                         <include>THIRD-PARTY-LICENSES.md</include>
                                         <include>COMMERCIAL-LICENSE.md</include>
+                                        <include>LGPL-2.1.txt</include>
+                                        <include>THIRD-PARTY-SOURCES.md</include>
                                     </includes>
                                 </resource>
                             </resources>
@@ -265,6 +267,12 @@
             <groupId>org.apache.logging.log4j</groupId>
             <artifactId>log4j-core</artifactId>
         </dependency>
+        <!-- 全异步日志：log4j2.component.properties 选 AsyncLoggerContextSelector，需 Disruptor 环队列。 -->
+        <dependency>
+            <groupId>com.lmax</groupId>
+            <artifactId>disruptor</artifactId>
+            <scope>runtime</scope>
+        </dependency>
 
         <!-- ============ 已退出外部基础设施构件记录（均已清零） ============ -->
 
@@ -285,7 +293,7 @@
         <!--
           杂项（id 生成 / destruct / reload v1）已于 2026-11-18 全部退出：
           id 生成 → 自有 {@code id} 包；自毁倒计时 → 删掉（零回调注册，触发后什么也不做）；
-          reload v1 → 删掉（表驱动自动重载从未启动，只剩手动 GM 命令，见 docs/plans/todo/dependency-exit.md）。
+          reload v1 → 删掉（表驱动自动重载从未启动，只剩手动 GM 命令，见 docs/plans/done/dependency-exit.md）。
           连带退掉的还有 {@code kureload}（它的全部用处就是给 reload 框架做注册表）。
         -->
         <!--

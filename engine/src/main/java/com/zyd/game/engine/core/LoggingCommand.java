@@ -1,7 +1,7 @@
 package com.zyd.game.engine.core;
+
 import com.zyd.game.engine.api.core.Command;
 import com.zyd.game.engine.api.core.LifecycleStage;
-
 import com.zyd.game.engine.api.log.EngineLogger;
 import com.zyd.game.engine.api.log.LogContext;
 
@@ -35,6 +35,20 @@ public class LoggingCommand extends Command {
         EngineLogger.ensureInit();
         EngineLogger.installDefaultUncaughtExceptionHandler();
         warnIfLogContextCannotBeCollected();
+        warnIfTraceDisabled();
+    }
+
+    /**
+     * traceId 开关只由系统属性控制（见 {@link LogContext#TRACE_ENABLED_PROPERTY}）。
+     * 关闭后 {@code LogContext} 不再生成/传播链路字段，线上排查会失去 traceId；
+     * 启动期必须显式打出当前状态，避免"日志突然没有 traceId"变成静默故障。
+     */
+    private void warnIfTraceDisabled() {
+        if (!LogContext.isTraceEnabled()) {
+            EngineLogger.defaultLog.warn("<LoggingCommand> {} = false：已关闭 LogContext traceId 生成与跨线程传播"
+                            + "（热路径零分配模式）。仅适用于压测 / 纯高吞吐部署；线上排查需要 traceId 时请移除该开关并重启。",
+                    LogContext.TRACE_ENABLED_PROPERTY);
+        }
     }
 
     /**

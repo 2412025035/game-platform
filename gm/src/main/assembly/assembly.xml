@@ -10,7 +10,8 @@
       web/                        前端静态站点（gm-web/dist，随包方便单机部署）
       nginx/gm.conf.example       同源站点样例
       README.md                   三步部署说明
-      LICENSE / NOTICE / THIRD-PARTY-LICENSES.md / COMMERCIAL-LICENSE.md
+      LICENSE / NOTICE / THIRD-PARTY-LICENSES.md / COMMERCIAL-LICENSE.md / EPL-2.0.txt
+      LGPL-2.1.txt / THIRD-PARTY-SOURCES.md / third-party-sources/
 
   源码树里这些脚本与模板统一在模块根的 tools/ 下（不埋进 src/main/dist），
   打包时由下面的 fileSet 映射到包里的 bin/ 与根目录。
@@ -80,6 +81,10 @@
                 <include>NOTICE</include>
                 <include>THIRD-PARTY-LICENSES.md</include>
                 <include>COMMERCIAL-LICENSE.md</include>
+                <include>EPL-2.0.txt</include>
+                <include>LGPL-2.1.txt</include>
+                <include>THIRD-PARTY-SOURCES.md</include>
+                <include>third-party-sources/mariadb-java-client-3.5.11-sources.jar</include>
             </includes>
             <fileMode>0644</fileMode>
         </fileSet>

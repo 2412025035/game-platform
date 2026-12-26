@@ -135,15 +135,36 @@ mvn -o -B '-Dmaven.repo.local=C:\Users\dell\AppData\Local\Temp\t07-repo' '-Dmave
   `mainserver/target/mainserver-1.0.0-dist/{mainserver/, .tar.gz, .zip}`。
   布局：`bin/`（classes）、`lib/`（74 个运行期 jar）、`config/`（随包默认配置与 log4j2）、
   `proto/proto_desc_set`（`*.ds`）、`proto/proto_mapping`（`*.xml`）、`mainserver.bat|.sh`、
-  许可四个文件。最终 zip：24,465,542 字节，
-  SHA-256 `A5523B516EE8D4138599FD5C9AD5E76343A86A46D0DDA4E2F99113194C4D2CBF`。
+  许可四个文件。最终 zip（全聚合构建后）：24,465,581 字节，
+  SHA-256 `4150C43E77BA9F7F7B5AED97EAEDAC800EBD3B7421CE997A359F6670CBE11F65`。
+- 全聚合复跑：`mvn -B -DskipTests package` BUILD SUCCESS（29 个 reactor，6 分 26 秒；本机离线仓库缺
+  `poi-ooxml:6.0.1`，该次在线补齐，`04-full-aggregate-package.log`）。
 - `mainserver-1.0.0.jar` 已核对含 `META-INF/LICENSE`、`META-INF/NOTICE`、
   `META-INF/THIRD-PARTY-LICENSES.md`、`META-INF/COMMERCIAL-LICENSE.md`。
 - 随包默认 `msConfig.xml` 仍为 `EnableBackdoor=false`；验收只在从 zip 解压出的部署目录临时改为 `true` 以跑 `0_0` 测试登录。
-- 依赖/许可核对：`THIRD-PARTY-LICENSES.md` §5.5 当前 119 个运行期构件（2026-12-24/25 依赖收敛后版本）；
-  发行包 `lib/` 不含 `commons-logging` / `commons-beanutils` / `jna`。发布前法务确认项仍是
-  `mariadb-java-client`（LGPL-2.1-or-later）与 Spring Boot 模块的 `logback`（EPL-2.0 / LGPL-2.1-only 双许可）；
-  `jna` 已随 MariaDB 3.5.11 退出，不再是阻塞项。
+- 依赖/许可核对：`THIRD-PARTY-LICENSES.md` §5.5 当前 118 个运行期构件（2026-12-26 全工程异步日志改造后）；
+  发行包 `lib/` 不含 `commons-logging` / `commons-beanutils` / `jna`。
+  `gm`/`loginserver`/`paymentserver` 已排除 `spring-boot-starter-logging`，改用 `spring-boot-starter-log4j2` +
+  `com.lmax:disruptor:4.0.0`；`mainserver` / `engine-demo` / `ops-toolkit` 同样加入 `com.lmax:disruptor:4.0.0`；
+  上述运行期模块均通过 `log4j2.component.properties` 开启 `AsyncLoggerContextSelector`（`windowbench` 原本即
+  `AsyncAppender(blocking=false)`）。探针实测三个新改模块与三个 Boot 模块均为 `AsyncLoggerContext`。
+  `logback` 退出运行期闭包；`jakarta.annotation-api` 仍按 **EPL-2.0** 再分发（`EPL-2.0.txt` 随三个 Boot
+  模块的 jar `META-INF/` 与部署包根附带），`jna` 已随 MariaDB 3.5.11 退出；
+  `mariadb-java-client` 已按 **LGPL-2.1-or-later 方案 A 补齐开发侧合规**：根目录新增 `LGPL-2.1.txt`、
+  `THIRD-PARTY-SOURCES.md`、`third-party-sources/mariadb-java-client-3.5.11-sources.jar`，并随
+  `mainserver`/`gm`/`loginserver`/`paymentserver`/`crossserver`/`windowbench`/`tools/sql-console` 发行包与
+  相关 jar `META-INF/` 附带；最终法务签认按发布流程完成，不再缺开发侧材料。
+
+> **2026-12-26 后续（全工程异步日志改造 + LGPL 合规补齐）**：`mainserver` 发行包已重新生成，
+> `mainserver/target/mainserver-1.0.0-dist.zip` 为 25,076,461 字节、SHA-256
+> `727E519E7FA4C2B84188C1625695B1A2B67420D12AF262DE581091524E049A89`；`lib/` 变为 75 个 jar
+> = 14 个自有模块 + 61 个第三方（新增 `disruptor-4.0.0.jar`），`bin/` 新增 `log4j2.component.properties`，
+> 根目录新增 LGPL 全文、源码说明与 3.5.11 源码包。
+> 本次已复跑全聚合 `-DskipTests package`、`LogConfigChannelsTest`（6/6）、`LoggingBindingTest`（3/3）、
+> 异步上下文探针，以及新 zip 的实际部署主链路：五条启动判据全中、0 ERROR、`0_0` 登录 `userId=180006001`、
+> `print_info` 正常、受控 `shutdown` 后 `基础设施销毁完成` / `shutdown over!` 且端口释放（证据
+> `34-async-smoke.stdout.log`、`35-async-probe-login-info.json`、`36-async-shutdown.json`）。
+> **§7.2–§7.5 中完整的三类启动失败场景实测仍对应异步改造前的 zip（`4150C43E…`），发布前按需复跑。**
 
 ### 7.2 启动 / 探针 / 停止（从解压后的实际发行目录）
 
@@ -151,7 +172,7 @@ mvn -o -B '-Dmaven.repo.local=C:\Users\dell\AppData\Local\Temp\t07-repo' '-Dmave
   退出码 0。
 - 启动判据全中且无 ERROR：`区服加载完成 ... [18]`、`基础设施初始化完成`、`user 端口已安装`、
   `管理通道已就绪，共 16 条命令`、`listening on ...:60201`、`running=true`。
-- 真实登录探针：`0_0` 回 `resultConst=1 / resultMsg=success / userId=180004001`。
+- 真实登录探针：`0_0` 回 `resultConst=1 / resultMsg=success / userId=180005001`。
 - 管理探针：`print_info` 回 `resultCode=1`，含 `userOnlineCount:1`。
 - 受控关服：`shutdown` 回 `resultCode=1`；进程 `EXIT_CODE=0`；60201/60210 关闭；日志按逆序出现
   `PeerService` → … → `RedisProvider` → `DbConfigInit` → `ConfigTablesInitial` →
@@ -183,5 +204,5 @@ mvn -o -B '-Dmaven.repo.local=C:\Users\dell\AppData\Local\Temp\t07-repo' '-Dmave
 - `0_0` 测试登录依赖 `EnableBackdoor=true`（仅验收部署配置打开）；正常客户端 `0_1` 登录需登录网关与 Redis 票据，
   属于登录网关专项，不在本次 mainserver 发行目录验收范围。
 - Windows 启动日志有 Netty native `epoll` 回退 NIO 的 INFO（功能正常）；原生 Linux/epoll 性能验证留给 T08。
-- 本轮未重跑 25/29 模块的完整独立构建与全量测试；已验证 mainserver 及上游（`-pl mainserver -am`）默认打包通过，
-  并跑了与本次改动直接相关的扩展顺序守卫测试。
+- 全聚合默认打包已复跑成功（29 个 reactor / `-DskipTests`）；本轮未重跑全量测试，已跑与本次改动直接相关的
+  扩展顺序守卫测试（`ServerLauncherEngineConfigTest`）。

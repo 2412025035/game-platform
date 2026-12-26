@@ -15,10 +15,10 @@
   - `constant/VersionKey.java` 在全仓文本检索中只有自身引用，可作为独立的小清理候选，但删除前仍需检查配置、反射和资源中的类名/字段名。
   - `UserPropKey` 仍有大量旧玩法常量，但键可能参与持久化或被外部模块按名消费。不能按“本仓库零引用”直接删除。旧的 `ZoneResourcePropKey` 已不存在，任务书和盘点文档中的规模描述只具历史意义。
 - T07/DEP03 已于 2026-12-15 在无 `server/` 源码、独立本地仓库的副本上跑通 25 个 reactor 项目的 `install`。剩余不是重做独立构建，而是：
-  1. POM 在 12-15 后又有变化，最终需复跑；
-  2. `mainserver` 若单独分发，补 jar 内许可副本；
-  3. 从实际发行目录完成启动、停止、配置错误与诊断验收；
-  4. LGPL/JNA 的分发合规仍需负责人确认，不能由开发测试代替。
+  1. ~~POM 在 12-15 后又有变化，最终需复跑~~（**2026-12-26 已完成**：全聚合 `mvn -B -DskipTests package` 29 个 reactor BUILD SUCCESS）；
+  2. ~~`mainserver` 若单独分发，补 jar 内许可副本~~（**2026-12-26 已完成**：`META-INF` 含 4 个许可文件）；
+  3. ~~从实际发行目录完成启动、停止、配置错误与诊断验收~~（**2026-12-26 已完成**，已归档 `docs/plans/done/t07-independent-delivery-2026-12-15.md` §7）；
+  4. LGPL 分发合规：开发侧已按方案 A 补齐 `mariadb-java-client`（LGPL-2.1-or-later）材料（`LGPL-2.1.txt`、`THIRD-PARTY-SOURCES.md`、3.5.11 源码包随发行包与 jar `META-INF/` 附带），最终法务签认按发布流程完成；`jna` 已随 MariaDB 3.5.11 退出，Spring Boot 模块已改 Log4j2 + Disruptor 全异步，logback 退出。
 - T08 尚未开始，且其前置条件是语义、资源所有权和发行形态稳定。
 
 ### 1.2 不能直接覆盖的并行工作
@@ -127,7 +127,7 @@
    - 验证 `print_info`、受控关服、基础设施逆序回收和进程退出；
    - 至少验证缺驱动、错误数据库配置、端口占用三类启动失败有可诊断信息且无残留进程；
    - 按文档执行停止流程，确认无需手工 kill。
-4. 将命令、退出码、发行包摘要、日志和局限写入带日期的 `platform-results`，并更新 `docs/plans/todo/t07-independent-delivery-2026-12-15.md` 与 `plan-status.md`。
+4. 将命令、退出码、发行包摘要、日志和局限写入带日期的 `platform-results`，并更新 `docs/plans/done/t07-independent-delivery-2026-12-15.md` 与 `plan-status.md`。
 5. LGPL/JNA 合规确认单列为“发布前外部阻塞”，测试通过不表示法务批准。
 
 > **2026-12-26 完成记录**：阶段 4 已完成。`mainserver` 增加 `dist` assembly（实际发行目录）与 jar 内 `META-INF`
@@ -135,8 +135,7 @@
 > 以及缺驱动 / 错误数据库 / 端口占用三类失败（均退出码 1、无残留进程）；同时修正了扩展顺序
 > （`RoomExtension` 必须在 `PeerExtension` 之前）、启动失败退出码与一处 javadoc 构建阻塞。
 > 证据：`platform-results/2026-12-26_t07-release-acceptance/`，细节见 `t07-independent-delivery-2026-12-15.md` §7。
-> `jna` 已随 MariaDB 3.5.11 退出；发布前外部阻塞只剩 MariaDB 驱动（LGPL-2.1-or-later）与 Spring Boot 模块
-> `logback`（EPL-2.0 / LGPL-2.1-only）的法务确认。T08 尚未开始。
+> `jna` 已随 MariaDB 3.5.11 退出；全工程运行期日志已异步化（Log4j2 + Disruptor / windowbench AsyncAppender）；MariaDB 驱动 LGPL-2.1-or-later 开发侧合规材料已补齐并随发行包附带，最终法务签认按发布流程完成。T08 尚未开始。
 
 ### 阶段 5：T08 容量与性能验证
 
@@ -156,7 +155,7 @@
 
 ## 4. 涉及文件与模块
 
-- 状态与记录：`docs/history/plan-status.md`、`docs/plans/todo/platform-refactor-plan.md`、`docs/plans/todo/t07-independent-delivery-2026-12-15.md`。
+- 状态与记录：`docs/history/plan-status.md`、`docs/plans/todo/platform-refactor-plan.md`、`docs/plans/done/t07-independent-delivery-2026-12-15.md`。
 - 归属/排空：`mainserver` 的 `zone/placement`、`user/item`、`user/login`、`user/record` 及相关测试；具体文件由阶段 2 的调用链核查确定。
 - C02：`engine-api` 的 `MyByteBuffer` 及全部使用方、`mainserver` 的 `AdminHandler_CommandLine`、`VersionKey`、`UserPropKey`。
 - T07：相关模块 `pom.xml`、assembly/dist 资源、`THIRD-PARTY-LICENSES.md`、`docs/reference/user-guide.md`。

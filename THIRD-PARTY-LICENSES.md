@@ -7,8 +7,11 @@
 > 历史上曾有过参考用的第三方目录（如 `server/`），现已不在本仓库中；若日后重新放入
 > 参考代码，版权归各自作者，**不受本许可约束**。
 >
-> 分发时这几份要一起给：`LICENSE` + `NOTICE` + `COMMERCIAL-LICENSE.md` + 本文件 ——
-> AGPL-3.0 第 4/5 条要求接收方拿到许可证副本，MIT 要求保留被移植代码的版权与许可声明。
+> 分发时这几份要一起给：`LICENSE` + `NOTICE` + `COMMERCIAL-LICENSE.md` + 本文件；
+> 含 EPL-2.0 构件（`gm` / `loginserver` / `paymentserver` 的 `jakarta.annotation-api`）的发行包
+> 还必须附带 `EPL-2.0.txt`；含 `mariadb-java-client` 的发行包还必须附带 `LGPL-2.1.txt`、
+> `THIRD-PARTY-SOURCES.md` 与 `third-party-sources/mariadb-java-client-3.5.11-sources.jar`
+> —— AGPL-3.0 第 4/5 条要求接收方拿到许可证副本，MIT/LGPL 要求保留版权、许可与对应源码。
 > `<licenses>` 只写在 `game-platform/pom.xml` 一处（Maven 继承给全部子模块）。
 
 > **不在本列但容易混淆的两处**（2026-10-26）：
@@ -30,7 +33,7 @@
 > 实测 `com.legacy.*` 归零，`utils` / `dbconnector` / `protobuf3-wrapper` / `message-api` /
 > `redismoudle` / `kumisc` / `counterfacade` / `idcard` / `objectstorage` 等全部退出，
 > 由自有模块（`base-util` / `data-support` / `protobuf-support` / `misc`）顶替。
-> 明细与逐条替换理由见 `docs/plans/todo/dependency-exit.md`（那份是当前状态的唯一出处）。
+> 明细与逐条替换理由见 `docs/plans/done/dependency-exit.md`（那份是当前状态的唯一出处）。
 >
 > **仍然有效的两条**：
 > <ul>
@@ -210,7 +213,9 @@ SOFTWARE.
 ## 5. 二进制依赖（Maven 运行期闭包）
 
 本节的清单由工具生成，覆盖全部 Maven 模块（当前 29 个 reactor 项目）的 `runtime` 闭包（去重、去掉自有 `com.zyd.game` 构件）。
-**这是发行包内 lib/ 的完整清单**：分发产物时必须随包提供本节表格与相应的许可全文。
+**这是发行包内 lib/ 的完整清单**：分发产物时必须随包提供本节表格与相应的许可全文；
+其中本项目选定按 EPL-2.0 再分发的构件，其许可全文见根目录 `EPL-2.0.txt`（已随 `gm` / `loginserver` /
+`paymentserver` 的 jar `META-INF/` 与部署包根附带）。
 
 ### 5.1 如何重新生成
 
@@ -231,12 +236,11 @@ mvn -o -B org.apache.maven.plugins:maven-dependency-plugin:3.7.0:list -DincludeS
 
 | 许可 | 数量 | 代表构件 |
 |---|---|---|
-| Apache-2.0 | 104 | Netty、gRPC、Spring、log4j、Guava、HikariCP、xmlbeans、jspecify、netty native classifier |
+| Apache-2.0 | 105 | Netty、gRPC、Spring、log4j、Disruptor、Guava、HikariCP、xmlbeans、jspecify、netty native classifier |
 | MIT | 5 | SLF4J、Jedis、animal-sniffer-annotations |
 | BSD-3-Clause | 3 | protobuf-java / protobuf-java-util、curvesapi |
 | BSD-2-Clause / CC0 | 1 | HdrHistogram |
-| EPL-2.0 / LGPL-2.1-only | 2 | logback-classic / logback-core（只在 `gm` 等 Spring Boot 模块） |
-| EPL-2.0 / GPL2+CPE | 1 | jakarta.annotation-api |
+| EPL-2.0（双许可，本项目选定 EPL-2.0） | 1 | jakarta.annotation-api（双许可 EPL-2.0 或 GPL2+CPE） |
 | LGPL-2.1(-or-later) | 1 | mariadb-java-client |
 | Public Domain | 1 | org.json |
 | Plexus（BSD 风格） | 1 | dom4j |
@@ -259,23 +263,31 @@ mvn -o -B org.apache.maven.plugins:maven-dependency-plugin:3.7.0:list -DincludeS
 
 ### 5.4 需要人工确认的条目
 
-1. **`mariadb-java-client`（LGPL-2.1-or-later）**：作为 runtime 驱动随发行包分发。
-   LGPL 的再分发条件（提供对应源码或可替换方式）应在发布前由合规负责人确认；
-   项目已有的说明见 `mainserver/pom.xml` 与本文档开头的 MySQL 驱动段落。
-2. **`logback-classic` / `logback-core`（EPL-2.0 或 LGPL-2.1-only 双许可）**：由 Spring Boot 的
-   `spring-boot-starter-logging` 带入 `gm` / `loginserver` / `paymentserver`。EPL-2.0 与 LGPL-2.1 均可再分发，
-   选择一个并在清单中固定。
-3. **`jakarta.annotation-api`（EPL-2.0 或 GPL2+CPE）**：随 Spring Boot 传递；按 EPL-2.0 再分发即可。
+1. **`mariadb-java-client`（LGPL-2.1-or-later）**：作为 runtime 驱动随发行包分发。**2026-12-26 已按方案 A
+   补齐开发侧合规交付物**：根目录新增 `LGPL-2.1.txt`（LGPL-2.1 全文）、`THIRD-PARTY-SOURCES.md`
+   （版权声明、上游源码地址与替换说明）及 `third-party-sources/mariadb-java-client-3.5.11-sources.jar`
+   （未修改的 3.5.11 对应源码包）；`mainserver` / `gm` / `loginserver` / `paymentserver` / `crossserver` /
+   `windowbench` / `tools/sql-console` 的发行包根与相关 jar 的 `META-INF/` 均随包附带对应文件。
+   最终法务签认仍由负责人按发布流程完成；项目已有的驱动替换说明见 `mainserver/pom.xml` 与本文档开头的
+   MySQL 驱动段落。
+2. **`logback-classic` / `logback-core`（已退出）**：`gm` / `loginserver` / `paymentserver` 已排除
+   `spring-boot-starter-logging`，改用 `spring-boot-starter-log4j2` + `com.lmax:disruptor:4.0.0`
+   并开启 `AsyncLoggerContextSelector` 全异步日志（2026-12-26）；两个 logback 构件不再出现在运行期闭包，
+   双许可与 `LGPL-2.1-only` 选项随之不再适用。
+3. **`jakarta.annotation-api`（EPL-2.0 或 GPL2+CPE）**：随 Spring Boot 传递；按 EPL-2.0 再分发，
+   许可全文 `EPL-2.0.txt` 仍随 `gm`/`loginserver`/`paymentserver` 的 jar `META-INF/` 与部署包根目录附带。
+
+> **2026-12-26 后续**：第 2 项已通过换 Log4j2 消除；第 3 项按 EPL-2.0 定稿并随包附带 `EPL-2.0.txt`；
+> 第 1 项 `mariadb-java-client`（LGPL-2.1-or-later）已补齐 LGPL 全文、对应源码包与替换说明（方案 A），
+> 开发侧合规材料完整，最终法务签认按发布流程完成。
 
 > 2026-12-24：MariaDB Connector/J 由 3.4.1 升到 3.5.11 后不再传递带入 `waffle-jna` / `jna` / `jna-platform`，
 > 因此上一版清单中的 `jna` 双许可条目已随依赖退出，无需再确认。
 
-### 5.5 完整清单（119 个构件）
+### 5.5 完整清单（118 个构件）
 
 | 构件（groupId:artifactId:version） | 声明许可 |
 |---|---|
-| `ch.qos.logback:logback-classic:1.6.8` | EPL-2.0 / LGPL-2.1-only |
-| `ch.qos.logback:logback-core:1.6.8` | EPL-2.0 / LGPL-2.1-only |
 | `com.fasterxml.jackson.core:jackson-annotations:2.21` | Apache-2.0 |
 | `com.github.virtuald:curvesapi:1.08` | BSD-3-Clause |
 | `com.google.android:annotations:4.1.1.4` | Apache-2.0 |
@@ -289,6 +301,7 @@ mvn -o -B org.apache.maven.plugins:maven-dependency-plugin:3.7.0:list -DincludeS
 | `com.google.j2objc:j2objc-annotations:3.1` | Apache-2.0 |
 | `com.google.protobuf:protobuf-java:4.36.2` | BSD-3-Clause |
 | `com.google.protobuf:protobuf-java-util:4.36.2` | BSD-3-Clause |
+| `com.lmax:disruptor:4.0.0` | Apache-2.0 |
 | `com.zaxxer:HikariCP:7.1.0` | Apache-2.0 |
 | `com.zaxxer:SparseBitSet:1.3` | Apache-2.0 |
 | `commons-cli:commons-cli:1.3.1` | Apache-2.0 |
@@ -336,8 +349,8 @@ mvn -o -B org.apache.maven.plugins:maven-dependency-plugin:3.7.0:list -DincludeS
 | `org.apache.commons:commons-pool2:2.13.1` | Apache-2.0 |
 | `org.apache.logging.log4j:log4j-api:2.26.1` | Apache-2.0 |
 | `org.apache.logging.log4j:log4j-core:2.26.1` | Apache-2.0 |
+| `org.apache.logging.log4j:log4j-jul:2.26.1` | Apache-2.0 |
 | `org.apache.logging.log4j:log4j-slf4j2-impl:2.26.1` | Apache-2.0 |
-| `org.apache.logging.log4j:log4j-to-slf4j:2.26.1` | Apache-2.0 |
 | `org.apache.poi:poi:6.0.1` | Apache-2.0 |
 | `org.apache.poi:poi-ooxml:6.0.1` | Apache-2.0 |
 | `org.apache.poi:poi-ooxml-lite:6.0.1` | Apache-2.0 |

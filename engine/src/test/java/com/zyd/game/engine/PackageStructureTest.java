@@ -163,6 +163,83 @@ public class PackageStructureTest {
         return a.startsWith(b + ".") || b.startsWith(a + ".");
     }
 
+    /**
+     * 只列本目录的 {@code .java}（不递归）—— 判断"这个包里有哪些类"时必须用这个。
+     */
+    private static List<Path> listDirectJavaFiles(Path dir) throws IOException {
+        List<Path> files = new ArrayList<Path>();
+        if (!Files.isDirectory(dir)) {
+            return files;
+        }
+        java.util.stream.Stream<Path> stream = Files.list(dir);
+        try {
+            List<Path> children = new ArrayList<Path>();
+            stream.forEach(children::add);
+            java.util.Collections.sort(children);
+            for (Path child : children) {
+                if (Files.isRegularFile(child) && child.getFileName().toString().endsWith(".java")) {
+                    files.add(child);
+                }
+            }
+        } finally {
+            stream.close();
+        }
+        return files;
+    }
+
+    private static Path findSourceRoot() {
+        Path dir = Paths.get(System.getProperty("user.dir")).toAbsolutePath();
+        while (dir != null) {
+            Path candidate = dir.resolve("src").resolve("main").resolve("java");
+            if (Files.isDirectory(candidate.resolve(ROOT_PACKAGE.replace('.', '/')))) {
+                return candidate;
+            }
+            dir = dir.getParent();
+        }
+        throw new IllegalStateException("找不到 engine 的 src/main/java，起点："
+                + System.getProperty("user.dir"));
+    }
+
+    /**
+     * 模块目录 = 从源码根往上第一个含 {@code pom.xml} 的目录。
+     */
+    private static Path findModuleDir() {
+        Path dir = sourceRoot;
+        while (dir != null) {
+            if (Files.isRegularFile(dir.resolve("pom.xml"))) {
+                return dir;
+            }
+            dir = dir.getParent();
+        }
+        throw new IllegalStateException("从 " + sourceRoot + " 往上找不到含 pom.xml 的模块目录");
+    }
+
+    /**
+     * 本用例自身（源码扫描类用例必须跳过它：它得写出要搜的那些字面量才能搜它们）。
+     */
+    private static Path selfSourcePath(Path moduleDir) {
+        return moduleDir.resolve("src").resolve("test").resolve("java")
+                .resolve("com/zyd/game/engine/PackageStructureTest.java").toAbsolutePath().normalize();
+    }
+
+    private static void collect(Path dir, List<Path> out) throws IOException {
+        java.util.stream.Stream<Path> stream = Files.list(dir);
+        try {
+            List<Path> children = new ArrayList<Path>();
+            stream.forEach(children::add);
+            java.util.Collections.sort(children);
+            for (Path child : children) {
+                if (Files.isDirectory(child)) {
+                    collect(child, out);
+                } else if (child.getFileName().toString().endsWith(".java")) {
+                    out.add(child);
+                }
+            }
+        } finally {
+            stream.close();
+        }
+    }
+
     @Test
     public void everyPackageHasPackageInfo() {
         Set<String> missing = new TreeSet<String>();
@@ -427,79 +504,6 @@ public class PackageStructureTest {
                     + "判据：门面包只放组合根（GameServerEngine）与引擎身份（Version）。"
                     + "别的类请归到它功能所属的包 —— 2026-10-10 之前这里有 17 个类，"
                     + "混了生命周期骨架、观察者扩展点、控制台命令、日志出口、杂项工具五件事。");
-        }
-    }
-
-    /** 只列本目录的 {@code .java}（不递归）—— 判断"这个包里有哪些类"时必须用这个。 */
-    private static List<Path> listDirectJavaFiles(Path dir) throws IOException {
-        List<Path> files = new ArrayList<Path>();
-        if (!Files.isDirectory(dir)) {
-            return files;
-        }
-        java.util.stream.Stream<Path> stream = Files.list(dir);
-        try {
-            List<Path> children = new ArrayList<Path>();
-            stream.forEach(children::add);
-            java.util.Collections.sort(children);
-            for (Path child : children) {
-                if (Files.isRegularFile(child) && child.getFileName().toString().endsWith(".java")) {
-                    files.add(child);
-                }
-            }
-        } finally {
-            stream.close();
-        }
-        return files;
-    }
-
-    private static Path findSourceRoot() {
-        Path dir = Paths.get(System.getProperty("user.dir")).toAbsolutePath();
-        while (dir != null) {
-            Path candidate = dir.resolve("src").resolve("main").resolve("java");
-            if (Files.isDirectory(candidate.resolve(ROOT_PACKAGE.replace('.', '/')))) {
-                return candidate;
-            }
-            dir = dir.getParent();
-        }
-        throw new IllegalStateException("找不到 engine 的 src/main/java，起点："
-                + System.getProperty("user.dir"));
-    }
-
-    /** 模块目录 = 从源码根往上第一个含 {@code pom.xml} 的目录。 */
-    private static Path findModuleDir() {
-        Path dir = sourceRoot;
-        while (dir != null) {
-            if (Files.isRegularFile(dir.resolve("pom.xml"))) {
-                return dir;
-            }
-            dir = dir.getParent();
-        }
-        throw new IllegalStateException("从 " + sourceRoot + " 往上找不到含 pom.xml 的模块目录");
-    }
-
-    /**
-     * 本用例自身（源码扫描类用例必须跳过它：它得写出要搜的那些字面量才能搜它们）。
-     */
-    private static Path selfSourcePath(Path moduleDir) {
-        return moduleDir.resolve("src").resolve("test").resolve("java")
-                .resolve("com/zyd/game/engine/PackageStructureTest.java").toAbsolutePath().normalize();
-    }
-
-    private static void collect(Path dir, List<Path> out) throws IOException {
-        java.util.stream.Stream<Path> stream = Files.list(dir);
-        try {
-            List<Path> children = new ArrayList<Path>();
-            stream.forEach(children::add);
-            java.util.Collections.sort(children);
-            for (Path child : children) {
-                if (Files.isDirectory(child)) {
-                    collect(child, out);
-                } else if (child.getFileName().toString().endsWith(".java")) {
-                    out.add(child);
-                }
-            }
-        } finally {
-            stream.close();
         }
     }
 }

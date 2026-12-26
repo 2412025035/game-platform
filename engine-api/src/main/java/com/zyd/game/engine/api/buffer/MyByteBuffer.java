@@ -387,8 +387,18 @@ public class MyByteBuffer {
         return new MyByteBuffer(result);
     }
 
-    public MyByteBuffer readRangeCopied(ByteBufAllocator alloc, int length) {
-        ByteBuf result = alloc.buffer(length);
+    /**
+     * 从当前 readerIndex 起把 {@code length} 个字节复制进<b>池化堆缓冲</b>，并推进读指针。
+     * <p>
+     * <b>为什么用 {@code heapBuffer} 而不是 {@code directBuffer}</b>：{@code AbstractCmdPbRequest}
+     * 调 {@code input.array()} 解析 PB 载荷，要求 {@code hasArray() == true}；池化堆缓冲满足这条前提，
+     * 同时避免每帧一次非池化 {@code byte[]} 分配。
+     * <p>
+     * <b>所有权</b>：返回的 {@code MyByteBuffer} 独占新缓冲，调用方（或其交给的 handler）必须
+     * {@code release()} 一次；切帧切到池化后，漏 release 从"多一次 GC"升级为"池泄漏"。
+     */
+    public MyByteBuffer readRangePooled(ByteBufAllocator alloc, int length) {
+        ByteBuf result = alloc.heapBuffer(length);
         this._buffer.readBytes(result, length);
         return new MyByteBuffer(result);
     }
@@ -420,6 +430,17 @@ public class MyByteBuffer {
 
     public byte[] array() {
         return _buffer.array();
+    }
+
+    /**
+     * 底层数组相对 {@link #array()} 起始位置的偏移量（即 {@code ByteBuf.arrayOffset()}）。
+     * <p>
+     * 池化堆缓冲的容量来自 Arena 切块，{@code arrayOffset()} 通常<b>不为 0</b>；
+     * 用 {@code array()} 做零拷贝切片时必须把本偏移加到 {@link #position()} 上，
+     * 否则读到的载荷会从错误字节开始（{@code UnpooledHeapByteBuf} 恰好恒为 0，所以以前没暴露）。
+     */
+    public int arrayOffset() {
+        return _buffer.arrayOffset();
     }
 
 

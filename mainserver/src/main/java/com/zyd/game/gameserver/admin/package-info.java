@@ -8,7 +8,7 @@
  * <p><b>2026-11-18 移除三条命令</b>：{@code reload} / {@code print_reload}（热更框架 v1，待重新设计）与
  * {@code destruct_control}（自毁倒计时，全仓零回调注册 = 触发后什么也不做）。删命令与删实现是两件事：
  * {@code ClientEntryPointsTest} 先红、再删实现，就是为了让「命令表与实现不一致」不会静默通过。
- * 热更现在只剩两条自有路径（配置缓存 30 秒、区服 60 秒），见 {@code docs/plans/todo/dependency-exit.md} 第 6 节。
+ * 热更现在只剩两条自有路径（配置缓存 30 秒、区服 60 秒），见 {@code docs/plans/done/dependency-exit.md} 第 6 节。
  *
  * <p><b>依赖方向</b>（实测）：依赖 {@code compat / log / user / warzone}。不依赖 {@code dev}（探针不在这里）。
  *

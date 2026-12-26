@@ -235,6 +235,8 @@
         -->
         <slf4j.version>2.0.20</slf4j.version>
         <log4j2.version>2.26.1</log4j2.version>
+        <!-- Log4j2 AsyncLogger 的 LMAX Disruptor 环队列（Apache-2.0）；2.26.1 兼容范围 [3.4,5)。 -->
+        <disruptor.version>4.0.0</disruptor.version>
         <!--
           导表工具（config-export）读 xlsx 用。Apache-2.0，与 AGPL-3.0 + 商业双许可兼容，
           归属登记在 THIRD-PARTY-LICENSES.md。
@@ -644,6 +646,15 @@
                 <groupId>org.apache.logging.log4j</groupId>
                 <artifactId>log4j-slf4j2-impl</artifactId>
                 <version>${log4j2.version}</version>
+            </dependency>
+            <!--
+              Log4j2 全异步日志（AsyncLoggerContextSelector）依赖 Disruptor 环队列；
+              所有需要 Log4j2 运行期绑定的可执行模块都要带上它，否则 Log4j2 会回退同步并报错。
+            -->
+            <dependency>
+                <groupId>com.lmax</groupId>
+                <artifactId>disruptor</artifactId>
+                <version>${disruptor.version}</version>
             </dependency>
 
             <dependency>

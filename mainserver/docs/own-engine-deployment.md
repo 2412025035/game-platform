@@ -58,8 +58,8 @@ jdbc:mysql://<host>:3306/<db>?permitMysqlScheme=true
 ```
 <deploy>/
   mainserver.bat / mainserver.sh   # 启动脚本：按部署根拼好 -cp 与全部 -D
-  bin/                             # 本模块 classes（脚本里 -cp "bin;lib\*" 直接读目录）
-  lib/                             # 运行期依赖 jar
+  bin/                             # 本模块 classes（脚本里 -cp "bin;lib\*" 直接读目录；含 log4j2.component.properties 全异步配置）
+  lib/                             # 运行期依赖 jar（含 com.lmax:disruptor，AsyncLogger 必需）
   config/                          # 脚本把业务与引擎两套配置目录都指向这里
     engine.yaml                    # 引擎：端口、会话超时、打印开关
     observer.yaml                  # 引擎：挂 InfrastructureBootstrap（本模块的 EngineServerObserver）
@@ -76,6 +76,8 @@ jdbc:mysql://<host>:3306/<db>?permitMysqlScheme=true
     proto_desc_set/                # 自家协议描述符（*.ds）
     proto_mapping/                 # 自家协议映射（*.xml）
   LICENSE / NOTICE / COMMERCIAL-LICENSE.md / THIRD-PARTY-LICENSES.md
+  LGPL-2.1.txt / THIRD-PARTY-SOURCES.md   # MariaDB 驱动 LGPL 合规全文与源码/替换说明
+  third-party-sources/mariadb-java-client-3.5.11-sources.jar
 ```
 
 > 随包 `config/` 是默认配置模板（本地默认 `EnableBackdoor=false`），部署前必须替换其中的地址、账号与口令；

@@ -348,8 +348,10 @@ mvn -pl tools/config-export -am package
 - 个人、研究、开源项目：按 AGPL-3.0 免费使用。
 - 商业闭源使用：需购买商业授权，见 `COMMERCIAL-LICENSE.md`。
 
-分发时请随附 `LICENSE`、`NOTICE` 与 `THIRD-PARTY-LICENSES.md`。通过网络对外提供服务时，
-AGPL-3.0 第 13 条要求向使用者提供对应源码。
+分发时请随附 `LICENSE`、`NOTICE` 与 `THIRD-PARTY-LICENSES.md`；含 `jakarta.annotation-api` 等 EPL-2.0 构件的
+`gm` / `loginserver` / `paymentserver` 发行包还须附 `EPL-2.0.txt`；含 `mariadb-java-client` 的发行包还须附
+`LGPL-2.1.txt`、`THIRD-PARTY-SOURCES.md` 与 `third-party-sources/mariadb-java-client-3.5.11-sources.jar`。
+通过网络对外提供服务时，AGPL-3.0 第 13 条要求向使用者提供对应源码。
 
 依赖与贡献约束：
 

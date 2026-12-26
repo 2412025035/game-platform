@@ -229,7 +229,9 @@ target/gm-1.0.0-deploy.zip        （也有 .tar.gz 与解压好的目录）
     web/                         前端静态站点（gm-web 的 dist）
     nginx/gm.conf.example        同源站点样例
     README.md                    部署说明
-    LICENSE / NOTICE / THIRD-PARTY-LICENSES.md / COMMERCIAL-LICENSE.md
+    LICENSE / NOTICE / THIRD-PARTY-LICENSES.md / COMMERCIAL-LICENSE.md / EPL-2.0.txt
+    LGPL-2.1.txt / THIRD-PARTY-SOURCES.md
+    third-party-sources/mariadb-java-client-3.5.11-sources.jar
 ```
 
 两步（解压后）：

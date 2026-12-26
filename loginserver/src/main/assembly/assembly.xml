@@ -36,6 +36,10 @@
                 <include>NOTICE</include>
                 <include>THIRD-PARTY-LICENSES.md</include>
                 <include>COMMERCIAL-LICENSE.md</include>
+                <include>EPL-2.0.txt</include>
+                <include>LGPL-2.1.txt</include>
+                <include>THIRD-PARTY-SOURCES.md</include>
+                <include>third-party-sources/mariadb-java-client-3.5.11-sources.jar</include>
             </includes>
             <fileMode>0644</fileMode>
         </fileSet>

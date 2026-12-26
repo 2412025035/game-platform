@@ -2,7 +2,7 @@
 
 
 
-> **当前进度以 `game-platform/docs/plans/todo/dependency-exit.md` 为准**（2026-11-18 起）。
+> **当前进度以 `game-platform/docs/plans/done/dependency-exit.md` 为准**（2026-11-18 起）。
 > 本文是 2026-10-28 的盘点与历史细节；「还剩哪些、换什么、什么顺序」看那份。
 
 > **2026-11-19 更新：`dbconnector` 已完全退出（含 test 作用域）。**

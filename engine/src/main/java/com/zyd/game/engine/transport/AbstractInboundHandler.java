@@ -215,8 +215,9 @@ public abstract class AbstractInboundHandler<I> extends SimpleChannelInboundHand
                 throw new IllegalInByteNumException(String.format("[%s] in byte num:%d <=0 || >%d", logTag, inByteNum, inByteNumLimit));
             }
             if (inByteBuffer.readableBytes() >= inByteNum) {
-                // 获得完整的一个数据包
-                MyByteBuffer msgBytes = inByteBuffer.readRangeCopied(inByteNum);
+                // 获得完整的一个数据包：池化堆缓冲（AbstractCmdPbRequest.array() 要求 hasArray()）。
+                // 所有权移交 handler，失败/压缩分支必须显式 release()，否则是池泄漏。
+                MyByteBuffer msgBytes = inByteBuffer.readRangePooled(inByteBuffer.buf().alloc(), inByteNum);
                 processOneMessage(server, sessionManager, logTag, inByteNum, msgBytes, sessionImpl);
             } else {
                 inByteBuffer.resetReaderIndex();

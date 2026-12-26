@@ -1,6 +1,6 @@
 # 退出 `dbconnector`：切片计划（2026-11-19）
 
-> 本文是 `docs/plans/todo/dependency-exit.md` §2 第 1 行（`dbconnector`）的**施工计划**。
+> 本文是 `docs/plans/done/dependency-exit.md` §2 第 1 行（`dbconnector`）的**施工计划**。
 > 结论先说：这**不是**「换 13 个类」，而是把「数据库访问层」整体换成自有实现 ——
 > 配置树、连接路由（含分片）、查询门面、资源库读取、口令解密。按 5 片推进，每片都要能编译、
 > 能回滚、能跑全量用例 + 端到端探针。
@@ -47,7 +47,7 @@
    （`jar tf` 实测）。所以自有 `ResourceRoot` 也进不去 `DbResource`。
 
 **结论**：`Db` 门面、`ResultSetConvertor`、`ResourceRoot` 三者必须与 `DbResource` 同片替换。
-这也是为什么 `docs/plans/todo/dependency-exit.md` 把它标成「中高」而不是「低」——难度不在行数。
+这也是为什么 `docs/plans/done/dependency-exit.md` 把它标成「中高」而不是「低」——难度不在行数。
 
 ## 3. 顺带要退的：`com.legacy.common.resource`（同一个 jar）
 

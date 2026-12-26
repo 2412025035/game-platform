@@ -9,7 +9,8 @@
       scenarios/  targets/     编排与清单 XML
       config/                  使用者自备的 msWorkspaceConfig.xml（本包不预置，见 README）
       LICENSE / NOTICE / THIRD-PARTY-LICENSES.md / COMMERCIAL-LICENSE.md
-                               许可与归属声明（AGPL-3.0 要求随分发提供许可证副本）
+      LGPL-2.1.txt / THIRD-PARTY-SOURCES.md / third-party-sources/
+                               许可与归属声明（AGPL-3.0/LGPL 要求随分发提供许可证副本与对应源码）
       windowbench.sh / .bat    启动脚本
   formats 里同时给 tar.gz 与 zip：Linux 上 tar.gz 能保留 .sh 的可执行位，zip 不一定。
 -->
@@ -111,6 +112,9 @@
                 <include>NOTICE</include>
                 <include>COMMERCIAL-LICENSE.md</include>
                 <include>THIRD-PARTY-LICENSES.md</include>
+                <include>LGPL-2.1.txt</include>
+                <include>THIRD-PARTY-SOURCES.md</include>
+                <include>third-party-sources/mariadb-java-client-3.5.11-sources.jar</include>
             </includes>
         </fileSet>
     </fileSets>

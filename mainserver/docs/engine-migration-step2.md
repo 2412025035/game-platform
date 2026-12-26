@@ -250,7 +250,7 @@ MyResourceRoot:10-15  ServerEngine.instance.getConfigValueByKey("Resource_AppSco
 `UserService` 那段注释掉的读取也改成 `AppConfig`（避免重新启用时引用已不存在的门面）。
 
 > **2026-11-18 补充**：上面清单里的 `ReloadManager` 已于 2026-11-18 随 `reload` 包整体删除
-> （`kureload` / `kumisc` 一起退出，见 `docs/plans/todo/dependency-exit.md` 第 1 节与第 6 节）。
+> （`kureload` / `kumisc` 一起退出，见 `docs/plans/done/dependency-exit.md` 第 1 节与第 6 节）。
 > A0 那次「改走 `AppConfig`」的结论不受影响 —— 它当时改的是配置读取入口，与 reload 机制是两件事。
 
 **计数更正**：原文写「15 处」，逐行核对是 **16 处 `getConfigValueByKey`**（`MyRequestExecutor`

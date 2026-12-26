@@ -1,11 +1,11 @@
 package com.zyd.game.engine.message.cmd;
-import com.zyd.game.engine.api.message.cmd.CmdRequest;
-import com.zyd.game.engine.api.message.cmd.CmdWireMode;
+
+import com.zyd.game.engine.api.buffer.MyByteBuffer;
 import com.zyd.game.engine.api.message.cmd.CmdPayloadFormat;
 import com.zyd.game.engine.api.message.cmd.CmdPbRequest;
-
+import com.zyd.game.engine.api.message.cmd.CmdRequest;
+import com.zyd.game.engine.api.message.cmd.CmdWireMode;
 import com.zyd.game.protobuf.support.ProtobufMessage;
-import com.zyd.game.engine.api.buffer.MyByteBuffer;
 
 /**
  * 扩展 Protobuf 请求的<b>唯一</b>帧解析实现。
@@ -45,10 +45,11 @@ abstract class AbstractCmdPbRequest extends CmdRequest implements CmdPbRequest {
 		this.format = format;
 		this.seq = wireMode.hasSeq() ? input.getInt() : 0;
 		this.cmd = input.getPrefixedString(format.cmdPrefixLength());
-		// 顺序不能改：array() 取底层数组，position()/remaining() 是"读完 seq 与 cmd 之后"的位置。
+		// 顺序不能改：array() 取底层数组，arrayOffset()+position()/remaining() 是"读完 seq 与 cmd 之后"的位置。
 		// 三个值必须来自同一个读指针状态，否则载荷切片会包含 cmd 的字节。
+		// 池化堆缓冲的 arrayOffset() 通常非 0（Arena 切块），必须计入，否则 PB 载荷整体错位。
 		this.payloadBytes = input.array();
-		this.payloadOff = input.position();
+		this.payloadOff = input.arrayOffset() + input.position();
 		this.payloadLen = input.remaining();
 	}
 

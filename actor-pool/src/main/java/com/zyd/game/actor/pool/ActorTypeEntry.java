@@ -124,10 +124,6 @@ public abstract class ActorTypeEntry {
         TypePermitReporter.startIfNeeded();
     }
 
-    /** cap 选择结果：0 表示共享 lane，不创建类型许可。 */
-    record CapResolution(int cap, String source) {
-    }
-
     /**
      * 代码显式 cap 优先；代码未声明时读取 {@code <Type cap>}；两者都没有则共享 lane。
      * 抽成纯函数是为了用解析后的独立配置对象验证优先级，不污染全局配置单例。
@@ -310,12 +306,6 @@ public abstract class ActorTypeEntry {
     }
 
     /**
-     * 默认关闭语义。我让它返回 {@link ActorShutdownDisposition#MUST_CONSUME}：关服时宁可多消费。
-     * <p>
-     * 这是<b>唯一</b>的关闭语义钩子；原来那套"关键/非关键级别"已删除——它只影响跨 actor 队列顺序，
-     * 而默认全关键会让 ready 队列退化成 LIFO（详见 actor-virtual 模块文档）。
-     */
-    /**
      * 默认关闭语义：取本类型 lane 的默认值。
      * <p>
      * {@code BEST_EFFORT} 默认可丢，{@code CRITICAL} / {@code NORMAL} 默认必须消费。
@@ -325,6 +315,13 @@ public abstract class ActorTypeEntry {
     protected ActorShutdownDisposition defaultShutdownDisposition(ActorKey actorKey) {
         return lane.defaultShutdownDisposition();
     }
+
+    /**
+     * 默认关闭语义。我让它返回 {@link ActorShutdownDisposition#MUST_CONSUME}：关服时宁可多消费。
+     * <p>
+     * 这是<b>唯一</b>的关闭语义钩子；原来那套"关键/非关键级别"已删除——它只影响跨 actor 队列顺序，
+     * 而默认全关键会让 ready 队列退化成 LIFO（详见 actor-virtual 模块文档）。
+     */
 
     /**
      * <b>本模块的额度自动扩容策略</b>。默认 {@link ActorPermitExpansionPolicy#none()}：不扩容。
@@ -440,5 +437,11 @@ public abstract class ActorTypeEntry {
      */
     protected int mailboxCapacityOf(ActorKey actorKey) {
         return ActorRuntimeConfig.getInstance().mailboxCapacity(lane);
+    }
+
+    /**
+     * cap 选择结果：0 表示共享 lane，不创建类型许可。
+     */
+    record CapResolution(int cap, String source) {
     }
 }

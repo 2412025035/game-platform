@@ -200,7 +200,7 @@ actor 与 lane 都不可用时返回 `EXCEPTION` 并打 WARN（不静默丢弃�
 | 去重 | `PeerReloadOperation` 的 64 容量 FIFO | 复制同一模式 |
 | 进程内按用户串行 | `UserSerialDispatch`（actor → lane） | 直接复用 |
 | 跨服路由 | `CrossServerRouter` / `WarZoneCrossServerRouter` | 直接复用 |
-| 「超时 ≠ 未执行」 | `docs/plans/todo/dependency-exit.md` §6.7c（广播实测） | 判据照抄 |
+| 「超时 ≠ 未执行」 | `docs/plans/done/dependency-exit.md` §6.7c（广播实测） | 判据照抄 |
 
 ## 8. 出站、配置与 GM 接线（2026-11-24 落地）
 

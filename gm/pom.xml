@@ -86,6 +86,8 @@
           这里同步覆盖，避免 Boot 模块把 gRPC 压回 1.84.1 形成同仓双版本。
         -->
         <grpc-java.version>1.86.0</grpc-java.version>
+        <!-- Spring Boot 4.2.1 BOM 不管理 Disruptor；Log4j2 2.26.1 兼容范围 [3.4,5)，用于异步日志环队列。 -->
+        <disruptor.version>4.0.0</disruptor.version>
     </properties>
 
     <dependencyManagement>
@@ -138,6 +140,25 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-web</artifactId>
+            <exclusions>
+                <exclusion>
+                    <groupId>org.springframework.boot</groupId>
+                    <artifactId>spring-boot-starter-logging</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
+
+        <!-- 日志实现统一为 Log4j2（Apache-2.0，避免 logback 的 EPL/LGPL 双许可）；
+             其余 starter 也要排除 spring-boot-starter-logging，否则会从别的路径带回来。 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-log4j2</artifactId>
+        </dependency>
+        <!-- AsyncLogger 的 LMAX Disruptor 环队列；没有它无法启用全异步日志。 -->
+        <dependency>
+            <groupId>com.lmax</groupId>
+            <artifactId>disruptor</artifactId>
+            <version>${disruptor.version}</version>
         </dependency>
 
         <!-- spring-core 的 pom 依赖 commons-logging（JCL）。本模块同时有 jcl-over-slf4j
@@ -161,6 +182,12 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-actuator</artifactId>
+            <exclusions>
+                <exclusion>
+                    <groupId>org.springframework.boot</groupId>
+                    <artifactId>spring-boot-starter-logging</artifactId>
+                </exclusion>
+            </exclusions>
         </dependency>
 
         <!-- 认证与授权：管理端不能自己拼一套会话/口令校验。
@@ -169,6 +196,12 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-security</artifactId>
+            <exclusions>
+                <exclusion>
+                    <groupId>org.springframework.boot</groupId>
+                    <artifactId>spring-boot-starter-logging</artifactId>
+                </exclusion>
+            </exclusions>
         </dependency>
 
         <!-- 数据访问层（JDBC 薄封装 + 连接池装配）。GM 只用它连**自己的**管理库
@@ -236,6 +269,11 @@
             <artifactId>spring-boot-starter-test</artifactId>
             <scope>test</scope>
             <exclusions>
+                <!-- 测试类路径同样只保留 Log4j2，避免两个 SLF4J 绑定并存。 -->
+                <exclusion>
+                    <groupId>org.springframework.boot</groupId>
+                    <artifactId>spring-boot-starter-logging</artifactId>
+                </exclusion>
                 <!-- jsonassert 默认带 2013 年的 android-json 快照（无新版本，持续被扫描器标漏洞）；
                      本模块运行期已经经 jedis 8.0.2 带了维护中的 org.json:json 20260719，
                      排除后 JSONAssert 直接使用它。 -->
@@ -306,6 +344,9 @@
                                         <include>NOTICE</include>
                                         <include>THIRD-PARTY-LICENSES.md</include>
                                         <include>COMMERCIAL-LICENSE.md</include>
+                                        <include>EPL-2.0.txt</include>
+                                        <include>LGPL-2.1.txt</include>
+                                        <include>THIRD-PARTY-SOURCES.md</include>
                                     </includes>
                                 </resource>
                             </resources>

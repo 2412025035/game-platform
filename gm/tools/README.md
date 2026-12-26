@@ -11,7 +11,8 @@ gm-deploy/
   conf/application.yml.example  配置模板（手工维护时的参考）
   web/                          前端静态站点（index.html + assets/ + config.js）
   nginx/gm.conf.example         同源站点样例
-  LICENSE / NOTICE / THIRD-PARTY-LICENSES.md / COMMERCIAL-LICENSE.md
+  LICENSE / NOTICE / THIRD-PARTY-LICENSES.md / COMMERCIAL-LICENSE.md / EPL-2.0.txt
+  LGPL-2.1.txt / THIRD-PARTY-SOURCES.md / third-party-sources/
 ```
 
 ## 直接运行（两步）

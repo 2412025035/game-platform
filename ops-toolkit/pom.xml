@@ -145,6 +145,12 @@
             <artifactId>log4j-slf4j2-impl</artifactId>
             <scope>runtime</scope>
         </dependency>
+        <!-- 全异步日志：log4j2.component.properties 选 AsyncLoggerContextSelector，需 Disruptor 环队列。 -->
+        <dependency>
+            <groupId>com.lmax</groupId>
+            <artifactId>disruptor</artifactId>
+            <scope>runtime</scope>
+        </dependency>
 
         <!-- 用例依赖显式钉版本（4.12，没有 assertThrows），不要靠传递依赖决定版本。 -->
         <dependency>

@@ -120,7 +120,7 @@
   - 同步更新「当前指标后端」的描述与边界。
 - `mainserver/docs/own-engine-deployment.md`
   - 增加配置项、示例、端口规划、安全注意事项、Prometheus scrape 示例与「如何确认指标在涨」。
-- `docs/plans/todo/dependency-exit.md`
+- `docs/plans/done/dependency-exit.md`
   - 更新 §6.8「仍未做：没有任何指标后端」的过期结论，登记本次出口与证据（完成后）。
 - `docs/history/plan-status.md`
   - 按工作区规则刷新顶部「最后核对」日期；若本任务已有对应规划行则更新状态与验收证据；本计划作为新规划文档登记到「一、规划与设计文档」。

@@ -23,7 +23,7 @@
 | 6 | 战区策略工厂 | **不支持（已删除）**：旧骨架登记 0 个 tag、恒不生效，2026-12-01 整体删除；新战区由 `warzone` + `server-rpc` 模块承载 | 见 §2.3 | 原 `zone/MyWarZoneStrategyFactory`（已删） |
 | 7 | `InitRobot` 管理命令 | **不支持**：命令保留，回 `UNSUPPORTED` 并指名缺机器人系统 | `AdminHandler_InitRobotTest`：真调 `handleEvent`，截获应答断言返回码/次数/说明 | `admin/AdminHandler_InitRobot` |
 | 8 | 业务包边界 | **守卫加强**：普通/静态/通配 import、全限定名、包声明、反射字符串 | `MigrationBoundaryTest`：源码扫描 + 守卫自检用例 | `MigrationBoundaryTest` |
-| 9 | 外部依赖（外部引擎 / `pjc5-misc` / `userjob` …） | **已全部退出**（2026-11-17/19；见 `docs/plans/todo/dependency-exit.md`） | `MigrationBoundaryTest` + `dependency:tree` | `docs/external-dependencies.md` |
+| 9 | 外部依赖（外部引擎 / `pjc5-misc` / `userjob` …） | **已全部退出**（2026-11-17/19；见 `docs/plans/done/dependency-exit.md`） | `MigrationBoundaryTest` + `dependency:tree` | `docs/external-dependencies.md` |
 | 10 | 战区「配了但没有策略」 | **不再核对**：旧骨架已删除，见 §2.3 | 无断言（能力已迁出本模块） | 原 `zone/WarZoneStrategyCoverage` + `ZoneManager#warnUncoveredWarZoneStrategies`（已删） |
 | 11 | 小号判定 `UserMarkHandler.isAssistAccount` | **保持原版的空实现**（`return false;`）：原版就是空实现，不是迁移丢失；声称能做这件事的 `UserMarkConfig*` 整条链是死代码，已删 | 无断言（行为就是常量 `false`）；说明见 §2.5 | `user/UserMarkHandler` |
 | 12 | 防沉迷开关 `UserService.isEnableAntiAddiction` | **保持原版**（`return false;` + 整段注释）：默认不开启是产品决定 | 无断言；说明见 §2.5 | `user/UserService` |

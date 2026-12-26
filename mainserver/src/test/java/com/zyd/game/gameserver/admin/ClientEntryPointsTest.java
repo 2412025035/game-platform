@@ -50,7 +50,7 @@ public class ClientEntryPointsTest {
      * GM 命令：与 {@code AdminCommandDispatcher#buildTable()} 的 16 条一一对应。
      *
      * <p><b>2026-11-18 移除 3 条</b>：{@code reload} / {@code print_reload}（热更框架，见
-     * {@code docs/plans/todo/dependency-exit.md} 的「热更待重新设计」）、{@code destruct_control}
+     * {@code docs/plans/done/dependency-exit.md} 的「热更待重新设计」）、{@code destruct_control}
      * （自毁倒计时，全仓零回调注册 = 触发后什么也不做）。
      * <p><b>2026-11-19 新增 1 条</b>：{@code reload_config} —— 只重读两张配置表，
      * 不恢复旧 {@code reload} 的「重载所有注册对象」语义（那套注册表已随 {@code kureload} 删除）。
