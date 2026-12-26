@@ -41,7 +41,9 @@ public final class RedisManager {
 
     private final Map<String, RedisNode> nodes = new ConcurrentHashMap<>();
 
-    /** 串行化 {@link #init} 与 {@link #shutdown}，避免初始化建池与关服清表交叉；遵循模块禁用 {@code synchronized} 约定。 */
+    /**
+     * 串行化 {@link #init} 与 {@link #shutdown}，避免初始化建池与关服清表交叉；遵循模块禁用 {@code synchronized} 约定。
+     */
     private final ReentrantLock lifecycleLock = new ReentrantLock();
 
     private RedisManager() {
@@ -49,6 +51,40 @@ public final class RedisManager {
 
     public static RedisManager instance() {
         return INSTANCE;
+    }
+
+    /**
+     * 按规格建一个<b>单实例</b>连接池。
+     *
+     * <p><b>为什么用 {@link JedisPool} + {@link DefaultJedisClientConfig}</b>：
+     * 2.7.2 时代 {@code JedisPool} 没有读超时参数，只能用单分片 {@code ShardedJedisPool}
+     * 借 {@code JedisShardInfo} 带上 {@code SoTimeout}；jedis 5.x 把 {@code ShardedJedis*}
+     * 整套删了，而 {@link DefaultJedisClientConfig} 同时提供
+     * {@code connectionTimeoutMillis} 与 {@code socketTimeoutMillis}
+     * —— 于是<b>两个超时都能按配置原样生效</b>，语义与替换前一致：
+     * <ul>
+     *   <li>{@code connectionTimeoutMillis} ← {@link RedisNodeSpec#connectionTimeoutMs()}；</li>
+     *   <li>{@code socketTimeoutMillis} ← {@link RedisNodeSpec#soTimeoutMs()}（<b>不是</b>用一个默认 2 秒顶上）。</li>
+     * </ul>
+     * 这两条必须显式传：只传一个或不传，jedis 会退回默认值，而默认值与资源库里配的
+     * 4000ms 不同 —— 表现是「Redis 慢一点就从成功变超时」，配置上却看不出差别。
+     *
+     * <p><b>池参数</b>：{@code maxTotal} / {@code maxIdle} / {@code maxWait} / {@code testOnBorrow}
+     * 一一对应 {@link RedisNodeSpec}。{@code commons-pool2 2.13.1} 用
+     * {@link Duration} 表达等待上限（{@code setMaxWaitMillis} 已废弃）。
+     */
+    private static JedisPool createPool(RedisNodeSpec spec) {
+        JedisPoolConfig config = new JedisPoolConfig();
+        config.setMaxTotal(spec.maxTotal());
+        config.setMaxIdle(spec.maxIdle());
+        config.setMaxWait(Duration.ofMillis(spec.maxWaitMillis()));
+        config.setTestOnBorrow(spec.testOnBorrow());
+        DefaultJedisClientConfig clientConfig = DefaultJedisClientConfig.builder()
+                .connectionTimeoutMillis(spec.connectionTimeoutMs())
+                .socketTimeoutMillis(spec.soTimeoutMs())
+                .database(spec.database())
+                .build();
+        return new JedisPool(config, new HostAndPort(spec.host(), spec.port()), clientConfig);
     }
 
     /**
@@ -91,12 +127,16 @@ public final class RedisManager {
         return node;
     }
 
-    /** 已登记的节点别名（诊断用，顺序不保证）。 */
+    /**
+     * 已登记的节点别名（诊断用，顺序不保证）。
+     */
     public List<String> getRedisNameList() {
         return new java.util.ArrayList<>(nodes.keySet());
     }
 
-    /** 关闭全部节点并清空表。<b>幂等</b>。 */
+    /**
+     * 关闭全部节点并清空表。<b>幂等</b>。
+     */
     public void shutdown() {
         lifecycleLock.lock();
         try {
@@ -112,39 +152,5 @@ public final class RedisManager {
         } finally {
             lifecycleLock.unlock();
         }
-    }
-
-    /**
-     * 按规格建一个<b>单实例</b>连接池。
-     *
-     * <p><b>为什么用 {@link JedisPool} + {@link DefaultJedisClientConfig}</b>：
-     * 2.7.2 时代 {@code JedisPool} 没有读超时参数，只能用单分片 {@code ShardedJedisPool}
-     * 借 {@code JedisShardInfo} 带上 {@code SoTimeout}；jedis 5.x 把 {@code ShardedJedis*}
-     * 整套删了，而 {@link DefaultJedisClientConfig} 同时提供
-     * {@code connectionTimeoutMillis} 与 {@code socketTimeoutMillis}
-     * —— 于是<b>两个超时都能按配置原样生效</b>，语义与替换前一致：
-     * <ul>
-     *   <li>{@code connectionTimeoutMillis} ← {@link RedisNodeSpec#connectionTimeoutMs()}；</li>
-     *   <li>{@code socketTimeoutMillis} ← {@link RedisNodeSpec#soTimeoutMs()}（<b>不是</b>用一个默认 2 秒顶上）。</li>
-     * </ul>
-     * 这两条必须显式传：只传一个或不传，jedis 会退回默认值，而默认值与资源库里配的
-     * 4000ms 不同 —— 表现是「Redis 慢一点就从成功变超时」，配置上却看不出差别。
-     *
-     * <p><b>池参数</b>：{@code maxTotal} / {@code maxIdle} / {@code maxWait} / {@code testOnBorrow}
-     * 一一对应 {@link RedisNodeSpec}。{@code commons-pool2 2.13.1} 用
-     * {@link Duration} 表达等待上限（{@code setMaxWaitMillis} 已废弃）。
-     */
-    private static JedisPool createPool(RedisNodeSpec spec) {
-        JedisPoolConfig config = new JedisPoolConfig();
-        config.setMaxTotal(spec.maxTotal());
-        config.setMaxIdle(spec.maxIdle());
-        config.setMaxWait(Duration.ofMillis(spec.maxWaitMillis()));
-        config.setTestOnBorrow(spec.testOnBorrow());
-        DefaultJedisClientConfig clientConfig = DefaultJedisClientConfig.builder()
-                .connectionTimeoutMillis(spec.connectionTimeoutMs())
-                .socketTimeoutMillis(spec.soTimeoutMs())
-                .database(spec.database())
-                .build();
-        return new JedisPool(config, new HostAndPort(spec.host(), spec.port()), clientConfig);
     }
 }

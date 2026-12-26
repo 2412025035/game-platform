@@ -46,7 +46,9 @@ public final class RedisNodeSpec {
         this.soTimeoutMs = soTimeoutMs;
     }
 
-    /** 节点别名，形如 {@code session_redis1}（前缀即「用途」）。 */
+    /**
+     * 节点别名，形如 {@code session_redis1}（前缀即「用途」）。
+     */
     public String name() {
         return name;
     }
@@ -87,7 +89,9 @@ public final class RedisNodeSpec {
         return soTimeoutMs;
     }
 
-    /** 诊断用：{@code node=xxx host:port}，<b>不含口令</b>（Redis 配置里本来也没有口令字段）。 */
+    /**
+     * 诊断用：{@code node=xxx host:port}，<b>不含口令</b>（Redis 配置里本来也没有口令字段）。
+     */
     @Override
     public String toString() {
         return "RedisNodeSpec[" + name + " " + host + ":" + port + "/" + database

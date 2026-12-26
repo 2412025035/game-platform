@@ -74,6 +74,107 @@ public class ResourceZoneLoader {
         this.jdbc = new Jdbc(dataSource);
     }
 
+    private static RegisterRow mapRegister(ResultSet rs) throws SQLException {
+        return new RegisterRow(rs.getInt(1), rs.getInt(2) > 0, rs.getInt(3), rs.getLong(4));
+    }
+
+    /**
+     * 目录版本 = 内容哈希（内容不变 → 版本不变），只用于校验与排错。
+     */
+    private static long contentVersion(List<ZoneDefinition> zones, List<ZoneUnitDefinition> resources) {
+        StringBuilder text = new StringBuilder(256);
+        for (ZoneDefinition zone : zones) {
+            text.append(zone.zoneId()).append('|').append(zone.resourceId()).append('|')
+                    .append(zone.openTimeMs()).append('|').append(zone.status().name()).append('\n');
+        }
+        for (ZoneUnitDefinition resource : resources) {
+            text.append('r').append(resource.resourceId()).append('|')
+                    .append(resource.zoneIds()).append('\n');
+        }
+        long hash = 1125899906842597L;
+        for (int i = 0; i < text.length(); i++) {
+            hash = 31 * hash + text.charAt(i);
+        }
+        long value = hash & Long.MAX_VALUE;
+        return value == 0L ? 1L : value;
+    }
+
+    private static ZoneStatus statusOf(boolean isUsing, Long runStartMs, Long runEndMs, long nowMs) {
+        if (!isUsing) {
+            return ZoneStatus.CLOSED;
+        }
+        if (runStartMs != null && nowMs < runStartMs.longValue()) {
+            return ZoneStatus.CLOSED;
+        }
+        if (runEndMs != null && nowMs >= runEndMs.longValue()) {
+            return ZoneStatus.CLOSED;
+        }
+        return ZoneStatus.OPEN;
+    }
+
+    private static LoginProperties.Zone toZone(ZoneDefinition zone, String hostPort, String peer,
+                                               String tag) {
+        String address = trimToEmpty(hostPort);
+        boolean open = zone.status() == ZoneStatus.OPEN && !address.isBlank();
+        return new LoginProperties.Zone(zone.zoneId(), zone.resourceId(), zone.name(),
+                address, open, trimToEmpty(peer), trimToEmpty(tag));
+    }
+
+    private static String trimToEmpty(String value) {
+        return value == null ? "" : value.trim();
+    }
+
+    private static ZoneRow mapZone(ResultSet rs) throws SQLException {
+        return new ZoneRow(
+                rs.getInt("ZoneId"),
+                rs.getString("Name"),
+                rs.getInt("ZoneUnitId"),
+                millisOrZero(rs.getTimestamp("OpenDateTime")),
+                rs.getInt("IsUsing") > 0,
+                millisOrNull(rs.getTimestamp("RunStartDateTime")),
+                millisOrNull(rs.getTimestamp("RunEndDateTime")),
+                rs.getString("Tags"));
+    }
+
+    private static ResourceRow mapResource(ResultSet rs) throws SQLException {
+        return new ResourceRow(rs.getInt("ZoneUnitId"), rs.getInt("NodeId"));
+    }
+
+    private static NodeRow mapNode(ResultSet rs) throws SQLException {
+        return new NodeRow(rs.getInt("NodeId"), rs.getString("TcpHostPort"), rs.getString("PeerHostPort"));
+    }
+
+    private static MergeRouteIndex.Merge mapMerge(ResultSet rs) throws SQLException {
+        return new MergeRouteIndex.Merge(splitIds(rs.getString("FromZoneRIds")), rs.getInt("ToZoneRId"),
+                splitIds(rs.getString("FromZoneIds")));
+    }
+
+    /**
+     * 与 mainserver 的合服记录解析一致：空项和脏数字跳过，不让一条脏记录拖垮整个目录。
+     */
+    private static List<Integer> splitIds(String text) {
+        if (text == null || text.isBlank()) {
+            return List.of();
+        }
+        List<Integer> result = new ArrayList<>();
+        for (String part : text.split(",")) {
+            try {
+                result.add(Integer.valueOf(part.trim()));
+            } catch (NumberFormatException ignored) {
+                // 与 ZoneLoader#splitToIntList 相同：跳过非法项。
+            }
+        }
+        return List.copyOf(result);
+    }
+
+    private static long millisOrZero(java.sql.Timestamp timestamp) {
+        return timestamp == null ? 0L : timestamp.getTime();
+    }
+
+    private static Long millisOrNull(java.sql.Timestamp timestamp) {
+        return timestamp == null ? null : Long.valueOf(timestamp.getTime());
+    }
+
     /**
      * 读一次资源库，校验目录不变量并转成网关的区服定义。
      *
@@ -85,11 +186,9 @@ public class ResourceZoneLoader {
         return loadSnapshot(nowMs).zones();
     }
 
-    private static RegisterRow mapRegister(ResultSet rs) throws SQLException {
-        return new RegisterRow(rs.getInt(1), rs.getInt(2) > 0, rs.getInt(3), rs.getLong(4));
-    }
-
-    /** 同时读取节点互调地址与合服记录；路由和展示列表共用同一次目录内容。 */
+    /**
+     * 同时读取节点互调地址与合服记录；路由和展示列表共用同一次目录内容。
+     */
     public LoadedZones loadSnapshot(long nowMs) {
         List<ZoneRow> zoneRows = jdbc.query(SQL_ZONES, ResourceZoneLoader::mapZone);
         if (zoneRows.isEmpty()) {
@@ -158,70 +257,6 @@ public class ResourceZoneLoader {
         }
     }
 
-    /** 目录版本 = 内容哈希（内容不变 → 版本不变），只用于校验与排错。 */
-    private static long contentVersion(List<ZoneDefinition> zones, List<ZoneUnitDefinition> resources) {
-        StringBuilder text = new StringBuilder(256);
-        for (ZoneDefinition zone : zones) {
-            text.append(zone.zoneId()).append('|').append(zone.resourceId()).append('|')
-                    .append(zone.openTimeMs()).append('|').append(zone.status().name()).append('\n');
-        }
-        for (ZoneUnitDefinition resource : resources) {
-            text.append('r').append(resource.resourceId()).append('|')
-                    .append(resource.zoneIds()).append('\n');
-        }
-        long hash = 1125899906842597L;
-        for (int i = 0; i < text.length(); i++) {
-            hash = 31 * hash + text.charAt(i);
-        }
-        long value = hash & Long.MAX_VALUE;
-        return value == 0L ? 1L : value;
-    }
-
-    private static ZoneStatus statusOf(boolean isUsing, Long runStartMs, Long runEndMs, long nowMs) {
-        if (!isUsing) {
-            return ZoneStatus.CLOSED;
-        }
-        if (runStartMs != null && nowMs < runStartMs.longValue()) {
-            return ZoneStatus.CLOSED;
-        }
-        if (runEndMs != null && nowMs >= runEndMs.longValue()) {
-            return ZoneStatus.CLOSED;
-        }
-        return ZoneStatus.OPEN;
-    }
-
-    private static LoginProperties.Zone toZone(ZoneDefinition zone, String hostPort, String peer,
-                                               String tag) {
-        String address = trimToEmpty(hostPort);
-        boolean open = zone.status() == ZoneStatus.OPEN && !address.isBlank();
-        return new LoginProperties.Zone(zone.zoneId(), zone.resourceId(), zone.name(),
-                address, open, trimToEmpty(peer), trimToEmpty(tag));
-    }
-
-    private static String trimToEmpty(String value) {
-        return value == null ? "" : value.trim();
-    }
-
-    private static ZoneRow mapZone(ResultSet rs) throws SQLException {
-        return new ZoneRow(
-                rs.getInt("ZoneId"),
-                rs.getString("Name"),
-                rs.getInt("ZoneUnitId"),
-                millisOrZero(rs.getTimestamp("OpenDateTime")),
-                rs.getInt("IsUsing") > 0,
-                millisOrNull(rs.getTimestamp("RunStartDateTime")),
-                millisOrNull(rs.getTimestamp("RunEndDateTime")),
-                rs.getString("Tags"));
-    }
-
-    private static ResourceRow mapResource(ResultSet rs) throws SQLException {
-        return new ResourceRow(rs.getInt("ZoneUnitId"), rs.getInt("NodeId"));
-    }
-
-    private static NodeRow mapNode(ResultSet rs) throws SQLException {
-        return new NodeRow(rs.getInt("NodeId"), rs.getString("TcpHostPort"), rs.getString("PeerHostPort"));
-    }
-
     /**
      * 读满员区服快照。只读、失败降级为空集并 WARN（旧库/瞬时故障不得让目录不可用，
      * 也不得据此误报满员）。
@@ -242,35 +277,6 @@ public class ResourceZoneLoader {
                     e.getClass().getSimpleName());
             return Set.of();
         }
-    }
-
-    private static MergeRouteIndex.Merge mapMerge(ResultSet rs) throws SQLException {
-        return new MergeRouteIndex.Merge(splitIds(rs.getString("FromZoneRIds")), rs.getInt("ToZoneRId"),
-                splitIds(rs.getString("FromZoneIds")));
-    }
-
-    /** 与 mainserver 的合服记录解析一致：空项和脏数字跳过，不让一条脏记录拖垮整个目录。 */
-    private static List<Integer> splitIds(String text) {
-        if (text == null || text.isBlank()) {
-            return List.of();
-        }
-        List<Integer> result = new ArrayList<>();
-        for (String part : text.split(",")) {
-            try {
-                result.add(Integer.valueOf(part.trim()));
-            } catch (NumberFormatException ignored) {
-                // 与 ZoneLoader#splitToIntList 相同：跳过非法项。
-            }
-        }
-        return List.copyOf(result);
-    }
-
-    private static long millisOrZero(java.sql.Timestamp timestamp) {
-        return timestamp == null ? 0L : timestamp.getTime();
-    }
-
-    private static Long millisOrNull(java.sql.Timestamp timestamp) {
-        return timestamp == null ? null : Long.valueOf(timestamp.getTime());
     }
 
     private record ZoneRow(int zoneId, String name, int resourceId, long openTimeMs, boolean isUsing,

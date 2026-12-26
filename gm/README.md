@@ -1,8 +1,8 @@
 # gm（后端）
 
 GM 管理端**后端**。独立进程、纯 API，Spring Boot 4.2 + JDK 25。
-页面是同级的独立模块 [`gm-web`](../gm-web/README.md)（静态托管 / nginx），
-**前后端分离部署**：本进程不再托管 `/` 与 `/assets/**`。
+页面是同级的独立模块 [`gm-web`](../gm-web/README.md)（静态托管 / nginx）， **前后端分离部署**：本进程不再托管 `/` 与
+`/assets/**`。
 
 ## 定位
 
@@ -27,10 +27,10 @@ GM 管理端**后端**。独立进程、纯 API，Spring Boot 4.2 + JDK 25。
 页面与接口的发布节奏不同：改一个按钮不该重启管理进程，换一套接口也不该重新发前端。
 拆开后两边各自是独立部署件：
 
-| 模块 | 部署件 | 内容 |
-|---|---|---|
-| `gm`（本模块） | `gm-1.0.0.jar`（Boot fat jar） | `/api/**` + `/actuator/health` |
-| `gm-web` | `gm-web-1.0.0.jar` / `frontend/dist/`（静态站点） | 页面、登录表单、运行时配置 `config.js` |
+| 模块           | 部署件                                            | 内容                                   |
+|----------------|---------------------------------------------------|----------------------------------------|
+| `gm`（本模块） | `gm-1.0.0.jar`（Boot fat jar）                    | `/api/**` + `/actuator/health`         |
+| `gm-web`       | `gm-web-1.0.0.jar` / `frontend/dist/`（静态站点） | 页面、登录表单、运行时配置 `config.js` |
 
 代价：跨域从「浏览器同源自动带凭据」变成「前端登录后靠会话 cookie、后端显式放行来源」，
 见下面的「跨域」一节。
@@ -50,8 +50,8 @@ GM 管理端**后端**。独立进程、纯 API，Spring Boot 4.2 + JDK 25。
   含被拒绝的请求；开了审计却没配库就**拒绝启动**，运行期写库失败只 WARN 不影响响应；
 - **审计查询**：`GET /api/gm/audit?operator=&outcome=&fromMs=&toMs=&limit=&offset=`
   （只读、有边界：默认最近 24 小时、`limit` 上限 200、跨度上限 31 天）；
-- **用户物品快照**：`GET /api/gm/users/{userId}/items` —— 经 `user.item.snapshot` 问
-  **用户所有者**（游戏服），GM 不连玩家库；拿不到时回 503 + 原因码，**绝不回空列表**；
+- **用户物品快照**：`GET /api/gm/users/{userId}/items` —— 经 `user.item.snapshot` 问 **用户所有者**（游戏服），GM
+  不连玩家库；拿不到时回 503 + 原因码，**绝不回空列表**；
 - **物品发放（2026-12-21）**：`POST /api/gm/item-commands/preview` 向用户所有者取真实预览并保存
   5 分钟有效的待确认草稿；`POST /api/gm/item-commands/{commandId}/confirm` 回传预览摘要后同步执行。
   旧的 `POST /api/gm/item-commands` 固定返回 `PREVIEW_REQUIRED`；`GET .../{commandId}` 查结果、
@@ -65,12 +65,12 @@ GM 管理端**后端**。独立进程、纯 API，Spring Boot 4.2 + JDK 25。
   覆盖那条只写 `platform_config`.`config_override`，写要过 `gm.params.hotfix-keys`
   白名单（不在里面回 403 并说明「该键由导出管，需发版」）；**覆盖长期生效、没有到期时刻**
   （2026-12-10 删掉 `ExpireAtMs`），要恢复 base 只能显式撤销，列表会显示「写入时刻 · 已生效多久」；
-  撤销不删行。**默认关闭**（`gm.params.enabled=false`），关着时接口不存在（404）。
-  **一键发布**（`POST /api/gm/config-params/publish`，`GM_OPERATOR`，默认关闭）：
+  撤销不删行。**默认关闭**（`gm.params.enabled=false`），关着时接口不存在（404）。 **一键发布**（
+  `POST /api/gm/config-params/publish`，`GM_OPERATOR`，默认关闭）：
   读一份 `params.jsonl`（上传 `file`，或 `path` 读 GM 主机上已有的文件，只允许
   `gm.params.publish.allowed-roots` 之内的路径），**整表替换** base：写变化行 + 删掉文件里没有的旧键 +
-  一条 `config_param_publish` 记录，然后逐台调对端 `reload.config`（`params=true`）让游戏服立刻重读。
-  **默认 dry-run**（先看差量与被覆盖遮蔽的键）；`dryRun=false` 才写。`force=true` 表示
+  一条 `config_param_publish` 记录，然后逐台调对端 `reload.config`（`params=true`）让游戏服立刻重读。 **默认 dry-run**
+  （先看差量与被覆盖遮蔽的键）；`dryRun=false` 才写。`force=true` 表示
   「即使没有变化也通知」（补通知：参数已是最新、但有台服漏收通知时用，不写库）。
   `prune=true`（默认）= 整表替换（文件里没有的键删掉）；**只传单表时传 `prune=false`**，否则会删掉其它表的键。
   两个开关必须同时打开（`gm.params.publish.enabled` + `gm.params.enabled`），
@@ -95,8 +95,8 @@ GM 管理端**后端**。独立进程、纯 API，Spring Boot 4.2 + JDK 25。
   `gm.config-tables.apply.peers`（`host:port` 逗号分隔，空 = 只切库不通知），
   共用口令 `gm.config-tables.apply.token`，单台超时 `gm.config-tables.apply.deadline-ms`（默认 2000，必须为正）。
   **默认关闭**（`gm.config-tables.enabled=false`），关着时接口 404；
-  配了 `gm.config-tables.jdbc.url` 却不配 `gm.config-tables.env` 会**拒绝启动**（不猜环境）；
-  **热更边界（2026-12-10 明确，随应答 `scopeNote` 一起回给页面）**：
+  配了 `gm.config-tables.jdbc.url` 却不配 `gm.config-tables.env` 会**拒绝启动**（不猜环境）； **热更边界（2026-12-10 明确，随应答
+  `scopeNote` 一起回给页面）**：
   只替换**清单里列出的表**（当前 `currency` / `stuff`），其余策划配置还没纳入内容表产物，
   改它们仍要发版；而且只对**按库加载内容表**的进程生效（`configSource=db`，默认），
   `configSource=file` 的进程会回 `UNSUPPORTED_TABLES`，`apply` 的逐台结论里会附带
@@ -105,8 +105,8 @@ GM 管理端**后端**。独立进程、纯 API，Spring Boot 4.2 + JDK 25。
   `<表名>.json`）。**文件名就是物理表名**（导出侧保证英文同名），一个活动可以有多张表、列数不同。
   逐表整表替换（一表一事务：`DELETE` + 批量 `INSERT`；`[]` = 清空该表），写入前做三重校验
   （表在 `gm.table-reload.tables` 白名单里、文件列都在目标表里存在、表的必填列都在文件里），
-  任何一张表不过就**整体拒绝**；执行阶段逐表给 `ok/failed`，已提交的表不回滚。
-  **默认 dry-run**（先看每张表将写几行、删几行）。配置：`gm.table-reload.enabled`（默认 false）、
+  任何一张表不过就**整体拒绝**；执行阶段逐表给 `ok/failed`，已提交的表不回滚。 **默认 dry-run**（先看每张表将写几行、删几行）。配置：
+  `gm.table-reload.enabled`（默认 false）、
   `.jdbc.*`（目标库）、`.tables`（白名单，**空 = 一个都不许刷**）、`.max-bytes`；
   记录写 `platform_config.table_reload_log`（用 `gm.params.jdbc` 的连接池，所以两个开关必须同开）。
   边界与失败语义见 `gm/README.md` 与本包的 `package-info`；
@@ -128,19 +128,17 @@ GM 管理端**后端**。独立进程、纯 API，Spring Boot 4.2 + JDK 25。
     广播 ZONE/UNIT 需要 `gm.mail.resource-jdbc.*`（未配时可从 platform_gm URL 推导 resource）。
   - 普通邮件 `MailId` 由 `user_mail_seq` 持久发号；广播在玩家协议中为 `-broadcastId`。
     领取仍由游戏服 `MailboxService` 走 `grant → flushOwner → claim`，不直接改库存。
-  三类邮件：`SYSTEM`（公告，不可撤回、允许无附件）/ `ACTIVITY`（默认 7 天）/
-  `COMPENSATION`（默认 30 天）；**撤回只允许 `PENDING`**（已投递的邮件**不撤回**：
-  玩家可能已经看到；也**不提供**删除已投递邮件的接口 —— 删除不可逆，风险远大于收益，
-  真要清就用运维 SQL）；
-  **每人邮箱上限由投递器在目标分片上判**（默认 500 封，`--mailbox-limit`）：超了不是拒收，
-  而是投递成功后**按发送时间最早删「附件已领取 / 无附件」的邮件**；未领取的附件邮件一封都不删，
-  全是这类时超过上限也照旧保存。在 GM 侧按 outbox 计数是错的 —— 玩家领完之后 outbox 仍非空；
-  附件受 `gm.security.operators[*].scope` 白名单约束（与直发同一份规则）。
-  **默认关闭**（`gm.mail.enabled=false`），关着时接口不存在（404）；
-  开启后缺 `gm.mail.jdbc.url` 拒绝启动。
-  **历史 outbox 的身份是 `OutboxId`**（`gm.mail.node-id` + 应用侧生成，
-  **同一环境内每个进程必须不同**）；广播 id 也由该生成器产生。玩家分片普通 `MailId`
-  由 `user_mail_seq` 分配，不再使用 `MAX+1`；
+    三类邮件：`SYSTEM`（公告，不可撤回、允许无附件）/ `ACTIVITY`（默认 7 天）/
+    `COMPENSATION`（默认 30 天）；**撤回只允许 `PENDING`**（已投递的邮件**不撤回**：
+    玩家可能已经看到；也**不提供**删除已投递邮件的接口 —— 删除不可逆，风险远大于收益，
+    真要清就用运维 SQL）； **每人邮箱上限由投递器在目标分片上判**（默认 500 封，`--mailbox-limit`）：超了不是拒收，
+    而是投递成功后**按发送时间最早删「附件已领取 / 无附件」的邮件**；未领取的附件邮件一封都不删，
+    全是这类时超过上限也照旧保存。在 GM 侧按 outbox 计数是错的 —— 玩家领完之后 outbox 仍非空；
+    附件受 `gm.security.operators[*].scope` 白名单约束（与直发同一份规则）。 **默认关闭**（`gm.mail.enabled=false`
+    ），关着时接口不存在（404）；
+    开启后缺 `gm.mail.jdbc.url` 拒绝启动。 **历史 outbox 的身份是 `OutboxId`**（`gm.mail.node-id` + 应用侧生成，
+    **同一环境内每个进程必须不同**）；广播 id 也由该生成器产生。玩家分片普通 `MailId`
+    由 `user_mail_seq` 分配，不再使用 `MAX+1`；
 - **口令摘要生成工具** `com.zyd.game.gm.tools.GmPasswordHash`；
 - **跨域（2026-11-30）**：`gm.security.cors.allowed-origins` 显式列出前端来源
   （默认空 = 只接受同源 / 反向代理）；预检放行、允许 `Content-Type` 与 `X-XSRF-TOKEN` 头与凭据。
@@ -148,8 +146,8 @@ GM 管理端**后端**。独立进程、纯 API，Spring Boot 4.2 + JDK 25。
 - **后端用例 286 条（2026-12-14，其中 28 条需要真库的按条件跳过）**：审计写入 11 + 查询参数 7 +
   控制器 6 + 真库审计 4（跳过）+ HTTP/认证/跨域面 24 + 操作员表拒绝路径 9 + 摘要工具 2 +
   版本对齐守卫 1 + 物品查询 4 + 发放命令 6 + 意图文本 5 + 受理状态机 12 + 发放接口 7 +
-  真库命令表 7（跳过）+ 运营参数 18 + 邮件 8 + **部署包守卫 8** + **部署工具 11**。
-  **前端产物守卫 4 条在 `gm-web`**（源码与 `dist/` 的一致性、`config.js` 是否随产物发布）。
+  真库命令表 7（跳过）+ 运营参数 18 + 邮件 8 + **部署包守卫 8** + **部署工具 11**。 **前端产物守卫 4 条在 `gm-web`**（源码与
+  `dist/` 的一致性、`config.js` 是否随产物发布）。
 
 **改界面时**（前端在 `gm-web`，产物已提交，构建链不在 Maven 生命周期里）：
 
@@ -268,10 +266,10 @@ bin\gm.bat
 
 前端是独立部署件（`gm-web`），有两种接法，**优先第一种**：
 
-| 接法 | 前端 `config.js` | 后端 `GM_CORS_ALLOWED_ORIGINS` | 说明 |
-|---|---|---|---|
-| **同源（推荐）** | 留空 | 留空 | nginx 同一个站点：`/` 与 `/assets/**` 指向前端目录，`/api` 与 `/actuator` 反代到 `127.0.0.1:17000`。不需要跨域，也不需要放宽 CORS |
-| 跨域 | 后端完整来源，例如 `http://gm-api.example.com` | 前端的完整来源，例如 `https://gm.example.com` | 必须两边都配：只配一边的表现是「预检没有 ACAO 头」或「403 Invalid CORS request」 |
+| 接法             | 前端 `config.js`                               | 后端 `GM_CORS_ALLOWED_ORIGINS`                | 说明                                                                                                                              |
+|------------------|------------------------------------------------|-----------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------|
+| **同源（推荐）** | 留空                                           | 留空                                          | nginx 同一个站点：`/` 与 `/assets/**` 指向前端目录，`/api` 与 `/actuator` 反代到 `127.0.0.1:17000`。不需要跨域，也不需要放宽 CORS |
+| 跨域             | 后端完整来源，例如 `http://gm-api.example.com` | 前端的完整来源，例如 `https://gm.example.com` | 必须两边都配：只配一边的表现是「预检没有 ACAO 头」或「403 Invalid CORS request」                                                  |
 
 跨域时浏览器会先发预检（前端写请求带 `Content-Type` 与 `X-XSRF-TOKEN` 头，都是非简单头）。
 后端只放行配置里列出的来源，**默认一个都不放行** —— 管理端不放宽边界是默认姿态。
@@ -298,32 +296,32 @@ server {
 
 ## 配置键
 
-| 键 | 默认 | 说明 |
-|---|---|---|
-| `GM_BIND_ADDRESS` | `127.0.0.1` | 监听地址。**默认只监听回环**：管理端直接对外等于把后门挂在公网 |
-| `GM_PORT` | `17000` | 监听端口 |
-| `GM_CORS_ALLOWED_ORIGINS` | 空（**不放行任何跨域**） | 允许跨域访问的前端来源，逗号分隔，写完整来源（协议 + 主机 + 端口，不含路径），**不能写 `*`**（带凭据的跨域请求不接受通配）。留空 = 只接受同源 / 反向代理 |
-| `gm.security.operators` | **无默认** | 操作员表；**缺这项进程拒绝启动**（fail-closed） |
-| `gm.security.operators[*].username` | — | 登录名，不允许重复 |
-| `gm.security.operators[*].password` | — | 只接受 `{bcrypt}$2a$...` 摘要；明文与 `{noop}` 都会被拒 |
-| `gm.security.operators[*].roles` | — | 角色名，**不写 `ROLE_` 前缀**（框架会自动补）。`GM_VIEWER` = 只读查询；`GM_OPERATOR` = 可预览、确认、重试物品命令。只读角色**不能**写入 |
-| `GM_AUDIT_ENABLED` | `true` | 是否记审计。关掉等于放弃追责能力，启动日志会留一条 WARN |
-| `GM_AUDIT_DB_URL` | **无默认** | GM 管理库（`platform_gm`）的 JDBC URL；`enabled=true` 时缺它就**拒绝启动** |
-| `GM_AUDIT_DB_USER` / `GM_AUDIT_DB_PASSWORD` | — | 库账号。**口令不进仓库**，只用环境变量 |
-| `GM_AUDIT_DB_DRIVER` | 空 | 驱动类名；留空按 URL 自动发现。仓库不声明 GPL 的 MySQL 驱动，由部署方提供 |
-| `GM_ITEM_PEER_HOST` | **无默认** | 游戏服互调地址。不配 = 物品快照/发放预览回 `503 ITEM_PEER_NOT_CONFIGURED`，**不是**空背包或本地假预览 |
-| `GM_ITEM_PEER_PORT` | `0` | 对端互调端口；配了 host 就必须有效，否则启动报错 |
-| `GM_ITEM_PEER_DEADLINE_MS` | `2000` | 单次查询超时；不提供「无限等」 |
-| `GM_ITEM_PEER_TOKEN` | 空 | 出站口令；对端配了 `userCall.token` 时必须一致（否则对端回 `BAD_TOKEN`） |
-| `GM_PARAMS_ENABLED` | `false` | 是否启用运营参数管理。**关着时接口不存在（404）** |
-| `GM_PARAMS_ENV` | **无默认** | 环境名（`config_param.Env`）；启用时必填 |
-| `GM_PARAMS_DB_URL` | **无默认** | `platform_config` 库的 JDBC URL；启用时缺它就**拒绝启动** |
-| `GM_PARAMS_DB_USER` / `GM_PARAMS_DB_PASSWORD` | — | 库账号。**口令不进仓库**，只用环境变量 |
-| `GM_PARAMS_DB_DRIVER` | 空 | 驱动类名；留空按 URL 自动发现 |
-| `GM_PARAMS_HOTFIX_KEYS` | 空（**一个都不许改**） | 允许 GM 热改的键，逗号分隔，形如 `activity.openCost` 或 `item.flushIntervalMs`。空 = 所有写请求 403 |
-| `GM_PARAMS_DEFAULT_EXPIRE_MS` | `86400000`（24 小时） | 请求没给到期时刻时用多久 |
-| `GM_PARAMS_MAX_EXPIRE_MS` | `2592000000`（30 天） | 到期时刻上限。没有上限时「临时」覆盖可以写成 100 年后到期 |
-| `gm.version` | 由 Maven 资源过滤注入 | 构建版本，**不要手改**；它是「这个进程跑的是哪个构建」的唯一来源 |
+| 键                                            | 默认                     | 说明                                                                                                                                                     |
+|-----------------------------------------------|--------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `GM_BIND_ADDRESS`                             | `127.0.0.1`              | 监听地址。**默认只监听回环**：管理端直接对外等于把后门挂在公网                                                                                           |
+| `GM_PORT`                                     | `17000`                  | 监听端口                                                                                                                                                 |
+| `GM_CORS_ALLOWED_ORIGINS`                     | 空（**不放行任何跨域**） | 允许跨域访问的前端来源，逗号分隔，写完整来源（协议 + 主机 + 端口，不含路径），**不能写 `*`**（带凭据的跨域请求不接受通配）。留空 = 只接受同源 / 反向代理 |
+| `gm.security.operators`                       | **无默认**               | 操作员表；**缺这项进程拒绝启动**（fail-closed）                                                                                                          |
+| `gm.security.operators[*].username`           | —                        | 登录名，不允许重复                                                                                                                                       |
+| `gm.security.operators[*].password`           | —                        | 只接受 `{bcrypt}$2a$...` 摘要；明文与 `{noop}` 都会被拒                                                                                                  |
+| `gm.security.operators[*].roles`              | —                        | 角色名，**不写 `ROLE_` 前缀**（框架会自动补）。`GM_VIEWER` = 只读查询；`GM_OPERATOR` = 可预览、确认、重试物品命令。只读角色**不能**写入                  |
+| `GM_AUDIT_ENABLED`                            | `true`                   | 是否记审计。关掉等于放弃追责能力，启动日志会留一条 WARN                                                                                                  |
+| `GM_AUDIT_DB_URL`                             | **无默认**               | GM 管理库（`platform_gm`）的 JDBC URL；`enabled=true` 时缺它就**拒绝启动**                                                                               |
+| `GM_AUDIT_DB_USER` / `GM_AUDIT_DB_PASSWORD`   | —                        | 库账号。**口令不进仓库**，只用环境变量                                                                                                                   |
+| `GM_AUDIT_DB_DRIVER`                          | 空                       | 驱动类名；留空按 URL 自动发现。仓库不声明 GPL 的 MySQL 驱动，由部署方提供                                                                                |
+| `GM_ITEM_PEER_HOST`                           | **无默认**               | 游戏服互调地址。不配 = 物品快照/发放预览回 `503 ITEM_PEER_NOT_CONFIGURED`，**不是**空背包或本地假预览                                                    |
+| `GM_ITEM_PEER_PORT`                           | `0`                      | 对端互调端口；配了 host 就必须有效，否则启动报错                                                                                                         |
+| `GM_ITEM_PEER_DEADLINE_MS`                    | `2000`                   | 单次查询超时；不提供「无限等」                                                                                                                           |
+| `GM_ITEM_PEER_TOKEN`                          | 空                       | 出站口令；对端配了 `userCall.token` 时必须一致（否则对端回 `BAD_TOKEN`）                                                                                 |
+| `GM_PARAMS_ENABLED`                           | `false`                  | 是否启用运营参数管理。**关着时接口不存在（404）**                                                                                                        |
+| `GM_PARAMS_ENV`                               | **无默认**               | 环境名（`config_param.Env`）；启用时必填                                                                                                                 |
+| `GM_PARAMS_DB_URL`                            | **无默认**               | `platform_config` 库的 JDBC URL；启用时缺它就**拒绝启动**                                                                                                |
+| `GM_PARAMS_DB_USER` / `GM_PARAMS_DB_PASSWORD` | —                        | 库账号。**口令不进仓库**，只用环境变量                                                                                                                   |
+| `GM_PARAMS_DB_DRIVER`                         | 空                       | 驱动类名；留空按 URL 自动发现                                                                                                                            |
+| `GM_PARAMS_HOTFIX_KEYS`                       | 空（**一个都不许改**）   | 允许 GM 热改的键，逗号分隔，形如 `activity.openCost` 或 `item.flushIntervalMs`。空 = 所有写请求 403                                                      |
+| `GM_PARAMS_DEFAULT_EXPIRE_MS`                 | `86400000`（24 小时）    | 请求没给到期时刻时用多久                                                                                                                                 |
+| `GM_PARAMS_MAX_EXPIRE_MS`                     | `2592000000`（30 天）    | 到期时刻上限。没有上限时「临时」覆盖可以写成 100 年后到期                                                                                                |
+| `gm.version`                                  | 由 Maven 资源过滤注入    | 构建版本，**不要手改**；它是「这个进程跑的是哪个构建」的唯一来源                                                                                         |
 
 ## 审计
 
@@ -333,10 +331,10 @@ server {
 
 两条方向相反的失败政策（别记混）：
 
-| 场景 | 行为 | 为什么 |
-|---|---|---|
-| 开了审计但没配 `GM_AUDIT_DB_URL` | 拒绝启动 | 「以为在记、其实没记」比不记更危险 |
-| 运行期写库失败 | WARN + 照常响应 | 库挂了的时候更需要能问「我连的是哪个构建」 |
+| 场景                             | 行为            | 为什么                                     |
+|----------------------------------|-----------------|--------------------------------------------|
+| 开了审计但没配 `GM_AUDIT_DB_URL` | 拒绝启动        | 「以为在记、其实没记」比不记更危险         |
+| 运行期写库失败                   | WARN + 照常响应 | 库挂了的时候更需要能问「我连的是哪个构建」 |
 
 审计过滤器在 **CSRF 与认证之前**：放到之后会漏掉口令错误的 401 与被 CSRF 拒绝的 403。
 实测证据与 1:1 注入验证见 `platform-results/2026-11-25_gm03-audit/`。
@@ -358,17 +356,17 @@ curl.exe -u ops:口令 "http://127.0.0.1:17000/api/gm/audit?limit=20"
 curl.exe -u ops:口令 "http://127.0.0.1:17000/api/gm/audit?operator=ops&outcome=forbidden"
 ```
 
-| 参数 | 默认 | 约束 |
-|---|---|---|
-| `operator` | 不过滤 | 空白视为不过滤 |
-| `outcome` | 不过滤 | `OK` / `UNAUTHENTICATED` / `FORBIDDEN` / `CLIENT_ERROR` / `SERVER_ERROR` / `UNKNOWN`，大小写不敏感 |
-| `fromMs` / `toMs` | 最近 24 小时 | 跨度 > 31 天回 **400**（不静默截断） |
-| `limit` | 50 | 夹到 `[1, 200]` |
-| `offset` | 0 | 负数按 0 |
+| 参数              | 默认         | 约束                                                                                               |
+|-------------------|--------------|----------------------------------------------------------------------------------------------------|
+| `operator`        | 不过滤       | 空白视为不过滤                                                                                     |
+| `outcome`         | 不过滤       | `OK` / `UNAUTHENTICATED` / `FORBIDDEN` / `CLIENT_ERROR` / `SERVER_ERROR` / `UNKNOWN`，大小写不敏感 |
+| `fromMs` / `toMs` | 最近 24 小时 | 跨度 > 31 天回 **400**（不静默截断）                                                               |
+| `limit`           | 50           | 夹到 `[1, 200]`                                                                                    |
+| `offset`          | 0            | 负数按 0                                                                                           |
 
 结果按 `Id` 倒序。`hasMore` 的意思是「可能还有」：本页取满 `limit` 即为 true，
-所以最后一页恰好整页时会多一次空翻页 —— 换来不必对只增不改的表做全表 `COUNT(*)`。
-**审计查询自己也会被审计**，但它在响应返回之后才落库，因此不出现在自己的结果里。
+所以最后一页恰好整页时会多一次空翻页 —— 换来不必对只增不改的表做全表 `COUNT(*)`。 **审计查询自己也会被审计**
+，但它在响应返回之后才落库，因此不出现在自己的结果里。
 
 审计关掉（`GM_AUDIT_ENABLED=false`）时本接口**不存在**，访问得到 404 ——
 那表示「这个部署没开审计」，不是接口写错。
@@ -394,12 +392,12 @@ curl.exe -u ops:口令 -X DELETE "http://127.0.0.1:17000/api/gm/config-params/ac
 
 四条规则（都由工具强制，不靠自觉）：
 
-| 规则 | 行为 | 为什么 |
-|---|---|---|
-| 写要过白名单 | 不在 `gm.params.hotfix-keys` → **403** + `HOTFIX_NOT_ALLOWED`，消息里列出允许改的键 | 「哪些参数能热改」是策划的决定；默认放行等于让 GM 能改任何参数 |
-| 撤销不看白名单 | 永远允许 | 撤销只会让参数回到 base，风险是负的；键被移出白名单后禁止撤销，等于让旧覆盖永远生效 |
-| 到期时刻必填（可缺省 24h）且 ≤ 30 天 | 越界 → **400** | 「永不到期」正是这一列要防的事；没有上限时「临时」覆盖可以写成 100 年后到期 |
-| 撤销不删行 | `IsActive=0` | 覆盖表是「谁在什么时候改过什么」的记录，删行等于销毁证据 |
+| 规则                                 | 行为                                                                                | 为什么                                                                              |
+|--------------------------------------|-------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------|
+| 写要过白名单                         | 不在 `gm.params.hotfix-keys` → **403** + `HOTFIX_NOT_ALLOWED`，消息里列出允许改的键 | 「哪些参数能热改」是策划的决定；默认放行等于让 GM 能改任何参数                      |
+| 撤销不看白名单                       | 永远允许                                                                            | 撤销只会让参数回到 base，风险是负的；键被移出白名单后禁止撤销，等于让旧覆盖永远生效 |
+| 到期时刻必填（可缺省 24h）且 ≤ 30 天 | 越界 → **400**                                                                      | 「永不到期」正是这一列要防的事；没有上限时「临时」覆盖可以写成 100 年后到期         |
+| 撤销不删行                           | `IsActive=0`                                                                        | 覆盖表是「谁在什么时候改过什么」的记录，删行等于销毁证据                            |
 
 **失败码**：403 = 不该由 GM 改；400 = 参数非法（值缺失 / 到期越界 / 原因超 255 字符）；
 404 = 撤销时本来就没有生效覆盖（幂等，但要让人知道「没改到」）；
@@ -407,6 +405,7 @@ curl.exe -u ops:口令 -X DELETE "http://127.0.0.1:17000/api/gm/config-params/ac
 
 **实测（2026-11-27，真 fat jar + 真库）**：`dev` 环境有一条 base `activity.openCost=200`，
 白名单只放 `activity.openCost`：
+
 - 无凭据 GET → **401**；带凭据 GET → `effectiveValue=200, overridden=false`；
 - PUT `{"value":"180","reason":"e2e"}` → 返回 `effectiveValue=180, overridden=true, operator=ops`，
   `expireAtMs` = 现在 +24h；
@@ -420,8 +419,8 @@ curl.exe -u ops:口令 -X DELETE "http://127.0.0.1:17000/api/gm/config-params/ac
 原因与代价写在 `pom.xml` 顶部注释里，摘要：
 
 - game-platform 父 pom 钉 `slf4j-api 1.7.36` / `log4j2 2.17.2`，Boot 4.2 要求 slf4j 2.x，
-  两者混搭在**启动期**崩（`NoClassDefFoundError: StatusLogger`），不是编译失败；
-  **2026-12-01 更新**：game-platform 已升到 `slf4j-api 2.0.20` + `log4j2 2.26.1`（与 Boot 4.2 对齐），
+  两者混搭在**启动期**崩（`NoClassDefFoundError: StatusLogger`），不是编译失败； **2026-12-01 更新**：game-platform 已升到
+  `slf4j-api 2.0.20` + `log4j2 2.26.1`（与 Boot 4.2 对齐），
   混搭障碍消失；GM 仍保持 Boot 父 pom（版本治理单一来源 + 回归要重做启动验证），
   见 `pom.xml` 顶部的「2026-12-01 更新」段；
 - 因此 GM 的第三方版本由 Boot 父层治理；GM 里不要再单独钉第三方版本；
@@ -433,10 +432,10 @@ curl.exe -u ops:口令 -X DELETE "http://127.0.0.1:17000/api/gm/config-params/ac
 
 ## 相关文档
 
-| 想知道什么 | 看哪里 |
-|---|---|
-| 前端怎么构建、怎么部署、运行时配置在哪 | [`gm-web/README.md`](../gm-web/README.md) |
-| GM 为什么这样切、与物品系统的边界 | `docs/plans/todo/platform-refactor-plan-13-gm-and-item.md`（原任务书 §13） |
-| 物品系统设计范围、GM 发放与原子性约束 | `docs/plans/done/generic-item-system-2026-11-24.md` |
-| 框架兼容实验的过程与证据 | `platform-results/2026-11-25_springboot-gm-probe/` |
-| GM01 壳的构建与真进程验证 | `platform-results/2026-11-25_gm01-skeleton/` |
+| 想知道什么                             | 看哪里                                                                     |
+|----------------------------------------|----------------------------------------------------------------------------|
+| 前端怎么构建、怎么部署、运行时配置在哪 | [`gm-web/README.md`](../gm-web/README.md)                                  |
+| GM 为什么这样切、与物品系统的边界      | `docs/plans/todo/platform-refactor-plan-13-gm-and-item.md`（原任务书 §13） |
+| 物品系统设计范围、GM 发放与原子性约束  | `docs/plans/done/generic-item-system-2026-11-24.md`                        |
+| 框架兼容实验的过程与证据               | `platform-results/2026-11-25_springboot-gm-probe/`                         |
+| GM01 壳的构建与真进程验证              | `platform-results/2026-11-25_gm01-skeleton/`                               |

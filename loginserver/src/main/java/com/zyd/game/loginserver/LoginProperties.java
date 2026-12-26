@@ -1,12 +1,12 @@
 package com.zyd.game.loginserver;
 
+import org.springframework.boot.context.properties.ConfigurationProperties;
+
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-
-import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
  * 网关配置（{@code login.*}）。
@@ -47,7 +47,9 @@ public record LoginProperties(Session session, Redis redis, List<Zone> zones, Ac
      */
     public static final String DEFAULT_PACKAGE_VERSION = "1.0";
 
-    /** 规范构造器（Spring 绑定用它）。 */
+    /**
+     * 规范构造器（Spring 绑定用它）。
+     */
     @org.springframework.boot.context.properties.bind.ConstructorBinding
     public LoginProperties {
         zones = zones == null ? List.of() : List.copyOf(zones);
@@ -100,6 +102,19 @@ public record LoginProperties(Session session, Redis redis, List<Zone> zones, Ac
                 env.mobile() != null ? env.mobile() : mobile,
                 env.canary() != null ? env.canary() : canary,
                 packageState, risk, List.of());
+    }
+
+    /**
+     * 可登录区服（保持配置顺序）。
+     */
+    public List<Zone> openZones() {
+        List<Zone> result = new ArrayList<>();
+        for (Zone zone : zones) {
+            if (zone.open()) {
+                result.add(zone);
+            }
+        }
+        return result;
     }
 
     /**
@@ -203,7 +218,9 @@ public record LoginProperties(Session session, Redis redis, List<Zone> zones, Ac
             }
         }
 
-        /** 关闭灰度（全部落默认组）。 */
+        /**
+         * 关闭灰度（全部落默认组）。
+         */
         public static Canary disabled() {
             return new Canary(false, Map.of(), Map.of(), DEFAULT_TAG_PREFIX, Map.of());
         }
@@ -238,10 +255,10 @@ public record LoginProperties(Session session, Redis redis, List<Zone> zones, Ac
      * <p><b>为什么网关直连资源库读目录</b>：目录是公共只读配置，不属于任何「状态所有者」；
      * 账号/用户库才必须经 {@code server-rpc}（见 docs/plans/done/login-gateway-plan.md §6）。
      *
-     * @param url      JDBC URL（MySQL 需带 {@code permitMysqlScheme=true}）
-     * @param user     数据库账号
-     * @param password 数据库口令（不进日志）
-     * @param driver   JDBC 驱动类名
+     * @param url       JDBC URL（MySQL 需带 {@code permitMysqlScheme=true}）
+     * @param user      数据库账号
+     * @param password  数据库口令（不进日志）
+     * @param driver    JDBC 驱动类名
      * @param refreshMs 目录缓存刷新间隔（毫秒）
      */
     public record Resource(String url, String user, String password, String driver, long refreshMs) {
@@ -254,10 +271,10 @@ public record LoginProperties(Session session, Redis redis, List<Zone> zones, Ac
     }
 
     /**
-     * @param name        节点别名，必须是 {@code session}（与游戏服同一节点）
-     * @param host        Redis 地址
-     * @param port        Redis 端口
-     * @param database    Redis 逻辑库编号（默认 0）；多环境复用同一 Redis 时必须按环境使用不同编号
+     * @param name     节点别名，必须是 {@code session}（与游戏服同一节点）
+     * @param host     Redis 地址
+     * @param port     Redis 端口
+     * @param database Redis 逻辑库编号（默认 0）；多环境复用同一 Redis 时必须按环境使用不同编号
      */
     public record Redis(String name, String host, int port, int database, int maxTotal, int maxIdle,
                         long maxWaitMillis, int connectionTimeoutMs, int soTimeoutMs) {
@@ -289,12 +306,16 @@ public record LoginProperties(Session session, Redis redis, List<Zone> zones, Ac
     public record Zone(int zoneId, int zoneUnitId, String name, String hostPort, boolean open, String peer,
                        String tag) {
 
-        /** 兼容没有标签的调用点：等价于对所有灰度组可见。 */
+        /**
+         * 兼容没有标签的调用点：等价于对所有灰度组可见。
+         */
         public Zone(int zoneId, int zoneUnitId, String name, String hostPort, boolean open, String peer) {
             this(zoneId, zoneUnitId, name, hostPort, open, peer, "");
         }
 
-        /** 规范构造器（Spring 绑定用它；存在多个构造器时必须显式标注）。 */
+        /**
+         * 规范构造器（Spring 绑定用它；存在多个构造器时必须显式标注）。
+         */
         @org.springframework.boot.context.properties.bind.ConstructorBinding
         public Zone {
             tag = tag == null ? "" : tag.trim();
@@ -302,8 +323,8 @@ public record LoginProperties(Session session, Redis redis, List<Zone> zones, Ac
     }
 
     /**
-     * @param peer    游戏服地址 {@code host:port}
-     * @param token   互调口令（对端配了 userCall.token 时必须一致）
+     * @param peer       游戏服地址 {@code host:port}
+     * @param token      互调口令（对端配了 userCall.token 时必须一致）
      * @param deadlineMs 单次调用超时
      */
     public record Account(String peer, String token, long deadlineMs) {
@@ -315,15 +336,15 @@ public record LoginProperties(Session session, Redis redis, List<Zone> zones, Ac
      * <p><b>为什么默认关闭</b>：单实例部署时它是可选的；多实例 / 公网入口时必须打开。
      * 关闭时行为与之前完全一致（不做任何计数），打开时超限回 429。
      *
-     * @param enabled      是否启用
-     * @param permitsPerSecond 每秒补充的令牌数（桶容量同为该值，即允许的瞬时突发）
-     * @param maxClients   跟踪的客户端地址上限（超过后淘汰最久未用的，防止被伪造地址撑爆内存）
-     * @param trustForwardedFor 是否信任 {@code X-Forwarded-For}。
-     *        <b>只在网关位于受信反向代理之后时</b>才可打开：否则客户端可以随意伪造来源地址，
-     *        限流与审计都会记错人
+     * @param enabled             是否启用
+     * @param permitsPerSecond    每秒补充的令牌数（桶容量同为该值，即允许的瞬时突发）
+     * @param maxClients          跟踪的客户端地址上限（超过后淘汰最久未用的，防止被伪造地址撑爆内存）
+     * @param trustForwardedFor   是否信任 {@code X-Forwarded-For}。
+     *                            <b>只在网关位于受信反向代理之后时</b>才可打开：否则客户端可以随意伪造来源地址，
+     *                            限流与审计都会记错人
      * @param sharedWindowSeconds 跨实例共享计数的窗口（秒）；{@code 0} = 不启用共享计数
-     * @param sharedSoftLimit 共享计数的软阈值（超过要求人机校验）
-     * @param sharedHardLimit 共享计数的硬阈值（超过直接拒绝）
+     * @param sharedSoftLimit     共享计数的软阈值（超过要求人机校验）
+     * @param sharedHardLimit     共享计数的硬阈值（超过直接拒绝）
      */
     public record RateLimit(boolean enabled, double permitsPerSecond, int maxClients, boolean trustForwardedFor,
                             int sharedWindowSeconds, long sharedSoftLimit, long sharedHardLimit) {
@@ -345,14 +366,18 @@ public record LoginProperties(Session session, Redis redis, List<Zone> zones, Ac
             }
         }
 
-        /** 是否启用跨实例共享计数（需要同时打开限流与正窗口）。 */
-        public boolean sharedEnabled() {
-            return enabled && sharedWindowSeconds > 0;
-        }
-
-        /** 关闭限流。 */
+        /**
+         * 关闭限流。
+         */
         public static RateLimit disabled() {
             return new RateLimit(false, 0, 10_000, false, 0, 0, 0);
+        }
+
+        /**
+         * 是否启用跨实例共享计数（需要同时打开限流与正窗口）。
+         */
+        public boolean sharedEnabled() {
+            return enabled && sharedWindowSeconds > 0;
         }
     }
 
@@ -362,10 +387,10 @@ public record LoginProperties(Session session, Redis redis, List<Zone> zones, Ac
      * <p><b>为什么不直接拒绝</b>：IP 是共享的（网吧、公司出口、运营商 NAT、加速器），
      * 命中数据中心/代理段最多要求一次人机校验，绝不单独封禁。
      *
-     * @param enabled     是否启用
-     * @param rangesFile  号段文件路径（每行 {@code CIDR[,类别[,标签]]}，类别为
-     *                    {@code DATACENTER} / {@code PROXY} / {@code RESERVED}）；空 = 只用内置保留段
-     * @param levels      类别 → 档位名 的覆盖（如 {@code DATACENTER: L4_CHALLENGE}）；空 = 用默认策略
+     * @param enabled    是否启用
+     * @param rangesFile 号段文件路径（每行 {@code CIDR[,类别[,标签]]}，类别为
+     *                   {@code DATACENTER} / {@code PROXY} / {@code RESERVED}）；空 = 只用内置保留段
+     * @param levels     类别 → 档位名 的覆盖（如 {@code DATACENTER: L4_CHALLENGE}）；空 = 用默认策略
      */
     public record IpRisk(boolean enabled, String rangesFile, Map<String, String> levels) {
 
@@ -374,7 +399,9 @@ public record LoginProperties(Session session, Redis redis, List<Zone> zones, Ac
             levels = levels == null ? Map.of() : Map.copyOf(levels);
         }
 
-        /** 关闭。 */
+        /**
+         * 关闭。
+         */
         public static IpRisk disabled() {
             return new IpRisk(false, "", Map.of());
         }
@@ -390,16 +417,18 @@ public record LoginProperties(Session session, Redis redis, List<Zone> zones, Ac
      * 抬到 {@code difficultyBits} 之上，不能低于它。机型提示来自客户端，天然不可信；
      * 允许自选更低难度等于让脚本谎报「我是低端机」。
      *
-     * @param enabled         是否启用
-     * @param difficultyBits  基准难度（前导零比特；{@link com.zyd.game.risk.ProofOfWork#MAX_DIFFICULTY_BITS} 为上限）
-     * @param ttlSeconds      挑战有效期（秒）
-     * @param passedTtlSeconds 通过后免挑战的时长（秒）
+     * @param enabled              是否启用
+     * @param difficultyBits       基准难度（前导零比特；{@link com.zyd.game.risk.ProofOfWork#MAX_DIFFICULTY_BITS} 为上限）
+     * @param ttlSeconds           挑战有效期（秒）
+     * @param passedTtlSeconds     通过后免挑战的时长（秒）
      * @param powDifficultyByClass 机型档位 → 难度（可空；未列出的档位用基准难度）
      */
     public record Challenge(boolean enabled, int difficultyBits, int ttlSeconds, int passedTtlSeconds,
                             Map<String, Integer> powDifficultyByClass) {
 
-        /** 机型档位的合法名字（与 risk-policy 的 mobile 段一致）。 */
+        /**
+         * 机型档位的合法名字（与 risk-policy 的 mobile 段一致）。
+         */
         public static final List<String> DEVICE_CLASSES = List.of("low", "mid", "high");
 
         public Challenge {
@@ -424,9 +453,18 @@ public record LoginProperties(Session session, Redis redis, List<Zone> zones, Ac
             }
         }
 
-        /** 兼容旧配置：没有机型档位表。 */
+        /**
+         * 兼容旧配置：没有机型档位表。
+         */
         public Challenge(boolean enabled, int difficultyBits, int ttlSeconds, int passedTtlSeconds) {
             this(enabled, difficultyBits, ttlSeconds, passedTtlSeconds, Map.of());
+        }
+
+        /**
+         * 关闭。
+         */
+        public static Challenge disabled() {
+            return new Challenge(false, 0, 300, 1800);
         }
 
         /**
@@ -437,11 +475,6 @@ public record LoginProperties(Session session, Redis redis, List<Zone> zones, Ac
         public int difficultyFor(String deviceClass) {
             Integer hint = deviceClass == null ? null : powDifficultyByClass.get(deviceClass);
             return hint == null ? difficultyBits : Math.max(difficultyBits, hint);
-        }
-
-        /** 关闭。 */
-        public static Challenge disabled() {
-            return new Challenge(false, 0, 300, 1800);
         }
     }
 
@@ -466,26 +499,19 @@ public record LoginProperties(Session session, Redis redis, List<Zone> zones, Ac
             }
         }
 
-        /** 关闭。 */
+        /**
+         * 关闭。
+         */
         public static Trust disabled() {
             return new Trust(false, 3, 3);
         }
 
-        /** 对应的纯策略。 */
+        /**
+         * 对应的纯策略。
+         */
         public com.zyd.game.risk.AccountTrustPolicy toPolicy() {
             return new com.zyd.game.risk.AccountTrustPolicy(minConsecutiveDays, maxAccountsPerDevice);
         }
-    }
-
-    /** 可登录区服（保持配置顺序）。 */
-    public List<Zone> openZones() {
-        List<Zone> result = new ArrayList<>();
-        for (Zone zone : zones) {
-            if (zone.open()) {
-                result.add(zone);
-            }
-        }
-        return result;
     }
 
     /**
@@ -505,7 +531,9 @@ public record LoginProperties(Session session, Redis redis, List<Zone> zones, Ac
             platforms = platforms == null ? Map.of() : Map.copyOf(platforms);
         }
 
-        /** 未配置任何渠道（校验器会拒绝所有请求）。 */
+        /**
+         * 未配置任何渠道（校验器会拒绝所有请求）。
+         */
         public static Channel none() {
             return new Channel(Map.of());
         }
@@ -520,10 +548,10 @@ public record LoginProperties(Session session, Redis redis, List<Zone> zones, Ac
      *
      * <p>字段名与成功码是<b>部署契约</b>：换渠道就换配置，不改代码。
      *
-     * @param url            验签地址（必须是 http/https）
-     * @param connectTimeoutMs 连接超时
-     * @param readTimeoutMs  读超时
-     * @param channelIdField 应答里渠道 id 的字段名（默认 {@code channelID}）
+     * @param url               验签地址（必须是 http/https）
+     * @param connectTimeoutMs  连接超时
+     * @param readTimeoutMs     读超时
+     * @param channelIdField    应答里渠道 id 的字段名（默认 {@code channelID}）
      * @param thirdAccountField 应答里第三方账号的字段名（默认 {@code thirdAccount}）
      */
     public record Endpoint(String url, int connectTimeoutMs, int readTimeoutMs,

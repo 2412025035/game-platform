@@ -261,3 +261,25 @@ Get-ChildItem G:\c5001D_JDK21\game-platform\mainserver\src\main\java -Recurse -F
       ForEach-Object { "{0}`t{1}`t{2}`t{3}" -f $_.Groups['i'].Value, $_.Groups['n'].Value, $_.Groups['c'].Value, $file }
   }
 ```
+
+## 十一、房间框架错误码（`RoomResultConst`，独立命名空间）
+
+> **2026-12-26 登记（设计 §12 要求的同步项）**。定义在 `misc` 模块的
+> `com.zyd.game.misc.room.core.RoomResultConst`（不在本模块，也不继承 `ResultConst`），
+> 通过 `2_200 RoomErrorNotify.resultConst` 与 `3_200 DdzErrorNotify.resultConst` 下发；
+> 与第二～四节的业务结果码**编号各自独立**，不要混入 `ResultConst` 的 `CACHE`。
+
+| id | 常量               | 含义                                                   |
+|---:|--------------------|--------------------------------------------------------|
+|  1 | `ROOM_NOT_FOUND`   | 房间不存在或已解散                                     |
+|  2 | `ROOM_FULL`        | 房间已满                                               |
+|  3 | `GAME_IN_PROGRESS` | 对局进行中，不能加入                                   |
+|  4 | `NOT_IN_ROOM`      | 不在房间内                                             |
+|  5 | `ILLEGAL_PHASE`    | 当前阶段不允许该操作                                   |
+|  6 | `NOT_YOUR_SEAT`    | 该座位不是你的                                         |
+|  7 | `ROOM_BUSY`        | 房间忙（actor mailbox 满 / 运行时未就绪 / 执行器拒绝） |
+|  8 | `GAME_REJECTED`    | 游戏规则拒绝（具体原因见 `resultMsg` / 游戏专属错误）  |
+|  9 | `INTERNAL`         | 内部错误                                               |
+
+`2_x` 请求行（`CreateRoomResp` 等）的 `resultConst` 也复用这张表的 `0`（成功）与上述值；
+新增房间错误码只能向后追加，不复用已发布 id。

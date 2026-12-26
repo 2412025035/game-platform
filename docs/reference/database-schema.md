@@ -6,13 +6,13 @@
 
 ## 1. 先看清一件事：`game-platform` 目前**不拥有**任何正在使用的数据库
 
-| 模块 | 与数据库的关系 |
-|---|---|
-| `base-util` / `protobuf-support` / `actor-*` / `engine*` / `windowbench` | **零**（不连库，也不声明驱动） |
-| `misc` | **读 `platform_config`**（`gameplayconfig.JdbcGameplayConfigStore`，只读接口）与**写同一个库**（`JdbcGameplayConfigPublisher`，受控发布角色用）；连接由组合根注入，**本模块不建池、不声明驱动**（真实库用例要走 `-Preal-db-tests` 才把驱动放进测试作用域） |
-| `rpc-core` | **零**（只传数据，不碰库） |
-| `server-rpc` | **读写 `platform_warzone`**（`store.JdbcWarZoneStore` / `store.JdbcWarZoneRuleSource`），**只读**资源库的 `ZoneConfig` / `ZoneUnit`（`store.JdbcZoneDirectorySource`）；驱动由部署方提供，**不进 pom** |
-| `mainserver` | **通过自有的 `db` 包读写外部库**（原外部 `dbconnector` 已于 2026-11-19 完全退出，含 test 作用域；库组见 §3）；本工程没有自己的建库脚本 |
+| 模块                                                                     | 与数据库的关系                                                                                                                                                                                                                                             |
+|--------------------------------------------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `base-util` / `protobuf-support` / `actor-*` / `engine*` / `windowbench` | **零**（不连库，也不声明驱动）                                                                                                                                                                                                                             |
+| `misc`                                                                   | **读 `platform_config`**（`gameplayconfig.JdbcGameplayConfigStore`，只读接口）与**写同一个库**（`JdbcGameplayConfigPublisher`，受控发布角色用）；连接由组合根注入，**本模块不建池、不声明驱动**（真实库用例要走 `-Preal-db-tests` 才把驱动放进测试作用域） |
+| `rpc-core`                                                               | **零**（只传数据，不碰库）                                                                                                                                                                                                                                 |
+| `server-rpc`                                                             | **读写 `platform_warzone`**（`store.JdbcWarZoneStore` / `store.JdbcWarZoneRuleSource`），**只读**资源库的 `ZoneConfig` / `ZoneUnit`（`store.JdbcZoneDirectorySource`）；驱动由部署方提供，**不进 pom**                                                     |
+| `mainserver`                                                             | **通过自有的 `db` 包读写外部库**（原外部 `dbconnector` 已于 2026-11-19 完全退出，含 test 作用域；库组见 §3）；本工程没有自己的建库脚本                                                                                                                     |
 
 所以本文件覆盖两类库表：
 
@@ -32,12 +32,12 @@
 
 ## 2. 本机实例（不写口令）
 
-| 项 | 值 |
-|---|---|
-| 实例 | 本机已装 MySQL **5.7.44**，`G:\mysql-5.7.44-winx64`，Windows 服务名 `MySQL`，端口 `3306` |
-| 客户端 | `G:\mysql-5.7.44-winx64\bin\mysql.exe`、`mysqldump.exe` |
-| 口令 | **建库脚本**用 `--defaults-extra-file` 指向仓库之外的文件（§5）。**运行期本机开发默认值**在 `mainserver/src/main/resources/mainserver-config/msWorkspaceConfig.xml`（`127.0.0.1:3306`，`root` / `Zyd123456`，用户已授权写进仓库，仅限本机开发）；GM 的审计库默认值在 `gm/src/main/resources/application.yml`（`platform_gm`）。外部部署不要用这些默认值，用环境变量/外部配置覆盖 |
-| 驱动 | `com.mysql.cj.jdbc.Driver`（部署方提供；**GPL-2.0，不进本工程依赖**，见 `THIRD-PARTY-LICENSES.md`） |
+| 项     | 值                                                                                                                                                                                                                                                                                                                                                                               |
+|--------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 实例   | 本机已装 MySQL **5.7.44**，`G:\mysql-5.7.44-winx64`，Windows 服务名 `MySQL`，端口 `3306`                                                                                                                                                                                                                                                                                         |
+| 客户端 | `G:\mysql-5.7.44-winx64\bin\mysql.exe`、`mysqldump.exe`                                                                                                                                                                                                                                                                                                                          |
+| 口令   | **建库脚本**用 `--defaults-extra-file` 指向仓库之外的文件（§5）。**运行期本机开发默认值**在 `mainserver/src/main/resources/mainserver-config/msWorkspaceConfig.xml`（`127.0.0.1:3306`，`root` / `Zyd123456`，用户已授权写进仓库，仅限本机开发）；GM 的审计库默认值在 `gm/src/main/resources/application.yml`（`platform_gm`）。外部部署不要用这些默认值，用环境变量/外部配置覆盖 |
+| 驱动   | `com.mysql.cj.jdbc.Driver`（部署方提供；**GPL-2.0，不进本工程依赖**，见 `THIRD-PARTY-LICENSES.md`）                                                                                                                                                                                                                                                                              |
 
 > **本机实例现在就是完整的开发库**（2026-11-17 起）：资源库与业务库都在本机，
 > 由 `db/schema/` 下的脚本建出来（§5.0；目标库由文件名决定，脚本里没有 `USE`）。
@@ -48,18 +48,18 @@
 
 `mainserver` 用**库组名**取连接，不写死库名：
 
-| 库组常量 | 本工程用途 | 谁在用 |
-|---|---|---|
-| `RESOURCE` | 资源/配置（只读） | `ResourceRoot` → `ResourceDbConfigLoader` |
-| `CONFIG` | 通用计数器、对象存储 | `CounterProvider`（`C_Counter`）、`objectstorage` |
-| `USER` | 用户数据、在线/登录记录、用户计数 | `UserDAO`、`UserOnlineRecordDAO`、`UserLoginRecordDAO`、`MyRequestExecutor`、`UserService` |
-| `USER_LOG` | 用户行为日志（按天分表） | `UserLogWriter` |
-| `ACCOUNT` | 账号、账号↔区服、实名、账号在线记录 | `AccountDAO`、`AccountOnlineRecordDAO` |
-| `CHANNEL` | 渠道账号映射（按渠道分表） | `ChannelDAO` |
-| `ZONE` | 区服级计数 | `CounterProvider`（`C_ZoneCounter`） |
-| `ZONE_LOG` | 区服在线日志（按天分表） | `ZonePlatformOnlineLogWriter` |
-| `WARZONE` | 战区级计数（**与本工程 `misc.warzone` 不是一回事**） | `CounterProvider`（`C_WarZoneCounter`） |
-| `MEMORY` / `SDK` | 本工程未使用 | — |
+| 库组常量         | 本工程用途                                           | 谁在用                                                                                     |
+|------------------|------------------------------------------------------|--------------------------------------------------------------------------------------------|
+| `RESOURCE`       | 资源/配置（只读）                                    | `ResourceRoot` → `ResourceDbConfigLoader`                                                  |
+| `CONFIG`         | 通用计数器、对象存储                                 | `CounterProvider`（`C_Counter`）、`objectstorage`                                          |
+| `USER`           | 用户数据、在线/登录记录、用户计数                    | `UserDAO`、`UserOnlineRecordDAO`、`UserLoginRecordDAO`、`MyRequestExecutor`、`UserService` |
+| `USER_LOG`       | 用户行为日志（按天分表）                             | `UserLogWriter`                                                                            |
+| `ACCOUNT`        | 账号、账号↔区服、实名、账号在线记录                  | `AccountDAO`、`AccountOnlineRecordDAO`                                                     |
+| `CHANNEL`        | 渠道账号映射（按渠道分表）                           | `ChannelDAO`                                                                               |
+| `ZONE`           | 区服级计数                                           | `CounterProvider`（`C_ZoneCounter`）                                                       |
+| `ZONE_LOG`       | 区服在线日志（按天分表）                             | `ZonePlatformOnlineLogWriter`                                                              |
+| `WARZONE`        | 战区级计数（**与本工程 `misc.warzone` 不是一回事**） | `CounterProvider`（`C_WarZoneCounter`）                                                    |
+| `MEMORY` / `SDK` | 本工程未使用                                         | —                                                                                          |
 
 **库组 → 物理库（host/port/账号/口令）的映射不在本仓库**：由部署方**资源库**里的 `resourceconf` /
 `LogicDbSource` / `PhysicalDbSource` 三张表提供（自有 `ResourceDbConfigLoader` 读出来装配成配置树，
@@ -68,13 +68,13 @@
 
 ### 3.1 命名约定（2026-11-03 用户定）
 
-| 对象 | 命名 | 说明 |
-|---|---|---|
-| 物理库 | `user` / `account` / `channel` / `zone` / `config` / `warzone` / `userlog` / `zonelog` / `resource` | **不带 `pjc5` 前缀**（那是外部工程的产品名），也不加别的项目前缀 —— 直接按库组语义命名 |
-| `game-platform` 自己的库 | `platform_warzone` / `platform_config` / `platform_gm` | 与外部同名库区分（如 `warzone`）：同名会让人以为它是外部工程的；每个库一套生命周期，见 §4.6 起。**玩家资产（物品 / 邮箱）不在这里建库**：它们落每个 `user_z<originZoneId>`（§4.6h） |
-| 分片库 | `user_z<originZoneId>` / `zone_u<unitId>` | 玩家分片（物品 + 邮箱）与单元分片（区服级共享资产）。玩家分片**结构完全相同**，靠 `20-user_z.schema.sql` 逐库下发；单元分片当前**只建库、无表**（`zone_u18` 是本地预留实例，见 §4.6h） |
-| 表名 | 沿用外部工程原名（`userdata` / `account` / `c_counter` …） | 表名本来就没有 `pjc5`，且**被 SQL 字符串写死**，不改 |
-| 迁移链文件名 | 仍是 `pjc5_<family>.sql` | 那是外部工程仓库里的真名，改它等于改别人的仓库；它只用于「哪个文件对应哪个库」 |
+| 对象                     | 命名                                                                                                | 说明                                                                                                                                                                                   |
+|--------------------------|-----------------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 物理库                   | `user` / `account` / `channel` / `zone` / `config` / `warzone` / `userlog` / `zonelog` / `resource` | **不带 `pjc5` 前缀**（那是外部工程的产品名），也不加别的项目前缀 —— 直接按库组语义命名                                                                                                 |
+| `game-platform` 自己的库 | `platform_warzone` / `platform_config` / `platform_gm`                                              | 与外部同名库区分（如 `warzone`）：同名会让人以为它是外部工程的；每个库一套生命周期，见 §4.6 起。**玩家资产（物品 / 邮箱）不在这里建库**：它们落每个 `user_z<originZoneId>`（§4.6h）    |
+| 分片库                   | `user_z<originZoneId>` / `zone_u<unitId>`                                                           | 玩家分片（物品 + 邮箱）与单元分片（区服级共享资产）。玩家分片**结构完全相同**，靠 `20-user_z.schema.sql` 逐库下发；单元分片当前**只建库、无表**（`zone_u18` 是本地预留实例，见 §4.6h） |
+| 表名                     | 沿用外部工程原名（`userdata` / `account` / `c_counter` …）                                          | 表名本来就没有 `pjc5`，且**被 SQL 字符串写死**，不改                                                                                                                                   |
+| 迁移链文件名             | 仍是 `pjc5_<family>.sql`                                                                            | 那是外部工程仓库里的真名，改它等于改别人的仓库；它只用于「哪个文件对应哪个库」                                                                                                         |
 
 库组常量（`DbNames.USER` 等）不变：代码按库组取连接，物理库名由部署方映射 —— 所以改库名**不需要改代码**，
 只需要在部署方的 `db` 定义里把物理库名对上。
@@ -84,19 +84,19 @@
 `DbManager`（`gameserver/db/runtime/DbManager`）**只在首次访问某个逻辑库时才建池**，启动期只登记元数据。
 理由：云 MySQL 的 `max_connections` 是硬配额，一个只承载部分合服单元的进程不应把配置里所有库的池都拉起来。
 
-| 事实 | 含义 / 判据 |
-|---|---|
-| 池按 `ConnPoolSpec`（url + 账号 + 口令 + 属性）去重 | 同一台物理实例上的多个逻辑库**共用 1 个池**；分散到不同实例则各自建池，无需改代码 |
+| 事实                                                                                        | 含义 / 判据                                                                        |
+|---------------------------------------------------------------------------------------------|------------------------------------------------------------------------------------|
+| 池按 `ConnPoolSpec`（url + 账号 + 口令 + 属性）去重                                         | 同一台物理实例上的多个逻辑库**共用 1 个池**；分散到不同实例则各自建池，无需改代码  |
 | `getRegisteredDbCount()` / `getActiveDbCount()` / `getPoolCount()` / `getPoolCreateCount()` | 四个诊断数字：登记数、已访问数、已建池数、历史建池次数。后两者在正确实现里应当相等 |
-| `closeUnusedPools(activeDbNames)` | 热迁移把单元迁走后释放云实例连接配额；**只传本进程仍承载的库别名** |
+| `closeUnusedPools(activeDbNames)`                                                           | 热迁移把单元迁走后释放云实例连接配额；**只传本进程仍承载的库别名**                 |
 
 **云 RDS 推荐池属性**（写在部署方资源库的 `connPool` 作用域里，键即 Hikari setter 名）：
 
-| 键 | 建议值 | 为什么 |
-|---|---|---|
-| `maxLifetime` | `1200000`（20 分钟） | 必须**低于**云实例的 `wait_timeout`，否则池里会留着服务端已掐断的连接，表现是偶发 `Communications link failure` |
-| `keepaliveTime` | `300000`（5 分钟） | 主动探活，避免闲置连接被中间网络设备静默丢弃 |
-| `minimumIdle` | 按实例配额压到最小（如 2~5） | 云实例 `max_connections` 是硬上限；懒建池已减少池数量，单池下限也要收着 |
+| 键              | 建议值                       | 为什么                                                                                                          |
+|-----------------|------------------------------|-----------------------------------------------------------------------------------------------------------------|
+| `maxLifetime`   | `1200000`（20 分钟）         | 必须**低于**云实例的 `wait_timeout`，否则池里会留着服务端已掐断的连接，表现是偶发 `Communications link failure` |
+| `keepaliveTime` | `300000`（5 分钟）           | 主动探活，避免闲置连接被中间网络设备静默丢弃                                                                    |
+| `minimumIdle`   | 按实例配额压到最小（如 2~5） | 云实例 `max_connections` 是硬上限；懒建池已减少池数量，单池下限也要收着                                         |
 
 **JVM 参数**：`-Dsun.net.inetaddr.ttl=30` —— 云 HA 故障切换会把域名指向新 IP，
 默认 DNS 缓存可能长达 30 分钟，期间所有新连接都打到已下线的地址。
@@ -112,16 +112,16 @@ DDL 全部在 `game-platform/db/schema/` 下；这里只记「哪张表、干什
 
 ### 4.1 `user`（库组 `USER` / `USER_LOG`）
 
-| 表 | 用途 | 谁在用 | DDL 出处 |
-|---|---|---|---|
-| `userdata` | 用户主表（`LatestLoginTime`/`LatestLogoutTime`/`LatestDeviceInfo`/`AddictionSeconds`/`IsAssistAccount`/`IdCard`/`SdkUserId`）；按 `userId` 路由到 `user_z<原始区号>` | `UserDAO` | `20200220_184517` + `20201029_143500` + `20210424_195322` + `20211019_150724` + `20260511_183107` |
-| `majesty` | 角色主体资料；`user.listRoles` 只批量读 `UserId/Nickname` 做角色名展示与包含筛选。与 `userdata` 同属 `user_z<原始区号>`，不是账号渠道昵称 `ThirdUserName` | `UserDAO.selectRoleNames` / `PeerUserRolesOperation` | 外部 `20200806_160855`；本地最小列集见 `schema/90-external/user.schema.sql`，生产完整表由外部迁移链维护 |
-| `useronlinerecord` | 每天每用户在线秒数（注销时累加） | `UserOnlineRecordDAO` | `20200220_184517` + `20220424_175901`（`armyId`） |
-| `userloginrecord` | 登录记录位图（按 `LoginIndex` 分片，位或累加） | `UserLoginRecordDAO` | `20200220_184517` |
-| `userplaystate` | 玩家的游玩状态（防沉迷时长 / 限时活动）；登录校验会读 | `OwnerPlayStates` / `UserData` | `20200220_184517` |
-| `c_usercounter` | 用户级计数器（主键列 `UserId`） | `CounterProvider` | `20200219_184053` |
-| `os_userobjectstorage` | 用户级对象存储 | `objectstorage` | `20200219_184053` |
-| `UserMonitorLogs<日期>` | 用户行为日志，**运行期自动建表** | `UserLogWriter`（`USER_LOG` 组） | 代码内 `CREATE TABLE IF NOT EXISTS` |
+| 表                      | 用途                                                                                                                                                                 | 谁在用                                               | DDL 出处                                                                                                |
+|-------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------|------------------------------------------------------|---------------------------------------------------------------------------------------------------------|
+| `userdata`              | 用户主表（`LatestLoginTime`/`LatestLogoutTime`/`LatestDeviceInfo`/`AddictionSeconds`/`IsAssistAccount`/`IdCard`/`SdkUserId`）；按 `userId` 路由到 `user_z<原始区号>` | `UserDAO`                                            | `20200220_184517` + `20201029_143500` + `20210424_195322` + `20211019_150724` + `20260511_183107`       |
+| `majesty`               | 角色主体资料；`user.listRoles` 只批量读 `UserId/Nickname` 做角色名展示与包含筛选。与 `userdata` 同属 `user_z<原始区号>`，不是账号渠道昵称 `ThirdUserName`            | `UserDAO.selectRoleNames` / `PeerUserRolesOperation` | 外部 `20200806_160855`；本地最小列集见 `schema/90-external/user.schema.sql`，生产完整表由外部迁移链维护 |
+| `useronlinerecord`      | 每天每用户在线秒数（注销时累加）                                                                                                                                     | `UserOnlineRecordDAO`                                | `20200220_184517` + `20220424_175901`（`armyId`）                                                       |
+| `userloginrecord`       | 登录记录位图（按 `LoginIndex` 分片，位或累加）                                                                                                                       | `UserLoginRecordDAO`                                 | `20200220_184517`                                                                                       |
+| `userplaystate`         | 玩家的游玩状态（防沉迷时长 / 限时活动）；登录校验会读                                                                                                                | `OwnerPlayStates` / `UserData`                       | `20200220_184517`                                                                                       |
+| `c_usercounter`         | 用户级计数器（主键列 `UserId`）                                                                                                                                      | `CounterProvider`                                    | `20200219_184053`                                                                                       |
+| `os_userobjectstorage`  | 用户级对象存储                                                                                                                                                       | `objectstorage`                                      | `20200219_184053`                                                                                       |
+| `UserMonitorLogs<日期>` | 用户行为日志，**运行期自动建表**                                                                                                                                     | `UserLogWriter`（`USER_LOG` 组）                     | 代码内 `CREATE TABLE IF NOT EXISTS`                                                                     |
 
 > **`business_open_record` 已从本地结构移除**（2026-12-04）：唯一引用它的
 > `UserDAO.selectLatestLoginUserIdsWithBusinessOpen` 零调用方，本地登录链路用不到；
@@ -129,19 +129,19 @@ DDL 全部在 `game-platform/db/schema/` 下；这里只记「哪张表、干什
 
 ### 4.2 `account`（库组 `ACCOUNT`）
 
-| 表 | 用途 | 谁在用 | DDL 出处 |
-|---|---|---|---|
-| `account` | 账号主表（`FacilityId` 用于设备绑定；含 `Wechat*` 四列） | `AccountDAO` | `20200218_183816` + `20201201_212244` + `20250527_173212` |
-| `accountdata` | 注册/最近登录登出时间 | `AccountDAO` | `20200218_183816` |
-| `account2zone` | 账号在哪些区服有哪些 `UserId` | `AccountDAO` | `20200218_183816` |
-| `accountidcard` | 实名信息（现有 `AccountDAO` 只对 `Name` 使用 `AES_ENCRYPT`；`IdCard` 明文存储，读取后直接校验） | `AccountDAO` | `20201029_152800` |
-| `accountonlinerecord` | 账号级每日在线秒数/登录次数 | `AccountOnlineRecordDAO` | `20200218_183816` |
-| `c_accountcounter` | 账号级计数器 | `CounterProvider` | `20200219_184053` |
+| 表                    | 用途                                                                                            | 谁在用                   | DDL 出处                                                  |
+|-----------------------|-------------------------------------------------------------------------------------------------|--------------------------|-----------------------------------------------------------|
+| `account`             | 账号主表（`FacilityId` 用于设备绑定；含 `Wechat*` 四列）                                        | `AccountDAO`             | `20200218_183816` + `20201201_212244` + `20250527_173212` |
+| `accountdata`         | 注册/最近登录登出时间                                                                           | `AccountDAO`             | `20200218_183816`                                         |
+| `account2zone`        | 账号在哪些区服有哪些 `UserId`                                                                   | `AccountDAO`             | `20200218_183816`                                         |
+| `accountidcard`       | 实名信息（现有 `AccountDAO` 只对 `Name` 使用 `AES_ENCRYPT`；`IdCard` 明文存储，读取后直接校验） | `AccountDAO`             | `20201029_152800`                                         |
+| `accountonlinerecord` | 账号级每日在线秒数/登录次数                                                                     | `AccountOnlineRecordDAO` | `20200218_183816`                                         |
+| `c_accountcounter`    | 账号级计数器                                                                                    | `CounterProvider`        | `20200219_184053`                                         |
 
 ### 4.3 `channel`（库组 `CHANNEL`）
 
-| 表 | 用途 | 谁在用 | DDL 出处 |
-|---|---|---|---|
+| 表                                      | 用途                                                                                 | 谁在用       | DDL 出处                              |
+|-----------------------------------------|--------------------------------------------------------------------------------------|--------------|---------------------------------------|
 | `channel2account0` / `channel2account1` | 渠道账号 → `AccountId`（`ChannelDAO` 的 SQL 是 `Channel2Account%s`，**按渠道分表**） | `ChannelDAO` | `20201028_201534` / `20201201_212244` |
 
 > **新增渠道要同时建表**：`Channel2Account<channelId>`。漏建的症状是登录报「表不存在」，
@@ -149,12 +149,12 @@ DDL 全部在 `game-platform/db/schema/` 下；这里只记「哪张表、干什
 
 ### 4.4 `zone` / `config` / `warzone`
 
-| 表 | 用途 | 谁在用 | DDL 出处 |
-|---|---|---|---|
-| `c_zonecounter` / `os_zoneobjectstorage` | 区服级计数 / 对象存储 | `CounterProvider`、`objectstorage` | `20200219_184053` |
-| `ZonePlatformOnlineLog<日期>` | 区服在线日志，**运行期自动建表**（`utf8`，不是 `utf8mb4`） | `ZonePlatformOnlineLogWriter`（`ZONE_LOG` 组） | 代码内 `CREATE TABLE IF NOT EXISTS` |
-| `c_counter` / `os_objectstorage` | 通用计数 / 对象存储 | `CounterProvider`、`objectstorage` | `20200219_184053` |
-| `c_warzonecounter` | 战区级计数（外部工程的战区玩法，与 `misc.warzone` 无关） | `CounterProvider` | `20201218_135500` |
+| 表                                       | 用途                                                       | 谁在用                                         | DDL 出处                            |
+|------------------------------------------|------------------------------------------------------------|------------------------------------------------|-------------------------------------|
+| `c_zonecounter` / `os_zoneobjectstorage` | 区服级计数 / 对象存储                                      | `CounterProvider`、`objectstorage`             | `20200219_184053`                   |
+| `ZonePlatformOnlineLog<日期>`            | 区服在线日志，**运行期自动建表**（`utf8`，不是 `utf8mb4`） | `ZonePlatformOnlineLogWriter`（`ZONE_LOG` 组） | 代码内 `CREATE TABLE IF NOT EXISTS` |
+| `c_counter` / `os_objectstorage`         | 通用计数 / 对象存储                                        | `CounterProvider`、`objectstorage`             | `20200219_184053`                   |
+| `c_warzonecounter`                       | 战区级计数（外部工程的战区玩法，与 `misc.warzone` 无关）   | `CounterProvider`                              | `20201218_135500`                   |
 
 ### 4.5 `resource`（库组 `RESOURCE`，只读）
 
@@ -162,20 +162,20 @@ DDL 全部在 `game-platform/db/schema/` 下；这里只记「哪张表、干什
 另有 `06-resource.schema.sql` 的 `game_unit_lease`（§4.6i）与 `07-resource.schema.sql` 的
 `zone_register_counter` / `zone_register_reservation`（注册人数上限，§4.6k），
 由 `LocalResourceDbInitializer` 从空库建出来（§5.0）。`mainserver` 只通过 `ResourceDbConfigLoader`
-（连接来自 `ResourceRoot.jdbc()`）读配置，
-**不建表、不写**（心跳表 `ZoneState` / `ZonePlatformState` 除外，它们是 `REPLACE` 写入）。
+（连接来自 `ResourceRoot.jdbc()`）读配置， **不建表、不写**（心跳表 `ZoneState` / `ZonePlatformState` 除外，它们是 `REPLACE`
+写入）。
 外部迁移链（`server/db/**`）只作为历史参考，不再参与建库。
 
 ### 4.6 `platform_warzone`（**`game-platform` 自己的库**，2026-11-04 起已接线）
 
-| 表 | 用途 | 谁在用 |
-|---|---|---|
-| `warzone_revision` | 每个用途一行的版本分配 + 并发串行化定位行 | `JdbcWarZoneStore` |
-| `warzone_publication` | 每次成功发布一行（不可变：操作来源 / 差异 / 生效区间 / 是否强改） | `JdbcWarZoneStore` |
-| `warzone_publication_zone` | 版本内的服归属（按 `zoneId` 反查走索引） | `JdbcWarZoneStore` |
-| `warzone_publication_resource` | 版本内每个战区涉及的合服单元 | `JdbcWarZoneStore` |
-| `warzone_rule` | 每期一行：`EXPLICIT` / `OPEN_TIME_GROUPED` / `NOT_SCHEDULED`（三态） | `JdbcWarZoneRuleSource` |
-| `warzone_rule_group` | `EXPLICIT` 的手排分组（含组内 `Position`） | `JdbcWarZoneRuleSource` |
+| 表                             | 用途                                                                 | 谁在用                  |
+|--------------------------------|----------------------------------------------------------------------|-------------------------|
+| `warzone_revision`             | 每个用途一行的版本分配 + 并发串行化定位行                            | `JdbcWarZoneStore`      |
+| `warzone_publication`          | 每次成功发布一行（不可变：操作来源 / 差异 / 生效区间 / 是否强改）    | `JdbcWarZoneStore`      |
+| `warzone_publication_zone`     | 版本内的服归属（按 `zoneId` 反查走索引）                             | `JdbcWarZoneStore`      |
+| `warzone_publication_resource` | 版本内每个战区涉及的合服单元                                         | `JdbcWarZoneStore`      |
+| `warzone_rule`                 | 每期一行：`EXPLICIT` / `OPEN_TIME_GROUPED` / `NOT_SCHEDULED`（三态） | `JdbcWarZoneRuleSource` |
+| `warzone_rule_group`           | `EXPLICIT` 的手排分组（含组内 `Position`）                           | `JdbcWarZoneRuleSource` |
 
 DDL 出处：`game-platform/db/schema/10-platform_warzone.schema.sql`。设计理由（为什么「不开」要写成一行、
 为什么成员不塞 JSON 列、为什么版本号由存储分配）写在该文件的注释里。
@@ -186,22 +186,22 @@ DDL 出处：`game-platform/db/schema/10-platform_warzone.schema.sql`。设计�
 共用一个库，但**主键不同层面**：内层是 `(Purpose, SnapshotVersion, GroupIndex, ZoneId)`，
 外层是 `(Purpose, SnapshotVersion, PlacementVersion, GroupIndex) -> OwnerNodeId`。
 
-| 表 | 用途 | 谁在用 |
-|---|---|---|
-| `cross_node_registry` | 跨服节点目录：角色 / 状态 / 资源池 / 已启用玩法 / 地址 / 进程代次 / 心跳 | `JdbcCrossNodeStore`（控制面写、各方读） |
-| `cross_placement_policy` | 每个用途一份承载策略：自动铺排参数 + 显式指定 | `JdbcPlacementPolicyStore` |
-| `cross_placement_revision` | 按 `(Purpose, SnapshotVersion)` 的版本分配与并发串行化定位行 | `JdbcPlacementStore` |
-| `cross_placement_publication` | 每次成功发布一行（不可变：策略版本 / 摘要 / 操作来源 / 差异 / 是否强改） | `JdbcPlacementStore` |
-| `cross_placement_group` | 版本内每个逻辑战区的承载落点与栅栏令牌 `OwnerEpoch` | `JdbcPlacementStore` |
-| `cross_shard_lease` | 运行期租约：`ACTIVE` / `MIGRATING` / `RELEASED` + 到期时刻 + 目标节点 + 交接对账摘要 `StateDigest` / 交接前持有者 `PreviousNodeId` | `JdbcShardLeaseStore` |
+| 表                            | 用途                                                                                                                               | 谁在用                                   |
+|-------------------------------|------------------------------------------------------------------------------------------------------------------------------------|------------------------------------------|
+| `cross_node_registry`         | 跨服节点目录：角色 / 状态 / 资源池 / 已启用玩法 / 地址 / 进程代次 / 心跳                                                           | `JdbcCrossNodeStore`（控制面写、各方读） |
+| `cross_placement_policy`      | 每个用途一份承载策略：自动铺排参数 + 显式指定                                                                                      | `JdbcPlacementPolicyStore`               |
+| `cross_placement_revision`    | 按 `(Purpose, SnapshotVersion)` 的版本分配与并发串行化定位行                                                                       | `JdbcPlacementStore`                     |
+| `cross_placement_publication` | 每次成功发布一行（不可变：策略版本 / 摘要 / 操作来源 / 差异 / 是否强改）                                                           | `JdbcPlacementStore`                     |
+| `cross_placement_group`       | 版本内每个逻辑战区的承载落点与栅栏令牌 `OwnerEpoch`                                                                                | `JdbcPlacementStore`                     |
+| `cross_shard_lease`           | 运行期租约：`ACTIVE` / `MIGRATING` / `RELEASED` + 到期时刻 + 目标节点 + 交接对账摘要 `StateDigest` / 交接前持有者 `PreviousNodeId` | `JdbcShardLeaseStore`                    |
 
 `cross_shard_lease` 的两个交接对账列（2026-12-11，与 `warzone_rule` 同款幂等 `PREPARE` DDL，
 `information_schema` 判断后加列，兼容已建过表的生产库）：
 
-| 列 | 用途 |
-|---|---|
-| `StateDigest` | 原主刷库完成时算出的状态摘要（`VARCHAR(128)`，空表示这个玩法不支持对账）；新主装载后必须用它校验，一致才注册单元接客 |
-| `PreviousNodeId` | 交接前的持有者（`VARCHAR(64)`）；对账不通过时靠它回退，回退后代次再 +1，回退成功后清空 |
+| 列               | 用途                                                                                                                 |
+|------------------|----------------------------------------------------------------------------------------------------------------------|
+| `StateDigest`    | 原主刷库完成时算出的状态摘要（`VARCHAR(128)`，空表示这个玩法不支持对账）；新主装载后必须用它校验，一致才注册单元接客 |
+| `PreviousNodeId` | 交接前的持有者（`VARCHAR(64)`）；对账不通过时靠它回退，回退后代次再 +1，回退成功后清空                               |
 
 三条注意（写错会静默出错）：
 
@@ -213,22 +213,22 @@ DDL 出处：`game-platform/db/schema/10-platform_warzone.schema.sql`。设计�
 
 `warzone_rule` 同批补两列（幂等：`information_schema` 判断后 `PREPARE` DDL，兼容已建过表的生产库）：
 
-| 列 | 用途 |
-|---|---|
-| `RangeConfig` | 仅 `ZONE_RANGE_GROUPED` 用，格式 `min-max,min-max`（闭区间，顺序即组号） |
-| `SourceRuleNote` | GM 由哪条规则生成后微调；直接手填时为空 |
+| 列               | 用途                                                                     |
+|------------------|--------------------------------------------------------------------------|
+| `RangeConfig`    | 仅 `ZONE_RANGE_GROUPED` 用，格式 `min-max,min-max`（闭区间，顺序即组号） |
+| `SourceRuleNote` | GM 由哪条规则生成后微调；直接手填时为空                                  |
 
 **GM 工作台不直接连库**（2026-12-09）：`game-platform/gm` 的 `com.zyd.game.gm.warzone` 一律走控制面
 gRPC（`PlacementQueryService` / `PlacementControlService`，实现在 `server-rpc`），因此上面这些表
 只有控制面一个写者。接口与落点：
 
-| 接口 | 读/写到的表 |
-|---|---|
-| `GET /api/gm/warzone/{purpose}/versions` | `warzone_snapshot` / `warzone_group`（内层分组，见 §4.6） |
-| `GET /api/gm/warzone/{purpose}/placement?snapshotVersion=` | `cross_placement_group` + `cross_node_registry` + `cross_shard_lease`（页面要同时回答「归谁 / 那台机器活着吗 / 租约何时到期」） |
-| `GET /api/gm/warzone/nodes`、`GET /leases?nodeId=` | `cross_node_registry` / `cross_shard_lease` |
-| `POST /api/gm/warzone/{purpose}/placement` | 乐观锁写 `cross_placement_revision` → `cross_placement_publication` → `cross_placement_group` |
-| `POST /api/gm/warzone/{purpose}/{snapshotVersion}/shards/{groupIndex}/switchover` | `cross_shard_lease` 置 `MIGRATING` 并把 `OwnerEpoch` +1 |
+| 接口                                                                              | 读/写到的表                                                                                                                     |
+|-----------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------|
+| `GET /api/gm/warzone/{purpose}/versions`                                          | `warzone_snapshot` / `warzone_group`（内层分组，见 §4.6）                                                                       |
+| `GET /api/gm/warzone/{purpose}/placement?snapshotVersion=`                        | `cross_placement_group` + `cross_node_registry` + `cross_shard_lease`（页面要同时回答「归谁 / 那台机器活着吗 / 租约何时到期」） |
+| `GET /api/gm/warzone/nodes`、`GET /leases?nodeId=`                                | `cross_node_registry` / `cross_shard_lease`                                                                                     |
+| `POST /api/gm/warzone/{purpose}/placement`                                        | 乐观锁写 `cross_placement_revision` → `cross_placement_publication` → `cross_placement_group`                                   |
+| `POST /api/gm/warzone/{purpose}/{snapshotVersion}/shards/{groupIndex}/switchover` | `cross_shard_lease` 置 `MIGRATING` 并把 `OwnerEpoch` +1                                                                         |
 
 默认关闭（`gm.warzone.enabled=false`，关闭时接口 404）；开启后 `gm.warzone.control.host` / `port`
 缺失即**启动失败**（没有控制面就没有任何可查可改的东西，静默退化成「接口在、查不到」更难查）。
@@ -250,13 +250,14 @@ ZONE=1-100@cross-1                    指定区服区间固定到该节点（必
 玩法配置的「版本登记 + 内容」。目的是让客户端只比版本，不必每次登录都拉全量：
 客户端存 `(族, 版本)`，登录时报上来，一致就不下发内容。
 
-| 表 | 用途 | 谁在用 |
-|---|---|---|
-| `gameplay_config_version` | 每族一行：当前生效版本 + 内容摘要 + 谁改的 + 改了什么 | `JdbcGameplayConfigStore`（读）/ `JdbcGameplayConfigPublisher`（写） |
-| `gameplay_config` | 每族每版本一套键值（`Family` / `Version` / `ConfigKey` / `Value`） | 同上 |
+| 表                        | 用途                                                               | 谁在用                                                               |
+|---------------------------|--------------------------------------------------------------------|----------------------------------------------------------------------|
+| `gameplay_config_version` | 每族一行：当前生效版本 + 内容摘要 + 谁改的 + 改了什么              | `JdbcGameplayConfigStore`（读）/ `JdbcGameplayConfigPublisher`（写） |
+| `gameplay_config`         | 每族每版本一套键值（`Family` / `Version` / `ConfigKey` / `Value`） | 同上                                                                 |
 
 DDL 出处：`game-platform/db/schema/11-platform_config.schema.sql`（**建库语句在 `00-server.create-databases.sql`**）。
 四条设计约束写在该文件的注释里，这里只列判据：
+
 - **版本与内容同库同事务**：分开提交会出现「版本涨了、内容还是旧的」，客户端会认为自己是新的、永远不再拉；
 - **版本号由存储分配**（`SELECT ... FOR UPDATE` 后 +1），不靠 JVM 计数器；
 - **幂等优先**：内容摘要与当前版本相同就<b>不写库、不涨版本号</b>（顺序写反了，重试会把版本号一路涨上去）；
@@ -268,21 +269,20 @@ DDL 出处：`game-platform/db/schema/11-platform_config.schema.sql`（**建库�
 读侧在 `misc` 的 `com.zyd.game.misc.gameplayconfig`（`GameplayConfigStore`，游戏服/GM/跨服/战斗服共用），
 写侧是同一个包里的 `GameplayConfigPublisher`（受控发布角色用，**游戏服不要调**）。
 
-
 ### 4.6c 玩家分片库的 `user_item` / `user_item_ledger` / `user_item_command`（2026-11-24 加；2026-12-03 改属玩家分片）
 
 通用物品原型的表。**余额表是权威，流水表只做审计，命令表做判重**（2026-11-26 用户定案）：
 `user_item` 回答「现在有多少」，`user_item_ledger` 回答「这条命令当时改了什么、为什么」，
-`user_item_command` 回答「这条命令做过没有、结果是什么」。
-**2026-12-15 注：已接入 mainserver**（`itemStore` 扩展装配 `SnapshotItemStore` + `UserItemService`，
+`user_item_command` 回答「这条命令做过没有、结果是什么」。 **2026-12-15 注：已接入 mainserver**（`itemStore` 扩展装配
+`SnapshotItemStore` + `UserItemService`，
 GM 经 `user.item.grant` / `snapshot` / `exchange` 互调访问，见 `rpc04-task-contract-design-2026-11-23.md` §9.2）。
 用户库存的权威写入应归属于游戏服，不因数据在独立库就允许 GM 或跨服直接更新。
 
-| 表 | 用途 | 写模式与当前代码 |
-|---|---|---|
-| `user_item` | **权威余额**：每个用户每个物品一行（数量 + 最后变更时间） | **SNAPSHOT**：缓存即权威，读只读缓存，定时整行绝对值写回。代码 `ItemSnapshot` / `ItemSnapshotSource` / `SnapshotItemStore`（`SnapshotStore` 提供版本与脏标记） |
-| `user_item_ledger` | **审计流水**：唯一键 `(CommandId, ItemType, DefineId)`，`Delta` 可正可负，带 `PayloadDigest` 与 `Reason`；另有溢出五列 `Requested` / `Granted` / `Overflow` / `Policy` / `Remainder`（`Delta = 0` 也允许，只要 `Overflow > 0` 有事实要解释） | **APPEND_ONLY**：入队后批量 INSERT，`ON DUPLICATE KEY UPDATE` 幂等。代码 `LedgerRow` / `LedgerJournalSink` / `JournalItemAuditStore`；**只追加、不汇总、不压缩、不清理**；哪些物品要记由 `ItemDefine.storage = ledger` 声明。溢出（截断 / 拒收 / 折算余数 / 转邮件）**与形态无关**一律出行：命令里有审计物品时与普通行按（类型, 定义 id）合并成一行，一个审计物品都没有时走 `ItemAuditStore.recordOverflow` |
-| `user_item_command` | **命令记录（判重与结果）**：主键 `CommandId`，存请求载荷摘要、结果码、记录生成时间、操作者 `Operator` 与原因 `Reason`（2026-12-22 加，负余额/追缴可凭命令 + 原因 + 操作员解释）；不存结果详情 | **APPEND_ONLY**：同上。代码 `CommandRow` / `CommandJournalSink` / `JournalItemCommandRecordStore`（判重读「内存 + 库」）；**按时间清理**，保留窗口必须覆盖「客户端/上游会重试的那段时间」。清理工具 `com.zyd.game.misc.item.retention.ItemCommandRetentionMain`（离线 CLI，默认 dry-run，可按 `Idx_Created` 归档后再删） |
+| 表                  | 用途                                                                                                                                                                                                                                         | 写模式与当前代码                                                                                                                                                                                                                                                                                                                                                                                            |
+|---------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `user_item`         | **权威余额**：每个用户每个物品一行（数量 + 最后变更时间）                                                                                                                                                                                    | **SNAPSHOT**：缓存即权威，读只读缓存，定时整行绝对值写回。代码 `ItemSnapshot` / `ItemSnapshotSource` / `SnapshotItemStore`（`SnapshotStore` 提供版本与脏标记）                                                                                                                                                                                                                                              |
+| `user_item_ledger`  | **审计流水**：唯一键 `(CommandId, ItemType, DefineId)`，`Delta` 可正可负，带 `PayloadDigest` 与 `Reason`；另有溢出五列 `Requested` / `Granted` / `Overflow` / `Policy` / `Remainder`（`Delta = 0` 也允许，只要 `Overflow > 0` 有事实要解释） | **APPEND_ONLY**：入队后批量 INSERT，`ON DUPLICATE KEY UPDATE` 幂等。代码 `LedgerRow` / `LedgerJournalSink` / `JournalItemAuditStore`；**只追加、不汇总、不压缩、不清理**；哪些物品要记由 `ItemDefine.storage = ledger` 声明。溢出（截断 / 拒收 / 折算余数 / 转邮件）**与形态无关**一律出行：命令里有审计物品时与普通行按（类型, 定义 id）合并成一行，一个审计物品都没有时走 `ItemAuditStore.recordOverflow` |
+| `user_item_command` | **命令记录（判重与结果）**：主键 `CommandId`，存请求载荷摘要、结果码、记录生成时间、操作者 `Operator` 与原因 `Reason`（2026-12-22 加，负余额/追缴可凭命令 + 原因 + 操作员解释）；不存结果详情                                                | **APPEND_ONLY**：同上。代码 `CommandRow` / `CommandJournalSink` / `JournalItemCommandRecordStore`（判重读「内存 + 库」）；**按时间清理**，保留窗口必须覆盖「客户端/上游会重试的那段时间」。清理工具 `com.zyd.game.misc.item.retention.ItemCommandRetentionMain`（离线 CLI，默认 dry-run，可按 `Idx_Created` 归档后再删）                                                                                    |
 
 DDL 出处：`game-platform/db/schema/20-user_z.schema.sql`（应用到每个 `user_z<originZoneId>`，**脚本不含 `USE`**；
 本地由 `LocalResourceDbInitializer` 应用到 `user_z18`）。
@@ -295,8 +295,8 @@ DDL 出处：`game-platform/db/schema/20-user_z.schema.sql`（应用到每个 `u
   `routingMode=zone-prefix` 时，三张表都按 `userId` 落到
   `user_z<originZoneId>`（表随库走 —— **每个玩家库都要建这三张表**）。
   部署步骤见 `mainserver/docs/own-engine-deployment.md` §4.4a；
-  证据 `ItemShardRoutingViaResourceDbTest`、`ItemShardRoutingTest`。
-  **`dbGroup=<库组名>` 模式已于 2026-12-04 退出**：配了会在启动期失败并指名改用
+  证据 `ItemShardRoutingViaResourceDbTest`、`ItemShardRoutingTest`。 **`dbGroup=<库组名>` 模式已于 2026-12-04 退出**
+  ：配了会在启动期失败并指名改用
   `routingMode=zone-prefix`（静默忽略会让部署方以为还在按库组分片）；
 
 - **余额是快照（2026-12-03）**：读与写都只碰缓存（首次访问从库加载整份状态），
@@ -332,14 +332,14 @@ DDL 出处：`game-platform/db/schema/20-user_z.schema.sql`（应用到每个 `u
   固定 200ms 节拍 + 运营参数 `item.flushIntervalMs`，默认 1000ms、可热改），
   关服时 8 秒预算内重试排空，仍失败则把内存里的待落库内容落盘 `item-flush-spill.jsonl`
   并在下次启动补写；outbox 段文件留在磁盘上，库恢复后自动回放。
-  代价是**进程崩溃会丢「间隔 + 节拍」内的余额变更**（默认 1.2 秒）；正常关服不丢。
-  **GM 发放也走这个节奏**：`user.item.grant` 不回「已落库」，`COMMITTED` 的含义是
+  代价是**进程崩溃会丢「间隔 + 节拍」内的余额变更**（默认 1.2 秒）；正常关服不丢。 **GM 发放也走这个节奏**：`user.item.grant`
+  不回「已落库」，`COMMITTED` 的含义是
   「已在内存中生效」；需要落库的跨模式步骤（邮件领取）用 `flushOwner` 定向刷。
   配置发布与版本语义见物品设计，不在这里重复维护。
 
 物品系统的目标边界与原子持久化实验见 `generic-item-system-2026-11-24.md` §1、§5；
-可靠命令见 `reliable-delivery-design-2026-11-24.md`。
-**2026-12-15 注：本节早先写的「本次只是规划，没有更改现有 DDL」已过期** ——
+可靠命令见 `reliable-delivery-design-2026-11-24.md`。 **2026-12-15 注：本节早先写的「本次只是规划，没有更改现有
+DDL」已过期** ——
 三张表已落在 `db/schema/20-user_z.schema.sql`，表结构以该文件与本清单 §4.6c 为准。
 未来的新修订/幂等结构必须在存储方案通过后同时更新 SQL 与本清单，不把原型的逐项增减
 宣称为已具备可靠发放；也不在 GM 中直接装配这份仓储作为捷径。
@@ -349,18 +349,18 @@ DDL 出处：`game-platform/db/schema/20-user_z.schema.sql`（应用到每个 `u
 GM 管理端自己的库：**只存「谁在什么时候做了什么」这类证据**，不存任何玩家数据。
 玩家库存、会话、区服状态仍由游戏服回答，GM 经 RPC 请求，不直连用户库。
 
-| 表 | 用途 | 当前代码 |
-|---|---|---|
-| `gm_audit_log` | 每条 HTTP 请求一行：操作员、方法、路径、状态、结论、耗时、来源地址 | `gm` 的 `com.zyd.game.gm.audit.JdbcAuditStore`（只写）；查询直接查库，接口未开 |
-| `gm_item_command` | **物品发放的待确认预览、受理意图 + 推进状态 + 结果**（2026-11-27 加；2026-12-21 扩展；2026-12-22 增 `RevisionBefore`/`RevisionAfter`）：主键 `CommandId`，存规范化载荷/摘要、固定路径、预览摘要/结果/所有者上下文/过期与确认时刻、库存前后修订 | `gm` 的 `com.zyd.game.gm.user.JdbcGmItemCommandStore`（`find` / `insert` / `confirmPreview` / `expirePreview` / `claimForDispatch` / `finish` / `findUnfinished`），状态机在 `GmItemGrantService` |
-| `actor_permit_expansion_log` | **actor 模块额度扩容记录**（2026-12-08 加）：每行一次已发生的扩容（模块 / 档位 / `FromPermit -> ToPermit` / 触发它的本周期 `denied` 次数 / 模块上限），只增不改 | 写：`mainserver` 的 `com.zyd.game.gameserver.observation.ActorPermitExpansionLogConfig`（经 `misc` 的 `PermitExpansionEventWriter` 异步批量写）；读：`gm` 的 `GET /api/gm/actor-permits/expansions`（`misc` 的 `JdbcPermitExpansionEventQueryStore`） |
+| 表                           | 用途                                                                                                                                                                                                                                           | 当前代码                                                                                                                                                                                                                                              |
+|------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `gm_audit_log`               | 每条 HTTP 请求一行：操作员、方法、路径、状态、结论、耗时、来源地址                                                                                                                                                                             | `gm` 的 `com.zyd.game.gm.audit.JdbcAuditStore`（只写）；查询直接查库，接口未开                                                                                                                                                                        |
+| `gm_item_command`            | **物品发放的待确认预览、受理意图 + 推进状态 + 结果**（2026-11-27 加；2026-12-21 扩展；2026-12-22 增 `RevisionBefore`/`RevisionAfter`）：主键 `CommandId`，存规范化载荷/摘要、固定路径、预览摘要/结果/所有者上下文/过期与确认时刻、库存前后修订 | `gm` 的 `com.zyd.game.gm.user.JdbcGmItemCommandStore`（`find` / `insert` / `confirmPreview` / `expirePreview` / `claimForDispatch` / `finish` / `findUnfinished`），状态机在 `GmItemGrantService`                                                     |
+| `actor_permit_expansion_log` | **actor 模块额度扩容记录**（2026-12-08 加）：每行一次已发生的扩容（模块 / 档位 / `FromPermit -> ToPermit` / 触发它的本周期 `denied` 次数 / 模块上限），只增不改                                                                                | 写：`mainserver` 的 `com.zyd.game.gameserver.observation.ActorPermitExpansionLogConfig`（经 `misc` 的 `PermitExpansionEventWriter` 异步批量写）；读：`gm` 的 `GET /api/gm/actor-permits/expansions`（`misc` 的 `JdbcPermitExpansionEventQueryStore`） |
 
 `gm_item_command` 的几条边界（读这张表之前先看）：
 
 - **它不是玩家库存**：GM 只记录「谁批的、批了什么、推进到哪」；库存的权威在游戏服的
   `user_item`，两者不一致时以游戏服为准。GM 不直连用户库，写入经 `user.item.grant`；
-- **受理先于派发**：状态 `ACCEPTED` 的行代表「已授权、尚未证明游戏服成功执行」。管理库不可用时
-  **不派发**（发出去的东西必须能追溯），接口回 503 并给原因码 `ITEM_COMMAND_STORE_NOT_CONFIGURED`；
+- **受理先于派发**：状态 `ACCEPTED` 的行代表「已授权、尚未证明游戏服成功执行」。管理库不可用时 **不派发**（发出去的东西必须能追溯），接口回
+  503 并给原因码 `ITEM_COMMAND_STORE_NOT_CONFIGURED`；
 - **新写入必须预览确认**：`PREVIEW` 表示所有者已返回真实预览、GM 已持久化完整待确认草稿；
   `DeliveryPath` 固定 `INVENTORY` / `MAIL`，`PreviewDigest` 绑定意图、逐项结果、所有者上下文和过期时刻。
   `POST /preview` 创建，`POST /{commandId}/confirm` 条件更新为 `ACCEPTED` 并同步派发；
@@ -417,8 +417,8 @@ DDL 出处：`game-platform\db\schema\13-platform_gm.schema.sql`，建库在 `00
   没有它，事后分不清「因为被拒而扩」与「因为配置变了」；
 - **`ToPermit` 可能小于 `FromPermit × 1.5`**：扩容会被「该档位 Σ(额度) ≤ 窗口」夹住。
   被夹住说明窗口已经分完 —— 那是抬窗口的信号，不是继续调这个模块的信号；
-- **丢弃是允许的，但必须可见**：写不进去时（队列满 / 库长期不可用）入队侧直接丢弃并计数，
-  **绝不阻塞上报线程**；丢弃数会以限流 WARN 打在 `actor-permit-expansion-log` 线程上。
+- **丢弃是允许的，但必须可见**：写不进去时（队列满 / 库长期不可用）入队侧直接丢弃并计数， **绝不阻塞上报线程**；丢弃数会以限流
+  WARN 打在 `actor-permit-expansion-log` 线程上。
   所以「GM 里少了某次扩容」有两种原因：真没扩，或落库被丢——看日志能区分；
 - **只增不改**：应用层没有 UPDATE/DELETE 入口。保留期按 `Idx_Time` 归档，脚本不做清理。
 
@@ -440,11 +440,11 @@ writer 从入队到落库整条链路）；敏感性：把 `FromPermit`/`ToPermi
 运营参数（活动开关、消耗、概率这类「策划随时要改、又不能发版」的键）按**写入路径**分表，
 每条路径一个写者：
 
-| 表 | 写者 | 用途 |
-|---|---|---|
-| `config_param` | **导出流程 或 GM 一键发布**（见下） | base 值；带批次号 `Version` 与 `UpdatedAtMs` |
-| `config_override` | **只有 GM** | 长期覆盖；带 `Operator` / `Reason` / `CreatedAtMs`，撤销 = `IsActive=0`（不删行） |
-| `config_param_publish` | **只有 GM 一键发布** | 每次发布一行：批次号、来源、sha256、解析/写入行数、操作员、原因 |
+| 表                     | 写者                                | 用途                                                                              |
+|------------------------|-------------------------------------|-----------------------------------------------------------------------------------|
+| `config_param`         | **导出流程 或 GM 一键发布**（见下） | base 值；带批次号 `Version` 与 `UpdatedAtMs`                                      |
+| `config_override`      | **只有 GM**                         | 长期覆盖；带 `Operator` / `Reason` / `CreatedAtMs`，撤销 = `IsActive=0`（不删行） |
+| `config_param_publish` | **只有 GM 一键发布**                | 每次发布一行：批次号、来源、sha256、解析/写入行数、操作员、原因                   |
 
 生效值 = `override ?? base`，读取侧两条查询在内存合并（`CommonConfigCache` 已是「读快照 + 失败保留旧值」）。
 
@@ -452,8 +452,8 @@ writer 从入队到落库整条链路）；敏感性：把 `FromPermit`/`ToPermi
 「导出 → 生成增量 SQL → 人工执行 → 通知」四步，于是 GM 也能写 base。
 两条路都遵守同一套规则：**只写变化行**（值没变的不碰 `UpdatedAtMs`）、批次号整批一个、
 `config_override` 一行都不碰。GM 那条额外在**同一个事务**里写 `config_param_publish` ——
-没有这条记录，事后无法回答「这批是导出写的，还是 GM 从哪个文件推的」。
-**这也是这张表存在的唯一理由**：`config_param` 本身没有「谁改的」列，只留最后写者会丢历史。
+没有这条记录，事后无法回答「这批是导出写的，还是 GM 从哪个文件推的」。 **这也是这张表存在的唯一理由**：`config_param`
+本身没有「谁改的」列，只留最后写者会丢历史。
 
 **为什么覆盖不再有到期时刻（2026-12-10 删 `ExpireAtMs`）**：设计「临时覆盖」时以为
 「到期自动失效」能防「忘了撤销」，实际带来的是更难查的问题 ——
@@ -461,8 +461,8 @@ writer 从入队到落库整条链路）；敏感性：把 `FromPermit`/`ToPermi
 出事时第一反应是查时间而不是查人；「到期了」与「撤销了」在日志里也看不出区别，追责链断掉。
 现在覆盖**一律长期生效，只有显式撤销才结束**；代价（忘了撤销）由两处兜：
 GM 列表显示「写入时刻 · 已生效多久」（`overrideAtMs` / `overrideAgeMs`），
-以及校验 SQL 第 2 条（把所有生效覆盖按写入时刻列出来）。
-**升级注意**：旧库里 `IsActive=1` 且原本「即将到期」的覆盖会变成永久生效，升级后请跑一次那条 SQL 逐个确认。
+以及校验 SQL 第 2 条（把所有生效覆盖按写入时刻列出来）。 **升级注意**：旧库里 `IsActive=1` 且原本「即将到期」的覆盖会变成永久生效，升级后请跑一次那条
+SQL 逐个确认。
 
 **为什么不是一张表加「来源」列**：两个写者的生命周期不同 —— base 是整批覆盖，override 是单点、可撤销。
 混在一起之后「这一行为什么是这个值」只能靠列的组合去猜，猜错的表现就是「我导了库怎么没生效」。
@@ -501,8 +501,8 @@ GM 列表显示「写入时刻 · 已生效多久」（`overrideAtMs` / `overrid
 内容表（Luban 产物）要「上传 → 立刻生效」，而 GM 与游戏服之间没有共享文件系统，
 所以库里存一份**不可变快照**，游戏服按 `SnapshotId` 取内容：
 
-| 表 | 写者 | 用途 |
-|---|---|---|
+| 表                | 写者                           | 用途                                                                 |
+|-------------------|--------------------------------|----------------------------------------------------------------------|
 | `config_snapshot` | **只有 GM**（上传 / 切换生效） | 一行一份快照（zip）+ 生效指针 `IsActive`；`(Env, SnapshotId)` 是主键 |
 
 **行不可变**：`SnapshotId` 就是清单哈希，同一主键的内容必然相同，所以「回滚」= 把 `IsActive` 指回旧行，
@@ -543,7 +543,6 @@ SELECT Env, SnapshotId, Bytes, Operator, CreatedAtMs FROM config_snapshot WHERE 
 敏感性验证：把 ACTIVE 那句 SQL 改成「先 `UPDATE ... SET IsActive=0 WHERE Env=?` 再置 1」，
 `JdbcConfigSnapshotStoreTest` 的切换用例立刻红（两步之间没有任何生效行）。
 
-
 ### 4.6g 玩家分片库的 `user_mail`（2026-11-30 加；2026-12-03 改属玩家分片，DDL 在 `schema/20-user_z.schema.sql`）
 
 奖励邮件：**GM 受理 → mainserver `user.mail.send` RPC 直投到收件人分片 → 玩家在游戏内读 / 领取**。
@@ -560,14 +559,14 @@ GM → mainserver `user.mail.send` RPC；入口节点本机路由表查不到收
 `PeerMailSendForwarder` 按 `ZoneUserCallRouter` 转发到归属节点（仍是同一契约，「本机能解析则本地投递」）；
 历史 `platform_gm.user_mail_outbox` 积压仍由 `MailOutboxDeliverMain` 投递。
 
-| 表 | 位置 | 用途 | 当前代码 |
-|---|---|---|---|
-| `user_mail` | `user_z<originZoneId>` | 一封邮件一行：类型、标题/正文、规范化附件文本、发送人、原因、发送/过期/已读/已领/撤回时刻 | `misc` 的 `com.zyd.game.misc.mail.JdbcMailboxStore`（写 + 读 + 状态迁移）；游戏服侧 `com.zyd.game.gameserver.user.mail.MailboxService` |
-| `user_mail_outbox` | `platform_gm` | **历史/兼容通道**的投递受理：正文 + 状态 + 重试计数。2026-12-13 起新的指定玩家 RPC 不再写它 | `JdbcGmMailOutboxStore` / `MailOutboxDeliverMain` |
-| `mail_broadcast` | `platform_gm` | 全服/区服邮件的**一份模板**、幂等键、是否包含未来角色、ACTIVE/TERMINATED | `JdbcMailBroadcastStore`；GM 写、mainserver 只读 |
-| `mail_broadcast_zone` | `platform_gm` | 模板创建时冻结的原始区集合；ALL 无行，ZONE 一行，UNIT 为解析后的全部原始区 | 同上 |
-| `user_mail_seq` | `user_z<originZoneId>` | 每用户持久 `NextMailId`，CAS 取号，删除邮件不回退 | `MailIds` |
-| `mail_broadcast_state` | `user_z<originZoneId>` | 玩家对广播的懒状态：已读、已领、稳定领取命令 id；无行 = 未读未领 | `JdbcBroadcastStateStore` / `ShardedBroadcastStateStore` |
+| 表                     | 位置                   | 用途                                                                                        | 当前代码                                                                                                                               |
+|------------------------|------------------------|---------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------|
+| `user_mail`            | `user_z<originZoneId>` | 一封邮件一行：类型、标题/正文、规范化附件文本、发送人、原因、发送/过期/已读/已领/撤回时刻   | `misc` 的 `com.zyd.game.misc.mail.JdbcMailboxStore`（写 + 读 + 状态迁移）；游戏服侧 `com.zyd.game.gameserver.user.mail.MailboxService` |
+| `user_mail_outbox`     | `platform_gm`          | **历史/兼容通道**的投递受理：正文 + 状态 + 重试计数。2026-12-13 起新的指定玩家 RPC 不再写它 | `JdbcGmMailOutboxStore` / `MailOutboxDeliverMain`                                                                                      |
+| `mail_broadcast`       | `platform_gm`          | 全服/区服邮件的**一份模板**、幂等键、是否包含未来角色、ACTIVE/TERMINATED                    | `JdbcMailBroadcastStore`；GM 写、mainserver 只读                                                                                       |
+| `mail_broadcast_zone`  | `platform_gm`          | 模板创建时冻结的原始区集合；ALL 无行，ZONE 一行，UNIT 为解析后的全部原始区                  | 同上                                                                                                                                   |
+| `user_mail_seq`        | `user_z<originZoneId>` | 每用户持久 `NextMailId`，CAS 取号，删除邮件不回退                                           | `MailIds`                                                                                                                              |
+| `mail_broadcast_state` | `user_z<originZoneId>` | 玩家对广播的懒状态：已读、已领、稳定领取命令 id；无行 = 未读未领                            | `JdbcBroadcastStateStore` / `ShardedBroadcastStateStore`                                                                               |
 
 `user_mail` 的几条边界（读这张表之前先看）：
 
@@ -575,8 +574,8 @@ GM → mainserver `user.mail.send` RPC；入口节点本机路由表查不到收
   两表不在一个事务里，也不需要 —— 领取的判重靠 `user_item_command` 的 `ClaimCommandId`（旧行回退
   `mail:<userId>:<mailId>`）；
 - **主键是 `(UserId, MailId)`，`MailId` 是该用户邮箱内的持久序号**（2026-12-13 修订）：
-  由 `MailIds` 对 `user_mail_seq` 做 CAS 取号；首次用现有 `MAX(MailId)+1` 初始化，之后只增不减。
-  **不要再改回 `MAX+1`**：邮件删除后最大值会回退，旧领取命令键可能撞上新邮件。
+  由 `MailIds` 对 `user_mail_seq` 做 CAS 取号；首次用现有 `MAX(MailId)+1` 初始化，之后只增不减。 **不要再改回 `MAX+1`**
+  ：邮件删除后最大值会回退，旧领取命令键可能撞上新邮件。
   `ClaimCommandId` 保存领取命令身份；旧行 NULL 时回退 `mail:<userId>:<mailId>`；
 - **投递幂等键是 `(UserId, OutboxId)`**：`OutboxId` 是 GM 受理行的 id
   （`platform_gm.user_mail_outbox.OutboxId`）。没有它，「插入成功、还没标 outbox 就崩溃」
@@ -586,8 +585,8 @@ GM → mainserver `user.mail.send` RPC；入口节点本机路由表查不到收
   由 `user_mail` 增列 + 唯一键 `Uk_User_SourceCmd` 承担。**NULL 在唯一索引里彼此不相等**，
   所以 GM 邮件（走 `OutboxId`）与老数据不受影响。
   实现口径与 `OutboxId` 一致：**先按幂等键查一次 → 普通 INSERT → 异常后再查一次**，
-  用后一次查的结果区分「并发同键（幂等命中）」与「发号/主键冲突（重试）」——
-  **不要**改成 `ON DUPLICATE KEY UPDATE`，那会把后者静默吞成「已投递」，邮件就丢了。
+  用后一次查的结果区分「并发同键（幂等命中）」与「发号/主键冲突（重试）」—— **不要**改成 `ON DUPLICATE KEY UPDATE`
+  ，那会把后者静默吞成「已投递」，邮件就丢了。
   实现：`JdbcMailboxStore#deliverIfAbsent` + `MailIds`；
   GM RPC 的键为 `gm:<requestKey>:<userId>`，显式过期时间参与同键载荷比较；
   跨服默认 `expireAtMs=0` 重试会重新推算有效期，不比较该时间；
@@ -606,8 +605,8 @@ GM → mainserver `user.mail.send` RPC；入口节点本机路由表查不到收
 - **领取顺序是先发物品、后标记**：反过来崩溃会「邮件显示已领、物品没到账」，不可自愈；
   先发后标记崩溃后玩家再点一次，命令判重挡住重复发放、然后标记，可自愈；
 - **邮箱上限是懒删除**（2026-12-04 用户定）：每人最多 500 封（投递器 `--mailbox-limit`）。
-  投递成功后按发送时间最早删「**附件已领取 / 无附件**」的邮件，直到回到上限内；
-  **未领取的附件邮件一封都不删** —— 删了等于吞掉玩家还没拿到的东西，全是这类时超过上限也照旧保存。
+  投递成功后按发送时间最早删「**附件已领取 / 无附件**」的邮件，直到回到上限内； **未领取的附件邮件一封都不删** ——
+  删了等于吞掉玩家还没拿到的东西，全是这类时超过上限也照旧保存。
   上限是体验保护，不是安全边界；**拒收新邮件才是错的**（玩家会永远收不到补偿）。
   为什么先投递再删：先删会让「插入失败」变成白删老邮件；
 - **能按时间清理**（与 `user_item` 最大的区别）：过期邮件由离线 CLI
@@ -627,11 +626,11 @@ GM → mainserver `user.mail.send` RPC；入口节点本机路由表查不到收
 
 **谁来连这个库**（三个执行点、三套配置键，别配混）：
 
-| 进程 | 配置键 | 干什么 |
-|---|---|---|
-| `gm` | `gm.mail.jdbc.url/user/password`；广播 ZONE/UNIT 另用 `gm.mail.resource-jdbc.*`（可从 platform_gm URL 推导 resource） | 指定玩家 RPC、广播创建/停止、历史 outbox 查询/撤回；不持有玩家分片凭据 |
-| `ops-toolkit` | `MailOutboxDeliverMain --gm-db=<properties> --resource-db=<properties>`（缺省 dry-run） | 只投递历史 outbox；新的 RPC 邮件不经此队列 |
-| `mainserver` | `-Dcom.zyd.game.mailStoreConfigPath`；广播读侧 `-Dcom.zyd.game.mailBroadcastConfigPath`（缺省从 Resource_URL 推导 platform_gm） | 普通邮件 + 广播列表/已读/领取；注册时间走角色主数据现行路由 |
+| 进程          | 配置键                                                                                                                          | 干什么                                                                 |
+|---------------|---------------------------------------------------------------------------------------------------------------------------------|------------------------------------------------------------------------|
+| `gm`          | `gm.mail.jdbc.url/user/password`；广播 ZONE/UNIT 另用 `gm.mail.resource-jdbc.*`（可从 platform_gm URL 推导 resource）           | 指定玩家 RPC、广播创建/停止、历史 outbox 查询/撤回；不持有玩家分片凭据 |
+| `ops-toolkit` | `MailOutboxDeliverMain --gm-db=<properties> --resource-db=<properties>`（缺省 dry-run）                                         | 只投递历史 outbox；新的 RPC 邮件不经此队列                             |
+| `mainserver`  | `-Dcom.zyd.game.mailStoreConfigPath`；广播读侧 `-Dcom.zyd.game.mailBroadcastConfigPath`（缺省从 Resource_URL 推导 platform_gm） | 普通邮件 + 广播列表/已读/领取；注册时间走角色主数据现行路由            |
 
 **2026-12-13 发布迁移约束**：先执行 `13-platform_gm.schema.sql` 与每个 `user_z*` 的
 `20-user_z.schema.sql`，补 `user_mail.ClaimCommandId`、`user_mail_seq`、`mail_broadcast_state`
@@ -693,8 +692,8 @@ originZoneId = userId / 10_000_000              (O(1) 反解，人眼可读：7 
 
 实现见 `gameserver/zone/config/ZoneUserIdCodec`（编码/解码，**越界抛异常、绝不进位到下一个区号**）。
 
-| 表 | 用途 | 当前代码 |
-|---|---|---|
+| 表              | 用途                                                                | 当前代码                             |
+|-----------------|---------------------------------------------------------------------|--------------------------------------|
 | `zone_user_seq` | 每个区号一行：`zone_id`（主键）+ `next_seq`（下一个可发的区内序号） | `gameserver/id/ZoneUserSeqGenerator` |
 
 `zone_user_seq` 的几条边界：
@@ -726,12 +725,12 @@ originZoneId = userId / 10_000_000              (O(1) 反解，人眼可读：7 
 
 ### 4.6h 四张玩家资产表的生产归属（2026-12-02；2026-12-03 收敛为「只有分片」）
 
-| 表 | DDL 出处 | 归属 |
-|---|---|---|
-| `user_item` | `schema/20-user_z.schema.sql` | `user_z<originZoneId>` |
-| `user_item_ledger` | 同上 | `user_z<originZoneId>` |
-| `user_item_command` | 同上 | `user_z<originZoneId>` |
-| `user_mail` | 同上 | `user_z<originZoneId>` |
+| 表                  | DDL 出处                      | 归属                   |
+|---------------------|-------------------------------|------------------------|
+| `user_item`         | `schema/20-user_z.schema.sql` | `user_z<originZoneId>` |
+| `user_item_ledger`  | 同上                          | `user_z<originZoneId>` |
+| `user_item_command` | 同上                          | `user_z<originZoneId>` |
+| `user_mail`         | 同上                          | `user_z<originZoneId>` |
 
 - **`user_mail` 不是 `gm_mail`**（2026-12-04 用户定）：本表是**玩家的邮箱**（键 `UserId`、读的人是玩家、
   领取写同一玩家的 `user_item`）。`gm_mail` 这个名字留给另一种东西 —— **GM 下发的条件邮件**
@@ -768,14 +767,14 @@ originZoneId = userId / 10_000_000              (O(1) 反解，人眼可读：7 
 合服单元的**运行期归属 / 租约**。归属的**意图**仍然是 `ZoneUnit.NodeId`（§4.7），
 本表只记「运行期谁在第几代持有、当前什么状态、租约何时到期」：
 
-| 列 | 含义 |
-|---|---|
-| `ZoneUnitId` | 合服单元 id（主键）；**一行一个单元，不按用户** |
-| `OwnerNodeId` | 当前持有节点；`0` = 无主 |
-| `OwnerEpoch` | 栅栏令牌：所有权每次变化严格 +1（防脑裂） |
-| `State` | `ACTIVE` / `DRAINING` / `FLUSHED` / `FENCED` |
-| `LeaseExpireAtMs` | 租约到期；`0` = 不设租约（按静态归属） |
-| `UpdatedAtMs` | 最后一次状态变更时刻 |
+| 列                | 含义                                            |
+|-------------------|-------------------------------------------------|
+| `ZoneUnitId`      | 合服单元 id（主键）；**一行一个单元，不按用户** |
+| `OwnerNodeId`     | 当前持有节点；`0` = 无主                        |
+| `OwnerEpoch`      | 栅栏令牌：所有权每次变化严格 +1（防脑裂）       |
+| `State`           | `ACTIVE` / `DRAINING` / `FLUSHED` / `FENCED`    |
+| `LeaseExpireAtMs` | 租约到期；`0` = 不设租约（按静态归属）          |
+| `UpdatedAtMs`     | 最后一次状态变更时刻                            |
 
 三条边界：
 
@@ -821,31 +820,31 @@ GM 可改的「通用配置」：ENV（环境配置，启动期读、可能要�
 
 **`app_config`（唯一一张通用配置表）**
 
-| 列 | 含义 |
-|---|---|
-| `Env` | 环境（dev/test/prod）；主键第一列 |
-| `Scope` | `ENV` / `BIZ`；决定「什么时候生效」 |
-| `GroupName` | 命名空间（`debug` / `item` / `activity` …）；**空串 = 全局**，GM 路径里用 `_` 表示 |
-| `AppKey` | 键 |
-| `AppValue` | 值（字符串；类型由 `ValueType` 声明） |
-| `ValueType` | `STRING` / `INT` / `LONG` / `BOOL`；写入时按它校验（`DEBUG=tru` 直接拒） |
-| `RestartRequired` | `1` = 改了必须重启才生效（ENV 类常见；BIZ 恒为 0） |
-| `UpdatedBy` | 谁改的（GM 账号或 `export`） |
-| `Reason` | 为什么改（工单号/说明） |
-| `UpdatedAtMs` | 写入时刻（epoch 毫秒） |
-| `Version` | 批次号：整批发布一个号；单键改也分配一个号 |
+| 列                | 含义                                                                               |
+|-------------------|------------------------------------------------------------------------------------|
+| `Env`             | 环境（dev/test/prod）；主键第一列                                                  |
+| `Scope`           | `ENV` / `BIZ`；决定「什么时候生效」                                                |
+| `GroupName`       | 命名空间（`debug` / `item` / `activity` …）；**空串 = 全局**，GM 路径里用 `_` 表示 |
+| `AppKey`          | 键                                                                                 |
+| `AppValue`        | 值（字符串；类型由 `ValueType` 声明）                                              |
+| `ValueType`       | `STRING` / `INT` / `LONG` / `BOOL`；写入时按它校验（`DEBUG=tru` 直接拒）           |
+| `RestartRequired` | `1` = 改了必须重启才生效（ENV 类常见；BIZ 恒为 0）                                 |
+| `UpdatedBy`       | 谁改的（GM 账号或 `export`）                                                       |
+| `Reason`          | 为什么改（工单号/说明）                                                            |
+| `UpdatedAtMs`     | 写入时刻（epoch 毫秒）                                                             |
+| `Version`         | 批次号：整批发布一个号；单键改也分配一个号                                         |
 
 主键 `(Env, Scope, GroupName, AppKey)`。
 
-| 表 | 写者 | 用途 |
-|---|---|---|
-| `app_config` | **GM 通用配置接口**（`/api/gm/app-config` 的 PUT/DELETE）或导出流程 | 值本身；**没有覆盖层**，这一行就是生效值 |
-| `app_config_version` | 同上（与 `app_config` 的写**同一事务**） | 版本行：每 `Env` 一行，`Version` 单调递增 |
-| `app_config_publish` | 同上 | 变更记录（只追加）：整批发布与单键改各写一行 |
+| 表                   | 写者                                                                | 用途                                         |
+|----------------------|---------------------------------------------------------------------|----------------------------------------------|
+| `app_config`         | **GM 通用配置接口**（`/api/gm/app-config` 的 PUT/DELETE）或导出流程 | 值本身；**没有覆盖层**，这一行就是生效值     |
+| `app_config_version` | 同上（与 `app_config` 的写**同一事务**）                            | 版本行：每 `Env` 一行，`Version` 单调递增    |
+| `app_config_publish` | 同上                                                                | 变更记录（只追加）：整批发布与单键改各写一行 |
 
 **版本行机制（为什么能省掉 30 秒全表读）**：写侧在同一个事务里 `Version = max(now, old+1)`
-（`SELECT ... FOR UPDATE` 分配，不会回退），读侧每 30 秒只 `SELECT Version FROM app_config_version`，
-**变了才拉全表**。常态成本从「~20 KB / 30 秒」降到「1 行 / 30 秒」；版本号同时是对账依据：
+（`SELECT ... FOR UPDATE` 分配，不会回退），读侧每 30 秒只 `SELECT Version FROM app_config_version`， **变了才拉全表**
+。常态成本从「~20 KB / 30 秒」降到「1 行 / 30 秒」；版本号同时是对账依据：
 GM 应答带 `configVersion=N`，游戏服 reload 后回报自己的 `loadedVersion`，对不上就是没刷到。
 周期还加了 jitter，避免同批部署的进程同一毫秒打库。
 
@@ -856,12 +855,12 @@ GM 应答带 `configVersion=N`，游戏服 reload 后回报自己的 `loadedVers
 
 **与 `table_reload_log` 的分工**：两者都是 GM 写的审计流水，但记的粒度不同 ——
 
-| | `table_reload_log` | `app_config_publish` |
-|---|---|---|
-| 回答的问题 | **刷了哪张表**（活动参数宽表整表替换） | **哪批改了哪些键**（通用配置） |
-| 一行对应 | 一次上传中的一张表 | 一个批次（整批发布或一次单键改） |
-| 目标 | 任意白名单活动参数表（`gm.table-reload.tables`） | 固定三张 `app_config*` 表 |
-| 内容变化 | `RowsWritten` / `RowsDeleted`（整表替换，含 prune） | `RowsParsed` / `RowsWritten` / `RowsDeleted` + `Source` / `Digest` |
+|            | `table_reload_log`                                  | `app_config_publish`                                               |
+|------------|-----------------------------------------------------|--------------------------------------------------------------------|
+| 回答的问题 | **刷了哪张表**（活动参数宽表整表替换）              | **哪批改了哪些键**（通用配置）                                     |
+| 一行对应   | 一次上传中的一张表                                  | 一个批次（整批发布或一次单键改）                                   |
+| 目标       | 任意白名单活动参数表（`gm.table-reload.tables`）    | 固定三张 `app_config*` 表                                          |
+| 内容变化   | `RowsWritten` / `RowsDeleted`（整表替换，含 prune） | `RowsParsed` / `RowsWritten` / `RowsDeleted` + `Source` / `Digest` |
 
 同一个动作（GM 改了一个运营值）只会在其中一个留痕：改活动宽表走 `/api/gm/table-reload`，
 改通用键走 `/api/gm/app-config`。
@@ -923,13 +922,13 @@ DDL 唯一出处是 `db/schema/07-resource.schema.sql`（两张表，可重复�
 
 ### 4.7 资源库里 `game-platform` **只读**的表（外部的结构）
 
-| 表 | 用途 | 谁在用 |
-|---|---|---|
-| `ZoneConfig` | 区服定义（`ZoneId` / `Name` / `ZoneUnitId` / `OpenDateTime` / `IsUsing` / 运行起止 / **`UserDbAlias`**） | `JdbcZoneDirectorySource` |
-| `ZoneUnit` | 合服单元（`ZoneUnitId` / `ZoneDbName` / **`NodeId`** / `RedisNodeNames`） | `JdbcZoneDirectorySource` |
-| `nodeconfig` | **节点目录**（2026-12-02 加）：`NodeId` PK / `TcpHostPort`（客户端连）/ `PeerHostPort`（进程互调） | `gameserver/zone/config/NodeDirectory`（经 `ZoneLoader.loadNodeDirectory()`） |
-| `CommonConfig` | 公共配置（`Name` PK / `Value`） | `misc.config.CommonConfigCache`（游戏服 `ConfigCaches.common()`） |
-| `PackageStateConfig` | 包状态配置（10 列，`IsUsing` 是 `tinyint`） | `misc.config.PackageStateConfigCache`（游戏服 `ConfigCaches.packageState()`） |
+| 表                   | 用途                                                                                                     | 谁在用                                                                        |
+|----------------------|----------------------------------------------------------------------------------------------------------|-------------------------------------------------------------------------------|
+| `ZoneConfig`         | 区服定义（`ZoneId` / `Name` / `ZoneUnitId` / `OpenDateTime` / `IsUsing` / 运行起止 / **`UserDbAlias`**） | `JdbcZoneDirectorySource`                                                     |
+| `ZoneUnit`           | 合服单元（`ZoneUnitId` / `ZoneDbName` / **`NodeId`** / `RedisNodeNames`）                                | `JdbcZoneDirectorySource`                                                     |
+| `nodeconfig`         | **节点目录**（2026-12-02 加）：`NodeId` PK / `TcpHostPort`（客户端连）/ `PeerHostPort`（进程互调）       | `gameserver/zone/config/NodeDirectory`（经 `ZoneLoader.loadNodeDirectory()`） |
+| `CommonConfig`       | 公共配置（`Name` PK / `Value`）                                                                          | `misc.config.CommonConfigCache`（游戏服 `ConfigCaches.common()`）             |
+| `PackageStateConfig` | 包状态配置（10 列，`IsUsing` 是 `tinyint`）                                                              | `misc.config.PackageStateConfigCache`（游戏服 `ConfigCaches.packageState()`） |
 
 **归属列从 `ZoneConfig` 上移到 `ZoneUnit.NodeId`（2026-12-02，DDL 在 `schema/05-resource.schema.sql`）**：
 「哪些区服属于本机」不再逐字比较 `Host:Port`，而是比较「区服所属单元的 `NodeId`」与本进程的
@@ -940,8 +939,7 @@ DDL 唯一出处是 `db/schema/07-resource.schema.sql`（两张表，可重复�
   改名的理由不是洁癖：Java 侧同一个概念已经叫 `ZoneUnit` / `ZoneUnitId`（`ZoneUnit` 类、`ZoneUnitConfig`、
   `game_unit_lease.ZoneUnitId`），只有 DB 还叫旧名，于是同一行代码里出现
   `zone.getZoneUnit().getZoneUnitId()` 配 `rs.getInt("ZoneResourceId")` —— 读的人必须先证明
-  「这两个名字指的是同一列」，而证明的依据只存在于某个人的记忆里。改完全仓一处命名。
-  **已有库**（2026-12-10 之前建的）要执行一次
+  「这两个名字指的是同一列」，而证明的依据只存在于某个人的记忆里。改完全仓一处命名。 **已有库**（2026-12-10 之前建的）要执行一次
   `db/history/2026-12-10/99-rename-zone-resource-to-zone-unit.sql`；
   重跑 `schema/*.sql` 不会搬数据，只会建出一张新的空 `zoneunit`。
 - **`ZoneConfig.HostPort4<用途>` 两列已从结构里删除**（`HostPort4MainServer` / `HostPort4MainApp`）：
@@ -954,7 +952,6 @@ DDL 唯一出处是 `db/schema/07-resource.schema.sql`（两张表，可重复�
 - 本机地址（心跳 / 用户位置）仍由 `msWorkspaceConfig.xml` 的 `Host` + `TCPSeverPort` 给出（`LocalEndpoint`），
   与归属解耦；客户端要连的地址来自 `nodeconfig.TcpHostPort`。
 
-
 **权威结构是 `game-platform/db/schema/05-resource.schema.sql`（2026-12-02 起）**：
 `game-platform` 只读写的 16 张资源库表由 `05-resource.schema.sql` 这一份 `CREATE TABLE IF NOT EXISTS` 给出；
 `06-resource.schema.sql` 另加可选的 `game_unit_lease`（运行期归属/租约，见 §4.6i）；
@@ -965,15 +962,16 @@ DDL 唯一出处是 `db/schema/07-resource.schema.sql`（两张表，可重复�
 实测判据见 §5.0。真实库用例仍用独立测试库：
 `platform_test_zone`（`game-platform/db/test-fixtures/95-platform_test_zone.fixture.sql`，战区目录用）、
 `platform_test_config`（`game-platform/db/test-fixtures/96-platform_test_config.fixture.sql`，配置缓存用，**只含 10 列**）、
-`platform_test_zone_runtime`（`game-platform/db/test-fixtures/97-platform_test_zone_runtime.fixture.sql`，**运行期区服配置全列**
+`platform_test_zone_runtime`（`game-platform/db/test-fixtures/97-platform_test_zone_runtime.fixture.sql`，
+**运行期区服配置全列**
 含 `UserDbAlias` / `NodeId`，另有旧库形态 `ZoneConfigLegacy` 验证缺列回落）、
 `platform_test_login`（`99-platform_test_login.fixture.sql`，多环境登录/包体过滤 E2E）、
 `platform_test_register`（`100-platform_test_register.fixture.sql`，注册上限/对账真实库用例）。
 这些测试库都**不碰 `resource`**。
 
 `PackageStateConfig` 的 `IsUsing` 是 `tinyint(4)`：JDBC 取字符串得到 `"1"`，
-所以自有的 `PackageStateConfig.parseUsing` 把 `"1"` / `"true"` 认成 true ——
-**不要**改成 `Boolean.parseBoolean`（那会让所有行都进不了缓存，且不报错）。
+所以自有的 `PackageStateConfig.parseUsing` 把 `"1"` / `"true"` 认成 true —— **不要**改成 `Boolean.parseBoolean`
+（那会让所有行都进不了缓存，且不报错）。
 
 `ZoneUnit.ZoneDbName` 被当作 `ZoneDefinition.isolationKey`（隔离域）：不同区服库 = 不同隔离域，
 `WarZonePartitionCalculator` 用它挡住「一个战区混了两个隔离域」。
@@ -1029,8 +1027,7 @@ $cp = "ops-toolkit\target\classes;$(Get-Content ops-toolkit\target\cp.txt -Raw)"
 `nodeconfig=1` / `zoneunit=1` / `zoneconfig=1`）。实测（2026-12-02 建资源库 / 2026-12-03 加玩家分片 /
 2026-12-04 邮件表改名 `user_mail` + 预留 `zone_u18`，本机 MySQL 5.7.44）：
 建出 16 张资源库表 + 4 张玩家表（含 `user_mail`）并 `VERIFY_OK`（`06-resource.schema.sql` 另建可选的 `game_unit_lease`）；
-`zone_u18` 只建库、无表。
-**再跑一次** 行数不变（幂等）；
+`zone_u18` 只建库、无表。 **再跑一次** 行数不变（幂等）；
 `ResourceDbProbe --resources --redis` 能读出 `ZONES count=1` / `RESOURCES ... nodeId=1` / `REDIS nodes=6`。
 
 **生产不要用这个工具建库**：它建的是「本地开发取值」（`92-` 把地址写死成 `127.0.0.1`）。
@@ -1143,18 +1140,17 @@ SELECT column_name, column_type FROM information_schema.columns
 - **`business_open_record` 的原迁移脚本建不出来**（2026-11-03 实测）：
   `server/db/20211207_154800/pjc5_user.sql` 写的是可空列 + `PRIMARY KEY (UserId, BusinessId)`，
   MySQL 直接拒绝 `ERROR 1171 (42000): All parts of a PRIMARY KEY must be NOT NULL`。
-  也就是说**按迁移链重建会在这里中断**（线上那张表要么是手工建的、要么从未建过）。
-  **本地结构已不再包含这张表**（2026-12-04：唯一引用它的查询零调用方）；生产重建线上库前请先与真实库对一次。
+  也就是说**按迁移链重建会在这里中断**（线上那张表要么是手工建的、要么从未建过）。 **本地结构已不再包含这张表**
+  （2026-12-04：唯一引用它的查询零调用方）；生产重建线上库前请先与真实库对一次。
 - **库组 → 物理库的映射不在仓库里**（§3），「本工程连的是哪台机器」只能问部署环境。
 - **字符集不统一**：绝大多数表是 `utf8mb4`，`c_warzonecounter` / `os_warzoneobjectstorage` 是 `utf8`，
   `ZonePlatformOnlineLog*` 也是 `utf8`。不要假设统一。
 - **大小写**：**表名一律小写**（`userdata` / `account` / `zoneunit`），**列名保持驼峰**（`ZoneUnitId`）。
   2026-12-10 之前代码里写过 `UserData` / `ZoneUnit` 这类驼峰表名，靠 Windows 的
-  `lower_case_table_names=1`（把建表名折叠成小写）才对上；那次已全部改成小写。
-  **不需要也不要依赖 `lower_case_table_names`**：它在 Linux 默认 `0`（大小写敏感），
+  `lower_case_table_names=1`（把建表名折叠成小写）才对上；那次已全部改成小写。 **不需要也不要依赖 `lower_case_table_names`**
+  ：它在 Linux 默认 `0`（大小写敏感），
   且 MySQL 8.0 初始化后不允许再改。理由、`lctn` 三种取值的对照与判据见 `game-platform/db/README.md`
-  的「大小写」一节；守卫用例是 `mainserver` 的 `SqlTableNameCaseTest`。
-  **列名不用改**：MySQL 的列名永远大小写不敏感，驼峰列没有任何跨平台风险。
+  的「大小写」一节；守卫用例是 `mainserver` 的 `SqlTableNameCaseTest`。 **列名不用改**：MySQL 的列名永远大小写不敏感，驼峰列没有任何跨平台风险。
 - **迁移链最晚到 `20260911_154500`**（883 个版本目录）。本文件与 `90-` 镜像只覆盖 `game-platform` 代码
   实际读写的表；要全库结构就按 §5.3 应用整条链再 `mysqldump`。
 - **外部工程的库不属于本工程许可范围**：`90-` 是本地联调镜像，**不要当交付物分发**。
@@ -1165,12 +1161,12 @@ DDL：`game-platform/db/schema/10-platform_warzone.schema.sql`（**四张表**�
 `com.zyd.game.rpc.warzone.store.JdbcWarZoneStore`（同时实现 `WarZoneRepository` 与 `WarZoneQuery`），
 SQL 之上的连接/绑定/映射/事务由 `game-platform/data-support` 的 `com.zyd.game.jdbc`（自有数据层）提供。
 
-| 表 | 作用 |
-|---|---|
-| `warzone_revision` | 每个用途一行的**版本分配 + 并发串行化定位行** |
-| `warzone_publication` | 每次成功发布一行（不可变：版本、摘要、生效区间、操作来源、差异、**是否强改**） |
-| `warzone_publication_zone` | 版本内每个战区包含哪些服（按 `ZoneId` 反查走索引） |
-| `warzone_publication_resource` | 版本内每个战区涉及的合服单元 |
+| 表                             | 作用                                                                           |
+|--------------------------------|--------------------------------------------------------------------------------|
+| `warzone_revision`             | 每个用途一行的**版本分配 + 并发串行化定位行**                                  |
+| `warzone_publication`          | 每次成功发布一行（不可变：版本、摘要、生效区间、操作来源、差异、**是否强改**） |
+| `warzone_publication_zone`     | 版本内每个战区包含哪些服（按 `ZoneId` 反查走索引）                             |
+| `warzone_publication_resource` | 版本内每个战区涉及的合服单元                                                   |
 
 三条实现约束（写错会静默出错，不是风格问题；`JdbcWarZoneStore` 已按这三条实现并有真实库用例）：
 
@@ -1182,11 +1178,11 @@ SQL 之上的连接/绑定/映射/事务由 `game-platform/data-support` 的 `co
 3. **生效区间衔接只写一处**：用 `misc` 的 `EffectiveWindows`，不要在 SQL 里再算一遍。
 
 **写用事务、读不用**（2026-11-03 用户定，与规则第八节一致）：
-`append` 必须在一个事务里（定位行加锁 → 判幂等/修订号 → 写记录与成员 → 关上一版本 → 更新定位行）；
-**读一律不开事务** —— 版本写入后不可变，且父行与成员行是同一个事务提交的，
+`append` 必须在一个事务里（定位行加锁 → 判幂等/修订号 → 写记录与成员 → 关上一版本 → 更新定位行）； **读一律不开事务** ——
+版本写入后不可变，且父行与成员行是同一个事务提交的，
 所以父行可见时成员行必然也可见，按 `(Purpose, SnapshotVersion)` 取成员也不会串到别的版本。
-多两个往返（BEGIN/COMMIT）换不到任何一致性收益。
-**游戏服（`mainserver`）里一条事务都不要开**：那里的原子性用单条 SQL 解决（见规则第八节）。
+多两个往返（BEGIN/COMMIT）换不到任何一致性收益。 **游戏服（`mainserver`）里一条事务都不要开**：那里的原子性用单条 SQL
+解决（见规则第八节）。
 
 **发布记录的两个字段怎么填**（2026-11-04）：
 
@@ -1201,8 +1197,8 @@ SQL 之上的连接/绑定/映射/事务由 `game-platform/data-support` 的 `co
   或新起点落在上一版的**显式**区间内；开放终点 `-1` 不算 —— 否则每次正常换期都会被判成强改）。
 
 **「这一期不开」与「该开但缺配置」必须分开**（2026-11-04）：`WarZoneRuleSource` 返回三态
-`RuleLookup`（`Found` / `NotScheduled` / `Missing`）。`NotScheduled` 记 `NOT_SCHEDULED`，
-**不进** `TickReport.alerts()`；`Missing` 记 `NO_RULE`，过了准备截止才告警。
+`RuleLookup`（`Found` / `NotScheduled` / `Missing`）。`NotScheduled` 记 `NOT_SCHEDULED`， **不进** `TickReport.alerts()`；
+`Missing` 记 `NO_RULE`，过了准备截止才告警。
 循环时间类（一个版本跨多期生效）走 `ALREADY_PUBLISHED`，同样不告警。
 
 **实测踩到的一条**（2026-11-03，并发用例必现）：定位行**不能用 `INSERT IGNORE`**。
@@ -1213,7 +1209,8 @@ SQL 之上的连接/绑定/映射/事务由 `game-platform/data-support` 的 `co
 
 ### 7.1 `platform_config`（玩法配置的版本登记 + 内容，2026-11-20）
 
-DDL：`game-platform/db/schema/11-platform_config.schema.sql`（建库语句在 `00-server.create-databases.sql`）。表结构与清单见 §4.6b。
+DDL：`game-platform/db/schema/11-platform_config.schema.sql`（建库语句在 `00-server.create-databases.sql`）。表结构与清单见
+§4.6b。
 实现：`game-platform/misc` 的 `com.zyd.game.misc.gameplayconfig` ——
 `JdbcGameplayConfigStore`（只读，游戏服 / GM / 跨服 / 战斗服共用）与
 `JdbcGameplayConfigPublisher`（写，受控发布角色用）。
@@ -1224,8 +1221,8 @@ DDL：`game-platform/db/schema/11-platform_config.schema.sql`（建库语句在 
    而客户端只比版本号 —— 它会认为自己是新的，**永远**不再拉内容。
 2. **版本号在事务内分配**：`SELECT Version ... FOR UPDATE` 之后 +1。JVM 计数器重启归零，
    会让两份不同内容自称同一版本。
-3. **先判幂等、再分配版本号**：内容摘要（`GameplayConfigDigest`）与当前版本相同就
-   **不写库、不涨版本号**。顺序写反了，「写库成功但应答丢失」的重试会把版本号一路涨上去，
+3. **先判幂等、再分配版本号**：内容摘要（`GameplayConfigDigest`）与当前版本相同就 **不写库、不涨版本号**
+   。顺序写反了，「写库成功但应答丢失」的重试会把版本号一路涨上去，
    每涨一次所有客户端都要白拉一遍。
 4. **空族一律拒绝**（`IllegalArgumentException`，消息里说清为什么）。发布一个空族等于把这一族清空，
    而它的表现是「线上玩法突然什么都不给」——那通常是发布脚本读错了文件。
@@ -1260,8 +1257,8 @@ mvn -o -Preal-db-tests -pl misc test -Dplatform.db.properties=<仓库外的 prop
 
 1. **可以读现成的配置文件**：`-Dplatform.db.config=<application.yml>` 直接吃 `gm` 的那份配置
    （`gm/src/main/resources/application.yml`，部署目录里是 `conf/application.yml`），从中取
-   `gm.audit.jdbc.*` / `gm.params.jdbc.*` / `gm.config-tables.jdbc.*` 的 `url/username/password`，
-   **把库名换成 `platform_warzone`** —— 因为那份配置写的是 `platform_gm`，而服务器地址与账号是同一套。
+   `gm.audit.jdbc.*` / `gm.params.jdbc.*` / `gm.config-tables.jdbc.*` 的 `url/username/password`， **把库名换成
+   `platform_warzone`** —— 因为那份配置写的是 `platform_gm`，而服务器地址与账号是同一套。
    支持 `${ENV:默认值}` 占位符；源码树里 `gm.version: @project.version@` 这种 Maven 过滤标记会先被加引号
    （否则 YAML 解析直接抛 `found character '@'`）。配置里 `driver` 留空时落成
    `org.mariadb.jdbc.Driver`（起子进程的用例要把这份 properties 抄给子进程，子进程对空 driver
@@ -1353,14 +1350,13 @@ mvn -o clean install -Preal-db-tests `
   collation）测不出来 —— 生产前仍要用三份 properties 各指各的库跑一次。
 
 **`-Preal-db-tests` 不能省**（2026-11-30 实测）：`misc` 的 `pom.xml` 把 JDBC 驱动放在该 profile 的
-测试作用域里（MySQL Connector/J 是 GPL-2.0，不能进默认依赖）。省掉它时 `misc` 是
-**268 条 / 6 skipped**，加上才是 **291 条 / 0 skipped** —— 差的 23 条正是真库断言，
+测试作用域里（MySQL Connector/J 是 GPL-2.0，不能进默认依赖）。省掉它时 `misc` 是 **268 条 / 6 skipped**，加上才是 **291 条 /
+0 skipped** —— 差的 23 条正是真库断言，
 而「跳过」在报告里看着和「通过」几乎一样。
 
 实测（2026-11-30，一条命令）：`server-rpc` 由「207 条 / 23 errors」变为 **207 条 / 0 失败 / 0 跳过**
 （此前 `WarZonePublishRoleTest` 与 `JdbcWarZoneStoreTest` 各自读旧属性，一个被静默跳过、
-一个连错库），全量 17/17 `BUILD SUCCESS`。
-**这属于「跳过看起来像通过」的典型形态**：真库断言一条没跑，报告却是绿的。
+一个连错库），全量 17/17 `BUILD SUCCESS`。 **这属于「跳过看起来像通过」的典型形态**：真库断言一条没跑，报告却是绿的。
 
 **游戏服侧怎么接**（2026-11-20；2026-11-30 移到活动模块 `module.activity.config`）：
 `mainserver` 的 `GameplayConfigCache` 只缓存<b>每族的当前版本</b>
@@ -1384,15 +1380,15 @@ DDL：`game-platform/db/schema/11-platform_config.schema.sql` 末尾（表结构
     并报告被 GM 覆盖遮蔽的键（`docs/reference/config-strategy.md` §10 有用法、实测与三条边界）；
   - **读取侧**（2026-11-27）：`misc` 的 `com.zyd.game.misc.configparam` ——
     `ConfigParamStore`（只读）+ `JdbcConfigParamStore`（两条查询：本环境全部 base、本环境
-    `IsActive=1` 且未到期的覆盖）+ `ConfigParamMerger`（`override ?? base` 合并，纯函数）。
-    **16 条用例**（合并规则 7 + 真库 9，真库实测 2026-11-27 全绿）。
+    `IsActive=1` 且未到期的覆盖）+ `ConfigParamMerger`（`override ?? base` 合并，纯函数）。 **16 条用例**（合并规则 7 + 真库
+    9，真库实测 2026-11-27 全绿）。
     四条规则：覆盖优先、到期即失效（判据 `ExpireAtMs > now`，不看 `IsActive`）、
     只有覆盖没有 base 的键也保留（GM 的动作必须立刻生效）、同一键两条生效覆盖直接抛。
 - **未做**：任何真正的消费方 —— 游戏服还没读这些参数。
 - **已完成（2026-11-27）**：GM 侧的读写接口 —— `game-platform/gm` 的 `com.zyd.game.gm.configparam`
   （`GET /api/gm/config-params` 要 `GM_VIEWER`；`PUT` / `DELETE` 要 `GM_OPERATOR`），
-  写要过 `gm.params.hotfix-keys` 白名单、到期时刻默认 24 小时且上限 30 天、撤销不看白名单且不删行。
-  **默认关闭**（`gm.params.enabled=false`，关着时接口 404）。用例 18 条（服务层 11 + 控制器 7），
+  写要过 `gm.params.hotfix-keys` 白名单、到期时刻默认 24 小时且上限 30 天、撤销不看白名单且不删行。 **默认关闭**（
+  `gm.params.enabled=false`，关着时接口 404）。用例 18 条（服务层 11 + 控制器 7），
   另加 `GmApplicationTest` 2 条（关闭时 404、只读角色不能 PUT/DELETE）。
   界面：GM 管理端第 5 个页面「运营参数」。
   写侧实现在 `misc` 的 `configparam.publish`（`ConfigParamOverrideWriter`，7 条真库用例）。
@@ -1402,8 +1398,8 @@ DDL：`game-platform/db/schema/11-platform_config.schema.sql` 末尾（表结构
   显式加载 `driver` 并指名类名）/ `GameParams`（不可变快照 + 类型化取值）/ `GameParamCache`
   （启动加载 + 30 秒周期刷新 + **失败保留旧快照** + 状态串）。挂进 `ActivityConfigCaches`：
   `print_info` 多了 `activityConfig: gameplayConfig[...] params[env=… keys=N rounds=… failures=…]` 一行，
-  `reload_config` 的应答里带上活动配置的刷新摘要。
-  **20 条用例**（`GameParamsTest` 8 + `GameParamCacheTest` 4 + `GameParamDbTest` 8）。
+  `reload_config` 的应答里带上活动配置的刷新摘要。 **20 条用例**（`GameParamsTest` 8 + `GameParamCacheTest` 4 +
+  `GameParamDbTest` 8）。
   两次 1:1 敏感性：失败时清空快照 → `failedReloadKeepsThePreviousSnapshot` 红；
   类型不对静默退回默认值 → `badNumberIsLoud` 红。
   真库探针实测：`status=env=dev keys=2 rounds=1 failures=0`、`openCost=200`、`enabled=true`、

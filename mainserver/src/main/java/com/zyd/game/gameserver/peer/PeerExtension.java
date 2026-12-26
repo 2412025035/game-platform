@@ -58,7 +58,9 @@ import java.util.function.Supplier;
  */
 public final class PeerExtension extends Extension {
 
-    /** 互调服务端（入站方向）；{@code null} = 未配置或启动失败（已记 ERROR）。 */
+    /**
+     * 互调服务端（入站方向）；{@code null} = 未配置或启动失败（已记 ERROR）。
+     */
     private PeerService peerService;
 
     /**
@@ -77,6 +79,115 @@ public final class PeerExtension extends Extension {
      */
     static PeerMailSendOperation.Forwarder mailForwarder(UserCallConfig config) {
         return mailForwarder(NodeIdConfig.configured().orElse(0), config);
+    }
+
+    /**
+     * 转发器装配本体（包内可见静态，便于直接验证两个分支）；{@code localNodeId <= 0} → {@code null}。
+     *
+     * <p>单参重载只负责读 {@link NodeIdConfig}：测试类路径自带 {@code msConfig.xml}（{@code NodeId=1}），
+     * 所以「未配节点 id」这一分支只能经本重载传入 {@code <=0} 来观测。
+     */
+    static PeerMailSendOperation.Forwarder mailForwarder(int localNodeId, UserCallConfig config) {
+        if (localNodeId <= 0) {
+            return null;
+        }
+        UserCallConfig effective = config == null ? UserCallConfig.defaults() : config;
+        PlacementRuntime placement = PlacementRuntime.current().orElse(null);
+        Supplier<PlacementSnapshot> placementSupplier = placement == null ? () -> null : placement::snapshot;
+        PlacementStats placementStats = placement == null ? null : placement.stats();
+        UserCallRouter router = new ZoneUserCallRouter(
+                ZoneService.instance::getTopologySnapshot, localNodeId, List.of(),
+                placementSupplier, placementStats);
+        return new PeerMailSendForwarder(PeerExtension::locallyRouted, router,
+                PeerMailSendForwarder.grpcSender(effective));
+    }
+
+    /**
+     * 本机 {@code UserDbRouteTable} 能查到该玩家的资产库别名 = 收件人归本进程。
+     */
+    private static boolean locallyRouted(long userId) {
+        try {
+            com.zyd.game.gameserver.zone.config.ZoneTopologySnapshot snapshot =
+                    ZoneService.instance.getTopologySnapshot();
+            return snapshot != null && snapshot.userDbRouteTable().userDbAliasOfUser(userId).isPresent();
+        } catch (RuntimeException e) {
+            // 拓扑还没加载完：按「本机不确定归自己」处理，让路由再判；查不到路由会明确拒绝。
+            return false;
+        }
+    }
+
+    /**
+     * 对端地址簿：<b>唯一来源</b>是资源库 {@code nodeconfig}，每次调用时按当前拓扑取，
+     * 从而「热更加节点」不需要重启。
+     *
+     * <p>本节点（{@link NodeIdConfig}）会被跳过 —— 自己通过网络调自己会凭空多一次超时。
+     * 拓扑不可用（区服还没加载）时返回空：单服行为，不会静默发网络请求。
+     */
+    private static ReloadBroadcast.Peers nodeConfigPeers() {
+        return new ReloadBroadcast.Peers() {
+            @Override
+            public List<String> all() {
+                com.zyd.game.gameserver.zone.config.NodeDirectory directory = directory();
+                int localNodeId = NodeIdConfig.configured().orElse(0);
+                List<String> peers = new ArrayList<String>();
+                for (Integer nodeId : directory.nodeIds()) {
+                    if (nodeId.intValue() == localNodeId) {
+                        continue;
+                    }
+                    directory.peerHostPortOf(nodeId.intValue()).ifPresent(peers::add);
+                }
+                return peers;
+            }
+
+            @Override
+            public java.util.Optional<String> of(int nodeId) {
+                return directory().peerHostPortOf(nodeId);
+            }
+
+            private com.zyd.game.gameserver.zone.config.NodeDirectory directory() {
+                try {
+                    com.zyd.game.gameserver.zone.config.NodeDirectory directory =
+                            ZoneService.instance.getTopologySnapshot().nodeDirectory();
+                    return directory == null
+                            ? com.zyd.game.gameserver.zone.config.NodeDirectory.empty() : directory;
+                } catch (RuntimeException e) {
+                    return com.zyd.game.gameserver.zone.config.NodeDirectory.empty();
+                }
+            }
+        };
+    }
+
+    /**
+     * 刷新本进程的两类配置：真·游戏服配置（{@link ConfigCaches}）与活动配置
+     * （{@link ActivityConfigCaches}）。
+     *
+     * <p><b>为什么由 {@code PeerExtension} 拼，而不是让某一方去调另一方</b>：两类配置分属两个模块，
+     * 互相不认识。{@code reload_config} 与跨进程广播要的是「本进程的两类配置都刷了」，
+     * 这是互调装配侧的职责。任一方失败都会抛出 —— 与重构前 {@code ConfigCaches.reloadNow()}
+     * 在玩法配置刷新失败时也抛的语义一致（「玩法配置没刷上就踢人」等于让玩家重连后拿到的还是旧玩法）。
+     *
+     * @return 两类刷新的摘要（中间用空格分开，便于日志与 GM 回包）
+     */
+    private static String reloadAllConfigs() {
+        return ConfigCaches.reloadNow() + " " + ActivityConfigCaches.reloadNow();
+    }
+
+    /**
+     * 本进程的完整配置指纹：真配置两段 + 活动配置一段。
+     *
+     * <p><b>为什么必须拼完整</b>：跨进程广播用指纹判断「对端需要重读吗」。只比真配置两段的话，
+     * 一次「只发布了玩法配置」的刷新不会改变发起方指纹，对端就会回 {@code unchanged} 而不刷新 ——
+     * 集群会长期停留在旧玩法版本，而两边的日志都正常。任一段未初始化时整体回
+     * {@link ConfigFingerprint#NOT_INITIALIZED}：那说明配置链还没跑起来，谈不上「内容相同」。
+     */
+    private static String configFingerprint() {
+        String config = ConfigCaches.fingerprint();
+        String activity = ActivityConfigCaches.fingerprint();
+        if (ConfigFingerprint.NOT_INITIALIZED.equals(config)
+                || ConfigFingerprint.NOT_INITIALIZED.equals(activity)) {
+            return ConfigFingerprint.NOT_INITIALIZED;
+        }
+        return config + " " + activity;
     }
 
     @Override
@@ -158,41 +269,6 @@ public final class PeerExtension extends Extension {
     private void registerMailDeliverOperation() {
         PeerMailDeliverOperation.register(() ->
                 MailboxRuntime.service().map(service -> (PeerMailDeliverOperation.Delivery) service::deliver));
-    }
-
-    /**
-     * 转发器装配本体（包内可见静态，便于直接验证两个分支）；{@code localNodeId <= 0} → {@code null}。
-     *
-     * <p>单参重载只负责读 {@link NodeIdConfig}：测试类路径自带 {@code msConfig.xml}（{@code NodeId=1}），
-     * 所以「未配节点 id」这一分支只能经本重载传入 {@code <=0} 来观测。
-     */
-    static PeerMailSendOperation.Forwarder mailForwarder(int localNodeId, UserCallConfig config) {
-        if (localNodeId <= 0) {
-            return null;
-        }
-        UserCallConfig effective = config == null ? UserCallConfig.defaults() : config;
-        PlacementRuntime placement = PlacementRuntime.current().orElse(null);
-        Supplier<PlacementSnapshot> placementSupplier = placement == null ? () -> null : placement::snapshot;
-        PlacementStats placementStats = placement == null ? null : placement.stats();
-        UserCallRouter router = new ZoneUserCallRouter(
-                ZoneService.instance::getTopologySnapshot, localNodeId, List.of(),
-                placementSupplier, placementStats);
-        return new PeerMailSendForwarder(PeerExtension::locallyRouted, router,
-                PeerMailSendForwarder.grpcSender(effective));
-    }
-
-    /**
-     * 本机 {@code UserDbRouteTable} 能查到该玩家的资产库别名 = 收件人归本进程。
-     */
-    private static boolean locallyRouted(long userId) {
-        try {
-            com.zyd.game.gameserver.zone.config.ZoneTopologySnapshot snapshot =
-                    ZoneService.instance.getTopologySnapshot();
-            return snapshot != null && snapshot.userDbRouteTable().userDbAliasOfUser(userId).isPresent();
-        } catch (RuntimeException e) {
-            // 拓扑还没加载完：按「本机不确定归自己」处理，让路由再判；查不到路由会明确拒绝。
-            return false;
-        }
     }
 
     @Override
@@ -381,79 +457,5 @@ public final class PeerExtension extends Extension {
                         + "自动取（当前 {} 台）deadlineMs={} token={}",
                 broadcast.peers().size(),
                 config.deadlineMs(), config.tokenRequired() ? "required" : "none");
-    }
-
-    /**
-     * 对端地址簿：<b>唯一来源</b>是资源库 {@code nodeconfig}，每次调用时按当前拓扑取，
-     * 从而「热更加节点」不需要重启。
-     *
-     * <p>本节点（{@link NodeIdConfig}）会被跳过 —— 自己通过网络调自己会凭空多一次超时。
-     * 拓扑不可用（区服还没加载）时返回空：单服行为，不会静默发网络请求。
-     */
-    private static ReloadBroadcast.Peers nodeConfigPeers() {
-        return new ReloadBroadcast.Peers() {
-            @Override
-            public List<String> all() {
-                com.zyd.game.gameserver.zone.config.NodeDirectory directory = directory();
-                int localNodeId = NodeIdConfig.configured().orElse(0);
-                List<String> peers = new ArrayList<String>();
-                for (Integer nodeId : directory.nodeIds()) {
-                    if (nodeId.intValue() == localNodeId) {
-                        continue;
-                    }
-                    directory.peerHostPortOf(nodeId.intValue()).ifPresent(peers::add);
-                }
-                return peers;
-            }
-
-            @Override
-            public java.util.Optional<String> of(int nodeId) {
-                return directory().peerHostPortOf(nodeId);
-            }
-
-            private com.zyd.game.gameserver.zone.config.NodeDirectory directory() {
-                try {
-                    com.zyd.game.gameserver.zone.config.NodeDirectory directory =
-                            ZoneService.instance.getTopologySnapshot().nodeDirectory();
-                    return directory == null
-                            ? com.zyd.game.gameserver.zone.config.NodeDirectory.empty() : directory;
-                } catch (RuntimeException e) {
-                    return com.zyd.game.gameserver.zone.config.NodeDirectory.empty();
-                }
-            }
-        };
-    }
-
-    /**
-     * 刷新本进程的两类配置：真·游戏服配置（{@link ConfigCaches}）与活动配置
-     * （{@link ActivityConfigCaches}）。
-     *
-     * <p><b>为什么由 {@code PeerExtension} 拼，而不是让某一方去调另一方</b>：两类配置分属两个模块，
-     * 互相不认识。{@code reload_config} 与跨进程广播要的是「本进程的两类配置都刷了」，
-     * 这是互调装配侧的职责。任一方失败都会抛出 —— 与重构前 {@code ConfigCaches.reloadNow()}
-     * 在玩法配置刷新失败时也抛的语义一致（「玩法配置没刷上就踢人」等于让玩家重连后拿到的还是旧玩法）。
-     *
-     * @return 两类刷新的摘要（中间用空格分开，便于日志与 GM 回包）
-     */
-    private static String reloadAllConfigs() {
-        return ConfigCaches.reloadNow() + " " + ActivityConfigCaches.reloadNow();
-    }
-
-    /**
-     * 本进程的完整配置指纹：真配置两段 + 活动配置一段。
-     *
-     * <p><b>为什么必须拼完整</b>：跨进程广播用指纹判断「对端需要重读吗」。只比真配置两段的话，
-     * 一次「只发布了玩法配置」的刷新不会改变发起方指纹，对端就会回 {@code unchanged} 而不刷新 ——
-     * 集群会长期停留在旧玩法版本，而两边的日志都正常。任一段未初始化时整体回
-     * {@link ConfigFingerprint#NOT_INITIALIZED}：那说明配置链还没跑起来，谈不上「内容相同」。
-     */
-    private static String configFingerprint() {
-        String config = ConfigCaches.fingerprint();
-        String activity = ActivityConfigCaches.fingerprint();
-        if (ConfigFingerprint.NOT_INITIALIZED.equals(config)
-                || ConfigFingerprint.NOT_INITIALIZED.equals(activity)) {
-            return ConfigFingerprint.NOT_INITIALIZED;
-        }
-        return config + " " + activity;
     }
 }

@@ -24,10 +24,6 @@ public enum UserResolveOutcome {
         this.wireId = wireId;
     }
 
-    public int wireId() {
-        return wireId;
-    }
-
     public static UserResolveOutcome fromWireId(int wireId) {
         for (UserResolveOutcome value : values()) {
             if (value.wireId == wireId) {
@@ -35,5 +31,9 @@ public enum UserResolveOutcome {
             }
         }
         throw new IllegalArgumentException("未知的 user.resolveOrCreate outcome：" + wireId);
+    }
+
+    public int wireId() {
+        return wireId;
     }
 }

@@ -18,7 +18,8 @@
 - 不改 `LogContext` 的三个契约字段名（`traceId` / `sessionKey` / `msgType`）与 MDC 镜像语义（`LogContextTest` 钉住）；
 - 不改 `writeOutByteBuf` 的所有权约定（返回 `true` = 缓冲所有权已转移；KCP 复制后必须自己 `release()`）；
 - 不改 TLS/AEAD 的「配了必须生效、绝不静默退回明文」红线，不引入新的外部依赖；
-- 不涉及 `actor-virtual` / `actor-pool`（其精简与命名收敛已于 2026-12-25 收口，见 `docs/plans/todo/actor-virtual-simplification-and-cleanup-plan-2026-12-25.md`），仅在 `SessionRequestLane` 一侧减少调用点分配。
+- 不涉及 `actor-virtual` / `actor-pool`（其精简与命名收敛已于 2026-12-25 收口，见
+  `docs/plans/done/actor-virtual-simplification-and-cleanup-plan-2026-12-25.md`），仅在 `SessionRequestLane` 一侧减少调用点分配。
 
 ## 2. 现状核查基线
 

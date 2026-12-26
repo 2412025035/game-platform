@@ -94,7 +94,9 @@ public final class RoomExtension extends Extension {
         listeners = null;
     }
 
-    /** 会话关闭：把该玩家在房间里标记离线（对局中启动宽限计时，宽限后转托管）。 */
+    /**
+     * 会话关闭：把该玩家在房间里标记离线（对局中启动宽限计时，宽限后转托管）。
+     */
     @Subscribe
     public void onSessionClose(SessionCloseEvent event) {
         RoomCommandListeners current = listeners;

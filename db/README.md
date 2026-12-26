@@ -44,11 +44,11 @@ game-platform/db/
 [NN-]<target>.<kind>.sql
 ```
 
-| 段 | 含义 |
-|---|---|
-| `<NN>` | 可选，两位序号 = 执行顺序（`00-` → `05-` → … → `92-`）。`90-external/` 里一个库一个文件、彼此无先后依赖，所以不带序号 |
+| 段         | 含义                                                                                                                                 |
+|------------|--------------------------------------------------------------------------------------------------------------------------------------|
+| `<NN>`     | 可选，两位序号 = 执行顺序（`00-` → `05-` → … → `92-`）。`90-external/` 里一个库一个文件、彼此无先后依赖，所以不带序号                |
 | `<target>` | 目标库。`server` = 不切库（只建库）；`user_z` / `zone_u` = **分片**（每个 `user_z<数字>` / `zone_u<数字>` 执行一遍）；其余是真实库名 |
-| `<kind>` | 闭集：`create-databases` / `schema` / `local-overlay` / `fixture`（写错当场失败） |
+| `<kind>`   | 闭集：`create-databases` / `schema` / `local-overlay` / `fixture`（写错当场失败）                                                    |
 
 为什么不用 `USE`：执行器先 `setCatalog(目标库)` 再逐条执行。脚本里一条 `USE` 会把连接切走，
 后续语句落到另一个库上，而报告写的还是原库 —— 不报错、结构全错。所以
@@ -56,10 +56,9 @@ game-platform/db/
 
 - **`schema/`**：当前环境跑起来需要的 SQL —— 交付物 DDL + 本地取值 + 外部库结构。新增或改表就改这里。
   **`20-user_z.schema.sql`** 要落到**每一个** `user_z<originZoneId>`（本地是 `user_z18`），
-  由 `LocalResourceDbInitializer` 单独应用；`DdlBatchMain --scope=user` 会把它应用到全部玩家分片。
-  **`90-external/`** 是外部库（`user` / `account` / …）的结构：本地要跑**真实登录 / 合并 / 计数**，
-  这些表必须存在；生产由外部迁移链维护，**不是交付物**。
-  **建库只有一处**：`00-server.create-databases.sql`；其余脚本只建表，不建库、不切库。
+  由 `LocalResourceDbInitializer` 单独应用；`DdlBatchMain --scope=user` 会把它应用到全部玩家分片。 **`90-external/`**
+  是外部库（`user` / `account` / …）的结构：本地要跑**真实登录 / 合并 / 计数**，
+  这些表必须存在；生产由外部迁移链维护，**不是交付物**。 **建库只有一处**：`00-server.create-databases.sql`；其余脚本只建表，不建库、不切库。
 - **`test-fixtures/`**：只被真实库用例执行的夹具（`platform_test_*` 库）。它们**不参与建库**，
   也**不随发行包交付**；结构必须跟着被测代码读取的列走，所以留在仓库里维护。
 - **`history/<日期>/`**：已经出了结论、不再需要执行的脚本。按**脚本所属日期**分目录，只作历史对照；
@@ -132,11 +131,11 @@ game-platform/db/
 
 MySQL 的 `lower_case_table_names`（下称 `lctn`）三种取值行为不同：
 
-| `lctn` | 平台 | 存表名 | 比较表名 |
-|---|---|---|---|
-| `1` | Windows 默认 | **折叠成小写存进字典** | 不敏感 |
-| `0` | Linux 默认 | 按原样存 | **敏感** |
-| `2` | macOS（大小写不敏感文件系统） | 按原样存 | 不敏感 |
+| `lctn` | 平台                          | 存表名                 | 比较表名 |
+|--------|-------------------------------|------------------------|----------|
+| `1`    | Windows 默认                  | **折叠成小写存进字典** | 不敏感   |
+| `0`    | Linux 默认                    | 按原样存               | **敏感** |
+| `2`    | macOS（大小写不敏感文件系统） | 按原样存               | 不敏感   |
 
 三条推论，每条都能被复核：
 
@@ -152,9 +151,8 @@ MySQL 的 `lower_case_table_names`（下称 `lctn`）三种取值行为不同：
 
 ### 第二类陷阱：按名字查元数据也是敏感的
 
-`SHOW TABLES LIKE 'Xxx'` 与 `information_schema.TABLES.TABLE_NAME = 'Xxx'` 在 `lctn=0` 下
-**同样大小写敏感**。驼峰字面量会让「表存在性检查」误判成「表不存在」，而失败形态是
-**静默跳过**（例如合服记录被当成没这张表），比直接报错更难查。落地做法：助手函数入口
+`SHOW TABLES LIKE 'Xxx'` 与 `information_schema.TABLES.TABLE_NAME = 'Xxx'` 在 `lctn=0` 下 **同样大小写敏感**
+。驼峰字面量会让「表存在性检查」误判成「表不存在」，而失败形态是 **静默跳过**（例如合服记录被当成没这张表），比直接报错更难查。落地做法：助手函数入口
 （`ZoneLoader.tableExists`）用 `TableNames.requireLowerSnakeCase` 直接拒绝驼峰，让它当场失败。
 
 ### 实测证据（2026-12-10）
@@ -204,8 +202,8 @@ $cp = "ops-toolkit\target\classes;$(Get-Content ops-toolkit\target\cp.txt -Raw)"
 （目标库由文件名决定；`00-` 只建库）→ 把 `20-user_z.schema.sql` 应用到
 `--player-db`（默认 `user_z18`）→ 建本地专用库（8 个外部库 / 5 个空库 / `zone_u18`）→
 用仓库外 properties 填 `PhysicalDbSource` 账号并校验 16 张资源库表、4 张玩家表
-（`user_item` / `user_item_ledger` / `user_item_command` / `user_mail`）与关键列（`VERIFY_OK`）。
-**口令只从仓库外的 properties 读**，本目录里没有、也不该有口令。
+（`user_item` / `user_item_ledger` / `user_item_command` / `user_mail`）与关键列（`VERIFY_OK`）。 **口令只从仓库外的
+properties 读**，本目录里没有、也不该有口令。
 `--platform-db-dir` 可以指向 `game-platform/db` 或 `game-platform/db/schema`（两者都认）。
 细节与实测见 `../docs/reference/database-schema.md` §5.0。
 
@@ -249,8 +247,8 @@ foreach ($f in Get-ChildItem "$schema\90-external" -Filter '*.sql' | Sort-Object
 
 `test-fixtures/` **不在上面的循环里**：`95/96/97` 只建独立的 `platform_test_*` 库，
 由真实库用例自己执行（`JdbcZoneDirectorySourceTest` / `JdbcConfigRowSourceTest` / `ZoneConfigRowTest`），
-与 `resource` 无关 —— 不要把它们当成资源库的结构镜像，也不要放进建库脚本。
-**已验证（2026-11-03，改名后重跑；当时 `schema/` 还只有 `00-` / `10-` / `90-` 三个文件）**：三个文件在本机 MySQL 5.7.44 上依次执行，退出码均为 0，
+与 `resource` 无关 —— 不要把它们当成资源库的结构镜像，也不要放进建库脚本。 **已验证（2026-11-03，改名后重跑；当时 `schema/`
+还只有 `00-` / `10-` / `90-` 三个文件）**：三个文件在本机 MySQL 5.7.44 上依次执行，退出码均为 0，
 建出 9 个库 / 22 张表（`user` 6 / `account` 6 / `channel` 2 / `zone` 2 / `config` 2 / `warzone` 1 /
 `userlog` 1 / `zonelog` 1 / `platform_warzone` 1）；`userdata` 的
 `IdCard` / `LatestDeviceInfo` / `SdkUserId` / `PackageId(varchar 50)` 齐全。

@@ -91,6 +91,16 @@ class LoginGatewayEndToEndTest {
     private LoginTicketStore loginTicketStore;
     private IdCardTicketStore idCardTicketStore;
 
+    private static String jsonString(String json, String field) {
+        int index = json.indexOf("\"" + field + "\"");
+        if (index < 0) {
+            return null;
+        }
+        int start = json.indexOf('"', json.indexOf(':', index)) + 1;
+        int end = json.indexOf('"', start);
+        return json.substring(start, end);
+    }
+
     @BeforeEach
     void start() {
         // 服务端：真实契约实现（模拟 mainserver 的所有者职责）。
@@ -214,15 +224,5 @@ class LoginGatewayEndToEndTest {
         // 目录不再是授权依据：是否存在/开放由 mainserver 决定。本夹具的 owner 固定允许，
         // 真正的拒绝分支由 LoginControllerTest 的 ZONE_FULL 与 mainserver 准入用例覆盖。
         assertTrue(redis.get("si_" + USER_ID) != null);
-    }
-
-    private static String jsonString(String json, String field) {
-        int index = json.indexOf("\"" + field + "\"");
-        if (index < 0) {
-            return null;
-        }
-        int start = json.indexOf('"', json.indexOf(':', index)) + 1;
-        int end = json.indexOf('"', start);
-        return json.substring(start, end);
     }
 }

@@ -5,7 +5,7 @@
  *
  * 登录网关需要对外的「渠道鉴权 → 选服」链路，但账号与用户属于分片库，写权限在
  * 游戏服（用户所有者）。网关只经本契约请求解析或创建，不直连库、不复制账户 DAO
- * （见 {@code docs/plans/todo/login-gateway-plan.md} §6）。
+ * （见 {@code docs/plans/done/login-gateway-plan.md} §6）。
  *
  * <h2>为什么两个契约分开</h2>
  *

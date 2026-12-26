@@ -27,13 +27,28 @@ import java.util.List;
  */
 public final class CanaryRouter {
 
-    /** 默认组名（与 {@link RiskSnapshotKeys#DEFAULT_GROUP} 一致）。 */
+    /**
+     * 默认组名（与 {@link RiskSnapshotKeys#DEFAULT_GROUP} 一致）。
+     */
     public static final String DEFAULT_GROUP = RiskSnapshotKeys.DEFAULT_GROUP;
 
     private final LoginProperties.Canary config;
 
     public CanaryRouter(LoginProperties.Canary config) {
         this.config = config == null ? LoginProperties.Canary.disabled() : config;
+    }
+
+    /**
+     * 稳定桶 {@code [0,100)}：FNV-1a 风格整数散列，与 JVM/进程无关。
+     */
+    static int bucketOf(long accountId, String clientVersion) {
+        long hash = 1469598103934665603L;
+        String text = accountId + "|" + (clientVersion == null ? "" : clientVersion);
+        for (int i = 0; i < text.length(); i++) {
+            hash ^= text.charAt(i);
+            hash *= 1099511628211L;
+        }
+        return (int) Math.floorMod(hash, 100L);
     }
 
     /**
@@ -119,16 +134,5 @@ public final class CanaryRouter {
             }
         }
         return result;
-    }
-
-    /** 稳定桶 {@code [0,100)}：FNV-1a 风格整数散列，与 JVM/进程无关。 */
-    static int bucketOf(long accountId, String clientVersion) {
-        long hash = 1469598103934665603L;
-        String text = accountId + "|" + (clientVersion == null ? "" : clientVersion);
-        for (int i = 0; i < text.length(); i++) {
-            hash ^= text.charAt(i);
-            hash *= 1099511628211L;
-        }
-        return (int) Math.floorMod(hash, 100L);
     }
 }

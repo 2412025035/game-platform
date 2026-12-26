@@ -21,6 +21,14 @@ public class RoomTest {
 
     // ------------------------------------------------------------ 测试替身
 
+    private static final RoomType TYPE =
+            new RoomType("fake-type", "fake", 3, 3, 2, Map.of(TimeoutKinds.SETTLEMENT, 5_000L,
+                    TimeoutKinds.OFFLINE_GRACE, 1_000L, "turn", 2_000L));
+    private final ManualTimers timers = new ManualTimers();
+    private final RecordingLinks links = new RecordingLinks();
+    private final FakeGame game = new FakeGame();
+    private long now = 1_000_000L;
+
     @Test
     public void offlineDoesNotClobberPluginTimer() {
         Room room = playingRoom();
@@ -42,42 +50,6 @@ public class RoomTest {
                 game.calls.stream().anyMatch(c -> c.contains(TimeoutKinds.OFFLINE_GRACE)));
     }
 
-    /** 记录型出口。 */
-    static final class RecordingLinks implements RoomLinks {
-        final List<String> events = new ArrayList<>();
-        final List<String> errors = new ArrayList<>();
-
-        @Override
-        public void send(long userId, String cmd, Object msg) {
-            events.add("send:" + userId + ":" + cmd + ":" + msg);
-        }
-
-        @Override
-        public void broadcast(String cmd, Object msg) {
-            events.add("broadcast:" + cmd + ":" + msg);
-        }
-
-        @Override
-        public void publishState(Room room) {
-            events.add("state:" + room.phase() + ":" + room.stateVersion());
-        }
-
-        @Override
-        public void publishSettlement(Room room, SettlementOutcome outcome) {
-            events.add("settlement:" + outcome.summary());
-        }
-
-        @Override
-        public void publishDismissed(Room room, String reason) {
-            events.add("dismissed:" + reason);
-        }
-
-        @Override
-        public void publishError(long userId, int resultConst, String message) {
-            errors.add(userId + ":" + resultConst + ":" + message);
-        }
-    }
-
     @Test
     public void reconnectWithinGraceCancelsGraceTimer() {
         Room room = playingRoom();
@@ -92,21 +64,14 @@ public class RoomTest {
         assertTrue(game.calls.contains("online:101"));
     }
 
-    private static final RoomType TYPE =
-            new RoomType("fake-type", "fake", 3, 3, 2, Map.of(TimeoutKinds.SETTLEMENT, 5_000L,
-                    TimeoutKinds.OFFLINE_GRACE, 1_000L, "turn", 2_000L));
-
-    private final ManualTimers timers = new ManualTimers();
-    private final RecordingLinks links = new RecordingLinks();
-    private final FakeGame game = new FakeGame();
-    private long now = 1_000_000L;
-
     private Room newRoom(long owner) {
         return Room.create("r-1", TYPE, game, links, timers, () -> now, new java.util.Random(42),
                 owner);
     }
 
-    /** 坐满三人并全部准备，返回处于 PLAYING 的房间。 */
+    /**
+     * 坐满三人并全部准备，返回处于 PLAYING 的房间。
+     */
     private Room playingRoom() {
         Room room = newRoom(100L);
         assertEquals(JoinResult.JOINED, room.join(101L));
@@ -117,8 +82,6 @@ public class RoomTest {
         assertEquals(RoomPhase.PLAYING, room.phase());
         return room;
     }
-
-    // ------------------------------------------------------------ 座位与加入
 
     @Test
     public void ownerOccupiesSeatZeroAndJoinFillsNextSeats() {
@@ -132,6 +95,8 @@ public class RoomTest {
         assertEquals(2, room.seatOf(102L).index());
         assertEquals(JoinResult.ROOM_FULL, room.join(103L));
     }
+
+    // ------------------------------------------------------------ 座位与加入
 
     @Test
     public void joinIsIdempotentForExistingPlayer() {
@@ -186,8 +151,6 @@ public class RoomTest {
         assertEquals(1, room.round());
     }
 
-    // ------------------------------------------------------------ 状态机守卫
-
     @Test
     public void illegalTransitionIsRejectedAndDoesNotChangeState() {
         Room room = newRoom(100L);
@@ -196,6 +159,8 @@ public class RoomTest {
         assertTrue(room.transition(RoomPhase.WAITING, RoomPhase.DISMISSED));
         assertEquals(RoomPhase.DISMISSED, room.phase());
     }
+
+    // ------------------------------------------------------------ 状态机守卫
 
     @Test
     public void commandOnlyAcceptedWhilePlaying() {
@@ -208,8 +173,6 @@ public class RoomTest {
         playing.command(100L, new GameCommand(100L, "3_1", null));
         assertTrue(game.calls.contains("command:100:3_1"));
     }
-
-    // ------------------------------------------------------------ 计时器代数
 
     @Test
     public void staleTimerIsDroppedAfterRearm() {
@@ -229,6 +192,8 @@ public class RoomTest {
         timers.fireLatest();
         assertTrue(game.timeoutCount >= timeoutBefore);
     }
+
+    // ------------------------------------------------------------ 计时器代数
 
     @Test
     public void settlementTimeoutStartsNextRoundUntilMatchLimit() {
@@ -257,8 +222,6 @@ public class RoomTest {
         assertEquals(2, room.round());
     }
 
-    // ------------------------------------------------------------ 断线与重连
-
     @Test
     public void offlineDuringGameKeepsSeatAndReconnectRestores() {
         Room room = playingRoom();
@@ -273,6 +236,8 @@ public class RoomTest {
         assertEquals(SeatState.OCCUPIED, room.seatOf(101L).state());
         assertTrue(game.calls.contains("online:101"));
     }
+
+    // ------------------------------------------------------------ 断线与重连
 
     @Test
     public void offlineGraceMarksTrustee() {
@@ -307,8 +272,6 @@ public class RoomTest {
         assertEquals("插件决定是否真正释放座位", 3, room.seatedCount());
     }
 
-    // ------------------------------------------------------------ 观察者投影
-
     @Test
     public void viewIsPrivatePerObserver() {
         Room room = playingRoom();
@@ -318,6 +281,8 @@ public class RoomTest {
         assertEquals("public", seat1);
         assertFalse("别人的视图不能包含我的手牌", seat1.contains("private-100"));
     }
+
+    // ------------------------------------------------------------ 观察者投影
 
     @Test
     public void nonSeatedObserverGetsEmptyView() {
@@ -337,8 +302,6 @@ public class RoomTest {
         }
     }
 
-    // ------------------------------------------------------------ 离线宽限独立槽位
-
     @Test
     public void offlineGraceMarksOnlyDueSeatsAndReArmsForLater() {
         Room room = playingRoom();
@@ -356,6 +319,8 @@ public class RoomTest {
         assertEquals(SeatState.TRUSTEE, room.seatOf(102L).state());
         assertEquals(0L, room.graceDeadlineMs());
     }
+
+    // ------------------------------------------------------------ 离线宽限独立槽位
 
     @Test
     public void allOfflineArmsReclaimAndDismissesWhenNobodyReturns() {
@@ -392,8 +357,6 @@ public class RoomTest {
         assertEquals(SeatState.TRUSTEE, room.seatOf(101L).state());
     }
 
-    // ------------------------------------------------------------ 空房回收
-
     @Test
     public void allOfflineInWaitingReleasesSeatsInsteadOfReclaim() {
         // 等待 / 结算阶段的断线语义是「立即释放座位」，不武装宽限，也不武装空房回收。
@@ -405,6 +368,8 @@ public class RoomTest {
         assertEquals("等待阶段没有回收计时", 0L, waiting.reclaimDeadlineMs());
         assertEquals(0, timers.activeCount());
     }
+
+    // ------------------------------------------------------------ 空房回收
 
     @Test
     public void trusteeSeatsReleasedAtRoundEnd() {
@@ -437,8 +402,6 @@ public class RoomTest {
         assertFalse(room.isDestroyed());
     }
 
-    // ------------------------------------------------------------ 局末释放托管座位
-
     @Test
     public void dismissCancelsAllTimersAndRemembersReason() {
         Room room = playingRoom();
@@ -452,25 +415,51 @@ public class RoomTest {
         assertEquals(0, timers.activeCount());
     }
 
-    /** 手动计时器：用例自己决定什么时候触发。 */
+    // ------------------------------------------------------------ 局末释放托管座位
+
+    /**
+     * 记录型出口。
+     */
+    static final class RecordingLinks implements RoomLinks {
+        final List<String> events = new ArrayList<>();
+        final List<String> errors = new ArrayList<>();
+
+        @Override
+        public void send(long userId, String cmd, Object msg) {
+            events.add("send:" + userId + ":" + cmd + ":" + msg);
+        }
+
+        @Override
+        public void broadcast(String cmd, Object msg) {
+            events.add("broadcast:" + cmd + ":" + msg);
+        }
+
+        @Override
+        public void publishState(Room room) {
+            events.add("state:" + room.phase() + ":" + room.stateVersion());
+        }
+
+        @Override
+        public void publishSettlement(Room room, SettlementOutcome outcome) {
+            events.add("settlement:" + outcome.summary());
+        }
+
+        @Override
+        public void publishDismissed(Room room, String reason) {
+            events.add("dismissed:" + reason);
+        }
+
+        @Override
+        public void publishError(long userId, int resultConst, String message) {
+            errors.add(userId + ":" + resultConst + ":" + message);
+        }
+    }
+
+    /**
+     * 手动计时器：用例自己决定什么时候触发。
+     */
     static final class ManualTimers implements TimerScheduler {
         final List<Task> tasks = new ArrayList<>();
-
-        static final class Task implements TimerHandle {
-            final long delay;
-            final Runnable runnable;
-            boolean cancelled;
-
-            Task(long delay, Runnable runnable) {
-                this.delay = delay;
-                this.runnable = runnable;
-            }
-
-            @Override
-            public void cancel() {
-                cancelled = true;
-            }
-        }
 
         @Override
         public TimerHandle scheduleOnce(long delayMillis, Runnable task) {
@@ -479,7 +468,9 @@ public class RoomTest {
             return t;
         }
 
-        /** 触发最后一个未取消的任务。 */
+        /**
+         * 触发最后一个未取消的任务。
+         */
         void fireLatest() {
             for (int i = tasks.size() - 1; i >= 0; i--) {
                 Task t = tasks.get(i);
@@ -528,14 +519,34 @@ public class RoomTest {
             }
             return n;
         }
+
+        static final class Task implements TimerHandle {
+            final long delay;
+            final Runnable runnable;
+            boolean cancelled;
+
+            Task(long delay, Runnable runnable) {
+                this.delay = delay;
+                this.runnable = runnable;
+            }
+
+            @Override
+            public void cancel() {
+                cancelled = true;
+            }
+        }
     }
 
-    /** 极简插件：记录回调，视图里把「手牌」只发给本人。 */
+    /**
+     * 极简插件：记录回调，视图里把「手牌」只发给本人。
+     */
     static final class FakeGame implements GameHandler {
         final List<String> calls = new ArrayList<>();
         boolean startOk = true;
         int timeoutCount;
-        /** 最近一次 onStart 拿到的上下文：用例用它模拟插件武装「回合倒计时」。 */
+        /**
+         * 最近一次 onStart 拿到的上下文：用例用它模拟插件武装「回合倒计时」。
+         */
         GameContext lastCtx;
 
         @Override
@@ -592,7 +603,7 @@ public class RoomTest {
         @Override
         public SettlementOutcome settle(GameContext ctx) {
             calls.add("settle");
-            return new SettlementOutcome(Map.of(0, 3L, 1, -3L), 0, "fake-settle", new byte[] {1});
+            return new SettlementOutcome(Map.of(0, 3L, 1, -3L), 0, "fake-settle", new byte[]{1});
         }
     }
 }

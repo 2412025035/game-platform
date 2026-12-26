@@ -37,29 +37,6 @@ import java.util.random.RandomGenerator;
  */
 public final class RoomManager {
 
-    /** 按 roomId 串行执行房间任务；拒绝时抛 {@link java.util.concurrent.RejectedExecutionException}。 */
-    @FunctionalInterface
-    public interface RoomExecutor {
-        void submit(String roomId, Runnable task);
-    }
-
-    /** 为房间创建副作用出口（推送实现）。 */
-    @FunctionalInterface
-    public interface LinksFactory {
-        RoomLinks create(String roomId, RoomType roomType);
-    }
-
-    /**
-     * 结算端口：房间结算后产出事实（必须幂等，见设计 §8）。
-     *
-     * <p>端口拿到的是已经展开到玩家的 {@link SettlementFact}：座位号在房间侧就映射成了
-     * {@code userId}，接收方（游戏服）不需要认识房间的座位表。
-     */
-    @FunctionalInterface
-    public interface SettlementPort {
-        void settled(SettlementFact fact);
-    }
-
     private final RoomExecutor executor;
     private final LinksFactory linksFactory;
     private final SettlementPort settlementPort;
@@ -72,9 +49,7 @@ public final class RoomManager {
     private final Map<String, Room> rooms = new ConcurrentHashMap<>();
     private final Map<Long, String> playerRoom = new ConcurrentHashMap<>();
     private final Map<String, Integer> nextSeatNumber = new HashMap<>();
-
     private volatile boolean closed;
-
     /**
      * @param executor       房间任务执行器（actor / 同步）
      * @param linksFactory   推送出口工厂
@@ -87,7 +62,6 @@ public final class RoomManager {
                        TimerScheduler.Factory timers, LongSupplier nowMillis, RandomGenerator random) {
         this(executor, linksFactory, settlementPort, timers, nowMillis, random, RoomMetrics.NOOP);
     }
-
     /**
      * @param executor       房间任务执行器（actor / 同步）
      * @param linksFactory   推送出口工厂
@@ -109,7 +83,20 @@ public final class RoomManager {
         this.metrics = metrics == null ? RoomMetrics.NOOP : metrics;
     }
 
-    /** 注册一种房间类型。 */
+    /**
+     * 加入失败时给客户端的 resultConst（供监听器使用）；成功为 {@code 0}。
+     */
+    public static int resultConstOf(JoinResult result) {
+        return switch (result) {
+            case JOINED, REJOINED -> 0;
+            case ROOM_FULL -> RoomResultConst.ROOM_FULL;
+            case GAME_IN_PROGRESS -> RoomResultConst.GAME_IN_PROGRESS;
+        };
+    }
+
+    /**
+     * 注册一种房间类型。
+     */
     public void registerRoomType(RoomType type) {
         Objects.requireNonNull(type, "type");
         RoomType previous = roomTypes.putIfAbsent(type.typeId(), type);
@@ -118,7 +105,9 @@ public final class RoomManager {
         }
     }
 
-    /** 注册一款游戏的规则插件。 */
+    /**
+     * 注册一款游戏的规则插件。
+     */
     public void registerGameHandler(GameHandler handler) {
         Objects.requireNonNull(handler, "handler");
         GameHandler previous = gameHandlers.putIfAbsent(handler.gameType(), handler);
@@ -289,7 +278,9 @@ public final class RoomManager {
         return playerRoom.get(userId);
     }
 
-    /** 当前房间数。 */
+    /**
+     * 当前房间数。
+     */
     public int roomCount() {
         return rooms.size();
     }
@@ -353,15 +344,6 @@ public final class RoomManager {
         }
     }
 
-    /** 加入失败时给客户端的 resultConst（供监听器使用）；成功为 {@code 0}。 */
-    public static int resultConstOf(JoinResult result) {
-        return switch (result) {
-            case JOINED, REJOINED -> 0;
-            case ROOM_FULL -> RoomResultConst.ROOM_FULL;
-            case GAME_IN_PROGRESS -> RoomResultConst.GAME_IN_PROGRESS;
-        };
-    }
-
     private RoomType requireType(String typeId) {
         RoomType type = roomTypes.get(typeId);
         if (type == null) {
@@ -384,7 +366,36 @@ public final class RoomManager {
         }
     }
 
-    /** 把房间的结算事件转给结算端口，其余事件原样透传。 */
+    /**
+     * 按 roomId 串行执行房间任务；拒绝时抛 {@link java.util.concurrent.RejectedExecutionException}。
+     */
+    @FunctionalInterface
+    public interface RoomExecutor {
+        void submit(String roomId, Runnable task);
+    }
+
+    /**
+     * 为房间创建副作用出口（推送实现）。
+     */
+    @FunctionalInterface
+    public interface LinksFactory {
+        RoomLinks create(String roomId, RoomType roomType);
+    }
+
+    /**
+     * 结算端口：房间结算后产出事实（必须幂等，见设计 §8）。
+     *
+     * <p>端口拿到的是已经展开到玩家的 {@link SettlementFact}：座位号在房间侧就映射成了
+     * {@code userId}，接收方（游戏服）不需要认识房间的座位表。
+     */
+    @FunctionalInterface
+    public interface SettlementPort {
+        void settled(SettlementFact fact);
+    }
+
+    /**
+     * 把房间的结算事件转给结算端口，其余事件原样透传。
+     */
     private final class SettlementReportingLinks implements RoomLinks {
         private final RoomLinks delegate;
         private final String roomId;
@@ -394,6 +405,19 @@ public final class RoomManager {
             this.delegate = delegate;
             this.roomId = roomId;
             this.roomType = roomType;
+        }
+
+        /**
+         * 在座座位 → 玩家 id；离线的座位也在里面（结算按座位，不按在线状态）。
+         */
+        private static Map<Integer, Long> seatUsers(Room room) {
+            Map<Integer, Long> seats = new HashMap<>();
+            for (com.zyd.game.misc.room.core.Seat seat : room.seats()) {
+                if (seat.seated()) {
+                    seats.put(seat.index(), seat.userId());
+                }
+            }
+            return seats;
         }
 
         @Override
@@ -420,17 +444,6 @@ public final class RoomManager {
             } finally {
                 delegate.publishSettlement(room, outcome);
             }
-        }
-
-        /** 在座座位 → 玩家 id；离线的座位也在里面（结算按座位，不按在线状态）。 */
-        private static Map<Integer, Long> seatUsers(Room room) {
-            Map<Integer, Long> seats = new HashMap<>();
-            for (com.zyd.game.misc.room.core.Seat seat : room.seats()) {
-                if (seat.seated()) {
-                    seats.put(seat.index(), seat.userId());
-                }
-            }
-            return seats;
         }
 
         @Override

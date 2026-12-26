@@ -29,16 +29,11 @@ public final class PeerMailSendOperation {
 
     public static final String OPERATION = MailSendCalls.OPERATION;
 
-    @FunctionalInterface
-    public interface Delivery {
-        Optional<Long> deliver(String sourceCommandId, MailDraft draft);
+    private PeerMailSendOperation() {
     }
 
     public static void register(String expectedToken) {
         register(expectedToken, null);
-    }
-
-    private PeerMailSendOperation() {
     }
 
     /**
@@ -60,6 +55,11 @@ public final class PeerMailSendOperation {
         Map<String, PeerCallHandler> handlers = PeerBindings.bind(MailSendContract.class,
                 new Sender(mailbox, forwarder), MailSendCalls.codecs());
         return TokenGuard.guard(handlers, token);
+    }
+
+    @FunctionalInterface
+    public interface Delivery {
+        Optional<Long> deliver(String sourceCommandId, MailDraft draft);
     }
 
     /**

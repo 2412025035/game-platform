@@ -75,16 +75,24 @@ import java.util.stream.Stream;
  */
 public final class LocalResourceDbInitializer {
 
-    /** 玩家分片结构脚本（不含 {@code USE}，由 {@link #applyPlayerSchema} 落到 {@code user_z*}）。 */
+    /**
+     * 玩家分片结构脚本（不含 {@code USE}，由 {@link #applyPlayerSchema} 落到 {@code user_z*}）。
+     */
     private static final String PLAYER_SCHEMA_SCRIPT = "20-user_z.schema.sql";
 
-    /** 本地玩家分片库的默认名（与 {@code UserDbRouteTable#defaultAlias(18)} 一致）。 */
+    /**
+     * 本地玩家分片库的默认名（与 {@code UserDbRouteTable#defaultAlias(18)} 一致）。
+     */
     private static final String DEFAULT_PLAYER_DB = "user_z18";
 
-    /** 预留的本地单元分片库（当前无表；表落地后把 {@code zoneunit.ZoneDbName} 指过来）。 */
+    /**
+     * 预留的本地单元分片库（当前无表；表落地后把 {@code zoneunit.ZoneDbName} 指过来）。
+     */
     private static final String DEFAULT_ZONE_DB = "zone_u18";
 
-    /** 本地镜像里外部工程库名前缀：脚本里出现它就拒绝执行（见 {@link #rejectLegacyNames}）。 */
+    /**
+     * 本地镜像里外部工程库名前缀：脚本里出现它就拒绝执行（见 {@link #rejectLegacyNames}）。
+     */
     private static final String LEGACY_DB_PREFIX = "pjc5_";
 
     private static final String LOCAL_HOST_PATTERN = "jdbc:[a-z0-9]+://([^/:?]+)";
@@ -116,6 +124,182 @@ public final class LocalResourceDbInitializer {
             t.printStackTrace();
             System.exit(1);
         }
+    }
+
+    /**
+     * 本地要补建的非交付物库（外部库 + 空库 + 预留单元分片库）。
+     */
+    private static List<String> localDatabaseNames() {
+        List<String> names = new ArrayList<String>(OpenServerMain.LOCAL_EXTERNAL_DBS);
+        names.addAll(OpenServerMain.LOCAL_EMPTY_DBS);
+        names.add(DEFAULT_ZONE_DB);
+        return names;
+    }
+
+    // ------------------------------------------------------------------ 步骤
+
+    private static boolean tableExists(Connection connection, String database, String table) throws SQLException {
+        try (PreparedStatement ps = connection.prepareStatement(
+                "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?")) {
+            ps.setString(1, database);
+            ps.setString(2, table);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() && rs.getInt(1) > 0;
+            }
+        }
+    }
+
+    private static void requireColumn(Connection connection, String table, String column) throws SQLException {
+        if (!columnExists(connection, table, column)) {
+            throw new IllegalStateException("资源库结构不对：" + table + " 缺列 " + column
+                    + "（05-resource.schema.sql 没生效？）");
+        }
+    }
+
+    private static void rejectColumn(Connection connection, String table, String column) throws SQLException {
+        if (columnExists(connection, table, column)) {
+            throw new IllegalStateException("资源库结构不对：" + table + " 仍有已删除的列 " + column
+                    + "（旧迁移链建的库？用 RecreateServerMain --scope=zone --confirm=<令牌> 重建）");
+        }
+    }
+
+    private static boolean columnExists(Connection connection, String table, String column) throws SQLException {
+        try (PreparedStatement ps = connection.prepareStatement(
+                "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?"
+                        + " AND COLUMN_NAME = ?")) {
+            ps.setString(1, OpenServerMain.RESOURCE_DB);
+            ps.setString(2, table);
+            ps.setString(3, column);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() && rs.getInt(1) > 0;
+            }
+        }
+    }
+
+    private static void printCount(Connection connection, String table) throws SQLException {
+        try (Statement statement = connection.createStatement();
+             ResultSet rs = statement.executeQuery("SELECT COUNT(*) FROM `" + table + "`")) {
+            if (rs.next()) {
+                System.out.println("  " + table + "=" + rs.getInt(1));
+            }
+        }
+    }
+
+    private static void exec(Connection connection, String sql) throws SQLException {
+        if (sql == null || sql.isBlank()) {
+            return;
+        }
+        try (Statement statement = connection.createStatement()) {
+            statement.execute(sql);
+        }
+    }
+
+    /**
+     * 拦下带外部工程库名前缀的脚本（本地镜像的库名不带前缀）。
+     *
+     * <p>以前这里是<b>静默改写</b>（把 {@code pjc5_} 删掉再执行）：那会让「有人把外部迁移脚本临时放进
+     * schema 目录」看起来一切正常，而实际执行的 SQL 已经和磁盘上的文件不一致。现在改为当场失败，
+     * 让错误发生在第一条 SQL 之前，并且指名是哪个脚本。
+     *
+     * @param sql    脚本内容
+     * @param source 脚本名（只用于错误信息）
+     * @return 原样返回 {@code sql}（没有前缀时）
+     * @throws IllegalArgumentException 脚本里出现 {@link #LEGACY_DB_PREFIX}
+     */
+    static String rejectLegacyNames(String sql, String source) {
+        if (sql != null && sql.contains(LEGACY_DB_PREFIX)) {
+            throw new IllegalArgumentException("脚本 " + source + " 含外部库名前缀 `" + LEGACY_DB_PREFIX
+                    + "`：本地镜像的库名不带前缀。请把脚本里的库名改成目标名，不要靠运行时改写"
+                    + "（改写会让执行的 SQL 与磁盘文件不一致）");
+        }
+        return sql;
+    }
+
+    private static String readUtf8(Path file) {
+        try {
+            return new String(Files.readAllBytes(file), StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            throw new UncheckedIOException("读脚本失败：" + file, e);
+        }
+    }
+
+    private static Properties loadProperties(Path file) {
+        Path normalized = file.toAbsolutePath().normalize();
+        if (!Files.isRegularFile(normalized)) {
+            throw new IllegalArgumentException("找不到 --db-properties 文件：" + normalized);
+        }
+        Properties properties = new Properties();
+        try (Reader reader = Files.newBufferedReader(normalized, StandardCharsets.UTF_8)) {
+            properties.load(reader);
+        } catch (IOException e) {
+            throw new UncheckedIOException("读不了 --db-properties 文件：" + normalized, e);
+        }
+        return properties;
+    }
+
+    private static String require(Properties properties, String key, Path source) {
+        String value = properties.getProperty(key);
+        if (value == null || value.isBlank()) {
+            throw new IllegalArgumentException("--db-properties 文件缺少键「" + key + "」：" + source
+                    + "（需要 url / user / password）");
+        }
+        return value.trim();
+    }
+
+    // ------------------------------------------------------------------ 工具
+
+    /**
+     * 只接受本机地址：工具会建库并改写物理库账号，误指向共享实例会污染别人的部署。
+     */
+    private static void requireLocal(String url) {
+        java.util.regex.Matcher matcher = java.util.regex.Pattern.compile(LOCAL_HOST_PATTERN).matcher(url);
+        if (!matcher.find()) {
+            throw new IllegalArgumentException("认不出 URL 里的主机：" + url);
+        }
+        String host = matcher.group(1);
+        boolean local = "127.0.0.1".equals(host) || "localhost".equalsIgnoreCase(host) || "::1".equals(host);
+        if (!local) {
+            throw new IllegalArgumentException("拒绝在非本机地址上建库/改账号：host=" + host
+                    + "。确认要远端执行时加 --allow-remote");
+        }
+    }
+
+    /**
+     * 解析 {@code db/schema} 目录：允许传 {@code game-platform/db}、{@code game-platform/db/schema}
+     * 或相对路径；找不到时给出尝试过的候选。
+     */
+    static Path resolveSchemaDir(Path platformDbDir) {
+        Path base = platformDbDir.toAbsolutePath().normalize();
+        List<Path> candidates = new ArrayList<Path>();
+        candidates.add(base.resolve("schema"));
+        candidates.add(base);
+        for (Path candidate : candidates) {
+            if (Files.isDirectory(candidate) && hasSql(candidate)) {
+                return candidate;
+            }
+        }
+        throw new IllegalArgumentException("找不到建表脚本目录，试过：" + candidates);
+    }
+
+    private static boolean hasSql(Path dir) {
+        try (Stream<Path> stream = Files.list(dir)) {
+            return stream.anyMatch(file -> file.getFileName().toString().toLowerCase(java.util.Locale.ROOT)
+                    .endsWith(".sql"));
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    private static void printUsage() {
+        System.err.println("用法：LocalResourceDbInitializer [--db-properties=<properties>]"
+                + " [--platform-db-dir=db] [--player-db=user_z18] [--allow-remote]");
+        System.err.println("  （不写 --db-properties 时读工作目录 ops.properties 的 dbProperties）");
+        System.err.println("  --db-properties   含 url / user / password 的仓库外 properties（连本机 MySQL）");
+        System.err.println("  --platform-db-dir 含 schema/ 的目录（缺省 db，即 game-platform/db）");
+        System.err.println("  --player-db       本地玩家分片库名（缺省 " + DEFAULT_PLAYER_DB
+                + "；20-user_z.schema.sql 会应用到这里）");
+        System.err.println("  --allow-remote    允许非本机地址（会建库并改写 physicaldbsource 账号）");
+        System.err.println("  （本工具只建不删；删档重建用 RecreateServerMain --scope=zone|player|all --confirm=<令牌>）");
     }
 
     private void run(Options options) throws Exception {
@@ -150,20 +334,10 @@ public final class LocalResourceDbInitializer {
         }
     }
 
-    // ------------------------------------------------------------------ 步骤
-
     private void prepareResourceDb(Connection connection) throws SQLException {
         exec(connection, "CREATE DATABASE IF NOT EXISTS `" + OpenServerMain.RESOURCE_DB
                 + "` DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci");
         System.out.println("database=" + OpenServerMain.RESOURCE_DB);
-    }
-
-    /** 本地要补建的非交付物库（外部库 + 空库 + 预留单元分片库）。 */
-    private static List<String> localDatabaseNames() {
-        List<String> names = new ArrayList<String>(OpenServerMain.LOCAL_EXTERNAL_DBS);
-        names.addAll(OpenServerMain.LOCAL_EMPTY_DBS);
-        names.add(DEFAULT_ZONE_DB);
-        return names;
     }
 
     /**
@@ -383,176 +557,18 @@ public final class LocalResourceDbInitializer {
         System.out.println("VERIFY_OK");
     }
 
-    // ------------------------------------------------------------------ 工具
-
-    private static boolean tableExists(Connection connection, String database, String table) throws SQLException {
-        try (PreparedStatement ps = connection.prepareStatement(
-                "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?")) {
-            ps.setString(1, database);
-            ps.setString(2, table);
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() && rs.getInt(1) > 0;
-            }
-        }
-    }
-
-    private static void requireColumn(Connection connection, String table, String column) throws SQLException {
-        if (!columnExists(connection, table, column)) {
-            throw new IllegalStateException("资源库结构不对：" + table + " 缺列 " + column
-                    + "（05-resource.schema.sql 没生效？）");
-        }
-    }
-
-    private static void rejectColumn(Connection connection, String table, String column) throws SQLException {
-        if (columnExists(connection, table, column)) {
-            throw new IllegalStateException("资源库结构不对：" + table + " 仍有已删除的列 " + column
-                    + "（旧迁移链建的库？用 RecreateServerMain --scope=zone --confirm=<令牌> 重建）");
-        }
-    }
-
-    private static boolean columnExists(Connection connection, String table, String column) throws SQLException {
-        try (PreparedStatement ps = connection.prepareStatement(
-                "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?"
-                        + " AND COLUMN_NAME = ?")) {
-            ps.setString(1, OpenServerMain.RESOURCE_DB);
-            ps.setString(2, table);
-            ps.setString(3, column);
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() && rs.getInt(1) > 0;
-            }
-        }
-    }
-
-    private static void printCount(Connection connection, String table) throws SQLException {
-        try (Statement statement = connection.createStatement();
-             ResultSet rs = statement.executeQuery("SELECT COUNT(*) FROM `" + table + "`")) {
-            if (rs.next()) {
-                System.out.println("  " + table + "=" + rs.getInt(1));
-            }
-        }
-    }
-
-    private static void exec(Connection connection, String sql) throws SQLException {
-        if (sql == null || sql.isBlank()) {
-            return;
-        }
-        try (Statement statement = connection.createStatement()) {
-            statement.execute(sql);
-        }
-    }
-
     /**
-     * 拦下带外部工程库名前缀的脚本（本地镜像的库名不带前缀）。
-     *
-     * <p>以前这里是<b>静默改写</b>（把 {@code pjc5_} 删掉再执行）：那会让「有人把外部迁移脚本临时放进
-     * schema 目录」看起来一切正常，而实际执行的 SQL 已经和磁盘上的文件不一致。现在改为当场失败，
-     * 让错误发生在第一条 SQL 之前，并且指名是哪个脚本。
-     *
-     * @param sql    脚本内容
-     * @param source 脚本名（只用于错误信息）
-     * @return 原样返回 {@code sql}（没有前缀时）
-     * @throws IllegalArgumentException 脚本里出现 {@link #LEGACY_DB_PREFIX}
+     * 命令行参数。
      */
-    static String rejectLegacyNames(String sql, String source) {
-        if (sql != null && sql.contains(LEGACY_DB_PREFIX)) {
-            throw new IllegalArgumentException("脚本 " + source + " 含外部库名前缀 `" + LEGACY_DB_PREFIX
-                    + "`：本地镜像的库名不带前缀。请把脚本里的库名改成目标名，不要靠运行时改写"
-                    + "（改写会让执行的 SQL 与磁盘文件不一致）");
-        }
-        return sql;
-    }
-
-    private static String readUtf8(Path file) {
-        try {
-            return new String(Files.readAllBytes(file), StandardCharsets.UTF_8);
-        } catch (IOException e) {
-            throw new UncheckedIOException("读脚本失败：" + file, e);
-        }
-    }
-
-    private static Properties loadProperties(Path file) {
-        Path normalized = file.toAbsolutePath().normalize();
-        if (!Files.isRegularFile(normalized)) {
-            throw new IllegalArgumentException("找不到 --db-properties 文件：" + normalized);
-        }
-        Properties properties = new Properties();
-        try (Reader reader = Files.newBufferedReader(normalized, StandardCharsets.UTF_8)) {
-            properties.load(reader);
-        } catch (IOException e) {
-            throw new UncheckedIOException("读不了 --db-properties 文件：" + normalized, e);
-        }
-        return properties;
-    }
-
-    private static String require(Properties properties, String key, Path source) {
-        String value = properties.getProperty(key);
-        if (value == null || value.isBlank()) {
-            throw new IllegalArgumentException("--db-properties 文件缺少键「" + key + "」：" + source
-                    + "（需要 url / user / password）");
-        }
-        return value.trim();
-    }
-
-    /** 只接受本机地址：工具会建库并改写物理库账号，误指向共享实例会污染别人的部署。 */
-    private static void requireLocal(String url) {
-        java.util.regex.Matcher matcher = java.util.regex.Pattern.compile(LOCAL_HOST_PATTERN).matcher(url);
-        if (!matcher.find()) {
-            throw new IllegalArgumentException("认不出 URL 里的主机：" + url);
-        }
-        String host = matcher.group(1);
-        boolean local = "127.0.0.1".equals(host) || "localhost".equalsIgnoreCase(host) || "::1".equals(host);
-        if (!local) {
-            throw new IllegalArgumentException("拒绝在非本机地址上建库/改账号：host=" + host
-                    + "。确认要远端执行时加 --allow-remote");
-        }
-    }
-
-    /**
-     * 解析 {@code db/schema} 目录：允许传 {@code game-platform/db}、{@code game-platform/db/schema}
-     * 或相对路径；找不到时给出尝试过的候选。
-     */
-    static Path resolveSchemaDir(Path platformDbDir) {
-        Path base = platformDbDir.toAbsolutePath().normalize();
-        List<Path> candidates = new ArrayList<Path>();
-        candidates.add(base.resolve("schema"));
-        candidates.add(base);
-        for (Path candidate : candidates) {
-            if (Files.isDirectory(candidate) && hasSql(candidate)) {
-                return candidate;
-            }
-        }
-        throw new IllegalArgumentException("找不到建表脚本目录，试过：" + candidates);
-    }
-
-    private static boolean hasSql(Path dir) {
-        try (Stream<Path> stream = Files.list(dir)) {
-            return stream.anyMatch(file -> file.getFileName().toString().toLowerCase(java.util.Locale.ROOT)
-                    .endsWith(".sql"));
-        } catch (IOException e) {
-            return false;
-        }
-    }
-
-    private static void printUsage() {
-        System.err.println("用法：LocalResourceDbInitializer [--db-properties=<properties>]"
-                + " [--platform-db-dir=db] [--player-db=user_z18] [--allow-remote]");
-        System.err.println("  （不写 --db-properties 时读工作目录 ops.properties 的 dbProperties）");
-        System.err.println("  --db-properties   含 url / user / password 的仓库外 properties（连本机 MySQL）");
-        System.err.println("  --platform-db-dir 含 schema/ 的目录（缺省 db，即 game-platform/db）");
-        System.err.println("  --player-db       本地玩家分片库名（缺省 " + DEFAULT_PLAYER_DB
-                + "；20-user_z.schema.sql 会应用到这里）");
-        System.err.println("  --allow-remote    允许非本机地址（会建库并改写 physicaldbsource 账号）");
-        System.err.println("  （本工具只建不删；删档重建用 RecreateServerMain --scope=zone|player|all --confirm=<令牌>）");
-    }
-
-    /** 命令行参数。 */
     static final class Options {
 
         Path dbProperties;
 
         Path platformDbDir;
 
-        /** 本地玩家分片库名（{@code 20-user_z.schema.sql} 的目标）。 */
+        /**
+         * 本地玩家分片库名（{@code 20-user_z.schema.sql} 的目标）。
+         */
         String playerDb = DEFAULT_PLAYER_DB;
 
         boolean allowRemote;
@@ -594,7 +610,9 @@ public final class LocalResourceDbInitializer {
             return options;
         }
 
-        /** 库名会拼进 {@code CREATE DATABASE} 语句，只允许标识符字符。 */
+        /**
+         * 库名会拼进 {@code CREATE DATABASE} 语句，只允许标识符字符。
+         */
         private static String requireIdentifier(String value, String flag) {
             if (!value.matches("[A-Za-z0-9_]+")) {
                 throw new IllegalArgumentException(flag + " 只允许字母、数字与下划线：" + value);

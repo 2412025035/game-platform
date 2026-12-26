@@ -23,15 +23,9 @@ public record ZoneDirectoryView(List<ZoneView> zones, String lastLoginStatus,
     public static final String LAST_LOGIN_NONE = "NONE";
     public static final String LAST_LOGIN_UNAVAILABLE = "UNAVAILABLE";
 
-    public record ZoneView(int zoneId, int zoneUnitId, String name, String hostPort, String state,
-                           boolean selectable, List<Integer> mergedFrom, boolean lastLogin) {
-    }
-
-    /** 角色查询成功且至少一个角色有真实 LatestLoginTime。 */
-    public record LastLogin(int zoneId, long atMs) {
-    }
-
-    /** 从角色摘要选最近登录的原始区服；同时间取较小 zoneId，保证结果稳定。 */
+    /**
+     * 从角色摘要选最近登录的原始区服；同时间取较小 zoneId，保证结果稳定。
+     */
     public static LastLogin selectLastLogin(List<com.zyd.game.rpc.account.UserRoleSummary> roles) {
         LastLogin result = null;
         for (com.zyd.game.rpc.account.UserRoleSummary role : roles) {
@@ -104,5 +98,15 @@ public record ZoneDirectoryView(List<ZoneView> zones, String lastLoginStatus,
                 lastLogin == null ? 0L : lastLogin.atMs(),
                 canaryGroup == null || canaryGroup.isBlank()
                         ? RiskSnapshotKeys.DEFAULT_GROUP : canaryGroup.trim());
+    }
+
+    public record ZoneView(int zoneId, int zoneUnitId, String name, String hostPort, String state,
+                           boolean selectable, List<Integer> mergedFrom, boolean lastLogin) {
+    }
+
+    /**
+     * 角色查询成功且至少一个角色有真实 LatestLoginTime。
+     */
+    public record LastLogin(int zoneId, long atMs) {
     }
 }

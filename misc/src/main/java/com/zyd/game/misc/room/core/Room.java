@@ -50,14 +50,14 @@ public final class Room {
     private final Seat[] seats;
     private final long ownerUserId;
     private final long createTimeMs;
-
-    private RoomPhase phase = RoomPhase.WAITING;
-    private int round;
-    private long stateVersion;
     /**
      * 自上次被 runtime 取走以来释放过座位的玩家（用于清理玩家 → 房间索引）。
      */
     private final Set<Long> releasedUsers = new LinkedHashSet<>();
+    private final GameContext context = new Context();
+    private RoomPhase phase = RoomPhase.WAITING;
+    private int round;
+    private long stateVersion;
     private TimerScheduler.TimerHandle timerHandle;
     private String timerKind;
     /**
@@ -76,17 +76,15 @@ public final class Room {
      */
     private long reclaimGeneration;
     private TimerScheduler.TimerHandle reclaimHandle;
-
     private int settlementVotes;
     private boolean destroyed;
     private long reclaimDeadlineMs;
     private String dismissReason;
     private long roundStartMs;
-
-    /** 插件私有状态（每房一份，见 {@link GameContext#state()}）。 */
+    /**
+     * 插件私有状态（每房一份，见 {@link GameContext#state()}）。
+     */
     private Object pluginState;
-
-    private final GameContext context = new Context();
 
     private Room(String roomId, RoomType roomType, GameHandler handler, RoomLinks links, TimerScheduler timers,
                  LongSupplier nowMillis, RandomGenerator random, long ownerUserId, RoomMetrics metrics) {
@@ -154,41 +152,6 @@ public final class Room {
 
     // ---------------------------------------------------------------- 只读
 
-    /** 房号。 */
-    public String roomId() {
-        return roomId;
-    }
-
-    /** 类型配置快照。 */
-    public RoomType roomType() {
-        return roomType;
-    }
-
-    /** 当前阶段。 */
-    public RoomPhase phase() {
-        return phase;
-    }
-
-    /** 当前局数（{@code 0} 表示还没开过局）。 */
-    public int round() {
-        return round;
-    }
-
-    /** 状态版本。 */
-    public long stateVersion() {
-        return stateVersion;
-    }
-
-    /** 房主。 */
-    public long ownerUserId() {
-        return ownerUserId;
-    }
-
-    /** 建房时刻（epoch 毫秒）。 */
-    public long createTimeMs() {
-        return createTimeMs;
-    }
-
     private static long earlier(long current, long candidate) {
         if (candidate <= 0L) {
             return current;
@@ -196,12 +159,65 @@ public final class Room {
         return current <= 0L || candidate < current ? candidate : current;
     }
 
-    /** 当前插件计时器代数（用例断言用）。 */
+    /**
+     * 房号。
+     */
+    public String roomId() {
+        return roomId;
+    }
+
+    /**
+     * 类型配置快照。
+     */
+    public RoomType roomType() {
+        return roomType;
+    }
+
+    /**
+     * 当前阶段。
+     */
+    public RoomPhase phase() {
+        return phase;
+    }
+
+    /**
+     * 当前局数（{@code 0} 表示还没开过局）。
+     */
+    public int round() {
+        return round;
+    }
+
+    /**
+     * 状态版本。
+     */
+    public long stateVersion() {
+        return stateVersion;
+    }
+
+    /**
+     * 房主。
+     */
+    public long ownerUserId() {
+        return ownerUserId;
+    }
+
+    /**
+     * 建房时刻（epoch 毫秒）。
+     */
+    public long createTimeMs() {
+        return createTimeMs;
+    }
+
+    /**
+     * 当前插件计时器代数（用例断言用）。
+     */
     public long timerGeneration() {
         return timerGeneration;
     }
 
-    /** 当前插件计时器的种类名；无计时器为 {@code null}。 */
+    /**
+     * 当前插件计时器的种类名；无计时器为 {@code null}。
+     */
     public String timerKind() {
         return timerKind;
     }
@@ -247,22 +263,30 @@ public final class Room {
         return destroyed;
     }
 
-    /** 解散原因；未解散为 {@code null}。 */
+    /**
+     * 解散原因；未解散为 {@code null}。
+     */
     public String dismissReason() {
         return dismissReason;
     }
 
-    /** 座位数。 */
+    /**
+     * 座位数。
+     */
     public int seatCount() {
         return seats.length;
     }
 
-    /** 座位快照（不可变列表）。 */
+    /**
+     * 座位快照（不可变列表）。
+     */
     public List<Seat> seats() {
         return List.of(seats);
     }
 
-    /** 当前在座人数（含离线 / 托管）。 */
+    /**
+     * 当前在座人数（含离线 / 托管）。
+     */
     public int seatedCount() {
         int n = 0;
         for (Seat s : seats) {
@@ -518,7 +542,9 @@ public final class Room {
         handler.onTimeout(context, firedKind);
     }
 
-    /** 解散房间。 */
+    /**
+     * 解散房间。
+     */
     public void dismiss(String reason) {
         if (destroyed) {
             return;
@@ -855,6 +881,27 @@ public final class Room {
 
     // ---------------------------------------------------------------- 插件能力面
 
+    /**
+     * 仅供用例：判断某个座位是否可加入。
+     */
+    Optional<Integer> firstJoinableSeat() {
+        int i = firstEmptySeat();
+        return i < 0 ? Optional.empty() : Optional.of(i);
+    }
+
+    /**
+     * 仅供用例：当前所有在座玩家 id。
+     */
+    List<Long> seatedUserIds() {
+        List<Long> ids = new ArrayList<>();
+        for (Seat s : seats) {
+            if (s.seated()) {
+                ids.add(s.userId());
+            }
+        }
+        return ids;
+    }
+
     private final class Context implements GameContext {
 
         @Override
@@ -944,22 +991,5 @@ public final class Room {
         public void setState(Object state) {
             pluginState = state;
         }
-    }
-
-    /** 仅供用例：判断某个座位是否可加入。 */
-    Optional<Integer> firstJoinableSeat() {
-        int i = firstEmptySeat();
-        return i < 0 ? Optional.empty() : Optional.of(i);
-    }
-
-    /** 仅供用例：当前所有在座玩家 id。 */
-    List<Long> seatedUserIds() {
-        List<Long> ids = new ArrayList<>();
-        for (Seat s : seats) {
-            if (s.seated()) {
-                ids.add(s.userId());
-            }
-        }
-        return ids;
     }
 }

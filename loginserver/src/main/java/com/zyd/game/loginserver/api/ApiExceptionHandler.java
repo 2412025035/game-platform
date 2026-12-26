@@ -9,9 +9,25 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.util.Map;
 
-/** 统一错误体：稳定 reason + 可展示消息，不回显请求内容或内部异常。 */
+/**
+ * 统一错误体：稳定 reason + 可展示消息，不回显请求内容或内部异常。
+ */
 @RestControllerAdvice
 public class ApiExceptionHandler {
+
+    private static String safeMessage(HttpStatus status, String fallback) {
+        if (status == null) {
+            return "请求被拒绝";
+        }
+        return switch (status) {
+            case UNAUTHORIZED -> "身份凭证无效或已过期";
+            case TOO_MANY_REQUESTS -> "请求过于频繁，请稍后再试";
+            case SERVICE_UNAVAILABLE -> fallback;
+            case CONFLICT -> fallback;
+            case BAD_REQUEST -> fallback;
+            default -> "请求未完成";
+        };
+    }
 
     @ExceptionHandler(ResponseStatusException.class)
     public ResponseEntity<Map<String, String>> handleStatus(ResponseStatusException error) {
@@ -63,19 +79,5 @@ public class ApiExceptionHandler {
     public ResponseEntity<Map<String, String>> handleUnexpected(Exception error) {
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(Map.of("reason", "INTERNAL_ERROR",
                 "message", "服务内部错误", "code", "INTERNAL_SERVER_ERROR"));
-    }
-
-    private static String safeMessage(HttpStatus status, String fallback) {
-        if (status == null) {
-            return "请求被拒绝";
-        }
-        return switch (status) {
-            case UNAUTHORIZED -> "身份凭证无效或已过期";
-            case TOO_MANY_REQUESTS -> "请求过于频繁，请稍后再试";
-            case SERVICE_UNAVAILABLE -> fallback;
-            case CONFLICT -> fallback;
-            case BAD_REQUEST -> fallback;
-            default -> "请求未完成";
-        };
     }
 }

@@ -27,12 +27,12 @@ public final class ResourceZoneDirectory implements ZoneDirectory {
     private final ResourceZoneLoader loader;
     private final LongSupplier clock;
     private final long refreshMs;
-
+    /**
+     * 刷新互斥：一次只让一个请求去查库（读路径不抢锁，只读 volatile 快照）。
+     */
+    private final ReentrantLock refreshLock = new ReentrantLock();
     private volatile LoadedZones snapshot;
     private volatile long loadedAt;
-
-    /** 刷新互斥：一次只让一个请求去查库（读路径不抢锁，只读 volatile 快照）。 */
-    private final ReentrantLock refreshLock = new ReentrantLock();
 
     /**
      * @param loader    资源库读取器
@@ -48,7 +48,9 @@ public final class ResourceZoneDirectory implements ZoneDirectory {
         this.refreshMs = refreshMs;
     }
 
-    /** 构造期时钟版本（生产代码用）。 */
+    /**
+     * 构造期时钟版本（生产代码用）。
+     */
     public static ResourceZoneDirectory of(ResourceZoneLoader loader, Clock clock, long refreshMs) {
         return new ResourceZoneDirectory(loader, clock::millis, refreshMs);
     }
@@ -78,7 +80,9 @@ public final class ResourceZoneDirectory implements ZoneDirectory {
         return current().registerFullZoneIds();
     }
 
-    /** 包括只出现在合服记录里的老区：就绪检查不能只看当前展示列表。 */
+    /**
+     * 包括只出现在合服记录里的老区：就绪检查不能只看当前展示列表。
+     */
     public boolean allRoutesHavePeers() {
         return current().routes().values().stream().noneMatch(ZoneRoute::peerMissing);
     }

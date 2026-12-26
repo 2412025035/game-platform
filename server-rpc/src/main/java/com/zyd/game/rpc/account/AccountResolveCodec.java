@@ -30,79 +30,6 @@ public final class AccountResolveCodec implements PeerMethodCodec {
      */
     public static final byte VERSION = 2;
 
-    @Override
-    public byte[] encodeRequest(Object[] arguments) {
-        if (arguments == null || arguments.length != 1 || !(arguments[0] instanceof AccountResolveRequest request)) {
-            throw new IllegalArgumentException("resolveOrCreate 只接受一个 AccountResolveRequest 参数，实际："
-                    + (arguments == null ? "null" : arguments.length + " 个参数"));
-        }
-        ByteArrayOutputStream buffer = new ByteArrayOutputStream(48);
-        try (DataOutputStream out = new DataOutputStream(buffer)) {
-            out.writeByte(VERSION);
-            writeString(out, request.platform(), AccountResolveRequest.MAX_PLATFORM_BYTES, "platform");
-            out.writeInt(request.channelId());
-            writeString(out, request.thirdAccount(), AccountResolveRequest.MAX_THIRD_ACCOUNT_BYTES,
-                    "thirdAccount");
-        } catch (IOException e) {
-            throw new IllegalStateException("编码 account.resolveOrCreate 请求失败（内存流不该抛 IOException）", e);
-        }
-        return buffer.toByteArray();
-    }
-
-    @Override
-    public Object[] decodeRequest(byte[] payload) {
-        if (payload == null || payload.length == 0) {
-            throw new IllegalArgumentException("account.resolveOrCreate 请求载荷为空");
-        }
-        try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(payload))) {
-            requireVersion(in);
-            String platform = readString(in, AccountResolveRequest.MAX_PLATFORM_BYTES, "platform");
-            int channelId = in.readInt();
-            String thirdAccount = readString(in, AccountResolveRequest.MAX_THIRD_ACCOUNT_BYTES, "thirdAccount");
-            requireNoTrailingBytes(in, "请求");
-            return new Object[] {new AccountResolveRequest(platform, channelId, thirdAccount)};
-        } catch (IOException e) {
-            throw new IllegalArgumentException("account.resolveOrCreate 请求载荷被截断：" + e.getMessage(), e);
-        }
-    }
-
-    @Override
-    public byte[] encodeReply(Object result) {
-        if (!(result instanceof AccountResolveReply reply)) {
-            throw new IllegalArgumentException("resolveOrCreate 的返回值必须是 AccountResolveReply，实际："
-                    + (result == null ? "null" : result.getClass().getName()));
-        }
-        ByteArrayOutputStream buffer = new ByteArrayOutputStream(16);
-        try (DataOutputStream out = new DataOutputStream(buffer)) {
-            out.writeByte(VERSION);
-            out.writeLong(reply.accountId());
-            out.writeByte(reply.created() ? 1 : 0);
-            out.writeByte(reply.hadAuth() ? 1 : 0);
-            out.writeByte(reply.adult() ? 1 : 0);
-        } catch (IOException e) {
-            throw new IllegalStateException("编码 account.resolveOrCreate 应答失败（内存流不该抛 IOException）", e);
-        }
-        return buffer.toByteArray();
-    }
-
-    @Override
-    public Object decodeReply(byte[] payload) {
-        if (payload == null || payload.length == 0) {
-            throw new IllegalArgumentException("account.resolveOrCreate 应答载荷为空");
-        }
-        try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(payload))) {
-            requireVersion(in);
-            long accountId = in.readLong();
-            boolean created = readBooleanByte(in, "created");
-            boolean hadAuth = readBooleanByte(in, "hadAuth");
-            boolean adult = readBooleanByte(in, "adult");
-            requireNoTrailingBytes(in, "应答");
-            return new AccountResolveReply(accountId, created, hadAuth, adult);
-        } catch (IOException e) {
-            throw new IllegalArgumentException("account.resolveOrCreate 应答载荷被截断：" + e.getMessage(), e);
-        }
-    }
-
     private static void requireVersion(DataInputStream in) throws IOException {
         int version = in.readUnsignedByte();
         if (version != VERSION) {
@@ -145,6 +72,79 @@ public final class AccountResolveCodec implements PeerMethodCodec {
         if (in.available() > 0) {
             throw new IllegalArgumentException("account.resolveOrCreate " + what + "载荷尾部还有 "
                     + in.available() + " 字节未消费（两端版本不一致？）");
+        }
+    }
+
+    @Override
+    public byte[] encodeRequest(Object[] arguments) {
+        if (arguments == null || arguments.length != 1 || !(arguments[0] instanceof AccountResolveRequest request)) {
+            throw new IllegalArgumentException("resolveOrCreate 只接受一个 AccountResolveRequest 参数，实际："
+                    + (arguments == null ? "null" : arguments.length + " 个参数"));
+        }
+        ByteArrayOutputStream buffer = new ByteArrayOutputStream(48);
+        try (DataOutputStream out = new DataOutputStream(buffer)) {
+            out.writeByte(VERSION);
+            writeString(out, request.platform(), AccountResolveRequest.MAX_PLATFORM_BYTES, "platform");
+            out.writeInt(request.channelId());
+            writeString(out, request.thirdAccount(), AccountResolveRequest.MAX_THIRD_ACCOUNT_BYTES,
+                    "thirdAccount");
+        } catch (IOException e) {
+            throw new IllegalStateException("编码 account.resolveOrCreate 请求失败（内存流不该抛 IOException）", e);
+        }
+        return buffer.toByteArray();
+    }
+
+    @Override
+    public Object[] decodeRequest(byte[] payload) {
+        if (payload == null || payload.length == 0) {
+            throw new IllegalArgumentException("account.resolveOrCreate 请求载荷为空");
+        }
+        try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(payload))) {
+            requireVersion(in);
+            String platform = readString(in, AccountResolveRequest.MAX_PLATFORM_BYTES, "platform");
+            int channelId = in.readInt();
+            String thirdAccount = readString(in, AccountResolveRequest.MAX_THIRD_ACCOUNT_BYTES, "thirdAccount");
+            requireNoTrailingBytes(in, "请求");
+            return new Object[]{new AccountResolveRequest(platform, channelId, thirdAccount)};
+        } catch (IOException e) {
+            throw new IllegalArgumentException("account.resolveOrCreate 请求载荷被截断：" + e.getMessage(), e);
+        }
+    }
+
+    @Override
+    public byte[] encodeReply(Object result) {
+        if (!(result instanceof AccountResolveReply reply)) {
+            throw new IllegalArgumentException("resolveOrCreate 的返回值必须是 AccountResolveReply，实际："
+                    + (result == null ? "null" : result.getClass().getName()));
+        }
+        ByteArrayOutputStream buffer = new ByteArrayOutputStream(16);
+        try (DataOutputStream out = new DataOutputStream(buffer)) {
+            out.writeByte(VERSION);
+            out.writeLong(reply.accountId());
+            out.writeByte(reply.created() ? 1 : 0);
+            out.writeByte(reply.hadAuth() ? 1 : 0);
+            out.writeByte(reply.adult() ? 1 : 0);
+        } catch (IOException e) {
+            throw new IllegalStateException("编码 account.resolveOrCreate 应答失败（内存流不该抛 IOException）", e);
+        }
+        return buffer.toByteArray();
+    }
+
+    @Override
+    public Object decodeReply(byte[] payload) {
+        if (payload == null || payload.length == 0) {
+            throw new IllegalArgumentException("account.resolveOrCreate 应答载荷为空");
+        }
+        try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(payload))) {
+            requireVersion(in);
+            long accountId = in.readLong();
+            boolean created = readBooleanByte(in, "created");
+            boolean hadAuth = readBooleanByte(in, "hadAuth");
+            boolean adult = readBooleanByte(in, "adult");
+            requireNoTrailingBytes(in, "应答");
+            return new AccountResolveReply(accountId, created, hadAuth, adult);
+        } catch (IOException e) {
+            throw new IllegalArgumentException("account.resolveOrCreate 应答载荷被截断：" + e.getMessage(), e);
         }
     }
 }

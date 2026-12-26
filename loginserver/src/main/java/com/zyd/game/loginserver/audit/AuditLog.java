@@ -109,18 +109,24 @@ public final class AuditLog {
         LOG.info("env={} action=login.authIdCard client={} outcome=invalid_web_session", envId, client);
     }
 
-    /** 已下发人机校验挑战。只记来源与难度，不记令牌与前缀（它们是一次性的）。 */
+    /**
+     * 已下发人机校验挑战。只记来源与难度，不记令牌与前缀（它们是一次性的）。
+     */
     public void challengeIssued(String client, String source, int difficultyBits) {
         LOG.info("env={} action=challenge client={} source={} difficulty={} outcome=issued",
                 envId, client, source, difficultyBits);
     }
 
-    /** 人机校验兑换结果。 */
+    /**
+     * 人机校验兑换结果。
+     */
     public void challengeResult(String client, boolean passed) {
         LOG.info("env={} action=challenge client={} outcome={}", envId, client, passed ? "passed" : "failed");
     }
 
-    /** 信任分级评估结果：只记档位与设备账号数，不记设备 id。 */
+    /**
+     * 信任分级评估结果：只记档位与设备账号数，不记设备 id。
+     */
     public void trustEvaluated(String client, long accountId, String tier, long accountsOnDevice) {
         LOG.info("env={} action=trust client={} accountId={} tier={} accountsOnDevice={} outcome=ok",
                 envId, client, accountId, tier, accountsOnDevice);

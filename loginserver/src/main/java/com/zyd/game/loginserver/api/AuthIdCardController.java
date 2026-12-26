@@ -33,6 +33,10 @@ public class AuthIdCardController {
         this.properties = properties;
     }
 
+    private static int utf8Length(String value) {
+        return value == null ? 0 : value.getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
+    }
+
     public AuthIdCardApiRequest.Result authIdCard(AuthIdCardApiRequest request,
                                                   jakarta.servlet.http.HttpServletRequest http) {
         String client = ClientAddress.resolve(http, properties.rateLimit().trustForwardedFor());
@@ -69,9 +73,5 @@ public class AuthIdCardController {
             auditLog.idCardRejected(client, accountId.get(), reply.outcome().name());
         }
         return new AuthIdCardApiRequest.Result(reply.outcome(), reply.adult());
-    }
-
-    private static int utf8Length(String value) {
-        return value == null ? 0 : value.getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
     }
 }

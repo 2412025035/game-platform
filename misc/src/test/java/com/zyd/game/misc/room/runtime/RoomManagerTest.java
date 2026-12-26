@@ -29,110 +29,8 @@ import static org.junit.Assert.*;
  */
 public class RoomManagerTest {
 
-    static final class SyncExecutor implements RoomManager.RoomExecutor {
-        final List<String> order = new ArrayList<>();
-
-        @Override
-        public void submit(String roomId, Runnable task) {
-            order.add(roomId);
-            task.run();
-        }
-    }
-
-    static final class RecordingLinks implements RoomLinks {
-        final List<String> events = new ArrayList<>();
-
-        @Override
-        public void send(long userId, String cmd, Object msg) {
-            events.add("send:" + userId + ":" + cmd);
-        }
-
-        @Override
-        public void broadcast(String cmd, Object msg) {
-            events.add("broadcast:" + cmd);
-        }
-
-        @Override
-        public void publishState(Room room) {
-            events.add("state:" + room.roomId() + ":" + room.phase());
-        }
-
-        @Override
-        public void publishSettlement(Room room, SettlementOutcome outcome) {
-            events.add("settle:" + room.roomId() + ":" + outcome.summary());
-        }
-
-        @Override
-        public void publishDismissed(Room room, String reason) {
-            events.add("dismissed:" + room.roomId() + ":" + reason);
-        }
-
-        @Override
-        public void publishError(long userId, int resultConst, String message) {
-            events.add("error:" + userId + ":" + resultConst);
-        }
-    }
-
-    /** 两人一局、点一下就得分的假游戏。 */
-    static final class TapGame implements GameHandler {
-        @Override
-        public String gameType() {
-            return "tap";
-        }
-
-        @Override
-        public StartResult onStart(GameContext ctx) {
-            return StartResult.success();
-        }
-
-        @Override
-        public void onCommand(GameContext ctx, long userId, GameCommand cmd) {
-            ctx.endRound();
-        }
-
-        @Override
-        public void onPlayerExit(GameContext ctx, long userId) {
-        }
-
-        @Override
-        public void onTimeout(GameContext ctx, String kind) {
-        }
-
-        @Override
-        public Optional<GameCommand> trusteeMove(GameContext ctx, long userId) {
-            return Optional.empty();
-        }
-
-        @Override
-        public GameView viewFor(GameContext ctx, long userId) {
-            return GameView.empty();
-        }
-
-        @Override
-        public SettlementOutcome settle(GameContext ctx) {
-            return new SettlementOutcome(Map.of(0, 1L), 0, "tap", new byte[0]);
-        }
-    }
-
-    static final class ManualTimers implements TimerScheduler {
-        final List<Runnable> pending = new ArrayList<>();
-
-        @Override
-        public TimerHandle scheduleOnce(long delayMillis, Runnable task) {
-            pending.add(task);
-            return () -> pending.remove(task);
-        }
-
-        void fireAll() {
-            List<Runnable> snapshot = new ArrayList<>(pending);
-            pending.clear();
-            snapshot.forEach(Runnable::run);
-        }
-    }
-
     private static final RoomType TYPE = new RoomType("tap-2p", "tap", 2, 2, 0,
             Map.of("settlement", 5_000L, "offlineGrace", 1_000L));
-
     private final SyncExecutor executor = new SyncExecutor();
     private final ManualTimers timers = new ManualTimers();
     private final List<String> settlements = new ArrayList<>();
@@ -306,8 +204,6 @@ public class RoomManagerTest {
         assertEquals(com.zyd.game.misc.room.core.RoomPhase.PLAYING, room.phase());
     }
 
-    // ------------------------------------------------------------ 空闲回收与玩家索引
-
     @Test
     public void offlineInWaitingClearsPlayerIndex() throws Exception {
         RoomManager manager = newManager();
@@ -364,5 +260,110 @@ public class RoomManagerTest {
         assertNull(manager.roomIdOf(100L));
         assertNull(manager.roomIdOf(101L));
         assertEquals(0, manager.roomCount());
+    }
+
+    // ------------------------------------------------------------ 空闲回收与玩家索引
+
+    static final class SyncExecutor implements RoomManager.RoomExecutor {
+        final List<String> order = new ArrayList<>();
+
+        @Override
+        public void submit(String roomId, Runnable task) {
+            order.add(roomId);
+            task.run();
+        }
+    }
+
+    static final class RecordingLinks implements RoomLinks {
+        final List<String> events = new ArrayList<>();
+
+        @Override
+        public void send(long userId, String cmd, Object msg) {
+            events.add("send:" + userId + ":" + cmd);
+        }
+
+        @Override
+        public void broadcast(String cmd, Object msg) {
+            events.add("broadcast:" + cmd);
+        }
+
+        @Override
+        public void publishState(Room room) {
+            events.add("state:" + room.roomId() + ":" + room.phase());
+        }
+
+        @Override
+        public void publishSettlement(Room room, SettlementOutcome outcome) {
+            events.add("settle:" + room.roomId() + ":" + outcome.summary());
+        }
+
+        @Override
+        public void publishDismissed(Room room, String reason) {
+            events.add("dismissed:" + room.roomId() + ":" + reason);
+        }
+
+        @Override
+        public void publishError(long userId, int resultConst, String message) {
+            events.add("error:" + userId + ":" + resultConst);
+        }
+    }
+
+    /**
+     * 两人一局、点一下就得分的假游戏。
+     */
+    static final class TapGame implements GameHandler {
+        @Override
+        public String gameType() {
+            return "tap";
+        }
+
+        @Override
+        public StartResult onStart(GameContext ctx) {
+            return StartResult.success();
+        }
+
+        @Override
+        public void onCommand(GameContext ctx, long userId, GameCommand cmd) {
+            ctx.endRound();
+        }
+
+        @Override
+        public void onPlayerExit(GameContext ctx, long userId) {
+        }
+
+        @Override
+        public void onTimeout(GameContext ctx, String kind) {
+        }
+
+        @Override
+        public Optional<GameCommand> trusteeMove(GameContext ctx, long userId) {
+            return Optional.empty();
+        }
+
+        @Override
+        public GameView viewFor(GameContext ctx, long userId) {
+            return GameView.empty();
+        }
+
+        @Override
+        public SettlementOutcome settle(GameContext ctx) {
+            return new SettlementOutcome(Map.of(0, 1L), 0, "tap", new byte[0]);
+        }
+    }
+
+    static final class ManualTimers implements TimerScheduler {
+        final List<Runnable> pending = new ArrayList<>();
+
+        @Override
+        public TimerHandle scheduleOnce(long delayMillis, Runnable task) {
+            pending.add(task);
+            return () -> pending.remove(task);
+        }
+
+        void fireAll() {
+            List<Runnable> snapshot = new ArrayList<>(pending);
+            pending.clear();
+            snapshot.forEach(Runnable::run);
+        }
     }
 }

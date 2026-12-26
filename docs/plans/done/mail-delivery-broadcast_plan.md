@@ -30,7 +30,8 @@
 同时确认以下问题：
 
 1. 旧文档仍写 `platform_mail`、`mail:<MailId>`、邮箱满 100 拒收等已被取代的内容。
-2. GM 视图的 `readAtMs/claimedAtMs` 恒为 null，页面却用 `claimedAtMs` 控制撤回按钮；后端实际只允许撤回 `PENDING`，与投递器中“已投递且已撤回”的兼容链路口径不一致。
+2. GM 视图的 `readAtMs/claimedAtMs` 恒为 null，页面却用 `claimedAtMs` 控制撤回按钮；后端实际只允许撤回 `PENDING`
+   ，与投递器中“已投递且已撤回”的兼容链路口径不一致。
 3. 普通邮件使用 `MAX(MailId)+1`，邮件删除后可能复用编号；领取键却由 `(userId, mailId)` 派生。
 4. 没有全服、原始区服、合服单元发送能力；没有批次/模板、幂等创建和停止领取能力。
 5. 现有 `userdata` 属于外部角色库，`user_z*` 是资产分片。不能为了全服发送直接扫描 `user_z*.userdata`。
@@ -44,27 +45,31 @@
 3. 全服邮件只保存一份模板与可见范围；玩家首次已读/领取时才写个人状态。
 4. 页面创建全服邮件时二次确认范围；创建请求使用幂等键，重试不产生第二个模板。
 5. “发送时已有角色”与“未来新角色”由发送选项决定：
-   - 不允许未来角色：按玩家 `userdata.RegisterTime <= 模板创建时刻` 判定；
-   - 允许未来角色：不做注册时间限制。
+  - 不允许未来角色：按玩家 `userdata.RegisterTime <= 模板创建时刻` 判定；
+  - 允许未来角色：不做注册时间限制。
 6. 全服模板可停止领取，但**不追回已领取物品**；停止后不可再领，不做逐人扣款。
 7. 普通邮件 `MailId` 改为持久发号，删除/清理邮件不回退；同时把领取命令身份持久化，避免以后编号规则变化影响判重。
-8. 撤回统一为：普通邮件仅 `PENDING` 的历史 outbox 记录可撤回；已投递普通邮件不提供撤回。全服模板使用独立的 `TERMINATED` 停止领取语义。
+8. 撤回统一为：普通邮件仅 `PENDING` 的历史 outbox 记录可撤回；已投递普通邮件不提供撤回。全服模板使用独立的 `TERMINATED`
+   停止领取语义。
 9. 本轮不做：账号下全部角色、上传文件名单、审批后执行、已领取物品追回、全服邮件逐人投递进度。
 
 ## 三、总体设计
 
 ### 3.1 普通邮件：RPC 直投 + 持久编号
 
-新增 GM → mainserver 的 `user.mail.send` 契约，不复用跨服 `user.mail.deliver` 的固定 `operator=cross-server` / `ACTIVITY_REWARD` 语义。
+新增 GM → mainserver 的 `user.mail.send` 契约，不复用跨服 `user.mail.deliver` 的固定 `operator=cross-server` /
+`ACTIVITY_REWARD` 语义。
 
 - GM 校验操作员、附件白名单、目标区服范围与人数上限。
-- 每个请求携带客户端生成并在重试中保持不变的 `requestKey`；服务端派生稳定的 `sourceCommandId`，例如 `gm:<requestKey>:<userId>`。
+- 每个请求携带客户端生成并在重试中保持不变的 `requestKey`；服务端派生稳定的 `sourceCommandId`，例如
+  `gm:<requestKey>:<userId>`。
 - RPC 携带 `operator`、`reason` 和完整载荷摘要。mainserver 按 `(UserId, SourceCommandId)` 判重：
   - 同键同载荷：返回 `DUPLICATE`，不重复插入；
   - 同键不同载荷：明确返回 `SOURCE_CONFLICT`，不能静默当成功；
   - 超时/连接失败/`FAILED`：结果可能未知，页面保留原 `requestKey`，只允许按原键重试，不换键重发。
 - 多收件人不做全批事务：逐人返回 `DELIVERED` / `DUPLICATE` / `REJECTED` / `UNKNOWN`，页面可只重试未确定项。
-- 现有 outbox 与 `MailOutboxDeliverMain` 仅用于历史 `PENDING` 行和升级兼容，不再承接新的 GM 单发；待积压排空后再决定是否退役，本轮不删表、不删 CLI。
+- 现有 outbox 与 `MailOutboxDeliverMain` 仅用于历史 `PENDING` 行和升级兼容，不再承接新的 GM 单发；待积压排空后再决定是否退役，本轮不删表、不删
+  CLI。
 
 ### 3.2 普通邮件：每用户持久发号
 
@@ -90,7 +95,8 @@ NextMailId BIGINT NOT NULL
 - 领取、领取后的 `ClaimCommandId` 回写以及对账均以该列为准。
 - `user_item_command` 的唯一约束不变；`ClaimCommandId` 长度继续满足 `VARCHAR(64)`。
 
-**发布约束**：新旧写入端不能在未初始化序号的情况下并发使用两套编号算法。上线前必须停掉旧投递器/旧 mainserver 的邮件写入，完成各分片 `user_mail_seq` 初始化，再启用新版本；或由部署脚本在确认无旧写入后执行初始化。该约束写入部署文档。
+**发布约束**：新旧写入端不能在未初始化序号的情况下并发使用两套编号算法。上线前必须停掉旧投递器/旧 mainserver 的邮件写入，完成各分片
+`user_mail_seq` 初始化，再启用新版本；或由部署脚本在确认无旧写入后执行初始化。该约束写入部署文档。
 
 ### 3.3 全服邮件：全局模板 + 分区范围 + 玩家懒状态
 
@@ -132,7 +138,9 @@ NextMailId BIGINT NOT NULL
 3. `IncludeFuture=true`，或玩家 `RegisterTime <= CreatedAtMs`；
 4. `TERMINATED` 后不可领取。停止的模板在原过期时刻前可继续显示为失效状态，过期后与普通邮件一样不再列出。
 
-**协议兼容**：现有 `MailEntry.mailId` 是 `int64`，全服模板使用负数虚拟 id：`mailId = -BroadcastId`；普通邮件继续为正数。`90_2_1` 和 `90_2_2` 按正负分流到普通邮件或全服状态，不新增玩家命令号。新客户端可增加可选 `source` / `broadcastId` 字段用于展示和排障，但旧字段号不变。
+**协议兼容**：现有 `MailEntry.mailId` 是 `int64`，全服模板使用负数虚拟 id：`mailId = -BroadcastId`；普通邮件继续为正数。
+`90_2_1` 和 `90_2_2` 按正负分流到普通邮件或全服状态，不新增玩家命令号。新客户端可增加可选 `source` / `broadcastId`
+字段用于展示和排障，但旧字段号不变。
 
 **领取**：仍在该用户串行上下文中执行：
 
@@ -145,7 +153,8 @@ NextMailId BIGINT NOT NULL
 
 崩溃窗口与普通邮件一致：物品和余额已落库、状态未写时，玩家重试，命令判重返回原结果并补写状态。停止操作与正在执行的领取没有跨库事务；已越过最后一次状态检查的在途领取可能完成，这是“停止新领取、不追回”的明确边界。
 
-**范围授权**：GM 操作员配置了 `zoneIds` 时，ALL 必须拒绝；ZONE 必须属于白名单；UNIT 必须先解析其全部原始区并确认是白名单子集。附件仍走现有物品种类/defineId 白名单。
+**范围授权**：GM 操作员配置了 `zoneIds` 时，ALL 必须拒绝；ZONE 必须属于白名单；UNIT 必须先解析其全部原始区并确认是白名单子集。附件仍走现有物品种类/defineId
+白名单。
 
 ### 3.4 mainserver 读取 platform_gm
 
@@ -166,20 +175,24 @@ NextMailId BIGINT NOT NULL
 - `mainserver/.../peer/`：`PeerMailSendOperation`；复用现有 peer token 与错误映射。
 - `ops-toolkit/.../mail/`：outbox 投递改用持久发号器，不再 `MAX+1`。
 - `gm/.../mail/`：RPC 客户端、直接发送服务、广播创建/查询/停止、区服范围解析与授权。
-- `gm-web/frontend/src/views/MailsView.vue`、`api.js`、`i18n.js`：多玩家 RPC、全服范围、未来角色选项、幂等重试和停止领取；撤回按钮只依据真实 `deliveryStatus`。
+- `gm-web/frontend/src/views/MailsView.vue`、`api.js`、`i18n.js`：多玩家 RPC、全服范围、未来角色选项、幂等重试和停止领取；撤回按钮只依据真实
+  `deliveryStatus`。
 - `proto/.../mail.proto`、`.ds`、`mapping/mail.xml`：负数虚拟 id 与可选新字段说明，必要时重新生成产物。
 - `docs/plans/done/mail-delivery-design-2026-11-27.md`、`docs/reference/database-schema.md`、
   `docs/reference/user-guide.md`、`gm/README.md`、`docs/history/plan-status.md`：以现行实现覆盖过时表述，并登记验收证据。
 
 ## 五、实施顺序
 
-1. **冻结契约与迁移**：确定表结构、`sourceCommandId`/摘要格式、负数虚拟 id、旧 `ClaimCommandId` 回退；写出旧邮件和序号初始化 SQL。
+1. **冻结契约与迁移**：确定表结构、`sourceCommandId`/摘要格式、负数虚拟 id、旧 `ClaimCommandId` 回退；写出旧邮件和序号初始化
+   SQL。
 2. **持久编号与普通邮件判重**：实现 `user_mail_seq` CAS、`ClaimCommandId`、同键载荷校验；先补并发和删除后不复号测试。
-3. **RPC 直发**：新增 GM send 契约和 mainserver handler，接通 operator/reason、逐人结果、UNKNOWN 与原键重试；GM 页面改为明确 userId 列表。
+3. **RPC 直发**：新增 GM send 契约和 mainserver handler，接通 operator/reason、逐人结果、UNKNOWN 与原键重试；GM 页面改为明确
+   userId 列表。
 4. **广播存储与读路径**：建模板/个人状态表，实现 platform_gm 只读连接、范围与注册时间判定、合并普通/广播列表及未读数。
 5. **广播已读/领取/停止**：按正负 id 分流，复用用户串行闸门、物品发放、`flushOwner` 和崩溃自愈；实现 `TERMINATED`。
 6. **GM 与前端**：广播创建、幂等键、范围二次确认、未来角色选项、列表和停止操作；清理虚假的“GM 已跟踪领取”展示。
-7. **保留清理与运维文档**：明确 `user_mail_seq` 永不随邮件删除；为广播模板/状态补保留口径和清理入口（若扩展现有 CLI，保持默认 dry-run、先归档后删除）。
+7. **保留清理与运维文档**：明确 `user_mail_seq` 永不随邮件删除；为广播模板/状态补保留口径和清理入口（若扩展现有 CLI，保持默认
+   dry-run、先归档后删除）。
 8. **全量验证与文档收口**：跑相关模块测试、真库用例、前端构建与协议守卫；更新设计文档和 `plan-status.md`。
 
 ## 六、验证要求
@@ -199,9 +212,11 @@ NextMailId BIGINT NOT NULL
 
 ## 七、风险与处理
 
-- **客户端把 mailId 当无符号数或拒绝负数**：实施前检查现有客户端使用方式；若不能透传负数，则改为新增 `broadcastId` 字段和独立命令，不能假装协议天然兼容。
+- **客户端把 mailId 当无符号数或拒绝负数**：实施前检查现有客户端使用方式；若不能透传负数，则改为新增 `broadcastId`
+  字段和独立命令，不能假装协议天然兼容。
 - **新旧 MailId 分配器并发**：要求发布窗口内停止旧写入并初始化 `user_mail_seq`；文档明确禁止滚动混用。
-- **RegisterTime 时区、缺失或外部角色库不可用**：统一按 `UserData` 的 epoch 毫秒比较；缺失/查询失败时 fail closed 并给出明确状态，不默认放行。
+- **RegisterTime 时区、缺失或外部角色库不可用**：统一按 `UserData` 的 epoch 毫秒比较；缺失/查询失败时 fail closed
+  并给出明确状态，不默认放行。
 - **GM 固定的 mainserver 入口不拥有目标用户**：先验证现有 `ShardedMailboxStore` 的全目标路由和连接权限；若生产按单元隔离导致无法写其他分片，必须补基于
   `ZoneUserCallRouter` 的 RPC 转发后才能宣称多节点可用。**2026-12-26 已核实并处理**：`ZoneTopologySnapshot` 只装本机承载区服，
   `UserDbRouteTable` 也只覆盖本机单元，入口节点确实写不到别的节点的玩家；新增 `PeerMailSendForwarder`（本机能解析则本地投递，否则按

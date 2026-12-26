@@ -56,7 +56,9 @@ public class LoginController {
     private final com.zyd.game.loginserver.risk.LoginDenyReader denyReader;
     private final com.zyd.game.loginserver.risk.LoginSignalPublisher signalPublisher;
     private final com.zyd.game.loginserver.risk.LoginAdmission admission;
-    /** 灰度分流；{@code null} = 不分流（全部默认组，与旧行为一致）。 */
+    /**
+     * 灰度分流；{@code null} = 不分流（全部默认组，与旧行为一致）。
+     */
     private final com.zyd.game.loginserver.zone.CanaryRouter canary;
     /**
      * 包体可见性；每个环境一个实例，未配置资源库时不过滤。
@@ -121,6 +123,41 @@ public class LoginController {
             case OK -> throw new IllegalArgumentException("OK 不是拒绝");
         };
         return new ResponseStatusException(HttpStatus.CONFLICT, reason);
+    }
+
+    private static void validateDeviceFields(ChooseZoneRequest request) {
+        if (utf8Length(request.deviceInfo()) > UserResolveRequest.MAX_DEVICE_BYTES
+                || utf8Length(request.os()) > UserResolveRequest.MAX_OS_BYTES
+                || utf8Length(request.clientVersion()) > UserResolveRequest.MAX_CLIENT_VERSION_BYTES) {
+            throw badRequest("设备或版本字段过长");
+        }
+    }
+
+    private static int utf8Length(String value) {
+        return value == null ? 0 : value.getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
+    }
+
+    private static String nullToEmpty(String value) {
+        return value == null ? "" : value;
+    }
+
+    private static boolean isBlank(String value) {
+        return value == null || value.isBlank();
+    }
+
+    private static ResponseStatusException badRequest(String message) {
+        return new ResponseStatusException(HttpStatus.BAD_REQUEST, message);
+    }
+
+    private static ResponseStatusException unavailable(String message) {
+        return new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, message);
+    }
+
+    /**
+     * 只保留异常类型，避免把 SQL、地址或内部 message 回显/写入普通审计。
+     */
+    private static String safeReason(Throwable error) {
+        return error == null ? "unknown" : error.getClass().getSimpleName();
     }
 
     public LoginResult login(LoginRequest request,
@@ -195,8 +232,8 @@ public class LoginController {
         DeviceProfileRecorder.Outcome deviceOutcome = deviceRecorder == null
                 ? new DeviceProfileRecorder.Outcome(false, false, 0)
                 : deviceRecorder.record(
-                        DeviceFingerprint.of(request.facilityId(), request.os(), request.clientVersion()),
-                        account.accountId());
+                DeviceFingerprint.of(request.facilityId(), request.os(), request.clientVersion()),
+                account.accountId());
         if (deviceOutcome.recorded()) {
             auditLog.deviceProfiled(client, account.accountId(), deviceOutcome.newPair(),
                     deviceOutcome.accountCount());
@@ -367,7 +404,7 @@ public class LoginController {
     }
 
     public ChooseZoneResult choose(ChooseZoneRequest request,
-                                    jakarta.servlet.http.HttpServletRequest http) {
+                                   jakarta.servlet.http.HttpServletRequest http) {
         String client = ClientAddress.resolve(http, properties.rateLimit().trustForwardedFor());
         rateLimiter.check(client);
         long accountId;
@@ -490,7 +527,7 @@ public class LoginController {
      * 随后重发原登录请求即可。
      */
     public java.util.Map<String, Boolean> challenge(ChallengeRequest request,
-                                                   jakarta.servlet.http.HttpServletRequest http) {
+                                                    jakarta.servlet.http.HttpServletRequest http) {
         String client = ClientAddress.resolve(http, properties.rateLimit().trustForwardedFor());
         if (challenge == null || !properties.challenge().enabled()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "未启用");
@@ -504,39 +541,13 @@ public class LoginController {
         return java.util.Map.of("passed", true);
     }
 
-    /** 灰度分组；未装配分流器时恒为默认组。 */
+    /**
+     * 灰度分组；未装配分流器时恒为默认组。
+     */
     private String canaryGroupOf(long accountId, String clientVersion) {
         return canary == null
                 ? com.zyd.game.loginserver.zone.CanaryRouter.DEFAULT_GROUP
                 : canary.groupOf(accountId, clientVersion);
-    }
-
-    private static void validateDeviceFields(ChooseZoneRequest request) {
-        if (utf8Length(request.deviceInfo()) > UserResolveRequest.MAX_DEVICE_BYTES
-                || utf8Length(request.os()) > UserResolveRequest.MAX_OS_BYTES
-                || utf8Length(request.clientVersion()) > UserResolveRequest.MAX_CLIENT_VERSION_BYTES) {
-            throw badRequest("设备或版本字段过长");
-        }
-    }
-
-    private static int utf8Length(String value) {
-        return value == null ? 0 : value.getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
-    }
-
-    private static String nullToEmpty(String value) {
-        return value == null ? "" : value;
-    }
-
-    private static boolean isBlank(String value) {
-        return value == null || value.isBlank();
-    }
-
-    private static ResponseStatusException badRequest(String message) {
-        return new ResponseStatusException(HttpStatus.BAD_REQUEST, message);
-    }
-
-    private static ResponseStatusException unavailable(String message) {
-        return new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, message);
     }
 
     /**
@@ -560,10 +571,5 @@ public class LoginController {
             auditLog.chooseFailed(client, 0L, 0, "ticket_store_failed");
         }
         return unavailable("票据存储暂不可用");
-    }
-
-    /** 只保留异常类型，避免把 SQL、地址或内部 message 回显/写入普通审计。 */
-    private static String safeReason(Throwable error) {
-        return error == null ? "unknown" : error.getClass().getSimpleName();
     }
 }

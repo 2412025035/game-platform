@@ -70,6 +70,41 @@ class LoginControllerTest {
     private final LoginTicketStore loginTickets = new LoginTicketStore(redis, tokens, 300);
     private final IdCardTicketStore idCardTickets = new IdCardTicketStore(redis, tokens, 300);
 
+    private static com.zyd.game.loginserver.zone.PackageVisibility visibility(
+            java.util.List<java.util.List<String>> packageRows) {
+        com.zyd.game.misc.config.ConfigRowSource source = sql -> {
+            if (sql.contains("FROM commonconfig")) {
+                return List.of(java.util.Arrays.asList("defaultPackageVersion", "1.0"));
+            }
+            if (sql.contains("FROM packagestateconfig")) {
+                return packageRows;
+            }
+            throw new IllegalArgumentException("unexpected sql: " + sql);
+        };
+        com.zyd.game.misc.config.CommonConfigCache common =
+                new com.zyd.game.misc.config.CommonConfigCache(source);
+        com.zyd.game.misc.config.PackageStateConfigCache pkg =
+                new com.zyd.game.misc.config.PackageStateConfigCache(source);
+        common.reload();
+        pkg.reload();
+        return new com.zyd.game.loginserver.zone.PackageVisibility(1, common, pkg);
+    }
+
+    private static java.util.List<String> packageRow(String packageId, String allowed, String hidden,
+                                                     String deny) {
+        return java.util.Arrays.asList("1", packageId, "1.0", allowed, hidden, deny, "", "", "", "1");
+    }
+
+    private static String solve(String prefix, int difficultyBits) {
+        for (int i = 0; i < 10_000_000; i++) {
+            String nonce = Integer.toString(i);
+            if (com.zyd.game.risk.ProofOfWork.verify(prefix, difficultyBits, nonce)) {
+                return nonce;
+            }
+        }
+        throw new AssertionError("在预算内没找到解");
+    }
+
     private MockMvc mvc(AccountService accounts, LoginProperties config) {
         return mvc(accounts, config, new ConfiguredZoneDirectory(config.zones()));
     }
@@ -98,31 +133,6 @@ class LoginControllerTest {
                         com.zyd.game.loginserver.ratelimit.RateLimitService shared,
                         com.zyd.game.loginserver.trust.TrustStateService trust) {
         return mvc(accounts, config, directory, challenge, shared, trust, null);
-    }
-
-    private static com.zyd.game.loginserver.zone.PackageVisibility visibility(
-            java.util.List<java.util.List<String>> packageRows) {
-        com.zyd.game.misc.config.ConfigRowSource source = sql -> {
-            if (sql.contains("FROM commonconfig")) {
-                return List.of(java.util.Arrays.asList("defaultPackageVersion", "1.0"));
-            }
-            if (sql.contains("FROM packagestateconfig")) {
-                return packageRows;
-            }
-            throw new IllegalArgumentException("unexpected sql: " + sql);
-        };
-        com.zyd.game.misc.config.CommonConfigCache common =
-                new com.zyd.game.misc.config.CommonConfigCache(source);
-        com.zyd.game.misc.config.PackageStateConfigCache pkg =
-                new com.zyd.game.misc.config.PackageStateConfigCache(source);
-        common.reload();
-        pkg.reload();
-        return new com.zyd.game.loginserver.zone.PackageVisibility(1, common, pkg);
-    }
-
-    private static java.util.List<String> packageRow(String packageId, String allowed, String hidden,
-                                                     String deny) {
-        return java.util.Arrays.asList("1", packageId, "1.0", allowed, hidden, deny, "", "", "", "1");
     }
 
     private MockMvc mvc() {
@@ -239,16 +249,6 @@ class LoginControllerTest {
         mvc.perform(post("/login/1/challenge").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"token\":\"unknown\",\"nonce\":\"0\"}"))
                 .andExpect(status().isForbidden());
-    }
-
-    private static String solve(String prefix, int difficultyBits) {
-        for (int i = 0; i < 10_000_000; i++) {
-            String nonce = Integer.toString(i);
-            if (com.zyd.game.risk.ProofOfWork.verify(prefix, difficultyBits, nonce)) {
-                return nonce;
-            }
-        }
-        throw new AssertionError("在预算内没找到解");
     }
 
     @Test

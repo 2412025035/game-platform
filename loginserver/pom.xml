@@ -11,7 +11,7 @@
 
   不依赖 mainserver（不得引用 User / Session / 单例实现类）；
   不直连分片库写账号，账号与用户写入必须经 server-rpc 契约。
-  规划与阶段见 docs/plans/todo/login-gateway-plan.md。
+  规划与阶段见 docs/plans/done/login-gateway-plan.md。
 -->
 <project xmlns="http://maven.apache.org/POM/4.0.0"
          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
@@ -33,7 +33,7 @@
     <name>loginserver</name>
     <description>
         登录网关：渠道鉴权、选服、签发会话凭证并写入 Redis（对外 HTTP 入口）。
-        不持有账号/用户库的写权限；不依赖 mainserver（见 docs/plans/todo/login-gateway-plan.md）。
+        不持有账号/用户库的写权限；不依赖 mainserver（见 docs/plans/done/login-gateway-plan.md）。
     </description>
 
     <properties>

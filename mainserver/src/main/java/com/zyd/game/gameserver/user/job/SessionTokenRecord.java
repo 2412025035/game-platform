@@ -7,7 +7,7 @@ import java.util.Optional;
  *
  * <p><b>格式是跨进程契约</b>：登录网关（{@code loginserver} 的 {@code RedisSessionStore}）写入，
  * 游戏服（本模块）读取。字段顺序 {@code userId|accountId|ip|zoneId|createTimeMs} 两边逐字节一致，
- * 改动任何一段都必须同时改两边与 {@code docs/plans/todo/login-gateway-plan.md} 的记录。
+ * 改动任何一段都必须同时改两边与 {@code docs/plans/done/login-gateway-plan.md} 的记录。
  *
  * <p><b>为什么解析失败返回空而不是抛</b>：这是玩家带来的 token 的查询结果，格式非法
  * 只说明「这不是一个有效会话」，应该走登录失败（{@code SESSION_WRONG}）而不是让登录链路异常。

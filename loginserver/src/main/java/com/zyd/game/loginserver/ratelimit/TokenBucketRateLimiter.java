@@ -9,7 +9,7 @@ import java.util.concurrent.locks.ReentrantLock;
  * 按客户端地址的<b>令牌桶限流</b>（进程内，无第三方依赖）。
  *
  * <p><b>为什么需要它</b>：登录与实名是公网入口，未限流时一个脚本就能把渠道鉴权与
- * 互调打满（见 docs/plans/todo/login-gateway-plan.md §7 P5）。
+ * 互调打满（见 docs/plans/done/login-gateway-plan.md §7 P5）。
  *
  * <p><b>为什么是令牌桶而不是固定窗口</b>：固定窗口在边界上允许两倍突发
  * （第 1 秒末尾 N 次 + 第 2 秒开头 N 次）；令牌桶按时间平滑补充，突发上限就是桶容量。

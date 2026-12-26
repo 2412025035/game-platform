@@ -32,6 +32,14 @@ class AuthIdCardControllerTest {
             LoginProperties.RateLimit.disabled(), LoginProperties.Channel.none(), LoginProperties.IpRisk.disabled(),
             LoginProperties.Challenge.disabled(), LoginProperties.Trust.disabled(), "testgame", LoginProperties.Mobile.DEFAULT, LoginProperties.Canary.disabled(), LoginProperties.PackageState.DEFAULT, LoginProperties.Risk.DEFAULT, List.of());
 
+    private static IdCardService reply(AuthIdCardOutcome outcome) {
+        return request -> new AuthIdCardReply(outcome, outcome == AuthIdCardOutcome.OK);
+    }
+
+    private static String body(String ticket) {
+        return "{\"idCardTicket\":\"" + ticket + "\",\"name\":\"张三\",\"idCard\":\"110101199001011234\"}";
+    }
+
     private MockMvc mvc(IdCardService service) {
         tools.jackson.databind.json.JsonMapper.Builder jsonBuilder =
                 tools.jackson.databind.json.JsonMapper.builder();
@@ -53,14 +61,6 @@ class AuthIdCardControllerTest {
                 .setMessageConverters(new org.springframework.http.converter.json.JacksonJsonHttpMessageConverter(
                         jsonBuilder.build()))
                 .build();
-    }
-
-    private static IdCardService reply(AuthIdCardOutcome outcome) {
-        return request -> new AuthIdCardReply(outcome, outcome == AuthIdCardOutcome.OK);
-    }
-
-    private static String body(String ticket) {
-        return "{\"idCardTicket\":\"" + ticket + "\",\"name\":\"张三\",\"idCard\":\"110101199001011234\"}";
     }
 
     @Test

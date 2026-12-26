@@ -14,6 +14,10 @@ class ZoneDirectoryViewTest {
             new LoginProperties.Zone(18, 18, "s18", "127.0.0.1:7018", true, null),
             new LoginProperties.Zone(19, 19, "s19", "127.0.0.1:7019", true, null));
 
+    private static UserRoleSummary role(int zoneId, long loginMs) {
+        return new UserRoleSummary(zoneId, zoneId * 10_000_000L + 1, loginMs, true, "role-" + zoneId);
+    }
+
     @Test
     void selectsLatestPositiveLoginAndBreaksTiesByZone() {
         ZoneDirectoryView.LastLogin latest = ZoneDirectoryView.selectLastLogin(List.of(
@@ -66,9 +70,5 @@ class ZoneDirectoryViewTest {
                 ZoneDirectoryView.LAST_LOGIN_UNAVAILABLE);
         assertEquals(ZoneDirectoryView.LAST_LOGIN_UNAVAILABLE, unavailable.lastLoginStatus());
         assertEquals(0, unavailable.lastLoginAtMs());
-    }
-
-    private static UserRoleSummary role(int zoneId, long loginMs) {
-        return new UserRoleSummary(zoneId, zoneId * 10_000_000L + 1, loginMs, true, "role-" + zoneId);
     }
 }

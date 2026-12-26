@@ -3,13 +3,15 @@
 > 日期：2026-12-26（实施与验证于 2026-12-25 完成）。
 > 状态：**独立规划文档；规划项已全部实施并验证**。
 > 源模块：`actor-virtual`（虚拟线程版）；同步模块：`actor-pool`（共享平台线程池版）；调用方核对：`windowbench`。
-> 关联文档：`docs/plans/todo/actor-virtual-simplification-and-cleanup-plan-2026-12-25.md`（审计与设计记录）、`docs/plans/plan-todo.md`（规划总表）、`docs/plans/done/actor-lane-and-scope-refactor-2026-12-09.md`（现行配置与命名口径）。
+> 关联文档：`docs/plans/done/actor-virtual-simplification-and-cleanup-plan-2026-12-25.md`（审计与设计记录）、
+> `docs/plans/plan-done.md`（已完成清单）、`docs/plans/done/actor-lane-and-scope-refactor-2026-12-09.md`（现行配置与命名口径）。
 
 ## 1. 目标与定位
 
 把 2026-12-10「lane / actorType 重构」之后残留的**文档失真、旧术语、冗余代码与命名歧义**一次性收口，使两份执行载体（`actor-virtual` 与 `actor-pool`）在现行口径下重新对齐，并让 `windowbench` 的调用与最新公开 record 分量一致。
 
-本文档是**可独立阅读的施工规划**：包含目标、现状基线、任务分解、同步规则、验收口径与回退方式；实施记录见 §8。原文 `actor-virtual-simplification-and-cleanup-plan-2026-12-25.md` 侧重问题发现与设计推导，本文档侧重「要做什么、按什么顺序做、怎样算通过」。
+本文档是**可独立阅读的施工规划**：包含目标、现状基线、任务分解、同步规则、验收口径与回退方式；实施记录见 §7。原文
+`actor-virtual-simplification-and-cleanup-plan-2026-12-25.md` 侧重问题发现与设计推导，本文档侧重「要做什么、按什么顺序做、怎样算通过」。
 
 ## 2. 边界与不变量
 

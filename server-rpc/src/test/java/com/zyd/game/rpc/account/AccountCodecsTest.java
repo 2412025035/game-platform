@@ -25,8 +25,8 @@ public class AccountCodecsTest {
 
     @Test
     public void accountRequestRoundTrips() {
-        byte[] payload = account.encodeRequest(new Object[] {new AccountResolveRequest("sdk", 0, "openid-1")});
-        assertArrayEquals(new Object[] {new AccountResolveRequest("sdk", 0, "openid-1")},
+        byte[] payload = account.encodeRequest(new Object[]{new AccountResolveRequest("sdk", 0, "openid-1")});
+        assertArrayEquals(new Object[]{new AccountResolveRequest("sdk", 0, "openid-1")},
                 account.decodeRequest(payload));
     }
 
@@ -39,7 +39,7 @@ public class AccountCodecsTest {
     @Test
     public void userRequestRoundTripsWithDeviceFields() {
         UserResolveRequest request = new UserResolveRequest(100, 18, "device-1", "windows", "1.0");
-        byte[] payload = user.encodeRequest(new Object[] {request});
+        byte[] payload = user.encodeRequest(new Object[]{request});
         assertEquals(request, user.decodeRequest(payload)[0]);
     }
 
@@ -56,20 +56,20 @@ public class AccountCodecsTest {
     @Test
     public void roleListRoundTripsFiltersAndRoleNames() {
         UserRolesRequest request = new UserRolesRequest(100, " 云长 ", 17).normalized();
-        assertArrayEquals(new Object[] {new UserRolesRequest(100, "云长", 17)},
-                roles.decodeRequest(roles.encodeRequest(new Object[] {request})));
+        assertArrayEquals(new Object[]{new UserRolesRequest(100, "云长", 17)},
+                roles.decodeRequest(roles.encodeRequest(new Object[]{request})));
         UserRolesReply reply = new UserRolesReply(Arrays.asList(
                 new UserRoleSummary(17, 70000000001L, 123456789L, true, "云长"),
                 new UserRoleSummary(18, 70000000002L, 0L, false, null)));
         assertEquals(reply, roles.decodeReply(roles.encodeReply(reply)));
 
         UserRolesRequest all = new UserRolesRequest(100);
-        assertArrayEquals(new Object[] {all}, roles.decodeRequest(roles.encodeRequest(new Object[] {all})));
+        assertArrayEquals(new Object[]{all}, roles.decodeRequest(roles.encodeRequest(new Object[]{all})));
     }
 
     @Test
     public void roleListRejectsV1InsteadOfIgnoringFilters() {
-        byte[] payload = roles.encodeRequest(new Object[] {new UserRolesRequest(100, "云长", 17)});
+        byte[] payload = roles.encodeRequest(new Object[]{new UserRolesRequest(100, "云长", 17)});
         payload[0] = 1;
         assertThrows(IllegalArgumentException.class, () -> roles.decodeRequest(payload));
 
@@ -101,14 +101,14 @@ public class AccountCodecsTest {
 
     @Test
     public void truncatedPayloadIsRejected() {
-        byte[] full = account.encodeRequest(new Object[] {new AccountResolveRequest("sdk", 0, "openid-1")});
+        byte[] full = account.encodeRequest(new Object[]{new AccountResolveRequest("sdk", 0, "openid-1")});
         assertThrows(IllegalArgumentException.class,
                 () -> account.decodeRequest(Arrays.copyOf(full, full.length - 2)));
     }
 
     @Test
     public void forgedLengthIsRejectedBeforeAllocating() {
-        byte[] request = account.encodeRequest(new Object[] {new AccountResolveRequest("sdk", 0, "x")});
+        byte[] request = account.encodeRequest(new Object[]{new AccountResolveRequest("sdk", 0, "x")});
         request[1] = 0x7f;
         request[2] = (byte) 0xff;
         request[3] = (byte) 0xff;
@@ -118,7 +118,7 @@ public class AccountCodecsTest {
 
     @Test
     public void versionMismatchIsRejected() {
-        byte[] payload = user.encodeRequest(new Object[] {new UserResolveRequest(1, 1)});
+        byte[] payload = user.encodeRequest(new Object[]{new UserResolveRequest(1, 1)});
         payload[0] = 99;
         IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
                 () -> user.decodeRequest(payload));
@@ -142,7 +142,7 @@ public class AccountCodecsTest {
     @Test
     public void authIdCardRoundTrips() {
         AuthIdCardCodec codec = new AuthIdCardCodec();
-        byte[] request = codec.encodeRequest(new Object[] {new AuthIdCardRequest(9, "张三", "110101199001011234")});
+        byte[] request = codec.encodeRequest(new Object[]{new AuthIdCardRequest(9, "张三", "110101199001011234")});
         assertEquals(new AuthIdCardRequest(9, "张三", "110101199001011234"), codec.decodeRequest(request)[0]);
         AuthIdCardReply reply = new AuthIdCardReply(AuthIdCardOutcome.ALREADY_AUTHENTICATED, false);
         assertEquals(reply, codec.decodeReply(codec.encodeReply(reply)));
@@ -164,7 +164,7 @@ public class AccountCodecsTest {
         AuthIdCardCodec codec = new AuthIdCardCodec();
         String name = "张三丰";
         String idCard = "110101199001011234";
-        byte[] request = codec.encodeRequest(new Object[] {new AuthIdCardRequest(9, name, idCard)});
+        byte[] request = codec.encodeRequest(new Object[]{new AuthIdCardRequest(9, name, idCard)});
         byte[] truncated = Arrays.copyOf(request, request.length - 3);
         IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
                 () -> codec.decodeRequest(truncated));
@@ -193,7 +193,7 @@ public class AccountCodecsTest {
     @Test
     public void wrongArgumentTypeIsRejected() {
         try {
-            account.encodeRequest(new Object[] {"not-a-request"});
+            account.encodeRequest(new Object[]{"not-a-request"});
             fail("错误参数类型必须被拒绝");
         } catch (IllegalArgumentException expected) {
             assertTrue(expected.getMessage().contains("AccountResolveRequest"));

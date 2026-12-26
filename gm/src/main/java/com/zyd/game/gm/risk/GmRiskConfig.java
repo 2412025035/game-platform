@@ -28,8 +28,49 @@ import org.springframework.context.annotation.Configuration;
 @ConditionalOnProperty(name = "gm.risk.enabled", havingValue = "true")
 public class GmRiskConfig {
 
-    /** 镜像 Redis 在 {@link RedisManager} 里的节点别名。 */
+    /**
+     * 镜像 Redis 在 {@link RedisManager} 里的节点别名。
+     */
     public static final String DENY_MIRROR_REDIS = "gm-risk-deny-mirror";
+
+    /**
+     * 快照发布口：决策面的结论投影成执行面可轮询的 {@code risk:snapshot:{group}}。
+     *
+     * <p>未配置镜像 Redis 时返回 {@link RiskSnapshotSink#NONE}：结论仍然落库（审核 / 流水），
+     * 只是不下发到运行期。
+     */
+    private static RiskSnapshotSink snapshotSink(GmRiskProperties properties) {
+        GmRiskProperties.DenyMirror mirror = properties.denyMirror();
+        if (mirror == null || !mirror.configured()) {
+            return RiskSnapshotSink.NONE;
+        }
+        return new RedisRiskSnapshotSink(RedisManager.instance().getRedisNode(DENY_MIRROR_REDIS),
+                properties.decisionPlane().snapshotGroup());
+    }
+
+    /**
+     * 策略：优先读 {@code gm.risk.policy.file}（每款游戏一份），缺省用内置默认。
+     *
+     * <p>文件缺失或为空时用默认值并记 WARN（不因为没配策略就让决策面起不来）；
+     * 文件存在但格式/取值非法时<b>启动失败</b>：配错阈值比不配更危险。
+     */
+    private static RiskPolicy loadPolicy(GmRiskProperties properties) {
+        String file = properties.policyFile();
+        if (file == null || file.isBlank()) {
+            return RiskPolicy.defaults();
+        }
+        java.nio.file.Path path = java.nio.file.Path.of(file.trim());
+        if (!java.nio.file.Files.isRegularFile(path)) {
+            org.slf4j.LoggerFactory.getLogger(GmRiskConfig.class)
+                    .warn("策略文件不存在，使用内置默认：{}", path);
+            return RiskPolicy.defaults();
+        }
+        try {
+            return RiskPolicyCodec.decode(java.nio.file.Files.readString(path));
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException("读取策略文件失败：" + path, e);
+        }
+    }
 
     @Bean
     public RiskReviewStore riskReviewStore(HikariDataSource gmAuditDataSource) {
@@ -173,44 +214,5 @@ public class GmRiskConfig {
         RiskDecisionScheduler scheduler = new RiskDecisionScheduler(job, config.periodSeconds() * 1000L);
         scheduler.start();
         return scheduler;
-    }
-
-    /**
-     * 快照发布口：决策面的结论投影成执行面可轮询的 {@code risk:snapshot:{group}}。
-     *
-     * <p>未配置镜像 Redis 时返回 {@link RiskSnapshotSink#NONE}：结论仍然落库（审核 / 流水），
-     * 只是不下发到运行期。
-     */
-    private static RiskSnapshotSink snapshotSink(GmRiskProperties properties) {
-        GmRiskProperties.DenyMirror mirror = properties.denyMirror();
-        if (mirror == null || !mirror.configured()) {
-            return RiskSnapshotSink.NONE;
-        }
-        return new RedisRiskSnapshotSink(RedisManager.instance().getRedisNode(DENY_MIRROR_REDIS),
-                properties.decisionPlane().snapshotGroup());
-    }
-
-    /**
-     * 策略：优先读 {@code gm.risk.policy.file}（每款游戏一份），缺省用内置默认。
-     *
-     * <p>文件缺失或为空时用默认值并记 WARN（不因为没配策略就让决策面起不来）；
-     * 文件存在但格式/取值非法时<b>启动失败</b>：配错阈值比不配更危险。
-     */
-    private static RiskPolicy loadPolicy(GmRiskProperties properties) {
-        String file = properties.policyFile();
-        if (file == null || file.isBlank()) {
-            return RiskPolicy.defaults();
-        }
-        java.nio.file.Path path = java.nio.file.Path.of(file.trim());
-        if (!java.nio.file.Files.isRegularFile(path)) {
-            org.slf4j.LoggerFactory.getLogger(GmRiskConfig.class)
-                    .warn("策略文件不存在，使用内置默认：{}", path);
-            return RiskPolicy.defaults();
-        }
-        try {
-            return RiskPolicyCodec.decode(java.nio.file.Files.readString(path));
-        } catch (java.io.IOException e) {
-            throw new IllegalStateException("读取策略文件失败：" + path, e);
-        }
     }
 }

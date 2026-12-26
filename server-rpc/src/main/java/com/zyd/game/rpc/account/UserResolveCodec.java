@@ -27,6 +27,41 @@ public final class UserResolveCodec implements PeerMethodCodec {
 
     public static final byte VERSION = 2;
 
+    private static void writeString(DataOutputStream out, String value, int maxBytes, String field)
+            throws IOException {
+        byte[] bytes = (value == null ? "" : value).getBytes(StandardCharsets.UTF_8);
+        if (bytes.length > maxBytes) {
+            throw new IllegalArgumentException(field + " 的 UTF-8 字节数超上限：" + bytes.length + " > " + maxBytes);
+        }
+        out.writeInt(bytes.length);
+        out.write(bytes);
+    }
+
+    private static String readString(DataInputStream in, int maxBytes, String field) throws IOException {
+        int length = in.readInt();
+        if (length < 0 || length > maxBytes) {
+            throw new IllegalArgumentException(field + " 的长度非法：" + length + "（上限 " + maxBytes + "）");
+        }
+        byte[] bytes = new byte[length];
+        in.readFully(bytes);
+        return new String(bytes, StandardCharsets.UTF_8);
+    }
+
+    private static void requireVersion(DataInputStream in) throws IOException {
+        int version = in.readUnsignedByte();
+        if (version != VERSION) {
+            throw new IllegalArgumentException("user.resolveOrCreate 载荷版本不支持：" + version
+                    + "（本端是 " + VERSION + "；两端必须同时上线）");
+        }
+    }
+
+    private static void requireNoTrailingBytes(DataInputStream in, String what) throws IOException {
+        if (in.available() > 0) {
+            throw new IllegalArgumentException("user.resolveOrCreate " + what + "载荷尾部还有 "
+                    + in.available() + " 字节未消费（两端版本不一致？）");
+        }
+    }
+
     @Override
     public byte[] encodeRequest(Object[] arguments) {
         if (arguments == null || arguments.length != 1 || !(arguments[0] instanceof UserResolveRequest request)) {
@@ -62,7 +97,7 @@ public final class UserResolveCodec implements PeerMethodCodec {
             String clientVersion = readString(in, UserResolveRequest.MAX_CLIENT_VERSION_BYTES,
                     "clientVersion");
             requireNoTrailingBytes(in, "请求");
-            return new Object[] {new UserResolveRequest(accountId, zoneId, deviceInfo, os, clientVersion)};
+            return new Object[]{new UserResolveRequest(accountId, zoneId, deviceInfo, os, clientVersion)};
         } catch (IOException e) {
             throw new IllegalArgumentException("user.resolveOrCreate 请求载荷被截断：" + e.getMessage(), e);
         }
@@ -109,41 +144,6 @@ public final class UserResolveCodec implements PeerMethodCodec {
             return new UserResolveReply(outcome, userId, created == 1, zoneId, zoneUnitId, hostPort);
         } catch (IOException e) {
             throw new IllegalArgumentException("user.resolveOrCreate 应答载荷被截断：" + e.getMessage(), e);
-        }
-    }
-
-    private static void writeString(DataOutputStream out, String value, int maxBytes, String field)
-            throws IOException {
-        byte[] bytes = (value == null ? "" : value).getBytes(StandardCharsets.UTF_8);
-        if (bytes.length > maxBytes) {
-            throw new IllegalArgumentException(field + " 的 UTF-8 字节数超上限：" + bytes.length + " > " + maxBytes);
-        }
-        out.writeInt(bytes.length);
-        out.write(bytes);
-    }
-
-    private static String readString(DataInputStream in, int maxBytes, String field) throws IOException {
-        int length = in.readInt();
-        if (length < 0 || length > maxBytes) {
-            throw new IllegalArgumentException(field + " 的长度非法：" + length + "（上限 " + maxBytes + "）");
-        }
-        byte[] bytes = new byte[length];
-        in.readFully(bytes);
-        return new String(bytes, StandardCharsets.UTF_8);
-    }
-
-    private static void requireVersion(DataInputStream in) throws IOException {
-        int version = in.readUnsignedByte();
-        if (version != VERSION) {
-            throw new IllegalArgumentException("user.resolveOrCreate 载荷版本不支持：" + version
-                    + "（本端是 " + VERSION + "；两端必须同时上线）");
-        }
-    }
-
-    private static void requireNoTrailingBytes(DataInputStream in, String what) throws IOException {
-        if (in.available() > 0) {
-            throw new IllegalArgumentException("user.resolveOrCreate " + what + "载荷尾部还有 "
-                    + in.available() + " 字节未消费（两端版本不一致？）");
         }
     }
 }

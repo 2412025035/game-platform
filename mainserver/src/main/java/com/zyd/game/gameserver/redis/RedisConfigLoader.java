@@ -153,7 +153,9 @@ public final class RedisConfigLoader {
         }
     }
 
-    /** 与外部实现一致：缺键按 {@code false}（不是报错）。 */
+    /**
+     * 与外部实现一致：缺键按 {@code false}（不是报错）。
+     */
     private static boolean parseBoolean(Map<String, String> params, String key, String aliasName) {
         String raw = params.get(key);
         return raw != null && Boolean.parseBoolean(raw.trim());
@@ -173,7 +175,9 @@ public final class RedisConfigLoader {
         return result;
     }
 
-    /** {@code RedisSource} 的一行；{@code type} 取别名前缀（{@code session_redis1} → {@code session}）。 */
+    /**
+     * {@code RedisSource} 的一行；{@code type} 取别名前缀（{@code session_redis1} → {@code session}）。
+     */
     private static final class RedisRow {
 
         private final String aliasName;

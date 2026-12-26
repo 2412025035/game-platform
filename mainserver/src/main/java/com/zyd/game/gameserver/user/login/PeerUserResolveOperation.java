@@ -63,6 +63,43 @@ public final class PeerUserResolveOperation {
             this.limiter = limiter;
         }
 
+        private static UserResolveReply reuse(List<AccountDAO.ZoneIdUserId> existing, int requestedZoneId,
+                                              Zone zone, long accountId) {
+            AccountDAO.ZoneIdUserId chosen = existing.stream()
+                    .filter(zu -> zu.zoneId == requestedZoneId)
+                    .findFirst()
+                    .orElse(existing.get(0));
+            List<Integer> unitZoneIds = zone.getZoneUnit().getResourceConfig().getZoneIdList();
+            long userId = UserIdZoneConfirmation.confirmExisting(chosen.userId, chosen.zoneId, unitZoneIds);
+            UserData userData = UserDAO.selectUserData(UserDAO.userDataCatalog(), userId);
+            if (userData == null) {
+                // 这是 mapping 已提交、userdata 未提交的可恢复窗口。只补同一个 userId 的空角色行；
+                // 如果行其实存在但读取异常，异常会向上抛出，不会走到这里。
+                insertMissingUserData(accountId, chosen.zoneId, userId);
+                MainLogger.userLog.warn("<PeerUserResolveOperation> 补齐缺失的 userdata：accountId={} zoneId={} userId={}",
+                        accountId, chosen.zoneId, userId);
+            } else if (userData.getAccountId() != accountId || userData.getZoneId() != chosen.zoneId) {
+                throw new IllegalStateException("userdata 与 account2zone 不一致：userId=" + userId
+                        + " mappingAccount=" + accountId + " dataAccount=" + userData.getAccountId()
+                        + " mappingZone=" + chosen.zoneId + " dataZone=" + userData.getZoneId());
+            }
+            if (chosen.zoneId != requestedZoneId) {
+                MainLogger.userLog.info("<PeerUserResolveOperation> 复用已有角色：请求 zoneId={} 但注册区号={}"
+                        + " userId={}（同单元内以注册区为准）", requestedZoneId, chosen.zoneId, userId);
+            }
+            return ok(userId, false, zone);
+        }
+
+        private static void insertMissingUserData(long accountId, int originZoneId, long userId) {
+            // INSERT IGNORE：并发恢复同一个 mapping 时只有一个写入；已存在的角色内容绝不覆盖。
+            UserDAO.insertUserDataIgnore(UserDAO.userDataCatalog(), userId, accountId, originZoneId);
+        }
+
+        private static UserResolveReply ok(long userId, boolean created, Zone zone) {
+            return UserResolveReply.ok(userId, created, zone.getZoneId(), zone.getZoneUnitId(),
+                    LocalEndpoint.hostPort());
+        }
+
         private ZoneRegisterLimiter limiter() {
             return limiter != null ? limiter : ZoneRegisterLimiter.instance();
         }
@@ -165,43 +202,6 @@ public final class PeerUserResolveOperation {
                                 + "zoneUnitId={} token={}", reservation.accountId(), reservation.zoneUnitId(),
                         reservation.token(), releaseFailure);
             }
-        }
-
-        private static UserResolveReply reuse(List<AccountDAO.ZoneIdUserId> existing, int requestedZoneId,
-                                              Zone zone, long accountId) {
-            AccountDAO.ZoneIdUserId chosen = existing.stream()
-                    .filter(zu -> zu.zoneId == requestedZoneId)
-                    .findFirst()
-                    .orElse(existing.get(0));
-            List<Integer> unitZoneIds = zone.getZoneUnit().getResourceConfig().getZoneIdList();
-            long userId = UserIdZoneConfirmation.confirmExisting(chosen.userId, chosen.zoneId, unitZoneIds);
-            UserData userData = UserDAO.selectUserData(UserDAO.userDataCatalog(), userId);
-            if (userData == null) {
-                // 这是 mapping 已提交、userdata 未提交的可恢复窗口。只补同一个 userId 的空角色行；
-                // 如果行其实存在但读取异常，异常会向上抛出，不会走到这里。
-                insertMissingUserData(accountId, chosen.zoneId, userId);
-                MainLogger.userLog.warn("<PeerUserResolveOperation> 补齐缺失的 userdata：accountId={} zoneId={} userId={}",
-                        accountId, chosen.zoneId, userId);
-            } else if (userData.getAccountId() != accountId || userData.getZoneId() != chosen.zoneId) {
-                throw new IllegalStateException("userdata 与 account2zone 不一致：userId=" + userId
-                        + " mappingAccount=" + accountId + " dataAccount=" + userData.getAccountId()
-                        + " mappingZone=" + chosen.zoneId + " dataZone=" + userData.getZoneId());
-            }
-            if (chosen.zoneId != requestedZoneId) {
-                MainLogger.userLog.info("<PeerUserResolveOperation> 复用已有角色：请求 zoneId={} 但注册区号={}"
-                        + " userId={}（同单元内以注册区为准）", requestedZoneId, chosen.zoneId, userId);
-            }
-            return ok(userId, false, zone);
-        }
-
-        private static void insertMissingUserData(long accountId, int originZoneId, long userId) {
-            // INSERT IGNORE：并发恢复同一个 mapping 时只有一个写入；已存在的角色内容绝不覆盖。
-            UserDAO.insertUserDataIgnore(UserDAO.userDataCatalog(), userId, accountId, originZoneId);
-        }
-
-        private static UserResolveReply ok(long userId, boolean created, Zone zone) {
-            return UserResolveReply.ok(userId, created, zone.getZoneId(), zone.getZoneUnitId(),
-                    LocalEndpoint.hostPort());
         }
     }
 }

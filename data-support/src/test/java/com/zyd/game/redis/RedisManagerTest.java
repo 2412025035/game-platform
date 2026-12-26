@@ -30,7 +30,9 @@ import static org.junit.Assert.*;
  */
 public class RedisManagerTest {
 
-    /** 指向一个不存在的端口：连接池是惰性的，构造不会连，所以这个地址只是占位。 */
+    /**
+     * 指向一个不存在的端口：连接池是惰性的，构造不会连，所以这个地址只是占位。
+     */
     private static RedisNodeSpec spec(String name) {
         return new RedisNodeSpec(name, "127.0.0.1", 1, 0, 2, 2, 100L, false, 200, 200);
     }

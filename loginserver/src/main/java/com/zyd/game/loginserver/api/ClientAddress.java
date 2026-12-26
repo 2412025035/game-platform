@@ -13,7 +13,7 @@ import jakarta.servlet.http.HttpServletRequest;
  * <p><b>取最左侧还是最右侧</b>：{@code X-Forwarded-For} 是「客户端, 代理1, 代理2」。
  * 受信代理会把自己看到的上游地址<b>追加</b>在右边，所以最左侧是客户端原始值，
  * 但它同样可伪造；我们只在「受信代理已覆盖/清洗」的部署前提下使用，
- * 并明确记录这个前提（见 docs/plans/todo/login-gateway-plan.md §5.4）。
+ * 并明确记录这个前提（见 docs/plans/done/login-gateway-plan.md §5.4）。
  */
 final class ClientAddress {
 

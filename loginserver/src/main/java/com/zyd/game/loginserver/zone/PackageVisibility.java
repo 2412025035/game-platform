@@ -44,6 +44,7 @@ public final class PackageVisibility {
     private final int envId;
     private final CommonConfigCache commonConfig;
     private final PackageStateConfigCache packageState;
+
     public PackageVisibility(int envId, CommonConfigCache commonConfig,
                              PackageStateConfigCache packageState) {
         if (envId <= 0) {

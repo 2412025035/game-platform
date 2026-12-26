@@ -2,7 +2,8 @@
 
 ## 1. 目标与本轮边界
 
-以 [login-gateway-plan.md](file:///c:/Users/Zyd/Desktop/Warehouse/game-platform/docs/plans/todo/login-gateway-plan.md) 为原始规划，完成此前未真正交付的客户端安全与契约闭环，并用真实 Redis / MySQL / mainserver 验证。
+以 [login-gateway-plan.md](file:///c:/Users/Zyd/Desktop/Warehouse/game-platform/docs/plans/done/login-gateway-plan.md)
+为原始规划，完成此前未真正交付的客户端安全与契约闭环，并用真实 Redis / MySQL / mainserver 验证。
 
 用户已确认：
 
@@ -154,7 +155,8 @@
    - 按 codec 规范升版本或增加 v2 操作，保留长度上限、尾部字节和非法枚举校验。由于网关与游戏服同批上线，可直接切到 v2，但必须在文档写明不能混部旧版本。
 3. 先补测试：无票据/他人 accountId 选服返回 401；实名票不能选服、登录票不能实名；并发消费只有一个成功；合服返回值原样穿透；`createdUser` 来自 RPC；位置使用有效区服/地址；故障时无半套会话。
 
-涉及：`docs/plans/todo/login-gateway-plan.md`、`docs/history/plan-status.md`、`server-rpc/.../account/*`、`loginserver/src/test/**`。
+涉及：`docs/plans/done/login-gateway-plan.md`、`docs/history/plan-status.md`、`server-rpc/.../account/*`、
+`loginserver/src/test/**`。
 
 ### 阶段 B：修复账号/用户状态所有者
 

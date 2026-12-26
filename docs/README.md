@@ -17,5 +17,5 @@
 - 完成时把文档移到 `plans/done/`，行从 `plan-todo.md` 搬到 `plan-done.md`，写明完成日期与验收证据。
 - 新增长期参考文档放 `reference/`，并更新 `reference/development-index.md`。
 - 已被取代的设计不删除：保留在原处并在文档头部写明「已被 X 取代」，需要时再移入 `history/`。
-- 文档之间互相引用时写相对仓库根的完整路径（如 `docs/plans/todo/login-gateway-plan.md`），
+- 文档之间互相引用时写相对仓库根的完整路径（如 `docs/plans/done/login-gateway-plan.md`），
   不要只写文件名。

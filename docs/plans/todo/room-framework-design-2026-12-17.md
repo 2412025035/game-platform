@@ -1,6 +1,6 @@
 # 通用房间制框架设计（Room Framework）
 
-状态：**📝 草案（2026-12-17）**。本文只确定设计与不变量，不代表已授权实施。
+状态：**🚧 设计（2026-12-17；R0–R3 已落地，R4 进行中，进度见 §13）**。本文只确定设计与不变量。
 第一款落地游戏见 `doudizhu-h5-plan-2026-12-17.md`，客户端选型见 `h5-client-tech-stack-plan-2026-12-17.md`。
 
 ## 0. 一页摘要
@@ -251,21 +251,23 @@ RoomActor: 座位存在且是本人 → seat=OCCUPIED → 取消离线计时 →
 | `300–899` | 预留给该业务面后续扩展 |
 | `900–999` | 调试 / GM / 内部试验，不对外发布 |
 
-通用房间协议占用：
+通用房间协议占用（2026-12-26 按 `proto/.../room/room.proto` 与 `proto/README.md` 校正）：
 
-| cmd | 方向 | 消息 | 说明 |
-|---|---|---|---|
-| `2_0` | req/resp | `CreateRoomReq/Resp` | 建房：`roomType`、可选配置；回 `roomId`、`seat` |
-| `2_1` | req/resp | `JoinRoomReq/Resp` | 加入 / 重连（幂等）：`roomId`；回 `seat`、`stateVersion` |
-| `2_2` | req/resp | `QuickMatchReq/Resp` | 快速匹配：`roomType`；回 `roomId`、`seat` 或排队中 |
-| `2_3` | req/resp | `LeaveRoomReq/Resp` | 离开房间 |
-| `2_4` | req/resp | `ReadyReq/Resp` | 准备 / 取消准备 |
-| `2_5` | req/resp | `NextRoundReq/Resp` | 再来一局投票 |
-| `2_100` | push | `RoomStateNotify` | 全量视图（重连 / 开局）：房间元信息、座位、阶段、`deadlineMs`、`stateVersion`、`gameView`（字节，见 5.3） |
-| `2_101` | push | `SeatChangedNotify` | 座位变化（增量为提示，客户端以全量为准） |
-| `2_102` | push | `SettlementNotify` | 本局结算：每人分数变化、局数 |
-| `2_103` | push | `RoomDismissedNotify` | 房间解散原因 |
-| `2_200` | push | `RoomErrorNotify` | 错误码（沿用 `resultConst` 约定） |
+| cmd     | 方向     | 消息                  | 说明                                                                                                      |
+|---------|----------|-----------------------|-----------------------------------------------------------------------------------------------------------|
+| `2_0`   | req/resp | `CreateRoomReq/Resp`  | 建房：`roomType`；回 `roomId`、`seat`                                                                     |
+| `2_1`   | req/resp | `JoinRoomReq/Resp`    | 加入 / 重连（幂等）：`roomId`；状态随后由 `2_100` 全量下发                                                |
+| `2_2`   | req/resp | `LeaveRoomReq/Resp`   | 离开房间                                                                                                  |
+| `2_3`   | req/resp | `ReadyReq/Resp`       | 准备 / 取消准备                                                                                           |
+| `2_4`   | req/resp | `NextRoundReq/Resp`   | 再来一局投票                                                                                              |
+| `2_5`   | req/resp | `MatchReq/Resp`       | 快速匹配（`roomType`、`rating`；跨服 Redis ZSET 队列）                                                    |
+| `2_6`   | req/resp | `MatchCancelReq/Resp` | 取消匹配（幂等）                                                                                          |
+| `2_100` | push     | `RoomStateNotify`     | 全量视图（重连 / 开局）：房间元信息、座位、阶段、`deadlineMs`、`stateVersion`、`gameView`（字节，见 5.3） |
+| `2_101` | push     | `SettlementNotify`    | 本局结算：每人分数变化、局数                                                                              |
+| `2_102` | push     | `RoomDismissedNotify` | 房间解散原因                                                                                              |
+| `2_103` | push     | `MatchResultNotify`   | 匹配结果：`roomId`、`roomType`、`linkMode`、`route`、`userIds`                                            |
+| `2_104` | push     | `MatchAckNotify`      | 匹配确认：`roomType`、`status`、`position`                                                                |
+| `2_200` | push     | `RoomErrorNotify`     | 错误码（沿用 `resultConst` 约定）                                                                         |
 
 ### 5.2 游戏专属协议
 
@@ -304,6 +306,13 @@ RoomActor: 座位存在且是本人 → seat=OCCUPIED → 取消离线计时 →
 | 主动离开 | `LeaveRoom`：游戏中交给插件 `onPlayerExit`，插件可拒不离开只托管 |
 | 房间全员离线 | 保留到本局结束或 `emptyRoomReclaimSeconds` 后回收 |
 
+**实现（2026-12-26）**：离线宽限与空房回收各自使用独立计时槽位（代数令牌），断线不再覆盖
+对局倒计时（§7「游戏计时继续」）；宽限按最早到期座位重新武装，到期只把应到期的座位转
+`TRUSTEE`；`TRUSTEE` 座位在 `endRound` 下发结算**之后**释放（结算事实仍含该座位）；
+所有在座座位都离线 / 托管时武装 `emptyReclaim`（默认 300s，房型 `timeouts` 可配），
+任一座位重连即取消，到期 `dismiss("emptyReclaim")`；座位释放同步清理 `RoomManager`
+的 `userId → roomId` 索引。
+
 ## 8. 结算与持久化
 
 - 插件 `settle()` 返回 `SettlementOutcome`：`Map<seat, scoreDelta>` + 摘要 + 可选战绩详情。
@@ -327,6 +336,9 @@ RoomActor: 座位存在且是本人 → seat=OCCUPIED → 取消离线计时 →
 
 - 指标（Micrometer）：`room.active`、`room.created`、`room.dismissed`、`game.started`、
   `game.settled`、`game.duration`、`cmd.rejected`（按错误码）、`trustee.activated`、`timer.stale_dropped`。
+  **已落地（2026-12-26）**：`misc` 的 `RoomMetrics` 端口（未装配 = `NOOP`）+ `mainserver` 的
+  `MicrometerRoomMetrics`（`RoomExtension` 在 `MetricsRuntime.current()` 非空时接入并绑定
+  `room.active` Gauge）；`crossserver` 的房间单元暂用 `NOOP`。
 - 日志：沿用 event + 字段（`Logs`），关键事件 `room.join` / `room.start` / `room.settle` / `room.reclaim`。
 - 风控：通用监听器类级 `@CommandClass(CommandType.GAMEPLAY)`，建房 / 匹配 / 出牌命令分别可被
   `ThrottleService` 限流；异常频率（秒出牌、连点）作为 `RiskSignal` 上报。
@@ -386,11 +398,26 @@ proto/com/zyd/game/gameserver/module/doudizhu/doudizhu.proto        3_*
 **验收**：三个真实会话（本机多开）完成上述全流程；重连后视图与轮次一致；
 断线超过 grace 转托管。
 
+**状态：✅ 已完成（2026-12-17 主链路；2026-12-26 收尾）**。匹配队列 / 跨服承载 / 结算回源**底座代码**按
+`cross-server-matchmaking-plan-2026-12-21.md` 落地（P1 Redis ZSET 队列、P2 跨服房间单元、
+P3 结算端口 `SettlementForwardingPort` → `user.settlement.apply`、P4 票据契约）； **2026-12-26 代码审计**：跨服匹配 P1/P2
+的生产闭环未接线（模块未注册、purpose 撞名、凑桌不建房/不推 `2_103`），
+详见该规划 §8/§9；
+本设计 R1 剩余项于 2026-12-26 补齐：房间空闲回收（`emptyReclaim`）、离线宽限独立计时槽位、
+`TRUSTEE` 座位局末释放、座位释放清理玩家索引；结算落库端口默认 `loggingSettlementPort`，
+由具体游戏 / 跨服注入。用例：`misc` 的 `RoomTest` 28 条 + `RoomManagerTest` 17 条 +
+`RoomMetricsTest` 4 条；`mainserver` 的 `RoomLifecycleIntegrationTest` 3 条、
+`RoomPushLinksTest` 5 条、`RoomTimerSchedulerTest` 3 条、`RoomProtoContractTest` 5 条。
+
 ### R2 斗地主插件
 
 接入斗地主规则引擎（见斗地主计划 M0）：`DoudizhuHandler` + `90_4_*` 协议 + 计分。
 
 **验收**：完整斗地主对局；牌型非法只回错误不广播；结算分数正确。
+
+**状态：✅ 服务端已完成（2026-12-20；插件 2026-12-22 迁入 `games/doudizhu-room`）**。
+规则层 `doudizhu` 36 条；插件 `DdzRoundTest` 10 条；`mainserver` 的
+`DoudizhuRoomIntegrationTest` 6 条、`DoudizhuProtoContractTest` 4 条。
 
 ### R3 客户端
 
@@ -398,11 +425,20 @@ Vue 大厅 + 房间页；PixiJS 牌桌只消费框架的 `RoomStateNotify` 与�
 
 **验收**：三标签页对战一局；断线重连恢复。
 
+**状态：✅ 初版已完成（2026-12-20）**。工程在 `client/`（Vue 3 大厅 + PixiJS 牌桌 +
+protobufjs 协议 SDK + 热更外壳），`vitest` 通过、`vue-tsc --noEmit` 与 `vite build` 通过； **尚未做**：三个真实标签页与真实服务端的联调验收（需先起
+MySQL / 服务端）。
+
 ### R4 加固
 
 指标、压测、混沌重连、配置热更、结算对账。
 
 **验收**：压测报告；指标看板；结算幂等对账通过。
+
+**状态：🚧 进行中（2026-12-26 起）**。已落地：房间指标端口 `RoomMetrics` +
+`MicrometerRoomMetrics`（§10 九个指标，`MicrometerRoomMetricsTest` 5 条）。
+剩余：压测（多房间并发 / mailbox 排队观察）、混沌重连、配置热更（房型表 / 玩法配置）、
+结算对账（按 `roundId + userId` 的补偿扫描）。
 
 ## 14. 决策记录
 
