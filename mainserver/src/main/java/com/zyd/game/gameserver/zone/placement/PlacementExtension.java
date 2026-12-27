@@ -156,15 +156,16 @@ public final class PlacementExtension extends Extension {
                 }
             };
         };
-        DrainCoordinator.FlushAction flush = () -> UserItemWriteGate.runInDrainBarrier(() -> {
+        // M1：按单元刷库（只落目标单元的待落库内容与在线用户），不再为其他单元触发全服刷库。
+        DrainCoordinator.FlushAction flush = unitId -> UserItemWriteGate.runInDrainBarrier(() -> {
             FlushRuntime.registry().ifPresent(registry -> {
-                FlushRegistry.DrainResult result = registry.drainOnShutdown(FLUSH_DRAIN_BUDGET_MS);
-                if (!result.clean()) {
-                    throw new IllegalStateException("刷库未干净：remaining=" + result.remaining()
-                            + " attempts=" + result.attempts() + " lastError=" + result.lastError());
+                java.util.function.LongPredicate belongsToUnit = userId -> ZoneService.instance
+                        .getTopologySnapshot().unitIdOfUserAnywhere(userId).orElse(-1) == unitId;
+                for (String module : registry.names()) {
+                    registry.flushUnitNow(module, unitId, belongsToUnit);
                 }
             });
-            UserService.instance.drainOnlineUsersForShutdown(FLUSH_DRAIN_BUDGET_MS);
+            UserService.instance.drainOnlineUsersForUnit(unitId, FLUSH_DRAIN_BUDGET_MS);
         });
         PlacementLeaseWriter writer = resourceDb == null
                 ? (unitId, epoch) -> false

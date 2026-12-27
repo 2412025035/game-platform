@@ -8,6 +8,9 @@
 # Prometheus 每个 refresh_interval 自动重读，不用重启、不用 reload。
 # 每台主服一个 target；多服由 Prometheus 的 instance 标签区分进程，
 # 指标本身不带 nodeId/zoneId（见 MetricsRuntime 类注释）。
+# M3 §4.2：按进程组灰度时在 targets/game-server.yml 给每个 target 打 release_group
+# 标签（抓取侧标签优先）；主服也可选配 -Dcom.zyd.game.metrics.releaseGroup 让
+# /metrics 直接带该标签（供 GM 看板直连或本地排查）。
 # 换成 Consul / Kubernetes 服务发现时只改本文件，指标与看板不用动。
 
 global:

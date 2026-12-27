@@ -1,7 +1,7 @@
 # M3 施工设计：统一编排、发布状态机与按组熔断
 
 > 日期：2026-12-24。
-> 状态：**施工设计，待评审；未实施**。
+> 状态：**部分实施（2026-12-27）：§4.2 服务端 `release_group` 维度统计（§9）、§3 统一发布状态机（GM 侧，§10）与 M1 控制面 `game_unit_lease` 排空/切主（见 M1 文档 §9）已落地；M2 路由快照、发布状态机到 M1 控制面的自动编排、§4.3 自动熔断与 §4.4 GM 发布面板页面未实施**。
 > 总纲：`docs/plans/todo/canary-release-master-plan-2026-12-24.md` §5、§8。
 > 目标形态：`docs/plans/todo/process-group-canary-design-2026-12-24.md` §3、§7。
 > 前置：M1（`m1-control-plane-drain-design-2026-12-24.md`）、M2（`m2-dynamic-route-snapshot-design-2026-12-24.md`）已落地。
@@ -27,6 +27,9 @@
 **因此 M3 的本质**：不是给跨服再造控制面，而是让**同一个控制面服务**同时协调两类归属、共享 `release_group` 与发布状态机、并把指标统一到 `release_group` 维度。
 
 ## 3. 统一发布状态机
+
+> 实施进度：状态机、持久化、审计与 GM 接口已按本节在 GM 侧落地（2026-12-27），见 §10；
+> 每次切换单元/分片复用 M1 时序与 `JdbcShardLeaseStore` digest 的数据面编排尚未接入。
 
 ```
                   ┌───────────────────────────────────────────────┐
@@ -129,3 +132,126 @@
 - `game_unit_lease` 与 `cross_shard_lease` 的切换都可在同一个 GM 页面看到状态、审计与对账结果；
 - GM 发布接口与客户端 promote 接口均要求 `GM_OPERATOR`，无 `ROLE_VIEWER` 越权；
 - 全部相关单测与相关模块回归全绿。
+
+## 9. 实施记录：服务端 release_group 维度统计（2026-12-27）
+
+本轮只落地 §4.2「服务端 `release_group` 维度统计」相关闭环（指标标签 → 监控看板/告警 → GM 看板聚合），
+不涉及 §3 统一发布状态机、§4.3 控制面自动熔断与 §5 控制面编排。
+
+### 9.1 指标侧（mainserver）
+
+- `MetricsConfig`：新增可选 `releaseGroup` 字段与配置键
+  `-Dcom.zyd.game.metrics.releaseGroup` / XML `MetricsReleaseGroup`；空串 = 不输出标签（旧 series 不变），
+  非空时必须匹配 `[A-Za-z0-9_.-]{1,32}`（与登录/客户端/GM 组名口径一致），非法值启动期失败并指名配置项。
+  进程启动时固定，同进程换组需重启（符合「进程组 × 区服单元」边界）。
+- `MetricsRuntime`：配置了 `releaseGroup` 时在 `application` 之外追加 `release_group` 公共标签（业务指标与 JVM 指标全覆盖）；
+  启动日志带 `release_group=...`；新增 `releaseGroup()` 读取口。
+- 测试：`MetricsConfigTest` 增补默认空、系统属性裁剪、非法值拒绝；`MetricsHttpServerTest` 验证默认不输出标签、
+  配置后业务/JVM 指标均带 `release_group`。
+
+### 9.2 监控与告警（deploy/monitoring）
+
+- `targets/game-server.yml`：默认 target 增加 `cluster: local` 与 `release_group: default`，并给出同机多组
+  （独立 metrics 端口 + 独立 `release_group`）的示例；抓取侧标签为主，进程侧同名标签会被 Prometheus 重命名为
+  `exported_release_group`。
+- `prometheus.yml` 注释说明 `release_group` 来源；`README.md` 新增 §2.1「服务端 release_group 维度」。
+- `alert-rules.yml` 新增 `game-server-release-group` 规则组：按组全部不可达（`min by (release_group)(up)==0`）、
+  背压拒绝比例 > 5%、RPC 失败比例 > 5%、配置刷新失败 > 0。
+- 新增 `grafana/dashboards/game-server-release-groups.json`：按 `release_group` 对比存活、会话、入站帧、
+  拒绝比例、平均请求耗时、RPC 调用/失败、配置刷新失败、堆使用率、进程运行时长。
+
+### 9.3 GM 灰度看板聚合（serverReleaseGroups）
+
+- `CanaryDashboardProperties` 新增 `gm.canary.prometheus-url`（默认空，不阻塞启动）。
+- 新增 `ServerReleaseMetricsFetcher` 与 `PrometheusServerReleaseMetricsFetcher`：通过 Prometheus
+  `/api/v1/query` 按 `release_group` 聚合 `count/sum by (release_group)`、会话、窗口 `increase` 的入站帧/拒绝/
+  RPC 调用/失败/配置刷新失败与平均请求耗时（`rate(sum)/rate(count)`，无直方图桶，**不是 P99**）；
+  未配置/超时/非 2xx/`status!=success` 一律降级为空列表 + 错误说明，不抛异常；缺失标签的序列归入 `unknown`。
+- `CanaryDashboardService`：`serverReleaseGroups` 由占位替换为真实 `ServerReleaseSection`
+  （`enabled/error/groups/note`），`ServerReleaseGroupStats` 含实例存活、会话、窗口计数、拒绝率、RPC 失败率与平均耗时；
+  Prometheus 异常时该区块降级不影响看板其余区块。
+- `rollbackActions` 的 server 维度仍为不可执行：服务端按组统计已接入，但一键回滚需 M1 控制面/发布编排。
+- `gm-web` `CanaryDashboardView.vue` 增加服务端发布组表格（中英文文案同步），非 `GM_OPERATOR` 不显示写操作。
+- 测试：新增 `PrometheusServerReleaseMetricsFetcherTest`（5 条：向量解析/未知标签/错误状态/本地 HTTP stub 聚合与窗口传参/未配置与 HTTP 500 降级）；
+  `CanaryDashboardControllerTest` 增补服务端区块汇总与异常降级（共 7 条）。
+
+### 9.4 验证与剩余
+
+- 验证：mainserver `MetricsConfigTest` + `MetricsHttpServerTest` 14 条通过；gm `PrometheusServerReleaseMetricsFetcherTest` +
+  `CanaryDashboardControllerTest` + `AssetReleaseStoreTest` + `GmApplicationTest` 48 条通过；gm-web `vite build` 通过。
+- 剩余未实施：§3 统一发布状态机与 `PREPARE→CANARY→STEP→PROMOTE→DONE/ROLLBACK`；§4.3 自动熔断闭环
+  （当前仅看板 + 告警，不自动停扩量/回滚）；§5 控制面编排与 GM 发布控制面板；P99（当前关键请求只有 Timer 的
+  sum/count 平均值，未补 histogram 桶）；`release_group` 运行时切换（当前启动固定）。
+
+## 10. 实施记录：统一发布状态机（2026-12-27）
+
+本轮落地 §3 的状态机内核、持久化、审计与 GM 接口（§6 的 `ReleaseStateMachineTest` / `GmReleaseControllerTest`）。
+**未接入数据面编排**：M1 的 `game_unit_lease` 排空/切主与 `JdbcShardLeaseStore` 的 digest 交接尚未落地，
+状态机只决定「应切哪些目标」并记录逻辑代次与审计，不伪造数据面已切换；§4.3 自动熔断与 §4.4 GM 页面仍待做。
+
+### 10.1 模块与持久化（gm `com.zyd.game.gm.release`）
+
+- 迁移内核 `ReleaseStateMachine`（纯函数）：`PREPARE → CANARY → STEP(5%→25%→50%) → PROMOTE → DONE`，
+  `CANARY/STEP/PROMOTE → ABORT`，`PREPARE/CANARY/STEP/PROMOTE/ABORT → ROLLBACK`；`DONE` / `ROLLBACK` 为终态；
+  非法跃迁抛 `ReleaseTransitionException`，服务层映射为 `409 ILLEGAL_TRANSITION`。
+- 档位：`stepIndex` 0=未扩量、1/2/3=5%/25%/50%、4=全量（100%）。`CANARY` 切前 `min(2, 目标数)` 个目标
+  （口径 1 内部服 + 1 小服）；`STEP` 目标数 = `max(已切数, ceil(total × percent%))`（至少 1），逐档不回落；
+  `PROMOTE` 要求已完成 50% 档（`409 STEP_LADDER_NOT_COMPLETE`）并切全量；STEP 在最后一档再调用返回
+  `409 STEP_EXHAUSTED`。
+- 回滚：按已切顺序的**逆序**逐目标写审计（单元逆序后分片逆序），每个目标逻辑代次 +1，
+  回滚后清空已切清单；`ABORT`/`ROLLBACK`/紧急强切要求 `reason` 非空（`400 REASON_REQUIRED`）。
+- 紧急强切 `FORCE_HANDOFF`（§4.4）：仅在 `CANARY/STEP/PROMOTE` 允许，必须 `confirm=true`
+  （`400 CONFIRM_REQUIRED`）+ 必填 reason；记一条 `FORCE_HANDOFF` 审计并 +1 逻辑代次，
+  目标若在已登记清单且未切则计入已切清单。
+- 持久化 `FileReleaseStore`：`{root}/releases.json`（全部发布状态，临时文件原子替换）+
+  `{root}/release-audit.jsonl`（只追加审计流水）。字段对齐 §4.1 的 `release_state` / `release_audit`
+  （`releaseId / unitOrShard / fromOwner / toOwner / fromEpoch / toEpoch / action / operator / reason / ts`），
+  重启后可续跑；当前 M1 控制面服务未落地，先落在 GM 本地持久目录，后续迁到控制面库表时状态机不变。
+- 审计：每个动作写汇总行（`unitOrShard="*"`），目标切换/回滚再写逐目标明细
+  （`unit:<id>` / `shard:<purpose/version/group>`），`fromOwner/toOwner` 区分旧组（`previousGroup`，缺省 `default`）
+  与新 `releaseGroup`；`operator` 只来自认证会话。
+
+### 10.2 GM 接口与权限
+
+- 接口（`ReleaseController`，`/api/gm/release`）：
+
+| 方法 | 路径 | 角色 | 作用 |
+|---|---|---|---|
+| GET | `/api/gm/release` | `GM_VIEWER` | 发布列表 |
+| GET | `/api/gm/release/{id}` | `GM_VIEWER` | 详情 + `stepPercent` + `allowedActions` + 审计流水 |
+| POST | `/api/gm/release` | `GM_OPERATOR` | 创建发布（进入 `PREPARE`，可同时登记 `targetUnits` / `targetShards`） |
+| POST | `/api/gm/release/{id}/targets` | `GM_OPERATOR` | 仅 `PREPARE` 可登记/覆盖目标清单 |
+| POST | `/api/gm/release/{id}/canary` | `GM_OPERATOR` | `PREPARE → CANARY` |
+| POST | `/api/gm/release/{id}/step` | `GM_OPERATOR` | `CANARY → STEP` / 下一档 |
+| POST | `/api/gm/release/{id}/promote` | `GM_OPERATOR` | `STEP → PROMOTE`（全量） |
+| POST | `/api/gm/release/{id}/complete` | `GM_OPERATOR` | `PROMOTE → DONE` |
+| POST | `/api/gm/release/{id}/abort` | `GM_OPERATOR` | 停止扩量（reason 必填） |
+| POST | `/api/gm/release/{id}/rollback` | `GM_OPERATOR` | 逆序指回旧组（reason 必填） |
+| POST | `/api/gm/release/{id}/force-handoff` | `GM_OPERATOR` | 紧急强切（`confirm=true` + reason 必填） |
+
+- 权限：`GmSecurityConfig` 在 `/api/**` 只读规则之前显式声明
+  `POST /api/gm/release/** → GM_OPERATOR`；读走 `GM_VIEWER`；匿名 401 / 只读 403。
+- 配置：`gm.release.enabled=false` 默认关闭（关闭时路径 404），开启后 `gm.release.root` 必填
+  （环境变量 `GM_RELEASE_ENABLED` / `GM_RELEASE_ROOT`）；`application.yml` 已补注释模板。
+- 校验：组名 `[A-Za-z0-9_.-]{1,32}`、单元 id 正整数并去重、分片 `[A-Za-z0-9_.:/-]{1,128}` 并去重；
+  同 `releaseGroup` 仍有未结束发布时拒绝（`409 DUPLICATE_RELEASE_GROUP`）；`releaseGroup != previousGroup`。
+
+### 10.3 测试与验证
+
+- `ReleaseStateMachineTest`（10 条）：全路径 `PREPARE→CANARY→STEP×3→PROMOTE→DONE` 与档位目标数、
+  各阶段非法跃迁拒绝、`STEP_EXHAUSTED` / `STEP_LADDER_NOT_COMPLETE`、`ABORT→ROLLBACK` 逆序与审计字段、
+  `PREPARE` 直接取消、目标登记与去重、跨 store 实例重启续跑、紧急强切二次确认/原因/操作者。
+- `GmReleaseControllerTest`（5 条）：会话操作员写入审计、匿名拒绝、ABORT/ROLLBACK 必填原因、
+  紧急强切确认与原因、缺发布/缺请求体。
+- `GmApplicationTest` 增补 1 条：发布接口未认证 401、只读 403、默认关闭时操作员 404（GET/POST）。
+- 全量 `gm` 回归：514 条 / 0 失败 / 0 错误 / 42 跳过（DB 集成用例按约定跳过）；本轮新增 16 条通过。
+
+### 10.4 剩余
+
+- 数据面编排：M1 控制面（`control-plane` `/control/units/**` 与 `PlacementLeaseStore`）已落地；
+  仍需把 `startCanary/step/promote/rollback` 自动驱动 `begin-drain → FLUSHED → complete-handoff(epoch+1)`，
+  并接入 M2 路由快照及 `JdbcShardLeaseStore` 的 `MIGRATING → reportFlushed(digest) → ACTIVE`。
+- §4.3 自动熔断（按 `release_group` 指标自动停扩量/回滚；当前仅看板 + 告警，不自动动作）。
+- §4.4 GM 发布控制面板页面（后端接口与 `allowedActions` 已就绪，gm-web 页面未做）。
+- 控制面表迁移：`release_state` / `release_audit` 入库（当前为 GM 本地文件，字段已对齐）。
+- 服务端维度一键回滚接入灰度看板 `rollbackActions`（当前仍为 `executable=false`，需先完成控制面编排）。

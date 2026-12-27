@@ -386,6 +386,24 @@ class GmApplicationTest {
                 "操作员通过授权后，未配置回滚流水/地址时拒绝执行");
     }
 
+    @Test
+    void releaseEndpointsRequireOperatorAndAreDisabledByDefault() throws Exception {
+        // 服务端发布状态机默认关闭（gm.release.enabled=false）。授权先于 MVC：
+        // 未认证 401、只读角色 403、操作员才走到 404（接口未启用）。
+        String body = "{\"releaseGroup\":\"r-test\",\"previousGroup\":\"default\",\"targetUnits\":[1]}";
+        assertStatus(401, post("/api/gm/release", null, body), "创建发布不带凭据");
+        assertStatus(403, post("/api/gm/release", session(VIEWER_USER, VIEWER_PASSWORD), body),
+                "只有 GM_VIEWER 不能创建发布");
+        assertStatus(403, post("/api/gm/release/1/rollback", session(VIEWER_USER, VIEWER_PASSWORD),
+                "{\"reason\":\"回滚\"}"), "只有 GM_VIEWER 不能回滚发布");
+        assertStatus(403, post("/api/gm/release/1/force-handoff", session(VIEWER_USER, VIEWER_PASSWORD),
+                "{\"unitId\":1,\"reason\":\"强切\",\"confirm\":true}"), "只有 GM_VIEWER 不能紧急强切");
+        assertStatus(404, post("/api/gm/release", session(OPERATOR_USER, OPERATOR_PASSWORD), body),
+                "发布关闭时创建接口不存在");
+        assertStatus(404, get("/api/gm/release", session(VIEWER_USER, VIEWER_PASSWORD)),
+                "发布关闭时列表接口不存在");
+    }
+
     private static String paramBody() {
         return "{\"value\":\"180\",\"reason\":\"救火\"}";
     }

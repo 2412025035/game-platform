@@ -14,6 +14,12 @@ package com.zyd.game.engine.transport.kcp.internal;
  * 而现象只是“偶发卡顿”，极难定位。
  *
  * <p>
+ * <b>侵入式队列（P0-4，2026-12-26）</b>：{@code prev} / {@code next} 让四条队列
+ * （{@code sndQueue} / {@code rcvQueue} / {@code sndBuf} / {@code rcvBuf}）不再使用
+ * {@link java.util.LinkedList}，省去每次入队的 {@code LinkedList.Node} 分配。
+ * 一个分段同一时刻只属于一条队列，归属切换前必须先 {@link Kcp#unlink(KcpSegment)}。
+ *
+ * <p>
  * <b>并发约定</b>：不线程安全。它只被所属的 {@link Kcp} 在单一上下文（引擎里是
  * DatagramChannel 的 EventLoop）中访问。
  */
@@ -34,4 +40,8 @@ final class KcpSegment {
 
     /** 负载；长度等于 {@link #len}（不做 capacity 预留，避免“数组比 len 长”这种隐形差异）。 */
     byte[] data;
+
+    /** 侵入式队列指针；{@code null} 表示不在队列中。 */
+    KcpSegment prev;
+    KcpSegment next;
 }

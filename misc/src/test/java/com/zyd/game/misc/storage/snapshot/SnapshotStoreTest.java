@@ -74,6 +74,28 @@ public class SnapshotStoreTest {
     }
 
     @Test
+    public void flushWhereWritesOnlyMatchingKeysAndKeepsOthersDirty() {
+        FakeSource source = new FakeSource();
+        SnapshotStore<Long, Map<String, Long>> store = new SnapshotStore<>(TABLE, source);
+        store.update(1L, value -> Map.of("gold", 1L));
+        store.update(2L, value -> Map.of("gold", 2L));
+        store.update(3L, value -> Map.of("gold", 3L));
+
+        FlushTarget.FlushOutcome outcome = store.flushWhere(key -> key == 2L);
+
+        assertEquals("只刷属于目标单元的 key", 1, outcome.written());
+        assertEquals("其他 key 仍保持脏", 2, store.pendingCount());
+        assertTrue(source.db.containsKey(2L));
+        assertFalse(source.db.containsKey(1L));
+        assertFalse(source.db.containsKey(3L));
+
+        store.flush();
+        assertEquals(0, store.pendingCount());
+        assertTrue(source.db.containsKey(1L));
+        assertTrue(source.db.containsKey(3L));
+    }
+
+    @Test
     public void updateDuringFlushKeepsDirty() {
         FakeSource source = new FakeSource();
         SnapshotStore<Long, Map<String, Long>> store = new SnapshotStore<>(TABLE, source);

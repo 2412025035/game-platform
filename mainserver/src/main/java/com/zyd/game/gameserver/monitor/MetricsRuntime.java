@@ -25,10 +25,11 @@ import java.util.concurrent.atomic.AtomicReference;
  * {@link #closeCurrent()} 由 {@code EngineServerObserver.onServerDestroy()} 与 shutdown hook
  * 幂等调用。进程内只保留一个 current：GM/探针不直接持有本对象，关闭路径需要能找到它。
  *
- * <h2>为什么公共标签只有 application</h2>
- * 多服部署由 Prometheus 的 {@code instance}（target 地址）区分；若再把 nodeId/zoneId 做成
- * 标签，需要从启动配置里额外读取且容易与 target 漂移。后续确有需要时在抓取配置或
- * 服务发现里加 cluster/zone 标签，不改指标代码。
+ * <h2>公共标签：application + 可选 release_group</h2>
+ * 多服部署由 Prometheus 的 {@code instance}（target 地址）区分；nodeId/zoneId 仍刻意不做标签。
+ * M3 §4.2 起支持可选的进程侧 {@code release_group} 公共标签（{@link MetricsConfig#releaseGroup()}，
+ * 默认空 = 不输出，保持旧 series 不变），用于直接抓取或本地排查时区分发布组；生产抓取侧标签
+ * {@code deploy/monitoring/targets/game-server.yml} 仍是首要来源（同名标签以抓取侧为准）。
  */
 public final class MetricsRuntime implements AutoCloseable {
 
@@ -54,7 +55,13 @@ public final class MetricsRuntime implements AutoCloseable {
     private MetricsRuntime(MetricsConfig config) {
         this.config = config;
         this.registry = new PrometheusMeterRegistry(PrometheusConfig.DEFAULT);
-        this.registry.config().commonTags("application", APPLICATION);
+        if (config.releaseGroup().isEmpty()) {
+            this.registry.config().commonTags("application", APPLICATION);
+        } else {
+            // M3 §4.2：配置了进程组才追加 release_group 公共标签；默认空 = 序列与旧版完全一致。
+            this.registry.config().commonTags("application", APPLICATION,
+                    "release_group", config.releaseGroup());
+        }
         this.gcMetrics = new JvmGcMetrics();
         new ClassLoaderMetrics().bindTo(registry);
         new JvmMemoryMetrics().bindTo(registry);
@@ -87,8 +94,9 @@ public final class MetricsRuntime implements AutoCloseable {
                 previous.close();
             }
             MainLogger.defaultLog.info("<MetricsRuntime> Prometheus 指标出口已启动：http://{}:{}/metrics"
-                            + "（抓取前自动同步自有计数序列）",
-                    configured.get().bindAddress(), runtime.httpServer.port());
+                            + "（release_group={}，抓取前自动同步自有计数序列）",
+                    configured.get().bindAddress(), runtime.httpServer.port(),
+                    runtime.releaseGroup().isEmpty() ? "(未设置)" : runtime.releaseGroup());
             return Optional.of(runtime);
         } catch (IOException | RuntimeException e) {
             runtime.close();
@@ -117,6 +125,11 @@ public final class MetricsRuntime implements AutoCloseable {
     /** registry（测试与需要直接注册自定义指标的调用方使用）。 */
     public MeterRegistry registry() {
         return registry;
+    }
+
+    /** 进程侧 release_group 标签；未配置时为空串。 */
+    public String releaseGroup() {
+        return config.releaseGroup();
     }
 
     /** 实际监听端口；未启动 HTTP 时为 -1。 */

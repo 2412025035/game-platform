@@ -690,6 +690,7 @@ nodeId=zone-1
 |---|---|---|
 | 端口（必填才启用；`0` = 系统分配，仅测试） | `com.zyd.game.metrics.port` | `MetricsPort` |
 | 绑定地址（默认 `127.0.0.1`） | `com.zyd.game.metrics.bindAddress` | `MetricsBindAddress` |
+| 发布组标签（可选，空 = 不输出；`[A-Za-z0-9_.-]{1,32}`） | `com.zyd.game.metrics.releaseGroup` | `MetricsReleaseGroup` |
 
 XML 示例：
 
@@ -698,13 +699,21 @@ XML 示例：
   <MetricsPort>9100</MetricsPort>
   <!-- 只在需要跨机抓取时改成内网地址，并用防火墙限定来源 -->
   <MetricsBindAddress>127.0.0.1</MetricsBindAddress>
+  <!-- M3：进程组发布组标签；默认不配 = 不输出 release_group，保持旧 series 不变 -->
+  <MetricsReleaseGroup>canary-a</MetricsReleaseGroup>
 </KeyValueBatch>
 ```
+
+`release_group` 说明（M3 §4.2）：配置后该进程导出的全部指标（业务指标 + JVM 指标）都带
+`release_group="<组名>"`；组名非法会在启动期失败并指名配置项。该值在启动时固定，同进程换组需重启。
+生产部署优先在 Prometheus 抓取侧标签（`deploy/monitoring/targets/game-server.yml`）声明
+`release_group`；若进程侧与抓取侧同时配置，Prometheus 以抓取侧为准（进程侧会重命名为
+`exported_release_group`），因此两处应保持一致。
 
 启动成功日志：
 
 ```
-<MetricsRuntime> Prometheus 指标出口已启动：http://127.0.0.1:9100/metrics（…）
+<MetricsRuntime> Prometheus 指标出口已启动：http://127.0.0.1:9100/metrics（release_group=canary-a，抓取前自动同步自有计数序列）
 ```
 
 抓取示例：

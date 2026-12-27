@@ -1,8 +1,5 @@
 package com.zyd.game.engine.transport.kcp.internal;
 
-import java.util.LinkedList;
-import java.util.ListIterator;
-
 /**
  * KCP —— 一个快速可靠协议（ARQ）的<b>纯 Java 移植</b>，逐函数对应上游 C 实现。
  *
@@ -177,10 +174,73 @@ public final class Kcp {
     private int deadLink = DEADLINK;
     private int incr;
 
-    private final LinkedList<KcpSegment> sndQueue = new LinkedList<KcpSegment>();
-    private final LinkedList<KcpSegment> rcvQueue = new LinkedList<KcpSegment>();
-    private final LinkedList<KcpSegment> sndBuf = new LinkedList<KcpSegment>();
-    private final LinkedList<KcpSegment> rcvBuf = new LinkedList<KcpSegment>();
+    /** 侵入式双向队列：省掉每次入队的 LinkedList.Node 分配（P0-4）。 */
+    private static final class SegList {
+        KcpSegment head;
+        KcpSegment tail;
+
+        boolean isEmpty() { return head == null; }
+        KcpSegment first() { return head; }
+        KcpSegment last() { return tail; }
+    }
+
+    private final SegList sndQueue = new SegList();
+    private final SegList rcvQueue = new SegList();
+    private final SegList sndBuf = new SegList();
+    private final SegList rcvBuf = new SegList();
+
+    private static void pushBack(SegList list, KcpSegment seg) {
+        seg.prev = list.tail;
+        seg.next = null;
+        if (list.tail != null) {
+            list.tail.next = seg;
+        } else {
+            list.head = seg;
+        }
+        list.tail = seg;
+    }
+
+    private static void pushFront(SegList list, KcpSegment seg) {
+        seg.prev = null;
+        seg.next = list.head;
+        if (list.head != null) {
+            list.head.prev = seg;
+        } else {
+            list.tail = seg;
+        }
+        list.head = seg;
+    }
+
+    private static void insertAfter(SegList list, KcpSegment at, KcpSegment seg) {
+        // 插在 at 之后；at == null 表示插到队头
+        if (at == null) {
+            pushFront(list, seg);
+            return;
+        }
+        seg.prev = at;
+        seg.next = at.next;
+        if (at.next != null) {
+            at.next.prev = seg;
+        } else {
+            list.tail = seg;
+        }
+        at.next = seg;
+    }
+
+    private static void unlink(SegList list, KcpSegment seg) {
+        if (seg.prev != null) {
+            seg.prev.next = seg.next;
+        } else {
+            list.head = seg.next;
+        }
+        if (seg.next != null) {
+            seg.next.prev = seg.prev;
+        } else {
+            list.tail = seg.prev;
+        }
+        seg.prev = null;
+        seg.next = null;
+    }
 
     /** ACK 列表：{@code [sn0, ts0, sn1, ts1, ...]}，按需扩容。 */
     private int[] ackList;
@@ -301,7 +361,7 @@ public final class Kcp {
 
         // 流模式：尽量把新字节接在队列里最后一段后面（与 C 实现一致）。
         if (stream != 0 && !sndQueue.isEmpty()) {
-            KcpSegment old = sndQueue.peekLast();
+            KcpSegment old = sndQueue.last();
             if (old.len < mss) {
                 int capacity = mss - old.len;
                 int extend = Math.min(len, capacity);
@@ -313,8 +373,8 @@ public final class Kcp {
                 }
                 seg.len = old.len + extend;
                 seg.frg = 0;
-                sndQueue.removeLast();
-                sndQueue.addLast(seg);
+                unlink(sndQueue, old);
+                pushBack(sndQueue, seg);
                 offset += extend;
                 len -= extend;
                 sent = extend;
@@ -344,7 +404,7 @@ public final class Kcp {
             }
             seg.len = size;
             seg.frg = (stream == 0) ? (count - i - 1) : 0;
-            sndQueue.addLast(seg);
+            pushBack(sndQueue, seg);
             nsndQue++;
             offset += size;
             len -= size;
@@ -379,11 +439,11 @@ public final class Kcp {
         boolean recover = nrcvQue >= rcvWnd;
         int len = 0;
         while (!rcvQueue.isEmpty()) {
-            KcpSegment seg = rcvQueue.peekFirst();
+            KcpSegment seg = rcvQueue.first();
             System.arraycopy(seg.data, 0, buffer, offset + len, seg.len);
             len += seg.len;
             int fragment = seg.frg;
-            rcvQueue.removeFirst();
+            unlink(rcvQueue, seg);
             nrcvQue--;
             if (fragment == 0) {
                 break;
@@ -408,7 +468,7 @@ public final class Kcp {
         if (rcvQueue.isEmpty()) {
             return -1;
         }
-        KcpSegment seg = rcvQueue.peekFirst();
+        KcpSegment seg = rcvQueue.first();
         if (seg.frg == 0) {
             return seg.len;
         }
@@ -416,7 +476,7 @@ public final class Kcp {
             return -1;
         }
         int length = 0;
-        for (KcpSegment s : rcvQueue) {
+        for (KcpSegment s = seg; s != null; s = s.next) {
             length += s.len;
             if (s.frg == 0) {
                 break;
@@ -592,7 +652,7 @@ public final class Kcp {
         }
         int tmFlush = diff(tsFlush, current);
         int tmPacket = Integer.MAX_VALUE;
-        for (KcpSegment seg : sndBuf) {
+        for (KcpSegment seg = sndBuf.first(); seg != null; seg = seg.next) {
             int d = diff(seg.resendts, current);
             if (d <= 0) {
                 return current;
@@ -691,12 +751,12 @@ public final class Kcp {
             sendCwnd = Math.min(cwnd, sendCwnd);
         }
         while (diff(sndNxt, sndUna + sendCwnd) < 0) {
-            KcpSegment newseg = sndQueue.peekFirst();
+            KcpSegment newseg = sndQueue.first();
             if (newseg == null) {
                 break;
             }
-            sndQueue.removeFirst();
-            sndBuf.addLast(newseg);
+            unlink(sndQueue, newseg);
+            pushBack(sndBuf, newseg);
             nsndQue--;
             nsndBuf++;
 
@@ -717,7 +777,7 @@ public final class Kcp {
 
         boolean change = false;
         boolean lost = false;
-        for (KcpSegment segment : sndBuf) {
+        for (KcpSegment segment = sndBuf.first(); segment != null; segment = segment.next) {
             boolean needsend = false;
             if (segment.xmit == 0) {
                 needsend = true;
@@ -879,7 +939,7 @@ public final class Kcp {
     }
 
     private void shrinkBuf() {
-        KcpSegment first = sndBuf.peekFirst();
+        KcpSegment first = sndBuf.first();
         sndUna = first != null ? first.sn : sndNxt;
     }
 
@@ -906,30 +966,32 @@ public final class Kcp {
         if (diff(sn, sndUna) < 0 || diff(sn, sndNxt) >= 0) {
             return;
         }
-        ListIterator<KcpSegment> it = sndBuf.listIterator();
-        while (it.hasNext()) {
-            KcpSegment seg = it.next();
+        KcpSegment seg = sndBuf.first();
+        while (seg != null) {
+            KcpSegment next = seg.next;
             if (sn == seg.sn) {
-                it.remove();
+                unlink(sndBuf, seg);
                 nsndBuf--;
                 break;
             }
             if (diff(sn, seg.sn) < 0) {
                 break;
             }
+            seg = next;
         }
     }
 
     private void parseUna(int una) {
-        ListIterator<KcpSegment> it = sndBuf.listIterator();
-        while (it.hasNext()) {
-            KcpSegment seg = it.next();
+        KcpSegment seg = sndBuf.first();
+        while (seg != null) {
+            KcpSegment next = seg.next;
             if (diff(una, seg.sn) > 0) {
-                it.remove();
+                unlink(sndBuf, seg);
                 nsndBuf--;
             } else {
                 break;
             }
+            seg = next;
         }
     }
 
@@ -937,7 +999,7 @@ public final class Kcp {
         if (diff(sn, sndUna) < 0 || diff(sn, sndNxt) >= 0) {
             return;
         }
-        for (KcpSegment seg : sndBuf) {
+        for (KcpSegment seg = sndBuf.first(); seg != null; seg = seg.next) {
             if (diff(sn, seg.sn) < 0) {
                 break;
             } else if (sn != seg.sn) {
@@ -982,23 +1044,22 @@ public final class Kcp {
 
         boolean repeat = false;
         boolean inserted = false;
-        ListIterator<KcpSegment> it = rcvBuf.listIterator(rcvBuf.size());
-        while (it.hasPrevious()) {
-            KcpSegment seg = it.previous();
+        KcpSegment seg = rcvBuf.last();
+        while (seg != null) {
             if (seg.sn == sn) {
                 repeat = true;
                 break;
             }
             if (diff(sn, seg.sn) > 0) {
-                it.next();
-                it.add(newseg);
+                insertAfter(rcvBuf, seg, newseg);
                 nrcvBuf++;
                 inserted = true;
                 break;
             }
+            seg = seg.prev;
         }
         if (!repeat && !inserted) {
-            rcvBuf.addFirst(newseg);
+            pushFront(rcvBuf, newseg);
             nrcvBuf++;
         }
 
@@ -1007,11 +1068,11 @@ public final class Kcp {
 
     private void moveRcvBufToQueue() {
         while (!rcvBuf.isEmpty()) {
-            KcpSegment seg = rcvBuf.peekFirst();
+            KcpSegment seg = rcvBuf.first();
             if (seg.sn == rcvNxt && nrcvQue < rcvWnd) {
-                rcvBuf.removeFirst();
+                unlink(rcvBuf, seg);
                 nrcvBuf--;
-                rcvQueue.addLast(seg);
+                pushBack(rcvQueue, seg);
                 nrcvQue++;
                 rcvNxt++;
             } else {

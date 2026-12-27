@@ -67,6 +67,10 @@ public final class FlushRegistry {
 
     private final LongSupplier clock;
 
+    /** 串行化周期 tick、强制刷、关服排空与切主按单元刷（它们可能来自不同线程）。 */
+    private final java.util.concurrent.locks.ReentrantLock flushLock =
+            new java.util.concurrent.locks.ReentrantLock();
+
     private final Map<String, Slot> slots = new LinkedHashMap<>();
 
     /** tick 次数（累计）；与 {@link #tickGapMs} 一起用于识别「第二个驱动者」。 */
@@ -244,6 +248,32 @@ public final class FlushRegistry {
     }
 
     /**
+     * 按单元刷一个模块（切主排空用）：只刷属于 {@code unitId} 的待落库内容。
+     *
+     * <p>目标实现 {@link UnitFlushTarget} 时走过滤刷（不影响其他单元）；未实现的模块
+     * （例如风控信号等小队列）回退一次全局 {@link FlushTarget#flush()}，保持观测与重试语义。
+     * <b>失败直接抛</b>：排空协调器据此保持 {@code FAILED}，不上报 FLUSHED。
+     *
+     * @param name          模块名
+     * @param unitId        目标合服单元
+     * @param belongsToUnit 用户 id 是否属于该单元
+     * @throws IllegalArgumentException 没有这个模块
+     * @throws RuntimeException         刷库失败（条目必须还在目标自己手里）
+     */
+    public void flushUnitNow(String name, int unitId, java.util.function.LongPredicate belongsToUnit) {
+        Slot slot = requireSlot(name);
+        if (belongsToUnit == null) {
+            throw new IllegalArgumentException("belongsToUnit 不能为 null");
+        }
+        long now = clock.getAsLong();
+        if (slot.target instanceof UnitFlushTarget unitTarget) {
+            flushSlot(slot, now, () -> unitTarget.flushUnit(unitId, belongsToUnit));
+        } else {
+            flushSlot(slot, now, slot.target::flush);
+        }
+    }
+
+    /**
      * 关服排空：在预算内<b>反复重试</b>所有还有待落库内容的模块。
      *
      * <p>退避 50/100/200/400/800/1000…（封顶 1 秒），直到 {@code deadlineMs} 用完。
@@ -361,40 +391,51 @@ public final class FlushRegistry {
     }
 
     private void flushSlot(Slot slot, long now) {
-        long began = clock.getAsLong();
-        slot.lastFlushAtMs = now;
+        flushSlot(slot, now, slot.target::flush);
+    }
+
+    private FlushTarget.FlushOutcome flushSlot(Slot slot, long now,
+                                               java.util.function.Supplier<FlushTarget.FlushOutcome> invocation) {
+        flushLock.lock();
         try {
-            FlushTarget.FlushOutcome outcome = slot.target.flush();
-            slot.lastTookMs = clock.getAsLong() - began;
-            slot.flushCount++;
-            if (slot.consecutiveFailures > 0) {
-                // 恢复必须留一条：否则「失败过一阵」这件事只存在于没人在看的 WARN 里。
-                slot.notices.add(new FlushNotice(false, slot.target.name() + " 刷库恢复："
-                        + "期间失败 " + slot.consecutiveFailures + " 次，本次写入 " + outcome.written()
-                        + " 条，耗时 " + slot.lastTookMs + "ms"));
-                slot.consecutiveFailures = 0;
+            long began = clock.getAsLong();
+            slot.lastFlushAtMs = now;
+            try {
+                FlushTarget.FlushOutcome outcome = invocation.get();
+                slot.lastTookMs = clock.getAsLong() - began;
+                slot.flushCount++;
+                if (slot.consecutiveFailures > 0) {
+                    // 恢复必须留一条：否则「失败过一阵」这件事只存在于没人在看的 WARN 里。
+                    slot.notices.add(new FlushNotice(false, slot.target.name() + " 刷库恢复："
+                            + "期间失败 " + slot.consecutiveFailures + " 次，本次写入 " + outcome.written()
+                            + " 条，耗时 " + slot.lastTookMs + "ms"));
+                    slot.consecutiveFailures = 0;
+                }
+                if (outcome.written() > 0) {
+                    slot.notices.add(new FlushNotice(false, slot.target.name() + " 刷库 " + outcome.written()
+                            + " 条（" + outcome.detail() + "）耗时 " + slot.lastTookMs + "ms"));
+                }
+                if (slot.target.pendingCount() == 0) {
+                    slot.pendingSinceMs = 0L;
+                }
+                return outcome;
+            } catch (RuntimeException e) {
+                slot.lastTookMs = clock.getAsLong() - began;
+                slot.failureCount++;
+                slot.consecutiveFailures++;
+                slot.lastFailure = String.valueOf(e.getMessage());
+                if (slot.pendingSinceMs == 0L) {
+                    slot.pendingSinceMs = began;
+                }
+                // 每条失败都要留一条：回溯时最要紧的是「从什么时候开始、连续几次、还剩多少」。
+                // 堆栈只在第一条与每 60 条时打（由宿主按 warning 处理），否则日志会被刷满。
+                slot.notices.add(new FlushNotice(true, slot.target.name() + " 刷库失败（第 "
+                        + slot.consecutiveFailures + " 次连续失败，待落库 " + slot.target.pendingCount()
+                        + " 条，耗时 " + slot.lastTookMs + "ms）：" + slot.lastFailure));
+                throw e;
             }
-            if (outcome.written() > 0) {
-                slot.notices.add(new FlushNotice(false, slot.target.name() + " 刷库 " + outcome.written()
-                        + " 条（" + outcome.detail() + "）耗时 " + slot.lastTookMs + "ms"));
-            }
-            if (slot.target.pendingCount() == 0) {
-                slot.pendingSinceMs = 0L;
-            }
-        } catch (RuntimeException e) {
-            slot.lastTookMs = clock.getAsLong() - began;
-            slot.failureCount++;
-            slot.consecutiveFailures++;
-            slot.lastFailure = String.valueOf(e.getMessage());
-            if (slot.pendingSinceMs == 0L) {
-                slot.pendingSinceMs = began;
-            }
-            // 每条失败都要留一条：回溯时最要紧的是「从什么时候开始、连续几次、还剩多少」。
-            // 堆栈只在第一条与每 60 条时打（由宿主按 warning 处理），否则日志会被刷满。
-            slot.notices.add(new FlushNotice(true, slot.target.name() + " 刷库失败（第 "
-                    + slot.consecutiveFailures + " 次连续失败，待落库 " + slot.target.pendingCount()
-                    + " 条，耗时 " + slot.lastTookMs + "ms）：" + slot.lastFailure));
-            throw e;
+        } finally {
+            flushLock.unlock();
         }
     }
 

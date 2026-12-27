@@ -8,8 +8,7 @@
 #   加一族就是"写一个处理器类 + 加一行枚举"，不需要改配置。
 #   ★ 这里只覆盖**载荷格式** requestMsgInputType（0=protobuf，非 0=JSON）—— 这个是真需要的：
 #     压测端把 PING_PONG(3) 改成 JSON 输入，因为 protobuf 形态需要描述符产物。
-#   ★ 不要在这里写 clazz：那个字段**不生效**（配了会打一条 WARN 指名 type）。
-#     过去模板里列过它，让人以为"改配置就能换处理器" —— 属于"配了不生效"，已删。
+#   ★ 处理器类由代码里的 EMessageHandler 枚举决定，配置文件只覆盖 requestMsgInputType。
 # ============================================================
 
 # messageHandlerFactory:

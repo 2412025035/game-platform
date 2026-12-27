@@ -278,6 +278,10 @@ public class GmSecurityConfig {
                         // 看板读取（GET /api/gm/canary/dashboard）走下面的只读规则。
                         .requestMatchers(HttpMethod.POST, "/api/gm/canary/rollback/**")
                         .hasRole(ROLE_OPERATOR)
+                        // 服务端统一发布状态机（M3 §3，默认关闭，gm.release.enabled=true 时才注册接口）：
+                        // 推进/停止/回滚/紧急强切都是写操作，必须 GM_OPERATOR；读（列表/详情/审计）走只读规则。
+                        .requestMatchers(HttpMethod.POST, "/api/gm/release/**")
+                        .hasRole(ROLE_OPERATOR)
                         .requestMatchers("/api/**").hasRole(ROLE_VIEWER)
                         .anyRequest().denyAll())
                 .formLogin(form -> form

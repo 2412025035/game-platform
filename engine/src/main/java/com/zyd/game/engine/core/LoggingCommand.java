@@ -1,7 +1,7 @@
 package com.zyd.game.engine.core;
-
 import com.zyd.game.engine.api.core.Command;
 import com.zyd.game.engine.api.core.LifecycleStage;
+
 import com.zyd.game.engine.api.log.EngineLogger;
 import com.zyd.game.engine.api.log.LogContext;
 
@@ -46,7 +46,7 @@ public class LoggingCommand extends Command {
     private void warnIfTraceDisabled() {
         if (!LogContext.isTraceEnabled()) {
             EngineLogger.defaultLog.warn("<LoggingCommand> {} = false：已关闭 LogContext traceId 生成与跨线程传播"
-                            + "（热路径零分配模式）。仅适用于压测 / 纯高吞吐部署；线上排查需要 traceId 时请移除该开关并重启。",
+                    + "（热路径零分配模式）。仅适用于压测 / 纯高吞吐部署；线上排查需要 traceId 时请移除该开关并重启。",
                     LogContext.TRACE_ENABLED_PROPERTY);
         }
     }

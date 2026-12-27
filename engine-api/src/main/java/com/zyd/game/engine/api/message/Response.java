@@ -2,7 +2,6 @@ package com.zyd.game.engine.api.message;
 
 import com.zyd.game.engine.api.constants.ConfigConst;
 import io.netty.buffer.ByteBuf;
-import io.netty.buffer.CompositeByteBuf;
 import io.netty.buffer.PooledByteBufAllocator;
 
 /**
@@ -10,8 +9,8 @@ import io.netty.buffer.PooledByteBufAllocator;
  * <p>
  * 消息序列化格式：[4字节总长度][1字节消息类型][消息体数据]
  * <p>
- * 我用 Netty 的 {@link PooledByteBufAllocator} 分配直接内存 ByteBuf，
- * 并通过 {@link CompositeByteBuf} 将头部和数据部分组合为零拷贝的输出。
+ * 我用 Netty 的 {@link PooledByteBufAllocator} 分配一个直接内存 {@link ByteBuf}
+ * 装下整帧（P1-2 起不再用 {@code CompositeByteBuf} 拼两段缓冲，每帧少 2 次池分配）。
  * <p>
  * 我提醒一句：多接收者场景下要按接收者数量做相应次数的 retain，
  * 以避免引用计数过度释放。
@@ -22,14 +21,15 @@ public abstract class Response {
 	}
 
     final public ByteBuf getData(int numOfRecipients) {
+        // P1-2：一次 directBuffer 分配搞定 [4字节总长][1字节类型][消息体]，
+        // 不再用 CompositeByteBuf 拼头+体（原来每帧 2 个池化 buffer + 1 个 CompositeByteBuf）。
         int estimateDataLength = this.estimateDataLength();
-        int totalMsgLength = estimateDataLength + ConfigConst.MESSAGE_TYPE_SIZE;
-        ByteBuf header = PooledByteBufAllocator.DEFAULT.directBuffer(ConfigConst.MESSAGE_BYTE_NUM_SIZE + ConfigConst.MESSAGE_TYPE_SIZE);
-        ByteBuf data = PooledByteBufAllocator.DEFAULT.directBuffer(estimateDataLength);
-        header.writeInt(totalMsgLength);
-        header.writeByte(getMessageType());
-        writeTo(data);
-        CompositeByteBuf output = new CompositeByteBuf(PooledByteBufAllocator.DEFAULT, true, 2, header, data);
+        ByteBuf output = PooledByteBufAllocator.DEFAULT.directBuffer(
+                ConfigConst.MESSAGE_BYTE_NUM_SIZE + ConfigConst.MESSAGE_TYPE_SIZE + estimateDataLength);
+        output.writeInt(0); // 占位，写完消息体后回填实际总长
+        output.writeByte(getMessageType());
+        writeTo(output);
+        output.setInt(0, output.writerIndex() - ConfigConst.MESSAGE_BYTE_NUM_SIZE);
         // 注意！我在这里按收件人数 retain：不这么做的话，发给第二个用户时就会过度释放（引用计数先归零）。
         if (numOfRecipients > 1) {
             output.retain(numOfRecipients - 1);

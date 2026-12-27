@@ -130,4 +130,6 @@ S1 完成后的最小放量证据：每档至少能在 GM 看板同时看到「�
 
 - 登录侧一键回滚通过 loginserver 新增内部端点 `POST /internal/canary/rollback` 运行时置位 `CanaryRouter.runtimeDisabled` 实现（等价 `login.canary.enabled=false`，重启恢复配置），而不是让 GM 改 loginserver 配置文件。
 - 客户端在启动时未登录拿不到登录票据，因此除健康启动上报外，还在登录成功拿到票据后补报一次（`scenario=login`），保证服务端实际收到样本。
-- 服务端 `release_group` 维度与 M1/M3 控制面自动熔断仍按设计未实施，看板显式显示占位与不可执行标记。
+- S1 实施时服务端 `release_group` 维度为占位；后续 M3 跟进已接入（见 `m3-unified-orchestration-design-2026-12-24.md` §9）：
+  `serverReleaseGroups` 通过 `gm.canary.prometheus-url` 读取按 `release_group` 聚合的真实统计，未配置/失败时仍降级显示；
+  服务端一键回滚与 M1/M3 控制面自动熔断仍未实施，看板保留不可执行标记。

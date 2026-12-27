@@ -37,41 +37,60 @@ public abstract class MessageAsynHandler<REQ, RESP> extends MessageHandlerBase<R
 		final int sessionIdKey = recipient.getSessionIdKey();
 		// 我按"关键消息"提交：它有副作用，关服时必须消费完（不能像旧 MultiWorkers 那样队列满就静默丢弃）。
 		// 所有权标记：正常情况由任务体释放；提交<b>被拒/同步失败</b>时任务永远不会跑，由下面释放。
-		// 用 CAS 而不是 boolean，是为了挡住一种边界：某个（不符合契约的）同步执行器在 submit 里
-		// 直接跑了任务、然后才抛异常 —— 那样任务体和失败分支都会想释放，必须只有一方生效。
-		final java.util.concurrent.atomic.AtomicBoolean owned = new java.util.concurrent.atomic.AtomicBoolean(true);
+		// 固定字段任务类自带 owned 布尔，避免每请求 new AtomicBoolean + lambda：
+		// 提交失败与任务执行不会并发（执行器要么接收任务，要么拒绝/抛出），
+		// 但为兼容"在 trySubmit 里先跑任务再抛异常"的非契约执行器，仍用 synchronized  guarding。
+		final FrameTask task = new FrameTask(input, recipient, inByteNum);
 		boolean accepted;
 		try {
-			accepted = server.sessionRequestExecutor().trySubmit(sessionIdKey, () -> {
-				try {
-					REQ REQ = messageCreator.createReq(input);
-					_handleRequest(REQ, recipient, inByteNum);
-				} finally {
-					// 帧缓冲的所有权在这里（P0-8，2026-12-04）：必须在 _handleRequest 之后释放 ——
-					// 请求对象可能惰性读取缓冲（心跳 PB 实现如此）。现在它是 Unpooled（堆）缓冲，
-					// 不释放只是多等一次 GC；一旦改成池化缓冲，不释放就是池泄漏。
-					if (owned.compareAndSet(true, false)) {
-						input.release();
-					}
-				}
-			});
+			accepted = server.sessionRequestExecutor().trySubmit(sessionIdKey, task);
 		} catch (Throwable t) {
 			// 提交本身抛异常（例如执行器实现不返回 false 而是直接抛 RejectedExecutionException）：
 			// 同样按"被拒"处置 —— 释放缓冲并回调，<b>不往上传</b>。
 			// 往上抛会被 AbstractInboundHandler 当成读异常 → 关掉一条完全合法的连接，
 			// 而真正的原因是"这台服务器现在忙"，那是限流问题，不是协议错误。
-			if (owned.compareAndSet(true, false)) {
-				input.release();
-			}
+			task.releaseIfOwned();
 			onRequestRejected(recipient, inByteNum, t);
 			return;
 		}
 		if (!accepted) {
 			// 邮箱满 / runtime 已关闭：任务没入队，缓冲由提交方释放。
-			if (owned.compareAndSet(true, false)) {
+			task.releaseIfOwned();
+			onRequestRejected(recipient, inByteNum, null);
+		}
+	}
+
+	/** 每请求 1 个固定字段任务对象，合并原先的 AtomicBoolean + lambda 两个分配。 */
+	private final class FrameTask implements Runnable {
+		private final MyByteBuffer input;
+		private final Session recipient;
+		private final int inByteNum;
+		private boolean owned = true;
+
+		FrameTask(MyByteBuffer input, Session recipient, int inByteNum) {
+			this.input = input;
+			this.recipient = recipient;
+			this.inByteNum = inByteNum;
+		}
+
+		@Override
+		public void run() {
+			try {
+				REQ request = messageCreator.createReq(input);
+				_handleRequest(request, recipient, inByteNum);
+			} finally {
+				// 帧缓冲的所有权在这里（P0-8，2026-12-04）：必须在 _handleRequest 之后释放 ——
+				// 请求对象可能惰性读取缓冲（心跳 PB 实现如此）。池化后漏 release 就是池泄漏。
+				releaseIfOwned();
+			}
+		}
+
+		/** 任务体与提交失败分支只会有一方生效，兼容非契约的"先执行再抛异常"执行器。 */
+		private synchronized void releaseIfOwned() {
+			if (owned) {
+				owned = false;
 				input.release();
 			}
-			onRequestRejected(recipient, inByteNum, null);
 		}
 	}
 

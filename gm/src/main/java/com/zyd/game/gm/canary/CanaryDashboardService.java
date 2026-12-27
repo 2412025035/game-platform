@@ -35,16 +35,19 @@ public final class CanaryDashboardService {
     private final AssetReleaseStore assetReleaseStore;
     private final LoginMetricsFetcher loginMetricsFetcher;
     private final LoginRollbackClient loginRollbackClient;
+    private final ServerReleaseMetricsFetcher serverReleaseMetricsFetcher;
     private final Clock clock;
 
     public CanaryDashboardService(CanaryDashboardProperties properties, RiskGroupSource riskGroups,
                                   AssetReleaseStore assetReleaseStore, LoginMetricsFetcher loginMetricsFetcher,
-                                  LoginRollbackClient loginRollbackClient, Clock clock) {
+                                  LoginRollbackClient loginRollbackClient,
+                                  ServerReleaseMetricsFetcher serverReleaseMetricsFetcher, Clock clock) {
         this.properties = properties == null ? CanaryDashboardProperties.defaults() : properties;
         this.riskGroups = riskGroups;
         this.assetReleaseStore = assetReleaseStore;
         this.loginMetricsFetcher = loginMetricsFetcher;
         this.loginRollbackClient = loginRollbackClient;
+        this.serverReleaseMetricsFetcher = serverReleaseMetricsFetcher;
         this.clock = clock == null ? Clock.systemUTC() : clock;
     }
 
@@ -56,7 +59,7 @@ public final class CanaryDashboardService {
         return new CanaryDashboardView(clock.millis(), hours,
                 snapshot.available() ? "" : snapshot.error(),
                 snapshot.loginGroups(), snapshot.clientMetrics(),
-                riskSection(hours), assetSection(), serverReleaseSection(), rollbackActions());
+                riskSection(hours), assetSection(), serverReleaseSection(hours), rollbackActions());
     }
 
     private LoginMetricsFetcher.LoginMetricsSnapshot fetchLoginMetrics() {
@@ -103,9 +106,26 @@ public final class CanaryDashboardService {
         }
     }
 
-    private static CanaryDashboardView.ServerReleaseSection serverReleaseSection() {
-        return new CanaryDashboardView.ServerReleaseSection(false, List.of(),
-                "M3 未实施：服务端 release_group 指标与按组看板未接入");
+    private CanaryDashboardView.ServerReleaseSection serverReleaseSection(int windowHours) {
+        if (serverReleaseMetricsFetcher == null) {
+            return CanaryDashboardView.ServerReleaseSection.unavailable(
+                    "未配置服务端指标来源（gm.canary.prometheus-url）");
+        }
+        try {
+            ServerReleaseMetricsFetcher.ServerReleaseSnapshot snapshot = serverReleaseMetricsFetcher.fetch(windowHours);
+            if (snapshot == null) {
+                return CanaryDashboardView.ServerReleaseSection.unavailable("服务端指标来源返回空");
+            }
+            if (!snapshot.available()) {
+                return CanaryDashboardView.ServerReleaseSection.unavailable(snapshot.error());
+            }
+            return new CanaryDashboardView.ServerReleaseSection(true, "", snapshot.groups(),
+                    "按 release_group 聚合自 Prometheus（job=" + PrometheusServerReleaseMetricsFetcher.JOB
+                            + "，窗口 " + windowHours + " 小时）");
+        } catch (RuntimeException e) {
+            return CanaryDashboardView.ServerReleaseSection.unavailable(
+                    "服务端 release_group 指标不可用：" + e.getClass().getSimpleName());
+        }
     }
 
     private List<CanaryDashboardView.RollbackActionView> rollbackActions() {
@@ -119,7 +139,7 @@ public final class CanaryDashboardService {
                         "把目标组清单指回旧版本组（复用 AssetReleaseStore.promote 与发布流水审计）"),
                 new CanaryDashboardView.RollbackActionView("server", "release_group", "M3_ROLLBACK_API", "POST",
                         "", GmSecurityConfig.ROLE_OPERATOR, false,
-                        "M3 未实施：服务端 release_group 自动回滚未接入"));
+                        "服务端按 release_group 统计已接入（Prometheus）；一键回滚需 M1 控制面/发布编排，未接入时人工停扩量并回切路由"));
     }
 
     // ---------------------------------------------------------------- 回滚

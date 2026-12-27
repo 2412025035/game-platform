@@ -104,10 +104,9 @@ public final class SessionRequestLane extends ActorTypeEntry {
      */
     public static void submit(int sessionIdKey, Runnable task) {
         // 跨线程边界（本类是全引擎唯一一条"引擎 → actor"的通道）：
-        // 在提交方捕获关联字段，任务在 actor 的虚拟线程上执行时恢复 —— 虚拟线程不继承 ThreadLocal
-        Runnable counted = counted(task);
+        // 把在途计数与 LogContext 上下文合并为 1 个 TrackedTask（原先 counted lambda + wrap Runnable 两个对象）。
         try {
-            INSTANCE.submit(keyOf(sessionIdKey), LogContext.wrap(counted));
+            INSTANCE.submit(keyOf(sessionIdKey), LogContext.wrapTracked(task, counted(task)));
         } catch (RuntimeException e) {
             // 没入队：把 counted() 刚加的计数还回去，否则排空会一直等一个不存在的任务。
             IN_FLIGHT_TASKS.decrementAndGet();
@@ -140,9 +139,8 @@ public final class SessionRequestLane extends ActorTypeEntry {
      * @return {@code true} = 已入队；{@code false} = 被拒（任务不会执行）
      */
     public static boolean trySubmit(int sessionIdKey, Runnable task) {
-        Runnable counted = counted(task);
         try {
-            INSTANCE.submit(keyOf(sessionIdKey), LogContext.wrap(counted));
+            INSTANCE.submit(keyOf(sessionIdKey), LogContext.wrapTracked(task, counted(task)));
             return true;
         } catch (java.util.concurrent.RejectedExecutionException e) {
             IN_FLIGHT_TASKS.decrementAndGet();

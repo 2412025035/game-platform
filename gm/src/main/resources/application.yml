@@ -171,16 +171,26 @@ gm:
       # 快照分组：发布到 risk:snapshot:{group}，游戏服按同名分组轮询。
       snapshot-group: ${GM_RISK_DECISION_PLANE_SNAPSHOT_GROUP:default}
 
-  # 灰度观测看板（S1）：一页汇总登录组/资源组/客户端指标/风控按组统计。
+  # 灰度观测看板（S1 + M3 §4.2）：一页汇总登录组/资源组/客户端指标/风控按组统计/服务端发布组。
   # 地址默认留空：未配置时看板仍可打开，对应区块显示「未配置/不可用」，不会整页 500。
   # login-metrics-url 指向 loginserver 的 GET /internal/metrics/groups；
-  # login-rollback-url 指向 loginserver 的 POST /internal/canary/rollback。
+  # login-rollback-url 指向 loginserver 的 POST /internal/canary/rollback；
+  # prometheus-url 指向 Prometheus 根地址（如 http://127.0.0.1:9090），用于按 release_group
+  #   聚合服务端指标（存活实例、会话、入站帧、拒绝/RPC 失败、配置刷新失败、平均耗时）。
   # journal-root 是回滚审计流水目录（缺省复用 gm.asset-release.root）。
   canary:
     login-metrics-url: ${GM_CANARY_LOGIN_METRICS_URL:}
     login-rollback-url: ${GM_CANARY_LOGIN_ROLLBACK_URL:}
+    prometheus-url: ${GM_CANARY_PROMETHEUS_URL:}
     journal-root: ${GM_CANARY_JOURNAL_ROOT:}
     timeout-ms: ${GM_CANARY_TIMEOUT_MS:2000}
+
+  # 服务端统一发布状态机（M3 §3）：PREPARE → CANARY → STEP → PROMOTE → DONE / ABORT / ROLLBACK。
+  # **默认关闭**：关着时 /api/gm/release/** 全部 404。开启后 root 必填（本地持久目录，
+  # 存 releases.json 与 release-audit.jsonl；重启后可续跑）。写操作要求 GM_OPERATOR 且写审计。
+  release:
+    enabled: ${GM_RELEASE_ENABLED:false}
+    root: ${GM_RELEASE_ROOT:}
 
 management:
   endpoints:

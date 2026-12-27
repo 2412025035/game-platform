@@ -21,17 +21,42 @@ import com.zyd.game.engine.transport.compression.CompressionConfig;
  *       {@code maxCompressBytes}（同步压缩会卡 EventLoop）都不压。</li>
  * </ul>
  *
- * <p>
- * 并发约定：无状态静态方法；{@link Deflater} <b>每次新建</b>（不复用），可从任意 IO 线程调用。
- * 每线程缓存一个 {@code Deflater} 能省一次分配，但要多管 {@code reset()} 与 {@code end()}，
- * 在"只有压缩会话才走这里"的前提下不值得。
+ * <h2>并发与 native 生命周期（P1-1，2026-12-26）</h2>
+ * {@link Deflater} 按 IO 线程缓存并用 {@code reset()} 复用，工作数组按线程复用、按需扩容；
+ * 线程数与 EventLoop 数绑定、长期存活且不增长。引擎停机时由
+ * {@link AbstractTransportEngine#_rollbackOnce()} 通过 {@code eventLoop.execute(...)}
+ * 调用 {@link #releaseThreadLocal()} 执行 {@code end()}，避免 native 内存滞留。
  */
 final class ResponseFrameCompressor {
 
     /** 压缩外层头部：1 内层类型 + 4 解压后长度。 */
     static final int HEADER_BYTES = 5;
 
+    private static final ThreadLocal<Deflater> DEFLATER = new ThreadLocal<Deflater>() {
+        @Override
+        protected Deflater initialValue() {
+            // 与 CompressionConfig 的默认 level 一致；level 变化时 reset() 不能改 level，
+            // 因此若调用方传了不同 level，deflate() 会懒重建本线程的实例。
+            return new Deflater(1);
+        }
+    };
+    private static final ThreadLocal<Deflater> DEFLATER_BY_LEVEL = new ThreadLocal<Deflater>();
+    private static final ThreadLocal<int[]> LEVEL_HOLDER = ThreadLocal.withInitial(() -> new int[1]);
+    private static final ThreadLocal<byte[]> SCRATCH = ThreadLocal.withInitial(() -> new byte[4096]);
+    private static final ThreadLocal<byte[]> OUTPUT = ThreadLocal.withInitial(() -> new byte[4096]);
+
     private ResponseFrameCompressor() {
+    }
+
+    /** 停机时清理当前 IO 线程持有的 native {@link Deflater}。 */
+    static void releaseThreadLocal() {
+        Deflater deflater = DEFLATER.get();
+        deflater.end();
+        DEFLATER.remove();
+        DEFLATER_BY_LEVEL.remove();
+        LEVEL_HOLDER.remove();
+        SCRATCH.remove();
+        OUTPUT.remove();
     }
 
     /**
@@ -92,26 +117,38 @@ final class ResponseFrameCompressor {
     }
 
     private static byte[] deflate(byte[] source, int offset, int length, int level) {
-        Deflater deflater = new Deflater(level);
+        Deflater deflater;
+        if (level == 1) {
+            deflater = DEFLATER.get();
+        } else {
+            int[] levelHolder = LEVEL_HOLDER.get();
+            deflater = DEFLATER_BY_LEVEL.get();
+            if (deflater == null || levelHolder[0] != level) {
+                if (deflater != null) {
+                    deflater.end();
+                }
+                deflater = new Deflater(level);
+                DEFLATER_BY_LEVEL.set(deflater);
+                levelHolder[0] = level;
+            }
+        }
+        byte[] output = OUTPUT.get();
+        int produced = 0;
         try {
+            deflater.reset();
             deflater.setInput(source, offset, length);
             deflater.finish();
-            // 上界用 length（压缩率 <1 时不会超过它；真超了 expand 也只是多拷一次）
-            byte[] buffer = new byte[Math.max(64, length)];
-            int produced = 0;
             while (!deflater.finished()) {
-                if (produced == buffer.length) {
-                    byte[] bigger = new byte[buffer.length * 2];
-                    System.arraycopy(buffer, 0, bigger, 0, produced);
-                    buffer = bigger;
+                if (produced == output.length) {
+                    output = new byte[output.length * 2];
+                    OUTPUT.set(output);
                 }
-                produced += deflater.deflate(buffer, produced, buffer.length - produced);
+                produced += deflater.deflate(output, produced, output.length - produced);
             }
-            byte[] out = new byte[produced];
-            System.arraycopy(buffer, 0, out, 0, produced);
-            return out;
+            return java.util.Arrays.copyOf(output, produced);
         } finally {
-            deflater.end();
+            // 释放对输入数组的引用（否则 ThreadLocal 钉住最后一帧），并 Reset 以便下次复用。
+            deflater.reset();
         }
     }
 

@@ -267,11 +267,21 @@ public final class SnapshotStore<K, V> implements FlushStep {
      */
     @Override
     public FlushTarget.FlushOutcome flush() {
+        return flushWhere(key -> true);
+    }
+
+    /**
+     * 只刷满足过滤条件的脏 key（按单元排空用：只落该单元用户的余额，不影响其他单元）。
+     *
+     * <p>写成功后的清理与失败语义与 {@link #flush()} 完全一致；过滤只决定「这一轮选哪些 key」。
+     */
+    public FlushTarget.FlushOutcome flushWhere(java.util.function.Predicate<K> filter) {
+        Objects.requireNonNull(filter, "filter 不能为 null");
         List<SnapshotEntry<K, V>> entries = new ArrayList<>();
         Map<K, Long> captured = new LinkedHashMap<>();
         for (Map.Entry<K, Slot<V>> entry : slots.entrySet()) {
             Slot<V> slot = entry.getValue();
-            if (slot.dirty()) {
+            if (slot.dirty() && filter.test(entry.getKey())) {
                 entries.add(new SnapshotEntry<>(entry.getKey(), slot.value()));
                 captured.put(entry.getKey(), slot.version());
             }

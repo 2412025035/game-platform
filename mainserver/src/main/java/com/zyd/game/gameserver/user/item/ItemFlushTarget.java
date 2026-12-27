@@ -2,10 +2,13 @@ package com.zyd.game.gameserver.user.item;
 
 import java.util.List;
 import java.util.Map;
+import java.util.function.LongPredicate;
 
 import com.zyd.game.misc.storage.FlushStep;
 import com.zyd.game.misc.storage.OrderedFlushTarget;
-import com.zyd.game.misc.writebehind.FlushTarget;
+import com.zyd.game.misc.storage.append.AppendOnlyJournal;
+import com.zyd.game.misc.storage.snapshot.SnapshotStore;
+import com.zyd.game.misc.writebehind.UnitFlushTarget;
 
 /**
  * <b>物品模块接进刷库注册表</b>：模块名 {@code item}，参数键 {@code item.flushIntervalMs}。
@@ -29,7 +32,7 @@ import com.zyd.game.misc.writebehind.FlushTarget;
  *
  * <p><b>并发</b>：步骤各自串行化自己的刷库；注册表保证同一时刻只有一轮 tick。
  */
-public final class ItemFlushTarget implements FlushTarget {
+public final class ItemFlushTarget implements UnitFlushTarget {
 
     /** 模块名（也是 {@code config_param.TableName}）。 */
     public static final String NAME = "item";
@@ -45,12 +48,39 @@ public final class ItemFlushTarget implements FlushTarget {
 
     private final OrderedFlushTarget delegate;
 
+    /** 按单元过滤刷库（M1 按单元排空）：仅具体类型构造时可用；用例构造器为 null（回退全局）。 */
+    private final SnapshotStore<Long, ItemSnapshot> snapshots;
+
+    private final AppendOnlyJournal<CommandRow> commandJournal;
+
+    private final AppendOnlyJournal<LedgerRow> ledgerJournal;
+
     /**
      * @param steps 按落库顺序排列的步骤（余额快照 → 命令记录 → 流水）
      */
     public ItemFlushTarget(FlushStep... steps) {
         this.delegate = new OrderedFlushTarget(NAME, List.of(steps), DEFAULT_INTERVAL_MS,
                 MIN_INTERVAL_MS, MAX_INTERVAL_MS);
+        this.snapshots = null;
+        this.commandJournal = null;
+        this.ledgerJournal = null;
+    }
+
+    /**
+     * 生产构造：保留各步骤类型，使切主排空可以只刷目标单元的用户（{@link #flushUnit}）。
+     *
+     * @param snapshots      余额快照（key = userId）
+     * @param commandJournal 命令记录（row.userId）
+     * @param ledgerJournal  审计流水（row.userId）
+     */
+    public ItemFlushTarget(SnapshotStore<Long, ItemSnapshot> snapshots,
+                           AppendOnlyJournal<CommandRow> commandJournal,
+                           AppendOnlyJournal<LedgerRow> ledgerJournal) {
+        this.delegate = new OrderedFlushTarget(NAME, List.of(snapshots, commandJournal, ledgerJournal),
+                DEFAULT_INTERVAL_MS, MIN_INTERVAL_MS, MAX_INTERVAL_MS);
+        this.snapshots = snapshots;
+        this.commandJournal = commandJournal;
+        this.ledgerJournal = ledgerJournal;
     }
 
     @Override
@@ -81,6 +111,22 @@ public final class ItemFlushTarget implements FlushTarget {
     @Override
     public FlushOutcome flush() {
         return delegate.flush();
+    }
+
+    /**
+     * 只刷属于指定单元的用户：顺序仍为 余额快照 → 命令记录 → 流水，
+     * 前一步失败时后面的步骤本轮不做（与全局刷一致的顺序铁律）。
+     */
+    @Override
+    public FlushOutcome flushUnit(int unitId, LongPredicate belongsToUnit) {
+        if (snapshots == null || commandJournal == null || ledgerJournal == null) {
+            return flush();
+        }
+        int written = 0;
+        written += snapshots.flushWhere(key -> belongsToUnit.test(key.longValue())).written();
+        written += commandJournal.flushWhere(row -> belongsToUnit.test(row.userId())).written();
+        written += ledgerJournal.flushWhere(row -> belongsToUnit.test(row.userId())).written();
+        return new FlushOutcome(written, "unit=" + unitId);
     }
 
     @Override

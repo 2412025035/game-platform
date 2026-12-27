@@ -108,18 +108,24 @@ public class CanaryDashboardController {
         }
 
         @Bean
+        public ServerReleaseMetricsFetcher serverReleaseMetricsFetcher(CanaryDashboardProperties properties) {
+            return new PrometheusServerReleaseMetricsFetcher(properties.prometheusUrl(), properties.timeoutMs());
+        }
+
+        @Bean
         public CanaryDashboardService canaryDashboardService(
                 CanaryDashboardProperties properties,
                 ObjectProvider<GmRiskService> riskServiceProvider,
                 ObjectProvider<AssetReleaseStore> assetReleaseStoreProvider,
                 LoginMetricsFetcher loginMetricsFetcher,
-                LoginRollbackClient loginRollbackClient) {
+                LoginRollbackClient loginRollbackClient,
+                ServerReleaseMetricsFetcher serverReleaseMetricsFetcher) {
             GmRiskService riskService = riskServiceProvider.getIfAvailable();
             CanaryDashboardService.RiskGroupSource riskSource = riskService == null
                     ? null : windowHours -> riskService.stats(windowHours).groups();
             AssetReleaseStore assetReleaseStore = assetReleaseStoreProvider.getIfAvailable();
             return new CanaryDashboardService(properties, riskSource, assetReleaseStore,
-                    loginMetricsFetcher, loginRollbackClient, Clock.systemUTC());
+                    loginMetricsFetcher, loginRollbackClient, serverReleaseMetricsFetcher, Clock.systemUTC());
         }
     }
 }

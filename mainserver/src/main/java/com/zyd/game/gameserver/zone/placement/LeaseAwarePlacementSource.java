@@ -87,7 +87,9 @@ public final class LeaseAwarePlacementSource implements PlacementSource {
                         new UnitPlacement(unitId, 0, 0L, PlacementState.UNKNOWN, 0L));
             }
         }
-        return new PlacementSnapshot(0L, now, name(), units);
+        // 动态模式：表存在且已写入至少一行（控制面已接管归属）。
+        // 表不存在 / 零行 = 未接入，保持静态口径（UNKNOWN→放行），可独立回滚到 M0。
+        return new PlacementSnapshot(0L, now, name(), !leases.isEmpty(), units);
     }
 
     private Map<Integer, PlacementLeaseReader.LeaseRow> loadLeases() {

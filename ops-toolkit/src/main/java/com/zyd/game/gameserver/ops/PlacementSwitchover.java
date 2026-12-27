@@ -12,9 +12,15 @@ import java.util.Properties;
 
 import com.zyd.game.jdbc.DriverManagerDataSource;
 import com.zyd.game.jdbc.Jdbc;
+import com.zyd.game.misc.warzone.lease.FilePlacementAuditLog;
+import com.zyd.game.misc.warzone.lease.JdbcPlacementLeaseStore;
+import com.zyd.game.misc.warzone.lease.PlacementControlService;
+import com.zyd.game.misc.warzone.lease.PlacementLeaseException;
+import com.zyd.game.misc.warzone.lease.UnitLease;
+import com.zyd.game.misc.warzone.lease.UnitLeaseState;
 
 /**
- * <b>合服单元手工切主（P1c 的控制面过渡入口）</b>：把 {@code game_unit_lease} 从
+ * <b>合服单元手工切主（M1 控制面 CLI / 紧急回退入口）</b>：把 {@code game_unit_lease} 从
  * {@code ACTIVE} 推到 {@code DRAINING}，等旧主上报 {@code FLUSHED}，再把 owner 切给目标节点
  * 并把 epoch +1。
  *
@@ -27,13 +33,10 @@ import com.zyd.game.jdbc.Jdbc;
  *   <li>新主：看到 ACTIVE 且 owner=自己 → 立即重载区服。</li>
  * </ol>
  *
- * <h2>为什么每一步都带 expected epoch</h2>
- * 两个运维同时对同一单元切主时，后一个的 {@code expectedEpoch} 已经过期，条件更新影响 0 行，
- * 工具报错而不是把前一个刚切好的结果覆盖掉。
- *
- * <h2>超时与强切</h2>
- * 旧主在 {@code --timeout-ms} 内没有上报 FLUSHED（用户没走完 / 刷库失败）时，工具<b>失败退出</b>，
- * 不自动强切。确认可以接受丢未刷数据后再用 {@code --force}：跳过等待，直接推进 epoch 与 owner。
+ * <p><b>M1 收敛</b>：四类 SQL 已抽到 {@link JdbcPlacementLeaseStore}（控制面服务与 CLI 共用），
+ * 本工具不再自己拼 SQL；默认强制要求 {@code --reason}，每次迁移写审计流水（含 operator/source=cli）。
+ * {@code --force} 保留为紧急回退入口（跳过 FLUSHED，直接推进 epoch 与 owner）；
+ * {@code --rollback} 在 FLUSHED 状态下把 owner 指回 {@code --target} 并 epoch+1。
  *
  * <h2>用法</h2>
  * <pre>{@code
@@ -41,7 +44,8 @@ import com.zyd.game.jdbc.Jdbc;
  *      -cp "ops-toolkit/target/classes;ops-toolkit/target/cp.txt;<驱动 jar>" \
  *      com.zyd.game.gameserver.ops.PlacementSwitchover \
  *      --credentials=C:/secure/resource-db.properties \
- *      --unit=70 --target=2 [--epoch=5] [--timeout-ms=60000] [--poll-ms=1000] [--dry-run] [--force]
+ *      --unit=70 --target=2 --reason="例行迁服" [--epoch=5] [--timeout-ms=60000] [--poll-ms=1000] \
+ *      [--operator=alice] [--audit-file=placement-audit.jsonl] [--dry-run] [--force] [--rollback]
  * }</pre>
  *
  * <p><b>凭据</b>：{@code --credentials} 缺省取 {@link OpsEnv#dbProperties()}；文件键
@@ -50,24 +54,6 @@ import com.zyd.game.jdbc.Jdbc;
  * <p><b>并发</b>：单次进程；数据库条件更新保证并发切主只有一个成功。
  */
 public final class PlacementSwitchover {
-
-    private static final String SELECT_LEASE =
-            "SELECT OwnerNodeId,OwnerEpoch,State FROM `game_unit_lease` WHERE ZoneUnitId=?";
-
-    private static final String MARK_DRAINING =
-            "UPDATE `game_unit_lease` SET State='DRAINING', UpdatedAtMs=?"
-                    + " WHERE ZoneUnitId=? AND OwnerEpoch=? AND State='ACTIVE'";
-
-    private static final String COMPLETE_HANDOFF =
-            // LeaseExpireAtMs=0 = 当前不续租；接入租约续期后改为 now + ttl。
-            "UPDATE `game_unit_lease` SET OwnerNodeId=?, OwnerEpoch=OwnerEpoch+1, State='ACTIVE',"
-                    + " LeaseExpireAtMs=0, UpdatedAtMs=?"
-                    + " WHERE ZoneUnitId=? AND OwnerEpoch=? AND State='FLUSHED'";
-
-    private static final String FORCE_HANDOFF =
-            "UPDATE `game_unit_lease` SET OwnerNodeId=?, OwnerEpoch=OwnerEpoch+1, State='ACTIVE',"
-                    + " LeaseExpireAtMs=0, UpdatedAtMs=?"
-                    + " WHERE ZoneUnitId=? AND OwnerEpoch=?";
 
     private PlacementSwitchover() {
     }
@@ -91,6 +77,9 @@ public final class PlacementSwitchover {
         } catch (IllegalArgumentException e) {
             System.err.println("参数/配置错误：" + e.getMessage());
             System.exit(2);
+        } catch (PlacementLeaseException e) {
+            System.err.println("切主失败：" + e.getMessage());
+            System.exit(3);
         } catch (IllegalStateException e) {
             System.err.println("切主失败：" + e.getMessage());
             System.exit(3);
@@ -116,19 +105,40 @@ public final class PlacementSwitchover {
             Class.forName(driver);
         }
         Jdbc jdbc = new Jdbc(new DriverManagerDataSource(url, user, password));
+        PlacementControlService service = new PlacementControlService(new JdbcPlacementLeaseStore(jdbc,
+                System::currentTimeMillis, new FilePlacementAuditLog(options.auditFile), "cli"));
 
-        Lease current = readLease(jdbc, options.unitId);
-        if (current == null) {
-            throw new IllegalArgumentException("game_unit_lease 里没有 ZoneUnitId=" + options.unitId
-                    + " 的行：先接入租约表（06-resource.schema.sql）并写入初始 ACTIVE 行");
+        UnitLease current;
+        try {
+            current = service.get(options.unitId);
+        } catch (PlacementLeaseException e) {
+            if (e.code() == PlacementLeaseException.Code.NOT_FOUND) {
+                throw new IllegalArgumentException("game_unit_lease 里没有 ZoneUnitId=" + options.unitId
+                        + " 的行：先接入租约表（06-resource.schema.sql）并由控制面导入静态归属");
+            }
+            throw e;
         }
-        long expectedEpoch = options.epoch > 0 ? options.epoch : current.ownerEpoch;
-        System.out.println("SWITCHOVER_CURRENT unit=" + options.unitId + " owner=" + current.ownerNodeId
-                + " epoch=" + current.ownerEpoch + " state=" + current.state
-                + " expectedEpoch=" + expectedEpoch + " target=" + options.targetNodeId);
-        if (current.ownerNodeId == options.targetNodeId && current.state.equals("ACTIVE")
-                && current.ownerEpoch == expectedEpoch + 1) {
-            System.out.println("SWITCHOVER_ALREADY_DONE：目标节点已经是 owner（epoch=" + current.ownerEpoch + "）");
+        long expectedEpoch = options.epoch >= 0 ? options.epoch : current.ownerEpoch();
+        System.out.println("SWITCHOVER_CURRENT unit=" + options.unitId + " owner=" + current.ownerNodeId()
+                + " epoch=" + current.ownerEpoch() + " state=" + current.state()
+                + " expectedEpoch=" + expectedEpoch + " target=" + options.targetNodeId
+                + " operator=" + options.operator);
+        if (current.ownerNodeId() == options.targetNodeId && current.state() == UnitLeaseState.ACTIVE
+                && current.ownerEpoch() == expectedEpoch + 1) {
+            System.out.println("SWITCHOVER_ALREADY_DONE：目标节点已经是 owner（epoch=" + current.ownerEpoch() + "）");
+            return;
+        }
+
+        if (options.rollback) {
+            if (options.dryRun) {
+                System.out.println("SWITCHOVER_DRY_RUN rollback：FLUSHED 状态下指回 owner="
+                        + options.targetNodeId + " epoch=" + (expectedEpoch + 1));
+                return;
+            }
+            service.rollback(options.unitId, options.targetNodeId, expectedEpoch,
+                    options.reason, options.operator);
+            System.out.println("SWITCHOVER_ROLLED_BACK unit=" + options.unitId + " owner="
+                    + options.targetNodeId + " epoch=" + (expectedEpoch + 1));
             return;
         }
 
@@ -138,52 +148,46 @@ public final class PlacementSwitchover {
                         + options.targetNodeId + " epoch=" + (expectedEpoch + 1));
                 return;
             }
-            int updated = jdbc.update(FORCE_HANDOFF, Integer.valueOf(options.targetNodeId),
-                    Long.valueOf(System.currentTimeMillis()), Integer.valueOf(options.unitId),
-                    Long.valueOf(expectedEpoch));
-            requireUpdated(updated, "强制切主", options.unitId, expectedEpoch, jdbc);
+            service.forceHandoff(options.unitId, options.targetNodeId, expectedEpoch,
+                    options.reason, options.operator, true);
             System.out.println("SWITCHOVER_FORCED owner=" + options.targetNodeId
                     + " epoch=" + (expectedEpoch + 1) + "（跳过了 FLUSHED；未刷数据可能丢失）");
             return;
         }
 
-        if (!current.state.equals("DRAINING") && !current.state.equals("FLUSHED")) {
+        if (current.state() != UnitLeaseState.DRAINING && current.state() != UnitLeaseState.FLUSHED) {
+            if (current.state() == UnitLeaseState.FENCED) {
+                throw new IllegalStateException("单元已 FENCED（旧主失权）：不能按正常切主完成；"
+                        + "确认数据后改用 --force");
+            }
             if (options.dryRun) {
                 System.out.println("SWITCHOVER_DRY_RUN 正常切主：ACTIVE → DRAINING → 等 FLUSHED → owner="
                         + options.targetNodeId + " epoch=" + (expectedEpoch + 1));
                 return;
             }
-            int updated = jdbc.update(MARK_DRAINING, Long.valueOf(System.currentTimeMillis()),
-                    Integer.valueOf(options.unitId), Long.valueOf(expectedEpoch));
-            if (updated == 0) {
-                Lease latest = readLease(jdbc, options.unitId);
-                throw new IllegalStateException("置 DRAINING 影响 0 行（期望 epoch=" + expectedEpoch
-                        + "）；当前=" + describe(latest) + "。有人先切了，或 epoch 写错");
-            }
+            service.beginDrain(options.unitId, expectedEpoch, options.reason, options.operator);
             System.out.println("SWITCHOVER_DRAINING unit=" + options.unitId + " epoch=" + expectedEpoch);
         } else if (options.dryRun) {
-            System.out.println("SWITCHOVER_DRY_RUN 当前已是 " + current.state + "：只等 FLUSHED 后切 owner="
+            System.out.println("SWITCHOVER_DRY_RUN 当前已是 " + current.state() + "：只等 FLUSHED 后切 owner="
                     + options.targetNodeId + " epoch=" + (expectedEpoch + 1));
             return;
         }
 
         long deadline = System.currentTimeMillis() + options.timeoutMs;
         while (true) {
-            Lease lease = readLease(jdbc, options.unitId);
-            if (lease == null) {
-                throw new IllegalStateException("轮询期间行消失了：unit=" + options.unitId);
-            }
-            if (lease.state.equals("FLUSHED")) {
-                System.out.println("SWITCHOVER_FLUSHED unit=" + options.unitId + " epoch=" + lease.ownerEpoch);
+            UnitLease lease = service.get(options.unitId);
+            if (lease.state() == UnitLeaseState.FLUSHED) {
+                System.out.println("SWITCHOVER_FLUSHED unit=" + options.unitId
+                        + " epoch=" + lease.ownerEpoch());
                 break;
             }
-            if (lease.state.equals("FENCED")) {
+            if (lease.state() == UnitLeaseState.FENCED) {
                 throw new IllegalStateException("单元已 FENCED（旧主失权）：不能按正常切主完成；"
                         + "确认数据后改用 --force");
             }
-            if (lease.ownerEpoch != expectedEpoch) {
+            if (lease.ownerEpoch() != expectedEpoch) {
                 throw new IllegalStateException("轮询期间 epoch 变了：expected=" + expectedEpoch
-                        + " actual=" + lease.ownerEpoch + "（有人先切了）");
+                        + " actual=" + lease.ownerEpoch() + "（有人先切了）");
             }
             if (System.currentTimeMillis() >= deadline) {
                 throw new IllegalStateException("等待 FLUSHED 超时（" + options.timeoutMs + "ms）："
@@ -192,41 +196,27 @@ public final class PlacementSwitchover {
             Thread.sleep(options.pollMs);
         }
 
-        int updated = jdbc.update(COMPLETE_HANDOFF, Integer.valueOf(options.targetNodeId),
-                Long.valueOf(System.currentTimeMillis()), Integer.valueOf(options.unitId),
-                Long.valueOf(expectedEpoch));
-        if (updated == 0) {
-            Lease latest = readLease(jdbc, options.unitId);
-            if (latest != null && latest.ownerNodeId == options.targetNodeId
-                    && latest.ownerEpoch == expectedEpoch + 1 && latest.state.equals("ACTIVE")) {
-                System.out.println("SWITCHOVER_ALREADY_DONE：目标节点已经是 owner（epoch=" + latest.ownerEpoch + "）");
+        try {
+            service.completeHandoff(options.unitId, options.targetNodeId, expectedEpoch,
+                    options.reason, options.operator);
+        } catch (PlacementLeaseException e) {
+            Optional<UnitLease> latest = Optional.empty();
+            try {
+                latest = Optional.of(service.get(options.unitId));
+            } catch (PlacementLeaseException ignored) {
+                // 保持原错误
+            }
+            if (latest.isPresent() && latest.get().ownerNodeId() == options.targetNodeId
+                    && latest.get().ownerEpoch() == expectedEpoch + 1
+                    && latest.get().state() == UnitLeaseState.ACTIVE) {
+                System.out.println("SWITCHOVER_ALREADY_DONE：目标节点已经是 owner（epoch="
+                        + latest.get().ownerEpoch() + "）");
                 return;
             }
-            throw new IllegalStateException("完成切主影响 0 行（期望 epoch=" + expectedEpoch
-                    + " state=FLUSHED）；当前=" + describe(latest));
+            throw e;
         }
         System.out.println("SWITCHOVER_DONE unit=" + options.unitId + " owner=" + options.targetNodeId
                 + " epoch=" + (expectedEpoch + 1) + "（新主会在 2 秒内看到 ACTIVE 并重载区服）");
-    }
-
-    private static void requireUpdated(int updated, String action, int unitId, long expectedEpoch, Jdbc jdbc) {
-        if (updated == 0) {
-            throw new IllegalStateException(action + "影响 0 行（期望 epoch=" + expectedEpoch
-                    + "）；当前=" + describe(readLease(jdbc, unitId)));
-        }
-    }
-
-    private static Lease readLease(Jdbc jdbc, int unitId) {
-        Optional<Lease> row = jdbc.queryOne(SELECT_LEASE,
-                resultSet -> new Lease(resultSet.getInt("OwnerNodeId"),
-                        resultSet.getLong("OwnerEpoch"), resultSet.getString("State")),
-                Integer.valueOf(unitId));
-        return row.orElse(null);
-    }
-
-    private static String describe(Lease lease) {
-        return lease == null ? "无行"
-                : "owner=" + lease.ownerNodeId + " epoch=" + lease.ownerEpoch + " state=" + lease.state;
     }
 
     private static Properties loadCredentials(Path file) {
@@ -253,17 +243,20 @@ public final class PlacementSwitchover {
     }
 
     private static void printUsage() {
-        System.err.println("用法：PlacementSwitchover [--credentials=<properties>] --unit=<id> --target=<nodeId>");
+        System.err.println("用法：PlacementSwitchover [--credentials=<properties>] --unit=<id> --target=<nodeId>"
+                + " --reason=<原因>");
         System.err.println("                        [--epoch=<expected>] [--timeout-ms=60000] [--poll-ms=1000]");
-        System.err.println("                        [--dry-run] [--force]");
-        System.err.println("  --unit       合服单元 id（game_unit_lease.ZoneUnitId）");
-        System.err.println("  --target     目标节点 id（nodeconfig.NodeId）");
-        System.err.println("  --epoch      期望代次；不写则读当前行");
-        System.err.println("  --force      跳过 DRAINING/FLUSHED 等待，直接推进 epoch 与 owner（可能丢未刷数据）");
-        System.err.println("  --dry-run    只打印计划，不写库");
-    }
-
-    private record Lease(int ownerNodeId, long ownerEpoch, String state) {
+        System.err.println("                        [--operator=<name>] [--audit-file=<jsonl>]");
+        System.err.println("                        [--dry-run] [--force] [--rollback]");
+        System.err.println("  --unit        合服单元 id（game_unit_lease.ZoneUnitId）");
+        System.err.println("  --target      目标节点 id（nodeconfig.NodeId）");
+        System.err.println("  --reason      操作原因（写审计；非 dry-run 必填）");
+        System.err.println("  --operator    操作者（默认当前系统用户；写审计）");
+        System.err.println("  --audit-file  审计流水文件（默认 placement-audit.jsonl）");
+        System.err.println("  --epoch       期望代次；不写则读当前行");
+        System.err.println("  --force       紧急回退：跳过 DRAINING/FLUSHED 等待，直接推进 epoch 与 owner");
+        System.err.println("  --rollback    FLUSHED 状态下把 owner 指回 --target（epoch+1）");
+        System.err.println("  --dry-run     只打印计划，不写库");
     }
 
     /** 参数（包内可见：用例只测解析，不连库）。 */
@@ -281,23 +274,36 @@ public final class PlacementSwitchover {
 
         final boolean force;
 
+        final boolean rollback;
+
         final boolean dryRun;
 
         final boolean help;
 
         final Path credentials;
 
+        final String reason;
+
+        final String operator;
+
+        final Path auditFile;
+
         private Options(int unitId, int targetNodeId, long epoch, long timeoutMs, long pollMs,
-                        boolean force, boolean dryRun, boolean help, Path credentials) {
+                        boolean force, boolean rollback, boolean dryRun, boolean help, Path credentials,
+                        String reason, String operator, Path auditFile) {
             this.unitId = unitId;
             this.targetNodeId = targetNodeId;
             this.epoch = epoch;
             this.timeoutMs = timeoutMs;
             this.pollMs = pollMs;
             this.force = force;
+            this.rollback = rollback;
             this.dryRun = dryRun;
             this.help = help;
             this.credentials = credentials;
+            this.reason = reason;
+            this.operator = operator;
+            this.auditFile = auditFile;
         }
 
         static Options parse(String[] args) {
@@ -307,14 +313,20 @@ public final class PlacementSwitchover {
             long timeout = 60_000L;
             long poll = 1_000L;
             boolean force = false;
+            boolean rollback = false;
             boolean dryRun = false;
             boolean help = false;
             Path credentials = null;
+            String reason = "";
+            String operator = System.getProperty("user.name", "unknown");
+            Path auditFile = Paths.get("placement-audit.jsonl");
             for (String arg : args) {
                 if ("--help".equals(arg) || "-h".equals(arg)) {
                     help = true;
                 } else if ("--force".equals(arg)) {
                     force = true;
+                } else if ("--rollback".equals(arg)) {
+                    rollback = true;
                 } else if ("--dry-run".equals(arg)) {
                     dryRun = true;
                 } else if (arg.startsWith("--unit=")) {
@@ -329,12 +341,22 @@ public final class PlacementSwitchover {
                     poll = parseLong(arg, "--poll-ms=", "轮询间隔");
                 } else if (arg.startsWith("--credentials=")) {
                     credentials = Paths.get(arg.substring("--credentials=".length()).trim());
+                } else if (arg.startsWith("--reason=")) {
+                    reason = arg.substring("--reason=".length()).trim();
+                } else if (arg.startsWith("--operator=")) {
+                    String value = arg.substring("--operator=".length()).trim();
+                    if (!value.isEmpty()) {
+                        operator = value;
+                    }
+                } else if (arg.startsWith("--audit-file=")) {
+                    auditFile = Paths.get(arg.substring("--audit-file=".length()).trim());
                 } else {
                     throw new IllegalArgumentException("未知参数：" + arg);
                 }
             }
             if (help) {
-                return new Options(-1, -1, -1, timeout, poll, force, dryRun, true, credentials);
+                return new Options(-1, -1, -1, timeout, poll, force, rollback, dryRun, true, credentials,
+                        reason, operator, auditFile);
             }
             if (unit <= 0) {
                 throw new IllegalArgumentException("--unit 必须为正");
@@ -348,7 +370,14 @@ public final class PlacementSwitchover {
             if (poll <= 0) {
                 throw new IllegalArgumentException("--poll-ms 必须为正");
             }
-            return new Options(unit, target, epoch, timeout, poll, force, dryRun, false, credentials);
+            if (!dryRun && reason.isEmpty()) {
+                throw new IllegalArgumentException("--reason 必填（写审计；dry-run 可不填）");
+            }
+            if (force && rollback) {
+                throw new IllegalArgumentException("--force 与 --rollback 不能同时使用");
+            }
+            return new Options(unit, target, epoch, timeout, poll, force, rollback, dryRun, false,
+                    credentials, reason, operator, auditFile);
         }
 
         private static int parseInt(String arg, String prefix, String what) {

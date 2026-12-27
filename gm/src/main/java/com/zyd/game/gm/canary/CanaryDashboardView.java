@@ -53,9 +53,41 @@ public record CanaryDashboardView(long generatedAtMs, int windowHours, String lo
     }
 
     /**
-     * 服务端 {@code release_group} 维度（M3）：未就绪时 {@code enabled=false} 且列表为空。
+     * 服务端 {@code release_group} 维度（M3 §4.2）：按进程组聚合的指标统计。
+     *
+     * <p>数据来自 Prometheus（{@code gm.canary.prometheus-url}），按抓取侧/进程侧
+     * {@code release_group} 标签聚合；未配置或拉取失败时 {@code enabled=false}、列表为空，
+     * 由 {@code error} 说明原因，不让整个看板 500。
      */
-    public record ServerReleaseSection(boolean enabled, List<Map<String, Object>> groups, String note) {
+    public record ServerReleaseSection(boolean enabled, String error,
+                                       List<ServerReleaseGroupStats> groups, String note) {
+
+        public static ServerReleaseSection unavailable(String error) {
+            return new ServerReleaseSection(false, error == null ? "" : error, List.of(), "");
+        }
+    }
+
+    /**
+     * 一个服务端 {@code release_group} 在统计窗口内的指标。
+     *
+     * @param releaseGroup          发布组名（无标签的序列归入 {@code unknown}）
+     * @param instancesTotal        该组 Prometheus target 总数
+     * @param instancesUp           该组当前可达 target 数（sum of up）
+     * @param activeSessions        当前活跃会话
+     * @param inboundFrames         窗口内入站帧（increase）
+     * @param requestsRejected      窗口内背压拒绝数
+     * @param rpcCalls              窗口内 RPC 调用数
+     * @param rpcFailures           窗口内 RPC 失败数
+     * @param configReloadFailures  窗口内配置刷新失败数
+     * @param rejectRate            背压拒绝率 = requestsRejected / inboundFrames
+     * @param rpcFailureRate        RPC 失败率 = rpcFailures / rpcCalls
+     * @param averageRequestSeconds 平均请求分发耗时（秒；没有直方图桶，不是 P99）
+     */
+    public record ServerReleaseGroupStats(String releaseGroup, long instancesTotal, long instancesUp,
+                                          long activeSessions, double inboundFrames, double requestsRejected,
+                                          double rpcCalls, double rpcFailures, double configReloadFailures,
+                                          double rejectRate, double rpcFailureRate,
+                                          double averageRequestSeconds) {
     }
 
     /**

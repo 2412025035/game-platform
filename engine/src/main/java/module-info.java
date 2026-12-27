@@ -77,7 +77,6 @@ module com.zyd.game.engine {
     */
     requires com.google.gson;
     requires java.management;
-    requires org.dom4j;
     requires org.yaml.snakeyaml;
 
     /*

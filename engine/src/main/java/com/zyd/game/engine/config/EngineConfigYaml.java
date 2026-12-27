@@ -341,14 +341,10 @@ public class EngineConfigYaml {
 
         public static class HandlerItem {
             private int type;
-            private String clazz;
             private int requestMsgInputType;
 
             public int getType() { return type; }
             public void setType(int type) { this.type = type; }
-
-            public String getClazz() { return clazz; }
-            public void setClazz(String clazz) { this.clazz = clazz; }
 
             public int getRequestMsgInputType() { return requestMsgInputType; }
             public void setRequestMsgInputType(int requestMsgInputType) { this.requestMsgInputType = requestMsgInputType; }

@@ -1,0 +1,15 @@
+# 合服单元归属控制面（M1）。
+# 默认只绑定回环地址：由内部网络/网关放行，不直接暴露公网。
+server:
+  port: ${CONTROL_PLANE_PORT:17100}
+  address: ${CONTROL_PLANE_BIND_ADDRESS:127.0.0.1}
+
+# 资源库连接（只读写 game_unit_lease 一行一单元；M1 零 DDL）。
+# db-url 必填；口令只从环境变量/仓库外配置读。
+controlplane:
+  db-url: ${CONTROL_PLANE_DB_URL:}
+  db-user: ${CONTROL_PLANE_DB_USER:}
+  db-password: ${CONTROL_PLANE_DB_PASSWORD:}
+  db-driver: ${CONTROL_PLANE_DB_DRIVER:}
+  # 归属迁移审计流水（JSONL 只追加）；与 ops-toolkit CLI 可指向同一文件。
+  audit-file: ${CONTROL_PLANE_AUDIT_FILE:placement-audit.jsonl}

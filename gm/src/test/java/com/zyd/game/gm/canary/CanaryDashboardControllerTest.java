@@ -53,9 +53,12 @@ class CanaryDashboardControllerTest {
         CanaryDashboardService.RiskGroupSource risk = hours -> new GmRiskService.GroupStats(
                 Map.of("canary-a", 3L), Map.of("canary-a", 1L), Map.of("canary-a", 1L), Map.of("canary-a", 4L));
         FakeRollbackClient rollback = new FakeRollbackClient(true);
+        ServerReleaseMetricsFetcher serverFetcher = hours -> new ServerReleaseMetricsFetcher.ServerReleaseSnapshot(
+                true, "", List.of(new CanaryDashboardView.ServerReleaseGroupStats("canary-a", 2, 2, 12,
+                100, 3, 200, 1, 0, 0.03, 0.005, 0.02)));
         CanaryDashboardService service = new CanaryDashboardService(
-                new CanaryDashboardProperties("", "", tempDir.toString(), 500),
-                risk, store, () -> loginSnapshot, rollback, CLOCK);
+                new CanaryDashboardProperties("", "", tempDir.toString(), 500, "http://prom:9090"),
+                risk, store, () -> loginSnapshot, rollback, serverFetcher, CLOCK);
         CanaryDashboardController controller = new CanaryDashboardController(service);
 
         CanaryDashboardView view = controller.dashboard(24);
@@ -76,8 +79,18 @@ class CanaryDashboardControllerTest {
         assertEquals("default", view.assetMatrix().defaultGroup());
         assertEquals("b-ddz-1", view.assetMatrix().apps().get("doudizhu").get("default").buildId());
         assertEquals("b-ddz-2", view.assetMatrix().apps().get("doudizhu").get("canary-a").buildId());
-        assertFalse(view.serverReleaseGroups().enabled());
-        assertTrue(view.serverReleaseGroups().groups().isEmpty());
+        assertTrue(view.serverReleaseGroups().enabled());
+        assertEquals(1, view.serverReleaseGroups().groups().size());
+        assertTrue(view.serverReleaseGroups().error().isEmpty());
+        CanaryDashboardView.ServerReleaseGroupStats serverStats = view.serverReleaseGroups().groups().get(0);
+        assertEquals("canary-a", serverStats.releaseGroup());
+        assertEquals(2L, serverStats.instancesTotal());
+        assertEquals(2L, serverStats.instancesUp());
+        assertEquals(12L, serverStats.activeSessions());
+        assertEquals(100.0, serverStats.inboundFrames(), 1e-9);
+        assertEquals(0.03, serverStats.rejectRate(), 1e-9);
+        assertEquals(0.005, serverStats.rpcFailureRate(), 1e-9);
+        assertFalse(view.serverReleaseGroups().note().isBlank());
         assertEquals(3, view.rollbackActions().size());
         assertTrue(view.rollbackActions().stream().anyMatch(a -> a.dimension().equals("login") && a.executable()));
         assertTrue(view.rollbackActions().stream().anyMatch(a -> a.dimension().equals("asset") && a.executable()));
@@ -87,12 +100,12 @@ class CanaryDashboardControllerTest {
     @Test
     void dashboardDegradesWhenSourcesUnavailable() {
         CanaryDashboardService service = new CanaryDashboardService(
-                new CanaryDashboardProperties("", "", "", 500),
+                new CanaryDashboardProperties("", "", "", 500, ""),
                 null, null,
                 () -> {
                     throw new IllegalStateException("loginserver down");
                 },
-                new FakeRollbackClient(false), CLOCK);
+                new FakeRollbackClient(false), null, CLOCK);
         CanaryDashboardController controller = new CanaryDashboardController(service);
 
         CanaryDashboardView view = controller.dashboard(24);
@@ -107,8 +120,27 @@ class CanaryDashboardControllerTest {
         assertFalse(view.assetMatrix().error().isBlank());
         assertTrue(view.assetMatrix().apps().isEmpty());
         assertFalse(view.serverReleaseGroups().enabled());
+        assertTrue(view.serverReleaseGroups().groups().isEmpty());
+        assertFalse(view.serverReleaseGroups().error().isBlank());
         assertFalse(view.rollbackActions().isEmpty());
         assertTrue(view.rollbackActions().stream().noneMatch(CanaryDashboardView.RollbackActionView::executable));
+    }
+
+    @Test
+    void dashboardDegradesWhenServerMetricsFetcherThrows() {
+        ServerReleaseMetricsFetcher throwing = hours -> {
+            throw new IllegalStateException("prometheus timeout");
+        };
+        CanaryDashboardService service = new CanaryDashboardService(
+                new CanaryDashboardProperties("", "", "", 500, "http://prom:9090"), null, null,
+                () -> LoginMetricsFetcher.LoginMetricsSnapshot.empty(""), new FakeRollbackClient(false),
+                throwing, CLOCK);
+        CanaryDashboardView view = new CanaryDashboardController(service).dashboard(24);
+
+        assertFalse(view.serverReleaseGroups().enabled());
+        assertTrue(view.serverReleaseGroups().groups().isEmpty());
+        assertTrue(view.serverReleaseGroups().error().contains("IllegalStateException"));
+        assertEquals(3, view.rollbackActions().size());
     }
 
     @Test
@@ -151,8 +183,8 @@ class CanaryDashboardControllerTest {
         writeManifest("doudizhu", "default", "b-ddz-1");
         writeManifest("doudizhu", "canary-a", "b-ddz-2");
         CanaryDashboardService service = new CanaryDashboardService(
-                new CanaryDashboardProperties("", "", "", 500), null, store,
-                () -> LoginMetricsFetcher.LoginMetricsSnapshot.empty(""), new FakeRollbackClient(false), CLOCK);
+                new CanaryDashboardProperties("", "", "", 500, ""), null, store,
+                () -> LoginMetricsFetcher.LoginMetricsSnapshot.empty(""), new FakeRollbackClient(false), null, CLOCK);
         CanaryDashboardController controller = new CanaryDashboardController(service);
 
         assertThrows(ResponseStatusException.class,
@@ -178,8 +210,8 @@ class CanaryDashboardControllerTest {
 
         // 资源发布未启用：明确 503 而不是静默成功
         CanaryDashboardService disabled = new CanaryDashboardService(
-                new CanaryDashboardProperties("", "", tempDir.toString(), 500), null, null,
-                () -> LoginMetricsFetcher.LoginMetricsSnapshot.empty(""), new FakeRollbackClient(false), CLOCK);
+                new CanaryDashboardProperties("", "", tempDir.toString(), 500, ""), null, null,
+                () -> LoginMetricsFetcher.LoginMetricsSnapshot.empty(""), new FakeRollbackClient(false), null, CLOCK);
         ResponseStatusException error = assertThrows(ResponseStatusException.class,
                 () -> new CanaryDashboardController(disabled).rollbackAsset(
                         new CanaryDashboardController.RollbackAssetRequest("doudizhu", "default", "canary-a",
@@ -191,8 +223,8 @@ class CanaryDashboardControllerTest {
     void rollbackLoginWritesAuditBeforeAndAfterCallingLoginServer() throws Exception {
         FakeRollbackClient client = new FakeRollbackClient(true);
         CanaryDashboardService service = new CanaryDashboardService(
-                new CanaryDashboardProperties("", "", tempDir.toString(), 500), null, null,
-                () -> LoginMetricsFetcher.LoginMetricsSnapshot.empty(""), client, CLOCK);
+                new CanaryDashboardProperties("", "", tempDir.toString(), 500, ""), null, null,
+                () -> LoginMetricsFetcher.LoginMetricsSnapshot.empty(""), client, null, CLOCK);
         CanaryDashboardController controller = new CanaryDashboardController(service);
 
         CanaryDashboardService.LoginRollbackResult result = controller.rollbackLogin(
@@ -219,8 +251,8 @@ class CanaryDashboardControllerTest {
         // 回滚地址未配置：不调用、写 NOT_CONFIGURED 审计、返回 503
         FakeRollbackClient unconfigured = new FakeRollbackClient(false);
         CanaryDashboardService noUrl = new CanaryDashboardService(
-                new CanaryDashboardProperties("", "", tempDir.toString(), 500), null, null,
-                () -> LoginMetricsFetcher.LoginMetricsSnapshot.empty(""), unconfigured, CLOCK);
+                new CanaryDashboardProperties("", "", tempDir.toString(), 500, ""), null, null,
+                () -> LoginMetricsFetcher.LoginMetricsSnapshot.empty(""), unconfigured, null, CLOCK);
         ResponseStatusException notConfigured = assertThrows(ResponseStatusException.class,
                 () -> new CanaryDashboardController(noUrl).rollbackLogin(
                         new CanaryDashboardController.RollbackLoginRequest(null, "回滚"), operator()));
@@ -233,8 +265,8 @@ class CanaryDashboardControllerTest {
         FakeRollbackClient failing = new FakeRollbackClient(true);
         failing.fail = true;
         CanaryDashboardService failingService = new CanaryDashboardService(
-                new CanaryDashboardProperties("", "", tempDir.toString(), 500), null, null,
-                () -> LoginMetricsFetcher.LoginMetricsSnapshot.empty(""), failing, CLOCK);
+                new CanaryDashboardProperties("", "", tempDir.toString(), 500, ""), null, null,
+                () -> LoginMetricsFetcher.LoginMetricsSnapshot.empty(""), failing, null, CLOCK);
         ResponseStatusException failed = assertThrows(ResponseStatusException.class,
                 () -> new CanaryDashboardController(failingService).rollbackLogin(
                         new CanaryDashboardController.RollbackLoginRequest(null, "回滚失败用例"), operator()));
@@ -246,8 +278,8 @@ class CanaryDashboardControllerTest {
         // 没有可写审计目录：直接拒绝，不执行切换
         FakeRollbackClient shouldNotRun = new FakeRollbackClient(true);
         CanaryDashboardService noJournal = new CanaryDashboardService(
-                new CanaryDashboardProperties("", "", "", 500), null, null,
-                () -> LoginMetricsFetcher.LoginMetricsSnapshot.empty(""), shouldNotRun, CLOCK);
+                new CanaryDashboardProperties("", "", "", 500, ""), null, null,
+                () -> LoginMetricsFetcher.LoginMetricsSnapshot.empty(""), shouldNotRun, null, CLOCK);
         ResponseStatusException noRoot = assertThrows(ResponseStatusException.class,
                 () -> new CanaryDashboardController(noJournal).rollbackLogin(
                         new CanaryDashboardController.RollbackLoginRequest(null, "回滚"), operator()));

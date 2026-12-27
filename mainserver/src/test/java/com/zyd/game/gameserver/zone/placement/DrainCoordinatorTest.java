@@ -68,6 +68,8 @@ public class DrainCoordinatorTest {
         /** 关键动作的<b>发生顺序</b>：用来断言「交接只在刷库 + 上报之后」。 */
         private final List<String> sequence = new ArrayList<>();
 
+        private final List<Integer> flushedUnitIds = new ArrayList<>();
+
         private final List<Integer> handedOver = new ArrayList<>();
 
         /** 本地自裁的记录：{@code unitId:owner:epoch}。 */
@@ -83,9 +85,10 @@ public class DrainCoordinatorTest {
 
         private Fixture(long timeoutMs) {
             DrainCoordinator.UnitViews unitViews = unitId -> views.get(Integer.valueOf(unitId));
-            DrainCoordinator.FlushAction flush = () -> {
+            DrainCoordinator.FlushAction flush = unitId -> {
                 flushCalls.incrementAndGet();
-                sequence.add("flush");
+                flushedUnitIds.add(Integer.valueOf(unitId));
+                sequence.add("flush:" + unitId);
                 if (flushFailure != null) {
                     throw flushFailure;
                 }
@@ -145,11 +148,31 @@ public class DrainCoordinatorTest {
 
         fixture.coordinator.tick(snapshot(unit(70, LOCAL, 5, PlacementState.DRAINING)), T0 + 1);
         assertEquals("人走完后刷一次库", 1, fixture.flushCalls.get());
+        assertEquals("刷库必须带目标单元 id（按单元排空）", List.of(70), fixture.flushedUnitIds);
         assertEquals(List.of("70:5"), fixture.flushed);
         assertEquals(DrainCoordinator.Phase.FLUSHED, fixture.coordinator.phases().get(70));
         assertEquals(Long.valueOf(1L), fixture.stats.snapshot().get("drainStarted"));
         assertEquals(Long.valueOf(1L), fixture.stats.snapshot().get("drainFlushed"));
         assertEquals(Long.valueOf(3L), fixture.stats.snapshot().get("evictedUsers"));
+    }
+
+    @Test
+    public void flushIsScopedToDrainingUnitsOnly() {
+        Fixture fixture = new Fixture(10_000L).view(70, 0, true).view(71, 0, true).view(85, 0, true);
+
+        PlacementSnapshot snapshot = snapshot(
+                unit(70, LOCAL, 5, PlacementState.DRAINING),
+                unit(71, LOCAL, 6, PlacementState.DRAINING),
+                unit(85, LOCAL, 1, PlacementState.ACTIVE));
+        fixture.coordinator.tick(snapshot, T0);
+        // 首 tick 只踢人/建状态；在线为 0 时下一 tick 才刷库并上报。
+        fixture.coordinator.tick(snapshot, T0 + 1);
+
+        assertEquals("只刷正在排空的单元，且每个排空单元拿到自己的 unitId",
+                List.of(70, 71), fixture.flushedUnitIds);
+        assertEquals(List.of("70:5", "71:6"), fixture.flushed);
+        assertTrue("刷库必须在 markFlushed 之前",
+                fixture.sequence.indexOf("flush:70") < fixture.sequence.indexOf("markFlushed"));
     }
 
     @Test
@@ -242,7 +265,7 @@ public class DrainCoordinatorTest {
         fixture.coordinator.tick(snapshot(unit(70, LOCAL, 5, PlacementState.DRAINING)), T0 + 1);
         assertEquals("刷库并上报 FLUSHED 之后必须交接一次", List.of(Integer.valueOf(70)), fixture.handedOver);
         assertEquals("顺序铁律：flush → markFlushed → handover → localFence",
-                List.of("flush", "markFlushed", "handover", "localFence"), fixture.sequence);
+                List.of("flush:70", "markFlushed", "handover", "localFence"), fixture.sequence);
         assertEquals("交接后立刻本地自裁（不等快照刷新）", List.of("70:1:5"), fixture.locallyFenced);
     }
 

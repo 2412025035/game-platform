@@ -54,6 +54,14 @@ public class PlacementRuntimeTest {
         return new PlacementSnapshot(1L, loadedAt, "test", map);
     }
 
+    private static PlacementSnapshot dynamicSnapshot(long loadedAt, UnitPlacement... units) {
+        Map<Integer, UnitPlacement> map = new java.util.LinkedHashMap<>();
+        for (UnitPlacement unit : units) {
+            map.put(Integer.valueOf(unit.unitId()), unit);
+        }
+        return new PlacementSnapshot(1L, loadedAt, "resource-lease", true, map);
+    }
+
     private static class FakeSource implements PlacementSource {
 
         private final AtomicReference<PlacementSnapshot> next = new AtomicReference<>();
@@ -163,6 +171,30 @@ public class PlacementRuntimeTest {
         assertEquals("已失权：拒绝", PlacementDecision.NOT_OWNER, runtime.decisionOf(74));
         assertEquals("没有结论：按接入前行为放行", PlacementDecision.UNKNOWN, runtime.decisionOf(75));
         assertEquals("没有该单元：按接入前行为放行", PlacementDecision.UNKNOWN, runtime.decisionOf(999));
+    }
+
+    @Test
+    public void dynamicModeMissingOrUnknownFailsClosed() {
+        FakeSource source = new FakeSource();
+        source.next.set(dynamicSnapshot(T0,
+                unit(70, 1, PlacementState.ACTIVE),
+                unit(75, 0, PlacementState.UNKNOWN),
+                unit(76, 2, PlacementState.ACTIVE)));
+        runtime = new PlacementRuntime(source, 60_000L, 1, () -> T0, (line, abnormal) -> { });
+        runtime.refreshNow();
+
+        assertEquals("动态模式：本机 ACTIVE 仍放行", PlacementDecision.ALLOW, runtime.decisionOf(70));
+        assertEquals("动态模式下缺失归属必须 fail-closed，不能按 UNKNOWN 放行",
+                PlacementDecision.NOT_OWNER, runtime.decisionOf(999));
+        assertEquals("动态模式下 UNKNOWN 行必须 fail-closed",
+                PlacementDecision.NOT_OWNER, runtime.decisionOf(75));
+        assertEquals("动态模式下但不是本机 owner 同样拒绝",
+                PlacementDecision.NOT_OWNER, runtime.decisionOf(76));
+        PlacementRuntime unknownNode = new PlacementRuntime(source, 60_000L, 0, () -> T0,
+                (line, abnormal) -> { });
+        unknownNode.refreshNow();
+        assertEquals("动态模式 + 未知本机节点（localNodeId=0）也拒绝",
+                PlacementDecision.NOT_OWNER, unknownNode.decisionOf(70));
     }
 
     @Test

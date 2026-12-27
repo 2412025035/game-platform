@@ -52,6 +52,25 @@ public class AppendOnlyJournalTest {
     }
 
     @Test
+    public void flushWhereWritesOnlyMatchingRowsAndKeepsOthersForNextFlush() {
+        FakeSink sink = new FakeSink();
+        AppendOnlyJournal<Row> journal = new AppendOnlyJournal<>(TABLE, sink, CODEC, 10, 2, null);
+        for (int i = 1; i <= 5; i++) {
+            journal.append(new Row(i, "r" + i));
+        }
+
+        FlushTarget.FlushOutcome outcome = journal.flushWhere(row -> row.id() % 2 == 0);
+
+        assertEquals("只刷属于目标单元的行", 2, outcome.written());
+        assertEquals(List.of(2L, 4L), ids(sink.written));
+        assertEquals("不匹配的行留在队列里等下一轮", 3, journal.pendingCount());
+
+        journal.flush();
+        assertEquals(Set.of(1L, 2L, 3L, 4L, 5L), new HashSet<>(ids(sink.written)));
+        assertEquals(0, journal.pendingCount());
+    }
+
+    @Test
     public void failureKeepsRowsAndRetriesFirst() {
         FakeSink sink = new FakeSink();
         AppendOnlyJournal<Row> journal = new AppendOnlyJournal<>(TABLE, sink, CODEC, 10, 2, null);

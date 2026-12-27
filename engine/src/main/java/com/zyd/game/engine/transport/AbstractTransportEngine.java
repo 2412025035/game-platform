@@ -442,6 +442,12 @@ public abstract class AbstractTransportEngine extends Command {
         TransportEventLoopGroups groups = this.eventLoopGroups;
         this.eventLoopGroups = null;
         if (groups != null) {
+            // P1-1：在每个 EventLoop 线程上 end() 本线程的 Inflater/Deflater native 资源，
+            // 否则共享 EventLoop 长期存活时 native 内存不回落。
+            for (io.netty.util.concurrent.EventExecutor loop : groups.worker()) {
+                loop.execute(CompressedEnvelope::releaseThreadLocal);
+                loop.execute(ResponseFrameCompressor::releaseThreadLocal);
+            }
             groups.release();
         }
         EngineLogger.shutdownLog.debug("<{}> engine shutdown completed! ", logTag);

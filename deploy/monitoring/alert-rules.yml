@@ -184,3 +184,50 @@ groups:
         annotations:
           summary: "平均 GC 停顿 > 200ms"
           description: "停顿长会直接抬高请求耗时。看堆使用率与分配速率，必要时调整堆或 GC 参数。"
+
+  # M3 §4.2：按 release_group 的对比告警。release_group 来自抓取侧标签
+  # （targets/game-server.yml）或主服 -Dcom.zyd.game.metrics.releaseGroup；
+  # 未配置时该标签为空串，规则仍可工作但无法区分组，部署时务必给每个进程组打上。
+  - name: game-server-release-group
+    rules:
+      - alert: GameReleaseGroupAllDown
+        expr: min by (release_group) (up{job="game-server"}) == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "发布组 {{ $labels.release_group }} 全部主服抓不到（up=0）"
+          description: "该 release_group 的所有 target 持续 2 分钟不可达。先看是进程组整体挂了、metrics 端口未启用还是网络问题；灰度期间按 M3 熔断处理：停止扩量并考虑回滚。"
+
+      - alert: GameReleaseGroupRequestRejectedHigh
+        expr: |
+          sum by (release_group) (rate(game_engine_requests_rejected_total{job="game-server"}[5m]))
+            / clamp_min(sum by (release_group) (rate(game_engine_inbound_frames_total{job="game-server"}[5m])), 1e-9)
+            > 0.05
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "发布组 {{ $labels.release_group }} 背压拒绝比例 > 5%"
+          description: "持续 10 分钟。对比旧组的同一比例：仅新组升高说明新版本处理变慢或邮箱额度不匹配，按 M3 停止扩量并人工确认是否回滚。"
+
+      - alert: GameReleaseGroupRpcFailureHigh
+        expr: |
+          sum by (release_group) (rate(game_rpc_call_failures_total{job="game-server"}[5m]))
+            / clamp_min(sum by (release_group) (rate(game_rpc_calls_total{job="game-server"}[5m])), 1e-9)
+            > 0.05
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "发布组 {{ $labels.release_group }} RPC 失败比例 > 5%"
+          description: "按 status 拆开看是超时、NOT_OWNER 还是业务失败；若仅新组升高，停止扩量并核对路由快照/ownerEpoch。"
+
+      - alert: GameReleaseGroupConfigReloadFailed
+        expr: increase(game_config_reload_failures_total{job="game-server"}[10m]) > 0
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "发布组 {{ $labels.release_group }} 有配置刷新失败（{{ $value }} 次/10 分钟）"
+          description: "配置刷新失败会让新组跑着旧配置。结合 game_config_reload_rounds_total{cache} 看是哪个缓存；灰度期间先停止扩量再排查。"

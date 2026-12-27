@@ -40,10 +40,10 @@ final class SessionIdlePolicy {
      */
     private static final int MAX_IDLE_EVENT_BURST = 100;
 
-    private final long validateTimeoutNS;
-    private final long idleStartTimeNS;
-    private final long idleEventPeriodNS;
-    private final long idleKickOutNS;
+    private long validateTimeoutNS;
+    private long idleStartTimeNS;
+    private long idleEventPeriodNS;
+    private long idleKickOutNS;
 
     private SessionIdlePolicy(long validateTimeoutNS, long idleStartTimeNS, long idleEventPeriodNS, long idleKickOutNS) {
         this.validateTimeoutNS = validateTimeoutNS;
@@ -85,6 +85,14 @@ final class SessionIdlePolicy {
                 TimeUnit.SECONDS.toNanos(runtime.getConfig().getSessionIdleStartTimeS()),
                 TimeUnit.MILLISECONDS.toNanos(runtime.getConfig().getSessionIdleEventPeriodMS()),
                 TimeUnit.SECONDS.toNanos(runtime.getConfig().getSessionIdleKickoutTimeS()));
+    }
+
+    /** 用当前配置刷新阈值（P1-3：热更新语义保留，但不每轮新建策略对象）。 */
+    void updateFromConfig(SessionRuntimeView runtime, long validateTimeoutMS) {
+        this.validateTimeoutNS = TimeUnit.MILLISECONDS.toNanos(validateTimeoutMS);
+        this.idleStartTimeNS = TimeUnit.SECONDS.toNanos(runtime.getConfig().getSessionIdleStartTimeS());
+        this.idleEventPeriodNS = TimeUnit.MILLISECONDS.toNanos(runtime.getConfig().getSessionIdleEventPeriodMS());
+        this.idleKickOutNS = TimeUnit.SECONDS.toNanos(runtime.getConfig().getSessionIdleKickoutTimeS());
     }
 
     /**

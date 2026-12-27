@@ -42,12 +42,16 @@ public class LoginPlacementGateTest {
     }
 
     private void install(UnitPlacement... units) {
+        install(false, units);
+    }
+
+    private void install(boolean dynamicMode, UnitPlacement... units) {
         Map<Integer, UnitPlacement> map = new LinkedHashMap<>();
         for (UnitPlacement unit : units) {
             map.put(Integer.valueOf(unit.unitId()), unit);
         }
         AtomicReference<PlacementSnapshot> next =
-                new AtomicReference<>(new PlacementSnapshot(1L, T0, "test", map));
+                new AtomicReference<>(new PlacementSnapshot(1L, T0, "test", dynamicMode, map));
         PlacementSource source = new PlacementSource() {
             @Override
             public PlacementSnapshot load() {
@@ -102,10 +106,19 @@ public class LoginPlacementGateTest {
     }
 
     @Test
-    public void missingUnitIsAllowed() {
+    public void missingUnitIsAllowedInStaticMode() {
         install(unit(70, 1, PlacementState.ACTIVE));
 
         assertEquals("没有该单元的归属记录：P0 静态口径下这是常态，必须放行",
                 LoginPlacementGate.Decision.ALLOW, LoginPlacementGate.check(999));
+    }
+
+    @Test
+    public void missingUnitIsRejectedInDynamicMode() {
+        install(true, unit(70, 1, PlacementState.ACTIVE));
+
+        assertEquals("动态模式下没有该单元的归属记录：必须 fail-closed（不能按 UNKNOWN 放行）",
+                LoginPlacementGate.Decision.NOT_OWNER, LoginPlacementGate.check(999));
+        assertEquals(Long.valueOf(1L), runtime.stats().snapshot().get("deniedNotOwner"));
     }
 }

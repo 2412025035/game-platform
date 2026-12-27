@@ -105,15 +105,13 @@ class SessionScheduler extends Command {
             return ses.schedule(task, command.initialDelay, command.unit);
 		case WithFixedDelay:
             return ses.scheduleWithFixedDelay(task, command.initialDelay, command.period, command.unit);
-		case AtFixedRate:
-            return ses.scheduleAtFixedRate(task, command.initialDelay, command.period, command.unit);
 		default:
 			throw new UnsupportedOperationException("unsupported type:" + command.type);
 		}
 	}
 
 	public enum SessionScheduleType {
-		Once, WithFixedDelay, AtFixedRate,
+		Once, WithFixedDelay,
 	}
 
 	public static class SessionScheduleCommand implements Runnable {

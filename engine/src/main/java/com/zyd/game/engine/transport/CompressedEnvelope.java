@@ -34,10 +34,12 @@ import com.zyd.game.engine.api.message.MessageTypes;
  * <b>拒绝的后果是"丢帧 + 计数器 + WARN"，不是关会话</b>：压缩帧格式错说明对端实现有问题，
  * 关会话会把"客户端一个小 bug"放大成"玩家掉线"。需要严格模式时由端点配置决定（S3）。
  *
- * <p>
- * 并发约定：无状态静态方法；{@link Inflater} <b>每次新建</b>（不复用、不共享），
- * 因此可以从任意 IO 线程并发调用。不做"每线程缓存 Inflater"是因为入站路径上它只在压缩帧出现，
- * 而缓存要自己管 `end()` 与脏状态，收益（一次对象分配）抵不上出错概率。
+ * <h2>并发与 native 生命周期（P1-1，2026-12-26）</h2>
+ * {@link Inflater} 是 native 对象，按 IO 线程缓存在 {@link ThreadLocal} 里并用 {@code reset()}
+ * 复用；线程数与 EventLoop 数绑定、长期存活且不增长。引擎停机时由
+ * {@link AbstractTransportEngine#_rollbackOnce()} 调用 {@link #releaseThreadLocal()} 对每个
+ * EventLoop 线程执行 {@code end()}（通过 {@code eventLoop.execute(...)} 在线程自身上清理），
+ * 避免 native 内存滞留。工作数组同样按线程复用、按需扩容。
  */
 final class CompressedEnvelope {
 
@@ -52,7 +54,24 @@ final class CompressedEnvelope {
      */
     static final int DEFAULT_MAX_PLAIN_BYTES = 1024 * 1024;
 
+    /** IO 线程私有的解压器与工作数组。 */
+    private static final ThreadLocal<Inflater> INFLATER = ThreadLocal.withInitial(Inflater::new);
+    private static final ThreadLocal<byte[]> SCRATCH = ThreadLocal.withInitial(() -> new byte[4096]);
+    private static final ThreadLocal<byte[]> OUTPUT = ThreadLocal.withInitial(() -> new byte[4096]);
+
     private CompressedEnvelope() {
+    }
+
+    /**
+     * 停机时清理当前 IO 线程持有的 native {@link Inflater}（不清理 ThreadLocalMap 本身，
+     * 避免共享 EventLoop 被别的引擎关闭时误伤；end 后若还有调用会重新创建）。
+     */
+    static void releaseThreadLocal() {
+        Inflater inflater = INFLATER.get();
+        inflater.end();
+        INFLATER.remove();
+        SCRATCH.remove();
+        OUTPUT.remove();
     }
 
     /** 解包结果：内层类型 + 已解压的消息体（<b>堆</b>缓冲，见 {@link MyByteBuffer#array()} 的前置条件）。 */
@@ -137,22 +156,23 @@ final class CompressedEnvelope {
      * @return 解出的明文；{@code null} = 截断 / 损坏 / 与声明长度不符
      */
     private static byte[] inflate(byte[] compressed, int declared) {
-        Inflater inflater = new Inflater();
+        Inflater inflater = INFLATER.get();
+        byte[] out = declared <= OUTPUT.get().length ? OUTPUT.get() : growOutput(declared);
         try {
+            inflater.reset();
             inflater.setInput(compressed);
             if (declared == 0) {
                 // 空明文也是合法的（例如只有头部的握手帧）：解出 0 字节且流已结束才算对。
-                byte[] probe = new byte[1];
-                return inflater.inflate(probe) == 0 && inflater.finished() ? new byte[0] : null;
+                byte[] probe = SCRATCH.get();
+                return inflater.inflate(probe, 0, 1) == 0 && inflater.finished() ? EMPTY : null;
             }
-            byte[] out = new byte[declared];
             int off = 0;
             while (true) {
                 int n = inflater.inflate(out, off, declared - off);
                 off += n;
                 if (inflater.finished()) {
                     // 解完了：必须正好装满声明长度，多了少了都说明"声明不诚实"
-                    return off == declared ? out : null;
+                    return off == declared ? java.util.Arrays.copyOf(out, declared) : null;
                 }
                 if (n == 0) {
                     // 没有进展却还没结束：输入被截断，或需要字典（本工程不使用预设字典）
@@ -166,7 +186,16 @@ final class CompressedEnvelope {
         } catch (DataFormatException e) {
             return null;
         } finally {
-            inflater.end();
+            // 必须清空输入引用，否则 ThreadLocal 会钉住上一帧的 compressed 数组直到下一次 resize。
+            inflater.reset();
         }
+    }
+
+    private static final byte[] EMPTY = new byte[0];
+
+    private static byte[] growOutput(int declared) {
+        byte[] out = new byte[Math.max(declared, OUTPUT.get().length * 2)];
+        OUTPUT.set(out);
+        return out;
     }
 }

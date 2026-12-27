@@ -48,9 +48,12 @@ public final class DrainCoordinator {
         UnitView viewOf(int unitId);
     }
 
-    /** 刷库动作：失败要抛（调用方据此保持 {@code FAILED}，不上报 FLUSHED）。 */
+    /**
+     * 按单元刷库动作：只刷 {@code unitId} 的待落库内容，失败要抛
+     * （调用方据此保持 {@code FAILED}，不上报 FLUSHED）。
+     */
     public interface FlushAction {
-        void flush() throws Exception;
+        void flush(int unitId) throws Exception;
     }
 
     /**
@@ -274,9 +277,9 @@ public final class DrainCoordinator {
             view.evictAll(config.prompt());
             return;
         }
-        // 人已走完：刷库 + 上报。flush 是全局的（当前没有按单元刷的接口），重复调用是幂等的。
+        // 人已走完：只刷该单元 + 上报（M1 按单元排空；不得为其他单元触发全服刷库）。
         try {
-            flush.flush();
+            flush.flush(unitId);
         } catch (Exception e) {
             state.phase = Phase.FAILED;
             stats.markDrainFailed();

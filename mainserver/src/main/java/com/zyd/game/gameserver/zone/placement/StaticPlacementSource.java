@@ -64,6 +64,6 @@ public final class StaticPlacementSource implements PlacementSource {
                     : new UnitPlacement(unitId, nodeId, 1, PlacementState.ACTIVE, Long.MAX_VALUE);
             units.put(Integer.valueOf(unitId), placement);
         }
-        return new PlacementSnapshot(0L, now, name(), units);
+        return new PlacementSnapshot(0L, now, name(), false, units);
     }
 }

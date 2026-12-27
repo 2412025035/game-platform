@@ -20,6 +20,7 @@ public class MetricsConfigTest {
     public void clearProperties() {
         System.clearProperty(MetricsConfig.PORT_PROPERTY);
         System.clearProperty(MetricsConfig.BIND_ADDRESS_PROPERTY);
+        System.clearProperty(MetricsConfig.RELEASE_GROUP_PROPERTY);
     }
 
     @Test
@@ -81,8 +82,41 @@ public class MetricsConfigTest {
     public void xmlKeyNamesArePartOfDeploymentContract() {
         assertEquals("MetricsPort", MetricsConfig.XML_KEY_PORT);
         assertEquals("MetricsBindAddress", MetricsConfig.XML_KEY_BIND_ADDRESS);
+        assertEquals("MetricsReleaseGroup", MetricsConfig.XML_KEY_RELEASE_GROUP);
         assertEquals("com.zyd.game.metrics.port", MetricsConfig.PORT_PROPERTY);
         assertEquals("com.zyd.game.metrics.bindAddress", MetricsConfig.BIND_ADDRESS_PROPERTY);
+        assertEquals("com.zyd.game.metrics.releaseGroup", MetricsConfig.RELEASE_GROUP_PROPERTY);
+    }
+
+    @Test
+    public void releaseGroupDefaultsToEmptyWhenNotConfigured() {
+        System.setProperty(MetricsConfig.PORT_PROPERTY, "9100");
+        MetricsConfig config = MetricsConfig.fromSettings().orElseThrow(AssertionError::new);
+        assertEquals("", config.releaseGroup());
+    }
+
+    @Test
+    public void releaseGroupSystemPropertyIsTrimmedAndValidated() {
+        System.setProperty(MetricsConfig.PORT_PROPERTY, "9100");
+        System.setProperty(MetricsConfig.RELEASE_GROUP_PROPERTY, "  canary-a  ");
+        MetricsConfig config = MetricsConfig.fromSettings().orElseThrow(AssertionError::new);
+        assertEquals("canary-a", config.releaseGroup());
+    }
+
+    @Test
+    public void invalidReleaseGroupIsRejectedAtStartup() {
+        for (String bad : new String[]{"canary a", "组", "a/b", "x".repeat(33)}) {
+            try {
+                new MetricsConfig(9100, "127.0.0.1", bad);
+                fail("非法 release_group 必须启动期失败：" + bad);
+            } catch (IllegalArgumentException e) {
+                assertTrue("错误信息应指名配置来源：" + e.getMessage(),
+                        e.getMessage().contains(MetricsConfig.RELEASE_GROUP_PROPERTY));
+            }
+        }
+        // 空白串等价未配置（不输出标签），而不是报错
+        assertEquals("", new MetricsConfig(9100, "127.0.0.1", "   ").releaseGroup());
+        assertEquals("", new MetricsConfig(9100, "127.0.0.1", null).releaseGroup());
     }
 
     /** 未配置时应为空；若测试环境的 XML 恰好配了端口，本断言不适用，故只在 -D 清空且 XML 未配时校验。 */

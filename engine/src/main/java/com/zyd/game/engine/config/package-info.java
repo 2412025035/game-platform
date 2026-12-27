@@ -10,7 +10,7 @@
  * {@link com.zyd.game.engine.config.SystemPropertyKeys}。
  *
  * <p>
- * <b>为什么文件格式工具不在这里</b>：{@code XmlHelper} / {@code YamlHelper} /
+ * <b>为什么文件格式工具不在这里</b>：{@code YamlHelper} /
  * {@code PathHelper} 已挪到 {@code util} —— 它们是 I/O 工具，不是配置模型。
  * 本包现在只描述"配置长什么样"。
  *

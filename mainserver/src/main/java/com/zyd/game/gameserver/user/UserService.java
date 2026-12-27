@@ -414,6 +414,11 @@ public class UserService {
 		return UserManager.instance.drainOnlineUsersForShutdown(timeoutMs);
 	}
 
+	/** 按合服单元排空在线用户（M1 切主排空用；只保存该单元的在线用户）。 */
+	public String drainOnlineUsersForUnit(int unitId, long timeoutMs) {
+		return UserManager.instance.drainOnlineUsersForUnit(unitId, timeoutMs);
+	}
+
 	/**
 	 * 关服时对「之前写失败、还在重试队列里」的日在线秒数再试一次（有界，见
 	 * {@code UserOnlineSaveRetryQueue}）。

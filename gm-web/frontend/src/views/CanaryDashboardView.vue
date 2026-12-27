@@ -25,6 +25,10 @@ function percent(value) {
   return ((Number(value) || 0) * 100).toFixed(2) + "%";
 }
 
+function formatNumber(value) {
+  return Number(value || 0).toLocaleString(undefined, { maximumFractionDigits: 2 });
+}
+
 function mapText(map) {
   const entries = Object.entries(map || {});
   if (entries.length === 0) {
@@ -271,15 +275,46 @@ onMounted(load);
       </template>
     </el-card>
 
-    <!-- 服务端发布组 -->
+    <!-- 服务端发布组（M3 §4.2 release_group 维度统计） -->
     <el-card shadow="never" class="panel">
       <template #header>
         <div class="head">
           <span class="name">{{ t("canary.serverGroups") }}</span>
+          <span v-if="dashboard?.serverReleaseGroups?.enabled" class="muted">
+            {{ dashboard.serverReleaseGroups.note }}
+          </span>
         </div>
       </template>
-      <el-alert :title="dashboard?.serverReleaseGroups?.note || t('canary.emptySource')"
+      <el-alert v-if="dashboard && dashboard.serverReleaseGroups && !dashboard.serverReleaseGroups.enabled"
+                :title="dashboard.serverReleaseGroups.error || t('canary.emptySource')"
                 type="info" show-icon :closable="false" />
+      <el-table v-else :data="dashboard?.serverReleaseGroups?.groups || []" size="small"
+                :empty-text="t('canary.emptySource')">
+        <el-table-column prop="releaseGroup" :label="t('canary.releaseGroup')" width="140" />
+        <el-table-column :label="t('canary.instances')" width="110">
+          <template #default="{ row }">{{ row.instancesUp }} / {{ row.instancesTotal }}</template>
+        </el-table-column>
+        <el-table-column prop="activeSessions" :label="t('canary.activeSessions')" width="110" />
+        <el-table-column :label="t('canary.inboundFrames')" min-width="140">
+          <template #default="{ row }">{{ formatNumber(row.inboundFrames) }}</template>
+        </el-table-column>
+        <el-table-column :label="t('canary.requestsRejected')" min-width="180">
+          <template #default="{ row }">
+            {{ formatNumber(row.requestsRejected) }}（{{ percent(row.rejectRate) }}）
+          </template>
+        </el-table-column>
+        <el-table-column :label="t('canary.rpcFailures')" min-width="200">
+          <template #default="{ row }">
+            {{ formatNumber(row.rpcFailures) }} / {{ formatNumber(row.rpcCalls) }}（{{ percent(row.rpcFailureRate) }}）
+          </template>
+        </el-table-column>
+        <el-table-column :label="t('canary.configReloadFailures')" width="150">
+          <template #default="{ row }">{{ formatNumber(row.configReloadFailures) }}</template>
+        </el-table-column>
+        <el-table-column :label="t('canary.avgRequestLatency')" width="140">
+          <template #default="{ row }">{{ (Number(row.averageRequestSeconds) || 0).toFixed(3) }} s</template>
+        </el-table-column>
+      </el-table>
     </el-card>
 
     <!-- 回滚入口 -->

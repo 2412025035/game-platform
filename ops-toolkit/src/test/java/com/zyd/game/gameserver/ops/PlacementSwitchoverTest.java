@@ -19,7 +19,7 @@ public class PlacementSwitchoverTest {
     @Test
     public void parsesRequiredAndDefaults() {
         PlacementSwitchover.Options options = PlacementSwitchover.Options.parse(
-                new String[] {"--unit=70", "--target=2"});
+                new String[] {"--unit=70", "--target=2", "--reason=例行迁服"});
 
         assertEquals(70, options.unitId);
         assertEquals(2, options.targetNodeId);
@@ -27,22 +27,66 @@ public class PlacementSwitchoverTest {
         assertEquals(60_000L, options.timeoutMs);
         assertEquals(1_000L, options.pollMs);
         assertFalse(options.force);
+        assertFalse(options.rollback);
         assertFalse(options.dryRun);
         assertFalse(options.help);
+        assertEquals("例行迁服", options.reason);
+        assertTrue("默认操作者取系统用户", options.operator != null && !options.operator.isBlank());
+        assertEquals("placement-audit.jsonl", options.auditFile.toString());
     }
 
     @Test
     public void parsesAllSwitches() {
         PlacementSwitchover.Options options = PlacementSwitchover.Options.parse(new String[] {
                 "--unit=70", "--target=2", "--epoch=5", "--timeout-ms=1000", "--poll-ms=10",
-                "--force", "--dry-run", "--credentials=C:/secure/resource-db.properties"});
+                "--force", "--dry-run", "--reason=紧急", "--operator=alice",
+                "--audit-file=C:/logs/placement-audit.jsonl",
+                "--credentials=C:/secure/resource-db.properties"});
 
         assertEquals(5L, options.epoch);
         assertEquals(1_000L, options.timeoutMs);
         assertEquals(10L, options.pollMs);
         assertTrue(options.force);
         assertTrue(options.dryRun);
+        assertEquals("紧急", options.reason);
+        assertEquals("alice", options.operator);
+        assertEquals("C:\\logs\\placement-audit.jsonl", options.auditFile.toString());
         assertEquals("C:\\secure\\resource-db.properties", options.credentials.toString());
+    }
+
+    @Test
+    public void reasonIsRequiredForRealWritesButOptionalForDryRun() {
+        try {
+            PlacementSwitchover.Options.parse(new String[] {"--unit=70", "--target=2"});
+            fail("真实切主缺 --reason 必须报错");
+        } catch (IllegalArgumentException expected) {
+            assertTrue(expected.getMessage().contains("--reason"));
+        }
+        PlacementSwitchover.Options dryRun = PlacementSwitchover.Options.parse(
+                new String[] {"--unit=70", "--target=2", "--dry-run"});
+        assertTrue(dryRun.dryRun);
+        assertEquals("", dryRun.reason);
+    }
+
+    @Test
+    public void forceAndRollbackCannotBeCombined() {
+        try {
+            PlacementSwitchover.Options.parse(new String[] {
+                    "--unit=70", "--target=2", "--reason=x", "--force", "--rollback"});
+            fail("--force 与 --rollback 互斥");
+        } catch (IllegalArgumentException expected) {
+            assertTrue(expected.getMessage().contains("--rollback"));
+        }
+    }
+
+    @Test
+    public void parsesRollbackSwitch() {
+        PlacementSwitchover.Options options = PlacementSwitchover.Options.parse(new String[] {
+                "--unit=70", "--target=2", "--reason=回滚到旧主", "--rollback"});
+
+        assertTrue(options.rollback);
+        assertFalse(options.force);
+        assertEquals("回滚到旧主", options.reason);
     }
 
     @Test

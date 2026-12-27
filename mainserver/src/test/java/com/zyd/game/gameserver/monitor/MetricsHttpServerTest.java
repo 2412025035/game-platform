@@ -29,6 +29,7 @@ public class MetricsHttpServerTest {
         MetricsRuntime.closeCurrent();
         System.clearProperty(MetricsConfig.PORT_PROPERTY);
         System.clearProperty(MetricsConfig.BIND_ADDRESS_PROPERTY);
+        System.clearProperty(MetricsConfig.RELEASE_GROUP_PROPERTY);
     }
 
     @Test
@@ -47,6 +48,30 @@ public class MetricsHttpServerTest {
         assertTrue("应暴露配置刷新轮数（未初始化时为 0）",
                 body.contains("game_config_reload_rounds_total"));
         assertTrue("应暴露计数器丢弃数", body.contains("game_counter_sink_dropped_total"));
+        assertFalse("未配置 release_group 时不应输出该标签（保持旧 series 不变）",
+                body.contains("release_group="));
+    }
+
+    @Test
+    public void metricsEndpointExposesReleaseGroupCommonTagWhenConfigured() throws Exception {
+        System.setProperty(MetricsConfig.PORT_PROPERTY, "0");
+        System.setProperty(MetricsConfig.RELEASE_GROUP_PROPERTY, "canary-a");
+        runtime = MetricsRuntime.startFromSettings().orElseThrow(AssertionError::new);
+
+        String body = get("/metrics").body();
+        assertTrue("配置后所有指标应带 release_group 公共标签：" + body,
+                body.contains("release_group=\"canary-a\""));
+        String sessionLine = java.util.Arrays.stream(body.split("\n"))
+                .filter(line -> line.startsWith("game_engine_sessions_active{"))
+                .findFirst().orElse("");
+        assertTrue("业务指标同样带 release_group：" + sessionLine,
+                sessionLine.contains("application=\"game-server\"")
+                        && sessionLine.contains("release_group=\"canary-a\""));
+        String memoryLine = java.util.Arrays.stream(body.split("\n"))
+                .filter(line -> line.startsWith("jvm_memory_used_bytes{"))
+                .findFirst().orElse("");
+        assertTrue("JVM 指标同样带 release_group：" + memoryLine,
+                memoryLine.contains("release_group=\"canary-a\""));
     }
 
     @Test

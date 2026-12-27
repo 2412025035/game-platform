@@ -151,6 +151,29 @@ public class UserManager {
 	}
 
 	/**
+	 * 按合服单元排空在线用户（M1 切主排空用）：只保存属于 {@code unitId} 的在线用户，
+	 * 不触发其他单元的在线记录保存。
+	 */
+	public String drainOnlineUsersForUnit(int unitId, long timeoutMs) {
+		List<UserImpl> online = new ArrayList<UserImpl>();
+		com.zyd.game.gameserver.zone.config.ZoneTopologySnapshot topology =
+				com.zyd.game.gameserver.zone.ZoneService.instance.getTopologySnapshot();
+		for (User user : onlineUsers.snapshot()) {
+			if (user instanceof UserImpl impl
+					&& topology.unitIdOfUserAnywhere(impl.getIdKey()).orElse(-1) == unitId) {
+				online.add(impl);
+			}
+		}
+		UserDrainOnShutdown.Result result = UserDrainOnShutdown.drain(online, user -> {
+			UserOnlineRecord record = user.getUserPropDirectly(UserPropKey.USER_ONLINE_RECORD);
+			if (record != null) {
+				record.save();
+			}
+		}, timeoutMs);
+		return result.describe();
+	}
+
+	/**
 	 * 关服时对「之前写失败、还在重试队列里」的日在线秒数再试一次（有界）。
 	 *
 	 * <p><b>为什么单独一个方法</b>：排空只处理<b>此刻还在线</b>的人；已经注销、但保存失败进了队列的人

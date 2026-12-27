@@ -8,7 +8,6 @@ import java.io.UncheckedIOException;
 
 import com.zyd.game.protobuf.support.Message;
 import com.zyd.game.engine.api.message.Response;
-import com.zyd.game.engine.api.buffer.MyByteBuffer;
 
 import io.netty.buffer.ByteBuf;
 
@@ -59,7 +58,7 @@ public abstract class AbstractCmdPbResponse extends CmdPbResponse {
 	protected final int estimateDataLength() {
 		return payload.length()
 				+ (wireMode().hasSeq() ? format.seqFieldLength() : 0)
-				+ MyByteBuffer.estimatePrefixedStringSize(format.cmdPrefixLength(), cmd);
+				+ com.zyd.game.engine.api.buffer.MyByteBuffer.estimatePrefixedStringSize(format.cmdPrefixLength(), cmd);
 	}
 
 	@Override
@@ -67,9 +66,9 @@ public abstract class AbstractCmdPbResponse extends CmdPbResponse {
 		if (wireMode().hasSeq()) {
 			output.writeInt(0);// 暂时序号默认恒为0
 		}
-		MyByteBuffer.putPrefixedString(output, cmd, format.cmdPrefixLength());
+		com.zyd.game.engine.api.buffer.MyByteBuffer.putPrefixedString(output, cmd, format.cmdPrefixLength());
 		try {
-			payload.writeTo(MyByteBuffer.toOutputStream(output));
+			payload.writeTo(output);
 		} catch (IOException e) {
 			// 必须让失败可见：这里写出到的是已经按 estimateDataLength() 分配好的缓冲区，
 			// 少写字节会让"总长"与内容不符，对端会一直等剩下的字节（表现为连接卡住而不是报错）。

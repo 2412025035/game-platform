@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="UTF-8"?>
+﻿<?xml version="1.0" encoding="UTF-8"?>
 <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
 
     <modelVersion>4.0.0</modelVersion>
@@ -114,18 +114,6 @@
             <scope>test</scope>
         </dependency>
 
-        <!--
-          dom4j 用于解析扩展/消息处理器配置。版本由父 pom 统一到 2.1.4。
-          1.6.x 属废弃分支（官方已改名到 org.dom4j），不要再回退。
-
-          历史上这条注释还写着"旧构件 utils 会传递引入 dom4j 1.6.1，靠父 pom
-          的 dependencyManagement 才能压住" —— 那个依赖已在 2026-10-26 删除（无许可证），
-          压力源随之消失；但规则本身仍然有效：自有模块只引 2.1.4 这一份。
-        -->
-        <dependency>
-            <groupId>org.dom4j</groupId>
-            <artifactId>dom4j</artifactId>
-        </dependency>
 
         <!--
           协议层（自有，com.zyd.game:proto）：本模块直接用它的描述符池、cmd 映射池与
@@ -193,11 +181,12 @@
               其余能力从未被调用，
               却经传递依赖把监控、容器运行时、JSON、指标、打包等一整条栈带进了 classpath。
 
-              顺带解决的另一个问题：utils 会传递引入 dom4j:dom4j 1.6.1，而本模块直接依赖
-              org.dom4j:dom4j 2.1.4 —— 两个 groupId 不同、包名相同，父 pom 的
+              顺带解决的另一个问题：utils 曾传递引入 dom4j:dom4j 1.6.1，而本模块当时
+              直接依赖 org.dom4j:dom4j 2.1.4 —— 两个 groupId 不同、包名相同，父 pom 的
               dependencyManagement 只能压住其中一个，实际生效的那份由 classpath 顺序决定。
               删掉 utils 之后这个"两份实现"的隐患从源头消失了，所以原来那条
-              <exclusion> 也一并删除。
+              <exclusion> 也一并删除；2026-12-26 最后一份 dom4j 代码 XmlHelper 删除后，
+              本模块已彻底移除 dom4j 依赖。
             -->
         </dependency>
         <dependency>

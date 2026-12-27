@@ -46,6 +46,8 @@ public abstract class SessionManager extends Command implements ISessionManager 
     private final SessionScheduler sessionScheduler;
     private final CloseSessionHandler closeSessionHandler;
     private final ConcurrentHashMap<Integer, SessionImpl> registeredSessionMap;
+    /** P1-3：空闲判定策略在扫描线程上复用，每轮用当前配置刷新阈值（热更新语义不变）。 */
+    private final SessionIdlePolicy idlePolicy = SessionIdlePolicy.of(0, 0, 1, 0);
     /**
      * 会话归属监听（P1-4，2026-12-07）：默认空实现，由传输层注入。
      * <p>
@@ -240,7 +242,7 @@ public abstract class SessionManager extends Command implements ISessionManager 
     }
 
     private void checkSessionState() {
-        SessionIdlePolicy policy = SessionIdlePolicy.fromConfig(runtime, validateTimeoutMS());
+        idlePolicy.updateFromConfig(runtime, validateTimeoutMS());
         EventBus sessionCommonEventBus = runtime.getEventBusProvider().getSessionCommonEventBus();
         // 整轮用同一个时间基准：否则同一轮里先判定的会话与后判定的会话判据不同
         long now = System.nanoTime();
@@ -251,7 +253,7 @@ public abstract class SessionManager extends Command implements ISessionManager 
             // 但"谁被踢下线"必须能在日志收集端查出来（见 LogContext）。
             LogContext.Snapshot previous = LogContext.setSession(sessionImpl.getSessionIdKey());
             try {
-                SessionIdlePolicy.Decision decision = policy.evaluate(sessionImpl, now);
+                SessionIdlePolicy.Decision decision = idlePolicy.evaluate(sessionImpl, now);
                 if (decision.needClose()) {
                     closeSessionHandler.addSessionCloseTask(sessionImpl, decision.closeReason());
                     continue;

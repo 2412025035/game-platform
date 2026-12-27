@@ -56,11 +56,32 @@ docker compose --profile monitoring up -d
 |---|---|
 | `prometheus.yml` | 抓取配置 + 规则/告警接线；target 走 `targets/*.yml`（file_sd） |
 | `targets/game-server.yml` | 主服 target 列表：加一台就加一行，30 秒内自动生效，不用重启 |
-| `alert-rules.yml` | 主服告警规则（可用性、会话、请求链路、调度、RPC、配置刷新、桥接自身、JVM） |
+| `alert-rules.yml` | 主服告警规则（可用性、会话、请求链路、调度、RPC、配置刷新、桥接自身、JVM，以及按 `release_group` 的对比告警） |
 | `alertmanager.yml` | 路由/抑制规则；当前唯一真实渠道是邮件 → `2412025035@qq.com`（SMTP 凭据走环境变量） |
 | `alertmanager.webhook.yml.example` | 其它渠道（企业微信 / 钉钉 / Slack / 通用 webhook）的模板 |
 | `grafana/provisioning/` | 数据源与看板自动加载 |
 | `grafana/dashboards/game-server-overview.json` | 总览看板（概览、请求链路、调度、RPC、配置刷新） |
+| `grafana/dashboards/game-server-release-groups.json` | 按 `release_group` 对比新旧进程组（存活、会话、拒绝比例、RPC 失败、配置刷新、堆、重启） |
+
+## 2.1 服务端 release_group 维度（M3 §4.2）
+
+服务端灰度以「进程组 × 区服单元」为边界，观测按 `release_group` 聚合：
+
+1. **抓取侧标签优先**：在 `targets/game-server.yml` 给每个进程组的 target 打
+   `release_group: default | canary-a | canary-b`（白名单 `[A-Za-z0-9_.-]{1,32}`），
+   同机多开时每个进程组用独立 metrics 端口。file_sd 30 秒内自动生效，零代码改动。
+2. **进程侧标签（可选）**：主服启动参数 `-Dcom.zyd.game.metrics.releaseGroup=canary-a`
+   或 `msConfig.xml` 的 `MetricsReleaseGroup`，让 `/metrics` 自身带 `release_group`
+   （供 GM 看板直连或本地排查）。默认不配 = 不输出该标签，旧 series 不变。
+   两处都配时 Prometheus 以抓取侧标签为准（进程侧会改名为 `exported_release_group`），
+   部署时保持两处一致。
+3. **Grafana**：`game-server-release-groups.json` 已随 provisioning 自动加载；
+   **告警**：`alert-rules.yml` 的 `game-server-release-group` 组按组检查全部不可达、
+   背压拒绝比例、RPC 失败比例、配置刷新失败。
+4. **GM 灰度看板**：`gm.canary.prometheus-url` 指向 Prometheus（如
+   `http://127.0.0.1:9090`），`GET /api/gm/canary/dashboard` 的 `serverReleaseGroups`
+   即按 `release_group` 汇总的存活实例、会话、入站帧、拒绝/RPC 失败、配置刷新失败与平均耗时；
+   未配置或 Prometheus 不可用时该区块降级显示，不影响看板其他区块。
 
 ## 3. 告警规则的口径（改规则前必读）
 

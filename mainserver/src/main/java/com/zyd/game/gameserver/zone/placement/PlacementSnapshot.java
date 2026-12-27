@@ -30,10 +30,18 @@ import java.util.Optional;
  * @param version    控制面版本号；{@code 0} = 静态来源/未接入
  * @param loadedAtMs 加载完成时刻（毫秒）；{@code 0} = 还没加载
  * @param source     来源名（例如 {@code static}）；不能为空
+ * @param dynamicMode 是否已启用租约表（{@code game_unit_lease} 表存在且至少有一行）：
+ *                    动态模式下缺失归属/UNKNOWN 必须 fail-closed（{@code NOT_OWNER}），
+ *                    静态模式维持 {@code UNKNOWN→放行} 的接入前行为
  * @param units      单元 id → 归属；不可变、按 unitId 升序
  */
-public record PlacementSnapshot(long version, long loadedAtMs, String source,
+public record PlacementSnapshot(long version, long loadedAtMs, String source, boolean dynamicMode,
                                 Map<Integer, UnitPlacement> units) {
+
+    /** 兼容旧调用：未显式声明动态模式时按静态口径（{@code dynamicMode=false}）。 */
+    public PlacementSnapshot(long version, long loadedAtMs, String source, Map<Integer, UnitPlacement> units) {
+        this(version, loadedAtMs, source, false, units);
+    }
 
     public PlacementSnapshot {
         if (version < 0) {
@@ -64,9 +72,9 @@ public record PlacementSnapshot(long version, long loadedAtMs, String source,
         units = Collections.unmodifiableMap(copy);
     }
 
-    /** 空快照：还没加载到任何归属（不是「没有任何单元」）。 */
+    /** 空快照：还没加载到任何归属（不是「没有任何单元」）；静态口径（不 fail-closed）。 */
     public static PlacementSnapshot empty(String source, long loadedAtMs) {
-        return new PlacementSnapshot(0, loadedAtMs, source, Map.of());
+        return new PlacementSnapshot(0, loadedAtMs, source, false, Map.of());
     }
 
     /** 某个单元的归属；没有该单元时为空。 */

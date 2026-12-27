@@ -85,6 +85,7 @@ public class LeaseAwarePlacementSourceTest {
         PlacementSnapshot snapshot = source(reader).load();
 
         assertEquals("resource-lease", snapshot.source());
+        assertTrue("有租约行 = 控制面已接管归属，进入动态模式（缺失归属 fail-closed）", snapshot.dynamicMode());
         assertEquals("运行期租约没有全局版本：0 表示未接入控制面版本", 0L, snapshot.version());
         assertEquals(3, snapshot.unitCount());
 
@@ -111,10 +112,23 @@ public class LeaseAwarePlacementSourceTest {
 
         PlacementSnapshot snapshot = source(reader).load();
 
+        assertFalse("表还没建：仍是静态模式（UNKNOWN 放行，可回滚到 M0）", snapshot.dynamicMode());
         UnitPlacement unit70 = snapshot.placementOf(70).orElseThrow();
         assertEquals("表还没建：按 ZoneUnit.NodeId 静态归属", 2, unit70.ownerNodeId());
         assertEquals(PlacementState.ACTIVE, unit70.state());
         assertEquals(1L, unit70.ownerEpoch());
+    }
+
+    @Test
+    public void emptyLeaseTableStaysStaticMode() {
+        FakeReader reader = new FakeReader();
+        reader.rows = Map.of();
+
+        PlacementSnapshot snapshot = source(reader).load();
+
+        assertFalse("表存在但零行：控制面尚未导入静态归属，按静态模式运行", snapshot.dynamicMode());
+        assertEquals(2, snapshot.placementOf(70).orElseThrow().ownerNodeId());
+        assertEquals(PlacementState.ACTIVE, snapshot.placementOf(70).orElseThrow().state());
     }
 
     @Test

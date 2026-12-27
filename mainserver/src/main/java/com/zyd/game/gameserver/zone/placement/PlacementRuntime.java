@@ -376,7 +376,10 @@ public final class PlacementRuntime {
         }
         UnitPlacement placement = snapshot.placementOf(unitId).orElse(null);
         if (placement == null || localNodeId <= 0 || placement.state() == PlacementState.UNKNOWN) {
-            return PlacementDecision.UNKNOWN;
+            // 动态模式（game_unit_lease 已启用）下缺失归属必须 fail-closed：
+            // 「没有该单元的行」不能按接入前的 UNKNOWN→放行 处理，否则旧主会继续接写。
+            // 静态模式（表不存在/零行）维持 UNKNOWN，保证可回滚到 M0 语义。
+            return snapshot.dynamicMode() ? PlacementDecision.NOT_OWNER : PlacementDecision.UNKNOWN;
         }
         if (placement.ownerNodeId() != localNodeId) {
             return PlacementDecision.NOT_OWNER;

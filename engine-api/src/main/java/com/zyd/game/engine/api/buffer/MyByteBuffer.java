@@ -287,47 +287,12 @@ public class MyByteBuffer {
 		};
 	}
 
-	/**
-	 * 把 {@link ByteBuf} 包装成只读 {@link InputStream}，读取位置是 readerIndex（消费语义）。
-	 * <p>
-	 * 边界：不支持 {@code mark}/{@code reset}（{@link InputStream} 的默认实现只在自身记一个索引，
-	 * 与底层 ByteBuf 的 readerIndex 无关，reset 会抛 IOException）；读尽后返回 -1。
-	 * 我没有实现它们，是因为「两个位置各自记账」这件事本身就会让人误判 —— 与其做一半，不如明确不支持。
-	 */
-	public static InputStream toInputStream(ByteBuf byteBuf) {
-		return new InputStream() {
-			@Override
-			public int read() {
-				// readByte() 返回 byte，0x80..0xFF 会符号扩展成负数，调用方按 -1(EOF) 处理就会提前收尾，
-				// 所以我必须 & 0xFF 还原成 0..255。
-				return byteBuf.readableBytes() > 0 ? byteBuf.readByte() & 0xFF : -1;
-			}
-
-			@Override
-			public int read(byte[] b, int off, int len) {
-				int readableBytes = byteBuf.readableBytes();
-				if (readableBytes <= 0) {
-					return -1;
-				}
-				// 原实现是 if (readableBytes < len) readableBytes = len;（取了较大值），
-				// 剩余字节不足 len 时会按 len 去读，直接 IndexOutOfBoundsException；我改成取较小值。
-				int toRead = Math.min(readableBytes, len);
-				byteBuf.readBytes(b, off, toRead);
-				return toRead;
-			}
-		};
-	}
-
 	public int remaining() {
 		return _buffer.readableBytes();
 	}
 
     public byte get() {
         return _buffer.readByte();
-    }
-
-    public long getLong() {
-        return _buffer.readLong();
     }
 
     public double getDouble() {
@@ -379,12 +344,6 @@ public class MyByteBuffer {
     public MyByteBuffer resetReaderIndex() {
         this._buffer.resetReaderIndex();
         return this;
-    }
-
-    public MyByteBuffer readRangeCopied(int length) {
-        ByteBuf result = Unpooled.buffer(length);
-        this._buffer.readBytes(result, length);
-        return new MyByteBuffer(result);
     }
 
     /**

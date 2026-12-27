@@ -1,4 +1,4 @@
-package com.zyd.game.engine.handler;
+﻿package com.zyd.game.engine.handler;
 
 import com.zyd.game.engine.config.EngineConfigYaml.MessageHandlerFactoryConfigYaml;
 import com.zyd.game.engine.config.EngineConfigYaml.MessageHandlerFactoryConfigYaml.HandlerItem;
@@ -24,8 +24,7 @@ import static org.junit.Assert.*;
  * <ul>
  * <li>不配 → 4 个内置处理器 + 全部按 protobuf；</li>
  * <li>配了 {@code requestMsgInputType} → 只有载荷格式变（这是 windowbench 真在用的）；
- * <li>配了 {@code clazz} → <b>不生效</b>（处理器仍是内置表里的那个），并且会打 WARN
- * （"配了不生效必须可见"）。</li>
+ * <li>配置面只暴露 {@code requestMsgInputType}（已删除不生效的 {@code clazz} 旋钮）。</li>
  * </ul>
  *
  * <p>
@@ -52,7 +51,7 @@ public class MessageHandlerFactoryConfigTest {
     @Test
     public void configuredInputTypeOverridesOnlyThePayloadFormat() {
         MessageHandlerFactoryConfig config =
-                MessageHandlerFactoryConfig.fromYaml(wrap(item(TYPE_PING_PONG, null, 1)));
+                MessageHandlerFactoryConfig.fromYaml(wrap(item(TYPE_PING_PONG, 1)));
 
         assertSame("处理器类不受配置影响", PingPongMessageHandler.class,
                 config.messageHandlerInfos[TYPE_PING_PONG].clazz);
@@ -60,21 +59,6 @@ public class MessageHandlerFactoryConfigTest {
                 config.messageHandlerInfos[TYPE_PING_PONG].isProtoMsgInput());
         assertTrue("没列出的 type 仍按 protobuf",
                 config.messageHandlerInfos[TYPE_ADMIN].isProtoMsgInput());
-    }
-
-    /**
-     * 配了 {@code clazz} → <b>被忽略</b>（处理器仍是内置表里的那个）。
-     * <p>
-     * 这条断言是"有意为之"的：它把"这个键不生效"变成构建期能看见的事实，
-     * 免得有人以为改配置能换处理器（旧模板正是这么误导的）。运行时会打 WARN。
-     */
-    @Test
-    public void configuredClazzIsIgnored() {
-        MessageHandlerFactoryConfig config = MessageHandlerFactoryConfig.fromYaml(
-                wrap(item(TYPE_PING_PONG, AdminMessageHandler.class.getName(), 0)));
-
-        assertSame("clazz 不生效：仍是内置表里的 PingPongMessageHandler",
-                PingPongMessageHandler.class, config.messageHandlerInfos[TYPE_PING_PONG].clazz);
     }
 
     /** 表只覆盖内置枚举的 type：下标 0 空着，长度 = 最大 type + 1。 */
@@ -90,11 +74,11 @@ public class MessageHandlerFactoryConfigTest {
         assertSame(CmdPbWithSeqMessageHandler.class, config.messageHandlerInfos[TYPE_CMD_PB_WITH_SEQ].clazz);
     }
 
-    /** 配了未知的 type 不会"追加一族"：表仍只覆盖内置 type（判据同 {@link #configuredClazzIsIgnored}）。 */
+    /** 配了未知的 type 不会"追加一族"：表仍只覆盖内置 type（判据同 {@link #unconfiguredUsesBuiltInTable}）。 */
     @Test
     public void configuredUnknownTypeDoesNotExtendTheTable() {
         MessageHandlerFactoryConfig config =
-                MessageHandlerFactoryConfig.fromYaml(wrap(item(5, null, 0)));
+                MessageHandlerFactoryConfig.fromYaml(wrap(item(5, 0)));
 
         assertEquals("表长度仍由内置枚举决定", EMessageHandler.CMD_PB_WITH_SEQ.type + 1,
                 config.messageHandlerInfos.length);
@@ -116,10 +100,9 @@ public class MessageHandlerFactoryConfigTest {
         }
     }
 
-    private static HandlerItem item(int type, String clazz, int requestMsgInputType) {
+    private static HandlerItem item(int type, int requestMsgInputType) {
         HandlerItem item = new HandlerItem();
         item.setType(type);
-        item.setClazz(clazz);
         item.setRequestMsgInputType(requestMsgInputType);
         return item;
     }

@@ -1,10 +1,8 @@
 package com.zyd.game.engine.handler;
 
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import com.zyd.game.engine.api.handler.MessageHandler;
-import com.zyd.game.engine.api.log.EngineLogger;
 import com.zyd.game.engine.config.EngineConfigYaml;
 
 /**
@@ -29,10 +27,6 @@ import com.zyd.game.engine.config.EngineConfigYaml;
  * （{@code getAdminMessageHandler()} / {@code getCmdPbWithSeqMessageHandler()}）会在取处理器时炸，
  * 而配置面看起来完全正常。<b>配置越少越好：一个没人拧的旋钮就是负债。</b>
  *
- * <p>
- * <b>{@code clazz} 这个键</b>：{@code HandlerItem} 上仍有这个字段（旧模板里有），但它<b>不生效</b>。
- * 配了它不会静默 —— 构造时打一条 WARN 指名 type（判据：配了不生效必须可见）。
- * 随包发布的模板里已删掉它。
  *
  * <p>
  * <b>并发约定</b>：本类是不可变值对象，构建完成后可安全并发读。
@@ -57,8 +51,6 @@ public class MessageHandlerFactoryConfig {
     }
 
     MessageHandlerFactoryConfig(List<EngineConfigYaml.MessageHandlerFactoryConfigYaml.HandlerItem> handlerItems) {
-        warnAboutIgnoredClazz(handlerItems);
-
         int maxType = -1;
         for (EMessageHandler handler : EMessageHandler.values()) {
             if (handler.type > maxType) {
@@ -72,30 +64,6 @@ public class MessageHandlerFactoryConfig {
             infos[type] = new MessageHandlerInfo(handler.clazz, getRequestMsgInputType(type, handlerItems));
         }
         this.messageHandlerInfos = infos;
-    }
-
-    /**
-     * {@code clazz} 配了也不生效 —— 必须说出来，否则它就是"改了配置没反应"的幽灵。
-     * <p>
-     * 这里刻意<b>不</b>直接抛异常：旧模板里写着这个键，抛异常会让照抄模板的部署起不来。
-     * 也不做"按类名反射创建"：那等于为"没人拧的旋钮"长期维护一条代码路径（见类注释）。
-     */
-    private static void warnAboutIgnoredClazz(List<EngineConfigYaml.MessageHandlerFactoryConfigYaml.HandlerItem> items) {
-        if (items == null) {
-            return;
-        }
-        List<Integer> ignoredTypes = new ArrayList<Integer>();
-        for (EngineConfigYaml.MessageHandlerFactoryConfigYaml.HandlerItem item : items) {
-            String clazz = item.getClazz();
-            if (clazz != null && !clazz.trim().isEmpty()) {
-                ignoredTypes.add(item.getType());
-            }
-        }
-        if (!ignoredTypes.isEmpty()) {
-            EngineLogger.defaultLog.warn("<MessageHandlerFactoryConfig> handler.yaml 里 type={} 配了 clazz，"
-                    + "但处理器表由代码里的 EMessageHandler 决定，该字段【不生效】"
-                    + "（它只认 requestMsgInputType）。要换处理器请改枚举。", ignoredTypes);
-        }
     }
 
     private static int getRequestMsgInputType(int handlerType,

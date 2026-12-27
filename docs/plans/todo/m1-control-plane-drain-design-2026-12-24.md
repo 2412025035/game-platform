@@ -1,7 +1,7 @@
 # M1 施工设计：控制面接管写权与按单元排空
 
 > 日期：2026-12-24。
-> 状态：**施工设计，待评审；未实施**。
+> 状态：**已实施（2026-12-27）：控制面服务 `control-plane` + `game_unit_lease` 条件更新/审计、数据面动态模式 fail-closed 与按单元刷库、CLI 收敛已落地，见 §9**。
 > 总纲：`docs/plans/todo/canary-release-master-plan-2026-12-24.md` §5、§8。
 > 目标形态：`docs/plans/todo/process-group-canary-design-2026-12-24.md` §3、§7。
 > 前置事实：`mainserver/.../zone/placement/*`、`ops-toolkit/.../PlacementSwitchover.java`、`db/schema/06-resource.schema.sql`。
@@ -148,3 +148,82 @@ if (p == null || localNodeId <= 0 || p.state() == UNKNOWN)
 - 动态模式下 `game_unit_lease` 缺行 → 游戏服拒绝登录/写（fail-closed）；静态模式不变；
 - 控制面停止写行后全链路回到 M0 静态语义，可独立回滚；
 - 全部相关单测与 `mainserver` 回归通过；控制面 API 的条件更新并发冲突有确定性用例。
+
+## 9. 实施记录（2026-12-27）
+
+### 9.1 控制面服务（新模块 `control-plane`）
+
+- 新增独立 Spring Boot 模块 `control-plane`（根 `pom.xml` 已登记），只暴露 `/control/units/**`，默认绑定
+  `127.0.0.1:17100`（`CONTROL_PLANE_PORT` / `CONTROL_PLANE_BIND_ADDRESS`）。权威库复用资源库
+  `game_unit_lease`（**M1 零 DDL**）；配置 `controlplane.db-url/db-user/db-password/db-driver`
+  （环境变量 `CONTROL_PLANE_DB_*`，`db-url` 缺失启动失败）与 `controlplane.audit-file`
+  （默认 `placement-audit.jsonl`）。
+- 接口（均支持 `operator` 取请求体或 `X-Operator` 头）：
+
+| 方法 | 路径 | 请求体 | 语义 |
+|---|---|---|---|
+| GET | `/control/units` | — | 列出全部租约行 |
+| GET | `/control/units/{unitId}` | — | 读单行归属（无行 404 `NOT_FOUND`） |
+| POST | `/control/units/{unitId}/begin-drain` | `{expectedEpoch, reason, operator}` | `ACTIVE → DRAINING`（条件 epoch） |
+| POST | `/control/units/{unitId}/complete-handoff` | `{targetOwnerNodeId, expectedEpoch, reason?, operator}` | `FLUSHED → ACTIVE`（owner=target，epoch+1） |
+| POST | `/control/units/{unitId}/rollback` | `{targetOwnerNodeId, expectedEpoch, reason, operator}` | `FLUSHED → ACTIVE`（指回旧 owner，epoch+1） |
+| POST | `/control/units/{unitId}/force-handoff` | `{targetOwnerNodeId, expectedEpoch, reason, operator, confirm}` | 紧急强切：跳过 FLUSHED（`confirm=true` + reason 必填） |
+| POST | `/control/units/import-static` | `{units:[{unitId,ownerNodeId}], reason, operator}` | 导入静态 NodeId 为初始 ACTIVE 行（已存在不覆盖） |
+
+  错误码：`NOT_FOUND` 404、`EPOCH_CONFLICT` / `STATE_CONFLICT` 409、`BAD_INPUT` / `CONFIRM_REQUIRED` 400，
+  响应体 `{code, message}`。
+
+### 9.2 共用租约仓储与审计（misc `com.zyd.game.misc.warzone.lease`）
+
+- `PlacementLeaseStore` 接口 + `JdbcPlacementLeaseStore`：`begin-drain / complete-handoff / rollback /
+  force-handoff` 全部带 `WHERE OwnerEpoch = expectedEpoch` 条件更新；影响 0 行时回读当前行区分
+  `EPOCH_CONFLICT` / `STATE_CONFLICT` / `NOT_FOUND`；`import-static` 幂等（已有行跳过）。
+- `PlacementControlService`：统一校验 `operator` / `reason` / 目标节点 / `confirm=true`，控制面 HTTP 与
+  ops-toolkit CLI 共用，保证两条入口审计口径一致。
+- 审计 `PlacementAuditLog` / `FilePlacementAuditLog`：JSONL 只追加（`placement-audit.jsonl`），字段
+  `atMs / unitId / action / fromState / toState / fromOwnerNodeId / toOwnerNodeId / fromOwnerEpoch /
+  toOwnerEpoch / operator / reason / source`；动作 `IMPORT_STATIC / BEGIN_DRAIN / COMPLETE_HANDOFF /
+  ROLLBACK / FORCE_HANDOFF`。因 M1 零 DDL，审计先落文件而非数据库表。
+
+### 9.3 数据面四项改动（mainserver）
+
+1. **动态模式**：`PlacementSnapshot` 增 `dynamicMode`（保留 4 参兼容构造）；`LeaseAwarePlacementSource`
+   在 `game_unit_lease` 表存在且至少一行时置 `true`，表不存在或零行保持 `false`；`StaticPlacementSource`
+   恒 `false`。
+2. **动态模式 fail-closed**：`PlacementRuntime.decisionOf` 对「缺行 / `localNodeId<=0` / `UNKNOWN`」在
+   `dynamicMode=true` 时返回 `NOT_OWNER`；静态模式仍返回 `UNKNOWN`（`LoginPlacementGate` 与
+   `UserItemWriteGate` 通过 `decisionOf` 自动生效，M0 回滚语义不变）。
+3. **按单元刷库**：`DrainCoordinator.FlushAction` 改为 `flush(int unitId)`；`PlacementExtension` 在
+   `UserItemWriteGate.runInDrainBarrier` 内：
+   - `FlushRegistry.flushUnitNow(module, unitId, belongsToUnit)` 逐模块刷；`ItemFlushTarget`（实现
+     `UnitFlushTarget`）按 `SnapshotStore.flushWhere` / `AppendOnlyJournal.flushWhere` 只写该单元用户的
+     余额快照、命令记录与流水；不支持过滤的模块回退全局刷以保持观测/重试语义；
+   - `UserService.drainOnlineUsersForUnit(unitId, timeoutMs)` 只保存该单元在线用户，不再调用全局
+     `drainOnlineUsersForShutdown`（关服路径仍全局）。
+   - `FlushRegistry` / `AppendOnlyJournal` 增加刷库锁，串行化周期 tick、关服排空与切主按单元刷。
+4. **CLI 收敛**（`ops-toolkit/.../PlacementSwitchover`）：不再自己拼 SQL，改调 `PlacementControlService`；
+   非 dry-run 强制 `--reason`，新增 `--operator`（默认系统用户）与 `--audit-file`（默认
+   `placement-audit.jsonl`），写审计 `source=cli`；保留 `--force` 紧急回退入口（自动 `confirm=true`），
+   新增 `--rollback`（`FLUSHED` 下指回 `--target`）；`--force` 与 `--rollback` 互斥。
+
+### 9.4 测试与验证
+
+- `misc`：`PlacementLeaseStoreTest`（5 条：条件更新与审计字段、并发式冲突/`EPOCH_CONFLICT`、
+  回滚/强切 epoch 推进与服务层校验、`import-static` 幂等与拒 0 owner、审计 JSONL 转义）；
+  `SnapshotStoreTest` 增补 `flushWhere` 只刷匹配 key；`AppendOnlyJournalTest` 增补 `flushWhere`
+  只刷匹配行且其余保留。
+- `mainserver`：`PlacementRuntimeTest` 增补动态模式缺行/UNKNOWN/非本机 owner/未知本机节点 fail-closed；
+  `LeaseAwarePlacementSourceTest` 增补动态模式标记（有行 true、表不存在 false、空表 false）；
+  `DrainCoordinatorTest` 改 `flush(unitId)` 并增补「仅刷排空单元且带各自 unitId」。
+- `ops-toolkit`：`PlacementSwitchoverTest` 8 条（`--reason` 必填、`--operator/--audit-file` 默认值、
+  `--rollback`、`--force`/`--rollback` 互斥）。
+- `control-plane`：`PlacementControlControllerTest` 3 条（drain→complete→rollback 全流程、epoch 冲突 409 /
+  缺行 404、force 二次确认与 `X-Operator` 回退、缺 operator 400）。
+- 本轮四模块定向用例：misc 38 / mainserver 29 / ops-toolkit 8 / control-plane 3 全部通过。
+
+### 9.5 尚未做
+
+- 控制面 API 鉴权（当前默认只绑定回环地址，由内网/网关控制访问；M2/控制面接入统一鉴权时补）。
+- 强制切主审批流（`confirm=true` 二次确认 + 必填 reason + 审计；审批单据留到 M3 控制面编排）。
+- 控制面触发 M3 发布状态机的自动推进（`/api/gm/release` 仍需人工调用 M1 控制面 API 完成单单元切主）。
+- M2 版本化路由快照与登录网关动态归属；跨服 `cross_shard_lease` 纳入统一编排（M3）。

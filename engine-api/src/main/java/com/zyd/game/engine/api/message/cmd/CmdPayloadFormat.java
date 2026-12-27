@@ -4,6 +4,8 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 
+import io.netty.buffer.ByteBuf;
+
 import com.zyd.game.protobuf.support.ProtobufMessage;
 import com.zyd.game.engine.api.constants.ConfigConst;
 
@@ -122,6 +124,17 @@ public enum CmdPayloadFormat {
 		/** 把载荷写进输出流。我不让它返回数组：那会为每帧多一次拷贝。 */
 		void writeTo(OutputStream out) throws IOException;
 
+		/** 把载荷直接写进 ByteBuf（P1-2：PB 路径免去匿名 OutputStream 包装）。默认实现走输出流兼容。 */
+		default void writeTo(ByteBuf out) throws IOException {
+			byte[] bytes = byteArray();
+			out.writeBytes(bytes, 0, length());
+		}
+
+		/** 供默认 {@link #writeTo(ByteBuf)} 获取连续字节数组；直接覆写该方法的实现无需实现它。 */
+		default byte[] byteArray() {
+			throw new UnsupportedOperationException();
+		}
+
 		/** 供日志使用的可读形式。我明确它不参与协议：改它的格式不会破坏线格式。 */
 		String describe();
 	}
@@ -142,6 +155,30 @@ public enum CmdPayloadFormat {
 		@Override
 		public void writeTo(OutputStream out) throws IOException {
 			message.writeTo(out);
+		}
+
+		@Override
+		public void writeTo(ByteBuf out) throws IOException {
+			byte[] bytes = new byte[message.getSerializedSize()];
+			message.writeTo(new java.io.ByteArrayOutputStream(bytes.length) {
+				@Override
+				public synchronized void write(byte[] b, int off, int len) {
+					System.arraycopy(b, off, bytes, 0, len);
+				}
+			});
+			out.writeBytes(bytes);
+		}
+
+		@Override
+		public byte[] byteArray() {
+			byte[] bytes = new byte[message.getSerializedSize()];
+			message.writeTo(new java.io.ByteArrayOutputStream(bytes.length) {
+				@Override
+				public synchronized void write(byte[] b, int off, int len) {
+					System.arraycopy(b, off, bytes, 0, len);
+				}
+			});
+			return bytes;
 		}
 
 		@Override
@@ -166,6 +203,16 @@ public enum CmdPayloadFormat {
 		@Override
 		public void writeTo(OutputStream out) throws IOException {
 			out.write(bytes);
+		}
+
+		@Override
+		public void writeTo(ByteBuf out) {
+			out.writeBytes(bytes);
+		}
+
+		@Override
+		public byte[] byteArray() {
+			return bytes;
 		}
 
 		@Override

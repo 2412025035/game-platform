@@ -67,6 +67,10 @@ public final class AppendOnlyJournal<T> implements FlushStep {
 
     private final AtomicLong dropped = new AtomicLong();
 
+    /** 串行化 FlushRegistry 周期刷与切主按单元刷（两者可能来自不同线程）。 */
+    private final java.util.concurrent.locks.ReentrantLock flushLock =
+            new java.util.concurrent.locks.ReentrantLock();
+
     /** 「一批已经写进库」的回调（启动期设置一次）；用于让判重缓存丢掉已落库的命令 id。 */
     private volatile java.util.function.Consumer<List<T>> onFlushed;
 
@@ -141,34 +145,104 @@ public final class AppendOnlyJournal<T> implements FlushStep {
      */
     @Override
     public FlushTarget.FlushOutcome flush() {
-        int written = 0;
-        if (outbox != null) {
-            written += outbox.drain(batchSize, batch -> {
-                sink.write(batch);
+        flushLock.lock();
+        try {
+            int written = 0;
+            if (outbox != null) {
+                written += outbox.drain(batchSize, batch -> {
+                    sink.write(batch);
+                    notifyFlushed(batch);
+                });
+            }
+            int batches = 0;
+            while (batches < MAX_BATCHES_PER_FLUSH) {
+                List<T> batch = drainBatch();
+                if (batch.isEmpty()) {
+                    break;
+                }
+                try {
+                    sink.write(batch);
+                } catch (RuntimeException e) {
+                    // 整批放回重试队列：下一轮先写它们，顺序与内容都不丢。
+                    retry.addAll(batch);
+                    retryCount.addAndGet(batch.size());
+                    throw e;
+                }
                 notifyFlushed(batch);
-            });
-        }
-        int batches = 0;
-        while (batches < MAX_BATCHES_PER_FLUSH) {
-            List<T> batch = drainBatch();
-            if (batch.isEmpty()) {
-                break;
+                written += batch.size();
+                batches++;
             }
-            try {
-                sink.write(batch);
-            } catch (RuntimeException e) {
-                // 整批放回重试队列：下一轮先写它们，顺序与内容都不丢。
-                retry.addAll(batch);
-                retryCount.addAndGet(batch.size());
-                throw e;
-            }
-            notifyFlushed(batch);
-            written += batch.size();
-            batches++;
+            String detail = "table=" + table + " outbox="
+                    + (outbox == null ? "off" : outbox.segments() + "段");
+            return new FlushTarget.FlushOutcome(written, detail);
+        } finally {
+            flushLock.unlock();
         }
-        String detail = "table=" + table + " outbox="
-                + (outbox == null ? "off" : outbox.segments() + "段");
-        return new FlushTarget.FlushOutcome(written, detail);
+    }
+
+    /**
+     * 只刷满足过滤条件的行（按单元排空用：只落该单元用户的行，其他行留在队列/重试队列）。
+     *
+     * <p>outbox 是已经落盘的溢出兜底，无法按行过滤，仍按原语义整体回放；
+     * 内存里的重试队列与队列按过滤条件挑出匹配行，不匹配的留在原队列，下一轮常规刷继续处理。
+     * 写失败时把本批及后续匹配行放回重试队列（下一轮按顺序重试，不丢行）。
+     */
+    public FlushTarget.FlushOutcome flushWhere(java.util.function.Predicate<T> filter) {
+        Objects.requireNonNull(filter, "filter 不能为 null");
+        flushLock.lock();
+        try {
+            int written = 0;
+            if (outbox != null) {
+                written += outbox.drain(batchSize, batch -> {
+                    sink.write(batch);
+                    notifyFlushed(batch);
+                });
+            }
+            List<T> matching = new ArrayList<>();
+            List<T> keepRetry = new ArrayList<>();
+            while (!retry.isEmpty()) {
+                T row = retry.pollFirst();
+                if (filter.test(row)) {
+                    matching.add(row);
+                } else {
+                    keepRetry.add(row);
+                }
+            }
+            retry.addAll(keepRetry);
+            retryCount.set(keepRetry.size());
+            int queued = queue.size();
+            for (int i = 0; i < queued; i++) {
+                T row = queue.poll();
+                if (row == null) {
+                    break;
+                }
+                if (filter.test(row)) {
+                    matching.add(row);
+                } else if (!queue.offer(row)) {
+                    // 理论上有容量（刚腾出）；兜底放回重试队列，避免丢行。
+                    retry.addLast(row);
+                    retryCount.incrementAndGet();
+                }
+            }
+            for (int start = 0; start < matching.size(); start += batchSize) {
+                List<T> batch = new ArrayList<>(matching.subList(start,
+                        Math.min(start + batchSize, matching.size())));
+                try {
+                    sink.write(batch);
+                } catch (RuntimeException e) {
+                    for (int i = start; i < matching.size(); i++) {
+                        retry.addLast(matching.get(i));
+                        retryCount.incrementAndGet();
+                    }
+                    throw e;
+                }
+                notifyFlushed(batch);
+                written += batch.size();
+            }
+            return new FlushTarget.FlushOutcome(written, "table=" + table + " unitFiltered");
+        } finally {
+            flushLock.unlock();
+        }
     }
 
     @Override

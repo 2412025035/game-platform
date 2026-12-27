@@ -93,6 +93,9 @@ public final class KcpAead {
     private final SecretKeySpec key;
     private final byte[] keyBytes;
 
+    /** 按线程复用解密 nonce 数组（SunJCE 的 GCMParameterSpec 构造时会复制 IV）。 */
+    private final ThreadLocal<byte[]> decryptNonce = ThreadLocal.withInitial(() -> new byte[NONCE_BYTES]);
+
     private KcpAead(int keyId, byte[] keyBytes) {
         this.keyId = keyId;
         this.keyBytes = keyBytes.clone();
@@ -156,15 +159,6 @@ public final class KcpAead {
             return 0;
         }
         return readInt(datagram, offset + 1);
-    }
-
-    /**
-     * 读出数据报明文头里的版本（不解密）。
-     *
-     * @return 版本；数据报不足 1 字节时返回 {@code -1}
-     */
-    public static int readVersion(byte[] datagram, int offset, int length) {
-        return length < 1 ? -1 : (datagram[offset] & 0xFF);
     }
 
     /**
@@ -242,7 +236,7 @@ public final class KcpAead {
             throw new AEADBadTagException("keyId 是 " + receivedKeyId + "，本端点只持有 " + keyId
                     + "（客户端与引擎的 kcp.aead.keyId 不一致？）");
         }
-        byte[] nonce = new byte[NONCE_BYTES];
+        byte[] nonce = decryptNonce.get();
         System.arraycopy(datagram, offset + 5, nonce, 0, NONCE_BYTES);
         byte[] plaintext = new byte[length - OVERHEAD];
         try {
@@ -273,6 +267,7 @@ public final class KcpAead {
 
         private final SecureRandom random = new SecureRandom();
         private final byte[] prefix = new byte[8];
+        private final byte[] nonce = new byte[NONCE_BYTES];
         private int counter;
 
         private Outbound() {
@@ -287,7 +282,7 @@ public final class KcpAead {
             if (counter == 0) {
                 random.nextBytes(prefix);
             }
-            byte[] nonce = new byte[NONCE_BYTES];
+            // SunJCE 的 GCMParameterSpec 构造时会复制 IV，所以复用本数组不会让下一个 spec 拿到旧 nonce。
             System.arraycopy(prefix, 0, nonce, 0, 8);
             writeInt(nonce, 8, counter);
             counter++;

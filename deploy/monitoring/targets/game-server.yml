@@ -6,7 +6,22 @@
 # 直接跑在宿主机上的 Prometheus 则写 127.0.0.1:9100 或内网 IP。
 #
 # 每台主服必须开自己的指标端口（同一台机器多开时端口不能重复）。
+#
+# M3 §4.2：release_group 是服务端灰度的观测维度（按进程组聚合）。
+# 抓取侧标签优先：同机多组并存时按进程组分别登记一行（各自独立 metrics 端口），
+# release_group 标成 default / canary-a / canary-b 等（白名单 [A-Za-z0-9_.-]{1,32}）。
+# 主服也支持进程侧 -Dcom.zyd.game.metrics.releaseGroup=...；若两处都配，
+# Prometheus 以这里的抓取侧标签为准，进程侧标签会被改名为 exported_release_group。
 - targets: ["host.docker.internal:9100"]
   labels:
     env: dev
+    cluster: local
     zone: dev-1
+    release_group: default
+# 例：同机多开一个新进程组（独立 metrics 端口 + 独立部署目录）：
+# - targets: ["host.docker.internal:9101"]
+#   labels:
+#     env: dev
+#     cluster: local
+#     zone: dev-2
+#     release_group: canary-a
