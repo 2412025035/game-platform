@@ -1,7 +1,8 @@
 # `engine` 热路径 GC 治理与精简规划
 
 > 日期：2026-12-26。
-> 状态：**规划，待评审；未实施**。
+> 状态：**规划，已评审确认（2026-12-27）；待实施（先采基线，分阶段 P0→P1→P2）**。
+> 评审记录（2026-12-27）：已评审确认，按推荐口径实施。确认项：先跑改造前基线再开工；P0 逐项单独提交（帧池化/`MyByteBuffer` 复用、`LogContext` 去分配、异步派发包装合并、KCP/AEAD 缓冲复用）+ `PARANOID` 泄漏检测；P1 压缩/响应/定时扫描；P2 死代码/悬空配置清理与心跳响应一致性；硬边界（线格式/线程模型/LogContext 契约/缓冲所有权/加密红线/不引新依赖）不变；实施时同步修正文档内旧环境路径。
 > 目标模块：`engine`（配套契约层 `engine-api`；压测基准 `windowbench`、`engine-demo` 仅作验证）。
 > 适用口径：`engine/copilot-instructions.md` 顶部十条不变量、`engine/docs/02-architecture.md`、
 > `engine/docs/04-protocol-and-logging.md`、`engine/docs/07-frame-compression.md`。

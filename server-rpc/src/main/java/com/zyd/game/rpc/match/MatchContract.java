@@ -9,7 +9,7 @@ import com.zyd.game.rpc.peer.contract.PeerContract;
  * 经 {@code CrossServerRouterGateway} 把匹配意图送到跨服匹配 purpose。
  *
  * <p><b>队列与裁决在哪</b>：匹配队列在 Redis ZSET（多游戏服共享），
- * 凑桌裁决由 crossserver 的 {@code ddz-match} unit 串行执行。本契约只传意图与回执，
+ * 凑桌裁决由 crossserver 的 {@code match} unit 串行执行。本契约只传意图与回执，
  * 不传房间实例 —— 房间结果由 {@code 2_103} 推送单独下发。
  *
  * <p><b>无状态</b>：同一 {@code requestId} 重投必须返回同一结论（幂等由队列 enqueue 保证）。

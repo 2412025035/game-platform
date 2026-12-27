@@ -1,5 +1,7 @@
 package com.zyd.game.gameserver.module.room;
 
+import com.zyd.game.misc.room.core.SeatState;
+
 import java.util.List;
 import java.util.function.Function;
 
@@ -95,7 +97,7 @@ public final class RoomPushLinks implements RoomLinks {
     @Override
     public void publishState(Room room) {
         for (Seat seat : room.seats()) {
-            if (!seat.seated() || seat.state() == com.zyd.game.misc.room.core.SeatState.OFFLINE) {
+            if (!seat.seated() || seat.state() == SeatState.OFFLINE) {
                 continue;
             }
             User user = onlineUser(seat.userId());

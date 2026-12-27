@@ -145,4 +145,9 @@ module com.zyd.game.misc {
     exports com.zyd.game.misc.warzone.lease;
     exports com.zyd.game.misc.warzone.publish;
     exports com.zyd.game.misc.warzone.sync;
+
+    /** 通用房间框架（纯逻辑核心 / 运行时端口 / 游戏插件 SPI）。 */
+    exports com.zyd.game.misc.room.core;
+    exports com.zyd.game.misc.room.runtime;
+    exports com.zyd.game.misc.room.plugin;
 }

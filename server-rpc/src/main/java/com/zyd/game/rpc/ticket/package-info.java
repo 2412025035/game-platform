@@ -7,7 +7,7 @@
  * 把「重放」「过期」「载荷损坏」「Redis 不可用」分成四种结论。
  *
  * <p><b>为什么在 server-rpc 而不是 crossserver / misc</b>：签发方是游戏服
- * （{@code mainserver} 的 {@code MatchFlowService}），消费方是跨服入口（{@code ddz-room}），
+ * （{@code mainserver} 的 {@code MatchFlowService}），消费方是跨服入口（{@code room}），
  * 两侧都必须能引用同一份字段与编解码定义。放 crossserver 会让游戏服反向依赖跨服（模块边界红线）；
  * 放 misc 会把 protobuf 带进 misc 的运行期 classpath，违反 {@code MiscClasspathIsolationTest}
  * 守的「misc 不引协议库」边界。server-rpc 本就是跨进程线格式与契约的共享层，两侧都已依赖它。

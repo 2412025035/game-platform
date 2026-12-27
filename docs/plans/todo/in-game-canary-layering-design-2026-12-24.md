@@ -1,7 +1,8 @@
 # 游戏内灰度与分层分流设计（单游戏内的细粒度放量）
 
 > 日期：2026-12-24。
-> 状态：**设计待评审，未实施**。
+> 状态：**设计已评审确认（2026-12-27）；未实施（G0–G4 可启动，G5 `RULE_POOL` 等 M2 就绪）**。
+> 评审记录（2026-12-27）：已评审确认，按推荐口径实施。确认项：`Layer × Slice` 正交分桶、切片配置化登记；G0–G4 在现有 `client/` 上实施（不依赖方案 B 拆工程）；G5 `RULE_POOL` 在 M2 就绪前不放行，C1 仅作同服按账号细分备选。
 > 前置：`docs/plans/todo/canary-release-master-plan-2026-12-24.md`（总纲）、`docs/plans/todo/client-hot-update-ab-design-2026-12-24.md`（方案 A/B）、`docs/plans/todo/canary-release-scope-and-upgrade-plan-2026-12-24.md`（灰度范围 W1–W6 / B1–B6 / C1–C2）、`docs/plans/todo/process-group-canary-design-2026-12-24.md`（控制面统一归属）。
 
 ## 1. 问题陈述

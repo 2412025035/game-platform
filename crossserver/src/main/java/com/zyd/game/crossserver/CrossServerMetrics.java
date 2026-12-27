@@ -59,6 +59,8 @@ public final class CrossServerMetrics implements RoomMetrics {
     public static final String EVENT_CMD_REJECTED = "crossserver.cmd.rejected";
     public static final String EVENT_TRUSTEE_ACTIVATED = "crossserver.trustee.activated";
     public static final String EVENT_TIMER_STALE_DROPPED = "crossserver.timer.stale.dropped";
+    /** 房间计时器到期任务执行失败（执行器拒绝 / 任务异常）。 */
+    public static final String EVENT_TIMER_FAILED = "crossserver.timer.failed";
     public static final String EVENT_TICKET_CONSUMED = "crossserver.ticket.consumed";
     public static final String EVENT_LEASE_FENCED = "crossserver.lease.fenced";
     public static final String EVENT_UNIT_LOADED = "crossserver.unit.loaded";

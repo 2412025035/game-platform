@@ -1,5 +1,6 @@
 package com.zyd.game.misc.room.core;
 
+import com.zyd.game.misc.room.runtime.DirectRoomExecutor;
 import com.zyd.game.misc.room.runtime.RoomManager;
 import org.junit.Test;
 
@@ -27,7 +28,7 @@ public class RoomMetricsTest {
     private long now = 1_000_000L;
 
     private RoomManager newManager() {
-        RoomManager manager = new RoomManager(new SyncExecutor(), (roomId, type) -> new SilentLinks(),
+        RoomManager manager = new RoomManager(DirectRoomExecutor.INSTANCE, (roomId, type) -> new SilentLinks(),
                 fact -> {
                 }, roomId -> timers, () -> now, new Random(7), metrics);
         manager.registerRoomType(TYPE);
@@ -138,13 +139,6 @@ public class RoomMetricsTest {
         @Override
         public void timerStaleDropped() {
             events.add("timer.stale_dropped");
-        }
-    }
-
-    static final class SyncExecutor implements RoomManager.RoomExecutor {
-        @Override
-        public void submit(String roomId, Runnable task) {
-            task.run();
         }
     }
 

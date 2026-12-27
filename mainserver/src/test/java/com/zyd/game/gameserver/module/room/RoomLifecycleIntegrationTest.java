@@ -24,7 +24,7 @@ import com.zyd.game.engine.api.SessionRequestExecutor;
 import com.zyd.game.engine.api.session.Session;
 import com.zyd.game.engine.api.session.SessionIdentifier;
 import com.zyd.game.gameserver.module.room.runtime.CountingGameHandler;
-import com.zyd.game.gameserver.module.room.runtime.RoomHost;
+import com.zyd.game.misc.room.runtime.DirectRoomExecutor;
 import com.zyd.game.misc.room.runtime.RoomManager;
 import com.zyd.game.gameserver.user.User;
 import com.zyd.game.misc.room.core.Room;
@@ -109,7 +109,7 @@ public class RoomLifecycleIntegrationTest {
     }
 
     /** 假用户：只实现下行寻址与断言用到的能力。 */
-    static User fakeUser(long userId) {
+    public static User fakeUser(long userId) {
         return (User) Proxy.newProxyInstance(RoomLifecycleIntegrationTest.class.getClassLoader(),
                 new Class<?>[] {User.class}, (proxy, method, args) -> switch (method.getName()) {
                     case "getId" -> userId;
@@ -170,11 +170,11 @@ public class RoomLifecycleIntegrationTest {
 
     @Before
     public void setUp() {
-        manager = new RoomManager((roomId, task) -> task.run(),
+        manager = new RoomManager(DirectRoomExecutor.INSTANCE,
                 (roomId, type) -> new RoomPushLinks(server.proxy(), online::get),
                 fact -> settlements.add(fact),
                 roomId -> timersByRoom.computeIfAbsent(roomId, id -> new ManualTimers()), System::currentTimeMillis, new Random(3));
-        RoomType type = RoomHost.debugRoomType();
+        RoomType type = RoomExtension.debugRoomType();
         manager.registerRoomType(type);
         manager.registerGameHandler(new CountingGameHandler());
         RoomRuntime.install(manager);

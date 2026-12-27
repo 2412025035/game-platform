@@ -1,0 +1,92 @@
+[
+  {
+    "id": 2500000,
+    "name": "测试材料",
+    "isUsing": 1,
+    "stackLimit": 0
+  },
+  {
+    "id": 2500001,
+    "name": "牧草",
+    "isUsing": 1,
+    "stackLimit": 0
+  },
+  {
+    "id": 2500002,
+    "name": "马蹄铁",
+    "isUsing": 1,
+    "stackLimit": 0
+  },
+  {
+    "id": 2500301,
+    "name": "稻草",
+    "isUsing": 1,
+    "stackLimit": 0
+  },
+  {
+    "id": 2500302,
+    "name": "干草",
+    "isUsing": 1,
+    "stackLimit": 0
+  },
+  {
+    "id": 2500303,
+    "name": "黑麦草",
+    "isUsing": 1,
+    "stackLimit": 0
+  },
+  {
+    "id": 2500304,
+    "name": "苜蓿",
+    "isUsing": 1,
+    "stackLimit": 0
+  },
+  {
+    "id": 2500401,
+    "name": "稻米",
+    "isUsing": 1,
+    "stackLimit": 0
+  },
+  {
+    "id": 2500402,
+    "name": "玉米",
+    "isUsing": 1,
+    "stackLimit": 0
+  },
+  {
+    "id": 2500403,
+    "name": "高粱",
+    "isUsing": 1,
+    "stackLimit": 0
+  },
+  {
+    "id": 2500404,
+    "name": "燕麦",
+    "isUsing": 1,
+    "stackLimit": 0
+  },
+  {
+    "id": 2500501,
+    "name": "花生饼",
+    "isUsing": 1,
+    "stackLimit": 0
+  },
+  {
+    "id": 2500502,
+    "name": "月饼",
+    "isUsing": 1,
+    "stackLimit": 0
+  },
+  {
+    "id": 2500503,
+    "name": "梅花糕",
+    "isUsing": 1,
+    "stackLimit": 0
+  },
+  {
+    "id": 2500504,
+    "name": "豆饼",
+    "isUsing": 1,
+    "stackLimit": 0
+  }
+]

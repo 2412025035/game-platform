@@ -21,10 +21,11 @@ public class RoomEnterCodecTest {
 
     @Test
     public void requestRoundTrips() {
-        RoomEnterRequest request = new RoomEnterRequest("req-1", 42L, 7, "doudizhu-1", "doudizhu");
+        RoomEnterRequest request = new RoomEnterRequest("req-1", 42L, 7, "doudizhu-1", 9L);
         byte[] payload = codec.encodeRequest(new Object[] {request});
         RoomEnterRequest decoded = (RoomEnterRequest) codec.decodeRequest(payload)[0];
         assertEquals(request, decoded);
+        assertEquals(3, RoomEnterCodec.REQUEST_VERSION);
     }
 
     @Test
@@ -46,27 +47,27 @@ public class RoomEnterCodecTest {
     @Test
     public void requestIdOverLimitIsRejectedBeforeWrite() {
         String tooLong = "x".repeat(MatchWire.MAX_REQUEST_ID_BYTES + 1);
-        RoomEnterRequest request = new RoomEnterRequest(tooLong, 1L, 1, "r", "doudizhu");
+        RoomEnterRequest request = new RoomEnterRequest(tooLong, 1L, 1, "r", 9L);
         assertThrows(IllegalArgumentException.class, () -> codec.encodeRequest(new Object[] {request}));
     }
 
     @Test
     public void truncatedPayloadIsRejected() {
-        byte[] full = codec.encodeRequest(new Object[] {new RoomEnterRequest("r", 1L, 1, "room", "doudizhu")});
+        byte[] full = codec.encodeRequest(new Object[] {new RoomEnterRequest("r", 1L, 1, "room", 9L)});
         byte[] truncated = Arrays.copyOf(full, full.length - 3);
         assertThrows(IllegalArgumentException.class, () -> codec.decodeRequest(truncated));
     }
 
     @Test
     public void trailingBytesAreRejected() {
-        byte[] full = codec.encodeRequest(new Object[] {new RoomEnterRequest("r", 1L, 1, "room", "doudizhu")});
+        byte[] full = codec.encodeRequest(new Object[] {new RoomEnterRequest("r", 1L, 1, "room", 9L)});
         byte[] withTrailing = Arrays.copyOf(full, full.length + 1);
         assertThrows(IllegalArgumentException.class, () -> codec.decodeRequest(withTrailing));
     }
 
     @Test
     public void versionMismatchIsRejected() {
-        byte[] full = codec.encodeRequest(new Object[] {new RoomEnterRequest("r", 1L, 1, "room", "doudizhu")});
+        byte[] full = codec.encodeRequest(new Object[] {new RoomEnterRequest("r", 1L, 1, "room", 9L)});
         full[0] = 99;
         assertThrows(IllegalArgumentException.class, () -> codec.decodeRequest(full));
     }
@@ -85,7 +86,7 @@ public class RoomEnterCodecTest {
 
     @Test
     public void encodedRequestStartsWithVersionByte() {
-        byte[] payload = codec.encodeRequest(new Object[] {new RoomEnterRequest("r", 1L, 1, "room", "doudizhu")});
+        byte[] payload = codec.encodeRequest(new Object[] {new RoomEnterRequest("r", 1L, 1, "room", 9L)});
         assertTrue(payload.length > 0);
         assertArrayEquals(new byte[] {RoomEnterCodec.REQUEST_VERSION}, new byte[] {payload[0]});
     }

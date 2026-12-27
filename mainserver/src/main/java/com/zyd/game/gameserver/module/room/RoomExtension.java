@@ -7,15 +7,20 @@ import com.zyd.game.engine.api.extension.Extension;
 import com.zyd.game.engine.api.log.EngineLogger;
 import com.zyd.game.engine.api.session.SessionCloseEvent;
 import com.zyd.game.gameserver.module.room.runtime.CountingGameHandler;
+import com.zyd.game.gameserver.module.room.runtime.RoomActorExecutor;
 import com.zyd.game.gameserver.module.room.runtime.RoomActorRuntime;
-import com.zyd.game.gameserver.module.room.runtime.RoomHost;
 import com.zyd.game.gameserver.monitor.MetricsRuntime;
 import com.zyd.game.gameserver.monitor.MicrometerRoomMetrics;
 import com.zyd.game.gameserver.user.User;
 import com.zyd.game.misc.room.core.RoomMetrics;
+import com.zyd.game.misc.room.core.RoomType;
+import com.zyd.game.misc.room.core.TimerScheduler;
+import com.zyd.game.misc.room.runtime.LinksFactory;
 import com.zyd.game.misc.room.runtime.RoomManager;
+import com.zyd.game.misc.room.runtime.SettlementPort;
 
 import java.security.SecureRandom;
+import java.util.Map;
 import java.util.Random;
 
 /**
@@ -23,9 +28,10 @@ import java.util.Random;
  * 注册房间命令监听器，并在会话关闭时把玩家标记为离线。
  *
  * <h2>为什么这里只注册一个调试房型</h2>
- * 房间核心是通用的：具体游戏（斗地主等）在自己的扩展里注册 {@code RoomType} 与
+ * 房间核心是通用的：具体游戏在自己的扩展里注册 {@code RoomType} 与
  * {@code GameHandler}。本扩展注册 {@code room-debug} + {@link CountingGameHandler}
- * 只为让框架在没有任何游戏模块时也能被端到端验证。
+ * 只为让框架在没有任何游戏模块时也能被端到端验证。匹配流程由独立的匹配扩展装配，
+ * 本扩展不依赖匹配模块。
  *
  * <h2>顺序</h2>
  * 房间运行时依赖 actor 入口与调度器，二者都在引擎启动后可用；本扩展在 yaml 里
@@ -38,7 +44,6 @@ public final class RoomExtension extends Extension {
     private ServerContext serverContext;
     private GameServerEngine engine;
     private RoomCommandListeners listeners;
-    private MatchFlowService matchFlow;
 
     public RoomExtension(int id) {
         super(id);
@@ -64,50 +69,36 @@ public final class RoomExtension extends Extension {
         MetricsRuntime metricsRuntime = MetricsRuntime.current();
         MicrometerRoomMetrics roomMetrics = metricsRuntime == null
                 ? null : new MicrometerRoomMetrics(metricsRuntime.registry());
+        LinksFactory linksFactory = (roomId, type) -> new RoomPushLinks(serverContext);
+        SettlementPort settlementPort = loggingSettlementPort();
+        TimerScheduler.Factory timers = roomId ->
+                RoomTimerScheduler.onServerScheduler(roomId, actors::submit);
         RoomManager manager = new RoomManager(
-                RoomHost.localExecutor(actors),
-                RoomHost.localLinks(serverContext),
-                RoomHost.loggingSettlementPort(),
-                RoomHost.localTimers(actors),
+                new RoomActorExecutor(actors),
+                linksFactory,
+                settlementPort,
+                timers,
                 System::currentTimeMillis,
                 new Random(new SecureRandom().nextLong()),
                 roomMetrics == null ? RoomMetrics.NOOP : roomMetrics);
         if (roomMetrics != null) {
             roomMetrics.bindActiveRooms(manager::roomCount);
         }
-        manager.registerRoomType(RoomHost.debugRoomType());
+        manager.registerRoomType(debugRoomType());
         manager.registerGameHandler(new CountingGameHandler());
         RoomRuntime.install(manager);
 
         // 跨服房间的下行投影（通道 C）转会话推送：必须在 peer 服务启动前登记。
         PeerRoomPushOperation.register(() -> (cmd, message, target) ->
                 serverContext.sendCmdPbResponse(cmd, message, java.util.List.of(target)));
-        // 匹配结果闭环（match.found → room.create → 绑定映射 → 2_103）与 2_104 回执。
-        // 房间票据（A5-L）：按系统属性 ticket.redis.host/port/db 装配（启动参数 -D 提供）；
-        // 未配置时 ticketStore 为 null，不签票，路径 A（leaseEpoch 进房）照常。
-        matchFlow = new MatchFlowService(
-                () -> MatchFlowService.adapt(
-                        com.zyd.game.gameserver.crossserver.CrossServerRouterRuntime.current().orElse(null)),
-                userId -> com.zyd.game.gameserver.user.UserService.instance.getOnlineUserByUserId(userId),
-                (cmd, message, target) -> serverContext.sendCmdPbResponse(cmd, message, java.util.List.of(target)),
-                new com.zyd.game.gameserver.warzone.EngineLogSink(),
-                com.zyd.game.rpc.ticket.RoomTicketRedis.openIfConfigured(),
-                MatchFlowService.DEFAULT_TICKET_TTL_SECONDS);
-        MatchFlowRuntime.install(matchFlow);
-        PeerMatchOperation.register(() -> MatchFlowRuntime.current().orElse(null));
-
         listeners = new RoomCommandListeners(serverContext);
         engine.getExtensionManager().addListeners(listeners);
         EngineLogger.defaultLog.info("<RoomExtension> 通用房间运行时已安装（调试房型 {}）",
-                RoomHost.debugRoomType().typeId());
+                debugRoomType().typeId());
     }
 
     @Override
     public void destroy() {
-        if (matchFlow != null) {
-            MatchFlowRuntime.uninstall(matchFlow);
-            matchFlow = null;
-        }
         RoomRuntime.uninstall();
         listeners = null;
     }
@@ -125,5 +116,27 @@ public final class RoomExtension extends Extension {
         if (user != null) {
             current.onSessionClose(user.getId());
         }
+    }
+
+    /**
+     * 内置调试房型（R1 计数用）。
+     *
+     * @return 房型
+     */
+    static RoomType debugRoomType() {
+        return new RoomType("room-debug", "counting", 2, 2, 0,
+                Map.of("settlement", 30_000L, "offlineGrace", 60_000L));
+    }
+
+    /**
+     * 不落库的结算端口（默认）：只记日志。真正的结算落库属于具体游戏，由游戏模块注入自己的端口。
+     *
+     * @return 端口
+     */
+    static SettlementPort loggingSettlementPort() {
+        return fact -> EngineLogger.defaultLog.info(
+                "<RoomSettlement> roundId={} roomId={} type={} summary={} participants={}",
+                fact.roundId(), fact.roomId(), fact.roomTypeId(), fact.summary(),
+                fact.participants().size());
     }
 }

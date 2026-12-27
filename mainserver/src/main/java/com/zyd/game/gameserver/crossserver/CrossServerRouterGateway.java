@@ -5,9 +5,11 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 
 import com.zyd.game.base.util.LogLevel;
@@ -135,6 +137,12 @@ public final class CrossServerRouterGateway implements AutoCloseable {
 
     private final ScheduledExecutorService scheduler;
 
+    /** 刷新协程执行器（虚拟线程）：调度线程只触发刷新任务，等待控制面 / JDBC 发生在虚拟线程上。 */
+    private final ExecutorService refreshExecutor;
+
+    /** 防重入：上一轮刷新未结束时跳过本轮触发。 */
+    private final AtomicBoolean refreshInFlight = new AtomicBoolean();
+
     private final AtomicLong refreshCount = new AtomicLong();
 
     private final AtomicLong failedRefreshCount = new AtomicLong();
@@ -179,6 +187,8 @@ public final class CrossServerRouterGateway implements AutoCloseable {
             thread.setDaemon(true);
             return thread;
         });
+        this.refreshExecutor = Executors.newThreadPerTaskExecutor(
+                Thread.ofVirtual().name("crossserver-router-refresh-task-", 0).factory());
     }
 
     /** 按系统属性决定「建还是不建」；未配置只打一行 INFO，配置了但非法则抛。 */
@@ -226,13 +236,31 @@ public final class CrossServerRouterGateway implements AutoCloseable {
     /** 拉一次路由表并启动周期刷新。 */
     public void start() {
         refresh();
-        scheduler.scheduleWithFixedDelay(this::refreshSafely, config.refreshIntervalMs(),
+        scheduler.scheduleWithFixedDelay(this::triggerRefresh, config.refreshIntervalMs(),
                 config.refreshIntervalMs(), TimeUnit.MILLISECONDS);
         logSink.log(LogLevel.INFO, EVENT_STARTED, Logs.fields(
                 "controlHost", config.controlHost(),
                 "controlPort", config.controlPort(),
                 "purposes", config.purposes(),
                 "refreshIntervalMs", config.refreshIntervalMs()));
+    }
+
+    /** 调度线程只触发；刷新主体投到虚拟线程执行器，并防重入。 */
+    private void triggerRefresh() {
+        if (!refreshInFlight.compareAndSet(false, true)) {
+            return;
+        }
+        try {
+            refreshExecutor.execute(() -> {
+                try {
+                    refreshSafely();
+                } finally {
+                    refreshInFlight.set(false);
+                }
+            });
+        } catch (RuntimeException e) {
+            refreshInFlight.set(false);
+        }
     }
 
     private void refreshSafely() {
@@ -447,6 +475,7 @@ public final class CrossServerRouterGateway implements AutoCloseable {
         }
         closed = true;
         scheduler.shutdownNow();
+        refreshExecutor.shutdownNow();
         try {
             scheduler.awaitTermination(3, TimeUnit.SECONDS);
         } catch (InterruptedException e) {

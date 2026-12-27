@@ -1,5 +1,7 @@
 package com.zyd.game.crossserver.match;
 
+import com.zyd.game.crossserver.CrossActorDispatcher;
+
 import java.security.SecureRandom;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -15,6 +17,7 @@ import com.zyd.game.rpc.crossserver.CrossServerHandler;
 import com.zyd.game.rpc.match.RoomCalls;
 import com.zyd.game.rpc.ticket.RoomTicketRedis;
 import com.zyd.game.rpc.ticket.RoomTicketStore;
+import com.zyd.game.rpc.warzone.publish.Slf4jLogSink;
 
 /**
  * <b>跨服房间玩法（{@code purpose="ddz-room"}）</b>：在跨服分片里承载斗地主房间。
@@ -89,9 +92,9 @@ public final class DdzRoomModule implements CrossFeatureModule {
         }
         // 回源网关与 ownerEpoch 必须取宿主传给本组的上下文（不是模块构造时某一份）：
         // 单元随租约重建，切主后新单元拿到的是新代次。
-        return new DdzRoomUnit(new com.zyd.game.crossserver.CrossActorDispatcher(PURPOSE),
+        return new DdzRoomUnit(new CrossActorDispatcher(PURPOSE),
                 unitContext.gateway(), new Random(new SecureRandom().nextLong()),
-                new com.zyd.game.rpc.warzone.publish.Slf4jLogSink(), unitContext.ownerEpoch(),
+                new Slf4jLogSink(), unitContext.ownerEpoch(),
                 ticketStore, effective);
     }
 

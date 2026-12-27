@@ -51,12 +51,32 @@ public final class CrossActorDispatcher extends ActorTypeEntry {
         return ActorKey.of(ACTOR_TYPE, purpose, groupIndex);
     }
 
-    /** 投递并等待结果。 */
+    /**
+     * 投递并等待结果（阻塞）。
+     *
+     * <p>只应在虚拟线程上调用（gRPC handler / 虚拟线程任务）；平台线程调用会占住载体，
+     * 需要非阻塞时改用 {@link #invokeAsync(ActorKey, Supplier)}。
+     */
     public <T> T call(ActorKey key, Supplier<T> work) {
         Objects.requireNonNull(key, "key");
         Objects.requireNonNull(work, "work");
         CompletableFuture<T> future = invoke(key, work);
         return future.join();
+    }
+
+    /**
+     * 投递并返回 future（不阻塞）。
+     *
+     * <p>邮箱满 / runtime 关闭时返回已失败的 future；任务异常兑现到 future。
+     *
+     * @param key  actor key
+     * @param work 任务
+     * @return 结果 future
+     */
+    public <T> CompletableFuture<T> invokeAsync(ActorKey key, Supplier<T> work) {
+        Objects.requireNonNull(key, "key");
+        Objects.requireNonNull(work, "work");
+        return super.invoke(key, work);
     }
 
     /** 关闭本模块的 Actor（宿主关服时调用；重复调用安全）。 */

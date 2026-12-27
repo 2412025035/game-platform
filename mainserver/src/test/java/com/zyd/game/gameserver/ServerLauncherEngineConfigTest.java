@@ -149,6 +149,7 @@ public class ServerLauncherEngineConfigTest {
                 "com.zyd.game.gameserver.observation.PermitExpansionLogExtension",
                 "com.zyd.game.gameserver.user.mail.MailboxExtension",
                 "com.zyd.game.gameserver.module.room.RoomExtension",
+                "com.zyd.game.gameserver.module.match.MatchExtension",
                 "com.zyd.game.gameserver.peer.PeerExtension",
                 "com.zyd.game.gameserver.risk.RiskSignalExtension",
                 "com.zyd.game.gameserver.module.doudizhu.DoudizhuExtension");

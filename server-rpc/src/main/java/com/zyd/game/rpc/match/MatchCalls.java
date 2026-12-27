@@ -20,7 +20,7 @@ public final class MatchCalls {
      * <p>放在契约旁边而不是各写一份：两边拼错一个字的表现是游戏服把请求发到一个不存在的
      * purpose（{@code NOT_READY}），日志里看不出来是拼写问题。
      */
-    public static final String PURPOSE = "ddz-match";
+    public static final String PURPOSE = "match";
 
     /** 契约方法名（注册 codec 时的键，必须与 {@link MatchContract#join} 一致）。 */
     public static final String METHOD_JOIN = "join";
@@ -35,10 +35,10 @@ public final class MatchCalls {
     public static final String OPERATION_CANCEL = PeerContracts.operationOf(MatchContract.class, METHOD_CANCEL);
 
     /**
-     * 匹配结果通知的通道 C 事件名（跨服 {@code ddz-match} → 成员所在游戏服）。
+     * 匹配结果通知的通道 C 事件名（跨服 {@code match} → 成员所在游戏服）。
      *
      * <p>载荷是 {@link MatchFoundNotice} 的二进制（{@link MatchFoundCodec}），不是 {@code 2_103}：
-     * 房号要由 {@code ddz-room} 分配，游戏服收到通知后先 {@code room.create} 再给玩家推 {@code 2_103}。
+     * 房号要由 {@code room} 模块分配，游戏服收到通知后先 {@code room.create} 再给玩家推 {@code 2_103}。
      */
     public static final String MATCH_FOUND_EVENT = "match.found";
 

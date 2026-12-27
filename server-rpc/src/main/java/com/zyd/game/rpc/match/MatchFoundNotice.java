@@ -3,10 +3,10 @@ package com.zyd.game.rpc.match;
 import java.util.List;
 
 /**
- * 凑齐一桌的匹配结果（跨服 {@code ddz-match} → 游戏服，通道 C 可丢通知 {@code match.found} 的负载）。
+ * 凑齐一桌的匹配结果（跨服 {@code match} → 游戏服，通道 C 可丢通知 {@code match.found} 的负载）。
  *
  * <p><b>为什么不直接推 {@code 2_103}</b>：{@code 2_103} 必须带 {@code roomId}，而房间由
- * {@code ddz-room} 分配；游戏服收到本通知后先以 {@code matchId} 幂等调用 {@code room.create}
+ * {@code room} 分配；游戏服收到本通知后先以 {@code matchId} 幂等调用 {@code room.create}
  * 拿到房号与路由，再给本地玩家推 {@code 2_103}。
  *
  * @param matchId  桌标识（建房幂等键）

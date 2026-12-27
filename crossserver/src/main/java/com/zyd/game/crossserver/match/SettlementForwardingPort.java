@@ -12,6 +12,7 @@ import com.zyd.game.crossserver.CrossServerMetrics;
 import com.zyd.game.crossserver.GameServerGateway;
 import com.zyd.game.misc.room.core.SettlementFact;
 import com.zyd.game.misc.room.runtime.RoomManager;
+import com.zyd.game.misc.room.runtime.SettlementPort;
 import com.zyd.game.rpc.settlement.SettlementApplyCodec;
 import com.zyd.game.rpc.settlement.SettlementApplyRequest;
 import com.zyd.game.rpc.settlement.SettlementCalls;
@@ -41,7 +42,7 @@ import com.zyd.game.rpc.settlement.SettlementCalls;
  *
  * <p><b>并发</b>：{@link #zoneOfUser} 是并发映射；本类无其它可变状态。
  */
-final class SettlementForwardingPort implements RoomManager.SettlementPort {
+final class SettlementForwardingPort implements SettlementPort {
 
     /** 事件名（监控大板的聚合键）：送达失败。 */
     static final String EVENT_FORWARD_FAILED = "settlement.forward.failed";

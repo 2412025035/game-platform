@@ -9,7 +9,7 @@ import java.util.Optional;
  * {@code 2_103 MatchResultNotify.route} 的可解析表示：玩家 / 游戏服据此知道房间在哪个跨服分组。
  *
  * <h2>串格式</h2>
- * <pre>purpose=ddz-room;snapshotVersion=3;groupIndex=1;ownerNodeId=cross-1;ownerEpoch=7</pre>
+ * <pre>purpose=room;snapshotVersion=3;groupIndex=1;ownerNodeId=cross-1;ownerEpoch=7</pre>
  *
  * <p>只做「格式化 + 解析」：链路 A 下客户端不直接用它寻址（进房仍经游戏服网关按区服路由），
  * 它用于排障展示与路径 B 直连网关的预留。解析对未知键 / 缺键返回空，不猜默认值。

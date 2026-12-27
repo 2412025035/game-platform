@@ -14,10 +14,20 @@ import com.zyd.game.misc.room.core.TimerScheduler;
 import org.junit.Test;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Random;
+import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 
 import static org.junit.Assert.*;
 
@@ -152,19 +162,90 @@ public class RoomManagerTest {
     }
 
     @Test
-    public void rejectedExecutorSurfacesAsError() {
-        RoomManager manager = new RoomManager((roomId, task) -> {
-            throw new java.util.concurrent.RejectedExecutionException("full");
+    public void rejectedExecutorSurfacesAsFailedFuture() throws Exception {
+        RoomManager manager = new RoomManager(new RoomExecutor() {
+            @Override
+            public <T> CompletableFuture<T> execute(String roomId, Supplier<T> work) {
+                throw new RejectedExecutionException("full");
+            }
         }, (roomId, type) -> new RecordingLinks(), fact -> {
         }, roomId -> timers, System::currentTimeMillis, new Random(7));
         manager.registerRoomType(TYPE);
         manager.registerGameHandler(new TapGame());
         String roomId = manager.createRoom(100L, TYPE.typeId());
+
+        CompletableFuture<JoinResult> future = manager.join(roomId, 101L);
+        assertTrue("执行器拒绝必须显式失败", future.isCompletedExceptionally());
+        ExecutionException error = assertThrows(ExecutionException.class, future::get);
+        assertTrue(error.getCause().getMessage().contains("房间忙"));
+        assertTrue(manager.leave(roomId, 101L).isCompletedExceptionally());
+        assertTrue(manager.ready(roomId, 101L).isCompletedExceptionally());
+        assertTrue(manager.command(roomId, 101L, new GameCommand(101L, "tap", null)).isCompletedExceptionally());
+    }
+
+    @Test
+    public void taskFailureIsPropagatedToFuture() throws Exception {
+        RoomManager manager = new RoomManager(new RoomExecutor() {
+            @Override
+            public <T> CompletableFuture<T> execute(String roomId, Supplier<T> work) {
+                try {
+                    return CompletableFuture.completedFuture(work.get());
+                } catch (Throwable e) {
+                    return CompletableFuture.failedFuture(e);
+                }
+            }
+        }, (roomId, type) -> new RecordingLinks(), fact -> {
+        }, roomId -> timers, System::currentTimeMillis, new Random(7));
+        manager.registerRoomType(TYPE);
+        manager.registerGameHandler(new TapGame() {
+            @Override
+            public void onCommand(GameContext ctx, long userId, GameCommand cmd) {
+                throw new IllegalStateException("boom");
+            }
+        });
+        String roomId = manager.createRoom(100L, TYPE.typeId());
+        manager.join(roomId, 101L).get();
+        manager.ready(roomId, 100L).get();
+        manager.ready(roomId, 101L).get();
+        ExecutionException error = assertThrows(ExecutionException.class,
+                () -> manager.command(roomId, 100L, new GameCommand(100L, "tap", null)).get());
+        assertTrue(error.getCause() instanceof IllegalStateException);
+        assertEquals("boom", error.getCause().getMessage());
+    }
+
+    @Test
+    public void unknownRoomCommandFailsFuture() {
+        RoomManager manager = newManager();
+        assertTrue(manager.command("nope", 1L, new GameCommand(1L, "tap", null)).isCompletedExceptionally());
+    }
+
+    @Test
+    public void createRoomIsThreadSafe() throws Exception {
+        RoomManager manager = newManager();
+        int threads = 8;
+        int perThread = 50;
+        ExecutorService pool = Executors.newFixedThreadPool(threads);
+        List<Future<List<String>>> futures = new ArrayList<>();
         try {
-            manager.join(roomId, 101L);
-            fail("执行器拒绝必须显式失败");
-        } catch (IllegalStateException expected) {
-            assertTrue(expected.getMessage().contains("房间忙"));
+            for (int t = 0; t < threads; t++) {
+                Future<List<String>> f = pool.submit(() -> {
+                    List<String> ids = new ArrayList<>(perThread);
+                    for (int i = 0; i < perThread; i++) {
+                        ids.add(manager.createRoom(Thread.currentThread().getId() * 10_000L + i,
+                                TYPE.typeId()));
+                    }
+                    return ids;
+                });
+                futures.add(f);
+            }
+            Set<String> all = new HashSet<>();
+            for (Future<List<String>> f : futures) {
+                all.addAll(f.get(10, TimeUnit.SECONDS));
+            }
+            assertEquals(threads * perThread, all.size());
+            assertEquals(threads * perThread, manager.roomCount());
+        } finally {
+            pool.shutdownNow();
         }
     }
 
@@ -264,13 +345,17 @@ public class RoomManagerTest {
 
     // ------------------------------------------------------------ 空闲回收与玩家索引
 
-    static final class SyncExecutor implements RoomManager.RoomExecutor {
+    static final class SyncExecutor implements RoomExecutor {
         final List<String> order = new ArrayList<>();
 
         @Override
-        public void submit(String roomId, Runnable task) {
+        public <T> CompletableFuture<T> execute(String roomId, Supplier<T> work) {
             order.add(roomId);
-            task.run();
+            try {
+                return CompletableFuture.completedFuture(work.get());
+            } catch (Throwable e) {
+                return CompletableFuture.failedFuture(e);
+            }
         }
     }
 
@@ -311,7 +396,7 @@ public class RoomManagerTest {
     /**
      * 两人一局、点一下就得分的假游戏。
      */
-    static final class TapGame implements GameHandler {
+    static class TapGame implements GameHandler {
         @Override
         public String gameType() {
             return "tap";

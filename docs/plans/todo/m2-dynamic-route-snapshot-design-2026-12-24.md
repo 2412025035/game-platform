@@ -1,10 +1,11 @@
 # M2 施工设计：版本化路由快照与登录期版本门槛
 
 > 日期：2026-12-24。
-> 状态：**施工设计，待评审；未实施**。
+> 状态：**施工设计，已评审确认（2026-12-27）；待实施（P1）**。
+> 评审记录（2026-12-27）：已评审确认，按推荐口径实施。确认项：静态目录叠加控制面版本化快照；快照超 TTL fail-closed 不回落静态 peer（建议 TTL ≥ 3×60s）；`ZoneRoute` 只追加字段保留旧构造；`/zones` 只追加字段、`/choose` 在 `canary.visible` 后加版本门槛 403；`minClientVersion` 可先启用，`minClientAsset` 随 A0–A6 已具备可启用；动态覆盖按解析后的 `zoneUnitId` 生效。
 > 总纲：`docs/plans/todo/canary-release-master-plan-2026-12-24.md` §5、§8。
 > 目标形态：`docs/plans/todo/process-group-canary-design-2026-12-24.md` §3、§7。
-> 前置：M1（`docs/plans/todo/m1-control-plane-drain-design-2026-12-24.md`）已落地；A0–A6 提供客户端资源版本标识。
+> 前置：M1（`docs/plans/done/m1-control-plane-drain-design-2026-12-24.md`）已落地；A0–A6 提供客户端资源版本标识。
 
 ## 1. M2 的目标与非目标
 

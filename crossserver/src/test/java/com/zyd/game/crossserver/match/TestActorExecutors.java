@@ -1,7 +1,10 @@
 package com.zyd.game.crossserver.match;
 
+import java.util.concurrent.CompletableFuture;
+import java.util.function.Supplier;
+
 import com.zyd.game.crossserver.CrossActorDispatcher;
-import com.zyd.game.misc.room.runtime.RoomManager;
+import com.zyd.game.misc.room.runtime.RoomExecutor;
 
 /**
  * 测试用「真实分片 Actor」执行器：把房间任务投到 {@link CrossActorDispatcher} 的组级 Actor 上执行，
@@ -23,10 +26,12 @@ final class TestActorExecutors {
         return DISPATCHER;
     }
 
-    static RoomManager.RoomExecutor actorBacked() {
-        return (roomId, task) -> DISPATCHER.call(DISPATCHER.shardActor(0), () -> {
-            task.run();
-            return null;
-        });
+    static RoomExecutor actorBacked() {
+        return new RoomExecutor() {
+            @Override
+            public <T> CompletableFuture<T> execute(String roomId, Supplier<T> work) {
+                return DISPATCHER.invokeAsync(DISPATCHER.shardActor(0), work);
+            }
+        };
     }
 }

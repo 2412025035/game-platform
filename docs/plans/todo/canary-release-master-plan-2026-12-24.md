@@ -1,17 +1,18 @@
 # 灰度发布总体方案（统一口径）
 
 > 日期：2026-12-24。
-> 状态：**总纲方案，待评审；实施按分阶段推进**。
+> 状态：**总纲方案，已评审确认（2026-12-27）；实施按分阶段推进**。
+> 评审记录（2026-12-27）：已评审确认，按推荐口径实施。确认项：策略选择器以一致性边界为唯一判据；B1 服务端玩法规则不按账号灰度，首选控制面统一归属的进程组灰度（M0–M3），C1 仅备选；各层分桶独立；无按组指标与一键回滚不放 5%。
 > 本文件收敛并取代此前分散结论，是灰度体系的**单一入口**；细节见各分册：
 > - `docs/plans/todo/canary-release-scope-and-upgrade-plan-2026-12-24.md`（范围权威表 + 策略选择器）
 > - `docs/plans/todo/client-hot-update-ab-design-2026-12-24.md`（客户端加载链路 A/B）
 > - `docs/plans/todo/in-game-canary-layering-design-2026-12-24.md`（游戏内分层切片）
 > - `docs/plans/todo/process-group-canary-design-2026-12-24.md`（**控制面统一归属：服务端灰度目标形态**，M0–M3）
-> - `docs/plans/todo/m1-control-plane-drain-design-2026-12-24.md`（M1 施工设计：控制面接管写权与按单元排空）
+> - `docs/plans/done/m1-control-plane-drain-design-2026-12-24.md`（M1 施工设计：控制面接管写权与按单元排空）
 > - `docs/plans/todo/m2-dynamic-route-snapshot-design-2026-12-24.md`（M2 施工设计：版本化路由快照与登录期版本门槛）
 > - `docs/plans/todo/m3-unified-orchestration-design-2026-12-24.md`（M3 施工设计：统一编排、发布状态机与按组熔断）
-> - `docs/plans/todo/a0-a6-client-loading-design-2026-12-24.md`（A0–A6 施工设计：客户端加载链路）
-> - `docs/plans/todo/s1-group-observability-design-2026-12-25.md`（S1 施工设计：按组观测与 GM 汇总看板）
+> - `docs/plans/done/a0-a6-client-loading-design-2026-12-24.md`（A0–A6 施工设计：客户端加载链路）
+> - `docs/plans/done/s1-group-observability-design-2026-12-25.md`（S1 施工设计：按组观测与 GM 汇总看板）
 > - `docs/plans/todo/s3-protocol-evolution-gate-design-2026-12-25.md`（S3 施工设计：协议演进门禁）
 
 ## 1. 第一性原理：一致性边界决定策略

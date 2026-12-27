@@ -6,7 +6,8 @@
 #      且在 ItemStore 之后（drain 刷库要用 FlushRuntime）；
 #   3) Room 在 Peer 之前 init（RoomExtension 要登记跨服房间下行操作 2_100..2_200，
 #      而 PeerService 启动时会冻结操作表；晚登记会失败并让房间推送丢失）；
-#   4) Doudizhu 在 Room 之后 init（要往 RoomManager 注册房型与插件）。
+#   4) Match 在 Room 之后、Peer 之前 init（按 RoomRuntime 查房型，登记 match.found 入站操作）；
+#   5) Doudizhu 在 Room 之后 init（要往 RoomManager 注册房型与插件）。
 # 网关（WarZone / CrossServer）与其它模块没有 init 依赖，统一放在 admin 之后、业务模块之前；
 # destroy 逆序时它们在物品 / 归属之后才关闭（与原组合根内的相对顺序一致：先停业务，再停出站）。
 extensionFactory:
@@ -33,6 +34,9 @@ extensionFactory:
     # 它在 init 里登记跨服房间下行操作，必须排在 Peer 之前（Peer 启动即冻结操作表）。
     - id: 11
       className: "com.zyd.game.gameserver.module.room.RoomExtension"
+    # 匹配：依赖 RoomRuntime 查询房型；登记 2_5/2_6 与 match.found 入站操作，必须在 Peer 之前。
+    - id: 13
+      className: "com.zyd.game.gameserver.module.match.MatchExtension"
     - id: 9
       className: "com.zyd.game.gameserver.peer.PeerExtension"
     # 风控行为信号：排在 ItemStore 之后（共用 DbManager 的连接池；destroy 逆序时先停采集）。

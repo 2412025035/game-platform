@@ -1,5 +1,7 @@
 package com.zyd.game.gameserver.module.room;
 
+import com.zyd.game.gameserver.peer.PeerOperations;
+
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -12,6 +14,10 @@ import com.zyd.game.protobuf.support.ProtobufMessage;
 import com.zyd.game.rpc.peer.PeerCall;
 import com.zyd.game.rpc.peer.PeerCallHandler;
 import com.zyd.game.rpc.peer.PeerResult;
+import com.zyd.game.gameserver.user.User;
+import com.zyd.game.gameserver.user.UserService;
+import com.zyd.game.protobuf.support.ProtobufMappingPool;
+import java.util.LinkedHashMap;
 
 /**
  * <b>跨服房间的下行入站操作</b>：跨服房间经通道 C 推来的投影，在这里转成会话推送。
@@ -52,13 +58,13 @@ public final class PeerRoomPushOperation {
     public static void register(Supplier<PbResponseSender> sender) {
         Objects.requireNonNull(sender, "sender");
         for (Map.Entry<String, PeerCallHandler> entry : bind(sender).entrySet()) {
-            com.zyd.game.gameserver.peer.PeerOperations.register(entry.getKey(), entry.getValue());
+            PeerOperations.register(entry.getKey(), entry.getValue());
         }
     }
 
     /** 绑定出处理器表（包内可见：用例要能测而不碰进程级登记表）。 */
     static Map<String, PeerCallHandler> bind(Supplier<PbResponseSender> sender) {
-        Map<String, PeerCallHandler> handlers = new java.util.LinkedHashMap<>();
+        Map<String, PeerCallHandler> handlers = new LinkedHashMap<>();
         for (String cmd : new String[] {RoomCommands.STATE, RoomCommands.SETTLEMENT,
                 RoomCommands.DISMISSED, RoomCommands.ERROR}) {
             handlers.put(cmd, call -> push(call, cmd, sender.get()));
@@ -80,8 +86,7 @@ public final class PeerRoomPushOperation {
             return PeerResult.of(new byte[0]);
         }
         // 离线直接丢：推送没有补偿语义，重连时由进房重放全量状态。
-        com.zyd.game.gameserver.user.User target =
-                com.zyd.game.gameserver.user.UserService.instance.getOnlineUserByUserId(userId);
+        User target = UserService.instance.getOnlineUserByUserId(userId);
         if (target == null) {
             return PeerResult.of(new byte[0]);
         }
@@ -91,7 +96,7 @@ public final class PeerRoomPushOperation {
     }
 
     /** 从上下文取目标用户；缺失或非法返回 {@code 0}。 */
-    static long userIdOf(PeerCall call) {
+    public static long userIdOf(PeerCall call) {
         String raw = call.context() == null ? null : call.context().get(CONTEXT_USER_ID);
         if (raw == null || raw.isBlank()) {
             return 0L;
@@ -112,8 +117,8 @@ public final class PeerRoomPushOperation {
         if (payload == null || payload.length == 0) {
             return Optional.empty();
         }
-        String msgClsName = com.zyd.game.protobuf.support.ProtobufMappingPool.instance
-                .getMsgClsName(com.zyd.game.protobuf.support.ProtobufMappingPool.ProtobufMappingType.RESPONSE, cmd);
+        String msgClsName = ProtobufMappingPool.instance
+                .getMsgClsName(ProtobufMappingPool.ProtobufMappingType.RESPONSE, cmd);
         if (msgClsName == null) {
             return Optional.empty();
         }

@@ -24,6 +24,7 @@ import com.zyd.game.gameserver.module.room.RoomCommandListeners;
 import com.zyd.game.gameserver.module.room.RoomPushLinks;
 import com.zyd.game.gameserver.module.room.RoomRuntime;
 import com.zyd.game.gameserver.module.room.RoomTestLinks;
+import com.zyd.game.misc.room.runtime.DirectRoomExecutor;
 import com.zyd.game.misc.room.runtime.RoomManager;
 import com.zyd.game.gameserver.user.User;
 import com.zyd.game.misc.room.core.Room;
@@ -188,7 +189,7 @@ public class DoudizhuRoomIntegrationTest {
     public void setUp() {
         ProtobufMappingPool.instance.loadFiles(protoRoot().resolve("mapping").resolve("doudizhu.xml").toString());
         ProtobufDescriptorPool.instance.loadFiles(protoRoot().resolve("ds").resolve("doudizhu.ds").toString());
-        manager = new RoomManager((roomId, task) -> task.run(),
+        manager = new RoomManager(DirectRoomExecutor.INSTANCE,
                 (roomId, type) -> RoomTestLinks.of(server.proxy(), online::get),
                 fact -> settlements.add(fact),
                 roomId -> timersByRoom.computeIfAbsent(roomId, id -> new ManualTimers()),

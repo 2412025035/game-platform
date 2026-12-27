@@ -1,4 +1,4 @@
-package com.zyd.game.gameserver.module.room;
+package com.zyd.game.gameserver.module.match;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -20,6 +20,9 @@ import org.junit.Test;
 import com.zyd.game.base.util.LogLevel;
 import com.zyd.game.engine.api.session.SessionIdentifier;
 import com.zyd.game.gameserver.compat.PbResponseSender;
+import com.zyd.game.gameserver.module.room.PeerRoomPushOperation;
+import com.zyd.game.gameserver.module.room.RoomLifecycleIntegrationTest;
+import com.zyd.game.misc.room.core.RoomCommands;
 import com.zyd.game.gameserver.user.User;
 import com.zyd.game.protobuf.support.Message;
 import com.zyd.game.protobuf.support.ProtobufDescriptorPool;
@@ -97,7 +100,7 @@ public class MatchFlowServiceTest {
 
         assertEquals(1, sent.size());
         Sent push = sent.get(0);
-        assertEquals(RoomPushLinks.CMD_MATCH_RESULT, push.cmd);
+        assertEquals(RoomCommands.MATCH_RESULT, push.cmd);
         assertEquals(ALICE, ((User) push.target).getId());
         assertEquals("doudizhu-1", push.message.getString("roomId"));
         assertEquals("doudizhu", push.message.getString("roomType"));
@@ -147,7 +150,7 @@ public class MatchFlowServiceTest {
         flow.pushMatchAck(ALICE, "doudizhu", "QUEUED", 2);
         flow.pushMatchAck(ALICE, "doudizhu", "CANCELLED", 0);
         assertEquals(2, sent.size());
-        assertEquals(RoomPushLinks.CMD_MATCH_ACK, sent.get(0).cmd);
+        assertEquals(RoomCommands.MATCH_ACK, sent.get(0).cmd);
         assertEquals("QUEUED", sent.get(0).message.getString("status"));
         assertEquals(2, sent.get(0).message.getInt("position"));
         assertEquals("CANCELLED", sent.get(1).message.getString("status"));

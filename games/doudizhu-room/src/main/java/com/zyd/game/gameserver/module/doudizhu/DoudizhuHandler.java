@@ -19,6 +19,7 @@ import com.zyd.game.misc.room.core.SettlementOutcome;
 import com.zyd.game.misc.room.core.StartResult;
 
 import com.zyd.game.protobuf.support.Message;
+import com.zyd.game.protobuf.support.MessageBytes;
 import com.zyd.game.protobuf.support.ProtobufMessage;
 /**
  * <b>斗地主房间插件</b>：把 {@link DdzRound} 的规则接到通用房间框架上。
@@ -103,12 +104,19 @@ public final class DoudizhuHandler implements GameHandler {
             return;
         }
         switch (cmd.cmd()) {
-            case DoudizhuCommands.BID -> handleBid(ctx, round, seat, userId, (Message) cmd.payload());
-            case DoudizhuCommands.PLAY -> handlePlay(ctx, round, seat, userId, (Message) cmd.payload());
+            case DoudizhuCommands.BID -> handleBid(ctx, round, seat, userId,
+                    decodeRequest(DoudizhuCommands.BID_REQ, cmd.payload()));
+            case DoudizhuCommands.PLAY -> handlePlay(ctx, round, seat, userId,
+                    decodeRequest(DoudizhuCommands.PLAY_REQ, cmd.payload()));
             case DoudizhuCommands.PASS -> handlePass(ctx, round, seat, userId);
             case DoudizhuCommands.HINT -> handleHint(ctx, round, seat, userId);
             default -> ctx.error(userId, RoomResultConst.GAME_REJECTED, "未知命令：" + cmd.cmd());
         }
+    }
+
+    /** 按协议描述符解析游戏请求字节；通用房间层不解析游戏内命令。 */
+    private static Message decodeRequest(String message, byte[] payload) {
+        return ProtobufMessage.create(messageClass(message), payload == null ? new byte[0] : payload);
     }
 
     // ---------------------------------------------------------------- 叫分
@@ -196,7 +204,7 @@ public final class DoudizhuHandler implements GameHandler {
             return;
         }
         Optional<List<Integer>> move = PlayValidator.smallestBeating(round.hand(seat), round.tablePattern());
-        Message response = ProtobufMessage.create(messageClass("HintResp"))
+        Message response = ProtobufMessage.create(messageClass(DoudizhuCommands.HINT_RESP))
                 .putInt("resultConst", 0)
                 .putString("resultMsg", "")
                 .putList("cards", move.orElse(List.of()));
@@ -226,7 +234,7 @@ public final class DoudizhuHandler implements GameHandler {
             // 叫分超时 = 不叫。
             int seat = round.currentBidTurn();
             long userId = ctx.seats().get(seat).userId();
-            handleBid(ctx, round, seat, userId, ProtobufMessage.create(messageClass("BidReq")).putInt("score", 0));
+            handleBid(ctx, round, seat, userId, ProtobufMessage.create(messageClass(DoudizhuCommands.BID_REQ)).putInt("score", 0));
             return;
         }
         // 出牌超时：托管代打（能压就出最小可压牌，否则过）。
@@ -234,7 +242,7 @@ public final class DoudizhuHandler implements GameHandler {
         long userId = ctx.seats().get(seat).userId();
         Optional<List<Integer>> move = PlayValidator.smallestBeating(round.hand(seat), round.tablePattern());
         if (move.isPresent()) {
-            handlePlay(ctx, round, seat, userId, ProtobufMessage.create(messageClass("PlayReq")).putList("cards", move.get()));
+            handlePlay(ctx, round, seat, userId, ProtobufMessage.create(messageClass(DoudizhuCommands.PLAY_REQ)).putList("cards", move.get()));
         } else {
             handlePass(ctx, round, seat, userId);
         }
@@ -251,8 +259,8 @@ public final class DoudizhuHandler implements GameHandler {
             return Optional.empty();
         }
         return PlayValidator.smallestBeating(round.hand(seat), round.tablePattern())
-                .map(cards -> new GameCommand(userId, DoudizhuCommands.PLAY,
-                        ProtobufMessage.create(messageClass("PlayReq")).putList("cards", cards)));
+                .map(cards -> new GameCommand(userId, DoudizhuCommands.PLAY, MessageBytes.encode(
+                        ProtobufMessage.create(messageClass(DoudizhuCommands.PLAY_REQ)).putList("cards", cards))));
     }
 
     // ---------------------------------------------------------------- 离场 / 销毁
@@ -286,7 +294,7 @@ public final class DoudizhuHandler implements GameHandler {
     }
 
     private GameView encodeView(DdzRound round, int seat) {
-        ProtobufMessage view = ProtobufMessage.create(messageClass("DdzView"))
+        ProtobufMessage view = ProtobufMessage.create(messageClass(DoudizhuCommands.VIEW_MSG))
                 .putInt("seat", seat);
         if (seat >= 0) {
             view.putList("hand", round.hand(seat));
@@ -330,14 +338,14 @@ public final class DoudizhuHandler implements GameHandler {
     private void pushDeal(GameContext ctx, DdzRound round) {
         for (int seat = 0; seat < SEATS; seat++) {
             long userId = ctx.seats().get(seat).userId();
-            Message notify = ProtobufMessage.create(messageClass("DealNotify"))
+            Message notify = ProtobufMessage.create(messageClass(DoudizhuCommands.DEAL_NOTIFY_MSG))
                     .putList("hand", round.hand(seat))
                     .putInt("landlordSeat", round.landlordSeat())
                     .putInt("seat", seat);
             if (seat == round.landlordSeat()) {
                 notify.putList("bottom", round.bottom());
             }
-            ctx.send(userId, "3_100", notify);
+            ctx.send(userId, DoudizhuCommands.DEAL_NOTIFY, notify);
         }
     }
 
@@ -346,31 +354,31 @@ public final class DoudizhuHandler implements GameHandler {
         int seat = bidding ? round.currentBidTurn() : round.turnSeat();
         long userId = ctx.seats().get(seat).userId();
         long deadline = ctx.nowMillis() + (bidding ? bidTimeoutMs : playTimeoutMs);
-        Message notify = ProtobufMessage.create(messageClass("TurnNotify"))
+        Message notify = ProtobufMessage.create(messageClass(DoudizhuCommands.TURN_NOTIFY_MSG))
                 .putInt("seat", seat)
                 .putLong("deadlineMs", deadline)
                 .putString("stage", bidding ? "BIDDING" : "PLAYING");
         if (!bidding && round.tablePattern() != null) {
             notify.putMessage("target", table(round));
         }
-        ctx.send(userId, "3_101", notify);
+        ctx.send(userId, DoudizhuCommands.TURN_NOTIFY, notify);
     }
 
     private void pushPlayed(GameContext ctx, DdzRound round, int seat, List<Integer> cards, CardPattern pattern,
                             boolean newTrick) {
-        Message notify = ProtobufMessage.create(messageClass("PlayedNotify"))
+        Message notify = ProtobufMessage.create(messageClass(DoudizhuCommands.PLAYED_NOTIFY_MSG))
                 .putInt("seat", seat)
                 .putList("cards", cards)
                 .putString("pattern", pattern == null ? "" : pattern.type().name())
                 .putList("players", players(round))
                 .putBool("newTrick", newTrick);
         for (int s = 0; s < SEATS; s++) {
-            ctx.send(ctx.seats().get(s).userId(), "3_102", notify);
+            ctx.send(ctx.seats().get(s).userId(), DoudizhuCommands.PLAYED_NOTIFY, notify);
         }
     }
 
     private void pushError(GameContext ctx, long userId, int resultConst, String text) {
-        ctx.send(userId, "3_200", ProtobufMessage.create(messageClass("DdzErrorNotify"))
+        ctx.send(userId, DoudizhuCommands.ERROR_NOTIFY, ProtobufMessage.create(messageClass(DoudizhuCommands.ERROR_NOTIFY_MSG))
                 .putInt("resultConst", resultConst)
                 .putString("resultMsg", text));
     }
@@ -380,7 +388,7 @@ public final class DoudizhuHandler implements GameHandler {
     private List<Message> players(DdzRound round) {
         List<Message> list = new ArrayList<>(SEATS);
         for (int seat = 0; seat < SEATS; seat++) {
-            list.add(ProtobufMessage.create(messageClass("DdzPlayerView"))
+            list.add(ProtobufMessage.create(messageClass(DoudizhuCommands.PLAYER_VIEW_MSG))
                     .putInt("seat", seat)
                     .putInt("handCount", round.handCount(seat))
                     .putBool("landlord", seat == round.landlordSeat())
@@ -390,7 +398,7 @@ public final class DoudizhuHandler implements GameHandler {
     }
 
     private Message table(DdzRound round) {
-        return ProtobufMessage.create(messageClass("DdzTablePlay"))
+        return ProtobufMessage.create(messageClass(DoudizhuCommands.TABLE_PLAY_MSG))
                 .putInt("seat", round.tableSeat())
                 .putList("cards", round.tableCards())
                 .putString("pattern", round.tablePattern() == null ? "" : round.tablePattern().type().name());

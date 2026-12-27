@@ -1,4 +1,4 @@
-﻿package com.zyd.game.engine.handler;
+package com.zyd.game.engine.handler;
 
 import com.zyd.game.engine.config.EngineConfigYaml.MessageHandlerFactoryConfigYaml;
 import com.zyd.game.engine.config.EngineConfigYaml.MessageHandlerFactoryConfigYaml.HandlerItem;

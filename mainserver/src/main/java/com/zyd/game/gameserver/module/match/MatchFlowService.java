@@ -1,4 +1,4 @@
-package com.zyd.game.gameserver.module.room;
+package com.zyd.game.gameserver.module.match;
 
 import java.util.List;
 import java.util.Map;
@@ -15,6 +15,7 @@ import com.zyd.game.gameserver.crossserver.CrossServerRouterGateway;
 import com.zyd.game.gameserver.user.User;
 import com.zyd.game.protobuf.support.Message;
 import com.zyd.game.protobuf.support.ProtobufMessage;
+import com.zyd.game.misc.room.core.RoomCommands;
 import com.zyd.game.rpc.match.MatchFoundNotice;
 import com.zyd.game.rpc.match.MatchResultRoute;
 import com.zyd.game.rpc.match.RoomCalls;
@@ -29,7 +30,7 @@ import com.zyd.game.rpc.ticket.RoomTicketStore;
  * <b>游戏服侧的匹配结果闭环</b>：把跨服 {@code match.found} 变成「建房 + 记绑定 + 推 {@code 2_103}」。
  *
  * <h2>为什么由每个成员的游戏服各自建房</h2>
- * 匹配单元在跨服 {@code ddz-match}，房间在 {@code ddz-room}（两个 purpose 可各自承载 / 升级）。
+ * 匹配单元与房间分别在跨服的两个 purpose（{@code match} / {@code room}，可各自承载 / 升级）。
  * 匹配结果经通道 C 送达每个成员的游戏服后，各游戏服以同一个 {@code matchId} 幂等调用
  * {@code room.create}：第一次真正建房并分配房号，其余两次拿回同一个房号（不会多建桌）。
  *
@@ -41,15 +42,20 @@ import com.zyd.game.rpc.ticket.RoomTicketStore;
  *       {@code 2_103}（客户端/网关暂不使用；路径 A 不消费票据）。出票失败只记日志，不影响路径 A；</li>
  *   <li>给在线玩家推 {@code 2_103 MatchResultNotify}：{@code roomId / roomType / linkMode / route / userIds}。
  *       离线则不推（{@code 2_103} 不缓存；重连后客户端可重新进房）；</li>
- *   <li>等待 / 取消回执用 {@code 2_104 MatchAckNotify}（由 {@code RoomCommandListeners} 调 {@link #pushMatchAck}）。</li>
+ *   <li>等待 / 取消回执用 {@code 2_104 MatchAckNotify}（由 {@code MatchCommandListeners} 调 {@link #pushMatchAck}）。</li>
  * </ul>
  *
  * <p><b>并发</b>：绑定表是 {@link ConcurrentHashMap}；网关调用是线程安全的。本类无其它可变状态。
  */
 public final class MatchFlowService {
 
-    /** 房型默认值（与匹配 / 房间模块一致）。 */
-    static final String DEFAULT_ROOM_TYPE = "doudizhu";
+    /** 匹配结果通知的协议消息全限定名（proto 包名属房间协议面）。 */
+    private static final String MATCH_RESULT_NOTIFY_MSG =
+            "com.zyd.game.gameserver.module.room.MatchResultNotify";
+
+    /** 匹配回执通知的协议消息全限定名（proto 包名属房间协议面）。 */
+    private static final String MATCH_ACK_NOTIFY_MSG =
+            "com.zyd.game.gameserver.module.room.MatchAckNotify";
 
     /** 房间票据默认有效期（秒）：覆盖「匹配结果下发 → 玩家进房」的常见间隔。 */
     public static final int DEFAULT_TICKET_TTL_SECONDS = 120;
@@ -60,11 +66,6 @@ public final class MatchFlowService {
      * @param ticketNonce 最近一次签发的房间票据 nonce（未出票 / 出票失败为空串；暂不下发客户端）
      */
     public record Binding(String roomId, String roomType, String route, long leaseEpoch, String ticketNonce) {
-
-        /** 兼容不带票据的旧字段读取（旧用例）。 */
-        public Binding(String roomId, String roomType, String route, long leaseEpoch) {
-            this(roomId, roomType, route, leaseEpoch, "");
-        }
     }
 
     /** 路由信息（从网关路由表摘出来的不可变快照）。 */
@@ -223,14 +224,14 @@ public final class MatchFlowService {
         bindings.put(userId, new Binding(created.roomId(), notice.roomType(), routeText, leaseEpoch, ticketNonce));
 
         List<Long> userIds = notice.members().stream().map(MatchFoundNotice.Member::userId).toList();
-        Message message = ProtobufMessage.create("com.zyd.game.gameserver.module.room.MatchResultNotify")
+        Message message = ProtobufMessage.create(MATCH_RESULT_NOTIFY_MSG)
                 .putString("roomId", created.roomId())
                 .putString("roomType", notice.roomType())
                 .putString("linkMode", notice.linkMode())
                 .putString("route", routeText)
                 .putList("userIds", userIds);
         if (user != null) {
-            sender.send(RoomPushLinks.CMD_MATCH_RESULT, message, user);
+            sender.send(RoomCommands.MATCH_RESULT, message, user);
         }
     }
 
@@ -240,11 +241,11 @@ public final class MatchFlowService {
         if (user == null) {
             return;
         }
-        Message message = ProtobufMessage.create("com.zyd.game.gameserver.module.room.MatchAckNotify")
+        Message message = ProtobufMessage.create(MATCH_ACK_NOTIFY_MSG)
                 .putString("roomType", roomType == null ? "" : roomType)
                 .putString("status", status)
                 .putInt("position", position);
-        sender.send(RoomPushLinks.CMD_MATCH_ACK, message, user);
+        sender.send(RoomCommands.MATCH_ACK, message, user);
     }
 
     /** 绑定表大小（用例断言用）。 */

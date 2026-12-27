@@ -1,5 +1,7 @@
 package com.zyd.game.gameserver.module.room.runtime;
 
+import com.zyd.game.misc.room.core.RoomResultConst;
+
 import java.util.Map;
 import java.util.Optional;
 
@@ -38,7 +40,7 @@ public final class CountingGameHandler implements GameHandler {
     @Override
     public void onCommand(GameContext ctx, long userId, GameCommand cmd) {
         if (!"tap".equals(cmd.cmd())) {
-            ctx.error(userId, com.zyd.game.misc.room.core.RoomResultConst.GAME_REJECTED,
+            ctx.error(userId, RoomResultConst.GAME_REJECTED,
                     "未知命令：" + cmd.cmd());
             return;
         }

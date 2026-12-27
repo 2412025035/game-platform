@@ -4,16 +4,25 @@ import com.zyd.game.engine.api.ServerContext;
 import com.zyd.game.engine.api.extension.request.pb.ListenCmdPbRequest;
 import com.zyd.game.engine.api.log.EngineLogger;
 import com.zyd.game.engine.api.session.Session;
+import com.zyd.game.gameserver.crossserver.CrossServerRouterGateway;
+import com.zyd.game.gameserver.crossserver.CrossServerRouterRuntime;
 import com.zyd.game.gameserver.module.room.RoomRuntime;
 import com.zyd.game.gameserver.user.User;
 import com.zyd.game.misc.room.core.GameCommand;
 import com.zyd.game.misc.room.core.RoomResultConst;
 import com.zyd.game.misc.room.runtime.RoomManager;
 import com.zyd.game.protobuf.support.Message;
+import com.zyd.game.protobuf.support.MessageBytes;
 import com.zyd.game.protobuf.support.ProtobufMessage;
 import com.zyd.game.risk.CommandClass;
 import com.zyd.game.risk.CommandType;
 import com.zyd.game.rpc.match.CrossResultCodes;
+import com.zyd.game.rpc.match.RoomCalls;
+import com.zyd.game.rpc.match.RoomCommandCodec;
+import com.zyd.game.rpc.match.RoomCommandReply;
+import com.zyd.game.rpc.match.RoomCommandRequest;
+import com.zyd.game.rpc.peer.PeerCallReply;
+import com.zyd.game.rpc.peer.PeerStatus;
 
 import java.util.Collections;
 import java.util.concurrent.CompletionException;
@@ -44,22 +53,6 @@ public final class DoudizhuListeners {
         this.server = server;
     }
 
-    /**
-     * 原始命令消息的 protobuf 字节；消息不支持序列化（测试里的 HashMessage）返回 {@code null}。
-     */
-    private static byte[] encodeRequest(Message requestMsg) {
-        if (requestMsg == null) {
-            return null;
-        }
-        try {
-            java.io.ByteArrayOutputStream buffer = new java.io.ByteArrayOutputStream(requestMsg.getSerializedSize());
-            requestMsg.writeTo(buffer);
-            return buffer.toByteArray();
-        } catch (RuntimeException e) {
-            return null;
-        }
-    }
-
     private static User requireLogin(String cmd, Session session) {
         if (!session.isValidated()) {
             EngineLogger.defaultLog.warn("<DoudizhuListeners> 会话未验证，忽略命令。cmd={} session={}", cmd, session);
@@ -85,7 +78,7 @@ public final class DoudizhuListeners {
      */
     @ListenCmdPbRequest(DoudizhuCommands.BID)
     public void handleBid(String cmd, Message requestMsg, Session session) {
-        dispatch(cmd, "BidResp", requestMsg, session);
+        dispatch(cmd, DoudizhuCommands.BID_RESP, requestMsg, session);
     }
 
     /**
@@ -93,7 +86,7 @@ public final class DoudizhuListeners {
      */
     @ListenCmdPbRequest(DoudizhuCommands.PLAY)
     public void handlePlay(String cmd, Message requestMsg, Session session) {
-        dispatch(cmd, "PlayResp", requestMsg, session);
+        dispatch(cmd, DoudizhuCommands.PLAY_RESP, requestMsg, session);
     }
 
     /**
@@ -101,7 +94,7 @@ public final class DoudizhuListeners {
      */
     @ListenCmdPbRequest(DoudizhuCommands.PASS)
     public void handlePass(String cmd, Message requestMsg, Session session) {
-        dispatch(cmd, "PassResp", requestMsg, session);
+        dispatch(cmd, DoudizhuCommands.PASS_RESP, requestMsg, session);
     }
 
     /**
@@ -109,7 +102,7 @@ public final class DoudizhuListeners {
      */
     @ListenCmdPbRequest(DoudizhuCommands.HINT)
     public void handleHint(String cmd, Message requestMsg, Session session) {
-        dispatch(cmd, "HintResp", requestMsg, session);
+        dispatch(cmd, DoudizhuCommands.HINT_RESP, requestMsg, session);
     }
 
     /**
@@ -119,34 +112,31 @@ public final class DoudizhuListeners {
      */
     private boolean forwardCross(String cmd, String respMessage, Message requestMsg, Session session, User user,
                                  String roomId) {
-        com.zyd.game.gameserver.crossserver.CrossServerRouterGateway gateway =
-                com.zyd.game.gameserver.crossserver.CrossServerRouterRuntime.current().orElse(null);
+        CrossServerRouterGateway gateway = CrossServerRouterRuntime.current().orElse(null);
         if (gateway == null) {
             return false;
         }
-        byte[] body = encodeRequest(requestMsg);
+        byte[] body = MessageBytes.tryEncode(requestMsg).orElse(null);
         if (body == null) {
             send(cmd, response(respMessage, RoomResultConst.ROOM_BUSY, "命令无法编码"), session);
             return true;
         }
         int zoneId = user.getZone().getZoneId();
-        long leaseEpoch = gateway.route(com.zyd.game.rpc.match.RoomCalls.PURPOSE, zoneId)
-                .map(com.zyd.game.gameserver.crossserver.CrossServerRouterGateway.Route::ownerEpoch).orElse(0L);
-        byte[] request = new com.zyd.game.rpc.match.RoomCommandCodec().encodeRequest(new Object[]{
-                new com.zyd.game.rpc.match.RoomCommandRequest("room:game:" + user.getId() + ":" + cmd + ":"
+        long leaseEpoch = gateway.route(RoomCalls.PURPOSE, zoneId)
+                .map(CrossServerRouterGateway.Route::ownerEpoch).orElse(0L);
+        byte[] request = new RoomCommandCodec().encodeRequest(new Object[]{
+                new RoomCommandRequest("room:game:" + user.getId() + ":" + cmd + ":"
                         + System.nanoTime(), user.getId(), roomId, cmd, body, leaseEpoch)});
-        com.zyd.game.rpc.peer.PeerCallReply reply = gateway.call(com.zyd.game.rpc.match.RoomCalls.PURPOSE,
-                zoneId, com.zyd.game.rpc.match.RoomCalls.OPERATION_COMMAND, request);
-        if (reply.status() != com.zyd.game.rpc.peer.PeerStatus.OK) {
+        PeerCallReply reply = gateway.call(RoomCalls.PURPOSE, zoneId, RoomCalls.OPERATION_COMMAND, request);
+        if (reply.status() != PeerStatus.OK) {
             EngineLogger.defaultLog.warn("<DoudizhuListeners> 跨服游戏命令调用失败 cmd={} room={} user={} status={}",
                     cmd, roomId, user.getId(), reply.status());
             send(cmd, response(respMessage, RoomResultConst.ROOM_BUSY, "房间忙，请稍后重试"), session);
             return true;
         }
-        com.zyd.game.rpc.match.RoomCommandReply decoded;
+        RoomCommandReply decoded;
         try {
-            decoded = (com.zyd.game.rpc.match.RoomCommandReply) new com.zyd.game.rpc.match.RoomCommandCodec()
-                    .decodeReply(reply.payload());
+            decoded = (RoomCommandReply) new RoomCommandCodec().decodeReply(reply.payload());
         } catch (RuntimeException e) {
             send(cmd, response(respMessage, RoomResultConst.ROOM_BUSY, "命令执行失败"), session);
             return true;

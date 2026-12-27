@@ -3,6 +3,8 @@ package com.zyd.game.rpc.core;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
 import io.grpc.Server;
@@ -30,8 +32,18 @@ public final class RpcServer implements AutoCloseable {
 
     private final Server server;
 
-    private RpcServer(Server server) {
+    /**
+     * 服务端任务执行器：每任务一条虚拟线程。
+     *
+     * <p>业务处理器（{@code CrossServerHost}/{@code PeerService}）内部允许同步等待 Actor / DB / Redis：
+     * 在虚拟线程上等待会解绑载体线程，不占平台线程；不能用 {@code directExecutor()}，否则阻塞会回到
+     * Netty event loop（平台线程）。
+     */
+    private final ExecutorService executor;
+
+    private RpcServer(Server server, ExecutorService executor) {
         this.server = server;
+        this.executor = executor;
     }
 
     /**
@@ -56,20 +68,27 @@ public final class RpcServer implements AutoCloseable {
         if (definitions.length == 0) {
             throw new IllegalArgumentException("至少要挂一个服务定义：空服务对外表现为「端口开着但所有调用 UNIMPLEMENTED」");
         }
-        NettyServerBuilder builder = NettyServerBuilder.forPort(port);
+        ExecutorService executor = Executors.newThreadPerTaskExecutor(
+                Thread.ofVirtual().name("grpc-server-", 0).factory());
+        NettyServerBuilder builder = NettyServerBuilder.forPort(port).executor(executor);
         for (ServerInterceptor interceptor : interceptors) {
             builder.intercept(interceptor);
         }
         for (ServerServiceDefinition definition : definitions) {
             builder.addService(definition);
         }
-        Server server = builder.build();
+        Server server;
         try {
+            server = builder.build();
             server.start();
         } catch (IOException e) {
+            executor.shutdownNow();
             throw new UncheckedIOException("gRPC 服务启动失败（端口 " + port + "）", e);
+        } catch (RuntimeException e) {
+            executor.shutdownNow();
+            throw e;
         }
-        return new RpcServer(server);
+        return new RpcServer(server, executor);
     }
 
     /** 实际监听端口。 */
@@ -79,14 +98,18 @@ public final class RpcServer implements AutoCloseable {
 
     @Override
     public void close() {
-        server.shutdown();
         try {
-            if (!server.awaitTermination(SHUTDOWN_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+            server.shutdown();
+            try {
+                if (!server.awaitTermination(SHUTDOWN_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+                    server.shutdownNow();
+                }
+            } catch (InterruptedException e) {
                 server.shutdownNow();
+                Thread.currentThread().interrupt();
             }
-        } catch (InterruptedException e) {
-            server.shutdownNow();
-            Thread.currentThread().interrupt();
+        } finally {
+            executor.shutdownNow();
         }
     }
 }

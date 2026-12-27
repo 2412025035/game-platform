@@ -1,5 +1,7 @@
 package com.zyd.game.gameserver.module.room;
 
+import com.zyd.game.misc.room.core.Room;
+
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
@@ -12,7 +14,7 @@ import com.zyd.game.misc.room.core.TimerScheduler;
  * <b>房间计时器</b>：把 {@link TimerScheduler} 接到主服的公共调度器上。
  *
  * <h2>为什么到期任务要投回房间 actor，而不是在调度线程上直接跑</h2>
- * {@link com.zyd.game.misc.room.core.Room} 的到期回调会改房间状态（阶段、座位、下一局）；
+ * {@link Room} 的到期回调会改房间状态（阶段、座位、下一局）；
  * 调度线程直接执行就与 actor 里的命令处理并发改同一份状态。所以任务体只做一件事：
  * 把原任务<b>投递</b>进房间 actor 的串行上下文。代数是否过期仍由
  * {@code Room#onTimerFired} 自己判断（见设计 §6）。

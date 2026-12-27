@@ -1,7 +1,8 @@
 # 控制面统一归属：服务端灰度设计（进程组目标形态）
 
 > 日期：2026-12-24。
-> 状态：**目标形态设计，待评审；未实施**。
+> 状态：**目标形态设计，已评审确认（2026-12-27）；分阶段实施（M1 已落地，M2/M3 待做）**。
+> 评审记录（2026-12-27）：已评审确认，按推荐口径实施。确认项（§9 落地选型）：控制面独立轻量服务（不并入 gm）；权威库复用 `game_unit_lease`（M1 零 DDL，不新建库）；快照由 loginserver 定时按版本拉取（不做主动推送）；排空采用有界超时 + 踢人重连仅用于紧急回滚；`game_unit_lease` 与 `cross_shard_lease` 暂不合并表。
 > 总纲：`docs/plans/todo/canary-release-master-plan-2026-12-24.md`（§2 策略选择器、§8 代码核查）。
 > 关联：`docs/plans/todo/canary-release-scope-and-upgrade-plan-2026-12-24.md`（B1/B2/C1/C2）、`docs/plans/todo/in-game-canary-layering-design-2026-12-24.md`（`RULE_POOL` 前置）。
 

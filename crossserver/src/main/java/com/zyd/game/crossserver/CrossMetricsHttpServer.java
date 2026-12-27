@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
@@ -23,24 +24,26 @@ final class CrossMetricsHttpServer implements AutoCloseable {
 
     private final HttpServer server;
 
+    /** HttpServer 工作执行器：每请求虚拟线程（处理器里的 scrape / 写响应不占用平台线程）。 */
+    private final ExecutorService executor;
+
     private final PrometheusMeterRegistry registry;
 
-    private CrossMetricsHttpServer(HttpServer server, PrometheusMeterRegistry registry) {
+    private CrossMetricsHttpServer(HttpServer server, ExecutorService executor, PrometheusMeterRegistry registry) {
         this.server = server;
+        this.executor = executor;
         this.registry = registry;
     }
 
     static CrossMetricsHttpServer start(String bindAddress, int port, PrometheusMeterRegistry registry)
             throws IOException {
         HttpServer server = HttpServer.create(new InetSocketAddress(bindAddress, port), 0);
-        CrossMetricsHttpServer metricsServer = new CrossMetricsHttpServer(server, registry);
+        ExecutorService executor = Executors.newThreadPerTaskExecutor(
+                Thread.ofVirtual().name("crossserver-metrics-http-", 0).factory());
+        CrossMetricsHttpServer metricsServer = new CrossMetricsHttpServer(server, executor, registry);
         server.createContext("/metrics", metricsServer::handleMetrics);
         server.createContext("/", metricsServer::handleNotFound);
-        server.setExecutor(Executors.newFixedThreadPool(2, runnable -> {
-            Thread thread = new Thread(runnable, "crossserver-metrics-http");
-            thread.setDaemon(true);
-            return thread;
-        }));
+        server.setExecutor(executor);
         server.start();
         return metricsServer;
     }
@@ -53,6 +56,7 @@ final class CrossMetricsHttpServer implements AutoCloseable {
     @Override
     public void close() {
         server.stop(0);
+        executor.shutdownNow();
     }
 
     private void handleMetrics(HttpExchange exchange) throws IOException {

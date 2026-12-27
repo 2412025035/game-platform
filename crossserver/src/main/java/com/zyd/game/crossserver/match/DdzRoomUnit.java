@@ -1,8 +1,14 @@
 package com.zyd.game.crossserver.match;
 
+import com.zyd.game.rpc.warzone.publish.Slf4jLogSink;
+
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.random.RandomGenerator;
 
 import com.zyd.game.base.util.LogLevel;
@@ -12,6 +18,7 @@ import com.zyd.game.crossserver.CrossActorDispatcher;
 import com.zyd.game.crossserver.CrossServerMetrics;
 import com.zyd.game.crossserver.GameServerGateway;
 import com.zyd.game.crossserver.WarZoneUnit;
+import com.zyd.game.crossserver.room.ShardRoomExecutor;
 import com.zyd.game.gameserver.module.doudizhu.DoudizhuHandler;
 import com.zyd.game.misc.room.core.GameCommand;
 import com.zyd.game.misc.room.core.JoinResult;
@@ -20,7 +27,10 @@ import com.zyd.game.misc.room.core.RoomCommands;
 import com.zyd.game.misc.room.core.RoomMetrics;
 import com.zyd.game.misc.room.core.RoomType;
 import com.zyd.game.misc.room.core.TimerScheduler;
+import com.zyd.game.misc.room.runtime.LinksFactory;
+import com.zyd.game.misc.room.runtime.RoomExecutor;
 import com.zyd.game.misc.room.runtime.RoomManager;
+import com.zyd.game.misc.room.runtime.SettlementPort;
 import com.zyd.game.protobuf.support.Message;
 import com.zyd.game.protobuf.support.ProtobufMappingPool;
 import com.zyd.game.protobuf.support.ProtobufMessage;
@@ -108,21 +118,20 @@ final class DdzRoomUnit implements WarZoneUnit {
     private final LogSink logSink;
 
     /**
-     * 当前线程是否正在本单元的分片 Actor 串行上下文里执行（{@code handle} / 计时器回调）。
+     * 生产装配的执行器（宿主分片 Actor + Actor 上下文内联）；注入执行的单测里为 {@code null}。
      *
-     * <p><b>为什么需要</b>：宿主把每个 RPC 处理器投到分片 Actor 上执行（{@code dispatcher.call}），
-     * 而 {@link RoomManager} 又通过 executor 投递房间任务。若在 Actor 线程里再向同一个 Actor
-     * {@code call} 并 {@code join()}，就是自己等自己 —— 真进程下 {@code room.enter} 会卡到
-     * RPC deadline（进程内用例用同步执行器，掩盖了这个自锁）。因此 Actor 上下文里直接内联执行，
-     * 只有外部线程（{@code onLoad}/{@code onFenced} 等关停路径）才投回 Actor。
+     * <p><b>为什么需要上下文标记</b>：宿主把每个 RPC 处理器投到分片 Actor 上执行，而
+     * {@link RoomManager} 又通过执行器投递房间任务。若在 Actor 线程里再向同一个 Actor
+     * {@code call} 并 {@code join()}，就是自己等自己 —— 因此 {@code handle} 与计时器回调
+     * 都经 {@link ShardRoomExecutor} 标记为 Actor 上下文，房间任务直接内联执行。
      */
-    private final ThreadLocal<Boolean> onShardActor = new ThreadLocal<>();
+    private final ShardRoomExecutor shardExecutor;
 
     private volatile boolean fenced;
 
     /** 生产装配（房间任务投回本 purpose 的分片 Actor）。 */
     DdzRoomUnit(CrossActorDispatcher dispatcher, GameServerGateway gateway, RandomGenerator random) {
-        this(dispatcher, gateway, random, new com.zyd.game.rpc.warzone.publish.Slf4jLogSink(), 0L, null, null);
+        this(dispatcher, gateway, random, new Slf4jLogSink(), 0L, null, null);
     }
 
     /** 生产装配（宿主传入租约代次与日志出口）。 */
@@ -139,12 +148,14 @@ final class DdzRoomUnit implements WarZoneUnit {
      */
     DdzRoomUnit(CrossActorDispatcher dispatcher, GameServerGateway gateway, RandomGenerator random,
                 LogSink logSink, long ownerEpoch, RoomTicketStore ticketStore, CrossServerMetrics metrics) {
+        ShardRoomExecutor executor = new ShardRoomExecutor(dispatcher, 0);
+        this.shardExecutor = executor;
         this.manager = new RoomManager(
-                executorOf(dispatcher, onShardActor),
+                executor,
                 (roomId, type) -> new CrossRoomLinks(gateway, zoneOfUser),
                 // 读 fenced 字段而不是捕获构造时的值：Fence 是运行期发生的。
                 new SettlementForwardingPort(gateway, zoneOfUser, () -> fenced, logSink, metrics),
-                timers(dispatcher, onShardActor),
+                timers(executor, logSink),
                 System::currentTimeMillis,
                 random,
                 metrics == null ? new CrossServerMetrics(null, logSink) : metrics);
@@ -160,23 +171,24 @@ final class DdzRoomUnit implements WarZoneUnit {
      * <p>用例用它注入同步执行器与记录型出口，断言不依赖 actor 运行时与协议描述符池；
      * 生产路径见 {@link #DdzRoomUnit(CrossActorDispatcher, GameServerGateway, RandomGenerator, LogSink, long, RoomTicketStore, CrossServerMetrics)}。
      */
-    DdzRoomUnit(RoomManager.RoomExecutor executor, RoomManager.LinksFactory linksFactory,
-                RoomManager.SettlementPort settlementPort, TimerScheduler.Factory timers, RandomGenerator random) {
+    DdzRoomUnit(RoomExecutor executor, LinksFactory linksFactory,
+                SettlementPort settlementPort, TimerScheduler.Factory timers, RandomGenerator random) {
         this(executor, linksFactory, settlementPort, timers, random, 0L, RoomMetrics.NOOP, null, null);
     }
 
     /** 可注入装配（带代次与指标；用例验证代次校验 / 指标可见用）。 */
-    DdzRoomUnit(RoomManager.RoomExecutor executor, RoomManager.LinksFactory linksFactory,
-                RoomManager.SettlementPort settlementPort, TimerScheduler.Factory timers, RandomGenerator random,
+    DdzRoomUnit(RoomExecutor executor, LinksFactory linksFactory,
+                SettlementPort settlementPort, TimerScheduler.Factory timers, RandomGenerator random,
                 long ownerEpoch, RoomMetrics metrics) {
         this(executor, linksFactory, settlementPort, timers, random, ownerEpoch, metrics, null, null);
     }
 
     /** 可注入装配（带代次 / 指标 / 票据存储 / 跨服指标；A5-L 票据用例用）。 */
-    DdzRoomUnit(RoomManager.RoomExecutor executor, RoomManager.LinksFactory linksFactory,
-                RoomManager.SettlementPort settlementPort, TimerScheduler.Factory timers, RandomGenerator random,
+    DdzRoomUnit(RoomExecutor executor, LinksFactory linksFactory,
+                SettlementPort settlementPort, TimerScheduler.Factory timers, RandomGenerator random,
                 long ownerEpoch, RoomMetrics metrics, RoomTicketStore ticketStore,
                 CrossServerMetrics serverMetrics) {
+        this.shardExecutor = null;
         this.manager = new RoomManager(
                 executor, linksFactory, settlementPort, timers, System::currentTimeMillis, random,
                 metrics == null ? RoomMetrics.NOOP : metrics);
@@ -184,21 +196,6 @@ final class DdzRoomUnit implements WarZoneUnit {
         this.ticketStore = ticketStore;
         this.serverMetrics = serverMetrics;
         this.logSink = NOOP_LOG;
-    }
-
-    /** 把「按 roomId 串行投递」接到分片 Actor；已在 Actor 上下文时内联执行（避免自己等自己）。 */
-    private static RoomManager.RoomExecutor executorOf(CrossActorDispatcher dispatcher,
-                                                       ThreadLocal<Boolean> onShardActor) {
-        return (roomId, task) -> {
-            if (Boolean.TRUE.equals(onShardActor.get())) {
-                task.run();
-                return;
-            }
-            dispatcher.call(dispatcher.shardActor(0), () -> {
-                task.run();
-                return null;
-            });
-        };
     }
 
     @Override
@@ -240,12 +237,10 @@ final class DdzRoomUnit implements WarZoneUnit {
 
     @Override
     public byte[] handle(String operation, byte[] payload) {
-        onShardActor.set(Boolean.TRUE);
-        try {
-            return handleOnActor(operation, payload);
-        } finally {
-            onShardActor.remove();
+        if (shardExecutor != null) {
+            return shardExecutor.callInActor(() -> handleOnActor(operation, payload));
         }
+        return handleOnActor(operation, payload);
     }
 
     private byte[] handleOnActor(String operation, byte[] payload) {
@@ -482,32 +477,32 @@ final class DdzRoomUnit implements WarZoneUnit {
     }
 
     /**
-     * 计时器：到期任务投回分片 actor。
+     * 计时器：到期任务投回房间执行器（分片 Actor 串行上下文）。
      *
-     * <p><b>为什么不用真实调度线程</b>：P2 的单元活在分片 actor 里，到期必须回到同一条串行上下文；
-     * 这里用一个单线程的守护调度器把任务投回去（代数过期仍由 {@code Room} 自己判断）。
+     * <p><b>调度线程只负责触发</b>：到期后 {@code executor.execute} 异步投递（已在 Actor 上下文则内联），
+     * 不在平台调度线程上 {@code call().join()} 等待 Actor；代数过期仍由 {@code Room} 自己判断。
      */
-    private static TimerScheduler.Factory timers(CrossActorDispatcher dispatcher,
-                                                 ThreadLocal<Boolean> onShardActor) {
-        java.util.concurrent.ScheduledExecutorService scheduler =
-                java.util.concurrent.Executors.newSingleThreadScheduledExecutor(runnable -> {
-                    Thread thread = new Thread(runnable, "ddz-room-timer");
-                    thread.setDaemon(true);
-                    return thread;
-                });
+    private static TimerScheduler.Factory timers(RoomExecutor executor, LogSink logSink) {
+        LogSink sink = logSink == null ? NOOP_LOG : logSink;
+        ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor(runnable -> {
+            Thread thread = new Thread(runnable, "ddz-room-timer");
+            thread.setDaemon(true);
+            return thread;
+        });
         return roomId -> new TimerScheduler() {
             @Override
             public TimerHandle scheduleOnce(long delayMillis, Runnable task) {
-                java.util.concurrent.ScheduledFuture<?> future = scheduler.schedule(
-                        () -> dispatcher.call(dispatcher.shardActor(0), () -> {
-                            onShardActor.set(Boolean.TRUE);
-                            try {
-                                task.run();
-                            } finally {
-                                onShardActor.remove();
-                            }
+                ScheduledFuture<?> future = scheduler.schedule(() ->
+                        executor.execute(roomId, () -> {
+                            task.run();
                             return null;
-                        }), Math.max(0L, delayMillis), java.util.concurrent.TimeUnit.MILLISECONDS);
+                        }).whenComplete((ignored, error) -> {
+                            if (error != null) {
+                                sink.log(LogLevel.WARN, CrossServerMetrics.EVENT_TIMER_FAILED, Logs.fields(
+                                        "roomId", roomId,
+                                        "error", error.getClass().getSimpleName() + " - " + error.getMessage()));
+                            }
+                        }), Math.max(0L, delayMillis), TimeUnit.MILLISECONDS);
                 return () -> future.cancel(false);
             }
         };

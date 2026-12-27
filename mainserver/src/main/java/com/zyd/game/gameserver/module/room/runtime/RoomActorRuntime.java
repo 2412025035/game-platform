@@ -1,7 +1,9 @@
 package com.zyd.game.gameserver.module.room.runtime;
 
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
 
 import com.zyd.game.actor.ActorKey;
 import com.zyd.game.actor.ActorLane;
@@ -64,7 +66,7 @@ public final class RoomActorRuntime extends ActorTypeEntry {
      * 房号对应的 actor key。
      *
      * <p><b>为什么把房号散列成 long</b>：{@link ActorKey} 的 id 段是 {@code long}，
-     * 而房号是 {@code "doudizhu-classic-12"} 这样的可读串。用 {@link String#hashCode()}
+     * 而房号是 {@code "room-type-12"} 这样的可读串。用 {@link String#hashCode()}
      * 会有碰撞，但碰撞只会让两个房间共享一条队列（变慢，不会错）；
      * 用完整串做 key 则做不到 —— 所以这是有意的取舍。
      *
@@ -87,6 +89,21 @@ public final class RoomActorRuntime extends ActorTypeEntry {
      */
     public void submit(String roomId, Runnable task) {
         submit(keyOf(roomId), task);
+    }
+
+    /**
+     * 在房间 actor 上执行有返回值的任务。
+     *
+     * <p>邮箱满 / runtime 关闭时返回已失败的 future（不抛）；任务异常兑现到 future。
+     * 调用方（{@code RoomExecutor}）据此把拒绝与异常统一成 future 失败。
+     *
+     * @param roomId 房号
+     * @param work   房间任务
+     * @param <T>    结果类型
+     * @return 结果 future
+     */
+    public <T> CompletableFuture<T> invoke(String roomId, Supplier<T> work) {
+        return invoke(keyOf(roomId), work);
     }
 
     @Override

@@ -41,37 +41,70 @@ public class RoomExtensionsCodecTest {
     }
 
     @Test
-    public void roomEnterCarriesLeaseEpochAndBumpsRequestVersion() {
-        assertTrue(RoomEnterCodec.REQUEST_VERSION >= 2);
+    public void roomEnterCarriesLeaseEpochWithoutRoomTypeAndBumpsRequestVersion() {
+        assertTrue(RoomEnterCodec.REQUEST_VERSION >= 3);
         RoomEnterCodec codec = new RoomEnterCodec();
-        RoomEnterRequest request = new RoomEnterRequest("r", 42L, 7, "doudizhu-1", "doudizhu", 9L);
+        RoomEnterRequest request = new RoomEnterRequest("r", 42L, 7, "doudizhu-1", 9L);
         byte[] payload = codec.encodeRequest(new Object[] {request});
         assertEquals(request, codec.decodeRequest(payload)[0]);
 
-        // 版本 1 的进房载荷（缺代次）必须被明确拒绝，而不是当作代次 0 放过。
-        byte[] oldVersion = payload.clone();
-        oldVersion[0] = 1;
-        assertThrows(IllegalArgumentException.class, () -> codec.decodeRequest(oldVersion));
+        // 旧版本的进房载荷（含已删除的 roomType）必须被明确拒绝。
+        for (int oldVersion : new int[] {1, 2}) {
+            byte[] old = payload.clone();
+            old[0] = (byte) oldVersion;
+            assertThrows(IllegalArgumentException.class, () -> codec.decodeRequest(old));
+        }
     }
 
     @Test
-    public void roomCommandRequestRoundTripsAndRejectsOversizePayload() {
-        RoomCommandCodec codec = new RoomCommandCodec();
-        RoomCommandRequest request = new RoomCommandRequest("r-1", 42L, "doudizhu-1", "3_0",
+    public void semanticRoomOperationCodecsRoundTrip() {
+        RoomLeaveCodec leave = new RoomLeaveCodec();
+        RoomLeaveRequest leaveRequest = new RoomLeaveRequest("l-1", "room-1", 42L);
+        assertEquals(leaveRequest, leave.decodeRequest(leave.encodeRequest(new Object[] {leaveRequest}))[0]);
+        assertEquals(new RoomCommandReply(true, "OK"), leave.decodeReply(leave.encodeReply(
+                new RoomCommandReply(true, "OK"))));
+        assertEquals(new RoomCommandReply(false, "NOT_IN_ROOM"), leave.decodeReply(leave.encodeReply(
+                new RoomCommandReply(false, "NOT_IN_ROOM"))));
+
+        RoomReadyCodec ready = new RoomReadyCodec();
+        RoomReadyRequest readyRequest = new RoomReadyRequest("r-1", "room-1", 42L);
+        assertEquals(readyRequest, ready.decodeRequest(ready.encodeRequest(new Object[] {readyRequest}))[0]);
+        assertEquals(new RoomCommandReply(false, "ILLEGAL_PHASE"), ready.decodeReply(ready.encodeReply(
+                new RoomCommandReply(false, "ILLEGAL_PHASE"))));
+
+        RoomNextRoundCodec next = new RoomNextRoundCodec();
+        RoomNextRoundRequest nextRequest = new RoomNextRoundRequest("n-1", "room-1", 42L);
+        assertEquals(nextRequest, next.decodeRequest(next.encodeRequest(new Object[] {nextRequest}))[0]);
+        assertEquals(new RoomCommandReply(true, "OK"), next.decodeReply(next.encodeReply(
+                new RoomCommandReply(true, "OK"))));
+
+        RoomGameCommandCodec game = new RoomGameCommandCodec();
+        RoomGameCommandRequest gameRequest = new RoomGameCommandRequest("g-1", 42L, "room-1", "3_0",
                 new byte[] {1, 2, 3}, 9L);
-        RoomCommandRequest decoded = (RoomCommandRequest) codec.decodeRequest(
-                codec.encodeRequest(new Object[] {request}))[0];
-        assertEquals(request.requestId(), decoded.requestId());
-        assertEquals(request.userId(), decoded.userId());
-        assertEquals(request.roomId(), decoded.roomId());
-        assertEquals(request.cmd(), decoded.cmd());
-        assertEquals(request.leaseEpoch(), decoded.leaseEpoch());
-        org.junit.Assert.assertArrayEquals(request.payload(), decoded.payload());
+        RoomGameCommandRequest decoded = (RoomGameCommandRequest) game.decodeRequest(
+                game.encodeRequest(new Object[] {gameRequest}))[0];
+        assertEquals(gameRequest.requestId(), decoded.requestId());
+        assertEquals(gameRequest.userId(), decoded.userId());
+        assertEquals(gameRequest.roomId(), decoded.roomId());
+        assertEquals(gameRequest.gameCmd(), decoded.gameCmd());
+        assertEquals(gameRequest.leaseEpoch(), decoded.leaseEpoch());
+        org.junit.Assert.assertArrayEquals(gameRequest.payload(), decoded.payload());
         assertEquals(new RoomCommandReply(false, "NOT_OWNER"),
-                codec.decodeReply(codec.encodeReply(new RoomCommandReply(false, "NOT_OWNER"))));
-        assertThrows(IllegalArgumentException.class, () -> codec.encodeRequest(new Object[] {
-                new RoomCommandRequest("r", 1L, "room", "3_0",
-                        new byte[RoomCommandCodec.MAX_PAYLOAD_BYTES + 1], 0L)}));
+                game.decodeReply(game.encodeReply(new RoomCommandReply(false, "NOT_OWNER"))));
+        assertThrows(IllegalArgumentException.class, () -> game.encodeRequest(new Object[] {
+                new RoomGameCommandRequest("r", 1L, "room", "3_0",
+                        new byte[RoomGameCommandCodec.MAX_PAYLOAD_BYTES + 1], 0L)}));
+    }
+
+    @Test
+    public void purposesAreNeutralAndSemanticRoomOpsRegistered() {
+        assertEquals("room", RoomCalls.PURPOSE);
+        assertEquals("match", MatchCalls.PURPOSE);
+        java.util.Set<String> codecKeys = RoomCalls.codecs().keySet();
+        assertEquals(java.util.Set.of("create", "enter", "enterByTicket", "leave", "ready", "nextRound",
+                "gameCommand"), codecKeys);
+        assertEquals(com.zyd.game.rpc.peer.contract.PeerContracts.operationOf(RoomContract.class,
+                RoomCalls.METHOD_GAME_COMMAND), RoomCalls.OPERATION_GAME_COMMAND);
     }
 
     @Test
@@ -131,11 +164,11 @@ public class RoomExtensionsCodecTest {
         MatchResultRoute route = new MatchResultRoute(RoomCalls.PURPOSE, 3L, 1, "cross-1", 7L);
         String text = route.format();
         assertEquals(route, MatchResultRoute.parse(text).orElseThrow());
-        assertTrue(text.contains("purpose=ddz-room"));
-        assertFalse(MatchResultRoute.parse("purpose=ddz-room;snapshotVersion=3").isPresent());
-        assertFalse(MatchResultRoute.parse("purpose=ddz-room;snapshotVersion=3;groupIndex=1;ownerNodeId=cross-1;"
+        assertTrue(text.contains("purpose=room"));
+        assertFalse(MatchResultRoute.parse("purpose=room;snapshotVersion=3").isPresent());
+        assertFalse(MatchResultRoute.parse("purpose=room;snapshotVersion=3;groupIndex=1;ownerNodeId=cross-1;"
                 + "ownerEpoch=7;extra=x").isPresent());
-        assertFalse(MatchResultRoute.parse("purpose=ddz-room;snapshotVersion=x;groupIndex=1;ownerNodeId=c;"
+        assertFalse(MatchResultRoute.parse("purpose=room;snapshotVersion=x;groupIndex=1;ownerNodeId=c;"
                 + "ownerEpoch=7").isPresent());
     }
 }

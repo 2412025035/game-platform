@@ -1,8 +1,9 @@
 # 灰度发布使用范围与改造方案
 
 > 日期：2026-12-24。
-> 状态：方案（范围界定 + 分阶段改造清单，**未实施**）。
-> 关联：`docs/plans/todo/canary-release-master-plan-2026-12-24.md`（**总纲，口径以它为准**）、`docs/plans/todo/risk-unified-entry-plan-2026-12-17.md`（P5 灰度）、`docs/plans/todo/client-asset-hot-update-plan-2026-12-22.md`（客户端资源热更）、`docs/plans/todo/cross-server-matchmaking-plan-2026-12-21.md`（匹配与房间承载）、`docs/plans/todo/in-game-canary-layering-design-2026-12-24.md`（单游戏内分层灰度）、`docs/plans/todo/process-group-canary-design-2026-12-24.md`（控制面统一归属）。
+> 状态：方案（范围界定 + 分阶段改造清单），**已评审确认（2026-12-27）**；未实施部分按 S0–S5 推进。
+> 评审记录（2026-12-27）：已评审确认，按推荐口径实施。确认项：W1–W6 / B1–B6 / C1–C2 范围表固化；B1 首选进程组灰度、C1 降级备选；协议演进走「双版本接收端 → 发送端切换 → 清理」。
+> 关联：`docs/plans/todo/canary-release-master-plan-2026-12-24.md`（**总纲，口径以它为准**）、`docs/plans/todo/risk-unified-entry-plan-2026-12-17.md`（P5 灰度）、`docs/plans/done/client-asset-hot-update-plan-2026-12-22.md`（客户端资源热更）、`docs/plans/todo/cross-server-matchmaking-plan-2026-12-21.md`（匹配与房间承载）、`docs/plans/todo/in-game-canary-layering-design-2026-12-24.md`（单游戏内分层灰度）、`docs/plans/todo/process-group-canary-design-2026-12-24.md`（控制面统一归属）。
 
 ## 1. 一句话原则
 

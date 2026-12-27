@@ -1,7 +1,8 @@
 # S3 施工设计：协议演进门禁（字段号与 cmd 冻结）
 
 > 日期：2026-12-25。
-> 状态：**施工设计，待评审；未实施**。
+> 状态：**施工设计，已评审确认（2026-12-27）；待实施（P1，低成本建议早做）**。
+> 评审记录（2026-12-27）：已评审确认，按推荐口径实施。确认项：新增字段号基线 `proto/baseline/field-numbers.txt` + `ProtoValidator.validateBaseline`（删字段/改号/改类型/复用已发布号即拒绝）+ cmd 号段表登记校验 + CI `--check` 门禁 + PR 三步兼容证明；命令行与网页 `/api/check` 共用校验；基线仅在阶段三经审批刷新；不改线格式与现有字段号/cmd。
 > 总纲：`docs/plans/todo/canary-release-master-plan-2026-12-24.md` §5。
 > 范围表：`docs/plans/todo/canary-release-scope-and-upgrade-plan-2026-12-24.md` B2/C2、§3.3。
 > 前置事实：`proto/README.md:174-200`、`tools/proto-gen/.../ProtoValidator.java`、`tools/proto-gen/.../ProtoGenMain.java`。

@@ -1,7 +1,10 @@
 package com.zyd.game.rpc.core;
 
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 
+import com.google.common.util.concurrent.ListenableFuture;
 import com.google.protobuf.DynamicMessage;
 
 import io.grpc.CallOptions;
@@ -44,8 +47,16 @@ public final class RpcChannel implements AutoCloseable {
         return new RpcChannel(ManagedChannelBuilder.forAddress(host, port).usePlaintext().build(), deadlineMs);
     }
 
-    /** 一次 unary 调用（失败抛 {@link io.grpc.StatusRuntimeException}，由调用方决定怎么映射）。 */
+    /**
+     * 一次 unary 调用（失败抛 {@link io.grpc.StatusRuntimeException}，由调用方决定怎么映射）。
+     *
+     * <p><b>只在虚拟线程上下文调用</b>：{@code blockingUnaryCall} 会挂起当前线程；JDK 25 虚拟线程
+     * 挂起会解绑载体线程，而平台线程（如 Netty event loop / 定时调度线程）会被占住。
+     * 非虚拟线程调用会被 {@link BlockingGuard} 记录（默认 WARN，测试可断言）。需要非阻塞时用
+     * {@link #callAsync}。
+     */
     public DynamicMessage call(MethodDescriptor<DynamicMessage, DynamicMessage> method, DynamicMessage request) {
+        BlockingGuard.check("RpcChannel.call " + methodName(method));
         long startNanos = System.nanoTime();
         try {
             DynamicMessage reply = ClientCalls.blockingUnaryCall(channel, method,
@@ -57,6 +68,45 @@ public final class RpcChannel implements AutoCloseable {
             RpcMetrics.INSTANCE.record(methodName(method), elapsedMs(startNanos), e.getStatus().getCode().name());
             throw e;
         }
+    }
+
+    /**
+     * 一次 unary 异步调用：立即返回 future，不阻塞调用线程。
+     *
+     * <p>保留同一个 deadline；只给必须非阻塞的上下文（Netty event loop 回调、无虚拟线程的扩展点、
+     * 并行扇出编排）使用。回调里只做非阻塞操作，或将结果交回虚拟线程执行器。
+     * 失败时 future 以 {@link StatusRuntimeException} 异常完成，并同样登记指标。
+     *
+     * @param method  方法描述符
+     * @param request 请求消息
+     * @return 应答 future
+     */
+    public CompletableFuture<DynamicMessage> callAsync(MethodDescriptor<DynamicMessage, DynamicMessage> method,
+                                                       DynamicMessage request) {
+        long startNanos = System.nanoTime();
+        CallOptions options = CallOptions.DEFAULT.withDeadlineAfter(deadlineMs, TimeUnit.MILLISECONDS);
+        ListenableFuture<DynamicMessage> call = ClientCalls.futureUnaryCall(channel.newCall(method, options), request);
+        CompletableFuture<DynamicMessage> result = new CompletableFuture<>();
+        call.addListener(() -> {
+            try {
+                DynamicMessage reply = call.get();
+                RpcMetrics.INSTANCE.record(methodName(method), elapsedMs(startNanos), null);
+                result.complete(reply);
+            } catch (ExecutionException e) {
+                Throwable cause = e.getCause() == null ? e : e.getCause();
+                if (cause instanceof StatusRuntimeException sre) {
+                    RpcMetrics.INSTANCE.record(methodName(method), elapsedMs(startNanos),
+                            sre.getStatus().getCode().name());
+                } else {
+                    RpcMetrics.INSTANCE.record(methodName(method), elapsedMs(startNanos),
+                            cause.getClass().getSimpleName());
+                }
+                result.completeExceptionally(cause);
+            } catch (Throwable t) {
+                result.completeExceptionally(t);
+            }
+        }, Runnable::run);
+        return result;
     }
 
     private static String methodName(MethodDescriptor<?, ?> method) {

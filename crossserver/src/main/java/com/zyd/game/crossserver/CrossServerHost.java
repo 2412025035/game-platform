@@ -6,9 +6,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.ReentrantLock;
 
 import com.zyd.game.actor.ActorKey;
@@ -106,6 +108,15 @@ public final class CrossServerHost implements AutoCloseable, CrossShardCoordinat
 
     private final ScheduledExecutorService scheduler;
 
+    /**
+     * 巡检协程执行器（虚拟线程）：{@code scheduler} 只负责触发，{@code coordinator.tick}
+     * 内的控制面 / JDBC / HTTP 等待发生在虚拟线程上，不占用调度线程。
+     */
+    private final ExecutorService tickExecutor;
+
+    /** 防重入：上一轮巡检未结束时跳过本轮触发。 */
+    private final AtomicBoolean tickInFlight = new AtomicBoolean();
+
     private RpcServer rpcServer;
 
     private boolean started;
@@ -158,6 +169,8 @@ public final class CrossServerHost implements AutoCloseable, CrossShardCoordinat
             thread.setDaemon(true);
             return thread;
         });
+        this.tickExecutor = Executors.newThreadPerTaskExecutor(
+                Thread.ofVirtual().name("crossserver-lease-tick-task-", 0).factory());
     }
 
     /** 回源三个通道（玩法通过 {@link WarZoneUnitContext#gateway()} 拿到的就是它）。 */
@@ -192,16 +205,8 @@ public final class CrossServerHost implements AutoCloseable, CrossShardCoordinat
                 rpcServer = null;
                 throw e;
             }
-            scheduler.scheduleWithFixedDelay(() -> {
-                try {
-                    coordinator.tick(System.currentTimeMillis());
-                } catch (RuntimeException e) {
-                    // 巡检异常不能让调度线程死掉；下一轮仍要跑。
-                    logSink.log(LogLevel.ERROR, EVENT_TICK_FAILED,
-                            Logs.fields("nodeId", config.nodeId(),
-                                    "error", e.getClass().getSimpleName() + " - " + e.getMessage()));
-                }
-            }, config.renewIntervalMs(), config.renewIntervalMs(), TimeUnit.MILLISECONDS);
+            scheduler.scheduleWithFixedDelay(this::triggerTick,
+                    config.renewIntervalMs(), config.renewIntervalMs(), TimeUnit.MILLISECONDS);
 
             started = true;
             logSink.log(LogLevel.INFO, EVENT_STARTED, Logs.fields(
@@ -218,6 +223,29 @@ public final class CrossServerHost implements AutoCloseable, CrossShardCoordinat
             return rpcServer.port();
         } finally {
             lifecycleLock.unlock();
+        }
+    }
+
+    /** 调度线程只触发；巡检主体投到虚拟线程执行器，并防重入。 */
+    private void triggerTick() {
+        if (!tickInFlight.compareAndSet(false, true)) {
+            return;
+        }
+        try {
+            tickExecutor.execute(() -> {
+                try {
+                    coordinator.tick(System.currentTimeMillis());
+                } catch (RuntimeException e) {
+                    // 巡检异常不能让巡检协程 / 调度线程死掉；下一轮仍要跑。
+                    logSink.log(LogLevel.ERROR, EVENT_TICK_FAILED,
+                            Logs.fields("nodeId", config.nodeId(),
+                                    "error", e.getClass().getSimpleName() + " - " + e.getMessage()));
+                } finally {
+                    tickInFlight.set(false);
+                }
+            });
+        } catch (RuntimeException e) {
+            tickInFlight.set(false);
         }
     }
 
@@ -492,10 +520,12 @@ public final class CrossServerHost implements AutoCloseable, CrossShardCoordinat
         try {
             if (!started) {
                 scheduler.shutdownNow();
+                tickExecutor.shutdownNow();
                 return;
             }
             started = false;
             scheduler.shutdownNow();
+            tickExecutor.shutdownNow();
             if (rpcServer != null) {
                 rpcServer.close();
                 rpcServer = null;

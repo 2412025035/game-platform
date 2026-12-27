@@ -1,9 +1,13 @@
-package com.zyd.game.gameserver.module.room;
+package com.zyd.game.gameserver.module.match;
+
+import com.zyd.game.gameserver.peer.PeerOperations;
 
 import java.util.Objects;
 import java.util.function.Supplier;
 
 import com.zyd.game.engine.api.log.EngineLogger;
+import com.zyd.game.gameserver.module.room.PeerRoomPushOperation;
+import com.zyd.game.gameserver.peer.PeerOperations;
 import com.zyd.game.rpc.match.MatchCalls;
 import com.zyd.game.rpc.match.MatchFoundCodec;
 import com.zyd.game.rpc.match.MatchFoundNotice;
@@ -24,10 +28,10 @@ public final class PeerMatchOperation {
     private PeerMatchOperation() {
     }
 
-    /** 登记入站操作（由 {@code RoomExtension} 在启动期调用）。 */
+    /** 登记入站操作（由 {@code MatchExtension} 在启动期调用）。 */
     public static void register(Supplier<MatchFlowService> service) {
         Objects.requireNonNull(service, "service");
-        com.zyd.game.gameserver.peer.PeerOperations.register(MatchCalls.MATCH_FOUND_EVENT,
+        PeerOperations.register(MatchCalls.MATCH_FOUND_EVENT,
                 call -> handle(call, service.get()));
     }
 

@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
@@ -27,10 +28,14 @@ final class MetricsHttpServer {
 
     private final HttpServer server;
 
+    /** HttpServer 工作执行器：每请求虚拟线程（处理器里的 scrape / 写响应不占用平台线程）。 */
+    private final ExecutorService executor;
+
     private final MetricsRuntime runtime;
 
-    private MetricsHttpServer(HttpServer server, MetricsRuntime runtime) {
+    private MetricsHttpServer(HttpServer server, ExecutorService executor, MetricsRuntime runtime) {
         this.server = server;
+        this.executor = executor;
         this.runtime = runtime;
     }
 
@@ -43,14 +48,12 @@ final class MetricsHttpServer {
     static MetricsHttpServer start(MetricsConfig config, MetricsRuntime runtime) throws IOException {
         HttpServer server = HttpServer.create(
                 new InetSocketAddress(config.bindAddress(), config.port()), 0);
-        MetricsHttpServer metricsServer = new MetricsHttpServer(server, runtime);
+        ExecutorService executor = Executors.newThreadPerTaskExecutor(
+                Thread.ofVirtual().name("metrics-http-", 0).factory());
+        MetricsHttpServer metricsServer = new MetricsHttpServer(server, executor, runtime);
         server.createContext("/metrics", metricsServer::handleMetrics);
         server.createContext("/", metricsServer::handleNotFound);
-        server.setExecutor(Executors.newFixedThreadPool(2, runnable -> {
-            Thread thread = new Thread(runnable, "metrics-http");
-            thread.setDaemon(true);
-            return thread;
-        }));
+        server.setExecutor(executor);
         server.start();
         return metricsServer;
     }
@@ -62,6 +65,7 @@ final class MetricsHttpServer {
 
     void close() {
         server.stop(0);
+        executor.shutdownNow();
     }
 
     private void handleMetrics(HttpExchange exchange) throws IOException {

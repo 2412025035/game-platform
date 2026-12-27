@@ -1,10 +1,11 @@
 # M3 施工设计：统一编排、发布状态机与按组熔断
 
 > 日期：2026-12-24。
-> 状态：**部分实施（2026-12-27）：§4.2 服务端 `release_group` 维度统计（§9）、§3 统一发布状态机（GM 侧，§10）与 M1 控制面 `game_unit_lease` 排空/切主（见 M1 文档 §9）已落地；M2 路由快照、发布状态机到 M1 控制面的自动编排、§4.3 自动熔断与 §4.4 GM 发布面板页面未实施**。
+> 状态：**已评审确认（2026-12-27）；部分实施：§4.2 服务端 `release_group` 维度统计（§9）、§3 统一发布状态机（GM 侧，§10）与 M1 控制面 `game_unit_lease` 排空/切主（见 M1 文档 §9）已落地；M2 路由快照、发布状态机到 M1 控制面的自动编排、§4.3 自动熔断与 §4.4 GM 发布面板页面未实施**。
+> 评审记录（2026-12-27）：已评审确认，按推荐口径实施。确认项：继续统一编排（M1/M2 接入、§4.3 自动熔断只做停扩量+回滚、§4.4 GM 面板、P99 直方图桶、控制面表入库、看板一键回滚）；承接原 M1 遗留（控制面 API 鉴权、强切审批流）与原 S1 遗留（M1 自动熔断）；不合并两张 lease 表、不重写 `CrossServerHost.onDrain`、不改线格式与游戏规则、回滚不自动清数据。
 > 总纲：`docs/plans/todo/canary-release-master-plan-2026-12-24.md` §5、§8。
 > 目标形态：`docs/plans/todo/process-group-canary-design-2026-12-24.md` §3、§7。
-> 前置：M1（`m1-control-plane-drain-design-2026-12-24.md`）、M2（`m2-dynamic-route-snapshot-design-2026-12-24.md`）已落地。
+> 前置：M1（`docs/plans/done/m1-control-plane-drain-design-2026-12-24.md`）已落地；M2（`docs/plans/todo/m2-dynamic-route-snapshot-design-2026-12-24.md`）**待实施**。
 
 ## 1. M3 的目标与非目标
 
