@@ -210,7 +210,7 @@
     - `Kcp.check(current)` 在 `updated == 0`（没有任何待发/待确认/待 ACK）时返回 `current`，
       直接拿它当"下次到期时间"会在空闲连接上忙等（delay=0）。要落地必须先在 vendored 的
       `Kcp` 上暴露"是否有待 flush 的东西"（例如 `boolean pendingFlush()`），否则时间轮会在空闲连接上空转；
-    - 纯 ACK 的 flush 目前依赖 10ms 定时器（`FLUSH_AFTER_INPUT=false` 的设计见 §二十二·九），
+    - 纯 ACK 的 flush 目前依赖 10ms 定时器（不立刻 flush 的设计见 §二十二·九），
       去掉周期性 tick 会让"只收不发"的连接把 ACK 延迟到下一次有数据要发；
     - `KcpClock.nowMs()` 是 32 位毫秒（49 天回绕），时间轮的到期比较必须统一走 `diff` ——
       直接比大小会在回绕点把"刚到期"判成"很久以前"。
@@ -221,8 +221,9 @@
     - **CPU（空闲场景）**：`windowbench` 的 `pingpong/lane` 都在持续发请求、`broadcast` 是服务端推，
       **没有"只连接不发送"的模式**，所以"1 万空闲连接的 CPU"**用端到端压测测不到**。
       改用受控的元件级测量（下表）；
-    - **延迟（有流量场景）**：新增 `-Dcom.zyd.game.engine.kcp.timerMode=full-scan`（默认 `scheduled`）
+    - **延迟（有流量场景）**：A/B 时用 `-Dcom.zyd.game.engine.kcp.timerMode=full-scan`（默认 `scheduled`）
       把 KCP 推回改造前的"每 interval 全量 tick"，于是能做"同一份代码、同一台机器、只切一个属性"的 A/B。
+      **2026-12-27 收口（P2 D7）**：结论已定，`full-scan` 分支与开关已从 `KcpNettyEngine` /
       一键脚本 `windowbench/bench/kcp-timer-ab.sh`，操作手册与**读法/局限**见
       `windowbench/docs/06-kcp-timer-ab.md`。
       **已实测（2026-12-10，Windows 10 + WSL2 NAT，200 连接，每轮 errors=0）**：
@@ -481,3 +482,10 @@
     **由反射契约决定** —— 它建处理器时必须传引擎，抽掉那 3 处用法后用例仍然要起引擎，拿不到可验证收益。
     **若将来一定要动**：先给 `MessageHandler` 加一个**新的**工厂方法/接口
     （例如 `HandlerFactory` 接口，旧构造器保留一个版本周期），再逐步迁移 —— 不要直接改签名。
+
+16. **D5 序号体系冻结为"未接线的扩展点"（2026-12-27）**：
+    `MonotonicMsgSeqGenerator` 已交付且不删除，但业务登录处**没有**接线
+    `Session.setRqstSeqGenerator` / `setRspnSeqGenerator`，响应序号协议也未启用。
+    按 `docs/plans/done/engine-hot-path-gc-and-simplification-plan-2026-12-26.md` 的决策，
+    本轮冻结为"未接线的扩展点"，不改协议、不动两端约定；将来若要真正启用序号校验，
+    需先完成业务登录接线与客户端协议约定，再单独排期。

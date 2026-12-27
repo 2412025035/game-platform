@@ -336,7 +336,7 @@
 - 不替代 `doudizhu-h5-plan-2026-12-17.md`：客户端 M3/M4 与本规划 P2/P3 可并行，
   但 M3 的「快速匹配入口」需等 P1 协议冻结后接入。
 - 不替代 `cross-server-sharding-design-2026-12-07.md`：本文只用其租约 / 代次 / 回源能力，不改底座。
-- 完成后回填 `docs/plans/plan-todo.md` 与 `docs/history/plan-status.md`。
+- 完成后回填 `docs/plans/plan-active.md` 与 `docs/history/plan-status.md`。
 
 ## 8. 2026-12-26 代码审计：文档声明 vs 代码事实
 

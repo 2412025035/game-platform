@@ -45,7 +45,7 @@
 ### P0 · 口径定稿与评审（本次交付）
 
 - 评审本规划，确认 A/B 保留、C 删除、D/E 不进主线；
-- 评审通过后把本文件在 `docs/plans/plan-todo.md` 与 `docs/history/plan-status.md` 登记为 📝 草案（按 `.trae/rules/plan-status-registration.md`）。
+- 评审通过后把本文件在 `docs/plans/plan-active.md` 与 `docs/history/plan-status.md` 登记为 📝 草案（按 `docs/rules.md`）。
 
 ### P1 · 删除死示例与收窄 JPMS（核心改动）
 
@@ -118,7 +118,7 @@
 - `windowbench --engine=external` 与 `RunEngine` 连通且 `errors=0`；
 - 全聚合 `mvn -B -o test` 0 失败；
 - `README.md`、`docs/reference/development-index.md`、`engine/docs/` 与 `windowbench/docs/` 的现行口径全部指向「裸引擎入口 / 自检工具箱」，且明确「看实现去 `mainserver`」；
-- 按 `.trae/rules/plan-status-registration.md` 在 `docs/history/plan-status.md` 登记实施日期与验收证据，并同步 `docs/plans/plan-todo.md` / `docs/plans/plan-done.md`；收口时把本文件移入 `docs/plans/done/`。
+- 按 `docs/rules.md` 在 `docs/history/plan-status.md` 登记实施日期与验收证据，并同步 `docs/plans/plan-active.md` / `docs/plans/plan-done.md`；收口时把本文件移入 `docs/plans/done/`。
 
 ## 7. 实施记录（2026-12-26）
 
@@ -130,4 +130,4 @@
   - `CheckPlatform`：Windows 11 预期 NIO，退出码 0（Linux 无 epoll 时退出码 1 的契约未改）。
   - `windowbench --engine=external --host=127.0.0.1 --port=<READY 端口> --mode=pingpong --transport=tcp --conns=2 --duration=3 --warmup=1`：失败=0（11380 往返/秒；按 §3 口径仅证明通路，不作容量结论）。
   - 全聚合 `mvn -B -o test`（29 reactor）与 `-Dmaven.test.failure.ignore=true` 全量收集：仅 2 条既有基线用例失败并在干净 HEAD 复跑证实**同样失败**、与本次清理无关 —— `actor-pool/ActorStatefulTest.shouldSerializeStateMutationWithoutBusinessLocks`（`MailboxFullException`）与 `gm-web/GmWebBundleTest.源码哈希与构建时一致`（前端 dist 哈希漂移）；其余 0 失败。
-- **状态**：本文档移入 `docs/plans/done/`，并同步 `docs/plans/plan-todo.md`、`docs/plans/plan-done.md` 与 `docs/history/plan-status.md`。P4 `client/*` 与 `CommentStyleReport` 迁移仍留独立评估。
+- **状态**：本文档移入 `docs/plans/done/`，并同步 `docs/plans/plan-active.md`、`docs/plans/plan-done.md` 与 `docs/history/plan-status.md`。P4 `client/*` 与 `CommentStyleReport` 迁移仍留独立评估。

@@ -52,7 +52,7 @@
 
 | 我要… | 看 |
 |---|---|
-| **想知道某份规划 / 设计文档做完了没有** | **`docs/plans/plan-done.md`（已完成）/ `docs/plans/plan-todo.md`（未完成）**；完整状态与证据见 `docs/history/plan-status.md` |
+| **想知道某份规划 / 设计文档做完了没有** | **`docs/plans/plan-done.md`（已完成）/ `docs/plans/plan-active.md`（未完成）**；完整状态与证据见 `docs/history/plan-status.md` |
 | **把引擎跑起来 / 接客户端 / 改配置 / 排障 / 压测** | **`docs/reference/user-guide.md`（使用手册，先看这份）** |
 | 改引擎内部（结构、生命周期、并发约定） | `engine/copilot-instructions.md` → `engine/docs/01..07` |
 | 改压测工具 | `windowbench/copilot-instructions.md` → `windowbench/docs/01..05` |

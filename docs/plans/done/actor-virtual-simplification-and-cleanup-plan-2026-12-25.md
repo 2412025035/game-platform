@@ -141,7 +141,7 @@
 
 ## 4. 实施顺序与验收
 
-1. 写本设计文档并登记到 `docs/plans/plan-todo.md`。
+1. 写本设计文档并登记到 `docs/plans/plan-active.md`。
 2. 修 `actor-virtual`：§3.1–§3.6 全部项（先文档，再注释，最后 `TypePermitReporter` 精简与命名收敛）。
 3. 逐项同步到 `actor-pool`（除 `actor-stateful-design.md` 与 parity 允许差异清单内的文件按规则处理）：
     - `copilot-instructions.md`：由 `actor-pool` 自己的版本按相同口径修正（不直接拷贝，因两者内容不同）；

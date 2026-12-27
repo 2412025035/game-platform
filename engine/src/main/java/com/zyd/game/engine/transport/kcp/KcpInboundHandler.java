@@ -56,25 +56,6 @@ public class KcpInboundHandler extends SimpleChannelInboundHandler<DatagramPacke
 
     private static final String LOG_TAG = "KcpInboundHandler";
 
-    /**
-     * 入站处理完是否<b>立刻</b> flush（默认 {@code false} = 不立刻，让 ACK 搭下一次出站的班车）。
-     * <p>
-     * <b>为什么默认不立刻</b>：诊断测量（{@code KcpDatagramPackingReport}，2026-10-23）显示，
-     * 立刻 flush 会把 ACK 单独发出去，业务响应随后在自己的任务里再 flush 一次 ——
-     * 于是每个请求-响应在服务端占<b>两个</b>数据报（实测 2.00 报/消息）。不立刻 flush 后，
-     * ACK 与响应装进同一个数据报（实测 <b>1.00 报/消息、每报 2 段</b>），
-     * 线上少一个数据报（约 52 字节）与一次 syscall；吞吐在回环上测不出差异（见
-     * {@code game-platform/engine/docs/03-config-and-transport.md} 二十二·九）。
-     * <p>
-     * <b>代价</b>：纯 ACK 场景（对端发帧但本端不回应）确认最多晚一个 {@code kcp.interval}
-     * （默认 10ms）—— 由 {@code KcpNettyEngine} 的定时器兜底 flush，RTO 最小值 100ms，留有余量。
-     * <p>
-     * <b>怎么退回原行为</b>：{@code -Dcom.zyd.game.engine.kcp.flushAfterInput=true}。
-     * 保留这个开关是因为它只影响"ACK 何时出门"，不影响协议语义；出问题时能立刻对比两种行为。
-     */
-    private static final boolean FLUSH_AFTER_INPUT =
-            Boolean.getBoolean("com.zyd.game.engine.kcp.flushAfterInput");
-
     private final GameServerEngine server;
     private final KcpSessionManager sessionManager;
 
@@ -228,16 +209,8 @@ public class KcpInboundHandler extends SimpleChannelInboundHandler<DatagramPacke
         // 这里只挂任务、不立刻 flush —— 保持"ACK 搭响应便车"的既有优化（§二十二·九）。
         session.ensureScheduled();
 
-        // 默认不在这里 flush：ACK 由业务响应（writeOutByteBuf 的任务）或 10ms 定时器带走。
-        // 立刻 flush 会让 ACK 单独占一个数据报（实测每请求-响应 2 报，见 FLUSH_AFTER_INPUT）。
-        if (FLUSH_AFTER_INPUT) {
-            try {
-                session.flush();
-            } catch (Throwable t) {
-                EngineLogger.defaultLog.warn("<{}> 向 {}（conv={}）发送 ACK/重传失败", LOG_TAG, peer,
-                        Integer.toUnsignedString(conv), t);
-            }
-        }
+        // 不在这里 flush：ACK 由业务响应（writeOutByteBuf 的任务）或 10ms 定时器带走。
+        // 立刻 flush 会让 ACK 单独占一个数据报（实测每请求-响应 2 报）。
 
         if (session.isDead()) {
             EngineLogger.defaultLog.warn("<{}> 来自 {}（conv={}）的 KCP 连接已死链（重传次数达到上限），"

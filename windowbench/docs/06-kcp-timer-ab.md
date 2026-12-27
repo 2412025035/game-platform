@@ -175,12 +175,15 @@ cd game-platform/windowbench/bench
 **如果换到 Windows 11 / 真 Linux**：把 `networkingMode=mirrored` 打开（Win11），
 或直接在 Linux 上跑；届时可以上 2000–10000 连接并给出可外推的数值。
 
+> **2026-12-27 收口（P2 D7）**：A/B 结论已定，`full-scan` 分支与 `KCP_TIMER_MODE` 开关已删除。
+> 本文件与 `windowbench/bench/kcp-timer-ab.sh` 保留为**历史实验记录与脚本**，当前代码不再支持
+> `-Dcom.zyd.game.engine.kcp.timerMode=full-scan`；如需复现对照组，需从 git 历史检出改造前版本。
 ## 六、实现位置（改之前先读）
 
-| 位置 | 作用 |
+| 位置（历史） | 作用 |
 |---|---|
-| `engine-api/.../config/SystemPropertyKeys.java` 的 `KCP_TIMER_MODE` | 开关名与取值语义（含"非法值启动期失败"的理由） |
+| `engine/.../config/SystemPropertyKeys.java` 的 `KCP_TIMER_MODE`（已删） | 开关名与取值语义（含"非法值启动期失败"的理由） |
 | `engine/.../transport/kcp/KcpNettyEngine.java` 的 `fullScanMode()` / `afterBind` | 两个分支的实现；`full-scan` 分支就是改造前的行为 |
 | `engine/.../transport/kcp/KcpTicker.java` | 按需调度的实现（`computeNextDueMs` / `delta` 是纯函数，见 `KcpTickerTest`） |
 
-**生产不要设置 `full-scan`**：它是性能退化的那一侧，留着只为可复现的 A/B。
+

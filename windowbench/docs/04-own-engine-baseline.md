@@ -1071,7 +1071,7 @@ p50 从 69ms 涨到 1.6s 就是这么来的。
 （业务响应或 10ms 定时器）→ **2.00 报/消息降到 1.00 报/消息**（每报 2 段：PUSH + ACK）。
 吞吐测不出差异（4 连接 × 5s × 3 次重复：延后 22 242 / 立刻 21 845 往返/秒，在噪声内），
 所以这条改动的价值是**线上少一个数据报 + 少一次 syscall**，不是吞吐。
-退回原行为：`-Dcom.zyd.game.engine.kcp.flushAfterInput=true`。
+2026-12-27 收口：A/B 结论已定，临时退回开关已移除，现固定为不立刻 flush。
 留底 `platform-results/2026-10-23_124639-kcp-datagram-packing/ack-piggyback-comparison.tsv`；
 细节见 `game-platform/engine/docs/03-config-and-transport.md` 二十二·九。
 

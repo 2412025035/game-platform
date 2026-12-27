@@ -178,7 +178,7 @@
 
 ### 4.1 顺序
 
-1. 写本规划并登记到 `docs/plans/plan-todo.md`。
+1. 写本规划并登记到 `docs/plans/plan-active.md`。
 2. **建立改造前基线（不改代码先跑）**：记录吞吐、p50/p99、GC 次数、分配速率（见 4.2）。没有基线不允许开始 P0。
 3. P0-1 → 跑基线 + `PARANOID` 泄漏检测；P0-2 → 跑基线 + `LogContextTest`；P0-3 → 跑基线；P0-4 → 跑 KCP 明文/AEAD 两组基线。
 4. P1-1 / P1-2 / P1-3 → 跑压缩开/关两组基线 + native 内存观察。
@@ -249,3 +249,47 @@ pause 总时长与分配速率（MB/s）。
 - 不做「一次 tick 内合并 N 个收件人写出」的批量改造（`AbstractTransportEngine.java:376-379` 与
   `KcpSessionImpl.java:240-250` 已有实测负收益记录：合批会把读写阻塞在同一 EventLoop 上，实测从 61 009 掉到 55 474 / 37
   573 帧/秒）。
+
+## 6. 实施记录（2026-12-27 收口）
+
+### 6.1 基线与验收口径
+
+- 基线采样先于任何代码修改完成（`RunOwnEngineBaseline`，TCP / KCP / 压缩三组，每组 ≥3 次重复），
+  以重复极差作为分辨率下限；`-Xlog:gc+alloc` 记录 GC 次数、pause 与分配速率。
+- 本轮实测（同机、同参数，仅作趋势对照）：
+
+| 场景 | 改造前基线 | 阶段后实测 | 备注 |
+|---|---:|---:|---|
+| TCP Pingpong | 20 787 req/s | P0-3 后 26 003 req/s（+25.1%）；P1 后 24 280 req/s | 0 GC pause 事件 |
+| KCP Pingpong | 9 430 req/s | P0-4 后 11 289 req/s（+19.7%） | 0 GC pause 事件 |
+| 压缩 Pingpong | 18 938 req/s | P1 后 22 551 req/s | 0 GC pause 事件 |
+
+- 各阶段均运行 Netty `PARANOID` 泄漏检测；全量回归命令：
+  `mvn -B -o -pl engine-api,engine,windowbench test -DargLine=-Dio.netty.leakDetection.level=paranoid` → `engine-api` 26、`engine` 384（2 跳过）、`windowbench` 333（10 跳过），**0 失败 / 0 错误 / 0 LEAK**（`UdpLossProxyTest` 曾出现一次 UDP 时序抖动，单独复跑 3/3 绿，判定为既有环境敏感用例，与本轮改动无关）。
+- Javadoc：`mvn -B -o -pl engine-api,engine javadoc:jar` → **0 warning**。
+
+### 6.2 逐项落地
+
+| 项 | 落地内容 | 验收 |
+|---|---|---|
+| P0-1 | `AbstractInboundHandler.dispatchFrames` 改池化堆帧缓冲 `readRangePooled`，逐分支显式 release；`MyByteBuffer` 加 `arrayOffset()` 支持 Arena 切片，PB 请求按 `arrayOffset()+position()` 解码 | `PARANOID` 全量回归、四条链路与 `dispatchFramesOnly` 调用点全绿 |
+| P0-2 | `LogContext` 改 `Context` 值对象 + 可选 trace 开关（`TRACE_ENABLED_PROPERTY`），默认开启且启动日志打印；`wrapTracked` 合并追踪包装 | `LogContextTest` + `TracePropagationTest` 全绿，三个契约键与 MDC 镜像不变 |
+| P0-3 | `MessageAsynHandler` 用内部 `owned` 的 `FrameTask` 替代 `AtomicBoolean` + lambda；`SessionRequestLane` 用 `LogContext.wrapTracked` 合并双层包装 | TCP 基线 +25.1%，`PARANOID` 0 泄漏 |
+| P0-4 | KCP 4 条队列改侵入式 `SegList`（`KcpSegment.prev/next`，消除 `LinkedList.Node`）；`KcpAead` 复用 ThreadLocal 解密 nonce 与 Outbound nonce 数组 | KCP 基线 +19.7%，明文/AEAD/每会话密钥/死链用例全绿 |
+| P1-1 | `CompressedEnvelope` / `ResponseFrameCompressor` 改 `ThreadLocal<Inflater/Deflater>` 与工作数组复用；`AbstractTransportEngine._rollbackOnce()` 在 worker 线程执行 `releaseThreadLocal()` 释放 native 资源 | 压缩基线 +19.3%，`PARANOID` 全绿 |
+| P1-2 | `Response.getData(int)` 单次 `directBuffer` 组帧 + 长度回填；`CmdPayloadFormat.EncodedPayload.writeTo(ByteBuf)` 直接写出 | `ResponseFanOutTest` / `TransportNullRecipientTest` 全绿，广播 retain 语义不变 |
+| P1-3 | `SessionManager` 复用单个 `SessionIdlePolicy`，扫描前 `updateFromConfig` 保留配置热更新 | 定时扫描用例与心跳一致性全绿 |
+| D1 | 删 `XmlHelper`，移除 `org.dom4j` 依赖与 `module-info` requires，清理两份 `package-info` | 编译 + 依赖树确认无 dom4j |
+| D2 | 删零调用方法 `MyByteBuffer.toInputStream/getLong/readRangeCopied`、`KcpAead.readVersion` | 全仓 Grep 零调用，编译通过 |
+| D3 | 删 `SessionScheduleType.AtFixedRate` 与 `SessionScheduler` 对应分支 | 用例与编译通过 |
+| D4 | 删 `EngineConfigYaml.MessageHandlerFactoryConfigYaml.HandlerItem.clazz` 与 `warnAboutIgnoredClazz`，同步模板与测试 | `MessageHandlerFactoryConfigTest` / `ConfigWiringGuardTest` 全绿 |
+| D5 | **决策②（冻结）**：保留 `MonotonicMsgSeqGenerator` 为未接线扩展点，不改协议；决策已登记 `engine/docs/06-backlog.md` §16 | 文档落盘 |
+| D7 | 删 `KcpNettyEngine.fullScanMode()` / `full-scan` 分支、`KcpInboundHandler.FLUSH_AFTER_INPUT`、`SystemPropertyKeys.KCP_TIMER_MODE`；历史 A/B 文档标注已收口 | `KcpTickerTest` / `Kcp*` / `PackageStructureTest` 全绿 |
+| D6 | 修 `PingPongResponse_ToPB.clear()`：`hasExtraData = false`；新增 `PingPongResponseReuseTest` 走真实 `Response.getData` 路径断言复用后不写 0 时间戳 | 新增用例绿 |
+| D8 | `CmdPbCodecs` 4 个匿名 `MessageCreator` 收敛为 4 个具名单例（按 `format` 选择）；`PingPongMessageCreator` 仅保留与当前配置对应的一组 ThreadLocal；`AbstractInboundHandler<I>` 泛型继承按既有审计结论保留（四条链路回归通过后再议） | 全量回归 + Javadoc 0 warning |
+
+### 6.3 明确不做与遗留
+
+- `AbstractInboundHandler<I>` 收敛为「一个 `@Sharable` handler + 静态分帧工具」属于高风险跨链路改造，本轮按规划的回归前置条件不实施。
+- `CopyAndClearList.getCopyListAndClear()` 双缓冲交换未改（关闭风暴路径收益未实测，避免无证据改动）。
+- 其余「明确不做」见 §5。

@@ -131,7 +131,7 @@ mvn -pl ops-toolkit -am package
 - 跨服 P1–P4 的基础设施和核心场景已完成自动化验收，但完整生产网络、跨机部署与故障演练
   不在已验收范围内。
 
-各规划和设计文档按完成情况汇总在 [docs/plans/plan-done.md](docs/plans/plan-done.md) 与 [docs/plans/plan-todo.md](docs/plans/plan-todo.md)，完整状态、测试证据与已知不一致登记在 [docs/history/plan-status.md](docs/history/plan-status.md)。
+各规划和设计文档按完成情况汇总在 [docs/plans/plan-done.md](docs/plans/plan-done.md) 与 [docs/plans/plan-active.md](docs/plans/plan-active.md)，完整状态、测试证据与已知不一致登记在 [docs/history/plan-status.md](docs/history/plan-status.md)。
 
 ## 快速开始
 
@@ -322,7 +322,7 @@ mvn -pl tools/config-export -am package
 |---------------------------------------------------------------------------------------------------------|------------------------------------------------------------------------------------------|
 | [docs/reference/user-guide.md](docs/reference/user-guide.md)                                            | 使用手册：配置、客户端接入、数据库、运维操作、排障与压测                                 |
 | [docs/reference/development-index.md](docs/reference/development-index.md)                              | 开发索引：模块详细定位，以及“改什么读哪份文档”                                           |
-| [docs/plans/plan-done.md](docs/plans/plan-done.md) / [docs/plans/plan-todo.md](docs/plans/plan-todo.md) | 已完成的规划 / 未完成的规划（每份文档一行；状态索引见 [docs/README.md](docs/README.md)） |
+| [docs/plans/plan-done.md](docs/plans/plan-done.md) / [docs/plans/plan-active.md](docs/plans/plan-active.md) | 已完成的规划 / 未完成的规划（每份文档一行；状态索引见 [docs/README.md](docs/README.md)） |
 | [docs/history/plan-status.md](docs/history/plan-status.md)                                              | 规划/设计文档状态总表（历史登记）、验收证据与已知不一致                                  |
 | [docs/reference/config-strategy.md](docs/reference/config-strategy.md)                                  | 内容表、运营参数与常量的分层和配置流程                                                   |
 | [export/luban/README.md](export/luban/README.md)                                                        | Luban 工程结构、工作簿、模板与导出命令                                                   |

@@ -3,14 +3,13 @@
 > **2026-12-18 文档重组**：`docs/` 根目录已按用途拆分子目录：规划/设计文档移到 `docs/plans/`，
 > 长期参考文档（`user-guide.md`、`database-schema.md`、`config-strategy.md`、`storage-modes.md`、
 > `development-index.md`、`payment-alert-rules.md`）移到 `docs/reference/`；本表移入 `docs/history/` 仅作历史登记保留。
-> 日常查看请优先用 `docs/plans/plan-done.md`（已完成）与 `docs/plans/plan-todo.md`（未完成）。
+> 日常查看请优先用 `docs/plans/plan-active.md`（未完成）与 `docs/plans/plan-done.md`（已完成）；维护规则见 `docs/rules.md`。
 > 本表仍按原规则维护，但新条目应同时同步到上面两份清单。
 
 > **用途**：一眼看出 `docs/` 下每份规划 / 设计文档的当前状态，不用逐个打开。
-> **最后核对**：2026-12-26（收口外部依赖退出进度总表 `dependency-exit.md` 并移入 `docs/plans/done/`：`com.legacy.*` 运行期依赖 0 条、`mainserver` 全量 1400 用例 / 0 失败 / 0 错误 / 37 跳过、`THIRD-PARTY-LICENSES.md` 无「无许可证声明」构件（118 个运行期构件全部有声明许可）；收口通用物品兑换交接单并移入 `docs/plans/done/`：按 2026-12-22 用户范围裁决关闭，内部兑换保留但不接 GM/玩法调用方；收口 `engine-demo` 定位收敛与死示例清理规划并移入 `docs/plans/done/`；同日对跨服匹配规划做代码审计回写：P1/P2 生产闭环未接线、P4
-> 未接调用方，详见规划 §8/§9；
-> 收口 `actor-virtual` 精简与修正设计及其独立实施规划，已移入 `docs/plans/done/`，2026-12-26 复跑 217/227 与 parity 5/5
-> 全绿）；此前 2026-12-25（依赖版本收敛规划收口：阶段 A/B/A5 完成，C1
+> **最后核对**：2026-12-27（与 `docs/plans/plan-active.md`、`docs/plans/plan-done.md` 对齐：收口 `engine-hot-path-gc-and-simplification-plan-2026-12-26.md`（P0–P2 全量落地、PARANOID 回归与 Javadoc 0 warning 通过）；收口并移入 `docs/plans/done/`：`m1-control-plane-drain-design-2026-12-24.md`、`s1-group-observability-design-2026-12-25.md`、`a0-a6-client-loading-design-2026-12-24.md`、`client-asset-hot-update-plan-2026-12-22.md`，少量遗留项并入 `plan-active.md` 的 M2/M3 行；新增并评审确认 `failure-recovery-mode-design-2026-12-27.md`（P1 待实施，§9 七项定稿）；8 份待评审文档评审确认（S3 提前至 P1，M2 为首个实施项）；`room-refactor-plan-2026-12-27.md` §6.1 施工进度为 P1–P3 ✅ / P4 🟡 / P5–P6 ⬜，2026-12-27 暂停，恢复入口为 P4 未完成项；`cross-server-matchmaking-plan-2026-12-21.md` 已落地 A2–A4、A5-L、A6-1/2/4、A6-3a）。
+> **2026-12-26 补记**（收口外部依赖退出进度总表 `dependency-exit.md` 并移入 `docs/plans/done/`：`com.legacy.*` 运行期依赖 0 条、`mainserver` 全量 1400 用例 / 0 失败 / 0 错误 / 37 跳过、`THIRD-PARTY-LICENSES.md` 无「无许可证声明」构件（118 个运行期构件全部有声明许可）；收口通用物品兑换交接单并移入 `docs/plans/done/`：按 2026-12-22 用户范围裁决关闭，内部兑换保留但不接 GM/玩法调用方；收口 `engine-demo` 定位收敛与死示例清理规划并移入 `docs/plans/done/`；同日对跨服匹配规划做代码审计回写：P1/P2 生产闭环未接线、P4 未接调用方，详见规划 §8/§9；收口 `actor-virtual` 精简与修正设计及其独立实施规划，已移入 `docs/plans/done/`，2026-12-26 复跑 217/227 与 parity 5/5 全绿）。
+> **更早已核对**：此前 2026-12-25（依赖版本收敛规划收口：阶段 A/B/A5 完成，C1
 > gRPC 1.86.0 与 D1 POI 6.0.1 实测后升级，全量 29 模块测试通过；此前 2026-12-24：新增依赖版本收敛与升级规划草案
 > `dependency-consolidation-plan-2026-12-24.md`；此前 2026-12-23：邮件真实 MySQL 5.7.44 DDL/迁移、并发发号与双分片验收通过；此前
 > 2026-12-22：补齐物品预览确认真库迁移/JDBC、mainserver 单模块全量和 mock API 浏览器检查证据；增加外部集成测试配置治理计划。此前
@@ -23,10 +22,10 @@
 > 2026-12-15：T07/DEP03 独立构建通过、JPMS split package 已解决、写模式登记已补、运行期许可清单已写入随包文件，见
 > `t07-independent-delivery-2026-12-15.md`；同日物品系统「跨重启持久修订号」决策为暂不实施。2026-12-14 含 reliable-delivery
 > 与当前代码的静态核对，未运行构建或测试）
-> **维护规则**：某份文档的状态变化时（开始实施、分阶段完成、被取代、定稿），同步更新本表；
-> 本表只记录「状态」，不复制设计内容。每份文档头部仍是最新出处的第一来源。
-> **开发规则**：任何开发任务完成后，必须在本表登记结果（更新对应行，或新增文档行），
-> 并写明完成日期与验收证据；未登记的完成不算收口。规则文件见 `.trae/rules/plan-status-registration.md`。
+> **维护规则**：见 `docs/rules.md`。本表保留作历史登记，状态变更以 `docs/plans/plan-active.md` /
+> `docs/plans/plan-done.md` 为准；本表只记录「状态」，不复制设计内容。每份文档头部仍是最新出处的第一来源。
+> **开发规则**：任何开发任务完成后，必须按 `docs/rules.md` 登记结果（更新对应行，或新增文档行），
+> 并写明完成日期与验收证据；未登记的完成不算收口。
 >
 > **2026-12-22 最新补记（覆盖上方旧进度）**：`item-gm-preview-confirm` Task 1–8 已实施并完成专项验收；GM 全量
 > 460 条 / 0 失败 / 0 错误 / 41 跳过；显式读取 `gm/gm-db.properties` 后命令存储 JDBC 8/8，GM 迁移在

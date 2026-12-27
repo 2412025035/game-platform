@@ -273,4 +273,4 @@ Vite 8 要求 Node `^20.19.0 || >=22.12.0`；本机 Node 24.12 满足。两份�
 
 ---
 
-**口径提醒**：`platform-refactor-plan-11-dependency-upgrade.md` 仍负责 DEP01–DEP03 的治理原则；本文只记录 2026-12-24 安全收口之后的下一轮版本收敛计划与任务状态。执行完成后应把本文移到 `docs/plans/done/`，并同步 `docs/plans/plan-todo.md`、`docs/plans/plan-done.md` 与 `docs/history/plan-status.md`。
+**口径提醒**：`platform-refactor-plan-11-dependency-upgrade.md` 仍负责 DEP01–DEP03 的治理原则；本文只记录 2026-12-24 安全收口之后的下一轮版本收敛计划与任务状态。执行完成后应把本文移到 `docs/plans/done/`，并同步 `docs/plans/plan-active.md`、`docs/plans/plan-done.md` 与 `docs/history/plan-status.md`。

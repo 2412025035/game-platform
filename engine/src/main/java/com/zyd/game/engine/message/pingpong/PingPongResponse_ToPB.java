@@ -16,7 +16,7 @@ class PingPongResponse_ToPB extends PingPongResponse {
 
 	@Override
 	public void clear() {
-		this.hasExtraData = true;
+		this.hasExtraData = false;
 		this.clientTimestamp = 0;
 		this.serverTimestamp = 0;
 	}
