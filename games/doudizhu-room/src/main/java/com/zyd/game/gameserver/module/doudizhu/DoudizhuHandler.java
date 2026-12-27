@@ -103,10 +103,10 @@ public final class DoudizhuHandler implements GameHandler {
             return;
         }
         switch (cmd.cmd()) {
-            case "3_0" -> handleBid(ctx, round, seat, userId, (Message) cmd.payload());
-            case "3_1" -> handlePlay(ctx, round, seat, userId, (Message) cmd.payload());
-            case "3_2" -> handlePass(ctx, round, seat, userId);
-            case "3_3" -> handleHint(ctx, round, seat, userId);
+            case DoudizhuCommands.BID -> handleBid(ctx, round, seat, userId, (Message) cmd.payload());
+            case DoudizhuCommands.PLAY -> handlePlay(ctx, round, seat, userId, (Message) cmd.payload());
+            case DoudizhuCommands.PASS -> handlePass(ctx, round, seat, userId);
+            case DoudizhuCommands.HINT -> handleHint(ctx, round, seat, userId);
             default -> ctx.error(userId, RoomResultConst.GAME_REJECTED, "未知命令：" + cmd.cmd());
         }
     }
@@ -200,7 +200,7 @@ public final class DoudizhuHandler implements GameHandler {
                 .putInt("resultConst", 0)
                 .putString("resultMsg", "")
                 .putList("cards", move.orElse(List.of()));
-        ctx.send(userId, "3_3", response);
+        ctx.send(userId, DoudizhuCommands.HINT, response);
     }
 
     /** 出牌 / 过牌之后：结束、换人、重开一轮或继续计时。 */
@@ -251,7 +251,7 @@ public final class DoudizhuHandler implements GameHandler {
             return Optional.empty();
         }
         return PlayValidator.smallestBeating(round.hand(seat), round.tablePattern())
-                .map(cards -> new GameCommand(userId, "3_1",
+                .map(cards -> new GameCommand(userId, DoudizhuCommands.PLAY,
                         ProtobufMessage.create(messageClass("PlayReq")).putList("cards", cards)));
     }
 

@@ -73,6 +73,61 @@ public class CrossServerHostConfigTest {
     }
 
     @Test
+    public void matchQueueRedisIsRequiredWhenMatchPurposeEnabled() {
+        Properties properties = valid();
+        properties.setProperty("purposes", "ddz-match,ddz-room");
+        try {
+            CrossServerHostConfig.parse(properties, Path.of("test.properties"));
+            fail("启用 ddz-match 却缺匹配队列 Redis 必须在启动期报错，不能等运行期所有入队被拒");
+        } catch (IllegalArgumentException expected) {
+            assertTrue(expected.getMessage().contains("matchQueue.redis.host"));
+            assertTrue(expected.getMessage().contains("matchQueue.redis.port"));
+        }
+    }
+
+    @Test
+    public void matchQueueRedisIsParsedWhenConfigured() {
+        Properties properties = valid();
+        properties.setProperty("purposes", "ddz-match,ddz-room");
+        properties.setProperty("matchQueue.redis.host", "10.0.0.21");
+        properties.setProperty("matchQueue.redis.port", "6380");
+        properties.setProperty("matchQueue.redis.db", "2");
+        CrossServerHostConfig config = CrossServerHostConfig.parse(properties, Path.of("test.properties"));
+        assertEquals(java.util.Set.of("ddz-match", "ddz-room"), config.purposes());
+        assertEquals("10.0.0.21", config.matchQueueRedis().host());
+        assertEquals(6380, config.matchQueueRedis().port());
+        assertEquals(2, config.matchQueueRedis().db());
+    }
+
+    @Test
+    public void matchQueueRedisDefaultsDbToZeroAndRejectsBadPort() {
+        Properties properties = valid();
+        properties.setProperty("matchQueue.redis.host", "10.0.0.21");
+        properties.setProperty("matchQueue.redis.port", "6379");
+        assertEquals(0, CrossServerHostConfig.parse(properties, Path.of("test.properties")).matchQueueRedis().db());
+
+        properties.setProperty("matchQueue.redis.port", "70000");
+        try {
+            CrossServerHostConfig.parse(properties, Path.of("test.properties"));
+            fail("端口越界必须报错");
+        } catch (IllegalArgumentException expected) {
+            assertTrue(expected.getMessage().contains("matchQueue.redis.port"));
+        }
+    }
+
+    @Test
+    public void matchQueueRedisHostWithoutPortIsRejected() {
+        Properties properties = valid();
+        properties.setProperty("matchQueue.redis.host", "10.0.0.21");
+        try {
+            CrossServerHostConfig.parse(properties, Path.of("test.properties"));
+            fail("只配 host 不配 port 必须报错");
+        } catch (IllegalArgumentException expected) {
+            assertTrue(expected.getMessage().contains("matchQueue.redis.port"));
+        }
+    }
+
+    @Test
     public void fenceLeadMustBeSmallerThanTtl() {
         Properties properties = valid();
         properties.setProperty("leaseTtlMs", "5000");
@@ -95,6 +150,63 @@ public class CrossServerHostConfigTest {
             fail("续租间隔不小于 TTL 时一次正常抖动就会让租约过期");
         } catch (IllegalArgumentException expected) {
             assertTrue(expected.getMessage().contains("renewIntervalMs"));
+        }
+    }
+
+    @Test
+    public void ticketRedisFallsBackToMatchQueueRedisWhenUnset() {
+        Properties properties = valid();
+        properties.setProperty("matchQueue.redis.host", "10.0.0.21");
+        properties.setProperty("matchQueue.redis.port", "6380");
+        properties.setProperty("matchQueue.redis.db", "2");
+        CrossServerHostConfig config = CrossServerHostConfig.parse(properties, Path.of("test.properties"));
+        assertEquals("10.0.0.21", config.ticketRedis().host());
+        assertEquals(6380, config.ticketRedis().port());
+        assertEquals(2, config.ticketRedis().db());
+    }
+
+    @Test
+    public void ticketRedisCanBeConfiguredSeparatelyAndPartialConfigIsRejected() {
+        Properties properties = valid();
+        properties.setProperty("matchQueue.redis.host", "10.0.0.21");
+        properties.setProperty("matchQueue.redis.port", "6379");
+        properties.setProperty("ticket.redis.host", "10.0.0.22");
+        properties.setProperty("ticket.redis.port", "6381");
+        properties.setProperty("ticket.redis.db", "3");
+        CrossServerHostConfig config = CrossServerHostConfig.parse(properties, Path.of("test.properties"));
+        assertEquals("10.0.0.22", config.ticketRedis().host());
+        assertEquals(6381, config.ticketRedis().port());
+        assertEquals("独立配置优先于匹配队列回落", 3, config.ticketRedis().db());
+
+        properties.remove("ticket.redis.port");
+        try {
+            CrossServerHostConfig.parse(properties, Path.of("test.properties"));
+            fail("显式配了 ticket.redis.host 却不配 port 必须报错，不能静默回落");
+        } catch (IllegalArgumentException expected) {
+            assertTrue(expected.getMessage().contains("ticket.redis.port"));
+        }
+    }
+
+    @Test
+    public void metricsPortDefaultsOffAndRejectsOutOfRange() {
+        CrossServerHostConfig defaults = CrossServerHostConfig.parse(valid(), Path.of("test.properties"));
+        assertEquals("未配置时不监听指标端口", 0, defaults.metricsPort());
+        assertEquals("127.0.0.1", defaults.metricsBindAddress());
+
+        Properties configured = valid();
+        configured.setProperty("metrics.port", "9105");
+        configured.setProperty("metrics.bindAddress", "0.0.0.0");
+        CrossServerHostConfig config = CrossServerHostConfig.parse(configured, Path.of("test.properties"));
+        assertEquals(9105, config.metricsPort());
+        assertEquals("0.0.0.0", config.metricsBindAddress());
+
+        Properties bad = valid();
+        bad.setProperty("metrics.port", "70000");
+        try {
+            CrossServerHostConfig.parse(bad, Path.of("test.properties"));
+            fail("metrics.port 越界必须报错");
+        } catch (IllegalArgumentException expected) {
+            assertTrue(expected.getMessage().contains("metrics.port"));
         }
     }
 }

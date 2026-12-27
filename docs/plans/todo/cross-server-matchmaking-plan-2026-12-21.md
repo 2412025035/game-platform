@@ -1,6 +1,6 @@
 # 跨服匹配与对局承载规划（Cross-Server Matchmaking）
 
-状态：**🚧 进行中（底座代码已落，生产闭环未接线）**（2026-12-21 草案；2026-12-26 代码审计回写）。
+状态：**🚧 进行中（P1/P2/P4 闭环已接线 + A6-1/2/4 落地；A6-3a 只读查询已落地：A2–A4、A5-L、A6-1/2/4 与 A6-3a 于 2026-12-27 实施；未做：A6-3b 强制解散、真三服进程联调、路径 B 网关）**（2026-12-21 草案；2026-12-26 代码审计；2026-12-27 A2–A4 / A5-L / A6-1·2·4 / A6-3a 实施）。
 上游设计：`room-framework-design-2026-12-17.md` §14 决策 0（两条入口路径）、
 `cross-server-sharding-design-2026-12-07.md`（租约 / 代次 / 回源三通道）、
 `reliable-delivery-design-2026-11-24.md`（落账幂等）；第一款落地玩法为斗地主。
@@ -12,6 +12,17 @@
 > 因此 **P1 验收「三服收到同一 `roomId` 与路由」与 P2 验收「三区服经各自游戏服完成一局」目前都不成立**。
 > 逐项证据见 §8，建议施工拆分见 §9；在 §9 的 A1–A4 完成前，不要把 P1/P2 标为已落地。
 > 本次审计只改文档，未改任何代码。
+>
+> **2026-12-27 实施进展（先看这里）**：A2/A3/A4 已接线并通过单测/进程内链路用例（详见 §10）；
+> A5-L（票据闭环，不下发客户端）与 A6-1/2/4（Lua 原子队列 + 组隔离、跨服指标、压测与混沌报告）已落地（详见 §12）。
+> 压测报告：`docs/reports/cross-match-load-2026-12-27.md`；混沌报告：`docs/reports/cross-node-chaos-2026-12-27.md`。
+> **仍未做**：A6-3b 强制解散（管理面 + 产品语义待定）；路径 B 网关与票据签名/下发客户端；以及「三台真游戏服进程 + 真库/Redis/控制面」的多进程验收
+> （当前压测为进程内真实单元 + 真 Redis、混沌为跨服宿主真多进程 + 真库/Redis + 控制面）。
+> **A6-3a 只读查询（2026-12-27）**：GM 新增 `GET /api/gm/crossserver/match/queues` 与 `.../queues/entries`（默认关闭，
+> 只发 `SCAN`/`ZCARD`/`ZRANGE`；配置 `gm.crossserver.*`；gm-web 增「跨服队列」页，详见 §12.6）。
+> **已知技术债（2026-12-27 复核，待重构，见 §12.8）**：`room.command` 目前把客户端命令字 `2_2/2_3/2_4/3_*`
+> 原样转发给跨服，跨服再按字符串 `switch` 分派——mainserver 已经路由/解析过命令，不应该再把原始 `cmd` 透传；
+> 应改为语义化 RPC（`room.leave/ready/nextRound/gameCommand`），原始 `cmd` 只在客户端直连跨服的路径 B 才需要由跨服解释。
 
 ## 0. 一页摘要
 
@@ -313,11 +324,11 @@
 | 阶段 | 核心验收         | 判据                                    | 现状（2026-12-26 审计）                                                              |
 |------|------------------|-----------------------------------------|--------------------------------------------------------------------------------------|
 | P0   | 接口冻结         | SPI 与 proto 评审通过；无跨层依赖       | ✅ 已落地（`games/doudizhu-room`、`room.proto` 号段、跨层依赖未破）                  |
-| P1   | 跨服匹配三服凑桌 | 3 个 zoneId 收到同一 `roomId`；取消幂等 | ❌ 未达：凑桌回执无成员/`roomId`/路由，不建房，无 `2_103`/`2_104`，模块未生产注册    |
-| P2   | 跨服房间一局     | 三端完成一局；切主 Fence 生效；重连恢复 | ⚠️ 仅单元级：进程内进房/寻址/重连/旧实例 Fence 通过；经游戏服与真实 RPC 的闭环未成立 |
+| P1   | 跨服匹配三服凑桌 | 3 个 zoneId 收到同一 `roomId`；取消幂等 | 🟡 代码闭环已接线（2026-12-27）：purpose 拆分 + 生产装配、`match.found` fanout、`room.create` 幂等建房、`2_103`/`2_104`、客户端匹配入口；单测/进程内三区服模拟通过，真进程三服待联调 |
+| P2   | 跨服房间一局     | 三端完成一局；切主 Fence 生效；重连恢复 | 🟡 代码闭环已接线（2026-12-27）：`room.enter` 带 `leaseEpoch` 校验、`room.enterByTicket` 票据进房、通道 C 通知带 userId 寻址、房间指标；`room.command` 转发 `2_2/2_3/2_4/3_*` 属**过渡接线**（待改语义化 RPC，见 §12.8）；进程内三区服进房+准备开局/重连/切主通过，真进程闭环待联调 |
 | P3   | 结算幂等         | 重投 5 次只落账一次                     | ✅ 代码与用例齐；跨服侧注入随 `DdzRoomUnit` 尚未生产接线                             |
-| P4   | 票据防重放       | 一次消费成功、二次拒绝                  | ✅ 契约/存储层与用例（`RoomTicketStoreTest` 10 条）；未接签发/消费调用方             |
-| P5   | 压测 + 混沌      | 1000 人并发匹配；节点故障后租约接管     | ⏸️ 暂停；Lua 原子队列、指标、GM 工作台、压测/混沌均未做                               |
+| P4   | 票据防重放       | 一次消费成功、二次拒绝                  | ✅ 服务端闭环（2026-12-27 A5-L）：ticket 迁 `server-rpc`（`com.zyd.game.rpc.ticket`），游戏服匹配成功后 `MatchFlowService` 签发票据（不下发客户端，`linkMode` 仍 A）；跨服新增 `room.enterByTicket`（`GETDEL` 一次性消费 + 代次校验 + `TICKET_*`/`NOT_OWNER`/`ROOM_NOT_FOUND`）；`DdzRoomTicketTest` / `RoomTicketStoreTest` / `MatchFlowServiceTest` / `CrossMatchRoomFlowTest` 覆盖命中/重放/过期/旧代次/失败兜底 |
+| P5   | 压测 + 混沌      | 1000 人并发匹配；节点故障后租约接管     | ✅ 部分（2026-12-27 A6-1/2/4 + A6-3a）：Lua 原子队列 + 按组隔离、跨服指标（日志 + Micrometer + 可选 `/metrics`）、`CrossMatchLoadTest`（1000 人单/双 matcher）、`CrossServerNodeChaosTest`（杀房间/匹配主节点租约接管）、两份报告；GM 只读队列查询（`/api/gm/crossserver/match/queues*` + gm-web 页面）；**A6-3b 强制解散未做** |
 
 ## 7. 与现有规划的关系
 
@@ -369,3 +380,335 @@
 | A4   | 房间入口与生产链路（P2 验收）    | `RoomEnterRequest` 增 `leaseEpoch`（及票据/摘要占位，按 A5 裁决）；`DdzRoomUnit.enter` 校验代次（`NOT_OWNER` 语义）与票据摘要；把 `DdzRoomUnit` 构造注入的 `RoomMetrics` 补上（可复用 `RoomManager` 7 参构造）；明确 `CrossRoomLinks` 是否需要离线邮件/降级（如需按规划补，否则修订规划文字）；补经真实 `mainserver`/网关的三区服进房完成一局、切主新实例接管、断线重连用例                                                                                                                | 三端经各自游戏服完成一局斗地主；切主后旧实例回 `NOT_OWNER` 并停推、新实例接管；重连回原座位；指标可见                             |
 | A5   | P4 票据接线（可选/并入网关改造） | 游戏服在匹配结果或 `2_103` 签发 `RoomTicketStore.issue`；跨服入口消费 `GETDEL` 并把票据摘要映射到房间；重放拒绝端到端用例；`linkMode` 下发                                                                                                                                                                                                                                                                                                                                                 | 签发 → 消费 → 重放拒绝端到端通过；路径 A 不受影响                                                                                 |
 | A6   | P5 加固（保持暂停）              | 匹配队列 Lua 原子脚本（支撑多 matcher）；匹配等待/成功率/房间数/切主/结算重投指标；GM 工作台（只读查询/强制解散，审计）；1000 人并发与杀节点租约接管压测                                                                                                                                                                                                                                                                                                                                   | 压测报告、混沌报告、GM 审计记录；P5 解冻前不做                                                                                    |
+
+## 10. 2026-12-27 实施记录：A2 → A3 → A4
+
+> 本轮按 §9 的 A2→A3→A4 施工；A5/A6 与真多进程验收仍未做。
+
+### A2 purpose 拆分 + 模块生产装配（已完成）
+
+- `RoomCalls.PURPOSE = "ddz-room"`（`MatchCalls.PURPOSE` 保持 `"ddz-match"`），两个模块不再撞名。
+- `DdzMatchModule` / `DdzRoomModule` 都有了无参构造并登记到生产 `crossserver/src/main/resources/META-INF/services/...`；
+  `DdzRoomModule.createUnit` 改用宿主传入的 `ctx.gateway()` 与 `ctx.ownerEpoch()`（不再持有构造期 context）。
+- `CrossServerHostConfig` 新增 `matchQueue.redis.host/port/db`；启用 `ddz-match` 却缺 host/port 在解析期直接报错；
+  `CrossServerBootstrap` 在 `ServiceLoader` 前把这三项导出到系统属性，并且只装载配置 `purposes` 点名的模块
+  （同一发行 jar 可给只跑匹配 / 只跑房间的节点复用；配置启用却无模块仍启动失败）。
+- 测试：`CrossServerHostConfigTest` 增 4 条 Redis 配置校验；`DdzModuleWiringTest` 4 条（purpose 不等、生产 services 文件、
+  Bootstrap 过滤、宿主构造期不报 purpose 冲突）。
+
+### A3 匹配结果闭环（已完成代码与单测级验收）
+
+- 匹配单元凑齐时生成 `matchId`，按成员区服逐个经通道 C 推 `match.found`（`MatchFoundNotice` + `MatchFoundCodec`）；
+  候选先按 `ctx.zoneIds()` 过滤，保证同桌玩家路由到同一分组。
+- `ddz-room` 增加 `room.create`：以 `matchId` 幂等，第一次建房分配 `roomId`，同桌三次调用拿到同一房号。
+- `mainserver` 新增 `MatchFlowService`/`MatchFlowRuntime`/`PeerMatchOperation`：收 `match.found` → 幂等 `room.create`
+  → 写 `userId → (roomId, roomType, route, leaseEpoch)` 绑定 → 在线推 `2_103`（`roomId/roomType/linkMode=A/route/userIds`）；
+  `2_5` 回 `2_104 QUEUED{position}`、`2_6` 回 `2_104 CANCELLED`；`route` 用 `MatchResultRoute` 可解析格式。
+- 客户端：大厅新增快速匹配/取消入口；`session.ts` 收到 `2_103` 后自动发 `2_1` 进房。
+- 测试：`RoomExtensionsCodecTest` 7 条；`DdzMatchUnitTest` 增 fanout / 本组过滤 / 重启不丢队列；`DdzRoomUnitTest`
+  增建房幂等与参数校验；`CrossMatchRoomFlowTest` 四区服模拟链路；`MatchFlowServiceTest` 7 条（含离线、失败、`2_104`、入站上下文）。
+
+### A4 房间入口与生产链路（已完成代码与进程内链路验收）
+
+- `RoomEnterRequest` 增 `leaseEpoch`（编解码请求版本 2，旧版本明确拒绝）；`DdzRoomUnit.enter` 代次不一致回 `NOT_OWNER`。
+- 新增 `room.command`（`RoomCommandRequest/Reply/Codec`）：转发 `2_2/2_3/2_4/3_*`；`mainserver` 的 `RoomCommandListeners`
+  与 `DoudizhuListeners` 在本地无房时自动走它，`room.enter` 从网关路由取 `leaseEpoch` 并在 `NOT_OWNER` 时提示稍后重试。
+  > **2026-12-27 复核修正**：这里的原样转发只是 A4 的过渡接线，不是最终契约。命令已经过 mainserver 路由与解析，
+  > 不应把原始 `cmd` 再透传给跨服（跨服重复识别协议命令字、两侧协议演进耦合、结果码二次翻译）。
+  > 应改为语义化 RPC（如 `room.leave / room.ready / room.nextRound / room.gameCommand`）；只有「客户端直连跨服」
+  > 的路径 B（降低延迟）才需要跨服自己解释客户端 `cmd`，当前未启用路径 B。重构计划见 §12.8。
+- 修复通道 C 寻址：`GameServerGateway.notify(zoneId, userId, event, payload)` 把 `crossserver.userId` 放进上下文，
+  `CrossRoomLinks` 与匹配 fanout 都带 userId（此前只传 zone，对端 `userIdOf` 得 0 会丢弃所有 `2_100`/`2_101` 推送）。
+- `DdzRoomUnit` 注入 `RoomMetrics`：生产用 `CrossRoomMetrics`（结构化日志 `crossserver.room.created` 等），
+  构造可注入记录型实现；`CrossRoomLinks` 离线仍直接丢推送（不补离线邮件，重连由进房重放全量状态恢复）——按此结论保留现状。
+- 测试：`CrossMatchRoomFlowTest` 增三端 `2_3` 准备开局（`RoomPhase.PLAYING` + 指标）、旧代次命令拒绝、切主新实例接管与新代次校验。
+
+### 未完成 / 待联调
+
+- 真多进程（三台游戏服 + 跨服 + 控制面 + Redis）的端到端验收：本轮测试是进程内模拟 + 真协议编解码 + 真网关语义；
+  未起真实 mainserver 进程与真 Redis 验证 `matchQueue.redis.*` 建池后的全链路。
+- 客户端只有类型检查与现有 vitest（88 条）通过；真实三标签页联调仍属 R3 遗留。
+- A5 票据接线、A6 加固（Lua 队列 / 匹配指标 / GM / 压测）保持未做。
+
+## 11. A5 / A6 施工计划草案（2026-12-27 拟；A5-L 与 A6-1/2/4 已按方案实施，见 §12；A6-3 未做）
+
+> 依据：§8 审计 + §10 已落地部分。原则：每条可单独验收，不把未定决策（路径 B 网关、GM 管理面）夹带进来。
+
+### 11.1 A5 票据接线（P4）
+
+**现状约束**
+
+- `RoomTicket` / `RoomTicketStore` / `TicketRejectReason` 在 `crossserver/ticket`，签发方却是 `mainserver`；
+  `mainserver` 不依赖 `crossserver`（红线），要签发须先共享化（或改由跨服代签）。
+- 票据**无签名**（类注释已声明只经回源通道）；`2_103` 无票据字段；路径 B 网关不在本规划内（已并入网关 / 灰度改造）。
+- 路径 A（`2_1` → 带 `leaseEpoch` 的 `room.enter`）已是生产入口且重连复用，**不能**让路径 A 每次进房消费一次性票。
+- `ddz-room` 目前完全不依赖 Redis。
+
+**推荐范围：A5-L（票据闭环，不下发客户端，`linkMode` 仍 `A`）**
+
+1. **共享化**：ticket 三件迁到共享模块（推荐 `misc.ticket`，`misc` 增加 `protobuf-support` 依赖与 JPMS `requires`；
+   `RoomTicketKeys` 已在 `misc.key`），测试随迁。备选：留在跨服、由 `ddz-room` 新增 `room.ticket.issue` 代签——
+   多一次 RPC 且票据签发受房间可用性牵连，不推荐。
+2. **配置**：`CrossServerHostConfig` 新增 `ticket.redis.host/port/db`（缺省回落 `matchQueue.redis.*`）；
+   两者皆无时 `ddz-room` 仍可启动，带票请求明确回 `TICKET_UNAVAILABLE`；`DdzRoomModule` 建**模块级共享** `RoomTicketStore`
+   注入各单元（不按单元建池）。`mainserver` 走 `RedisManager` 新增票据节点名；未配置则只跑路径 A。
+3. **签发（游戏服）**：`MatchFlowService.onMatchFound` 建房成功后为在线成员
+   `issue(userId, roomId, leaseEpoch, ttlSeconds, "")`，nonce 记进 `Binding.ticketNonce`（**暂不下发** `2_103`）；
+   TTL 默认 120s 可配。出票失败只记日志，不阻塞 `2_103` 与路径 A。
+4. **消费（跨服）**：新增操作 `room.enterByTicket`（请求 `requestId/nonce/zoneId`，应答沿用 `RoomEnterReply` 语义）：
+   `consume(nonce)`（GETDEL）→ `matches(ticket, userId, roomId, leaseEpoch)` → 比对 `ownerEpoch` → 进房占座；
+   拒绝码 `TICKET_REPLAYED` / `TICKET_EXPIRED` / `TICKET_INVALID` / `TICKET_UNAVAILABLE` / `NOT_OWNER` / `ROOM_NOT_FOUND`。
+   票一经消费即作废（含旧代次票，需重签），这是单次票应有语义。
+5. **验收**：`RoomTicketStore` 原 10 条 + `DdzRoomUnit` 票据用例（命中 / 重放 / 过期 / 错人错房 / 无 store / 旧代次 / Redis 异常）、
+   `MatchFlowServiceTest` 出票与失败兜底、`CrossMatchRoomFlowTest` 三人匹配 → 出票 → 凭票进房 → 重放拒绝；路径 A 原用例全绿。
+6. **不在 A5 内**：`linkMode=B`、客户端带票、跨服外网网关与鉴权；票据给不可信客户端前必须先补 MAC 签名（`RoomTicketStore` 注释已写明）。
+   若要求现在做路径 B，实际是在做网关规划，规模与 A5 不是一个量级。
+
+估量：约 1 天；改动集中在 ticket 搬迁、`MatchFlowService`、`DdzRoomUnit`/`DdzRoomModule`、配置与用例。
+
+### 11.2 A6 加固（P5）
+
+拆成四个可独立排期的工作包。
+
+#### A6-1 匹配队列 Lua 原子化（多 matcher 前置）
+
+- **问题**：`RedisMatchQueueStore` 入队 / 取消 / 移除都是「ZRANGE 扫描 + ZREM/ZADD」两步；`DdzMatchUnit.join` 是
+  enqueue → snapshot → pickTable → removeAll，两个 matcher 会选中同一桌并各自 fanout / 重复建房。
+- **做法**：`RedisNode` 增加**语义化原子原语**（不暴露裸 `eval`；default 抛 `UnsupportedOperationException`，
+  `JedisRedisNode` 用 Lua 实现）：`zremIfAllPresent(key, members...)`（全部存在才一起删）、
+  `zaddReplacingPrefix(key, prefix, score, member)`（入队去重）。`MatchQueueStore` 增
+  `boolean claim(roomType, bucket, List<StoredMatchIntent> table)`；`DdzMatchUnit.join` 改为最多重试 3 次
+  `snapshot → pickTable → claim`，失败重取快照（自己已被带走就重新入队），成功才 fanout。
+- **顺带修隐患**：队列键现在是全局 `match:<roomType>:<bucket>`，候选在快照（limit=64）之后才按组过滤，
+  多组部署时别组排队者可能把本组候选挤出窗口。建议键按组隔离（`groupIndex` 入键，空桶短 TTL 清理）或在 Lua 内按组过滤。
+- **验收**：双 `DdzMatchUnit` 共享同一原子 store 的确定性交错用例（只允许一次 fanout、一桌 3 人、队列清空）；
+  `RedisMatchQueueStoreTest` 补原子语义；真 Redis 用例可选（见 A6-4 环境）。
+- 估量：约 1 天。
+
+#### A6-2 指标（匹配等待 / 成功率 / 房间数 / 切主 / 结算重投）
+
+- **现状**：跨服只有 `CrossRoomMetrics` 结构化日志，无 Micrometer 与 HTTP 出口；`DdzMatchUnit` 无指标；
+  mainserver 有 `MicrometerRoomMetrics` + `/metrics`。
+- **做法（推荐）**：跨服引入 `micrometer-core`（+ Prometheus registry），沿用 mainserver `MetricsHttpServer` 思路开只读
+  `GET /metrics`（配置 `metrics.port`，0=关，缺省关）；`CrossRoomMetrics` 升级为「日志 + Micrometer」双出口并做成模块级共享
+  （房数 Gauge 才能跨单元汇总）。开关关闭时零开销、零新端口。
+- **指标清单**：`crossserver.match.join.total{result}`、`match.cancel.total`、`match.wait.duration`（Timer，入队→成桌）、
+  `match.table.total`、`match.claim.conflict`、`match.fanout.failed`；`crossserver.room.active` / `room.created` /
+  `room.dismissed{reason}` / `game.started` / `game.settled` / `game.duration` / `cmd.rejected{code}`；
+  `crossserver.lease.fenced`（切主）、`crossserver.unit.loaded`；`crossserver.settlement.forward{result}`（含失败 / 重投）。
+- **验收**：`SimpleMeterRegistry` 单测（命名、标签基数有界、热路径不拼串）；开关关闭不影响原行为。
+- 估量：约 1 天。
+
+#### A6-3 GM 工作台（只读查询 + 强制解散 + 审计）——最重、需先定管理面
+
+- **现状**：GM 是独立 Spring Boot（`/api/gm/**`，`gm-web` 前端，已有 `AuditStore` 与 `GmWarZone*` 样板）；
+  跨服节点**没有**面向 GM 的管理入口。
+- **建议拆两步**：
+  - **A6-3a 只读**：GM 接 Redis 只读查询匹配队列（需配 `gm.crossserver.redis.*` 与 SCAN/ZRANGE 能力）；
+    房间 / 分片占用先用既有控制面 placement 看板，不新增节点接口。
+  - **A6-3b 强制解散**：跨服新增受控管理面（独立内网端口 + 白名单 / 令牌）→ 路由到组 actor →
+    `DdzRoomUnit.forceDismiss(roomId, operator, reason)`；GM 加 `POST /api/gm/cross-server/rooms/{roomId}/dismiss`
+    （`ROLE_OPERATOR`），写操作落 `AuditStore`，节点侧记结构化日志。
+    **需产品定**：对局中房间是拒绝解散、按流局处理还是按当前结果结算；客户端应收到 `2_102 RoomDismissedNotify`。
+- 估量：只读 0.5–1 天；强制解散 2–3 天（管理面 + 安全配置 + GM + gm-web + 审计）。
+
+#### A6-4 压测 + 混沌
+
+- **压测（1000 并发匹配）**：复用 `ChildProcess` 起真实跨服宿主 + 真 Redis + 模拟三区服客户端（走真 RPC）；
+  1000 人并发 `match.join`，斗地主 3 人一桌 → 333 桌 + 1 人排队；断言无重桌、无丢人（成桌 999 + 排队 1）、
+  每人 `match.found` 恰好一次、桌内同组；采集等待 p50/p95/p99 与吞吐；追加双 matcher 场景验证 A6-1（无重复桌）。
+- **混沌（杀节点 → 租约过期接管）**：复用真库多进程夹具（`CrossServerDbTestSupport` + 缩短 `leaseTtlMs/renewIntervalMs/fenceLeadMs`）：
+  3 人成桌进房 → `destroyForcibly` 杀主节点 → 等租约过期 → 控制面重新分配 → 新主 `ownerEpoch+1` 接管；
+  断言旧实例调用回 `NOT_OWNER`、房间按「内存态不跨重启」失效并明确回 `ROOM_NOT_FOUND`、结算幂等键不重复落账；
+  匹配侧杀节点后队列仍在 Redis、新主可继续成桌。断房后的玩家处置（重开 / 补偿）如涉产品规则，在报告中单列待定项。
+- **环境前提**：仓里目前只有真库用例门控（`-Dwarzone.db.properties`），没有 Redis 夹具；需新增 Redis 可用性门控 / 夹具
+  （缺 Redis 整类 skip，不假绿）。
+- **产出**：两份报告（建议 `docs/reports/`）+ 可重复执行的用例 / 脚本。
+- 估量：约 1.5–2 天（含环境）。
+
+#### 排序建议
+
+1. A6-1（小、消并发正确性隐患）→ A6-2（指标，给压测与混沌提供观测量）→ A6-4（出验收报告）；
+2. A6-3 单列：先只读，再定强制解散语义后做写操作；
+3. A5 可与第 1 步并行；若决定等网关改造一起做，则 A5 暂缓，届时补票据签名 / 网关鉴权。
+
+### 11.3 待确认（定了再开工）
+
+1. A5 做到哪：A5-L（推荐：票据闭环不下发客户端，`linkMode` 仍 `A`）／等网关改造一起做（含签名与网关）／暂不做？
+2. A5 共享化是否同意把 ticket 三件从 `crossserver` 迁到 `misc`（需给 `misc` 加 `protobuf-support` 依赖）？
+3. A6 范围：四项全做，还是先 1+2+4、GM 另排？跨服引入 `micrometer-core` 与可选 `/metrics` 端口是否可接受？
+4. `RedisNode` 加语义化原子原语（Lua 实现）、匹配队列键按组隔离：是否本轮一起做？
+5. GM 强制解散语义（对局中房间处理）与管理面形态（新内网端口 / 白名单 / 令牌）。
+6. 压测 / 混沌运行环境：本机或测试环境的 Redis 与真库是否可用？报告放 `docs/reports/` 是否合适？
+
+## 12. 2026-12-27 实施记录：A5-L + A6-1 / A6-2 / A6-4
+
+> 用户裁决：A5 先做 A5-L（票据闭环，不下发客户端）；A6 先做 1+2+4（Lua 原子队列 / 指标 / 压测与混沌），A6-3 GM 不做。
+> 本轮还处理了既有 `FourProcessEndToEndTest` 失败暴露的交接竞态（见 12.4）。
+
+### 12.1 A5-L 票据闭环（已完成）
+
+- **共享化落点改为 `server-rpc`**（`com.zyd.game.rpc.ticket`，`RoomTicket` / `RoomTicketStore` / `TicketRejectReason` 随迁，
+  测试 `RoomTicketStoreTest` / `RoomTicketContractTest` 一并迁入；`server-rpc/pom.xml` 增加 `protobuf-support` 依赖）。
+  未按草案放 `misc`：`MiscClasspathIsolationTest` 禁止 `misc` 运行期出现 `com.google.protobuf.Message`；
+  `server-rpc` 本就是跨进程线格式共享层，mainserver 与 crossserver 两侧都能依赖。
+- **配置**：`CrossServerHostConfig` 新增 `ticket.redis.host/port/db`（未配时回落 `matchQueue.redis.*`；显式只配一半报错）；
+  `server-rpc` 新增 `RoomTicketRedis`（`openIfConfigured()`，缺 host/port 返回 null，不阻碍 `ddz-room` 仅跑路径 A）。
+  `CrossServerBootstrap` 在模块装载前导出这三个系统属性；`crossserver.properties` 模板补注释项。
+- **模块级共享**：`DdzRoomModule` 持有一份 `RoomTicketStore`，`createUnit` 注入各 `DdzRoomUnit`。
+- **签发（游戏服）**：`MatchFlowService.onMatchFound` 建房成功后为在线成员 `issue(userId, roomId, leaseEpoch, ttl=120s, "")`，
+  nonce 存进 `Binding.ticketNonce`；**不下发** `2_103`（客户端无感，`linkMode` 仍 `A`）；出票失败只记
+  `match.ticket.issue_failed`，不阻塞绑定与 `2_103`。`RoomExtension` 装配 `RoomTicketRedis.openIfConfigured()`。
+- **消费（跨服）**：新增 RPC `room.enterByTicket`（`RoomTicketEnterRequest(requestId, nonce, zoneId)` /
+  `RoomTicketEnterReply(joined, seat, resultCode, roomId, leaseEpoch)` / `RoomTicketEnterCodec`；`RoomCalls` 注册方法名与操作码；
+  `RoomContract` 增接口）。`DdzRoomUnit.enterByTicket`：fenced → `NOT_OWNER`；参数非法 → `INVALID_ARGUMENT`；
+  无 store → `TICKET_UNAVAILABLE`；`consume` 拒绝映射 `REPLAYED/EXPIRED/BAD_TICKET/UNAVAILABLE` →
+  `TICKET_REPLAYED/TICKET_EXPIRED/TICKET_INVALID/TICKET_UNAVAILABLE`；票内 `leaseEpoch` 与当前代次不符 →
+  `NOT_OWNER`（票已烧，路径 A 仍可进房）；房间不存在 → `ROOM_NOT_FOUND`；成功占座并返回房号/代次；
+  票据结果记 `crossserver.ticket.consumed{result}` 指标（或日志）。
+- **用例**：`DdzRoomTicketTest` 11 条（命中 / 重放 / 过期 / 空与未知 nonce / 无 store / Redis 异常 / 旧代次 / 房不存在 /
+  fenced 不烧票 / 指标 / `openIfConfigured` 未配返回 null）；`MatchFlowServiceTest` 增在线出票、出票失败兜底、离线不出票；
+  `CrossMatchRoomFlowTest` 增「匹配 → 出票 → 三人凭票进房 → 重放拒绝」。`RoomExtensionsCodecTest` 增票据请求/应答往返。
+
+### 12.2 A6-1 匹配队列 Lua 原子化 + 按组隔离（已完成）
+
+- `RedisNode` 新增语义化原子原语（default 抛 `UnsupportedOperationException`）：`zremIfAllPresent(key, members...)`、
+  `zremByPrefix(key, prefix)`、`zaddReplacingPrefix(key, prefix, score, member, ttlSeconds)`；`JedisRedisNode` 用 Lua 实现
+  （全部存在才整桌删；按前缀删并返回删除数；前缀去重替换并刷新 TTL）。
+- `MatchQueueStore` 改为按 `scope`：`enqueue(scope, intent)` / `cancel(scope, roomType, bucket, userId)` /
+  `snapshot(scope, roomType, bucket, limit)` / `claim(scope, roomType, bucket, table)`；
+  `RedisMatchQueueStore` 键为 `match:<scope>:<roomType>:<bucket>`（scope 空则保持旧键 `match:<roomType>:<bucket>`，含冒号报错），
+  入队 `zaddReplacingPrefix(userId + "|", ..., 3600s TTL)`，取消 `zremByPrefix`，领取 `zremIfAllPresent`。
+- `DdzMatchUnit` 改为最多 3 轮 `snapshot → inSameGroup → pickTable → claim`；领取失败记 `matchClaimConflict` 并重取快照；
+  重试用尽且队列中已无自己（`position=0`）视为整桌已被对手带走，直接回已入桌且不重新入队；成功才 fanout 与计数。
+  新增构造可注入 scope（`"g" + groupIndex`）、指标与时钟；`DdzMatchModule` 按组传 scope。
+- **用例**：`RedisMatchQueueStoreTest` 重写 FakeZNode 覆盖原子语义、前缀去重不误伤、TLL 刷新、按组隔离、评分桶隔离；
+  `DdzMatchUnitTest` 增组隔离、领取冲突重试不重复 fanout、胜者已带走请求方回已入桌不重排、指标计数。
+
+### 12.3 A6-2 跨服指标（已完成）
+
+- 新增 `CrossServerMetrics`（替代 `CrossRoomMetrics`，实现 `RoomMetrics`）：结构化日志 + Micrometer 双出口；
+  事件名 `crossserver.room.created/dismissed`、`crossserver.game.started/settled`、`crossserver.cmd.rejected`、
+  `crossserver.ticket.consumed`、`crossserver.match.table`、`crossserver.match.join{result}`、`crossserver.match.cancel{result}`、
+  `crossserver.match.claim_conflict`、`crossserver.match.fanout_failed`、`crossserver.match.wait{duration}`、
+  `crossserver.lease.fenced`、`crossserver.unit.loaded`、`crossserver.settlement.forward{result}`、
+  `crossserver.room.active`（Gauge）。注意 Prometheus 导出会去掉 `created` 后缀（`crossserver.room.created` → `crossserver_room_total`），
+  已在类 javadoc 与测试中写明。
+- 新增 `CrossMetricsRuntime`（模块无参构造读取当前指标）与 `CrossMetricsHttpServer`（仅 `GET /metrics`，200/404/405/500）。
+  `metrics.port`（默认 0=关）+ `metrics.bindAddress`（默认 127.0.0.1）；`registry==null` 时只写日志、不建 Micrometer 仪表，观测异常一律吞掉。
+- `DdzRoomUnit` 注入指标并在 `onFenced` / 票据消费处记数；`SettlementForwardingPort` 记结算转发 done/failed/skipped；
+  `CrossServerBootstrap` 在配置端口时建 `PrometheusMeterRegistry`、启动 HTTP 服务并 `install` 运行时指标，关闭时清理。
+- **用例**：`CrossServerMetricsTest` 4 条（日志事件、RoomMetrics→Micrometer+Gauge、匹配/票据/租约/结算指标、
+  registry 抛异常被吞）；`CrossMetricsHttpServerTest`（`/metrics` 内容与 404/405）。
+
+### 12.4 A6-4 压测 + 混沌（已完成；附修复）
+
+- **压测用例** `CrossMatchLoadTest`（真 Redis 门控 `-Dtest.redis.host/-Dtest.redis.port`，缺则跳过）：
+  - 1000 人 / 48 客户端线程 / 单串行 matcher：999 人成 333 桌 + 1 人排队；`joinHandler p50≈163ms p95≈220ms p99≈266ms`，
+    `matchWait p50≈1.25s p95≈2.33s p99≈2.41s max≈2.43s`；指标与结果一致。
+  - 999 人 / 双串行 matcher 共享同组队列：全部成桌 333 桌、无重复、队列清空，`claimConflicts≈228`（随机波动）。
+  - 报告：`docs/reports/cross-match-load-2026-12-27.md`（含口径、局限）。
+- **混沌用例** `CrossServerNodeChaosTest`（真库 `-Dwarzone.db.properties` + 真 Redis，缺则跳过；控制面独立进程 + 2 跨服宿主进程）：
+  - 房间主节点强杀：老房内存态不迁移（备机回 `ROOM_NOT_FOUND`）、旧代次回 `NOT_OWNER`、新代次建房并三人入座；
+  - 匹配主节点强杀：队列在 Redis 存活（2 人），备机接管后第三人 `join` 立即成桌（`position=0`）且队列清空。
+  - 报告：`docs/reports/cross-node-chaos-2026-12-27.md`。
+- **混沌测试暴露并修复的实质问题**（影响 A4 生产链路）：
+  1. `DdzRoomUnit` 的 executor/timers 在分片 actor 线程里再向同一 actor `dispatcher.call` 导致自锁（`DEADLINE_EXCEEDED`）
+     → 用 `ThreadLocal<Boolean>` 标记「当前在分片 actor 上」，此上下文内联执行；
+  2. 真实宿主启动未加载协议描述符 / 映射池，房间协议运行时不可用 → `CrossServerBootstrap` 新增
+     `crossserver.protoDir`（默认 `proto`，装配包已带 `proto/**`），启动期加载；仅当生效 purpose 含 `ddz-room`
+     且目录不存在时启动失败；
+  3. 既有 `FourProcessEndToEndTest.gameServerGatewayShouldFollowPlacementAcrossSwitchover` 失败根因：新主发现新组只能靠
+     `assignmentsOf` 的 30s 轮询，而控制面看门狗按「租约 TTL 15s + 宽限 10s = 25s」就会把没人续的组切回旧主；
+     `CrossShardCoordinator` 的刷新间隔改为 `min(30s, 租约 TTL / 2)`（并补单测
+     `newlyAssignedShardShouldBeDiscoveredBeforeWatchdogCanFailItBack`）；修复后四进程用例 19s 通过。
+
+### 12.5 未完成 / 已知限制
+
+- A6-3b 强制解散（独立管理面 + 路由到房间 actor + GM 接口 + 审计）未做；强制解散语义（对局中拒绝 / 流局 / 按当前结果结算）仍需产品先定。
+  A6-3a 只读查询已于 2026-12-27 落地（见 §12.6）。
+- 路径 B 网关 / `linkMode=B` / 客户端带票 / 票据 MAC 签名未做；票据目前只经回源通道，不下发客户端。
+- 压测未覆盖跨服 gRPC 网络往返、多机带宽、长时间浸泡；混沌只覆盖单机多进程强杀（无网络分区、无进程假死、无 Redis 主从切换）。
+- 仍未进行「三台真游戏服进程 + 真库/Redis/控制面」的整链路联调（A3/A4 的验收仍为进程内三/四区服模拟 + 真协议编解码；
+  混沌与四进程用例覆盖的是跨服宿主/控制面多进程与强杀接管）。
+
+### 12.6 A6-3a GM 只读查询（已完成，2026-12-27）
+
+- **范围**：仅做只读查询（用户指令「A6-3 也一起做，先做只读查询」）；A6-3b 强制解散（管理面 / 产品语义 / 审计）未做。
+- **Redis 能力**：`RedisNode` 新增只读原语 `scanKeys(pattern, limit)`（`SCAN` 游标迭代并去重，非 `KEYS`）与 `zcard(key)`，
+  `JedisRedisNode` 用 Jedis 8 `scan(cursor, ScanParams)` / `zcard` 实现；`misc` 的 `RedisMatchQueueStore.decode(member)` 改公开，
+  GM 复用同一成员编码解析（不复制第二份格式）。
+- **GM 后端**（`com.zyd.game.gm.crossserver`）：
+  - 配置 `gm.crossserver.enabled`（默认 false，关着时接口 404）、`redis.host/port/db`（启用时缺 host / 端口越界 / db 为负启动期失败）、
+    `max-queues`（默认 200，上限 1000）、`max-entries`（默认 100，上限 500）；`application.yml` 补环境变量占位，`README` 补配置表。
+  - `GET /api/gm/crossserver/match/queues`：`SCAN match:*` 列出队列摘要（键、scope、roomType、ratingBucket、等待人数、
+    队首入队时间 / 等待时长）；扫满 `max-queues` 时 `truncated=true`；扫描后已清空的队列不展示；键解析失败的仍列出但字段为 null。
+  - `GET /api/gm/crossserver/match/queues/entries?key=&limit=`：按入队顺序返回成员明细（position、userId、zoneId、rating、
+    ratingBucket、enqueuedAtMs、waitMs、roomType）；非 `match:` 键 / 形状非法 / limit<=0 → 400；队列不存在或为空 → 404；
+    Redis 失败 → 503（不伪装成空队列）；脏成员跳过并计 `skippedMalformed`；`truncated = waiting > fetched`。
+  - 只读约束：仅 `SCAN` / `ZCARD` / `ZRANGE`，无任何写队列方法；权限沿用 `GET /api/** → GM_VIEWER`。
+- **gm-web**：新增「跨服队列」页（队列列表 + 成员明细弹窗、只读提示、截断/脏数据/未启用提示、404 显示未启用）；
+  `api.js` 增 `crossServerQueues` / `crossServerQueueEntries`；中英文文案；`npm run build` 重建 `dist/`。
+- **用例**：`gm` 新增 15 条（`GmCrossServerServiceTest` 9：键解析 / 截断 / 空队列 / 脏数据 / limit 钳制 / 参数校验 / 配置默认值；
+  `GmCrossServerControllerTest` 4：400/404/503/配置缺失 fail-fast；`RedisCrossServerQueueReaderTest` 2：SCAN/ZCARD/ZRANGE 参数与空值容错）；
+  `data-support` `JedisRedisNodeTest` 增真 Redis `scanKeys`/`zcard` 用例 1 条（`-Dplatform.redis.endpoint` 门控，跳过默认不假绿）。
+- **未覆盖 / 后续**：未在真实 GM 进程 + 浏览器页面做端到端点击验证（接口/服务/前端守卫与构建均通过）；
+  群组/房型筛选与自动刷新未做（页面提供手动刷新）；强制解散与踢队列属 A6-3b。
+
+### 12.7 房间单元测试改用真实 Actor 运行时（2026-12-27）
+
+- 跨服房间单测不再用同步执行器：`DdzRoomUnitTest` / `CrossMatchRoomFlowTest` / `CrossRoomThreeZoneTest` / `DdzRoomTicketTest`
+  全部改为 `TestActorExecutors.actorBacked()`（真实 `CrossActorDispatcher` 的组级 Actor 投递）；`DdzRoomUnitTest` 的 `SyncExecutor` 删除。
+- 新增 `DdzRoomUnitActorRuntimeTest` 2 条：① 生产装配下在分片 Actor 线程内执行 `handle`（建房/进房）不因 `RoomManager`
+  再投同一 Actor 而自锁；② 8 个外部线程并发经 `dispatcher.call(shardActor, () -> unit.handle(ENTER))`（模拟宿主投递）
+  进同一房间，Actor 串行保证只剩 2 个座位（1/2）且不重复，其余回 `ROOM_FULL`。
+- `misc` 的房间核心单测仍保留同步执行器（`misc` 不依赖 Actor 运行时，仅验证状态机与接线）。
+- 全量 `crossserver` 167 条通过（0 失败 / 0 skip，含真库+真 Redis 压测与混沌）。
+
+### 12.8 文档复核与已知技术债（2026-12-27 复核）
+
+> **完整改造方案已单独成文**：`docs/plans/todo/room-refactor-plan-2026-12-27.md`（通用房间去斗地主化 / `RoomType` 驱动 /
+> 语义化 RPC / `RoomExecutor` future 化 / 匹配拆模块 / 斗地主插件归位 / FQN 与常量清理，明确不做兼容垫片）。
+> 本段保留简短口径记录，实施细节以该方案为准。
+
+> 本段是「先修正文档、代码重构后做」的口径记录：以下条目只改文档，未改对应实现（常量抽取与 Actor 测试改造除外）。
+
+1. **`room.command` 原始 cmd 透传（待重构）**
+   - 现状：`mainserver` 的 `RoomCommandListeners` / `DoudizhuListeners` 收到 `2_2/2_3/2_4/3_*` 后，在本地无房时
+     把客户端 `cmd` 字符串原样放进 `RoomCommandRequest` 转发；跨服 `DdzRoomUnit.command` 再按 `"2_2"/"2_3"/"2_4"`
+     字符串 `switch` 分派。
+   - 问题：mainserver 已经完成路由与命令解析，跨服不应再识别客户端协议命令字；两侧协议演进耦合，
+     结果码还要在 mainserver 二次翻译。原样透传只有在「客户端直连跨服以降低延迟」的路径 B 才成立
+     （届时跨服需自己承担鉴权/会话/命令解析）；当前路径 A 不成立。
+   - 方向：把 `room.command` 拆成语义化 RPC（`room.leave` / `room.ready` / `room.nextRound` / `room.gameCommand`），
+     mainserver 调用语义方法，跨服不再 `switch` 命令字；旧 `room.command` 可保留一版兼容适配后下线。
+2. **公共常量抽取（已完成，2026-12-27）**
+   - 新增 `server-rpc` `com.zyd.game.rpc.match.CrossResultCodes`（`OK/NOT_OWNER/ROOM_NOT_FOUND/INVALID_ARGUMENT/
+     NOT_IN_ROOM/ILLEGAL_PHASE/COMMAND_FAILED/ROOM_BUSY/MATCH_STORE_UNAVAILABLE/TICKET_*`）。
+   - 复用 `misc` `RoomCommands`（`LEAVE/READY/NEXT_ROUND` 等）：`DdzRoomUnit`、`RoomCommandListeners`、`RoomPushLinks`
+     （`CMD_*` 改为引用 `RoomCommands.*`）不再散写字面量；`DdzMatchUnit`、`DoudizhuListeners` 的结果码改用 `CrossResultCodes`。
+   - 新增 `games/doudizhu-room` `DoudizhuCommands`（`BID/PLAY/PASS/HINT` = `3_0..3_3`），`DoudizhuHandler` 与
+     `DoudizhuListeners` 注解引用它。
+   - 本次只旁路替换字符串为常量（值不变）；`room.command` 的字符串 `switch` 随第 1 条重构一并消失。
+3. **`RoomExecutor` 与 `DdzRoomUnit` 装配（待重构，未做代码改动）**
+   - 现状：`RoomExecutor` 本身只有 `submit(roomId, Runnable)`；阅读负担来自 `DdzRoomUnit` 5 个构造器、
+     `executorOf`/`onShardActor`/`timers` 与业务逻辑混在一起，`RoomHost` 再提供本地静态装配。
+   - 建议：拆出 `DirectRoomExecutor` / `RoomActorExecutor` / `ShardActorExecutor`、`CrossRoomTimers`，
+     `DdzRoomUnit` 收敛为「1 个生产构造器 + 1 个包内测试工厂」，再按协议/业务/租约分层。
+   - 异步语义：`ActorTypeEntry` 已有 `invoke -> CompletableFuture`；可把 `RoomExecutor` 升级为返回 `CompletableFuture`
+     以统一异常传播（当前 `join/leave/ready` 的任务异常不会完成 future），但需保留无结果操作的 fire-and-forget `submit`。
+4. **`misc` 是否依赖 Actor（决策：生产不依赖）**
+   - `misc` 被 10 个模块依赖且 `module-info` 明确「不认识 engine/actor」；加生产依赖会把 actor 栈带给 GM/登录/支付/
+     控制面等，破坏 `MiscClasspathIsolationTest` 守护的边界。
+   - 低价值：房间状态机用同步执行器已覆盖；真实 Actor 串行/自锁已在 `crossserver`（`DdzRoomUnitActorRuntimeTest`）
+     与 `mainserver`（`RoomActorRuntime` 相关）层验证。只有当 `misc` 自己直接使用 Actor API 时，才考虑 `test` scope
+     依赖（并隔离配置资源）。
+5. **`doudizhu` / `doudizhu-room` 是否合并（评估：当前无必要拆两个）**
+   - 全仓仅 `doudizhu-room` 引用 `com.zyd.game.doudizhu.*`；`mainserver` 声明了 `doudizhu` 直接依赖但源码未使用；
+     `crossserver` 只依赖 `doudizhu-room`。在没有独立纯规则消费方（模拟器/回放/工具）前，两个 Maven 模块只增加维护面；
+     可合并回一个模块（规则层保持独立包、不引 protobuf/房间 SPI 的约束仍可在模块内用依赖边界守住）。
+   - 若后续要做「纯规则 SDK / 服务端模拟器」再拆出独立 artifact；届时删除 mainserver 未使用的直接依赖。
+6. **房间运行时文档已同步修正**：`room-framework-design-2026-12-17.md` §4.1 改为实际 `RoomActorRuntime`
+   （`ActorKey.of("room","main", roomId.hashCode())`、`ALWAYS_ALIVE`、同房串行/异房并行；匹配裁决在 `crossserver`
+   的 `ddz-match` 组级 Actor + Redis 队列），§12 目录改为当前实际位置（`misc/room/core`、`misc/room/runtime`、
+   `mainserver/.../room/runtime`、`games/doudizhu-room`、`crossserver/.../match`）。

@@ -330,6 +330,10 @@ async function onIncoming(cmd: string, payload: Uint8Array): Promise<void> {
         route: String(message.route ?? ''),
         userIds: ((message.userIds as number[] | undefined) ?? []).map(Number),
       };
+      // 服务端凑齐一桌并建好跨服房间后推 2_103：客户端立刻发 2_1 进房（进房幂等，重连可重放）。
+      if (state.matchResult.roomId !== '') {
+        await joinRoom(state.matchResult.roomId);
+      }
       return;
     }
     case RoomCmd.ERROR:

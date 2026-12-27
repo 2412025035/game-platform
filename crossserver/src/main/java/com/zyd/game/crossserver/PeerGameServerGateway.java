@@ -180,6 +180,11 @@ public final class PeerGameServerGateway implements GameServerGateway, AutoClose
 
     @Override
     public void notify(int zoneId, String event, byte[] payload) {
+        notify(zoneId, 0L, event, payload);
+    }
+
+    @Override
+    public void notify(int zoneId, long userId, String event, byte[] payload) {
         if (zoneId <= 0 || event == null || event.isBlank()) {
             return;
         }
@@ -190,7 +195,8 @@ public final class PeerGameServerGateway implements GameServerGateway, AutoClose
             return;
         }
         try {
-            clientFor(endpoint, notifyDeadlineMs).call(event, context(zoneId, 0L, "", event), payload);
+            // 目标用户必须进上下文：对端按 crossserver.userId 找会话，缺了只能丢弃这条推送。
+            clientFor(endpoint, notifyDeadlineMs).call(event, context(zoneId, userId, "", event), payload);
         } catch (RuntimeException e) {
             logSink.log(LogLevel.DEBUG, EVENT_NOTIFY_DROPPED, Logs.fields(
                     "nodeId", nodeId, "zoneId", zoneId, "event", event,

@@ -47,8 +47,13 @@ java -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 `
 参数全部可选：`--config=<path>`（缺省 `config/crossserver.properties`，相对当前目录）、
 `--seconds=<n>`（冒烟）、`--help`。
 
-退出码：`0` 正常关闭；`1` 启动失败（无日志绑定 / 没有玩法模块 / 连不上控制面 / 端口占用）；
-`2` 用法或配置错误。
+**协议资源目录**：启用 `ddz-room` 时启动期要把 `*.ds`（描述符）与 mapping `*.xml` 载入进程内协议池
+（视图 `2_100` 推送与 `3_*` 命令解析都需要）。默认读部署根下的 `proto/`（发行包已打入，与 mainserver 同款）；
+源码/测试目录里用 `-Dcrossserver.protoDir=<仓库>/proto` 指定。启用了 `ddz-room` 却找不到目录会**启动失败**
+（不等到第一个进房请求才炸）；只跑 `ddz-match` 的节点可以没有该目录。
+
+退出码：`0` 正常关闭；`1` 启动失败（无日志绑定 / 没有玩法模块 / 缺协议目录 / 连不上控制面 / 端口占用 /
+指标端口占用）；`2` 用法或配置错误。
 
 给脚本解析的两行（属于仓库约定的协议通道例外）：
 
@@ -65,7 +70,7 @@ java -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 `
 | 键 | 必填 | 默认 | 说明 |
 |---|---|---|---|
 | `nodeId` | 是 | — | 稳定标识（`cross-1` / `cross-core-1`）；换机不改它 |
-| `purposes` | 是 | — | 逗号分隔的玩法；必须与 `ServiceLoader` 找到的模块一一对应 |
+| `purposes` | 是 | — | 逗号分隔的玩法；本进程只装载这里点名的模块（jar 里部署了别的玩法不装）。启用的 purpose 找不到模块 → 启动失败 |
 | `listenPort` | 是 | — | 对外 gRPC 端口；`0` = 系统分配（`READY` 行报实际端口） |
 | `advertiseHost` | 是 | — | 注册进节点目录的地址（调用方与控制面要能连到） |
 | `control.host` / `control.port` | 是 | — | 控制面 gRPC |
@@ -75,9 +80,16 @@ java -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 `
 | `leaseTtlMs` | 否 | `15000` | 租约有效期 |
 | `renewIntervalMs` | 否 | `5000` | 续租间隔；必须小于 `leaseTtlMs` |
 | `fenceLeadMs` | 否 | `2000` | 提前自裁量；必须小于 `leaseTtlMs` |
+| `matchQueue.redis.host` | 条件 | — | 匹配队列 Redis 主机；**启用 `ddz-match` 时必填**（缺了启动期报错） |
+| `matchQueue.redis.port` | 条件 | — | 匹配队列 Redis 端口（1..65535）；启用 `ddz-match` 时必填 |
+| `matchQueue.redis.db` | 否 | `0` | 逻辑库编号（≥0） |
+| `ticket.redis.host` / `ticket.redis.port` | 否 | 回落 `matchQueue.redis.*` | 房间票据 Redis（`room.enterByTicket` 的 GETDEL 消费）；都没配时 `ddz-room` 只服务路径 A，带票请求回 `TICKET_UNAVAILABLE` |
+| `ticket.redis.db` | 否 | `0`（或回落的 matchQueue 值） | 票据逻辑库编号（≥0） |
+| `metrics.port` | 否 | `0`（关闭） | 配了（1..65535）才启动只读 `GET /metrics`（Prometheus 文本，指标前缀 `crossserver_`，见 `CrossServerMetrics`） |
+| `metrics.bindAddress` | 否 | `127.0.0.1` | 指标 HTTP 绑定地址；无鉴权，跨机抓取时改内网地址并限来源 |
 
 未知键一律报错；缺键 / 越界 / 互相矛盾（`fenceLeadMs >= leaseTtlMs`、`renewIntervalMs >= leaseTtlMs`）
-一次报全。
+一次报全。`ticket.redis.*` 显式配了一半（只给 host 或只给 port）也报错，不会静默回落。
 
 ## 5. 玩法怎么接进来
 
@@ -141,7 +153,7 @@ gameServer.default=10.0.1.10:9200     # 可选：未列出的区服都投到它
 ## 7. 用例
 
 ```powershell
-mvn -B -o -pl crossserver test     # 71 条（缺省跑 68 条：6 类真库用例整类跳过）
+mvn -B -o -pl crossserver test     # 146 条（缺省执行 137 条 / 9 条真库用例跳过）
 # 九条真库用例（同进程 1 + 多进程 2 + 三进程 1 + 交接 1 + 交接一致性 1 + 交接对账 3）需要库，缺省跳过：
 mvn -B -o -pl crossserver test -Dwarzone.db.properties=%TEMP%\warzone-db.properties
 ```
@@ -246,3 +258,40 @@ mvn -B -o -pl crossserver test -Dwarzone.db.properties=%TEMP%\warzone-db.propert
   ① 同机另一组在整个交接窗口**零失败**；② 耗时 2.5 秒的在跑写必须被刷进库里（`flushed >= acked`）；
   ③ 交接完成后新主服务、原主继续服务另一组。
 - 1:1 敏感性：去掉屏障 → `flushed=0 / acked=1` 红；改回整槽 `drain`+`unload` → 另一组失败 8 次红。
+
+## 9. 内置玩法模块（`ddz-match` / `ddz-room`）
+
+生产 `META-INF/services/com.zyd.game.crossserver.CrossFeatureModule` 登记两个模块（`purposes` 按节点点选）：
+
+| purpose | 模块 | 说明 |
+|---|---|---|
+| `ddz-match` | `match.DdzMatchModule` | 无状态匹配裁决：队列在 Redis（`matchQueue.redis.*`），凑齐后经通道 C 向每个成员的游戏服推 `match.found`（只在本组 `zoneIds` 内成桌）。队列键按组隔离（`match:g<groupIndex>:<roomType>:<bucket>`）；入队 / 取消 / 领取整桌都是 Redis Lua 原子操作（多 matcher 不重复成桌）；匹配 / 等待 / 冲突指标走 `CrossServerMetrics` |
+| `ddz-room` | `match.DdzRoomModule` | 有状态房间承载：`room.create`（`matchId` 幂等建房）、`room.enter`（路径 A：`leaseEpoch` 代次校验）、`room.enterByTicket`（A5-L：GETDEL 消费一次性票据进房，拒绝码 `TICKET_REPLAYED/EXPIRED/INVALID/UNAVAILABLE`）、`room.command`（**过渡契约**：原样转发 `2_2/2_3/2_4/3_*`，待拆成语义化操作，见下） |
+
+> **已知技术债：`room.command` 不应透传客户端 `cmd`**。mainserver 已完成路由与命令解析，不应把原始 `cmd`
+> （`2_2/2_3/2_4/3_*`）再交给跨服按字符串分派（协议耦合 + 结果码二次翻译）；当前实现是 A4 的过渡接线。
+> 计划改为语义化 RPC（`room.leave` / `room.ready` / `room.nextRound` / `room.gameCommand`）；只有当客户端
+> **直连跨服**（路径 B，降低延迟）时，跨服才需要自己识别客户端命令字。详见跨服匹配规划 §12.8。
+
+游戏服侧：`mainserver` 的 `MatchFlowService` 收 `match.found` → 幂等 `room.create` → 推 `2_103`；`2_5/2_6` 回 `2_104`；
+本地没有房时进房 / 命令经网关转 `ddz-room`（命令当前走上述过渡 `room.command`）。通道 C 通知带 `crossserver.userId`（对端按它找会话）。
+配置了 `ticket.redis.*`（游戏服侧 `-Dticket.redis.host/port/db` 指向同一库）时，建房成功后给在线成员签一张
+一次性票据并把 nonce 记进 `MatchFlowService.Binding`（暂不下发 `2_103`；路径 A 不消费票据）。
+
+## 10. 指标、压测与混沌（A6）
+
+- **指标**：`CrossServerMetrics` 是日志 + 可选 Micrometer 双出口。配了 `metrics.port` 后 `GET /metrics`
+  输出 `crossserver_match_join_total{result}`、`crossserver_match_wait_seconds_*{roomType}`、
+  `crossserver_match_table_total`、`crossserver_match_claim_conflict_total`、`crossserver_room_active`、
+  `crossserver_room_total{roomType}`（即 `room.created`，Micrometer 会去掉 `created` 后缀）、
+  `crossserver_room_dismissed_total{roomType,reason}`、`crossserver_game_duration_seconds_*`、
+  `crossserver_ticket_consumed_total{result}`、`crossserver_lease_fenced_total{purpose}`、
+  `crossserver_unit_loaded_total{purpose}`、`crossserver_settlement_forward_total{result}` 等。
+- **压测**：`CrossMatchLoadTest`（1000 人并发匹配：单 matcher 串行模型 + 双 matcher 共享队列争抢）。
+  需要真 Redis，缺省跳过：
+  `mvn -o -pl crossserver test -Dtest=CrossMatchLoadTest -Dtest.redis.host=127.0.0.1 -Dtest.redis.port=6379`
+- **混沌**：`CrossServerNodeChaosTest`（真库 + 真控制面看门狗 + 真 Redis + 真 `ddz-room`/`ddz-match` 子进程：
+  强杀承载节点 → 租约过期接管 → 旧房 `ROOM_NOT_FOUND` / 旧代次 `NOT_OWNER` / 匹配队列不丢）。
+  需要真库与真 Redis：
+  `mvn -o -pl crossserver test -Dtest=CrossServerNodeChaosTest -Dwarzone.db.properties=<file> -Dtest.redis.host=... -Dtest.redis.port=...`
+- 报告：`docs/reports/cross-match-load-2026-12-27.md`、`docs/reports/cross-node-chaos-2026-12-27.md`。

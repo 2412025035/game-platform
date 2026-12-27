@@ -13,9 +13,12 @@ import com.zyd.game.rpc.peer.contract.PeerMethodCodec;
  *
  * <h2>线格式</h2>
  * <pre>
- * 请求： [byte ver=1][str requestId][long userId][int zoneId][str roomId][str roomType]
+ * 请求： [byte ver=2][str requestId][long userId][int zoneId][str roomId][str roomType][long leaseEpoch]
  * 应答： [byte ver=1][byte joined][int seat][str resultCode]
  * </pre>
+ *
+ * <p>请求版本 2 起带 {@code leaseEpoch}（切主代次校验）。版本 1 不再接受：两端必须同时上线，
+ * 旧调用方发来的载荷会明确报「版本不支持」而不是被当成代次 0 放过。
  *
  * <p>与 {@link MatchJoinCodec} 同规：长度前缀先比上限再分配；解码要求没有剩余字节，
  * 多余字节说明两端版本不一致。
@@ -25,7 +28,7 @@ import com.zyd.game.rpc.peer.contract.PeerMethodCodec;
 public final class RoomEnterCodec implements PeerMethodCodec {
 
     /** 请求版本；改请求字段必须 +1，且两端同时上线。 */
-    public static final byte REQUEST_VERSION = 1;
+    public static final byte REQUEST_VERSION = 2;
 
     /** 应答版本；与请求版本分开，只改一侧时不必推进另一侧。 */
     public static final byte REPLY_VERSION = 1;
@@ -44,6 +47,7 @@ public final class RoomEnterCodec implements PeerMethodCodec {
             out.writeInt(request.zoneId());
             MatchWire.writeString(out, request.roomId(), MatchWire.MAX_REQUEST_ID_BYTES, "roomId");
             MatchWire.writeString(out, request.roomType(), MatchWire.MAX_ROOM_TYPE_BYTES, "roomType");
+            out.writeLong(request.leaseEpoch());
         } catch (IOException e) {
             throw new IllegalStateException("编码进房请求失败（内存流不该抛 IOException）", e);
         }
@@ -62,8 +66,9 @@ public final class RoomEnterCodec implements PeerMethodCodec {
             int zoneId = in.readInt();
             String roomId = MatchWire.readString(in, MatchWire.MAX_REQUEST_ID_BYTES, "roomId");
             String roomType = MatchWire.readString(in, MatchWire.MAX_ROOM_TYPE_BYTES, "roomType");
+            long leaseEpoch = in.readLong();
             MatchWire.requireNoTrailingBytes(in);
-            return new Object[] {new RoomEnterRequest(requestId, userId, zoneId, roomId, roomType)};
+            return new Object[] {new RoomEnterRequest(requestId, userId, zoneId, roomId, roomType, leaseEpoch)};
         } catch (IOException e) {
             throw new IllegalArgumentException("进房请求载荷被截断：" + e.getMessage(), e);
         }

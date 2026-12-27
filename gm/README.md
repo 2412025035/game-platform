@@ -139,6 +139,14 @@ GM 管理端**后端**。独立进程、纯 API，Spring Boot 4.2 + JDK 25。
       开启后缺 `gm.mail.jdbc.url` 拒绝启动。 **历史 outbox 的身份是 `OutboxId`**（`gm.mail.node-id` + 应用侧生成，
       **同一环境内每个进程必须不同**）；广播 id 也由该生成器产生。玩家分片普通 `MailId`
       由 `user_mail_seq` 分配，不再使用 `MAX+1`；
+- **跨服匹配队列只读查询（2026-12-27，A6-3a）**：`GET /api/gm/crossserver/match/queues` 列出当前匹配队列摘要
+  （队列键 / 组 / 房型 / 评分桶 / 等待人数 / 队首等待时长），
+  `GET /api/gm/crossserver/match/queues/entries?key=&limit=` 查看单个队列的成员明细
+  （位置 / 玩家 / 区服 / 评分 / 入队时间 / 已等待）。**只读**（`SCAN` + `ZCARD` + `ZRANGE`，不提供改队列/解散），
+  `GM_VIEWER` 可访问；参数错 400、队列不存在/已空 404、Redis 故障 503。
+  **默认关闭**（`gm.crossserver.enabled=false`，关着时接口 404）；开启后缺 `gm.crossserver.redis.host`
+  或端口越界启动期失败；`max-queues` / `max-entries` 限制扫描与返回条数，超限在应答里明确 `truncated=true`。
+  房间 / 分片占用看「跨服战区」工作台，不新增跨服节点接口；强制解散等写操作留待 A6-3b。
 - **口令摘要生成工具** `com.zyd.game.gm.tools.GmPasswordHash`；
 - **跨域（2026-11-30）**：`gm.security.cors.allowed-origins` 显式列出前端来源
   （默认空 = 只接受同源 / 反向代理）；预检放行、允许 `Content-Type` 与 `X-XSRF-TOKEN` 头与凭据。
@@ -323,6 +331,10 @@ server {
 | `GM_PARAMS_HOTFIX_KEYS`                       | 空（**一个都不许改**）   | 允许 GM 热改的键，逗号分隔，形如 `activity.openCost` 或 `item.flushIntervalMs`。空 = 所有写请求 403                                                      |
 | `GM_PARAMS_DEFAULT_EXPIRE_MS`                 | `86400000`（24 小时）    | 请求没给到期时刻时用多久                                                                                                                                 |
 | `GM_PARAMS_MAX_EXPIRE_MS`                     | `2592000000`（30 天）    | 到期时刻上限。没有上限时「临时」覆盖可以写成 100 年后到期                                                                                                |
+| `GM_CROSSSERVER_ENABLED`                      | `false`                  | 是否启用跨服匹配队列只读查询；关着时 `/api/gm/crossserver/**` 404                                                                                       |
+| `GM_CROSSSERVER_REDIS_HOST` / `_PORT` / `_DB` | 无 / `6379` / `0`        | 匹配队列 Redis（与跨服 `matchQueue.redis.*` 同一实例与逻辑库）；启用时缺 host 或端口越界启动期失败                                                      |
+| `GM_CROSSSERVER_MAX_QUEUES`                   | `200`（上限 1000）       | 队列列表一次最多扫出的队列键数；达到上限时应答 `truncated=true`                                                                                          |
+| `GM_CROSSSERVER_MAX_ENTRIES`                  | `100`（上限 500）        | 单个队列详情最多返回的成员条数；超出时 `truncated=true`                                                                                                  |
 | `gm.version`                                  | 由 Maven 资源过滤注入    | 构建版本，**不要手改**；它是「这个进程跑的是哪个构建」的唯一来源                                                                                         |
 
 ## 审计

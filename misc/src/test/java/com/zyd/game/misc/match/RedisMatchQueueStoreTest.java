@@ -1,6 +1,7 @@
 package com.zyd.game.misc.match;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import java.util.ArrayList;
@@ -12,12 +13,13 @@ import org.junit.Test;
 
 import com.zyd.game.redis.RedisNode;
 
-/** Redis 匹配队列：用内存 ZSET 替身验证编码、去重、取消、快照与移除。 */
+/** Redis 匹配队列：用内存 ZSET 替身验证编码、去重、取消、快照、原子领取与作用域隔离。 */
 public class RedisMatchQueueStoreTest {
 
-    /** 只实现匹配队列用到的三个 ZSET 方法的内存替身。 */
+    /** 实现匹配队列用到的 ZSET 与原子原语的内存替身（语义与 Lua 脚本一致）。 */
     private static final class FakeZNode implements RedisNode {
         final Map<String, Map<String, Double>> sorted = new LinkedHashMap<>();
+        final Map<String, Integer> ttls = new LinkedHashMap<>();
 
         @Override
         public String get(String key) { throw new UnsupportedOperationException(); }
@@ -87,6 +89,49 @@ public class RedisMatchQueueStoreTest {
             }
             return removed;
         }
+
+        @Override
+        public boolean zremIfAllPresent(String key, String... members) {
+            Map<String, Double> set = sorted.get(key);
+            if (set == null || members == null || members.length == 0) {
+                return false;
+            }
+            for (String m : members) {
+                if (!set.containsKey(m)) {
+                    return false;
+                }
+            }
+            for (String m : members) {
+                set.remove(m);
+            }
+            return true;
+        }
+
+        @Override
+        public Long zremByPrefix(String key, String prefix) {
+            Map<String, Double> set = sorted.get(key);
+            if (set == null) {
+                return 0L;
+            }
+            List<String> doomed = new ArrayList<>();
+            for (String m : set.keySet()) {
+                if (m.startsWith(prefix)) {
+                    doomed.add(m);
+                }
+            }
+            doomed.forEach(set::remove);
+            return (long) doomed.size();
+        }
+
+        @Override
+        public Long zaddReplacingPrefix(String key, String prefix, double score, String member, int ttlSeconds) {
+            zremByPrefix(key, prefix);
+            zadd(key, score, member);
+            if (ttlSeconds > 0) {
+                ttls.put(key, ttlSeconds);
+            }
+            return 1L;
+        }
     }
 
     private record Intent(long userId, int zoneId, String roomType, int rating, long enqueuedAtMs)
@@ -101,11 +146,11 @@ public class RedisMatchQueueStoreTest {
     public void enqueueAndSnapshotPreserveOrder() {
         FakeZNode node = new FakeZNode();
         RedisMatchQueueStore queue = new RedisMatchQueueStore(node);
-        queue.enqueue(intent(1, 1, 0, 30));
-        queue.enqueue(intent(2, 2, 0, 10));
-        queue.enqueue(intent(3, 3, 0, 20));
+        queue.enqueue("", intent(1, 1, 0, 30));
+        queue.enqueue("", intent(2, 2, 0, 10));
+        queue.enqueue("", intent(3, 3, 0, 20));
 
-        List<StoredMatchIntent> snapshot = queue.snapshot("doudizhu", 0, 10);
+        List<StoredMatchIntent> snapshot = queue.snapshot("", "doudizhu", 0, 10);
         assertEquals("按入队时间（score）升序", List.of(2L, 3L, 1L),
                 snapshot.stream().map(StoredMatchIntent::userId).toList());
         assertEquals(2, snapshot.get(0).zoneId());
@@ -126,42 +171,83 @@ public class RedisMatchQueueStoreTest {
     public void reenqueueReplacesOldIntent() {
         FakeZNode node = new FakeZNode();
         RedisMatchQueueStore queue = new RedisMatchQueueStore(node);
-        queue.enqueue(intent(7, 1, 0, 10));
-        org.junit.Assert.assertEquals("第一次入队后应有 1 条", 1,
-                queue.snapshot("doudizhu", 0, 10).size());
-        queue.enqueue(intent(7, 9, 0, 20)); // 换区服重新入队
+        queue.enqueue("", intent(7, 1, 0, 10));
+        assertEquals("第一次入队后应有 1 条", 1,
+                queue.snapshot("", "doudizhu", 0, 10).size());
+        queue.enqueue("", intent(7, 9, 0, 20)); // 换区服重新入队
 
-        List<StoredMatchIntent> snapshot = queue.snapshot("doudizhu", 0, 10);
+        List<StoredMatchIntent> snapshot = queue.snapshot("", "doudizhu", 0, 10);
         assertEquals("同一玩家只保留一条", 1, snapshot.size());
         assertEquals(9, snapshot.get(0).zoneId());
+    }
+
+    @Test
+    public void prefixDedupeDoesNotTouchOtherUsersWithSamePrefixStart() {
+        FakeZNode node = new FakeZNode();
+        RedisMatchQueueStore queue = new RedisMatchQueueStore(node);
+        queue.enqueue("", intent(1, 1, 0, 1));
+        queue.enqueue("", intent(10, 1, 0, 2)); // userId=10 不能被 userId=1 的前缀 1| 误删
+
+        assertEquals(2, queue.snapshot("", "doudizhu", 0, 10).size());
     }
 
     @Test
     public void cancelRemovesOnlyTargetUser() {
         FakeZNode node = new FakeZNode();
         RedisMatchQueueStore queue = new RedisMatchQueueStore(node);
-        queue.enqueue(intent(1, 1, 0, 1));
-        queue.enqueue(intent(2, 2, 0, 2));
-        queue.cancel("doudizhu", 0, 1);
+        queue.enqueue("", intent(1, 1, 0, 1));
+        queue.enqueue("", intent(2, 2, 0, 2));
+        queue.cancel("", "doudizhu", 0, 1);
 
-        assertEquals(List.of(2L), queue.snapshot("doudizhu", 0, 10).stream()
+        assertEquals(List.of(2L), queue.snapshot("", "doudizhu", 0, 10).stream()
                 .map(StoredMatchIntent::userId).toList());
-        queue.cancel("doudizhu", 0, 1); // 幂等
-        assertEquals(1, queue.snapshot("doudizhu", 0, 10).size());
+        queue.cancel("", "doudizhu", 0, 1); // 幂等
+        assertEquals(1, queue.snapshot("", "doudizhu", 0, 10).size());
     }
 
     @Test
-    public void removeAllTakesWholeTable() {
+    public void claimRemovesWholeTableOnlyWhenEveryoneIsStillQueued() {
         FakeZNode node = new FakeZNode();
         RedisMatchQueueStore queue = new RedisMatchQueueStore(node);
-        queue.enqueue(intent(1, 1, 0, 1));
-        queue.enqueue(intent(2, 2, 0, 2));
-        queue.enqueue(intent(3, 3, 0, 3));
-        queue.enqueue(intent(4, 4, 0, 4));
+        queue.enqueue("", intent(1, 1, 0, 1));
+        queue.enqueue("", intent(2, 2, 0, 2));
+        queue.enqueue("", intent(3, 3, 0, 3));
+        queue.enqueue("", intent(4, 4, 0, 4));
+        List<StoredMatchIntent> snapshot = queue.snapshot("", "doudizhu", 0, 10);
+        List<StoredMatchIntent> table = snapshot.subList(0, 3);
 
-        assertEquals(3, queue.removeAll("doudizhu", 0, List.of(1L, 2L, 3L)));
-        assertEquals(List.of(4L), queue.snapshot("doudizhu", 0, 10).stream()
+        // 先由另一裁决者拿走桌内一名成员，再领取整桌：原子领取必须整体失败且一个都不删
+        assertTrue(queue.claim("", "doudizhu", 0, snapshot.subList(0, 1)));
+        assertFalse("成员不全时不得删任何人", queue.claim("", "doudizhu", 0, table));
+        assertEquals("失败领取不能删掉任何成员", 3, queue.snapshot("", "doudizhu", 0, 10).size());
+
+        // 剩下的 3 人仍可被原子领取
+        assertTrue(queue.claim("", "doudizhu", 0, snapshot.subList(1, 4)));
+        assertEquals(0, queue.snapshot("", "doudizhu", 0, 10).size());
+        assertFalse("已经领走的桌不能再领", queue.claim("", "doudizhu", 0, snapshot.subList(1, 4)));
+    }
+
+    @Test
+    public void enqueueRefreshesKeyTtl() {
+        FakeZNode node = new FakeZNode();
+        RedisMatchQueueStore queue = new RedisMatchQueueStore(node);
+        queue.enqueue("g0", intent(1, 1, 0, 1));
+        assertEquals(Integer.valueOf(RedisMatchQueueStore.QUEUE_TTL_SECONDS),
+                node.ttls.get("match:g0:doudizhu:0"));
+    }
+
+    @Test
+    public void scopeIsolatesQueuesByGroup() {
+        FakeZNode node = new FakeZNode();
+        RedisMatchQueueStore queue = new RedisMatchQueueStore(node);
+        queue.enqueue("g0", intent(1, 1, 0, 1));
+        queue.enqueue("g1", intent(2, 2, 0, 2));
+
+        assertEquals("g0 只看见本组", List.of(1L), queue.snapshot("g0", "doudizhu", 0, 10).stream()
                 .map(StoredMatchIntent::userId).toList());
+        assertEquals("g1 只看见本组", List.of(2L), queue.snapshot("g1", "doudizhu", 0, 10).stream()
+                .map(StoredMatchIntent::userId).toList());
+        assertEquals("不分组口径读不到分组的队列", 0, queue.snapshot("", "doudizhu", 0, 10).size());
     }
 
     @Test
@@ -170,6 +256,7 @@ public class RedisMatchQueueStoreTest {
         assertTrue(RedisMatchQueueStore.bucket(300) == 1);
         assertTrue(RedisMatchQueueStore.bucket(-1) == -1);
         assertEquals("match:doudizhu:1", RedisMatchQueueStore.key("doudizhu", 1));
+        assertEquals("match:g0:doudizhu:1", RedisMatchQueueStore.key("g0", "doudizhu", 1));
     }
 
     @Test
@@ -177,6 +264,6 @@ public class RedisMatchQueueStoreTest {
         FakeZNode node = new FakeZNode();
         node.zadd("match:doudizhu:0", 1.0, "garbage");
         RedisMatchQueueStore queue = new RedisMatchQueueStore(node);
-        assertTrue(queue.snapshot("doudizhu", 0, 10).isEmpty());
+        assertTrue(queue.snapshot("", "doudizhu", 0, 10).isEmpty());
     }
 }

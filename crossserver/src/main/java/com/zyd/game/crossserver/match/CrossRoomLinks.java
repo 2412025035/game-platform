@@ -58,7 +58,7 @@ final class CrossRoomLinks implements RoomLinks {
             return;
         }
         byte[] payload = encode(inner);
-        gateway.notify(zoneId, EVENT_ROOM_GAME + ":" + cmd, payload);
+        gateway.notify(zoneId, userId, EVENT_ROOM_GAME + ":" + cmd, payload);
     }
 
     @Override
@@ -120,7 +120,7 @@ final class CrossRoomLinks implements RoomLinks {
             // 没记下区服就无从寻址：宁可丢一条推送，也不要投到错的区服。
             return;
         }
-        gateway.notify(zoneId, event, encode(payload));
+        gateway.notify(zoneId, userId, event, encode(payload));
     }
 
     /** 全量状态投影：房间元信息 + 座位表 + 该观察者的游戏视图（字段与游戏服本地实现一致）。 */

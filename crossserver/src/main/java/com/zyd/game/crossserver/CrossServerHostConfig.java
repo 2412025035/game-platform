@@ -18,6 +18,7 @@ import java.util.Set;
 import com.zyd.game.misc.warzone.placement.CrossNodeInfo;
 import com.zyd.game.misc.warzone.placement.CrossNodeRole;
 import com.zyd.game.misc.warzone.placement.CrossNodeStatus;
+import com.zyd.game.rpc.match.MatchCalls;
 
 /**
  * 跨服宿主进程的配置（properties）。
@@ -36,13 +37,73 @@ import com.zyd.game.misc.warzone.placement.CrossNodeStatus;
  * 都在启动期报错）—— 静默忽略的表现是「某个区服的结算永远回源失败」，日志里只有
  * {@code crossserver.gateway.unreachable}，很难指向配置写错。
  *
+ * <p><b>匹配队列的 Redis 键（{@code matchQueue.redis.*}）</b>：启用 {@code ddz-match} 时必填
+ * （{@code ddz-match} 模块由 {@code ServiceLoader} 无参构造，读宿主导出的系统属性建队列）。
+ * 缺 host / port 时启动期直接报错 —— 静默表现为「所有入队被拒 {@code MATCH_STORE_UNAVAILABLE}」。
+ *
+ * <p><b>房间票据的 Redis 键（{@code ticket.redis.*}）</b>：可选；缺省回落到 {@code matchQueue.redis.*}
+ * （同一个 Redis 实例）。两者皆无时 {@code ddz-room} 仍可启动并服务路径 A（只凭 {@code leaseEpoch}），
+ * 带票请求明确回 {@code TICKET_UNAVAILABLE}。显式配了但缺 host / port 成对给出时启动期报错。
+ *
+ * <p><b>指标出口（{@code metrics.port} / {@code metrics.bindAddress}）</b>：可选，端口默认 0 = 关闭
+ * （不监听任何端口）；配了才起只读 {@code GET /metrics}，绑定地址默认 {@code 127.0.0.1}（指标无鉴权，
+ * 跨机抓取时显式改内网地址并由防火墙限定来源）。
+ *
  * <p><b>并发</b>：不可变记录。
  */
 public record CrossServerHostConfig(String nodeId, CrossNodeRole role, Set<String> nodePools, Set<String> purposes,
                                     int listenPort, String advertiseHost, String controlHost, int controlPort,
                                     long deadlineMs, long leaseTtlMs, long renewIntervalMs, long fenceLeadMs,
                                     Map<Integer, GameServerEndpoint> gameServers,
-                                    GameServerEndpoint defaultGameServer, Path source) {
+                                    GameServerEndpoint defaultGameServer, MatchQueueRedis matchQueueRedis,
+                                    TicketRedis ticketRedis, int metricsPort, String metricsBindAddress,
+                                    Path source) {
+
+    /**
+     * 匹配队列 Redis 的建池参数（{@code matchQueue.redis.host/port/db}）。
+     *
+     * @param host 主机
+     * @param port 端口（1..65535）
+     * @param db   逻辑库编号（≥0，默认 0）
+     */
+    public record MatchQueueRedis(String host, int port, int db) {
+
+        public MatchQueueRedis {
+            Objects.requireNonNull(host, "host");
+            if (host.isBlank()) {
+                throw new IllegalArgumentException("matchQueue.redis.host 不能为空");
+            }
+            if (port <= 0 || port > 65535) {
+                throw new IllegalArgumentException("matchQueue.redis.port 越界（1..65535）：" + port);
+            }
+            if (db < 0) {
+                throw new IllegalArgumentException("matchQueue.redis.db 不能为负：" + db);
+            }
+        }
+    }
+
+    /**
+     * 房间票据 Redis 的建池参数（{@code ticket.redis.host/port/db}）。
+     *
+     * @param host 主机
+     * @param port 端口（1..65535）
+     * @param db   逻辑库编号（≥0，默认 0）
+     */
+    public record TicketRedis(String host, int port, int db) {
+
+        public TicketRedis {
+            Objects.requireNonNull(host, "host");
+            if (host.isBlank()) {
+                throw new IllegalArgumentException("ticket.redis.host 不能为空");
+            }
+            if (port <= 0 || port > 65535) {
+                throw new IllegalArgumentException("ticket.redis.port 越界（1..65535）：" + port);
+            }
+            if (db < 0) {
+                throw new IllegalArgumentException("ticket.redis.db 不能为负：" + db);
+            }
+        }
+    }
 
     static final String KEY_NODE_ID = "nodeId";
 
@@ -74,10 +135,31 @@ public record CrossServerHostConfig(String nodeId, CrossNodeRole role, Set<Strin
     /** 未列出的区服用它：{@code gameServer.default=host:port}。 */
     static final String KEY_GAME_SERVER_DEFAULT = "gameServer.default";
 
+    static final String KEY_MATCH_REDIS_HOST = "matchQueue.redis.host";
+
+    static final String KEY_MATCH_REDIS_PORT = "matchQueue.redis.port";
+
+    static final String KEY_MATCH_REDIS_DB = "matchQueue.redis.db";
+
+    static final String KEY_TICKET_REDIS_HOST = "ticket.redis.host";
+
+    static final String KEY_TICKET_REDIS_PORT = "ticket.redis.port";
+
+    static final String KEY_TICKET_REDIS_DB = "ticket.redis.db";
+
+    static final String KEY_METRICS_PORT = "metrics.port";
+
+    static final String KEY_METRICS_BIND_ADDRESS = "metrics.bindAddress";
+
+    /** metrics 默认绑定回环：指标无鉴权，不默认暴露到公网网卡。 */
+    static final String DEFAULT_METRICS_BIND_ADDRESS = "127.0.0.1";
+
     static final Set<String> KNOWN_KEYS = new LinkedHashSet<>(List.of(
             KEY_NODE_ID, KEY_ROLE, KEY_NODE_POOLS, KEY_PURPOSES, KEY_LISTEN_PORT, KEY_ADVERTISE_HOST,
             KEY_CONTROL_HOST, KEY_CONTROL_PORT, KEY_DEADLINE_MS, KEY_LEASE_TTL_MS, KEY_RENEW_INTERVAL_MS,
-            KEY_FENCE_LEAD_MS, KEY_GAME_SERVER_DEFAULT));
+            KEY_FENCE_LEAD_MS, KEY_GAME_SERVER_DEFAULT, KEY_MATCH_REDIS_HOST, KEY_MATCH_REDIS_PORT,
+            KEY_MATCH_REDIS_DB, KEY_TICKET_REDIS_HOST, KEY_TICKET_REDIS_PORT, KEY_TICKET_REDIS_DB,
+            KEY_METRICS_PORT, KEY_METRICS_BIND_ADDRESS));
 
     static final long DEFAULT_DEADLINE_MS = 5_000L;
 
@@ -133,6 +215,13 @@ public record CrossServerHostConfig(String nodeId, CrossNodeRole role, Set<Strin
             throw new IllegalArgumentException("renewIntervalMs(" + renewIntervalMs + ") 必须小于 leaseTtlMs("
                     + leaseTtlMs + ")：否则一次正常抖动就会让租约过期");
         }
+        if (metricsPort < 0 || metricsPort > 65535) {
+            throw new IllegalArgumentException("metrics.port 越界（0..65535，0 = 关闭）：" + metricsPort);
+        }
+        if (metricsBindAddress == null || metricsBindAddress.isBlank()) {
+            throw new IllegalArgumentException("metrics.bindAddress 不能为空（默认 " + DEFAULT_METRICS_BIND_ADDRESS + "）");
+        }
+        metricsBindAddress = metricsBindAddress.trim();
         nodePools = Set.copyOf(nodePools);
         purposes = Set.copyOf(purposes);
         gameServers = Map.copyOf(gameServers);
@@ -190,6 +279,15 @@ public record CrossServerHostConfig(String nodeId, CrossNodeRole role, Set<Strin
         // 现象是这个区服的结算永远回源失败。
         Map<Integer, GameServerEndpoint> gameServers = gameServers(properties, problems);
         GameServerEndpoint defaultGameServer = defaultGameServer(properties, problems);
+        Set<String> purposes = csv(purposesRaw);
+        MatchQueueRedis matchQueueRedis = matchQueueRedis(properties, purposes, problems);
+        TicketRedis ticketRedis = ticketRedis(properties, matchQueueRedis, problems);
+        Integer metricsPort = optionalInt(properties, KEY_METRICS_PORT, 0, problems);
+        if (metricsPort != null && (metricsPort < 0 || metricsPort > 65535)) {
+            problems.add("「" + KEY_METRICS_PORT + "」越界（0..65535，0 = 关闭）：" + metricsPort);
+        }
+        String metricsBindAddress = optionalText(properties, KEY_METRICS_BIND_ADDRESS,
+                DEFAULT_METRICS_BIND_ADDRESS);
 
         CrossNodeRole role = null;
         try {
@@ -212,9 +310,111 @@ public record CrossServerHostConfig(String nodeId, CrossNodeRole role, Set<Strin
             }
             throw new IllegalArgumentException(text.toString());
         }
-        return new CrossServerHostConfig(nodeId, role, csv(nodePoolsRaw), csv(purposesRaw), listenPort, advertiseHost,
+        return new CrossServerHostConfig(nodeId, role, csv(nodePoolsRaw), purposes, listenPort, advertiseHost,
                 controlHost, controlPort, deadlineMs, leaseTtlMs, renewIntervalMs, fenceLeadMs, gameServers,
-                defaultGameServer, source);
+                defaultGameServer, matchQueueRedis, ticketRedis, metricsPort == null ? 0 : metricsPort,
+                metricsBindAddress, source);
+    }
+
+    /**
+     * 解析房间票据 Redis（{@code ticket.redis.host/port/db}）。
+     *
+     * <p>没配 {@code ticket.redis.*} 时回落到 {@code matchQueue.redis.*}（同一 Redis 实例即可满足
+     * 匹配队列与票据）；两个都没配返回 {@code null}（路径 A 仍可用，带票请求明确回
+     * {@code TICKET_UNAVAILABLE}）。显式配了但只给一半时报错，不静默回落。
+     */
+    private static TicketRedis ticketRedis(Properties properties, MatchQueueRedis matchQueueRedis,
+                                           List<String> problems) {
+        String host = optionalText(properties, KEY_TICKET_REDIS_HOST, "").trim();
+        String portText = optionalText(properties, KEY_TICKET_REDIS_PORT, "").trim();
+        String dbText = optionalText(properties, KEY_TICKET_REDIS_DB, "").trim();
+        boolean anyGiven = !host.isEmpty() || !portText.isEmpty() || !dbText.isEmpty();
+        if (!anyGiven) {
+            if (matchQueueRedis == null) {
+                return null;
+            }
+            return new TicketRedis(matchQueueRedis.host(), matchQueueRedis.port(), matchQueueRedis.db());
+        }
+        if (host.isEmpty()) {
+            problems.add("缺少「" + KEY_TICKET_REDIS_HOST + "」：配了 ticket.redis 端口就要配 host");
+            return null;
+        }
+        if (portText.isEmpty()) {
+            problems.add("缺少「" + KEY_TICKET_REDIS_PORT + "」：配了 ticket.redis host 就要配 port");
+            return null;
+        }
+        Integer port = parseInt(portText, KEY_TICKET_REDIS_PORT, problems);
+        Integer db = dbText.isEmpty() ? Integer.valueOf(0) : parseInt(dbText, KEY_TICKET_REDIS_DB, problems);
+        if (port == null || db == null) {
+            return null;
+        }
+        if (port <= 0 || port > 65535) {
+            problems.add("「" + KEY_TICKET_REDIS_PORT + "」越界（1..65535）：" + port);
+            return null;
+        }
+        if (db < 0) {
+            problems.add("「" + KEY_TICKET_REDIS_DB + "」不能为负：" + db);
+            return null;
+        }
+        return new TicketRedis(host, port, db);
+    }
+
+    /**
+     * 解析匹配队列 Redis（{@code matchQueue.redis.host/port/db}）。
+     *
+     * <p><b>为什么启用 {@code ddz-match} 时必须配</b>：匹配模块由 {@code ServiceLoader} 无参构造，
+     * 拿不到配置对象；缺 Redis 时它会退化成「所有入队被拒」，现象是玩家点了匹配永远是「匹配服务
+     * 暂不可用」。在启动期把这段配置问题说清楚，比运行期看日志好定位。
+     */
+    private static MatchQueueRedis matchQueueRedis(Properties properties, Set<String> purposes,
+                                                   List<String> problems) {
+        String host = optionalText(properties, KEY_MATCH_REDIS_HOST, "").trim();
+        String portText = optionalText(properties, KEY_MATCH_REDIS_PORT, "").trim();
+        String dbText = optionalText(properties, KEY_MATCH_REDIS_DB, "").trim();
+        boolean matchEnabled = purposes.contains(MatchCalls.PURPOSE);
+        boolean anyGiven = !host.isEmpty() || !portText.isEmpty() || !dbText.isEmpty();
+        if (host.isEmpty() && portText.isEmpty()) {
+            if (matchEnabled) {
+                problems.add("启用了 purpose「" + MatchCalls.PURPOSE + "」但没有配匹配队列 Redis："
+                        + "缺少「" + KEY_MATCH_REDIS_HOST + "」与「" + KEY_MATCH_REDIS_PORT + "」"
+                        + "（缺了运行期会拒绝所有入队）");
+            } else if (anyGiven) {
+                problems.add("只配了 matchQueue.redis.db 没配 host / port：「" + KEY_MATCH_REDIS_HOST + "」与「"
+                        + KEY_MATCH_REDIS_PORT + "」必须成对给");
+            }
+            return null;
+        }
+        if (host.isEmpty()) {
+            problems.add("缺少「" + KEY_MATCH_REDIS_HOST + "」：配了 port 就要配 host");
+            return null;
+        }
+        if (portText.isEmpty()) {
+            problems.add("缺少「" + KEY_MATCH_REDIS_PORT + "」：配了 host 就要配 port");
+            return null;
+        }
+        Integer port = parseInt(portText, KEY_MATCH_REDIS_PORT, problems);
+        Integer db = dbText.isEmpty() ? Integer.valueOf(0) : parseInt(dbText, KEY_MATCH_REDIS_DB, problems);
+        if (port == null || db == null) {
+            return null;
+        }
+        if (port <= 0 || port > 65535) {
+            problems.add("「" + KEY_MATCH_REDIS_PORT + "」越界（1..65535）：" + port);
+            return null;
+        }
+        if (db < 0) {
+            problems.add("「" + KEY_MATCH_REDIS_DB + "」不能为负：" + db);
+            return null;
+        }
+        return new MatchQueueRedis(host, port, db);
+    }
+
+    private static Integer parseInt(String raw, String key, List<String> problems) {
+        try {
+            return Integer.valueOf(raw);
+        } catch (NumberFormatException e) {
+            problems.add("「" + key + "」=「" + raw + "」不是整数");
+            return null;
+        }
     }
 
     /**
@@ -316,5 +516,17 @@ public record CrossServerHostConfig(String nodeId, CrossNodeRole role, Set<Strin
             problems.add("「" + key + "」=「" + value + "」不是整数");
             return null;
         }
+    }
+
+    private static Integer optionalInt(Properties properties, String key, int fallback, List<String> problems) {
+        Long value = optionalLong(properties, key, fallback, problems);
+        if (value == null) {
+            return null;
+        }
+        if (value < Integer.MIN_VALUE || value > Integer.MAX_VALUE) {
+            problems.add("「" + key + "」=「" + value + "」超出整数范围");
+            return null;
+        }
+        return value.intValue();
     }
 }

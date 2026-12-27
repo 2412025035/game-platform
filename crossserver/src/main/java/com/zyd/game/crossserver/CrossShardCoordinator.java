@@ -127,6 +127,7 @@ public final class CrossShardCoordinator {
 
     private volatile long generation = 1L;
 
+    /** 拿指派的上限间隔；实际间隔还要受租约 TTL 约束，见 {@link #assignmentsRefreshMs()}。 */
     private static final long ASSIGNMENTS_REFRESH_MS = 30_000L;
 
     private volatile CrossNodeInfo self;
@@ -198,6 +199,20 @@ public final class CrossShardCoordinator {
         return zoneIdsByShard.getOrDefault(key, List.of());
     }
 
+    /**
+     * 「拿指派」的轮询间隔。
+     *
+     * <p>新主在交接完成后只能靠 {@link ControlPort#assignmentsOf(String)} 发现新组；而控制面
+     * 故障接管巡检会在「新租约到期 + 宽限期」后把没人续的组判过期并切回旧主。若轮询间隔长于
+     * 这段窗口，新主还没来得及发现这一组，看门狗就已经把它切走了（四进程切主用例实测：
+     * TTL 15s + 宽限 10s 的窗口 25s，而固定 30s 轮询必然输给它）。因此间隔取
+     * 「30s 与租约 TTL 的一半」中的较小者：TTL 越大越接近原值，TTL 很小时也总能在看门狗动手前发现新组。
+     */
+    private long assignmentsRefreshMs() {
+        long halfTtl = leases.leaseTtlMs() / 2;
+        return Math.min(ASSIGNMENTS_REFRESH_MS, Math.max(1_000L, halfTtl));
+    }
+
     private void refreshAssignments() {
         try {
             for (ShardAssignment assignment : control.assignmentsOf(nodeId)) {
@@ -239,7 +254,7 @@ public final class CrossShardCoordinator {
         }
 
         List<ShardKey> keys = leases.keys();
-        if (keys.isEmpty() || nowMs - lastAssignmentsRefreshAtMs >= ASSIGNMENTS_REFRESH_MS) {
+        if (keys.isEmpty() || nowMs - lastAssignmentsRefreshAtMs >= assignmentsRefreshMs()) {
             // 光续租是发现不了新分片的：续租只回答「这些组还归不归你」，
             // 而「又派了哪些新组给你」必须问 assignmentsOf。
             refreshAssignments();

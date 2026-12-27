@@ -1,4 +1,4 @@
-package com.zyd.game.crossserver.ticket;
+package com.zyd.game.rpc.ticket;
 
 /**
  * <b>一次性房间票据的拒绝原因</b>（机器可读；调用方据此区分「重放」与「过期/伪造」）。

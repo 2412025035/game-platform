@@ -1,4 +1,4 @@
-package com.zyd.game.crossserver.ticket;
+package com.zyd.game.rpc.ticket;
 
 import java.util.Objects;
 import java.util.Optional;

@@ -38,6 +38,7 @@ public final class RoomExtension extends Extension {
     private ServerContext serverContext;
     private GameServerEngine engine;
     private RoomCommandListeners listeners;
+    private MatchFlowService matchFlow;
 
     public RoomExtension(int id) {
         super(id);
@@ -81,6 +82,19 @@ public final class RoomExtension extends Extension {
         // 跨服房间的下行投影（通道 C）转会话推送：必须在 peer 服务启动前登记。
         PeerRoomPushOperation.register(() -> (cmd, message, target) ->
                 serverContext.sendCmdPbResponse(cmd, message, java.util.List.of(target)));
+        // 匹配结果闭环（match.found → room.create → 绑定映射 → 2_103）与 2_104 回执。
+        // 房间票据（A5-L）：按系统属性 ticket.redis.host/port/db 装配（启动参数 -D 提供）；
+        // 未配置时 ticketStore 为 null，不签票，路径 A（leaseEpoch 进房）照常。
+        matchFlow = new MatchFlowService(
+                () -> MatchFlowService.adapt(
+                        com.zyd.game.gameserver.crossserver.CrossServerRouterRuntime.current().orElse(null)),
+                userId -> com.zyd.game.gameserver.user.UserService.instance.getOnlineUserByUserId(userId),
+                (cmd, message, target) -> serverContext.sendCmdPbResponse(cmd, message, java.util.List.of(target)),
+                new com.zyd.game.gameserver.warzone.EngineLogSink(),
+                com.zyd.game.rpc.ticket.RoomTicketRedis.openIfConfigured(),
+                MatchFlowService.DEFAULT_TICKET_TTL_SECONDS);
+        MatchFlowRuntime.install(matchFlow);
+        PeerMatchOperation.register(() -> MatchFlowRuntime.current().orElse(null));
 
         listeners = new RoomCommandListeners(serverContext);
         engine.getExtensionManager().addListeners(listeners);
@@ -90,6 +104,10 @@ public final class RoomExtension extends Extension {
 
     @Override
     public void destroy() {
+        if (matchFlow != null) {
+            MatchFlowRuntime.uninstall(matchFlow);
+            matchFlow = null;
+        }
         RoomRuntime.uninstall();
         listeners = null;
     }

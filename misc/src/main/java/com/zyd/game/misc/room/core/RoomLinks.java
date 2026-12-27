@@ -33,7 +33,7 @@ public interface RoomLinks {
     void publishState(Room room);
 
     /**
-     * 本局结算（{@code 2_102 SettlementNotify}），并触发结算端口落库。
+     * 本局结算（{@code 2_101 SettlementNotify}），并触发结算端口落库。
      *
      * @param room    房间
      * @param outcome 结算结果
@@ -41,7 +41,7 @@ public interface RoomLinks {
     void publishSettlement(Room room, SettlementOutcome outcome);
 
     /**
-     * 房间已解散（{@code 2_103 RoomDismissedNotify}），runtime 之后回收 actor。
+     * 房间已解散（{@code 2_102 RoomDismissedNotify}），runtime 之后回收 actor。
      *
      * @param room   房间
      * @param reason 解散原因

@@ -108,6 +108,19 @@
             <groupId>com.zyd.game</groupId>
             <artifactId>doudizhu-room</artifactId>
         </dependency>
+        <!--
+          指标出口（A6-2）：`CrossServerMetrics` 把匹配 / 房间 / 票据 / 租约 / 结算事件接进 Micrometer，
+          `metrics.port` 配置后由 JDK HTTP 暴露只读 `GET /metrics`（Prometheus 文本格式）。
+          版本由父 pom 的 micrometer-bom 统一（1.18.1，与 mainserver / Spring Boot 对齐）。
+        -->
+        <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-core</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-registry-prometheus</artifactId>
+        </dependency>
         <dependency>
             <groupId>junit</groupId>
             <artifactId>junit</artifactId>

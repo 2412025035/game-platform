@@ -385,6 +385,11 @@ export const api = {
       + "/shards/" + encodeURIComponent(groupIndex) + "/switchover",
     { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) },
   ),
+  // 跨服匹配队列只读查询（默认关闭：gm.crossserver.enabled=false 时这些路径 404）。
+  // 只读：不改队列；房间 / 分片承载看战区工作台。
+  crossServerQueues: () => request("/api/gm/crossserver/match/queues"),
+  crossServerQueueEntries: (key, limit) =>
+    request("/api/gm/crossserver/match/queues/entries?" + query({ key, limit })),
   // 客户端资源发布（默认关闭：gm.asset-release.enabled=false 时这些路径 404）。
   // 只改「组 → buildId」指针，不搬资源：回滚就是把组指回旧版本。
   assetReleaseMatrix: () => request("/api/gm/asset-release/matrix"),

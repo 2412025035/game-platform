@@ -280,6 +280,35 @@ public class CrossShardCoordinatorTest {
         assertTrue(leases.serves(KEY));
     }
 
+    @Test
+    public void newlyAssignedShardShouldBeDiscoveredBeforeWatchdogCanFailItBack() {
+        // TTL 15s + 宽限 10s：看门狗在 25s 后就会把没人续的组判过期。
+        // 交接目标只能靠 assignmentsOf 发现自己拿了新组，若刷新间隔固定 30s，新组会在装载前被切走。
+        FakeControl control = new FakeControl();
+        control.assignments = List.of(new CrossShardCoordinator.ShardAssignment(lease(NODE, 1L, 40_000L),
+                List.of(1, 2, 3)));
+        LeaseRegistry leases = new LeaseRegistry(15_000L, 0L);
+        RecordingListener listener = new RecordingListener();
+        CrossShardCoordinator coordinator = new CrossShardCoordinator(NODE, 2_000L, control, leases, listener,
+                NOOP_LOG, () -> 0L);
+        coordinator.bootstrap(self());
+        coordinator.tick(0L);
+
+        ShardKey handedOff = new ShardKey(PURPOSE, 1L, 1);
+        ShardLease handedOffLease = new ShardLease(PURPOSE, 1L, 1, NODE, 2L, LeaseState.ACTIVE, "", 40_000L);
+        control.assignments = List.of(
+                new CrossShardCoordinator.ShardAssignment(lease(NODE, 1L, 40_000L), List.of(1, 2, 3)),
+                new CrossShardCoordinator.ShardAssignment(handedOffLease, List.of(4, 5)));
+
+        // TTL 的一半（7.5s）后必须已发现，远早于看门狗的 25s 窗口。
+        coordinator.tick(8_000L);
+
+        assertTrue("8s 内必须发现新指派：" + listener.granted, listener.granted.stream()
+                .anyMatch(lease -> lease.groupIndex() == 1));
+        assertTrue(leases.serves(handedOff));
+        assertEquals(List.of(4, 5), coordinator.zoneIdsOf(handedOff));
+    }
+
     private static CrossNodeInfo self() {
         return new CrossNodeInfo(NODE, CrossNodeRole.PRIMARY, CrossNodeStatus.UP, Set.of("default"),
                 Set.of(PURPOSE), 1, "10.0.0.1", 9101, 1L);

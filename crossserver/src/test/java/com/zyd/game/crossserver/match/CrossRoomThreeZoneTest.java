@@ -187,7 +187,7 @@ public class CrossRoomThreeZoneTest {
         Fixture() {
             DdzRoomUnit[] holder = new DdzRoomUnit[1];
             // 出口要拿单元的区服映射，而映射属于单元：构造后再回填持有者（lambda 只在建房后才跑）。
-            unit = new DdzRoomUnit(new SyncExecutor(),
+            unit = new DdzRoomUnit(TestActorExecutors.actorBacked(),
                     (roomId, type) -> new CrossRoomLinks(gateway, holder[0].zoneOfUser()),
                     fact -> { }, ownerId -> new ManualTimers(), new Random(7));
             holder[0] = unit;
@@ -196,14 +196,6 @@ public class CrossRoomThreeZoneTest {
 
         RoomEnterReply enter(long userId, int zoneId, String roomId) {
             return unit.enter(new RoomEnterRequest("e:" + userId + ":" + roomId, userId, zoneId, roomId, "doudizhu"));
-        }
-    }
-
-    /** 同步执行器：在调用线程里直接跑，断言不依赖 actor 运行时。 */
-    static final class SyncExecutor implements RoomManager.RoomExecutor {
-        @Override
-        public void submit(String roomId, Runnable task) {
-            task.run();
         }
     }
 

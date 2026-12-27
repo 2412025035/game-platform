@@ -183,6 +183,42 @@ public class JedisRedisNodeTest {
     }
 
     @Test
+    public void scanKeysAndZcardWorkOnRealRedis() {
+        String endpoint = System.getProperty("platform.redis.endpoint");
+        Assume.assumeTrue("SCAN / ZCARD 需要真实 Redis；用 -Dplatform.redis.endpoint=host:port", endpoint != null);
+        int colon = endpoint.lastIndexOf(':');
+        Assume.assumeTrue(colon > 0);
+        RedisNode node = new JedisRedisNode("real_redis_scan_test",
+                poolFor(endpoint.substring(0, colon), Integer.parseInt(endpoint.substring(colon + 1))));
+        String prefix = KEY_PREFIX + ":scan:" + Long.toHexString(System.nanoTime()) + ":";
+        String k1 = prefix + "a";
+        String k2 = prefix + "b";
+        String k3 = prefix + "c";
+        try {
+            node.del(k1);
+            node.del(k2);
+            node.del(k3);
+            node.zadd(k1, 1.0, "u1");
+            node.zadd(k1, 2.0, "u2");
+            node.zadd(k2, 1.0, "u3");
+            node.zadd(k3, 1.0, "u4");
+
+            assertEquals(2L, node.zcard(k1).longValue());
+            assertEquals(0L, node.zcard(prefix + "missing").longValue());
+
+            java.util.List<String> all = node.scanKeys(prefix + "*", 10);
+            assertEquals(3, all.size());
+            assertTrue(all.containsAll(java.util.List.of(k1, k2, k3)));
+            assertEquals("limit 只取前 N 个", 2, node.scanKeys(prefix + "*", 2).size());
+        } finally {
+            node.del(k1);
+            node.del(k2);
+            node.del(k3);
+            node.close();
+        }
+    }
+
+    @Test
     public void msetRejectsEmptyMap() {
         try (RespServerDouble server = RespServerDouble.start()) {
             RedisNode node = new JedisRedisNode("resp_double_mset_empty", poolFor("127.0.0.1", server.port()));

@@ -9,6 +9,7 @@ import com.zyd.game.gameserver.user.User;
 import com.zyd.game.gameserver.user.UserService;
 import com.zyd.game.misc.room.core.GameView;
 import com.zyd.game.misc.room.core.Room;
+import com.zyd.game.misc.room.core.RoomCommands;
 import com.zyd.game.misc.room.core.RoomLinks;
 import com.zyd.game.misc.room.core.Seat;
 import com.zyd.game.misc.room.core.SettlementOutcome;
@@ -31,31 +32,31 @@ import com.zyd.game.protobuf.support.Message;
 public final class RoomPushLinks implements RoomLinks {
 
     /** 建房上行。 */
-    public static final String CMD_CREATE = "2_0";
+    public static final String CMD_CREATE = RoomCommands.CREATE;
     /** 加入 / 重连上行。 */
-    public static final String CMD_JOIN = "2_1";
+    public static final String CMD_JOIN = RoomCommands.JOIN;
     /** 离开上行。 */
-    public static final String CMD_LEAVE = "2_2";
+    public static final String CMD_LEAVE = RoomCommands.LEAVE;
     /** 准备 / 取消准备上行。 */
-    public static final String CMD_READY = "2_3";
+    public static final String CMD_READY = RoomCommands.READY;
     /** 再来一局投票上行。 */
-    public static final String CMD_NEXT_ROUND = "2_4";
+    public static final String CMD_NEXT_ROUND = RoomCommands.NEXT_ROUND;
     /** 快速匹配上行（跨服匹配队列）。 */
-    public static final String CMD_MATCH = "2_5";
+    public static final String CMD_MATCH = RoomCommands.MATCH;
     /** 取消匹配上行。 */
-    public static final String CMD_MATCH_CANCEL = "2_6";
+    public static final String CMD_MATCH_CANCEL = RoomCommands.MATCH_CANCEL;
     /** 全量房间状态下行（推送）。 */
-    public static final String CMD_STATE = "2_100";
+    public static final String CMD_STATE = RoomCommands.STATE;
     /** 本局结算下行（推送）。 */
-    public static final String CMD_SETTLEMENT = "2_101";
+    public static final String CMD_SETTLEMENT = RoomCommands.SETTLEMENT;
     /** 房间解散下行（推送）。 */
-    public static final String CMD_DISMISSED = "2_102";
+    public static final String CMD_DISMISSED = RoomCommands.DISMISSED;
     /** 快速匹配结果下行（推送）。 */
-    public static final String CMD_MATCH_RESULT = "2_103";
+    public static final String CMD_MATCH_RESULT = RoomCommands.MATCH_RESULT;
     /** 匹配确认 / 等待中下行（推送）。 */
-    public static final String CMD_MATCH_ACK = "2_104";
+    public static final String CMD_MATCH_ACK = RoomCommands.MATCH_ACK;
     /** 房间错误下行（推送）。 */
-    public static final String CMD_ERROR = "2_200";
+    public static final String CMD_ERROR = RoomCommands.ERROR;
 
     private final ServerContext server;
     private final Function<Long, User> onlineUsers;

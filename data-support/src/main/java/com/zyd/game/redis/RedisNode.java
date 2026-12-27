@@ -60,6 +60,29 @@ public interface RedisNode {
      */
     String mset(Map<String, String> keyValues);
 
+    /**
+     * 用 {@code SCAN} 游标迭代匹配 {@code pattern} 的键，最多返回 {@code limit} 个。
+     *
+     * <p><b>为什么不是 {@code KEYS}</b>：{@code KEYS} 会阻塞整个 Redis 实例，只读诊断接口也不能用。
+     * 本方法内部按 {@code SCAN} 游标推进，收满 {@code limit} 个或游标回到 0 即停；因此结果可能
+     * <b>不完整</b>（调用方用返回数量是否达到 {@code limit} 判断可能被截断），且不保证顺序。
+     * 实现应去重；不存在的匹配返回空列表。
+     *
+     * <p>default 抛异常：只有需要只读扫描的消费方（如 GM 工作台）才必须覆盖它。
+     */
+    default List<String> scanKeys(String pattern, int limit) {
+        throw new UnsupportedOperationException("<RedisNode> 该节点不支持 scanKeys：node=" + this);
+    }
+
+    /**
+     * ZSET 基数（{@code ZCARD}）；键不存在返回 0。
+     *
+     * <p>default 抛异常，同 {@link #zrange(String, int, int)}。
+     */
+    default Long zcard(String key) {
+        throw new UnsupportedOperationException("<RedisNode> 该节点不支持 zcard：node=" + this);
+    }
+
     // ---------------------------------------------------------------- ZSET（有序集合）
 
     /**
@@ -86,6 +109,40 @@ public interface RedisNode {
      */
     default Long zrem(String key, String... members) {
         throw new UnsupportedOperationException("<RedisNode> 该节点不支持 zrem：node=" + this);
+    }
+
+    /**
+     * <b>原子领取</b>：仅当给定成员<b>全部</b>仍在 ZSET 里时一起删除；任何一个不存在就一个都不删。
+     * 返回是否全部删除成功。
+     *
+     * <p><b>为什么必须原子</b>：跨服匹配器读完快照再删成员，多个匹配器同时选中同一桌时，
+     * 「逐个查询再逐个删除」会让两边都以为自己是赢家（重复发 {@code match.found} / 重复建房）。
+     * Lua 脚本在 Redis 里一次执行完「全在才删」，输家拿到 {@code false} 后重取快照即可。
+     *
+     * <p>default 抛异常：只有需要原子领取的消费方（跨服匹配队列）才必须覆盖它。
+     */
+    default boolean zremIfAllPresent(String key, String... members) {
+        throw new UnsupportedOperationException("<RedisNode> 该节点不支持 zremIfAllPresent：node=" + this);
+    }
+
+    /**
+     * 原子删除 ZSET 中所有以 {@code prefix} 开头的成员，返回删除数。
+     *
+     * <p>匹配队列把它用于「取消某个玩家的意图」：队列成员以 {@code userId|} 开头，
+     * 一次脚本内扫描 + 删除，不把 ZSET 全量拉回客户端。
+     */
+    default Long zremByPrefix(String key, String prefix) {
+        throw new UnsupportedOperationException("<RedisNode> 该节点不支持 zremByPrefix：node=" + this);
+    }
+
+    /**
+     * 原子入队去重：删除 ZSET 中所有以 {@code prefix} 开头的旧成员，再写入新成员；
+     * {@code ttlSeconds > 0} 时同时刷新键的过期时间（避免换组 / 空桶留下永不过期的键）。
+     *
+     * <p>返回固定为 {@code 1L}（写入成功）。default 抛异常，同 {@link #zrange(String, int, int)}。
+     */
+    default Long zaddReplacingPrefix(String key, String prefix, double score, String member, int ttlSeconds) {
+        throw new UnsupportedOperationException("<RedisNode> 该节点不支持 zaddReplacingPrefix：node=" + this);
     }
 
     /**

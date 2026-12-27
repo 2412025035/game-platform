@@ -54,6 +54,19 @@
             <outputDirectory>config</outputDirectory>
         </fileSet>
 
+        <!--
+          自家协议产物（与 mainserver 同款布局）：跨服房间模块的视图推送（2_100）与游戏命令解析
+          （3_*）需要描述符池与 cmd 映射池；启动脚本在部署根下运行，默认读 proto/。
+        -->
+        <fileSet>
+            <directory>../proto</directory>
+            <outputDirectory>proto</outputDirectory>
+            <includes>
+                <include>**/*.ds</include>
+                <include>**/*.xml</include>
+            </includes>
+        </fileSet>
+
         <fileSet>
             <directory>..</directory>
             <outputDirectory>.</outputDirectory>

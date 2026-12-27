@@ -13,6 +13,7 @@ import com.zyd.game.gameserver.crossserver.CrossServerRouterRuntime;
 import com.zyd.game.gameserver.user.User;
 import com.zyd.game.misc.room.core.JoinResult;
 import com.zyd.game.misc.room.core.RoomResultConst;
+import com.zyd.game.misc.room.core.RoomCommands;
 import com.zyd.game.protobuf.support.Message;
 import com.zyd.game.risk.CommandClass;
 import com.zyd.game.risk.CommandType;
@@ -23,6 +24,7 @@ import com.zyd.game.rpc.match.MatchCancelRequest;
 import com.zyd.game.rpc.match.MatchJoinCodec;
 import com.zyd.game.rpc.match.MatchJoinReply;
 import com.zyd.game.rpc.match.MatchJoinRequest;
+import com.zyd.game.rpc.match.CrossResultCodes;
 import com.zyd.game.rpc.match.RoomCalls;
 import com.zyd.game.rpc.match.RoomEnterCodec;
 import com.zyd.game.rpc.match.RoomEnterReply;
@@ -135,6 +137,20 @@ public final class RoomCommandListeners {
             return;
         }
         String roomId = requestMsg.getString("roomId");
+        if (manager.room(roomId) == null) {
+            CrossCall cross = forwardCross(cmd, session, user, roomId, RoomCommands.LEAVE, new byte[0]);
+            if (cross != null) {
+                int resultConst = cross.accepted ? 0
+                        : (CrossResultCodes.NOT_IN_ROOM.equals(cross.resultCode) ? RoomResultConst.NOT_IN_ROOM
+                        : RoomResultConst.INTERNAL);
+                send(cmd, Message.create().putInt("resultConst", resultConst)
+                        .putString("resultMsg", cross.accepted ? "" : cross.resultCode), session);
+                if (cross.accepted) {
+                    MatchFlowRuntime.current().ifPresent(flow -> flow.clearBinding(user.getId()));
+                }
+                return;
+            }
+        }
         try {
             manager.leave(roomId, user.getId()).whenComplete((accepted, error) ->
                     onSession(cmd, session, () -> send(cmd, Message.create()
@@ -157,6 +173,17 @@ public final class RoomCommandListeners {
             return;
         }
         String roomId = requestMsg.getString("roomId");
+        if (manager.room(roomId) == null) {
+            CrossCall cross = forwardCross(cmd, session, user, roomId, RoomCommands.READY, new byte[0]);
+            if (cross != null) {
+                int resultConst = cross.accepted ? 0
+                        : (CrossResultCodes.ILLEGAL_PHASE.equals(cross.resultCode) ? RoomResultConst.ILLEGAL_PHASE
+                        : RoomResultConst.ROOM_NOT_FOUND);
+                send(cmd, Message.create().putInt("resultConst", resultConst)
+                        .putString("resultMsg", cross.accepted ? "" : cross.resultCode), session);
+                return;
+            }
+        }
         try {
             manager.ready(roomId, user.getId()).whenComplete((accepted, error) ->
                     onSession(cmd, session, () -> send(cmd, Message.create()
@@ -179,11 +206,57 @@ public final class RoomCommandListeners {
             return;
         }
         String roomId = requestMsg.getString("roomId");
+        if (manager.room(roomId) == null) {
+            CrossCall cross = forwardCross(cmd, session, user, roomId, RoomCommands.NEXT_ROUND, new byte[0]);
+            if (cross != null) {
+                send(cmd, Message.create().putInt("resultConst", cross.accepted ? 0 : RoomResultConst.ROOM_NOT_FOUND),
+                        session);
+                return;
+            }
+        }
         try {
             manager.voteNextRound(roomId, user.getId());
             send(cmd, Message.create().putInt("resultConst", 0), session);
         } catch (IllegalStateException e) {
             send(cmd, busyMessage(), session);
+        }
+    }
+
+    /** 跨服命令转发结果。 */
+    record CrossCall(boolean accepted, String resultCode) {
+    }
+
+    /**
+     * 本地没有该房时把命令转发到 {@code ddz-room}（切主后代次从网关路由表取）。
+     *
+     * @return {@code null} = 跨服网关未启用（调用方退回本地逻辑）；否则给出跨服受理结论
+     */
+    private CrossCall forwardCross(String cmd, Session session, User user, String roomId, String action,
+                                   byte[] payload) {
+        CrossServerRouterGateway gateway = CrossServerRouterRuntime.current().orElse(null);
+        if (gateway == null) {
+            return null;
+        }
+        int zoneId = user.getZone().getZoneId();
+        long leaseEpoch = gateway.route(RoomCalls.PURPOSE, zoneId)
+                .map(com.zyd.game.gameserver.crossserver.CrossServerRouterGateway.Route::ownerEpoch).orElse(0L);
+        byte[] request = new com.zyd.game.rpc.match.RoomCommandCodec().encodeRequest(new Object[] {
+                new com.zyd.game.rpc.match.RoomCommandRequest("room:cmd:" + user.getId() + ":" + action + ":"
+                        + System.nanoTime(), user.getId(), roomId, action, payload, leaseEpoch)});
+        PeerCallReply reply = gateway.call(RoomCalls.PURPOSE, zoneId, RoomCalls.OPERATION_COMMAND, request);
+        if (reply.status() != PeerStatus.OK) {
+            onMatchFailure(cmd, session, user, reply);
+            return new CrossCall(false, CrossResultCodes.ROOM_BUSY);
+        }
+        try {
+            com.zyd.game.rpc.match.RoomCommandReply decoded =
+                    (com.zyd.game.rpc.match.RoomCommandReply) new com.zyd.game.rpc.match.RoomCommandCodec()
+                            .decodeReply(reply.payload());
+            return new CrossCall(decoded.accepted(), decoded.resultCode());
+        } catch (RuntimeException e) {
+            EngineLogger.defaultLog.warn("<RoomCommandListeners> 解码跨服命令应答失败 cmd={} user={} error={}",
+                    cmd, user.getId(), e.toString());
+            return new CrossCall(false, CrossResultCodes.ROOM_BUSY);
         }
     }
 
@@ -215,6 +288,11 @@ public final class RoomCommandListeners {
             return;
         }
         MatchJoinReply join = (MatchJoinReply) new MatchJoinCodec().decodeReply(reply.payload());
+        if (join.accepted()) {
+            // 2_104 等待回执：排队位置来自匹配单元（0 = 本刻已凑成一桌，2_103 随后到）。
+            MatchFlowRuntime.current().ifPresent(flow -> flow.pushMatchAck(
+                    user.getId(), roomType, "QUEUED", Math.max(0, join.position())));
+        }
         send(cmd, Message.create()
                 .putInt("resultConst", join.accepted() ? 0 : RoomResultConst.INTERNAL)
                 .putString("resultMsg", join.reason()), session);
@@ -242,6 +320,10 @@ public final class RoomCommandListeners {
             return;
         }
         MatchCancelReply cancel = (MatchCancelReply) new MatchCancelCodec().decodeReply(reply.payload());
+        if (cancel.cancelled()) {
+            MatchFlowRuntime.current().ifPresent(flow -> flow.pushMatchAck(
+                    user.getId(), roomType, "CANCELLED", 0));
+        }
         send(cmd, Message.create().putInt("resultConst", 0).putString("resultMsg", cancel.reason()), session);
     }
 
@@ -279,14 +361,26 @@ public final class RoomCommandListeners {
             return false;
         }
         int zoneId = user.getZone().getZoneId();
+        // 匹配结果里记过绑定就沿用其房型与租约代次；否则按默认房型、取网关当前路由代次。
+        MatchFlowService.Binding binding = MatchFlowRuntime.current()
+                .flatMap(flow -> flow.bindingOf(user.getId())).orElse(null);
+        String roomType = binding != null && roomId.equals(binding.roomId()) ? binding.roomType() : "doudizhu";
+        long leaseEpoch = gateway.route(RoomCalls.PURPOSE, zoneId)
+                .map(com.zyd.game.gameserver.crossserver.CrossServerRouterGateway.Route::ownerEpoch).orElse(0L);
         byte[] payload = new RoomEnterCodec().encodeRequest(new Object[] {new RoomEnterRequest(
-                "room:enter:" + user.getId() + ":" + roomId, user.getId(), zoneId, roomId, "doudizhu")});
+                "room:enter:" + user.getId() + ":" + roomId, user.getId(), zoneId, roomId, roomType,
+                leaseEpoch)});
         PeerCallReply reply = gateway.call(RoomCalls.PURPOSE, zoneId, RoomCalls.OPERATION_ENTER, payload);
         if (reply.status() != PeerStatus.OK) {
             onMatchFailure(cmd, session, user, reply);
             return true;
         }
         RoomEnterReply enter = (RoomEnterReply) new RoomEnterCodec().decodeReply(reply.payload());
+        if (!enter.joined() && CrossResultCodes.NOT_OWNER.equals(enter.resultCode())) {
+            // 代次落后（切主刚发生）：只提示客户端稍后重试，网关已按路由刷新；不自动重发进房。
+            send(cmd, busyMessage(), session);
+            return true;
+        }
         send(cmd, Message.create()
                 .putInt("resultConst", enter.joined() ? 0 : RoomResultConst.ROOM_NOT_FOUND)
                 .putString("resultMsg", enter.joined() ? "" : enter.resultCode()), session);

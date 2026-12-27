@@ -171,6 +171,18 @@ gm:
       # 快照分组：发布到 risk:snapshot:{group}，游戏服按同名分组轮询。
       snapshot-group: ${GM_RISK_DECISION_PLANE_SNAPSHOT_GROUP:default}
 
+  # 跨服匹配队列只读查询（A6-3a，跨服匹配规划 §11.2）：**默认关闭**（关着时 /api/gm/crossserver/** 404）。
+  # 开启必须配 redis.host/port（与跨服 matchQueue.redis.* 指向同一实例与逻辑库），缺地址启动期失败。
+  # 只读：列表用 SCAN + ZCARD，详情用 ZRANGE；不提供改队列/强制解散。
+  crossserver:
+    enabled: ${GM_CROSSSERVER_ENABLED:false}
+    redis:
+      host: ${GM_CROSSSERVER_REDIS_HOST:}
+      port: ${GM_CROSSSERVER_REDIS_PORT:6379}
+      db: ${GM_CROSSSERVER_REDIS_DB:0}
+    max-queues: ${GM_CROSSSERVER_MAX_QUEUES:200}
+    max-entries: ${GM_CROSSSERVER_MAX_ENTRIES:100}
+
   # 灰度观测看板（S1 + M3 §4.2）：一页汇总登录组/资源组/客户端指标/风控按组统计/服务端发布组。
   # 地址默认留空：未配置时看板仍可打开，对应区块显示「未配置/不可用」，不会整页 500。
   # login-metrics-url 指向 loginserver 的 GET /internal/metrics/groups；

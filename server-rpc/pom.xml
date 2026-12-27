@@ -115,6 +115,16 @@
             <groupId>com.google.protobuf</groupId>
             <artifactId>protobuf-java</artifactId>
         </dependency>
+        <!--
+          自有 protobuf 支持（`com.zyd.game.protobuf.support`）：`rpc.ticket.RoomTicket` 按
+          `room_ticket.proto` 的描述符动态读写票据载荷（不生成 Java 类）。
+          票据是游戏服与跨服共用的跨进程凭证，放在 server-rpc 而不是 misc：
+          misc 有 `MiscClasspathIsolationTest` 明确禁止 protobuf 进入其运行期 classpath。
+        -->
+        <dependency>
+            <groupId>com.zyd.game</groupId>
+            <artifactId>protobuf-support</artifactId>
+        </dependency>
         <!-- gRPC 的具体 artifact 由 rpc-core 传递进来（api/stub/protobuf/netty），
              但本模块直接用到 api / stub / protobuf，所以按「直接用的就显式声明」写出来。 -->
         <dependency>

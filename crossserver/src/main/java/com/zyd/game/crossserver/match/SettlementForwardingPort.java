@@ -8,6 +8,7 @@ import com.zyd.game.base.util.LogLevel;
 import com.zyd.game.base.util.LogSink;
 import com.zyd.game.base.util.Logs;
 import com.zyd.game.crossserver.CrossCommandIds;
+import com.zyd.game.crossserver.CrossServerMetrics;
 import com.zyd.game.crossserver.GameServerGateway;
 import com.zyd.game.misc.room.core.SettlementFact;
 import com.zyd.game.misc.room.runtime.RoomManager;
@@ -59,6 +60,9 @@ final class SettlementForwardingPort implements RoomManager.SettlementPort {
 
     private final BooleanSupplier fenced;
 
+    /** 跨服指标出口（{@code null} = 不记）；用于 {@code settlement.forward{result}} 计数。 */
+    private final CrossServerMetrics metrics;
+
     private final SettlementApplyCodec codec = new SettlementApplyCodec();
 
     /**
@@ -69,10 +73,17 @@ final class SettlementForwardingPort implements RoomManager.SettlementPort {
      */
     SettlementForwardingPort(GameServerGateway gateway, Map<Long, Integer> zoneOfUser,
                              BooleanSupplier fenced, LogSink logSink) {
+        this(gateway, zoneOfUser, fenced, logSink, null);
+    }
+
+    /** 带跨服指标出口的装配（生产路径由 {@code DdzRoomUnit} 传入；{@code null} = 不记）。 */
+    SettlementForwardingPort(GameServerGateway gateway, Map<Long, Integer> zoneOfUser,
+                             BooleanSupplier fenced, LogSink logSink, CrossServerMetrics metrics) {
         this.gateway = gateway;
         this.zoneOfUser = zoneOfUser;
         this.fenced = fenced;
         this.logSink = logSink;
+        this.metrics = metrics;
     }
 
     @Override
@@ -80,6 +91,7 @@ final class SettlementForwardingPort implements RoomManager.SettlementPort {
         if (fenced.getAsBoolean()) {
             logSink.log(LogLevel.WARN, EVENT_FORWARD_SKIPPED,
                     Logs.fields("roundId", fact.roundId(), "reason", "fenced"));
+            forwardOutcome("skipped");
             return;
         }
         for (SettlementFact.Participant participant : fact.participants()) {
@@ -88,6 +100,7 @@ final class SettlementForwardingPort implements RoomManager.SettlementPort {
                 logSink.log(LogLevel.WARN, EVENT_FORWARD_SKIPPED,
                         Logs.fields("roundId", fact.roundId(), "userId", participant.userId(),
                                 "reason", "zone-unknown"));
+                forwardOutcome("skipped");
                 continue;
             }
             forward(fact, participant, zoneId);
@@ -108,6 +121,7 @@ final class SettlementForwardingPort implements RoomManager.SettlementPort {
             logSink.log(LogLevel.WARN, EVENT_FORWARD_FAILED,
                     Logs.fields("roundId", fact.roundId(), "userId", participant.userId(),
                             "zoneId", zoneId, "error", String.valueOf(e.getMessage())));
+            forwardOutcome("failed");
             return;
         }
         reply.whenComplete((payload, error) -> {
@@ -117,12 +131,20 @@ final class SettlementForwardingPort implements RoomManager.SettlementPort {
                 logSink.log(LogLevel.WARN, EVENT_FORWARD_FAILED,
                         Logs.fields("roundId", fact.roundId(), "userId", participant.userId(),
                                 "zoneId", zoneId, "error", String.valueOf(error.getMessage())));
+                forwardOutcome("failed");
                 return;
             }
             logSink.log(LogLevel.DEBUG, EVENT_FORWARD_DONE,
                     Logs.fields("roundId", fact.roundId(), "userId", participant.userId(),
                             "zoneId", zoneId, "bytes", payload == null ? 0 : payload.length));
+            forwardOutcome("done");
         });
+    }
+
+    private void forwardOutcome(String result) {
+        if (metrics != null) {
+            metrics.settlementForward(result);
+        }
     }
 
     /** 确定性幂等键：同一局同一玩家永远得到同一个字符串。 */

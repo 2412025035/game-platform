@@ -34,6 +34,17 @@ public final class MatchCalls {
     /** 操作名：{@code match.cancel}。 */
     public static final String OPERATION_CANCEL = PeerContracts.operationOf(MatchContract.class, METHOD_CANCEL);
 
+    /**
+     * 匹配结果通知的通道 C 事件名（跨服 {@code ddz-match} → 成员所在游戏服）。
+     *
+     * <p>载荷是 {@link MatchFoundNotice} 的二进制（{@link MatchFoundCodec}），不是 {@code 2_103}：
+     * 房号要由 {@code ddz-room} 分配，游戏服收到通知后先 {@code room.create} 再给玩家推 {@code 2_103}。
+     */
+    public static final String MATCH_FOUND_EVENT = "match.found";
+
+    /** {@code 2_103.linkMode}：链路 A（经游戏服转发；当前唯一实现的模式）。 */
+    public static final String LINK_MODE_GATEWAY = "A";
+
     private MatchCalls() {
     }
 

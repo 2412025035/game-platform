@@ -17,6 +17,7 @@ import MailsView from "./views/MailsView.vue";
 import ConfigTablesView from "./views/ConfigTablesView.vue";
 import PermitsView from "./views/PermitsView.vue";
 import WarZoneView from "./views/WarZoneView.vue";
+import CrossServerView from "./views/CrossServerView.vue";
 import RiskView from "./views/RiskView.vue";
 import AssetReleaseView from "./views/AssetReleaseView.vue";
 import CanaryDashboardView from "./views/CanaryDashboardView.vue";
@@ -44,6 +45,7 @@ const views = {
   tables: ConfigTablesView,
   permits: PermitsView,
   warzone: WarZoneView,
+  crossServer: CrossServerView,
   risk: RiskView,
   assetRelease: AssetReleaseView,
   canaryDashboard: CanaryDashboardView,
@@ -61,6 +63,7 @@ const titleKeys = {
   tables: "nav.tables",
   permits: "nav.permits",
   warzone: "nav.warzone",
+  crossServer: "nav.crossServer",
   risk: "nav.risk",
   assetRelease: "nav.assetRelease",
   canaryDashboard: "nav.canaryDashboard",
@@ -186,6 +189,7 @@ onBeforeUnmount(() => {
           <el-menu-item index="tables">{{ t("nav.tables") }}</el-menu-item>
           <el-menu-item index="permits">{{ t("nav.permits") }}</el-menu-item>
           <el-menu-item index="warzone">{{ t("nav.warzone") }}</el-menu-item>
+          <el-menu-item index="crossServer">{{ t("nav.crossServer") }}</el-menu-item>
           <el-menu-item index="risk">{{ t("nav.risk") }}</el-menu-item>
           <el-menu-item index="assetRelease">{{ t("nav.assetRelease") }}</el-menu-item>
           <el-menu-item index="canaryDashboard">{{ t("nav.canaryDashboard") }}</el-menu-item>

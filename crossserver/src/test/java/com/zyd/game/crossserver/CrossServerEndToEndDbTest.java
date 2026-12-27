@@ -161,7 +161,7 @@ public class CrossServerEndToEndDbTest {
                            WarZoneQueryClient warZoneQuery, List<LoadedUnit> loaded) {
         CrossServerHostConfig config = new CrossServerHostConfig(nodeId, CrossNodeRole.PRIMARY, Set.of("default"),
                 Set.of(purpose), port, "127.0.0.1", "127.0.0.1", controlPort, 5_000L, 60_000L, 5_000L, 2_000L,
-                Map.of(), null, Path.of("e2e.properties"));
+                Map.of(), null, null, null, 0, "127.0.0.1", Path.of("e2e.properties"));
         CrossServerHost host = new CrossServerHost(config, List.of(new TestModule(purpose, loaded)),
                 new PeerControlPort(control, query, warZoneQuery), GameServerGateway.noop(), new SilentLogSink(),
                 new PrintStream(new ByteArrayOutputStream()));

@@ -1,4 +1,4 @@
-package com.zyd.game.crossserver.ticket;
+package com.zyd.game.rpc.ticket;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;

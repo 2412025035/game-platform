@@ -1,11 +1,15 @@
 package com.zyd.game.redis;
 
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import redis.clients.jedis.Jedis;
 import redis.clients.jedis.JedisPool;
+import redis.clients.jedis.params.ScanParams;
+import redis.clients.jedis.resps.ScanResult;
 
 /**
  * {@link RedisNode} 的 Jedis 实现：<b>一个节点 = 一个单实例连接池</b>。
@@ -158,6 +162,39 @@ final class JedisRedisNode implements RedisNode {
     }
 
     @Override
+    public List<String> scanKeys(String pattern, int limit) {
+        if (pattern == null || pattern.isBlank()) {
+            throw new IllegalArgumentException("<JedisRedisNode> scanKeys 需要非空 pattern");
+        }
+        if (limit <= 0) {
+            return List.of();
+        }
+        ScanParams params = new ScanParams().match(pattern).count(Math.max(100, Math.min(limit, 1_000)));
+        Set<String> keys = new LinkedHashSet<>();
+        String cursor = ScanParams.SCAN_POINTER_START;
+        try (Jedis jedis = borrow()) {
+            do {
+                ScanResult<String> result = jedis.scan(cursor, params);
+                for (String key : result.getResult()) {
+                    keys.add(key);
+                    if (keys.size() >= limit) {
+                        return List.copyOf(keys);
+                    }
+                }
+                cursor = result.getCursor();
+            } while (!ScanParams.SCAN_POINTER_START.equals(cursor));
+        }
+        return List.copyOf(keys);
+    }
+
+    @Override
+    public Long zcard(String key) {
+        try (Jedis jedis = borrow()) {
+            return jedis.zcard(key);
+        }
+    }
+
+    @Override
     public List<String> zrange(String key, int start, int stop) {
         try (Jedis jedis = borrow()) {
             return jedis.zrange(key, start, stop);
@@ -178,6 +215,58 @@ final class JedisRedisNode implements RedisNode {
         }
         try (Jedis jedis = borrow()) {
             return jedis.zrem(key, members);
+        }
+    }
+
+    @Override
+    public boolean zremIfAllPresent(String key, String... members) {
+        if (members == null || members.length == 0) {
+            return false;
+        }
+        // 一次脚本内「全在才删」：输家（有成员已被别的匹配器领走）一个都不删，返回 0。
+        String script = "for i=1,#ARGV do "
+                + "if redis.call('ZSCORE', KEYS[1], ARGV[i]) == false then return 0 end end; "
+                + "redis.call('ZREM', KEYS[1], unpack(ARGV)); return 1";
+        String[] params = new String[members.length + 1];
+        params[0] = key;
+        System.arraycopy(members, 0, params, 1, members.length);
+        try (Jedis jedis = borrow()) {
+            Object result = jedis.eval(script, 1, params);
+            return Long.valueOf(1L).equals(result);
+        }
+    }
+
+    @Override
+    public Long zremByPrefix(String key, String prefix) {
+        if (prefix == null || prefix.isEmpty()) {
+            return 0L;
+        }
+        String script = "local members = redis.call('ZRANGE', KEYS[1], 0, -1); "
+                + "local prefix = ARGV[1]; local n = #prefix; local removed = 0; "
+                + "for i=1,#members do "
+                + "if string.sub(members[i], 1, n) == prefix then "
+                + "removed = removed + redis.call('ZREM', KEYS[1], members[i]) end end; "
+                + "return removed";
+        try (Jedis jedis = borrow()) {
+            Object result = jedis.eval(script, 1, key, prefix);
+            return result instanceof Long value ? value : 0L;
+        }
+    }
+
+    @Override
+    public Long zaddReplacingPrefix(String key, String prefix, double score, String member, int ttlSeconds) {
+        String script = "local members = redis.call('ZRANGE', KEYS[1], 0, -1); "
+                + "local prefix = ARGV[1]; local n = #prefix; "
+                + "for i=1,#members do "
+                + "if string.sub(members[i], 1, n) == prefix then "
+                + "redis.call('ZREM', KEYS[1], members[i]) end end; "
+                + "redis.call('ZADD', KEYS[1], tonumber(ARGV[2]), ARGV[3]); "
+                + "local ttl = tonumber(ARGV[4]); "
+                + "if ttl and ttl > 0 then redis.call('EXPIRE', KEYS[1], ttl) end; return 1";
+        try (Jedis jedis = borrow()) {
+            Object result = jedis.eval(script, 1, key, prefix, Double.toString(score), member,
+                    Integer.toString(ttlSeconds));
+            return result instanceof Long value ? value : 0L;
         }
     }
 

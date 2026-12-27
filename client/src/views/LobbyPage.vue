@@ -7,7 +7,7 @@
  */
 import { computed, ref } from 'vue';
 
-import { connect, createRoom, disconnect, joinRoom, login, session } from '../state/session';
+import { cancelMatch, connect, createRoom, disconnect, joinRoom, login, session, startMatch } from '../state/session';
 
 const wsUrl = ref(`ws://${location.hostname}:9000/ws`);
 const sessionId = ref('');
@@ -45,6 +45,15 @@ async function doJoin(): Promise<void> {
 
 function doLeave(): void {
   disconnect();
+}
+
+async function doQuickMatch(): Promise<void> {
+  localError.value = '';
+  await startMatch('doudizhu', 0);
+}
+
+async function doCancelMatch(): Promise<void> {
+  await cancelMatch('doudizhu', 0);
 }
 </script>
 
@@ -89,6 +98,19 @@ function doLeave(): void {
         <button class="primary" :disabled="!session.loggedIn" @click="doJoin">加入</button>
       </div>
       <p v-if="session.roomId" class="current">当前房间：{{ session.roomId }}</p>
+    </section>
+
+    <section class="panel">
+      <h2>快速匹配</h2>
+      <div class="row">
+        <button class="primary" :disabled="!session.loggedIn || session.matching !== null" @click="doQuickMatch">
+          开始匹配
+        </button>
+        <button class="ghost" :disabled="session.matching === null" @click="doCancelMatch">取消匹配</button>
+        <span v-if="session.matching !== null" class="current">
+          {{ session.matching.status }} · 排队第 {{ session.matching.position }} 位
+        </span>
+      </div>
     </section>
 
     <p v-if="localError" class="error">{{ localError }}</p>

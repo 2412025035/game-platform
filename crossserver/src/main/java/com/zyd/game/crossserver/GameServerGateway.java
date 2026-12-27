@@ -61,6 +61,21 @@ public interface GameServerGateway {
      */
     void notify(int zoneId, String event, byte[] payload);
 
+    /**
+     * <b>通道 C（带目标用户）</b>：对端推送处理器从调用上下文取 {@code crossserver.userId} 找到会话。
+     *
+     * <p><b>为什么必须带 userId</b>：房间 {@code 2_100}/{@code 2_101} 与匹配结果都是「推给某个玩家」，
+     * 不带 userId 的实现对端拿不到收件人，只能丢弃。默认实现退化到不带用户的通道（保留给旧替身）。
+     *
+     * @param zoneId  玩家所在区服
+     * @param userId  目标玩家；{@code <= 0} 表示无特定收件人
+     * @param event   对端操作名
+     * @param payload 业务负载
+     */
+    default void notify(int zoneId, long userId, String event, byte[] payload) {
+        notify(zoneId, event, payload);
+    }
+
     /** 只发通知、不做任何回源的网关（单机联调 / 用例）。 */
     static GameServerGateway noop() {
         return new GameServerGateway() {
