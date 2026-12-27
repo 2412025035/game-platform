@@ -191,7 +191,7 @@ public class DdzRoomTicketTest {
         RoomTicketStore.Consumption again = store.consume(issued.ticket().nonce());
         assertFalse("旧票已被消费作废，需游戏服重签", again.accepted());
         assertEquals(com.zyd.game.rpc.ticket.TicketRejectReason.REPLAYED, again.rejectReason());
-        RoomEnterReply pathA = unit.enter(new RoomEnterRequest("e1", OWNER, 11, roomId, "doudizhu", 8L));
+        RoomEnterReply pathA = unit.enter(new RoomEnterRequest("e1", OWNER, 11, roomId, 8L));
         assertTrue("被拒的票据没有占座，路径 A 仍可正常进房", pathA.joined());
     }
 

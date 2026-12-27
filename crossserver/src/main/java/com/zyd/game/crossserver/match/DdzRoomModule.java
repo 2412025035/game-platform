@@ -80,7 +80,10 @@ public final class DdzRoomModule implements CrossFeatureModule {
         operations.put(RoomCalls.OPERATION_ENTER, call -> unitOf(call).handle(call.operation(), call.payload()));
         operations.put(RoomCalls.OPERATION_ENTER_BY_TICKET,
                 call -> unitOf(call).handle(call.operation(), call.payload()));
-        operations.put(RoomCalls.OPERATION_COMMAND, call -> unitOf(call).handle(call.operation(), call.payload()));
+        for (String operation : new String[] {RoomCalls.OPERATION_LEAVE, RoomCalls.OPERATION_READY,
+                RoomCalls.OPERATION_NEXT_ROUND, RoomCalls.OPERATION_GAME_COMMAND}) {
+            operations.put(operation, call -> unitOf(call).handle(call.operation(), call.payload()));
+        }
         return operations;
     }
 

@@ -75,10 +75,10 @@ public class CrossServerHostConfigTest {
     @Test
     public void matchQueueRedisIsRequiredWhenMatchPurposeEnabled() {
         Properties properties = valid();
-        properties.setProperty("purposes", "ddz-match,ddz-room");
+        properties.setProperty("purposes", "match,room");
         try {
             CrossServerHostConfig.parse(properties, Path.of("test.properties"));
-            fail("启用 ddz-match 却缺匹配队列 Redis 必须在启动期报错，不能等运行期所有入队被拒");
+            fail("启用 match 却缺匹配队列 Redis 必须在启动期报错，不能等运行期所有入队被拒");
         } catch (IllegalArgumentException expected) {
             assertTrue(expected.getMessage().contains("matchQueue.redis.host"));
             assertTrue(expected.getMessage().contains("matchQueue.redis.port"));
@@ -88,12 +88,12 @@ public class CrossServerHostConfigTest {
     @Test
     public void matchQueueRedisIsParsedWhenConfigured() {
         Properties properties = valid();
-        properties.setProperty("purposes", "ddz-match,ddz-room");
+        properties.setProperty("purposes", "match,room");
         properties.setProperty("matchQueue.redis.host", "10.0.0.21");
         properties.setProperty("matchQueue.redis.port", "6380");
         properties.setProperty("matchQueue.redis.db", "2");
         CrossServerHostConfig config = CrossServerHostConfig.parse(properties, Path.of("test.properties"));
-        assertEquals(java.util.Set.of("ddz-match", "ddz-room"), config.purposes());
+        assertEquals(java.util.Set.of("match", "room"), config.purposes());
         assertEquals("10.0.0.21", config.matchQueueRedis().host());
         assertEquals(6380, config.matchQueueRedis().port());
         assertEquals(2, config.matchQueueRedis().db());

@@ -22,6 +22,9 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 import java.util.function.LongSupplier;
@@ -49,6 +52,9 @@ import java.util.random.RandomGenerator;
 public final class RoomManager {
 
     private static final Logger LOG = System.getLogger(RoomManager.class.getName());
+
+    /** 关闭时等待全部解散任务收尾的上限（秒）。 */
+    private static final long CLOSE_TIMEOUT_SECONDS = 5L;
 
     private final RoomExecutor executor;
     private final LinksFactory linksFactory;
@@ -299,16 +305,22 @@ public final class RoomManager {
 
     /**
      * 关闭：解散全部房间，之后拒绝新操作。
+     *
+     * <p><b>有界等待解散收尾</b>：解散要给在座玩家推一次通知，而通知寻址（区服 / 会话）由调用方持有，
+     * 调用方常在 {@code close()} 返回后立刻清理；所以这里等全部解散任务完成（上限
+     * {@value #CLOSE_TIMEOUT_SECONDS} 秒），超时只告警、不阻塞关停。已在房间任务上下文里调用时
+     * 执行器内联执行，等待立即返回。
      */
     public void close() {
         closed = true;
         List<Room> snapshot = new ArrayList<>(rooms.values());
+        List<CompletableFuture<Void>> pending = new ArrayList<>(snapshot.size());
         for (Room room : snapshot) {
             try {
-                executor.execute(room.roomId(), () -> {
+                pending.add(executor.<Void>execute(room.roomId(), () -> {
                     room.dismiss("managerClose");
                     return null;
-                }).whenComplete((ignored, error) -> logIfFailed("close", room.roomId(), error));
+                }).whenComplete((ignored, error) -> logIfFailed("close", room.roomId(), error)));
             } catch (RuntimeException e) {
                 // 关服链路：执行器可能已停，房间状态随进程消失，不阻塞其它房间。
                 LOG.log(Level.WARNING, "房间关闭任务提交失败 roomId=" + room.roomId(), e);
@@ -316,6 +328,19 @@ public final class RoomManager {
         }
         rooms.clear();
         playerRoom.clear();
+        if (pending.isEmpty()) {
+            return;
+        }
+        try {
+            CompletableFuture.allOf(pending.toArray(new CompletableFuture<?>[0]))
+                    .get(CLOSE_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        } catch (TimeoutException e) {
+            LOG.log(Level.WARNING, "房间关闭任务超时 pending=" + pending.size());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (ExecutionException e) {
+            // 单个任务的失败已由它自己的 logIfFailed 记录。
+        }
     }
 
     /**

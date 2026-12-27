@@ -21,6 +21,7 @@ import com.zyd.game.misc.room.core.Room;
 import com.zyd.game.misc.room.core.TimerScheduler;
 import com.zyd.game.misc.room.runtime.RoomManager;
 import com.zyd.game.protobuf.support.Message;
+import com.zyd.game.protobuf.support.MessageBytes;
 import com.zyd.game.protobuf.support.ProtobufDescriptorPool;
 import com.zyd.game.protobuf.support.ProtobufMappingPool;
 import com.zyd.game.protobuf.support.ProtobufMessage;
@@ -167,7 +168,8 @@ public class CrossRoomThreeZoneTest {
 
         fixture.gateway.clear();
         Message bid = ProtobufMessage.create("com.zyd.game.gameserver.module.doudizhu.BidReq").putInt("score", 1);
-        fixture.unit.manager().command(roomId, ALICE, new GameCommand(ALICE, "3_0", bid)).join();
+        fixture.unit.manager().command(roomId, ALICE,
+                new GameCommand(ALICE, "3_0", MessageBytes.encode(bid))).join();
 
         // 叫分只轮到一个人：合法时推 TurnNotify，非法时回错误。两种情况都必须落在三区之内。
         assertFalse("叫分后应当有下行", fixture.gateway.notifications.isEmpty());
@@ -195,7 +197,7 @@ public class CrossRoomThreeZoneTest {
         }
 
         RoomEnterReply enter(long userId, int zoneId, String roomId) {
-            return unit.enter(new RoomEnterRequest("e:" + userId + ":" + roomId, userId, zoneId, roomId, "doudizhu"));
+            return unit.enter(new RoomEnterRequest("e:" + userId + ":" + roomId, userId, zoneId, roomId, 0L));
         }
     }
 

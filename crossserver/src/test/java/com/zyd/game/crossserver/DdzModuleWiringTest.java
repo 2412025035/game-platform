@@ -43,11 +43,11 @@ public class DdzModuleWiringTest {
 
     @Test
     public void matchAndRoomPurposesAreDistinct() {
-        assertEquals("ddz-match", MatchCalls.PURPOSE);
-        assertEquals("ddz-room", RoomCalls.PURPOSE);
+        assertEquals("match", MatchCalls.PURPOSE);
+        assertEquals("room", RoomCalls.PURPOSE);
         assertNotEquals(MatchCalls.PURPOSE, RoomCalls.PURPOSE);
-        assertEquals("ddz-match", new DdzMatchModule((MatchQueueStore) null).purpose());
-        assertEquals("ddz-room", new DdzRoomModule().purpose());
+        assertEquals("match", new DdzMatchModule((MatchQueueStore) null).purpose());
+        assertEquals("room", new DdzRoomModule().purpose());
     }
 
     @Test
@@ -68,9 +68,9 @@ public class DdzModuleWiringTest {
                 new DdzRoomModule(),
                 new OtherModule("activity_a"));
         List<CrossFeatureModule> both = CrossServerBootstrap.filterModules(
-                config(Set.of("ddz-match", "ddz-room")), discovered);
+                config(Set.of("match", "room")), discovered);
         assertEquals(2, both.size());
-        assertEquals(Set.of("ddz-match", "ddz-room"),
+        assertEquals(Set.of("match", "room"),
                 Set.of(both.get(0).purpose(), both.get(1).purpose()));
 
         List<CrossFeatureModule> other = CrossServerBootstrap.filterModules(
@@ -80,7 +80,7 @@ public class DdzModuleWiringTest {
 
     @Test
     public void hostAcceptsBothModulesWithoutPurposeConflict() {
-        CrossServerHostConfig config = config(Set.of("ddz-match", "ddz-room"));
+        CrossServerHostConfig config = config(Set.of("match", "room"));
         CrossServerHost host = new CrossServerHost(config,
                 List.of(new DdzMatchModule((MatchQueueStore) null), new DdzRoomModule()),
                 new StubControl(), GameServerGateway.noop(), (level, event, fields) -> { },

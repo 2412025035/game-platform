@@ -18,9 +18,9 @@ import com.zyd.game.risk.CommandClass;
 import com.zyd.game.risk.CommandType;
 import com.zyd.game.rpc.match.CrossResultCodes;
 import com.zyd.game.rpc.match.RoomCalls;
-import com.zyd.game.rpc.match.RoomCommandCodec;
 import com.zyd.game.rpc.match.RoomCommandReply;
-import com.zyd.game.rpc.match.RoomCommandRequest;
+import com.zyd.game.rpc.match.RoomGameCommandCodec;
+import com.zyd.game.rpc.match.RoomGameCommandRequest;
 import com.zyd.game.rpc.peer.PeerCallReply;
 import com.zyd.game.rpc.peer.PeerStatus;
 
@@ -106,7 +106,7 @@ public final class DoudizhuListeners {
     }
 
     /**
-     * 把游戏命令转发到跨服房间单元（{@code room.command}）。
+     * 把游戏命令转发到跨服房间单元（{@code room.gameCommand}；通用层不解析 {@code 3_*}，只转不透明字节）。
      *
      * @return {@code true} = 已按跨服结论回包；{@code false} = 跨服网关未启用（调用方回房间不存在）
      */
@@ -124,10 +124,11 @@ public final class DoudizhuListeners {
         int zoneId = user.getZone().getZoneId();
         long leaseEpoch = gateway.route(RoomCalls.PURPOSE, zoneId)
                 .map(CrossServerRouterGateway.Route::ownerEpoch).orElse(0L);
-        byte[] request = new RoomCommandCodec().encodeRequest(new Object[]{
-                new RoomCommandRequest("room:game:" + user.getId() + ":" + cmd + ":"
+        RoomGameCommandCodec codec = new RoomGameCommandCodec();
+        byte[] request = codec.encodeRequest(new Object[]{
+                new RoomGameCommandRequest("room:game:" + user.getId() + ":" + cmd + ":"
                         + System.nanoTime(), user.getId(), roomId, cmd, body, leaseEpoch)});
-        PeerCallReply reply = gateway.call(RoomCalls.PURPOSE, zoneId, RoomCalls.OPERATION_COMMAND, request);
+        PeerCallReply reply = gateway.call(RoomCalls.PURPOSE, zoneId, RoomCalls.OPERATION_GAME_COMMAND, request);
         if (reply.status() != PeerStatus.OK) {
             EngineLogger.defaultLog.warn("<DoudizhuListeners> 跨服游戏命令调用失败 cmd={} room={} user={} status={}",
                     cmd, roomId, user.getId(), reply.status());
@@ -136,7 +137,7 @@ public final class DoudizhuListeners {
         }
         RoomCommandReply decoded;
         try {
-            decoded = (RoomCommandReply) new RoomCommandCodec().decodeReply(reply.payload());
+            decoded = (RoomCommandReply) codec.decodeReply(reply.payload());
         } catch (RuntimeException e) {
             send(cmd, response(respMessage, RoomResultConst.ROOM_BUSY, "命令执行失败"), session);
             return true;
@@ -172,7 +173,10 @@ public final class DoudizhuListeners {
             return;
         }
         try {
-            manager.command(roomId, user.getId(), new GameCommand(user.getId(), cmd, requestMsg))
+            // 负载是不透明的 protobuf 字节，由插件（DoudizhuHandler）按描述符解析；
+            // 无描述符的消息（测试替身）不可序列化时按空负载投递。
+            byte[] payload = MessageBytes.tryEncode(requestMsg).orElseGet(() -> new byte[0]);
+            manager.command(roomId, user.getId(), new GameCommand(user.getId(), cmd, payload))
                     .whenComplete((ignored, error) -> onSession(cmd, session, () -> {
                         if (error != null) {
                             Throwable cause = error instanceof CompletionException && error.getCause() != null

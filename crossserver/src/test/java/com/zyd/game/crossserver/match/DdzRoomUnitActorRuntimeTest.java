@@ -49,7 +49,7 @@ public class DdzRoomUnitActorRuntimeTest {
 
     private static byte[] enterRequest(String requestId, long userId, int zoneId, String roomId) {
         return new RoomEnterCodec().encodeRequest(new Object[] {
-                new RoomEnterRequest(requestId, userId, zoneId, roomId, "doudizhu")});
+                new RoomEnterRequest(requestId, userId, zoneId, roomId, 0L)});
     }
 
     private static RoomEnterReply enter(byte[] payload) {

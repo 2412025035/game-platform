@@ -1,6 +1,7 @@
 # 通用房间框架改造方案（去斗地主化 / RoomType 驱动 / 语义化 RPC）
 
-状态：**📝 规划（2026-12-27，只做规划未改代码）**。
+状态：**🚧 施工中（2026-12-27 暂停）**：P1–P3 已完成，P4 部分完成（契约与调用链已闭环，跨服单元通用化未做），P5、P6 未开始。
+逐阶段状态与恢复施工入口见 **§6.1 施工进度标记**。
 上游文档：`docs/plans/todo/room-framework-design-2026-12-17.md`、`docs/plans/todo/cross-server-matchmaking-plan-2026-12-21.md`。
 
 > **原则：面向干净目标架构改造，不做兼容垫片。**
@@ -422,6 +423,52 @@ games/doudizhu-room 同时提供跨服侧插件：
 | P4 跨服通用 `RoomUnit`/`MatchUnit` + 语义化 RPC | 新契约与编解码、删除 `room.command`、purpose 改中性、`RoomUnit` 支持插件注册；斗地主插件注册 | `crossserver` 单元+真 Redis 压测/混沌通过；`server-rpc` codec 往返；mainserver 语义调用通过 |
 | P5 斗地主插件归位 + 模块合并 | `DoudizhuPlugin`/`DoudizhuHandler`/`DdzRound` 与纯规则并入 `games/doudizhu-room`；`DoudizhuCommandService`；删除 `dispatch`；删 `games/doudizhu` 模块与 mainserver 未用依赖 | 斗地主全链路（建房/进房/叫分/出牌/结算/重连/跨服）用例绿；插件注册测试证明 `RoomUnit` 不含斗地主类型 |
 | P6 文档、报告与清理 | 更新 README/规划/部署配置/迁移说明；删除废弃代码与测试替身；避免遗留双实现 | `rg` 无旧符号/旧 purpose/旧 RPC 引用；全量回归通过 |
+
+### 6.1 施工进度标记（2026-12-27 暂停点）
+
+> 暂停原因：按用户要求先停下以节省 token，**不是缩小范围**。暂停时 P4 已动过的契约改动已收口到可编译、相关测试通过；
+> **剩余项仍按本方案完整实施，不按最小改动执行。恢复施工从「P4 未完成」第一条开始。**
+
+| 阶段 | 状态 | 备注 |
+|---|---|---|
+| P1 常量化 + FQN 清理 | ✅ 已完成 | `CrossResultCodes` / `DoudizhuCommands` 覆盖；目标模块方法体全限定名清零；`protobuf-support.MessageBytes` + 单测 |
+| P2 `RoomExecutor` future 化 + 线程模型 | ✅ 已完成 | 三个执行器（`Direct` / `RoomActor` / `Shard`）；`createRoom` 并发安全；删 `RoomHost`；`RpcServer` 虚拟线程执行器；`RpcChannel.callAsync` + `BlockingGuard`；巡检 / 路由刷新 / 房间计时器等待移出平台线程。**未做**：并发阻塞冒烟 + JFR 载体钉住检查 |
+| P3 通用房间去斗地主化 + 匹配拆模块 | ✅ 已完成 | 匹配流程迁 `mainserver.module.match`（新增 `MatchExtension`、`MatchCommandListeners`）；删默认房型回落；`extension.yaml` 增 `MatchExtension`（id=13，位于 Room 与 Peer 之间） |
+| P4 跨服通用 `RoomUnit`/`MatchUnit` + 语义化 RPC | 🟡 部分完成 | 见下「已完成 / 未完成」 |
+| P5 斗地主插件归位 + 模块合并 | ⬜ 未开始 | |
+| P6 文档、报告与清理 | ⬜ 未开始 | |
+
+**P4 已完成**
+
+- 语义化房间契约与编解码：`RoomContract` = `create / enter / enterByTicket / leave / ready / nextRound / gameCommand`；
+  新增 `RoomLeave* / RoomReady* / RoomNextRound* / RoomGameCommand*`（请求 + codec，应答共用 `RoomReplyWire`）；
+  `room.command`（`RoomCommandRequest/Codec`、`OPERATION_COMMAND`）已删除。
+- `RoomEnterRequest` 删除 `roomType`（房间自身持有房型），`RoomEnterCodec` 请求版本升到 3。
+- purpose 中性化：`RoomCalls.PURPOSE = "room"`、`MatchCalls.PURPOSE = "match"`；`crossserver.properties` 模板与相关测试已同步。
+- `GameCommand.payload` 改为不透明 protobuf 字节：跨服房间单元不再解析游戏命令，由 `DoudizhuHandler` 按描述符解析；
+  游戏服本地路径经 `MessageBytes` 编码。
+- 调用方切换：`RoomCommandListeners` 的 `2_2/2_3/2_4` 改调 `room.leave/ready/nextRound`；`DoudizhuListeners` 改调 `room.gameCommand`。
+- 插件 SPI 已定义：`misc.room.plugin.GamePlugin / GamePlugins`、`games/doudizhu-room` 的 `DoudizhuPlugin` 与 `META-INF/services` 注册文件。
+
+**P4 未完成（恢复施工入口）**
+
+- 插件 SPI 接线：`DdzRoomUnit.onLoad()` 与 `DoudizhuExtension` 仍直接注册斗地主 `RoomType` / `GameHandler`，尚未改用 `GamePlugins` 装配。
+- 跨服单元通用化与改名：`DdzRoomUnit / DdzRoomModule / DdzMatchUnit / DdzMatchModule` 仍是旧类名且直接 import `DoudizhuHandler`，
+  未拆成 `crossserver.room.RoomUnit / RoomModule`（§2.1.5、§2.1.7）。
+- 语义请求 `room.leave / ready / nextRound` 按 §2.1.3 契约不带 `leaseEpoch`；原「准备命令带旧代次」的用例断言已改由 `room.gameCommand` 表达。
+- 文档、注释与指标标签里的 `ddz-room`、`ddz-match`、`room.command` 字样尚未清理（`crossserver/README.md`、若干 Javadoc、`CrossServerMetricsTest`）→ 归 P6。
+- 真 Redis 压测 / 混沌用例（`CrossServerNodeChaosTest`、`CrossMatchLoadTest`）本轮未运行。
+
+**P2 补充修复（暂停前发现并修复）**
+
+- `RoomManager.close()` 改为有界等待（上限 5 秒）全部解散任务收尾。此前「投递后不等待」，`onFenced()` 随即清空 `zoneOfUser`，
+  异步执行的解散查不到区服，解散通知 `2_102` 发不出去（由 `CrossRoomThreeZoneTest.fencedInstanceRejectsAndStopsPushing` 暴露）。
+
+**本轮回归范围**：`protobuf-support / misc / server-rpc / rpc-core / games/doudizhu-room / mainserver / crossserver` 编译通过；
+房间相关 32 个测试类通过（含 `CrossRoomThreeZoneTest`、`CrossMatchRoomFlowTest`、`DdzRoomUnitTest`、`DoudizhuRoomIntegrationTest`、
+`RoomExtensionsCodecTest`、`CommandClassificationCoverageTest`）。未跑全量回归（P6）。
+
+**部署提醒（已生效的不兼容变更）**：purpose 名、房间 RPC 操作集、`room.enter` 请求版本均已变化，游戏服与跨服必须同版本上线。
 
 **关键用例/守卫**
 - `RoomUnit` 用一个假插件（测试房型 `room-test`、座位 2）完成 `create/enter/leave/ready/gameCommand/enterByTicket`，

@@ -10,6 +10,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.random.RandomGenerator;
+import java.util.function.Supplier;
 
 import com.zyd.game.base.util.LogLevel;
 import com.zyd.game.base.util.LogSink;
@@ -23,7 +24,6 @@ import com.zyd.game.gameserver.module.doudizhu.DoudizhuHandler;
 import com.zyd.game.misc.room.core.GameCommand;
 import com.zyd.game.misc.room.core.JoinResult;
 import com.zyd.game.misc.room.core.Room;
-import com.zyd.game.misc.room.core.RoomCommands;
 import com.zyd.game.misc.room.core.RoomMetrics;
 import com.zyd.game.misc.room.core.RoomType;
 import com.zyd.game.misc.room.core.TimerScheduler;
@@ -31,20 +31,23 @@ import com.zyd.game.misc.room.runtime.LinksFactory;
 import com.zyd.game.misc.room.runtime.RoomExecutor;
 import com.zyd.game.misc.room.runtime.RoomManager;
 import com.zyd.game.misc.room.runtime.SettlementPort;
-import com.zyd.game.protobuf.support.Message;
-import com.zyd.game.protobuf.support.ProtobufMappingPool;
-import com.zyd.game.protobuf.support.ProtobufMessage;
 import com.zyd.game.rpc.match.CrossResultCodes;
 import com.zyd.game.rpc.match.RoomCalls;
-import com.zyd.game.rpc.match.RoomCommandCodec;
 import com.zyd.game.rpc.match.RoomCommandReply;
-import com.zyd.game.rpc.match.RoomCommandRequest;
 import com.zyd.game.rpc.match.RoomCreateCodec;
 import com.zyd.game.rpc.match.RoomCreateReply;
 import com.zyd.game.rpc.match.RoomCreateRequest;
 import com.zyd.game.rpc.match.RoomEnterCodec;
 import com.zyd.game.rpc.match.RoomEnterReply;
 import com.zyd.game.rpc.match.RoomEnterRequest;
+import com.zyd.game.rpc.match.RoomGameCommandCodec;
+import com.zyd.game.rpc.match.RoomGameCommandRequest;
+import com.zyd.game.rpc.match.RoomLeaveCodec;
+import com.zyd.game.rpc.match.RoomLeaveRequest;
+import com.zyd.game.rpc.match.RoomNextRoundCodec;
+import com.zyd.game.rpc.match.RoomNextRoundRequest;
+import com.zyd.game.rpc.match.RoomReadyCodec;
+import com.zyd.game.rpc.match.RoomReadyRequest;
 import com.zyd.game.rpc.match.RoomTicketEnterCodec;
 import com.zyd.game.rpc.match.RoomTicketEnterReply;
 import com.zyd.game.rpc.match.RoomTicketEnterRequest;
@@ -93,7 +96,10 @@ final class DdzRoomUnit implements WarZoneUnit {
     private static final RoomEnterCodec ENTER_CODEC = new RoomEnterCodec();
     private static final RoomTicketEnterCodec TICKET_ENTER_CODEC = new RoomTicketEnterCodec();
     private static final RoomCreateCodec CREATE_CODEC = new RoomCreateCodec();
-    private static final RoomCommandCodec COMMAND_CODEC = new RoomCommandCodec();
+    private static final RoomLeaveCodec LEAVE_CODEC = new RoomLeaveCodec();
+    private static final RoomReadyCodec READY_CODEC = new RoomReadyCodec();
+    private static final RoomNextRoundCodec NEXT_ROUND_CODEC = new RoomNextRoundCodec();
+    private static final RoomGameCommandCodec GAME_COMMAND_CODEC = new RoomGameCommandCodec();
 
     private static final LogSink NOOP_LOG = (level, event, fields) -> {
     };
@@ -256,69 +262,84 @@ final class DdzRoomUnit implements WarZoneUnit {
             RoomTicketEnterRequest request = (RoomTicketEnterRequest) TICKET_ENTER_CODEC.decodeRequest(payload)[0];
             return TICKET_ENTER_CODEC.encodeReply(enterByTicket(request));
         }
-        if (RoomCalls.OPERATION_COMMAND.equals(operation)) {
-            RoomCommandRequest request = (RoomCommandRequest) COMMAND_CODEC.decodeRequest(payload)[0];
-            return COMMAND_CODEC.encodeReply(command(request));
+        // 语义化操作：客户端命令字（2_2/2_3/2_4/3_*）不再透传给跨服，每个操作各自编解码。
+        if (RoomCalls.OPERATION_LEAVE.equals(operation)) {
+            RoomLeaveRequest request = (RoomLeaveRequest) LEAVE_CODEC.decodeRequest(payload)[0];
+            return LEAVE_CODEC.encodeReply(roomAction(request.roomId(), request.userId(),
+                    () -> manager.leave(request.roomId(), request.userId()), CrossResultCodes.NOT_IN_ROOM));
         }
-        throw new IllegalArgumentException("ddz-room 不支持操作：" + operation);
+        if (RoomCalls.OPERATION_READY.equals(operation)) {
+            RoomReadyRequest request = (RoomReadyRequest) READY_CODEC.decodeRequest(payload)[0];
+            return READY_CODEC.encodeReply(roomAction(request.roomId(), request.userId(),
+                    () -> manager.ready(request.roomId(), request.userId()), CrossResultCodes.ILLEGAL_PHASE));
+        }
+        if (RoomCalls.OPERATION_NEXT_ROUND.equals(operation)) {
+            RoomNextRoundRequest request = (RoomNextRoundRequest) NEXT_ROUND_CODEC.decodeRequest(payload)[0];
+            return NEXT_ROUND_CODEC.encodeReply(roomAction(request.roomId(), request.userId(), () -> {
+                manager.voteNextRound(request.roomId(), request.userId());
+                return CompletableFuture.completedFuture(Boolean.TRUE);
+            }, CrossResultCodes.COMMAND_FAILED));
+        }
+        if (RoomCalls.OPERATION_GAME_COMMAND.equals(operation)) {
+            RoomGameCommandRequest request = (RoomGameCommandRequest) GAME_COMMAND_CODEC.decodeRequest(payload)[0];
+            return GAME_COMMAND_CODEC.encodeReply(gameCommand(request));
+        }
+        throw new IllegalArgumentException("room 不支持操作：" + operation);
     }
 
     /**
-     * 房间内命令（{@code 2_2}/{@code 2_3}/{@code 2_4} 与游戏 {@code 3_*}）：按房号投给房间 actor。
+     * 语义化房间操作（{@code room.leave} / {@code room.ready} / {@code room.nextRound}）：按房号投给房间。
      *
      * <p>游戏规则错误仍由插件经 {@code 3_200} 推给犯错者；这里只表达「房间 / 代次 / 参数是否受理」。
      */
-    RoomCommandReply command(RoomCommandRequest request) {
-        if (fenced) {
-            return new RoomCommandReply(false, CrossResultCodes.NOT_OWNER);
-        }
-        if (ownerEpoch > 0 && request.leaseEpoch() > 0 && request.leaseEpoch() != ownerEpoch) {
-            return new RoomCommandReply(false, CrossResultCodes.NOT_OWNER);
-        }
-        if (request.userId() <= 0 || request.roomId() == null || request.roomId().isBlank()
-                || request.cmd() == null || request.cmd().isBlank()) {
-            return new RoomCommandReply(false, CrossResultCodes.INVALID_ARGUMENT);
-        }
-        String roomId = request.roomId();
-        long userId = request.userId();
-        if (manager.room(roomId) == null) {
-            return new RoomCommandReply(false, CrossResultCodes.ROOM_NOT_FOUND);
+    private RoomCommandReply roomAction(String roomId, long userId, Supplier<CompletableFuture<Boolean>> action,
+                                        String refusedCode) {
+        String rejected = rejectCode(roomId, userId);
+        if (rejected != null) {
+            return new RoomCommandReply(false, rejected);
         }
         try {
-            return switch (request.cmd()) {
-                case RoomCommands.LEAVE -> Boolean.TRUE.equals(await(manager.leave(roomId, userId)))
-                        ? new RoomCommandReply(true, CrossResultCodes.OK)
-                        : new RoomCommandReply(false, CrossResultCodes.NOT_IN_ROOM);
-                case RoomCommands.READY -> Boolean.TRUE.equals(await(manager.ready(roomId, userId)))
-                        ? new RoomCommandReply(true, CrossResultCodes.OK)
-                        : new RoomCommandReply(false, CrossResultCodes.ILLEGAL_PHASE);
-                case RoomCommands.NEXT_ROUND -> {
-                    manager.voteNextRound(roomId, userId);
-                    yield new RoomCommandReply(true, CrossResultCodes.OK);
-                }
-                default -> gameCommand(request);
-            };
+            return Boolean.TRUE.equals(await(action.get()))
+                    ? new RoomCommandReply(true, CrossResultCodes.OK)
+                    : new RoomCommandReply(false, refusedCode);
         } catch (RuntimeException e) {
             return new RoomCommandReply(false, CrossResultCodes.COMMAND_FAILED);
         }
     }
 
-    /** {@code 3_*}：按映射池把原始字节解析成请求消息，再作为 {@link GameCommand} 投给房间。 */
-    private RoomCommandReply gameCommand(RoomCommandRequest request) {
-        String msgClass = ProtobufMappingPool.instance.getMsgClsName(
-                ProtobufMappingPool.ProtobufMappingType.REQUEST, request.cmd());
-        if (msgClass == null || request.payload() == null || request.payload().length == 0) {
+    /** 语义操作公共前置校验：通过返回 {@code null}，否则返回拒绝码。 */
+    private String rejectCode(String roomId, long userId) {
+        if (fenced) {
+            return CrossResultCodes.NOT_OWNER;
+        }
+        if (userId <= 0 || roomId == null || roomId.isBlank()) {
+            return CrossResultCodes.INVALID_ARGUMENT;
+        }
+        return manager.room(roomId) == null ? CrossResultCodes.ROOM_NOT_FOUND : null;
+    }
+
+    /**
+     * 游戏内命令（{@code room.gameCommand}）：通用层不解析 {@code gameCmd} 与负载字节，
+     * 原样作为 {@link GameCommand} 投给房间，由游戏插件按协议描述符自己解析。
+     */
+    private RoomCommandReply gameCommand(RoomGameCommandRequest request) {
+        if (ownerEpoch > 0 && request.leaseEpoch() > 0 && request.leaseEpoch() != ownerEpoch) {
+            return new RoomCommandReply(false, CrossResultCodes.NOT_OWNER);
+        }
+        if (request.gameCmd() == null || request.gameCmd().isBlank()) {
             return new RoomCommandReply(false, CrossResultCodes.INVALID_ARGUMENT);
         }
-        Message message;
+        String rejected = rejectCode(request.roomId(), request.userId());
+        if (rejected != null) {
+            return new RoomCommandReply(false, rejected);
+        }
         try {
-            message = ProtobufMessage.create(msgClass, request.payload());
+            await(manager.command(request.roomId(), request.userId(),
+                    new GameCommand(request.userId(), request.gameCmd(), request.payload())));
+            return new RoomCommandReply(true, CrossResultCodes.OK);
         } catch (RuntimeException e) {
-            return new RoomCommandReply(false, CrossResultCodes.INVALID_ARGUMENT);
+            return new RoomCommandReply(false, CrossResultCodes.COMMAND_FAILED);
         }
-        await(manager.command(request.roomId(), request.userId(),
-                new GameCommand(request.userId(), request.cmd(), message)));
-        return new RoomCommandReply(true, CrossResultCodes.OK);
     }
 
     /**

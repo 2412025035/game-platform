@@ -421,7 +421,7 @@ public class CrossServerNodeChaosTest {
 
     private static byte[] enterPayload(String roomId, long userId, int zoneId, long leaseEpoch) {
         return new RoomEnterCodec().encodeRequest(new Object[] {
-                new RoomEnterRequest("chaos-enter:" + userId, userId, zoneId, roomId, "doudizhu", leaseEpoch)});
+                new RoomEnterRequest("chaos-enter:" + userId, userId, zoneId, roomId, leaseEpoch)});
     }
 
     private String createRoom(CrossServerClient client, ChaosEnv env, String matchId, long ownerUserId) {

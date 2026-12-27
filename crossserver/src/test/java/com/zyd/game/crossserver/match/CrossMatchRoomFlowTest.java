@@ -29,9 +29,11 @@ import com.zyd.game.rpc.match.MatchCalls;
 import com.zyd.game.rpc.match.MatchFoundCodec;
 import com.zyd.game.rpc.match.MatchFoundNotice;
 import com.zyd.game.rpc.match.RoomCalls;
-import com.zyd.game.rpc.match.RoomCommandCodec;
 import com.zyd.game.rpc.match.RoomCommandReply;
-import com.zyd.game.rpc.match.RoomCommandRequest;
+import com.zyd.game.rpc.match.RoomGameCommandCodec;
+import com.zyd.game.rpc.match.RoomGameCommandRequest;
+import com.zyd.game.rpc.match.RoomReadyCodec;
+import com.zyd.game.rpc.match.RoomReadyRequest;
 import com.zyd.game.rpc.match.RoomCreateCodec;
 import com.zyd.game.rpc.match.RoomCreateReply;
 import com.zyd.game.rpc.match.RoomCreateRequest;
@@ -148,10 +150,10 @@ public class CrossMatchRoomFlowTest {
         assertEquals(1, roomUnit.manager().roomCount());
         assertTrue("建房指标应可见", metrics.contains("created:doudizhu"));
 
-        // 2_3 准备（经 room.command 转发）：三人就绪后开局，指标可见。
-        RoomCommandReply r1 = command(ALICE, roomId2, "2_3", EPOCH);
-        RoomCommandReply r2 = command(BOB, roomId2, "2_3", EPOCH);
-        RoomCommandReply r3 = command(CAROL, roomId2, "2_3", EPOCH);
+        // 2_3 准备（经语义化 room.ready 转发）：三人就绪后开局，指标可见。
+        RoomCommandReply r1 = ready(ALICE, roomId2);
+        RoomCommandReply r2 = ready(BOB, roomId2);
+        RoomCommandReply r3 = ready(CAROL, roomId2);
         assertTrue(r1.resultCode(), r1.accepted());
         assertTrue(r2.resultCode(), r2.accepted());
         assertTrue(r3.resultCode(), r3.accepted());
@@ -168,10 +170,11 @@ public class CrossMatchRoomFlowTest {
         join(matchUnit, BOB, ZONE_B, 2000);
         join(matchUnit, CAROL, ZONE_C, 3000);
         String roomId = create(ALICE, ZONE_A, notices.get(0).matchId()).roomId();
-        RoomCommandReply stale = command(ALICE, roomId, "2_3", EPOCH - 1);
+        // 语义化操作里只有带代次的 room.gameCommand 能表达「旧代次路由」。
+        RoomCommandReply stale = gameCommand(ALICE, roomId, "3_2", EPOCH - 1);
         assertFalse(stale.accepted());
         assertEquals("NOT_OWNER", stale.resultCode());
-        RoomCommandReply unknown = command(ALICE, "no-such-room", "2_3", EPOCH);
+        RoomCommandReply unknown = ready(ALICE, "no-such-room");
         assertFalse(unknown.accepted());
         assertEquals("ROOM_NOT_FOUND", unknown.resultCode());
     }
@@ -227,10 +230,10 @@ public class CrossMatchRoomFlowTest {
         newOwner.onLoad();
         RoomCreateReply created = newOwner.create(new RoomCreateRequest("r-new", "m-new", "doudizhu", BOB));
         assertTrue(created.created());
-        assertTrue(newOwner.enter(new RoomEnterRequest("e-new", BOB, ZONE_B, created.roomId(), "doudizhu",
+        assertTrue(newOwner.enter(new RoomEnterRequest("e-new", BOB, ZONE_B, created.roomId(),
                 EPOCH + 1)).joined());
         RoomEnterReply oldEpochOnNew = newOwner.enter(new RoomEnterRequest("e-old", ALICE, ZONE_A,
-                created.roomId(), "doudizhu", EPOCH));
+                created.roomId(), EPOCH));
         assertFalse(oldEpochOnNew.joined());
         assertEquals("NOT_OWNER", oldEpochOnNew.resultCode());
     }
@@ -337,16 +340,25 @@ public class CrossMatchRoomFlowTest {
         @Override public void close() { }
     }
 
-    private RoomCommandReply command(long userId, String roomId, String cmd, long leaseEpoch) {
-        byte[] payload = new RoomCommandCodec().encodeRequest(new Object[] {
-                new RoomCommandRequest("cmd:" + userId + ":" + cmd, userId, roomId, cmd, new byte[0], leaseEpoch)});
-        return (RoomCommandReply) new RoomCommandCodec().decodeReply(
-                roomUnit.handle(RoomCalls.OPERATION_COMMAND, payload));
+    private RoomCommandReply ready(long userId, String roomId) {
+        RoomReadyCodec codec = new RoomReadyCodec();
+        byte[] payload = codec.encodeRequest(new Object[] {
+                new RoomReadyRequest("ready:" + userId, roomId, userId)});
+        return (RoomCommandReply) codec.decodeReply(roomUnit.handle(RoomCalls.OPERATION_READY, payload));
+    }
+
+    private RoomCommandReply gameCommand(long userId, String roomId, String gameCmd, long leaseEpoch) {
+        RoomGameCommandCodec codec = new RoomGameCommandCodec();
+        byte[] payload = codec.encodeRequest(new Object[] {
+                new RoomGameCommandRequest("cmd:" + userId + ":" + gameCmd, userId, roomId, gameCmd,
+                        new byte[0], leaseEpoch)});
+        return (RoomCommandReply) codec.decodeReply(
+                roomUnit.handle(RoomCalls.OPERATION_GAME_COMMAND, payload));
     }
 
     private RoomEnterReply enter(long userId, int zoneId, String roomId, long leaseEpoch) {
         byte[] payload = new RoomEnterCodec().encodeRequest(new Object[] {
-                new RoomEnterRequest("enter:" + userId, userId, zoneId, roomId, "doudizhu", leaseEpoch)});
+                new RoomEnterRequest("enter:" + userId, userId, zoneId, roomId, leaseEpoch)});
         return (RoomEnterReply) new RoomEnterCodec().decodeReply(
                 roomUnit.handle(RoomCalls.OPERATION_ENTER, payload));
     }
