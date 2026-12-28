@@ -69,7 +69,7 @@ boot.js
 
 ```
 client/shell/            外壳工程：登录/选服/大厅/SDK/加载器，独立构建
-games/doudizhu/client/   游戏应用工程：牌桌、规则 UI，独立构建
+games/doudizhu-room/client/ 游戏应用工程：牌桌、规则 UI，独立构建
 games/<new>/client/      后续新游戏
 ```
 

@@ -12,6 +12,7 @@ import com.zyd.game.misc.room.core.Seat;
 import com.zyd.game.misc.room.core.SettlementFact;
 import com.zyd.game.misc.room.core.SettlementOutcome;
 import com.zyd.game.misc.room.core.TimerScheduler;
+import com.zyd.game.misc.room.plugin.GamePlugin;
 
 import java.lang.System.Logger;
 import java.lang.System.Logger.Level;
@@ -145,6 +146,42 @@ public final class RoomManager {
         if (previous != null) {
             throw new IllegalStateException("游戏类型重复注册: " + handler.gameType());
         }
+    }
+
+    /**
+     * 原子校验并注册一个游戏插件：每个房型的 {@code gameType} 必须在本插件中有对应处理器，
+     * 且不与已注册项或插件内部重复。校验全部通过后才写入，失败不留下半套注册。
+     */
+    public void register(GamePlugin plugin) {
+        Objects.requireNonNull(plugin, "plugin");
+        List<RoomType> types = plugin.roomTypes();
+        List<GameHandler> handlers = plugin.gameHandlers();
+        if (types == null || handlers == null) {
+            throw new IllegalArgumentException("插件房型与处理器列表不能为 null");
+        }
+        Map<String, RoomType> newTypes = new HashMap<>();
+        for (RoomType type : types) {
+            Objects.requireNonNull(type, "roomType");
+            if (roomTypes.containsKey(type.typeId()) || newTypes.putIfAbsent(type.typeId(), type) != null) {
+                throw new IllegalStateException("房间类型重复注册: " + type.typeId());
+            }
+        }
+        Map<String, GameHandler> newHandlers = new HashMap<>();
+        for (GameHandler handler : handlers) {
+            Objects.requireNonNull(handler, "gameHandler");
+            if (gameHandlers.containsKey(handler.gameType())
+                    || newHandlers.putIfAbsent(handler.gameType(), handler) != null) {
+                throw new IllegalStateException("游戏类型重复注册: " + handler.gameType());
+            }
+        }
+        for (RoomType type : types) {
+            if (!newHandlers.containsKey(type.gameType())) {
+                throw new IllegalArgumentException("房型 " + type.typeId()
+                        + " 缺少 gameType=" + type.gameType() + " 的处理器");
+            }
+        }
+        roomTypes.putAll(newTypes);
+        gameHandlers.putAll(newHandlers);
     }
 
     /**

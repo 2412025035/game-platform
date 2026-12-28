@@ -46,14 +46,14 @@ import com.zyd.game.redis.RedisNodeSpec;
 /**
  * <b>A6-4 混沌：真实多进程下强杀跨服宿主，验证故障接管后的业务语义</b>。
  *
- * <h2>两个场景（真库 + 真控制面看门狗 + 真 Redis + 真 {@code ddz-room}/{@code ddz-match} 模块）</h2>
+ * <h2>两个场景（真库 + 真控制面看门狗 + 真 Redis + 真 {@code room}/{@code match} 模块）</h2>
  * <ol>
- *   <li><b>房间承载节点被强杀</b>：主节点（PRIMARY）承载 {@code ddz-room} 两组，备机（STANDBY）待命。
+ *   <li><b>房间承载节点被强杀</b>：主节点（PRIMARY）承载 {@code room} 两组，备机（STANDBY）待命。
  *       先在其上建房、进 3 人；{@code destroyForcibly()} 强杀主进程后，控制面看门狗在租约过期 + 宽限期后
  *       把组判给备机（代次 +1）。断言：老房间按「内存态不跨重启」丢弃 —— 备机上进老房回
  *       {@code ROOM_NOT_FOUND}；旧代次路由回 {@code NOT_OWNER}；新代次可以正常建房 / 进房；
  *       崩溃窗口里直连死节点的调用明确失败。</li>
- *   <li><b>匹配节点被强杀</b>：{@code ddz-match} 主节点排队 2 人（队列在 Redis）；强杀主进程后，
+ *   <li><b>匹配节点被强杀</b>：{@code match} 主节点排队 2 人（队列在 Redis）；强杀主进程后，
  *       备机接管同组。断言：队列在节点死后仍在 Redis；第三人加入备机即凑齐（{@code position=0}）、
  *       队列清空 —— 匹配进度不随节点丢失。</li>
  * </ol>

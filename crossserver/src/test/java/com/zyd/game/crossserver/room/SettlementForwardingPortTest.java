@@ -1,4 +1,4 @@
-package com.zyd.game.crossserver.match;
+package com.zyd.game.crossserver.room;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotEquals;

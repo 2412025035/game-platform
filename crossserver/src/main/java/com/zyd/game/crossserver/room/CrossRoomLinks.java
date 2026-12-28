@@ -1,6 +1,5 @@
-package com.zyd.game.crossserver.match;
+package com.zyd.game.crossserver.room;
 
-import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -14,6 +13,7 @@ import com.zyd.game.misc.room.core.Seat;
 import com.zyd.game.misc.room.core.SeatState;
 import com.zyd.game.misc.room.core.SettlementOutcome;
 import com.zyd.game.protobuf.support.Message;
+import com.zyd.game.protobuf.support.MessageBytes;
 import com.zyd.game.protobuf.support.ProtobufMappingPool;
 import com.zyd.game.protobuf.support.ProtobufMappingPool.ProtobufMappingType;
 import com.zyd.game.protobuf.support.ProtobufMessage;
@@ -42,7 +42,7 @@ final class CrossRoomLinks implements RoomLinks {
 
     private final GameServerGateway gateway;
 
-    /** userId → 所在区服；由 {@link DdzRoomUnit} 在入房时维护。 */
+    /** userId → 所在区服；由 {@link RoomUnit} 在入房时维护。 */
     private final Map<Long, Integer> zoneOfUser;
 
     CrossRoomLinks(GameServerGateway gateway, Map<Long, Integer> zoneOfUser) {
@@ -57,7 +57,7 @@ final class CrossRoomLinks implements RoomLinks {
         if (zoneId == null || !(msg instanceof Message inner)) {
             return;
         }
-        byte[] payload = encode(inner);
+        byte[] payload = MessageBytes.encode(inner);
         gateway.notify(zoneId, userId, EVENT_ROOM_GAME + ":" + cmd, payload);
     }
 
@@ -120,7 +120,7 @@ final class CrossRoomLinks implements RoomLinks {
             // 没记下区服就无从寻址：宁可丢一条推送，也不要投到错的区服。
             return;
         }
-        gateway.notify(zoneId, userId, event, encode(payload));
+        gateway.notify(zoneId, userId, event, MessageBytes.encode(payload));
     }
 
     /** 全量状态投影：房间元信息 + 座位表 + 该观察者的游戏视图（字段与游戏服本地实现一致）。 */
@@ -155,12 +155,5 @@ final class CrossRoomLinks implements RoomLinks {
             throw new IllegalStateException("cmd 没有对应的下行消息定义: " + cmd);
         }
         return ProtobufMessage.create(msgClsName);
-    }
-
-    /** {@link Message} 没有单次 encode：按声明长度写出到内存流。 */
-    private static byte[] encode(Message message) {
-        ByteArrayOutputStream buffer = new ByteArrayOutputStream(message.getSerializedSize());
-        message.writeTo(buffer);
-        return buffer.toByteArray();
     }
 }

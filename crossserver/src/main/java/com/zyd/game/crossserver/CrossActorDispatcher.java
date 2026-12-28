@@ -2,6 +2,7 @@ package com.zyd.game.crossserver;
 
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 
 import com.zyd.game.actor.ActorKey;
@@ -29,6 +30,9 @@ public final class CrossActorDispatcher extends ActorTypeEntry {
 
     /** 固定 actorType：新增活动不再新增类型，{@code purpose} 放 variant。 */
     private static final String ACTOR_TYPE = "cross_activity";
+
+    /** 同步等待 Actor 的默认上限，禁止无界 join。 */
+    public static final long DEFAULT_CALL_TIMEOUT_MS = 10_000L;
 
     private final String purpose;
 
@@ -58,10 +62,18 @@ public final class CrossActorDispatcher extends ActorTypeEntry {
      * 需要非阻塞时改用 {@link #invokeAsync(ActorKey, Supplier)}。
      */
     public <T> T call(ActorKey key, Supplier<T> work) {
+        return call(key, work, DEFAULT_CALL_TIMEOUT_MS);
+    }
+
+    /** 带显式超时的同步等待；超时兑现为可诊断的 future 失败。 */
+    public <T> T call(ActorKey key, Supplier<T> work, long timeoutMs) {
         Objects.requireNonNull(key, "key");
         Objects.requireNonNull(work, "work");
+        if (timeoutMs <= 0) {
+            throw new IllegalArgumentException("timeoutMs 必须为正：" + timeoutMs);
+        }
         CompletableFuture<T> future = invoke(key, work);
-        return future.join();
+        return future.orTimeout(timeoutMs, TimeUnit.MILLISECONDS).join();
     }
 
     /**

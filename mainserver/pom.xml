@@ -188,20 +188,7 @@
             <artifactId>risk</artifactId>
         </dependency>
 
-        <!--
-          斗地主规则引擎（自有）：纯计算层，游戏服、GM 回放与压测共用同一套牌型 / 计分规则。
-          房间插件（module.doudizhu）直接用它，所以显式声明，不靠传递。
-        -->
-        <dependency>
-            <groupId>com.zyd.game</groupId>
-            <artifactId>doudizhu</artifactId>
-        </dependency>
-
-        <!--
-          斗地主房间插件（自有）：局面推进与 GameHandler 实现，已从 mainserver 私包拆出。
-          本服房间注册与 DoudizhuListeners 都直接用它，所以显式声明。
-          将来 crossserver 承载斗地主房间时依赖同一个 jar，保证语义只有一份。
-        -->
+        <!-- 与跨服共用同一份规则、房型和游戏处理器。 -->
         <dependency>
             <groupId>com.zyd.game</groupId>
             <artifactId>doudizhu-room</artifactId>

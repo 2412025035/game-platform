@@ -29,7 +29,7 @@ import com.zyd.game.misc.room.runtime.RoomManager;
 import com.zyd.game.gameserver.user.User;
 import com.zyd.game.misc.room.core.Room;
 import com.zyd.game.misc.room.core.RoomPhase;
-import com.zyd.game.misc.room.core.RoomType;
+import com.zyd.game.misc.room.plugin.GamePlugins;
 import com.zyd.game.misc.room.core.SettlementFact;
 import com.zyd.game.misc.room.core.TimerScheduler;
 import com.zyd.game.protobuf.support.Message;
@@ -194,9 +194,7 @@ public class DoudizhuRoomIntegrationTest {
                 fact -> settlements.add(fact),
                 roomId -> timersByRoom.computeIfAbsent(roomId, id -> new ManualTimers()),
                 System::currentTimeMillis, new Random(5));
-        manager.registerRoomType(new RoomType(DoudizhuExtension.ROOM_TYPE_ID, DoudizhuHandler.GAME_TYPE,
-                DoudizhuExtension.MAX_SEATS, DoudizhuExtension.MAX_SEATS, 0, Map.of()));
-        manager.registerGameHandler(new DoudizhuHandler(15_000L, 20_000L));
+        GamePlugins.registerAll(manager);
         RoomRuntime.install(manager);
         roomListeners = new RoomCommandListeners(server.proxy());
         ddzListeners = new DoudizhuListeners(server.proxy());
@@ -222,7 +220,7 @@ public class DoudizhuRoomIntegrationTest {
     /** 建房（房主）→ 两人加入 → 三人准备，返回已开局的房间。 */
     private Room startThreePlayerRoom() {
         server.clear();
-        roomListeners.handleCreate(RoomPushLinks.CMD_CREATE, request("roomType", DoudizhuExtension.ROOM_TYPE_ID),
+        roomListeners.handleCreate(RoomPushLinks.CMD_CREATE, request("roomType", DoudizhuPlugin.ROOM_TYPE_ID),
                 player(ALICE));
         roomId = server.of(RoomPushLinks.CMD_CREATE).get(0).message().getString("roomId");
         assertNotNull(roomId);

@@ -18,11 +18,18 @@
 > 压测报告：`docs/reports/cross-match-load-2026-12-27.md`；混沌报告：`docs/reports/cross-node-chaos-2026-12-27.md`。
 > **仍未做**：A6-3b 强制解散（管理面 + 产品语义待定）；路径 B 网关与票据签名/下发客户端；以及「三台真游戏服进程 + 真库/Redis/控制面」的多进程验收
 > （当前压测为进程内真实单元 + 真 Redis、混沌为跨服宿主真多进程 + 真库/Redis + 控制面）。
+>
+> **2026-12-28 房间改造收口（先看这里）**：`docs/plans/done/room-refactor-plan-2026-12-27.md` P1–P6 已全部完成并验收：
+> `room.command` 已删除，语义化 RPC（`room.leave/ready/nextRound/gameCommand`，请求带 `leaseEpoch`）已接线；
+> 跨服已通用化为 `crossserver.room.RoomModule/RoomUnit` 与 `crossserver.match.MatchModule/MatchUnit`（purpose `room`/`match`），
+> 插件 SPI 由 `GamePlugins` 在游戏服与跨服组合根装配，`games/doudizhu` 已并入 `games/doudizhu-room` 并删除。
+> 正文 §8/§10/§12.8 中出现的旧类名/旧 purpose/旧协议为 2026-12-26–27 历史审计快照，现行口径以上述 done 文档与源码为准；
+> 唯一剩余验收仍是三台真游戏服 + 真库/Redis/控制面的多进程联调（见 `plan-active.md` P0-1）。
 > **A6-3a 只读查询（2026-12-27）**：GM 新增 `GET /api/gm/crossserver/match/queues` 与 `.../queues/entries`（默认关闭，
 > 只发 `SCAN`/`ZCARD`/`ZRANGE`；配置 `gm.crossserver.*`；gm-web 增「跨服队列」页，详见 §12.6）。
 > **已知技术债（2026-12-27 复核；§12.8 第 1 条已随房间改造 P4 代码落地，其余仍待重构，正文为历史审计快照）**：`room.command` 原始 `cmd` 透传已替换为语义化 RPC（`room.leave/ready/nextRound/gameCommand`），
 > `RoomContract` / `RoomCalls` / `DdzRoomUnit` / `RoomCommandListeners` / `DoudizhuListeners` 按现行契约接线；
-> 唯一现行出处为 `docs/plans/todo/room-refactor-plan-2026-12-27.md` §2.1.3、§6.1（含 `leave/ready/nextRound` 补 `leaseEpoch` 的后续项）。
+> 唯一现行出处为 `docs/plans/done/room-refactor-plan-2026-12-27.md` §2.1.3、§6.1（含 `leave/ready/nextRound` 补 `leaseEpoch` 的后续项）。
 > 剩余 `DdzRoomUnit` 通用化、插件 SPI 接线、`games/doudizhu` 合并与 P6 清理由该方案 P4–P6 收尾。
 
 ## 0. 一页摘要
@@ -326,7 +333,7 @@
 |------|------------------|-----------------------------------------|--------------------------------------------------------------------------------------|
 | P0   | 接口冻结         | SPI 与 proto 评审通过；无跨层依赖       | ✅ 已落地（`games/doudizhu-room`、`room.proto` 号段、跨层依赖未破）                  |
 | P1   | 跨服匹配三服凑桌 | 3 个 zoneId 收到同一 `roomId`；取消幂等 | 🟡 代码闭环已接线（2026-12-27）：purpose 拆分 + 生产装配、`match.found` fanout、`room.create` 幂等建房、`2_103`/`2_104`、客户端匹配入口；单测/进程内三区服模拟通过，真进程三服待联调 |
-| P2   | 跨服房间一局     | 三端完成一局；切主 Fence 生效；重连恢复 | 🟡 代码闭环已接线（2026-12-27）：`room.enter` 带 `leaseEpoch` 校验、`room.enterByTicket` 票据进房、通道 C 通知带 userId 寻址、房间指标；命令已改为语义化 RPC（`room.leave/ready/nextRound/gameCommand`，见 `docs/plans/todo/room-refactor-plan-2026-12-27.md` §2.1.3；`leave/ready/nextRound` 补 `leaseEpoch` 待完成）；进程内三区服进房+准备开局/重连/切主通过，真进程闭环待联调 |
+| P2   | 跨服房间一局     | 三端完成一局；切主 Fence 生效；重连恢复 | 🟡 代码闭环已接线（2026-12-27）：`room.enter` 带 `leaseEpoch` 校验、`room.enterByTicket` 票据进房、通道 C 通知带 userId 寻址、房间指标；命令已改为语义化 RPC（`room.leave/ready/nextRound/gameCommand`，见 `docs/plans/done/room-refactor-plan-2026-12-27.md` §2.1.3；`leave/ready/nextRound` 补 `leaseEpoch` 待完成）；进程内三区服进房+准备开局/重连/切主通过，真进程闭环待联调 |
 | P3   | 结算幂等         | 重投 5 次只落账一次                     | ✅ 代码与用例齐；跨服侧注入随 `DdzRoomUnit` 尚未生产接线                             |
 | P4   | 票据防重放       | 一次消费成功、二次拒绝                  | ✅ 服务端闭环（2026-12-27 A5-L）：ticket 迁 `server-rpc`（`com.zyd.game.rpc.ticket`），游戏服匹配成功后 `MatchFlowService` 签发票据（不下发客户端，`linkMode` 仍 A）；跨服新增 `room.enterByTicket`（`GETDEL` 一次性消费 + 代次校验 + `TICKET_*`/`NOT_OWNER`/`ROOM_NOT_FOUND`）；`DdzRoomTicketTest` / `RoomTicketStoreTest` / `MatchFlowServiceTest` / `CrossMatchRoomFlowTest` 覆盖命中/重放/过期/旧代次/失败兜底 |
 | P5   | 压测 + 混沌      | 1000 人并发匹配；节点故障后租约接管     | ✅ 部分（2026-12-27 A6-1/2/4 + A6-3a）：Lua 原子队列 + 按组隔离、跨服指标（日志 + Micrometer + 可选 `/metrics`）、`CrossMatchLoadTest`（1000 人单/双 matcher）、`CrossServerNodeChaosTest`（杀房间/匹配主节点租约接管）、两份报告；GM 只读队列查询（`/api/gm/crossserver/match/queues*` + gm-web 页面）；**A6-3b 强制解散未做** |
@@ -414,7 +421,7 @@
 - `RoomEnterRequest` 增 `leaseEpoch`（编解码请求版本 2，旧版本明确拒绝）；`DdzRoomUnit.enter` 代次不一致回 `NOT_OWNER`。
 - 新增 `room.command`（`RoomCommandRequest/Reply/Codec`）：转发 `2_2/2_3/2_4/3_*`；`mainserver` 的 `RoomCommandListeners`
   与 `DoudizhuListeners` 在本地无房时自动走它，`room.enter` 从网关路由取 `leaseEpoch` 并在 `NOT_OWNER` 时提示稍后重试。
-  > **2026-12-28 复核修正**：本段是 A4 当时的过渡接线历史记录。语义化 RPC 已在 `docs/plans/todo/room-refactor-plan-2026-12-27.md` P4 落地
+  > **2026-12-28 复核修正**：本段是 A4 当时的过渡接线历史记录。语义化 RPC 已在 `docs/plans/done/room-refactor-plan-2026-12-27.md` P4 落地
   > （`room.command` / `RoomCommandRequest` 已删，`RoomCalls` 提供 `room.leave / room.ready / room.nextRound / room.gameCommand`），
   > 原始 `cmd` 不再透传给跨服；「客户端直连跨服」的路径 B 若启用需另设计网关协议，不复用 `room.command`。
 - 修复通道 C 寻址：`GameServerGateway.notify(zoneId, userId, event, payload)` 把 `crossserver.userId` 放进上下文，
@@ -667,13 +674,13 @@
 
 ### 12.8 文档复核与已知技术债（2026-12-27 复核）
 
-> **完整改造方案已单独成文**：`docs/plans/todo/room-refactor-plan-2026-12-27.md`（通用房间去斗地主化 / `RoomType` 驱动 /
+> **完整改造方案已单独成文**：`docs/plans/done/room-refactor-plan-2026-12-27.md`（通用房间去斗地主化 / `RoomType` 驱动 /
 > 语义化 RPC / `RoomExecutor` future 化 / 匹配拆模块 / 斗地主插件归位 / FQN 与常量清理，明确不做兼容垫片）。
 > 本段保留简短口径记录，实施细节以该方案为准。
 
 > 本段是「先修正文档、代码重构后做」的口径记录：以下条目只改文档，未改对应实现（常量抽取与 Actor 测试改造除外）。
 
-1. ~~**`room.command` 原始 cmd 透传（待重构）**~~ **✅ 已由 `docs/plans/todo/room-refactor-plan-2026-12-27.md` P4 完成（2026-12-27）**
+1. ~~**`room.command` 原始 cmd 透传（待重构）**~~ **✅ 已由 `docs/plans/done/room-refactor-plan-2026-12-27.md` P4 完成（2026-12-27）**
    - 历史现状：`mainserver` 的 `RoomCommandListeners` / `DoudizhuListeners` 收到 `2_2/2_3/2_4/3_*` 后，在本地无房时
      把客户端 `cmd` 字符串原样放进 `RoomCommandRequest` 转发；跨服 `DdzRoomUnit.command` 再按 `"2_2"/"2_3"/"2_4"`
      字符串 `switch` 分派。

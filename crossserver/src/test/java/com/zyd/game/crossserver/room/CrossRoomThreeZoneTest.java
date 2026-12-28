@@ -1,4 +1,4 @@
-package com.zyd.game.crossserver.match;
+package com.zyd.game.crossserver.room;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -41,7 +41,7 @@ import com.zyd.game.rpc.match.RoomEnterRequest;
  *
  * <h2>为什么不起真进程</h2>
  * 「三台游戏服 + 一台跨服」的真进程装配要数据库、Redis 与多进程编排（见默认跳过的
- * {@code TwoProcessCrossServerTest}）。本用例在进程内用同步执行器承载同一个 {@link DdzRoomUnit}，
+ * {@code TwoProcessCrossServerTest}）。本用例在进程内用同步执行器承载同一个 {@link RoomUnit}，
  * 验证房间承载与回源寻址；真进程只额外验证网络与租约。
  *
  * <h2>为什么要装映射表与描述符集</h2>
@@ -80,7 +80,7 @@ public class CrossRoomThreeZoneTest {
     @Test
     public void threeZonesShareOneRoomAndSeatOrderIsStable() {
         Fixture fixture = new Fixture();
-        String roomId = fixture.unit.createRoom(ALICE);
+        String roomId = RoomTestFixtures.createRoom(fixture.unit, ALICE);
 
         RoomEnterReply alice = fixture.enter(ALICE, ZONE_ALICE, roomId);
         RoomEnterReply bob = fixture.enter(BOB, ZONE_BOB, roomId);
@@ -97,7 +97,7 @@ public class CrossRoomThreeZoneTest {
     @Test
     public void everyPushGoesOnlyToTheOwningZone() {
         Fixture fixture = new Fixture();
-        String roomId = fixture.unit.createRoom(ALICE);
+        String roomId = RoomTestFixtures.createRoom(fixture.unit, ALICE);
         fixture.enter(ALICE, ZONE_ALICE, roomId);
         fixture.enter(BOB, ZONE_BOB, roomId);
         fixture.enter(CAROL, ZONE_CAROL, roomId);
@@ -117,7 +117,7 @@ public class CrossRoomThreeZoneTest {
     @Test
     public void reconnectDuringPlayRestoresSameSeat() {
         Fixture fixture = new Fixture();
-        String roomId = fixture.unit.createRoom(ALICE);
+        String roomId = RoomTestFixtures.createRoom(fixture.unit, ALICE);
         fixture.enter(ALICE, ZONE_ALICE, roomId);
         fixture.enter(BOB, ZONE_BOB, roomId);
         fixture.enter(CAROL, ZONE_CAROL, roomId);
@@ -138,7 +138,7 @@ public class CrossRoomThreeZoneTest {
     @Test
     public void fencedInstanceRejectsAndStopsPushing() {
         Fixture fixture = new Fixture();
-        String roomId = fixture.unit.createRoom(ALICE);
+        String roomId = RoomTestFixtures.createRoom(fixture.unit, ALICE);
         fixture.enter(ALICE, ZONE_ALICE, roomId);
 
         fixture.gateway.clear();
@@ -158,7 +158,7 @@ public class CrossRoomThreeZoneTest {
     @Test
     public void gameTrafficStaysInsideTheThreeZones() {
         Fixture fixture = new Fixture();
-        String roomId = fixture.unit.createRoom(ALICE);
+        String roomId = RoomTestFixtures.createRoom(fixture.unit, ALICE);
         fixture.enter(ALICE, ZONE_ALICE, roomId);
         fixture.enter(BOB, ZONE_BOB, roomId);
         fixture.enter(CAROL, ZONE_CAROL, roomId);
@@ -184,12 +184,12 @@ public class CrossRoomThreeZoneTest {
     /** 一个用例的完整装配：同步执行器 + 手动计时器 + 记录型网关。 */
     private static final class Fixture {
         final RecordingGateway gateway = new RecordingGateway();
-        final DdzRoomUnit unit;
+        final RoomUnit unit;
 
         Fixture() {
-            DdzRoomUnit[] holder = new DdzRoomUnit[1];
+            RoomUnit[] holder = new RoomUnit[1];
             // 出口要拿单元的区服映射，而映射属于单元：构造后再回填持有者（lambda 只在建房后才跑）。
-            unit = new DdzRoomUnit(TestActorExecutors.actorBacked(),
+            unit = RoomTestFixtures.unit(TestActorExecutors.actorBacked(),
                     (roomId, type) -> new CrossRoomLinks(gateway, holder[0].zoneOfUser()),
                     fact -> { }, ownerId -> new ManualTimers(), new Random(7));
             holder[0] = unit;

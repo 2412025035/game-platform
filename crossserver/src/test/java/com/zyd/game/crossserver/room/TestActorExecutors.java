@@ -1,4 +1,4 @@
-package com.zyd.game.crossserver.match;
+package com.zyd.game.crossserver.room;
 
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Supplier;

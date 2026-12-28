@@ -14,7 +14,7 @@
     <packaging>jar</packaging>
 
     <name>doudizhu-room</name>
-    <description>斗地主房间插件层（局面推进 + GameHandler）：游戏服与跨服房间共用同一份插件实现。</description>
+    <description>斗地主房间插件：游戏服与跨服共用纯规则、局面推进与 GameHandler。</description>
 
     <!--
       ## 为什么从 mainserver 拆出来（2026-12-22，跨服匹配规划 P0 决策）
@@ -31,7 +31,7 @@
 
       ## 依赖
 
-      - doudizhu：纯规则层（牌型 / 压牌 / 计分）；
+      - com.zyd.game.doudizhu：本模块内的纯规则包（牌型 / 压牌 / 计分）；
       - misc.room.core：GameHandler / GameContext / RoomResultConst 等房间 SPI；
       - protobuf-support：DdzView 等协议消息的编解码。
 
@@ -56,10 +56,6 @@
     </build>
 
     <dependencies>
-        <dependency>
-            <groupId>com.zyd.game</groupId>
-            <artifactId>doudizhu</artifactId>
-        </dependency>
         <dependency>
             <groupId>com.zyd.game</groupId>
             <artifactId>misc</artifactId>

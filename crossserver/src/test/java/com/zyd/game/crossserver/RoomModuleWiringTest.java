@@ -17,8 +17,8 @@ import java.util.Set;
 
 import org.junit.Test;
 
-import com.zyd.game.crossserver.match.DdzMatchModule;
-import com.zyd.game.crossserver.match.DdzRoomModule;
+import com.zyd.game.crossserver.match.MatchModule;
+import com.zyd.game.crossserver.room.RoomModule;
 import com.zyd.game.misc.match.MatchQueueStore;
 import com.zyd.game.misc.warzone.placement.CrossNodeInfo;
 import com.zyd.game.misc.warzone.placement.CrossNodeRole;
@@ -32,7 +32,7 @@ import com.zyd.game.rpc.match.RoomCalls;
  * A2 装配守卫：两个跨服玩法模块 purpose 分开、能经 {@code ServiceLoader} 发现、
  * 宿主能同时装载而不报 purpose 冲突。
  */
-public class DdzModuleWiringTest {
+public class RoomModuleWiringTest {
 
     private static CrossServerHostConfig config(Set<String> purposes) {
         return new CrossServerHostConfig("cross-1", CrossNodeRole.PRIMARY, Set.of("default"), purposes, 0,
@@ -46,8 +46,8 @@ public class DdzModuleWiringTest {
         assertEquals("match", MatchCalls.PURPOSE);
         assertEquals("room", RoomCalls.PURPOSE);
         assertNotEquals(MatchCalls.PURPOSE, RoomCalls.PURPOSE);
-        assertEquals("match", new DdzMatchModule((MatchQueueStore) null).purpose());
-        assertEquals("room", new DdzRoomModule().purpose());
+        assertEquals("match", new MatchModule((MatchQueueStore) null).purpose());
+        assertEquals("room", new RoomModule().purpose());
     }
 
     @Test
@@ -57,15 +57,15 @@ public class DdzModuleWiringTest {
                 "com.zyd.game.crossserver.CrossFeatureModule");
         assertTrue("生产 services 文件不存在：" + services.toAbsolutePath(), Files.isRegularFile(services));
         String text = Files.readString(services, StandardCharsets.UTF_8);
-        assertTrue(text.contains("com.zyd.game.crossserver.match.DdzMatchModule"));
-        assertTrue(text.contains("com.zyd.game.crossserver.match.DdzRoomModule"));
+        assertTrue(text.contains("com.zyd.game.crossserver.match.MatchModule"));
+        assertTrue(text.contains("com.zyd.game.crossserver.room.RoomModule"));
     }
 
     @Test
     public void bootstrapFiltersDiscoveredModulesByConfiguredPurposes() {
         List<CrossFeatureModule> discovered = List.of(
-                new DdzMatchModule((MatchQueueStore) null),
-                new DdzRoomModule(),
+                new MatchModule((MatchQueueStore) null),
+                new RoomModule(),
                 new OtherModule("activity_a"));
         List<CrossFeatureModule> both = CrossServerBootstrap.filterModules(
                 config(Set.of("match", "room")), discovered);
@@ -82,7 +82,7 @@ public class DdzModuleWiringTest {
     public void hostAcceptsBothModulesWithoutPurposeConflict() {
         CrossServerHostConfig config = config(Set.of("match", "room"));
         CrossServerHost host = new CrossServerHost(config,
-                List.of(new DdzMatchModule((MatchQueueStore) null), new DdzRoomModule()),
+                List.of(new MatchModule((MatchQueueStore) null), new RoomModule()),
                 new StubControl(), GameServerGateway.noop(), (level, event, fields) -> { },
                 new PrintStream(new ByteArrayOutputStream()));
         // 构造期即校验 purpose 冲突与「配置的 purpose 必须有模块」；走到这里说明没有冲突。

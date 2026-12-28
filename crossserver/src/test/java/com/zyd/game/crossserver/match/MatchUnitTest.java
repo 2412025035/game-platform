@@ -6,6 +6,7 @@ import static org.junit.Assert.assertTrue;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 import org.junit.Test;
 
@@ -13,6 +14,7 @@ import com.zyd.game.misc.match.MatchIntent;
 import com.zyd.game.misc.match.MatchQueueStore;
 import com.zyd.game.misc.match.RedisMatchQueueStore;
 import com.zyd.game.misc.match.StoredMatchIntent;
+import com.zyd.game.misc.room.core.RoomType;
 import com.zyd.game.rpc.match.MatchCalls;
 import com.zyd.game.rpc.match.MatchFoundCodec;
 import com.zyd.game.rpc.match.MatchFoundNotice;
@@ -23,18 +25,38 @@ import com.zyd.game.rpc.match.MatchJoinReply;
 import com.zyd.game.rpc.match.MatchJoinRequest;
 
 /**
- * {@link DdzMatchUnit} 的匹配裁决：入队、凑 3 人、位置、取消幂等、无存储时拒绝。
+ * {@link MatchUnit} 的匹配裁决：入队、凑 3 人、位置、取消幂等、无存储时拒绝。
  *
  * <p>用内存队列替身（{@link InMemoryQueue}）而不起 Redis：被测的是「裁决 + 出队」，
  * 队列本身的 ZSET 语义由 {@code misc} 的 {@code RedisMatchQueueStoreTest} 覆盖。
  */
-public class DdzMatchUnitTest {
+public class MatchUnitTest {
 
     private static final String ROOM = "doudizhu";
+    private static final Map<String, RoomType> ROOM_TYPES = Map.of(ROOM,
+            new RoomType(ROOM, "test", 3, 3, 0, Map.of()));
+
+    private static MatchUnit unit(MatchQueueStore store, List<Integer> zones,
+                                  com.zyd.game.crossserver.GameServerGateway gateway) {
+        return new MatchUnit(store, ROOM_TYPES, zones, gateway, "", null, System::currentTimeMillis);
+    }
+
+    private static MatchUnit unit(MatchQueueStore store, List<Integer> zones,
+                                  com.zyd.game.crossserver.GameServerGateway gateway,
+                                  String scope, com.zyd.game.crossserver.CrossServerMetrics metrics) {
+        return new MatchUnit(store, ROOM_TYPES, zones, gateway, scope, metrics, System::currentTimeMillis);
+    }
+
+    private static MatchUnit unit(MatchQueueStore store, List<Integer> zones,
+                                  com.zyd.game.crossserver.GameServerGateway gateway, String scope,
+                                  com.zyd.game.crossserver.CrossServerMetrics metrics,
+                                  java.util.function.LongSupplier clock) {
+        return new MatchUnit(store, ROOM_TYPES, zones, gateway, scope, metrics, clock);
+    }
 
     private final InMemoryQueue queue = new InMemoryQueue();
 
-    private final DdzMatchUnit unit = new DdzMatchUnit(queue, 3);
+    private final MatchUnit unit = MatchUnit.forTest(queue, ROOM_TYPES);
 
     private static MatchJoinRequest join(long userId, int rating, long at) {
         return new MatchJoinRequest("req-" + userId, userId, 1, ROOM, rating, at);
@@ -91,25 +113,48 @@ public class DdzMatchUnitTest {
 
     @Test
     public void missingStoreRejectsJoinInsteadOfPretending() {
-        DdzMatchUnit noStore = new DdzMatchUnit(null, 3);
+        MatchUnit noStore = MatchUnit.forTest(null, ROOM_TYPES);
         MatchJoinReply reply = noStore.join(join(1L, 0, 1000));
         assertFalse(reply.accepted());
-        assertEquals(DdzMatchUnit.REASON_STORE_UNAVAILABLE, reply.reason());
+        assertEquals(MatchUnit.REASON_STORE_UNAVAILABLE, reply.reason());
     }
 
     @Test
     public void missingStoreRejectsCancel() {
-        DdzMatchUnit noStore = new DdzMatchUnit(null, 3);
+        MatchUnit noStore = MatchUnit.forTest(null, ROOM_TYPES);
         MatchCancelReply reply = noStore.cancel(new MatchCancelRequest("c", 1L, ROOM, 0));
         assertFalse(reply.cancelled());
-        assertEquals(DdzMatchUnit.REASON_STORE_UNAVAILABLE, reply.reason());
+        assertEquals(MatchUnit.REASON_STORE_UNAVAILABLE, reply.reason());
     }
 
     @Test
     public void invalidUserIsRejected() {
         MatchJoinReply reply = unit.join(join(0L, 0, 1000));
         assertFalse(reply.accepted());
-        assertEquals(DdzMatchUnit.REASON_INVALID, reply.reason());
+        assertEquals(MatchUnit.REASON_INVALID, reply.reason());
+    }
+
+    @Test
+    public void unregisteredRoomTypeIsRejectedAndSeatsComeFromRegisteredRoomType() {
+        InMemoryQueue queue = new InMemoryQueue();
+        RoomType twoSeats = new RoomType("two-seat", "test", 2, 2, 0, Map.of());
+        MatchUnit dynamic = MatchUnit.forTest(queue, Map.of(ROOM, ROOM_TYPES.get(ROOM), "two-seat", twoSeats));
+
+        MatchJoinReply missing = dynamic.join(new MatchJoinRequest("missing", 1L, 1, "missing", 0, 1000));
+        assertFalse("未注册房型必须拒绝", missing.accepted());
+        assertEquals(MatchUnit.REASON_INVALID, missing.reason());
+
+        assertTrue(dynamic.join(new MatchJoinRequest("a", 10L, 1, "two-seat", 0, 1000)).accepted());
+        MatchJoinReply paired = dynamic.join(new MatchJoinRequest("b", 11L, 1, "two-seat", 0, 2000));
+        assertTrue(paired.accepted());
+        assertEquals("2 座房型第二人即开局", 0, paired.position());
+        assertEquals(0, queue.size());
+
+        dynamic.join(new MatchJoinRequest("c", 20L, 1, ROOM, 0, 3000));
+        MatchJoinReply stillWaiting = dynamic.join(new MatchJoinRequest("d", 21L, 1, ROOM, 0, 4000));
+        assertEquals("3 座房型第二人仍需等待", 2, stillWaiting.position());
+        MatchJoinReply third = dynamic.join(new MatchJoinRequest("e", 22L, 1, ROOM, 0, 5000));
+        assertEquals(0, third.position());
     }
 
     @Test
@@ -133,7 +178,7 @@ public class DdzMatchUnitTest {
     @Test
     public void completionFansOutMatchFoundToEveryMemberZone() {
         RecordingGateway gateway = new RecordingGateway();
-        DdzMatchUnit grouped = new DdzMatchUnit(queue, 3, List.of(11, 12, 13), gateway);
+        MatchUnit grouped = unit(queue, List.of(11, 12, 13), gateway);
         grouped.join(new MatchJoinRequest("r1", 100L, 11, ROOM, 0, 1000));
         grouped.join(new MatchJoinRequest("r2", 101L, 12, ROOM, 0, 2000));
         MatchJoinReply third = grouped.join(new MatchJoinRequest("r3", 102L, 13, ROOM, 0, 3000));
@@ -154,7 +199,7 @@ public class DdzMatchUnitTest {
     @Test
     public void onlyPlayersFromOwnGroupAreMatchedTogether() {
         RecordingGateway gateway = new RecordingGateway();
-        DdzMatchUnit grouped = new DdzMatchUnit(queue, 3, List.of(11, 12, 13), gateway);
+        MatchUnit grouped = unit(queue, List.of(11, 12, 13), gateway);
         grouped.join(new MatchJoinRequest("r1", 100L, 11, ROOM, 0, 1000));
         MatchJoinReply foreign = grouped.join(new MatchJoinRequest("r2", 999L, 99, ROOM, 0, 1500));
         assertTrue("别的组不能与本组凑桌", foreign.position() > 0);
@@ -170,12 +215,12 @@ public class DdzMatchUnitTest {
     public void queueSurvivesMatcherRestart() {
         // 模拟匹配器进程重启：队列在共享存储里，新单元接手后第三人照样能凑齐这桌。
         InMemoryQueue shared = new InMemoryQueue();
-        new DdzMatchUnit(shared, 3, List.of(11, 12, 13), new RecordingGateway())
+        unit(shared, List.of(11, 12, 13), new RecordingGateway())
                 .join(new MatchJoinRequest("r1", 100L, 11, ROOM, 0, 1000));
-        new DdzMatchUnit(shared, 3, List.of(11, 12, 13), new RecordingGateway())
+        unit(shared, List.of(11, 12, 13), new RecordingGateway())
                 .join(new MatchJoinRequest("r2", 101L, 12, ROOM, 0, 2000));
         RecordingGateway restarted = new RecordingGateway();
-        DdzMatchUnit afterRestart = new DdzMatchUnit(shared, 3, List.of(11, 12, 13), restarted);
+        MatchUnit afterRestart = unit(shared, List.of(11, 12, 13), restarted);
         MatchJoinReply third = afterRestart.join(new MatchJoinRequest("r3", 102L, 13, ROOM, 0, 3000));
         assertEquals(0, third.position());
         assertEquals("重启后新单元必须接着把整个桌成员都通知到", 3, restarted.events.size());
@@ -187,8 +232,8 @@ public class DdzMatchUnitTest {
         InMemoryQueue shared = new InMemoryQueue();
         RecordingGateway g0Gateway = new RecordingGateway();
         RecordingGateway g1Gateway = new RecordingGateway();
-        DdzMatchUnit g0 = new DdzMatchUnit(shared, 3, List.of(11, 12, 13), g0Gateway, "g0", null);
-        DdzMatchUnit g1 = new DdzMatchUnit(shared, 3, List.of(21, 22, 23), g1Gateway, "g1", null);
+        MatchUnit g0 = unit(shared, List.of(11, 12, 13), g0Gateway, "g0", null);
+        MatchUnit g1 = unit(shared, List.of(21, 22, 23), g1Gateway, "g1", null);
 
         g0.join(new MatchJoinRequest("a1", 100L, 11, ROOM, 0, 1000));
         g0.join(new MatchJoinRequest("a2", 101L, 12, ROOM, 0, 2000));
@@ -215,7 +260,7 @@ public class DdzMatchUnitTest {
                 new io.micrometer.core.instrument.simple.SimpleMeterRegistry();
         com.zyd.game.crossserver.CrossServerMetrics metrics =
                 new com.zyd.game.crossserver.CrossServerMetrics(registry, null);
-        DdzMatchUnit unit = new DdzMatchUnit(store, 3, List.of(11, 12, 13), gateway, "g0", metrics);
+        MatchUnit unit = unit(store, List.of(11, 12, 13), gateway, "g0", metrics);
 
         unit.join(new MatchJoinRequest("r1", 100L, 11, ROOM, 0, 1000));
         unit.join(new MatchJoinRequest("r2", 101L, 12, ROOM, 0, 2000));
@@ -236,7 +281,7 @@ public class DdzMatchUnitTest {
         InMemoryQueue backing = new InMemoryQueue();
         FlakyClaimQueue store = new FlakyClaimQueue(backing);
         RecordingGateway gateway = new RecordingGateway();
-        DdzMatchUnit unit = new DdzMatchUnit(store, 3, List.of(11, 12, 13), gateway, "g0", null);
+        MatchUnit unit = unit(store, List.of(11, 12, 13), gateway, "g0", null);
 
         unit.join(new MatchJoinRequest("r1", 100L, 11, ROOM, 0, 1000));
         unit.join(new MatchJoinRequest("r2", 101L, 12, ROOM, 0, 2000));
@@ -256,7 +301,7 @@ public class DdzMatchUnitTest {
                 new io.micrometer.core.instrument.simple.SimpleMeterRegistry();
         com.zyd.game.crossserver.CrossServerMetrics metrics =
                 new com.zyd.game.crossserver.CrossServerMetrics(registry, null);
-        DdzMatchUnit unit = new DdzMatchUnit(queue, 3, List.of(11, 12, 13), gateway, "g0", metrics,
+        MatchUnit unit = unit(queue, List.of(11, 12, 13), gateway, "g0", metrics,
                 () -> 5_000L);
 
         unit.join(new MatchJoinRequest("r1", 100L, 11, ROOM, 0, 1000));

@@ -19,7 +19,7 @@ import com.zyd.game.redis.RedisNodeSpec;
  * <p><b>为什么从系统属性读</b>：玩法模块由 {@code ServiceLoader} 无参实例化，拿不到配置对象；
  * 宿主在装载模块前把配置里的这三项放进系统属性（进程级配置，与 {@code -D} 等价）。
  * 缺 host / port 时返回 {@code null}（模块退化为「入队必拒」），但配置解析阶段对启用了
- * {@code ddz-match} 却缺 Redis 的配置已经直接报错 —— 生产不会静默跑到这里。
+ * {@code match} 却缺 Redis 的配置已经直接报错 —— 生产不会静默跑到这里。
  *
  * <p><b>为什么单独一个类</b>：让「配置键名」只有一份出处（跨服配置校验与模块装配都引用它）。
  */

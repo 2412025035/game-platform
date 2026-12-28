@@ -58,23 +58,32 @@ public class RoomExtensionsCodecTest {
 
     @Test
     public void semanticRoomOperationCodecsRoundTrip() {
+        assertEquals(2, RoomLeaveCodec.REQUEST_VERSION);
+        assertEquals(2, RoomReadyCodec.REQUEST_VERSION);
+        assertEquals(2, RoomNextRoundCodec.REQUEST_VERSION);
         RoomLeaveCodec leave = new RoomLeaveCodec();
-        RoomLeaveRequest leaveRequest = new RoomLeaveRequest("l-1", "room-1", 42L);
-        assertEquals(leaveRequest, leave.decodeRequest(leave.encodeRequest(new Object[] {leaveRequest}))[0]);
+        RoomLeaveRequest leaveRequest = new RoomLeaveRequest("l-1", "room-1", 42L, 9L);
+        byte[] leavePayload = leave.encodeRequest(new Object[] {leaveRequest});
+        assertEquals(leaveRequest, leave.decodeRequest(leavePayload)[0]);
+        assertOldVersionRejected(leave, leavePayload);
         assertEquals(new RoomCommandReply(true, "OK"), leave.decodeReply(leave.encodeReply(
                 new RoomCommandReply(true, "OK"))));
         assertEquals(new RoomCommandReply(false, "NOT_IN_ROOM"), leave.decodeReply(leave.encodeReply(
                 new RoomCommandReply(false, "NOT_IN_ROOM"))));
 
         RoomReadyCodec ready = new RoomReadyCodec();
-        RoomReadyRequest readyRequest = new RoomReadyRequest("r-1", "room-1", 42L);
-        assertEquals(readyRequest, ready.decodeRequest(ready.encodeRequest(new Object[] {readyRequest}))[0]);
+        RoomReadyRequest readyRequest = new RoomReadyRequest("r-1", "room-1", 42L, 9L);
+        byte[] readyPayload = ready.encodeRequest(new Object[] {readyRequest});
+        assertEquals(readyRequest, ready.decodeRequest(readyPayload)[0]);
+        assertOldVersionRejected(ready, readyPayload);
         assertEquals(new RoomCommandReply(false, "ILLEGAL_PHASE"), ready.decodeReply(ready.encodeReply(
                 new RoomCommandReply(false, "ILLEGAL_PHASE"))));
 
         RoomNextRoundCodec next = new RoomNextRoundCodec();
-        RoomNextRoundRequest nextRequest = new RoomNextRoundRequest("n-1", "room-1", 42L);
-        assertEquals(nextRequest, next.decodeRequest(next.encodeRequest(new Object[] {nextRequest}))[0]);
+        RoomNextRoundRequest nextRequest = new RoomNextRoundRequest("n-1", "room-1", 42L, 9L);
+        byte[] nextPayload = next.encodeRequest(new Object[] {nextRequest});
+        assertEquals(nextRequest, next.decodeRequest(nextPayload)[0]);
+        assertOldVersionRejected(next, nextPayload);
         assertEquals(new RoomCommandReply(true, "OK"), next.decodeReply(next.encodeReply(
                 new RoomCommandReply(true, "OK"))));
 
@@ -94,6 +103,13 @@ public class RoomExtensionsCodecTest {
         assertThrows(IllegalArgumentException.class, () -> game.encodeRequest(new Object[] {
                 new RoomGameCommandRequest("r", 1L, "room", "3_0",
                         new byte[RoomGameCommandCodec.MAX_PAYLOAD_BYTES + 1], 0L)}));
+    }
+
+    private static void assertOldVersionRejected(com.zyd.game.rpc.peer.contract.PeerMethodCodec codec,
+                                                 byte[] payload) {
+        byte[] old = payload.clone();
+        old[0] = 1;
+        assertThrows(IllegalArgumentException.class, () -> codec.decodeRequest(old));
     }
 
     @Test

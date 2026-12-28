@@ -81,6 +81,6 @@ public final class ShardRoomExecutor implements RoomExecutor {
                 return CompletableFuture.failedFuture(e);
             }
         }
-        return dispatcher.invokeAsync(shardActor(), work);
+        return dispatcher.invokeAsync(shardActor(), () -> callInActor(work));
     }
 }

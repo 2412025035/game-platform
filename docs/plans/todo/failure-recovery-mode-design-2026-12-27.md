@@ -62,8 +62,8 @@
 
 | 模块 | 自身迁移语义（示例） | 通用控制器必须遵守 |
 |---|---|---|
-| 跨服房间（`ddz-room`） | 有活跃对局/房间时不能被强制打断；优雅切主需房间模块完成排空或明确判定可切 | 模块返回「暂不可切」→ 延后重试；不得以超时为名强切（除非模块自己声明允许） |
-| 跨服匹配（`ddz-match`） | 无状态，队列在 Redis，可快速排空/切换 | 模块允许即直接走现有切换路径 |
+| 跨服房间（`room`） | 有活跃对局/房间时不能被强制打断；优雅切主需房间模块完成排空或明确判定可切 | 模块返回「暂不可切」→ 延后重试；不得以超时为名强切（除非模块自己声明允许） |
+| 跨服匹配（`match`） | 无状态，队列在 Redis，可快速排空/切换 | 模块允许即直接走现有切换路径 |
 | 游戏服单元（UNIT） | 有在线用户/进行中对局；排空语义由模块/单元控制面（`DrainCoordinator`/`FlushRegistry`）决定 | 复用现有 `beginDrain → completeHandoff` 的模块判定；`force-handoff` 仅模块/人工显式允许时使用 |
 
 实现上，资源模块通过适配器声明自己的约束（建议接口 `RecoveryConstraint`：`canSwitchNow(resource)`、`drainTimeoutMs()`、
@@ -113,7 +113,7 @@
 ```
 NODE / RESOURCE（精确到 nodeId 或 unitId / (purpose, groupIndex)）
         ↓ 覆盖
-PURPOSE（purpose：如 ddz-match / ddz-room）
+PURPOSE（purpose：如 match / room）
         ↓ 覆盖
 GLOBAL（全局默认，控制面配置或启动配置）
 ```

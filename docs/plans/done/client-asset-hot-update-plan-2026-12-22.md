@@ -24,7 +24,7 @@
 | 登录侧只回显灰度组，不下发资源信息 | `ZoneDirectoryView`（`zones` + `canaryGroup`） |
 | 已有「配置握手」，但只覆盖玩法配置 | `90_1_0` `ConfigHandshakeRequest/Response`（`proto/.../activity/config_handshake.proto`） |
 | 构建产物随仓库提交 | `client/dist/`、`gm-web/dist/` |
-| 当前只有一个客户端、两个游戏模块 | `client/`；`games/doudizhu`、`games/doudizhu-room` |
+| 当前只有一个客户端、一个游戏插件模块 | `client/`；`games/doudizhu-room`（纯规则与房间适配合一） |
 
 **结论**：当前没有资源级热更；`clientVersion` 不是资源版本号。
 
@@ -54,7 +54,7 @@
 
 ```
 client/                     外壳：登录、选服、大厅、SDK、资源加载器
-games/doudizhu/client/      游戏应用：牌桌、规则 UI
+games/doudizhu-room/client/ 游戏应用：牌桌、规则 UI
 games/<new>/client/         以后的新游戏
 ```
 

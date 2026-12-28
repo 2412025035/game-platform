@@ -14,20 +14,18 @@
     <packaging>pom</packaging>
 
     <name>games</name>
-    <description>玩法聚合：每个游戏一个独立的规则模块（纯计算，零第三方依赖）。</description>
+    <description>玩法聚合：每个游戏一个独立插件，包含纯规则与房间适配。</description>
 
     <!--
       ## 这一层装什么
 
-      「玩法」的判据是**与部署位置无关的游戏规则**：牌型识别、压牌比较、叫分、计分。
-      它被游戏服（本服房间）、跨服房间、客户端同构校验、GM 复盘与离线模拟共用，
-      所以不能长在任何一个部署单元（mainserver / crossserver）里。
+      游戏服与跨服房间通过同一个插件装配房型、规则与处理器，不依赖具体部署单元。
 
       ## 为什么一个游戏一个子模块
 
       1. 规则互不干扰：一个玩法的改动不会让另一个玩法的测试或依赖跟着变。
-      2. 可以单独构建/测试：`mvn -pl games/doudizhu test`。
-      3. 依赖边界清楚：规则模块零第三方依赖，任何消费方引用它都不会被拖进别的依赖树。
+      2. 可以单独构建/测试：`mvn -pl :doudizhu-room -am test`。
+      3. 纯规则包不依赖房间适配，插件不依赖 mainserver / crossserver。
 
       ## 聚合与继承是分开的
 
@@ -37,7 +35,6 @@
     -->
 
     <modules>
-        <module>doudizhu</module>
         <module>doudizhu-room</module>
     </modules>
 

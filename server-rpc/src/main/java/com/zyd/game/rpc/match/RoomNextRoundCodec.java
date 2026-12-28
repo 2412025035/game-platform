@@ -13,7 +13,7 @@ import com.zyd.game.rpc.peer.contract.PeerMethodCodec;
  *
  * <h2>线格式</h2>
  * <pre>
- * 请求： [byte ver=1][str requestId][str roomId][long userId]
+ * 请求： [byte ver=2][str requestId][str roomId][long userId][long leaseEpoch]
  * 应答： [byte ver=1][byte accepted][str resultCode]
  * </pre>
  *
@@ -24,7 +24,7 @@ import com.zyd.game.rpc.peer.contract.PeerMethodCodec;
 public final class RoomNextRoundCodec implements PeerMethodCodec {
 
     /** 请求版本；改请求字段必须 +1，且两端同时上线。 */
-    public static final byte REQUEST_VERSION = 1;
+    public static final byte REQUEST_VERSION = 2;
 
     @Override
     public byte[] encodeRequest(Object[] arguments) {
@@ -38,6 +38,7 @@ public final class RoomNextRoundCodec implements PeerMethodCodec {
             MatchWire.writeString(out, request.requestId(), MatchWire.MAX_REQUEST_ID_BYTES, "requestId");
             MatchWire.writeString(out, request.roomId(), MatchWire.MAX_REQUEST_ID_BYTES, "roomId");
             out.writeLong(request.userId());
+            out.writeLong(request.leaseEpoch());
         } catch (IOException e) {
             throw new IllegalStateException("编码 nextRound 请求失败（内存流不该抛 IOException）", e);
         }
@@ -58,8 +59,9 @@ public final class RoomNextRoundCodec implements PeerMethodCodec {
             String requestId = MatchWire.readString(in, MatchWire.MAX_REQUEST_ID_BYTES, "requestId");
             String roomId = MatchWire.readString(in, MatchWire.MAX_REQUEST_ID_BYTES, "roomId");
             long userId = in.readLong();
+            long leaseEpoch = in.readLong();
             MatchWire.requireNoTrailingBytes(in);
-            return new Object[] {new RoomNextRoundRequest(requestId, roomId, userId)};
+            return new Object[] {new RoomNextRoundRequest(requestId, roomId, userId, leaseEpoch)};
         } catch (IOException e) {
             throw new IllegalArgumentException("nextRound 请求载荷被截断：" + e.getMessage(), e);
         }

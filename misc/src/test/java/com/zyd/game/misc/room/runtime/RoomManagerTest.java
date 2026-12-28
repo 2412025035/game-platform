@@ -122,6 +122,31 @@ public class RoomManagerTest {
     }
 
     @Test
+    public void registerPluginRejectsMissingHandlerWithoutPartialRegistration() {
+        RoomManager manager = newManager();
+        com.zyd.game.misc.room.plugin.GamePlugin broken =
+                new com.zyd.game.misc.room.plugin.GamePlugin() {
+                    @Override
+                    public List<com.zyd.game.misc.room.core.RoomType> roomTypes() {
+                        return List.of(new com.zyd.game.misc.room.core.RoomType("broken-type", "missing-handler",
+                                2, 2, 0, Map.of()));
+                    }
+
+                    @Override
+                    public List<GameHandler> gameHandlers() {
+                        return List.of();
+                    }
+                };
+        try {
+            manager.register(broken);
+            fail("房型缺少处理器必须拒绝");
+        } catch (IllegalArgumentException expected) {
+            assertTrue(expected.getMessage().contains("missing-handler"));
+        }
+        assertNull("校验失败不能留下半套房型注册", manager.findRoomType("broken-type"));
+    }
+
+    @Test
     public void unregisteredTypeOrGameIsRejectedOnCreate() {
         RoomManager manager = newManager();
         try {

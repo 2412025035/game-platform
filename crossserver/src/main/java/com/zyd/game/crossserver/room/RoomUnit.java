@@ -1,15 +1,12 @@
-package com.zyd.game.crossserver.match;
+package com.zyd.game.crossserver.room;
 
-import com.zyd.game.rpc.warzone.publish.Slf4jLogSink;
-
+import java.security.SecureRandom;
+import java.util.List;
 import java.util.Map;
+import java.util.Random;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.Executors;
-import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
-import java.util.random.RandomGenerator;
 import java.util.function.Supplier;
 
 import com.zyd.game.base.util.LogLevel;
@@ -17,20 +14,14 @@ import com.zyd.game.base.util.LogSink;
 import com.zyd.game.base.util.Logs;
 import com.zyd.game.crossserver.CrossActorDispatcher;
 import com.zyd.game.crossserver.CrossServerMetrics;
-import com.zyd.game.crossserver.GameServerGateway;
 import com.zyd.game.crossserver.WarZoneUnit;
-import com.zyd.game.crossserver.room.ShardRoomExecutor;
-import com.zyd.game.gameserver.module.doudizhu.DoudizhuHandler;
+import com.zyd.game.crossserver.WarZoneUnitContext;
 import com.zyd.game.misc.room.core.GameCommand;
 import com.zyd.game.misc.room.core.JoinResult;
 import com.zyd.game.misc.room.core.Room;
-import com.zyd.game.misc.room.core.RoomMetrics;
-import com.zyd.game.misc.room.core.RoomType;
-import com.zyd.game.misc.room.core.TimerScheduler;
-import com.zyd.game.misc.room.runtime.LinksFactory;
-import com.zyd.game.misc.room.runtime.RoomExecutor;
+import com.zyd.game.misc.room.plugin.GamePlugin;
+import com.zyd.game.misc.room.plugin.GamePlugins;
 import com.zyd.game.misc.room.runtime.RoomManager;
-import com.zyd.game.misc.room.runtime.SettlementPort;
 import com.zyd.game.rpc.match.CrossResultCodes;
 import com.zyd.game.rpc.match.RoomCalls;
 import com.zyd.game.rpc.match.RoomCommandReply;
@@ -53,19 +44,20 @@ import com.zyd.game.rpc.match.RoomTicketEnterReply;
 import com.zyd.game.rpc.match.RoomTicketEnterRequest;
 import com.zyd.game.rpc.ticket.RoomTicket;
 import com.zyd.game.rpc.ticket.RoomTicketStore;
+import com.zyd.game.rpc.warzone.publish.Slf4jLogSink;
 
 /**
- * <b>{@code ddz-room} 的一个逻辑战区单元</b>：承载跨服斗地主房间。
+ * <b>{@code room} 的一个逻辑战区单元</b>：承载插件声明的跨服房间。
  *
  * <p><b>为什么房间实例在这个单元里</b>：房间状态（座位、阶段、计时器代数）必须只有一个权威副本。
  * 放在跨服分片 actor 里，所有游戏服经 RPC 访问同一份；放在游戏服里则「同一桌的玩家连不同游戏服」
  * 时会出现多个副本。单元随分片租约迁移，失联时 {@link #onFenced()} 停服。
  *
- * <p><b>执行模型</b>：{@link RoomManager#submit} 的任务投回本单元所在的分片 actor 串行执行；
+ * <p><b>执行模型</b>：{@link RoomManager} 的任务投回本单元所在的分片 actor 串行执行；
  * 进房 / 建房请求本身也由宿主投到该 actor，所以 {@code RoomManager} 看到的永远是单线程。
  *
  * <p><b>建房幂等</b>：{@code room.create} 以匹配单元的 {@code matchId} 为幂等键；同一桌的每个
- * 游戏服都会各自调一次，第一次真正建房并分配 {@code roomId}，后两次拿回同一个 {@code roomId}。
+ * 游戏服都会各自调一次，第一次真正建房并分配 {@code roomId}，后续调用拿回同一个 {@code roomId}。
  *
  * <p><b>代次校验</b>：单元记着创建时宿主给的 {@code ownerEpoch}。{@code room.enter} 带请求方路由表里
  * 看到的代次，不一致回 {@code NOT_OWNER}（语义与路由层一致：调用方据此刷新路由，不自动重发）。
@@ -82,16 +74,7 @@ import com.zyd.game.rpc.ticket.RoomTicketStore;
  * <p><b>票据入口（A5-L）</b>：{@link #enterByTicket} 用一次性票据进房（Redis GETDEL 消费）。
  * 路径 A 的 {@link #enter} 不消费票据、只校验 {@code leaseEpoch}，两者互不影响。
  */
-final class DdzRoomUnit implements WarZoneUnit {
-
-    /** 房型 id：客户端建 / 进房时传它。 */
-    static final String ROOM_TYPE_ID = "doudizhu";
-
-    /** 斗地主一桌人数。 */
-    static final int SEATS = 3;
-
-    private static final long BID_TIMEOUT_MS = 15_000L;
-    private static final long PLAY_TIMEOUT_MS = 20_000L;
+final class RoomUnit implements WarZoneUnit {
 
     private static final RoomEnterCodec ENTER_CODEC = new RoomEnterCodec();
     private static final RoomTicketEnterCodec TICKET_ENTER_CODEC = new RoomTicketEnterCodec();
@@ -101,10 +84,9 @@ final class DdzRoomUnit implements WarZoneUnit {
     private static final RoomNextRoundCodec NEXT_ROUND_CODEC = new RoomNextRoundCodec();
     private static final RoomGameCommandCodec GAME_COMMAND_CODEC = new RoomGameCommandCodec();
 
-    private static final LogSink NOOP_LOG = (level, event, fields) -> {
-    };
-
     private final RoomManager manager;
+    private final List<GamePlugin> plugins;
+    private final CrossRoomTimers timers;
 
     /** userId → 所在区服：推送寻址与离线通知用。 */
     private final Map<Long, Integer> zoneOfUser = new ConcurrentHashMap<>();
@@ -112,7 +94,7 @@ final class DdzRoomUnit implements WarZoneUnit {
     /** 匹配桌标识 → 房号：{@code room.create} 幂等键。 */
     private final Map<String, String> roomIdByMatch = new ConcurrentHashMap<>();
 
-    /** 本单元持有租约时的代次；0 = 未装配（单测直接构造的默认值，不做代次校验）。 */
+    /** 本单元持有的租约代次，必须与进房及后续写操作一致。 */
     private final long ownerEpoch;
 
     /** 一次性房间票据存储（A5-L）；{@code null} = 本部署未接票据 Redis（带票请求回 TICKET_UNAVAILABLE）。 */
@@ -121,7 +103,7 @@ final class DdzRoomUnit implements WarZoneUnit {
     /** 跨服指标出口；{@code null} = 不记跨服指标（只按 RoomMetrics 记）。 */
     private final CrossServerMetrics serverMetrics;
 
-    private final LogSink logSink;
+    private final LogSink logSink = new Slf4jLogSink();
 
     /**
      * 生产装配的执行器（宿主分片 Actor + Actor 上下文内联）；注入执行的单测里为 {@code null}。
@@ -135,81 +117,40 @@ final class DdzRoomUnit implements WarZoneUnit {
 
     private volatile boolean fenced;
 
-    /** 生产装配（房间任务投回本 purpose 的分片 Actor）。 */
-    DdzRoomUnit(CrossActorDispatcher dispatcher, GameServerGateway gateway, RandomGenerator random) {
-        this(dispatcher, gateway, random, new Slf4jLogSink(), 0L, null, null);
-    }
-
-    /** 生产装配（宿主传入租约代次与日志出口）。 */
-    DdzRoomUnit(CrossActorDispatcher dispatcher, GameServerGateway gateway, RandomGenerator random,
-                LogSink logSink, long ownerEpoch) {
-        this(dispatcher, gateway, random, logSink, ownerEpoch, null, null);
-    }
-
-    /**
-     * 生产装配（模块级注入票据存储与指标）。
-     *
-     * <p>{@code metrics} 同时充当房间框架的 {@link RoomMetrics} 与跨服指标出口；{@code null} 时
-     * 房间事件仍写结构化日志（{@code CrossServerMetrics} 日志出口），但不注册任何 Micrometer 计量器。
-     */
-    DdzRoomUnit(CrossActorDispatcher dispatcher, GameServerGateway gateway, RandomGenerator random,
-                LogSink logSink, long ownerEpoch, RoomTicketStore ticketStore, CrossServerMetrics metrics) {
-        ShardRoomExecutor executor = new ShardRoomExecutor(dispatcher, 0);
-        this.shardExecutor = executor;
+    RoomUnit(WarZoneUnitContext context, RoomTicketStore ticketStore, CrossServerMetrics metrics) {
+        this.plugins = GamePlugins.load();
+        // 计时器与 RPC 必须投到同一个组，不能把所有组的到期任务都投到第 0 组。
+        this.shardExecutor = new ShardRoomExecutor(new CrossActorDispatcher(context.purpose()), context.groupIndex());
+        this.timers = new CrossRoomTimers(shardExecutor, logSink);
         this.manager = new RoomManager(
-                executor,
-                (roomId, type) -> new CrossRoomLinks(gateway, zoneOfUser),
+                shardExecutor,
+                (roomId, type) -> new CrossRoomLinks(context.gateway(), zoneOfUser),
                 // 读 fenced 字段而不是捕获构造时的值：Fence 是运行期发生的。
-                new SettlementForwardingPort(gateway, zoneOfUser, () -> fenced, logSink, metrics),
-                timers(executor, logSink),
+                new SettlementForwardingPort(context.gateway(), zoneOfUser, () -> fenced, logSink, metrics),
+                timers,
                 System::currentTimeMillis,
-                random,
+                new Random(new SecureRandom().nextLong()),
                 metrics == null ? new CrossServerMetrics(null, logSink) : metrics);
-        this.ownerEpoch = ownerEpoch;
+        this.ownerEpoch = context.ownerEpoch();
         this.ticketStore = ticketStore;
         this.serverMetrics = metrics;
-        this.logSink = logSink == null ? NOOP_LOG : logSink;
     }
 
-    /**
-     * 可注入装配：执行器 / 推送出口 / 结算端口 / 计时器由调用方给。
-     *
-     * <p>用例用它注入同步执行器与记录型出口，断言不依赖 actor 运行时与协议描述符池；
-     * 生产路径见 {@link #DdzRoomUnit(CrossActorDispatcher, GameServerGateway, RandomGenerator, LogSink, long, RoomTicketStore, CrossServerMetrics)}。
-     */
-    DdzRoomUnit(RoomExecutor executor, LinksFactory linksFactory,
-                SettlementPort settlementPort, TimerScheduler.Factory timers, RandomGenerator random) {
-        this(executor, linksFactory, settlementPort, timers, random, 0L, RoomMetrics.NOOP, null, null);
-    }
-
-    /** 可注入装配（带代次与指标；用例验证代次校验 / 指标可见用）。 */
-    DdzRoomUnit(RoomExecutor executor, LinksFactory linksFactory,
-                SettlementPort settlementPort, TimerScheduler.Factory timers, RandomGenerator random,
-                long ownerEpoch, RoomMetrics metrics) {
-        this(executor, linksFactory, settlementPort, timers, random, ownerEpoch, metrics, null, null);
-    }
-
-    /** 可注入装配（带代次 / 指标 / 票据存储 / 跨服指标；A5-L 票据用例用）。 */
-    DdzRoomUnit(RoomExecutor executor, LinksFactory linksFactory,
-                SettlementPort settlementPort, TimerScheduler.Factory timers, RandomGenerator random,
-                long ownerEpoch, RoomMetrics metrics, RoomTicketStore ticketStore,
-                CrossServerMetrics serverMetrics) {
+    /** 测试装配：注入使用记录型出口和手动计时器的管理器。 */
+    RoomUnit(RoomManager manager, List<GamePlugin> plugins, long ownerEpoch,
+             RoomTicketStore ticketStore, CrossServerMetrics serverMetrics) {
         this.shardExecutor = null;
-        this.manager = new RoomManager(
-                executor, linksFactory, settlementPort, timers, System::currentTimeMillis, random,
-                metrics == null ? RoomMetrics.NOOP : metrics);
+        this.timers = null;
+        this.manager = manager;
+        this.plugins = List.copyOf(plugins);
         this.ownerEpoch = ownerEpoch;
         this.ticketStore = ticketStore;
         this.serverMetrics = serverMetrics;
-        this.logSink = NOOP_LOG;
     }
 
     @Override
     public void onLoad() {
-        manager.registerRoomType(new RoomType(ROOM_TYPE_ID, DoudizhuHandler.GAME_TYPE, SEATS, SEATS, 0,
-                Map.of(DoudizhuHandler.TIMEOUT_BID, BID_TIMEOUT_MS,
-                        DoudizhuHandler.TIMEOUT_PLAY, PLAY_TIMEOUT_MS)));
-        manager.registerGameHandler(new DoudizhuHandler(BID_TIMEOUT_MS, PLAY_TIMEOUT_MS));
+        GamePlugins.register(manager, plugins);
     }
 
     @Override
@@ -224,6 +165,9 @@ final class DdzRoomUnit implements WarZoneUnit {
 
     @Override
     public void onUnload() {
+        if (timers != null) {
+            timers.close();
+        }
         manager.close();
         zoneOfUser.clear();
         roomIdByMatch.clear();
@@ -233,9 +177,7 @@ final class DdzRoomUnit implements WarZoneUnit {
     public void onFenced() {
         // 代次已被推进：停止一切写入，旧实例不得再回源或改状态。
         fenced = true;
-        manager.close();
-        zoneOfUser.clear();
-        roomIdByMatch.clear();
+        onUnload();
         if (serverMetrics != null) {
             serverMetrics.leaseFenced(RoomCalls.PURPOSE);
         }
@@ -262,23 +204,24 @@ final class DdzRoomUnit implements WarZoneUnit {
             RoomTicketEnterRequest request = (RoomTicketEnterRequest) TICKET_ENTER_CODEC.decodeRequest(payload)[0];
             return TICKET_ENTER_CODEC.encodeReply(enterByTicket(request));
         }
-        // 语义化操作：客户端命令字（2_2/2_3/2_4/3_*）不再透传给跨服，每个操作各自编解码。
+        // 房间操作按语义分派，游戏命令字和负载只交给插件。
         if (RoomCalls.OPERATION_LEAVE.equals(operation)) {
             RoomLeaveRequest request = (RoomLeaveRequest) LEAVE_CODEC.decodeRequest(payload)[0];
-            return LEAVE_CODEC.encodeReply(roomAction(request.roomId(), request.userId(),
+            return LEAVE_CODEC.encodeReply(roomAction(request.roomId(), request.userId(), request.leaseEpoch(),
                     () -> manager.leave(request.roomId(), request.userId()), CrossResultCodes.NOT_IN_ROOM));
         }
         if (RoomCalls.OPERATION_READY.equals(operation)) {
             RoomReadyRequest request = (RoomReadyRequest) READY_CODEC.decodeRequest(payload)[0];
-            return READY_CODEC.encodeReply(roomAction(request.roomId(), request.userId(),
+            return READY_CODEC.encodeReply(roomAction(request.roomId(), request.userId(), request.leaseEpoch(),
                     () -> manager.ready(request.roomId(), request.userId()), CrossResultCodes.ILLEGAL_PHASE));
         }
         if (RoomCalls.OPERATION_NEXT_ROUND.equals(operation)) {
             RoomNextRoundRequest request = (RoomNextRoundRequest) NEXT_ROUND_CODEC.decodeRequest(payload)[0];
-            return NEXT_ROUND_CODEC.encodeReply(roomAction(request.roomId(), request.userId(), () -> {
-                manager.voteNextRound(request.roomId(), request.userId());
-                return CompletableFuture.completedFuture(Boolean.TRUE);
-            }, CrossResultCodes.COMMAND_FAILED));
+            return NEXT_ROUND_CODEC.encodeReply(roomAction(request.roomId(), request.userId(), request.leaseEpoch(),
+                    () -> {
+                        manager.voteNextRound(request.roomId(), request.userId());
+                        return CompletableFuture.completedFuture(Boolean.TRUE);
+                    }, CrossResultCodes.COMMAND_FAILED));
         }
         if (RoomCalls.OPERATION_GAME_COMMAND.equals(operation)) {
             RoomGameCommandRequest request = (RoomGameCommandRequest) GAME_COMMAND_CODEC.decodeRequest(payload)[0];
@@ -290,11 +233,11 @@ final class DdzRoomUnit implements WarZoneUnit {
     /**
      * 语义化房间操作（{@code room.leave} / {@code room.ready} / {@code room.nextRound}）：按房号投给房间。
      *
-     * <p>游戏规则错误仍由插件经 {@code 3_200} 推给犯错者；这里只表达「房间 / 代次 / 参数是否受理」。
+     * <p>游戏规则错误由插件推给玩家；这里只表达「房间 / 代次 / 参数是否受理」。
      */
-    private RoomCommandReply roomAction(String roomId, long userId, Supplier<CompletableFuture<Boolean>> action,
-                                        String refusedCode) {
-        String rejected = rejectCode(roomId, userId);
+    private RoomCommandReply roomAction(String roomId, long userId, long leaseEpoch,
+                                        Supplier<CompletableFuture<Boolean>> action, String refusedCode) {
+        String rejected = rejectCode(roomId, userId, leaseEpoch);
         if (rejected != null) {
             return new RoomCommandReply(false, rejected);
         }
@@ -308,8 +251,8 @@ final class DdzRoomUnit implements WarZoneUnit {
     }
 
     /** 语义操作公共前置校验：通过返回 {@code null}，否则返回拒绝码。 */
-    private String rejectCode(String roomId, long userId) {
-        if (fenced) {
+    private String rejectCode(String roomId, long userId, long leaseEpoch) {
+        if (fenced || leaseEpoch != ownerEpoch) {
             return CrossResultCodes.NOT_OWNER;
         }
         if (userId <= 0 || roomId == null || roomId.isBlank()) {
@@ -323,13 +266,10 @@ final class DdzRoomUnit implements WarZoneUnit {
      * 原样作为 {@link GameCommand} 投给房间，由游戏插件按协议描述符自己解析。
      */
     private RoomCommandReply gameCommand(RoomGameCommandRequest request) {
-        if (ownerEpoch > 0 && request.leaseEpoch() > 0 && request.leaseEpoch() != ownerEpoch) {
-            return new RoomCommandReply(false, CrossResultCodes.NOT_OWNER);
-        }
         if (request.gameCmd() == null || request.gameCmd().isBlank()) {
             return new RoomCommandReply(false, CrossResultCodes.INVALID_ARGUMENT);
         }
-        String rejected = rejectCode(request.roomId(), request.userId());
+        String rejected = rejectCode(request.roomId(), request.userId(), request.leaseEpoch());
         if (rejected != null) {
             return new RoomCommandReply(false, rejected);
         }
@@ -350,7 +290,7 @@ final class DdzRoomUnit implements WarZoneUnit {
             return new RoomCreateReply(false, "", CrossResultCodes.NOT_OWNER);
         }
         if (request.ownerUserId() <= 0 || request.matchId() == null || request.matchId().isBlank()
-                || request.roomType() == null || request.roomType().isBlank()) {
+                || manager.findRoomType(request.roomType()) == null) {
             return new RoomCreateReply(false, "", CrossResultCodes.INVALID_ARGUMENT);
         }
         String existing = roomIdByMatch.get(request.matchId());
@@ -372,21 +312,12 @@ final class DdzRoomUnit implements WarZoneUnit {
 
     /** 进房 / 重连：幂等。 */
     RoomEnterReply enter(RoomEnterRequest request) {
-        if (fenced) {
-            return new RoomEnterReply(false, -1, CrossResultCodes.NOT_OWNER);
-        }
-        if (ownerEpoch > 0 && request.leaseEpoch() > 0 && request.leaseEpoch() != ownerEpoch) {
-            // 调用方拿到的是旧代次路由：回 NOT_OWNER 让它刷新，而不是悄悄按新主口径进房。
-            return new RoomEnterReply(false, -1, CrossResultCodes.NOT_OWNER);
-        }
-        if (request.userId() <= 0 || request.roomId() == null || request.roomId().isBlank()) {
-            return new RoomEnterReply(false, -1, CrossResultCodes.INVALID_ARGUMENT);
+        String rejected = rejectCode(request.roomId(), request.userId(), request.leaseEpoch());
+        if (rejected != null) {
+            return new RoomEnterReply(false, -1, rejected);
         }
         zoneOfUser.put(request.userId(), request.zoneId());
         Room room = manager.room(request.roomId());
-        if (room == null) {
-            return new RoomEnterReply(false, -1, CrossResultCodes.ROOM_NOT_FOUND);
-        }
         JoinResult result = await(manager.join(request.roomId(), request.userId()));
         if (result != JoinResult.JOINED && result != JoinResult.REJOINED) {
             return new RoomEnterReply(false, -1, result.name());
@@ -441,7 +372,7 @@ final class DdzRoomUnit implements WarZoneUnit {
             };
         }
         RoomTicket ticket = consumed.ticket();
-        if (ownerEpoch > 0 && ticket.leaseEpoch() != ownerEpoch) {
+        if (ticket.leaseEpoch() != ownerEpoch) {
             // 票里绑的是签发时的代次：切主后旧票作废，需要游戏服按新路由重签。
             ticketOutcome("not-owner");
             return new RoomTicketEnterReply(false, -1, CrossResultCodes.NOT_OWNER, ticket.roomId(), ticket.leaseEpoch());
@@ -471,11 +402,6 @@ final class DdzRoomUnit implements WarZoneUnit {
         }
     }
 
-    /** 建房（房主占 0 号座）；用例直接建桌时用。 */
-    String createRoom(long ownerUserId) {
-        return manager.createRoom(ownerUserId, ROOM_TYPE_ID);
-    }
-
     /** 座位号（找不到返回 -1）。 */
     static int seatOf(Room room, long userId) {
         return room.seats().stream().filter(s -> s.userId() == userId).findFirst()
@@ -487,49 +413,16 @@ final class DdzRoomUnit implements WarZoneUnit {
         return manager;
     }
 
-    /** 当前租约代次（用例断言用）。 */
-    long ownerEpoch() {
-        return ownerEpoch;
-    }
-
     /** 区服映射（用例断言推送去向用；生产由 {@link CrossRoomLinks} 内部共享同一份）。 */
     Map<Long, Integer> zoneOfUser() {
         return zoneOfUser;
     }
 
-    /**
-     * 计时器：到期任务投回房间执行器（分片 Actor 串行上下文）。
-     *
-     * <p><b>调度线程只负责触发</b>：到期后 {@code executor.execute} 异步投递（已在 Actor 上下文则内联），
-     * 不在平台调度线程上 {@code call().join()} 等待 Actor；代数过期仍由 {@code Room} 自己判断。
-     */
-    private static TimerScheduler.Factory timers(RoomExecutor executor, LogSink logSink) {
-        LogSink sink = logSink == null ? NOOP_LOG : logSink;
-        ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor(runnable -> {
-            Thread thread = new Thread(runnable, "ddz-room-timer");
-            thread.setDaemon(true);
-            return thread;
-        });
-        return roomId -> new TimerScheduler() {
-            @Override
-            public TimerHandle scheduleOnce(long delayMillis, Runnable task) {
-                ScheduledFuture<?> future = scheduler.schedule(() ->
-                        executor.execute(roomId, () -> {
-                            task.run();
-                            return null;
-                        }).whenComplete((ignored, error) -> {
-                            if (error != null) {
-                                sink.log(LogLevel.WARN, CrossServerMetrics.EVENT_TIMER_FAILED, Logs.fields(
-                                        "roomId", roomId,
-                                        "error", error.getClass().getSimpleName() + " - " + error.getMessage()));
-                            }
-                        }), Math.max(0L, delayMillis), TimeUnit.MILLISECONDS);
-                return () -> future.cancel(false);
-            }
-        };
-    }
-
-    private static <T> T await(CompletableFuture<T> future) {
-        return future.join();
+    private <T> T await(CompletableFuture<T> future) {
+        // 生产 RPC 已在本组 Actor 内，必须同步完成；禁止排队等自己。
+        if (shardExecutor != null && shardExecutor.isInActorContext()) {
+            return future.resultNow();
+        }
+        return future.orTimeout(5, TimeUnit.SECONDS).join();
     }
 }

@@ -15,11 +15,13 @@ import com.zyd.game.gameserver.user.User;
 import com.zyd.game.misc.room.core.RoomMetrics;
 import com.zyd.game.misc.room.core.RoomType;
 import com.zyd.game.misc.room.core.TimerScheduler;
+import com.zyd.game.misc.room.plugin.GamePlugins;
 import com.zyd.game.misc.room.runtime.LinksFactory;
 import com.zyd.game.misc.room.runtime.RoomManager;
 import com.zyd.game.misc.room.runtime.SettlementPort;
 
 import java.security.SecureRandom;
+import java.util.List;
 import java.util.Map;
 import java.util.Random;
 
@@ -27,9 +29,8 @@ import java.util.Random;
  * <b>通用房间扩展</b>：装配 {@link RoomManager}（房间 actor + 调度器计时器 + 推送出口）、
  * 注册房间命令监听器，并在会话关闭时把玩家标记为离线。
  *
- * <h2>为什么这里只注册一个调试房型</h2>
- * 房间核心是通用的：具体游戏在自己的扩展里注册 {@code RoomType} 与
- * {@code GameHandler}。本扩展注册 {@code room-debug} + {@link CountingGameHandler}
+ * <h2>房型装配</h2>
+ * 具体游戏由 {@link GamePlugins} 发现，在发布运行时前一次注册。额外的 {@code room-debug} + {@link CountingGameHandler}
  * 只为让框架在没有任何游戏模块时也能被端到端验证。匹配流程由独立的匹配扩展装配，
  * 本扩展不依赖匹配模块。
  *
@@ -86,11 +87,12 @@ public final class RoomExtension extends Extension {
         }
         manager.registerRoomType(debugRoomType());
         manager.registerGameHandler(new CountingGameHandler());
+        GamePlugins.registerAll(manager);
         RoomRuntime.install(manager);
 
         // 跨服房间的下行投影（通道 C）转会话推送：必须在 peer 服务启动前登记。
         PeerRoomPushOperation.register(() -> (cmd, message, target) ->
-                serverContext.sendCmdPbResponse(cmd, message, java.util.List.of(target)));
+                serverContext.sendCmdPbResponse(cmd, message, List.of(target)));
         listeners = new RoomCommandListeners(serverContext);
         engine.getExtensionManager().addListeners(listeners);
         EngineLogger.defaultLog.info("<RoomExtension> 通用房间运行时已安装（调试房型 {}）",

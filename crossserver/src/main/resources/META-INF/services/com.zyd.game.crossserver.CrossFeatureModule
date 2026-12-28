@@ -1,2 +1,2 @@
-com.zyd.game.crossserver.match.DdzMatchModule
-com.zyd.game.crossserver.match.DdzRoomModule
+com.zyd.game.crossserver.match.MatchModule
+com.zyd.game.crossserver.room.RoomModule

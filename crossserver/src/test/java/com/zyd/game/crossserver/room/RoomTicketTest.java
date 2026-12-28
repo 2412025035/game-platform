@@ -1,4 +1,4 @@
-package com.zyd.game.crossserver.match;
+package com.zyd.game.crossserver.room;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -33,9 +33,9 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
  * A5-L：{@code room.enterByTicket} 消费一次性票据进房（GETDEL 防重放），以及票据被消费后的各类拒绝语义。
  *
  * <p>用同步执行器 + 记录型出口 + 内存假 Redis：断言不依赖分片 actor、网络或真实 Redis。
- * 路径 A（{@code room.enter} 只校验 {@code leaseEpoch}）的既有用例在 {@link DdzRoomUnitTest}。
+ * 路径 A（{@code room.enter} 只校验 {@code leaseEpoch}）的既有用例在 {@link RoomUnitTest}。
  */
-public class DdzRoomTicketTest {
+public class RoomTicketTest {
 
     private static final long OWNER = 100L;
 
@@ -75,18 +75,18 @@ public class DdzRoomTicketTest {
 
     private final List<String> pushed = new ArrayList<>();
 
-    private DdzRoomUnit newUnit(long epoch, RoomTicketStore ticketStore, CrossServerMetrics metrics) {
-        return new DdzRoomUnit(TestActorExecutors.actorBacked(),
-                (roomId, type) -> recordingLinks(), fact -> { }, ownerId -> new DdzRoomUnitTest.ManualTimers(),
+    private RoomUnit newUnit(long epoch, RoomTicketStore ticketStore, CrossServerMetrics metrics) {
+        return RoomTestFixtures.unit(TestActorExecutors.actorBacked(),
+                (roomId, type) -> recordingLinks(), fact -> { }, ownerId -> new RoomUnitTest.ManualTimers(),
                 new Random(7), epoch, metrics == null ? RoomMetrics.NOOP : metrics, ticketStore, metrics);
     }
 
-    private String roomWithTicketStore(DdzRoomUnit unit) {
+    private String roomWithTicketStore(RoomUnit unit) {
         unit.onLoad();
-        return unit.createRoom(OWNER);
+        return RoomTestFixtures.createRoom(unit, OWNER);
     }
 
-    private RoomTicketEnterReply enterByTicket(DdzRoomUnit unit, String nonce, int zoneId) {
+    private RoomTicketEnterReply enterByTicket(RoomUnit unit, String nonce, int zoneId) {
         byte[] payload = new RoomTicketEnterCodec().encodeRequest(new Object[] {
                 new RoomTicketEnterRequest("req:" + nonce, nonce, zoneId)});
         byte[] reply = unit.handle(RoomCalls.OPERATION_ENTER_BY_TICKET, payload);
@@ -95,7 +95,7 @@ public class DdzRoomTicketTest {
 
     @Test
     public void validTicketIsConsumedAndSeatsPlayer() {
-        DdzRoomUnit unit = newUnit(7L, store, null);
+        RoomUnit unit = newUnit(7L, store, null);
         String roomId = roomWithTicketStore(unit);
         RoomTicketStore.Issued issued = store.issue(OWNER, roomId, 7L, 60, "");
 
@@ -112,7 +112,7 @@ public class DdzRoomTicketTest {
 
     @Test
     public void replayOfConsumedTicketIsRejected() {
-        DdzRoomUnit unit = newUnit(7L, store, null);
+        RoomUnit unit = newUnit(7L, store, null);
         String roomId = roomWithTicketStore(unit);
         RoomTicketStore.Issued issued = store.issue(OWNER, roomId, 7L, 60, "");
         assertTrue(enterByTicket(unit, issued.ticket().nonce(), 11).joined());
@@ -127,7 +127,7 @@ public class DdzRoomTicketTest {
 
     @Test
     public void expiredTicketIsRejected() {
-        DdzRoomUnit unit = newUnit(7L, store, null);
+        RoomUnit unit = newUnit(7L, store, null);
         String roomId = roomWithTicketStore(unit);
         RoomTicketStore.Issued issued = store.issue(OWNER, roomId, 7L, 60, "");
         now.addAndGet(60_001L);
@@ -140,7 +140,7 @@ public class DdzRoomTicketTest {
 
     @Test
     public void blankAndUnknownNonceAreRejectedWithDistinctCodes() {
-        DdzRoomUnit unit = newUnit(7L, store, null);
+        RoomUnit unit = newUnit(7L, store, null);
         roomWithTicketStore(unit);
 
         assertEquals("TICKET_INVALID", enterByTicket(unit, "  ", 11).resultCode());
@@ -151,9 +151,9 @@ public class DdzRoomTicketTest {
     @Test
     public void missingTicketStoreRejectsWithoutConsumingAnything() {
         // 未配置票据 Redis：路径 A 可用，带票请求明确回 TICKET_UNAVAILABLE（不能假装成功）。
-        DdzRoomUnit unit = newUnit(7L, null, null);
+        RoomUnit unit = newUnit(7L, null, null);
         unit.onLoad();
-        String roomId = unit.createRoom(OWNER);
+        String roomId = RoomTestFixtures.createRoom(unit, OWNER);
         RoomTicketStore.Issued issued = store.issue(OWNER, roomId, 7L, 60, "");
 
         RoomTicketEnterReply reply = enterByTicket(unit, issued.ticket().nonce(), 11);
@@ -165,7 +165,7 @@ public class DdzRoomTicketTest {
 
     @Test
     public void redisFailureIsUnavailableNotReplayed() {
-        DdzRoomUnit unit = newUnit(7L, store, null);
+        RoomUnit unit = newUnit(7L, store, null);
         String roomId = roomWithTicketStore(unit);
         RoomTicketStore.Issued issued = store.issue(OWNER, roomId, 7L, 60, "");
         redis.failGetDel = true;
@@ -178,7 +178,7 @@ public class DdzRoomTicketTest {
 
     @Test
     public void staleEpochTicketIsRejectedAsNotOwnerAndBurned() {
-        DdzRoomUnit unit = newUnit(8L, store, null);
+        RoomUnit unit = newUnit(8L, store, null);
         String roomId = roomWithTicketStore(unit);
         RoomTicketStore.Issued issued = store.issue(OWNER, roomId, 7L, 60, "");
 
@@ -197,7 +197,7 @@ public class DdzRoomTicketTest {
 
     @Test
     public void ticketForMissingRoomIsRejected() {
-        DdzRoomUnit unit = newUnit(7L, store, null);
+        RoomUnit unit = newUnit(7L, store, null);
         unit.onLoad();
         RoomTicketStore.Issued issued = store.issue(OWNER, "missing-room", 7L, 60, "");
 
@@ -210,7 +210,7 @@ public class DdzRoomTicketTest {
 
     @Test
     public void fencedUnitRejectsBeforeConsumingTicket() {
-        DdzRoomUnit unit = newUnit(7L, store, null);
+        RoomUnit unit = newUnit(7L, store, null);
         String roomId = roomWithTicketStore(unit);
         RoomTicketStore.Issued issued = store.issue(OWNER, roomId, 7L, 60, "");
         unit.onFenced();
@@ -226,7 +226,7 @@ public class DdzRoomTicketTest {
     public void ticketOutcomesAreCountedInMetrics() {
         SimpleMeterRegistry registry = new SimpleMeterRegistry();
         CrossServerMetrics metrics = new CrossServerMetrics(registry, null);
-        DdzRoomUnit unit = newUnit(7L, store, metrics);
+        RoomUnit unit = newUnit(7L, store, metrics);
         String roomId = roomWithTicketStore(unit);
         RoomTicketStore.Issued issued = store.issue(OWNER, roomId, 7L, 60, "");
 

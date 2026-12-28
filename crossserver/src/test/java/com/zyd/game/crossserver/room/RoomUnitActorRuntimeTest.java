@@ -1,4 +1,4 @@
-package com.zyd.game.crossserver.match;
+package com.zyd.game.crossserver.room;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -6,7 +6,6 @@ import static org.junit.Assert.assertTrue;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Random;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CyclicBarrier;
@@ -18,7 +17,9 @@ import java.util.concurrent.TimeUnit;
 import org.junit.Test;
 
 import com.zyd.game.crossserver.CrossActorDispatcher;
+import com.zyd.game.crossserver.FeatureLifecycleType;
 import com.zyd.game.crossserver.GameServerGateway;
+import com.zyd.game.crossserver.WarZoneUnitContext;
 import com.zyd.game.rpc.match.RoomCalls;
 import com.zyd.game.rpc.match.RoomCreateCodec;
 import com.zyd.game.rpc.match.RoomCreateReply;
@@ -28,15 +29,18 @@ import com.zyd.game.rpc.match.RoomEnterReply;
 import com.zyd.game.rpc.match.RoomEnterRequest;
 
 /**
- * <b>真实分片 Actor 下的 {@link DdzRoomUnit}</b>：验证「Actor 线程内不自锁」与「外部线程并发进房由 Actor 串行化」。
+ * <b>真实分片 Actor 下的 {@link RoomUnit}</b>：验证「Actor 线程内不自锁」与「外部线程并发进房由 Actor 串行化」。
  *
  * <p>同步执行器会把这两件事全部掩盖：在 Actor 线程里再次向同一 Actor 调 {@code call().join()}
- * 在同步执行器下是直接递归执行（看不出问题），在真进程里会卡到 RPC 超时。这里用生产装配
- * （{@link DdzRoomUnit#DdzRoomUnit(CrossActorDispatcher, GameServerGateway, Random)}）起真 Actor。
+ * 在同步执行器下是直接递归执行（看不出问题），在真进程里会卡到 RPC 超时。这里用
+ * {@link RoomUnit#RoomUnit(WarZoneUnitContext, com.zyd.game.rpc.ticket.RoomTicketStore,
+ * CrossServerMetrics)} 生产装配起真 Actor。
  */
-public class DdzRoomUnitActorRuntimeTest {
+public class RoomUnitActorRuntimeTest {
 
-    private static final CrossActorDispatcher DISPATCHER = new CrossActorDispatcher("actor_room_test");
+    private static final String PURPOSE = "actor_room_test";
+    private static final long EPOCH = 1L;
+    private static final CrossActorDispatcher DISPATCHER = new CrossActorDispatcher(PURPOSE);
 
     private static byte[] createRequest(String matchId, String roomType, long owner) {
         return new RoomCreateCodec().encodeRequest(new Object[] {
@@ -49,22 +53,24 @@ public class DdzRoomUnitActorRuntimeTest {
 
     private static byte[] enterRequest(String requestId, long userId, int zoneId, String roomId) {
         return new RoomEnterCodec().encodeRequest(new Object[] {
-                new RoomEnterRequest(requestId, userId, zoneId, roomId, 0L)});
+                new RoomEnterRequest(requestId, userId, zoneId, roomId, EPOCH)});
     }
 
     private static RoomEnterReply enter(byte[] payload) {
         return (RoomEnterReply) new RoomEnterCodec().decodeReply(payload);
     }
 
-    private static DdzRoomUnit unit() {
-        DdzRoomUnit unit = new DdzRoomUnit(DISPATCHER, GameServerGateway.noop(), new Random(1));
+    private static RoomUnit unit() {
+        WarZoneUnitContext context = new WarZoneUnitContext(PURPOSE, 1L, 0, List.of(11), EPOCH,
+                FeatureLifecycleType.PERSISTENT, GameServerGateway.noop());
+        RoomUnit unit = new RoomUnit(context, null, null);
         unit.onLoad();
         return unit;
     }
 
     @Test
     public void handleOnShardActorThreadShouldNotSelfDeadlock() throws Exception {
-        DdzRoomUnit unit = unit();
+        RoomUnit unit = unit();
         ExecutorService runner = Executors.newSingleThreadExecutor(runnable -> {
             Thread thread = new Thread(runnable, "test-on-actor");
             thread.setDaemon(true);
@@ -90,7 +96,7 @@ public class DdzRoomUnitActorRuntimeTest {
 
     @Test
     public void concurrentExternalHandlesShouldBeSerialisedByShardActor() throws Exception {
-        DdzRoomUnit unit = unit();
+        RoomUnit unit = unit();
         RoomCreateReply created = create(unit.handle(RoomCalls.OPERATION_CREATE,
                 createRequest("m-concurrent", "doudizhu", 100L)));
         assertTrue(created.created());

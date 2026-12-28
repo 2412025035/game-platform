@@ -53,7 +53,10 @@ import com.zyd.game.rpc.peer.contract.PeerMethodCodec;
 @CommandClass(CommandType.GAMEPLAY)
 public final class RoomCommandListeners {
 
+    private static final String CALLER = "RoomCommandListeners";
+
     private final ServerContext server;
+    private final RoomCrossClient crossClient = new RoomCrossClient();
 
     public RoomCommandListeners(ServerContext server) {
         this.server = server;
@@ -142,11 +145,14 @@ public final class RoomCommandListeners {
         String roomId = requestMsg.getString("roomId");
         if (manager.room(roomId) == null) {
             RoomCommandReply cross = forwardCross(cmd, session, user, RoomCalls.OPERATION_LEAVE,
-                    new RoomLeaveCodec(), new RoomLeaveRequest(requestId(user, "leave"), roomId, user.getId()));
+                    new RoomLeaveCodec(), new RoomLeaveRequest(requestId(user, "leave"), roomId, user.getId(),
+                            crossClient.leaseEpoch(gatewayOf(), user.getZone().getZoneId())));
             if (cross != null) {
                 int resultConst = cross.accepted() ? 0
                         : (CrossResultCodes.NOT_IN_ROOM.equals(cross.resultCode()) ? RoomResultConst.NOT_IN_ROOM
-                        : RoomResultConst.INTERNAL);
+                        : (CrossResultCodes.ROOM_BUSY.equals(cross.resultCode())
+                        || CrossResultCodes.NOT_OWNER.equals(cross.resultCode())
+                        ? RoomResultConst.ROOM_BUSY : RoomResultConst.INTERNAL));
                 send(cmd, Message.create().putInt("resultConst", resultConst)
                         .putString("resultMsg", cross.accepted() ? "" : cross.resultCode()), session);
                 if (cross.accepted()) {
@@ -179,11 +185,14 @@ public final class RoomCommandListeners {
         String roomId = requestMsg.getString("roomId");
         if (manager.room(roomId) == null) {
             RoomCommandReply cross = forwardCross(cmd, session, user, RoomCalls.OPERATION_READY,
-                    new RoomReadyCodec(), new RoomReadyRequest(requestId(user, "ready"), roomId, user.getId()));
+                    new RoomReadyCodec(), new RoomReadyRequest(requestId(user, "ready"), roomId, user.getId(),
+                            crossClient.leaseEpoch(gatewayOf(), user.getZone().getZoneId())));
             if (cross != null) {
                 int resultConst = cross.accepted() ? 0
                         : (CrossResultCodes.ILLEGAL_PHASE.equals(cross.resultCode()) ? RoomResultConst.ILLEGAL_PHASE
-                        : RoomResultConst.ROOM_NOT_FOUND);
+                        : (CrossResultCodes.ROOM_BUSY.equals(cross.resultCode())
+                        || CrossResultCodes.NOT_OWNER.equals(cross.resultCode())
+                        ? RoomResultConst.ROOM_BUSY : RoomResultConst.ROOM_NOT_FOUND));
                 send(cmd, Message.create().putInt("resultConst", resultConst)
                         .putString("resultMsg", cross.accepted() ? "" : cross.resultCode()), session);
                 return;
@@ -214,10 +223,14 @@ public final class RoomCommandListeners {
         if (manager.room(roomId) == null) {
             RoomCommandReply cross = forwardCross(cmd, session, user, RoomCalls.OPERATION_NEXT_ROUND,
                     new RoomNextRoundCodec(),
-                    new RoomNextRoundRequest(requestId(user, "nextRound"), roomId, user.getId()));
+                    new RoomNextRoundRequest(requestId(user, "nextRound"), roomId, user.getId(),
+                            crossClient.leaseEpoch(gatewayOf(), user.getZone().getZoneId())));
             if (cross != null) {
-                send(cmd, Message.create().putInt("resultConst", cross.accepted() ? 0 : RoomResultConst.ROOM_NOT_FOUND),
-                        session);
+                int resultConst = cross.accepted() ? 0
+                        : (CrossResultCodes.ROOM_BUSY.equals(cross.resultCode())
+                        || CrossResultCodes.NOT_OWNER.equals(cross.resultCode())
+                        ? RoomResultConst.ROOM_BUSY : RoomResultConst.ROOM_NOT_FOUND);
+                send(cmd, Message.create().putInt("resultConst", resultConst), session);
                 return;
             }
         }
@@ -236,24 +249,15 @@ public final class RoomCommandListeners {
      */
     private RoomCommandReply forwardCross(String cmd, Session session, User user, String operation,
                                           PeerMethodCodec codec, Object request) {
-        CrossServerRouterGateway gateway = CrossServerRouterRuntime.current().orElse(null);
+        CrossServerRouterGateway gateway = gatewayOf();
         if (gateway == null) {
             return null;
         }
-        int zoneId = user.getZone().getZoneId();
-        PeerCallReply reply = gateway.call(RoomCalls.PURPOSE, zoneId, operation,
-                codec.encodeRequest(new Object[] {request}));
-        if (reply.status() != PeerStatus.OK) {
-            onCrossFailure(cmd, session, user, reply);
-            return new RoomCommandReply(false, CrossResultCodes.ROOM_BUSY);
-        }
-        try {
-            return (RoomCommandReply) codec.decodeReply(reply.payload());
-        } catch (RuntimeException e) {
-            EngineLogger.defaultLog.warn("<RoomCommandListeners> 解码跨服命令应答失败 cmd={} user={} error={}",
-                    cmd, user.getId(), e.toString());
-            return new RoomCommandReply(false, CrossResultCodes.ROOM_BUSY);
-        }
+        return crossClient.call(CALLER, gateway, user.getZone().getZoneId(), operation, codec, request);
+    }
+
+    private static CrossServerRouterGateway gatewayOf() {
+        return CrossServerRouterRuntime.current().orElse(null);
     }
 
     /** 跨服请求的幂等 id。 */

@@ -1,4 +1,4 @@
-package com.zyd.game.crossserver.match;
+package com.zyd.game.crossserver.room;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -25,25 +25,32 @@ import com.zyd.game.rpc.match.RoomCreateRequest;
 import com.zyd.game.rpc.match.RoomEnterCodec;
 import com.zyd.game.rpc.match.RoomEnterReply;
 import com.zyd.game.rpc.match.RoomEnterRequest;
+import com.zyd.game.rpc.match.RoomLeaveCodec;
+import com.zyd.game.rpc.match.RoomLeaveRequest;
+import com.zyd.game.rpc.match.RoomNextRoundCodec;
+import com.zyd.game.rpc.match.RoomNextRoundRequest;
+import com.zyd.game.rpc.match.RoomReadyCodec;
+import com.zyd.game.rpc.match.RoomReadyRequest;
+import com.zyd.game.rpc.match.RoomCommandReply;
 
 /**
- * {@link DdzRoomUnit} 的承载：进房、座位、重连、失联停服与命令往返。
+ * {@link RoomUnit} 的承载：进房、座位、重连、失联停服与命令往返。
  *
  * <p>房间任务走真实分片 Actor（{@link TestActorExecutors}），记录型出口代替真实回源：
  * 断言「进房结果与推送事件」，并验证与生产一致的 Actor 串行语义；不依赖网络或协议描述符池。
  */
-public class DdzRoomUnitTest {
+public class RoomUnitTest {
 
     private final List<String> pushed = new ArrayList<>();
 
-    private final DdzRoomUnit unit = new DdzRoomUnit(
-            TestActorExecutors.actorBacked(), (roomId, type) -> recordingLinks(), fact -> { }, ownerId -> new ManualTimers(),
-            new Random(1));
+    private final RoomUnit unit = RoomTestFixtures.unit(
+            TestActorExecutors.actorBacked(), (roomId, type) -> recordingLinks(), fact -> { },
+            ownerId -> new ManualTimers(), new Random(1));
 
     @Test
     public void enterSeatsPlayerAndRepliesSeat() {
         unit.onLoad();
-        String roomId = unit.createRoom(100L);
+        String roomId = RoomTestFixtures.createRoom(unit, 100L);
         RoomEnterReply reply = unit.enter(new RoomEnterRequest("r1", 100L, 3, roomId, 0L));
         assertTrue(reply.joined());
         assertEquals(0, reply.seat());
@@ -53,7 +60,7 @@ public class DdzRoomUnitTest {
     @Test
     public void enterIsIdempotentForSamePlayer() {
         unit.onLoad();
-        String roomId = unit.createRoom(100L);
+        String roomId = RoomTestFixtures.createRoom(unit, 100L);
         unit.enter(new RoomEnterRequest("r1", 100L, 3, roomId, 0L));
         RoomEnterReply again = unit.enter(new RoomEnterRequest("r2", 100L, 3, roomId, 0L));
         assertTrue(again.joined());
@@ -63,7 +70,7 @@ public class DdzRoomUnitTest {
     @Test
     public void secondAndThirdPlayersTakeNextSeats() {
         unit.onLoad();
-        String roomId = unit.createRoom(100L);
+        String roomId = RoomTestFixtures.createRoom(unit, 100L);
         unit.enter(new RoomEnterRequest("r1", 100L, 3, roomId, 0L));
         assertEquals(1, unit.enter(new RoomEnterRequest("r2", 101L, 4, roomId, 0L)).seat());
         assertEquals(2, unit.enter(new RoomEnterRequest("r3", 102L, 5, roomId, 0L)).seat());
@@ -72,7 +79,7 @@ public class DdzRoomUnitTest {
     @Test
     public void fourthPlayerIsRejectedAsFull() {
         unit.onLoad();
-        String roomId = unit.createRoom(100L);
+        String roomId = RoomTestFixtures.createRoom(unit, 100L);
         unit.enter(new RoomEnterRequest("r1", 100L, 3, roomId, 0L));
         unit.enter(new RoomEnterRequest("r2", 101L, 4, roomId, 0L));
         unit.enter(new RoomEnterRequest("r3", 102L, 5, roomId, 0L));
@@ -100,7 +107,7 @@ public class DdzRoomUnitTest {
     @Test
     public void joinPushesStateToSeatedPlayer() {
         unit.onLoad();
-        String roomId = unit.createRoom(100L);
+        String roomId = RoomTestFixtures.createRoom(unit, 100L);
         pushed.clear();
         // 新房客（不是房主）占用空座：join 成功后会推全量状态。
         unit.enter(new RoomEnterRequest("r1", 101L, 7, roomId, 0L));
@@ -110,7 +117,7 @@ public class DdzRoomUnitTest {
     @Test
     public void rejoinOfSeatedPlayerPushesNoState() {
         unit.onLoad();
-        String roomId = unit.createRoom(100L);
+        String roomId = RoomTestFixtures.createRoom(unit, 100L);
         unit.enter(new RoomEnterRequest("r1", 100L, 7, roomId, 0L));
         pushed.clear();
         // 已在座的玩家重复进房是幂等的 REJOINED：状态没变，不重推。
@@ -121,7 +128,7 @@ public class DdzRoomUnitTest {
     @Test
     public void readyPushesStateAgain() {
         unit.onLoad();
-        String roomId = unit.createRoom(100L);
+        String roomId = RoomTestFixtures.createRoom(unit, 100L);
         unit.enter(new RoomEnterRequest("r1", 100L, 7, roomId, 0L));
         pushed.clear();
         unit.manager().ready(roomId, 100L).join();
@@ -131,7 +138,7 @@ public class DdzRoomUnitTest {
     @Test
     public void fencedUnitStopsServing() {
         unit.onLoad();
-        String roomId = unit.createRoom(100L);
+        String roomId = RoomTestFixtures.createRoom(unit, 100L);
         unit.onFenced();
         RoomEnterReply reply = unit.enter(new RoomEnterRequest("r1", 100L, 3, roomId, 0L));
         assertFalse(reply.joined());
@@ -147,7 +154,7 @@ public class DdzRoomUnitTest {
     @Test
     public void enterOperationRoundTripsThroughHandle() {
         unit.onLoad();
-        String roomId = unit.createRoom(100L);
+        String roomId = RoomTestFixtures.createRoom(unit, 100L);
         RoomEnterCodec codec = new RoomEnterCodec();
         byte[] request = codec.encodeRequest(new Object[] {new RoomEnterRequest("r1", 100L, 3, roomId, 0L)});
         RoomEnterReply reply = (RoomEnterReply) codec.decodeReply(unit.handle(RoomCalls.OPERATION_ENTER, request));
@@ -187,18 +194,56 @@ public class DdzRoomUnitTest {
 
     @Test
     public void staleLeaseEpochIsRejectedAsNotOwner() {
-        DdzRoomUnit epochUnit = new DdzRoomUnit(TestActorExecutors.actorBacked(),
+        RoomUnit epochUnit = RoomTestFixtures.unit(TestActorExecutors.actorBacked(),
                 (roomId, type) -> recordingLinks(), fact -> { }, ownerId -> new ManualTimers(), new Random(1),
                 7L, RoomMetrics.NOOP);
         epochUnit.onLoad();
-        String roomId = epochUnit.createRoom(100L);
+        String roomId = RoomTestFixtures.createRoom(epochUnit, 100L);
         RoomEnterReply stale = epochUnit.enter(new RoomEnterRequest("r1", 100L, 3, roomId, 6L));
         assertFalse(stale.joined());
         assertEquals("旧代次必须回 NOT_OWNER 让调用方刷新路由", "NOT_OWNER", stale.resultCode());
         RoomEnterReply current = epochUnit.enter(new RoomEnterRequest("r2", 100L, 3, roomId, 7L));
         assertTrue(current.joined());
         RoomEnterReply noEpoch = epochUnit.enter(new RoomEnterRequest("r3", 101L, 4, roomId, 0L));
-        assertTrue("未带代次（0）兼容旧调用，不做代次校验", noEpoch.joined());
+        assertFalse("缺少或过期的代次不得绕过租约栅栏", noEpoch.joined());
+        assertEquals("NOT_OWNER", noEpoch.resultCode());
+    }
+
+    @Test
+    public void staleLeaseEpochIsRejectedForReadyLeaveAndNextRound() {
+        RoomUnit epochUnit = RoomTestFixtures.unit(TestActorExecutors.actorBacked(),
+                (roomId, type) -> recordingLinks(), fact -> { }, ownerId -> new ManualTimers(), new Random(1),
+                7L, RoomMetrics.NOOP);
+        epochUnit.onLoad();
+        String roomId = RoomTestFixtures.createRoom(epochUnit, 100L);
+        assertTrue(epochUnit.enter(new RoomEnterRequest("e1", 100L, 3, roomId, 7L)).joined());
+        assertTrue(epochUnit.enter(new RoomEnterRequest("e2", 101L, 4, roomId, 7L)).joined());
+
+        RoomReadyCodec readyCodec = new RoomReadyCodec();
+        RoomCommandReply staleReady = (RoomCommandReply) readyCodec.decodeReply(epochUnit.handle(
+                RoomCalls.OPERATION_READY, readyCodec.encodeRequest(new Object[] {
+                        new RoomReadyRequest("ready-stale", roomId, 100L, 6L)})));
+        assertFalse(staleReady.accepted());
+        assertEquals("NOT_OWNER", staleReady.resultCode());
+
+        RoomLeaveCodec leaveCodec = new RoomLeaveCodec();
+        RoomCommandReply staleLeave = (RoomCommandReply) leaveCodec.decodeReply(epochUnit.handle(
+                RoomCalls.OPERATION_LEAVE, leaveCodec.encodeRequest(new Object[] {
+                        new RoomLeaveRequest("leave-stale", roomId, 100L, 6L)})));
+        assertFalse(staleLeave.accepted());
+        assertEquals("NOT_OWNER", staleLeave.resultCode());
+
+        RoomNextRoundCodec nextCodec = new RoomNextRoundCodec();
+        RoomCommandReply staleNext = (RoomCommandReply) nextCodec.decodeReply(epochUnit.handle(
+                RoomCalls.OPERATION_NEXT_ROUND, nextCodec.encodeRequest(new Object[] {
+                        new RoomNextRoundRequest("next-stale", roomId, 100L, 6L)})));
+        assertFalse(staleNext.accepted());
+        assertEquals("NOT_OWNER", staleNext.resultCode());
+
+        RoomCommandReply currentReady = (RoomCommandReply) readyCodec.decodeReply(epochUnit.handle(
+                RoomCalls.OPERATION_READY, readyCodec.encodeRequest(new Object[] {
+                        new RoomReadyRequest("ready-current", roomId, 100L, 7L)})));
+        assertTrue(currentReady.accepted());
     }
 
     @Test
@@ -215,11 +260,12 @@ public class DdzRoomUnitTest {
                 observed.add("dismissed:" + roomType + ":" + reason);
             }
         };
-        DdzRoomUnit metricUnit = new DdzRoomUnit(TestActorExecutors.actorBacked(),
+        RoomUnit metricUnit = RoomTestFixtures.unit(TestActorExecutors.actorBacked(),
                 (roomId, type) -> recordingLinks(), fact -> { }, ownerId -> new ManualTimers(), new Random(1),
                 0L, metrics);
         metricUnit.onLoad();
-        metricUnit.create(new RoomCreateRequest("r", "m-metric", "doudizhu", 100L));
+        String matchId = "m-metric";
+        metricUnit.create(new RoomCreateRequest("r", matchId, "doudizhu", 100L));
         assertTrue(observed.contains("created:doudizhu"));
     }
 

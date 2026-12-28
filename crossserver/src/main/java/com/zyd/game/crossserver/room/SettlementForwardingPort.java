@@ -1,4 +1,4 @@
-package com.zyd.game.crossserver.match;
+package com.zyd.game.crossserver.room;
 
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -27,7 +27,7 @@ import com.zyd.game.rpc.settlement.SettlementCalls;
  * 正好用来区分「已入账」与「重复投递命中」。
  *
  * <h2>幂等键</h2>
- * 每个玩家一份命令：{@code cross:ddz-settlement:<roundId>:<roomTypeId>:<userId>}
+ * 每个玩家一份命令：{@code cross:room-settlement:<roundId>:<roomTypeId>:<userId>}
  * （见 {@link CrossCommandIds}）。重投、切主后的重复投递、RPC 超时重试都必须复用同一个键 ——
  * 换了键就等于允许重复加（减）分。接收方按 {@code (roundId, userId)} 判重。
  *
@@ -77,7 +77,7 @@ final class SettlementForwardingPort implements SettlementPort {
         this(gateway, zoneOfUser, fenced, logSink, null);
     }
 
-    /** 带跨服指标出口的装配（生产路径由 {@code DdzRoomUnit} 传入；{@code null} = 不记）。 */
+    /** 带跨服指标出口的装配（生产路径由 {@code RoomUnit} 传入；{@code null} = 不记）。 */
     SettlementForwardingPort(GameServerGateway gateway, Map<Long, Integer> zoneOfUser,
                              BooleanSupplier fenced, LogSink logSink, CrossServerMetrics metrics) {
         this.gateway = gateway;
@@ -150,6 +150,6 @@ final class SettlementForwardingPort implements SettlementPort {
 
     /** 确定性幂等键：同一局同一玩家永远得到同一个字符串。 */
     static String commandId(SettlementFact fact, SettlementFact.Participant participant) {
-        return CrossCommandIds.of("ddz-settlement", fact.roundId(), fact.roomTypeId(), participant.userId());
+        return CrossCommandIds.of("room-settlement", fact.roundId(), fact.roomTypeId(), participant.userId());
     }
 }

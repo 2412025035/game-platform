@@ -26,8 +26,8 @@ public class CrossServerMetricsTest {
         metrics.gameStarted("doudizhu");
         metrics.gameSettled("doudizhu", 1_500L);
         metrics.ticketConsumed("ok");
-        metrics.leaseFenced("ddz-room");
-        metrics.unitLoaded("ddz-room");
+        metrics.leaseFenced("room");
+        metrics.unitLoaded("room");
 
         assertTrue(events.contains("INFO:crossserver.room.created"));
         assertTrue(events.contains("INFO:crossserver.room.dismissed"));
@@ -92,8 +92,8 @@ public class CrossServerMetricsTest {
         metrics.matchClaimConflict();
         metrics.matchFanoutFailed();
         metrics.ticketConsumed("replayed");
-        metrics.leaseFenced("ddz-room");
-        metrics.unitLoaded("ddz-room");
+        metrics.leaseFenced("room");
+        metrics.unitLoaded("room");
         metrics.settlementForward("done");
         metrics.settlementForward("failed");
 
@@ -109,9 +109,9 @@ public class CrossServerMetricsTest {
         assertEquals(1.0, registry.get("crossserver.match.fanout.failed").counter().count(), 0.0);
         assertEquals(1.0, registry.get("crossserver.ticket.consumed").tag("result", "replayed")
                 .counter().count(), 0.0);
-        assertEquals(1.0, registry.get("crossserver.lease.fenced").tag("purpose", "ddz-room")
+        assertEquals(1.0, registry.get("crossserver.lease.fenced").tag("purpose", "room")
                 .counter().count(), 0.0);
-        assertEquals(1.0, registry.get("crossserver.unit.loaded").tag("purpose", "ddz-room")
+        assertEquals(1.0, registry.get("crossserver.unit.loaded").tag("purpose", "room")
                 .counter().count(), 0.0);
         assertEquals(1.0, registry.get("crossserver.settlement.forward").tag("result", "done")
                 .counter().count(), 0.0);

@@ -1,4 +1,4 @@
-package com.zyd.game.crossserver.match;
+package com.zyd.game.crossserver.room;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -13,8 +13,12 @@ import java.util.Random;
 
 import org.junit.Test;
 
+import com.zyd.game.crossserver.FeatureLifecycleType;
 import com.zyd.game.crossserver.GameServerGateway;
 import com.zyd.game.crossserver.MailDelivery;
+import com.zyd.game.crossserver.WarZoneUnit;
+import com.zyd.game.crossserver.WarZoneUnitContext;
+import com.zyd.game.crossserver.match.MatchModule;
 import com.zyd.game.misc.match.MatchIntent;
 import com.zyd.game.misc.match.MatchQueueStore;
 import com.zyd.game.misc.match.RedisMatchQueueStore;
@@ -28,6 +32,9 @@ import com.zyd.game.misc.room.runtime.RoomManager;
 import com.zyd.game.rpc.match.MatchCalls;
 import com.zyd.game.rpc.match.MatchFoundCodec;
 import com.zyd.game.rpc.match.MatchFoundNotice;
+import com.zyd.game.rpc.match.MatchJoinCodec;
+import com.zyd.game.rpc.match.MatchJoinReply;
+import com.zyd.game.rpc.match.MatchJoinRequest;
 import com.zyd.game.rpc.match.RoomCalls;
 import com.zyd.game.rpc.match.RoomCommandReply;
 import com.zyd.game.rpc.match.RoomGameCommandCodec;
@@ -64,7 +71,7 @@ public class CrossMatchRoomFlowTest {
     private final InMemoryQueue queue = new InMemoryQueue();
     private final RecordingLinks links = new RecordingLinks();
     private final List<String> metrics = new ArrayList<>();
-    private final DdzRoomUnit roomUnit = newRoomUnit(EPOCH);
+    private final RoomUnit roomUnit = newRoomUnit(EPOCH);
 
     @org.junit.Before
     public void loadRoomUnit() {
@@ -116,8 +123,7 @@ public class CrossMatchRoomFlowTest {
     @Test
     public void threeZonesGetSameRoomIdAndEnterSameTable() {
         List<MatchFoundNotice> notices = new ArrayList<>();
-        DdzMatchUnit matchUnit = new DdzMatchUnit(queue, 3, List.of(ZONE_A, ZONE_B, ZONE_C),
-                new MatchFoundGateway(notices));
+        WarZoneUnit matchUnit = newMatchUnit(new MatchFoundGateway(notices));
         join(matchUnit, ALICE, ZONE_A, 1000);
         join(matchUnit, BOB, ZONE_B, 2000);
         join(matchUnit, CAROL, ZONE_C, 3000);
@@ -159,13 +165,16 @@ public class CrossMatchRoomFlowTest {
         assertTrue(r3.resultCode(), r3.accepted());
         assertEquals(com.zyd.game.misc.room.core.RoomPhase.PLAYING, roomUnit.manager().room(roomId2).phase());
         assertTrue("开局指标应可见", metrics.contains("started:doudizhu"));
+
+        // room.gameCommand 只透传不透明负载，由 DoudizhuHandler 按 gameCmd 处理。
+        RoomCommandReply command = gameCommand(ALICE, roomId2, "3_2", EPOCH);
+        assertTrue("已注册游戏处理器必须受理房间传输层命令", command.accepted());
     }
 
     @Test
     public void staleEpochCommandIsRejectedAsNotOwner() {
         List<MatchFoundNotice> notices = new ArrayList<>();
-        DdzMatchUnit matchUnit = new DdzMatchUnit(queue, 3, List.of(ZONE_A, ZONE_B, ZONE_C),
-                new MatchFoundGateway(notices));
+        WarZoneUnit matchUnit = newMatchUnit(new MatchFoundGateway(notices));
         join(matchUnit, ALICE, ZONE_A, 1000);
         join(matchUnit, BOB, ZONE_B, 2000);
         join(matchUnit, CAROL, ZONE_C, 3000);
@@ -182,8 +191,7 @@ public class CrossMatchRoomFlowTest {
     @Test
     public void reconnectAfterDisconnectKeepsSeat() {
         List<MatchFoundNotice> notices = new ArrayList<>();
-        DdzMatchUnit matchUnit = new DdzMatchUnit(queue, 3, List.of(ZONE_A, ZONE_B, ZONE_C),
-                new MatchFoundGateway(notices));
+        WarZoneUnit matchUnit = newMatchUnit(new MatchFoundGateway(notices));
         join(matchUnit, ALICE, ZONE_A, 1000);
         join(matchUnit, BOB, ZONE_B, 2000);
         join(matchUnit, CAROL, ZONE_C, 3000);
@@ -206,8 +214,7 @@ public class CrossMatchRoomFlowTest {
     @Test
     public void staleEpochRejectedAndNewOwnerTakesOverAfterFence() {
         List<MatchFoundNotice> notices = new ArrayList<>();
-        DdzMatchUnit matchUnit = new DdzMatchUnit(queue, 3, List.of(ZONE_A, ZONE_B, ZONE_C),
-                new MatchFoundGateway(notices));
+        WarZoneUnit matchUnit = newMatchUnit(new MatchFoundGateway(notices));
         join(matchUnit, ALICE, ZONE_A, 1000);
         join(matchUnit, BOB, ZONE_B, 2000);
         join(matchUnit, CAROL, ZONE_C, 3000);
@@ -226,7 +233,7 @@ public class CrossMatchRoomFlowTest {
         assertEquals("NOT_OWNER", oldOwner.resultCode());
         assertTrue(links.pushed.isEmpty() || links.pushed.stream().allMatch(e -> e.equals("dismissed")));
 
-        DdzRoomUnit newOwner = newRoomUnit(EPOCH + 1);
+        RoomUnit newOwner = newRoomUnit(EPOCH + 1);
         newOwner.onLoad();
         RoomCreateReply created = newOwner.create(new RoomCreateRequest("r-new", "m-new", "doudizhu", BOB));
         assertTrue(created.created());
@@ -246,14 +253,13 @@ public class CrossMatchRoomFlowTest {
         FakeTicketRedis redis = new FakeTicketRedis();
         RoomTicketStore tickets = new RoomTicketStore(redis, () -> 1_700_000_000_000L,
                 () -> "nonce-" + java.util.UUID.randomUUID());
-        DdzRoomUnit ticketUnit = new DdzRoomUnit(TestActorExecutors.actorBacked(), (roomId, type) -> links,
-                fact -> { }, ownerId -> new ManualTimers(), new Random(7), EPOCH, RoomMetrics.NOOP,
-                tickets, null);
+        RoomUnit ticketUnit = RoomTestFixtures.unit(TestActorExecutors.actorBacked(),
+                (roomId, type) -> links, fact -> { }, ownerId -> new ManualTimers(), new Random(7), EPOCH,
+                RoomMetrics.NOOP, tickets, null);
         ticketUnit.onLoad();
 
         List<MatchFoundNotice> notices = new ArrayList<>();
-        DdzMatchUnit matchUnit = new DdzMatchUnit(queue, 3, List.of(ZONE_A, ZONE_B, ZONE_C),
-                new MatchFoundGateway(notices));
+        WarZoneUnit matchUnit = newMatchUnit(new MatchFoundGateway(notices));
         join(matchUnit, ALICE, ZONE_A, 1000);
         join(matchUnit, BOB, ZONE_B, 2000);
         join(matchUnit, CAROL, ZONE_C, 3000);
@@ -284,22 +290,32 @@ public class CrossMatchRoomFlowTest {
         assertEquals("TICKET_REPLAYED", replay.resultCode());
     }
 
-    private void join(DdzMatchUnit unit, long userId, int zoneId, long at) {
-        unit.join(new com.zyd.game.rpc.match.MatchJoinRequest("req-" + userId, userId, zoneId, "doudizhu", 0, at));
+    private WarZoneUnit newMatchUnit(GameServerGateway gateway) {
+        WarZoneUnitContext context = new WarZoneUnitContext(MatchCalls.PURPOSE, 1L, 0,
+                List.of(ZONE_A, ZONE_B, ZONE_C), 1L, FeatureLifecycleType.PERSISTENT, gateway);
+        return new MatchModule(queue).createUnit(context);
+    }
+
+    private void join(WarZoneUnit unit, long userId, int zoneId, long at) {
+        byte[] payload = new MatchJoinCodec().encodeRequest(new Object[] {
+                new MatchJoinRequest("req-" + userId, userId, zoneId, "doudizhu", 0, at)});
+        MatchJoinReply reply = (MatchJoinReply) new MatchJoinCodec().decodeReply(
+                unit.handle(MatchCalls.OPERATION_JOIN, payload));
+        assertTrue(reply.accepted());
     }
 
     private RoomCreateReply create(long userId, int zoneId, String matchId) {
         return createOn(roomUnit, userId, zoneId, matchId);
     }
 
-    private RoomCreateReply createOn(DdzRoomUnit unit, long userId, int zoneId, String matchId) {
+    private RoomCreateReply createOn(RoomUnit unit, long userId, int zoneId, String matchId) {
         byte[] payload = new RoomCreateCodec().encodeRequest(new Object[] {
                 new RoomCreateRequest("create:" + userId, matchId, "doudizhu", ALICE)});
         return (RoomCreateReply) new RoomCreateCodec().decodeReply(
                 unit.handle(RoomCalls.OPERATION_CREATE, payload));
     }
 
-    private RoomTicketEnterReply enterByTicket(DdzRoomUnit unit, String nonce, int zoneId) {
+    private RoomTicketEnterReply enterByTicket(RoomUnit unit, String nonce, int zoneId) {
         byte[] payload = new com.zyd.game.rpc.match.RoomTicketEnterCodec().encodeRequest(new Object[] {
                 new com.zyd.game.rpc.match.RoomTicketEnterRequest("ticket:" + nonce, nonce, zoneId)});
         return (RoomTicketEnterReply) new com.zyd.game.rpc.match.RoomTicketEnterCodec().decodeReply(
@@ -343,7 +359,7 @@ public class CrossMatchRoomFlowTest {
     private RoomCommandReply ready(long userId, String roomId) {
         RoomReadyCodec codec = new RoomReadyCodec();
         byte[] payload = codec.encodeRequest(new Object[] {
-                new RoomReadyRequest("ready:" + userId, roomId, userId)});
+                new RoomReadyRequest("ready:" + userId, roomId, userId, EPOCH)});
         return (RoomCommandReply) codec.decodeReply(roomUnit.handle(RoomCalls.OPERATION_READY, payload));
     }
 
@@ -363,8 +379,8 @@ public class CrossMatchRoomFlowTest {
                 roomUnit.handle(RoomCalls.OPERATION_ENTER, payload));
     }
 
-    private DdzRoomUnit newRoomUnit(long epoch) {
-        return new DdzRoomUnit(TestActorExecutors.actorBacked(), (roomId, type) -> links, fact -> { },
+    private RoomUnit newRoomUnit(long epoch) {
+        return RoomTestFixtures.unit(TestActorExecutors.actorBacked(), (roomId, type) -> links, fact -> { },
                 ownerId -> new ManualTimers(), new Random(7), epoch, new RoomMetrics() {
                     @Override
                     public void roomCreated(String roomType) {
@@ -416,7 +432,7 @@ public class CrossMatchRoomFlowTest {
         }
     }
 
-    /** 内存队列（与 DdzMatchUnitTest 同语义的精简版）：按 scope 隔离 + 原子 claim。 */
+    /** 内存队列（与 MatchUnitTest 同语义的精简版）：按 scope 隔离 + 原子 claim。 */
     private static final class InMemoryQueue implements MatchQueueStore {
 
         private record Scoped(String scope, MatchIntent intent) {

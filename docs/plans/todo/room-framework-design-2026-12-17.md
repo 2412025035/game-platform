@@ -3,7 +3,7 @@
 状态：**🚧 设计（2026-12-17；R0–R3 已落地，R4 进行中，进度见 §13）**。本文只确定设计与不变量。
 2026-12-27 复核修正：§4.1 的房间 Actor 现状与匹配 Actor 落点、§12 的目录结构已按实际代码更新。
 后续完整改造方案（去斗地主化 / RoomType 驱动 / 语义化房间 RPC / `RoomExecutor` future 化）见
-`docs/plans/todo/room-refactor-plan-2026-12-27.md`。
+`docs/plans/done/room-refactor-plan-2026-12-27.md`。
 第一款落地游戏见 `doudizhu-h5-plan-2026-12-17.md`，客户端选型见 `h5-client-tech-stack-plan-2026-12-17.md`。
 
 ## 0. 一页摘要
@@ -166,10 +166,10 @@ public interface GameHandler {
   `super("room", ActorLane.NORMAL)`；key 为 `ActorKey.of("room", "main", roomId.hashCode())`（房号哈希，碰撞只共享队列不变错）；
   生命周期 `ActorLifecyclePreset.ALWAYS_ALIVE`（房间状态权威在 actor 内存里，不能让空闲回收丢掉对局）；
   **一个房间一个 actor**：同一 `roomId` 严格串行、不同房间并行。
-- 跨服房间：`crossserver` 的 `DdzRoomUnit` 把房间任务经 `CrossActorDispatcher` 投到**组级**分片 Actor
+- 跨服房间：`crossserver` 的 `crossserver.room.RoomUnit` 把房间任务经 `CrossActorDispatcher` 投到**组级**分片 Actor
   （`ActorKey.of("cross_activity", purpose, groupIndex)`）；同一组内所有房间共享该串行队列。
-  宿主把 `room.*` 处理也投到同一分片 Actor，因此 `DdzRoomUnit` 在 Actor 线程内检测到后内联执行，避免再投同一 Actor 自锁。
-- 匹配：`crossserver` 的 `ddz-match` 单元同样经 `CrossActorDispatcher` 的组级 Actor 串行裁决；
+  宿主把 `room.*` 处理也投到同一分片 Actor，因此 `RoomUnit` 在 Actor 线程内检测到后内联执行，避免再投同一 Actor 自锁。
+- 匹配：`crossserver` 的 `crossserver.match.MatchUnit`（purpose `match`）同样经 `CrossActorDispatcher` 的组级 Actor 串行裁决；
   队列状态在 Redis ZSET（按组隔离键），不依赖本地内存 actor 跨重启存活。
 - 投递语义：`RoomExecutor.submit(roomId, task)` 由生产实现（`RoomActorRuntime` / 分片 Actor）负责串行排队；
   邮箱满或运行时关闭时执行器抛 `RejectedExecutionException`，`RoomManager` 包装为
@@ -378,10 +378,9 @@ mainserver/src/main/java/com/zyd/game/gameserver/module/room/
   runtime/  (RoomActorRuntime —— 房间 actor 类型；RoomHost 本地装配工厂；RoomRuntime；
              RoomTimerScheduler；RoomPushLinks 在 room 包下)
 mainserver/src/main/java/com/zyd/game/gameserver/module/doudizhu/   ← 监听器/扩展（规则插件已独立）
-games/doudizhu/      斗地主纯规则（Card/Deck/CardPattern/PlayValidator/GameScorer）
-games/doudizhu-room/ 斗地主房间插件（DoudizhuHandler、DdzRound、DoudizhuCommands）
-crossserver/src/main/java/com/zyd/game/crossserver/match/
-  DdzMatchUnit/DdzMatchModule（ddz-match）、DdzRoomUnit/DdzRoomModule（ddz-room）
+games/doudizhu-room/ 斗地主插件：纯规则（com.zyd.game.doudizhu）+ 房间适配（DoudizhuPlugin、DoudizhuHandler、DdzRound、DoudizhuCommands）
+crossserver/src/main/java/com/zyd/game/crossserver/
+  match/MatchUnit、MatchModule（match）；room/RoomUnit、RoomModule（room）
 server-rpc/src/main/java/com/zyd/game/rpc/match/  房间/匹配契约（RoomCalls、CrossResultCodes 等）
 proto/com/zyd/game/gameserver/module/room/room.proto                2_*
 proto/com/zyd/game/gameserver/module/doudizhu/doudizhu.proto        3_*

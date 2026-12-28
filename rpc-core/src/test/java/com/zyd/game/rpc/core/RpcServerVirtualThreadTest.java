@@ -1,17 +1,27 @@
 package com.zyd.game.rpc.core;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import jdk.jfr.Recording;
+import jdk.jfr.consumer.RecordedEvent;
+import jdk.jfr.consumer.RecordingFile;
 
 import org.junit.After;
 import org.junit.Test;
@@ -128,6 +138,73 @@ public class RpcServerVirtualThreadTest {
         assertTrue("并发失败: " + failures, failures.isEmpty());
         assertTrue("全部 handler 都应运行在虚拟线程", handlerVirtual.stream().allMatch(Boolean::booleanValue));
         assertTrue("并发阻塞不应串行化到超时: " + elapsedMs + "ms", elapsedMs < 8_000L);
+    }
+
+    @Test
+    public void inFlightBudgetSuspendsVirtualThreadsUntilDownstreamCompletes() throws Exception {
+        start(600);
+        channel.close();
+        channel = RpcChannel.connect("127.0.0.1", server.port(), 5_000L, 1);
+        AtomicInteger completed = new AtomicInteger();
+        try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            Future<DynamicMessage> first = pool.submit(() -> channel.call(METHOD, echo("first")));
+            while (handlerVirtual.isEmpty()) {
+                Thread.sleep(5);
+            }
+            Future<DynamicMessage> second = pool.submit(() -> {
+                DynamicMessage reply = channel.call(METHOD, echo("second"));
+                completed.incrementAndGet();
+                return reply;
+            });
+            Thread.sleep(80);
+            assertFalse("许可耗尽时第二个虚拟线程应挂起等待许可", second.isDone());
+            assertEquals("first", first.get(5, TimeUnit.SECONDS).getField(ECHO.findFieldByName("text")));
+            assertEquals("second", second.get(5, TimeUnit.SECONDS).getField(ECHO.findFieldByName("text")));
+        }
+        assertEquals(1, completed.get());
+        assertTrue(handlerVirtual.stream().allMatch(Boolean::booleanValue));
+    }
+
+    @Test
+    public void concurrentBlockingCallsDoNotPinVirtualThreadCarriers() throws Exception {
+        start(80);
+        int calls = 24;
+        Path dump = Files.createTempFile("vthread-pinned-", ".jfr");
+        List<Throwable> failures = new CopyOnWriteArrayList<>();
+        try {
+            try (Recording recording = new Recording()) {
+                recording.enable("jdk.VirtualThreadPinned").withThreshold(Duration.ZERO);
+                recording.start();
+                try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
+                    CountDownLatch done = new CountDownLatch(calls);
+                    for (int i = 0; i < calls; i++) {
+                        String text = "pin-" + i;
+                        pool.execute(() -> {
+                            try {
+                                channel.call(METHOD, echo(text));
+                            } catch (Throwable t) {
+                                failures.add(t);
+                            } finally {
+                                done.countDown();
+                            }
+                        });
+                    }
+                    assertTrue("并发 RPC 未在预期时间内完成", done.await(10, TimeUnit.SECONDS));
+                }
+                recording.stop();
+                recording.dump(dump);
+            }
+            assertTrue("并发失败: " + failures, failures.isEmpty());
+            assertTrue("handler 应运行在虚拟线程", handlerVirtual.stream().allMatch(Boolean::booleanValue));
+            List<RecordedEvent> pinned = RecordingFile.readAllEvents(dump).stream()
+                    .filter(event -> event.getEventType().getName().equals("jdk.VirtualThreadPinned"))
+                    .filter(event -> event.getThread() != null
+                            && event.getThread().getJavaName().startsWith("grpc-server-"))
+                    .toList();
+            assertTrue("gRPC 处理线程出现载体钉住事件: " + pinned, pinned.isEmpty());
+        } finally {
+            Files.deleteIfExists(dump);
+        }
     }
 
     @Test

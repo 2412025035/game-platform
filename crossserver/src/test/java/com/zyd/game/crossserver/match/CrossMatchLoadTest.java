@@ -29,6 +29,7 @@ import com.zyd.game.crossserver.CrossServerMetrics;
 import com.zyd.game.crossserver.GameServerGateway;
 import com.zyd.game.crossserver.MailDelivery;
 import com.zyd.game.misc.match.RedisMatchQueueStore;
+import com.zyd.game.misc.room.core.RoomType;
 import com.zyd.game.redis.RedisManager;
 import com.zyd.game.redis.RedisNode;
 import com.zyd.game.redis.RedisNodeSpec;
@@ -46,7 +47,7 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
  * <h2>测什么 / 不测什么</h2>
  * <ul>
  *   <li><b>测</b>：1000 个玩家（3 个区服）并发 {@code match.join}；真实 Redis ZSET（Lua 原子入队 / 领取）、
- *       真实 {@link DdzMatchUnit} 裁决与真实协议编解码（{@link MatchJoinCodec} / {@link MatchFoundCodec}）。
+ *       真实 {@link MatchUnit} 裁决与真实协议编解码（{@link MatchJoinCodec} / {@link MatchFoundCodec}）。
  *       单 matcher 场景按分片 actor 的真实模型把单元请求<b>串行</b>投递（客户端并发在网关排队）；
  *       双 matcher 场景用两条独立串行执行器模拟两台匹配器争抢同一队列（验证 A6-1 原子领取不重复成桌）。</li>
  *   <li><b>不测</b>：跨服 gRPC 网络往返（{@code CrossServerClient}）与多机带宽 —— 压测报告里如实注明，
@@ -74,6 +75,8 @@ public class CrossMatchLoadTest {
     private static final int ZONE_C = 13;
     private static final List<Integer> GROUP = List.of(ZONE_A, ZONE_B, ZONE_C);
     private static final String ROOM_TYPE = "doudizhu";
+    private static final Map<String, RoomType> ROOM_TYPES = Map.of(ROOM_TYPE,
+            new RoomType(ROOM_TYPE, "test", SEATS, SEATS, 0, Map.of()));
 
     private String nodeName;
     private RedisNode redis;
@@ -114,7 +117,7 @@ public class CrossMatchLoadTest {
         RecordingGateway gateway = new RecordingGateway();
         SimpleMeterRegistry registry = new SimpleMeterRegistry();
         CrossServerMetrics metrics = new CrossServerMetrics(registry, null);
-        DdzMatchUnit unit = new DdzMatchUnit(queue, SEATS, GROUP, gateway, scope, metrics);
+        MatchUnit unit = new MatchUnit(queue, ROOM_TYPES, GROUP, gateway, scope, metrics, System::currentTimeMillis);
 
         // 三台游戏服客户端并发发请求；匹配单元按「组级 Actor 串行」模型执行。
         ExecutorService matcherActor = Executors.newSingleThreadExecutor(runnable -> {
@@ -217,8 +220,8 @@ public class CrossMatchLoadTest {
         RecordingGateway gateway = new RecordingGateway();
         SimpleMeterRegistry registry = new SimpleMeterRegistry();
         CrossServerMetrics metrics = new CrossServerMetrics(registry, null);
-        DdzMatchUnit matcherOne = new DdzMatchUnit(queue, SEATS, GROUP, gateway, scope, metrics);
-        DdzMatchUnit matcherTwo = new DdzMatchUnit(queue, SEATS, GROUP, gateway, scope, metrics);
+        MatchUnit matcherOne = new MatchUnit(queue, ROOM_TYPES, GROUP, gateway, scope, metrics, System::currentTimeMillis);
+        MatchUnit matcherTwo = new MatchUnit(queue, ROOM_TYPES, GROUP, gateway, scope, metrics, System::currentTimeMillis);
 
         ExecutorService actorOne = Executors.newSingleThreadExecutor(daemon("load-matcher-1"));
         ExecutorService actorTwo = Executors.newSingleThreadExecutor(daemon("load-matcher-2"));
@@ -313,7 +316,7 @@ public class CrossMatchLoadTest {
     }
 
     /** 模拟组级 actor：把单元调用串行投到单线程执行器。 */
-    private static MatchJoinReply submitToActor(ExecutorService actor, DdzMatchUnit unit, byte[] payload)
+    private static MatchJoinReply submitToActor(ExecutorService actor, MatchUnit unit, byte[] payload)
             throws Exception {
         Callable<byte[]> call = () -> unit.handle(MatchCalls.OPERATION_JOIN, payload);
         Future<byte[]> future = actor.submit(call);

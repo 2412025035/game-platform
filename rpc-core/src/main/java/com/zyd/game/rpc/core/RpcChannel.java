@@ -2,6 +2,7 @@ package com.zyd.game.rpc.core;
 
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 
 import com.google.common.util.concurrent.ListenableFuture;
@@ -11,6 +12,7 @@ import io.grpc.CallOptions;
 import io.grpc.ManagedChannel;
 import io.grpc.ManagedChannelBuilder;
 import io.grpc.MethodDescriptor;
+import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
 import io.grpc.stub.ClientCalls;
 
@@ -31,20 +33,35 @@ public final class RpcChannel implements AutoCloseable {
 
     private static final long CLOSE_TIMEOUT_SECONDS = 5L;
 
+    /** 每条通道默认的下游在途预算，超出时同步调用在虚拟线程上等待许可。 */
+    public static final int DEFAULT_MAX_IN_FLIGHT = 256;
+
     private final ManagedChannel channel;
     private final long deadlineMs;
+    private final int maxInFlight;
+    private final Semaphore inFlight;
 
-    private RpcChannel(ManagedChannel channel, long deadlineMs) {
+    private RpcChannel(ManagedChannel channel, long deadlineMs, int maxInFlight) {
         this.channel = channel;
         this.deadlineMs = deadlineMs;
+        this.maxInFlight = maxInFlight;
+        this.inFlight = new Semaphore(maxInFlight);
     }
 
     public static RpcChannel connect(String host, int port, long deadlineMs) {
+        return connect(host, port, deadlineMs, DEFAULT_MAX_IN_FLIGHT);
+    }
+
+    public static RpcChannel connect(String host, int port, long deadlineMs, int maxInFlight) {
         if (deadlineMs <= 0) {
             throw new IllegalArgumentException("deadlineMs 必须为正：不提供「无限等」的默认值，"
                     + "否则服务端卡住时调用方线程会一直挂着且没有日志");
         }
-        return new RpcChannel(ManagedChannelBuilder.forAddress(host, port).usePlaintext().build(), deadlineMs);
+        if (maxInFlight <= 0) {
+            throw new IllegalArgumentException("maxInFlight 必须为正：" + maxInFlight);
+        }
+        return new RpcChannel(ManagedChannelBuilder.forAddress(host, port).usePlaintext().build(), deadlineMs,
+                maxInFlight);
     }
 
     /**
@@ -58,15 +75,36 @@ public final class RpcChannel implements AutoCloseable {
     public DynamicMessage call(MethodDescriptor<DynamicMessage, DynamicMessage> method, DynamicMessage request) {
         BlockingGuard.check("RpcChannel.call " + methodName(method));
         long startNanos = System.nanoTime();
+        boolean acquired = false;
         try {
+            acquired = acquire(method);
+            long remainingMs = Math.max(1L, deadlineMs - elapsedMs(startNanos));
             DynamicMessage reply = ClientCalls.blockingUnaryCall(channel, method,
-                    CallOptions.DEFAULT.withDeadlineAfter(deadlineMs, TimeUnit.MILLISECONDS), request);
+                    CallOptions.DEFAULT.withDeadlineAfter(remainingMs, TimeUnit.MILLISECONDS), request);
             RpcMetrics.INSTANCE.record(methodName(method), elapsedMs(startNanos), null);
             return reply;
         } catch (StatusRuntimeException e) {
             // 失败也记耗时与状态码：DEADLINE_EXCEEDED 与 UNAVAILABLE 必须能分开看。
             RpcMetrics.INSTANCE.record(methodName(method), elapsedMs(startNanos), e.getStatus().getCode().name());
             throw e;
+        } finally {
+            if (acquired) {
+                inFlight.release();
+            }
+        }
+    }
+
+    private boolean acquire(MethodDescriptor<?, ?> method) {
+        try {
+            if (inFlight.tryAcquire(deadlineMs, TimeUnit.MILLISECONDS)) {
+                return true;
+            }
+            throw Status.DEADLINE_EXCEEDED
+                    .withDescription("下游在途预算耗尽: " + methodName(method) + " maxInFlight=" + maxInFlight)
+                    .asRuntimeException();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw Status.CANCELLED.withDescription("等待下游在途预算时被取消").withCause(e).asRuntimeException();
         }
     }
 
@@ -84,9 +122,24 @@ public final class RpcChannel implements AutoCloseable {
     public CompletableFuture<DynamicMessage> callAsync(MethodDescriptor<DynamicMessage, DynamicMessage> method,
                                                        DynamicMessage request) {
         long startNanos = System.nanoTime();
-        CallOptions options = CallOptions.DEFAULT.withDeadlineAfter(deadlineMs, TimeUnit.MILLISECONDS);
-        ListenableFuture<DynamicMessage> call = ClientCalls.futureUnaryCall(channel.newCall(method, options), request);
+        if (!inFlight.tryAcquire()) {
+            StatusRuntimeException error = Status.RESOURCE_EXHAUSTED
+                    .withDescription("下游在途预算耗尽: " + methodName(method))
+                    .asRuntimeException();
+            RpcMetrics.INSTANCE.record(methodName(method), elapsedMs(startNanos),
+                    error.getStatus().getCode().name());
+            return CompletableFuture.failedFuture(error);
+        }
         CompletableFuture<DynamicMessage> result = new CompletableFuture<>();
+        ListenableFuture<DynamicMessage> call;
+        try {
+            CallOptions options = CallOptions.DEFAULT.withDeadlineAfter(deadlineMs, TimeUnit.MILLISECONDS);
+            call = ClientCalls.futureUnaryCall(channel.newCall(method, options), request);
+        } catch (Throwable t) {
+            inFlight.release();
+            RpcMetrics.INSTANCE.record(methodName(method), elapsedMs(startNanos), t.getClass().getSimpleName());
+            throw t;
+        }
         call.addListener(() -> {
             try {
                 DynamicMessage reply = call.get();
@@ -104,6 +157,8 @@ public final class RpcChannel implements AutoCloseable {
                 result.completeExceptionally(cause);
             } catch (Throwable t) {
                 result.completeExceptionally(t);
+            } finally {
+                inFlight.release();
             }
         }, Runnable::run);
         return result;

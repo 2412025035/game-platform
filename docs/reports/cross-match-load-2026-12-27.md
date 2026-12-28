@@ -1,8 +1,8 @@
 # 跨服匹配压测报告（A6-4）
 
-- 日期：2026-12-27
+- 日期：2026-12-27（初测）；2026-12-28（P4/P6 完成后复跑）
 - 用例：`crossserver/src/test/java/com/zyd/game/crossserver/match/CrossMatchLoadTest.java`
-- 被测对象：`DdzMatchUnit`（匹配裁决 / `match.found` 扇出）+ `RedisMatchQueueStore`（Lua 原子队列）+ `MatchJoinCodec` / `MatchFoundCodec`
+- 被测对象：`MatchUnit`（匹配裁决 / `match.found` 扇出）+ `RedisMatchQueueStore`（Lua 原子队列）+ `MatchJoinCodec` / `MatchFoundCodec`
 - 关联规划：`docs/plans/todo/cross-server-matchmaking-plan-2026-12-21.md` §11.2 A6-4
 
 ## 1. 场景与口径
@@ -18,7 +18,7 @@
 | 网关 | `RecordingGateway`（内存记录 `match.found`，不经过真实网络） |
 | 指标 | `CrossServerMetrics` + `SimpleMeterRegistry` |
 
-**测什么**：真 Redis ZSET 与 Lua 原子入队 / 整桌领取、真 `DdzMatchUnit` 裁决、真协议编解码；
+**测什么**：真 Redis ZSET 与 Lua 原子入队 / 整桌领取、真 `MatchUnit` 裁决、真协议编解码；
 结果无丢、无重、无重复成桌，同组约束成立，指标计数一致。
 
 **不测什么**：跨服 gRPC 网络往返（`CrossServerClient`）、多机带宽、长时间浸泡（soak）、
@@ -55,7 +55,7 @@ mvn -o -pl crossserver test -Dtest=CrossMatchLoadTest \
 [load-test] scenario=two-matchers players=999 matched=999 tables=333 stillQueued=0 claimConflicts=228
 ```
 
-- 两个独立 `DdzMatchUnit`（两个串行执行器，各自持有同一 `RedisMatchQueueStore` 与同一 `scope`），
+- 两个独立 `MatchUnit`（两个串行执行器，各自持有同一 `RedisMatchQueueStore` 与同一 `scope`），
   999 名玩家随机路由到两台 matcher，两者并发快照并调用 `claim`。
 - 结果：999 人全部成桌（333 桌），无重复成桌、无丢人、队列清空；`claimConflicts=228` 表示
   228 次整桌领取因对手已抢先拿走部分成员而失败并按设计重试快照 —— 正是 A6-1 `zremIfAllPresent`
@@ -77,3 +77,22 @@ mvn -o -pl crossserver test -Dtest=CrossMatchLoadTest \
 - 客户端线程数固定 48，未做梯度压测与吞吐上限搜索；
 - 未做长时间浸泡与内存增长观察；
 - 均为开发机实测（Windows 11、JDK 25、Docker Redis 5.0.5），绝对值仅用于回归对比，不作为容量规划依据。
+
+
+## 6. 2026-12-28 复跑（P4/P6 完成后）
+
+- 被测对象已升级为通用 `MatchUnit` 与契约房型 `RoomType`（`room`/`match` purpose 中性口径），`MatchUnit` 按已注册 `RoomType.maxSeats()` 裁决。
+- 环境：Windows 11 + JDK 25.0.4.1 + WSL Redis 8.0.5（127.0.0.1:16379，单机）。
+- 命令：
+  ```bash
+  mvn -B -pl crossserver -am test -Dtest=CrossMatchLoadTest \
+    -Dtest.redis.host=127.0.0.1 -Dtest.redis.port=16379
+  ```
+- 结果（2026-12-28，2 条用例全绿，耗时 1.716s）：
+
+```text
+[load-test] scenario=two-matchers players=999 matched=999 tables=333 stillQueued=0 claimConflicts=305
+[load-test] scenario=single-matcher players=1000 matched=999 tables=333 queued=1 joinHandler p50=26486us p95=36913us p99=42055us max=42637us | matchWait p50=0ms p95=0ms p99=7ms max=14ms
+```
+
+- 结论：真 Redis + 真 `MatchUnit` 在通用 `RoomType` 口径下仍满足「每人至多一次 `match.found`、每桌 3 名不同玩家、双 matcher 原子领取不重复成桌、队列清空」；1000 人 / 333 桌压测作为 P4/P6 复跑基线保留。

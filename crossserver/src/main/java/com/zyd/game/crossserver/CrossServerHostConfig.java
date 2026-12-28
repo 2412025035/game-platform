@@ -37,12 +37,12 @@ import com.zyd.game.rpc.match.MatchCalls;
  * 都在启动期报错）—— 静默忽略的表现是「某个区服的结算永远回源失败」，日志里只有
  * {@code crossserver.gateway.unreachable}，很难指向配置写错。
  *
- * <p><b>匹配队列的 Redis 键（{@code matchQueue.redis.*}）</b>：启用 {@code ddz-match} 时必填
- * （{@code ddz-match} 模块由 {@code ServiceLoader} 无参构造，读宿主导出的系统属性建队列）。
+ * <p><b>匹配队列的 Redis 键（{@code matchQueue.redis.*}）</b>：启用 {@code match} 时必填
+ * （{@code match} 模块由 {@code ServiceLoader} 无参构造，读宿主导出的系统属性建队列）。
  * 缺 host / port 时启动期直接报错 —— 静默表现为「所有入队被拒 {@code MATCH_STORE_UNAVAILABLE}」。
  *
  * <p><b>房间票据的 Redis 键（{@code ticket.redis.*}）</b>：可选；缺省回落到 {@code matchQueue.redis.*}
- * （同一个 Redis 实例）。两者皆无时 {@code ddz-room} 仍可启动并服务路径 A（只凭 {@code leaseEpoch}），
+ * （同一个 Redis 实例）。两者皆无时 {@code room} 仍可启动并服务路径 A（只凭 {@code leaseEpoch}），
  * 带票请求明确回 {@code TICKET_UNAVAILABLE}。显式配了但缺 host / port 成对给出时启动期报错。
  *
  * <p><b>指标出口（{@code metrics.port} / {@code metrics.bindAddress}）</b>：可选，端口默认 0 = 关闭
@@ -362,7 +362,7 @@ public record CrossServerHostConfig(String nodeId, CrossNodeRole role, Set<Strin
     /**
      * 解析匹配队列 Redis（{@code matchQueue.redis.host/port/db}）。
      *
-     * <p><b>为什么启用 {@code ddz-match} 时必须配</b>：匹配模块由 {@code ServiceLoader} 无参构造，
+     * <p><b>为什么启用 {@code match} 时必须配</b>：匹配模块由 {@code ServiceLoader} 无参构造，
      * 拿不到配置对象；缺 Redis 时它会退化成「所有入队被拒」，现象是玩家点了匹配永远是「匹配服务
      * 暂不可用」。在启动期把这段配置问题说清楚，比运行期看日志好定位。
      */

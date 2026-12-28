@@ -6,6 +6,7 @@
 > 日常查看请优先用 `docs/plans/plan-active.md`（未完成）与 `docs/plans/plan-done.md`（已完成）；维护规则见 `docs/rules.md`。
 > 本表仍按原规则维护，但新条目应同时同步到上面两份清单。
 
+> **2026-12-28 收口补记**：通用房间框架改造 `docs/plans/done/room-refactor-plan-2026-12-27.md` P1–P6 全部完成并验收关闭（通用 `RoomUnit/MatchUnit`、`room`/`match` purpose、语义化房间 RPC + `leaseEpoch`、插件 SPI、`games/doudizhu` 并入 `games/doudizhu-room`、文档/报告清理、真 Redis 压测与真 MySQL/Redis 混沌复跑、受影响模块全量回归）；已从 `plan-active.md` 移出并登记到 `plan-done.md`。
 > **2026-12-28 对账补记**：按 `docs/plans/plan-active.md` 修订同步：`risk-unified-entry-plan-2026-12-17.md` 头部由「草案」更正为「P0–P5 ✅ / P6 ⏸」；`open-server-init-handoff-2026-12-12.md` 与 `anti-bot-*` 两份文档已登记入 `plan-active.md`（活动日期 2026-12-19）；`doudizhu-h5-plan-2026-12-17.md` 状态由草案更正为「M0/R2/M2 初版完成、M3/M4 挂起」；`room-framework-design-2026-12-17.md` R4 仍进行中；DEP02 取代出处更正为 `docs/plans/todo/platform-refactor-plan-10-rpc.md` §10.x 的 2026-12-01 更新块（现行 gRPC 1.86.0 / netty 4.2.22.Final 见 `docs/plans/done/dependency-consolidation-plan-2026-12-24.md` §7.1）。
 
 > **用途**：一眼看出 `docs/` 下每份规划 / 设计文档的当前状态，不用逐个打开。

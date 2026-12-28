@@ -51,7 +51,7 @@ public final class CrossServerBootstrap {
      * 协议资源目录（递归扫描 {@code *.ds} 与 mapping {@code *.xml}）的系统属性。
      *
      * <p>默认取部署根下的 {@code proto/}（发行包按 mainserver 同款布局打入 {@code .ds} 与映射 xml）。
-     * 跨服房间模块（{@code ddz-room}）推送 {@code 2_100} 视图与解析 {@code 3_*} 命令都要用这两个池；
+     * 跨服房间模块（{@code room}）推送 {@code 2_100} 视图与解析 {@code 3_*} 命令都要用这两个池；
      * 缺目录时启动期直接失败，而不是等第一个进房请求才在房间推送里抛「描述符缺失」。
      */
     public static final String PROP_PROTO_DIR = "crossserver.protoDir";
@@ -97,8 +97,8 @@ public final class CrossServerBootstrap {
             return EXIT_STARTUP_FAILED;
         }
 
-        // 协议池（描述符 + cmd 映射）：房间模块（ddz-room）的视图推送与游戏命令解析依赖它。
-        // 目录存在就加载；不存在时只有启用 ddz-room 才算启动失败（只跑 ddz-match 的节点不需要协议池）。
+        // 协议池（描述符 + cmd 映射）：房间模块（room）的视图推送与游戏命令解析依赖它。
+        // 目录存在就加载；不存在时只有启用 room 才算启动失败（只跑 match 的节点不需要协议池）。
         String protoDirText = System.getProperty(PROP_PROTO_DIR, DEFAULT_PROTO_DIR);
         Path protoDir = Path.of(protoDirText).toAbsolutePath().normalize();
         if (Files.isDirectory(protoDir)) {
@@ -223,7 +223,7 @@ public final class CrossServerBootstrap {
      * 里只保留 {@code config.purposes()} 列出的模块。
      *
      * <p><b>为什么过滤而不是全交给宿主</b>：同一份发行包 / 测试 classpath 里可能有多个玩法模块
-     * （跨服进程同时带 {@code ddz-match} 与 {@code ddz-room}；测试 classpath 还带测试玩法），
+     * （跨服进程同时带 {@code match} 与 {@code room}；测试 classpath 还带测试玩法），
      * 单节点 / 单用途节点只应装配置里点名的那些。宿主仍校验「配置启用的 purpose 必须有模块」。
      *
      * <p><b>为什么把 Redis 配置放进系统属性</b>：模块由 ServiceLoader 无参实例化，拿不到配置对象；

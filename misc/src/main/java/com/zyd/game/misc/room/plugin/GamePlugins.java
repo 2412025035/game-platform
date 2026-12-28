@@ -4,8 +4,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.ServiceLoader;
 
-import com.zyd.game.misc.room.core.GameHandler;
-import com.zyd.game.misc.room.core.RoomType;
 import com.zyd.game.misc.room.runtime.RoomManager;
 
 /**
@@ -41,12 +39,7 @@ public final class GamePlugins {
      */
     public static void register(RoomManager manager, Iterable<GamePlugin> plugins) {
         for (GamePlugin plugin : plugins) {
-            for (RoomType type : plugin.roomTypes()) {
-                manager.registerRoomType(type);
-            }
-            for (GameHandler handler : plugin.gameHandlers()) {
-                manager.registerGameHandler(handler);
-            }
+            manager.register(plugin);
         }
     }
 

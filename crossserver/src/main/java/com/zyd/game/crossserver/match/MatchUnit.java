@@ -3,6 +3,7 @@ package com.zyd.game.crossserver.match;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.function.LongSupplier;
 
@@ -14,6 +15,7 @@ import com.zyd.game.misc.match.MatchQueueStore;
 import com.zyd.game.misc.match.Matchmaker;
 import com.zyd.game.misc.match.RedisMatchQueueStore;
 import com.zyd.game.misc.match.StoredMatchIntent;
+import com.zyd.game.misc.room.core.RoomType;
 import com.zyd.game.rpc.match.MatchCalls;
 import com.zyd.game.rpc.match.CrossResultCodes;
 import com.zyd.game.rpc.match.MatchCancelCodec;
@@ -26,7 +28,7 @@ import com.zyd.game.rpc.match.MatchJoinReply;
 import com.zyd.game.rpc.match.MatchJoinRequest;
 
 /**
- * <b>{@code ddz-match} 的一个逻辑战区单元</b>：把 {@code match.join} / {@code match.cancel}
+ * <b>{@code match} 的一个逻辑战区单元</b>：把 {@code match.join} / {@code match.cancel}
  * 落到 Redis ZSET 队列并用 {@link Matchmaker} 裁决。
  *
  * <p><b>为什么 join 既入队又立刻快照</b>：入队之后这个桶可能已经够人（新来的人刚好凑齐）。
@@ -39,7 +41,7 @@ import com.zyd.game.rpc.match.MatchJoinRequest;
  * <p><b>凑齐之后怎么通知每个玩家</b>：本单元把桌成员（含各自 zoneId）与 {@code matchId} 编成
  * {@link MatchFoundNotice}，经通道 C 逐个推到成员所属游戏服（{@code match.found}）。游戏服随后
  * 以 {@code matchId} 幂等调用 {@code room.create} 拿到房号，再给本地玩家推 {@code 2_103}。
- * 房号由 {@code ddz-room} 分配，所以这里不能直接推 {@code 2_103}。
+ * 房号由 {@code room} 分配，所以这里不能直接推 {@code 2_103}。
  *
  * <p><b>按组过滤 + 按组隔离队列</b>：队列键按 {@code scope}（{@code g<groupIndex>}）隔离，
  * 多个组互不占用快照窗口；{@code groupZones} 过滤保留作防御（单测直接构造时 {@code scope} 为空、
@@ -53,7 +55,7 @@ import com.zyd.game.rpc.match.MatchJoinRequest;
  * <p><b>并发</b>：同一组的请求由宿主投到组级 Actor 串行执行；即便脱离该前提（或多节点竞争），
  * 裁决正确性由原子 {@code claim} 保证。
  */
-final class DdzMatchUnit implements WarZoneUnit {
+final class MatchUnit implements WarZoneUnit {
 
     /** 队列没接上（部署没给 Redis）：拒绝而不是假装入队。 */
     static final String REASON_STORE_UNAVAILABLE = CrossResultCodes.MATCH_STORE_UNAVAILABLE;
@@ -78,7 +80,7 @@ final class DdzMatchUnit implements WarZoneUnit {
 
     private final MatchQueueStore store;
 
-    private final int seats;
+    private final Map<String, RoomType> roomTypes;
 
     /** 本组包含的区服；空 = 不过滤（单测 / 未装配组信息）。 */
     private final List<Integer> groupZones;
@@ -93,26 +95,15 @@ final class DdzMatchUnit implements WarZoneUnit {
 
     private final LongSupplier clock;
 
-    /** 单测直接构造：不过滤组、不广播、不分组、不记指标。 */
-    DdzMatchUnit(MatchQueueStore store, int seats) {
-        this(store, seats, List.of(), null, "", null, System::currentTimeMillis);
+    /** 单测工厂：不过滤组、不广播、不分组、不记指标。 */
+    static MatchUnit forTest(MatchQueueStore store, Map<String, RoomType> roomTypes) {
+        return new MatchUnit(store, roomTypes, List.of(), null, "", null, System::currentTimeMillis);
     }
 
-    /** 单测直接构造（带组过滤 / 网关）。 */
-    DdzMatchUnit(MatchQueueStore store, int seats, List<Integer> groupZones, GameServerGateway gateway) {
-        this(store, seats, groupZones, gateway, "", null, System::currentTimeMillis);
-    }
-
-    /** 单测直接构造（带指标）。 */
-    DdzMatchUnit(MatchQueueStore store, int seats, List<Integer> groupZones, GameServerGateway gateway,
-                 String scope, CrossServerMetrics metrics) {
-        this(store, seats, groupZones, gateway, scope, metrics, System::currentTimeMillis);
-    }
-
-    DdzMatchUnit(MatchQueueStore store, int seats, List<Integer> groupZones, GameServerGateway gateway,
-                 String scope, CrossServerMetrics metrics, LongSupplier clock) {
+    MatchUnit(MatchQueueStore store, Map<String, RoomType> roomTypes, List<Integer> groupZones,
+              GameServerGateway gateway, String scope, CrossServerMetrics metrics, LongSupplier clock) {
         this.store = store;
-        this.seats = seats;
+        this.roomTypes = roomTypes == null ? Map.of() : Map.copyOf(roomTypes);
         this.groupZones = groupZones == null ? List.of() : List.copyOf(groupZones);
         this.gateway = gateway;
         this.scope = scope == null ? "" : scope;
@@ -147,7 +138,7 @@ final class DdzMatchUnit implements WarZoneUnit {
             MatchCancelRequest request = (MatchCancelRequest) CANCEL_CODEC.decodeRequest(payload)[0];
             return CANCEL_CODEC.encodeReply(cancel(request));
         }
-        throw new IllegalArgumentException("ddz-match 不支持操作：" + operation);
+        throw new IllegalArgumentException("match 不支持操作：" + operation);
     }
 
     /** 入队并尝试裁决（原子领取；冲突时重取快照重试）。 */
@@ -156,12 +147,14 @@ final class DdzMatchUnit implements WarZoneUnit {
             metrics.matchJoined("rejected");
             return new MatchJoinReply(false, 0, REASON_STORE_UNAVAILABLE);
         }
-        if (request.userId() <= 0 || request.roomType() == null || request.roomType().isBlank()) {
+        RoomType type = request.roomType() == null ? null : roomTypes.get(request.roomType());
+        if (request.userId() <= 0 || type == null) {
             metrics.matchJoined("rejected");
             return new MatchJoinReply(false, 0, REASON_INVALID);
         }
         store.enqueue(scope, new RequestIntent(request));
         String roomType = request.roomType();
+        int seats = type.maxSeats();
         int bucket = RedisMatchQueueStore.bucket(request.rating());
         for (int attempt = 0; attempt < CLAIM_ATTEMPTS; attempt++) {
             List<StoredMatchIntent> all = store.snapshot(scope, roomType, bucket, SNAPSHOT_LIMIT);
@@ -207,6 +200,10 @@ final class DdzMatchUnit implements WarZoneUnit {
         if (store == null) {
             metrics.matchCancelled("rejected");
             return new MatchCancelReply(false, REASON_STORE_UNAVAILABLE);
+        }
+        if (request.roomType() == null || !roomTypes.containsKey(request.roomType())) {
+            metrics.matchCancelled("rejected");
+            return new MatchCancelReply(false, REASON_INVALID);
         }
         store.cancel(scope, request.roomType(), request.ratingBucket(), request.userId());
         metrics.matchCancelled("cancelled");
