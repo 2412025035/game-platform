@@ -52,30 +52,17 @@ public class ZoneUserSeqGeneratorRealDbTest {
 
     @BeforeClass
     public static void setUp() {
-        String path = System.getProperty(PROPERTY);
-        Assume.assumeTrue("未提供 -D" + PROPERTY + "，跳过真实库用例", path != null && !path.isBlank());
-        Assume.assumeTrue("properties 文件不存在：" + path, Files.isRegularFile(Path.of(path)));
-        Properties props = new Properties();
-        try (InputStream in = Files.newInputStream(Path.of(path))) {
-            props.load(in);
-        } catch (Exception e) {
-            throw new IllegalStateException("读取 " + path + " 失败", e);
-        }
-        String url = props.getProperty("url");
-        // 号段表在资源库：把 URL 里的库名换成 resource（properties 里那个库是业务库）
-        url = url.replaceFirst("(jdbc:mysql://[^/]+/)[^?]*", "$1resource");
-        if (url.startsWith("jdbc:mysql:") && !url.contains("permitMysqlScheme")) {
-            url = url + (url.contains("?") ? "&" : "?") + "permitMysqlScheme=true";
-        }
+        com.zyd.game.gameserver.db.MainserverTestDatabase.TestDatabase resource =
+                com.zyd.game.gameserver.db.MainserverTestDatabase.openIsolated(
+                        "platform_test_resource", "05-resource.schema.sql");
         db = new JdbcDb("zone-user-seq-test",
-                new DriverManagerDataSource(url, props.getProperty("user"), props.getProperty("password")));
+                new DriverManagerDataSource(resource.url(), resource.user(), resource.password()));
         try {
             db.executeQuery("SELECT next_seq FROM zone_user_seq WHERE zone_id = ?", new Object[]{TEST_ZONE_ID},
                     rs -> { });
         } catch (RuntimeException e) {
-            throw new IllegalStateException("<ZoneUserSeqGeneratorRealDbTest> 资源库缺 zone_user_seq 表："
-                    + "先执行 OpenServerMain 初始化/补全 resource（见 db/schema/05-resource.schema.sql）；"
-                    + "确需删档重建时用 RecreateServerMain --scope=zone --confirm=<令牌>", e);
+            throw new IllegalStateException("<ZoneUserSeqGeneratorRealDbTest> 隔离资源库缺 zone_user_seq 表："
+                    + "检查 db/schema/05-resource.schema.sql 与隔离库初始化", e);
         }
         deleteTestRow();
     }

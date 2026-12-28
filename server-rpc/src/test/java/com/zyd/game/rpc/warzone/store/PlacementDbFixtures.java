@@ -32,8 +32,13 @@ final class PlacementDbFixtures {
     private PlacementDbFixtures() {
     }
 
+    private static final int MAX_PURPOSE_LENGTH = 32;
+
     static String uniquePurpose(String prefix) {
-        return prefix + "_" + Long.toHexString(System.nanoTime());
+        String suffix = "_" + Long.toHexString(System.nanoTime());
+        int maxPrefix = Math.max(0, MAX_PURPOSE_LENGTH - suffix.length());
+        String truncated = prefix.length() > maxPrefix ? prefix.substring(0, maxPrefix) : prefix;
+        return truncated + suffix;
     }
 
     static PlacementPlan plan(String purpose, long snapshotVersion, long policyVersion, List<GroupPlacement> groups,

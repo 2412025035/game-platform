@@ -1094,6 +1094,18 @@
         <plugins>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <!-- 默认让所有 DB 测试连接本机真实数据库（仓库内本机开发配置，不含新凭据）。
+                         显式 -D 仍可覆盖；真库不可用/配置缺失时相关测试会失败，不再静默跳过。 -->
+                    <systemPropertyVariables>
+                        <platform.db.properties>${maven.multiModuleProjectDirectory}/gm/gm-db.properties</platform.db.properties>
+                        <gm.db.properties>${maven.multiModuleProjectDirectory}/gm/gm-db.properties</gm.db.properties>
+                    </systemPropertyVariables>
+                </configuration>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-enforcer-plugin</artifactId>
                 <executions>
                     <execution>

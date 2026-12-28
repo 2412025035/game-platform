@@ -3,20 +3,13 @@ package com.zyd.game.gm.audit;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.io.InputStream;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.List;
-import java.util.Properties;
 
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
-import com.zaxxer.hikari.HikariDataSource;
+import com.zyd.game.gm.GmTestDatabase;
 import com.zyd.game.jdbc.Jdbc;
-import com.zyd.game.jdbc.pool.HikariPools;
 
 /**
  * 审计表的真实写入（连 MySQL / MariaDB）。
@@ -25,40 +18,22 @@ import com.zyd.game.jdbc.pool.HikariPools;
  * 只有数据库能回答。用假库（H2 之类）测到这里会得到一个偏乐观的结论 ——
  * 生产上跑的是 MySQL 5.7，字符集与严格模式都不一样。
  *
- * <p><b>开启方式</b>：{@code -Dgm.db.properties=<仓库外的 properties>}，
- * 该文件指向已建好表的库（{@code platform_gm}，见 {@code db/schema/13-platform_gm.schema.sql}），
- * 键为 {@code url / user / password / driver}。缺省时整类跳过 ——
- * 否则没装库的机器上 {@code mvn install} 会红，而那不是代码问题。
+ * <p><b>开启方式</b>：统一走 {@link GmTestDatabase}（显式属性或 {@code -Preal-db-tests}）。
+ * 缺省时整类跳过。
  *
- * <p><b>为什么不清理测试数据</b>：审计表是「只增不改」的证据表。
- * 用例里删除自己写的行，等于给这张表开了一个应用层删除入口的示范；
- * 需要的清理由部署方按 {@code Idx_Time} 归档，不由测试代码做。
+ * <p><b>隔离与不清理</b>：写入固定在独立测试库 {@code platform_test_gm_audit}（自动按
+ * {@code 13-platform_gm.schema.sql} 建表），不触碰 {@code platform_gm}；审计表「只增不改」，
+ * 用例仍不删除自己写的行（不示范应用层删除入口），该库可整体丢弃。
  */
 class JdbcAuditStoreTest {
 
-    private static final String PROPERTY = "gm.db.properties";
-
-    private static HikariDataSource dataSource;
+    private static Jdbc jdbc;
     private static JdbcAuditStore store;
 
     @BeforeAll
-    static void openPool() throws Exception {
-        Properties properties = loadProperties();
-        dataSource = HikariPools.create(
-                properties.getProperty("url"),
-                properties.getProperty("user"),
-                properties.getProperty("password"),
-                properties.getProperty("driver"),
-                null,
-                "gm-audit-test");
-        store = new JdbcAuditStore(new Jdbc(dataSource));
-    }
-
-    @AfterAll
-    static void closePool() {
-        if (dataSource != null) {
-            dataSource.close();
-        }
+    static void openDatabase() {
+        jdbc = GmTestDatabase.open("platform_test_gm_audit");
+        store = new JdbcAuditStore(jdbc);
     }
 
     @Test
@@ -71,8 +46,7 @@ class JdbcAuditStoreTest {
         store.append(new AuditEntry(now + 1, AuditEntry.ANONYMOUS, "GET", "/api/gm/info", 401,
                 AuditOutcome.UNAUTHENTICATED, 3, "127.0.0.1", "junit", null));
 
-        long rows = new Jdbc(dataSource)
-                .queryLong("SELECT COUNT(*) FROM gm_audit_log WHERE Operator = ? OR Operator = ?",
+        long rows = jdbc.queryLong("SELECT COUNT(*) FROM gm_audit_log WHERE Operator = ? OR Operator = ?",
                         marker, AuditEntry.ANONYMOUS)
                 .orElse(0L);
         // 匿名行会与历史数据混在一起，所以只断言「至少两条新增」而不是精确值。
@@ -88,8 +62,7 @@ class JdbcAuditStoreTest {
         store.append(new AuditEntry(now, marker, "GET", "/api/gm/big", 500,
                 AuditOutcome.SERVER_ERROR, 5, "127.0.0.1", "u".repeat(400), "d".repeat(2000)));
 
-        String stored = new Jdbc(dataSource)
-                .queryString("SELECT Detail FROM gm_audit_log WHERE Operator = ?", marker)
+        String stored = jdbc.queryString("SELECT Detail FROM gm_audit_log WHERE Operator = ?", marker)
                 .orElse(null);
         assertEquals(AuditEntry.MAX_DETAIL, stored == null ? -1 : stored.length(),
                 "落库的 detail 长度应等于列宽上限（截断生效）");
@@ -130,24 +103,4 @@ class JdbcAuditStoreTest {
         assertEquals(AuditOutcome.FORBIDDEN, forbidden.get(0).outcome());
     }
 
-    private static Properties loadProperties() {
-        String path = System.getProperty(PROPERTY);
-        Assumptions.assumeTrue(path != null && !path.isBlank(),
-                "未提供 -D" + PROPERTY + "，跳过真实库用例");
-        Assumptions.assumeTrue(Files.isRegularFile(Path.of(path)), "properties 文件不存在：" + path);
-        Properties properties = new Properties();
-        try (InputStream in = Files.newInputStream(Path.of(path))) {
-            properties.load(in);
-        } catch (Exception e) {
-            Assumptions.assumeTrue(false, "读不了 properties：" + path + " -> " + e);
-        }
-        Assumptions.assumeTrue(properties.getProperty("url") != null && !properties.getProperty("url").isBlank(),
-                "properties 里没有 url");
-        try {
-            Class.forName(properties.getProperty("driver", "org.mariadb.jdbc.Driver"));
-        } catch (Exception e) {
-            Assumptions.assumeTrue(false, "JDBC 驱动不在 classpath -> " + e);
-        }
-        return properties;
-    }
 }

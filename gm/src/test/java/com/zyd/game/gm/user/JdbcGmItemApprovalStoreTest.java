@@ -4,22 +4,15 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.io.InputStream;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
-import java.util.Properties;
 import java.util.UUID;
 
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
-import com.zaxxer.hikari.HikariDataSource;
+import com.zyd.game.gm.GmTestDatabase;
 import com.zyd.game.jdbc.Jdbc;
-import com.zyd.game.jdbc.pool.HikariPools;
 
 /**
  * {@code gm_item_approval} 的真实读写（连 MySQL / MariaDB）。
@@ -28,17 +21,15 @@ import com.zyd.game.jdbc.pool.HikariPools;
  * {@code Uk_FinalCommand} 对 PENDING 行的多个 NULL 是否放行、第二个最终决定是否被拒，
  * 以及「最新一条」「仍待审批」两个查询在真实数据下的取舍。假库在这几点上给不出生产同款答案。
  *
- * <p><b>开启方式</b>：{@code -Dgm.db.properties=<仓库外的 properties>}（与审计、命令用例同一份）。
+ * <p><b>开启方式</b>：统一走 {@link GmTestDatabase}（显式属性或 {@code -Preal-db-tests}）。
  * 缺省时整类跳过。
  *
- * <p><b>为什么清理自己写的行</b>：审批证据在生产上是只增不改的追责记录，但测试留下的
- * {@code PENDING} 行会出现在审批队列里，污染运维视图；用例结束按 {@code CommandId} 删掉自己写的。
+ * <p><b>隔离与清理</b>：写入固定在独立测试库 {@code platform_test_gm_approval}（自动按 GM schema 建表），
+ * 不触碰 {@code platform_gm}；每个用例结束按 {@code CommandId} 删除自己写入的行，删除失败会让测试失败。
  */
 class JdbcGmItemApprovalStoreTest {
 
-    private static final String PROPERTY = "gm.db.properties";
-
-    private static HikariDataSource dataSource;
+    private static Jdbc jdbc;
 
     private static JdbcGmItemApprovalStore store;
 
@@ -48,34 +39,9 @@ class JdbcGmItemApprovalStoreTest {
             List.of(new GmItemCommand.Row("currency", 1, 500)));
 
     @BeforeAll
-    static void openPool() throws Exception {
-        Properties properties = loadProperties();
-        dataSource = HikariPools.create(
-                properties.getProperty("url"),
-                properties.getProperty("user"),
-                properties.getProperty("password"),
-                properties.getProperty("driver"),
-                null,
-                "gm-item-approval-test");
-        store = new JdbcGmItemApprovalStore(new Jdbc(dataSource));
-    }
-
-    @AfterAll
-    static void closePool() {
-        if (dataSource != null) {
-            dataSource.close();
-        }
-    }
-
-    private static Properties loadProperties() throws Exception {
-        String path = System.getProperty(PROPERTY);
-        Assumptions.assumeTrue(path != null && !path.isBlank(),
-                "未指定 -D" + PROPERTY + "，跳过真实库用例（不把「跳过了」当成「通过了」）");
-        Properties properties = new Properties();
-        try (InputStream in = Files.newInputStream(Path.of(path))) {
-            properties.load(in);
-        }
-        return properties;
+    static void openDatabase() {
+        jdbc = GmTestDatabase.open("platform_test_gm_approval");
+        store = new JdbcGmItemApprovalStore(jdbc);
     }
 
     private GmItemApproval pending(long nowMs) {
@@ -89,7 +55,7 @@ class JdbcGmItemApprovalStoreTest {
     }
 
     private void cleanup() {
-        new Jdbc(dataSource).update("DELETE FROM gm_item_approval WHERE CommandId = ?", commandId);
+        jdbc.update("DELETE FROM gm_item_approval WHERE CommandId = ?", commandId);
     }
 
     @Test
@@ -175,7 +141,7 @@ class JdbcGmItemApprovalStoreTest {
             assertEquals(batchId, store.findLatest(second).orElseThrow().batchId());
         } finally {
             cleanup();
-            new Jdbc(dataSource).update("DELETE FROM gm_item_approval WHERE CommandId = ?", second);
+            jdbc.update("DELETE FROM gm_item_approval WHERE CommandId = ?", second);
         }
     }
 
@@ -200,7 +166,7 @@ class JdbcGmItemApprovalStoreTest {
                     "整批回滚：第一条不能留下批准");
         } finally {
             cleanup();
-            new Jdbc(dataSource).update("DELETE FROM gm_item_approval WHERE CommandId = ?", second);
+            jdbc.update("DELETE FROM gm_item_approval WHERE CommandId = ?", second);
         }
     }
 

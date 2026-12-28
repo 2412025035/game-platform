@@ -126,21 +126,7 @@ final class ZoneFixtureDatabase {
     }
 
     private static Properties loadProperties() {
-        String path = System.getProperty(PROPERTY);
-        Assume.assumeTrue("未提供 -D" + PROPERTY + "，跳过真实库用例", path != null && !path.isBlank());
-        Assume.assumeTrue("properties 文件不存在：" + path, Files.isRegularFile(Path.of(path)));
-        Properties properties = new Properties();
-        try (InputStream in = Files.newInputStream(Path.of(path))) {
-            properties.load(in);
-        } catch (IOException e) {
-            Assume.assumeNoException("读不了 properties：" + path, e);
-        }
-        try {
-            Class.forName(properties.getProperty("driver", "com.mysql.cj.jdbc.Driver"));
-        } catch (ClassNotFoundException e) {
-            Assume.assumeNoException("JDBC 驱动不在 classpath（本模块不声明驱动依赖）", e);
-        }
-        return properties;
+        return com.zyd.game.gameserver.db.MainserverTestDatabase.connectionProperties();
     }
 
     private static String withDatabase(String url, String database) {

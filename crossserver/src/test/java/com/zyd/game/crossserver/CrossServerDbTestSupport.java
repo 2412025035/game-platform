@@ -18,8 +18,6 @@ import java.util.Set;
 
 import javax.sql.DataSource;
 
-import org.junit.Assume;
-
 import com.zyd.game.misc.warzone.PartitionPlan;
 import com.zyd.game.misc.warzone.WarZone;
 import com.zyd.game.misc.warzone.WarZonePartitionCalculator;
@@ -79,53 +77,171 @@ final class CrossServerDbTestSupport {
 
     private static final String PROPERTY_LEGACY = "platform.db.properties";
 
-    private static final String WARZONE_DATABASE = "platform_warzone";
+    static final String WARZONE_DATABASE = "platform_test_warzone";
+
+    private static final String WARZONE_SCHEMA_SCRIPT = "10-platform_warzone.schema.sql";
 
     private static final List<String> REQUIRED_TABLES = List.of("warzone_rule", "warzone_publication",
             "cross_placement_revision", "cross_shard_lease");
 
+    private static volatile boolean schemaEnsured;
+
     private CrossServerDbTestSupport() {
     }
 
-    /**
-     * 打开真实库；没有配置就整类跳过。
-     *
-     * @throws SQLException 连得上但建表缺失时抛（不是跳过：那种情况下用例应当红，并指名缺哪张表）
-     */
-    static DataSource open() throws SQLException {
+    /** 读取连接配置；缺配置/缺文件/缺驱动都直接失败（默认真库，不再跳过）。 */
+    static Properties rawProperties() {
         String path = System.getProperty(PROPERTY_WARZONE);
         if (path == null || path.isBlank()) {
             path = System.getProperty(PROPERTY_LEGACY);
         }
-        Assume.assumeTrue("未提供 -D" + PROPERTY_WARZONE + "（或回退的 -D" + PROPERTY_LEGACY
-                + "），跳过跨服端到端用例", path != null && !path.isBlank());
-        Assume.assumeTrue("配置文件不存在：" + path, Files.isRegularFile(Path.of(path)));
+        if (path == null || path.isBlank()) {
+            throw new IllegalStateException("未提供 -D" + PROPERTY_WARZONE + "（或回退的 -D" + PROPERTY_LEGACY
+                    + "）；默认请通过 mvn test 运行");
+        }
+        if (!Files.isRegularFile(Path.of(path))) {
+            throw new IllegalStateException("配置文件不存在：" + path);
+        }
         Properties properties = new Properties();
         try (InputStream in = Files.newInputStream(Path.of(path))) {
             properties.load(in);
         } catch (IOException e) {
-            Assume.assumeNoException("读不了 properties：" + path, e);
-            return null;
+            throw new IllegalStateException("读不了 properties：" + path, e);
         }
-        String driver = properties.getProperty("driver", "com.mysql.cj.jdbc.Driver").trim();
-        if (!driver.isEmpty()) {
-            try {
-                Class.forName(driver);
-            } catch (ClassNotFoundException e) {
-                Assume.assumeNoException("JDBC 驱动不在 classpath（" + driver + "）", e);
-                return null;
-            }
+        String driver = properties.getProperty("driver", "").trim();
+        if (driver.isEmpty()) {
+            driver = "org.mariadb.jdbc.Driver";
         }
+        try {
+            Class.forName(driver);
+        } catch (ClassNotFoundException e) {
+            throw new IllegalStateException("JDBC 驱动不在 classpath（" + driver + "）", e);
+        }
+        return properties;
+    }
+
+    /**
+     * 打开隔离测试库 {@code platform_test_warzone}；缺表时自动补建。
+     *
+     * @throws SQLException 连不上或建表失败时抛
+     */
+    static DataSource open() throws SQLException {
+        Properties properties = rawProperties();
         String url = withDatabase(properties.getProperty("url"), WARZONE_DATABASE);
         String user = properties.getProperty("user");
         String password = properties.getProperty("password");
+        ensureSchema(url, user, password);
+        return new DriverManagerSource(url, user, password);
+    }
+
+    private static synchronized void ensureSchema(String url, String user, String password) throws SQLException {
+        if (schemaEnsured) {
+            return;
+        }
         List<String> missing = missingTables(url, user, password);
         if (!missing.isEmpty()) {
-            throw new IllegalStateException("库 " + WARZONE_DATABASE + " 缺表 " + missing
-                    + "：先跑一次 server-rpc 的真库用例（它会自动补建），或手工执行 "
-                    + "game-platform/db/schema/10-platform_warzone.schema.sql");
+            String baseUrl = withDatabase(url, "");
+            try (Connection connection = DriverManager.getConnection(baseUrl, user, password);
+                 java.sql.Statement statement = connection.createStatement()) {
+                statement.execute("CREATE DATABASE IF NOT EXISTS `" + WARZONE_DATABASE
+                        + "` DEFAULT CHARACTER SET utf8mb4");
+            }
+            String sql;
+            try {
+                sql = Files.readString(schemaScript(), java.nio.charset.StandardCharsets.UTF_8);
+            } catch (IOException e) {
+                throw new IllegalStateException("读不了建表脚本：" + schemaScript(), e);
+            }
+            try (Connection connection = DriverManager.getConnection(url, user, password)) {
+                for (String statement : splitStatements(sql)) {
+                    try (java.sql.Statement jdbc = connection.createStatement()) {
+                        jdbc.execute(statement);
+                    }
+                }
+            } catch (SQLException e) {
+                throw new IllegalStateException("补建 " + WARZONE_DATABASE + " 表结构失败：" + e.getMessage(), e);
+            }
         }
-        return new DriverManagerSource(url, user, password);
+        schemaEnsured = true;
+    }
+
+    private static Path schemaScript() {
+        Path cwd = Path.of(System.getProperty("user.dir", ".")).toAbsolutePath().normalize();
+        List<Path> candidates = List.of(
+                cwd.resolve("db").resolve("schema").resolve(WARZONE_SCHEMA_SCRIPT),
+                cwd.resolve("..").resolve("db").resolve("schema").resolve(WARZONE_SCHEMA_SCRIPT),
+                cwd.resolve("crossserver").resolve("..").resolve("db").resolve("schema")
+                        .resolve(WARZONE_SCHEMA_SCRIPT));
+        for (Path candidate : candidates) {
+            if (Files.isRegularFile(candidate.normalize())) {
+                return candidate.normalize();
+            }
+        }
+        throw new IllegalStateException("找不到建表脚本 " + WARZONE_SCHEMA_SCRIPT + "（试过 " + candidates + "）");
+    }
+
+    /** 按分号切语句，忽略注释与字符串字面量里的分号。 */
+    private static List<String> splitStatements(String sql) {
+        List<String> statements = new ArrayList<>();
+        StringBuilder current = new StringBuilder();
+        int i = 0;
+        while (i < sql.length()) {
+            char c = sql.charAt(i);
+            if (c == '\'') {
+                current.append(c);
+                i++;
+                while (i < sql.length()) {
+                    char d = sql.charAt(i);
+                    current.append(d);
+                    if (d == '\'') {
+                        if (i + 1 < sql.length() && sql.charAt(i + 1) == '\'') {
+                            current.append('\'');
+                            i += 2;
+                            continue;
+                        }
+                        i++;
+                        break;
+                    }
+                    if (d == '\\' && i + 1 < sql.length()) {
+                        current.append(sql.charAt(i + 1));
+                        i += 2;
+                        continue;
+                    }
+                    i++;
+                }
+                continue;
+            }
+            if (c == '-' && i + 1 < sql.length() && sql.charAt(i + 1) == '-') {
+                while (i < sql.length() && sql.charAt(i) != '\n') {
+                    i++;
+                }
+                continue;
+            }
+            if (c == '/' && i + 1 < sql.length() && sql.charAt(i + 1) == '*') {
+                i += 2;
+                while (i + 1 < sql.length() && !(sql.charAt(i) == '*' && sql.charAt(i + 1) == '/')) {
+                    i++;
+                }
+                i = Math.min(i + 2, sql.length());
+                continue;
+            }
+            if (c == ';') {
+                String statement = current.toString().trim();
+                if (!statement.isEmpty()) {
+                    statements.add(statement);
+                }
+                current.setLength(0);
+                i++;
+                continue;
+            }
+            current.append(c);
+            i++;
+        }
+        String tail = current.toString().trim();
+        if (!tail.isEmpty()) {
+            statements.add(tail);
+        }
+        return statements;
     }
 
     /** 一套已经铺好的场景（两组 × 两服，默认每台 1 组 → 分到两台）。 */

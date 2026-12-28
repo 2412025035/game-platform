@@ -218,35 +218,13 @@ public class ConfigSnapshotDbEndToEndTest {
     // ================= 夹具（本模块自备，见类注释） =================
 
     private static Jdbc openFixtureDatabase() {
-        String path = System.getProperty(PROPERTY);
-        Assume.assumeTrue("未提供 -D" + PROPERTY + "，跳过真实库用例",
-                path != null && !path.isBlank());
-        Assume.assumeTrue("properties 文件不存在：" + path, Files.isRegularFile(Path.of(path)));
-        Properties properties = new Properties();
-        try (InputStream in = Files.newInputStream(Path.of(path))) {
-            properties.load(in);
-        } catch (IOException e) {
-            Assume.assumeNoException("读不了 properties：" + path, e);
-        }
+        Properties properties = com.zyd.game.gameserver.db.MainserverTestDatabase.connectionProperties();
         String url = properties.getProperty("url");
         String user = properties.getProperty("user");
         String password = properties.getProperty("password");
-        assumeDriverPresent(properties);
         DriverManagerDataSource base = new DriverManagerDataSource(url, user, password);
         runSchemaScript(base);
         return new Jdbc(new DriverManagerDataSource(withDatabase(url, FIXTURE_DATABASE), user, password));
-    }
-
-    private static void assumeDriverPresent(Properties properties) {
-        String driver = properties.getProperty("driver", "");
-        if (driver.isBlank()) {
-            return;
-        }
-        try {
-            Class.forName(driver);
-        } catch (ClassNotFoundException e) {
-            Assume.assumeNoException("JDBC 驱动不在 classpath：" + driver, e);
-        }
     }
 
     private static String withDatabase(String url, String database) {

@@ -7,13 +7,13 @@
 > **状态口径**：`🚧 进行中/施工中` 已开工且有阶段完成；`📐 设计定稿` 已评审确认但未实施；`📝 草案` 未实施；`⏸ 挂起/触发` 有前置决策或触发条件；`📦 基准/交接` 不单独立项施工。
 > `✅ 已交付` 只用于 `plan-done.md`，表示目标已验收。每份文档头部仍是最新出处的第一来源。
 > **同步规则**：文档状态变更时同步本表与 `docs/history/plan-status.md`；每行「最近活动」超过 14 天未更新时须与文档头对账一次。
-> **最后核对**：2026-12-28 —— 通用房间改造 `room-refactor-plan-2026-12-27.md` P1–P6 全部完成并验收，已移入 `docs/plans/done/`，施工队列只剩 P0-1（原 P0-2：外部集成测试写隔离盘点 + 三服真多进程联调）；按方案审核结论保持 P1 线性依赖链；状态标记与 `risk-unified-entry` / `open-server-init` / `room-framework-design` / `cross-server-matchmaking` 文档头对账；修正 DEP02 取代出处、R4 进度、anti-bot 活动日期与报告完整路径。
+> **最后核对**：2026-12-28 —— 通用房间改造 `room-refactor-plan-2026-12-27.md` P1–P6 全部完成并验收，已移入 `docs/plans/done/`；外部集成测试配置治理工作项 1–5 完成（默认 `mvn test` 连本机真库、缺配置/驱动直接失败、写入统一隔离 `platform_test_*`、资源库 golden 重生成），工作项 6 分模块验证通过（gm 42、paymentserver 6、misc 546、server-rpc 120、crossserver 12、loginserver 真库/真 Redis E2E 与主服 DB 夹具相关用例），根目录全量 `mvn test` 按用户要求暂停；施工队列下一入口为复跑根目录全量回归后执行三服真多进程联调；状态标记与 `risk-unified-entry` / `open-server-init` / `room-framework-design` / `cross-server-matchmaking` 文档头对账。
 > 历史累积记录（2026-12-24 ～ 2026-12-27 收口/评审/收口登记）保留在 `docs/history/plan-status.md` 顶部「最后核对 / 补记」。
 
 ## 施工总原则
 
 1. **P0 当前主线只剩跨服匹配真进程联调**：通用房间改造（`docs/plans/done/room-refactor-plan-2026-12-27.md`）P1–P6 已于 2026-12-28 验收关闭，不做兼容垫片；后续以该 done 文档作为语义化房间 RPC 与 `room`/`match` 中性 purpose 的现行口径，`cross-server-matchmaking-plan-2026-12-21.md` §8/§10/§12.8 中旧协议段落为 2026-12-26 历史审计快照。
-2. **P0 的真库/压测写隔离前置**：先完成 `external-integration-test-configuration-cleanup` 工作项 1/4（盘点外部测试与写入副作用隔离），再执行真 Redis 压测/混沌复跑与三服真多进程联调。
+2. **P0 的默认真库/写隔离口径**：`external-integration-test-configuration-cleanup` 工作项 1–5 已完成（默认 `mvn test` 连本机真库、缺配置/驱动直接失败、写入统一 `platform_test_*` 隔离库）；工作项 6 分模块验证通过，根目录全量 `mvn test` 待复跑，通过后再执行三服真多进程联调（`cross-server-matchmaking-plan` §6 P1/P2）。
 3. **P1 线性依赖链（禁止并行跳序）**：`S3` 协议门禁 → `external-integration-test-configuration-cleanup`（全量）→ `M2` 路由快照（含 `HELD` 数据面契约与引导层 `no-cache`）→ `M3` 控制面鉴权/强切审批/自动编排/自动熔断 → `failure-recovery R1`（`HELD` 快速拒绝，依赖 M2/M3 鉴权）→ `R2 UNIT 自动接管` → `R3 进程恢复` → `R4 自动回切` → `R5 混沌演练`。`G0–G4` 与 `R1` 策略底座无 M2 依赖，可在 P1 前置完成后并行；口径冲突以 `canary-release-master-plan-2026-12-24.md` 为准。
 4. **灰度门槛**：无按组观测与可执行一键回滚不放 5%；在 M3 §4.3 自动熔断与 §4.4 回滚面板落地前，上限为「1 内部服 → 1 小服」，且 `STEP`/`PROMOTE` 不得绕过回滚就绪校验。
 5. 交付判据见各文档「验收标准」；完成并验收的文档移入 `docs/plans/done/`，不在此表留行。
@@ -22,7 +22,7 @@
 
 | 优先级 | 文档 | 状态 | 下一步（恢复入口） | 最近活动 |
 |---|---|---|---|---|
-| **P0-1** | `docs/plans/todo/external-integration-test-configuration-cleanup-2026-12-22.md`（工作项 1/4）＋ `docs/plans/todo/cross-server-matchmaking-plan-2026-12-21.md`（真多进程验收） | 🚧 前置盘点待启动；真多进程联调未验收 | 先完成工作项 1/4：全仓盘点外部测试与写入副作用隔离，明确默认 `mvn test` 不写真库；随后共用一套环境跑「三游戏服 + 控制面 + 真库/Redis」联调，验收 `cross-server-matchmaking-plan` §6 P1/P2（同一 `roomId`/路由、三端完成一局、切主 Fence、重连恢复），只搭一次环境、只记一份证据 | 2026-12-27 |
+| **P0-1** | `docs/plans/todo/external-integration-test-configuration-cleanup-2026-12-22.md`（工作项 1–5 ✅ / 6 待全量复跑）＋ `docs/plans/todo/cross-server-matchmaking-plan-2026-12-21.md`（真多进程验收） | 🚧 默认真库与写隔离已落地；根目录全量回归暂停，三服联调未验收 | 恢复入口：先复跑根目录 `mvn -B test`（默认真库，确认无失败/无静默跳过），随后共用一套环境跑「三游戏服 + 控制面 + 真库/Redis」联调，验收 `cross-server-matchmaking-plan` §6 P1/P2（同一 `roomId`/路由、三端完成一局、切主 Fence、重连恢复），只搭一次环境、只记一份证据 | 2026-12-28 |
 
 > **验收里程碑**：通用房间改造已收口（P1–P6 全量回归、真 Redis 压测/混沌复跑与真 MySQL 混沌均通过）；`cross-server-matchmaking-plan` §12.8 技术债已全部落地（语义化 RPC、`room`/`match` purpose、通用 `RoomUnit/MatchUnit`、插件 SPI、`games/doudizhu` 并入删除）。相关设计文档中的 §8/§10/§12.8 旧口径仅作历史审计快照；`cross-server-matchmaking-plan` P1/P2 仍需由当前 P0-1 的三服真多进程联调验收，验收前不得标为已验收。
 
@@ -31,7 +31,7 @@
 | 顺序 | 文档 | 状态 | 下一步 / 验收判据 | 最近活动 |
 |---|---|---|---|---|
 | **1 / P1** | `docs/plans/todo/s3-protocol-evolution-gate-design-2026-12-25.md` | 📐 设计定稿；待实施 | `proto/baseline/field-numbers.txt` + `ProtoValidator.validateBaseline` + 号段表登记校验 + CI `--check`；**排在已完成的房间协议破坏性变更之后**（或对已评审的一次性不兼容变更走显式审批基线刷新），避免门禁与房间语义化 RPC 升级直接冲突；验收见 §7 | 2026-12-27 |
-| **2 / P1** | `docs/plans/todo/external-integration-test-configuration-cleanup-2026-12-22.md` | 📝 待启动（工作项 1/4 已列 P0-2） | 完成工作项 2–6：统一显式集成入口、配置回退、写入副作用分类与清理守卫；作为 M3 回滚演练与 R5 混沌的硬前置 | 2026-12-22 |
+| **2 / P1** | `docs/plans/todo/external-integration-test-configuration-cleanup-2026-12-22.md` | 🚧 主体完成（工作项 1–5 ✅；工作项 6 分模块验证通过，根目录全量回归待复跑） | 恢复入口：复跑根目录默认 `mvn -B test` 确认全量真库断言与隔离清理通过；随后进入 P0-1 三服真多进程联调（`cross-server-matchmaking-plan` §6 P1/P2）；作为 M3 回滚演练与 R5 混沌的硬前置 | 2026-12-28 |
 | **3 / P1** | `docs/plans/todo/m2-dynamic-route-snapshot-design-2026-12-24.md` | 📐 设计定稿；待实施 | 明确 `control_plane_unit_route` 迁移与同事务边界、启动期动态模式就绪断言（存在 `RULE_POOL` 切片时不允许静默回落静态目录）、统一 `HELD`/`state`/`ttlMs` 快照契约与刷新 SLA；`ZoneRoute` 扩展、TTL 超期 fail-closed、`/zones` 展示 + `/choose` 403 硬拦；承接 A0–A6/资源热更遗留：启用 `minClientAsset`、部署侧引导层 `no-cache` 头；验收见 §8 | 2026-12-27 |
 | **4 / P1** | `docs/plans/todo/m3-unified-orchestration-design-2026-12-24.md` | 📐 设计定稿；🟡 部分实施（§4.2 `release_group`、§3 发布状态机 GM 侧） | 依赖 M2；**先补控制面 API 鉴权与 `operator` 主体来源、强切审批流（含人工与 `system:auto-failover`）**，再补发布状态机到 M1 控制面的自动编排、§4.3 自动熔断、`STEP`/`PROMOTE` 回滚就绪闸门、§4.4 GM 发布面板与看板一键回滚可执行入口、P99 直方图桶、控制面表入库；承接 S1 遗留（自动熔断）；补多组 `reload_config` 广播隔离与共存测试 | 2026-12-27 |
 | **5 / P1** | `docs/plans/todo/failure-recovery-mode-design-2026-12-27.md` | 📐 设计定稿；待实施（未改代码） | 实施顺序：R1 策略底座/SHARD 模式/`HELD` 快速拒绝（`HELD` 需 M2 数据面契约、M3 控制面鉴权就绪）→ R2 UNIT 自动接管（等 M3）→ R3 进程恢复 → R4 自动回切 → R5 混沌演练（依赖配置与写隔离）；`PROCESS_EXIT` 加速接管默认关；与 M3 统一 force-handoff 审批策略 | 2026-12-27 |

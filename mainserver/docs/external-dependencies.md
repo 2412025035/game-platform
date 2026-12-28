@@ -656,7 +656,8 @@ JDBC 取字符串是 `"1"`，而 `Boolean.parseBoolean("1")` 是 **false** —�
 
 **判据**：`CommonConfigCacheTest` 13 条 + `PackageStateConfigCacheTest` 13 条（**不需要库**：
 假 `ConfigRowSource` 喂固定行）+ `JdbcConfigRowSourceTest` 4 条（**真实库**，测试库
-`platform_test_config`，见 `game-platform/db/test-fixtures/96-platform_test_config.fixture.sql`；缺省跳过）。
+`platform_test_config`，见 `game-platform/db/test-fixtures/96-platform_test_config.fixture.sql`；
+2026-12-28 起默认真库执行，不再跳过，缺配置 / 驱动 / 连库直接失败）。
 `misc` **158 / 0 / 1 跳过**。两次 1:1 敏感性：`parseUsing` 改回 `Boolean.parseBoolean` → 8 红 1 错；
 `SELECT_ALL_SQL` 调换 `HiddenZoneTags` / `DenyZoneTags` → 真实库用例恰好 1 条红
 （`expected:<[d]> but was:<[h]>`）。证据 `platform-results/2026-11-12_config-cache/`。

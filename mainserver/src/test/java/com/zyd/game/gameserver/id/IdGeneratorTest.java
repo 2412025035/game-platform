@@ -49,23 +49,11 @@ public class IdGeneratorTest {
 
     @BeforeClass
     public static void setUp() {
-        String path = System.getProperty(PROPERTY);
-        Assume.assumeTrue("未提供 -D" + PROPERTY + "，跳过真实库用例", path != null && !path.isBlank());
-        Assume.assumeTrue("properties 文件不存在：" + path, Files.isRegularFile(Path.of(path)));
-        Properties props = new Properties();
-        try (InputStream in = Files.newInputStream(Path.of(path))) {
-            props.load(in);
-        } catch (Exception e) {
-            throw new IllegalStateException("读取 " + path + " 失败", e);
-        }
-        String url = props.getProperty("url");
-        // 发号表在资源库：把 URL 里的库名换成 resource（properties 里那个库是 game-platform 自己的）
-        url = url.replaceFirst("(jdbc:mysql://[^/]+/)[^?]*", "$1resource");
-        if (url.startsWith("jdbc:mysql:") && !url.contains("permitMysqlScheme")) {
-            url = url + (url.contains("?") ? "&" : "?") + "permitMysqlScheme=true";
-        }
+        com.zyd.game.gameserver.db.MainserverTestDatabase.TestDatabase resource =
+                com.zyd.game.gameserver.db.MainserverTestDatabase.openIsolated(
+                        "platform_test_resource", "05-resource.schema.sql");
         db = new JdbcDb("idgen-test",
-                new DriverManagerDataSource(url, props.getProperty("user"), props.getProperty("password")));
+                new DriverManagerDataSource(resource.url(), resource.user(), resource.password()));
         resetRows();
     }
 

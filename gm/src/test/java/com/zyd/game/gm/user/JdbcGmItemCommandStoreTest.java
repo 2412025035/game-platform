@@ -5,22 +5,15 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.io.InputStream;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
-import java.util.Properties;
 import java.util.UUID;
 
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
-import com.zaxxer.hikari.HikariDataSource;
+import com.zyd.game.gm.GmTestDatabase;
 import com.zyd.game.jdbc.Jdbc;
-import com.zyd.game.jdbc.pool.HikariPools;
 
 /**
  * {@code gm_item_command} 的真实读写（连 MySQL / MariaDB）。
@@ -29,52 +22,24 @@ import com.zyd.game.jdbc.pool.HikariPools;
  * 主键冲突、以及意图文本在 {@code TEXT} 列上的往返。假库（H2 之类）在
  * 「条件更新返回几行」这件事上给不出生产同款答案。
  *
- * <p><b>开启方式</b>：{@code -Dgm.db.properties=<仓库外的 properties>}（与审计用例同一份，
- * 指向 {@code platform_gm}，见 {@code db/schema/13-platform_gm.schema.sql}）。缺省时整类跳过。
+ * <p><b>开启方式</b>：统一走 {@link GmTestDatabase}（显式属性或 {@code -Preal-db-tests}）。
+ * 缺省时整类跳过。
  *
- * <p><b>为什么清理自己写的行</b>：这张表<b>不是</b>只增不改的证据表（审计表是）。
- * 它记录的是「推进到哪一步」的状态，测试留下的 {@code ACCEPTED} 行会被启动恢复当成
- * 真待办 —— 那会污染运维视图，所以用例结束要删掉自己写的命令。
+ * <p><b>隔离与清理</b>：写入固定在独立测试库 {@code platform_test_gm_command}（自动按 GM schema 建表），
+ * 不触碰 {@code platform_gm}；每个用例结束删除自己写入的命令，删除失败会让测试失败。
  */
 class JdbcGmItemCommandStoreTest {
 
-    private static final String PROPERTY = "gm.db.properties";
-
-    private static HikariDataSource dataSource;
+    private static Jdbc jdbc;
 
     private static JdbcGmItemCommandStore store;
 
     private final String commandId = "test-" + UUID.randomUUID();
 
     @BeforeAll
-    static void openPool() throws Exception {
-        Properties properties = loadProperties();
-        dataSource = HikariPools.create(
-                properties.getProperty("url"),
-                properties.getProperty("user"),
-                properties.getProperty("password"),
-                properties.getProperty("driver"),
-                null,
-                "gm-item-command-test");
-        store = new JdbcGmItemCommandStore(new Jdbc(dataSource));
-    }
-
-    @AfterAll
-    static void closePool() {
-        if (dataSource != null) {
-            dataSource.close();
-        }
-    }
-
-    private static Properties loadProperties() throws Exception {
-        String path = System.getProperty(PROPERTY);
-        Assumptions.assumeTrue(path != null && !path.isBlank(),
-                "未指定 -D" + PROPERTY + "，跳过真实库用例（不把「跳过了」当成「通过了」）");
-        Properties properties = new Properties();
-        try (InputStream in = Files.newInputStream(Path.of(path))) {
-            properties.load(in);
-        }
-        return properties;
+    static void openDatabase() {
+        jdbc = GmTestDatabase.open("platform_test_gm_command");
+        store = new JdbcGmItemCommandStore(jdbc);
     }
 
     private static GmItemCommand accepted(String commandId, long userId, long nowMs) {
@@ -84,7 +49,7 @@ class JdbcGmItemCommandStoreTest {
     }
 
     private void cleanup() {
-        new Jdbc(dataSource).update("DELETE FROM gm_item_command WHERE CommandId = ?", commandId);
+        jdbc.update("DELETE FROM gm_item_command WHERE CommandId = ?", commandId);
     }
 
     @Test

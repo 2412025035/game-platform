@@ -287,6 +287,17 @@
 
     <build>
         <plugins>
+            <!-- 默认让 DB 测试连接本机真库（仓库内本机开发配置）；显式 -D 可覆盖。 -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <systemPropertyVariables>
+                        <platform.db.properties>${maven.multiModuleProjectDirectory}/gm/gm-db.properties</platform.db.properties>
+                        <gm.db.properties>${maven.multiModuleProjectDirectory}/gm/gm-db.properties</gm.db.properties>
+                    </systemPropertyVariables>
+                </configuration>
+            </plugin>
             <!-- 可执行 jar：GM 是独立进程，部署件只有一份，不靠外部 classpath 拼装。 -->
             <plugin>
                 <groupId>org.springframework.boot</groupId>
@@ -356,4 +367,28 @@
             </plugin>
         </plugins>
     </build>
+
+    <profiles>
+        <!--
+          显式外部集成测试入口：默认 mvn test 不连接数据库；启用本 profile 后
+          GmTestDatabase 才会读取约定本地配置（gm/gm-db.properties 或 application.yml），
+          不要求逐条传 -Dgm.db.properties。显式属性仍可覆盖。
+        -->
+        <profile>
+            <id>real-db-tests</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-surefire-plugin</artifactId>
+                        <configuration>
+                            <systemPropertyVariables>
+                                <platform.integration.tests>true</platform.integration.tests>
+                            </systemPropertyVariables>
+                        </configuration>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
 </project>

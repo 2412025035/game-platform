@@ -97,6 +97,14 @@
             <groupId>com.google.code.gson</groupId>
             <artifactId>gson</artifactId>
         </dependency>
+        <!-- 真库测试默认连接本机 MySQL：MariaDB Connector/J 放进测试作用域
+             （LGPL-2.1，可随 AGPL-3.0 分发；MySQL Connector/J 是 GPL-2.0，不进本工程）。
+             仅测试作用域引入，不改变运行期依赖边界。 -->
+        <dependency>
+            <groupId>org.mariadb.jdbc</groupId>
+            <artifactId>mariadb-java-client</artifactId>
+            <scope>test</scope>
+        </dependency>
         <!-- 只用于测试（FakeConfigRowSource 等）。 -->
         <dependency>
             <groupId>junit</groupId>
@@ -106,29 +114,12 @@
     </dependencies>
 
     <profiles>
-        <!--
-          `real-db-tests`：把 JDBC 驱动放进**测试**作用域，让真实库用例能跑。
-
-          为什么做成 profile 而不是普通 test 依赖：本模块的 `MiscClasspathIsolationTest`
-          用「类找不到」证明「运行期没有 JDBC 驱动」——那是 GM 查询进程不该被拖成半个游戏服的一条边界。
-          surefire 里测试作用域与运行期作用域是同一条 classpath，装了驱动那条守卫就量不出区别了。
-          所以默认 classpath 保持干净，要跑真实库用例时显式开这个 profile。
-
-          用法（本机 MySQL + 仓库外的 properties，见 docs/reference/database-schema.md §校验）：
-            mvn -o -Preal-db-tests -pl misc test -Dplatform.db.properties=<仓库外的 properties>
-
-          驱动是 MariaDB Connector/J（LGPL-2.1，与 AGPL-3.0 兼容，版本由父 pom 管）；
-          MySQL Connector/J 是 GPL-2.0 + FOSS 例外，商业授权版不能带，所以**永远不**出现在这里。
-        -->
+        <!-- 保留显式 profile 名称兼容旧脚本；默认已使用真库配置，不再需要它来放驱动。 -->
         <profile>
             <id>real-db-tests</id>
-            <dependencies>
-                <dependency>
-                    <groupId>org.mariadb.jdbc</groupId>
-                    <artifactId>mariadb-java-client</artifactId>
-                    <scope>test</scope>
-                </dependency>
-            </dependencies>
+            <properties>
+                <platform.integration.tests>true</platform.integration.tests>
+            </properties>
         </profile>
     </profiles>
 

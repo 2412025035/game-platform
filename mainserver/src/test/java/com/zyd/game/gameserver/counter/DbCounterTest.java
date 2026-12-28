@@ -4,18 +4,15 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
-import java.io.InputStream;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.Collection;
 import java.util.List;
 import java.util.Properties;
 
 import org.junit.AfterClass;
-import org.junit.Assume;
 import org.junit.BeforeClass;
 import org.junit.Test;
 
+import com.zyd.game.gameserver.db.MainserverTestDatabase;
 import com.zyd.game.gameserver.db.runtime.Db;
 import com.zyd.game.gameserver.db.runtime.DbGroup;
 import com.zyd.game.gameserver.db.runtime.JdbcDb;
@@ -33,13 +30,11 @@ import com.zyd.game.jdbc.DriverManagerDataSource;
  * </ul>
  * 这两类错在单元测试里看不出来，必须跑真 SQL。
  *
- * <h2>怎么跑（缺省跳过）</h2>
- * {@code -Dplatform.db.properties=<仓库外的 properties>}，含 {@code url} / {@code user} / {@code password}。
- * 用例自建表 {@code c_test_counter} 并在结束时删掉。
+ * <h2>怎么跑</h2>
+ * 默认连接本机真实数据库并固定写入隔离测试库 {@code platform_test_counter}；
+ * 用例自建表 {@code c_test_counter} 并在结束时删掉（清理失败会让测试失败）。
  */
 public class DbCounterTest {
-
-    private static final String PROPERTY = "platform.db.properties";
 
     private static final String TABLE = "c_test_counter";
 
@@ -51,21 +46,10 @@ public class DbCounterTest {
 
     @BeforeClass
     public static void setUp() {
-        String path = System.getProperty(PROPERTY);
-        Assume.assumeTrue("未提供 -D" + PROPERTY + "，跳过真实库用例", path != null && !path.isBlank());
-        Assume.assumeTrue("properties 文件不存在：" + path, Files.isRegularFile(Path.of(path)));
-        Properties props = new Properties();
-        try (InputStream in = Files.newInputStream(Path.of(path))) {
-            props.load(in);
-        } catch (Exception e) {
-            throw new IllegalStateException("读取 " + path + " 失败", e);
-        }
-        String url = props.getProperty("url");
-        if (url.startsWith("jdbc:mysql:") && !url.contains("permitMysqlScheme")) {
-            url = url + (url.contains("?") ? "&" : "?") + "permitMysqlScheme=true";
-        }
+        MainserverTestDatabase.TestDatabase testDb =
+                MainserverTestDatabase.openIsolated("platform_test_counter");
         db = new JdbcDb("counter-test",
-                new DriverManagerDataSource(url, props.getProperty("user"), props.getProperty("password")));
+                new DriverManagerDataSource(testDb.url(), testDb.user(), testDb.password()));
         counter = new DbCounter("test", singleDbGroup(db), TABLE, "Id");
         counter.createTableIfNotExists();
     }
@@ -73,11 +57,8 @@ public class DbCounterTest {
     @AfterClass
     public static void tearDown() {
         if (db != null) {
-            try {
-                db.executeCommand("DROP TABLE IF EXISTS `" + TABLE + "`");
-            } catch (Throwable ignore) {
-                // 清理失败不影响判据
-            }
+            db.executeCommand("DROP TABLE IF EXISTS `" + TABLE + "`");
+            db = null;
         }
     }
 

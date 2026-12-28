@@ -159,31 +159,65 @@ public enum CmdPayloadFormat {
 
 		@Override
 		public void writeTo(ByteBuf out) throws IOException {
-			byte[] bytes = new byte[message.getSerializedSize()];
-			message.writeTo(new java.io.ByteArrayOutputStream(bytes.length) {
-				@Override
-				public synchronized void write(byte[] b, int off, int len) {
-					System.arraycopy(b, off, bytes, 0, len);
-				}
-			});
-			out.writeBytes(bytes);
+			out.writeBytes(serializeExact(message));
 		}
 
 		@Override
 		public byte[] byteArray() {
-			byte[] bytes = new byte[message.getSerializedSize()];
-			message.writeTo(new java.io.ByteArrayOutputStream(bytes.length) {
-				@Override
-				public synchronized void write(byte[] b, int off, int len) {
-					System.arraycopy(b, off, bytes, 0, len);
-				}
-			});
-			return bytes;
+			return serializeExact(message);
 		}
 
 		@Override
 		public String describe() {
 			return message.toString();
+		}
+	}
+
+	/** 按 {@link ProtobufMessage#getSerializedSize()} 精确写入新数组；调用方独占缓冲，无需加锁。 */
+	private static byte[] serializeExact(ProtobufMessage message) {
+		int size = message.getSerializedSize();
+		byte[] bytes = new byte[size];
+		ExactArrayOutputStream out = new ExactArrayOutputStream(bytes);
+		message.writeTo(out);
+		out.verifyFullyWritten();
+		return bytes;
+	}
+
+	/** 单线程定长写出目标：每次使用前新建，不做跨线程共享。 */
+	private static final class ExactArrayOutputStream extends OutputStream {
+
+		private final byte[] target;
+		private int pos;
+
+		ExactArrayOutputStream(byte[] target) {
+			this.target = target;
+		}
+
+		@Override
+		public void write(int b) {
+			if (pos >= target.length) {
+				throw new IllegalStateException("protobuf 写出超过声明长度：" + target.length);
+			}
+			target[pos++] = (byte) b;
+		}
+
+		@Override
+		public void write(byte[] b, int off, int len) {
+			if ((off | len | (off + len) | (b.length - (off + len))) < 0) {
+				throw new IndexOutOfBoundsException("off=" + off + ", len=" + len + ", size=" + b.length);
+			}
+			if (len > target.length - pos) {
+				throw new IllegalStateException("protobuf 写出超过声明长度：" + target.length);
+			}
+			System.arraycopy(b, off, target, pos, len);
+			pos += len;
+		}
+
+		void verifyFullyWritten() {
+			if (pos != target.length) {
+				throw new IllegalStateException(
+						"protobuf 实际写出长度与 getSerializedSize() 不一致：期望 " + target.length + "，实际 " + pos);
+			}
 		}
 	}
 

@@ -9,9 +9,9 @@
 | 模块                                                                     | 与数据库的关系                                                                                                                                                                                                                                             |
 |--------------------------------------------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `base-util` / `protobuf-support` / `actor-*` / `engine*` / `windowbench` | **零**（不连库，也不声明驱动）                                                                                                                                                                                                                             |
-| `misc`                                                                   | **读 `platform_config`**（`gameplayconfig.JdbcGameplayConfigStore`，只读接口）与**写同一个库**（`JdbcGameplayConfigPublisher`，受控发布角色用）；连接由组合根注入，**本模块不建池、不声明驱动**（真实库用例要走 `-Preal-db-tests` 才把驱动放进测试作用域） |
+| `misc`                                                                   | **读 `platform_config`**（`gameplayconfig.JdbcGameplayConfigStore`，只读接口）与**写同一个库**（`JdbcGameplayConfigPublisher`，受控发布角色用）；连接由组合根注入，**本模块不建池、不声明驱动**（2026-12-28 起 MariaDB Connector/J 默认进入测试作用域；默认 `mvn test` 直接连本机真库） |
 | `rpc-core`                                                               | **零**（只传数据，不碰库）                                                                                                                                                                                                                                 |
-| `server-rpc`                                                             | **读写 `platform_warzone`**（`store.JdbcWarZoneStore` / `store.JdbcWarZoneRuleSource`），**只读**资源库的 `ZoneConfig` / `ZoneUnit`（`store.JdbcZoneDirectorySource`）；驱动由部署方提供，**不进 pom**                                                     |
+| `server-rpc`                                                             | **读写 `platform_warzone`**（`store.JdbcWarZoneStore` / `store.JdbcWarZoneRuleSource`），**只读**资源库的 `ZoneConfig` / `ZoneUnit`（`store.JdbcZoneDirectorySource`）；默认随包 MariaDB Connector/J（LGPL-2.1）；MySQL Connector/J 不进 pom                                                     |
 | `mainserver`                                                             | **通过自有的 `db` 包读写外部库**（原外部 `dbconnector` 已于 2026-11-19 完全退出，含 test 作用域；库组见 §3）；本工程没有自己的建库脚本                                                                                                                     |
 
 所以本文件覆盖两类库表：
@@ -37,7 +37,7 @@
 | 实例   | 本机已装 MySQL **5.7.44**，`G:\mysql-5.7.44-winx64`，Windows 服务名 `MySQL`，端口 `3306`                                                                                                                                                                                                                                                                                         |
 | 客户端 | `G:\mysql-5.7.44-winx64\bin\mysql.exe`、`mysqldump.exe`                                                                                                                                                                                                                                                                                                                          |
 | 口令   | **建库脚本**用 `--defaults-extra-file` 指向仓库之外的文件（§5）。**运行期本机开发默认值**在 `mainserver/src/main/resources/mainserver-config/msWorkspaceConfig.xml`（`127.0.0.1:3306`，`root` / `Zyd123456`，用户已授权写进仓库，仅限本机开发）；GM 的审计库默认值在 `gm/src/main/resources/application.yml`（`platform_gm`）。外部部署不要用这些默认值，用环境变量/外部配置覆盖 |
-| 驱动   | `com.mysql.cj.jdbc.Driver`（部署方提供；**GPL-2.0，不进本工程依赖**，见 `THIRD-PARTY-LICENSES.md`）                                                                                                                                                                                                                                                                              |
+| 驱动   | **默认打包 MariaDB Connector/J（LGPL-2.1）**；不打包 MySQL Connector/J（GPL-2.0），见 `THIRD-PARTY-LICENSES.md`                                                                                                                                                                                                                                                                              |
 
 > **本机实例现在就是完整的开发库**（2026-11-17 起）：资源库与业务库都在本机，
 > 由 `db/schema/` 下的脚本建出来（§5.0；目标库由文件名决定，脚本里没有 `USE`）。
@@ -425,13 +425,15 @@ DDL 出处：`game-platform\db\schema\13-platform_gm.schema.sql`，建库在 `00
 DDL 出处：`game-platform/db/schema/13-platform_gm.schema.sql`；写模式登记（APPEND-ONLY）在
 `misc` 的 `PlatformWriteModes`，由 `mainserver` 的 `StorageModeCoverageTest` 双向守门。
 
-**真实库用例**（驱动只在测试作用域，缺省跳过）：
+**真实库用例**（2026-12-28 起默认真库，不再跳过）：
 
 ```powershell
-mvn -o -Preal-db-tests -f misc/pom.xml test -Dplatform.db.properties=<仓库外的 properties>
+mvn -B -pl misc test
 ```
 
-它自建夹具库 `platform_test_permit` 并执行 `13-platform_gm.schema.sql`（**不碰** `platform_gm`）。
+默认由 Surefire 注入本机开发配置（`gm/gm-db.properties`）；显式
+`-Dplatform.db.properties=<properties>` 仍可覆盖。缺配置 / 驱动 / 连库直接失败。它自建夹具库
+`platform_test_permit` 并执行 `13-platform_gm.schema.sql`（**不碰** `platform_gm`）。
 判据：`JdbcPermitExpansionEventStoreDbTest` 5 条（列顺序/类型往返/中文模块名/分页/过滤 +
 writer 从入队到落库整条链路）；敏感性：把 `FromPermit`/`ToPermit` 对调 → 该用例 1:1 红。
 
@@ -1135,6 +1137,41 @@ SELECT column_name, column_type FROM information_schema.columns
     --databases user account channel zone config warzone
 ```
 
+### 5.5 测试数据库口径：默认真库 + 写入隔离（2026-12-28 起，用户确认）
+
+> **这是现行测试口径**，覆盖本文中 2026-12-28 之前“缺省跳过 / `-Preal-db-tests` 才启用”的历史记录。
+
+1. **默认真库**：所有 DB 相关测试连接真实 MySQL；根目录 `mvn -B test` 直接连本机真库。
+   缺少配置、缺少 JDBC 驱动或连库失败必须让测试**直接失败**，不再用 `Assume` 静默跳过。
+   仅 `GoldenRegenerator` 保留 `-Dgolden.regenerate=true` 的显式运行开关；Redis 压测 / 混沌 /
+   登录 E2E 的 `test.redis.host/port`、`platform.redis.endpoint` 仍为可选显式入口。
+2. **默认配置注入**：根 POM 及 Boot 模块（`gm` / `paymentserver` / `loginserver`）的 Surefire
+   默认注入 `platform.db.properties` / `gm.db.properties`，指向仓库内本机开发配置
+   `gm/gm-db.properties`。显式 `-D`（如 `-Dplatform.db.properties=<properties>`、
+   `-Dwarzone.db.properties=<properties>`、`-Dgm.db.properties=<properties>`）仍可覆盖；
+   `-Preal-db-tests` 仅保留为兼容开关，不再是启用真库测试的前置条件。
+3. **驱动**：默认随包 MariaDB Connector/J（LGPL-2.1，`org.mariadb.jdbc.Driver`）；
+   `misc` 测试作用域默认带该驱动；不打包 MySQL Connector/J（GPL-2.0）。
+4. **写入隔离**：写入型用例只能写独立 `platform_test_*` 库（由夹具自动建库 / 建表）；不得写
+   `platform_gm` / `platform_warzone` / `resource` / `user_z*` 等业务库。清理失败必须让测试失败。
+   - `gm`：`platform_test_gm_*`（审计 / 风控 / 命令 / 审批 / 参数发布 / 配置快照 / 表重载）
+   - `paymentserver`：`platform_test_pay`
+   - `misc`：`platform_test_permit`、`platform_test_mail*`、`platform_test_config*` 等
+   - `mainserver`：`platform_test_counter` / `platform_test_jdbc_db` /
+     `platform_test_object_storage` / `platform_test_item*` / `platform_test_mail*` /
+     `platform_test_bargain` / `platform_test_register` / `platform_test_zone_runtime` /
+     `platform_test_configsnapshot_e2e` / `platform_test_resource` /
+     `platform_test_resource_routing` 等
+   - `server-rpc` / `crossserver`：`platform_test_warzone`（自动补 `10-platform_warzone.schema.sql`）、
+     `platform_test_zone`
+   - `loginserver`：`platform_test_login`；`ResourceZoneLoaderRealDbTest` 对 `resource` 只读
+5. **资源库 golden**：主服资源库基线变化（如新增 `zoneunit` 组、userlog 参数调整）时需按
+   `GoldenRegenerator` 重新生成 `mainserver/src/test/resources/golden/{resource-db,db-selector}.tsv`。
+6. **验证记录（2026-12-28）**：全量 `mvn -B -DskipTests test-compile` 通过；默认真库分模块验证：
+   `gm` 42、`paymentserver` 6、`misc` 546、`server-rpc` 120、`crossserver` 12、
+   `loginserver` 真库 / 真 Redis E2E（3 + 2，1 条可选断言跳过）、`mainserver` DB 夹具相关
+   157 + 19 条通过。根目录全量 `mvn test` 尚未复跑。
+
 ## 6. 已知边界（读这份文件前必须知道）
 
 - **`business_open_record` 的原迁移脚本建不出来**（2026-11-03 实测）：
@@ -1233,13 +1270,13 @@ DDL：`game-platform/db/schema/11-platform_config.schema.sql`（建库语句在 
 既不会死锁，也不会像 `INSERT IGNORE` 那样把共享锁带进事务。用例
 `concurrentPublishOfSameFamilyGetsDistinctVersions`（4 个线程并发发布同族）守着这条。
 
-**校验**（真实库，驱动只在测试作用域）：
+**校验**（真实库，2026-12-28 起默认启用）：
 
 ```powershell
-mvn -o -Preal-db-tests -pl misc test -Dplatform.db.properties=<仓库外的 properties>
+mvn -B -pl misc test
 ```
 
-它会自己建测试库 `platform_test_gameplayconfig`（执行的就是 `db/schema/11-platform_config.schema.sql`，
+默认由 Surefire 注入本机开发配置；显式 `-Dplatform.db.properties=<properties>` 可覆盖。它会自己建测试库 `platform_test_gameplayconfig`（执行的就是 `db/schema/11-platform_config.schema.sql`，
 `USE` 换成测试库），**不会**碰生产库。判据：`JdbcGameplayConfigStoreTest` 7 条 +
 `GameplayConfigDigestDiffTest` 7 条全绿（2026-11-20 实测 `OK (14 tests)`）。
 
@@ -1276,7 +1313,11 @@ mvn -o -Preal-db-tests -pl misc test -Dplatform.db.properties=<仓库外的 prop
    （专用属性误指 `platform_config`）从「23 条各自报 doesn't exist」变成**一条指名问题的错误**。
 
 三级优先级（前面的赢了就用它）：`-Dwarzone.db.properties`（原样）→ `-Dplatform.db.properties`
-（换库名）→ `-Dplatform.db.config`（读现成 YAML，换库名）。都不给 = 跳过。
+（换库名）→ `-Dplatform.db.config`（读现成 YAML，换库名）。
+
+> **口径更新（2026-12-28）**：默认构建由 Surefire 注入 `platform.db.properties`（指向
+> `gm/gm-db.properties`），不再是“都不给 = 跳过”；缺配置 / 驱动 / 连库直接失败。战区测试库
+> 统一换成隔离库 `platform_test_warzone`（自动补表），不再写业务库 `platform_warzone`。
 
 实测（2026-12-10）：
 
@@ -1349,7 +1390,11 @@ mvn -o clean install -Preal-db-tests `
 - 合并库只有一套 `lower_case_table_names` 与库级 collation，「分库部署」本身（每个库各自的
   collation）测不出来 —— 生产前仍要用三份 properties 各指各的库跑一次。
 
-**`-Preal-db-tests` 不能省**（2026-11-30 实测）：`misc` 的 `pom.xml` 把 JDBC 驱动放在该 profile 的
+> **历史记录（2026-12-28 已失效）**：以下“`-Preal-db-tests` 不能省 / 缺省跳过”为旧口径记录。
+> 现行口径见 §5.5：`misc` 的 MariaDB Connector/J 默认进入测试作用域，默认 `mvn test` 直接连
+> 本机真库，缺配置 / 驱动直接失败。
+
+**`-Preal-db-tests` 不能省**（2026-11-30 实测，历史）：`misc` 的 `pom.xml` 把 JDBC 驱动放在该 profile 的
 测试作用域里（MySQL Connector/J 是 GPL-2.0，不能进默认依赖）。省掉它时 `misc` 是 **268 条 / 6 skipped**，加上才是 **291 条 /
 0 skipped** —— 差的 23 条正是真库断言，
 而「跳过」在报告里看着和「通过」几乎一样。

@@ -2,56 +2,91 @@
 
 ## 目标
 
-盘点并统一需要真实 MySQL、Redis 或其他外部服务的测试配置，减少逐条传入
-`-D*.properties` / endpoint 参数的负担，同时避免普通 `mvn test` 意外连接或污染真库。
+盘点并统一所有需要真实 MySQL / Redis 的测试配置，**默认 `mvn test` 直接连接本机真实数据库**，
+同时保证写入型测试只写隔离测试库，不污染业务库。
 
-真实数据库测试仍是验证 JDBC、DDL 和真实表结构的重要手段；本计划不以 mock 替代它们，
-而是明确区分默认单测、显式集成测试和只读真库核验。
+> **口径变更（2026-12-28，用户确认）**：所有 DB 相关测试都连真实数据库；默认 `mvn test`
+> 也直接连本机真库，缺配置 / 缺驱动 / 连库失败直接失败，不再用 `Assume` 静默跳过或依赖
+> `-Preal-db-tests` 才启用；写入必须使用隔离测试库（`platform_test_*`）。显式 `-D` 覆盖与
+> `real-db-tests` profile 仅保留为兼容入口，不再是默认测试的前置开关。
 
 ## 当前状态
 
-**待启动**。目前仅完成初步搜索，未改动这些测试的配置读取或执行行为。
+**🚧 主体完成（2026-12-28）**：工作项 1–5 已完成；工作项 6 已完成分模块默认真库验证，
+根目录全量 `mvn test` 按用户要求暂停，待恢复后复跑并进入三服真多进程联调。
 
-初步发现的配置入口包括：
+### 已完成要点
 
-- `gm`：`gm.db.properties`（命令、审批、风控、审计 JDBC 测试）及
-  `platform.db.properties`（参数发布、配置表快照、表重载测试）。
-- `crossserver`：`warzone.db.properties` / `platform.db.properties`。
-- `loginserver`：`platform.db.properties` 真库只读测试。
-- 其他模块：Redis endpoint、资源库配置、外部数据库 fixture 等；需逐项确认是否确属
-  外部集成测试，避免把用来测试配置解析的普通单测误纳入。
-- `paymentserver` 已有配置文件回退，并把写入定向到独立测试库；需作为隔离模式的先例复核。
+- **默认入口**：根 POM 与 Boot 模块（`gm` / `paymentserver` / `loginserver`）的 Surefire
+  默认注入 `platform.db.properties` / `gm.db.properties`，指向仓库内本机开发配置
+  `gm/gm-db.properties`；显式 `-D` 仍可覆盖。
+- **失败语义**：GM、支付、`misc`、`mainserver`、`server-rpc`、`crossserver`、`loginserver`
+  的 DB 夹具均移除“缺配置 / 缺驱动 / 配置缺失就 `Assume` 跳过”，改为直接抛错。
+- **驱动**：`misc` 测试作用域默认带 MariaDB Connector/J（LGPL-2.1）；各模块夹具默认驱动
+  为 `org.mariadb.jdbc.Driver`，仍尊重配置里的 `driver`。
+- **写入隔离**：所有写入型 DB 用例统一落到独立 `platform_test_*` 库；战区测试统一为
+  `platform_test_warzone`，由测试夹具自动建库 / 补表；主服资源库 / 玩家分片相关写入
+  分别使用 `platform_test_resource*` / `platform_test_item*` 等隔离库。
+- **资源库 golden**：主服资源库基线（含 `zoneunit` 组与 userlog 新参数）已重新生成
+  `mainserver/src/test/resources/golden/{resource-db,db-selector}.tsv`。
+- **Redis 边界**：本轮按用户确认聚焦 DB 测试默认真库；仍需显式 `test.redis.host/port` 或
+  `platform.redis.endpoint` 的压测 / 混沌 / 登录 E2E 保留可选用例跳过，不改变 DB 默认真库要求。
 
-配置路径与是否启用测试是两个问题：保留 `-D` 覆盖能力，不代表默认构建应该自动连接
-真实服务。
+### 测试依赖盘点（工作项 1）
+
+| 模块 | 默认连接配置入口 | 写入隔离库 | 说明 |
+|---|---|---|---|
+| `gm` | `gm/gm-db.properties`（`GmTestDatabase` 也会回退 `application.yml`） | `platform_test_gm_*` | 审计 / 风控 / 命令 / 审批 / 参数发布 / 配置快照 / 表重载 |
+| `paymentserver` | `gm/src/main/resources/application.yml` | `platform_test_pay` | 订单存储真库用例 |
+| `misc` | Surefire 注入 `platform.db.properties` → `gm/gm-db.properties` | `platform_test_permit` / `platform_test_mail*` / `platform_test_config*` 等 | MariaDB 驱动默认在测试作用域 |
+| `mainserver` | `MainserverTestDatabase`（`platform.db.properties` / `gm.db.properties` 回退约定配置） | `platform_test_*`（counter / jdbc / object_storage / item / mail / register / zone_runtime / resource 等） | 资源库只读基线自动换库名到 resource；写入统一隔离库 |
+| `server-rpc` | 根 Surefire 注入 `platform.db.properties`，`warzone.db.properties` 优先覆盖 | `platform_test_warzone` / `platform_test_zone` | `TestDatabases` 自动建库补战区表，移除 `Assume` |
+| `crossserver` | 同上（`warzone.db.properties` → `platform.db.properties`） | `platform_test_warzone` | `CrossServerDbTestSupport` 自动补表；多进程共用隔离战区库 |
+| `loginserver` | 模块 Surefire 注入 `platform.db.properties` | `platform_test_login`（E2E） / 只读 `resource` | 真 Redis E2E 仍需可选 `platform.redis.endpoint` |
+
+### 验证记录（2026-12-28）
+
+- 全量编译：`mvn -B -DskipTests test-compile` → `BUILD SUCCESS`。
+- 默认真库：`gm` 42/42、`paymentserver` 6/6、`misc` 546/546、`server-rpc` 120/120、
+  `crossserver` 12/12 真实库端到端通过。
+- `loginserver`：`LoginMultiEnvRealDbAndRedisE2ETest` 3/3（真库 `platform_test_login` +
+  真 Redis DB 14/15）；`ResourceZoneLoaderRealDbTest` 2 条通过 + 1 条可选合服断言跳过。
+- `mainserver`：DB 夹具相关 157 条 + 额外 19 条（`ItemStoreConfigTest` /
+  `JdbcItemCommandRecordStoreTest` / `JournalItemAuditStoreTest`）通过；资源库 golden 已重生成。
+- 根目录全量 `mvn test` 在编译后暂停，未记为通过；恢复入口 = 先复跑全量回归，再执行
+  `cross-server-matchmaking-plan` 的三服真多进程验收。
 
 ## 实施原则
 
-1. 普通 `mvn test` 不连接外部服务，也不写真库；无配置时继续明确跳过集成测试。
-2. 提供统一、显式的集成测试入口（优先复用现有 `real-db-tests` profile），启用后从约定的
-   本地配置位置读取连接信息；不要求逐个测试重复传 JVM 参数。确需覆盖时仍允许显式属性。
+1. 默认 `mvn test` 连接本机真实数据库；缺配置、缺驱动或连库失败必须让测试失败，不再静默跳过。
+2. 默认连接信息由各模块 Surefire 注入（`platform.db.properties` / `gm.db.properties`），
+   `-D` 显式属性仍可覆盖；`real-db-tests` profile 保留为兼容开关，不再是启用真库测试的必要条件。
 3. 不读取、打印、复制或提交凭据；失败信息只报告配置来源、目标 schema 标识等非敏感信息，
    不回显连接串或密码。
-4. 每个外部测试登记为只读或写入型。写入型优先使用独立测试 schema、唯一 fixture 和可靠清理；
-   清理失败必须让测试失败。追加式审计等不能安全回滚的用例不得默认写入生产数据。
-5. 真库验证采用“先核验目标库与写入范围，再执行”的方式；不得通过删除共享业务表数据来清理测试。
-6. 保留当前 `-D...` 作为迁移期兼容入口，待统一入口验证后再评估是否删除旧参数名。
+4. 写入型 DB 测试必须使用独立 `platform_test_*` 库，自动建库 / 补表并可重复执行；清理失败必须
+   让测试失败。追加式审计等不能安全回滚的用例只在隔离测试库执行。
+5. 不得通过删除共享业务表数据来清理测试；战区等共享隔离测试库按唯一 purpose / 节点 id 清理。
+6. 保留 `-Dwarzone.db.properties` / `-Dplatform.redis.endpoint` 等显式覆盖入口供特殊环境使用。
 
 ## 工作项
 
-| 序 | 工作 | 完成判据 |
-|---|---|---|
-| 1 | 全仓盘点外部依赖测试及其参数、配置回退、跳过逻辑 | 清单覆盖 DB / Redis / 其他服务；区分真集成测试与配置单测 |
-| 2 | 为 GM JDBC 用例统一配置读取与显式启用方式 | 默认构建不连接 GM DB；启用集成入口后可从约定配置运行，不必逐个传 `-Dgm.db.properties` |
-| 3 | 盘点其他模块现有 profile 与配置约定，消除重复/冲突参数 | 各模块有统一入口；已有安全隔离策略不被弱化 |
-| 4 | 按写入副作用分类并补齐隔离、fixture 唯一性及清理 | 写用例不改动业务数据；不可清理的追加写用例明确隔离且单独启用 |
-| 5 | 更新各模块 README、数据库/测试说明与计划状态 | 文档命令可直接执行，描述与实际默认行为一致 |
-| 6 | 分别运行默认测试与显式集成测试，核对副作用 | 默认测试不触达外部服务；集成测试结果和清理结果有记录，真库目标经确认 |
+| 序 | 工作 | 完成判据 | 状态 |
+|---|---|---|---|
+| 1 | 全仓盘点外部依赖测试及其参数、配置回退、跳过逻辑 | 清单覆盖 DB / Redis / 其他服务；区分真集成测试与配置单测 | ✅ 2026-12-28（见上表） |
+| 2 | 为 GM JDBC 用例统一配置读取与默认真库入口 | 默认 `mvn test` 可直接运行 GM DB 用例；缺配置 / 驱动直接失败；写入隔离 | ✅ 2026-12-28（42/42） |
+| 3 | 统一其他模块默认配置与隔离入口，消除重复 / 冲突参数 | 各模块 Surefire 默认注入，夹具统一回退；减少逐条 `-D` | ✅ 2026-12-28 |
+| 4 | 按写入副作用分类并补齐隔离、fixture 唯一性及清理 | 写用例只写 `platform_test_*`；自动补表 / 清理失败即红 | ✅ 2026-12-28 |
+| 5 | 更新各模块 README、数据库 / 测试说明与计划状态 | 文档命令可直接执行，描述与实际默认行为一致 | ✅ 2026-12-28（本同步） |
+| 6 | 分别运行默认测试与显式集成测试，核对副作用 | 默认测试真实执行 DB 断言；全量回归与清理结果有记录 | 🟡 分模块通过；根目录全量 `mvn test` 待复跑 |
+
+## 恢复入口
+
+1. 先复跑根目录 `mvn -B test`（默认真库），确认真库断言无跳过 / 无失败；
+2. 再执行 `cross-server-matchmaking-plan-2026-12-21.md` 的三服真多进程 P1/P2 联调验收。
 
 ## 验收边界
 
-- 不能只以“少传一个参数”作为完成标准；配置更方便但意外写真库不算完成。
-- 真实写路径仍需真实数据库证据；优先使用隔离测试 schema。若只能使用共享真库，必须先证明
-  测试可精确清理且不触碰既有行，否则只运行只读核验。
+- 不能只以“少传一个参数”作为完成标准；配置更方便但意外写业务库不算完成。
+- 真实写路径仍需真实数据库证据；优先使用隔离测试 schema。不得把“跳过”当作通过。
 - 测试清理本身失败、跳过原因不明确、或目标库无法确认时，不得记为通过。
 - 本计划不改变业务数据库 schema，也不自动执行迁移或清空表。

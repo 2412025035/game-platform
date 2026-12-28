@@ -1,5 +1,7 @@
 package com.zyd.game.engine.api.handler;
 
+import java.util.concurrent.atomic.AtomicBoolean;
+
 import com.zyd.game.engine.api.ServerContext;
 import com.zyd.game.engine.api.buffer.MyByteBuffer;
 import com.zyd.game.engine.api.log.EngineLogger;
@@ -37,9 +39,8 @@ public abstract class MessageAsynHandler<REQ, RESP> extends MessageHandlerBase<R
 		final int sessionIdKey = recipient.getSessionIdKey();
 		// 我按"关键消息"提交：它有副作用，关服时必须消费完（不能像旧 MultiWorkers 那样队列满就静默丢弃）。
 		// 所有权标记：正常情况由任务体释放；提交<b>被拒/同步失败</b>时任务永远不会跑，由下面释放。
-		// 固定字段任务类自带 owned 布尔，避免每请求 new AtomicBoolean + lambda：
-		// 提交失败与任务执行不会并发（执行器要么接收任务，要么拒绝/抛出），
-		// 但为兼容"在 trySubmit 里先跑任务再抛异常"的非契约执行器，仍用 synchronized  guarding。
+		// 提交失败与任务执行通常不会并发（执行器要么接收任务，要么拒绝/抛出），
+		// 但为兼容"在 trySubmit 里先跑任务再抛异常"的非契约执行器，用 CAS 保证恰好释放一次。
 		final FrameTask task = new FrameTask(input, recipient, inByteNum);
 		boolean accepted;
 		try {
@@ -65,7 +66,7 @@ public abstract class MessageAsynHandler<REQ, RESP> extends MessageHandlerBase<R
 		private final MyByteBuffer input;
 		private final Session recipient;
 		private final int inByteNum;
-		private boolean owned = true;
+		private final AtomicBoolean owned = new AtomicBoolean(true);
 
 		FrameTask(MyByteBuffer input, Session recipient, int inByteNum) {
 			this.input = input;
@@ -86,9 +87,8 @@ public abstract class MessageAsynHandler<REQ, RESP> extends MessageHandlerBase<R
 		}
 
 		/** 任务体与提交失败分支只会有一方生效，兼容非契约的"先执行再抛异常"执行器。 */
-		private synchronized void releaseIfOwned() {
-			if (owned) {
-				owned = false;
+		private void releaseIfOwned() {
+			if (owned.compareAndSet(true, false)) {
 				input.release();
 			}
 		}

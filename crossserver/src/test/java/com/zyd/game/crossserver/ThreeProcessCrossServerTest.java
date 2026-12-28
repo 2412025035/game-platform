@@ -221,16 +221,9 @@ public class ThreeProcessCrossServerTest {
 
     /** 用例自己的库配置（与夹具同源；控制面要自己连库，所以得把三项抄进它的 properties）。 */
     private static Properties databaseProperties() throws Exception {
-        String path = System.getProperty("warzone.db.properties");
-        if (path == null || path.isBlank()) {
-            path = System.getProperty("platform.db.properties");
-        }
-        Properties properties = new Properties();
-        try (java.io.InputStream in = Files.newInputStream(Path.of(path))) {
-            properties.load(in);
-        }
+        Properties properties = CrossServerDbTestSupport.rawProperties();
         properties.setProperty("url", CrossServerDbTestSupport.withDatabase(
-                properties.getProperty("url"), "platform_warzone"));
+                properties.getProperty("url"), CrossServerDbTestSupport.WARZONE_DATABASE));
         return properties;
     }
 }

@@ -6,19 +6,15 @@ import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
-import java.io.InputStream;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Properties;
 
 import org.junit.AfterClass;
-import org.junit.Assume;
 import org.junit.Before;
 import org.junit.BeforeClass;
 import org.junit.Test;
 
+import com.zyd.game.gameserver.db.MainserverTestDatabase;
 import com.zyd.game.jdbc.DriverManagerDataSource;
 
 /**
@@ -29,16 +25,14 @@ import com.zyd.game.jdbc.DriverManagerDataSource;
  * 「没有行返回 null」这些细节，用假实现测不出来 —— 而它们错了的表现是「写进去了但读不到」
  * 或「更新了 0 行却当成功」。
  *
- * <h2>怎么跑（缺省跳过）</h2>
- * {@code -Dplatform.db.properties=<仓库外的 properties>}，文件里至少要有 {@code url} / {@code user} /
- * {@code password}。用例自建表 {@code Db_JdbcDbTest} 并在结束时删掉。
+ * <h2>怎么跑</h2>
+ * 默认连接本机真实数据库并固定写入隔离测试库 {@code platform_test_jdbc_db}；
+ * 用例自建表 {@code Db_JdbcDbTest} 并在结束时删掉（清理失败会让测试失败）。
  *
  * <h2>敏感性（1:1）</h2>
  * 把 {@code bind} 的 {@code i + 1} 改成 {@code i} → 第一条带参用例红（参数错位）。
  */
 public class JdbcDbTest {
-
-    private static final String PROPERTY = "platform.db.properties";
 
     private static final String TABLE = "Db_JdbcDbTest";
 
@@ -46,21 +40,10 @@ public class JdbcDbTest {
 
     @BeforeClass
     public static void setUp() {
-        String path = System.getProperty(PROPERTY);
-        Assume.assumeTrue("未提供 -D" + PROPERTY + "，跳过真实库用例", path != null && !path.isBlank());
-        Assume.assumeTrue("properties 文件不存在：" + path, Files.isRegularFile(Path.of(path)));
-        Properties props = new Properties();
-        try (InputStream in = Files.newInputStream(Path.of(path))) {
-            props.load(in);
-        } catch (Exception e) {
-            throw new IllegalStateException("读取 " + path + " 失败", e);
-        }
-        String url = props.getProperty("url");
-        if (url.startsWith("jdbc:mysql:") && !url.contains("permitMysqlScheme")) {
-            url = url + (url.contains("?") ? "&" : "?") + "permitMysqlScheme=true";
-        }
-        db = new JdbcDb("jdbc_db_test", new DriverManagerDataSource(url,
-                props.getProperty("user"), props.getProperty("password")));
+        MainserverTestDatabase.TestDatabase testDb =
+                MainserverTestDatabase.openIsolated("platform_test_jdbc_db");
+        db = new JdbcDb("jdbc_db_test", new DriverManagerDataSource(testDb.url(),
+                testDb.user(), testDb.password()));
         db.executeCommand("DROP TABLE IF EXISTS `" + TABLE + "`");
         db.executeCommand("CREATE TABLE `" + TABLE + "` (`Id` BIGINT NOT NULL PRIMARY KEY, `Name` VARCHAR(32) NOT NULL)");
     }
@@ -68,11 +51,7 @@ public class JdbcDbTest {
     @AfterClass
     public static void tearDown() {
         if (db != null) {
-            try {
-                db.executeCommand("DROP TABLE IF EXISTS `" + TABLE + "`");
-            } catch (Throwable ignore) {
-                // 用例自己建的表自己删；删不掉不该把用例判成失败
-            }
+            db.executeCommand("DROP TABLE IF EXISTS `" + TABLE + "`");
             db = null;
         }
     }

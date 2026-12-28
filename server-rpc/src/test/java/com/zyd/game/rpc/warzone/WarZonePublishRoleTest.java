@@ -11,7 +11,6 @@ import com.zyd.game.rpc.warzone.publish.LogSinkTickSink;
 import com.zyd.game.rpc.warzone.publish.WarZonePublishRole;
 import com.zyd.game.rpc.warzone.store.TestDatabases;
 import org.junit.After;
-import org.junit.Assume;
 import org.junit.Before;
 import org.junit.BeforeClass;
 import org.junit.Test;
@@ -62,11 +61,9 @@ public class WarZonePublishRoleTest {
 
     @Before
     public void checkDatabase() throws SQLException {
-        // 连不上就跳过（本机没起库时不该红）
+        // 默认真库测试：连接失败直接失败，不再静默跳过。
         try (Connection ignored = dataSource.getConnection()) {
             // ok
-        } catch (SQLException e) {
-            Assume.assumeNoException("连不上数据库", e);
         }
     }
 

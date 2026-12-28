@@ -114,10 +114,13 @@ class LoginMultiEnvRealDbAndRedisE2ETest {
     @BeforeAll
     static void prepareExternal() throws Exception {
         String dbPropsPath = System.getProperty(DB_PROPERTY);
-        Assumptions.assumeTrue(dbPropsPath != null && !dbPropsPath.isBlank(),
-                "未提供 -D" + DB_PROPERTY + "，跳过真实库/Redis E2E");
-        Assumptions.assumeTrue(Files.isRegularFile(Path.of(dbPropsPath)),
-                "properties 文件不存在：" + dbPropsPath);
+        if (dbPropsPath == null || dbPropsPath.isBlank()) {
+            throw new IllegalStateException("未提供 -D" + DB_PROPERTY + "，真实库 E2E 不再跳过；"
+                    + "默认请通过 mvn test 运行（Surefire 会注入本机开发配置）");
+        }
+        if (!Files.isRegularFile(Path.of(dbPropsPath))) {
+            throw new IllegalStateException("properties 文件不存在：" + dbPropsPath);
+        }
         String redisEndpoint = System.getProperty(REDIS_PROPERTY);
         Assumptions.assumeTrue(redisEndpoint != null && !redisEndpoint.isBlank(),
                 "未提供 -D" + REDIS_PROPERTY + "，跳过真实库/Redis E2E");
@@ -136,10 +139,21 @@ class LoginMultiEnvRealDbAndRedisE2ETest {
         try (InputStream in = Files.newInputStream(Path.of(dbPropsPath))) {
             props.load(in);
         }
+        String driver = props.getProperty("driver", "org.mariadb.jdbc.Driver");
+        if (driver == null || driver.isBlank()) {
+            driver = "org.mariadb.jdbc.Driver";
+        }
+        try {
+            Class.forName(driver);
+        } catch (ClassNotFoundException e) {
+            throw new IllegalStateException("JDBC 驱动不在 classpath：" + driver, e);
+        }
         String baseUrl = props.getProperty("url");
         dbUser = props.getProperty("user");
         dbPassword = props.getProperty("password", "");
-        Assumptions.assumeTrue(baseUrl != null && !baseUrl.isBlank(), "properties 缺少 url");
+        if (baseUrl == null || baseUrl.isBlank()) {
+            throw new IllegalStateException("properties 缺少 url：" + dbPropsPath);
+        }
         resourceUrl = withDatabase(baseUrl, FIXTURE_DATABASE);
 
         prepareFixtureDatabase(baseUrl, dbUser, dbPassword);

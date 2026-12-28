@@ -46,13 +46,7 @@ public class ZoneRegisterLimiterRealDbTest {
 
     @BeforeClass
     public static void openDb() throws Exception {
-        String path = System.getProperty(PROPERTY);
-        Assume.assumeTrue("未提供 -D" + PROPERTY + "，跳过真实库用例", path != null && !path.isBlank());
-        Assume.assumeTrue("properties 文件不存在：" + path, Files.isRegularFile(Path.of(path)));
-        Properties props = new Properties();
-        try (InputStream in = Files.newInputStream(Path.of(path))) {
-            props.load(in);
-        }
+        Properties props = com.zyd.game.gameserver.db.MainserverTestDatabase.connectionProperties();
         String baseUrl = props.getProperty("url");
         String user = props.getProperty("user");
         String password = props.getProperty("password", "");

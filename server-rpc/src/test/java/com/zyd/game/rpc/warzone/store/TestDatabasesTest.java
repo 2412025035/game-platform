@@ -15,7 +15,7 @@ public class TestDatabasesTest {
 
     @Test
     public void withDatabaseShouldReplaceNameAndKeepQuery() {
-        assertEquals("jdbc:mysql://127.0.0.1:3306/platform_warzone?permitMysqlScheme=true&useSSL=false",
+        assertEquals("jdbc:mysql://127.0.0.1:3306/platform_test_warzone?permitMysqlScheme=true&useSSL=false",
                 TestDatabases.withDatabase(
                         "jdbc:mysql://127.0.0.1:3306/platform_config?permitMysqlScheme=true&useSSL=false",
                         TestDatabases.WARZONE_DATABASE));
@@ -24,7 +24,7 @@ public class TestDatabasesTest {
     @Test
     public void withDatabaseShouldAppendNameWhenUrlHasNoDatabase() {
         // 曾经的实现按「最后一个斜杠」找库名，会把 3306 后面的 // 当成库名前缀，拼出 jdbc:mysql://platform_warzone
-        assertEquals("jdbc:mysql://127.0.0.1:3306/platform_warzone",
+        assertEquals("jdbc:mysql://127.0.0.1:3306/platform_test_warzone",
                 TestDatabases.withDatabase("jdbc:mysql://127.0.0.1:3306", TestDatabases.WARZONE_DATABASE));
     }
 

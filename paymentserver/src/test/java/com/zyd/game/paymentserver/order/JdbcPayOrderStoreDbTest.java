@@ -13,7 +13,6 @@ import java.util.List;
 import java.util.Properties;
 
 import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -27,12 +26,10 @@ import com.zyd.game.jdbc.Jdbc;
  * 按以下优先级读连接配置，前面的赢了就用它：
  * <ol>
  *   <li>{@code -Dplatform.db.properties=<仓库外的 properties>}（含 {@code url} / {@code user} / {@code password}）；</li>
- *   <li>{@code -Dplatform.db.config=<现成的 application.yml>}：直接读本仓库已有的配置
- *       （{@code gm/src/main/resources/application.yml}，或部署目录的 {@code conf/application.yml}），
- *       取 {@code gm.audit.jdbc.*} / {@code gm.params.jdbc.*} / {@code gm.config-tables.jdbc.*}
- *       里第一个 url 非空的块，支持 {@code ${ENV:默认值}} 占位符；</li>
- *   <li>都没给：默认读 {@code gm/src/main/resources/application.yml}（从模块目录或仓库根都能找到）。</li>
+ *   <li>{@code -Dplatform.db.config=<现成的 application.yml>}：直接读指定的配置文件；</li>
+ *   <li>默认：读取约定本地配置 {@code gm/src/main/resources/application.yml}；</li>
  * </ol>
+ * 配置缺失、驱动缺失或连库失败都直接失败。
  *
  * <p>用例把 URL 的库名换成 {@code platform_test_pay}，在测试库内增删行，<b>不碰</b>
  * {@code platform_pay}。
@@ -41,7 +38,6 @@ class JdbcPayOrderStoreDbTest {
 
     private static final String PROPERTY = "platform.db.properties";
 
-    /** 读现成配置文件：默认就是仓库里的 gm 配置（本机开发库）。 */
     private static final String CONFIG_PROPERTY = "platform.db.config";
 
     /** 与 server-rpc 的 TestDatabases 同一顺序：gm 的几块 jdbc 配置。 */
@@ -54,7 +50,9 @@ class JdbcPayOrderStoreDbTest {
     @BeforeEach
     void setUp() throws Exception {
         Properties props = databaseProperties();
-        Assumptions.assumeTrue(props != null, "没有可用的库连接配置，跳过真实库用例（见类注释）");
+        if (props == null) {
+            throw new IllegalStateException("没有可用的库连接配置（见类注释）");
+        }
         String url = withDatabase(props.getProperty("url"), "platform_test_pay");
         if (url.startsWith("jdbc:mysql:") && !url.contains("permitMysqlScheme")) {
             url = url + (url.contains("?") ? "&" : "?") + "permitMysqlScheme=true";
@@ -151,9 +149,9 @@ class JdbcPayOrderStoreDbTest {
     }
 
     /**
-     * 读连接配置：显式 properties → 显式配置文件 → 仓库里现成的 gm 配置。
+     * 读连接配置：显式 properties → 显式配置文件 → 约定本地 gm 配置。
      *
-     * @return 含 {@code url/user/password} 的配置；读不到 url 时为 {@code null}（调用方跳过）
+     * @return 含 {@code url/user/password} 的配置；读不到时返回 {@code null}（由调用方失败）
      */
     static Properties databaseProperties() throws IOException {
         String propertiesPath = System.getProperty(PROPERTY);

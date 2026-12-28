@@ -42,10 +42,14 @@ public class GoldenRegenerator {
         Assume.assumeTrue("只在 -Dgolden.regenerate=true 时重写 golden（默认跳过，避免把漂移写成通过）",
                 Boolean.getBoolean("golden.regenerate"));
         String path = System.getProperty(PROPERTY);
-        Assume.assumeTrue("未提供 -D" + PROPERTY, path != null && !path.isBlank());
-        Properties props = new Properties();
-        try (InputStream in = Files.newInputStream(Path.of(path))) {
-            props.load(in);
+        Properties props;
+        if (path == null || path.isBlank()) {
+            props = com.zyd.game.gameserver.db.MainserverTestDatabase.resourceProperties();
+        } else {
+            props = new Properties();
+            try (InputStream in = Files.newInputStream(Path.of(path))) {
+                props.load(in);
+            }
         }
         String url = props.getProperty("url");
         if (url.startsWith("jdbc:mysql:") && !url.contains("permitMysqlScheme")) {

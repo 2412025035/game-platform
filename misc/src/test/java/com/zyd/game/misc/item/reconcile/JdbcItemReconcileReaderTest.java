@@ -163,7 +163,7 @@ public class JdbcItemReconcileReaderTest {
 
     private Path writeProps(String fileName, String dbName) throws IOException {
         Path file = temp.newFile(fileName).toPath();
-        String driver = baseProps.getProperty("driver", "com.mysql.cj.jdbc.Driver");
+        String driver = baseProps.getProperty("driver", "org.mariadb.jdbc.Driver");
         String content = "url=" + withDatabase(baseProps.getProperty("url"), dbName) + "\n"
                 + "user=" + baseProps.getProperty("user") + "\n"
                 + "password=" + baseProps.getProperty("password") + "\n"
@@ -174,19 +174,27 @@ public class JdbcItemReconcileReaderTest {
 
     private static Properties loadBaseProperties() {
         String path = System.getProperty(PlatformConfigFixture.PROPERTY);
-        Assume.assumeTrue("未提供 -D" + PlatformConfigFixture.PROPERTY + "，跳过真实库用例",
-                path != null && !path.isBlank());
-        Assume.assumeTrue("properties 文件不存在：" + path, Files.isRegularFile(Path.of(path)));
+        if (path == null || path.isBlank()) {
+            throw new IllegalStateException("未提供 -D" + PlatformConfigFixture.PROPERTY + "，真实库用例不再跳过；"
+                    + "默认请通过 mvn test 运行（Surefire 会注入本机开发配置）");
+        }
+        if (!Files.isRegularFile(Path.of(path))) {
+            throw new IllegalStateException("properties 文件不存在：" + path);
+        }
         Properties props = new Properties();
         try (InputStream in = Files.newInputStream(Path.of(path))) {
             props.load(in);
         } catch (IOException e) {
-            Assume.assumeNoException("读不了 properties：" + path, e);
+            throw new IllegalStateException("读不了 properties：" + path, e);
+        }
+        String driver = props.getProperty("driver", "org.mariadb.jdbc.Driver");
+        if (driver == null || driver.isBlank()) {
+            driver = "org.mariadb.jdbc.Driver";
         }
         try {
-            Class.forName(props.getProperty("driver", "com.mysql.cj.jdbc.Driver"));
+            Class.forName(driver);
         } catch (ClassNotFoundException e) {
-            Assume.assumeNoException("JDBC 驱动不在 classpath", e);
+            throw new IllegalStateException("JDBC 驱动不在 classpath：" + driver, e);
         }
         return props;
     }

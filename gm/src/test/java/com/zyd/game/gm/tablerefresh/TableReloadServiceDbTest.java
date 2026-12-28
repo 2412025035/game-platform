@@ -21,7 +21,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import com.zyd.game.jdbc.DriverManagerDataSource;
+import com.zyd.game.gm.GmTestDatabase;
 import com.zyd.game.jdbc.Jdbc;
 
 /**
@@ -33,12 +33,11 @@ import com.zyd.game.jdbc.Jdbc;
  * 这些只有真驱动能回答。假库（H2 之类）在 {@code information_schema} 的形状上也不一样。
  *
  * <h2>夹具</h2>
+ * 统一走 {@link GmTestDatabase}（显式属性或 {@code -Preal-db-tests}）；
  * 用例自建 {@code platform_test_tablerefresh} 库，并建两张结构不同的表；
- * {@code table_reload_log} 用平台表的建表脚本在同一库里建。缺 {@code -Dplatform.db.properties} 时整类跳过。
+ * {@code table_reload_log} 用平台表的建表脚本在同一库里建。缺省时整类跳过。
  */
 class TableReloadServiceDbTest {
-
-    private static final String PROPERTY = "platform.db.properties";
 
     private static final String SCHEMA_SCRIPT = "11-platform_config.schema.sql";
 
@@ -211,101 +210,7 @@ class TableReloadServiceDbTest {
                 + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
     }
 
-    private static Jdbc openFixtureDatabase() throws IOException {
-        Properties properties = loadProperties();
-        String url = properties.getProperty("url");
-        String user = properties.getProperty("user");
-        String password = properties.getProperty("password");
-        // 先用「基础 URL」建库（目标库此时还不存在，连不上它），再连到目标库执行建表脚本。
-        DriverManagerDataSource base = new DriverManagerDataSource(url, user, password);
-        createDatabase(base);
-        DriverManagerDataSource fixture = new DriverManagerDataSource(
-                withDatabase(url, DATABASE), user, password);
-        runSchemaScript(fixture);
-        return new Jdbc(fixture);
-    }
-
-    private static Properties loadProperties() {
-        String path = System.getProperty(PROPERTY);
-        Assumptions.assumeTrue(path != null && !path.isBlank(),
-                "未提供 -D" + PROPERTY + "，跳过真实库用例");
-        Assumptions.assumeTrue(Files.isRegularFile(Path.of(path)), "properties 文件不存在：" + path);
-        Properties properties = new Properties();
-        try (InputStream in = Files.newInputStream(Path.of(path))) {
-            properties.load(in);
-        } catch (IOException e) {
-            Assumptions.assumeTrue(false, "读不了 properties：" + path + " -> " + e);
-        }
-        try {
-            Class.forName(properties.getProperty("driver", "org.mariadb.jdbc.Driver"));
-        } catch (ClassNotFoundException e) {
-            Assumptions.assumeTrue(false, "JDBC 驱动不在 classpath -> " + e);
-        }
-        return properties;
-    }
-
-    private static String withDatabase(String url, String database) {
-        if (url == null || url.isEmpty()) {
-            throw new IllegalStateException("properties 里没有 url");
-        }
-        int slash = url.lastIndexOf('/');
-        int query = url.indexOf('?', slash);
-        String suffix = query < 0 ? "" : url.substring(query);
-        return url.substring(0, slash + 1) + database + suffix;
-    }
-
-    /** 建夹具库；必须先连到「不带库名」的基础实例，否则目标库还不存在时连不上。 */
-    private static void createDatabase(DriverManagerDataSource base) {
-        try (Connection connection = base.getConnection();
-             Statement statement = connection.createStatement()) {
-            statement.execute("CREATE DATABASE IF NOT EXISTS `" + DATABASE
-                    + "` DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_bin");
-        } catch (SQLException e) {
-            throw new IllegalStateException("建夹具库失败（检查账号是否有 CREATE 权限）", e);
-        }
-    }
-
-    /** 在夹具库里执行平台表脚本（拿到 {@code table_reload_log}）。 */
-    private static void runSchemaScript(DriverManagerDataSource fixture) throws IOException {
-        String script = Files.readString(schemaScript(), StandardCharsets.UTF_8);
-        try (Connection connection = fixture.getConnection();
-             Statement statement = connection.createStatement()) {
-            for (String raw : script.split(";")) {
-                String trimmed = stripComments(raw);
-                if (trimmed.isEmpty()
-                        || trimmed.toUpperCase(java.util.Locale.ROOT).startsWith("USE ")) {
-                    continue;
-                }
-                statement.execute(trimmed);
-            }
-        } catch (SQLException e) {
-            throw new IllegalStateException("建表脚本执行失败", e);
-        }
-    }
-
-    private static Path schemaScript() {
-        Path cwd = Path.of(System.getProperty("user.dir", ".")).toAbsolutePath().normalize();
-        List<Path> candidates = List.of(
-                cwd.resolve("db").resolve("schema").resolve(SCHEMA_SCRIPT),
-                cwd.resolve("..").resolve("db").resolve("schema").resolve(SCHEMA_SCRIPT),
-                cwd.resolve("..").resolve("..").resolve("db").resolve("schema").resolve(SCHEMA_SCRIPT));
-        for (Path candidate : candidates) {
-            if (Files.isRegularFile(candidate.normalize())) {
-                return candidate.normalize();
-            }
-        }
-        throw new IllegalStateException("找不到建表脚本 " + SCHEMA_SCRIPT + "，试过：" + candidates);
-    }
-
-    private static String stripComments(String raw) {
-        StringBuilder builder = new StringBuilder();
-        for (String line : raw.split("\\R")) {
-            String trimmed = line.trim();
-            if (trimmed.isEmpty() || trimmed.startsWith("--")) {
-                continue;
-            }
-            builder.append(line).append('\n');
-        }
-        return builder.toString().trim();
+    private static Jdbc openFixtureDatabase() {
+        return GmTestDatabase.open(DATABASE, SCHEMA_SCRIPT);
     }
 }

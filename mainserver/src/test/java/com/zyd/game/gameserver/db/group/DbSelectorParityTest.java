@@ -102,11 +102,7 @@ public class DbSelectorParityTest {
 
     @Test
     public void baselineGroupsMatchGoldenVectors() throws Exception {
-        String path = System.getProperty(PROPERTY);
-        Assume.assumeTrue("未提供 -D" + PROPERTY + "，跳过基线选库对照", path != null && !path.isBlank());
-        Assume.assumeTrue("properties 文件不存在：" + path, Files.isRegularFile(Path.of(path)));
-
-        Map<String, DbGroupSpec> specs = loadBaselineSpecs(path);
+        Map<String, DbGroupSpec> specs = loadBaselineSpecs();
         int groups = 0;
         int compared = 0;
         for (String line : readGolden()) {
@@ -197,11 +193,8 @@ public class DbSelectorParityTest {
         return new DbGroupSpec(className, groupName, otherProperties, dbs);
     }
 
-    private static Map<String, DbGroupSpec> loadBaselineSpecs(String path) throws Exception {
-        Properties props = new Properties();
-        try (InputStream in = Files.newInputStream(Path.of(path))) {
-            props.load(in);
-        }
+    private static Map<String, DbGroupSpec> loadBaselineSpecs() throws Exception {
+        Properties props = com.zyd.game.gameserver.db.MainserverTestDatabase.resourceProperties();
         String url = props.getProperty("url");
         if (url != null && url.startsWith("jdbc:mysql:") && !url.contains("permitMysqlScheme")) {
             url = url + (url.contains("?") ? "&" : "?") + "permitMysqlScheme=true";

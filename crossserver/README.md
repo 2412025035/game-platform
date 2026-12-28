@@ -153,10 +153,15 @@ gameServer.default=10.0.1.10:9200     # 可选：未列出的区服都投到它
 ## 7. 用例
 
 ```powershell
-mvn -B -o -pl crossserver test     # 146 条（缺省执行 137 条 / 9 条真库用例跳过）
-# 九条真库用例（同进程 1 + 多进程 2 + 三进程 1 + 交接 1 + 交接一致性 1 + 交接对账 3）需要库，缺省跳过：
+mvn -B -o -pl crossserver -am test  # 默认真库；9 条真实库用例直接执行（隔离库 platform_test_warzone）
+# 需要覆盖连接时仍可显式指定：
 mvn -B -o -pl crossserver test -Dwarzone.db.properties=%TEMP%\warzone-db.properties
 ```
+
+**测试数据库口径（2026-12-28 起）**：默认由 Surefire 注入 `platform.db.properties`，真实库用例
+不再缺省跳过；缺配置 / 缺驱动 / 连库失败直接失败。`CrossServerDbTestSupport` 使用隔离库
+`platform_test_warzone` 并自动补建 `10-platform_warzone.schema.sql`，不再写业务库
+`platform_warzone`。
 
 构成：版本槽 / 多期共存 10、入站硬校验 12、租约巡检 8、配置 5、幂等键 4、发行布局 5、
 回源地址解析 5、回源网关 12（起真 gRPC 对端）、actor 运行时配置 3、
@@ -289,6 +294,6 @@ mvn -B -o -pl crossserver test -Dwarzone.db.properties=%TEMP%\warzone-db.propert
   `mvn -o -pl crossserver test -Dtest=CrossMatchLoadTest -Dtest.redis.host=127.0.0.1 -Dtest.redis.port=6379`
 - **混沌**：`CrossServerNodeChaosTest`（真库 + 真控制面看门狗 + 真 Redis + 真 `room`/`match` 子进程：
   强杀承载节点 → 租约过期接管 → 旧房 `ROOM_NOT_FOUND` / 旧代次 `NOT_OWNER` / 匹配队列不丢）。
-  需要真库与真 Redis：
-  `mvn -o -pl crossserver test -Dtest=CrossServerNodeChaosTest -Dwarzone.db.properties=<file> -Dtest.redis.host=... -Dtest.redis.port=...`
+  需要真库与真 Redis（数据库默认已注入本机真库配置，真 Redis 仍需显式参数）：
+  `mvn -o -pl crossserver test -Dtest=CrossServerNodeChaosTest -Dtest.redis.host=... -Dtest.redis.port=...`
 - 报告：`docs/reports/cross-match-load-2026-12-27.md`、`docs/reports/cross-node-chaos-2026-12-27.md`。

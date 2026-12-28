@@ -1,7 +1,5 @@
 package com.zyd.game.rpc.warzone.store;
 
-import org.junit.Assume;
-
 import javax.sql.DataSource;
 import java.io.IOException;
 import java.io.InputStream;
@@ -84,8 +82,8 @@ public final class TestDatabases {
     /** 测试库名，与 {@code game-platform/db/test-fixtures/95-platform_test_zone.fixture.sql} 保持一致。 */
     public static final String FIXTURE_DATABASE = "platform_test_zone";
 
-    /** 战区库名：回退路径下 {@link #platform()} 会把 URL 的库名换成它。 */
-    public static final String WARZONE_DATABASE = "platform_warzone";
+    /** 隔离测试库名：回退路径下 {@link #platform()} 会把 URL 的库名换成它（不碰业务库 platform_warzone）。 */
+    public static final String WARZONE_DATABASE = "platform_test_warzone";
 
     /** 建表脚本文件名，与 {@code game-platform/db/test-fixtures/95-platform_test_zone.fixture.sql} 保持一致。 */
     private static final String FIXTURE_SCRIPT = "95-platform_test_zone.fixture.sql";
@@ -113,20 +111,27 @@ public final class TestDatabases {
         }
         String propertyName = resolvePropertyName();
         String path = System.getProperty(propertyName);
-        Assume.assumeTrue("未提供 -D" + PROPERTY_WARZONE + " / -D" + PROPERTY_LEGACY + " / -D" + PROPERTY_CONFIG
-                + "，跳过真实库用例", path != null && !path.isBlank());
-        Assume.assumeTrue("配置文件不存在：" + path, Files.isRegularFile(Path.of(path)));
+        if (path == null || path.isBlank()) {
+            throw new IllegalStateException("未提供 -D" + PROPERTY_WARZONE + " / -D" + PROPERTY_LEGACY + " / -D"
+                    + PROPERTY_CONFIG + "，真实库用例不再跳过；默认请通过 mvn test 运行");
+        }
+        if (!Files.isRegularFile(Path.of(path))) {
+            throw new IllegalStateException("配置文件不存在：" + path);
+        }
         Properties loaded = PROPERTY_CONFIG.equals(propertyName) ? fromConfigFile(Path.of(path)) : fromProperties(
                 Path.of(path));
-        Assume.assumeTrue("配置文件里没有可用的库连接（" + CONFIG_JDBC_PREFIXES + " 都没有 url）：" + path,
-                loaded.getProperty("url") != null && !loaded.getProperty("url").isBlank());
+        if (loaded.getProperty("url") == null || loaded.getProperty("url").isBlank()) {
+            throw new IllegalStateException("配置文件里没有可用的库连接（" + CONFIG_JDBC_PREFIXES + " 都没有 url）："
+                    + path);
+        }
         String driver = loaded.getProperty("driver", "");
-        if (!driver.isBlank()) {
-            try {
-                Class.forName(driver);
-            } catch (ClassNotFoundException e) {
-                Assume.assumeNoException("JDBC 驱动不在 classpath（" + driver + "）", e);
-            }
+        if (driver.isBlank()) {
+            driver = "org.mariadb.jdbc.Driver";
+        }
+        try {
+            Class.forName(driver);
+        } catch (ClassNotFoundException e) {
+            throw new IllegalStateException("JDBC 驱动不在 classpath（" + driver + "）", e);
         }
         properties = loaded;
         return properties;
@@ -137,7 +142,7 @@ public final class TestDatabases {
         try (InputStream in = Files.newInputStream(path)) {
             loaded.load(in);
         } catch (IOException e) {
-            Assume.assumeNoException("读不了 properties：" + path, e);
+            throw new IllegalStateException("读不了 properties：" + path, e);
         }
         return loaded;
     }
@@ -156,8 +161,7 @@ public final class TestDatabases {
         try {
             text = Files.readString(path, java.nio.charset.StandardCharsets.UTF_8);
         } catch (IOException e) {
-            Assume.assumeNoException("读不了配置文件：" + path, e);
-            return result;
+            throw new IllegalStateException("读不了配置文件：" + path, e);
         }
         try {
             root = new org.yaml.snakeyaml.Yaml().load(quoteFilterTokens(text));

@@ -4,20 +4,16 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.List;
-import java.util.Properties;
 import java.util.UUID;
 
 import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import com.zaxxer.hikari.HikariDataSource;
+import com.zyd.game.gm.GmTestDatabase;
 import com.zyd.game.jdbc.Jdbc;
-import com.zyd.game.jdbc.pool.HikariPools;
 
 /**
  * 风控四张表的真实读写（连 MySQL / MariaDB）。
@@ -26,16 +22,13 @@ import com.zyd.game.jdbc.pool.HikariPools;
  * 「处理一条线索两次只有一次成功」、「撤销两次只有一次成功」、
  * 「统计按时间窗分组」。假库在这些点上只能验证自己写的 if，不能验证 SQL。
  *
- * <p><b>开启方式</b>：{@code -Dgm.db.properties=<仓库外的 properties>}（与审计、审批用例同一份）。
+ * <p><b>开启方式</b>：统一走 {@link GmTestDatabase}（显式属性或 {@code -Preal-db-tests}）。
  * 缺省时整类跳过。
  *
- * <p><b>清理</b>：用例自己写的行按唯一前缀删除，避免污染 GM 页面。
+ * <p><b>隔离与清理</b>：写入固定在独立测试库 {@code platform_test_gm_risk}，按唯一前缀删除本次
+ * 用例写入的行；删除失败会让测试失败。
  */
 class JdbcRiskStoresTest {
-
-    private static final String PROPERTY = "gm.db.properties";
-
-    private static HikariDataSource dataSource;
 
     private static Jdbc jdbc;
 
@@ -47,35 +40,31 @@ class JdbcRiskStoresTest {
     private long now = 1_700_000_000_000L;
 
     @BeforeAll
-    static void openPool() throws Exception {
-        String path = System.getProperty(PROPERTY);
-        Assumptions.assumeTrue(path != null && !path.isBlank(), "未提供 " + PROPERTY + "，跳过真实库用例");
-        Properties properties = new Properties();
-        try (var in = Files.newInputStream(Path.of(path))) {
-            properties.load(in);
+    static void openDatabase() {
+        jdbc = GmTestDatabase.open("platform_test_gm_risk");
+    }
+
+    @BeforeEach
+    void cleanBeforeCase() {
+        // 这是隔离测试库：每个用例从空表开始，避免 JUnit 执行顺序影响按时间窗统计的断言。
+        for (String table : new String[] { "risk_review", "risk_action", "risk_whitelist",
+                "risk_appeal", "risk_login_deny" }) {
+            jdbc.update("DELETE FROM " + table);
         }
-        dataSource = HikariPools.create(properties.getProperty("url"), properties.getProperty("user"),
-                properties.getProperty("password"), properties.getProperty("driver"), null,
-                "gm-risk-stores-test");
-        jdbc = new Jdbc(dataSource);
     }
 
     @AfterAll
-    static void closePool() {
-        if (dataSource == null) {
+    static void cleanUp() {
+        if (jdbc == null) {
             return;
         }
-        // 清理本次运行写的行：窗口计数按时间窗统计，残留会污染下一次运行
-        // （文档承诺的「按唯一前缀删除」必须真的执行，而不是只写在注释里）。
+        // 清理本次运行写的行：窗口计数按时间窗统计，残留会污染下一次运行。
+        // 清理异常直接抛出，让测试失败而不是留下残留却显示通过。
         String prefix = TAG_PREFIX + "%";
-        try {
-            for (String table : new String[] { "risk_review", "risk_action", "risk_whitelist",
-                    "risk_appeal", "risk_login_deny" }) {
-                String column = table.equals("risk_whitelist") ? "TargetValue" : "EntityId";
-                jdbc.update("DELETE FROM " + table + " WHERE " + column + " LIKE ?", prefix);
-            }
-        } finally {
-            dataSource.close();
+        for (String table : new String[] { "risk_review", "risk_action", "risk_whitelist",
+                "risk_appeal", "risk_login_deny" }) {
+            String column = table.equals("risk_whitelist") ? "TargetValue" : "EntityId";
+            jdbc.update("DELETE FROM " + table + " WHERE " + column + " LIKE ?", prefix);
         }
     }
 

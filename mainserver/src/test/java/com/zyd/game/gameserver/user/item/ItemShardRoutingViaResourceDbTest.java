@@ -80,32 +80,90 @@ public class ItemShardRoutingViaResourceDbTest {
 
     private static final int DEFINE_ID = 7001;
 
+    private static final String USER_FIXTURE_DATABASE = "platform_test_item_routing";
+
+    private static final String RESOURCE_FIXTURE_DATABASE = "platform_test_resource_routing";
+
     private static Properties resourceProperties;
 
     private static DbGroup userGroup;
 
     @BeforeClass
     public static void setUpClass() {
-        String path = System.getProperty(PROPERTY);
-        Assume.assumeTrue("未提供 -D" + PROPERTY + "（指向资源库），跳过", path != null && !path.isBlank());
-        Assume.assumeTrue("properties 文件不存在：" + path, Files.isRegularFile(Path.of(path)));
-
+        com.zyd.game.gameserver.db.MainserverTestDatabase.TestDatabase userDb =
+                com.zyd.game.gameserver.db.MainserverTestDatabase.openIsolated(
+                        USER_FIXTURE_DATABASE, "20-user_z.schema.sql");
+        com.zyd.game.gameserver.db.MainserverTestDatabase.TestDatabase resourceDb =
+                com.zyd.game.gameserver.db.MainserverTestDatabase.openIsolated(
+                        RESOURCE_FIXTURE_DATABASE, "05-resource.schema.sql");
+        Properties base = com.zyd.game.gameserver.db.MainserverTestDatabase.connectionProperties();
+        String driver = base.getProperty("driver", "org.mariadb.jdbc.Driver");
+        if (driver == null || driver.isBlank()) {
+            driver = "org.mariadb.jdbc.Driver";
+        }
         resourceProperties = new Properties();
-        try (InputStream in = Files.newInputStream(Path.of(path))) {
-            resourceProperties.load(in);
-        } catch (IOException e) {
-            throw new UncheckedIOException("读取 " + path + " 失败", e);
-        }
-        String url = resourceProperties.getProperty("url");
-        if (url.startsWith("jdbc:mysql:") && !url.contains("permitMysqlScheme")) {
-            url = url + (url.contains("?") ? "&" : "?") + "permitMysqlScheme=true";
-        }
-        List<DbGroupSpec> specs = ResourceDbConfigLoader.load(
-                new Jdbc(new DriverManagerDataSource(url,
-                        resourceProperties.getProperty("user"), resourceProperties.getProperty("password"))),
-                resourceProperties.getProperty("appScopes", "mainserver").split("/"));
+        resourceProperties.setProperty("url", resourceDb.url());
+        resourceProperties.setProperty("user", resourceDb.user());
+        resourceProperties.setProperty("password", resourceDb.password());
+        resourceProperties.setProperty("driver", driver);
+
+        Jdbc resource = new Jdbc(new DriverManagerDataSource(
+                resourceDb.url(), resourceDb.user(), resourceDb.password()));
+        resource.update("DELETE FROM logicdbsource");
+        resource.update("DELETE FROM physicaldbsource");
+        resource.update("DELETE FROM resourceconf");
+        insertResourceConf(resource, "dbGroup", "%", "%", "availableDbGroups", GROUP);
+        insertResourceConf(resource, "dbGroup", GROUP, "%", "dbGroupClassName",
+                "com.zyd.game.gameserver.db.runtime.IdSegmentHashDbGroup");
+        insertResourceConf(resource, "dbGroup", GROUP, "%", "segmentedStep", "1000000");
+        insertResourceConf(resource, "dbGroup", GROUP, "%", "hashDivisor", "1");
+        insertResourceConf(resource, "dbGroup", GROUP, "%", "availableIdRanges", "1-999999");
+        insertResourceConf(resource, "db", "%", "%", "driver", driver);
+        insertResourceConf(resource, "db", "%", "%", "url",
+                "jdbc:mysql://${IP}:${Port}/?useSSL=false&allowPublicKeyRetrieval=true"
+                        + "&permitMysqlScheme=true&characterEncoding=utf8&serverTimezone=UTC");
+        insertResourceConf(resource, "db", "%", "%", "accountLevel", "2");
+        insertResourceConf(resource, "db", "%", "%", "cipherPwd", "false");
+        insertResourceConf(resource, "db", "%", "%", "enableMasterSlave", "false");
+        insertResourceConf(resource, "db", "%", "%", "enableJdbcMonitor", "false");
+        insertResourceConf(resource, "connPool", "%/%/%", "%", "connPoolClassName", "own");
+        insertResourceConf(resource, "connPool", "%/%/%", "%", "connPoolProperties", "connPool");
+        insertResourceConf(resource, "connPool", "%/%/%", "%", "maximumPoolSize", "4");
+        insertResourceConf(resource, "connPool", "%/%/%", "%", "minimumIdle", "1");
+        insertResourceConf(resource, "connPool", "%/%/%", "%", "connectionTimeout", "10000");
+        insertResourceConf(resource, "connPool", "%/%/%", "%", "idleTimeout", "600000");
+
+        String hostAndPort = authorityOf(base.getProperty("url"));
+        int colon = hostAndPort.lastIndexOf(':');
+        String host = colon < 0 ? hostAndPort : hostAndPort.substring(0, colon);
+        int port = colon < 0 ? 3306 : Integer.parseInt(hostAndPort.substring(colon + 1));
+        String account = base.getProperty("user", "") + "/" + base.getProperty("password", "");
+        resource.update("INSERT INTO physicaldbsource (Name, IP, Port, AccountLevel1, AccountLevel2,"
+                        + " AccountLevel3) VALUES (?,?,?,?,?,?)",
+                "rds001", host, port, account, account, account);
+        resource.update("INSERT INTO logicdbsource (AliasName, RealName, GroupName, PhysicalDbs)"
+                        + " VALUES (?,?,?,?)", "user_0_0", USER_FIXTURE_DATABASE, GROUP, "rds001");
+
+        List<DbGroupSpec> specs = ResourceDbConfigLoader.load(resource,
+                new String[]{base.getProperty("appScopes", "mainserver")});
         DbManager.getInstance().init(specs);
         userGroup = DbManager.getInstance().getDbGroup(GROUP);
+    }
+
+    private static void insertResourceConf(Jdbc jdbc, String confType, String confScopes, String appScopes,
+                                           String key, String value) {
+        jdbc.update("INSERT INTO resourceconf (ConfType, ConfScopes, AppScopes, ConfKey, ConfValue)"
+                + " VALUES (?,?,?,?,?)", confType, confScopes, appScopes, key, value);
+    }
+
+    private static String authorityOf(String url) {
+        int start = url.indexOf("//");
+        if (start < 0) {
+            throw new IllegalStateException("JDBC URL 里找不到主机：" + url);
+        }
+        String rest = url.substring(start + 2);
+        int slash = rest.indexOf('/');
+        return slash < 0 ? rest : rest.substring(0, slash);
     }
 
     @AfterClass
@@ -203,14 +261,14 @@ public class ItemShardRoutingViaResourceDbTest {
         }
     }
 
-    /** 玩家库缺 {@code user_item} 时跳过：那是部署没做完，不是代码错。 */
+    /** 玩家库缺 {@code user_item} 直接失败：真库测试不静默跳过。 */
     private static void requireUserItemTable(long userId) {
         Db db = userGroup.getDb(userId);
         assertNotNull("库组 " + GROUP + " 必须能给用户 " + userId + " 选出一个库", db);
         try {
             db.executeQuery("SELECT 1 FROM user_item LIMIT 1");
         } catch (IllegalStateException e) {
-            Assume.assumeNoException("玩家库 " + db.getName() + " 里没有 user_item 表"
+            throw new AssertionError("玩家库 " + db.getName() + " 里没有 user_item 表"
                     + "（部署侧要先执行 db/schema/20-user_z.schema.sql 的第一张表）", e);
         }
     }

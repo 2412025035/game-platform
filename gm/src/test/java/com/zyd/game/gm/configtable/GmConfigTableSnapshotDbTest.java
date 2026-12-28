@@ -31,7 +31,7 @@ import com.zyd.game.config.runtime.ConfigTableException;
 import com.zyd.game.config.runtime.ConfigTablesLoader;
 import com.zyd.game.config.runtime.SnapshotPublisher;
 import com.zyd.game.config.runtime.SnapshotZip;
-import com.zyd.game.jdbc.DriverManagerDataSource;
+import com.zyd.game.gm.GmTestDatabase;
 import com.zyd.game.jdbc.Jdbc;
 import com.zyd.game.misc.configsnapshot.ConfigSnapshotStore;
 import com.zyd.game.misc.configsnapshot.JdbcConfigSnapshotStore;
@@ -51,14 +51,12 @@ import com.zyd.game.misc.configsnapshot.JdbcConfigSnapshotStore;
  * </ul>
  *
  * <h2>开启方式</h2>
- * {@code -Dplatform.db.properties=<仓库外 properties>}（键 {@code url / user / password / driver}）。
- * 该 properties 指向的运行实例需要 {@code CREATE DATABASE} 权限 —— 用例自建
- * {@code platform_test_gm_configtable} 库并执行 {@code db/schema/11-platform_config.schema.sql}，
- * <b>不会碰生产库</b>。缺省时整类跳过（没装库的机器上 {@code mvn install} 不该红）。
+ * 统一走 {@link GmTestDatabase}（显式属性或 {@code -Preal-db-tests}）。
+ * 用例自建 {@code platform_test_gm_configtable} 库并执行
+ * {@code db/schema/11-platform_config.schema.sql}，<b>不会碰生产库</b>。
+ * 缺省时整类跳过（没装库的机器上 {@code mvn install} 不该红）。
  */
 class GmConfigTableSnapshotDbTest {
-
-    private static final String PROPERTY = "platform.db.properties";
 
     private static final String SCHEMA_SCRIPT = "11-platform_config.schema.sql";
 
@@ -225,82 +223,7 @@ class GmConfigTableSnapshotDbTest {
     // ================= 夹具 =================
 
     private static Jdbc openFixtureDatabase() {
-        Properties properties = loadProperties();
-        String url = properties.getProperty("url");
-        String user = properties.getProperty("user");
-        String password = properties.getProperty("password");
-        DriverManagerDataSource base = new DriverManagerDataSource(url, user, password);
-        runSchemaScript(base);
-        return new Jdbc(new DriverManagerDataSource(withDatabase(url, FIXTURE_DATABASE), user, password));
-    }
-
-    private static Properties loadProperties() {
-        String path = System.getProperty(PROPERTY);
-        Assumptions.assumeTrue(path != null && !path.isBlank(),
-                "未提供 -D" + PROPERTY + "，跳过真实库用例");
-        Assumptions.assumeTrue(Files.isRegularFile(Path.of(path)), "properties 文件不存在：" + path);
-        Properties properties = new Properties();
-        try (InputStream in = Files.newInputStream(Path.of(path))) {
-            properties.load(in);
-        } catch (IOException e) {
-            Assumptions.assumeTrue(false, "读不了 properties：" + path + " -> " + e);
-        }
-        try {
-            Class.forName(properties.getProperty("driver", "org.mariadb.jdbc.Driver"));
-        } catch (ClassNotFoundException e) {
-            Assumptions.assumeTrue(false, "JDBC 驱动不在 classpath -> " + e);
-        }
-        return properties;
-    }
-
-    private static String withDatabase(String url, String database) {
-        if (url == null || url.isEmpty()) {
-            throw new IllegalStateException("properties 里没有 url");
-        }
-        int slash = url.lastIndexOf('/');
-        int query = url.indexOf('?', slash);
-        String suffix = query < 0 ? "" : url.substring(query);
-        return url.substring(0, slash + 1) + database + suffix;
-    }
-
-    private static void runSchemaScript(DriverManagerDataSource base) {
-        String script;
-        try {
-            script = Files.readString(schemaScript(), StandardCharsets.UTF_8);
-        } catch (IOException e) {
-            throw new IllegalStateException("读不了建表脚本：" + schemaScript(), e);
-        }
-        try (Connection connection = base.getConnection();
-             Statement statement = connection.createStatement()) {
-            statement.execute("CREATE DATABASE IF NOT EXISTS `" + FIXTURE_DATABASE
-                    + "` DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_bin");
-            statement.execute("USE `" + FIXTURE_DATABASE + "`");
-            for (String raw : script.split(";")) {
-                String trimmed = stripComments(raw);
-                if (trimmed.isEmpty()
-                        || trimmed.toUpperCase(java.util.Locale.ROOT).startsWith("USE ")) {
-                    continue;
-                }
-                statement.execute(trimmed);
-            }
-        } catch (SQLException e) {
-            throw new IllegalStateException("建夹具库失败（检查账号是否有 CREATE 权限）", e);
-        }
-    }
-
-    /** 建表脚本路径：用例可能从 {@code gm/} 或 {@code game-platform/} 跑，两种都要能找到。 */
-    private static Path schemaScript() {
-        Path cwd = Path.of(System.getProperty("user.dir", ".")).toAbsolutePath().normalize();
-        List<Path> candidates = List.of(
-                cwd.resolve("db").resolve("schema").resolve(SCHEMA_SCRIPT),
-                cwd.resolve("..").resolve("db").resolve("schema").resolve(SCHEMA_SCRIPT),
-                cwd.resolve("..").resolve("..").resolve("db").resolve("schema").resolve(SCHEMA_SCRIPT));
-        for (Path candidate : candidates) {
-            if (Files.isRegularFile(candidate.normalize())) {
-                return candidate.normalize();
-            }
-        }
-        throw new IllegalStateException("找不到建表脚本 " + SCHEMA_SCRIPT + "，试过：" + candidates);
+        return GmTestDatabase.open(FIXTURE_DATABASE, SCHEMA_SCRIPT);
     }
 
     /** 真实产物目录 {@code game-platform/common_conf/server}。 */
@@ -316,17 +239,5 @@ class GmConfigTableSnapshotDbTest {
             }
         }
         throw new IllegalStateException("找不到配置产物目录 common_conf/server，试过：" + candidates);
-    }
-
-    private static String stripComments(String raw) {
-        StringBuilder builder = new StringBuilder();
-        for (String line : raw.split("\\R")) {
-            String trimmed = line.trim();
-            if (trimmed.isEmpty() || trimmed.startsWith("--")) {
-                continue;
-            }
-            builder.append(line).append('\n');
-        }
-        return builder.toString().trim();
     }
 }

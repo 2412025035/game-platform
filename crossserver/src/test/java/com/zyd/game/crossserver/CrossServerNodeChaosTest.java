@@ -370,17 +370,9 @@ public class CrossServerNodeChaosTest {
     }
 
     private static Properties databaseProperties() throws Exception {
-        String path = System.getProperty("warzone.db.properties");
-        if (path == null || path.isBlank()) {
-            path = System.getProperty("platform.db.properties");
-        }
-        Assume.assumeTrue("需要 -Dwarzone.db.properties", path != null && !path.isBlank());
-        Properties properties = new Properties();
-        try (InputStream in = Files.newInputStream(Path.of(path))) {
-            properties.load(in);
-        }
+        Properties properties = CrossServerDbTestSupport.rawProperties();
         properties.setProperty("url", CrossServerDbTestSupport.withDatabase(
-                properties.getProperty("url"), "platform_warzone"));
+                properties.getProperty("url"), CrossServerDbTestSupport.WARZONE_DATABASE));
         return properties;
     }
 

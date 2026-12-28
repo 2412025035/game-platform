@@ -56,9 +56,9 @@ public final class ItemStoreTestDatabase {
         return new Jdbc(new DriverManagerDataSource(withDatabase(url, fixtureDatabase), user, password));
     }
 
-    /** 读 {@code platform.db.properties}（已做跳过判断）。 */
+    /** 读平台连接配置（默认真库，缺配置/驱动直接失败）。 */
     static Properties properties() {
-        return loadProperties();
+        return com.zyd.game.gameserver.db.MainserverTestDatabase.connectionProperties();
     }
 
     /** 把 properties 里的 URL 换成测试库（给需要自己建连接池的用例用）。 */
@@ -67,21 +67,7 @@ public final class ItemStoreTestDatabase {
     }
 
     private static Properties loadProperties() {
-        String path = System.getProperty(PROPERTY);
-        Assume.assumeTrue("未提供 -D" + PROPERTY + "，跳过真实库用例", path != null && !path.isBlank());
-        Assume.assumeTrue("properties 文件不存在：" + path, Files.isRegularFile(Path.of(path)));
-        Properties properties = new Properties();
-        try (InputStream in = Files.newInputStream(Path.of(path))) {
-            properties.load(in);
-        } catch (IOException e) {
-            Assume.assumeNoException("读不了 properties：" + path, e);
-        }
-        try {
-            Class.forName(properties.getProperty("driver", "com.mysql.cj.jdbc.Driver"));
-        } catch (ClassNotFoundException e) {
-            Assume.assumeNoException("JDBC 驱动不在 classpath（本模块不声明驱动依赖）", e);
-        }
-        return properties;
+        return com.zyd.game.gameserver.db.MainserverTestDatabase.connectionProperties();
     }
 
     /** 把 JDBC URL 里的库名换掉（{@code jdbc:mysql://host:port/db?params} → 换成测试库）。 */

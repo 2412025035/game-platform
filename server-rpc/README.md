@@ -104,19 +104,19 @@ WarZoneSnapshot snapshot = cache.snapshotFor(purpose, nowMs);   // 只用本地�
 ## 6. 测试
 
 ```powershell
-mvn -B -o -pl server-rpc test        # 106 条（6 跳过）：Proto 5 / 查询 e2e 9 / 发布 e2e 6 / 重试语义 4 / 暴露面 3 /
-                                     #        刷新 e2e 5 / 消费者三角色 e2e 11 / 跨服模块 5 / 双 JVM 3 / 调度节拍 6 /
-                                     #        日志形状 4+4 / 配置解析 9 / 进程入口 12（2 跳过 = 真实库）/
-                                     #        跨服协议+进程 17（Proto 3 / 端到端 8 / 进程 6）
-                                     #        真实库五组（缺省跳过，开启后 +36 条）
+mvn -B -o -pl server-rpc -am test     # 默认真库；真实库断言直接执行，不再缺省跳过
 ```
 
-真实库那五组（`JdbcWarZoneStoreTest` 10 / `WarZonePublishRoleTest` 2 / `JdbcWarZoneRuleSourceTest` 8 /
-`JdbcZoneDirectorySourceTest` 5 / `WarZonePublishProcessTest` 1 条端到端）用
-`-Dplatform.db.properties=<仓库外的 properties>` 显式开启
-（属性文件含 `url`/`user`/`password`/`driver`，驱动不进 pom）。缺省**跳过而不是失败** —— 本机没起库时不该红。
-`JdbcZoneDirectorySourceTest` 与进程端到端只在自己建的测试库 `platform_test_zone` 里增删行
-（结构见 `../db/test-fixtures/95-platform_test_zone.fixture.sql`），**不会**碰 `resource` 库。
+**测试数据库口径（2026-12-28 起）**：默认由 Surefire 注入 `platform.db.properties`
+（指向仓库内本机开发配置 `gm/gm-db.properties`）；显式 `-Dplatform.db.properties=<properties>` 或
+`-Dwarzone.db.properties=<properties>` 仍可覆盖。缺配置 / 缺驱动 / 连库失败直接失败，不再跳过。
+
+真实库用例（`JdbcWarZoneStoreTest` / `JdbcShardLeaseStoreTest` / `JdbcPlacementStoreTest` /
+`WarZonePublishRoleTest` / `JdbcWarZoneRuleSourceTest` / `JdbcZoneDirectorySourceTest` /
+`WarZonePublishProcessTest` 等）写入统一落到隔离库 `platform_test_warzone`（夹具自动建库并执行
+`10-platform_warzone.schema.sql` 补表）；区服目录与进程端到端只在自己建的测试库
+`platform_test_zone` 里增删行（结构见 `../db/test-fixtures/95-platform_test_zone.fixture.sql`），
+**不会**碰业务库 `platform_warzone` / `resource`。
 
 用例全部是**真实 netty loopback**（端口 `0` 由系统分配）：只测编解码会漏掉整条最容易坏的链路
 （HTTP/2 帧、marshaller、状态码映射、deadline）。

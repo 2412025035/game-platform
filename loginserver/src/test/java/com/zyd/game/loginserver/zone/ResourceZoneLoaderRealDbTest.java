@@ -38,13 +38,27 @@ class ResourceZoneLoaderRealDbTest {
     @BeforeAll
     static void setUp() {
         String path = System.getProperty(PROPERTY);
-        Assumptions.assumeTrue(path != null && !path.isBlank(), "未提供 -D" + PROPERTY + "，跳过真实库用例");
-        Assumptions.assumeTrue(Files.isRegularFile(Path.of(path)), "properties 文件不存在：" + path);
+        if (path == null || path.isBlank()) {
+            throw new IllegalStateException("未提供 -D" + PROPERTY + "，真实库用例不再跳过；"
+                    + "默认请通过 mvn test 运行（Surefire 会注入本机开发配置）");
+        }
+        if (!Files.isRegularFile(Path.of(path))) {
+            throw new IllegalStateException("properties 文件不存在：" + path);
+        }
         Properties props = new Properties();
         try (InputStream in = Files.newInputStream(Path.of(path))) {
             props.load(in);
         } catch (Exception e) {
             throw new IllegalStateException("读取 " + path + " 失败", e);
+        }
+        String driver = props.getProperty("driver", "org.mariadb.jdbc.Driver");
+        if (driver == null || driver.isBlank()) {
+            driver = "org.mariadb.jdbc.Driver";
+        }
+        try {
+            Class.forName(driver);
+        } catch (ClassNotFoundException e) {
+            throw new IllegalStateException("JDBC 驱动不在 classpath：" + driver, e);
         }
         String url = props.getProperty("url");
         // 目录表在资源库：把 URL 里的库名换成 resource。
