@@ -146,7 +146,7 @@ public class MultiTransportServeTest {
                 "  - className: \"" + UdpNettyEngine.class.getName() + "\"",
                 "    port: 0",
                 // P1-4：再加两个 TCP 端点，把引擎数抬到 5 —— 归属索引的判据是
-                // "引擎数 >= 5 时每个端点仍能各自回包"（见 docs/06-backlog.md 第 13 条的判据）。
+                // "引擎数 >= 5 时每个端点仍能各自回包"（见 engine/docs/06-backlog.md 第 13 条的判据）。
                 "  - className: \"" + TCPNettyEngine.class.getName() + "\"",
                 "    port: 0",
                 "  - className: \"" + TCPNettyEngine.class.getName() + "\"",

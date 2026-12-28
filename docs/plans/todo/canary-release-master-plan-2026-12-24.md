@@ -1,6 +1,6 @@
 # 灰度发布总体方案（统一口径）
 
-> 日期：2026-12-24。
+> 日期：2026-12-28（按 2026-12-27 落地结果刷新 §8 代码基线与结论）；
 > 状态：**总纲方案，已评审确认（2026-12-27）；实施按分阶段推进**。
 > 评审记录（2026-12-27）：已评审确认，按推荐口径实施。确认项：策略选择器以一致性边界为唯一判据；B1 服务端玩法规则不按账号灰度，首选控制面统一归属的进程组灰度（M0–M3），C1 仅备选；各层分桶独立；无按组指标与一键回滚不放 5%。
 > 本文件收敛并取代此前分散结论，是灰度体系的**单一入口**；细节见各分册：
@@ -114,22 +114,22 @@
 4. 按边界聚合指标观测（账号切片看组，进程组看 `release_group`）。
 5. 超阈值 → 停扩量 + 一步回滚（改指针 / rollout 归零 / 路由指回旧组），不迁数据。
 
-## 8. 对当前代码与改造成本的诚实评估（2026-12-24 核查）
+## 8. 对当前代码与改造成本的诚实评估（2026-12-24 初核；2026-12-28 按落地结果刷新）
 
 ### 8.1 已落地 vs 真实缺口
-
+### 8.1 已落地 vs 真实缺口（2026-12-28 基线）
 | 维度 | 已落地，可直接复用 | 真实缺口（总纲初稿低估） |
 |---|---|---|
-| 客户端 W1 | `client/src/hotupdate/*` 10 个库文件、清单/SRI/CAS/原子指针、`scripts/gen-hotupdate.mjs`、GM `AssetReleaseStore` 矩阵与 `promote`、GM-Web 资源页 | **加载链路未接**：`client/dist/index.html` 仍静态引用 hash JS；`rememberCanaryGroup` 无调用点；`AssetCache.prune` 无调用点；GM `promote` 不重写 `group`；`/api/gm/asset-release/promote` 权限落在 `ROLE_VIEWER` 而非声明的 `GM_OPERATOR`（`GmSecurityConfig.java:49-51,273-274`） |
-| 登录分流 / 风控 W2/W3 | `CanaryRouter` 组计算与区服可见、`/login/zones` 回显、`/login/choose` 重校验、`RiskSnapshotKeys` 按组快照、GM 按组统计 | 只有单一 `platform.zone` 分组；组名校验口径不一致（`LoginProperties` `[A-Za-z0-9_-]{1,16}` vs 客户端/GM `[A-Za-z0-9_.-]{1,32}`）；无按层切片 |
-| 服务端路由 / 排空 | `ZoneRoute` / `ResourceZoneLoader`（静态 `zoneUnit→peer`，60s 缓存刷新）、`CrossServerHost.onDrain` 七步已实测、`game_unit_lease` + `PlacementRuntime` 缺行保持自裁 + `DRAIN_BARRIER`（2026-12-22 修复）、`JdbcShardLeaseStore` 跨服控制侧 | `ZoneRoute` **无 release_group/版本/epoch**；登录网关**不读 lease**；`release_group` **代码零实现**；`DrainCoordinator.flush` 是**全局**而非按单元；游戏服单元与跨服分片**尚未统一到同一发布状态机与观测口径**；`minClientAsset/minClientVersion` 门槛无实现；`nodeconfig` 多组广播未隔离 |
-| 观测 | `/metrics` + Prometheus/Grafana/告警规则（按 `instance` 聚合） | Metrics 公共标签只有 `application=game-server`，刻意不做 nodeId/zoneId；自建 Timer 无直方图桶算不了 P99；通知渠道未配；无 `release_group` 标签与看板 |
-| 配置下发 | `90_1_0` 按 family 版本整族下发；`/login/zones` 已回显 `canaryGroup` | `90_1_0` 无分组维度、默认 `disabled`；分层结果下发需在 `/login/zones` 追加字段（低代价） |
+| 维度 | 已落地，可直接复用 | 真实缺口（2026-12-28，按依赖顺序） |
+|---|---|---|
+| 客户端 W1 | `client/src/hotupdate/*` 清单/SRI/CAS/原子指针、`scripts/gen-hotupdate.mjs`；A0–A6 已打通固定引导页 + SW build 桶加载与 `rememberCanaryGroup` / `AssetCache.prune` 调用链（见 `docs/plans/done/a0-a6-client-loading-design-2026-12-24.md`，D1–D8 已修复） | 部署侧引导层 `Cache-Control: no-cache` 配置未落地（M2 验收项）；方案 B 外壳拆分未启动 |
+| 登录分流 / 风控 W2/W3 | `CanaryRouter` 组计算与区服可见、`/login/zones` 回显 `canaryGroup`、`/login/choose` 重校验、`RiskSnapshotKeys` 按组快照、GM 按组统计（P5 收口 2026-12-22） | 只有单一 `platform.zone` 分组；组名校验口径不一致（`LoginProperties` `[A-Za-z0-9_-]{1,16}` vs 客户端/GM `[A-Za-z0-9_.-]{1,32}`）；按层切片待 G0–G4 |
+| 服务端路由 / 排空 | `ZoneRoute` / `ResourceZoneLoader`（静态 `zoneUnit→peer`，60s 缓存刷新）、`CrossServerHost.onDrain` 七步已实测、`game_unit_lease` + `PlacementRuntime` 缺行保持自裁 + `DRAIN_BARRIER`；M1 控制面排空/切主已落地（见 `docs/plans/done/m1-control-plane-drain-design-2026-12-24.md`） | `ZoneRoute` 无 `release_group`/版本/epoch，登录网关不读 lease；M3 §4.2 服务端 `release_group` 维度已落但动态路由快照未接；M2 `control_plane_unit_route` 迁移与同事务边界、启动期动态模式就绪断言、扩容 `HELD` 数据面契约；M3 控制面 API 鉴权与强切审批、自动编排、自动熔断、GM 面板；多组 `reload_config` 广播隔离；`DrainCoordinator.flush` 全局而非按单元，两套状态机尚未统一 |
+| 观测 | `/metrics` + Prometheus/Grafana/告警规则；S1 按组观测与 M3 §4.2 `release_group` 指标已落地（见 `docs/plans/done/s1-group-observability-design-2026-12-25.md`） | 自建 Timer 无直方图桶算不了 P99；通知渠道未配；按组自动熔断（`STEP`/`PROMOTE` 闸门）与看板一键回滚可执行入口未落 |
+| 配置下发 | `90_1_0` 按 family 版本整族下发；`/login/zones` 已回显 `canaryGroup` | `90_1_0` 无分组维度、默认 `disabled`；分层结果下发需在 `/login/zones` 追加字段（低代价，G0–G4） |
 
-### 8.2 短期可行 vs 长期目标（针对 B1 服务端玩法规则）
-
-- **今天就能做、零代码**：`canary:<组>` 区服标签 + 手工调整 `ZoneUnit.NodeId` / `nodeconfig`，把若干区服整块指向独立部署的新进程组。区服可见性、`.onDrain` 七步、`DRAIN_BARRIER` 已提供基础；**缺的是自动化控制面与按组观测**，所以放量步长要保守（1 个内部服 → 1 个小服 → 少量区服）。
-- **要投入中大型工程才能自动化**：按 `process-group-canary-design-2026-12-24.md` 的 M1–M3 收敛——① 控制面成为 `game_unit_lease` 唯一写者，登录网关改读版本化动态路由快照；② `DrainCoordinator.flush` 改为按单元，并把游戏服单元与既有跨服控制侧统一到同一发布状态机；③ 加 `release_group` 抓取侧指标标签 + 按组看板/熔断。做完 M2 才有「一键路由回退 + 按区服渐进」的自动化进程组灰度。
+- **今天就能做、零代码**：`canary:<组>` 区服标签 + 手工调整 `ZoneUnit.NodeId` / `nodeconfig`，把若干区服整块指向独立部署的新进程组。区服可见性、`.onDrain` 七步、`DRAIN_BARRIER` 已提供基础；**缺的是自动化控制面与可执行一键回滚**，所以放量步长要保守（1 个内部服 → 1 个小服），M3 自动熔断与回滚面板落地前不得扩至 5%。
+- **要投入中大型工程才能自动化**：按 `process-group-canary-design-2026-12-24.md` 的 M1–M3 收敛——M1 已交付；M2 让登录网关改读版本化动态路由快照并加登录期版本门槛；M3 补控制面 API 鉴权与强切审批、发布状态机自动编排、按 `release_group` 自动熔断与可执行一键回滚，并把游戏服单元与既有跨服控制侧统一到同一发布状态机与观测口径（不合并两张 lease 表）。
 
 ### 8.3 抛开现有代码，有没有更好的方案？
 
@@ -158,8 +158,8 @@
 | 路由切换 | 改资源库/重启游戏服 + 手工切主 | 声明式、秒级、可审计 | 当前改 `ZoneUnit.NodeId` 无需改 Java/重启登录服（60s 刷新），但游戏服需重载 |
 | 排空 | 游戏服 flush 全局；跨服侧已有 `JdbcShardLeaseStore` 的 digest/回退语义 | 按单元 flush + 统一发布编排 | 游戏服按单元 flush 与两套统一编排是当前的重点 |
 | 观测 | `application=game-server`，`instance` 聚合 | `release_group` 一等标签 | 当前 Prometheus 标签刻意克制，加组标签需改代码 |
-| 客户端 | 静态 index.html + 更新库（未接） | 固定引导页 + SW build 桶 | 方案 A 已覆盖 |
+| 客户端 | 静态 index.html + 更新库（未接） | 固定引导页 + SW build 桶 | A0–A6 方案 A 已覆盖，方案 B 未启动 |
 
 **迁移路径不是推翻现有系统，而是「先补齐游戏服控制面，再逐步统一编排」**：把静态 `ZoneUnit.NodeId` 作为控制面初始快照；控制面开始写 `game_unit_lease` 并作为唯一 owner；登录网关改读控制面快照；跨服侧复用既有 `JdbcShardLeaseStore` 纳入同一发布状态机与 `release_group` 观测（不重建、不合表）。这样**不重写游戏服、不重写协议**，还可分阶段验收；比「另起炉灶」成本低得多，也比继续堆补丁更干净。
 
-**结论**：总纲的一致性边界策略、四层正交、进程组方向是成立的；但对当前系统而言，真实的重点是**先补控制面与加载链路**——客户端 A0–A6（中）、登录下发与按组观测 S1（中低）、服务端控制面三件事（高）。抛开代码的最优解正好是这套「控制面统一归属」的演进目标，不是另一套互斥方案。
+**结论**：总纲的一致性边界策略、四层正交、进程组方向是成立的；当前真实的重点是**先补控制面鉴权与动态路由、再统一编排和熔断**——M1、A0–A6、S1 已交付，M2/M3 与 failure-recovery R1–R5 按 `docs/plans/plan-active.md` 的依赖链推进。抛开代码的最优解正好是这套「控制面统一归属」的演进目标，不是另一套互斥方案。

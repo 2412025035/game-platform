@@ -105,9 +105,9 @@
      - `room.create(RoomCreateRequest{requestId, matchId, roomType, ownerUserId})`（已有）
      - `room.enter(RoomEnterRequest{requestId, userId, zoneId, roomId, leaseEpoch})`
      - `room.enterByTicket(RoomTicketEnterRequest{requestId, nonce, zoneId})`
-     - `room.leave(RoomLeaveRequest{requestId, roomId, userId})`
-     - `room.ready(RoomReadyRequest{requestId, roomId, userId})`
-     - `room.nextRound(RoomNextRoundRequest{requestId, roomId, userId})`
+     - `room.leave(RoomLeaveRequest{requestId, roomId, userId, leaseEpoch})`
+     - `room.ready(RoomReadyRequest{requestId, roomId, userId, leaseEpoch})`
+     - `room.nextRound(RoomNextRoundRequest{requestId, roomId, userId, leaseEpoch})`
      - `room.gameCommand(RoomGameCommandRequest{requestId, roomId, userId, gameCmd, payload, leaseEpoch})`
        （`gameCmd` 为游戏内命令字如 `3_*`，通用层不解析，仅转发给房间的 `GameHandler`）
    - 删除 `RoomCommandRequest/Reply/Codec` 与 `METHOD_COMMAND`；客户端协议 `2_2/2_3/2_4` 不再被跨服认识。
@@ -432,7 +432,7 @@ games/doudizhu-room 同时提供跨服侧插件：
 | 阶段 | 状态 | 备注 |
 |---|---|---|
 | P1 常量化 + FQN 清理 | ✅ 已完成 | `CrossResultCodes` / `DoudizhuCommands` 覆盖；目标模块方法体全限定名清零；`protobuf-support.MessageBytes` + 单测 |
-| P2 `RoomExecutor` future 化 + 线程模型 | ✅ 已完成 | 三个执行器（`Direct` / `RoomActor` / `Shard`）；`createRoom` 并发安全；删 `RoomHost`；`RpcServer` 虚拟线程执行器；`RpcChannel.callAsync` + `BlockingGuard`；巡检 / 路由刷新 / 房间计时器等待移出平台线程。**未做**：并发阻塞冒烟 + JFR 载体钉住检查 |
+| P2 `RoomExecutor` future 化 + 线程模型 | 🟡 代码已完成、验收未收口 | 三个执行器（`Direct` / `RoomActor` / `Shard`）；`createRoom` 并发安全；删 `RoomHost`；`RpcServer` 虚拟线程执行器；`RpcChannel.callAsync` + `BlockingGuard`；巡检 / 路由刷新 / 房间计时器等待移出平台线程。**未做**：并发阻塞冒烟 + JFR 载体钉住检查、`join()` 有界化与下游 `Semaphore` 预算/耗尽测试（见 §2.2） |
 | P3 通用房间去斗地主化 + 匹配拆模块 | ✅ 已完成 | 匹配流程迁 `mainserver.module.match`（新增 `MatchExtension`、`MatchCommandListeners`）；删默认房型回落；`extension.yaml` 增 `MatchExtension`（id=13，位于 Room 与 Peer 之间） |
 | P4 跨服通用 `RoomUnit`/`MatchUnit` + 语义化 RPC | 🟡 部分完成 | 见下「已完成 / 未完成」 |
 | P5 斗地主插件归位 + 模块合并 | ⬜ 未开始 | |
@@ -455,9 +455,11 @@ games/doudizhu-room 同时提供跨服侧插件：
 - 插件 SPI 接线：`DdzRoomUnit.onLoad()` 与 `DoudizhuExtension` 仍直接注册斗地主 `RoomType` / `GameHandler`，尚未改用 `GamePlugins` 装配。
 - 跨服单元通用化与改名：`DdzRoomUnit / DdzRoomModule / DdzMatchUnit / DdzMatchModule` 仍是旧类名且直接 import `DoudizhuHandler`，
   未拆成 `crossserver.room.RoomUnit / RoomModule`（§2.1.5、§2.1.7）。
-- 语义请求 `room.leave / ready / nextRound` 按 §2.1.3 契约不带 `leaseEpoch`；原「准备命令带旧代次」的用例断言已改由 `room.gameCommand` 表达。
+- 语义请求 `room.leave / ready / nextRound` 按 §2.1.3 契约不带 `leaseEpoch`，导致旧代次客户端切主后仍可改房；需在本次破坏性协议变更中一并补 `leaseEpoch` 与 `rejectCode` 代次校验，并恢复旧代次 `ready/leave` 拒绝用例。
 - 文档、注释与指标标签里的 `ddz-room`、`ddz-match`、`room.command` 字样尚未清理（`crossserver/README.md`、若干 Javadoc、`CrossServerMetricsTest`）→ 归 P6。
-- 真 Redis 压测 / 混沌用例（`CrossServerNodeChaosTest`、`CrossMatchLoadTest`）本轮未运行。
+- 真 Redis 压测 / 混沌用例（`CrossServerNodeChaosTest`、`CrossMatchLoadTest`）2026-12-27 已用真 Redis 基线运行并留报告
+  （`docs/reports/cross-match-load-2026-12-27.md`、`docs/reports/cross-node-chaos-2026-12-27.md`）；本轮 P4 契约改动后**未复跑**，
+  P4/P6 完成后须以 `room`/`match` purpose 与通用 `RoomUnit` 复跑回归（不是首次运行）。
 
 **P2 补充修复（暂停前发现并修复）**
 

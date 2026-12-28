@@ -8,7 +8,7 @@ import org.junit.Test;
  * 关服排空摘要的<b>解析</b>：{@code total=0} 与 {@code total=N} 要走不同的日志分支。
  *
  * <p><b>为什么要单测这三行</b>：{@code total=0} 是<b>正常形态</b>（会话已在传输层关闭时落库，
- * 见 {@code docs/lifecycle-and-concurrency.md} §7.5），而 {@code total=N} 是<b>兜底命中</b>
+ * 见 {@code mainserver/docs/lifecycle-and-concurrency.md} §7.5），而 {@code total=N} 是<b>兜底命中</b>
  * （有会话没走正常关闭路径）—— 后者必须打 WARN，否则「兜底被用上了」这件事会被 INFO 淹掉。
  * 解析错了（例如把 {@code total=12} 读成 {@code 1}）就会让该报警的变成不报警。
  *

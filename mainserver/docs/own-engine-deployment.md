@@ -48,7 +48,7 @@ jdbc:mysql://<host>:3306/<db>?permitMysqlScheme=true
 ```
 
 换回 MySQL 原生驱动：把 `mysql-connector-j-*.jar` 放进发行根 `lib/`，改上面两处类名，重启。
-理由与实测矩阵见 `game-platform/docs/reference/user-guide.md` §驱动。
+理由与实测矩阵见 `docs/reference/user-guide.md` §驱动。
 
 ## 2. 目录布局
 
@@ -186,7 +186,7 @@ admin:
 ### 3.5 `transport.yaml`
 
 不写即可（默认走 `engine.yaml` 的 `tcpServerPort`）。要多端点（TCP + UDP/KCP）时见
-`game-platform/docs/reference/user-guide.md` §3.3。
+`docs/reference/user-guide.md` §3.3。
 
 ## 4. 七个 `-D`（外部部署用；IDE 零参数可起）
 
@@ -367,7 +367,7 @@ GM → mainserver 都用同一套互调机制（`server-rpc` 的 `peer` 协议�
 
 **服务器只校验自己读的字段**（id 正整数、名字非空、子类 1/2/3、上下架 0/1、两个上限非负、
 同一类型的 id 不重叠），类型 / 必填 / 枚举由导出期（Luban schema）负责。依据与取舍见
-`game-platform/docs/reference/config-strategy.md` §8.2 与 §14.4。
+`docs/reference/config-strategy.md` §8.2 与 §14.4。
 
 **这两张表就是物品定义的来源**：`JsonlItemCatalog` 把它们接成 `ItemCatalog`，
 `UserItemService` 的发放 / 扣减按它校验。语义只映射已确认的部分 ——
@@ -985,6 +985,6 @@ import **0 行**、`dependency:tree` 里不再有 `com.legacy.game:pjc5-*`、`Mi
 ## 10. 这份文档的边界
 
 - 只覆盖**单进程、TCP** 的部署。多端点（UDP/KCP）、TLS、每会话密钥见
-  `game-platform/docs/reference/user-guide.md` §3.3 与 `engine/copilot-instructions.md` §十九。
-- 不覆盖 windowbench 压测端的连法（见 `game-platform/docs/reference/user-guide.md` §6）。
+  `docs/reference/user-guide.md` §3.3 与 `engine/copilot-instructions.md` §十九。
+- 不覆盖 windowbench 压测端的连法（见 `docs/reference/user-guide.md` §6）。
 - 已知差异表是**当前状态**，不是设计目标；补齐某一项要单独排期（例如给引擎加直接内存访问器属 engine 模块）。

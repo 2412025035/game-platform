@@ -28,7 +28,7 @@ import java.util.List;
  *
  * <p>并发：在线表由 {@code ConcurrentHashMap} 保证；离线缓存的互斥在
  * {@link OfflineUserCache} 内部（锁对象是缓存实例），
- * 锁顺序与重入风险见 {@code docs/lifecycle-and-concurrency.md}。
+ * 锁顺序与重入风险见 {@code mainserver/docs/lifecycle-and-concurrency.md}。
  */
 public class UserManager {
 

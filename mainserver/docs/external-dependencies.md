@@ -2,13 +2,13 @@
 
 
 
-> **当前进度以 `game-platform/docs/plans/done/dependency-exit.md` 为准**（2026-11-18 起）。
+> **当前进度以 `docs/plans/done/dependency-exit.md` 为准**（2026-11-18 起）。
 > 本文是 2026-10-28 的盘点与历史细节；「还剩哪些、换什么、什么顺序」看那份。
 
 > **2026-11-19 更新：`dbconnector` 已完全退出（含 test 作用域）。**
 > 三条 parity 用例改成 golden 向量（`mainserver/src/test/resources/golden/*.tsv`），
 > `mvn test` 不再需要外部构件；`dependency:tree` 里 `com.legacy.*` 只剩
-> `utils` + `kumonitor-core`。详见 `game-platform/docs/plans/done/dbconnector-exit-plan.md` §15。
+> `utils` + `kumonitor-core`。详见 `docs/plans/done/dbconnector-exit-plan.md` §15。
 >
 > **2026-11-17 更新：pjc5 依赖已全部退出。**
 > userjob / RMI（第 ③ 步）与 dbconnector SPI（第 ④ 步）都已删除：
@@ -217,7 +217,7 @@ import 正则匹配，它守的是「不许 import `zz`」，不是命令行为�
 （31 个文件），逐项归属（复用 / 改名 / 应用侧 / 不支持 / 消失）见
 
 
-`docs/engine-capability-map.md`。这里只放结论：
+`mainserver/docs/engine-capability-map.md`。这里只放结论：
 
 
 
@@ -1315,7 +1315,7 @@ lane 是**进程内**的投递，跨进程投递仍然要 RPC04。
 
 
 
-完整记录见 `game-platform/docs/plans/done/baseline-2026-10-28-T00.md`，原始证据在
+完整记录见 `docs/plans/done/baseline-2026-10-28-T00.md`，原始证据在
 
 
 `platform-results/2026-10-28_T00-baseline/`。这里只放与本模块直接相关的结论。
@@ -1354,7 +1354,7 @@ lane 是**进程内**的投递，跨进程投递仍然要 RPC04。
 **登录 / 断线 / 重连 / 注销保存 / 关服排空**：已经用**手工探针**在真实 DB + Redis 上跑通
 
 
-（`dev/XtLoginProbe`、`dev/XtLifecycleProbe`，见 `docs/integration-environment.md` §6.6–§6.8），
+（`dev/XtLoginProbe`、`dev/XtLifecycleProbe`，见 `mainserver/docs/integration-environment.md` §6.6–§6.8），
 
 
 但它们不是用例（需要外部依赖，进 `src/test` 会让无服务环境整批失败）。
@@ -1363,10 +1363,10 @@ lane 是**进程内**的投递，跨进程投递仍然要 RPC04。
 **并发保存**仍无证据。
 
 
-逐项行为与断言见 `docs/migration-behaviour.md`，启动链路见 `docs/runtime-closure.md`，
+逐项行为与断言见 `mainserver/docs/migration-behaviour.md`，启动链路见 `mainserver/docs/runtime-closure.md`，
 
 
-生命周期与锁见 `docs/lifecycle-and-concurrency.md`，引擎能力归属见 `docs/engine-capability-map.md`。
+生命周期与锁见 `mainserver/docs/lifecycle-and-concurrency.md`，引擎能力归属见 `mainserver/docs/engine-capability-map.md`。
 
 
 

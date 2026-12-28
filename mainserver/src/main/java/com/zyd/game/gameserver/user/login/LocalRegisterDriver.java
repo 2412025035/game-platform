@@ -34,7 +34,7 @@ import com.zyd.game.gameserver.user.UserResultConst;
  *
  * <h2>为什么 preMachineLocationInfo 传空串</h2>
  * 它只用于 {@code UserManager.takeOfflineUser(userId, machine)} 的「同机复用/换机销毁」判定
- * （见 {@code docs/lifecycle-and-concurrency.md}）。本地驱动没有 userjob 的机器标识，
+ * （见 {@code mainserver/docs/lifecycle-and-concurrency.md}）。本地驱动没有 userjob 的机器标识，
  * 传空串的后果是<b>更保守</b>（倾向于销毁而不是复用离线对象），不会把别的机器的对象当成本机的。
  * 接回机器位置能力时再传真实值。
  *

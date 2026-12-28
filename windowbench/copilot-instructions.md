@@ -16,12 +16,12 @@
 
 | 文件 | 覆盖的章节 | 什么时候读 |
 |---|---|---|
-| `docs/01-principles-and-modes.md` | §二、§二·一、§二·二、§二·三、§二·五 | 选模式、看与游戏服通信的硬事实、测量口径、替身服务器、XML 配置 |
-| `docs/02-fleet-load.md` | §二·四、§二·四·一、§二·六–§二·十 | 调 Actor 额度、写型脚本、玩家编排、多玩家交互、五个开关、包结构 |
-| `docs/03-results-and-config.md` | §三–§六（含 §六·一–§六·四） | 留底、指标、生产差异、临时放宽、结义/队名等原版历史 |
-| `docs/04-own-engine-baseline.md` | §八、§十一（含 §十一·一–§十一·三） | 跑自有引擎基准：pingpong / lane / broadcast、UDP/KCP、丢包、AEAD |
-| `docs/05-build-and-parity.md` | §七、§九、§十 | 构建产物、JPMS、与旧压测工程的关系（历史） |
-| `docs/06-kcp-timer-ab.md` | —（独立操作手册） | **要跑 KCP 定时器 A/B（按需调度 vs 10ms 全量扫描）时读这个**：脚本用法、两臂是什么、**怎么读/什么结论得不出来**、覆盖不到"空闲连接 CPU"的原因 |
+| `windowbench/docs/01-principles-and-modes.md` | §二、§二·一、§二·二、§二·三、§二·五 | 选模式、看与游戏服通信的硬事实、测量口径、替身服务器、XML 配置 |
+| `windowbench/docs/02-fleet-load.md` | §二·四、§二·四·一、§二·六–§二·十 | 调 Actor 额度、写型脚本、玩家编排、多玩家交互、五个开关、包结构 |
+| `windowbench/docs/03-results-and-config.md` | §三–§六（含 §六·一–§六·四） | 留底、指标、生产差异、临时放宽、结义/队名等原版历史 |
+| `windowbench/docs/04-own-engine-baseline.md` | §八、§十一（含 §十一·一–§十一·三） | 跑自有引擎基准：pingpong / lane / broadcast、UDP/KCP、丢包、AEAD |
+| `windowbench/docs/05-build-and-parity.md` | §七、§九、§十 | 构建产物、JPMS、与旧压测工程的关系（历史） |
+| `windowbench/docs/06-kcp-timer-ab.md` | —（独立操作手册） | **要跑 KCP 定时器 A/B（按需调度 vs 10ms 全量扫描）时读这个**：脚本用法、两臂是什么、**怎么读/什么结论得不出来**、覆盖不到"空闲连接 CPU"的原因 |
 | **本文件** | §一 | 入口 + 下面这十条不变量 |
 
 ## 目录结构（模块根；改结构前先看这张表）
@@ -117,8 +117,8 @@
 | § | 文件 |
 |---|---|
 | §一 脚本一律 Java | 本文件 |
-| §二 / §二·一 / §二·二 / §二·三 / §二·五 | `docs/01-principles-and-modes.md` |
-| §二·四 / §二·四·一 / §二·六 / §二·七 / §二·八 / §二·九 / §二·十 | `docs/02-fleet-load.md` |
-| §三 / §四 / §五 / §六（含 §六·一–§六·四） | `docs/03-results-and-config.md` |
-| §八 / §十一（含 §十一·一–§十一·三） | `docs/04-own-engine-baseline.md` |
-| §七 / §九 / §十 | `docs/05-build-and-parity.md` |
+| §二 / §二·一 / §二·二 / §二·三 / §二·五 | `windowbench/docs/01-principles-and-modes.md` |
+| §二·四 / §二·四·一 / §二·六 / §二·七 / §二·八 / §二·九 / §二·十 | `windowbench/docs/02-fleet-load.md` |
+| §三 / §四 / §五 / §六（含 §六·一–§六·四） | `windowbench/docs/03-results-and-config.md` |
+| §八 / §十一（含 §十一·一–§十一·三） | `windowbench/docs/04-own-engine-baseline.md` |
+| §七 / §九 / §十 | `windowbench/docs/05-build-and-parity.md` |

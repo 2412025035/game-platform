@@ -233,7 +233,7 @@ CONCURRENCY_OK
 
 E 段的 `distinctUserIds=1` 是 2026-10-29 修完之后的结果：修之前同一账号 4 条连接会建出 4 个账号
 （`03`–`10` 那几份日志的 `FINDING E` 行）。修法与敏感性验证见
-`docs/lifecycle-and-concurrency.md` §7.3。
+`mainserver/docs/lifecycle-and-concurrency.md` §7.3。
 
 三个**读法陷阱**（不按这三条读，会把正常现象判成缺陷）：
 1. **回读必须走主库**。`Db.executeQueryObject` 读的不一定是主库，写完立刻回读会拿到旧值
@@ -306,6 +306,6 @@ node=session master=127.0.0.1:6379 reachable=true ping=PONG
    **每次 DB 调用**都在收尾阶段 NPE，并被包装成 `DbException`（看起来像 SQL 错）。
    处置：新增 `src/main/resources/META-INF/services/com.legacy.game.pjc5.misc.monitor.IMonitorFacade`
    指向 `ServerEngineMonitorFacade`；并让该门面在引擎未装配时**吞掉异常 + 打一次 WARN**
-   （指标不可用不得影响业务，口径见 `docs/engine-capability-map.md` §3.5）。
+   （指标不可用不得影响业务，口径见 `mainserver/docs/engine-capability-map.md` §3.5）。
 3. **控制台中文乱码**：`System.out` 按 UTF-8 输出、控制台按 GBK 解码，区服名显示成 `1 后跟两个替换字符`。
    这是显示问题，不是数据问题；要看清请把输出重定向到文件后按 UTF-8 打开。

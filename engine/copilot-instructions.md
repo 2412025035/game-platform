@@ -11,13 +11,13 @@
 
 | 文件 | 覆盖的章节 | 什么时候读 |
 |---|---|---|
-| `docs/01-build-and-test.md` | §七 | 跑用例、看 257 条用例各自守什么、做敏感性验证（**条数以 Maven 汇总行为准**，不要照抄这里） |
-| `docs/02-architecture.md` | §二、§三、§四、§十三、§十五、§二十一 | 改请求链路（哪些走 actor）、生命周期、包结构、`engine-api` 契约层、监听器签名 |
-| `docs/03-config-and-transport.md` | §五、§六、§十六、§十九、§二十、§二十二 | 改配置、TLS、裸 UDP、KCP/AEAD（含每会话密钥） |
-| `docs/04-protocol-and-logging.md` | §十一、§十七、§十八 | 改 PB 协议层（两个轴 + 注册表）、日志链路字段、多引擎同时服务 |
-| `docs/05-pitfalls.md` | §九、§十、§十二、§十四 | 并发原语、Netty 依赖、JPMS、包名/旧名残留 |
-| `docs/06-backlog.md` | §八 | 看待决事项与已知缺口 |
-| `docs/07-frame-compression.md` | —（独立设计稿） | **要在链路上做帧压缩之前必读**：线格式（103 压缩外层）、解压上限与炸弹防线、**S1/S2/S3 上线顺序**、双端契约清单 |
+| `engine/docs/01-build-and-test.md` | §七 | 跑用例、看 257 条用例各自守什么、做敏感性验证（**条数以 Maven 汇总行为准**，不要照抄这里） |
+| `engine/docs/02-architecture.md` | §二、§三、§四、§十三、§十五、§二十一 | 改请求链路（哪些走 actor）、生命周期、包结构、`engine-api` 契约层、监听器签名 |
+| `engine/docs/03-config-and-transport.md` | §五、§六、§十六、§十九、§二十、§二十二 | 改配置、TLS、裸 UDP、KCP/AEAD（含每会话密钥） |
+| `engine/docs/04-protocol-and-logging.md` | §十一、§十七、§十八 | 改 PB 协议层（两个轴 + 注册表）、日志链路字段、多引擎同时服务 |
+| `engine/docs/05-pitfalls.md` | §九、§十、§十二、§十四 | 并发原语、Netty 依赖、JPMS、包名/旧名残留 |
+| `engine/docs/06-backlog.md` | §八 | 看待决事项与已知缺口 |
+| `engine/docs/07-frame-compression.md` | —（独立设计稿） | **要在链路上做帧压缩之前必读**：线格式（103 压缩外层）、解压上限与炸弹防线、**S1/S2/S3 上线顺序**、双端契约清单 |
 | **本文件** | §一 | 构建/验证命令 + 下面这十条不变量 |
 
 ## 必读不变量（改代码前先过一遍；细节见对应章节）
@@ -126,9 +126,9 @@
 | § | 文件 |
 |---|---|
 | §一 构建与验证 | 本文件 |
-| §二 actor 独立模块 / §三 请求链路 / §四 启动关闭顺序 / §十三 包结构 / §十五 engine-api / §二十一 监听器签名 | `docs/02-architecture.md` |
-| §五 配置文件 / §六 配置缺口 / §十六 配置接线 / §十九 TLS / §二十 UDP / §二十二 KCP+AEAD | `docs/03-config-and-transport.md` |
-| §七 测试清单 | `docs/01-build-and-test.md` |
-| §八 未完成/待决 | `docs/06-backlog.md` |
-| §九 并发原语 / §十 Netty / §十二 JPMS / §十四 包名 | `docs/05-pitfalls.md` |
-| §十一 PB 协议层 / §十七 日志链路 / §十八 多引擎 | `docs/04-protocol-and-logging.md` |
+| §二 actor 独立模块 / §三 请求链路 / §四 启动关闭顺序 / §十三 包结构 / §十五 engine-api / §二十一 监听器签名 | `engine/docs/02-architecture.md` |
+| §五 配置文件 / §六 配置缺口 / §十六 配置接线 / §十九 TLS / §二十 UDP / §二十二 KCP+AEAD | `engine/docs/03-config-and-transport.md` |
+| §七 测试清单 | `engine/docs/01-build-and-test.md` |
+| §八 未完成/待决 | `engine/docs/06-backlog.md` |
+| §九 并发原语 / §十 Netty / §十二 JPMS / §十四 包名 | `engine/docs/05-pitfalls.md` |
+| §十一 PB 协议层 / §十七 日志链路 / §十八 多引擎 | `engine/docs/04-protocol-and-logging.md` |

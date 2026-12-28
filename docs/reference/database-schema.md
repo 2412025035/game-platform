@@ -670,7 +670,7 @@ GM → mainserver `user.mail.send` RPC；入口节点本机路由表查不到收
 
 `mainserver` 侧**另外要求物品写服务可用**（`-Dcom.zyd.game.itemStoreConfigPath` + JSONL 配置）——
 领取要发物品，缺它邮箱装配不上（启动日志写原因，三条命令回 `status=mailDisabled`）。
-侧别细节见 `game-platform/docs/reference/user-guide.md` §3.6 与 `mainserver/docs/own-engine-deployment.md` §4.5。
+侧别细节见 `docs/reference/user-guide.md` §3.6 与 `mainserver/docs/own-engine-deployment.md` §4.5。
 
 **实测**（2026-11-30 建表 / 2026-12-03 迁移到玩家分片 / 2026-12-04 改复合主键 + `OutboxId`，
 本机 MySQL 5.7.44）：`schema/20-user_z.schema.sql` 在 `user_z18` 上连跑两遍退出码都是 0（幂等），

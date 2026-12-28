@@ -23,7 +23,7 @@ import java.util.concurrent.ConcurrentHashMap;
  *
  * <p><b>并发</b>：底层是 {@link ConcurrentHashMap}，各方法本身线程安全；
  * 「登记 → 更新会话身份」这两步不是原子的，见
- * {@code docs/lifecycle-and-concurrency.md} 的竞态分析（当前单传输下不可达，
+ * {@code mainserver/docs/lifecycle-and-concurrency.md} 的竞态分析（当前单传输下不可达，
  * 多传输/多连接接入前必须把身份绑定挪到登记之前）。
  *
  * <p>包内可见：调用方只有 {@link UserManager} 与它的用例。

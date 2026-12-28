@@ -465,7 +465,7 @@ XML 注释里不能出现连续两个减号，而 protoc 的选项全是那种�
 
 #### M01 + W01 + RPC01 完成记录（2026-10-30）
 
-交付：`game-platform/docs/plans/done/zone-model-and-rpc-design-2026-10-30.md`。**只做设计，未建模块、未改代码、未引依赖。**
+交付：`docs/plans/done/zone-model-and-rpc-design-2026-10-30.md`。**只做设计，未建模块、未改代码、未引依赖。**
 
 四条要点：
 

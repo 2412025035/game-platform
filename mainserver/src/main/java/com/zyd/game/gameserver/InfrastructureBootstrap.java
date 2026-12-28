@@ -237,7 +237,7 @@ public class InfrastructureBootstrap {
      *
      * <p>失败不阻断关服：排空是「尽量少丢数据」，不是「必须成功才能关」。
      * 结果里带 total/flushed/failed/timedOut/notFlushed，异常退出时据此判断丢了哪些人。
-     * 注意摘要里的 {@code flushed} 只表示「没抛异常」，不代表落库（见 {@code docs/lifecycle-and-concurrency.md} §9）。
+     * 注意摘要里的 {@code flushed} 只表示「没抛异常」，不代表落库（见 {@code mainserver/docs/lifecycle-and-concurrency.md} §9）。
      *
      * <p><b>{@code total=0} 是正常形态，不是漏排</b>（2026-11-10 用真实关服日志核实）：
      * 引擎按 {@code LifecycleStage} 逆序回滚，{@code TRANSPORT} 早于 {@code OBSERVER} ——

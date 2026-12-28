@@ -35,7 +35,7 @@ import java.util.concurrent.locks.ReentrantLock;
  * 对象此刻已摘下，锁外销毁不会与任何人竞争（用例 {@code takeOutDestroysOutsideTheCacheLock} 钉住）。
  * 仍有一条<b>在锁内</b>的销毁：缓存自身淘汰（过期 / 容量挤出）的回调由 {@code FifoCache} 在其锁内
  * 同步触发，无法移出 —— 属性实现<b>不得</b>回调本类或 {@link UserManager}
- * （可重入不死锁，但会看到半关闭对象），详见 {@code docs/lifecycle-and-concurrency.md} §四。
+ * （可重入不死锁，但会看到半关闭对象），详见 {@code mainserver/docs/lifecycle-and-concurrency.md} §四。
  *
  * <p>包内可见：调用方只有 {@link UserManager} 与它的用例。
  */

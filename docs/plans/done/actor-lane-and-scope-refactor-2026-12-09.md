@@ -924,7 +924,7 @@ mvn -B -pl mainserver test
 
 - `TypePermitReporter` 上报 lane window + type cap + scope 大小；
 - `placement_info` 增加 scope 统计（actor 数、closing 状态）；
-- 更新：`game-platform/docs/reference/user-guide.md`（配置键表、GM 命令）、`game-platform/docs/reference/development-index.md`、`game-platform/actor-virtual/copilot-instructions.md`、`game-platform/actor-pool/copilot-instructions.md`、`actor-key-rules.md`、`package-info.java`。
+- 更新：`docs/reference/user-guide.md`（配置键表、GM 命令）、`docs/reference/development-index.md`、`game-platform/actor-virtual/copilot-instructions.md`、`game-platform/actor-pool/copilot-instructions.md`、`actor-key-rules.md`、`package-info.java`。
 
 ### Step 8：全量验收
 

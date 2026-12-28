@@ -10,7 +10,7 @@
 
 本目录放**工作簿**（`*.xlsx`）与**表描述符**（`*.table.xml`）：读哪个工作簿、哪个 Sheet、
 从第几行开始是数据、有哪些字段、什么类型。Excel 只填数据，类型与默认值一律在这里声明 ——
-理由见 [`../docs/reference/config-strategy.md`](../docs/reference/config-strategy.md) §4.2 / §4.4。
+理由见 [`docs/reference/config-strategy.md`](docs/reference/config-strategy.md) §4.2 / §4.4。
 
 **布局（2026-11-29 用户定）**：描述符与它读的工作簿放在同一个目录（`export/物品/`），
 产物落在**与 `export/` 同级**的 `game-platform/common_conf/` —— 与旧工程的

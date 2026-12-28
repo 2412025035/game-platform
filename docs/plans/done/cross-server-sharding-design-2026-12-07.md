@@ -539,7 +539,7 @@ ALL=cross-core-1;GROUP=0@cross-vip-1;ZONE=1-100@cross-1
 > 并把 6 张承载表以 `IMMEDIATE` 加进金表（租约与承载方案延迟刷会让「刚接管的节点读不到自己的租约」成为可能）。
 
 - **改动范围**：
-  - `game-platform/db/schema/10-platform_warzone.schema.sql`：追加 §8.1 的 6 张表幂等 DDL 及 `warzone_rule` 新增列；同步更新 `game-platform/docs/reference/database-schema.md`；在 `PlatformWriteModes` 登记全部新表。
+  - `game-platform/db/schema/10-platform_warzone.schema.sql`：追加 §8.1 的 6 张表幂等 DDL 及 `warzone_rule` 新增列；同步更新 `docs/reference/database-schema.md`；在 `PlatformWriteModes` 登记全部新表。
   - `game-platform/proto/com/zyd/game/rpc/warzone/warzone.proto`：追加 §9 消息与方法；重生成 `warzone.ds`；同步更新 `WarZoneProtoTest`。
   - `game-platform/server-rpc/src/main/java/com/zyd/game/rpc/warzone/`：
     - `store/`：新增 `JdbcCrossNodeStore`、`JdbcPlacementPolicyStore`、`JdbcPlacementStore`、`JdbcShardLeaseStore`（低频控制面操作，**使用 `Jdbc.inTransaction` 保证乐观锁 + `ownerEpoch` 推进原子性**）；

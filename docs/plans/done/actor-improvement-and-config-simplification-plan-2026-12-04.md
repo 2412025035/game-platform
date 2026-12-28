@@ -341,7 +341,7 @@ mvn -B -o -pl actor-virtual,actor-pool,engine,windowbench clean install
 
 ### 任务 4.4：文档与约定同步（不可遗漏）
 改完上述阶段后，必须同步更新以下文档，防止文档漂移：
-1. `game-platform/docs/reference/user-guide.md`：更新 `actor_runtime.xml` 配置示例与配置键说明表（反映方案 B 精简后的 6~7 个键及节点可选性）。
+1. `docs/reference/user-guide.md`：更新 `actor_runtime.xml` 配置示例与配置键说明表（反映方案 B 精简后的 6~7 个键及节点可选性）。
 2. `game-platform/actor-virtual/copilot-instructions.md` & `game-platform/actor-pool/copilot-instructions.md`：更新公开 API 数量、`ALLOWED_ATTRIBUTES`、以及 `ActorParityWithVirtualTest` 当前登记摘要。
 3. `game-platform/actor-virtual/src/main/java/com/zyd/game/actor/actor-key-rules.md` & `actor-pool/.../actor-key-rules.md`：更新「模块许可满时由 1ms park 改为 per-module 等待队列唤醒」与新配置规则说明。
 

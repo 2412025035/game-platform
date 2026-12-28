@@ -1,7 +1,7 @@
 # 用户 / 区服生命周期与并发收尾（T04，第一阶段）
 
 日期：2026-10-28
-任务：`game-platform/docs/plans/todo/platform-refactor-plan.md` §T04
+任务：`docs/plans/todo/platform-refactor-plan.md` §T04
 前置：T01（行为与守卫）、T02（最小运行闭环）、T03（能力归属表）
 
 本文件记录**状态与所有权**、**本轮修掉的竞态**、**锁与回调重入的实际集合**，
@@ -158,7 +158,7 @@ UserManager.instance.putBackOfflineUser(user);
 
 单连接探针证明不了「并发」，所以新增 `dev/XtConcurrencyProbe`：用 `CountDownLatch` 做栅栏，
 N 条连接<b>在同一瞬间</b>发起登录 / 断线，然后在真实库上回读结果。命令与输出见
-`docs/integration-environment.md` §6.9。
+`mainserver/docs/integration-environment.md` §6.9。
 
 ### 7.1 结论（每条都有实测）
 
@@ -354,7 +354,7 @@ F 段 2/2 等满 20s 仍是 0、退出码 3（`18-sensitivity-no-drain-save.log`
 ```
 
 退出码 3、`SHUTDOWN_TERMINATED true`（受控关闭在探针的 `finally` 里执行，见
-`docs/engine-migration-step2.md` §5.5）。
+`mainserver/docs/engine-migration-step2.md` §5.5）。
 
 守卫：`InfrastructureBootstrapRollbackTest` 5 条（不需要外部依赖）。敏感性（1:1）：
 去掉 `init()` 失败分支里的 `rollback()` 调用 → 2 条红

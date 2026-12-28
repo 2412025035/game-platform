@@ -286,7 +286,7 @@ public abstract class AbstractInboundHandler<I> extends SimpleChannelInboundHand
         MyByteBuffer dispatchBuf = msgBytes;
         int dispatchBytes = inByteNum;
         if (msgType == MessageTypes.COMPRESSED_ENVELOPE) {
-            // 帧压缩 S1（2026-12-09）：拆开压缩外层，按内层类型派发。见 docs/07-frame-compression.md。
+            // 帧压缩 S1（2026-12-09）：拆开压缩外层，按内层类型派发。见 engine/docs/07-frame-compression.md。
             // 【先扣预算、再 inflate】：解压预算必须在花 CPU 之前判，否则"先解 1 MB 再决定该不该解"
             // 等于没有预算（实测 inflate 约 1 GB/s，1 MB 只花 ~1 ms，但每秒几百帧就能占满 EventLoop）。
             int declared = CompressedEnvelope.peekDeclaredLength(msgBytes);

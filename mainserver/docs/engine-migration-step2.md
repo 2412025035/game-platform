@@ -8,7 +8,7 @@
 > （`TimeHelper` / `OptionalWrapper` / `WeightedRandomBox` 等）已在零引用清理中删除。
 > 它们只属于这份历史清单，当前源码里没有这些类型 —— 按名字搜不到是正常的。
 
-> 这份清单补的是 `docs/engine-capability-map.md` **没覆盖的一层**：那份只核了
+> 这份清单补的是 `mainserver/docs/engine-capability-map.md` **没覆盖的一层**：那份只核了
 > `ServerEngine` 的 24 个成员，而真正要改的是**扩展与协议层**（谁处理请求、谁发响应、谁把任务串起来）。
 > 结论：**大部分是 1:1 换名，真正的缺口只有 2 个**（`SessionRequestExecutor` 的语义、`CopyAndClearList`）。
 
@@ -107,7 +107,7 @@
 `session.setValidated()`。
 
 另外自有侧已有 `protobuf-support` 的 `ProtobufMappingPool`，对应外部的 `proto_mapping` 加载
-（与 `docs/proto-codegen.md` 是同一件事的两面）。
+（与 `mainserver/docs/proto-codegen.md` 是同一件事的两面）。
 
  ### 4.1 `Message` 的读方法同名，**handler 方法体不用改**（2026-10-30 实测）
 
@@ -357,7 +357,7 @@ SHUTDOWN_TERMINATED true            OWN_ENGINE_BOOTSTRAP_OK
 - 业务链路（登录 / 重连 / 顶号 / 保存 / 事件 / 管理命令）—— 那要等 B/C/D 步；
 - <b>所有失败路径的回收</b>：观察者在 init 里抛异常时不会被引擎回滚（引擎只回滚自己 initialized 列表里的组件），
   这条由 `InfrastructureBootstrap` 自己的账本负责，实测见
-  `docs/lifecycle-and-concurrency.md` §8.4；
+  `mainserver/docs/lifecycle-and-concurrency.md` §8.4；
 - 「没有观察者也不会误报成功」—— 上一版探针只看端口与 `SHUTDOWN_TERMINATED`，
   而<b>没有观察者时引擎照样能起来、端口也通</b>。R00 加了 `INFRA_INIT_COMPLETED` 判据并实测，
   见 §5.5。
@@ -412,7 +412,7 @@ A 步是为了先跑通链路而做的临时处置，其中三处不能留到 B 
 
 `InfrastructureBootstrap` 现在持有「已开步骤」的栈（<b>先记账再执行</b>），
 `init()` 失败时逆序回收再抛出；`destroy()` 走同一条路径，账本为空时直接跳过（不去碰没建起来的单例）。
-为什么不能指望引擎：见 `docs/lifecycle-and-concurrency.md` §8.4（观察者不会进入 initialized 列表）。
+为什么不能指望引擎：见 `mainserver/docs/lifecycle-and-concurrency.md` §8.4（观察者不会进入 initialized 列表）。
 守卫：`InfrastructureBootstrapRollbackTest` 5 条；敏感性：去掉失败分支的 `rollback()` → 2 条红。
 
 **证据位置**：`platform-results/2026-10-30_R00/`（`01`/`07` 用例日志、`03–06` 四次敏感性、`10–13` 四个探针场景、
@@ -567,7 +567,7 @@ CLOSE_EVENTS 1 REASON probe_kick                           ← 关闭原因原�
 3. 所以真正能让自有引擎跑通登录的是 **T05-E 的第一片**：用引擎的 lane
    （`SessionRequestLane`）替代 userjob 的「会话任务串行化」，让 `RealUserLoginRegistrar`
    在 lane 上直接执行；userjob 的其余 5 类能力（会话注册 / 机器位置 / 假用户本地消费 / 运维监控 / RMI 注册）
-   按 `docs/userjob-to-lane.md` 逐片处理。
+   按 `mainserver/docs/userjob-to-lane.md` 逐片处理。
 
 **建议顺序（据此调整）**：E 第一片（lane 串行化）→ 再回到 B2-b2（19 文件类型迁移）→ C（admin）→ D（测试样例切换）。
 判据不变：`XtLifecycleProbe` + `XtConcurrencyProbe` 在自有引擎上全绿。
@@ -604,7 +604,7 @@ LANE_TASKS 20 MAX_IN_FLIGHT 1 ORDER_OK true THREAD VirtualThread[#57]/runnable@F
 2. 替换 `MyRequestExecutor.getUserJobClient()` 的三处用途（`registerUserJobSession`、`sendJob2UserGlobal`、
    `afterExtensionsInit/beforeFunctionDestroy`）；
 3. 会话关闭时的 `closeJobSession` 语义（「关服前把最后一个 job 跑完」）要在 lane 上重建；
-4. 机器位置 / 假用户本地消费 / 运维监控 / RMI 注册这 4 类按 `docs/userjob-to-lane.md` 逐片处理。
+4. 机器位置 / 假用户本地消费 / 运维监控 / RMI 注册这 4 类按 `mainserver/docs/userjob-to-lane.md` 逐片处理。
 
 ### 5.12 T05-E 第一片（2026-10-30）：注册流程搬到 lane 上驱动
 
@@ -952,7 +952,7 @@ LANE_TASKS 20 MAX_IN_FLIGHT 1 ORDER_OK true THREAD VirtualThread[#57]/runnable@F
 邮箱保留 30 分钟满足，关服落库由 `UserDrainOnShutdown` 兜底。
 `closeJobSession` 现在在没有 userjob 的进程里抛带处置建议的 `IllegalStateException`
 （守卫 `CloseJobSessionGuardTest`），而不是让一条栈里全是 userjob 内部类的 NPE 冒出来。
-详见 `docs/userjob-to-lane.md` §2.4。
+详见 `mainserver/docs/userjob-to-lane.md` §2.4。
 
 ### 5.18.7 S02 第一批清理（2026-11-02）
 

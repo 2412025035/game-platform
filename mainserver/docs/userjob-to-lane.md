@@ -78,7 +78,7 @@
 2. **配置提供**：把机器位置写进 `engine.yaml` / workspace 配置，由部署方给；
 3. **进程级常量**：`hostname:port` 组合 —— 与 userjob 现在的取值口径要核对是否等价。
 
-**注意**：`docs/lifecycle-and-concurrency.md` §五 早就记着「这一段未测」——
+**注意**：`mainserver/docs/lifecycle-and-concurrency.md` §五 早就记着「这一段未测」——
 迁到 lane 时正好补上：`OfflineUserCacheTest` 已有 6 条覆盖判断逻辑，缺的是「机器位置从哪来」。
 
 ## 四、第 3 片：假用户与本地消费
