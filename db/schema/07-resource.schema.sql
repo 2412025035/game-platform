@@ -1,7 +1,7 @@
 -- =====================================================================
 -- 资源库：区服累计注册人数上限（L3，2026-12-26 加）
 --
--- 语义（见 docs/plans/done/login-gateway-registration-limit-plan-2026-12-26.md）：
+-- 语义（见 archive/plans/done/login-gateway-registration-limit-plan-2026-12-26.md）：
 --   * `zone_register_counter`：按合服单元归集的**历史累计**注册人数；
 --     删除角色不释放名额，合服/迁移只合并计数、不重算当前 userdata 行数；
 --   * `zone_register_reservation`：建号幂等键 `(AccountId, ZoneUnitId)` 与

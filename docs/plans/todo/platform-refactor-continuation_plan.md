@@ -4,7 +4,7 @@
 
 ### 1.1 任务书主线的真实位置
 
-以磁盘源码和 `docs/history/plan-status.md` 为准，不按 `platform-refactor-plan.md` §4.1 的旧描述重复施工：
+以磁盘源码和 `archive/history/plan-status.md` 为准，不按 `platform-refactor-plan.md` §4.1 的旧描述重复施工：
 
 - R00、C01/S01/DEP01、M01/W01/RPC01 设计已完成。
 - M02、W02/W03 主体、RPC02–RPC04、T06 外部依赖退出、自有引擎入口切换均已有落地和验收证据。
@@ -17,7 +17,7 @@
 - T07/DEP03 已于 2026-12-15 在无 `server/` 源码、独立本地仓库的副本上跑通 25 个 reactor 项目的 `install`。剩余不是重做独立构建，而是：
   1. ~~POM 在 12-15 后又有变化，最终需复跑~~（**2026-12-26 已完成**：全聚合 `mvn -B -DskipTests package` 29 个 reactor BUILD SUCCESS）；
   2. ~~`mainserver` 若单独分发，补 jar 内许可副本~~（**2026-12-26 已完成**：`META-INF` 含 4 个许可文件）；
-  3. ~~从实际发行目录完成启动、停止、配置错误与诊断验收~~（**2026-12-26 已完成**，已归档 `docs/plans/done/t07-independent-delivery-2026-12-15.md` §7）；
+  3. ~~从实际发行目录完成启动、停止、配置错误与诊断验收~~（**2026-12-26 已完成**，已归档 `archive/plans/done/t07-independent-delivery-2026-12-15.md` §7）；
   4. LGPL 分发合规：开发侧已按方案 A 补齐 `mariadb-java-client`（LGPL-2.1-or-later）材料（`LGPL-2.1.txt`、`THIRD-PARTY-SOURCES.md`、3.5.11 源码包随发行包与 jar `META-INF/` 附带），最终法务签认按发布流程完成；`jna` 已随 MariaDB 3.5.11 退出，Spring Boot 模块已改 Log4j2 + Disruptor 全异步，logback 退出。
 - T08 尚未开始，且其前置条件是语义、资源所有权和发行形态稳定。
 
@@ -35,7 +35,7 @@
 
 ### 1.3 T08 前仍需关闭的正确性风险
 
-`docs/history/plan-status.md` 第三节第 5 条登记了两个与 T04/T08 直接相关的边界：
+`archive/history/plan-status.md` 第三节第 5 条登记了两个与 T04/T08 直接相关的边界：
 
 1. `PlacementRuntime.resolveLocalFences` 在新快照缺少某单元时也会解除本地自裁；随后 `decisionOf` 对缺失单元返回 `UNKNOWN`，写闸和登录闸按现有约定可能放行。必须先区分“静态部署没有 placement 数据”“快照尚未就绪”“动态分片权威删除该单元”，不能一律放行或一律拒绝。
 2. `DrainCoordinator` 目前主要依据在线人数和全局刷库判断排空，未显式等待已通过归属检查、仍在离线锁或调用线程中执行的写。需要用确定性并发测试验证 `FLUSHED` 后是否还有这类写落入缓存。
@@ -76,7 +76,7 @@
 2. 在 WIP 不再变化后运行聚合编译/测试；不使用 `clean`，避免与其他会话的 `target` 清理互相干扰。
 3. 保存命令、退出码、各模块测试数与失败清单。环境跳过和真实库跳过必须分别列示，不能写成全量通过。
 4. 只更新已经核实的状态：
-   - `docs/history/plan-status.md` 顶部“最后核对”和对应行；
+   - `archive/history/plan-status.md` 顶部“最后核对”和对应行；
    - `docs/plans/todo/platform-refactor-plan.md` §4.1 中已明显过期的 M/W/RPC/T07 描述；
    - RPC05 按“旧 RMI/userjob 已删除”核对后标记，不再保留“等待 userjob 六步退出”的旧指令。
 5. 若聚合基线失败，先归因到具体 WIP 或既有专项，不在同一批里做无关清理。
@@ -113,7 +113,7 @@
    - 先定位用户属性的真实持久化形式，再申请只读查询实际出现过的 key，并向外部玩法模块维护者核对按名引用。
    - 取得证据后才分“基础层保留 / 玩法迁移 / 可删除 / 永久兼容”四类；新增消费者登记守卫。
    - `ArmyId=0`、协议数字、枚举序号、数据库列名和 Redis key 不为了“去旧词”而改。
-4. 若无法取得真实数据或外部模块清单，本项保持阻塞，并在 `docs/history/plan-status.md` 写明所需输入，不把“未删除”误报为 C02 全部完成。
+4. 若无法取得真实数据或外部模块清单，本项保持阻塞，并在 `archive/history/plan-status.md` 写明所需输入，不把“未删除”误报为 C02 全部完成。
 
 ### 阶段 4：T07/DEP03 最终发行验收
 
@@ -127,7 +127,7 @@
    - 验证 `print_info`、受控关服、基础设施逆序回收和进程退出；
    - 至少验证缺驱动、错误数据库配置、端口占用三类启动失败有可诊断信息且无残留进程；
    - 按文档执行停止流程，确认无需手工 kill。
-4. 将命令、退出码、发行包摘要、日志和局限写入带日期的 `platform-results`，并更新 `docs/plans/done/t07-independent-delivery-2026-12-15.md` 与 `plan-status.md`。
+4. 将命令、退出码、发行包摘要、日志和局限写入带日期的 `platform-results`，并更新 `archive/plans/done/t07-independent-delivery-2026-12-15.md` 与 `plan-status.md`。
 5. LGPL/JNA 合规确认单列为“发布前外部阻塞”，测试通过不表示法务批准。
 
 > **2026-12-26 完成记录**：阶段 4 已完成。`mainserver` 增加 `dist` assembly（实际发行目录）与 jar 内 `META-INF`
@@ -155,7 +155,7 @@
 
 ## 4. 涉及文件与模块
 
-- 状态与记录：`docs/history/plan-status.md`、`docs/plans/todo/platform-refactor-plan.md`、`docs/plans/done/t07-independent-delivery-2026-12-15.md`。
+- 状态与记录：`archive/history/plan-status.md`、`docs/plans/todo/platform-refactor-plan.md`、`archive/plans/done/t07-independent-delivery-2026-12-15.md`。
 - 归属/排空：`mainserver` 的 `zone/placement`、`user/item`、`user/login`、`user/record` 及相关测试；具体文件由阶段 2 的调用链核查确定。
 - C02：`engine-api` 的 `MyByteBuffer` 及全部使用方、`mainserver` 的 `AdminHandler_CommandLine`、`VersionKey`、`UserPropKey`。
 - T07：相关模块 `pom.xml`、assembly/dist 资源、`THIRD-PARTY-LICENSES.md`、`docs/reference/user-guide.md`。
@@ -203,5 +203,5 @@
 - 证据：`platform-results/2026-12-17_continuation-baseline/00-summary.txt`、
   `01-aggregate-test.log`、`02-module-test-totals.csv`。
 - 已在 `docs/plans/todo/platform-refactor-plan.md` §4.1 增加优先于历史表格的对账，
-  并更新 `docs/history/plan-status.md` 顶部与总体任务书行。
+  并更新 `archive/history/plan-status.md` 顶部与总体任务书行。
 - 下一步按原计划暂停，等待选择「placement/排空风险」或「C02-a 低风险清理」。

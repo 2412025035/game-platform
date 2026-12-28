@@ -86,7 +86,7 @@ function checkIndex(dirRel, indexRel) {
 
 // 1. 索引覆盖
 checkIndex('docs/plans/todo', 'docs/plans/plan-active.md');
-checkIndex('docs/plans/done', 'docs/plans/plan-done.md');
+checkIndex(['archive', 'plans', 'done'].join('/'), 'archive/plans/plan-done.md');
 
 // 2. 活动源码树中的仓库根文档引用
 const files = walk(root);
@@ -111,15 +111,35 @@ for (const file of files) {
 // 3. 入口与规则一致性
 for (const entry of [
   'docs/README.md',
+  'docs/current/README.md',
   'docs/plans/plan-active.md',
-  'docs/plans/plan-done.md',
-  'docs/history/plan-status.md',
+  'archive/plans/plan-done.md',
+  'archive/history/plan-status.md',
 ]) {
   const text = readText(path.join(root, entry));
   if (!text.includes('docs/rules.md')) addError(`${entry} 未指向 docs/rules.md`);
   if (text.includes('.trae/rules/plan-status-registration.md') &&
       !text.includes('已随 2026-12-18 文档重组删除')) {
     addError(`${entry} 仍引用已删除的规则文件 .trae/rules/plan-status-registration.md`);
+  }
+}
+
+// 4. docs/current/ 默认阅读层体量守卫（规则见 docs/rules.md §6.4）
+const CURRENT_DIR = path.join(root, 'docs', 'current');
+let currentBytes = 0;
+if (fs.existsSync(CURRENT_DIR)) {
+  for (const file of fs.readdirSync(CURRENT_DIR)) {
+    if (!file.endsWith('.md')) continue;
+    const bytes = Buffer.byteLength(readText(path.join(CURRENT_DIR, file)));
+    currentBytes += bytes;
+    if (bytes > 12 * 1024) addError(`docs/current/ 单文件超过 12 KB：${file} (${bytes} bytes)`);
+  }
+  if (currentBytes > 40 * 1024) addError(`docs/current/ 总计超过 40 KB：${currentBytes} bytes`);
+  for (const file of walk(CURRENT_DIR)) {
+    const rel = path.relative(root, file).split(path.sep).join('/');
+    if (readText(file).includes('archive/history/')) {
+      addError(`${rel} 不得引用 archive/history/（现行层不依赖历史登记表）`);
+    }
   }
 }
 

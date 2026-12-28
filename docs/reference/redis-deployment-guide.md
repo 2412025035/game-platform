@@ -2,7 +2,7 @@
 
 日期：2026-12-26
 适用范围：`game-platform` 中 `mainserver` 与 `loginserver` 的会话/缓存 Redis 部署。
-关联：`docs/plans/done/login-gateway-package-and-env-plan-2026-12-26.md`、
+关联：`archive/plans/done/login-gateway-package-and-env-plan-2026-12-26.md`、
 `docs/reference/user-guide.md`、`loginserver/src/main/dist/conf/application.yml.example`。
 
 ## 1. 先看结论

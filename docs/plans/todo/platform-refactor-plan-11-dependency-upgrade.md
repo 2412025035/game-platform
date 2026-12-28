@@ -110,7 +110,7 @@ MySQL/Redis 服务实例，或更改 JDBC 驱动由部署方提供的发行策�
 
 #### C01 + S01 + DEP01 完成记录（2026-10-30）
 
-交付：`docs/plans/done/classification-and-dependencies-2026-10-30.md`；证据目录
+交付：`archive/plans/done/classification-and-dependencies-2026-10-30.md`；证据目录
 `platform-results/2026-10-30_C01-S01-DEP01/`（`00-dependency-tree.txt`、`01-duplicate-packages.tsv`、
 `02-propkey-usage.tsv`、`03-maven-metadata-facts.md`）。**本轮未改代码与 POM**。
 

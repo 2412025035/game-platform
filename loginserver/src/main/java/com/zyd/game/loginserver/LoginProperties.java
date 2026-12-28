@@ -254,7 +254,7 @@ public record LoginProperties(Session session, Redis redis, List<Zone> zones, Ac
      * 资源库连接（只读：{@code zoneconfig} / {@code zoneunit} / {@code nodeconfig}）。
      *
      * <p><b>为什么网关直连资源库读目录</b>：目录是公共只读配置，不属于任何「状态所有者」；
-     * 账号/用户库才必须经 {@code server-rpc}（见 docs/plans/done/login-gateway-plan.md §6）。
+     * 账号/用户库才必须经 {@code server-rpc}（见 archive/plans/done/login-gateway-plan.md §6）。
      *
      * @param url       JDBC URL（MySQL 需带 {@code permitMysqlScheme=true}）
      * @param user      数据库账号

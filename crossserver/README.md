@@ -2,7 +2,7 @@
 
 > **定位**：跑「跨服两层分片」里**外层承载**的那台进程。一个进程可以同时装多个 `purpose`，
 > 每个 `purpose` 内可以同时跑多个逻辑战区（`groupIndex`），新旧两期可以共存。
-> 设计见 `docs/plans/done/cross-server-sharding-design-2026-12-07.md`。
+> 设计见 `archive/plans/done/cross-server-sharding-design-2026-12-07.md`。
 
 ## 1. 它做什么 / 不做什么
 
@@ -296,4 +296,4 @@ mvn -B -o -pl crossserver test -Dwarzone.db.properties=%TEMP%\warzone-db.propert
   强杀承载节点 → 租约过期接管 → 旧房 `ROOM_NOT_FOUND` / 旧代次 `NOT_OWNER` / 匹配队列不丢）。
   需要真库与真 Redis（数据库默认已注入本机真库配置，真 Redis 仍需显式参数）：
   `mvn -o -pl crossserver test -Dtest=CrossServerNodeChaosTest -Dtest.redis.host=... -Dtest.redis.port=...`
-- 报告：`docs/reports/cross-match-load-2026-12-27.md`、`docs/reports/cross-node-chaos-2026-12-27.md`。
+- 报告：`archive/reports/cross-match-load-2026-12-27.md`、`archive/reports/cross-node-chaos-2026-12-27.md`。

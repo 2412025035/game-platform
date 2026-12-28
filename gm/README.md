@@ -450,6 +450,6 @@ curl.exe -u ops:口令 -X DELETE "http://127.0.0.1:17000/api/gm/config-params/ac
 |----------------------------------------|----------------------------------------------------------------------------|
 | 前端怎么构建、怎么部署、运行时配置在哪 | [`gm-web/README.md`](../gm-web/README.md)                                  |
 | GM 为什么这样切、与物品系统的边界      | `docs/plans/todo/platform-refactor-plan-13-gm-and-item.md`（原任务书 §13） |
-| 物品系统设计范围、GM 发放与原子性约束  | `docs/plans/done/generic-item-system-2026-11-24.md`                        |
+| 物品系统设计范围、GM 发放与原子性约束  | `archive/plans/done/generic-item-system-2026-11-24.md`                        |
 | 框架兼容实验的过程与证据               | `platform-results/2026-11-25_springboot-gm-probe/`                         |
 | GM01 壳的构建与真进程验证              | `platform-results/2026-11-25_gm01-skeleton/`                               |

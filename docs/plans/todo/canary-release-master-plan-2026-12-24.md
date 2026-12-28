@@ -8,11 +8,11 @@
 > - `docs/plans/todo/client-hot-update-ab-design-2026-12-24.md`（客户端加载链路 A/B）
 > - `docs/plans/todo/in-game-canary-layering-design-2026-12-24.md`（游戏内分层切片）
 > - `docs/plans/todo/process-group-canary-design-2026-12-24.md`（**控制面统一归属：服务端灰度目标形态**，M0–M3）
-> - `docs/plans/done/m1-control-plane-drain-design-2026-12-24.md`（M1 施工设计：控制面接管写权与按单元排空）
+> - `archive/plans/done/m1-control-plane-drain-design-2026-12-24.md`（M1 施工设计：控制面接管写权与按单元排空）
 > - `docs/plans/todo/m2-dynamic-route-snapshot-design-2026-12-24.md`（M2 施工设计：版本化路由快照与登录期版本门槛）
 > - `docs/plans/todo/m3-unified-orchestration-design-2026-12-24.md`（M3 施工设计：统一编排、发布状态机与按组熔断）
-> - `docs/plans/done/a0-a6-client-loading-design-2026-12-24.md`（A0–A6 施工设计：客户端加载链路）
-> - `docs/plans/done/s1-group-observability-design-2026-12-25.md`（S1 施工设计：按组观测与 GM 汇总看板）
+> - `archive/plans/done/a0-a6-client-loading-design-2026-12-24.md`（A0–A6 施工设计：客户端加载链路）
+> - `archive/plans/done/s1-group-observability-design-2026-12-25.md`（S1 施工设计：按组观测与 GM 汇总看板）
 > - `docs/plans/todo/s3-protocol-evolution-gate-design-2026-12-25.md`（S3 施工设计：协议演进门禁）
 
 ## 1. 第一性原理：一致性边界决定策略
@@ -122,10 +122,10 @@
 |---|---|---|
 | 维度 | 已落地，可直接复用 | 真实缺口（2026-12-28，按依赖顺序） |
 |---|---|---|
-| 客户端 W1 | `client/src/hotupdate/*` 清单/SRI/CAS/原子指针、`scripts/gen-hotupdate.mjs`；A0–A6 已打通固定引导页 + SW build 桶加载与 `rememberCanaryGroup` / `AssetCache.prune` 调用链（见 `docs/plans/done/a0-a6-client-loading-design-2026-12-24.md`，D1–D8 已修复） | 部署侧引导层 `Cache-Control: no-cache` 配置未落地（M2 验收项）；方案 B 外壳拆分未启动 |
+| 客户端 W1 | `client/src/hotupdate/*` 清单/SRI/CAS/原子指针、`scripts/gen-hotupdate.mjs`；A0–A6 已打通固定引导页 + SW build 桶加载与 `rememberCanaryGroup` / `AssetCache.prune` 调用链（见 `archive/plans/done/a0-a6-client-loading-design-2026-12-24.md`，D1–D8 已修复） | 部署侧引导层 `Cache-Control: no-cache` 配置未落地（M2 验收项）；方案 B 外壳拆分未启动 |
 | 登录分流 / 风控 W2/W3 | `CanaryRouter` 组计算与区服可见、`/login/zones` 回显 `canaryGroup`、`/login/choose` 重校验、`RiskSnapshotKeys` 按组快照、GM 按组统计（P5 收口 2026-12-22） | 只有单一 `platform.zone` 分组；组名校验口径不一致（`LoginProperties` `[A-Za-z0-9_-]{1,16}` vs 客户端/GM `[A-Za-z0-9_.-]{1,32}`）；按层切片待 G0–G4 |
-| 服务端路由 / 排空 | `ZoneRoute` / `ResourceZoneLoader`（静态 `zoneUnit→peer`，60s 缓存刷新）、`CrossServerHost.onDrain` 七步已实测、`game_unit_lease` + `PlacementRuntime` 缺行保持自裁 + `DRAIN_BARRIER`；M1 控制面排空/切主已落地（见 `docs/plans/done/m1-control-plane-drain-design-2026-12-24.md`） | `ZoneRoute` 无 `release_group`/版本/epoch，登录网关不读 lease；M3 §4.2 服务端 `release_group` 维度已落但动态路由快照未接；M2 `control_plane_unit_route` 迁移与同事务边界、启动期动态模式就绪断言、扩容 `HELD` 数据面契约；M3 控制面 API 鉴权与强切审批、自动编排、自动熔断、GM 面板；多组 `reload_config` 广播隔离；`DrainCoordinator.flush` 全局而非按单元，两套状态机尚未统一 |
-| 观测 | `/metrics` + Prometheus/Grafana/告警规则；S1 按组观测与 M3 §4.2 `release_group` 指标已落地（见 `docs/plans/done/s1-group-observability-design-2026-12-25.md`） | 自建 Timer 无直方图桶算不了 P99；通知渠道未配；按组自动熔断（`STEP`/`PROMOTE` 闸门）与看板一键回滚可执行入口未落 |
+| 服务端路由 / 排空 | `ZoneRoute` / `ResourceZoneLoader`（静态 `zoneUnit→peer`，60s 缓存刷新）、`CrossServerHost.onDrain` 七步已实测、`game_unit_lease` + `PlacementRuntime` 缺行保持自裁 + `DRAIN_BARRIER`；M1 控制面排空/切主已落地（见 `archive/plans/done/m1-control-plane-drain-design-2026-12-24.md`） | `ZoneRoute` 无 `release_group`/版本/epoch，登录网关不读 lease；M3 §4.2 服务端 `release_group` 维度已落但动态路由快照未接；M2 `control_plane_unit_route` 迁移与同事务边界、启动期动态模式就绪断言、扩容 `HELD` 数据面契约；M3 控制面 API 鉴权与强切审批、自动编排、自动熔断、GM 面板；多组 `reload_config` 广播隔离；`DrainCoordinator.flush` 全局而非按单元，两套状态机尚未统一 |
+| 观测 | `/metrics` + Prometheus/Grafana/告警规则；S1 按组观测与 M3 §4.2 `release_group` 指标已落地（见 `archive/plans/done/s1-group-observability-design-2026-12-25.md`） | 自建 Timer 无直方图桶算不了 P99；通知渠道未配；按组自动熔断（`STEP`/`PROMOTE` 闸门）与看板一键回滚可执行入口未落 |
 | 配置下发 | `90_1_0` 按 family 版本整族下发；`/login/zones` 已回显 `canaryGroup` | `90_1_0` 无分组维度、默认 `disabled`；分层结果下发需在 `/login/zones` 追加字段（低代价，G0–G4） |
 
 - **今天就能做、零代码**：`canary:<组>` 区服标签 + 手工调整 `ZoneUnit.NodeId` / `nodeconfig`，把若干区服整块指向独立部署的新进程组。区服可见性、`.onDrain` 七步、`DRAIN_BARRIER` 已提供基础；**缺的是自动化控制面与可执行一键回滚**，所以放量步长要保守（1 个内部服 → 1 个小服），M3 自动熔断与回滚面板落地前不得扩至 5%。

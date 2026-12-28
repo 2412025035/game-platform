@@ -223,7 +223,7 @@ main ERROR appender RollingFile has no parameter that matches element ThresholdF
 
 ### 7.3 文档登记
 
-本文尚未登记进 `docs/history/plan-status.md` 的表格。如果希望它被当成长期参考文档维护，需要加一行。
+本文尚未登记进 `archive/history/plan-status.md` 的表格。如果希望它被当成长期参考文档维护，需要加一行。
 
 ---
 

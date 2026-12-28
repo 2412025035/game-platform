@@ -8,7 +8,7 @@
 
 日期：2026-10-28
 任务：`docs/plans/todo/platform-refactor-plan.md` §T02（在已选择的旧引擎方案上建立最小运行闭环）
-基线：`docs/plans/done/baseline-2026-10-28-T00.md`、`game-platform/mainserver/docs/migration-behaviour.md`
+基线：`archive/plans/done/baseline-2026-10-28-T00.md`、`game-platform/mainserver/docs/migration-behaviour.md`
 
 这份文档回答两个问题：**本模块现在能启动到什么程度、怎么复现**；以及**启动链路上有哪些
 外部引擎的硬约束**（不写下来，下一个人会再撞一次）。

@@ -1,7 +1,7 @@
 # 统一风控入口与灰度实施计划
 
 状态：**🚧 主体完成（P0–P5 ✅ 2026-12-22）；⏸ P6 挂起（边缘形态与游戏网关，决策已定、实施待排期）**。
-2026-12-28 对账：此前「📝 草案（2026-12-17），不代表已授权实施」为初始基线口径；P0–P5 已按 §5 各阶段记录交付并登记于 `docs/plans/plan-active.md` 与 `docs/history/plan-status.md`，
+2026-12-28 对账：此前「📝 草案（2026-12-17），不代表已授权实施」为初始基线口径；P0–P5 已按 §5 各阶段记录交付并登记于 `docs/plans/plan-active.md` 与 `archive/history/plan-status.md`，
 本文件头部以主体完成状态为准；P4 的真 Redis 双进程 E2E 与 P6 边缘实施仍未验收（见 §5 P4/P5、§10）。
 
 ## 0. 一页摘要
@@ -46,7 +46,7 @@
 | 决策面 | **不存在** | 无 |
 | 审核台 | **不存在** | 无 |
 
-**前置阻塞**：`risk` 模块目前处于并行迁移的中间态（`docs/history/plan-status.md` §三.0：
+**前置阻塞**：`risk` 模块目前处于并行迁移的中间态（`archive/history/plan-status.md` §三.0：
 11 个文件仍声明 `com.zyd.game.gameserver.risk`，`RiskSnapshotCodec` 调用不存在的
 `RiskWhitelist.entries()`），`mainserver -am` 构建被阻塞。P0 必须先解决它。
 
@@ -160,12 +160,12 @@ rs:deny:{type}:{id}                            -> "reason|untilMs|operator"，TT
 ### P0 修复 `risk` 模块迁移中间态（阻塞项）
 
 > **状态：✅ 已完成（2026-12-17 修复，2026-12-20 复核）**。包名已统一为 `com.zyd.game.risk`，
-> `RiskWhitelist.entries()` 已补齐，`risk` 模块用例全绿；`docs/history/plan-status.md` §三.0 已关闭。
+> `RiskWhitelist.entries()` 已补齐，`risk` 模块用例全绿；`archive/history/plan-status.md` §三.0 已关闭。
 
 - **范围**：统一包名（以目录 `com.zyd.game.risk` 为准）；修正 `RiskSnapshotCodec` 与
   `RiskWhitelist` 的 API 不一致（按 `RiskWhitelist` 的实际能力二选一：补 `entries()` 或改 codec）。
   与并行工作的负责人协调，避免互相覆盖。
-- **交付物**：可编译的 `risk` 模块；`docs/history/plan-status.md` §三.0 关闭。
+- **交付物**：可编译的 `risk` 模块；`archive/history/plan-status.md` §三.0 关闭。
 - **验收**：`mvn -B -o -pl risk,mainserver -am test -Dtest='com/zyd/game/risk/**/*Test'` 通过；
   `mainserver` 全量测试恢复（基线以最近一次 0 失败结果为准）；`javadoc:javadoc` 与 `install` 通过。
 - **依赖**：无。**风险**：与并行提交冲突；先拉最新再改。

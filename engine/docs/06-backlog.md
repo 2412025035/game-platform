@@ -486,6 +486,6 @@
 16. **D5 序号体系冻结为"未接线的扩展点"（2026-12-27）**：
     `MonotonicMsgSeqGenerator` 已交付且不删除，但业务登录处**没有**接线
     `Session.setRqstSeqGenerator` / `setRspnSeqGenerator`，响应序号协议也未启用。
-    按 `docs/plans/done/engine-hot-path-gc-and-simplification-plan-2026-12-26.md` 的决策，
+    按 `archive/plans/done/engine-hot-path-gc-and-simplification-plan-2026-12-26.md` 的决策，
     本轮冻结为"未接线的扩展点"，不改协议、不动两端约定；将来若要真正启用序号校验，
     需先完成业务登录接线与客户端协议约定，再单独排期。

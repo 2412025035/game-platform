@@ -130,7 +130,7 @@ mvn -pl ops-toolkit -am package
 - 跨服 P1–P4 的基础设施和核心场景已完成自动化验收，但完整生产网络、跨机部署与故障演练
   不在已验收范围内。
 
-各规划和设计文档按完成情况汇总在 [docs/plans/plan-done.md](docs/plans/plan-done.md) 与 [docs/plans/plan-active.md](docs/plans/plan-active.md)，完整状态、测试证据与已知不一致登记在 [docs/history/plan-status.md](docs/history/plan-status.md)。
+各规划和设计文档按完成情况汇总在 [archive/plans/plan-done.md](archive/plans/plan-done.md) 与 [docs/plans/plan-active.md](docs/plans/plan-active.md)，完整状态、测试证据与已知不一致登记在 [archive/history/plan-status.md](archive/history/plan-status.md)。
 
 ## 快速开始
 
@@ -270,7 +270,7 @@ HTTP 接口为 `POST /login/{envId}/auth`、`/login/{envId}/zones`、`/login/{en
 `POST /login/{envId}/challenge`。未配置 `login.environments` 时默认只服务环境 `1`；
 非法 `envId` 返回 400 `INVALID_ENV_ID`，未配置环境返回 404 `ENV_NOT_FOUND`；旧 `/login/*` 路径已移除。
 配置样例见 [loginserver/src/main/dist/conf/application.yml.example](loginserver/src/main/dist/conf/application.yml.example)，
-当前契约、错误码和验收边界见 [docs/plans/done/login-gateway-plan.md](docs/plans/done/login-gateway-plan.md)。
+当前契约、错误码和验收边界见 [archive/plans/done/login-gateway-plan.md](archive/plans/done/login-gateway-plan.md)。
 
 ### 启动独立跨服进程
 
@@ -321,15 +321,15 @@ mvn -pl tools/config-export -am package
 |---------------------------------------------------------------------------------------------------------|------------------------------------------------------------------------------------------|
 | [docs/reference/user-guide.md](docs/reference/user-guide.md)                                            | 使用手册：配置、客户端接入、数据库、运维操作、排障与压测                                 |
 | [docs/reference/development-index.md](docs/reference/development-index.md)                              | 开发索引：模块详细定位，以及“改什么读哪份文档”                                           |
-| [docs/plans/plan-done.md](docs/plans/plan-done.md) / [docs/plans/plan-active.md](docs/plans/plan-active.md) | 已完成的规划 / 未完成的规划（每份文档一行；状态索引见 [docs/README.md](docs/README.md)） |
-| [docs/history/plan-status.md](docs/history/plan-status.md)                                              | 规划/设计文档状态总表（历史登记）、验收证据与已知不一致                                  |
+| [archive/plans/plan-done.md](archive/plans/plan-done.md) / [docs/plans/plan-active.md](docs/plans/plan-active.md) | 已完成的规划 / 未完成的规划（每份文档一行；状态索引见 [docs/README.md](docs/README.md)） |
+| [archive/history/plan-status.md](archive/history/plan-status.md)                                              | 规划/设计文档状态总表（历史登记）、验收证据与已知不一致                                  |
 | [docs/reference/config-strategy.md](docs/reference/config-strategy.md)                                  | 内容表、运营参数与常量的分层和配置流程                                                   |
 | [export/luban/README.md](export/luban/README.md)                                                        | Luban 工程结构、工作簿、模板与导出命令                                                   |
 | [proto/README.md](proto/README.md)                                                                      | 自有协议目录规则、cmd 标签、描述符生成与运行时加载                                       |
 | [docs/reference/database-schema.md](docs/reference/database-schema.md)                                  | 库组、表清单、初始化流程与校验入口                                                       |
 | [docs/reference/storage-modes.md](docs/reference/storage-modes.md)                                      | 存储模式、落库顺序、outbox 与崩溃窗口等不变量                                            |
 | [mainserver/docs/own-engine-deployment.md](mainserver/docs/own-engine-deployment.md)                    | `mainserver` 配置、部署目录、启动判据与回滚                                              |
-| [docs/plans/done/login-gateway-plan.md](docs/plans/done/login-gateway-plan.md)                          | 登录 HTTP 契约、会话/票据、与 mainserver 的 RPC 契约、配置与已知限制                     |
+| [archive/plans/done/login-gateway-plan.md](archive/plans/done/login-gateway-plan.md)                          | 登录 HTTP 契约、会话/票据、与 mainserver 的 RPC 契约、配置与已知限制                     |
 | [crossserver/README.md](crossserver/README.md)                                                          | 跨服宿主配置、玩法接入、租约交接与回源通道                                               |
 | [gm/README.md](gm/README.md) / [gm-web/README.md](gm-web/README.md)                                     | GM 后端功能边界、部署与前端构建方式                                                      |
 | [client/README.md](client/README.md)                                                                    | 斗地主 H5 客户端（Vue 3 + PixiJS）：协议 SDK、同构规则包、牌桌渲染与本地运行方式         |

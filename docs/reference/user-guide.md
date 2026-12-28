@@ -223,7 +223,7 @@ UPDATE ResourceConf SET ConfValue = CONCAT(ConfValue, '&permitMysqlScheme=true')
    判据：错误信息里带库组名与库别名，而不是「没有任何驱动能处理这个 URL」。
 
 **还没做的**：三条 parity 用例仍以外部 `dbconnector` 作参照物（所以它留在 `test` 作用域）。
-计划是改成 golden 向量后彻底删掉，见 `docs/plans/done/dbconnector-exit-plan.md` §13.4。
+计划是改成 golden 向量后彻底删掉，见 `archive/plans/done/dbconnector-exit-plan.md` §13.4。
 
 **URL 写法（两边通用）**：保留 `jdbc:mysql://` 前缀，但**必须带 `permitMysqlScheme=true`**：
 
@@ -787,7 +787,7 @@ java -cp "<同上>" com.zyd.game.config.export.ParamPublishMain `
 - 启动日志有一行 `<ActorRuntimeFactory> window resolved, autoSized=…, windowFactor=…, resolved=N`
   ——「配置里写的」与「实际生效的」同源，怀疑窗口没生效先搜这一行。
 - 时间片 / 邮箱容量 / 生命周期等参数的语义见 `actor-virtual` 的 `actor-key-rules.md`；
-  设计依据与窗口实测见 `docs/plans/done/actor-lane-and-scope-refactor-2026-12-09.md`。
+  设计依据与窗口实测见 `archive/plans/done/actor-lane-and-scope-refactor-2026-12-09.md`。
 ### 3.6 actor 额度扩容落库（`com.zyd.game.permitExpansionLogConfigPath`，可选）
 
 actor 支持**观测驱动的 lane 窗口自动扩容**（类型覆写 `ActorTypeEntry#modulePermitExpansionPolicy()` 才生效；

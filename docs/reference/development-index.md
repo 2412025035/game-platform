@@ -52,7 +52,7 @@
 
 | 我要… | 看 |
 |---|---|
-| **想知道某份规划 / 设计文档做完了没有** | **`docs/plans/plan-done.md`（已完成）/ `docs/plans/plan-active.md`（未完成）**；完整状态与证据见 `docs/history/plan-status.md` |
+| **想知道某份规划 / 设计文档做完了没有** | **`archive/plans/plan-done.md`（已完成）/ `docs/plans/plan-active.md`（未完成）**；完整状态与证据见 `archive/history/plan-status.md` |
 | **把引擎跑起来 / 接客户端 / 改配置 / 排障 / 压测** | **`docs/reference/user-guide.md`（使用手册，先看这份）** |
 | 改引擎内部（结构、生命周期、并发约定） | `engine/copilot-instructions.md` → `engine/docs/01..07` |
 | 改压测工具 | `windowbench/copilot-instructions.md` → `windowbench/docs/01..05` |
@@ -61,11 +61,11 @@
 | 改游戏服基础架构 / 查外部依赖的替换顺序 | `mainserver/docs/external-dependencies.md`（迁移边界 + 78 个外部包的优先级） |
 | **查 / 新增业务结果码（`resultConst` 线上契约）** | **`mainserver/docs/result-codes.md`**（46 个码、连续区间、已移除 id 表、`ValidateResult` 映射、管理通道另一套码） |
 | 改战区规则 / 发布 / 节点刷新 | `misc/src/main/java/com/zyd/game/misc/warzone/sync/package-info.java`（拉取与就绪判定）+ `server-rpc/README.md`（协议面与 `.ds` 重生成） |
-| **独立跨服服务器架构与两层自动分片（物理承载 + 逻辑战区 + 租约切主 + 实时/邮件双通道）** | **`docs/plans/done/cross-server-sharding-design-2026-12-07.md`**（定稿架构、规则调整数据语义、GM 工作台、P1~P4 实施任务书与执行 AI 防踩坑清单） |
+| **独立跨服服务器架构与两层自动分片（物理承载 + 逻辑战区 + 租约切主 + 实时/邮件双通道）** | **`archive/plans/done/cross-server-sharding-design-2026-12-07.md`**（定稿架构、规则调整数据语义、GM 工作台、P1~P4 实施任务书与执行 AI 防踩坑清单） |
 | **合服单元归属 / 路由 / 登录与写闸 / 排空（P0 只读 + P1a 闸门 + P1b 租约源 + P1c 排空）** | `mainserver/src/main/java/com/zyd/game/gameserver/zone/placement/package-info.java`（快照/来源/状态/决策/排空/计数）+ `db/schema/06-resource.schema.sql`（`game_unit_lease`）+ `docs/reference/user-guide.md` §4.2 的 `placement_info` |
-| **改 Actor 框架（执行资源分 lane / 下游扩展自定义 lane / 新增 actor 类型 / 按归属域批量关闭 actor）** | **模块约定**：`actor-virtual/copilot-instructions.md`（§三 默认配置与覆盖日志、§三·二 `ActorLane.define` + `LanePolicy` 扩展三件套与静态初始化重入坑）与 `actor-pool/copilot-instructions.md`；**设计**：`docs/plans/done/actor-lane-and-scope-refactor-2026-12-09.md`（ActorType / ActorLane / ActorScope 三层正交、配置新形态、`ZoneResource→ZoneUnit` 清单）；**执行记录**：`docs/plans/done/actor-lane-and-scope-refactor-tasks-2026-12-09.md` |
+| **改 Actor 框架（执行资源分 lane / 下游扩展自定义 lane / 新增 actor 类型 / 按归属域批量关闭 actor）** | **模块约定**：`actor-virtual/copilot-instructions.md`（§三 默认配置与覆盖日志、§三·二 `ActorLane.define` + `LanePolicy` 扩展三件套与静态初始化重入坑）与 `actor-pool/copilot-instructions.md`；**设计**：`archive/plans/done/actor-lane-and-scope-refactor-2026-12-09.md`（ActorType / ActorLane / ActorScope 三层正交、配置新形态、`ZoneResource→ZoneUnit` 清单）；**执行记录**：`archive/plans/done/actor-lane-and-scope-refactor-tasks-2026-12-09.md` |
 | **跑一台独立跨服进程 / 接一个跨服玩法 / 排查 NOT_OWNER 与租约失效** | **`crossserver/README.md`**（配置键、`CrossFeatureModule` 接入、`WarZoneUnit` 回调语义、回源三通道端口） |
-| **改 GM 战区工作台（看承载看板 / 发布承载方案 / 手工切主）** | `gm/src/main/java/com/zyd/game/gm/warzone/package-info.java`（接口契约、身份来源、状态码口径）+ `gm-web/frontend/src/views/WarZoneView.vue`（页面；改完 `npm run build`，否则 `GmWebBundleTest` 红）+ `docs/plans/done/cross-server-sharding-design-2026-12-07.md` §11（P4 进度与结论）+ `docs/reference/database-schema.md` §4.6c（每个接口落到哪张表）；**默认关闭** `gm.warzone.enabled` |
+| **改 GM 战区工作台（看承载看板 / 发布承载方案 / 手工切主）** | `gm/src/main/java/com/zyd/game/gm/warzone/package-info.java`（接口契约、身份来源、状态码口径）+ `gm-web/frontend/src/views/WarZoneView.vue`（页面；改完 `npm run build`，否则 `GmWebBundleTest` 红）+ `archive/plans/done/cross-server-sharding-design-2026-12-07.md` §11（P4 进度与结论）+ `docs/reference/database-schema.md` §4.6c（每个接口落到哪张表）；**默认关闭** `gm.warzone.enabled` |
 | **改服务器间协议（`.proto`）** | **`proto/README.md`**（`.proto` 的单一出处与重生成命令）+ 消费模块自己的 README（`.ds` 必须一起重生成） |
 | **建库 / 查表结构 / 初始化数据库** | 建表 SQL 在 **`db/schema/`**（`00-` 建库 / `10-` game-platform 自己的表 / `90-` 外部工程本地镜像；退役脚本在 `db/history/<日期>/`）；清单、库组、初始化与校验步骤在 **`docs/reference/database-schema.md`** |
 | **在生产上补一次表结构 / 跑只读核对 / 验证登录或管理通道** | `ops-toolkit/`（`ops.properties.example` + 各入口的 `--help`）；DDL 的范围与退出码见 `docs/reference/user-guide.md` §4.4 |

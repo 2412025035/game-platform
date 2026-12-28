@@ -667,7 +667,7 @@ GM → mainserver `user.mail.send` RPC；入口节点本机路由表查不到收
 错误 token 不落行；带真库配置复跑 mainserver 真库用例全集 **181 条 / 0 失败 / 1 跳过**（跳过项为需独立
 `-Dplatform.resource.db.properties` 的 `ResourceDbConfigLoaderTest`），证据 `platform-results/2026-12-26_mail-forwarding/`
 （用例明细 `TEST-CASES.md`、待补清单 `TEST-CASE-GAPS.md` 已全部勾选，日志 `mainserver-real-db-tests-after-gap.log`）。
-**2026-12-26 收口**：邮件设计与实施计划移入 `docs/plans/done/`；可选加测「真实双 mainserver 进程启动式转发 E2E」未做
+**2026-12-26 收口**：邮件设计与实施计划移入 `archive/plans/done/`；可选加测「真实双 mainserver 进程启动式转发 E2E」未做
 （同一链路已由真实 gRPC 双节点 + 真实 MySQL 用例覆盖）。
 
 `mainserver` 侧**另外要求物品写服务可用**（`-Dcom.zyd.game.itemStoreConfigPath` + JSONL 配置）——
@@ -876,7 +876,7 @@ publish 整表替换 + `RowsWritten`/`RowsDeleted`；`GmAppConfigServiceTest`（
 
 ### 4.6k 资源库的注册人数上限计数/预留（2026-12-26 加；DDL 在 `schema/07-resource.schema.sql`）
 
-登录网关选服建号的上限口径见 `docs/plans/done/login-gateway-registration-limit-plan-2026-12-26.md`：
+登录网关选服建号的上限口径见 `archive/plans/done/login-gateway-registration-limit-plan-2026-12-26.md`：
 **历史累计注册角色数**，删除角色不释放名额、合服累加、迁移携带；达到上限只拦新建角色，已有角色正常登录。
 DDL 唯一出处是 `db/schema/07-resource.schema.sql`（两张表，可重复执行）。
 

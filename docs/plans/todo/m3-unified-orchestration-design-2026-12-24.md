@@ -5,7 +5,7 @@
 > 评审记录（2026-12-27）：已评审确认，按推荐口径实施。确认项：继续统一编排（M1/M2 接入、§4.3 自动熔断只做停扩量+回滚、§4.4 GM 面板、P99 直方图桶、控制面表入库、看板一键回滚）；承接原 M1 遗留（控制面 API 鉴权、强切审批流）与原 S1 遗留（M1 自动熔断）；不合并两张 lease 表、不重写 `CrossServerHost.onDrain`、不改线格式与游戏规则、回滚不自动清数据。
 > 总纲：`docs/plans/todo/canary-release-master-plan-2026-12-24.md` §5、§8。
 > 目标形态：`docs/plans/todo/process-group-canary-design-2026-12-24.md` §3、§7。
-> 前置：M1（`docs/plans/done/m1-control-plane-drain-design-2026-12-24.md`）已落地；M2（`docs/plans/todo/m2-dynamic-route-snapshot-design-2026-12-24.md`）**待实施**。
+> 前置：M1（`archive/plans/done/m1-control-plane-drain-design-2026-12-24.md`）已落地；M2（`docs/plans/todo/m2-dynamic-route-snapshot-design-2026-12-24.md`）**待实施**。
 
 ## 1. M3 的目标与非目标
 

@@ -2,8 +2,8 @@
 
 状态：**✅ 设计已评审确认（2026-12-27，§9 七项全部定稿）；待实施 R1–R5；未改代码**。
 关联：
-- `docs/plans/done/cross-server-sharding-design-2026-12-07.md`（跨服租约、租约过期自动接管、`ownerEpoch`）
-- `docs/plans/done/m1-control-plane-drain-design-2026-12-24.md`（`control-plane`、`game_unit_lease` 排空/切主）
+- `archive/plans/done/cross-server-sharding-design-2026-12-07.md`（跨服租约、租约过期自动接管、`ownerEpoch`）
+- `archive/plans/done/m1-control-plane-drain-design-2026-12-24.md`（`control-plane`、`game_unit_lease` 排空/切主）
 - `docs/plans/todo/m3-unified-orchestration-design-2026-12-24.md`（统一编排、发布状态机、自动熔断）
 - `docs/plans/todo/process-group-canary-design-2026-12-24.md`（控制面统一归属目标形态）
 - `docs/plans/todo/cross-server-matchmaking-plan-2026-12-21.md`（`A6-4` 混沌与故障语义）
