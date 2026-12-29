@@ -57,7 +57,7 @@ public final class RunRecorder implements AutoCloseable {
      * <p>
      * {@code profile} / {@code adapter} 两列是后补的：只有 {@code window/actors/messages} 的话，
      * 跨运行看这张表根本分不清每一行测的是<b>什么负载</b> —— 同样的窗口 512、同样的 actor 数，
-     * "GLOBAL + 内置模拟负载"和"SWORN + 真实业务适配器"的数字完全不是一回事，
+     * "NORMAL + 内置模拟负载"和"CRITICAL + 真实业务适配器"的数字完全不是一回事，
      * 而负载身份过去只写在 per-run 的 {@code meta.txt} 里。
      */
     private static final String HISTORY_HEADER = String.join("\t",
@@ -174,7 +174,7 @@ public final class RunRecorder implements AutoCloseable {
     /**
      * 记录一个窗口/场景的结果（追加到 results.tsv，并同步追加到跨运行的 history.tsv）。
      *
-     * @param profile 被测档位名（例如 {@code GLOBAL} / {@code SWORN}）—— 跨运行对比必须知道这一行测的是谁
+     * @param profile 被测档位名（例如 {@code NORMAL} / {@code CRITICAL}）—— 跨运行对比必须知道这一行测的是谁
      * @param adapter 负载来源（真实业务适配器类名，或"内置模拟负载"）
      */
     public void record(BenchResult result, String note, String profile, String adapter) {

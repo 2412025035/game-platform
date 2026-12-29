@@ -185,7 +185,7 @@ public final class FleetRun {
      * <p>
      * 干净 = 无超时 + 无断连 + 无协议错 + 无登录失败 + 无玩家掉队（{@link #capacityDegraded()}）
      * <b>并且</b> 峰值在线达到配置的玩家数、稳态时长跑满、没有玩家中途退出（{@link #setupDegraded()}）。
-     * 注意它<b>不要求</b>零业务拒绝：结义宝箱没得领之类的业务拒绝是正常的，不代表承载量有问题 ——
+     * 注意它<b>不要求</b>零业务拒绝：业务上可预期的拒绝是正常的，不代表承载量有问题 ——
      * 但前提是脚本能容忍它；被业务拒绝直接带走的玩家会让这一轮的负载不再是配置的量。
      * <p>
      * 为什么要加后半段：只按前半段判时，出现过这样的假绿 ——
@@ -335,15 +335,6 @@ public final class FleetRun {
         out.append("实际耗时      : ").append(elapsed.toMillis() / 1000.0).append(" s（爬坡 ")
                 .append(humanDuration(rampUpElapsed)).append(" + 稳态 ")
                 .append(humanDuration(steadyElapsed)).append("）\n");
-        if (config.burstPerRound() > 0) {
-            // 必须写出来：不写的话"请求数涨了"会被读成"模块被压得更狠了"。
-            // 补发的<b>是什么</b>由脚本说明（引擎不认识具体业务），
-            // 所以这里只拼数量，说明文字取 PlayerScript#burstDescription。
-            String what = script.burstDescription();
-            out.append("轻请求突发    : 每轮末尾连续 ").append(config.burstPerRound())
-                    .append(" 条 ").append(what.isEmpty() ? "(脚本未说明补发的是什么)" : what)
-                    .append('\n');
-        }
         out.append('\n');
 
         // 分段：爬坡段与稳态段是<b>两个不同的问题</b>。爬坡段回答"登录铺得开吗"，

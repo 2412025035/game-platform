@@ -32,36 +32,34 @@ gm-web/
     public/config.js        运行时配置：window.__GM_API_BASE__（后端地址）
     vite.config.mjs         构建配置 + build-info 生成（源码哈希）
     package.json / package-lock.json
-  dist/                     构建产物（**提交进仓库**，部署件）
+  target/dist/              构建期生成的前端产物（不进仓库）
     index.html
     assets/index-<hash>.js|css
     config.js               来自 public/，部署后可直接改
-    build-info.json         源码哈希，供 GmWebBundleTest 比对
+    build-info.json         源码哈希，便于核对部署的是哪份源码
   src/test/java/.../GmWebBundleTest.java
-  pom.xml                   打包 dist/ 为 gm-web-1.0.0.jar（不调用 node）
+  pom.xml                   frontend-maven-plugin 在 generate-resources 生成 target/dist，
+                            再打包为 gm-web-1.0.0.jar
 ```
 
 ## 构建
 
-```powershell
-cd game-platform\gm-web\frontend
-npm install      # 首次
-npm run build    # 产物写到 ../dist/，一起提交
-```
+产物**不再提交进仓库**（2026-12-29 起）：`mvn` 构建时 `frontend-maven-plugin` 自动下载
+node/npm 并执行 `npm install --prefer-offline` + `npm run build`，产物写到 `target/dist/`，随后打包进 jar。
+依赖已就绪时 `npm install` 只做校验（约 1s，不重复下载）；首次构建或 lock 变化时才访问网络。
 
-**`mvn install` 不依赖 node**：`dist/` 是提交进仓库的，Maven 只做打包与一致性校验。
-改了 `frontend/src`（或 `public/`、`index.html`、`vite.config.mjs`）忘了 `npm run build`，
-`GmWebBundleTest` 会红（按内容哈希比对，git 检出会重置 mtime，所以不能按时间戳判）。
+**构建机需要能访问网络**（下载 node 与 npm 依赖；node/npm 落在 `target/` 下，`mvn clean` 一起清掉）。
+部署机仍然不需要 node。
+
+```powershell
+# 只构建本模块（会跑 3 条前端产物守卫）
+cd game-platform
+mvn -pl gm-web install
+```
 
 **产物文件名带内容哈希**：`npm run build` 会换掉 `assets/index-<hash>.js` 的名字，而
 `maven-resources-plugin` **只复制不删除** —— 不 `clean` 直接 `mvn install`，jar 里会同时留着
 旧 hash 的 JS（无害但会让人以为「新代码没生效」）。改完前端后跑 `mvn -pl gm-web clean install`。
-
-```powershell
-# 只构建本模块（会跑 4 条前端产物守卫）
-cd game-platform
-mvn -pl gm-web install
-```
 
 本地开发：
 
@@ -73,12 +71,12 @@ npm run dev      # 5173，/api 与 /actuator 已代理到 127.0.0.1:17000
 ## 部署
 
 **推荐**：用后端模块产出的部署包 `game-platform/gm/target/gm-1.0.0-deploy.zip` ——
-它已经带上了本模块的 `dist/`（在包里叫 `web/`）、启动脚本、配置模板与 nginx 样例，
+它已经带上了本模块的 `target/dist/`（在包里叫 `web/`）、启动脚本、配置模板与 nginx 样例，
 单机解压即用；前后端分开部署时把 `web/` 单独拷到静态托管机即可。
 见 [`gm/README.md`](../gm/README.md) 的「部署包」一节。
 
 单独分发本模块时：`gm-web-1.0.0.jar` 的根目录就是静态站点根（`index.html` + `assets/` +
-`config.js` + `build-info.json`）。直接解压到静态托管目录，或直接用 `frontend/dist/`。
+`config.js` + `build-info.json`）。直接解压到静态托管目录，或直接用构建产物 `target/dist/`。
 
 ```powershell
 # 解压到站点目录
@@ -106,7 +104,7 @@ server {
 
 前端与后端不同来源时，两边都要配：
 
-1. 本模块部署目录里的 `config.js`：
+1. 本模块部署目录里的 `config.js`（构建产物里在 `target/dist/config.js`）：
    `window.__GM_API_BASE__ = "https://gm-api.example.com";`
 2. 后端 `GM_CORS_ALLOWED_ORIGINS=https://gm.example.com`
    （写前端的完整来源，不能写 `*`）。
@@ -133,22 +131,17 @@ server {
 - Element Plus 自身的文案（日期选择器、空状态等）由 `App.vue` 的
   `el-config-provider` 按同一个 `locale` 下发，避免「页面英文、组件中文」。
 - **新增文案必须两边同时补 key**，否则英文界面会显示中文原文。
-- 改了 `i18n.js` 同样要 `npm run build`：`sourcesHash` 覆盖 `src/` 全部文件，
-  忘了构建会被 `GmWebBundleTest` 判红。
+- 改了 `i18n.js` 后下次 `mvn` 构建会自动重建产物，无需手动 `npm run build`。
 
-## 产物守卫（4 条）
+## 产物守卫（3 条）
 
 `GmWebBundleTest`：
 
 | 用例 | 守什么 |
 |---|---|
-| `产物存在且引用本地资源` | `dist/index.html` 存在、引用 `/assets/`、不引 CDN、加载 `config.js` |
-| `源码哈希与构建时一致` | `frontend/` 源码哈希 == `dist/build-info.json` 的 `sourcesHash` |
-| `运行时配置随产物发布` | `dist/config.js` 存在且提供 `window.__GM_API_BASE__` |
+| `产物存在且引用本地资源` | `target/dist/index.html` 存在、引用 `/assets/`、不引 CDN、加载 `config.js`；`config.js` 提供 `window.__GM_API_BASE__` |
+| `编译产物里的前端资源与生成目录一致` | `target/classes` 与 `target/dist` 文件集合完全一致（防旧 hash 残留进 jar） |
 | `资源里没有node_modules` | 构建机依赖不进产物 |
-
-哈希口径与 `frontend/vite.config.mjs` 的 `buildInfo` 插件一致；与
-`config-export` 的 `StudioBundleTest` 是同一套算法（两个模块各一份，改口径必须两处一起改）。
 
 ## 许可
 

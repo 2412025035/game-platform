@@ -30,7 +30,7 @@ GM 管理端**后端**。独立进程、纯 API，Spring Boot 4.2 + JDK 25。
 | 模块           | 部署件                                            | 内容                                   |
 |----------------|---------------------------------------------------|----------------------------------------|
 | `gm`（本模块） | `gm-1.0.0.jar`（Boot fat jar）                    | `/api/**` + `/actuator/health`         |
-| `gm-web`       | `gm-web-1.0.0.jar` / `frontend/dist/`（静态站点） | 页面、登录表单、运行时配置 `config.js` |
+| `gm-web`       | `gm-web-1.0.0.jar` / `gm-web/target/dist/`（静态站点） | 页面、登录表单、运行时配置 `config.js` |
 
 代价：跨域从「浏览器同源自动带凭据」变成「前端登录后靠会话 cookie、后端显式放行来源」，
 见下面的「跨域」一节。
@@ -154,20 +154,21 @@ GM 管理端**后端**。独立进程、纯 API，Spring Boot 4.2 + JDK 25。
 - **后端用例 286 条（2026-12-14，其中 28 条需要真库的按条件跳过）**：审计写入 11 + 查询参数 7 +
   控制器 6 + 真库审计 4（跳过）+ HTTP/认证/跨域面 24 + 操作员表拒绝路径 9 + 摘要工具 2 +
   版本对齐守卫 1 + 物品查询 4 + 发放命令 6 + 意图文本 5 + 受理状态机 12 + 发放接口 7 +
-  真库命令表 7（跳过）+ 运营参数 18 + 邮件 8 + **部署包守卫 8** + **部署工具 11**。 **前端产物守卫 4 条在 `gm-web`**（源码与
-  `dist/` 的一致性、`config.js` 是否随产物发布）。
+  真库命令表 7（跳过）+ 运营参数 18 + 邮件 8 + **部署包守卫 8** + **部署工具 11**。 **前端产物守卫 3 条在 `gm-web`**（构建期产物存在、
+  `target/classes` 与生成目录一致、`config.js` 随产物发布）。
 
-**改界面时**（前端在 `gm-web`，产物已提交，构建链不在 Maven 生命周期里）：
+**改界面时**（前端在 `gm-web`，构建期由 `frontend-maven-plugin` 自动重建，不再手动 `npm run build`）：
 
 ```powershell
 cd game-platform\gm-web\frontend
-npm install      # 首次
-npm run build    # 产物写到 ../dist/，一起提交
+npm run dev      # 本地开发
+
+# 产物重建：直接 Maven 构建（generate-resources 阶段自动执行 npm install + npm run build）
+cd game-platform
+mvn -pl gm-web clean install
 ```
 
-改了 `frontend/src`（或 `public/`、`index.html`、`vite.config.mjs`）忘了 `npm run build`，
-`gm-web` 的 `GmWebBundleTest` 会红（按内容哈希比对）。部署见
-[`gm-web/README.md`](../gm-web/README.md)。
+部署见 [`gm-web/README.md`](../gm-web/README.md)。
 
 **未完成**：权限范围（按区服/环境细分，当前发放与查询同属 `GM_VIEWER`/`GM_OPERATOR`）、
 审批流、导出。表单登录与 CSRF 已于 2026-12-14 完成（Basic 认证已移除）。
@@ -199,9 +200,10 @@ java -Dloader.main=com.zyd.game.gm.tools.GmPasswordHash `
 # 在 game-platform 下（聚合构建，一条命令构建全部；gm-web 与 gm 都会构建）
 mvn install
 
-# 只构建本模块（后端）；package 会额外产出部署包（见下一节）
-cd gm
-mvn package
+# 只构建后端（不产出部署包）：cd gm; mvn package
+# 要部署包（带 web/）：部署包取 gm-web 构建期生成的 target/dist，先在反应堆里一起构建
+cd game-platform
+mvn -pl gm-web,gm package
 
 # 起进程（默认只监听 127.0.0.1:17000）
 # 注意：不配操作员会拒绝启动，先看上面「生成口令摘要」
@@ -234,7 +236,7 @@ target/gm-1.0.0-deploy.zip        （也有 .tar.gz 与解压好的目录）
     bin/gm.bat   bin/gm.sh       起后端（薄脚本）
     bin/gm-tool.bat  .sh         部署工具：init / hash / check
     conf/application.yml.example 配置模板（手工维护时的参考）
-    web/                         前端静态站点（gm-web 的 dist）
+    web/                         前端静态站点（gm-web 构建产物 target/dist）
     nginx/gm.conf.example        同源站点样例
     README.md                    部署说明
     LICENSE / NOTICE / THIRD-PARTY-LICENSES.md / COMMERCIAL-LICENSE.md / EPL-2.0.txt
@@ -269,7 +271,7 @@ bin\gm.bat
 配置模板是合法 YAML 且带操作员表与 CORS、nginx 样例反代 `/api`；
 `GmDeployTest`（11 条）守着 init/hash/check 的行为。
 
-部署包里的 `web/` 与 `gm-web` 是同一份产物：单机部署时一个包解压即用；
+部署包里的 `web/` 与 `gm-web` 是同一份产物（构建期由 `gm-web` 生成到 `target/dist`）：单机部署时一个包解压即用；
 前后端分开部署时把 `web/` 单独拷到静态托管机即可（见 [`gm-web/README.md`](../gm-web/README.md)）。
 
 ## 前端怎么连上来（同源代理 vs 跨域）
@@ -294,7 +296,7 @@ nginx 同源示例：
 server {
   listen 443 ssl;
   server_name gm.example.com;
-  root /srv/gm-web;            # gm-web 的 dist（或解压 gm-web-1.0.0.jar）
+  root /srv/gm-web;            # gm-web 构建产物（或解压 gm-web-1.0.0.jar）
   location / { try_files $uri $uri/ /index.html; }
   location /api/      { proxy_pass http://127.0.0.1:17000; }
   location /actuator/ { proxy_pass http://127.0.0.1:17000; }

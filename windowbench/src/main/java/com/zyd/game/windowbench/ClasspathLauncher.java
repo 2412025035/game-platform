@@ -282,7 +282,7 @@ public final class ClasspathLauncher {
         Report.line("  --dryRun              只打印将要执行的命令");
         Report.blank();
         Report.line("例：");
-        Report.line("  ... ClasspathLauncher single sweep --profile=SWORN "
+        Report.line("  ... ClasspathLauncher single sweep --profile=CRITICAL "
                 + "--adapterClass=...MyActorLoad --actors=2000 --messages=100000");
         Report.line("  ... ClasspathLauncher scenario "
                 + "--file=windowbench\\scenarios\\<你的场景>.xml");

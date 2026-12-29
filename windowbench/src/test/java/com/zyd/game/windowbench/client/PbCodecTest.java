@@ -52,8 +52,8 @@ public class PbCodecTest {
         String loginRequest = codec.requestClass(PbCodec.CMD_LOGIN);
         String loginResponse = codec.responseClass(PbCodec.CMD_LOGIN);
 
-        assertTrue("80_1 的请求类名: " + testLoginRequest, testLoginRequest.endsWith(".TestLoginRequest"));
-        assertTrue("80_1 的响应类名: " + testLoginResponse, testLoginResponse.endsWith(".TestLoginResponse"));
+        assertTrue("0_0 的请求类名: " + testLoginRequest, testLoginRequest.endsWith(".TestLoginRequest"));
+        assertTrue("0_0 的响应类名: " + testLoginResponse, testLoginResponse.endsWith(".TestLoginResponse"));
         assertTrue("登录请求类名: " + loginRequest, loginRequest.endsWith(".LoginRequest"));
         assertTrue("登录响应类名: " + loginResponse, loginResponse.endsWith(".LoginResponse"));
         assertFalse("上行与下行不能是同一个类", testLoginRequest.equals(testLoginResponse));

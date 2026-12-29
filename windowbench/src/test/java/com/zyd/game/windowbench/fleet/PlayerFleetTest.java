@@ -1,10 +1,10 @@
 package com.zyd.game.windowbench.fleet;
 
+import com.zyd.game.protobuf.support.ProtobufMessage;
 import com.zyd.game.windowbench.client.PbCodec;
 import com.zyd.game.windowbench.client.ProtoFixtures;
 import com.zyd.game.windowbench.client.StubGameServer;
 import com.zyd.game.windowbench.fleet.script.BuiltinScripts;
-import com.zyd.game.windowbench.fleet.sworn.SwornProtocol;
 import org.junit.AfterClass;
 import org.junit.BeforeClass;
 import org.junit.Test;
@@ -24,7 +24,6 @@ import static org.junit.Assert.*;
  *   <li>每个玩家都登录成功（{@code loginsFailed == 0}）；</li>
  *   <li>脚本里每条消息都进了统计（请求数 = 玩家数 × 轮数 × 每轮消息数）；</li>
  *   <li>延迟真的有样本，且分位数单调（p50 ≤ p95 ≤ p99）；</li>
- *   <li>判定为 clean；</li>
  *   <li>连不上时判定<b>不是</b> clean，并且失败被明确记成"登录失败"而不是"超时"。</li>
  * </ul>
  * 最后一条尤其重要：如果失败原因归错类，报告会把"连不上"写成"服务端卡"，
@@ -32,10 +31,16 @@ import static org.junit.Assert.*;
  */
 public class PlayerFleetTest {
 
+    /** 通用业务命令：仓库自有 user_messages.proto 里的 0_3（UserBehaviorReq/Resp）。 */
+    private static final String CMD_OP = "0_3";
+
+    private static final PlayerScript GENERIC_SCRIPT = new GenericScript();
+
     static {
         // 注册表在 fleet、脚本实现住在 fleet.script —— 装脚本这一步是显式的，
         // 用例在调 FleetConfig.load* / Scripts.* 之前必须先装（见 BuiltinScripts）。
         BuiltinScripts.install();
+        Scripts.register(GENERIC_SCRIPT);
     }
 
     private static PbCodec codec;
@@ -55,53 +60,115 @@ public class PlayerFleetTest {
     }
 
     /**
-     * <b>{@code 80_16} 的成功响应不写 {@code resultConst} 时，不能被判成业务失败</b>。
+     * 通用业务脚本：登录后先发一条准备请求（不计指标），再发一条上手请求（计入指标）；
+     * 每轮固定发三条 {@code 0_3}。
+     */
+    private static final class GenericScript implements PlayerScript {
+
+        @Override
+        public String name() {
+            return "generic-read";
+        }
+
+        @Override
+        public String description() {
+            return "通用读型脚本：每条业务消息发 0_3，用于验证舰队统计与报告";
+        }
+
+        @Override
+        public void onLoggedIn(VirtualPlayer player) throws Exception {
+            player.exchangeExpect(CMD_OP, request -> request.putInt("typeId", 0), "resultConst", 1);
+            player.exchangeSetupExpect(CMD_OP, request -> request.putInt("typeId", 0), "resultConst", 1);
+        }
+
+        @Override
+        public void run(VirtualPlayer player) throws Exception {
+            player.exchangeExpect(CMD_OP, request -> request.putInt("typeId", 1), "resultConst", 1);
+            player.exchangeExpect(CMD_OP, request -> request.putInt("typeId", 2), "resultConst", 1);
+            player.exchangeExpect(CMD_OP, request -> request.putInt("typeId", 3), "resultConst", 1);
+        }
+    }
+
+    /**
+     * 返回码字段缺失时不能按失败处理（{@code expectIfPresent} 口径）。
      * <p>
-     * 守的是真服实测踩到的口径错误：服务端 {@code SwornHandler.getRecommendSwornUsers} 的成功路径
-     * 只写 {@code recommendList}，而同文件其它处理器都写 {@code ResultConst.SUCCESS}。
-     * 压测端原本要求 {@code resultConst == 1}，于是 10 个玩家的 {@code 80_16} 全被判成
-     * {@code resultConst=0} 业务失败（业务成功率 66.7%），看起来像服务端坏了 ——
-     * 实际是脚本的口径与真实客户端不一致（客户端读的是 {@code recommendList}）。
-     * <p>
-     * 修法：只在字段<b>真的在场</b>时才校验（{@code hasValue} 对解码后的报文语义是
-     * "该字段出现在字节里"，所以"没写"和"写了 0"能区分）。
+     * 有些服务的成功路径不写 {@code resultConst}、失败路径才写；压测端必须区分
+     * "字段缺失"与"字段在场且不是成功值"，否则会把正常成功误判成业务失败。
      */
     @Test(timeout = 180_000L)
-    public void recommendWithoutResultConstIsNotAFailure() throws Exception {
+    public void expectIfPresentWithoutResultConstIsNotAFailure() throws Exception {
+        String scriptName = "expect-if-present-omit";
+        Scripts.register(expectIfPresentScript(scriptName));
         int players = 3;
-        try (StubGameServer server = StubGameServer.swornRecommend(codec, true, 1)) {
-            FleetRun run = runSwornRead(server, players, "rec-omit");
-            assertEquals("80_16 缺 resultConst 不能被算成业务失败: " + run.metrics().failureSamples(),
+        try (StubGameServer server = resultConstServer(true, 409)) {
+            FleetRun run = runScript(server, scriptName, players, 1, "rec-omit");
+            assertEquals("缺 resultConst 不能被算成业务失败: " + run.metrics().failureSamples(),
                     0L, run.metrics().businessErrors());
             assertEquals("不该有玩家中途退出", 0L, run.metrics().abortedPlayers());
         }
     }
 
     /**
-     * 但字段<b>在场且不是成功值</b>时必须照旧判失败 —— 否则就是"静默吞掉失败"。
-     * <p>
-     * 这条与上一条成对：只放宽"字段缺失"，不放宽"字段说失败"。
-     * 用例用 {@code 176005 USER_NOT_IN_TEAM} 这个真实返回码，因为它是这次故障里的主角。
+     * 字段<b>在场且不是成功值</b>时必须照旧判失败 —— 否则就是"静默吞掉失败"。
      */
     @Test(timeout = 180_000L)
-    public void recommendWithErrorResultConstIsStillAFailure() throws Exception {
+    public void expectIfPresentWithErrorResultConstIsStillAFailure() throws Exception {
+        String scriptName = "expect-if-present-fail";
+        Scripts.register(expectIfPresentScript(scriptName));
         int players = 2;
-        try (StubGameServer server = StubGameServer.swornRecommend(codec, false, 176005)) {
-            FleetRun run = runSwornRead(server, players, "rec-fail");
-            assertTrue("80_16 写了 176005 必须被算成业务失败", run.metrics().businessErrors() > 0);
+        try (StubGameServer server = resultConstServer(false, 409)) {
+            FleetRun run = runScript(server, scriptName, players, 1, "rec-fail");
+            assertTrue("写了 409 必须被算成业务失败", run.metrics().businessErrors() > 0);
             assertTrue("失败原因里要能看到 cmd 与返回码: " + run.metrics().failureSamples(),
                     run.metrics().failureSamples().stream()
-                            .anyMatch(sample -> sample.contains(SwornProtocol.CMD_RECOMMEND)
-                                    && sample.contains("176005")));
+                            .anyMatch(sample -> sample.contains(CMD_OP)
+                                    && sample.contains("409")));
         }
     }
 
-    private static FleetRun runSwornRead(StubGameServer server, int players, String accountPrefix)
-            throws Exception {
+    private static PlayerScript expectIfPresentScript(String name) {
+        return new PlayerScript() {
+            @Override
+            public String name() {
+                return name;
+            }
+
+            @Override
+            public String description() {
+                return "验证 expectIfPresent 口径";
+            }
+
+            @Override
+            public void run(VirtualPlayer player) throws Exception {
+                player.exchangeExpectIfPresent(CMD_OP,
+                        request -> request.putInt("typeId", 7), "resultConst", 1);
+            }
+        };
+    }
+
+    /** 对 {@code 0_3} 回指定形状的 resultConst；{@code omit=true} 时不写该字段。 */
+    private static StubGameServer resultConstServer(boolean omit, int resultConst) throws Exception {
+        return new StubGameServer(codec, 0, StubGameServer.DEFAULT_PATH, (cmd, request) -> {
+            if (PbCodec.CMD_TEST_LOGIN.equals(cmd)) {
+                return StubGameServer.loginResponse(codec, cmd, request);
+            }
+            if (!CMD_OP.equals(cmd)) {
+                return null;
+            }
+            ProtobufMessage response = ProtobufMessage.create(codec.responseClass(cmd));
+            if (!omit) {
+                response.putInt("resultConst", resultConst);
+            }
+            return response;
+        });
+    }
+
+    private static FleetRun runScript(StubGameServer server, String script, int players,
+                                      int iterations, String accountPrefix) throws Exception {
         FleetConfig config = FleetConfig.loadDefault()
                 .withPlayers(players)
-                .withScript("sworn-read")
-                .withIterationsPerPlayer(1)
+                .withScript(script)
+                .withIterationsPerPlayer(iterations)
                 .withDuration(Duration.ofSeconds(60))
                 .withLoginStaggerMs(0)
                 .withThinkTimeMs(0)
@@ -114,16 +181,16 @@ public class PlayerFleetTest {
     }
 
     /**
-     * 主用例：20 个玩家跑结义读脚本，全部登录成功，指标自洽。
+     * 主用例：20 个玩家跑通用读脚本，全部登录成功，指标自洽。
      */
     @Test(timeout = 180_000L)
     public void shouldRunFleetAgainstStubServer() throws Exception {
         int players = 20;
         int iterations = 5;
-        try (StubGameServer server = StubGameServer.swornOk(codec)) {
+        try (StubGameServer server = StubGameServer.okForCommands(codec, CMD_OP)) {
             FleetConfig config = FleetConfig.loadDefault()
                     .withPlayers(players)
-                    .withScript("sworn-read")
+                    .withScript(GENERIC_SCRIPT.name())
                     .withIterationsPerPlayer(iterations)
                     .withDuration(Duration.ofSeconds(60))   // 次数优先，时长只是上限
                     .withLoginStaggerMs(1)
@@ -151,14 +218,10 @@ public class PlayerFleetTest {
             // 而 isClean() 要求峰值等于配置值，那是给"承载量结论"用的判据，不是给冒烟测试用的。
             // 按时长跑的干净路径由 idleScriptShouldHoldConnectionsWithoutSpinning 断言。
 
-            // 每轮 3 条消息（80_0 / 80_4 / 80_16），再加每个玩家一次的上手动作：
-            // 建队（80_2）+ 建队后确认可读（80_0）。
-            // 注意"确认可读"这一条<b>不计入业务指标</b>（2026-09-22 改）：它是轮询等待
-            // （等异步建队落地），次数由服务端状态可见性决定而不是玩家行为决定。
-            // 若把它算进业务请求，等待次数会直接抬高吞吐与成功率 ——
-            // 也就是说"服务端越慢，数字越好看"。所以这里只数建队那一条。
-            long expectedRequests = (long) players * (iterations * 3 + 1);
-            assertEquals("脚本里每条消息都必须被统计到（建队算业务；建队后的确认轮询算准备阶段）",
+            // 每轮 3 条消息，再加每个玩家一次的上手请求（onLoggedIn 中的 exchangeExpect）。
+            // onLoggedIn 里的第二条 exchangeSetupExpect 属于准备阶段，不计入业务指标。
+            long expectedRequests = (long) players * (iterations * 3L + 1);
+            assertEquals("脚本里每条业务消息都必须被统计到（准备阶段请求除外）",
                     expectedRequests, run.metrics().attempts());
             assertEquals("桩服务器一律回 1，应全部成功", expectedRequests, run.metrics().successes());
 
@@ -184,7 +247,7 @@ public class PlayerFleetTest {
 
             // 报告必须能被渲染出来，且带上关键数字（这是留底的内容）
             String report = run.render();
-            assertTrue(report.contains("sworn-read"));
+            assertTrue(report.contains(GENERIC_SCRIPT.name()));
             assertTrue(report.contains("吞吐"));
             assertTrue("报告必须给出判定（无论干净还是不干净）", report.contains("判定"));
             assertTrue("历史行必须与表头列数一致",
@@ -202,7 +265,7 @@ public class PlayerFleetTest {
     @Test(timeout = 180_000L)
     public void idleScriptShouldHoldConnectionsWithoutSpinning() throws Exception {
         int players = 10;
-        try (StubGameServer server = StubGameServer.swornOk(codec)) {
+        try (StubGameServer server = StubGameServer.loginOk(codec)) {
             FleetConfig config = FleetConfig.loadDefault()
                     .withPlayers(players)
                     .withScript("idle")
@@ -232,9 +295,6 @@ public class PlayerFleetTest {
             assertTrue("这一轮应当是干净的:\n" + run.render(), run.isClean());
 
             // 稳态窗口长度必须 ≈ 配置时长，<b>不能</b>把收尾等待算进来。
-            // 实测踩到（2026-09-22）：128 档报"稳态 60.0s（配置 30s）"，因为窗口终点取在了
-            // done.await(30s) 之后 —— 后果是吞吐被摊薄（8021 请求 / 60s 而不是 / 30s），
-            // 并且 steadyStateReached() 永远为真，"时长没跑满"这条判据彻底失效。
             long windowMs = run.steadyElapsed().toMillis();
             assertTrue("稳态窗口应≈配置的 3s（不含收尾等待），实际 " + windowMs + "ms",
                     windowMs >= 2_900 && windowMs <= 4_500);
@@ -244,20 +304,15 @@ public class PlayerFleetTest {
     /**
      * 稳态窗口的长度不能把"收尾等待"算进去。
      * <p>
-     * 实测踩到（2026-09-22，真实服务端 128 档）：报告写"稳态 60.0s（配置 30s）"，
-     * 因为窗口终点取在了 {@code done.await(30s)} 之后。后果是<b>两个数同时错</b>：
-     * 吞吐被摊薄（8021 请求 / 60s 而不是 / 30s，差一倍），而且"稳态时长跑满了吗"
-     * 这条判据永远为真 —— 它本来是专门用来识别"这一轮没按配置跑起来"的。
-     * <p>
      * 构造方式：窗口开始后把替身服务器的应答换成"故意不回"，玩家卡在请求里直到请求超时，
      * 于是收尾必须真的等一段时间。缺陷版会把这段等待算进稳态段（1s 变 2.2s）。
      */
     @Test(timeout = 60_000L)
     public void steadyWindowLengthExcludesTeardownWait() throws Exception {
-        try (StubGameServer server = StubGameServer.swornOk(codec)) {
+        try (StubGameServer server = StubGameServer.okForCommands(codec, CMD_OP)) {
             FleetConfig config = FleetConfig.loadDefault()
                     .withPlayers(5)
-                    .withScript("sworn-read")
+                    .withScript(GENERIC_SCRIPT.name())
                     .withDuration(Duration.ofSeconds(1))
                     .withRampUp(Duration.ZERO)
                     .withLoginStaggerMs(1)
@@ -295,41 +350,6 @@ public class PlayerFleetTest {
     }
 
     /**
-     * {@code --burst=<n>} 要在每轮末尾补上 n 条轻读，且<b>最后一轮也要补</b>。
-     * <p>
-     * 这条守的是"密度真的加上去了"：只断言配置解析过是不够的 ——
-     * 开关解析对了但循环里没调用，报告上照样写着"突发 5 条"，而请求数一动不动。
-     * 这种"报告说有、实际没有"的偏差没有任何报错，只能靠计数守住。
-     */
-    @Test(timeout = 120_000L)
-    public void burstAddsLightReadsToEveryRoundIncludingTheLast() throws Exception {
-        int players = 3;
-        int iterations = 2;
-        int burst = 5;
-        try (StubGameServer server = StubGameServer.swornOk(codec)) {
-            FleetConfig config = FleetConfig.loadDefault()
-                    .withPlayers(players)
-                    .withScript("sworn-read")
-                    .withIterationsPerPlayer(iterations)
-                    .withBurstPerRound(burst)
-                    .withLoginStaggerMs(1)
-                    .withAccountPrefix("burst-test")
-                    .withTarget("127.0.0.1", server.port(), StubGameServer.DEFAULT_PATH);
-
-            FleetRun run;
-            try (PlayerFleet fleet = new PlayerFleet(config, codec, Scripts.byName(config.script()))) {
-                run = fleet.run("t-burst");
-            }
-
-            // 每玩家：上手动作 1 条（建队）+ 每轮 (3 条读路径 + burst 条突发)。
-            // 建队后的"确认可读"轮询不计业务指标（见 shouldRunFleetAgainstStubServer 的说明）。
-            long expected = (long) players * (1 + (long) iterations * (3 + burst));
-            assertEquals("每轮（含最后一轮）都要补上突发:\n" + run.render(),
-                    expected, run.metrics().attempts());
-        }
-    }
-
-    /**
      * 连不上时必须：每个玩家都记成<b>登录失败</b>，判定不 clean，且不能阻塞。
      * <p>
      * 这条同时验证失败分类：连不上属于"服务端不可达"，要在数秒内收敛，
@@ -345,7 +365,7 @@ public class PlayerFleetTest {
 
         FleetConfig config = FleetConfig.loadDefault()
                 .withPlayers(players)
-                .withScript("sworn-read")
+                .withScript("idle")
                 .withDuration(Duration.ofSeconds(2))
                 .withLoginStaggerMs(0)
                 .withAccountPrefix("dead-test")
@@ -371,14 +391,6 @@ public class PlayerFleetTest {
      * 判据来自<b>实测</b>的登录爬坡时间（第一个到最后一个玩家登录完成的间隔），
      * 而不是"配置里写了 20ms"。这条不成立的话，"慢启动测稳态"的整套方法论就失效了
      * —— 测出来的会是登录风暴，而不是承载量。
-     *
-     * <p><b>容差为什么按比例而不是固定毫秒</b>（2026-11-10）：{@code span} 是
-     * 「最后一个登录完成 − 第一个登录完成」。机器满载时<b>第一个</b>登录本身会被延迟，
-     * 于是 span 变小 —— 实测在整棵聚合构建（14 个模块并行占用 CPU）时得到 172ms，
-     * 而标称 180ms，差 8ms。原来固定容忍 5ms，于是这条在满载下红、单独跑绿（344/344）。
-     * 给 20% 的容差覆盖这种「首个登录被延迟」的抖动；真正区分「错峰有没有生效」的是
-     * {@link #zeroStaggerShouldBeMuchFasterThanStaggered()}（错峰 span 要比风暴 span 大 3 倍以上），
-     * 这条只保底「错峰被配成 10 倍小」这类量级错误。
      */
     @Test(timeout = 180_000L)
     public void loginStaggerShouldActuallySpreadPlayers() throws Exception {
@@ -386,7 +398,7 @@ public class PlayerFleetTest {
         long staggerMs = 20;
         long expectedSpread = staggerMs * (players - 1);
         long minimumSpread = expectedSpread * 4 / 5;
-        try (StubGameServer server = StubGameServer.swornOk(codec)) {
+        try (StubGameServer server = StubGameServer.loginOk(codec)) {
             FleetConfig config = FleetConfig.loadDefault()
                     .withPlayers(players)
                     .withScript("idle")
@@ -411,16 +423,13 @@ public class PlayerFleetTest {
 
     /**
      * 错峰为 0 时（登录风暴模式）爬坡时间必须<b>明显短于</b>错峰模式。
-     * <p>
-     * 只有把两种模式对比起来，才能确认 {@code loginStaggerMs} 这个参数真的在起作用，
-     * 而不是"两种都慢"或"两种都快"这种无法区分的情况。
      */
     @Test(timeout = 180_000L)
     public void zeroStaggerShouldBeMuchFasterThanStaggered() throws Exception {
         int players = 10;
         long staggeredSpan;
         long stormSpan;
-        try (StubGameServer server = StubGameServer.swornOk(codec)) {
+        try (StubGameServer server = StubGameServer.loginOk(codec)) {
             FleetConfig staggered = FleetConfig.loadDefault()
                     .withPlayers(players).withScript("idle")
                     .withIterationsPerPlayer(1).withDuration(Duration.ofSeconds(10))
@@ -447,9 +456,6 @@ public class PlayerFleetTest {
 
     /**
      * 关掉重连时，连不上就必须<b>立刻</b>放弃，而不是按退避重试。
-     * <p>
-     * 这条参数在"目标地址打错"的场景下最关键：有重试的话每个玩家要花掉
-     * {@code 50 + 100 + 150}ms 的退避才发现连不上，配置错了要等很久才知道。
      */
     @Test(timeout = 180_000L)
     public void shouldRespectReconnectDisabled() throws Exception {
@@ -485,7 +491,7 @@ public class PlayerFleetTest {
      */
     @Test(timeout = 60_000L)
     public void closeMustBeIdempotent() throws Exception {
-        try (StubGameServer server = StubGameServer.swornOk(codec)) {
+        try (StubGameServer server = StubGameServer.loginOk(codec)) {
             FleetConfig config = FleetConfig.loadDefault()
                     .withPlayers(2)
                     .withScript("idle")
@@ -500,9 +506,10 @@ public class PlayerFleetTest {
 
     /**
      * 报告里的"承载量判据"必须能真的区分两种情形。
-     */    @Test(timeout = 60_000L)
+     */
+    @Test(timeout = 60_000L)
     public void capacityVerdictShouldDifferBetweenHealthyAndBroken() throws Exception {
-        try (StubGameServer server = StubGameServer.swornOk(codec)) {
+        try (StubGameServer server = StubGameServer.loginOk(codec)) {
             FleetRun healthy;
             FleetConfig good = FleetConfig.loadDefault()
                     .withPlayers(3)

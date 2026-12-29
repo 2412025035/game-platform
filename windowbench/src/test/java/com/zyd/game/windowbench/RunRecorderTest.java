@@ -57,7 +57,7 @@ public class RunRecorderTest {
                         Files.readString(dir.resolve("steps.tsv")).startsWith("时间"));
 
                 // 3) 记录一次测量、一个流程事件、一份结论
-                recorder.record(sampleResult(), "unittest", "GLOBAL", "内置模拟负载");
+                recorder.record(sampleResult(), "unittest", "NORMAL", "内置模拟负载");
                 recorder.recordStep("phase", "阶段一", null, Map.of("k", "v"));
                 recorder.recordText("详细结果", "峰值在线 30 / 30");
                 recorder.writeConclusion("结论正文", List.of("前提一"));
@@ -74,7 +74,7 @@ public class RunRecorderTest {
                     rows.get(0).contains("profile"));
             assertTrue("必须有 adapter 列（区分真实适配器与内置模拟负载）: " + rows.get(0),
                     rows.get(0).contains("adapter"));
-            assertTrue("profile 值要写进去: " + rows.get(1), rows.get(1).contains("GLOBAL"));
+            assertTrue("profile 值要写进去: " + rows.get(1), rows.get(1).contains("NORMAL"));
 
             List<String> steps = Files.readAllLines(dir.resolve("steps.tsv"));
             assertEquals("steps.tsv = 表头 + 1 行: " + steps, 2, steps.size());
@@ -144,7 +144,7 @@ public class RunRecorderTest {
                 64, 256, 50000, 50000, 50000, 0, false,
                 1000.0d, 50000.0d,
                 101L, 909L, 7L, 77L, 5L, 55L, 555L,
-                64, 17.8d, 256, true, "GLOBAL running=64");
+                64, 17.8d, 256, true, "NORMAL running=64");
     }
 
     private static void deleteRecursively(Path root) {

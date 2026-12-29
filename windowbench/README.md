@@ -3,12 +3,10 @@
 本模块是**自有**的压测工具（`com.zyd.game:windowbench`）：量 Actor 窗口容量、量整服承载量，
 独立于生产代码，不参与任何服务运行。
 
-> **2026-12-10 配置形态已变更**：Actor 运行时配置只剩 `<Common>` / `<Lane>` / `<Type>`；
-> `<Module>` / `<Global>` / `<Sworn>` / `ActorRuntimeProfile` / `maxConcurrentTasks` 已删除（写出来会在启动期失败）。
-> 本文档里讲 `<Module>` 与「档位（GLOBAL / SWORN）」的段落属于**历史描述**；`--profile` 现取
-> `CRITICAL` / `NORMAL` / `BEST_EFFORT`（旧名 `GLOBAL` / `SWORN` 仅作为别名被 `Options.profileOf` 接受）。
-> 以 `archive/plans/done/actor-lane-and-scope-refactor-2026-12-09.md` 与 `docs/reference/user-guide.md` §3.5b 为准。
->> **本模块的约定见 [`copilot-instructions.md`](copilot-instructions.md)** ——
+> **2026-12-10 配置形态**：Actor 运行时配置为 `<Common>` / `<Lane>` / `<Type>`；`--profile` 取
+> `CRITICAL` / `NORMAL` / `BEST_EFFORT`。以 `archive/plans/done/actor-lane-and-scope-refactor-2026-12-09.md`
+> 与 `docs/reference/user-guide.md` §3.5b 为准。
+> **本模块的约定见 [`copilot-instructions.md`](copilot-instructions.md)** ——
 > 测试脚本一律用 Java 写、三个模式不混、配置文件一律 XML、结果必须落盘。
 
 要点（改代码前先知道）：
@@ -34,23 +32,11 @@
    明文 HTTP 101 在 TLS 层被拒）；
 8. **`client/MessageCodec` 支持带序号帧**（`msgType=4`，序号 4 字节），与 engine 真实编解码对过字节。
 
-> 正文里出现的 `Sworn*` 场景与历史实测数字，属于**早前压真实业务服时留下的记录**，
-> 对应的可运行代码不在本模块里 —— 读到时按"历史背景"理解。
-两件事：
+本模块做两件事：
 
-1. 测量并给出 Actor 框架**每个档位该配多大并发窗口**（进程内，不连服务器）；
+1. 测量并给出 Actor 框架**每个 lane / 类型该配多大并发窗口**（进程内，不连服务器）；
 2. **逐档位压测算出整服能承载多少玩家**，并据此调参（端到端，连游戏服，走真协议）。
 
-独立于生产代码，不参与任何服务运行。
-
-> **2026-12-10 配置形态已变更**：Actor 运行时配置只剩 `<Common>` / `<Lane>` / `<Type>`；
-> `<Module>` / `<Global>` / `<Sworn>` / `ActorRuntimeProfile` / `maxConcurrentTasks` 已删除（写出来会在启动期失败）。
-> 本文档里讲 `<Module>` 与「档位（GLOBAL / SWORN）」的段落属于**历史描述**；`--profile` 现取
-> `CRITICAL` / `NORMAL` / `BEST_EFFORT`（旧名 `GLOBAL` / `SWORN` 仅作为别名被 `Options.profileOf` 接受）。
-> 以 `archive/plans/done/actor-lane-and-scope-refactor-2026-12-09.md` 与 `docs/reference/user-guide.md` §3.5b 为准。
->> **本模块的约定见 [`copilot-instructions.md`](copilot-instructions.md)** ——
-> 测试脚本一律用 Java 写、三个模式不混、配置文件一律 XML、结果必须落盘。
->
 > 与 `旧版压测工程`（旧的协议级压测工程）解决的是同一个大方向的问题，
 > 但那是另一套难读的老代码；本模块是重新实现的，**不要把它当依赖去调用**，
 > 只当参考。本模块压的对象有两类：
@@ -91,7 +77,7 @@ java -cp windowbench\target\classes ^
 
 # 模式 3：舰队压测（连真实游戏服；本命令需要完整依赖 classpath，IDE 里点 Run 更省事）
 java -cp <完整 classpath> com.zyd.game.windowbench.cli.FleetMain ^
-     --host=10.0.0.5 --port=9100 --sweep=50,200,800 --script=sworn-read --duration=60
+     --host=10.0.0.5 --port=9100 --sweep=50,200,800 --script=idle --duration=60
 ```
 
 **共用的只有执行层**（`BenchExecutor` / `PlanFactory` / `Options` / `RunRecorder`），
@@ -170,7 +156,7 @@ rejected, throughput, e2eP50ms, e2eP99ms, peakRunning, cpuPercent, note`。
 
 其中 **`profile` 与 `adapter` 是必须的两列**（后补的，历史行已按当时的实测值回填）：
 只看窗口/actor 数根本分不清这一行测的是**什么负载** —— 同样是窗口 512、actor 2000，
-"`GLOBAL` + 内置模拟负载"（只反映框架与调度能力）和"`SWORN` + `SwornUserActorLoad`"
+"`NORMAL` + 内置模拟负载"（只反映框架与调度能力）和"`CRITICAL` + 业务适配器"
 （含业务逻辑与下游）的数字完全不是一回事。这两列由 `PlanFactory.profileName/adapterName`
 统一产出，命令行与场景编排用的是同一套键名。
 
@@ -212,7 +198,7 @@ cd game-platform && mvn -pl windowbench -am install -DskipTests
 
 # 模式1：用真实业务模块压（适配器要自己生成，见 §5.1；本副本没有预置适配器）
 ...ClasspathLauncher single sweep ^
-    --profile=SWORN --adapterClass=<你的适配器全限定名> ^
+    --profile=NORMAL --adapterClass=<你的适配器全限定名> ^
     --actors=2000 --messages=200000
 
 # 模式2：整场容量评估（预热→阶梯→模块额度→稳态→复测→背压）
@@ -228,7 +214,7 @@ java -cp <完整 classpath> ...tools.RunFleetAgainstStub --sweep=30,120,480 --du
 # 模式3：压真实游戏服，逐档位找承载边界
 java -cp <完整 classpath> ...cli.FleetMain ^
     --host=10.0.0.5 --port=9100 --zone=1001 ^
-    --script=sworn-read --sweep=50,200,800 --duration=60 --stagger=5
+    --script=idle --sweep=50,200,800 --duration=60 --stagger=5
 ```
 
 > IDE 里更省事：`tools/RunSingle`、`tools/RunScenario`、`tools/RunFleet`、
@@ -263,13 +249,13 @@ java -cp <完整 classpath> ...cli.FleetMain ^
 ```
 --windows=16,32,64,128,256,512   sweep 待测窗口
 --window=256                     single / moduleGate / calibrate 的窗口
---profile=GLOBAL|SWORN           压哪个档位（两者窗口独立）
+--profile=CRITICAL|NORMAL|BEST_EFFORT  压哪个 lane
 --messages=20000                 消息总数
 --actors=500                     参与的 actor 数（必须 >= 窗口，否则窗口压不满）
 --io=10                          模拟 IO 毫秒（DB/Redis/RPC 往返）
 --cpu=200                        每条 CPU 型消息的 CPU 微秒
 --cpuPercent=20                  多少比例的消息走 CPU 路径
---modulePermit=0                 模块额度（0 = 不人为限制）
+--modulePermit=0                 类型 cap（0 = 不声明 <Type cap>，共享 lane 窗口）
 --mailbox=2048                   单 actor 邮箱容量
 --classpath=<paths>              追加子进程 classpath（接真实业务时填业务模块目录）
 --adapterClass=com.x.FooLoad     真实业务适配器类名
@@ -314,13 +300,11 @@ java -cp <完整 classpath> ...cli.FleetMain ^
 代价是每个窗口一次 JVM 启动；换来的是每个窗口都走**与生产完全相同**的路径：
 读 `actor/actor_runtime.xml` → 推导窗口 → 建 runtime。
 
-父进程为每个待测窗口生成一份**临时**配置（`maxConcurrentTasks` 写成显式值，精确到整数），
+父进程为每个待测窗口生成一份**临时**配置（目标 lane 写显式 `<Lane name="..." window="N"/>`，精确到整数），
 放在临时目录并置于子进程 classpath 最前 —— 因此**不会修改也不依赖**生产配置文件。
 
-基准的临时配置给被测模块**接近整窗**的额度（`窗口 - 1`，另一个 driver 模块占 1）：
-额度不再被窗口收敛（见 §「模块额度与窗口」），所以"窗口扫描"测到的就是窗口本身，
-不会因为单模块上限只有半个窗口而把窗口需求低估一半。
-生产上同一个窗口若还有别的模块，必须按 `Σ(permit) ≤ 窗口` 分摊 —— 那部分用 `moduleGate` 看。
+`--modulePermit` > 0 时，临时配置只为目标 actorType 额外写一条 `<Type name="..." cap="..."/>`（`moduleGate` 用它扫描类型 cap）；默认 0 不写 `<Type>`，类型共享 lane 窗口。
+生产上同一 lane 的 `Σ(显式 cap) ≤ lane 窗口`，多个热点类型共用时需按预算分摊。
 
 ---
 
@@ -342,52 +326,20 @@ com.zyd.game.windowbench.tools.GenerateAdapterSkeleton
 > 记得**同时补 `package-info.java`**：`PackageDocumentationTest` 要求本模块命名空间下的每个包
 > 都有包文档（生成器只写适配器那一个文件，不会替你写包文档）。
 
-不确定该调哪个业务方法时，先看 `discover` 的输出（见 5.3）。
+不确定该调哪个业务方法时，先看 `discover` 的输出（见 §2 `discover` 子命令）。
 
 ### 5.2 预置适配器：本副本没有
 
-早前压真实业务服时用过三个业务适配器（`loads/SwornUserActorLoad` 等），它们依赖业务服工程 /
-跨服工程，**不在本模块里**。因此：
+本模块不预置业务适配器。要压真实业务：用 §5.1 生成一个适配器（或 `--adapterSource=<文件>` 就地编译，不必进源码树）；
+只想量框架本身：用内置模拟负载（`--io=<毫秒>` / `--cpu=<微秒>`），不需要任何业务依赖；
+`--profile` 取 `CRITICAL` / `NORMAL` / `BEST_EFFORT`，只决定临时配置里哪个 lane 拿显式窗口，与是否使用内置脚本无关。
 
-- 要压真实业务：用 §5.1 生成一个适配器（或 `--adapterSource=<文件>` 就地编译，不必进源码树）；
-- 只想量框架本身：用内置模拟负载（`--io=<毫秒>` / `--cpu=<微秒>`），不需要任何业务依赖；
-- `--profile=SWORN` 这类**档位定义仍然可用**，它只是窗口/消息数的预设，与业务适配器无关。
-
-**为什么档位必须和业务模块一致**：业务模块自己在构造里声明档位（原版 Sworn 写死
-`ActorRuntimeProfile.SWORN`），而 `--profile` 只决定"临时配置里哪个档位拿显式窗口"。
-两者不一致时窗口会被配到没人用的档位上，测出来的数字与目标窗口无关 ——
+**为什么 profile 必须和业务模块一致**：业务类型在构造器里声明 `ActorLane`，而 `--profile` 只决定"临时配置里哪个 lane 拿显式窗口"。
+两者不一致时窗口会被配到没人用的 lane 上，测出来的数字与目标窗口无关 ——
 工具会检测这种情况并报警（`mailboxes=0` 而消息已完成）。换成自己的业务模块时，
-先去模块构造里看它用的是哪个档位。
+先去模块构造里看它绑定的是哪个 lane。
 
-### 5.3 这个适配器测出了什么（重要）
-
-> 本节是**原版适配器**（`loads/SwornUserActorLoad`，本副本已删除）的实测记录。
-> 保留它的理由是结论本身仍然成立：对"纯内存型业务"，窗口往往根本不是瓶颈。
-
-实测（12 核、60000 条、只读模式）：
-
-```
-window   cpu%   throughput   e2eP99ms  peakRun
-64        39       177547         21        1
-128       54       158373          3        0
-256       49       165663          2        0
-512       41       157189          0        3
-```
-
-**关键发现：真实 Sworn 的纯内存路径极快（17 万 msg/s），窗口根本不是瓶颈。**
-`peakRun ≈ 0` 说明消息执行得太快（乘加内存字段 + 读快照），dispatch 来不及把并发堆起来，
-所以"窗口大小"对这个负载没有意义。真正的成本在**每 5 秒一次的时间窗落库**
-（`FLUSH_INTERVAL_MILLIS`）——本次运行只有几百毫秒，没有触发落库。
-
-因此：
-
-| 想测什么 | 该用什么负载 |
-|---|---|
-| **窗口容量本身**（调度器能力） | 内置模拟负载 + `--io=10`（让消息真正阻塞，堆起并发） |
-| **真实业务吞吐**（含下游） | Sworn 适配器，且 `--messages` 要大到**跨过至少一个 5s 落库窗** |
-| **落库路径的代价** | 同上，但必须确保 DB 可达；观察 `e2eP99` 的尖峰与 `rejected` |
-
-### 5.4 接入别的业务模块
+### 5.3 接入别的业务模块
 
 #### 第 1 步：看有哪些模块可以压
 
@@ -396,7 +348,7 @@ java -cp windowbench\target\classes ...ClasspathLauncher single discover ^
     --package=com.example.mainserver.zz
 ```
 
-输出会把每个 `ModuleActorEntry` 子类的 `public static` 方法列出来（标 `->` 的是入口候选项）。
+输出会把每个 `ActorTypeEntry` 子类的 `public static` 方法列出来（标 `->` 的是入口候选项）。
 
 #### 第 2 步：改常量并点运行
 
@@ -408,9 +360,8 @@ java -cp windowbench\target\classes ...ClasspathLauncher single discover ^
 **`submit` 返回的 future 必须在这条消息真正处理完时完成。**
 返回值本身不参与计时，但完成时刻决定延迟与吞吐的准确性。
 
-**当业务方法返回 `void` 时**（例如 `SwornUserActorModule.addScore`）：投两条到<b>同一个 actor</b>，
+**当业务方法返回 `void` 时**：投两条到<b>同一个 actor</b>，
 用第二条的 future 作完成信号（同一 actor 串行 ⇒ 第二条完成蕴含第一条完成）。
-`loads/SwornUserActorLoad.java` 就是这种写法，可直接参考。
 
 多步流程（读快照 → 写 → 回读校验）直接顺序写在 `submit` 里即可 ——
 这正是本工具不做"反射调用业务方法"的原因：反射表达不了多步流程，参数错误还会拖到运行时。
@@ -418,8 +369,8 @@ java -cp windowbench\target\classes ...ClasspathLauncher single discover ^
 #### 第 4 步：跑
 
 ```bash
-... ClasspathLauncher single sweep --profile=SWORN ^
-    --adapterClass=com.zyd.game.windowbench.loads.你的适配器 --actors=2000 --messages=100000
+... ClasspathLauncher single sweep --profile=NORMAL ^
+    --adapterClass=com.example.你的适配器 --actors=2000 --messages=100000
 ```
 
 > **临时适配器**可以用 `--adapterSource=<文件路径>` 直接跑（工具会就地编译，不必进源码树）。
@@ -450,11 +401,11 @@ java -cp windowbench\target\classes ...ClasspathLauncher single discover ^
 
 ```xml
 <?xml version="1.0" encoding="UTF-8"?>
-<Scenario name="Sworn 窗口阶梯" onFail="continue">
+<Scenario name="窗口阶梯示例" onFail="continue">
 
     <!-- 全局默认：所有 <run> 继承。属性名就是命令行选项名，新增选项不用改解析器 -->
-    <defaults profile="SWORN" actors="2000"
-              adapterClass="com.zyd.game.windowbench.loads.SwornUserActorLoad"/>
+    <defaults profile="NORMAL" actors="2000"
+              adapterClass="com.example.MyActorLoad"/>
 
     <phase name="预热">
         <echo>先烧掉 JIT 与 actor 创建的一次性开销</echo>
@@ -531,8 +482,6 @@ peakRunning / cpuPercent / completed / mailboxes / window`。
 
 | 文件 | 用途 |
 |---|---|
-| `scenarios/sworn-capacity.xml` | **Sworn 模块容量评估**：预热 → 窗口阶梯 → 模块额度闸门 → 长时间稳态 → 复测 → 单 actor 背压边界 |
-| `scenarios/sworn-window-ladder.xml` | Sworn 窗口阶梯（更短的入门版） |
 | `scenarios/_selfcheck-assert-fail.xml` | 断言失败路径自检（故意必败，验证"失败不中断 + 退出码 2 + 报告留痕"） |
 
 ---
@@ -582,120 +531,13 @@ peakRunning / cpuPercent / completed / mailboxes / window`。
 那条是 `旧引擎 jar（2.1.2）` 里**旧代 JSON 协议**，与生产用的
 `旧引擎 API jar（2.2.83）` + `protobuf3-wrapper` 那条线无关。
 
-### 7.3 三个内置脚本
+### 7.3 内置脚本
 
-| 脚本 | 压的是什么 | 备注 |
-|---|---|---|
-| `idle` | **纯连接承载量**：只登录挂着，不跑业务 | 业务吞吐为 0 是**预期**（`request数=0` 就是"连接承载量"的证据） |
-| `sworn-info` | 单条结义信息查询 | 最轻的读 |
-| `sworn-read` | 结义界面读型稳态：建队(每玩家一次) → 信息 → 分片榜 → 可邀请 | 需要账号**本来就**满足结义门槛 |
-| `sworn-ready` | 与 `sworn-read` **完全相同**的读路径，但登录后先用后门把账号养成到满足门槛 | 见下节；不需要改任何共享配置 |
+`--list-scripts` 会列出当前注册的全部脚本（含业务协议脚本与 XML 场景脚本）。
+本模块自带的通用脚本是 `idle`（纯连接承载量：只登录挂着，不跑业务）；
+业务脚本按运行环境由使用方选择，本模块的引擎、指标与报告不依赖任何具体业务脚本。
 
-#### 用后门养成账号，而不是放宽共享配置（`sworn-ready`）
-
-结义（`business.xml` 的 183）有前置门槛。**别按 define id 猜数值** ——
-`<Business id="183" levelOpenId="56" chapterOpenId="61"/>` 里的 `56`/`61` 是 define 的 **id**：
-
-```xml
-<LevelOpen id="56" majestyLevel="12"/>        → 主公等级 ≥ 12
-<ChapterOpen id="61" mainFbProgress="1#3"/>   → 主线通过第 1 章第 3 关（关卡 id 100103）
-```
-
-满足它有两种办法，**优先用第二种**：
-
-| 办法 | 做法 | 代价 |
-|---|---|---|
-| 改共享配置 | 清空 183 的 `levelOpenId`/`chapterOpenId` | 动的是**共享玩法配置**：影响任何用到它的环境，必须重启、必须还原（§六 四步） |
-| **后门养成**（推荐） | `sworn-ready` 脚本：`999_0` 加主公经验 + `999_4` 跳主线到 1#3 | 只改**玩家数据**：不碰配置、不用重启、不用还原 |
-
-后门要求服务端开 `EnableBackdoor`（`msWorkspaceConfig.xml`，本机已是 `true`）；没开时后门回
-`ILLEGAL_CMD`，脚本会把它抛成**前提类退化**（不会静默空转）。
-
-**两版脚本的前提必须区分**，所以刻意做成两个脚本而不是一个：
-
-- `sworn-read` = 账号本来就满足门槛 → 跑不通说明"这个服上结义确实没开放/没到条件"（服务端配置问题）；
-- `sworn-ready` = 账号是压测端养成的 → 能跑通，但**这批玩家的数据形态与真实高等级玩家不同**
-  （1 级新号速升到 12 级、主线只到 1#3，好友/队伍/榜单都远小于真实高等级玩家），
-  所以它的数字只能当**下限参考**。
-
-#### 结义建队回调缺陷（**已修并验证**，2026-09-20）
-
-`80_2`（建队）成功但 `80_0` **恒定**回 `176005 USER_NOT_IN_TEAM` 的原因在服务端：
-`跨服工程的 SwornGlobalRMIServiceImpl.processUserCreateSwornTeamAsync`
-原本是结义模块 **7 个 `process*` 方法里唯一不回调主服的那个** —— 队伍建了、也落库了，
-但从不调用 `SwornMSRMIService.notifySwornTeamCreated`（全仓零调用点），
-于是主服侧 `Majesty.swornTeamId` 永远是 0，而所有读接口都只看这个字段。
-
-已在 lambda 末尾补上与另外 6 个方法一致的 5 行。**修复前后对照**：
-
-| | 修复前 | 修复后 |
-|---|---|---|
-| 实际耗时 | 8.4s（配置 20s，没进稳态） | **20.4s（跑满）** |
-| 请求总数 | 110 | 984 |
-| 业务成功率 | 9.091% | **98.984%** |
-| 判定 | 不干净（前提） | **干净 —— 这个玩家数承载得住** |
-
-**注意**：改的是跨服服与主服两个进程，**必须重启对应进程**再验证；
-第一次验证就是因为运行中的进程没加载修复版 class 而得到假阴性。
-完整诊断过程（含"怎么区分 ①lambda 没跑 / ②回调没发出 / ③回调到了没生效"）见
-`platform-results/2026-09-20_130000-server-defect-sworn-create-no-notify/README.md`。
-
-残留的 1% 业务失败（`80_0 176005`，10/984）是**预期**的：每玩家建队后的第一次 `80_0`
-落在"跨服服通知还没到主服"的窗口内，`awaitTeamUsable` 重试后成功。
-
-读路径由 `Scripts.runSwornReadPath` 一处产出，两个脚本共用 —— 否则"两版对比"里会混进
-"路径也改了"这个变量。
-
-| 脚本 | 做什么 | 回答的问题 |
-|---|---|---|
-| `idle` | 只登录，不发业务消息 | 玩家在线但不操作，能挂多少人？（长连接本身的成本） |
-| `sworn-info` | 反复发 `80_0`（获取结义信息） | 单条轻读路径的上限是多少 QPS？ |
-| `sworn-read` | **先建队（`80_2`，每玩家一次）**，再 `80_0` → `80_4`（分片小队榜，返回列表）→ `80_16`（可邀请成员） | 玩家持续在结义界面操作，整服能扛多少？ |
-
-`sworn-read` 对应玩家打开结义界面时真实发生的事，三次请求里有一次返回列表，
-所以它同时压到"轻读"与"重读"两条路径 —— 这正是单模块窗口测试看不到的东西。
-
-**为什么它必须先建队**：结义的读接口带状态前提 —— 不在小队里时 `80_0` 直接回
-`176005 USER_NOT_IN_TEAM`，脚本只能空转就退出（实测过：10 个玩家各发 1 条请求就全部退出，
-报告判成"前提类退化"）。这件事只能做一次（第二次会回"已在队伍中"），所以它放在
-`PlayerScript.onLoggedIn()` 这个每玩家一次的钩子里，不放进每轮都跑的 `run()`。
-
-因此 `sworn-read` **不是纯读脚本**：它每玩家建一次队（写操作 + 走 RMI 异步），
-稳态的成百上千条读会把这个占比摊薄，但它确实压到了写路径。
-上手动作发的请求（建队 + 建队后确认可读）同样计入业务指标。
-
-**跑这个脚本的前提**（不满足时会以业务拒绝的形式报出来，看报告里的"失败原因"）：
-<ul>
-  <li>目标服的结义模块已开放（否则 `80_0` 回 `176012`）；</li>
-  <li>账号能创建小队（`common_conf/sworn_friend/sworn.xml` 的"小队创建条件"，本机当前被放宽过；生产是 `VipLevelLimit(5)`）；</li>
-  <li>结义/跨服服可用：建队走 `processUserCreateSwornTeamAsync` RMI，
-      对方版本不匹配会回 `Can't find method`（实测踩过：远端节点 `zone-server` 缺该方法）。</li>
-</ul>
-
-#### `80_16` 用"字段在场才校验"，不要照抄隔壁的 `exchangeExpect`
-
-服务端 `SwornHandler.getRecommendSwornUsers`（80_16）的**成功路径只写 `recommendList`，
-不写 `resultConst`**，失败路径才写；而同文件其它处理器（`getSwornInfo` 等）成功路径都写
-`ResultConst.SUCCESS`。照抄隔壁写成 `exchangeExpect(..., "resultConst", 1)` 的后果实测过：
-**所有玩家**的 `80_16` 都被判成 `cmd=80_16, resultConst=0` 业务失败，业务成功率被压到 66.7%，
-看起来像服务端坏了 —— 而真实客户端读的是 `recommendList`，不会因此失败。
-
-所以这条命令用 `VirtualPlayer.exchangeExpectIfPresent`：
-
-```java
-// 判定：字段在场且不是成功值才算失败 —— 接受成功路径的缺失，仍能抓住失败路径的错误码
-player.exchangeExpectIfPresent(CMD_SWORN_RECOMMEND, request -> {
-    request.putInt("requireNum", 10);
-    request.putBool("isBuddy", false);
-}, FIELD_RESULT, RESULT_OK);
-```
-
-**不要**直接换成不校验的 `exchange`：那会把失败路径真的写进去的 `176005` 也当成功，
-属于"静默吞掉失败"。判定规则是 `hasValue(field) && value != successValue`
-（解码后的 `hasValue` 语义是"该字段出现在报文字节里"，所以"没写"与"写了 0"能区分）。
-
-**推广**：校验返回码前先确认"这个命令的成功路径到底写不写返回码" ——
-同一个 handler 类里不同命令的写法可能不一致。
+`idle` 的业务吞吐为 0 是**预期**（`request数=0` 就是"连接承载量"的证据）。
 
 脚本用 **Java 写**（`fleet/PlayerScript`）：业务参数常要从上一条响应里推出来，
 用配置描述会变成一门自制小语言，既不能调试也不能补全。
@@ -703,7 +545,7 @@ player.exchangeExpectIfPresent(CMD_SWORN_RECOMMEND, request -> {
 
 ```java
 // 加脚本：实现 PlayerScript，用 Scripts.register(...) 注册即可，不用改本模块别的代码
-player.exchangeExpect("80_0", null, "resultConst", 1);
+player.exchangeExpect("<cmd>", null, "resultConst", 1);
 ```
 
 ### 7.4 怎么用
@@ -732,7 +574,7 @@ ZoneId   Name             外显编号   启用    在线上限   挂载地址
 --config=<file>      配置文件（默认 classpath 上的 windowbench/fleet.xml）
 --host= --port= --path=     覆盖目标地址（写 auto 则读 msWorkspaceConfig.xml）
 --players=<n>        虚拟玩家数
---script=<name>      idle / sworn-info / sworn-read
+--script=<name>      玩家脚本（见 --list-scripts）
 --duration=<sec>     稳态时长
 --iterations=<n>     每玩家轮数（>0 时优先于时长，跑满就收工）
 --stagger=<ms>       登录错峰间隔（0 = 登录风暴模式）
@@ -779,7 +621,7 @@ ZoneId   Name             外显编号   启用    在线上限   挂载地址
 ```bash
 java -cp <完整 classpath> com.zyd.game.windowbench.cli.FleetMain ^
      --host=10.0.0.5 --port=9100 --zone=1001 ^
-     --script=sworn-read --sweep=50,200,800 --duration=60 --stagger=5
+     --script=idle --sweep=50,200,800 --duration=60 --stagger=5
 ```
 
 ### 7.5 承载量怎么判定
@@ -806,14 +648,14 @@ java -cp <完整 classpath> com.zyd.game.windowbench.cli.FleetMain ^
 实际耗时      : 1.643 s（配置 5s）
 峰值在线      : 5 / 5
 失败原因（去重，最多 1 条）:
-  - 业务返回非成功码: cmd=80_0, resultConst=176012
+  - 业务返回非成功码: cmd=<cmd>, resultConst=<code>
 判定：不干净：超时 0、断连 0、协议错 0、登录失败 0；峰值在线 5/5、实际耗时 1.6s（配置 5s）、中途退出 5 个玩家
       → 但退化里含前提问题（峰值在线不足 / 时长没跑满 / 玩家中途退出）：
         这不是容量问题，先对齐脚本与业务前提再重测
 ```
 
 按旧的判据（只看超时/断连/协议错）这份报告会被判成"干净 → 这个玩家数承载得住"，
-而它其实什么都没测出来（`176012` = 结义模块「未开放」，见 §7.7）。
+而它其实什么都没测出来（脚本前提或服务端配置未满足，见 §7.7）。
 两类原因必须分开写：都叫"不干净"的话，人会在窗口和配置上调半天，
 而真正要改的是脚本或业务前提。
 
@@ -846,7 +688,7 @@ java -cp <完整 classpath> com.zyd.game.windowbench.cli.FleetMain ^
 `tools/RunFleetAgainstStub` **自己把替身服务器起起来**，不依赖任何外部设施：
 
 ```bash
-java -cp <classpath> ...tools.RunFleetAgainstStub --sweep=30,120,480 --script=sworn-read --duration=8
+java -cp <classpath> ...tools.RunFleetAgainstStub --sweep=30,120,480 --script=idle --duration=8
 ```
 
 它是**真的 WebSocket 服务端 + 真的协议帧 + 真的 Protobuf**，只是业务应答由用例指定。
@@ -875,14 +717,12 @@ java -cp <classpath> ...tools.RunFleetAgainstStub --sweep=30,120,480 --script=sw
 其它失败      : 0
 重连次数      : 0
 失败原因（去重，最多 1 条）:
-  - 业务返回非成功码: cmd=80_0, resultConst=176012
+  - 业务返回非成功码: cmd=<cmd>, resultConst=<code>
 ```
 
 记录时**刻意去掉账号**：账号每轮、每个玩家都不同，带上它去重等于不去重 ——
 20 条样本会被 20 个只差账号的同一句话占满，而真正要看的
 "哪个 cmd + 哪个返回码"反而被挤没了。
-（`176012` 是 `SwornResultConst.BUSINESS_NOT_OPEN`「未开放」，
-即这台服的结义模块没开 —— 报告里直接看得到，不用再去翻服务端代码。）
 
 跨运行汇总：`platform-results/fleet-history.tsv`（逐档位）与 `platform-results/capacity-history.tsv`（逐次扫描）。
 用来观察"改了配置 / 换了版本之后承载力怎么变"。
@@ -903,172 +743,20 @@ java -cp <classpath> ...tools.RunFleetAgainstStub --sweep=30,120,480 --script=sw
 要看 `conclusion.txt` 或 `steps.tsv` 里的"退化原因"。判定列会写成 `DEGRADED(前提)` 提示这一点。
 
 ---
+
 ## 8. 用测出来的窗口改配置
 
-1. `sweep` / `calibrate` 给出推荐窗口；
-2. 换算成配置：`windowFactor = ceil(窗口 / 核数)`（命令会直接打印换算结果）；
-3. 写进 `actor/actor_runtime.xml` 的 `<Common windowFactor="..."/>`，
-   或用 `上游基础框架工程` 的 `actor-window-tune.ps1` 脚本改；
-4. 注意框架有 **`MIN_AUTO_WINDOW_FACTOR = 32`** 的下界：配得比它小会按下界生效
-   （想压小要显式写 `maxConcurrentTasks`，那条路径不受下界影响）。
+1. `sweep` / `calibrate` 给出推荐窗口；按 `windowFactor = ceil(窗口 / 核数)` 换算（命令会打印换算结果）。
+2. **当前配置形态（2026-12-10 起）**：`actor/actor_runtime.xml` 只剩 `<Common>` / `<Lane>` / `<Type>`：
+   - `<Common readyQueueCapacity="..."/>`（`actor-pool` 另支持 `sharedWorkerPoolSize` / `sharedWorkerQueueCapacity`）；
+   - `<Lane name="NORMAL" windowFactor="32"/>`：`window` 与 `windowFactor` 恰好写一个，没有隐藏 32 倍下界；
+   - 只给实测热点声明 `<Type name="..." cap="..."/>`，同一 lane 上 `Σ(显式 cap) ≤ 该 lane 窗口`；
+   - 未知节点或属性（例如旧配置里的按模块额度字段）会在启动期直接失败，不会静默忽略。
+   完整白名单、默认值与校验见 `docs/reference/user-guide.md` §3.5b 与 `actor-virtual` 的 `actor-key-rules.md`。
+3. **观测与判据**：用 `-Dcom.zyd.game.actor.observe=true` 开启观测；按 `<Type>` 上报的 `denied`（本周期被 cap 挡回次数）判断 cap 是否偏小，`peak` / `denied` 在观测关闭时恒为 0（不代表没压力）。上报周期可用 `-Dcom.zyd.game.actor.modulePermitReportMillis=<毫秒>` 调整。
+4. **`advise` 批量评估**：输入清单见 `windowbench/targets/example-modules.xml`（工具按历史习惯把被测 actorType 称为“模块”，输入 XML 仍写 `<Module>`）；输出可直接粘贴进 `actor_runtime.xml` 的 `<Type name="..." cap="..."/>` 片段，写的是分配后额度。它只做单模块独立实测，未计入模块间窗口挤占，“建议额度之和 ≤ 目标窗口”仍需人工满足。
+5. **改配置前确认前提**：下游连接池能承接同等在途请求；不要把 `maxMessagesPerSchedule` 跟着放大；CPU / 下游瓶颈先量再决定。窗口、cap 与 `peak` / `denied` 的完整读法见 `windowbench/copilot-instructions.md` → `windowbench/docs/02-fleet-load.md`（现行 lane / `<Type cap>` 模型）与 `actor-virtual` 的 `actor-key-rules.md`。
 
-### 8.0 按模块分配额度：取值来自线上观测，不要猜
-
-窗口是**全局**闸门；`<Module maxConcurrentTasks="..."/>` 是**按模块**闸门。
-后者写小了会让该模块的吞吐被**静默固定**（不报错，只是慢），写大了白占窗口与内存 ——
-所以它的数值必须来自数据，不能照抄示例。
-
-**数据从哪来（不需要先知道 λ）**：框架会周期性打印每个模块的额度使用情况，
-默认每 60 秒一行（随模块登记自动启动，主服/跨服/压测端都覆盖）：
-
-```bash
-# 关闭：-Dcom.zyd.game.actor.modulePermitReportMillis=0
-# 改周期（毫秒）：-Dcom.zyd.game.actor.modulePermitReportMillis=10000
-```
-
-```
-<ActorTypePermit> module=sworn_user, profile=SWORN, permit=128, inFlight=37, usage=29%, denied=0（本周期）
-<ActorTypePermit> module=sworn_team, profile=SWORN, permit=64, inFlight=64, usage=100%, denied=812（本周期）  ← 本周期被额度挡回去 812 次：额度不够
-```
-
-**判据用 `denied`，不要只看 `usage`**：
-
-| 观测到的 | 结论 | 动作 |
-|---|---|---|
-| `denied > 0` 持续出现 | 额度**不够**，吞吐被它固定 | 加大该模块的 `maxConcurrentTasks` |
-| `denied` 恒为 0、`usage` 低 | 额度有富余 | 调小，把余量让给别的模块 |
-| `denied` 恒为 0、`usage` 贴顶 | 额度在临界，**原因未定** | 先确认吞吐是否已到平台期；也可能下游（DB/RPC）到顶，此时加额度只会让排队更长 |
-
-为什么是 `denied` 而不是 `usage`：`denied` 只在**确实拿不到额度**时 +1，是精确信号；
-`usage` 是采样值，分不清"这个模块只是忙"和"它被额度限制住了"。
-
-**另外**：模块名写错时覆盖会**静默失效**（回退到 `Common.moduleMaxConcurrentTasks`），
-所以框架会把"配了但没有任何模块登记"的名字**告警一次** —— 看到它就去核对模块名。
-
-> 另一条路是 `advise`（扫额度拐点 + Little's Law），但它**需要每模块的 λ**
-> （来自业务埋点或线上统计，工具不猜）。清单里没给 λ 时它只能跑内置模拟负载，
-> 那种数字只反映框架调度能力，**不能用于真实业务模块**。
-
-**改窗口前确认的前提**：
-
-- 下游连接池必须能承接同等在途请求，否则排队只是从 actor 挪到连接池，
-  还失去了 `rejectedSubmissions` 这个背压信号；
-- 不要跟着放大 `maxMessagesPerSchedule`，否则热点 actor 会长时间霸占窗口名额；
-- 消息体若有明显 CPU 段，考虑把 `-Djdk.virtualThreadScheduler.parallelism` 配到核数 1~2 倍。
-
-### 8.1 按模块分配额度（`advise` + `<Module>`）
-
-窗口是**所有模块共享**的一道闸门，而每个模块还有自己的额度闸门。过去这个额度是
-`Common.moduleMaxConcurrentTasks` 一个全局值（本机服长期 128，三个模块一律 128），
-于是"给积分账多分点、给跨服网关切小点"没有配置面。现在有两条：
-
-**配置面（服务端 `actor_runtime.xml`）**
-
-```xml
-<Common readyQueueCapacity="65536" moduleMaxConcurrentTasks="128" windowFactor="32"/>
-<!-- 按模块覆盖：没写的模块继续用上面的默认值 -->
-<Module name="sworn_user"   maxConcurrentTasks="96"/>    <!-- 高频、每条极短 -->
-<Module name="sworn_team"   maxConcurrentTasks="64"/>    <!-- 中频、每条含 DB 往返 -->
-<Module name="sworn_global" maxConcurrentTasks="16"/>    <!-- 跨服网关：低频但一条 RMI -->
-```
-
-**额度不再被窗口"收敛"，改为注册期预算校验**：配的值就是生效的值；
-唯一约束是**同一档位 `Σ(各模块额度) ≤ 窗口`**，超了服务端启动/注册时直接抛异常并列出每个模块的额度
-（不会再出现"配了 96 实际只有 48"这种需要读日志才发现的情况）。
-上面这段里 `96 + 64 + 16 = 176 ≤ 窗口`，合法；但 `sworn_user` 单独占 `窗口 - 1` 也是合法的 ——
-它只是会挤掉同档位其它模块。这是配置者自己的取舍，框架不再替他打折。
-
-生效前提：模块以"按配置解析"声明额度（构造器传 `ModuleActorEntry.MODULE_PERMIT_FROM_CONFIG`）。
-三个业务模块已经这样改；**代码里写死数字的模块仍然优先用代码里的数**（那是有意的：编译期声明
-不该被配置悄悄改掉）。改完要重新构建服务端并重启。
-
-怎么确认配上了（**唯一的现场证据**）：
-
-```text
-<ModuleActorEntry> module permit ready, module=sworn_user, requested=96, effective=96, source=override(<Module>), profile=SWORN
-```
-
-`source=default(Common)` 说明这条模块没用覆盖。
-`effective` 与 `requested` 恒等（额度原样生效）；若同档位额度之和超过窗口，注册期就会抛异常，
-日志里会有 `<ActorManager> module permit budget exceeded` 并列出每个模块的额度。
-
-**建议怎么来（`advise`）**
-
-```bash
-java -cp windowbench\target\classes com.zyd.game.windowbench.ClasspathLauncher ^
-     single advise --targets=targets\example-modules.xml
-```
-
-`targets/*.xml` 写清每个模块的 `name`、目标 `qps`（或 `weight` 占比）、驱动它的适配器：
-
-```xml
-<Modules totalQps="20000" safety="25" window="512" permits="1,4,16,64,0">
-  <Module name="sworn_user" qps="12000" adapterClass="...SwornUserActorLoad"/>
-  <Module name="sworn_team" qps="6000"  adapterClass="...SwornTeamActorLoad"/>
-</Modules>
-```
-
-命令对每个模块独立扫额度，然后按**两条证据取较大者**算出"需求额度"：
-
-| 证据 | 算法 | 回答的问题 |
-|---|---|---|
-| 实测拐点 | 吞吐达峰值 95% 的最小额度 | 再少给就不够了 |
-| 理论需求 | `λ × S × (1 + 安全余量)`（Little's Law） | 按线上流量算应该给多少 |
-
-需求额度还会被"单模块上限 = **窗口本身**"约束，
-然后由工具在**目标窗口内做分配** —— 这一步才是"每个模块最终拿多少"。
-
-### 三个约束，必须分开看
-
-这是本命令最容易被误读的地方，报告里刻意分三段写：
-
-| 约束 | 判据 | 越界后果 | 怎么解 |
-|---|---|---|---|
-| **窗口容量** | `Σ λᵢ × Sᵢ ≤ 窗口` | 一定互相挤占（总有人在等窗口许可） | 提高窗口，或降低总 λ |
-| **单模块上限** | `λᵢ × Sᵢ ≤ 窗口` | 给满额度也排队，**与窗口余量无关** | 提高窗口（调额度没用） |
-| **额度分配** | `Σ 分配额度 ≤ 窗口` | 只能削，削到拐点以下就掉容量 | 提高窗口 |
-
-第三行是硬约束：同一窗口下 `Σ(各模块 permit) ≤ 窗口`，超了服务端注册期直接失败。
-单模块自己可以占满整窗（第一、二行不会因此越界），但那样就等于挤掉同窗其它模块 ——
-所以"给某个模块接近整窗的额度"是一次明确的取舍，不是免费的选择。
-
-三者独立：**"额度之和 ≤ 窗口"并不代表窗口够用**（额度是各模块的并发上限，之和大于窗口
-只说明它们不能同时到各自的上限）；反过来，**窗口余量很大也可能有模块在排队**
-（它的平均并发需求超过了单模块上限）。混为一谈会导致去调一个调不动的东西。
-
-分配规则（"每个模块最终拿多少"）：
-
-1. **先保每个模块的"最低可用额度"**（= 实测拐点）：低于它一定排队，那是"直接掉容量"，
-   与"少留一点未来余量"完全不是一回事；
-2. **余量按需求比例分**：公平且可解释（谁的需求大谁分到的绝对值多）；
-3. **窗口连保底都装不下时，按保障优先级依次满足**：优先保障（排队主导，额度直接决定吞吐）
-   → 常规 → 可压缩（CPU 饱和 / 服务时长主导）。
-
-第 3 条就是"**哪些模块可以接受少一点资源**"的可执行答案。注意它的依据是
-"额度对这个模块的吞吐影响最小"，**不是**"哪个模块更重要"（那是业务判断，工具不替人做）：
-
-- **CPU 饱和**的模块加额度没用（它已经打满 CPU，加额度只会抬高 P99）→ 可以少给；
-- **服务时长主导**的模块额度需求本来就小 → 削减的绝对代价也小；
-- **排队主导（IO 阻塞型）**的模块额度直接决定吞吐 → 优先保障。
-
-分配结果有三种状态，报告里逐行标注：
-
-| 标注 | 含义 | 该怎么办 |
-|---|---|---|
-| （空） | 拿到了全部需求 | 无需处理 |
-| `已削余量` | 仍在最低可用额度之上，**不会排队** | 流量涨过余量时提高窗口 |
-| `会排队` | 被削到拐点以下，**等于直接掉容量** | 必须提高窗口（结论里给了所需 windowFactor） |
-
-输出包含建议表（λ / S / 并发需求 / 需求额度 / 分配额度并排）、分配明细、三段式全局检查、
-逐模块提醒，以及**可直接粘贴的 `<Module>` 片段**（写的是分配后的值，
-被削过的会在注释里写明幅度，避免以后有人以为数字写错了）。
-
-三个必须知道的前提（都写进结论文件）：
-
-- **λ 必须来自业务埋点/线上统计**：压测端不猜 λ，λ 错了建议就跟着错；
-- **分配是按规则算的，不是实测出来的**：没有实测过这些模块同时跑时的互相挤占，
-  而且挤占一旦发生，实际 S 会因 CPU/下游争用而变大 —— 所以余量不要吃干净；
-- **它不自动改配置**：建议要评审后手工写进 `actor_runtime.xml` 并留痕。
 
 ---
 
@@ -1085,7 +773,7 @@ java -cp windowbench\target\classes com.zyd.game.windowbench.ClasspathLauncher ^
 | `BenchLog` | **诊断日志的唯一出口**（log4j2 异步 appender，`follow=true` 跟随 stdout 替换） |
 | `HtmlReport` | 生成自包含 `report.html`（概览卡片 + 逐列注解表 + 结论 + 前提 + 词典 + 跨运行趋势） |
 | `MetricGlossary` | 指标的"是什么 / 怎么读 / 易误读"单一来源（列注解与词典章节都取自它） |
-| `ModuleAdvisor` | 由逐额度实测推出每个模块的建议额度（拐点 + Little's Law 取大者），并生成可粘贴的 `<Module>` 片段 |
+| `ModuleAdvisor` | 由逐额度实测推出每个模块的建议额度（拐点 + Little's Law 取大者），并生成可粘贴的 `<Type cap>` 片段 |
 | `ModuleTargets` | `advise` 的模块清单（XML）：模块名、目标 λ、驱动适配器、扫描档位 |
 | `ConsoleEncoding` | 控制台流统一 UTF-8（JEP 400 只管 `file.encoding`，控制台流仍是平台编码） |
 | `CliFailure` | 命令行失败的四段式报错（异常链/信息/定位/怎么调整） |
@@ -1108,7 +796,7 @@ java -cp windowbench\target\classes com.zyd.game.windowbench.ClasspathLauncher ^
 | `BenchRunner` | 子进程：在一个固定窗口下灌负载、采样 CPU 与并发执行数、输出结果协议行 |
 | `BenchPlan` | 不可变运行参数；父子进程参数传递与序列化 |
 | `BenchResult` | 结果 + 分位数 + 表格/摘要渲染 + 结论（平台期/瓶颈/压错档位）诊断 |
-| `BenchDriverEntry` | 基准自己的 `ModuleActorEntry`（走与业务相同的公开提交路径） |
+| `BenchDriverEntry` | 基准自己的 `ActorTypeEntry`（走与业务相同的公开提交路径） |
 | `load/LoadSource` | 负载 SPI（模拟负载 / 真实业务适配器） |
 | `load/SyntheticLoad` | 内置模拟负载（IO + CPU 混合） |
 | `load/AdapterLoader` | 适配器加载（`--adapterClass` 直接实例化；`--adapterSource` 就地编译） |
@@ -1116,8 +804,7 @@ java -cp windowbench\target\classes com.zyd.game.windowbench.ClasspathLauncher ^
 | `ModuleLocator` | 定位本模块目录（按源码标记认，不按目录名）—— IDE 入口、场景工具、启动器、用例共用 |
 | `loads/required-jars.txt` | 必需 jar 清单（数据文件，换版本只改它；**注意它在模块根的 `loads/` 下**，不在这个包路径里） |
 
-> 真实业务适配器（原版的 `loads/Sworn*ActorLoad`）在本副本里**已删除** —— 它们依赖
-> `业务服工程` / `跨服工程`。要接业务负载，用
+> 本模块不随带业务适配器；要接业务负载，用
 > `tools/GenerateAdapterSkeleton` 生成一个适配器，或 `--adapterSource` 就地编译。
 
 每个包**都有 `package-info.java`**（职责 / 依赖方向 / 并发约定 / 边界），
@@ -1142,7 +829,7 @@ java -cp windowbench\target\classes com.zyd.game.windowbench.ClasspathLauncher ^
 | `client/GameServerConnection` | 载体 + 消息层 + 请求响应关联 + 超时 + 断连失败；`open(factory)` 免接线顺序出错 |
 | `client/StubGameServer`（test） | 替身游戏服：真 WebSocket + 真协议 + 真 Protobuf，业务应答可编程 |
 | `fleet/FleetConfig` | 舰队配置（XML）+ 覆盖入口 + 开跑前的校验 |
-| `fleet/PlayerScript` / `fleet/Scripts` | 玩家脚本 SPI 与内置脚本（`idle` / `sworn-info` / `sworn-read`） |
+| `fleet/PlayerScript` / `fleet/Scripts` | 玩家脚本 SPI 与内置脚本注册表（`--list-scripts` 查看） |
 | `fleet/VirtualPlayer` | 一个虚拟玩家：连接 + 登录 + 业务请求 + 采点 |
 | `fleet/PlayerFleet` | 舰队编排：错峰登录、虚拟线程、重连、停止条件、指标合并 |
 | `fleet/FleetMetrics` | 共享计数（`LongAdder`，不加锁）+ 失败分类 |
@@ -1257,7 +944,7 @@ cd windowbench
 ./windowbench.sh fleet --dry-run
 
 # 连真实服压测
-./windowbench.sh fleet --script=sworn-ready --players=10 --duration=20 \
+./windowbench.sh fleet --script=idle --players=10 --duration=20 \
     --host=10.0.0.5 --port=9100 --zone=1
 
 # 只量 Actor 窗口（进程内，不连服务器）

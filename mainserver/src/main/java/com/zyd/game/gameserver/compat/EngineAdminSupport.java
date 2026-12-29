@@ -125,7 +125,7 @@ public final class EngineAdminSupport implements AdminSupport {
      * <p>返回 {@link WorkerAdjustOutcome#UNSUPPORTED} 而不是 {@code FAILED}：后者会让运维去查
      * 「worker 池为什么拒绝」，而真相是<b>这项能力不存在</b>。给引擎加运行期调整接口属于
      * 「新增 API」，与能力归属表「必须新增的 engine-api 成员 = 0」的结论冲突，需要单独拍板
-     * （见 {@code docs/userjob-to-lane.md} 第五节）。
+     * （见 {@code archive/module-docs/mainserver/userjob-to-lane.md} 第五节）。
      */
     @Override
     public WorkerAdjustOutcome adjustRequestWorkerCount(int size) {

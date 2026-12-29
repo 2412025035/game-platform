@@ -5,15 +5,16 @@ import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "
 import { join, relative, sep } from "node:path";
 
 /**
- * 构建信息：给 Java 侧一条「改了源码但没重新构建」的守卫用例用（GmWebBundleTest）。
+ * 构建信息：记录参与构建的源码哈希，写到产物根的 build-info.json，便于核对部署的是哪份源码。
  *
- * <p>dist 是提交进仓库的（部署机不装 node），所以「改了 src/ 忘了 build」会静默发生。
- * 哈希口径必须与 GmWebBundleTest.sourcesHash 一致：
+ * <p>产物由 Maven（frontend-maven-plugin）在 generate-resources 阶段调 npm run build 生成到
+ * ../target/dist/，不再提交进仓库；改了 frontend/src 后下次 mvn 构建会自动重新生成。
+ *
+ * <p>哈希口径（与 config-export 的 buildInfo 插件同源）：
  * 文件 = package.json、package-lock.json、vite.config.mjs、index.html + src/ 与 public/ 下全部文件；
  * 按 POSIX 相对路径排序；每项拼「路径 + \n + 文件字节 sha256 + \n」；再整体 sha256。
  *
- * <p>public/config.js 是部署期运行时配置（后端地址），也纳入哈希：改了它必须重新构建，
- * 否则仓库里的 dist 还是旧配置。
+ * <p>public/config.js 是部署期运行时配置（后端地址），也纳入哈希。
  */
 function sourcesHash(root) {
   const files = ["package.json", "package-lock.json", "vite.config.mjs", "index.html"]
@@ -62,7 +63,7 @@ function buildInfo() {
       const info = {
         format: 1,
         sourcesHash: sourcesHash(root),
-        note: "由 npm run build 生成；改了 frontend/src 必须重新构建，否则 GmWebBundleTest 会红",
+        note: "由 npm run build 生成；Maven 构建期自动重建，产物不进仓库",
       };
       writeFileSync(join(outDir, "build-info.json"), JSON.stringify(info, null, 2) + "\n");
     },
@@ -82,8 +83,8 @@ export default defineConfig({
     },
   },
   build: {
-    // 产物提交进仓库（部署机不装 node），由 gm-web 的 Maven 模块打包 / 直接交给静态托管。
-    outDir: "../dist",
+    // Maven 构建期生成到 gm-web/target/dist（mvn clean 清掉，不进仓库），再由资源复制进 jar 根。
+    outDir: "../target/dist",
     emptyOutDir: true,
     assetsDir: "assets",
     sourcemap: false,

@@ -36,7 +36,7 @@ import java.util.concurrent.locks.ReentrantLock;
  *
  * <h2>文档上也别反向引用</h2>
  * 包依赖是单向的：{@code fleet} 是最底层（引擎只认名字），上面依次是
- * {@code fleet.sworn} / {@code fleet.script} / {@code fleet.cmd}。
+ * {@code fleet.script} / {@code fleet.cmd}。
  * <b>下层不得指向上层</b>，编译层面靠"不写反向引用"保证，文档层面靠
  * "不用 Javadoc 的 link 标签、改写成代码字面量"保证：跨包且未导入的 link 会被 doclint
  * 直接报成 error（本仓库的判据是"doclint 输出 0 行"），而把上层类写成全限定名的 link

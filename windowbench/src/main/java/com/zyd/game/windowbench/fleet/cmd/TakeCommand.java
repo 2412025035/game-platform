@@ -9,7 +9,7 @@ import java.util.Set;
  *
  * <h2>为什么 {@code timeoutMs} 是必填</h2>
  * 取用方要等的是"另一个玩家跑到某一步"，而那个玩家可能永远跑不到
- * （登录失败、建队被词库拒后重试耗尽、被业务拒绝带走）。
+ * （登录失败、前置操作被拒或重试耗尽、被业务拒绝带走）。
  * 给它一个默认值会掩盖这件事：作者不会去想"等多久算不合理"，
  * 而无限等下去的后果是<b>整轮压测静默卡死</b>（这个工程在"无上界等待"上吃过亏）。
  * 必填迫使作者写下自己的预期，也迫使报告能说清"等了多久才放弃"。
@@ -72,18 +72,17 @@ final class TakeCommand implements Command {
      * 等超时。消息里必须能回答三个问题：等的是什么、等了多久、以及"这一路总共等成什么样"。
      * <p>
      * 只写"取不到值"是没用的：读的人无法区分"这一组出了问题"（个别 leader 掉了）
-     * 与"全都在等"（业务没开放 / 账号没养成）—— 这两者的处理方向完全不同。
-     * 账号进日志不进消息的理由同 {@code SwornTeamOps.awaitTeamUsable}：
-     * 报告用消息做去重键，带账号会让每个玩家都算一条新原因。
+     * 与"全都在等"（业务没开放 / 前置操作未完成）—— 这两者的处理方向完全不同。
+     * 账号进日志不进消息：报告用消息做去重键，带账号会让每个玩家都算一条新原因。
      */
     private Rendezvous.WaitTimeout timeout(CommandContext ctx, String channelName, String key) {
         var stat = ctx.rendezvous().statOf(channelName);
         String message = "等不到通道 " + channelName + " 上分组 " + key + " 的发布（已等 " + timeoutMs
                 + "ms；本通道累计 发布 " + stat.published() + " / 取走 " + stat.taken()
                 + " / 等超时 " + stat.waitedOut() + "）。"
-                + "常见原因：同组另一方的玩家登录失败、建队/养成被业务拒绝、"
-                + "或被队名词库拒后重试耗尽 —— 先看报告「失败原因」里有没有同组的行；"
-                + "若这一路的「等超时」与玩家数同量级，则更可能是该服上业务没开放或账号没养成，"
+                + "常见原因：同组另一方的玩家登录失败、前置操作被业务拒绝、"
+                + "或重试耗尽 —— 先看报告「失败原因」里有没有同组的行；"
+                + "若这一路的「等超时」与玩家数同量级，则更可能是该服上业务没开放或前置条件未满足，"
                 + "而不是个别玩家的问题。account=" + ctx.player().account();
         return new Rendezvous.WaitTimeout(message, stat);
     }

@@ -225,7 +225,7 @@
       把 KCP 推回改造前的"每 interval 全量 tick"，于是能做"同一份代码、同一台机器、只切一个属性"的 A/B。
       **2026-12-27 收口（P2 D7）**：结论已定，`full-scan` 分支与开关已从 `KcpNettyEngine` /
       一键脚本 `windowbench/bench/kcp-timer-ab.sh`，操作手册与**读法/局限**见
-      `windowbench/docs/06-kcp-timer-ab.md`。
+      `archive/module-docs/windowbench/06-kcp-timer-ab.md`。
       **已实测（2026-12-10，Windows 10 + WSL2 NAT，200 连接，每轮 errors=0）**：
       吞吐 A 22 414.6 / 22 268.2 vs B 23 184.9 / 21 695.3（差 0.4%，小于同臂极差）、
       p50 3 839 vs 3 839/3 967 µs、**p90/p99 四轮完全相同**（34 815 / 86 015 µs —— 该指标在当前配置下

@@ -72,7 +72,7 @@ MySQL/Redis 服务实例，或更改 JDBC 驱动由部署方提供的发行策�
 
 **因此 DEP02 的第一批改动是两行**（`game-platform/pom.xml` 的 `protobuf-java` 与 `protobuf-java-util`：
 `3.10.0` → `3.21.12`），加上 **protoc 同步换成 3.21.12**（只在需要生成代码时才用到，
-见 `mainserver/docs/proto-codegen.md`）。
+见 `archive/module-docs/mainserver/proto-codegen.md`）。
 
 **已落地（2026-11-02）**，落地时多出两件事（详见 `platform-results/2026-11-02_DEP02/landing.md`）：
 
@@ -95,7 +95,7 @@ MySQL/Redis 服务实例，或更改 JDBC 驱动由部署方提供的发行策�
 
 **protoc 未换**：现有生成物由 protoc 3.10.0 产出，跑在 3.21.12 运行库上是被支持的方向
 （运行库 ≥ 生成代码版本，同主版本）。需要重新生成时用 protoc 3.21.12 ——
-`mainserver/docs/proto-codegen.md` 里「必须用 protoc 3.10.0」那句已过期，本次已就地订正。
+`archive/module-docs/mainserver/proto-codegen.md` 里「必须用 protoc 3.10.0」那句已过期，本次已就地订正。
 
 **gson 未升级**：2.8.9 是 protobuf-java-util 3.21.12 声明的那版；升 2.10.1 要单独验
 `JsonParser` 的 API 变化，不混在这一批。

@@ -1,42 +1,46 @@
 # windowbench 约定（Copilot / 开发者共同遵循）
 
 > **本文件描述的是 `game-platform/windowbench`**（自有压测工具，模块名 `com.zyd.game.windowbench`）。
-> 下文提到的 `Sworn*` 业务场景属于**早前压真实业务服时留下的记录**：`fleet/sworn` 与
-> `fleet/script/Sworn*` 的代码仍在本模块里（可编译、有用例），但它们连的是那套业务服——
-> 本模块不依赖任何业务模块，也没有可连的对应服务端。涉及"改哪个文件"的指引仍然有效。
+> 本模块不依赖任何业务模块，也不认识具体业务协议：内置脚本只有 `idle`，业务行为由使用方实现
+> `PlayerScript` 或通过通用 XML 原语接入。
 
 本文件是**测试工程**（`game-platform/windowbench`）的局部约定，
 补充仓库级约定（`.github/copilot-instructions.md`）。冲突时以本文件为准。
 
 > **2026-10-17 拆分**：本文件只保留“入口 + 必读不变量 + 脚本规则”。细节按下面的索引读
-> `docs/` 下的主题文件 —— 拆分前单文件已 125KB。**正文逐字保留、章节号不变**
-> （§二·四、§十一·二·三 …），所以原文里的交叉引用继续有效。
+> `docs/` 下的主题文件 —— 拆分前单文件已 125KB。**章节号保持不变**
+> （§二·四、§十一·二·三 …），所以原文里的交叉引用继续有效；`02` / `03` 于 2026-12-29 重写为通用手册，
+> 旧版归档在 `archive/module-docs/windowbench/`。
 
 ## 文档索引（按“你要做什么”查）
 
-| 文件 | 覆盖的章节 | 什么时候读 |
-|---|---|---|
-| `windowbench/docs/01-principles-and-modes.md` | §二、§二·一、§二·二、§二·三、§二·五 | 选模式、看与游戏服通信的硬事实、测量口径、替身服务器、XML 配置 |
-| `windowbench/docs/02-fleet-load.md` | §二·四、§二·四·一、§二·六–§二·十 | 调 Actor 额度、写型脚本、玩家编排、多玩家交互、五个开关、包结构 |
-| `windowbench/docs/03-results-and-config.md` | §三–§六（含 §六·一–§六·四） | 留底、指标、生产差异、临时放宽、结义/队名等原版历史 |
-| `windowbench/docs/04-own-engine-baseline.md` | §八、§十一（含 §十一·一–§十一·三） | 跑自有引擎基准：pingpong / lane / broadcast、UDP/KCP、丢包、AEAD |
-| `windowbench/docs/05-build-and-parity.md` | §七、§九、§十 | 构建产物、JPMS、与旧压测工程的关系（历史） |
-| `windowbench/docs/06-kcp-timer-ab.md` | —（独立操作手册） | **要跑 KCP 定时器 A/B（按需调度 vs 10ms 全量扫描）时读这个**：脚本用法、两臂是什么、**怎么读/什么结论得不出来**、覆盖不到"空闲连接 CPU"的原因 |
-| **本文件** | §一 | 入口 + 下面这十条不变量 |
+> 状态说明（2026-12-29）：现行 = 按本文档施工；含历史章节 = 头部变更块与代码为现行口径，正文历史段仅作背景；已归档 = `archive/module-docs/` 只读参考。模块文档总览见 `docs/reference/development-index.md` §1.1。
+
+| 文件 | 覆盖的章节 | 状态 | 什么时候读 |
+|---|---|---|---|
+| `windowbench/docs/01-principles-and-modes.md` | §二、§二·一、§二·二、§二·三、§二·五 | 现行 | 选模式、看与游戏服通信的硬事实、测量口径、替身服务器、XML 配置 |
+| `windowbench/docs/02-fleet-load.md` | §二·四、§二·四·一、§二·六–§二·十 | 现行（2026-12-29 重写；lane / `<Type cap>` 模型） | 调 Actor 额度、写型负载、玩家编排、多玩家交互、舰队开关、包结构 |
+| `windowbench/docs/03-results-and-config.md` | §三–§六（含 §六·一–§六·四） | 现行（2026-12-29 重写；通用排障与打包） | 留底、指标、生产差异、临时放宽、日志/名称取证、BOM/argfile、发行包 |
+| `windowbench/docs/04-own-engine-baseline.md` | §八、§十一（含 §十一·一–§十一·三） | 现行 | 跑自有引擎基准：pingpong / lane / broadcast、UDP/KCP、丢包、AEAD |
+| `windowbench/docs/05-build-and-parity.md` | §七、§九、§十 | 现行 | 构建产物、JPMS、与旧压测工程的关系 |
+| `archive/module-docs/windowbench/02-fleet-load-legacy.md` | —（历史版本） | 已归档（2026-12-29） | 仅作历史参考：业务压测时期的设计取舍与实测曲线，不可按原文复跑 |
+| `archive/module-docs/windowbench/03-results-and-config-legacy.md` | —（历史版本） | 已归档（2026-12-29） | 仅作历史参考：业务故障取证与修复记录，不可按原文复跑 |
+| `archive/module-docs/windowbench/06-kcp-timer-ab.md` | —（已归档历史操作手册） | 已归档（2026-12-27 开关与 `full-scan` 分支已删除） | 仅作历史参考：KCP 定时器 A/B 的读数方法与局限，不可按原文复跑 |
+| **本文件** | §一 | 现行入口 | 入口 + 下面这十一条不变量 |
 
 ## 目录结构（模块根；改结构前先看这张表）
 
 | 路径 | 是什么 | 谁读它 |
 |---|---|---|
-| `src/main/java`、`src/test/java` | 源码。**11 个包每个都有 `package-info.java`**（定位 / 依赖方向 / 并发约定 / 边界），由 `PackageDocumentationTest` 守着 | javac |
-| `src/main/resources/windowbench/` | 打包进 jar 的 classpath 资源：`fleet.xml` 与两个内置场景 | `FleetConfig` / `ScenarioMain` |
+| `src/main/java`、`src/test/java` | 源码。**10 个包每个都有 `package-info.java`**（定位 / 依赖方向 / 并发约定 / 边界），由 `PackageDocumentationTest` 守着 | javac |
+| `src/main/resources/windowbench/` | 打包进 jar 的 classpath 资源：`fleet.xml`（舰队配置） | `FleetConfig` / `FleetMain` |
 | `src/main/resources/windowbench/report/` | `report.html` 的内联资源：`report.css`、`report-app.js`、vendored `vue.global.prod.js`（Vue 3.5.48 全局构建）。`HtmlReport` 在渲染时整段内联，报告本身**不引用任何外部资源** | `HtmlReport` |
 | `src/main/dist/`、`src/main/assembly/` | 发行包资产（启动脚本、`config/README.md`、assembly 描述）。由 `AssemblyDescriptorTest` 守住「描述里的目录必须真实存在」 | `mvn package`（profile 已移除，见 pom 顶部） |
-| `accounts/swpool.tsv` | 账号池样本（`--accountPool=` 固定号复用，配合 LRU 发放） | 手工运行时 |
+| `accounts/pool.tsv` | 账号池样本（`--accountPool=` 固定号复用，配合 LRU 发放） | 手工运行时 |
 | `loads/required-jars.txt` | 必需 jar 清单（数据文件，换版本只改它） | `ClasspathAssembler` |
 | `scenarios/` | 场景脚本样本（含 `_selfcheck-assert-fail.xml` 这条故意必败的自检） | `scenario --file=` |
 | `targets/example-modules.xml` | `advise` 的模块清单样本 | `single advise --targets=` |
-| `platform-results/` | 运行留底：每次运行一个目录（meta / report / results.tsv / conclusion / report.html）+ 跨运行汇总 TSV | 人看（规则见 §三） |
+| `results/` | 运行留底：每次运行一个目录（meta / report / results.tsv / conclusion / report.html）+ 跨运行汇总 TSV（可重定向到平级 `platform-results/`） | 人看（规则见 §三） |
 | `docs/` | 本模块的主题文档（§二–§十一 拆出来的 5 个文件） | 人看 |
 | `target/` | Maven 产物，**可随时删**（不要往里放手工文件，也不要把它当留底） | — |
 
@@ -60,7 +64,8 @@
 3. **三种链路不混**：`tcp` / `udp` / `kcp`；`kcp` 可选 AEAD。**errors 的口径不同**
    （UDP 超时=丢包继续压；TCP/KCP 超时=故障结束窗口）。见 §十一·二、§十一·二·三。
 4. **结果必须落盘**：每次运行一个目录，含元信息 / 原始 TSV / 完整报告 / 结论；跨运行汇总
-   追加到 `windows-history.tsv` / `broadcast-history.tsv`。见 §三。
+   按模式追加到 `history.tsv` / `fleet-history.tsv` / `capacity-history.tsv` 等
+   （自有引擎基准为 `windows-history.tsv` / `broadcast-history.tsv`）。见 §三。
 5. **测量口径**：吞吐/延迟/失败各自的定义写进报告；`--repeat=3` 看离散度；不要把
    “已提交未完成”当并发数、不要拿没到平台期的峰值当容量。见 §四。
 6. **配置一律 XML**（舰队/脚本），基准的引擎配置由工具生成并随结果留底。见 §二·五。

@@ -37,7 +37,7 @@ public class PlanFactoryTest {
     @Test
     public void explicitOptionsShouldOverrideDefaults() {
         Map<String, String> options = options();
-        options.put("profile", "sworn");
+        options.put("profile", "critical");
         options.put("actors", "2000");
         options.put("messages", "200000");
         options.put("io", "0");
@@ -46,7 +46,7 @@ public class PlanFactoryTest {
         options.put("modulePermit", "64");
         BenchPlan plan = PlanFactory.from(options, 512);
 
-        assertEquals("档位名大小写不敏感（旧名 sworn 映射为 CRITICAL）", "CRITICAL", plan.profile().name());
+        assertEquals("档位名大小写不敏感", "CRITICAL", plan.profile().name());
         assertEquals(2000, plan.actors());
         assertEquals(200000, plan.messages());
         assertEquals(0L, plan.ioMillis());
@@ -106,8 +106,8 @@ public class PlanFactoryTest {
     @Test
     public void gateModuleUsesExplicitTargetModuleAndTrimsIt() {
         Map<String, String> options = options();
-        options.put("targetModule", "  sworn_user  ");
-        assertEquals("显式指定的模块名要生效并去掉首尾空白", "sworn_user",
+        options.put("targetModule", "  example_user  ");
+        assertEquals("显式指定的模块名要生效并去掉首尾空白", "example_user",
                 PlanFactory.gateModule(options));
     }
 
@@ -115,8 +115,8 @@ public class PlanFactoryTest {
     public void gateModuleAcceptsAdapterWithTargetModule() {
         Map<String, String> options = options();
         options.put("adapterClass", "com.example.FooLoad");
-        options.put("targetModule", "sworn_team");
-        assertEquals("给了 --targetModule 就该正常受理", "sworn_team", PlanFactory.gateModule(options));
+        options.put("targetModule", "example_team");
+        assertEquals("给了 --targetModule 就该正常受理", "example_team", PlanFactory.gateModule(options));
     }
 
     /**

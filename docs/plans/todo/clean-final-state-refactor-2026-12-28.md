@@ -109,7 +109,7 @@
 
 ### 2.4 S3 协议演进门禁
 
-- **当前设计**：`docs/plans/todo/s3-protocol-evolution-gate-design-2026-12-25.md` §1「非目标」、§3、§4.1、§6.2、§7；`tools/proto-gen/src/main/java/com/zyd/game/protogen/ProtoValidator.java`。
+- **当前设计**：`docs/plans/todo/s3-protocol-evolution-gate-design-2026-12-25.md` §1「非目标」、§3、§4.1、§6.2、§7；`tools/proto-gen/src/main/java/com/zyd/game/tools/protogen/ProtoValidator.java`。
 - **移除的兼容项**：
   1. 「不改 `.proto` 线格式、不改任何现有字段号或 cmd」与已完成的房间破坏性 RPC 变更直接冲突；
   2. 把「阶段一接收端双版本 / 阶段三清理」当作可无限期停留的常态；
@@ -141,7 +141,7 @@
 
 ### 2.6 外部集成测试配置治理
 
-- **当前设计**：`docs/plans/todo/external-integration-test-configuration-cleanup-2026-12-22.md` 顶部「口径变更」、§实施原则 2/6、§工作项 6；根 POM 与 `gm`/`misc`/`mainserver`/`server-rpc`/`crossserver`/`loginserver` 的 Surefire 与测试夹具。
+- **当前设计**：`archive/plans/done/external-integration-test-configuration-cleanup-2026-12-22.md` 顶部「口径变更」、§实施原则 2/6、§工作项 6；根 POM 与 `gm`/`misc`/`mainserver`/`server-rpc`/`crossserver`/`loginserver` 的 Surefire 与测试夹具。
 - **移除的兼容项**：
   1. `real-db-tests` profile「保留为兼容入口」；
   2. 把 `-Dplatform.db.properties` / `-Dgm.db.properties` / `-Dwarzone.db.properties` / `-Dplatform.redis.endpoint` / `-Dtest.redis.host` 当作启用真库/真 Redis 的开关；

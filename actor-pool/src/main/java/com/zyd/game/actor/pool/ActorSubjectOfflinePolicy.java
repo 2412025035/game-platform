@@ -24,7 +24,7 @@ import java.util.function.LongPredicate;
  * <h2>为什么判据不放在框架里</h2>
  * "主体是否在线"是业务事实（心跳 / 会话生命周期 / 登录登出时间戳），框架无法从 actorId 推断 ——
  * 曾经试过"框架维护一张按维度注册的在线表 + 离线缓冲计时"，代价是 3 个类型 + 2 个进程级静态状态，
- * 而业务侧零使用（2026-09-24 删除，见 {@code actor-stateful-design.md} §25.7）。
+ * 而业务侧零使用（2026-09-24 删除，见 {@code archive/module-docs/actor-virtual/actor-stateful-design.md} §25.7）。
  * 现在框架只保留"问一次"这个动作，<b>连缓冲期都由业务的判据自己表达</b>
  * （例如 {@code offlineDuration(userId) >= 5min}），所以框架不再需要维护计时器。
  * <h2>判据的三条约束（写在这里，因为实现它的人不会去看框架其它文件）</h2>

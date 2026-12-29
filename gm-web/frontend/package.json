@@ -2,7 +2,7 @@
   "name": "gm-ui",
   "private": true,
   "type": "module",
-  "description": "GM 管理端前端（Vue 3 + Element Plus）。独立部署件，构建产物提交在 ../dist/，mvn install 不依赖 node。",
+  "description": "GM 管理端前端（Vue 3 + Element Plus）。独立部署件，构建产物由 Maven 构建期生成到 ../target/dist/，不进仓库。",
   "scripts": {
     "dev": "vite",
     "build": "vite build",

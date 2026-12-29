@@ -22,7 +22,7 @@ import java.util.Set;
  *
  * <h2>为什么要一个文件而不是命令行参数</h2>
  * 一次建议需要每个模块三样东西：模块名、目标到达率、驱动它的适配器。写成
- * {@code --module.sworn_user.qps=12000} 这类参数表会又长又难校验；而这份清单本身是
+ * {@code --module.example_user.qps=12000} 这类参数表会又长又难校验；而这份清单本身是
  * <b>要留底、要评审</b>的东西（它决定了给哪个模块多少资源），适合放在版本化文件里，
  * 与 {@code scenarios/} 下的场景文件同一套思路。
  *
@@ -30,8 +30,8 @@ import java.util.Set;
  * <pre>{@code
  * <Modules totalQps="20000" safety="25" window="512" permits="1,4,16,64,0">
  *   <!-- name=模块名（必须与模块入口登记的一致）；qps=目标到达率（消息/秒） -->
- *   <Module name="sworn_user" qps="12000" adapterClass="com....MyActorLoad"/>
- *   <Module name="sworn_team" qps="6000"  adapterClass="com....MyActorLoad"/>
+ *   <Module name="example_user" qps="12000" adapterClass="com....MyActorLoad"/>
+ *   <Module name="example_team" qps="6000"  adapterClass="com....MyActorLoad"/>
  *   <!-- 不写 adapterClass/adapterSource = 用内置模拟负载（演练/自检用） -->
  *   <Module name="windowbench" qps="2000"/>
  * </Modules>

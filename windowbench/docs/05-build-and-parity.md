@@ -1,7 +1,7 @@
 # windowbench 文档：构建、JPMS 与原版差异
 
-> 本文件是 `../copilot-instructions.md` 的拆分（2026-10-17），正文与原文逐字一致，只加了这一行说明。
-> 章节号（§二·四、§十一·二·三 …）保持不变，便于原文里的交叉引用继续有效。
+> 本文件是 `../copilot-instructions.md` 的拆分（2026-10-17），后续按现行代码修订（2026-12-29 更新用例口径）。
+> 章节号（§二·四、§十一·二·三 …）保持不变，便于其它文档里的交叉引用继续有效。
 
 ## 七、命令行跑的是构建产物，不是源码
 
@@ -22,9 +22,10 @@
 
 ### 用例需要外部工程生成的 proto 产物；纯 `game-platform/` 检出时它们显式跳过（2026-11-23）
 
-`windowbench` 的 9 个用例类（`client/PbCodecTest`、`EngineWireCompatibilityTest`、
-`EngineWebSocketRoundTripTest`、`WebSocketTransportTest`、`fleet/BackdoorScriptTest`、
-`fleet/cmd/{CommandScenarioTest,CrossPlayerScenarioTest}`、`fleet/PlayerFleet{Test,LoginStormTest}`）
+`windowbench` 的 8 个用例类（`client/PbCodecTest`、`EngineWireCompatibilityTest`、
+`EngineWebSocketRoundTripTest`、`WebSocketTransportTest`、
+`fleet/PlayerFleet{Test,LoginStormTest}`、
+`fleet/cmd/{CommandScenarioTest,CrossPlayerScenarioTest}`）
 要读 `target/generated-sources/proto_desc_set` —— 它由**外部业务服工程**的 `generate-sources`
 产出，**不在任何 jar 里**。
 
@@ -34,13 +35,15 @@
   **skipped**（报告里看得见），有产物的开发环境里照常执行；要用完整验证时
   `-Dwindowbench.proto.descSet=<目录>` 指过去。
 
-判据：正常树 `mvn -o -pl windowbench test` 仍是 344 个用例 / 1 skipped；只有 `game-platform/`
-的检出里这 9 个类 skipped、其余全绿（T07「无 server 可构建」，见
-`platform-results/2026-11-23_t07-no-server/`）。
+判据（2026-12-29 实测，当前树无外部 proto 产物）：`mvn -pl windowbench clean test` 总 BUILD SUCCESS；
+默认 execution **320 个用例 / 0 失败 / 9 skipped**（8 个契约类在 `@BeforeClass` 被整类跳过各记 1 条，
+另 `AssemblyDescriptorTest` 中 1 条检查外部生成目录的用例被跳过），
+`codec-mechanics` execution **10 / 0 / 0 / 0**。有外部 proto 产物时这 8 个契约类执行，用例数相应增加；
+需要完整验证时用 `-Dwindowbench.proto.descSet=<目录>` 指过去。
 
 #### 补丁（2026-11-30）：机制覆盖不再依赖外部产物，由自建夹具保证
 
-上面那条留下了一个**真实的覆盖漏洞**：纯 `game-platform/` 检出时这 9 个类全 skipped，
+上面那条留下了一个**真实的覆盖漏洞**：纯 `game-platform/` 检出时这 8 个类全 skipped，
 于是 `PbCodec` 的编码/解码/缓冲复用/失败快速**零覆盖** —— 改坏了也没人发现
 （T07 的判据是「无外部产物时可构建」，但「可构建 + 零覆盖」不叫交付）。
 
@@ -49,7 +52,7 @@
 | 类别 | 用例 | 依赖 | 何时执行 |
 |---|---|---|---|
 | **机制** | `client/PbCodecMechanicsTest`（10 条） | 自建夹具 `client/CodecMechanicsProtocol` | **永远执行** |
-| **契约** | 上表那 9 个类 | 外部业务服的 `proto_desc_set` | 有产物时执行，否则 skipped |
+| **契约** | 上表那 8 个类 | 外部业务服的 `proto_desc_set` | 有产物时执行，否则 skipped |
 
 - 夹具用 `DescriptorProtos` **在代码里现造** `.ds` 与 `proto_mapping.xml`
   （不是提交二进制文件：二进制进仓库就没人敢改，diff 也不可读）；
@@ -67,7 +70,8 @@
   `encodesDeterministically` / `encodesEmptyMessageToZeroBytes` /
   `reusedBufferDoesNotLeakPreviousMessage` 三条变红；恢复后 10/10 全绿。
 
-判据：`mvn -pl windowbench test` → 默认执行 **344/0/0/1**，`codec-mechanics` **10/0/0/0**。
+判据：`mvn -pl windowbench clean test` → 默认 execution **320/0/0/9**（其中 9 skipped 为上表 8 个契约类
+的整类跳过 + 1 条依赖外部 proto 目录的 assembly 检查），`codec-mechanics` **10/0/0/0**。
 
 ### 手工跑 `target\*.txt`（argfile）时，CWD 必须与 argfile 的写法匹配
 
@@ -121,7 +125,7 @@
 
 **证据**：修复前 `intervalMillis=60000`（属性被静默忽略）；修复后
 `intervalMillis=2000`，并因此拿到端到端峰值数据
-`module=sworn_user, permit=512, inFlight=3, peak=200`。
+`actorType=example_user, lane=NORMAL, cap=512, inFlight=3, peak=200`。
 
 ---
 

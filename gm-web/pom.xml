@@ -8,12 +8,13 @@
   这样前端可以单独换版本、单独放到静态托管 / nginx，而不必重新发布后端进程；
   后端也不再需要把 Vue 产物打进 jar，`gm` 的部署件只剩接口与健康探针。
 
-  ## 为什么 dist 是提交进仓库的
+  ## 构建产物不进仓库
 
-  部署机不装 node，Maven 构建也不依赖 node —— 与拆分前的取舍一致。
-  代价是「改了 frontend/src 忘了 npm run build」会静默发生，所以有
-  `GmWebBundleTest`：按内容哈希比对 frontend 源码与 dist/build-info.json，不一致就红。
-  判据：`mvn -pl gm-web install` 里能看到该用例执行。
+  dist 以前是提交进仓库的（部署机不装 node），2026-12-29 改为构建期生成：
+  frontend-maven-plugin 在 generate-resources 阶段下载 node/npm、`npm install`（prefer-offline）、`npm run build`，
+  产物写到 `target/dist/`，再由 resources 复制进 jar 根。因此 **构建机需要 node（插件自动下载）
+  与 npm 依赖**；部署机仍然不需要 node（拿到的只是 jar / 静态文件）。
+  `GmWebBundleTest` 从 `target/classes` 校验「产物真的进了 jar 根、且与生成目录一致」。
 
   ## 产物形态
 
@@ -44,14 +45,14 @@
     <name>gm-web</name>
     <description>
         GM 管理端前端：独立部署的静态站点（Vue 3 + Element Plus）。
-        构建产物 dist/ 提交进仓库，Maven 只打包与校验，不调用 node。
+        构建产物由 Maven 构建期生成到 target/dist，再打包进 jar（不进仓库）。
     </description>
 
     <build>
         <resources>
-            <!-- 静态站点根 = dist/。没有 src/main/resources：本模块不带服务端资源。 -->
+            <!-- 静态站点根 = 构建期生成的 target/dist。没有 src/main/resources：本模块不带服务端资源。 -->
             <resource>
-                <directory>dist</directory>
+                <directory>${project.build.directory}/dist</directory>
             </resource>
         </resources>
         <plugins>
@@ -59,6 +60,79 @@
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
+            </plugin>
+
+            <!-- 增量构建时先清空 target/classes（只清这个目录，保留 target/dist 与 target/node）：
+                 前端产物带内容哈希、resources 只复制不删除，不清会让旧 hash 文件残留进 jar。
+                 必须排在 frontend 构建与 resources 之前（同阶段按声明顺序执行）。 -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-clean-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>clear-output-before-resources</id>
+                        <phase>generate-resources</phase>
+                        <goals>
+                            <goal>clean</goal>
+                        </goals>
+                        <configuration>
+                            <excludeDefaultDirectories>true</excludeDefaultDirectories>
+                            <filesets>
+                                <fileset>
+                                    <directory>${project.build.outputDirectory}</directory>
+                                </fileset>
+                            </filesets>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+
+            <!-- 前端构建接入 Maven：generate-resources 阶段装 node/npm → npm install → npm run build。
+                 产物（target/dist）随后由上面的 resources 复制进 target/classes（jar 根）。
+                 步骤必须按顺序执行，全部绑定到 resources 之前的 generate-resources。 -->
+            <plugin>
+                <groupId>com.github.eirslett</groupId>
+                <artifactId>frontend-maven-plugin</artifactId>
+                <configuration>
+                    <workingDirectory>frontend</workingDirectory>
+                    <installDirectory>${project.build.directory}</installDirectory>
+                </configuration>
+                <executions>
+                    <execution>
+                        <id>install-node-and-npm</id>
+                        <phase>generate-resources</phase>
+                        <goals>
+                            <goal>install-node-and-npm</goal>
+                        </goals>
+                        <configuration>
+                            <nodeVersion>v24.12.0</nodeVersion>
+                            <npmVersion>11.6.2</npmVersion>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>npm-install</id>
+                        <phase>generate-resources</phase>
+                        <goals>
+                            <goal>npm</goal>
+                        </goals>
+                        <configuration>
+                            <!-- 不用 npm ci：它每次都会清空 node_modules 重新下载（实测 30s/次）。
+                                 npm install 在 node_modules 已与 lock 一致时约 1s；prefer-offline
+                                 优先用本机 npm 缓存，仅缺失时才访问网络。 -->
+                            <arguments>install --prefer-offline --no-audit --no-fund</arguments>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>npm-build</id>
+                        <phase>generate-resources</phase>
+                        <goals>
+                            <goal>npm</goal>
+                        </goals>
+                        <configuration>
+                            <arguments>run build</arguments>
+                        </configuration>
+                    </execution>
+                </executions>
             </plugin>
 
             <!-- 本 jar 内含 Vue / Element Plus 的打包 JS（assets/），两者都是 MIT。

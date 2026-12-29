@@ -196,7 +196,7 @@ mvn -B -o -pl engine-api,engine install -DskipTests
 mvn -B -o -pl engine-api,engine,windowbench test
 ```
 
-有 EC2/Epoll 差异时按 `windowbench/docs/06-kcp-timer-ab.md` 的 `--transport-impl=nio|epoll` 固定实现，避免对照被环境噪声污染。
+有 EC2/Epoll 差异时按 `archive/module-docs/windowbench/06-kcp-timer-ab.md` 的 `--transport-impl=nio|epoll` 固定实现，避免对照被环境噪声污染。
 
 自有引擎压测基线入口（`windowbench/docs/04-own-engine-baseline.md` §十一）：
 

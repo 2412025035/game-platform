@@ -157,20 +157,9 @@ public final class Options {
 
     /**
      * lane 名解析（大小写不敏感），非法值给出可读错误。
-     * <p>
-     * 旧名 {@code GLOBAL} / {@code SWORN} 映射为 {@code NORMAL} / {@code CRITICAL}：
-     * 压测脚本与历史结果里仍可能出现这两个词，映射是<b>命令行兼容</b>，不是 API 兼容层。
      */
     public static com.zyd.game.actor.ActorLane profileOf(String raw) {
         String value = (raw == null ? "NORMAL" : raw).trim().toUpperCase(Locale.ROOT);
-        switch (value) {
-            case "GLOBAL":
-                return com.zyd.game.actor.ActorLane.NORMAL;
-            case "SWORN":
-                return com.zyd.game.actor.ActorLane.CRITICAL;
-            default:
-                break;
-        }
         try {
             return com.zyd.game.actor.ActorLane.valueOf(value);
         } catch (IllegalArgumentException e) {

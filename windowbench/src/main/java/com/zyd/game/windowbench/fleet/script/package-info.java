@@ -1,19 +1,20 @@
 /**
- * 内置玩家脚本：{@code idle} / {@code sworn-info} / {@code sworn-read} / {@code sworn-ready} /
- * {@code sworn-write}，由 {@link com.zyd.game.windowbench.fleet.script.BuiltinScripts} 统一注册。
+ * 内置玩家脚本与注册入口 {@link com.zyd.game.windowbench.fleet.script.BuiltinScripts}。
  *
  * <h2>定位</h2>
  * <p>
- * 脚本是 {@code fleet.PlayerScript} 的实现，按名字被配置引用（{@code <script name="sworn-read"/>}）。
- * 本包只放「开箱就能跑」的脚本；一次性实验脚本不该进来 —— 它们该写成用例，
+ * 目前内置脚本只有 {@code idle}（只登录不操作，量长连接与在线状态维持成本）。
+ * 具体业务脚本由使用方实现 {@code fleet.PlayerScript} 并通过 {@code fleet.Scripts#register}
+ * 注册，或在 XML 编排中用通用原语描述。
+ * <p>
+ * 脚本是 {@code fleet.PlayerScript} 的实现，按名字被配置引用。本包只放「开箱就能跑」
+ * 且不绑定具体业务协议的脚本；一次性实验脚本不该进来 —— 它们该写成用例，
  * 或者用命令树 XML 表达，否则每个实验都会在模块里留一份要长期维护的实现。
  *
- * <h2>边界：为什么脚本这么薄</h2>
+ * <h2>边界</h2>
  * <p>
- * 每个脚本都只是「用 {@code fleet.cmd} 拼一棵命令树 + 调 {@code fleet.sworn} 的协议常量」。
- * 这么薄的收益是可替换：换业务场景时改 XML 或换脚本名，不动编排层。
- * 代价是脚本不能做复杂计算 —— 需要计算的场景请用适配器（{@code load} 那条路），
- * 那里是类型安全的 Java 代码。
+ * 脚本只依赖通用命令层与玩家会话接口，不引用任何具体业务协议常量。
+ * 需要计算或强类型逻辑的业务场景请用适配器（{@code load} 那条路）。
  *
  * <h2>并发约定</h2>
  * <p>

@@ -177,8 +177,8 @@
         <!-- windowbench：自有压测工具，不依赖上游工程（见其 pom 注释） -->
         <module>windowbench</module>
         <!-- gm-web：GM 管理端前端（独立部署的静态站点，Vue + Element Plus）。
-             构建产物 dist/ 提交在仓库里，本模块只做打包与「源码 ↔ 产物」一致性守卫，
-             **不调用 node**；与 gm 是同一套界面拆出来的两个部署件（见 gm-web/pom.xml）。 -->
+             构建产物由 frontend-maven-plugin 在 generate-resources 生成到 target/dist（不进仓库），
+             再打包进 jar；与 gm 是同一套界面拆出来的两个部署件（见 gm-web/pom.xml）。 -->
         <module>gm-web</module>
         <!-- gm：GM 管理端后端（独立进程，**纯 API**；页面由 gm-web 单独托管）。
              它**不继承本父 pom**，而是以 Spring Boot 4.2 为父
@@ -207,6 +207,12 @@
           "actor 作为共享底层包"留出最大的消费者面。
         -->
         <maven.compiler.release>25</maven.compiler.release>
+        <!-- Surefire 默认降噪：控制台只留 Results 汇总与失败信息，测试 stdout 落
+             target/surefire-reports/*-output.txt。命令行 -Dsurefire.printSummary=true
+             / -Dmaven.test.redirectTestOutputToFile=false / -DtrimStackTrace=false 可覆盖。 -->
+        <surefire.printSummary>false</surefire.printSummary>
+        <maven.test.redirectTestOutputToFile>true</maven.test.redirectTestOutputToFile>
+        <trimStackTrace>true</trimStackTrace>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
 
         <!--
@@ -737,7 +743,7 @@
               `Descriptors`（描述符来自 `.ds` 文件），用到的 API 在 3.x/4.x 都稳定。
               4.x 对「运行库 ≥ 生成代码」的方向同样成立；现有 `.ds` 由 protoc 3.21 产出，
               被 4.36.2 解析没有问题（`protobuf-support` 32 条字节级用例 + engine CmdPb 用例守住）。
-              真要重新生成描述符时 protoc 仍可用 3.21（见 `mainserver/docs/proto-codegen.md`）。
+              真要重新生成描述符时 protoc 仍可用 3.21（见 `archive/module-docs/mainserver/proto-codegen.md`）。
             -->
             <dependency>
                 <groupId>com.google.protobuf</groupId>
@@ -978,6 +984,26 @@
                     <version>3.5.0</version>
                 </plugin>
 
+                <!--
+                  前端构建（gm-web / tools/config-export）：把 npm install（prefer-offline）+ npm run build 纳入
+                  Maven 生命周期（generate-resources 阶段），产物直接生成到各模块的 target/，
+                  不再提交进仓库。版本钉住；下载的 node/npm 与产物都在 target/ 下，mvn clean 一起清掉。
+                -->
+                <plugin>
+                    <groupId>com.github.eirslett</groupId>
+                    <artifactId>frontend-maven-plugin</artifactId>
+                    <version>1.15.4</version>
+                </plugin>
+
+                <!-- 前端模块在 generate-resources 阶段清空 target/classes（保留 target 下别的产物，
+                     如 node 与前端生成目录）：前端产物带内容哈希、resources 只复制不删除，
+                     不清会让上一版文件残留在 jar 里。 -->
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-clean-plugin</artifactId>
+                    <version>3.5.0</version>
+                </plugin>
+
                 <plugin>
                     <groupId>org.apache.maven.plugins</groupId>
                     <artifactId>maven-source-plugin</artifactId>
@@ -1096,6 +1122,12 @@
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
                 <configuration>
+                    <!-- 显式写出三项以继承根 <properties> 的降噪默认值；
+                         命令行 -D 覆盖同理生效。实际运行推荐 scripts/run-mvn-quiet.mjs：
+                         全量日志落盘、只回显摘要并守基线。 -->
+                    <printSummary>${surefire.printSummary}</printSummary>
+                    <redirectTestOutputToFile>${maven.test.redirectTestOutputToFile}</redirectTestOutputToFile>
+                    <trimStackTrace>${trimStackTrace}</trimStackTrace>
                     <!-- 默认让所有 DB 测试连接本机真实数据库（仓库内本机开发配置，不含新凭据）。
                          显式 -D 仍可覆盖；真库不可用/配置缺失时相关测试会失败，不再静默跳过。 -->
                     <systemPropertyVariables>

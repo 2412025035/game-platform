@@ -69,10 +69,10 @@ Third-party attribution notices
 
 2. Vue and Element Plus (bundled frontend)
 
-   game-platform/config-export/frontend/  ->  game-platform/config-export/src/main/resources/studio/
-   game-platform/gm/frontend/             ->  game-platform/gm/src/main/resources/static/
+   game-platform/config-export/frontend/  ->  game-platform/config-export/target/generated-resources/studio/
+   game-platform/gm-web/frontend/         ->  game-platform/gm-web/target/dist/
 
-   This product includes a build of Vue 3.5.13 and Element Plus 2.8.8.
+   This product includes a build of Vue 3.5.48 and Element Plus 2.14.10.
 
    Vue: Copyright (c) 2018-present, Yuxi (Evan) You and Vue contributors
    Element Plus: Copyright (c) 2020-present Element Plus

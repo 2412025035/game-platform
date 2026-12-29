@@ -23,7 +23,7 @@ import com.zyd.game.gameserver.config.AppConfig;
  * <p><b>为什么是独立进程而不是测试样例</b>：基础设施里有一批静态单例（{@code ResourceRoot}、
  * {@code ConfigInitialManager}、{@code ZoneManager}、{@code UserManager}），在外部引擎下已经初始化过；
  * 同一个 JVM 里再起自有引擎，它们不会重新初始化，于是「起没起来」这件事根本测不出来。
- * 所以本类是一个 {@code main}，由外部单独起一个 JVM（见 {@code docs/engine-migration-step2.md} §5.1）。
+ * 所以本类是一个 {@code main}，由外部单独起一个 JVM（见 {@code archive/module-docs/mainserver/engine-migration-step2.md} §5.1）。
  *
  * <p><b>它做什么</b>：把一个临时目录准备成一份可用配置 —— 复制两个 XML（{@code msConfig.xml} /
  * {@code msWorkspaceConfig.xml}，A0 之后基础设施只通过 {@link AppConfig} 读它们）、写

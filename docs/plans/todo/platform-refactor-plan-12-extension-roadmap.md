@@ -75,7 +75,7 @@
 优先复用 `data-support` 的存储能力，实现持久化意图、接收结果、有限重试与结果查询；
 契约留在 `server-rpc`，状态变更留在目标角色的 Actor，第一片不先拆新模块。
 拟议基础设施记录放独立的 game-platform 库；实施时 DDL 进入 `game-platform\db`，
-清单和初始化同步到 `game-platform\docs\reference\database-schema.md`，本规划不预建表。
+清单和初始化同步到 `docs/reference/database-schema.md`，本规划不预建表。
 
 - 幂等键绑定调用身份、操作、目标和载荷摘要。同键同内容返回已有结果或处理中；
   同键不同内容拒绝。财产类操作还需业务流水唯一键，不能靠短期 RPC 去重记录防重复发放。
@@ -109,7 +109,7 @@
 
 ### 12.3 代码热更新：数据优先、无状态扩展其次，任意类替换只做可行性研究
 
-配置版本、广播和客户端握手已有链路，详见 `docs\plans\done\dependency-exit.md` §6.7；
+配置版本、广播和客户端握手已有链路，详见 `archive/plans/done/dependency-exit.md` §6.7；
 启动期派生配置与常量的边界见其 §6.6。下一步不重复造配置热更，而按三层推进：
 
 | 层次 | 实施路线 | 验收与停止条件 |
@@ -171,7 +171,7 @@ Actor 与 lane 边界、登录/注销、持久化/重试、扩展切换及资源
 Java 注释只用 Javadoc/HTML，不用 Markdown，也不以「含第一人称块数」作为验收。
 
 机械工具只负责报告可能的格式问题、失效链接和未登记的结构变化，不自动改写中文语义。
-总体状态仍以本任务书为入口，使用说明进 `README.md` / `docs\reference\user-guide.md`，
+总体状态仍以本任务书为入口，使用说明进 `README.md` / `docs/reference/user-guide.md`，
 模块不变量进模块规则；同一条事实只维护一处，其余引用。
 不得把运行环境暂态或没有前提的性能数字写成长期保证。
 

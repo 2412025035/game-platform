@@ -88,13 +88,13 @@ public class ActorParityWithVirtualTest {
 	/**
 	 * 源码树里的<b>文档</b>（{@code .md}）：两边都有但内容不同 → 理由。
 	 * <p>
-	 * 为什么文档也要守：`actor-key-rules.md` 是同一份"规则正文"的两份拷贝，
-	 * 它比代码更容易漂移（改代码时没人会顺手改文档）。而它又是"改代码前必读"的那份东西 ——
-	 * 漂移的后果是有人照着过期的规则改代码。
+	 * 为什么文档也要守：`actor-key-rules.md` 的正文只在 {@code actor-virtual} 维护，
+	 * 池版只保留差异说明并指回正文；池版差异与"只在 virtual 的文档"清单一旦漏登记，
+	 * 读代码的人就会照着过期或缺页的规则改代码。
 	 */
 	private static final Map<String, String> DOC_DIFFERENCES;
 
-	/** 只在 {@code actor-virtual} 存在的文档 → 理由（对端刻意不复制）。 */
+	/** 只在 {@code actor-virtual} 存在的源码树文档 → 理由（当前为空：历史设计文档已归档）。 */
 	private static final Map<String, String> DOC_ONLY_IN_VIRTUAL;
 
 	static {
@@ -154,15 +154,12 @@ public class ActorParityWithVirtualTest {
 
 		Map<String, String> docs = new LinkedHashMap<String, String>();
 		docs.put("actor-key-rules.md",
-				"线程池版必须在正文之前先讲清三条本包独有规则（窗口被池大小封顶 / CallerRunsPolicy / 控制面 2 线程），"
-						+ "并且把'工具脚本'与'容量测试工程'两行改成'本包未提供'（actor-window-tune.ps1 与 ActorWindowBench "
-						+ "的口径建立在'窗口不占平台线程'上，不适用于本包）。其余正文应当保持一致。");
+				"池版只保留线程池差异说明（三条本包独有规则、sharedWorkerPoolSize 封顶、观测属性等）并指向 "
+						+ "actor-virtual 的规则正文；完整规则正文只在 actor-virtual 维护，本页不复制。");
 		DOC_DIFFERENCES = Collections.unmodifiableMap(docs);
 
 		Map<String, String> onlyVirtual = new LinkedHashMap<String, String>();
-		onlyVirtual.put("actor-stateful-design.md",
-				"198KB 的设计正文，只保留在 actor-virtual：它是虚拟线程版的实测记录（窗口 1032、carrier 池等），"
-						+ "线程池版刻意不复制（避免两份 198KB 的文档各自漂移），而是在 actor-key-rules.md 里指过来。");
+		// actor-stateful-design.md 已归档到 archive/module-docs/actor-virtual/，不再出现在源码树
 		DOC_ONLY_IN_VIRTUAL = Collections.unmodifiableMap(onlyVirtual);
 	}
 

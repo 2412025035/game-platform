@@ -29,6 +29,7 @@ import com.zyd.game.misc.room.runtime.RoomManager;
 import com.zyd.game.gameserver.user.User;
 import com.zyd.game.misc.room.core.Room;
 import com.zyd.game.misc.room.core.RoomPhase;
+import com.zyd.game.misc.room.plugin.GamePlugin;
 import com.zyd.game.misc.room.plugin.GamePlugins;
 import com.zyd.game.misc.room.core.SettlementFact;
 import com.zyd.game.misc.room.core.TimerScheduler;
@@ -331,6 +332,40 @@ public class DoudizhuRoomIntegrationTest {
         // 座位号在房间侧就映射成了玩家 id：游戏服不需要认识座位表。
         assertEquals("参与者必须是真实玩家 id", 3,
                 fact.participants().stream().map(SettlementFact.Participant::userId).distinct().count());
+    }
+
+    /**
+     * 插件主动推给玩家的每个 {@code 3_*} 命令字都必须在 {@link GamePlugin#pushCommands()} 里声明。
+     *
+     * <p>跨服房间经通道 C 推这些帧时，入站操作名是 {@code room.game:<cmd>}；漏声明就让整条
+     * 推送静默丢失（互调层只有一条 UNSUPPORTED），本地对局却完全正常 —— 只有这里盯得住。
+     */
+    @Test
+    public void allPluginPushedCommandsAreDeclaredForCrossServerForwarding() {
+        Room room = startThreePlayerRoom();
+        bidThree();
+        // 触发 3_200（单播错误）与 3_3（提示推送）。
+        int seat = turnSeat();
+        long notTurn = PLAYERS.get((seat + 1) % 3);
+        ddzListeners.handleBid("3_0", bidRequest(roomId, 1), sessions.get(notTurn));
+        ddzListeners.handleHint("3_3", request("roomId", roomId), sessions.get(turnUser()));
+        ManualTimers timers = timersByRoom.get(roomId);
+        int guard = 0;
+        while (room.phase() == RoomPhase.PLAYING) {
+            assertTrue("对局未终止（可能轮次卡死）", guard++ < 400);
+            timers.fireLatest();
+        }
+
+        // 推送发给玩家（User），回执发给会话（Session）：只取前者才算插件主动推送。
+        Set<String> pushed = new HashSet<>();
+        for (Frame frame : server.frames) {
+            if (frame.cmd().startsWith("3_") && frame.targets().get(0) instanceof User) {
+                pushed.add(frame.cmd());
+            }
+        }
+        assertEquals("本用例应覆盖到全部推送命令字", Set.of("3_3", "3_100", "3_101", "3_102", "3_200"), pushed);
+        assertTrue("插件推送的命令字必须在 pushCommands 声明：" + pushed,
+                new DoudizhuPlugin().pushCommands().containsAll(pushed));
     }
 
     /** 提示：轮到出牌时回一手（可能为空）合法牌，且不推进轮次。 */

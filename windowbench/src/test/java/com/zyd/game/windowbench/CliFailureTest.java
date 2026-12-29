@@ -57,7 +57,7 @@ public class CliFailureTest {
 
     @Test
     public void unknownOptionValueShouldSuggestCheckingParameters() {
-        IllegalArgumentException failure = new IllegalArgumentException("未知档位: NOPE（可用 GLOBAL / SWORN）");
+        IllegalArgumentException failure = new IllegalArgumentException("未知档位: NOPE（可用 CRITICAL / NORMAL / BEST_EFFORT）");
         failure.setStackTrace(new StackTraceElement[]{
                 new StackTraceElement("com.zyd.game.windowbench.Options", "profileOf", "Options.java", 129),
         });

@@ -29,8 +29,8 @@ public class ModuleTargetsTest {
     @Test
     public void parsesTargetsWithPerModuleAndGlobalDefaults() {
         ModuleTargets targets = parse("""
-                <Module name="sworn_user" qps="12000" adapterClass="com.x.UserLoad"/>
-                <Module name="sworn_team" weight="0.25" permits="1,8,0"/>
+                <Module name="example_user" qps="12000" adapterClass="com.x.UserLoad"/>
+                <Module name="example_team" weight="0.25" permits="1,8,0"/>
                 <Module name="windowbench" qps="500"/>
                 """);
 
@@ -39,7 +39,7 @@ public class ModuleTargetsTest {
         assertEquals(3, targets.targets().size());
 
         ModuleTargets.Target user = targets.targets().get(0);
-        assertEquals("sworn_user", user.name());
+        assertEquals("example_user", user.name());
         assertEquals("显式 qps 优先", 12_000, user.targetQps());
         assertEquals("com.x.UserLoad", user.adapterClass());
         assertEquals("继承 <Modules window>", 512, user.window());

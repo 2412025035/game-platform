@@ -15,6 +15,7 @@ import com.zyd.game.gameserver.user.User;
 import com.zyd.game.misc.room.core.RoomMetrics;
 import com.zyd.game.misc.room.core.RoomType;
 import com.zyd.game.misc.room.core.TimerScheduler;
+import com.zyd.game.misc.room.plugin.GamePlugin;
 import com.zyd.game.misc.room.plugin.GamePlugins;
 import com.zyd.game.misc.room.runtime.LinksFactory;
 import com.zyd.game.misc.room.runtime.RoomManager;
@@ -87,12 +88,14 @@ public final class RoomExtension extends Extension {
         }
         manager.registerRoomType(debugRoomType());
         manager.registerGameHandler(new CountingGameHandler());
-        GamePlugins.registerAll(manager);
+        List<GamePlugin> plugins = GamePlugins.load();
+        GamePlugins.register(manager, plugins);
         RoomRuntime.install(manager);
 
         // 跨服房间的下行投影（通道 C）转会话推送：必须在 peer 服务启动前登记。
+        // 插件自己的推送命令字（3_*）也要一起登记成 room.game:<cmd>，否则对端推来会被当成未注册操作。
         PeerRoomPushOperation.register(() -> (cmd, message, target) ->
-                serverContext.sendCmdPbResponse(cmd, message, List.of(target)));
+                serverContext.sendCmdPbResponse(cmd, message, List.of(target)), plugins);
         listeners = new RoomCommandListeners(serverContext);
         engine.getExtensionManager().addListeners(listeners);
         EngineLogger.defaultLog.info("<RoomExtension> 通用房间运行时已安装（调试房型 {}）",

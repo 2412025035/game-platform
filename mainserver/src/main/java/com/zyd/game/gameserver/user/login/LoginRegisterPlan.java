@@ -19,7 +19,7 @@ import com.zyd.game.gameserver.constant.ResultConst;
  *
  * <h2>它不是什么</h2>
  * 它<b>不是</b>「userjob 的替代品」：userjob 那套还管跨进程投递、假用户、本地消费，
- * 那些能力不在本接口范围内（归宿见 {@code docs/external-dependencies.md} §2.4.1 的 B 类与 RPC04）。
+ * 那些能力不在本接口范围内（归宿见 {@code archive/module-docs/mainserver/external-dependencies.md} §2.4.1 的 B 类与 RPC04）。
  * 本接口只覆盖「本进程内、按会话串行地完成一次登录注册」。
  *
  * <h2>并发</h2>

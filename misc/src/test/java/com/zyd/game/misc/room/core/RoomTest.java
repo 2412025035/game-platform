@@ -106,6 +106,17 @@ public class RoomTest {
     }
 
     @Test
+    public void rejoinOfOnlineSeatStillPublishesFullState() {
+        // 跨服房间感知不到会话断开，座位可能一直是在座状态：进房也必须回放 2_100 全量状态。
+        Room room = playingRoom();
+        links.events.clear();
+
+        assertEquals(JoinResult.REJOINED, room.join(100L));
+
+        assertEquals(List.of("state:" + RoomPhase.PLAYING + ":" + room.stateVersion()), links.events);
+    }
+
+    @Test
     public void cannotJoinWhilePlaying() {
         Room room = playingRoom();
         assertEquals(JoinResult.GAME_IN_PROGRESS, room.join(103L));

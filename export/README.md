@@ -123,15 +123,17 @@ java -cp "<config-export 的 classpath>" com.zyd.game.config.export.ConfigStudio
   「Excel 是唯一真相」仍然成立 —— 产物是它的确定性输出，重导一次 sha256 不变；
 - 一个 xlsx 一个导出单元；可以一次勾选多个工作簿，清单会合成**一份**。
 
-**改界面时**（只有前端源码在 `frontend/`，产物已提交，`mvn install` 不需要 node）：
+**改界面时**（前端源码在 `frontend/`；产物由 Maven 构建期生成，不进仓库）：
 
 ```powershell
 cd game-platform\tools\config-export\frontend
-npm install      # 首次
-npm run build    # 产物写到 ../src/main/resources/studio/，一起提交
-```
+npm install      # 首次（本地开发/IDE 用）
+npm run dev      # 本地开发
 
-改了 `frontend/src` 忘了 `npm run build`，`StudioBundleTest` 会红（按内容哈希比对）。
+# 正式产物：直接跑 Maven 构建（generate-resources 阶段自动执行 npm install + npm run build）
+cd game-platform
+mvn -pl tools/config-export clean install
+```
 
 **命令行（CI / 脚本）**
 

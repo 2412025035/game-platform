@@ -1,6 +1,6 @@
 # 外部依赖退出：当前进度与替换路径
 
-> **这份是当前状态的唯一出处**（2026-11-18 起）。`mainserver/docs/external-dependencies.md`
+> **这份是当前状态的唯一出处**（2026-11-18 起）。`archive/module-docs/mainserver/external-dependencies.md`
 > 是 2026-10-28 的盘点（含大量历史细节），进度以本文件为准。
 >
 > **状态（2026-12-26 收口归档）**：外部依赖已全部退出（`com.legacy.*` 14 → 0，2026-11-19），

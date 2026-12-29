@@ -9,6 +9,7 @@ import java.util.function.Supplier;
 
 import com.zyd.game.gameserver.compat.PbResponseSender;
 import com.zyd.game.misc.room.core.RoomCommands;
+import com.zyd.game.misc.room.plugin.GamePlugin;
 import com.zyd.game.protobuf.support.Message;
 import com.zyd.game.protobuf.support.ProtobufMessage;
 import com.zyd.game.rpc.peer.PeerCall;
@@ -53,21 +54,33 @@ public final class PeerRoomPushOperation {
     /**
      * 登记入站操作。<b>必须在 {@code PeerService} 启动之前调</b>。
      *
-     * @param sender 回包出口（按调用时解析：组合根可能晚于本登记安装）
+     * @param sender  回包出口（按调用时解析：组合根可能晚于本登记安装）
+     * @param plugins 已装配的玩法插件：按其 {@link GamePlugin#pushCommands()} 登记
+     *                {@code room.game:<cmd>} 入站操作
      */
-    public static void register(Supplier<PbResponseSender> sender) {
+    public static void register(Supplier<PbResponseSender> sender, Iterable<GamePlugin> plugins) {
         Objects.requireNonNull(sender, "sender");
-        for (Map.Entry<String, PeerCallHandler> entry : bind(sender).entrySet()) {
+        for (Map.Entry<String, PeerCallHandler> entry : bind(sender, plugins).entrySet()) {
             PeerOperations.register(entry.getKey(), entry.getValue());
         }
     }
 
     /** 绑定出处理器表（包内可见：用例要能测而不碰进程级登记表）。 */
-    static Map<String, PeerCallHandler> bind(Supplier<PbResponseSender> sender) {
+    static Map<String, PeerCallHandler> bind(Supplier<PbResponseSender> sender, Iterable<GamePlugin> plugins) {
         Map<String, PeerCallHandler> handlers = new LinkedHashMap<>();
         for (String cmd : new String[] {RoomCommands.STATE, RoomCommands.SETTLEMENT,
                 RoomCommands.DISMISSED, RoomCommands.ERROR}) {
             handlers.put(cmd, call -> push(call, cmd, sender.get()));
+        }
+        for (GamePlugin plugin : plugins) {
+            for (String cmd : plugin.pushCommands()) {
+                String operation = GAME_PREFIX + cmd;
+                PeerCallHandler previous = handlers.putIfAbsent(operation, call -> push(call, cmd, sender.get()));
+                if (previous != null) {
+                    throw new IllegalStateException("两个插件声明了同一个推送命令字：「" + cmd
+                            + "」（入站操作 " + operation + " 会有一个被覆盖）");
+                }
+            }
         }
         return Map.copyOf(handlers);
     }

@@ -4,7 +4,7 @@ rem   定位发行根 -> 拼 classpath -> 把参数原样转给入口类。
 rem 参数解析/默认值全在 Java 里（有用法说明、有单测），脚本里不重复一份。
 rem
 rem 用法：
-rem   windowbench.bat fleet --script=sworn-ready --players=10 --duration=20 --host=10.0.0.5 --port=9100 --zone=1
+rem   windowbench.bat fleet --script=idle --players=10 --duration=20 --host=10.0.0.5 --port=9100 --zone=1
 rem   windowbench.bat fleet --dry-run
 rem   windowbench.bat advise --targets=targets\example-modules.xml
 
@@ -14,7 +14,7 @@ cd /d "%ROOT%"
 
 if "%~1"=="" (
     echo 用法: %~nx0 ^<fleet^|single^|scenario^> [参数...]
-    echo 例：  %~nx0 fleet --script=sworn-ready --players=10 --duration=20 --host=10.0.0.5 --port=9100 --zone=1
+    echo 例：  %~nx0 fleet --script=idle --players=10 --duration=20 --host=10.0.0.5 --port=9100 --zone=1
     exit /b 2
 )
 

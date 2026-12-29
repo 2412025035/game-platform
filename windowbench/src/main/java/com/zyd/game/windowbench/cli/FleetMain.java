@@ -21,7 +21,6 @@ import com.zyd.game.windowbench.fleet.cmd.CommandRegistry;
 import com.zyd.game.windowbench.fleet.cmd.CommandScenario;
 import com.zyd.game.windowbench.fleet.cmd.PlayerScriptXml;
 import com.zyd.game.windowbench.fleet.script.BuiltinScripts;
-import com.zyd.game.windowbench.fleet.sworn.AccountQualifier;
 
 import java.nio.file.Path;
 import java.time.Duration;
@@ -55,7 +54,7 @@ import java.util.Map;
  * --config=&lt;file&gt;      配置文件（默认 classpath 上的 windowbench/fleet.xml）
  * --host= --port= --path=    覆盖目标地址
  * --players=&lt;n&gt;      虚拟玩家数
- * --script=&lt;name&gt;    玩家脚本（idle / sworn-info / sworn-read）
+ * --script=&lt;name&gt;    玩家脚本（内置 idle 或自定义注册脚本）
  * --scenario=&lt;file&gt;  用 XML 编排玩家行为（不写代码即可排列组合原语；见下）
  * --duration=&lt;sec&gt;   稳态时长
  * --iterations=&lt;n&gt;   每玩家轮数（&gt;0 时优先于时长）
@@ -66,9 +65,7 @@ import java.util.Map;
  * --accountPool=&lt;file&gt;  账号池文件（开了就固定号复用；不设 = 每轮新建账号名）
  * --accountCooldownMs=&lt;ms&gt;  池内账号归还后多久才可再次发放（默认 30000）
  * --provision=&lt;n&gt;  只把账号池补到 N 个号然后退出（不压测）
- * --qualify=&lt;n&gt;    只把账号池前 N 个号养成到"结义前提已生效"然后退出（不压测）
  * --think=&lt;ms&gt;       脚本轮之间的间隔
- * --burst=&lt;n&gt;       每轮末尾连续补发 n 条轻读（提请求密度；只压读模型，不进 Actor 模块）
  * --threads=&lt;n&gt;      平台线程数（0 = 虚拟线程）
  * --zone=&lt;id&gt;        服编号（写 {@code auto} 则查库自动解析，见下）
  * --account=&lt;prefix&gt;  账号前缀
@@ -103,13 +100,13 @@ import java.util.Map;
  * 工具按自己所在位置反推，不需要手工配 classpath。
  *
  * <h2>{@code --scenario}：不写代码就编排玩家行为</h2>
- * 内置脚本（{@code sworn-read} 等）覆盖的是"已经定型的几种负载"。想压一个新路径
+ * 内置脚本（{@code idle}）与已注册脚本覆盖的是"已经定型的负载"。想压一个新路径
  * （改一条命令的参数、换顺序、加一串轻读、多等一会儿）时，改代码 → 重新编译 → 重新跑
  * 这条链太慢，而且每改一次都多一份"和上一版怎么比"的麻烦。
  * <p>
  * {@code --scenario=<file.xml>} 用 XML 把<b>原语</b>排起来，不需要改任何 Java：
  * <pre>
- *   --scenario=src/main/resources/windowbench/scenarios/sworn-read.xml
+ *   --scenario=my-player-script.xml
  * </pre>
  * 可用原语与属性用 {@code --list-commands} 看（那份清单来自注册表本身，不会与实现漂移）。
  * 加载期就会校验：不认识的元素名、写错的属性名、缺 {@code <steady>} 段，都会在
@@ -206,15 +203,6 @@ public final class FleetMain {
 
         // 自动解析 host/port/zoneId。必须在打印计划之前做，否则计划里会带上 "auto"。
         Resolution resolution = resolveTarget(config, options);
-
-        // --qualify：只把账号养成到"结义前提已生效"，不压测。
-        // 必须放在 resolveTarget <b>之后</b>：它要真的连上服务端，而 host/port/zoneId 默认是
-        // "auto" —— 放在解析之前会拿着 "auto"/0 去连，现象是连接失败或登录被拒，
-        // 而看起来像"账号养成工具本身坏了"。
-        if (options.containsKey("qualify")) {
-            qualifyAccounts(config, Options.intOf(options, "qualify", 0));
-            return;
-        }
 
         // 扫描档位也必须在打印计划之前解析：给了 --sweep 时，"这一轮压多少玩家"的答案
         // 是档位列表，而不是配置默认值（见 describePlan 的说明）。
@@ -584,7 +572,7 @@ public final class FleetMain {
             out.append("下一步：\n");
             if (run.setupDegraded()) {
                 out.append("  1) 先解决前提问题：把上面失败原因里的 cmd 与返回码查清")
-                        .append("（例如 176012 = 结义模块未开放），或换一个在本服已开放的脚本；\n")
+                        .append("（例如某个业务开关未开放或前置条件未满足），或换一个在本服已开放的脚本；\n")
                         .append("  2) 确认账号可用（账号被占会被当成\"已在线\"而拒绝登录）；\n")
                         .append("  3) 前提对齐后原样重跑这一档 —— 在此之前这一轮的\"承载量\"没有意义。\n");
             } else {
@@ -606,7 +594,7 @@ public final class FleetMain {
      * 完全同一条路径 —— 于是"这一轮压的是什么"在计划、报告、留底里都自动一致，
      * 不需要在四个地方各加一次"如果是场景就…"。
      * <p>
-     * 重名会直接报错（{@link Scripts#register}）：编排若取名 {@code sworn-read}，
+     * 重名会直接报错（{@link Scripts#register}）：编排若取名 {@code idle}，
      * 静默覆盖会让人以为自己在压内置脚本，实际压的是 XML —— 而报告上看不出来。
      * <p>
      * 加载失败（文件不存在、原语名拼错、属性写错）在这里就抛出去：
@@ -661,9 +649,6 @@ public final class FleetMain {
         }
         if (options.containsKey("think")) {
             config.withThinkTimeMs(Options.longOf(options, "think", config.thinkTimeMs()));
-        }
-        if (options.containsKey("burst")) {
-            config.withBurstPerRound(Options.intOf(options, "burst", config.burstPerRound()));
         }
         if (options.containsKey("threads")) {
             config.withThreads(Options.intOf(options, "threads", config.threads()));
@@ -722,54 +707,6 @@ public final class FleetMain {
     }
 
     /**
-     * {@code --qualify=&lt;n&gt;}：把账号池里<b>前 n 个</b>号一次性养成到"结义前提已生效"，然后退出（不压测）。
-     * <p>
-     * 为什么要单列成一条命令（而不是让压测脚本自己等）：后门养成的效果在服务端有可见延迟，
-     * 在压测窗口里等就是在浪费窗口，而且并发一高就会有人等不到（实测 30 人时 2~4 个、
-     * 60 人时 13~21 个在 {@code 80_2} 上收到 {@code 176012}），整档被判成前提类退化。
-     * 把它挪到压测之前，压测就能用不走后门的 {@link Scripts#SWORN_READ} 跑干净。
-     * <p>
-     * 取的是<b>发放顺序</b>的前 n 个（{@link AccountPool#acquireOrder}），也就是下一轮压测
-     * 真正会拿到的那批 —— 按名取会养到一批压测根本不会用的号（实测踩过）。
-     * 这样"养成了哪些号"可复现，也能与 {@code --provision} 配合成
-     * "先补到 N 个号、再养成前 N 个"。
-     *
-     * @param count 要养成的账号数（从池里前 count 个取）
-     */
-    private static void qualifyAccounts(FleetConfig config, int count) {
-        if (!config.usesAccountPool()) {
-            throw new IllegalArgumentException("--qualify 必须和 --accountPool=<file> 一起用："
-                    + "没说清要养成哪个池里的号，下次压测就读不到它们");
-        }
-        if (count < 1) {
-            throw new IllegalArgumentException("--qualify 必须 ≥ 1，实际 " + count);
-        }
-        try (AccountPool pool = AccountPool.open(config.accountPoolFile())) {
-            List<String> target = pool.acquireOrder(count);
-            if (target.size() < count) {
-                throw new IllegalArgumentException("池里只有 " + target.size() + " 个号，养不了 " + count
-                        + " 个：先跑 --provision=" + count);
-            }
-            Report.line("开始养成 " + count + " 个账号（按发放顺序取，即下一轮压测真正会用的那批；"
-                    + "并发 " + config.maxConcurrentLogins()
-                    + "，等前提生效的预算 " + AccountQualifier.OPEN_WAIT_BUDGET_MILLIS + "ms/号）…");
-            PbCodec codec = PbCodec.load();
-            try (AccountQualifier qualifier = new AccountQualifier(config, codec)) {
-                AccountQualifier.Result result = qualifier.qualify(target);
-                Report.line(result.summary());
-                if (!result.allSucceeded()) {
-                    // 不静默返回 0：养成的漏号会在压测里变成 176012 中途退出，
-                    // 那时已经看不出根因了 —— 必须在准备这一步就把失败摆出来。
-                    throw new IllegalStateException("有 " + result.failures().size()
-                            + " 个账号没养成，见上面的原因；修掉之后重跑 --qualify 补齐");
-                }
-            }
-        } catch (Exception e) {
-            throw new IllegalStateException("账号养成失败: " + e.getMessage(), e);
-        }
-    }
-
-    /**
      * 把这一轮要压什么渲染成人可读的一行行。压测报告的第一段，缺了它数字无法被解释。
      * <p>
      * {@code --sweep} 时"玩家数"那一行打的是档位列表而不是配置默认值，
@@ -809,7 +746,6 @@ public final class FleetMain {
                 .append(config.loginStaggerMs() == 0 ? "（登录风暴模式：专量连接与登录峰值）" : "（慢启动：量稳态承载量）")
                 .append('\n');
         out.append("思考时间    : ").append(config.thinkTimeMs()).append(" ms\n");
-        out.append("轻请求突发  : ").append(burstLine(config)).append('\n');
         out.append("并发承载    : ").append(config.threads() > 0
                 ? config.threads() + " 个平台线程" : "虚拟线程（每玩家一个）").append('\n');
         out.append("断连重试    : ").append(config.reconnect()
@@ -868,31 +804,6 @@ public final class FleetMain {
         return Scripts.byName(config.script());
     }
 
-    /**
-     * 计划里"轻请求突发"那一行的渲染。
-     * <p>
-     * 编排脚本（{@code --scenario}）的突发写在 XML 里（{@code <sworn-burst times="N"/>}），
-     * 不受 {@code --burst} 控制。所以这一行不能照配置值打"无（0）"——
-     * 那会与上面「稳态步骤」里明写的"补发 10 条轻读"自相矛盾，
-     * 而读报告的人看到矛盾只会不知道该信哪一条（属于"报告与行为不一致"，必须修）。
-     * <p>
-     * 单独抽出来是为了能被用例守住：这一行曾经在 {@code --sweep} 时打了配置默认值，
-     * 与行为不符。判据与 {@link #playersLine(int[], int)} 相同 ——
-     * 报告里的每一行都必须是"这一轮真的会这么跑"。
-     */
-    static String burstLine(FleetConfig config) {
-        PlayerScript script = scriptOf(config);
-        if (script instanceof CommandScenario) {
-            return "由编排文件决定（见上方「稳态步骤」；--burst 对编排脚本不生效）";
-        }
-        if (config.burstPerRound() <= 0) {
-            return "无（0）";
-        }
-        // 补发的是什么由脚本说明（引擎不认识具体业务），见 PlayerScript#burstDescription。
-        String what = script.burstDescription();
-        return config.burstPerRound() + " 条 " + (what.isEmpty() ? "(脚本未说明)" : what) + "（每轮末尾连续补发）";
-    }
-
     private static Map<String, String> planExtra(FleetConfig config) {
         Map<String, String> extra = new LinkedHashMap<>();
         extra.put("target", config.targetUri());
@@ -910,7 +821,6 @@ public final class FleetMain {
         // 爬坡段要留底：它决定了"稳态窗口从哪一刻起算"，不留底的话
         // 两轮的数字会因为窗口起点不同而不可比，而报告上看不出差别。
         extra.put("rampUp", config.rampUp().toMillis() + "ms");
-        extra.put("burst", String.valueOf(config.burstPerRound()));
         // 登录风暴的两条闸门都留底：读历史表时要能看出"这一轮为什么没被登录限流打断"。
         extra.put("maxConcurrentLogins", String.valueOf(config.maxConcurrentLogins()));
         extra.put("accountSource", config.usesAccountPool()

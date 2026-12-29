@@ -63,7 +63,7 @@ PB 版用 `getSerializedSize()`、JSON 版用 `bytes.length`，任何一处改�
 看不出是作用域问题。用例侧的 `CmdWireFixture` 也用它（现场构造描述符集），compile 已覆盖。
 
 **用例怎么做到自包含**：引擎测试树里有一份**唯一的**自建协议测试样例 `CmdWireFixture`
-（`src/test/java/com/zyd/game/engine/message/xt/CmdWireFixture.java`）：用 `protobuf-java` 的
+（`src/test/java/com/zyd/game/engine/message/cmd/CmdWireFixture.java`）：用 `protobuf-java` 的
 `DescriptorProtos` **现场构造**一份最小 `FileDescriptorSet` + 一份同构的 `proto_mapping.xml`
 （默认写到 `target/xt-wire-fixture/`，也可写到任意临时目录），再传给真实的
 `ProtobufDescriptorPool` / `ProtobufMappingPool`。走的是同一条解析路径，但离线可跑、结果确定。

@@ -33,9 +33,9 @@ public interface PlayerScript {
     /**
      * 登录成功之后、进入 {@link #run} 循环之前，只执行一次的"上手动作"。
      * <p>
-     * 为什么需要这个钩子：有些业务的读接口带<b>状态前提</b> —— 例如结义的读接口在玩家
-     * 还没加入小队时一律回 {@code 176005}，所以必须先建队（{@code 80_2}）才谈得上压读路径。
-     * 这件事只能做一次（第二次会回"已在队伍中"），所以不能写入每轮都跑的 {@link #run}。
+     * 为什么需要这个钩子：有些业务的接口带<b>状态前提</b> —— 例如必须先完成一次
+     * 初始化或加入操作，后续请求才谈得上压测。这件事通常只能做一次，
+     * 所以不能写入每轮都跑的 {@link #run}。
      * <p>
      * 约定：这里发的请求同样计入业务指标（它就是玩家的第一条业务操作，与登录那种
      * "独立阶段"不同），失败直接抛出 —— 抛出去会让整个玩家按失败处理，
@@ -60,41 +60,6 @@ public interface PlayerScript {
      */
     default void onRunStarted(int totalPlayers) throws Exception {
         // 默认什么都不做：绝大多数脚本与总人数无关。
-    }
-
-    /**
-     * 每轮末尾连续补发 {@code times} 条<b>轻请求</b>（提高请求密度）。
-     * <p>
-     * 由 {@code PlayerFleet} 在 {@link #run} 之后、收工判定之前调用（<b>含最后一轮</b>），
-     * 只在配置里 {@code burstPerRound > 0} 时发生。
-     * <p>
-     * <b>默认实现直接抛</b>，而不是静默什么都不做：能走到这里说明配置校验
-     * （{@code FleetConfig.SUPPORTS_BURST}）漏了。静默的后果是"配置里写了补 10 条、
-     * 报告里请求数却对不上"，而报告上看不出差别；抛出来至少能定位。
-     * <p>
-     * 实现约定：这里发的请求<b>照常计入业务指标</b>（它就是负载的一部分），
-     * 并且要能连续发 —— 补发的意义是"在一条重请求之后跟一串轻请求"，
-     * 而不是"多跑一轮"（重复整轮不会改变密度，见 {@code SwornReadPath#burstLightReads}）。
-     *
-     * @param times 连续发几条；≤0 时什么都不做
-     */
-    default void burst(VirtualPlayer player, int times) throws Exception {
-        throw new UnsupportedOperationException(name() + " 不支持 --burst 轻请求突发");
-    }
-
-    /**
-     * 补发的轻请求是什么（写进报告的那一行）。空串 = 该脚本不支持突发。
-     * <p>
-     * 存在的理由：报告里要写清"这一轮多出来的请求是什么、压到了谁"。
-     * 引擎不认识具体业务，所以这句话只能由脚本提供 —— 否则
-     * {@code FleetRun} / {@code FleetMain} 就得各自硬编码一个结义命令号，
-     * 那正是这次分包要消掉的耦合。
-     * <p>
-     * 与 {@link #burst} 必须一致：非空 = 支持突发。这条一致性由
-     * {@code FleetConfigTest#burstWhitelistMatchesScriptsThatDeclareBurst} 守住。
-     */
-    default String burstDescription() {
-        return "";
     }
 
     /**

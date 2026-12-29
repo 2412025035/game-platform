@@ -30,10 +30,10 @@ import java.util.Map;
  * <h2>格式</h2>
  * <pre>{@code
  * <?xml version="1.0" encoding="UTF-8"?>
- * <Scenario name="Sworn 模块容量评估" onFail="continue">
+ * <Scenario name="模块容量评估" onFail="continue">
  *
  *     <!-- 全局默认：所有 <run> 继承；属性名就是命令行选项名，新增选项不用改解析器 -->
- *     <defaults profile="SWORN" actors="2000"
+ *     <defaults profile="CRITICAL" actors="2000"
  *               adapterClass="com.zyd.game.windowbench.loads.MyActorLoad"/>
  *
  *     <phase name="1. 预热">

@@ -52,12 +52,10 @@ public final class RunScenario {
      * <p>
      * 可选示例：
      * <ul>
-     *   <li>{@code scenarios/sworn-capacity.xml} —— Sworn 模块容量评估（含模块额度闸门、背压边界）</li>
-     *   <li>{@code scenarios/sworn-window-ladder.xml} —— Sworn 窗口阶梯</li>
      *   <li>{@code scenarios/_selfcheck-assert-fail.xml} —— 断言失败路径自检</li>
      * </ul>
      */
-    private static final String SCENARIO_FILE = "scenarios/sworn-capacity.xml";
+    private static final String SCENARIO_FILE = "scenarios/_selfcheck-assert-fail.xml";
 
     // ======================================================================
     // 改这里 ↑

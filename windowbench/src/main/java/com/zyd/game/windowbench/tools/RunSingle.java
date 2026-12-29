@@ -37,9 +37,9 @@ public final class RunSingle {
      * 示例（把不需要的注释掉、留一条即可）：
      * <pre>
      *   {"sweep", "--io=10"}                                        // 量框架本身
-     *   {"sweep", "--profile=SWORN",
+     *   {"sweep", "--profile=CRITICAL",
      *    "--adapterClass=com.example.MyActorLoad",
-     *    "--actors=2000", "--messages=200000"}                      // 真实 Sworn 负载
+     *    "--actors=2000", "--messages=200000"}                      // 真实业务负载
      *   {"single", "--window=256", "--io=10", "--cpu=500", "--cpuPercent=30"}
      *   {"moduleGate", "--window=512", "--permits=1,4,16,64,0"}
      *   {"calibrate", "--targetQps=20000"}
@@ -48,7 +48,7 @@ public final class RunSingle {
      */
     private static final String[] ARGS = {
             "sweep",
-            "--profile=SWORN",
+            "--profile=CRITICAL",
             "--adapterClass=com.example.MyActorLoad",
             "--windows=64,128,256,512",
             "--actors=2000",

@@ -231,31 +231,6 @@ public final class AccountPool implements AutoCloseable {
         }
     }
 
-    /**
-     * 按<b>发放顺序</b>取前 {@code limit} 个账号：与 {@link #acquire} 同序
-     * （{@link #NEVER} 在最前，其后按最后使用时刻升序）。
-     * <p>
-     * 为什么要有它，而不是"按账号名排序取前 N 个"：养成是"为下一轮压测做准备"，
-     * 而下一轮真正拿到的是<b>发放顺序</b>里的前 N 个。实测踩到（2026-09-22）：
-     * 按名养成了前 60 个（{@code swpool-000001..000060}），而池里下一个要发的是第 261~272 号 ——
-     * 养成的号和压测用的号<b>完全没有交集</b>，于是 176012 一个都没少。
-     * <p>
-     * 刻意<b>不</b>过滤冷却期：冷却期是"跑的那一刻"才算的，而养成发生在压测之前，
-     * 等压测开始时早就过了冷却。过滤它会让"该养成的号"随调用时刻漂移，反而不可复现。
-     *
-     * @param limit 取几个；超过池容量时返回全部
-     */
-    public java.util.List<String> acquireOrder(int limit) {
-        lock.lock();
-        try {
-            java.util.List<String> out = new java.util.ArrayList<>(lastUsedAtMs.keySet());
-            out.sort(java.util.Comparator.comparingLong(lastUsedAtMs::get));
-            return new java.util.ArrayList<>(out.subList(0, Math.min(limit, out.size())));
-        } finally {
-            lock.unlock();
-        }
-    }
-
     /** 当前已借出未归还的账号数。 */    public int leasedCount() {
         lock.lock();
         try {

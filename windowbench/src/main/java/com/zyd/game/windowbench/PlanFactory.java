@@ -88,7 +88,7 @@ public final class PlanFactory {
         }
         throw new IllegalArgumentException(
                 "moduleGate 配了真实适配器（" + adapterName(options) + "）时必须显式指定额度闸门加在哪个模块："
-                        + "请加 --targetModule=<模块名>，填该适配器驱动/提交的那个模块（例如 sworn_user）。"
+                        + "请加 --targetModule=<模块名>，填该适配器驱动/提交的那个模块。"
                         + " 不指定的话闸门会加在驱动模块 " + BenchPlan.DRIVER_MODULE
                         + " 上，而真实负载并不走它 —— 扫出来的曲线没有意义，"
                         + "工具却仍会打印“这就是该负载需要的额度”。"

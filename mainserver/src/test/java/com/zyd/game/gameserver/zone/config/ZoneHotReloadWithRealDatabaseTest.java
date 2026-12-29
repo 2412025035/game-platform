@@ -128,7 +128,7 @@ public class ZoneHotReloadWithRealDatabaseTest {
      * 删掉一个服：它消失，<b>同单元的兄弟服保留同一实例</b>。
      *
      * <p>2026-12-01 热更分级后，单元的 {@code zoneIdList} 不再参与结构比较 ——
-     * 区服增删由逐服差异处理，不该把同单元其它服一起踢下线（早先是那样的，见 {@code migration-behaviour.md} §2.7）。
+     * 区服增删由逐服差异处理，不该把同单元其它服一起踢下线（早先是那样的，见 {@code archive/module-docs/mainserver/migration-behaviour.md} §2.7）。
      */
     @Test
     public void removedRowDestroysOnlyThatZone() {

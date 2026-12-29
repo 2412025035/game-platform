@@ -80,6 +80,11 @@ public class RoomUnitPluginTest {
             public List<GameHandler> gameHandlers() {
                 return List.of(game);
             }
+
+            @Override
+            public List<String> pushCommands() {
+                return List.of();
+            }
         };
         FakeRedis redis = new FakeRedis();
         RoomTicketStore tickets = new RoomTicketStore(redis, () -> 1_700_000_000_000L, () -> "nonce-00000001");

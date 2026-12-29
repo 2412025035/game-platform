@@ -124,7 +124,7 @@ actor 与 lane 都不可用时返回 `EXCEPTION` 并打 WARN（不静默丢弃�
 2. **去掉 `LocalUserJob` 抽象** —— **已完成 2026-12-13**，见 §9.3 的 P1。原文的两个调用点（`UserOnlineRecord`、`ZoneOpenDayScheduler`）
    改成具名方法（例如 `postOnlineRecordSave(userId)` / `notifyZoneOpenDaysChanged(userId)`），
    这样「投递失败怎么处理」写在调用点，而不是藏在 `LocalUserJob4User` 里；
-3. **更新登记表**：`mainserver/docs/external-dependencies.md` §2.4.3 的六步表逐条标注
+3. **更新登记表**：`archive/module-docs/mainserver/external-dependencies.md` §2.4.3 的六步表逐条标注
    「已完成 / 已失效（userjob 路径已删）」，避免下一个人按过期的步骤做事 —— **已完成 2026-12-13**：
    该表上方已加逐条状态（第 1、2、4、5、6 步已完成，第 3 步已失效）。
 
@@ -511,7 +511,7 @@ B 侧 `已踢下线` + `LAUNCHER_TARGET_KICK_CLOSED true`；离线 id → `noRou
 | P0-1 | 按 §9.1 就地修正 §2 / §3.2 / §3.4 / §6 / §8（§12.5：旧状态就地改，不在文末追加互相矛盾的结论） | **已完成** |
 | P0-2 | 核对 §9.1 第 7 项的四份日志后改写 §8.4 / §8.5 的证据段 | **已完成**：四份日志里都有通过标记 |
 | P0-3 | §9.2 表补齐「可否重试 / 成功时点 / 去重 / 持久化」四列 | **已完成**：9 个处理器逐个读过，去重的内部实现（物品写服务、邮箱服务）也核对过；§12.1 的七项登记齐，表见 §9.2 |
-| P0-4 | 完成 §4 第 3 项：`mainserver/docs/external-dependencies.md` §2.4.3 六步表逐条标注「已完成 / 已失效」 | **已完成**：该表上方加了逐条状态 |
+| P0-4 | 完成 §4 第 3 项：`archive/module-docs/mainserver/external-dependencies.md` §2.4.3 六步表逐条标注「已完成 / 已失效」 | **已完成**：该表上方加了逐条状态 |
 | P0-5 | `plan-status.md` 本文档行改为 🚧 并指向 §9 | **已完成** |
 
 注意：`external-dependencies.md` 原先只用回车符分行，git 把整个文件当成一行，任何改动在差异里都显示为整行替换。

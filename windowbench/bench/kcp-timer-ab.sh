@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
 #
+# 历史脚本（2026-12-27 起）：KCP 定时器模式开关与 full-scan 分支已删除，
+# 本脚本不可复现原 A/B，仅保留作历史参考；说明见 archive/module-docs/windowbench/06-kcp-timer-ab.md。
+#
 # KCP 定时器 A/B：按需调度 vs 每 10ms 全量扫描。
 #
 # 用途：回答"把 KCP 推进从全量扫描改成按需调度，到底有没有让延迟变差"。
 # 做法：同一份代码、同一台机器、只切一个系统属性，交替跑 A/B 两臂，
 #       让"时段漂移"（越跑越热/越跑越卡）在两臂上均摊。
 #
-# 判据与读法见 game-platform/windowbench/docs/06-kcp-timer-ab.md，**先读它再跑**。
+# 判据与读法见 archive/module-docs/windowbench/06-kcp-timer-ab.md，**先读它再跑**。
 #
 # 用法：
 #   ./kcp-timer-ab.sh                    # 2000 连接 / 每臂 2 轮 / 每轮 30s
@@ -135,5 +138,5 @@ done
 echo
 echo "== 完成 =="
 echo "结果：$OUT_DIR"
-echo "下一步：按 docs/06-kcp-timer-ab.md 的「读法」比较两臂的 p99 与吞吐；"
+echo "下一步：按 archive/module-docs/windowbench/06-kcp-timer-ab.md 的「读法」比较两臂的 p99 与吞吐；"
 echo "       然后把整个结果目录归档到 platform-results/<时间戳>-kcp-timer-ab/。"

@@ -23,7 +23,7 @@ public class ModuleAdvisorTest {
     @Test
     public void kneeIsSmallestPermitReachingPlateau() {
         ModuleAdvisor.Report report = ModuleAdvisor.advise(512, 25, List.of(
-                module("sworn_user", 1000, points(1, 200.0, 4, 900.0, 16, 1000.0, 64, 1000.0, 0, 1000.0))));
+                module("example_user", 1000, points(1, 200.0, 4, 900.0, 16, 1000.0, 64, 1000.0, 0, 1000.0))));
 
         ModuleAdvisor.Advice advice = report.advices().get(0);
         assertEquals("峰值 1000，95% = 950：16 是第一个达标的额度", 16, advice.kneePermit());
@@ -38,7 +38,7 @@ public class ModuleAdvisorTest {
     public void theoreticalDemandWinsWhenHigherThanKnee() {
         ModuleAdvisor.Report report = ModuleAdvisor.advise(2048, 25, List.of(
                 // 服务时长 5ms（5000us），λ = 10000 条/秒 → 10000 × 0.005 × 1.25 = 63
-                module("sworn_user", 10_000, points(8, 800.0, 16, 1000.0, 0, 1000.0))));
+                module("example_user", 10_000, points(8, 800.0, 16, 1000.0, 0, 1000.0))));
 
         ModuleAdvisor.Advice advice = report.advices().get(0);
         assertEquals("Little's Law：10000 × 5ms × 1.25", 63, advice.theoreticalPermit());
@@ -147,7 +147,7 @@ public class ModuleAdvisorTest {
     @Test
     public void recommendationIsCappedByPerModuleLimitAndReported() {
         ModuleAdvisor.Report report = ModuleAdvisor.advise(512, 25, List.of(
-                module("sworn_user", 1_000_000, points(64, 1000.0, 0, 1000.0))));
+                module("example_user", 1_000_000, points(64, 1000.0, 0, 1000.0))));
 
         ModuleAdvisor.Advice advice = report.advices().get(0);
         assertEquals("单模块上限 = 窗口本身 = 512", 512, report.perModuleLimit());
@@ -355,12 +355,12 @@ public class ModuleAdvisorTest {
     @Test
     public void xmlSnippetIsPasteReady() {
         ModuleAdvisor.Report report = ModuleAdvisor.advise(512, 25, List.of(
-                module("sworn_user", 1000, points(16, 1000.0, 64, 1000.0)),
-                module("sworn_team", 1000, points(8, 1000.0, 64, 1000.0))));
+                module("example_user", 1000, points(16, 1000.0, 64, 1000.0)),
+                module("example_team", 1000, points(8, 1000.0, 64, 1000.0))));
 
         String snippet = report.xmlSnippet();
-        assertTrue(snippet.contains("<Type name=\"sworn_user\" cap=\"16\"/>"));
-        assertTrue(snippet.contains("<Type name=\"sworn_team\" cap=\"8\"/>"));
+        assertTrue(snippet.contains("<Type name=\"example_user\" cap=\"16\"/>"));
+        assertTrue(snippet.contains("<Type name=\"example_team\" cap=\"8\"/>"));
         assertTrue("片段要带上前提（目标总速率与窗口关系），否则贴进去就丢了上下文",
                 snippet.contains("目标总速率") && snippet.contains("窗口"));
         assertFalse("窗口装得下时不该出现削减警告", snippet.contains("装不下"));
@@ -458,7 +458,7 @@ public class ModuleAdvisorTest {
         return new BenchResult(window, 256, 20_000, 20_000, 20_000, 0, false,
                 1000.0d, throughput, serviceP50Us, serviceP50Us * 2,
                 e2eP50Ms / 2, e2eP50Ms, e2eP50Ms, e2eP50Ms * 2, e2eP50Ms * 3,
-                64, cpu, 256, true, "GLOBAL running=64");
+                64, cpu, 256, true, "NORMAL running=64");
     }
 
     /**
@@ -467,7 +467,7 @@ public class ModuleAdvisorTest {
     private static BenchResult resultNoServiceTiming(int window, double throughput, long e2eP50Ms) {
         return new BenchResult(window, 256, 20_000, 20_000, 20_000, 0, false,
                 1000.0d, throughput, 0L, 0L, 0L, 0L, e2eP50Ms, e2eP50Ms * 2, e2eP50Ms * 3,
-                64, 40.0d, 256, false, "SWORN running=64");
+                64, 40.0d, 256, false, "CRITICAL running=64");
     }
 
     static {

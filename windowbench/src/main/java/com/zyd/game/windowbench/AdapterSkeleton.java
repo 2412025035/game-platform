@@ -27,7 +27,7 @@ public final class AdapterSkeleton {
     /**
      * 生成骨架所需的全部信息（不可变）。
      *
-     * @param className   适配器类名，可带包名（例如 {@code bench.SwornLoad}）
+     * @param className   适配器类名，可带包名（例如 {@code bench.MyActorLoad}）
      * @param prepareCall {@code prepare} 里要执行的初始化调用（注册模块 / 预热连接池）
      * @param bodyCall    {@code submit} 里要执行的业务调用（必须返回一个 future）
      * @param note        写在类注释里的补充说明（业务背景 / 注意事项），可为 null

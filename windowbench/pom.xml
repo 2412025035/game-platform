@@ -24,7 +24,7 @@
       几条"为什么这么配"（改依赖前先看）：
       1. **继承自有父工程 game-platform**（本仓库根下 game-platform/pom.xml）：依赖版本与插件版本都来自那里，
          这里只写"选了什么"。
-      2. **没有业务负载适配器依赖**：早前压真实业务服时用过 3 个适配器（loads/Sworn*ActorLoad），
+      2. **没有业务负载适配器依赖**：早前压真实业务服时用过业务适配器（loads/*ActorLoad），
          它们要拖进整套业务服依赖，已随那次压测一起移除。要压自己的业务模块，用
          GenerateAdapterSkeleton 生成适配器，或用 adapterSource 参数就地编译。
       3. **包名 com.zyd.game.windowbench**，与模块名、artifactId 一致。

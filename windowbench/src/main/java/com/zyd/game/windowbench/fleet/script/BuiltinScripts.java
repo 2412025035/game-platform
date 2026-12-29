@@ -9,21 +9,9 @@ import java.util.List;
  * <b>内置脚本的注册入口</b>：把这一包里的脚本装进 {@link Scripts} 注册表。
  *
  * <h2>脚本与它回答的问题</h2>
- * 每个脚本对应一个"要回答的问题"，不是一个随手拼的消息序列：
- * <table border="1">
- *   <caption>内置脚本目录</caption>
- *   <tr><th>脚本</th><th>实现</th><th>回答的问题</th></tr>
- *   <tr><td>{@code idle}</td><td>{@link IdleScript}</td>
- *       <td>玩家在线但不操作，能挂多少人？（长连接本身的开销）</td></tr>
- *   <tr><td>{@code sworn-info}</td><td>{@link SwornInfoScript}</td>
- *       <td>只反复拉一次轻读，能把这条读路径压到多少 QPS？</td></tr>
- *   <tr><td>{@code sworn-read}</td><td>{@link SwornReadScript}</td>
- *       <td>玩家持续在结义界面操作，整服能扛多少？（含重读）</td></tr>
- *   <tr><td>{@code sworn-ready}</td><td>{@link SwornReadyScript}</td>
- *       <td>同上，但账号由压测端养成 —— 用来和上一行对比"前提不同会不会改变结论"</td></tr>
- *   <tr><td>{@code sworn-write}</td><td>{@link SwornWriteScript}</td>
- *       <td>写型负载：建队/退队循环 + 每人一次的商店与任务，能扛多少？</td></tr>
- * </table>
+ * 内置脚本目前只有 {@code idle}：玩家登录后不操作，量长连接与在线状态的维持成本。
+ * 具体业务脚本由使用方通过 {@link PlayerScript} 实现并调用 {@link Scripts#register} 注册，
+ * 引擎、指标与报告不认识任何具体业务。
  *
  * <h2>为什么注册要单独一个入口，而不是静态常量</h2>
  * 脚本住在 {@code fleet.script}，注册表 {@link Scripts} 住在 {@code fleet} ——
@@ -46,12 +34,7 @@ public final class BuiltinScripts {
      * "同名不同实例"当成错误（防静默覆盖），所以每次 install 都 new 一批会让
      * 第二次调用直接抛"脚本名重复"。
      */
-    private static final List<PlayerScript> ALL = List.of(
-            new IdleScript(),
-            new SwornInfoScript(),
-            new SwornReadScript(),
-            new SwornReadyScript(),
-            new SwornWriteScript());
+    private static final List<PlayerScript> ALL = List.of(new IdleScript());
 
     private BuiltinScripts() {
     }

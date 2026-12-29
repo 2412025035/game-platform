@@ -3,12 +3,14 @@ package com.zyd.game.crossserver;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -86,6 +88,53 @@ final class ChildProcess implements AutoCloseable {
         }
         throw new IllegalStateException("等 " + timeoutMs + "ms 仍没等到「" + prefix + "」。全部输出：\n"
                 + allOutput());
+    }
+
+    /**
+     * 等某一行满足断言（不限于前缀；返回值就是那一行）。
+     *
+     * <p>游戏服探针的协议行里同一前缀（{@code FRAME} / {@code REPLY}）有很多种，按关键字挑更直接。
+     */
+    String awaitMatching(String what, Predicate<String> matcher, long timeoutMs) throws Exception {
+        return awaitMatchingAfter(0, what, matcher, timeoutMs);
+    }
+
+    /**
+     * 等「从头扫描仍在，或从 {@code fromIndex} 之后新出现」的匹配行。
+     *
+     * <p>{@code fromIndex} 由 {@link #lineCount()} 在发命令前取：用它把「发命令后的新帧」与
+     * 「之前已经收到的同类帧」分开（例如重连后的新 {@code 2_100}）。
+     */
+    String awaitMatchingAfter(int fromIndex, String what, Predicate<String> matcher, long timeoutMs)
+            throws Exception {
+        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs);
+        while (System.nanoTime() < deadline) {
+            List<String> snapshot = lines();
+            for (int i = Math.max(0, fromIndex); i < snapshot.size(); i++) {
+                if (matcher.test(snapshot.get(i))) {
+                    return snapshot.get(i);
+                }
+            }
+            if (!process.isAlive()) {
+                throw new IllegalStateException("子进程在等到「" + what + "」之前退出了（退出码 "
+                        + process.exitValue() + "）。全部输出：\n" + allOutput());
+            }
+            Thread.sleep(50L);
+        }
+        throw new IllegalStateException("等 " + timeoutMs + "ms 仍没等到「" + what + "」。全部输出：\n"
+                + allOutput());
+    }
+
+    /** 当前输出行数（用来划定「之后新出现」的起点）。 */
+    int lineCount() {
+        return output.size();
+    }
+
+    /** 向子进程 stdin 写一行（探针的 stdin 命令通道）。 */
+    void send(String line) throws IOException {
+        OutputStream stdin = process.getOutputStream();
+        stdin.write((line + "\n").getBytes(StandardCharsets.UTF_8));
+        stdin.flush();
     }
 
     /** 从就绪行里取一个整数域（例如 {@code listenPort=} / {@code grpcPort=} / {@code shards=}）。 */

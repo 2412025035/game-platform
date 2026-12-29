@@ -715,24 +715,24 @@ fail-closed 配置这些坑踩过一遍，不需要再验证一次。
    省的是「不碰没改过的工作簿」，而不是「跳过没变的 Sheet」——
    POI 必须打开工作簿才知道哪张 Sheet 变了，自动跳过省不到解析时间，只会让人以为它跳错了。
 
-**界面库（2026-11-27；2026-12-24 安全升级）**：**Vue 3.5.48 + Element Plus 2.14.10**（都是 MIT，已登记
+**界面库（2026-11-27；2026-12-24 安全升级；2026-12-29 产物移出仓库）**：**Vue 3.5.48 + Element Plus 2.14.10**（都是 MIT，已登记
 `THIRD-PARTY-LICENSES.md` §3）。前端源码在 `tools/config-export/frontend/`（Vite + SFC），
-**构建产物提交在** `tools/config-export/src/main/resources/studio/`。
+**构建产物由 Maven 构建期生成到** `tools/config-export/target/generated-resources/studio/`（不进仓库）。
 
-**为什么不引 CDN、也不让 `mvn install` 依赖 node**：
+**为什么不引 CDN、产物不进仓库**：
 
 | 约束 | 做法 |
 |---|---|
-| 使用方（策划）机器没有 node、也可能没有外网 | 产物提交进仓库，服务端按 classpath 直接吐 `index.html` + `assets/*` |
-| `mvn install` 必须一条命令跑完 | 构建链**不在** Maven 生命周期里；要重建时显式跑 `npm run build` |
-| 「改了源码忘了构建」会静默发生 | `StudioBundleTest` 按**内容哈希**比对 `frontend/src` 与 `build-info.json`，不一致就红（git 检出会重置 mtime，所以不能按时间戳判） |
+| 使用方（策划）机器没有 node、也可能没有外网 | 构建机由 `frontend-maven-plugin` 生成产物，服务端按 classpath 直接吐 `index.html` + `assets/*`；使用方只拿发行包，不需要 node |
+| `mvn install` 一条命令跑完 | 前端构建接入 Maven 生命周期：`generate-resources` 阶段装 node/npm → `npm install --prefer-offline`（依赖已就绪时约 1s，不重复下载）→ `npm run build`（构建机首次需能访问网络） |
+| 「改了源码忘了构建」 | 构建期自动重建，不再存在产物过期问题；`StudioBundleTest` 校验产物进入 classpath 且与生成目录一致 |
 
-**重建前端**（只有改 UI 时才需要）：
+**本地开发前端**：
 
 ```powershell
 cd game-platform\tools\config-export\frontend
 npm install        # 首次
-npm run build      # 产物写到 ../src/main/resources/studio/，提交它
+npm run dev        # 开发模式；正式产物由 mvn 构建自动生成
 ```
 
 **界面结构**：左栏「数据源 + 工作簿」，右栏「校验结果 / 导出差异」，组件用
@@ -946,7 +946,7 @@ TSV 因为制表符就是空白，默认 word-diff 即可逐字段高亮。
 | 前两张表（`mainserver` 接 `currency` + `stuff`） | **已建（2026-11-26；2026-11-30 按物品类型分包）**：物品模块 `com.zyd.game.gameserver.module.item` 下，`currency` 包放 `CurrencyConfig` / `CurrencyTable` / `CurrencyCatalog` / `CurrencyItemSource`，`stuff` 包放同类内容；通用机制（`JsonRowValues` / `TableHolder` / `JsonlConfigInitial` / `JsonlCrossTableChecks` / `JsonlTableProvider`）在 `com.zyd.game.gameserver.config.jsonl`。启动链一步（`-Dcom.zyd.game.jsonlConfigDir`，默认关闭；两阶段装载）；**30 条用例**（`CurrencyTableTest` 13 + `StuffTableTest` 8 + `JsonlConfigInitialTest` 9）；真实产物端到端已验证 |
 | 物品定义桥（`module.item.JsonlItemCatalog`） | **已建（2026-11-26；2026-11-30 移到 `module.item`）**：把上面两张表接成 `misc.item.ItemCatalog`，`UserItemService` 直接可用。只映射已确认语义：货币的「物品上限」→ `maxAmount`（0 = 不限），材料**没有**持有上限列 → `maxAmount=0`（**不拿单格堆叠上限取代**）；类型之间不串；查不到返回空、配置没装载抛；**9 条用例** |
 | 物品写服务装配（`UserItemRuntime`） | **已建（2026-11-26）**：`mainserver` 的 `user.item` 包。可用 = 物品库已配置 **且** JSONL 配置已装载（缺哪个由 `unavailableReason()` 说清并写进启动日志）；**写入口（2026-11-27 已开放）**：可用时登记互调操作 `user.item.grant`，不可用时不登记（对端看到 `UNSUPPORTED`，不是「被业务拒绝」）；**8 条用例** |
-| `config-studio` 可视化 | **已建（2026-11-27）**：`ConfigStudioService` + `ConfigStudioMain`（JDK HttpServer，不引 Boot）+ 前端 Vue 3.5.48 / Element Plus 2.14.10 / Vite 8.4.6（产物提交在 `src/main/resources/studio/`）；**26 条用例**（服务 6 + HTTP 10 + 多工作簿 5 + 前端产物守卫 4 + 另 1 条） |
+| `config-studio` 可视化 | **已建（2026-11-27）**：`ConfigStudioService` + `ConfigStudioMain`（JDK HttpServer，不引 Boot）+ 前端 Vue 3.5.48 / Element Plus 2.14.10 / Vite 8.4.6（产物构建期生成到 `target/generated-resources/studio/`，不进仓库）；用例见 `tools/config-export/src/test` |
 | 运营参数落库生成器（`ParamPublish*`） | **已建（2026-11-27，只有 base 写入）**：`ParamRow` / `ParamOverride` / `ParamPublishPlan` / `ParamPublishPlanner` / `ParamSnapshots` / `ParamPublishMain`；**16 条用例**（planner 11 + CLI 5）；真库端到端已验证（见 §10）。**未建**：GM 写路径 |
 | 运营参数读取（`misc.configparam`） | **已建（2026-11-27）**：`ConfigParamStore` / `JdbcConfigParamStore` / `ConfigParamMerger` / `ConfigParamBase` / `ConfigParamOverride` / `ConfigParamValue`；**16 条用例**（合并 7 + 真库 9，真库实测全绿）。**未接**：游戏服的消费方 |
 | 运营参数覆盖写入（`misc.configparam.publish`） | **已建（2026-11-27）**：`ConfigParamOverrideWriter` / `JdbcConfigParamOverrideWriter`（先撤销旧的、再插入，同一事务；撤销不删行）；**7 条真库用例** |
@@ -1190,8 +1190,8 @@ public record LoadedTable<T>(String tableName, List<T> rows, Map<String, T> byKe
    审批流、游戏服侧「库存与命令结果同一原子边界」仍未做，见
    `generic-item-system-2026-11-24.md` 与 `reliable-delivery-design-2026-11-24.md`。
 10. ✅ **可视化 `config-studio`（2026-11-27 完成）**：JDK HttpServer + Vue 3 / Element Plus（Vite 构建，
-    产物提交进仓库）；目录点选、产物目录自动推导为**描述符根的同级 `common_conf`**；多工作簿合成一份清单。
-    详见 §11 与 `tools/config-export/src/test/.../StudioBundleTest`（改前端忘了 build 会红）。
+    产物构建期生成、不进仓库）；目录点选、产物目录自动推导为**描述符根的同级 `common_conf`**；多工作簿合成一份清单。
+    详见 §11 与 `tools/config-export/src/test/.../StudioBundleTest`（校验产物进入 classpath）。
 11. ✅ **发布/落库（2026-11-27 全链路完成）**：`ParamPublishMain`（只写 base 的增量 SQL + 遮蔽报告）→
     `misc.configparam`（`override ?? base` 合并）→ `misc.configparam.publish`（覆盖写入，
     先撤销旧的再插入、同一事务）→ GM 的 `/api/gm/config-params` 三接口 + 界面第 5 个页面 →

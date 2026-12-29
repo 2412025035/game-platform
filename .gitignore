@@ -40,9 +40,13 @@ item-flush-spill.jsonl
 # 旧规则 config/out/ 已随 2026-11-29 的目录调整移除。
 
 
-# 前端依赖（构建机本地；产物已提交：config-export/src/main/resources/studio/、gm-web/dist/）
+# 前端依赖与构建产物（构建机本地/构建期生成，不进仓库；
+# 2026-12-29 起产物改由 frontend-maven-plugin 在 Maven generate-resources 生成到各模块 target/ 下）
 **/frontend/node_modules/
 node_modules/
+# 旧的提交位置（已移出仓库，防止本地旧产物被误提交）
+gm-web/dist/
+tools/config-export/src/main/resources/studio/
 
 # 配置快照解包缓存（本地运行产物，可能落在仓库根或各模块启动目录下）
 config-cache/

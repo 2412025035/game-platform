@@ -14,7 +14,7 @@
 - `engine/src/main/java/com/zyd/game/engine/GameServerEngine.java`：装配新命令。
 - `engine/src/test/java/com/zyd/game/engine/core/AvoidMultipleStartupTest.java`：替换为 `RuntimeStatusFileCommandTest`，保留两个端口取值用例，并验证状态文件写入及同目录命令不再互相排斥。
 - `engine-api/src/main/java/com/zyd/game/engine/api/core/LifecycleStage.java`、`engine/src/main/java/com/zyd/game/engine/core/package-info.java`：更新 GUARD 与 core 包职责说明。
-- `docs/reference/user-guide.md`、`mainserver/docs/runtime-closure.md`、`mainserver/docs/engine-migration-step2.md`：修正“工作区防重复启动”“端口占用在 GUARD 阶段探测”等过时说明。
+- `docs/reference/user-guide.md`、`archive/module-docs/mainserver/runtime-closure.md`、`archive/module-docs/mainserver/engine-migration-step2.md`：修正“工作区防重复启动”“端口占用在 GUARD 阶段探测”等过时说明。
 
 不改 `StartAttemptGate`、传输层 bind 逻辑、`EngineConfig.statusPortForStatusFile()`，也不处理 `behaviorLog` 或其他批次改动。
 

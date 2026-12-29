@@ -161,7 +161,7 @@ gRPC 默认没有 deadline，调用方必须设置；没有应用重试策略也
    而 netty 4.1.139 的解码器会迭代 headers → 服务端解帧抛 UOE，客户端只看到 `StatusRuntimeException: UNKNOWN`
    （**这条错误信息完全指不出根因**，是本实验最花时间的部分）。
 3. **可行路径**：`gRPC 1.62.2 + protobuf 3.25.3 + netty 4.1.139`（现有 netty 不用动）。
-   代价是 DEP02 必须做一次 protobuf 升级（含 protoc 同版本换，见 `mainserver/docs/proto-codegen.md`）。
+   代价是 DEP02 必须做一次 protobuf 升级（含 protoc 同版本换，见 `archive/module-docs/mainserver/proto-codegen.md`）。
 
 **不要选 gRPC 1.25.0「零 protobuf 冲突」那条路**：它要求把 netty 降到 4.1.42，
 而 4.1.139 是本仓排除过 `netty-all` 空壳风险后定下的版本。
@@ -191,13 +191,13 @@ gRPC 默认没有 deadline，调用方必须设置；没有应用重试策略也
 | **RPC01** | 盘点旧注册/寻址/区服事件/用户任务，按查询、命令、可丢事件、不可丢任务分类 | 每项都有真实消费者、调用频率来源、失败语义和旧/新协议映射；与 M01/W01、T05-E 一起定边界 |
 | **RPC02** | gRPC/protoc/runtime 兼容实验与最小通信模块 | 两个独立 JVM 往返；新 RPC 与既有玩家协议在同进程共存；超时、过载和关闭可验证；不在此批改用户注册主链 |
 | **RPC03** | 首先落地区服/战区查询、未来版本预加载和发布 | M02/W02/W03 提供领域实现；游戏服、跨服、GM 取到同一版本/摘要；断线恢复、发布响应丢失后重试不产生重复版本 |
-| **RPC04** | 用户/区服有类型命令替换 RMI 事件与 SerializableRunnable | 与 T05-E/T06 同批处理；Actor 唯一写入、重复投递、响应丢失、离线接收、节点迁移和过期路由有对应判据。**E 第 3 片已收尾 2026-11-09**：B 类（userjob 客户端能力）三处代码标「等 RPC04」，`external-dependencies.md` **§2.4.3** 登记六步退出顺序（先定义契约 → 换 `runIfOnline*` 实现 → 改 `closeJobSession` 判定 → 删 fakeUser 三件套 → 删 job 路由 → 去依赖）；**顺带修掉一条真实缺陷**（自有引擎上 `runIfOnline` → `sendJob2UserLocally` NPE，触发条件是开服天数变化 + 有在线玩家）：选**走引擎 lane**（`UserLaneDispatch` + `UserHandler.instance.laneExecutorOrNull()` 二选一，外部引擎行为零变化），投递被拒记 WARN + 返回 `EXCEPTION`；`UserLaneDispatchTest` 2 条 + 一次 1:1 敏感性。**边界**：lane 是进程内的，跨进程投递仍要 RPC04。**2026-11-23 现状核对（设计草案 `archive/plans/done/rpc04-task-contract-design-2026-11-23.md`）**：`UserSerializableRunnable` / `MyRequestExecutor` / `DefaultLocalJobConsumeService` / `closeJobSession` 在 `game-platform/**` 的 `.java` 里**代码引用为 0**（只剩历史注释），即**当前没有任何远程用户任务** —— 六步表里的第 3–6 步已随 userjob 路径删除而失效。**但用户 2026-11-23 确认「一定会有跨进程任务」**（且**两类都要**：跨服按战区 + 按用户投递；
+| **RPC04** | 用户/区服有类型命令替换 RMI 事件与 SerializableRunnable | 与 T05-E/T06 同批处理；Actor 唯一写入、重复投递、响应丢失、离线接收、节点迁移和过期路由有对应判据。**E 第 3 片已收尾 2026-11-09**：B 类（userjob 客户端能力）三处代码标「等 RPC04」，`archive/module-docs/mainserver/external-dependencies.md` **§2.4.3** 登记六步退出顺序（先定义契约 → 换 `runIfOnline*` 实现 → 改 `closeJobSession` 判定 → 删 fakeUser 三件套 → 删 job 路由 → 去依赖）；**顺带修掉一条真实缺陷**（自有引擎上 `runIfOnline` → `sendJob2UserLocally` NPE，触发条件是开服天数变化 + 有在线玩家）：选**走引擎 lane**（`UserLaneDispatch` + `UserHandler.instance.laneExecutorOrNull()` 二选一，外部引擎行为零变化），投递被拒记 WARN + 返回 `EXCEPTION`；`UserLaneDispatchTest` 2 条 + 一次 1:1 敏感性。**边界**：lane 是进程内的，跨进程投递仍要 RPC04。**2026-11-23 现状核对（设计草案 `archive/plans/done/rpc04-task-contract-design-2026-11-23.md`）**：`UserSerializableRunnable` / `MyRequestExecutor` / `DefaultLocalJobConsumeService` / `closeJobSession` 在 `game-platform/**` 的 `.java` 里**代码引用为 0**（只剩历史注释），即**当前没有任何远程用户任务** —— 六步表里的第 3–6 步已随 userjob 路径删除而失效。**但用户 2026-11-23 确认「一定会有跨进程任务」**（且**两类都要**：跨服按战区 + 按用户投递；
 **路由规则必须可通过策略实现**；**持久化待定**），所以 RPC04 要真做：**契约随第一个真实调用方落地**
 （不先造通用队列），按 `server-rpc` 的 `peer` 契约加**有类型操作**，第一版语义 = **at-most-once +
 `requestId` 幂等重试** + `USER_OFFLINE` / `NO_ROUTE` 显式拒绝 + 超时≠未执行；路由用策略：
 跨服 `CrossServerRouter`（默认 `WarZoneCrossServerRouter`），按用户新增同形状策略（userId → zone →
 战区 → 服，不引入第二套用户位置状态）。**待定**：第一条业务操作（开服天数通知 / GM 踢人 / 发奖 …）。
-另有三步**进程内整理**（收敛 `runIfOnline*`、去掉 `LocalUserJob`、更新六步表）可先做，见草案 §4。**2026-12-13**：前两步已完成（`runIfOnline*` 收敛为 2 个 public 方法、`LocalUserJob` 一组三个类删除，mainserver 全量 1116 条 0 失败，见草案 §9.3 的 P1）；六步表（`mainserver/docs/external-dependencies.md` §2.4.3）待更新。**2026-11-24 落地**：按用户投递的**出站**（`UserCallConfig` / `UserCallRuntime` / `UserCallDispatcher.grpcCaller`）、入站口令、GM `kick_out_user` 显式 id 接线已完成；去重表改为**记结论**（已完成的重试重放 `OK`/`USER_OFFLINE`，`DUPLICATE` 只剩「执行中」，不再被当成成功）。**路由已按既有 Redis 位置推导**（`zonePeers` + `sloc_`，查不到才退回 `peers`；知道区没配对端回 `NO_ROUTE`），两进程实测通过。**2026-12-02 更新（Stage 5 A3）**：改为按玩家 id 的十进制区号前缀自动推导（`userId → 区号 → 单元 → ZoneResource.NodeId → nodeconfig.PeerHostPort`），`zonePeers` 与 `sloc_` 读取已删除；本地节点短路、`NodeId=0` / 节点目录缺行报 `NO_ROUTE`。剩真实客户端接入与 §12.2 的持久化投递，见 `archive/plans/done/rpc04-task-contract-design-2026-11-23.md` §8。 |
+另有三步**进程内整理**（收敛 `runIfOnline*`、去掉 `LocalUserJob`、更新六步表）可先做，见草案 §4。**2026-12-13**：前两步已完成（`runIfOnline*` 收敛为 2 个 public 方法、`LocalUserJob` 一组三个类删除，mainserver 全量 1116 条 0 失败，见草案 §9.3 的 P1）；六步表（`archive/module-docs/mainserver/external-dependencies.md` §2.4.3）待更新。**2026-11-24 落地**：按用户投递的**出站**（`UserCallConfig` / `UserCallRuntime` / `UserCallDispatcher.grpcCaller`）、入站口令、GM `kick_out_user` 显式 id 接线已完成；去重表改为**记结论**（已完成的重试重放 `OK`/`USER_OFFLINE`，`DUPLICATE` 只剩「执行中」，不再被当成成功）。**路由已按既有 Redis 位置推导**（`zonePeers` + `sloc_`，查不到才退回 `peers`；知道区没配对端回 `NO_ROUTE`），两进程实测通过。**2026-12-02 更新（Stage 5 A3）**：改为按玩家 id 的十进制区号前缀自动推导（`userId → 区号 → 单元 → ZoneResource.NodeId → nodeconfig.PeerHostPort`），`zonePeers` 与 `sloc_` 读取已删除；本地节点短路、`NodeId=0` / 节点目录缺行报 `NO_ROUTE`。剩真实客户端接入与 §12.2 的持久化投递，见 `archive/plans/done/rpc04-task-contract-design-2026-11-23.md` §8。 |
 | **RPC05** | 退出 RMI 接线、代理、注册、DTO 与相关传递依赖 | 对端迁移完成后才删除；运行来源不再落到旧 RMI；双进程/多节点故障回归通过，吞吐与延迟按 T08 留底 |
 
 迁移期间一条状态修改命令只选一条传输路径，不双写 RMI+gRPC。
@@ -506,7 +506,7 @@ gRPC 版本组合、节点发现、调用频率）已列入该文档 §4，其�
 敏感性 1:1：注释掉 `completeLogin` → 退出码 3，`VALIDATED_AT_LOGIN false` 且 `BEHAVIOR_CALLS 0`
 （两条判据同时红）。模块用例 62 / 2 跳过仍全绿。
 
-**三个坑（D 步会重现，已写进 `engine-migration-step2.md` §5.6）**：
+**三个坑（D 步会重现，已写进 `archive/module-docs/mainserver/engine-migration-step2.md` §5.6）**：
 ① 扩展构造签名必须是 `(int id)`（`extension.yaml` 里「无参构造」的注释是错的，写错只打一条
 `create extension error` 然后**继续启动**）；② `Extension` 没暴露 `ServerContext`，登录处理调不到
 `completeLogin` → 会话永不置已验证 → 业务命令全被拒（现象是「所有命令超时」）；

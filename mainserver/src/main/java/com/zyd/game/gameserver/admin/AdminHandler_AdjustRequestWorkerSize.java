@@ -23,7 +23,7 @@ class AdminHandler_AdjustRequestWorkerSize extends AdminHandler {
 	/** 「这项能力不存在」的说明：必须写明替代做法，否则运维只会反复重试。 */
 	static final String UNSUPPORTED_MESSAGE =
 			"当前引擎不支持运行时调整请求 worker 数：worker 数是启动期配置（handler.yaml），"
-					+ "改它需要改配置并重启（见 mainserver/docs/userjob-to-lane.md 第五节）";
+					+ "改它需要改配置并重启（见 archive/module-docs/mainserver/userjob-to-lane.md 第五节）";
 
 	public AdminHandler_AdjustRequestWorkerSize(String description) {
 		super(description);

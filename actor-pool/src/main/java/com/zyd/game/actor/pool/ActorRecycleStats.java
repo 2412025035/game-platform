@@ -36,7 +36,7 @@ package com.zyd.game.actor.pool;
  *           因此：<b>加大冷却只减代价、不减收益</b>（冷却 10s→1s 时触发 2→10、回收仍为 0）；
  *           要"更早回收"应先调小扫描节拍（与负载形状无关），
  *           要"触发即有用"则改判据（例如"回收候选占比 / 邮箱数上限"）。
- *           实测台与全部数据见 {@code actor-stateful-design.md} §25.11 与
+ *           实测台与全部数据见 {@code archive/module-docs/actor-virtual/actor-stateful-design.md} §25.11 与
  *           {@code platform-results/2026-09-24_182022-recycle-pressure/}。</td></tr>
  *   <tr><td>{@code triggeredByTick} 在涨而 {@code scannedMailboxes} 不涨</td>
  *       <td>触发到了但<b>没扫成</b>：看扫描互斥/时间预算/回收线程是否被别的 runtime 占满

@@ -62,7 +62,7 @@ public final class MetricGlossary {
                     "邮箱打满后提交被拒绝（或被丢弃）的次数。",
                     "正常水位必须是 0。>0 说明提交速率已超过消费能力，此时测的是“被拒绝的负载”。"),
             new Entry("profile", "档位",
-                    "被测类型的 ActorLane（CRITICAL / NORMAL / BEST_EFFORT；旧结果里的 GLOBAL/SWORN 分别对应 NORMAL/CRITICAL）。",
+                    "被测类型的 ActorLane（CRITICAL / NORMAL / BEST_EFFORT）。",
                     "不同档位窗口独立，数字不可混在一张表里比较。"),
             new Entry("adapter", "负载来源",
                     "内置模拟负载，或真实业务适配器类名。",
@@ -143,7 +143,7 @@ public final class MetricGlossary {
             new Entry("轮次", "配置名 / 运行戳", "产生这一行的配置名与 --run-tag（默认取运行时的时间戳）。",
                     "同一轮扫描的多个档位共用同一个轮次，用它把档位行归到同一次扫描。"),
             new Entry("目标", "目标地址", "这一轮连的 host:port。", "换服/换环境之后必须按它分组比较，不同服的数字不可混看。"),
-            new Entry("脚本", "玩家脚本", "虚拟玩家执行的脚本名（idle / sworn-info / sworn-read …）。",
+            new Entry("脚本", "玩家脚本", "虚拟玩家执行的脚本名（内置 idle 或自定义注册脚本）。",
                     "脚本不同=负载不同：idle 量的是连接承载量，业务脚本量的是业务链路。"),
             new Entry("时长s", "稳态时长（秒）", "配置的稳态压测时长。",
                     "实际耗时与它不一致时（差得越多越糟），说明这一轮没跑到稳态，见结论里的前提提示。"),
@@ -326,7 +326,7 @@ public final class MetricGlossary {
                 "Number of submissions rejected (or dropped) after the mailbox filled up.",
                 "The normal level must be 0. Above 0 means the submission rate exceeds consumption, so what was measured is the rejected load.");
         en(map, "profile", "Profile",
-                "ActorLane of the measured type (CRITICAL / NORMAL / BEST_EFFORT; legacy GLOBAL/SWORN map to NORMAL/CRITICAL).",
+                "ActorLane of the measured type (CRITICAL / NORMAL / BEST_EFFORT).",
                 "Windows differ per profile; numbers must not be compared in one table.");
         en(map, "adapter", "Load source",
                 "Built-in simulated load, or the real business adapter class name.",
@@ -419,7 +419,7 @@ public final class MetricGlossary {
                 "host:port used in this round.",
                 "After switching server/environment, group comparisons by it; numbers from different servers are not comparable.");
         en(map, "脚本", "Player script",
-                "Script executed by virtual players (idle / sworn-info / sworn-read ...).",
+                "Script executed by virtual players (built-in idle or a registered custom script).",
                 "Different script = different load: idle measures connection capacity, business scripts measure the business path.");
         en(map, "时长s", "Steady-state seconds",
                 "Configured steady-state duration.",

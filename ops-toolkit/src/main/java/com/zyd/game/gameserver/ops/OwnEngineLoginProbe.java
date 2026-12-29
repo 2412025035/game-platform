@@ -502,7 +502,7 @@ public final class OwnEngineLoginProbe {
             }
             if (!awaitAtLeast(DevOwnEngineLoginExtension.BEHAVIOR_CALLS, 1)) {
                 System.out.println("OWN_ENGINE_LOGIN_FAIL 业务命令（0_3）没有被处理："
-                        + "多半是会话未被置为已验证（见 mainserver/docs/engine-migration-step2.md §四）");
+                        + "多半是会话未被置为已验证（见 archive/module-docs/mainserver/engine-migration-step2.md §四）");
                 exitCode = EXIT_FAIL;
             }
             System.out.println("BEHAVIOR_CALLS " + DevOwnEngineLoginExtension.BEHAVIOR_CALLS.get()

@@ -65,7 +65,7 @@
   <!--
     运行参数。
       players              : 虚拟玩家数。从小的开始逐档往上加，找第一个"不干净"的点。
-      script               : 玩家行为脚本。可选 idle / sworn-info / sworn-read
+      script               : 玩家行为脚本。内置 idle；自定义脚本由使用方注册
                              （见 Scripts.catalog()）。
       durationSeconds      : 稳态持续时长。
       iterationsPerPlayer  : >0 表示每玩家跑固定轮数后收工（用于短促的定向测试），
@@ -80,7 +80,7 @@
                              >0 用固定平台线程池（用来排除虚拟线程自身的干扰）。
       reconnect            : 连接失败/断连时是否重试。断连次数本身是重要指标。
   -->
-  <run players="200" script="sworn-read" durationSeconds="30"
+  <run players="200" script="idle" durationSeconds="30"
        iterationsPerPlayer="0" loginStaggerMs="5" thinkTimeMs="0"
        threads="0" reconnect="true" maxReconnectAttempts="3"/>
 

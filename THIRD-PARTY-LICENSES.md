@@ -147,11 +147,11 @@ SOFTWARE.
 | 版权 | Vue：Copyright (c) 2018-present, Yuxi (Evan) You and Vue contributors；Element Plus：Copyright (c) 2020-present Element Plus |
 | 本仓库位置（源码） | `tools/config-export/frontend/`（config-studio）、`gm-web/frontend/`（GM 管理端）；`package.json` 钉死版本 |
 | 本仓库位置（vendored 运行时） | `windowbench/src/main/resources/windowbench/report/vue.global.prod.js`：**报告页面**用的 Vue 全局构建（含模板编译器），生成 `report.html` 时整段内联。它不是源码拷贝，而是官方 dist 产物；文件头保留了 `vue v3.5.48 ... @license MIT`，与本表互为备份 |
-| 本仓库位置（产物，已提交） | `tools/config-export/src/main/resources/studio/`（`index.html` + `assets/config-studio.js` + `assets/config-studio.css` + `build-info.json`）、`gm-web/dist/`（`index.html` + `assets/index-<hash>.js|css` + `config.js` + `build-info.json`） |
-| 为什么提交构建产物 | 使用方（策划 / 部署机）没有 node；`mvn install` 也**不允许**依赖 node。代价是「改了源码忘了构建」，由 `StudioBundleTest` / `GmWebBundleTest` 的源码哈希守卫兜住 |
+| 本仓库位置（构建期产物，不进仓库） | `tools/config-export/target/generated-resources/studio/`（`index.html` + `assets/config-studio.js` + `assets/config-studio.css` + `build-info.json`）、`gm-web/target/dist/`（`index.html` + `assets/index-<hash>.js|css` + `config.js` + `build-info.json`）；由 Maven 构建期生成，随 jar / 部署包分发 |
+| 为什么构建期生成（不提交产物） | 使用方（策划 / 部署机）没有 node，只拿 jar 或部署包；构建机由 `frontend-maven-plugin` 在 `generate-resources` 阶段自动下载 node/npm 并构建，产物落在 `target/`，不进仓库。`StudioBundleTest` / `GmWebBundleTest` 校验产物进入 classpath 且与生成目录一致 |
 | 为什么不是二进制依赖 | 前端库最终以**打包后的 JS/CSS** 进入本仓库，属于「源码形式纳入」的第三方代码，所以按本表登记 |
 | 合规要点 | 打包会压缩掉注释，MIT 要求的「保留版权声明」由**本文件**承担（随仓库、jar 的 `META-INF/` 与发行包一起分发）；升级时更新本表版本号，并在两处 `package.json` 里钉住同一版本 |
-| 升级方式 | 改 `package.json` → `npm install` → `npm run build` → 提交 `package-lock.json` 与产物；两个 Bundle 守卫会验证产物与源码一致 |
+| 升级方式 | 改 `package.json` → `npm install` → 提交 `package-lock.json`；`npm run build` 由 Maven 构建期自动执行，产物不再提交 |
 
 许可全文（两者相同，各自的版权行都必须保留）：
 

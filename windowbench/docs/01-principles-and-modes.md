@@ -1,7 +1,7 @@
 # windowbench 文档：模式、线格式与测量口径
 
-> 本文件是 `../copilot-instructions.md` 的拆分（2026-10-17），正文与原文逐字一致，只加了这一行说明。
-> 章节号（§二·四、§十一·二·三 …）保持不变，便于原文里的交叉引用继续有效。
+> 本文件是 `../copilot-instructions.md` 的拆分（2026-10-17），后续按现行代码修订（2026-12-29 通用化）。
+> 章节号（§二·四、§十一·二·三 …）保持不变，便于其它文档里的交叉引用继续有效。
 
 ## 二、三个模式，三个入口，不要互相混
 本工程有三个**互相独立**的运行模式。新增功能时先想清楚它属于哪一个，
@@ -152,16 +152,15 @@ FleetMain.resolveTarget → ServerWorkspace（读 xml）+ ZoneResolver（查 res
 原因一律进 `FleetMetrics.recordFailureCause`（去重、上限 20 条）并在 `FleetRun.render()`
 里打印。业务拒绝记的是**去掉账号**的摘要（`cmd` + `resultConst`）：
 账号每轮每人都不同，带着它去重等于不去重，20 条样本会被只差账号的同一句话占满。
-本轮实测就靠这一段直接读出 `cmd=80_0, resultConst=176012`
-（`SwornResultConst.BUSINESS_NOT_OPEN`，即这台服结义模块未开放），
+本轮实测就靠这一段直接读出 `cmd=0_3, resultConst=1`（业务返回码直接说明拒绝原因），
 不必再去翻服务端代码。
 
 ---
 
 ## 二·二、舰队压测的测量口径
 
-> 口径相关的开关（`--rampUp` 分段、`--burst` 密度）与"看起来像服务端到顶、其实不是"的
-> 几类原因（账号池、`--qualify`、`TCPMaxConnLimitPerIP`）见 **§二·九** ——
+> 口径相关的开关（`--rampUp` 分段、登录在途上限、账号池）与"看起来像服务端到顶、其实不是"的
+> 几类原因（账号池复用、`TCPMaxConnLimitPerIP`）见 **§二·九** ——
 > 读本节之前先确认那一轮用的是哪套口径。
 
 ### 承载量怎么判定
@@ -219,7 +218,7 @@ FleetMain.resolveTarget → ServerWorkspace（读 xml）+ ZoneResolver（查 res
 
 **失败原因的去重键必须"跨玩家稳定"**（2026-09-29 实测踩到）：`FleetMetrics` 用**原因文本**做去重键，
 所以异常消息里**不能带易变数据**（账号、时间戳、序号）。带上的后果是每个玩家都算一条新原因：
-`sworn-write` 20 玩家一轮，同一成因（建队后一直回 `176005`）被记成 **20 条一模一样的行**，
+同一成因（例如某条准备请求持续返回同一业务码）被记成 **20 条一模一样的行**，
 把 `MAX_FAILURE_SAMPLES`(20) 的样本上限占满，而真正要看的"哪个 cmd / 哪种成因"反而被淹没。
 
 做法：
@@ -289,8 +288,7 @@ extension 也拿不到确定的 IDE XML 支持（靠内容嗅探是碰运气）�
    - 用例的表现是"30 条全挂"：首条报 `SAXParseException`，其余是
      `NoClassDefFoundError: ActorRuntimeConfig$SharedConfig` 的连锁失败 ——
      **真正的错因被淹没在连锁里**。
-   - 服的表现是"进程还活着但 Sworn 的 Actor 模块没注册"
-     （`SwornTeamActorModule.<clinit>` → `StatefulActorEntry.<init>` 挂在配置加载上），
+   - 服的表现是"进程还活着但某个业务 Actor 模块没注册"（业务入口类初始化挂在配置加载失败上），
      看起来像"业务坏了"而不是"配置坏了"。
    - **已加防回归用例**：`ActorRuntimeXmlResourceTest`（`game-platform/actor-virtual` 与
      `game-platform/actor-pool` 各一份）——

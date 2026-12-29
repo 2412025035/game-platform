@@ -57,5 +57,5 @@ bin\start-config-studio.cmd -JavaHome "C:\Users\you\.jdks\ms-25.0.4.1"
 ## 这个包是怎么来的
 
 `mvn package` 在 `tools/config-export/target/` 下产出 `config-export-1.0.0-deploy/`（目录）、
-`.zip` 与 `.tar.gz`，布局见 `src/main/assembly/assembly.xml`。页面资源（`studio/`）是
-提交进仓库的构建产物，打这个包不需要 node。
+`.zip` 与 `.tar.gz`，布局见 `src/main/assembly/assembly.xml`。页面资源（`studio/`）由
+`frontend-maven-plugin` 在 Maven 构建期生成（构建机需要 node/网络），**解压使用这个包不需要 node**。

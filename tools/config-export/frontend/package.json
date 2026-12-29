@@ -2,7 +2,7 @@
   "name": "config-studio-ui",
   "private": true,
   "type": "module",
-  "description": "config-studio 的前端（Vue 3 + Element Plus）。构建产物提交在 ../src/main/resources/studio/，mvn install 不依赖 node。",
+  "description": "config-studio 的前端（Vue 3 + Element Plus）。构建产物由 Maven 构建期生成到 ../target/generated-resources/studio/，不进仓库。",
   "scripts": {
     "dev": "vite",
     "build": "vite build"

@@ -14,7 +14,7 @@
 -->
 <Scenario name="断言失败自检" onFail="continue">
 
-    <defaults profile="GLOBAL" io="10"/>
+    <defaults profile="NORMAL" io="10"/>
 
     <phase name="第一步：必然失败的断言">
         <run command="single" window="64" messages="3000"/>

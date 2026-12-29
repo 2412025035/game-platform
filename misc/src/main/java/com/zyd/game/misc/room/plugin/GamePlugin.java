@@ -27,4 +27,15 @@ public interface GamePlugin {
      * @return 处理器列表；不得为 {@code null}
      */
     List<GameHandler> gameHandlers();
+
+    /**
+     * 本插件经 {@code RoomLinks#send} 主动推给客户端的命令字（如 {@code 3_100} 发牌通知）。
+     *
+     * <p>跨服房间经通道 C 回源游戏服时，插件推送的入站操作名是 {@code room.game:<cmd>}。
+     * 游戏服（{@code PeerRoomPushOperation}）在启动期按本方法声明的命令字登记入站操作 ——
+     * 漏声明会让那条推送被互调层当成「未注册操作」丢掉，而日志里只有一条 UNSUPPORTED。
+     *
+     * @return 命令字列表；不得为 {@code null}（没有主动推送的插件返回空列表）
+     */
+    List<String> pushCommands();
 }

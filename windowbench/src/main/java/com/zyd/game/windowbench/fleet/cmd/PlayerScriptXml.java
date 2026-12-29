@@ -19,18 +19,14 @@ import java.util.Set;
  * <h2>格式</h2>
  * <pre>{@code
  * <?xml version="1.0" encoding="UTF-8"?>
- * <player-script name="sworn-read-xml" description="结义界面读型稳态（XML 版）">
+ * <player-script name="sample-read" description="示例读型编排">
  *     <setup>
- *         <sworn-create-team/>
- *         <sworn-await-usable/>
+ *         <send cmd="0_0" expect="resultConst" expectValue="1"/>
  *     </setup>
  *     <steady>
- *         <send cmd="80_0" expect="resultConst" expectValue="1"/>
- *         <send cmd="80_4" expect="resultConst" expectValue="1">
- *             <param name="start" type="int" value="0"/>
- *             <param name="end" type="int" value="20"/>
+ *         <send cmd="0_3" expect="resultConst" expectValue="1">
+ *             <param name="typeId" type="int" value="1"/>
  *         </send>
- *         <sworn-burst times="10"/>
  *     </steady>
  * </player-script>
  * }</pre>
@@ -39,7 +35,7 @@ import java.util.Set;
  *   <li><b>标签名 = 原语名</b>，不认识的名字会报错并列出全部可用原语；</li>
  *   <li>{@code <steady>} 必须有且至少一条命令 —— 没有稳态段的场景登录后什么都不做，
  *       那是一次"看起来成功的空压测"；</li>
- *   <li>{@code <setup>} 可省略（纯稳态脚本，例如只用 {@code 80_0} 的轻读）；</li>
+ *   <li>{@code <setup>} 可省略（纯稳态脚本）；</li>
  *   <li>{@code name} 缺省时用文件名（不含扩展名）；</li>
  *   <li>每个原语的属性写错（多写/拼错）会报错并列出可用属性，
  *       而不是静默忽略那一项。</li>

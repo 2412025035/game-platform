@@ -1,5 +1,9 @@
 # Actor 模块规则（Key / 并发 / 模式约定）
 
+> **规则正文（唯一出处）**：本文是 `actor-virtual` 与 `actor-pool` 共享的规则正文。
+> 线程池版 `actor-pool` 只维护差异说明（`actor-pool/src/main/java/com/zyd/game/actor/pool/actor-key-rules.md`），
+> 未列出的规则以本文为准。
+
 > **2026-12-10 已变更**：执行资源维度改为 lane（`ActorLane`：内置 `CRITICAL` / `NORMAL` / `BEST_EFFORT`，
 > 并已开放 `ActorLane.define(name, LanePolicy)` 供下游代码扩展；默认 `actor/actor_runtime.xml` 移至
 > `src/main/resources` 随模块发布，消费方放同名文件覆盖，启动日志打印生效 URL 与多副本 WARN）；
@@ -42,7 +46,7 @@ ActorRuntimeSettings  不可变参数集（原 13 参构造方法的替代）
 - 运行时要读写邮箱的调度状态时走具名方法（`tryMarkEnqueued` / `markIdle` / `tryRemove` …），不直接碰字段。
 
 - 业务代码不要直接拼接原始 actor id 字符串。
-- 使用 `ActorKey` 或领域 key 工厂（例如 `SwornActorKey.team(...)`）。
+- 使用 `ActorKey` 或领域 key 工厂（例如业务模块自己的 `XxxActorKey.team(...)`）。
 - `ActorManager` 是唯一负责把 key 编码为 runtime 字符串 id 的入口。
 - 如果编码格式调整，只修改 key 对象和 manager。
 - `ActorKey` 提供 `actorType()/variant()/id()/encode()/decode()`：
@@ -89,13 +93,14 @@ ActorRuntimeSettings  不可变参数集（原 13 参构造方法的替代）
           （框架会检测并记录错误日志）；不要把 `this` 注册给外部监听器
         - **异步回调里禁止直接改内部属性**：`thenAccept(...)` 的 lambda 不在 actor 上下文，必须重新投递消息
         - 消息体内不要阻塞等待其他 actor 的结果
-    - 实际接入案例（可直接参照）：
-        - `业务服工程` 的 `UserSwornTeamActor`（内部属性 = 该玩家的待落库结义积分增量）
+    - 历史接入案例（原业务实现已不在本仓库，仅作模式参考）：
+        - 曾以 `UserSwornTeamActor`（内部属性 = 该玩家的待落库结义积分增量）
             + `SwornUserActorModule`（类型入口，`StatefulActorTypeEntry<UserSwornTeamActor>`）
-            + `SwornTeamActorModule`（`StatefulActorTypeEntry<SwornTeamActor>`，队伍实体）
+            + `SwornTeamActorModule`（`StatefulActorTypeEntry<SwornTeamActor>`，队伍实体）接入
         - 该案例展示：`onCreate` 初始化、消息改内部属性、`onPassivate` 批量落库失败则
           `RETRY_LATER`（只抵扣本次已落库量）、`onDestroy` 收尾；并明确标注落库是
           **at-least-once**（累加型写操作重试可能重复累加）
+        - 可运行的参照见本模块测试 `ActorTypeContractTest` / `ActorPassivationSemanticsTest`
     - **actor 的身份维度必须与"状态的归属"一致**：
         - 判定依据是**持久化主键 / 数据归属**，不是"业务上跟谁相关"
         - 反例：结义积分写的是 `c_usercounter`（主键 UserId），却把 actor 建成
@@ -205,7 +210,7 @@ ActorRuntimeSettings  不可变参数集（原 13 参构造方法的替代）
       （`ActorScope` / `ActorLifecycleRules` / `ActorSubjectAlive`），已整体删除 ——
       它们服务的是"跨模块复用同一维度规则"这个**还没有使用者**的能力，代价是 6 个概念 +
       2 个进程级静态状态。恢复方式（"如何判断主体是否在线"定了之后）见
-      `actor-stateful-design.md` §25.7；挂载点就是本方法，**不需要改邮箱**
+      `archive/module-docs/actor-virtual/actor-stateful-design.md` §25.7；挂载点就是本方法，**不需要改邮箱**
     - 生效范围：策略在 actor **首次创建邮箱**时绑定，运行期不热切换
 - Actor 运行时参数读取方式：
     - 不再通过 JVM `-D` 系统属性读取
@@ -290,7 +295,7 @@ ActorRuntimeSettings  不可变参数集（原 13 参构造方法的替代）
         - 压力通道 = 只看 preset：压力阈值的 `100` **不是"关闭"而是"只在完全饱和时触发"**
           （`permitUsagePercent >= 100` 确实会发生），所以它的"关掉"只能由 preset 表达
     - **压力通道的实测口径与决策**（2026-09-24，实测台 `ActorRecyclePressureBench`，
-      数据在 `platform-results/2026-09-24_182022-recycle-pressure/`，分析见 `actor-stateful-design.md` §25.11）：
+      数据在 `platform-results/2026-09-24_182022-recycle-pressure/`，分析见 `archive/module-docs/actor-virtual/actor-stateful-design.md` §25.11）：
         - 它表达的是"系统忙"，与"某些 actor 空闲"只是**弱相关**：
           候选都忙时 `pressure=2 / scanned=1479 / recycled=0`（生产参数、12 核、窗口 64、中位数 of 3）；
           混合负载（56 忙 + 8 空闲候选）下它把回收从 30038ms 提前到 10045ms
@@ -452,7 +457,7 @@ ActorRuntimeSettings  不可变参数集（原 13 参构造方法的替代）
       ```
     - **为什么判据必须在业务侧**：它是业务事实（心跳 / 会话生命周期 / 登出时间戳），
       框架从 actorId 推断不出来；曾经试过"框架维护按维度注册的在线表 + 缓冲计时"，
-      代价是 3 个类型 + 2 个进程级静态状态而业务侧零使用（见 `actor-stateful-design.md` §25.7）
+      代价是 3 个类型 + 2 个进程级静态状态而业务侧零使用（见 `archive/module-docs/actor-virtual/actor-stateful-design.md` §25.7）
     - **判据的三条约束**（写在 `ActorSubjectOfflinePolicy` 的类注释里）：
         1. 必须是**非阻塞的本地查询** —— 它在共享回收线程上同步执行（控制面定时池只有 2 个线程服务所有
            runtime），一次查库 / RPC 会拖住所有档位的回收与看门狗；

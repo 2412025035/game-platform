@@ -4,9 +4,10 @@
  * 规则见 docs/rules.md；用法：node scripts/check-doc-links.mjs [--root=...]
  *
  * 校验项：
- *  1. docs/plans/{todo,done} 与 plan-active.md / plan-done.md 双向覆盖，无悬空路径；
- *  2. 活动源码树中的「仓库根文档路径」（docs/…、<module>/docs/…）存在，
- *     排除模块内相对路径（如 engine/docs 文件里的 docs/01-...md）和 ../ 相对路径；
+ *  1. docs/plans/{todo,done}、archive/module-docs/ 与索引双向覆盖，无悬空路径；
+ *  2. 活动源码树中的「仓库根文档路径」（docs/…、archive/…、<module>/docs/…）存在，
+ *     排除模块内相对路径（如 engine/docs 文件里的 docs/01-...md）、../ 相对路径与冻结的 archive/history/；
+ *     反斜杠形式（docs\… 等）直接报错；
  *  3. 入口文档均指向 docs/rules.md，且不再引用已删除的 .trae/rules/plan-status-registration.md。
  *
  * 退出码：0 = 通过；1 = 存在错误。存量断链可分批修复，新增断链不允许合入。
@@ -25,8 +26,10 @@ const EXCLUDED_DIRS = new Set([
 ]);
 const TEXT_EXTS = new Set(['.md', '.java', '.xml', '.json', '.ts', '.js', '.mjs', '.ps1', '.yml', '.yaml', '.properties']);
 
-// 仓库根路径：<module>/docs/... 或 docs/...；不允许前置 ../ 或 game-platform/（旧仓库根前缀）
-const DOC_REF_RE = /(?:^|[\s(`"'])((?:[A-Za-z0-9._-]+\/)?docs\/[A-Za-z0-9._/-]+\.(?:md|png|jpg|jpeg|svg))(?=[\s)`"'>,;:。；，、]|$)/g;
+// 仓库根路径：<module>/docs/...、docs/... 或 archive/...；不允许前置 ../ 或 game-platform/（旧仓库根前缀）
+const DOC_REF_RE = /(?:^|[\s(`"'])((?:[A-Za-z0-9._-]+\/)?(?:docs|archive)\/[A-Za-z0-9._/-]+\.(?:md|png|jpg|jpeg|svg))(?=[\s)`"'>,;:。；，、]|$)/g;
+// 反斜杠形式的同等路径（docs\...、archive\...、<module>\docs\...），统一拒绝
+const BACKSLASH_REF_RE = /(?:^|[\s(`"'])((?:[A-Za-z0-9._-]+\\)*(?:docs|archive)\\[A-Za-z0-9._\\/-]+\.(?:md|png|jpg|jpeg|svg))(?=[\s)`"'>,;:。；，、]|$)/g;
 
 const MODULE_LOCAL_DOCS = new Set(['engine', 'mainserver', 'windowbench']);
 const errors = [];
@@ -88,14 +91,36 @@ function checkIndex(dirRel, indexRel) {
 checkIndex('docs/plans/todo', 'docs/plans/plan-active.md');
 checkIndex(['archive', 'plans', 'done'].join('/'), 'archive/plans/plan-done.md');
 
+function checkModuleDocsIndex() {
+  const dirRel = 'archive/module-docs';
+  const indexRel = `${dirRel}/README.md`;
+  const indexText = readText(path.join(root, indexRel));
+  if (!indexText) {
+    addError(`索引缺失：${indexRel}`);
+    return;
+  }
+  for (const file of walk(path.join(root, dirRel))) {
+    if (!file.endsWith('.md')) continue;
+    const rel = path.relative(root, file).split(path.sep).join('/');
+    if (rel === indexRel) continue;
+    if (!indexText.includes(rel)) addError(`${indexRel} 缺少登记行：${rel}`);
+  }
+}
+checkModuleDocsIndex();
+
 // 2. 活动源码树中的仓库根文档引用
 const files = walk(root);
 for (const file of files) {
   const rel = path.relative(root, file).split(path.sep).join('/');
   if (rel === 'docs/rules.md' || rel === 'scripts/check-doc-links.mjs') continue; // 规则与脚本里的示例路径
+  if (rel.startsWith('archive/history/')) continue; // 只读冻结的历史快照，不校验历史路径
   const text = readText(file);
   const topDir = rel.split('/')[0];
   const isModuleLocalDocs = MODULE_LOCAL_DOCS.has(topDir) && (rel.includes('/docs/') || rel.startsWith(`${topDir}/copilot-instructions.md`));
+
+  for (const match of text.matchAll(BACKSLASH_REF_RE)) {
+    addError(`反斜杠文档路径 ${rel} -> ${match[1]}（须改为 /）`);
+  }
 
   for (const match of text.matchAll(DOC_REF_RE)) {
     const ref = match[1];
@@ -114,6 +139,7 @@ for (const entry of [
   'docs/current/README.md',
   'docs/plans/plan-active.md',
   'archive/plans/plan-done.md',
+  'archive/module-docs/README.md',
   'archive/history/plan-status.md',
 ]) {
   const text = readText(path.join(root, entry));

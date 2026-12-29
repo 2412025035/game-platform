@@ -17,7 +17,8 @@
  *   <li>{@link com.zyd.game.actor.pool.ActorRuntimeStats} —— 快照数据本身（纯 record，不持有内部引用）。</li>
  * </ul>
  * 配置见 {@link com.zyd.game.actor.pool.ActorRuntimeConfig}（classpath
- * {@code actor-pool/actor_runtime.xml}），键位与流程规则见同目录 {@code actor-key-rules.md}。
+ * {@code actor-pool/actor_runtime.xml}），键位与流程规则见 {@code actor-virtual} 的
+ * {@code actor-key-rules.md}，本包差异见同目录 {@code actor-key-rules.md}。
  * <p>
  * <b>与虚拟线程版（{@code com.zyd.game.actor}）的关系</b>：
  * 本包是它的<b>线程池版</b> —— 调度结构、策略、回收、观测、有状态 actor 全部一致，
@@ -33,8 +34,8 @@
  *   <li><b>控制面定时池 2 个线程</b>：watchdog + 周期扫描 + 事件触发的立即扫描共用它。
  *       减到 1 会让立即扫描排队，表现为"事件通道配了却没提前扫"。</li>
  * </ul>
- * 有状态 actor 的设计说明（{@code actor-stateful-design.md}）与全部实测数字
- * 仍在 {@code actor} 包目录下 —— 那份文档记的是<b>虚拟线程版</b>的测量，
+ * 有状态 actor 的历史设计说明与全部实测数字见
+ * {@code archive/module-docs/actor-virtual/actor-stateful-design.md} —— 那份文档记的是<b>虚拟线程版</b>的测量，
  * 本包引用其中的<b>规则</b>，不引用其中的数字（数字与池大小强相关）。
  * <p>
  * <b>内部实现（不是 API，改动不保证兼容）</b>：按"谁拥有什么"分四组，读代码时先定位到组再看类。
@@ -67,7 +68,7 @@
  * <ul>
  *   <li>串行执行、有界队列与背压、overflow 补偿、passivation 状态、活动时间戳。
  *       <b>它的状态被 5 条路径共享</b>（提交 / 执行 / 回收 / 关闭 / 调度收尾），
- *       所以它刻意<b>不</b>按职责拆类 —— 理由与标记生命周期表见 {@code actor-stateful-design.md}；</li>
+ *       所以它刻意<b>不</b>按职责拆类 —— 理由与标记生命周期表见 {@code archive/module-docs/actor-virtual/actor-stateful-design.md}；</li>
  *   <li>{@link com.zyd.game.actor.pool.internal.PendingItem} 及其实现 —— 队列元素多态
  *       （无状态任务/消息、有状态操作/查询、框架 passivation）。</li>
  * </ul>
@@ -114,7 +115,7 @@
  *   <tr><td>某个 actor 该不该回收（按 actor 定制）</td>
  *       <td>入口类覆写 {@code ActorTypeEntry#mailboxLifecyclePolicyOf(ActorKey)}；
  *           维度（用户 / 服）由该覆写自己按 {@code type()} / {@code id()} 判断 ——
- *           框架不提供"维度"概念（2026-09-24 起，见设计文档 §25.7 的待定事项）</td></tr>
+ *           框架不提供"维度"概念（2026-09-24 起，见归档设计文档 {@code archive/module-docs/actor-virtual/actor-stateful-design.md} §25.7 的待定事项）</td></tr>
  *   <tr><td>回收到底有没有生效（线上判据）</td>
  *       <td>{@code ActorRuntimeMonitor.snapshot().recycle()} 的三个数 ——
  *           读法与三种组合的含义见 {@code ActorRecycleStats}</td></tr>
@@ -127,7 +128,7 @@
  *       <td>{@code ActorMailbox.offer} / {@code submit} / {@code fullReason}</td></tr>
  *   <tr><td>passivation（落库与重试）</td>
  *       <td>{@code ActorMailbox} 的 5 个标记 + {@code finalizePassivation} / {@code onPassivationRetryLater}；
- *           标记生命周期见 {@code actor-stateful-design.md}</td></tr>
+ *           标记生命周期见 {@code archive/module-docs/actor-virtual/actor-stateful-design.md}</td></tr>
  *   <tr><td>观测上报与开关</td>
  *       <td>{@link com.zyd.game.actor.pool.internal.ActorObservation}（总开关）+ {@code TypePermitReporter}
  *           （周期上报）+ {@link com.zyd.game.actor.pool.ActorRuntimeMonitor}（快照）</td></tr>

@@ -13,7 +13,7 @@ import org.junit.Test;
  * 内置模拟负载必须能作为 {@code --adapterClass} 的<b>目标</b>被加载。
  *
  * <h2>为什么需要它</h2>
- * 本副本删掉原版的业务适配器（{@code loads/Sworn*ActorLoad}）之后，{@code --adapterClass}
+ * 本副本删掉原版的业务适配器（{@code loads/*ActorLoad}）之后，{@code --adapterClass}
  * 一度<b>没有任何可用的目标</b>：适配器加载器要求"public 无参构造 + 实现 {@link LoadSource}"，
  * 而 {@link SyntheticLoad} 的构造器当时要求传 {@link com.zyd.game.windowbench.BenchPlan}。
  * 于是文档里的 {@code --adapterClass} 用法实际跑不起来。

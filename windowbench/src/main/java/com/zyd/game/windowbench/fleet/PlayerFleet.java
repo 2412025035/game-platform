@@ -341,7 +341,7 @@ public final class PlayerFleet implements AutoCloseable {
                 return;
             }
             counted = true;
-            // 上手动作只做一次（例如结义脚本要先建队）。放在 run 循环之前：
+            // 上手动作只做一次（例如建立业务前置状态）。放在 run 循环之前：
             // 它不是"每一轮都该发生的事"，写入 run() 第二轮就会回"已在队伍中"。
             script.onLoggedIn(player);
             runScriptRounds(player);
@@ -524,18 +524,11 @@ public final class PlayerFleet implements AutoCloseable {
     private void runScriptRounds(VirtualPlayer player) throws Exception {
         long thinkTimeMs = config.thinkTimeMs();
         int maxIterations = config.iterationsPerPlayer();
-        int burst = config.burstPerRound();
         int iteration = 0;
         while (!stopped.get() && player.isActive()) {
             iteration++;
             long attemptsBefore = metrics.attempts();
             script.run(player);
-            if (burst > 0) {
-                // 补在 script.run 之后、收工判定之前：这样最后一轮也会带上突发，
-                // 否则 iterations 模式下"每轮 N 条"会少算一次。
-                // 补的是什么由脚本自己决定（引擎不认识具体业务），见 PlayerScript#burst。
-                script.burst(player, burst);
-            }
             if (maxIterations > 0 && iteration >= maxIterations) {
                 // 只让本玩家收工，不 set(stopped)：全局停止会让先跑完的玩家
                 // 把其它玩家一起带走，那样每个玩家的样本量都不一样，分位数不可比。

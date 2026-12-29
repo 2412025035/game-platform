@@ -110,7 +110,7 @@ public class FleetMetricsTest {
      * 带上账号便于定位。账号每个玩家都不同 → 每个玩家都算一条新原因 → 报告里刷出
      * {@code MAX_FAILURE_SAMPLES}(20) 条一模一样的行，把样本上限占满，
      * 而真正要看的"哪个 cmd / 哪种成因"反而被淹没。
-     * 实测：{@code sworn-write} 20 玩家一轮，同一成因（建队后一直回 176005）被记成 20 条。
+     * 实测：20 玩家一轮，同一成因被每个玩家各记一次，会刷出 20 条一模一样的行。
      * <p>
      * 治本是脚本不把易变数据写进异常消息（账号进日志），这里是第二道防线 ——
      * 让"报告可读"不依赖每个脚本作者都记得那条约定。
@@ -119,11 +119,11 @@ public class FleetMetricsTest {
     public void failureCauseDedupIgnoresPerPlayerAccount() {
         FleetMetrics metrics = new FleetMetrics();
         metrics.recordFailureCause(new IllegalStateException(
-                "建队后等了 10 次（每次 200ms）仍回 176005，account=swpk2-0929134448-000001"));
+                "等待前置状态 10 次（每次 200ms）仍返回失败码 409，account=bench-000001"));
         metrics.recordFailureCause(new IllegalStateException(
-                "建队后等了 10 次（每次 200ms）仍回 176005，account=swpk2-0929134448-000019"));
+                "等待前置状态 10 次（每次 200ms）仍返回失败码 409，account=bench-000019"));
         metrics.recordFailureCause(
-                "登录被拒绝: resultConst=2006, resultMsg=被抢先登录，请重试。 account=swpk2-0929134448-000007");
+                "登录被拒绝: resultConst=2006, resultMsg=被抢先登录，请重试。 account=bench-000007");
 
         assertEquals("同一成因、不同账号必须只算一条: " + metrics.failureSamples(),
                 2, metrics.failureSamples().size());
@@ -137,8 +137,8 @@ public class FleetMetricsTest {
     @Test
     public void failureCauseDedupKeepsDistinctCausesApart() {
         FleetMetrics metrics = new FleetMetrics();
-        metrics.recordFailureCause(new IllegalStateException("建队后仍回 176005，account=a-1"));
-        metrics.recordFailureCause(new IllegalStateException("等待小队生效时拿到非预期返回码 176012，account=a-2"));
+        metrics.recordFailureCause(new IllegalStateException("前置状态未就绪返回 409，account=a-1"));
+        metrics.recordFailureCause(new IllegalStateException("等待前置状态时拿到非预期返回码 503，account=a-2"));
 
         assertEquals("成因不同必须各算一条: " + metrics.failureSamples(),
                 2, metrics.failureSamples().size());

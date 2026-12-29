@@ -729,7 +729,7 @@ DRAINING → 踢人 → 等 0 在线 → 刷库（FLUSHED）
 | `actor-virtual/copilot-instructions.md` | 删 `ActorRuntimeProfile` / `<Global>` / `<Sworn>` / `<Module>` 相关段落，指向设计文档 |
 | `actor-pool/copilot-instructions.md` | 同上 |
 | `actor-virtual/actor-key-rules.md` | `module` → `actorType`、`type` → `variant`；`variant` 语义 |
-| `actor-virtual/actor-stateful-design.md` | 只改与本改造冲突的段落（`ActorScope` 的历史删除记录要加一句「2026-12-09 因归属切换重新引入」） |
+| `archive/module-docs/actor-virtual/actor-stateful-design.md` | 只改与本改造冲突的段落（`ActorScope` 的历史删除记录要加一句「2026-12-09 因归属切换重新引入」） |
 
 **验收**：文档里 `grep 'ActorRuntimeProfile|<Global>|<Sworn>|<Module'` 只剩「历史/已取代」说明。
 
@@ -847,7 +847,7 @@ mvn -B -pl actor-virtual,actor-pool,engine,mainserver,crossserver,windowbench,en
 | 任务 | 文件 |
 |---|---|
 | T04 | `engine/src/main/resources/actor/actor_runtime.xml`、`actor-virtual/src/test/resources/actor/actor_runtime.xml`、`actor-pool/src/test/resources/actor-pool/actor_runtime.xml` |
-| T19 | `docs/reference/user-guide.md`、`docs/reference/development-index.md`、`archive/plans/done/actor-improvement-and-config-simplification-plan-2026-12-04.md`、`actor-virtual/copilot-instructions.md`、`actor-pool/copilot-instructions.md`、`actor-virtual/actor-key-rules.md`、`actor-virtual/actor-stateful-design.md` |
+| T19 | `docs/reference/user-guide.md`、`docs/reference/development-index.md`、`archive/plans/done/actor-improvement-and-config-simplification-plan-2026-12-04.md`、`actor-virtual/copilot-instructions.md`、`actor-pool/copilot-instructions.md`、`actor-virtual/actor-key-rules.md`、`archive/module-docs/actor-virtual/actor-stateful-design.md` |
 
 ---
 

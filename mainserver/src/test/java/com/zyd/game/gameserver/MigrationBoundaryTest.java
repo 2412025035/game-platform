@@ -35,7 +35,7 @@ import static org.junit.Assert.*;
  * <h2>它不检查什么</h2>
  * <ul>
  *   <li>基础设施第三方库（{@code utils} / {@code dbconnector} 等）——
- *       它们是「当前依赖」而不是「不该有」，清单在 {@code docs/external-dependencies.md}；</li>
+ *       它们是「当前依赖」而不是「不该有」，清单在 {@code archive/module-docs/mainserver/external-dependencies.md}；</li>
  *   <li>业务<b>类名</b>（不带包名的短名）：无法与同名架构类区分，只能靠人评审。</li>
  * </ul>
  *
@@ -93,7 +93,7 @@ public class MigrationBoundaryTest {
         if (!violations.isEmpty()) {
             fail("本模块是基础架构层，不得引用业务包 zz（共 " + violations.size() + " 处）。"
                     + "\n处置：要么把这段业务调用标成「业务接入点」删掉"
-                    + "（见 mainserver/docs/external-dependencies.md 的 1.2 节），"
+                    + "（见 archive/module-docs/mainserver/external-dependencies.md 的 1.2 节），"
                     + "\n要么把整个文件退回业务层，等对应玩法自有化后再迁。\n"
                     + String.join("\n", violations));
         }

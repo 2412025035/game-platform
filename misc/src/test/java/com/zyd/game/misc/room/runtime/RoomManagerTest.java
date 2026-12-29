@@ -136,6 +136,11 @@ public class RoomManagerTest {
                     public List<GameHandler> gameHandlers() {
                         return List.of();
                     }
+
+                    @Override
+                    public List<String> pushCommands() {
+                        return List.of();
+                    }
                 };
         try {
             manager.register(broken);

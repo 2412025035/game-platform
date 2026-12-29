@@ -47,7 +47,7 @@ import java.util.Map;
  * <pre>
  *   --windows=16,32,64,128,256,512   sweep 待测窗口
  *   --window=256                     single/moduleGate/calibrate 的窗口
- *   --profile=GLOBAL|SWORN           压哪个档位（两者窗口独立）
+ *   --profile=NORMAL|CRITICAL|BEST_EFFORT  压哪个档位（各档位窗口独立）
  *   --messages=20000                 消息总数
  *   --actors=500                     参与的 actor 数（必须 >= 窗口，否则窗口压不满）
  *   --io=10                          模拟 IO 毫秒；--cpu=200 模拟 CPU 微秒；--cpuPercent=20 走 CPU 的比例
@@ -129,7 +129,7 @@ public final class SingleRunMain {
                 ? Path.of(options.get("out"))
                 : defaultResultsRoot();
         try (RunRecorder recorder = RunRecorder.start(command, resultsRoot, args, List.of(
-                "档位      : " + options.getOrDefault("profile", "GLOBAL"),
+                "档位      : " + options.getOrDefault("profile", "NORMAL"),
                 "载入类    : " + (options.containsKey("adapterSource")
                         ? options.get("adapterSource")
                         : options.getOrDefault("adapterClass", "内置模拟负载"))))) {
@@ -184,7 +184,7 @@ public final class SingleRunMain {
                   --messages=200000       总消息数
                   --io=10                 每条消息模拟 IO 毫秒（测窗口容量要用它让消息阻塞）
                   --cpu=200 --cpuPercent=20   每条消息的 CPU 微秒与占比
-                  --profile=SWORN         被测档位（GLOBAL / SWORN）
+                  --profile=NORMAL        被测档位（NORMAL / CRITICAL / BEST_EFFORT）
                   --modulePermit=0        模块额度（0 = 不限制）
                   --targets=<file.xml>    advise 的模块清单（name / qps / adapter）
                   --mailbox=2048          单 actor 邮箱容量
@@ -709,7 +709,7 @@ public final class SingleRunMain {
         Report.line(" " + title);
         Report.line(" 本机核数     : " + Runtime.getRuntime().availableProcessors()
                 + "（carrier 池默认 = 核数，是真正并行的上限）");
-        Report.line(" 档位         : " + options.getOrDefault("profile", "GLOBAL"));
+        Report.line(" 档位         : " + options.getOrDefault("profile", "NORMAL"));
         Report.line(" 负载         : io=" + options.getOrDefault("io", "10") + "ms"
                 + " cpu=" + options.getOrDefault("cpu", "0") + "us@" + options.getOrDefault("cpuPercent", "0") + "%"
                 + " messages=" + options.getOrDefault("messages", "20000")

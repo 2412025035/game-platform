@@ -1,7 +1,6 @@
 package com.zyd.game.windowbench.fleet.cmd;
 
 import com.zyd.game.windowbench.fleet.VirtualPlayer;
-import com.zyd.game.windowbench.fleet.sworn.TeamNameGenerator;
 
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -25,7 +24,7 @@ import java.util.Map;
  * <h2>变量</h2>
  * 两类变量，解析顺序是"先本玩家变量，后内置变量"：
  * <ul>
- *   <li><b>本玩家变量</b> —— 由 {@code store} 属性从响应里取出来（例如小队 id），
+ *   <li><b>本玩家变量</b> —— 由 {@code store} 属性从响应里取出来（例如关联 id），
  *       或由用例显式 {@link #put}。同名时它<b>覆盖</b>内置变量；</li>
  *   <li><b>内置变量</b> —— {@link #variable} 里列出的那些，随账号与轮次变化。</li>
  * </ul>
@@ -34,9 +33,9 @@ import java.util.Map;
  */
 public final class CommandContext {
 
-    /** 全部内置变量名（错误信息与文档用）。{@code teamName:N} 是带参数形式，故单列。 */
+    /** 全部内置变量名（错误信息与文档用）。 */
     static final List<String> BUILTIN_NAMES = List.of(
-            "account", "index", "group", "role", "zoneId", "round", "teamName", "teamName:N");
+            "account", "index", "group", "role", "zoneId", "round");
 
     private final VirtualPlayer player;
     private final int groupSize;
@@ -150,22 +149,6 @@ public final class CommandContext {
         if ("round".equals(name)) {
             return String.valueOf(completedRounds);
         }
-        if ("teamName".equals(name)) {
-            return TeamNameGenerator.teamNameOf(player.account(), 0);
-        }
-        // teamName:N —— 第 N 个候选队名（N >= 1）。
-        // 存在的理由：服务端有两条队名检查（本服屏蔽词库 50005、微信文本检查 113），
-        // 换名重试是唯一稳的做法（见 SwornTeamOps#createTeam）。想自己发 80_2 的脚本
-        // 需要能在重试时换名字，否则"名字撞词库"就无解了。
-        if (name.startsWith("teamName:")) {
-            String raw = name.substring("teamName:".length()).trim();
-            try {
-                return TeamNameGenerator.teamNameOf(player.account(), Integer.parseInt(raw));
-            } catch (NumberFormatException e) {
-                throw new IllegalArgumentException(
-                        "内置变量 teamName: 后面必须是整数盐，实际是 '" + raw + "'", e);
-            }
-        }
         throw new IllegalArgumentException("没有名为 '" + name + "' 的变量；可用内置变量: "
                 + String.join(", ", BUILTIN_NAMES)
                 + "；本玩家已设置的变量: "
@@ -177,7 +160,7 @@ public final class CommandContext {
      * <p>
      * 没有 {@code ${}} 的字符串原样返回（不复制）。未闭合的 {@code ${}} 直接报错而不是
      * 原样留着 —— 后者会让一个拼错的占位符被当成普通文本发给服务端，
-     * 现象是"服务端说这个队名/参数不合法"，而真正的原因在脚本里。
+     * 现象是"服务端说这个参数不合法"，而真正的原因在脚本里。
      */
     public String resolve(String template) {
         if (template == null || template.indexOf("${") < 0) {

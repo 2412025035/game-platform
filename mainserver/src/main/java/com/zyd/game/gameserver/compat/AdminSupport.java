@@ -116,7 +116,7 @@ public interface AdminSupport {
      * <p><b>为什么不用 {@code boolean}</b>：三种结果必须分开 —— 「调整成功」「调整失败（引擎拒绝）」
      * 「这个引擎没有这项能力」。用 {@code boolean} 会把后两种压成一个 {@code false}，
      * 于是运维看到「调整失败」，会去查 worker 池；而真相是自有引擎的 worker 数是<b>启动期配置</b>，
-     * 根本没有运行时调整接口（见 {@code docs/userjob-to-lane.md} 第五节）。
+     * 根本没有运行时调整接口（见 {@code archive/module-docs/mainserver/userjob-to-lane.md} 第五节）。
      *
      * <p><b>为什么返回值是枚举而不是外部的 {@code ResultConst}</b>：端口里出现外部类型，
      * 自有实现就得伪造一个 —— 而「没有这项能力」在外部的 {@code ResultConst} 里没有对应取值。

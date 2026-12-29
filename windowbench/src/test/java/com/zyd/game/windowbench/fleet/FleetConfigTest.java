@@ -217,7 +217,7 @@ public class FleetConfigTest {
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
                 () -> Scripts.byName("no-such-script"));
         assertTrue("错误里要列出可用脚本: " + e.getMessage(), e.getMessage().contains("idle"));
-        assertTrue("内置脚本都应在目录里", Scripts.catalog().containsKey("sworn-read"));
+        assertTrue("内置脚本 idle 应在目录里", Scripts.catalog().containsKey("idle"));
     }
 
     /**
@@ -273,54 +273,6 @@ public class FleetConfigTest {
     @Test
     public void negativeRampUpIsRejected() throws Exception {
         assertParseFails("<run players=\"10\" script=\"idle\" rampUpSeconds=\"-1\"/>", "rampUpSeconds");
-    }
-
-    /**
-     * 轻请求突发：默认 0（不补），显式值能覆盖，负数与 {@code idle} 组合必须在开跑前报错。
-     * <p>
-     * 为什么 {@code idle} 组合要报错而不是静默忽略：{@code idle} 的语义就是"不发任何请求"
-     * （专门量纯连接承载量）。让它补突发会把这个脚本变成一个既不是 idle 也不是读型的第三种东西，
-     * 而报告上仍写着"idle"—— 读者会以为自己在看纯连接承载量。
-     */
-    @Test
-    public void burstPerRoundDefaultsToZeroAndRejectsBadCombinations() throws Exception {
-        assertEquals("默认不补突发", 0, FleetConfig.loadDefault().burstPerRound());
-
-        FleetConfig config = parse("<login zoneId=\"1001\"/><run players=\"10\" script=\"sworn-read\""
-                + " burstPerRound=\"7\"/>");
-        assertEquals(7, config.burstPerRound());
-
-        assertParseFails("<run players=\"10\" script=\"sworn-read\" burstPerRound=\"-1\"/>", "burstPerRound");
-        // 轻读 80_0 要求玩家在队里：idle 从不发请求，sworn-write 每轮以退队收尾 —— 都要拦住。
-        assertParseFails("<run players=\"10\" script=\"idle\" burstPerRound=\"5\"/>", "burstPerRound");
-        assertParseFails("<run players=\"10\" script=\"sworn-write\" burstPerRound=\"5\"/>", "176005");
-    }
-
-    /**
-     * {@code SUPPORTS_BURST} 与"脚本自己声明支持突发"必须一致。
-     * <p>
-     * 为什么需要这条：白名单是配置层的一张<b>字面量</b>表（配置层不能引用
-     * {@code fleet.script} 里的实现，那会形成包级循环），而"支不支持突发"的真正事实
-     * 在脚本侧 —— {@link PlayerScript#burstDescription()} 非空即支持。两处各写一份必然漂移，
-     * 而漂移的两个方向都是坏消息：
-     * <ul>
-     *   <li>白名单<b>多</b>了一个脚本：配置校验放行，跑到 {@code PlayerScript#burst}
-     *       的默认实现上直接抛，一轮压测跑到一半才炸；</li>
-     *   <li>白名单<b>少</b>了一个脚本：能力明明有，却被配置校验拦在门外，
-     *       现象是"这个开关对某个脚本不生效"，而报告上看不出原因。</li>
-     * </ul>
-     * 断言写成<b>集合相等</b>（不是包含），就是为了同时守住这两个方向。
-     */
-    @Test
-    public void burstWhitelistMatchesScriptsThatDeclareBurst() {
-        java.util.Set<String> declared = new java.util.TreeSet<>();
-        for (String name : Scripts.names()) {
-            if (!Scripts.byName(name).burstDescription().isEmpty()) {
-                declared.add(name);
-            }
-        }
-        assertEquals("SUPPORTS_BURST 必须正好等于「声明支持突发的脚本」",
-                new java.util.TreeSet<>(FleetConfig.SUPPORTS_BURST), declared);
     }
 
     // ---- 辅助 ----

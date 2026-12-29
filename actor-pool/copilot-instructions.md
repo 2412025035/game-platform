@@ -1,5 +1,7 @@
 # actor-pool 模块约定（`com.zyd.game.actor.pool`，线程池版）
 
+> **文档状态（2026-12-29）**：本文件以顶部 2026-12-10 变更块为现行口径，正文旧名称 / 旧节点为历史描述；规则正文唯一出处是 `actor-virtual` 同包的 `actor-key-rules.md`，同包 `actor-key-rules.md` 只是线程池版差异说明；`actor-stateful-design.md` 已归档至 `archive/module-docs/actor-virtual/actor-stateful-design.md`（只读）。模块文档总览见 `docs/reference/development-index.md` §1.1。
+>
 > **2026-12-10 已变更（配置形态以本节为准）**：`actor/actor_runtime.xml` 只剩 `<Common>` / `<Lane>` / `<Type>` 三种节点；
 > 执行资源按 lane 分配（`ActorLane`：`CRITICAL` / `NORMAL` / `BEST_EFFORT`，每档窗口独立），
 > lane 属性为 `window` / `windowFactor`（**二选一**）以及 `maxMessagesPerSchedule` / `mailboxCapacity` / `lifecycle`；
@@ -89,8 +91,8 @@
   是"池版更严"的写法，**2026-10-21 已回迁给 `actor-virtual`**，现在两边逐字相同（见 §三·一）；
 - 测试源码 **2 个只在 pool 存在**：`ActorThreadPoolExecutionTest`（池独有规则）、本守卫自身。
 - **文档**（源码树里的 `.md`，第 4 条断言 `sourceTreeDocsMustBeRegistered`）：
-  `actor-key-rules.md` 登记为"有意不同"（池版正文前多一段本包独有规则 + 两行"工具脚本/容量测试工程"改成"本包未提供"）；
-  `actor-stateful-design.md` 登记为"只在 `actor-virtual`"（198KB 的虚拟线程版实测记录，本包刻意不复制、只在规则文档里指过来）。
+  `actor-key-rules.md` 登记为"有意不同"（池版只保留线程池差异说明并指向 `actor-virtual` 的规则正文）；
+  `actor-stateful-design.md` 已从源码树移入 `archive/module-docs/actor-virtual/`（197 KB 虚拟线程版历史实测记录）；源码树当前没有只在 `actor-virtual` 存在的 `.md`，`DOC_ONLY_IN_VIRTUAL` 为空。
 
 **2026-10-21 的同步结果**（用户要求"把适宜的修改从 virtual 同步到 pool，线程池实现不动"）：
 从 V1 补齐了 5 个用例类（`ActorRuntimeConfigTest` / `ActorRuntimeSmokeTest` / `TypePermitGateTest` /

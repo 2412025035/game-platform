@@ -13,7 +13,7 @@ import java.util.TreeSet;
  * 目的是"<b>加原语不改执行器</b>"：新原语只需要写一个 {@link Command} 实现，
  * 再 {@link #register} 一行。若用 {@code switch (node.name())}，每加一个原语都要改
  * 分派处，于是"业务原语"和"组合原语"就会被迫堆在同一个文件里，
- * 而这个文件会随着模块数增长（Sworn、商店、任务、战斗……）。
+ * 而这个文件会随着业务模块增长（商店、任务、战斗……）。
  *
  * <h2>未知名字必须报错，且列出可用项</h2>
  * 拼错一个原语名（{@code <sned/>}）在静默忽略时表现为"这一条请求没发出去"，
@@ -48,10 +48,9 @@ public final class CommandRegistry {
     private boolean sealed;
 
     /**
-     * 全部内置原语：通用协议原语 + 各业务模块原语。
+     * 全部内置原语：通用的协议发送、组合、等待与跨玩家会合。
      * <p>
-     * 业务模块原语按模块各自一个类（例如 {@link SwornCommands}），在这里汇总注册 ——
-     * 加一个新模块 = 加一个类 + 这里一行。
+     * 具体业务动作由 {@code <send>} 命令与参数组合表达，引擎不认识任何具体业务。
      */
     public static CommandRegistry builtin() {
         CommandRegistry registry = new CommandRegistry();
@@ -61,7 +60,6 @@ public final class CommandRegistry {
         registry.register("when", "角色守卫：子命令只在匹配的角色上执行（多玩家交互用）", WhenCommand::new);
         registry.register("publish", "把值放进跨玩家会合点，供同组的另一个玩家取用", PublishCommand::new);
         registry.register("take", "从跨玩家会合点取值（有界等待），放进本玩家变量", TakeCommand::new);
-        SwornCommands.register(registry);
         return registry;
     }
 

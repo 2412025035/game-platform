@@ -18,7 +18,7 @@ import com.zyd.game.actor.ActorTypeEntry;
  * <h2>它解决的需求</h2>
  * "用户在线时，用户维度的 Actor 不希望被回收；服务器维度的 Actor 按自己的规则回收。"
  * 框架本身<b>不认识"维度"</b>，也不维护在线表（那套机制 2026-09-24 被整体移除，
- * 见 {@code actor-stateful-design.md} §25.7），所以维度判断与在线判断都落在这一处。
+ * 见 {@code archive/module-docs/actor-virtual/actor-stateful-design.md} §25.7），所以维度判断与在线判断都落在这一处。
  *
  * <h2>为什么必须自己判断，而不能从 actorId 推断</h2>
  * {@code ActorKey} = {@code module:type:id}，其中 {@code type} 是<b>业务类型</b>

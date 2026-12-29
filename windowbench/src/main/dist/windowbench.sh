@@ -6,7 +6,7 @@
 # 写两份必然漂移（例如这里补了默认端口、Java 那边没补，两边行为就不一样了）。
 #
 # 用法：
-#   ./windowbench.sh fleet --script=sworn-ready --players=10 --duration=20 --host=<ip> --port=<port> --zone=<id>
+#   ./windowbench.sh fleet --script=idle --players=10 --duration=20 --host=<ip> --port=<port> --zone=<id>
 #   ./windowbench.sh fleet --dry-run
 #   ./windowbench.sh advise --targets=targets/example-modules.xml
 #   ./windowbench.sh single sweep --io=10
@@ -35,7 +35,7 @@ cd "$ROOT"
 
 if [ "$#" -lt 1 ]; then
     echo "用法: $0 <fleet|single|scenario> [参数...]" >&2
-    echo "例：  $0 fleet --script=sworn-ready --players=10 --duration=20 --host=10.0.0.5 --port=9100 --zone=1" >&2
+    echo "例：  $0 fleet --script=idle --players=10 --duration=20 --host=10.0.0.5 --port=9100 --zone=1" >&2
     exit 2
 fi
 

@@ -29,8 +29,20 @@
 > 只发 `SCAN`/`ZCARD`/`ZRANGE`；配置 `gm.crossserver.*`；gm-web 增「跨服队列」页，详见 §12.6）。
 > **已知技术债（2026-12-27 复核；§12.8 第 1 条已随房间改造 P4 代码落地，其余仍待重构，正文为历史审计快照）**：`room.command` 原始 `cmd` 透传已替换为语义化 RPC（`room.leave/ready/nextRound/gameCommand`），
 > `RoomContract` / `RoomCalls` / `DdzRoomUnit` / `RoomCommandListeners` / `DoudizhuListeners` 按现行契约接线；
-> 唯一现行出处为 `archive/plans/done/room-refactor-plan-2026-12-27.md` §2.1.3、§6.1（含 `leave/ready/nextRound` 补 `leaseEpoch` 的后续项）。
 > 剩余 `DdzRoomUnit` 通用化、插件 SPI 接线、`games/doudizhu` 合并与 P6 清理由该方案 P4–P6 收尾。
+>
+> **2026-12-29 三服真多进程验收施工进展（先看这里）**：P0-1 开工，按四段推进（进度记录）——
+> 1. **已修跨服推送断点**：`GamePlugin` 增 `pushCommands()`（`DoudizhuPlugin` 声明 `3_3/3_100/3_101/3_102/3_200`），
+>    `PeerRoomPushOperation` 按插件登记 `room.game:<cmd>` 入站（`RoomExtension` 传入插件表），`Room.join` 重连时一律重放 `2_100`；
+>    定向用例 misc 50 / mainserver 16 / crossserver 2 全绿。
+> 2. **验收脚手架已落地并编译通过**：`crossserver` 测试侧新增 `GameServerMatchFlowProbe`（游戏服子进程，走生产
+>    `CrossServerRouterGateway`/`PeerService`/`MatchFlowService`/真实编解码与自动出牌）、`ThreeGameServerMatchE2ETest`
+>    （三游戏服 + room 主备 + match 主 + 真 `WarZonePublishProcess` + 真库/Redis，覆盖 P1 取消幂等/匹配器重启/同 `roomId` 与路由，
+>    P2 三端一局/重连/强制切主 Fence/NOT_OWNER 刷新/新主接管）、`ChildProcess` stdin 命令通道、
+>    `CrossServerDbTestSupport.prepareSingleGroup`（单组 `{1,2,3}` 主备）。
+> 3. **待做**：用真 MySQL/Redis 实跑该用例并修运行期缺陷（Stage 3）。
+> 4. **待做**：`archive/reports/` 验收证据 + 收口三步（Stage 4）。
+> 当前状态：代码与编译已绿，**真库/Redis 实跑未完成，P1/P2 仍不得标为已验收**。
 
 ## 0. 一页摘要
 

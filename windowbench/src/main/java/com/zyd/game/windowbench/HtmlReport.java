@@ -66,7 +66,7 @@ public final class HtmlReport {
      * 一次 Actor 测量（{@code results.tsv} 的一行 + 它的身份）。
      *
      * @param note    这一行来自哪个步骤（场景里用于对回步骤；单命令模式是命令名）
-     * @param profile 被测档位名（GLOBAL / SWORN …）
+     * @param profile 被测档位名（NORMAL / CRITICAL / BEST_EFFORT）
      * @param adapter 负载来源（真实适配器类名或“内置模拟负载”）
      */
     public record Row(String note, String profile, String adapter, BenchResult result) {

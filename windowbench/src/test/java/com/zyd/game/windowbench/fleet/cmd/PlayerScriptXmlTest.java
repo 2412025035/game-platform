@@ -3,13 +3,11 @@ package com.zyd.game.windowbench.fleet.cmd;
 import com.zyd.game.windowbench.Throws;
 import org.junit.Test;
 
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 /**
@@ -27,7 +25,7 @@ public class PlayerScriptXmlTest {
             <?xml version="1.0" encoding="UTF-8"?>
             <player-script name="unit-minimal" description="最小可用编排">
                 <steady>
-                    <send cmd="80_0" expect="resultConst" expectValue="1"/>
+                    <send cmd="0_3" expect="resultConst" expectValue="1"/>
                 </steady>
             </player-script>
             """;
@@ -37,12 +35,12 @@ public class PlayerScriptXmlTest {
         CommandScenario scenario = PlayerScriptXml.parse("""
                 <player-script name="unit-order" description="顺序">
                     <setup>
-                        <sworn-create-team/>
-                        <sworn-await-usable/>
+                        <send cmd="0_0" expect="resultConst"/>
+                        <send cmd="0_2" expect="resultConst"/>
                     </setup>
                     <steady>
-                        <send cmd="80_0" expect="resultConst"/>
-                        <send cmd="80_4" expect="resultConst"/>
+                        <send cmd="0_3" expect="resultConst"/>
+                        <send cmd="0_4" expect="resultConst"/>
                     </steady>
                 </player-script>
                 """, null);
@@ -51,12 +49,12 @@ public class PlayerScriptXmlTest {
         assertEquals(2, scenario.setupCommands().size());
         assertEquals(2, scenario.steadyCommands().size());
         // 顺序就是执行顺序：这里断言的是"第几条是什么"，不是"包含哪些"——
-        // 顺序错了压出来的东西完全不同（例如先读后建队必然全失败）。
-        assertEquals(List.of("80_2"), scenario.setupCommands().get(0).commands());
-        assertEquals(List.of("80_0"), scenario.setupCommands().get(1).commands());
-        assertEquals(List.of("80_0"), scenario.steadyCommands().get(0).commands());
-        assertEquals(List.of("80_4"), scenario.steadyCommands().get(1).commands());
-        assertEquals(List.of("80_2", "80_0", "80_4"), List.copyOf(scenario.allCommands()));
+        // 顺序错了压出来的东西完全不同。
+        assertEquals(List.of("0_0"), scenario.setupCommands().get(0).commands());
+        assertEquals(List.of("0_2"), scenario.setupCommands().get(1).commands());
+        assertEquals(List.of("0_3"), scenario.steadyCommands().get(0).commands());
+        assertEquals(List.of("0_4"), scenario.steadyCommands().get(1).commands());
+        assertEquals(List.of("0_0", "0_2", "0_3", "0_4"), List.copyOf(scenario.allCommands()));
     }
 
     @Test
@@ -71,7 +69,7 @@ public class PlayerScriptXmlTest {
         IllegalArgumentException failure = Throws.assertThrows(IllegalArgumentException.class,
                 () -> PlayerScriptXml.parse("""
                         <player-script name="unit-unknown">
-                            <steady><sned cmd="80_0"/></steady>
+                            <steady><sned cmd="0_3"/></steady>
                         </player-script>
                         """, null));
 
@@ -80,7 +78,8 @@ public class PlayerScriptXmlTest {
         // 必须列出可用项，且清单来自注册表本身：硬编码的清单一定会与实现漂移，
         // 然后把人引到一个不存在的原语上。
         assertTrue("要列出可用原语: " + message, message.contains("send"));
-        assertTrue("要列出业务原语: " + message, message.contains("sworn-create-team"));
+        assertTrue("要列出组合原语: " + message, message.contains("repeat"));
+        assertTrue("要列出会合原语: " + message, message.contains("take"));
     }
 
     @Test
@@ -88,7 +87,7 @@ public class PlayerScriptXmlTest {
         IllegalArgumentException failure = Throws.assertThrows(IllegalArgumentException.class,
                 () -> PlayerScriptXml.parse("""
                         <player-script name="unit-badattr">
-                            <steady><send cmd="80_0" expectVal="1"/></steady>
+                            <steady><send cmd="0_3" expectVal="1"/></steady>
                         </player-script>
                         """, null));
 
@@ -102,7 +101,7 @@ public class PlayerScriptXmlTest {
         IllegalArgumentException failure = Throws.assertThrows(IllegalArgumentException.class,
                 () -> PlayerScriptXml.parse("""
                         <player-script name="unit-nosteady">
-                            <setup><sworn-create-team/></setup>
+                            <setup><send cmd="0_3"/></setup>
                         </player-script>
                         """, null));
         assertTrue("要说明缺的是 steady 段: " + failure.getMessage(),
@@ -125,8 +124,8 @@ public class PlayerScriptXmlTest {
         IllegalArgumentException failure = Throws.assertThrows(IllegalArgumentException.class,
                 () -> PlayerScriptXml.parse("""
                         <player-script name="unit-dup">
-                            <steady><send cmd="80_0"/></steady>
-                            <steady><send cmd="80_4"/></steady>
+                            <steady><send cmd="0_3"/></steady>
+                            <steady><send cmd="0_2"/></steady>
                         </player-script>
                         """, null));
         assertTrue("要说明重复的是哪一段: " + failure.getMessage(),
@@ -138,7 +137,7 @@ public class PlayerScriptXmlTest {
         IllegalArgumentException failure = Throws.assertThrows(IllegalArgumentException.class,
                 () -> PlayerScriptXml.parse("""
                         <player-script name="unit-rootattr" descrption="拼错了">
-                            <steady><send cmd="80_0"/></steady>
+                            <steady><send cmd="0_3"/></steady>
                         </player-script>
                         """, null));
         assertTrue("要点出写错的根属性: " + failure.getMessage(),
@@ -160,10 +159,10 @@ public class PlayerScriptXmlTest {
         // 根节点不写 name 时用文件名（不含扩展名）。
         CommandScenario scenario = PlayerScriptXml.parse("""
                 <player-script>
-                    <steady><send cmd="80_0" expect="resultConst"/></steady>
+                    <steady><send cmd="0_3" expect="resultConst"/></steady>
                 </player-script>
-                """, Path.of("some/dir/sworn-read.xml"));
-        assertEquals("sworn-read", scenario.name());
+                """, Path.of("some/dir/sample-read.xml"));
+        assertEquals("sample-read", scenario.name());
     }
 
     @Test
@@ -178,17 +177,17 @@ public class PlayerScriptXmlTest {
                 <player-script name="unit-repeat">
                     <steady>
                         <repeat times="10">
-                            <send cmd="80_0" expect="resultConst"/>
+                            <send cmd="0_3" expect="resultConst"/>
                         </repeat>
                     </steady>
                 </player-script>
                 """, null);
-        assertEquals(List.of("80_0"), scenario.steadyCommands().get(0).commands());
+        assertEquals(List.of("0_3"), scenario.steadyCommands().get(0).commands());
 
         Throws.assertThrows(IllegalArgumentException.class,
                 () -> PlayerScriptXml.parse("""
                         <player-script name="unit-repeat-notimes">
-                            <steady><repeat><send cmd="80_0"/></repeat></steady>
+                            <steady><repeat><send cmd="0_3"/></repeat></steady>
                         </player-script>
                         """, null));
     }
@@ -201,8 +200,8 @@ public class PlayerScriptXmlTest {
                 () -> PlayerScriptXml.parse("""
                         <player-script name="unit-paramtype">
                             <steady>
-                                <send cmd="80_2">
-                                    <param name="teamName" value="Tabcdef"/>
+                                <send cmd="0_2">
+                                    <param name="name" value="Tabcdef"/>
                                 </send>
                             </steady>
                         </player-script>
@@ -214,8 +213,8 @@ public class PlayerScriptXmlTest {
         CommandScenario ok = PlayerScriptXml.parse("""
                 <player-script name="unit-paramtype-ok">
                     <steady>
-                        <send cmd="80_2">
-                            <param name="teamName" type="string" value="Tabcdef"/>
+                        <send cmd="0_2">
+                            <param name="name" type="string" value="Tabcdef"/>
                         </send>
                     </steady>
                 </player-script>
@@ -229,8 +228,8 @@ public class PlayerScriptXmlTest {
                 () -> PlayerScriptXml.parse("""
                         <player-script name="unit-paramtype-bad">
                             <steady>
-                                <send cmd="80_4">
-                                    <param name="start" type="integer" value="0"/>
+                                <send cmd="0_3">
+                                    <param name="typeId" type="integer" value="0"/>
                                 </send>
                             </steady>
                         </player-script>
@@ -246,7 +245,7 @@ public class PlayerScriptXmlTest {
                 () -> PlayerScriptXml.parse("""
                         <player-script name="unit-retry-noCode">
                             <steady>
-                                <send cmd="80_0" expect="resultConst" retries="5"/>
+                                <send cmd="0_3" expect="resultConst" retries="5"/>
                             </steady>
                         </player-script>
                         """, null));
@@ -256,7 +255,7 @@ public class PlayerScriptXmlTest {
                 () -> PlayerScriptXml.parse("""
                         <player-script name="unit-retry-noCount">
                             <steady>
-                                <send cmd="80_0" expect="resultConst" retryOn="176012"/>
+                                <send cmd="0_3" expect="resultConst" retryOn="409"/>
                             </steady>
                         </player-script>
                         """, null));
@@ -268,7 +267,7 @@ public class PlayerScriptXmlTest {
                 () -> PlayerScriptXml.parse("""
                         <player-script name="unit-retry-noExpect">
                             <steady>
-                                <send cmd="80_0" retryOn="176012" retries="3"/>
+                                <send cmd="0_3" retryOn="409" retries="3"/>
                             </steady>
                         </player-script>
                         """, null));
@@ -280,12 +279,24 @@ public class PlayerScriptXmlTest {
                 () -> PlayerScriptXml.parse("""
                         <player-script name="unit-store-bad">
                             <steady>
-                                <send cmd="80_0" expect="resultConst" store="teamId"/>
+                                <send cmd="0_3" expect="resultConst" store="sharedId"/>
                             </steady>
                         </player-script>
                         """, null));
         assertTrue("要写出正确格式: " + failure.getMessage(),
                 failure.getMessage().contains("变量名=响应字段名"));
+    }
+
+    @Test
+    public void storeLongIsAccepted() {
+        CommandScenario scenario = PlayerScriptXml.parse("""
+                <player-script name="unit-store-long">
+                    <steady>
+                        <send cmd="0_3" expect="resultConst" storeLong="userId=userId"/>
+                    </steady>
+                </player-script>
+                """, null);
+        assertTrue(scenario.steadyCommands().get(0).describe().contains("userId"));
     }
 
     @Test
@@ -298,26 +309,30 @@ public class PlayerScriptXmlTest {
                         <?xml version="1.0"?>
                         <!DOCTYPE player-script [<!ENTITY xxe SYSTEM "file:///c:/windows/win.ini">]>
                         <player-script name="unit-xxe">
-                            <steady><send cmd="80_0" expect="resultConst"/></steady>
+                            <steady><send cmd="0_3" expect="resultConst"/></steady>
                         </player-script>
                         """, null));
     }
 
     @Test
-    public void shippedExampleScenarioParsesAndMirrorsTheBuiltInScript() throws Exception {
-        Path file = Path.of("src", "main", "resources", "windowbench", "scenarios", "sworn-read.xml");
-        assertTrue("示例编排文件必须存在（工作目录应当是模块目录）: " + file.toAbsolutePath(),
-                Files.isRegularFile(file));
-
-        CommandScenario scenario = PlayerScriptXml.load(file);
-        assertEquals("sworn-read-xml", scenario.name());
-        assertEquals("上场段 = 建队 + 等生效", 2, scenario.setupCommands().size());
-        // 稳态 = 80_0 / 80_4 / 80_16 / 补发轻读，四条；少一条就说明示例被改坏了。
-        assertEquals(4, scenario.steadyCommands().size());
-        assertEquals(List.of("80_2", "80_0", "80_4", "80_16"), List.copyOf(scenario.allCommands()));
-        assertNotNull(scenario.description());
+    public void inlineScenarioDescribesSectionsAndCommands() {
+        CommandScenario scenario = PlayerScriptXml.parse("""
+                <player-script name="inline-sample" description="示例编排">
+                    <setup><send cmd="0_0" expect="resultConst"/></setup>
+                    <steady>
+                        <send cmd="0_3" expect="resultConst"/>
+                        <repeat times="2"><send cmd="0_2"/></repeat>
+                    </steady>
+                </player-script>
+                """, null);
+        assertEquals("inline-sample", scenario.name());
+        assertEquals(1, scenario.setupCommands().size());
+        assertEquals(2, scenario.steadyCommands().size());
+        assertEquals(List.of("0_0", "0_3", "0_2"), List.copyOf(scenario.allCommands()));
         assertTrue("描述里要说清这是 XML 编排: " + scenario.description(),
                 scenario.description().contains("XML 编排"));
+        assertTrue("明细里要列出上下场步骤: " + scenario.detail(),
+                scenario.detail().contains("上场步骤") && scenario.detail().contains("稳态步骤"));
     }
 
     @Test
@@ -325,7 +340,7 @@ public class PlayerScriptXmlTest {
         CommandScenario grouped = PlayerScriptXml.parse("""
                 <player-script name="unit-group" description="分组">
                     <group size="2"/>
-                    <steady><send cmd="80_0"/></steady>
+                    <steady><send cmd="0_3"/></steady>
                 </player-script>
                 """, null);
         assertEquals(2, grouped.groupSize());
@@ -344,19 +359,19 @@ public class PlayerScriptXmlTest {
         Throws.assertThrows(IllegalArgumentException.class, () -> PlayerScriptXml.parse("""
                 <player-script name="unit-group0">
                     <group size="0"/>
-                    <steady><send cmd="80_0"/></steady>
+                    <steady><send cmd="0_3"/></steady>
                 </player-script>
                 """, null));
         Throws.assertThrows(IllegalArgumentException.class, () -> PlayerScriptXml.parse("""
                 <player-script name="unit-group-bad">
                     <group size="two"/>
-                    <steady><send cmd="80_0"/></steady>
+                    <steady><send cmd="0_3"/></steady>
                 </player-script>
                 """, null));
         Throws.assertThrows(IllegalArgumentException.class, () -> PlayerScriptXml.parse("""
                 <player-script name="unit-group-none">
                     <group/>
-                    <steady><send cmd="80_0"/></steady>
+                    <steady><send cmd="0_3"/></steady>
                 </player-script>
                 """, null));
     }
@@ -369,7 +384,7 @@ public class PlayerScriptXmlTest {
                 () -> PlayerScriptXml.parse("""
                         <player-script name="unit-when-bad">
                             <steady>
-                                <when role="boss"><send cmd="80_0"/></when>
+                                <when role="boss"><send cmd="0_3"/></when>
                             </steady>
                         </player-script>
                         """, null));
@@ -383,14 +398,14 @@ public class PlayerScriptXmlTest {
                 <player-script name="unit-when-plan">
                     <group size="2"/>
                     <setup>
-                        <when role="leader"><send cmd="80_2"/></when>
-                        <when role="member"><send cmd="80_15"/></when>
+                        <when role="leader"><send cmd="0_3"/></when>
+                        <when role="member"><send cmd="0_2"/></when>
                     </setup>
-                    <steady><send cmd="80_0"/></steady>
+                    <steady><send cmd="0_4"/></steady>
                 </player-script>
                 """, null);
         // 守卫内的 cmd 仍要进计划：它们确实会被发出去（由那一半玩家发）。
-        assertEquals(List.of("80_2", "80_15", "80_0"), List.copyOf(scenario.allCommands()));
+        assertEquals(List.of("0_3", "0_2", "0_4"), List.copyOf(scenario.allCommands()));
     }
 
     @Test
@@ -398,7 +413,7 @@ public class PlayerScriptXmlTest {
         IllegalArgumentException failure = Throws.assertThrows(IllegalArgumentException.class,
                 () -> PlayerScriptXml.parse("""
                         <player-script name="unit-take-no-timeout">
-                            <steady><take channel="teamId" into="teamId"/></steady>
+                            <steady><take channel="sharedId" into="sharedId"/></steady>
                         </player-script>
                         """, null));
         assertTrue("要说明为什么必填（不给上限会让整轮静默卡死）: " + failure.getMessage(),
@@ -406,7 +421,7 @@ public class PlayerScriptXmlTest {
 
         Throws.assertThrows(IllegalArgumentException.class, () -> PlayerScriptXml.parse("""
                 <player-script name="unit-take-zero-timeout">
-                    <steady><take channel="teamId" into="teamId" timeoutMs="0"/></steady>
+                    <steady><take channel="sharedId" into="sharedId" timeoutMs="0"/></steady>
                 </player-script>
                 """, null));
     }
@@ -421,24 +436,25 @@ public class PlayerScriptXmlTest {
     }
 
     @Test
-    public void shippedPairScenarioParsesWithGroupingAndBothRoles() throws Exception {
-        Path file = Path.of("src", "main", "resources", "windowbench", "scenarios",
-                "sworn-team-pair.xml");
-        assertTrue("示例编排必须存在（工作目录应当是模块目录）: " + file.toAbsolutePath(),
-                Files.isRegularFile(file));
-
-        CommandScenario scenario = PlayerScriptXml.load(file);
-        assertEquals("sworn-team-pair", scenario.name());
+    public void groupedScenarioParsesWithBothRoles() {
+        CommandScenario scenario = PlayerScriptXml.parse("""
+                <player-script name="grouped-sample" description="分组示例">
+                    <group size="2"/>
+                    <setup>
+                        <when role="leader"><send cmd="0_3" expect="resultConst"/></when>
+                        <when role="member">
+                            <take channel="sharedId" into="sharedId" timeoutMs="500"/>
+                            <send cmd="0_2" expect="resultConst"/>
+                        </when>
+                    </setup>
+                    <steady><send cmd="0_4" expect="resultConst"/></steady>
+                </player-script>
+                """, null);
         assertEquals(2, scenario.groupSize());
         assertEquals("上场段 = 两个角色各一个 when", 2, scenario.setupCommands().size());
-        assertEquals("稳态段 = 80_0 / 80_4 / 80_16", 3, scenario.steadyCommands().size());
-
+        assertEquals("稳态段 = 1 条公共命令", 1, scenario.steadyCommands().size());
         // 去重后的全部 cmd，按出现顺序：两个角色的命令都要在里面。
-        // 顺序断言是刻意的 —— 漏掉某一半角色的命令会让"这一轮压了什么"少一半信息，
-        // 而那种缺失在报告上只表现为"cmd 列表短了一点"。
-        assertEquals(List.of("999_0", "999_4", "80_7", "80_0", "80_2", "80_13", "80_8",
-                        "80_15", "80_4", "80_16"),
-                List.copyOf(scenario.allCommands()));
+        assertEquals(List.of("0_3", "0_2", "0_4"), List.copyOf(scenario.allCommands()));
         assertTrue("描述里要说清分组: " + scenario.description(),
                 scenario.description().contains("每 2 人一组"));
     }

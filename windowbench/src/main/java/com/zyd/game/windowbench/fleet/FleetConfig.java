@@ -26,7 +26,7 @@ import java.util.List;
  * <fleet name="local-stub">
  *   <gateway transport="websocket" host="127.0.0.1" port="9100" path="/ws" ioThreads="2"/>
  *   <login zoneId="1001" accountPrefix="bench" clientVersion="1.0.0-bench" timeoutMs="10000"/>
- *   <run players="200" script="sworn-read" durationSeconds="60" loginStaggerMs="5"
+ *   <run players="200" script="idle" durationSeconds="60" loginStaggerMs="5"
  *        thinkTimeMs="0" iterationsPerPlayer="0" threads="0"
  *        reconnect="true" maxReconnectAttempts="3"/>
  *   <results directory="results"/>
@@ -105,34 +105,6 @@ public final class FleetConfig {
      */
     private Duration rampUp;
     private long thinkTimeMs = 0;
-    /**
-     * <b>每轮末尾连续补发几条轻请求</b>（默认 0 = 不补）。
-     * <p>
-     * 存在的理由：真实客户端是<b>串行</b>的，所以请求密度 = {@code 1 / Σ(每轮各条延迟)}，
-     * 而 Σ 由服务端决定 —— 光加玩家数只能线性放大，"单玩家密度"上不去。
-     * 真实客户端提高密度的方式是<b>在重请求之后连续发一串轻请求</b>
-     * （打开界面、状态同步、自动刷新），这个开关就是模拟它。
-     * <p>
-     * <b>它提的不是 Actor 侧的压力</b>：轻请求走读模型，一条消息都不进 Actor 模块。
-     * 报告里会写明这一点，见 {@code SwornReadPath#burstLightReads}。
-     */
-    private int burstPerRound = 0;
-
-    /**
-     * 支持"每轮末尾补发轻读"的脚本：必须是<b>读型</b>（玩家全程留在队里）。
-     * <p>
-     * 为什么这里写死<b>名字</b>而不是查脚本自身：{@link #validate()} 属于配置层，
-     * 而"这个脚本支持突发吗"要问 {@link PlayerScript#burstDescription()} —— 那是脚本层的事实。
-     * 配置层认识脚本<b>名字</b>（注册表 {@link Scripts} 就在本包），但<b>不</b>认识脚本实现
-     * （实现住在 {@code fleet.script}，反向引用会形成包级循环）。于是这里只能写字面量，
-     * 用一条用例守住它与 {@code burstDescription()} 不漂移
-     * （{@code FleetConfigTest#burstWhitelistMatchesScriptsThatDeclareBurst}）。
-     * <p>
-     * 为什么这条校验必须留在配置层：{@code --burst} 用错脚本的表现是"每一轮都多一次
-     * {@code 176005} 业务拒绝"，报告上看像脚本坏了。要把它变成一条<b>连接服务端之前</b>
-     * 就能看到的配置错误，只能在配置校验里做。
-     */
-    static final java.util.Set<String> SUPPORTS_BURST = java.util.Set.of("sworn-read", "sworn-ready");
     private int threads = 0;
     private boolean reconnect = true;
     private int maxReconnectAttempts = 3;
@@ -272,7 +244,6 @@ public final class FleetConfig {
                 config.rampUp = Duration.ofSeconds(Integer.parseInt(rampUpRaw.trim()));
             }
             config.thinkTimeMs = intAttr(run, "thinkTimeMs", (int) config.thinkTimeMs);
-            config.burstPerRound = intAttr(run, "burstPerRound", config.burstPerRound);
             config.threads = intAttr(run, "threads", config.threads);
             config.reconnect = boolAttr(run, "reconnect", config.reconnect);
             config.maxReconnectAttempts = intAttr(run, "maxReconnectAttempts", config.maxReconnectAttempts);
@@ -314,18 +285,6 @@ public final class FleetConfig {
         }
         if (rampUp != null && rampUp.isNegative()) {
             problems.add("rampUpSeconds 必须 ≥ 0（0 表示不分段），实际 " + rampUp.getSeconds());
-        }
-        if (burstPerRound < 0) {
-            problems.add("burstPerRound 必须 ≥ 0（0 表示不补发轻请求），实际 " + burstPerRound);
-        }
-        if (burstPerRound > 0 && !SUPPORTS_BURST.contains(script)) {
-            // 轻读 80_0 要求玩家<b>在队里</b>。sworn-write 的每一轮以"退队"收尾，
-            // 退队之后再发 80_0 只会拿到 176005 USER_NOT_IN_TEAM —— 那会把每一轮都变成
-            // 一次业务拒绝，报告上看像"脚本坏了"，而真实原因是这个开关用错了脚本。
-            // 所以在这里就拦住，并把可用的脚本列出来。
-            problems.add("burstPerRound 只支持读型脚本 " + SUPPORTS_BURST
-                    + "（轻读 80_0 要求玩家在队里；sworn-write 每轮以退队收尾，"
-                    + "退队后发 80_0 会回 176005），当前脚本是 " + script);
         }
         if (path == null || !path.startsWith("/")) {
             problems.add("path 必须以 / 开头，实际 " + path);
@@ -474,14 +433,6 @@ public final class FleetConfig {
         return this;
     }
 
-    /**
-     * 设置每轮末尾补发的轻请求条数（见 {@link #burstPerRound} 字段）。
-     */
-    public FleetConfig withBurstPerRound(int value) {
-        this.burstPerRound = value;
-        return this;
-    }
-
     public FleetConfig withThinkTimeMs(long value) {
         this.thinkTimeMs = value;
         return this;
@@ -595,7 +546,6 @@ public final class FleetConfig {
         c.loginStaggerMs = loginStaggerMs;
         c.rampUp = rampUp;
         c.thinkTimeMs = thinkTimeMs;
-        c.burstPerRound = burstPerRound;
         c.threads = threads;
         c.reconnect = reconnect;
         c.maxReconnectAttempts = maxReconnectAttempts;
@@ -721,13 +671,6 @@ public final class FleetConfig {
 
     public long thinkTimeMs() {
         return thinkTimeMs;
-    }
-
-    /**
-     * 每轮末尾连续补发几条轻请求（见 {@link #burstPerRound} 字段）。0 = 不补。
-     */
-    public int burstPerRound() {
-        return burstPerRound;
     }
 
     public int threads() {

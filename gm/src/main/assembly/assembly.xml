@@ -7,7 +7,7 @@
       bin/gm.bat  bin/gm.sh       起后端（薄脚本，只定位根目录并把参数转给 Java）
       bin/gm-tool.bat  .sh        init / hash / check（部署工具，本体在 Java）
       conf/application.yml.example 部署配置模板
-      web/                        前端静态站点（gm-web/dist，随包方便单机部署）
+      web/                        前端静态站点（gm-web 构建产物 target/dist，随包方便单机部署）
       nginx/gm.conf.example       同源站点样例
       README.md                   三步部署说明
       LICENSE / NOTICE / THIRD-PARTY-LICENSES.md / COMMERCIAL-LICENSE.md / EPL-2.0.txt
@@ -64,9 +64,10 @@
             <fileMode>0644</fileMode>
         </fileSet>
 
-        <!-- 前端静态站点：仓库里提交的构建产物，Maven 不调用 node。 -->
+        <!-- 前端静态站点：gm-web 构建期生成的产物（frontend-maven-plugin 在 generate-resources
+             写入 ../gm-web/target/dist）。反应堆构建里 gm-web 排在 gm 之前，产物已就绪。 -->
         <fileSet>
-            <directory>../gm-web/dist</directory>
+            <directory>../gm-web/target/dist</directory>
             <outputDirectory>web</outputDirectory>
             <fileMode>0644</fileMode>
         </fileSet>

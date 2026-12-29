@@ -118,7 +118,7 @@ java -cp "..." com.zyd.game.windowbench.cli.FleetMain \
      --host=10.0.0.5 --port=9100 --zone=1 --players=100 --script=idle --duration=30
 ```
 
-选项表与脚本语义见 `game-platform/windowbench/docs/02-fleet-load.md`。
+选项表见 `windowbench/README.md`，脚本、额度与编排语义见 `windowbench/docs/02-fleet-load.md`。
 只想确认"工具链本身是对的"时，用 `RunFleetAgainstStub`（自带替身服务器，不依赖任何外部设施）。
 
 #### 路径 C 的数据库：`--zone=auto` 用的 JDBC 驱动
@@ -1296,7 +1296,7 @@ java -Dcom.zyd.game.params.dbProperties=<文件> ...   # 不设 = 不启用
 两条入口将来调用同一套应用服务，不各写一份踢人/物品规则。
 
 **前后端分离（2026-11-30）**：后端 `gm` 是纯 API（`gm-1.0.0.jar`），
-前端 `gm-web` 是独立静态站点（`gm-web-1.0.0.jar` / `frontend/dist/`）。
+前端 `gm-web` 是独立静态站点（`gm-web-1.0.0.jar` / 构建产物 `gm-web/target/dist/`）。
 后端**不再托管 `/` 与 `/assets/**`**；前端登录表单收集口令，按 `Authorization` 头逐请求发送。
 
 ```powershell
@@ -1369,7 +1369,7 @@ bin\gm.bat                                 # 2) 起后端（默认 127.0.0.1:170
 外加默认关闭的「内容表」「跨服战区」两页（见下）。
 登录表单收集操作员口令，
 存 sessionStorage，按 `Authorization` 头逐请求发送；口令错误或凭据失效时自动回到登录页。
-前端是 Vue + Element Plus，**构建产物提交在仓库里**，`mvn install` 不需要 node。
+前端是 Vue + Element Plus，**构建产物由 Maven 构建期生成**（`frontend-maven-plugin`，构建机需要网络；部署机不需要 node）。
 界面支持**中文 / English** 切换（默认中文，登录页与顶栏都有语言选择，选择存在浏览器
 `localStorage` 的 `gm.locale`；Element Plus 组件文案跟随同一语言）。
 **前后端不同来源**时：改前端部署目录里的 `config.js`（`window.__GM_API_BASE__`）+

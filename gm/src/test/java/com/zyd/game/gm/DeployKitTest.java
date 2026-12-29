@@ -60,8 +60,10 @@ class DeployKitTest {
         List<String> missing = new ArrayList<>();
         for (int i = 0; i < directories.getLength(); i++) {
             String value = directories.item(i).getTextContent().trim();
-            if (value.isEmpty() || value.contains("${")) {
+            if (value.isEmpty() || value.contains("${") || value.replace('\\', '/').contains("target/")) {
                 // 属性占位符在测试期没有 Maven 上下文，跳过；它们指向 target/ 下的构建产物。
+                // 兄弟模块的 target/ 产物（如 gm-web/target/dist）由前端构建在 generate-resources
+                // 生成，只有全量反应堆构建才有；mvn -pl gm test 单独跑时不存在。
                 continue;
             }
             Path resolved = MODULE.resolve(value).normalize();
@@ -83,7 +85,7 @@ class DeployKitTest {
         // 脚本里写死 gm.jar，不写版本号：改名这条一旦丢了，部署包里的脚本全部找不到 jar。
         assertTrue(xml.contains("<destName>gm.jar</destName>"),
                 "部署包必须把后端 jar 改名成 gm.jar（启动脚本按这个名字找）");
-        assertTrue(xml.contains("../gm-web/dist"),
+        assertTrue(xml.contains("../gm-web/target/dist"),
                 "部署包要带上前端产物 web/（单机解压即用）；拆开部署时再单独拷 web/");
     }
 

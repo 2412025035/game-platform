@@ -56,12 +56,57 @@ public class PeerRoomPushOperationTest {
 
     @Test
     public void bindRegistersFourDownstreamCommands() {
-        Map<String, ?> handlers = PeerRoomPushOperation.bind(() -> sender);
+        Map<String, ?> handlers = PeerRoomPushOperation.bind(() -> sender, List.of());
         assertEquals(4, handlers.size());
         assertTrue(handlers.containsKey(RoomCommands.STATE));
         assertTrue(handlers.containsKey(RoomCommands.SETTLEMENT));
         assertTrue(handlers.containsKey(RoomCommands.DISMISSED));
         assertTrue(handlers.containsKey(RoomCommands.ERROR));
+    }
+
+    @Test
+    public void pluginPushCommandsRegisterUnderRoomGamePrefix() {
+        com.zyd.game.misc.room.plugin.GamePlugin plugin = new com.zyd.game.misc.room.plugin.GamePlugin() {
+            @Override
+            public List<com.zyd.game.misc.room.core.RoomType> roomTypes() {
+                return List.of();
+            }
+
+            @Override
+            public List<com.zyd.game.misc.room.core.GameHandler> gameHandlers() {
+                return List.of();
+            }
+
+            @Override
+            public List<String> pushCommands() {
+                return List.of("3_100", "3_101");
+            }
+        };
+        Map<String, ?> handlers = PeerRoomPushOperation.bind(() -> sender, List.of(plugin));
+        assertEquals(6, handlers.size());
+        assertTrue(handlers.containsKey(PeerRoomPushOperation.GAME_PREFIX + "3_100"));
+        assertTrue(handlers.containsKey(PeerRoomPushOperation.GAME_PREFIX + "3_101"));
+    }
+
+    @Test(expected = IllegalStateException.class)
+    public void duplicatePluginPushCommandIsRejected() {
+        com.zyd.game.misc.room.plugin.GamePlugin plugin = new com.zyd.game.misc.room.plugin.GamePlugin() {
+            @Override
+            public List<com.zyd.game.misc.room.core.RoomType> roomTypes() {
+                return List.of();
+            }
+
+            @Override
+            public List<com.zyd.game.misc.room.core.GameHandler> gameHandlers() {
+                return List.of();
+            }
+
+            @Override
+            public List<String> pushCommands() {
+                return List.of("3_100", "3_100");
+            }
+        };
+        PeerRoomPushOperation.bind(() -> sender, List.of(plugin));
     }
 
     @Test

@@ -46,6 +46,7 @@ for (const f of forbidden) {
 }
 for (const required of [
   'archive/plans/done', 'archive/plans/plan-done.md',
+  'archive/module-docs/README.md',
   'archive/history/plan-status.md', 'archive/reports',
 ]) {
   if (!fs.existsSync(path.join(root, required))) addError(`归档路径缺失：${required}`);
@@ -80,6 +81,18 @@ if (fs.existsSync(FROZEN)) {
   const hash = createHash('sha256').update(fs.readFileSync(FROZEN)).digest('hex');
   if (hash !== FROZEN_BASELINE) {
     addError(`archive/history/plan-status.md 自 2026-12-28 冻结后被修改（当前 ${hash}，基线 ${FROZEN_BASELINE}）`);
+  }
+}
+
+// 薄索引体量守卫（docs/rules.md §6.6）：证据单一出处，索引不得膨胀成证据库
+const DONE_INDEX = path.join(root, 'archive', 'plans', 'plan-done.md');
+if (fs.existsSync(DONE_INDEX)) {
+  const text = fs.readFileSync(DONE_INDEX, 'utf8');
+  if (Buffer.byteLength(text) > 64 * 1024) addError('archive/plans/plan-done.md 超过 64 KB，须瘦身');
+  for (const line of text.split(/\r?\n/)) {
+    if (!line.startsWith('| `archive/plans/done/')) continue;
+    const bytes = Buffer.byteLength(line);
+    if (bytes > 250) addError(`archive/plans/plan-done.md 单行超过 250 B (${bytes})：${line.slice(0, 90)}…`);
   }
 }
 

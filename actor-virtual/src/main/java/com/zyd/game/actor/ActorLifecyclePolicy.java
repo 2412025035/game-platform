@@ -33,7 +33,7 @@ import com.zyd.game.actor.internal.ActorMailbox;
  * <b>维度识别与在线判断都由业务实现</b>：{@code ActorTypeEntry#isSubjectRecyclable(long)}
  * 是留空方法（默认不回收），配合 {@link ActorSubjectOfflinePolicy} 使用；
  * "框架要不要维护一张在线表"已决定为 <b>不做</b>
- * （2026-09-24，理由与代价见 {@code actor-stateful-design.md} §25.7）。
+ * （2026-09-24，理由与代价见 {@code archive/module-docs/actor-virtual/actor-stateful-design.md} §25.7）。
  * <p>
  * <b>可抄的完整接线</b>（"用户在线就不回收"，业务侧主实现见 {@code mainserver}）：
  * {@code game-platform/engine-demo/.../demo/actor/UserOnlineLifecycleEntry.java}。

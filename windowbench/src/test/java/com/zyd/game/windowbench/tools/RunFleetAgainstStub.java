@@ -3,7 +3,6 @@ package com.zyd.game.windowbench.tools;
 import com.zyd.game.windowbench.cli.FleetMain;
 import com.zyd.game.windowbench.client.PbCodec;
 import com.zyd.game.windowbench.client.StubGameServer;
-import com.zyd.game.windowbench.fleet.sworn.SwornProtocol;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -16,8 +15,11 @@ import java.util.List;
  * 为什么需要一个单独的入口（而不是让人直接跑 {@link FleetMain}）：
  * 印证书面结论最怕的是"跑不起来所以没跑"。这个入口自己把替身服务器起起来，
  * <b>不依赖任何外部设施</b>，所以在任何机器上、任何时候都能跑一遍并得到一份留底。
- * 它验证的是协议帧、Protobuf 编解码、连接层状态机、舰队编排、指标与报告 ——
- * 除了"真实业务耗时"以外的<b>每一层</b>。
+ * 默认跑 {@code idle} 脚本（只登录、不发业务消息），验证协议帧、Protobuf 编解码、
+ * 连接层状态机、舰队编排、指标与报告 —— 除了"真实业务耗时"以外的<b>每一层</b>。
+ * <p>
+ * 要演练带业务请求的脚本，需要替身服务器认识对应命令；本工具只提供登录应答，
+ * 因此默认配置与示例都用 {@code --script=idle}。
  *
  * <h2>它验证不了什么（很重要）</h2>
  * 替身服务器回一条消息只要几百微秒，而真实服要查 DB/Redis、跑 Actor 业务逻辑。
@@ -38,22 +40,11 @@ public final class RunFleetAgainstStub {
      */
     private static final String[] ARGS = {
             "--players=30",
-            "--script=sworn-read",
+            "--script=idle",
             "--duration=10",
             "--stagger=2",
             "--account=stubbench",
     };
-
-    /**
-     * 选择替身服务器的行为。
-     * <p>
-     * 为什么需要它：多玩家交互（A 建队 → B 加入）只有在<b>有状态</b>的替身上才能验证 ——
-     * {@code swornOk} 是无状态的，它对"B 申请了一个不存在的队"也会回成功，
-     * 于是演练看起来通过、实际什么都没验。
-     * <p>
-     * 这个参数由本工具自己消费（不会传给舰队），所以它可以放在参数列表任意位置。
-     */
-    private static final String STUB_ARG_PREFIX = "--stub=";
 
     private RunFleetAgainstStub() {
     }
@@ -63,23 +54,13 @@ public final class RunFleetAgainstStub {
         System.out.println("桩服务器演练：结果目录 " + results.toAbsolutePath());
         System.out.println();
 
-        // 先把 --stub=... 摘出来：它是本工具的开关，舰队不认它（传下去会变成"未知选项"）。
-        String stubKind = "swornOk";
-        List<String> fleetArgs = new ArrayList<>();
-        for (String arg : args) {
-            if (arg.startsWith(STUB_ARG_PREFIX)) {
-                stubKind = arg.substring(STUB_ARG_PREFIX.length());
-            } else {
-                fleetArgs.add(arg);
-            }
-        }
-
+        PbCodec codec = PbCodec.load();
         // 替身服务器在本进程内起，端口由系统分配，再通过 --host/--port 交给舰队。
-        try (StubGameServer server = startStub(stubKind)) {
+        try (StubGameServer server = StubGameServer.loginOk(codec)) {
             // 允许从命令行覆盖演练参数（例如 --sweep=30,150,600 做逐档位扫描），
             // 没给参数时用 ARGS 里的默认规模。
             List<String> effective = new ArrayList<>(
-                    fleetArgs.isEmpty() ? List.of(ARGS) : fleetArgs);
+                    args.length == 0 ? List.of(ARGS) : List.of(args));
             effective.add("--host=127.0.0.1");
             effective.add("--port=" + server.port());
             effective.add("--path=" + StubGameServer.DEFAULT_PATH);
@@ -89,48 +70,22 @@ public final class RunFleetAgainstStub {
             effective.add("--zone=1");
             effective.add("--results=" + results);
 
-            System.out.println("桩服务器已启动: " + server.uri() + "（行为 " + stubKind + "）");
+            System.out.println("桩服务器已启动: " + server.uri());
             System.out.println();
             FleetMain.main(effective.toArray(new String[0]));
 
             System.out.println();
             System.out.println("桩服务器统计：连接 " + server.connections()
-                    + "，收到字节 " + server.bytesReceived()
-                    + "，结义信息请求 " + server.received(SwornProtocol.CMD_INFO) + " 条");
-            if (!server.swornTeams().isEmpty()) {
-                // 多玩家交互的演练要能"看见闭环"：每个队几个人，一眼可读。
-                System.out.println("结义小队：" + server.swornTeams().size() + " 个，成员数分布 "
-                        + server.swornTeams().values().stream()
-                        .collect(java.util.stream.Collectors.groupingBy(
-                                List::size, java.util.TreeMap::new, java.util.stream.Collectors.counting())));
-            }
+                    + "，收到字节 " + server.bytesReceived());
         }
-    }
-
-    /**
-     * 按名字起替身服务器。
-     *
-     * @param kind {@code swornOk}（无状态，默认）或 {@code swornTeamPair}（有状态，多玩家交互用）
-     */
-    private static StubGameServer startStub(String kind) throws Exception {
-        PbCodec codec = PbCodec.load();
-        return switch (kind) {
-            case "swornOk" -> StubGameServer.swornOk(codec);
-            case "swornTeamPair" -> StubGameServer.swornTeamPair(codec);
-            default -> throw new IllegalArgumentException("不认识的 --stub=" + kind
-                    + "；可用 swornOk（无状态）/ swornTeamPair（有状态，多玩家交互）");
-        };
     }
 
     /**
      * 从当前目录向上找到本模块目录（IDE 的工作目录可能是模块目录，也可能是仓库根）。
      * <p>
-     * <b>为什么按"包路径"找而不是按目录名找</b>（2026-10-12 修）：原版按字面量
-     * {@code 原版压测工具} 往上找，而自有副本的目录名是 {@code windowbench} ——
-     * 于是会一路找到<b>别的模块目录</b>，
-     * 结果被写到原版的 {@code platform-results/} 下，本副本的 {@code platform-results/} 永远是空的。
-     * 这种"结果落到别的模块"不会报错，只会让人下次找不到文件。
-     * 判据：用 {@code src/main/java/<本模块包路径>} 是否存在来认模块，两份副本都能各自命中自己。
+     * <b>为什么按"包路径"找而不是按目录名找</b>：目录名是 {@code windowbench}，
+     * 按名字找在其它工作目录下可能退化到别的模块；用
+     * {@code src/main/java/com/zyd/game/windowbench} 是否存在来认模块更稳。
      */
     private static Path locateModuleDir() {
         Path current = Path.of("").toAbsolutePath();

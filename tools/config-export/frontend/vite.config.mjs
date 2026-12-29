@@ -5,15 +5,13 @@ import { readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 
 /**
- * 构建信息：给 Java 侧一条「改了源码但没重新构建」的守卫用例用。
+ * 构建信息：把「参与构建的源码」的 sha256 写进 build-info.json，便于核对部署的是哪份源码。
  *
- * <p>为什么要它：dist 是提交进仓库的（策划机器没有 node），于是「改了 src/ 忘了 build」
- * 会静默发生 —— 线上跑的是旧页面，而所有用例都是绿的。
- * 这里把「参与构建的源码」的 sha256 写进 build-info.json；Java 用例重算一遍比对。
+ * <p>产物由 Maven（frontend-maven-plugin）在 generate-resources 阶段调 npm run build 生成到
+ * ../target/generated-resources/studio，不再提交进仓库；改了 frontend/src 后下次 mvn 构建自动重建。
  *
- * <p>哈希口径（Java 侧 StudioBundleTest 必须一模一样）：
- * 文件列表 = frontend/package.json、package-lock.json、vite.config.mjs、index.html、src/ 下全部文件；
- * 按 POSIX 相对路径排序；对每个文件拼「路径 + \n + 该文件字节的 sha256 + \n」；再整体 sha256。
+ * <p>哈希口径：文件列表 = frontend/package.json、package-lock.json、vite.config.mjs、index.html、
+ * src/ 下全部文件；按 POSIX 相对路径排序；对每个文件拼「路径 + \n + 该文件字节的 sha256 + \n」；再整体 sha256。
  */
 function sourcesHash(root) {
   const fixed = ["package.json", "package-lock.json", "vite.config.mjs", "index.html"];
@@ -60,7 +58,7 @@ function buildInfo() {
       const info = {
         format: 1,
         sourcesHash: sourcesHash(root),
-        note: "由 npm run build 生成；改了 frontend/src 必须重新构建，否则 StudioBundleTest 会红",
+        note: "由 npm run build 生成；Maven 构建期自动重建，产物不进仓库",
       };
       writeFileSync(join(outDir, "build-info.json"), JSON.stringify(info, null, 2) + "\n");
     },
@@ -72,18 +70,18 @@ export default defineConfig({
   // 服务端把 dist 挂在 /studio/ 下，所以资源用绝对路径 /studio/assets/...
   base: "/studio/",
   build: {
-    // 直接产出到 Java 模块的资源目录（提交进仓库，mvn install 不需要 node）
-    outDir: "../src/main/resources/studio",
+    // Maven 构建期生成到 tools/config-export/target/generated-resources/studio（不进仓库），
+    // 再由 pom 的 resources 复制进 target/classes/studio（classpath 的 /studio/）。
+    outDir: "../target/generated-resources/studio",
     emptyOutDir: true,
     assetsDir: "assets",
     sourcemap: false,
     target: "es2020",
     // 只有一个 CSS 产物（cssCodeSplit=false），所以固定名不会互相覆盖。
     cssCodeSplit: false,
-    // 固定文件名（不带内容哈希）：产物是提交进仓库的，带哈希的话每次构建都是
-    // 「删一个 index-<hash>.js + 加一个新文件」，git 里看不出改了什么，人也读不懂名字。
-    // 代价是浏览器缓存：服务端对这些资源发的是 Cache-Control: no-store
+    // 固定文件名（不带内容哈希）：服务端对这些资源发的是 Cache-Control: no-store
     // （ConfigStudioMain.sendResource），否则「改了前端重新构建」会在浏览器里静默不生效。
+    // 构建期生成也避免了「删一个 index-<hash>.js + 加一个新文件」的噪音。
     rollupOptions: {
       output: {
         entryFileNames: "assets/config-studio.js",

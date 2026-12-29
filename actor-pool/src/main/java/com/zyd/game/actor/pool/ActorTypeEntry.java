@@ -381,7 +381,7 @@ public abstract class ActorTypeEntry {
      * <p>
      * <b>维度识别与在线判断都由业务实现</b>：见 {@link #isSubjectRecyclable(long)}（留空方法）
      * 与 {@link ActorSubjectOfflinePolicy}。"框架要不要维护一张按维度注册的在线表"已决定为
-     * <b>不做</b>（2026-09-24：3 个类型 + 2 个进程级静态状态，而业务侧零使用，见 §25.7）。
+     * <b>不做</b>（2026-09-24：3 个类型 + 2 个进程级静态状态，而业务侧零使用，见 {@code archive/module-docs/actor-virtual/actor-stateful-design.md} §25.7）。
      * <p>
      * <b>可抄的完整接线</b>（"用户在线就不回收"）：
      * 业务侧接线主实现见 {@code mainserver}；可抄的完整示例见

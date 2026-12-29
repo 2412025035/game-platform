@@ -1,5 +1,7 @@
 # actor-virtual 模块约定（artifact `com.zyd.game:actor-virtual`，包 `com.zyd.game.actor`）
 
+> **文档状态（2026-12-29）**：本文件与同包 `actor-key-rules.md`（两版共享的规则正文）以顶部 2026-12-10 变更块为现行口径，正文旧名称 / 旧节点为历史描述；`actor-stateful-design.md` 已归档至 `archive/module-docs/actor-virtual/actor-stateful-design.md`（只读历史记录）。模块文档总览见 `docs/reference/development-index.md` §1.1。
+>
 > **2026-12-10 已变更（配置形态以本节为准）**：`actor/actor_runtime.xml` 只剩 `<Common>` / `<Lane>` / `<Type>` 三种节点；
 > 执行资源按 lane 分配（`ActorLane`：`CRITICAL` / `NORMAL` / `BEST_EFFORT`，每档窗口独立），
 > lane 属性为 `window` / `windowFactor`（**二选一**）以及 `maxMessagesPerSchedule` / `mailboxCapacity` / `lifecycle`；
@@ -634,7 +636,7 @@ RoomEntry.submit(room.key(), r -> r.broadcast(frame));    // 扇出发生在同�
 需求形状："用户在线时，用户维度的 actor 不希望被回收；服务器维度的按自己的规则回收。"
 
 **框架不提供"维度"这个概念**：按维度注册规则 + 在线表那套机制实现过又整体拆掉了
-（6 个概念 / 722 行 / 业务侧零使用，见 `actor-stateful-design.md` §25.7）。
+（6 个概念 / 722 行 / 业务侧零使用，见 `archive/module-docs/actor-virtual/actor-stateful-design.md` §25.7）。
 现在只留两个口子：`ActorTypeEntry#mailboxLifecyclePolicyOf(ActorKey)` 决定策略，
 `ActorTypeEntry#isSubjectRecyclable(long)` 回答"这个主体能不能收"。
 

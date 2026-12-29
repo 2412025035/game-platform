@@ -20,7 +20,7 @@ import java.util.function.Consumer;
  *   <li><b>校验</b>：{@code expect} / {@code expectValue} 指定"成功返回码"，
  *       不匹配就抛 {@code BusinessRejectedException}（进失败分类与失败原因）；</li>
  *   <li><b>有界重试</b>：{@code retryOn} + {@code retries} + {@code intervalMs}
- *       处理"等状态落地"这一类拒绝（例如建队后回 {@code 176012} 业务未开放）；</li>
+ *       处理"等状态落地"这一类拒绝（例如前置状态尚未生效返回业务码）；</li>
  *   <li><b>取数</b>：{@code store} / {@code storeString} 把响应字段存成变量，
  *       供后续步骤引用（例如"先建队拿到 id，再按 id 查详情"）。</li>
  * </ol>
@@ -172,7 +172,7 @@ final class SendCommand implements Command {
      * 三种校验口径各对应一类服务端行为，选错会让报告显示"服务端坏了"而其实是脚本口径问题：
      * <ul>
      *   <li>{@code expect} —— 成功路径会写返回码，必须等于 {@code expectValue}；</li>
-     *   <li>{@code expectIfPresent} —— 成功路径<b>不写</b>返回码（实测 {@code 80_16} 就是），
+     *   <li>{@code expectIfPresent} —— 成功路径<b>不写</b>返回码，
      *       字段缺失算成功、在场且不等于成功值才算失败；</li>
      *   <li>{@code setup} —— 每个玩家一次的前置数据准备，不计业务指标（见
      *       {@link VirtualPlayer#exchangeSetupExpect} 的说明）。</li>
@@ -256,8 +256,8 @@ final class SendCommand implements Command {
         }
         // 单列 storeLong 而不是"自动判断宽度"：proto 里 int32 与 int64 是<b>两种字段</b>，
         // 自动判断只能靠读到的值反推，而值恰好落在 int 范围时反推不出来。
-        // 用 store 去读一个 int64 字段（例如 swornTeamId / requestUserId）会静默截断 ——
-        // 队号一旦超过 2^31 就会变成一个不存在的队号，现象是"申请加入时目标队不存在"。
+        // 用 store 去读一个 int64 字段（例如 requestId / userId）会静默截断 ——
+        // 大数值一旦超过 2^31 就会变成另一个 id，后续请求会指向不存在的对象。
         for (String spec : Attrs.csv(attributes, "storeLong")) {
             out.add(Store.parse(spec, Store.Width.LONG, "storeLong"));
         }

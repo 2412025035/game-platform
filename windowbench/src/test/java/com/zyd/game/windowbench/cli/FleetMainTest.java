@@ -1,10 +1,5 @@
 package com.zyd.game.windowbench.cli;
 
-import com.zyd.game.windowbench.fleet.FleetConfig;
-import com.zyd.game.windowbench.fleet.Scripts;
-import com.zyd.game.windowbench.fleet.cmd.CommandScenario;
-import com.zyd.game.windowbench.fleet.cmd.PlayerScriptXml;
-import com.zyd.game.windowbench.fleet.script.BuiltinScripts;
 import org.junit.Test;
 
 import static org.junit.Assert.assertFalse;
@@ -24,12 +19,6 @@ import static org.junit.Assert.assertTrue;
  * <b>有档位时输出里不能出现配置的玩家数</b>。
  */
 public class FleetMainTest {
-
-    static {
-        // 注册表在 fleet、脚本实现住在 fleet.script —— 装脚本这一步是显式的，
-        // 用例在调 FleetConfig.load* / Scripts.* 之前必须先装（见 BuiltinScripts）。
-        BuiltinScripts.install();
-    }
 
     /**
      * 有 {@code --sweep} 时，输出的必须是档位列表，且<b>不能</b>出现配置默认值。
@@ -55,34 +44,5 @@ public class FleetMainTest {
 
         assertTrue("单档位运行应打配置的玩家数，实际: " + line, line.contains("200"));
         assertFalse("没有档位时不应出现档位字样，实际: " + line, line.contains("扫描档位"));
-    }
-
-    /**
-     * 编排脚本（{@code --scenario}）的突发写在 XML 里，所以这一行<b>不能</b>照
-     * {@code --burst} 打"无（0）"。
-     * <p>
-     * 守的是"报告自相矛盾"：同一份计划里上面写着"稳态步骤: … → 补发 10 条轻读 80_0"，
-     * 下面写着"轻请求突发: 无（0）"，读的人不知道该信哪一条。
-     * 而 {@code --burst} 对编排脚本确实不生效，所以正确做法是指明"看编排文件"。
-     */
-    @Test
-    public void burstLinePointsAtTheScenarioInsteadOfClaimingZero() {
-        CommandScenario scenario = PlayerScriptXml.parse("""
-                <player-script name="fleetmain-burstline" description="突发行">
-                    <steady>
-                        <send cmd="80_0" expect="resultConst"/>
-                        <sworn-burst times="10"/>
-                    </steady>
-                </player-script>
-                """, null);
-        Scripts.register(scenario);
-
-        String line = FleetMain.burstLine(FleetConfig.loadDefault().withScript(scenario.name()));
-        assertTrue("要指向编排文件，实际: " + line, line.contains("编排文件"));
-        assertFalse("不能声称突发为 0（编排里明写着补发），实际: " + line, line.contains("无（0）"));
-
-        // 内置脚本仍按配置值渲染，这条防止"顺手把正常路径也改坏"。
-        String builtIn = FleetMain.burstLine(FleetConfig.loadDefault().withScript("sworn-read"));
-        assertTrue("内置脚本没有突发时照旧打无（0），实际: " + builtIn, builtIn.contains("无（0）"));
     }
 }

@@ -1,7 +1,7 @@
-# 验证入口、反兼容守卫与收口证据（2026-12-28）
+# 验证入口、反兼容守卫与收口证据（2026-12-29）
 
 > 规则见 `docs/rules.md`；守卫清单完整版见 `docs/plans/todo/clean-final-state-refactor-2026-12-28.md` §4。
-> 默认真库/真 Redis 前置见 `docs/plans/todo/external-integration-test-configuration-cleanup-2026-12-22.md`。
+> 默认真库/真 Redis 前置见 `archive/plans/done/external-integration-test-configuration-cleanup-2026-12-22.md` 与 `archive/reports/external-integration-regression-2026-12-29.md`。
 
 ## 1. 默认验证命令
 
@@ -9,10 +9,13 @@
 |---|---|---|
 | 文档索引与路径 | `node scripts/check-doc-links.mjs` | 退出码 0；索引覆盖、仓库根引用、规则入口、`docs/current/` 体积守卫通过 |
 | 文档分层与归档隔离 | `node scripts/check-doc-layering.mjs` | 退出码 0；`docs/` 无历史/归档目录，全仓无旧路径残留，冻结登记表哈希未变 |
-| 全量回归（默认真库） | `mvn -B test` | 0 失败 / 0 错误；0 无理由 `Assume` 跳过；写入只落 `platform_test_*`，清理失败即红 |
-| 编译与产物 | `mvn -B -DskipTests test-compile` | BUILD SUCCESS |
+| L0 编译门禁（每轮改动） | `mvn -B -DskipTests test-compile` | BUILD SUCCESS |
+| L1 定向验证（针对改动） | `mvn -B -pl <module> -am -Dtest=<Class> test` | 0 失败 / 0 错误；收窄只靠 `-pl` / `-Dtest`，禁止新增加载裁剪 profile |
+| L2 全量回归（默认真库，收口必跑） | `node scripts/run-mvn-quiet.mjs test` | 0 失败 / 0 错误；全量结果与跳过数不低于/不高于 5180 / 26 基线；0 无理由 `Assume` 跳过；写入只落 `platform_test_*`，清理失败即红 |
 | 协议门禁（S3 落地后） | `java -cp ... ProtoGenMain --platform-root=. --check` | 退出码 0；删/改号/改类型/复用均被拒 |
 | 专项报告 | `archive/reports/cross-match-load-2026-12-27.md`、`archive/reports/cross-node-chaos-2026-12-27.md` | 真依赖可复现、命令原样记录 |
+
+根 POM 默认 Surefire 降噪：`surefire.printSummary=false`、`maven.test.redirectTestOutputToFile=true`、`trimStackTrace=true`。`node scripts/run-mvn-quiet.mjs [maven-args...]` 将 Maven 全量日志落 `platform-results/mvn/`，控制台只回显摘要、失败行与按模块汇总；全量 `test` 自动与 5180 / 26 基线对比，少跑或新增跳过即红。需要详细日志时传 `-Dsurefire.printSummary=true` / `-Dmaven.test.redirectTestOutputToFile=false` / `-DtrimStackTrace=false`，或设 `QUIET_SHOW_LOG=1` 回显全量日志。
 
 ## 2. 必过测试闸门（真实依赖，禁止替身假绿）
 
@@ -38,6 +41,6 @@
 
 ## 4. 收口证据格式
 
-每步收口在 `archive/reports/` 新增或更新一份证据，包含：日期、commit/版本、真实依赖版本（MySQL / Redis / JDK）、可复现命令原样、测试计数（总数/失败/跳过及每条跳过原因）、§3 静态守卫逐条命中数、故障注入输入/预期/实际、日志/指标/截图产物路径。
+每步收口在 `archive/reports/` 新增或更新一份证据，包含：日期、commit/版本、真实依赖版本（MySQL / Redis / JDK）、可复现命令原样、测试计数（总数/失败/跳过及每条跳过原因）、§3 静态守卫逐条命中数、故障注入输入/预期/实际、日志/指标/截图产物路径。证据只写一次（done 文档或报告），不复制进 `archive/plans/plan-done.md`。
 
-无完整证据不标完成；按 `docs/rules.md` §4 移动文档、搬动 `docs/plans/plan-active.md` / `archive/plans/plan-done.md` 对应行并跑 `node scripts/check-doc-links.mjs` 与 `node scripts/check-doc-layering.mjs`。
+无完整证据不标完成；按 `docs/rules.md` §4 运行 `node scripts/archive-completed-doc.mjs` 收口并跑 `node scripts/check-doc-links.mjs` 与 `node scripts/check-doc-layering.mjs`。

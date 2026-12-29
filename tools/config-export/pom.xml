@@ -42,11 +42,93 @@
     -->
 
     <build>
+        <resources>
+            <resource>
+                <directory>src/main/resources</directory>
+            </resource>
+            <!-- 前端构建产物（studio/）由 frontend-maven-plugin 在 generate-resources 生成到这里，
+                 再随资源复制进 target/classes（classpath 的 /studio/）。产物不进仓库。 -->
+            <resource>
+                <directory>${project.build.directory}/generated-resources</directory>
+            </resource>
+        </resources>
         <plugins>
             <!-- 只声明、不写版本也不写配置：版本与配置来自父 pom 的 pluginManagement。 -->
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
+            </plugin>
+
+            <!-- 增量构建时先清空 target/classes（只清这个目录，保留 target/generated-resources 与 target/node）：
+                 resources 只复制不删除，不清会让上一版 studio 文件残留进 jar。
+                 必须排在 frontend 构建与 resources 之前（同阶段按声明顺序执行）。 -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-clean-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>clear-output-before-resources</id>
+                        <phase>generate-resources</phase>
+                        <goals>
+                            <goal>clean</goal>
+                        </goals>
+                        <configuration>
+                            <excludeDefaultDirectories>true</excludeDefaultDirectories>
+                            <filesets>
+                                <fileset>
+                                    <directory>${project.build.outputDirectory}</directory>
+                                </fileset>
+                            </filesets>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+
+            <!-- 前端构建接入 Maven：generate-resources 阶段装 node/npm → npm install → npm run build。
+                 步骤按顺序执行，必须在 resources 阶段之前（studio/ 才能被复制进 classes）。 -->
+            <plugin>
+                <groupId>com.github.eirslett</groupId>
+                <artifactId>frontend-maven-plugin</artifactId>
+                <configuration>
+                    <workingDirectory>frontend</workingDirectory>
+                    <installDirectory>${project.build.directory}</installDirectory>
+                </configuration>
+                <executions>
+                    <execution>
+                        <id>install-node-and-npm</id>
+                        <phase>generate-resources</phase>
+                        <goals>
+                            <goal>install-node-and-npm</goal>
+                        </goals>
+                        <configuration>
+                            <nodeVersion>v24.12.0</nodeVersion>
+                            <npmVersion>11.6.2</npmVersion>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>npm-install</id>
+                        <phase>generate-resources</phase>
+                        <goals>
+                            <goal>npm</goal>
+                        </goals>
+                        <configuration>
+                            <!-- 不用 npm ci：它每次都会清空 node_modules 重新下载（实测 30s/次）。
+                                 npm install 在 node_modules 已与 lock 一致时约 1s；prefer-offline
+                                 优先用本机 npm 缓存，仅缺失时才访问网络。 -->
+                            <arguments>install --prefer-offline --no-audit --no-fund</arguments>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>npm-build</id>
+                        <phase>generate-resources</phase>
+                        <goals>
+                            <goal>npm</goal>
+                        </goals>
+                        <configuration>
+                            <arguments>run build</arguments>
+                        </configuration>
+                    </execution>
+                </executions>
             </plugin>
 
             <!-- 本 jar 内含 Vue / Element Plus 的打包 JS（studio/assets/），两者都是 MIT。

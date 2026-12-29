@@ -22,34 +22,32 @@ public class BenchExecutorConfigTest {
     public void generatedConfigHasValidShapeForAllWindowAndCapCombinations() {
         for (int window : new int[]{16, 512, 1032}) {
             for (int permit : new int[]{0, 1, 64, Integer.MAX_VALUE}) {
-                assertConfigShape(plan(window, permit, "sworn_team"));
+                assertConfigShape(plan(window, permit, "example_team"));
             }
         }
     }
 
     @Test
     public void zeroPermitMeansSharedLaneAndPositivePermitWritesTypeCap() {
-        String shared = BenchExecutor.configXml(plan(512, 0, "sworn_team"));
+        String shared = BenchExecutor.configXml(plan(512, 0, "example_team"));
         assertFalse("0 表示不声明 Type cap：" + shared, shared.contains("<Type"));
 
-        String capped = BenchExecutor.configXml(plan(512, 64, "sworn_team"));
-        assertTrue(capped.contains("<Type name=\"sworn_team\" cap=\"64\"/>"));
+        String capped = BenchExecutor.configXml(plan(512, 64, "example_team"));
+        assertTrue(capped.contains("<Type name=\"example_team\" cap=\"64\"/>"));
         assertEquals(512, laneWindow(capped, ActorLane.CRITICAL));
     }
 
     @Test
     public void unboundedRequestIsClampedToWindow() {
-        String capped = BenchExecutor.configXml(plan(16, Integer.MAX_VALUE, "sworn_team"));
-        assertTrue(capped.contains("<Type name=\"sworn_team\" cap=\"16\"/>"));
+        String capped = BenchExecutor.configXml(plan(16, Integer.MAX_VALUE, "example_team"));
+        assertTrue(capped.contains("<Type name=\"example_team\" cap=\"16\"/>"));
     }
 
     @Test
     public void generatedConfigContainsNoRemovedKeysOrNodes() {
-        String xml = BenchExecutor.configXml(plan(512, 64, "sworn_team"));
+        String xml = BenchExecutor.configXml(plan(512, 64, "example_team"));
         assertFalse(xml, xml.contains("moduleMaxConcurrentTasks"));
         assertFalse(xml, xml.contains("maxConcurrentTasks="));
-        assertFalse(xml, xml.contains("<Global"));
-        assertFalse(xml, xml.contains("<Sworn"));
         assertFalse(xml, xml.contains("<Module"));
         assertFalse(xml, xml.contains("minWindowFactor"));
         assertFalse(xml, xml.contains("recycleTrigger"));
@@ -57,7 +55,7 @@ public class BenchExecutorConfigTest {
 
     @Test
     public void everyRegisteredLaneHasExactlyOneWindowSource() {
-        String xml = BenchExecutor.configXml(plan(128, 0, "sworn_team"));
+        String xml = BenchExecutor.configXml(plan(128, 0, "example_team"));
         for (ActorLane lane : ActorLane.registered()) {
             Matcher matcher = Pattern.compile("<Lane name=\"" + lane.name() + "\"([^>]*)/>")
                     .matcher(xml);

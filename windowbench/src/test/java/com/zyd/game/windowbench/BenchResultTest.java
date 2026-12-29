@@ -34,7 +34,7 @@ public class BenchResultTest {
                 1234.5d, 81000.0d,
                 101L, 909L, 7L, 77L, 5L, 55L, 555L,
                 60, 87.5d, 2000, true,
-                "GLOBAL mailboxes=2000 running=12 rejected=1");
+                "NORMAL mailboxes=2000 running=12 rejected=1");
     }
 
     @Test
@@ -121,9 +121,9 @@ public class BenchResultTest {
      */
     @Test
     public void targetModulePermitSummarySurvivesRoundTrip() {
-        String moduleSegment = "actorType=sworn_team, lane=CRITICAL, cap=16, source=config(<Type>),"
+        String moduleSegment = "actorType=example_team, lane=CRITICAL, cap=16, source=config(<Type>),"
                 + " inFlight=13, peak=13, usage=81%, denied=0";
-        BenchResult original = withStats("GLOBAL mailboxes=2000 running=12"
+        BenchResult original = withStats("NORMAL mailboxes=2000 running=12"
                 + " " + BenchResult.TARGET_MODULE_MARKER + moduleSegment);
         assertEquals(moduleSegment, original.targetModulePermitSummary());
         assertEquals("被测模块那段必须原样穿过编解码",
@@ -146,7 +146,7 @@ public class BenchResultTest {
     /**
      * 运行太短必须被判成"只测到预热"，否则短跑的平台期会被当成硬件上限。
      * <p>
-     * 实测依据（2026-09-21）：同一配置（`sworn_team`、窗口 512、额度不绑）只改消息数 ——
+     * 实测依据（2026-09-21）：同一配置（`example_team`、窗口 512、额度不绑）只改消息数 ——
      * 20 万条（约 0.55 秒）→ 361,284 msg/s；4000 万条（约 23 秒）→ 1,740,840 msg/s，**差 4.8 倍**。
      * 短跑的曲线平滑稳定、完全不像错误，所以必须由代码喊出来。
      */

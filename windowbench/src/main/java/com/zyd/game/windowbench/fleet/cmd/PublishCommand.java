@@ -4,7 +4,7 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * 原语 {@code <publish channel="teamId" value="${teamId}" key="${group}"/>}：
+ * 原语 {@code <publish channel="sharedId" value="${sharedId}" key="${group}"/>}：
  * 把本玩家算出来的值放进<b>跨玩家会合点</b>，供同组的另一个玩家取用。
  *
  * <h2>为什么"发布"必须是显式一步，而不是自动共享变量</h2>

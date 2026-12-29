@@ -107,7 +107,7 @@ public final class BenchDriverEntry extends ActorTypeEntry {
     }
 
     /**
-     * 本进程使用的档位（压 Global 还是 Sworn；两者窗口互相独立）。
+     * 本进程使用的档位（如 NORMAL 或 CRITICAL；各档位窗口互相独立）。
      */
     public BenchPlan plan() {
         return plan;

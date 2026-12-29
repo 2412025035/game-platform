@@ -59,7 +59,6 @@ module com.zyd.game.windowbench {
     exports com.zyd.game.windowbench.fleet;
     exports com.zyd.game.windowbench.fleet.cmd;
     exports com.zyd.game.windowbench.fleet.script;
-    exports com.zyd.game.windowbench.fleet.sworn;
     exports com.zyd.game.windowbench.load;
     exports com.zyd.game.windowbench.scenario;
     exports com.zyd.game.windowbench.tools;

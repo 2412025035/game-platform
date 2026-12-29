@@ -11,7 +11,7 @@
  *
  * <h2>来源与迁移边界</h2>
  * 本模块是 2026-10-28 从一套外部游戏服工程里挑出「基础架构」迁入的（只取 267 个文件，
- * 全部玩法代码未迁）。完整边界与退出进度见 {@code mainserver/docs/external-dependencies.md}。
+ * 全部玩法代码未迁）。完整边界与退出进度见 {@code archive/module-docs/mainserver/external-dependencies.md}。
  *
  * <h2>使用者必须知道的边界</h2>
  * <ul>

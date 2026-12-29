@@ -1,7 +1,7 @@
 # 部署 mainserver（自有引擎）
 
 本文回答一件事：**把 `mainserver` 跑在 `game-platform/engine` 上需要准备什么**。
-它不解释「为什么这么设计」（见 `engine-migration-step2.md`），只给「照着做就能跑」的清单。
+它不解释「为什么这么设计」（见 `archive/module-docs/mainserver/engine-migration-step2.md`），只给「照着做就能跑」的清单。
 
 **现状**：只有自有引擎，没有「选引擎」参数；`ServerLauncher` 忽略命令行参数。
 回滚是「用旧部署」（原 jar + 原启动脚本），不是加参数 —— 见 §6。

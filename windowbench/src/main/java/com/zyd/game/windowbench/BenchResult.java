@@ -57,7 +57,7 @@ public record BenchResult(
 
     /**
      * {@code stats} 里"被测模块额度快照"那一段的起始标记（形如
-     * {@code "… | 被测模块 module=sworn_team, …"}）。
+     * {@code "… | 被测模块 module=example_team, …"}）。
      * <p>
      * 单独抽成常量是因为它有<b>两个</b>使用者：{@link BenchRunner#statsSummary}（拼装）
      * 与 {@link #targetModulePermitSummary()}（摘取）。各写一份字面量必然漂移，
@@ -237,7 +237,7 @@ public record BenchResult(
         if (profileMismatchSuspected()) {
             sb.append("!! 警告     : 有消息完成但在被测档位上没有任何邮箱（mailboxes=0）——")
                     .append("很可能压错了档位：真实业务模块自己声明档位，请把 --profile 设成它的档位")
-                    .append("（例如 Sworn 模块是 SWORN）。")
+                    .append("（例如 CRITICAL 档位）。")
                     .append(System.lineSeparator());
         }
         if (peakSampleTooCoarse()) {
@@ -274,7 +274,7 @@ public record BenchResult(
 
     /**
      * {@code stats} 里"被测模块额度快照"那一段（形如
-     * {@code actorType=sworn_team, lane=CRITICAL, cap=16, source=config(<Type>), inFlight=13, peak=13, usage=81%, denied=0}）；
+     * {@code actorType=example_team, lane=CRITICAL, cap=16, source=config(<Type>), inFlight=13, peak=13, usage=81%, denied=0}）；
      * 没有该段时返回空串。
      * <p>
      * <b>为什么 {@code moduleGate} 必须把它打出来</b>：这个命令的全部目的就是"某个模块该配多少额度"，
@@ -294,7 +294,7 @@ public record BenchResult(
     /**
      * 疑似压错了档位：有消息完成，但在被测档位上<b>一个邮箱都没有</b>。
      * <p>
-     * 为什么这是个必须报警的错误：真实业务模块自己声明的档位（例如 Sworn 用 SWORN）与
+     * 为什么这是个必须报警的错误：真实业务模块自己声明的档位与
      * 命令行 {@code --profile} 是两回事 —— {@code --profile} 只决定"临时配置里哪个档位拿显式窗口"。
      * 两者不一致时，窗口被配到了没人用的档位上，业务实际跑在自动推导的窗口下，
      * 测出来的数字与"你以为在测的窗口"无关。不报警的话这个错误完全静默。
@@ -314,7 +314,7 @@ public record BenchResult(
      * 本次运行<b>太短，测到的是 JIT 预热而不是稳态</b>：墙钟时间低于 {@link #MIN_STEADY_STATE_MILLIS}。
      * <p>
      * <b>为什么必须报警（2026-09-21 实测踩到，代价是一整轮错误结论）</b>：
-     * 同一个配置（`sworn_team`、窗口 512、额度不绑）跑两次，只是消息数不同：
+     * 同一个配置（`example_team`、窗口 512、额度不绑）跑两次，只是消息数不同：
      * <ul>
      *   <li>{@code --messages=200000}（约 0.55 秒）→ <b>361,284 msg/s</b>；</li>
      *   <li>{@code --messages=40000000}（约 23 秒）→ <b>1,740,840 msg/s</b>。</li>
@@ -434,7 +434,7 @@ public record BenchResult(
         for (BenchResult result : results) {
             if (result.profileMismatchSuspected()) {
                 notes.add("疑似压错档位：窗口 " + result.window() + " 下有消息完成，但在被测档位上邮箱数为 0。"
-                        + "真实业务模块自己声明档位（Sworn 是 SWORN），请把 --profile 设成它的档位，"
+                        + "真实业务模块自己声明档位，请把 --profile 设成它的档位，"
                         + "否则窗口被配到了没人用的档位上，测出来的数字与目标窗口无关。");
                 break;
             }

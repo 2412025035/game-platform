@@ -56,7 +56,7 @@ public final class GenerateAdapterSkeleton {
      * <p>
      * 注册是幂等的；预热是为了避免把"第一次建连"算进服务时长。
      */
-    private static final String PREPARE_CALL = "SwornTeamActorModule.bootstrap();";
+    private static final String PREPARE_CALL = "MyActorModule.bootstrap();";
 
     /**
      * {@code submit} 里执行的业务调用，<b>必须返回一个 future</b>。
@@ -64,7 +64,7 @@ public final class GenerateAdapterSkeleton {
      * 有返回值的业务方法直接 {@code return}；返回 {@code void} 的投两条到同一 actor，
      * 用第二条的 future 当完成信号（{@code MyActorLoad} 就是这么写的，可参考）。
      */
-    private static final String BODY_CALL = "return SwornTeamActorModule.snapshot(actorId);";
+    private static final String BODY_CALL = "return MyActorModule.snapshot(actorId);";
 
     /**
      * 写在类注释里的补充说明（业务背景、注意事项）。null 表示不写。
@@ -72,7 +72,7 @@ public final class GenerateAdapterSkeleton {
      * 支持多行：用 {@code "\n"} 分隔，每一行都会加上 javadoc 前缀。
      */
     private static final String NOTE = """
-            用真实 Sworn 队伍模块作为负载。会写真实数据，请用测试账号/测试库。
+            用真实业务模块作为负载。会写真实数据，请用测试账号/测试库。
             压测目的与前提见 README 第 5 节。""";
 
     // ======================================================================
@@ -118,7 +118,7 @@ public final class GenerateAdapterSkeleton {
         Report.line("  2. 点 Run 跑基准（首选的 IDE 入口）：");
         Report.line("     " + AdapterRunnerHint.DESCRIBE);
         Report.line("     或者命令行：");
-        Report.line("     ClasspathLauncher sweep --profile=SWORN \\");
+        Report.line("     ClasspathLauncher sweep --profile=CRITICAL \\");
         Report.line("         --adapterClass=" + spec.className() + " \\");
         Report.line("         --actors=2000 --messages=1000000");
         Report.blank();
@@ -147,6 +147,6 @@ public final class GenerateAdapterSkeleton {
      */
     private static final class AdapterRunnerHint {
         private static final String DESCRIBE =
-                "在 IDE 里点运行 tools.RunSingle（参数写在常量区），或 ClasspathLauncher single sweep --profile=SWORN --adapterClass=...";
+                "在 IDE 里点运行 tools.RunSingle（参数写在常量区），或 ClasspathLauncher single sweep --profile=CRITICAL --adapterClass=...";
     }
 }

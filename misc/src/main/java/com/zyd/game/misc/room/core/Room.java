@@ -362,11 +362,13 @@ public final class Room {
                 bumpVersion();
                 cancelReclaim();
                 armGraceForEarliestOfflineSeat();
-                links.publishState(this);
                 if (phase == RoomPhase.PLAYING) {
                     handler.onPlayerOnline(context, userId);
                 }
             }
+            // 重连只走全量同步：跨服房间收不到会话断开，座位可能仍是在座状态，
+            // 重新进房也必须回放一次 2_100，否则客户端拿不到手牌与轮次。
+            links.publishState(this);
             return JoinResult.REJOINED;
         }
         if (phase != RoomPhase.WAITING && phase != RoomPhase.SETTLEMENT) {

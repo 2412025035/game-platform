@@ -171,7 +171,7 @@ public final class VirtualPlayer implements AutoCloseable {
      * 脚本里的每一条业务消息都应该走这里，不要自己拼 {@code GameServerConnection.request}，
      * 否则那一条就不会进入成功率与延迟统计 —— 压测报告会静默漏掉一部分负载。
      *
-     * @param cmd  命令号（例如 {@code 80_0}）
+     * @param cmd  命令号（例如 {@code 0_3}）
      * @param fill 填字段；可为 null 表示空请求
      */
     public ProtobufMessage exchange(String cmd, Consumer<ProtobufMessage> fill) throws Exception {
@@ -206,7 +206,7 @@ public final class VirtualPlayer implements AutoCloseable {
      * 因为这类请求失败意味着<b>这一轮的负载根本没成立</b>（例如等级不够 → 业务命令全被拒），
      * 那必须判成前提类退化，而不是让玩家空转着产生一堆无意义的请求。
      *
-     * @param cmd          命令号（例如 {@code 999_0}）
+     * @param cmd          命令号（例如 {@code 0_2}）
      * @param fill         填字段；可为 null 表示空请求
      * @param resultField  返回码字段名
      * @param successValue 成功值
@@ -214,24 +214,21 @@ public final class VirtualPlayer implements AutoCloseable {
     /**
      * 发一条<b>不计入任何指标</b>的请求，<b>不校验</b>返回码。
      * <p>
-     * 它存在的理由是"轮询等待"这一类请求：脚本在等某个状态落地（建队后等 {@code 80_0}
-     * 不再回 {@code 176005}、退队后等它归零）时，会连着发若干条同样的请求，
-     * 其中<b>预期内</b>的失败码（正是要等的那个状态）占绝大多数。
+     * 它存在的理由是"轮询等待"这一类请求：脚本在等某个状态落地时，会连着发若干条
+     * 同样的请求，其中<b>预期内</b>的失败码（正是要等的那个状态）占绝大多数。
      * <p>
-     * <b>为什么不能沿用 {@link #exchange}</b>（2026-09-22 改）：{@code exchange} 会把每一次
-     * 轮询都记成一次<b>业务请求 + 传输成功</b>。于是一条返回 {@code 176005}
-     * （"你还没在队里"，正是等待期间该看到的东西）的轮询会被算成一次成功请求 ——
-     * 后果是两处同时失真：吞吐被等待次数抬高（等得越久数字越好看），
-     * 业务成功率被这些"必然发生"的失败垫高。实测 {@code sworn-write} 稳态每轮
-     * 要建队/退队各一次，等待轮询占到该脚本请求数的<b>一半以上</b>，
-     * 所以这个失真不是小数点级别。
+     * <b>为什么不能沿用 {@link #exchange}</b>：{@code exchange} 会把每一次轮询都记成
+     * 一次<b>业务请求 + 传输成功</b>。于是一条返回"状态尚未就绪"业务码的轮询会被算成
+     * 一次成功请求 —— 后果是两处同时失真：吞吐被等待次数抬高（等得越久数字越好看），
+     * 业务成功率被这些"必然发生"的失败垫高。轮询在任何带前置状态的脚本里都可能占到
+     * 请求数的一半以上，所以这个失真不是小数点级别。
      * <p>
      * <b>不计入指标不等于失败可以吞</b>：超时/断连/协议错<b>照样</b>会记失败分类并抛出
      * （见 {@link #exchangeRaw}），因为那说明连接真的有问题，不是"还没等到"。
      * 业务返回码由调用方自己判定，判定失败就抛 —— 与
      * {@link #exchangeSetupExpect} 的区别只在于"这里不预设成功码是多少"。
      *
-     * @param cmd  命令号（例如 {@code 80_0}）
+     * @param cmd  命令号（例如 {@code 0_2}）
      * @param fill 填字段；可为 null 表示空请求
      */
     public ProtobufMessage exchangeSetup(String cmd, Consumer<ProtobufMessage> fill) throws Exception {
@@ -254,13 +251,12 @@ public final class VirtualPlayer implements AutoCloseable {
     /**
      * 发一条业务请求，<b>只在返回码字段真的在场时才校验</b>。
      * <p>
-     * 用于服务端"成功路径不写返回码、失败路径才写"的命令（实测是 {@code 80_16}，
-     * 见 {@code SwornReadPath#runReadPath} 的说明）。判定是
+     * 用于服务端"成功路径不写返回码、失败路径才写"的命令。判定是
      * {@code hasValue(resultField) && resultConst != successValue} ——
      * 字段缺失视为成功，字段在场且不是成功值则按业务失败处理。
      * <p>
      * 为什么不能直接换成不校验的 {@link #exchange}：那样会把失败路径真的写进来的错误码
-     * （例如 {@code 176005}）也当成成功，玩家会带着错误前提继续跑，报告却显示"干净"——
+     * 也当成成功，玩家会带着错误前提继续跑，报告却显示"干净"——
      * 这正是本工程明令禁止的"静默吞掉失败"。
      * <p>
      * {@code hasValue} 对解码后的响应语义是"该字段出现在报文字节里"

@@ -18,7 +18,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * 这两段对应 {@link PlayerScript} 的两个钩子，语义<b>必须</b>分清：
  * <ul>
  *   <li>{@code <setup>} → {@link PlayerScript#onLoggedIn}：登录后、进循环前<b>只跑一次</b>。
- *       放"每个玩家一次"的前提动作（建队、后门养成）—— 那些动作第二次做会被服务端拒绝；</li>
+ *       放"每个玩家一次"的前提动作 —— 那些动作第二次做会被服务端拒绝；</li>
  *   <li>{@code <steady>} → {@link PlayerScript#run}：<b>每轮都跑</b>，是真正被计量的负载。</li>
  * </ul>
  * 把一次性动作写进 {@code <steady>} 的后果是"压测第一轮就大面积失败"，而报告会显示
@@ -161,7 +161,7 @@ public final class CommandScenario implements PlayerScript, RendezvousReporter {
      * 本场景会发出的全部 cmd（去重、按出现顺序）。
      * <p>
      * 去重是有意的：报告里这一行的用途是"这一轮压了哪些命令"，
-     * 同一个 {@code 80_0} 出现五次只会让那一行读不下去。
+     * 同一个 cmd 出现五次只会让那一行读不下去。
      */
     public Set<String> allCommands() {
         Set<String> out = new LinkedHashSet<>();

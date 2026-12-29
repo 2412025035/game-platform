@@ -102,10 +102,10 @@ public class HtmlReportTest {
     @Test
     public void trendKeepsOnlySameProfileAndAdapter() {
         List<String> history = List.of(
-                historyRow("2026-01-01 10:00:00", "GLOBAL", "内置模拟负载", 64, 1000.0d, 0),
-                historyRow("2026-01-01 10:00:00", "GLOBAL", "内置模拟负载", 128, 2000.0d, 3),
-                historyRow("2026-01-02 10:00:00", "SWORN", "内置模拟负载", 64, 9999.0d, 0),
-                historyRow("2026-01-03 10:00:00", "GLOBAL", "MyActorLoad", 64, 8888.0d, 0));
+                historyRow("2026-01-01 10:00:00", "NORMAL", "内置模拟负载", 64, 1000.0d, 0),
+                historyRow("2026-01-01 10:00:00", "NORMAL", "内置模拟负载", 128, 2000.0d, 3),
+                historyRow("2026-01-02 10:00:00", "CRITICAL", "内置模拟负载", 64, 9999.0d, 0),
+                historyRow("2026-01-03 10:00:00", "NORMAL", "MyActorLoad", 64, 8888.0d, 0));
         String html = HtmlReport.render(runWithOneRow(history));
 
         int at = html.indexOf("\"trend\":");
@@ -171,7 +171,7 @@ public class HtmlReportTest {
     }
 
     private static HtmlReport.Run runWithOneRow(List<String> historyRows) {
-        HtmlReport.Row row = new HtmlReport.Row("sweep", "GLOBAL", "内置模拟负载", sampleResult());
+        HtmlReport.Row row = new HtmlReport.Row("sweep", "NORMAL", "内置模拟负载", sampleResult());
         return new HtmlReport.Run("sweep", "2026-01-01 10:00:00",
                 List.of("命令      : sweep", "日志框架  : log4j2（异步 AsyncAppender(blocking=false)）"),
                 List.of(row),
@@ -188,7 +188,7 @@ public class HtmlReportTest {
     /** 只替换 note，其它输入不变（用来验证“数据里的特殊字符会被转义”）。 */
     private static HtmlReport.Run withNote(String note) {
         HtmlReport.Run base = runWithOneRow(List.of());
-        HtmlReport.Row row = new HtmlReport.Row(note, "GLOBAL", "内置模拟负载", sampleResult());
+        HtmlReport.Row row = new HtmlReport.Row(note, "NORMAL", "内置模拟负载", sampleResult());
         return new HtmlReport.Run(base.command(), base.startedAt(), base.metaLines(), List.of(row),
                 base.tables(), base.texts(), base.steps(), base.conclusion(), base.preconditions(),
                 base.historyHeader(), base.historyRows(), base.tableHistory());
@@ -199,7 +199,7 @@ public class HtmlReportTest {
                 64, 256, 20000, 20000, 20000, 0, false,
                 1000.0d, 50000.0d,
                 101L, 909L, 7L, 77L, 5L, 55L, 555L,
-                64, 17.8d, 256, true, "GLOBAL running=64");
+                64, 17.8d, 256, true, "NORMAL running=64");
     }
 
     private static int countOccurrences(String text, String needle) {

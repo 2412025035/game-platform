@@ -38,4 +38,10 @@ public final class DoudizhuPlugin implements GamePlugin {
     public List<GameHandler> gameHandlers() {
         return List.of(new DoudizhuHandler(BID_TIMEOUT_MS, PLAY_TIMEOUT_MS));
     }
+
+    @Override
+    public List<String> pushCommands() {
+        return List.of(DoudizhuCommands.HINT, DoudizhuCommands.DEAL_NOTIFY, DoudizhuCommands.TURN_NOTIFY,
+                DoudizhuCommands.PLAYED_NOTIFY, DoudizhuCommands.ERROR_NOTIFY);
+    }
 }

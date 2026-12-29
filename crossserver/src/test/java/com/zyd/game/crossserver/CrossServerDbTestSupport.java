@@ -261,9 +261,13 @@ final class CrossServerDbTestSupport {
         }
 
         int memberZoneOf(int groupIndex) {
+            return zonesOf(groupIndex).get(0);
+        }
+
+        List<Integer> zonesOf(int groupIndex) {
             for (WarZone warZone : snapshot.warZones()) {
                 if (warZone.ref().groupIndex() == groupIndex) {
-                    return warZone.zoneIds().get(0);
+                    return List.copyOf(warZone.zoneIds());
                 }
             }
             throw new IllegalStateException("快照里没有第 " + groupIndex + " 组");
@@ -307,14 +311,39 @@ final class CrossServerDbTestSupport {
                 CrossNodeRole.PRIMARY, CrossNodeRole.STANDBY);
     }
 
+    /**
+     * 铺「单组」场景：所有 {@code groupZones} 落在同一组（{@code groupIndex=1}），承载全部落在主节点。
+     *
+     * <p>用途：三台游戏服按区服进同一张跨服桌（{@code match} 的「同桌必须同组」与 {@code room} 的
+     * 「三区同组」都需要），或用单组验证切主/重启（不连坐别的组）。
+     *
+     * @param primary       主节点（必需）
+     * @param standby       备机；{@code null} = 只登记一台（没有可接管者）
+     * @param directoryZones 区服目录里应存在的 zoneId（必须覆盖 {@code groupZones}）
+     */
+    static Scenario prepareSingleGroup(DataSource dataSource, JdbcCrossNodeStore nodes, String purpose,
+                                       NodeSpec primary, NodeSpec standby, CrossNodeRole primaryRole,
+                                       CrossNodeRole standbyRole, List<Integer> groupZones,
+                                       int... directoryZones) throws SQLException {
+        return prepareLayout(dataSource, nodes, purpose, primary, standby, 1, primaryRole, standbyRole,
+                List.of(List.copyOf(groupZones)), directoryZones);
+    }
+
     private static Scenario prepareWithRoles(DataSource dataSource, JdbcCrossNodeStore nodes, String purpose,
                                              NodeSpec first, NodeSpec second, int maxGroupsPerNode,
                                              CrossNodeRole firstRole, CrossNodeRole secondRole)
             throws SQLException {
-        ZoneDirectorySnapshot directory = directoryOfZones(1, 2, 3, 4);
+        return prepareLayout(dataSource, nodes, purpose, first, second, maxGroupsPerNode, firstRole, secondRole,
+                List.of(List.of(1, 2), List.of(3, 4)), new int[] {1, 2, 3, 4});
+    }
+
+    private static Scenario prepareLayout(DataSource dataSource, JdbcCrossNodeStore nodes, String purpose,
+                                          NodeSpec first, NodeSpec second, int maxGroupsPerNode,
+                                          CrossNodeRole firstRole, CrossNodeRole secondRole,
+                                          List<List<Integer>> groups, int[] directoryZones) throws SQLException {
+        ZoneDirectorySnapshot directory = directoryOfZones(directoryZones);
         PartitionPlan partition = WarZonePartitionCalculator.plan(
-                new WarZoneRule.ExplicitList(purpose, PERIOD_KEY, 1L, List.of(List.of(1, 2), List.of(3, 4))),
-                directory, BASIS_MS + 100L);
+                new WarZoneRule.ExplicitList(purpose, PERIOD_KEY, 1L, groups), directory, BASIS_MS + 100L);
         PublishResult published = new JdbcWarZoneStore(dataSource, () -> BASIS_MS + 200L)
                 .append(purpose, partition, BASIS_MS, BASIS_MS + 7 * DAY_MS, 0L, "e2e", PublishMode.NORMAL);
         if (!published.published()) {
@@ -323,7 +352,9 @@ final class CrossServerDbTestSupport {
         WarZoneSnapshot snapshot = new JdbcWarZoneStore(dataSource, () -> BASIS_MS + 300L).latest(purpose)
                 .orElseThrow();
         registerNode(nodes, first, purpose, firstRole);
-        registerNode(nodes, second, purpose, secondRole);
+        if (second != null) {
+            registerNode(nodes, second, purpose, secondRole);
+        }
         JdbcPlacementPolicyStore policies = new JdbcPlacementPolicyStore(dataSource);
         policies.save(new PlacementPolicy(purpose, 1L, "default", "",
                 AutoPlacementStrategy.CONTIGUOUS_PACK, 0, maxGroupsPerNode, false, List.of()), "e2e",
