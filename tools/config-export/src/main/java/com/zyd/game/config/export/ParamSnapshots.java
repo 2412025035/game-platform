@@ -22,7 +22,7 @@ import java.util.List;
  * 单元测试里现造）。
  *
  * <h2>为什么是「快照文件」而不是连库</h2>
- * 导出工具不持有生产库凭据（{@code config-strategy.md} §10：SQL 本身就是评审物）。
+ * 导出工具不持有生产库凭据（{@code docs/reference/config-strategy/export-sql.md} §10：SQL 本身就是评审物）。
  * 上一次 base 与当前 GM 覆盖各由一处产出，交给本工具读。
  *
  * <h2>格式</h2>

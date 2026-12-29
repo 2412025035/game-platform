@@ -93,11 +93,11 @@ public final class PbCodec {
     public static PbCodec load(Path descriptorSetDir, Path mappingPath, String requiredCmd) {
         if (!Files.isDirectory(descriptorSetDir)) {
             throw new IllegalStateException("proto 描述符目录不存在: " + descriptorSetDir
-                    + "；先构建 业务服工程（generate-sources 会产出 proto_desc_set）");
+                    + "；仓库内应为 game-platform/proto（含 .ds），或用 -Dwindowbench.proto.descSet=<目录> 指定");
         }
         if (!Files.exists(mappingPath)) {
-            throw new IllegalStateException("proto 映射文件不存在: " + mappingPath
-                    + "；通常位于 业务服工程的 target/generated-sources/proto_mapping/proto_mapping.xml");
+            throw new IllegalStateException("proto 映射路径不存在: " + mappingPath
+                    + "；仓库内应为 game-platform/proto（含 mapping/*.xml），或用 -Dwindowbench.proto.mapping=<路径> 指定");
         }
         ProtobufDescriptorPool.instance.loadFiles(descriptorSetDir.toString());
         ProtobufMappingPool.instance.loadFiles(mappingPath.toString());

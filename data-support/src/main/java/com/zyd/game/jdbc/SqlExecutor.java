@@ -18,7 +18,7 @@ import java.util.OptionalLong;
  *
  * <p><b>为什么不含 {@code inTransaction} 与 {@code insertAndReturnId}</b>：
  * <ul>
- *   <li>游戏服<b>不开显式事务</b>（{@code .github/copilot-instructions.md} §八），
+ *   <li>游戏服<b>不开显式事务</b>（见 {@code docs/reference/storage-modes.md}），
  *       把它放进公共接口等于给「随便包一个事务」开了口子；</li>
  *   <li>{@code insertAndReturnId} 依赖「同一条连接上紧接着取 {@code LAST_INSERT_ID()}」，
  *       而 {@code Db} 的公开面只有「执行一条语句」，无法保证这一点 ——

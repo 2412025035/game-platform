@@ -402,7 +402,7 @@ public final class WarZonePublishProcess {
         stream.println("  --expected-revision=<n>  乐观锁令牌；缺省 = 读当前修订号");
         stream.println("  --force           明确强改（同期重发 / 生效期内替换）");
         stream.println("通用：");
-        stream.println("  --config=<path>   必需。发布进程配置；键表见 server-rpc/README.md §7");
+        stream.println("  --config=<path>   必需。发布进程配置；键表见 server-rpc/docs/roles-and-data.md §7");
         stream.println("  --help            打印本说明");
         stream.println("退出码：0 = 成功；1 = 启动/执行失败；2 = 用法或配置错误；3 = 人工发布冲突");
     }

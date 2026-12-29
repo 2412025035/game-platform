@@ -882,7 +882,7 @@
               （同一 URL 实测两边都能连），于是「换驱动」只改 {@code Resource_Driver} 一个键。
 
               替换部署：把驱动 jar 放进发行根 {@code lib/}，把 {@code Resource_Driver} 改成
-              {@code com.mysql.cj.jdbc.Driver}，URL 不用动。见 docs/reference/user-guide.md §驱动 与
+              {@code com.mysql.cj.jdbc.Driver}，URL 不用动。见 docs/reference/user-guide/start.md 的「路径 C 的数据库」JDBC 驱动小节 与
               mainserver/docs/own-engine-deployment.md。
 
               **2026-12-24：3.4.1 → 3.5.11**。3.4.1 命中 9 条 GHSA（CVE-2026-119276/119279/119280/119281、
@@ -1128,6 +1128,14 @@
                     <printSummary>${surefire.printSummary}</printSummary>
                     <redirectTestOutputToFile>${maven.test.redirectTestOutputToFile}</redirectTestOutputToFile>
                     <trimStackTrace>${trimStackTrace}</trimStackTrace>
+                    <!-- 重型验收入口不随默认全量回归执行（缺真 Redis 参数会直接失败）。
+                         显式运行仍用 -Dtest=<Class>（Surefire 的 -Dtest 覆盖 includes/excludes），
+                         命令与证据要求见 docs/current/verification.md §1。 -->
+                    <excludes>
+                        <exclude>**/CrossMatchLoadTest.java</exclude>
+                        <exclude>**/CrossServerNodeChaosTest.java</exclude>
+                        <exclude>**/ThreeGameServerMatchE2ETest.java</exclude>
+                    </excludes>
                     <!-- 默认让所有 DB 测试连接本机真实数据库（仓库内本机开发配置，不含新凭据）。
                          显式 -D 仍可覆盖；真库不可用/配置缺失时相关测试会失败，不再静默跳过。 -->
                     <systemPropertyVariables>

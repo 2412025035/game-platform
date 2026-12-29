@@ -2,6 +2,8 @@
 
 > 本文件是 `platform-refactor-plan.md` 的 §12 分卷。**章节编号与原文档保持一致**。
 > 总览与索引见 `platform-refactor-plan.md`。
+>
+> **状态（2026-12-29）**：条件触发参考（不占施工位）；文中 2026-11-24 的进度描述仅作当时背景，现行状态见 `docs/plans/plan-active.md` 与各模块文档。
 
 ## 12. 条件触发的扩展路线（2026-11-24）
 
@@ -29,8 +31,7 @@
 `ItemChangeReason`）留在 `misc` 的 `com.zyd.game.misc.item`；用户库存写侧
 （`ItemStore` / `JdbcItemStore` / `ItemChangeContext` / `UserItemService`）在 `mainserver`
 的 `com.zyd.game.gameserver.user.item`，GM 与跨服在编译期拿不到仓储。
-但**尚未接入用户生命周期或生产入口**：下一步不是装一个全局 `ItemRuntime` 开发放命令，
-而是先按 `archive/plans/done/reliable-delivery-design-2026-11-24.md` 解决原子提交与重试语义。
+2026-12-29 现状：物品系统与 GM 已按 §13 落地（ITEM01–ITEM04；见 `gm/README.md` 与 `archive/plans/plan-done.md`）；本节以下保留的是后续扩展的条件与边界。
 `Item` 是统称，当前种类保留 `CURRENCY` / `PROP`。
 
 ### 12.1 通用远程执行：先做命令平台，代码执行另设边界

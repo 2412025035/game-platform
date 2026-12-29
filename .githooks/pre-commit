@@ -1,0 +1,5 @@
+#!/bin/sh
+# 快速守卫：文档双校验 + 基线结构与重型用例约束（不跑 Maven 测试，避免拖慢提交）
+# 启用方式（一次性）：git config core.hooksPath .githooks
+set -e
+node scripts/check-guards.mjs

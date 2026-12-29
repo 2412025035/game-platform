@@ -87,6 +87,15 @@
             <artifactId>slf4j-api</artifactId>
         </dependency>
 
+        <!-- 仅测试作用域：JedisRedisNodeTest 默认从资源库 redissource 读取本机 Redis 地址
+             （与 mainserver 的 RedisConfigLoader 同一配置源，经 Surefire 注入的
+             platform.db.properties 连接）；不改变运行期「不带 JDBC 驱动」的边界。 -->
+        <dependency>
+            <groupId>org.mariadb.jdbc</groupId>
+            <artifactId>mariadb-java-client</artifactId>
+            <scope>test</scope>
+        </dependency>
+
         <dependency>
             <groupId>junit</groupId>
             <artifactId>junit</artifactId>

@@ -1,5 +1,6 @@
 # SLG 防刷号：设计实现清单
 
+> 状态：**🚧 与总体方案同步；指标看板部分完成；仅设备维度分布未落**（见 `docs/plans/plan-active.md` §三）。
 > 配套文档：`docs/plans/todo/anti-bot-account-farming-plan.md`（总体方案）。
 > 本文把方案落到本仓库（Java 服务端，`loginserver` / `mainserver` / `gm` / `ops-toolkit` / `db/schema`）的具体模块、类、表、协议与配置上。
 > 现有代码基线：`loginserver`（`LoginController`、`PeerAccountService`、`RedisSessionStore`、`SessionTokens`、`SessionLocationWriter`）、`account`/`userdata` 库（含 `accountonlinerecord`、`useronlinerecord`、`LatestDeviceInfo`、`FacilityId`、`ThirdAccount`）。

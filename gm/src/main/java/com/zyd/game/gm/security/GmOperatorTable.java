@@ -46,7 +46,7 @@ public record GmOperatorTable(List<UserDetails> users, Set<String> roles,
         if (operators.isEmpty()) {
             throw new IllegalStateException(
                     "没有配置任何 GM 操作员（gm.security.operators）。管理端不提供「无认证」模式。"
-                            + "先按 gm/README.md 的「生成口令摘要」生成 {bcrypt} 摘要，"
+                            + "先按 gm/docs/status-and-deploy.md 的「生成口令摘要」生成 {bcrypt} 摘要，"
                             + "再按 application.yml 里的示例写入 gm.security.operators");
         }
         if (operators.size() > GmSecurityProperties.MAX_OPERATORS) {
@@ -74,14 +74,14 @@ public record GmOperatorTable(List<UserDetails> users, Set<String> roles,
                 throw new IllegalStateException(
                         "操作员 " + username + " 的 password 不是带编码前缀的摘要（应形如 {bcrypt}$2a$...）。"
                                 + "明文会被拒绝：配置会进部署包、备份与日志粘贴。"
-                                + "生成方式见 gm/README.md 的「生成口令摘要」");
+                                + "生成方式见 gm/docs/status-and-deploy.md 的「生成口令摘要」");
             }
             if (password.startsWith("{noop}")) {
                 // {noop} 是「把明文当摘要」。留着它等于配了个明文口令，而配置从外观上看
                 // 「有前缀、像是编码过的」，比直接写明文更危险。
                 throw new IllegalStateException(
                         "操作员 " + username + " 用了 {noop} 前缀（明文比较）。请改用 {bcrypt}，"
-                                + "生成方式见 gm/README.md 的「生成口令摘要」");
+                                + "生成方式见 gm/docs/status-and-deploy.md 的「生成口令摘要」");
             }
             List<String> operatorRoles = operator.roles() == null ? List.of() : operator.roles();
             if (operatorRoles.isEmpty()) {

@@ -73,7 +73,7 @@ npm run dev      # 5173，/api 与 /actuator 已代理到 127.0.0.1:17000
 **推荐**：用后端模块产出的部署包 `game-platform/gm/target/gm-1.0.0-deploy.zip` ——
 它已经带上了本模块的 `target/dist/`（在包里叫 `web/`）、启动脚本、配置模板与 nginx 样例，
 单机解压即用；前后端分开部署时把 `web/` 单独拷到静态托管机即可。
-见 [`gm/README.md`](../gm/README.md) 的「部署包」一节。
+见 [`gm/docs/status-and-deploy.md`](../gm/docs/status-and-deploy.md) 的「部署包」一节。
 
 单独分发本模块时：`gm-web-1.0.0.jar` 的根目录就是静态站点根（`index.html` + `assets/` +
 `config.js` + `build-info.json`）。直接解压到静态托管目录，或直接用构建产物 `target/dist/`。
@@ -119,7 +119,7 @@ server {
   「下次开机自动登录」不适合管理端；
 - 任意接口回 401 时前端清掉凭据并切回登录页（`api.js` 广播 `gm:unauthorized`）；
 - 口令仍是后端 `gm.security.operators[*].password` 的 `{bcrypt}` 摘要，生成方式见
-  [`gm/README.md`](../gm/README.md) 的「生成口令摘要」。
+  [`gm/docs/status-and-deploy.md`](../gm/docs/status-and-deploy.md) 的「生成口令摘要」。
 
 ## 多语言（中文 / English）
 

@@ -4,7 +4,7 @@
 2026-12-27 复核修正：§4.1 的房间 Actor 现状与匹配 Actor 落点、§12 的目录结构已按实际代码更新。
 后续完整改造方案（去斗地主化 / RoomType 驱动 / 语义化房间 RPC / `RoomExecutor` future 化）见
 `archive/plans/done/room-refactor-plan-2026-12-27.md`。
-第一款落地游戏见 `doudizhu-h5-plan-2026-12-17.md`，客户端选型见 `h5-client-tech-stack-plan-2026-12-17.md`。
+第一款落地游戏见 `doudizhu-h5-plan-2026-12-17.md`，客户端选型见 `archive/module-docs/client/h5-client-tech-stack-plan-2026-12-17.md`。
 
 ## 0. 一页摘要
 

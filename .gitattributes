@@ -9,3 +9,5 @@
 # mainserver 的 SourceHygieneTest）在构建期检查磁盘上的字节，防止绕过 git 的编辑方式。
 *.sh text eol=lf
 *.bat text eol=crlf
+# Git 钩子由 sh 直接执行，必须保持 LF，否则 Windows 检出会带 \r 导致 shebang 失效。
+.githooks/* text eol=lf

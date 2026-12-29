@@ -54,6 +54,15 @@ public class RoomManagerTest {
         return manager;
     }
 
+    private RoomManager newManager(String roomIdNamespace) {
+        RoomManager manager = new RoomManager(executor, (roomId, type) -> new RecordingLinks(),
+                fact -> settlements.add(fact.roomId() + ":" + fact.round() + ":" + fact.summary()),
+                roomId -> timers, System::currentTimeMillis, new Random(7), null, roomIdNamespace);
+        manager.registerRoomType(TYPE);
+        manager.registerGameHandler(new TapGame());
+        return manager;
+    }
+
     @Test
     public void createRoomRegistersOwnerAndSeat() {
         RoomManager manager = newManager();
@@ -63,6 +72,15 @@ public class RoomManagerTest {
         assertNotNull(manager.room(roomId));
         assertEquals(100L, manager.room(roomId).seatOf(100L).userId());
         assertEquals("tap-2p-2", manager.createRoom(200L, TYPE.typeId()));
+    }
+
+    @Test
+    public void roomIdNamespaceKeepsIdsUniqueAcrossEpochs() {
+        RoomManager epoch1 = newManager("v1-g0-e1");
+        RoomManager epoch2 = newManager("v1-g0-e2");
+
+        assertEquals("tap-2p-v1-g0-e1-1", epoch1.createRoom(100L, TYPE.typeId()));
+        assertEquals("tap-2p-v1-g0-e2-1", epoch2.createRoom(100L, TYPE.typeId()));
     }
 
     @Test

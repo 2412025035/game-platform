@@ -1,6 +1,6 @@
 # Prometheus 抓取配置（开发/内网部署的起点，不是生产终稿）。
 #
-# 前提：主服已配置指标端口（见 mainserver/docs/own-engine-deployment.md §4.8）：
+# 前提：主服已配置指标端口（见 mainserver/docs/own-engine-deployment/option-flags-ops.md §4.8）：
 #   -Dcom.zyd.game.metrics.port=9100 [-Dcom.zyd.game.metrics.bindAddress=内网地址]
 # 未配置端口时主服不监听，抓取会一直 up=0 —— 那不是故障，是没启用。
 #

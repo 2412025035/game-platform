@@ -9,7 +9,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  *
  * <p><b>配置键</b>：{@code gm.security.operators[*].{username,password,roles,scope}}
  * 与 {@code gm.security.cors.allowed-origins}。
- * 示例见 {@code application.yml} 的注释块与 {@code gm/README.md}。
+ * 示例见 {@code application.yml} 的注释块与 {@code gm/docs/frontend-and-config.md} 的「配置键」。
  *
  * <p><b>{@code scope} 是什么</b>：把「这个操作员能发哪些物品」从全局 {@code GM_OPERATOR}
  * 收窄成白名单（{@link ItemScope}）。不配 = 不限制（与「加密能力默认关闭」同一个取舍：
@@ -20,7 +20,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * （例如 {@code {bcrypt}$2a$...}），明文会在启动校验阶段被拒。
  * 理由不是洁癖 —— 配置会进部署包、进备份、进日志粘贴，明文一旦写进去就等于泄漏，
  * 而摘要即使泄漏也只是一份不能直接使用的材料。
- * 生成方式（发布件是 fat jar，必须走 {@code PropertiesLauncher}）见 {@code gm/README.md} 的
+ * 生成方式（发布件是 fat jar，必须走 {@code PropertiesLauncher}）见 {@code gm/docs/status-and-deploy.md} 的
  * 「生成口令摘要」一节；入口类 {@code com.zyd.game.gm.tools.GmPasswordHash}。
  *
  * <p><b>为什么是内存表而不是数据库</b>：第一步先把「认证 + 角色 + 拒绝路径」跑通并测到，

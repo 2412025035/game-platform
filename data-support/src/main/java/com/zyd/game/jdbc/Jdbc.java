@@ -128,7 +128,7 @@ public final class Jdbc implements SqlExecutor {
      * <p><b>只给非游戏服角色用</b>（受控发布角色 / GM / 离线批处理）。游戏服
      * （{@code mainserver}）对每条 SQL 的延迟都敏感，不要在里面开事务 —— 那里的原子性优先用
      * 单条 SQL（{@code ON DUPLICATE KEY UPDATE} / 条件更新）解决。理由与判据见
-     * {@code .github/copilot-instructions.md} §八。
+     * {@code docs/reference/database-schema.md} 与 {@code docs/reference/storage-modes.md}。
      *
      * <p><b>只包写，不包读</b>：版本类数据写入后不可变，读不需要事务
      * （多两个往返换不到一致性收益）。

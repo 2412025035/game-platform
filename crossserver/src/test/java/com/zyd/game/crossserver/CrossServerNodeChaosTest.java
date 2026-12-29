@@ -19,7 +19,6 @@ import java.util.function.BooleanSupplier;
 import javax.sql.DataSource;
 
 import org.junit.After;
-import org.junit.Assume;
 import org.junit.BeforeClass;
 import org.junit.Test;
 
@@ -62,8 +61,8 @@ import com.zyd.game.redis.RedisNodeSpec;
  * 断房后的玩家补偿 / 重开策略属于产品规则（规划里明确「断裂即结算/解散需产品定策略」）；
  * 结算幂等重投的端到端由 {@code SettlementForwardingPortTest} 与游戏服侧用例覆盖。
  *
- * <p><b>缺省跳过</b>：需要真库（{@code -Dwarzone.db.properties}）与真 Redis
- * （{@code -Dtest.redis.host} / {@code -Dtest.redis.port}），缺任一项整类跳过，不假绿。
+ * <p><b>运行前提</b>：不随默认全量执行；显式运行时需要真库（{@code -Dwarzone.db.properties}）与真 Redis
+ * （{@code -Dtest.redis.host} / {@code -Dtest.redis.port}），缺参数立即失败（不跳过）。
  * 租约 TTL 15s + 宽限 10s + 看门狗 3s，单场景约 25–35s。
  */
 public class CrossServerNodeChaosTest {
@@ -379,8 +378,13 @@ public class CrossServerNodeChaosTest {
     private static String requireRedis() {
         String host = System.getProperty("test.redis.host");
         String port = System.getProperty("test.redis.port");
-        Assume.assumeTrue("需要 -Dtest.redis.host / -Dtest.redis.port 指向真 Redis，跳过混沌用例",
-                host != null && !host.isBlank() && port != null && !port.isBlank());
+        if (host == null || host.isBlank() || port == null || port.isBlank()) {
+            throw new IllegalStateException("缺少 -Dtest.redis.host / -Dtest.redis.port；"
+                    + "跨服节点混沌不随默认全量执行，需显式运行：node scripts/run-mvn-quiet.mjs "
+                    + "-pl crossserver -am -Dsurefire.failIfNoSpecifiedTests=false "
+                    + "-Dtest=CrossServerNodeChaosTest "
+                    + "-Dtest.redis.host=<host> -Dtest.redis.port=<port> test");
+        }
         return host.trim() + ":" + port.trim();
     }
 

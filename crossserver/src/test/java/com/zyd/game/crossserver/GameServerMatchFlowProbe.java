@@ -15,6 +15,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
+import com.google.protobuf.ByteString;
 import com.zyd.game.base.util.LogSink;
 import com.zyd.game.doudizhu.CardPattern;
 import com.zyd.game.doudizhu.PlayValidator;
@@ -336,8 +337,10 @@ public final class GameServerMatchFlowProbe {
                 .append(" stateVersion=").append(info.getLong("stateVersion"))
                 .append(" seats=").append(seatText.length() == 0 ? "-" : seatText);
         Object view = msg.getValue("gameView");
-        if (view instanceof byte[] bytes && bytes.length > 0) {
-            Message ddz = MessageBytes.decode(DDZ_VIEW_CLASS, bytes);
+        byte[] viewBytes = view instanceof byte[] bytes ? bytes
+                : view instanceof ByteString byteString ? byteString.toByteArray() : null;
+        if (viewBytes != null && viewBytes.length > 0) {
+            Message ddz = MessageBytes.decode(DDZ_VIEW_CLASS, viewBytes);
             text.append(" gameViewSeat=").append(ddz.getInt("seat"))
                     .append(" gameViewStage=").append(sanitize(ddz.getString("stage")))
                     .append(" gameViewTurnSeat=").append(ddz.getInt("turnSeat"))

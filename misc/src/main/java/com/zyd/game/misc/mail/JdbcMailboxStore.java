@@ -26,7 +26,7 @@ import java.util.Optional;
  * 两个请求都会通过检查，各自认为成功（重复发放/重复撤回）。
  *
  * <p><b>没有显式事务</b>：每条命令都是单语句，符合游戏服约定（见
- * {@code .github/copilot-instructions.md} §八）。
+ * {@code docs/reference/storage-modes.md}）。
  *
  * <p><b>并发</b>：{@link Jdbc} 无状态，本类无状态，可跨线程共享。
  */

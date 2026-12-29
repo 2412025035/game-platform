@@ -17,7 +17,6 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import javax.sql.DataSource;
 
 import org.junit.After;
-import org.junit.Assume;
 import org.junit.BeforeClass;
 import org.junit.Test;
 
@@ -71,8 +70,9 @@ import com.zyd.game.rpc.warzone.store.JdbcShardLeaseStore;
  *       （房间内存态不跨主迁移）；随后三服再匹配一次，在<b>新主（新代次）</b>上建出新桌并可进座。</li>
  * </ol>
  *
- * <h2>缺省跳过</h2>
- * 需要真 Redis（{@code -Dtest.redis.host} / {@code -Dtest.redis.port}）；真库配置由默认的
+ * <h2>运行前提</h2>
+ * 不随默认全量回归执行（根 POM Surefire 排除）；显式运行需要真 Redis（{@code -Dtest.redis.host} /
+ * {@code -Dtest.redis.port}），缺参数直接失败、不跳过；真库配置由默认的
  * {@code -Dwarzone.db.properties} 提供（缺配置直接失败，不假绿）。
  */
 public class ThreeGameServerMatchE2ETest {
@@ -311,7 +311,7 @@ public class ThreeGameServerMatchE2ETest {
 
         // 10) P2：三端自动打完一局（叫分/出牌/过牌都走真实 room.gameCommand）。
         for (ChildProcess probe : probes) {
-            reply(probe, "auto on=on", "op=auto", STEP_TIMEOUT_MS);
+            reply(probe, "auto on=true", "op=auto", STEP_TIMEOUT_MS);
         }
         String settle0 = frameAfter(p0, 0, "2_101", "user=" + USERS[0], GAME_TIMEOUT_MS);
         String settle1 = frameAfter(p1, 0, "2_101", "user=" + USERS[1], GAME_TIMEOUT_MS);
@@ -568,8 +568,13 @@ public class ThreeGameServerMatchE2ETest {
     private static String requireRedis() {
         String host = System.getProperty("test.redis.host");
         String port = System.getProperty("test.redis.port");
-        Assume.assumeTrue("需要 -Dtest.redis.host / -Dtest.redis.port 指向真 Redis，跳过三服真多进程验收",
-                host != null && !host.isBlank() && port != null && !port.isBlank());
+        if (host == null || host.isBlank() || port == null || port.isBlank()) {
+            throw new IllegalStateException("缺少 -Dtest.redis.host / -Dtest.redis.port；"
+                    + "三服真多进程验收不随默认全量执行，需显式运行：node scripts/run-mvn-quiet.mjs "
+                    + "-pl crossserver -am -Dsurefire.failIfNoSpecifiedTests=false "
+                    + "-Dtest=ThreeGameServerMatchE2ETest "
+                    + "-Dtest.redis.host=<host> -Dtest.redis.port=<port> test");
+        }
         return host.trim() + ":" + port.trim();
     }
 

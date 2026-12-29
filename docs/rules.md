@@ -7,7 +7,7 @@
 
 | 路径 | 放什么 | 入口 / 索引 |
 |---|---|---|
-| `docs/current/` | **现行口径导航与裁决层（默认阅读，~17 KB）**：架构权威、当前施工、决策裁决、验证守卫 | `docs/current/README.md` |
+| `docs/current/` | **现行口径导航与裁决层（默认阅读，守卫 ≤ 40 KB）**：架构权威、当前施工、决策裁决、验证守卫 | `docs/current/README.md` |
 | `docs/plans/todo/` | 在进行、草案、定稿待实施、挂起/触发、或作为基准/总纲的规划与设计文档（**每份文档一行**） | `docs/plans/plan-active.md` |
 | `archive/plans/done/` | 已交付并验收的一次性规划、设计、施工计划、任务编排、盘点、基线、交接单 | `archive/plans/plan-done.md` |
 | `archive/module-docs/` | 模块内已结束的迁移/盘点/实验等历史开发文档（只读，不作现行口径；每份在 README 登记） | `archive/module-docs/README.md` |
@@ -62,7 +62,7 @@
 
 ## 6. 自动化校验
 
-`scripts/check-doc-links.mjs` 与 `scripts/check-doc-layering.mjs` 校验以下内容（退出码非 0 表示失败）：
+`scripts/check-doc-links.mjs`、`scripts/check-doc-layering.mjs` 与 `scripts/check-llm-doc-shape.mjs` 校验以下内容（退出码非 0 表示失败）：
 
 1. **索引覆盖**：`docs/plans/todo/`、`archive/plans/done/` 与 `archive/module-docs/`（`README.md` 除外）下的每份 `.md` 都在 `plan-active.md` / `plan-done.md` / `archive/module-docs/README.md` 出现；索引中引用的文件路径存在，无悬空路径。
 2. **仓库根文档引用**：活动源码树中的 `docs/...`、`archive/...`、`mainserver/docs/...`、`engine/docs/...`、`windowbench/docs/...` 形式路径存在（排除 `platform-results/`、`archive/history/`、`.idea/`、`.workbuddy/`、`target/`、`node_modules/`）；反斜杠形式的文档路径直接报错。
@@ -70,5 +70,20 @@
 4. **现行层体量守卫**：`docs/current/` 总计不超过 40 KB、单文件不超过 12 KB，且不得引用 `archive/history/`（保持默认阅读上下文精简，历史不作为施工依据）。
 5. **目录分层与归档隔离**（2026-12-28 固化）：`docs/` 下不得再出现 `plans/done/`、`history/`、`reports/`、`plans/plan-done.md`；`archive/` 下五份归档入口（含 `archive/module-docs/README.md`）必须存在；全仓不得出现指向旧路径的引用（含源码注释与 SQL 注释）；`archive/history/plan-status.md` 只读冻结，哈希变化即失败。
 6. **薄索引体量**（2026-12-29 固化）：`archive/plans/plan-done.md` 每行 ≤ 250 B、总计 ≤ 64 KB，禁止在「证据入口」列写验收叙述；超出即失败。
+7. **LLM 文档形态**（2026-12-29 固化）：活动 `.md`（非 `archive/`、非仓库根人类文档）单份 ≤ 60 KB；> 16 KB 的文档必须有标题结构（`#` 标题 + 至少一个小节标题）或导航/定位块（`> **定位` / `> **LLM` / `## 目录`）；不满足即失败（`scripts/check-llm-doc-shape.mjs`，已含在 `check-guards`）。
 
 存量断链可分批修复；**新增断链一律不允许合入**。
+
+## 7. LLM 适读规则（2026-12-29 固化；新增/修改文档必须遵守）
+
+- **第一读者是 LLM**：`docs/`、各模块 `docs/` 与 `archive/` 以低 token、结构化（标题/短列表/表格）、短句、显式路径/状态/命令/验收为准；单一出处，不重复叙事，不写面向人的引导语。
+- **人类优先的例外**：仅仓库根 `README.md` 面向人类使用者，可保留解释性叙述与示例；`docs/reference/` 默认仍按 LLM 优先整理（必要示例保留，但不为可读性扩写）。
+- **活动文档只放现行状态**：文档头只保留最新状态锚点；被取代的状态块、施工过程、实测数据与历史案例迁入 `archive/module-docs/<module>/` 或 `archive/reports/`（登记 `archive/module-docs/README.md`），活动文档原位留一行指针；旧名/旧实现仍出现时必须显式标注「旧名/历史，不构成现行口径」并给出现行名（样例：`actor-virtual/src/main/java/com/zyd/game/actor/actor-key-rules.md` 头部）。
+- **结构硬要求（守卫强制）**：
+  - **> 16 KB** 的活动文档必须有标题结构（`#` 标题 + 至少一个小节标题 `##`–`####`）或头部导航块（`> **定位` / `> **LLM` / `## 目录`）；不得用无标题长列表/长段落承载整份文档。
+  - **> 60 KB**（推荐 ~50 KB 起）必须拆为「入口（定位 + 章节/文件目录 + 跨主题流程或索引）+ 同名子目录正文」；各子文件沿用原小节号/条目号，正文原样迁移不压缩、不删除；拆分后同步全仓引用（含 Java/XML 注释）并跑 `check-guards`。
+  - 入口文件只放跨主题内容与索引，正文按主题归属唯一子文件；不得在入口与子文件重复正文。
+- **新增文档自检**：① 放对目录并登记相应索引（`plan-active.md` / `development-index.md` / `archive/module-docs/README.md`）；② 头部 3 行内写定位 + 导航（给谁读、查什么、目录/索引）；③ 超 16 KB 加小节标题，超 50 KB 拆入口 + 子目录；④ 历史记录不写进活动文档（迁归档并留指针）；⑤ 改完跑 `node scripts/check-guards.mjs`。
+- **历史不删除**：整理/迁移只做原文搬迁、标注与指针，不改写历史原文内容；迁移后必须更新引用、登记 `archive/` 索引。
+- **数字不写死**：易漂移的数量/体量描述用守卫口径（如「守卫 ≤ 40 KB」）或「以实测为准」代替精确旧数字。
+- **已拆分样例（入口 + 子目录，小节号沿用）**：`docs/reference/database-schema.md` → `database/`；`docs/reference/user-guide.md` → `user-guide/`；`docs/reference/config-strategy.md` → `config-strategy/`；`engine/docs/02-architecture.md` → `architecture/`、`03-config-and-transport.md` → `config-and-transport/`、`07-frame-compression.md` → `frame-compression/`；`windowbench/README.md` → `readme/`、`docs/02-fleet-load.md` → `fleet-load/`、`docs/03-results-and-config.md` → `results-and-config/`；`mainserver/docs/own-engine-deployment.md` → `own-engine-deployment/`；`server-rpc/README.md` → `server-rpc/docs/`；`gm/README.md` → `gm/docs/`；`db/README.md` → `db/docs/`。

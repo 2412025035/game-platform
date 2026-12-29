@@ -3,7 +3,7 @@
 > **用途**：`archive/plans/done/` 下已交付并验收的规划 / 设计文档一览（每份文档一行，仅作薄索引）。
 > **维护规则**：见 `docs/rules.md` §4；默认阅读层见 `docs/current/README.md`，未完成项见 `docs/plans/plan-active.md`。
 > **证据入口**：详细验收证据不再复制到本表，统一见对应 done 文档头部或 `archive/reports/`；2026-12-29 前存量证据已迁至 `archive/reports/plan-done-evidence-legacy-2026-12-29.md`。
-> **最后核对**：2026-12-29（41 份已完成文档；索引瘦身为指针表，存量证据迁出另存）。
+> **最后核对**：2026-12-29（42 份已完成文档；索引瘦身为指针表，存量证据迁出另存）。
 
 ## 一览
 
@@ -49,3 +49,5 @@
 | `archive/plans/done/s1-group-observability-design-2026-12-25.md` | 施工设计 | 2026-12-27 | `archive/reports/plan-done-evidence-legacy-2026-12-29.md` |
 | `archive/plans/done/a0-a6-client-loading-design-2026-12-24.md` | 施工设计 | 2026-12-26 | `archive/reports/plan-done-evidence-legacy-2026-12-29.md` |
 | `archive/plans/done/client-asset-hot-update-plan-2026-12-22.md` | 设计 | 2026-12-26 | `archive/reports/plan-done-evidence-legacy-2026-12-29.md` |
+| `archive/plans/done/open-server-init-handoff-2026-12-12.md` | 交接 / 开服初始化工具 | 2026-12-12 | `archive/plans/done/open-server-init-handoff-2026-12-12.md` |
+| `archive/plans/done/llm-context-cleanup-2026-12-29.md` | 治理规划 + 实施 | 2026-12-29 | `archive/reports/llm-context-cleanup-2026-12-29.md` |

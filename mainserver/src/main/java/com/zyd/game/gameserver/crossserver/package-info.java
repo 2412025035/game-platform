@@ -22,7 +22,7 @@
  *       服务端的结论走返回值（{@code OK} / {@code VERSION_MISMATCH} / {@code NO_ROUTE} /
  *       {@code UNSUPPORTED} / {@code INVALID_ARGUMENT} / {@code FAILED}；后三者的协议层来源是
  *       {@code UNSUPPORTED} / {@code INVALID_ARGUMENT} / {@code FAILED}，前两者是 {@code REJECTED}
- *       的原因码，见 {@code server-rpc/README.md} §10）。</li>
+ *       的原因码，见 {@code server-rpc/docs/crossserver-process.md} §10）。</li>
  * </ul>
  *
  * <p><b>并发</b>：网关不可变，{@code call} 线程安全；关闭只由生命周期线程调用一次（可重复调用）。

@@ -30,7 +30,7 @@ public final class MailIds {
             "UPDATE user_mail_seq SET NextMailId = NextMailId + 1"
                     + " WHERE UserId = ? AND NextMailId = ?";
 
-    private static final int MAX_ATTEMPTS = 32;
+    private static final int MAX_ATTEMPTS = 256;
 
     private MailIds() {
     }

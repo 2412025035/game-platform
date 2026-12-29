@@ -3,7 +3,7 @@
 - 日期：2026-12-27（初测）；2026-12-28（P4/P6 完成后复跑）
 - 用例：`crossserver/src/test/java/com/zyd/game/crossserver/match/CrossMatchLoadTest.java`
 - 被测对象：`MatchUnit`（匹配裁决 / `match.found` 扇出）+ `RedisMatchQueueStore`（Lua 原子队列）+ `MatchJoinCodec` / `MatchFoundCodec`
-- 关联规划：`docs/plans/todo/cross-server-matchmaking-plan-2026-12-21.md` §11.2 A6-4
+- 关联规划：`archive/module-docs/crossserver/cross-server-matchmaking-audit-and-plans-2026-12.md` §11.2 A6-4
 
 ## 1. 场景与口径
 

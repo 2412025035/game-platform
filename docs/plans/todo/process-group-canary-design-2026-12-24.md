@@ -88,7 +88,7 @@
 ## 4. 发布与回滚流程（带 epoch 栅栏）
 
 ### 4.1 准备阶段
-1. 新 `release_group` 以独立目录/配置/端口启动（复用 `mainserver/docs/own-engine-deployment.md` §6），上报 `buildDigest` 与健康状态。
+1. 新 `release_group` 以独立目录/配置/端口启动（复用 `mainserver/docs/own-engine-deployment.md` §6（回滚约束）），上报 `buildDigest` 与健康状态。
 2. 控制面登记 `releaseGroup`：`minClientAsset` / `minClientVersion`、配置版本、指标标签。
 3. 检查兼容约束（§6）与按组观测就绪；未就绪禁止进入 canary。
 

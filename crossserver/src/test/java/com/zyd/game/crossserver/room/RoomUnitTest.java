@@ -115,14 +115,14 @@ public class RoomUnitTest {
     }
 
     @Test
-    public void rejoinOfSeatedPlayerPushesNoState() {
+    public void rejoinOfSeatedPlayerPublishesStateAgain() {
         unit.onLoad();
         String roomId = RoomTestFixtures.createRoom(unit, 100L);
         unit.enter(new RoomEnterRequest("r1", 100L, 7, roomId, 0L));
         pushed.clear();
-        // 已在座的玩家重复进房是幂等的 REJOINED：状态没变，不重推。
+        // 已在座的玩家重复进房是幂等的 REJOINED；跨服房间收不到会话断开，重连也必须回放全量状态。
         unit.enter(new RoomEnterRequest("r2", 100L, 7, roomId, 0L));
-        assertFalse(pushed.contains("state"));
+        assertTrue(pushed.contains("state"));
     }
 
     @Test

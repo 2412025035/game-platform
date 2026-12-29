@@ -3,13 +3,14 @@
 > 完整索引与状态表：`docs/plans/plan-active.md`。本文只给**下一步做什么**，不复制索引全部行。
 > 完整性硬口径：`docs/plans/todo/clean-final-state-refactor-2026-12-28.md` §1、§3。
 
-## P0：唯一 WIP
+## P0：当前 WIP（最多 2 条）
 
-| 顺序 | 事项 | 恢复入口 |
-|---|---|---|
-| 1 | `docs/plans/todo/cross-server-matchmaking-plan-2026-12-21.md`（P1/P2 真多进程未验收；2026-12-29：跨服推送断点已修 + 验收脚手架已编译，真库/Redis 未实跑） | 沿用已收口的默认真库/写隔离环境（`archive/plans/done/external-integration-test-configuration-cleanup-2026-12-22.md`、`archive/reports/external-integration-regression-2026-12-29.md`），实跑 `ThreeGameServerMatchE2ETest`（三游戏服 + 控制面 + 真库/Redis），验收同一 `roomId`/路由、三端完成一局、切主 Fence、重连恢复；进度见计划文档头 2026-12-29 段 |
+当前无进行中的 P0 WIP。下一施工入口为下方 P1 线性链第 1 项 `docs/plans/todo/clean-final-state-refactor-2026-12-28.md`（守门，不得跳序并行）。
 
-已收口：`archive/plans/done/external-integration-test-configuration-cleanup-2026-12-22.md` 工作项 1–6（全量 5180/0/0/26，2026-12-29）；`archive/plans/done/room-refactor-plan-2026-12-27.md` P1–P6（2026-12-28）。
+- `docs/plans/todo/cross-server-matchmaking-plan-2026-12-21.md`：P1/P2 三服真多进程验收已于 2026-12-29 通过（`ThreeGameServerMatchE2ETest` 1/0/0/0，证据 `archive/reports/llm-context-cleanup-2026-12-29.md` §2.2）；剩余 A6-3b 强制解散与路径 B 转「挂起/触发」，见 `docs/plans/plan-active.md` §三。
+- `archive/plans/done/llm-context-cleanup-2026-12-29.md`：阶段 1–4 已完成并收口（证据 `archive/reports/llm-context-cleanup-2026-12-29.md`）；多会话协作按 worktree/分支隔离。
+
+已收口：`archive/plans/done/llm-context-cleanup-2026-12-29.md` 阶段 1–4（2026-12-29）；`archive/plans/done/external-integration-test-configuration-cleanup-2026-12-22.md` 工作项 1–6（全量 5180/0/0/26，2026-12-29）；`archive/plans/done/room-refactor-plan-2026-12-27.md` P1–P6（2026-12-28）。
 
 ## P1：线性依赖链（禁止跳序 / 禁止并行抢跑）
 

@@ -9,13 +9,21 @@
 |---|---|---|
 | 文档索引与路径 | `node scripts/check-doc-links.mjs` | 退出码 0；索引覆盖、仓库根引用、规则入口、`docs/current/` 体积守卫通过 |
 | 文档分层与归档隔离 | `node scripts/check-doc-layering.mjs` | 退出码 0；`docs/` 无历史/归档目录，全仓无旧路径残留，冻结登记表哈希未变 |
+| 数据库文档表覆盖 | `node scripts/check-db-doc-coverage.mjs`（已含在 `check-guards`） | 退出码 0；`db/schema/**/*.sql` 每个 `CREATE TABLE` 的 `表名` 都在 `docs/reference/database-schema.md` 或 `docs/reference/database/*.md` 列出 |
+| LLM 文档形态 | `node scripts/check-llm-doc-shape.mjs`（已含在 `check-guards`） | 退出码 0；活动文档单份 ≤ 60 KB，> 16 KB 必须有标题结构或导航/定位块（`docs/rules.md` §7） |
+| 快速守卫（提交前 / 文档与守卫变更后） | `node scripts/check-guards.mjs`（可选接入 Git 钩子：`git config core.hooksPath .githooks`，执行 `.githooks/pre-commit`） | 退出码 0；文档双校验 + 数据库文档表覆盖 + LLM 文档形态、基线 JSON 结构与 `skipAllowlist` 测试类存在性、三类重型用例排除且 0 `Assume` 全部通过 |
 | L0 编译门禁（每轮改动） | `mvn -B -DskipTests test-compile` | BUILD SUCCESS |
-| L1 定向验证（针对改动） | `mvn -B -pl <module> -am -Dtest=<Class> test` | 0 失败 / 0 错误；收窄只靠 `-pl` / `-Dtest`，禁止新增加载裁剪 profile |
-| L2 全量回归（默认真库，收口必跑） | `node scripts/run-mvn-quiet.mjs test` | 0 失败 / 0 错误；全量结果与跳过数不低于/不高于 5180 / 26 基线；0 无理由 `Assume` 跳过；写入只落 `platform_test_*`，清理失败即红 |
+| L1 依赖准备（只编译/安装，不跑测试） | `mvn -B -pl <module> -am -Dmaven.test.skip=true install` | BUILD SUCCESS；只准备依赖与目标模块产物，不执行任何模块测试 |
+| L1 定向验证（只测目标模块） | `mvn -B -pl <module> -Dtest=<Class> -Dsurefire.failIfNoSpecifiedTests=false test` | 0 失败 / 0 错误；收窄只靠 `-pl` / `-Dtest`，禁止新增加载裁剪 profile；不得用 `-pl ... -am ... test` 把上游依赖带进 `test` 阶段 |
+| L1 底层改动回归（向上传导） | 先对改动模块做 L1 依赖准备与定向验证，再重装直接依赖它的上层模块（如改 `actor-virtual` 后跑 `engine`、`mainserver`、`crossserver`、`windowbench` 的受影响用例）并执行 L1 定向验证 | 受影响上层用例 0 失败 / 0 错误；契约或行为变化须同步修正上层断言，纯内部实现优化且契约不变时只跑上层回归 |
+| L2 全量回归（默认真库，收口必跑） | `node scripts/run-mvn-quiet.mjs test` | 0 失败 / 0 错误；运行数 ≥ 基线、跳过数 ≤ 基线，且逐类跳过与 `scripts/verification-baseline.json` 的 `skipAllowlist` 一致（未登记或数量变化即红）；写入只落 `platform_test_*`，清理失败即红 |
+| 重型验收（默认全量排除） | `node scripts/run-mvn-quiet.mjs -pl crossserver -am -Dsurefire.failIfNoSpecifiedTests=false -Dtest=<ThreeGameServerMatchE2ETest\|CrossMatchLoadTest\|CrossServerNodeChaosTest> -Dtest.redis.host=<host> -Dtest.redis.port=<port> test` | 缺 Redis 参数立即失败（不跳过）；显式提供后 0 失败 / 0 错误；证据落 `archive/reports/` |
 | 协议门禁（S3 落地后） | `java -cp ... ProtoGenMain --platform-root=. --check` | 退出码 0；删/改号/改类型/复用均被拒 |
 | 专项报告 | `archive/reports/cross-match-load-2026-12-27.md`、`archive/reports/cross-node-chaos-2026-12-27.md` | 真依赖可复现、命令原样记录 |
 
-根 POM 默认 Surefire 降噪：`surefire.printSummary=false`、`maven.test.redirectTestOutputToFile=true`、`trimStackTrace=true`。`node scripts/run-mvn-quiet.mjs [maven-args...]` 将 Maven 全量日志落 `platform-results/mvn/`，控制台只回显摘要、失败行与按模块汇总；全量 `test` 自动与 5180 / 26 基线对比，少跑或新增跳过即红。需要详细日志时传 `-Dsurefire.printSummary=true` / `-Dmaven.test.redirectTestOutputToFile=false` / `-DtrimStackTrace=false`，或设 `QUIET_SHOW_LOG=1` 回显全量日志。
+Redis 默认真实地址：读资源库 `redissource` 中启用的 `session` 节点（与 mainserver 的 `RedisConfigLoader` 同一配置源，端口变更会同步到该表）；显式 `-Dplatform.redis.endpoint=host:port` 仍可覆盖；配置缺失、读取失败或无可用节点直接失败，不跳过。
+
+根 POM 默认 Surefire 降噪：`surefire.printSummary=false`、`maven.test.redirectTestOutputToFile=true`、`trimStackTrace=true`，并默认排除三类重型验收（`CrossMatchLoadTest` / `CrossServerNodeChaosTest` / `ThreeGameServerMatchE2ETest`）；它们不随全量 `test` 执行，必须用上表的显式命令运行。全量 `test` 在启动 Maven 前自动执行 `check-guards.mjs` 快速守卫，失败即中止。`node scripts/run-mvn-quiet.mjs [maven-args...]` 运行前清理旧 Surefire 报告，全量日志流式写入 `platform-results/mvn/<时间戳>-mvn.log`，控制台只回显摘要、按类跳过清单（含白名单原因）、最慢测试类前 10、失败类全量列表与模块汇总；全量 `test` 读取 `scripts/verification-baseline.json`（`run` / `skipped` / `skipAllowlist`），少跑、跳过数增加、未登记跳过或白名单数量变化即红。需要详细日志时传 `-Dsurefire.printSummary=true` / `-Dmaven.test.redirectTestOutputToFile=false` / `-DtrimStackTrace=false`，或设 `QUIET_SHOW_LOG=1` 回显全量日志。测试稳定性排查优先用 L1 定向验证（只跑目标模块）重复验证，不靠放宽断言；全量回归必须串行执行（共享本机 MySQL 与固定端口），不要并行启动多个 Maven。测试执行按依赖方向单向分层：上层模块（如 `mainserver`）改动只跑上层用例，`-am` 只用于 L1 依赖准备；底层共享模块（如 `actor-virtual`、`server-rpc`）改动先跑自身用例，再向上跑受影响的依赖方用例，契约或行为变化时同步修改上层断言（`-pl <改动模块> -amd -Dmaven.test.skip=true install` 可重建下游，但不得据此默认跑下游全量测试）；收口前再跑 L2 全量回归。
 
 ## 2. 必过测试闸门（真实依赖，禁止替身假绿）
 
@@ -35,7 +43,7 @@
 | `room.command` / `RoomCommandRequest` / `METHOD_COMMAND` / `ddz-room` / `ddz-match` / `DdzRoomUnit` / `DdzMatchUnit` / `DEFAULT_ROOM_TYPE` | 生产源码、配置、测试（排除历史目录与 `docs/plans/`） |
 | `STATIC_GROUP` / `USE_DEFAULT_PEER` / `staticMode` / `StaticPlacementSource` / 3 参 `ZoneRoute` | `loginserver`、`control-plane`、`mainserver` placement 路径 |
 | `X-Operator` / `headerOperator` / `body.operator` | `control-plane` |
-| `real-db-tests` / `Assume.assume` | `*.java`、`pom.xml` |
+| `real-db-tests` / 未登记的 `Assume` | `*.java`、`pom.xml` 对照 `scripts/verification-baseline.json` 的 `skipAllowlist` | 0 命中 `real-db-tests`；`Assume.assume` 仅用于平台/工具/可选外部依赖条件守卫，默认全量实际发生的跳过须与 `skipAllowlist` 逐类一致（未登记或数量变化由 `run-mvn-quiet.mjs` 报红）；三类重型验收用例不得含 `Assume` |
 | `enterByTicket` / `RoomTicketStore` / `ticketNonce` / `linkMode` | `*.java`、`*.proto` |
 | C1 匹配池 group（`canaryGroup` / `ruleVersion` / `RULE_POOL`） | `misc.match`、`rpc.match`、`crossserver.match` |
 

@@ -4,23 +4,34 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Properties;
 
-import org.junit.Assume;
 import org.junit.Test;
 
 /**
  * {@link JedisRedisNode} 的往返用例：六条命令各跑一遍。
  *
- * <h2>两种跑法（<b>互补，不是二选一</b>）</h2>
- * <ul>
- *   <li><b>默认：本机 RESP 替身</b>（{@link RespServerDouble}，随机端口）。不需要装 Redis，
- *       但只覆盖「客户端把命令发对了、把回包解析对了」—— 不覆盖真实过期 / 持久化 / 集群；</li>
- *   <li><b>真 Redis</b>：传 {@code -Dplatform.redis.endpoint=127.0.0.1:6379}，
- *       那时用例改连真实例（需要机器上确实有 Redis，否则 {@code Assume} 跳过）。</li>
- * </ul>
- * 2026-11-30 由 jedis 2.7.2 升到 5.2.0 时，正是这套用例发现「改对了没有」：<b>缺了替身就只能跳过</b>，
+ * <h2>默认连真 Redis（读配置，不写死端口）</h2>
+ * 默认从资源库 {@code redissource} 读取启用的 {@code session} 节点地址（与 mainserver 的
+ * {@code RedisConfigLoader} 同一配置源，经 Surefire 注入的 {@code platform.db.properties} 连接）；
+ * 本机 Redis 端口变更会同步到该表，用例自动跟随。显式
+ * {@code -Dplatform.redis.endpoint=host:port} 仍可覆盖；配置缺失、读取失败或无可用节点时直接失败，
+ * 不再用 {@code Assume} 跳过。
+ *
+ * <p>{@link RespServerDouble} 仍用于 {@link #msetRejectsEmptyMap()} 的纯本地参数校验（不发真网络命令），
+ * 真 Redis 用例与替身互补，不互相替代。
+ *
+ * 2026-11-30 由 jedis 2.7.2 升到 5.2.0 时，正是这套用例发现「改对了没有」：<b>缺了真 Redis 就只能跳过</b>，
  * 而跳过在报告里看着和通过差不多。
  *
  * <h2>为什么必须有这三类断言</h2>
@@ -41,32 +52,10 @@ public class JedisRedisNodeTest {
 
     @Test
     public void sixCommandsRoundTrip() {
-        String endpoint = System.getProperty("platform.redis.endpoint");
-        if (endpoint == null) {
-            // 没有真 Redis 时用本机替身：命令与回包都走真实的 TCP + RESP，只是服务端是极简实现。
-            try (RespServerDouble server = RespServerDouble.start()) {
-                RedisNode node = new JedisRedisNode("resp_double_test", poolFor("127.0.0.1", server.port()));
-                try {
-                    runRoundTrip(node);
-                } finally {
-                    node.close();
-                }
-                // 只断言「命令真的到了服务端」，不钉精确条数：jedis 5 在每条新连接上会先发
-                // `CLIENT SETINFO`（库名/版本元数据），替身回 -ERR 后 jedis 忽略它 ——
-                // 于是实际收到的条数会比业务命令多几条。钉死条数会让用例在 jedis 小版本升级时误红。
-                assertTrue("替身必须真的收到业务命令（否则说明断言在空跑）：served=" + server.servedCommands(),
-                        server.servedCommands() >= 10L);
-                Map<String, String> snapshot = server.snapshot();
-                assertNull("清理后 key 应已删除", snapshot.get(KEY_PREFIX + "k"));
-                assertNull("清理后 counter 应已删除", snapshot.get(KEY_PREFIX + "counter"));
-                return;
-            }
-        }
+        String endpoint = resolveRedisEndpoint();
         int colon = endpoint.lastIndexOf(':');
-        Assume.assumeTrue("endpoint 要写成 host:port：" + endpoint, colon > 0);
-        String host = endpoint.substring(0, colon);
-        int port = Integer.parseInt(endpoint.substring(colon + 1));
-        RedisNode node = new JedisRedisNode("real_redis_test", poolFor(host, port));
+        RedisNode node = new JedisRedisNode("real_redis_test",
+                poolFor(endpoint.substring(0, colon).trim(), Integer.parseInt(endpoint.substring(colon + 1).trim())));
         try {
             runRoundTrip(node);
         } finally {
@@ -125,12 +114,111 @@ public class JedisRedisNodeTest {
         node.del(counter);
     }
 
+    /**
+     * 默认读资源库 {@code redissource}（{@code AliasName=session}，与 mainserver 的
+     * {@code RedisConfigLoader} 同一配置源）；显式 {@code -Dplatform.redis.endpoint=host:port} 仍可覆盖。
+     * 配置缺失或读取失败直接抛错，不静默跳过。
+     */
+    private static String resolveRedisEndpoint() {
+        String explicit = System.getProperty("platform.redis.endpoint");
+        if (explicit != null && !explicit.isBlank()) {
+            return requireHostPort(explicit.trim(), "-Dplatform.redis.endpoint");
+        }
+        String propsPath = System.getProperty("platform.db.properties");
+        if (propsPath == null || propsPath.isBlank()) {
+            throw new IllegalStateException("未提供 -Dplatform.redis.endpoint，且未注入 -Dplatform.db.properties，"
+                    + "无法从资源库 redissource 读取 Redis 地址");
+        }
+        if (!Files.isRegularFile(Path.of(propsPath))) {
+            throw new IllegalStateException("properties 文件不存在：" + propsPath);
+        }
+        Properties props = new Properties();
+        try (InputStream in = Files.newInputStream(Path.of(propsPath))) {
+            props.load(in);
+        } catch (Exception e) {
+            throw new IllegalStateException("读取 " + propsPath + " 失败", e);
+        }
+        String baseUrl = props.getProperty("url");
+        if (baseUrl == null || baseUrl.isBlank()) {
+            throw new IllegalStateException("properties 缺少 url：" + propsPath);
+        }
+        String driver = props.getProperty("driver", "org.mariadb.jdbc.Driver");
+        if (driver == null || driver.isBlank()) {
+            driver = "org.mariadb.jdbc.Driver";
+        }
+        try {
+            Class.forName(driver);
+        } catch (ClassNotFoundException e) {
+            throw new IllegalStateException("JDBC 驱动不在 classpath：" + driver, e);
+        }
+        String resourceUrl = baseUrl.replaceFirst("(jdbc:mysql://[^/]+/)[^?]*", "$1resource");
+        if (resourceUrl.startsWith("jdbc:mysql:") && !resourceUrl.contains("permitMysqlScheme")) {
+            resourceUrl = resourceUrl + (resourceUrl.contains("?") ? "&" : "?") + "permitMysqlScheme=true";
+        }
+        String rawUrls;
+        try (Connection connection = DriverManager.getConnection(resourceUrl,
+                     props.getProperty("user"), props.getProperty("password", ""));
+             PreparedStatement statement = connection.prepareStatement(
+                     "SELECT Urls FROM redissource WHERE AliasName = ? AND IsUsing = 1")) {
+            statement.setString(1, "session");
+            try (ResultSet resultSet = statement.executeQuery()) {
+                if (!resultSet.next()) {
+                    throw new IllegalStateException("资源库 redissource 缺少启用的 session 节点；"
+                            + "请配置 redissource 或用 -Dplatform.redis.endpoint=host:port 覆盖");
+                }
+                rawUrls = resultSet.getString("Urls");
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("读取资源库 redissource 失败（url=" + resourceUrl
+                    + "）；请检查资源库或用 -Dplatform.redis.endpoint=host:port 覆盖", e);
+        }
+        return requireHostPort(hostPortOf(rawUrls, "资源库 redissource.session.Urls"),
+                "资源库 redissource.session.Urls");
+    }
+
+    private static String hostPortOf(String urls, String source) {
+        if (urls == null || urls.isBlank()) {
+            throw new IllegalStateException(source + " 为空");
+        }
+        if (urls.indexOf(',') >= 0) {
+            throw new IllegalStateException(source + " 配置了多个地址，当前实现只支持单实例：" + urls);
+        }
+        String raw = urls.trim();
+        int slash = raw.lastIndexOf('/');
+        if (slash >= 0) {
+            if (slash == raw.length() - 1) {
+                throw new IllegalStateException(source + " 地址带空逻辑库编号：" + urls);
+            }
+            String database = raw.substring(slash + 1).trim();
+            try {
+                if (Integer.parseInt(database) < 0) {
+                    throw new IllegalStateException(source + " 逻辑库编号不能为负：" + urls);
+                }
+            } catch (NumberFormatException e) {
+                throw new IllegalStateException(source + " 逻辑库编号不是整数：" + urls, e);
+            }
+            raw = raw.substring(0, slash).trim();
+        }
+        return raw;
+    }
+
+    private static String requireHostPort(String endpoint, String source) {
+        int colon = endpoint.lastIndexOf(':');
+        if (colon <= 0 || colon == endpoint.length() - 1) {
+            throw new IllegalStateException(source + " 必须是 host:port：" + endpoint);
+        }
+        try {
+            Integer.parseInt(endpoint.substring(colon + 1).trim());
+        } catch (NumberFormatException e) {
+            throw new IllegalStateException(source + " 端口不是整数：" + endpoint, e);
+        }
+        return endpoint;
+    }
+
     @Test
     public void atomicCasAndGetDelWorkOnRealRedis() {
-        String endpoint = System.getProperty("platform.redis.endpoint");
-        Assume.assumeTrue("需要真实 Redis 验证 Lua；用 -Dplatform.redis.endpoint=host:port", endpoint != null);
+        String endpoint = resolveRedisEndpoint();
         int colon = endpoint.lastIndexOf(':');
-        Assume.assumeTrue(colon > 0);
         RedisNode node = new JedisRedisNode("real_redis_atomic_test",
                 poolFor(endpoint.substring(0, colon), Integer.parseInt(endpoint.substring(colon + 1))));
         String key = KEY_PREFIX + "cas";
@@ -161,10 +249,8 @@ public class JedisRedisNodeTest {
 
     @Test
     public void zsetCommandsWorkOnRealRedis() {
-        String endpoint = System.getProperty("platform.redis.endpoint");
-        Assume.assumeTrue("ZSET 需要真实 Redis；用 -Dplatform.redis.endpoint=host:port", endpoint != null);
+        String endpoint = resolveRedisEndpoint();
         int colon = endpoint.lastIndexOf(':');
-        Assume.assumeTrue(colon > 0);
         RedisNode node = new JedisRedisNode("real_redis_zset_test",
                 poolFor(endpoint.substring(0, colon), Integer.parseInt(endpoint.substring(colon + 1))));
         String key = KEY_PREFIX + "zset";
@@ -184,10 +270,8 @@ public class JedisRedisNodeTest {
 
     @Test
     public void scanKeysAndZcardWorkOnRealRedis() {
-        String endpoint = System.getProperty("platform.redis.endpoint");
-        Assume.assumeTrue("SCAN / ZCARD 需要真实 Redis；用 -Dplatform.redis.endpoint=host:port", endpoint != null);
+        String endpoint = resolveRedisEndpoint();
         int colon = endpoint.lastIndexOf(':');
-        Assume.assumeTrue(colon > 0);
         RedisNode node = new JedisRedisNode("real_redis_scan_test",
                 poolFor(endpoint.substring(0, colon), Integer.parseInt(endpoint.substring(colon + 1))));
         String prefix = KEY_PREFIX + ":scan:" + Long.toHexString(System.nanoTime()) + ":";

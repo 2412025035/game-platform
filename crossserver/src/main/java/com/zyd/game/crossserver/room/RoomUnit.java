@@ -130,7 +130,9 @@ final class RoomUnit implements WarZoneUnit {
                 timers,
                 System::currentTimeMillis,
                 new Random(new SecureRandom().nextLong()),
-                metrics == null ? new CrossServerMetrics(null, logSink) : metrics);
+                metrics == null ? new CrossServerMetrics(null, logSink) : metrics,
+                "v" + context.snapshotVersion() + "-g" + context.groupIndex()
+                        + "-e" + context.ownerEpoch());
         this.ownerEpoch = context.ownerEpoch();
         this.ticketStore = ticketStore;
         this.serverMetrics = metrics;

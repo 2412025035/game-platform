@@ -153,7 +153,7 @@
 
 ### 2.7 跨服匹配 A5-L 残留
 
-- **当前设计**：`docs/plans/todo/cross-server-matchmaking-plan-2026-12-21.md` §11.1、§12.1、§12.5；`archive/plans/done/room-refactor-plan-2026-12-27.md` §5、§7。
+- **当前设计**：`docs/plans/todo/cross-server-matchmaking-plan-2026-12-21.md` §12.1、§12.5 与 `archive/module-docs/crossserver/cross-server-matchmaking-audit-and-plans-2026-12.md` §11.1；`archive/plans/done/room-refactor-plan-2026-12-27.md` §5、§7。
 - **移除的兼容项**：
   1. `room.enterByTicket`（`RoomTicketEnterRequest/Reply/Codec`）与 `Binding.ticketNonce`：签发后**不下发客户端**，nonce 从未送达消费端，是纯死路径；
   2. `MatchResultNotify.linkMode` 字段（恒为 `A`）与路径 B 票据契约占位；
@@ -176,7 +176,7 @@
 
 ### 2.9 `platform-refactor-plan-10-rpc.md` 冲突条款
 
-- **当前设计**：`docs/plans/todo/platform-refactor-plan-10-rpc.md` §10.2 第 57 行、§10.3 第 66–68 行、§10.x 冻结守卫。
+- **当前设计**：`docs/plans/todo/platform-refactor-plan-10-rpc.md` §10.2 第 57 行、§10.3 第 66–68 行；冻结守卫历史记录见 `archive/module-docs/platform-refactor/10-rpc-history-2026-11.md` §10.7.1。
 - **移除的兼容项**：「删除字段保留编号/名称」作为通用字段演进规则，与 S3「已发布字段号不得删除/复用」冲突；「一期复用现有目录/配置来源做适配」若延续为生产地址回退；仅在请求里加 `epoch` 而不校验的做法（文档已列为反例，需补落地守卫）。
 - **干净终态**：删除 §10.2 该句，统一指向 `docs/plans/todo/s3-protocol-evolution-gate-design-2026-12-25.md` 的「字段号冻结、只追加、永不复用」；生产节点地址发现只有控制面快照一条来源，静态节点表仅存在于测试夹具；所有携带 `ownerEpoch` 的 RPC 入口在状态修改边界强制校验（与房间改造 `leaseEpoch` 同口径）并加静态守卫。
 - **理由**：两条相互冲突的字段规则会让生成器与评审各执一词；「保留编号但删字段」仍会让旧端解出默认值，准确性无法保证。
@@ -190,7 +190,7 @@
 
 - **内容**：复跑根目录 `mvn -B test`（默认真库），删除 `real-db-tests` profile、`-D` 兼容入口与夹具旧分支；完成三服真多进程 P1/P2 联调。
 - **准入闸门**：本机真库与真 Redis 可用，`:3306` / Redis 端口可达且配置就绪。
-- **完成闸门**：全量 0 失败、0 静默 `Assume`、隔离库可重复执行；三服联调同一 `roomId`/路由、三端完成一局、切主 Fence、重连恢复，只搭一次环境、只记一份证据。
+- **完成闸门**：全量 0 失败、逐类跳过均落在 `scripts/verification-baseline.json` 白名单、隔离库可重复执行；三服联调同一 `roomId`/路由、三端完成一局、切主 Fence、重连恢复，只搭一次环境、只记一份证据。
 
 ### 步骤 1：S3 基线冻结（在破坏性变更之后）
 
@@ -234,7 +234,7 @@
 | M2 / M1 静态回落与旧 `ZoneRoute` | `rg -n "STATIC_GROUP|USE_DEFAULT_PEER|staticMode|StaticPlacementSource|fallback.*static|new ZoneRoute\([^,]+,[^,]+,[^,]+\)" loginserver control-plane mainserver/src/main/java/com/zyd/game/gameserver/zone/placement` | 0 命中 |
 | 无认证 / 自报操作者 | `rg -n "X-Operator|headerOperator|body\.operator" control-plane` | 0 命中 |
 | `HELD` 单一来源 | `rg -n "HELD|SERVICE_HELD" control-plane loginserver mainserver crossserver` | 仅读同一快照契约与指标/审计，无第二份状态定义 |
-| 测试旧开关与静默跳过 | `rg -n "real-db-tests|Assume\.assume" --glob '*.java' --glob 'pom.xml'` | 0 命中 |
+| 测试旧开关与未登记的静默跳过 | `rg -n "real-db-tests" --glob '*.java' --glob 'pom.xml'`；默认全量回归由 `node scripts/run-mvn-quiet.mjs test` 逐类核对 `scripts/verification-baseline.json` 的 `skipAllowlist`；`Assume\.assume` 对照三类重型验收用例 | 0 命中 `real-db-tests`；`Assume.assume` 仅用于平台/工具/可选外部依赖条件守卫，默认全量实际跳过须与 `skipAllowlist` 逐类一致（未登记或数量变化即红）；重型验收三类（`CrossMatchLoadTest` / `CrossServerNodeChaosTest` / `ThreeGameServerMatchE2ETest`）0 命中 |
 | 死票据与 `linkMode` | `rg -n "enterByTicket|RoomTicketStore|ticketNonce|linkMode" --glob '*.java' --glob '*.proto'` | 0 命中 |
 | 风控 v1 与渠道兼容列 | `rg -n "entity=|level=|account2channel" risk gm mainserver loginserver` | 仅 v2 编码与 `account2channel` 权威读写 |
 | C1 匹配池 group | `rg -n "canaryGroup|ruleVersion|RULE_POOL" misc/src/main/java/com/zyd/game/misc/match server-rpc/src/main/java/com/zyd/game/rpc/match crossserver/src/main/java/com/zyd/game/crossserver/match` | 0 命中 |
@@ -246,7 +246,7 @@
 2. **stale epoch**：旧 `leaseEpoch`/`ownerEpoch` 在入口与提交边界均被拒（`NOT_OWNER`），切主后旧主零写、零推送；`dual_active_detect` / `stale_epoch_write_accepted` 恒 0。
 3. **auth**：控制面与 GM 发布接口匿名 401、只读 403；`operator` 不可由请求体/header 伪造；`force`/`HOLD` 审批与审计完整。
 4. **rollback executable**：一键回滚真正驱动 `epoch+1` + 新路由快照 + 按组指标回落，不是 `executable=false` 占位；`STEP`/`PROMOTE` 不得绕过回滚就绪校验。
-5. **real DB / Redis**：根目录 `mvn -B test` 默认连真库与真 Redis，0 静默跳过，写入只落 `platform_test_*`，清理失败即红；三服真多进程 P1/P2 与 R5 混沌矩阵用真依赖执行。
+5. **real DB / Redis**：根目录 `node scripts/run-mvn-quiet.mjs test` 默认连本机真库，跳过必须逐类落在 `scripts/verification-baseline.json` 白名单（未登记或数量变化即红），写入只落 `platform_test_*`、清理失败即红；三服真多进程 P1/P2 与 R5 混沌矩阵等重型验收不随默认全量执行，用显式 `-Dtest` 命令 + 真 Redis 参数运行，缺参数即失败。
 6. **同事务一致性**：`control_plane_unit_route` 与 `game_unit_lease` 注入失败时整事务回滚，不出现「路由已切、归属未切」。
 7. **组隔离**：多组 `reload_config` 不串组；`release_group` 缺失或非法值启动期失败；按组指标无 `unknown` 兜底桶掩盖未打标实例。
 

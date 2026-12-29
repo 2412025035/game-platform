@@ -1,7 +1,7 @@
 # engine 模块约定（`com.zyd.game.engine`）
 
-本文件登记 engine 模块的**局部约定与踩过的坑**。跨模块通用的规则见仓库根
-`.github/copilot-instructions.md`；两边都涉及同一件事时只写一处、另一处指过来。
+本文件登记 engine 模块的**局部约定与踩过的坑**。跨模块通用规则不在本文件重复；
+两边都涉及同一件事时只写一处、另一处指过来。
 
 > **2026-10-17 拆分**：本文件只保留“入口 + 必读不变量 + 构建命令”。细节按下面的索引读
 > `docs/` 下的主题文件 —— 拆分前单文件已 118KB，继续追加会让“读一遍再动手”变得不现实。
@@ -13,12 +13,13 @@
 | 文件 | 覆盖的章节 | 状态 | 什么时候读 |
 |---|---|---|---|
 | `engine/docs/01-build-and-test.md` | §七 | 现行（用例条数以 Maven 汇总为准） | 跑用例、看用例各自守什么、做敏感性验证 |
-| `engine/docs/02-architecture.md` | §二、§三、§四、§十三、§十五、§二十一 | 现行（含历史改名/已删除说明） | 改请求链路（哪些走 actor）、生命周期、包结构、`engine-api` 契约层、监听器签名 |
-| `engine/docs/03-config-and-transport.md` | §五、§六、§十六、§十九、§二十、§二十二 | 现行（含已落地/未做状态标注） | 改配置、TLS、裸 UDP、KCP/AEAD（含每会话密钥） |
+| `engine/docs/02-architecture.md`（入口） | §二、§三、§四 | 现行（含历史改名/已删除说明；§十三/§十五/§二十一在 `engine/docs/architecture/`） | 改请求链路（哪些走 actor）、生命周期、包结构、`engine-api` 契约层、监听器签名 |
+| `engine/docs/03-config-and-transport.md`（入口） | §五、§六、§十六 | 现行（传输各章拆到 `engine/docs/config-and-transport/`：`tls` / `udp-session` / `udp-claim` / `kcp` / `kcp-aead` / `cross-platform`） | 改配置、TLS、裸 UDP、KCP/AEAD（含每会话密钥） |
 | `engine/docs/04-protocol-and-logging.md` | §十一、§十七、§十八 | 现行 | 改 PB 协议层（两个轴 + 注册表）、日志链路字段、多引擎同时服务 |
 | `engine/docs/05-pitfalls.md` | §九、§十、§十二、§十四 | 现行（含历史踩坑记录） | 并发原语、Netty 依赖、JPMS、包名/旧名残留 |
-| `engine/docs/06-backlog.md` | §八 | 现行（待决事项） | 看待决事项与已知缺口 |
-| `engine/docs/07-frame-compression.md` | —（独立设计稿） | 现行设计（S1/S2/S3 已落地） | **要在链路上做帧压缩之前必读**：线格式（103 压缩外层）、解压上限与炸弹防线、双端契约清单 |
+| `engine/docs/06-backlog.md` | §八 | 现行（待决事项短登记；历史详情见 `archive/module-docs/engine/backlog-history-2026-12-29.md`） | 看待决事项与已知缺口 |
+| `engine/docs/07-frame-compression.md`（入口） | §一–§四、§八–§十一 | 现行设计（S1/S2/S3 已落地）；§五–§六拆到 `engine/docs/frame-compression/security-and-config.md`，§七拆到 `tuning.md` | **要在链路上做帧压缩之前必读**：线格式（103 压缩外层）、解压上限与炸弹防线、双端契约清单 |
+| `archive/module-docs/engine/udp-session-claim-2026-10-19.md` | §1–§9 | 已归档历史设计（D1–D9 全部落地） | 查 UDP/KCP 认领协议形状与决策记录 |
 | **本文件** | §一 | 现行入口 | 构建/验证命令 + 下面这十条不变量 |
 
 ## 必读不变量（改代码前先过一遍；细节见对应章节）
@@ -127,8 +128,10 @@
 | § | 文件 |
 |---|---|
 | §一 构建与验证 | 本文件 |
-| §二 actor 独立模块 / §三 请求链路 / §四 启动关闭顺序 / §十三 包结构 / §十五 engine-api / §二十一 监听器签名 | `engine/docs/02-architecture.md` |
-| §五 配置文件 / §六 配置缺口 / §十六 配置接线 / §十九 TLS / §二十 UDP / §二十二 KCP+AEAD | `engine/docs/03-config-and-transport.md` |
+| §二 actor 独立模块 / §三 请求链路 / §四 启动关闭顺序 | `engine/docs/02-architecture.md`（入口） |
+| §十三 包结构 / §十五 engine-api 契约层 / §二十一 监听器签名 | `engine/docs/architecture/packages.md`、`contracts.md` |
+| §五 配置文件 / §六 配置缺口 / §16 配置接线 | `engine/docs/03-config-and-transport.md`（入口） |
+| §十九 TLS / §二十 UDP / §二十二 KCP+AEAD / §二十三 跨平台 | `engine/docs/config-and-transport/tls.md`、`udp-session.md`、`udp-claim.md`、`kcp.md`、`kcp-aead.md`、`cross-platform.md` |
 | §七 测试清单 | `engine/docs/01-build-and-test.md` |
 | §八 未完成/待决 | `engine/docs/06-backlog.md` |
 | §九 并发原语 / §十 Netty / §十二 JPMS / §十四 包名 | `engine/docs/05-pitfalls.md` |

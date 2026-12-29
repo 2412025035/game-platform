@@ -2,7 +2,7 @@
 
 状态：**🚧 进行中（M0 规则、R2 服务端插件、M2 客户端初版完成 2026-12-20；M3 大厅/M4 加固挂起，与 `archive/plans/done/room-refactor-plan-2026-12-27.md` P5 同步推进）**。本文确定目标、方案与验收判据；M3/M4 需按 `room-refactor-plan` P5 的恢复施工进度授权后实施。
 通用房间框架（房间 / 座位 / 超时 / 重连 / 匹配）见 `room-framework-design-2026-12-17.md`，本文只负责斗地主规则与插件。
-选型背景见 `h5-client-tech-stack-plan-2026-12-17.md`。
+选型背景见 `archive/module-docs/client/h5-client-tech-stack-plan-2026-12-17.md`。
 
 ## 0. 一页摘要
 

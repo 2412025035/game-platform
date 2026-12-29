@@ -111,7 +111,7 @@ public final class FleetMetrics {
      * <p>
      * <b>代价可忽略</b>：登录每个玩家只发生一次（整场 10~1000 次），不在热路径上。
      * 用 {@link ReentrantLock} 而不是 {@code synchronized} 是本模块的约定
-     * （见仓库 {@code .github/copilot-instructions.md} §二）。
+     * （见模块文档 {@code windowbench/copilot-instructions.md}）。
      */
     private final ReentrantLock loginLock = new ReentrantLock();
 

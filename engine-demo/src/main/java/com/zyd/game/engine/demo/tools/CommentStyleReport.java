@@ -15,7 +15,7 @@ import java.util.stream.Stream;
  * 「注释把话写清楚、并给出证据」这条约定里<b>唯一能量化的那一小块</b>变成可重跑的清单。
  *
  * <h2>为什么写这个工具</h2>
- * 这条约定（见 {@code .github/copilot-instructions.md} 一·一）覆盖 {@code game-platform/} 下
+ * 这条约定（见仓库注释规范）覆盖 {@code game-platform/} 下
  * 四百多个文件、约两万七千行注释。<b>靠人肉"凭印象改完了没有"必然漂移</b> ——
  * 而我在这个仓库里已经为"散文式清单会过期"付过代价（差异清单、README 数字都漂过）。
  *

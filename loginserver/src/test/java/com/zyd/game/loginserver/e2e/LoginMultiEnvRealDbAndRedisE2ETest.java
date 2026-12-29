@@ -62,13 +62,15 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * <b>真实资源库 + 真实 Redis + 真实 gRPC 契约的隔离环境 E2E</b>：
  * 覆盖多环境（{@code /login/{envId}/*}）与会话逻辑库隔离、包体必填/标签过滤。
  *
- * <h2>怎么跑（缺省跳过）</h2>
+ * <h2>怎么跑（默认真库/真 Redis，缺配置直接失败）</h2>
  * <ul>
  *   <li>{@code -Dplatform.db.properties=<仓库外的 properties>}：含 {@code url/user/password}，
- *       与 {@code ResourceZoneLoaderRealDbTest} 同一约定；用例会创建并清理
- *       {@code platform_test_login} 测试库（夹具 {@code db/test-fixtures/99-platform_test_login.fixture.sql}），
- *       <b>不碰 {@code resource}</b> 库。</li>
- *   <li>{@code -Dplatform.redis.endpoint=host:port}：真实 Redis（与 {@code JedisRedisNodeTest} 同一约定）。</li>
+ *       与 {@code ResourceZoneLoaderRealDbTest} 同一约定（Surefire 默认注入本机开发配置）；
+ *       用例会创建并清理 {@code platform_test_login} 测试库
+ *       （夹具 {@code db/test-fixtures/99-platform_test_login.fixture.sql}），<b>不碰 {@code resource}</b> 库。</li>
+ *   <li>Redis 地址默认读资源库 {@code redissource}（{@code AliasName=session}，与 mainserver 的
+ *       {@code RedisConfigLoader} 同一配置源）；显式 {@code -Dplatform.redis.endpoint=host:port}
+ *       可覆盖（与 {@code JedisRedisNodeTest} 同一约定）。读取失败或无可用节点直接失败，不跳过。</li>
  *   <li>可选 {@code -Dlogin.e2e.redis.db1=14} / {@code db2=15}：用例专用逻辑库
  *       （<b>默认 14/15，用例会 FLUSHDB 这两个库</b>；不要指向共享业务库）。</li>
  * </ul>
@@ -121,20 +123,6 @@ class LoginMultiEnvRealDbAndRedisE2ETest {
         if (!Files.isRegularFile(Path.of(dbPropsPath))) {
             throw new IllegalStateException("properties 文件不存在：" + dbPropsPath);
         }
-        String redisEndpoint = System.getProperty(REDIS_PROPERTY);
-        Assumptions.assumeTrue(redisEndpoint != null && !redisEndpoint.isBlank(),
-                "未提供 -D" + REDIS_PROPERTY + "，跳过真实库/Redis E2E");
-        int colon = redisEndpoint.lastIndexOf(':');
-        Assumptions.assumeTrue(colon > 0 && colon < redisEndpoint.length() - 1,
-                "platform.redis.endpoint 必须是 host:port：" + redisEndpoint);
-        redisHost = redisEndpoint.substring(0, colon).trim();
-        redisPort = Integer.parseInt(redisEndpoint.substring(colon + 1).trim());
-        redisDb1 = Integer.getInteger("login.e2e.redis.db1", DEFAULT_DB_1);
-        redisDb2 = Integer.getInteger("login.e2e.redis.db2", DEFAULT_DB_2);
-        if (redisDb1 == redisDb2) {
-            throw new IllegalStateException("login.e2e.redis.db1 与 db2 必须不同：" + redisDb1);
-        }
-
         Properties props = new Properties();
         try (InputStream in = Files.newInputStream(Path.of(dbPropsPath))) {
             props.load(in);
@@ -156,8 +144,79 @@ class LoginMultiEnvRealDbAndRedisE2ETest {
         }
         resourceUrl = withDatabase(baseUrl, FIXTURE_DATABASE);
 
+        String redisEndpoint = System.getProperty(REDIS_PROPERTY);
+        if (redisEndpoint == null || redisEndpoint.isBlank()) {
+            redisEndpoint = redisEndpointFromResourceDb(baseUrl, dbUser, dbPassword);
+        }
+        int colon = redisEndpoint.lastIndexOf(':');
+        if (colon <= 0 || colon == redisEndpoint.length() - 1) {
+            throw new IllegalStateException(REDIS_PROPERTY + " 必须是 host:port：" + redisEndpoint);
+        }
+        redisHost = redisEndpoint.substring(0, colon).trim();
+        try {
+            redisPort = Integer.parseInt(redisEndpoint.substring(colon + 1).trim());
+        } catch (NumberFormatException e) {
+            throw new IllegalStateException(REDIS_PROPERTY + " 端口不是整数：" + redisEndpoint, e);
+        }
+        redisDb1 = Integer.getInteger("login.e2e.redis.db1", DEFAULT_DB_1);
+        redisDb2 = Integer.getInteger("login.e2e.redis.db2", DEFAULT_DB_2);
+        if (redisDb1 == redisDb2) {
+            throw new IllegalStateException("login.e2e.redis.db1 与 db2 必须不同：" + redisDb1);
+        }
+
         prepareFixtureDatabase(baseUrl, dbUser, dbPassword);
         configured = true;
+    }
+
+    /**
+     * 默认读资源库 {@code redissource}（{@code AliasName=session}，与 mainserver 的
+     * {@code RedisConfigLoader} 同一配置源）；本机 Redis 端口变更会同步到该表。
+     * 显式 {@code -Dplatform.redis.endpoint=host:port} 仍可覆盖。
+     */
+    private static String redisEndpointFromResourceDb(String baseUrl, String user, String password) {
+        String resourceDbUrl = withDatabase(baseUrl, "resource");
+        if (resourceDbUrl.startsWith("jdbc:mysql:") && !resourceDbUrl.contains("permitMysqlScheme")) {
+            resourceDbUrl = resourceDbUrl + (resourceDbUrl.contains("?") ? "&" : "?") + "permitMysqlScheme=true";
+        }
+        String rawUrls;
+        try (Connection connection = new DriverManagerDataSource(resourceDbUrl, user, password).getConnection();
+             java.sql.PreparedStatement statement = connection.prepareStatement(
+                     "SELECT Urls FROM redissource WHERE AliasName = ? AND IsUsing = 1")) {
+            statement.setString(1, "session");
+            try (java.sql.ResultSet resultSet = statement.executeQuery()) {
+                if (!resultSet.next()) {
+                    throw new IllegalStateException("资源库 redissource 缺少启用的 session 节点；"
+                            + "请配置 redissource 或用 -D" + REDIS_PROPERTY + "=host:port 覆盖");
+                }
+                rawUrls = resultSet.getString("Urls");
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("读取资源库 redissource 失败（url=" + resourceDbUrl
+                    + "）；请检查资源库或用 -D" + REDIS_PROPERTY + "=host:port 覆盖", e);
+        }
+        if (rawUrls == null || rawUrls.isBlank()) {
+            throw new IllegalStateException("资源库 redissource.session.Urls 为空");
+        }
+        String raw = rawUrls.trim();
+        if (raw.indexOf(',') >= 0) {
+            throw new IllegalStateException("资源库 redissource.session.Urls 配置了多个地址，当前实现只支持单实例：" + rawUrls);
+        }
+        int slash = raw.lastIndexOf('/');
+        if (slash >= 0) {
+            if (slash == raw.length() - 1) {
+                throw new IllegalStateException("资源库 redissource.session.Urls 地址带空逻辑库编号：" + rawUrls);
+            }
+            String database = raw.substring(slash + 1).trim();
+            try {
+                if (Integer.parseInt(database) < 0) {
+                    throw new IllegalStateException("资源库 redissource.session.Urls 逻辑库编号不能为负：" + rawUrls);
+                }
+            } catch (NumberFormatException e) {
+                throw new IllegalStateException("资源库 redissource.session.Urls 逻辑库编号不是整数：" + rawUrls, e);
+            }
+            raw = raw.substring(0, slash).trim();
+        }
+        return raw;
     }
 
     private static String jsonString(String json, String field) {

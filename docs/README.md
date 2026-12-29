@@ -4,9 +4,9 @@
 
 | 目录 | 放什么 | 入口 |
 |---|---|---|
-| `current/` | **现行口径导航与裁决层（默认阅读）**：架构权威、当前施工、决策裁决、验证守卫 | **`docs/current/README.md`**（大模型与接手人默认只读本目录，5 份合计约 19 KB） |
+| `current/` | **现行口径导航与裁决层（默认阅读）**：架构权威、当前施工、决策裁决、验证守卫 | **`docs/current/README.md`**（大模型与接手人默认只读本目录，5 份，守卫上限 40 KB） |
 | `plans/todo/` | 仍在进行、只有草案、或部分完成的规划 / 设计文档 | `plans/plan-active.md` |
-| `reference/` | 长期参考 / 使用手册，持续维护 | `reference/development-index.md`（改什么 → 读哪里）、`reference/user-guide.md` |
+| `reference/` | 长期参考 / 使用手册，持续维护 | `reference/development-index.md`（改什么 → 读哪里）、`reference/user-guide.md`（入口；正文在 `reference/user-guide/`）、`reference/database-schema.md`（入口；表清单在 `reference/database/`）、`reference/config-strategy.md`（入口；分主题正文在 `reference/config-strategy/`） |
 
 已完成与历史材料位于 `archive/`（非 `docs/` 树，不参与默认 docs 检索）：
 
@@ -26,4 +26,5 @@
 - 新增长期参考文档放 `reference/`，并更新 `reference/development-index.md`。
 - 已被取代的设计不删除：保留在原处并在文档头部写明「已被 X 取代」，需要时再移入 `archive/`。
 - 文档之间互相引用时写相对仓库根的完整路径（如 `archive/plans/done/login-gateway-plan.md`），不要只写文件名；路径分隔符统一用 `/`，禁止反斜杠。
-- 校验：`node scripts/check-doc-links.mjs` 与 `node scripts/check-doc-layering.mjs`（索引覆盖、仓库根文档路径、规则入口、`docs/current/` 体积守卫、目录分层与归档隔离）。
+- **LLM 适读**：新增/修改文档按 `docs/rules.md` §7（定位/导航头、> 16 KB 分节、> 50 KB 拆「入口 + 同名子目录」、历史迁 `archive/` 留指针、旧名标注）；形态由 `scripts/check-llm-doc-shape.mjs`（已含在 `check-guards`）检查。
+- 校验：`node scripts/check-guards.mjs`（含 `check-doc-links`、`check-doc-layering`、`check-db-doc-coverage`、`check-llm-doc-shape`：索引覆盖、路径、规则入口、`docs/current/` 体积、归档隔离、数据库表覆盖、LLM 文档形态）。

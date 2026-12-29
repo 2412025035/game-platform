@@ -17,7 +17,7 @@ import com.zyd.game.misc.gameplayconfig.JdbcGameplayConfigPublisher;
  * 第一环只能靠写代码验证。这个工具补的就是那一环：它<b>不启动引擎</b>，只连库、写一版。
  *
  * <p><b>它不做的事</b>：不刷新任何进程内缓存、不广播。发布之后要么等 30 秒周期，
- * 要么在目标服上敲 {@code reload_config broadcast}（见 {@code user-guide.md} §4.2）。
+ * 要么在目标服上敲 {@code reload_config broadcast}（见 {@code docs/reference/user-guide/tasks-gm-admin.md} §4.2）。
  * 这个分工是有意的：发布是「受控角色」的动作，刷新是「游戏服」的动作。
  *
  * <p><b>幂等</b>：内容与当前版本完全相同时不写库、不涨版本号，打印 {@code unchanged}

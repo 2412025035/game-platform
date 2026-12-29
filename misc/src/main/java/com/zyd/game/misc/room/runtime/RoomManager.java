@@ -64,6 +64,7 @@ public final class RoomManager {
     private final LongSupplier nowMillis;
     private final RandomGenerator random;
     private final RoomMetrics metrics;
+    private final String roomIdNamespace;
     private final Map<String, RoomType> roomTypes = new ConcurrentHashMap<>();
     private final Map<String, GameHandler> gameHandlers = new ConcurrentHashMap<>();
     private final Map<String, Room> rooms = new ConcurrentHashMap<>();
@@ -96,6 +97,22 @@ public final class RoomManager {
     public RoomManager(RoomExecutor executor, LinksFactory linksFactory, SettlementPort settlementPort,
                        TimerScheduler.Factory timers, LongSupplier nowMillis, RandomGenerator random,
                        RoomMetrics metrics) {
+        this(executor, linksFactory, settlementPort, timers, nowMillis, random, metrics, "");
+    }
+
+    /**
+     * @param executor        房间任务执行器（actor / 直接同步）
+     * @param linksFactory    推送出口工厂
+     * @param settlementPort  结算端口
+     * @param timers          计时器工厂（每个房间一个）
+     * @param nowMillis       时钟
+     * @param random          安全随机源
+     * @param metrics         指标出口（{@code null} 视为不采集）
+     * @param roomIdNamespace 房号命名空间（跨服按快照版本/组/租约代次隔离）；空串保持 {@code typeId-n} 格式
+     */
+    public RoomManager(RoomExecutor executor, LinksFactory linksFactory, SettlementPort settlementPort,
+                       TimerScheduler.Factory timers, LongSupplier nowMillis, RandomGenerator random,
+                       RoomMetrics metrics, String roomIdNamespace) {
         this.executor = Objects.requireNonNull(executor, "executor");
         this.linksFactory = Objects.requireNonNull(linksFactory, "linksFactory");
         this.settlementPort = Objects.requireNonNull(settlementPort, "settlementPort");
@@ -103,6 +120,7 @@ public final class RoomManager {
         this.nowMillis = Objects.requireNonNull(nowMillis, "nowMillis");
         this.random = Objects.requireNonNull(random, "random");
         this.metrics = metrics == null ? RoomMetrics.NOOP : metrics;
+        this.roomIdNamespace = roomIdNamespace == null ? "" : roomIdNamespace.trim();
     }
 
     /**
@@ -190,6 +208,9 @@ public final class RoomManager {
      * <p><b>并发安全</b>：房号计数器按房型独立 {@link AtomicInteger}，房表用
      * {@code putIfAbsent} 防冲突；多线程并发建房不会丢房或重号。
      *
+     * <p>房号格式默认 {@code typeId-n}；构造时给了命名空间则为 {@code typeId-<namespace>-n}，
+     * 供跨服按快照版本/组/租约代次隔离（否则新主会复用旧房号，使 {@code roomId#round} 幂等键相撞）。
+     *
      * @param ownerUserId 房主
      * @param typeId      房间类型
      * @return 房号
@@ -198,8 +219,9 @@ public final class RoomManager {
         ensureOpen();
         RoomType type = requireType(typeId);
         GameHandler handler = requireHandler(type.gameType());
-        int n = nextSeatNumber.computeIfAbsent(typeId, key -> new AtomicInteger()).incrementAndGet();
-        String roomId = typeId + "-" + n;
+        String idPrefix = roomIdNamespace.isEmpty() ? typeId : typeId + "-" + roomIdNamespace;
+        int n = nextSeatNumber.computeIfAbsent(idPrefix, key -> new AtomicInteger()).incrementAndGet();
+        String roomId = idPrefix + "-" + n;
         RoomLinks links = new SettlementReportingLinks(linksFactory.create(roomId, type), roomId, type);
         Room room = Room.create(roomId, type, handler, links, timers.create(roomId),
                 nowMillis, random, ownerUserId, metrics);

@@ -86,13 +86,18 @@ function walk(dir, out = []) {
 }
 
 const oldRefRe = new RegExp(`${OLD}/${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'g');
+const FROZEN_HISTORY_REL = ['archive', 'history', 'plan-status.md'].join('/');
 const refChanges = [];
 for (const file of walk(root)) {
-  if (rootRel(file) === rootRel(path.join(scriptDir, 'check-doc-layering.mjs'))) continue;
+  const relFile = rootRel(file);
+  if (relFile === rootRel(path.join(scriptDir, 'check-doc-layering.mjs'))) continue;
+  // 活动索引的登记行由下方单独删除，不能被全仓路径改写用旧快照写回；
+  // 冻结的历史登记表也不能被改写（哈希守卫会失败）。
+  if (relFile === activeIndexRel || relFile === FROZEN_HISTORY_REL) continue;
   let text;
   try { text = fs.readFileSync(file, 'utf8'); } catch { continue; }
   const updated = text.replace(oldRefRe, destRel);
-  if (updated !== text) refChanges.push({ rel: rootRel(file), text, updated });
+  if (updated !== text) refChanges.push({ rel: relFile, text, updated });
 }
 
 const doneIndexPath = path.join(root, doneIndexRel);

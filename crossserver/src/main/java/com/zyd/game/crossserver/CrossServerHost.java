@@ -365,7 +365,6 @@ public final class CrossServerHost implements AutoCloseable, CrossShardCoordinat
         FeatureRuntime runtime = runtimes.get(lease.purpose());
         if (runtime != null) {
             runtime.fence(lease.snapshotVersion());
-            runtime.forget(lease.snapshotVersion());
         }
         coordinator.forget(lease.key());
     }

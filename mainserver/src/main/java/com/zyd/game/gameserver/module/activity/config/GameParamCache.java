@@ -35,7 +35,7 @@ import com.zyd.game.misc.configparam.ConfigParamStore;
  * </ul>
  * <b>为什么不用「GM 主动通知」代替轮询</b>：通知会丢（进程重启、网络分区、GM 不知道谁在跑），
  * 丢了之后没有任何东西会去补；轮询是兜底，通知只是把「最多 30 秒」缩成「立刻」。
- * 两条都在，见 {@code config-strategy.md} §9.3。
+ * 两条都在，见 {@code docs/reference/config-strategy/ops-params.md} §9.3。
  *
  * <p><b>版本号读失败也要算失败</b>：读版本是刷新的第一步，它失败等价于刷新失败，
  * 所以计数与 {@code lastFailure} 一并记录 —— 否则 {@code reload_config} 会回「成功」，

@@ -4,7 +4,7 @@
 - 用例：`crossserver/src/test/java/com/zyd/game/crossserver/CrossServerNodeChaosTest.java`
 - 被测对象：跨服宿主（`CrossServerHost` / `CrossShardCoordinator` / 自动接管链路）、控制面 `LeaseWatchdog`、
   真实玩法模块 `room`（`RoomModule`）与 `match`（`MatchModule`）
-- 关联规划：`docs/plans/todo/cross-server-matchmaking-plan-2026-12-21.md` §11.2 A6-4
+- 关联规划：`archive/module-docs/crossserver/cross-server-matchmaking-audit-and-plans-2026-12.md` §11.2 A6-4
 
 ## 1. 环境与场景
 

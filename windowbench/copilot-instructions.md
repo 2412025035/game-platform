@@ -5,7 +5,7 @@
 > `PlayerScript` 或通过通用 XML 原语接入。
 
 本文件是**测试工程**（`game-platform/windowbench`）的局部约定，
-补充仓库级约定（`.github/copilot-instructions.md`）。冲突时以本文件为准。
+补充仓库级约定。冲突时以本文件为准。
 
 > **2026-10-17 拆分**：本文件只保留“入口 + 必读不变量 + 脚本规则”。细节按下面的索引读
 > `docs/` 下的主题文件 —— 拆分前单文件已 125KB。**章节号保持不变**
@@ -19,10 +19,10 @@
 | 文件 | 覆盖的章节 | 状态 | 什么时候读 |
 |---|---|---|---|
 | `windowbench/docs/01-principles-and-modes.md` | §二、§二·一、§二·二、§二·三、§二·五 | 现行 | 选模式、看与游戏服通信的硬事实、测量口径、替身服务器、XML 配置 |
-| `windowbench/docs/02-fleet-load.md` | §二·四、§二·四·一、§二·六–§二·十 | 现行（2026-12-29 重写；lane / `<Type cap>` 模型） | 调 Actor 额度、写型负载、玩家编排、多玩家交互、舰队开关、包结构 |
-| `windowbench/docs/03-results-and-config.md` | §三–§六（含 §六·一–§六·四） | 现行（2026-12-29 重写；通用排障与打包） | 留底、指标、生产差异、临时放宽、日志/名称取证、BOM/argfile、发行包 |
-| `windowbench/docs/04-own-engine-baseline.md` | §八、§十一（含 §十一·一–§十一·三） | 现行 | 跑自有引擎基准：pingpong / lane / broadcast、UDP/KCP、丢包、AEAD |
-| `windowbench/docs/05-build-and-parity.md` | §七、§九、§十 | 现行 | 构建产物、JPMS、与旧压测工程的关系 |
+| `windowbench/docs/02-fleet-load.md`（入口） | §二·四、§二·四·一、§二·六 | 现行（2026-12-29 重写 + 重组；§二·七–§二·十拆到 `windowbench/docs/fleet-load/`；lane / `<Type cap>` 模型） | 调 Actor 额度、写型负载、玩家编排、多玩家交互、舰队开关、包结构 |
+| `windowbench/docs/03-results-and-config.md`（入口） | §三–§四 | 现行（2026-12-29 重写 + 重组；§五–§六·四拆到 `windowbench/docs/results-and-config/`） | 留底、指标、生产差异、临时放宽、日志/名称取证、BOM/argfile、发行包 |
+| `windowbench/docs/04-own-engine-baseline.md` | §八、§十一 intro / §十一·四 | 现行（§十一·一～§十一·三历史实验已归档） | 跑自有引擎基准：线格式兼容用例、工具参数/读法、帧压缩对照；历史实验数据见 `archive/module-docs/windowbench/own-engine-baseline-experiments-2026-10.md` |
+| `windowbench/docs/05-build-and-parity.md` | §七、§九 | 现行（§十已归档） | 构建产物、JPMS；旧压测工程差异记录见 `archive/module-docs/windowbench/build-and-parity-history-2026-12-29.md` |
 | `archive/module-docs/windowbench/02-fleet-load-legacy.md` | —（历史版本） | 已归档（2026-12-29） | 仅作历史参考：业务压测时期的设计取舍与实测曲线，不可按原文复跑 |
 | `archive/module-docs/windowbench/03-results-and-config-legacy.md` | —（历史版本） | 已归档（2026-12-29） | 仅作历史参考：业务故障取证与修复记录，不可按原文复跑 |
 | `archive/module-docs/windowbench/06-kcp-timer-ab.md` | —（已归档历史操作手册） | 已归档（2026-12-27 开关与 `full-scan` 分支已删除） | 仅作历史参考：KCP 定时器 A/B 的读数方法与局限，不可按原文复跑 |
@@ -123,7 +123,9 @@
 |---|---|
 | §一 脚本一律 Java | 本文件 |
 | §二 / §二·一 / §二·二 / §二·三 / §二·五 | `windowbench/docs/01-principles-and-modes.md` |
-| §二·四 / §二·四·一 / §二·六 / §二·七 / §二·八 / §二·九 / §二·十 | `windowbench/docs/02-fleet-load.md` |
-| §三 / §四 / §五 / §六（含 §六·一–§六·四） | `windowbench/docs/03-results-and-config.md` |
-| §八 / §十一（含 §十一·一–§十一·三） | `windowbench/docs/04-own-engine-baseline.md` |
-| §七 / §九 / §十 | `windowbench/docs/05-build-and-parity.md` |
+| §二·四 / §二·四·一 / §二·六 | `windowbench/docs/02-fleet-load.md`（入口） |
+| §二·七 / §二·八 / §二·九 / §二·十 | `windowbench/docs/fleet-load/scenario.md`、`switches.md` |
+| §三 / §四 | `windowbench/docs/03-results-and-config.md`（入口） |
+| §五–§六 / §六·一–§六·四 | `windowbench/docs/results-and-config/config-diff.md`、`ops-gotchas.md` |
+| §八 / §十一 intro / §十一·四 | `windowbench/docs/04-own-engine-baseline.md`（§十一·一～三见 `archive/module-docs/windowbench/own-engine-baseline-experiments-2026-10.md`） |
+| §七 / §九 | `windowbench/docs/05-build-and-parity.md`（§十已归档） |

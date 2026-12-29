@@ -227,6 +227,7 @@ public class CrossMatchRoomFlowTest {
         assertEquals("NOT_OWNER", stale.resultCode());
 
         // 切主：旧实例被 Fence，拒绝进房且不再推送；新实例（新代次）接管新建的桌。
+        links.pushed.clear();
         roomUnit.onFenced();
         RoomEnterReply oldOwner = enter(BOB, ZONE_B, roomId, EPOCH);
         assertFalse(oldOwner.joined());

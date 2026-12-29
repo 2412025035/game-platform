@@ -2,7 +2,18 @@
 
 > **规则（2026-11-03 用户定）**：`game-platform` 相关的建表 SQL **一律放本目录**，不要写进 Markdown。
 > 改表 = 改这里的 `.sql` + 改 `docs/reference/database-schema.md` 的清单，两处必须同时改。
-> 规则原文见 `.github/copilot-instructions.md` §八。
+> **LLM 导航（2026-12-29）**：目录结构/命名（目标库写文件名，脚本不写 `USE`）→ 分片库 DDL 执行 → 命名/大小写规则与实测 → 执行顺序（一键建库 / 手工）→ 写这里的 SQL 规则。
+
+
+> **LLM 导航（2026-12-29 重组，LLM 先读）**：本文件是入口（目录结构/命名/大小写/写这里 SQL 的规则）；目录约定与执行顺序拆到 `db/docs/`，小节标题沿用原文。
+>
+> | 章节 | 文档 | 内容 |
+> |---|---|---|
+> | 目录结构、命名、大小写、写这里的 SQL | 本文件 | 文件命名（目标库写文件名）、表名小写列名驼峰、写 SQL 规则 |
+> | 目录约定 | `db/docs/directory-conventions.md` | 一级目录与文件用途约定 |
+> | 执行顺序 | `db/docs/execution-order.md` | 一键建库与手工执行的顺序 |
+
+
 
 ## 目录结构（2026-12-02 起）
 
@@ -69,7 +80,7 @@ game-platform/db/
 ### 分片库（`user_z*` / `zone_u*`）与单库（`resource` / `platform_*`）的 DDL 怎么执行
 
 玩家库与单元库会随开服 / 合服不断增加，且可能分散在不同实例上 —— 用离线工具
-`com.zyd.game.gameserver.ops.ddl.DdlBatchMain`（见 `docs/reference/user-guide.md` §4.4）：
+`com.zyd.game.gameserver.ops.ddl.DdlBatchMain`（见 `docs/reference/user-guide/tasks-ops.md` §4.4）：
 
 - **分片库**（`--scope=user|zone|all`）：实例与账号来自资源库（`LogicDbSource` / `PhysicalDbSource`），
   库名来自实例上的 `SHOW DATABASES`；**只执行目标段匹配的脚本**
@@ -81,33 +92,6 @@ game-platform/db/
 - `--dry-run` 先看计划；口令只从仓库外 properties 读（`ops.properties` 的 `dbProperties` 可省掉参数）；
 - **脚本里不写 `USE`**：目标库来自文件名，写 `USE` 一律被拒绝（见上面的命名约定）。
   开发初期没有线上历史包袱，退役脚本直接归档，不做「兼容保留」。
-
-## 目录约定
-
-| 文件                                                          | 内容                                                                                                                                                                                                                                                                                                                                                                            | 性质                                                                                                                                                                                                                                                                                                                                                |
-|---------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `schema/00-server.create-databases.sql`                       | 只建库：`resource` + `platform_warzone` / `platform_config` / `platform_gm`（`utf8mb4`；game-platform 库 `utf8mb4_bin`）。**玩家数据不在这里建库**：物品与邮箱属于玩家资产，落每个 `user_z<originZoneId>`（见 `20-`）。本地专用的非交付物库（外部库 / 空库 / `user_z18` / `zone_u18`）由 `LocalResourceDbInitializer` 建                                                        | **交付物**                                                                                                                                                                                                                                                                                                                                          |
-| `schema/10-platform_warzone.schema.sql`                       | `game-platform` 自己的表：**内层** `warzone_revision` / `warzone_publication` / `warzone_publication_zone` / `warzone_publication_resource` / `warzone_rule` / `warzone_rule_group`；**外层承载分片** `cross_node_registry` / `cross_placement_policy` / `cross_placement_revision` / `cross_placement_publication` / `cross_placement_group` / `cross_shard_lease`（共 12 张） | **交付物**；实现见 `../server-rpc` 的 `com.zyd.game.rpc.warzone.store`（`JdbcWarZoneStore` / `JdbcWarZoneRuleSource` / `JdbcCrossNodeStore` / `JdbcPlacementPolicyStore` / `JdbcPlacementStore` / `JdbcShardLeaseStore`）                                                                                                                           |
-| `schema/11-platform_config.schema.sql`                        | `game-platform` 自己的表：`gameplay_config_version`（每族一行的当前版本）/ `gameplay_config`（每族每版本的键值）/ `config_param`（运营参数 base 表）/ `config_override`（运营参数 GM 覆盖表，长期生效、只能显式撤销）/ `config_param_publish`（GM 一键发布的记录，每次一行）/ `config_snapshot`（内容表快照发布）                                                               | **交付物**；玩法配置实现见 `../misc` 的 `com.zyd.game.misc.gameplayconfig`，运营参数实现见 `com.zyd.game.misc.configparam` 与 `../gm` 的 `com.zyd.game.gm.configparam`                                                                                                                                                                              |
-| `schema/05-resource.schema.sql`                               | 资源库（`resource`）的**最终结构**：`resourceconf` / `logicdbsource` / `physicaldbsource` / `redissource` / `redisresourceconf` / `commonconfig` / `packagestateconfig` / `idgenerator` / `idgeneratorw` / `zoneconfig` / `zoneunit` / `zonemergerecord` / `nodeconfig` / `zonestate` / `zoneplatformstate` / `zone_user_seq`（共 16 张）                                       | **交付物**（2026-12-02 起不再依赖 `server/db/**`）；`zoneconfig` 原生带 `UserDbAlias`、不含 `HostPort4*`；`zoneunit` 原生带 `NodeId`、不含 `UserIdRanges`/`UserDbRegexNames`。`zone_user_seq` 是玩家 id 区内序号的发号器（`ZoneUserSeqGenerator`），序号必须在插入玩家行之前确定，所以不能用 `AUTO_INCREMENT`                                       |
-| `schema/06-resource.schema.sql`                               | 资源库的**运行期归属/租约**：`game_unit_lease`（`ZoneUnitId` / `OwnerNodeId` / `OwnerEpoch` / `State` / `LeaseExpireAtMs` / `UpdatedAtMs`）。**一行一个合服单元，不按用户**；没有行 = 按 `ZoneUnit.NodeId` 静态归属                                                                                                                                                             | **交付物**；读口见 `mainserver` 的 `zone/placement/DbPlacementLeaseReader` + `LeaseAwarePlacementSource`，排空见 `DrainCoordinator`。游戏服只做 `DRAINING→FLUSHED` 的条件更新（`JdbcPlacementLeaseWriter`）；改 owner/epoch 属控制面                                                                                                                |
-| `schema/07-resource.schema.sql`                               | 资源库的**注册人数上限**：`zone_register_counter`（按合服单元归集的历史累计注册数，删除角色不释放、合服累加、迁移携带）与 `zone_register_reservation`（建号幂等键 `(AccountId, ZoneUnitId)` 与 `PENDING→RESERVED→CONFIRMED` 预留状态机）                                                                                                                                        | **交付物**；唯一写入者是 `mainserver` 的 `user.resolveOrCreate` 新建路径（`ZoneRegisterLimiter`），网关只读计数生成 `/zones` 满员快照；合服累加/欠账修复/超时残留清理由 `ZoneRegisterReconciler` 与 `ops-toolkit` 的 `ZoneRegisterReconcileMain` 完成（默认 dry-run）                                                                               |
-| `schema/13-platform_gm.schema.sql`                            | `game-platform` 自己的表：`gm_audit_log`（GM 每条请求一行的操作审计，只增不改）+ `gm_item_command`（GM 物品发放命令受理/派发状态机）+ `user_mail_outbox`（邮件 outbox：GM 只写这里，由投递器落到玩家分片）+ `actor_permit_expansion_log`（actor 额度扩容记录：游戏服写、GM 只读，只增不改）                                                                                     | **交付物**；实现见 `../gm` 的 `com.zyd.game.gm.audit.JdbcAuditStore`、`com.zyd.game.gm.user.JdbcGmItemCommandStore`、`../misc` 的 `com.zyd.game.misc.mail.outbox.JdbcGmMailOutboxStore` 与 `../misc` 的 `com.zyd.game.misc.observation.permit.PermitExpansionEventWriter`（读侧 `JdbcPermitExpansionEventQueryStore`）。GM 只连这个库，不碰玩家数据 |
-| `schema/20-user_z.schema.sql`                                 | **玩家分片结构**：`user_item`（**权威余额**）+ `user_item_ledger`（**审计流水**，只追加）+ `user_item_command`（**命令记录**，判重与结果）+ `user_mail`（玩家邮箱）。由 `DdlBatchMain --scope=user` 应用到每个 `user_z*`；本地由 `LocalResourceDbInitializer` 应用到 `--player-db`（默认 `user_z18`）                                                                           | **交付物**；物品实现见 `../mainserver` 的 `com.zyd.game.gameserver.user.item`，邮件见 `../misc` 的 `com.zyd.game.misc.mail`。**为什么和玩家同库**：玩家登录 / 领奖只连一个库；按功能拆库会让「物品在 A 库、邮件在 B 库」，而 GM 只有一个连接时邮件必然投不到                                                                                        |
-| `schema/90-external/*.schema.sql`                             | 外部库中 **`game-platform` 代码实际读写的表**（`user` 6 张 / `account` 6 张 / `channel` 2 张 / `zone` 2 张 / `config` 2 张 / `warzone` 1 张）。本地要跑**真实登录 / 合并 / 计数**，这些表必须存在                                                                                                                                                                               | **本地开发用，不是交付物**（版权归原作者；权威来源 `server/db/**`）。已删掉 `business_open_record`（唯一引用它的查询零调用方）与两张单日日志表（写入方按天自动建表）                                                                                                                                                                                |
-| `schema/92-resource.local-overlay.sql`                        | **资源库的本地取值**（无 DDL）：连接池 / 库组（**算法按生产契约分组** —— `user`/`account`/`userlog` 分段+哈希、`zone`/`zonelog`/`sdk` 按 id 单库，只把参数调成本地单库能跑的形状；原因见 `archive/plans/done/dbconnector-exit-plan.md` §15.5）/ 物理库 / 逻辑库 / Redis / 节点目录 / 本地区服 18 / 发号器 / 公共配置                                                            | **本地开发用，不是交付物**；唯一「本地怎么配」的出处。执行者见 `../ops-toolkit/.../ops/LocalResourceDbInitializer`                                                                                                                                                                                                                                  |
-| `test-fixtures/95-platform_test_zone.fixture.sql`             | 测试库 `platform_test_zone` 的 `zoneconfig` / `zoneunit`（**只含 `JdbcZoneDirectorySource` 读取的列**，不是镜像）                                                                                                                                                                                                                                                               | **只在真实库用例里用**；用例只在自己建的库里增删行，不碰 `resource`                                                                                                                                                                                                                                                                                 |
-| `test-fixtures/96-platform_test_config.fixture.sql`           | 测试库 `platform_test_config` 的 `commonconfig` / `packagestateconfig`（配置缓存用例用，只含被读取的列）                                                                                                                                                                                                                                                                        | **只在真实库用例里用**（`JdbcConfigRowSourceTest`）；不碰 `resource`                                                                                                                                                                                                                                                                                |
-| `test-fixtures/97-platform_test_zone_runtime.fixture.sql`     | 测试库 `platform_test_zone_runtime` 的 `nodeconfig` / `zoneconfig`（**全列，含 `UserDbAlias`**）/ `zoneconfiglegacy`（缺三列，验旧库兼容）/ `zoneunit`（含 `NodeId`）/ `zonemergerecord` / `zonestate`；另有幂等迁移块补列/删旧列（旧夹具库也能直接用）                                                                                                                         | **只在真实库用例里用**（`ZoneConfigRowTest` / `ZoneHotReloadWithRealDatabaseTest`）；不碰 `resource`                                                                                                                                                                                                                                                |
-| `test-fixtures/99-platform_test_login.fixture.sql`            | 测试库 `platform_test_login` 的 `nodeconfig` / `zoneunit` / `zoneconfig`（4 个标签夹具服 101–104） / `zonemergerecord` / `commonconfig`（`defaultPackageVersion=2.0`） / `packagestateconfig`（包 1001 的 2.0/1.0 行、`IsUsing=0` 行、环境 2 行）                                                                                                                               | **只在真实库用例里用**（`LoginMultiEnvRealDbAndRedisE2ETest`）；用例幂等重建自己夹具库的行，不触碰 `resource`；Redis 使用专用逻辑库 14/15 并 `FLUSHDB`                                                                                                                                                                                              |
-| `test-fixtures/100-platform_test_register.fixture.sql`        | 测试库 `platform_test_register` 的 `zone_register_counter` / `zone_register_reservation`（结构同 `07-resource`）以及 `zoneconfig` / `zoneunit` / `zonemergerecord` 的最小列子集（对账用例构造合服/上限场景用）                                                                                                                                                                  | **只在真实库用例里用**（`ZoneRegisterLimiterRealDbTest` / `ZoneRegisterReconcilerRealDbTest`）；不碰 `resource`                                                                                                                                                                                                                                     |
-| `history/2026-11-25/98-item-commit-experiment.sql`            | 测试库 `platform_item` 的实验表 `exp_item_plain` / `exp_item_guarded` / `exp_command` / `exp_ledger` / `exp_snapshot`：比较「两语句无事务 / 单语句多行 / 单语句带命令守卫 / 显式事务」四种提交方案                                                                                                                                                                              | **已退役，不是交付物**；结论已写进 `archive/plans/done/reliable-delivery-design-2026-11-24.md` §3.2.1，跑法见 `../ops-toolkit` 的 `com.zyd.game.gameserver.ops.ItemCommitExperiment`（需要复跑时手工指定该绝对路径）                                                                                                                                |
-| `history/2026-12-10/99-rename-zone-resource-to-zone-unit.sql` | 一次性迁移：资源库的表 `zoneresource`（或 `ZoneResource`）→ `zoneunit`、列 `ZoneResourceId` → `ZoneUnitId`（`zoneunit` / `zoneconfig` / `game_unit_lease` 三处）                                                                                                                                                                                                                | **不是交付物，不参与建库**；只给「2026-12-10 之前建好的库」用一次。新库直接用 `schema/05`、`06`（已是新名）。每步有 `information_schema` 守卫，可重复执行                                                                                                                                                                                           |
-
-**为什么外部库结构也放这里、但标注「不是交付物」**：本地要跑真实登录 / 合并 / 计数就必须有这些表，而
-`server/db/**` 是 883 个版本目录的迁移链（初始 `CREATE` + 若干 `ALTER`），直接照着建会缺列
-（实例：`userdata` 的 `IdCard` / `LatestDeviceInfo` / `SdkUserId` 都是后加的）。`90-external/` 是
-「合并后的当前结构」，只服务于本地联调；**分发时不要带上它**。
 
 ## 命名（2026-11-03 用户定）
 
@@ -175,87 +159,6 @@ mvn -pl mainserver test "-Dtest=SqlTableNameCaseTest"
 
 敏感性（1:1，已做）：把 `SELECT * FROM zoneunit` 写成 `SELECT * FROM ZoneUnit` → 红；还原 → 绿。
 把 `tableExists` 的入参从 `"zonemergerecord"` 改成 `"ZoneMergeRecord"` → 红；还原 → 绿。
-
-## 执行顺序
-
-**推荐：一条命令建好整个本地库**（含资源库）：
-
-```powershell
-$env:JAVA_HOME='C:\Users\dell\.jdks\ms-25.0.4.1'
-cd game-platform
-mvn -B -o -q -pl ops-toolkit dependency:build-classpath -Dmdep.outputFile=target\cp.txt -Dmdep.includeScope=test
-$cp = "ops-toolkit\target\classes;$(Get-Content ops-toolkit\target\cp.txt -Raw)"
-& "$env:JAVA_HOME\bin\java.exe" '-Dstdout.encoding=UTF-8' '-Dstderr.encoding=UTF-8' -cp $cp `
-  com.zyd.game.gameserver.ops.LocalResourceDbInitializer `
-  --db-properties=C:\secure\platform-db.properties --platform-db-dir=db
-```
-
-> 本工具只做基础初始化，**不删库、不接受 `--recreate`**。需要删档重建时用
-> `RecreateServerMain --scope=zone|player|all`：先不带 `--confirm` 运行获取计划与令牌，
-> 再把令牌逐字复制到 `--confirm=<token>`。日常一键流程也可以用 `scripts/init-local-db.ps1`。
-
-> 固定路径可以写进工作目录的 `ops.properties`（模板 `ops-toolkit/ops.properties.example`），
-> 之后 `--db-properties` / `--platform-db-dir` 都可以不写。`ops-toolkit` 是**运维工具模块**：
-> 随发布件交付，但不参与启动、只由人工执行（见 `ops-toolkit/pom.xml`）。
-
-它做四件事（2026-12-02 起，不再依赖外部迁移链）：按相对路径顺序执行 `schema/` 下的脚本
-（目标库由文件名决定；`00-` 只建库）→ 把 `20-user_z.schema.sql` 应用到
-`--player-db`（默认 `user_z18`）→ 建本地专用库（8 个外部库 / 5 个空库 / `zone_u18`）→
-用仓库外 properties 填 `PhysicalDbSource` 账号并校验 16 张资源库表、4 张玩家表
-（`user_item` / `user_item_ledger` / `user_item_command` / `user_mail`）与关键列（`VERIFY_OK`）。 **口令只从仓库外的
-properties 读**，本目录里没有、也不该有口令。
-`--platform-db-dir` 可以指向 `game-platform/db` 或 `game-platform/db/schema`（两者都认）。
-细节与实测见 `docs/reference/database-schema.md` §5.0。
-
-**只想手工跑本目录的脚本**（不经过 Java 工具）：按文件名的目标段选库，**不要**在脚本里写 `USE`：
-
-```powershell
-$mysql = 'G:\mysql-5.7.44-winx64\bin\mysql.exe'
-$cnf   = "$env:LOCALAPPDATA\mysql-client.cnf"     # 仓库之外，见 docs/reference/database-schema.md §5
-$schema = 'G:\c5001D_JDK21\game-platform\db\schema'
-# 00- 只建库：不选库执行
-& cmd /c "`"$mysql`" --defaults-extra-file=`"$cnf`" < `"$schema\00-server.create-databases.sql`""
-# 单库脚本：文件名第 2 段就是目标库
-foreach ($f in @('05-resource.schema.sql','06-resource.schema.sql','07-resource.schema.sql','10-platform_warzone.schema.sql',
-                 '11-platform_config.schema.sql','13-platform_gm.schema.sql',
-                 '92-resource.local-overlay.sql')) {
-  $db = ($f -split '-')[1].Split('.')[0]
-  & cmd /c "`"$mysql`" --defaults-extra-file=`"$cnf`" --database=$db < `"$schema\$f`""
-  if ($LASTEXITCODE -ne 0) { throw "执行失败：$f" }
-}
-# 外部库结构（90-external/）
-foreach ($f in Get-ChildItem "$schema\90-external" -Filter '*.sql' | Sort-Object Name) {
-  $db = $f.Name.Split('.')[0]
-  & cmd /c "`"$mysql`" --defaults-extra-file=`"$cnf`" --database=$db < `"$($f.FullName)`""
-  if ($LASTEXITCODE -ne 0) { throw "执行失败：$($f.Name)" }
-}
-```
-
-序号就是执行顺序：`00` 建库 → `05` 资源库结构 → `10`/`11`/`13` game-platform 自己的表 →
-`90-external/` 外部库结构 → `92` 资源库覆盖层。除 `92` 外都是幂等的（`CREATE ... IF NOT EXISTS`），
-可以重复跑；`92` 全部是 `UPDATE` / `INSERT ... ON DUPLICATE KEY UPDATE`，也可以重复跑。
-
-**`20-user_z.schema.sql` 不在上面的循环里**：它是分片脚本，必须落到每个玩家分片库
-（本地是 `user_z18`）。手工执行时逐个库应用，例如：
-
-```powershell
-& cmd /c "`"$mysql`" --defaults-extra-file=`"$cnf`" user_z18 < `"G:\c5001D_JDK21\game-platform\db\schema\20-user_z.schema.sql`""
-```
-
-漏掉这一步的表现不是报错，而是「玩家登录正常、物品与邮件表不存在」—— 所以 `LocalResourceDbInitializer`
-把它做成了必做步骤并纳入 `VERIFY_OK`。
-
-`test-fixtures/` **不在上面的循环里**：`95/96/97` 只建独立的 `platform_test_*` 库，
-由真实库用例自己执行（`JdbcZoneDirectorySourceTest` / `JdbcConfigRowSourceTest` / `ZoneConfigRowTest`），
-与 `resource` 无关 —— 不要把它们当成资源库的结构镜像，也不要放进建库脚本。 **已验证（2026-11-03，改名后重跑；当时 `schema/`
-还只有 `00-` / `10-` / `90-` 三个文件）**：三个文件在本机 MySQL 5.7.44 上依次执行，退出码均为 0，
-建出 9 个库 / 22 张表（`user` 6 / `account` 6 / `channel` 2 / `zone` 2 / `config` 2 / `warzone` 1 /
-`userlog` 1 / `zonelog` 1 / `platform_warzone` 1）；`userdata` 的
-`IdCard` / `LatestDeviceInfo` / `SdkUserId` / `PackageId(varchar 50)` 齐全。
-日志：`platform-results/2026-11-03_DB-schema/02-renamed-and-verified.log`。
-
-> 执行时发现一处**原迁移脚本建不出来**：`business_open_record` 把可空列放进主键
-> （MySQL `ERROR 1171`）。`90-` 里已补成 `NOT NULL` 并注明差异，见 `docs/reference/database-schema.md` §6。
 
 ## 写这里的 SQL 时
 

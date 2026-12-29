@@ -1,0 +1,176 @@
+# gm 手册 「前端怎么连上来」「配置键」「审计」「审计查询」「运营参数」「与父 pom 的关系」
+
+> **来源（2026-12-29 重组）**：原 `gm/README.md` 「前端怎么连上来」至「与 game-platform 父 pom 的关系」小节，正文原样迁移，小节标题沿用。
+> 入口与目录见 `gm/README.md`。
+
+## 前端怎么连上来（同源代理 vs 跨域）
+
+前端是独立部署件（`gm-web`），有两种接法，**优先第一种**：
+
+| 接法             | 前端 `config.js`                               | 后端 `GM_CORS_ALLOWED_ORIGINS`                | 说明                                                                                                                              |
+|------------------|------------------------------------------------|-----------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------|
+| **同源（推荐）** | 留空                                           | 留空                                          | nginx 同一个站点：`/` 与 `/assets/**` 指向前端目录，`/api` 与 `/actuator` 反代到 `127.0.0.1:17000`。不需要跨域，也不需要放宽 CORS |
+| 跨域             | 后端完整来源，例如 `http://gm-api.example.com` | 前端的完整来源，例如 `https://gm.example.com` | 必须两边都配：只配一边的表现是「预检没有 ACAO 头」或「403 Invalid CORS request」                                                  |
+
+跨域时浏览器会先发预检（前端写请求带 `Content-Type` 与 `X-XSRF-TOKEN` 头，都是非简单头）。
+后端只放行配置里列出的来源，**默认一个都不放行** —— 管理端不放宽边界是默认姿态。
+
+**会话 cookie 的 SameSite（2026-12-14）**：默认 `lax`，即「同站跨源」（子域或不同端口）即可正常携带会话；
+完全跨站部署才需要 `GM_SESSION_COOKIE_SAME_SITE=none` 且 `GM_SESSION_COOKIE_SECURE=true`（必须 HTTPS）。
+在纯 HTTP 下把 `secure` 置 true，浏览器会直接丢弃 cookie，现象是「登录返回 200，下一个请求仍 401」。
+
+nginx 同源示例：
+
+```nginx
+server {
+  listen 443 ssl;
+  server_name gm.example.com;
+  root /srv/gm-web;            # gm-web 构建产物（或解压 gm-web-1.0.0.jar）
+  location / { try_files $uri $uri/ /index.html; }
+  location /api/      { proxy_pass http://127.0.0.1:17000; }
+  location /actuator/ { proxy_pass http://127.0.0.1:17000; }
+}
+```
+
+> 本进程**不再有 `/` 页面**：带凭据访问 `/` 会得到 403（`anyRequest().denyAll()`），
+> 这是刻意的，用来防止「把静态托管又塞回后端」。
+
+## 配置键
+
+| 键                                            | 默认                     | 说明                                                                                                                                                     |
+|-----------------------------------------------|--------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `GM_BIND_ADDRESS`                             | `127.0.0.1`              | 监听地址。**默认只监听回环**：管理端直接对外等于把后门挂在公网                                                                                           |
+| `GM_PORT`                                     | `17000`                  | 监听端口                                                                                                                                                 |
+| `GM_CORS_ALLOWED_ORIGINS`                     | 空（**不放行任何跨域**） | 允许跨域访问的前端来源，逗号分隔，写完整来源（协议 + 主机 + 端口，不含路径），**不能写 `*`**（带凭据的跨域请求不接受通配）。留空 = 只接受同源 / 反向代理 |
+| `gm.security.operators`                       | **无默认**               | 操作员表；**缺这项进程拒绝启动**（fail-closed）                                                                                                          |
+| `gm.security.operators[*].username`           | —                        | 登录名，不允许重复                                                                                                                                       |
+| `gm.security.operators[*].password`           | —                        | 只接受 `{bcrypt}$2a$...` 摘要；明文与 `{noop}` 都会被拒                                                                                                  |
+| `gm.security.operators[*].roles`              | —                        | 角色名，**不写 `ROLE_` 前缀**（框架会自动补）。`GM_VIEWER` = 只读查询；`GM_OPERATOR` = 可预览、确认、重试物品命令。只读角色**不能**写入                  |
+| `GM_AUDIT_ENABLED`                            | `true`                   | 是否记审计。关掉等于放弃追责能力，启动日志会留一条 WARN                                                                                                  |
+| `GM_AUDIT_DB_URL`                             | **无默认**               | GM 管理库（`platform_gm`）的 JDBC URL；`enabled=true` 时缺它就**拒绝启动**                                                                               |
+| `GM_AUDIT_DB_USER` / `GM_AUDIT_DB_PASSWORD`   | —                        | 库账号。**口令不进仓库**，只用环境变量                                                                                                                   |
+| `GM_AUDIT_DB_DRIVER`                          | 空                       | 驱动类名；留空按 URL 自动发现。仓库不声明 GPL 的 MySQL 驱动，由部署方提供                                                                                |
+| `GM_ITEM_PEER_HOST`                           | **无默认**               | 游戏服互调地址。不配 = 物品快照/发放预览回 `503 ITEM_PEER_NOT_CONFIGURED`，**不是**空背包或本地假预览                                                    |
+| `GM_ITEM_PEER_PORT`                           | `0`                      | 对端互调端口；配了 host 就必须有效，否则启动报错                                                                                                         |
+| `GM_ITEM_PEER_DEADLINE_MS`                    | `2000`                   | 单次查询超时；不提供「无限等」                                                                                                                           |
+| `GM_ITEM_PEER_TOKEN`                          | 空                       | 出站口令；对端配了 `userCall.token` 时必须一致（否则对端回 `BAD_TOKEN`）                                                                                 |
+| `GM_PARAMS_ENABLED`                           | `false`                  | 是否启用运营参数管理。**关着时接口不存在（404）**                                                                                                        |
+| `GM_PARAMS_ENV`                               | **无默认**               | 环境名（`config_param.Env`）；启用时必填                                                                                                                 |
+| `GM_PARAMS_DB_URL`                            | **无默认**               | `platform_config` 库的 JDBC URL；启用时缺它就**拒绝启动**                                                                                                |
+| `GM_PARAMS_DB_USER` / `GM_PARAMS_DB_PASSWORD` | —                        | 库账号。**口令不进仓库**，只用环境变量                                                                                                                   |
+| `GM_PARAMS_DB_DRIVER`                         | 空                       | 驱动类名；留空按 URL 自动发现                                                                                                                            |
+| `GM_PARAMS_HOTFIX_KEYS`                       | 空（**一个都不许改**）   | 允许 GM 热改的键，逗号分隔，形如 `activity.openCost` 或 `item.flushIntervalMs`。空 = 所有写请求 403                                                      |
+| `GM_PARAMS_DEFAULT_EXPIRE_MS`                 | `86400000`（24 小时）    | 请求没给到期时刻时用多久                                                                                                                                 |
+| `GM_PARAMS_MAX_EXPIRE_MS`                     | `2592000000`（30 天）    | 到期时刻上限。没有上限时「临时」覆盖可以写成 100 年后到期                                                                                                |
+| `GM_CROSSSERVER_ENABLED`                      | `false`                  | 是否启用跨服匹配队列只读查询；关着时 `/api/gm/crossserver/**` 404                                                                                       |
+| `GM_CROSSSERVER_REDIS_HOST` / `_PORT` / `_DB` | 无 / `6379` / `0`        | 匹配队列 Redis（与跨服 `matchQueue.redis.*` 同一实例与逻辑库）；启用时缺 host 或端口越界启动期失败                                                      |
+| `GM_CROSSSERVER_MAX_QUEUES`                   | `200`（上限 1000）       | 队列列表一次最多扫出的队列键数；达到上限时应答 `truncated=true`                                                                                          |
+| `GM_CROSSSERVER_MAX_ENTRIES`                  | `100`（上限 500）        | 单个队列详情最多返回的成员条数；超出时 `truncated=true`                                                                                                  |
+| `gm.version`                                  | 由 Maven 资源过滤注入    | 构建版本，**不要手改**；它是「这个进程跑的是哪个构建」的唯一来源                                                                                         |
+
+## 审计
+
+每条请求一行写进 `platform_gm`.`gm_audit_log`（DDL：`db/schema/13-platform_gm.schema.sql`，
+清单：`docs/reference/database/platform-gm.md` §4.6d）。**被拒绝的请求也记** —— 连续 401 是口令爆破，
+连续 403 是越权试探，只记成功请求等于把这两类信号丢掉。
+
+两条方向相反的失败政策（别记混）：
+
+| 场景                             | 行为            | 为什么                                     |
+|----------------------------------|-----------------|--------------------------------------------|
+| 开了审计但没配 `GM_AUDIT_DB_URL` | 拒绝启动        | 「以为在记、其实没记」比不记更危险         |
+| 运行期写库失败                   | WARN + 照常响应 | 库挂了的时候更需要能问「我连的是哪个构建」 |
+
+审计过滤器在 **CSRF 与认证之前**：放到之后会漏掉口令错误的 401 与被 CSRF 拒绝的 403。
+实测证据与 1:1 注入验证见 `platform-results/2026-11-25_gm03-audit/`。
+
+**只跳过健康探针**（`GmAuditProperties.DEFAULT_SKIP_PATHS` = `/actuator/health`）。
+2026-11-30 前后端拆分后，页面与静态资源不再经过本进程，到达这里的请求都是接口调用，
+每一条都携带「谁做了什么」，不该再跳过。原来「打开页面」那条信号，现在体现为第一条
+API 调用（通常是 `GET /api/gm/info`），它同样落在审计里。
+守卫用例 `AuditFilterTest.skipsOnlyTheHealthProbe`（1:1：把 `/api/gm/info` 加回跳过列表 → 该条红）。
+
+已知边界：`ClientIp` 记的是 `getRemoteAddr()`，反向代理后是**代理地址**。
+要拿到真实 IP 必须显式配置「信任哪些代理」再解析 `X-Forwarded-For` ——
+无条件信任这个头等于让任何人伪造来源，所以没有做。
+
+## 审计查询
+
+```powershell
+curl.exe -u ops:口令 "http://127.0.0.1:17000/api/gm/audit?limit=20"
+curl.exe -u ops:口令 "http://127.0.0.1:17000/api/gm/audit?operator=ops&outcome=forbidden"
+```
+
+| 参数              | 默认         | 约束                                                                                               |
+|-------------------|--------------|----------------------------------------------------------------------------------------------------|
+| `operator`        | 不过滤       | 空白视为不过滤                                                                                     |
+| `outcome`         | 不过滤       | `OK` / `UNAUTHENTICATED` / `FORBIDDEN` / `CLIENT_ERROR` / `SERVER_ERROR` / `UNKNOWN`，大小写不敏感 |
+| `fromMs` / `toMs` | 最近 24 小时 | 跨度 > 31 天回 **400**（不静默截断）                                                               |
+| `limit`           | 50           | 夹到 `[1, 200]`                                                                                    |
+| `offset`          | 0            | 负数按 0                                                                                           |
+
+结果按 `Id` 倒序。`hasMore` 的意思是「可能还有」：本页取满 `limit` 即为 true，
+所以最后一页恰好整页时会多一次空翻页 —— 换来不必对只增不改的表做全表 `COUNT(*)`。 **审计查询自己也会被审计**
+，但它在响应返回之后才落库，因此不出现在自己的结果里。
+
+审计关掉（`GM_AUDIT_ENABLED=false`）时本接口**不存在**，访问得到 404 ——
+那表示「这个部署没开审计」，不是接口写错。
+
+## 运营参数
+
+`config_param`（base，**只由导出流程写**）与 `config_override`（GM 的临时覆盖）合成生效值：
+`生效值 = override ?? base`。口径见 `docs/reference/config-strategy/ops-params.md` §9，表结构见
+`docs/reference/database/platform-config.md` §4.6e，读取侧实现见 `misc` 的 `com.zyd.game.misc.configparam`。
+
+```powershell
+# 看参数（GM_VIEWER）：base → 覆盖 → 谁/为什么/何时到期
+curl.exe -u viewer:口令 "http://127.0.0.1:17000/api/gm/config-params?table=activity"
+
+# 设覆盖（GM_OPERATOR）；不给 expireAtMs 就是 24 小时
+curl.exe -u ops:口令 -X PUT -H "Content-Type: application/json" `
+  -d '{\"value\":\"180\",\"reason\":\"工单 A-1\"}' `
+  "http://127.0.0.1:17000/api/gm/config-params/activity/openCost"
+
+# 撤销（回到 base，行保留）
+curl.exe -u ops:口令 -X DELETE "http://127.0.0.1:17000/api/gm/config-params/activity/openCost"
+```
+
+四条规则（都由工具强制，不靠自觉）：
+
+| 规则                                 | 行为                                                                                | 为什么                                                                              |
+|--------------------------------------|-------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------|
+| 写要过白名单                         | 不在 `gm.params.hotfix-keys` → **403** + `HOTFIX_NOT_ALLOWED`，消息里列出允许改的键 | 「哪些参数能热改」是策划的决定；默认放行等于让 GM 能改任何参数                      |
+| 撤销不看白名单                       | 永远允许                                                                            | 撤销只会让参数回到 base，风险是负的；键被移出白名单后禁止撤销，等于让旧覆盖永远生效 |
+| 到期时刻必填（可缺省 24h）且 ≤ 30 天 | 越界 → **400**                                                                      | 「永不到期」正是这一列要防的事；没有上限时「临时」覆盖可以写成 100 年后到期         |
+| 撤销不删行                           | `IsActive=0`                                                                        | 覆盖表是「谁在什么时候改过什么」的记录，删行等于销毁证据                            |
+
+**失败码**：403 = 不该由 GM 改；400 = 参数非法（值缺失 / 到期越界 / 原因超 255 字符）；
+404 = 撤销时本来就没有生效覆盖（幂等，但要让人知道「没改到」）；
+404（GET/PUT 整条路径）= 这个部署没开参数管理。
+
+**实测（2026-11-27，真 fat jar + 真库）**：`dev` 环境有一条 base `activity.openCost=200`，
+白名单只放 `activity.openCost`：
+
+- 无凭据 GET → **401**；带凭据 GET → `effectiveValue=200, overridden=false`；
+- PUT `{"value":"180","reason":"e2e"}` → 返回 `effectiveValue=180, overridden=true, operator=ops`，
+  `expireAtMs` = 现在 +24h；
+- PUT 到白名单外的 `activity.dropRate` → **403**，消息带「当前允许热改的键：[activity.openCost]」；
+- DELETE → 回到 `effectiveValue=200, overridden=false`；再 DELETE → **404**；
+- 库里最后是 **1 行** `IsActive=0`（撤销不删行）。
+
+## 与 game-platform 父 pom 的关系（改 pom 前必读）
+
+本模块的 `<parent>` 是 `spring-boot-starter-parent:4.2.1`，**不是** `game-platform`。
+原因与代价写在 `pom.xml` 顶部注释里，摘要：
+
+- game-platform 父 pom 钉 `slf4j-api 1.7.36` / `log4j2 2.17.2`，Boot 4.2 要求 slf4j 2.x，
+  两者混搭在**启动期**崩（`NoClassDefFoundError: StatusLogger`），不是编译失败； **2026-12-01 更新**：game-platform 已升到
+  `slf4j-api 2.0.20` + `log4j2 2.26.1`（与 Boot 4.2 对齐），
+  混搭障碍消失；GM 仍保持 Boot 父 pom（版本治理单一来源 + 回归要重做启动验证），
+  见 `pom.xml` 顶部的「2026-12-01 更新」段；
+- 因此 GM 的第三方版本由 Boot 父层治理；GM 里不要再单独钉第三方版本；
+- GM 引用自有模块用 `project.version`，所以 **GM 的 version 必须等于 game-platform 父 pom 的 version**
+  （当前都是 `1.0.0`）。守卫：`GmVersionAlignmentTest`。
+
+本模块**没有 `module-info.java`**：Spring Boot 与 JPMS 组合需要成片的 `opens`/`requires`，
+而 GM 不向其它模块导出任何包，module-path 上零收益。

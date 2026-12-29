@@ -9,15 +9,26 @@
 > `src/main/resources` 随模块发布，消费方放同名文件覆盖，启动日志打印生效 URL 与多副本 WARN）；
 > `module` → `actorType`、`type` → `variant`（编码仍是三段 `actorType:variant:id`）；
 > `ModuleActorEntry` → `ActorTypeEntry`；permit 从类型上移到 lane，只有显式声明 `cap` 的热点类型才有
-> `TypePermitGate`；新增 `ActorScope` / `closeScope`。本文下文仍出现旧名字的段落属于历史描述，
-> 以本节与 `archive/plans/done/actor-lane-and-scope-refactor-2026-12-09.md` 为准。
+> `TypePermitGate`；新增 `ActorScope` / `closeScope`。**现行名称为 `actorType` / `variant`；正文个别背景句仍用旧名 `module` / `type`，不构成现行口径**（改造见 `archive/plans/done/actor-lane-and-scope-refactor-2026-12-09.md`）。
 
 > 本文与 `com.zyd.game.actor` 同目录，说明该模块的对外约定：
 > 结构化 key、runtime 档位与路由、并发窗口与模块额度、并发控制手段、消息提交与执行边界、回收策略。
 
+## 目录
+
+| 节 | 主题 | 主要条目 |
+|---|---|---|
+| §0 | 包结构与对外 API | 对外/内部类型、职责划分、成对钩子 |
+| §1 | 键与运行时模型 | ActorKey 规则、模型定位、有状态 Actor 与状态归属 |
+| §2 | 执行资源与分发 | `ActorLane`、`ActorScope`、类型 cap、关闭语义、FIFO 调度、失败日志、运行态观测、慢消息 |
+| §3 | 运行时配置（`actor_runtime.xml`） | 生命周期策略、按 actor 定制回收、参数读取（窗口 / 时间片 / 容量 / 重试 / 扩容） |
+| §4 | 生命周期、回收与关闭 | 触发策略、空转保护、通道延迟、扫描周期与节奏、优雅关闭、调度失败、类型卸载、mailbox 钩子 |
+| §5 | 提交、执行边界与并发约定 | 提交/执行边界、回收并发边界、显式锁与锁顺序、ready 队列溢出 |
+| §6 | 主体离线回收策略 | `ActorSubjectOfflinePolicy` 的判据、接线与约束 |
+
 ## 0. 包结构（哪些是对外 API）
 
-> 注释约定（全仓库通用，见 `.github/copilot-instructions.md`）：`.java` 注释里**不允许 Markdown**
+> 注释约定（全仓库通用）：`.java` 注释里**不允许 Markdown**
 > —— 加粗用 `<b>…</b>`、行内代码用 `{@code …}`、列表用 `<ul><li>` 或每行 `- `；
 > 不要用 `**`、反引号、`#` 标题、`|` 表格、`---` 分隔线。Markdown 只允许出现在 `.md` 文件里。
 > 原因：IDE 与评审界面不渲染 Markdown，标记只会变成噪声。
@@ -44,6 +55,8 @@ ActorRuntimeSettings  不可变参数集（原 13 参构造方法的替代）
 
 - 邮箱需要调度/摘除时回调运行时（`ActorRuntime#scheduleMailbox` / `ActorRuntime#tryRemoveMailbox`）；
 - 运行时要读写邮箱的调度状态时走具名方法（`tryMarkEnqueued` / `markIdle` / `tryRemove` …），不直接碰字段。
+
+## 1. 键与运行时模型
 
 - 业务代码不要直接拼接原始 actor id 字符串。
 - 使用 `ActorKey` 或领域 key 工厂（例如业务模块自己的 `XxxActorKey.team(...)`）。
@@ -93,14 +106,7 @@ ActorRuntimeSettings  不可变参数集（原 13 参构造方法的替代）
           （框架会检测并记录错误日志）；不要把 `this` 注册给外部监听器
         - **异步回调里禁止直接改内部属性**：`thenAccept(...)` 的 lambda 不在 actor 上下文，必须重新投递消息
         - 消息体内不要阻塞等待其他 actor 的结果
-    - 历史接入案例（原业务实现已不在本仓库，仅作模式参考）：
-        - 曾以 `UserSwornTeamActor`（内部属性 = 该玩家的待落库结义积分增量）
-            + `SwornUserActorModule`（类型入口，`StatefulActorTypeEntry<UserSwornTeamActor>`）
-            + `SwornTeamActorModule`（`StatefulActorTypeEntry<SwornTeamActor>`，队伍实体）接入
-        - 该案例展示：`onCreate` 初始化、消息改内部属性、`onPassivate` 批量落库失败则
-          `RETRY_LATER`（只抵扣本次已落库量）、`onDestroy` 收尾；并明确标注落库是
-          **at-least-once**（累加型写操作重试可能重复累加）
-        - 可运行的参照见本模块测试 `ActorTypeContractTest` / `ActorPassivationSemanticsTest`
+    - 历史接入案例（`UserSwornTeamActor` 等，原业务实现已不在本仓库）已归档至 `archive/module-docs/actor-virtual/actor-key-rules-history-2026-12-29.md` §1；可运行参照见本模块测试 `ActorTypeContractTest` / `ActorPassivationSemanticsTest`
     - **actor 的身份维度必须与"状态的归属"一致**：
         - 判定依据是**持久化主键 / 数据归属**，不是"业务上跟谁相关"
         - 反例：结义积分写的是 `c_usercounter`（主键 UserId），却把 actor 建成
@@ -108,6 +114,9 @@ ActorRuntimeSettings  不可变参数集（原 13 参构造方法的替代）
           串行范围远大于必要），粒度与落库粒度不匹配
         - 正解：`sworn:user:<userId>`，一个玩家一个 actor，与持久化维度对齐
         - 模块级约束见上文"一个 module 只能有一个入口类、一种 actor 类型"
+
+## 2. 执行资源与分发
+
 - actor 执行资源池（`ActorLane` + `LanePolicy`）：
     - 内置三个：`CRITICAL`（关键路径，默认必消费且提交期拒绝 `DISCARD_ON_SHUTDOWN`）、
       `NORMAL`（常规业务，按消息声明可丢性）、`BEST_EFFORT`（可丢/可重建，默认丢弃）
@@ -166,6 +175,9 @@ ActorRuntimeSettings  不可变参数集（原 13 参构造方法的替代）
     - 同一 actor 每 `SLOW_SLICE_WARN_INTERVAL_MS`(60s) 最多一条，避免慢消息把日志刷爆
     - **只告警不中断**：中断虚拟线程会把业务写操作打断在半途，比"卡住"更难排查
     - 判定只看"正在执行"的邮箱集合（≤ 窗口大小），**绝不遍历全部邮箱**（2 万 actor 就是每秒 2 万次判定）
+
+## 3. 运行时配置（`actor_runtime.xml`）
+
 - Actor 生命周期策略（创建 runtime 时生效）：
     - 配置写法（2026-09-24 起）：`lifecycle="<枚举名>"`，取值是
       `ActorLifecyclePreset` 的常量名 —— `ALWAYS_ALIVE`（默认）/ `IDLE_5_MIN` / `IDLE_30_MIN` / `IDLE_2_HOUR`
@@ -206,11 +218,7 @@ ActorRuntimeSettings  不可变参数集（原 13 参构造方法的替代）
                   : ActorLifecyclePreset.IDLE_30_MIN;
       }
       ```
-    - **待定事项（2026-09-24）**：曾经有"维度枚举 + 按维度注册规则 + 主体在线表"
-      （`ActorScope` / `ActorLifecycleRules` / `ActorSubjectAlive`），已整体删除 ——
-      它们服务的是"跨模块复用同一维度规则"这个**还没有使用者**的能力，代价是 6 个概念 +
-      2 个进程级静态状态。恢复方式（"如何判断主体是否在线"定了之后）见
-      `archive/module-docs/actor-virtual/actor-stateful-design.md` §25.7；挂载点就是本方法，**不需要改邮箱**
+    - 维度枚举 / 按维度注册规则 / 主体在线表 已于 2026-09-24 整体删除；恢复方式见 `archive/module-docs/actor-virtual/actor-key-rules-history-2026-12-29.md` §2 与 `archive/module-docs/actor-virtual/actor-stateful-design.md` §25.7（挂载点仍是本方法，不需要改邮箱）
     - 生效范围：策略在 actor **首次创建邮箱**时绑定，运行期不热切换
 - Actor 运行时参数读取方式：
     - 不再通过 JVM `-D` 系统属性读取
@@ -270,6 +278,9 @@ ActorRuntimeSettings  不可变参数集（原 13 参构造方法的替代）
     - 继承类可自由覆写单 actor 容量：
         - `ActorTypeEntry#mailboxCapacityOf(ActorKey actorKey)`
         - 返回 `>0` 时按该容量创建邮箱；返回 `<=0` 时使用 runtime 默认容量
+
+## 4. 生命周期、回收与关闭
+
 - 生命周期与触发策略的边界：
     - `ActorLifecyclePolicy`（actor 级）：定义“这个 actor 是否可回收”
     - `ActorRecycleTriggerPolicy`（runtime 级）：定义“什么时候发起一次扫描”
@@ -294,20 +305,7 @@ ActorRuntimeSettings  不可变参数集（原 13 参构造方法的替代）
           而生产默认阈值恰好是 0 —— 只看 preset 会出现"启动判定认为启用、实际判定永不触发"的两套口径
         - 压力通道 = 只看 preset：压力阈值的 `100` **不是"关闭"而是"只在完全饱和时触发"**
           （`permitUsagePercent >= 100` 确实会发生），所以它的"关掉"只能由 preset 表达
-    - **压力通道的实测口径与决策**（2026-09-24，实测台 `ActorRecyclePressureBench`，
-      数据在 `platform-results/2026-09-24_182022-recycle-pressure/`，分析见 `archive/module-docs/actor-virtual/actor-stateful-design.md` §25.11）：
-        - 它表达的是"系统忙"，与"某些 actor 空闲"只是**弱相关**：
-          候选都忙时 `pressure=2 / scanned=1479 / recycled=0`（生产参数、12 核、窗口 64、中位数 of 3）；
-          混合负载（56 忙 + 8 空闲候选）下它把回收从 30038ms 提前到 10045ms
-        - **收益上界 = `min(压力冷却, 扫描节拍) − 空闲门槛`**：它不能越过空闲门槛，
-          也不能加速一轮全量扫描，只能让扫描更早开始
-        - **调冷却/阈值只影响代价，不影响收益**（冷却 10s→1s：`pressure` 2→10，`recycled` 仍为 0）
-        - **决策（2026-09-24）：保持现状**。理由：生产默认 `lifecycle="ALWAYS_ALIVE"` 时
-          `recyclableMailboxCount == 0` 空转短路，代价与收益都是 0；启用 per-actor 空闲回收后
-          代价在吞吐上测不出（<1.5% 散布），收益则如上式所限。
-          **重新评估的触发条件**：业务真的启用 per-actor 空闲回收，且在意"空闲后多久被收" ——
-          那时先调小 `mailboxRecyclerCheckMs`（收益与负载形状无关），再考虑换判据
-          （方向是"回收候选占比 / 邮箱数上限"，不是加大冷却）
+    - 压力通道的实测口径与 2026-09-24「保持现状」决策记录见 `archive/module-docs/actor-virtual/actor-key-rules-history-2026-12-29.md` §3（结论：默认 `ALWAYS_ALIVE` 下代价与收益均为 0；收益上界受空闲门槛与扫描节拍限制，重新评估的触发条件是业务真的启用 per-actor 空闲回收且在意回收延迟）
     - 数量型参数（仅 COUNT/HYBRID 生效）：
         - `recycleCountTriggerThreshold`
         - `recycleCountTriggerMinGrowth`
@@ -406,6 +404,9 @@ ActorRuntimeSettings  不可变参数集（原 13 参构造方法的替代）
     - 默认值取自该类型所绑定 lane 的配置段（`<Lane name="..."/>`）
     - runtime 仅在该 actor 首次创建邮箱时读取这两个值；后续提交不再调整
     - 覆写生命周期策略后**回收线程会按需启动**（见下文"回收线程的启动时机"），不需要额外配置
+
+## 5. 提交、执行边界与并发约定
+
 - 提交与执行的边界（业务侧必须遵守）：
     - 提交方法只负责“入队 + 请求调度”，不等待执行结果；
     - **禁止在消息体里阻塞等待其它 actor 的 `invoke*` 结果**（例如 `.get()`）：会长期占用并发窗口，
@@ -436,6 +437,9 @@ ActorRuntimeSettings  不可变参数集（原 13 参构造方法的替代）
       （JDK 24 JEP 491 才解除），显式锁 / CAS 基于 `LockSupport`，不会 pin
 - ready 队列溢出：
     - 邮箱先进入溢出队列，由 dispatcher 以 O(1) 方式回填；不依赖 mailbox 总数门槛，消息不会滞留或丢失
+
+## 6. 主体离线回收策略
+
 - 主体离线回收策略（`ActorSubjectOfflinePolicy`，2026-09-24 定稿形状）：
     - 语义：**"该主体（用户）现在能不能被回收"由业务回答**；框架只负责"每次扫描问一次"，
       **不维护在线表、也不维护离线缓冲计时**

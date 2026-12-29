@@ -11,7 +11,7 @@ import java.util.regex.Pattern;
  * 「本次改动的 N 个键里有 M 个被覆盖遮蔽」。
  *
  * <p><b>为什么覆盖数据是「快照文件」而不是直连库</b>：导出工具不持有生产库凭据
- * （{@code config-strategy.md} §10：SQL 本身就是评审物）。所以由 GM 导出一份
+ * （{@code docs/reference/config-strategy/export-sql.md} §10：SQL 本身就是评审物）。所以由 GM 导出一份
  * {@code overrides.jsonl} 交给导出侧读；没有这个文件就当作「没有任何覆盖」，
  * 并在报告里写明这一前提 —— 静默假定「没有覆盖」等于把遮蔽报告变成永远为空。
  *

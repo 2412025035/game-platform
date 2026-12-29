@@ -51,7 +51,7 @@ gm:
     # password 必须是 GmPasswordHash 生成的整串摘要（带 {bcrypt} 前缀）；明文与 {noop} 都会被拒绝
     # —— 配置会进部署包、备份与日志粘贴，明文一旦写进去就等于泄漏。
     # 下面这份摘要对应的明文是 admin，仅限本机开发（用户已授权把本机开发口令写进仓库配置）。
-    # 摘要怎么生成见 gm/README.md 的「生成口令摘要」（发布件是 fat jar，不能用 -cp 直接调）。
+    # 摘要怎么生成见 gm/docs/status-and-deploy.md 的「生成口令摘要」（发布件是 fat jar，不能用 -cp 直接调）。
     operators:
       - username: ${GM_OPERATOR_USERNAME:admin}
         password: "${GM_OPERATOR_PASSWORD_HASH:{bcrypt}$2a$10$z4O772ljmivSYoaBDkxr3eSm3WGA3TEOWdtd8WeTcAXwiHI4YDS0y}"

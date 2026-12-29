@@ -1,7 +1,7 @@
 # 主服监控部署（Prometheus + Alertmanager + Grafana）
 
 这一目录是 `mainserver` 指标出口的**部署侧**配置：抓取、告警规则、告警路由与看板。
-指标本身由代码产生，说明在 `mainserver/docs/own-engine-deployment.md` §4.8；
+指标本身由代码产生，说明在 `mainserver/docs/own-engine-deployment/option-flags-ops.md` §4.8；
 指标名以 `mainserver/src/main/java/com/zyd/game/gameserver/monitor/` 下的
 `LegacySeriesBridge.java` 与 `MicrometerEngineMetrics.java` 为准。
 

@@ -1,4 +1,4 @@
-# 现行架构与权威归属（2026-12-28）
+# 现行架构与权威归属（2026-12-29）
 
 > 本文只给「现行事实与权威来源」，不复制各设计正文；详细实现见文末链接。规则见 `docs/rules.md`。
 
@@ -33,7 +33,7 @@
 ## 3. 测试与部署基线
 
 - 默认 `mvn test` 连本机真库；缺配置 / 缺驱动 / 连库失败直接失败，不再 `Assume` 静默跳过；写入统一 `platform_test_*` 隔离库。
-- 根目录全量 `mvn -B test` 与「三游戏服 + 控制面 + 真库/Redis」真多进程 P1/P2 联调是当前 P0 唯一未验收主线（见 `docs/current/active-work.md`）。
+- 根目录全量回归已通过（5176/0/0/21，2026-12-29）；三游戏服 + 控制面 + 真库/Redis 的跨服 P1/P2 真多进程验收已通过（2026-12-29），当前无 P0 WIP，下一入口为 `docs/plans/todo/clean-final-state-refactor-2026-12-28.md`（见 `docs/current/active-work.md`）。
 - 真实依赖证据报告：`archive/reports/cross-match-load-2026-12-27.md`、`archive/reports/cross-node-chaos-2026-12-27.md`；验收口径见 `docs/current/verification.md`。
 
 ## 4. 按需下钻
@@ -42,7 +42,8 @@
 |---|---|
 | 房间框架演化与历史设计 | `docs/plans/todo/room-framework-design-2026-12-17.md` |
 | 通用房间改造的落地契约与验收 | `archive/plans/done/room-refactor-plan-2026-12-27.md` |
-| 跨服匹配代码路径与历史审计 | `docs/plans/todo/cross-server-matchmaking-plan-2026-12-21.md`（§8/§10/§12.8 为历史快照） |
+| 跨服匹配代码路径与历史审计 | `docs/plans/todo/cross-server-matchmaking-plan-2026-12-21.md`（§12.5 已知限制、§12 实施记录；§8–§11 已归档至 `archive/module-docs/crossserver/cross-server-matchmaking-audit-and-plans-2026-12.md`） |
 | 模块清单与「改什么读哪里」 | `docs/reference/development-index.md` |
-| 数据库结构与初始化 | `docs/reference/database-schema.md` |
-| 使用 / 部署 / 排障手册 | `docs/reference/user-guide.md` |
+| 数据库结构与初始化 | `docs/reference/database-schema.md`（入口；表清单按库在 `docs/reference/database/`） |
+| 配置体系 / 运营参数 | `docs/reference/config-strategy.md`（入口 + 决策总表；分主题正文在 `docs/reference/config-strategy/`） |
+| 使用 / 部署 / 排障手册 | `docs/reference/user-guide.md`（入口；正文在 `docs/reference/user-guide/`） |

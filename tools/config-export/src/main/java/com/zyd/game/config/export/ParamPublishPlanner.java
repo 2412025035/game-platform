@@ -15,7 +15,7 @@ import java.util.Map;
 /**
  * <b>把「本次参数快照」变成「一条只写 base 的 SQL + 一份遮蔽报告」</b>。
  *
- * <p><b>定位</b>：导出侧的落库生成器（{@code config-strategy.md} §10：生成增量 SQL，不直连库）。
+ * <p><b>定位</b>：导出侧的落库生成器（{@code docs/reference/config-strategy/export-sql.md} §10：生成增量 SQL，不直连库）。
  * 它不连接任何数据库，输出的是可 diff、可 review、可回滚的脚本。
  *
  * <h2>三条不可动摇的边界</h2>
@@ -27,7 +27,7 @@ import java.util.Map;
  * <li><b>只输出变化行</b>：与上一次快照逐键比较，值相同就不写。整批全量重写会让每次发布都
  * 改所有行的 {@code UpdatedAtMs}，之后没人能从这张表看出「这次到底改了什么」。</li>
  * <li><b>遮蔽必须报告</b>：本次改动的键若正被 GM 覆盖，新 base 写进去也<b>不会立刻生效</b>。
- * 报告缺这一行，「导了没生效」必然发生一次（{@code config-strategy.md} §9.2 第 4 条）。</li>
+ * 报告缺这一行，「导了没生效」必然发生一次（{@code docs/reference/config-strategy/ops-params.md} §9.2 第 4 条）。</li>
  * </ul>
  *
  * <h2>为什么不用「按行自增的版本号」</h2>

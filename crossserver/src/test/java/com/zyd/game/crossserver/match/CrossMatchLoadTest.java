@@ -21,7 +21,6 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import org.junit.After;
-import org.junit.Assume;
 import org.junit.Before;
 import org.junit.Test;
 
@@ -55,10 +54,10 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
  * </ul>
  *
  * <h2>运行</h2>
- * 需要真 Redis（默认跳过，避免 CI 假绿）：
+ * 需要真 Redis（不随默认全量执行；显式运行缺参数立即失败，不跳过）：
  * <pre>
- * mvn -o -pl crossserver test -Dtest=CrossMatchLoadTest \
- *   -Dtest.redis.host=127.0.0.1 -Dtest.redis.port=6379 [-Dtest.redis.db=0]
+ * node scripts/run-mvn-quiet.mjs -pl crossserver -am -Dsurefire.failIfNoSpecifiedTests=false \
+ *   -Dtest=CrossMatchLoadTest -Dtest.redis.host=127.0.0.1 -Dtest.redis.port=6379 [-Dtest.redis.db=0] test
  * </pre>
  * 也可以复用 {@code crossserver.properties} 的 {@code matchQueue.redis.*} 系统属性给真实宿主。
  *
@@ -88,7 +87,13 @@ public class CrossMatchLoadTest {
     public void openRedis() {
         String host = System.getProperty("test.redis.host");
         String portText = System.getProperty("test.redis.port");
-        Assume.assumeTrue("未提供 -Dtest.redis.host / -Dtest.redis.port，跳过压测", host != null && portText != null);
+        if (host == null || host.isBlank() || portText == null || portText.isBlank()) {
+            throw new IllegalStateException("缺少 -Dtest.redis.host / -Dtest.redis.port；"
+                    + "真 Redis 压测不随默认全量执行，需显式运行：node scripts/run-mvn-quiet.mjs "
+                    + "-pl crossserver -am -Dsurefire.failIfNoSpecifiedTests=false "
+                    + "-Dtest=CrossMatchLoadTest "
+                    + "-Dtest.redis.host=<host> -Dtest.redis.port=<port> test");
+        }
         int port = Integer.parseInt(portText.trim());
         int db = Integer.parseInt(System.getProperty("test.redis.db", "0").trim());
         nodeName = "load_test_" + Long.toHexString(System.nanoTime());
