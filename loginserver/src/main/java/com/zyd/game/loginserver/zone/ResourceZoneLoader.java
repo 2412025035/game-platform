@@ -2,6 +2,8 @@ package com.zyd.game.loginserver.zone;
 
 import com.zyd.game.jdbc.Jdbc;
 import com.zyd.game.loginserver.LoginProperties;
+import com.zyd.game.misc.warzone.lease.UnitRoute;
+import com.zyd.game.misc.warzone.lease.UnitRouteSnapshot;
 import com.zyd.game.misc.zone.ZoneDefinition;
 import com.zyd.game.misc.zone.ZoneDirectoryException;
 import com.zyd.game.misc.zone.ZoneDirectorySnapshot;
@@ -19,24 +21,18 @@ import java.util.Objects;
 import java.util.Set;
 
 /**
- * 从<b>资源库</b>读一次区服目录：{@code zoneconfig} + {@code zoneunit} + {@code nodeconfig}。
+ * 从资源库读取区服目录（{@code zoneconfig} + {@code zonemergerecord} + {@code nodeconfig}）
+ * 并叠加控制面版本化路由快照（{@code game_unit_lease} + {@code control_plane_unit_route}）。
  *
- * <p><b>为什么先构造 {@link ZoneDirectorySnapshot}</b>：它已经在构造期校验了
- * 「zoneId 唯一」「合服单元不引用不存在的服」「一个服只属于一个单元」这三条不变量。
- * 网关自己再写一遍解析，就等于维护第二套规则（见 {@code misc.zone} 的 package-info）。
+ * <p><b>M2 终态</b>：不再读取静态归属源（{@code zoneunit.NodeId → nodeconfig.PeerHostPort}）；
+ * {@code nodeconfig.TcpHostPort} 只用于按动态 owner 节点生成展示地址。路由 peer、进程组、
+ * 门槛与可用性全部来自控制面快照；快照超 TTL / 缺行 / HELD / 非 ACTIVE 一律 fail-closed，
+ * 不回落任何静态 peer。
  *
- * <p><b>地址从哪来</b>：{@code zoneunit.NodeId → nodeconfig.TcpHostPort}。目录里没有地址时
- * 该服<b>不标记为可登录</b>：「选服成功但地址未知」会让玩家拿到一个连不上的 hostPort。
+ * <p><b>合服老区</b>：{@code zonemergerecord} 只负责把老区号与单元链解析到最终目标
+ * {@code zoneUnitId}；覆盖层作用在解析后的目标单元上，因此合服老区自动继承新组路由。
  *
- * <p><b>开放判定</b>：{@link ZoneStatus#OPEN} 且地址存在。<b>不臆造</b>维护态：
- * 资源库没有「维护中」这一列（与 {@code server-rpc} 的 {@code JdbcZoneDirectorySource} 同一理由）。
- *
- * <p><b>空目录直接失败</b>：一行都没有说明连错库或表被清空，不能当成「没有服可登录」。
- *
- * <p><b>并发</b>：无状态（只持有 {@link Jdbc} 与时间基准），可多线程共享。
- *
- * <p><b>为什么不是 final</b>：目录缓存的用例要能注入「计数 / 会失败的加载器」，
- * 断言的是缓存语义（查了几次库、失败时保留旧值），不是 SQL 本身。
+ * <p><b>并发</b>：无状态（只持 {@link Jdbc} 与路由读口），可多线程共享。
  */
 public class ResourceZoneLoader {
 
@@ -46,32 +42,28 @@ public class ResourceZoneLoader {
                     + "NULLIF(RunEndDateTime, '0000-00-00 00:00:00') AS RunEndDateTime "
                     + "FROM zoneconfig ORDER BY ZoneId";
 
-    private static final String SQL_RESOURCES =
-            "SELECT ZoneUnitId, NodeId FROM zoneunit ORDER BY ZoneUnitId";
-
     private static final String SQL_NODES =
-            "SELECT NodeId, TcpHostPort, PeerHostPort FROM nodeconfig ORDER BY NodeId";
+            "SELECT NodeId, TcpHostPort FROM nodeconfig ORDER BY NodeId";
 
     private static final String SQL_MERGES =
             "SELECT FromZoneRIds, ToZoneRId, FromZoneIds FROM zonemergerecord ORDER BY RecordDateTime ASC";
 
-    /**
-     * 满员快照：按合服单元累计计数与区服上限配置比较。
-     * 与 05/07 schema 的列名一致；旧库未跑 07 迁移（无 zone_register_counter）时由
-     * {@link #loadRegisterFullZoneIds()} 捕获并返回空集，不阻断目录加载。
-     */
     private static final String SQL_REGISTER_FULL =
             "SELECT z.ZoneId, z.EnableLimitRegister, z.MaxRegisterCount, COALESCE(c.RegisterCount, 0) "
                     + "FROM zoneconfig z LEFT JOIN zone_register_counter c ON c.ZoneUnitId = z.ZoneUnitId";
 
     private final Jdbc jdbc;
 
+    private final ControlPlaneRouteStore routeStore;
+
     /**
      * @param dataSource 资源库连接
+     * @param routeStore 控制面路由快照读取口（不得为空；不存在静态模式）
      */
-    public ResourceZoneLoader(DataSource dataSource) {
+    public ResourceZoneLoader(DataSource dataSource, ControlPlaneRouteStore routeStore) {
         Objects.requireNonNull(dataSource, "dataSource");
         this.jdbc = new Jdbc(dataSource);
+        this.routeStore = Objects.requireNonNull(routeStore, "routeStore");
     }
 
     private static RegisterRow mapRegister(ResultSet rs) throws SQLException {
@@ -136,12 +128,8 @@ public class ResourceZoneLoader {
                 rs.getString("Tags"));
     }
 
-    private static ResourceRow mapResource(ResultSet rs) throws SQLException {
-        return new ResourceRow(rs.getInt("ZoneUnitId"), rs.getInt("NodeId"));
-    }
-
     private static NodeRow mapNode(ResultSet rs) throws SQLException {
-        return new NodeRow(rs.getInt("NodeId"), rs.getString("TcpHostPort"), rs.getString("PeerHostPort"));
+        return new NodeRow(rs.getInt("NodeId"), rs.getString("TcpHostPort"));
     }
 
     private static MergeRouteIndex.Merge mapMerge(ResultSet rs) throws SQLException {
@@ -176,10 +164,10 @@ public class ResourceZoneLoader {
     }
 
     /**
-     * 读一次资源库，校验目录不变量并转成网关的区服定义。
+     * 读一次资源库并合成展示目录 + 控制面路由快照。
      *
-     * @param nowMs 判定开服/关服的时间基准（由调用方传入，便于用例固定时钟）
-     * @return 按 zoneId 升序的区服；不可变
+     * @param nowMs 判定开服/关服与快照 TTL 的时间基准
+     * @return 按 zoneId 升序的区服与完整路由
      * @throws ZoneDirectoryException 目录为空或违反不变量
      */
     public List<LoginProperties.Zone> load(long nowMs) {
@@ -187,21 +175,17 @@ public class ResourceZoneLoader {
     }
 
     /**
-     * 同时读取节点互调地址与合服记录；路由和展示列表共用同一次目录内容。
+     * 同时读取展示目录与控制面路由快照；二者共用同一时点，避免 /zones 与 /choose 不一致。
      */
     public LoadedZones loadSnapshot(long nowMs) {
         List<ZoneRow> zoneRows = jdbc.query(SQL_ZONES, ResourceZoneLoader::mapZone);
         if (zoneRows.isEmpty()) {
             throw new ZoneDirectoryException("资源库 zoneconfig 里一个区服都没有："
-                    + "先确认连的是哪个库、表是否被清过");
+                    + "先确认连的是哪个库、表是否被清空");
         }
-        Map<Integer, Integer> nodeByResource = new LinkedHashMap<>();
-        for (ResourceRow row : jdbc.query(SQL_RESOURCES, ResourceZoneLoader::mapResource)) {
-            nodeByResource.put(row.resourceId(), row.nodeId());
-        }
-        Map<Integer, NodeRow> nodeById = new LinkedHashMap<>();
+        Map<Integer, String> tcpByNode = new LinkedHashMap<>();
         for (NodeRow row : jdbc.query(SQL_NODES, ResourceZoneLoader::mapNode)) {
-            nodeById.put(row.nodeId(), row);
+            tcpByNode.put(Integer.valueOf(row.nodeId()), trimToEmpty(row.tcpHostPort()));
         }
         List<MergeRouteIndex.Merge> merges = loadMergeRows();
 
@@ -222,34 +206,67 @@ public class ResourceZoneLoader {
         // 构造即校验：不变量在这里生效（重复 zoneId、单元引用不存在的服等）。
         new ZoneDirectorySnapshot(contentVersion(zones, resources), nowMs, zones, resources);
 
-        Map<Integer, String> peerByUnit = new LinkedHashMap<>();
-        for (Map.Entry<Integer, Integer> entry : nodeByResource.entrySet()) {
-            NodeRow node = nodeById.get(entry.getValue());
-            peerByUnit.put(entry.getKey(), node == null ? "" : trimToEmpty(node.peerHostPort()));
-        }
+        UnitRouteSnapshot routing = routeStore.load(nowMs);
 
-        List<LoginProperties.Zone> result = new ArrayList<>(zones.size());
         Map<Integer, ZoneRoute> routes = new LinkedHashMap<>();
         Map<Integer, String> tagByZone = new LinkedHashMap<>();
         for (ZoneRow row : zoneRows) {
             tagByZone.put(row.zoneId(), row.tags());
         }
+        List<LoginProperties.Zone> result = new ArrayList<>(zones.size());
         for (ZoneDefinition zone : zones) {
-            NodeRow node = nodeById.get(nodeByResource.get(zone.resourceId()));
-            String hostPort = node == null ? "" : node.tcpHostPort();
-            String peer = peerByUnit.getOrDefault(zone.resourceId(), "");
-            result.add(toZone(zone, hostPort, peer, tagByZone.get(zone.zoneId())));
-            routes.put(zone.zoneId(), new ZoneRoute(zone.zoneId(), zone.resourceId(), peer));
+            int targetUnit = MergeRouteIndex.resolveUnit(zone.resourceId(), merges);
+            ZoneRoute route = routeFor(zone.zoneId(), targetUnit, routing, nowMs);
+            routes.put(Integer.valueOf(zone.zoneId()), route);
+            String hostPort = displayHostPort(targetUnit, routing, tcpByNode);
+            result.add(toZone(zone, hostPort, route.peer(), tagByZone.get(zone.zoneId())));
         }
-        routes.putAll(MergeRouteIndex.build(merges, peerByUnit));
-        return new LoadedZones(result, routes, loadRegisterFullZoneIds());
+        for (Map.Entry<Integer, Integer> entry : MergeRouteIndex.oldZoneTargets(merges).entrySet()) {
+            int oldZoneId = entry.getKey().intValue();
+            int targetUnit = entry.getValue().intValue();
+            routes.put(Integer.valueOf(oldZoneId), routeFor(oldZoneId, targetUnit, routing, nowMs));
+        }
+        return new LoadedZones(result, routes, loadRegisterFullZoneIds(), routing.routeVersion(),
+                routing.ttlMs());
+    }
+
+    /**
+     * 展示地址按动态 owner 节点取 {@code nodeconfig.TcpHostPort}（不是静态 ZoneUnit.NodeId）。
+     */
+    private static String displayHostPort(int targetUnit, UnitRouteSnapshot routing,
+                                          Map<Integer, String> tcpByNode) {
+        UnitRoute unit = routing.units().get(Integer.valueOf(targetUnit));
+        if (unit == null || unit.ownerNodeId() <= 0) {
+            return "";
+        }
+        return tcpByNode.getOrDefault(Integer.valueOf(unit.ownerNodeId()), "");
+    }
+
+    private static ZoneRoute routeFor(int zoneId, int targetUnit, UnitRouteSnapshot routing, long nowMs) {
+        UnitRoute unit = routing.units().get(Integer.valueOf(targetUnit));
+        long version = unit == null ? routing.routeVersion() : unit.routeVersion();
+        if (routing.expiredAt(nowMs)) {
+            return ZoneRoute.unavailable(zoneId, targetUnit, version);
+        }
+        if (unit == null) {
+            return ZoneRoute.unavailable(zoneId, targetUnit, routing.routeVersion());
+        }
+        if (unit.held()) {
+            return ZoneRoute.held(zoneId, targetUnit, unit.peerHostPort(), unit.releaseGroup(),
+                    unit.ownerEpoch(), unit.minClientAsset(), unit.minClientVersion(), unit.routeVersion());
+        }
+        if (!unit.available()) {
+            return ZoneRoute.unavailable(zoneId, targetUnit, unit.routeVersion());
+        }
+        return ZoneRoute.available(zoneId, targetUnit, unit.peerHostPort(), unit.releaseGroup(),
+                unit.ownerEpoch(), unit.minClientAsset(), unit.minClientVersion(), unit.routeVersion());
     }
 
     private List<MergeRouteIndex.Merge> loadMergeRows() {
         try {
             return jdbc.query(SQL_MERGES, ResourceZoneLoader::mapMerge);
         } catch (com.zyd.game.jdbc.DataAccessException e) {
-            // 老库可能尚未建立可选的 zonemergerecord；其余 SQL 错误不能被吞成“没有合服”。
+            // 老库可能尚未建立可选的 zonemergerecord；其余 SQL 错误不能被吞成「没有合服」。
             if ("42S02".equals(e.sqlState())) {
                 return List.of();
             }
@@ -283,14 +300,10 @@ public class ResourceZoneLoader {
                            Long runStartMs, Long runEndMs, String tags) {
     }
 
-    private record ResourceRow(int resourceId, int nodeId) {
-    }
-
-    private record NodeRow(int nodeId, String tcpHostPort, String peerHostPort) {
+    private record NodeRow(int nodeId, String tcpHostPort) {
     }
 
     private record RegisterRow(int zoneId, boolean enableLimitRegister, int maxRegisterCount,
                                long registerCount) {
     }
-
 }

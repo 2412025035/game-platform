@@ -18,13 +18,13 @@ import static org.junit.jupiter.api.Assertions.*;
 class PackageVisibilityTest {
 
     private static final LoginProperties.Zone VIP =
-            new LoginProperties.Zone(1, 11, "s1", "10.0.0.1:7001", true, null, "vip");
+            new LoginProperties.Zone(1, 11, "s1", "10.0.0.1:7001", true, "10.0.0.1:7001", "vip");
     private static final LoginProperties.Zone INTERNAL =
-            new LoginProperties.Zone(2, 22, "s2", "10.0.0.2:7002", true, null, "internal");
+            new LoginProperties.Zone(2, 22, "s2", "10.0.0.2:7002", true, "10.0.0.2:7002", "internal");
     private static final LoginProperties.Zone VIP_GOLD =
-            new LoginProperties.Zone(3, 33, "s3", "10.0.0.3:7003", true, null, "vip#gold");
+            new LoginProperties.Zone(3, 33, "s3", "10.0.0.3:7003", true, "10.0.0.3:7003", "vip#gold");
     private static final LoginProperties.Zone PLAIN =
-            new LoginProperties.Zone(4, 44, "s4", "10.0.0.4:7004", true, null, "");
+            new LoginProperties.Zone(4, 44, "s4", "10.0.0.4:7004", true, "10.0.0.4:7004", "");
 
     private static PackageVisibility visibility(String version, List<List<String>> packageRows) {
         ConfigRowSource source = sql -> {

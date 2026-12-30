@@ -7,11 +7,7 @@ import java.util.Optional;
 import java.util.Set;
 
 /**
- * 区服目录的<b>只读查询</b>（P2 第一版：配置化目录）。
- *
- * <p><b>为什么先做配置化而不是直接接资源库</b>：登录链路的正确性（选服 → 签发 → 写位置）
- * 与目录来源无关，先把它固定下来，再接真实目录就不会「同时怀疑两件事」。
- * 接资源库时只换实现，接口不变（见 archive/plans/done/login-gateway-plan.md §4.2 / P2）。
+ * 区服目录的<b>只读查询</b>（含路由快照来源）。
  *
  * <p><b>不提供写入</b>：目录属于区服管理，网关只读。
  */
@@ -42,17 +38,11 @@ public interface ZoneDirectory {
     }
 
     /**
-     * 解析选服 RPC 应发往哪个单元/owner。
-     *
-     * <p>默认实现只适用于没有额外合服记录的静态目录：peer 由每个区服的可选配置决定，
-     * 未配置时沿用 {@code login.account.peer}。资源库目录会覆盖它并应用合服重定向。
+     * 解析选服 RPC 应发往哪个单元/owner。不存在默认 peer 回落：不可用必须显式返回
+     * {@link ZoneRoute#unavailable(int, int, long)} / {@link ZoneRoute#held}。
      */
-    default Optional<ZoneRoute> route(int zoneId) {
-        return find(zoneId).map(zone -> {
-            String peer = zone.peer();
-            // 静态配置的空 peer = 沿用 login.account.peer；资源库加载器会显式填空串表示缺路由。
-            return new ZoneRoute(zoneId, zone.zoneUnitId(),
-                    peer == null || peer.isBlank() ? ZoneRoute.USE_DEFAULT_PEER : peer.trim());
-        });
-    }
+    Optional<ZoneRoute> route(int zoneId);
+
+    /** 本次路由快照的版本（配置化目录固定为 1）。 */
+    long routeVersion();
 }

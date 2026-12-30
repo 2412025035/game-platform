@@ -19,7 +19,7 @@ public class PlacementSwitchoverTest {
     @Test
     public void parsesRequiredAndDefaults() {
         PlacementSwitchover.Options options = PlacementSwitchover.Options.parse(
-                new String[] {"--unit=70", "--target=2", "--reason=例行迁服"});
+                new String[] {"--unit=70", "--target=2", "--reason=例行迁服", "--release-group=default", "--min-client-asset=b-shell-0"});
 
         assertEquals(70, options.unitId);
         assertEquals(2, options.targetNodeId);
@@ -39,7 +39,7 @@ public class PlacementSwitchoverTest {
     public void parsesAllSwitches() {
         PlacementSwitchover.Options options = PlacementSwitchover.Options.parse(new String[] {
                 "--unit=70", "--target=2", "--epoch=5", "--timeout-ms=1000", "--poll-ms=10",
-                "--force", "--dry-run", "--reason=紧急", "--operator=alice",
+                "--force", "--dry-run", "--reason=紧急", "--operator=alice", "--release-group=canary-a", "--min-client-asset=b-shell-1",
                 "--audit-file=C:/logs/placement-audit.jsonl",
                 "--credentials=C:/secure/resource-db.properties"});
 
@@ -63,7 +63,7 @@ public class PlacementSwitchoverTest {
             assertTrue(expected.getMessage().contains("--reason"));
         }
         PlacementSwitchover.Options dryRun = PlacementSwitchover.Options.parse(
-                new String[] {"--unit=70", "--target=2", "--dry-run"});
+                new String[] {"--unit=70", "--target=2", "--dry-run", "--release-group=default", "--min-client-asset=b-shell-0"});
         assertTrue(dryRun.dryRun);
         assertEquals("", dryRun.reason);
     }
@@ -72,7 +72,7 @@ public class PlacementSwitchoverTest {
     public void forceAndRollbackCannotBeCombined() {
         try {
             PlacementSwitchover.Options.parse(new String[] {
-                    "--unit=70", "--target=2", "--reason=x", "--force", "--rollback"});
+                    "--unit=70", "--target=2", "--reason=x", "--force", "--rollback", "--release-group=default", "--min-client-asset=b-shell-0"});
             fail("--force 与 --rollback 互斥");
         } catch (IllegalArgumentException expected) {
             assertTrue(expected.getMessage().contains("--rollback"));
@@ -82,7 +82,7 @@ public class PlacementSwitchoverTest {
     @Test
     public void parsesRollbackSwitch() {
         PlacementSwitchover.Options options = PlacementSwitchover.Options.parse(new String[] {
-                "--unit=70", "--target=2", "--reason=回滚到旧主", "--rollback"});
+                "--unit=70", "--target=2", "--reason=回滚到旧主", "--rollback", "--release-group=default", "--min-client-asset=b-shell-0"});
 
         assertTrue(options.rollback);
         assertFalse(options.force);

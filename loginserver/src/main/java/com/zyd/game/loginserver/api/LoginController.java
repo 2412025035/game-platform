@@ -346,6 +346,16 @@ public class LoginController {
             loadedFullZones = java.util.Set.of();
         }
         final java.util.Set<Integer> registerFullZones = loadedFullZones;
+        final String clientVersion = request == null ? null : request.clientVersion();
+        final String clientAssetBuild = request == null ? null : request.clientAssetBuild();
+        final long routeVersion;
+        try {
+            routeVersion = zoneDirectory.routeVersion();
+        } catch (RuntimeException e) {
+            auditLog.zoneListFailed(client, "zone_directory_unavailable", canaryGroup);
+            groupMetrics.recordZoneListFailed(canaryGroup);
+            throw unavailable("区服目录暂不可用");
+        }
         groupMetrics.recordZoneListOk(canaryGroup);
         return ZoneDirectoryView.from(visibleZones, lastLogin, lastLoginStatus, zoneId -> {
             try {
@@ -354,7 +364,13 @@ public class LoginController {
             } catch (RuntimeException e) {
                 return 0;
             }
-        }, canaryGroup, registerFullZones);
+        }, canaryGroup, registerFullZones, zoneId -> {
+            try {
+                return zoneDirectory.route(zoneId).orElse(null);
+            } catch (RuntimeException e) {
+                return null;
+            }
+        }, clientVersion, clientAssetBuild, routeVersion);
     }
 
     public UserRolesReply roles(RoleListRequest request,
@@ -472,13 +488,21 @@ public class LoginController {
             final String group = canaryGroupOf(accountId, request.clientVersion());
             ZoneRoute route;
             try {
-                // 目录未登记的区号仍交给默认 owner：它可能持有额外的合服重定向信息。
-                route = zoneDirectory.route(request.zoneId())
-                        .orElse(ZoneRoute.defaultPeer(request.zoneId(), 0));
+                route = zoneDirectory.route(request.zoneId()).orElse(null);
             } catch (RuntimeException e) {
                 auditLog.chooseFailed(client, accountId, request.zoneId(), "zone_route_unavailable", group);
                 groupMetrics.recordChooseFailed(group, "zone_route_unavailable");
                 throw unavailable("区服路由暂不可用");
+            }
+            if (route == null) {
+                auditLog.chooseRejected(client, accountId, request.zoneId(), "ZONE_PEER_UNAVAILABLE", group);
+                groupMetrics.recordChooseRejected(group, "ZONE_PEER_UNAVAILABLE");
+                throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "ZONE_PEER_UNAVAILABLE");
+            }
+            if (route.held()) {
+                auditLog.chooseRejected(client, accountId, request.zoneId(), "SERVICE_HELD", group);
+                groupMetrics.recordChooseRejected(group, "SERVICE_HELD");
+                throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "SERVICE_HELD");
             }
             if (route.peerMissing()) {
                 auditLog.chooseRejected(client, accountId, request.zoneId(), "ZONE_PEER_UNAVAILABLE", group);
@@ -507,6 +531,12 @@ public class LoginController {
                 auditLog.packageDenied(client, accountId, request.zoneId(), packageId, group);
                 groupMetrics.recordChooseRejected(group, "ZONE_PACKAGE_DENIED");
                 throw new ResponseStatusException(HttpStatus.FORBIDDEN, "ZONE_PACKAGE_DENIED");
+            }
+            if (route.requiresClientGate()
+                    && !route.clientSatisfiedBy(request.clientVersion(), request.clientAssetBuild())) {
+                auditLog.chooseRejected(client, accountId, request.zoneId(), "CLIENT_VERSION_TOO_OLD", group);
+                groupMetrics.recordChooseRejected(group, "CLIENT_VERSION_TOO_OLD");
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "CLIENT_VERSION_TOO_OLD");
             }
             UserResolveReply resolved;
             try {

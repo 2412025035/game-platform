@@ -255,7 +255,6 @@ public class ThreeGameServerMatchE2ETest {
         assertTrue("路由应指向 room 用途与主节点：" + route, route.contains("purpose=room")
                 && route.contains("groupIndex=" + roomGroup) && route.contains("ownerNodeId=" + roomA)
                 && route.contains("ownerEpoch=" + epochBefore));
-        assertEquals("A", fieldOf(notice0, "linkMode"));
         assertTrue("2_103 必须带三名成员：" + fieldOf(notice0, "userIds"),
                 fieldOf(notice0, "userIds").contains("1001") && fieldOf(notice0, "userIds").contains("1002")
                         && fieldOf(notice0, "userIds").contains("1003"));

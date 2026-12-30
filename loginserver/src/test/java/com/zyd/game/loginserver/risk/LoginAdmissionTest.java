@@ -46,7 +46,7 @@ class LoginAdmissionTest {
     @Test
     void l4AndL5RequireChallenge() {
         redis.set(RiskSnapshotKeys.key("default"),
-                RiskSnapshotCodec.encode(new RiskSnapshot(java.util.Map.of(), java.util.Set.of(),
+                RiskSnapshotCodec.encode(new RiskSnapshot(java.util.Set.of(),
                         RiskWhitelist.EMPTY, java.util.Map.of(
                                 new com.zyd.game.risk.EntityKey("a", "100"), RiskLevel.L4_CHALLENGE))));
         LoginAdmission.Verdict verdict = admission.evaluate(null, 100L);
@@ -54,7 +54,7 @@ class LoginAdmissionTest {
         assertEquals(RiskLevel.L4_CHALLENGE, verdict.level());
 
         redis.set(RiskSnapshotKeys.key("default"),
-                RiskSnapshotCodec.encode(new RiskSnapshot(java.util.Map.of(), java.util.Set.of(),
+                RiskSnapshotCodec.encode(new RiskSnapshot(java.util.Set.of(),
                         RiskWhitelist.EMPTY, java.util.Map.of(
                                 new com.zyd.game.risk.EntityKey("a", "100"), RiskLevel.L5_REVIEW))));
         assertEquals(LoginAdmission.Outcome.CHALLENGE, admission.evaluate(null, 100L).outcome());
@@ -63,7 +63,7 @@ class LoginAdmissionTest {
     @Test
     void l6IsDenied() {
         redis.set(RiskSnapshotKeys.key("default"),
-                RiskSnapshotCodec.encode(new RiskSnapshot(java.util.Map.of(), java.util.Set.of(),
+                RiskSnapshotCodec.encode(new RiskSnapshot(java.util.Set.of(),
                         RiskWhitelist.EMPTY, java.util.Map.of(
                                 new com.zyd.game.risk.EntityKey("a", "100"), RiskLevel.L6_BAN))));
         assertEquals(LoginAdmission.Outcome.DENY, admission.evaluate(null, 100L).outcome());
@@ -72,7 +72,7 @@ class LoginAdmissionTest {
     @Test
     void higherOfAccountAndIpWins() {
         redis.set(RiskSnapshotKeys.key("default"),
-                RiskSnapshotCodec.encode(new RiskSnapshot(java.util.Map.of(), java.util.Set.of(),
+                RiskSnapshotCodec.encode(new RiskSnapshot(java.util.Set.of(),
                         RiskWhitelist.EMPTY, java.util.Map.of(
                                 new com.zyd.game.risk.EntityKey("a", "100"), RiskLevel.L1_OBSERVE,
                                 new com.zyd.game.risk.EntityKey("i", "1.2.3.4"), RiskLevel.L4_CHALLENGE))));
@@ -93,11 +93,11 @@ class LoginAdmissionTest {
         // 同一 Redis 里两组各有快照：灰度组的 L6 不影响默认组（D4 快照隔离）。
         FakeRedisNode redis = new FakeRedisNode();
         redis.set(RiskSnapshotKeys.key("default"),
-                RiskSnapshotCodec.encode(new RiskSnapshot(java.util.Map.of(), java.util.Set.of(),
+                RiskSnapshotCodec.encode(new RiskSnapshot(java.util.Set.of(),
                         RiskWhitelist.EMPTY, java.util.Map.of(
                                 new com.zyd.game.risk.EntityKey("a", "100"), RiskLevel.L1_OBSERVE))));
         redis.set(RiskSnapshotKeys.key("canary-a"),
-                RiskSnapshotCodec.encode(new RiskSnapshot(java.util.Map.of(), java.util.Set.of(),
+                RiskSnapshotCodec.encode(new RiskSnapshot(java.util.Set.of(),
                         RiskWhitelist.EMPTY, java.util.Map.of(
                                 new com.zyd.game.risk.EntityKey("a", "100"), RiskLevel.L6_BAN))));
         LoginAdmission admission = new LoginAdmission(redis, "default");
@@ -112,7 +112,7 @@ class LoginAdmissionTest {
     void blankGroupFallsBackToDefault() {
         FakeRedisNode other = new FakeRedisNode();
         other.set(RiskSnapshotKeys.key("default"),
-                RiskSnapshotCodec.encode(new RiskSnapshot(java.util.Map.of(), java.util.Set.of(),
+                RiskSnapshotCodec.encode(new RiskSnapshot(java.util.Set.of(),
                         RiskWhitelist.EMPTY, java.util.Map.of(
                                 new com.zyd.game.risk.EntityKey("a", "100"), RiskLevel.L6_BAN))));
         assertEquals(LoginAdmission.Outcome.DENY, new LoginAdmission(other, " ").evaluate(null, 100L).outcome());

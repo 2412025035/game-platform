@@ -18,6 +18,7 @@ import com.zyd.game.misc.warzone.lease.PlacementLeaseException;
 import com.zyd.game.misc.warzone.lease.PlacementLeaseStore;
 import com.zyd.game.misc.warzone.lease.UnitLease;
 import com.zyd.game.misc.warzone.lease.UnitLeaseState;
+import com.zyd.game.misc.warzone.lease.UnitRouteSpec;
 
 /**
  * 控制面 HTTP 入口的校验与错误码映射（不连库，用内存租约仓储）。
@@ -25,6 +26,8 @@ import com.zyd.game.misc.warzone.lease.UnitLeaseState;
 class PlacementControlControllerTest {
 
     private static final class InMemoryLeaseStore implements PlacementLeaseStore {
+
+        private static final UnitRouteSpec ROUTE = new UnitRouteSpec("r1", "b-shell-1", "1.0.0");
 
         private final Map<Integer, UnitLease> rows = new LinkedHashMap<>();
 
@@ -65,8 +68,8 @@ class PlacementControlControllerTest {
         }
 
         @Override
-        public UnitLease completeHandoff(int unitId, int targetOwnerNodeId, long expectedEpoch, String operator,
-                                         String reason) {
+        public UnitLease completeHandoff(int unitId, int targetOwnerNodeId, long expectedEpoch,
+                                         UnitRouteSpec routeSpec, String operator, String reason) {
             UnitLease lease = require(unitId);
             if (lease.ownerEpoch() != expectedEpoch) {
                 throw new PlacementLeaseException(PlacementLeaseException.Code.EPOCH_CONFLICT, "epoch 不一致");
@@ -81,14 +84,14 @@ class PlacementControlControllerTest {
         }
 
         @Override
-        public UnitLease rollback(int unitId, int targetOwnerNodeId, long expectedEpoch, String operator,
-                                  String reason) {
-            return completeHandoff(unitId, targetOwnerNodeId, expectedEpoch, operator, reason);
+        public UnitLease rollback(int unitId, int targetOwnerNodeId, long expectedEpoch,
+                                  UnitRouteSpec routeSpec, String operator, String reason) {
+            return completeHandoff(unitId, targetOwnerNodeId, expectedEpoch, routeSpec, operator, reason);
         }
 
         @Override
-        public UnitLease forceHandoff(int unitId, int targetOwnerNodeId, long expectedEpoch, String operator,
-                                      String reason) {
+        public UnitLease forceHandoff(int unitId, int targetOwnerNodeId, long expectedEpoch,
+                                      UnitRouteSpec routeSpec, String operator, String reason) {
             UnitLease lease = require(unitId);
             if (lease.ownerEpoch() != expectedEpoch) {
                 throw new PlacementLeaseException(PlacementLeaseException.Code.EPOCH_CONFLICT, "epoch 不一致");
@@ -100,7 +103,7 @@ class PlacementControlControllerTest {
         }
 
         @Override
-        public int importStatic(Map<Integer, Integer> staticOwners, String operator, String reason) {
+        public int importStatic(Map<Integer, Integer> staticOwners, UnitRouteSpec routeSpec, String operator, String reason) {
             int inserted = 0;
             for (Map.Entry<Integer, Integer> entry : staticOwners.entrySet()) {
                 if (!rows.containsKey(entry.getKey())) {
@@ -122,12 +125,13 @@ class PlacementControlControllerTest {
     @Test
     void beginDrainThenCompleteHandoffAndRollback() {
         InMemoryLeaseStore store = new InMemoryLeaseStore();
-        store.importStatic(Map.of(70, 1), "ops", "初始导入");
+        store.importStatic(Map.of(70, 1), InMemoryLeaseStore.ROUTE, "ops", "初始导入");
         PlacementControlController controller = new PlacementControlController(new PlacementControlService(store));
 
         assertEquals(1, controller.importStatic(
                 new PlacementControlController.ImportStaticRequest(
-                        List.of(new PlacementControlController.UnitOwner(71, 2)), "补导入", "ops"),
+                        List.of(new PlacementControlController.UnitOwner(71, 2)), "补导入", "ops",
+                        "r1", "b-shell-1", "1.0.0"),
                 null).get("imported"));
         assertEquals(UnitLeaseState.ACTIVE, controller.get(70).state());
 
@@ -137,7 +141,8 @@ class PlacementControlControllerTest {
 
         store.setFlushed(70);
         UnitLease completed = controller.completeHandoff(70,
-                new PlacementControlController.HandoffRequest(2, 1L, "切到 2 号", "bob"), null);
+                new PlacementControlController.HandoffRequest(2, 1L, "切到 2 号", "bob",
+                        "r1", "b-shell-1", "1.0.0"), null);
         assertEquals(2, completed.ownerNodeId());
         assertEquals(2L, completed.ownerEpoch());
         assertEquals(UnitLeaseState.ACTIVE, completed.state());
@@ -146,7 +151,8 @@ class PlacementControlControllerTest {
         controller.beginDrain(70, new PlacementControlController.BeginDrainRequest(2L, "准备回滚", "alice"), null);
         store.setFlushed(70);
         UnitLease rolledBack = controller.rollback(70,
-                new PlacementControlController.HandoffRequest(1, 2L, "回滚旧主", "carol"), null);
+                new PlacementControlController.HandoffRequest(1, 2L, "回滚旧主", "carol",
+                        "r0", "b-shell-0", ""), null);
         assertEquals(1, rolledBack.ownerNodeId());
         assertEquals(3L, rolledBack.ownerEpoch());
     }
@@ -154,7 +160,7 @@ class PlacementControlControllerTest {
     @Test
     void epochConflictMapsTo409AndMissingUnitTo404() {
         InMemoryLeaseStore store = new InMemoryLeaseStore();
-        store.importStatic(Map.of(70, 1), "ops", "初始导入");
+        store.importStatic(Map.of(70, 1), InMemoryLeaseStore.ROUTE, "ops", "初始导入");
         PlacementControlController controller = new PlacementControlController(new PlacementControlService(store));
 
         PlacementLeaseException conflict = assertThrows(PlacementLeaseException.class,
@@ -173,18 +179,20 @@ class PlacementControlControllerTest {
     @Test
     void forceHandoffNeedsConfirmAndOperatorFallbackFromHeader() {
         InMemoryLeaseStore store = new InMemoryLeaseStore();
-        store.importStatic(Map.of(70, 1), "ops", "初始导入");
+        store.importStatic(Map.of(70, 1), InMemoryLeaseStore.ROUTE, "ops", "初始导入");
         PlacementControlController controller = new PlacementControlController(new PlacementControlService(store));
 
         PlacementLeaseException unconfirmed = assertThrows(PlacementLeaseException.class,
                 () -> controller.forceHandoff(70,
-                        new PlacementControlController.ForceHandoffRequest(2, 1L, "紧急强切", "alice", false),
+                        new PlacementControlController.ForceHandoffRequest(2, 1L, "紧急强切", "alice",
+                        "r1", "b-shell-1", "1.0.0", false),
                         null));
         assertEquals(PlacementLeaseException.Code.CONFIRM_REQUIRED, unconfirmed.code());
         assertEquals(HttpStatus.BAD_REQUEST, controller.onLeaseError(unconfirmed).getStatusCode());
 
         UnitLease forced = controller.forceHandoff(70,
-                new PlacementControlController.ForceHandoffRequest(2, 1L, "紧急强切", null, true), "header-op");
+                new PlacementControlController.ForceHandoffRequest(2, 1L, "紧急强切", null,
+                        "r1", "b-shell-1", "1.0.0", true), "header-op");
         assertEquals(2, forced.ownerNodeId());
         assertEquals(2L, forced.ownerEpoch());
 

@@ -1,6 +1,6 @@
 {
-  "comment": "2026-12-30 全量真库回归校准（proto 唯一权威来源改为当前仓库 proto/；Luban 用例默认读 tools/config-export/luban.properties；loginserver 合服路由改为平台测试库夹具完整用例）：5242 运行 / 0 失败 / 0 错误 / 2 跳过；Redis 用例默认读资源库 redissource（-Dplatform.redis.endpoint 可覆盖）；三类重型验收用例已从默认全量排除，须按 docs/current/verification.md §1 显式运行",
-  "run": 5242,
+  "comment": "2026-12-30 全量真库回归校准（S3 步骤 1：删跨服房间票据死链路 / MatchResultNotify.linkMode / RiskSnapshot v1 文本后全量复跑；proto 唯一权威来源改为当前仓库 proto/；Luban 用例默认读 tools/config-export/luban.properties；loginserver 合服路由改为平台测试库夹具完整用例）：5223 运行 / 0 失败 / 0 错误 / 2 跳过；Redis 用例默认读资源库 redissource（-Dplatform.redis.endpoint 可覆盖）；三类重型验收用例已从默认全量排除，须按 docs/current/verification.md §1 显式运行",
+  "run": 5223,
   "skipped": 2,
   "skipAllowlist": {
     "com.zyd.game.engine.transport.udp.UdpGroDatagramCountTest": {

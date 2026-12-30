@@ -170,9 +170,43 @@ java -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 -cp $cp com.zyd.game.tools.
 （`server-rpc/README.md` §4 有完整说明）；`config_handshake` 的表现是握手回包里的字段取不到
 （服务端会抛 `Key NOT Exist`）。
 
+## 协议演进：字段冻结、基线与三步切换（S3 门禁）
+
+**规则**：已发布字段号冻结——只追加新字段；删除字段、改字段名、改号、改类型、复用已发布字段号一律拒绝。
+新增 cmd 只能占用已登记且状态为「已用」的号段；新语义用新 cmd，不改旧 cmd 含义。
+
+**基线**：`proto/baseline/field-numbers.txt`（格式 `文件路径 | message 名 | 字段名 | 字段号 | 类型`，
+路径相对 `proto/`）是已发布字段号的唯一快照，由 `node scripts/gen-proto-baseline.mjs` 生成/刷新
+（与校验共用同一份字段采集逻辑）。**刷新基线只在阶段三经审批后执行**（附旧发送端清零证据与删除提交）；
+只追加新字段不需要刷新基线。
+
+**校验入口**（命令行与网页共用同一份 `ProtoGenPipeline` 结论，任何一项失败禁止合入）：
+
+- 命令行：`node scripts/check-proto-gate.mjs`（等价于 `ProtoGenMain --check`）；
+- 网页：`proto-gen-web.cmd` 的「校验」按钮（`/api/check`）；
+- 校验内容：`@req` / `@resp` / `@req-oneway` / `@push` 成对、跨文件 cmd 重号、字段号基线、cmd 号段表登记、
+  磁盘上的 `.ds` 与 `mapping/*.xml` 与 `.proto` 一致。
+
+### 三步切换（滚动重启期间的协议变更）
+
+| 阶段 | 内容 | 允许的操作 |
+|---|---|---|
+| 阶段一 | 接收端先支持双版本（旧字段给默认值，新字段可选），全量上线 | 只追加新字段 / 新 cmd；不改已有字段号、类型、名称语义；不删字段 |
+| 阶段二 | 发送端切换到新格式（此时所有接收端已兼容） | 发送端开始填新字段 / 发新 cmd |
+| 阶段三 | 确认全量旧发送端消失后清理兼容代码 | 才可删除旧字段兼容分支与旧 cmd 接收逻辑；字段号永不复用，并刷新基线（经审批） |
+
+内部 RPC / purpose 走两端同版本原子切换，不建双版本接收端；三步切换只用于对外客户端协议。
+
+### PR 兼容证明检查单（涉及 `.proto` 的改动必填）
+
+1. 改动类型：新增字段 / 新增 cmd / 清理兼容（三选一）；
+2. 对应阶段与全量上线证据（阶段二要求阶段一已全量；阶段三要求旧发送端清零）；
+3. 字段号 / cmd 未复用、未改类型、未改语义的声明；
+4. `protoc` 产物已重生成，`node scripts/check-proto-gate.mjs`（`--check`）与相关 `ProtoContractTest` 已通过。
+
 ## 约定
 
-- 字段号冻结：滚动重启期间新旧版本会并存，改号等于改线格式。
+- 字段号冻结：滚动重启期间新旧版本会并存，改号等于改线格式（基线、门禁与三步切换见上节「协议演进」）。
 - 这些协议**只对内**（本工程模块之间），不承诺跨语言 / 跨版本兼容，见 `server-rpc/README.md` §1。
 - 新增协议面时：按消费方 Java 包建目录、`package` 同名；产物按上面两条判据选位置；在消费模块的
   README 里登记。
@@ -211,7 +245,7 @@ java -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 -cp $cp com.zyd.game.tools.
   | `2_100` | `RoomStateNotify`（push）     | 房间全量状态（逐观察者投影，`gameView` 为游戏视图字节） |
   | `2_101` | `SettlementNotify`（push）    | 本局结算                                                |
   | `2_102` | `RoomDismissedNotify`（push） | 房间解散                                                |
-  | `2_103` | `MatchResultNotify`（push）   | 匹配结果（`roomId/route/linkMode`）                     |
+  | `2_103` | `MatchResultNotify`（push）   | 匹配结果（`roomId/route`）                              |
   | `2_104` | `MatchAckNotify`（push）      | 匹配确认 / 等待回执                                     |
   | `2_200` | `RoomErrorNotify`（push）     | 房间错误（`RoomResultConst`）                           |
   | `3_0`   | `BidReq/Resp`                 | 叫分（0 = 不叫）                                        |

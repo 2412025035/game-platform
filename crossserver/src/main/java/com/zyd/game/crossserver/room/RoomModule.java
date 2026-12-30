@@ -11,8 +11,6 @@ import com.zyd.game.crossserver.WarZoneUnit;
 import com.zyd.game.crossserver.WarZoneUnitContext;
 import com.zyd.game.rpc.crossserver.CrossServerHandler;
 import com.zyd.game.rpc.match.RoomCalls;
-import com.zyd.game.rpc.ticket.RoomTicketRedis;
-import com.zyd.game.rpc.ticket.RoomTicketStore;
 
 /**
  * <b>跨服房间玩法（{@code purpose="room"}）</b>：在跨服分片里承载已注册的游戏房间。
@@ -27,28 +25,23 @@ import com.zyd.game.rpc.ticket.RoomTicketStore;
  * <p><b>怎么被装上</b>：{@code ServiceLoader} 用无参构造实例化；单元的 Actor 入口、回源网关与
  * 租约代次全部来自宿主传入的 {@link WarZoneUnitContext}（模块本身不持有任何组状态）。
  *
- * <p><b>模块级共享件</b>：{@link RoomTicketStore}（票据消费，Redis 连接池）与
- * {@link CrossServerMetrics}（指标出口）由模块持有，所有单元共用同一份；
- * 不按单元建池 / 建注册表。票据 Redis 未配置时 store 为 {@code null}：路径 A 照常工作，
- * 带票请求明确回 {@code TICKET_UNAVAILABLE}。
+ * <p><b>模块级共享件</b>：{@link CrossServerMetrics}（指标出口）由模块持有，所有单元共用；
+ * 不按单元建注册表。
  */
 public final class RoomModule implements CrossFeatureModule {
 
     /** 用途名（配置里的 {@code purposes} 必须包含它）。 */
     public static final String PURPOSE = RoomCalls.PURPOSE;
 
-    private final RoomTicketStore ticketStore;
-
     private final CrossServerMetrics metrics;
 
-    /** 生产装配（{@code ServiceLoader} 用）：无参；票据 Redis 读宿主从配置导出的系统属性。 */
+    /** 生产装配（{@code ServiceLoader} 用）：无参。 */
     public RoomModule() {
-        this(RoomTicketRedis.openIfConfigured(), CrossMetricsRuntime.currentOrNull());
+        this(CrossMetricsRuntime.currentOrNull());
     }
 
     /** 全注入装配（用例可传记录型 / SimpleMeterRegistry 支撑的指标）。 */
-    RoomModule(RoomTicketStore ticketStore, CrossServerMetrics metrics) {
-        this.ticketStore = ticketStore;
+    RoomModule(CrossServerMetrics metrics) {
         this.metrics = metrics;
     }
 
@@ -68,8 +61,6 @@ public final class RoomModule implements CrossFeatureModule {
         Map<String, CrossServerHandler> operations = new LinkedHashMap<>();
         operations.put(RoomCalls.OPERATION_CREATE, call -> unitOf(call).handle(call.operation(), call.payload()));
         operations.put(RoomCalls.OPERATION_ENTER, call -> unitOf(call).handle(call.operation(), call.payload()));
-        operations.put(RoomCalls.OPERATION_ENTER_BY_TICKET,
-                call -> unitOf(call).handle(call.operation(), call.payload()));
         for (String operation : new String[] {RoomCalls.OPERATION_LEAVE, RoomCalls.OPERATION_READY,
                 RoomCalls.OPERATION_NEXT_ROUND, RoomCalls.OPERATION_GAME_COMMAND}) {
             operations.put(operation, call -> unitOf(call).handle(call.operation(), call.payload()));
@@ -85,7 +76,7 @@ public final class RoomModule implements CrossFeatureModule {
         }
         // 回源网关与 ownerEpoch 必须取宿主传给本组的上下文（不是模块构造时某一份）：
         // 单元随租约重建，切主后新单元拿到的是新代次。
-        return new RoomUnit(unitContext, ticketStore, effective);
+        return new RoomUnit(unitContext, effective);
     }
 
     private static RoomUnit unitOf(CrossServerHandler.Call call) {

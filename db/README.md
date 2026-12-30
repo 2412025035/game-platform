@@ -22,7 +22,7 @@ game-platform/db/
 ├── schema/                    当前环境建库需要的 SQL（唯一执行入口）
 │   ├── 00-server.create-databases.sql  只建库（不切库）
 │   ├── 05-resource.schema.sql          资源库（resource）的最终结构（16 张表）
-│   ├── 06-resource.schema.sql          资源库的运行期归属/租约（game_unit_lease）
+│   ├── 06-resource.schema.sql          资源库的运行期归属/租约（game_unit_lease / control_plane_unit_route）
 │   ├── 07-resource.schema.sql          资源库的注册人数上限（zone_register_counter / zone_register_reservation）
 │   ├── 10-platform_warzone.schema.sql
 │   ├── 11-platform_config.schema.sql

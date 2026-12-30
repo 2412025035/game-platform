@@ -275,7 +275,6 @@ public final class GameServerMatchFlowProbe {
         switch (cmd) {
             case "2_103" -> text.append(" roomId=").append(msg.getString("roomId"))
                     .append(" roomType=").append(sanitize(msg.getString("roomType")))
-                    .append(" linkMode=").append(sanitize(msg.getString("linkMode")))
                     .append(" userIds=").append(joinLongs(msg.getList("userIds")))
                     .append(" route=").append(msg.getString("route"));
             case "2_104" -> text.append(" roomType=").append(sanitize(msg.getString("roomType")))

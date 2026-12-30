@@ -1,5 +1,5 @@
 
-ƒ
+æ
 
 room.proto#com.zyd.game.gameserver.module.room"v
 SeatView
@@ -55,11 +55,10 @@ deadlineMs
 ratingBucket (RratingBucket"Q
 MatchCancelResp 
 resultConst (RresultConst
-	resultMsg (	R	resultMsg"“
+	resultMsg (	R	resultMsg"w
 MatchResultNotify
 roomId (	RroomId
-roomType (	RroomType
-linkMode (	RlinkMode
+roomType (	RroomType
 route (	Rroute
 userIds (RuserIds"`
 MatchAckNotify

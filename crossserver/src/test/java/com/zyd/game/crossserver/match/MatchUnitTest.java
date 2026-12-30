@@ -191,7 +191,6 @@ public class MatchUnitTest {
         MatchFoundNotice notice = new MatchFoundCodec().decode(gateway.events.get(0).payload);
         assertTrue(notice.matchId().startsWith("m-"));
         assertEquals(ROOM, notice.roomType());
-        assertEquals(MatchCalls.LINK_MODE_GATEWAY, notice.linkMode());
         assertEquals(List.of(new MatchFoundNotice.Member(100L, 11), new MatchFoundNotice.Member(101L, 12),
                 new MatchFoundNotice.Member(102L, 13)), notice.members());
     }

@@ -9,9 +9,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 
-import com.zyd.game.base.util.LogLevel;
 import com.zyd.game.base.util.LogSink;
-import com.zyd.game.base.util.Logs;
 import com.zyd.game.crossserver.CrossActorDispatcher;
 import com.zyd.game.crossserver.CrossServerMetrics;
 import com.zyd.game.crossserver.WarZoneUnit;
@@ -39,11 +37,6 @@ import com.zyd.game.rpc.match.RoomNextRoundCodec;
 import com.zyd.game.rpc.match.RoomNextRoundRequest;
 import com.zyd.game.rpc.match.RoomReadyCodec;
 import com.zyd.game.rpc.match.RoomReadyRequest;
-import com.zyd.game.rpc.match.RoomTicketEnterCodec;
-import com.zyd.game.rpc.match.RoomTicketEnterReply;
-import com.zyd.game.rpc.match.RoomTicketEnterRequest;
-import com.zyd.game.rpc.ticket.RoomTicket;
-import com.zyd.game.rpc.ticket.RoomTicketStore;
 import com.zyd.game.rpc.warzone.publish.Slf4jLogSink;
 
 /**
@@ -71,13 +64,11 @@ import com.zyd.game.rpc.warzone.publish.Slf4jLogSink;
  * <p><b>指标</b>：由 {@link CrossServerMetrics} 双出口（结构化日志 + 可选 Micrometer）；未注入时
  * 只按日志出口记录（字段 {@code metrics} 为 {@code null} 时不注册任何计量器）。
  *
- * <p><b>票据入口（A5-L）</b>：{@link #enterByTicket} 用一次性票据进房（Redis GETDEL 消费）。
- * 路径 A 的 {@link #enter} 不消费票据、只校验 {@code leaseEpoch}，两者互不影响。
+ * <p><b>唯一进房入口</b>：{@link #enter}（路径 A，{@code 2_1 → room.enter{leaseEpoch}}）。
  */
 final class RoomUnit implements WarZoneUnit {
 
     private static final RoomEnterCodec ENTER_CODEC = new RoomEnterCodec();
-    private static final RoomTicketEnterCodec TICKET_ENTER_CODEC = new RoomTicketEnterCodec();
     private static final RoomCreateCodec CREATE_CODEC = new RoomCreateCodec();
     private static final RoomLeaveCodec LEAVE_CODEC = new RoomLeaveCodec();
     private static final RoomReadyCodec READY_CODEC = new RoomReadyCodec();
@@ -97,9 +88,6 @@ final class RoomUnit implements WarZoneUnit {
     /** 本单元持有的租约代次，必须与进房及后续写操作一致。 */
     private final long ownerEpoch;
 
-    /** 一次性房间票据存储（A5-L）；{@code null} = 本部署未接票据 Redis（带票请求回 TICKET_UNAVAILABLE）。 */
-    private final RoomTicketStore ticketStore;
-
     /** 跨服指标出口；{@code null} = 不记跨服指标（只按 RoomMetrics 记）。 */
     private final CrossServerMetrics serverMetrics;
 
@@ -117,7 +105,7 @@ final class RoomUnit implements WarZoneUnit {
 
     private volatile boolean fenced;
 
-    RoomUnit(WarZoneUnitContext context, RoomTicketStore ticketStore, CrossServerMetrics metrics) {
+    RoomUnit(WarZoneUnitContext context, CrossServerMetrics metrics) {
         this.plugins = GamePlugins.load();
         // 计时器与 RPC 必须投到同一个组，不能把所有组的到期任务都投到第 0 组。
         this.shardExecutor = new ShardRoomExecutor(new CrossActorDispatcher(context.purpose()), context.groupIndex());
@@ -134,19 +122,17 @@ final class RoomUnit implements WarZoneUnit {
                 "v" + context.snapshotVersion() + "-g" + context.groupIndex()
                         + "-e" + context.ownerEpoch());
         this.ownerEpoch = context.ownerEpoch();
-        this.ticketStore = ticketStore;
         this.serverMetrics = metrics;
     }
 
     /** 测试装配：注入使用记录型出口和手动计时器的管理器。 */
     RoomUnit(RoomManager manager, List<GamePlugin> plugins, long ownerEpoch,
-             RoomTicketStore ticketStore, CrossServerMetrics serverMetrics) {
+             CrossServerMetrics serverMetrics) {
         this.shardExecutor = null;
         this.timers = null;
         this.manager = manager;
         this.plugins = List.copyOf(plugins);
         this.ownerEpoch = ownerEpoch;
-        this.ticketStore = ticketStore;
         this.serverMetrics = serverMetrics;
     }
 
@@ -201,10 +187,6 @@ final class RoomUnit implements WarZoneUnit {
         if (RoomCalls.OPERATION_ENTER.equals(operation)) {
             RoomEnterRequest request = (RoomEnterRequest) ENTER_CODEC.decodeRequest(payload)[0];
             return ENTER_CODEC.encodeReply(enter(request));
-        }
-        if (RoomCalls.OPERATION_ENTER_BY_TICKET.equals(operation)) {
-            RoomTicketEnterRequest request = (RoomTicketEnterRequest) TICKET_ENTER_CODEC.decodeRequest(payload)[0];
-            return TICKET_ENTER_CODEC.encodeReply(enterByTicket(request));
         }
         // 房间操作按语义分派，游戏命令字和负载只交给插件。
         if (RoomCalls.OPERATION_LEAVE.equals(operation)) {
@@ -325,83 +307,6 @@ final class RoomUnit implements WarZoneUnit {
             return new RoomEnterReply(false, -1, result.name());
         }
         return new RoomEnterReply(true, seatOf(room, request.userId()), CrossResultCodes.OK);
-    }
-
-    /**
-     * 凭一次性房间票据进房（A5-L）：消费票据（GETDEL）后按票内绑定的
-     * {@code userId / roomId / leaseEpoch} 进房占座。
-     *
-     * <p><b>为什么用票内字段而不是请求字段</b>：调用方（未来是路径 B 网关）只持有 nonce，
-     * 票内的身份与房号由游戏服签发时绑定；跨服不认识会话，不能相信请求方另填 userId。
-     *
-     * <p><b>票被消费即作废</b>：即使后续因代次过期（{@code NOT_OWNER}）或房间不存在被拒，
-     * 该票也已从 Redis 取走 —— 单次票的应有语义，旧票不能再用，需由游戏服重签。
-     */
-    RoomTicketEnterReply enterByTicket(RoomTicketEnterRequest request) {
-        if (fenced) {
-            return RoomTicketEnterReply.rejected(CrossResultCodes.NOT_OWNER);
-        }
-        if (request.zoneId() <= 0) {
-            return RoomTicketEnterReply.rejected(CrossResultCodes.INVALID_ARGUMENT);
-        }
-        if (request.nonce() == null || request.nonce().isBlank()) {
-            ticketOutcome("invalid");
-            return RoomTicketEnterReply.rejected(CrossResultCodes.TICKET_INVALID);
-        }
-        if (ticketStore == null) {
-            ticketOutcome("unavailable");
-            return RoomTicketEnterReply.rejected(CrossResultCodes.TICKET_UNAVAILABLE);
-        }
-        RoomTicketStore.Consumption consumed = ticketStore.consume(request.nonce());
-        if (!consumed.accepted()) {
-            return switch (consumed.rejectReason()) {
-                case REPLAYED -> {
-                    ticketOutcome("replayed");
-                    yield RoomTicketEnterReply.rejected(CrossResultCodes.TICKET_REPLAYED);
-                }
-                case EXPIRED -> {
-                    ticketOutcome("expired");
-                    yield RoomTicketEnterReply.rejected(CrossResultCodes.TICKET_EXPIRED);
-                }
-                case BAD_TICKET -> {
-                    ticketOutcome("invalid");
-                    yield RoomTicketEnterReply.rejected(CrossResultCodes.TICKET_INVALID);
-                }
-                case UNAVAILABLE -> {
-                    ticketOutcome("unavailable");
-                    yield RoomTicketEnterReply.rejected(CrossResultCodes.TICKET_UNAVAILABLE);
-                }
-            };
-        }
-        RoomTicket ticket = consumed.ticket();
-        if (ticket.leaseEpoch() != ownerEpoch) {
-            // 票里绑的是签发时的代次：切主后旧票作废，需要游戏服按新路由重签。
-            ticketOutcome("not-owner");
-            return new RoomTicketEnterReply(false, -1, CrossResultCodes.NOT_OWNER, ticket.roomId(), ticket.leaseEpoch());
-        }
-        Room room = manager.room(ticket.roomId());
-        if (room == null) {
-            ticketOutcome("room-not-found");
-            return new RoomTicketEnterReply(false, -1, CrossResultCodes.ROOM_NOT_FOUND, ticket.roomId(), ticket.leaseEpoch());
-        }
-        zoneOfUser.put(ticket.userId(), request.zoneId());
-        JoinResult result = await(manager.join(ticket.roomId(), ticket.userId()));
-        if (result != JoinResult.JOINED && result != JoinResult.REJOINED) {
-            ticketOutcome("rejected");
-            return new RoomTicketEnterReply(false, -1, result.name(), ticket.roomId(), ticket.leaseEpoch());
-        }
-        ticketOutcome("ok");
-        return new RoomTicketEnterReply(true, seatOf(room, ticket.userId()), CrossResultCodes.OK, ticket.roomId(),
-                ticket.leaseEpoch());
-    }
-
-    /** 票据消费结论：优先走跨服指标出口（日志 + 计数），未注入时至少留一条结构化日志。 */
-    private void ticketOutcome(String result) {
-        if (serverMetrics != null) {
-            serverMetrics.ticketConsumed(result);
-        } else {
-            logSink.log(LogLevel.DEBUG, CrossServerMetrics.EVENT_TICKET_CONSUMED, Logs.fields("result", result));
-        }
     }
 
     /** 座位号（找不到返回 -1）。 */

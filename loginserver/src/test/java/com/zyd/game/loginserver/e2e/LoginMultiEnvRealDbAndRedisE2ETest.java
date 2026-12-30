@@ -434,11 +434,11 @@ class LoginMultiEnvRealDbAndRedisE2ETest {
 
         // 环境 1 的登录票据写在 DB1；环境 2 的 Redis (DB2) 里读不到，必须 401。
         mvc.perform(post("/login/2/zones").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"loginTicket\":\"" + ticket1 + "\",\"packageId\":\"1001\"}"))
+                        .content("{\"loginTicket\":\"" + ticket1 + "\",\"packageId\":\"1001\",\"clientAssetBuild\":\"b-shell-0\"}"))
                 .andExpect(status().isUnauthorized());
 
         String choose1 = mvc.perform(post("/login/1/choose").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"loginTicket\":\"" + ticket1 + "\",\"zoneId\":101,\"packageId\":\"1001\"}"))
+                        .content("{\"loginTicket\":\"" + ticket1 + "\",\"zoneId\":101,\"packageId\":\"1001\",\"clientAssetBuild\":\"b-shell-0\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.zoneId").value(101))
                 .andExpect(jsonPath("$.userId").value(USER_ID))
@@ -454,7 +454,7 @@ class LoginMultiEnvRealDbAndRedisE2ETest {
 
         // 环境 2 的票据/会话同样只能在 DB2；并且可选择同一 userId 的不同区服而不覆盖 env1。
         String choose2 = mvc.perform(post("/login/2/choose").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"loginTicket\":\"" + ticket2 + "\",\"zoneId\":102,\"packageId\":\"1001\"}"))
+                        .content("{\"loginTicket\":\"" + ticket2 + "\",\"zoneId\":102,\"packageId\":\"1001\",\"clientAssetBuild\":\"b-shell-0\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.zoneId").value(102))
                 .andExpect(jsonPath("$.userId").value(USER_ID))
@@ -488,7 +488,7 @@ class LoginMultiEnvRealDbAndRedisE2ETest {
 
         String ticket1 = authTicket("1");
         mvc.perform(post("/login/1/zones").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"loginTicket\":\"" + ticket1 + "\",\"packageId\":\"1001\"}"))
+                        .content("{\"loginTicket\":\"" + ticket1 + "\",\"packageId\":\"1001\",\"clientAssetBuild\":\"b-shell-0\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.zones.length()").value(2))
                 .andExpect(jsonPath("$.zones[0].zoneId").value(101))
@@ -503,37 +503,37 @@ class LoginMultiEnvRealDbAndRedisE2ETest {
         // 环境 2 命中同一包 id 的另一行（规则为空）：所有区服可见。
         String ticket2 = authTicket("2");
         mvc.perform(post("/login/2/zones").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"loginTicket\":\"" + ticket2 + "\",\"packageId\":\"1001\"}"))
+                        .content("{\"loginTicket\":\"" + ticket2 + "\",\"packageId\":\"1001\",\"clientAssetBuild\":\"b-shell-0\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.zones.length()").value(5));
 
         // 查不到配置 / IsUsing=0：fail-open，列表保留全部区服。
         String ticketFailOpen = authTicket("1");
         mvc.perform(post("/login/1/zones").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"loginTicket\":\"" + ticketFailOpen + "\",\"packageId\":\"1002\"}"))
+                        .content("{\"loginTicket\":\"" + ticketFailOpen + "\",\"packageId\":\"1002\",\"clientAssetBuild\":\"b-shell-0\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.zones.length()").value(5));
         mvc.perform(post("/login/1/zones").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"loginTicket\":\"" + ticketFailOpen + "\",\"packageId\":\"9999\"}"))
+                        .content("{\"loginTicket\":\"" + ticketFailOpen + "\",\"packageId\":\"9999\",\"clientAssetBuild\":\"b-shell-0\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.zones.length()").value(5));
 
         // Deny 与 Allowed 未命中：/choose 必须拒绝。
         mvc.perform(post("/login/1/choose").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"loginTicket\":\"" + authTicket("1")
-                                + "\",\"zoneId\":102,\"packageId\":\"1001\"}"))
+                                + "\",\"zoneId\":102,\"packageId\":\"1001\",\"clientAssetBuild\":\"b-shell-0\"}"))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.reason").value("ZONE_PACKAGE_DENIED"));
         mvc.perform(post("/login/1/choose").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"loginTicket\":\"" + authTicket("1")
-                                + "\",\"zoneId\":104,\"packageId\":\"1001\"}"))
+                                + "\",\"zoneId\":104,\"packageId\":\"1001\",\"clientAssetBuild\":\"b-shell-0\"}"))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.reason").value("ZONE_PACKAGE_DENIED"));
 
         // Hidden：列表不展示，但允许直接选服。
         mvc.perform(post("/login/1/choose").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"loginTicket\":\"" + authTicket("1")
-                                + "\",\"zoneId\":103,\"packageId\":\"1001\"}"))
+                                + "\",\"zoneId\":103,\"packageId\":\"1001\",\"clientAssetBuild\":\"b-shell-0\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.zoneId").value(103));
 

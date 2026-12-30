@@ -7,7 +7,6 @@ import static org.junit.Assert.assertTrue;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
@@ -28,7 +27,6 @@ import com.zyd.game.misc.room.plugin.GamePlugin;
 import com.zyd.game.misc.room.runtime.DirectRoomExecutor;
 import com.zyd.game.misc.room.runtime.RoomManager;
 import com.zyd.game.protobuf.support.ProtobufDescriptorPool;
-import com.zyd.game.redis.RedisNode;
 import com.zyd.game.rpc.match.RoomCalls;
 import com.zyd.game.rpc.match.RoomCommandReply;
 import com.zyd.game.rpc.match.RoomCreateReply;
@@ -41,10 +39,6 @@ import com.zyd.game.rpc.match.RoomLeaveCodec;
 import com.zyd.game.rpc.match.RoomLeaveRequest;
 import com.zyd.game.rpc.match.RoomReadyCodec;
 import com.zyd.game.rpc.match.RoomReadyRequest;
-import com.zyd.game.rpc.match.RoomTicketEnterCodec;
-import com.zyd.game.rpc.match.RoomTicketEnterReply;
-import com.zyd.game.rpc.match.RoomTicketEnterRequest;
-import com.zyd.game.rpc.ticket.RoomTicketStore;
 
 /** 用假插件（2 座 room-test）验证跨服 RoomUnit 完全不依赖具体游戏。 */
 public class RoomUnitPluginTest {
@@ -68,7 +62,7 @@ public class RoomUnitPluginTest {
     }
 
     @Test
-    public void createEnterReadyCommandLeaveAndTicketUseOnlyPluginRoomType() {
+    public void createEnterReadyCommandLeaveUseOnlyPluginRoomType() {
         FakeGame game = new FakeGame();
         GamePlugin plugin = new GamePlugin() {
             @Override
@@ -86,12 +80,10 @@ public class RoomUnitPluginTest {
                 return List.of();
             }
         };
-        FakeRedis redis = new FakeRedis();
-        RoomTicketStore tickets = new RoomTicketStore(redis, () -> 1_700_000_000_000L, () -> "nonce-00000001");
         RoomManager manager = new RoomManager(DirectRoomExecutor.INSTANCE,
                 (roomId, type) -> new NoopLinks(), fact -> { }, ownerId -> new RoomUnitTest.ManualTimers(),
                 System::currentTimeMillis, new Random(5));
-        RoomUnit unit = new RoomUnit(manager, List.of(plugin), EPOCH, tickets, null);
+        RoomUnit unit = new RoomUnit(manager, List.of(plugin), EPOCH, null);
         unit.onLoad();
 
         assertNotNull(manager.findRoomType(TYPE_ID));
@@ -123,11 +115,10 @@ public class RoomUnitPluginTest {
 
         RoomCreateReply secondRoom = unit.create(new RoomCreateRequest("c2", "match-2", TYPE_ID, 300L));
         assertTrue(secondRoom.created());
-        RoomTicketStore.Issued issued = tickets.issue(301L, secondRoom.roomId(), EPOCH, 60, "");
-        RoomTicketEnterReply ticketReply = enterByTicket(unit, issued.ticket().nonce(), 13);
-        assertTrue(ticketReply.joined());
-        assertEquals("房主占 0 号座，新玩家占 1 号座", 1, ticketReply.seat());
-        assertEquals("OK", ticketReply.resultCode());
+        RoomEnterReply secondEnter = unit.enter(new RoomEnterRequest("e3", 301L, 13, secondRoom.roomId(), EPOCH));
+        assertTrue(secondEnter.joined());
+        assertEquals("房主占 0 号座，新玩家占 1 号座", 1, secondEnter.seat());
+        assertEquals("OK", secondEnter.resultCode());
     }
 
     private static RoomCommandReply ready(RoomUnit unit, String roomId, long userId) {
@@ -151,13 +142,6 @@ public class RoomUnitPluginTest {
                 codec.encodeRequest(new Object[] {
                         new RoomGameCommandRequest("cmd:" + userId, userId, roomId, cmd,
                                 new byte[] {1, 2, 3}, leaseEpoch)})));
-    }
-
-    private static RoomTicketEnterReply enterByTicket(RoomUnit unit, String nonce, int zoneId) {
-        RoomTicketEnterCodec codec = new RoomTicketEnterCodec();
-        return (RoomTicketEnterReply) codec.decodeReply(unit.handle(RoomCalls.OPERATION_ENTER_BY_TICKET,
-                codec.encodeRequest(new Object[] {
-                        new RoomTicketEnterRequest("ticket:" + nonce, nonce, zoneId)})));
     }
 
     private static final class FakeGame implements GameHandler {
@@ -209,35 +193,5 @@ public class RoomUnitPluginTest {
                                                 SettlementOutcome outcome) { }
         @Override public void publishDismissed(com.zyd.game.misc.room.core.Room room, String reason) { }
         @Override public void publishError(long userId, int resultConst, String message) { }
-    }
-
-    private static final class FakeRedis implements RedisNode {
-        private final Map<String, String> values = new LinkedHashMap<>();
-
-        @Override public synchronized String setex(String key, String value, int seconds) {
-            values.put(key, value);
-            return "OK";
-        }
-
-        @Override public synchronized String getDel(String key) {
-            return values.remove(key);
-        }
-
-        @Override public synchronized Long del(String key) {
-            return values.remove(key) == null ? 0L : 1L;
-        }
-
-        @Override public String get(String key) { return values.get(key); }
-        @Override public String set(String key, String value) { values.put(key, value); return "OK"; }
-        @Override public boolean compareAndSet(String key, String expected, String newValue, int ttlSeconds) {
-            throw new UnsupportedOperationException();
-        }
-        @Override public boolean compareAndDeleteBoth(String primaryKey, String secondaryKey, String expected) {
-            throw new UnsupportedOperationException();
-        }
-        @Override public Long incr(String key) { throw new UnsupportedOperationException(); }
-        @Override public Long expire(String key, int seconds) { throw new UnsupportedOperationException(); }
-        @Override public String mset(Map<String, String> keyValues) { throw new UnsupportedOperationException(); }
-        @Override public void close() { }
     }
 }

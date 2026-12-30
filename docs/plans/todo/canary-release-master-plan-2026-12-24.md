@@ -13,7 +13,7 @@
 > - `docs/plans/todo/m3-unified-orchestration-design-2026-12-24.md`（M3 施工设计：统一编排、发布状态机与按组熔断）
 > - `archive/plans/done/a0-a6-client-loading-design-2026-12-24.md`（A0–A6 施工设计：客户端加载链路）
 > - `archive/plans/done/s1-group-observability-design-2026-12-25.md`（S1 施工设计：按组观测与 GM 汇总看板）
-> - `docs/plans/todo/s3-protocol-evolution-gate-design-2026-12-25.md`（S3 施工设计：协议演进门禁）
+> - `archive/plans/done/s3-protocol-evolution-gate-design-2026-12-25.md`（S3 施工设计：协议演进门禁）
 
 ## 1. 第一性原理：一致性边界决定策略
 

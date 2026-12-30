@@ -14,9 +14,12 @@ import java.util.List;
  *
  * <h2>线格式</h2>
  * <pre>
- * [byte ver=1][str matchId][str roomType][str linkMode][int memberCount]
+ * [byte ver=2][str matchId][str roomType][int memberCount]
  * 重复 memberCount 次：[long userId][int zoneId]
  * </pre>
+ *
+ * <p>v2 删除了 v1 里的链路模式占位字段（恒为 {@code A}）：两端同版本切换，
+ * v1 载荷在 v2 端直接按版本不匹配拒绝，不做双版本读取。
  *
  * <p>成员数在分配前先比上限（{@value #MAX_MEMBERS}）：长度/数量前缀是攻击面，
  * 不校验就 {@code new ArrayList<>(count)} 会被一个伪造的大数拖垮。
@@ -25,14 +28,13 @@ import java.util.List;
  */
 public final class MatchFoundCodec {
 
-    public static final byte VERSION = 1;
+    public static final byte VERSION = 2;
 
     /** 一桌最多成员数上限（斗地主 3 人；留出四人 / 扩展余量但拒绝离谱大数）。 */
     public static final int MAX_MEMBERS = 16;
 
     private static final int MAX_MATCH_ID_BYTES = 64;
     private static final int MAX_ROOM_TYPE_BYTES = 64;
-    private static final int MAX_LINK_MODE_BYTES = 16;
 
     public byte[] encode(MatchFoundNotice notice) {
         if (notice == null) {
@@ -43,7 +45,6 @@ public final class MatchFoundCodec {
             out.writeByte(VERSION);
             writeString(out, notice.matchId(), MAX_MATCH_ID_BYTES, "matchId");
             writeString(out, notice.roomType(), MAX_ROOM_TYPE_BYTES, "roomType");
-            writeString(out, notice.linkMode(), MAX_LINK_MODE_BYTES, "linkMode");
             List<MatchFoundNotice.Member> members = notice.members();
             if (members.size() > MAX_MEMBERS) {
                 throw new IllegalArgumentException("桌成员数超上限：" + members.size() + " > " + MAX_MEMBERS);
@@ -70,7 +71,6 @@ public final class MatchFoundCodec {
             }
             String matchId = readString(in, MAX_MATCH_ID_BYTES, "matchId");
             String roomType = readString(in, MAX_ROOM_TYPE_BYTES, "roomType");
-            String linkMode = readString(in, MAX_LINK_MODE_BYTES, "linkMode");
             int count = in.readInt();
             if (count < 0 || count > MAX_MEMBERS) {
                 throw new IllegalArgumentException("桌成员数非法：" + count + "（上限 " + MAX_MEMBERS + "）");
@@ -82,7 +82,7 @@ public final class MatchFoundCodec {
             if (in.available() > 0) {
                 throw new IllegalArgumentException("匹配结果通知尾部还有 " + in.available() + " 字节未消费");
             }
-            return new MatchFoundNotice(matchId, roomType, linkMode, members);
+            return new MatchFoundNotice(matchId, roomType, members);
         } catch (IOException e) {
             throw new IllegalArgumentException("匹配结果通知载荷被截断：" + e.getMessage(), e);
         }

@@ -52,8 +52,8 @@ public class RiskScoringJobTest {
 
     @Test
     public void localLevelCannotDowngradeRemoteBan() {
-        RiskRuntime.apply(new RiskSnapshot(Map.of(9L, RiskLevel.L6_BAN), java.util.Set.of(),
-                RiskWhitelist.EMPTY));
+        RiskRuntime.apply(new RiskSnapshot(java.util.Set.of(), RiskWhitelist.EMPTY,
+                Map.of(new com.zyd.game.risk.EntityKey("u", "9"), RiskLevel.L6_BAN)));
         RiskRuntime.updateLocalLevels(Map.of(9L, RiskLevel.L2_THROTTLE));
 
         assertEquals("服务下发的封禁不能被本地评分降回去", RiskLevel.L6_BAN, RiskRuntime.levelOf(9L));

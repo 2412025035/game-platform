@@ -1,5 +1,7 @@
 package com.zyd.game.tools.protogen;
 
+import com.google.protobuf.DescriptorProtos.DescriptorProto;
+import com.google.protobuf.DescriptorProtos.FieldDescriptorProto;
 import com.google.protobuf.DescriptorProtos.FileDescriptorProto;
 import com.google.protobuf.DescriptorProtos.SourceCodeInfo;
 
@@ -10,6 +12,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -69,7 +72,79 @@ final class ProtoAnnotationParser {
 
         parseHeaderDirectives(protoFile, spec, problems);
         parseMessageDirectives(descriptor, spec, problems);
+        collectFields(descriptor, spec);
         return spec;
+    }
+
+    /** 采集所有 message 的字段（嵌套 message 记为 {@code Outer.Inner}；跳过 protoc 生成的 map-entry）。 */
+    private static void collectFields(FileDescriptorProto descriptor, ProtoSpec spec) {
+        for (DescriptorProto message : descriptor.getMessageTypeList()) {
+            collectMessageFields(message, message.getName(), spec);
+        }
+    }
+
+    private static void collectMessageFields(DescriptorProto message, String path, ProtoSpec spec) {
+        for (FieldDescriptorProto field : message.getFieldList()) {
+            spec.fields.add(new ProtoSpec.Field(path, field.getName(), field.getNumber(), typeText(field, message)));
+        }
+        for (DescriptorProto nested : message.getNestedTypeList()) {
+            if (nested.getOptions().getMapEntry()) {
+                continue;
+            }
+            collectMessageFields(nested, path + "." + nested.getName(), spec);
+        }
+    }
+
+    private static String typeText(FieldDescriptorProto field, DescriptorProto parent) {
+        String base = baseType(field, parent);
+        if (base.startsWith("map<")) {
+            // map 字段在描述符里是 repeated 的合成 message；语义上就是 map 本身，不再加 repeated。
+            return base;
+        }
+        if (field.getLabel() == FieldDescriptorProto.Label.LABEL_REPEATED) {
+            return "repeated " + base;
+        }
+        return base;
+    }
+
+    private static String baseType(FieldDescriptorProto field, DescriptorProto parent) {
+        switch (field.getType()) {
+            case TYPE_MESSAGE: {
+                DescriptorProto nested = nestedByName(parent, simpleName(field.getTypeName()));
+                if (nested != null && nested.getOptions().getMapEntry()) {
+                    FieldDescriptorProto key = nested.getField(0);
+                    FieldDescriptorProto value = nested.getField(1);
+                    // map 的 key/value 都是标量或外部 message/enum：不再做嵌套 map 查找。
+                    return "map<" + baseType(key, null) + "," + baseType(value, null) + ">";
+                }
+                return "message:" + stripLeadingDot(field.getTypeName());
+            }
+            case TYPE_ENUM:
+                return "enum:" + stripLeadingDot(field.getTypeName());
+            default:
+                return field.getType().name().substring("TYPE_".length()).toLowerCase(Locale.ROOT);
+        }
+    }
+
+    private static DescriptorProto nestedByName(DescriptorProto parent, String simpleName) {
+        if (parent == null || simpleName.isEmpty()) {
+            return null;
+        }
+        for (DescriptorProto nested : parent.getNestedTypeList()) {
+            if (nested.getName().equals(simpleName)) {
+                return nested;
+            }
+        }
+        return null;
+    }
+
+    private static String simpleName(String typeName) {
+        int dot = typeName.lastIndexOf('.');
+        return dot < 0 ? typeName : typeName.substring(dot + 1);
+    }
+
+    private static String stripLeadingDot(String typeName) {
+        return typeName.startsWith(".") ? typeName.substring(1) : typeName;
     }
 
     private static void parseHeaderDirectives(Path file, ProtoSpec spec, List<ProtoProblem> problems) {

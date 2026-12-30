@@ -24,7 +24,6 @@ import com.zyd.game.rpc.match.RoomCreateReply;
 import com.zyd.game.rpc.match.RoomCreateRequest;
 import com.zyd.game.rpc.peer.PeerCallReply;
 import com.zyd.game.rpc.peer.PeerStatus;
-import com.zyd.game.rpc.ticket.RoomTicketStore;
 
 /**
  * <b>游戏服侧的匹配结果闭环</b>：把跨服 {@code match.found} 变成「建房 + 记绑定 + 推 {@code 2_103}」。
@@ -36,11 +35,9 @@ import com.zyd.game.rpc.ticket.RoomTicketStore;
  *
  * <h2>写什么、推什么</h2>
  * <ul>
- *   <li>建房成功后把 {@code userId → (roomId, roomType, route, leaseEpoch, ticketNonce)} 记进绑定表
+ *   <li>建房成功后把 {@code userId → (roomId, roomType, route, leaseEpoch)} 记进绑定表
  *       （{@link Binding}）：后续 {@code 2_1} 进房带 {@code leaseEpoch} 做切主校验；</li>
- *   <li>配置了房间票据 Redis 时给在线成员签发一次性票据（A5-L），nonce 记进绑定表但<b>暂不下发</b>
- *       {@code 2_103}（客户端/网关暂不使用；路径 A 不消费票据）。出票失败只记日志，不影响路径 A；</li>
- *   <li>给在线玩家推 {@code 2_103 MatchResultNotify}：{@code roomId / roomType / linkMode / route / userIds}。
+ *   <li>给在线玩家推 {@code 2_103 MatchResultNotify}：{@code roomId / roomType / route / userIds}。
  *       离线则不推（{@code 2_103} 不缓存；重连后客户端可重新进房）；</li>
  *   <li>等待 / 取消回执用 {@code 2_104 MatchAckNotify}（由 {@code MatchCommandListeners} 调 {@link #pushMatchAck}）。</li>
  * </ul>
@@ -57,15 +54,10 @@ public final class MatchFlowService {
     private static final String MATCH_ACK_NOTIFY_MSG =
             "com.zyd.game.gameserver.module.room.MatchAckNotify";
 
-    /** 房间票据默认有效期（秒）：覆盖「匹配结果下发 → 玩家进房」的常见间隔。 */
-    public static final int DEFAULT_TICKET_TTL_SECONDS = 120;
-
     /**
      * 绑定表里的一条记录：玩家当前所在的跨服房间。
-     *
-     * @param ticketNonce 最近一次签发的房间票据 nonce（未出票 / 出票失败为空串；暂不下发客户端）
      */
-    public record Binding(String roomId, String roomType, String route, long leaseEpoch, String ticketNonce) {
+    public record Binding(String roomId, String roomType, String route, long leaseEpoch) {
     }
 
     /** 路由信息（从网关路由表摘出来的不可变快照）。 */
@@ -109,11 +101,6 @@ public final class MatchFlowService {
 
     private final LogSink logSink;
 
-    /** 房间票据存储（{@code null} = 未配置票据 Redis，不签票；路径 A 不受影响）。 */
-    private final RoomTicketStore ticketStore;
-
-    private final int ticketTtlSeconds;
-
     private final Map<Long, Binding> bindings = new ConcurrentHashMap<>();
 
     /**
@@ -124,29 +111,10 @@ public final class MatchFlowService {
      */
     public MatchFlowService(Supplier<Gateway> gatewaySupplier, Function<Long, User> onlineUsers,
                             PbResponseSender sender, LogSink logSink) {
-        this(gatewaySupplier, onlineUsers, sender, logSink, null, DEFAULT_TICKET_TTL_SECONDS);
-    }
-
-    /**
-     * @param gatewaySupplier  跨服网关（懒取）
-     * @param onlineUsers      在线用户查询
-     * @param sender           会话推送出口
-     * @param logSink          结构化日志出口
-     * @param ticketStore      房间票据存储；{@code null} = 不签票
-     * @param ticketTtlSeconds 票据有效期（秒，必须为正）
-     */
-    public MatchFlowService(Supplier<Gateway> gatewaySupplier, Function<Long, User> onlineUsers,
-                            PbResponseSender sender, LogSink logSink, RoomTicketStore ticketStore,
-                            int ticketTtlSeconds) {
-        if (ticketTtlSeconds <= 0) {
-            throw new IllegalArgumentException("票据 TTL 必须为正（秒）：" + ticketTtlSeconds);
-        }
         this.gatewaySupplier = gatewaySupplier;
         this.onlineUsers = onlineUsers;
         this.sender = sender;
         this.logSink = logSink;
-        this.ticketStore = ticketStore;
-        this.ticketTtlSeconds = ticketTtlSeconds;
     }
 
     /** 绑定记录（未匹配 / 未建房返回空）。 */
@@ -208,26 +176,12 @@ public final class MatchFlowService {
                 r.ownerNodeId(), r.ownerEpoch()).format()).orElse("");
         long leaseEpoch = route.map(RouteInfo::ownerEpoch).orElse(0L);
         User user = onlineUsers.apply(userId);
-        // A5-L：给在线玩家签一张一次性票据（绑定 userId/roomId/leaseEpoch）。暂不下发 2_103；
-        // 出票失败（Redis 不可达等）只记日志，不阻塞路径 A（2_103 与 2_1 进房照常）。
-        String ticketNonce = "";
-        if (user != null && ticketStore != null) {
-            try {
-                ticketNonce = ticketStore.issue(userId, created.roomId(), leaseEpoch, ticketTtlSeconds, "")
-                        .ticket().nonce();
-            } catch (RuntimeException e) {
-                logSink.log(LogLevel.WARN, "match.ticket.issue_failed", Logs.fields(
-                        "matchId", notice.matchId(), "userId", userId, "roomId", created.roomId(),
-                        "error", String.valueOf(e.getMessage())));
-            }
-        }
-        bindings.put(userId, new Binding(created.roomId(), notice.roomType(), routeText, leaseEpoch, ticketNonce));
+        bindings.put(userId, new Binding(created.roomId(), notice.roomType(), routeText, leaseEpoch));
 
         List<Long> userIds = notice.members().stream().map(MatchFoundNotice.Member::userId).toList();
         Message message = ProtobufMessage.create(MATCH_RESULT_NOTIFY_MSG)
                 .putString("roomId", created.roomId())
                 .putString("roomType", notice.roomType())
-                .putString("linkMode", notice.linkMode())
                 .putString("route", routeText)
                 .putList("userIds", userIds);
         if (user != null) {

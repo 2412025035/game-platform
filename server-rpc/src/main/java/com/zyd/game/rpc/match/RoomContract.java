@@ -3,16 +3,16 @@ package com.zyd.game.rpc.match;
 import com.zyd.game.rpc.peer.contract.PeerContract;
 
 /**
- * <b>跨服房间契约</b>：语义化的房间操作（建房 / 进房 / 离开 / 准备 / 再来一局 / 游戏命令 / 票据进房）。
+ * <b>跨服房间契约</b>：语义化的房间操作（建房 / 进房 / 离开 / 准备 / 再来一局 / 游戏命令）。
  *
  * <p><b>谁调用</b>：路径 A 由游戏服调用——匹配凑齐后收 {@code match.found} 并调 {@code room.create}
  * 建房（以 {@code matchId} 幂等）；玩家 {@code 2_1} 加入 / 重连时调 {@code room.enter}；
  * 客户端 {@code 2_2/2_3/2_4} 分别对应 {@code room.leave/ready/nextRound}；
  * 游戏内命令走 {@code room.gameCommand}（通用层不解析游戏命令语义）。
- * 路径 B（一次票据）通过 {@code room.enterByTicket} 消费票据进房。
+ * 路径 A（{@code room.enter{leaseEpoch}}）是唯一进房入口。
  *
- * <p>客户端命令字（{@code 2_*} / {@code 3_*}）不再原样透传给跨服：只有客户端直连跨服的
- * 网关（路径 B）才需要知道客户端命令，届时单独设计网关协议。
+ * <p>客户端命令字（{@code 2_*} / {@code 3_*}）不再原样透传给跨服：未来若做客户端直连跨服
+ * 网关，作为独立网关项目重新设计进房鉴权，不在此契约里启用第二入口。
  */
 @PeerContract("room")
 public interface RoomContract {
@@ -22,11 +22,8 @@ public interface RoomContract {
      */
     RoomCreateReply create(RoomCreateRequest request);
 
-    /** 进入 / 重连一个跨服房间；幂等（路径 A：游戏服代理，不消费票据）。 */
+    /** 进入 / 重连一个跨服房间；幂等（路径 A：游戏服代理，带 {@code leaseEpoch} 做切主校验）。 */
     RoomEnterReply enter(RoomEnterRequest request);
-
-    /** 凭一次性房间票据进入跨服房间（消费 GETDEL，票内字段绑定 userId / roomId / leaseEpoch）。 */
-    RoomTicketEnterReply enterByTicket(RoomTicketEnterRequest request);
 
     /** 离开房间（对应客户端 {@code 2_2}）。 */
     RoomCommandReply leave(RoomLeaveRequest request);

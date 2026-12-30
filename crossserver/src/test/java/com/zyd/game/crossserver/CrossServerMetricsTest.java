@@ -25,7 +25,6 @@ public class CrossServerMetricsTest {
         metrics.roomDismissed("doudizhu", "emptyReclaim");
         metrics.gameStarted("doudizhu");
         metrics.gameSettled("doudizhu", 1_500L);
-        metrics.ticketConsumed("ok");
         metrics.leaseFenced("room");
         metrics.unitLoaded("room");
 
@@ -33,7 +32,6 @@ public class CrossServerMetricsTest {
         assertTrue(events.contains("INFO:crossserver.room.dismissed"));
         assertTrue(events.contains("INFO:crossserver.game.started"));
         assertTrue(events.contains("INFO:crossserver.game.settled"));
-        assertTrue(events.contains("DEBUG:crossserver.ticket.consumed"));
         assertTrue(events.contains("INFO:crossserver.lease.fenced"));
         assertTrue(events.contains("INFO:crossserver.unit.loaded"));
         assertEquals("没有 registry 时也要维护存活数", 0L, metrics.activeRooms());
@@ -79,7 +77,7 @@ public class CrossServerMetricsTest {
     }
 
     @Test
-    public void matchTicketLeaseAndSettlementMetricsAreExported() {
+    public void matchLeaseAndSettlementMetricsAreExported() {
         SimpleMeterRegistry registry = new SimpleMeterRegistry();
         CrossServerMetrics metrics = new CrossServerMetrics(registry, null);
 
@@ -91,7 +89,6 @@ public class CrossServerMetricsTest {
         metrics.matchTable();
         metrics.matchClaimConflict();
         metrics.matchFanoutFailed();
-        metrics.ticketConsumed("replayed");
         metrics.leaseFenced("room");
         metrics.unitLoaded("room");
         metrics.settlementForward("done");
@@ -107,8 +104,6 @@ public class CrossServerMetricsTest {
         assertEquals(1.0, registry.get("crossserver.match.table").counter().count(), 0.0);
         assertEquals(1.0, registry.get("crossserver.match.claim.conflict").counter().count(), 0.0);
         assertEquals(1.0, registry.get("crossserver.match.fanout.failed").counter().count(), 0.0);
-        assertEquals(1.0, registry.get("crossserver.ticket.consumed").tag("result", "replayed")
-                .counter().count(), 0.0);
         assertEquals(1.0, registry.get("crossserver.lease.fenced").tag("purpose", "room")
                 .counter().count(), 0.0);
         assertEquals(1.0, registry.get("crossserver.unit.loaded").tag("purpose", "room")
@@ -130,7 +125,6 @@ public class CrossServerMetricsTest {
         CrossServerMetrics metrics = new CrossServerMetrics(registry, null);
         metrics.roomCreated("doudizhu");
         metrics.matchJoined("matched");
-        metrics.ticketConsumed("ok");
         assertEquals("观测失败被吞掉，业务计数仍维护", 1L, metrics.activeRooms());
         assertTrue(registry.find("crossserver.room.created").counter() == null);
         // 日志出口不受影响（level/event 至少能记录）

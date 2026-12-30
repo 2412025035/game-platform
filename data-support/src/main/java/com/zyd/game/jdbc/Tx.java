@@ -19,7 +19,7 @@ import java.util.OptionalLong;
  *
  * <p><b>并发</b>：一个实例只属于一次事务、一个线程，不要跨线程传递。
  */
-public final class Tx {
+public final class Tx implements SqlExecutor {
 
     private final Connection connection;
 

@@ -42,9 +42,6 @@ public final class MatchCalls {
      */
     public static final String MATCH_FOUND_EVENT = "match.found";
 
-    /** {@code 2_103.linkMode}：链路 A（经游戏服转发；当前唯一实现的模式）。 */
-    public static final String LINK_MODE_GATEWAY = "A";
-
     private MatchCalls() {
     }
 

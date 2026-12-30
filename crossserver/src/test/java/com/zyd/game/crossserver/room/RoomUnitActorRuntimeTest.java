@@ -33,8 +33,7 @@ import com.zyd.game.rpc.match.RoomEnterRequest;
  *
  * <p>同步执行器会把这两件事全部掩盖：在 Actor 线程里再次向同一 Actor 调 {@code call().join()}
  * 在同步执行器下是直接递归执行（看不出问题），在真进程里会卡到 RPC 超时。这里用
- * {@link RoomUnit#RoomUnit(WarZoneUnitContext, com.zyd.game.rpc.ticket.RoomTicketStore,
- * CrossServerMetrics)} 生产装配起真 Actor。
+ * {@link RoomUnit#RoomUnit(WarZoneUnitContext, CrossServerMetrics)} 生产装配起真 Actor。
  */
 public class RoomUnitActorRuntimeTest {
 
@@ -63,7 +62,7 @@ public class RoomUnitActorRuntimeTest {
     private static RoomUnit unit() {
         WarZoneUnitContext context = new WarZoneUnitContext(PURPOSE, 1L, 0, List.of(11), EPOCH,
                 FeatureLifecycleType.PERSISTENT, GameServerGateway.noop());
-        RoomUnit unit = new RoomUnit(context, null, null);
+        RoomUnit unit = new RoomUnit(context, null);
         unit.onLoad();
         return unit;
     }

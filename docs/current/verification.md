@@ -18,7 +18,7 @@
 | L1 底层改动回归（向上传导） | 先对改动模块做 L1 依赖准备与定向验证，再重装直接依赖它的上层模块（如改 `actor-virtual` 后跑 `engine`、`mainserver`、`crossserver`、`windowbench` 的受影响用例）并执行 L1 定向验证 | 受影响上层用例 0 失败 / 0 错误；契约或行为变化须同步修正上层断言，纯内部实现优化且契约不变时只跑上层回归 |
 | L2 全量回归（默认真库，收口必跑） | `node scripts/run-mvn-quiet.mjs test` | 0 失败 / 0 错误；运行数 ≥ 基线、跳过数 ≤ 基线，且逐类跳过与 `scripts/verification-baseline.json` 的 `skipAllowlist` 一致（未登记或数量变化即红）；写入只落 `platform_test_*`，清理失败即红 |
 | 重型验收（默认全量排除） | `node scripts/run-mvn-quiet.mjs -pl crossserver -am -Dsurefire.failIfNoSpecifiedTests=false -Dtest=<ThreeGameServerMatchE2ETest\|CrossMatchLoadTest\|CrossServerNodeChaosTest> -Dtest.redis.host=<host> -Dtest.redis.port=<port> test` | 缺 Redis 参数立即失败（不跳过）；显式提供后 0 失败 / 0 错误；证据落 `archive/reports/` |
-| 协议门禁（S3 落地后） | `java -cp ... ProtoGenMain --platform-root=. --check` | 退出码 0；删/改号/改类型/复用均被拒 |
+| 协议门禁（S3） | `node scripts/check-proto-gate.mjs`（等价 `tools/proto-gen` 的 `ProtoGenMain --check`；网页 `/api/check` 同一入口） | 退出码 0；字段号基线 `proto/baseline/field-numbers.txt`、cmd 号段表登记与产物一致全过；删/改名/改号/改类型/复用均被拒 |
 | 专项报告 | `archive/reports/cross-match-load-2026-12-27.md`、`archive/reports/cross-node-chaos-2026-12-27.md` | 真依赖可复现、命令原样记录 |
 
 Redis 默认真实地址：读资源库 `redissource` 中启用的 `session` 节点（与 mainserver 的 `RedisConfigLoader` 同一配置源，端口变更会同步到该表）；显式 `-Dplatform.redis.endpoint=host:port` 仍可覆盖；配置缺失、读取失败或无可用节点直接失败，不跳过。

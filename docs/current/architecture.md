@@ -21,7 +21,7 @@
 ```
 2_1 匹配 → mainserver.module.match.MatchFlowService → Redis ZSET 匹配队列 (misc.match.MatchQueueRedis)
   → match.found fanout → room.create(RoomCreateRequest) → crossserver.room.RoomUnit（RoomManager + RoomExecutor）
-  → room.enter{leaseEpoch}（唯一进房入口；room.enterByTicket / linkMode 为待删死路径）
+  → room.enter{leaseEpoch}（唯一进房入口；enterByTicket / linkMode / 票据链路已删除）
   → room.leave / room.ready / room.nextRound / room.gameCommand（均带 leaseEpoch，通用层不解析 3_*）
   → GameHandler 处理玩法命令 → 结算回写
 ```

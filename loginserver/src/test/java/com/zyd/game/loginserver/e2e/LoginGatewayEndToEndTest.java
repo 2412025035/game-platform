@@ -74,15 +74,7 @@ class LoginGatewayEndToEndTest {
     private final FakeRedisNode redis = new FakeRedisNode();
     private final SessionTokens tokens = new SessionTokens();
     private final Clock clock = Clock.fixed(Instant.ofEpochMilli(1_000L), ZoneOffset.UTC);
-    private final LoginProperties properties = new LoginProperties(
-            new LoginProperties.Session(3600),
-            new LoginProperties.Redis("session", "127.0.0.1", 6379, 0, 8, 4, 1000, 1000, 1000),
-            List.of(new LoginProperties.Zone(ZONE_ID, ZONE_UNIT_ID, "s1", "10.0.0.1:7001", true, null)),
-            new LoginProperties.Account("", "", 1000),
-            new LoginProperties.Resource("", "", "", "", 60_000L),
-            LoginProperties.RateLimit.disabled(),
-            LoginProperties.Channel.none(), LoginProperties.IpRisk.disabled(),
-            LoginProperties.Challenge.disabled(), LoginProperties.Trust.disabled(), "testgame", LoginProperties.Mobile.DEFAULT, LoginProperties.Canary.disabled(), LoginProperties.PackageState.DEFAULT, LoginProperties.Risk.DEFAULT, List.of());
+    private LoginProperties properties;
 
     private RpcServer server;
     private PeerAccountService accountService;
@@ -119,6 +111,18 @@ class LoginGatewayEndToEndTest {
         all.putAll(userHandlers);
         all.putAll(idCardHandlers);
         server = RpcServer.start(0, new PeerCallServer(all).bind());
+        properties = new LoginProperties(
+                new LoginProperties.Session(3600),
+                new LoginProperties.Redis("session", "127.0.0.1", 6379, 0, 8, 4, 1000, 1000, 1000),
+                List.of(new LoginProperties.Zone(ZONE_ID, ZONE_UNIT_ID, "s1", "10.0.0.1:7001", true,
+                        "127.0.0.1:" + server.port())),
+                new LoginProperties.Account("", "", 1000),
+                new LoginProperties.Resource("", "", "", "", 60_000L),
+                LoginProperties.RateLimit.disabled(),
+                LoginProperties.Channel.none(), LoginProperties.IpRisk.disabled(),
+                LoginProperties.Challenge.disabled(), LoginProperties.Trust.disabled(), "testgame",
+                LoginProperties.Mobile.DEFAULT, LoginProperties.Canary.disabled(),
+                LoginProperties.PackageState.DEFAULT, LoginProperties.Risk.DEFAULT, List.of());
 
         accountService = new PeerAccountService("127.0.0.1", server.port(), DEADLINE_MS, "");
         loginTicketStore = new LoginTicketStore(redis, tokens, 300);
@@ -219,7 +223,7 @@ class LoginGatewayEndToEndTest {
     void choosePassesRequestedZoneToOwnerAndDoesNotWriteSessionOnRejection() throws Exception {
         String ticket = loginTicketStore.issue(ACCOUNT_ID);
         loginMvc.perform(post("/login/1/choose").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"packageId\":\"1\",\"loginTicket\":\"" + ticket + "\",\"zoneId\":99}"))
+                        .content("{\"packageId\":\"1\",\"loginTicket\":\"" + ticket + "\",\"zoneId\":1}"))
                 .andExpect(status().isOk());
         // 目录不再是授权依据：是否存在/开放由 mainserver 决定。本夹具的 owner 固定允许，
         // 真正的拒绝分支由 LoginControllerTest 的 ZONE_FULL 与 mainserver 准入用例覆盖。

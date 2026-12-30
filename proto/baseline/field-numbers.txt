@@ -1,0 +1,358 @@
+# 协议字段号基线（S3 门禁）—— 由 `node scripts/gen-proto-baseline.mjs` 生成，勿手改。
+# 格式：文件路径 | message 名 | 字段名 | 字段号 | 类型（路径相对 proto/，/ 分隔）
+# 规则：删除字段、改字段名、改号、改类型、复用已发布字段号一律被 --check / 网页校验拒绝；
+#       只追加新字段号是唯一合法演进；刷新基线仅在阶段三经审批后执行（见 proto/README.md）。
+com/zyd/game/gameserver/module/activity/config_handshake.proto | ConfigEntry | key | 1 | string
+com/zyd/game/gameserver/module/activity/config_handshake.proto | ConfigEntry | value | 2 | string
+com/zyd/game/gameserver/module/activity/config_handshake.proto | ConfigFamilyPayload | family | 1 | string
+com/zyd/game/gameserver/module/activity/config_handshake.proto | ConfigFamilyPayload | version | 2 | uint64
+com/zyd/game/gameserver/module/activity/config_handshake.proto | ConfigFamilyPayload | entries | 3 | repeated message:com.zyd.game.gameserver.module.activity.ConfigEntry
+com/zyd/game/gameserver/module/activity/config_handshake.proto | ConfigHandshakeRequest | entries | 1 | repeated message:com.zyd.game.gameserver.module.activity.ConfigVersionEntry
+com/zyd/game/gameserver/module/activity/config_handshake.proto | ConfigHandshakeResponse | consistent | 1 | repeated message:com.zyd.game.gameserver.module.activity.ConfigVersionEntry
+com/zyd/game/gameserver/module/activity/config_handshake.proto | ConfigHandshakeResponse | payloads | 2 | repeated message:com.zyd.game.gameserver.module.activity.ConfigFamilyPayload
+com/zyd/game/gameserver/module/activity/config_handshake.proto | ConfigHandshakeResponse | status | 3 | string
+com/zyd/game/gameserver/module/activity/config_handshake.proto | ConfigVersionEntry | family | 1 | string
+com/zyd/game/gameserver/module/activity/config_handshake.proto | ConfigVersionEntry | version | 2 | uint64
+com/zyd/game/gameserver/module/doudizhu/doudizhu.proto | BidReq | roomId | 1 | string
+com/zyd/game/gameserver/module/doudizhu/doudizhu.proto | BidReq | score | 2 | int32
+com/zyd/game/gameserver/module/doudizhu/doudizhu.proto | BidResp | resultConst | 1 | int32
+com/zyd/game/gameserver/module/doudizhu/doudizhu.proto | BidResp | resultMsg | 2 | string
+com/zyd/game/gameserver/module/doudizhu/doudizhu.proto | DdzErrorNotify | resultConst | 1 | int32
+com/zyd/game/gameserver/module/doudizhu/doudizhu.proto | DdzErrorNotify | resultMsg | 2 | string
+com/zyd/game/gameserver/module/doudizhu/doudizhu.proto | DdzPlayerView | seat | 1 | int32
+com/zyd/game/gameserver/module/doudizhu/doudizhu.proto | DdzPlayerView | userId | 2 | uint64
+com/zyd/game/gameserver/module/doudizhu/doudizhu.proto | DdzPlayerView | handCount | 3 | int32
+com/zyd/game/gameserver/module/doudizhu/doudizhu.proto | DdzPlayerView | landlord | 4 | bool
+com/zyd/game/gameserver/module/doudizhu/doudizhu.proto | DdzPlayerView | acted | 5 | bool
+com/zyd/game/gameserver/module/doudizhu/doudizhu.proto | DdzPlayerView | trustee | 6 | bool
+com/zyd/game/gameserver/module/doudizhu/doudizhu.proto | DdzTablePlay | seat | 1 | int32
+com/zyd/game/gameserver/module/doudizhu/doudizhu.proto | DdzTablePlay | cards | 2 | repeated int32
+com/zyd/game/gameserver/module/doudizhu/doudizhu.proto | DdzTablePlay | pattern | 3 | string
+com/zyd/game/gameserver/module/doudizhu/doudizhu.proto | DdzView | seat | 1 | int32
+com/zyd/game/gameserver/module/doudizhu/doudizhu.proto | DdzView | hand | 2 | repeated int32
+com/zyd/game/gameserver/module/doudizhu/doudizhu.proto | DdzView | bottom | 3 | repeated int32
+com/zyd/game/gameserver/module/doudizhu/doudizhu.proto | DdzView | landlordSeat | 4 | int32
+com/zyd/game/gameserver/module/doudizhu/doudizhu.proto | DdzView | stage | 5 | string
+com/zyd/game/gameserver/module/doudizhu/doudizhu.proto | DdzView | turnSeat | 6 | int32
+com/zyd/game/gameserver/module/doudizhu/doudizhu.proto | DdzView | deadlineMs | 7 | int64
+com/zyd/game/gameserver/module/doudizhu/doudizhu.proto | DdzView | players | 8 | repeated message:com.zyd.game.gameserver.module.doudizhu.DdzPlayerView
+com/zyd/game/gameserver/module/doudizhu/doudizhu.proto | DdzView | table | 9 | message:com.zyd.game.gameserver.module.doudizhu.DdzTablePlay
+com/zyd/game/gameserver/module/doudizhu/doudizhu.proto | DdzView | myBid | 10 | int32
+com/zyd/game/gameserver/module/doudizhu/doudizhu.proto | DealNotify | hand | 1 | repeated int32
+com/zyd/game/gameserver/module/doudizhu/doudizhu.proto | DealNotify | bottom | 2 | repeated int32
+com/zyd/game/gameserver/module/doudizhu/doudizhu.proto | DealNotify | landlordSeat | 3 | int32
+com/zyd/game/gameserver/module/doudizhu/doudizhu.proto | DealNotify | seat | 4 | int32
+com/zyd/game/gameserver/module/doudizhu/doudizhu.proto | HintReq | roomId | 1 | string
+com/zyd/game/gameserver/module/doudizhu/doudizhu.proto | HintResp | resultConst | 1 | int32
+com/zyd/game/gameserver/module/doudizhu/doudizhu.proto | HintResp | resultMsg | 2 | string
+com/zyd/game/gameserver/module/doudizhu/doudizhu.proto | HintResp | cards | 3 | repeated int32
+com/zyd/game/gameserver/module/doudizhu/doudizhu.proto | PassReq | roomId | 1 | string
+com/zyd/game/gameserver/module/doudizhu/doudizhu.proto | PassResp | resultConst | 1 | int32
+com/zyd/game/gameserver/module/doudizhu/doudizhu.proto | PassResp | resultMsg | 2 | string
+com/zyd/game/gameserver/module/doudizhu/doudizhu.proto | PlayReq | roomId | 1 | string
+com/zyd/game/gameserver/module/doudizhu/doudizhu.proto | PlayReq | cards | 2 | repeated int32
+com/zyd/game/gameserver/module/doudizhu/doudizhu.proto | PlayResp | resultConst | 1 | int32
+com/zyd/game/gameserver/module/doudizhu/doudizhu.proto | PlayResp | resultMsg | 2 | string
+com/zyd/game/gameserver/module/doudizhu/doudizhu.proto | PlayedNotify | seat | 1 | int32
+com/zyd/game/gameserver/module/doudizhu/doudizhu.proto | PlayedNotify | cards | 2 | repeated int32
+com/zyd/game/gameserver/module/doudizhu/doudizhu.proto | PlayedNotify | pattern | 3 | string
+com/zyd/game/gameserver/module/doudizhu/doudizhu.proto | PlayedNotify | players | 4 | repeated message:com.zyd.game.gameserver.module.doudizhu.DdzPlayerView
+com/zyd/game/gameserver/module/doudizhu/doudizhu.proto | PlayedNotify | newTrick | 5 | bool
+com/zyd/game/gameserver/module/doudizhu/doudizhu.proto | TrusteeNotify | seat | 1 | int32
+com/zyd/game/gameserver/module/doudizhu/doudizhu.proto | TrusteeNotify | trustee | 2 | bool
+com/zyd/game/gameserver/module/doudizhu/doudizhu.proto | TurnNotify | seat | 1 | int32
+com/zyd/game/gameserver/module/doudizhu/doudizhu.proto | TurnNotify | deadlineMs | 2 | int64
+com/zyd/game/gameserver/module/doudizhu/doudizhu.proto | TurnNotify | stage | 3 | string
+com/zyd/game/gameserver/module/doudizhu/doudizhu.proto | TurnNotify | target | 4 | message:com.zyd.game.gameserver.module.doudizhu.DdzTablePlay
+com/zyd/game/gameserver/module/room/room.proto | CreateRoomReq | roomType | 1 | string
+com/zyd/game/gameserver/module/room/room.proto | CreateRoomResp | resultConst | 1 | int32
+com/zyd/game/gameserver/module/room/room.proto | CreateRoomResp | resultMsg | 2 | string
+com/zyd/game/gameserver/module/room/room.proto | CreateRoomResp | roomId | 3 | string
+com/zyd/game/gameserver/module/room/room.proto | CreateRoomResp | seat | 4 | int32
+com/zyd/game/gameserver/module/room/room.proto | JoinRoomReq | roomId | 1 | string
+com/zyd/game/gameserver/module/room/room.proto | JoinRoomResp | resultConst | 1 | int32
+com/zyd/game/gameserver/module/room/room.proto | JoinRoomResp | resultMsg | 2 | string
+com/zyd/game/gameserver/module/room/room.proto | LeaveRoomReq | roomId | 1 | string
+com/zyd/game/gameserver/module/room/room.proto | LeaveRoomResp | resultConst | 1 | int32
+com/zyd/game/gameserver/module/room/room.proto | LeaveRoomResp | resultMsg | 2 | string
+com/zyd/game/gameserver/module/room/room.proto | MatchAckNotify | roomType | 1 | string
+com/zyd/game/gameserver/module/room/room.proto | MatchAckNotify | status | 2 | string
+com/zyd/game/gameserver/module/room/room.proto | MatchAckNotify | position | 3 | int32
+com/zyd/game/gameserver/module/room/room.proto | MatchCancelReq | roomType | 1 | string
+com/zyd/game/gameserver/module/room/room.proto | MatchCancelReq | ratingBucket | 2 | int32
+com/zyd/game/gameserver/module/room/room.proto | MatchCancelResp | resultConst | 1 | int32
+com/zyd/game/gameserver/module/room/room.proto | MatchCancelResp | resultMsg | 2 | string
+com/zyd/game/gameserver/module/room/room.proto | MatchReq | roomType | 1 | string
+com/zyd/game/gameserver/module/room/room.proto | MatchReq | rating | 2 | int32
+com/zyd/game/gameserver/module/room/room.proto | MatchResp | resultConst | 1 | int32
+com/zyd/game/gameserver/module/room/room.proto | MatchResp | resultMsg | 2 | string
+com/zyd/game/gameserver/module/room/room.proto | MatchResultNotify | roomId | 1 | string
+com/zyd/game/gameserver/module/room/room.proto | MatchResultNotify | roomType | 2 | string
+com/zyd/game/gameserver/module/room/room.proto | MatchResultNotify | route | 4 | string
+com/zyd/game/gameserver/module/room/room.proto | MatchResultNotify | userIds | 5 | repeated uint64
+com/zyd/game/gameserver/module/room/room.proto | NextRoundReq | roomId | 1 | string
+com/zyd/game/gameserver/module/room/room.proto | NextRoundResp | resultConst | 1 | int32
+com/zyd/game/gameserver/module/room/room.proto | ReadyReq | roomId | 1 | string
+com/zyd/game/gameserver/module/room/room.proto | ReadyResp | resultConst | 1 | int32
+com/zyd/game/gameserver/module/room/room.proto | ReadyResp | resultMsg | 2 | string
+com/zyd/game/gameserver/module/room/room.proto | RoomDismissedNotify | roomId | 1 | string
+com/zyd/game/gameserver/module/room/room.proto | RoomDismissedNotify | reason | 2 | string
+com/zyd/game/gameserver/module/room/room.proto | RoomErrorNotify | resultConst | 1 | int32
+com/zyd/game/gameserver/module/room/room.proto | RoomErrorNotify | resultMsg | 2 | string
+com/zyd/game/gameserver/module/room/room.proto | RoomInfo | roomId | 1 | string
+com/zyd/game/gameserver/module/room/room.proto | RoomInfo | roomType | 2 | string
+com/zyd/game/gameserver/module/room/room.proto | RoomInfo | gameType | 3 | string
+com/zyd/game/gameserver/module/room/room.proto | RoomInfo | phase | 4 | string
+com/zyd/game/gameserver/module/room/room.proto | RoomInfo | round | 5 | int32
+com/zyd/game/gameserver/module/room/room.proto | RoomInfo | stateVersion | 6 | uint64
+com/zyd/game/gameserver/module/room/room.proto | RoomInfo | deadlineMs | 7 | int64
+com/zyd/game/gameserver/module/room/room.proto | RoomInfo | maxSeats | 8 | int32
+com/zyd/game/gameserver/module/room/room.proto | RoomStateNotify | room | 1 | message:com.zyd.game.gameserver.module.room.RoomInfo
+com/zyd/game/gameserver/module/room/room.proto | RoomStateNotify | seats | 2 | repeated message:com.zyd.game.gameserver.module.room.SeatView
+com/zyd/game/gameserver/module/room/room.proto | RoomStateNotify | gameView | 3 | bytes
+com/zyd/game/gameserver/module/room/room.proto | SeatScore | seat | 1 | int32
+com/zyd/game/gameserver/module/room/room.proto | SeatScore | delta | 2 | int64
+com/zyd/game/gameserver/module/room/room.proto | SeatView | index | 1 | int32
+com/zyd/game/gameserver/module/room/room.proto | SeatView | userId | 2 | uint64
+com/zyd/game/gameserver/module/room/room.proto | SeatView | state | 3 | string
+com/zyd/game/gameserver/module/room/room.proto | SeatView | offlineSinceMs | 4 | int64
+com/zyd/game/gameserver/module/room/room.proto | SettlementNotify | roomId | 1 | string
+com/zyd/game/gameserver/module/room/room.proto | SettlementNotify | round | 2 | int32
+com/zyd/game/gameserver/module/room/room.proto | SettlementNotify | scoreDeltas | 3 | repeated message:com.zyd.game.gameserver.module.room.SeatScore
+com/zyd/game/gameserver/module/room/room.proto | SettlementNotify | winnerSeat | 4 | int32
+com/zyd/game/gameserver/module/room/room.proto | SettlementNotify | summary | 5 | string
+com/zyd/game/gameserver/user/mail/mail.proto | MailAttachmentEntry | type | 1 | string
+com/zyd/game/gameserver/user/mail/mail.proto | MailAttachmentEntry | defineId | 2 | int32
+com/zyd/game/gameserver/user/mail/mail.proto | MailAttachmentEntry | amount | 3 | int64
+com/zyd/game/gameserver/user/mail/mail.proto | MailClaimRequest | mailId | 1 | int64
+com/zyd/game/gameserver/user/mail/mail.proto | MailClaimResponse | outcome | 1 | string
+com/zyd/game/gameserver/user/mail/mail.proto | MailClaimResponse | granted | 2 | repeated message:com.zyd.game.gameserver.user.mail.MailAttachmentEntry
+com/zyd/game/gameserver/user/mail/mail.proto | MailClaimResponse | status | 3 | string
+com/zyd/game/gameserver/user/mail/mail.proto | MailEntry | mailId | 1 | int64
+com/zyd/game/gameserver/user/mail/mail.proto | MailEntry | mailType | 2 | string
+com/zyd/game/gameserver/user/mail/mail.proto | MailEntry | title | 3 | string
+com/zyd/game/gameserver/user/mail/mail.proto | MailEntry | body | 4 | string
+com/zyd/game/gameserver/user/mail/mail.proto | MailEntry | attachments | 5 | repeated message:com.zyd.game.gameserver.user.mail.MailAttachmentEntry
+com/zyd/game/gameserver/user/mail/mail.proto | MailEntry | createdAtMs | 6 | int64
+com/zyd/game/gameserver/user/mail/mail.proto | MailEntry | expireAtMs | 7 | int64
+com/zyd/game/gameserver/user/mail/mail.proto | MailEntry | read | 8 | bool
+com/zyd/game/gameserver/user/mail/mail.proto | MailEntry | claimed | 9 | bool
+com/zyd/game/gameserver/user/mail/mail.proto | MailEntry | claimable | 10 | bool
+com/zyd/game/gameserver/user/mail/mail.proto | MailListRequest | limit | 1 | int32
+com/zyd/game/gameserver/user/mail/mail.proto | MailListResponse | mails | 1 | repeated message:com.zyd.game.gameserver.user.mail.MailEntry
+com/zyd/game/gameserver/user/mail/mail.proto | MailListResponse | unclaimed | 2 | int32
+com/zyd/game/gameserver/user/mail/mail.proto | MailListResponse | status | 3 | string
+com/zyd/game/gameserver/user/mail/mail.proto | MailReadRequest | mailIds | 1 | repeated int64
+com/zyd/game/gameserver/user/mail/mail.proto | MailReadResponse | updated | 1 | int32
+com/zyd/game/gameserver/user/mail/mail.proto | MailReadResponse | unclaimed | 2 | int32
+com/zyd/game/gameserver/user/mail/mail.proto | MailReadResponse | status | 3 | string
+com/zyd/game/gameserver/user/user_messages.proto | KickOut4AddictionNotify | reason | 1 | int32
+com/zyd/game/gameserver/user/user_messages.proto | KickOutNotify | reason | 1 | string
+com/zyd/game/gameserver/user/user_messages.proto | LoginRequest | sessionId | 1 | string
+com/zyd/game/gameserver/user/user_messages.proto | LoginRequest | zoneId | 2 | int32
+com/zyd/game/gameserver/user/user_messages.proto | LoginRequest | reconnect | 3 | bool
+com/zyd/game/gameserver/user/user_messages.proto | LoginRequest | clientVersion | 4 | string
+com/zyd/game/gameserver/user/user_messages.proto | LoginRequest | deviceInfo | 5 | string
+com/zyd/game/gameserver/user/user_messages.proto | LoginRequest | os | 6 | string
+com/zyd/game/gameserver/user/user_messages.proto | LoginResponse | resultConst | 1 | int32
+com/zyd/game/gameserver/user/user_messages.proto | LoginResponse | resultMsg | 2 | string
+com/zyd/game/gameserver/user/user_messages.proto | LoginResponse | rqstMsgSeed | 10 | int64
+com/zyd/game/gameserver/user/user_messages.proto | LoginResponse | userId | 11 | uint64
+com/zyd/game/gameserver/user/user_messages.proto | LoginResponse | registerTime | 12 | int64
+com/zyd/game/gameserver/user/user_messages.proto | LoginResponse | latestLoginTime | 13 | int64
+com/zyd/game/gameserver/user/user_messages.proto | LoginResponse | latestLogoutTime | 14 | int64
+com/zyd/game/gameserver/user/user_messages.proto | LoginResponse | timestamp | 20 | int64
+com/zyd/game/gameserver/user/user_messages.proto | LoginResponse | timeOffsetGMT | 21 | int64
+com/zyd/game/gameserver/user/user_messages.proto | LoginResponse | zoneOpenTime | 22 | int64
+com/zyd/game/gameserver/user/user_messages.proto | LoginResponse | zoneId | 23 | int32
+com/zyd/game/gameserver/user/user_messages.proto | LoginResponse | zoneName | 24 | string
+com/zyd/game/gameserver/user/user_messages.proto | LoginResponse | isAdult | 30 | bool
+com/zyd/game/gameserver/user/user_messages.proto | LoginResponse | addictionSeconds | 31 | int32
+com/zyd/game/gameserver/user/user_messages.proto | LoginResponse | isAssistAccount | 32 | bool
+com/zyd/game/gameserver/user/user_messages.proto | LoginResponse | hadAuthIdCard | 33 | bool
+com/zyd/game/gameserver/user/user_messages.proto | LoginResponse | gameId | 34 | string
+com/zyd/game/gameserver/user/user_messages.proto | LoginResponse | accountId | 35 | int64
+com/zyd/game/gameserver/user/user_messages.proto | LoginResponse | consecutiveLoginDays | 36 | int32
+com/zyd/game/gameserver/user/user_messages.proto | TestLoginRequest | account | 1 | string
+com/zyd/game/gameserver/user/user_messages.proto | TestLoginRequest | zoneId | 2 | int32
+com/zyd/game/gameserver/user/user_messages.proto | TestLoginRequest | clientVersion | 3 | string
+com/zyd/game/gameserver/user/user_messages.proto | TestLoginResponse | resultConst | 1 | int32
+com/zyd/game/gameserver/user/user_messages.proto | TestLoginResponse | resultMsg | 2 | string
+com/zyd/game/gameserver/user/user_messages.proto | TestLoginResponse | rqstMsgSeed | 10 | int64
+com/zyd/game/gameserver/user/user_messages.proto | TestLoginResponse | userId | 11 | uint64
+com/zyd/game/gameserver/user/user_messages.proto | TestLoginResponse | registerTime | 12 | int64
+com/zyd/game/gameserver/user/user_messages.proto | TestLoginResponse | latestLoginTime | 13 | int64
+com/zyd/game/gameserver/user/user_messages.proto | TestLoginResponse | latestLogoutTime | 14 | int64
+com/zyd/game/gameserver/user/user_messages.proto | TestLoginResponse | timestamp | 20 | int64
+com/zyd/game/gameserver/user/user_messages.proto | TestLoginResponse | timeOffsetGMT | 21 | int64
+com/zyd/game/gameserver/user/user_messages.proto | TestLoginResponse | zoneOpenTime | 22 | int64
+com/zyd/game/gameserver/user/user_messages.proto | TestLoginResponse | zoneId | 23 | int32
+com/zyd/game/gameserver/user/user_messages.proto | TestLoginResponse | zoneName | 24 | string
+com/zyd/game/gameserver/user/user_messages.proto | TestLoginResponse | isAdult | 30 | bool
+com/zyd/game/gameserver/user/user_messages.proto | TestLoginResponse | addictionSeconds | 31 | int32
+com/zyd/game/gameserver/user/user_messages.proto | TestLoginResponse | isAssistAccount | 32 | bool
+com/zyd/game/gameserver/user/user_messages.proto | TestLoginResponse | hadAuthIdCard | 33 | bool
+com/zyd/game/gameserver/user/user_messages.proto | TestLoginResponse | gameId | 34 | string
+com/zyd/game/gameserver/user/user_messages.proto | TestLoginResponse | accountId | 35 | int64
+com/zyd/game/gameserver/user/user_messages.proto | TestLoginResponse | consecutiveLoginDays | 36 | int32
+com/zyd/game/gameserver/user/user_messages.proto | UserBehaviorReq | typeId | 1 | int32
+com/zyd/game/gameserver/user/user_messages.proto | UserBehaviorResp | typeId | 1 | int32
+com/zyd/game/gameserver/user/user_messages.proto | UserBehaviorResp | resultConst | 2 | int32
+com/zyd/game/gameserver/user/user_messages.proto | idCardAuthReq | name | 1 | string
+com/zyd/game/gameserver/user/user_messages.proto | idCardAuthReq | idCard | 2 | string
+com/zyd/game/gameserver/user/user_messages.proto | idCardAuthResp | resultConst | 1 | int32
+com/zyd/game/gameserver/user/user_messages.proto | idCardAuthResp | isAdult | 2 | bool
+com/zyd/game/rpc/peer/peer.proto | PeerCallReply | status | 1 | enum:zyd.rpc.peer.v1.PeerCallReply.Status
+com/zyd/game/rpc/peer/peer.proto | PeerCallReply | reason | 2 | string
+com/zyd/game/rpc/peer/peer.proto | PeerCallReply | payload | 3 | bytes
+com/zyd/game/rpc/peer/peer.proto | PeerCallReply | message | 4 | string
+com/zyd/game/rpc/peer/peer.proto | PeerCallReply | context | 5 | map<string,string>
+com/zyd/game/rpc/peer/peer.proto | PeerCallRequest | operation | 1 | string
+com/zyd/game/rpc/peer/peer.proto | PeerCallRequest | context | 2 | map<string,string>
+com/zyd/game/rpc/peer/peer.proto | PeerCallRequest | payload | 3 | bytes
+com/zyd/game/rpc/warzone/warzone.proto | CrossNodeMsg | node_id | 1 | string
+com/zyd/game/rpc/warzone/warzone.proto | CrossNodeMsg | role | 2 | string
+com/zyd/game/rpc/warzone/warzone.proto | CrossNodeMsg | status | 3 | string
+com/zyd/game/rpc/warzone/warzone.proto | CrossNodeMsg | node_pool | 4 | repeated string
+com/zyd/game/rpc/warzone/warzone.proto | CrossNodeMsg | enabled_purpose | 5 | repeated string
+com/zyd/game/rpc/warzone/warzone.proto | CrossNodeMsg | weight | 6 | int32
+com/zyd/game/rpc/warzone/warzone.proto | CrossNodeMsg | host | 7 | string
+com/zyd/game/rpc/warzone/warzone.proto | CrossNodeMsg | port | 8 | int32
+com/zyd/game/rpc/warzone/warzone.proto | CrossNodeMsg | generation | 9 | int64
+com/zyd/game/rpc/warzone/warzone.proto | CrossNodeMsg | heartbeat_at_ms | 10 | int64
+com/zyd/game/rpc/warzone/warzone.proto | GetNodeDirectoryRequest | node_pool | 1 | string
+com/zyd/game/rpc/warzone/warzone.proto | GetNodeDirectoryResponse | node | 1 | repeated message:zyd.rpc.warzone.v1.CrossNodeMsg
+com/zyd/game/rpc/warzone/warzone.proto | GetNodeDirectoryResponse | message | 2 | string
+com/zyd/game/rpc/warzone/warzone.proto | GetPlacementSnapshotRequest | purpose | 1 | string
+com/zyd/game/rpc/warzone/warzone.proto | GetPlacementSnapshotRequest | snapshot_version | 2 | int64
+com/zyd/game/rpc/warzone/warzone.proto | GetPlacementSnapshotRequest | placement_version | 3 | int64
+com/zyd/game/rpc/warzone/warzone.proto | GetPlacementSnapshotResponse | status | 1 | enum:zyd.rpc.warzone.v1.GetPlacementSnapshotResponse.Status
+com/zyd/game/rpc/warzone/warzone.proto | GetPlacementSnapshotResponse | placement | 2 | message:zyd.rpc.warzone.v1.PlacementSnapshotMsg
+com/zyd/game/rpc/warzone/warzone.proto | GetPlacementSnapshotResponse | message | 3 | string
+com/zyd/game/rpc/warzone/warzone.proto | GetWarZoneRevisionRequest | purpose | 1 | string
+com/zyd/game/rpc/warzone/warzone.proto | GetWarZoneRevisionResponse | revision | 1 | int64
+com/zyd/game/rpc/warzone/warzone.proto | GetWarZoneSnapshotRequest | purpose | 1 | string
+com/zyd/game/rpc/warzone/warzone.proto | GetWarZoneSnapshotRequest | at_ms | 2 | int64
+com/zyd/game/rpc/warzone/warzone.proto | GetWarZoneSnapshotRequest | snapshot_version | 3 | int64
+com/zyd/game/rpc/warzone/warzone.proto | GetWarZoneSnapshotRequest | latest | 4 | bool
+com/zyd/game/rpc/warzone/warzone.proto | GetWarZoneSnapshotResponse | status | 1 | enum:zyd.rpc.warzone.v1.GetWarZoneSnapshotResponse.Status
+com/zyd/game/rpc/warzone/warzone.proto | GetWarZoneSnapshotResponse | snapshot | 2 | message:zyd.rpc.warzone.v1.SnapshotMsg
+com/zyd/game/rpc/warzone/warzone.proto | GetWarZoneSnapshotResponse | message | 3 | string
+com/zyd/game/rpc/warzone/warzone.proto | GroupPlacementMsg | group_index | 1 | int32
+com/zyd/game/rpc/warzone/warzone.proto | GroupPlacementMsg | owner_node_id | 2 | string
+com/zyd/game/rpc/warzone/warzone.proto | GroupPlacementMsg | owner_epoch | 3 | int64
+com/zyd/game/rpc/warzone/warzone.proto | LeaseGrantMsg | lease | 1 | message:zyd.rpc.warzone.v1.ShardLeaseMsg
+com/zyd/game/rpc/warzone/warzone.proto | LeaseGrantMsg | granted | 2 | bool
+com/zyd/game/rpc/warzone/warzone.proto | LeaseGrantMsg | directive | 3 | string
+com/zyd/game/rpc/warzone/warzone.proto | LeaseGrantMsg | reason | 4 | string
+com/zyd/game/rpc/warzone/warzone.proto | ListActiveShardsRequest | node_id | 1 | string
+com/zyd/game/rpc/warzone/warzone.proto | ListActiveShardsResponse | lease | 1 | repeated message:zyd.rpc.warzone.v1.ShardLeaseMsg
+com/zyd/game/rpc/warzone/warzone.proto | ListActiveShardsResponse | message | 2 | string
+com/zyd/game/rpc/warzone/warzone.proto | ListWarZoneSnapshotsRequest | purpose | 1 | string
+com/zyd/game/rpc/warzone/warzone.proto | ListWarZoneSnapshotsRequest | from_ms | 2 | int64
+com/zyd/game/rpc/warzone/warzone.proto | ListWarZoneSnapshotsRequest | to_ms | 3 | int64
+com/zyd/game/rpc/warzone/warzone.proto | ListWarZoneSnapshotsResponse | snapshot | 1 | repeated message:zyd.rpc.warzone.v1.SnapshotMsg
+com/zyd/game/rpc/warzone/warzone.proto | ListWarZoneSnapshotsResponse | message | 2 | string
+com/zyd/game/rpc/warzone/warzone.proto | PlacementSnapshotMsg | purpose | 1 | string
+com/zyd/game/rpc/warzone/warzone.proto | PlacementSnapshotMsg | snapshot_version | 2 | int64
+com/zyd/game/rpc/warzone/warzone.proto | PlacementSnapshotMsg | placement_version | 3 | int64
+com/zyd/game/rpc/warzone/warzone.proto | PlacementSnapshotMsg | policy_version | 4 | int64
+com/zyd/game/rpc/warzone/warzone.proto | PlacementSnapshotMsg | group | 5 | repeated message:zyd.rpc.warzone.v1.GroupPlacementMsg
+com/zyd/game/rpc/warzone/warzone.proto | PlacementSnapshotMsg | digest | 6 | string
+com/zyd/game/rpc/warzone/warzone.proto | PublishPlacementRequest | purpose | 1 | string
+com/zyd/game/rpc/warzone/warzone.proto | PublishPlacementRequest | placement | 2 | message:zyd.rpc.warzone.v1.PlacementSnapshotMsg
+com/zyd/game/rpc/warzone/warzone.proto | PublishPlacementRequest | expected_revision | 3 | int64
+com/zyd/game/rpc/warzone/warzone.proto | PublishPlacementRequest | operator | 4 | string
+com/zyd/game/rpc/warzone/warzone.proto | PublishPlacementRequest | force | 5 | bool
+com/zyd/game/rpc/warzone/warzone.proto | PublishPlacementResponse | published | 1 | bool
+com/zyd/game/rpc/warzone/warzone.proto | PublishPlacementResponse | revision | 2 | int64
+com/zyd/game/rpc/warzone/warzone.proto | PublishPlacementResponse | placement_version | 3 | int64
+com/zyd/game/rpc/warzone/warzone.proto | PublishPlacementResponse | reason | 4 | string
+com/zyd/game/rpc/warzone/warzone.proto | PublishWarZoneRequest | purpose | 1 | string
+com/zyd/game/rpc/warzone/warzone.proto | PublishWarZoneRequest | snapshot | 2 | message:zyd.rpc.warzone.v1.SnapshotMsg
+com/zyd/game/rpc/warzone/warzone.proto | PublishWarZoneRequest | effective_from_ms | 3 | int64
+com/zyd/game/rpc/warzone/warzone.proto | PublishWarZoneRequest | effective_to_ms | 4 | int64
+com/zyd/game/rpc/warzone/warzone.proto | PublishWarZoneRequest | expected_revision | 5 | int64
+com/zyd/game/rpc/warzone/warzone.proto | PublishWarZoneRequest | operator | 6 | string
+com/zyd/game/rpc/warzone/warzone.proto | PublishWarZoneRequest | basis_ms | 7 | int64
+com/zyd/game/rpc/warzone/warzone.proto | PublishWarZoneRequest | force | 8 | bool
+com/zyd/game/rpc/warzone/warzone.proto | PublishWarZoneResponse | published | 1 | bool
+com/zyd/game/rpc/warzone/warzone.proto | PublishWarZoneResponse | revision | 2 | int64
+com/zyd/game/rpc/warzone/warzone.proto | PublishWarZoneResponse | snapshot_version | 3 | int64
+com/zyd/game/rpc/warzone/warzone.proto | PublishWarZoneResponse | reason | 4 | string
+com/zyd/game/rpc/warzone/warzone.proto | RegisterOrHeartbeatNodeRequest | node | 1 | message:zyd.rpc.warzone.v1.CrossNodeMsg
+com/zyd/game/rpc/warzone/warzone.proto | RegisterOrHeartbeatNodeResponse | node_id | 1 | string
+com/zyd/game/rpc/warzone/warzone.proto | RegisterOrHeartbeatNodeResponse | generation | 2 | int64
+com/zyd/game/rpc/warzone/warzone.proto | RegisterOrHeartbeatNodeResponse | message | 3 | string
+com/zyd/game/rpc/warzone/warzone.proto | RenewShardLeasesRequest | node_id | 1 | string
+com/zyd/game/rpc/warzone/warzone.proto | RenewShardLeasesRequest | generation | 2 | int64
+com/zyd/game/rpc/warzone/warzone.proto | RenewShardLeasesRequest | lease_ttl_ms | 3 | int64
+com/zyd/game/rpc/warzone/warzone.proto | RenewShardLeasesRequest | shard | 4 | repeated message:zyd.rpc.warzone.v1.ShardKeyMsg
+com/zyd/game/rpc/warzone/warzone.proto | RenewShardLeasesResponse | grant | 1 | repeated message:zyd.rpc.warzone.v1.LeaseGrantMsg
+com/zyd/game/rpc/warzone/warzone.proto | RenewShardLeasesResponse | message | 2 | string
+com/zyd/game/rpc/warzone/warzone.proto | ReportShardFlushedRequest | node_id | 1 | string
+com/zyd/game/rpc/warzone/warzone.proto | ReportShardFlushedRequest | purpose | 2 | string
+com/zyd/game/rpc/warzone/warzone.proto | ReportShardFlushedRequest | snapshot_version | 3 | int64
+com/zyd/game/rpc/warzone/warzone.proto | ReportShardFlushedRequest | group_index | 4 | int32
+com/zyd/game/rpc/warzone/warzone.proto | ReportShardFlushedRequest | owner_epoch | 5 | int64
+com/zyd/game/rpc/warzone/warzone.proto | ReportShardFlushedRequest | state_digest | 6 | string
+com/zyd/game/rpc/warzone/warzone.proto | ReportShardFlushedResponse | accepted | 1 | bool
+com/zyd/game/rpc/warzone/warzone.proto | ReportShardFlushedResponse | owner_epoch | 2 | int64
+com/zyd/game/rpc/warzone/warzone.proto | ReportShardFlushedResponse | owner_node_id | 3 | string
+com/zyd/game/rpc/warzone/warzone.proto | ReportShardFlushedResponse | message | 4 | string
+com/zyd/game/rpc/warzone/warzone.proto | RevertShardHandoffRequest | purpose | 1 | string
+com/zyd/game/rpc/warzone/warzone.proto | RevertShardHandoffRequest | snapshot_version | 2 | int64
+com/zyd/game/rpc/warzone/warzone.proto | RevertShardHandoffRequest | group_index | 3 | int32
+com/zyd/game/rpc/warzone/warzone.proto | RevertShardHandoffRequest | expected_epoch | 4 | int64
+com/zyd/game/rpc/warzone/warzone.proto | RevertShardHandoffRequest | node_id | 5 | string
+com/zyd/game/rpc/warzone/warzone.proto | RevertShardHandoffRequest | reason | 6 | string
+com/zyd/game/rpc/warzone/warzone.proto | RevertShardHandoffResponse | accepted | 1 | bool
+com/zyd/game/rpc/warzone/warzone.proto | RevertShardHandoffResponse | owner_epoch | 2 | int64
+com/zyd/game/rpc/warzone/warzone.proto | RevertShardHandoffResponse | owner_node_id | 3 | string
+com/zyd/game/rpc/warzone/warzone.proto | RevertShardHandoffResponse | message | 4 | string
+com/zyd/game/rpc/warzone/warzone.proto | ShardKeyMsg | purpose | 1 | string
+com/zyd/game/rpc/warzone/warzone.proto | ShardKeyMsg | snapshot_version | 2 | int64
+com/zyd/game/rpc/warzone/warzone.proto | ShardKeyMsg | group_index | 3 | int32
+com/zyd/game/rpc/warzone/warzone.proto | ShardLeaseMsg | purpose | 1 | string
+com/zyd/game/rpc/warzone/warzone.proto | ShardLeaseMsg | snapshot_version | 2 | int64
+com/zyd/game/rpc/warzone/warzone.proto | ShardLeaseMsg | group_index | 3 | int32
+com/zyd/game/rpc/warzone/warzone.proto | ShardLeaseMsg | owner_node_id | 4 | string
+com/zyd/game/rpc/warzone/warzone.proto | ShardLeaseMsg | owner_epoch | 5 | int64
+com/zyd/game/rpc/warzone/warzone.proto | ShardLeaseMsg | state | 6 | string
+com/zyd/game/rpc/warzone/warzone.proto | ShardLeaseMsg | target_node_id | 7 | string
+com/zyd/game/rpc/warzone/warzone.proto | ShardLeaseMsg | lease_expire_at_ms | 8 | int64
+com/zyd/game/rpc/warzone/warzone.proto | ShardLeaseMsg | state_digest | 9 | string
+com/zyd/game/rpc/warzone/warzone.proto | SnapshotMsg | purpose | 1 | string
+com/zyd/game/rpc/warzone/warzone.proto | SnapshotMsg | period_key | 2 | string
+com/zyd/game/rpc/warzone/warzone.proto | SnapshotMsg | snapshot_version | 3 | int64
+com/zyd/game/rpc/warzone/warzone.proto | SnapshotMsg | directory_version | 4 | int64
+com/zyd/game/rpc/warzone/warzone.proto | SnapshotMsg | rule_version | 5 | int64
+com/zyd/game/rpc/warzone/warzone.proto | SnapshotMsg | effective_from_ms | 6 | int64
+com/zyd/game/rpc/warzone/warzone.proto | SnapshotMsg | effective_to_ms | 7 | int64
+com/zyd/game/rpc/warzone/warzone.proto | SnapshotMsg | war_zone | 8 | repeated message:zyd.rpc.warzone.v1.WarZoneMsg
+com/zyd/game/rpc/warzone/warzone.proto | SnapshotMsg | digest | 9 | string
+com/zyd/game/rpc/warzone/warzone.proto | SwitchoverShardRequest | purpose | 1 | string
+com/zyd/game/rpc/warzone/warzone.proto | SwitchoverShardRequest | snapshot_version | 2 | int64
+com/zyd/game/rpc/warzone/warzone.proto | SwitchoverShardRequest | group_index | 3 | int32
+com/zyd/game/rpc/warzone/warzone.proto | SwitchoverShardRequest | target_node_id | 4 | string
+com/zyd/game/rpc/warzone/warzone.proto | SwitchoverShardRequest | expected_epoch | 5 | int64
+com/zyd/game/rpc/warzone/warzone.proto | SwitchoverShardRequest | operator | 6 | string
+com/zyd/game/rpc/warzone/warzone.proto | SwitchoverShardRequest | reason | 7 | string
+com/zyd/game/rpc/warzone/warzone.proto | SwitchoverShardRequest | force | 8 | bool
+com/zyd/game/rpc/warzone/warzone.proto | SwitchoverShardResponse | accepted | 1 | bool
+com/zyd/game/rpc/warzone/warzone.proto | SwitchoverShardResponse | owner_epoch | 2 | int64
+com/zyd/game/rpc/warzone/warzone.proto | SwitchoverShardResponse | owner_node_id | 3 | string
+com/zyd/game/rpc/warzone/warzone.proto | SwitchoverShardResponse | state | 4 | string
+com/zyd/game/rpc/warzone/warzone.proto | SwitchoverShardResponse | message | 5 | string
+com/zyd/game/rpc/warzone/warzone.proto | WarZoneMsg | purpose | 1 | string
+com/zyd/game/rpc/warzone/warzone.proto | WarZoneMsg | period_key | 2 | string
+com/zyd/game/rpc/warzone/warzone.proto | WarZoneMsg | group_index | 3 | int32
+com/zyd/game/rpc/warzone/warzone.proto | WarZoneMsg | zone_id | 4 | repeated int32
+com/zyd/game/rpc/warzone/warzone.proto | WarZoneMsg | resource_id | 5 | repeated int32
+com/zyd/game/rpc/warzone/warzone.proto | WarZoneRouteRequest | purpose | 1 | string
+com/zyd/game/rpc/warzone/warzone.proto | WarZoneRouteRequest | at_ms | 2 | int64
+com/zyd/game/rpc/warzone/warzone.proto | WarZoneRouteRequest | zone_id | 3 | int32
+com/zyd/game/rpc/warzone/warzone.proto | WarZoneRouteResponse | status | 1 | enum:zyd.rpc.warzone.v1.WarZoneRouteResponse.Status
+com/zyd/game/rpc/warzone/warzone.proto | WarZoneRouteResponse | snapshot_version | 2 | int64
+com/zyd/game/rpc/warzone/warzone.proto | WarZoneRouteResponse | war_zone | 3 | message:zyd.rpc.warzone.v1.WarZoneMsg
+com/zyd/game/rpc/warzone/warzone.proto | WarZoneRouteResponse | message | 4 | string

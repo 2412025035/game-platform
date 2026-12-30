@@ -34,7 +34,6 @@ import io.micrometer.core.instrument.Timer;
  *   <li>匹配：{@code match.join{result=matched|queued|rejected}}、{@code match.cancel{result}}、
  *       {@code match.wait{roomType}}（Timer，入队→成桌）、{@code match.table}、
  *       {@code match.claim.conflict}、{@code match.fanout.failed}；</li>
- *   <li>票据：{@code ticket.consumed{result=ok|replayed|expired|invalid|unavailable|...}}；</li>
  *   <li>租约 / 单元：{@code lease.fenced{purpose}}、{@code unit.loaded{purpose}}；</li>
  *   <li>结算回源：{@code settlement.forward{result=done|failed|skipped}}。</li>
  * </ul>
@@ -61,7 +60,6 @@ public final class CrossServerMetrics implements RoomMetrics {
     public static final String EVENT_TIMER_STALE_DROPPED = "crossserver.timer.stale.dropped";
     /** 房间计时器到期任务执行失败（执行器拒绝 / 任务异常）。 */
     public static final String EVENT_TIMER_FAILED = "crossserver.timer.failed";
-    public static final String EVENT_TICKET_CONSUMED = "crossserver.ticket.consumed";
     public static final String EVENT_LEASE_FENCED = "crossserver.lease.fenced";
     public static final String EVENT_UNIT_LOADED = "crossserver.unit.loaded";
 
@@ -157,18 +155,7 @@ public final class CrossServerMetrics implements RoomMetrics {
         increment("timer.stale_dropped", 1L);
     }
 
-    // ------------------------------------------------------------------ 跨服业务（匹配 / 票据 / 租约 / 结算）
-
-    /**
-     * 一次票据消费的结论。
-     *
-     * @param result {@code ok} / {@code replayed} / {@code expired} / {@code invalid} /
-     *               {@code unavailable} / {@code not-owner} / {@code room-not-found} / …
-     */
-    public void ticketConsumed(String result) {
-        logSink.log(LogLevel.DEBUG, EVENT_TICKET_CONSUMED, Logs.fields("result", result));
-        increment("ticket.consumed", 1L, "result", result);
-    }
+    // ------------------------------------------------------------------ 跨服业务（匹配 / 租约 / 结算）
 
     /**
      * 一次匹配加入的结果。

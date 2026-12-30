@@ -1,83 +1,54 @@
 package com.zyd.game.loginserver.zone;
 
-import java.io.InputStream;
-import java.nio.file.Files;
-import java.nio.file.Path;
+import java.time.Clock;
 import java.util.List;
 import java.util.Optional;
-import java.util.Properties;
 
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import com.zyd.game.jdbc.DriverManagerDataSource;
 import com.zyd.game.loginserver.LoginProperties;
+import com.zyd.game.loginserver.testsupport.LoginFixtureDatabase;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * 对<b>真实资源库</b>的只读集成用例：证明 {@link ResourceZoneLoader} 的 SQL 与真实表结构对得上。
+ * 对<b>真实资源库表结构</b>（平台测试夹具库）的目录集成用例：证明
+ * {@link ResourceZoneLoader} 与 {@link JdbcControlPlaneRouteStore} 的 SQL 与真实表结构对得上。
  *
- * <h2>怎么跑（缺省跳过）</h2>
- * {@code -Dplatform.db.properties=<仓库外的 properties>}（含 {@code url} / {@code user} / {@code password}），
- * 与 {@code ZoneUserSeqGeneratorRealDbTest} 同一约定。用例把 URL 的库名换成 {@code resource}。
- *
- * <p><b>只读</b>：本用例只执行 {@code SELECT}，不建表、不写、不改任何行。
- * 读的是真实目录，所以不断言具体区服，只断言「能读出来、结构自洽」。
+ * <p>夹具库固定写入 {@code zoneconfig / zoneunit / nodeconfig / game_unit_lease /
+ * control_plane_unit_route}，不依赖部署方 {@code resource} 库里的具体区服数据。
  */
 class ResourceZoneLoaderRealDbTest {
-
-    private static final String PROPERTY = "platform.db.properties";
 
     private static ResourceZoneLoader loader;
 
     @BeforeAll
     static void setUp() {
-        String path = System.getProperty(PROPERTY);
-        if (path == null || path.isBlank()) {
-            throw new IllegalStateException("未提供 -D" + PROPERTY + "，真实库用例不再跳过；"
-                    + "默认请通过 mvn test 运行（Surefire 会注入本机开发配置）");
-        }
-        if (!Files.isRegularFile(Path.of(path))) {
-            throw new IllegalStateException("properties 文件不存在：" + path);
-        }
-        Properties props = new Properties();
-        try (InputStream in = Files.newInputStream(Path.of(path))) {
-            props.load(in);
-        } catch (Exception e) {
-            throw new IllegalStateException("读取 " + path + " 失败", e);
-        }
-        String driver = props.getProperty("driver", "org.mariadb.jdbc.Driver");
-        if (driver == null || driver.isBlank()) {
-            driver = "org.mariadb.jdbc.Driver";
-        }
-        try {
-            Class.forName(driver);
-        } catch (ClassNotFoundException e) {
-            throw new IllegalStateException("JDBC 驱动不在 classpath：" + driver, e);
-        }
-        String url = props.getProperty("url");
-        // 目录表在资源库：把 URL 里的库名换成 resource。
-        url = url.replaceFirst("(jdbc:mysql://[^/]+/)[^?]*", "$1resource");
+        LoginFixtureDatabase.ConnectionInfo info = LoginFixtureDatabase.loadFromSystemProperties();
+        LoginFixtureDatabase.prepare(info);
+        String url = info.fixtureUrl();
         if (url.startsWith("jdbc:mysql:") && !url.contains("permitMysqlScheme")) {
             url = url + (url.contains("?") ? "&" : "?") + "permitMysqlScheme=true";
         }
-        loader = new ResourceZoneLoader(
-                new DriverManagerDataSource(url, props.getProperty("user"), props.getProperty("password")));
+        DriverManagerDataSource dataSource = new DriverManagerDataSource(url, info.user(), info.password());
+        loader = new ResourceZoneLoader(dataSource, new JdbcControlPlaneRouteStore(dataSource));
     }
 
     @Test
-    void readsTheRealDirectory() {
+    void readsTheRealDirectoryAndControlPlaneRouteSnapshot() {
         LoadedZones snapshot = loader.loadSnapshot(System.currentTimeMillis());
         List<LoginProperties.Zone> zones = snapshot.zones();
 
-        assertFalse(zones.isEmpty(), "真实资源库的 zoneconfig 不应为空（为空说明连错库或表被清空）");
+        assertFalse(zones.isEmpty(), "夹具库 zoneconfig 不应为空");
+        assertTrue(snapshot.routeVersion() > 0, "控制面路由快照 routeVersion 必须 > 0");
+        assertTrue(snapshot.ttlMs() > 0, "控制面路由快照 TTL 必须为正");
         for (LoginProperties.Zone zone : zones) {
             assertTrue(zone.zoneId() > 0, "zoneId 必须为正：" + zone);
             assertNotNull(zone.name(), "区服名不能为 null：" + zone);
-            // 地址可以缺失（节点未登记），但缺少地址的服必须不可登录。
             if (zone.hostPort() == null || zone.hostPort().isBlank()) {
                 assertFalse(zone.open(), "没有地址的区服不能是可登录状态：" + zone);
             } else {
@@ -85,21 +56,23 @@ class ResourceZoneLoaderRealDbTest {
             }
             if (zone.open()) {
                 assertTrue(zone.peer() != null && zone.peer().contains(":"),
-                        "可登录区服必须配置 nodeconfig.PeerHostPort：" + zone);
+                        "可登录区服必须有控制面路由 peer：" + zone);
             }
         }
         for (ZoneRoute route : snapshot.routes().values()) {
             assertTrue(route.zoneUnitId() > 0, "路由目标单元必须为正：" + route);
-            assertFalse(route.peerMissing(), "资源库路由缺 PeerHostPort：" + route);
+            assertTrue(route.available(), "夹具控制面路由快照应可用：" + route);
+            assertFalse(route.peerMissing(), "控制面路由不能缺 peer：" + route);
             assertTrue(route.peer().contains(":"), "peer 必须是 host:port：" + route);
+            assertFalse(route.releaseGroup().isBlank(), "releaseGroup 必填：" + route);
+            assertFalse(route.minClientAsset().isBlank(), "minClientAsset 必填：" + route);
+            assertTrue(route.routeVersion() > 0, "routeVersion 必须 > 0：" + route);
         }
-        // 目录不变量（zoneId 唯一、合服单元自洽）已由 ZoneDirectorySnapshot 在 load 内部校验，
-        // 能走到这里说明它们成立。
     }
 
     @Test
     void cachedDirectoryServesTheSameContent() {
-        ResourceZoneDirectory directory = ResourceZoneDirectory.of(loader, java.time.Clock.systemUTC(), 60_000L);
+        ResourceZoneDirectory directory = ResourceZoneDirectory.of(loader, Clock.systemUTC(), 60_000L);
 
         List<LoginProperties.Zone> all = directory.all();
         assertFalse(all.isEmpty());

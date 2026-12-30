@@ -17,9 +17,8 @@ import com.zyd.game.risk.RiskSnapshotKeys;
  * <ul>
  *   <li>只发布 <b>L1..L4</b>：L5 是「送审」，它的去处是审核队列而不是运行期处置；
  *       L6 永远不会由规则产生。</li>
- *   <li>{@code u}（玩家）且 id 是数字时同时写进 {@code levels}，因为执行面的
- *       {@code RiskRuntime.levelOf(long)} 只认这个旧维度（踢人、功能门禁都走它）。</li>
- *   <li>其余实体（账号 / 设备 / IP）只写 {@code entity=} 行，由执行面按实体读取。</li>
+ *   <li>所有实体（账号 / 设备 / IP / 玩家 {@code u}）只写 {@code entity=} 行，一份快照一个维度；
+ *       执行面按实体读取，{@code RiskRuntime.levelOf(long)} 读 {@code entity=u:<id>}。</li>
  * </ul>
  *
  * <h2>整份替换 + TTL</h2>
@@ -70,24 +69,15 @@ public final class RedisRiskSnapshotSink implements RiskSnapshotSink {
         if (decisions == null) {
             return;
         }
-        Map<Long, RiskLevel> levels = new LinkedHashMap<>();
         Map<EntityKey, RiskLevel> entityLevels = new LinkedHashMap<>();
         for (RiskDecision decision : decisions) {
             RiskLevel level = toRuntimeLevel(decision == null ? null : decision.level());
             if (level == null) {
                 continue;
             }
-            EntityKey key = new EntityKey(decision.entityType().code(), decision.entityId());
-            entityLevels.put(key, level);
-            if (key.type().equals("u")) {
-                try {
-                    levels.put(Long.parseLong(key.id()), level);
-                } catch (NumberFormatException ignored) {
-                    // 非数字 id 只作为实体维度发布。
-                }
-            }
+            entityLevels.put(new EntityKey(decision.entityType().code(), decision.entityId()), level);
         }
-        String text = RiskSnapshotCodec.encode(new RiskSnapshot(levels, java.util.Set.of(),
+        String text = RiskSnapshotCodec.encode(new RiskSnapshot(java.util.Set.of(),
                 com.zyd.game.risk.RiskWhitelist.EMPTY, entityLevels));
         redis.setex(RiskSnapshotKeys.key(group), text, ttlSeconds);
     }

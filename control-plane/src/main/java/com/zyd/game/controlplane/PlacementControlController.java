@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.RestController;
 import com.zyd.game.misc.warzone.lease.PlacementControlService;
 import com.zyd.game.misc.warzone.lease.PlacementLeaseException;
 import com.zyd.game.misc.warzone.lease.UnitLease;
+import com.zyd.game.misc.warzone.lease.UnitRouteSpec;
 
 /**
  * 合服单元归属控制面 HTTP 接口（M1 §4.1）。
@@ -73,8 +74,9 @@ public class PlacementControlController {
                                      @RequestBody(required = false) HandoffRequest request,
                                      @RequestHeader(value = "X-Operator", required = false) String headerOperator) {
         HandoffRequest body = requireBody(request);
-        return service.completeHandoff(unitId, body.targetOwnerNodeId(), body.expectedEpoch(), body.reason(),
-                operator(body.operator(), headerOperator));
+        return service.completeHandoff(unitId, body.targetOwnerNodeId(), body.expectedEpoch(),
+                routeSpec(body.releaseGroup(), body.minClientAsset(), body.minClientVersion()),
+                body.reason(), operator(body.operator(), headerOperator));
     }
 
     @PostMapping("/{unitId}/rollback")
@@ -82,8 +84,9 @@ public class PlacementControlController {
                               @RequestBody(required = false) HandoffRequest request,
                               @RequestHeader(value = "X-Operator", required = false) String headerOperator) {
         HandoffRequest body = requireBody(request);
-        return service.rollback(unitId, body.targetOwnerNodeId(), body.expectedEpoch(), body.reason(),
-                operator(body.operator(), headerOperator));
+        return service.rollback(unitId, body.targetOwnerNodeId(), body.expectedEpoch(),
+                routeSpec(body.releaseGroup(), body.minClientAsset(), body.minClientVersion()),
+                body.reason(), operator(body.operator(), headerOperator));
     }
 
     @PostMapping("/{unitId}/force-handoff")
@@ -91,8 +94,9 @@ public class PlacementControlController {
                                   @RequestBody(required = false) ForceHandoffRequest request,
                                   @RequestHeader(value = "X-Operator", required = false) String headerOperator) {
         ForceHandoffRequest body = requireBody(request);
-        return service.forceHandoff(unitId, body.targetOwnerNodeId(), body.expectedEpoch(), body.reason(),
-                operator(body.operator(), headerOperator), body.confirm());
+        return service.forceHandoff(unitId, body.targetOwnerNodeId(), body.expectedEpoch(),
+                routeSpec(body.releaseGroup(), body.minClientAsset(), body.minClientVersion()),
+                body.reason(), operator(body.operator(), headerOperator), body.confirm());
     }
 
     @PostMapping("/import-static")
@@ -107,8 +111,19 @@ public class PlacementControlController {
                 }
             }
         }
-        int imported = service.importStatic(owners, body.reason(), operator(body.operator(), headerOperator));
+        int imported = service.importStatic(owners,
+                routeSpec(body.releaseGroup(), body.minClientAsset(), body.minClientVersion()),
+                body.reason(), operator(body.operator(), headerOperator));
         return Map.of("imported", imported);
+    }
+
+    private static UnitRouteSpec routeSpec(String releaseGroup, String minClientAsset,
+                                           String minClientVersion) {
+        try {
+            return new UnitRouteSpec(releaseGroup, minClientAsset, minClientVersion);
+        } catch (IllegalArgumentException e) {
+            throw new PlacementLeaseException(PlacementLeaseException.Code.BAD_INPUT, e.getMessage());
+        }
     }
 
     private static <T> T requireBody(T body) {
@@ -143,17 +158,20 @@ public class PlacementControlController {
     public record BeginDrainRequest(long expectedEpoch, String reason, String operator) {
     }
 
-    /** complete-handoff / rollback 请求体（rollback 额外必填 reason）。 */
-    public record HandoffRequest(int targetOwnerNodeId, long expectedEpoch, String reason, String operator) {
+    /** complete-handoff / rollback 请求体（route 字段为同事务写入的目标进程组与客户端门槛）。 */
+    public record HandoffRequest(int targetOwnerNodeId, long expectedEpoch, String reason, String operator,
+                                 String releaseGroup, String minClientAsset, String minClientVersion) {
     }
 
     /** force-handoff 请求体（需审批/二次确认：confirm=true + reason 必填）。 */
     public record ForceHandoffRequest(int targetOwnerNodeId, long expectedEpoch, String reason, String operator,
+                                      String releaseGroup, String minClientAsset, String minClientVersion,
                                       boolean confirm) {
     }
 
-    /** import-static 请求体。 */
-    public record ImportStaticRequest(List<UnitOwner> units, String reason, String operator) {
+    /** import-static 请求体（一次性导入初始归属并写入版本化路由行）。 */
+    public record ImportStaticRequest(List<UnitOwner> units, String reason, String operator,
+                                      String releaseGroup, String minClientAsset, String minClientVersion) {
     }
 
     /** 静态归属项。 */

@@ -37,7 +37,7 @@ public class RoomModuleWiringTest {
     private static CrossServerHostConfig config(Set<String> purposes) {
         return new CrossServerHostConfig("cross-1", CrossNodeRole.PRIMARY, Set.of("default"), purposes, 0,
                 "127.0.0.1", "127.0.0.1", 9527, 5_000L, 15_000L, 5_000L, 2_000L, Map.of(), null,
-                new CrossServerHostConfig.MatchQueueRedis("127.0.0.1", 6379, 0), null, 0, "127.0.0.1",
+                new CrossServerHostConfig.MatchQueueRedis("127.0.0.1", 6379, 0), 0, "127.0.0.1",
                 Path.of("wiring.properties"));
     }
 

@@ -209,3 +209,24 @@ DDL 唯一出处是 `db/schema/07-resource.schema.sql`（两张表，可重复�
 | `idgenerator` | 单段发号器（`Name` / `InitId` / `MaxId` / `Step` / `NextId`） |
 | `idgeneratorw` | 加权多段发号器（同 `idgenerator`，另有 `Weight`） |
 | `zonemergerecord` | 合服记录（按 `RecordDateTime` 升序应用）：`TaskIdentifier` / `FromZoneRIds` / `ToZoneRId` / `FromZoneIds` / `ToZoneIds` / `EnableActivity`（活动是否沿用老区开服时间） |
+
+### 4.6r 控制面版本化路由快照 `control_plane_unit_route`（2026-12-30 加，M2 终态）
+
+> DDL 在 `db/schema/06-resource.schema.sql`；与 `game_unit_lease` 由控制面在同一事务维护。
+> 登录网关启动期要求两表存在、有行且 `RouteVersion > 0`，缺任何一项启动失败（不存在静态目录回落）。
+
+| 列 | 含义 |
+|---|---|
+| `ZoneUnitId` | 合服单元 id（与 `game_unit_lease.ZoneUnitId` 一对一） |
+| `ReleaseGroup` | 目标进程组（发布组）名 |
+| `PeerHostPort` | owner 节点互调地址（与 `nodeconfig.PeerHostPort` 一致，控制面按目标 owner 读取写入） |
+| `MinClientAsset` | 最低客户端外壳 build（必填，按 buildId 字典序比较） |
+| `MinClientVersion` | 最低客户端版本（语义化版本；空串 = 不限制版本） |
+| `Held` | HOLD 快速拒绝标记（登录/网关直接返回 `SERVICE_HELD`，不改变租约归属） |
+| `RouteVersion` | 路由版本：每次归属/门槛/状态变化 +1 |
+| `TtlMs` | 路由快照有效期（毫秒；默认 180000，登录网关要求的最终口径为 ≥ 3× 目录刷新间隔） |
+| `UpdatedAtMs` | 最后一次更新时刻 |
+
+`game_unit_lease` 的 `OwnerNodeId / OwnerEpoch / State` 是所有权与状态的唯一权威；登录网关读取
+`game_unit_lease LEFT JOIN control_plane_unit_route` 的合并快照（`JdbcControlPlaneRouteStore`），
+快照超 `TtlMs` / `Held=1` / `State != ACTIVE` 一律 fail-closed，不回落 `ZoneUnit.NodeId` 静态目录。

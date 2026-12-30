@@ -56,8 +56,9 @@ GM 在这里指服务端后台；浏览器仍通过 GM 自己的管理 API 访�
 
 首批服务面建议围绕 `GetDirectory`、`GetWarZoneSnapshot`、`PublishWarZoneVersion` 设计；
 第二批再加实际需要的用户/区服命令及结果查询，不先造一个万能 `invoke(className, method, args)`。
-字段演进使用 protobuf 明确的编号和兼容规则：删除字段保留编号/名称，
-不重用业务错误码；不同版本对端的行为通过协议测试确认。
+字段演进以 `archive/plans/done/s3-protocol-evolution-gate-design-2026-12-25.md` 为唯一口径：
+已发布字段号冻结（`proto/baseline/field-numbers.txt` 做基线，`ProtoGenMain --check` 校验），
+只追加、不删字段、不改号 / 改名 / 改类型、永不复用；不重用业务错误码。不同版本对端的行为通过协议测试确认。
 
 ### 10.3 寻址、状态归属与 Actor
 
@@ -149,7 +150,7 @@ gRPC 默认没有 deadline，调用方必须设置；没有应用重试策略也
 ### 10.7 分步替换与验收（已完成，记录已归档）
 
 > RPC01–RPC05 已完成（旧 RMI/userjob 已退出；现行契约与实现见 `server-rpc/README.md`、`crossserver/README.md`、`archive/plans/done/rpc04-task-contract-design-2026-11-23.md`）。
-> 原分步表、§10.7.1 RPC03 协议面实现/敏感性记录与完成记录已迁至 `archive/module-docs/platform-refactor/10-rpc-history-2026-11.md`；只读历史。仍需注意的字段演进口径见 `docs/plans/todo/s3-protocol-evolution-gate-design-2026-12-25.md`。
+> 原分步表、§10.7.1 RPC03 协议面实现/敏感性记录与完成记录已迁至 `archive/module-docs/platform-refactor/10-rpc-history-2026-11.md`；只读历史。仍需注意的字段演进口径见 `archive/plans/done/s3-protocol-evolution-gate-design-2026-12-25.md`。
 
 ### 10.8 官方依据（2026-10-30 查阅）
 

@@ -1,6 +1,7 @@
 package com.zyd.game.risk;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -16,17 +17,17 @@ import java.util.Set;
  *
  * <h2>格式（每行一条，空行与 {@code #} 开头忽略）</h2>
  * <pre>
- * level=12345:L2_THROTTLE
+ * entity=u:12345:L2_THROTTLE
  * entity=a:9001:L4_CHALLENGE
  * disabled=MAIL,REWARD
  * whitelist=ACCOUNT_ID:42:bench:0:tester:压测500并发
  * </pre>
- * 同一种行可以出现多次（{@code level} / {@code entity} / {@code whitelist} 累加，{@code disabled} 合并）。
+ * 同一种行可以出现多次（{@code entity} / {@code whitelist} 累加，{@code disabled} 合并）。
+ * 玩家维度就是 {@code entity=u:<userId>:<LEVEL>}，不再单独写 v1 的 {@code level=} 行。
  *
- * <h2>v1 / v2 兼容</h2>
- * {@code entity} 行是 v2 新增；没有 entity 行时编码结果与 v1 完全相同。
- * 解码同时接受 v1 与 v2：旧进程不认识 {@code entity} 行会按“未知键”忽略，
- * 新进程读旧文本时实体表为空。滚动发布期间两个方向都安全。
+ * <h2>兼容口径</h2>
+ * 只有这一种文本格式：{@code entity=} 行是唯一档位来源。v1 的 {@code level=} 行已删除
+ * （不写也不读——旧 key 经一次全量刷新为当前格式后即可直接切换；旧文本里残留的 {@code level=} 行按未知键忽略）。
  *
  * <h2>容错</h2>
  * 单行无法解析时<b>跳过该行并继续</b>：缓存里的脏数据不能把整个快照变成空，
@@ -42,7 +43,6 @@ public final class RiskSnapshotCodec {
         if (text == null || text.isBlank()) {
             return RiskSnapshot.EMPTY;
         }
-        Map<Long, RiskLevel> levels = new LinkedHashMap<>();
         Map<EntityKey, RiskLevel> entityLevels = new LinkedHashMap<>();
         Set<Feature> disabled = EnumSet.noneOf(Feature.class);
         List<WhitelistEntry> whitelist = new ArrayList<>();
@@ -59,30 +59,26 @@ public final class RiskSnapshotCodec {
             String value = line.substring(eq + 1);
             try {
                 switch (key) {
-                    case "level" -> decodeLevel(value, levels);
                     case "entity" -> decodeEntity(value, entityLevels);
                     case "disabled" -> decodeDisabled(value, disabled);
                     case "whitelist" -> decodeWhitelist(value, whitelist);
                     default -> {
-                        // 未知键：向前兼容，忽略。
+                        // 未知键（含已删除的 v1 "level" 行）：忽略。
                     }
                 }
             } catch (RuntimeException e) {
                 // 单行脏数据：跳过，保留其余。
             }
         }
-        return new RiskSnapshot(levels, disabled, new RiskWhitelist(whitelist), entityLevels);
+        return new RiskSnapshot(disabled, new RiskWhitelist(whitelist), entityLevels);
     }
 
-    /** 编码（运维与用例用；字段顺序固定，便于 diff）。无实体档位时输出与 v1 完全一致。 */
+    /** 编码（运维与用例用；字段顺序固定：entity 按类型与 id 排序 → disabled → whitelist）。 */
     public static String encode(RiskSnapshot snapshot) {
         StringBuilder out = new StringBuilder();
-        snapshot.levels().entrySet().stream()
-                .sorted(Map.Entry.comparingByKey())
-                .forEach(e -> out.append("level=").append(e.getKey()).append(':').append(e.getValue()).append('\n'));
         snapshot.entityLevels().entrySet().stream()
                 .sorted(Map.Entry.comparingByKey(
-                        java.util.Comparator.comparing(EntityKey::type).thenComparing(EntityKey::id)))
+                        Comparator.comparing(EntityKey::type).thenComparing(EntityKey::id)))
                 .forEach(e -> out.append("entity=").append(e.getKey().type()).append(':')
                         .append(e.getKey().id()).append(':').append(e.getValue()).append('\n'));
         if (!snapshot.disabledFeatures().isEmpty()) {
@@ -101,15 +97,6 @@ public final class RiskSnapshotCodec {
                     .append(entry.reason()).append('\n');
         }
         return out.toString();
-    }
-
-    private static void decodeLevel(String value, Map<Long, RiskLevel> levels) {
-        int colon = value.indexOf(':');
-        if (colon <= 0) {
-            return;
-        }
-        levels.put(Long.parseLong(value.substring(0, colon)),
-                RiskLevel.valueOf(value.substring(colon + 1)));
     }
 
     private static void decodeEntity(String value, Map<EntityKey, RiskLevel> entityLevels) {

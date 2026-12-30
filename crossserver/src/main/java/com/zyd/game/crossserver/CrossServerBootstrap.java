@@ -232,7 +232,6 @@ public final class CrossServerBootstrap {
      */
     static List<CrossFeatureModule> loadModules(CrossServerHostConfig config, ClassLoader loader) {
         exportMatchQueueProperties(config.matchQueueRedis());
-        exportTicketProperties(config.ticketRedis());
         List<CrossFeatureModule> discovered = new ArrayList<>();
         for (CrossFeatureModule module : ServiceLoader.load(CrossFeatureModule.class, loader)) {
             discovered.add(module);
@@ -263,19 +262,6 @@ public final class CrossServerBootstrap {
         System.setProperty(MatchQueueRedis.PROP_HOST, redis.host());
         System.setProperty(MatchQueueRedis.PROP_PORT, Integer.toString(redis.port()));
         System.setProperty(MatchQueueRedis.PROP_DB, Integer.toString(redis.db()));
-    }
-
-    /** 把配置里的房间票据 Redis 导出到系统属性（{@code null} = 清掉，避免上一次调用残留）。 */
-    static void exportTicketProperties(CrossServerHostConfig.TicketRedis redis) {
-        if (redis == null) {
-            System.clearProperty(com.zyd.game.rpc.ticket.RoomTicketRedis.PROP_HOST);
-            System.clearProperty(com.zyd.game.rpc.ticket.RoomTicketRedis.PROP_PORT);
-            System.clearProperty(com.zyd.game.rpc.ticket.RoomTicketRedis.PROP_DB);
-            return;
-        }
-        System.setProperty(com.zyd.game.rpc.ticket.RoomTicketRedis.PROP_HOST, redis.host());
-        System.setProperty(com.zyd.game.rpc.ticket.RoomTicketRedis.PROP_PORT, Integer.toString(redis.port()));
-        System.setProperty(com.zyd.game.rpc.ticket.RoomTicketRedis.PROP_DB, Integer.toString(redis.db()));
     }
 
     private static void closeQuietly(AutoCloseable closeable) {

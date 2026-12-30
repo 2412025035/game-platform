@@ -85,13 +85,11 @@ java -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 `
 | `matchQueue.redis.host` | 条件 | — | 匹配队列 Redis 主机；**启用 `match` 时必填**（缺了启动期报错） |
 | `matchQueue.redis.port` | 条件 | — | 匹配队列 Redis 端口（1..65535）；启用 `match` 时必填 |
 | `matchQueue.redis.db` | 否 | `0` | 逻辑库编号（≥0） |
-| `ticket.redis.host` / `ticket.redis.port` | 否 | 回落 `matchQueue.redis.*` | 房间票据 Redis（`room.enterByTicket` 的 GETDEL 消费）；都没配时 `room` 只服务路径 A，带票请求回 `TICKET_UNAVAILABLE` |
-| `ticket.redis.db` | 否 | `0`（或回落的 matchQueue 值） | 票据逻辑库编号（≥0） |
 | `metrics.port` | 否 | `0`（关闭） | 配了（1..65535）才启动只读 `GET /metrics`（Prometheus 文本，指标前缀 `crossserver_`，见 `CrossServerMetrics`） |
 | `metrics.bindAddress` | 否 | `127.0.0.1` | 指标 HTTP 绑定地址；无鉴权，跨机抓取时改内网地址并限来源 |
 
 未知键一律报错；缺键 / 越界 / 互相矛盾（`fenceLeadMs >= leaseTtlMs`、`renewIntervalMs >= leaseTtlMs`）
-一次报全。`ticket.redis.*` 显式配了一半（只给 host 或只给 port）也报错，不会静默回落。
+一次报全。
 
 ## 5. 玩法怎么接进来
 
@@ -273,14 +271,12 @@ mvn -B -o -pl crossserver test -Dwarzone.db.properties=%TEMP%\warzone-db.propert
 | purpose | 模块 | 说明 |
 |---|---|---|
 | `match` | `com.zyd.game.crossserver.match.MatchModule` | 无状态匹配裁决：按 `ServiceLoader` 装配的 `GamePlugin` 房型读取座位数；队列在 Redis（`matchQueue.redis.*`），凑齐后经通道 C 向每个成员的游戏服推 `match.found`（只在本组 `zoneIds` 内成桌）。队列键按组隔离（`match:g<groupIndex>:<roomType>:<bucket>`）；入队 / 取消 / 领取整桌都是 Redis Lua 原子操作（多 matcher 不重复成桌）；匹配 / 等待 / 冲突指标走 `CrossServerMetrics` |
-| `room` | `com.zyd.game.crossserver.room.RoomModule` | 有状态通用房间承载：按 `GamePlugin` 注册房型与处理器；`room.create`（`matchId` 幂等建房）、`room.enter`（路径 A：`leaseEpoch` 代次校验）、`room.enterByTicket`（A5-L：GETDEL 消费一次性票据进房，拒绝码 `TICKET_REPLAYED/EXPIRED/INVALID/UNAVAILABLE`）、`room.leave` / `room.ready` / `room.nextRound`（均带 `leaseEpoch` 代次校验）、`room.gameCommand`（`gameCmd` 与负载字节不透明，交插件解析） |
+| `room` | `com.zyd.game.crossserver.room.RoomModule` | 有状态通用房间承载：按 `GamePlugin` 注册房型与处理器；`room.create`（`matchId` 幂等建房）、`room.enter`（唯一进房入口：路径 A，`leaseEpoch` 代次校验）、`room.leave` / `room.ready` / `room.nextRound`（均带 `leaseEpoch` 代次校验）、`room.gameCommand`（`gameCmd` 与负载字节不透明，交插件解析） |
 
 游戏服侧：`mainserver` 的 `MatchFlowService` 收 `match.found` → 幂等 `room.create` → 推 `2_103`；`2_5/2_6` 回 `2_104`；
 本地没有房时进房 / 离开 / 准备 / 再来一局 / 游戏命令经网关转 `room` 语义操作（`room.enter` / `room.leave` /
 `room.ready` / `room.nextRound` / `room.gameCommand`，请求均携带当前路由 `leaseEpoch`）。
 通道 C 通知带 `crossserver.userId`（对端按它找会话）。
-配置了 `ticket.redis.*`（游戏服侧 `-Dticket.redis.host/port/db` 指向同一库）时，建房成功后给在线成员签一张
-一次性票据并把 nonce 记进 `MatchFlowService.Binding`（暂不下发 `2_103`；路径 A 不消费票据）。
 
 ## 10. 指标、压测与混沌（A6）
 
@@ -289,7 +285,7 @@ mvn -B -o -pl crossserver test -Dwarzone.db.properties=%TEMP%\warzone-db.propert
   `crossserver_match_table_total`、`crossserver_match_claim_conflict_total`、`crossserver_room_active`、
   `crossserver_room_total{roomType}`（即 `room.created`，Micrometer 会去掉 `created` 后缀）、
   `crossserver_room_dismissed_total{roomType,reason}`、`crossserver_game_duration_seconds_*`、
-  `crossserver_ticket_consumed_total{result}`、`crossserver_lease_fenced_total{purpose}`、
+  `crossserver_lease_fenced_total{purpose}`、
   `crossserver_unit_loaded_total{purpose}`、`crossserver_settlement_forward_total{result}` 等。
 - **压测**：`CrossMatchLoadTest`（1000 人并发匹配：单 matcher 串行模型 + 双 matcher 共享队列争抢）。
   需要真 Redis，不随默认全量执行（显式运行缺参数立即失败，不跳过）：

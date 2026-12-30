@@ -74,9 +74,9 @@ class CanaryRouterTest {
     @Test
     void zoneVisibilityFollowsCanaryTag() {
         CanaryRouter router = new CanaryRouter(canary(true, Map.of(), Map.of()));
-        LoginProperties.Zone open = new LoginProperties.Zone(1, 1, "s1", "h:1", true, null);
-        LoginProperties.Zone onlyA = new LoginProperties.Zone(2, 2, "s2", "h:2", true, null, "canary:canary-a");
-        LoginProperties.Zone multi = new LoginProperties.Zone(3, 3, "s3", "h:3", true, null,
+        LoginProperties.Zone open = new LoginProperties.Zone(1, 1, "s1", "h:1", true, "h:1");
+        LoginProperties.Zone onlyA = new LoginProperties.Zone(2, 2, "s2", "h:2", true, "h:2", "canary:canary-a");
+        LoginProperties.Zone multi = new LoginProperties.Zone(3, 3, "s3", "h:3", true, "h:3",
                 "pvp,canary:canary-a;canary:canary-b");
 
         assertTrue(router.visible(open, "canary-a"), "无标签区服对所有组可见");
@@ -100,8 +100,8 @@ class CanaryRouterTest {
     void sameAccountSeesDifferentZonesPerGroup() {
         // 同一账号、同一区服目录：默认组看到默认区，灰度组看到灰度区（经 /zones 的可见性过滤）。
         CanaryRouter router = new CanaryRouter(canary(true, Map.of("canary-a", 100), Map.of()));
-        LoginProperties.Zone common = new LoginProperties.Zone(1, 1, "s1", "10.0.0.1:7001", true, null);
-        LoginProperties.Zone canaryZone = new LoginProperties.Zone(2, 2, "s2", "10.0.0.2:7002", true, null,
+        LoginProperties.Zone common = new LoginProperties.Zone(1, 1, "s1", "10.0.0.1:7001", true, "10.0.0.1:7001");
+        LoginProperties.Zone canaryZone = new LoginProperties.Zone(2, 2, "s2", "10.0.0.2:7002", true, "10.0.0.2:7002",
                 "canary:canary-a");
         List<LoginProperties.Zone> all = List.of(common, canaryZone);
 

@@ -1,7 +1,7 @@
 # S3 施工设计：协议演进门禁（字段号与 cmd 冻结）
 
 > 日期：2026-12-25。
-> 状态：**施工设计，已评审确认（2026-12-27）；待实施（P1，低成本建议早做）**。
+> 状态：**✅ 已完成并验收（2026-12-30）**；证据 `archive/reports/s3-protocol-gate-2026-12-30.md`（含 L2 5223/0/0/2、§4.1 静态守卫与故障注入）。原状态：施工设计，已评审确认（2026-12-27）、待实施；实施记录见 §8。
 > 评审记录（2026-12-27）：已评审确认，按推荐口径实施。确认项：新增字段号基线 `proto/baseline/field-numbers.txt` + `ProtoValidator.validateBaseline`（删字段/改号/改类型/复用已发布号即拒绝）+ cmd 号段表登记校验 + CI `--check` 门禁 + PR 三步兼容证明；命令行与网页 `/api/check` 共用校验；基线仅在阶段三经审批刷新；不改线格式与现有字段号/cmd。
 > 总纲：`docs/plans/todo/canary-release-master-plan-2026-12-24.md` §5。
 > 范围表：`docs/plans/todo/canary-release-scope-and-upgrade-plan-2026-12-24.md` B2/C2、§3.3。
@@ -89,3 +89,11 @@
 - 只追加新字段/新 cmd 且同步更新号段表可通过；
 - CI/本地门禁命令与现有契约测试共同执行，全绿；
 - `proto/README.md` 增补 PR 兼容证明检查单与阶段一/二/三流程，口径与范围表 §3.3 一致。
+
+## 8. 实施记录（2026-12-30，已完成）
+
+- 基线：`proto/baseline/field-numbers.txt`（354 字段，格式 `文件路径 | message | 字段名 | 字段号 | 类型`），由 `node scripts/gen-proto-baseline.mjs`（`ProtoGenMain --emit-baseline`）生成/刷新。
+- 校验：`ProtoValidator.validateBaseline`（删字段/改名或复用/改类型/改 repeated 即拒，只追加通过）+ `validateCmdRegistry`（cmd 首段须在 `proto/README.md` 号段表登记且「已用」）；`ProtoGenPipeline` 全模式执行，命令行 `--check` 与网页 `/api/check` 同一入口。
+- 门禁命令：`node scripts/check-proto-gate.mjs`；`docs/current/verification.md` 协议门禁行已更新。
+- 同批清理（守门文档 §3 步骤 1）：`enterByTicket` / 房间票据链路与 `MatchResultNotify.linkMode`（`room.proto` 字段 3 永不复用、`MatchFoundCodec` v2）已删除；`RiskSnapshot` 只保留 `entity=` 文本（v1 `level=` 编解码与双写已删）。
+- 证据：`archive/reports/s3-protocol-gate-2026-12-30.md`。

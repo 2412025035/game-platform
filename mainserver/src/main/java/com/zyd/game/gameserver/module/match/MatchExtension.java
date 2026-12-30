@@ -8,7 +8,6 @@ import com.zyd.game.gameserver.crossserver.CrossServerRouterRuntime;
 import com.zyd.game.gameserver.module.room.RoomRuntime;
 import com.zyd.game.gameserver.user.UserService;
 import com.zyd.game.gameserver.warzone.EngineLogSink;
-import com.zyd.game.rpc.ticket.RoomTicketRedis;
 
 import java.util.List;
 
@@ -50,15 +49,12 @@ public final class MatchExtension extends Extension {
         if (RoomRuntime.manager().isEmpty()) {
             throw new IllegalStateException("<MatchExtension> 必须在 RoomExtension 之后 init");
         }
-        // 房间票据（A5-L）：按系统属性 ticket.redis.host/port/db 装配（启动参数 -D 提供）；
-        // 未配置时 ticketStore 为 null，不签票，路径 A（leaseEpoch 进房）照常。
+        // 进房走路径 A（2_1 带 leaseEpoch）：不再签发一次性票据，也不装配票据 Redis。
         matchFlow = new MatchFlowService(
                 () -> MatchFlowService.adapt(CrossServerRouterRuntime.current().orElse(null)),
                 userId -> UserService.instance.getOnlineUserByUserId(userId),
                 (cmd, message, target) -> serverContext.sendCmdPbResponse(cmd, message, List.of(target)),
-                new EngineLogSink(),
-                RoomTicketRedis.openIfConfigured(),
-                MatchFlowService.DEFAULT_TICKET_TTL_SECONDS);
+                new EngineLogSink());
         MatchFlowRuntime.install(matchFlow);
         PeerMatchOperation.register(() -> MatchFlowRuntime.current().orElse(null));
         listeners = new MatchCommandListeners(serverContext);

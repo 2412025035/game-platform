@@ -114,16 +114,18 @@ public class RiskLoginGateTest {
 
     @Test
     public void l6SnapshotLevelBlocksLogin() {
-        RiskRuntime.apply(new com.zyd.game.risk.RiskSnapshot(Map.of(7L, RiskLevel.L6_BAN),
-                java.util.Set.of(), com.zyd.game.risk.RiskWhitelist.EMPTY));
+        RiskRuntime.apply(new com.zyd.game.risk.RiskSnapshot(java.util.Set.of(),
+                com.zyd.game.risk.RiskWhitelist.EMPTY,
+                Map.of(new com.zyd.game.risk.EntityKey("u", "7"), RiskLevel.L6_BAN)));
         assertTrue(RiskLoginGate.denied((RedisNode) null, 7L, null));
         assertFalse(RiskLoginGate.denied((RedisNode) null, 8L, null));
     }
 
     @Test
     public void l4SnapshotLevelDoesNotBlockLogin() {
-        RiskRuntime.apply(new com.zyd.game.risk.RiskSnapshot(Map.of(7L, RiskLevel.L4_CHALLENGE),
-                java.util.Set.of(), com.zyd.game.risk.RiskWhitelist.EMPTY));
+        RiskRuntime.apply(new com.zyd.game.risk.RiskSnapshot(java.util.Set.of(),
+                com.zyd.game.risk.RiskWhitelist.EMPTY,
+                Map.of(new com.zyd.game.risk.EntityKey("u", "7"), RiskLevel.L4_CHALLENGE)));
         assertFalse("L4 是挑战，不是拒绝", RiskLoginGate.denied((RedisNode) null, 7L, null));
     }
 

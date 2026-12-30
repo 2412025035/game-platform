@@ -18,6 +18,7 @@ import com.zyd.game.misc.warzone.lease.PlacementControlService;
 import com.zyd.game.misc.warzone.lease.PlacementLeaseException;
 import com.zyd.game.misc.warzone.lease.UnitLease;
 import com.zyd.game.misc.warzone.lease.UnitLeaseState;
+import com.zyd.game.misc.warzone.lease.UnitRouteSpec;
 
 /**
  * <b>合服单元手工切主（M1 控制面 CLI / 紧急回退入口）</b>：把 {@code game_unit_lease} 从
@@ -105,8 +106,12 @@ public final class PlacementSwitchover {
             Class.forName(driver);
         }
         Jdbc jdbc = new Jdbc(new DriverManagerDataSource(url, user, password));
-        PlacementControlService service = new PlacementControlService(new JdbcPlacementLeaseStore(jdbc,
-                System::currentTimeMillis, new FilePlacementAuditLog(options.auditFile), "cli"));
+        PlacementControlService service = new PlacementControlService(new JdbcPlacementLeaseStore(
+                new com.zyd.game.jdbc.JdbcTransactionRunner(jdbc),
+                System::currentTimeMillis, new FilePlacementAuditLog(options.auditFile), "cli",
+                JdbcPlacementLeaseStore.DEFAULT_ROUTE_TTL_MS));
+        UnitRouteSpec routeSpec = new UnitRouteSpec(options.releaseGroup, options.minClientAsset,
+                options.minClientVersion);
 
         UnitLease current;
         try {
@@ -135,7 +140,7 @@ public final class PlacementSwitchover {
                         + options.targetNodeId + " epoch=" + (expectedEpoch + 1));
                 return;
             }
-            service.rollback(options.unitId, options.targetNodeId, expectedEpoch,
+            service.rollback(options.unitId, options.targetNodeId, expectedEpoch, routeSpec,
                     options.reason, options.operator);
             System.out.println("SWITCHOVER_ROLLED_BACK unit=" + options.unitId + " owner="
                     + options.targetNodeId + " epoch=" + (expectedEpoch + 1));
@@ -148,7 +153,7 @@ public final class PlacementSwitchover {
                         + options.targetNodeId + " epoch=" + (expectedEpoch + 1));
                 return;
             }
-            service.forceHandoff(options.unitId, options.targetNodeId, expectedEpoch,
+            service.forceHandoff(options.unitId, options.targetNodeId, expectedEpoch, routeSpec,
                     options.reason, options.operator, true);
             System.out.println("SWITCHOVER_FORCED owner=" + options.targetNodeId
                     + " epoch=" + (expectedEpoch + 1) + "（跳过了 FLUSHED；未刷数据可能丢失）");
@@ -197,7 +202,7 @@ public final class PlacementSwitchover {
         }
 
         try {
-            service.completeHandoff(options.unitId, options.targetNodeId, expectedEpoch,
+            service.completeHandoff(options.unitId, options.targetNodeId, expectedEpoch, routeSpec,
                     options.reason, options.operator);
         } catch (PlacementLeaseException e) {
             Optional<UnitLease> latest = Optional.empty();
@@ -245,18 +250,23 @@ public final class PlacementSwitchover {
     private static void printUsage() {
         System.err.println("用法：PlacementSwitchover [--credentials=<properties>] --unit=<id> --target=<nodeId>"
                 + " --reason=<原因>");
+        System.err.println("                        --release-group=<组> --min-client-asset=<build>"
+                + " [--min-client-version=<semver>]");
         System.err.println("                        [--epoch=<expected>] [--timeout-ms=60000] [--poll-ms=1000]");
         System.err.println("                        [--operator=<name>] [--audit-file=<jsonl>]");
         System.err.println("                        [--dry-run] [--force] [--rollback]");
-        System.err.println("  --unit        合服单元 id（game_unit_lease.ZoneUnitId）");
-        System.err.println("  --target      目标节点 id（nodeconfig.NodeId）");
-        System.err.println("  --reason      操作原因（写审计；非 dry-run 必填）");
-        System.err.println("  --operator    操作者（默认当前系统用户；写审计）");
-        System.err.println("  --audit-file  审计流水文件（默认 placement-audit.jsonl）");
-        System.err.println("  --epoch       期望代次；不写则读当前行");
-        System.err.println("  --force       紧急回退：跳过 DRAINING/FLUSHED 等待，直接推进 epoch 与 owner");
-        System.err.println("  --rollback    FLUSHED 状态下把 owner 指回 --target（epoch+1）");
-        System.err.println("  --dry-run     只打印计划，不写库");
+        System.err.println("  --unit              合服单元 id（game_unit_lease.ZoneUnitId）");
+        System.err.println("  --target            目标节点 id（nodeconfig.NodeId；其 PeerHostPort 写入路由）");
+        System.err.println("  --release-group     目标进程组（发布组）名（必填）");
+        System.err.println("  --min-client-asset  最低客户端外壳 build（必填，按 buildId 字典序比较）");
+        System.err.println("  --min-client-version 最低客户端版本（空 = 不限制版本）");
+        System.err.println("  --reason            操作原因（写审计；非 dry-run 必填）");
+        System.err.println("  --operator          操作者（默认当前系统用户；写审计）");
+        System.err.println("  --audit-file        审计流水文件（默认 placement-audit.jsonl）");
+        System.err.println("  --epoch             期望代次；不写则读当前行");
+        System.err.println("  --force             紧急回退：跳过 DRAINING/FLUSHED 等待，直接推进 epoch 与 owner");
+        System.err.println("  --rollback          FLUSHED 状态下把 owner 指回 --target（epoch+1）");
+        System.err.println("  --dry-run           只打印计划，不写库");
     }
 
     /** 参数（包内可见：用例只测解析，不连库）。 */
@@ -288,9 +298,16 @@ public final class PlacementSwitchover {
 
         final Path auditFile;
 
+        final String releaseGroup;
+
+        final String minClientAsset;
+
+        final String minClientVersion;
+
         private Options(int unitId, int targetNodeId, long epoch, long timeoutMs, long pollMs,
                         boolean force, boolean rollback, boolean dryRun, boolean help, Path credentials,
-                        String reason, String operator, Path auditFile) {
+                        String reason, String operator, Path auditFile, String releaseGroup,
+                        String minClientAsset, String minClientVersion) {
             this.unitId = unitId;
             this.targetNodeId = targetNodeId;
             this.epoch = epoch;
@@ -304,6 +321,9 @@ public final class PlacementSwitchover {
             this.reason = reason;
             this.operator = operator;
             this.auditFile = auditFile;
+            this.releaseGroup = releaseGroup;
+            this.minClientAsset = minClientAsset;
+            this.minClientVersion = minClientVersion;
         }
 
         static Options parse(String[] args) {
@@ -320,6 +340,9 @@ public final class PlacementSwitchover {
             String reason = "";
             String operator = System.getProperty("user.name", "unknown");
             Path auditFile = Paths.get("placement-audit.jsonl");
+            String releaseGroup = "";
+            String minClientAsset = "";
+            String minClientVersion = "";
             for (String arg : args) {
                 if ("--help".equals(arg) || "-h".equals(arg)) {
                     help = true;
@@ -350,13 +373,19 @@ public final class PlacementSwitchover {
                     }
                 } else if (arg.startsWith("--audit-file=")) {
                     auditFile = Paths.get(arg.substring("--audit-file=".length()).trim());
+                } else if (arg.startsWith("--release-group=")) {
+                    releaseGroup = arg.substring("--release-group=".length()).trim();
+                } else if (arg.startsWith("--min-client-asset=")) {
+                    minClientAsset = arg.substring("--min-client-asset=".length()).trim();
+                } else if (arg.startsWith("--min-client-version=")) {
+                    minClientVersion = arg.substring("--min-client-version=".length()).trim();
                 } else {
                     throw new IllegalArgumentException("未知参数：" + arg);
                 }
             }
             if (help) {
                 return new Options(-1, -1, -1, timeout, poll, force, rollback, dryRun, true, credentials,
-                        reason, operator, auditFile);
+                        reason, operator, auditFile, releaseGroup, minClientAsset, minClientVersion);
             }
             if (unit <= 0) {
                 throw new IllegalArgumentException("--unit 必须为正");
@@ -373,11 +402,17 @@ public final class PlacementSwitchover {
             if (!dryRun && reason.isEmpty()) {
                 throw new IllegalArgumentException("--reason 必填（写审计；dry-run 可不填）");
             }
+            if (releaseGroup.isEmpty()) {
+                throw new IllegalArgumentException("--release-group 必填（路由快照的目标进程组）");
+            }
+            if (minClientAsset.isEmpty()) {
+                throw new IllegalArgumentException("--min-client-asset 必填（登录期客户端资源门槛）");
+            }
             if (force && rollback) {
                 throw new IllegalArgumentException("--force 与 --rollback 不能同时使用");
             }
             return new Options(unit, target, epoch, timeout, poll, force, rollback, dryRun, false,
-                    credentials, reason, operator, auditFile);
+                    credentials, reason, operator, auditFile, releaseGroup, minClientAsset, minClientVersion);
         }
 
         private static int parseInt(String arg, String prefix, String what) {

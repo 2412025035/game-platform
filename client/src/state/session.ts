@@ -91,7 +91,7 @@ interface State {
   /** 匹配等待态（2_104 回执）：null = 没在匹配。 */
   matching: { roomType: string; status: string; position: number } | null;
   /** 最近一次匹配结果（2_103）：凑齐一桌后由服务端推来。 */
-  matchResult: { roomId: string; roomType: string; linkMode: string; route: string; userIds: number[] } | null;
+  matchResult: { roomId: string; roomType: string; route: string; userIds: number[] } | null;
 }
 
 const state = reactive<State>({
@@ -326,7 +326,6 @@ async function onIncoming(cmd: string, payload: Uint8Array): Promise<void> {
       state.matchResult = {
         roomId: String(message.roomId ?? ''),
         roomType: String(message.roomType ?? ''),
-        linkMode: String(message.linkMode ?? ''),
         route: String(message.route ?? ''),
         userIds: ((message.userIds as number[] | undefined) ?? []).map(Number),
       };

@@ -220,8 +220,7 @@ final class MatchUnit implements WarZoneUnit {
                 .sorted(Comparator.comparingLong(MatchIntent::userId))
                 .map(intent -> new MatchFoundNotice.Member(intent.userId(), intent.zoneId()))
                 .toList();
-        byte[] payload = FOUND_CODEC.encode(new MatchFoundNotice(matchId, roomType,
-                MatchCalls.LINK_MODE_GATEWAY, members));
+        byte[] payload = FOUND_CODEC.encode(new MatchFoundNotice(matchId, roomType, members));
         for (MatchFoundNotice.Member member : members) {
             try {
                 gateway.notify(member.zoneId(), member.userId(), MatchCalls.MATCH_FOUND_EVENT, payload);

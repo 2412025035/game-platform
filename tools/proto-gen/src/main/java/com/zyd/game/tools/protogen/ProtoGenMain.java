@@ -52,6 +52,7 @@ public final class ProtoGenMain {
     static int run(String[] args) throws IOException, InterruptedException {
         Map<String, String> options = new LinkedHashMap<>();
         boolean check = false;
+        boolean emitBaseline = false;
         List<ProtoProblem> problems = new ArrayList<>();
         for (String arg : args) {
             if ("--help".equals(arg) || "-h".equals(arg)) {
@@ -62,12 +63,20 @@ public final class ProtoGenMain {
                 check = true;
                 continue;
             }
+            if ("--emit-baseline".equals(arg)) {
+                emitBaseline = true;
+                continue;
+            }
             if (!arg.startsWith("--") || !arg.contains("=")) {
-                problems.add(new ProtoProblem("参数", "无法识别的参数（只支持 --key=value 与 --check）: " + arg));
+                problems.add(new ProtoProblem("参数", "无法识别的参数（只支持 --key=value、--check 与 --emit-baseline）: "
+                        + arg));
                 continue;
             }
             int eq = arg.indexOf('=');
             options.put(arg.substring(2, eq), arg.substring(eq + 1));
+        }
+        if (check && emitBaseline) {
+            problems.add(new ProtoProblem("参数", "--check 与 --emit-baseline 不能同时使用"));
         }
         for (String key : options.keySet()) {
             if (!KNOWN_OPTIONS.contains(key)) {
@@ -95,9 +104,10 @@ public final class ProtoGenMain {
             return fail(problems);
         }
 
+        ProtoGenPipeline.Mode mode = check ? ProtoGenPipeline.Mode.CHECK
+                : (emitBaseline ? ProtoGenPipeline.Mode.EMIT_BASELINE : ProtoGenPipeline.Mode.GENERATE);
         ProtoGenPipeline.Result result = ProtoGenPipeline.run(new ProtoGenPipeline.Options(
-                platformRoot, protoRoot, protoc,
-                check ? ProtoGenPipeline.Mode.CHECK : ProtoGenPipeline.Mode.GENERATE));
+                platformRoot, protoRoot, protoc, mode));
         for (String line : result.log) {
             System.out.println("[proto-gen] " + line);
         }
@@ -117,7 +127,8 @@ public final class ProtoGenMain {
         System.out.println("  --platform-root=<目录>  game-platform 根（含 pom.xml 与 proto/）；不传则从工作目录向上探测");
         System.out.println("  --proto-root=<目录>     协议目录；不传则用 <platform-root>/proto");
         System.out.println("  --protoc=<可执行文件>   protoc 路径；不传则依次查环境变量 PROTOC、D:/protoc/bin、PATH");
-        System.out.println("  --check                 只校验：比对磁盘上的 .ds 与 mapping/*.xml 是否与 .proto 一致，不写盘");
+        System.out.println("  --check                 只校验：产物一致 + 字段号基线 + cmd 号段表登记，不写盘");
+        System.out.println("  --emit-baseline         重写 proto/baseline/field-numbers.txt（S3 基线刷新，仅阶段三经审批后使用）");
         System.out.println("  --help                  打印本说明");
         System.out.println();
         System.out.println("可视化界面：用 ProtoGenWebMain（或双击 proto-gen-web.cmd），默认 http://127.0.0.1:8767/");

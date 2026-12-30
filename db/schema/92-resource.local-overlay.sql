@@ -245,3 +245,31 @@ INSERT INTO `commonconfig` (`Name`, `Value`) VALUES
   ('accountIdWhiteList', ''),
   ('ipWhiteList', '')
 ON DUPLICATE KEY UPDATE `Value` = VALUES(`Value`);
+
+-- ---------------------------------------------------------------------
+-- M2 终态动态路由快照：本地开发单元 18 的初始归属与路由（一次性导入初始归属）。
+-- 登录网关启动要求 game_unit_lease + control_plane_unit_route 有行且 RouteVersion > 0，
+-- 不存在静态目录回落；生产由控制面 import-static 写入，本文件只给本地开发取值。
+-- ---------------------------------------------------------------------
+INSERT INTO `game_unit_lease` (`ZoneUnitId`, `OwnerNodeId`, `OwnerEpoch`, `State`, `LeaseExpireAtMs`, `UpdatedAtMs`)
+VALUES (18, 1, 1, 'ACTIVE', 0, 0)
+ON DUPLICATE KEY UPDATE
+  `OwnerNodeId` = VALUES(`OwnerNodeId`),
+  `OwnerEpoch` = VALUES(`OwnerEpoch`),
+  `State` = VALUES(`State`),
+  `LeaseExpireAtMs` = VALUES(`LeaseExpireAtMs`),
+  `UpdatedAtMs` = VALUES(`UpdatedAtMs`);
+
+INSERT INTO `control_plane_unit_route`
+  (`ZoneUnitId`, `ReleaseGroup`, `PeerHostPort`, `MinClientAsset`, `MinClientVersion`, `Held`,
+   `RouteVersion`, `TtlMs`, `UpdatedAtMs`)
+VALUES (18, 'default', '127.0.0.1:61235', 'b-shell-0', '', 0, 1, 180000, 0)
+ON DUPLICATE KEY UPDATE
+  `ReleaseGroup` = VALUES(`ReleaseGroup`),
+  `PeerHostPort` = VALUES(`PeerHostPort`),
+  `MinClientAsset` = VALUES(`MinClientAsset`),
+  `MinClientVersion` = VALUES(`MinClientVersion`),
+  `Held` = VALUES(`Held`),
+  `RouteVersion` = VALUES(`RouteVersion`),
+  `TtlMs` = VALUES(`TtlMs`),
+  `UpdatedAtMs` = VALUES(`UpdatedAtMs`);

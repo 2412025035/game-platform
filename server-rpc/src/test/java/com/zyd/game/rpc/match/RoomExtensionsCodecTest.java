@@ -117,7 +117,7 @@ public class RoomExtensionsCodecTest {
         assertEquals("room", RoomCalls.PURPOSE);
         assertEquals("match", MatchCalls.PURPOSE);
         java.util.Set<String> codecKeys = RoomCalls.codecs().keySet();
-        assertEquals(java.util.Set.of("create", "enter", "enterByTicket", "leave", "ready", "nextRound",
+        assertEquals(java.util.Set.of("create", "enter", "leave", "ready", "nextRound",
                 "gameCommand"), codecKeys);
         assertEquals(com.zyd.game.rpc.peer.contract.PeerContracts.operationOf(RoomContract.class,
                 RoomCalls.METHOD_GAME_COMMAND), RoomCalls.OPERATION_GAME_COMMAND);
@@ -126,11 +126,37 @@ public class RoomExtensionsCodecTest {
     @Test
     public void matchFoundNoticeRoundTrips() {
         MatchFoundCodec codec = new MatchFoundCodec();
-        MatchFoundNotice notice = new MatchFoundNotice("m-1", "doudizhu", MatchCalls.LINK_MODE_GATEWAY,
+        MatchFoundNotice notice = new MatchFoundNotice("m-1", "doudizhu",
                 List.of(new MatchFoundNotice.Member(100L, 11), new MatchFoundNotice.Member(101L, 12),
                         new MatchFoundNotice.Member(102L, 13)));
         byte[] payload = codec.encode(notice);
+        assertEquals(2, MatchFoundCodec.VERSION);
         assertEquals(notice, codec.decode(payload));
+    }
+
+    @Test
+    public void matchFoundCodecRejectsV1PayloadWithLinkModeField() {
+        // v1 线格式在 roomType 与 memberCount 之间多一个链路模式字符串；v2 端必须按版本拒绝，不做双读。
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        java.io.DataOutputStream data = new java.io.DataOutputStream(out);
+        try {
+            data.writeByte(1);
+            writeString(data, "m-1");
+            writeString(data, "doudizhu");
+            writeString(data, "A");
+            data.writeInt(1);
+            data.writeLong(100L);
+            data.writeInt(11);
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException(e);
+        }
+        assertThrows(IllegalArgumentException.class, () -> new MatchFoundCodec().decode(out.toByteArray()));
+    }
+
+    private static void writeString(java.io.DataOutputStream data, String value) throws java.io.IOException {
+        byte[] bytes = value.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        data.writeInt(bytes.length);
+        data.write(bytes);
     }
 
     @Test
@@ -142,37 +168,13 @@ public class RoomExtensionsCodecTest {
         java.io.DataOutputStream data = new java.io.DataOutputStream(out);
         try {
             data.writeByte(MatchFoundCodec.VERSION);
-            data.writeInt(1);
-            data.write('m');
-            data.writeInt(7);
-            data.write("doudizhu".getBytes(java.nio.charset.StandardCharsets.UTF_8));
-            data.writeInt(1);
-            data.write('A');
+            writeString(data, "m");
+            writeString(data, "doudizhu");
             data.writeInt(1_000_000);
         } catch (java.io.IOException e) {
             throw new IllegalStateException(e);
         }
         assertThrows(IllegalArgumentException.class, () -> codec.decode(out.toByteArray()));
-    }
-
-    @Test
-    public void ticketEnterRequestAndReplyRoundTrip() {
-        RoomTicketEnterCodec codec = new RoomTicketEnterCodec();
-        RoomTicketEnterRequest request = new RoomTicketEnterRequest("req-9", "nonce-abcdefgh", 11);
-        assertEquals(request, codec.decodeRequest(codec.encodeRequest(new Object[] {request}))[0]);
-
-        RoomTicketEnterReply ok = new RoomTicketEnterReply(true, 2, "OK", "doudizhu-1", 7L);
-        assertEquals(ok, codec.decodeReply(codec.encodeReply(ok)));
-        RoomTicketEnterReply rejected = RoomTicketEnterReply.rejected("TICKET_REPLAYED");
-        assertEquals(rejected, codec.decodeReply(codec.encodeReply(rejected)));
-
-        byte[] payload = codec.encodeRequest(new Object[] {request});
-        byte[] wrongVersion = payload.clone();
-        wrongVersion[0] = 2;
-        assertThrows(IllegalArgumentException.class, () -> codec.decodeRequest(wrongVersion));
-        byte[] withTrailing = Arrays.copyOf(payload, payload.length + 1);
-        assertThrows(IllegalArgumentException.class, () -> codec.decodeRequest(withTrailing));
-        assertThrows(IllegalArgumentException.class, () -> codec.decodeReply(new byte[0]));
     }
 
     @Test

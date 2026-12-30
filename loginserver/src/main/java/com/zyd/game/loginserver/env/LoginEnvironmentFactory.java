@@ -154,7 +154,7 @@ public final class LoginEnvironmentFactory {
         try {
             SessionTokens tokens = new SessionTokens();
             DataSource dataSource = dataSourceIfResourceMode(envId, properties);
-            ZoneDirectory zoneDirectory = buildZoneDirectory(properties, dataSource);
+            ZoneDirectory zoneDirectory = buildZoneDirectory(envId, properties, dataSource);
             PackageBuild packageBuild = buildPackageVisibility(envId, properties, dataSource);
             configScheduler = packageBuild.scheduler();
             PackageVisibility packageVisibility = packageBuild.visibility();
@@ -229,16 +229,49 @@ public final class LoginEnvironmentFactory {
         }
     }
 
-    private ZoneDirectory buildZoneDirectory(LoginProperties properties, DataSource dataSource) {
+    private ZoneDirectory buildZoneDirectory(int envId, LoginProperties properties, DataSource dataSource) {
         if (dataSource == null) {
-            return new ConfiguredZoneDirectory(properties.zones());
+            ConfiguredZoneDirectory directory = new ConfiguredZoneDirectory(properties.zones());
+            for (LoginProperties.Zone zone : properties.zones()) {
+                if (zone.peer() == null || zone.peer().isBlank()) {
+                    throw new IllegalStateException("环境 " + envId + " login.zones 区服 " + zone.zoneId()
+                            + " 必须显式配置 peer（host:port）：不存在默认 peer 回落");
+                }
+            }
+            return directory;
         }
         long refreshMs = properties.resource().refreshMs() <= 0 ? 60_000L : properties.resource().refreshMs();
-        ResourceZoneDirectory directory = ResourceZoneDirectory.of(new ResourceZoneLoader(dataSource),
-                clock, refreshMs);
-        // 启动期证明资源库可读且目录非空。
-        directory.all();
+        ResourceZoneLoader loader = new ResourceZoneLoader(dataSource,
+                new com.zyd.game.loginserver.zone.JdbcControlPlaneRouteStore(dataSource));
+        ResourceZoneDirectory directory = ResourceZoneDirectory.of(loader, clock, refreshMs);
+        assertDynamicRouteReady(envId, directory, refreshMs);
         return directory;
+    }
+
+    /**
+     * 启动期动态模式就绪断言（M2 终态）：控制面路由快照表必须存在、快照非空且
+     * {@code routeVersion > 0}、快照 TTL 至少是刷新间隔的 3 倍、每个区服都有目标单元路由。
+     * 任一不满足进程启动失败——不存在静态目录回落。
+     */
+    private static void assertDynamicRouteReady(int envId, ResourceZoneDirectory directory, long refreshMs) {
+        com.zyd.game.loginserver.zone.LoadedZones snapshot = directory.currentSnapshot();
+        if (snapshot.routeVersion() <= 0) {
+            throw new IllegalStateException("环境 " + envId + " 控制面路由快照未就绪：routeVersion="
+                    + snapshot.routeVersion());
+        }
+        if (snapshot.ttlMs() < refreshMs * 3L) {
+            throw new IllegalStateException("环境 " + envId + " 控制面路由快照 TtlMs=" + snapshot.ttlMs()
+                    + " 必须至少为目录刷新间隔 refreshMs=" + refreshMs + " 的 3 倍");
+        }
+        for (LoginProperties.Zone zone : snapshot.zones()) {
+            com.zyd.game.loginserver.zone.ZoneRoute route = snapshot.route(zone.zoneId())
+                    .orElseThrow(() -> new IllegalStateException("环境 " + envId + " 区服 " + zone.zoneId()
+                            + " 缺少控制面路由行（动态路由快照不完整）"));
+            if (route.zoneUnitId() <= 0) {
+                throw new IllegalStateException("环境 " + envId + " 区服 " + zone.zoneId()
+                        + " 的控制面路由没有目标单元");
+            }
+        }
     }
 
     private PackageBuild buildPackageVisibility(int envId, LoginProperties properties, DataSource dataSource) {

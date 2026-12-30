@@ -154,36 +154,16 @@ public class CrossServerHostConfigTest {
     }
 
     @Test
-    public void ticketRedisFallsBackToMatchQueueRedisWhenUnset() {
-        Properties properties = valid();
-        properties.setProperty("matchQueue.redis.host", "10.0.0.21");
-        properties.setProperty("matchQueue.redis.port", "6380");
-        properties.setProperty("matchQueue.redis.db", "2");
-        CrossServerHostConfig config = CrossServerHostConfig.parse(properties, Path.of("test.properties"));
-        assertEquals("10.0.0.21", config.ticketRedis().host());
-        assertEquals(6380, config.ticketRedis().port());
-        assertEquals(2, config.ticketRedis().db());
-    }
-
-    @Test
-    public void ticketRedisCanBeConfiguredSeparatelyAndPartialConfigIsRejected() {
+    public void ticketRedisKeysAreRejectedAsUnknownAfterTicketPathRemoval() {
         Properties properties = valid();
         properties.setProperty("matchQueue.redis.host", "10.0.0.21");
         properties.setProperty("matchQueue.redis.port", "6379");
         properties.setProperty("ticket.redis.host", "10.0.0.22");
-        properties.setProperty("ticket.redis.port", "6381");
-        properties.setProperty("ticket.redis.db", "3");
-        CrossServerHostConfig config = CrossServerHostConfig.parse(properties, Path.of("test.properties"));
-        assertEquals("10.0.0.22", config.ticketRedis().host());
-        assertEquals(6381, config.ticketRedis().port());
-        assertEquals("独立配置优先于匹配队列回落", 3, config.ticketRedis().db());
-
-        properties.remove("ticket.redis.port");
         try {
             CrossServerHostConfig.parse(properties, Path.of("test.properties"));
-            fail("显式配了 ticket.redis.host 却不配 port 必须报错，不能静默回落");
+            fail("票据链路已删除，ticket.redis.* 不得再被静默接受");
         } catch (IllegalArgumentException expected) {
-            assertTrue(expected.getMessage().contains("ticket.redis.port"));
+            assertTrue(expected.getMessage().contains("ticket.redis.host"));
         }
     }
 

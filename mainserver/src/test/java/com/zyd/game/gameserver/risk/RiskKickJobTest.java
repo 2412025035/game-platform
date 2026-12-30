@@ -95,15 +95,15 @@ public class RiskKickJobTest {
 
     @Test
     public void l6SnapshotLevelIsKicked() {
-        RiskRuntime.apply(new RiskSnapshot(Map.of(7L, RiskLevel.L6_BAN), java.util.Set.of(),
-                RiskWhitelist.EMPTY));
+        RiskRuntime.apply(new RiskSnapshot(java.util.Set.of(), RiskWhitelist.EMPTY,
+                Map.of(new com.zyd.game.risk.EntityKey("u", "7"), RiskLevel.L6_BAN)));
         assertEquals("l6:L6_BAN", job.reasonToKick(redis, 7L, 1_000L));
     }
 
     @Test
     public void l5SnapshotLevelIsNotKicked() {
-        RiskRuntime.apply(new RiskSnapshot(Map.of(7L, RiskLevel.L5_REVIEW), java.util.Set.of(),
-                RiskWhitelist.EMPTY));
+        RiskRuntime.apply(new RiskSnapshot(java.util.Set.of(), RiskWhitelist.EMPTY,
+                Map.of(new com.zyd.game.risk.EntityKey("u", "7"), RiskLevel.L5_REVIEW)));
         assertNull("L5 送审不等于封禁", job.reasonToKick(redis, 7L, 1_000L));
     }
 

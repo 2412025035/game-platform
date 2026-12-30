@@ -51,7 +51,7 @@ class LoginEnvironmentRoutingTest {
     private static LoginProperties.Environment envTwo() {
         return new LoginProperties.Environment(2, null,
                 new LoginProperties.Redis("session", "127.0.0.1", 6379, 1, 8, 4, 1000, 1000, 1000),
-                java.util.List.of(new LoginProperties.Zone(2, 22, "s2", "10.0.0.2:7002", true, null)),
+                java.util.List.of(new LoginProperties.Zone(2, 22, "s2", "10.0.0.2:7002", true, "10.0.0.2:7002")),
                 null, null, null, null, null, null, null, null, null, null);
     }
 
@@ -59,7 +59,7 @@ class LoginEnvironmentRoutingTest {
         return new LoginProperties(
                 new LoginProperties.Session(3600),
                 new LoginProperties.Redis("session", "127.0.0.1", 6379, 0, 8, 4, 1000, 1000, 1000),
-                java.util.List.of(new LoginProperties.Zone(1, 11, "s1", "10.0.0.1:7001", true, null)),
+                java.util.List.of(new LoginProperties.Zone(1, 11, "s1", "10.0.0.1:7001", true, "10.0.0.1:7001")),
                 new LoginProperties.Account("127.0.0.1:" + rpcPort, "", 2000),
                 new LoginProperties.Resource("", "", "", "", 60_000L),
                 LoginProperties.RateLimit.disabled(),

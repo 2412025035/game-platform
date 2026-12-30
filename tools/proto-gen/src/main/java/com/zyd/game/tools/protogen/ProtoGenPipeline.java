@@ -20,12 +20,17 @@ import java.util.stream.Stream;
  * 使用者会先信网页，然后把有问题的产物提交上去。所以两者只共用这一份实现，
  * 入口层只负责「参数从哪来、结果打印到哪」。
  *
- * <h2>三种模式</h2>
+ * <h2>四种模式</h2>
  * <ul>
  *   <li>{@link Mode#INSPECT}：只解析与校验（不读盘比对、不写盘），供网页加载时展示协议清单；</li>
  *   <li>{@link Mode#CHECK}：解析、校验，再比对磁盘上的产物是否与期望一致；</li>
  *   <li>{@link Mode#GENERATE}：解析、校验后写盘。</li>
+ *   <li>{@link Mode#EMIT_BASELINE}：解析、校验后重写字段号基线（S3 门禁的唯一刷新入口，需阶段三审批）。</li>
  * </ul>
+ *
+ * <p>所有模式都执行同一套校验：标签成对、cmd 重号、{@link ProtoValidator#validateBaseline 字段号基线}
+ * 与 {@link ProtoValidator#validateCmdRegistry cmd 号段表登记}（刷新基线的 {@link Mode#EMIT_BASELINE} 除外）。
+ * 网页的 {@code /api/check} 与命令行 {@code --check} 因此给出同一结论。
  *
  * <p>
  * 并发：本类无可变静态状态；一次运行只操作传入的目录。网页入口用锁保证同时只有一次运行
@@ -40,7 +45,18 @@ final class ProtoGenPipeline {
     enum Mode {
         INSPECT,
         CHECK,
-        GENERATE
+        GENERATE,
+        EMIT_BASELINE
+    }
+
+    /** 字段号基线在协议目录下的固定位置（S3 门禁）。 */
+    static Path baselinePath(Path protoRoot) {
+        return protoRoot.resolve("baseline").resolve("field-numbers.txt");
+    }
+
+    /** cmd 号段表所在文件。 */
+    static Path cmdRegistryFile(Path protoRoot) {
+        return protoRoot.resolve("README.md");
     }
 
     /** 一次运行的输入。 */
@@ -118,6 +134,10 @@ final class ProtoGenPipeline {
         }
 
         ProtoValidator.validate(specs, problems);
+        if (options.mode != Mode.EMIT_BASELINE) {
+            ProtoValidator.validateBaseline(specs, options.protoRoot, baselinePath(options.protoRoot), problems);
+        }
+        ProtoValidator.validateCmdRegistry(specs, cmdRegistryFile(options.protoRoot), problems);
         if (!problems.isEmpty()) {
             return fail(problems, log, specs);
         }
@@ -129,10 +149,23 @@ final class ProtoGenPipeline {
                 return new Result(0, log, specs);
             case CHECK:
                 return checkAll(specs, raws, options.platformRoot, log);
+            case EMIT_BASELINE:
+                return emitBaseline(specs, options.protoRoot, log);
             case GENERATE:
             default:
                 return writeAll(specs, raws, options.platformRoot, log);
         }
+    }
+
+    /** 重写字段号基线（S3 门禁的刷新入口；刷新只在阶段三经审批后执行）。 */
+    private static Result emitBaseline(List<ProtoSpec> specs, Path protoRoot, List<String> log) throws IOException {
+        Path file = baselinePath(protoRoot);
+        if (file.getParent() != null) {
+            Files.createDirectories(file.getParent());
+        }
+        Files.writeString(file, ProtoValidator.renderBaseline(specs, protoRoot), java.nio.charset.StandardCharsets.UTF_8);
+        log.add("写出字段号基线 " + file + "（" + specs.size() + " 份协议；刷新基线需阶段三审批，勿随手执行）");
+        return new Result(0, log, specs);
     }
 
     private static Result checkAll(List<ProtoSpec> specs, List<FileDescriptorSet> raws, Path platformRoot,

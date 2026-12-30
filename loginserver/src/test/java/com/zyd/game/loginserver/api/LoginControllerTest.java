@@ -28,6 +28,7 @@ import java.time.ZoneOffset;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -43,8 +44,8 @@ class LoginControllerTest {
     private final LoginProperties properties = new LoginProperties(
             new LoginProperties.Session(3600),
             new LoginProperties.Redis("session", "127.0.0.1", 6379, 0, 8, 4, 1000, 1000, 1000),
-            List.of(new LoginProperties.Zone(1, 11, "s1", "10.0.0.1:7001", true, null),
-                    new LoginProperties.Zone(2, 22, "s2", "10.0.0.2:7002", false, null)),
+            List.of(new LoginProperties.Zone(1, 11, "s1", "10.0.0.1:7001", true, "10.0.0.1:7001"),
+                    new LoginProperties.Zone(2, 22, "s2", "10.0.0.2:7002", false, "10.0.0.2:7002")),
             new LoginProperties.Account("", "", 1000), new LoginProperties.Resource("", "", "", "", 60_000L),
             LoginProperties.RateLimit.disabled(), LoginProperties.Channel.none(), LoginProperties.IpRisk.disabled(),
             LoginProperties.Challenge.disabled(), LoginProperties.Trust.disabled(), "testgame",
@@ -512,8 +513,8 @@ class LoginControllerTest {
         String ticket = loginTicket();
         LoginProperties.Canary canary = new LoginProperties.Canary(true, java.util.Map.of("canary-a", 100),
                 java.util.Map.of(), "canary:", java.util.Map.of());
-        LoginProperties.Zone common = new LoginProperties.Zone(1, 11, "s1", "10.0.0.1:7001", true, null);
-        LoginProperties.Zone canaryOnly = new LoginProperties.Zone(2, 22, "s2", "10.0.0.2:7002", true, null,
+        LoginProperties.Zone common = new LoginProperties.Zone(1, 11, "s1", "10.0.0.1:7001", true, "10.0.0.1:7001");
+        LoginProperties.Zone canaryOnly = new LoginProperties.Zone(2, 22, "s2", "10.0.0.2:7002", true, "10.0.0.2:7002",
                 "canary:canary-a");
         LoginProperties configured = new LoginProperties(properties.session(), properties.redis(),
                 List.of(common, canaryOnly), properties.account(), properties.resource(), properties.rateLimit(),
@@ -553,8 +554,8 @@ class LoginControllerTest {
         String ticket = loginTicket();
         LoginProperties.Canary canary = new LoginProperties.Canary(true, java.util.Map.of("canary-a", 100),
                 java.util.Map.of(), "canary:", java.util.Map.of());
-        LoginProperties.Zone common = new LoginProperties.Zone(1, 11, "s1", "10.0.0.1:7001", true, null);
-        LoginProperties.Zone hiddenForA = new LoginProperties.Zone(2, 22, "s2", "10.0.0.2:7002", true, null,
+        LoginProperties.Zone common = new LoginProperties.Zone(1, 11, "s1", "10.0.0.1:7001", true, "10.0.0.1:7001");
+        LoginProperties.Zone hiddenForA = new LoginProperties.Zone(2, 22, "s2", "10.0.0.2:7002", true, "10.0.0.2:7002",
                 "canary:canary-b");
         LoginProperties configured = new LoginProperties(properties.session(), properties.redis(),
                 List.of(common, hiddenForA), properties.account(), properties.resource(), properties.rateLimit(),
@@ -632,7 +633,12 @@ class LoginControllerTest {
 
                     @Override
                     public java.util.Optional<com.zyd.game.loginserver.zone.ZoneRoute> route(int zoneId) {
-                        return java.util.Optional.of(com.zyd.game.loginserver.zone.ZoneRoute.unavailable(17, 18));
+                        return java.util.Optional.of(com.zyd.game.loginserver.zone.ZoneRoute.unavailable(17, 18, 1L));
+                    }
+
+                    @Override
+                    public long routeVersion() {
+                        return 1L;
                     }
                 };
         mvc(routing, configured, brokenDirectory)
@@ -859,10 +865,10 @@ class LoginControllerTest {
 
     @Test
     void packageRulesFilterZonesAndGuardChoose() throws Exception {
-        LoginProperties.Zone z1 = new LoginProperties.Zone(1, 11, "s1", "10.0.0.1:7001", true, null, "vip");
-        LoginProperties.Zone z2 = new LoginProperties.Zone(2, 22, "s2", "10.0.0.2:7002", true, null, "internal");
-        LoginProperties.Zone z3 = new LoginProperties.Zone(3, 33, "s3", "10.0.0.3:7003", true, null, "vip#gold");
-        LoginProperties.Zone z4 = new LoginProperties.Zone(4, 44, "s4", "10.0.0.4:7004", true, null, "");
+        LoginProperties.Zone z1 = new LoginProperties.Zone(1, 11, "s1", "10.0.0.1:7001", true, "10.0.0.1:7001", "vip");
+        LoginProperties.Zone z2 = new LoginProperties.Zone(2, 22, "s2", "10.0.0.2:7002", true, "10.0.0.2:7002", "internal");
+        LoginProperties.Zone z3 = new LoginProperties.Zone(3, 33, "s3", "10.0.0.3:7003", true, "10.0.0.3:7003", "vip#gold");
+        LoginProperties.Zone z4 = new LoginProperties.Zone(4, 44, "s4", "10.0.0.4:7004", true, "10.0.0.4:7004", "");
         LoginProperties packageProps = new LoginProperties(properties.session(), properties.redis(),
                 List.of(z1, z2, z3, z4), properties.account(), properties.resource(), properties.rateLimit(),
                 properties.channel(), properties.ipRisk(), properties.challenge(), properties.trust(),
@@ -912,8 +918,8 @@ class LoginControllerTest {
 
     @Test
     void missingPackageStateFailsOpen() throws Exception {
-        LoginProperties.Zone z1 = new LoginProperties.Zone(1, 11, "s1", "10.0.0.1:7001", true, null, "vip");
-        LoginProperties.Zone z2 = new LoginProperties.Zone(2, 22, "s2", "10.0.0.2:7002", true, null, "internal");
+        LoginProperties.Zone z1 = new LoginProperties.Zone(1, 11, "s1", "10.0.0.1:7001", true, "10.0.0.1:7001", "vip");
+        LoginProperties.Zone z2 = new LoginProperties.Zone(2, 22, "s2", "10.0.0.2:7002", true, "10.0.0.2:7002", "internal");
         LoginProperties packageProps = new LoginProperties(properties.session(), properties.redis(),
                 List.of(z1, z2), properties.account(), properties.resource(), properties.rateLimit(),
                 properties.channel(), properties.ipRisk(), properties.challenge(), properties.trust(),
@@ -932,6 +938,218 @@ class LoginControllerTest {
                 .andExpect(status().isOk());
     }
 
+    private static final class FixedDirectory implements com.zyd.game.loginserver.zone.ZoneDirectory {
+        private final List<LoginProperties.Zone> zones;
+        private final java.util.Map<Integer, com.zyd.game.loginserver.zone.ZoneRoute> routes;
+        private final long routeVersion;
+
+        FixedDirectory(List<LoginProperties.Zone> zones,
+                       java.util.Map<Integer, com.zyd.game.loginserver.zone.ZoneRoute> routes,
+                       long routeVersion) {
+            this.zones = zones;
+            this.routes = routes;
+            this.routeVersion = routeVersion;
+        }
+
+        @Override
+        public List<LoginProperties.Zone> all() {
+            return zones;
+        }
+
+        @Override
+        public java.util.Optional<LoginProperties.Zone> find(int zoneId) {
+            return zones.stream().filter(zone -> zone.zoneId() == zoneId).findFirst();
+        }
+
+        @Override
+        public java.util.Optional<com.zyd.game.loginserver.zone.ZoneRoute> route(int zoneId) {
+            return java.util.Optional.ofNullable(routes.get(zoneId));
+        }
+
+        @Override
+        public long routeVersion() {
+            return routeVersion;
+        }
+    }
+
+    private LoginProperties withZones(List<LoginProperties.Zone> zones) {
+        return new LoginProperties(properties.session(), properties.redis(), zones, properties.account(),
+                properties.resource(), properties.rateLimit(), properties.channel(), properties.ipRisk(),
+                properties.challenge(), properties.trust(), properties.product(), properties.mobile(),
+                LoginProperties.Canary.disabled(), LoginProperties.PackageState.DEFAULT,
+                LoginProperties.Risk.DEFAULT, List.of());
+    }
+
+    @Test
+    void zonesShowRouteVersionAndUpdateRequiredForOldClient() throws Exception {
+        String ticket = loginTicket();
+        LoginProperties.Zone z1 = new LoginProperties.Zone(1, 11, "s1", "10.0.0.1:7001", true,
+                "10.0.0.1:7101");
+        LoginProperties props = withZones(List.of(z1));
+        java.util.Map<Integer, com.zyd.game.loginserver.zone.ZoneRoute> routes = java.util.Map.of(
+                1, com.zyd.game.loginserver.zone.ZoneRoute.available(1, 11, "10.0.0.1:7101", "r1", 2L,
+                        "b-shell-2026-12-24-abc", "1.2.0", 5L));
+        MockMvc mvc = mvc(accountService, props, new FixedDirectory(props.zones(), routes, 5L));
+
+        mvc.perform(post("/login/1/zones").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"loginTicket\":\"" + ticket + "\",\"packageId\":\"1\","
+                                + "\"clientVersion\":\"1.1.0\","
+                                + "\"clientAssetBuild\":\"b-shell-2026-12-24-abc\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.routeVersion").value(5))
+                .andExpect(jsonPath("$.zones[0].state").value("UPDATE_REQUIRED"))
+                .andExpect(jsonPath("$.zones[0].selectable").value(false))
+                .andExpect(jsonPath("$.zones[0].releaseGroup").value("r1"))
+                .andExpect(jsonPath("$.zones[0].minClientVersion").value("1.2.0"))
+                .andExpect(jsonPath("$.zones[0].minClientAsset").value("b-shell-2026-12-24-abc"));
+
+        mvc.perform(post("/login/1/zones").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"loginTicket\":\"" + ticket + "\",\"packageId\":\"1\","
+                                + "\"clientVersion\":\"1.2.0\","
+                                + "\"clientAssetBuild\":\"b-shell-2026-12-24-abc\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.zones[0].state").value("OPEN"))
+                .andExpect(jsonPath("$.zones[0].selectable").value(true));
+    }
+
+    @Test
+    void chooseRejectsOldClientWith403AndWritesAudit() throws Exception {
+        String ticket = loginTicket();
+        LoginProperties.Zone z1 = new LoginProperties.Zone(1, 11, "s1", "10.0.0.1:7001", true,
+                "10.0.0.1:7101");
+        LoginProperties props = withZones(List.of(z1));
+        java.util.Map<Integer, com.zyd.game.loginserver.zone.ZoneRoute> routes = java.util.Map.of(
+                1, com.zyd.game.loginserver.zone.ZoneRoute.available(1, 11, "10.0.0.1:7101", "r1", 2L,
+                        "b-shell-2026-12-24-abc", "1.2.0", 5L));
+        AccountService mustNotCallOwner = new AccountService() {
+            @Override
+            public AccountResolveReply resolveOrCreateAccount(String p, int c, String t) {
+                throw new AssertionError("版本门槛拒绝前不应调用账号契约");
+            }
+
+            @Override
+            public UserResolveReply resolveOrCreateUser(UserResolveRequest request, String peer) {
+                throw new AssertionError("版本门槛拒绝前不能调用 owner");
+            }
+
+            @Override
+            public com.zyd.game.rpc.account.UserRolesReply listRoles(
+                    com.zyd.game.rpc.account.UserRolesRequest request) {
+                throw new AssertionError("choose 不应调用角色列表");
+            }
+        };
+        MockMvc mvc = mvc(mustNotCallOwner, props, new FixedDirectory(props.zones(), routes, 5L));
+
+        mvc.perform(post("/login/1/choose").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"loginTicket\":\"" + ticket + "\",\"packageId\":\"1\","
+                                + "\"zoneId\":1,\"clientVersion\":\"1.1.0\","
+                                + "\"clientAssetBuild\":\"b-shell-2026-12-24-abc\"}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.reason").value("CLIENT_VERSION_TOO_OLD"));
+        // 缺 clientAssetBuild：非空门槛下同样拒绝（不存在空门槛放行）
+        mvc.perform(post("/login/1/choose").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"loginTicket\":\"" + ticket + "\",\"packageId\":\"1\","
+                                + "\"zoneId\":1,\"clientVersion\":\"1.2.0\"}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.reason").value("CLIENT_VERSION_TOO_OLD"));
+    }
+
+    @Test
+    void chooseAllowsClientSatisfyingVersionAndAssetGate() throws Exception {
+        String ticket = loginTicket();
+        LoginProperties.Zone z1 = new LoginProperties.Zone(1, 11, "s1", "10.0.0.1:7001", true,
+                "10.0.0.1:7101");
+        LoginProperties props = withZones(List.of(z1));
+        java.util.List<String> peers = new java.util.ArrayList<>();
+        AccountService routing = new AccountService() {
+            @Override
+            public AccountResolveReply resolveOrCreateAccount(String p, int c, String t) {
+                return new AccountResolveReply(ACCOUNT_ID, false, false, false);
+            }
+
+            @Override
+            public UserResolveReply resolveOrCreateUser(UserResolveRequest request, String peer) {
+                peers.add(peer);
+                return UserResolveReply.ok(USER_ID, false, 1, 11, "10.0.0.1:7001");
+            }
+
+            @Override
+            public com.zyd.game.rpc.account.UserRolesReply listRoles(
+                    com.zyd.game.rpc.account.UserRolesRequest request) {
+                throw new AssertionError("choose 不应调用角色列表");
+            }
+        };
+        java.util.Map<Integer, com.zyd.game.loginserver.zone.ZoneRoute> routes = java.util.Map.of(
+                1, com.zyd.game.loginserver.zone.ZoneRoute.available(1, 11, "10.0.0.1:7101", "r1", 2L,
+                        "b-shell-2026-12-24-abc", "1.2.0", 5L));
+        MockMvc mvc = mvc(routing, props, new FixedDirectory(props.zones(), routes, 5L));
+
+        mvc.perform(post("/login/1/choose").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"loginTicket\":\"" + ticket + "\",\"packageId\":\"1\","
+                                + "\"zoneId\":1,\"clientVersion\":\"1.2.0\","
+                                + "\"clientAssetBuild\":\"b-shell-2026-12-24-abc\"}"))
+                .andExpect(status().isOk());
+        assertEquals(List.of("10.0.0.1:7101"), peers);
+    }
+
+    @Test
+    void chooseHeldRouteReturnsServiceHeldAndWritesAudit() throws Exception {
+        String ticket = loginTicket();
+        LoginProperties.Zone z1 = new LoginProperties.Zone(1, 11, "s1", "10.0.0.1:7001", true,
+                "10.0.0.1:7101");
+        LoginProperties props = withZones(List.of(z1));
+        AccountService mustNotCallOwner = new AccountService() {
+            @Override
+            public AccountResolveReply resolveOrCreateAccount(String p, int c, String t) {
+                throw new AssertionError("HELD 快速拒绝不应调用账号契约");
+            }
+
+            @Override
+            public UserResolveReply resolveOrCreateUser(UserResolveRequest request, String peer) {
+                throw new AssertionError("HELD 快速拒绝不能调用 owner");
+            }
+
+            @Override
+            public com.zyd.game.rpc.account.UserRolesReply listRoles(
+                    com.zyd.game.rpc.account.UserRolesRequest request) {
+                throw new AssertionError("choose 不应调用角色列表");
+            }
+        };
+        java.util.Map<Integer, com.zyd.game.loginserver.zone.ZoneRoute> routes = java.util.Map.of(
+                1, com.zyd.game.loginserver.zone.ZoneRoute.held(1, 11, "10.0.0.1:7101", "r1", 2L,
+                        "b-shell-2026-12-24-abc", "1.2.0", 5L));
+        MockMvc mvc = mvc(mustNotCallOwner, props, new FixedDirectory(props.zones(), routes, 5L));
+
+        mvc.perform(post("/login/1/choose").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"loginTicket\":\"" + ticket + "\",\"packageId\":\"1\","
+                                + "\"zoneId\":1,\"clientVersion\":\"1.2.0\","
+                                + "\"clientAssetBuild\":\"b-shell-2026-12-24-abc\"}"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.reason").value("SERVICE_HELD"));
+    }
+
+    @Test
+    void zonesShowHeldAndUnavailableStatesNotSelectable() throws Exception {
+        String ticket = loginTicket();
+        LoginProperties.Zone z1 = new LoginProperties.Zone(1, 11, "s1", "10.0.0.1:7001", true,
+                "10.0.0.1:7101");
+        LoginProperties.Zone z2 = new LoginProperties.Zone(2, 22, "s2", "10.0.0.2:7002", true,
+                "10.0.0.2:7102");
+        LoginProperties props = withZones(List.of(z1, z2));
+        java.util.Map<Integer, com.zyd.game.loginserver.zone.ZoneRoute> routes = new java.util.HashMap<>();
+        routes.put(1, com.zyd.game.loginserver.zone.ZoneRoute.held(1, 11, "10.0.0.1:7101", "r1", 2L,
+                "b-shell-2026-12-24-abc", "", 5L));
+        routes.put(2, com.zyd.game.loginserver.zone.ZoneRoute.unavailable(2, 22, 5L));
+        MockMvc mvc = mvc(accountService, props, new FixedDirectory(props.zones(), routes, 5L));
+
+        mvc.perform(post("/login/1/zones").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"loginTicket\":\"" + ticket + "\",\"packageId\":\"1\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.zones[0].state").value("HELD"))
+                .andExpect(jsonPath("$.zones[0].selectable").value(false))
+                .andExpect(jsonPath("$.zones[1].state").value("UNAVAILABLE"))
+                .andExpect(jsonPath("$.zones[1].selectable").value(false));
+    }
     private static final class FlakyRedis extends FakeRedisNode {
         private boolean failReads;
 

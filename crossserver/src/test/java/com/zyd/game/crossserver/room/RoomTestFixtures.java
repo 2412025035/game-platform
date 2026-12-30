@@ -13,7 +13,6 @@ import com.zyd.game.misc.room.runtime.RoomManager;
 import com.zyd.game.misc.room.runtime.SettlementPort;
 import com.zyd.game.rpc.match.RoomCreateReply;
 import com.zyd.game.rpc.match.RoomCreateRequest;
-import com.zyd.game.rpc.ticket.RoomTicketStore;
 
 /** room 测试的单一装配入口：真实 RoomManager + 可注入的测试出口与计时器。 */
 final class RoomTestFixtures {
@@ -23,21 +22,21 @@ final class RoomTestFixtures {
 
     static RoomUnit unit(RoomExecutor executor, LinksFactory links, SettlementPort settlement,
                          TimerScheduler.Factory timers, RandomGenerator random) {
-        return unit(executor, links, settlement, timers, random, 0L, RoomMetrics.NOOP, null, null);
+        return unit(executor, links, settlement, timers, random, 0L, RoomMetrics.NOOP, null);
     }
 
     static RoomUnit unit(RoomExecutor executor, LinksFactory links, SettlementPort settlement,
                          TimerScheduler.Factory timers, RandomGenerator random, long ownerEpoch,
                          RoomMetrics metrics) {
-        return unit(executor, links, settlement, timers, random, ownerEpoch, metrics, null, null);
+        return unit(executor, links, settlement, timers, random, ownerEpoch, metrics, null);
     }
 
     static RoomUnit unit(RoomExecutor executor, LinksFactory links, SettlementPort settlement,
                          TimerScheduler.Factory timers, RandomGenerator random, long ownerEpoch,
-                         RoomMetrics metrics, RoomTicketStore ticketStore, CrossServerMetrics serverMetrics) {
+                         RoomMetrics metrics, CrossServerMetrics serverMetrics) {
         RoomManager manager = new RoomManager(executor, links, settlement, timers,
                 System::currentTimeMillis, random, metrics == null ? RoomMetrics.NOOP : metrics);
-        return new RoomUnit(manager, GamePlugins.load(), ownerEpoch, ticketStore, serverMetrics);
+        return new RoomUnit(manager, GamePlugins.load(), ownerEpoch, serverMetrics);
     }
 
     static String createRoom(RoomUnit unit, long ownerUserId) {

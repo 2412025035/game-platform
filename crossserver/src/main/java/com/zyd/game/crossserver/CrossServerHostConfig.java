@@ -41,10 +41,6 @@ import com.zyd.game.rpc.match.MatchCalls;
  * （{@code match} 模块由 {@code ServiceLoader} 无参构造，读宿主导出的系统属性建队列）。
  * 缺 host / port 时启动期直接报错 —— 静默表现为「所有入队被拒 {@code MATCH_STORE_UNAVAILABLE}」。
  *
- * <p><b>房间票据的 Redis 键（{@code ticket.redis.*}）</b>：可选；缺省回落到 {@code matchQueue.redis.*}
- * （同一个 Redis 实例）。两者皆无时 {@code room} 仍可启动并服务路径 A（只凭 {@code leaseEpoch}），
- * 带票请求明确回 {@code TICKET_UNAVAILABLE}。显式配了但缺 host / port 成对给出时启动期报错。
- *
  * <p><b>指标出口（{@code metrics.port} / {@code metrics.bindAddress}）</b>：可选，端口默认 0 = 关闭
  * （不监听任何端口）；配了才起只读 {@code GET /metrics}，绑定地址默认 {@code 127.0.0.1}（指标无鉴权，
  * 跨机抓取时显式改内网地址并由防火墙限定来源）。
@@ -56,7 +52,7 @@ public record CrossServerHostConfig(String nodeId, CrossNodeRole role, Set<Strin
                                     long deadlineMs, long leaseTtlMs, long renewIntervalMs, long fenceLeadMs,
                                     Map<Integer, GameServerEndpoint> gameServers,
                                     GameServerEndpoint defaultGameServer, MatchQueueRedis matchQueueRedis,
-                                    TicketRedis ticketRedis, int metricsPort, String metricsBindAddress,
+                                    int metricsPort, String metricsBindAddress,
                                     Path source) {
 
     /**
@@ -78,29 +74,6 @@ public record CrossServerHostConfig(String nodeId, CrossNodeRole role, Set<Strin
             }
             if (db < 0) {
                 throw new IllegalArgumentException("matchQueue.redis.db 不能为负：" + db);
-            }
-        }
-    }
-
-    /**
-     * 房间票据 Redis 的建池参数（{@code ticket.redis.host/port/db}）。
-     *
-     * @param host 主机
-     * @param port 端口（1..65535）
-     * @param db   逻辑库编号（≥0，默认 0）
-     */
-    public record TicketRedis(String host, int port, int db) {
-
-        public TicketRedis {
-            Objects.requireNonNull(host, "host");
-            if (host.isBlank()) {
-                throw new IllegalArgumentException("ticket.redis.host 不能为空");
-            }
-            if (port <= 0 || port > 65535) {
-                throw new IllegalArgumentException("ticket.redis.port 越界（1..65535）：" + port);
-            }
-            if (db < 0) {
-                throw new IllegalArgumentException("ticket.redis.db 不能为负：" + db);
             }
         }
     }
@@ -141,12 +114,6 @@ public record CrossServerHostConfig(String nodeId, CrossNodeRole role, Set<Strin
 
     static final String KEY_MATCH_REDIS_DB = "matchQueue.redis.db";
 
-    static final String KEY_TICKET_REDIS_HOST = "ticket.redis.host";
-
-    static final String KEY_TICKET_REDIS_PORT = "ticket.redis.port";
-
-    static final String KEY_TICKET_REDIS_DB = "ticket.redis.db";
-
     static final String KEY_METRICS_PORT = "metrics.port";
 
     static final String KEY_METRICS_BIND_ADDRESS = "metrics.bindAddress";
@@ -158,8 +125,7 @@ public record CrossServerHostConfig(String nodeId, CrossNodeRole role, Set<Strin
             KEY_NODE_ID, KEY_ROLE, KEY_NODE_POOLS, KEY_PURPOSES, KEY_LISTEN_PORT, KEY_ADVERTISE_HOST,
             KEY_CONTROL_HOST, KEY_CONTROL_PORT, KEY_DEADLINE_MS, KEY_LEASE_TTL_MS, KEY_RENEW_INTERVAL_MS,
             KEY_FENCE_LEAD_MS, KEY_GAME_SERVER_DEFAULT, KEY_MATCH_REDIS_HOST, KEY_MATCH_REDIS_PORT,
-            KEY_MATCH_REDIS_DB, KEY_TICKET_REDIS_HOST, KEY_TICKET_REDIS_PORT, KEY_TICKET_REDIS_DB,
-            KEY_METRICS_PORT, KEY_METRICS_BIND_ADDRESS));
+            KEY_MATCH_REDIS_DB, KEY_METRICS_PORT, KEY_METRICS_BIND_ADDRESS));
 
     static final long DEFAULT_DEADLINE_MS = 5_000L;
 
@@ -281,7 +247,6 @@ public record CrossServerHostConfig(String nodeId, CrossNodeRole role, Set<Strin
         GameServerEndpoint defaultGameServer = defaultGameServer(properties, problems);
         Set<String> purposes = csv(purposesRaw);
         MatchQueueRedis matchQueueRedis = matchQueueRedis(properties, purposes, problems);
-        TicketRedis ticketRedis = ticketRedis(properties, matchQueueRedis, problems);
         Integer metricsPort = optionalInt(properties, KEY_METRICS_PORT, 0, problems);
         if (metricsPort != null && (metricsPort < 0 || metricsPort > 65535)) {
             problems.add("「" + KEY_METRICS_PORT + "」越界（0..65535，0 = 关闭）：" + metricsPort);
@@ -312,51 +277,8 @@ public record CrossServerHostConfig(String nodeId, CrossNodeRole role, Set<Strin
         }
         return new CrossServerHostConfig(nodeId, role, csv(nodePoolsRaw), purposes, listenPort, advertiseHost,
                 controlHost, controlPort, deadlineMs, leaseTtlMs, renewIntervalMs, fenceLeadMs, gameServers,
-                defaultGameServer, matchQueueRedis, ticketRedis, metricsPort == null ? 0 : metricsPort,
+                defaultGameServer, matchQueueRedis, metricsPort == null ? 0 : metricsPort,
                 metricsBindAddress, source);
-    }
-
-    /**
-     * 解析房间票据 Redis（{@code ticket.redis.host/port/db}）。
-     *
-     * <p>没配 {@code ticket.redis.*} 时回落到 {@code matchQueue.redis.*}（同一 Redis 实例即可满足
-     * 匹配队列与票据）；两个都没配返回 {@code null}（路径 A 仍可用，带票请求明确回
-     * {@code TICKET_UNAVAILABLE}）。显式配了但只给一半时报错，不静默回落。
-     */
-    private static TicketRedis ticketRedis(Properties properties, MatchQueueRedis matchQueueRedis,
-                                           List<String> problems) {
-        String host = optionalText(properties, KEY_TICKET_REDIS_HOST, "").trim();
-        String portText = optionalText(properties, KEY_TICKET_REDIS_PORT, "").trim();
-        String dbText = optionalText(properties, KEY_TICKET_REDIS_DB, "").trim();
-        boolean anyGiven = !host.isEmpty() || !portText.isEmpty() || !dbText.isEmpty();
-        if (!anyGiven) {
-            if (matchQueueRedis == null) {
-                return null;
-            }
-            return new TicketRedis(matchQueueRedis.host(), matchQueueRedis.port(), matchQueueRedis.db());
-        }
-        if (host.isEmpty()) {
-            problems.add("缺少「" + KEY_TICKET_REDIS_HOST + "」：配了 ticket.redis 端口就要配 host");
-            return null;
-        }
-        if (portText.isEmpty()) {
-            problems.add("缺少「" + KEY_TICKET_REDIS_PORT + "」：配了 ticket.redis host 就要配 port");
-            return null;
-        }
-        Integer port = parseInt(portText, KEY_TICKET_REDIS_PORT, problems);
-        Integer db = dbText.isEmpty() ? Integer.valueOf(0) : parseInt(dbText, KEY_TICKET_REDIS_DB, problems);
-        if (port == null || db == null) {
-            return null;
-        }
-        if (port <= 0 || port > 65535) {
-            problems.add("「" + KEY_TICKET_REDIS_PORT + "」越界（1..65535）：" + port);
-            return null;
-        }
-        if (db < 0) {
-            problems.add("「" + KEY_TICKET_REDIS_DB + "」不能为负：" + db);
-            return null;
-        }
-        return new TicketRedis(host, port, db);
     }
 
     /**

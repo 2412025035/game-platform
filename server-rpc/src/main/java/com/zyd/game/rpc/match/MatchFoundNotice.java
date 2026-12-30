@@ -11,10 +11,9 @@ import java.util.List;
  *
  * @param matchId  桌标识（建房幂等键）
  * @param roomType 房型 id
- * @param linkMode 链路模式：{@code A} = 经游戏服转发（当前唯一实现）；{@code B} 预留给直连网关
  * @param members  桌成员（按 userId 升序，第 0 个是房主）
  */
-public record MatchFoundNotice(String matchId, String roomType, String linkMode, List<Member> members) {
+public record MatchFoundNotice(String matchId, String roomType, List<Member> members) {
 
     public MatchFoundNotice {
         members = List.copyOf(members);

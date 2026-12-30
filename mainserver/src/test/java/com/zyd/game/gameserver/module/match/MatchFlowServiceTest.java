@@ -9,7 +9,6 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -53,7 +52,7 @@ public class MatchFlowServiceTest {
     public static void loadProtocol() throws IOException {
         Path room = protoRoot("room", "room.proto");
         ProtobufMappingPool.instance.loadFiles(room.resolve("mapping").resolve("room.xml").toString());
-        // 描述符池整体替换：一次载入仓库全部 .ds（出票编码需要 room_ticket.ds）。
+        // 描述符池整体替换：一次载入仓库全部 .ds。
         ProtobufDescriptorPool.instance.loadFiles(protoDir().toString());
     }
 
@@ -104,7 +103,6 @@ public class MatchFlowServiceTest {
         assertEquals(ALICE, ((User) push.target).getId());
         assertEquals("doudizhu-1", push.message.getString("roomId"));
         assertEquals("doudizhu", push.message.getString("roomType"));
-        assertEquals(MatchCalls.LINK_MODE_GATEWAY, push.message.getString("linkMode"));
         assertEquals(binding.route(), push.message.getString("route"));
         assertEquals(List.of(ALICE, BOB, CAROL), push.message.getList("userIds"));
     }
@@ -187,66 +185,23 @@ public class MatchFlowServiceTest {
     }
 
     @Test
-    public void matchFoundIssuesOneTimeTicketForOnlineUser() {
+    public void matchFoundBindsWithoutIssuingAnyRoomTicket() {
+        // 票据链路已删除：匹配结果只剩绑定表 + 2_103，不再写 Redis、不再签发任何票据。
         FakeGateway gateway = new FakeGateway();
         List<Sent> sent = new ArrayList<>();
-        FakeTicketRedis redis = new FakeTicketRedis();
-        com.zyd.game.rpc.ticket.RoomTicketStore ticketStore =
-                new com.zyd.game.rpc.ticket.RoomTicketStore(redis, () -> 1_000_000L, () -> "nonce-ticket-0001");
         MatchFlowService flow = new MatchFlowService(() -> gateway, userId -> user(userId),
-                (cmd, message, target) -> sent.add(new Sent(cmd, message, target)), silentLog(), ticketStore, 120);
-
+                (cmd, message, target) -> sent.add(new Sent(cmd, message, target)), silentLog());
         flow.onMatchFound(notice("m-t1", "doudizhu"), ALICE);
-
         MatchFlowService.Binding binding = flow.bindingOf(ALICE).orElseThrow();
-        assertEquals("票据 nonce 记进绑定表", "nonce-ticket-0001", binding.ticketNonce());
-        assertEquals(Integer.valueOf(120), redis.ttls.get("roomticket:nonce-ticket-0001"));
-        com.zyd.game.rpc.ticket.RoomTicketStore.Consumption consumed = ticketStore.consume(binding.ticketNonce());
-        assertTrue("在线玩家应拿到一张可消费的票", consumed.accepted());
-        assertEquals(ALICE, consumed.ticket().userId());
-        assertEquals("doudizhu-1", consumed.ticket().roomId());
-        assertEquals("票绑定签发时的租约代次", 5L, consumed.ticket().leaseEpoch());
-        assertEquals(1_000_000L + 120_000L, consumed.ticket().expireAtMs());
-        assertEquals("路径 A 的 2_103 与绑定不受影响", 1, sent.size());
-    }
-
-    @Test
-    public void ticketIssueFailureDoesNotBlockBindingOrPush2x103() {
-        FakeGateway gateway = new FakeGateway();
-        List<Sent> sent = new ArrayList<>();
-        FakeTicketRedis redis = new FakeTicketRedis();
-        redis.failSetex = true;
-        com.zyd.game.rpc.ticket.RoomTicketStore ticketStore =
-                new com.zyd.game.rpc.ticket.RoomTicketStore(redis, () -> 1_000_000L, () -> "nonce-ticket-0001");
-        MatchFlowService flow = new MatchFlowService(() -> gateway, userId -> user(userId),
-                (cmd, message, target) -> sent.add(new Sent(cmd, message, target)), silentLog(), ticketStore, 120);
-
-        flow.onMatchFound(notice("m-t2", "doudizhu"), ALICE);
-
-        MatchFlowService.Binding binding = flow.bindingOf(ALICE).orElseThrow();
-        assertEquals("出票失败：绑定里的票据为空，路径 A 继续", "", binding.ticketNonce());
-        assertEquals("2_103 仍要推给在线玩家", 1, sent.size());
-    }
-
-    @Test
-    public void offlineUserGetsNoTicket() {
-        FakeGateway gateway = new FakeGateway();
-        FakeTicketRedis redis = new FakeTicketRedis();
-        com.zyd.game.rpc.ticket.RoomTicketStore ticketStore =
-                new com.zyd.game.rpc.ticket.RoomTicketStore(redis, () -> 1_000_000L, () -> "nonce-ticket-0001");
-        MatchFlowService flow = new MatchFlowService(() -> gateway, userId -> null,
-                (cmd, message, target) -> { }, silentLog(), ticketStore, 120);
-
-        flow.onMatchFound(notice("m-t3", "doudizhu"), ALICE);
-
-        assertEquals("", flow.bindingOf(ALICE).orElseThrow().ticketNonce());
-        assertTrue("离线玩家不签票（重连后按需重签）", redis.values.isEmpty());
+        assertEquals("doudizhu-1", binding.roomId());
+        assertEquals(5L, binding.leaseEpoch());
+        assertEquals(1, sent.size());
     }
 
     // ------------------------------------------------------------------ 夹具
 
     private static MatchFoundNotice notice(String matchId, String roomType) {
-        return new MatchFoundNotice(matchId, roomType, MatchCalls.LINK_MODE_GATEWAY,
+        return new MatchFoundNotice(matchId, roomType,
                 List.of(new MatchFoundNotice.Member(ALICE, 11),
                         new MatchFoundNotice.Member(BOB, 12),
                         new MatchFoundNotice.Member(CAROL, 13)));
@@ -284,74 +239,6 @@ public class MatchFlowServiceTest {
         @Override
         public Optional<MatchFlowService.RouteInfo> route(String purpose, int zoneId) {
             return Optional.of(new MatchFlowService.RouteInfo(RoomCalls.PURPOSE, 3L, 0, "cross-1", 5L));
-        }
-    }
-
-    /** 只实现票据存储用到的命令的假 Redis。 */
-    private static final class FakeTicketRedis implements com.zyd.game.redis.RedisNode {
-
-        final Map<String, String> values = new HashMap<>();
-        final Map<String, Integer> ttls = new HashMap<>();
-        boolean failSetex;
-
-        @Override
-        public String setex(String key, String value, int seconds) {
-            if (failSetex) {
-                throw new IllegalStateException("redis down");
-            }
-            values.put(key, value);
-            ttls.put(key, seconds);
-            return "OK";
-        }
-
-        @Override
-        public String getDel(String key) {
-            return values.remove(key);
-        }
-
-        @Override
-        public Long del(String key) {
-            return values.remove(key) == null ? 0L : 1L;
-        }
-
-        @Override
-        public String get(String key) {
-            return values.get(key);
-        }
-
-        @Override
-        public String set(String key, String value) {
-            values.put(key, value);
-            return "OK";
-        }
-
-        @Override
-        public boolean compareAndSet(String key, String expected, String newValue, int ttlSeconds) {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public boolean compareAndDeleteBoth(String primaryKey, String secondaryKey, String expected) {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public Long incr(String key) {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public Long expire(String key, int seconds) {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public String mset(Map<String, String> keyValues) {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public void close() {
         }
     }
 

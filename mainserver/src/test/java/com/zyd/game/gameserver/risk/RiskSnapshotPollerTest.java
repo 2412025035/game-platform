@@ -37,7 +37,7 @@ public class RiskSnapshotPollerTest {
 
     @Test
     public void appliesSnapshotFromCache() {
-        new RiskSnapshotPoller(nodeReturning("level=5:L3_RESTRICT_FEATURE\ndisabled=MAIL\n", false)).run();
+        new RiskSnapshotPoller(nodeReturning("entity=u:5:L3_RESTRICT_FEATURE\ndisabled=MAIL\n", false)).run();
 
         assertEquals(RiskLevel.L3_RESTRICT_FEATURE, RiskRuntime.levelOf(5L));
         assertTrue(RiskRuntime.disabledFeatures().contains(Feature.MAIL));
@@ -45,8 +45,8 @@ public class RiskSnapshotPollerTest {
 
     @Test
     public void readFailureKeepsPreviousSnapshot() {
-        RiskRuntime.apply(new RiskSnapshot(java.util.Map.of(9L, RiskLevel.L4_CHALLENGE),
-                java.util.Set.of(Feature.TRADE), RiskWhitelist.EMPTY));
+        RiskRuntime.apply(new RiskSnapshot(java.util.Set.of(Feature.TRADE), RiskWhitelist.EMPTY,
+                java.util.Map.of(new com.zyd.game.risk.EntityKey("u", "9"), RiskLevel.L4_CHALLENGE)));
         new RiskSnapshotPoller(nodeReturning(null, true)).run();
 
         assertEquals("读失败不能清空旧数据", RiskLevel.L4_CHALLENGE, RiskRuntime.levelOf(9L));
@@ -55,8 +55,8 @@ public class RiskSnapshotPollerTest {
 
     @Test
     public void emptyValueClearsToPermissive() {
-        RiskRuntime.apply(new RiskSnapshot(java.util.Map.of(9L, RiskLevel.L4_CHALLENGE),
-                java.util.Set.of(Feature.TRADE), RiskWhitelist.EMPTY));
+        RiskRuntime.apply(new RiskSnapshot(java.util.Set.of(Feature.TRADE), RiskWhitelist.EMPTY,
+                java.util.Map.of(new com.zyd.game.risk.EntityKey("u", "9"), RiskLevel.L4_CHALLENGE)));
         new RiskSnapshotPoller(nodeReturning(null, false)).run();
 
         assertEquals(RiskLevel.L0_NORMAL, RiskRuntime.levelOf(9L));

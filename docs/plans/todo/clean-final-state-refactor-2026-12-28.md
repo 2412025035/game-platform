@@ -109,7 +109,7 @@
 
 ### 2.4 S3 协议演进门禁
 
-- **当前设计**：`docs/plans/todo/s3-protocol-evolution-gate-design-2026-12-25.md` §1「非目标」、§3、§4.1、§6.2、§7；`tools/proto-gen/src/main/java/com/zyd/game/tools/protogen/ProtoValidator.java`。
+- **当前设计**：`archive/plans/done/s3-protocol-evolution-gate-design-2026-12-25.md` §1「非目标」、§3、§4.1、§6.2、§7；`tools/proto-gen/src/main/java/com/zyd/game/tools/protogen/ProtoValidator.java`。
 - **移除的兼容项**：
   1. 「不改 `.proto` 线格式、不改任何现有字段号或 cmd」与已完成的房间破坏性 RPC 变更直接冲突；
   2. 把「阶段一接收端双版本 / 阶段三清理」当作可无限期停留的常态；
@@ -178,7 +178,7 @@
 
 - **当前设计**：`docs/plans/todo/platform-refactor-plan-10-rpc.md` §10.2 第 57 行、§10.3 第 66–68 行；冻结守卫历史记录见 `archive/module-docs/platform-refactor/10-rpc-history-2026-11.md` §10.7.1。
 - **移除的兼容项**：「删除字段保留编号/名称」作为通用字段演进规则，与 S3「已发布字段号不得删除/复用」冲突；「一期复用现有目录/配置来源做适配」若延续为生产地址回退；仅在请求里加 `epoch` 而不校验的做法（文档已列为反例，需补落地守卫）。
-- **干净终态**：删除 §10.2 该句，统一指向 `docs/plans/todo/s3-protocol-evolution-gate-design-2026-12-25.md` 的「字段号冻结、只追加、永不复用」；生产节点地址发现只有控制面快照一条来源，静态节点表仅存在于测试夹具；所有携带 `ownerEpoch` 的 RPC 入口在状态修改边界强制校验（与房间改造 `leaseEpoch` 同口径）并加静态守卫。
+- **干净终态**：删除 §10.2 该句，统一指向 `archive/plans/done/s3-protocol-evolution-gate-design-2026-12-25.md` 的「字段号冻结、只追加、永不复用」；生产节点地址发现只有控制面快照一条来源，静态节点表仅存在于测试夹具；所有携带 `ownerEpoch` 的 RPC 入口在状态修改边界强制校验（与房间改造 `leaseEpoch` 同口径）并加静态守卫。
 - **理由**：两条相互冲突的字段规则会让生成器与评审各执一词；「保留编号但删字段」仍会让旧端解出默认值，准确性无法保证。
 - **迁移**：**A（口径同步）**——随 S3 落地一次性修改条款，不新增任何兼容实现。
 

@@ -41,7 +41,7 @@ class ResourceZoneLoaderMergeRealDbTest {
         }
         DriverManagerDataSource dataSource = new DriverManagerDataSource(url, info.user(), info.password());
         jdbc = new Jdbc(dataSource);
-        loader = new ResourceZoneLoader(dataSource);
+        loader = new ResourceZoneLoader(dataSource, new JdbcControlPlaneRouteStore(dataSource));
     }
 
     @BeforeEach
@@ -59,6 +59,18 @@ class ResourceZoneLoaderMergeRealDbTest {
         jdbc.update("DELETE FROM zoneconfig WHERE ZoneId >= 900");
         jdbc.update("DELETE FROM zoneunit WHERE ZoneUnitId >= 900");
         jdbc.update("DELETE FROM nodeconfig WHERE NodeId >= 900");
+        jdbc.update("DELETE FROM control_plane_unit_route WHERE ZoneUnitId >= 900");
+        jdbc.update("DELETE FROM game_unit_lease WHERE ZoneUnitId >= 900");
+    }
+
+    private static void insertUnitWithoutRoute(int unitId, int nodeId) {
+        jdbc.update("INSERT INTO zoneunit (ZoneUnitId, NodeId, ZoneDbName, RedisNodeNames, Description)"
+                + " VALUES (?,?,?,?,?)", unitId, nodeId, "zone", "session", "merge fixture unit " + unitId);
+    }
+
+    private static void insertLeaseOnly(int unitId, int nodeId) {
+        jdbc.update("INSERT INTO game_unit_lease (ZoneUnitId,OwnerNodeId,OwnerEpoch,State,LeaseExpireAtMs,UpdatedAtMs)"
+                + " VALUES (?,?,1,'ACTIVE',0,0)", unitId, nodeId);
     }
 
     private static void insertNode(int nodeId, String tcp, String peer) {
@@ -69,6 +81,16 @@ class ResourceZoneLoaderMergeRealDbTest {
     private static void insertUnit(int unitId, int nodeId) {
         jdbc.update("INSERT INTO zoneunit (ZoneUnitId, NodeId, ZoneDbName, RedisNodeNames, Description)"
                 + " VALUES (?,?,?,?,?)", unitId, nodeId, "zone", "session", "merge fixture unit " + unitId);
+        String peer = jdbc.queryString("SELECT PeerHostPort FROM nodeconfig WHERE NodeId = ?", nodeId)
+                .orElse("").trim();
+        jdbc.update("INSERT INTO game_unit_lease (ZoneUnitId,OwnerNodeId,OwnerEpoch,State,LeaseExpireAtMs,UpdatedAtMs)"
+                + " VALUES (?,?,1,'ACTIVE',0,0) ON DUPLICATE KEY UPDATE OwnerNodeId=VALUES(OwnerNodeId),"
+                + " OwnerEpoch=1, State='ACTIVE'", unitId, nodeId);
+        jdbc.update("INSERT INTO control_plane_unit_route (ZoneUnitId,ReleaseGroup,PeerHostPort,MinClientAsset,"
+                + "MinClientVersion,Held,RouteVersion,TtlMs,UpdatedAtMs) VALUES (?,'r-merge',?,'b-shell-0','',0,1,180000,0)"
+                + " ON DUPLICATE KEY UPDATE ReleaseGroup=VALUES(ReleaseGroup), PeerHostPort=VALUES(PeerHostPort),"
+                + " MinClientAsset=VALUES(MinClientAsset), MinClientVersion=VALUES(MinClientVersion),"
+                + " Held=0, RouteVersion=1, TtlMs=180000", unitId, peer);
     }
 
     private static void insertZone(int zoneId, String name, int unitId, boolean using) {
@@ -186,16 +208,52 @@ class ResourceZoneLoaderMergeRealDbTest {
     }
 
     @Test
-    void missingPeerForMergedTargetIsExplicitlyUnavailable() {
-        insertNode(961, "host961:1961", "");
-        insertUnit(961, 961);
+    void missingRouteRowForMergedTargetIsExplicitlyUnavailable() {
+        insertNode(961, "host961:1961", "peer961:2961");
+        insertUnitWithoutRoute(961, 961);
         insertMerge("merge-test-missing-peer", "2026-01-01 00:00:00", "", 961, "971");
 
         ZoneRoute route = requireRoute(loader.loadSnapshot(System.currentTimeMillis()), 971);
 
         assertEquals(961, route.zoneUnitId());
-        assertTrue(route.peerMissing(), "目标单元没有 PeerHostPort 时必须显式标记不可用");
-        assertEquals("", route.peer());
+        assertTrue(route.peerMissing(), "目标单元缺少控制面路由行时必须显式标记不可用（不回落静态 peer）");
+        assertFalse(route.available());
+    }
+
+    @Test
+    void nonActiveLeaseStateFailsClosed() {
+        insertNode(902, "host902:1902", "peer902:2902");
+        insertUnit(902, 902);
+        jdbc.update("UPDATE game_unit_lease SET State='DRAINING' WHERE ZoneUnitId=902");
+        insertMerge("merge-test-draining", "2026-01-01 00:00:00", "", 902, "973");
+
+        ZoneRoute route = requireRoute(loader.loadSnapshot(System.currentTimeMillis()), 973);
+
+        assertEquals(902, route.zoneUnitId());
+        assertFalse(route.available(), "state != ACTIVE 必须 fail-closed");
+        assertTrue(route.peerMissing());
+    }
+
+    @Test
+    void heldRouteIsReportedAsHeld() {
+        insertNode(903, "host903:1903", "peer903:2903");
+        insertUnit(903, 903);
+        jdbc.update("UPDATE control_plane_unit_route SET Held=1 WHERE ZoneUnitId=903");
+        insertMerge("merge-test-held", "2026-01-01 00:00:00", "", 903, "974");
+
+        ZoneRoute route = requireRoute(loader.loadSnapshot(System.currentTimeMillis()), 974);
+
+        assertTrue(route.held(), "Held=1 必须以 HELD 形式暴露给登录网关");
+        assertFalse(route.available());
+    }
+
+
+    @Test
+    void leaseRowWithoutRouteRowFailsSnapshotLoad() {
+        insertNode(904, "host904:1904", "peer904:2904");
+        insertLeaseOnly(904, 904);
+
+        assertThrows(IllegalStateException.class, () -> loader.loadSnapshot(System.currentTimeMillis()));
     }
 
     @Test

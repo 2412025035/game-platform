@@ -2,7 +2,7 @@ package com.zyd.game.rpc.match;
 
 /**
  * 跨服匹配 / 房间应答的机器可读结果码（{@code MatchJoinReply}、{@code MatchCancelReply}、
- * {@code RoomCreateReply}、{@code RoomEnterReply}、{@code RoomCommandReply}、{@code RoomTicketEnterReply} 共用）。
+ * {@code RoomCreateReply}、{@code RoomEnterReply}、{@code RoomCommandReply} 共用）。
  *
  * <p><b>为什么集中在这里</b>：这些码会同时出现在跨服单元（产出）、游戏服（映射成客户端错误码）、
  * 单测（断言）里；各写一份字面量，改一个拼写或漏一处就会在运行期变成「未知结果码」。
@@ -34,20 +34,8 @@ public final class CrossResultCodes {
     /** 房间忙（邮箱满 / 运行时关闭 / 转发失败）。 */
     public static final String ROOM_BUSY = "ROOM_BUSY";
 
-    /** 匹配队列/票据存储不可用。 */
+    /** 匹配队列存储不可用。 */
     public static final String MATCH_STORE_UNAVAILABLE = "MATCH_STORE_UNAVAILABLE";
-
-    /** 一次性房间票据已被消费（重放）。 */
-    public static final String TICKET_REPLAYED = "TICKET_REPLAYED";
-
-    /** 一次性房间票据已过期。 */
-    public static final String TICKET_EXPIRED = "TICKET_EXPIRED";
-
-    /** 票据不存在 / 格式非法。 */
-    public static final String TICKET_INVALID = "TICKET_INVALID";
-
-    /** 本部署未接票据存储（或票据存储不可用）。 */
-    public static final String TICKET_UNAVAILABLE = "TICKET_UNAVAILABLE";
 
     private CrossResultCodes() {
     }

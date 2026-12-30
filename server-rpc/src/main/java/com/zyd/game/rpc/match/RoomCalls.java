@@ -26,9 +26,6 @@ public final class RoomCalls {
     /** 契约方法名（注册 codec 时的键，必须与 {@link RoomContract#enter} 一致）。 */
     public static final String METHOD_ENTER = "enter";
 
-    /** 契约方法名（注册 codec 时的键，必须与 {@link RoomContract#enterByTicket} 一致）。 */
-    public static final String METHOD_ENTER_BY_TICKET = "enterByTicket";
-
     /** 契约方法名（注册 codec 时的键，必须与 {@link RoomContract#leave} 一致）。 */
     public static final String METHOD_LEAVE = "leave";
 
@@ -46,10 +43,6 @@ public final class RoomCalls {
 
     /** 操作名：{@code room.enter}。 */
     public static final String OPERATION_ENTER = PeerContracts.operationOf(RoomContract.class, METHOD_ENTER);
-
-    /** 操作名：{@code room.enterByTicket}。 */
-    public static final String OPERATION_ENTER_BY_TICKET =
-            PeerContracts.operationOf(RoomContract.class, METHOD_ENTER_BY_TICKET);
 
     /** 操作名：{@code room.leave}。 */
     public static final String OPERATION_LEAVE = PeerContracts.operationOf(RoomContract.class, METHOD_LEAVE);
@@ -72,7 +65,6 @@ public final class RoomCalls {
     public static Map<String, PeerMethodCodec> codecs() {
         return Map.of(METHOD_CREATE, new RoomCreateCodec(),
                 METHOD_ENTER, new RoomEnterCodec(),
-                METHOD_ENTER_BY_TICKET, new RoomTicketEnterCodec(),
                 METHOD_LEAVE, new RoomLeaveCodec(),
                 METHOD_READY, new RoomReadyCodec(),
                 METHOD_NEXT_ROUND, new RoomNextRoundCodec(),

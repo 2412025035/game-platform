@@ -44,10 +44,13 @@ class RedisRiskSnapshotSinkTest {
     }
 
     @Test
-    void numericUserIsAlsoWrittenToLegacyLevelDimension() {
+    void numericUserIsPublishedAsUserEntityOnly() {
         sink.publish(List.of(decision(EntityType.USER, "7", RiskLevel.L3)), 1_000L);
 
-        RiskSnapshot snapshot = RiskSnapshotCodec.decode(redis.get("risk:snapshot:zone-a"));
+        String text = redis.get("risk:snapshot:zone-a");
+        assertTrue(text.contains("entity=u:7:L3_RESTRICT_FEATURE"), "玩家维度只写 entity=u 行：" + text);
+        assertTrue(!text.contains("level="), "不再写 v1 的 level= 行");
+        RiskSnapshot snapshot = RiskSnapshotCodec.decode(text);
         assertEquals(com.zyd.game.risk.RiskLevel.L3_RESTRICT_FEATURE, snapshot.levelOf(7L));
         assertEquals(com.zyd.game.risk.RiskLevel.L3_RESTRICT_FEATURE, snapshot.levelOf("u", "7"));
     }
@@ -58,7 +61,7 @@ class RedisRiskSnapshotSinkTest {
 
         RiskSnapshot snapshot = RiskSnapshotCodec.decode(redis.get("risk:snapshot:zone-a"));
         assertEquals(com.zyd.game.risk.RiskLevel.L2_THROTTLE, snapshot.levelOf("u", "not-a-number"));
-        assertTrue(snapshot.levels().isEmpty());
+        assertEquals(1, snapshot.entityLevels().size());
     }
 
     @Test

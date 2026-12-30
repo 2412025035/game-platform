@@ -32,44 +32,56 @@ public final class PlacementControlService {
         return store.beginDrain(unitId, checkEpoch(expectedEpoch), operator.trim(), reason.trim());
     }
 
-    public UnitLease completeHandoff(int unitId, int targetOwnerNodeId, long expectedEpoch, String reason,
-                                     String operator) {
+    public UnitLease completeHandoff(int unitId, int targetOwnerNodeId, long expectedEpoch,
+                                     UnitRouteSpec routeSpec, String reason, String operator) {
         requireTarget(targetOwnerNodeId);
+        requireRouteSpec(routeSpec);
         requireOperator(operator);
-        return store.completeHandoff(unitId, targetOwnerNodeId, checkEpoch(expectedEpoch), operator.trim(),
-                reasonOr(reason, "complete-handoff"));
+        return store.completeHandoff(unitId, targetOwnerNodeId, checkEpoch(expectedEpoch), routeSpec,
+                operator.trim(), reasonOr(reason, "complete-handoff"));
     }
 
-    public UnitLease rollback(int unitId, int targetOwnerNodeId, long expectedEpoch, String reason,
-                              String operator) {
+    public UnitLease rollback(int unitId, int targetOwnerNodeId, long expectedEpoch,
+                              UnitRouteSpec routeSpec, String reason, String operator) {
         requireTarget(targetOwnerNodeId);
+        requireRouteSpec(routeSpec);
         requireOperator(operator);
         requireReason(reason);
-        return store.rollback(unitId, targetOwnerNodeId, checkEpoch(expectedEpoch), operator.trim(),
-                reason.trim());
+        return store.rollback(unitId, targetOwnerNodeId, checkEpoch(expectedEpoch), routeSpec,
+                operator.trim(), reason.trim());
     }
 
-    public UnitLease forceHandoff(int unitId, int targetOwnerNodeId, long expectedEpoch, String reason,
-                                  String operator, boolean confirm) {
+    public UnitLease forceHandoff(int unitId, int targetOwnerNodeId, long expectedEpoch,
+                                  UnitRouteSpec routeSpec, String reason, String operator, boolean confirm) {
         if (!confirm) {
             throw new PlacementLeaseException(PlacementLeaseException.Code.CONFIRM_REQUIRED,
                     "紧急强切需二次确认（confirm=true）");
         }
         requireTarget(targetOwnerNodeId);
+        requireRouteSpec(routeSpec);
         requireOperator(operator);
         requireReason(reason);
-        return store.forceHandoff(unitId, targetOwnerNodeId, checkEpoch(expectedEpoch), operator.trim(),
-                reason.trim());
+        return store.forceHandoff(unitId, targetOwnerNodeId, checkEpoch(expectedEpoch), routeSpec,
+                operator.trim(), reason.trim());
     }
 
-    public int importStatic(Map<Integer, Integer> staticOwners, String reason, String operator) {
+    public int importStatic(Map<Integer, Integer> staticOwners, UnitRouteSpec routeSpec, String reason,
+                            String operator) {
+        requireRouteSpec(routeSpec);
         requireOperator(operator);
         requireReason(reason);
         if (staticOwners == null || staticOwners.isEmpty()) {
             throw new PlacementLeaseException(PlacementLeaseException.Code.BAD_INPUT,
                     "units 不能为空");
         }
-        return store.importStatic(staticOwners, operator.trim(), reason.trim());
+        return store.importStatic(staticOwners, routeSpec, operator.trim(), reason.trim());
+    }
+
+    private static void requireRouteSpec(UnitRouteSpec routeSpec) {
+        if (routeSpec == null) {
+            throw new PlacementLeaseException(PlacementLeaseException.Code.BAD_INPUT,
+                    "releaseGroup / minClientAsset 等路由字段必填");
+        }
     }
 
     private static void requireUnit(int unitId) {

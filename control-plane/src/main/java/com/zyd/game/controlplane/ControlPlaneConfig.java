@@ -43,8 +43,9 @@ public class ControlPlaneConfig {
 
     @Bean
     public PlacementControlService placementControlService(DataSource controlPlaneDataSource,
-                                                           PlacementAuditLog placementAuditLog) {
+                                                           PlacementAuditLog placementAuditLog,
+                                                           ControlPlaneProperties properties) {
         return new PlacementControlService(new JdbcPlacementLeaseStore(controlPlaneDataSource,
-                System::currentTimeMillis, placementAuditLog, "control-plane"));
+                System::currentTimeMillis, placementAuditLog, "control-plane", properties.routeTtlMs()));
     }
 }

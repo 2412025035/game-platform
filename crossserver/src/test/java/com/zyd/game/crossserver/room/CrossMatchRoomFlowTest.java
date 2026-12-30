@@ -47,8 +47,6 @@ import com.zyd.game.rpc.match.RoomCreateRequest;
 import com.zyd.game.rpc.match.RoomEnterCodec;
 import com.zyd.game.rpc.match.RoomEnterReply;
 import com.zyd.game.rpc.match.RoomEnterRequest;
-import com.zyd.game.rpc.match.RoomTicketEnterReply;
-import com.zyd.game.rpc.ticket.RoomTicketStore;
 
 /**
  * <b>匹配 → 建房 → 进房</b>链路（三区服模拟）：三项 2_5 凑成一桌后每个区服拿到同一房号，
@@ -86,7 +84,7 @@ public class CrossMatchRoomFlowTest {
         com.zyd.game.protobuf.support.ProtobufMappingPool.instance.loadFiles(
                 room.resolve("mapping").resolve("room.xml").toString(),
                 ddz.resolve("mapping").resolve("doudizhu.xml").toString());
-        // 描述符池整体替换：一次载入仓库全部 .ds（含 room_ticket.ds，A5-L 票据消费需要）。
+        // 描述符池整体替换：一次载入仓库全部 .ds。
         com.zyd.game.protobuf.support.ProtobufDescriptorPool.instance.loadFiles(protoDir().toString());
     }
 
@@ -248,49 +246,6 @@ public class CrossMatchRoomFlowTest {
 
     // ------------------------------------------------------------------ 辅助
 
-    @Test
-    public void ticketsIssuedAfterMatchLetEveryMemberEnterAndReplayIsRejected() {
-        // A5-L 全链路：匹配凑桌 → 建房 → 游戏服按绑定出票 → 三人凭票进房 → 重放被拒。
-        FakeTicketRedis redis = new FakeTicketRedis();
-        RoomTicketStore tickets = new RoomTicketStore(redis, () -> 1_700_000_000_000L,
-                () -> "nonce-" + java.util.UUID.randomUUID());
-        RoomUnit ticketUnit = RoomTestFixtures.unit(TestActorExecutors.actorBacked(),
-                (roomId, type) -> links, fact -> { }, ownerId -> new ManualTimers(), new Random(7), EPOCH,
-                RoomMetrics.NOOP, tickets, null);
-        ticketUnit.onLoad();
-
-        List<MatchFoundNotice> notices = new ArrayList<>();
-        WarZoneUnit matchUnit = newMatchUnit(new MatchFoundGateway(notices));
-        join(matchUnit, ALICE, ZONE_A, 1000);
-        join(matchUnit, BOB, ZONE_B, 2000);
-        join(matchUnit, CAROL, ZONE_C, 3000);
-        MatchFoundNotice notice = notices.get(0);
-
-        RoomCreateReply created = createOn(ticketUnit, ALICE, ZONE_A, notice.matchId());
-        assertTrue(created.created());
-        String roomId = created.roomId();
-
-        List<String> nonces = new ArrayList<>();
-        List<Integer> seats = new ArrayList<>();
-        for (MatchFoundNotice.Member member : notice.members()) {
-            RoomTicketStore.Issued issued = tickets.issue(member.userId(), roomId, EPOCH, 120, "");
-            nonces.add(issued.ticket().nonce());
-            RoomTicketEnterReply reply = enterByTicket(ticketUnit, issued.ticket().nonce(), member.zoneId());
-            assertTrue("凭票应能进房：" + member, reply.joined());
-            assertEquals("OK", reply.resultCode());
-            assertEquals(roomId, reply.roomId());
-            assertEquals(EPOCH, reply.leaseEpoch());
-            seats.add(reply.seat());
-        }
-        assertEquals("三张票各占一个不同的座位", 3, new java.util.HashSet<>(seats).size());
-        assertTrue(seats.containsAll(List.of(0, 1, 2)));
-        assertTrue(ticketUnit.manager().room(roomId).seats().stream().allMatch(s -> s.userId() > 0));
-
-        RoomTicketEnterReply replay = enterByTicket(ticketUnit, nonces.get(0), ZONE_A);
-        assertFalse(replay.joined());
-        assertEquals("TICKET_REPLAYED", replay.resultCode());
-    }
-
     private WarZoneUnit newMatchUnit(GameServerGateway gateway) {
         WarZoneUnitContext context = new WarZoneUnitContext(MatchCalls.PURPOSE, 1L, 0,
                 List.of(ZONE_A, ZONE_B, ZONE_C), 1L, FeatureLifecycleType.PERSISTENT, gateway);
@@ -314,47 +269,6 @@ public class CrossMatchRoomFlowTest {
                 new RoomCreateRequest("create:" + userId, matchId, "doudizhu", ALICE)});
         return (RoomCreateReply) new RoomCreateCodec().decodeReply(
                 unit.handle(RoomCalls.OPERATION_CREATE, payload));
-    }
-
-    private RoomTicketEnterReply enterByTicket(RoomUnit unit, String nonce, int zoneId) {
-        byte[] payload = new com.zyd.game.rpc.match.RoomTicketEnterCodec().encodeRequest(new Object[] {
-                new com.zyd.game.rpc.match.RoomTicketEnterRequest("ticket:" + nonce, nonce, zoneId)});
-        return (RoomTicketEnterReply) new com.zyd.game.rpc.match.RoomTicketEnterCodec().decodeReply(
-                unit.handle(RoomCalls.OPERATION_ENTER_BY_TICKET, payload));
-    }
-
-    /** 只给票据用例用的最小假 Redis（setex / getDel / del）。 */
-    private static final class FakeTicketRedis implements com.zyd.game.redis.RedisNode {
-        private final Map<String, String> values = new LinkedHashMap<>();
-
-        @Override
-        public synchronized String setex(String key, String value, int seconds) {
-            values.put(key, value);
-            return "OK";
-        }
-
-        @Override
-        public synchronized String getDel(String key) {
-            return values.remove(key);
-        }
-
-        @Override
-        public synchronized Long del(String key) {
-            return values.remove(key) == null ? 0L : 1L;
-        }
-
-        @Override public String get(String key) { return values.get(key); }
-        @Override public String set(String key, String value) { values.put(key, value); return "OK"; }
-        @Override public boolean compareAndSet(String key, String expected, String newValue, int ttlSeconds) {
-            throw new UnsupportedOperationException();
-        }
-        @Override public boolean compareAndDeleteBoth(String primaryKey, String secondaryKey, String expected) {
-            throw new UnsupportedOperationException();
-        }
-        @Override public Long incr(String key) { throw new UnsupportedOperationException(); }
-        @Override public Long expire(String key, int seconds) { throw new UnsupportedOperationException(); }
-        @Override public String mset(Map<String, String> keyValues) { throw new UnsupportedOperationException(); }
-        @Override public void close() { }
     }
 
     private RoomCommandReply ready(long userId, String roomId) {

@@ -216,3 +216,64 @@ ON DUPLICATE KEY UPDATE
   `HiddenNoticeTags` = VALUES(`HiddenNoticeTags`),
   `DenyNoticeTags` = VALUES(`DenyNoticeTags`),
   `IsUsing` = VALUES(`IsUsing`);
+
+-- ---------------------------------------------------------------------
+-- M2 终态动态路由快照：登录网关只读 game_unit_lease + control_plane_unit_route 的合并结果，
+-- 不再读静态 ZoneUnit.NodeId / nodeconfig.PeerHostPort。TTL 180s = 刷新周期 60s 的 3 倍。
+-- ---------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `game_unit_lease` (
+  `ZoneUnitId`      INT             NOT NULL,
+  `OwnerNodeId`     INT             NOT NULL,
+  `OwnerEpoch`      BIGINT UNSIGNED NOT NULL DEFAULT 1,
+  `State`           VARCHAR(16)     NOT NULL DEFAULT 'ACTIVE',
+  `LeaseExpireAtMs` BIGINT          NOT NULL DEFAULT 0,
+  `UpdatedAtMs`     BIGINT          NOT NULL DEFAULT 0,
+  PRIMARY KEY (`ZoneUnitId`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+CREATE TABLE IF NOT EXISTS `control_plane_unit_route` (
+  `ZoneUnitId`       INT             NOT NULL,
+  `ReleaseGroup`     VARCHAR(64)     NOT NULL,
+  `PeerHostPort`     VARCHAR(64)     NOT NULL,
+  `MinClientAsset`   VARCHAR(128)    NOT NULL,
+  `MinClientVersion` VARCHAR(64)     NOT NULL DEFAULT '',
+  `Held`             TINYINT(1)      NOT NULL DEFAULT 0,
+  `RouteVersion`     BIGINT UNSIGNED NOT NULL DEFAULT 1,
+  `TtlMs`            BIGINT          NOT NULL DEFAULT 180000,
+  `UpdatedAtMs`      BIGINT          NOT NULL DEFAULT 0,
+  PRIMARY KEY (`ZoneUnitId`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+INSERT INTO `game_unit_lease`
+  (`ZoneUnitId`, `OwnerNodeId`, `OwnerEpoch`, `State`, `LeaseExpireAtMs`, `UpdatedAtMs`)
+VALUES
+  (101, 1, 1, 'ACTIVE', 0, 0),
+  (102, 1, 1, 'ACTIVE', 0, 0),
+  (103, 1, 1, 'ACTIVE', 0, 0),
+  (104, 1, 1, 'ACTIVE', 0, 0),
+  (105, 1, 1, 'ACTIVE', 0, 0)
+ON DUPLICATE KEY UPDATE
+  `OwnerNodeId` = VALUES(`OwnerNodeId`),
+  `OwnerEpoch` = VALUES(`OwnerEpoch`),
+  `State` = VALUES(`State`),
+  `LeaseExpireAtMs` = VALUES(`LeaseExpireAtMs`),
+  `UpdatedAtMs` = VALUES(`UpdatedAtMs`);
+
+INSERT INTO `control_plane_unit_route`
+  (`ZoneUnitId`, `ReleaseGroup`, `PeerHostPort`, `MinClientAsset`, `MinClientVersion`, `Held`,
+   `RouteVersion`, `TtlMs`, `UpdatedAtMs`)
+VALUES
+  (101, 'default', '127.0.0.1:61245', 'b-shell-0', '', 0, 1, 180000, 0),
+  (102, 'default', '127.0.0.1:61245', 'b-shell-0', '', 0, 1, 180000, 0),
+  (103, 'default', '127.0.0.1:61245', 'b-shell-0', '', 0, 1, 180000, 0),
+  (104, 'default', '127.0.0.1:61245', 'b-shell-0', '', 0, 1, 180000, 0),
+  (105, 'default', '127.0.0.1:61245', 'b-shell-0', '', 0, 1, 180000, 0)
+ON DUPLICATE KEY UPDATE
+  `ReleaseGroup` = VALUES(`ReleaseGroup`),
+  `PeerHostPort` = VALUES(`PeerHostPort`),
+  `MinClientAsset` = VALUES(`MinClientAsset`),
+  `MinClientVersion` = VALUES(`MinClientVersion`),
+  `Held` = VALUES(`Held`),
+  `RouteVersion` = VALUES(`RouteVersion`),
+  `TtlMs` = VALUES(`TtlMs`),
+  `UpdatedAtMs` = VALUES(`UpdatedAtMs`);

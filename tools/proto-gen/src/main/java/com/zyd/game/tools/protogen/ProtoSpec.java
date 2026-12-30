@@ -55,11 +55,18 @@ final class ProtoSpec {
         }
     }
 
+    /** 一个字段：(message, name, number, type)。 */
+    record Field(String message, String name, int number, String type) {
+    }
+
     final Path protoFile;
 
     final Path protoDir;
 
     final List<Entry> entries = new ArrayList<>();
+
+    /** 所有 message（含嵌套、不含 protoc 生成的 map-entry）的字段，供字段号基线校验用。 */
+    final List<Field> fields = new ArrayList<>();
 
     /** 描述符里记录的文件名（{@code user_messages.proto}），映射 XML 的 {@code file} 属性用它。 */
     String descriptorFileName = "";
