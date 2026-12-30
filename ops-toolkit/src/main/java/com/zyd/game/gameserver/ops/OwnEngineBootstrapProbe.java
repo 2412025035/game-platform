@@ -246,7 +246,7 @@ public final class OwnEngineBootstrapProbe {
                 + " [--work-dir=<目录>] [--port=<端口>] [--observer-class=<类名|none>]");
         System.err.println("  （前两项不写时读工作目录的 ops.properties，模板见 ops.properties.example）");
         System.err.println("  --source-config-dir  含 msConfig.xml 与 msWorkspaceConfig.xml 的目录（通常是生产配置目录）");
-        System.err.println("  --proto-root         含 proto_desc_set/ 与 proto_mapping/ 的目录（引擎默认 handler 里有 CmdPb，必须有）");
+        System.err.println("  --proto-root         当前仓库的 proto/ 根（含 ds/*.ds 与 mapping/*.xml；引擎默认 handler 里有 CmdPb，必须有）");
         System.err.println("  --work-dir           探针写配置的目录（缺省用临时目录）");
         System.err.println("  --port               自有引擎的监听端口（缺省 60221；别用夹具的 60201）");
         System.err.println("  --observer-class     写进 observer.yaml 的观察者类名；none = 不写该文件（用引擎默认观察者），");
@@ -299,9 +299,9 @@ public final class OwnEngineBootstrapProbe {
         // 自有引擎的默认 handler 里就有 CmdPb（type=2 …），它在构造时**硬校验**这两个路径；
         // 不设的话启动在 HANDLER 阶段失败（2026-10-30 实测，报错信息本身已指名两个键）。
         System.setProperty(SystemPropertyKeys.PROTO_DESCRIPTOR_SET_PATH,
-                protoRoot.resolve("proto_desc_set").toString());
+                protoRoot.toString());
         System.setProperty(SystemPropertyKeys.PROTO_MAPPING_PATH,
-                protoRoot.resolve("proto_mapping").toString());
+                protoRoot.toString());
         System.setProperty("com.zyd.game.mainserver.configPath", workDir.toString());
         System.setProperty("com.zyd.game.mainserver.workspaceConfigPath", workDir.toString());
         // 必须在第一次取 Logger 之前设置：log4j2 只在初始化时读一次。

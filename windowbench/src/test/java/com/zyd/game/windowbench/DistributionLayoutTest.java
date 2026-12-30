@@ -100,15 +100,13 @@ public class DistributionLayoutTest {
         Path root = Files.createTempDirectory("wb-find-");
         try {
             Path bin = Files.createDirectories(root.resolve("bin"));
-            Files.createDirectories(root.resolve("proto").resolve("proto_desc_set"));
-            Files.createDirectories(root.resolve("proto").resolve("proto_mapping"));
-            Files.createFile(root.resolve("proto").resolve("proto_mapping").resolve("proto_mapping.xml"));
+            Files.createDirectories(root.resolve("proto"));
+            Files.createFile(root.resolve("proto").resolve("mapping.xml"));
 
-            assertEquals("存在的目录要能找到", root.resolve("proto").resolve("proto_desc_set").normalize(),
-                    DistributionLayout.findFrom(bin, DistributionLayout.PROTO_DESC_SET));
-            assertEquals("存在的文件要能找到", root.resolve("proto").resolve("proto_mapping")
-                            .resolve("proto_mapping.xml").normalize(),
-                    DistributionLayout.findFrom(bin, DistributionLayout.PROTO_MAPPING));
+            assertEquals("存在的目录要能找到", root.resolve("proto").normalize(),
+                    DistributionLayout.findFrom(bin, DistributionLayout.PROTO));
+            assertEquals("存在的文件要能找到", root.resolve("proto").resolve("mapping.xml").normalize(),
+                    DistributionLayout.findFrom(bin, "proto/mapping.xml"));
             assertNull("不存在的路径必须返回 null，不能返回一个不存在的 Path",
                     DistributionLayout.findFrom(bin, "proto/nope"));
         } finally {
@@ -121,8 +119,7 @@ public class DistributionLayoutTest {
      */
     @Test
     public void relativePathsMatchTheAssemblyLayout() {
-        assertEquals("proto/proto_desc_set", DistributionLayout.PROTO_DESC_SET);
-        assertEquals("proto/proto_mapping/proto_mapping.xml", DistributionLayout.PROTO_MAPPING);
+        assertEquals("proto", DistributionLayout.PROTO);
         assertEquals("config", DistributionLayout.CONFIG_DIR);
         assertEquals("发行包内 config/ 下的 msWorkspaceConfig.xml",
                 "config/msWorkspaceConfig.xml",

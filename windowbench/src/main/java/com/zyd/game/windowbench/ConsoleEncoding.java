@@ -1,7 +1,5 @@
 package com.zyd.game.windowbench;
 
-import java.io.FileDescriptor;
-import java.io.FileOutputStream;
 import java.io.PrintStream;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
@@ -39,6 +37,13 @@ import java.nio.charset.StandardCharsets;
  * <h2>何时调用</h2>
  * 每个 {@code main} 的第一件事。已经是对的编码时不做事（{@link PrintStream#charset()} 判断），
  * 所以被 {@link ClasspathLauncher} 以子进程启动时（那边已经传了 {@code -D}）不会有副作用。
+ *
+ * <h2>换流时为什么包装当前流</h2>
+ * 不能用 {@code new FileOutputStream(FileDescriptor.out)} 直接绑原生 fd：那样会绕过当前
+ * {@code System.out}/{@code System.err} 的外层包装（Surefire 的转发流、测试/日志捕获流等），
+ * 在 forked JVM 里就是向 Surefire 的事件通道直写裸字节（{@code Corrupted channel}）。
+ * 包装当前流（{@code new PrintStream(current, true, charset)}）让字节仍沿原委托链传递，
+ * 只改变编码这一层。
  */
 public final class ConsoleEncoding {
 
@@ -84,9 +89,10 @@ public final class ConsoleEncoding {
         if (charset.equals(current.charset())) {
             return;
         }
-        PrintStream replacement = new PrintStream(
-                new FileOutputStream(stream == Stream.STDOUT ? FileDescriptor.out : FileDescriptor.err),
-                true, charset);
+        // 包装当前流，而不是直接绑定 FileDescriptor.out/err：直接写原生 fd 会绕过
+        // 外层包装（Surefire 的 ForwardingPrintStream、测试/日志捕获流等），
+        // 在 forked JVM 里会污染 Surefire 的事件通道。包装当前流则保持整条委托链不变。
+        PrintStream replacement = new PrintStream(current, true, charset);
         if (stream == Stream.STDOUT) {
             System.setOut(replacement);
         } else {

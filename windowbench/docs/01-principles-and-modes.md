@@ -48,7 +48,7 @@
 
 ### 1. 业务载荷是 **Protobuf，不是 JSON**
 
-权威依据是 `proto_mapping.xml`（由 `protobuf-mapping` 插件从 `.proto` 生成）：
+权威依据是当前仓库的 `proto/mapping/*.xml`（由 `tools/proto-gen` 从 `.proto` 生成）：
 
 ```xml
 <File file="user/user_messages.proto" package="app.cs.user">

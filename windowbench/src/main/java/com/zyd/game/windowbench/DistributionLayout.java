@@ -9,7 +9,7 @@ import java.nio.file.Paths;
  * 发行包（assembly 产出的目录/zip）里的路径约定。
  * <p>
  * 存在的理由：这个工具<b>不只在 IDE 里跑</b> —— 打成发行包之后会被拷到别的机器（通常是 Linux）上，
- * 那里没有仓库、没有 {@code 上游业务服工程/target/generated-sources}，
+ * 那里没有仓库，proto 产物按当前仓库 {@code proto/} 的原布局随包发出，
  * 所以"从当前工作目录逐级向上找仓库"那条定位方式必然失效。
  * <p>
  * 发行包布局（与 {@code 旧版压测工程} 一致，照抄现成约定而不是另发明一套）：
@@ -17,8 +17,7 @@ import java.nio.file.Paths;
  * windowbench/
  *   bin/                        本模块自己的 class（assembly 的 fileSet）
  *   lib/                        所有依赖 jar
- *   proto/proto_desc_set/       protobuf 描述符集合（.ds）
- *   proto/proto_mapping/        cmd 映射 XML
+ *   proto/                      protobuf 描述符集合（.ds）与 cmd 映射 XML
  *   config/                     放你自己的 msWorkspaceConfig.xml（可选，见下）
  *   scenarios/  targets/        编排与清单 XML
  *   windowbench.sh / .bat       启动脚本
@@ -48,11 +47,8 @@ import java.nio.file.Paths;
  */
 public final class DistributionLayout {
 
-    /** 发行包内 proto 描述符集合的相对路径。 */
-    public static final String PROTO_DESC_SET = "proto/proto_desc_set";
-
-    /** 发行包内 cmd 映射 XML 的相对路径。 */
-    public static final String PROTO_MAPPING = "proto/proto_mapping/proto_mapping.xml";
+    /** 发行包内 proto 产物的相对路径（与当前仓库 {@code proto/} 布局一致，递归扫描 .ds / .xml）。 */
+    public static final String PROTO = "proto";
 
     /** 发行包内放置使用者自备配置的目录。 */
     public static final String CONFIG_DIR = "config";

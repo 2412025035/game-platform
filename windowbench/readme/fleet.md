@@ -20,7 +20,7 @@
 └────────┬────────────────────────────────────────────────────────┘
          │ Transport（可替换：websocket / 以后可能是 tcp、udp）
          │ MessageCodec（长度前缀 + msgType + cmd，与载体无关）
-         │ PbCodec（Protobuf，cmd ↔ 消息类名从 proto_mapping.xml 查）
+         │ PbCodec（Protobuf，cmd ↔ 消息类名从当前仓库 proto/mapping/*.xml 查）
          ▼
      游戏服
 ```
@@ -30,7 +30,7 @@
 
 ### 7.2 Protobuf，不是 JSON
 
-业务载荷是 **Protobuf**，权威依据是 `proto_mapping.xml`（由 `protobuf-mapping`
+业务载荷是 **Protobuf**，权威依据是当前仓库的 `proto/mapping/*.xml`（由 `tools/proto-gen`
 插件从 `.proto` 直接生成）：
 
 ```xml

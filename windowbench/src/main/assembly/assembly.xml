@@ -1,16 +1,15 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  发行包布局（沿用现成约定，而不是另发明一套）：
+  发行包布局：
     windowbench/
       bin/                     本模块自己的 class
       lib/                     所有依赖 jar
-      proto/proto_desc_set/    protobuf 描述符集合（.ds），供 PbCodec 用
-      proto/proto_mapping/     cmd 映射 XML
+      proto/                   protobuf 描述符集合（.ds）与 cmd 映射 XML
       scenarios/  targets/     编排与清单 XML
       config/                  使用者自备的 msWorkspaceConfig.xml（本包不预置，见 README）
       LICENSE / NOTICE / THIRD-PARTY-LICENSES.md / COMMERCIAL-LICENSE.md
       LGPL-2.1.txt / THIRD-PARTY-SOURCES.md / third-party-sources/
-                               许可与归属声明（AGPL-3.0/LGPL 要求随分发提供许可证副本与对应源码）
+               许可与归属声明（AGPL-3.0/LGPL 要求随分发提供许可证副本与对应源码）
       windowbench.sh / .bat    启动脚本
   formats 里同时给 tar.gz 与 zip：Linux 上 tar.gz 能保留 .sh 的可执行位，zip 不一定。
 -->
@@ -40,20 +39,17 @@
         </fileSet>
 
         <!--
-          proto 产物：由业务服工程的 generate-sources 生成，不在任何 jar 里。
-          必须随包发出，否则到了没有仓库的机器上 PbCodec 找不到描述符集合，
-          而报错会指向"proto 描述符"，让人以为是包坏了。
+          proto 产物：唯一来源是当前仓库的 proto/（含各协议面的 ds/*.ds 与 mapping/*.xml）。
+          必须随包发出，否则到了没有仓库的机器上 PbCodec 找不到描述符集合。
+          PbCodec 的两个池都递归扫描，所以直接按仓库原布局放进 proto/ 即可。
         -->
         <fileSet>
-            <directory>${protoDescSetDirectory}</directory>
-            <outputDirectory>proto/proto_desc_set</outputDirectory>
-            <includes>
-                <include>**/*.ds</include>
-            </includes>
-        </fileSet>
-        <fileSet>
-            <directory>${protoMappingDirectory}</directory>
-            <outputDirectory>proto/proto_mapping</outputDirectory>
+            <directory>../proto</directory>
+            <outputDirectory>proto</outputDirectory>
+            <excludes>
+                <exclude>README.md</exclude>
+                <exclude>**/*.proto</exclude>
+            </excludes>
         </fileSet>
 
         <!--

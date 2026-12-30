@@ -58,6 +58,15 @@ import com.zyd.game.actor.pool.TypePermitStats;
  *     <td>否 —— 它是<b>短路判据而不是观测</b>：关掉它等于关掉回收（可回收的 actor 永远扫不到）</td>
  *   </tr>
  *   <tr>
+ *     <td>{@code ActorMailbox#sliceStartedAtMillis}（时间片开始时间的写 / 读）与
+ *         {@code ActorRuntimeObservability#onSliceFinished}</td>
+ *     <td><b>热路径</b>：每个邮箱时间片开始写一次、结束读一次并取一次结束时刻</td>
+ *     <td>一次 {@code System.currentTimeMillis()}（vDSO）+ 一次 volatile 写 +
+ *         一次 volatile 读与阈值比较；无分配、无锁</td>
+ *     <td>否 —— 它是"运行态画像"：看门狗靠它定位卡住的消息体，不必每秒全量遍历所有邮箱；
+ *         片尾补判让慢片告警不依赖看门狗 tick 落点。关掉它就等于关掉慢片检测</td>
+ *   </tr>
+ *   <tr>
  *     <td>{@code ActorTypeEntry} 构造时的一行启动日志</td>
  *     <td>启动期每类型一次</td>
  *     <td>一行日志</td>
@@ -65,8 +74,10 @@ import com.zyd.game.actor.pool.TypePermitStats;
  *   </tr>
  * </table>
  * <p>
- * <b>结论（实测，不是估计）</b>：唯一落在热路径上的是峰值更新那一处，代价是一次原子操作。
- * 单线程实测 {@code AtomicInteger.accumulateAndGet} = <b>8.10 ns/op</b>
+ * <b>结论（实测，不是估计）</b>：落在热路径上的有两处 ——
+ * 峰值更新（一次原子操作），以及时间片时间戳与慢片补判（一次时钟读取 + 两次 volatile 访问，
+ * 与同一 {@code finally} 里的 {@code runningSlices.remove} 同量级）。
+ * 峰值更新的单线程实测 {@code AtomicInteger.accumulateAndGet} = <b>8.10 ns/op</b>
  * （{@code target/AtomicOpCost.java}，1 亿次取平均）——
  * 而同一模块的许可只由<b>该档位的单个 dispatcher 线程</b>获取，
  * 所以这个计数器在生产里是<b>无竞争</b>的，8.10 ns 就是真实值（不是竞争下的悲观值）。
@@ -84,6 +95,15 @@ import com.zyd.game.actor.pool.TypePermitStats;
  * <p>
  * 但"实测过"不等于"该一直开着"：这套观测是"为了定类型 cap 临时要的数据"，
  * 不是服务运行的必要条件，所以<b>生产默认关闭</b>（见下节）。
+ *
+ * <p>
+ * <b>重审条件</b>：上面"测不出代价"的结论以当前时间片粒度和并发窗口为前提。
+ * 当时间片显著变短（每片消息数降到个位数）、并发窗口大幅扩大且慢片告警开始频繁触发，
+ * 或新一轮 JFR 显示 {@code onSliceFinished} / {@code warnIfSlow} / {@code currentTimeMillis}
+ * 稳定进入热点且交替压测出现同向差异时，重新评估这一行的存废与实现。
+ * 替代方案的成本已量过一次：{@link ActorRuntime} 的 {@code runningSlices} 试过改为现算并回滚
+ * （{@code ActorThroughputBench} 吞吐 −3.7% / −5.4%，且 {@code stats()} 从 O(1) 退化为 O(邮箱数)），
+ * 不要不测就重做同一件事。
  *
  * <h2>怎么开 / 怎么关</h2>
  * <pre>{@code

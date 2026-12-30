@@ -331,18 +331,13 @@
           发行包 profile：dist（2026-12-01 恢复，显式开启）
           ============================================================================
 
-          为什么是 profile 而不是默认绑定 package：发行包需要 **proto 产物**
-          （描述符集合 + cmd 映射），它们由外部业务服工程的 generate-sources 产出，
-          不在任何 jar 里。默认绑定会让「只有 game-platform/ 的干净检出」一打包就失败，
-          而失败点在 assembly（构建最后一步），前面几分钟白等。
+          proto 产物唯一来源是当前仓库的 proto/（含各协议面的 ds/*.ds 与 mapping/*.xml），
+          按仓库原布局打进发行包的 proto/，不依赖任何外部工程的 generate-sources。
+          发行包里没有仓库，所以必须随包发出，否则 PbCodec 找不到描述符集合。
 
           用法（在 game-platform 下）：
             mvn -pl windowbench -Pdist -DskipTests package
           产物：windowbench/target/windowbench-1.0.0-dist/{,tar.gz,zip}
-
-          默认从仓库内的业务服参考工程取 proto 产物；在别的检出里用属性覆盖：
-            mvn -pl windowbench -Pdist -DskipTests package
-                -DprotoDescSetDirectory=<目录> -DprotoMappingDirectory=<目录>
 
           注意（踩过）：assembly 对不存在的 <fileSet><directory> 是**静默跳过**的 ——
           包能打出来、只是少 proto/ 或启动脚本，没有任何警告。所以打包后要检查包内容，
@@ -351,10 +346,6 @@
         -->
         <profile>
             <id>dist</id>
-            <properties>
-                <protoDescSetDirectory>../../server/pjc5-mainserver/target/generated-sources/proto_desc_set</protoDescSetDirectory>
-                <protoMappingDirectory>../../server/pjc5-mainserver/target/generated-sources/proto_mapping</protoMappingDirectory>
-            </properties>
             <build>
                 <plugins>
                     <plugin>

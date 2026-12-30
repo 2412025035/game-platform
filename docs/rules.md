@@ -85,5 +85,6 @@
   - 入口文件只放跨主题内容与索引，正文按主题归属唯一子文件；不得在入口与子文件重复正文。
 - **新增文档自检**：① 放对目录并登记相应索引（`plan-active.md` / `development-index.md` / `archive/module-docs/README.md`）；② 头部 3 行内写定位 + 导航（给谁读、查什么、目录/索引）；③ 超 16 KB 加小节标题，超 50 KB 拆入口 + 子目录；④ 历史记录不写进活动文档（迁归档并留指针）；⑤ 改完跑 `node scripts/check-guards.mjs`。
 - **历史不删除**：整理/迁移只做原文搬迁、标注与指针，不改写历史原文内容；迁移后必须更新引用、登记 `archive/` 索引。
+- **检索隔离**：`.rgignore` 排除 `archive/`、`platform-results/`、`target/`、`node_modules/`，默认 `rg` 与编辑器检索只读活动代码与现行文档；需查历史时显式 `rg --no-ignore` 或直接读 `archive/`，归档校验脚本不受影响。
 - **数字不写死**：易漂移的数量/体量描述用守卫口径（如「守卫 ≤ 40 KB」）或「以实测为准」代替精确旧数字。
 - **已拆分样例（入口 + 子目录，小节号沿用）**：`docs/reference/database-schema.md` → `database/`；`docs/reference/user-guide.md` → `user-guide/`；`docs/reference/config-strategy.md` → `config-strategy/`；`engine/docs/02-architecture.md` → `architecture/`、`03-config-and-transport.md` → `config-and-transport/`、`07-frame-compression.md` → `frame-compression/`；`windowbench/README.md` → `readme/`、`docs/02-fleet-load.md` → `fleet-load/`、`docs/03-results-and-config.md` → `results-and-config/`；`mainserver/docs/own-engine-deployment.md` → `own-engine-deployment/`；`server-rpc/README.md` → `server-rpc/docs/`；`gm/README.md` → `gm/docs/`；`db/README.md` → `db/docs/`。

@@ -1,6 +1,5 @@
 package com.zyd.game.windowbench;
 
-import org.junit.Assume;
 import org.junit.Test;
 
 import java.io.IOException;
@@ -32,11 +31,9 @@ import static org.junit.Assert.assertTrue;
  * 所以这里守三件事：<b>能解析</b>、<b>注释里没有 {@code --}</b>、
  * <b>每个 fileSet 的目录都存在且脚本在位</b>。第三条尤其重要，因为它防的是"静默少文件"。
  *
- * <h2>为什么用 Assume 跳过生成目录的检查</h2>
- * {@code protoDescSetDirectory} 指向 {@code 业务服工程} 的 {@code target/generated-sources}，
- * 那是 mainserver 构建的产物。在一个干净检出上先跑本模块用例时它还不存在 ——
- * 那种情况不该判失败（不是描述文件写错了），但也必须<b>明确跳过</b>，
- * 不能悄悄放过：用 {@link Assume} 让"跳过"出现在报告里。
+ * <h2>proto 目录的唯一来源</h2>
+ * {@code ../proto} 就是当前仓库的协议目录（已入库），不再依赖外部工程的生成目录，
+ * 因此所有 {@code <fileSet><directory>} 在干净检出上都必须存在。
  */
 public class AssemblyDescriptorTest {
 
@@ -49,16 +46,7 @@ public class AssemblyDescriptorTest {
      * 与"必须存在"的两类分开列。
      */
     private static final java.util.Map<String, String> PROPERTY_PATHS = java.util.Map.of(
-            "${project.build.outputDirectory}", "target/classes",
-            "${protoDescSetDirectory}", "../../server/pjc5-mainserver/target/generated-sources/proto_desc_set",
-            "${protoMappingDirectory}", "../../server/pjc5-mainserver/target/generated-sources/proto_mapping");
-
-    /**
-     * 这些属性的目标目录由 {@code 业务服工程} 的构建产出，干净检出上还没有 ——
-     * 那种情况跳过检查（用 {@code Assume}，让"跳过"出现在报告里），而不是判失败。
-     */
-    private static final List<String> PROPERTIES_NEEDING_MAINSERVER_BUILD =
-            List.of("${protoDescSetDirectory}", "${protoMappingDirectory}");
+            "${project.build.outputDirectory}", "target/classes");
 
     /**
      * 描述文件必须能解析，且注释里不能有 {@code --}。
@@ -103,7 +91,7 @@ public class AssemblyDescriptorTest {
     public void everyFileSetDirectoryExists() throws Exception {
         Path module = locateModuleRoot();
         Path descriptor = module.resolve("src/main/assembly/assembly.xml");
-        Assume.assumeTrue("找不到发行包描述，跳过", Files.isRegularFile(descriptor));
+        assertTrue("找不到发行包描述: " + descriptor, Files.isRegularFile(descriptor));
         String xml = Files.readString(descriptor, StandardCharsets.UTF_8);
 
         List<String> directories = new ArrayList<>();
@@ -114,7 +102,6 @@ public class AssemblyDescriptorTest {
         assertTrue("描述文件里应当有 fileSet 的 <directory>（否则用例失去意义）", directories.size() >= 4);
 
         List<String> missing = new ArrayList<>();
-        List<String> skipped = new ArrayList<>();
         List<String> unknownProperties = new ArrayList<>();
         for (String raw : directories) {
             String relative = raw;
@@ -130,11 +117,7 @@ public class AssemblyDescriptorTest {
             if (Files.isDirectory(resolved)) {
                 continue;
             }
-            if (raw.startsWith("${") && PROPERTIES_NEEDING_MAINSERVER_BUILD.contains(raw)) {
-                skipped.add(raw);
-            } else {
-                missing.add(raw + " → " + resolved);
-            }
+            missing.add(raw + " → " + resolved);
         }
 
         assertTrue("描述文件里出现了本用例不认识的 Maven 属性（" + unknownProperties
@@ -142,8 +125,6 @@ public class AssemblyDescriptorTest {
                 unknownProperties.isEmpty());
         assertTrue("这些 fileSet 目录不存在 —— assembly 会<b>静默跳过</b>它们，"
                 + "产出的包里会少文件且没有任何警告: " + missing, missing.isEmpty());
-        Assume.assumeTrue("业务服工程还没构建（" + skipped + "），跳过其生成目录的检查",
-                skipped.isEmpty());
     }
 
     /**
@@ -177,12 +158,9 @@ public class AssemblyDescriptorTest {
     public void packagedPathsMatchRuntimeConstants() throws Exception {
         Path module = locateModuleRoot();
         String xml = Files.readString(module.resolve("src/main/assembly/assembly.xml"), StandardCharsets.UTF_8);
-        assertTrue("描述文件里的描述符集合目录必须与 DistributionLayout 一致（"
-                        + DistributionLayout.PROTO_DESC_SET + "）",
-                xml.contains("<outputDirectory>" + DistributionLayout.PROTO_DESC_SET + "</outputDirectory>"));
-        assertTrue("描述文件里的 cmd 映射目录必须覆盖 DistributionLayout.PROTO_MAPPING 所在目录（"
-                        + DistributionLayout.PROTO_MAPPING + "）",
-                xml.contains("<outputDirectory>proto/proto_mapping</outputDirectory>"));
+        assertTrue("描述文件里的 proto 目录必须与 DistributionLayout 一致（"
+                        + DistributionLayout.PROTO + "）",
+                xml.contains("<outputDirectory>" + DistributionLayout.PROTO + "</outputDirectory>"));
         assertTrue("描述文件必须包含 config 目录（使用者放自备配置的地方）",
                 Files.isDirectory(module.resolve("src/main/dist").resolve(DistributionLayout.CONFIG_DIR)));
     }

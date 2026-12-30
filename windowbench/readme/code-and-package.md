@@ -68,7 +68,7 @@
 | `client/LoopbackTransport` | 内存回环载体：让上层状态机脱离网络可测（可强制半包/断连） |
 | `client/MessageCodec` | **消息层**：帧编解码 + 流式拆包（粘包/半包），与载体无关 |
 | `client/PbCodec` | **业务编码层**：cmd ↔ Protobuf 类名、消息 ↔ 字节 |
-| `client/ProtoAssets` | 定位 proto 产物（`.ds` 描述符集合 / `proto_mapping.xml`） |
+| `client/ProtoAssets` | 定位 proto 产物（只认当前仓库 `proto/`，或发行包 `proto/`，支持 `-D` 覆盖） |
 | `client/GameServerConnection` | 载体 + 消息层 + 请求响应关联 + 超时 + 断连失败；`open(factory)` 免接线顺序出错 |
 | `client/StubGameServer`（test） | 替身游戏服：真 WebSocket + 真协议 + 真 Protobuf，业务应答可编程 |
 | `fleet/FleetConfig` | 舰队配置（XML）+ 覆盖入口 + 开跑前的校验 |
@@ -117,8 +117,7 @@ cd game-platform && mvn -pl windowbench -am install -DskipTests
 ## 10. 打成发行包，拷到别的机器（含 Linux）
 
 > **当前状态（2026-12-01）：发行包由 `-Pdist` 显式开启**，默认构建不产出
-> （理由：发行包要把协议描述符集合一起打包，而它们由外部业务服工程的 generate-sources 产出；
-> 默认绑定会让「只有 game-platform/ 的干净检出」一打包就在最后一步失败）。
+> （理由：发行包要把当前仓库 `proto/` 的协议产物一起打包，打包后脱离仓库也能跑）。
 > 2026-12-01 已在 WSL（真实 Linux 内核）上验证过：解压后脚本可执行、proto 按发行根定位成功、
 > `fleet --dry-run` 正常；证据 `platform-results/2026-12-01_t08-wsl-correctness-and-dist/`。
 
@@ -131,9 +130,8 @@ cd game-platform && mvn -pl windowbench -am install -DskipTests
 mvn -pl windowbench -Pdist -DskipTests package
 ```
 
-proto 产物默认取仓库内的业务服参考工程
-（`../../server/pjc5-mainserver/target/generated-sources/{proto_desc_set,proto_mapping}`）；
-别的检出用 `-DprotoDescSetDirectory=<目录> -DprotoMappingDirectory=<目录>` 覆盖。
+proto 产物唯一来源是当前仓库的 `proto/`，按原布局打进发行包 `proto/`；
+运行期要换协议用 `-Dwindowbench.proto.descSet=<目录> -Dwindowbench.proto.mapping=<路径>` 覆盖。
 
 产物在 `windowbench/target/`：
 
@@ -157,14 +155,13 @@ proto 产物默认取仓库内的业务服参考工程
 windowbench/
   bin/                     本模块自己的 class
   lib/                     全部依赖 jar（含 业务服工程，业务适配器需要它）
-  proto/proto_desc_set/    PB 描述符集合（.ds）—— 从业务服工程的构建产物里取的
-  proto/proto_mapping/     cmd 映射 XML
+  proto/                   当前仓库的协议产物（ds/*.ds 与 mapping/*.xml）
   scenarios/  targets/     现成的编排与清单 XML
   config/                  使用者自备的 msWorkspaceConfig.xml（见 10.4）
   windowbench.sh / .bat    启动脚本
 ```
 
-**proto 产物必须随包发出**：它们由 mainserver 的 `generate-sources` 生成、不在任何 jar 里，
+**proto 产物必须随包发出**：它们不在任何 jar 里，
 到了没有仓库的机器上就再也找不到。所以 `DistributionLayout` 会**按本类所在位置反推发行根**
 （`bin/` 或 `lib/` 的父目录），再找 `<发行根>/proto/...` —— 于是**不用加任何 `-D` 参数**，
 从任意工作目录启动都能找到。

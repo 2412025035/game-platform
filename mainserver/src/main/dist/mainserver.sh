@@ -18,7 +18,7 @@
 #   MS_HOME           部署根，缺省 = 本脚本所在目录。
 #   MS_WORKSPACE      config\ 下的工作区目录名，缺省为空 = 直接用 config\。
 #   MS_ENGINE_CONFIG  自有引擎的 yaml 目录，缺省 = 业务配置目录（实际部署里两者通常在一起）。
-#   MS_PROTO_ROOT     含 proto_desc_set/ 与 proto_mapping/ 的目录，缺省 = <root>/proto。
+#   MS_PROTO_ROOT     当前仓库的 proto/ 根（含 ds/*.ds 与 mapping/*.xml），缺省 = <root>/proto。
 #   MS_JAVA_OPTS      额外 JVM 参数，缺省 = -Xms512m -Xmx2g。
 #
 # 目录布局、每个 -D 的含义与失败现象：mainserver/docs/own-engine-deployment.md
@@ -72,8 +72,8 @@ exec "$JAVA" $JAVA_OPTS \
     -Dcom.zyd.game.mainserver.workspaceConfigPath="$CFG" \
     -Dcom.zyd.game.engine.configPath="$ECFG" \
     -Dcom.zyd.game.engine.workspaceConfigPath="$ECFG/workspace.yaml" \
-    -Dcom.zyd.game.engine.protoDescSetPath="$PROTO/proto_desc_set" \
-    -Dcom.zyd.game.engine.protoMappingPath="$PROTO/proto_mapping" \
+    -Dcom.zyd.game.engine.protoDescSetPath="$PROTO" \
+    -Dcom.zyd.game.engine.protoMappingPath="$PROTO" \
     -Djava.library.path="$ROOT/native_library" \
     -cp "bin:lib/*" \
     com.zyd.game.gameserver.ServerLauncher "$@"

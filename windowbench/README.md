@@ -28,7 +28,7 @@
    先用 `GenerateAdapterSkeleton` 生成适配器，或用 `--adapterSource`；
 3. **proto 产物不在 jar 里**：描述符集合与 cmd 映射由业务服工程的 `generate-sources` 产出，
    本模块按约定定位（见 `client/ProtoAssets`）—— 发行包（`-Pdist`）会把它们放进 `proto/`，
-   其余场景用 `-Dwindowbench.proto.descSet` / `-Dwindowbench.proto.mapping` 指定；
+   其余场景用 `-Dwindowbench.proto.descSet` / `-Dwindowbench.proto.mapping` 覆盖；
 4. **`module-info.java`**（模块名 `com.zyd.game.windowbench`，多一条 `requires java.compiler`
    给适配器源码就地编译用），见 `copilot-instructions.md` §九；
 5. **与自有引擎的线格式兼容用例**（`client` 包：`EngineWireCompatibilityTest` ×2 +

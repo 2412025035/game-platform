@@ -802,7 +802,7 @@ public final class OwnEngineLoginProbe {
                 + " [--work-dir=<目录>] [--port=<端口>] [--account=<账号>] [--zone=<zoneId>]");
         System.err.println("  （前两项不写时读工作目录的 ops.properties，模板见 ops.properties.example）");
         System.err.println("  --source-config-dir  含 msConfig.xml 与 msWorkspaceConfig.xml 的目录");
-        System.err.println("  --proto-root         含 proto_desc_set/ 与 proto_mapping/ 的目录");
+        System.err.println("  --proto-root         当前仓库的 proto/ 根（含 ds/*.ds 与 mapping/*.xml）");
         System.err.println("  --port               自有引擎监听端口（缺省 60222；别与 A 探针的 60221 冲突）");
         System.err.println("  --flow               mechanism（缺省，dev 扩展验证 5 条机制）");
         System.err.println("                       business（装 UserExtension，跑真实登录链 + 断线重连）");

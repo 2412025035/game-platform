@@ -124,10 +124,10 @@ $cp = ($cp.Split(';') | Where-Object { $_ -notmatch ' ' }) -join ';'   # 剔掉�
 **五条必须记住的**：
 
 1. **proto 产物要随包发出，并且运行时能自己找到**。
-   原版里它们由外部业务服工程的 `generate-sources` 生成；本副本没有那个生成步骤，
-   基准用的是自建测试样例（`tools/OwnEngineLaneProtocol` / `OwnEngineClaimProtocol` /
-   `OwnEngineBroadcastProtocol`，描述符集合与 cmd 映射都自包含）。无论哪种来源，
-   它们都**不在本模块的 jar 里**，所以要随包发出并在运行时按路径找。
+   唯一来源是当前仓库的 `proto/`（含各协议面的 `ds/*.ds` 与 `mapping/*.xml`）；
+   自建测试样例（`tools/OwnEngineLaneProtocol` / `OwnEngineClaimProtocol` /
+   `OwnEngineBroadcastProtocol`）则自包含描述符与映射。二者都**不在本模块的 jar 里**，
+   所以要随包发出并在运行时按路径找。
    所以 `DistributionLayout` 按**本类所在位置**（`CodeSource`）反推发行根 ——
    `bin/` / `lib/` / `classes/` 三者的父目录 —— 再找 `<发行根>/proto/...`。
    用工作目录推是错的：使用者可能在任意目录执行 `/opt/windowbench/windowbench.sh`。
@@ -167,7 +167,5 @@ $cp = ($cp.Split(';') | Where-Object { $_ -notmatch ' ' }) -join ';'   # 剔掉�
   `-Dmaven.repo.local=` 在命令行上不生效，用 `MAVEN_OPTS` 环境变量可以。
   根治是重新手打那一行路径。
 
-**离线构建的额外限制**：外部业务服工程的 `generate-sources` 若需从版本库检出 proto 源码，
-离线必然失败；若目标服正在运行、`target/generated-sources/proto` 被占用，还会报 `Cannot remove ...`。
-所以完整 `mvn package` 要在有网络、目标服未运行的环境上做，或使用已生成的产物目录与 `-DprotoDescSetDirectory` /
-`-DprotoMappingDirectory` 指向。
+**离线构建**：proto 产物已入库，当前仓库的 `proto/` 随包发出，不再依赖外部工程的
+`generate-sources`；运行期要换协议用 `-Dwindowbench.proto.descSet` / `-Dwindowbench.proto.mapping` 覆盖。

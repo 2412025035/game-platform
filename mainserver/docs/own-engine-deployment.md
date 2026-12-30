@@ -25,7 +25,7 @@
 |---|---|---|
 | 引擎配置 | `engine.yaml` / `observer.yaml` / `extension.yaml` / `handler.yaml`（+ 可选 `transport.yaml`） | `game-platform/engine`（`-Dcom.zyd.game.engine.configPath`） |
 | 业务配置 | `msConfig.xml` + `msWorkspaceConfig.xml` | 本模块 `config/AppConfig`（`-Dcom.zyd.game.mainserver.configPath`） |
-| 协议描述符 | `proto_desc_set/` + `proto_mapping/` | 引擎的 PB 处理器（两个 `-D`） |
+| 协议描述符 | `proto/`（含 `ds/*.ds` 与 `mapping/*.xml`） | 引擎的 PB 处理器（两个 `-D` 都指向此目录） |
 | 日志 | `log4j2.xml` | log4j2（`-Dlog4j.configurationFile`） |
 
 **业务那两份 XML 用现有部署的原文件**（不要重写）—— 自有引擎只是换了个「谁来驱动传输」，
@@ -84,8 +84,7 @@ jdbc:mysql://<host>:3306/<db>?permitMysqlScheme=true
     ip_white.txt / ip_block.txt    # 可选（业务按需放这里）
     port.txt / pid.txt             # 运行期自动写入的工作区状态文件
   proto/
-    proto_desc_set/                # 自家协议描述符（*.ds）
-    proto_mapping/                 # 自家协议映射（*.xml）
+    proto/                         # 当前仓库的协议产物（ds/*.ds 与 mapping/*.xml）
   LICENSE / NOTICE / COMMERCIAL-LICENSE.md / THIRD-PARTY-LICENSES.md
   LGPL-2.1.txt / THIRD-PARTY-SOURCES.md   # MariaDB 驱动 LGPL 合规全文与源码/替换说明
   third-party-sources/mariadb-java-client-3.5.11-sources.jar

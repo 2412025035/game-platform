@@ -1,7 +1,7 @@
 # 验证入口、反兼容守卫与收口证据（2026-12-29）
 
 > 规则见 `docs/rules.md`；守卫清单完整版见 `docs/plans/todo/clean-final-state-refactor-2026-12-28.md` §4。
-> 默认真库/真 Redis 前置见 `archive/plans/done/external-integration-test-configuration-cleanup-2026-12-22.md` 与 `archive/reports/external-integration-regression-2026-12-29.md`。
+> 默认真库/真 Redis 前置见 `archive/plans/done/external-integration-test-configuration-cleanup-2026-12-22.md` 与 `archive/reports/external-integration-regression-2026-12-29.md`（该报告为 2026-12-29 阶段 3 之前的回归口径 `5180/0/0/26`；当前基线以 `scripts/verification-baseline.json` 为准）。
 
 ## 1. 默认验证命令
 
@@ -23,7 +23,7 @@
 
 Redis 默认真实地址：读资源库 `redissource` 中启用的 `session` 节点（与 mainserver 的 `RedisConfigLoader` 同一配置源，端口变更会同步到该表）；显式 `-Dplatform.redis.endpoint=host:port` 仍可覆盖；配置缺失、读取失败或无可用节点直接失败，不跳过。
 
-根 POM 默认 Surefire 降噪：`surefire.printSummary=false`、`maven.test.redirectTestOutputToFile=true`、`trimStackTrace=true`，并默认排除三类重型验收（`CrossMatchLoadTest` / `CrossServerNodeChaosTest` / `ThreeGameServerMatchE2ETest`）；它们不随全量 `test` 执行，必须用上表的显式命令运行。全量 `test` 在启动 Maven 前自动执行 `check-guards.mjs` 快速守卫，失败即中止。`node scripts/run-mvn-quiet.mjs [maven-args...]` 运行前清理旧 Surefire 报告，全量日志流式写入 `platform-results/mvn/<时间戳>-mvn.log`，控制台只回显摘要、按类跳过清单（含白名单原因）、最慢测试类前 10、失败类全量列表与模块汇总；全量 `test` 读取 `scripts/verification-baseline.json`（`run` / `skipped` / `skipAllowlist`），少跑、跳过数增加、未登记跳过或白名单数量变化即红。需要详细日志时传 `-Dsurefire.printSummary=true` / `-Dmaven.test.redirectTestOutputToFile=false` / `-DtrimStackTrace=false`，或设 `QUIET_SHOW_LOG=1` 回显全量日志。测试稳定性排查优先用 L1 定向验证（只跑目标模块）重复验证，不靠放宽断言；全量回归必须串行执行（共享本机 MySQL 与固定端口），不要并行启动多个 Maven。测试执行按依赖方向单向分层：上层模块（如 `mainserver`）改动只跑上层用例，`-am` 只用于 L1 依赖准备；底层共享模块（如 `actor-virtual`、`server-rpc`）改动先跑自身用例，再向上跑受影响的依赖方用例，契约或行为变化时同步修改上层断言（`-pl <改动模块> -amd -Dmaven.test.skip=true install` 可重建下游，但不得据此默认跑下游全量测试）；收口前再跑 L2 全量回归。
+根 POM 默认 Surefire 降噪：`surefire.printSummary=false`、`maven.test.redirectTestOutputToFile=true`、`trimStackTrace=true`，并默认排除三类重型验收（`CrossMatchLoadTest` / `CrossServerNodeChaosTest` / `ThreeGameServerMatchE2ETest`）；它们不随全量 `test` 执行，必须用上表的显式命令运行。全量 `test` 在启动 Maven 前自动执行 `check-guards.mjs` 快速守卫，失败即中止。`node scripts/run-mvn-quiet.mjs [maven-args...]` 运行前清理旧 Surefire 报告，全量日志流式写入 `platform-results/mvn/<时间戳>-mvn.log`，控制台只回显摘要、按类跳过清单（含白名单原因）、最慢测试类前 10、失败类全量列表与模块汇总；全量 `test` 读取 `scripts/verification-baseline.json`（`run` / `skipped` / `skipAllowlist`），少跑、跳过数增加、未登记跳过或白名单数量变化即红。需要详细日志时传 `-Dsurefire.printSummary=true` / `-Dmaven.test.redirectTestOutputToFile=false` / `-DtrimStackTrace=false`，或设 `QUIET_SHOW_LOG=1` 回显全量日志。测试稳定性排查优先用 L1 定向验证（只跑目标模块）重复验证，不靠放宽断言；全量回归必须串行执行（共享本机 MySQL 与固定端口），不要并行启动多个 Maven。测试执行按依赖方向单向分层：上层模块（如 `mainserver`）改动只跑上层用例，`-am` 只用于 L1 依赖准备；底层共享模块（如 `actor-virtual`、`server-rpc`）改动先跑自身用例，再向上跑受影响的依赖方用例，契约或行为变化时同步修改上层断言（`-pl <改动模块> -amd -Dmaven.test.skip=true install` 可重建下游，但不得据此默认跑下游全量测试）；收口前再跑 L2 全量回归。Windows PowerShell 5.1 会拆开带点号的 `-D` 参数（如 `-Dsurefire.failIfNoSpecifiedTests=false`），`run-mvn-quiet.mjs` 已在入口自动拼回这类参数，可照表直接执行。
 
 ## 2. 必过测试闸门（真实依赖，禁止替身假绿）
 

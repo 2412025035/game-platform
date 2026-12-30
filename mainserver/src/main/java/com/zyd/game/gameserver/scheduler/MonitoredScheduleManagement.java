@@ -55,16 +55,16 @@ final class MonitoredScheduleManagement implements ScheduleManagement {
     @Override
     public Future<?> register(JobContext jobContext) {
         ScheduleMonitorContext context = contextCreator.create(jobContext);
-        monitor.beforeJobRegister(context);
+        safeMonitor(() -> monitor.beforeJobRegister(context));
         Runnable wrapped = () -> {
-            monitor.beforeJobRun(context);
+            safeMonitor(() -> monitor.beforeJobRun(context));
             try {
                 jobContext.runnable.run();
             } catch (Throwable t) {
                 context.setThrowable(t);
                 throw t;
             } finally {
-                monitor.afterJobRun(context);
+                safeMonitor(() -> monitor.afterJobRun(context));
             }
         };
         // 先标记「计划开始时刻」，再交给裸调度器注册（2026-11-23 修）：
@@ -75,7 +75,18 @@ final class MonitoredScheduleManagement implements ScheduleManagement {
         context.setRegisterFinish();
         Future<?> future = delegate.register(new JobContext(wrapped, jobContext.scheduleType, jobContext.delay,
                 jobContext.period, jobContext.timeUnit, jobContext.jobType));
-        monitor.afterJobRegister(context);
+        safeMonitor(() -> monitor.afterJobRegister(context));
         return future;
+    }
+
+    /** 监控是旁路：钩子抛异常只记录，不能替换业务执行结果或让注册失败。 */
+    private void safeMonitor(Runnable hook) {
+        try {
+            hook.run();
+        } catch (Throwable t) {
+            if (logger != null) {
+                logger.warn("<MonitoredScheduleManagement> 调度监控钩子失败，已忽略", t);
+            }
+        }
     }
 }

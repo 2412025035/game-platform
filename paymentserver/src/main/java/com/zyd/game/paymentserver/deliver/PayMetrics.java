@@ -40,6 +40,8 @@ public final class PayMetrics {
 
     private final Map<String, AtomicLong> gauges = new ConcurrentHashMap<>();
 
+    private final Map<String, Counter> deliveredCounters = new ConcurrentHashMap<>();
+
     private PayMetrics(MeterRegistry registry) {
         this.registry = registry;
     }
@@ -53,15 +55,18 @@ public final class PayMetrics {
         return new PayMetrics(null);
     }
 
-    /** 记一次投递结论。 */
+    /** 记一次投递结论。Counter 按 (outcome, resultCode) 缓存，避免每次投递重新构建并注册。 */
     public void delivered(String outcome, String resultCode) {
         if (registry == null) {
             return;
         }
-        Counter.builder("pay_deliver")
-                .tag("outcome", safe(outcome))
-                .tag("result", safe(resultCode))
-                .register(registry)
+        String safeOutcome = safe(outcome);
+        String safeResult = safe(resultCode);
+        String key = safeOutcome + '|' + safeResult;
+        deliveredCounters.computeIfAbsent(key, ignored -> Counter.builder("pay_deliver")
+                .tag("outcome", safeOutcome)
+                .tag("result", safeResult)
+                .register(registry))
                 .increment();
     }
 

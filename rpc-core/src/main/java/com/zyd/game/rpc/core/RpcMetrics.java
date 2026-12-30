@@ -41,9 +41,15 @@ public final class RpcMetrics {
     static final String CALL_FAILED = "CallFailed";
     static final String LATENCY_MS = "CallLatencyMs";
 
-    private final ConcurrentHashMap<String, AtomicLong> series = new ConcurrentHashMap<String, AtomicLong>();
+    private final ConcurrentHashMap<String, AtomicLong> series;
 
     private RpcMetrics() {
+        this(new ConcurrentHashMap<String, AtomicLong>());
+    }
+
+    /** 用例注入故障 map 以验证监控异常不会冒泡到 RPC 调用链；生产只用 {@link #INSTANCE}。 */
+    RpcMetrics(ConcurrentHashMap<String, AtomicLong> series) {
+        this.series = series;
     }
 
     /** 用例用：每个测试拿一个独立实例，互不影响（生产只用 {@link #INSTANCE}）。 */
@@ -65,11 +71,15 @@ public final class RpcMetrics {
     }
 
     private void add(String kind, long delta, String method, String... extra) {
-        StringBuilder name = new StringBuilder(48).append(PREFIX).append('|').append(kind).append('|').append(method);
-        for (String part : extra) {
-            name.append('|').append(part);
+        try {
+            StringBuilder name = new StringBuilder(48).append(PREFIX).append('|').append(kind).append('|').append(method);
+            for (String part : extra) {
+                name.append('|').append(part);
+            }
+            series.computeIfAbsent(name.toString(), key -> new AtomicLong()).addAndGet(delta);
+        } catch (Throwable ignored) {
+            // 观测绝不把异常抛回 RPC 调用链（正常完成、失败与异常分支都直接调用本类）。
         }
-        series.computeIfAbsent(name.toString(), key -> new AtomicLong()).addAndGet(delta);
     }
 
     /** 当前读数（键路径 → 值，按键升序）。耗时序列的值是累计毫秒。 */

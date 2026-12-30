@@ -1,0 +1,5 @@
+# .mvn 同时作为 Maven 进程的 java.io.tmpdir（见 jvm.config）：
+# 只跟踪配置文件，忽略运行期临时文件。
+*
+!.gitignore
+!jvm.config

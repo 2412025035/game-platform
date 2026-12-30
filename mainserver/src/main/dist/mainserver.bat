@@ -31,7 +31,7 @@ rem   MS_HOME           deploy root, default = the directory of this script.
 rem   MS_WORKSPACE      workspace folder under config\, default = empty -> config\
 rem   MS_ENGINE_CONFIG  own-engine yaml directory, default = the business
 rem                     config directory (they usually live together).
-rem   MS_PROTO_ROOT     holds proto_desc_set\ and proto_mapping\, default =
+rem   MS_PROTO_ROOT     current repo proto/ root (ds/*.ds + mapping/*.xml), default =
 rem                     <root>\proto
 rem   MS_JAVA_OPTS      extra JVM options, default = -Xms512m -Xmx2g
 rem ============================================================================
@@ -93,8 +93,8 @@ rem module. Details: mainserver/docs/own-engine-deployment.md section 4.
  -Dcom.zyd.game.mainserver.workspaceConfigPath="%CFG%" ^
  -Dcom.zyd.game.engine.configPath="%ECFG%" ^
  -Dcom.zyd.game.engine.workspaceConfigPath="%ECFG%\workspace.yaml" ^
- -Dcom.zyd.game.engine.protoDescSetPath="%PROTO%\proto_desc_set" ^
- -Dcom.zyd.game.engine.protoMappingPath="%PROTO%\proto_mapping" ^
+ -Dcom.zyd.game.engine.protoDescSetPath="%PROTO%" ^
+ -Dcom.zyd.game.engine.protoMappingPath="%PROTO%" ^
  -Djava.library.path="%ROOT%native_library" ^
  -cp "bin;lib\*" ^
  com.zyd.game.gameserver.ServerLauncher %*

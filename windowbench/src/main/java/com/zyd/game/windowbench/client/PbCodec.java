@@ -14,7 +14,7 @@ import java.nio.file.Path;
  * <p>
  * 游戏服的业务载荷是 <b>Protobuf</b>（服务端与 gameclient 都用
  * {@code com.zyd.game.protobuf.support} 这套动态编解码），不是 JSON ——
- * 权威依据是 {@code proto_mapping.xml} 的 {@code <req>/<resp>} 映射，
+ * 权威依据是当前仓库 {@code proto/mapping/*.xml} 的 {@code <req>/<resp>} 映射，
  * 它由 {@code protobuf-mapping} 插件从 {@code .proto} 直接生成：
  * <pre>
  * &lt;File file="user/user_messages.proto" package="app.cs.user"&gt;
@@ -69,7 +69,7 @@ public final class PbCodec {
      *
      * @param descriptorSetDir 描述符集合目录（递归读取其中的 {@code .ds} 文件）
      * @param mappingPath      cmd 映射（递归读取其中的 {@code .xml} 文件，通常就是
-     *                         {@code proto_mapping.xml}）
+     *                         {@code proto/mapping/*.xml} 或发行包 {@code proto/}）
      * @throws IllegalStateException 路径不存在、或加载后查不到 {@code 0_0}
      */
     public static PbCodec load(Path descriptorSetDir, Path mappingPath) {
@@ -153,7 +153,7 @@ public final class PbCodec {
         String clsName = ProtobufMappingPool.instance.getMsgClsName(type, cmd);
         if (clsName == null) {
             throw new IllegalStateException("cmd 没有对应的 " + type + " 消息定义: " + cmd
-                    + "；请确认 proto_mapping.xml 里有这个 cmd（注意大小写，例如 0_A 而不是 0_a）");
+                    + "；请确认当前仓库 proto/mapping/*.xml 里有这个 cmd（注意大小写，例如 0_A 而不是 0_a）");
         }
         return clsName;
     }

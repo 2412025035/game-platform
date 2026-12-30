@@ -165,30 +165,19 @@ final class OwnEngineWorkDir {
     }
 
     /**
-     * 与 {@link #applySystemProperties(Path, Path)} 相同，另外把<b>本工程自有</b>的协议资源
-     * （{@code game-platform/proto/com/zyd/.../<面>/} 下的 {@code ds/} 与 {@code mapping/}）追加到两个路径里。
+     * 两个引擎路径都指向当前仓库的 {@code proto/} 根（递归扫 {@code .ds} 与 {@code mapping/*.xml}）。
      *
-     * <p><b>为什么要追加而不是替换</b>：外部工程产出的描述符集与映射表是 CmdPb 能解析
-     * 登录等既有 cmd 的前提，我们的协议只是<b>多一份</b>；引擎侧的两个属性支持 {@code ;} 分隔的多路径
-     * （见 {@code CmdPbMessageHandler#splitPaths}），且必须一次性交给同一次加载
-     * （描述符池是整体替换语义）。
-     *
-     * <p><b>为什么是列表而不是一个目录</b>：自有协议面已经不止一个（配置握手 {@code 90_1_0}、
-     * 玩家邮箱 {@code 90_2_*}、登录 {@code 0_*}），目录按消费方 Java 包摆（见
-     * {@code game-platform/proto/README.md}），于是这里天然要接受多个目录。传单个目录的旧写法仍可用 ——
-     * 见上面那个重载。
-     *
-     * @param extraProtoDirs 每个都含 {@code ds/} 与 {@code mapping/}；空表 = 只用外部协议
+     * <p>显式传入的 {@code extraProtoDirs} 仍按 {@code ;} 追加，但协议单一出处仍是仓库的 {@code proto/}。
      */
     static void applySystemProperties(Path workDir, Path protoRoot, java.util.List<Path> extraProtoDirs) {
         System.setProperty(SystemPropertyKeys.CONFIG_PATH, workDir.toString());
         System.setProperty(SystemPropertyKeys.WORKSPACE_CONFIG_PATH,
                 workDir.resolve("workspace.yaml").toString());
-        String descPaths = protoRoot.resolve("proto_desc_set").toString();
-        String mappingPaths = protoRoot.resolve("proto_mapping").toString();
+        String descPaths = protoRoot.toString();
+        String mappingPaths = protoRoot.toString();
         for (Path extraProtoDir : extraProtoDirs) {
-            descPaths = descPaths + ";" + extraProtoDir.resolve("ds");
-            mappingPaths = mappingPaths + ";" + extraProtoDir.resolve("mapping");
+            descPaths = descPaths + ";" + extraProtoDir;
+            mappingPaths = mappingPaths + ";" + extraProtoDir;
         }
         System.setProperty(SystemPropertyKeys.PROTO_DESCRIPTOR_SET_PATH, descPaths);
         System.setProperty(SystemPropertyKeys.PROTO_MAPPING_PATH, mappingPaths);

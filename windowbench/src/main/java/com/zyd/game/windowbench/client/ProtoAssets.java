@@ -1,6 +1,5 @@
 package com.zyd.game.windowbench.client;
 
-import com.zyd.game.windowbench.ArtifactLocator;
 import com.zyd.game.windowbench.DistributionLayout;
 
 import java.nio.file.Files;
@@ -8,22 +7,21 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 
 /**
- * 定位 proto 产物（描述符集合、cmd 映射）的约定。
+ * 定位压测端需要的 proto 产物（描述符集合、cmd 映射）。
  * <p>
- * 协议定义与产物已归本工程所有：仓库根的 {@code proto/} 下放 {@code .proto}、{@code .ds} 与
- * {@code mapping/*.xml}，描述符池与映射池都支持递归扫描目录，因此 {@code proto/} 根可同时作为
- * 描述符目录与映射根。老的外部业务服工程 {@code target/generated-sources/proto_*} 仅作为兼容回退。
- *
- * <h2>定位顺序</h2>
+ * <b>唯一权威来源：当前仓库的 {@code proto/}</b>（见 {@code game-platform/proto/README.md}）。
+ * 不再搜索外部工程目录（例如 {@code ../../server/pjc5-mainserver/target/generated-sources}）——
+ * 那些产物不属于本仓库，也不受本仓库的 {@code tools/proto-gen --check} 守护，
+ * 一旦命中会让压测对着另一份协议跑而毫无察觉。
+ * <p>
+ * 定位顺序：
  * <ol>
- *   <li>系统属性 {@code windowbench.proto.descSet} / {@code windowbench.proto.mapping}（最高优先级）；</li>
- *   <li><b>仓库自有 proto</b>：从当前工作目录向上找到含
- *       {@code com/zyd/game/gameserver/user/ds/user_messages.ds} 与对应 {@code mapping/user.xml}
- *       的 {@code proto/} 目录（见 {@link ArtifactLocator}）；</li>
- *   <li><b>发行包布局</b>：{@code <发行根>/proto/proto_desc_set}（见 {@link DistributionLayout}）——
- *       打成发行包拷到别的机器（通常是 Linux）时用这条，那里没有仓库；</li>
- *   <li>兼容回退：从当前工作目录逐级向上找任一模块下的
- *       {@code target/generated-sources/proto_desc_set}。</li>
+ *   <li>系统属性 {@code windowbench.proto.descSet} / {@code windowbench.proto.mapping}
+ *       （显式覆盖，用于把协议产物换到另一处检出或发行包）；</li>
+ *   <li><b>发行包布局</b>：{@code <发行根>/proto}（见 {@link DistributionLayout}）——
+ *       拷到没有仓库的机器上时用这条；</li>
+ *   <li><b>当前仓库根</b>：{@code <仓库根>/proto}（含各协议面的 {@code ds/*.ds} 与
+ *       {@code mapping/*.xml}）。两个池都递归扫描，所以两个键指向同一个目录即可读到全部协议面。</li>
  * </ol>
  * 找不到就<b>明确报错</b>，而不是让后面每个 cmd 都查不到类名。
  */
@@ -32,38 +30,32 @@ public final class ProtoAssets {
     public static final String PROP_DESC_SET = "windowbench.proto.descSet";
     public static final String PROP_MAPPING = "windowbench.proto.mapping";
 
-    /** 仓库自有 proto 根的识别文件（相对 {@code proto/}）。 */
-    private static final String REPO_PROTO_DESC_MARKER = "com/zyd/game/gameserver/user/ds/user_messages.ds";
-    private static final String REPO_PROTO_MAPPING_MARKER = "com/zyd/game/gameserver/user/mapping/user.xml";
-
-    /** 相对「某个模块根」的兼容回退路径（模块根由 {@link ArtifactLocator} 在向上查找时确定）。 */
-    private static final String DESC_SET_RELATIVE = "target/generated-sources/proto_desc_set";
-    private static final String MAPPING_RELATIVE = "target/generated-sources/proto_mapping/proto_mapping.xml";
+    /** 仓库根下唯一的协议目录。 */
+    public static final String REPO_PROTO_DIR = "proto";
 
     private ProtoAssets() {
     }
 
     /**
-     * 描述符集合目录（含 {@code .ds} 文件；默认是仓库自有 {@code proto/} 根）。
+     * 描述符集合目录（含 {@code .ds} 文件）；找不到时抛异常。
      */
     public static Path descriptorSetDir() {
         Path found = findDescriptorSetDir();
         if (found == null) {
-            throw new IllegalStateException("找不到 proto 描述符集合；从 " + Paths.get("").toAbsolutePath()
-                    + " 向上没有找到仓库自有 proto/（应含 " + REPO_PROTO_DESC_MARKER + "），"
-                    + "也没有 " + DESC_SET_RELATIVE
-                    + "，发行包里也没有 " + DistributionLayout.PROTO_DESC_SET
-                    + "（发行根=" + DistributionLayout.root() + "）"
-                    + "。请确认 game-platform/proto 完整，或用 -D" + PROP_DESC_SET + "=<目录> 指定");
+            throw new IllegalStateException("找不到 proto 描述符集合；只认当前仓库的 " + REPO_PROTO_DIR
+                    + "（发行包里为 " + DistributionLayout.PROTO + "，发行根="
+                    + DistributionLayout.root() + "），当前工作目录=" + Paths.get("").toAbsolutePath()
+                    + "。可用 -D" + PROP_DESC_SET + "=<目录> 显式指定");
         }
         return found;
     }
 
     /**
-     * 描述符集合是否可用（<b>不抛异常</b>）。供诊断与兼容调用方使用。
+     * 协议产物是否可用（<b>不抛异常</b>）。供需要先探测再决定行为的调用方使用。
      */
     public static boolean isDescriptorSetAvailable() {
-        return findDescriptorSetDir() != null;
+        Path descSet = findDescriptorSetDir();
+        return descSet != null && Files.isDirectory(descSet) && Files.exists(mappingXml());
     }
 
     private static Path findDescriptorSetDir() {
@@ -71,57 +63,68 @@ public final class ProtoAssets {
         if (override != null && !override.isEmpty()) {
             return Paths.get(override).toAbsolutePath().normalize();
         }
-        Path repoProto = findRepoProtoRoot();
-        if (repoProto != null) {
-            return repoProto;
-        }
-        Path fromDistribution = DistributionLayout.find(DistributionLayout.PROTO_DESC_SET);
-        if (fromDistribution != null) {
+        Path fromDistribution = DistributionLayout.find(DistributionLayout.PROTO);
+        if (fromDistribution != null && hasDescriptorSets(fromDistribution)) {
             return fromDistribution;
         }
-        return ArtifactLocator.searchUpwards(DESC_SET_RELATIVE);
+        Path repoProto = findRepoProto();
+        return repoProto != null && hasDescriptorSets(repoProto) ? repoProto : null;
     }
 
     /**
-     * cmd 映射路径（仓库自有签出下是 {@code proto/} 目录，递归读取其中的 {@code mapping/*.xml}；
-     * 发行包/兼容回退下是单个 {@code proto_mapping.xml}）。
+     * cmd 映射路径（发行包与仓库下都是含 {@code mapping/*.xml} 的 {@code proto/} 目录，两个池都会递归扫描）。
      */
     public static Path mappingXml() {
         String override = System.getProperty(PROP_MAPPING);
         if (override != null && !override.isEmpty()) {
             return Paths.get(override).toAbsolutePath().normalize();
         }
-        Path repoProto = findRepoProtoRoot();
+        Path fromDistribution = DistributionLayout.find(DistributionLayout.PROTO);
+        if (fromDistribution != null && hasMappingXml(fromDistribution)) {
+            return fromDistribution;
+        }
+        Path repoProto = findRepoProto();
         if (repoProto != null) {
             return repoProto;
         }
-        Path fromDistribution = DistributionLayout.find(DistributionLayout.PROTO_MAPPING);
-        if (fromDistribution != null) {
-            return fromDistribution;
-        }
-        Path found = ArtifactLocator.searchUpwards(MAPPING_RELATIVE);
-        if (found == null) {
-            throw new IllegalStateException("找不到 proto 映射；从 " + Paths.get("").toAbsolutePath()
-                    + " 向上没有找到仓库自有 proto/（应含 " + REPO_PROTO_MAPPING_MARKER + "），"
-                    + "也没有 " + MAPPING_RELATIVE
-                    + "，发行包里也没有 " + DistributionLayout.PROTO_MAPPING
-                    + "（发行根=" + DistributionLayout.root() + "）"
-                    + "。请确认 game-platform/proto 完整，或用 -D" + PROP_MAPPING + "=<路径> 指定");
-        }
-        return found;
+        throw new IllegalStateException("找不到 proto 映射；只认当前仓库的 " + REPO_PROTO_DIR
+                + "（发行包里为 " + DistributionLayout.PROTO + "，发行根="
+                + DistributionLayout.root() + "），当前工作目录=" + Paths.get("").toAbsolutePath()
+                + "。可用 -D" + PROP_MAPPING + "=<路径> 显式指定");
     }
 
-    private static Path findRepoProtoRoot() {
-        Path marker = ArtifactLocator.searchUpwards("proto/" + REPO_PROTO_DESC_MARKER);
-        if (marker == null) {
-            return null;
-        }
-        for (Path cursor = marker.getParent(); cursor != null; cursor = cursor.getParent()) {
-            if (Files.isRegularFile(cursor.resolve(REPO_PROTO_DESC_MARKER))
-                    && Files.isRegularFile(cursor.resolve(REPO_PROTO_MAPPING_MARKER))) {
-                return cursor;
+    /** 从当前工作目录向上找本仓库的 {@code proto/}（不向下钻其它工程）。 */
+    static Path findRepoProto() {
+        Path cursor = Paths.get("").toAbsolutePath().normalize();
+        while (cursor != null) {
+            Path candidate = cursor.resolve(REPO_PROTO_DIR).normalize();
+            if (Files.isDirectory(candidate) && hasDescriptorSets(candidate) && hasMappingXml(candidate)) {
+                return candidate;
             }
+            cursor = cursor.getParent();
         }
         return null;
+    }
+
+    private static boolean hasDescriptorSets(Path root) {
+        try (java.util.stream.Stream<Path> walk = Files.walk(root)) {
+            return walk.anyMatch(p -> Files.isRegularFile(p) && p.getFileName().toString().endsWith(".ds"));
+        } catch (java.io.IOException e) {
+            return false;
+        }
+    }
+
+    private static boolean hasMappingXml(Path root) {
+        if (Files.isRegularFile(root) && root.getFileName().toString().endsWith(".xml")) {
+            return true;
+        }
+        if (!Files.isDirectory(root)) {
+            return false;
+        }
+        try (java.util.stream.Stream<Path> walk = Files.walk(root)) {
+            return walk.anyMatch(p -> Files.isRegularFile(p) && p.getFileName().toString().endsWith(".xml"));
+        } catch (java.io.IOException e) {
+            return false;
+        }
     }
 }

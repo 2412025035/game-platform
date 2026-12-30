@@ -95,7 +95,7 @@ import java.util.Map;
  *   --host=127.0.0.1 --port=60201 --zone=18
  * </pre>
  * 三个都写显式值时，{@code resolveTarget} 直接短路、<b>不碰任何本地配置文件</b>。
- * 另外压测端要能读到 proto 产物（{@code proto_desc_set}），
+ * 另外压测端要能读到当前仓库的 proto 产物（{@code proto/}），
  * 走发行包（{@code mvn package} 产出的 {@code windowbench-*-dist/}）时它随包发出，
  * 工具按自己所在位置反推，不需要手工配 classpath。
  *

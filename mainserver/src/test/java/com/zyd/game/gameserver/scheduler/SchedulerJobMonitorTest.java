@@ -222,6 +222,41 @@ public class SchedulerJobMonitorTest {
         assertEquals("注册仍要记一次提交", 1, countOf(sink.events, "SubmitTaskNum"));
     }
 
+    @Test
+    public void monitorHookFailureDoesNotFailBusinessJob() {
+        RecordingSink sink = new RecordingSink();
+        ScheduleMonitor failingMonitor = new ScheduleMonitor() {
+            @Override
+            public void beforeJobRegister(ScheduleMonitorContext context) {
+                throw new IllegalStateException("monitor down");
+            }
+
+            @Override
+            public void afterJobRegister(ScheduleMonitorContext context) {
+                throw new IllegalStateException("monitor down");
+            }
+
+            @Override
+            public void beforeJobRun(ScheduleMonitorContext context) {
+                throw new IllegalStateException("monitor down");
+            }
+
+            @Override
+            public void afterJobRun(ScheduleMonitorContext context) {
+                throw new IllegalStateException("monitor down");
+            }
+        };
+        java.util.concurrent.atomic.AtomicBoolean ran = new java.util.concurrent.atomic.AtomicBoolean();
+        JobContext job = new JobContext(() -> ran.set(true), ScheduleType.Once, 0L, 0L, TimeUnit.SECONDS);
+        MonitoredScheduleManagement scheduler = new MonitoredScheduleManagement(
+                new ImmediateScheduleManagement(), failingMonitor, new SchedulerMonitorContextFactory(), null);
+
+        scheduler.register(job);
+
+        assertTrue("监控钩子抛异常不能阻止业务任务执行", ran.get());
+        assertTrue("监控失败也不该污染正常路径的计数", sink.events.isEmpty());
+    }
+
     private static int countOf(List<String> events, String metricKey) {
         int count = 0;
         for (String event : events) {

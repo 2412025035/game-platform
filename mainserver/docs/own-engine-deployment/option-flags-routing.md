@@ -17,8 +17,8 @@
 ```powershell
 -Dcom.zyd.game.engine.configPath=<deploy>
 -Dcom.zyd.game.engine.workspaceConfigPath=<deploy>\workspace.yaml      # 指向一个**不存在**的文件
--Dcom.zyd.game.engine.protoDescSetPath=<proto>\proto_desc_set
--Dcom.zyd.game.engine.protoMappingPath=<proto>\proto_mapping
+-Dcom.zyd.game.engine.protoDescSetPath=<proto>
+-Dcom.zyd.game.engine.protoMappingPath=<proto>
 -Dcom.zyd.game.mainserver.configPath=<deploy>
 -Dcom.zyd.game.mainserver.workspaceConfigPath=<deploy>
 -Dlog4j.configurationFile=<deploy>\log4j2.xml

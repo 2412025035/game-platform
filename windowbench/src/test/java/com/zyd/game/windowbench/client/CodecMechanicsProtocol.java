@@ -14,7 +14,7 @@ import java.nio.file.Path;
  * <b>自有的 proto 测试夹具</b>：在用例里<b>用代码生成</b>一份 {@code .ds} 描述符集合与
  * {@code proto_mapping.xml}，用于覆盖 {@link PbCodec} 的<b>机制</b>（编码/解码/缓冲复用/失败快速）。
  *
- * <p><b>为什么需要它</b>：真实协议产物由外部业务服工程的 {@code generate-sources} 产出，
+ * <p><b>为什么需要它</b>：真实协议产物在当前仓库的 {@code proto/}，
  * 不在任何 jar 里。纯 {@code game-platform/} 检出时它不存在，于是所有依赖真实产物的用例都被
  * {@link ProtoFixtures#assumeProtoAssetsAvailable()} 跳过 —— 结果是 {@code PbCodec} 的核心逻辑
  * 在自包含检出下<b>零覆盖</b>，改坏了也没人发现（T07 的判据是「无外部产物时可构建且有覆盖」）。

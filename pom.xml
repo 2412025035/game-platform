@@ -1079,9 +1079,8 @@
 
                 <!--
                   发行包（assembly）：版本只在这里管，模块只声明"用不用、怎么用"。
-                  目前唯一使用者是 windowbench 的 `dist` profile（显式开启）：
-                  发行包要把 PB 描述符集合一起打进去，而产物来自外部业务服工程的构建，
-                  默认绑定会让只有 game-platform/ 的干净检出在 package 最后一步失败。
+                  使用者是 mainserver 与 windowbench 的 `dist` profile：
+                  发行包把当前仓库 proto/ 的 PB 描述符与映射一起打进去，脱离仓库也能跑。
                 -->
                 <plugin>
                     <groupId>org.apache.maven.plugins</groupId>

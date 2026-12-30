@@ -49,6 +49,19 @@ public class PayMetricsTest {
     }
 
     @Test
+    public void deliveredCountersAreCachedPerTagPair() {
+        metrics.delivered("COMMITTED", "OK");
+        metrics.delivered("COMMITTED", "OK");
+        metrics.delivered("UNKNOWN", "TRANSPORT");
+
+        assertEquals(2, registry.getMeters().stream()
+                .filter(m -> m.getId().getName().equals("pay_deliver")).count(),
+                "每次投递不应重新构建并注册同名 Counter");
+        assertEquals(2.0, registry.get("pay_deliver").tag("outcome", "COMMITTED").tag("result", "OK")
+                .counter().count());
+    }
+
+    @Test
     public void noopAcceptsEverythingWithoutRegistry() {
         PayMetrics.noop().delivered("COMMITTED", "OK");
         PayMetrics.noop().deliverExhausted("ORD-1", 20);

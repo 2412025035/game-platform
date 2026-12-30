@@ -354,6 +354,7 @@ public class WebSocketTransportTest {
         assertTrue("描述符集合目录应存在: " + codec.descriptorSetDir(),
                 Files.isDirectory(codec.descriptorSetDir()));
         Path mapping = codec.mappingPath();
-        assertTrue("映射文件应存在: " + mapping, Files.isRegularFile(mapping));
+        assertTrue("映射路径应存在: " + mapping,
+                Files.isDirectory(mapping) || Files.isRegularFile(mapping));
     }
 }

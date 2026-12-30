@@ -5,6 +5,8 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import java.util.SortedMap;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 
 import org.junit.Test;
 
@@ -51,5 +53,19 @@ public class RpcMetricsTest {
         metrics.record("svc/M", 1L, "UNAVAILABLE");
         assertTrue("调用 + 耗时 + 一个失败分片 = 3 个序列（耗时按方法聚合，不按调用分片）",
                 metrics.seriesCount() == 3);
+    }
+
+    @Test
+    public void recordNeverThrowsIntoRpcCallChain() {
+        ConcurrentHashMap<String, AtomicLong> failingSeries = new ConcurrentHashMap<String, AtomicLong>() {
+            @Override
+            public AtomicLong computeIfAbsent(String key,
+                    java.util.function.Function<? super String, ? extends AtomicLong> mappingFunction) {
+                throw new IllegalStateException("metrics backend unavailable");
+            }
+        };
+        RpcMetrics metrics = new RpcMetrics(failingSeries);
+        metrics.record("svc/M", 1L, "UNAVAILABLE");
+        assertEquals("监控失败时不应留下半截序列", 0, metrics.seriesCount());
     }
 }

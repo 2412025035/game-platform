@@ -33,7 +33,7 @@
 ## 3. 测试与部署基线
 
 - 默认 `mvn test` 连本机真库；缺配置 / 缺驱动 / 连库失败直接失败，不再 `Assume` 静默跳过；写入统一 `platform_test_*` 隔离库。
-- 根目录全量回归已通过（5176/0/0/21，2026-12-29）；三游戏服 + 控制面 + 真库/Redis 的跨服 P1/P2 真多进程验收已通过（2026-12-29），当前无 P0 WIP，下一入口为 `docs/plans/todo/clean-final-state-refactor-2026-12-28.md`（见 `docs/current/active-work.md`）。
+- 根目录全量回归已通过（2026-12-29，计数以 `scripts/verification-baseline.json` 为准）；三游戏服 + 控制面 + 真库/Redis 的跨服 P1/P2 真多进程验收已通过（2026-12-29），当前无 P0 WIP，下一入口为 `docs/plans/todo/clean-final-state-refactor-2026-12-28.md`（见 `docs/current/active-work.md`）。
 - 真实依赖证据报告：`archive/reports/cross-match-load-2026-12-27.md`、`archive/reports/cross-node-chaos-2026-12-27.md`；验收口径见 `docs/current/verification.md`。
 
 ## 4. 按需下钻

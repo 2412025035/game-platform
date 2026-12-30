@@ -6,8 +6,7 @@
       bin/                             本模块的 classes（-cp "bin;lib\*" 直接读目录）
       lib/                             运行期依赖 jar
       config/                          随包默认配置（引擎 5 个 yaml + 业务 2 个 XML + log4j2）
-      proto/proto_desc_set/            自家协议描述符（*.ds，按目录递归扫描）
-      proto/proto_mapping/             自家协议映射（*.xml）
+      proto/                           当前仓库的协议产物（ds/*.ds 与 mapping/*.xml）
       LICENSE / NOTICE / COMMERCIAL-LICENSE.md / THIRD-PARTY-LICENSES.md
                                        许可与归属声明（AGPL-3.0 要求随分发提供副本）
   formats 同时给 tar.gz 与 zip：Linux 上 tar.gz 能保留 .sh 的可执行位，zip 不一定。
@@ -72,22 +71,16 @@
         </fileSet>
 
         <!--
-          自家协议产物：启动脚本把 proto/proto_desc_set 与 proto/proto_mapping 分别传给引擎，
-          引擎按目录递归并按扩展名过滤，所以保留仓库里的嵌套路径即可。
+          自家协议产物：直接取自当前仓库的 proto/，与 msConfig.xml 的运行期路径一致。
+          引擎的两个目录递归按扩展名过滤，一次指向 proto/ 即可读到全部协议面。
         -->
         <fileSet>
             <directory>../proto</directory>
-            <outputDirectory>proto/proto_desc_set</outputDirectory>
-            <includes>
-                <include>**/*.ds</include>
-            </includes>
-        </fileSet>
-        <fileSet>
-            <directory>../proto</directory>
-            <outputDirectory>proto/proto_mapping</outputDirectory>
-            <includes>
-                <include>**/*.xml</include>
-            </includes>
+            <outputDirectory>proto</outputDirectory>
+            <excludes>
+                <exclude>README.md</exclude>
+                <exclude>**/*.proto</exclude>
+            </excludes>
         </fileSet>
 
         <!--

@@ -2,12 +2,14 @@ package com.zyd.game.windowbench;
 
 import org.junit.Test;
 
+import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertTrue;
 
 /**
  * 控制台编码统一的回归。
@@ -86,6 +88,31 @@ public class ConsoleEncodingTest {
             System.setProperty(ConsoleEncoding.STDOUT_PROPERTY, "NO-SUCH-CHARSET");
             assertEquals("非法编码名不能让整个工具起不来", StandardCharsets.UTF_8, ConsoleEncoding.apply());
             assertEquals(StandardCharsets.UTF_8, System.out.charset());
+        });
+    }
+
+    @Test
+    public void replacingStreamMustWrapPreviousStreamInsteadOfBypassingIt() {
+        // 回归：不能直接写 FileDescriptor.out/err。那会绕过外层包装（Surefire 的转发流、
+        // 测试/日志捕获流等），在 forked JVM 里污染事件通道（Corrupted channel）。
+        withCleanProperties(() -> {
+            ByteArrayOutputStream capturedOut = new ByteArrayOutputStream();
+            ByteArrayOutputStream capturedErr = new ByteArrayOutputStream();
+            System.setOut(new PrintStream(capturedOut, true, StandardCharsets.UTF_8));
+            System.setErr(new PrintStream(capturedErr, true, StandardCharsets.UTF_8));
+            System.setProperty(ConsoleEncoding.EXPLICIT_PROPERTY, "GBK");
+
+            ConsoleEncoding.apply();
+            System.out.print("中文");
+            System.out.flush();
+
+            String out = capturedOut.toString(Charset.forName("GBK"));
+            assertTrue("换流后输出必须仍经过原来的流，而不是直写原生 fd: " + out,
+                    out.contains("中文"));
+            assertTrue("重设说明也必须经过原来的流: " + out, out.contains("已按 GBK 重设"));
+            assertTrue("错误流同样必须包装旧流: " + capturedErr.toString(Charset.forName("GBK")),
+                    capturedErr.toString(Charset.forName("GBK")).contains("已按 GBK 重设"));
+            assertEquals(Charset.forName("GBK"), System.out.charset());
         });
     }
 

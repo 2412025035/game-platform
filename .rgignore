@@ -1,0 +1,9 @@
+# 历史归档语料不参与默认代码/文档检索（只读证据，不作现行口径；显式 rg --no-ignore 仍可检索）
+archive/
+# 历史冻结登记表（只读快照，不作施工依据）
+archive/history/plan-status.md
+# 本地测试日志与报告（非源码）
+platform-results/
+# 构建产物与依赖缓存
+target/
+node_modules/

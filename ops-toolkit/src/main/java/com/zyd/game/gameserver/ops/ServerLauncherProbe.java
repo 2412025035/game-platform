@@ -820,11 +820,11 @@ public final class ServerLauncherProbe {
                 + " [--work-dir=<目录>] [--port=<端口>] [--zone=<zoneId>] [--hold-seconds=<秒>]");
         System.err.println("  （前两项不写时读工作目录的 ops.properties，模板见 ops.properties.example）");
         System.err.println("  --source-config-dir  含 msConfig.xml 与 msWorkspaceConfig.xml 的目录");
-        System.err.println("  --proto-root         含 proto_desc_set/ 与 proto_mapping/ 的目录");
+        System.err.println("  --proto-root         当前仓库的 proto/ 根（含 ds/*.ds 与 mapping/*.xml）");
         System.err.println("  --port               自有引擎监听端口（缺省 60241）");
         System.err.println("  --zone               区服 id（缺省 18）");
         System.err.println("  --hold-seconds       登录后保持运行若干秒再关服（>60 可覆盖一轮区服热更；缺省 0）");
-        System.err.println("  --extra-proto        本工程自有协议目录（含 ds/ 与 mapping/；追加到外部协议之后）。");
+        System.err.println("  --extra-proto        额外的协议目录（按 ; 分隔；默认只需当前仓库的 proto/）。");
         System.err.println("                       多个协议面用 ';' 分隔；目录按消费方 Java 包摆，例如");
         System.err.println("                       game-platform/proto/com/zyd/game/gameserver/user 与 .../user/mail");
         System.err.println("  --handshake-ds       配置握手的描述符集（game-platform/proto/com/zyd/game/gameserver/module/activity/ds/config_handshake.ds）；"

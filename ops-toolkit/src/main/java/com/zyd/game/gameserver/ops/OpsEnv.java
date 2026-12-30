@@ -64,9 +64,9 @@ public final class OpsEnv {
     }
 
     /**
-     * 协议根目录：含 {@code proto_desc_set/} 与 {@code proto_mapping/}。
+     * 协议根目录：当前仓库的 {@code proto/}（含各协议面的 {@code ds/*.ds} 与 {@code mapping/*.xml}）。
      *
-     * <p>键：{@code protoRoot}。都没配时：工作目录下有 {@code proto/proto_desc_set} 就用 {@code ./proto}，
+     * <p>键：{@code protoRoot}。都没配时：向上找当前仓库的 {@code proto/}（须含 .ds 与 mapping/*.xml），
      * 否则返回 {@code null}。
      */
     public static Path protoRoot() {
@@ -74,9 +74,15 @@ public final class OpsEnv {
         if (configured != null) {
             return configured;
         }
-        Path cwd = Paths.get("").toAbsolutePath().normalize();
-        Path proto = cwd.resolve("proto");
-        return Files.isDirectory(proto.resolve("proto_desc_set")) ? proto : null;
+        Path cursor = Paths.get("").toAbsolutePath().normalize();
+        while (cursor != null) {
+            Path proto = cursor.resolve("proto").normalize();
+            if (Files.isDirectory(proto) && hasExtension(proto, ".ds") && hasExtension(proto, ".xml")) {
+                return proto;
+            }
+            cursor = cursor.getParent();
+        }
+        return null;
     }
 
     /**
@@ -167,6 +173,14 @@ public final class OpsEnv {
                 ? Paths.get("").toAbsolutePath().normalize()
                 : propertiesFile().toAbsolutePath().normalize().getParent();
         return base.resolve(path).normalize();
+    }
+
+    private static boolean hasExtension(Path root, String suffix) {
+        try (var walk = Files.walk(root)) {
+            return walk.anyMatch(p -> Files.isRegularFile(p) && p.getFileName().toString().endsWith(suffix));
+        } catch (IOException e) {
+            return false;
+        }
     }
 
     private static String envSuffix(String key) {

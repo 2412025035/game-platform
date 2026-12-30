@@ -16,7 +16,7 @@
 | `tools/proto-gen` | **协议产物生成**（`com.zyd.game:proto-gen`，包 `com.zyd.game.tools.protogen`）：读 `proto/` 下 `.proto` 的注释标签（`@req` / `@req-oneway` / `@resp` / `@push`，文件头 `@mapping` / `@ds-out`），校验成对关系与跨文件 cmd 重号，调 protoc 产出 `.ds` 与 `mapping/*.xml`；`--check` 只校验不写盘。**另带启动脚本**（`proto-gen.cmd` / `proto-gen-web.cmd`，本地界面默认 `127.0.0.1:8767`，与命令行共用同一套规则与退出码）。**不在 Maven 构建期执行**：离线构建不能有 protoc 前置，产物仍入库 | 改完 `.proto` 要重生成产物；想知道「cmd 为什么写在注释里」；`--check` 报不一致 |
 | `ops-toolkit` | **运维 / 验证脚本**（`com.zyd.game:ops-toolkit`，包 `com.zyd.game.gameserver.ops`）：探针（启动/登录/基础设施/资源库）、离线 DDL（`ops.ddl`：分片库 `user_z*` / `zone_u*` 与单库 `resource` / `platform_*`）、资源库初始化、手写协议客户端。**随发布件交付，但不参与启动、只由人工执行**；`mainserver` 不依赖它。固定路径写进工作目录 `ops.properties`（模板 `ops.properties.example`），命令行只写本次不同的参数 | 要在生产上补一次表结构、跑一次只读核对、验证登录/管理通道 |
 | `protobuf-support` | 协议层（`com.zyd.game:protobuf-support`，包 `com.zyd.game.protobuf.support`）：描述符池、cmd 映射池、动态 protobuf 消息、JSON 载荷 | 要理解「cmd 怎么变成一条消息」；为什么不再依赖外部协议封装 |
-| `proto/`（目录，**不是** Maven 模块） | 自有 `.proto` 的**单一出处**（`warzone.proto` / `peer.proto`）；产出的 `.ds` 仍放在消费模块的 `src/main/resources/` 里入库。仓库根的 `proto/` 是外部工程的检出，与本目录无关 | 要改服务器间协议；想知道「`.proto` 为什么不放在 `server-rpc` 里」 |
+| `proto/`（目录，**不是** Maven 模块） | 全工程 `.proto` / `.ds` / `mapping/*.xml` 的**单一出处**；引擎、发行包、`windowbench` 与运维探针一律只认当前仓库的 `proto/` | 要改协议定义或排查协议加载 |
 | `misc` | **领域公共库**（`com.zyd.game:misc`，包 `com.zyd.game.misc`）：区服目录、战区规则与预览、不可变已发布快照、发布/查询契约、周期发布、刷新与就绪判定（`warzone.sync`）、**跨角色共享的线上契约常量**（`key`：Redis key 拼装与前缀；`consts`：配置库键名、表达式构建器类型号、防沉迷口径）、**配置缓存**（`config`：`CommonConfig` / `PackageStateConfig` 的只读快照 + 周期刷新；只认 `ConfigRowSource` 端口，**连接由组合根注入、本模块不持有连接**）、**时间参数**（`time`：`TimeParam` / `TimeParamKey` / `TimeParamProvider`，表达式求值需要的上下文时间点）
 ，以及**玩法配置的版本与内容**（`gameplayconfig`：`GameplayConfigStore` 只读、`GameplayConfigPublisher` 整族换版；版本号由存储分配，客户端只比版本）。依赖数据层 `data-support`（读写配置表与对象存储），**不认识** engine / actor / mainserver。**不启引擎、不读时钟** | 要知道「活动分组怎么算」「节点怎么知道有新版本」「为什么某个活动被 NOT_READY 拦住」「配置键/Redis 前缀到底叫什么」「配置缓存多久刷新一次」「时间表达式要哪些上下文时间」「客户端怎么判断玩法配置要不要重新拉」 
 | `rpc-core` | 跨进程调用的**传输底座**（`com.zyd.game:rpc-core`，包 `com.zyd.game.rpc.core`）：`.ds` → 描述符、方法构造、起服务（含拦截器）、连通道与 deadline。**零业务消息** | 要加一个新的服务器间协议面；排查 gRPC 握手/超时 |
@@ -114,9 +114,8 @@
 - **改 `actor-virtual` / `actor-pool` 后必须重装 `engine`**：`engine` 依赖本地仓库里的
   `com.zyd.game:actor-virtual` jar，不是源码。只重建 `engine` 会继续跑旧 jar ——
   现象是「改了没生效」，而构建输出全是 SUCCESS。用聚合构建即可避免。
-- **`windowbench` 有 8 个用例类依赖外部工程生成的 `target/generated-sources/proto_desc_set`**
-  （不在任何 jar 里）。纯 `game-platform/` 检出时这些类显式跳过（`Assume`，报告记为 skipped）；
-  需要完整验证时用 `-Dwindowbench.proto.descSet=<目录>` 指定，见 `windowbench/docs/05-build-and-parity.md`。
+- **`windowbench` 的 8 个契约用例类只认当前仓库的 `proto/`**（已入库，正常检出全执行），
+  不再依赖外部工程 `target/generated-sources/proto_desc_set`。见 `windowbench/docs/05-build-and-parity.md`。
 - **不需要先构建仓库根的 `server/`**（2026-11-23 实测）：外部私有构件已于 2026-11-17/19 全部退出，
   把 `game-platform/` 复制到没有 `server/` 兄弟目录的位置跑 `mvn -o install` 仍 BUILD SUCCESS，
   证据见 `platform-results/2026-11-23_t07-no-server/`。`server/` 只是参考代码。

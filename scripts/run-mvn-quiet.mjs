@@ -28,7 +28,25 @@ process.noDeprecation = true; // Windows 下 shell:true 传 args 的 DEP0190 提
 async function main() {
   const scriptDir = path.dirname(fileURLToPath(import.meta.url));
   const root = path.resolve(scriptDir, '..');
-  const mavenArgs = process.argv.slice(2);
+  const mavenArgs = normalizeMavenArgs(process.argv.slice(2));
+
+  /**
+   * Windows PowerShell 5.1 会把带点号的 `-Dsurefire.failIfNoSpecifiedTests=false`
+   * 拆成 `['-Dsurefire', '.failIfNoSpecifiedTests=false']`（`-Dtest.redis.host=...` 同理）。
+   * 只把紧随其后、以 `.` 或 `=` 开头的片段拼回前一个 `-D` 参数，不改变其它参数。
+   */
+  function normalizeMavenArgs(args) {
+    const out = [];
+    for (const arg of args) {
+      const prev = out[out.length - 1];
+      if (prev && prev.startsWith('-D') && !prev.includes('=') && /^[.=]/.test(arg)) {
+        out[out.length - 1] = prev + arg;
+      } else {
+        out.push(arg);
+      }
+    }
+    return out;
+  }
 
   function detectJdk25() {
     const roots = [

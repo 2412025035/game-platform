@@ -7,7 +7,8 @@
  * 校验内容：
  *  1. 运行 check-doc-links.mjs、check-doc-layering.mjs、check-db-doc-coverage.mjs（db/schema 表覆盖）与 check-llm-doc-shape.mjs（活动文档 LLM 适读形态）；
  *  2. scripts/verification-baseline.json 结构与 skipAllowlist 类存在性；
- *  3. 根 POM 默认排除三类重型验收用例，且三类源码不含 Assume。
+ *  3. 根 POM 默认排除三类重型验收用例，且三类源码不含 Assume；
+ *  4. docs/current/ 的全量验收计数与基线一致，不出现与基线冲突的硬编码数字。
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -58,6 +59,26 @@ if (baseline) {
         fail(`skipAllowlist["${cls}"] 须包含正整数 skipped 与非空 reason`);
       }
     }
+  }
+  // 现行层只引用基线值；旧口径须显式标注「旧口径/历史口径」并指向证据报告，避免与当前基线冲突。
+  const allowed = new Set([String(baseline.run), String(baseline.skipped)]);
+  const currentDir = path.join(root, 'docs', 'current');
+  for (const name of fs.readdirSync(currentDir)) {
+    if (!name.endsWith('.md')) continue;
+    const rel = `docs/current/${name}`;
+    const lines = fs.readFileSync(path.join(currentDir, name), 'utf8').split(/\r?\n/);
+    lines.forEach((text, idx) => {
+      if (!/全量|\b\d{4,}\s*\/\s*\d+\s*\/\s*\d+\s*\/\s*\d+\b/.test(text)) return;
+      for (const m of text.matchAll(/(?<!\d)(\d{4,})\s*\/\s*(\d+)\s*\/\s*(\d+)\s*\/\s*(\d+)(?!\d)/g)) {
+        const [full, run, failCount, errCount, skipped] = m;
+        if (run === String(baseline.run) && failCount === '0' && errCount === '0' && skipped === String(baseline.skipped)) continue;
+        const isHistorical = /(?:旧口径|历史口径|该报告为|当时全量)/.test(text) &&
+          /archive\/reports\/|archive\/plans\/done\//.test(text);
+        if (!isHistorical) {
+          fail(`${rel}:${idx + 1} 全量计数 ${full} 与基线 ${baseline.run}/0/0/${baseline.skipped} 不一致（旧口径须标注并指向 archive/ 证据）`);
+        }
+      }
+    });
   }
 }
 
