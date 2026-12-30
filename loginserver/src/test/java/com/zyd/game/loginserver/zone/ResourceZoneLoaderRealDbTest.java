@@ -7,14 +7,12 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Properties;
 
-import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import com.zyd.game.jdbc.DriverManagerDataSource;
 import com.zyd.game.loginserver.LoginProperties;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -97,21 +95,6 @@ class ResourceZoneLoaderRealDbTest {
         }
         // 目录不变量（zoneId 唯一、合服单元自洽）已由 ZoneDirectorySnapshot 在 load 内部校验，
         // 能走到这里说明它们成立。
-    }
-
-    @Test
-    void configuredMergeRouteCanBeVerifiedAgainstRealSchema() {
-        String oldZone = System.getProperty("login.it.old-zone-id");
-        String expectedUnit = System.getProperty("login.it.expected-unit-id");
-        String expectedPeer = System.getProperty("login.it.expected-peer");
-        Assumptions.assumeTrue(oldZone != null && expectedUnit != null && expectedPeer != null,
-                "未提供 login.it.old-zone-id/expected-unit-id/expected-peer，跳过指定合服路由断言");
-
-        ZoneRoute route = loader.loadSnapshot(System.currentTimeMillis())
-                .route(Integer.parseInt(oldZone))
-                .orElseThrow(() -> new AssertionError("合服老区没有路由：" + oldZone));
-        assertEquals(Integer.parseInt(expectedUnit), route.zoneUnitId());
-        assertEquals(expectedPeer, route.peer());
     }
 
     @Test

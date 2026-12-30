@@ -1,6 +1,5 @@
 package com.zyd.game.config.export;
 
-import org.junit.Assume;
 import org.junit.Test;
 
 import java.io.IOException;
@@ -28,8 +27,9 @@ import static org.junit.Assert.assertTrue;
  * 所以这里比三样东西：产物 json、{@code manifest.jsonl}、生成的 Java 代码。
  *
  * <h2>依赖外部 Luban</h2>
- * 用例用 {@code LUBAN_EXE} 开关：没配就跳过（JUnit 记为 skipped，不是静默通过）。
- * CI 上应配好它，让这条守卫真的生效。
+ * 用例与 {@link LubanExportMain} 共用同一套定位：默认读仓内本地配置
+ * {@code tools/config-export/luban.properties}，{@code LUBAN_EXE} / {@code LUBAN_HOME} 仍可覆盖。
+ * 三处都未配置时跳过（JUnit 记为 skipped，不是静默通过）；配置了路径不存在则直接失败。
  */
 public class ConfigArtifactsUpToDateTest {
 
@@ -55,10 +55,7 @@ public class ConfigArtifactsUpToDateTest {
     }
 
     private static Path lubanOrSkip() {
-        String exe = System.getenv("LUBAN_EXE");
-        Assume.assumeTrue("没有配置 LUBAN_EXE，跳过「产物是否最新」的守卫",
-                exe != null && Files.isRegularFile(Path.of(exe)));
-        return Path.of(exe).toAbsolutePath().normalize();
+        return LubanTestSupport.lubanOrSkip();
     }
 
     /**

@@ -304,13 +304,11 @@
         mvn -o -Pmysql-driver -pl windowbench exec:java
 
       发行包怎么用：把 mysql-connector-j-*.jar 放进 发行根/lib/（启动脚本把 lib/* 整体加进 classpath），
-      并确保 URL 里的 `permitMysqlScheme` 参数存在也无妨 —— MySQL 驱动会忽略这个未知参数
-      （2026-11-17 实测：同一个 jdbc:mysql:// 带该参数，MySQL 8.0.16 与 MariaDB 3.4.1 都能连）。
+      并确保 URL 里的 `permitMysqlScheme` 参数存在也无妨 —— MySQL 驱动会忽略这个未知参数。
 
-      版本说明：8.0.16 是本机离线仓库里最新的 mysql:mysql-connector-java。
-      8.0.31 起官方改了坐标（com.mysql:mysql-connector-j），能联网时优先升到新版：
-      5.1.x 已停止维护，且对 MySQL 8 的默认认证插件（caching_sha2_password）支持不完整。
-      换版本只改下面这一行 + 重新验证 ZoneResolver 的纯匹配用例（不碰库）。
+      版本说明：使用官方新坐标 com.mysql:mysql-connector-j（8.0.31 起更名；旧坐标
+      mysql:mysql-connector-java 8.0.16 存在 3 条 GHSA/CVE 且已停止维护），版本与 Spring Boot 4.2.1
+      BOM 治理版本保持一致（26.10.0）。换版本只改下面这一行 + 重新验证 ZoneResolver 的纯匹配用例（不碰库）。
       ==================================================================================
     -->
     <profiles>
@@ -318,9 +316,9 @@
             <id>mysql-driver</id>
             <dependencies>
                 <dependency>
-                    <groupId>mysql</groupId>
-                    <artifactId>mysql-connector-java</artifactId>
-                    <version>8.0.16</version>
+                    <groupId>com.mysql</groupId>
+                    <artifactId>mysql-connector-j</artifactId>
+                    <version>26.10.0</version>
                     <scope>runtime</scope>
                 </dependency>
             </dependencies>

@@ -20,12 +20,14 @@ import org.w3c.dom.Element;
 import org.w3c.dom.Node;
 
 /**
- * 守卫：根 pom 与三个 Spring Boot 模块（gm / loginserver / paymentserver）的共享依赖必须保持同一对齐基线。
+ * 守卫：根 pom 与四个 Spring Boot 模块（gm / loginserver / paymentserver / control-plane）的共享依赖必须保持同一对齐基线。
  *
  * <p><b>为什么需要它</b>：Boot 模块不继承 game-platform 父 pom，双方各自通过
  * {@code dependencyManagement} 或 Boot 父 BOM 决定版本。2026-12-24 曾出现同一仓库同时解析
  * Jedis 5.2.0 / 8.0.2、Gson 2.8.9 / 2.14.0、HikariCP 6.3.3 / 7.1.0、error_prone_annotations
- * 2.48.0 / 2.50.0 的双版本问题；单看某个模块的构建日志看不出来，只在跨模块比对依赖树时暴露。
+ * 2.48.0 / 2.50.0 的双版本问题；2026-12-30 又发现 control-plane 漏配覆盖，解析出 Jackson 3.1.9、
+ * Objenesis 3.3、Gson 2.14.0、error_prone_annotations 2.48.0 与 android-json 等旧危害版本；
+ * 单看某个模块的构建日志看不出来，只在跨模块比对依赖树时暴露。
  *
  * <p><b>为什么写死基线</b>：Boot 父 BOM 管理的版本（Jedis / Gson / HikariCP）不在本仓库文本里，
  * 只能通过「Boot 父版本 + 根 pom 期望值」共同确定。硬编码是刻意的：升级共享依赖或 Boot 父版本时，
@@ -48,13 +50,13 @@ class DependencyVersionAlignmentTest {
             "com.google.code.gson:gson", "2.15.0",
             "com.zaxxer:HikariCP", "7.1.0",
             "com.google.guava:guava", "33.8.0-android",
-            "com.google.errorprone:error_prone_annotations", "2.52.0");
+            "com.google.errorprone:error_prone_annotations", "2.54.0");
 
-    /** 三个 Boot 模块各自显式管理的依赖（Boot BOM 不治理或需要覆盖的项）。 */
+    /** 四个 Boot 模块各自显式管理的依赖（Boot BOM 不治理或需要覆盖的项）。 */
     private static final Map<String, String> BOOT_MANAGED_EXPECTED = Map.of(
             "com.google.guava:guava", "33.8.0-android",
             "com.google.code.gson:gson", "2.15.0",
-            "com.google.errorprone:error_prone_annotations", "2.52.0",
+            "com.google.errorprone:error_prone_annotations", "2.54.0",
             "org.objenesis:objenesis", "3.6");
 
     private static final String EXPECTED_JACKSON_BOM = "3.1.10";
@@ -62,7 +64,8 @@ class DependencyVersionAlignmentTest {
     private static final List<String> BOOT_POMS = List.of(
             "pom.xml",
             "../loginserver/pom.xml",
-            "../paymentserver/pom.xml");
+            "../paymentserver/pom.xml",
+            "../control-plane/pom.xml");
 
     @Test
     void rootManagedVersionsMatchAlignmentBaseline() throws Exception {
@@ -72,10 +75,10 @@ class DependencyVersionAlignmentTest {
         for (Map.Entry<String, String> entry : ROOT_MANAGED_EXPECTED.entrySet()) {
             String actual = root.managed().get(entry.getKey());
             assertNotNull(actual, "根 pom 必须管理共享依赖 " + entry.getKey()
-                    + "（否则各模块会按传递依赖各自解析）；升级时请同时核对三个 Boot 模块并更新本守卫");
+                    + "（否则各模块会按传递依赖各自解析）；升级时请同时核对四个 Boot 模块并更新本守卫");
             assertEquals(entry.getValue(), actual,
                     "根 pom 管理的 " + entry.getKey() + " 偏离对齐基线；"
-                            + "升级共享依赖时必须与三个 Boot 模块（含 Boot 父 BOM）一起核对并更新本守卫");
+                            + "升级共享依赖时必须与四个 Boot 模块（含 Boot 父 BOM）一起核对并更新本守卫");
         }
     }
 

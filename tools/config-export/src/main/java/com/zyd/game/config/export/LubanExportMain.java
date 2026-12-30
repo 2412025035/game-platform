@@ -3,11 +3,13 @@ package com.zyd.game.config.export;
 import com.zyd.game.config.runtime.ConfigManifest;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Properties;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -33,8 +35,10 @@ import java.util.stream.Stream;
  * 成功后才替换。
  *
  * <h2>怎么定位 Luban</h2>
- * 按顺序：{@code --luban=} 参数 → 环境变量 {@code LUBAN_EXE} → {@code LUBAN_HOME/Luban/Luban.exe}。
- * 刻意不写死磁盘路径：换台机器就失效，而且会把「本机装了 Luban」误当成工程事实。
+ * 按顺序：{@code --luban=} 参数 → 环境变量 {@code LUBAN_EXE} → {@code LUBAN_HOME/Luban/Luban.exe}
+ * → 仓内本地配置文件 {@code tools/config-export/luban.properties}（{@code luban.exe} / {@code luban.home}，
+ * 可用 {@code -Dluban.config=<路径>} 覆盖配置文件位置）。
+ * 刻意不写死磁盘路径：换台机器只改本地配置或环境变量，不把「本机装了 Luban」当成工程事实。
  *
  * <p><b>并发</b>：一次进程一个调用；同一输出目录由调用方串行化。
  */
@@ -231,17 +235,92 @@ public final class LubanExportMain {
         }
         String home = System.getenv("LUBAN_HOME");
         if (home != null && !home.isBlank()) {
-            Path p = Path.of(home, "Luban", "Luban.exe");
-            if (!Files.isRegularFile(p)) {
-                p = Path.of(home, "Luban.exe");
+            return resolveLubanHome(Path.of(home.trim()), "LUBAN_HOME");
+        }
+        Path configFile = findLubanConfigFile();
+        if (configFile != null) {
+            Properties props = new Properties();
+            try (InputStream in = Files.newInputStream(configFile)) {
+                props.load(in);
+            } catch (IOException e) {
+                throw new IllegalArgumentException("读取 Luban 配置失败：" + configFile, e);
             }
+            String configuredExe = props.getProperty("luban.exe");
+            if (configuredExe != null && !configuredExe.isBlank()) {
+                Path p = resolveConfigPath(configFile, configuredExe);
+                if (!Files.isRegularFile(p)) {
+                    throw new IllegalArgumentException("配置文件 " + configFile
+                            + " 的 luban.exe 指向的文件不存在：" + p);
+                }
+                return p.toAbsolutePath().normalize();
+            }
+            String configuredHome = props.getProperty("luban.home");
+            if (configuredHome != null && !configuredHome.isBlank()) {
+                return resolveLubanHome(resolveConfigPath(configFile, configuredHome),
+                        "配置文件 " + configFile + " 的 luban.home");
+            }
+        }
+        throw new IllegalArgumentException("找不到 Luban：请给 --luban=<Luban.exe 路径>，"
+                + "或设置 LUBAN_EXE / LUBAN_HOME，或先运行 scripts/setup-luban.ps1 并配置 "
+                + LOCAL_CONFIG_RELATIVE + "（Luban 是外部工具，不随仓库提交）");
+    }
+
+    /** 配置文件里的路径：绝对路径原样用，相对路径按配置文件所在目录解析（与 cwd 无关）。 */
+    private static Path resolveConfigPath(Path configFile, String value) {
+        Path p = Path.of(value.trim());
+        if (p.isAbsolute()) {
+            return p.normalize();
+        }
+        Path configDir = configFile.toAbsolutePath().normalize().getParent();
+        return configDir == null ? p.normalize() : configDir.resolve(p).normalize();
+    }
+
+    /** 仓内本地配置文件相对仓库根的路径（类似 gm/gm-db.properties）。 */
+    static final String LOCAL_CONFIG_RELATIVE = "tools/config-export/luban.properties";
+
+    /**
+     * 定位本机 Luban 配置文件：系统属性 {@code luban.config} 显式覆盖；否则从当前工作目录
+     * 向上找 {@code tools/config-export/luban.properties}（当前目录就是该模块时也认
+     * {@code ./luban.properties}）。找不到返回 {@code null}。
+     */
+    static Path findLubanConfigFile() {
+        String override = System.getProperty("luban.config");
+        if (override != null && !override.isBlank()) {
+            Path p = Path.of(override);
             if (!Files.isRegularFile(p)) {
-                throw new IllegalArgumentException("LUBAN_HOME 下找不到 Luban.exe：" + home);
+                throw new IllegalArgumentException("luban.config 指向的文件不存在：" + p);
             }
             return p.toAbsolutePath().normalize();
         }
-        throw new IllegalArgumentException("找不到 Luban：请给 --luban=<Luban.exe 路径>，"
-                + "或设置 LUBAN_EXE / LUBAN_HOME（Luban 是外部工具，不随仓库提交）");
+        Path cursor = Path.of("").toAbsolutePath().normalize();
+        while (cursor != null) {
+            Path repoLayout = cursor.resolve(LOCAL_CONFIG_RELATIVE);
+            if (Files.isRegularFile(repoLayout)) {
+                return repoLayout.normalize();
+            }
+            Path fileName = cursor.getFileName();
+            Path parentName = cursor.getParent() == null ? null : cursor.getParent().getFileName();
+            if (fileName != null && "config-export".equals(fileName.toString())
+                    && parentName != null && "tools".equals(parentName.toString())) {
+                Path here = cursor.resolve("luban.properties");
+                if (Files.isRegularFile(here)) {
+                    return here.normalize();
+                }
+            }
+            cursor = cursor.getParent();
+        }
+        return null;
+    }
+
+    private static Path resolveLubanHome(Path home, String source) {
+        Path p = home.resolve("Luban").resolve("Luban.exe");
+        if (!Files.isRegularFile(p)) {
+            p = home.resolve("Luban.exe");
+        }
+        if (!Files.isRegularFile(p)) {
+            throw new IllegalArgumentException(source + " 下找不到 Luban.exe：" + home);
+        }
+        return p.toAbsolutePath().normalize();
     }
 
     static void cleanDirectory(Path dir) {

@@ -69,15 +69,15 @@ public final class Currency extends AbstractBean {
      */
     public final int iconOnly;
     /**
-     * 溢出策略: clamp / mail / reject / convert; 留空 = 按 sendMail 推断
+     * 溢出策略: clamp / mail / reject / convert; 留空 = 按 sendMail 推断(勾了发邮件为 mail, 否则 clamp)
      */
     public final String overflowPolicy;
     /**
-     * 折算目标: currency.<id> 或 prop.<id>; 仅 convert 时填
+     * 折算目标: currency.&lt;id&gt; 或 prop.&lt;id&gt;; 仅 overflowPolicy=convert 时填, 其余留空
      */
     public final String overflowTarget;
     /**
-     * 折算比例: 多少个溢出换 1 个目标; 仅 convert 时填且必须 > 0
+     * 折算比例: 多少个溢出换 1 个目标; 仅 convert 时填且必须 &gt; 0, 其余填 0
      */
     public final long overflowRatio;
 

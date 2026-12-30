@@ -108,9 +108,12 @@ public class CrossPlayerScenarioTest {
                 run = fleet.run(runTag);
             }
 
-            assertTrue("这一轮必须是干净的（配对全部成功、稳态跑满）: " + run.degradationSummary()
+            // iterations 短促模式不要求峰值在线等于配置值（见 PlayerFleetTest 同口径说明）：
+            // 先跑完的玩家可能在最后一个玩家刚登录时就收工，峰值天然可能少 1。
+            assertFalse("这一轮不能有容量退化（配对全部成功）: " + run.degradationSummary()
                             + "\n失败原因: " + run.metrics().failureSamples(),
-                    run.isClean());
+                    run.capacityDegraded());
+            assertEquals("不应有玩家中途退出", 0L, run.metrics().abortedPlayers());
             assertFalse("没有会合点等超时", run.rendezvousWaitedOut());
 
             // ---- 闭环真的发生了：从替身的状态里看，而不是从返回码 ----
@@ -278,9 +281,12 @@ public class CrossPlayerScenarioTest {
                 FleetConfig config = pairConfig(server, scenario.name(), 4, 1);
                 try (PlayerFleet fleet = new PlayerFleet(config, codec, Scripts.byName(config.script()))) {
                     FleetRun one = fleet.run(runTag);
-                    assertTrue("第 " + round + " 遍必须干净: " + one.degradationSummary()
+                    assertFalse("第 " + round + " 遍不能有容量退化: " + one.degradationSummary()
                                     + "\n失败原因: " + one.metrics().failureSamples(),
-                            one.isClean());
+                            one.capacityDegraded());
+                    assertEquals("第 " + round + " 遍不应有玩家中途退出",
+                            0L, one.metrics().abortedPlayers());
+                    assertFalse("第 " + round + " 遍会合点不能等超时", one.rendezvousWaitedOut());
                 }
                 Map<String, Long> userIds = server.userIdByAccount();
                 long[] ids = new long[4];
@@ -334,7 +340,8 @@ public class CrossPlayerScenarioTest {
         assertEquals("第一档的取走数同理", 1, onlyRendezvous(tier1).taken());
         assertEquals("第二档：4 玩家 = 2 组 → 发布 2", 2, onlyRendezvous(tier2).published());
         // 判定也必须稳定 —— 这一条才是真正危险的：判定被污染会静默改变承载量结论。
-        assertTrue("第一档的判定必须稳定: " + tier1.degradationSummary(), tier1.isClean());
+        assertFalse("第一档不能有容量退化: " + tier1.degradationSummary(), tier1.capacityDegraded());
+        assertEquals("第一档不应有玩家中途退出", 0L, tier1.metrics().abortedPlayers());
         assertFalse(tier1.rendezvousWaitedOut());
     }
 

@@ -26,6 +26,8 @@ Thumbs.db
 
 # 本地临时文件
 *.log
+# setup-luban.ps1 下载的外部 Luban 工具（不随仓库提交）
+tools/config-export/.tools/
 hs_err_pid*.log
 
 # 风控信号 outbox 溢出段（默认已改到运行时目录；旧配置/手工覆盖时兜底）

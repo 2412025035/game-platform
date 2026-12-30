@@ -298,8 +298,10 @@ cd tools\config-export
 
 脚本会自行查找 JDK 25+ 与 Maven、构建所需模块（默认跳过测试），然后打开
 <http://127.0.0.1:8765/>。Luban 工程根默认定位到 `game-platform/export`，本仓库实际工程位于
-`export/luban`；导出产物写入 `common_conf/server`。重新导出需要设置 `LUBAN_EXE` 或
-`LUBAN_HOME` 指向本机 Luban 工具。
+`export/luban`；导出产物写入 `common_conf/server`。重新导出默认读取
+`tools/config-export/luban.properties` 定位本机 Luban 工具（首次可运行
+`powershell -ExecutionPolicy Bypass -File scripts\setup-luban.ps1` 下载校验到 gitignore 的
+`.tools/luban/v5.1.0`），也可用 `LUBAN_EXE` / `LUBAN_HOME` 或 `--luban=<路径>` 覆盖。
 
 常用参数：`-Port 9000`、`-Root <工程根>`、`-NoBrowser`、`-SkipBuild`、`-WithTests`。
 如需使用页面上的「发布到开发环境」，通过附加参数 `--publish-dir=<目录>` 或环境变量

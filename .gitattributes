@@ -11,3 +11,7 @@
 *.bat text eol=crlf
 # Git 钩子由 sh 直接执行，必须保持 LF，否则 Windows 检出会带 \r 导致 shebang 失效。
 .githooks/* text eol=lf
+
+# 产物清单由 ConfigManifest 固定以 '\n' 写出；钉住 LF，否则 Windows 检出被 CRLF 化后
+# ConfigArtifactsUpToDateTest 的逐字节比较会误报「产物与重新导出不一致」。
+common_conf/server/manifest.jsonl text eol=lf

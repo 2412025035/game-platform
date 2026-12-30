@@ -1,6 +1,5 @@
 package com.zyd.game.config.export;
 
-import org.junit.Assume;
 import org.junit.Test;
 
 import java.io.IOException;
@@ -15,8 +14,10 @@ import static org.junit.Assert.assertTrue;
 /**
  * <b>studio 的 Luban 后端</b>：目录识别、扫描、导出与差异。
  *
- * <p>导出用例依赖外部 Luban（不随仓库提交），所以用 {@code LUBAN_EXE} 环境变量开关：
- * 没配就跳过。跳过是明确的（JUnit 会记 skipped），不是「静默当成通过」。
+ * <p>导出用例依赖外部 Luban（不随仓库提交），与 {@link LubanExportMain} 共用同一套定位：
+ * 默认读仓内本地配置 {@code tools/config-export/luban.properties}，
+ * {@code LUBAN_EXE} / {@code LUBAN_HOME} 仍可覆盖；都未配置时跳过。跳过是明确的
+ * （JUnit 会记 skipped），不是「静默当成通过」。
  */
 public class LubanStudioServiceTest {
 
@@ -44,12 +45,10 @@ public class LubanStudioServiceTest {
 
     @Test
     public void exportsAndReportsDeltas() throws IOException {
-        String lubanExe = System.getenv("LUBAN_EXE");
-        Assume.assumeTrue("没有配置 LUBAN_EXE，跳过依赖外部工具的导出用例", 
-                lubanExe != null && Files.isRegularFile(Path.of(lubanExe)));
+        Path lubanExe = LubanTestSupport.lubanOrSkip();
 
         Path out = Files.createTempDirectory("luban-studio-out-");
-        LubanStudioService service = new LubanStudioService(Path.of(lubanExe));
+        LubanStudioService service = new LubanStudioService(lubanExe);
         List<StudioReport.WorkbookItem> items = service.scan(LUBAN_DIR);
 
         // 第一次导出：旧目录是空的，全部算新增。
@@ -68,11 +67,9 @@ public class LubanStudioServiceTest {
 
     @Test
     public void checkReportsSuccessWithoutWritingProduct() throws IOException {
-        String lubanExe = System.getenv("LUBAN_EXE");
-        Assume.assumeTrue("没有配置 LUBAN_EXE，跳过依赖外部工具的校验用例",
-                lubanExe != null && Files.isRegularFile(Path.of(lubanExe)));
+        Path lubanExe = LubanTestSupport.lubanOrSkip();
 
-        LubanStudioService service = new LubanStudioService(Path.of(lubanExe));
+        LubanStudioService service = new LubanStudioService(lubanExe);
         List<StudioReport.WorkbookItem> items = service.scan(LUBAN_DIR);
         StudioReport.CheckReport report = service.check(List.of(items.get(0).descriptor()));
         assertTrue("真实工程应该校验通过：" + report.workbooks(), report.ok());

@@ -42,11 +42,22 @@ Luban 是**外部工具，不提交进仓库**（.NET 程序，体积与工具�
 - 需要 **.NET 8 运行时**（用户级安装即可：`dotnet-install.ps1 -Channel 8.0 -Runtime dotnet`）；
 - 需要 Luban v5（发布页的 `Luban.7z`，解压后得到 `Luban/Luban.exe`）。
 
-工具按以下顺序定位 Luban，**不写死磁盘路径**（换机器就失效）：
+工具按以下顺序定位 Luban，**不写死磁盘路径**（换机器改本地配置即可）：
 
 1. 命令行 `--luban=<Luban.exe 路径>`；
 2. 环境变量 `LUBAN_EXE`；
-3. 环境变量 `LUBAN_HOME`（下含 `Luban/Luban.exe` 或 `Luban.exe`）。
+3. 环境变量 `LUBAN_HOME`（下含 `Luban/Luban.exe` 或 `Luban.exe`）；
+4. 仓内本地配置文件 `tools/config-export/luban.properties`（`luban.home` 或 `luban.exe`；
+   也可用 `-Dluban.config=<仓库外 properties>` 覆盖配置文件位置；相对路径按配置文件所在目录解析）。
+
+默认配置指向 `tools/config-export/.tools/luban/v5.1.0`（已 gitignore）。首次使用可运行脚本下载并校验：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\setup-luban.ps1
+```
+
+脚本默认安装 v5.1.0（与仓库已提交的生成产物一致），校验 SHA256 后解压到 `.tools/luban/v5.1.0/Luban/Luban.exe`；
+需要 7z / 7za / 7zr 之一在 PATH 上。换机器时重新跑脚本，或把 `luban.home` 改成机器上的绝对路径，或设置环境变量。
 
 ---
 
@@ -145,7 +156,7 @@ game-platform\tools\config-export\start-config-studio.cmd -PublishDir <开发环
 ```powershell
 java -cp "..." com.zyd.game.config.export.LubanExportMain `
      --luban="..." --conf="export\luban\luban.conf" --out="common_conf\server" `
-     --code="config-tables\src\main\java"
+     --code="config-tables\src\main\java\com\zyd\game\config\gen"
 ```
 
 4. 在 `ItemConfigTables`（或对应领域的 provider）里登记新表；

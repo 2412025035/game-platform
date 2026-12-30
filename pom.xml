@@ -310,7 +310,7 @@
           （本工程钉 4.2.22.Final，同 4.2 线更高 patch）；grpc-protobuf 声明 protobuf-java
           **3.25.9**（本工程钉 4.36.2，历史兼容已由字节向量用例覆盖）；grpc-api/core 声明
           guava 33.7.2-android（本工程钉 33.8.0-android）、gson **2.15.0**（本工程已统一到 2.15.0）、
-          error_prone_annotations 2.51.0（本工程统一到 2.52.0）。
+          error_prone_annotations 2.51.0（本工程统一到 2.54.0）。
           1.86.0 行为变化：默认启用 Pick First Leaf LoadBalancer、unary/server-streaming 延迟反序列化、
           HPACK bucket 增至 64；判据：rpc-core / server-rpc / windowbench / crossserver / mainserver /
           gm / loginserver / paymentserver 测试 + 全聚合构建。
@@ -778,7 +778,7 @@
               1.86.0 的 grpc-core 声明对齐，根 pom 与三个 Boot 模块统一）：2.15.0 的 JPMS 模块名仍是
               `com.google.gson`（multi-release jar，module-info 在 META-INF/versions/9）。
               `protobuf-java-util 4.36.2` 自己声明 gson 2.8.9，由这里统一覆盖；
-              Gson 2.15.0 声明的 error_prone_annotations 2.50.0 也由下方钉值统一到 2.52.0。
+              Gson 2.15.0 声明的 error_prone_annotations 2.50.0 也由下方钉值统一到 2.54.0。
             -->
             <dependency>
                 <groupId>com.google.code.gson</groupId>
@@ -918,12 +918,12 @@
                 <version>1.23.0</version>
             </dependency>
             <!-- error_prone_annotations：gRPC 1.86.0 声明 2.51.0；Guava 33.8.0 声明 2.52.0；
-                 Gson 2.15.0 声明 2.50.0。均为编译期注解，统一到图中最高 2.52.0；
-                 三个 Boot 模块的 pom 也同步了同样的 dependencyManagement。 -->
+                 Gson 2.15.0 声明 2.50.0。均为编译期注解，统一到上游最新 2.54.0；
+                 四个 Boot 模块的 pom 也同步了同样的 dependencyManagement。 -->
             <dependency>
                 <groupId>com.google.errorprone</groupId>
                 <artifactId>error_prone_annotations</artifactId>
-                <version>2.52.0</version>
+                <version>2.54.0</version>
             </dependency>
             <!-- checker-qual 已于 2026-12-25 删除：waffle-jna 早已随 MariaDB Connector/J 3.5.11
                  退出闭包，当前全仓无消费方，保留钉值反而误导排查。若将来重新引入需先核对

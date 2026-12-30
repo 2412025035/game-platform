@@ -294,7 +294,7 @@ mvn -o -B org.apache.maven.plugins:maven-dependency-plugin:3.7.0:list -DincludeS
 | `com.google.api.grpc:proto-google-common-protos:2.64.1` | Apache-2.0 |
 | `com.google.code.findbugs:jsr305:3.0.2` | Apache-2.0 |
 | `com.google.code.gson:gson:2.15.0` | Apache-2.0 |
-| `com.google.errorprone:error_prone_annotations:2.52.0` | Apache-2.0 |
+| `com.google.errorprone:error_prone_annotations:2.54.0` | Apache-2.0 |
 | `com.google.guava:failureaccess:1.0.3` | Apache-2.0 |
 | `com.google.guava:guava:33.8.0-android` | Apache-2.0 |
 | `com.google.guava:listenablefuture:9999.0-empty-to-avoid-conflict-with-guava` | Apache-2.0 |

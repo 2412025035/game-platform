@@ -29,7 +29,47 @@
         <java.version>25</java.version>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
+        <!--
+          Jackson 3 的 patch 升级：Boot 4.2.1 治理的是 3.1.9，而 3.1.9 命中
+          CVE-2026-142547（jackson-core）、CVE-2026-142546 / CVE-2026-150521（jackson-databind），
+          官方修复版本为 3.1.10（同 3.1 线）与 3.3.1。这里只抬 patch 线，避免跨 minor。
+        -->
+        <jackson-bom.version>3.1.10</jackson-bom.version>
+        <!--
+          gRPC 版本：Boot 4.2.1 BOM 治理 1.84.1；根 pom 已升到 1.86.0，这里同步覆盖，
+          避免 Boot 模块与根模块解析出两套 gRPC 版本。
+        -->
+        <grpc-java.version>1.86.0</grpc-java.version>
     </properties>
+
+    <dependencyManagement>
+        <dependencies>
+            <!-- 与根 pom 及其它 Boot 模块统一，避免同仓双版本与已知漏洞版本。 -->
+            <dependency>
+                <groupId>com.google.guava</groupId>
+                <artifactId>guava</artifactId>
+                <version>33.8.0-android</version>
+            </dependency>
+            <!-- objenesis：mockito-core 5.24.0 带入 3.3，命中 CVE-2026-116486；修复于 3.6。 -->
+            <dependency>
+                <groupId>org.objenesis</groupId>
+                <artifactId>objenesis</artifactId>
+                <version>3.6</version>
+            </dependency>
+            <!-- gson：Boot 4.2.1 BOM 默认治理 2.14.0，这里压到 2.15.0，与根 pom 统一。 -->
+            <dependency>
+                <groupId>com.google.code.gson</groupId>
+                <artifactId>gson</artifactId>
+                <version>2.15.0</version>
+            </dependency>
+            <!-- error_prone_annotations：统一到上游最新 2.54.0，与根 pom 一致（仅编译期注解）。 -->
+            <dependency>
+                <groupId>com.google.errorprone</groupId>
+                <artifactId>error_prone_annotations</artifactId>
+                <version>2.54.0</version>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
 
     <dependencies>
         <dependency>
@@ -65,6 +105,18 @@
             <scope>runtime</scope>
         </dependency>
 
+        <!-- spring-core 传递 commons-logging，与 jcl-over-slf4j 提供同一套 JCL API（split package）。 -->
+        <dependency>
+            <groupId>org.springframework</groupId>
+            <artifactId>spring-core</artifactId>
+            <exclusions>
+                <exclusion>
+                    <groupId>commons-logging</groupId>
+                    <artifactId>commons-logging</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
+
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-test</artifactId>
@@ -73,6 +125,12 @@
                 <exclusion>
                     <groupId>org.springframework.boot</groupId>
                     <artifactId>spring-boot-starter-logging</artifactId>
+                </exclusion>
+                <!-- jsonassert 默认带 2013 年的 android-json 快照（持续被扫描器标漏洞）；
+                     排除后 JSONAssert 使用已有的 org.json:json 20260719。 -->
+                <exclusion>
+                    <groupId>com.vaadin.external.google</groupId>
+                    <artifactId>android-json</artifactId>
                 </exclusion>
             </exclusions>
         </dependency>
