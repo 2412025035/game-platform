@@ -1,5 +1,6 @@
-package com.zyd.game.gameserver.module.doudizhu;
+package com.zyd.game.gameserver.game.doudizhu;
 
+import com.zyd.game.gameserver.module.doudizhu.DoudizhuPlugin;
 import com.zyd.game.engine.GameServerEngine;
 import com.zyd.game.engine.api.ServerContext;
 import com.zyd.game.engine.api.extension.Extension;

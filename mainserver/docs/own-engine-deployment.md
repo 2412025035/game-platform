@@ -166,7 +166,7 @@ extensionFactory:
     - id: 10
       className: "com.zyd.game.gameserver.risk.RiskSignalExtension"
     - id: 12
-      className: "com.zyd.game.gameserver.module.doudizhu.DoudizhuExtension"
+      className: "com.zyd.game.gameserver.game.doudizhu.DoudizhuExtension"
 ```
 
 > **顺序即 init 顺序，destroy 严格逆序**（id 只用于身份 / 去重）。不要随意把 ItemStore 排到

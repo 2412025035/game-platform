@@ -28,7 +28,7 @@ import com.zyd.game.rpc.match.MatchCalls;
  * 单机内存队列永远凑不齐不同区服的玩家。跨服进程是唯一天然汇聚点，且它已经有无状态单元
  * 的装载 / 卸载生命周期。
  *
- * <p><b>队列存储从哪来</b>：{@link ServiceLoader} 用无参构造实例化本模块，无参构造按
+ * <p><b>队列存储从哪来</b>：{@link java.util.ServiceLoader} 用无参构造实例化本模块，无参构造按
  * {@link MatchQueueRedis} 的键（{@code matchQueue.redis.host/port/db}，宿主启动前从配置导出到系统属性）
  * 建 Redis 连接池。生产配置里启用 {@code match} 却缺 Redis 键时，{@code CrossServerHostConfig}
  * 解析阶段就会失败（不静默）；单测 / 未配 Redis 的环境里 store 为 {@code null}，入队回

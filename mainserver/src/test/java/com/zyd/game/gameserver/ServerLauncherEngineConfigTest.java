@@ -138,23 +138,26 @@ public class ServerLauncherEngineConfigTest {
 
         List<String> classNames = extensions.stream()
                 .map(item -> (String) item.get("className")).toList();
-        List<String> expected = List.of(
-                "com.zyd.game.gameserver.user.UserExtension",
-                "com.zyd.game.gameserver.admin.EngineAdminExtension",
-                "com.zyd.game.gameserver.warzone.WarZoneExtension",
-                "com.zyd.game.gameserver.crossserver.CrossServerGatewayExtension",
-                "com.zyd.game.gameserver.crossserver.CrossServerRouterGatewayExtension",
-                "com.zyd.game.gameserver.user.item.ItemStoreExtension",
-                "com.zyd.game.gameserver.zone.placement.PlacementExtension",
-                "com.zyd.game.gameserver.observation.PermitExpansionLogExtension",
-                "com.zyd.game.gameserver.user.mail.MailboxExtension",
-                "com.zyd.game.gameserver.module.room.RoomExtension",
-                "com.zyd.game.gameserver.module.match.MatchExtension",
-                "com.zyd.game.gameserver.peer.PeerExtension",
-                "com.zyd.game.gameserver.risk.RiskSignalExtension",
-                "com.zyd.game.gameserver.module.doudizhu.DoudizhuExtension");
-        assertEquals("扩展列表顺序就是 init 顺序，destroy 严格逆序；不要只按 id 判断",
-                expected, classNames);
+        // 列表顺序 = init 顺序（destroy 严格逆序）。这里只断言 extension.yaml 注释里的真实依赖，
+        // 新增无关玩法扩展无需改测试；调整有约束的顺序必须显式说明理由并同步注释。
+        assertOrder(classNames, "ItemStoreExtension", "MailboxExtension",
+                "Mailbox 启动期要读 UserItemRuntime");
+        assertOrder(classNames, "ItemStoreExtension", "PlacementExtension",
+                "Placement 的 drain 刷库要用 FlushRuntime");
+        assertOrder(classNames, "ItemStoreExtension", "PeerExtension",
+                "Peer 启动期要读 UserItemRuntime");
+        assertOrder(classNames, "ItemStoreExtension", "RiskSignalExtension",
+                "风控信号共用 DbManager 连接池，destroy 逆序先停采集");
+        assertOrder(classNames, "PlacementExtension", "PeerExtension",
+                "Peer 构造按用户投递路由时读 PlacementRuntime.current()");
+        assertOrder(classNames, "RoomExtension", "PeerExtension",
+                "Room 要登记跨服房间下行操作，Peer 启动时会冻结操作表");
+        assertOrder(classNames, "RoomExtension", "MatchExtension",
+                "Match 按 RoomRuntime 查房型");
+        assertOrder(classNames, "MatchExtension", "PeerExtension",
+                "Match 登记 match.found 入站操作，必须在操作表冻结前");
+        assertOrder(classNames, "RoomExtension", "DoudizhuExtension",
+                "Doudizhu 要往 RoomManager 注册房型与插件");
 
         for (String className : classNames) {
             Class<?> type;
@@ -172,6 +175,23 @@ public class ServerLauncherEngineConfigTest {
                 fail(className + " 缺少引擎反射要求的 (int) 构造");
             }
         }
+    }
+
+    private static void assertOrder(List<String> ordered, String before, String after, String reason) {
+        int beforeIdx = indexOfSimpleName(ordered, before);
+        int afterIdx = indexOfSimpleName(ordered, after);
+        assertTrue("init 顺序约束被破坏：" + before + " 必须在 " + after + " 之前（" + reason + "）",
+                beforeIdx >= 0 && afterIdx >= 0 && beforeIdx < afterIdx);
+    }
+
+    private static int indexOfSimpleName(List<String> classNames, String simpleName) {
+        String suffix = "." + simpleName;
+        for (int i = 0; i < classNames.size(); i++) {
+            if (classNames.get(i).endsWith(suffix)) {
+                return i;
+            }
+        }
+        return -1;
     }
 
     @Test

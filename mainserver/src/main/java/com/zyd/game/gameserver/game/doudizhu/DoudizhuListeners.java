@@ -1,5 +1,6 @@
-package com.zyd.game.gameserver.module.doudizhu;
+package com.zyd.game.gameserver.game.doudizhu;
 
+import com.zyd.game.gameserver.module.doudizhu.DoudizhuCommands;
 import com.zyd.game.engine.api.ServerContext;
 import com.zyd.game.engine.api.extension.request.pb.ListenCmdPbRequest;
 import com.zyd.game.engine.api.session.Session;

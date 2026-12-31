@@ -121,4 +121,31 @@ public class ExtensionManagerStartupFailFastTest {
         public void destroy() {
         }
     }
+
+    @Test
+    public void duplicateExtensionIdFailsClosedInsteadOfSilentlyDeduping() throws Throwable {
+        Path baseDir = Files.createTempDirectory("engine-extension-duplicate-id");
+        Path workspaceDir = Files.createTempDirectory("engine-extension-duplicate-workspace");
+        Files.writeString(baseDir.resolve("extension.yaml"), String.join(System.lineSeparator(),
+                "extensionFactory:",
+                "  extensions:",
+                "    - id: 42",
+                "      className: \"" + ThrowingExtension.class.getName() + "\"",
+                "    - id: 42",
+                "      className: \"" + ExtensionManagerStartupFailFastTest.class.getName() + "\"",
+                ""), StandardCharsets.UTF_8);
+        System.setProperty(SystemPropertyKeys.CONFIG_PATH, baseDir.toString());
+        System.setProperty(SystemPropertyKeys.WORKSPACE_CONFIG_PATH,
+                workspaceDir.resolve("workspace.yaml").toString());
+
+        GameServerEngine engine = new GameServerEngine();
+        engine.getConfig().execute();
+        try {
+            engine.getExtensionManager().execute();
+            fail("重复 extension id 必须启动期失败，不能静默保留第一行、忽略第二行");
+        } catch (IllegalStateException e) {
+            assertTrue("异常必须点名重复 id：" + e.getMessage(),
+                    String.valueOf(e.getMessage()).contains("42"));
+        }
+    }
 }

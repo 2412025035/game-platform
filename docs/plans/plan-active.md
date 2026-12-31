@@ -8,7 +8,7 @@
 > `✅ 已交付` 只用于 `plan-done.md`，表示目标已验收。每份文档头部仍是最新出处的第一来源。
 > **同步规则**：文档状态变更时同步 `docs/plans/plan-active.md` / `archive/plans/plan-done.md` 与 `docs/current/` 现行层；`archive/history/plan-status.md` 自 2026-12-28 起冻结、不再逐行同步。每行「最近活动」超过 14 天未更新时须与文档头对账一次。
 > **默认阅读入口**：`docs/current/README.md`（现行架构、施工队列、决策裁决、验证守卫，守卫上限 40 KB）；本表是完整施工登记，不要求默认通读。
-> **最后核对**：2026-12-30 —— 当前无 P0 WIP；下一施工入口为守门文档 `docs/plans/todo/clean-final-state-refactor-2026-12-28.md` 的 §3 步骤 2（M2 终态动态快照，`docs/plans/todo/m2-dynamic-route-snapshot-design-2026-12-24.md`）。最近收口：`archive/plans/done/s3-protocol-evolution-gate-design-2026-12-25.md`（守门步骤 1；证据 `archive/reports/s3-protocol-gate-2026-12-30.md`）；此前 `archive/plans/done/llm-context-cleanup-2026-12-29.md`。
+> **最后核对**：2026-12-31 —— 当前无 P0 WIP；下一施工入口为守门文档 `docs/plans/todo/clean-final-state-refactor-2026-12-28.md` 的 §3 步骤 2（M2 终态动态快照，`docs/plans/todo/m2-dynamic-route-snapshot-design-2026-12-24.md`）。最近收口：`archive/plans/done/s3-protocol-evolution-gate-design-2026-12-25.md`（守门步骤 1；证据 `archive/reports/s3-protocol-gate-2026-12-30.md`）；此前 `archive/plans/done/llm-context-cleanup-2026-12-29.md`；第 6 项低风险收口见 `docs/plans/todo/architecture-verification-loop-governance-2026-12-30.md`。
 > 历史累积记录（2026-12-24 ～ 2026-12-27 收口/评审/收口登记）保留在 `archive/history/plan-status.md` 顶部「最后核对 / 补记」。
 
 ## 施工总原则
@@ -38,6 +38,7 @@
 | **4 / P1** | `docs/plans/todo/failure-recovery-mode-design-2026-12-27.md` | 📐 设计定稿；待实施（未改代码） | 实施顺序：R1 策略底座/SHARD 模式/`HELD` 快速拒绝（`HELD` 需 M2 数据面契约、M3 控制面鉴权就绪）→ R2 UNIT 自动接管（等 M3）→ R3 进程恢复 → R4 自动回切 → R5 混沌演练（依赖配置与写隔离）；`PROCESS_EXIT` 加速接管默认关；与 M3 统一 force-handoff 审批策略 | 2026-12-27 |
 | **5 / P2（可并行）** | `docs/plans/todo/in-game-canary-layering-design-2026-12-24.md` | 📐 设计定稿；未实施 | G0–G4 不依赖 M2，可与 P1 前置并行（每层独立 salt + 切片登记表 + `prerequisite` 守卫）；G5 `RULE_POOL` 须 M2 动态模式就绪断言通过后放行；验收见 §8 | 2026-12-27 |
 | **6 / P1 长期** | `docs/plans/todo/platform-refactor-plan.md`（含分卷 `-08`…`-13`）；`docs/plans/todo/platform-refactor-continuation_plan.md` | 🚧 进行中；总纲历史与分卷实施记录已归档至 `archive/module-docs/platform-refactor/` | 主线剩 placement/排空边界、C02/S02 残留清理、T08（T07 已收口）；回归基线以 `docs/current/verification.md` 与 `archive/plans/plan-done.md` 为准，不再使用 2026-12-17 的 26 reactor / 4207 条旧基线 | 2026-12-29 |
+| **7 / P2 触发** | `docs/plans/todo/architecture-verification-loop-governance-2026-12-30.md` | 🚧 进行中（2026-12-31 评审收敛）：P0-1/P0-2（去双义包 + 统一 `mainserver` 组合根口径）、P1-1 最小版（顺序约束断言 + 重复 id fail-closed）、P2-1/P2-4/P2-5 已实施并验证；P0-3/P0-4、P1-4/P1-5、P2-2/P2-3、P3 在 M2 收口后启动 | 按 §2「不做」清单保持 `extension.yaml` 显式顺序与玩法入口现状；剩余项见文档 §3/§5 | 2026-12-31 |
 
 ## 三、⏸ 挂起 / 触发项（暂不排施工位）
 

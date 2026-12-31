@@ -1,5 +1,7 @@
-package com.zyd.game.gameserver.module.doudizhu;
+package com.zyd.game.gameserver.game.doudizhu;
 
+import com.zyd.game.gameserver.module.doudizhu.DoudizhuCommands;
+import com.zyd.game.gameserver.module.doudizhu.DoudizhuPlugin;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
@@ -402,7 +404,7 @@ public class DoudizhuRoomIntegrationTest {
     // ------------------------------------------------------------------ 小工具
 
     private static Message bidRequest(String roomId, int score) {
-        return ProtobufMessage.create(DoudizhuHandler.messageClass("BidReq"))
+        return ProtobufMessage.create(DoudizhuCommands.class.getPackageName() + ".BidReq")
                 .putString("roomId", roomId)
                 .putInt("score", score);
     }

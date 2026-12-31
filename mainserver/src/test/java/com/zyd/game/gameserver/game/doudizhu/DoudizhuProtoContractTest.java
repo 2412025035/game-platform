@@ -1,4 +1,4 @@
-package com.zyd.game.gameserver.module.doudizhu;
+package com.zyd.game.gameserver.game.doudizhu;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;

@@ -3,8 +3,20 @@
  * Maven 低噪声执行封装。
  * 规则见 docs/current/verification.md §1；用法：
  *   node scripts/run-mvn-quiet.mjs [maven-args...]
+ *   node scripts/run-mvn-quiet.mjs heavy [--] [ClassName ...]
+ *   node scripts/run-mvn-quiet.mjs upgrade <module[,module...]> [--] [maven-args...]
+ *   node scripts/run-mvn-quiet.mjs fast <module[,module...]> [--] [maven-args...]
+ *   node scripts/run-mvn-quiet.mjs baseline-calibrate [-- <log-path>]
  *
  * 行为：
+ *  0. heavy 子命令：跨平台运行三类重型验收（默认 127.0.0.1:6379，REDIS_HOST/REDIS_PORT 可覆盖），
+ *     先用 TCP 探测 Redis，缺服务即失败；自动拼装 -Dtest=A,B,C 与 -Dtest.redis.host/port（PowerShell/bash 通用）；
+ *  0a. upgrade 子命令：按依赖方向单向 -amd 重建目标模块及全部下游（只编译/安装，不跑测试），
+ *      消除「改 actor-virtual 后只建 engine 仍跑旧 jar」的假成功；随命令打印受影响下游的 L1 定向提示；
+ *  0b. fast 子命令：只对目标模块做定向 test（不 -am、不跑上游用例），须显式提供 -Dtest，
+ *      避免把 L1 误用成 L2；运行前探测真 MySQL/Redis，缺服务即失败、不跳过；
+ *  0c. baseline-calibrate [-- <log-path>] 子命令：从全量日志末尾的 Maven Total Results 与按类跳过摘要
+ *      生成基线草稿并输出，不自动覆写基线文件；未传路径时只扫描包含「Maven Results:」的完整全量日志；
  *  1. 全量 stdout/stderr 流式写入 platform-results/mvn/<时间戳>-mvn.log（进程超时/被杀时也已有日志），
  *     控制台只回显 Surefire 汇总、失败列表、跳过白名单与最终 BUILD 状态；
  *  2. 按 target/surefire-reports/*.txt 生成「模块 / 运行 / 失败 / 错误 / 跳过」表，并汇总按类跳过情况；
@@ -14,21 +26,275 @@
  *
  * 环境变量：
  *  - MVN_CMD：mvn 可执行文件（默认 Windows 用 mvn.cmd，其它平台用 mvn）
- *  - QUIET_JAVA_HOME：mvn 使用的 JDK（默认自动探测 ~/.jdks 下的 JDK 25，可用空串显式沿用当前 JAVA_HOME）
+ *  - JAVA_HOME / QUIET_JAVA_HOME：mvn 使用的 JDK（默认自动探测 ~/.jdks 下的 JDK 25；
+ *    QUIET_JAVA_HOME 可显式指定，设为空串沿用当前 JAVA_HOME）
  *  - QUIET_BASELINE_FILE：覆盖基线文件路径（默认 scripts/verification-baseline.json；设为空串关闭基线守卫）
  *  - QUIET_SHOW_LOG：设为 1 时额外回显原始日志（排障用）
+ *  - QUIET_MYSQL_HOST / QUIET_MYSQL_PORT：L2/fast 前置真 MySQL TCP 探测（默认从 gm/gm-db.properties 解析）
+ *  - QUIET_REDIS_HOST / QUIET_REDIS_PORT：L2/fast 前置真 Redis PING 探测（默认 127.0.0.1:6379 或 Maven -Dplatform.redis.endpoint）
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import net from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { execFileSync, spawn } from 'node:child_process';
 
 process.noDeprecation = true; // Windows 下 shell:true 传 args 的 DEP0190 提示，不改变行为
 
+const HEAVY_CLASSES = [
+  'ThreeGameServerMatchE2ETest',
+  'CrossMatchLoadTest',
+  'CrossServerNodeChaosTest',
+];
+
+/** 跨平台拼装重型验收命令，避免 PowerShell/bash 对 -Dtest=A\|B\|C 的引号分歧。 */
+function heavyMavenArgs(argv) {
+  const rest = argv[0] === '--' ? argv.slice(1) : argv;
+  const classes = rest.length > 0 ? rest : HEAVY_CLASSES;
+  const host = process.env.REDIS_HOST || '127.0.0.1';
+  const port = Number(process.env.REDIS_PORT || 6379);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new Error(`REDIS_PORT 非法：${process.env.REDIS_PORT}`);
+  }
+  return {
+    host,
+    port,
+    args: [
+      '-pl', 'crossserver', '-am',
+      '-Dsurefire.failIfNoSpecifiedTests=false',
+      `-Dtest=${classes.join(',')}`,
+      `-Dtest.redis.host=${host}`,
+      `-Dtest.redis.port=${port}`,
+      'test',
+    ],
+  };
+}
+
+function assertTcpReachable(host, port, label) {
+  return new Promise((resolve) => {
+    const socket = net.connect({ host, port });
+    const done = (ok, reason) => { socket.destroy(); resolve({ ok, reason }); };
+    socket.setTimeout(1500);
+    socket.once('connect', () => done(true, ''));
+    socket.once('timeout', () => done(false, '连接超时'));
+    socket.once('error', (e) => done(false, e.message));
+  });
+}
+
+function assertRedisPing(host, port) {
+  return new Promise((resolve) => {
+    const socket = net.connect({ host, port });
+    let reply = '';
+    let settled = false;
+    const done = (ok, reason) => {
+      if (settled) return;
+      settled = true;
+      socket.destroy();
+      resolve({ ok, reason });
+    };
+    socket.setTimeout(1500);
+    socket.once('connect', () => socket.write('PING\r\n'));
+    socket.on('data', (chunk) => {
+      reply += chunk.toString();
+      if (reply.includes('PONG')) done(true, '');
+      else if (reply.includes('-ERR') || reply.includes('-NOAUTH')) done(false, reply.trim());
+    });
+    socket.once('timeout', () => done(false, 'PING 超时'));
+    socket.once('error', (e) => done(false, e.message));
+    socket.once('close', () => { if (!settled) done(false, '连接提前关闭'); });
+  });
+}
+
+/** 从根 POM 注入的 gm/gm-db.properties 解析真 MySQL 地址；环境变量可覆盖。 */
+function resolveMysqlEndpoint(root, mavenArgs) {
+  const host = process.env.QUIET_MYSQL_HOST;
+  const port = process.env.QUIET_MYSQL_PORT;
+  if (host || port) {
+    return { host: host || '127.0.0.1', port: Number(port || 3306), source: 'QUIET_MYSQL_HOST/PORT' };
+  }
+  const arg = mavenArgs.find((a) => a.startsWith('-Dplatform.db.properties='));
+  const propsPath = arg ? arg.slice('-Dplatform.db.properties='.length)
+    : path.join(root, 'gm', 'gm-db.properties');
+  try {
+    const text = fs.readFileSync(propsPath, 'utf8');
+    const m = text.match(/^\s*url\s*=\s*jdbc:mysql:\/\/([^/:]+)(?::(\d+))?/m);
+    if (m) return { host: m[1], port: Number(m[2] || 3306), source: path.relative(root, propsPath) };
+  } catch { /* 下方统一给出可操作错误 */ }
+  return { host: null, port: null, source: propsPath };
+}
+
+/** 显式 -Dplatform.redis.endpoint 优先；否则默认资源库 redissource 的 session 节点通常在本机 6379。 */
+function resolveRedisEndpoint(root, mavenArgs) {
+  const hostEnv = process.env.QUIET_REDIS_HOST;
+  const portEnv = process.env.QUIET_REDIS_PORT;
+  if (hostEnv || portEnv) {
+    return { host: hostEnv || '127.0.0.1', port: Number(portEnv || 6379), source: 'QUIET_REDIS_HOST/PORT' };
+  }
+  const arg = mavenArgs.find((a) => a.startsWith('-Dplatform.redis.endpoint='));
+  if (arg) {
+    const m = arg.slice('-Dplatform.redis.endpoint='.length).trim().match(/^([^:]+):(\d+)$/);
+    if (m) return { host: m[1], port: Number(m[2]), source: '-Dplatform.redis.endpoint' };
+  }
+  return { host: '127.0.0.1', port: 6379, source: '默认本机 Redis（redissource.session 由测试侧读取资源库）' };
+}
+
+function validateEndpoint(kind, ep) {
+  if (!ep.host || !Number.isInteger(ep.port) || ep.port < 1 || ep.port > 65535) {
+    throw new Error(`${kind} 地址非法：${ep.host}:${ep.port}（来源 ${ep.source}）`);
+  }
+}
+
+/** L2 与 fast 的前置真依赖探测：缺服务立即失败，绝不产生误导性跳过。 */
+async function assertRealDependencies(root, mavenArgs) {
+  const mysql = resolveMysqlEndpoint(root, mavenArgs);
+  const redis = resolveRedisEndpoint(root, mavenArgs);
+  validateEndpoint('MySQL', mysql);
+  validateEndpoint('Redis', redis);
+  const [db, cache] = await Promise.all([
+    assertTcpReachable(mysql.host, mysql.port, 'MySQL'),
+    assertRedisPing(redis.host, redis.port),
+  ]);
+  const failures = [];
+  if (!db.ok) failures.push(`真 MySQL ${mysql.host}:${mysql.port} 不可达（${db.reason}；来源 ${mysql.source}；检查 gm/gm-db.properties 或 QUIET_MYSQL_HOST/PORT）`);
+  if (!cache.ok) failures.push(`真 Redis ${redis.host}:${redis.port} PING 失败（${cache.reason}；来源 ${redis.source}；检查资源库 redissource 或 QUIET_REDIS_HOST/PORT）`);
+  if (failures.length > 0) {
+    console.error('run-mvn-quiet: 真依赖前置检查失败（fail-closed，不跳过）：');
+    for (const f of failures) console.error('  - ' + f);
+    return false;
+  }
+  console.log(`真依赖就绪：MySQL ${mysql.host}:${mysql.port} / Redis ${redis.host}:${redis.port}`);
+  return true;
+}
+
+function upgradeMavenArgs(argv) {
+  const [modules, ...rest] = argv[0] === '--' ? [null] : argv;
+  if (!modules || modules.startsWith('-')) {
+    throw new Error('upgrade 需要目标模块名：node scripts/run-mvn-quiet.mjs upgrade <module[,module...]>');
+  }
+  const list = modules.split(',').map((s) => s.trim()).filter(Boolean);
+  if (list.length === 0) throw new Error('upgrade 模块列表为空');
+  const extra = rest[0] === '--' ? rest.slice(1) : rest;
+  return {
+    modules: list,
+    args: ['-pl', list.join(','), '-amd', '-Dmaven.test.skip=true', 'install', ...extra],
+  };
+}
+
+function fastMavenArgs(argv) {
+  const [modules, ...rest] = argv[0] === '--' ? [null] : argv;
+  if (!modules || modules.startsWith('-')) {
+    throw new Error('fast 需要目标模块名：node scripts/run-mvn-quiet.mjs fast <module[,module...]> -- -Dtest=<Class> [maven-args...]');
+  }
+  const list = modules.split(',').map((s) => s.trim()).filter(Boolean);
+  if (list.length === 0) throw new Error('fast 模块列表为空');
+  if (list.some((m) => m.includes(':'))) throw new Error('fast 只接受模块目录名（逗号分隔），不接受 :module 形式');
+  const extra = rest[0] === '--' ? rest.slice(1) : rest;
+  if (!extra.some((a) => a.startsWith('-Dtest='))) {
+    throw new Error('fast 必须显式指定 -Dtest=<Class>（L1 定向验证禁止跑整模块全量）');
+  }
+  if (extra.includes('-am')) throw new Error('fast 禁止 -am（不得把上游依赖带进 test 阶段）');
+  const needsDotD = ['-Dsurefire.failIfNoSpecifiedTests=false'];
+  const args = ['-B', '-pl', list.join(','), ...needsDotD, ...extra, 'test'];
+  if (args.includes('test') && args.filter((a) => a === 'test').length > 1) {
+    args.pop(); // 调用方已显式写 test 时避免重复
+  }
+  return { modules: list, args };
+}
+
+/** 从指定（或最近一份完整全量）日志的 Maven Results + 按类跳过输出抽取基线草稿；不自动覆写文件。 */
+function baselineCalibrate(root, argv) {
+  const logDir = path.join(root, 'platform-results', 'mvn');
+  let logs;
+  const rest = argv[0] === '--' ? argv.slice(1) : argv;
+  if (rest.length > 1) throw new Error('baseline-calibrate 最多接受一个日志路径');
+  if (rest.length === 1) {
+    const explicit = path.resolve(root, rest[0]);
+    if (!fs.existsSync(explicit)) throw new Error(`日志不存在：${rest[0]}`);
+    logs = [path.basename(explicit)];
+  } else {
+    try {
+      logs = fs.readdirSync(logDir).filter((f) => f.endsWith('-mvn.log')).sort().reverse();
+    } catch {
+      throw new Error(`找不到日志目录 ${logDir}`);
+    }
+  }
+  for (const logName of logs) {
+    const text = fs.readFileSync(path.join(logDir, logName), 'utf8');
+    const resultsBlock = text.split(/^Maven Results:\s*$/m).pop() || '';
+    const summaryLines = [...resultsBlock.matchAll(/^\[(?:INFO|WARNING)\] Tests run:\s*(\d+),\s*Failures:\s*(\d+),\s*Errors:\s*(\d+),\s*Skipped:\s*(\d+)\s*$/gm)];
+    const executionBlocks = (resultsBlock.match(/^Surefire Results: (\d+) 个执行块/m) || [])[1];
+    if (summaryLines.length === 0 || !executionBlocks || Number(executionBlocks) < 10) continue;
+    const mavenTotal = summaryLines.reduce((a, m) => ({
+      run: a.run + Number(m[1]), fail: a.fail + Number(m[2]),
+      err: a.err + Number(m[3]), skipped: a.skipped + Number(m[4]),
+    }), { run: 0, fail: 0, err: 0, skipped: 0 });
+    if (mavenTotal.fail > 0 || mavenTotal.err > 0) {
+      throw new Error(`日志 ${logName} 存在失败/错误，不能用于校准基线`);
+    }
+    const skipBlock = text.split(/^跳过（\d+ 条，按类）：\s*$/m).pop();
+    const skipLines = [...(skipBlock || '').matchAll(/^  ([A-Za-z0-9_.$]+) \| (\d+) 条 \| (.+)$/gm)];
+    const run = mavenTotal.run;
+    const skipped = mavenTotal.skipped;
+    const skipAllowlist = {};
+    for (const m of skipLines) skipAllowlist[m[1]] = { skipped: Number(m[2]), reason: m[3] };
+    const skipTotal = Object.values(skipAllowlist).reduce((a, r) => a + r.skipped, 0);
+    if (skipTotal !== skipped) {
+      // 历史日志若没有 runner 按类跳过摘要，则用当前基线的逐类原因补齐（总数仍须逐类一致）。
+      const current = JSON.parse(fs.readFileSync(path.join(root, 'scripts', 'verification-baseline.json'), 'utf8'));
+      const filled = {};
+      for (const [cls, info] of Object.entries(current.skipAllowlist)) {
+        if (!skipAllowlist[cls]) filled[cls] = info;
+      }
+      const filledTotal = Object.values(filled).reduce((a, r) => a + r.skipped, 0);
+      if (skipTotal + filledTotal === skipped) Object.assign(skipAllowlist, filled);
+    }
+    const finalSkipTotal = Object.values(skipAllowlist).reduce((a, r) => a + r.skipped, 0);
+    const current = JSON.parse(fs.readFileSync(path.join(root, 'scripts', 'verification-baseline.json'), 'utf8'));
+    console.log(`基线草稿来源：platform-results/mvn/${logName}`);
+    console.log(`全量结果：${run} 运行 / ${skipped} 跳过；按类跳过 ${finalSkipTotal} 条 / ${Object.keys(skipAllowlist).length} 类`);
+    console.log(`当前基线：${current.run} 运行 / ${current.skipped} 跳过；按类跳过 ${Object.keys(current.skipAllowlist).length} 类`);
+    if (finalSkipTotal !== skipped) {
+      console.error(`run-mvn-quiet: 按类跳过合计 ${finalSkipTotal} 与总跳过 ${skipped} 不一致，需先核对日志再校准`);
+      return 1;
+    }
+    console.log('以下为草稿（不自动覆写 scripts/verification-baseline.json；须核对每条跳过原因并写入 comment 后由人工更新）：');
+    console.log(JSON.stringify({ run, skipped, skipAllowlist }, null, 2));
+    return 0;
+  }
+  throw new Error('最近的全量日志中未捕获到完整全量 Maven Results（需 ≥ 10 个执行块）；请先跑一次全量 node scripts/run-mvn-quiet.mjs test');
+}
+
 async function main() {
   const scriptDir = path.dirname(fileURLToPath(import.meta.url));
   const root = path.resolve(scriptDir, '..');
-  const mavenArgs = normalizeMavenArgs(process.argv.slice(2));
+  let heavy = null;
+  let upgrade = null;
+  let fast = null;
+  let userArgs = process.argv.slice(2);
+  if (userArgs[0] === 'baseline-calibrate') {
+    try { return baselineCalibrate(root, userArgs.slice(1)); } catch (e) { console.error(`run-mvn-quiet: ${e.message}`); return 2; }
+  }
+  if (userArgs[0] === 'upgrade') {
+    try { upgrade = upgradeMavenArgs(userArgs.slice(1)); } catch (e) { console.error(`run-mvn-quiet: ${e.message}`); return 2; }
+    userArgs = upgrade.args;
+  } else if (userArgs[0] === 'fast') {
+    try { fast = fastMavenArgs(userArgs.slice(1)); } catch (e) { console.error(`run-mvn-quiet: ${e.message}`); return 2; }
+    userArgs = fast.args;
+  } else if (userArgs[0] === 'heavy') {
+    try {
+      heavy = heavyMavenArgs(userArgs.slice(1));
+    } catch (e) {
+      console.error(`run-mvn-quiet: ${e.message}`);
+      return 2;
+    }
+    const redis = await assertRedisPing(heavy.host, heavy.port);
+    if (!redis.ok) {
+      console.error(`run-mvn-quiet: 重型验收需要真 Redis ${heavy.host}:${heavy.port}（${redis.reason || '不可达'}）；可用 REDIS_HOST / REDIS_PORT 覆盖，缺服务即失败、不跳过`);
+      return 1;
+    }
+    userArgs = heavy.args;
+  }
+  const mavenArgs = normalizeMavenArgs(userArgs);
 
   /**
    * Windows PowerShell 5.1 会把带点号的 `-Dsurefire.failIfNoSpecifiedTests=false`
@@ -117,6 +383,9 @@ async function main() {
     return 2;
   }
 
+  // 全量回归与 fast 定向验证前先探测本机真 MySQL/Redis，缺服务立即失败（fail-closed，不产生跳过）。
+  if ((isFullTest || fast) && !await assertRealDependencies(root, mavenArgs)) return 1;
+
   // 全量回归前先跑快速守卫（文档双校验、基线结构、重型用例排除与 0 Assume），失败即中止，不碰旧报告。
   if (isFullTest) {
     try {
@@ -163,6 +432,13 @@ async function main() {
 
   console.log(`maven args: ${mavenArgs.join(' ') || '(none)'}`);
   console.log(`log: ${path.relative(root, logFile).split(path.sep).join('/')}`);
+  if (upgrade) {
+    console.log(`upgrade: 已按 -amd 单向重建 ${upgrade.modules.join(',')} 及其全部下游（只 install，不跑测试）；`
+      + '接下来按 docs/current/verification.md §1 对受影响上层执行 fast/L1 定向验证');
+  }
+  if (fast) {
+    console.log(`fast: 仅测 ${fast.modules.join(',')}（不 -am、不跑上游用例）`);
+  }
 
   function runMaven() {
     return new Promise((resolve) => {
@@ -318,13 +594,18 @@ async function main() {
       output.push(`  ${module} | ${r.run} | ${r.fail} | ${r.err} | ${r.skipped}`);
     }
   }
+  // 基线校准需要从全量日志复原「按类跳过」：优先读本次 runner 控制台摘要，否则从
+  // target/surefire-reports/*.txt 与当前基线补齐（见 baselineCalibrate）。
   if (skipByClass.size > 0) {
     const allow = baseline?.skipAllowlist || {};
     const totalSkipped = [...skipByClass.values()].reduce((a, r) => a + r.skipped, 0);
     output.push(`跳过（${totalSkipped} 条，按类）：`);
+    fs.appendFileSync(logFile, `\n跳过（${totalSkipped} 条，按类）：\n`);
     for (const [cls, info] of [...skipByClass.entries()].sort(([a], [b]) => a.localeCompare(b))) {
       const reason = allow[cls]?.reason;
-      output.push(`  ${cls} | ${info.skipped} 条 | ${reason || '未登记'}`);
+      const lineText = `  ${cls} | ${info.skipped} 条 | ${reason || '未登记'}`;
+      output.push(lineText);
+      fs.appendFileSync(logFile, lineText + '\n');
     }
   }
   if (slowest.length > 0) {

@@ -13,14 +13,16 @@
     <artifactId>mainserver</artifactId>
 
     <name>mainserver</name>
-    <description>游戏服基础架构层：配置/常量/日志/调度/监控/DAO/Redis/ID/计数器/对象存储/热更/事件总线/在线用户。</description>
+    <description>游戏服组合根：基础架构（配置/日志/调度/监控/DAO/Redis/在线用户/区服）＋玩法命令入口与通用玩法模块装配；玩法纯规则在 misc / games 独立 jar。</description>
 
     <!--
       <h2>这个模块是什么</h2>
 
-      <p>游戏服的<b>基础架构层</b>：不包含任何养成/活动/战斗/任务等具体玩法业务。
-      负责启动装配、用户与区服生命周期、配置与运营参数缓存、日志、调度、监控计数、
-      DAO/Redis、ID 生成、本地事件总线与通用物品写侧。
+      <p>游戏服的<b>组合根</b>：配置与运营参数缓存、日志、调度、监控计数、DAO/Redis、
+      ID 生成、本地事件总线、在线用户与区服、通用物品写侧，以及**游戏服内的玩法命令入口与
+      通用玩法模块装配**（{@code module.room} / {@code module.match} / {@code game.doudizhu}）。
+      不包含玩法纯规则与跨进程可复用的 {@code GameHandler} 插件（在 {@code misc} /
+      {@code games/doudizhu-room}）；{@code extension.yaml} 顺序即 init 顺序，为刻意保留的显式装配点。
 
       <h2>当前状态（2026-11-19 起）</h2>
 

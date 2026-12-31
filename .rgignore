@@ -1,4 +1,5 @@
-# 历史归档语料不参与默认代码/文档检索（只读证据，不作现行口径；显式 rg --no-ignore 仍可检索）
+# 历史归档语料不参与默认代码/文档检索与 AI 语义索引（只读证据，不作现行口径；显式 rg --no-ignore 仍可检索）
+# 与 .cursorignore 保持同步
 archive/
 # 历史冻结登记表（只读快照，不作施工依据）
 archive/history/plan-status.md

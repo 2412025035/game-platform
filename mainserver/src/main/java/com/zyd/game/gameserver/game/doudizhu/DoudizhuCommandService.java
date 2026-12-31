@@ -1,5 +1,6 @@
-package com.zyd.game.gameserver.module.doudizhu;
+package com.zyd.game.gameserver.game.doudizhu;
 
+import com.zyd.game.gameserver.module.doudizhu.DoudizhuCommands;
 import com.zyd.game.engine.api.ServerContext;
 import com.zyd.game.engine.api.session.Session;
 import com.zyd.game.gameserver.module.room.RoomGameCommandService;
@@ -15,6 +16,6 @@ final class DoudizhuCommandService {
     }
 
     void execute(String gameCmd, String responseMessage, Message requestMsg, Session session) {
-        commands.execute(gameCmd, DoudizhuHandler.messageClass(responseMessage), requestMsg, session);
+        commands.execute(gameCmd, DoudizhuCommands.class.getPackageName() + "." + responseMessage, requestMsg, session);
     }
 }

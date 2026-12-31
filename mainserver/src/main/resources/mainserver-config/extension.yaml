@@ -45,4 +45,4 @@ extensionFactory:
       className: "com.zyd.game.gameserver.risk.RiskSignalExtension"
     # 斗地主：往通用房间运行时注册房型与游戏插件，所以必须排在 RoomExtension 之后。
     - id: 12
-      className: "com.zyd.game.gameserver.module.doudizhu.DoudizhuExtension"
+      className: "com.zyd.game.gameserver.game.doudizhu.DoudizhuExtension"
