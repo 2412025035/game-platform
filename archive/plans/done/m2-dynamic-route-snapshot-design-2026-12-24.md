@@ -1,7 +1,9 @@
 # M2 施工设计：版本化路由快照与登录期版本门槛
 
 > 日期：2026-12-24。
-> 状态：**施工设计，已评审确认（2026-12-27）；待实施（P1）**。
+> 状态：**✅ 已完成并验收（2026-12-31）**。终态口径以 `docs/plans/todo/clean-final-state-refactor-2026-12-28.md` §2.1 为准：控制面 `control_plane_unit_route` 与 `game_unit_lease` 同事务签发唯一权威快照；删除静态目录回落与旧 3 参 `ZoneRoute`；启动期就绪断言；TTL/`HELD`/非 ACTIVE fail-closed；`/zones` 展示门槛、`/choose` 403 硬拦；启用 `minClientAsset` 与部署侧引导层 `no-cache`。
+> 验收证据：`archive/reports/m2-dynamic-route-snapshot-2026-12-31.md`（L2 全量 5238/0/0/2，基线已校准；静态守卫 M2 项 0 命中）。
+> 历史评审记录（2026-12-27，以下正文中的「保留旧 3 参构造」「退回静态目录」「空门槛放行」等已被上述终态口径取代，仅作历史）：已评审确认，按推荐口径实施。
 > 评审记录（2026-12-27）：已评审确认，按推荐口径实施。确认项：静态目录叠加控制面版本化快照；快照超 TTL fail-closed 不回落静态 peer（建议 TTL ≥ 3×60s）；`ZoneRoute` 只追加字段保留旧构造；`/zones` 只追加字段、`/choose` 在 `canary.visible` 后加版本门槛 403；`minClientVersion` 可先启用，`minClientAsset` 随 A0–A6 已具备可启用；动态覆盖按解析后的 `zoneUnitId` 生效。
 > 总纲：`docs/plans/todo/canary-release-master-plan-2026-12-24.md` §5、§8。
 > 目标形态：`docs/plans/todo/process-group-canary-design-2026-12-24.md` §3、§7。

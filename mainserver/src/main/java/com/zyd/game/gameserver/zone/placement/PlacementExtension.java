@@ -118,14 +118,10 @@ public final class PlacementExtension extends Extension {
     }
 
     /**
-     * 优先使用 {@code ZoneUnit.NodeId + game_unit_lease}；表不存在时由
-     * {@link LeaseAwarePlacementSource} 回落静态归属，不视为启动失败。
+     * 归属唯一来源：{@code ZoneUnit.NodeId}（意图）+ {@code game_unit_lease}（运行期状态/代次）。
+     * 资源库连接不可用时在 {@link #resourceDb()} 直接启动失败，不存在纯静态来源。
      */
     private PlacementSource placementSource(Db resourceDb) {
-        if (resourceDb == null) {
-            return new StaticPlacementSource(ZoneService.instance::getTopologySnapshot,
-                    System::currentTimeMillis);
-        }
         return new LeaseAwarePlacementSource(ZoneService.instance::getTopologySnapshot, resourceDb,
                 System::currentTimeMillis);
     }

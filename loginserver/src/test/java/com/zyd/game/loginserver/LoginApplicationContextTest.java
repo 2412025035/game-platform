@@ -29,6 +29,7 @@ class LoginApplicationContextTest {
                     "login.zones[0].zone-unit-id=18",
                     "login.zones[0].name=test",
                     "login.zones[0].host-port=127.0.0.1:16021",
+                    "login.zones[0].peer=127.0.0.1:16021",
                     "login.zones[0].open=true",
                     "management.health.defaults.enabled=false",
                     "spring.main.allow-bean-definition-overriding=true");

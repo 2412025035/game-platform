@@ -4,8 +4,7 @@
  * <h2>本包负责什么</h2>
  * <ul>
  *   <li>{@code PlacementSnapshot}：某一轮加载得到的<b>全量、不可变</b>归属快照；</li>
- *   <li>{@code PlacementSource}：快照的来源（{@code static} 或 {@code resource-lease}）；</li>
- *   <li>{@code StaticPlacementSource}：把 {@code ZoneUnit.NodeId} 读成「单元到节点」；</li>
+ *   <li>{@code PlacementSource}：快照的来源（{@code resource-lease}）；</li>
  *   <li>{@code LeaseAwarePlacementSource} + {@code DbPlacementLeaseReader}：意图 + {@code game_unit_lease}；</li>
  *   <li>{@code UnitPlacement} / {@code PlacementState} / {@code PlacementDecision}：归属、状态与「能不能接业务」；</li>
  *   <li>{@code DrainCoordinator} + {@code PlacementLeaseWriter}：DRAINING 时踢人/刷库/上报 FLUSHED；</li>
@@ -19,7 +18,7 @@
  *   <li><b>P1a 起被登录闸与写闸消费</b>：{@code LoginPlacementGate} 在 DRAINING 时拒绝新登录，
  *       {@code UserItemWriteGate} 在 MIGRATING/NOT_OWNER 时拒绝新写；没有归属记录时放行
  *       （与接入前一致）；</li>
- *   <li><b>P1b 起来源可以是 {@code resource-lease}</b>：{@code ZoneUnit.NodeId}（意图）+
+ *   <li><b>P1b 起来源为 {@code resource-lease}</b>：{@code ZoneUnit.NodeId}（意图）+
  *       {@code game_unit_lease}（运行期状态/代次/租约）；表不存在或没有行时回落静态归属；</li>
  *   <li><b>P1c 起会写一次租约</b>：{@code DrainCoordinator} 只做 {@code DRAINING → FLUSHED}
  *       的带 {@code OwnerEpoch} 条件更新；<b>不改 owner/epoch</b>（切主属控制面），

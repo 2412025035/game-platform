@@ -1,0 +1,31 @@
+# H5 固定引导层 no-cache 配置样例（M2 验收项：更新器自己必须无法被缓存）。
+#
+# 生成方式：
+#   cd client && npm run build:boot && npm run release
+#   -> h5-dist/ 下的 index.html / boot.js / sw.js 为固定文件名引导层（不哈希）
+#   -> h5-dist/<app>/<buildId>/... 为按 buildId 归档的业务层（内容带哈希，可长缓存）
+#
+# 部署要求：把 h5-dist/ 挂到站点 /h5/ 前缀下，并对三个固定引导文件强制
+# `Cache-Control: no-cache`（浏览器每次校验，配合 ETag/Last-Modified），
+# 业务层归档带 buildId + 内容哈希，按不可变资源长期缓存。
+
+location = /h5/index.html {
+    add_header Cache-Control "no-cache" always;
+    try_files $uri =404;
+}
+
+location = /h5/boot.js {
+    add_header Cache-Control "no-cache" always;
+    try_files $uri =404;
+}
+
+location = /h5/sw.js {
+    add_header Cache-Control "no-cache" always;
+    try_files $uri =404;
+}
+
+# 业务层按 buildId 归档、文件名含内容哈希：可长期不可变缓存。
+location /h5/ {
+    add_header Cache-Control "public, max-age=31536000, immutable" always;
+    try_files $uri =404;
+}

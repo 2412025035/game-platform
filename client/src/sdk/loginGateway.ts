@@ -1,5 +1,6 @@
 /**
- * 登录网关 HTTP 对接（A3）：把 {@code /login/{envId}/zones} 回显的 {@code canaryGroup} 落到本地偏好。
+ * 登录网关 HTTP 对接（A3）：把 {@code /login/{envId}/zones} 回显的 {@code canaryGroup} 落到本地偏好，
+ * 并带上当前外壳 buildId（{@code clientAssetBuild}）供服务端按 {@code MinClientAsset} 硬拦。
  *
  * <h2>为什么在登录成功后调一次 zones</h2>
  * 资源分组默认跟随账号灰度组；但进入登录服之前的 WS 登录回包不带灰度组。
@@ -11,6 +12,7 @@
  */
 import { rememberCanaryGroup } from '../hotupdate/bootstrap';
 import { normalizeGroup } from '../hotupdate/groups';
+import { SHELL_POINTER_KEY, localStoragePointer } from '../hotupdate/loader';
 
 /** 区服列表响应里用到的字段（其余字段原样返回给调用方）。 */
 export interface ZoneDirectoryResponse {
@@ -24,6 +26,21 @@ export interface ZonesRequest {
   loginTicket: string;
   packageId?: string;
   clientVersion?: string;
+  clientAssetBuild?: string;
+}
+
+/**
+ * 当前客户端外壳 buildId（热更指针 {@code h5.shell.buildId}）。
+ *
+ * <p>登录网关用它与路由快照的 {@code MinClientAsset} 比较；没有指针（未走引导层）时返回空串，
+ * 服务端对非空门槛按 fail-closed 处理。
+ */
+export function currentClientAssetBuild(): string {
+  try {
+    return localStoragePointer().get(SHELL_POINTER_KEY) ?? '';
+  } catch {
+    return '';
+  }
 }
 
 /** 登录网关根地址（可配置，缺省关闭）。 */
@@ -80,7 +97,13 @@ export async function fetchZones(
 export async function syncCanaryGroupFromLogin(
   loginTicket: string,
   clientVersion: string,
-  options: { envId?: string; baseUrl?: string; packageId?: string; fetchImpl?: typeof fetch } = {},
+  options: {
+    envId?: string;
+    baseUrl?: string;
+    packageId?: string;
+    clientAssetBuild?: string;
+    fetchImpl?: typeof fetch;
+  } = {},
 ): Promise<string | null> {
   const baseUrl = options.baseUrl ?? loginGatewayBaseUrl();
   if (baseUrl === null) {
@@ -88,7 +111,11 @@ export async function syncCanaryGroupFromLogin(
   }
   const envId = options.envId ?? (import.meta.env.VITE_LOGIN_ENV_ID || '1');
   try {
-    const request: ZonesRequest = { loginTicket, clientVersion };
+    const request: ZonesRequest = {
+      loginTicket,
+      clientVersion,
+      clientAssetBuild: options.clientAssetBuild ?? currentClientAssetBuild(),
+    };
     if (options.packageId !== undefined) {
       request.packageId = options.packageId;
     }

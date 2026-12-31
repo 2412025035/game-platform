@@ -9,7 +9,7 @@
 > - `docs/plans/todo/in-game-canary-layering-design-2026-12-24.md`（游戏内分层切片）
 > - `docs/plans/todo/process-group-canary-design-2026-12-24.md`（**控制面统一归属：服务端灰度目标形态**，M0–M3）
 > - `archive/plans/done/m1-control-plane-drain-design-2026-12-24.md`（M1 施工设计：控制面接管写权与按单元排空）
-> - `docs/plans/todo/m2-dynamic-route-snapshot-design-2026-12-24.md`（M2 施工设计：版本化路由快照与登录期版本门槛）
+> - `archive/plans/done/m2-dynamic-route-snapshot-design-2026-12-24.md`（M2 施工设计：版本化路由快照与登录期版本门槛）
 > - `docs/plans/todo/m3-unified-orchestration-design-2026-12-24.md`（M3 施工设计：统一编排、发布状态机与按组熔断）
 > - `archive/plans/done/a0-a6-client-loading-design-2026-12-24.md`（A0–A6 施工设计：客户端加载链路）
 > - `archive/plans/done/s1-group-observability-design-2026-12-25.md`（S1 施工设计：按组观测与 GM 汇总看板）

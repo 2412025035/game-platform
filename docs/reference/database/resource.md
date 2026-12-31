@@ -61,12 +61,15 @@ originZoneId = userId / 10_000_000              (O(1) 反解，人眼可读：7 
 
 三条边界：
 
-- **没有行 = 静态归属**：按 `ZoneUnit.NodeId` 处理（`ACTIVE` / `epoch=1` / 无租约）。
-  所以本表可以**先建表不写行**，行为与接入前完全一致；控制面开始写行后，登录闸/写闸才看到
-  `DRAINING`/`FENCED`；
-- **读口**：`gameserver/zone/placement/DbPlacementLeaseReader`（资源库现有连接，不新建池）；
-  `LeaseAwarePlacementSource` 把租约行与 `ZoneUnit.NodeId` 合成快照。表不存在时回落静态归属
-  并打一条 INFO（不是错误）；其它读失败保留上一份快照并计数；
+- **游戏服数据面（`mainserver`）**：目前没有租约行的单元仍按 `ZoneUnit.NodeId` 静态归属处理
+  （`ACTIVE` / `epoch=1` / 无租约，`DbPlacementLeaseReader` + `LeaseAwarePlacementSource`），
+  表不存在时也回落并打一条 INFO；这类静态回落（含 `UNKNOWN→放行`）将在 M3 收口为 fail-closed
+  （守门 §2.2 第 8 项）；其它读失败保留上一份快照并计数；
+- **登录网关（`loginserver`）不回落**：M2 起启动期要求 `game_unit_lease` 与 `control_plane_unit_route`
+  都存在、有行且 `RouteVersion > 0`，否则启动失败；读取走 `JdbcControlPlaneRouteStore` 的合并快照，
+  缺行/超 TTL/`Held=1`/`State != ACTIVE` 一律 fail-closed，不回退静态目录；
+- **读口**：游戏服侧 `gameserver/zone/placement/DbPlacementLeaseReader`（资源库现有连接，不新建池）；
+  登录网关侧 `loginserver/zone/JdbcControlPlaneRouteStore`；
 - **写口**：控制面负责改 `OwnerNodeId` / `OwnerEpoch`（切主）；游戏服只做 **`DRAINING → FLUSHED`**
   这一步（`JdbcPlacementLeaseWriter`，条件 `WHERE ZoneUnitId=? AND OwnerEpoch=? AND State='DRAINING'`）。
   影响 0 行 = 代次/状态已变（有人先切了或已上报过），不重试。所有写路径都必须带 `OwnerEpoch`

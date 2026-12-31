@@ -49,7 +49,7 @@
 
 ### 2.1 M2 动态路由快照
 
-- **当前设计**：`docs/plans/todo/m2-dynamic-route-snapshot-design-2026-12-24.md` §3「动态模式判定」、§4.1、§4.2、§5「回滚」、§6、§8；`docs/plans/todo/process-group-canary-design-2026-12-24.md` §7 M1/M2 行；`loginserver/src/main/java/com/zyd/game/loginserver/zone/ZoneRoute.java`。
+- **当前设计**：`archive/plans/done/m2-dynamic-route-snapshot-design-2026-12-24.md` §3「动态模式判定」、§4.1、§4.2、§5「回滚」、§6、§8；`docs/plans/todo/process-group-canary-design-2026-12-24.md` §7 M1/M2 行；`loginserver/src/main/java/com/zyd/game/loginserver/zone/ZoneRoute.java`。
 - **移除的兼容项**：
   1. 「无快照或显式停用 → 完全退回静态目录」「紧急停用动态覆盖层 → 100% 退回 M0/M1 静态行为」；
   2. `ZoneRoute` 保留旧 3 参构造、`STATIC_GROUP = "static"`、缺字段=静态模式；

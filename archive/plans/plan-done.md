@@ -52,3 +52,4 @@
 | `archive/plans/done/open-server-init-handoff-2026-12-12.md` | 交接 / 开服初始化工具 | 2026-12-12 | `archive/plans/done/open-server-init-handoff-2026-12-12.md` |
 | `archive/plans/done/llm-context-cleanup-2026-12-29.md` | 治理规划 + 实施 | 2026-12-29 | `archive/reports/llm-context-cleanup-2026-12-29.md` |
 | `archive/plans/done/s3-protocol-evolution-gate-design-2026-12-25.md` | 协议门禁施工设计 | 2026-12-30 | `archive/reports/s3-protocol-gate-2026-12-30.md` |
+| `archive/plans/done/m2-dynamic-route-snapshot-design-2026-12-24.md` | M2 施工设计 + 终态动态快照 | 2026-12-31 | `archive/reports/m2-dynamic-route-snapshot-2026-12-31.md` |

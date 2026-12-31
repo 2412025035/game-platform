@@ -6,6 +6,7 @@ import { readBootRecord } from '../src/hotupdate/bootGuard';
 import { memoryPointer } from '../src/hotupdate/loader';
 import {
   applyZonesCanaryGroup,
+  currentClientAssetBuild,
   fetchZones,
   syncCanaryGroupFromLogin,
   zonesUrl,
@@ -86,20 +87,54 @@ describe('A3：登录网关 canaryGroup 打通到资源分组', () => {
   });
 
   it('syncCanaryGroupFromLogin：成功后返回生效组，未配置网关时不请求', async () => {
-    const fakeFetch = (async () => new Response(JSON.stringify({ canaryGroup: 'canary_b.2' }), {
-      status: 200,
-      headers: { 'Content-Type': 'application/json' },
-    })) as typeof fetch;
+    const calls: { url: string; body: unknown }[] = [];
+    const fakeFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      calls.push({ url: String(input), body: JSON.parse(String(init?.body ?? '{}')) });
+      return new Response(JSON.stringify({ canaryGroup: 'canary_b.2' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }) as typeof fetch;
     const group = await syncCanaryGroupFromLogin('ticket-2', 'h5-ddz-0.1', {
       baseUrl: 'http://gw.example',
       envId: '2',
+      clientAssetBuild: 'b-shell-9',
       fetchImpl: fakeFetch,
     });
     expect(group).toBe('canary_b.2');
     expect(getCanaryGroup()).toBe('canary_b.2');
+    expect(calls[0]?.body).toEqual({
+      loginTicket: 'ticket-2',
+      clientVersion: 'h5-ddz-0.1',
+      clientAssetBuild: 'b-shell-9',
+    });
 
     const none = await syncCanaryGroupFromLogin('ticket-2', 'h5-ddz-0.1');
     expect(none).toBeNull();
+  });
+
+  it('currentClientAssetBuild：读取外壳热更指针，缺失时返回空串（服务端 fail-closed）', () => {
+    const previous = (globalThis as { localStorage?: Storage }).localStorage;
+    const store = new Map<string, string>();
+    (globalThis as { localStorage?: unknown }).localStorage = {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => { store.set(key, value); },
+      removeItem: (key: string) => { store.delete(key); },
+      clear: () => { store.clear(); },
+      key: (index: number) => [...store.keys()][index] ?? null,
+      get length() { return store.size; },
+    };
+    try {
+      expect(currentClientAssetBuild()).toBe('');
+      store.set('h5.shell.buildId', 'b-shell-2026-12-22-8f3a2c');
+      expect(currentClientAssetBuild()).toBe('b-shell-2026-12-22-8f3a2c');
+    } finally {
+      if (previous === undefined) {
+        delete (globalThis as { localStorage?: unknown }).localStorage;
+      } else {
+        (globalThis as { localStorage?: unknown }).localStorage = previous;
+      }
+    }
   });
 
   it('非法组名回 default；rememberCanaryGroup 统一规范化', () => {
